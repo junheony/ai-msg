@@ -8,7 +8,7 @@ import { defaultExec, parseClaudeAuth, parseCodexLogin, parseGrokModels, probeEn
 const HOME = '/h';
 const ok = (stdout = '', code: number | null = 0): ProbeResult => ({ code, stdout, timedOut: false });
 const claudeOk: ClaudeBin = { ok: true, bin: '/bin/claude', version: '2.1.283', belowRecommended: false };
-const cfg = { claudeBin: claudeOk, codexBin: '/bin/codex', geminiBin: '/bin/agy', grokBin: '/h/.grok/bin/grok', grokHome: '/real/.grok', home: HOME };
+const cfg = { claudeBin: claudeOk, codexBin: '/bin/codex', geminiBin: '/bin/agy', grokBin: '/h/.grok/bin/grok', grokHomes: { x1: '/real/.grok', x2: '/real/.grok-x2' }, home: HOME };
 const profiles = [
   { id: 'a', label: 'A', dir: '/h/.claude', home: true, active: true, env: { PATH: '/bin' } },
   { id: 'b', label: 'B', dir: '/h/.claude-b', home: false, active: true, env: { PATH: '/bin', CLAUDE_CONFIG_DIR: '/h/.claude-b' } },
@@ -91,7 +91,7 @@ describe('probeEngines', () => {
     expect(claude.map((c) => c.env.CLAUDE_CONFIG_DIR)).toEqual([undefined, '/h/.claude-b']);
   });
 
-  it('grok is probed with grokEnv: GROK_HOME is cfg.grokHome, not the shell value', async () => {
+  it('grok is probed with grokEnv: GROK_HOME is cfg.grokHomes.x1, not the shell value', async () => {
     const { exec, calls } = fakeExec();
     await probeEngines({ cfg, profiles, env: { GROK_HOME: '/elsewhere', PATH: '/bin' }, exec });
     const models = calls.find((c) => c.bin === cfg.grokBin && c.args[0] === 'models');

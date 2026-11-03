@@ -53,6 +53,8 @@ export type GrokUsage = {
   today: { inputTokens: number; outputTokens: number; turns: number; day: string };
   /** The subscription's own usage (Grok ACP `_x.ai/billing`); absent = never read (an older server, or no answer yet). */
   billing?: GrokBilling | null;
+  /** false = the seat has no login (`<GROK_HOME>/auth.json` absent): the card offers 로그인, not an error. Absent = not known (an older server). */
+  loggedIn?: boolean;
 };
 
 /** Grok Bot app weekly usage, read from its local cache (`weekly-usage.cache`); `readAtMs` = when the app last synced it. */

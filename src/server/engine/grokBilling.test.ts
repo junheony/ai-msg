@@ -44,7 +44,7 @@ afterEach(async () => { await fs.rm(tmp, { recursive: true, force: true }); });
 
 function deps(spawnFn: SpawnFn | undefined, over: Partial<GrokDeps> = {}): GrokDeps {
   return {
-    bin: 'grok', grokHome: home, homesDir, realHome, inspect: async () => CLEAN_INSPECT, readConfig: async () => '',
+    bin: 'grok', grokHomes: { x1: home, x2: path.join(tmp, 'grok-x2') }, homesDir, realHome, inspect: async () => CLEAN_INSPECT, readConfig: async () => '',
     engineLock: new GrokEngineLock(), spawnFn, baseEnv: { PATH: process.env.PATH, HOME: realHome }, timeouts: FAST, ...over,
   };
 }
@@ -88,6 +88,14 @@ describe('probeGrokBilling', () => {
     expect(r).toEqual({ kind: 'ok', billing: expect.objectContaining({ usedPct: 1, tier: 'SuperGrok Heavy', fetchedAt: '2026-10-18T10:00:00.000Z' }) });
     expect(methods(agentLog(agent.logFile))).toEqual(['initialize', GROK_BILLING_METHOD]);
     expect(await leftHomes()).toEqual([]);
+  });
+
+  it('account x2 reads with the x2 GROK_HOME', async () => {
+    const x2 = path.join(tmp, 'grok-x2');
+    await fs.mkdir(x2);
+    const agent = fakeAgent(tmp, `log({ grokHome: process.env.GROK_HOME }); on('${GROK_BILLING_METHOD}', (p, id) => respond(id, ${JSON.stringify(SAMPLE)}));`);
+    expect(await probeGrokBilling(deps(agent.spawnFn), () => NOW, undefined, 'x2')).toMatchObject({ kind: 'ok' });
+    expect(agentLog(agent.logFile).find((m) => m.grokHome)?.grokHome).toBe(await fs.realpath(x2));
   });
 
   it('Method not found → unsupported', async () => {

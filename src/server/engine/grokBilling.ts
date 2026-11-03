@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawn as nodeSpawn } from 'node:child_process';
+import type { GrokAccount } from '../../shared/accounts';
 import { AcpConnection, AcpRpcError, AcpTimeoutError, METHOD_NOT_FOUND } from './acp/AcpConnection';
 import type { ChildLike, SpawnFn } from './CodexEngine';
 import { GROK_AGENT_ARGS, GROK_TIMEOUTS, classifyGrokError, grokEngineLock, type GrokDeps } from './GrokEngine';
@@ -22,13 +23,15 @@ const sleep = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms).unref
  * shadow HOME, deck's env with the seat's GROK_HOME, `grok inspect` fail-closed), then `grok agent --no-leader stdio`
  * in its own process group → initialize → `_x.ai/billing` → stdin closed → the group ended → shadow HOME removed.
  * `signal`: aborts the in-flight ACP requests (the server poller's `stop()`); the process is still torn down normally.
+ * `account`: whose GROK_HOME (deps.grokHomes) is read.
  */
-export async function probeGrokBilling(deps: GrokDeps, now: () => number = Date.now, signal?: AbortSignal): Promise<GrokBillingProbe> {
+export async function probeGrokBilling(deps: GrokDeps, now: () => number = Date.now, signal?: AbortSignal, account: GrokAccount = 'x1'): Promise<GrokBillingProbe> {
   const t = { ...GROK_TIMEOUTS, ...deps.timeouts };
   const locked = (deps.engineLock ?? grokEngineLock).reason;
   if (locked !== null) return { kind: 'blocked', message: `Grok 엔진 잠김 — ${locked}` };
+  const seatHome = deps.grokHomes[account];
   let grokHome: string;
-  try { grokHome = await fs.realpath(deps.grokHome); } catch { grokHome = path.resolve(deps.grokHome); }
+  try { grokHome = await fs.realpath(seatHome); } catch { grokHome = path.resolve(seatHome); }
   const realHome = await fs.realpath(deps.realHome).catch(() => path.resolve(deps.realHome));
   let shadow: ShadowHome;
   try {

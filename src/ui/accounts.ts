@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { GEMINI_LABEL, LEGACY_ACCOUNTS, isGeminiAccount, isGrokAccount, type Account, type Seat } from '../shared/accounts';
+import { GEMINI_LABEL, GROK_LABEL, LEGACY_ACCOUNTS, isGeminiAccount, isGrokAccount, type Account, type Seat } from '../shared/accounts';
 import { accountInfos, type AccountInfo } from '../shared/protocol';
 
 /** The account list of a server that sends none (before `hello.accounts`): a/b/c, a is home. */
@@ -42,7 +42,7 @@ export function seatLabel(list: readonly AccountInfo[], seat: Seat): string {
   if (seat === 'gpt') return 'GPT';
   // Spelled out on screen ("G1"/"X1" did not say which vendor); the short ids stay in server reason lines.
   if (isGeminiAccount(seat)) return seat === 'g1' ? 'Gemini' : `Gemini ${GEMINI_LABEL[seat].slice(1)}`;
-  if (isGrokAccount(seat)) return 'Grok';
+  if (isGrokAccount(seat)) return seat === 'x1' ? 'Grok' : `Grok ${GROK_LABEL[seat].slice(1)}`;
   return list.find((a) => a.id === seat)?.label ?? String(seat);
 }
 

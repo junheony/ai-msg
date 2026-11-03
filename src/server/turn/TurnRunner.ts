@@ -2,7 +2,7 @@ import { promptTitle } from '../sessions/promptTitle';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { GEMINI_ACCOUNTS, GEMINI_LABEL, GROK_LABEL, isGeminiAccount, isGrokAccount, type Account, type AccountNames, type GeminiAccount, type GrokAccount, type ProjectsRoots } from '../../shared/accounts';
+import { GEMINI_ACCOUNTS, GEMINI_LABEL, GROK_ACCOUNTS, GROK_LABEL, isGeminiAccount, isGrokAccount, type Account, type AccountNames, type GeminiAccount, type GrokAccount, type ProjectsRoots } from '../../shared/accounts';
 import { AUTO_EFFORT, DEFAULT_CODEX_MODEL, DEFAULT_EFFORT, DEFAULT_GEMINI_MODEL, DEFAULT_GROK_MODEL, DEFAULT_MODEL, DEFAULT_SANDBOX, GROK_CLI_ALIAS, IMPORTED_DEFAULT_MODEL, MODEL_EFFORTS, defaultGeminiSandbox, effortFor, isClaudeModel, isCodexModel, isGeminiModel, isGrokModel, type ClaudeModel, type CodexModel, type CodexSandbox, type Effort, type EngineChoice, type EngineKind, type GeminiModel, type GrokModel, type ModelChoice } from '../../shared/models';
 import { sdkPermMode, type PermMode } from '../../shared/permission';
 import { conciseStylePrompt } from '../../shared/concise';
@@ -17,6 +17,7 @@ import type { GeminiEngine } from '../engine/GeminiEngine';
 import type { HermesEngine } from '../engine/HermesEngine';
 import type { TranscriptMessage } from '../../shared/session-types';
 import type { GrokTurnRequest } from '../engine/GrokEngine';
+import { grokCarryFallbackNotice, grokCarryNotice } from '../engine/grokCarry';
 import { findRolloutFile, readRolloutRateLimitsAt } from '../engine/codexRollout';
 import { ruleString, sessionUpdates, type BgTask, type Engine, type EngineEvent, type EngineResult, type LiveInput, type PermissionRequest, type QuestionRequest, type RateLimitSignal } from '../engine/Engine';
 import { COOLDOWN_MS, classifyFailure, failureLabel, limitResetAtMs, limitResetHint } from '../engine/limitDetect';
@@ -158,8 +159,17 @@ export type TurnRunnerDeps = {
   geminiUsage?: { bump(): void } | null;
   /** Notes every ended Grok turn's tokens/error for the usage header's Grok card (GrokUsageTracker.noteTurn); absent = no Grok usage card. */
   grokUsage?: { noteTurn(account: GrokAccount, result: { ok: boolean; errorKind: string | null; usage: { inputTokens: number; outputTokens: number }; cooldownUntilMs: number | null; /** The turn's `_x.ai/billing` read, when it had one. */ billing?: GrokBilling }): void } | null;
-  /** Null/absent = no `grok` binary. main binds runGrokTurn to the binary and x1's GROK_HOME; tests inject a fake. */
-  grok?: { run: (req: GrokTurnRequest) => AsyncIterable<EngineEvent> } | null;
+  /**
+   * Null/absent = no `grok` binary. main binds runGrokTurn to the binary and the seats' GROK_HOMEs; tests inject a fake.
+   * `loggedIn`: the seat's `auth.json` exists (absent = x1 only). `carry` copies a session to another seat (grokCarry,
+   * throws when it cannot); `fallbackPrompt` is the first prompt of a new session on that seat when the copy failed.
+   */
+  grok?: {
+    run: (req: GrokTurnRequest) => AsyncIterable<EngineEvent>;
+    loggedIn?: (account: GrokAccount) => boolean;
+    carry?: (o: { from: GrokAccount; to: GrokAccount; sessionId: string }) => Promise<void>;
+    fallbackPrompt?: (o: { from: GrokAccount; to: GrokAccount; sessionId: string; request: string }) => Promise<string>;
+  } | null;
   /**
    * Processes outside deck holding a Grok session (by id: refused) or running in its folder (a warning); absent = no check.
    * `refresh({ force: true })` rescans before a send to a Grok session decides on it (a failed scan keeps the last answer).
@@ -1509,7 +1519,7 @@ export class TurnRunner {
         if (blocked) { sink.emit({ type: 'error', turnId: p.turnId, message: blocked }); return; }
         const effort: Effort = p.effort ?? imported.grokEffort ?? DEFAULT_EFFORT.grok;
         state = {
-          engine: 'grok', account: 'x1', sessionId: imported.sessionId, grokSessionId: imported.sessionId,
+          engine: 'grok', account: isGrokAccount(imported.account) ? imported.account : 'x1', sessionId: imported.sessionId, grokSessionId: imported.sessionId,
           cwd: imported.cwd, canonicalCwd: await fs.realpath(imported.cwd).catch(() => path.resolve(imported.cwd)),
           model: isGrokModel(p.model) ? p.model : isGrokModel(imported.grokModel) ? imported.grokModel : DEFAULT_GROK_MODEL,
           effort, permissionMode: p.permissionMode ?? (this.defaultMode() === 'plan' ? 'default' : this.defaultMode()),
@@ -1616,7 +1626,7 @@ export class TurnRunner {
       claude: { cooldownUntilMs: readAllCooldownsMs(deps.cooldownDir, nowMs, this.accounts.list()), protectedAccount: deps.protectedAccount, accounts: claudeAccounts },
       codex: { installed: deps.codex !== null, cooldownUntilMs: this.gptCooldownUntil },
       gemini: { installed: gem !== null, loggedIn: { g1: gem?.loggedIn('g1') ?? false, g2: gem?.loggedIn('g2') ?? false }, cooldownUntilMs: this.geminiCooldownUntil },
-      grok: { installed: !!deps.grok, cooldownUntilMs: this.grokCooldownUntil.x1 ?? null, lastError: this.grokLastError },
+      grok: { installed: !!deps.grok, cooldownUntilMs: this.grokRoutingCooldownMs(nowMs), lastError: this.grokLastError },
     });
     const settings = deps.autoRoute?.() ?? DEFAULT_AUTO_ROUTE;
     const d: RouteDecision = chooseRoute({
@@ -1843,34 +1853,83 @@ export class TurnRunner {
     deps.geminiUsage?.bump();
   }
 
+  /** A logged-in Grok seat is usable now (none in cooldown) → null; else the earliest a seat comes back (자동 분배 limits). */
+  private grokRoutingCooldownMs(nowMs: number): number | null {
+    const loggedIn = this.deps.grok?.loggedIn ?? ((a: GrokAccount) => a === 'x1');
+    const until = GROK_ACCOUNTS.filter((a) => loggedIn(a)).map((a) => this.grokCooldownUntil[a] ?? 0);
+    if (!until.length) return this.grokCooldownUntil.x1 ?? null;
+    return until.some((u) => u <= nowMs) ? null : Math.min(...until);
+  }
+
   /**
-   * Explicit Grok (design §4–§8): one seat (x1), no routing, no retry. Approval cards, 자동 승인, steer and the audit log
-   * go through the same paths as a Claude turn; the engine classifies its own errors (errorKind) and refuses images.
+   * Explicit Grok (design §4–§8), no routing, no retry. A new session takes the first logged-in seat not in cooldown
+   * (x1 before x2). A session whose seat is in cooldown or logged out, while the other seat is free, is carried over
+   * (grokCarry: same id resumed there, `account` stored as the new seat); a failed copy starts a new session there whose
+   * first prompt carries an excerpt. Approval cards, 자동 승인, steer and the audit log go through the same paths as a
+   * Claude turn; the engine classifies its own errors (errorKind) and refuses images.
    */
   private async runGrok(p: TurnParams, state: GrokSessionState | null, sink: TurnSink, reason: string, attachments: Attachment[], notice: string | null = null): Promise<void> {
     const { deps } = this;
     const cwd = state?.cwd ?? p.cwd;
-    const account: GrokAccount = state?.account ?? 'x1';
+    const seatLoggedIn = deps.grok?.loggedIn ?? ((a: GrokAccount) => a === 'x1');
+    const seatFree = (a: GrokAccount) => (this.grokCooldownUntil[a] ?? 0) <= this.now();
+    let account: GrokAccount = state?.account ?? 'x1';
+    let carryNotice: string | null = null;
+    let prompt = p.text;
+    /** The session this turn resumes: `state`, or null for a new one (also when a failed carry starts over on the other seat). */
+    let resume: GrokSessionState | null = state;
+    if (deps.grok && !sink.signal.aborted) {
+      if (state) {
+        const why = !seatLoggedIn(account) ? 'logout' : !seatFree(account) ? 'limit' : null;
+        const other = why ? GROK_ACCOUNTS.find((a) => a !== account && seatLoggedIn(a) && seatFree(a)) : undefined;
+        if (why && other && deps.grok.carry) {
+          const from = account;
+          try {
+            await deps.grok.carry({ from, to: other, sessionId: state.sessionId });
+            carryNotice = grokCarryNotice(from, other, why);
+          } catch (e) {
+            // The copy failed: a new session on the other seat, its first prompt led by the earlier conversation.
+            prompt = (await deps.grok.fallbackPrompt?.({ from, to: other, sessionId: state.sessionId, request: p.text }).catch(() => null)) ?? p.text;
+            carryNotice = grokCarryFallbackNotice(from, other, why, e instanceof Error ? e.message : String(e));
+            resume = null;
+          }
+          account = other;
+          reason = `${reason} → ${GROK_LABEL[other]}`;
+        } else if (why === 'logout') {
+          sink.emit({ type: 'turn_result', turnId: p.turnId, sessionId: state.sessionId, cwd, ok: false, text: '', badge: { account, model: isGrokModel(state.model) ? state.model : DEFAULT_GROK_MODEL, reason, usage: ZERO_USAGE, modelNote: null }, errorText: `Grok ${GROK_LABEL[account]} 로그인 필요 — 사용량에서 재로그인` });
+          return;
+        }
+      } else {
+        const loggedIn = GROK_ACCOUNTS.filter((a) => seatLoggedIn(a));
+        if (!loggedIn.length) {
+          sink.emit({ type: 'turn_result', turnId: p.turnId, sessionId: null, cwd, ok: false, text: '', badge: { account, model: isGrokModel(p.model) ? p.model : DEFAULT_GROK_MODEL, reason, usage: ZERO_USAGE, modelNote: null }, errorText: 'Grok 로그인 필요 — 사용량에서 로그인' });
+          return;
+        }
+        account = loggedIn.find(seatFree) ?? loggedIn[0]!;
+        if (account !== 'x1') reason = `${reason} · ${GROK_LABEL[account]}`;
+      }
+    }
+    if (carryNotice) notice = notice ? `${notice}\n${carryNotice}` : carryNotice;
     // A stored model id that is no longer listed (the model list changed) falls back to the default; its effort is clamped.
     const model: GrokModel = isGrokModel(p.model) ? p.model : state && isGrokModel(state.model) ? state.model : DEFAULT_GROK_MODEL;
     const effort: Effort = effortFor(model, p.effort) ?? (state && effortFor(model, state.effort)) ?? effortFor(model, DEFAULT_EFFORT.grok) ?? MODEL_EFFORTS[model].at(-1)!;
     // A server-wide default of plan does not apply to Grok (no plan mode yet, §14.2); an explicit plan is refused by the engine.
     const fallbackMode = this.defaultMode();
     const modeRef: ModeRef = { mode: state?.permissionMode ?? p.permissionMode ?? (fallbackMode === 'plan' ? 'default' : fallbackMode) };
-    let sessionId: string | null = state?.sessionId ?? null;
+    let sessionId: string | null = resume?.sessionId ?? null;
     const scope = () => ({ turnId: p.turnId, sessionId, cwd });
-    if ((this.grokCooldownUntil[account] ?? 0) > this.now()) reason = `${reason} (한도 쿨다운 중)`;
+    if (!seatFree(account)) reason = `${reason} (한도 쿨다운 중)`;
     const badge = (usage: TurnUsage) => ({ account, model, reason, usage, modelNote: null });
     const fail = (errorText: string) => sink.emit({ type: 'turn_result', ...scope(), ok: false, text: '', badge: badge(ZERO_USAGE), errorText });
     if (!deps.grok) { fail('grok CLI 를 찾을 수 없습니다'); return; }
     if (sink.signal.aborted) { fail(abortedText(sink.signal)); return; }
-    const createdAtMs = state?.createdAtMs ?? this.now();
+    const createdAtMs = resume?.createdAtMs ?? this.now();
     const canonicalCwd = state?.canonicalCwd ?? (await fs.realpath(cwd).catch(() => path.resolve(cwd)));
     const record = (id: string, ok: boolean | null) => {
       const cur = deps.store.get(id);
       const next: GrokSessionState = {
         engine: 'grok', account, sessionId: id, grokSessionId: id, cwd, canonicalCwd,
-        lastTurnAtMs: ok ? this.now() : (state?.lastTurnAtMs ?? null), justCompacted: false,
+        lastTurnAtMs: ok ? this.now() : (resume?.lastTurnAtMs ?? null), justCompacted: false,
         // The picker values of this turn become the session's defaults; a mode changed mid-turn (setPermissionMode) is kept.
         model, effort, permissionMode: cur && isGrokState(cur) ? cur.permissionMode : modeRef.mode,
         createdAtMs, title: state?.title ?? titleOf(p.text),
@@ -1885,13 +1944,13 @@ export class TurnRunner {
     this.steering.set(p.turnId, { pending: new Map(), ids: new Set() });
     this.modes.set(p.turnId, { ref: modeRef, sessionId: () => sessionId, notice: (message) => sink.emit({ type: 'turn_notice', ...scope(), message }) });
     let result: EngineResult | null = null;
-    const context = this.contextFor(state?.sessionId ?? null, this.addendum(p, 'grok'));
+    const context = this.contextFor(resume?.sessionId ?? null, this.addendum(p, 'grok'));
     try {
       const events = deps.grok.run({
-        account, cwd: canonicalCwd, resumeSessionId: state?.sessionId ?? null, model: GROK_CLI_ALIAS[model], effort,
+        account, cwd: canonicalCwd, resumeSessionId: resume?.sessionId ?? null, model: GROK_CLI_ALIAS[model], effort,
         // Grok's session mode is always default; deck answers the requests per the live mode (§14.1-3). Plan is refused.
         permissionMode: modeRef.mode === 'plan' ? 'plan' : 'default',
-        prompt: p.text, ...(context ? { context } : {}), attachments, signal: sink.signal,
+        prompt, ...(context ? { context } : {}), attachments, signal: sink.signal,
         autoApprove: () => modeRef.mode === 'bypassPermissions',
         editAuto: () => modeRef.mode === 'acceptEdits',
         onPermission: async (pr) => {
@@ -1906,7 +1965,7 @@ export class TurnRunner {
         onSessionId: async (id) => {
           if (id !== sessionId) sink.sessionKnown?.(id);
           sessionId = id;
-          if (!state) await record(id, null).catch((err: unknown) => console.error('deck: recording the new Grok session failed', err instanceof Error ? err.message : err));
+          if (!resume) await record(id, null).catch((err: unknown) => console.error('deck: recording the new Grok session failed', err instanceof Error ? err.message : err));
         },
       });
       for await (const ev of events) {

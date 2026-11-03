@@ -111,7 +111,7 @@ export function AuthTerminal({ seat, title, onClose, onLoggedIn, fetchFn = fetch
 
   const note = seat === 'g1' || seat === 'g2'
     ? '이 창은 그 자리의 agy 만 실행합니다. Enter 가 Google 로그인을 고릅니다. 한 줄로 나온 주소를 열어 로그인하고, 브라우저가 준 코드를 붙여 넣으세요.'
-    : seat === 'x1'
+    : seat === 'x1' || seat === 'x2'
       ? '이 창은 grok login --device-auth 만 실행합니다. 나온 주소와 코드를 다른 기기에서 입력하고, 이 창은 로그인이 끝날 때까지 열어 두세요.'
       : '이 창은 로그인 명령만 실행합니다. 다른 명령은 입력할 수 없습니다. 주소가 나오면 눌러 로그인하고, 받은 코드를 아래에 붙여 넣으세요.';
 

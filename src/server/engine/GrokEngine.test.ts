@@ -61,7 +61,7 @@ function baseReq(over: Partial<GrokTurnRequest> = {}): GrokTurnRequest {
 
 function baseDeps(spawnFn: SpawnFn, over: Partial<GrokDeps> = {}): GrokDeps {
   return {
-    bin: 'grok', grokHome: home, homesDir, realHome, inspect: async () => CLEAN_INSPECT, readConfig: async () => '',
+    bin: 'grok', grokHomes: { x1: home, x2: path.join(path.dirname(home), 'grok-x2') }, homesDir, realHome, inspect: async () => CLEAN_INSPECT, readConfig: async () => '',
     engineLock, sessionStamps: stamps, spawnFn, baseEnv: { PATH: process.env.PATH, HOME: realHome }, lock: new GrokLock(), timeouts: FAST,
     // Fresh per call (not the module singleton) unless a test wants to share one across turns: no cross-test leakage.
     billingSkip: createGrokBillingSkipState(), log: () => {}, ...over,

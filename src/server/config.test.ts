@@ -207,7 +207,7 @@ describe('config', () => {
     expect(loadConfig({ PATH: '/nonexistent', DECK_LOOPBACK_ONLY: '1', DECK_EXTRA_CWD_ROOTS: '/, //, /./, /tmp/x, rel' }, '/h', '/repo').cwdRoots).toEqual(['/h', '/tmp/x']);
   });
 
-  it('grok bin: DECK_GROK_BIN (only if executable) → PATH → <home>/.grok/bin/grok; grokHome is <home>/.grok resolved, never GROK_HOME', () => {
+  it('grok bin: DECK_GROK_BIN (only if executable) → PATH → <home>/.grok/bin/grok; grokHomes are <home>/.grok and <home>/.grok-x2 resolved, never GROK_HOME', () => {
     const t = fs.mkdtempSync(path.join(os.tmpdir(), 'deck-grok-'));
     const exe = (p: string) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, '#!/bin/sh\n'); fs.chmodSync(p, 0o755); return p; };
     const home = path.join(t, 'home');
@@ -231,7 +231,15 @@ describe('config', () => {
     expect(resolveGrokBin({}, path.join(t, 'nohome'))).toBeNull();
     const cfg = loadConfig({ DECK_CONFIG_DIR: path.join(t, 'cfg'), PATH: path.join(t, 'none'), GROK_HOME: '/elsewhere' }, home, '/repo');
     expect(cfg.grokBin).toBe(installed);
-    expect(cfg.grokHome).toBe(fs.realpathSync(path.join(home, '.grok')));
+    expect(cfg.grokHomes.x1).toBe(fs.realpathSync(path.join(home, '.grok')));
+    // x2's home does not exist yet: the plain path (login creates it).
+    expect(cfg.grokHomes.x2).toBe(path.join(home, '.grok-x2'));
+    // Once it exists (here through a symlink), its real path.
+    fs.mkdirSync(path.join(t, 'x2-real'));
+    fs.symlinkSync(path.join(t, 'x2-real'), path.join(home, '.grok-x2'));
+    const cfg2 = loadConfig({ DECK_CONFIG_DIR: path.join(t, 'cfg'), PATH: path.join(t, 'none'), GROK_HOME: '/elsewhere' }, home, '/repo');
+    expect(cfg2.grokHomes.x2).toBe(fs.realpathSync(path.join(t, 'x2-real')));
+    expect(Object.values(cfg2.grokHomes)).not.toContain('/elsewhere');
     fs.rmSync(t, { recursive: true, force: true });
   });
   const listFiles = (root: string): string[] => fs.readdirSync(root, { recursive: true, withFileTypes: true })

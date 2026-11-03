@@ -1,4 +1,4 @@
-import { geminiSeatHome, type GeminiAccount } from '../../shared/accounts';
+import { geminiSeatHome, grokSeatHome, type GeminiAccount } from '../../shared/accounts';
 import type { EngineId } from '../../shared/setup-types';
 import { loginCommandFor } from '../setup/texts';
 
@@ -60,10 +60,12 @@ export function authTarget(seat: string, accounts: AuthAccounts, bins: AuthBins,
     if (typeof bin !== 'string') return bin;
     return { seat, engine: 'codex', label: loginCommandFor('codex'), bin, args: ['login'], extraEnv: {} };
   }
-  if (seat === 'x1') {
+  if (seat === 'x1' || seat === 'x2') {
     const bin = absoluteBin(bins.grok, 'grok 을 찾지 못했습니다');
     if (typeof bin !== 'string') return bin;
-    return { seat, engine: 'grok', label: loginCommandFor('grok'), bin, args: ['login', '--device-auth'], extraEnv: {} };
+    if (seat === 'x1') return { seat, engine: 'grok', label: loginCommandFor('grok'), bin, args: ['login', '--device-auth'], extraEnv: {} };
+    const seatHome = grokSeatHome('x2', home);
+    return { seat, engine: 'grok', label: `GROK_HOME=${displayDir(seatHome, home)} ${loginCommandFor('grok')}`, bin, args: ['login', '--device-auth'], extraEnv: { GROK_HOME: seatHome } };
   }
   if (seat === 'g1' || seat === 'g2') {
     const bin = absoluteBin(bins.gemini, 'agy 를 찾지 못했습니다');

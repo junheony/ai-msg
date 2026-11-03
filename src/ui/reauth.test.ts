@@ -45,6 +45,13 @@ describe('reauthWithUsage', () => {
     expect(reauthWithUsage(['b'], { grokSeats: { x1: { status: 'unknown', lastTurnAt: null, lastError: null, cooldownUntil: null, today: { inputTokens: 0, outputTokens: 0, turns: 0, day: '' } } } } as UsageSnapshot)).toEqual(['b']);
   });
 
+  it('adds x2 when it has no login (loggedIn false), x2 down too; a logged-in x2 is not added', () => {
+    const seat = (o: Record<string, unknown>) => ({ status: 'unknown', lastTurnAt: null, lastError: null, cooldownUntil: null, today: { inputTokens: 0, outputTokens: 0, turns: 0, day: '' }, ...o });
+    expect(reauthWithUsage([], { grokSeats: { x2: seat({ loggedIn: false }) } } as UsageSnapshot)).toEqual(['x2']);
+    expect(reauthWithUsage([], { grokSeats: { x1: seat({ status: 'down' }), x2: seat({ status: 'down' }) } } as UsageSnapshot)).toEqual(['x1', 'x2']);
+    expect(reauthWithUsage([], { grokSeats: { x2: seat({ loggedIn: true }) } } as UsageSnapshot)).toEqual([]);
+  });
+
   it('adds each Gemini seat whose usage poll found no Google login (g1 / g2 separately; an old snapshot\'s `gemini` is g1); a read failure while logged in is not a login problem', () => {
     const out = { status: 'down' as const, fetchedAt: null, loggedIn: false, buckets: [], error: 'Gemini 로그인 필요 — 사용량에서 재로그인' };
     const ok = { status: 'ok' as const, fetchedAt: 't', loggedIn: true, buckets: [{ name: 'Gemini · 5h', usedPct: 3, resetsAt: null }] };

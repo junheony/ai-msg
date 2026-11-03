@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { geminiStateDir as agyStateDir, type Account, type AccountNames, type AccountRegistry, type AccountRoot } from '../shared/accounts';
+import { GROK_ACCOUNTS, geminiStateDir as agyStateDir, grokSeatHome, type Account, type AccountNames, type AccountRegistry, type AccountRoot, type GrokAccount } from '../shared/accounts';
 import type { UsageMode } from '../shared/usage-types';
 import { loadAccountRegistry } from './accounts';
 import { resolveCodexBin } from './engine/CodexEngine';
@@ -41,8 +41,8 @@ export type DeckConfig = {
   /** null = Grok disabled (no `grok` Grok Build CLI found). Grok keeps its own login under GROK_HOME; deck never logs in. */
   grokBin: string | null;
   hermesBin: string | null;
-  /** Seat x1's GROK_HOME: the real path of `<home>/.grok` (the shell's GROK_HOME is never used, design §5). */
-  grokHome: string;
+  /** Each Grok seat's GROK_HOME (`grokSeatHome`, real path when it exists): x1 `<home>/.grok`, x2 `<home>/.grok-x2`. The shell's GROK_HOME is never used (design §5). */
+  grokHomes: Record<GrokAccount, string>;
   /** agy's g1 state dir: `<home>/.gemini/antigravity-cli`. g2 is `<home>/.agy-g2/.gemini/antigravity-cli`. Copied, never opened in place. */
   geminiStateDir: string;
   /** Where the Gemini summaries db copies are read (imports design §1.2); swept at start. */
@@ -244,7 +244,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, home: string = 
     geminiBin: resolveGeminiBin(env, home),
     hermesBin: resolveHermesBin(env, home, isExecutable),
     grokBin: resolveGrokBin(env, home, isExecutable, log),
-    grokHome: realOr(path.join(home, '.grok')),
+    grokHomes: Object.fromEntries(GROK_ACCOUNTS.map((a) => [a, realOr(grokSeatHome(a, home))])) as Record<GrokAccount, string>,
     geminiStateDir: agyStateDir('g1', home),
     importTmpDir: path.join(configDir, 'tmp', 'gemini-import'),
     grokBotDir: process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support', 'Grok Bot', 'sand-client-persistence') : null,

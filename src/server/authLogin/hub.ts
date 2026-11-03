@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ensureGeminiSeatHome } from '../engine/geminiHome';
+import { ensureGrokSeatHome } from '../engine/grokSeatHome';
 import { authChildEnv, authInputLine, authTarget, plainTerminal, type AuthAccounts, type AuthBins, type AuthTarget } from './spec';
 
 /** A pty whose stdin is the login program. `write` is bytes, not a command. */
@@ -56,6 +57,10 @@ export class AuthLoginHub {
     if ('error' in target) return { ok: false, status: 400, error: target.error };
     if (target.seat === 'g1' || target.seat === 'g2') {
       const ensured = ensureGeminiSeatHome(target.seat, this.deps.home);
+      if (!ensured.ok) return { ok: false, status: 400, error: ensured.error };
+    }
+    if (target.seat === 'x2') {
+      const ensured = ensureGrokSeatHome('x2', this.deps.home);
       if (!ensured.ok) return { ok: false, status: 400, error: ensured.error };
     }
     return this.open(target);

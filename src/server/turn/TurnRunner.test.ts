@@ -8,7 +8,7 @@ import type { ServerMessage } from '../../shared/protocol';
 import { StubEngine, failResult, okResult } from '../engine/StubEngine';
 import type { CodexEngine, CodexTurnRequest } from '../engine/CodexEngine';
 import type { GeminiTurnRequest } from '../engine/GeminiEngine';
-import type { GeminiAccount } from '../../shared/accounts';
+import type { GeminiAccount, GrokAccount } from '../../shared/accounts';
 import type { GrokTurnRequest } from '../engine/GrokEngine';
 import type { EngineEvent, EngineResult } from '../engine/Engine';
 import { chooseAutoModel } from '../routing/AutoModel';
@@ -1201,6 +1201,97 @@ const grokOk = (sid: string, text = 'ok'): EngineEvent[] => [
 const grokFail = (sid: string, errorText: string, errorKind: string): EngineEvent[] => [
   { kind: 'result', sessionId: sid, ok: false, text: '', usage: ZERO, errorText, stderr: null, errorKind, terminalReason: null } as EngineEvent,
 ];
+
+describe('TurnRunner: Grok seats (x1 / x2)', () => {
+  const XSID2 = 'grok-sess-0002';
+  /** A fake grok with seat logins, a carry hook and a fallback prompt; a new session gets `newId` (default XSID). */
+  function seats(o: { loggedIn: GrokAccount[]; carryFails?: boolean; newId?: string; fail?: (req: GrokTurnRequest) => boolean }) {
+    const calls: GrokTurnRequest[] = [];
+    const carries: unknown[] = [];
+    const dep = {
+      loggedIn: (a: GrokAccount) => o.loggedIn.includes(a),
+      carry: async (c: { from: GrokAccount; to: GrokAccount; sessionId: string }) => { carries.push(c); if (o.carryFails) throw new Error('copy boom'); },
+      fallbackPrompt: async (f: { request: string }) => `발췌\n\n${f.request}`,
+      async *run(req: GrokTurnRequest) {
+        calls.push(req);
+        const sid = req.resumeSessionId ?? o.newId ?? XSID;
+        await req.onSessionId?.(sid);
+        for (const e of o.fail?.(req) ? grokFail(sid, 'rate limited', 'rate_limit') : grokOk(sid)) yield e;
+      },
+    };
+    return { calls, carries, dep };
+  }
+  const notices = (c: Ctx) => c.msgs.filter((m) => m.type === 'turn_notice').map((m) => (m as { message: string }).message);
+  const stateOn = (account: GrokAccount): GrokSessionState => ({ engine: 'grok', account, sessionId: XSID, grokSessionId: XSID, cwd: '/w2', canonicalCwd: '/real/w2', lastTurnAtMs: 1, justCompacted: false, model: 'grok-4.7', effort: 'high', permissionMode: 'default', createdAtMs: 1, title: 't' });
+
+  it('a new session takes the first logged-in seat not in cooldown (x1 before x2); none logged in → refused', async () => {
+    const only2 = seats({ loggedIn: ['x2'] });
+    const c = await ctx(new StubEngine(async () => []), { grok: only2.dep });
+    await new TurnRunner(c.deps).run({ turnId: 't1', cwd: c.base, sessionId: null, text: 'x', engine: 'grok' }, c.sink);
+    expect(only2.calls[0]).toMatchObject({ account: 'x2' });
+    expect(c.msgs.find((m) => m.type === 'turn_started')).toMatchObject({ account: 'x2', reason: 'Grok 지정 · X2' });
+    expect(c.deps.store.get(XSID)).toMatchObject({ account: 'x2' });
+
+    // x1 hits its limit: the next new session goes to x2; a failed turn is not retried.
+    const both = seats({ loggedIn: ['x1', 'x2'], fail: (req) => req.account === 'x1' });
+    const d = await ctx(new StubEngine(async () => []), { grok: both.dep });
+    const runner = new TurnRunner(d.deps);
+    await runner.run({ turnId: 't1', cwd: d.base, sessionId: null, text: 'x', engine: 'grok' }, d.sink);
+    expect(both.calls.map((r) => r.account)).toEqual(['x1']);
+    await runner.run({ turnId: 't2', cwd: d.base, sessionId: null, text: 'y', engine: 'grok' }, d.sink);
+    expect(both.calls.map((r) => r.account)).toEqual(['x1', 'x2']);
+
+    const none = seats({ loggedIn: [] });
+    const e = await ctx(new StubEngine(async () => []), { grok: none.dep });
+    await new TurnRunner(e.deps).run({ turnId: 't1', cwd: e.base, sessionId: null, text: 'x', engine: 'grok' }, e.sink);
+    expect(none.calls).toHaveLength(0);
+    expect(e.msgs.at(-1)).toMatchObject({ type: 'turn_result', ok: false, errorText: expect.stringContaining('Grok 로그인 필요') });
+  });
+
+  it('a session whose seat is in cooldown is carried to the free seat: same id resumed there, account stored, notice', async () => {
+    const g = seats({ loggedIn: ['x1', 'x2'], fail: (req) => req.account === 'x1' });
+    const c = await ctx(new StubEngine(async () => []), { grok: g.dep });
+    await c.deps.store.set(stateOn('x1'));
+    const runner = new TurnRunner(c.deps);
+    await runner.run({ turnId: 't1', cwd: '/w2', sessionId: XSID, text: 'a' }, c.sink);
+    expect(c.msgs.at(-1)).toMatchObject({ ok: false });
+    expect(g.carries).toEqual([]);
+    await runner.run({ turnId: 't2', cwd: '/w2', sessionId: XSID, text: 'b' }, c.sink);
+    expect(g.carries).toEqual([{ from: 'x1', to: 'x2', sessionId: XSID }]);
+    expect(g.calls[1]).toMatchObject({ account: 'x2', resumeSessionId: XSID, prompt: 'b' });
+    expect(notices(c)).toContain('X1 한도 → X2 로 이어서 진행');
+    expect(c.msgs.at(-1)).toMatchObject({ type: 'turn_result', ok: true, sessionId: XSID, badge: { account: 'x2' } });
+    expect(c.deps.store.get(XSID)).toMatchObject({ account: 'x2', title: 't' });
+  });
+
+  it('a logged-out seat is carried too; with no other free seat it is refused, never run', async () => {
+    const g = seats({ loggedIn: ['x2'] });
+    const c = await ctx(new StubEngine(async () => []), { grok: g.dep });
+    await c.deps.store.set(stateOn('x1'));
+    await new TurnRunner(c.deps).run({ turnId: 't1', cwd: '/w2', sessionId: XSID, text: 'b' }, c.sink);
+    expect(g.calls[0]).toMatchObject({ account: 'x2', resumeSessionId: XSID });
+    expect(notices(c)).toContain('X1 로그인 없음 → X2 로 이어서 진행');
+
+    const lone = seats({ loggedIn: [] });
+    const d = await ctx(new StubEngine(async () => []), { grok: lone.dep });
+    await d.deps.store.set(stateOn('x1'));
+    await new TurnRunner(d.deps).run({ turnId: 't1', cwd: '/w2', sessionId: XSID, text: 'b' }, d.sink);
+    expect(lone.calls).toHaveLength(0);
+    expect(lone.carries).toEqual([]);
+    expect(d.msgs.at(-1)).toMatchObject({ type: 'turn_result', ok: false, errorText: expect.stringContaining('Grok X1 로그인 필요') });
+  });
+
+  it('a failed copy starts a new session on the other seat with the excerpt-led prompt; the original is left as it was', async () => {
+    const g = seats({ loggedIn: ['x2'], carryFails: true, newId: XSID2 });
+    const c = await ctx(new StubEngine(async () => []), { grok: g.dep });
+    await c.deps.store.set(stateOn('x1'));
+    await new TurnRunner(c.deps).run({ turnId: 't1', cwd: '/w2', sessionId: XSID, text: '계속' }, c.sink);
+    expect(g.calls[0]).toMatchObject({ account: 'x2', resumeSessionId: null, prompt: '발췌\n\n계속', model: 'grok-4.7' });
+    expect(notices(c).some((n) => n.startsWith('X1 로그인 없음 → X2 로 이어서 진행') && n.includes('copy boom') && n.includes('새 세션'))).toBe(true);
+    expect(c.deps.store.get(XSID)).toMatchObject({ account: 'x1', lastTurnAtMs: 1 });
+    expect(c.deps.store.get(XSID2)).toMatchObject({ engine: 'grok', account: 'x2', title: 't' });
+  });
+});
 
 describe('TurnRunner: Grok sessions (explicit only)', () => {
   it('engine grok: seat x1, default model and effort, stores a grok state (before the prompt) and a sidebar entry', async () => {

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { execFile, spawn as nodeSpawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { Account } from '../../shared/accounts';
+import type { GrokAccount } from '../../shared/accounts';
 import type { Effort } from '../../shared/models';
 import { ZERO_USAGE, type PermissionDecision, type TurnUsage } from '../../shared/turn-types';
 import type { GrokBilling } from '../../shared/usage-types';
@@ -77,7 +77,8 @@ export const GROK_TEXT = {
 export const grokEngineLockedText = (reason: string) => `Grok 엔진 잠김 — ${reason} (설정 화면에서 해제하거나 서버 재시작)`;
 
 export type GrokTurnRequest = {
-  account: Account;
+  /** The seat: its GROK_HOME (`GrokDeps.grokHomes`) holds the login and the session. */
+  account: GrokAccount;
   /** The session's canonical cwd; realpath'd again before spawn. */
   cwd: string;
   /** Grok session id; null starts a new session. */
@@ -169,10 +170,15 @@ export const grokEngineLock = new GrokEngineLock();
 export type GrokSessionStamp = { size: number; mtimeMs: number };
 const grokSessionStamps = new Map<string, GrokSessionStamp>();
 
+/** A session just carried into `grokHomeReal` from another seat: its old stamp there is stale, not a write outside deck. */
+export function forgetGrokSessionStamp(grokHomeReal: string, sessionId: string): void {
+  grokSessionStamps.delete(`${grokHomeReal}\0${sessionId}`);
+}
+
 export type GrokDeps = {
   bin: string;
-  /** The seat's GROK_HOME, given by deck (never inherited from the shell). */
-  grokHome: string;
+  /** Each seat's GROK_HOME, given by deck (never inherited from the shell); a turn uses its request's seat. */
+  grokHomes: Record<GrokAccount, string>;
   /** Parent of the per-turn shadow HOME folders (`<configDir>/homes/grok`). */
   homesDir: string;
   /** The user's real HOME: source of the allowed links, and the HOME the edit-auto and project checks compare with. */
@@ -565,7 +571,8 @@ class GrokTurn {
     if (locked !== null) { this.finish(this.result(false, grokEngineLockedText(locked), { errorKind: 'grok_engine_locked' })); return; }
     if (req.permissionMode === 'plan') { this.finish(this.result(false, GROK_TEXT.planUnsupported, { errorKind: 'permission_mode' })); return; }
     let grokHomeReal: string;
-    try { grokHomeReal = await fs.realpath(this.deps.grokHome); } catch { grokHomeReal = path.resolve(this.deps.grokHome); }
+    const seatHome = this.deps.grokHomes[req.account];
+    try { grokHomeReal = await fs.realpath(seatHome); } catch { grokHomeReal = path.resolve(seatHome); }
     this.realHome = await fs.realpath(this.deps.realHome).catch(() => path.resolve(this.deps.realHome));
     try {
       this.releases.push(await this.lock.acquire(grokLockKey(grokHomeReal, req.resumeSessionId, randomUUID()), { timeoutMs: this.t.lockMs, signal: this.cancelAc.signal }));

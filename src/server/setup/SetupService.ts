@@ -21,7 +21,7 @@ export class SetupService {
   private readonly now: () => number;
 
   constructor(private readonly o: {
-    cfg: Pick<DeckConfig, 'claudeBin' | 'codexBin' | 'geminiBin' | 'grokBin' | 'grokHome' | 'home' | 'configDir'>;
+    cfg: Pick<DeckConfig, 'claudeBin' | 'codexBin' | 'geminiBin' | 'grokBin' | 'grokHomes' | 'home' | 'configDir'>;
     /** The registry the running server started with. */
     accounts: AccountRegistry;
     store: SetupStore;

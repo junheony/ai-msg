@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type { GrokAccount } from '../../shared/accounts';
 import { isEffort, type Effort } from '../../shared/models';
 import type { SessionEntry } from '../../shared/session-types';
 import { GROK_SESSION_ID_RE } from '../engine/GrokEngine';
@@ -47,9 +48,9 @@ export async function readGrokSummary(dir: string): Promise<GrokHead | null> {
 type Cached = { stamp: string; head: GrokHead | null; firstPrompt: string | null };
 
 /**
- * Grok CLI sessions under `GROK_HOME/sessions/<encoded cwd>/<id>/`, read-only, as Grok sidebar entries (design
+ * Grok CLI sessions under each seat's `GROK_HOME/sessions/<encoded cwd>/<id>/`, read-only, as Grok sidebar entries (design
  * §2.1). deck's own Grok sessions live in the same place; SessionIndex drops the ids deck already owns.
- * Left out: sub-agent sessions, empty ones, another GROK_HOME's, dirs whose real path leaves `GROK_HOME/sessions`,
+ * Left out: sub-agent sessions, empty ones, those whose summary names another GROK_HOME than the one they sit in, dirs whose real path leaves `GROK_HOME/sessions`,
  * and those whose cwd is a temp dir that no longer exists (finished spikes / scripts). A summary is re-read only
  * when its mtime or size changed.
  */
@@ -61,7 +62,8 @@ export class GrokSessionIndex implements ImportIndex {
   readonly refresh: () => Promise<void>;
 
   constructor(
-    private readonly grokHome: string,
+    /** Every seat's GROK_HOME; an entry's `account` is the seat whose home it came from (the same id in both = the newer copy). */
+    private readonly homes: readonly { account: GrokAccount; home: string }[],
     private readonly readSummary: typeof readGrokSummary = readGrokSummary,
     private readonly readFirstPrompt: typeof readGrokFirstPrompt = readGrokFirstPrompt,
     private readonly log: (msg: string) => void = (m) => console.log(m),
@@ -70,17 +72,29 @@ export class GrokSessionIndex implements ImportIndex {
   }
 
   private async scan(): Promise<void> {
-    const root = await fs.realpath(path.join(this.grokHome, 'sessions')).catch(() => null);
-    if (!root) { this.entries = []; this.byId = new Map(); return; }
-    const home = await fs.realpath(this.grokHome).catch(() => this.grokHome);
-    const subdirs = async (p: string) => (await fs.readdir(p, { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory()).map((d) => path.join(p, d.name));
-    const dirs = (await Promise.all((await subdirs(root)).map(subdirs))).flat();
     const dirOk = new Map<string, Promise<boolean>>();
     const exists = (cwd: string) => { let v = dirOk.get(cwd); if (!v) { v = fs.stat(cwd).then((s) => s.isDirectory(), () => false); dirOk.set(cwd, v); } return v; };
     const homeOk = new Map<string, Promise<string>>();
     const realHome = (p: string) => { let v = homeOk.get(p); if (!v) { v = fs.realpath(p).catch(() => p); homeOk.set(p, v); } return v; };
     const byId = new Map<string, SessionEntry>();
     const seen = new Set<string>();
+    let hidden = 0;
+    for (const seat of this.homes) {
+      const root = await fs.realpath(path.join(seat.home, 'sessions')).catch(() => null);
+      if (!root) continue;
+      hidden += await this.scanHome(seat.account, root, await realHome(seat.home), { exists, realHome, byId, seen });
+    }
+    for (const k of this.cache.keys()) if (!seen.has(k)) this.cache.delete(k);
+    if (hidden !== this.lastHidden) { this.log(`grok imports: ${hidden} hidden (temp cwd gone)`); this.lastHidden = hidden; }
+    this.byId = byId;
+    this.entries = [...byId.values()];
+  }
+
+  /** One seat's `sessions` dir into `byId`; returns how many were hidden (temp cwd gone). */
+  private async scanHome(account: GrokAccount, root: string, home: string, s: { exists: (cwd: string) => Promise<boolean>; realHome: (p: string) => Promise<string>; byId: Map<string, SessionEntry>; seen: Set<string> }): Promise<number> {
+    const { exists, realHome, byId, seen } = s;
+    const subdirs = async (p: string) => (await fs.readdir(p, { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory()).map((d) => path.join(p, d.name));
+    const dirs = (await Promise.all((await subdirs(root)).map(subdirs))).flat();
     let hidden = 0;
     for (const dir of dirs) {
       const real = await fs.realpath(dir).catch(() => null);
@@ -107,7 +121,7 @@ export class GrokSessionIndex implements ImportIndex {
       const lastModified = h.updatedMs ?? st.mtimeMs;
       if (prev && prev.lastModified >= lastModified) continue;
       byId.set(h.id, {
-        sessionId: h.id, account: 'x1', engine: 'grok', cwd: h.cwd, projectDir: real, file,
+        sessionId: h.id, account, engine: 'grok', cwd: h.cwd, projectDir: real, file,
         title: h.title ?? c.firstPrompt ?? UNTITLED, lastModified, sizeBytes: st.size, imported: true,
         ...(h.kind === 'headless' ? { autoRun: true } : {}),
         ...(gone ? { cwdMissing: true } : {}),
@@ -115,10 +129,7 @@ export class GrokSessionIndex implements ImportIndex {
         ...(h.effort ? { grokEffort: h.effort } : {}),
       });
     }
-    for (const k of this.cache.keys()) if (!seen.has(k)) this.cache.delete(k);
-    if (hidden !== this.lastHidden) { this.log(`grok imports: ${hidden} hidden (temp cwd gone)`); this.lastHidden = hidden; }
-    this.byId = byId;
-    this.entries = [...byId.values()];
+    return hidden;
   }
 
   list(): SessionEntry[] {

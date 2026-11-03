@@ -131,7 +131,7 @@ function tilde(dir: string, home: string): string {
 export type ProbeProfile = { id: string; label: string; dir: string; home: boolean; active: boolean; env: Record<string, string | undefined> };
 
 export async function probeEngines(o: {
-  cfg: Pick<DeckConfig, 'claudeBin' | 'codexBin' | 'geminiBin' | 'grokBin' | 'grokHome' | 'home'>;
+  cfg: Pick<DeckConfig, 'claudeBin' | 'codexBin' | 'geminiBin' | 'grokBin' | 'grokHomes' | 'home'>;
   profiles: ReadonlyArray<ProbeProfile>;
   env: NodeJS.ProcessEnv;
   exec?: ProbeExec;
@@ -191,7 +191,7 @@ export async function probeEngines(o: {
     Promise.all(o.profiles.map(probeProfile)),
     probeOther('codex', cfg.codexBin, codexEnv(o.env), ['login', 'status'], (r) => parseCodexLogin(r.code, r.stdout)),
     probeGemini(),
-    probeOther('grok', cfg.grokBin, grokEnv(o.env, cfg.grokHome), ['models'], (r) => parseGrokModels(`${r.stdout}\n${r.stderr ?? ''}`)),
+    probeOther('grok', cfg.grokBin, grokEnv(o.env, cfg.grokHomes.x1), ['models'], (r) => parseGrokModels(`${r.stdout}\n${r.stderr ?? ''}`)),
   ]);
 
   let claude: EngineProbe;

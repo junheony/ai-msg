@@ -26,7 +26,12 @@ describe('authTarget', () => {
 
   it('codex, grok device-auth and the two agy seats are their login commands; unknown seats are refused', () => {
     expect(authTarget('gpt', accounts(), bins, '/h')).toMatchObject({ bin: '/usr/bin/codex', args: ['login'], label: 'codex login' });
-    expect(authTarget('x1', accounts(), bins, '/h')).toMatchObject({ bin: '/h/.grok/bin/grok', args: ['login', '--device-auth'], label: 'grok login --device-auth' });
+    expect(authTarget('x1', accounts(), bins, '/h')).toMatchObject({ bin: '/h/.grok/bin/grok', args: ['login', '--device-auth'], label: 'grok login --device-auth', extraEnv: {} });
+    // x2: the same device-auth login, run with that seat's GROK_HOME.
+    expect(authTarget('x2', accounts(), bins, '/h')).toMatchObject({
+      engine: 'grok', bin: '/h/.grok/bin/grok', args: ['login', '--device-auth'], label: 'GROK_HOME=~/.grok-x2 grok login --device-auth', extraEnv: { GROK_HOME: '/h/.grok-x2' },
+    });
+    expect(authTarget('x2', accounts(), { ...bins, grok: null }, '/h')).toMatchObject({ error: expect.stringContaining('grok') });
     expect(authTarget('g1', accounts(), bins, '/h')).toMatchObject({
       bin: '/h/.local/bin/agy', args: [], label: 'agy', cols: 500,
       extraEnv: { HOME: '/h', SSH_CONNECTION: '127.0.0.1 0 127.0.0.1 22', SSH_CLIENT: '127.0.0.1 0 22' },

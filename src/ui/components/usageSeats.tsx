@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { GEMINI_ACCOUNTS, GROK_ACCOUNTS, type Account, type GeminiAccount, type GrokAccount, type Seat } from '../../shared/accounts';
+import { GEMINI_ACCOUNTS, GROK_ACCOUNTS, GROK_LABEL, type Account, type GeminiAccount, type GrokAccount, type Seat } from '../../shared/accounts';
 import type { GrokStatus } from '../../shared/protocol';
 import { ClaudeMark, GeminiMark, GrokMark, OpenAIMark } from './EngineMark';
 import { RefreshIcon } from './icons';
@@ -272,7 +272,7 @@ export function grokBotLine(b: GrokBotUsage, now: number): string {
   return `${b.planLabel ?? '플랜'} ${leftPct(b.percentUsed)}% 남음${reset}${stale}`;
 }
 
-function grokSeatData(seat: Seat, snap: GrokUsage, now: number, bot?: GrokBotUsage | null): SeatData {
+function grokSeatData(seat: GrokAccount, snap: GrokUsage, now: number, bot?: GrokBotUsage | null): SeatData {
   const g = grokNow(snap, now);
   const tally = `입력 ${g.today.inputTokens.toLocaleString('en-US')} · 출력 ${g.today.outputTokens.toLocaleString('en-US')}`;
   const tier = g.billing?.tier ?? null;
@@ -285,6 +285,11 @@ function grokSeatData(seat: Seat, snap: GrokUsage, now: number, bot?: GrokBotUsa
   );
   const week = grokBillingWindow(g.billing, now);
   const mark = <GrokMark className="usage-mark grok" />;
+  // No login on this seat at all (x2 before its first `grok login`): 로그인 필요 and a 로그인 button, like a logged-out Gemini seat.
+  if (g.loggedIn === false) {
+    const hint = `Grok ${GROK_LABEL[seat]} 로그인 필요 — 로그인 버튼으로 xAI 로그인하면 이 자리를 쓸 수 있습니다`;
+    return { seat, engine: 'grok', mark, rows: [], status: 'unknown', reasonLine: '로그인 필요', hint, loginNeeded: true, extraPopover };
+  }
   if (!week || !g.billing) {
     return {
       seat, engine: 'grok', mark, rows: [], status: g.status,
@@ -447,7 +452,8 @@ export function buildSeats(usage: UsageSnapshot, active: readonly { id: Account 
         ...(g.fetchedAt ? { observed: `확인 · ${resetStamp(g.fetchedAt)}` } : {}),
       };
     }),
-    ...(grok?.bin ? GROK_ACCOUNTS : []).map((a) => grokSeatData(a, grokOf(a) ?? { status: 'unknown', lastTurnAt: null, lastError: null, cooldownUntil: null, today: { inputTokens: 0, outputTokens: 0, turns: 0, day: '' } }, now, usage.grokBot)),
+    // x1 always (while the CLI is installed); x2 once the server reports it (an older server only knows x1).
+    ...(grok?.bin ? GROK_ACCOUNTS.filter((a) => a === 'x1' || grokOf(a) !== undefined) : []).map((a) => grokSeatData(a, grokOf(a) ?? { status: 'unknown', lastTurnAt: null, lastError: null, cooldownUntil: null, today: { inputTokens: 0, outputTokens: 0, turns: 0, day: '' } }, now, a === 'x1' ? usage.grokBot : undefined)),
   ];
 }
 

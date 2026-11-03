@@ -101,5 +101,15 @@ export function grokBotHandoffMessage(oldTitle: string, excerpt: string): string
   ].join('\n\n');
 }
 
+/** The first prompt of a new Grok session on `toLabel` when the `fromLabel` session could not be carried over (sent as is). */
+export function grokSeatHandoffMessage(fromLabel: string, toLabel: string, excerpt: string, request: string): string {
+  return [
+    `Grok ${fromLabel} 세션을 ${toLabel} 로 옮기지 못해 새 세션으로 이어갑니다. 아래는 이전 대화 발췌입니다(도구 호출 제외).`,
+    excerpt.trim() || '(발췌할 이전 대화가 없습니다)',
+    '이어서 할 요청:',
+    request,
+  ].join('\n\n');
+}
+
 /** Shown under the composer of an imported agy (Gemini) conversation: its past messages are not replayed in deck. */
 export const GEMINI_IMPORT_NOTE = '이전 메시지는 MSG 에 보이지 않지만 agy 가 기억하고 이어갑니다';

@@ -63,7 +63,7 @@ function collectMsg(deps: HubDeps): HubMode {
   const fableOut = seats.filter((s) => !seatOut(s) && s.fable !== null && s.fable >= 100);
   if (fableOut.length) alerts.push({ level: 'info', text: `Fable 한도 100% · ${fableOut.map((s) => s.label).join(', ')} — 다른 모델은 사용 가능` });
   for (const s of out) alerts.push({ level: seatLevel, text: `${s.label} 소진${s.fiveHour !== null && s.fiveHour >= 100 ? ' · 5시간 100%' : ' · 주간 100%'}`, hint: s.resetsAt ? `리셋 ${fmtKst(s.resetsAt)}` : s.weeklyResetsAt ? `주간 리셋 ${fmtKst(s.weeklyResetsAt)}` : undefined });
-  for (const s of login) alerts.push({ level: seatLevel, text: `${s.label} 로그인 필요`, hint: s.id === 'x1' ? '터미널 모드 상단 칩 → Grok → 다시 로그인 (grok 로그인 창)' : '터미널 모드 상단 칩 → Gemini → 다시 로그인 (agy TUI, 끝나면 q)' });
+  for (const s of login) alerts.push({ level: seatLevel, text: `${s.label} 로그인 필요`, hint: s.id === 'x1' || s.id === 'x2' ? '터미널 모드 상단 칩 → Grok → 다시 로그인 (grok 로그인 창)' : '터미널 모드 상단 칩 → Gemini → 다시 로그인 (agy TUI, 끝나면 q)' });
   for (const s of cooling) alerts.push({ level: 'info', text: `${s.label} 쿨다운${s.resetsAt ? ` · ${fmtKst(s.resetsAt)}까지` : ''}` });
   if (seats.length && !answering.length && !login.length) alerts.push({ level: 'info', text: '좌석 사용량 응답 없음 — usage-deck 확인' });
 

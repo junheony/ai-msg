@@ -1,5 +1,6 @@
 import type { Account, AccountNames, GeminiAccount } from '../../shared/accounts';
-import { grokBillingWindow, parseIsoUtc, type GeminiBucket, type UsageSnapshot } from '../../shared/usage-types';
+import { GROK_ACCOUNTS } from '../../shared/accounts';
+import { grokBillingWindow, parseIsoUtc, type GeminiBucket, type GrokBilling, type UsageSnapshot } from '../../shared/usage-types';
 import type { EngineLimits, GeminiGroup, GeminiSeatLimits } from './AutoRoute';
 
 /**
@@ -49,12 +50,18 @@ function remainingByGroup(buckets: readonly GeminiBucket[]): Record<GeminiGroup,
 }
 
 /**
- * The Grok seat's subscription used % (and its period's reset time) for the current period; null when never read, its
- * period has ended, or — review item 3 — the window's end is unknown and the cached reading is over 24h old (stale
- * enough that it should not keep blocking Grok routing).
+ * The least-used logged-in Grok seat's subscription used % (and its period's reset time) for the current period (x1 on a
+ * tie or when no seat has one); null when never read, its period has ended, or — review item 3 — the window's end is
+ * unknown and the cached reading is over 24h old (stale enough that it should not keep blocking Grok routing).
  */
 function grokPeriodUsage(usage: UsageSnapshot, nowMs: number): { periodUsedPct: number | null; periodResetsAtMs: number | null } {
-  const billing = usage.grokSeats?.x1?.billing;
+  const read = GROK_ACCOUNTS.flatMap((a) => { const s = usage.grokSeats?.[a]; return s && s.loggedIn !== false ? [seatPeriodUsage(s.billing ?? undefined, nowMs)] : []; });
+  // A seat with no current reading may have room: nothing to block on.
+  if (!read.length || read.some((r) => r.periodUsedPct === null)) return { periodUsedPct: null, periodResetsAtMs: null };
+  return read.reduce((a, b) => (b.periodUsedPct! < a.periodUsedPct! ? b : a));
+}
+
+function seatPeriodUsage(billing: GrokBilling | undefined, nowMs: number): { periodUsedPct: number | null; periodResetsAtMs: number | null } {
   if (billing && !billing.windowEnd) {
     const fetched = ms(billing.fetchedAt);
     if (fetched !== null && nowMs - fetched > 24 * 3600_000) return { periodUsedPct: null, periodResetsAtMs: null };

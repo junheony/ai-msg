@@ -22,9 +22,11 @@ import { SlashCommandCache } from './engine/slashCommands';
 import { FileLister } from './files';
 import { GeminiEngine, GeminiLogin } from './engine/GeminiEngine';
 import { HermesEngine } from './engine/HermesEngine';
-import { grokEngineLock, runGrokTurn } from './engine/GrokEngine';
+import { forgetGrokSessionStamp, grokEngineLock, runGrokTurn } from './engine/GrokEngine';
 import { runGrokInspect } from './engine/grokInspect';
 import { probeGrokBilling } from './engine/grokBilling';
+import { carryGrokSession, grokCarryFallbackPrompt } from './engine/grokCarry';
+import { grokSeatLoggedIn } from './engine/grokSeatHome';
 import { grokLock } from './engine/grokLock';
 import { sweepShadowHomes } from './engine/shadowHome';
 import { grokEnv } from './engine/grokEnv';
@@ -79,7 +81,7 @@ import { isOtherEngineState } from './turn/SessionState';
 import { MiniTracker } from './mini/MiniTracker';
 import { createMiniStatus } from './mini/status';
 import { WidgetTokenStore } from './mini/widgetToken';
-import { GEMINI_ACCOUNTS, geminiStateDir, type GeminiAccount } from '../shared/accounts';
+import { GEMINI_ACCOUNTS, GROK_ACCOUNTS, geminiStateDir, type GeminiAccount, type GrokAccount } from '../shared/accounts';
 import type { PermMode } from '../shared/permission';
 import type { GrokStatus, ServerMessage } from '../shared/protocol';
 
@@ -179,7 +181,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     const holders = new ProcessHolders();
     // Conversations made outside deck (imports design): Grok CLI / agy only when deck can continue them; Grok Bot read-only (macOS).
     await fs.rm(cfg.importTmpDir, { recursive: true, force: true }).catch(() => undefined);
-    const grokImports = cfg.grokBin ? new GrokSessionIndex(cfg.grokHome) : null;
+    const grokImports = cfg.grokBin ? new GrokSessionIndex(GROK_ACCOUNTS.map((account) => ({ account, home: cfg.grokHomes[account] }))) : null;
     const geminiImports = cfg.geminiBin ? new GeminiConversationIndex(GEMINI_ACCOUNTS.map((account) => ({ account, dir: geminiStateDir(account, cfg.home) })), cfg.importTmpDir) : null;
     const grokBotImports = new GrokBotIndex(cfg.grokBotDir, cfg.home);
     grokBotImports.onUsage = (u) => usage.applyGrokBot(u);
@@ -233,7 +235,9 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       return { available: gemini !== null, loggedIn: Object.fromEntries(GEMINI_ACCOUNTS.map((a) => [a, geminiLogin?.get(a) ?? false])) as Record<GeminiAccount, boolean> };
     };
     // Grok (Grok Build CLI over ACP): explicit engine only. Login is not checked up front (design §5): a logged-out turn ends
-    // with "Grok 로그인 필요". x1's GROK_HOME is the real path of ~/.grok, never the shell's GROK_HOME.
+    // with "Grok 로그인 필요". GROK_HOME is the seat's (x1 ~/.grok, x2 ~/.grok-x2, real paths), never the shell's GROK_HOME.
+    // A seat is logged in when its auth.json exists (stat only): new sessions skip one that is not; runGrok carries a
+    // session to the other seat when its own is in cooldown or logged out (grokCarry).
     const hermes = cfg.hermesBin ? new HermesEngine({ bin: cfg.hermesBin }) : null;
     const grokBin = cfg.grokBin;
     // Each turn gets a fresh shadow HOME under here (§14.9-1); folders a crashed server left behind go at start — awaited,
@@ -241,25 +245,39 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     const grokHomesDir = path.join(cfg.configDir, 'homes', 'grok');
     if (grokBin) await sweepShadowHomes(grokHomesDir).catch((err: unknown) => console.error('deck: sweeping Grok shadow homes failed', err instanceof Error ? err.message : err));
     const grokDeps = grokBin ? {
-      bin: grokBin, grokHome: cfg.grokHome, homesDir: grokHomesDir, realHome: cfg.home,
+      bin: grokBin, grokHomes: cfg.grokHomes, homesDir: grokHomesDir, realHome: cfg.home,
       inspect: (env: Record<string, string>, cwd: string) => runGrokInspect(grokBin, env, cwd), children,
     } : null;
-    const grok = grokDeps ? { run: (req: Parameters<typeof runGrokTurn>[0]) => runGrokTurn(req, grokDeps) } : null;
+    const grok = grokDeps ? {
+      run: (req: Parameters<typeof runGrokTurn>[0]) => runGrokTurn(req, grokDeps),
+      loggedIn: (a: GrokAccount) => grokSeatLoggedIn(cfg.grokHomes[a]),
+      carry: async (o: { from: GrokAccount; to: GrokAccount; sessionId: string }) => {
+        const dir = await carryGrokSession({ fromHome: cfg.grokHomes[o.from], toHome: cfg.grokHomes[o.to], sessionId: o.sessionId });
+        forgetGrokSessionStamp(path.dirname(path.dirname(path.dirname(dir))), o.sessionId);
+        void grokImports?.refresh();
+      },
+      fallbackPrompt: (o: { from: GrokAccount; to: GrokAccount; sessionId: string; request: string }) => grokCarryFallbackPrompt({ ...o, fromHome: cfg.grokHomes[o.from] }),
+    } : null;
     // Grok usage card (usage header design §4/§7-4): deck's own Grok turns, plus the subscription's usage (`_x.ai/billing`)
     // read at the end of each turn and, while idle, by the poller (same deps — shadow HOME, env, grok inspect — as a turn).
     const grokUsage = grokBin ? new GrokUsageTracker({ file: path.join(cfg.configDir, 'grok-usage.json'), usage, log: (line) => console.error(line) }) : null;
-    const grokBilling = grokDeps && grokUsage
-      ? new GrokBillingPoller({
-        probe: (signal) => probeGrokBilling(grokDeps, undefined, signal), tracker: grokUsage, busy: () => grokLock.size > 0,
-        authFile: path.join(cfg.grokHome, 'auth.json'), log: (line) => console.error(line),
-      })
-      : null;
-    grokBilling?.start();
-    cleanup.push(() => void grokBilling?.stop());
+    // One poller per seat; x2 is not probed (and its card says 로그인) while ~/.grok-x2/auth.json does not exist.
+    const grokBilling: Partial<Record<GrokAccount, GrokBillingPoller>> = {};
+    if (grokDeps && grokUsage) {
+      for (const account of GROK_ACCOUNTS) {
+        grokBilling[account] = new GrokBillingPoller({
+          account, probe: (signal) => probeGrokBilling(grokDeps, undefined, signal, account), tracker: grokUsage, busy: () => grokLock.size > 0,
+          authFile: path.join(cfg.grokHomes[account], 'auth.json'), log: (line) => console.error(line), skipLoggedOut: account !== 'x1',
+        });
+      }
+    }
+    const grokPollers = () => Object.values(grokBilling);
+    for (const p of grokPollers()) p.start();
+    cleanup.push(() => { for (const p of grokPollers()) void p.stop(); });
     const grokStatusBase: GrokStatus = { bin: grok !== null };
     const grokStatus = (): GrokStatus => ({ ...grokStatusBase, locked: grokEngineLock.reason });
     if (grokBin) {
-      execFile(grokBin, ['--version'], { timeout: 5_000, env: grokEnv(process.env, cfg.grokHome) }, (err, stdout) => {
+      execFile(grokBin, ['--version'], { timeout: 5_000, env: grokEnv(process.env, cfg.grokHomes.x1) }, (err, stdout) => {
         const v = String(stdout ?? '').trim().split('\n')[0];
         if (!err && v) grokStatusBase.version = v.slice(0, 120);
       });
@@ -373,7 +391,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       spawn: openAuthPty, baseEnv: process.env,
       // A finished device login should show subscription usage without waiting out the auth backoff or restarting.
       onExit: (seat, code) => {
-        if (seat === 'x1' && code === 0) grokBilling?.nudge();
+        if ((seat === 'x1' || seat === 'x2') && code === 0) grokBilling[seat]?.nudge();
         // agy is a TUI the owner quits after logging in; any exit is a reason to re-read that seat's quota soon.
         if (seat === 'g1' || seat === 'g2') geminiUsage?.bump();
       },
@@ -399,7 +417,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       widgetToken: new WidgetTokenStore(path.join(cfg.configDir, 'widget-token')),
     };
     const realHandler = createRequestHandler({ hub, research: createResearchService(researchDir(cfg.home)), mini, token, uiDir: cfg.uiDir, build: () => liveBuildId(cfg.uiDir), version: packageVersion(), usage, refreshUsage: async () => { await codexUsage.pollOnce(); await usage.pollOnce(); }, index, devOrigins: cfg.devOrigins, extraHosts, extraSessions: () => store.codexEntries(), attachments, home: cfg.home, onIndexChanged: () => notifyIndex(), pins, sessionIcons, memory, meta, search, files, commands, push: { notifier: push, store: pushSubs }, forks: runner, trash: runner, usageHistory, highlights: events, serverUpdate, setup, authLogin });
-    const ws = attachWebSocket(servers, { holders, grokHome: cfg.grokBin ? cfg.grokHome : null, build: () => liveBuildId(cfg.uiDir), token, devOrigins: cfg.devOrigins, runner, index, usage, store, extraHosts, codexAvailable: codex !== null, hermesAvailable: hermes !== null, accounts, geminiStatus, grokStatus, grokUnlock: () => grokEngineLock.unlock(), cwdRoots: cfg.cwdRoots, pins, sessionIcons, settings, notify: (m) => { push.notify(m); events.record(m); watch.observe(m); commander.observe(m); miniTracker.observe(m); }, onUserSend: (sessionId) => { watch.userSent(sessionId); commander.userIntervened(sessionId); }, commander, retryDue: (sessionId) => watch.retryDue(sessionId), attachments, meta, acceptedRefs: new AcceptedRefs(path.join(cfg.configDir, 'accepted-refs.json')), activityFile: path.join(cfg.configDir, 'activity.json'), tasks, pushTask: (p) => { void push.sendAll(p); }, setup: { needed: () => setupStore.needed() }, hub: hub.status });
+    const ws = attachWebSocket(servers, { holders, grokHomes: cfg.grokBin ? cfg.grokHomes : null, build: () => liveBuildId(cfg.uiDir), token, devOrigins: cfg.devOrigins, runner, index, usage, store, extraHosts, codexAvailable: codex !== null, hermesAvailable: hermes !== null, accounts, geminiStatus, grokStatus, grokUnlock: () => grokEngineLock.unlock(), cwdRoots: cfg.cwdRoots, pins, sessionIcons, settings, notify: (m) => { push.notify(m); events.record(m); watch.observe(m); commander.observe(m); miniTracker.observe(m); }, onUserSend: (sessionId) => { watch.userSent(sessionId); commander.userIntervened(sessionId); }, commander, retryDue: (sessionId) => watch.retryDue(sessionId), attachments, meta, acceptedRefs: new AcceptedRefs(path.join(cfg.configDir, 'accepted-refs.json')), activityFile: path.join(cfg.configDir, 'activity.json'), tasks, pushTask: (p) => { void push.sendAll(p); }, setup: { needed: () => setupStore.needed() }, hub: hub.status });
     cleanup.push(() => ws.close());
     notifyIndex = () => ws.broadcastIndex();
     submitRetry = (r) => ws.submitRetry(r);
@@ -430,7 +448,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       // grokBilling.stop() aborts an in-progress billing probe; awaited below so shutdown does not race it (review item 5).
       // The permission bridge (unix socket + its temp dir) closes inside the same bounded wait as the event log.
       // The lock goes last: a new server may take the config dir only once this one has written everything.
-      void flushThenExit(() => Promise.all([events.flush(), claude.close(), grokBilling?.stop() ?? Promise.resolve()]).then(() => {}), () => { lock.release(); process.exit(0); });
+      void flushThenExit(() => Promise.all([events.flush(), claude.close(), ...grokPollers().map((p) => p.stop())]).then(() => {}), () => { lock.release(); process.exit(0); });
     };
     restartCtl = installGracefulShutdown(process, ws, { maxMs: cfg.drainMaxMs, log: (m) => console.log(m), exit: shutdown, onDrain: () => events.recordServer('재시작 대기') });
     o.onListening?.({ port, addresses, tokenFile: cfg.tokenFile, tokenCreated, lockFile: lock.file });

@@ -18,8 +18,8 @@ const exec: ProbeExec = async (_bin, args, env) => {
   return { code: 0, stdout: 'v1\n', timedOut: false };
 };
 
-function cfg(): Pick<DeckConfig, 'claudeBin' | 'codexBin' | 'geminiBin' | 'grokBin' | 'grokHome' | 'home' | 'configDir'> {
-  return { claudeBin: { ok: true, bin: '/fake/claude', version: '9.9.9', belowRecommended: false }, codexBin: null, geminiBin: null, grokBin: null, grokHome: path.join(home, '.grok'), home, configDir };
+function cfg(): Pick<DeckConfig, 'claudeBin' | 'codexBin' | 'geminiBin' | 'grokBin' | 'grokHomes' | 'home' | 'configDir'> {
+  return { claudeBin: { ok: true, bin: '/fake/claude', version: '9.9.9', belowRecommended: false }, codexBin: null, geminiBin: null, grokBin: null, grokHomes: { x1: path.join(home, '.grok'), x2: path.join(home, '.grok-x2') }, home, configDir };
 }
 
 async function service(o: { ttlMs?: number; now?: () => number; supervised?: boolean } = {}) {

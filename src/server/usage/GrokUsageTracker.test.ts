@@ -210,6 +210,18 @@ describe('GrokUsageTracker billing (`_x.ai/billing` readings)', () => {
     expect(new GrokUsageTracker({ file, now: () => DAY1 }).snapshotOf('x1', DAY1).status).toBe('down');
   });
 
+  it('noteLoggedIn(false) lists the seat as loggedIn:false (pushed once), true clears it', () => {
+    const applied: Array<boolean | undefined> = [];
+    const t = new GrokUsageTracker({ file, now: () => DAY1, usage: { applyGrok: (_a, u) => applied.push(u.loggedIn) } });
+    t.noteLoggedIn('x2', false);
+    t.noteLoggedIn('x2', false);
+    expect(t.snapshotOf('x2', DAY1).loggedIn).toBe(false);
+    expect(t.snapshotAll(DAY1).x2?.loggedIn).toBe(false);
+    t.noteLoggedIn('x2', true);
+    expect(t.snapshotOf('x2', DAY1).loggedIn).toBeUndefined();
+    expect(applied).toEqual([false, undefined]);
+  });
+
   it('noteBilling after noteAuth clears login-needed and keeps the reading', () => {
     const t = new GrokUsageTracker({ file, now: () => DAY1 });
     t.noteAuth('x1');

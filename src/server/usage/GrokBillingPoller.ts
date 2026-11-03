@@ -19,6 +19,8 @@ export type GrokBillingTracker = {
   billingOf(account: GrokAccount): GrokBilling | null;
   /** The probe found Grok logged out. Optional so a tracker that only stores readings still type-checks. */
   noteAuth?(account: GrokAccount): void;
+  /** Whether the seat's auth file exists (`skipLoggedOut` pollers only). */
+  noteLoggedIn?(account: GrokAccount, loggedIn: boolean): void;
 };
 
 /**
@@ -63,6 +65,8 @@ export class GrokBillingPoller {
     authFile?: string;
     /** Test double for `authFile`'s mtime (ms), or null when the file is absent. */
     authMtime?: () => number | null;
+    /** No auth file = the seat has no login: told to the tracker (`noteLoggedIn`) and not probed until the file appears. */
+    skipLoggedOut?: boolean;
     account?: GrokAccount;
     now?: () => number;
     intervalMs?: number;
@@ -161,6 +165,12 @@ export class GrokBillingPoller {
   tick(): Promise<void> {
     if (this.stopped) return Promise.resolve();
     if (this.inFlight) return this.inFlight;
+    if (this.opts.skipLoggedOut) {
+      const loggedIn = this.authMtimeMs() !== null;
+      this.opts.tracker.noteLoggedIn?.(this.account, loggedIn);
+      // Remembered as missing, so the file appearing later counts as a login (authRewritten) and is read right away.
+      if (!loggedIn) { this.sawAuthMissing = true; return Promise.resolve(); }
+    }
     const nowMs = this.now();
     if (!this.due(nowMs) || this.opts.busy()) return Promise.resolve();
     this.forceDue = false;

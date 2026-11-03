@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthLoginHub, type AuthPty } from './hub';
 import type { AuthAccounts } from './spec';
@@ -108,6 +111,25 @@ describe('AuthLoginHub', () => {
     if (!cancelled.ok) throw new Error('start');
     expect(h.cancel(cancelled.id)).toBe(true);
     expect(exits).toEqual([['x1', 0], ['x1', 1]]);
+  });
+
+  it('x2 makes ~/.grok-x2 (0700) before grok login runs with GROK_HOME set to it', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'deck-authx2-'));
+    try {
+      const spawned: Array<{ args: readonly string[]; env: NodeJS.ProcessEnv }> = [];
+      const h = new AuthLoginHub({
+        accounts, home, bins: { claude: null, codex: null, grok: '/h/.grok/bin/grok', gemini: null },
+        baseEnv: { PATH: '/bin', HOME: home, GROK_HOME: '/elsewhere' },
+        spawn: (s) => { spawned.push(s); return new FakePty(); },
+      });
+      expect(h.start('x2')).toMatchObject({ ok: true, seat: 'x2', label: 'GROK_HOME=~/.grok-x2 grok login --device-auth' });
+      const st = fs.statSync(path.join(home, '.grok-x2'));
+      expect(st.isDirectory()).toBe(true);
+      expect(st.mode & 0o777).toBe(0o700);
+      expect(spawned[0]).toMatchObject({ args: ['login', '--device-auth'], env: { GROK_HOME: path.join(home, '.grok-x2') } });
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it('the window closes itself after 10 minutes', () => {

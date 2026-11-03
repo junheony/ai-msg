@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { agoText, bucketLabel, chipCountdown, countdown, creditsText, fullestWindow, geminiHint, grokBotLine, levelClass, observedText, resetLabel, resetStamp, shortCountdown, shownPct, type RouteNext } from './usageSeats';
 import { UsageSheet } from './UsageSheet';
 import { localDay, type GrokUsage, type UsageSnapshot } from '../../shared/usage-types';
@@ -484,6 +484,28 @@ describe('usage seats · Grok (cooldown expiry, midnight, subscription)', () => 
     expect(screen.getByTestId('x1-today').textContent).toBe('MSG 오늘3턴 · 입력 1,200 · 출력 34');
     expect(screen.getByTestId('x1-observed').textContent).toContain('확인');
     expect(screen.queryByTestId('x1-main')).toBeNull();
+  });
+
+  it('X2: a card like X1 once the server reports it; no login → 로그인 필요 with a 로그인 button, not an error', () => {
+    const x1 = grokUsage({}).grokSeats!.x1!;
+    const { unmount } = sheet(grokUsage({}), null, bin);
+    expect(screen.queryByTestId('account-x2')).toBeNull();
+    unmount();
+    const withX2 = (x2: Partial<GrokUsage>): UsageSnapshot => ({ ...usage, grokSeats: { x1, x2: { ...x1, ...x2 } } });
+    const r = sheet(withX2({ billing: billing(30) }), null, bin);
+    expect(screen.getByTestId('x2-week').textContent).toContain('70%');
+    expect(screen.getByTestId('account-x2').querySelector('svg.usage-mark.grok')).not.toBeNull();
+    r.unmount();
+    const asked: string[] = [];
+    render(<UsageSheet usage={withX2({ status: 'unknown', lastTurnAt: null, loggedIn: false })} current={null} onClose={() => {}} now={NOW} grok={{ bin: true } as GrokStatus} onReauth={(s) => asked.push(s)} />);
+    const card = screen.getByTestId('account-x2');
+    expect(card.className).not.toContain('down');
+    expect(card.textContent).toContain('로그인');
+    expect(screen.queryByTestId('x2-status')).toBeNull();
+    fireEvent.click(within(card).getByRole('button', { name: '로그인' }));
+    expect(asked).toEqual(['x2']);
+    // x1 next to it is unaffected.
+    expect(screen.getByTestId('x1-main').textContent).toBe('사용 가능 · 마지막 턴 10분 전');
   });
 
   it('a live cooldown wins over the bar: the reason line is shown with the row', () => {

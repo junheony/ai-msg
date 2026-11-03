@@ -1,4 +1,4 @@
-import { GEMINI_ACCOUNTS } from '../shared/accounts';
+import { GEMINI_ACCOUNTS, GROK_ACCOUNTS } from '../shared/accounts';
 import type { SetupStatus } from '../shared/setup-types';
 import type { GeminiUsage, UsageSnapshot } from '../shared/usage-types';
 
@@ -25,14 +25,17 @@ export function geminiLoggedOut(g: GeminiUsage | undefined): boolean {
 }
 
 /**
- * Setup's logged-out seats, plus what the usage snapshot itself says: Grok when the billing poller marked it logged
- * out (`grokSeats.x1.status === 'down'`), and each Gemini seat whose poll found no Google login (`geminiSeats[g].loggedIn`
+ * Setup's logged-out seats, plus what the usage snapshot itself says: each Grok seat the billing poller marked logged
+ * out (`grokSeats[x].status === 'down'`) or that has no login at all (`loggedIn` false), and each Gemini seat whose poll found no Google login (`geminiSeats[g].loggedIn`
  * false; an older snapshot's `gemini` stands for g1). The usage card then offers 로그인 before the next setup probe.
  */
 export function reauthWithUsage(seats: readonly string[], usage: UsageSnapshot | null | undefined): string[] {
   const out = [...seats];
   const add = (seat: string) => { if (!out.includes(seat)) out.push(seat); };
-  if (usage?.grokSeats?.x1?.status === 'down') add('x1');
+  for (const x of GROK_ACCOUNTS) {
+    const u = usage?.grokSeats?.[x];
+    if (u?.status === 'down' || u?.loggedIn === false) add(x);
+  }
   for (const g of GEMINI_ACCOUNTS) {
     const u = usage?.geminiSeats?.[g] ?? (g === 'g1' ? usage?.gemini : undefined);
     if (geminiLoggedOut(u)) add(g);

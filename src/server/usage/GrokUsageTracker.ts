@@ -51,6 +51,8 @@ function readBilling(x: unknown): GrokBilling | null {
  */
 export class GrokUsageTracker {
   private readonly data = new Map<GrokAccount, StoredAccount>();
+  /** Seats whose GROK_HOME has no `auth.json` (noteLoggedIn); not persisted. */
+  private readonly loggedOut = new Set<GrokAccount>();
   private readonly file: string;
   private readonly now: () => number;
   private readonly log: (line: string) => void;
@@ -187,6 +189,17 @@ export class GrokUsageTracker {
     this.usage?.applyGrok(account, this.snapshotOf(account));
   }
 
+  /**
+   * Whether the seat has a login at all (`<GROK_HOME>/auth.json` exists — the poller states it, never reads it). Kept
+   * in memory only; a change is pushed so a seat with no login shows 로그인 (not an error) and drops it once logged in.
+   */
+  noteLoggedIn(account: GrokAccount, loggedIn: boolean): void {
+    if (this.loggedOut.has(account) === !loggedIn) return;
+    if (loggedIn) this.loggedOut.delete(account);
+    else this.loggedOut.add(account);
+    this.usage?.applyGrok(account, this.snapshotOf(account));
+  }
+
   /** The last billing read kept for `account` (the poller times its next read from its `fetchedAt` / `windowEnd`). */
   billingOf(account: GrokAccount): GrokBilling | null {
     return this.data.get(account)?.billing ?? null;
@@ -196,7 +209,8 @@ export class GrokUsageTracker {
   snapshotOf(account: GrokAccount, nowMs: number = this.now()): GrokUsage {
     const day = this.dayOf(nowMs);
     const cur = this.data.get(account);
-    if (!cur) return emptyGrokUsage(day);
+    const login = this.loggedOut.has(account) ? { loggedIn: false } : {};
+    if (!cur) return { ...emptyGrokUsage(day), ...login };
     const today = this.todayOf(cur, day);
     const status: GrokUsage['status'] = cur.down ? 'down' : cur.cooldownUntilMs !== null && nowMs < cur.cooldownUntilMs ? 'cooldown' : cur.lastTurnAtMs === null ? 'unknown' : 'ok';
     return {
@@ -206,13 +220,14 @@ export class GrokUsageTracker {
       cooldownUntil: cur.cooldownUntilMs !== null ? new Date(cur.cooldownUntilMs).toISOString() : null,
       today,
       ...(cur.billing ? { billing: cur.billing } : {}),
+      ...login,
     };
   }
 
-  /** Every Grok seat that has ever had a turn (today only in practice: x1). */
+  /** Every Grok seat that has had a turn or is known to have no login. */
   snapshotAll(nowMs: number = this.now()): Partial<Record<GrokAccount, GrokUsage>> {
     const out: Partial<Record<GrokAccount, GrokUsage>> = {};
-    for (const a of GROK_ACCOUNTS) if (this.data.has(a)) out[a] = this.snapshotOf(a, nowMs);
+    for (const a of GROK_ACCOUNTS) if (this.data.has(a) || this.loggedOut.has(a)) out[a] = this.snapshotOf(a, nowMs);
     return out;
   }
 }

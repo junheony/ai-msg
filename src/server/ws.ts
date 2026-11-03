@@ -5,7 +5,7 @@ import type http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
-import { isGeminiAccount, isGrokAccount, type AccountNames } from '../shared/accounts';
+import { isGeminiAccount, isGrokAccount, type AccountNames, type GrokAccount } from '../shared/accounts';
 import { DEFAULT_CODEX_MODEL, DEFAULT_GEMINI_MODEL, DEFAULT_GROK_MODEL, DEFAULT_SANDBOX, defaultGeminiSandbox, IMPORTED_DEFAULT_MODEL, isGrokModel, type ClaudeModel, type CodexSandbox, type EngineKind } from '../shared/models';
 import { CLIENT_REF_MAX, ClientMessageSchema, FEATURES, accountInfos, type ClientMessage, type CommanderView, type StreamPos, type GeminiStatus, type GrokStatus, type RefusalCode, type RunningTurn, type ServerMessage, type SessionActivity, type TurnPrompt } from '../shared/protocol';
 import type { SessionEntry } from '../shared/session-types';
@@ -189,8 +189,8 @@ export type WsDeps = {
   acceptedRefs?: Pick<AcceptedRefs, 'add' | 'remove' | 'has' | 'list' | 'since'>;
   /** Process scan behind the index entries' `heldBy` (the same object the SessionIndex reads): rescanned at hello, open, send and on the outside poll. */
   holders?: Pick<ProcessHolders, 'refresh'> & Partial<Pick<ProcessHolders, 'grokHeldBy' | 'grokCwdHeld'>>;
-  /** x1's GROK_HOME: deck's own Grok sessions' history is read from `sessions/*\/<id>/chat_history.jsonl` there. Absent = empty panes. */
-  grokHome?: string | null;
+  /** Each seat's GROK_HOME: a deck Grok session's history is read from `sessions/*\/<id>/chat_history.jsonl` in its seat's home. Absent = empty panes. */
+  grokHomes?: Record<GrokAccount, string> | null;
   /** See OUTSIDE_POLL_MS; 0 = no poll. */
   outsidePollMs?: number;
   /** See CATCHUP_KEEP_EVENTS (tests shrink it). */
@@ -635,8 +635,11 @@ export function attachWebSocket(servers: http.Server[], deps: WsDeps): WsHandle 
    */
   const adopt = (turn: Turn, sid: string | null | undefined) => {
     if (!sid || turn.sessionId === sid) return;
+    const prev = turn.sessionId;
     turn.sessionId = sid;
     if (!busy.has(sid)) busy.set(sid, turn.turnId);
+    // A Grok seat change whose copy failed starts a new session inside the old one's turn: linked like 새 세션으로 이어가기.
+    if (!turn.fresh && prev && turn.engine === 'grok') void linkHandoff(prev, sid).finally(() => announceSession(sid));
     if (turn.fresh) {
       turn.fresh = false;
       if (turn.title) void titleNew(sid, turn.title).finally(() => announceSession(sid));
@@ -1322,7 +1325,8 @@ export function attachWebSocket(servers: http.Server[], deps: WsDeps): WsHandle 
       // Grok sessions: the CLI's own chat_history.jsonl under GROK_HOME (imports design §2.1a).
       if (st && isGrokState(st)) {
         view(ws, sessionId);
-        const dir = deps.grokHome ? await findGrokSessionDir(deps.grokHome, st.grokSessionId ?? sessionId).catch(() => null) : null;
+        const seatHome = deps.grokHomes?.[st.account];
+        const dir = seatHome ? await findGrokSessionDir(seatHome, st.grokSessionId ?? sessionId).catch(() => null) : null;
         const messages = dir ? await readGrokTranscriptTail(path.join(dir, 'chat_history.jsonl')).catch(() => []) : [];
         send(ws, { type: 'history', sessionId, cwd: st.cwd, account: st.account, engine: 'grok', sandbox: null, permissionMode: deps.runner.permissionModeOf(sessionId), sessionModel: isGrokModel(st.model) ? st.model : DEFAULT_GROK_MODEL, sessionEffort: st.effort, messages, ...runningOf(sessionId) });
         const t = turns.get(busy.get(sessionId) ?? '');
@@ -1354,7 +1358,7 @@ export function attachWebSocket(servers: http.Server[], deps: WsDeps): WsHandle 
       if (imported && imported.engine === 'grok') {
         view(ws, sessionId);
         const messages = await readGrokTranscriptTail(imported.file).catch(() => []);
-        send(ws, { type: 'history', sessionId, cwd: imported.cwd, account: 'x1', engine: 'grok', sandbox: null, permissionMode: deps.runner.permissionModeOf(sessionId), sessionModel: isGrokModel(imported.grokModel) ? imported.grokModel : DEFAULT_GROK_MODEL, ...(imported.grokEffort ? { sessionEffort: imported.grokEffort } : {}), messages, ...runningOf(sessionId) });
+        send(ws, { type: 'history', sessionId, cwd: imported.cwd, account: isGrokAccount(imported.account) ? imported.account : 'x1', engine: 'grok', sandbox: null, permissionMode: deps.runner.permissionModeOf(sessionId), sessionModel: isGrokModel(imported.grokModel) ? imported.grokModel : DEFAULT_GROK_MODEL, ...(imported.grokEffort ? { sessionEffort: imported.grokEffort } : {}), messages, ...runningOf(sessionId) });
         const t = turns.get(busy.get(sessionId) ?? '');
         if (t) replay(ws, t, sessionId);
         const age = await deps.index.importActiveAgeMs(sessionId);

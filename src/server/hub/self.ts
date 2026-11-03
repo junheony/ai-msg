@@ -57,8 +57,15 @@ export function seatsOf(snap: UsageSnapshot, accounts: Pick<AccountNames, 'list'
     const u = snap.grokSeats?.[x];
     if (!u) continue;
     const b = u.billing ?? null;
+    const label = x === 'x1' ? 'Grok' : 'Grok 2';
+    if (u.loggedIn === false) {
+      // A second seat never set up is not an alert; its usage card still offers 로그인.
+      if (x !== 'x1' && !u.lastTurnAt) continue;
+      seats.push({ id: x, label, status: 'login', fiveHour: null, weekly: null, fable: null, resetsAt: null, weeklyResetsAt: null, note: '로그인 필요 (grok)' });
+      continue;
+    }
     seats.push({
-      id: x, label: 'Grok', status: u.status === 'down' ? 'login' : u.status, fiveHour: null, weekly: b ? pct(b) : null, fable: null, resetsAt: u.cooldownUntil, weeklyResetsAt: b?.windowEnd ?? null,
+      id: x, label, status: u.status === 'down' ? 'login' : u.status, fiveHour: null, weekly: b ? pct(b) : null, fable: null, resetsAt: u.cooldownUntil, weeklyResetsAt: b?.windowEnd ?? null,
       note: [u.status === 'down' ? '인증 실패 — 재로그인' : u.lastError === 'limit' ? '한도' : null, b?.tier ? b.tier : null, `오늘 ${u.today.turns}턴`].filter((s): s is string => !!s).join(' · '),
     });
   }

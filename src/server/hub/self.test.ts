@@ -63,6 +63,11 @@ describe('seatsOf', () => {
     expect(seats[0]).toMatchObject({ id: 'a', fiveHour: null, resetsAt: null, weekly: 40 });
     expect(seats[2]).toMatchObject({ id: 'gpt', fiveHour: 30, resetsAt: '2026-10-30T14:00:00Z', weekly: 50 });
   });
+  it('a logged-out second Grok seat is a 로그인 row only once it has been used; x1 always is', () => {
+    const out = { status: 'unknown' as const, lastTurnAt: null, lastError: null, cooldownUntil: null, today: { inputTokens: 0, outputTokens: 0, turns: 0, day: '' }, loggedIn: false };
+    expect(seatsOf(snap({ grokSeats: { x1: out, x2: out } }), accounts).map((s) => [s.id, s.status])).toEqual([['a', 'ok'], ['b', 'down'], ['x1', 'login']]);
+    expect(seatsOf(snap({ grokSeats: { x2: { ...out, lastTurnAt: '2026-10-30T00:00:00Z' } } }), accounts).map((s) => [s.id, s.label, s.status])).toEqual([['a', 'Claude A', 'ok'], ['b', 'Claude B', 'down'], ['x2', 'Grok 2', 'login']]);
+  });
   it('leaves out seats the snapshot does not carry', () => {
     expect(seatsOf(snap(), accounts).map((s) => s.id)).toEqual(['a', 'b']);
   });

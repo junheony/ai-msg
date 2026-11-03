@@ -60,10 +60,15 @@ describe('Grok models', () => {
     expect(m.isGrokModel('grok')).toBe(false);
     expect(m.contextWindowOf('grok-4.5')).toBe(256_000);
     expect(m.contextWindowOf('grok-4.7')).toBe(256_000);
-    expect(a.GROK_ACCOUNTS).toEqual(['x1']);
+    expect(a.GROK_ACCOUNTS).toEqual(['x1', 'x2']);
     expect(a.isGrokAccount('x1')).toBe(true);
-    expect(a.isGrokAccount('x2')).toBe(false);
+    expect(a.isGrokAccount('x2')).toBe(true);
+    expect(a.isGrokAccount('x3')).toBe(false);
+    expect(a.isGrokAccount('g2')).toBe(false);
     expect(a.GROK_LABEL.x1).toBe('X1');
+    expect(a.GROK_LABEL.x2).toBe('X2');
+    expect(a.grokSeatHome('x1', '/home/u')).toBe('/home/u/.grok');
+    expect(a.grokSeatHome('x2', '/home/u/')).toBe('/home/u/.grok-x2');
   });
 });
 

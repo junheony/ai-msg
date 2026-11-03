@@ -226,14 +226,20 @@ export function geminiStateDir(account: GeminiAccount, realHome: string): string
 }
 
 /**
- * Grok seats (never chosen by 자동). One for now: x1 runs with GROK_HOME = the real path of `~/.grok`, given by deck
- * (design §5); a second account (`~/.grok-x2`) is v2 — `x2` is only reserved.
+ * Grok seats (never chosen by 자동). Two xAI logins: x1 runs with GROK_HOME = the real path of `~/.grok`, x2 with
+ * `~/.grok-x2` — always given by deck, never the shell's GROK_HOME (design §5). See `grokSeatHome`.
  */
-export type GrokAccount = 'x1';
-export const GROK_ACCOUNTS: readonly GrokAccount[] = ['x1'];
+export type GrokAccount = 'x1' | 'x2';
+export const GROK_ACCOUNTS: readonly GrokAccount[] = ['x1', 'x2'];
 
 export function isGrokAccount(x: unknown): x is GrokAccount {
-  return x === 'x1';
+  return x === 'x1' || x === 'x2';
+}
+
+/** A Grok seat's GROK_HOME before realpath: x1 `<home>/.grok`, x2 `<home>/.grok-x2`. */
+export function grokSeatHome(account: GrokAccount, realHome: string): string {
+  const home = realHome.endsWith('/') ? realHome.slice(0, -1) : realHome;
+  return account === 'x1' ? `${home}/.grok` : `${home}/.grok-x2`;
 }
 
 /** Who ran a turn: a Claude account, the single ChatGPT Pro account, a Gemini account or a Grok account. */
@@ -241,7 +247,7 @@ export type Seat = Account | 'gpt' | GeminiAccount | GrokAccount;
 /** Seats with a usage card (Gemini and Grok quota are not readable locally). */
 export type UsageSeat = Account | 'gpt';
 export const GEMINI_LABEL: Record<GeminiAccount, string> = { g1: 'G1', g2: 'G2' };
-export const GROK_LABEL: Record<GrokAccount, string> = { x1: 'X1' };
+export const GROK_LABEL: Record<GrokAccount, string> = { x1: 'X1', x2: 'X2' };
 
 const OPENAI_VARS = ['OPENAI_API_KEY', 'OPENAI_BASE_URL'] as const;
 

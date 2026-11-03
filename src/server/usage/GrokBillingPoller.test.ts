@@ -155,6 +155,25 @@ describe('GrokBillingPoller', () => {
     expect(s.notes).toHaveLength(1);
   });
 
+  it('skipLoggedOut: no auth file → the seat is noted as not logged in and never probed; the file appearing reads at once', async () => {
+    let mtime: number | null = null;
+    const logins: Array<[string, boolean]> = [];
+    const probes: number[] = [];
+    const poller = new GrokBillingPoller({
+      account: 'x2', skipLoggedOut: true, authMtime: () => mtime, now: () => T0, busy: () => false,
+      probe: async () => { probes.push(T0); return { kind: 'ok', billing: billing(T0) }; },
+      tracker: { noteBilling: () => {}, billingOf: () => null, noteLoggedIn: (a, v) => logins.push([a, v]) },
+    });
+    await poller.tick();
+    await poller.tick();
+    expect(probes).toHaveLength(0);
+    expect(logins).toEqual([['x2', false], ['x2', false]]);
+    mtime = T0;
+    await poller.tick();
+    expect(probes).toHaveLength(1);
+    expect(logins.at(-1)).toEqual(['x2', true]);
+  });
+
   it('auth.json is stated by mtime only', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grok-auth-mtime-'));
     const file = path.join(dir, 'auth.json');
