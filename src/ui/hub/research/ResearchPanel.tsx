@@ -5,6 +5,11 @@ import { ExternalIcon, HubIcon, ReloadIcon } from '../HubIcons';
 import { liveResearchApi, type ResearchApi } from './api';
 import './research.css';
 
+/** Where the file lives and what to run: for whoever maintains the feed, folded under 자세히 like the rest of the hub. */
+function Raw({ text }: { text: string }) {
+  return <details className="hub-raw"><summary>자세히</summary><pre>{text}</pre></details>;
+}
+
 const REFRESH_MS = 5 * 60_000;
 const CATEGORY_LABEL: Record<ResearchCategory, string> = { 'Research house': '리서치 하우스', Data: '데이터', 'AI-GPU': 'AI·GPU' };
 
@@ -146,17 +151,17 @@ export function ResearchBody({ api = liveResearchApi }: { api?: ResearchApi }) {
 
   if (!data) {
     if (!error) return <p className="rs-note" role="status">리서치를 불러오는 중…</p>;
-    return <div className="rs-empty" role="alert"><p className="rs-empty-h">리서치를 불러오지 못했습니다</p><p>{error}</p><button type="button" className="pill btn" onClick={() => void load()}><ReloadIcon /> 다시 불러오기</button></div>;
+    return <div className="rs-empty" role="alert"><p className="rs-empty-h">리서치를 불러오지 못했어요</p><p>{error}</p><button type="button" className="pill btn" onClick={() => void load()}><ReloadIcon /> 다시 불러오기</button></div>;
   }
   const skipped = data.skipped.articles + data.skipped.sources;
   return (
     <>
-      {data.files.articles === 'invalid' && <div className="rs-empty" role="alert" data-testid="research-invalid"><p className="rs-empty-h">글 목록을 읽지 못했습니다</p><p>서버의 ~/.msg/research/articles.json 이 JSON 배열인지 확인하세요.</p></div>}
-      {data.files.articles !== 'invalid' && data.articles.length === 0 && <div className="rs-empty" data-testid="research-empty"><p className="rs-empty-h">아직 실린 글이 없습니다</p><p>서버에서 scripts/msg-research-add 로 글을 추가하면 재시작 없이 여기에 보입니다.</p></div>}
+      {data.files.articles === 'invalid' && <div className="rs-empty" role="alert" data-testid="research-invalid"><p className="rs-empty-h">글 목록을 읽지 못했어요</p><p>글 목록 파일의 형식이 맞지 않아요. 고치면 다시 불러올 때 보여요.</p><Raw text="~/.msg/research/articles.json 이 JSON 배열이어야 함" /></div>}
+      {data.files.articles !== 'invalid' && data.articles.length === 0 && <div className="rs-empty" data-testid="research-empty"><p className="rs-empty-h">아직 실린 글이 없어요</p><p>새 글이 추가되면 여기에 실려요.</p><Raw text="서버에서 scripts/msg-research-add 로 추가 · 재시작 필요 없음" /></div>}
       {data.articles.length > 0 && <Articles data={data} />}
       {data.sources.length > 0 && <Sources sources={data.sources} />}
-      {data.files.sources === 'invalid' && <p className="rs-note" role="alert" data-testid="research-sources-invalid">외부 리서치 목록을 읽지 못했습니다. 서버의 ~/.msg/research/sources.json 이 JSON 배열인지 확인하세요.</p>}
-      {skipped > 0 && <p className="rs-note" data-testid="research-skipped">형식이 맞지 않는 항목 {skipped}건을 뺐습니다. 스키마는 docs/research.md 에 있습니다.</p>}
+      {data.files.sources === 'invalid' && <div className="rs-note" role="alert" data-testid="research-sources-invalid">외부 리서치 목록을 읽지 못했어요. 글은 그대로 볼 수 있어요.<Raw text="~/.msg/research/sources.json 이 JSON 배열이어야 함" /></div>}
+      {skipped > 0 && <div className="rs-note" data-testid="research-skipped">형식이 맞지 않는 항목 {skipped}건은 빼고 보여 줘요.<Raw text="형식: docs/research.md" /></div>}
     </>
   );
 }

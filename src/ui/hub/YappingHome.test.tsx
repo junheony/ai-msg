@@ -84,10 +84,19 @@ describe('YappingHome', () => {
     const { container } = render(<YappingHome mode={mode()} now={Date.parse('2026-11-01T17:00:00Z')} />);
     expect(screen.getByRole('heading', { name: '@cblabx 자동 성장' })).toBeTruthy();
     expect(container.querySelector('.yp-cap.yp-stale')?.textContent).toContain('마지막 정상');
-    expect(screen.getByText('과거 관측값 없음')).toBeTruthy();
+    expect(container.querySelector('.yp-growth-empty')?.textContent).toContain('이전 기록이 쌓이면');
     expect(container.textContent).not.toContain('—/—');
     expect(container.textContent).not.toContain('09:30');
-    expect(container.querySelector('.yp-growth-item.yp-missing')).toBeTruthy();
+    expect(container.querySelector('.yp-growth')).toBeNull();
+  });
+  it('says once that no cap is recorded instead of four empty cells, and lists alerts like every other page', () => {
+    const m = mode();
+    m.page!.kpis = [];
+    m.alerts = [{ level: 'warn', text: '초안 14건 5일 이상 대기' }];
+    const { container } = render(<YappingHome mode={m} now={Date.now()} />);
+    expect(container.querySelector('.yp-caps')).toBeNull();
+    expect(container.querySelector('.yp-budget .yp-empty')?.textContent).toContain('아직 한도 사용 기록이 없어요');
+    expect(container.querySelector('ul.att li.yp-alert.warn')?.textContent).toContain('초안 14건');
   });
   it('puts all source failures behind one collapsed source summary and opens external posts safely', () => {
     const { container } = render(<YappingHome mode={mode()} now={Date.now()} />);

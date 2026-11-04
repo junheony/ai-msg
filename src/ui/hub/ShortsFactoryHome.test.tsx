@@ -81,7 +81,7 @@ describe('영상 project tabs', () => {
   it('tells when the server sent no Shorts 공장 payload instead of showing an empty page', () => {
     localStorage.setItem(VIDEO_PROJECT_KEY, 'factory');
     page(video());
-    expect(txt(screen.getByTestId('sf-absent'))).toContain('서버가 Shorts 공장 데이터를 보내지 않았다');
+    expect(txt(screen.getByTestId('sf-absent'))).toContain('Shorts 공장 기록이 아직 이 서버에 없어요');
     expect(screen.queryByTestId('sf-root')).toBeNull();
   });
   it('only 영상 gets the tab bar', () => {

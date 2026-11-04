@@ -1,4 +1,4 @@
-import type { HubKpi, HubMode, HubSection, YappingRising } from '../../shared/hub-types';
+import type { HubAlert, HubKpi, HubMode, HubSection, YappingRising } from '../../shared/hub-types';
 import { risingPostUrl, yappingSourceSummary } from '../../shared/yapping';
 import { fmtKstFull, relTime } from './time';
 import { YappingDailyChart } from './YappingDailyChart';
@@ -46,13 +46,16 @@ export function YappingHome({ mode, now }: { mode: HubMode; now: number }) {
   // The new collector identifies caps by meaning, never expose retired manual-rotation payloads.
   const caps = ['속보', '리포트', '전체 게시', '답글'].map((label) => page.kpis.find((k) => k.label === label) ?? { label, value: '데이터 없음', hint: '자동 성장 기록이 아직 연결되지 않음' });
   const growth = ['팔로워 변화', '조회수 변화'].map((label) => page.kpis.find((k) => k.label === label) ?? { label, value: '데이터 없음', hint: '비교 관측값 없음' });
+  const noCaps = caps.every((c) => !/^\d+ \/ \d+$/.test(c.value));
+  const noGrowth = growth.every((g) => g.value === '데이터 없음');
+  const alerts = mode.alerts.filter((a) => !/응답 없음|시간 초과/.test(a.text));
   const latest = page.sections.filter((s): s is Extract<HubSection, { kind: 'table' }> => s.kind === 'table' && ['X 최근 게시', 'Telegram 미러'].includes(s.title));
   const details = page.sections.find((s) => s.kind === 'kv' && s.title === '소스 상태');
   return <div className="yp-home" data-testid="yapping-home">
-    <header className="yp-heading"><div><h2>@cblabx 자동 성장</h2><p>속보와 리포트 게시, 대화와 성장 기록</p></div><a href="https://x.com/cblabx" target="_blank" rel="noopener noreferrer">@cblabx</a></header>
-    <section className="yp-budget" aria-label="일일 한도 사용량"><div className="yp-section-head"><h3>일일 한도</h3><span>게시 03:00 · 답글 00:00 KST 초기화</span></div><div className="yp-caps">{caps.map((item) => <Cap key={item.label} item={item} />)}</div></section>
-    {mode.alerts.filter((a) => !/응답 없음|시간 초과/.test(a.text)).map((a, i) => <YappingAlert key={i} text={a.text} />)}
-    <section className="yp-growth" aria-label="성장 변화">{growth.map((item) => <div data-metric={item.label === '팔로워 변화' ? 'followers' : 'views'} className={`yp-growth-item${item.value === '데이터 없음' ? ' yp-missing' : ''}${item.hint?.startsWith('마지막 정상') ? ' yp-stale' : ''}`} key={item.label}><span className="yp-label">{item.label}</span><strong>{item.value}</strong><p>{item.hint}</p></div>)}</section>
+    <header className="yp-heading"><div><h2><a href="https://x.com/cblabx" target="_blank" rel="noopener noreferrer">@cblabx</a> 자동 성장</h2><p>속보와 리포트 게시, 대화와 성장 기록</p></div></header>
+    <section className="yp-budget" aria-label="일일 한도 사용량"><div className="yp-section-head"><h3>일일 한도</h3><span>게시 03:00 · 답글 00:00 KST 초기화</span></div>{noCaps ? <p className="yp-empty" role="status">아직 한도 사용 기록이 없어요. 첫 게시가 나가면 속보·리포트·답글별로 채워져요.</p> : <div className="yp-caps">{caps.map((item) => <Cap key={item.label} item={item} />)}</div>}</section>
+    {alerts.length > 0 && <ul className="att yp-alerts" aria-label="주의">{alerts.map((a, i) => <YappingAlert key={i} level={a.level} text={a.text} />)}</ul>}
+    {noGrowth ? <p className="yp-empty yp-growth-empty" role="status">팔로워·조회수 변화는 비교할 이전 기록이 쌓이면 보여요.</p> : <section className="yp-growth" aria-label="성장 변화">{growth.map((item) => <div data-metric={item.label === '팔로워 변화' ? 'followers' : 'views'} className={`yp-growth-item${item.value === '데이터 없음' ? ' yp-missing' : ''}${item.hint?.startsWith('마지막 정상') ? ' yp-stale' : ''}`} key={item.label}><span className="yp-label">{item.label}</span><strong>{item.value}</strong><p>{item.hint}</p></div>)}</section>}
     <YappingDailyChart daily={mode.daily} now={now} />
     <div className="yp-feeds">{latest.map((section) => <Recent key={section.title} section={section} now={now} />)}</div>
     <Rising feed={mode.rising} />
@@ -61,9 +64,9 @@ export function YappingHome({ mode, now }: { mode: HubMode; now: number }) {
 }
 
 /** A collector line in plain words; a log excerpt after "label:" stays under 자세히. */
-function YappingAlert({ text }: { text: string }) {
+function YappingAlert({ level, text }: { level: HubAlert['level']; text: string }) {
   const cut = text.match(/^([^:]*[가-힯][^:]*?):\s+(.*[a-z_]+\.[a-z_]+:.*)$/i);
   const line = plainLine(cut?.[1] ?? text);
   const detail = cut ? text : line.detail;
-  return <p className="yp-alert">{line.text}{detail && <Detail text={detail} />}</p>;
+  return <li className={`yp-alert ${level}`}><i className={`hub-dot ${level}`} /><span className="t">{line.text}{detail && <Detail text={detail} />}</span><span className="at" /></li>;
 }

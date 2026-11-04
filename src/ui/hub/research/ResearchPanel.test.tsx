@@ -139,7 +139,7 @@ describe('liveResearchApi', () => {
 
   it('tells an older server apart from other failures', async () => {
     answer('{}', 404);
-    await expect(liveResearchApi.get()).rejects.toThrow('새 빌드');
+    await expect(liveResearchApi.get()).rejects.toThrow('업데이트되면');
     answer('{}', 500);
     await expect(liveResearchApi.get()).rejects.toThrow('500');
   });

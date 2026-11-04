@@ -173,3 +173,9 @@
   .kpis > .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .ph-end > .ctl-lock-tag { display: none; }
 }
+
+/* BRIEF12: the phone rail holds twelve tabs but showed exactly six whole ones, so nothing said it scrolls. Size the
+   buttons to five and a half per screen: the cut-off tab at the edge is the cue. */
+@media (max-width: 720px) {
+  .rail-btn { flex-basis: max(58px, calc((100vw - 8px) / 5.5)); }
+}
