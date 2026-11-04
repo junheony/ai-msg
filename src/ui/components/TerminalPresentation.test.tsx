@@ -39,7 +39,7 @@ describe('terminal activity disclosures', () => {
     const work = a('', { toolCalls: [{ ...call, name: 'Agent', input: { description: '검색 검토', model: 'sonnet' }, result: '완료' }] });
     render(<Chat {...props({ items: [{ kind: 'user', text: '확인해 줘', n: 4 }, work, a('SUCCESS — 확인 완료')] })} />);
     expect(screen.getAllByTestId('activity-steps')).toHaveLength(1);
-    expect(screen.getByLabelText('작업 상태: SUCCESS')).toBeTruthy();
+    expect(screen.getByLabelText('작업 상태: 완료')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '서브에이전트 1 · offload 0' }));
     expect(screen.getByTestId('role-list').textContent).toContain('검색 검토');
     expect(screen.getByTestId('role-list').textContent).toContain('sonnet');
@@ -48,30 +48,30 @@ describe('terminal activity disclosures', () => {
   it('replaces a success report with PARTIAL for errors earlier in the same finished turn', () => {
     const work = a('검사 결과를 확인합니다.', { toolCalls: [{ ...call, result: '실패', isError: true }] });
     const { rerender } = render(<Chat {...props({ items: [{ kind: 'user', text: '확인' }, work, a('계속 검토 중'), a('SUCCESS — 검토 완료')] })} />);
-    expect(screen.getByLabelText('작업 상태: PARTIAL')).toBeTruthy();
-    expect(screen.queryByLabelText('작업 상태: SUCCESS')).toBeNull();
+    expect(screen.getByLabelText('작업 상태: 일부 완료')).toBeTruthy();
+    expect(screen.queryByLabelText('작업 상태: 완료')).toBeNull();
     rerender(<Chat {...props({ items: [work, a('BLOCKED — 해결 필요')] })} />);
-    expect(screen.getByLabelText('작업 상태: BLOCKED')).toBeTruthy();
-    expect(screen.queryByLabelText('작업 상태: PARTIAL')).toBeNull();
+    expect(screen.getByLabelText('작업 상태: 막힘')).toBeTruthy();
+    expect(screen.queryByLabelText('작업 상태: 일부 완료')).toBeNull();
   });
 
   it('waits through a tool-to-answer streaming gap until the turn actually finishes', () => {
     const work = a('검토 중', { toolCalls: [{ ...call, result: '실패', isError: true }] });
     const items = [work, a('수정 내용을 정리했습니다.')];
     const { rerender } = render(<Chat {...props({ items, busy: true, activeTurnId: 'turn' })} />);
-    expect(screen.queryByLabelText('작업 상태: PARTIAL')).toBeNull();
+    expect(screen.queryByLabelText('작업 상태: 일부 완료')).toBeNull();
     rerender(<Chat {...props({ items, busy: false })} />);
-    expect(screen.getByLabelText('작업 상태: PARTIAL')).toBeTruthy();
+    expect(screen.getByLabelText('작업 상태: 일부 완료')).toBeTruthy();
   });
 
   it('keeps retry reachable and ordinary prose unchanged when formatting an explicit status', () => {
     const retry = vi.fn();
     const { rerender } = render(<MessageActionsContext.Provider value={{ onRetry: retry }}><MessageView item={a('**BLOCKED:** 권한이 필요합니다')} last /></MessageActionsContext.Provider>);
-    expect(screen.getByLabelText('작업 상태: BLOCKED')).toBeTruthy();
+    expect(screen.getByLabelText('작업 상태: 막힘')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '재시도' }));
     expect(retry).toHaveBeenCalledOnce();
     rerender(<MessageView item={a('SUCCESS is a variable')} />);
-    expect(screen.queryByLabelText('작업 상태: SUCCESS')).toBeNull();
+    expect(screen.queryByLabelText('작업 상태: 완료')).toBeNull();
     expect(screen.getByText('SUCCESS is a variable')).toBeTruthy();
   });
 });

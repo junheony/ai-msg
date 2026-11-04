@@ -1,4 +1,4 @@
-import { sessionPreview, type ReplyStatus } from '../terminalPresentation';
+import { REPLY_STATUS_KO, sessionPreview, type ReplyStatus } from '../terminalPresentation';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import type { EngineKind } from '../../shared/models';
 import type { SessionActivity } from '../../shared/protocol';
@@ -320,7 +320,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
   const metaLine = (p: { engine: EngineKind; tag?: string | null; text: string; title?: string; status?: ReplyStatus | null }) => (
     <span className="session-meta" {...(p.title ? { title: p.title } : {})}>
       {p.engine !== 'claude' && <MetaEngine engine={p.engine} />}
-      {p.status && <span className={`preview-status ${p.status.toLowerCase()}`} aria-label={`작업 상태: ${p.status}`} title={p.status} />}
+      {p.status && <span className={`preview-status ${p.status.toLowerCase()}`} aria-label={`작업 상태: ${REPLY_STATUS_KO[p.status]}`} title={REPLY_STATUS_KO[p.status]} />}
       {p.tag && <span className="meta-tag">{p.tag}</span>}
       <span className="meta-text">{p.text}</span>
     </span>

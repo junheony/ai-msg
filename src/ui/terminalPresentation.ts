@@ -2,6 +2,8 @@ import type { ChatItem } from './state';
 
 export type AssistantItem = Extract<ChatItem, { kind: 'assistant' }>;
 export type ReplyStatus = 'SUCCESS' | 'PARTIAL' | 'BLOCKED';
+/** What the owner reads for each status: short Korean, a badge rather than a headline. */
+export const REPLY_STATUS_KO: Record<ReplyStatus, string> = { SUCCESS: '완료', PARTIAL: '일부 완료', BLOCKED: '막힘' };
 
 /** Leading uppercase report markers, including the owner's bare-marker Korean report convention. */
 export function replyStatus(text: string): { status: ReplyStatus | null; text: string } {

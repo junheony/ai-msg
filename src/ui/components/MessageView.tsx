@@ -23,7 +23,7 @@ import { CopyIcon, EditIcon, RetryIcon } from './icons';
 import { Lightbox, attachmentUrl } from './Lightbox';
 import { RoleBadge } from './RoleBadge';
 import { ToolCalls } from './ToolCallView';
-import { replyStatus, type AssistantItem } from '../terminalPresentation';
+import { REPLY_STATUS_KO, replyStatus, type AssistantItem } from '../terminalPresentation';
 import { TurnBadge, isAbortError, isFailedTurn, isStoppedTurn } from './TurnBadge';
 
 /** Plain text of a rendered markdown subtree (code blocks arrive as nested elements). */
@@ -214,7 +214,7 @@ export function ActivitySteps({ items, cwd }: { items: AssistantItem[]; cwd?: st
 function Answer({ text, statusOverride }: { text: string; statusOverride?: 'PARTIAL' | 'BLOCKED' | 'SUCCESS' }) {
   const parsed = replyStatus(text);
   const status = parsed.status === 'BLOCKED' ? 'BLOCKED' : statusOverride ?? parsed.status;
-  return <>{status && <span className={`reply-status ${status.toLowerCase()}`} aria-label={`작업 상태: ${status}`}>{status}</span>}{parsed.text && <Markdown text={parsed.text} />}</>;
+  return <>{status && <span className={`reply-status ${status.toLowerCase()}`} data-status={status} aria-label={`작업 상태: ${REPLY_STATUS_KO[status]}`}>{REPLY_STATUS_KO[status]}</span>}{parsed.text && <Markdown text={parsed.text} />}</>;
 }
 
 const NOTICE_ICON: Record<InjectedNotice['kind'], string> = { task: '⚙', command: '›_', output: '›_', hook: '↪' };

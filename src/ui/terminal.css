@@ -1,1 +1,75 @@
-/* BRIEF9 terminal — filled below */
+/* ───────── BRIEF9: the terminal, read like a page ─────────
+   Loaded last. The conversation is the page: one reading column of 800 px, the owner's words on a neutral bubble,
+   the agent's work folded into one quiet line, the answer's state as a small word. Engine colour stays on the engine
+   mark only; selection, focus and the send button use the hub's one accent. Same scale as hub-shell.css:
+   chips 6 px, controls 8 px, panels 12 px. */
+
+/* reading column */
+:root:not([data-width="wide"]) .chat, :root[data-width="wide"] .chat { --read-width: 800px; }
+.chat .chat-body { padding: 24px 32px 32px; gap: 24px; }
+
+/* the owner's message: a neutral bubble, right-aligned, no accent wash */
+.chat .msg.user pre { max-width: min(80%, 640px); padding: 12px 16px; border-radius: 12px 12px 4px 12px; background: var(--bubble, var(--bg-raised)); box-shadow: none; color: var(--fg); line-height: 1.65; }
+
+/* the answer: body copy at a reading rhythm; headings sit close to what they head */
+.chat .msg.assistant > .markdown { line-height: 1.72; }
+.chat .msg.assistant > .markdown :is(h1, h2, h3, h4) { margin: 1.4em 0 .5em; line-height: 1.35; letter-spacing: -.2px; }
+.chat .msg.assistant > .markdown :is(h1, h2, h3, h4):first-child { margin-top: 0; }
+.chat .msg.assistant > .markdown h3 { font-size: var(--fs-base); font-weight: 650; }
+.chat .msg.assistant > .markdown :is(ul, ol) { padding-left: 1.3em; margin: 0 0 .9em; }
+.chat .msg.assistant > .markdown :not(pre) > code { padding: 1px 5px; border-radius: 4px; background: var(--code-bg); box-shadow: none; font-size: .9em; }
+.chat .msg.assistant > .markdown a { color: var(--accent); text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+
+/* the work: one quiet line; open it to see the steps */
+.activity-steps > summary { min-height: 28px; gap: 8px; padding: 0 8px 0 4px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
+.activity-steps > summary:hover { background: var(--hover); color: var(--fg); }
+.activity-steps[open] > summary { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.activity-caret { width: 12px; font-size: var(--fs-base); color: var(--faint); }
+.activity-title { font-size: var(--fs-xs); font-weight: 500; }
+.activity-count { font-size: var(--fs-2xs); }
+.activity-errors { font-size: var(--fs-2xs); font-weight: 600; }
+.activity-steps.live :is(.activity-title, .activity-caret) { color: var(--accent); }
+.activity-steps-body { margin: 8px 0 4px 9px; padding-left: 16px; border-left-color: var(--line); }
+
+/* the answer's state: a small word with a dot, no fill */
+.reply-status { padding: 0; gap: 6px; border-radius: 0; background: transparent; font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0; }
+.reply-status.success, .reply-status.partial, .reply-status.blocked { background: transparent; }
+.reply-status.success { color: var(--muted); }
+.reply-status.success::before { background: var(--ok); }
+
+/* composer: one panel, no shadow; the session chip reads as a segmented control */
+.chat .composer { border-radius: 12px; border-color: var(--line-strong); box-shadow: none; }
+.chat .composer:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); box-shadow: none; }
+.chat .composer .session-chip { min-height: 28px; padding: 0 8px; border-radius: 6px; background: transparent; box-shadow: inset 0 0 0 1px var(--line); font-size: var(--fs-xs); }
+.chat .composer .session-chip:hover { background: var(--hover); }
+.chat .composer .sc-seg + .sc-seg { margin-left: 8px; padding-left: 8px; border-left-color: var(--line); }
+.chat .composer .sc-model { font-weight: 600; }
+.chat .composer .sc-perm, .chat .composer .session-chip.bypass .sc-perm { color: var(--muted); }
+.chat .composer .session-chip.bypass .sc-perm::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--warn); vertical-align: 1px; }
+.chat .composer-row { padding: 6px 10px 8px; border-top-color: var(--line); }
+.chat .composer .attach { border-radius: 8px; background: transparent; border-color: var(--line); }
+.chat .composer .send { border-radius: 8px; }
+.composer-shortcut { color: var(--faint); letter-spacing: 0; }
+.chat .jump-bottom { border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.chat .code-block { border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); }
+.chat .cursor { background: var(--accent); }
+
+/* top bar: the policy is a fact about the session, so it is a muted chip with a warn dot, not a yellow alarm */
+.pane-head .pane-head-chips > .chip.perm-badge { height: 24px; padding: 0 8px; border-radius: 6px; border-color: var(--line); background: transparent; color: var(--muted); font-weight: 500; }
+.pane-head .pane-head-chips > .chip.perm-badge > svg { color: var(--warn); }
+.head-engine-chip { border-radius: 6px; }
+
+/* session list: selection is the hub accent, not the engine's colour; the engine stays on the row's mark */
+.app[data-terminal] .sidebar li.session-item, .app[data-terminal] .sidebar li.session-item[data-engine] { --accent: var(--ui-accent); min-height: 60px; border-radius: 8px; }
+.app[data-terminal] .sidebar li.session-item.active { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.app[data-terminal] .sidebar li.session-item:not(.active):hover { background: var(--hover); }
+.app[data-terminal] .sidebar li.active .session-title { font-weight: 600; color: var(--fg-strong); }
+.app[data-terminal] .sidebar .session-meta { color: var(--faint); }
+.app { --ui-accent: var(--accent); }
+
+@media (max-width: 720px) {
+  .chat .chat-body { padding: 16px 16px 20px; gap: 20px; }
+  .chat .msg.user pre { max-width: 88%; }
+  .activity-steps > summary { min-height: 36px; }
+  .pane-head .pane-head-chips > .chip.perm-badge { padding: 0 5px; }
+}
