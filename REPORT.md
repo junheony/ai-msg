@@ -717,3 +717,64 @@ Captured from the isolated read-only preview host `scripts/qa/brief9-preview.ts`
 Other tabs (트레이딩, 게임, OPS, UPDOWN, QUANT, 야핑봇, 리서치) were checked by screenshot, but those shots are not saved in `shots-polish/`. Not verified: real devices (only Chromium at 1440×900 and 390×844 was checked), and live data beyond the frozen snapshot. No push, merge, deployment or service restart occurred.
 
 STATUS: DONE
+
+## BRIEF10
+
+The 개요 no longer shows the agent's job list. 실행 관리 still works, but it no longer appears on any page. It opens as a side sheet (closed by default) only from 다음 작업's "실행 관리 보기".
+
+### Changed files
+
+- `src/ui/hub/HubOverview.tsx`: `RunsPanel` removed. The 개요 is now: decision line, 승인함, mode cards, 주의 목록, 리서치. The 서버 section (host, push or poll, cache) is folded into a closed `서버 상태` at the bottom.
+- `src/ui/hub/HubPage.tsx`: the per-mode `RunsPanel` on mode pages is removed too.
+- `src/ui/hub/controls/Runs.tsx`: `RunsPanel` → `RunsDrawer`, a right-side sheet. Each row shows the job title, 진행 중 / 끝남 / 실패 (`phaseOf`: alive → 진행 중; blocked, limit hit or no report → 실패; otherwise 끝남) and the time (`32분째` or `2시간 전 · 30분 걸림`). Folder, engine, account, ID, PID, the raw STATUS line and the 로그 / 보고서 / 터미널 / 중지 / 다시 실행 buttons are under each row's closed 자세히. The list shows running jobs plus the latest 12 finished jobs; older ones appear after "이전 작업도 보기". Esc closes the sheet. When a log, report or confirm is open on top, Esc closes only that.
+- `src/ui/hub/HubView.tsx`: the sheet opens from the composer's "실행 관리 보기". It used to navigate to the 개요 and scroll to `#hub-runs`.
+- `src/ui/hub/controls/Composer.tsx`: the done screen reads 작업을 시작했어요 / `<bot>` 에게 맡겼어요. The job folder, engine and PID (or the queue file) are under 자세히.
+- `src/ui/hub/controls/CardActions.tsx`: the 터미널 button (folder shortcut) is gone from 개요 cards and stays on the mode page head.
+- `src/ui/hub/controls/Approvals.tsx`: the empty 승인함 no longer shows the `msg-approve request --title` command and reads "지금 결정할 요청이 없어요. 봇이 승인을 요청하면 여기에 올라와요." The lock band moves the raw `mode quant` reason to a tooltip. The confirm text no longer names `msg-approvals.log` / `decided/`. The 승인함 itself stays on the 개요, with the request title, the requester, the question and 승인 / 거절.
+- `src/ui/hub/ShortsFactoryHome.tsx`, `shorts.css`: 영상's "최근 실행 기록" shows "마지막 실행 N분 전". The raw log lines are under 자세히.
+- `src/ui/hub/controls/controls.css`: sheet and row styles. The old grid row, the 860 px row layout and `#hub-runs` are removed.
+- `src/ui/hub/controls/controls.test.tsx`: the 실행 관리 tests now go through the real entry point (다음 작업 → 실행 → 실행 관리 보기). New tests:
+  - Runs show on neither the 개요 nor a mode page.
+  - Each run shows the three state words.
+  - Path, engine and ID appear only inside the closed 자세히.
+  - Esc closes the sheet, and the report viewer before the sheet.
+  - 터미널 is tested on the page head.
+- `scripts/qa/brief9-preview.ts`: `CTL=1` serves synthetic `/api/hub/ctl/state` and `/runs`, plus a fake `POST jobs` that starts nothing, so the screenshot shows the 승인함.
+
+### Hidden from the 개요 (and from mode pages)
+
+| What | Where it is now |
+|---|---|
+| 실행 관리 panel (job folders `~/jobs/…`, engine Claude b/c, elapsed time, DONE / 보고 없음 badges, 로그 / 보고서 / 터미널 / 다시 실행 / 중지, lock tag, "N개 더 보기") | Sheet from 다음 작업 → 실행 관리 보기. Title, state and time up front; the rest under 자세히 |
+| Same panel per mode on mode pages (`HubPage`) | Same sheet |
+| 터미널 (folder) button on 개요 cards | Mode page head only |
+| 서버 section (host, 푸시/폴링, 서버 캐시) | Closed `서버 상태` at the bottom of the 개요 |
+| `msg-approve request --title "…"` in the empty 승인함 | Plain sentence |
+| `· mode quant` after the lock band, `msg-approvals.log` / `decided/` in the confirm | Tooltip / plain sentence |
+| Composer result `~/jobs/… 에서 시작했어요 · Claude · 계정 b · PID n` | 작업을 시작했어요 + 자세히 |
+| 영상 "최근 실행 기록" raw log lines | 마지막 실행 + 자세히 |
+
+### Other mode pages: grep results (listed, not changed)
+
+`grep -rnE "~/jobs|run\.log|로그|<pre|<code|PID|jsonl|cwd" src/ui/hub` (tests excluded):
+
+- `TradingHome.tsx:270`: when the ledger is down, its hint mentions `:8793 /health` and `ledger.jsonl / anchors.jsonl`. Not touched: this is the trading room, and the line only shows when it is down.
+- `gamestudio/GameStudioHome.tsx:76`: the agent tooltip line `{job} · 마지막 로그 N분 전`. It is a hover tooltip on the studio scene, and the 퀘스트 로그 there is a game-themed activity feed. Left as is because it is unclear whether it counts.
+- `ShortsFactoryHome.tsx:64` (file timestamps already under `Detail`) and `:336` (Claude account ids in the longform probe). Left as is.
+- `NexusHome.tsx`: "경로" here is a trading route, not a file path. Nothing to change.
+- `Approvals.tsx` PR facts (`main ← feat/x`, diff stat, PR 열기): kept, because the owner needs them to decide on the merge.
+
+### Validation
+
+| Check | Result |
+|---|---|
+| `npm test` | 376 files / 4,811 tests passed |
+| `npm run typecheck` | Passed |
+| `npm run build` | Passed |
+| `npm run build:server` | Passed |
+
+### Screenshot
+
+`shots-polish/after-home-no-runs.png`: 개요, desktop 1440×900, dark. Taken from the read-only preview host on port 9391 (`CTL=1 DIST=dist/ui node --import tsx scripts/qa/brief9-preview.ts`, then `scripts/qa/brief9-capture.mjs`). The synthetic runs list is served, yet nothing from it is on the page: no `~/jobs`, no runs panel. The sheet was also checked by screenshot through the real composer path, but that shot is not saved. The preview's frozen clock makes relative times read "2일 전". Port 9320 was not touched. No push, merge, deploy or restart occurred.
+
+STATUS: DONE

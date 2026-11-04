@@ -431,8 +431,9 @@ export function ShortsFactoryHome({ sf, now }: { sf: ShortsFactoryView; now: num
         <Pipeline sf={sf} now={now} />
       </div>
       <Ledger ledger={sf.ledger} now={now} />
-      <Sec title="최근 실행 기록" note={sf.pipeline.routine.logTail.length ? `${sf.pipeline.routine.logTail.length}줄` : undefined} testid="sf-log">
-        {sf.pipeline.routine.logTail.length ? <pre className="sf-log">{sf.pipeline.routine.logTail.join('\n')}</pre> : <div className="sec-empty">실행 기록 없음 · 루틴이 다음에 돌면 보인다.</div>}
+      <Sec title="최근 실행 기록" testid="sf-log">
+        {/* The raw log lines are for whoever debugs the routine: folded, with when it last ran up front. */}
+        {sf.pipeline.routine.logTail.length ? <div className="sf-log-line">마지막 실행 {relTime(sf.pipeline.routine.lastRunAt, now)}<details className="hub-raw"><summary>자세히</summary><pre className="sf-log">{sf.pipeline.routine.logTail.join('\n')}</pre></details></div> : <div className="sec-empty">실행 기록 없음 · 루틴이 다음에 돌면 보인다.</div>}
       </Sec>
       {(sf.notes.length > 0 || sf.unmappedReference.length > 0) && (
         <Sec title="메모" testid="sf-notes">

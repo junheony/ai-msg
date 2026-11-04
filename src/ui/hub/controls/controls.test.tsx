@@ -67,7 +67,8 @@ describe('hub controls on the 개요', () => {
     await screen.findByTestId('ctl-acts-video');
     const video = within(screen.getByTestId('ctl-acts-video'));
     expect(video.getByRole('button', { name: '다음 작업' })).toBeTruthy();
-    expect(video.getByRole('button', { name: '터미널' })).toBeTruthy();
+    // a folder is not something the 개요 shows: 터미널 lives on the mode page head
+    expect(video.queryByRole('button', { name: '터미널' })).toBeNull();
     expect(video.getByRole('button', { name: '승인 대기 1건' })).toBeTruthy();
     for (const m of ['trading', 'quant']) {
       expect(screen.queryByTestId(`ctl-acts-${m}`)).toBeNull();
@@ -162,53 +163,104 @@ describe('다음 작업 composer', () => {
   });
 });
 
+/** 실행 관리 has one way in: 다음 작업 → 실행 → "실행 관리 보기". */
+async function openRuns() {
+  await screen.findByTestId('ctl-acts-video');
+  fireEvent.click(within(screen.getByTestId('ctl-acts-video')).getByRole('button', { name: '다음 작업' }));
+  const dlg = screen.getByTestId('composer');
+  fireEvent.change(within(dlg).getByPlaceholderText(/무엇을/), { target: { value: 'x' } });
+  fireEvent.click(within(dlg).getByRole('button', { name: '다음' }));
+  await act(async () => { fireEvent.click(within(dlg).getByRole('button', { name: '실행' })); });
+  fireEvent.click(within(dlg).getByRole('button', { name: '실행 관리 보기' }));
+  return screen.getByTestId('runs-drawer');
+}
+
 describe('실행 관리', () => {
-  it('lists engine, account, elapsed and status; stop needs a confirm and sends the PID', async () => {
+  it('is on no page: not the 개요, not a mode page', async () => {
+    for (const m of ['home', 'video'] as const) {
+      const { api } = fakeApi();
+      view(api, m, () => {});
+      await screen.findByTestId('ctl-acts-video');
+      expect(screen.queryByTestId('runs-drawer')).toBeNull();
+      expect(document.body.textContent).not.toContain('~/jobs/');
+      expect(document.body.textContent).not.toContain('Polish copy');
+      cleanup();
+    }
+  });
+
+  it('opens from 다음 작업 as a sheet: title, 진행 중 / 끝남 / 실패 and time up front, the rest under 자세히; Esc closes it', async () => {
+    const { api } = fakeApi(state(), [run({}), run({ id: 'jobs:ok', title: 'Done job', alive: false, pids: [], status: 'DONE', statusKind: 'done', endedAt: '2026-11-02T01:00:00Z', elapsedMs: 600_000 }), run({ id: 'jobs:old', title: 'Old job', alive: false, pids: [], status: 'BLOCKED: limit', statusKind: 'blocked', limitHit: true })]);
+    view(api);
+    const drawer = await openRuns();
+    const live = within(drawer).getByTestId('run-jobs:20261102-x');
+    expect(live.querySelector('.ctl-phase')!.textContent).toBe('진행 중');
+    expect(within(drawer).getByTestId('run-jobs:ok').querySelector('.ctl-phase')!.textContent).toBe('끝남');
+    expect(within(drawer).getByTestId('run-jobs:ok').querySelector('.ctl-run-when')!.textContent).toContain('10분 걸림');
+    expect(within(drawer).getByTestId('run-jobs:old').querySelector('.ctl-phase')!.textContent).toBe('실패');
+    // path, engine and ID only inside the closed 자세히
+    const more = live.querySelector('details.ctl-run-more') as HTMLDetailsElement;
+    expect(more.open).toBe(false);
+    for (const raw of ['~/jobs/20261102-x', 'Claude b', 'jobs:20261102-x']) expect(more.textContent).toContain(raw);
+    const outside = Array.from(live.children).filter((c) => c !== more).map((c) => c.textContent).join(' ');
+    expect(outside).not.toMatch(/~\/jobs|Claude|jobs:/);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('runs-drawer')).toBeNull();
+  });
+
+  it('stop needs a confirm and sends the PID', async () => {
     const { api, calls } = fakeApi(state(), [run({}), run({ id: 'jobs:old', title: 'Old job', alive: false, pids: [], status: 'BLOCKED: limit', statusKind: 'blocked', limitHit: true, hasReport: true, engine: 'codex', account: 'codex' })]);
     view(api);
-    const row = await screen.findByTestId('run-jobs:20261102-x');
-    expect(row.textContent).toContain('Claude b');
-    const old = screen.getByTestId('run-jobs:old');
+    const drawer = await openRuns();
+    const row = within(drawer).getByTestId('run-jobs:20261102-x');
+    const old = within(drawer).getByTestId('run-jobs:old');
     expect(old.textContent).toContain('BLOCKED: limit');
     expect(old.textContent).toContain('한도 도달');
     expect(within(old).queryByRole('button', { name: /중지/ })).toBeNull();
+    const before = calls.length;
     fireEvent.click(within(row).getByRole('button', { name: '중지' }));
-    expect(calls).toEqual([]);
+    expect(calls.length).toBe(before);
     expect(screen.getByRole('alertdialog').textContent).toContain('SIGTERM');
     await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'SIGTERM 보내기' })); });
-    expect(calls).toEqual(['stop jobs:20261102-x 4242']);
+    expect(calls.slice(before)).toEqual(['stop jobs:20261102-x 4242']);
+    expect(screen.getByTestId('runs-drawer')).toBeTruthy();
   });
 
   it('opens the REPORT rendered and reruns with a picked engine after a confirm', async () => {
     const { api, calls } = fakeApi(state(), [run({ id: 'jobs:old', alive: false, pids: [], hasReport: true, engine: 'codex' })]);
     view(api);
-    const row = await screen.findByTestId('run-jobs:old');
+    const drawer = await openRuns();
+    const row = within(drawer).getByTestId('run-jobs:old');
     fireEvent.click(within(row).getByRole('button', { name: '보고서' }));
     const v = await screen.findByTestId('viewer-report');
     await waitFor(() => expect(v.querySelector('h1')?.textContent).toBe('보고'));
-    fireEvent.click(within(v).getByRole('button', { name: '닫기' }));
+    // Esc closes the report, not the sheet under it
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('viewer-report')).toBeNull();
+    expect(screen.getByTestId('runs-drawer')).toBeTruthy();
+    const before = calls.length;
     fireEvent.click(within(row).getByRole('button', { name: '다시 실행' }));
     const dlg = screen.getByRole('alertdialog');
     // the job's own engine (codex) is limited, so Claude is preselected
     expect((within(dlg).getByTestId('engine-claude').querySelector('input') as HTMLInputElement).checked).toBe(true);
     await act(async () => { fireEvent.click(within(dlg).getByRole('button', { name: '다시 실행' })); });
-    expect(calls).toEqual(['rerun jobs:old claude']);
+    expect(calls.slice(before)).toEqual(['rerun jobs:old claude']);
   });
 
   it('a locked run has no stop, rerun or terminal', async () => {
     const { api } = fakeApi(state(), [run({ id: 'jobs:nexus-engine-x', locked: 'nexus-engine', alive: true })]);
     view(api, 'home', () => {});
-    const row = await screen.findByTestId('run-jobs:nexus-engine-x');
+    const drawer = await openRuns();
+    const row = within(drawer).getByTestId('run-jobs:nexus-engine-x');
     expect(within(row).queryByRole('button', { name: /중지|다시 실행|터미널/ })).toBeNull();
     expect(row.textContent).toContain(LOCK);
   });
 
-  it('터미널 opens the folder as an absolute path', async () => {
+  it('터미널 on a mode page head opens the folder as an absolute path', async () => {
     const { api } = fakeApi();
     const open = vi.fn();
-    view(api, 'home', open);
-    await screen.findByTestId('ctl-acts-video');
-    fireEvent.click(within(screen.getByTestId('ctl-acts-video')).getByRole('button', { name: '터미널' }));
+    view(api, 'video', open);
+    const head = await screen.findByTestId('ctl-acts-video');
+    fireEvent.click(within(head).getByRole('button', { name: '터미널' }));
     expect(open).toHaveBeenCalledWith('/home/u/engineering-shorts');
   });
 });

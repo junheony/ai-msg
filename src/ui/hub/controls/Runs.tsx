@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { trapTab } from '../../components/Dialogs';
+import { relTime } from '../time';
 import { modeName } from './Approvals';
 import { EnginePicker } from './Composer';
 import { CtlConfirm, CtlLayer } from './Confirm';
@@ -9,7 +10,10 @@ import { absCwd, useCtl } from './context';
 import type { EngineId, RunItem, RunPid } from './types';
 
 const ENGINE_LABEL: Record<string, string> = { claude: 'Claude', codex: 'Codex', hermes: 'Hermes' };
-const STATUS_LABEL: Record<RunItem['statusKind'], string> = { done: '완료', blocked: '막힘', partial: '일부', other: '기타', none: '보고 없음' };
+/** Three words a person needs: still going, finished, or it stopped without finishing (blocked, out of quota, no report). */
+export type RunPhase = 'run' | 'end' | 'fail';
+export const PHASE_LABEL: Record<RunPhase, string> = { run: '진행 중', end: '끝남', fail: '실패' };
+export const phaseOf = (r: RunItem): RunPhase => (r.alive ? 'run' : r.limitHit || r.statusKind === 'blocked' || r.statusKind === 'none' ? 'fail' : 'end');
 
 export function fmtElapsed(ms: number | null): string {
   if (ms === null || ms < 0) return '—';
@@ -57,34 +61,44 @@ function RunViewer({ run, what, onClose }: { run: RunItem; what: 'log' | 'report
 
 type Ask = { kind: 'stop'; run: RunItem; pid: RunPid } | { kind: 'rerun'; run: RunItem };
 
+/**
+ * One job as a person reads it: its title, 진행 중 / 끝남 / 실패, and how long. Folder, engine, ID, the raw status line
+ * and the log / report / terminal / stop / rerun buttons wait under 자세히.
+ */
 function RunRow({ run, now, onView, onAsk }: { run: RunItem; now: number; onView: (w: 'log' | 'report') => void; onAsk: (a: Ask) => void }) {
   const ctl = useCtl()!;
   const home = ctl.feed.state?.home ?? '';
+  const phase = phaseOf(run);
   const elapsed = run.alive && run.startedAt ? now - Date.parse(run.startedAt) : run.elapsedMs;
   const stoppable = run.pids.filter((p) => p.alive && p.stoppable);
   const cwd = run.cwd ?? run.path;
+  const when = run.alive ? `${fmtElapsed(elapsed)}째` : `${relTime(run.endedAt ?? run.updatedAt, now)}${elapsed !== null && elapsed >= 0 ? ` · ${fmtElapsed(elapsed)} 걸림` : ''}`;
   return (
-    <li className={`ctl-run${run.alive ? ' alive' : ''} st-${run.statusKind}`} data-testid={`run-${run.id}`}>
-      <span className={`ctl-run-dot${run.alive ? ' on' : ''}`} aria-label={run.alive ? '실행 중' : '멈춤'} />
-      <div className="ctl-run-main">
-        <div className="ctl-run-title"><b title={run.title}>{run.title}</b>{run.launchedByMsg && <span className="ctl-tag">MSG</span>}{run.mode && <span className="ctl-tag soft">{modeName(run.mode)}</span>}</div>
-        <div className="ctl-run-sub"><code>{run.path}</code></div>
+    <li className={`ctl-run ${phase}`} data-testid={`run-${run.id}`}>
+      <div className="ctl-run-line">
+        <b className="ctl-run-title" title={run.title}>{run.title}</b>
+        <span className={`ctl-phase ${phase}`}>{PHASE_LABEL[phase]}</span>
       </div>
-      <div className="ctl-run-facts">
-        <span className="ctl-fact"><i>엔진</i>{run.engine ? ENGINE_LABEL[run.engine] : '—'}{run.account && run.engine === 'claude' ? ` ${run.account}` : ''}</span>
-        <span className="ctl-fact"><i>{run.alive ? '경과' : '걸린 시간'}</i>{fmtElapsed(elapsed)}</span>
-        <span className={`ctl-status ${run.statusKind}`} title={run.status ?? ''}>{run.status ? (run.status.length > 28 ? `${run.status.slice(0, 28)}…` : run.status) : run.alive ? '진행 중' : STATUS_LABEL[run.statusKind]}</span>
-        {run.limitHit && <span className="ctl-status limit">한도 도달</span>}
-      </div>
-      <div className="ctl-run-acts">
-        {run.hasLog && <button type="button" className="ctl-btn ghost sm" onClick={() => onView('log')}>로그</button>}
-        {run.hasReport && <button type="button" className="ctl-btn ghost sm" onClick={() => onView('report')}>보고서</button>}
-        {ctl.openTerminal && !run.locked && <button type="button" className="ctl-btn ghost sm" onClick={() => ctl.openTerminal!(absCwd(home, cwd))}>터미널</button>}
-        {run.locked ? <span className="ctl-lock-tag" title={run.locked}>{ctl.feed.state?.lockedLabel}</span> : <>
-          {stoppable.map((p) => <button key={p.pid} type="button" className="ctl-btn ghost sm danger-text" onClick={() => onAsk({ kind: 'stop', run, pid: p })}>중지{stoppable.length > 1 ? ` ${p.pid}` : ''}</button>)}
-          {!run.alive && <button type="button" className="ctl-btn ghost sm" onClick={() => onAsk({ kind: 'rerun', run })}>다시 실행</button>}
-        </>}
-      </div>
+      <div className="ctl-run-when">{run.mode ? `${modeName(run.mode)} · ` : ''}{when}</div>
+      <details className="ctl-run-more">
+        <summary>자세히</summary>
+        <dl className="ctl-dl">
+          <div><dt>작업 폴더</dt><dd><code>{run.path}</code></dd></div>
+          {run.cwd && run.cwd !== run.path && <div><dt>작업 위치</dt><dd><code>{run.cwd}</code></dd></div>}
+          <div><dt>엔진</dt><dd>{run.engine ? ENGINE_LABEL[run.engine] : '—'}{run.account && run.engine === 'claude' ? ` ${run.account}` : ''}</dd></div>
+          <div><dt>보고</dt><dd>{run.status ?? (run.alive ? '아직 없음' : '보고 없음')}{run.limitHit ? ' · 한도 도달' : ''}</dd></div>
+          <div><dt>ID</dt><dd><code>{run.id}</code>{run.pids.length > 0 && <> · PID {run.pids.map((p) => p.pid).join(', ')}</>}{run.launchedByMsg ? ' · MSG 가 시작' : ''}</dd></div>
+        </dl>
+        <div className="ctl-run-acts">
+          {run.hasLog && <button type="button" className="ctl-btn ghost sm" onClick={() => onView('log')}>로그</button>}
+          {run.hasReport && <button type="button" className="ctl-btn ghost sm" onClick={() => onView('report')}>보고서</button>}
+          {ctl.openTerminal && !run.locked && <button type="button" className="ctl-btn ghost sm" onClick={() => ctl.openTerminal!(absCwd(home, cwd))}>터미널</button>}
+          {run.locked ? <span className="ctl-lock-tag" title={run.locked}>{ctl.feed.state?.lockedLabel}</span> : <>
+            {stoppable.map((p) => <button key={p.pid} type="button" className="ctl-btn ghost sm danger-text" onClick={() => onAsk({ kind: 'stop', run, pid: p })}>중지{stoppable.length > 1 ? ` ${p.pid}` : ''}</button>)}
+            {!run.alive && <button type="button" className="ctl-btn ghost sm" onClick={() => onAsk({ kind: 'rerun', run })}>다시 실행</button>}
+          </>}
+        </div>
+      </details>
     </li>
   );
 }
@@ -104,26 +118,52 @@ function RerunConfirm({ run, onClose }: { run: RunItem; onClose: () => void }) {
   );
 }
 
-/** 실행 관리: every job folder the server knows, running ones first; view, stop (SIGTERM, verified PIDs only), rerun. */
-export function RunsPanel({ now, mode, limit }: { now: number; mode?: string; limit?: number }) {
+const RECENT = 12;
+
+/**
+ * 실행 관리, kept out of every page: a sheet opened only from 다음 작업's "실행 관리 보기", closed by default. Running
+ * jobs first, then the latest finished ones; the rest on request. Stop (SIGTERM, verified PIDs only) and rerun sit
+ * behind each job's 자세히 and a confirm.
+ */
+export function RunsDrawer({ now, onClose }: { now: number; onClose: () => void }) {
   const ctl = useCtl();
   const [view, setView] = useState<{ run: RunItem; what: 'log' | 'report' } | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [all, setAll] = useState(false);
-  const runs = ctl?.feed.runs;
-  if (!ctl || !runs) return null;
-  const mine = mode ? runs.filter((r) => r.mode === mode) : runs;
-  if (mode && mine.length === 0) return null;
-  const alive = mine.filter((r) => r.alive).length;
-  const cap = limit && !all ? limit : mine.length;
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const layered = !!(view || ask);
+  // The app's top bar stacks above the hub's dialog layer: the sheet starts under it so its head stays in view.
+  const [top] = useState(() => Math.max(0, Math.round(document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0)));
+  useEffect(() => { closeRef.current?.focus(); }, []);
+  useEffect(() => {
+    if (layered) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); onClose(); } };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [layered, onClose]);
+  if (!ctl) return null;
+  const runs = ctl.feed.runs ?? [];
+  const going = runs.filter((r) => r.alive);
+  const ended = runs.filter((r) => !r.alive);
+  const shown = all ? ended : ended.slice(0, RECENT);
+  const failed = ended.filter((r) => phaseOf(r) === 'fail').length;
+  const row = (r: RunItem) => <RunRow key={r.id} run={r} now={now} onView={(what) => setView({ run: r, what })} onAsk={setAsk} />;
   return (
-    <section id="hub-runs" className="sec open-static ctl-runs" aria-label="실행 관리" data-testid="runs-panel">
-      <div className="sh"><span className="sec-title">실행 관리</span><span className="n">{alive ? `${alive}개 실행 중` : '실행 중인 작업 없음'}</span><span className="cnt">{mine.length}</span></div>
-      <div className="b">
-        {mine.length === 0 ? <p className="ctl-empty">아직 작업이 없어요. 카드의 다음 작업으로 첫 작업을 시작하세요.</p> : (
-          <ul className="ctl-run-list">{mine.slice(0, cap).map((r) => <RunRow key={r.id} run={r} now={now} onView={(what) => setView({ run: r, what })} onAsk={setAsk} />)}</ul>
-        )}
-        {mine.length > cap && <button type="button" className="ctl-more" onClick={() => setAll(true)}>{mine.length - cap}개 더 보기</button>}
+    <CtlLayer>
+      <div className="modal-backdrop ctl-backdrop ctl-drawer-back" style={{ paddingTop: top }} onMouseDown={(e) => { if (e.target === e.currentTarget && !layered) onClose(); }}>
+        <div className="modal ctl-modal ctl-drawer" role="dialog" aria-modal="true" aria-label="실행 관리" onKeyDown={trapTab} data-testid="runs-drawer">
+          <div className="ctl-composer-head">
+            <h2>실행 관리</h2>
+            <span className="ctl-muted">{going.length ? `${going.length}개 진행 중` : '진행 중인 작업 없음'}{failed ? ` · 실패 ${failed}` : ''}</span>
+            <button ref={closeRef} type="button" className="ctl-x" onClick={onClose} aria-label="닫기">×</button>
+          </div>
+          {!ctl.feed.runs ? <p className="ctl-muted">불러오는 중…</p> : runs.length === 0 ? <p className="ctl-empty">아직 맡긴 작업이 없어요. 모드 카드의 다음 작업에서 시작하세요.</p> : <>
+            {going.length > 0 && <section className="ctl-run-group" aria-label="진행 중"><h3>진행 중</h3><ul className="ctl-run-list">{going.map(row)}</ul></section>}
+            {ended.length > 0 && <section className="ctl-run-group" aria-label="지난 작업"><h3>지난 작업</h3><ul className="ctl-run-list">{shown.map(row)}</ul>
+              {ended.length > shown.length && <button type="button" className="ctl-more" onClick={() => setAll(true)}>이전 작업도 보기</button>}
+            </section>}
+          </>}
+        </div>
       </div>
       {view && <RunViewer run={view.run} what={view.what} onClose={() => setView(null)} />}
       {ask?.kind === 'stop' && (
@@ -134,6 +174,6 @@ export function RunsPanel({ now, mode, limit }: { now: number; mode?: string; li
         </CtlConfirm>
       )}
       {ask?.kind === 'rerun' && <RerunConfirm run={ask.run} onClose={() => setAsk(null)} />}
-    </section>
+    </CtlLayer>
   );
 }

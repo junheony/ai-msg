@@ -93,7 +93,8 @@
 .sf-rows dd .sf-dim { display: inline; max-width: none; white-space: normal; }
 
 /* log tail */
-.sf-log { margin: 0; padding: 10px 12px; max-height: 240px; overflow: auto; border: 1px solid var(--glass-line); border-radius: 10px; background: var(--glass); font-size: var(--fs-2xs); line-height: 1.5; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sf-log-line { font-size: var(--fs-sm); color: var(--muted); }
+.sf-log { margin: 6px 0 0; padding: 10px 12px; max-height: 240px; overflow: auto; border: 1px solid var(--glass-line); border-radius: 10px; background: var(--glass); font-size: var(--fs-2xs); line-height: 1.5; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .sf-ref { display: flex; flex-direction: column; gap: 6px; }
 
 /* 적용 현황: status chips filter the ledger table; long cells clip with the full text in the tooltip */

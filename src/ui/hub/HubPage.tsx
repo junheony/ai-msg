@@ -22,7 +22,6 @@ import { useLabFeed, type LabFeed } from './lab/useLabFeed';
 import { ApprovalInbox } from './controls/Approvals';
 import { ModeActions } from './controls/CardActions';
 import { useCtl } from './controls/context';
-import { RunsPanel } from './controls/Runs';
 
 /* ───────── atoms shared with the 개요 ───────── */
 
@@ -401,7 +400,6 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
       {error && <div className="hub-notice" role="alert">상태를 불러오지 못했어요 · {error}</div>}
       {!mode && !error && <div className="hub-notice muted">상태를 불러오는 중…</div>}
       {acts && <ApprovalInbox mode={modeKey} now={now} />}
-      {acts && <RunsPanel mode={modeKey} now={now} />}
       {factory && mode && (mode.shorts ? <ShortsFactoryHome sf={mode.shorts} now={now} /> : <div className="hub-notice muted" data-testid="sf-absent">서버가 Shorts 공장 데이터를 보내지 않았다 · 서버를 새 빌드로 올리면 보인다.</div>)}
       {studio && <GameStudioHome studio={studio} now={now} />}
       {yapping && mode ? <YappingHome mode={mode} now={now} /> : studio ? (

@@ -1,7 +1,8 @@
 import { absCwd, useCtl } from './context';
 
 /**
- * A mode's ways to act, on its 개요 card and its page head: 승인 N (to the inbox), 터미널 (its folder in MSG), 다음 작업.
+ * A mode's ways to act, on its 개요 card and its page head: 승인 N (to the inbox), 다음 작업, and on the page head only
+ * 터미널 (its folder in MSG) — a folder is not something the 개요 shows.
  * Trading and QUANT get none of them, only the line saying where their decisions are made.
  */
 export function ModeActions({ mode, place, onInbox }: { mode: string; place: 'card' | 'head'; onInbox?: () => void }) {
@@ -17,7 +18,7 @@ export function ModeActions({ mode, place, onInbox }: { mode: string; place: 'ca
       {pending > 0 && (onInbox
         ? <button type="button" className="ctl-badge" onClick={onInbox} aria-label={`승인 대기 ${pending}건`}>승인 {pending}</button>
         : <span className="ctl-badge" aria-label={`승인 대기 ${pending}건`}>승인 {pending}</span>)}
-      {ctl.openTerminal && mc.cwd && mode !== 'msg' && <button type="button" className="ctl-btn ghost sm" onClick={() => ctl.openTerminal!(absCwd(st.home, mc.cwd!))} title={`${mc.cwd} 를 터미널에서 열기`}>터미널</button>}
+      {place === 'head' && ctl.openTerminal && mc.cwd && mode !== 'msg' && <button type="button" className="ctl-btn ghost sm" onClick={() => ctl.openTerminal!(absCwd(st.home, mc.cwd!))} title={`${mc.cwd} 를 터미널에서 열기`}>터미널</button>}
       <button type="button" className="ctl-btn solid sm" onClick={() => ctl.compose(mode)}>다음 작업</button>
     </span>
   );

@@ -33,6 +33,18 @@ const j = (v: unknown) => JSON.stringify(v);
 const shorts = buildShortsView({ status: j(STATUS), channels: j(CHANNELS), history: HISTORY, ledger: j(LEDGER), probes: PROBES_OK, probeNote: null }, NOW);
 for (const m of status.modes) if (m.id === 'video') m.shorts = shorts;
 
+const ctl = process.env.CTL === '1';
+const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
+const ctlModes = Object.fromEntries(status.modes.map((m) => [m.id, { locked: m.id === 'trading' || m.id === 'quant', cwd: m.id === 'video' ? '~/engineering-shorts' : null, bot: null, pending: 0 }]));
+const appr = (o: Record<string, unknown>) => ({ from: 'shorts-bot', kind: 'generic', detail: '', links: [], locked: null, hook: false, ...o });
+const ctlState = {
+  csrf: 'p'.repeat(64), home: '/home/preview', lockedLabel: 'QUANT/해당 채팅에서만 승인', lockedModes: ['trading', 'quant'], bots: ['shorts'], suggested: 'claude', modes: ctlModes,
+  engines: [{ id: 'claude', label: 'Claude', available: true, limitedUntil: null, reason: null, quota: 'anthropic', detail: 'claude-pick' }, { id: 'codex', label: 'Codex', available: true, limitedUntil: null, reason: null, quota: 'openai', detail: 'codex exec' }, { id: 'hermes', label: 'Hermes', available: true, limitedUntil: null, reason: null, quota: 'openai', detail: 'hermes -z' }],
+  approvals: { pending: [appr({ id: 'a1', mode: 'video', title: '5화 업로드', detail: '썸네일 두 장 중 B안으로 올릴까요?', createdAt: ago(12) }), appr({ id: 'q1', mode: 'quant', from: 'quant-bot', title: '포트폴리오 재조정', createdAt: ago(40), locked: 'mode quant', lockedLabel: 'QUANT/해당 채팅에서만 승인' })], decided: [] },
+};
+const run = (i: number, title: string, mode: string, alive: boolean, statusKind: string, min: number) => ({ id: `jobs:2026110${i}-x`, root: 'jobs', name: `2026110${i}-x`, path: `~/jobs/2026110${i}-x`, title, mode, engine: 'claude', account: 'b', launchedByMsg: true, pids: alive ? [{ pid: 4000 + i, alive: true, source: 'msg', file: 'msg-job.json', stoppable: true, why: null }] : [], alive, startedAt: ago(min + 30), endedAt: alive ? null : ago(min), elapsedMs: 30 * 60_000, status: statusKind === 'done' ? 'DONE' : statusKind === 'blocked' ? 'BLOCKED: 한도' : null, statusKind, limitHit: false, hasReport: !alive, hasLog: true, locked: null, cwd: null, updatedAt: ago(min) });
+const ctlRuns = [run(4, '개요에서 실행 관리 치우기', 'msg', true, 'none', 0), run(3, '5화 썸네일 두 안 만들기', 'video', false, 'done', 90), run(2, '야핑봇 수집 오류 원인 찾기', 'yapping', false, 'blocked', 300), run(1, '게임 레벨 3 밸런스', 'game', false, 'done', 1500)];
+
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'msg-brief9-qa-'));
 await fs.chmod(dir, 0o700);
 const tokenFile = path.join(dir, 'token');
@@ -72,6 +84,11 @@ const json = (res: http.ServerResponse, code: number, data: unknown) => { res.wr
 const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', origin);
+  // BRIEF10 (CTL=1): synthetic hub controls so the 개요 shows its 승인함 while 실행 관리 stays off the page. The one
+  // write answered is a fake launch (nothing is started) so the composer can reach "실행 관리 보기".
+  if (ctl && url.pathname === '/api/hub/ctl/jobs' && req.method === 'POST') { req.resume(); json(res, 200, { run: ctlRuns[0], jobDir: '~/jobs/20261104-preview' }); return; }
+  if (ctl && url.pathname === '/api/hub/ctl/state') { json(res, 200, ctlState); return; }
+  if (ctl && url.pathname === '/api/hub/ctl/runs') { json(res, 200, { runs: ctlRuns }); return; }
   if (req.method !== 'GET') { req.resume(); json(res, url.pathname === '/api/diag' ? 204 : 405, {}); return; }
   if (isLabEmbedPath(url.pathname)) { await relayLabRequest(req, res, url); return; }
   if (url.pathname.startsWith('/api/')) {

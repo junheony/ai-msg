@@ -55,7 +55,7 @@ export function ApprovalSlip({ item, lockedLabel, now, onDecide }: { item: Appro
       ) : item.locked ? (
         <div className="ctl-lockband" role="note" data-testid="approval-locked">
           <b>{item.lockedLabel ?? lockedLabel}</b>
-          <span>허브에서는 볼 수만 있어요 · {item.locked}</span>
+          <span title={item.locked}>허브에서는 볼 수만 있어요</span>
         </div>
       ) : onDecide ? (
         <div className="ctl-decide">
@@ -90,7 +90,7 @@ export function ApprovalInbox({ mode, now }: { mode?: string; now: number }) {
       </div>
       <div className="b">
         {pending.length === 0
-          ? <p className="ctl-empty">봇이나 스크립트가 <code>msg-approve request --title "…"</code> 로 요청을 올리면 여기에 쌓여요.</p>
+          ? <p className="ctl-empty">지금 결정할 요청이 없어요. 봇이 승인을 요청하면 여기에 올라와요.</p>
           : <div className="ctl-slips">{pending.map((a) => <ApprovalSlip key={a.id} item={a} lockedLabel={st.lockedLabel} now={now} onDecide={(item, d, note) => setAsk({ item, d, note })} />)}</div>}
         {decided.length > 0 && (
           <details className="ctl-history">
@@ -110,7 +110,7 @@ export function ApprovalInbox({ mode, now }: { mode?: string; now: number }) {
           <p><b>{ask.item.title}</b></p>
           <p className="ctl-muted">{ask.item.from} 요청 · {KIND_LABEL[ask.item.kind]}</p>
           {ask.note && <p>메모: {ask.note}</p>}
-          <p className="ctl-muted">{ask.d === 'approve' && ask.item.hook ? `승인하면 ${ask.item.kind} 실행 훅이 시작됩니다.` : '결정은 msg-approvals.log 에 남고 요청 파일은 decided/ 로 옮겨집니다.'}</p>
+          <p className="ctl-muted">{ask.d === 'approve' && ask.item.hook ? `승인하면 ${ask.item.kind} 실행 훅이 시작됩니다.` : '결정은 기록으로 남고, 요청은 최근 결정으로 옮겨집니다.'}</p>
         </CtlConfirm>
       )}
     </section>

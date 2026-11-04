@@ -8,7 +8,6 @@ import { relTime } from './time';
 import { ApprovalInbox } from './controls/Approvals';
 import { ModeActions } from './controls/CardActions';
 import { useCtl } from './controls/context';
-import { RunsPanel } from './controls/Runs';
 
 const toInbox = () => document.getElementById('hub-inbox')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
 
@@ -44,7 +43,10 @@ export function HubCard({ mode, now, onOpenMode }: { mode: HubMode; now: number;
   );
 }
 
-/** The 개요: what needs attention across every mode, then one card per mode, then the server. */
+/**
+ * The 개요, for the owner and nothing else: the decision, what waits on them (승인함), one card per mode, what needs
+ * attention. Job folders, engines and logs live in 실행 관리 (a sheet off 다음 작업); the server's facts stay folded.
+ */
 export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, onOpenMode, onRefresh }: { status: HubStatus | null; error: string | null; loading: boolean; fetchedAt: number | null; now: number; pushOn: boolean; onOpenMode: (m: HubModeKey) => void; onRefresh: () => void }) {
   const modes = status?.modes ?? [];
   const ctl = useCtl()?.feed.state ?? null;
@@ -76,28 +78,27 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
       <div className="cards">
         {modes.map((m) => <HubCard key={m.id} mode={m} now={now} onOpenMode={onOpenMode} />)}
       </div>
-      <RunsPanel now={now} limit={8} />
       {status && (
-        <div className="grid2">
-          <section className="sec open-static" aria-label="주의 목록">
-            <div className="sh"><span className="sec-title">주의 목록</span><span className="n">장애 → 주의 순 · 모드 이름을 누르면 이동</span><span className="cnt">{attention.length}</span></div>
-            <Attention alerts={attention} now={now} who />
-          </section>
-          <section className="sec open-static" aria-label="서버">
-            <div className="sh"><span className="sec-title">서버</span></div>
-            <div className="b">
-              <div className="kv one">
-                <div><span>호스트</span><b>{status.host}</b></div>
-                <div><span>상태 생성</span><b>{relTime(status.generated_at, now)}</b></div>
-                <div><span>마지막 수신</span><b>{fetchedAt ? relTime(new Date(fetchedAt).toISOString(), now) : '—'}</b></div>
-                <div><span>갱신</span><b>{pushOn ? '푸시 · 변화 때마다 (15초 점검)' : '폴링 15초'} · 서버 캐시 15초</b></div>
-                <div><span>상태 뜻</span><b>{(Object.keys(STATE_LABEL) as HubState[]).map((s) => STATE_LABEL[s]).join(' / ')}</b></div>
-              </div>
-            </div>
-          </section>
-        </div>
+        <section className="sec open-static" aria-label="주의 목록">
+          <div className="sh"><span className="sec-title">주의 목록</span><span className="n">장애 → 주의 순 · 모드 이름을 누르면 이동</span><span className="cnt">{attention.length}</span></div>
+          <Attention alerts={attention} now={now} who />
+        </section>
       )}
       <ResearchPanel />
+      {status && (
+        <details className="sec" data-testid="hub-server">
+          <summary><span className="sec-title">서버 상태</span><span className="n">갱신 {relTime(fetchedAt ? new Date(fetchedAt).toISOString() : null, now)}</span></summary>
+          <div className="b">
+            <div className="kv one">
+              <div><span>호스트</span><b>{status.host}</b></div>
+              <div><span>상태 생성</span><b>{relTime(status.generated_at, now)}</b></div>
+              <div><span>마지막 수신</span><b>{fetchedAt ? relTime(new Date(fetchedAt).toISOString(), now) : '—'}</b></div>
+              <div><span>갱신</span><b>{pushOn ? '푸시 · 변화 때마다 (15초 점검)' : '폴링 15초'} · 서버 캐시 15초</b></div>
+              <div><span>상태 뜻</span><b>{(Object.keys(STATE_LABEL) as HubState[]).map((s) => STATE_LABEL[s]).join(' / ')}</b></div>
+            </div>
+          </div>
+        </details>
+      )}
     </div>
   );
 }

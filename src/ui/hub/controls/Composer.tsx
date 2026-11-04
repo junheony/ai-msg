@@ -49,7 +49,7 @@ export function Composer({ feed, mode, onClose, onShowRuns }: { feed: ControlsFe
   const [step, setStep] = useState<Step>('edit');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ text: string; sub: string } | null>(null);
+  const [done, setDone] = useState<{ text: string; sub: string; raw: string } | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { ref.current?.focus(); }, []);
   useEffect(() => {
@@ -65,10 +65,10 @@ export function Composer({ feed, mode, onClose, onShowRuns }: { feed: ControlsFe
     try {
       if (target === 'agent') {
         const out: LaunchResult = await feed.api.launch({ mode, engine: engine!, brief, title: title.trim() || undefined, cwd: cwd.trim() || undefined });
-        setDone({ text: `${out.jobDir} 에서 시작했어요`, sub: `${eng?.label}${out.run.account ? ` · 계정 ${out.run.account}` : ''}${out.run.pids[0] ? ` · PID ${out.run.pids[0].pid}` : ''}` });
+        setDone({ text: '작업을 시작했어요', sub: '진행 상황은 실행 관리에서 볼 수 있어요.', raw: `${out.jobDir} · ${eng?.label}${out.run.account ? ` ${out.run.account}` : ''}${out.run.pids[0] ? ` · PID ${out.run.pids[0].pid}` : ''}` });
       } else {
         const out = await feed.api.task({ bot, mode, text: title.trim() ? `# ${title.trim()}\n\n${brief}` : brief });
-        setDone({ text: `${bot} 큐에 넣었어요`, sub: out.file });
+        setDone({ text: `${bot} 에게 맡겼어요`, sub: '봇이 다음 차례에 가져갑니다.', raw: out.file });
       }
       setStep('done');
       feed.refresh();
@@ -90,6 +90,7 @@ export function Composer({ feed, mode, onClose, onShowRuns }: { feed: ControlsFe
           <div className="ctl-done" role="status">
             <p className="ctl-done-h">{done.text}</p>
             <p className="ctl-muted">{done.sub}</p>
+            <details className="ctl-run-more"><summary>자세히</summary><code>{done.raw}</code></details>
             <div className="ctl-actions">
               {target === 'agent' && onShowRuns && <button type="button" className="ctl-btn ghost" onClick={() => { onClose(); onShowRuns(); }}>실행 관리 보기</button>}
               <button type="button" className="ctl-btn solid" onClick={onClose}>닫기</button>
