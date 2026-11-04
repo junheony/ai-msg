@@ -651,3 +651,69 @@ Screenshot: `shots-terminal-v2/usage-no5h-desktop.png` (usage popover, dark desk
 Not verified: `scripts/widget/msg-widget.js` was edited and its mini-render counterpart tested, but the widget was not run on a Scriptable device. Not changed: mockups under `scripts/render/` and `scripts/qa/usage-fixture.ts`. No live quota was read. No push, merge, deployment or restart occurred.
 
 STATUS: DONE
+
+## BRIEF9
+
+MSG 허브 전 탭 디자인/UIUX 통일과 터미널 집중 개선. 표시 계층만 바꿨고 데이터, 로직, API, 수집기는 그대로입니다. 허브는 계속 읽기 전용이고 거래 제어 버튼은 없으며, PAPER ONLY 표시는 유지됩니다.
+
+### What changed
+
+- **Tokens** (`styles.css`, `index.html`, `prefs.ts`, `themeColor.test.ts`): graphite neutrals and one glacier-teal accent in dark and light. Per-tab hues, glass, glow, grain and entrance animations are removed (`hub-shell.css`).
+- **One skeleton for every tab** (`hub/hub-shell.css`, `HubPage.tsx`): flat page header (title, state, one time line, 자세히, at most two actions), headline with the decision under it, a KPI panel with state dots, ruled sections. Scale: chips 6 px, controls 8 px, panels 12 px.
+- **Global top bar and rail**: state chips without boxes or glow, a hairline usage chip where only the exhausted word is coloured, a flat active bar in the rail. Rail spacing applies only on desktop, so the phone bottom bar still shows every tab.
+- **연구소**: the frame header matches the hub header. `skinLab()` maps the gateway tokens to hub tokens and hides the doubled brand header inside the frame.
+- **Terminal** (`terminal.css`, `MessageView.tsx`, `Sidebar.tsx`, `terminalPresentation.ts`):
+  - 800 px reading column; neutral user bubble.
+  - Agent work (작업 과정) is one quiet hairline line.
+  - Status is a small word with a dot: 완료 / 일부 완료 / 막힘. The aria-label carries the same word.
+  - Flat composer; the session chip reads as a segmented control.
+  - Permission chip is muted with a warn dot.
+  - Session selection uses the hub accent instead of the engine colour; the engine colour stays on the engine mark.
+  - Markdown spacing.
+- **Plain words** (`hub/plain.ts` + tests): display-only rewriting of developer tokens. The raw line stays under 자세히 or in a tooltip.
+
+### Developer strings hidden or changed
+
+| Before | Now |
+|---|---|
+| `*.service` / `*.timer` units | 자동 실행 작업 |
+| `systemd`, `launchd` | 자동 실행 |
+| `(x_api.enabled=false)`, `(exit-code)` | removed (raw under 자세히) |
+| `~/.config/…/*.env`, `.toml`, `.yaml` | 설정 파일 |
+| `*.py`, `python3 scripts/… keys-check` | 스크립트, 스크립트 실행 |
+| `*.json`, `*.jsonl`, `*.log`, `*.csv`, `*.db` | 기록 파일 (영상: 제작 상태 / 채널 데이터 / 조회 이력) |
+| `SCREAMING_SNAKE` config keys | 설정값 |
+| `.bak-YYYYMMDD…`, quoted slugs, `slug-YYYYMMDD-n` | 백업, 해당 항목 |
+| DRY RUN, stale, inactive, warn, failed, (PASS/FAIL/LOST) | 모의 실행, 오래됨, 멈춤, 주의, 실패, removed |
+| `codex-cli 0.159.2` | 준비됨 / 설치됨 (version in tooltip) |
+| `:8830`-style ports in labels | removed (tooltip keeps the original) |
+| SUCCESS / PARTIAL / BLOCKED badge | 완료 / 일부 완료 / 막힘 |
+| 야핑봇 `yb.sched: job … RuntimeError …` | 로그 오류 3건 (24h) + 자세히 |
+| 개요 "15초 폴링 / 실시간 푸시" pill | removed from the header (still in the 서버 section) |
+| 영상: yt-dlp, SCHEMA.md, collect_youtube.py, distribution_ledger, QUEUE.md, reference_ledger, "루틴 로그 꼬리" | plain Korean sentences, 최근 실행 기록 |
+| 연구소 meta / offline text | 읽기 전용 / 연구소 서버에 연결할 수 없습니다 — 잠시 뒤 다시 시도하세요 |
+| Technical decision or hint lines (URLs, traces, id lists, English errors) | 아래 주의 항목 확인 + 자세히 |
+
+Left as is: product and project names (`neon-apex-supercar`, Trading Room, Vercel), version numbers, and PAPER / PAPER ONLY.
+
+### Validation
+
+| Check | Result |
+|---|---|
+| `npm test` | 376 files / 4,809 tests passed |
+| `npm run typecheck` | Passed |
+| `npm run build` | Passed |
+| `npm run build:server` | Passed |
+| `node scripts/contrast-check.mjs` | All pairs pass |
+
+### Screenshots
+
+Captured from the isolated read-only preview host `scripts/qa/brief9-preview.ts` on port 9391 (frozen hub snapshot, synthetic terminal transcript; 연구소 relayed GET-only) with `scripts/qa/brief9-capture.mjs`. Port 9320 was not touched.
+
+- Before: `shots-polish/before-{msg,nexus,video,lab,home}-desktop-dark.png`, `shots-polish/before-msg-mobile-dark.png`
+- After: `shots-polish/after-{msg,nexus,video,lab,home}-desktop-dark.png`, `shots-polish/after-msg-mobile-dark.png`
+- Extra: `shots-polish/after-msg-desktop-light.png`, `after-home-desktop-light.png`, `after-msg-mobile-light.png`
+
+Other tabs (트레이딩, 게임, OPS, UPDOWN, QUANT, 야핑봇, 리서치) were checked by screenshot, but those shots are not saved in `shots-polish/`. Not verified: real devices (only Chromium at 1440×900 and 390×844 was checked), and live data beyond the frozen snapshot. No push, merge, deployment or service restart occurred.
+
+STATUS: DONE
