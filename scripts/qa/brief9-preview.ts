@@ -1,0 +1,112 @@
+/**
+ * BRIEF9: isolated, read-only preview host for before/after screenshots of the whole hub.
+ * Run: DIST=<dist/ui> node --import tsx scripts/qa/brief9-preview.ts   (BRIEF9_PORT, default 9391; never 9320/9377)
+ * Data: the frozen hub snapshot (STATUS_JSON, default ../msg-hub-design/.demo/status.json) with 영상's Shorts 공장 view built
+ * from the test fixture, a synthetic terminal transcript, synthetic usage. The only live read is the 연구소 frame, relayed
+ * GET-only to the local lab gateway by the production relay. No runner, no mutation, no collectors.
+ */
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { checkUpgrade, isAuthed, loadOrCreateToken } from '../../src/server/auth';
+import { testRegistry } from '../../src/shared/accounts.testkit';
+import { accountInfos, type ServerMessage } from '../../src/shared/protocol';
+import type { HubStatus } from '../../src/shared/hub-types';
+import type { ProjectEntry, SessionEntry, TranscriptMessage } from '../../src/shared/session-types';
+import { buildShortsView } from '../../src/server/hub/shorts';
+import { CHANNELS, HISTORY, LEDGER, NOW, PROBES_OK, STATUS } from '../../src/server/hub/__fixtures__/shorts';
+import { isLabEmbedPath, relayLabRequest } from '../../src/server/hub/labEmbed';
+import { usageFixture } from './usage-fixture';
+
+const repo = fileURLToPath(new URL('../../', import.meta.url));
+const port = Number(process.env.BRIEF9_PORT ?? 9391);
+if (!Number.isInteger(port) || [9320, 9377, 9310].includes(port) || port < 9380 || port > 9399) throw new Error('BRIEF9_PORT must be a free port in 9380–9399 (not a live service)');
+const origin = `http://127.0.0.1:${port}`;
+const uiDir = path.resolve(process.env.DIST ?? path.join(repo, 'dist/ui'));
+const statusFile = path.resolve(process.env.STATUS_JSON ?? path.join(repo, '../msg-hub-design/.demo/status.json'));
+await fs.access(path.join(uiDir, 'index.html'));
+const status = JSON.parse(await fs.readFile(statusFile, 'utf8')) as HubStatus;
+const j = (v: unknown) => JSON.stringify(v);
+const shorts = buildShortsView({ status: j(STATUS), channels: j(CHANNELS), history: HISTORY, ledger: j(LEDGER), probes: PROBES_OK, probeNote: null }, NOW);
+for (const m of status.modes) if (m.id === 'video') m.shorts = shorts;
+
+const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'msg-brief9-qa-'));
+await fs.chmod(dir, 0o700);
+const tokenFile = path.join(dir, 'token');
+const token = await loadOrCreateToken(tokenFile);
+const registry = testRegistry(dir);
+
+// A synthetic conversation exercising lists, links, inline/fenced code, four tool calls (one failing) and a finished answer.
+const ts = '2026-11-04T05:20:00.000Z';
+const mainId = 'qa-brief9-terminal';
+const messages: TranscriptMessage[] = [
+  { kind: 'user', text: '허브 상단 바가 너무 복잡해. 칩 정리하고, 터미널 입력창도 모바일에서 안 깨지게 봐 줘.', ts, n: 0 },
+  { kind: 'assistant', model: 'claude-opus-5-5', text: '', thinking: '상단 바와 입력창 구조를 먼저 읽는다.', toolCalls: [{ id: 't1', name: 'Read', input: { file_path: 'src/ui/App.tsx' } }, { id: 't2', name: 'Grep', input: { pattern: 'usage-chip' } }], ts },
+  { kind: 'tool_result', toolUseId: 't1', content: 'ok', isError: false, ts },
+  { kind: 'tool_result', toolUseId: 't2', content: 'ok', isError: false, ts },
+  { kind: 'assistant', model: 'claude-opus-5-5', text: '', toolCalls: [{ id: 't3', name: 'Edit', input: { file_path: 'src/ui/styles.css' } }, { id: 't4', name: 'Bash', input: { command: 'npm test' } }], ts },
+  { kind: 'tool_result', toolUseId: 't3', content: 'ok', isError: false, ts },
+  { kind: 'tool_result', toolUseId: 't4', content: '1 failed', isError: true, ts },
+  { kind: 'assistant', model: 'claude-opus-5-5', text: '상단 바를 세 묶음으로 나눴습니다.\n\n### 바뀐 점\n\n- 상태 칩은 **정상·주의·장애** 세 가지 색만 씁니다.\n- 사용량은 남은 비율 하나만 보이고, 자세한 값은 눌러서 엽니다.\n- 입력창 아래 단축키 안내는 한 줄로 고정했습니다.\n\n테스트 한 건이 실패해 확인이 필요합니다. 실패한 항목은 `usage-chip` 문구 변경 때문이며, [변경 내역](https://example.com/diff)에서 볼 수 있습니다.\n\n```css\n.topbar { display: flex; gap: 8px; }\n```\n\n1. 실패 테스트 문구 갱신\n2. 모바일 폭에서 다시 확인', toolCalls: [], ts },
+  { kind: 'user', text: '좋아. 모바일 폭 스크린샷도 남겨 줘.', ts, n: 1 },
+  { kind: 'assistant', model: 'claude-opus-5-5', text: '390px 폭에서 확인했습니다. 입력창과 단축키 안내가 겹치지 않습니다.', toolCalls: [], ts },
+];
+const mk = (sessionId: string, engine: SessionEntry['engine'], account: string, title: string, preview: string, i: number): SessionEntry =>
+  ({ sessionId, engine, account, title, preview, cwd: '/workspace/ai-msg', projectDir: '', file: '', lastModified: Date.parse(ts) - i * 7 * 60000, sizeBytes: 1 });
+const sessions: SessionEntry[] = [
+  mk(mainId, 'claude', 'a', '허브 상단 바와 입력창 정리', '390px 폭에서 확인했습니다', 0),
+  mk('qa-b9-codex', 'codex', 'gpt', '트레이딩 대시보드 표 정렬과 숫자 자리 맞춤 — 아주 긴 제목이 말줄임되는지 확인', '정렬 기준을 정했습니다', 1),
+  mk('qa-b9-gemini', 'gemini', 'g1', '리서치 요약', '자료 12건을 모았습니다', 3),
+  mk('qa-b9-grok', 'grok', 'x1', '교차 검토', '다른 관점 세 가지', 9),
+  mk('qa-b9-hermes', 'hermes', 'hermes', '영상 썸네일 문구', '후보 다섯 개', 30),
+  mk('qa-b9-claude2', 'claude', 'b', '게임 스튜디오 빌드 오류', '원인을 찾았습니다', 200),
+];
+const projects: ProjectEntry[] = [{ cwd: '/workspace/ai-msg', name: 'ai-msg', pinned: false, sessions }];
+const pins = [mainId, 'qa-b9-codex'];
+const bootstrap = { usage: usageFixture, projects, pins, desktop: [], sessionIcons: {} };
+
+const json = (res: http.ServerResponse, code: number, data: unknown) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(data)); };
+const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url ?? '/', origin);
+  if (req.method !== 'GET') { req.resume(); json(res, url.pathname === '/api/diag' ? 204 : 405, {}); return; }
+  if (isLabEmbedPath(url.pathname)) { await relayLabRequest(req, res, url); return; }
+  if (url.pathname.startsWith('/api/')) {
+    if (url.pathname === '/api/me') { json(res, 200, { ok: true, preview: 'brief9-read-only' }); return; }
+    if (!isAuthed(req.headers.cookie, token)) { json(res, 401, { error: 'unauthorized' }); return; }
+    if (url.pathname === '/api/session-fork') { json(res, 200, { diverged: false }); return; }
+    if (url.pathname === '/api/build') { json(res, 200, { build: null }); return; }
+    if (url.pathname === '/api/bootstrap' || url.pathname === '/api/sessions') { json(res, 200, bootstrap); return; }
+    if (url.pathname === '/api/usage') { json(res, 200, usageFixture); return; }
+    if (url.pathname === '/api/hub/status') { json(res, 200, { ...status, generatedAt: new Date(NOW).toISOString() }); return; }
+    json(res, 404, { error: 'not in preview' }); return;
+  }
+  const file = path.resolve(uiDir, '.' + (url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)));
+  if (!file.startsWith(uiDir + path.sep)) { json(res, 403, {}); return; }
+  try { const body = await fs.readFile(file); res.writeHead(200, { 'content-type': types[path.extname(file)] ?? 'application/octet-stream' }); res.end(body); }
+  catch { const body = await fs.readFile(path.join(uiDir, 'index.html')); res.writeHead(200, { 'content-type': 'text/html' }); res.end(body); }
+});
+const wss = new WebSocketServer({ noServer: true });
+server.on('upgrade', (req, socket, head) => {
+  if (req.url !== '/ws' || !checkUpgrade(req, token).ok) { socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); return; }
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    const send = (msg: ServerMessage) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); };
+    send({ type: 'hello', ...bootstrap, running: [], activity: [], codex: { available: true }, hermes: { available: true }, grok: { bin: true }, features: ['accounts', 'sessionModel'], accounts: accountInfos(registry), build: null });
+    ws.on('error', () => {});
+    ws.on('message', (raw) => {
+      let msg; try { msg = JSON.parse(String(raw)); } catch { return; }
+      if (msg.type === 'refresh_index') { send({ type: 'index', projects, pins, desktop: [], sessionIcons: {} }); return; }
+      if (msg.type !== 'open_session') return;
+      const entry = sessions.find((s) => s.sessionId === msg.sessionId);
+      if (!entry) return;
+      send({ type: 'history', sessionId: entry.sessionId, cwd: entry.cwd, account: entry.account, engine: entry.engine, sandbox: null, accountPin: null, permissionMode: 'bypassPermissions', sessionModel: 'opus', messages, runningTurnId: null });
+    });
+  });
+});
+const close = async () => { for (const ws of wss.clients) ws.terminate(); wss.close(); server.closeAllConnections(); server.close(); await fs.rm(dir, { recursive: true, force: true }); };
+process.once('SIGTERM', () => void close()); process.once('SIGINT', () => void close());
+await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
+console.log(JSON.stringify({ ready: true, origin, tokenFile, uiDir, mainId }));
