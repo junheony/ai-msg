@@ -7,8 +7,11 @@
  */
 
 const RULES: [RegExp, string][] = [
+  // a command line the owner would have to type: python3 scripts/keys.py keys-check
+  [/\b(?:python3?|bash)\s+[\w./~-]+(?:\s+[a-z][\w-]*)*/g, '스크립트 실행'],
   // systemd / launchd units → the thing they are
   [/\b[\w@-]+(?:\.[\w-]+)*\.(?:service|timer|socket)\b/g, '자동 실행 작업'],
+  [/\b(?:systemd|launchd)\b/g, '자동 실행'],
   // config assignments in parentheses: (x_api.enabled=false), (exit-code)
   [/\s*\((?:[\w.]+=[\w.]+|exit-code|exit \d+|signal|[a-z]+(?:[-_][a-z]+)+)\)/g, ''],
   // home/relative paths and bare file names
@@ -40,7 +43,7 @@ export function plain(text: string): string {
   let out = text;
   for (const [re, to] of RULES) out = out.replace(re, to);
   // "설정 파일 설정 파일" after two adjacent replacements, stray separators, doubled spaces
-  return out.replace(/(설정 파일|스크립트|기록 파일|자동 실행 작업)(?:\s*[·,]\s*\1)+/g, '$1').replace(/\s{2,}/g, ' ').replace(/\s+([,)])/g, '$1').replace(/^[\s·,—-]+|[\s·,—-]+$/g, '').trim();
+  return out.replace(/(설정 파일|스크립트|기록 파일|자동 실행 작업)(?:\s*[·,]\s*\1)+/g, '$1').replace(/\s{2,}/g, ' ').replace(/(설정 파일|스크립트|기록 파일|음성 파일) (에|을|를|이|가|은|는|로|의)(?=[\s,.)]|$)/g, '$1$2').replace(/\s+([,)])/g, '$1').replace(/^[\s·,—-]+|[\s·,—-]+$/g, '').trim();
 }
 
 const HANGUL = /[가-힯]/;

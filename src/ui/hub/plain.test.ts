@@ -12,6 +12,9 @@ describe('plain', () => {
     expect(plain('box snapshot stale >24h')).toBe('box snapshot 오래됨 >24h');
     expect(plain('codex-cli 0.159.2')).toBe('설치됨');
     expect(plain('~/.config/nexus/trade.env 확인')).toBe('설정 파일 확인');
+    expect(plain('설정 파일에 키 입력 → python3 scripts/keys.py keys-check')).toBe('설정 파일에 키 입력 → 스크립트 실행');
+    expect(plain('~/.config/keys.env 에 키 입력')).toBe('설정 파일에 키 입력');
+    expect(plain('서버 2대는 systemd')).toBe('서버 2대는 자동 실행');
     expect(plain('TYPECAST_API_KEY 없음')).toBe('설정값 없음');
     expect(plain("'sprinkler-independent-activation' 무음 시각 초과")).toBe('해당 항목 무음 시각 초과');
     expect(plain('vf-alba-theater-20261104-151 렌더 실패')).toBe('해당 항목 렌더 실패');

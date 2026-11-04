@@ -87,7 +87,7 @@ export function Kpi({ k }: { k: HubKpi }) {
   const size = width > 13 ? ' xxs' : width > 11 ? ' xs' : width > 8 ? ' sm' : '';
   return (
     <div className={`kpi ${k.status ?? ''}`}>
-      <span className="l" title={k.label}>{k.label}</span>
+      <span className="l" title={k.label}>{plain(k.label)}</span>
       <span className={`v${size}`} title={`${k.value}${k.unit ?? ''}`}>{value}{k.unit && <span className="u">{k.unit}</span>}</span>
       {hint && <span className={`h ${k.status ?? ''}`} title={k.hint}>{hint}</span>}
     </div>
@@ -211,7 +211,7 @@ export function SectionView({ s, name, static: isStatic = false }: { s: HubSecti
   const head = (
     <>
       <span className="sec-title">{s.title}</span>
-      {s.note && <span className="n">{s.note}</span>}
+      {s.note && <span className="n" title={s.note}>{plain(s.note)}</span>}
       {count !== null && <span className={`cnt${s.kind === 'steps' ? ' frac' : ''}`}>{count}</span>}
     </>
   );
