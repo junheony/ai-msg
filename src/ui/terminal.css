@@ -73,3 +73,44 @@
   .activity-steps > summary { min-height: 36px; }
   .pane-head .pane-head-chips > .chip.perm-badge { padding: 0 5px; }
 }
+
+/* ───────── BRIEF11: the terminal wears the hub ─────────
+   The theme tokens sit on <body> (hub-themes.css), so the terminal already shares the hub's ground, lines, accent and
+   filled button. The rules below lend it the hub's shapes for its own parts: the brand in the hub's heading face, a
+   session's avatar as a mode card's icon tile, the pane on the hub's aura, the composer and the owner's words on the
+   개요's panels. Classic (and the light theme, which always reads as classic) keeps the board look above: flat
+   surfaces, hairlines, no aura. Nothing here blurs or animates, so a long conversation scrolls as before. */
+
+.sidebar-brand { font-family: var(--hub-font); font-size: var(--fs-lg); font-weight: 600; letter-spacing: .2px; color: var(--fg-strong); }
+.sidebar-head { min-height: 40px; }
+
+/* avatars: the hub's icon tile (a rounded square), not a messenger's circle */
+.row-avatar { border-radius: calc(var(--av-size) * .3); }
+
+:root:not([data-hub-theme="classic"]) .row-avatar {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--av, var(--avatar-8)) 78%, transparent), color-mix(in srgb, var(--av, var(--avatar-8)) 34%, transparent));
+  color: var(--fg-strong); box-shadow: inset 0 1px 0 var(--glass-hi);
+}
+
+/* the pane stands on the hub's aura, toned down because no panels cover it; the bottom glow is left out, the composer's fade covers it */
+:root:not([data-hub-theme="classic"]) .app[data-terminal] .pane {
+  background: radial-gradient(900px 520px at 8% 0%, color-mix(in srgb, var(--gx-aura-1) 55%, transparent), transparent 70%), radial-gradient(760px 480px at 96% 18%, color-mix(in srgb, var(--gx-aura-2) 70%, transparent), transparent 70%), var(--bg);
+}
+
+/* the session list: rows sit on the hub's glass; the current one is a panel edged in the accent */
+:root:not([data-hub-theme="classic"]) .app[data-terminal] .sidebar li.session-item.active { background: var(--glass); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, var(--glass-line)), inset 3px 0 0 var(--accent); }
+
+/* composer: a 개요 panel — the theme's surface, edge, corner and shadow */
+:root:not([data-hub-theme="classic"]) .chat .composer {
+  border: 1px solid var(--gx-edge); border-radius: calc(var(--gx-radius) * .75);
+  background: var(--gx-surface), var(--bg-raised); box-shadow: var(--gx-shadow);
+}
+:root:not([data-hub-theme="classic"]) .chat .composer:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, var(--gx-edge)); box-shadow: var(--gx-shadow); }
+:root:not([data-hub-theme="classic"]) .chat .composer-row { border-top-color: var(--glass-line); }
+:root:not([data-hub-theme="classic"]) .chat .composer .session-chip { border-radius: var(--r-full); background: var(--glass); box-shadow: inset 0 0 0 1px var(--glass-line); }
+:root:not([data-hub-theme="classic"]) .chat .composer :is(.attach, .send) { border-radius: var(--r-full); }
+
+/* the owner's words and code: the hub's glass, with its edge */
+:root:not([data-hub-theme="classic"]) .chat .msg.user pre { border-radius: 18px 18px 6px 18px; box-shadow: inset 0 0 0 1px var(--glass-line); }
+:root:not([data-hub-theme="classic"]) .chat .code-block { border-radius: 14px; box-shadow: inset 0 0 0 1px var(--glass-line); }
+:root:not([data-hub-theme="classic"]) .activity-steps > summary { border-radius: var(--r-full); padding: 0 12px 0 8px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--glass-line); }
