@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PREFS, FONT_SCALE, PREFS_KEY, applyPrefs, loadPrefs, nextTheme, parsePrefs, prefsReducer, savePrefs } from './prefs';
+import { DEFAULT_PREFS, FONT_SCALE, PREFS_KEY, applyPrefs, effectiveHubTheme, loadPrefs, nextTheme, parsePrefs, prefsReducer, savePrefs } from './prefs';
 
 const mem = (init: Record<string, string> = {}) => {
   const m = new Map(Object.entries(init));
@@ -26,7 +26,7 @@ describe('prefs', () => {
 
   it('round-trips through storage and tolerates junk', () => {
     const store = mem();
-    const prefs = { theme: 'dark', fontSize: 'xlarge', chatWidth: 'wide', sendKey: 'mod-enter', conciseMode: false } as const;
+    const prefs = { theme: 'dark', fontSize: 'xlarge', chatWidth: 'wide', sendKey: 'mod-enter', conciseMode: false, hubTheme: 'arcade' } as const;
     savePrefs(prefs, store);
     expect(loadPrefs(store)).toEqual(prefs);
     expect(parsePrefs('not json')).toEqual(DEFAULT_PREFS);
@@ -64,6 +64,23 @@ describe('prefs', () => {
     applyPrefs({ ...DEFAULT_PREFS, theme: 'system' }, root);
     expect(attrs.has('data-theme')).toBe(false);
     expect(props.get('--font-scale')).toBe(String(FONT_SCALE.normal));
+  });
+
+  it('hubTheme defaults to 글래스, rejects junk, and reads as classic under the light theme', () => {
+    expect(DEFAULT_PREFS.hubTheme).toBe('glass');
+    expect(parsePrefs(JSON.stringify({ hubTheme: 'neon' })).hubTheme).toBe('glass');
+    expect(parsePrefs(JSON.stringify({ hubTheme: 'pastel' })).hubTheme).toBe('pastel');
+    expect(effectiveHubTheme({ theme: 'dark', hubTheme: 'arcade' }, true)).toBe('arcade');
+    expect(effectiveHubTheme({ theme: 'light', hubTheme: 'arcade' }, false)).toBe('classic');
+    expect(effectiveHubTheme({ theme: 'system', hubTheme: 'pastel' }, true)).toBe('classic');
+    expect(effectiveHubTheme({ theme: 'system', hubTheme: 'pastel' }, false)).toBe('pastel');
+    const { root, attrs } = fakeRoot();
+    applyPrefs({ ...DEFAULT_PREFS, theme: 'dark', hubTheme: 'classic' }, root);
+    expect(attrs.get('data-hub-theme')).toBe('classic');
+    applyPrefs({ ...DEFAULT_PREFS, theme: 'light' }, root);
+    expect(attrs.get('data-hub-theme')).toBe('classic');
+    applyPrefs({ ...DEFAULT_PREFS, theme: 'dark' }, root);
+    expect(attrs.get('data-hub-theme')).toBe('glass');
   });
 });
 

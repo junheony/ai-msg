@@ -21,6 +21,7 @@ import { collectGameStudioCached } from './gameStudio';
 import { collectStudioCached } from './studios';
 import { collectShorts } from './shorts';
 import { collectYapping } from './yapping';
+import type { HubHistory } from './history';
 
 export { DEFAULT_LINKS, HUB_CACHE_MS, HUB_TIMEOUTS, HUB_URLS, SECRET_FIELD_RE, errorText, fmtDuration, stripSecrets, toIso } from './shared';
 export type { HubDeps, HubSelf, HubSelfSeat, HubSelfSession } from './shared';
@@ -157,12 +158,14 @@ export interface HubStatusService { status(): Promise<HubStatus> }
  * `status()` answers from the last pass for `cacheMs`; after that one refresh runs (shared by concurrent callers) while
  * the previous answer is still handed out, so a slow source never holds the page. The first call waits.
  */
-export function createHubStatus(deps: HubDeps, { cacheMs = HUB_CACHE_MS }: { cacheMs?: number } = {}): HubStatusService {
+export function createHubStatus(deps: HubDeps, { cacheMs = HUB_CACHE_MS, history }: { cacheMs?: number; history?: HubHistory } = {}): HubStatusService {
   let cached: HubStatus | null = null;
   let cachedAt = 0;
   let inflight: Promise<HubStatus> | null = null;
+  // The 개요's streak / 해결 / 업적 ride on the pass; a recorder failure only leaves `game` out.
+  const withGame = (s: HubStatus): Promise<HubStatus> => (history ? history.record(s).then((game) => ({ ...s, game }), (err: unknown) => { console.error('[hub] history', errorText(err)); return s; }) : Promise.resolve(s));
   const refresh = (): Promise<HubStatus> => {
-    inflight ??= collectHubStatus(deps).then((s) => { cached = s; cachedAt = deps.now(); return s; }).finally(() => { inflight = null; });
+    inflight ??= collectHubStatus(deps).then(withGame).then((s) => { cached = s; cachedAt = deps.now(); return s; }).finally(() => { inflight = null; });
     return inflight;
   };
   return {

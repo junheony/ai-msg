@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { usePrefs } from '../usePrefs';
 import { useCodeWrap } from '../codeWrap';
-import type { ChatWidth, FontSize, Prefs, SendKey, Theme } from '../prefs';
+import type { ChatWidth, FontSize, HubTheme, Prefs, SendKey, Theme } from '../prefs';
 import { PERM_MODES, PERM_MODE_HINT, PERM_MODE_LABEL, type PermMode } from '../../shared/permission';
 import { ENGINE_KINDS, type RoutingPolicy } from '../../shared/protocol';
 import type { EngineKind } from '../../shared/models';
@@ -136,6 +136,7 @@ export function SettingsView({ build, defaultPermMode = null, onDefaultPermMode,
           <section {...section('screen')}>
             {heading('screen')}
             <Seg<Theme> label="테마" value={prefs.theme} onPick={(v) => set('theme', v)} options={[['system', '시스템'], ['light', '라이트'], ['dark', '다크']]} />
+            <Seg<HubTheme> label="허브 테마" value={prefs.hubTheme} onPick={(v) => set('hubTheme', v)} options={[['glass', '글래스'], ['arcade', '아케이드'], ['pastel', '파스텔'], ['classic', '클래식']]} />
             <Seg<FontSize> label="글자 크기" value={prefs.fontSize} onPick={(v) => set('fontSize', v)} options={[['small', '작게'], ['normal', '보통'], ['large', '크게'], ['xlarge', '아주 크게']]} />
             <Seg<ChatWidth> label="채팅 폭" value={prefs.chatWidth} onPick={(v) => set('chatWidth', v)} options={[['narrow', '좁게'], ['wide', '넓게']]} />
             <Seg<'off' | 'on'> label="코드 줄바꿈" value={codeWrap ? 'on' : 'off'} onPick={(v) => setCodeWrap(v === 'on')} options={[['off', '가로 스크롤'], ['on', '줄바꿈']]} />

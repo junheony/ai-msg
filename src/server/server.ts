@@ -38,6 +38,7 @@ import { createLabService, fetchLabJson } from './hub/lab';
 import { createResearchService, researchDir } from './hub/research';
 import { studioFileRoots } from './hub/gameStudio';
 import { createHubStatus, fetchJsonWithTimeout, liveHubDeps } from './hub/status';
+import { createHubHistory } from './hub/history';
 import { AuthLoginHub } from './authLogin/hub';
 import { createHubControlsLive } from './hub/controls/live';
 import { openAuthPty } from './authLogin/pty';
@@ -399,8 +400,11 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     // 게임 스튜디오 (gamified view): the repo's studio/ manifests; DECK_GAME_STUDIO=0 keeps the plain ops page.
     const gameStudioDir = process.env.DECK_GAME_STUDIO === '0' ? null : path.join(cfg.repoRoot, 'studio');
     // MSG Hub: localhost-only, GET-only status reads; the WS handle below is bound by the time a request arrives.
+    const hubSelf = () => hubSelfOf({ startedAt, sessions: () => index.sessions(), running: () => ws.running(), activeTurns: () => ws.activeTurns(), usage: () => usage.snapshot(), accounts });
+    // 개요 게이미피케이션: the per-day 장애 / 해결 record beside the other per-host state (0600, atomic, 90 days).
+    const hubHistory = createHubHistory({ file: path.join(cfg.configDir, 'hub-history.json'), seats: () => hubSelf().seats ?? [] });
     const hub = {
-      status: createHubStatus(liveHubDeps({ home: cfg.home, host: os.hostname(), ...(gameStudioDir ? { studioDir: gameStudioDir } : {}), self: () => hubSelfOf({ startedAt, sessions: () => index.sessions(), running: () => ws.running(), activeTurns: () => ws.activeTurns(), usage: () => usage.snapshot(), accounts }) })),
+      status: createHubStatus(liveHubDeps({ home: cfg.home, host: os.hostname(), ...(gameStudioDir ? { studioDir: gameStudioDir } : {}), self: hubSelf }), { history: hubHistory }),
       // Read-only media the hub pages show (영상 renders, 게임 builds); see hub/files.ts for the allowlist.
       fileRoots: { video: path.join(cfg.home, 'engineering-shorts'), game: path.join(cfg.home, 'games'), ...(gameStudioDir ? studioFileRoots(cfg.home) : {}) },
       ...(gameStudioDir ? { pipelineDoc: path.join(cfg.repoRoot, 'docs', 'GAME_PIPELINE.md') } : {}),

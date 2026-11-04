@@ -277,6 +277,34 @@ export interface HubStatus {
   modes: HubMode[];
   host: string;
   generated_at: string;
+  /** 개요 게이미피케이션 (`<configDir>/hub-history.json`); absent from an older server: the streak, 해결, 업적 and 한도 hide. */
+  game?: HubGame;
+}
+
+/* ───────── 개요 게이미피케이션 (src/server/hub/history.ts; scores in src/shared/hub-game.ts) ───────── */
+
+/** One recorded KST day. `down`: a mode was 장애 in any pass that day; `minScore`: the day's lowest 건강 점수. */
+export interface HubGameDay { day: string; down: boolean; minScore: number; /** Most warn/bad 주의 seen at once that day. */ maxAttention: number }
+/** A warn/bad 주의 that was in the previous pass and is gone from this one (the mode still answering). */
+export interface HubResolved { mode: HubModeId; modeName: string; text: string; level: 'warn' | 'bad'; since: string; resolvedAt: string; tookMs: number }
+export type HubAchievementId = 'streak7' | 'streak30' | 'quietDay' | 'resolved3' | 'limits80';
+export interface HubAchievement { id: HubAchievementId; label: string; earned: boolean; /** 0…1. */ progress: number; /** "5 / 7일", "Claude C 88%". */ detail: string }
+/** One seat's weekly quota (the usage snapshot the header already has); used % or null when not reported. */
+export interface HubGameLimit { id: string; label: string; weekly: number | null; resetsAt: string | null }
+export interface HubGame {
+  /** Consecutive KST days up to today with no 장애 (today counts while it has none); gaps in the record break it. */
+  streak: number;
+  best: number;
+  /** The last 7 KST days, oldest first: 'ok' no 장애 · 'down' 장애 · 'none' not recorded. */
+  last7: { day: string; state: 'ok' | 'down' | 'none' }[];
+  /** First recorded KST day. */
+  since: string;
+  /** Newest first, at most 20. */
+  resolved: HubResolved[];
+  /** Resolved today (KST). */
+  resolvedToday: number;
+  achievements: HubAchievement[];
+  limits: HubGameLimit[];
 }
 
 /* ───────── Shorts 공장 (영상 mode, second project tab; src/server/hub/shorts.ts) ───────── */

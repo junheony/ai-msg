@@ -164,6 +164,17 @@ describe('hub status aggregator', () => {
     expect(s.modes[0]).toMatchObject({ id: 'msg', state: 'unknown', alerts: [{ level: 'warn', text: '수집 실패 · 오류' }] });
   });
 
+  it('the history recorder adds `game` to the pass; its failure leaves the status without it', async () => {
+    const ok = createHubStatus(deps({}), { history: { record: async () => ({ streak: 3 }) as never } });
+    const fail = createHubStatus(deps({}), { history: { record: async () => { throw new Error('disk'); } } });
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const [a, b] = await Promise.all([ok.status(), fail.status()]);
+    err.mockRestore();
+    expect(a.game).toEqual({ streak: 3 });
+    expect(b.game).toBeUndefined();
+    expect(b.modes).toHaveLength(9);
+  });
+
   it('caches for 15 s, shares one refresh between callers, and hands out the last answer while refreshing', async () => {
     let now = NOW;
     let n = 0;

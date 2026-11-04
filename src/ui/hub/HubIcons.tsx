@@ -25,3 +25,16 @@ export const ChevronRightIcon = () => <svg {...svg} width={14} height={14}><path
 export const CheckMarkIcon = () => <svg {...svg} width={14} height={14}><path d="M5 12l4 4 10-10" /></svg>;
 export const ExternalIcon = () => <svg {...svg} width={14} height={14}><path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" /></svg>;
 export const ReloadIcon = () => <svg {...svg} width={14} height={14}><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg>;
+
+/** 개요 game marks: the streak flame, a medal, a locked medal, a heart (HP), a check burst (해결). */
+const GAME_PATHS = {
+  flame: 'M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.2 1-3.6 2.2-4.8.3 1.6 1.1 2.6 2.3 3.1C11 8.6 11.3 5.6 12 3z',
+  medal: 'M8 3l2.5 5M16 3l-2.5 5M12 21a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM12 12.5l1 2 2.2.3-1.6 1.5.4 2.2-2-1.1-2 1.1.4-2.2-1.6-1.5 2.2-.3z',
+  lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3M12 15v2',
+  heart: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',
+  burst: 'M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2M8.5 12l2.5 2.5 4.5-5',
+} as const;
+export type GameIconName = keyof typeof GAME_PATHS;
+export function GameIcon({ name, size = 16 }: { name: GameIconName; size?: number }) {
+  return <svg {...svg} width={size} height={size}><path d={GAME_PATHS[name]} /></svg>;
+}
