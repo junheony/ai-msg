@@ -199,6 +199,11 @@ export function sectionCount(s: HubSection): string | null {
   }
 }
 
+/** A section note that is a definition rather than a caption: long, or naming files, hosts and APIs. */
+export function isAboutNote(note: string): boolean {
+  return note.length > 44 || isTechnical(note) || /\b[\w-]+\.(?:md|json|ya?ml|txt)\b|\b(?:git|ssh|API)\b|=/.test(note);
+}
+
 /**
  * One drill-down section. Collapsible by default; `static` renders it always open with no `<summary>` — the Trading room
  * is links only, so even a fold is out, and 원본 보기 there is a new-tab link rather than a frame with a reload button.
@@ -207,10 +212,13 @@ export function SectionView({ s, name, static: isStatic = false }: { s: HubSecti
   const [toggled, setToggled] = useState(!!s.open);
   const open = isStatic || toggled;
   const count = sectionCount(s);
+  // A short note reads beside the title; a long or technical one (how the collector counts, which files it reads) folds
+  // under 집계 기준 at the end of the section, so the header stays one quiet line.
+  const aboutNote = !!s.note && isAboutNote(s.note);
   const head = (
     <>
       <span className="sec-title">{s.title}</span>
-      {s.note && <span className="n" title={s.note}>{plain(s.note)}</span>}
+      {s.note && !aboutNote && <span className="n" title={s.note}>{plain(s.note)}</span>}
       {count !== null && <span className={`cnt${s.kind === 'steps' ? ' frac' : ''}`}>{count}</span>}
     </>
   );
@@ -233,6 +241,7 @@ export function SectionView({ s, name, static: isStatic = false }: { s: HubSecti
         {s.kind === 'kvgrid' && <KvGrid s={s} />}
         {s.kind === 'text' && <pre className="text">{s.body}</pre>}
         {s.kind === 'raw' && <Raw s={s} name={name} open={open} linkOnly={isStatic} />}
+        {aboutNote && <details className="hub-raw sec-about"><summary>집계 기준</summary><pre>{s.note}</pre></details>}
       </div>
   );
   if (isStatic) {
@@ -251,6 +260,9 @@ export function SectionView({ s, name, static: isStatic = false }: { s: HubSecti
 const LAB_STATE_KO: Record<LabState, string> = { ok: '정상', partial: '일부 오류', loading: '엔진 준비 중', stale: '이전 값', error: '오류', offline: '오프라인', 'verify-failed': '원장 검증 실패' };
 const toneOfLab = (st: LabState | undefined, clientError: string | null): '' | 'warn' | 'bad' => (!st || clientError ? 'bad' : st === 'ok' ? '' : st === 'error' || st === 'offline' || st === 'verify-failed' ? 'bad' : 'warn');
 
+/** A feed's own error after "응답 없음 · " only when it is a Korean phrase (시간 초과); an English one stays in the tooltip. */
+const said = (err: string | null | undefined): string => (err && /[가-힯]/.test(err) ? ` · ${plain(err)}` : '');
+
 /**
  * Where the paper numbers come from, before any of them: one card per source with its PAPER ONLY verdict, the service
  * behind it, the reading's time in KST and a link down to its section. Both sources stay discoverable from the fold.
@@ -258,7 +270,7 @@ const toneOfLab = (st: LabState | undefined, clientError: string | null): '' | '
 export function SourceStrip({ lab, sr }: { lab: LabFeed; sr: SrFeed }) {
   const snap = lab.response?.snapshot ?? null;
   const labTone = toneOfLab(lab.response?.state, lab.clientError);
-  const labState = lab.clientError ?? (lab.response ? LAB_STATE_KO[lab.response.state] + (lab.response.error ? ` · ${lab.response.error}` : '') : '불러오는 중…');
+  const labState = lab.clientError ?? (lab.response ? LAB_STATE_KO[lab.response.state] + said(lab.response.error) : '불러오는 중…');
   const all = sr.all;
   const badge = paperBadge(all);
   const srOk = all?.feeds.sr.ok ?? false, stOk = all?.feeds.status.ok ?? false;
@@ -279,8 +291,8 @@ export function SourceStrip({ lab, sr }: { lab: LabFeed; sr: SrFeed }) {
         <div className="hs-card-top"><h4><span className="tr-src-name">SR / DCA</span> 지지·저항 · 분할매수(DCA)</h4><span className={`hs-badge tr-src-paper ${badge.tone}`} title={badge.title}>{badge.text}</span></div>
         <p className="hs-card-sub">트레이딩룸 · 60초 갱신</p>
         <dl className="hs-rows">
-          <div><dt>SR 스냅샷</dt><dd className={!all ? '' : srOk ? (all.feeds.sr.stale ? 'warn' : 'ok') : 'bad'}>{all ? (srOk ? fmtKstFull(all.snapshotAt ?? all.room?.srSnapshot?.mtime ?? null) + (all.feeds.sr.stale ? ' · 이전 값' : '') : `응답 없음${all.feeds.sr.error ? ` · ${all.feeds.sr.error}` : ''}`) : sr.error ? `응답 없음 · ${sr.error}` : '불러오는 중…'}</dd></div>
-          <div><dt>룸 상태</dt><dd className={!all ? '' : stOk ? (all.feeds.status.stale ? 'warn' : 'ok') : 'bad'}>{all ? (stOk ? fmtKstFull(all.room?.generatedAt ?? null) + (all.feeds.status.stale ? ' · 이전 값' : '') : `응답 없음${all.feeds.status.error ? ` · ${all.feeds.status.error}` : ''}`) : '—'}</dd></div>
+          <div><dt>SR 스냅샷</dt><dd className={!all ? '' : srOk ? (all.feeds.sr.stale ? 'warn' : 'ok') : 'bad'} title={(all ? all.feeds.sr.error : sr.error) ?? undefined}>{all ? (srOk ? fmtKstFull(all.snapshotAt ?? all.room?.srSnapshot?.mtime ?? null) + (all.feeds.sr.stale ? ' · 이전 값' : '') : `응답 없음${said(all.feeds.sr.error)}`) : sr.error ? `응답 없음${said(sr.error)}` : '불러오는 중…'}</dd></div>
+          <div><dt>룸 상태</dt><dd className={!all ? '' : stOk ? (all.feeds.status.stale ? 'warn' : 'ok') : 'bad'} title={all?.feeds.status.error ?? undefined}>{all ? (stOk ? fmtKstFull(all.room?.generatedAt ?? null) + (all.feeds.status.stale ? ' · 이전 값' : '') : `응답 없음${said(all.feeds.status.error)}`) : '—'}</dd></div>
           <div><dt>심볼 · 구간</dt><dd>{all ? `${all.symbols.length} · ${all.rangeCount}` : '—'}</dd></div>
         </dl>
         <div className="hs-card-links"><a className="hub-open" href="#hub-sr">SR / DCA 지지·저항으로 ↓</a></div>

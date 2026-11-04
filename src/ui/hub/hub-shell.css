@@ -152,3 +152,24 @@
   .topbar .usage-out-count { padding-left: 6px; margin-left: 2px; }
   .app[data-terminal] .topbar .usage-summary .usage-seg-who { display: none; }
 }
+
+/* ───────── BRIEF12: the shared page ───────── */
+/* 집계 기준: a section's definition note, folded at its end instead of running across the header. */
+.sec .b > .sec-about { margin-top: 12px; }
+.sec-about > summary { font-size: var(--fs-2xs); }
+/* KPI strips of seven or eight: two even rows of four (the seventh tile closes its row) instead of six and a lone one. */
+@media (min-width: 900px) {
+  .kpis:has(> .kpi:nth-child(7)):not(:has(> .kpi:nth-child(9))) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .kpis:has(> .kpi:nth-child(7)):not(:has(> .kpi:nth-child(8))) > .kpi:nth-child(7) { grid-column: span 2; }
+}
+/* A value is never cut with "…": it steps onto a second line inside its tile (the full value used to sit in a tooltip). */
+.kpi .v { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; line-height: 1.08; }
+.kpi .v.xs, .kpi .v.xxs { line-height: 1.2; }
+/* QUANT / Trading: where decisions are made is a sentence, not a button. */
+.ph-end > .ctl-lock-tag { height: auto; padding: 0 4px; background: none; box-shadow: none; color: var(--faint); font-weight: 500; font-size: var(--fs-xs); }
+@media (max-width: 720px) {
+  .lead .h { font-size: var(--fs-lg); line-height: 1.35; }
+  /* two tiles a row: an odd last tile takes the whole row */
+  .kpis > .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .ph-end > .ctl-lock-tag { display: none; }
+}

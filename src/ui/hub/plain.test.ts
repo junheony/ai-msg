@@ -42,3 +42,10 @@ describe('isTechnical / plainLine', () => {
     expect(p.detail).toContain('wallet-intel.service');
   });
 });
+
+describe('plain: ports and CLI asides', () => {
+  it('drops a bare port after 대시보드 and a parenthesised CLI aside', () => {
+    expect(plain('프린터 상태 불러오는 중 (대시보드 8765 응답 10초+)')).toBe('프린터 상태 불러오는 중 (대시보드 응답 10초+)');
+    expect(plain('터미널 모드 상단 칩 → Gemini → 다시 로그인 (agy TUI, 끝나면 q)')).toBe('터미널 모드 상단 칩 → Gemini → 다시 로그인');
+  });
+});

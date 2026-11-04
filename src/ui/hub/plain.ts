@@ -34,8 +34,11 @@ const RULES: [RegExp, string][] = [
   [/\s*\((?:LOST|PASS|FAIL)\)/g, ''],
   // tool versions: "codex-cli 0.159.2" says the tool answered; the number is for 자세히
   [/\b[a-z][\w-]*-cli v?\d+(?:\.\d+)+\b/g, '설치됨'],
-  // a local port is not something a reader can act on
+  // a local port is not something a reader can act on: ":8765", "대시보드 8765"
   [/\s*:\d{4,5}\b/g, ''],
+  [/(대시보드|서버|포트)\s+\d{4,5}\b/g, '$1'],
+  // how a CLI behaves inside a parenthesis: (agy TUI, 끝나면 q)
+  [/\s*\([^)]*\b(?:TUI|CLI|tmux)\b[^)]*\)/g, ''],
 ];
 
 /** The line with its technical tokens put into words. Idempotent; a line without such tokens is returned as is. */
