@@ -5,8 +5,10 @@ import './styles.css';
 import './hub/hub-sections.css';
 import { applyPrefs, loadPrefs } from './prefs';
 import { pinShell, relaxViewport, watchShell } from './shellFit';
+import { watchShortScreen } from './shortScreen';
 
 // Before the first render (no inline script: the CSP forbids it) so a saved theme/font size doesn't flash.
+watchShortScreen();
 applyPrefs(loadPrefs());
 relaxViewport();
 pinShell();

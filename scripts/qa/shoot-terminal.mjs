@@ -1,6 +1,7 @@
 // BRIEF6 terminal screenshot driver. Usage: node scripts/qa/shoot-terminal.mjs <outDir> <tag>
 // QA_STATE defaults to /tmp/msg-terminal-qa-state.json; DIST overrides its frozen UI build.
-// SIZES=desktop,mobile (1440x900 / 390x844), RDP_PORT=9343, SETTLE_MS=2500.
+// SIZES=desktop,mobile,duo (1440x900 / 390x844 / 382x678 dpr 3 short phone screen), RDP_PORT=9343, SETTLE_MS=2500.
+// FONT_SIZE=small|normal|large|xlarge seeds the saved per-device 글자 크기 pref before every page load.
 // ANSWER_HASH overrides the saved normalized answer hash. EVAL runs an optional read-only DOM inspection.
 // HEADER_CHECKS=1 requires the BRIEF7b single-identity header, quiet approval chip, and error-aware PARTIAL status.
 // file:// CDP proxy is required on this host; browser HTTP navigation stalls. No real service traffic.
@@ -58,7 +59,7 @@ try { await fetch(`http://127.0.0.1:${RDP}/json/version`, { signal: AbortSignal.
 const VERBOSE = false; // Never print proxy data from real transcripts.
 const errors = [];
 const SETTLE = Number(process.env.SETTLE_MS || 2500);
-const SIZES = { desktop: { width: 1440, height: 900, scale: 1, mobile: false }, mobile: { width: 390, height: 844, scale: 1, mobile: true } };
+const SIZES = { desktop: { width: 1440, height: 900, scale: 1, mobile: false }, mobile: { width: 390, height: 844, scale: 1, mobile: true }, duo: { width: 382, height: 678, scale: 3, mobile: true } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
@@ -109,6 +110,10 @@ await send('Page.enable'); await send('Runtime.enable');
 if (usageCapture) {
   await send('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Seoul' });
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {const NativeDate=Date; const fixed=${JSON.stringify(Date.parse(state.usageClock))}; window.Date=class extends NativeDate {constructor(...args){super(...(args.length?args:[fixed]));} static now(){return fixed;}};})()` });
+}
+if (process.env.FONT_SIZE) {
+  if (!['small', 'normal', 'large', 'xlarge'].includes(process.env.FONT_SIZE)) throw new Error('Unknown FONT_SIZE');
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { try { const k='deck.prefs.v1'; const p=JSON.parse(localStorage.getItem(k)||'{}'); p.fontSize=${JSON.stringify(process.env.FONT_SIZE)}; localStorage.setItem(k, JSON.stringify(p)); } catch {} })()` });
 }
 await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'ws://*', 'wss://*'] });
 await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: process.env.THEME || 'dark' }] });

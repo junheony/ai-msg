@@ -9,6 +9,11 @@ export type Prefs = { theme: Theme; fontSize: FontSize; chatWidth: ChatWidth; se
 
 /** 작게 = the pre-settings size; the default (보통) is already larger. */
 export const FONT_SCALE: Record<FontSize, number> = { small: 1, normal: 1.1, large: 1.2, xlarge: 1.35 };
+/** 짧은 화면 (shortScreen.ts): the saved size is kept, the page draws it at most 보통. */
+export const SHORT_SCREEN_FONT_CAP = FONT_SCALE.normal;
+export function effectiveFontScale(size: FontSize, shortScreen: boolean): number {
+  return shortScreen ? Math.min(FONT_SCALE[size], SHORT_SCREEN_FONT_CAP) : FONT_SCALE[size];
+}
 export const DEFAULT_PREFS: Prefs = { theme: 'system', fontSize: 'normal', chatWidth: 'narrow', sendKey: 'enter', conciseMode: true };
 
 const ALLOWED: { [K in keyof Prefs]: readonly Prefs[K][] } = {
@@ -62,7 +67,7 @@ export function applyPrefs(prefs: Prefs, root: HTMLElement = document.documentEl
   if (prefs.theme === 'system') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', prefs.theme);
   root.setAttribute('data-width', prefs.chatWidth);
   root.setAttribute('data-concise', prefs.conciseMode ? 'on' : 'off');
-  root.style.setProperty('--font-scale', String(FONT_SCALE[prefs.fontSize]));
+  root.style.setProperty('--font-scale', String(effectiveFontScale(prefs.fontSize, root.hasAttribute('data-short-screen'))));
   if (root.ownerDocument) applyThemeColor(prefs.theme, root.ownerDocument);
 }
 

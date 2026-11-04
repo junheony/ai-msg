@@ -92,15 +92,20 @@ export function HandoffButton({ onHandoff }: { onHandoff: () => void }) {
   );
 }
 
+/** The ContextHint line's text (null = none); the session sheet repeats it where the short screen hides the line. */
+export function useContextHint(info: ContextInfo | null, cold = true): string | null {
+  const now = useNow(60_000);
+  const first = contextHint(info, now);
+  // Without the expiry (at: null) the only hint left is the long-session one.
+  return first === COLD_HINT && !cold && info ? contextHint({ ...info, at: null }, now) : first;
+}
+
 /**
  * One muted line above the composer: cache expired (next turn re-reads everything) or the session is long. Never blocks.
  * `cold = false`: the last reply's pill shows the expiry as its dot, so only the long-session line is left here.
  */
 export function ContextHint({ info, onHandoff, cold = true }: { info: ContextInfo | null; onHandoff?: () => void; cold?: boolean }) {
-  const now = useNow(60_000);
-  const first = contextHint(info, now);
-  // Without the expiry (at: null) the only hint left is the long-session one.
-  const hint = first === COLD_HINT && !cold && info ? contextHint({ ...info, at: null }, now) : first;
+  const hint = useContextHint(info, cold);
   if (!hint) return null;
   return (
     <div className="ctx-hint" data-testid="context-hint">

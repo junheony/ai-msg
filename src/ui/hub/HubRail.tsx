@@ -3,6 +3,13 @@ import type { HubStatus } from '../../shared/hub-types';
 import { HubIcon } from './HubIcons';
 import { HUB_MODES, modeDigit, STATE_LABEL, stateClass, type HubModeKey } from './modes';
 
+/** Sets data-more-l / data-more-r on a sideways-scrolling rail while tabs hide past that edge (1px slack for rounding). */
+export function markRailEdges(el: HTMLElement): void {
+  const max = el.scrollWidth - el.clientWidth;
+  el.toggleAttribute('data-more-l', max > 1 && el.scrollLeft > 1);
+  el.toggleAttribute('data-more-r', max > 1 && el.scrollLeft < max - 1);
+}
+
 /**
  * The fixed mode rail: the first child of `.body` in every mode (the terminal included), so navigation never moves.
  * Desktop: a 64px column on the left. Phone (CSS): a bottom tab bar. Each entry carries the mode's state as a dot plus
@@ -14,6 +21,16 @@ export function HubRail({ mode, status, onChange, mac }: { mode: HubModeKey; sta
   useEffect(() => {
     nav.current?.querySelector<HTMLElement>('.rail-btn.on')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
   }, [mode]);
+  // More tabs past an edge (data-more-l / data-more-r): the CSS edge fade for browsers without scroll-driven animations.
+  useEffect(() => {
+    const el = nav.current;
+    if (!el) return;
+    const sync = () => markRailEdges(el);
+    sync();
+    el.addEventListener('scroll', sync, { passive: true });
+    window.addEventListener('resize', sync);
+    return () => { el.removeEventListener('scroll', sync); window.removeEventListener('resize', sync); };
+  }, []);
   return (
     <nav ref={nav} className="rail" aria-label="모드" data-testid="hub-rail">
       {HUB_MODES.map((m, i) => {

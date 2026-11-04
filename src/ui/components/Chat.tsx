@@ -697,6 +697,7 @@ export function Chat(p: ChatProps) {
               account={showAccount && p.onAccountPin ? { pin: p.accountPin ?? null, current: p.isNew ? null : (p.account ?? null), usage: p.usage ?? null, onPin: p.onAccountPin } : null}
               perm={p.onPermMode ? { mode: permMode, supported: permSupported, onChange: p.onPermMode } : null}
               ctx={ctx}
+              hint={!p.busy ? { cold: !pillCold } : null}
               {...(p.onHandoff ? { onHandoff: p.onHandoff } : {})}
               disabled={!!p.readOnly}
             />

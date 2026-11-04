@@ -1126,6 +1126,11 @@ details[open] > summary > .tool-caret { transform: rotate(90deg); }
    instead of on a band of page colour above it. Full width: it also covers the side insets in landscape. */
 .app::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: env(safe-area-inset-top, 0); background: var(--sidebar); pointer-events: none; }
 .sidebar-wrap.drawer { padding-top: env(safe-area-inset-top, 0); box-sizing: border-box; background: var(--sidebar); }
+/* black-translucent (index.html): the page runs under the status bar, whose text is always white — so on a light theme
+   the strip is painted dark. ("default" reserved a top band outside the page; on iPhone Duo the clock sits at the side
+   and that band stayed empty, 82px tall.) */
+:root[data-theme="light"] .app::before { background: var(--fg-strong); }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .app::before { background: var(--fg-strong); } }
 .notify { position: relative; }
 .notify-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 280px; max-width: calc(100vw - 16px); padding: 10px; display: flex; flex-direction: column; gap: 8px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow); color: var(--fg); font-size: var(--fs-sm); }
 .notify-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 6px; border-radius: var(--r-sm); text-align: left; }
@@ -3412,3 +3417,41 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-
 }
 
 .usage-exhausted-reset { color: var(--muted); font-weight: 400; }
+
+/* === 짧은 화면 (shortScreen.ts: ≤480px wide and ≤720px tall, e.g. a dual-screen phone's 382×678 front screen) ===
+   Everything stays; it is packed tighter. Font scale is capped at 보통 in prefs.ts. Normal phones, landscape and the
+   desktop never get this attribute. */
+/* Composer: the text on top, then one row of session chip · + · mic · send (instead of chip / text / hint / buttons). */
+:root[data-short-screen] .chat .composer { flex-direction: row; flex-wrap: wrap; align-items: center; }
+:root[data-short-screen] .chat .composer > * { flex: 1 0 100%; min-width: 0; }
+:root[data-short-screen] .chat .composer textarea { min-height: 40px; padding: 8px 12px 2px; }
+:root[data-short-screen] .chat .composer-top { order: 2; flex: 1 1 0; padding: 4px 0 6px 6px; }
+:root[data-short-screen] .chat .composer-row { order: 2; flex: 0 0 auto; padding: 4px 6px 6px 4px; gap: 4px; border-top: 0; }
+:root[data-short-screen] .chat .composer .send, :root[data-short-screen] .chat .composer .attach,
+:root[data-short-screen] .chat .composer .queue-add, :root[data-short-screen] .chat .composer-send .icon-btn.dictate { width: 40px; height: 40px; }
+:root[data-short-screen] .chat .composer .session-chip { min-height: 32px; padding: 0 8px; }
+/* The cache / long-session line moves into the session sheet; a dot on the chip says there is one. */
+:root[data-short-screen] .chat .composer-status { display: none; }
+:root[data-short-screen] .session-chip-wrap[data-hint] .session-chip::before { content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); pointer-events: none; }
+.ss-hint { display: none; }
+:root[data-short-screen] .ss-hint { display: block; margin: 0; color: var(--warn); font-size: var(--fs-xs); line-height: var(--lh-meta); }
+/* The mode tab bar below owns the home-indicator inset, so the composer does not leave it a second time. */
+:root[data-short-screen] .body:has(> .rail) .composer-wrap { padding-bottom: 6px; }
+:root[data-short-screen] .chat .composer-wrap { padding-left: 8px; padding-right: 8px; }
+:root[data-short-screen] .chat .chat-body { padding: 12px 14px 16px; gap: 14px; }
+/* Header: the composer chip already says 자동 승인; the title gets the room. */
+:root[data-short-screen] .pane-head-chips > .perm-badge { display: none; }
+/* Drawer: tighter session rows. */
+:root[data-short-screen] .sidebar li.session-item, :root[data-short-screen] .app[data-terminal] .sidebar li.session-item { min-height: 50px; }
+:root[data-short-screen] .sidebar .row-open { padding: 6px 8px; gap: 10px; }
+:root[data-short-screen] .sidebar .row-text, :root[data-short-screen] .app[data-terminal] .sidebar .row-text { gap: 2px; }
+:root[data-short-screen] .sidebar .row-avatar { --av-size: 26px; }
+:root[data-short-screen] .project-head { height: 28px; }
+/* Mode tab bar: narrower tabs (a cut-off one shows there is more) and an edge fade where scroll-driven animation is
+   missing (HubRail sets data-more-l / data-more-r). */
+:root[data-short-screen] .rail-btn { flex-basis: 58px; }
+@supports not (animation-timeline: scroll()) {
+  :root[data-short-screen] .rail[data-more-r] { -webkit-mask-image: linear-gradient(to right, black calc(100% - 40px), transparent); mask-image: linear-gradient(to right, black calc(100% - 40px), transparent); }
+  :root[data-short-screen] .rail[data-more-l] { -webkit-mask-image: linear-gradient(to right, transparent, black 40px); mask-image: linear-gradient(to right, transparent, black 40px); }
+  :root[data-short-screen] .rail[data-more-l][data-more-r] { -webkit-mask-image: linear-gradient(to right, transparent, black 40px, black calc(100% - 40px), transparent); mask-image: linear-gradient(to right, transparent, black 40px, black calc(100% - 40px), transparent); }
+}
