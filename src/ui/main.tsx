@@ -3,14 +3,19 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles.css';
 import './hub/hub-sections.css';
+import './hub/hub-themes.css';
 // BRIEF9: the shared hub skeleton and the terminal, after every tab's own sheet so their overrides win at equal specificity.
 import './hub/hub-shell.css';
 import './terminal.css';
 import { applyPrefs, loadPrefs } from './prefs';
 import { pinShell, relaxViewport, watchShell } from './shellFit';
+import { watchShortScreen } from './shortScreen';
 
 // Before the first render (no inline script: the CSP forbids it) so a saved theme/font size doesn't flash.
+watchShortScreen();
 applyPrefs(loadPrefs());
+// 시스템 테마 follows the OS live; the hub theme falls back to classic while that is light, so re-apply on a flip.
+if (typeof matchMedia === 'function') matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => applyPrefs(loadPrefs()));
 relaxViewport();
 pinShell();
 watchShell();

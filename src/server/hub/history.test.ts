@@ -1,0 +1,122 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { HubAlert, HubMode, HubModeId, HubState, HubStatus } from '../../shared/hub-types';
+import { HISTORY_DAYS, HISTORY_RESOLVED, alertKey, createHubHistory, foldPass, gameOf, parseHistory, type HubHistoryFile } from './history';
+
+const mode = (id: HubModeId, state: HubState, alerts: HubAlert[] = []): HubMode => ({ id, name: id.toUpperCase(), state, lastActivity: null, metrics: {}, alerts, links: [], sources: [] });
+const status = (modes: HubMode[]): HubStatus => ({ modes, host: 'h', generated_at: '2026-11-04T00:00:00Z' });
+const T0 = Date.parse('2026-11-04T03:00:00Z'); // 12:00 KST
+const MIN = 60_000;
+const blank = (): HubHistoryFile => parseHistory(null);
+
+let dir = '';
+beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-history-')); });
+afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+
+describe('foldPass', () => {
+  it('keeps the worst of the day: 장애 sticks, the lowest score, the most 주의 at once', () => {
+    let h = foldPass(blank(), status([mode('ops', 'down'), mode('msg', 'ok')]), T0);
+    h = foldPass(h, status([mode('ops', 'ok'), mode('msg', 'warn', [{ level: 'warn', text: 'a' }, { level: 'bad', text: 'b' }])]), T0 + MIN);
+    expect(h.days).toEqual([{ day: '2026-11-04', down: true, minScore: 50, maxAttention: 2 }]);
+  });
+
+  it('a 주의 gone from the next pass is 해결 with its age; changing numbers are the same 주의', () => {
+    let h = foldPass(blank(), status([mode('ops', 'warn', [{ level: 'warn', text: '프린터 2대 멈춤 · 2일째' }]), mode('quant', 'warn', [{ level: 'info', text: 'fyi' }])]), T0);
+    h = foldPass(h, status([mode('ops', 'warn', [{ level: 'warn', text: '프린터 2대 멈춤 · 3일째' }])]), T0 + 5 * MIN);
+    expect(h.resolved).toEqual([]);
+    h = foldPass(h, status([mode('ops', 'ok')]), T0 + 25 * MIN);
+    expect(h.resolved).toEqual([{ mode: 'ops', modeName: 'OPS', text: '프린터 2대 멈춤 · 2일째', level: 'warn', since: new Date(T0).toISOString(), resolvedAt: new Date(T0 + 25 * MIN).toISOString(), tookMs: 25 * MIN }]);
+    expect(alertKey('ops', '2대 · 40분')).toBe(alertKey('ops', '3대 · 5분'));
+  });
+
+  it('a mode that stops answering (unknown) does not resolve its 주의, it stays open', () => {
+    let h = foldPass(blank(), status([mode('nexus', 'warn', [{ level: 'bad', text: 'scan stalled' }])]), T0);
+    h = foldPass(h, status([mode('nexus', 'unknown', [{ level: 'warn', text: '수집 실패 · timeout' }])]), T0 + MIN);
+    expect(h.resolved).toEqual([]);
+    expect(Object.values(h.open).map((a) => a.text).sort()).toEqual(['scan stalled', '수집 실패 · timeout']);
+  });
+
+  it('a mode gone 장애 (its 주의 replaced by "응답 없음") does not resolve them either; back to ok does', () => {
+    let h = foldPass(blank(), status([mode('ops', 'warn', [{ level: 'warn', text: '토너 부족' }])]), T0);
+    h = foldPass(h, status([mode('ops', 'down', [{ level: 'bad', text: '응답 없음 · timeout' }])]), T0 + MIN);
+    expect(h.resolved).toEqual([]);
+    expect(Object.values(h.open).map((a) => a.text).sort()).toEqual(['응답 없음 · timeout', '토너 부족']);
+    h = foldPass(h, status([mode('ops', 'ok')]), T0 + 2 * MIN);
+    expect(h.resolved.map((r) => r.text).sort()).toEqual(['응답 없음 · timeout', '토너 부족']);
+  });
+
+  it('a ticking number keeps the first wording, so the record does not change every pass', () => {
+    const h1 = foldPass(blank(), status([mode('ops', 'warn', [{ level: 'warn', text: '갱신 3분 전' }])]), T0);
+    const h2 = foldPass(h1, status([mode('ops', 'warn', [{ level: 'warn', text: '갱신 4분 전' }])]), T0 + MIN);
+    expect(JSON.stringify(h2)).toBe(JSON.stringify(h1));
+  });
+
+  it('keeps 90 days and 20 해결, newest first', () => {
+    let h = blank();
+    for (let i = 0; i < HISTORY_DAYS + 5; i++) h = foldPass(h, status([mode('msg', 'ok')]), T0 + i * 86_400_000);
+    expect(h.days).toHaveLength(HISTORY_DAYS);
+    expect(h.days.at(-1)!.day > h.days[0]!.day).toBe(true);
+    let r = blank();
+    for (let i = 0; i < HISTORY_RESOLVED + 4; i++) {
+      r = foldPass(r, status([mode('ops', 'warn', [{ level: 'warn', text: `x${'y'.repeat(i)}` }])]), T0 + i * 2 * MIN);
+      r = foldPass(r, status([mode('ops', 'ok')]), T0 + (i * 2 + 1) * MIN);
+    }
+    expect(r.resolved).toHaveLength(HISTORY_RESOLVED);
+    expect(r.resolved[0]!.text.length).toBeGreaterThan(r.resolved[1]!.text.length);
+  });
+});
+
+describe('gameOf', () => {
+  it('first day: streak 1, since today, limits from the seats (login seats left out)', () => {
+    const h = foldPass(blank(), status([mode('msg', 'ok')]), T0);
+    const g = gameOf(h, T0, [
+      { id: 'a', label: 'Claude A', status: 'ok', fiveHour: 10, weekly: 61, fable: null, resetsAt: null, weeklyResetsAt: '2026-11-09T00:00:00Z' },
+      { id: 'x2', label: 'Grok X2', status: 'login', fiveHour: null, weekly: null, fable: null, resetsAt: null, weeklyResetsAt: null },
+    ]);
+    expect(g).toMatchObject({ streak: 1, best: 1, since: '2026-11-04', resolvedToday: 0, limits: [{ id: 'a', label: 'Claude A', weekly: 61, resetsAt: '2026-11-09T00:00:00Z' }] });
+    expect(g.last7.map((d) => d.state)).toEqual(['none', 'none', 'none', 'none', 'none', 'none', 'ok']);
+    expect(g.achievements.find((a) => a.id === 'limits80')!.earned).toBe(true);
+  });
+});
+
+describe('parseHistory', () => {
+  it('a broken or foreign file starts over; bad entries are dropped one by one', () => {
+    expect(parseHistory('{nope')).toEqual(blank());
+    expect(parseHistory('[1,2]')).toEqual(blank());
+    expect(parseHistory(JSON.stringify({ v: 2, days: [] }))).toEqual(blank());
+    const h = parseHistory(JSON.stringify({ v: 1, days: [{ day: '2026-11-03', down: false, minScore: 90, maxAttention: 0 }, { day: 'yesterday', down: false, minScore: 1, maxAttention: 0 }], open: { k: { mode: 'evil', text: 'x', level: 'warn', since: 'x' } }, resolved: [{ mode: 'ops' }] }));
+    expect(h).toEqual({ v: 1, days: [{ day: '2026-11-03', down: false, minScore: 90, maxAttention: 0 }], open: {}, resolved: [] });
+  });
+});
+
+describe('createHubHistory (temp dir only)', () => {
+  it('writes 0600 atomically, survives a restart, and rewrites a broken file', async () => {
+    const file = path.join(dir, 'sub', 'hub-history.json');
+    let now = T0;
+    const rec = createHubHistory({ file, now: () => now });
+    await rec.record(status([mode('ops', 'warn', [{ level: 'warn', text: 'stalled' }])]));
+    expect((fs.statSync(file).mode & 0o777).toString(8)).toBe('600');
+    expect(fs.readdirSync(path.dirname(file))).toEqual(['hub-history.json']);
+    now += 10 * MIN;
+    const again = createHubHistory({ file, now: () => now });
+    const g = await again.record(status([mode('ops', 'ok')]));
+    expect(g.resolved).toHaveLength(1);
+    expect(g.resolvedToday).toBe(1);
+    fs.writeFileSync(file, 'garbage');
+    const fresh = await createHubHistory({ file, now: () => now }).record(status([mode('msg', 'ok')]));
+    expect(fresh).toMatchObject({ streak: 1, resolved: [] });
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).v).toBe(1);
+  });
+
+  it('a read error other than a missing file fails the pass and keeps the record', async () => {
+    const file = path.join(dir, 'hub-history.json');
+    fs.mkdirSync(file); // EISDIR on read
+    const rec = createHubHistory({ file, now: () => T0 });
+    await expect(rec.record(status([mode('msg', 'ok')]))).rejects.toThrow();
+    expect(fs.statSync(file).isDirectory()).toBe(true);
+    fs.rmdirSync(file);
+    await expect(rec.record(status([mode('msg', 'ok')]))).resolves.toMatchObject({ streak: 1 });
+  });
+});

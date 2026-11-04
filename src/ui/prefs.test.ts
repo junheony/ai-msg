@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PREFS, FONT_SCALE, PREFS_KEY, applyPrefs, loadPrefs, nextTheme, parsePrefs, prefsReducer, savePrefs } from './prefs';
+import { DEFAULT_PREFS, FONT_SCALE, PREFS_KEY, SHORT_SCREEN_FONT_CAP, applyPrefs, effectiveFontScale, effectiveHubTheme, loadPrefs, nextTheme, parsePrefs, prefsReducer, savePrefs } from './prefs';
 
 const mem = (init: Record<string, string> = {}) => {
   const m = new Map(Object.entries(init));
@@ -13,6 +13,7 @@ const fakeRoot = () => {
   const root = {
     setAttribute: (k: string, v: string) => void attrs.set(k, v),
     removeAttribute: (k: string) => void attrs.delete(k),
+    hasAttribute: (k: string) => attrs.has(k),
     style: { setProperty: (k: string, v: string) => void props.set(k, v) },
   };
   return { root: root as unknown as HTMLElement, attrs, props };
@@ -26,7 +27,7 @@ describe('prefs', () => {
 
   it('round-trips through storage and tolerates junk', () => {
     const store = mem();
-    const prefs = { theme: 'dark', fontSize: 'xlarge', chatWidth: 'wide', sendKey: 'mod-enter', conciseMode: false } as const;
+    const prefs = { theme: 'dark', fontSize: 'xlarge', chatWidth: 'wide', sendKey: 'mod-enter', conciseMode: false, hubTheme: 'arcade' } as const;
     savePrefs(prefs, store);
     expect(loadPrefs(store)).toEqual(prefs);
     expect(parsePrefs('not json')).toEqual(DEFAULT_PREFS);
@@ -64,6 +65,43 @@ describe('prefs', () => {
     applyPrefs({ ...DEFAULT_PREFS, theme: 'system' }, root);
     expect(attrs.has('data-theme')).toBe(false);
     expect(props.get('--font-scale')).toBe(String(FONT_SCALE.normal));
+  });
+
+  it('짧은 화면 caps the drawn font scale at 보통 and keeps the saved size', () => {
+    expect(SHORT_SCREEN_FONT_CAP).toBe(1.1);
+    expect(effectiveFontScale('xlarge', true)).toBe(1.1);
+    expect(effectiveFontScale('large', true)).toBe(1.1);
+    expect(effectiveFontScale('normal', true)).toBe(1.1);
+    expect(effectiveFontScale('small', true)).toBe(1);
+    expect(effectiveFontScale('xlarge', false)).toBe(1.35);
+    const { root, attrs, props } = fakeRoot();
+    attrs.set('data-short-screen', '');
+    const store = mem();
+    const prefs = { ...DEFAULT_PREFS, fontSize: 'xlarge' } as const;
+    savePrefs(prefs, store);
+    applyPrefs(loadPrefs(store), root);
+    expect(props.get('--font-scale')).toBe('1.1');
+    expect(loadPrefs(store).fontSize).toBe('xlarge');
+    attrs.delete('data-short-screen');
+    applyPrefs(loadPrefs(store), root);
+    expect(props.get('--font-scale')).toBe('1.35');
+  });
+
+  it('hubTheme defaults to 글래스, rejects junk, and reads as classic under the light theme', () => {
+    expect(DEFAULT_PREFS.hubTheme).toBe('glass');
+    expect(parsePrefs(JSON.stringify({ hubTheme: 'neon' })).hubTheme).toBe('glass');
+    expect(parsePrefs(JSON.stringify({ hubTheme: 'pastel' })).hubTheme).toBe('pastel');
+    expect(effectiveHubTheme({ theme: 'dark', hubTheme: 'arcade' }, true)).toBe('arcade');
+    expect(effectiveHubTheme({ theme: 'light', hubTheme: 'arcade' }, false)).toBe('classic');
+    expect(effectiveHubTheme({ theme: 'system', hubTheme: 'pastel' }, true)).toBe('classic');
+    expect(effectiveHubTheme({ theme: 'system', hubTheme: 'pastel' }, false)).toBe('pastel');
+    const { root, attrs } = fakeRoot();
+    applyPrefs({ ...DEFAULT_PREFS, theme: 'dark', hubTheme: 'classic' }, root);
+    expect(attrs.get('data-hub-theme')).toBe('classic');
+    applyPrefs({ ...DEFAULT_PREFS, theme: 'light' }, root);
+    expect(attrs.get('data-hub-theme')).toBe('classic');
+    applyPrefs({ ...DEFAULT_PREFS, theme: 'dark' }, root);
+    expect(attrs.get('data-hub-theme')).toBe('glass');
   });
 });
 

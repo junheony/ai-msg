@@ -10,6 +10,25 @@ export function relTime(iso: string | null | undefined, now: number): string {
   return `${Math.floor(s / 86_400)}일 전`;
 }
 
+/** How far off a future ISO time is (곧 · N분 후 · N시간 후 · N일 후); null for none, unreadable or past. */
+export function untilTime(iso: string | null | undefined, now: number): string | null {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t) || t <= now) return null;
+  const s = Math.round((t - now) / 1000);
+  if (s < 60) return '곧';
+  if (s < 3600) return `${Math.floor(s / 60)}분 후`;
+  if (s < 86_400) return `${Math.floor(s / 3600)}시간 후`;
+  return `${Math.floor(s / 86_400)}일 후`;
+}
+
+/** A span of time, coarsely: N분 · N시간 M분 · N일. */
+export function spanText(ms: number): string {
+  const m = Math.max(1, Math.round(ms / 60_000));
+  if (m < 60) return `${m}분`;
+  if (m < 1440) return m % 60 ? `${Math.floor(m / 60)}시간 ${m % 60}분` : `${m / 60}시간`;
+  return `${Math.floor(m / 1440)}일`;
+}
+
 export function hhmmss(ms: number): string {
   const d = new Date(ms);
   return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');

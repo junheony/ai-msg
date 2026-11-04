@@ -7,7 +7,7 @@ import { PERM_MODES, PERM_MODE_LABEL, permModeHint, permModesFor, type PermMode 
 import { contextLabel, type ContextInfo } from '../context';
 import { has } from '../features';
 import { AccountChipName, AccountMenu, useAccountWords } from './AccountPicker';
-import { ContextRing, ContextSheet, HandoffButton, contextLevel } from './ContextGauge';
+import { ContextRing, ContextSheet, HandoffButton, contextLevel, useContextHint } from './ContextGauge';
 import { Sheet, SheetHead } from './Dialogs';
 import { ModelMenu, modelLabel } from './ModelPicker';
 import { EngineMark } from './EngineMark';
@@ -89,6 +89,9 @@ export type SessionChipProps = {
   /** Permission mode (absent = no permission section); `supported` false = GPT/Gemini, shown disabled. */
   perm?: { mode: PermMode; supported: boolean; onChange: (m: PermMode) => void } | null;
   ctx?: ContextInfo | null;
+  /** The composer's ContextHint (cache expired / long session) is shown: `cold` as passed to it. On a short screen
+   *  that line is hidden, so the chip carries a dot and the sheet the words (absent = no hint). */
+  hint?: { cold: boolean } | null;
   onHandoff?: () => void;
   /** A read-only session: the chip is shown, disabled. */
   disabled?: boolean;
@@ -131,6 +134,7 @@ export function SessionChip(p: SessionChipProps) {
   const measured = p.ctx ? p.ctx.measured !== false : false;
   const ctx = p.ctx && measured ? { ...contextLevel(p.ctx), label: contextLabel(p.ctx) } : null;
   const acct = useAccountWords(p.account?.pin ?? null, p.account?.current ?? null);
+  const hintText = useContextHint(p.hint ? p.ctx ?? null : null, p.hint?.cold ?? true);
 
   // The third part: GPT/Gemini name their sandbox (no approvals there), the others their permission mode.
   const tail = sb ? sandboxLabel[sb.value].split(' · ')[0]! : perm ? PERM_MODE_SHORT[permShown] : p.isNew && p.defaultPerm ? PERM_MODE_SHORT[p.defaultPerm] : null;
@@ -152,7 +156,7 @@ export function SessionChip(p: SessionChipProps) {
   ].flat().filter(Boolean).join(' · ');
 
   return (
-    <span className="session-chip-wrap" data-engine={engine}>
+    <span className="session-chip-wrap" data-engine={engine} data-hint={hintText ? '' : undefined}>
       {p.ctx && measured && ctx && (
         <button type="button" className="ctx-sheet-btn" data-testid="context-sheet-btn" aria-label={`컨텍스트 ${ctx.pct}%`} title={ctx.label} onClick={() => setCtxOpen(true)}>
           <ContextRing info={p.ctx} />
@@ -185,6 +189,7 @@ export function SessionChip(p: SessionChipProps) {
         <Sheet className="session-sheet" label="세션 설정" onClose={() => setOpen(false)}>
           <div className="session-sheet-inner" onKeyDown={trapTab}>
             <SheetHead title="세션 설정" onClose={() => setOpen(false)} />
+            {hintText && <p className="ss-hint" data-testid="sheet-context-hint">{hintText}</p>}
             {ctx && (
               <section className="ss-section ss-ctx" aria-label="컨텍스트">
                 <p className="ss-ctx-line" data-testid="context-line">{ctx.label}</p>

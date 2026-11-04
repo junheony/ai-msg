@@ -111,6 +111,28 @@ function check(name, t) {
   return bad;
 }
 
-const bad = check("dark", dark) + check("light", light);
+// Hub themes (src/ui/hub/hub-themes.css): each token block lays over the dark tokens while a hub page shows (the light
+// theme always reads as classic). Same pairs, plus the hub's own: text on a pastel/neon fill (해결 stamp, grade).
+const themesCss = readFileSync(new URL("../src/ui/hub/hub-themes.css", import.meta.url), "utf8");
+const hubThemes = [...themesCss.matchAll(/^:root\[data-hub-theme="(\w+)"\] \.app:not\(\[data-terminal\]\) \{([\s\S]*?)^\}/gm)];
+if (hubThemes.length !== 3) throw new Error(`expected 3 hub theme blocks, found ${hubThemes.length}`);
+function checkHub(name, t) {
+  let bad = check(name, t);
+  const c = (k) => hex(t[k]);
+  for (const [label, f, b, floor] of [
+    ["on-fill / ok (stamp)", c("gx-on-fill"), c("ok"), 4.5],
+    ["on-fill / warn", c("gx-on-fill"), c("warn"), 4.5],
+    ["on-fill / danger", c("gx-on-fill"), c("danger"), 4.5],
+    ["faint / bg-raised", c("faint"), c("bg-raised"), 4.5],
+    ["muted / bg-raised", c("muted"), c("bg-raised"), 4.5],
+  ]) {
+    const r = ratio(f, b);
+    if (r < floor) bad++;
+    console.log(`  ${r >= floor ? "ok  " : "FAIL"} ${label.padEnd(22)} ${r.toFixed(2)}:1  (>= ${floor})`);
+  }
+  return bad;
+}
+
+const bad = check("dark", dark) + check("light", light) + hubThemes.reduce((n, m) => n + checkHub(`hub ${m[1]}`, { ...dark, ...vars(m[2]) }), 0);
 console.log(bad ? `\n${bad} pair(s) below floor` : "\nall pairs pass");
 process.exit(bad ? 1 : 0);
