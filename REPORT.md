@@ -1021,4 +1021,3 @@ TOKEN_FILE=… node scripts/qa/brief13-responsive.mjs shots-polish/responsive
 - The sweep runs in the dark theme. Light uses the same layout rules.
 
 STATUS: DONE
-
