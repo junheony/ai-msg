@@ -916,3 +916,109 @@ M1–M9 above. None blocks a launch; M1 (approval count wording) is the one wort
 No push, merge to main, deploy or restart occurred.
 
 STATUS: DONE
+
+## BRIEF13
+
+The owner saw four things on a Galaxy Z Fold7: text overlapping in the 영상 tables and lists, the 개요 summary card breaking one syllable per line, an empty big panel beside it, and the top bar on two lines. I fixed all four, then swept every tab at every width in the brief, plus zoom, large text, a duo half-screen and the popovers. Only the display layer changed: no data, API or logic, and the hub is still read-only. Port 9320 was not touched.
+
+### What was wrong, and the fix
+
+The hub's layout rules were keyed to the window (720 / 1100), but what decides a layout is the page's own width. The same 840px window can be an unfolded Fold7 with the rail, a cover screen beside a split app, or a 1280 window at 150% zoom. The page is now a size container (`.hub-page { container: page / inline-size }`), and the new `src/ui/hub/hub-responsive.css` reads the page's width. Window media queries are left only for the global bar, which sits outside the page.
+
+| What the owner saw | Cause | Fix |
+|---|---|---|
+| 개요 summary card split one syllable per line | At ~600–900px the headline sat beside a 168px ring and got a sliver of width | Below a 960px page the paired panels stack. Below 640px the ring sits above its headline |
+| Empty big panel beside it | Two side-by-side panels of different heights | The same single column below 960px |
+| Overlapping text in 영상 tables and lists | Many-column tables with cut or clamped cells. The calendar's day items ran into the next day. The day label was cut to "오!" | Below a 640px page, a table of four or more columns becomes one card per row, each value with its column name (`tableCards.ts` labels the cells). Nothing is hidden, and the 추이/수집 columns, cut off before, now show. From 640 to 1100 the 영상 tables wrap their notes so the last column stays on screen. Calendar items wrap and the day label shows 오늘 and 내일 in full. Below 640 the calendar is a list |
+| Top bar on two lines | The centre slot held only the hidden title but still reserved 220px. At 900 that pushed the activity button onto a second row | That slot no longer reserves width. The bar is nowrap from 721 to 1099, and the sync time gives way below 900 |
+
+Other fixes found by the sweep:
+- **Section headers:** notes drop under their title instead of running under the count.
+- **KPI strips:** 2 columns below 640, and 3 (or 4 for 7–8 tiles) up to 900.
+- **NEXUS market strip:** "20건" no longer breaks one glyph a line.
+- **Key–value lists:** a long name such as "메이커 페이퍼 · maker_paper.json" squeezed its value into one glyph a line on 트레이딩 at 1280. The value now keeps at least 12 characters, or drops under the name.
+- **Chart ticks:** they collided at large text. Tick width now follows the font scale, and each label is checked against the last.
+- **Usage popover:** it ran off the left edge at 320–412. On narrow windows it now hangs from the bar, inset from both edges.
+- **Mode menu:** the Ctrl shortcut keys and their note are hidden on touch-only screens.
+- **Touch targets:** every control is at least ~40px tall on a touch screen. Inline ones (자세히, names in alerts) grow by padding and give it back as negative margin, so nothing moves. The terminal session chip and the toast close button are covered too.
+
+### Per width × per tab
+
+Each cell is the in-page audit (`scripts/qa/responsive-audit.js`) on the full height of the tab. `0` means:
+- no sideways page scroll
+- no text past the screen edge
+- no one-glyph-per-line split
+- no two runs of text painted over each other
+- no text cut without an ellipsis
+- no touch target under 32px
+
+Otherwise the cell gives `H/off/split/overlap/clip/small`.
+
+Cases:
+- `w360`–`w1280`: window width; touch below 1024.
+- `duo-320`: a duo or floating half window.
+- `zoom125`, `zoom150`, `zoom200`: a 1280 window at that browser zoom.
+- `bigtext-390` and `bigtext-720`: the app's 아주 크게 plus a 130% Android font scale.
+
+| 탭 | w360 | w390 | w412 | w600 | w720 | w900 | w1024 | w1280 | duo-320 | zoom125 | zoom150 | zoom200 | bigtext-390 | bigtext-720 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 개요 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 터미널 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| NEXUS | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 트레이딩 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 영상 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 게임 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| OPS | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| UPDOWN | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| QUANT | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 야핑봇 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 리서치 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 연구소 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+The baseline is the same sweep on the build before this work, run with an earlier, stricter version of the audit, so the numbers are rough. Across the 168 captures it found 58 overlaps, 5 one-glyph splits and 882 small touch targets. Some of the overlaps were audit false positives that were fixed later (text under the hub overlay, toasts, closed sections). The rest were real and are fixed above.
+
+I checked by eye:
+- 개요 at 320, 390 and 720
+- 영상 tables, cards and calendar at 390, 720 and 900
+- NEXUS at 720
+- 트레이딩 at 600 and 1280
+- the top bar at 900
+- the usage popover, mode menu and activity panel at 320, 360, 412 and 600
+
+### Changed files
+
+| Commit | Files | Change |
+|---|---|---|
+| `64a03b8` | `scripts/qa/responsive-audit.js`, `scripts/qa/brief13-responsive.mjs` | Sweep runner (read-only preview on 9393 only) and the in-page audit |
+| `e4e233d` | `src/ui/hub/tableCards.ts`, `src/ui/hub/tableCards.test.ts`, `src/ui/hub/HubView.tsx` | Column labels on table cells, `data-cards` for 4+ columns. A headless continuation borrows the head before it. Relabels at most once a frame on DOM changes |
+| `096b06c` | `src/ui/hub/HubSections.tsx` | Chart tick spacing follows the font scale. Labels never overlap |
+| `bee67c8` | `src/ui/hub/hub-responsive.css`, `src/ui/main.tsx` | All the layout above |
+| `a7044ee` | `src/ui/hub/hub-responsive.css` | 영상 table heads stay on one line at mid width |
+
+### Tests
+
+| Check | Result |
+|---|---|
+| `npm test` | 382 files / 4,852 tests passed (`--maxWorkers=4`). New: `tableCards.test.ts` (labels, colspan, whole-row note, under-4-column tables stay tables, borrowed head, text untouched) |
+| `npm run typecheck` | Passed |
+| `npm run build` | Passed |
+| `npm run build:server` | Passed |
+| Responsive sweep | 168 captures (12 tabs × 14 cases), all 0 |
+
+### Screenshots
+
+The sweep writes `shots-polish/responsive/<tab>-<case>.png`: every tab at the full height of its scroll pane, saved at 1× and 256 colours. `all.json` holds the audit for each capture. To regenerate them:
+
+```
+TOKEN_FILE=… node scripts/qa/brief13-responsive.mjs shots-polish/responsive
+```
+
+### Remaining
+
+- 트레이딩 is very long: about 21,000px at desktop and about 50,000px as cards at 600, because it shows every row of its ~200-row tables. Nothing is cut, and full-width notes put their label inline to keep cards short. Folding the long tables would change what the page shows, so I left it for the owner.
+- From 640 to 1100, tables other than 영상 keep one-line rows in a sideways scroller with a fade edge. They are mostly numbers, and wrapping them made the rows about twice as tall.
+- Real-device checks I couldn't do here: the Fold7 fold/unfold transition, Samsung Internet, and system font scaling. I emulated them in Chromium (viewport, device scale, touch, font size). The layout uses only the container width and has no JS measuring, so a fold change is a single reflow with no flicker.
+- The sweep runs in the dark theme. Light uses the same layout rules.
+
+STATUS: DONE
+
