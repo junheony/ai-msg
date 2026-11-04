@@ -107,10 +107,14 @@
 .usage-out-pill.unknown small { color: var(--warn); }
 
 /* ── rail: one icon size, one label size, the active state as a flat bar and tint ── */
-.rail { gap: 2px; width: 72px; padding: 10px 6px; }
-.rail-btn { gap: 5px; padding: 9px 2px 8px; border-radius: 8px; }
+@media (min-width: 721px) {
+  .rail { gap: 2px; }
+  .rail-btn { gap: 5px; padding: 9px 2px 8px; }
+  .rail-btn.on::before { top: 12px; bottom: 12px; width: 2px; }
+}
+.rail-btn { border-radius: 8px; }
 .rail-btn.on { background: var(--accent-soft); }
-.rail-btn.on::before { left: -6px; top: 12px; bottom: 12px; width: 2px; background: var(--accent); box-shadow: none; }
+.rail-btn.on::before { background: var(--accent); box-shadow: none; }
 .rail-btn.on .rail-ico { color: var(--accent); }
 .rail-ico { width: 20px; height: 20px; }
 .rail-ico svg { width: 20px; height: 20px; }
