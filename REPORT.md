@@ -831,3 +831,88 @@ Captured from the isolated read-only preview `scripts/qa/brief9-preview.ts` with
 No push, merge to main, deploy or restart occurred.
 
 STATUS: DONE
+
+## BRIEF12
+
+The owner asked for a whole-product UI/UX review "as if launching". I went through every tab (개요, 터미널, NEXUS, 트레이딩, 영상, 게임, OPS, UPDOWN, QUANT, 야핑봇, 리서치, 연구소) plus the top bar, rail, popovers and empty/error states, on desktop and phone, dark and light. Only the display layer changed. Data, API, behaviour, the hub's read-only rule and the bots' PAPER ONLY labels are all as they were. No animation or blur was added.
+
+### Issues
+
+| # | Grade | Where | Issue | Status |
+|---|---|---|---|---|
+| B1 | blocker | phone, every hub tab | The top bar wrapped onto three rows (mode switch, usage pills, split, activity), pushing the page under the fold | 수정함 — one row: mode, usage chip, activity |
+| B2 | blocker | 트레이딩 SR card | Raw English feed error on the default screen ("응답 없음 · not in preview") | 수정함 — a Korean error is shown; an English one goes to the tooltip only |
+| B3 | blocker | OPS, 게임, UPDOWN, alerts | Collector notes on the default screen: formulas ("PnL = …"), file names (DEPLOYMENT.md), git, ports ("대시보드 8765"), CLI asides ("agy TUI, 끝나면 q") | 수정함 — long or technical section notes fold under 집계 기준; new `plain()` rules drop ports and CLI asides |
+| I1 | important | hub tabs, desktop | The tab name appeared three times (mode switch, centred title, page header) | 수정함 — the centred title is hidden at ≥721px |
+| I2 | important | hub tabs | The split-view button showed on hub tabs, where it does nothing | 수정함 — terminal only |
+| I3 | important | top bar | The hub usage chip listed every out/re-login pill; the terminal showed a different chip | 수정함 — one chip everywhere: remaining quota + "확인 N" |
+| I4 | important | UPDOWN, QUANT | A 7-tile KPI strip left an orphan tile alone on its own row | 수정함 — 4+3 with the last tile spanning; on phone the odd last tile spans the row |
+| I5 | important | QUANT, 게임, UPDOWN | KPI values cut with an ellipsis ("+0.17% P…", "supercar v3.1.0, s…") | 수정함 — values wrap |
+| I6 | important | phone | Lead headline at desktop size (hub-shell's token overrode the phone rule) | 수정함 |
+| I7 | important | QUANT header | The lock label looked like a button that did nothing | 수정함 — plain muted text; hidden on phone, where the approval card already says it |
+| I8 | important | 야핑봇 | Four identical "데이터 없음 / 자동 성장 기록이 아직 연결되지 않음" cells and two empty growth cells | 수정함 — one line each when nothing is recorded |
+| I9 | important | 야핑봇 | Alerts were plain yellow text, unlike every other page's 주의 list; @cblabx linked twice | 수정함 — the shared `.att` list; the handle in the heading is the link |
+| I10 | important | 리서치 | Error and empty copy was for the developer ("서버 빌드", `~/.msg/research/articles.json`, `scripts/msg-research-add`, `docs/research.md`) | 수정함 — 해요체 for the reader; paths fold under 자세히 |
+| I11 | important | 영상 (Shorts absent) | "서버가 Shorts 공장 데이터를 보내지 않았다 · 서버를 새 빌드로 올리면 보인다." | 수정함 — "Shorts 공장 기록이 아직 이 서버에 없어요. 서버가 업데이트되면 여기에 보여요." |
+| I12 | important | phone rail | Exactly six whole tabs fitted, so nothing suggested the other six | 수정함 — 5.5 tabs per screen; the cut-off tab is the cue |
+| M1 | minor | 개요 승인함 | Count "2" next to "결정할 것 1건" (one item can only be approved in its own chat) | 남김 — the count is all items, the text is what the hub can decide; worth a wording pass with the owner |
+| M2 | minor | 개요 hero | Empty space to the right of the ring on wide desktops | 남김 |
+| M3 | minor | top bar | The idle activity dot "○" has no visible label (it has an aria-label and tooltip) | 남김 |
+| M4 | minor | QUANT KPI | Hint "qa_dash 2분 전" names a collector | 남김 — source name the owner uses |
+| M5 | minor | 트레이딩 down state | Shows ":8771 /api/paper/state 응답 없음" | 남김 — pinned by `TradingHome.test`; it is the only clue when the room is down |
+| M6 | minor | 연구소 | An embedded external app with its own look | 남김 — not this app's code |
+| M7 | minor | 터미널 rail | No status dots on 터미널 (other tabs have them) | 남김 — no state source for it |
+| M8 | minor | copy | Tone mix across collectors (습니다 / 해요 / 다) | 남김 — the hub's own copy touched here is 해요체; collector text is data |
+| M9 | minor | 야핑봇 chart | "데이터 없음 · 일별 성장 기록 없음" still in the old shape | 남김 |
+
+### Changed files
+
+| Commit | Files | Change |
+|---|---|---|
+| `f8daaa8` | `src/ui/hub/hub-shell.css` | One top bar on every tab (B1, I1–I3) |
+| `7fc81be` | `src/ui/hub/HubPage.tsx`, `src/ui/hub/hub-shell.css`, `src/ui/hub/plain.ts`, `src/ui/hub/plain.test.ts` | Shared page: section notes fold under 집계 기준, Korean-only feed errors on screen, even KPI rows, wrapping KPI values, phone lead size, lock label as text, port and CLI rules (B2, B3, I4–I7) |
+| `feebdda` | `src/ui/hub/YappingHome.tsx`, `src/ui/hub/yapping.css`, `src/ui/hub/YappingHome.test.tsx`, `src/ui/hub/research/ResearchPanel.tsx`, `src/ui/hub/research/api.ts`, `src/ui/hub/research/ResearchPanel.test.tsx`, `src/ui/hub/HubPage.tsx`, `src/ui/hub/ShortsFactoryHome.test.tsx`, `src/ui/hub/hub-shell.css` | 야핑봇 empty states and alert list, research and Shorts copy, phone rail (I8–I12) |
+
+### Tests
+
+| Check | Result |
+|---|---|
+| `npm test` | 381 files / 4,847 tests passed with `--maxWorkers=4`. At the default parallelism one server timing test (`ws.outside.test.ts`, file mtime vs poll tick) failed; it passes on its own (3/3), and a clean checkout of `main` fails three other timing tests at the same load, so it is a load flake, not this change |
+| `npm run typecheck` | Passed |
+| `npm run build` | Passed |
+| `npm run build:server` | Passed |
+
+Updated tests: `YappingHome.test.tsx` (growth collapses to one line; a new test for the empty caps line and the alert list), `ResearchPanel.test.tsx` (the new 404 wording), `ShortsFactoryHome.test.tsx` (the new absent wording), `plain.test.ts` (ports and CLI asides).
+
+### Screenshots
+
+Captured from the isolated read-only preview (`scripts/qa/brief9-preview.ts`, port 9393) at desktop 1440×900 and mobile 390×844. Port 9320 was not touched.
+
+- Desktop, dark, every tab: `shots-polish/review/review-{home,msg,nexus,trading,video,game,ops,updown,quant,yapping,research,lab}-desktop-dark.png`
+- Mobile, dark: `shots-polish/review/review-home-mobile-dark.png`, `shots-polish/review/review-msg-mobile-dark.png`
+- Light: `shots-polish/review/review-home-desktop-light.png`, `shots-polish/review/review-trading-desktop-light.png`
+
+### Per tab
+
+| Tab | State after this pass |
+|---|---|
+| 개요 | One top bar; ring, headline, approvals and mode cards unchanged. M1–M3 left |
+| 터미널 | Same usage chip as the hub; phone hides the account name in the chip so the row fits |
+| NEXUS | Notes fold under 집계 기준; KPI values wrap |
+| 트레이딩 | No English feed error; PAPER ONLY kept; no control buttons |
+| 영상 | Shorts-absent line in plain 해요체 |
+| 게임 | "git 저장소 아님 — DEPLOYMENT.md" folds under 집계 기준; release candidates wrap instead of cutting |
+| OPS | "PnL = …" formula folds; port and CLI asides gone from alerts |
+| UPDOWN | 4+3 KPI rows, the last tile spanning |
+| QUANT | 4+3 KPI rows; the lock label reads as text |
+| 야핑봇 | One empty line for caps and for growth; alerts in the shared 주의 list; one @cblabx link |
+| 리서치 | Reader-facing error and empty copy; paths under 자세히 |
+| 연구소 | Unchanged (embedded app) |
+
+### Remaining
+
+M1–M9 above. None blocks a launch; M1 (approval count wording) is the one worth a decision from the owner.
+
+No push, merge to main, deploy or restart occurred.
+
+STATUS: DONE
