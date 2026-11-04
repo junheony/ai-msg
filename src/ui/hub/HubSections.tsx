@@ -132,6 +132,11 @@ function Card({ c }: { c: HubCardItem }) {
 
 const PAD = { l: 44, r: 12, t: 10, b: 24 };
 
+function tickGlyph(): number {
+  const scale = typeof document === 'undefined' ? 1 : Number(getComputedStyle(document.documentElement).getPropertyValue('--font-scale')) || 1;
+  return 13 * scale * 0.62;
+}
+
 export function Chart({ s }: { s: Extract<HubSection, { kind: 'chart' }> }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
@@ -150,8 +155,9 @@ export function Chart({ s }: { s: Extract<HubSection, { kind: 'chart' }> }) {
   const X = (i: number) => PAD.l + (bars.length > 0 ? (i + 0.5) * slot : n === 1 ? pw / 2 : (i / (n - 1)) * pw);
   const Y = (v: number) => PAD.t + ph - ((v - ax.lo) / (ax.hi - ax.lo)) * ph;
   const bw = Math.max(2, Math.min(28, (slot * 0.7) / Math.max(1, bars.length)));
-  // x labels: at most ~6, always the last, never touching (width estimated from the tick font, ~7px a glyph).
-  const lw = Math.max(...s.x.map((l) => l.length)) * 7;
+  // x labels: at most ~6, always the last, never touching (width estimated from the tick font: 13px × the app's font
+  // scale, a glyph ~0.62em wide — trading sets the ticks in the wider body face).
+  const lw = Math.max(...s.x.map((l) => l.length)) * tickGlyph();
   const step = bars.length > 0 || n === 1 ? slot : pw / (n - 1);
   const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(pw / 90))), Math.ceil((lw + 12) / step));
   const lab = (i: number): { x: number; anchor: 'start' | 'middle' | 'end'; l: number; r: number } => {
@@ -161,7 +167,11 @@ export function Chart({ s }: { s: Extract<HubSection, { kind: 'chart' }> }) {
     return { x, anchor, l: anchor === 'end' ? x - lw : anchor === 'start' ? x : x - lw / 2, r: anchor === 'end' ? x : anchor === 'start' ? x + lw : x + lw / 2 };
   };
   const lastL = lab(n - 1).l;
-  const labelIdx = s.x.map((_, i) => i).filter((i) => i === n - 1 || (i % every === 0 && lab(i).r + 12 <= lastL));
+  // each kept label clears the one before it too: the first is anchored at its start, so a centred second one a step
+  // later could still overlap it
+  const labelIdx: number[] = [];
+  for (let i = 0; i < n - 1; i += every) if (lab(i).r + 12 <= lastL && (!labelIdx.length || lab(labelIdx.at(-1)!).r + 12 <= lab(i).l)) labelIdx.push(i);
+  labelIdx.push(n - 1);
   const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     const px = ((e.clientX - r.left) / r.width) * W;
