@@ -111,10 +111,10 @@ function check(name, t) {
   return bad;
 }
 
-// Hub themes (src/ui/hub/hub-themes.css): each token block lays over the dark tokens while a hub page shows (the light
+// Hub themes (src/ui/hub/hub-themes.css): each token block lays over the dark tokens on every screen, the terminal included (the light
 // theme always reads as classic). Same pairs, plus the hub's own: text on a pastel/neon fill (해결 stamp, grade).
 const themesCss = readFileSync(new URL("../src/ui/hub/hub-themes.css", import.meta.url), "utf8");
-const hubThemes = [...themesCss.matchAll(/^:root\[data-hub-theme="(\w+)"\] \.app:not\(\[data-terminal\]\) \{([\s\S]*?)^\}/gm)];
+const hubThemes = [...themesCss.matchAll(/^:root\[data-hub-theme="(\w+)"\] body \{([\s\S]*?)^\}/gm)];
 if (hubThemes.length !== 3) throw new Error(`expected 3 hub theme blocks, found ${hubThemes.length}`);
 function checkHub(name, t) {
   let bad = check(name, t);

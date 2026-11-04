@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 // hub-themes.css invariants: colours live only in the three theme token blocks, text follows the type scale, motion
 // stops under prefers-reduced-motion, and nothing loads from outside.
 const css = readFileSync(join(__dirname, 'hub-themes.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-const TOKEN_BLOCK = /^:root\[data-hub-theme="(\w+)"\] \.app:not\(\[data-terminal\]\) \{[\s\S]*?^\}/gm;
+const TOKEN_BLOCK = /^:root\[data-hub-theme="(\w+)"\] body \{[\s\S]*?^\}/gm;
 const COLOUR = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\(/gi;
 
 describe('hub-themes.css', () => {

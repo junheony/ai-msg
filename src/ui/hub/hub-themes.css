@@ -1,7 +1,8 @@
 /* ───────── 허브 테마 (글래스 · 아케이드 · 파스텔 · 클래식) + 개요 게임 요소 ─────────
    The theme is <html data-hub-theme> (prefs.ts: effectiveHubTheme — the light theme always reads as classic). Every
-   rule here is scoped to the hub: `.app:not([data-terminal])` is the shell while a hub page shows, so the terminal
-   screen keeps its own look. Colour values live only in the token blocks at the end (one per theme; the contrast
+   component rule here is scoped to the hub (`.app:not([data-terminal])` is the shell while a hub page shows). The token
+   blocks at the end are not: they sit on <body>, so they colour the whole app, the terminal and body-level sheets
+   included (BRIEF11), and entering 터미널 keeps the same ground, lines and accent. Colour values live only in the token blocks at the end (one per theme; the contrast
    script reads them); component rules use tokens. Classic is the board look from styles.css plus the game layer
    drawn with rules, not boxes. Animations play once when the page mounts; the reduced-motion rule turns them off. */
 
@@ -208,9 +209,9 @@
   :root:not([data-hub-theme="classic"]) .app:not([data-terminal]) .gx .card:hover { transform: none; }
 }
 
-/* ── theme tokens: the only place colour values are written. Base tokens are re-declared with the hub's derived
+/* ── theme tokens (the whole app, terminal included): the only place colour values are written. Base tokens are re-declared with the hub's derived
    ones (--hub-ok …, --pill-bg) because a var() resolves where it is declared, not where it is read. ── */
-:root[data-hub-theme="glass"] .app:not([data-terminal]) {
+:root[data-hub-theme="glass"] body {
   --bg: #0a1130; --bg-raised: #111a3e; --sidebar: #070c24; --panel: #161f48;
   --hover: rgba(255, 255, 255, .06); --selected: rgba(255, 255, 255, .1); --line: rgba(255, 255, 255, .09); --line-strong: rgba(255, 255, 255, .16); --track: rgba(255, 255, 255, .1);
   --fg: #eef1ff; --fg-strong: #ffffff; --muted: #c0c7e6; --faint: #a3abd1;
@@ -226,8 +227,11 @@
   --gx-on-fill: #060a1c; --gx-celebrate: #4fe3c4; --gx-flame: #f2c46d; --gx-tick: #ffffff;
   --gx-aura-1: rgba(143, 125, 255, .3); --gx-aura-2: rgba(79, 227, 196, .16); --gx-aura-3: rgba(100, 198, 255, .14);
   --gx-lens: rgba(255, 255, 255, .05); --gx-lens-hi: rgba(255, 255, 255, .22); --gx-lens-shade: rgba(6, 10, 28, .45);
+  /* the terminal's own surfaces in the theme: the owner's bubble, code, the filled send button */
+  --bubble: #1d2858; --code-bg: #0d1537; --code-fg: #cfd8ff; --btn-primary-bg: #5b48d6; --btn-primary-fg: #ffffff; --danger-soft: rgba(255, 133, 151, .14);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
 }
-:root[data-hub-theme="arcade"] .app:not([data-terminal]) {
+:root[data-hub-theme="arcade"] body {
   --bg: #17112f; --bg-raised: #221a47; --sidebar: #120d28; --panel: #241b4b;
   --hover: rgba(189, 179, 230, .08); --selected: rgba(189, 179, 230, .14); --line: rgba(189, 179, 230, .12); --line-strong: rgba(189, 179, 230, .22); --track: rgba(189, 179, 230, .14);
   --fg: #f4efff; --fg-strong: #ffffff; --muted: #c6bdec; --faint: #ada3da;
@@ -243,8 +247,10 @@
   --gx-on-fill: #17112f; --gx-celebrate: #5ce8b6; --gx-flame: #ffa94d; --gx-tick: #ffffff;
   --gx-aura-1: rgba(168, 151, 255, .26); --gx-aura-2: rgba(255, 127, 110, .12); --gx-aura-3: rgba(92, 232, 182, .1);
   --gx-lens: transparent; --gx-lens-hi: transparent; --gx-lens-shade: rgba(0, 0, 0, .3); --gx-grid: rgba(168, 151, 255, .05);
+  --bubble: #2d2360; --code-bg: #1c1540; --code-fg: #e6dfff; --btn-primary-bg: #6a52dc; --btn-primary-fg: #ffffff; --danger-soft: rgba(255, 138, 122, .15);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
 }
-:root[data-hub-theme="pastel"] .app:not([data-terminal]) {
+:root[data-hub-theme="pastel"] body {
   --bg: #2a221f; --bg-raised: #3a2f2a; --sidebar: #231c1a; --panel: #3a2f2a;
   --hover: rgba(255, 236, 220, .06); --selected: rgba(255, 236, 220, .1); --line: rgba(255, 236, 220, .08); --line-strong: rgba(255, 236, 220, .15); --track: rgba(255, 236, 220, .1);
   --fg: #f7ede4; --fg-strong: #fffaf5; --muted: #ddcec2; --faint: #c4b2a5;
@@ -260,4 +266,6 @@
   --gx-on-fill: #2a1f1b; --gx-celebrate: #a6e3c8; --gx-flame: #ffc0a3; --gx-tick: #fffaf5;
   --gx-aura-1: rgba(255, 192, 163, .12); --gx-aura-2: rgba(203, 185, 255, .1); --gx-aura-3: rgba(166, 227, 200, .08);
   --gx-lens: #3a2f2a; --gx-lens-hi: transparent; --gx-lens-shade: rgba(20, 12, 9, .3); --gx-grid: transparent;
+  --bubble: #47392f; --code-bg: #312723; --code-fg: #f3e3d6; --btn-primary-bg: #cbb9ff; --btn-primary-fg: #2a1f1b; --danger-soft: rgba(255, 163, 174, .15);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
 }
