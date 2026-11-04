@@ -129,14 +129,16 @@ describe('MSG hub shell', () => {
     expect(sock.frames.some((f) => f.type === 'hub_watch')).toBe(false);
   });
 
-  it('the top-left ☰ (sidebar fold, hover peek) belongs to the terminal: gone in every hub mode, back on return', async () => {
+  it('the ☰ (sidebar fold, hover peek) belongs to the terminal: gone in every hub mode, back on return', async () => {
     localStorage.setItem('deck.sidebarHidden', '1');
     window.matchMedia = ((query: string) => ({ matches: query.includes('pointer: fine') || query.includes('hover: hover'), media: query, onchange: null, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false })) as unknown as typeof window.matchMedia;
     try {
       await boot();
       expect(screen.getByRole('button', { name: '사이드바 보이기' })).toBeTruthy();
       expect(screen.getByTestId('sidebar-hotzone')).toBeTruthy();
-      expect(document.querySelector('.topbar')!.firstElementChild!.classList.contains('sidebar-toggle')).toBe(true);
+      // The mode switch stays first on every tab; the fold sits right after it (BRIEF11).
+      expect(document.querySelector('.topbar')!.firstElementChild!.classList.contains('hub-switch-wrap')).toBe(true);
+      expect(document.querySelector('.topbar > .hub-switch-wrap + .sidebar-toggle')).not.toBeNull();
       fireEvent.click(railButtons()[2]!); // Ctrl+digit keeps its pinned-row meaning in the terminal: the rail switches
       await screen.findByTestId('hub-mode-nexus');
       expect(screen.queryByRole('button', { name: /사이드바/ })).toBeNull();
