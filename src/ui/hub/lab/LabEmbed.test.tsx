@@ -77,7 +77,7 @@ describe('LabEmbed', () => {
     render(<LabEmbed probe={async () => answer} />);
     await settle();
     expect(document.querySelector('iframe')).toBeNull();
-    expect(screen.getByRole('alert').textContent).toContain('연구소 서버에 연결할 수 없습니다 — cblabx-labgw 상태 확인');
+    expect(screen.getByRole('alert').textContent).toContain('연구소 서버에 연결할 수 없습니다 — 잠시 뒤 다시 시도하세요');
     answer = 'ok';
     fireEvent.click(screen.getByRole('button', { name: /다시 시도/ }));
     await settle();

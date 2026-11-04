@@ -5,7 +5,8 @@
 import { useState } from 'react';
 import type { HubState, SfBlocker, SfLongform, SfLongformItem, SfRoutineRow, SfAccountState, SfCalendar, SfCalendarDay, SfChannel, SfDistribution, SfFile, SfUploadState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPlatformId, ShortsFactoryView } from '../../shared/hub-types';
 import { SF_LEDGER_STATUSES, SF_PLATFORMS } from '../../shared/hub-types';
-import { Attention, Kpi, Lead } from './HubPage';
+import { Attention, Detail, Kpi, Lead } from './HubPage';
+import { plain } from './plain';
 import { Spark } from './HubSections';
 import { relTime } from './time';
 import './shorts.css';
@@ -31,6 +32,10 @@ export const kst = (iso: string | null | undefined): string => {
   return `${p.month}-${p.day} ${p.hour === '24' ? '00' : p.hour}:${p.minute}`;
 };
 const PLATFORM_KO: Record<SfPlatformId, string> = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram', x: 'X', other: '기타' };
+/** The three files by what they hold; the file name itself is for 자세히. */
+export const FILE_NAME_KO: Record<string, string> = { 'status.json': '제작 상태', 'channels.json': '채널 데이터', 'history.jsonl': '조회 이력' };
+const fileKo = (name: string) => FILE_NAME_KO[name] ?? name;
+const fileWords = (text: string) => text.replace(/\b(?:status|channels)\.json\b|\bhistory\.jsonl\b/g, (m) => FILE_NAME_KO[m] ?? m);
 const FILE_KO: Record<SfFile['state'], string> = { fresh: '최신', stale: '오래됨', placeholder: '자리표시자', missing: '없음', malformed: '형식 오류' };
 const ROUTINE_KO: Record<ShortsFactoryView['pipeline']['routine']['status'], string> = { ok: '정상', failed: '실패', running: '실행 중', unknown: '미보고', invalid: '형식 오류' };
 
@@ -49,13 +54,20 @@ function FileBands({ files, now }: { files: ShortsFactoryView['files']; now: num
     const tone = f.state === 'stale' || f.state === 'malformed' ? 'warn' : 'info';
     bands.push({ file: f, tone, what: f.state === 'missing' ? missing : f.state === 'placeholder' ? placeholder : f.note ?? '' });
   };
-  say(files.status, '루틴이 아직 status.json 을 쓰지 않았다 · SCHEMA.md 의 routine 블록부터.', '루틴이 아직 status.json 을 쓰지 않았다 · 수집 전 자리표시자.');
-  say(files.channels, '채널 데이터 없음 · collect_youtube.py 를 한 번 실행하면 채워진다.', '');
+  say(files.status, '제작 루틴이 아직 상태를 기록하지 않았다.', '제작 루틴이 아직 상태를 기록하지 않았다 · 수집 전.');
+  say(files.channels, '채널 데이터 없음 · 채널 수집을 한 번 돌리면 채워진다.', '');
   if (files.history.state === 'missing') bands.push({ file: files.history, tone: 'info', what: '이력 없음 · 수집이 쌓이면 추이가 그려진다.' });
-  if (!bands.length) return <div className="sf-band ok" data-testid="sf-band"><b>파일 최신</b> status.json {kst(files.status.at)} · channels.json {kst(files.channels.at)} · history {files.history.rows}줄{files.history.skipped ? ` (깨진 줄 ${files.history.skipped})` : ''}</div>;
+  if (!bands.length) {
+    return (
+      <div className="sf-band ok" data-testid="sf-band">
+        <b>자료 최신</b> {kst(files.status.at)} 기준 · 기록 {files.history.rows}건{files.history.skipped ? ` (읽지 못한 기록 ${files.history.skipped}건)` : ''}
+        <Detail text={`status.json ${kst(files.status.at)} · channels.json ${kst(files.channels.at)} · history ${files.history.rows}줄`} />
+      </div>
+    );
+  }
   return (
     <div className="sf-bands" data-testid="sf-band">
-      {bands.map((b) => <div key={b.file.name} className={`sf-band ${b.tone}`}><b>{b.file.name} {FILE_KO[b.file.state]}</b> {b.what}{b.file.state === 'stale' ? ` · 기록 ${relTime(b.file.at, now)}` : ''}</div>)}
+      {bands.map((b) => <div key={b.file.name} className={`sf-band ${b.tone}`}><b title={b.file.name}>{fileKo(b.file.name)} {FILE_KO[b.file.state]}</b> {b.what}{b.file.state === 'stale' ? ` · 기록 ${relTime(b.file.at, now)}` : ''}</div>)}
     </div>
   );
 }
@@ -72,7 +84,7 @@ function Channels({ sf }: { sf: ShortsFactoryView }) {
   };
   return (
     <Sec title="채널 비교" note={sf.channels.length ? `최신 영상 조회 내림차순 · 개설 ${sf.liveCount}/${sf.plannedTotal}` : undefined} testid="sf-channels">
-      {!rows.length ? <div className="sec-empty">채널 데이터 없음 · collect_youtube.py 를 한 번 실행하면 채워진다.</div> : (
+      {!rows.length ? <div className="sec-empty">채널 데이터 없음 · 채널 수집을 한 번 돌리면 채워진다.</div> : (
         <div className="twrap">
           <table className="t sf-t">
             <thead><tr><th>채널</th><th>업로드 KST</th><th className="n">구독자</th><th className="n">총 조회</th><th className="n">최신 영상 조회</th><th className="w">추이</th><th>수집</th></tr></thead>
@@ -95,7 +107,7 @@ function Channels({ sf }: { sf: ShortsFactoryView }) {
           </table>
         </div>
       )}
-      {sf.channels.length > 0 && <p className="sf-rule">구독자·총 조회는 공개 수집 응답(yt-dlp)에 있을 때만 숫자, 없으면 미공개. 영상 몇 편의 합으로 총 조회를 만들지 않는다. 공개 조회수는 반올림될 수 있어 소폭 감소는 오차일 수 있다. 추이는 history.jsonl 의 최신 영상 조회(2점 이상) 또는 회차별 합.</p>}
+      {sf.channels.length > 0 && <p className="sf-rule">구독자·총 조회는 공개된 값이 있을 때만 숫자로 보이고, 없으면 미공개다. 공개 조회수는 반올림되어 조금 줄어 보일 수 있다. 추이는 최신 영상 조회가 두 번 이상 쌓였을 때 그린다.</p>}
     </Sec>
   );
 }
@@ -105,7 +117,7 @@ function Calendar({ cal, channels: known }: { cal: SfCalendar; channels: SfChann
   // Coverage counts distinct known channels with a booking, so two videos on one channel never hide a channel with none.
   const booked = (d: SfCalendarDay | undefined) => (d ? new Set(d.items.filter((i) => i.kind === 'scheduled' && ids.has(i.channelId)).map((i) => i.channelId)).size : 0);
   const scheduledTomorrow = booked(cal.days.find((d) => d.tomorrow));
-  const note = cal.unavailable ? `${cal.unavailable} · 예정·게시를 그릴 수 없다` : `${cal.days[0]?.date.slice(5)} – ${cal.days.at(-1)?.date.slice(5)} · 내일 예정 ${scheduledTomorrow}/${channels}`;
+  const note = cal.unavailable ? `${fileWords(cal.unavailable)} · 예정·게시를 그릴 수 없다` : `${cal.days[0]?.date.slice(5)} – ${cal.days.at(-1)?.date.slice(5)} · 내일 예정 ${scheduledTomorrow}/${channels}`;
   return (
     <Sec title="캘린더 KST" note={note} testid="sf-calendar" className={cal.unavailable ? 'sf-cal-off' : ''}>
       <div className="sf-cal-head" aria-hidden="true">{['월', '화', '수', '목', '금', '토', '일'].map((d) => <span key={d}>{d}</span>)}</div>
@@ -124,7 +136,7 @@ function Calendar({ cal, channels: known }: { cal: SfCalendar; channels: SfChann
           );
         })}
       </ol>
-      <p className="sf-rule"><i className="hub-dot info" /> 예정 (status.json scheduled) · <i className="hub-dot ok" /> 게시 (published) · 채널의 계획 시각은 예정으로 치지 않는다.</p>
+      <p className="sf-rule"><i className="hub-dot info" /> 예정 · <i className="hub-dot ok" /> 게시 · 채널의 계획 시각은 예정으로 치지 않는다.</p>
     </Sec>
   );
 }
@@ -228,7 +240,7 @@ function DistMatrix({ d }: { d: SfDistribution }) {
           </table>
         </div>
       </details>
-      <p className="sf-rule">계정: 준비됨 · 이름 대기 · 개설됨 · 계정 없음. 업로드: 대기 · 예약 · 게시 · 실패 (* = 예약 시각이 지나 게시로 간주). 원장은 golf-shorts data/distribution_ledger.json, 바꾸려면 scripts/dist.py mark / account. 채널명을 누르면 아래 목록이 그 채널만 보인다.</p>
+      <p className="sf-rule">계정: 준비됨 · 이름 대기 · 개설됨 · 계정 없음. 업로드: 대기 · 예약 · 게시 · 실패 (* = 예약 시각이 지나 게시로 간주). 채널명을 누르면 아래 목록이 그 채널만 보인다.</p>
     </Sec>
   );
 }
@@ -286,7 +298,7 @@ function Longform({ lf, now }: { lf: SfLongform; now: number }) {
           <ul className="sf-list">{lf.progress.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
         </details>
       )}
-      <p className="sf-rule">게시 = 원장(distribution_ledger.json, format longform) 기준 · 업로드 대기 = upload_queue/longform 에 패키징 완료, 아직 게시 기록 없음 · 큐 = upload_queue/longform/QUEUE.md.</p>
+      <p className="sf-rule">게시는 배포 기록 기준 · 업로드 대기는 패키징을 마쳤지만 아직 게시 기록이 없는 영상.</p>
     </Sec>
   );
 }
@@ -316,9 +328,9 @@ function Pipeline({ sf, now }: { sf: ShortsFactoryView; now: number }) {
         <div><dt>대기열</dt><dd className={p.queueDepth === null ? 'warn' : ''}>{p.queueDepth === null ? '미보고' : int(p.queueDepth)}</dd></div>
         <div><dt>디스크 /</dt><dd className={disk === null ? 'warn' : disk > 95 ? 'bad' : disk > 90 ? 'warn' : 'ok'}>{disk === null ? (p.disk.note ?? '측정 불가') : `${disk}%`}</dd></div>
         <div><dt>Claude</dt><dd className={p.claude.state === 'ok' ? 'ok' : 'warn'}>{p.claude.summary}</dd></div>
-        <div><dt>Codex</dt><dd className={p.codex.available ? 'ok' : 'warn'}>{p.codex.available ? (p.codex.version ?? '있음') : p.codex.available === false ? '실행 불가' : '확인 불가'}{p.codex.note && <span className="sf-dim"> · {p.codex.note}</span>}</dd></div>
+        <div><dt>Codex</dt><dd className={p.codex.available ? 'ok' : 'warn'}>{p.codex.available ? <span title={p.codex.version ?? undefined}>준비됨</span> : p.codex.available === false ? '실행 불가' : '확인 불가'}{p.codex.note && <span className="sf-dim"> · {p.codex.note}</span>}</dd></div>
       </dl>
-      {p.gateFailures !== null && p.gateFailures.length > 0 && <ul className="sf-list warn" data-testid="sf-gates">{p.gateFailures.map((g, i) => <li key={i}>{g}</li>)}</ul>}
+      {p.gateFailures !== null && p.gateFailures.length > 0 && <ul className="sf-list warn" data-testid="sf-gates">{p.gateFailures.map((g, i) => <li key={i} title={g}>{plain(g)}</li>)}</ul>}
       {p.claude.accounts.length > 0 && (
         <ul className="sf-list" data-testid="sf-claude">
           {p.claude.accounts.map((a) => <li key={a.id} className={a.verdict === 'candidate' ? 'ok' : ''}><b>{a.id}</b> {a.verdict === 'candidate' ? '후보' : '제외'} · {a.detail}</li>)}
@@ -367,9 +379,9 @@ function Ledger({ ledger, now }: { ledger: SfLedger; now: number }) {
   ];
   return (
     <Sec title="적용 현황" note={note} testid="sf-ledger">
-      {f.state === 'missing' ? <div className="sec-empty">reference_ledger.json 없음 · 참고한 영상·도구·글과 그 적용 결과를 ~/shorts_status/reference_ledger.json 에 적으면 보인다.</div>
-        : f.state === 'malformed' ? <div className="sec-empty">reference_ledger.json 형식 오류 · {f.note} · 파일을 고치면 보인다.</div>
-        : !ledger.total ? <div className="sec-empty">항목 없음 · items 가 비어 있다.</div> : (
+      {f.state === 'missing' ? <div className="sec-empty">적용 기록 없음 · 참고한 영상·도구·글과 적용 결과를 기록하면 여기에 보인다.</div>
+        : f.state === 'malformed' ? <div className="sec-empty">적용 기록을 읽지 못했다 · 기록 파일을 고치면 보인다.{f.note && <Detail text={f.note} />}</div>
+        : !ledger.total ? <div className="sec-empty">항목 없음</div> : (
           <>
             <div className="sf-chips" role="group" aria-label="상태 필터" data-testid="sf-ledger-chips">
               {chips.map((c) => <button key={c.id} type="button" className={`sf-chip ${c.cls}${filter === c.id ? ' on' : ''}`} aria-pressed={filter === c.id} data-testid={`sf-ledger-chip-${c.id}`} onClick={() => setFilter(c.id)}>{c.text}<span className="sf-chip-n">{c.n}</span></button>)}
@@ -394,7 +406,7 @@ export function sfHeader(sf: ShortsFactoryView): { state: HubState; lastActivity
   const files = [sf.files.status, sf.files.channels, sf.files.history];
   const at = files.map((f) => f.at).filter((a): a is string => a !== null).sort().at(-1) ?? null;
   const word: Record<SfFile['state'], string> = { fresh: '최신', stale: '오래됨', placeholder: '자리표시자', missing: '없음', malformed: '형식 오류' };
-  return { state: sf.state, lastActivity: at, sources: files.map((f) => ({ name: f.name, ok: f.state === 'fresh', label: word[f.state] })) };
+  return { state: sf.state, lastActivity: at, sources: files.map((f) => ({ name: fileKo(f.name), ok: f.state === 'fresh', label: word[f.state] })) };
 }
 
 export function ShortsFactoryHome({ sf, now }: { sf: ShortsFactoryView; now: number }) {
@@ -419,15 +431,15 @@ export function ShortsFactoryHome({ sf, now }: { sf: ShortsFactoryView; now: num
         <Pipeline sf={sf} now={now} />
       </div>
       <Ledger ledger={sf.ledger} now={now} />
-      <Sec title="루틴 로그 꼬리" note={sf.pipeline.routine.logTail.length ? `${sf.pipeline.routine.logTail.length}줄` : undefined} testid="sf-log">
-        {sf.pipeline.routine.logTail.length ? <pre className="sf-log">{sf.pipeline.routine.logTail.join('\n')}</pre> : <div className="sec-empty">로그 꼬리 없음 · 루틴이 status.json 의 routine.log_tail 을 채우면 보인다.</div>}
+      <Sec title="최근 실행 기록" note={sf.pipeline.routine.logTail.length ? `${sf.pipeline.routine.logTail.length}줄` : undefined} testid="sf-log">
+        {sf.pipeline.routine.logTail.length ? <pre className="sf-log">{sf.pipeline.routine.logTail.join('\n')}</pre> : <div className="sec-empty">실행 기록 없음 · 루틴이 다음에 돌면 보인다.</div>}
       </Sec>
       {(sf.notes.length > 0 || sf.unmappedReference.length > 0) && (
         <Sec title="메모" testid="sf-notes">
           {sf.notes.length > 0 && <ul className="sf-list">{sf.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
           {sf.unmappedReference.length > 0 && (
             <div className="sf-ref">
-              <p className="sf-rule">참고 관측 · 채널 미지정 (user_reference, 매핑되면 자동으로 채널 추이에 합쳐진다)</p>
+              <p className="sf-rule">참고 관측 · 채널 미지정 (채널이 정해지면 채널 추이에 합쳐진다)</p>
               <ul className="sf-list">{sf.unmappedReference.map((r) => <li key={`${r.videoId}-${r.at}`}><b>{r.videoId}</b> {r.views === null ? '조회 미기록' : `${int(r.views)}회`} · {kst(r.at)}</li>)}</ul>
             </div>
           )}

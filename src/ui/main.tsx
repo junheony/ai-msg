@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles.css';
 import './hub/hub-sections.css';
+// BRIEF9: the shared hub skeleton and the terminal, after every tab's own sheet so their overrides win at equal specificity.
+import './hub/hub-shell.css';
+import './terminal.css';
 import { applyPrefs, loadPrefs } from './prefs';
 import { pinShell, relaxViewport, watchShell } from './shellFit';
 

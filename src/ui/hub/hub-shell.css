@@ -1,0 +1,129 @@
+/* ───────── BRIEF9: one hub, one skeleton ─────────
+   Loaded after styles.css and every tab's sheet. The tabs used to differ by a per-mode hue, a glow behind the page,
+   grain over it and glass on the head and KPI strip; they now share the graphite neutrals and the single glacier-teal
+   accent from :root, so a tab is told apart by its title and icon, not its colour. State colours (ok/warn/bad) are the
+   only other colours on a page, and they never glow.
+
+   Scale: chips 6 px, controls 8 px, panels 12 px. Rules are 1 px --line. Spacing steps 4/8/12/16/24/32. */
+
+/* place no longer has a hue: every mode is the accent */
+[data-mode], [data-mode="home"], [data-mode="msg"], [data-mode="nexus"], [data-mode="trading"], [data-mode="video"], [data-mode="game"], [data-mode="ops"], [data-mode="updown"], [data-mode="quant"], [data-mode="yapping"], [data-mode="lab"], [data-mode="research"] {
+  --mode-hue: var(--accent); --mode-ink: var(--accent); --mode-soft: var(--accent-soft);
+}
+:root, :root[data-theme="light"] { --glass: var(--bg-raised); --glass-line: var(--line); --glass-hi: transparent; --glass-shadow: none; --hub-glow: 0%; --hub-glow-2: 0%; --hub-grain: 0; --hub-head-bg: var(--bg); }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --glass: var(--bg-raised); --glass-line: var(--line); --glass-hi: transparent; --glass-shadow: none; --hub-head-bg: var(--bg); } }
+
+.hub-overlay::after { content: none; }
+.hub-main { background: var(--bg); }
+.hub-page > * { animation: none; }
+.hub-page { gap: var(--s5); padding: 0 32px 48px; max-width: 1240px; }
+
+/* no glow anywhere: state is a flat dot */
+.hub-chip.ok i, .hub-st.ok i, .hub-dot.ok, .hub-chip.warn i, .hub-st.warn i, .hub-dot.warn, .hub-chip.bad i, .hub-st.bad i, .hub-dot.bad { box-shadow: none; }
+.att li.warn .hub-dot, .att li.bad .hub-dot { box-shadow: none; }
+
+/* ── page header: title, state, one line of time; 자세히 and at most two actions on the right ── */
+.ph { gap: 6px 12px; padding: 20px 32px 16px; background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; border-bottom: 1px solid var(--line); }
+.ph h1 { font-size: var(--fs-hub-xl); margin-right: 2px; }
+.mode-ico { width: 32px; height: 32px; border-radius: 8px; background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.hub-st { height: 22px; padding: 0 8px 0 7px; border-radius: 6px; font-size: var(--fs-2xs); font-weight: 600; }
+.hub-tag { padding: 1px 7px; border-radius: 6px; background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-strong); font-family: var(--font); font-weight: 500; letter-spacing: 0; }
+.ph .meta { color: var(--faint); }
+.hub-sources > summary { padding: 2px 8px; border-radius: 6px; color: var(--faint); }
+.hub-sources > summary:hover, .hub-sources[open] > summary { background: var(--hover); color: var(--fg); }
+.hub-sources-panel { border-color: var(--line-strong); border-radius: 12px; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: var(--elev-3, 0 12px 32px rgba(0, 0, 0, .3)); }
+.pill { height: 30px; padding: 0 12px; border-radius: 8px; border-color: var(--line); }
+.pill.btn { background: transparent; }
+/* "읽기 전용" says what the page is, not something to press: text, not a button shape */
+.ph-end > .pill:not(.btn) { border-color: transparent; color: var(--faint); font-weight: 500; padding: 0 4px; }
+.hub-notice { border-radius: 8px; }
+.hub-notice.muted { background: var(--bg-raised); }
+
+/* ── lead: the headline in plain words, the decision under it ── */
+.lead { padding: 2px 0 2px 16px; margin-top: 8px; }
+.lead::before, .lead.warn::before, .lead.bad::before { width: 2px; top: 4px; bottom: 4px; box-shadow: none; }
+.lead .h { font-size: var(--fs-hub-lead); letter-spacing: -.3px; }
+.lead .d-k { border-radius: 6px; border-color: var(--line-strong); color: var(--muted); font-weight: 500; }
+
+/* ── KPI strip: one flat panel, cells divided by rules, the state as a dot before the label ── */
+.kpis { border: 1px solid var(--line); border-radius: 12px; background: var(--bg-raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+.kpi { min-height: 96px; padding: 14px 18px 12px; border-color: var(--line); }
+.kpi::before { content: none; }
+.kpi .l { display: flex; align-items: center; gap: 6px; }
+.kpi:is(.ok, .warn, .bad, .info) .l::before { content: ""; width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; background: var(--hub-ok); }
+.kpi.warn .l::before { background: var(--hub-warn); }
+.kpi.bad .l::before { background: var(--hub-bad); }
+.kpi.info .l::before { background: var(--hub-info); }
+.kpi .v { margin-top: 8px; font-weight: 500; }
+
+/* ── sections and lists ── */
+.sec { border-top-color: var(--line); }
+.sec > summary, .sec > .sh { min-height: 48px; font-size: var(--fs-base); }
+.sec > summary:hover .sec-title { color: var(--fg-strong); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
+.sec .cnt { font-size: var(--fs-sm); color: var(--faint); }
+.att li { min-height: 40px; padding: 8px 4px; }
+.att .t .hint { color: var(--faint); }
+
+/* 자세히: the collector's own words, folded under a sentence */
+.lead .d .hub-raw { display: inline-block; vertical-align: 1px; margin: 0 0 0 4px; }
+.lead .d .hub-raw[open] { display: block; margin: 6px 0 0; }
+.hub-raw { display: block; margin-top: 2px; font-size: var(--fs-2xs); color: var(--faint); }
+.hub-raw > summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; color: var(--faint); }
+.hub-raw > summary::-webkit-details-marker { display: none; }
+.hub-raw > summary::after { content: ""; width: 5px; height: 5px; margin-top: -2px; border-right: 1.25px solid currentColor; border-bottom: 1.25px solid currentColor; transform: rotate(45deg); }
+.hub-raw[open] > summary::after { transform: rotate(-135deg); margin-top: 2px; }
+.hub-raw > summary:hover { color: var(--muted); }
+.hub-raw pre { margin: 4px 0 2px; padding: 8px 10px; border-radius: 8px; background: var(--code-bg); color: var(--muted); font-family: var(--mono); font-size: var(--fs-2xs); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sf-band .hub-raw { display: inline-block; margin: 0 0 0 8px; vertical-align: 1px; }
+.sf-band .hub-raw[open] { display: block; margin: 6px 0 0; }
+
+/* sub-tabs (영상 프로젝트): an underlined row in the body face; the count is a plain number in the state colour */
+.sf-tab { font-family: var(--font); font-weight: 600; letter-spacing: 0; }
+.sf-tab[aria-selected="true"] { border-bottom-color: var(--accent); }
+.sf-tab-n, .sf-tab-n.warn, .sf-tab-n.bad { padding: 0 6px; border: 0; border-radius: 6px; background: var(--hub-warn-soft); }
+.sf-tab-n.bad { background: var(--hub-bad-soft); }
+
+/* ── global top bar: state chips and the sync time ── */
+.hub-chip { height: 24px; padding: 0 8px 0 7px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: var(--fs-sm); }
+.hub-chip.warn { color: var(--fg); }
+.hub-chip.bad { color: var(--fg); }
+.hub-sum { gap: 2px; }
+.hub-sync { margin-left: 8px; color: var(--faint); }
+.hub-switch { border-color: var(--line); background: transparent; box-shadow: none; border-radius: 8px; }
+.hub-switch.hub-on { border-color: var(--line-strong); }
+.hub-switch-icon { background: transparent; color: var(--accent); }
+.hub-menu { border-color: var(--line-strong); border-radius: 12px; background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: var(--elev-3, 0 16px 40px rgba(0, 0, 0, .35)); }
+.hub-mi { border-radius: 8px; }
+.hub-mi-icon { background: transparent; }
+.hub-mi.on .hub-mi-icon, .hub-mi:hover .hub-mi-icon { background: transparent; color: var(--accent); }
+
+/* usage: one chip shape (6 px, hairline), the colour only on the word that is out */
+.usage-strip { border-radius: 8px; }
+.usage-seg { border-radius: 6px; }
+.usage-out { gap: 4px; margin-left: 6px; }
+.usage-out-pill { height: 22px; padding: 0 7px; border-radius: 6px; font-weight: 600; background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--fg); }
+.usage-out-pill small { color: var(--danger); font-weight: 600; }
+.usage-out-pill.unknown { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
+.usage-out-pill.unknown small { color: var(--warn); }
+
+/* ── rail: one icon size, one label size, the active state as a flat bar and tint ── */
+.rail { gap: 2px; width: 72px; padding: 10px 6px; }
+.rail-btn { gap: 5px; padding: 9px 2px 8px; border-radius: 8px; }
+.rail-btn.on { background: var(--accent-soft); }
+.rail-btn.on::before { left: -6px; top: 12px; bottom: 12px; width: 2px; background: var(--accent); box-shadow: none; }
+.rail-btn.on .rail-ico { color: var(--accent); }
+.rail-ico { width: 20px; height: 20px; }
+.rail-ico svg { width: 20px; height: 20px; }
+.rail-ico .hub-dot { right: -4px; top: -2px; width: 7px; height: 7px; box-shadow: 0 0 0 2px var(--sidebar); }
+.rail-btn.on .rail-ico .hub-dot { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, var(--sidebar)); }
+
+@media (max-width: 720px) {
+  .hub-page { padding: 0 16px 40px; }
+  .ph { padding: 14px 16px 12px; margin: 0 -16px; }
+}
+
+/* ── 연구소: the frame header reads like every page header; the frame below wears the hub's tokens (skinLab) ── */
+.hub-fh { gap: 10px; height: 52px; padding: 0 16px 0 20px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.hub-fh-title { font-family: var(--hub-font); font-size: var(--fs-lg); font-weight: 600; letter-spacing: 0; }
+.hub-fh-meta { flex: 1; font-family: var(--font); color: var(--faint); }
+.hub-iframe { background: var(--bg); }

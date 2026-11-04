@@ -96,7 +96,7 @@ describe('MSG hub shell', () => {
     expect(overview.querySelectorAll('.card').length).toBe(9);
     expect(overview.textContent).toContain('sub1 하트비트 정지 · 12분 전');
     expect(hubFetches()).toBe(0);
-    expect(screen.getByText('실시간 푸시')).toBeTruthy();
+    expect(screen.getByText(/푸시 · 변화 때마다/)).toBeTruthy();
     const sum = screen.getByRole('status', { name: '상태 요약' });
     expect(sum.textContent).toContain('정상 5');
     expect(sum.textContent).toContain('주의 1');
@@ -125,7 +125,7 @@ describe('MSG hub shell', () => {
     await waitFor(() => expect(hubFetches()).toBe(1));
     await screen.findAllByText('sub1 하트비트 정지 · 12분 전');
     expect(overview.querySelectorAll('.card').length).toBe(9);
-    expect(screen.getByText('15초 폴링')).toBeTruthy();
+    expect(screen.getByText(/폴링 15초/)).toBeTruthy();
     expect(sock.frames.some((f) => f.type === 'hub_watch')).toBe(false);
   });
 

@@ -2,6 +2,7 @@ import type { HubMode, HubState, HubStatus } from '../../shared/hub-types';
 import { ChevronRightIcon, HubIcon, ReloadIcon } from './HubIcons';
 import { ResearchPanel } from './research/ResearchPanel';
 import { Attention, decisionOf, headlineOf, kpisOf, Lead, StatePill } from './HubPage';
+import { isTechnical, plain } from './plain';
 import { modeDef, STATE_LABEL, stateClass, type HubModeKey } from './modes';
 import { relTime } from './time';
 import { ApprovalInbox } from './controls/Approvals';
@@ -24,16 +25,16 @@ export function HubCard({ mode, now, onOpenMode }: { mode: HubMode; now: number;
       <div className="top">
         <span className="ico"><HubIcon name={def.icon} /></span>
         <h3>{mode.name}</h3>
-        {mode.tag && <span className="hub-tag">{mode.tag}</span>}
+        {mode.tag && <span className="hub-tag" title={mode.tag}>{plain(mode.tag)}</span>}
         <StatePill state={mode.state} label={mode.stateLabel} />
       </div>
-      <p className="hl">{headlineOf(mode)}</p>
+      <p className="hl" title={headlineOf(mode)}>{plain(headlineOf(mode))}</p>
       {kpis.length > 0 && (
         <div className="ck">
-          {kpis.map((k, i) => <div key={i}><span className="l">{k.label}</span><span className={`v ${k.status ?? ''}`}>{k.value}{k.unit ? <span className="u">{k.unit}</span> : null}</span></div>)}
+          {kpis.map((k, i) => <div key={i}><span className="l">{plain(k.label) || k.label}</span><span className={`v ${k.status ?? ''}`}>{plain(k.value) || k.value}{k.unit ? <span className="u">{k.unit}</span> : null}</span></div>)}
         </div>
       )}
-      <div className={`al ${alert ? alert.level : 'next'}`} title={alert ? alert.text : decisionOf(mode)}>{alert ? alert.text : `다음 · ${decisionOf(mode)}`}</div>
+      <div className={`al ${alert ? alert.level : 'next'}`} title={alert ? alert.text : decisionOf(mode)}>{alert ? plain(alert.text) : `다음 · ${plain(decisionOf(mode))}`}</div>
       <div className="ft">
         <span>마지막 활동 {relTime(mode.lastActivity, now)}</span>
         <ModeActions mode={mode.id} place="card" onInbox={toInbox} />
@@ -56,15 +57,14 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   const sourcesOk = modes.reduce((s, m) => s + m.sources.filter((x) => x.ok && !x.off).length, 0);
   const off = modes.filter((m) => m.state === 'idle' && m.stateLabel).length;
   const headline = `장애 ${n.down} · 주의 ${n.warn} · 정상 ${n.ok}${n.idle - off ? ` · 대기 ${n.idle - off}` : ''}${off ? ` · 꺼짐 ${off}` : ''}${n.unknown ? ` · 미확인 ${n.unknown}` : ''}`;
-  const decision = first ? `${first.who} — ${first.text}${first.hint ? ` → ${first.hint}` : ''}` : '지금 결정할 것 없음';
+  const decision = first ? `${first.who} — ${first.text}${first.hint && !isTechnical(first.hint) ? ` → ${first.hint}` : ''}` : '지금 결정할 것 없음';
   return (
     <div className="hub-page" data-testid="hub-overview">
       <header className="ph">
         <span className="mode-ico"><HubIcon name="grid" size={18} /></span>
         <h1>개요</h1>
-        <span className="meta">모드 {modes.length} · 소스 {sourcesOk}/{sources}{status ? ` · ${status.host}` : ''}</span>
+        <span className="meta" title={status ? `${status.host} · 소스 ${sourcesOk}/${sources}` : undefined}>모드 {modes.length}개 · 자료 {sourcesOk}/{sources} 정상</span>
         <span className="ph-end">
-          <span className="pill">{pushOn ? '실시간 푸시' : '15초 폴링'}</span>
           <span className="pill">{ctl ? '조치는 확인 후 실행' : '읽기 전용'}</span>
           <button type="button" className="pill btn" onClick={onRefresh} disabled={loading} aria-label="지금 새로고침"><ReloadIcon /> <span className="pill-label">{loading ? '불러오는 중…' : '새로고침'}</span></button>
         </span>

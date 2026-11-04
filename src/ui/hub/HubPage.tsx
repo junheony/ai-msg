@@ -10,6 +10,7 @@ import { TradingScoreboard, TradingHome } from './TradingHome';
 import { GameStudioHome } from './gamestudio/GameStudioHome';
 import { readVideoProject, sfHeader, ShortsFactoryHome, VIDEO_PROJECTS, writeVideoProject, type VideoProject } from './ShortsFactoryHome';
 import { modeDef, STATE_LABEL, stateClass } from './modes';
+import { isTechnical, plain, plainLine } from './plain';
 import { fmtKstFull, relTime } from './time';
 import { historyStats, readHistory } from './replay/history';
 import { liveSrApi, type SrApi } from './sr/api';
@@ -42,7 +43,7 @@ export function SourceStatus({ sources, note }: { sources: SourceRow[]; note?: s
   const word = live.length === 0 ? '사용 안 함' : failed === 0 ? '모두 정상' : `${failed}개 문제`;
   return (
     <details className="hub-sources" data-testid="hub-sources">
-      <summary aria-label={`소스 상태 · ${word}`} title={word}><span className={`hub-dot ${tone}`} data-testid="hub-sources-dot" /><span>소스 상태</span></summary>
+      <summary aria-label={`자료 상태 · ${word}`} title={word}><span className={`hub-dot ${tone}`} data-testid="hub-sources-dot" /><span>자세히</span></summary>
       <div className="hub-sources-panel">
         <ul>
           {sources.map((s) => <li key={s.name} className={s.off ? 'off' : s.ok ? 'ok' : 'bad'}><span className={`hub-dot ${s.off ? '' : s.ok ? 'ok' : 'warn'}`} /><span className="nm">{s.name}</span><span className="dt">{s.detail}</span></li>)}
@@ -72,23 +73,30 @@ export function decisionOf(mode: HubMode): string {
 export function Lead({ state, headline, decision }: { state: HubState; headline: string; decision: string }) {
   return (
     <div className={`lead ${stateClass(state)}`} data-testid="hub-lead">
-      <p className="h">{headline}</p>
-      <p className="d"><span className="d-k">다음 결정</span> {decision}</p>
+      <p className="h">{plain(headline)}</p>
+      <p className="d"><span className="d-k">다음 결정</span> {isTechnical(decision) ? <>아래 주의 항목 확인 <Detail text={decision} /></> : plain(decision)}</p>
     </div>
   );
 }
 
 export function Kpi({ k }: { k: HubKpi }) {
+  const value = plain(k.value) || k.value;
+  const { hint } = plainLine('', k.hint);
   // display size fits ~9 digit-width glyphs in the narrowest tile; Hangul/CJK glyphs are ~1.8 digits wide
-  const width = Array.from(k.value).reduce((n, ch) => n + (/[\u1100-\u11ff\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(ch) ? 1.8 : 1), 0) + (k.unit?.length ?? 0) * 0.7;
+  const width = Array.from(value).reduce((n, ch) => n + (/[\u1100-\u11ff\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(ch) ? 1.8 : 1), 0) + (k.unit?.length ?? 0) * 0.7;
   const size = width > 13 ? ' xxs' : width > 11 ? ' xs' : width > 8 ? ' sm' : '';
   return (
     <div className={`kpi ${k.status ?? ''}`}>
       <span className="l" title={k.label}>{k.label}</span>
-      <span className={`v${size}`} title={`${k.value}${k.unit ?? ''}`}>{k.value}{k.unit && <span className="u">{k.unit}</span>}</span>
-      {k.hint && <span className={`h ${k.status ?? ''}`}>{k.hint}</span>}
+      <span className={`v${size}`} title={`${k.value}${k.unit ?? ''}`}>{value}{k.unit && <span className="u">{k.unit}</span>}</span>
+      {hint && <span className={`h ${k.status ?? ''}`} title={k.hint}>{hint}</span>}
     </div>
   );
+}
+
+/** The raw collector line behind a rewritten one, folded: the owner reads the sentence, the operator can still copy the unit. */
+export function Detail({ text }: { text: string }) {
+  return <details className="hub-raw"><summary>자세히</summary><pre>{text}</pre></details>;
 }
 
 /** 주의: the alerts, worst first; a one-line "none" when the mode has nothing to flag. */
@@ -96,22 +104,31 @@ export function Attention({ alerts, now, who }: { alerts: (HubAlert & { who?: st
   if (alerts.length === 0) return <div className="att empty">주의 없음</div>;
   return (
     <ul className="att" aria-label="주의">
-      {alerts.map((a, i) => (
-        <li key={i} className={a.level}>
-          <i className={`hub-dot ${a.level}`} />
-          <span className="t">
-            {who && a.who && (a.onWho ? <button type="button" className="hub-who" onClick={a.onWho}>{a.who}</button> : <b className="hub-who">{a.who}</b>)}
-            {a.text}
-            {a.hint && <span className="hint">→ {a.hint}</span>}
-          </span>
-          <span className="at">{a.at ? relTime(a.at, now) : ''}</span>
-        </li>
-      ))}
+      {alerts.map((a, i) => {
+        const p = plainLine(a.text, a.hint);
+        return (
+          <li key={i} className={a.level}>
+            <i className={`hub-dot ${a.level}`} />
+            <span className="t">
+              {who && a.who && (a.onWho ? <button type="button" className="hub-who" onClick={a.onWho}>{a.who}</button> : <b className="hub-who">{a.who}</b>)}
+              {p.text}
+              {p.hint && <span className="hint">→ {p.hint}</span>}
+              {p.detail && <Detail text={p.detail} />}
+            </span>
+            <span className="at">{a.at ? relTime(a.at, now) : ''}</span>
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
 /* ───────── drill-down sections ───────── */
+
+function ListText({ text, hint }: { text: string; hint?: string | undefined }) {
+  const p = plainLine(text, hint);
+  return <span className="t">{p.text}{p.hint && <span className="hint">{p.hint}</span>}{p.detail && <Detail text={p.detail} />}</span>;
+}
 
 /** A status word at the start of a cell colours it (\b does not end a Hangul word, so the end is spelled out). */
 const CELL_STATE: [RegExp, string][] = [[/^(?:가동|성공|정상|PASS|active|예)(?=$|[\s·(,])/, 'ok'], [/^(?:정지|대기|inactive|시작 중)(?=$|[\s·(,])/, 'warn'], [/^(?:실패|장애|failed|NO-GO|FAIL)(?=$|[\s·(,])/, 'bad']];
@@ -205,7 +222,7 @@ export function SectionView({ s, name, static: isStatic = false }: { s: HubSecti
         {s.kind === 'list' && (s.items.length === 0 ? <div className="sec-empty">항목 없음</div> : (
           <ul className="att inner">
             {s.items.map((it, i) => (
-              <li key={i} className={it.level ?? ''}><i className={`hub-dot ${it.level ?? 'none'}`} /><span className="t">{it.text}{it.hint && <span className="hint">{it.hint}</span>}</span>{it.at && <span className="at">{it.at.slice(0, 16).replace('T', ' ')}</span>}</li>
+              <li key={i} className={it.level ?? ''}><i className={`hub-dot ${it.level ?? 'none'}`} /><ListText text={it.text} hint={it.hint} />{it.at && <span className="at">{it.at.slice(0, 16).replace('T', ' ')}</span>}</li>
             ))}
           </ul>
         ))}
@@ -359,8 +376,8 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
         <span className="mode-ico"><HubIcon name={def.icon} size={18} /></span>
         <h1>{mode?.name ?? def.label}</h1>
         {mode && <StatePill state={head ? head.state : mode.state} label={head ? undefined : mode.stateLabel} />}
-        {head ? <span className="hub-tag">Shorts 공장</span> : mode?.tag && !studio && <span className="hub-tag">{mode.tag}</span>}
-        <span className="meta">{head ? '파일 갱신' : '마지막 활동'} {relTime(head ? head.lastActivity : mode?.lastActivity, now)}</span>
+        {head ? <span className="hub-tag">Shorts 공장</span> : mode?.tag && !studio && <span className="hub-tag" title={mode.tag}>{plain(mode.tag)}</span>}
+        <span className="meta">{head ? '갱신' : '마지막 활동'} {relTime(head ? head.lastActivity : mode?.lastActivity, now)}</span>
         {head && <SourceStatus sources={head.sources.map((x) => ({ name: x.name, ok: x.ok, detail: x.label }))} />}
         {!head && !studio && !yapping && mode && mode.sources.length > 0 && <SourceStatus sources={mode.sources.map((x) => ({ name: x.name, ok: x.ok, off: x.off, detail: x.off ? (x.error ?? '꺼짐') : x.ok ? (x.ms ? `${x.ms}ms` : '') : (x.error ?? '오류') }))} note={mode.sourceNote} />}
         <span className="ph-end">

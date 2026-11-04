@@ -160,13 +160,13 @@ describe('HubOverview', () => {
     expect(onOpenMode).toHaveBeenCalledWith('ops');
     fireEvent.click(screen.getByRole('button', { name: 'QUANT 열기' }));
     expect(onOpenMode).toHaveBeenCalledWith('quant');
-    expect(screen.getByText('실시간 푸시')).toBeTruthy();
+    expect(screen.getByText(/푸시 · 변화 때마다/)).toBeTruthy(); // in 서버, not the header
     expect(document.querySelector('form, input, select, textarea')).toBeNull();
   });
 
   it('says 폴링 and the stale time when there is no push and the last fetch failed', () => {
     render(<HubOverview status={STATUS} error="HTTP 503" loading={false} fetchedAt={T - 120_000} now={T} pushOn={false} onOpenMode={() => {}} onRefresh={() => {}} />);
-    expect(screen.getByText('15초 폴링')).toBeTruthy();
+    expect(screen.getByText(/폴링 15초/)).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toContain('마지막 성공 2분 전');
   });
 });

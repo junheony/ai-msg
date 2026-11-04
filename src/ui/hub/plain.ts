@@ -1,0 +1,71 @@
+/**
+ * Plain words for the hub's display layer. Collectors speak in unit names, file names, config keys and English enums
+ * (`wallet-intel.service 실패`, `status.json · history 166줄`, `(x_api.enabled=false)`); the owner reads the hub for what it
+ * means, not how it is built. `plain()` rewrites those tokens into short Korean; `isTechnical()` says when a whole line
+ * is machine output (a trace, an id list, a URL) and belongs only under 자세히. The data and the API are unchanged:
+ * callers keep the raw string and may show it folded away.
+ */
+
+const RULES: [RegExp, string][] = [
+  // systemd / launchd units → the thing they are
+  [/\b[\w@-]+(?:\.[\w-]+)*\.(?:service|timer|socket)\b/g, '자동 실행 작업'],
+  // config assignments in parentheses: (x_api.enabled=false), (exit-code)
+  [/\s*\((?:[\w.]+=[\w.]+|exit-code|exit \d+|signal|[a-z]+(?:[-_][a-z]+)+)\)/g, ''],
+  // home/relative paths and bare file names
+  [/(?:~|\.{0,2})\/[\w./-]+\.(?:env|toml|ya?ml|ini|conf)\b/g, '설정 파일'],
+  [/(?:~|\.{0,2})?(?:\/?[\w.-]+\/)+[\w.-]+\.py\b/g, '스크립트'],
+  [/\b[\w-]+\.py\b/g, '스크립트'],
+  [/\b[\w.-]+\.(?:jsonl?|log|csv|db|sqlite)\b/g, '기록 파일'],
+  [/\b[\w.-]+\.(?:wav|mp3|m4a)\b/g, '음성 파일'],
+  [/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g, '설정값'],
+  // backups and internal slugs: 'sprinkler-independent-activation', vf-alba-theater-20261104-151
+  [/\.bak-\d{6,}\b/g, ' 백업'],
+  [/'[a-z0-9]+(?:-[a-z0-9]+){2,}'/g, '해당 항목'],
+  [/\b[a-z]+(?:-[a-z0-9]+)*-\d{8}(?:-\d+)?\b/g, '해당 항목'],
+  // English enums and words the collectors pass through
+  [/\bDRY[ _]RUN\b/g, '모의 실행'],
+  [/\bstale\b/g, '오래됨'],
+  [/\binactive\b/g, '멈춤'],
+  [/\bwarn\b/g, '주의'],
+  [/\bfailed\b/g, '실패'],
+  [/\s*\((?:LOST|PASS|FAIL)\)/g, ''],
+  // tool versions: "codex-cli 0.159.2" says the tool answered; the number is for 자세히
+  [/\b[a-z][\w-]*-cli v?\d+(?:\.\d+)+\b/g, '설치됨'],
+  // a local port is not something a reader can act on
+  [/\s*:\d{4,5}\b/g, ''],
+];
+
+/** The line with its technical tokens put into words. Idempotent; a line without such tokens is returned as is. */
+export function plain(text: string): string {
+  let out = text;
+  for (const [re, to] of RULES) out = out.replace(re, to);
+  // "설정 파일 설정 파일" after two adjacent replacements, stray separators, doubled spaces
+  return out.replace(/(설정 파일|스크립트|기록 파일|자동 실행 작업)(?:\s*[·,]\s*\1)+/g, '$1').replace(/\s{2,}/g, ' ').replace(/\s+([,)])/g, '$1').replace(/^[\s·,—-]+|[\s·,—-]+$/g, '').trim();
+}
+
+const HANGUL = /[가-힯]/;
+
+/**
+ * A line that is machine output rather than a sentence: a URL, a stack/trace fragment, a list of identifiers, an English
+ * error. Hangul-bearing lines count only when they are mostly identifiers (`flash_crash, dwf_setup … 외 11`).
+ */
+export function isTechnical(text: string | undefined | null): boolean {
+  if (!text) return false;
+  const t = text.trim();
+  if (/https?:\/\//.test(t)) return true;
+  if (/\b\w+(?:\.\w+)+:\s|Error\b|Traceback|\[['"]/.test(t)) return true;
+  const ids = t.match(/\b[a-z0-9]+(?:[_-][a-z0-9]+)+\b/g) ?? [];
+  if (ids.length >= 3) return true;
+  if (!HANGUL.test(t) && /[a-z]{3,}/i.test(t) && t.split(/\s+/).length >= 4) return true;
+  return false;
+}
+
+/** For one alert/hint: what to show, and the raw text to fold under 자세히 when something was rewritten or hidden. */
+export function plainLine(text: string, hint?: string | null): { text: string; hint: string | null; detail: string | null } {
+  const shown = plain(text);
+  const techHint = isTechnical(hint);
+  const shownHint = hint && !techHint ? plain(hint) : null;
+  const changed = shown !== text || (hint ? techHint || shownHint !== hint : false);
+  const detail = changed ? [text, hint].filter(Boolean).join('\n') : null;
+  return { text: shown || text, hint: shownHint || null, detail };
+}
