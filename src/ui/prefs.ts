@@ -5,7 +5,9 @@ export type Theme = 'system' | 'light' | 'dark';
 export type FontSize = 'small' | 'normal' | 'large' | 'xlarge';
 export type ChatWidth = 'narrow' | 'wide';
 export type SendKey = 'enter' | 'mod-enter';
-export type Prefs = { theme: Theme; fontSize: FontSize; chatWidth: ChatWidth; sendKey: SendKey; /** 간결 모드: results-first chat (default on). */ conciseMode: boolean };
+/** 허브 테마 (dark-based; under the light theme every choice reads as classic): 글래스 / 아케이드 / 파스텔 / 클래식 (the pre-theme hub). */
+export type HubTheme = 'glass' | 'arcade' | 'pastel' | 'classic';
+export type Prefs = { theme: Theme; fontSize: FontSize; chatWidth: ChatWidth; sendKey: SendKey; /** 간결 모드: results-first chat (default on). */ conciseMode: boolean; hubTheme: HubTheme };
 
 /** 작게 = the pre-settings size; the default (보통) is already larger. */
 export const FONT_SCALE: Record<FontSize, number> = { small: 1, normal: 1.1, large: 1.2, xlarge: 1.35 };
@@ -14,7 +16,7 @@ export const SHORT_SCREEN_FONT_CAP = FONT_SCALE.normal;
 export function effectiveFontScale(size: FontSize, shortScreen: boolean): number {
   return shortScreen ? Math.min(FONT_SCALE[size], SHORT_SCREEN_FONT_CAP) : FONT_SCALE[size];
 }
-export const DEFAULT_PREFS: Prefs = { theme: 'system', fontSize: 'normal', chatWidth: 'narrow', sendKey: 'enter', conciseMode: true };
+export const DEFAULT_PREFS: Prefs = { theme: 'system', fontSize: 'normal', chatWidth: 'narrow', sendKey: 'enter', conciseMode: true, hubTheme: 'glass' };
 
 const ALLOWED: { [K in keyof Prefs]: readonly Prefs[K][] } = {
   theme: ['system', 'light', 'dark'],
@@ -22,6 +24,7 @@ const ALLOWED: { [K in keyof Prefs]: readonly Prefs[K][] } = {
   chatWidth: ['narrow', 'wide'],
   sendKey: ['enter', 'mod-enter'],
   conciseMode: [true, false],
+  hubTheme: ['glass', 'arcade', 'pastel', 'classic'],
 };
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
@@ -67,8 +70,20 @@ export function applyPrefs(prefs: Prefs, root: HTMLElement = document.documentEl
   if (prefs.theme === 'system') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', prefs.theme);
   root.setAttribute('data-width', prefs.chatWidth);
   root.setAttribute('data-concise', prefs.conciseMode ? 'on' : 'off');
+  root.setAttribute('data-hub-theme', effectiveHubTheme(prefs, systemLight(root)));
   root.style.setProperty('--font-scale', String(effectiveFontScale(prefs.fontSize, root.hasAttribute('data-short-screen'))));
   if (root.ownerDocument) applyThemeColor(prefs.theme, root.ownerDocument);
+}
+
+/** The hub themes are drawn on the dark palette: whenever the light theme is in effect the hub stays classic. */
+export function effectiveHubTheme(prefs: Pick<Prefs, 'theme' | 'hubTheme'>, systemIsLight: boolean): HubTheme {
+  const light = prefs.theme === 'light' || (prefs.theme === 'system' && systemIsLight);
+  return light ? 'classic' : prefs.hubTheme;
+}
+
+function systemLight(root: HTMLElement): boolean {
+  const win = root.ownerDocument?.defaultView;
+  try { return typeof win?.matchMedia === 'function' && win.matchMedia('(prefers-color-scheme: light)').matches; } catch { return false; }
 }
 
 /** The top bar's colour (--sidebar) per theme: the browser chrome / status bar matches the bar under it. */
