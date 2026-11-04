@@ -11,6 +11,7 @@ import { CtlProvider, type CtlContext } from './controls/context';
 import { RunsDrawer } from './controls/Runs';
 import { useControls } from './controls/useControls';
 import './controls/controls.css';
+import { useTableLabels } from './tableCards';
 
 /**
  * The hub's main area (the rail lives in the shell): the 개요 or one mode's page on the common template. Memoized: App
@@ -27,12 +28,14 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
   const [runsOpen, setRunsOpen] = useState(false);
   const compose = useCallback((m: string) => setComposeFor(m), []);
   const ctl = useMemo<CtlContext | null>(() => (controls ? { feed: ctlFeed, compose, ...(onOpenTerminal ? { openTerminal: onOpenTerminal } : {}) } : null), [controls, ctlFeed, compose, onOpenTerminal]);
+  // BRIEF13: every hub table carries its column names on its cells, for the one-card-per-row layout on a narrow page
+  const tables = useTableLabels();
   if (mode === 'msg') return null;
-  if (mode === 'research') return <div className="hub-main" data-mode={mode}><ResearchPage /></div>;
-  if (mode === 'lab') return <div className="hub-main" data-mode={mode}><LabEmbed /></div>;
+  if (mode === 'research') return <div className="hub-main" data-mode={mode} ref={tables}><ResearchPage /></div>;
+  if (mode === 'lab') return <div className="hub-main" data-mode={mode} ref={tables}><LabEmbed /></div>;
   return (
     <CtlProvider value={ctl}>
-      <div className="hub-main" data-mode={mode}>
+      <div className="hub-main" data-mode={mode} ref={tables}>
         {mode === 'home'
           ? <HubOverview status={feed.status} error={feed.error} loading={feed.loading} fetchedAt={feed.fetchedAt} now={now} pushOn={pushOn} onOpenMode={onChangeMode} onRefresh={feed.refresh} />
           : <HubPage key={mode} modeKey={mode} mode={feed.status?.modes.find((m) => m.id === mode)} now={now} error={feed.error} loading={feed.loading} onRefresh={feed.refresh} generatedAt={feed.status?.generated_at ?? null} />}
