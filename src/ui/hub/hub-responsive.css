@@ -102,7 +102,7 @@
    the last column (수집) is on screen, not behind a sideways scroll; the trend chart gives back some width. The other
    tabs' tables are mostly numbers and keep their one-line rows in a scroller. ── */
 @container page (min-width: 640px) and (max-width: 1099.98px) {
-  .hub-page table.sf-t[data-cards] :is(td, th) { white-space: normal; }
+  .hub-page table.sf-t[data-cards] td { white-space: normal; }
   .hub-page table.sf-t[data-cards] td :is(.sf-clip, .sf-dim, .sf-ld-reason) { white-space: normal; max-width: 24ch; }
   .hub-page table.sf-t[data-cards] td.sf-spark { width: 120px; min-width: 96px; }
   .hub-page table.sf-t[data-cards] td.sf-spark .hs-spark { max-width: 120px; }
