@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { markRailEdges } from './hub/HubRail';
-import { SHORT_SCREEN_QUERY, nextShortScreen, resetShortScreen, syncShortScreen, watchShortScreen } from './shortScreen';
+import { SHORT_SCREEN_QUERY, nextShortScreen, shortDevice, resetShortScreen, syncShortScreen, watchShortScreen } from './shortScreen';
 
 /** A window whose matchMedia evaluates SHORT_SCREEN_QUERY against its own innerWidth / innerHeight. */
 const fakeWin = (w: number, h: number) => {
@@ -31,6 +31,13 @@ const fakeWin = (w: number, h: number) => {
 afterEach(() => { resetShortScreen(); vi.unstubAllGlobals(); });
 
 describe('짧은 화면', () => {
+  it('needs a short device screen: the Duo front screen yes, a 390×844 iPhone in a Safari tab no', () => {
+    expect(shortDevice({ width: 466, height: 678 })).toBe(true);
+    expect(shortDevice({ width: 390, height: 844 })).toBe(false);
+    expect(shortDevice({ width: 844, height: 390 })).toBe(false);
+    expect(shortDevice(undefined)).toBe(true);
+  });
+
   it('needs the query to match: 382×678 yes; 390×844, landscape 678×382 and desktop no', () => {
     expect(nextShortScreen(null, 382, 678, true).short).toBe(true);
     expect(nextShortScreen(null, 390, 844, false).short).toBe(false);

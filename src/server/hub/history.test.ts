@@ -27,7 +27,7 @@ describe('foldPass', () => {
     h = foldPass(h, status([mode('ops', 'warn', [{ level: 'warn', text: '프린터 2대 멈춤 · 3일째' }])]), T0 + 5 * MIN);
     expect(h.resolved).toEqual([]);
     h = foldPass(h, status([mode('ops', 'ok')]), T0 + 25 * MIN);
-    expect(h.resolved).toEqual([{ mode: 'ops', modeName: 'OPS', text: '프린터 2대 멈춤 · 3일째', level: 'warn', since: new Date(T0).toISOString(), resolvedAt: new Date(T0 + 25 * MIN).toISOString(), tookMs: 25 * MIN }]);
+    expect(h.resolved).toEqual([{ mode: 'ops', modeName: 'OPS', text: '프린터 2대 멈춤 · 2일째', level: 'warn', since: new Date(T0).toISOString(), resolvedAt: new Date(T0 + 25 * MIN).toISOString(), tookMs: 25 * MIN }]);
     expect(alertKey('ops', '2대 · 40분')).toBe(alertKey('ops', '3대 · 5분'));
   });
 
@@ -36,6 +36,21 @@ describe('foldPass', () => {
     h = foldPass(h, status([mode('nexus', 'unknown', [{ level: 'warn', text: '수집 실패 · timeout' }])]), T0 + MIN);
     expect(h.resolved).toEqual([]);
     expect(Object.values(h.open).map((a) => a.text).sort()).toEqual(['scan stalled', '수집 실패 · timeout']);
+  });
+
+  it('a mode gone 장애 (its 주의 replaced by "응답 없음") does not resolve them either; back to ok does', () => {
+    let h = foldPass(blank(), status([mode('ops', 'warn', [{ level: 'warn', text: '토너 부족' }])]), T0);
+    h = foldPass(h, status([mode('ops', 'down', [{ level: 'bad', text: '응답 없음 · timeout' }])]), T0 + MIN);
+    expect(h.resolved).toEqual([]);
+    expect(Object.values(h.open).map((a) => a.text).sort()).toEqual(['응답 없음 · timeout', '토너 부족']);
+    h = foldPass(h, status([mode('ops', 'ok')]), T0 + 2 * MIN);
+    expect(h.resolved.map((r) => r.text).sort()).toEqual(['응답 없음 · timeout', '토너 부족']);
+  });
+
+  it('a ticking number keeps the first wording, so the record does not change every pass', () => {
+    const h1 = foldPass(blank(), status([mode('ops', 'warn', [{ level: 'warn', text: '갱신 3분 전' }])]), T0);
+    const h2 = foldPass(h1, status([mode('ops', 'warn', [{ level: 'warn', text: '갱신 4분 전' }])]), T0 + MIN);
+    expect(JSON.stringify(h2)).toBe(JSON.stringify(h1));
   });
 
   it('keeps 90 days and 20 해결, newest first', () => {
@@ -93,5 +108,15 @@ describe('createHubHistory (temp dir only)', () => {
     const fresh = await createHubHistory({ file, now: () => now }).record(status([mode('msg', 'ok')]));
     expect(fresh).toMatchObject({ streak: 1, resolved: [] });
     expect(JSON.parse(fs.readFileSync(file, 'utf8')).v).toBe(1);
+  });
+
+  it('a read error other than a missing file fails the pass and keeps the record', async () => {
+    const file = path.join(dir, 'hub-history.json');
+    fs.mkdirSync(file); // EISDIR on read
+    const rec = createHubHistory({ file, now: () => T0 });
+    await expect(rec.record(status([mode('msg', 'ok')]))).rejects.toThrow();
+    expect(fs.statSync(file).isDirectory()).toBe(true);
+    fs.rmdirSync(file);
+    await expect(rec.record(status([mode('msg', 'ok')]))).resolves.toMatchObject({ streak: 1 });
   });
 });

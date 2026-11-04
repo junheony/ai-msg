@@ -1128,9 +1128,14 @@ details[open] > summary > .tool-caret { transform: rotate(90deg); }
 .sidebar-wrap.drawer { padding-top: env(safe-area-inset-top, 0); box-sizing: border-box; background: var(--sidebar); }
 /* black-translucent (index.html): the page runs under the status bar, whose text is always white — so on a light theme
    the strip is painted dark. ("default" reserved a top band outside the page; on iPhone Duo the clock sits at the side
-   and that band stayed empty, 82px tall.) */
+   and that band stayed empty, 82px tall.)
+   A fixed copy of the strip sits above drawers, sheets and modals, which paint the inset with their own light colours. */
 :root[data-theme="light"] .app::before { background: var(--fg-strong); }
-@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .app::before { background: var(--fg-strong); } }
+:root[data-theme="light"] body::after { content: ""; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top, 0); z-index: 2000; background: var(--fg-strong); pointer-events: none; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .app::before { background: var(--fg-strong); }
+  :root:not([data-theme="dark"]) body::after { content: ""; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top, 0); z-index: 2000; background: var(--fg-strong); pointer-events: none; }
+}
 .notify { position: relative; }
 .notify-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 280px; max-width: calc(100vw - 16px); padding: 10px; display: flex; flex-direction: column; gap: 8px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow); color: var(--fg); font-size: var(--fs-sm); }
 .notify-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 6px; border-radius: var(--r-sm); text-align: left; }

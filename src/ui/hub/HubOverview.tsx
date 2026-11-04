@@ -122,7 +122,7 @@ function Resolved({ items, now }: { items: HubResolved[]; now: number }) {
   return (
     <ul className="gx-resolved" aria-label="최근 해결">
       {items.map((r) => (
-        <li key={`${r.mode}-${r.resolvedAt}`} className={r.level}>
+        <li key={`${r.mode}-${r.resolvedAt}-${r.text}`} className={r.level}>
           <span className="gx-burst" aria-hidden="true"><GameIcon name="burst" size={18} /></span>
           <span className="t"><b className="hub-who">{r.modeName}</b><s>{r.text}</s><span className="hint">해결 · {spanText(r.tookMs)} 걸림</span></span>
           <span className="gx-stamp">해결!</span>

@@ -47,7 +47,8 @@ export const alertKey = (mode: string, text: string): string => `${mode}\u0000${
 
 /**
  * One pass folded into the record (pure). The day row keeps the worst of the day; a 주의 open last pass and gone now
- * is 해결 only while its mode still reports (`unknown` = collector failed, its 주의 just went missing).
+ * is 해결 only while its mode still reports (`unknown` = collector failed; `down` replaces the mode's 주의 with its own
+ * "응답 없음", so they are not 해결 either — they stay open until the mode is back).
  */
 export function foldPass(h: HubHistoryFile, status: HubStatus, now: number): HubHistoryFile {
   const day = kstDay(now);
@@ -57,12 +58,13 @@ export function foldPass(h: HubHistoryFile, status: HubStatus, now: number): Hub
   const answering = new Set<string>();
   const nowIso = new Date(now).toISOString();
   for (const m of status.modes) {
-    if (m.state !== 'unknown') answering.add(m.id);
+    if (m.state !== 'unknown' && m.state !== 'down') answering.add(m.id);
     for (const a of m.alerts) {
       if (a.level !== 'warn' && a.level !== 'bad') continue;
       const k = alertKey(m.id, a.text);
       const prev = h.open[k];
-      openNow[k] = { mode: m.id, modeName: m.name, text: a.text, level: a.level === 'bad' || prev?.level === 'bad' ? 'bad' : 'warn', since: prev?.since ?? nowIso };
+      // The first wording is kept: a ticking "40분 전" must not rewrite the file every pass.
+      openNow[k] = { mode: m.id, modeName: m.name, text: prev?.text ?? a.text, level: a.level === 'bad' || prev?.level === 'bad' ? 'bad' : 'warn', since: prev?.since ?? nowIso };
     }
   }
   const gone: HubResolved[] = Object.entries(h.open).filter(([k, a]) => !(k in openNow) && answering.has(a.mode))
@@ -98,7 +100,9 @@ export function createHubHistory({ file, now = Date.now, seats = () => [] }: { f
   let lastErr = '';
   const load = async (): Promise<HubHistoryFile> => {
     if (state) return state;
-    const raw = await fs.readFile(file, 'utf8').catch(() => null);
+    // Only a missing file starts over; any other read error fails this pass (no `game`) and the next pass reads again,
+    // so a transient EACCES / EIO never overwrites the record with an empty one.
+    const raw = await fs.readFile(file, 'utf8').catch((err: NodeJS.ErrnoException) => { if (err.code === 'ENOENT') return null; throw err; });
     state = parseHistory(raw);
     saved = raw ?? '';
     return state;
