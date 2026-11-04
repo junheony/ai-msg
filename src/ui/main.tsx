@@ -6,6 +6,8 @@ import './hub/hub-sections.css';
 import './hub/hub-themes.css';
 // BRIEF9: the shared hub skeleton and the terminal, after every tab's own sheet so their overrides win at equal specificity.
 import './hub/hub-shell.css';
+// BRIEF13: the page as a size container (cover screen, duo, unfolded inner screen) — after the shell, before the terminal.
+import './hub/hub-responsive.css';
 import './terminal.css';
 import { applyPrefs, loadPrefs } from './prefs';
 import { pinShell, relaxViewport, watchShell } from './shellFit';

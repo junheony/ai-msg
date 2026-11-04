@@ -1,0 +1,162 @@
+/* ───────── BRIEF13: every width, Fold7 and duo included ─────────
+   The hub's rules were keyed to the window (720 / 1100), but the page's own width is what decides a layout: the same
+   840px window is a phone-wide cover screen beside a split app, an unfolded inner screen with the rail, or a 1280 window
+   at 150% zoom. So the page is a size container and the rules below read its width (content box, after the rail and the
+   page padding). Window media queries stay only for the global bar, which sits outside the page.
+     < 960  one column for the overview's paired panels; the calendar's day items wrap instead of cutting
+     < 640  tables of four or more columns become one card per row (tableCards.ts labels the cells); section notes
+            drop under their title; the score ring sits above its headline
+   Display only: nothing is removed, a value that used to be cut with "…" wraps instead. */
+
+.hub-page { container: page / inline-size; }
+
+/* ── the global bar (outside the page: the window decides) ── */
+@media (min-width: 721px) {
+  /* On a hub tab the centre slot holds only the visually hidden title, but it still reserved 220px — at 900 that pushed
+     the activity button onto a second row of its own. */
+  .app:not([data-terminal]) .topbar-head.hub-head:not(:empty) { min-width: 0; flex-basis: 0; }
+}
+@media (min-width: 721px) and (max-width: 1099.98px) {
+  .app:not([data-terminal]) .topbar { flex-wrap: nowrap; }
+  .app:not([data-terminal]) .topbar .hub-sum { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+}
+/* the usage popover hangs from the chip's right edge; on a phone or a cover screen the chip sits left of the activity
+   button, so a 340px box ran off the window's left edge. There it hangs from the bar instead, inset from both edges. */
+@media (max-width: 720px) {
+  .topbar .usage-strip-wrap { position: static; }
+  .topbar .usage-strip-pop { left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); top: calc(100% + 4px); width: auto; max-width: 480px; margin-left: auto; }
+}
+/* the sync time is the page header's 갱신 again; below 900 the state chips need its room */
+@media (max-width: 899.98px) { .app:not([data-terminal]) .hub-sync { display: none; } }
+
+/* ── section headers: the note never runs under the count ── */
+@container page (max-width: 639.98px) {
+  .hub-main .sec > summary, .hub-main .sec > .sh, .hub-main .gx-ph { flex-wrap: wrap; row-gap: 2px; padding-top: 10px; padding-bottom: 10px; }
+  .hub-main .sec > :where(summary, .sh) .n, .hub-main .gx-ph .n { order: 3; flex: 1 0 100%; white-space: normal; overflow: visible; line-height: 1.45; }
+  /* under the title, past the chevron */
+  .hub-main .sec > summary .n { padding-left: 24px; }
+}
+
+/* ── 개요: the score and its headline, the streak and the limits ── */
+@container page (max-width: 959.98px) {
+  /* side by side, the headline beside a 168px ring got a sliver and broke one syllable per line, and the shorter panel
+     left a tall empty box beside the other */
+  .hub-main .gx-top, .hub-main .gx-split { grid-template-columns: minmax(0, 1fr); }
+}
+@container page (max-width: 639.98px) {
+  .hub-main .gx-hero { flex-direction: column; align-items: stretch; gap: 16px; }
+  .hub-main .gx-score { align-self: center; width: 136px; height: 136px; }
+  .hub-main .gx-score-k { display: none; }
+}
+/* the mode cards' next step and the two numbers: each its own line, never painted over the other */
+.hub-main .gx .card .al { min-width: 0; }
+.hub-main .gx .card .ck { flex-wrap: wrap; row-gap: 8px; min-width: 0; }
+.hub-main .gx .card .ck div { max-width: 100%; }
+.hub-main .gx .card .ck .v { white-space: normal; overflow-wrap: break-word; }
+
+/* ── KPI strips ── */
+@container page (max-width: 639.98px) {
+  .hub-main .hub-page .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hub-main .hub-page .kpis > .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@container page (min-width: 640px) and (max-width: 899.98px) {
+  .hub-main .hub-page .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hub-main .hub-page .kpis:has(> .kpi:nth-child(7)):not(:has(> .kpi:nth-child(9))) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* ── NEXUS market strip: the figure stays whole ("20건" broke one glyph a line); its note drops below it ── */
+.hub-main .nx-market .nx-mk { flex-wrap: wrap; overflow-wrap: break-word; }
+.hub-main .nx-mk :is(.k, b) { white-space: nowrap; }
+
+/* ── 영상 calendar ── */
+/* the day label holds 오늘/내일 whole (a fixed 9ch cut it to "오!") */
+.hub-main .sf-cal .sf-dn { overflow: visible; }
+@media (max-width: 720px) { .hub-main .sf-cal .sf-dn { flex: 0 0 auto; min-width: 9ch; } }
+@container page (max-width: 959.98px) {
+  /* seven columns of ~100px: the time on its line, the channel under it, wrapped — not cut, not over the next day */
+  .hub-main .sf-cal .sf-it { flex-wrap: wrap; align-items: baseline; column-gap: 4px; }
+  .hub-main .sf-cal .sf-it .sf-ch { flex: 1 1 100%; white-space: normal; overflow: visible; overflow-wrap: break-word; }
+}
+@container page (max-width: 639.98px) {
+  .hub-main .sf-cal-head { display: none; }
+  .hub-main .sf-cal { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .hub-main .sf-cal .sf-day { min-height: 0; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; }
+  .hub-main .sf-cal .sf-dn { flex: 0 0 auto; min-width: 9ch; }
+  .hub-main .sf-cal .sf-dn em { margin-left: 2px; }
+  .hub-main .sf-cal .sf-day ul { flex: 1 1 auto; flex-direction: row; flex-wrap: wrap; gap: 2px 10px; }
+  .hub-main .sf-cal .sf-it .sf-ch { flex: 0 1 auto; }
+}
+/* ledger: the note and its evidence line are two blocks, so a long note wraps above the evidence instead of under it */
+.hub-main .sf-ld td.sf-ld-text > * { display: block; }
+
+/* ── key–value lists: a long name ("메이커 페이퍼 · maker_paper.json") kept the whole row and squeezed its value to one
+   glyph a line; now the value takes at least 12 characters, and below that it drops under the name ── */
+.hub-main .kv > div { flex-wrap: wrap; row-gap: 2px; padding-block: 5px; }
+.hub-main .kv > div > span { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: break-word; }
+.hub-main .kv > div > b { flex: 1 1 12ch; overflow-wrap: break-word; }
+
+/* ── wrapped table text: clamped lines left the next row's text painted over the cut ── */
+.hub-main .t td.w .wtxt { overflow-wrap: break-word; }
+
+/* ── 영상 tables at mid width (an unfolded inner screen, a tablet): the channel and ledger notes wrap at their spaces so
+   the last column (수집) is on screen, not behind a sideways scroll; the trend chart gives back some width. The other
+   tabs' tables are mostly numbers and keep their one-line rows in a scroller. ── */
+@container page (min-width: 640px) and (max-width: 1099.98px) {
+  .hub-page table.sf-t[data-cards] :is(td, th) { white-space: normal; }
+  .hub-page table.sf-t[data-cards] td :is(.sf-clip, .sf-dim, .sf-ld-reason) { white-space: normal; max-width: 24ch; }
+  .hub-page table.sf-t[data-cards] td.sf-spark { width: 120px; min-width: 96px; }
+  .hub-page table.sf-t[data-cards] td.sf-spark .hs-spark { max-width: 120px; }
+}
+
+/* ── tables → one card per row (tables of four or more columns, on a narrow page) ── */
+@container page (max-width: 639.98px) {
+  .twrap:has(> table.t[data-cards]), .tr-tw:has(> table.t[data-cards]) { overflow: visible; -webkit-mask-image: none; mask-image: none; animation: none; }
+  .hub-page table.t[data-cards] { display: block; width: 100%; min-width: 0; font-size: var(--fs-sm); }
+  .hub-page table.t[data-cards] > :is(tbody, tfoot) { display: block; }
+  /* the head stays for screen readers; each cell shows its column name instead */
+  .hub-page table.t[data-cards] > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .hub-page table.t[data-cards] tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(8.5em, 100%), 1fr)); gap: 6px 16px; padding: 12px 2px; border-bottom: 1px solid var(--line); height: auto; }
+  .hub-page table.t[data-cards] tr:last-child { border-bottom: 0; }
+  .hub-page table.t[data-cards] :is(td, th) { display: block; min-width: 0; max-width: none; width: auto; height: auto; padding: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: break-word; line-height: 1.35; background: none; }
+  .hub-page table.t[data-cards] td::before { content: attr(data-label); display: block; margin-bottom: 1px; font-family: var(--font); font-size: var(--fs-2xs); font-weight: 500; color: var(--faint); white-space: normal; }
+  .hub-page table.t[data-cards] td:is([data-label=""], :first-child)::before { display: none; }
+  /* the row's name leads the card, across it */
+  .hub-page table.t[data-cards] td:first-child { grid-column: 1 / -1; font-size: var(--fs-base); font-weight: 600; color: var(--fg-strong); }
+  /* long text, charts and whole-row notes take the full width */
+  .hub-page table.t[data-cards] td:is(.w, .sf-spark, .sf-col, .nx-wrap, .sf-ld-text, [colspan]) { grid-column: 1 / -1; }
+  /* a full-width text field reads as one line, its name first ("다음  python3 …"), so a long card stays short */
+  .hub-page table.t[data-cards] td:is(.w, .sf-col, .nx-wrap)::before { display: inline; margin: 0 8px 0 0; }
+  .hub-page table.t[data-cards] td.n { font-size: var(--fs-base); }
+  /* nothing in a card is cut: a value that ellipsised in its column wraps here */
+  .hub-page table.t[data-cards] td :is(span, a, b, small, em, strong) { white-space: normal; max-width: none; text-overflow: clip; }
+  .hub-page table.t[data-cards] td :is(.sf-clip, .sf-dim, .sf-ld-reason, .wtxt) { overflow: visible; }
+  .hub-page table.t[data-cards] td.sf-ld-title :is(a, b) { white-space: normal; overflow: visible; }
+  .hub-page table.t[data-cards] td .wtxt { display: inline; -webkit-line-clamp: unset; }
+  .hub-page table.t[data-cards] td.sf-spark .hs-spark { max-width: none; }
+  .hub-page table.t[data-cards] td.sf-latest { position: relative; padding-bottom: 8px; }
+  .hub-page table.t[data-cards] td.sf-latest .sf-bar { left: 0; bottom: 0; max-width: 100%; }
+  .hub-page table.t[data-cards] td.sf-dc { padding: 6px 8px; border-radius: 8px; }
+  .hub-page table.t[data-cards] td.sf-dc.ok { background: color-mix(in srgb, var(--hub-ok) 7%, transparent); }
+  .hub-page table.t[data-cards] td.sf-dc.warn { background: var(--hub-warn-soft); }
+  .hub-page table.t[data-cards] td.sf-dc.info { background: var(--hub-info-soft); }
+}
+
+/* ── touch: every control at least ~40px tall to a finger. Inline ones (자세히, a mode's name in an alert) grow their
+   box by padding and give it back as negative margin, so the text and its line stay where they were. ── */
+@media (pointer: coarse) {
+  .hub-main :is(.hub-raw, .sec-about, .hub-sources) > summary { padding-block: 10px; margin-block: -10px; }
+  .hub-main :is(.hub-who, .yp-heading h2 > a) { display: inline-block; padding-block: 9px; margin-block: -9px; }
+  .hub-main :is(.hs-card-links .hub-open, .nx-coins .nx-ext, .nx-tab, .sf-chip, .card .open, .pill.btn, .ctl-btn.sm, button.ctl-badge) { height: auto; min-height: 40px; }
+  .hub-main table.t[data-cards] td.sf-ld-title a { display: block; padding-block: 6px; }
+  /* a toast's close: the phone size on every touch screen, the toast no taller (the extra is given back as margin) */
+  .toast-item .icon-btn { width: 36px; height: 36px; margin-block: -5px; }
+}
+/* the terminal's session chip on an unfolded screen: the phone's taller tap area, the same look */
+@media (min-width: 721px) and (pointer: coarse) {
+  .session-chip { position: relative; height: 32px; }
+  .session-chip::after { content: ""; position: absolute; left: 0; right: 0; top: -6px; bottom: -6px; }
+}
+/* a touch screen without a keyboard: the mode menu's shortcut keys and their note are noise */
+@media (hover: none) and (pointer: coarse) {
+  .hub-menu .hub-kbd, .hub-menu .hub-menu-foot { display: none; }
+}
