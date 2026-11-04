@@ -131,3 +131,24 @@
 .hub-fh-title { font-family: var(--hub-font); font-size: var(--fs-lg); font-weight: 600; letter-spacing: 0; }
 .hub-fh-meta { flex: 1; font-family: var(--font); color: var(--faint); }
 .hub-iframe { background: var(--bg); }
+
+/* ───────── BRIEF12: one top bar on every tab ─────────
+   The tab is named once, by the mode switch (and the page's own h1); the centre title only speaks on a phone, where the
+   switch shrinks to its icon. 새 분할 opens a terminal pane, so it stays with the terminal. The usage chip is the same
+   compact chip everywhere: the tightest seat, then "확인 N" for seats that are out or logged out (the list opens on press). */
+@media (min-width: 721px) {
+  .hub-head-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+.app:not([data-terminal]) .topbar .split { display: none; }
+.usage-strip .usage-out { display: none; }
+.usage-out-count { display: inline-flex; padding-left: 9px; margin-left: 4px; border-left: 1px solid var(--line-strong); color: var(--muted); font-size: var(--fs-xs); }
+.usage-strip { background: transparent; box-shadow: none; border: 1px solid var(--line); padding: 4px 8px; min-height: 32px; border-radius: 8px; }
+@media (max-width: 720px) {
+  /* One row on a phone: switch · title · usage · activity (it used to wrap the usage and the dot onto two more rows). */
+  .app:not([data-terminal]) .topbar { flex-wrap: nowrap; column-gap: 4px; }
+  .app:not([data-terminal]) .topbar .hub-head { min-width: 0; }
+  .topbar .usage-strip { padding: 4px 6px; }
+  .topbar .usage-strip-head, .topbar .usage-summary .usage-seg-bar { display: none; }
+  .topbar .usage-out-count { padding-left: 6px; margin-left: 2px; }
+  .app[data-terminal] .topbar .usage-summary .usage-seg-who { display: none; }
+}
