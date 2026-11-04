@@ -778,3 +778,56 @@ The 개요 no longer shows the agent's job list. 실행 관리 still works, but 
 `shots-polish/after-home-no-runs.png`: 개요, desktop 1440×900, dark. Taken from the read-only preview host on port 9391 (`CTL=1 DIST=dist/ui node --import tsx scripts/qa/brief9-preview.ts`, then `scripts/qa/brief9-capture.mjs`). The synthetic runs list is served, yet nothing from it is on the page: no `~/jobs`, no runs panel. The sheet was also checked by screenshot through the real composer path, but that shot is not saved. The preview's frozen clock makes relative times read "2일 전". Port 9320 was not touched. No push, merge, deploy or restart occurred.
 
 STATUS: DONE
+
+## BRIEF11
+
+Goal: the terminal should look like the same product as 개요, NEXUS and the other tabs.
+
+### Merge
+
+At the start, `main` (hub themes, the gamified 개요 and the short-screen layout) was merged into `feat/ui-polish`. `origin/main` was already in the branch. The merge was a merge commit `a008469`, with no rebase or force. There were two conflicts:
+
+- `main.tsx`: both CSS imports are kept. The order is sections, themes, shell, terminal.
+- `HubOverview.tsx`: main's score ring, streak, limits, HP bars and 업적 are kept. So are this branch's `plain()` text, the `isTechnical` hint filter and the folded 서버 상태. 실행 관리 stays off the 개요. The duplicate open 서버 section was dropped.
+
+### What made the terminal look like a different app
+
+After the merge, every hub tab wears the glass theme: a navy ground and a violet accent. The theme's token blocks were scoped to `.app:not([data-terminal])`, so entering 터미널 swapped the whole frame to graphite and teal. That included the rail, the top bar and the sheets. Three other differences added to it:
+
+- The mode switch moved right, because a ☰ came before it only in the terminal.
+- Session avatars were messenger-style circles.
+- The composer and bubbles used a different panel language from the 개요 cards.
+
+### Changes (display only; no data, API or behaviour change)
+
+| Commit | Files | What |
+|---|---|---|
+| `641d084` | `src/ui/hub/hub-themes.css`, `src/ui/hub/hubThemes.css.test.ts`, `scripts/contrast-check.mjs` | The theme token blocks now sit on `<body>`, so the terminal and the sheets portalled to body share the hub's ground, lines and accent. Each theme gains the terminal's own surfaces: the bubble, code, the filled send button, the danger tint and the focus ring. Component rules stay hub-only. The contrast check passes for all three themes. |
+| `e920c6c` | `src/ui/App.tsx`, `src/ui/App.hub.test.tsx` | The desktop sidebar fold (☰) now follows the mode switch, so the switch sits in the same top-left spot on every tab. The test that pinned ☰ first was updated. |
+| `a69c034` | `src/ui/terminal.css` | In the themed hub: the composer and the owner's bubble use the 개요 panel style (theme surface, edge, corner, shadow). Session avatars are the mode cards' icon tiles. The current row is a glass panel edged in the accent. The pane stands on a toned-down hub aura. The brand uses the hub's heading face. Classic and light keep the flat look. No blur or animation was added, so long conversations scroll as before. |
+
+All required features are untouched: the session list (pins, date groups, search, new session), the stream and folded work, the approval, engine and model choice, the usage chip, the composer (@, /, attach, voice, send), shortcut hints, the phone tab bar, dark and light. No new technical text appears on screen.
+
+### Tests
+
+| Check | Result |
+|---|---|
+| `npm test` | 381 files / 4,845 tests passed |
+| `npm run typecheck` | Passed |
+| `npm run build` | Passed |
+| `npm run build:server` | Passed |
+| `node scripts/contrast-check.mjs` | All pairs pass (dark, light, glass, arcade, pastel) |
+
+### Screenshots
+
+Captured from the isolated read-only preview `scripts/qa/brief9-preview.ts` with `scripts/qa/brief9-capture.mjs`. The before build ran on port 9391 and the after build on port 9392, at desktop 1440×900 and mobile 390×844. Port 9320 was not touched.
+
+- Terminal desktop, dark: `shots-polish/brief11-before-msg-desktop-dark.png` → `shots-polish/brief11-after-msg-desktop-dark.png`
+- Terminal desktop, light: `shots-polish/brief11-before-msg-desktop-light.png` → `shots-polish/brief11-after-msg-desktop-light.png`
+- Terminal mobile, dark: `shots-polish/brief11-before-msg-mobile-dark.png` → `shots-polish/brief11-after-msg-mobile-dark.png`
+- NEXUS for reference: `shots-polish/brief11-before-nexus-desktop-dark.png`, `shots-polish/brief11-after-nexus-desktop-dark.png`
+- Side by side: `shots-polish/brief11-side-by-side-nexus-terminal.png`. The top row is before and the bottom row is after; each row shows NEXUS on the left and the terminal on the right.
+
+No push, merge to main, deploy or restart occurred.
+
+STATUS: DONE
