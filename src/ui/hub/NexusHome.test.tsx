@@ -32,7 +32,7 @@ function fixture(over: Partial<NexusHomeData> = {}): NexusHomeData {
     today: { real: [{ t: iso(-1_000_000), sym: 'KERNEL', route: 'kr_gap', net1k: 17.18, why: '이체 도착 후에도 순 +1.72%' }], armed_n: 0, day_start: iso(-36_000_000) },
     band: { t0: iso(-36_000_000), t1: iso(7_200_000), now: iso(0), bin_s: 600, bins: Array.from({ length: 60 }, (_, i) => ({ t: iso(-36_000_000 + 600_000 * i), max: 0.5 + (i % 4) * 0.3, sym: '0G', buy: 'bithumb', sell: 'upbit' })), bins_age_s: 54 },
     tabs: TABS,
-    summary: { listings: 1, ddari_pnl_usd: null, alerts_important: 2, system_issues: 2 },
+    summary: { listings: 1, ddari_pnl_usd: null, ddari_realized_usd: null, ddari_unrealized_usd: null, ddari_label: null, alerts_important: 2, system_issues: 2 },
     activity: [
       { ts: iso(-300_000), cat: 'ops', tone: 'bad', venue: '', coin: '', title: 'x.service 실패', summary: 'why', href: `${DASH}/sys` },
       { ts: iso(-60_000), cat: 'team', tone: 'warn', venue: 'upbit', coin: 'ONDO', title: 'ONDO team · who0', summary: '≈$19,953 · upbit · 확정', href: `${DASH}/coins/team`, confirmed: true },

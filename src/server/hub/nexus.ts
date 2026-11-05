@@ -4,9 +4,9 @@
  * The home JSON is picked field by field (bounded arrays, scrubbed strings, hrefs rewritten onto the outside
  * dashboard); the dashboard's act/yes/no/cmd knobs never leave this file.
  */
-import { execFileSync } from 'child_process';
-import { homedir } from 'os';
-import { join } from 'path';
+import { execFileSync } from 'node:child_process';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type { HubAlert, HubKpi, HubLink, HubMetricValue, HubMode, HubSection, HubSource, HubState, NexusAction, NexusBin, NexusFeedItem, NexusHome, NexusListing, NexusOp, NexusScoreRow, NexusSummary, NexusWalletRow } from '../../shared/hub-types';
 import { DEFAULT_LINKS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, STALE_LIMIT_MS, agoFrom, arr, bool, downMode, fmtClock, fmtInt, fmtKst, fmtNum, fmtUsd, isObj, kpi, latestIso, num, objs, page, probe, scrub, sec, slowCache, sortAlerts, str, toIso, type HubDeps, type SlowResult } from './shared';
 
