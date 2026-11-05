@@ -1134,3 +1134,76 @@ A text scan of every lab page at both widths found no remaining developer words.
 - The rewrites match the lab's current wording. If the lab changes a sentence, the new one shows as written until a rule is added in `labSkin.ts`.
 
 STATUS: DONE
+
+## BRIEF16
+
+The hub now has one brand across all 12 tabs and both themes. The idea comes from a chronometer. At night it is a deep pine dial with brass indices and ivory numerals. In daylight it is a sage porcelain face with the same brass. The look before was the generic AI dashboard: indigo navy, a purple brand mark, and the same rounded card everywhere. That look is gone. The hub stays read-only: no trading controls were added, and bots still show PAPER/PAPER ONLY. 지금 할 일, 승인함 and 계정 한도 are unchanged. Data, the server and features are untouched. No image or library was added: the serif is Hahmlet, which the build already shipped for 리서치.
+
+### Design system
+
+| Role | Dark (dial at night) | Light (porcelain) |
+|---|---|---|
+| Page / raised / case (top bar, rail) | `#0e1b17` / `#13221d` / `#0a1411` | `#ecf0eb` / `#e3e9e3` / `#f6f8f3` |
+| Panel | `#182a24`, lit from above (soft inset highlight, long shadow) | `#ffffff`, hairline ring and a short shadow |
+| Text / strong / muted | `#e3ece6` / `#f7f8f1` / `#a9bbb1` | `#15231d` / `#0a1712` / `#46574f` |
+| Accent (brass) | `#d9b672`; primary button brass with dark ink | `#8a6414`; primary button pine `#0f5c44` with white ink |
+| States ok / warn / danger | `#63d3a0` / `#f39c55` / `#f2756d` | `#1b7a4c` / `#a84e0a` / `#bc3a2f` |
+| Type | Titles, lead sentences, empty-state headings and the terminal greeting in Hahmlet (serif). Body in the system sans. Numbers in the condensed data face | Same |
+| Radius by role | Panels 16, rows and inputs 10, chips and buttons fully round | Same |
+| Signature | Under every page title there is a brass minute track: a short brass index followed by minute ticks, fading out to the right. It is drawn once when the page opens | Same, in darker brass |
+| Motion | The track draws itself (0.9 s). Loading notices get a slow brass sheen. Hovers fade over 120 ms. With reduced motion, the track is static, there is no sheen, and nothing transitions | Same |
+
+### What changed
+
+| Area | Change |
+|---|---|
+| Colour tokens (`styles.css`, the default `glass` hub theme in `hub-themes.css`) | The indigo palette is replaced by pine and brass in dark and sage porcelain in light. The glow and blur of the default theme are off. Arcade and pastel are still opt-in in settings and were left as they were |
+| Brand layer (new `hub/hub-brand.css`, loaded last) | Type, depth, radii, the minute track, the rail's selected state (brass tint and bar), round brass icon rings, row-separated 지금 할 일 lists instead of nested boxes, round buttons with a brass hover, display-face empty and loading states, and 야핑봇's heading and limit panel matched to the rest |
+| Brand mark, favicon and PWA icons | The MSG mark (`DeckMark`), `favicon.svg` and the PNG icons (regenerated with `scripts/gen-icons.mjs`) are brass facets on a pine tile instead of white on indigo |
+| Browser chrome | `theme-color` (index, game studio, `prefs.ts`) and the manifest colours follow the new case colour |
+| Loading notice | The two "상태를 불러오는 중…" notices carry a `hub-loading` class so that only real loading notices get the sheen |
+
+### Screens checked
+
+Every tab was shot at 1440 and 390, in dark and light, before and after. Each shot was opened and checked by eye. The only problems were in the after shots, and they were fixed before the final set: the trading title band was not anchoring the track, the terminal greeting was still in the sans face, the brand mark was still indigo, and 야핑봇's heading and panel did not match.
+
+| Tab | Dark 1440 / 390 | Light 1440 / 390 |
+|---|---|---|
+| 개요 | OK | OK |
+| 터미널 | OK. Greeting in serif, brass send button | OK. Pine send button |
+| NEXUS | OK | OK |
+| 트레이딩 | OK. PAPER ONLY kept | OK |
+| 영상 | OK | OK |
+| 게임 | OK | OK |
+| OPS | OK | OK |
+| UPDOWN | OK. PAPER kept | OK |
+| QUANT | OK | OK |
+| 야핑봇 | OK after the fix | OK after the fix |
+| 리서치 | OK. Empty state in serif with 다시 불러오기 | OK |
+| 연구소 | OK. Inherits the tokens through its skin | OK |
+
+The shots are in `shots-polish/brief16/`:
+- `before/{dark,light}/<tab>-w{1440,390}.png` and `after/…` are full-page shots.
+- `compare/<tab>-{dark,light}.png` shows the top of the 1440 view, before on the left and after on the right.
+
+All shots are 1× and 256 colours.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| `node scripts/contrast-check.mjs` | All pairs pass in dark, light and the hub themes. Light warn was moved from `#b0520c` (4.49:1) to `#a84e0a` |
+| `npx vitest run --maxWorkers=3` | 383 files / 4,877 tests passed. `DeckMark.test.tsx` and `themeColor.test.ts` were updated to the new colours |
+| `npm run typecheck` | Passed |
+| `npm run build` / `npm run build:server` | Passed |
+| Responsive sweep (`scripts/qa/brief13-responsive.mjs`, all 12 tabs, read-only preview on 9393) | 14 cases × 12 tabs × dark and light = 336 results: 360, 390, 412, 600, 720, 900, 1024, 1280, zoom 125/150/200, large text 390/720, and Fold7 cover/duo 320. 0 horizontal scroll, off-screen, split, clipped or small-target issues. Overlaps appear only at large text 390 (below) |
+
+### Remaining
+
+- Some lines in the 개요 to-do list come from the server snapshot and still use technical words ("스크립트 실행", "설정 파일", "Typecast API 키"). Changing them would change server data, which is out of scope.
+- At large text 390, the sweep reports text under the fixed bottom tab bar on 터미널, 리서치 and 연구소. The same overlaps show on the before build, so nothing new was introduced there. On 개요 one is new: the page is 117 px shorter, so a QUANT card label now sits under the bar in the captured frame. The bar is fixed and the content scrolls beneath it. This is the large-text capture artifact described in BRIEF14.
+- Session avatars in 터미널 keep the colours people chose for them.
+- The arcade and pastel hub themes keep their own look. They are opt-in. The default and the light theme carry the brand.
+- Test flakiness: two of the three full runs each had one failure, both in server timing tests (`ws.outside`, `setup/detect`). Each was a different test, and the machine load average was about 32. The failing file passed 3/3 when run alone, this branch has no server changes, and the third full run passed 4,877/4,877.
+
+STATUS: DONE

@@ -223,7 +223,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
         </span>
       </header>
       {error && <div className="hub-notice" role="alert">상태를 불러오지 못했어요{isTechnical(error) ? '' : ` · ${plain(error)}`}{status ? ` · 마지막 성공 ${relTime(fetchedAt ? new Date(fetchedAt).toISOString() : null, now)}` : ''}</div>}
-      {!status && !error && <div className="hub-notice muted">상태를 불러오는 중…</div>}
+      {!status && !error && <div className="hub-notice muted hub-loading" role="status">상태를 불러오는 중…</div>}
       {status && (
         <div className={`gx-top${side ? '' : ' solo'}`}>
           <section className="gx-panel gx-now" aria-label="지금 상태">

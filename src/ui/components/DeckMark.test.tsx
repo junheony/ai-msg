@@ -7,7 +7,7 @@ import { Login } from './Login';
 afterEach(cleanup);
 
 describe('DeckMark', () => {
-  it('is the app icon chip as SVG — a purple rounded square with the white speech-bubble cube — and no text', () => {
+  it('is the app icon chip as SVG — a pine rounded square with the brass speech-bubble cube — and no text', () => {
     const { container } = render(<DeckMark className="spark" />);
     const svg = container.querySelector('svg.deck-mark.spark');
     expect(svg).not.toBeNull();
@@ -16,9 +16,9 @@ describe('DeckMark', () => {
     expect(rect?.getAttribute('rx')).toBe('6.3');
     expect(rect?.getAttribute('fill')).toMatch(/^url\(#/);
     const stops = [...svg!.querySelectorAll('stop')].map((s) => s.getAttribute('stop-color'));
-    expect(stops).toEqual(['#6366f1', '#4338ca']);
+    expect(stops).toEqual(['#1f4a3c', '#0e2a21']);
     const fills = [...svg!.querySelectorAll('path')].map((p) => p.getAttribute('fill'));
-    expect(fills).toEqual(['#ffffff', '#e0e7ff', '#a5b4fc']);
+    expect(fills).toEqual(['#f3e2b8', '#d9b672', '#a8874a']);
     expect(container.textContent).toBe('');
   });
 

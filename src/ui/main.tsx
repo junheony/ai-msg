@@ -9,6 +9,8 @@ import './hub/hub-shell.css';
 // BRIEF13: the page as a size container (cover screen, duo, unfolded inner screen) — after the shell, before the terminal.
 import './hub/hub-responsive.css';
 import './terminal.css';
+// BRIEF16: the brand layer (type, depth, the minute track) — last, over every sheet.
+import './hub/hub-brand.css';
 import { applyPrefs, loadPrefs } from './prefs';
 import { pinShell, relaxViewport, watchShell } from './shellFit';
 import { watchShortScreen } from './shortScreen';

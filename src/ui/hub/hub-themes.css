@@ -164,22 +164,22 @@
 /* ── theme tokens (the whole app, terminal included): the only place colour values are written. Base tokens are re-declared with the hub's derived
    ones (--hub-ok …, --pill-bg) because a var() resolves where it is declared, not where it is read. ── */
 :root[data-hub-theme="glass"] body {
-  --bg: #0a1130; --bg-raised: #111a3e; --sidebar: #070c24; --panel: #161f48;
-  --hover: rgba(255, 255, 255, .06); --selected: rgba(255, 255, 255, .1); --line: rgba(255, 255, 255, .09); --line-strong: rgba(255, 255, 255, .16); --track: rgba(255, 255, 255, .1);
-  --fg: #eef1ff; --fg-strong: #ffffff; --muted: #c0c7e6; --faint: #a3abd1;
-  --accent: #8f7dff; --accent-soft: rgba(143, 125, 255, .2); --link: #7fd0ff; --ok: #4fe3c4; --warn: #f2c46d; --danger: #ff8597;
-  --pill-bg: color-mix(in srgb, var(--fg) 7%, transparent);
-  --hub-ok: var(--ok); --hub-warn: var(--warn); --hub-bad: var(--danger); --hub-info: var(--link); --hub-ok-soft: color-mix(in srgb, var(--ok) 15%, transparent); --hub-warn-soft: color-mix(in srgb, var(--warn) 15%, transparent); --hub-bad-soft: color-mix(in srgb, var(--danger) 16%, transparent); --hub-info-soft: color-mix(in srgb, var(--link) 13%, transparent);
-  --glass: rgba(255, 255, 255, .055); --glass-line: rgba(255, 255, 255, .13); --glass-hi: rgba(255, 255, 255, .24); --glass-blur: 20px; --glass-shadow: 0 30px 70px -40px rgba(0, 0, 0, .9);
-  --hub-glow: 16%; --hub-glow-2: 8%; --hub-grain: .03; --hub-head-bg: rgba(10, 17, 48, .72);
-  --gx-surface: linear-gradient(160deg, rgba(255, 255, 255, .085), rgba(255, 255, 255, .03)); --gx-edge: rgba(255, 255, 255, .13); --gx-radius: 24px; --gx-blur: 18px;
-  --gx-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), 0 30px 60px -36px rgba(0, 0, 0, .85);
-  --gx-ring-glow: rgba(79, 227, 196, .55); --gx-slot: rgba(255, 255, 255, .08);
-  --gx-xp-a: #8f7dff; --gx-xp-b: #64c6ff; --gx-medal-a: #f2c46d; --gx-medal-b: #ff8597;
-  --gx-on-fill: #060a1c; --gx-celebrate: #4fe3c4; --gx-flame: #f2c46d; --gx-tick: #ffffff;
-  --gx-lens: rgba(255, 255, 255, .05); --gx-lens-hi: rgba(255, 255, 255, .22); --gx-lens-shade: rgba(6, 10, 28, .45);
+  --bg: #0e1b17; --bg-raised: #13221d; --sidebar: #0a1411; --panel: #182a24;
+  --hover: rgba(214, 236, 224, .055); --selected: rgba(214, 236, 224, .095); --line: rgba(214, 236, 224, .08); --line-strong: rgba(214, 236, 224, .15); --track: rgba(214, 236, 224, .11);
+  --fg: #e3ece6; --fg-strong: #f7f8f1; --muted: #a9bbb1; --faint: #91a59b;
+  --accent: #d9b672; --accent-soft: rgba(217, 182, 114, .15); --link: #93c8e4; --ok: #63d3a0; --warn: #f39c55; --danger: #f2756d;
+  --pill-bg: color-mix(in srgb, var(--fg) 6%, transparent);
+  --hub-ok: var(--ok); --hub-warn: var(--warn); --hub-bad: var(--danger); --hub-info: var(--link); --hub-ok-soft: color-mix(in srgb, var(--ok) 14%, transparent); --hub-warn-soft: color-mix(in srgb, var(--warn) 14%, transparent); --hub-bad-soft: color-mix(in srgb, var(--danger) 15%, transparent); --hub-info-soft: color-mix(in srgb, var(--link) 12%, transparent);
+  --glass: rgba(214, 236, 224, .035); --glass-line: rgba(214, 236, 224, .1); --glass-hi: rgba(247, 248, 241, .07); --glass-blur: 0px; --glass-shadow: 0 24px 48px -32px rgba(0, 6, 4, .9);
+  --hub-glow: 0%; --hub-glow-2: 0%; --hub-grain: 0; --hub-head-bg: #0e1b17;
+  --gx-surface: linear-gradient(180deg, #182924, #13221d 70%); --gx-edge: rgba(214, 236, 224, .1); --gx-radius: 18px; --gx-blur: 0px;
+  --gx-shadow: inset 0 1px 0 rgba(247, 248, 241, .06), 0 1px 0 rgba(0, 0, 0, .35), 0 28px 56px -40px rgba(0, 6, 4, .95);
+  --gx-ring-glow: rgba(99, 211, 160, .35); --gx-slot: rgba(214, 236, 224, .07);
+  --gx-xp-a: #a8874a; --gx-xp-b: #d9b672; --gx-medal-a: #e8cd93; --gx-medal-b: #a8874a;
+  --gx-on-fill: #0e1b17; --gx-celebrate: #63d3a0; --gx-flame: #f39c55; --gx-tick: #f7f8f1;
+  --gx-lens: transparent; --gx-lens-hi: transparent; --gx-lens-shade: rgba(0, 6, 4, .45);
   /* the terminal's own surfaces in the theme: the owner's bubble, code, the filled send button */
-  --bubble: #1d2858; --code-bg: #0d1537; --code-fg: #cfd8ff; --btn-primary-bg: #5b48d6; --btn-primary-fg: #ffffff; --danger-soft: rgba(255, 133, 151, .14);
+  --bubble: #1d302a; --code-bg: #10201b; --code-fg: #cfe3d8; --btn-primary-bg: #d9b672; --btn-primary-fg: #17120a; --danger-soft: rgba(242, 117, 109, .14);
   --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
 }
 :root[data-hub-theme="arcade"] body {
