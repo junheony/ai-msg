@@ -315,10 +315,11 @@ const CAT_TONE: Record<string, string> = {
 };
 
 function SummaryStrip({ home }: { home: NexusHomeData }) {
-  const s = home.summary ?? { listings: null, ddari_pnl_usd: null, alerts_important: null, system_issues: null };
+  const s = home.summary ?? { listings: null, ddari_pnl_usd: null, ddari_realized_usd: null, ddari_unrealized_usd: null, ddari_label: null, alerts_important: null, system_issues: null };
+  const ddariMain = s.ddari_label || (s.ddari_pnl_usd == null ? "—" : usd(s.ddari_pnl_usd));
   const cells = [
     { k: "상장", v: s.listings == null ? "—" : `${s.listings}건`, cls: "" },
-    { k: "따리 DRY", v: s.ddari_pnl_usd == null ? "—" : usd(s.ddari_pnl_usd), cls: toneOf(s.ddari_pnl_usd) },
+    { k: "따리 DRY 실현/미실현", v: ddariMain, cls: toneOf(s.ddari_realized_usd ?? s.ddari_pnl_usd) },
     { k: "중요 알람", v: s.alerts_important == null ? "—" : `${s.alerts_important}건`, cls: (s.alerts_important ?? 0) > 0 ? " neg" : "" },
     { k: "시스템 이상", v: s.system_issues == null ? "—" : `${s.system_issues}건`, cls: (s.system_issues ?? 0) > 0 ? " neg" : "" },
   ];
