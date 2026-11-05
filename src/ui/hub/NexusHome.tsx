@@ -323,12 +323,12 @@ function SummaryStrip({ home }: { home: NexusHomeData }) {
     { k: "시스템 이상", v: s.system_issues == null ? "—" : `${s.system_issues}건`, cls: (s.system_issues ?? 0) > 0 ? " neg" : "" },
   ];
   return (
-    <Sec title="오늘 요약" testid="nx-summary" note="읽기 전용 · 대시보드 원천">
+    <Sec title="오늘 요약" testid="nx-summary" note="읽기 전용">
       <div className="nx-coins" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 8 }}>
         {cells.map((c) => (
           <div key={c.k} className="nx-kpi" style={{ padding: "8px 10px", border: "1px solid var(--line, #333)", borderRadius: 8 }}>
-            <div className="nx-dim" style={{ fontSize: 11 }}>{c.k}</div>
-            <div className={`n${c.cls}`} style={{ fontSize: 16, fontWeight: 600 }}>{c.v}</div>
+            <div className="nx-dim">{c.k}</div>
+            <div className={`nx-sum-v n${c.cls}`}>{c.v}</div>
           </div>
         ))}
       </div>
