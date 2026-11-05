@@ -174,13 +174,13 @@ function Bars({ s }: { s: Extract<HubSection, { kind: 'bars' }> }) {
 function Raw({ s, name, open, linkOnly = false }: { s: Extract<HubSection, { kind: 'raw' }>; name: string; open: boolean; linkOnly?: boolean }) {
   const [frameKey, setFrameKey] = useState(0);
   if (!s.embed || linkOnly) {
-    return <div className="raw-ext"><a className="hub-open ext big" href={s.href} target="_blank" rel="noopener noreferrer">{s.title} · 새 탭 <ExternalIcon /></a><span className="meta">{s.embed ? '같은 출처 프록시 · GET 전용 · 새 탭에서만' : '서버 밖 주소 · 여기서는 읽기만'}</span></div>;
+    return <div className="raw-ext"><a className="hub-open ext big" href={s.href} target="_blank" rel="noopener noreferrer">{s.title} · 새 탭 <ExternalIcon /></a><span className="meta">{s.embed ? '읽기 전용 · 새 탭에서 열립니다' : '서버 밖 주소 · 여기서는 읽기만'}</span></div>;
   }
   return (
     <div className="hub-frame">
       <div className="hub-fh">
         <span className="hub-fh-title">원본 · {name}</span>
-        <span className="hub-fh-meta">같은 출처 프록시 · GET 전용 · 쿠키 미전달 · 제어 숨김</span>
+        <span className="hub-fh-meta">읽기 전용 · 조작 버튼은 숨김</span>
         <button type="button" className="pill btn" onClick={() => setFrameKey((k) => k + 1)} aria-label="프레임 새로고침"><ReloadIcon /> 새로고침</button>
         <a className="pill btn" href={s.href} target="_blank" rel="noopener noreferrer">새 탭 <ExternalIcon /></a>
       </div>

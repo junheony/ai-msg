@@ -11,7 +11,7 @@
   --gx-ring-glow: transparent; --gx-slot: var(--track);
   --gx-xp-a: var(--accent); --gx-xp-b: var(--accent); --gx-medal-a: var(--hub-warn); --gx-medal-b: var(--accent);
   --gx-on-fill: var(--bg); --gx-celebrate: var(--hub-ok); --gx-flame: var(--hub-warn); --gx-tick: var(--fg-strong);
-  --gx-aura-1: transparent; --gx-aura-2: transparent; --gx-aura-3: transparent; --gx-lens: transparent; --gx-lens-hi: transparent; --gx-lens-shade: transparent; --gx-grid: transparent; }
+  --gx-lens: transparent; --gx-lens-hi: transparent; --gx-lens-shade: transparent; }
 
 /* ── layout (every theme) ── */
 .gx-panel { position: relative; min-width: 0; box-sizing: border-box; padding: 16px 2px; border-top: 1px solid var(--line-strong); }
@@ -99,7 +99,6 @@
 
 /* ── the themed look: panels, a card grid, the shell's ground ── */
 :root:not([data-hub-theme="classic"]) .app:not([data-terminal]) .gx-panel { padding: 20px 22px; border: 1px solid var(--gx-edge); border-radius: var(--gx-radius); background: var(--gx-surface); box-shadow: var(--gx-shadow); -webkit-backdrop-filter: blur(var(--gx-blur)); backdrop-filter: blur(var(--gx-blur)); }
-:root:not([data-hub-theme="classic"]) .app:not([data-terminal]) .hub-overlay { background: radial-gradient(900px 520px at 8% 0%, var(--gx-aura-1), transparent 70%), radial-gradient(760px 480px at 96% 18%, var(--gx-aura-2), transparent 70%), radial-gradient(900px 600px at 50% 110%, var(--gx-aura-3), transparent 70%), var(--bg); }
 :root:not([data-hub-theme="classic"]) .app:not([data-terminal]) .gx .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 14px; border-top: 0; }
 :root:not([data-hub-theme="classic"]) .app:not([data-terminal]) .gx .card { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "hl" "al" "ck" "ft"; align-content: start; row-gap: 10px; padding: 18px 18px 14px; border: 1px solid var(--gx-edge); border-radius: var(--gx-radius); background: var(--gx-surface); box-shadow: var(--gx-shadow); transition: transform var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
 :root:not([data-hub-theme="classic"]) .app:not([data-terminal]) .gx .card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--mode-hue) 40%, var(--gx-edge)); }
@@ -118,8 +117,7 @@
 :root[data-hub-theme="glass"] .app:not([data-terminal]) .gx-xp i { position: relative; box-shadow: 0 0 12px var(--gx-ring-glow); }
 :root[data-hub-theme="glass"] .app:not([data-terminal]) .gx-xp i::after { content: ""; position: absolute; right: -5px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: var(--gx-tick); box-shadow: 0 0 10px var(--gx-xp-b); }
 
-/* 아케이드: chunky cards on a ledge, a faint grid on the ground, square HP cells, diamond medals */
-:root[data-hub-theme="arcade"] .app:not([data-terminal]) .hub-main { background-image: linear-gradient(var(--gx-grid) 1px, transparent 1px), linear-gradient(90deg, var(--gx-grid) 1px, transparent 1px); background-size: 40px 40px; }
+/* 아케이드: chunky cards on a ledge, square HP cells, diamond medals */
 :root[data-hub-theme="arcade"] .app:not([data-terminal]) :is(.gx-panel, .gx .card) { border-width: 2px; }
 :root[data-hub-theme="arcade"] .app:not([data-terminal]) :is(.gx-ph) .sec-title { font-family: var(--hub-font); letter-spacing: .6px; text-transform: uppercase; }
 :root[data-hub-theme="arcade"] .app:not([data-terminal]) .gx-xp { height: 14px; border-radius: 4px; box-shadow: inset 0 2px 0 var(--gx-lens-shade); }
@@ -179,7 +177,6 @@
   --gx-ring-glow: rgba(79, 227, 196, .55); --gx-slot: rgba(255, 255, 255, .08);
   --gx-xp-a: #8f7dff; --gx-xp-b: #64c6ff; --gx-medal-a: #f2c46d; --gx-medal-b: #ff8597;
   --gx-on-fill: #060a1c; --gx-celebrate: #4fe3c4; --gx-flame: #f2c46d; --gx-tick: #ffffff;
-  --gx-aura-1: rgba(143, 125, 255, .3); --gx-aura-2: rgba(79, 227, 196, .16); --gx-aura-3: rgba(100, 198, 255, .14);
   --gx-lens: rgba(255, 255, 255, .05); --gx-lens-hi: rgba(255, 255, 255, .22); --gx-lens-shade: rgba(6, 10, 28, .45);
   /* the terminal's own surfaces in the theme: the owner's bubble, code, the filled send button */
   --bubble: #1d2858; --code-bg: #0d1537; --code-fg: #cfd8ff; --btn-primary-bg: #5b48d6; --btn-primary-fg: #ffffff; --danger-soft: rgba(255, 133, 151, .14);
@@ -199,8 +196,7 @@
   --gx-ring-glow: rgba(92, 232, 182, .5); --gx-slot: #120d28;
   --gx-xp-a: #a897ff; --gx-xp-b: #d38cff; --gx-medal-a: #ffc25c; --gx-medal-b: #ff7f6e;
   --gx-on-fill: #17112f; --gx-celebrate: #5ce8b6; --gx-flame: #ffa94d; --gx-tick: #ffffff;
-  --gx-aura-1: rgba(168, 151, 255, .26); --gx-aura-2: rgba(255, 127, 110, .12); --gx-aura-3: rgba(92, 232, 182, .1);
-  --gx-lens: transparent; --gx-lens-hi: transparent; --gx-lens-shade: rgba(0, 0, 0, .3); --gx-grid: rgba(168, 151, 255, .05);
+  --gx-lens: transparent; --gx-lens-hi: transparent; --gx-lens-shade: rgba(0, 0, 0, .3);
   --bubble: #2d2360; --code-bg: #1c1540; --code-fg: #e6dfff; --btn-primary-bg: #6a52dc; --btn-primary-fg: #ffffff; --danger-soft: rgba(255, 138, 122, .15);
   --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
 }
@@ -218,8 +214,7 @@
   --gx-ring-glow: rgba(166, 227, 200, .3); --gx-slot: #2f2622;
   --gx-xp-a: #ffc0a3; --gx-xp-b: #ffe08f; --gx-medal-a: #ffe08f; --gx-medal-b: #ffc0a3;
   --gx-on-fill: #2a1f1b; --gx-celebrate: #a6e3c8; --gx-flame: #ffc0a3; --gx-tick: #fffaf5;
-  --gx-aura-1: rgba(255, 192, 163, .12); --gx-aura-2: rgba(203, 185, 255, .1); --gx-aura-3: rgba(166, 227, 200, .08);
-  --gx-lens: #3a2f2a; --gx-lens-hi: transparent; --gx-lens-shade: rgba(20, 12, 9, .3); --gx-grid: transparent;
+  --gx-lens: #3a2f2a; --gx-lens-hi: transparent; --gx-lens-shade: rgba(20, 12, 9, .3);
   --bubble: #47392f; --code-bg: #312723; --code-fg: #f3e3d6; --btn-primary-bg: #cbb9ff; --btn-primary-fg: #2a1f1b; --danger-soft: rgba(255, 163, 174, .15);
   --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
 }

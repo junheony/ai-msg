@@ -77,7 +77,7 @@
 /* ───────── BRIEF11: the terminal wears the hub ─────────
    The theme tokens sit on <body> (hub-themes.css), so the terminal already shares the hub's ground, lines, accent and
    filled button. The rules below lend it the hub's shapes for its own parts: the brand in the hub's heading face, a
-   session's avatar as a mode card's icon tile, the pane on the hub's aura, the composer and the owner's words on the
+   session's avatar as a mode card's icon tile, the pane on the hub's flat ground, the composer and the owner's words on the
    개요's panels. Classic (and the light theme, which always reads as classic) keeps the board look above: flat
    surfaces, hairlines, no aura. Nothing here blurs or animates, so a long conversation scrolls as before. */
 
@@ -92,10 +92,8 @@
   color: var(--fg-strong); box-shadow: inset 0 1px 0 var(--glass-hi);
 }
 
-/* the pane stands on the hub's aura, toned down because no panels cover it; the bottom glow is left out, the composer's fade covers it */
-:root:not([data-hub-theme="classic"]) .app[data-terminal] .pane {
-  background: radial-gradient(900px 520px at 8% 0%, color-mix(in srgb, var(--gx-aura-1) 55%, transparent), transparent 70%), radial-gradient(760px 480px at 96% 18%, color-mix(in srgb, var(--gx-aura-2) 70%, transparent), transparent 70%), var(--bg);
-}
+/* the pane stands on the hub's ground: one flat --bg on every tab, the terminal included (BRIEF15) */
+.app[data-terminal] .pane { background: var(--bg); }
 
 /* the session list: rows sit on the hub's glass; the current one is a panel edged in the accent */
 :root:not([data-hub-theme="classic"]) .app[data-terminal] .sidebar li.session-item.active { background: var(--glass); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, var(--glass-line)), inset 3px 0 0 var(--accent); }

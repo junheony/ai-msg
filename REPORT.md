@@ -1068,3 +1068,69 @@ Shots: `shots-polish/brief14/home-<case>.png` (1×, 256 colours).
 - 다음 결정 in the lead repeats the top 할 일 row on purpose: it is the same lead every tab has.
 
 STATUS: DONE
+
+## BRIEF15
+
+연구소 now looks like the same product as the other tabs. Every tab stands on one flat background under one title band, and the lab no longer shows developer wording. The hub stays read-only: there are no trading controls, and the lab's title carries **PAPER ONLY**. Data connections, the server and the lab's own pages are unchanged. Only how the frame looks and the words it shows were changed.
+
+### What changed
+
+| Area | Change |
+|---|---|
+| Background, every tab | The purple glow (aura) and the grid behind the page are gone (`hub-themes.css`). Every tab, 터미널 included (`terminal.css`), stands on the theme's flat `--bg` |
+| Title band, every tab | `.ph` has one spacing everywhere: 20/16px, or 14/12px at ≤720px. It starts and ends with the page's content column. The extra line between the tab row and the first section is gone (`hub-shell.css`) |
+| Phone headers (영상, 게임) | The action buttons drop to one row of their own below the title instead of scattering (`.ph-end:has(.ctl-mode-acts)`) |
+| 연구소 header | The hub's own title band (`LabEmbed.tsx`): the mode icon, **연구소**, a PAPER ONLY tag, the line "크바연 · 모의 거래 기록 · 검증 · 관측", then 읽기 전용, 새로고침 and 새 창에서 열기. The lab's own brand bar and duplicate "연구소" heading are hidden |
+| 연구소 inside the frame (`labSkin.ts`) | The lab's colours come from the hub's theme tokens, its text from the hub's font, and its content sits in the hub's 1176px column with the hub's gutters (32px, or 16px on a phone). Inner tabs are underline tabs like the hub's. The chip row is a quiet one-line row that scrolls on a phone. KPIs are the hub's joined tiles. Panels, tables, chips, buttons and inputs use the hub's 12/8/6px corners and its table heads. The 타점 page's hard-coded dark palette now follows the theme |
+| 연구소 wording | Developer words are rewritten in place, as plain Korean with the same facts. This covers file names (ledger.jsonl, REPORT.md), API paths, localStorage, strategy ids (`kpb_…` → "KPB 피벗 돌파 · 1h"), sha256, Merkle, OTS, `head <hash>`, "호스트 이전", "응답 200", "PAPER ONLY / research", "GET 전용" and "쿠키 미전달". The rewrite also runs on pages that render later, via a MutationObserver. The "터미널에서 검사" panel (shell commands) is hidden; the same check is on the 검증 page. Hashes and numbers stay |
+| Raw-frame tabs (HubPage) | The meta text reads "읽기 전용 · 새 탭에서 열립니다" and "읽기 전용 · 조작 버튼은 숨김" |
+
+### Screenshots, desktop 1440 and phone 390 (dark theme)
+
+Shots are in `shots-polish/brief15/<tab>-w1440.png` and `-w390.png`; the "before" set is in `shots-polish/brief15-before/`. All are 1×, 256 colours. Each was opened and checked by eye.
+
+| Tab | 1440 | 390 | Fixed after looking |
+|---|---|---|---|
+| 개요 | OK: flat background, title band in the column | OK | Glow removed |
+| 터미널 | OK: the pane on the same `--bg` | OK | The pane had its own background; now the same as every tab |
+| NEXUS | OK | OK | — |
+| 트레이딩 | OK: read-only, no control buttons | OK | — |
+| 영상 | OK | OK | Header buttons scattered on a phone; now one row below the title |
+| 게임 | OK | OK | Same as 영상 |
+| OPS | OK | OK | — |
+| UPDOWN | OK | OK | — |
+| QUANT | OK | OK | — |
+| 야핑봇 | OK: PAPER ONLY shown | OK | — |
+| 리서치 | OK | OK | — |
+| 연구소 (상황판) | OK: hub title band, underline tabs, joined KPIs | OK | Header buttons wrapped on a phone; the 크바연 tag moved into the meta line |
+| 연구소 · 차트 | OK | OK | — |
+| 연구소 · 타점 | OK | OK | Hard-coded dark palette now follows the theme |
+| 연구소 · 기록(원장) | OK: no file names, hashes wrap only in their own cell | OK | Migration line, `(seq N)` and `head` rewritten; a too-wide hash rule narrowed to `dd.hash` |
+| 연구소 · 실시간 | OK | OK | — |
+| 연구소 · 검증 | OK: no commands | OK | "터미널에서 검사" hidden; `head <hash>` lines in the text block rewritten |
+| 연구소 · OI | OK | OK | "응답 200", "상태 ok", English tips rewritten |
+| 연구소 · 코치 | OK | OK | Korean had been set in the mono face; now the hub font |
+| 연구소 · 포지션 | OK | OK | Strategy ids rewritten |
+
+A text scan of every lab page at both widths found no remaining developer words.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| `npx vitest run --maxWorkers=4` | 383 files / 4,876 tests passed. New: `labSkin.test.ts` (39 cases), covering each rewrite rule, that a second pass changes nothing, that no developer word is left, tokens and the style injected once, tooltips, the hidden heading and panel, and later-rendered text being rewritten |
+| `npm run typecheck` | Passed |
+| `npm run build` / `npm run build:server` | Passed |
+| Responsive sweep (`scripts/qa/brief13-responsive.mjs`, all 12 tabs, read-only preview on 9393) | 14 cases × 12 tabs = 168 results: 360, 390, 412, 600, 720, 900, 1024, 1280, zoom 125/150/200, large text 390/720, and Fold7 cover/duo 320. 0 horizontal scroll, off-screen, split, clipped or small-target issues. One overlap on 개요 at large text 390 (below) |
+| Extra lab widths | Duo 320, 720 and 1024 checked by eye: tabs scroll, KPIs wrap, tables become cards on a phone |
+
+### Remaining
+
+- The overlap on 개요 at large text 390 is the sweep artifact described in BRIEF14: the grown window triggers Chromium's text autosizing. At the real size nothing is hidden.
+- The lab's offline sentence comes from the server (`LAB_OFFLINE_TEXT`) and was left alone because server behaviour is out of scope. The hub shows its own plain sentence and 다시 시도 when the lab is off.
+- In the light theme, the 타점 chart's canvas still draws its own colours. The page around it follows the theme.
+- The "Choose File" label on the lab's file input is drawn by the browser, not by the page.
+- One of six full test runs had one failure that did not repeat; the other five passed 4,876/4,876.
+- The rewrites match the lab's current wording. If the lab changes a sentence, the new one shows as written until a rule is added in `labSkin.ts`.
+
+STATUS: DONE

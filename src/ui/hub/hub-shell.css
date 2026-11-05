@@ -179,3 +179,20 @@
 @media (max-width: 720px) {
   .rail-btn { flex-basis: max(58px, calc((100vw - 8px) / 5.5)); }
 }
+
+/* ───────── BRIEF15: one ground, one title band ─────────
+   The title band used to bleed 32 px past the page on each side, so its rule ran wider than every panel under it and the
+   title read as a strip floating over the page. Now it sits in the page's own column at every width: the rule starts and
+   ends with the panels, on the same flat --bg as the page (no glow, no blur). A tab row under the title (영상) carries the
+   page's second rule, so the first section under it drops its own. 연구소 uses the same band (lab.css). */
+.ph { margin: 0; padding: 20px 0 16px; }
+.hub-page > .sf-tabs + .sec { border-top: 0; }
+@media (max-width: 720px) {
+  .ph { margin: 0; padding: 14px 0 12px; }
+}
+@media (max-width: 720px) {
+  /* a page's own actions (승인 · 터미널 · 다음 작업) take one row of their own, left-aligned under the meta line, with
+     새로고침 at its end; a band with only icon buttons keeps them on the title row */
+  .ph-end:has(.ctl-mode-acts) { order: 3; flex: 1 0 100%; margin-left: 0; }
+  .ph-end:has(.ctl-mode-acts) > .pill.btn { margin-left: auto; }
+}

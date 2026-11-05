@@ -1,6 +1,8 @@
 /** 연구소: the lab gateway's own pages in a frame, through the same-origin `/lab` relay; a sentence instead of an empty frame when it is down. */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ExternalIcon, ReloadIcon } from '../HubIcons';
+import { ExternalIcon, HubIcon, ReloadIcon } from '../HubIcons';
+import { modeDef } from '../modes';
+import { plainLabWords, skinLab } from './labSkin';
 import './lab.css';
 
 export type LabProbe = 'ok' | 'offline' | 'login';
@@ -25,6 +27,7 @@ export function LabEmbed({ probe = probeLab }: { probe?: () => Promise<LabProbe>
   // Where the frame is now: the new-window link follows it, and a reload or coming back from an outage returns to it.
   const [path, setPath] = useState(LAB_EMBED_HOME);
   const [frameKey, setFrameKey] = useState(0);
+  const def = modeDef('lab');
 
   const check = useCallback(async () => {
     const next = await probe();
@@ -43,59 +46,57 @@ export function LabEmbed({ probe = probeLab }: { probe?: () => Promise<LabProbe>
     return () => { alive = false; clearTimeout(timer); };
   }, [check]);
 
-  if (state !== 'ok') {
-    const text = state === 'checking' ? '연구소 서버 연결 확인 중…' : state === 'login' ? '로그인이 필요합니다 — 다시 로그인한 뒤 시도하세요' : '연구소 서버에 연결할 수 없습니다 — 잠시 뒤 다시 시도하세요';
-    return (
-      <div className="lab-embed-off" data-testid="lab-embed-off" role={state === 'checking' ? 'status' : 'alert'}>
-        <p>{text}</p>
-        {state !== 'checking' && <button type="button" className="pill btn" onClick={() => { setState('checking'); void check(); }}><ReloadIcon /> 다시 시도</button>}
-      </div>
-    );
-  }
+  const ok = state === 'ok';
+  const text = state === 'checking' ? '연구소 서버 연결 확인 중…' : state === 'login' ? '로그인이 필요합니다 — 다시 로그인한 뒤 시도하세요' : '연구소 서버에 연결할 수 없습니다 — 잠시 뒤 다시 시도하세요';
   return (
-    <div className="lab-embed" data-testid="lab-embed">
-      <div className="hub-fh">
-        <span className="hub-fh-title">크바연 연구소</span>
-        <span className="hub-fh-meta" title="같은 출처 중계 · GET 전용 · 쿠키 미전달">읽기 전용</span>
-        <button type="button" className="pill btn" onClick={() => setFrameKey((k) => k + 1)} aria-label="프레임 새로고침"><ReloadIcon /> 새로고침</button>
-        <a className="pill btn" href={path} target="_blank" rel="noopener noreferrer">새 창에서 열기 <ExternalIcon /></a>
+    <div className="lab-embed" data-testid={ok ? 'lab-embed' : undefined}>
+      {/* the hub's title band, in the hub page's column: the frame's own tab row and figures start under it */}
+      <div className="hub-page lab-embed-head" data-mode="lab">
+        <header className="ph">
+          <span className="mode-ico"><HubIcon name={def.icon} size={18} /></span>
+          <h1>{def.label}</h1>
+          <span className="hub-tag lab-embed-paper" title="실제 주문은 나가지 않습니다. 모의 거래 기록만 다룹니다.">PAPER ONLY</span>
+          <span className="meta">크바연 · 모의 거래 기록 · 검증 · 관측</span>
+          <span className="ph-end">
+            <span className="pill">읽기 전용</span>
+            {ok && <button type="button" className="pill btn" onClick={() => setFrameKey((k) => k + 1)} aria-label="새로고침"><ReloadIcon /> <span className="pill-label">새로고침</span></button>}
+            <a className="pill btn" href={path} target="_blank" rel="noopener noreferrer" aria-label="새 창에서 열기"><span className="pill-label">새 창에서 열기</span> <ExternalIcon /></a>
+          </span>
+        </header>
       </div>
-      <LabFrame key={frameKey} start={path} onNavigate={setPath} />
+      {ok
+        ? <LabFrame key={frameKey} start={path} onNavigate={setPath} />
+        : (
+          <div className="lab-embed-off" data-testid="lab-embed-off" role={state === 'checking' ? 'status' : 'alert'}>
+            <p>{text}</p>
+            {state !== 'checking' && <button type="button" className="pill btn" onClick={() => { setState('checking'); void check(); }}><ReloadIcon /> 다시 시도</button>}
+          </div>
+        )}
     </div>
   );
-}
-
-/** The gateway's tokens (tokens.css) the hub has its own value for; everything else on its pages follows from these. */
-const LAB_TOKENS: [string, string][] = [
-  ['--bg-0', '--bg'], ['--bg-1', '--bg-raised'], ['--bg-2', '--panel'], ['--bg-3', '--bubble'],
-  ['--line', '--line'], ['--line-2', '--line-strong'], ['--tx-1', '--fg'], ['--tx-2', '--muted'], ['--tx-3', '--faint'],
-  ['--acc', '--accent'], ['--acc-w', '--accent-soft'], ['--font', '--font'],
-];
-const LAB_SKIN_ID = 'msg-hub-skin';
-
-/**
- * Display only: the frame is same-origin, so its pages are put in the hub's colours and type by one style element of
- * custom properties (its own name, already the frame header's title, is hidden to avoid a second header). Nothing is
- * requested and nothing on the gateway changes; a reload of the frame brings the current theme.
- */
-export function skinLab(doc: Document | null | undefined, from: Element = document.documentElement): void {
-  if (!doc?.head || doc.getElementById(LAB_SKIN_ID)) return;
-  const css = getComputedStyle(from);
-  const vars = LAB_TOKENS.map(([lab, hub]) => [lab, css.getPropertyValue(hub).trim()] as const).filter(([, v]) => v);
-  if (!vars.length) return;
-  const light = (from.getAttribute('data-theme') ?? (matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark')) === 'light';
-  const style = doc.createElement('style');
-  style.id = LAB_SKIN_ID;
-  style.textContent = `:root{color-scheme:${light ? 'light' : 'dark'};${vars.map(([k, v]) => `${k}:${v}`).join(';')};--acc-ink:${light ? '#fff' : css.getPropertyValue('--bg').trim()};--r-1:4px;--r-2:6px;--r-3:8px}body{background:var(--bg-0)}.top .brand{display:none}`;
-  doc.head.appendChild(style);
 }
 
 /** `src` is fixed for the frame's life: feeding the followed location back into it would load every inner page twice. */
 function LabFrame({ start, onNavigate }: { start: string; onNavigate: (path: string) => void }) {
   const [src] = useState(start);
   const frame = useRef<HTMLIFrameElement>(null);
+  const unplain = useRef<() => void>(() => {});
+  useEffect(() => () => unplain.current(), []);
+  // the frame's gutter follows the hub page's (32 px, 16 px on a phone), which is set by the window, not the frame
+  useEffect(() => {
+    const mq = window.matchMedia?.('(max-width: 720px)');
+    if (!mq) return;
+    const on = () => { try { frame.current?.contentDocument?.documentElement.style.setProperty('--gut', mq.matches ? '16px' : '32px'); } catch { /* not readable */ } };
+    mq.addEventListener?.('change', on);
+    return () => mq.removeEventListener?.('change', on);
+  }, []);
   const onLoad = () => {
-    try { skinLab(frame.current?.contentDocument); } catch { /* not readable: the gateway keeps its own look */ }
+    unplain.current();
+    try {
+      const doc = frame.current?.contentDocument;
+      skinLab(doc);
+      if (doc) unplain.current = plainLabWords(doc);
+    } catch { /* not readable: the gateway keeps its own look */ }
     try {
       const at = frame.current?.contentWindow?.location;
       if (at && (at.pathname === LAB_EMBED_HOME || at.pathname.startsWith(`${LAB_EMBED_HOME}/`))) onNavigate(at.pathname + at.search);
