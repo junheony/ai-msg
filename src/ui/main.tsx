@@ -11,8 +11,10 @@ import './hub/hub-shell.css';
 // BRIEF13: the page as a size container (cover screen, duo, unfolded inner screen) — after the shell, before the terminal.
 import './hub/hub-responsive.css';
 import './terminal.css';
-// BRIEF16/18: the brand layer (type, depth, the title scale) — last, over every sheet.
+// BRIEF16/18: the brand layer (type, depth); BRIEF19: the shared frame and the 개요 briefing — last, over every sheet.
 import './hub/hub-brand.css';
+import './hub/hub-nav.css';
+import './hub/overview.css';
 import { applyPrefs, loadPrefs } from './prefs';
 import { pinShell, relaxViewport, watchShell } from './shellFit';
 import { watchShortScreen } from './shortScreen';

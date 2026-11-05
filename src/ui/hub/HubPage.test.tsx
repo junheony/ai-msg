@@ -140,26 +140,30 @@ describe('HubPage template', () => {
 });
 
 describe('HubOverview', () => {
-  it('counts the states, names the first 장애 as the decision, and lists what to do with a way to each mode', () => {
+  it('says the worst first in one sentence, counts the states, and lists what to do with a way to each mode', () => {
     const onOpenMode = vi.fn();
     render(<HubOverview status={STATUS} error={null} loading={false} fetchedAt={T} now={T} pushOn onOpenMode={onOpenMode} onRefresh={() => {}} />);
     const lead = screen.getByTestId('hub-lead');
     expect(lead.className).toContain('bad');
-    expect(lead.textContent).toContain('장애 1 · 주의 1 · 정상 5 · 대기 1 · 미확인 1');
-    // the hint names a service ("nexus 서비스 확인"): the owner gets the fact and a way in, not the unit
-    expect(lead.textContent).toContain('NEXUS — 연결 실패');
-    expect(lead.textContent).not.toContain('서비스');
-    const cards = screen.getByTestId('hub-overview').querySelectorAll('.card');
-    expect(cards.length).toBe(9);
-    expect(cards[1]!.className).toContain('bad');
-    expect(cards[5]!.className).toContain('warn');
-    expect(cards[5]!.textContent).toContain('프린터 4대 중 3대 가동');
-    expect(cards[6]!.textContent).toContain('다음 · 조치 없음');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('장애 1곳을 먼저 봐야 해요');
+    expect(lead.textContent).toContain('장애 1, 주의 1, 정상 5, 대기 1, 미확인 1');
     const todo = screen.getByRole('list', { name: '할 일' });
     const rows = todo.querySelectorAll('li');
     expect(rows.length).toBe(2);
     expect(rows[0]!.className).toBe('bad');
+    // the hint names a service ("nexus 서비스 확인"): the owner gets the fact and a way in, not the unit
+    expect(rows[0]!.textContent).toContain('NEXUS');
+    expect(rows[0]!.textContent).toContain('연결 실패');
+    expect(todo.textContent).not.toContain('서비스');
     expect(rows[1]!.textContent).toContain('sub1 전원·네트워크 확인');
+    // every mode as one row; only a troubled row carries its next step, a healthy one reads its headline
+    const cards = screen.getByTestId('hub-overview').querySelectorAll('.ov-row');
+    expect(cards.length).toBe(9);
+    expect(cards[1]!.className).toContain('bad');
+    expect(cards[5]!.className).toContain('warn');
+    expect(cards[5]!.textContent).toContain('sub1 전원·네트워크 확인');
+    expect(cards[5]!.querySelector('.ov-row-line')!.getAttribute('title')).toContain('프린터 4대 중 3대 가동');
+    expect(cards[6]!.querySelector('.hint')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'OPS · 펍덱 보기' }));
     expect(onOpenMode).toHaveBeenCalledWith('ops');
     fireEvent.click(screen.getByRole('button', { name: 'QUANT 열기' }));

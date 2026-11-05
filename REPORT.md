@@ -1362,3 +1362,126 @@ All after shots were opened and checked by eye. One problem was found and fixed.
 - Waiting for the owner's OK on the shots.
 
 STATUS: DONE
+
+## BRIEF19: a structure and priority redesign, based on references actually opened
+
+The owner's feedback was that BRIEF16 and BRIEF18 still looked like the previous version, so a paint-only change fails. This pass changes the layout, the hierarchy and the order of information. Colour is mostly kept: graphite with cobalt.
+
+**References:** 12 pages were actually opened, with URLs, times, observations and how each was applied in `REFERENCE_NOTES.md`. Evidence is in `shots-polish/brief19/references/`. The key pattern came from The Seeker r/13285: one sentence, a thin figure strip, then a "Needs you" list where only the first item is open.
+
+### What changed in structure
+
+**개요, before:**
+- title band
+- 지금 상태 panel (lead and 8 할 일 rows)
+- 추천 다음 작업 as a grid of cards in two lanes
+- 승인함
+- 9 identical mode cards
+- 업적
+
+**개요, after:**
+1. **One sentence as the h1**, the only display-size type on the page. Priority order:
+   - 장애 → "장애 N곳을 먼저 봐야 해요"
+   - 결정 대기 → "결정할 일 N건이 기다려요"
+   - 주의 → "급한 장애는 없고, N곳에 주의가 있어요"
+   - otherwise → "모두 제자리에서 돌고 있어요"
+
+   Under it is one line of counts. Above it is a dateline (KST), what the page may do, and 새로고침.
+2. **A figure band:** one bordered strip with hairline dividers, not cards. It holds:
+   - 결정 대기, which is itself the way to the 승인함
+   - 모드 (n/9 정상 plus one tick per mode, in rail order)
+   - 자료
+   - 계정 한도 (the highest weekly %)
+   - 무장애 연속, when there is history
+3. **먼저 볼 것:** the four most urgent items as ruled lines, each with one way in. The rest are reached through "나머지 N건은 모드별 상태에 있어요".
+4. **The work area, in two columns** (one column below a 980px page width):
+   - Left: **추천 다음 작업 as one numbered priority queue**, 승인 필요 first, then 바로 진행. Numbering runs across both lanes, because it is a real order. Only item 1 is open (근거, 결정하면/진행하면, 보류 / 진행). The others are one line each (number, who, what, first piece of evidence, lane chip) and open in place with `aria-expanded`. 보류 N건 and 직접 입력 stay folded at the end.
+   - Right: the 승인함, 계정 한도 and 최근 해결.
+5. **모드별 상태:** the 9 cards became 9 ruled rows (name, state, the line, two figures, last activity, actions, 열기).
+   - Healthy rows are ink only: a grey state chip and the headline.
+   - A troubled row gets an amber or red edge plus its next step in plain words.
+   - Below about 980px each row folds to name and 열기 / line / figures and state / action chip.
+6. 업적, 리서치 and the folded 서버 상태 come last, unchanged.
+
+**Every tab (the shared frame):**
+- At **1280px and wider** the 72px icon rail becomes a **212px labelled sidebar** with three groups: 작업 공간, 운영과 제작, 읽을거리. Order is still the ⌘n order, so each group is a contiguous run.
+- From 721 to 1279px it stays the icon rail; on a phone it stays the bottom bar.
+- On mode pages the h1 drops to label size (22px), and the mode's own sentence (the Lead) becomes the display line, mirroring the 개요.
+  - The left accent bar is gone; a state dot leads the sentence instead.
+  - A long collector line (over 56 characters) is set at reading size, not headline size.
+- The BRIEF16/18 tick-scale title band (`.ph::after`) is removed.
+
+**BRIEF17 behaviour kept:**
+- 승인 필요 / 바로 진행 lanes, keeping `rec-lane-ask` / `rec-lane-go`
+- 근거 lists
+- 진행: a `go` item starts at once; an `ask` item only scrolls to the slip, whose confirm is still ahead
+- 보류, kept in localStorage keyed by evidence, with 다시 꺼내기
+- the 직접 입력 fold
+- the report viewer and the engine-limit block
+
+Nothing new can start anything. There are no trading control buttons, and Trading and QUANT stay out of the queue.
+
+### Design plan (frontend-design, two passes)
+
+The `frontend-design` skill was loaded (`/home/max/.claude-c/skills/frontend-design`).
+
+- **Colour (kept from BRIEF18):** graphite `#121317` / ink `#fafafb` / muted `#a7abb5` / cobalt `#5b8cff`, with amber `#f2a93b` and red `#ff6b5e`. Light is porcelain, ink `#0a0b0f` and cobalt `#2353e6`. New rule: cobalt only for pressable things and where you are; 정상 is grey ink. No green anywhere: the capture script's green-element check found 0.
+- **Type:** Pretendard only. The sentence is 30→52px, weight 760, tracking −.045em. Section heads are 19/720 sentence case. Body is 15–16.5.
+- **Layout:** left-aligned, editorial briefing order. Blocks are separated by space and a hairline, not panels. Only two raised surfaces: the figure band and the open queue item.
+- **Second-pass revisions against generic defaults:**
+  - The first idea, a big-number hero with KPI cards, was the default treatment. It was replaced by a sentence hero, with the figures demoted to one strip.
+  - Card grids were replaced with rows.
+  - Numbers are used only on the queue, because it is a real order.
+  - No ALL-CAPS eyebrows.
+  - New copy uses commas instead of middle dots. Data strings from the collectors keep theirs.
+  - No '→' on the new buttons.
+- **Motion:** one moment, the sentence rising in once, and only under `prefers-reduced-motion: no-preference`. Focus is the existing 2px cobalt outline.
+
+### Files
+
+- `src/ui/hub/HubOverview.tsx`: new structure; `ModeRow` replaces `HubCard`.
+- `controls/Recommend.tsx`: the queue.
+- `HubRail.tsx`: group headings.
+- `HubPage.tsx`: the long-lead class.
+- New `src/ui/hub/overview.css` and `src/ui/hub/hub-nav.css`, imported after `hub-brand.css`.
+- `hub-brand.css`: tick scale removed.
+- Tests updated to the new structure, same behaviour:
+  - `HubPage.test.tsx`, `App.hub.test.tsx`
+  - `controls.test.tsx`: an `openRec()` helper, plus a check that numbering runs as one queue
+- `scripts/qa/brief19-capture.mjs`: GET-only and preview-only. It records page errors, horizontal scroll, green elements and write attempts.
+
+### Shots (`shots-polish/brief19/`)
+
+- `before/` and `after/`: dark and light; 개요, NEXUS, 트레이딩, 영상, OPS and 야핑봇; at 1440 and 390.
+- `after-devices/`: 개요 at 320 (Fold duo), 412 (Fold cover), 884 (Fold unfolded), 1024 (tablet) and 1280, in dark and light.
+- `compare/`: 개요 before and after side by side.
+- `references/`: the opened reference pages.
+- Every capture has 0 page errors, 0 horizontal scroll, 0 green elements and 0 write requests.
+- Shots were checked by eye. Three problems were found and fixed:
+  1. the sentence wrapped to three lines at 1440
+  2. on a phone, the lock tag squeezed the mode name to "Q."
+  3. long collector headlines were set too large on mode pages
+
+### Checks
+
+| Check | Result |
+|---|---|
+| `npx vitest run --maxWorkers=3` | 383 files / 4,887 tests passed |
+| `npm run typecheck` | Passed |
+| `npm run build` / `npm run build:server` | Passed |
+| `node scripts/contrast-check.mjs` | All pairs pass |
+| `brief13-responsive.mjs` (all tabs; 360–1024, zoom, large text, duo 320) | No horizontal scroll, offscreen, split or clipping |
+
+The responsive sweep had two findings:
+- **Small tap target:** "모드별 상태" was 25px tall at 320. Fixed to 44px.
+- **Overlap at large text, 390 wide:** 3 on 개요 and 1 on QUANT. Each pairs page content with the bottom tab bar's labels. This is content inside the page's own scroller passing under the bar; the QUANT page was not changed in this brief and shows the same thing. Left as is.
+
+### Not done / remaining
+
+- Committed on `feat/ui-polish` only. Nothing was pushed, merged, deployed or restarted.
+- Ports 9320, 9310 and 9377 were not touched. The previews ran on 9394 (before) and 9395 (after) and are stopped.
+- The untracked BRIEF*.md files are not included.
+- Not checked on real devices; Fold7 and tablet were checked as emulated widths only.
+- Optional references not opened: footer.design, supahero, 3dicons, glass, Mobbin, Godly and 21st.dev.
+
+STATUS: DONE

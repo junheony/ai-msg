@@ -72,7 +72,7 @@ export function decisionOf(mode: HubMode): string {
 export function Lead({ state, headline, decision }: { state: HubState; headline: string; decision: string }) {
   return (
     <div className={`lead ${stateClass(state)}`} data-testid="hub-lead">
-      <p className="h">{plain(headline)}</p>
+      <p className={`h${plain(headline).length > 56 ? ' long' : ''}`}>{plain(headline)}</p>
       <p className="d"><span className="d-k">다음 결정</span> {isTechnical(decision) ? <>아래 주의 항목 확인 <Detail text={decision} /></> : plain(decision)}</p>
     </div>
   );

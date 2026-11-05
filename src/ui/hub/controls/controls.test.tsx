@@ -341,6 +341,13 @@ describe('추천 다음 작업', () => {
   afterEach(() => localStorage.clear());
   const card = (id: string) => document.querySelector<HTMLElement>(`[data-rec="${id}"]`);
   const lane = (l: 'go' | 'ask') => screen.getByTestId(`rec-lane-${l}`);
+  // one queue: the first item stands open, the others are one line until opened
+  const openRec = (id: string) => {
+    const el = card(id)!;
+    const head = el.querySelector<HTMLElement>('.rec-top')!;
+    if (head.getAttribute('aria-expanded') !== 'true') fireEvent.click(head);
+    return card(id)!;
+  };
 
   it('builds cards only from the facts: troubled modes go, open requests ask; Trading and QUANT never appear', async () => {
     const { api } = fakeApi();
@@ -348,13 +355,16 @@ describe('추천 다음 작업', () => {
     await screen.findByTestId('recommendations');
     // NEXUS 장애 (연결 실패) and OPS 주의 (sub1 하트비트) → look-and-draft cards, each citing its alert
     const nexus = within(lane('go')).getByText(/연결 실패 — 원인 조사/).closest('article')!;
-    expect(within(nexus).getByRole('list', { name: '근거' }).textContent).toContain('연결 실패');
+    expect(nexus.querySelector('.rec-top')!.getAttribute('aria-expanded')).toBe('false');
+    expect(within(openRec('mode:nexus')).getByRole('list', { name: '근거' }).textContent).toContain('연결 실패');
     expect(card('mode:ops')!.textContent).toContain('sub1 하트비트 정지');
     // 야핑봇 is 미확인 with only an info line: not a reason to start anything
     expect(card('mode:yapping')).toBeNull();
     // the two open requests ask; the trading one is not the hub's
     expect(within(lane('ask')).getAllByRole('article').map((a) => a.getAttribute('data-rec'))).toEqual(['appr:pr1', 'appr:a1']);
-    expect(card('appr:pr1')!.textContent).toContain('main ← feat/hub-controls · 파일 12 · +840 · −30');
+    // numbered as one queue, 승인 필요 first
+    expect(Array.from(document.querySelectorAll('[data-rec] .rec-n')).slice(0, 3).map((n) => n.textContent)).toEqual(['1', '2', '3']);
+    expect(openRec('appr:pr1').textContent).toContain('main ← feat/hub-controls · 파일 12 · +840 · −30');
     expect(card('appr:tr1')).toBeNull();
     for (const a of document.querySelectorAll('[data-rec]')) expect(a.getAttribute('data-rec')).not.toMatch(/trading|quant/);
     // no engine, folder or rule text on the default screen
@@ -367,7 +377,8 @@ describe('추천 다음 작업', () => {
     const { api, calls } = fakeApi();
     view(api);
     await screen.findByTestId('recommendations');
-    await act(async () => { fireEvent.click(within(card('mode:nexus')!).getByRole('button', { name: '진행' })); });
+    const go = within(openRec('mode:nexus')).getByRole('button', { name: '진행' });
+    await act(async () => { fireEvent.click(go); });
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(calls).toEqual(['launch nexus claude']);
     const body = (api.launch as ReturnType<typeof vi.fn>).mock.calls[0]![0] as { brief: string; title: string };
@@ -382,7 +393,8 @@ describe('추천 다음 작업', () => {
     (api.launch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('비밀값이 든 브리프는 거절합니다'));
     view(api);
     await screen.findByTestId('recommendations');
-    await act(async () => { fireEvent.click(within(card('mode:nexus')!).getByRole('button', { name: '진행' })); });
+    const go = within(openRec('mode:nexus')).getByRole('button', { name: '진행' });
+    await act(async () => { fireEvent.click(go); });
     expect(within(card('mode:nexus')!).getByRole('alert').textContent).toContain('비밀값이 든 브리프는 거절합니다');
   });
 
@@ -403,7 +415,7 @@ describe('추천 다음 작업', () => {
     const { api } = fakeApi();
     view(api);
     await screen.findByTestId('recommendations');
-    fireEvent.click(within(card('mode:ops')!).getByRole('button', { name: '보류' }));
+    fireEvent.click(within(openRec('mode:ops')).getByRole('button', { name: '보류' }));
     expect(card('mode:ops')).toBeNull();
     const held = document.querySelector('details.rec-held')!;
     expect(held.querySelector('summary')!.textContent).toBe('보류 1건');
@@ -437,11 +449,12 @@ describe('추천 다음 작업', () => {
     const { api, calls } = fakeApi(state(), [stopped, done, old]);
     view(api);
     await screen.findByTestId('recommendations');
-    expect(card('rerun:jobs:lim')!.textContent).toContain('사용 한도에 걸려');
+    expect(openRec('rerun:jobs:lim').textContent).toContain('사용 한도에 걸려');
     expect(card('report:jobs:old')).toBeNull();
-    await act(async () => { fireEvent.click(within(card('rerun:jobs:lim')!).getByRole('button', { name: '진행' })); });
+    const go = within(openRec('rerun:jobs:lim')).getByRole('button', { name: '진행' });
+    await act(async () => { fireEvent.click(go); });
     expect(calls).toEqual(['rerun jobs:lim claude']);
-    fireEvent.click(within(card('report:jobs:done')!).getByRole('button', { name: '보고서 열기' }));
+    fireEvent.click(within(openRec('report:jobs:done')).getByRole('button', { name: '보고서 열기' }));
     expect(await screen.findByTestId('viewer-report')).toBeTruthy();
   });
 
@@ -451,7 +464,7 @@ describe('추천 다음 작업', () => {
     const { api } = fakeApi(s);
     view(api);
     await screen.findByTestId('recommendations');
-    const nexus = card('mode:nexus')!;
+    const nexus = openRec('mode:nexus');
     expect((within(nexus).getByRole('button', { name: '진행' }) as HTMLButtonElement).disabled).toBe(true);
     expect(nexus.textContent).toContain('모든 계정이 한도');
   });

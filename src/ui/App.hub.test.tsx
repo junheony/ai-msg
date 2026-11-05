@@ -93,7 +93,7 @@ describe('MSG hub shell', () => {
     fireEvent.click(railButtons()[0]!);
     expect(localStorage.getItem('deck.hubMode')).toBe('home');
     const overview = await screen.findByTestId('hub-overview');
-    expect(overview.querySelectorAll('.card').length).toBe(9);
+    expect(overview.querySelectorAll('.ov-row').length).toBe(9);
     expect(overview.textContent).toContain('sub1 하트비트 정지 · 12분 전');
     expect(hubFetches()).toBe(0);
     expect(screen.getByText(/푸시 · 변화 때마다/)).toBeTruthy();
@@ -124,7 +124,7 @@ describe('MSG hub shell', () => {
     const overview = await screen.findByTestId('hub-overview');
     await waitFor(() => expect(hubFetches()).toBe(1));
     await screen.findAllByText('sub1 하트비트 정지 · 12분 전');
-    expect(overview.querySelectorAll('.card').length).toBe(9);
+    expect(overview.querySelectorAll('.ov-row').length).toBe(9);
     expect(screen.getByText(/폴링 15초/)).toBeTruthy();
     expect(sock.frames.some((f) => f.type === 'hub_watch')).toBe(false);
   });

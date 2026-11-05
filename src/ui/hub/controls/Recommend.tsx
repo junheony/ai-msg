@@ -16,8 +16,8 @@ function readHeld(): Held {
 function writeHeld(h: Held) { try { localStorage.setItem(HELD_KEY, JSON.stringify(h)); } catch { /* private mode: 보류 lasts the page */ } }
 
 const LANE: Record<Lane, { title: string; note: string }> = {
-  go: { title: '바로 진행', note: '읽기·초안·내부 작업 · 누르면 바로 시작' },
-  ask: { title: '승인 필요', note: '머지·배포·재시작·외부 발송·설정 변경 · 확인 후에만 실행' },
+  go: { title: '바로 진행', note: '읽기, 초안, 내부 작업이라 누르면 바로 시작' },
+  ask: { title: '승인 필요', note: '머지, 배포, 재시작, 외부 발송, 설정 변경은 확인한 뒤에만 실행' },
 };
 
 type Outcome = { ok: true; text: string } | { ok: false; text: string };
@@ -30,30 +30,42 @@ function blockedWhy(rec: Rec, st: ControlsState, now: number): string | null {
   return `지금은 모든 계정이 한도${back ? ` · ${back} 후 가능` : ''}`;
 }
 
-function RecCard({ rec, st, now, busy, outcome, onGo, onHold }: { rec: Rec; st: ControlsState; now: number; busy: boolean; outcome: Outcome | undefined; onGo: () => void; onHold: () => void }) {
+/**
+ * One item of the queue. Open, it reads as a decision: its number, who, what, 근거, what 진행 does, then 보류 / 진행.
+ * Closed, it is one line — number, who, what, its first piece of evidence — that opens in place.
+ */
+function RecCard({ rec, n, open, st, now, busy, outcome, onToggle, onGo, onHold }: { rec: Rec; n: number; open: boolean; st: ControlsState; now: number; busy: boolean; outcome: Outcome | undefined; onToggle: () => void; onGo: () => void; onHold: () => void }) {
   const ctl = useCtl();
   const blocked = blockedWhy(rec, st, now);
   const goLabel = rec.action.kind === 'approval' ? '승인함에서 결정' : rec.action.kind === 'report' ? '보고서 열기' : '진행';
+  const expanded = open || !!outcome;
   return (
-    <article className={`rec-card ${rec.tone}`} data-rec={rec.id} data-lane={rec.lane} aria-label={`${rec.who} · ${rec.title}`}>
-      <div className="rec-top">
-        <i className={`hub-dot ${rec.tone === 'info' ? 'ok' : rec.tone}`} />
-        <b className="hub-who">{rec.who}</b>
+    <article className={`rec-card ${rec.tone}${expanded ? ' open' : ''}`} data-rec={rec.id} data-lane={rec.lane} aria-label={`${rec.who} · ${rec.title}`}>
+      <button type="button" className="rec-top" aria-expanded={expanded} onClick={onToggle}>
+        <span className="rec-n" aria-hidden="true">{n}</span>
+        <span className="rec-head">
+          <span className="rec-who-l"><i className={`hub-dot ${rec.tone === 'info' ? 'ok' : rec.tone}`} /><b className="hub-who">{rec.who}</b></span>
+          <span className="rec-title">{rec.title}</span>
+          {!expanded && rec.why[0] && <span className="rec-peek">{rec.why[0]}</span>}
+        </span>
         <span className={`rec-lane ${rec.lane}`}>{LANE[rec.lane].title}</span>
-      </div>
-      <h4 className="rec-title">{rec.title}</h4>
-      <ul className="rec-why" aria-label="근거">{rec.why.map((w, i) => <li key={i}>{w}</li>)}</ul>
-      <p className="rec-plan">{rec.lane === 'go' && <span className="rec-plan-l">진행하면 </span>}{rec.plan.join(' · ')}</p>
-      {outcome ? (
-        <div className={`rec-out ${outcome.ok ? 'ok' : 'bad'}`} role={outcome.ok ? 'status' : 'alert'}>
-          <span>{outcome.text}</span>
-          {outcome.ok && ctl?.openRuns && <button type="button" className="ctl-btn ghost sm" onClick={ctl.openRuns}>진행 상황 보기</button>}
-        </div>
-      ) : (
-        <div className="rec-acts">
-          {blocked && <span className="rec-blocked">{blocked}</span>}
-          <button type="button" className="ctl-btn ghost sm" onClick={onHold} disabled={busy}>보류</button>
-          <button type="button" className="ctl-btn solid sm" onClick={onGo} disabled={busy || !!blocked}>{busy ? '시작하는 중…' : goLabel}{!busy && rec.action.kind === 'approval' && <ChevronRightIcon />}</button>
+      </button>
+      {expanded && (
+        <div className="rec-body">
+          <ul className="rec-why" aria-label="근거">{rec.why.map((w, i) => <li key={i}>{w}</li>)}</ul>
+          <p className="rec-plan"><span className="rec-plan-l">{rec.lane === 'go' ? '진행하면' : '결정하면'}</span>{rec.plan.join(', ')}</p>
+          {outcome ? (
+            <div className={`rec-out ${outcome.ok ? 'ok' : 'bad'}`} role={outcome.ok ? 'status' : 'alert'}>
+              <span>{outcome.text}</span>
+              {outcome.ok && ctl?.openRuns && <button type="button" className="ctl-btn ghost sm" onClick={ctl.openRuns}>진행 상황 보기</button>}
+            </div>
+          ) : (
+            <div className="rec-acts">
+              {blocked && <span className="rec-blocked">{blocked}</span>}
+              <button type="button" className="ctl-btn ghost sm" onClick={onHold} disabled={busy}>보류</button>
+              <button type="button" className="ctl-btn solid sm" onClick={onGo} disabled={busy || !!blocked}>{busy ? '시작하는 중…' : goLabel}{!busy && rec.action.kind === 'approval' && <ChevronRightIcon />}</button>
+            </div>
+          )}
         </div>
       )}
     </article>
@@ -72,6 +84,7 @@ export function Recommendations({ modes, now }: { modes: HubMode[]; now: number 
   const [busy, setBusy] = useState<string | null>(null);
   const [out, setOut] = useState<Record<string, Outcome>>({});
   const [report, setReport] = useState<RunItem | null>(null);
+  const [picked, setPicked] = useState<string | null | undefined>(undefined);
   const st = ctl?.feed.state ?? null;
   const runs = ctl?.feed.runs ?? null;
   const recs = useMemo(() => (st ? recommend({ modes, ctl: st, runs, now }) : []), [modes, st, runs, now]);
@@ -105,24 +118,27 @@ export function Recommendations({ modes, now }: { modes: HubMode[]; now: number 
     } finally { setBusy(null); }
   };
 
+  // one queue, 승인 필요 first: the first item stands open, the rest are one line each until opened
+  const order = [...shown.filter((r) => r.lane === 'ask'), ...shown.filter((r) => r.lane === 'go')];
+  const openId = picked === undefined ? (order[0]?.id ?? null) : picked;
   const lane = (l: Lane) => {
-    const items = shown.filter((r) => r.lane === l);
+    const items = order.filter((r) => r.lane === l);
     return (
       <div className={`rec-lane-col ${l}`} data-testid={`rec-lane-${l}`}>
         <div className="rec-lane-h"><b>{LANE[l].title}</b><span>{LANE[l].note}</span><span className="cnt">{items.length}</span></div>
         {items.length === 0
           ? <p className="rec-none">{l === 'go' ? '지금 바로 할 만한 일 없음' : '승인을 기다리는 일 없음'}</p>
-          : <div className="rec-cards">{items.map((r) => <RecCard key={r.id} rec={r} st={st} now={now} busy={busy === r.id} outcome={out[r.id]} onGo={() => void go(r)} onHold={() => hold(r)} />)}</div>}
+          : <div className="rec-cards">{items.map((r) => <RecCard key={r.id} rec={r} n={order.indexOf(r) + 1} open={openId === r.id} st={st} now={now} busy={busy === r.id} outcome={out[r.id]} onToggle={() => setPicked(openId === r.id ? null : r.id)} onGo={() => void go(r)} onHold={() => hold(r)} />)}</div>}
       </div>
     );
   };
   const manual = HUB_MODES.filter((d) => st.modes[d.id] && !st.modes[d.id]!.locked);
 
   return (
-    <section className="gx-panel rec" aria-label="추천 다음 작업" data-testid="recommendations">
-      <div className="gx-ph"><span className="sec-title">추천 다음 작업</span><span className="n">지금 상태에서 근거가 있는 것만 · 진행 또는 보류</span><span className="cnt">{shown.length}</span></div>
+    <section className="rec ov-queue" aria-label="추천 다음 작업" data-testid="recommendations">
+      <header className="ov-h"><h2>추천 다음 작업</h2><span className="n">근거가 있는 것만, 급한 순서로</span><span className="cnt">{shown.length}</span></header>
       {recs.length === 0
-        ? <p className="rec-empty">지금 추천할 작업 없음 · 알림, 승인 요청, 끝난 작업 중 근거가 될 것이 없어요</p>
+        ? <p className="rec-empty">지금 추천할 작업 없음. 알림, 승인 요청, 끝난 작업 중 근거가 될 것이 없어요</p>
         : <div className="rec-lanes">{lane('ask')}{lane('go')}</div>}
       {hidden.length > 0 && (
         <details className="rec-held">
