@@ -4,7 +4,7 @@
  * minus the hero answer block and every decide/act button. Links go to the outside dashboard in a new tab.
  * The data is `mode.nexus` (server-mapped, secrets stripped); this file only formats and lays it out.
  */
-import type { NexusAction, NexusHome as NexusHomeData, NexusOp } from '../../shared/hub-types';
+import type { NexusAction, NexusFeedItem, NexusHome as NexusHomeData, NexusOp } from '../../shared/hub-types';
 import { ExternalIcon } from './HubIcons';
 import { relTime } from './time';
 import './nexus.css';
@@ -56,7 +56,7 @@ const SRC_KO: Record<string, string> = { gap_exec: '갭이송', kr_gap: '국내�
 const ROUTE_KO: Record<string, string> = { gap_exec_pass: '실행 따리', kr_gap: '국내갭', blocked: '막힌 경로' };
 const KIND_KO: Record<string, string> = { kol: 'KOL', team: '팀', deposit: '입금' };
 /** Dashboard tones (go/bad/warn/info/q) → the hub's state classes. */
-const TONE_CLS: Record<string, string> = { go: 'ok', bad: 'bad', warn: 'warn', q: 'info', info: '' };
+const TONE_CLS: Record<string, string> = { go: 'ok', ok: 'ok', bad: 'bad', warn: 'warn', q: 'info', info: '' };
 const toneCls = (t: string): string => TONE_CLS[t] ?? '';
 const TONE_RANK: Record<string, number> = { go: 0, bad: 1, warn: 2, q: 3, info: 4 };
 /** Stale thresholds (s), as the dashboard's home_shape STALE_S. */
@@ -64,8 +64,8 @@ const STALE = { pulse: 300, peg: 300, kol: 900, bins: 600 } as const;
 /** Past this point of the band the 지금 label hangs left of its line, or a phone-width track would cut it off. */
 const NOW_FLIP_PCT = 70;
 
-const Ext = ({ href, children, className = 'nx-ext' }: { href: string; children: React.ReactNode; className?: string }) => (
-  <a className={className} href={href} target="_blank" rel="noopener noreferrer">{children} <ExternalIcon /></a>
+const Ext = ({ href, children, className = 'nx-ext', title }: { href: string; children: React.ReactNode; className?: string; title?: string }) => (
+  <a className={className} href={href} target="_blank" rel="noopener noreferrer" title={title}>{children} <ExternalIcon /></a>
 );
 const Empty = ({ text }: { text: string }) => <div className="nx-empty">{text}</div>;
 const Sec = ({ title, note, right, children, testid }: { title: string; note?: React.ReactNode; right?: React.ReactNode; children: React.ReactNode; testid: string }) => (
@@ -307,6 +307,63 @@ function Ops({ ops, now }: { ops: NexusOp[]; now: number }) {
 
 /* ───────── the view ───────── */
 
+const CAT_KO: Record<string, string> = {
+  listing: "상장", ddari: "따리", team: "팀/지갑", gap: "갭", crime: "크라임", pulse: "펌프", ops: "장애", alert: "알람",
+};
+const CAT_TONE: Record<string, string> = {
+  listing: "info", ddari: "ok", team: "warn", gap: "ok", crime: "bad", pulse: "warn", ops: "bad", alert: "warn",
+};
+
+function SummaryStrip({ home }: { home: NexusHomeData }) {
+  const s = home.summary ?? { listings: null, ddari_pnl_usd: null, alerts_important: null, system_issues: null };
+  const cells = [
+    { k: "상장", v: s.listings == null ? "—" : `${s.listings}건`, cls: "" },
+    { k: "따리 DRY", v: s.ddari_pnl_usd == null ? "—" : usd(s.ddari_pnl_usd), cls: toneOf(s.ddari_pnl_usd) },
+    { k: "중요 알람", v: s.alerts_important == null ? "—" : `${s.alerts_important}건`, cls: (s.alerts_important ?? 0) > 0 ? " neg" : "" },
+    { k: "시스템 이상", v: s.system_issues == null ? "—" : `${s.system_issues}건`, cls: (s.system_issues ?? 0) > 0 ? " neg" : "" },
+  ];
+  return (
+    <Sec title="오늘 요약" testid="nx-summary" note="읽기 전용 · 대시보드 원천">
+      <div className="nx-coins" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 8 }}>
+        {cells.map((c) => (
+          <div key={c.k} className="nx-kpi" style={{ padding: "8px 10px", border: "1px solid var(--line, #333)", borderRadius: 8 }}>
+            <div className="nx-dim" style={{ fontSize: 11 }}>{c.k}</div>
+            <div className={`n${c.cls}`} style={{ fontSize: 16, fontWeight: 600 }}>{c.v}</div>
+          </div>
+        ))}
+      </div>
+    </Sec>
+  );
+}
+
+function ActivityFeed({ home, now }: { home: NexusHomeData; now: number }) {
+  const rows: NexusFeedItem[] = home.activity || [];
+  return (
+    <Sec title="최근 활동" testid="nx-activity" note={rows.length ? `최근 ${rows.length}건 · 24시간` : "최근 24시간 사건 없음"}>
+      {rows.length === 0 ? <Empty text="최근 활동 없음 — 상장·갭·팀 이동·장애가 여기 쌓입니다" /> : (
+        <ul className="att inner nx-ops">
+          {rows.map((r, i) => (
+            <li key={i} className={toneCls(r.tone) || toneCls(CAT_TONE[r.cat] || "info")}>
+              <i className={`hub-dot ${toneCls(r.tone) || toneCls(CAT_TONE[r.cat] || "info") || "none"}`} />
+              <span className="t">
+                <span className="nx-badge">{CAT_KO[r.cat] || r.cat}</span>
+                {r.venue ? <span className="nx-badge">{r.venue}</span> : null}
+                {r.coin ? <b>{r.coin} </b> : null}
+                {r.title}
+                {r.confirmed === false ? <span className="hint">미확정</span> : r.confirmed === true ? <span className="hint">확정</span> : null}
+                {r.summary ? <span className="hint">{r.summary}</span> : null}
+                {r.href ? <span className="hint"><Ext href={r.href}>상세</Ext></span> : null}
+              </span>
+              <span className="at">{r.ts ? `${kstDay(r.ts, now)} · ${relTime(r.ts, now)}` : ""}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Sec>
+  );
+}
+
+
 /** Pages that live only on the Nexus dashboard — the hub keeps the headline numbers and links out (no second copy of the cards). */
 const DASH_PAGES: [string, string, string][] = [
   ['/basket', '바스켓 분석', '종목별 크라임·SR·매매 카드·온체인'],
@@ -317,29 +374,33 @@ const DASH_PAGES: [string, string, string][] = [
 ];
 
 function DashLinks({ home }: { home: NexusHomeData }) {
-  let origin = '';
-  try { origin = new URL(home.tabs[0]?.href ?? '').origin; } catch { origin = ''; }
-  const open = home.actions.filter((a) => a.fold !== 'fix').length;
-  const fix = home.actions.filter((a) => a.fold === 'fix').length;
+  let origin = "";
+  try { origin = new URL(home.tabs[0]?.href ?? "").origin; } catch { origin = ""; }
+  if (!origin || origin.includes(":3000") || origin.includes("127.0.0.1")) {
+    origin = "http://max-linuxserver.tail88e649.ts.net:3005";
+  }
+  const open = home.actions.filter((a) => a.fold !== "fix").length;
+  const fix = home.actions.filter((a) => a.fold === "fix").length;
   return (
-    <Sec title="대시보드에서 보기" testid="nx-links" note={`할 일 카드 ${open}${fix ? ` · 고칠 것 ${fix}` : ''} · 원본은 Nexus 대시보드`}>
+    <Sec title="화면 바로가기" testid="nx-links" note={`할 일 ${open}${fix ? ` · 고칠 것 ${fix}` : ""} · :3005`}>
       <div className="nx-coins">
-        {DASH_PAGES.map(([path, label]) => (
-          origin ? <Ext key={path} href={`${origin}${path}`}>{label}</Ext> : <span key={path}>{label}</span>
+        {DASH_PAGES.map(([path, label, hint]) => (
+          <Ext key={path} href={`${origin}${path}`} title={hint}>{label}</Ext>
         ))}
       </div>
-      <div className="nx-dim">{DASH_PAGES.map(([, label, hint]) => `${label}: ${hint}`).join(' · ')}</div>
-      <div className="nx-dim">예전 전체 화면은 주소 끝에 ?full=1</div>
     </Sec>
   );
 }
 
 export function NexusHome({ home, now }: { home: NexusHomeData; now: number }) {
-  const full = typeof location !== 'undefined' && new URLSearchParams(location.search).get('full') === '1';
+  const full = typeof location !== "undefined" && new URLSearchParams(location.search).get("full") === "1";
   return (
     <div className="nx" data-testid="nexus-home">
       <Tabs home={home} now={now} />
       <Market home={home} />
+      <SummaryStrip home={home} />
+      <ActivityFeed home={home} now={now} />
+      <DashLinks home={home} />
       {full ? (
         <>
           <Todo home={home} />
@@ -349,7 +410,7 @@ export function NexusHome({ home, now }: { home: NexusHomeData; now: number }) {
           <Score home={home} />
           <Ops ops={home.ops} now={now} />
         </>
-      ) : <DashLinks home={home} />}
+      ) : null}
     </div>
   );
 }
