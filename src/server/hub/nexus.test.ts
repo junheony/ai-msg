@@ -85,6 +85,20 @@ describe('mapNexusHome', () => {
     expect(JSON.stringify(h)).not.toContain('/home/max');
     expect(h.actions[0]!.title).toBe('고장 1 in …');
   });
+  it("builds today summary + 24h activity feed with dash hrefs", () => {
+    expect(h.summary).toMatchObject({ listings: expect.any(Number), alerts_important: expect.any(Number), system_issues: expect.any(Number) });
+    expect(h.summary.ddari_pnl_usd === null || typeof h.summary.ddari_pnl_usd === "number").toBe(true);
+    expect(Array.isArray(h.activity)).toBe(true);
+    expect(h.activity.length).toBeGreaterThan(0);
+    expect(h.activity.length).toBeLessThanOrEqual(NEXUS_LIMITS.feed);
+    for (const it of h.activity) {
+      expect(it).toEqual(expect.objectContaining({ cat: expect.any(String), title: expect.any(String), tone: expect.any(String) }));
+      if (it.href) expect(it.href.startsWith(DASH) || it.href.startsWith("http")).toBe(true);
+      expect(it.href ?? "").not.toMatch(/:3000|127\.0\.0\.1/);
+    }
+    expect(h.tabs.every((t) => t.href.startsWith(DASH))).toBe(true);
+  });
+
   it('maps the live shapes: nums → strings, fold → fix, near rows and best_24h → text, epoch → ISO, arrays → counts', () => {
     expect(h.actions[0]!.nums).toEqual(['진짜 13/29', '채점 29']);
     expect(h.actions[2]!.nums).toEqual(['plain']);

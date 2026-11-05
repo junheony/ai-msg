@@ -4,7 +4,7 @@
  * The home JSON is picked field by field (bounded arrays, scrubbed strings, hrefs rewritten onto the outside
  * dashboard); the dashboard's act/yes/no/cmd knobs never leave this file.
  */
-import type { HubAlert, HubKpi, HubLink, HubMetricValue, HubMode, HubSection, HubSource, HubState, NexusAction, NexusBin, NexusHome, NexusListing, NexusOp, NexusScoreRow, NexusWalletRow } from '../../shared/hub-types';
+import type { HubAlert, HubKpi, HubLink, HubMetricValue, HubMode, HubSection, HubSource, HubState, NexusAction, NexusBin, NexusFeedItem, NexusHome, NexusListing, NexusOp, NexusScoreRow, NexusSummary, NexusWalletRow } from '../../shared/hub-types';
 import { DEFAULT_LINKS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, STALE_LIMIT_MS, agoFrom, arr, bool, downMode, fmtClock, fmtInt, fmtKst, fmtNum, fmtUsd, isObj, kpi, latestIso, num, objs, page, probe, scrub, sec, slowCache, sortAlerts, str, toIso, type HubDeps, type SlowResult } from './shared';
 
 /** The engine writes `last_scan` as UTC with no zone mark; read as server time (KST) every strategy looked 9 hours stuck. */
@@ -115,6 +115,74 @@ const best24Of = (v: unknown): string | null => {
 const count = (v: unknown): number | null => (Array.isArray(v) ? v.length : num(v));
 
 /** The home JSON → `NexusHome`: explicit picks only, every string scrubbed, every array bounded, hrefs on the dashboard. */
+
+/** Build the MSG NEXUS first-screen summary + 24h activity feed from the mapped home (read-only). */
+function buildActivity(h: Omit<NexusHome, "summary" | "activity">, dash: string): { summary: NexusSummary; activity: NexusFeedItem[] } {
+  const items: NexusFeedItem[] = [];
+  const push = (it: NexusFeedItem) => { if (it.title) items.push(it); };
+  for (const L of h.listing.recent) {
+    push({
+      ts: L.notice_ts || L.open_ts, cat: "listing", tone: L.kind.includes("상폐") ? "bad" : "warn",
+      venue: L.ex || "국내", coin: L.sym, title: `${L.ex} ${L.kind} · ${L.sym}`,
+      summary: [L.network && `망 ${L.network}`, L.open_ts && "개시 예정", L.hedge_perp && `헷지 ${L.hedge_perp}`].filter(Boolean).join(" · ") || L.kind,
+      href: `${dash}/listing`,
+    });
+  }
+  for (const a of h.actions) {
+    const cat = a.source.includes("crime") ? "crime" : a.source.includes("listing") ? "listing" : /ddari|따리|listing_hedged|gap_exec/.test(a.source + a.title) ? "ddari" : (a.source.includes("gap") || a.source === "kr_gap") ? "gap" : a.kind === "ops" ? "ops" : "alert";
+    push({
+      ts: null, cat, tone: a.tone || "info", venue: "", coin: "",
+      title: a.title, summary: a.action || a.verdict || a.detail || "",
+      href: a.href || `${dash}/`,
+    });
+  }
+  for (const a of h.near.slice(0, 8)) {
+    push({
+      ts: null, cat: "gap", tone: a.tone || "info", venue: "", coin: a.title.split(" ")[0] || "",
+      title: a.title, summary: a.action || a.verdict || "", href: `${dash}/arb`,
+    });
+  }
+  for (const f of h.flows.feed) {
+    const confirmed = /미확정|운전 추정/.test(f.who) ? false : (f.kind === "team" || /팀|내부자/.test(f.who)) ? true : (f.kind === "kol" || /KOL/i.test(f.who)) ? true : null;
+    push({
+      ts: f.t, cat: f.kind === "team" || f.kind === "kol" ? "team" : "alert",
+      tone: f.kr ? "warn" : "info", venue: f.venue || "", coin: f.sym,
+      title: `${f.sym} ${f.kind} · ${f.who}`,
+      summary: [f.usd != null ? `≈$${Math.round(f.usd).toLocaleString("en-US")}` : "", f.venue, confirmed === false ? "미확정" : confirmed === true ? "확정" : ""].filter(Boolean).join(" · "),
+      href: `${dash}/coins/team`, confirmed,
+    });
+  }
+  for (const r of h.today.real) {
+    push({
+      ts: r.t, cat: "ddari", tone: (r.net1k ?? 0) >= 0 ? "go" : "bad", venue: "", coin: r.sym,
+      title: `따리 채점 · ${r.sym} ${r.route}`, summary: r.why || (r.net1k != null ? `$1k당 ${r.net1k}` : ""),
+      href: `${dash}/paper-pnl`,
+    });
+  }
+  for (const o of h.ops) {
+    push({
+      ts: o.ts, cat: "ops", tone: o.tone || "warn", venue: "", coin: "",
+      title: o.title, summary: o.detail || "", href: o.href || `${dash}/sys`,
+    });
+  }
+  const tsMs = (s: string | null) => (s ? Date.parse(s) : 0);
+  const cutoff = Date.now() - 24 * 3600_000;
+  const fresh = items.filter((it) => !it.ts || tsMs(it.ts) >= cutoff);
+  fresh.sort((a, b) => tsMs(b.ts) - tsMs(a.ts));
+  const activity = fresh.slice(0, NEXUS_LIMITS.feed);
+  const important = h.actions.filter((a) => a.tone === "bad" || a.tone === "warn" || a.fold === "fix").length;
+  // 오늘 요약: 누적 n_seen이 아니라 upcoming+pending+recent만.
+  const listingN = (h.listing.upcoming ?? 0) + (h.listing.pending ?? 0) + h.listing.recent.length;
+  const ddariSum = h.today.real.reduce((acc, r) => acc + (typeof r.net1k === "number" ? r.net1k : 0), 0);
+  const summary: NexusSummary = {
+    listings: listingN,
+    ddari_pnl_usd: h.today.real.length ? ddariSum : null,
+    alerts_important: important,
+    system_issues: (h.head.failed_nexus ?? 0) + (h.late ? 1 : 0) + (h.kr.fresh === false ? 1 : 0),
+  };
+  return { summary, activity };
+}
+
 export function mapNexusHome(d: Record<string, unknown>, dash: string): NexusHome {
   const inbox = isObj(d.inbox) ? d.inbox : {};
   const head = isObj(inbox.head) ? inbox.head : {};
@@ -131,7 +199,7 @@ export function mapNexusHome(d: Record<string, unknown>, dash: string): NexusHom
   const lateWhat = Array.isArray(d.late) ? strs(d.late, 10) : [];
   const market: NexusHome['market'] = { btc: { v: num(btc.v), px: num(btc.px) }, alt: { v: num(alt.v), n: num(alt.n) }, kimp: { v: num(kimp.v), n: num(kimp.n) }, pulse_age_s: num(M.pulse_age_s), blocked: bool(M.blocked) };
   if (isObj(M.blocked)) market.blocked_n = { upbit: num(M.blocked.upbit), bithumb: num(M.blocked.bithumb) };
-  return {
+  const out: Omit<NexusHome, "summary" | "activity"> = {
     ts: toIso(d.ts) ?? toIso(inbox.ts),
     late: Array.isArray(d.late) ? lateWhat.length > 0 : d.late === true,
     ...(lateWhat.length ? { late_what: lateWhat } : {}),
@@ -157,7 +225,10 @@ export function mapNexusHome(d: Record<string, unknown>, dash: string): NexusHom
     band: { t0: toIso(B.t0), t1: toIso(B.t1), now: toIso(B.now), bin_s: num(B.bin_s), bins: take(B.bins, NEXUS_LIMITS.bins, binOf), bins_age_s: num(B.bins_age_s) },
     tabs: TAB_PATHS.map(([label, path]) => ({ label, href: `${dash}${path}` })),
   };
+  const built = buildActivity(out, dash);
+  return { ...out, summary: built.summary, activity: built.activity };
 }
+
 
 type Probe = { data: unknown; source: HubSource };
 /** A probe as the collector sees it: the data (fresh, or the last good answer when the source stopped answering), its source line, and what to tell about it. */

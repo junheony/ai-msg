@@ -32,6 +32,12 @@ function fixture(over: Partial<NexusHomeData> = {}): NexusHomeData {
     today: { real: [{ t: iso(-1_000_000), sym: 'KERNEL', route: 'kr_gap', net1k: 17.18, why: '이체 도착 후에도 순 +1.72%' }], armed_n: 0, day_start: iso(-36_000_000) },
     band: { t0: iso(-36_000_000), t1: iso(7_200_000), now: iso(0), bin_s: 600, bins: Array.from({ length: 60 }, (_, i) => ({ t: iso(-36_000_000 + 600_000 * i), max: 0.5 + (i % 4) * 0.3, sym: '0G', buy: 'bithumb', sell: 'upbit' })), bins_age_s: 54 },
     tabs: TABS,
+    summary: { listings: 1, ddari_pnl_usd: null, alerts_important: 2, system_issues: 2 },
+    activity: [
+      { ts: iso(-300_000), cat: 'ops', tone: 'bad', venue: '', coin: '', title: 'x.service 실패', summary: 'why', href: `${DASH}/sys` },
+      { ts: iso(-60_000), cat: 'team', tone: 'warn', venue: 'upbit', coin: 'ONDO', title: 'ONDO team · who0', summary: '≈$19,953 · upbit · 확정', href: `${DASH}/coins/team`, confirmed: true },
+      { ts: iso(-86_400_000), cat: 'listing', tone: 'warn', venue: 'upbit', coin: 'NIL', title: 'upbit 마켓추가 · NIL', summary: '망 Ethereum', href: `${DASH}/listing` },
+    ],
     ...over,
   };
 }
@@ -42,11 +48,26 @@ afterEach(cleanup);
 beforeEach(() => { window.history.pushState({}, '', '/?full=1'); });
 
 describe('NexusHome slim default', () => {
-  it('keeps tabs + 시장 and links out instead of repeating the dashboard sections', () => {
+  it('shows today summary + 24h activity feed, then dash links; not the full dashboard sections', () => {
     window.history.pushState({}, '', '/');
     render(<NexusHome home={fixture()} now={T} />);
     expect(screen.getByTestId('nx-market')).toBeTruthy();
-    expect(screen.getByTestId('nx-links').textContent).toContain('바스켓 분석');
+    const sum = screen.getByTestId('nx-summary').textContent!;
+    expect(sum).toContain('오늘 요약');
+    expect(sum).toContain('상장');
+    expect(sum).toContain('따리 DRY');
+    expect(sum).toContain('중요 알람');
+    expect(sum).toContain('시스템 이상');
+    const act = screen.getByTestId('nx-activity').textContent!;
+    expect(act).toContain('최근 활동');
+    expect(act).toContain('x.service 실패');
+    expect(act).toContain('ONDO');
+    const links = screen.getByTestId('nx-links');
+    expect(links.textContent).toContain('바스켓 분석');
+    expect(links.textContent).toContain(':3005');
+    const hrefs = [...links.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+    expect(hrefs.some((h) => h && h.includes(':3005/basket'))).toBe(true);
+    expect(hrefs.every((h) => h && !h.includes(':3000') && !h.includes('127.0.0.1'))).toBe(true);
     expect(screen.queryByTestId('nx-todo')).toBeNull();
     expect(screen.queryByTestId('nx-band')).toBeNull();
   });

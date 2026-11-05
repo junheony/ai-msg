@@ -200,6 +200,26 @@ export interface NexusListing { ex: string; sym: string; kind: string; network: 
 export interface NexusWalletRow { t: string | null; kind: string; who: string; sym: string; usd: number | null; venue: string; kr: boolean | null }
 /** `sig` is the dashboard's row key (renamed: a field named `key` would be dropped by stripSecrets). */
 export interface NexusScoreRow { sig: string; name: string; hit: number | null; scored: number | null; hit_pct: number | null; med_usd_1k: number | null; verdict: string; policy: string }
+/** One row in the NEXUS activity feed (24h, newest first). */
+export interface NexusFeedItem {
+  ts: string | null;
+  /** listing | ddari | team | gap | crime | pulse | ops | alert */
+  cat: string;
+  tone: string;
+  venue: string;
+  coin: string;
+  title: string;
+  summary: string;
+  href: string | null;
+  /** team/insider: true=confirmed, false=unconfirmed, null=n/a */
+  confirmed?: boolean | null;
+}
+export interface NexusSummary {
+  listings: number | null;
+  ddari_pnl_usd: number | null;
+  alerts_important: number | null;
+  system_issues: number | null;
+}
 export interface NexusBin { t: string; max: number | null; sym: string | null; buy: string | null; sell: string | null }
 export interface NexusHome {
   ts: string | null;
@@ -224,7 +244,10 @@ export interface NexusHome {
   band: { t0: string | null; t1: string | null; now: string | null; bin_s: number | null; bins: NexusBin[]; bins_age_s: number | null };
   /** Tabs of the standalone dashboard (지금/상장/갭/지갑/더보기) → outside links. */
   tabs: { label: string; href: string }[];
+  summary: NexusSummary;
+  activity: NexusFeedItem[];
 }
+
 
 /* ───────── Trading Room (merged, read-only) ─────────
    Field names here never match SECRET_FIELD_RE (key/token/wallet/seed…): stripSecrets would drop them. */
