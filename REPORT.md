@@ -1021,3 +1021,50 @@ TOKEN_FILE=… node scripts/qa/brief13-responsive.mjs shots-polish/responsive
 - The sweep runs in the dark theme. Light uses the same layout rules.
 
 STATUS: DONE
+
+## BRIEF14
+
+The owner said the 개요's 건강 점수 ring ("72, 주의") and the 주의 목록 card meant nothing to them. Both are gone. The space now holds **지금 상태 + 지금 할 일**. Only the 개요 changed: no data source, API or other tab was touched, and the hub stays read-only (no trading controls; the bots stay PAPER ONLY). Port 9320 was not touched.
+
+**Why this content (one line):** a score and a list of raw alerts make the owner work out what to do; a short, ranked list of things only the owner can do, each with a button that goes there, answers "what now?" at a glance.
+
+### What the 개요 shows now (top to bottom)
+
+| Block | What it shows |
+|---|---|
+| 지금 상태 | The same lead as every other tab: the state counts (장애 · 주의 · 정상 …) and 다음 결정, which is the top row of 할 일 |
+| 지금 할 일 | One row per thing the owner can act on, most urgent first, each with a button: **승인 요청 N건** (opens 승인함; a request locked to its own chat is not counted), **one row per 장애/주의 mode** with its next step (opens the mode), and **an account at or above 80% of its weekly limit** with when it resets (jumps to 계정 한도). When nothing is pending: "지금 할 일 없음 · 모두 스스로 돌아가는 중". Anything fixed in the last 24h (해결) is listed underneath |
+| Side column | 무장애 연속 (now also "오늘 해결 N건", which used to be a chip beside the ring) and 계정 한도. Beside the panel on wide pages; below it under a 960px page, two across where they fit |
+| Unchanged below | 승인함, 모드 cards, 업적, 리서치, 서버 상태 (folded) |
+
+One row per mode, not one per alert: the old card listed every alert, and the full list is still on each mode's page.
+
+### Removed
+
+- The 건강 점수 ring and its legend line ("건강 점수 = 모드 상태 평균 …"), the three chips beside it, and the 주의 목록 card.
+- The HP bars on the mode cards and "HP = 상태 점수": the same score drawn per mode, which duplicated the state pill.
+- Now-unused code: `ScoreRing`, `HpBar`, grade helpers, `modeHp`, the heart icon, and the ring/HP/split CSS and tokens (`--fs-gx-score`, `--gx-ring-a/b`, `--gx-track`, `--gx-heart`).
+- **Kept because something still uses it:** `healthScore`/`STATE_SCORE` (the server history records each day's lowest score), the `Attention` component (every mode page uses it), and `maxAttention` (the "주의 0인 하루" 업적).
+
+### No developer text on the 개요
+
+A to-do line or hint that carries a path, a file name, a job id (`v9pp-ex`), a `snake_case` name, a command or a lowercase service name (`nexus 서비스 확인`) is not shown. The row falls back to the mode's headline, then to "주의 상태", and its button opens the mode page, where the raw text is still available under 자세히. A raw technical fetch error is no longer printed in the 개요's error banner, and the host name is no longer in the header tooltip. It stays only in the folded 서버 상태 block, now labelled 컴퓨터.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| `npx vitest run --maxWorkers=4` | 382 files / 4,855 tests passed. New or changed: no ring, HP or 주의 list; 할 일 rows and their buttons; the empty state; the limit row; job id, path, command and service name filtered; approvals row counts only unlocked requests and jumps to 승인함 |
+| `npm run typecheck` | Passed |
+| `npm run build` / `npm run build:server` | Passed |
+| Responsive sweep (`scripts/qa/brief13-responsive.mjs`, `TABS=home`, read-only preview on 9393 with approvals and an injected streak/limits block) | 14 cases (360, 390, 412, 600, 720, 900, 1024, 1280, zoom 125/150/200, large text 390/720, Fold7 cover duo 320): all 0 |
+
+Shots: `shots-polish/brief14/home-<case>.png` (1×, 256 colours).
+
+### Remaining
+
+- Without the streak/limits block (the stock demo snapshot), the large-text 390 case reported one overlap: a card under the bottom tab bar. This is a sweep artifact. Growing the window to the page height makes Chromium's mobile text autosizing enlarge every block by about 25%. At the real 300×650 size, the scroll pane ends exactly at the bar's top edge, so nothing is hidden. With the block present it audits 0.
+- Some modes' own alert and headline text is technical (QUANT, Trading Room in the demo snapshot), so their rows read "주의 상태" plus a button. Better wording has to come from each mode's collector, which this brief leaves alone.
+- 다음 결정 in the lead repeats the top 할 일 row on purpose: it is the same lead every tab has.
+
+STATUS: DONE

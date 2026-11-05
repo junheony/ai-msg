@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { HubOverview } from './HubOverview';
 import { hubStatusFixture } from './__fixtures__/status';
-import { healthScore, modeHp } from '../../shared/hub-game';
 import type { HubGame, HubStatus } from '../../shared/hub-types';
 
 const T = Date.parse('2026-10-30T13:00:00Z');
@@ -38,11 +37,16 @@ const show = (status: HubStatus) => render(<HubOverview status={status} error={n
 afterEach(cleanup);
 
 describe('HubOverview gamification', () => {
-  it('shows the health score and each mode HP from the states alone (no game block)', () => {
+  it('has no score ring, no HP bars and no 주의 list; 지금 할 일 leads, the history-backed parts hide (no game block)', () => {
     show(STATUS);
-    const score = healthScore(STATUS.modes.map((m) => m.state));
-    expect(screen.getByTestId('hub-score').getAttribute('aria-label')).toMatch(new RegExp(`^건강 점수 ${score}점`));
-    for (const m of STATUS.modes) expect(screen.getByRole('meter', { name: `${m.name} HP` }).getAttribute('aria-valuenow')).toBe(String(modeHp(m.state)));
+    expect(screen.queryByTestId('hub-score')).toBeNull();
+    expect(screen.queryByRole('meter', { name: /HP$/ })).toBeNull();
+    expect(screen.queryByRole('list', { name: '주의' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '주의 목록' })).toBeNull();
+    expect(screen.getByTestId('hub-overview').textContent).not.toMatch(/건강 점수|HP/);
+    const now = screen.getByRole('region', { name: '지금 상태' });
+    expect(within(now).getByTestId('hub-lead')).toBeTruthy();
+    expect(within(now).getByRole('list', { name: '할 일' }).querySelectorAll('li')).toHaveLength(2);
     // the history-backed parts hide
     expect(screen.queryByRole('region', { name: '무장애 연속' })).toBeNull();
     expect(screen.queryByRole('region', { name: '계정 한도' })).toBeNull();
@@ -50,7 +54,29 @@ describe('HubOverview gamification', () => {
     expect(screen.queryByRole('list', { name: '최근 해결' })).toBeNull();
   });
 
-  it('shows the streak, the last 24h of 해결 (two at most, outside the 주의 list), limits and badges', () => {
+  it('says so plainly when there is nothing to do', () => {
+    show({ ...STATUS, modes: STATUS.modes.map((m) => ({ ...m, state: 'ok' as const, alerts: [] })) });
+    expect(screen.queryByRole('list', { name: '할 일' })).toBeNull();
+    expect(screen.getByRole('region', { name: '지금 상태' }).textContent).toContain('지금 할 일 없음');
+    expect(screen.getByTestId('hub-lead').textContent).toContain('지금 결정할 것 없음');
+  });
+
+  it('puts an account near its weekly cap on 할 일, and never shows a file, path or service name there', () => {
+    const quant = STATUS.modes.find((m) => m.id === 'quant')!;
+    const noisy = { ...quant, state: 'warn' as const, alerts: [{ level: 'warn' as const, text: 'v9pp-ex 실패 · renders/draft.mp4', hint: 'systemctl --user restart quant' }], page: { ...quant.page!, headline: 'job_runner 멈춤' } };
+    show({ ...STATUS, modes: STATUS.modes.map((m) => (m.id === 'quant' ? noisy : m)), game: { ...game, limits: [{ id: 'b', label: 'Claude B', weekly: 97, resetsAt: iso(T + 26 * 60 * MIN) }, ...game.limits] } });
+    const todo = screen.getByRole('list', { name: '할 일' });
+    const limit = todo.querySelector('[data-todo="limit-b"]')!;
+    expect(limit.className).toBe('bad');
+    expect(limit.textContent).toContain('이번 주 한도 97% 사용');
+    expect(todo.querySelector('[data-todo="limit-a"]')).toBeNull(); // 30%: nothing to do
+    const q = todo.querySelector('[data-todo="mode-quant"]')!;
+    expect(q.textContent).toContain('주의 상태');
+    expect(todo.textContent).not.toMatch(/renders|\.mp4|systemctl|restart|서비스/);
+    expect(screen.getByTestId('hub-lead').textContent).not.toMatch(/systemctl|서비스/);
+  });
+
+  it('shows the streak beside 지금 할 일, the last 24h of 해결 (two at most, not 할 일 rows), limits and badges', () => {
     show({ ...STATUS, game });
     const streak = screen.getByRole('region', { name: '무장애 연속' });
     expect(streak.textContent).toContain('12');
@@ -62,6 +88,7 @@ describe('HubOverview gamification', () => {
     expect(resolved.textContent).toContain('시세 피드 끊김');
     expect(resolved.textContent).not.toContain('어제보다 오래된 해결');
     expect(resolved.closest('ul.att')).toBeNull();
+    expect(streak.textContent).toContain('오늘 해결 2건');
 
     const a = screen.getByRole('meter', { name: 'Claude A 주간 한도' });
     expect(a.getAttribute('aria-valuenow')).toBe('30');

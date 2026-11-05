@@ -61,6 +61,18 @@ const view = (api: CtlApi, mode: Parameters<typeof HubView>[0]['mode'] = 'home',
 afterEach(cleanup);
 
 describe('hub controls on the 개요', () => {
+  it('지금 할 일 leads with the open approvals (a locked one is not the owner\'s to decide here) and jumps to 승인함', async () => {
+    const { api } = fakeApi();
+    view(api, 'home');
+    const row = await waitFor(() => { const r = document.querySelector('[data-todo="inbox"]'); if (!r) throw new Error('no row'); return r as HTMLElement; });
+    expect(row.textContent).toContain('승인 요청 2건');
+    const scroll = vi.fn();
+    const inbox = document.getElementById('hub-inbox')!;
+    inbox.scrollIntoView = scroll;
+    fireEvent.click(within(row).getByRole('button', { name: '승인함 열기' }));
+    expect(scroll).toHaveBeenCalled();
+  });
+
   it('cards get 다음 작업 and the 승인 badge; Trading and QUANT get the lock line and no buttons', async () => {
     const { api } = fakeApi();
     view(api, 'home', () => {});

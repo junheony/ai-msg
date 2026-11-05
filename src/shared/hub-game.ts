@@ -7,10 +7,7 @@ import type { HubAchievement, HubGameDay, HubGameLimit, HubState } from './hub-t
 /** 건강 점수 per state: 정상 100 · 대기 80 · 미확인 70 · 주의 50 · 장애 0. */
 export const STATE_SCORE: Record<HubState, number> = { ok: 100, idle: 80, unknown: 70, warn: 50, down: 0 };
 
-/** A mode's HP (0…100): its state's score. */
-export const modeHp = (state: HubState): number => STATE_SCORE[state];
-
-/** The 개요 건강 점수: the rounded mean of every mode's score; null with no modes. */
+/** 건강 점수: the rounded mean of every mode's score; null with no modes. Not drawn: the history keeps each day's lowest. */
 export function healthScore(states: readonly HubState[]): number | null {
   if (!states.length) return null;
   return Math.round(states.reduce((s, st) => s + STATE_SCORE[st], 0) / states.length);

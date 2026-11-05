@@ -140,23 +140,27 @@ describe('HubPage template', () => {
 });
 
 describe('HubOverview', () => {
-  it('counts the states, names the first 장애 as the decision, and lets a 주의 row jump to its mode', () => {
+  it('counts the states, names the first 장애 as the decision, and lists what to do with a way to each mode', () => {
     const onOpenMode = vi.fn();
     render(<HubOverview status={STATUS} error={null} loading={false} fetchedAt={T} now={T} pushOn onOpenMode={onOpenMode} onRefresh={() => {}} />);
     const lead = screen.getByTestId('hub-lead');
     expect(lead.className).toContain('bad');
     expect(lead.textContent).toContain('장애 1 · 주의 1 · 정상 5 · 대기 1 · 미확인 1');
-    expect(lead.textContent).toContain('NEXUS — 연결 실패 → nexus 서비스 확인');
+    // the hint names a service ("nexus 서비스 확인"): the owner gets the fact and a way in, not the unit
+    expect(lead.textContent).toContain('NEXUS — 연결 실패');
+    expect(lead.textContent).not.toContain('서비스');
     const cards = screen.getByTestId('hub-overview').querySelectorAll('.card');
     expect(cards.length).toBe(9);
     expect(cards[1]!.className).toContain('bad');
     expect(cards[5]!.className).toContain('warn');
     expect(cards[5]!.textContent).toContain('프린터 4대 중 3대 가동');
     expect(cards[6]!.textContent).toContain('다음 · 조치 없음');
-    const att = screen.getByRole('list', { name: '주의' });
-    expect(att.querySelectorAll('li').length).toBe(2);
-    expect(att.querySelectorAll('li')[0]!.className).toBe('bad');
-    fireEvent.click(att.querySelectorAll('button')[1]!);
+    const todo = screen.getByRole('list', { name: '할 일' });
+    const rows = todo.querySelectorAll('li');
+    expect(rows.length).toBe(2);
+    expect(rows[0]!.className).toBe('bad');
+    expect(rows[1]!.textContent).toContain('sub1 전원·네트워크 확인');
+    fireEvent.click(screen.getByRole('button', { name: 'OPS · 펍덱 보기' }));
     expect(onOpenMode).toHaveBeenCalledWith('ops');
     fireEvent.click(screen.getByRole('button', { name: 'QUANT 열기' }));
     expect(onOpenMode).toHaveBeenCalledWith('quant');

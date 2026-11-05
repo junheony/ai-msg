@@ -37,16 +37,16 @@
   .hub-main .sec > summary .n { padding-left: 24px; }
 }
 
-/* ── 개요: the score and its headline, the streak and the limits ── */
+/* ── 개요: 지금 할 일 beside the streak and the limits ── */
 @container page (max-width: 959.98px) {
-  /* side by side, the headline beside a 168px ring got a sliver and broke one syllable per line, and the shorter panel
-     left a tall empty box beside the other */
-  .hub-main .gx-top, .hub-main .gx-split { grid-template-columns: minmax(0, 1fr); }
+  /* side by side, the 할 일 rows got a sliver and broke one syllable per line; stacked, each panel takes the width */
+  .hub-main .gx-top { grid-template-columns: minmax(0, 1fr); }
+  .hub-main .gx-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); align-items: stretch; }
 }
-@container page (max-width: 639.98px) {
-  .hub-main .gx-hero { flex-direction: column; align-items: stretch; gap: 16px; }
-  .hub-main .gx-score { align-self: center; width: 136px; height: 136px; }
-  .hub-main .gx-score-k { display: none; }
+@container page (max-width: 479.98px) {
+  /* the way in drops under the line instead of squeezing it */
+  .hub-main .att.gx-todo li { grid-template-columns: auto minmax(0, 1fr); }
+  .hub-main .gx-todo .gx-go { grid-column: 2; justify-self: start; }
 }
 /* the mode cards' next step and the two numbers: each its own line, never painted over the other */
 .hub-main .gx .card .al { min-width: 0; }

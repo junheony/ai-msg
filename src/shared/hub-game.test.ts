@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { achievementsOf, dayBefore, healthScore, kstDay, modeHp, streakOf } from './hub-game';
+import { achievementsOf, dayBefore, healthScore, kstDay, streakOf } from './hub-game';
 import type { HubGameDay } from './hub-types';
 
 const day = (d: string, down = false, maxAttention = 1): HubGameDay => ({ day: d, down, minScore: down ? 40 : 90, maxAttention });
 
-describe('건강 점수 · HP', () => {
+describe('건강 점수', () => {
   it('is the rounded mean of ok 100 / idle 80 / unknown 70 / warn 50 / down 0', () => {
     expect(healthScore(['ok', 'ok', 'ok', 'ok', 'ok', 'idle', 'warn', 'warn', 'warn'])).toBe(81);
     expect(healthScore(['ok', 'down'])).toBe(50);
     expect(healthScore(['unknown'])).toBe(70);
     expect(healthScore([])).toBeNull();
-    expect([modeHp('ok'), modeHp('idle'), modeHp('unknown'), modeHp('warn'), modeHp('down')]).toEqual([100, 80, 70, 50, 0]);
   });
 });
 
