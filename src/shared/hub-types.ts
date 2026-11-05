@@ -216,7 +216,12 @@ export interface NexusFeedItem {
 }
 export interface NexusSummary {
   listings: number | null;
+  /** 오늘 상장따리 DRY 손익(실현 기준; 미실현은 label). kr_gap 채점 net1k 합 아님. */
   ddari_pnl_usd: number | null;
+  ddari_realized_usd: number | null;
+  ddari_unrealized_usd: number | null;
+  /** 예: 실현 $-9.3 · 미실현 진행 3건 */
+  ddari_label: string | null;
   alerts_important: number | null;
   system_issues: number | null;
 }

@@ -4,6 +4,9 @@
  * The home JSON is picked field by field (bounded arrays, scrubbed strings, hrefs rewritten onto the outside
  * dashboard); the dashboard's act/yes/no/cmd knobs never leave this file.
  */
+import { execFileSync } from 'child_process';
+import { homedir } from 'os';
+import { join } from 'path';
 import type { HubAlert, HubKpi, HubLink, HubMetricValue, HubMode, HubSection, HubSource, HubState, NexusAction, NexusBin, NexusFeedItem, NexusHome, NexusListing, NexusOp, NexusScoreRow, NexusSummary, NexusWalletRow } from '../../shared/hub-types';
 import { DEFAULT_LINKS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, STALE_LIMIT_MS, agoFrom, arr, bool, downMode, fmtClock, fmtInt, fmtKst, fmtNum, fmtUsd, isObj, kpi, latestIso, num, objs, page, probe, scrub, sec, slowCache, sortAlerts, str, toIso, type HubDeps, type SlowResult } from './shared';
 
@@ -173,10 +176,29 @@ function buildActivity(h: Omit<NexusHome, "summary" | "activity">, dash: string)
   const important = h.actions.filter((a) => a.tone === "bad" || a.tone === "warn" || a.fold === "fix").length;
   // 오늘 요약: 누적 n_seen이 아니라 upcoming+pending+recent만.
   const listingN = (h.listing.upcoming ?? 0) + (h.listing.pending ?? 0) + h.listing.recent.length;
-  const ddariSum = h.today.real.reduce((acc, r) => acc + (typeof r.net1k === "number" ? r.net1k : 0), 0);
+  // 따리 DRY = 상장따리 페이퍼(listing_hedged + listing_ddari_engine). today.real(kr_gap 채점 net1k) 쓰지 않음.
+  let ddari_pnl_usd: number | null = null;
+  let ddari_realized_usd: number | null = null;
+  let ddari_unrealized_usd: number | null = null;
+  let ddari_label: string | null = null;
+  try {
+    const ds = h.today.day_start ? Date.parse(h.today.day_start) / 1000 : 0;
+    const script = join(homedir(), "ai-msg/scripts/ddari_today_dry.py");
+    const out = execFileSync("/usr/bin/python3", [script, String(ds || 0)], { timeout: 3000, encoding: "utf-8" });
+    const j = JSON.parse(out || "{}") as { realized?: number; unrealized?: number | null; total?: number; label?: string };
+    ddari_realized_usd = typeof j.realized === "number" ? j.realized : null;
+    ddari_unrealized_usd = typeof j.unrealized === "number" ? j.unrealized : null;
+    ddari_pnl_usd = typeof j.total === "number" ? j.total : ddari_realized_usd;
+    ddari_label = typeof j.label === "string" ? j.label : null;
+  } catch {
+    ddari_label = "따리 DRY 집계 실패";
+  }
   const summary: NexusSummary = {
     listings: listingN,
-    ddari_pnl_usd: h.today.real.length ? ddariSum : null,
+    ddari_pnl_usd,
+    ddari_realized_usd,
+    ddari_unrealized_usd,
+    ddari_label,
     alerts_important: important,
     system_issues: (h.head.failed_nexus ?? 0) + (h.late ? 1 : 0) + (h.kr.fresh === false ? 1 : 0),
   };
