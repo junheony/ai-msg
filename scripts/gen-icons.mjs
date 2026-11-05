@@ -2,7 +2,7 @@
 // Run: node scripts/gen-icons.mjs   (writes src/ui/public/icons/*.png)
 //
 // The app icon is the MSG mark (the one the old AI-MSG Chrome app and the legacy/mac-master branch shipped: a
-// faceted crystal grain whose lower-left corner is a speech tail), since BRIEF16 in brass facets on a pine tile, drawn here
+// faceted crystal grain whose lower-left corner is a speech tail), since BRIEF18 in porcelain facets on a cobalt tile, drawn here
 // from its vector polygons (4x4 supersampled), so every size is rendered at full resolution rather than scaled down. The badge
 // (Android shows it as a monochrome silhouette next to the notification — a colour icon with a background turns into a
 // white square) is the silhouette alone, white on transparent, with the facet Y cut out.
@@ -57,17 +57,17 @@ function encodePng(w, h, channels, px) {
 // ---- The mark (24-unit box, the polygons of the original SVG mark) ----
 
 const FACES = [
-  { pts: [[12, 1.4], [20.31, 6.2], [12, 11], [3.69, 6.2]], rgb: [0xf3, 0xe2, 0xb8] }, // top: the lit face
-  { pts: [[3.69, 6.2], [12, 11], [12, 20.6], [8.26, 18.44], [4.1, 22.4], [5.19, 16.66], [3.69, 15.8]], rgb: [0xd9, 0xb6, 0x72] }, // left + tail
-  { pts: [[12, 11], [20.31, 6.2], [20.31, 15.8], [12, 20.6]], rgb: [0xa8, 0x87, 0x4a] }, // right: the shade
+  { pts: [[12, 1.4], [20.31, 6.2], [12, 11], [3.69, 6.2]], rgb: [0xff, 0xff, 0xff] }, // top: the lit face
+  { pts: [[3.69, 6.2], [12, 11], [12, 20.6], [8.26, 18.44], [4.1, 22.4], [5.19, 16.66], [3.69, 15.8]], rgb: [0xd7, 0xe1, 0xff] }, // left + tail
+  { pts: [[12, 11], [20.31, 6.2], [20.31, 15.8], [12, 20.6]], rgb: [0x9f, 0xb6, 0xf7] }, // right: the shade
 ];
 /** The facet edges cut out of the monochrome badge (centre lines, `CUT` units wide). */
 const CUTS = [[[3.69, 6.2], [12, 11]], [[12, 11], [20.31, 6.2]], [[12, 11], [12, 20.6]]];
 const CUT = 1.5;
 /** The mark's visual centre in the box (its extent is x 3.69..20.31, y 1.4..22.4). */
 const CENTER = [12, 11.9];
-const TILE_TOP = [0x1f, 0x4a, 0x3c];
-const TILE_BOTTOM = [0x0e, 0x2a, 0x21];
+const TILE_TOP = [0x3b, 0x6c, 0xff];
+const TILE_BOTTOM = [0x18, 0x38, 0xb8];
 
 function inside(x, y, pts) {
   let hit = false;

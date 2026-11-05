@@ -1,14 +1,13 @@
 /* 리서치: a reading page inside the dashboard. Hahmlet carries the headlines, the hub's fonts carry everything else.
    The one loud element is the lead's flat cover, inked by its narrative; the rest stays on the page's own ground. */
-[data-mode="research"] { --mode-hue: rgb(95 199 168); }
 
 .rs {
   --rs-serif: "Hahmlet Variable", "Noto Serif KR", "Noto Serif CJK KR", "Nanum Myeongjo", "AppleMyungjo", serif;
-  --rs-rwa: #5fc7a8; --rs-perp: #ef8a6a; --rs-ai: #a3a5ff; --rs-launch: #e0b84a; --rs-other: var(--muted);
+  --rs-rwa: #5cbde6; --rs-perp: #ef8a6a; --rs-ai: #a3a5ff; --rs-launch: #e0b84a; --rs-other: var(--muted);
   display: flex; flex-direction: column; gap: 32px; margin-top: 40px; padding-top: 40px; border-top: 1px solid var(--line-strong);
 }
-:root[data-theme="light"] .rs { --rs-rwa: #0f6b56; --rs-perp: #ab3f1c; --rs-ai: #4546bd; --rs-launch: #755708; }
-@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .rs { --rs-rwa: #0f6b56; --rs-perp: #ab3f1c; --rs-ai: #4546bd; --rs-launch: #755708; } }
+:root[data-theme="light"] .rs { --rs-rwa: #0b6488; --rs-perp: #ab3f1c; --rs-ai: #4546bd; --rs-launch: #755708; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .rs { --rs-rwa: #0b6488; --rs-perp: #ab3f1c; --rs-ai: #4546bd; --rs-launch: #755708; } }
 .rs [data-tone="rwa"] { --rs-tone: var(--rs-rwa); }
 .rs [data-tone="perp"] { --rs-tone: var(--rs-perp); }
 .rs [data-tone="ai"] { --rs-tone: var(--rs-ai); }
@@ -38,7 +37,7 @@
   display: flex; flex-direction: column; gap: 48px; min-height: 440px; padding: 36px 44px 36px; border-radius: 20px;
   background: var(--rs-ink); color: var(--rs-on); transition: background-color .25s;
 }
-.rs-lead[data-tone="rwa"] { --rs-ink: #103f39; --rs-on: #e8f7ef; --rs-on-2: #aed8c9; }
+.rs-lead[data-tone="rwa"] { --rs-ink: #0e3346; --rs-on: #e6f4fb; --rs-on-2: #a9d0e3; }
 .rs-lead[data-tone="perp"] { --rs-ink: #521f17; --rs-on: #fdeae1; --rs-on-2: #e8baa8; }
 .rs-lead[data-tone="ai"] { --rs-ink: #272763; --rs-on: #ebebff; --rs-on-2: #bcbcea; }
 .rs-lead[data-tone="launch"] { --rs-ink: #453408; --rs-on: #fcf2cf; --rs-on-2: #e0cc8d; }

@@ -60,7 +60,7 @@
    needed, amber when blocked or stopped, a quiet solid ring when finished, dotted when idle */
 .gs-ava { position: relative; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: color-mix(in srgb, currentColor 12%, var(--panel)); color: var(--gs-face, #a78bfa); }
 .gs-ava.acc-a { --gs-face: #a78bfa; }
-.gs-ava.acc-b { --gs-face: #34d3b4; }
+.gs-ava.acc-b { --gs-face: #4cc3f0; }
 .gs-ava.acc-c { --gs-face: #f47fa4; }
 .gs-ava.acc-codex { --gs-face: #e9c46a; }
 .gs-ava.acc-unknown { --gs-face: #9a98ad; }

@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+// BRIEF18: the product face, split by glyph range so a page downloads only the Hangul it shows.
+import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 import './styles.css';
 import './hub/hub-sections.css';
 import './hub/hub-themes.css';
@@ -9,7 +11,7 @@ import './hub/hub-shell.css';
 // BRIEF13: the page as a size container (cover screen, duo, unfolded inner screen) — after the shell, before the terminal.
 import './hub/hub-responsive.css';
 import './terminal.css';
-// BRIEF16: the brand layer (type, depth, the minute track) — last, over every sheet.
+// BRIEF16/18: the brand layer (type, depth, the title scale) — last, over every sheet.
 import './hub/hub-brand.css';
 import { applyPrefs, loadPrefs } from './prefs';
 import { pinShell, relaxViewport, watchShell } from './shellFit';

@@ -1,39 +1,39 @@
-/* ───────── BRIEF16: the brand layer ─────────
-   One look for the whole product, drawn from a chronometer: a deep pine dial at night, brass indices, ivory numerals;
-   in daylight a sage porcelain face with the same brass. Loaded last, so it wins at equal specificity. Colours come
+/* ───────── The brand layer (BRIEF16 structure, BRIEF18 colour and type) ─────────
+   One look for the whole product: a signal instrument. Graphite at night, cool porcelain by day, and one cobalt
+   signal that means "under control": the accent, the selected place and every healthy state are the same blue, so
+   amber and red are the only things that ever interrupt. Loaded last, so it wins at equal specificity. Colours come
    from the theme tokens (styles.css, hub-themes.css); this sheet adds only roles, type, depth and one signature:
-   the title band ends on a brass minute track, the same on every tab.
+   the title band ends on a measured scale with a cobalt index, the same on every tab.
 
-   Type: page titles, lead sentences and empty-state headings are set in Hahmlet (a Korean serif, already shipped for
-   리서치); body stays on the system sans; numerals stay in the condensed data face. Radii step by role: panels 16,
-   rows and inputs 10, chips and buttons full. Motion: the minute track draws once when a page mounts. */
+   Type: Pretendard (shipped, split by glyph range) for everything set in Korean, heavy and tight for titles;
+   numerals stay in the condensed data face. Radii step by role: panels 16, rows and inputs 10, chips and buttons
+   full. Motion: the scale draws once when a page mounts. */
 
 :root {
-  --display: "Hahmlet Variable", "Noto Serif KR", "Noto Serif CJK KR", "Nanum Myeongjo", "AppleMyungjo", serif;
-  --brass: var(--accent);
-  --tick: color-mix(in srgb, var(--accent) 38%, transparent);
+  --display: var(--font);
+  --tick: color-mix(in srgb, var(--fg) 26%, transparent);
   --tick-faint: color-mix(in srgb, var(--fg) 14%, transparent);
   --surface: linear-gradient(180deg, color-mix(in srgb, var(--panel) 72%, var(--bg)), var(--bg-raised));
   --depth: inset 0 1px 0 color-mix(in srgb, var(--fg-strong) 6%, transparent), 0 1px 0 rgb(0 0 0 / .3), 0 24px 48px -36px rgb(0 0 0 / .9);
   --r-panel: 16px; --r-row: 10px;
 }
 :root[data-theme="light"] {
-  --tick: color-mix(in srgb, var(--accent) 55%, transparent);
+  --tick: color-mix(in srgb, var(--fg) 30%, transparent);
   --surface: linear-gradient(180deg, var(--panel), color-mix(in srgb, var(--panel) 70%, var(--bg)));
-  --depth: 0 0 0 1px color-mix(in srgb, var(--fg-strong) 3%, transparent), 0 1px 2px rgb(16 40 30 / .06), 0 18px 36px -28px rgb(16 40 30 / .28);
+  --depth: 0 0 0 1px color-mix(in srgb, var(--fg-strong) 3%, transparent), 0 1px 2px rgb(20 24 36 / .06), 0 18px 36px -28px rgb(20 24 36 / .28);
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    --tick: color-mix(in srgb, var(--accent) 55%, transparent);
+    --tick: color-mix(in srgb, var(--fg) 30%, transparent);
     --surface: linear-gradient(180deg, var(--panel), color-mix(in srgb, var(--panel) 70%, var(--bg)));
-    --depth: 0 0 0 1px color-mix(in srgb, var(--fg-strong) 3%, transparent), 0 1px 2px rgb(16 40 30 / .06), 0 18px 36px -28px rgb(16 40 30 / .28);
+    --depth: 0 0 0 1px color-mix(in srgb, var(--fg-strong) 3%, transparent), 0 1px 2px rgb(20 24 36 / .06), 0 18px 36px -28px rgb(20 24 36 / .28);
   }
 }
 
 ::selection { background: color-mix(in srgb, var(--accent) 32%, transparent); color: var(--fg-strong); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* ── shell: the top bar and rail are the watch case, one step darker (lighter in daylight) than the dial ── */
+/* ── shell: the top bar and rail are the instrument case, one step darker (lighter in daylight) than the face ── */
 .topbar { background: var(--sidebar); border-bottom-color: var(--line); }
 .rail { background: var(--sidebar); border-right-color: var(--line); }
 .rail-btn { color: var(--muted); transition: color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease); }
@@ -42,32 +42,32 @@
 .rail-btn.on .rail-label { font-weight: 600; }
 .hub-switch-icon, .mode-ico { color: var(--accent); }
 
-/* ── the title band: a serif title on the dial, the minute track under it ── */
+/* ── the title band: a heavy, tight title, the measured scale under it ── */
 .ph { border-bottom: 1px solid var(--line); }
-/* bands that do not stick still anchor the track */
+/* bands that do not stick still anchor the scale */
 .hub-page[data-mode="trading"] .ph.ph, .lab-embed-head > .ph.ph { position: relative; }
 .ph::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 7px; pointer-events: none;
   background:
-    linear-gradient(var(--accent), var(--accent)) left bottom / 44px 2px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) left bottom / 48px 3px no-repeat,
     repeating-linear-gradient(90deg, var(--tick) 0 1px, transparent 1px 60px) left bottom / 100% 7px no-repeat,
     repeating-linear-gradient(90deg, var(--tick-faint) 0 1px, transparent 1px 12px) left bottom / 100% 4px no-repeat;
   -webkit-mask-image: linear-gradient(90deg, #000 0, #000 30%, transparent 92%); mask-image: linear-gradient(90deg, #000 0, #000 30%, transparent 92%);
   transform-origin: left; animation: brand-track .9s var(--ease) both;
 }
 @keyframes brand-track { from { transform: scaleX(0); opacity: 0; } }
-.ph h1 { font-family: var(--display); font-weight: 600; font-size: calc(32px * var(--font-scale, 1)); letter-spacing: -.02em; line-height: 1.12; }
+.ph h1 { font-family: var(--display); font-weight: 750; font-size: calc(32px * var(--font-scale, 1)); letter-spacing: -.035em; line-height: 1.12; }
 .mode-ico { width: 36px; height: 36px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
 .hub-st { border-radius: var(--r-full); padding: 0 9px 0 8px; }
 .hub-tag { border-radius: var(--r-full); padding: 1px 8px; }
-.hub-fh-title { font-family: var(--display); font-weight: 600; letter-spacing: -.015em; }
+.hub-fh-title { font-family: var(--display); font-weight: 700; letter-spacing: -.02em; }
 
 /* ── lead: the headline is a sentence, so it reads as one ── */
-.lead .h { font-family: var(--display); font-weight: 500; letter-spacing: -.015em; line-height: 1.32; }
+.lead .h { font-family: var(--display); font-weight: 650; letter-spacing: -.025em; line-height: 1.3; }
 .lead .d-k { border-radius: var(--r-full); padding: 1px 9px; }
 .lead::before, .lead.warn::before, .lead.bad::before { width: 2px; border-radius: 1px; }
 
-/* ── depth: panels sit on the dial, lit from above ── */
+/* ── depth: panels sit on the face, lit from above ── */
 .kpis { border-radius: var(--r-panel); border-color: var(--line); background: var(--surface); box-shadow: var(--depth); }
 .kpi { border-color: var(--line); }
 .kpi .l { color: var(--muted); }
@@ -77,14 +77,14 @@
 :root:not([data-hub-theme="classic"]) .app:not([data-terminal]) .gx .card { border-radius: var(--r-panel); }
 :root:not([data-hub-theme="classic"]) .app:not([data-terminal]) .gx-todo li { margin: 0; padding: 12px 6px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
 :root:not([data-hub-theme="classic"]) .app:not([data-terminal]) .gx-todo li:last-child { border-bottom: 0; }
-/* daylight (and the classic hub) gets the same lit panels as the dial */
+/* daylight (and the classic hub) gets the same lit panels */
 :root[data-hub-theme="classic"] .app:not([data-terminal]) .gx-panel { padding: 20px 22px; border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--surface); box-shadow: var(--depth); }
 :root:not([data-hub-theme="classic"]) .app:not([data-terminal]) .gx .card .ico { border-radius: 50%; background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
-/* the card's top bar stays a state colour; on the dial it is a short index, not a stripe across the card */
+/* the card's top bar stays a state colour: a short index, not a stripe across the card */
 :root:not([data-hub-theme="classic"]) .app:not([data-terminal]) .gx .card::before { right: auto; width: 44px; height: 2px; }
 .sec-title { letter-spacing: -.005em; }
 
-/* ── controls: buttons are round-ended, the hover is brass ── */
+/* ── controls: buttons are round-ended, the hover is cobalt ── */
 .pill { border-radius: var(--r-full); }
 .pill.btn:hover:not(:disabled), .gx-go:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong)); color: var(--fg-strong); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .pill.btn, .gx-go { transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
@@ -93,17 +93,17 @@
 .sf-tab[aria-selected="true"] { border-bottom-color: var(--accent); }
 
 /* ── empty and loading states: a heading in the display face, the way forward under it ── */
-.rs-empty-h, .rp-empty-h { font-family: var(--display); font-weight: 600; }
+.rs-empty-h, .rp-empty-h { font-family: var(--display); font-weight: 700; letter-spacing: -.02em; }
 .hub-notice.muted { border-radius: var(--r-row); }
 .tr-loading, .hub-loading { background-image: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--accent) 10%, transparent) 50%, transparent 70%); background-size: 220% 100%; animation: brand-sheen 2.4s linear infinite; }
 @keyframes brand-sheen { from { background-position: 120% 0; } to { background-position: -120% 0; } }
 
 /* ── 야핑봇: its page heading and its panels join the rest (yapping.css loads later, hence the doubled class) ── */
-.yp-heading.yp-heading h2 { font-family: var(--display); letter-spacing: -.02em; }
+.yp-heading.yp-heading h2 { font-family: var(--display); font-weight: 750; letter-spacing: -.035em; }
 .yp-budget.yp-budget { border-color: var(--line); border-radius: var(--r-panel); background: var(--surface); box-shadow: var(--depth); }
 
-/* ── 터미널: the same case and dial ── */
-.newchat .newchat-greeting { font-family: var(--display); font-weight: 600; letter-spacing: -.02em; }
+/* ── 터미널: the same case and face ── */
+.newchat .newchat-greeting { font-family: var(--display); font-weight: 750; letter-spacing: -.035em; }
 
 @media (max-width: 720px) {
   :root[data-hub-theme="classic"] .app:not([data-terminal]) .gx-panel { padding: 16px 14px; }

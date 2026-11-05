@@ -1284,3 +1284,81 @@ All shots were opened and checked by eye. The first pass laid the lanes side by 
 - Not checked: the responsive sweep (`brief13-responsive.mjs`) across all 14 sizes, and real devices. Only 1440 and 390 were shot.
 
 STATUS: DONE
+
+## BRIEF18
+
+Removed the pine-and-brass brand from every hub tab and rebuilt the colour, type and depth as one product look. Behaviour, data, server code and the recommendation rules did not change. BRIEF17's 추천 다음 작업 (승인 필요 / 바로 진행, evidence, 진행·보류, the 직접 입력 fold) works as before; only its paint changed.
+
+### Design system: "cobalt signal on graphite"
+
+The hub is an instrument that tells you whether things are under control. Blue means "under control" and is both the brand and the 정상 state. Amber and red are the only colours that interrupt. Everything else is neutral graphite (dark) or porcelain (light), so the signal is the one thing that carries colour.
+
+| Token | Dark | Light |
+|---|---|---|
+| Page / raised / sidebar / panel | `#16171a` / `#1b1c20` / `#111215` / `#202227` | `#f3f4f7` / `#eaecf1` / `#fbfbfd` / `#ffffff` |
+| Text / strong / muted / faint | `#e8e9ed` / `#fafafb` / `#a7abb5` / `#8f949f` | `#15171c` / `#0a0b0f` / `#4a505c` / `#5a606c` |
+| Accent (brand, 정상) / link | `#5b8cff` / `#86a8ff` | `#2353e6` / `#1f4cd6` |
+| Primary button | `#2f62f5`, white text | `#2353e6`, white text |
+| 주의 / 장애 | `#f2a93b` / `#ff6b5e` | `#b04f00` / `#c4332a` |
+
+- **Type.** Pretendard Variable (OFL, the `pretendard` dev package) is the product face for Hangul and Latin. It replaces the system stack and the Hahmlet titles. It ships as 92 glyph-range subsets (each ≤ 43 KB), so a page downloads only the Hangul it shows. Barlow Semi Condensed stays for figures. Titles are set heavy and tight: 750 weight, -0.035em.
+- **Signature.** The title scale under each tab heading (a ruled tick strip with a 48×3 px cobalt index) is the one memorable piece. It is the same on all 12 tabs. All tabs share the brand cobalt (`[data-mode] { --mode-hue: var(--accent) }`), and the title and rail say where you are.
+- **승인 필요.** This lane is marked with a full-ink band, like a signature line that waits for you, not with a colour. 바로 진행 keeps the cobalt.
+- **Buttons.** There is one filled button per surface, the primary cobalt with white text (승인함에서 결정, 진행, 보고서 열기). Everything else is ghost.
+- **Depth.** Panels are a 2-step surface gradient with a hairline edge. Light shadows use a cool ink (`rgb(20 24 36 / …)`) instead of warm grey.
+- **Motion.** Unchanged and restrained. `prefers-reduced-motion` is respected as before, and all shots were taken with it on.
+- **App icon.** The crystal mark is now porcelain facets on a cobalt tile (`gen-icons.mjs` re-run). `theme-color` is `#111215` / `#fbfbfd` and the manifest background is `#16171a`.
+
+### What changed
+
+- `styles.css`: dark and light tokens (both light blocks), the font stack, and one mode hue for all tabs.
+- `hub-themes.css`: the default glass theme now mirrors the new tokens. The opt-in arcade and pastel themes swapped their mint 정상 for a blue.
+- `hub-brand.css`: Hahmlet and brass removed, plus the title-scale weights.
+- `controls.css`: the solid button is the primary cobalt, edges use the new neutral, and the 승인 필요 lane is in ink. The 보류 / 직접 입력 fold headers are now 44 px tall tap targets (the responsive sweep flagged them at 25 px).
+- `research.css`: the research tab follows the shared hue. The RWA tone moved from teal to sea blue. Research keeps its own serif for headlines.
+- `chartTheme.ts`: the danger fallback was updated. The candle option "초록↑" still draws green up / red down, because that is a market convention the owner picks, not the brand.
+- Game studio: the account avatar `acc-b` changed from mint to sky blue.
+- `DeckMark`, its test, `gen-icons.mjs` and the icons: the new tile.
+- `index.html`, `game-studio.html`, `prefs.ts`, the manifest and `themeColor.test.ts`: the new theme-color.
+
+### Screens checked (`shots-polish/brief18/`)
+
+- `before/` and `after/` each hold `{dark,light}/<tab>-w{1440,390}.png`: 12 tabs, 2 themes and 2 widths, so 48 full-height shots each, plus `capture.json`.
+- `compare/` holds 48 images: the before shot on the left and the after shot on the right, with the top of each screen.
+- The shots came from the read-only preview with `scripts/qa/brief18-capture.mjs`. The clock was pinned and motion reduced. The script refuses any server except the preview and aborts any non-GET to the hub API.
+- Per shot it also measures the visible elements whose text, fill or border is green (hue 75–175°, saturation ≥ 25 %).
+
+| | Before | After |
+|---|---|---|
+| Shots with visible green | 48 / 48 | 0 / 48 |
+| Page errors | 0 | 0 |
+| Horizontal scroll | 0 | 0 |
+| Write requests attempted | 0 | 0 |
+
+All after shots were opened and checked by eye. One problem was found and fixed. In the first pass, the filled buttons in dark used a pale tint of the hue with dark text and read as disabled, so they became the solid primary cobalt.
+
+**Responsive sweep** (`brief13-responsive.mjs`, dark, all tabs): 360, 412, 720, 900 and 1024 wide; zoom 125/150/200 %; large text at 390 and 720; and Fold7 duo at 320. No horizontal scroll, offscreen, overlap or clipping. The only finding was the 25 px fold header above, which is now fixed.
+
+### Not green on purpose (data, not brand)
+
+- Engine colours, avatars, diff added lines, syntax highlighting, and model/account series colours in charts. They identify a thing; they don't brand the screen.
+- The "초록↑" candle option (an owner setting).
+- The mini page (`mini.html`), which is out of scope for the hub tabs and keeps its own palette.
+- The opt-in arcade and pastel themes keep their own palettes. Their 정상 is now blue.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| `npx vitest run --maxWorkers=3` | 383 files / 4,887 tests passed |
+| `npm run typecheck` | Passed |
+| `npm run build` (with the bundle check) / `npm run build:server` | Passed |
+| `node scripts/contrast-check.mjs` (WCAG, dark and light tokens) | All pairs pass |
+
+### Not done / remaining
+
+- Committed on `feat/ui-polish` only. Nothing was pushed, merged, deployed or restarted, and no other service was touched. The preview ran on 9392 and 9393.
+- Not checked on real devices. Fold7 and tablet sizes were checked in the emulated sweep only.
+- Waiting for the owner's OK on the shots.
+
+STATUS: DONE

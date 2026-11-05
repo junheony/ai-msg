@@ -38,10 +38,11 @@ export function readChartTheme(el: Element, candleColors: CandleColors): ChartTh
   const v = (name: string, fallback: string) => cs.getPropertyValue(name).trim() || fallback;
   const dark = isDarkTheme();
   const series = dark ? DARK_SERIES : LIGHT_SERIES;
-  const ok = v('--ok', dark ? '#7fae7a' : '#457841');
-  const danger = v('--danger', dark ? '#e2675b' : '#c24136');
-  // 국내 convention: red up, blue down (the palette's red and blue slots); 해외: the shell's ok/danger greens and reds.
-  const [up, down] = candleColors === 'kr' ? [series[7]!, series[0]!] : [ok, danger];
+  const danger = v('--danger', dark ? '#ff6b5e' : '#c4332a');
+  // 국내 convention: red up, blue down (the palette's red and blue slots); 해외 (the "초록↑" choice): the palette's green
+  // up and the shell's red down. Candle colour is a market convention the owner picks, so it no longer follows --ok,
+  // which is the brand's blue since BRIEF18 and would read as "down" next to the 국내 setting.
+  const [up, down] = candleColors === 'kr' ? [series[7]!, series[0]!] : [series[2]!, danger];
   const textPx = Math.max(9, Math.round(parseFloat(v('--fs-2xs', '')) || 11 * (parseFloat(v('--font-scale', '1')) || 1)));
   return {
     textPx,

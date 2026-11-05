@@ -87,7 +87,7 @@ function systemLight(root: HTMLElement): boolean {
 }
 
 /** The top bar's colour (--sidebar) per theme: the browser chrome / status bar matches the bar under it. */
-export const THEME_COLOR = { dark: '#0a1411', light: '#f6f8f3' } as const;
+export const THEME_COLOR = { dark: '#111215', light: '#fbfbfd' } as const;
 
 /**
  * index.html carries one theme-color meta per colour scheme. A forced theme points both at its colour (the browser
