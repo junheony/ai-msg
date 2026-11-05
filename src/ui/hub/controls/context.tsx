@@ -8,6 +8,8 @@ import type { ControlsFeed } from './useControls';
 export interface CtlContext {
   feed: ControlsFeed;
   compose: (mode: string) => void;
+  /** 실행 관리 as a sheet (a card's "진행 상황 보기"). */
+  openRuns?: () => void;
   /** `~/x` or absolute; the shell opens that folder's latest session, or a new chat there. */
   openTerminal?: (cwd: string) => void;
 }

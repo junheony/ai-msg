@@ -26,7 +26,7 @@ export function fmtElapsed(ms: number | null): string {
 }
 
 /** The log tail (newest at the bottom, scrolled there) or REPORT.md rendered, in a sheet over the hub. */
-function RunViewer({ run, what, onClose }: { run: RunItem; what: 'log' | 'report'; onClose: () => void }) {
+export function RunViewer({ run, what, onClose }: { run: RunItem; what: 'log' | 'report'; onClose: () => void }) {
   const ctl = useCtl()!;
   const [text, setText] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -157,7 +157,7 @@ export function RunsDrawer({ now, onClose }: { now: number; onClose: () => void 
             <span className="ctl-muted">{going.length ? `${going.length}개 진행 중` : '진행 중인 작업 없음'}{failed ? ` · 실패 ${failed}` : ''}</span>
             <button ref={closeRef} type="button" className="ctl-x" onClick={onClose} aria-label="닫기">×</button>
           </div>
-          {!ctl.feed.runs ? <p className="ctl-muted">불러오는 중…</p> : runs.length === 0 ? <p className="ctl-empty">아직 맡긴 작업이 없어요. 모드 카드의 다음 작업에서 시작하세요.</p> : <>
+          {!ctl.feed.runs ? <p className="ctl-muted">불러오는 중…</p> : runs.length === 0 ? <p className="ctl-empty">아직 맡긴 작업이 없어요. 개요의 추천 다음 작업에서 시작하세요.</p> : <>
             {going.length > 0 && <section className="ctl-run-group" aria-label="진행 중"><h3>진행 중</h3><ul className="ctl-run-list">{going.map(row)}</ul></section>}
             {ended.length > 0 && <section className="ctl-run-group" aria-label="지난 작업"><h3>지난 작업</h3><ul className="ctl-run-list">{shown.map(row)}</ul>
               {ended.length > shown.length && <button type="button" className="ctl-more" onClick={() => setAll(true)}>이전 작업도 보기</button>}

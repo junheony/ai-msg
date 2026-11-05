@@ -73,21 +73,22 @@ describe('hub controls on the 개요', () => {
     expect(scroll).toHaveBeenCalled();
   });
 
-  it('cards get 다음 작업 and the 승인 badge; Trading and QUANT get the lock line and no buttons', async () => {
+  it('cards carry only the 승인 badge (no brief to write on the 개요); Trading and QUANT get the lock line and no buttons', async () => {
     const { api } = fakeApi();
     view(api, 'home', () => {});
     await screen.findByTestId('ctl-acts-video');
     const video = within(screen.getByTestId('ctl-acts-video'));
-    expect(video.getByRole('button', { name: '다음 작업' })).toBeTruthy();
+    expect(video.queryByRole('button', { name: '다음 작업' })).toBeNull();
+    expect(video.queryByRole('button', { name: '직접 입력' })).toBeNull();
     // a folder is not something the 개요 shows: 터미널 lives on the mode page head
     expect(video.queryByRole('button', { name: '터미널' })).toBeNull();
     expect(video.getByRole('button', { name: '승인 대기 1건' })).toBeTruthy();
+    // a card with nothing waiting has no action strip at all
+    expect(screen.queryByTestId('ctl-acts-game')).toBeNull();
     for (const m of ['trading', 'quant']) {
       expect(screen.queryByTestId(`ctl-acts-${m}`)).toBeNull();
       expect(screen.getByTestId(`ctl-locked-${m}`).textContent).toBe(LOCK);
     }
-    const tradingCard = document.querySelector('.card[data-mode="trading"]')!;
-    expect(within(tradingCard as HTMLElement).queryByRole('button', { name: '다음 작업' })).toBeNull();
   });
 
   it('a trading request is read-only: lock band, no approve or reject', async () => {
@@ -137,13 +138,23 @@ describe('hub controls on the 개요', () => {
   });
 });
 
-describe('다음 작업 composer', () => {
+/** 직접 입력 is folded under 추천 다음 작업: open it and pick the mode. */
+async function openComposer(label = '영상 스튜디오') {
+  const box = await screen.findByTestId('recommendations');
+  const manual = box.querySelector('details.rec-manual') as HTMLDetailsElement;
+  expect(manual.open).toBe(false);
+  manual.open = true;
+  fireEvent.click(within(manual).getByRole('button', { name: label }));
+  return screen.getByTestId('composer');
+}
+
+describe('직접 입력 composer', () => {
   it('greys out Codex and Hermes with the reset, launches only after the confirm step', async () => {
     const { api, calls } = fakeApi();
     view(api);
-    await screen.findByTestId('ctl-acts-video');
-    fireEvent.click(within(screen.getByTestId('ctl-acts-video')).getByRole('button', { name: '다음 작업' }));
-    const dlg = screen.getByTestId('composer');
+    const dlg = await openComposer();
+    // engine, folder and the rules note are folded away until asked for
+    expect((within(dlg).getByTestId('composer-advanced') as HTMLDetailsElement).open).toBe(false);
     expect((within(dlg).getByTestId('engine-codex').querySelector('input') as HTMLInputElement).disabled).toBe(true);
     expect((within(dlg).getByTestId('engine-hermes').querySelector('input') as HTMLInputElement).disabled).toBe(true);
     expect(within(dlg).getByTestId('engine-codex').textContent).toContain('해제');
@@ -164,9 +175,7 @@ describe('다음 작업 composer', () => {
   it('봇에게 files into the queue', async () => {
     const { api, calls } = fakeApi();
     view(api);
-    await screen.findByTestId('ctl-acts-video');
-    fireEvent.click(within(screen.getByTestId('ctl-acts-video')).getByRole('button', { name: '다음 작업' }));
-    const dlg = screen.getByTestId('composer');
+    const dlg = await openComposer();
     fireEvent.click(within(dlg).getByRole('tab', { name: '봇에게' }));
     fireEvent.change(within(dlg).getByPlaceholderText(/봇이/), { target: { value: 'Three hooks for ep 5' } });
     fireEvent.click(within(dlg).getByRole('button', { name: '다음' }));
@@ -175,11 +184,9 @@ describe('다음 작업 composer', () => {
   });
 });
 
-/** 실행 관리 has one way in: 다음 작업 → 실행 → "실행 관리 보기". */
+/** 실행 관리 opens as a sheet: here via 직접 입력 → 실행 → "실행 관리 보기". */
 async function openRuns() {
-  await screen.findByTestId('ctl-acts-video');
-  fireEvent.click(within(screen.getByTestId('ctl-acts-video')).getByRole('button', { name: '다음 작업' }));
-  const dlg = screen.getByTestId('composer');
+  const dlg = await openComposer();
   fireEvent.change(within(dlg).getByPlaceholderText(/무엇을/), { target: { value: 'x' } });
   fireEvent.click(within(dlg).getByRole('button', { name: '다음' }));
   await act(async () => { fireEvent.click(within(dlg).getByRole('button', { name: '실행' })); });
@@ -200,7 +207,7 @@ describe('실행 관리', () => {
     }
   });
 
-  it('opens from 다음 작업 as a sheet: title, 진행 중 / 끝남 / 실패 and time up front, the rest under 자세히; Esc closes it', async () => {
+  it('opens from 직접 입력 as a sheet: title, 진행 중 / 끝남 / 실패 and time up front, the rest under 자세히; Esc closes it', async () => {
     const { api } = fakeApi(state(), [run({}), run({ id: 'jobs:ok', title: 'Done job', alive: false, pids: [], status: 'DONE', statusKind: 'done', endedAt: '2026-11-02T01:00:00Z', elapsedMs: 600_000 }), run({ id: 'jobs:old', title: 'Old job', alive: false, pids: [], status: 'BLOCKED: limit', statusKind: 'blocked', limitHit: true })]);
     view(api);
     const drawer = await openRuns();
@@ -283,7 +290,8 @@ describe('mode pages', () => {
     view(api, 'trading');
     await waitFor(() => expect(api.state).toHaveBeenCalled());
     await act(async () => { await Promise.resolve(); });
-    expect(screen.queryByRole('button', { name: '다음 작업' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '직접 입력' })).toBeNull();
+    expect(screen.queryByTestId('recommendations')).toBeNull();
     expect(screen.queryByTestId('approval-inbox')).toBeNull();
     expect(screen.queryByTestId('runs-panel')).toBeNull();
     expect(document.body.textContent).toContain('읽기 전용 · 제어 없음');
@@ -296,15 +304,16 @@ describe('mode pages', () => {
     view(api, 'quant');
     const slip = await screen.findByTestId('approval-q1');
     expect(within(slip).queryByRole('button')).toBeNull();
-    expect(screen.queryByRole('button', { name: '다음 작업' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '직접 입력' })).toBeNull();
     expect(screen.getByTestId('ctl-locked-quant')).toBeTruthy();
   });
 
-  it('a normal mode page has 다음 작업 in its head and its own requests', async () => {
+  it('a normal mode page has 직접 입력 in its head and its own requests', async () => {
     const { api } = fakeApi();
     view(api, 'video', () => {});
     const head = await screen.findByTestId('ctl-acts-video');
     expect(head.closest('header')).not.toBeNull();
+    expect(within(head).getByRole('button', { name: '직접 입력' })).toBeTruthy();
     expect(await screen.findByTestId('approval-a1')).toBeTruthy();
     expect(screen.queryByTestId('approval-pr1')).toBeNull();
   });
@@ -325,5 +334,134 @@ describe('client', () => {
     expect(h['x-msg-csrf']).toBe('c'.repeat(64));
     expect(h['x-msg-confirm']).toBe('yes');
     expect(h['content-type']).toBe('application/json');
+  });
+});
+
+describe('추천 다음 작업', () => {
+  afterEach(() => localStorage.clear());
+  const card = (id: string) => document.querySelector<HTMLElement>(`[data-rec="${id}"]`);
+  const lane = (l: 'go' | 'ask') => screen.getByTestId(`rec-lane-${l}`);
+
+  it('builds cards only from the facts: troubled modes go, open requests ask; Trading and QUANT never appear', async () => {
+    const { api } = fakeApi();
+    view(api);
+    await screen.findByTestId('recommendations');
+    // NEXUS 장애 (연결 실패) and OPS 주의 (sub1 하트비트) → look-and-draft cards, each citing its alert
+    const nexus = within(lane('go')).getByText(/연결 실패 — 원인 조사/).closest('article')!;
+    expect(within(nexus).getByRole('list', { name: '근거' }).textContent).toContain('연결 실패');
+    expect(card('mode:ops')!.textContent).toContain('sub1 하트비트 정지');
+    // 야핑봇 is 미확인 with only an info line: not a reason to start anything
+    expect(card('mode:yapping')).toBeNull();
+    // the two open requests ask; the trading one is not the hub's
+    expect(within(lane('ask')).getAllByRole('article').map((a) => a.getAttribute('data-rec'))).toEqual(['appr:pr1', 'appr:a1']);
+    expect(card('appr:pr1')!.textContent).toContain('main ← feat/hub-controls · 파일 12 · +840 · −30');
+    expect(card('appr:tr1')).toBeNull();
+    for (const a of document.querySelectorAll('[data-rec]')) expect(a.getAttribute('data-rec')).not.toMatch(/trading|quant/);
+    // no engine, folder or rule text on the default screen
+    const box = screen.getByTestId('recommendations');
+    const visible = Array.from(box.children).filter((c) => !c.matches('details')).map((c) => c.textContent).join(' ');
+    expect(visible).not.toMatch(/Claude|Codex|엔진|~\/|BRIEF|STATUS/);
+  });
+
+  it('진행 on a go card starts the look-and-draft job at once, on a free engine; the brief carries the evidence', async () => {
+    const { api, calls } = fakeApi();
+    view(api);
+    await screen.findByTestId('recommendations');
+    await act(async () => { fireEvent.click(within(card('mode:nexus')!).getByRole('button', { name: '진행' })); });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(calls).toEqual(['launch nexus claude']);
+    const body = (api.launch as ReturnType<typeof vi.fn>).mock.calls[0]![0] as { brief: string; title: string };
+    expect(body.brief).toContain('연결 실패');
+    expect(body.brief).toContain('머지, 배포, 서비스 재시작, 외부 발송, 설정 변경은 하지 않는다');
+    expect(body.brief).not.toMatch(/트레이딩|trading|quant|ledger|원장/i);
+    expect(card('mode:nexus')!.textContent).toContain('시작했어요');
+  });
+
+  it('a refusal from the server shows on the card in its words', async () => {
+    const { api } = fakeApi();
+    (api.launch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('비밀값이 든 브리프는 거절합니다'));
+    view(api);
+    await screen.findByTestId('recommendations');
+    await act(async () => { fireEvent.click(within(card('mode:nexus')!).getByRole('button', { name: '진행' })); });
+    expect(within(card('mode:nexus')!).getByRole('alert').textContent).toContain('비밀값이 든 브리프는 거절합니다');
+  });
+
+  it('진행 on an ask card decides nothing: it only takes the owner to the slip, whose confirm is still ahead', async () => {
+    const { api, calls } = fakeApi();
+    view(api);
+    await screen.findByTestId('recommendations');
+    const slip = await screen.findByTestId('approval-pr1');
+    const scroll = vi.fn();
+    slip.scrollIntoView = scroll;
+    fireEvent.click(within(card('appr:pr1')!).getByRole('button', { name: /승인함에서 결정/ }));
+    expect(scroll).toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    expect(api.decide).not.toHaveBeenCalled();
+  });
+
+  it('보류 folds a card away until its facts change, and it can be taken back out', async () => {
+    const { api } = fakeApi();
+    view(api);
+    await screen.findByTestId('recommendations');
+    fireEvent.click(within(card('mode:ops')!).getByRole('button', { name: '보류' }));
+    expect(card('mode:ops')).toBeNull();
+    const held = document.querySelector('details.rec-held')!;
+    expect(held.querySelector('summary')!.textContent).toBe('보류 1건');
+    expect(JSON.parse(localStorage.getItem('deck.hub.recHeld')!)).toEqual({ 'mode:ops': 'sub1 하트비트 정지 · 12분 전' });
+    fireEvent.click(within(held as HTMLElement).getByRole('button', { name: '다시 꺼내기' }));
+    expect(card('mode:ops')).not.toBeNull();
+  });
+
+  it('a held card comes back when its evidence changes', async () => {
+    localStorage.setItem('deck.hub.recHeld', JSON.stringify({ 'mode:ops': 'an older alert' }));
+    const { api } = fakeApi();
+    view(api);
+    await screen.findByTestId('recommendations');
+    expect(card('mode:ops')).not.toBeNull();
+  });
+
+  it('a mode with a job already going (or just run) gets no second one', async () => {
+    const { api } = fakeApi(state(), [run({ mode: 'nexus', title: 'nexus 점검' })]);
+    view(api);
+    await screen.findByTestId('recommendations');
+    expect(card('mode:nexus')).toBeNull();
+    expect(card('mode:ops')).not.toBeNull();
+  });
+
+  it('a job stopped by its limit is offered again on another quota; a fresh report is offered to read', async () => {
+    // HubView reads the real clock: date these runs from it
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+    const stopped = run({ id: 'jobs:lim', title: 'Ep 5 hooks', mode: 'video', engine: 'codex', alive: false, pids: [], status: 'BLOCKED: usage limit', statusKind: 'blocked', limitHit: true, endedAt: ago(3_600_000), updatedAt: ago(3_600_000) });
+    const done = run({ id: 'jobs:done', title: 'Copy pass', mode: 'game', alive: false, pids: [], status: 'DONE', statusKind: 'done', hasReport: true, endedAt: ago(1_200_000), updatedAt: ago(1_200_000) });
+    const old = run({ id: 'jobs:old', title: 'Ancient', mode: 'game', alive: false, pids: [], status: 'DONE', statusKind: 'done', hasReport: true, endedAt: ago(10 * 86_400_000), updatedAt: ago(10 * 86_400_000) });
+    const { api, calls } = fakeApi(state(), [stopped, done, old]);
+    view(api);
+    await screen.findByTestId('recommendations');
+    expect(card('rerun:jobs:lim')!.textContent).toContain('사용 한도에 걸려');
+    expect(card('report:jobs:old')).toBeNull();
+    await act(async () => { fireEvent.click(within(card('rerun:jobs:lim')!).getByRole('button', { name: '진행' })); });
+    expect(calls).toEqual(['rerun jobs:lim claude']);
+    fireEvent.click(within(card('report:jobs:done')!).getByRole('button', { name: '보고서 열기' }));
+    expect(await screen.findByTestId('viewer-report')).toBeTruthy();
+  });
+
+  it('with every engine at its limit a go card says when it can start, and cannot be pressed', async () => {
+    const s = state();
+    s.engines = s.engines.map((e) => ({ ...e, available: false, limitedUntil: '2026-11-02T05:00:00.000Z' }));
+    const { api } = fakeApi(s);
+    view(api);
+    await screen.findByTestId('recommendations');
+    const nexus = card('mode:nexus')!;
+    expect((within(nexus).getByRole('button', { name: '진행' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(nexus.textContent).toContain('모든 계정이 한도');
+  });
+
+  it('no facts, no cards', async () => {
+    const quiet: HubFeed = { ...feed, status: { ...feed.status!, modes: feed.status!.modes.map((m) => ({ ...m, state: 'ok' as const, alerts: [] })) } };
+    const { api } = fakeApi(state({ approvals: { pending: [], decided: [] } }), []);
+    render(<HubView mode="home" onChangeMode={() => {}} feed={quiet} pushOn={false} controls={api} />);
+    const box = await screen.findByTestId('recommendations');
+    expect(box.querySelectorAll('[data-rec]').length).toBe(0);
+    expect(box.textContent).toContain('지금 추천할 작업 없음');
   });
 });

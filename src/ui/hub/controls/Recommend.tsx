@@ -1,0 +1,141 @@
+import { useMemo, useState } from 'react';
+import type { HubMode } from '../../../shared/hub-types';
+import { ChevronRightIcon } from '../HubIcons';
+import { HUB_MODES } from '../modes';
+import { untilTime } from '../time';
+import { useCtl } from './context';
+import { pickEngine, recommend, soonestBack, type Lane, type Rec } from './recommend';
+import { RunViewer } from './Runs';
+import type { ControlsState, RunItem } from './types';
+
+const HELD_KEY = 'deck.hub.recHeld';
+type Held = Record<string, string>;
+function readHeld(): Held {
+  try { const v = JSON.parse(localStorage.getItem(HELD_KEY) ?? '{}') as unknown; return v && typeof v === 'object' ? (v as Held) : {}; } catch { return {}; }
+}
+function writeHeld(h: Held) { try { localStorage.setItem(HELD_KEY, JSON.stringify(h)); } catch { /* private mode: 보류 lasts the page */ } }
+
+const LANE: Record<Lane, { title: string; note: string }> = {
+  go: { title: '바로 진행', note: '읽기·초안·내부 작업 · 누르면 바로 시작' },
+  ask: { title: '승인 필요', note: '머지·배포·재시작·외부 발송·설정 변경 · 확인 후에만 실행' },
+};
+
+type Outcome = { ok: true; text: string } | { ok: false; text: string };
+
+/** Why 진행 cannot start this card right now (every engine at its limit), or null. */
+function blockedWhy(rec: Rec, st: ControlsState, now: number): string | null {
+  if (rec.action.kind !== 'launch' && rec.action.kind !== 'rerun') return null;
+  if (pickEngine(st, rec.action.kind === 'rerun' ? rec.action.avoid : null)) return null;
+  const back = untilTime(soonestBack(st), now);
+  return `지금은 모든 계정이 한도${back ? ` · ${back} 후 가능` : ''}`;
+}
+
+function RecCard({ rec, st, now, busy, outcome, onGo, onHold }: { rec: Rec; st: ControlsState; now: number; busy: boolean; outcome: Outcome | undefined; onGo: () => void; onHold: () => void }) {
+  const ctl = useCtl();
+  const blocked = blockedWhy(rec, st, now);
+  const goLabel = rec.action.kind === 'approval' ? '승인함에서 결정' : rec.action.kind === 'report' ? '보고서 열기' : '진행';
+  return (
+    <article className={`rec-card ${rec.tone}`} data-rec={rec.id} data-lane={rec.lane} aria-label={`${rec.who} · ${rec.title}`}>
+      <div className="rec-top">
+        <i className={`hub-dot ${rec.tone === 'info' ? 'ok' : rec.tone}`} />
+        <b className="hub-who">{rec.who}</b>
+        <span className={`rec-lane ${rec.lane}`}>{LANE[rec.lane].title}</span>
+      </div>
+      <h4 className="rec-title">{rec.title}</h4>
+      <ul className="rec-why" aria-label="근거">{rec.why.map((w, i) => <li key={i}>{w}</li>)}</ul>
+      <p className="rec-plan">{rec.lane === 'go' && <span className="rec-plan-l">진행하면 </span>}{rec.plan.join(' · ')}</p>
+      {outcome ? (
+        <div className={`rec-out ${outcome.ok ? 'ok' : 'bad'}`} role={outcome.ok ? 'status' : 'alert'}>
+          <span>{outcome.text}</span>
+          {outcome.ok && ctl?.openRuns && <button type="button" className="ctl-btn ghost sm" onClick={ctl.openRuns}>진행 상황 보기</button>}
+        </div>
+      ) : (
+        <div className="rec-acts">
+          {blocked && <span className="rec-blocked">{blocked}</span>}
+          <button type="button" className="ctl-btn ghost sm" onClick={onHold} disabled={busy}>보류</button>
+          <button type="button" className="ctl-btn solid sm" onClick={onGo} disabled={busy || !!blocked}>{busy ? '시작하는 중…' : goLabel}{!busy && rec.action.kind === 'approval' && <ChevronRightIcon />}</button>
+        </div>
+      )}
+    </article>
+  );
+}
+
+/**
+ * 추천 다음 작업 on the 개요: the hub's own suggestions as cards, each with its evidence, in two lanes. The owner presses
+ * 진행 or 보류 — nothing else. 승인 필요 comes first, then 바로 진행. A `go` card starts at once (look-and-draft work only); an `ask` card only takes the owner
+ * to its slip in the 승인함, whose confirm is the one place a risky action can be started. Writing a brief by hand is
+ * folded under 직접 입력, and the engine, folder and rules stay out of sight unless asked for there.
+ */
+export function Recommendations({ modes, now }: { modes: HubMode[]; now: number }) {
+  const ctl = useCtl();
+  const [held, setHeld] = useState<Held>(readHeld);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [out, setOut] = useState<Record<string, Outcome>>({});
+  const [report, setReport] = useState<RunItem | null>(null);
+  const st = ctl?.feed.state ?? null;
+  const runs = ctl?.feed.runs ?? null;
+  const recs = useMemo(() => (st ? recommend({ modes, ctl: st, runs, now }) : []), [modes, st, runs, now]);
+  if (!ctl || !st) return null;
+
+  const isHeld = (r: Rec) => held[r.id] === r.sig;
+  const shown = recs.filter((r) => !isHeld(r) || out[r.id]);
+  const hidden = recs.filter((r) => isHeld(r) && !out[r.id]);
+  const hold = (r: Rec) => { const h = { ...held, [r.id]: r.sig }; setHeld(h); writeHeld(h); };
+  const unhold = (r: Rec) => { const h = { ...held }; delete h[r.id]; setHeld(h); writeHeld(h); };
+
+  const go = async (r: Rec) => {
+    const a = r.action;
+    if (a.kind === 'approval') {
+      const slip = document.querySelector<HTMLElement>(`[data-testid="approval-${CSS.escape(a.approvalId)}"]`);
+      slip?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      slip?.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true });
+      return;
+    }
+    if (a.kind === 'report') { const run = runs?.find((x) => x.id === a.runId); if (run) setReport(run); return; }
+    const engine = pickEngine(st, a.kind === 'rerun' ? a.avoid : null);
+    if (!engine) return;
+    setBusy(r.id);
+    try {
+      if (a.kind === 'launch') await ctl.feed.api.launch({ mode: a.mode, engine: engine.id, brief: a.brief, title: a.title, ...(st.modes[a.mode]?.cwd ? { cwd: st.modes[a.mode]!.cwd! } : {}) });
+      else await ctl.feed.api.rerun(a.runId, engine.id);
+      setOut((o) => ({ ...o, [r.id]: { ok: true, text: '시작했어요 · 끝나면 결과 확인 카드가 올라와요' } }));
+      ctl.feed.refresh();
+    } catch (err) {
+      setOut((o) => ({ ...o, [r.id]: { ok: false, text: `시작하지 못했어요 · ${err instanceof Error ? err.message : '알 수 없는 오류'}` } }));
+    } finally { setBusy(null); }
+  };
+
+  const lane = (l: Lane) => {
+    const items = shown.filter((r) => r.lane === l);
+    return (
+      <div className={`rec-lane-col ${l}`} data-testid={`rec-lane-${l}`}>
+        <div className="rec-lane-h"><b>{LANE[l].title}</b><span>{LANE[l].note}</span><span className="cnt">{items.length}</span></div>
+        {items.length === 0
+          ? <p className="rec-none">{l === 'go' ? '지금 바로 할 만한 일 없음' : '승인을 기다리는 일 없음'}</p>
+          : <div className="rec-cards">{items.map((r) => <RecCard key={r.id} rec={r} st={st} now={now} busy={busy === r.id} outcome={out[r.id]} onGo={() => void go(r)} onHold={() => hold(r)} />)}</div>}
+      </div>
+    );
+  };
+  const manual = HUB_MODES.filter((d) => st.modes[d.id] && !st.modes[d.id]!.locked);
+
+  return (
+    <section className="gx-panel rec" aria-label="추천 다음 작업" data-testid="recommendations">
+      <div className="gx-ph"><span className="sec-title">추천 다음 작업</span><span className="n">지금 상태에서 근거가 있는 것만 · 진행 또는 보류</span><span className="cnt">{shown.length}</span></div>
+      {recs.length === 0
+        ? <p className="rec-empty">지금 추천할 작업 없음 · 알림, 승인 요청, 끝난 작업 중 근거가 될 것이 없어요</p>
+        : <div className="rec-lanes">{lane('ask')}{lane('go')}</div>}
+      {hidden.length > 0 && (
+        <details className="rec-held">
+          <summary>보류 {hidden.length}건</summary>
+          <ul>{hidden.map((r) => <li key={r.id}><span><b className="hub-who">{r.who}</b>{r.title}</span><button type="button" className="ctl-btn ghost sm" onClick={() => unhold(r)}>다시 꺼내기</button></li>)}</ul>
+        </details>
+      )}
+      <details className="rec-manual">
+        <summary>직접 입력</summary>
+        <p className="ctl-muted">추천에 없는 일을 직접 적어 맡겨요. 어느 쪽 일인가요?</p>
+        <div className="rec-manual-modes">{manual.map((d) => <button key={d.id} type="button" className="ctl-btn ghost sm" onClick={() => ctl.compose(d.id)}>{d.label}</button>)}</div>
+      </details>
+      {report && <RunViewer run={report} what="report" onClose={() => setReport(null)} />}
+    </section>
+  );
+}

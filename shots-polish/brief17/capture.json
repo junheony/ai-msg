@@ -1,0 +1,323 @@
+[
+  {
+    "case": "home-recs-w1440-dark",
+    "errors": [],
+    "posts": [],
+    "cards": [
+      {
+        "id": "appr:a1",
+        "lane": "ask",
+        "title": "요청 결정 · 5화 업로드",
+        "why": [
+          "shorts-bot 요청 · 12분 전",
+          "썸네일 두 장 중 B안으로 올릴까요?"
+        ]
+      },
+      {
+        "id": "mode:nexus",
+        "lane": "go",
+        "title": "스캔 정체 17개 전략 · 최대 9시간 5분 전 — 원인 조사",
+        "why": [
+          "주의 · 마지막 활동 1일 전",
+          "스캔 정체 17개 전략 · 최대 9시간 5분 전",
+          "NEXUS 유닛 실패 4 (전체 15)",
+          "할 일 고장·알람 6건"
+        ]
+      },
+      {
+        "id": "mode:updown",
+        "lane": "go",
+        "title": "스테이징 응답 없음 · 연결 실패 — 원인 조사",
+        "why": [
+          "주의 · 마지막 활동 23시간 전",
+          "스테이징 응답 없음 · 연결 실패"
+        ]
+      },
+      {
+        "id": "report:jobs:20261102-x",
+        "lane": "go",
+        "title": "야핑봇 수집 오류 원인 찾기 — 막힌 이유 읽기",
+        "why": [
+          "BLOCKED: 한도",
+          "5시간 전 멈춤"
+        ]
+      },
+      {
+        "id": "report:jobs:20261103-x",
+        "lane": "go",
+        "title": "5화 썸네일 두 안 만들기 — 결과 확인",
+        "why": [
+          "끝남 · 1시간 전"
+        ]
+      }
+    ],
+    "hscroll": false,
+    "devWords": false
+  },
+  {
+    "case": "home-recs-w1440-light",
+    "errors": [],
+    "posts": [],
+    "cards": [
+      {
+        "id": "appr:a1",
+        "lane": "ask",
+        "title": "요청 결정 · 5화 업로드",
+        "why": [
+          "shorts-bot 요청 · 12분 전",
+          "썸네일 두 장 중 B안으로 올릴까요?"
+        ]
+      },
+      {
+        "id": "mode:nexus",
+        "lane": "go",
+        "title": "스캔 정체 17개 전략 · 최대 9시간 5분 전 — 원인 조사",
+        "why": [
+          "주의 · 마지막 활동 1일 전",
+          "스캔 정체 17개 전략 · 최대 9시간 5분 전",
+          "NEXUS 유닛 실패 4 (전체 15)",
+          "할 일 고장·알람 6건"
+        ]
+      },
+      {
+        "id": "mode:updown",
+        "lane": "go",
+        "title": "스테이징 응답 없음 · 연결 실패 — 원인 조사",
+        "why": [
+          "주의 · 마지막 활동 23시간 전",
+          "스테이징 응답 없음 · 연결 실패"
+        ]
+      },
+      {
+        "id": "report:jobs:20261102-x",
+        "lane": "go",
+        "title": "야핑봇 수집 오류 원인 찾기 — 막힌 이유 읽기",
+        "why": [
+          "BLOCKED: 한도",
+          "5시간 전 멈춤"
+        ]
+      },
+      {
+        "id": "report:jobs:20261103-x",
+        "lane": "go",
+        "title": "5화 썸네일 두 안 만들기 — 결과 확인",
+        "why": [
+          "끝남 · 1시간 전"
+        ]
+      }
+    ],
+    "hscroll": false,
+    "devWords": false
+  },
+  {
+    "case": "home-recs-w390-dark",
+    "errors": [],
+    "posts": [],
+    "cards": [
+      {
+        "id": "appr:a1",
+        "lane": "ask",
+        "title": "요청 결정 · 5화 업로드",
+        "why": [
+          "shorts-bot 요청 · 12분 전",
+          "썸네일 두 장 중 B안으로 올릴까요?"
+        ]
+      },
+      {
+        "id": "mode:nexus",
+        "lane": "go",
+        "title": "스캔 정체 17개 전략 · 최대 9시간 5분 전 — 원인 조사",
+        "why": [
+          "주의 · 마지막 활동 1일 전",
+          "스캔 정체 17개 전략 · 최대 9시간 5분 전",
+          "NEXUS 유닛 실패 4 (전체 15)",
+          "할 일 고장·알람 6건"
+        ]
+      },
+      {
+        "id": "mode:updown",
+        "lane": "go",
+        "title": "스테이징 응답 없음 · 연결 실패 — 원인 조사",
+        "why": [
+          "주의 · 마지막 활동 23시간 전",
+          "스테이징 응답 없음 · 연결 실패"
+        ]
+      },
+      {
+        "id": "report:jobs:20261102-x",
+        "lane": "go",
+        "title": "야핑봇 수집 오류 원인 찾기 — 막힌 이유 읽기",
+        "why": [
+          "BLOCKED: 한도",
+          "5시간 전 멈춤"
+        ]
+      },
+      {
+        "id": "report:jobs:20261103-x",
+        "lane": "go",
+        "title": "5화 썸네일 두 안 만들기 — 결과 확인",
+        "why": [
+          "끝남 · 1시간 전"
+        ]
+      }
+    ],
+    "hscroll": false,
+    "devWords": false
+  },
+  {
+    "case": "home-recs-w390-light",
+    "errors": [],
+    "posts": [],
+    "cards": [
+      {
+        "id": "appr:a1",
+        "lane": "ask",
+        "title": "요청 결정 · 5화 업로드",
+        "why": [
+          "shorts-bot 요청 · 12분 전",
+          "썸네일 두 장 중 B안으로 올릴까요?"
+        ]
+      },
+      {
+        "id": "mode:nexus",
+        "lane": "go",
+        "title": "스캔 정체 17개 전략 · 최대 9시간 5분 전 — 원인 조사",
+        "why": [
+          "주의 · 마지막 활동 1일 전",
+          "스캔 정체 17개 전략 · 최대 9시간 5분 전",
+          "NEXUS 유닛 실패 4 (전체 15)",
+          "할 일 고장·알람 6건"
+        ]
+      },
+      {
+        "id": "mode:updown",
+        "lane": "go",
+        "title": "스테이징 응답 없음 · 연결 실패 — 원인 조사",
+        "why": [
+          "주의 · 마지막 활동 23시간 전",
+          "스테이징 응답 없음 · 연결 실패"
+        ]
+      },
+      {
+        "id": "report:jobs:20261102-x",
+        "lane": "go",
+        "title": "야핑봇 수집 오류 원인 찾기 — 막힌 이유 읽기",
+        "why": [
+          "BLOCKED: 한도",
+          "5시간 전 멈춤"
+        ]
+      },
+      {
+        "id": "report:jobs:20261103-x",
+        "lane": "go",
+        "title": "5화 썸네일 두 안 만들기 — 결과 확인",
+        "why": [
+          "끝남 · 1시간 전"
+        ]
+      }
+    ],
+    "hscroll": false,
+    "devWords": false
+  },
+  {
+    "case": "home-held-and-manual-w1440-dark",
+    "errors": [],
+    "posts": [],
+    "cards": [
+      {
+        "id": "mode:nexus",
+        "lane": "go",
+        "title": "스캔 정체 17개 전략 · 최대 9시간 5분 전 — 원인 조사",
+        "why": [
+          "주의 · 마지막 활동 1일 전",
+          "스캔 정체 17개 전략 · 최대 9시간 5분 전",
+          "NEXUS 유닛 실패 4 (전체 15)",
+          "할 일 고장·알람 6건"
+        ]
+      },
+      {
+        "id": "mode:updown",
+        "lane": "go",
+        "title": "스테이징 응답 없음 · 연결 실패 — 원인 조사",
+        "why": [
+          "주의 · 마지막 활동 23시간 전",
+          "스테이징 응답 없음 · 연결 실패"
+        ]
+      },
+      {
+        "id": "report:jobs:20261102-x",
+        "lane": "go",
+        "title": "야핑봇 수집 오류 원인 찾기 — 막힌 이유 읽기",
+        "why": [
+          "BLOCKED: 한도",
+          "5시간 전 멈춤"
+        ]
+      },
+      {
+        "id": "report:jobs:20261103-x",
+        "lane": "go",
+        "title": "5화 썸네일 두 안 만들기 — 결과 확인",
+        "why": [
+          "끝남 · 1시간 전"
+        ]
+      }
+    ],
+    "hscroll": false,
+    "devWords": false
+  },
+  {
+    "case": "composer-direct-w1440-dark",
+    "errors": [],
+    "posts": [],
+    "cards": [
+      {
+        "id": "appr:a1",
+        "lane": "ask",
+        "title": "요청 결정 · 5화 업로드",
+        "why": [
+          "shorts-bot 요청 · 12분 전",
+          "썸네일 두 장 중 B안으로 올릴까요?"
+        ]
+      },
+      {
+        "id": "mode:nexus",
+        "lane": "go",
+        "title": "스캔 정체 17개 전략 · 최대 9시간 5분 전 — 원인 조사",
+        "why": [
+          "주의 · 마지막 활동 1일 전",
+          "스캔 정체 17개 전략 · 최대 9시간 5분 전",
+          "NEXUS 유닛 실패 4 (전체 15)",
+          "할 일 고장·알람 6건"
+        ]
+      },
+      {
+        "id": "mode:updown",
+        "lane": "go",
+        "title": "스테이징 응답 없음 · 연결 실패 — 원인 조사",
+        "why": [
+          "주의 · 마지막 활동 23시간 전",
+          "스테이징 응답 없음 · 연결 실패"
+        ]
+      },
+      {
+        "id": "report:jobs:20261102-x",
+        "lane": "go",
+        "title": "야핑봇 수집 오류 원인 찾기 — 막힌 이유 읽기",
+        "why": [
+          "BLOCKED: 한도",
+          "5시간 전 멈춤"
+        ]
+      },
+      {
+        "id": "report:jobs:20261103-x",
+        "lane": "go",
+        "title": "5화 썸네일 두 안 만들기 — 결과 확인",
+        "why": [
+          "끝남 · 1시간 전"
+        ]
+      }
+    ],
+    "hscroll": false,
+    "devWords": false
+  }
+]

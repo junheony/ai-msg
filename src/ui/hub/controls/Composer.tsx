@@ -34,8 +34,9 @@ type Target = 'agent' | 'bot';
 type Step = 'edit' | 'confirm' | 'done';
 
 /**
- * 다음 작업: write a brief for this mode and launch an agent on it (a job folder under ~/jobs, detached), or leave it in a
- * bot's queue. Two steps — write, then confirm what will run where — and the result names the job folder.
+ * 직접 입력 (the fallback under 추천 다음 작업, and a mode page's head): write a brief for this mode and launch an agent on
+ * it (a job folder under ~/jobs, detached), or leave it in a bot's queue. Two steps — write, then confirm — with the
+ * engine, the folder and the rules folded under 세부 설정; the result names the job folder under 자세히.
  */
 export function Composer({ feed, mode, onClose, onShowRuns }: { feed: ControlsFeed; mode: string; onClose: () => void; onShowRuns?: () => void }) {
   const st = feed.state;
@@ -80,9 +81,9 @@ export function Composer({ feed, mode, onClose, onShowRuns }: { feed: ControlsFe
 
   return (
     <div className="modal-backdrop ctl-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy && step !== 'confirm') onClose(); }}>
-      <div className="modal ctl-modal ctl-composer" role="dialog" aria-modal="true" aria-label={`다음 작업 · ${modeName(mode)}`} data-mode={mode} onKeyDown={trapTab} data-testid="composer">
+      <div className="modal ctl-modal ctl-composer" role="dialog" aria-modal="true" aria-label={`직접 입력 · ${modeName(mode)}`} data-mode={mode} onKeyDown={trapTab} data-testid="composer">
         <div className="ctl-composer-head">
-          <h2>다음 작업</h2>
+          <h2>직접 입력</h2>
           <span className="ctl-muted">{modeName(mode)}</span>
           <button type="button" className="ctl-x" onClick={onClose} aria-label="닫기" disabled={busy}>×</button>
         </div>
@@ -100,16 +101,19 @@ export function Composer({ feed, mode, onClose, onShowRuns }: { feed: ControlsFe
           <div className="ctl-review" data-testid="composer-confirm">
             <p className="ctl-review-q">{target === 'agent' ? '이대로 실행할까요?' : '이대로 큐에 넣을까요?'}</p>
             <dl className="ctl-dl">
-              {target === 'agent' ? <>
-                <div><dt>엔진</dt><dd>{eng?.label}</dd></div>
-                <div><dt>작업 폴더</dt><dd><code>{cwd.trim() || mc?.cwd || '새 작업 폴더'}</code></dd></div>
-                <div><dt>기록</dt><dd><code>~/jobs/날짜-제목/</code> 에 BRIEF.md · run.log · REPORT.md</dd></div>
-              </> : <>
-                <div><dt>봇</dt><dd>{bot}</dd></div>
-                <div><dt>큐</dt><dd><code>~/.msg/tasks/{bot}/</code> · 메시지는 보내지 않아요</dd></div>
-              </>}
+              <div><dt>맡길 곳</dt><dd>{target === 'agent' ? '에이전트' : bot}</dd></div>
               <div><dt>제목</dt><dd>{title.trim() || '본문 첫 줄'}</dd></div>
             </dl>
+            <details className="ctl-run-more">
+              <summary>세부 설정</summary>
+              <dl className="ctl-dl">
+                {target === 'agent' ? <>
+                  <div><dt>엔진</dt><dd>{eng?.label}</dd></div>
+                  <div><dt>작업 폴더</dt><dd><code>{cwd.trim() || mc?.cwd || '새 작업 폴더'}</code></dd></div>
+                  <div><dt>기록</dt><dd><code>~/jobs/날짜-제목/</code> 에 BRIEF.md · run.log · REPORT.md</dd></div>
+                </> : <div><dt>큐</dt><dd><code>~/.msg/tasks/{bot}/</code> · 메시지는 보내지 않아요</dd></div>}
+              </dl>
+            </details>
             <pre className="ctl-brief-preview">{brief}</pre>
             <div className="ctl-actions">
               <button type="button" className="ctl-btn ghost" onClick={() => setStep('edit')} disabled={busy}>고치기</button>
@@ -124,11 +128,14 @@ export function Composer({ feed, mode, onClose, onShowRuns }: { feed: ControlsFe
             </div>
             <label className="ctl-field"><span>제목</span><input className="ctl-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="짧게, 폴더 이름이 됩니다" maxLength={160} /></label>
             <label className="ctl-field"><span>브리프</span><textarea ref={ref} className="ctl-input ctl-textarea" value={brief} onChange={(e) => setBrief(e.target.value)} placeholder={target === 'agent' ? '무엇을, 어디까지, 끝나면 무엇이 남아야 하는지' : '봇이 다음에 할 일'} rows={7} maxLength={20000} /></label>
-            {target === 'agent' ? <>
-              <EnginePicker engines={st.engines} value={engine} onChange={setEngine} name="composer-engine" />
-              <label className="ctl-field"><span>작업 폴더</span><input className="ctl-input mono" value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="비우면 ~/jobs 의 새 작업 폴더" spellCheck={false} /></label>
-              <p className="ctl-hint">BRIEF.md 끝에 REPORT.md 와 STATUS 규칙이 자동으로 붙어요. 트레이딩 제어, 비밀값이 든 브리프는 서버가 거절합니다.</p>
-            </> : (
+            {target === 'agent' ? (
+              <details className="ctl-advanced" data-testid="composer-advanced">
+                <summary>세부 설정</summary>
+                <EnginePicker engines={st.engines} value={engine} onChange={setEngine} name="composer-engine" />
+                <label className="ctl-field"><span>작업 폴더</span><input className="ctl-input mono" value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="비우면 ~/jobs 의 새 작업 폴더" spellCheck={false} /></label>
+                <p className="ctl-hint">BRIEF.md 끝에 REPORT.md 와 STATUS 규칙이 자동으로 붙어요. 트레이딩 제어, 비밀값이 든 브리프는 서버가 거절합니다.</p>
+              </details>
+            ) : (
               <label className="ctl-field"><span>봇</span>
                 <select className="ctl-input" value={bot} onChange={(e) => setBot(e.target.value)}>{st.bots.map((b) => <option key={b} value={b}>{b}</option>)}</select>
               </label>

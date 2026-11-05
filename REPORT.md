@@ -1207,3 +1207,80 @@ All shots are 1× and 256 colours.
 - Test flakiness: two of the three full runs each had one failure, both in server timing tests (`ws.outside`, `setup/detect`). Each was a different test, and the machine load average was about 32. The failing file passed 3/3 when run alone, this branch has no server changes, and the third full run passed 4,877/4,877.
 
 STATUS: DONE
+
+## BRIEF17
+
+The 개요 no longer asks the owner to fill in a "다음 작업" form. It now shows **추천 다음 작업**: cards the hub builds from its own status data. Each card lists its evidence, and the owner presses 진행 or 보류. Writing a brief by hand still works, but it is folded under **직접 입력**. Started after checking that the last line of REPORT.md was BRIEF16's `STATUS: DONE`.
+
+### What the owner sees
+
+- The 개요 still opens with the state summary and 지금 할 일. Right below them is 추천 다음 작업, split into two lanes:
+  - **승인 필요** (brass band, shown first): merges, deploys and anything else that waits on an approval request. 진행 on these cards is labelled "승인함에서 결정". It only scrolls to that request's slip in the 승인함. Approving or rejecting still goes through the existing confirm dialog. Nothing is decided from the card.
+  - **바로 진행**: reading, drafting and internal work. 진행 starts the job immediately, with no form.
+- Each card shows the mode and lane, the suggestion, its **근거** (the facts it was built from) and one line on what 진행 will do.
+- **보류** folds a card into "보류 N건", where 다시 꺼내기 restores it. The hold is stored per card together with the evidence it was based on. If that evidence changes (a new alert, an updated run), the card comes back.
+- If no card has evidence, the section says "지금 추천할 작업 없음" and shows no cards.
+- Engine, folder, job path, BRIEF/STATUS rules and the rules note are gone from the default screen. In 직접 입력 they sit in a closed **세부 설정** fold, and on the confirm step too. The 개요 mode cards lost their 다음 작업 button and now show only the 승인 N badge. A mode page's head keeps a small 직접 입력 button.
+
+### Where each card comes from (`src/ui/hub/controls/recommend.ts`, a pure function)
+
+| Card | Lane | Built only when | Evidence shown | 진행 does |
+|---|---|---|---|---|
+| Request decision (PR 머지 / 배포 / 요청) | 승인 필요 | A pending, unlocked approval exists in a mode the hub may act on | Requester, age, base ← head, file count, +/−, deploy target and version, detail | Scrolls to the slip. The decision still needs its confirm |
+| `<alert> — 원인 조사` | 바로 진행 | The mode is 장애 or 주의, the hub may act on it, it has at least one real warn/bad alert, and no job for that mode is running or ran in the last 6 h | State, last activity, up to 3 alerts with their age | Starts a look-and-draft agent at once (below) |
+| `<job> — 이어서 하기` | 바로 진행 | A job launched from MSG stopped on its usage limit in the last 3 days, and no newer job has the same title | "사용 한도에 걸려 … 멈춤", its STATUS line | Reruns it on a free engine outside the exhausted quota group |
+| `<job> — 막힌 이유 읽기` | 바로 진행 | A job is BLOCKED (not a limit stop) with a REPORT, in the last 3 days | STATUS line, when it stopped | Opens the REPORT |
+| `<job> — 결과 확인` | 바로 진행 | A job finished DONE with a REPORT in the last 24 h | Finished, how long ago | Opens the REPORT |
+
+- Trading and QUANT never get a card: locked modes, locked requests and locked runs are skipped.
+- A state word on its own is not evidence. 야핑봇 at 미확인 with only an info line gets no card.
+- The investigation brief contains the facts as read and four rules: read only, write the cause in plain Korean, fixes as a draft on a new branch only, and no merge, deploy, service restart, outside message or setting change (raise an approval request instead). The server still appends its own rules footer.
+- The server is unchanged. The trading and secret refusals in `guard.ts` and `http.ts` apply to these launches exactly as before. If the server refuses, its own words appear on the card.
+- If every engine is at its limit, 진행 is disabled and the card says when one comes back.
+
+### Tests
+
+`controls.test.tsx` has 10 new cases under 추천 다음 작업:
+- Cards come only from facts: NEXUS and OPS alerts produce cards, 야핑봇 info does not, and Trading/QUANT never appear.
+- No engine, folder or rule words show on the default screen.
+- A 바로 진행 launch is a single press with no dialog, on a free engine, and its brief carries the evidence and the no-merge/deploy line with no trading words.
+- A server refusal shows on the card.
+- A 승인 필요 card calls neither `decide` nor `launch`.
+- 보류 is stored, can be restored, and a held card returns when its evidence changes.
+- A mode with a running job gets no second card.
+- A limit rerun avoids the exhausted quota group, and stale reports are skipped.
+- With every engine limited, 진행 is disabled.
+- No facts means no cards.
+
+The existing composer and 실행 관리 tests now open the composer through 직접 입력. They also assert that 세부 설정 starts closed.
+
+### Screenshots (`shots-polish/brief17/`)
+
+Shot from the read-only preview (`CTL=1 node --import tsx scripts/qa/brief9-preview.ts` on 9391) with `scripts/qa/brief17-capture.mjs`. The browser clock is pinned to the snapshot's own time. The capture script aborts any non-GET to `/api/hub/ctl/` and logs it; none were attempted.
+
+- `home-recs-w1440-{dark,light}.png`, `home-recs-w390-{dark,light}.png` show 5 cards from the frozen demo snapshot:
+  - 승인 필요: 영상 "5화 업로드".
+  - 바로 진행: NEXUS (스캔 정체, 유닛 실패 4), UPDOWN (스테이징 응답 없음), 야핑봇 "막힌 이유 읽기", 영상 "결과 확인".
+  - MSG, 영상 and 야핑봇 are 주의 but get no investigation card, because each has a job running or one from the last 6 h. Trading and QUANT are 주의 and get nothing.
+- `home-held-and-manual-w1440-dark.png`: one card held, with the 보류 1건 and 직접 입력 folds open.
+- `composer-direct-w1440-dark.png`: 직접 입력 with 세부 설정 closed.
+- `before/home-w{1440,390}-dark.png`: the BRIEF16 개요 for comparison.
+- `capture.json`: per shot, the cards with their evidence, page errors (0), attempted writes (0), horizontal scroll (none) and developer words in the visible section (none).
+
+All shots were opened and checked by eye. The first pass laid the lanes side by side. That left the 승인 필요 column mostly empty and the plan line was wordy, so the lanes were stacked into a card grid and the plan line shortened.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| `npx vitest run --maxWorkers=4` | 383 files / 4,887 tests passed |
+| `npx tsc --noEmit` | Passed |
+| `npm run build` (with the bundle check) / `npm run build:server` | Passed |
+
+### Not done / remaining
+
+- Nothing was committed, pushed, merged, deployed or restarted. Port 9320 was not touched.
+- The recommendations are rules over the hub's own data, not a model call. A mode whose only alert needs a person (for example MSG's "Gemini 로그인 필요") would still get an investigation card once it has no recent job. The agent can only report on such an alert, not fix it.
+- Not checked: the responsive sweep (`brief13-responsive.mjs`) across all 14 sizes, and real devices. Only 1440 and 390 were shot.
+
+STATUS: DONE

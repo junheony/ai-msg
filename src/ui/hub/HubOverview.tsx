@@ -9,6 +9,7 @@ import { relTime, spanText, untilTime } from './time';
 import { ApprovalInbox } from './controls/Approvals';
 import { ModeActions } from './controls/CardActions';
 import { useCtl } from './controls/context';
+import { Recommendations } from './controls/Recommend';
 
 const toInbox = () => document.getElementById('hub-inbox')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
 
@@ -190,8 +191,9 @@ function Badges({ items }: { items: HubAchievement[] }) {
 
 /**
  * The 개요, for the owner and nothing else: where things stand and what to do now (승인함, each troubled mode's next
- * step, a limit near its cap), the streak and the limits beside it, the 승인함, one card per mode, 업적. Job folders,
- * engines and logs live in 실행 관리 (a sheet off 다음 작업); the server's facts stay folded.
+ * step, a limit near its cap), the streak and the limits beside it, 추천 다음 작업 (진행 or 보류, each with its evidence),
+ * the 승인함, one card per mode, 업적. Job folders, engines and logs live in 실행 관리 (a sheet off a card); the
+ * server's facts stay folded.
  */
 export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, onOpenMode, onRefresh }: { status: HubStatus | null; error: string | null; loading: boolean; fetchedAt: number | null; now: number; pushOn: boolean; onOpenMode: (m: HubModeKey) => void; onRefresh: () => void }) {
   const modes = status?.modes ?? [];
@@ -240,6 +242,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
           )}
         </div>
       )}
+      {status && <Recommendations modes={modes} now={now} />}
       <div id="hub-inbox"><ApprovalInbox now={now} /></div>
       <section className="gx-modes" aria-label="모드">
         <div className="gx-ph"><span className="sec-title">모드</span><span className="n">카드를 열면 자세히</span><span className="cnt">{modes.length}</span></div>

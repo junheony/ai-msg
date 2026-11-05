@@ -16,8 +16,8 @@ import { useTableLabels } from './tableCards';
 /**
  * The hub's main area (the rail lives in the shell): the 개요 or one mode's page on the common template. Memoized: App
  * re-renders on every chat delta, and the hub only needs to when its feed (a stable object between changes) or mode does.
- * The controls (승인함, 다음 작업, 터미널 바로가기) ride along in a context; `controls={null}` turns them off. 실행 관리 is on
- * no page: it opens as a sheet from 다음 작업's "실행 관리 보기" only.
+ * The controls (추천 다음 작업, 승인함, 직접 입력, 터미널 바로가기) ride along in a context; `controls={null}` turns them
+ * off. 실행 관리 is on no page: it opens as a sheet from a card's "진행 상황 보기" or 직접 입력's "실행 관리 보기".
  */
 export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn, controls = liveCtlApi, onOpenTerminal }: { mode: HubModeKey; onChangeMode: (m: HubModeKey) => void; feed: HubFeed; pushOn: boolean; controls?: CtlApi | null; onOpenTerminal?: (cwd: string) => void }) {
   const [now, setNow] = useState(() => Date.now());
@@ -27,7 +27,8 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
   const [composeFor, setComposeFor] = useState<string | null>(null);
   const [runsOpen, setRunsOpen] = useState(false);
   const compose = useCallback((m: string) => setComposeFor(m), []);
-  const ctl = useMemo<CtlContext | null>(() => (controls ? { feed: ctlFeed, compose, ...(onOpenTerminal ? { openTerminal: onOpenTerminal } : {}) } : null), [controls, ctlFeed, compose, onOpenTerminal]);
+  const openRuns = useCallback(() => setRunsOpen(true), []);
+  const ctl = useMemo<CtlContext | null>(() => (controls ? { feed: ctlFeed, compose, openRuns, ...(onOpenTerminal ? { openTerminal: onOpenTerminal } : {}) } : null), [controls, ctlFeed, compose, openRuns, onOpenTerminal]);
   // BRIEF13: every hub table carries its column names on its cells, for the one-card-per-row layout on a narrow page
   const tables = useTableLabels();
   if (mode === 'msg') return null;
