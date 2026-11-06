@@ -1744,3 +1744,15 @@ How:
 - `npm run typecheck`, `npm run build`, `npm run build:server`, `node scripts/contrast-check.mjs`: 모두 통과.
 
 STATUS: DONE
+
+---
+
+# 모바일 두 곳 (feat/trading-lab-merge, 배포 직전)
+
+- **390 소스 노트 세로 쌓임 → 0.** 원인: 폰 공통 규칙이 소스 패널 폭을 `left/right`로만 정합니다. `<details>`가 닫혀 있으면 내용 상자가 content-visibility로 격리되어, 패널 폭이 페이지가 아니라 68px짜리 알약 기준으로 잡혀 44px까지 줄었습니다. 그래서 「라이브 전환 체크 8/39 · 참고용」이 한 글자씩 쌓였습니다. 고친 방법: `trading.css`, `.hub-page[data-mode="trading"]` 범위, ≤720에서 `width: calc(100vw - 32px)`. 그러면 패널이 열려 있든 닫혀 있든 358px이고, 노트는 `keep-all`로 줄바꿈합니다. 공통 `styles.css`는 건드리지 않았습니다.
+- **폰 좋은자리 카드 압축.** ≤720(`useIsPhone`)에서 카드가 심볼, 롱/숏, 「후보 · 섀도우」, 진입 구간, 남은 시간·만료 시각을 바로 보여줍니다. 눈금자, 손절·목표 가격, 무효 조건, rationale(펼치면 전문), 출처는 닫힌 접기 「손절·목표 · 무효 조건 · 근거」 안에 있습니다. 카드 높이는 약 330px에서 156px로 줄었습니다. 980 이상은 마크업과 레이아웃이 전과 같고 접기도 없습니다.
+- **불변식.** 이 접기가 트레이딩 페이지의 유일한 컨트롤입니다. 버튼, 링크, 폼, 요청은 없습니다. 새 테스트가 폰 모드에서 이것을 확인합니다(`details`는 `tl-zone-more`만 허용). 데스크톱의 "컨트롤 0개" 테스트는 그대로입니다. DESIGN_TRADINGLAB.md 4절 5번에 예외로 적었습니다.
+- **샷.** `shots-tradinglab/dark/final-trading-w390.png`, `final-trading-w980.png`(+`-fold`), `final-zone-w390-open.png`(펼친 카드). 감사 결과 `capture-final.json`: 390·980 모두 STACKED 0, 가로 스크롤 없음, 페이지 오류 0, GET 외 요청 0. 프리뷰는 9393에서 띄웠고 종료했습니다. 9320은 건드리지 않았고, 머지와 push도 하지 않았습니다.
+- **검사.** `vitest` 387 files, 4925 tests 통과. `typecheck`, `build`, `build:server`, `contrast-check` 통과.
+
+STATUS: DONE

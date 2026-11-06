@@ -112,6 +112,10 @@ This hides two of the three answers behind a click. It is the opposite of "한�
    hash links to its own sections and new-tab `https` links. So the 연구 증빙 block is a static section at the foot of
    the page, not a fold. Zones beyond the first nine become a compact static list (symbol, side, entry band, time
    left, source), not a "더 보기".
+   *Exception (owner card, pre-deploy):* on the phone (≤720px) each 좋은자리 card folds behind one closed `details`.
+   Symbol, side, badge, entry band and time left stay in view. The ruler, the four prices, 무효 조건, rationale and
+   source sit inside the fold. On wider screens the card is unchanged and has no fold. The rest of the page still has
+   no controls.
 
 ## 5. Self-review against the calibration list
 

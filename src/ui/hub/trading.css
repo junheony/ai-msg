@@ -146,6 +146,11 @@
 @media (max-width: 720px) {
   /* the phone hides the header's text pills; the passive loading word is the one worth keeping */
   .hub-page[data-mode="trading"] .ph-end .pill.tr-loading { display: inline-flex; }
+  /* the shared phone rule sizes the source panel from left/right only. While the <details> is closed its content box is
+     contained (content-visibility), so the panel resolves against the 68px pill instead of the page and the note stacks
+     one glyph per line. A viewport width (the shell's 4px inset + 12px each side) is the same box open or closed. */
+  .hub-page[data-mode="trading"] .hub-sources-panel { width: calc(100vw - 32px); box-sizing: border-box; }
+  .hub-page[data-mode="trading"] .hub-sources-note { word-break: keep-all; overflow-wrap: break-word; }
   .tr-src { grid-template-columns: 1fr; }
   .tr-src .hs-rows > div { flex-direction: column; align-items: stretch; gap: 0; }
   .hub-page[data-mode="trading"] .tr-src .hs-rows dd { max-width: none; margin-left: 0; text-align: left; }

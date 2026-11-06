@@ -6,13 +6,15 @@
  *  - 페이퍼 북: one row per book, sorted by return, with the drawdown drawn as a bar. The equal starting cash is small print.
  *  - 좋은자리 후보: one card per live entry zone with a price ruler (stop, entry band, targets on one scale) and its expiry.
  *
- * Read-only like the rest of the room: no <button>, no form, no disclosure, nothing that asks for a run. PASS is earned by the lab's
+ * Read-only like the rest of the room: no <button>, no form, nothing that asks for a run. The one disclosure is on the phone:
+ * a 좋은자리 card shows symbol, side, badge, entry band and time left, and folds the ruler, prices, 무효 조건 and rationale. PASS is earned by the lab's
  * own rule only; nothing here says 검증됨. A field the source does not give is shown as 없음, never estimated.
  */
 import type { EntryZone, EntryZones, LabGate, LabGateFamily, LabBacktest, TradingMerged, Ver2Book, Ver2LedgerStat } from '../../shared/hub-types';
 import { Spark } from './HubSections';
 import { saidError } from './plain';
 import { relTime } from './time';
+import { useIsPhone } from '../useIsPhone';
 import './tradinglab.css';
 
 export { saidError };
@@ -245,6 +247,7 @@ function Ruler({ z }: { z: EntryZone }) {
 }
 
 function ZoneCard({ z, now }: { z: EntryZone; now: number }) {
+  const phone = useIsPhone();
   const left = leftText(z.validUntil, now);
   const urgent = Date.parse(z.validUntil) - now < URGENT_MS;
   // listed top to bottom in the ruler's order: highest price first
@@ -254,28 +257,55 @@ function ZoneCard({ z, now }: { z: EntryZone; now: number }) {
     { k: '목표 1', v: z.tp1, c: 'tp' },
     { k: '목표 2', v: z.tp2, c: 'tp' },
   ].sort((a, b) => (b.v ?? -Infinity) - (a.v ?? -Infinity));
-  return (
-    <li className={`tl-zone ${z.side}`} data-testid={`tl-zone-${z.id}`}>
-      <div className="tl-zone-top">
-        <b className="tl-zone-sym">{z.symbol}</b>
-        <span className={`tl-zone-side ${z.side}`}>{z.side === 'long' ? '롱' : '숏'}</span>
-        <Badge kind="cand">{CANDIDATE}</Badge>
-      </div>
-      <div className="tl-zone-body">
-        <Ruler z={z} />
-        <dl className="tl-zone-px">
-          {rows.map((r) => (
-            <div key={r.k} className={r.c}>
-              <dt>{r.k}</dt>
-              <dd>{r.c === 'entry' ? `${price(r.lo)} – ${price(r.v)}` : price(r.v)}</dd>
-            </div>
-          ))}
-        </dl>
-      </div>
-      <p className={`tl-zone-until${urgent ? ' urgent' : ''}`}>{left ?? '만료'} <span>· {kstShort(z.validUntil)} 까지</span></p>
+  const body = (
+    <div className="tl-zone-body">
+      <Ruler z={z} />
+      <dl className="tl-zone-px">
+        {rows.map((r) => (
+          <div key={r.k} className={r.c}>
+            <dt>{r.k}</dt>
+            <dd>{r.c === 'entry' ? `${price(r.lo)} – ${price(r.v)}` : price(r.v)}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+  const until = <p className={`tl-zone-until${urgent ? ' urgent' : ''}`}>{left ?? '만료'} <span>· {kstShort(z.validUntil)} 까지</span></p>;
+  const tail = (
+    <>
       {z.invalid && <p className="tl-zone-inv">무효 조건 · {z.invalid}</p>}
       {z.rationale && <p className="tl-zone-why">{z.rationale}</p>}
       <p className="tl-zone-src">{z.sourceLabel}{z.at ? ` · ${relTime(z.at, now)}` : ''}</p>
+    </>
+  );
+  const top = (
+    <div className="tl-zone-top">
+      <b className="tl-zone-sym">{z.symbol}</b>
+      <span className={`tl-zone-side ${z.side}`}>{z.side === 'long' ? '롱' : '숏'}</span>
+      <Badge kind="cand">{CANDIDATE}</Badge>
+    </div>
+  );
+  // phone: what to act on stays in view, the rest folds (closed by default)
+  if (phone) {
+    return (
+      <li className={`tl-zone ${z.side} compact`} data-testid={`tl-zone-${z.id}`}>
+        {top}
+        <p className="tl-zone-brief"><span className="k">진입</span> <b>{price(z.entryLo)} – {price(z.entryHi)}</b></p>
+        {until}
+        <details className="tl-zone-more" data-testid={`tl-zone-more-${z.id}`}>
+          <summary>손절·목표 · 무효 조건 · 근거</summary>
+          {body}
+          {tail}
+        </details>
+      </li>
+    );
+  }
+  return (
+    <li className={`tl-zone ${z.side}`} data-testid={`tl-zone-${z.id}`}>
+      {top}
+      {body}
+      {until}
+      {tail}
     </li>
   );
 }

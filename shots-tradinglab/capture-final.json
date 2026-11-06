@@ -1,0 +1,30 @@
+[
+ {
+  "theme": "dark",
+  "w": 390,
+  "tab": "trading",
+  "errors": [],
+  "hscroll": false,
+  "stacked": [],
+  "dev": []
+ },
+ {
+  "theme": "dark",
+  "w": 390,
+  "posts": []
+ },
+ {
+  "theme": "dark",
+  "w": 980,
+  "tab": "trading",
+  "errors": [],
+  "hscroll": false,
+  "stacked": [],
+  "dev": []
+ },
+ {
+  "theme": "dark",
+  "w": 980,
+  "posts": []
+ }
+]

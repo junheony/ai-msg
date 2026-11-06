@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import type { LabBacktest, LabGate, LabGateFamily, TradingMerged, Ver2Book } from '../../shared/hub-types';
 import { BOT_NOW, LEDGER_HEALTH, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY, PAPER_EQUITY, PAPER_EVENTS, PAPER_STATE, PAPER_TRADES, STATUS_8830 } from '../../server/hub/__fixtures__/trading-bots';
@@ -36,7 +36,7 @@ function merged(o: { books?: Ver2Book[]; zones?: Record<string, unknown>[]; lab?
     ...(o.lab === false ? {} : { lab: { gate: joinBooks(gate(), books), zones: buildZones(o.zones ?? [zone('sol'), zone('eth', { side: 'short', entry_zone: [2000, 2010], stop: 2050, tp1: 1950, tp2: null })], 'state', BOT_NOW) } }),
   };
 }
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('TradingLab', () => {
   it('reads gate → books → zones with zero controls, no ports or paths, and never says 검증됨', () => {
@@ -94,6 +94,22 @@ describe('TradingLab', () => {
     const rest = screen.getByTestId('tl-zones-rest');
     expect(rest.textContent).toContain('나머지 3곳'); expect(rest.textContent).not.toContain('까지 표시');
     expect(screen.getByTestId('tl-zones-head').textContent).toContain('지금 유효 12곳'); expect(within(rest).getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('on the phone a zone card keeps symbol, side, badge, entry band and time left in view and folds the rest, closed', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 720px)', media: q, addEventListener: () => {}, removeEventListener: () => {} }));
+    const { container } = render(<TradingLab t={merged()} now={BOT_NOW} />);
+    const c = screen.getByTestId('tl-zone-sol');
+    const more = screen.getByTestId('tl-zone-more-sol') as HTMLDetailsElement;
+    expect(more.open).toBe(false);
+    const shown = [...c.children].filter((e) => e !== more).map((e) => e.textContent).join(' ');
+    for (const w of ['SOLUSDT', '롱', '후보 · 섀도우', '진입 98.00 – 100.00', '5시간 남음']) expect(shown).toContain(w);
+    expect(shown).not.toContain('손절'); expect(shown).not.toContain('지지 재시험');
+    // the ruler, prices, 무효 조건 and rationale are all still there, behind the fold
+    expect(more.querySelector('.tl-ruler')).toBeTruthy(); expect(more.textContent).toContain('지지 재시험'); expect(more.querySelectorAll('dt')).toHaveLength(4);
+    // the fold is the only control: no button, link, form or request
+    expect(container.querySelectorAll('button, input, select, textarea, form, a, [onclick], [role="button"]')).toHaveLength(0);
+    expect(container.querySelectorAll('details').length).toBe(container.querySelectorAll('details.tl-zone-more').length);
   });
 
   it('shows a calm empty zone state and renders without a lab desk from an older server', () => {

@@ -123,6 +123,21 @@
 .tl-zone-inv, .tl-zone-why { margin: 0; font-size: var(--fs-2xs); line-height: 1.5; color: var(--muted); word-break: keep-all; overflow-wrap: anywhere; }
 .tl-zone-why { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .tl-zone-src { margin: auto 0 0; padding-top: 6px; border-top: 1px solid var(--line); font-size: var(--fs-2xs); color: var(--faint); }
+/* phone card (ZoneCard compact): entry band and time left in view, ruler·prices·조건·근거 behind one fold */
+.tl-zone.compact { gap: 6px; padding: 12px 14px 10px; }
+.tl-zone-brief { margin: 0; display: flex; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; }
+.tl-zone-brief .k { font-size: var(--fs-2xs); color: var(--hub-ok); }
+.tl-zone-brief b { font-size: var(--fs-sm); font-weight: 600; color: var(--fg-strong); white-space: nowrap; }
+.tl-zone-more { border-top: 1px solid var(--line); }
+.tl-zone-more > summary { display: flex; align-items: center; gap: 6px; min-height: 40px; padding-top: 2px; font-size: var(--fs-2xs); color: var(--faint); cursor: pointer; list-style: none; word-break: keep-all; }
+.tl-zone-more > summary::-webkit-details-marker { display: none; }
+.tl-zone-more > summary::before { content: ''; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s; flex: none; }
+.tl-zone-more[open] > summary::before { transform: rotate(45deg); }
+.tl-zone-more[open] > summary { color: var(--muted); }
+.tl-zone-more[open] { padding-bottom: 2px; }
+.tl-zone-more[open] > :not(summary) + * { margin-top: 8px; }
+.tl-zone-more .tl-zone-src { margin-top: 8px; }
+.tl-zone-more .tl-zone-why { display: block; -webkit-line-clamp: unset; overflow: visible; }
 
 .tl-rest { margin-top: 12px; border-radius: var(--r-panel, 16px); background: var(--panel); box-shadow: var(--raise); padding: 6px 0 8px; }
 .tl-rest-h { margin: 0; padding: 6px 16px 4px; font-size: var(--fs-xs); color: var(--muted); }
