@@ -1,6 +1,6 @@
 /**
  * UPDOWN collector, phase 3: the PAPER trading record — not just health. 17 bot "brains" call up/down on BNB/BTC/ETH
- * every 5-minute round; 12 rounds make a 1-hour heat whose scores are bp (never money). Sources, all read-only:
+ * every 5-minute round; 12 rounds make a 1-hour heat whose scores are heat points (never money). Headline totals exclude control brains. Sources, all read-only:
  *  - prod :3090 / staging :3198 `/api/health` (GET),
  *  - the 30-day board `/api/updown/board?asset=ALL&window=30d` (GET; brain ranks, grades, streaks),
  *  - the LAB PostgreSQL through the tunnel: ONE batched `psql` call on stdin (SELECT only, read-only transaction,
@@ -18,22 +18,34 @@ const ASSETS = ['BNB', 'BTC', 'ETH'] as const;
 const CHART_DAYS = 14;
 const MAX_TRADES = 50, MAX_OPEN = 120, MAX_BRAINS = 40;
 const KST_TZ = 'Asia/Seoul';
+/** Baseline brains: always included in the board/table, never in headline heat/win totals. */
+const CONTROL_IDS = ['always-up', 'coin-flip'] as const;
+const CONTROL_SQL = CONTROL_IDS.map((id) => `'${id}'`).join(', ');
+const CONTROL_LABEL = '대조군 (The Coin, Always Up)';
+const isControl = (id: string): boolean => (CONTROL_IDS as readonly string[]).includes(id);
+/** Last 7 KST calendar days inclusive of today (matches JS days.slice(-7)). */
+const KST_DAY7 = `(now() at time zone '${KST_TZ}')::date - 7`;
 const ISO_UTC = `'YYYY-MM-DD"T"HH24:MI:SS"Z"'`;
 const utc = (col: string): string => `to_char(${col} at time zone 'UTC', ${ISO_UTC})`;
 
 /** The whole read: SELECTs only, one section per `__SEC_` marker (psql prints `\echo` to stdout between result sets). */
 const SQL = `\\echo __SEC_daily
-select asset, to_char((scored_at at time zone '${KST_TZ}')::date, 'YYYY-MM-DD'), round(sum((select sum(v::numeric) from jsonb_each_text(scores) as e(k, v)))::numeric, 1)
+select asset, to_char((scored_at at time zone '${KST_TZ}')::date, 'YYYY-MM-DD'), round(sum((select coalesce(sum(v::numeric), 0) from jsonb_each_text(scores) as e(k, v) where k not in (${CONTROL_SQL})))::numeric, 1)
 from updown_heat where status = 'scored' and scored_at > now() - interval '16 days' group by 1, 2 order by 1, 2;
+\\echo __SEC_ctrl_daily
+select to_char((scored_at at time zone '${KST_TZ}')::date, 'YYYY-MM-DD'), round(sum(v::numeric)::numeric, 1)
+from updown_heat h, jsonb_each_text(h.scores) as e(k, v)
+where h.status = 'scored' and h.scored_at > now() - interval '16 days' and k in (${CONTROL_SQL})
+group by 1 order by 1;
 \\echo __SEC_asset7
 select asset, count(*) filter (where result = 'win'), count(*) filter (where result = 'loss'), count(*) filter (where result = 'void'), count(*) filter (where result = 'abstain'), count(*) filter (where result = 'late')
-from updown_brain_call where committed_at > now() - interval '7 days' group by 1 order by 1;
+from updown_brain_call where (committed_at at time zone '${KST_TZ}')::date > ${KST_DAY7} and brain_id not in (${CONTROL_SQL}) group by 1 order by 1;
 \\echo __SEC_brain7
 select brain_id, count(*) filter (where result = 'win'), count(*) filter (where result = 'loss'), count(*) filter (where result = 'abstain')
-from updown_brain_call where committed_at > now() - interval '7 days' group by 1 order by 1;
+from updown_brain_call where (committed_at at time zone '${KST_TZ}')::date > ${KST_DAY7} group by 1 order by 1;
 \\echo __SEC_brainbp
 select e.k, round(sum(e.v::numeric)::numeric, 1) from updown_heat h, jsonb_each_text(h.scores) as e(k, v)
-where h.status = 'scored' and h.scored_at > now() - interval '7 days' group by 1 order by 1;
+where h.status = 'scored' and (h.scored_at at time zone '${KST_TZ}')::date > ${KST_DAY7} group by 1 order by 1;
 \\echo __SEC_trades
 with calls as (
   select c.asset, c.round_no, c.brain_id, c.side, c.result, c.committed_at, r.outcome
@@ -68,8 +80,10 @@ interface OpenCall { asset: string; roundNo: number; brain: string; side: string
 interface RoundRow { asset: string; roundNo: number; status: string; openAt: string | null; lockAt: string | null; closeAt: string | null; settledAt: string | null; outcome: string }
 interface Tally { win: number; loss: number; void: number; abstain: number; late: number }
 interface DbRecord {
-  /** asset → KST day (YYYY-MM-DD) → summed heat score bp. */
+  /** asset → KST day (YYYY-MM-DD) → summed heat score (controls excluded). */
   daily: Map<string, Map<string, number>>;
+  /** KST day → control-only heat score sum (always-up + coin-flip). */
+  ctrlDaily: Map<string, number>;
   asset7: Map<string, Tally>;
   brain7: Map<string, { win: number; loss: number; abstain: number }>;
   brainBp7: Map<string, number>;
@@ -103,6 +117,8 @@ export function parseDbRecord(out: string): DbRecord {
   const rows = (k: string): string[][] => s.get(k) ?? [];
   const daily = new Map<string, Map<string, number>>();
   for (const r of rows('daily')) { const a = cell(r[0], 8); if (!daily.has(a)) daily.set(a, new Map()); daily.get(a)!.set(cell(r[1], 10), n0(r[2])); }
+  const ctrlDaily = new Map<string, number>();
+  for (const r of rows('ctrl_daily')) ctrlDaily.set(cell(r[0], 10), n0(r[1]));
   const asset7 = new Map<string, Tally>();
   for (const r of rows('asset7')) asset7.set(cell(r[0], 8), { win: n0(r[1]), loss: n0(r[2]), void: n0(r[3]), abstain: n0(r[4]), late: n0(r[5]) });
   const brain7 = new Map<string, { win: number; loss: number; abstain: number }>();
@@ -115,7 +131,7 @@ export function parseDbRecord(out: string): DbRecord {
   const heats = rows('heat').slice(0, 3).map((r) => ({ asset: cell(r[0], 8), heatNo: n0(r[1]), status: cell(r[2], 10), at: toIso(r[3]), top: cell(r[4], 80), voidRounds: n0(r[5]) }));
   const ticks = rows('tick').slice(0, 5).map((r) => ({ source: cell(r[0], 20), at: toIso(r[1]), ticks: n0(r[2]) }));
   const brains = nOrNull(rows('brains')[0]?.[0]);
-  return { daily, asset7, brain7, brainBp7, trades, open, rounds, heats, ticks, brains };
+  return { daily, ctrlDaily, asset7, brain7, brainBp7, trades, open, rounds, heats, ticks, brains };
 }
 
 /** `DATABASE_URL=…` (optionally `export`ed, optionally quoted) from lab.env; the value is returned, never kept. */
@@ -246,6 +262,13 @@ export async function collectUpdown(deps: HubDeps): Promise<HubMode> {
   if (rec) for (const t of rec.asset7.values()) { total7.win += t.win; total7.loss += t.loss; total7.void += t.void; total7.abstain += t.abstain; total7.late += t.late; }
   const rate7 = rate(total7.win, total7.loss);
   const bp7 = sumDays(null, week), bpToday = sumAssets(today), bpYesterday = sumAssets(yesterday);
+  const ctrlDay = (day: string): number | null => rec?.ctrlDaily.get(day) ?? null;
+  const sumCtrlDays = (list: string[]): number | null => { let s: number | null = null; for (const d of list) { const v = ctrlDay(d); if (v !== null) s = (s ?? 0) + v; } return s; };
+  const ctrlBp7 = sumCtrlDays(week), ctrlBpToday = ctrlDay(today);
+  let ctrlWin = 0, ctrlLoss = 0;
+  if (rec) for (const id of CONTROL_IDS) { const t = rec.brain7.get(id); if (t) { ctrlWin += t.win; ctrlLoss += t.loss; } }
+  const ctrlRate7 = rate(ctrlWin, ctrlLoss);
+  const edgePp = rate7 !== null && ctrlRate7 !== null ? rate7 - ctrlRate7 : null;
   const openCalls = rec ? rec.open.length : null;
   const latestRound = rec?.rounds[0] ?? null;
   const roundNo = latestRound?.roundNo ?? (fleet ? Math.max(0, ...fleet.map((f) => num(f.lastRoundNo) ?? 0)) || null : null);
@@ -268,8 +291,11 @@ export async function collectUpdown(deps: HubDeps): Promise<HubMode> {
   });
   const nameOf = new Map(brains.map((b) => [b.id, b.name]));
   const brainName = (id: string): string => nameOf.get(id) ?? id;
-  if (!fleet && rec) for (const [id, bp] of rec.brainBp7) { const d7 = rec.brain7.get(id); brains.push({ id, name: id, rule: '', control: false, n: null, hitRate: null, edge: null, grade: '', streak: null, best: null, win7: d7?.win ?? null, loss7: d7?.loss ?? null, bp7: bp }); }
-  brains.sort((a, b) => (b.bp7 ?? b.edge ?? -Infinity) - (a.bp7 ?? a.edge ?? -Infinity));
+  if (!fleet && rec) for (const [id, bp] of rec.brainBp7) { const d7 = rec.brain7.get(id); brains.push({ id, name: id, rule: '', control: isControl(id), n: null, hitRate: null, edge: null, grade: '', streak: null, best: null, win7: d7?.win ?? null, loss7: d7?.loss ?? null, bp7: bp }); }
+  brains.sort((a, b) => {
+    if (a.control !== b.control) return a.control ? 1 : -1; // controls unranked at bottom
+    return (b.bp7 ?? b.edge ?? -Infinity) - (a.bp7 ?? a.edge ?? -Infinity);
+  });
   const scored = brains.filter((b) => b.bp7 !== null && !b.control);
   const best = scored[0] ?? null, worstBrain = scored[scored.length - 1] ?? null;
   const streaker = brains.filter((b) => (b.streak ?? 0) >= 5).sort((a, b) => (b.streak ?? 0) - (a.streak ?? 0))[0] ?? null;
@@ -278,8 +304,15 @@ export async function collectUpdown(deps: HubDeps): Promise<HubMode> {
 
   /* headline · decision · KPIs */
   const headParts = ['페이퍼'];
-  headParts.push(rate7 !== null ? `7일 승률 ${fmtRate(rate7)} (${fmtInt(total7.win + total7.loss)}콜)` : rec ? '7일 콜 없음' : TUNNEL_NOTE);
-  if (bpYesterday !== null) headParts.push(`어제 ${fmtBp(bpYesterday)} bp`);
+  if (rate7 !== null) {
+    let ratePart = `7일 승률 ${fmtRate(rate7)} (${fmtInt(total7.win + total7.loss)}콜)`;
+    if (ctrlRate7 !== null && edgePp !== null) {
+      const approx = Math.abs(edgePp) < 0.5 ? ' ≈ 대조군' : '';
+      ratePart += ` · vs 대조군 ${fmtRate(ctrlRate7)} · 엣지 ${edgePp >= 0 ? '+' : '−'}${fmtPct(Math.abs(edgePp), 1)}p${approx}`;
+    }
+    headParts.push(ratePart);
+  } else headParts.push(rec ? '7일 콜 없음' : TUNNEL_NOTE);
+  if (bpYesterday !== null) headParts.push(`어제 ${fmtBp(bpYesterday)} 히트 점수`);
   if (openCalls !== null) headParts.push(`열린 콜 ${openCalls}`);
   if (roundNo) headParts.push(`라운드 #${roundNo}${roundStatus ? ` ${roundStatus}` : ''}`);
   const headline = headParts.join(' · ');
@@ -289,12 +322,13 @@ export async function collectUpdown(deps: HubDeps): Promise<HubMode> {
     : workerAgeMs !== null && workerAgeMs > 10 * 60_000 ? `틱 워커 정지 ${agoFrom(worker?.at ?? null, now)} — worker 확인`
     : latestRound?.closeAt && now - Date.parse(latestRound.closeAt) > 15 * 60_000 ? `라운드 정체 #${latestRound.roundNo} — 라운드 크론 확인`
     : !fleet ? 'board API 응답 없음 — 앱 로그 확인 · DB 기록은 정상'
-    : worstBrain && best ? `볼 것: 최악 ${worstBrain.name} 7일 ${fmtBp(worstBrain.bp7 ?? 0)} bp · 최고 ${best.name} ${fmtBp(best.bp7 ?? 0)} bp${streaker ? ` · ${streaker.name} ${streaker.streak}연승` : ''}`
+    : worstBrain && best ? `볼 것: 최악 ${worstBrain.name} 7일 ${fmtBp(worstBrain.bp7 ?? 0)} 히트 점수 · 최고 ${best.name} ${fmtBp(best.bp7 ?? 0)} 히트 점수${streaker ? ` · ${streaker.name} ${streaker.streak}연승` : ''}`
     : '조치 없음';
+  const heatHint = '히트 점수 합계(수익률 아님) · 대조군 제외 · 페이퍼 · KST 7일';
   const kpis: HubKpi[] = [
-    kpi('7일 승률', fmtRate(rate7), { status: rate7 === null || rate7 < 50 ? 'info' : 'ok', hint: rec ? `승 ${fmtInt(total7.win)} · 패 ${fmtInt(total7.loss)} · 기권 ${fmtInt(total7.abstain)}` : TUNNEL_NOTE }),
-    kpi('7일 누적', bp7 === null ? '—' : fmtBp(bp7), { unit: 'bp', status: bp7 === null ? 'info' : bpStatus(bp7), hint: '히트 점수 합계 · 17 브레인 · 3 자산' }),
-    kpi('오늘', bpToday === null ? '—' : fmtBp(bpToday), { unit: 'bp', status: bpToday === null ? 'info' : bpStatus(bpToday), hint: bpYesterday === null ? 'KST 기준' : `어제 ${fmtBp(bpYesterday)} bp` }),
+    kpi('7일 승률', fmtRate(rate7), { status: rate7 === null || rate7 < 50 ? 'info' : 'ok', hint: rec ? `승 ${fmtInt(total7.win)} · 패 ${fmtInt(total7.loss)} · 기권 ${fmtInt(total7.abstain)} · 대조군 제외${ctrlRate7 !== null ? ` · 대조군 ${fmtRate(ctrlRate7)}` : ''}` : TUNNEL_NOTE }),
+    kpi('7일 누적', bp7 === null ? '—' : fmtBp(bp7), { unit: '히트 점수', status: bp7 === null ? 'info' : bpStatus(bp7), hint: heatHint }),
+    kpi('오늘', bpToday === null ? '—' : fmtBp(bpToday), { unit: '히트 점수', status: bpToday === null ? 'info' : bpStatus(bpToday), hint: bpYesterday === null ? 'KST 기준 · 대조군 제외' : `어제 ${fmtBp(bpYesterday)} · 대조군 제외` }),
     kpi('열린 콜', openCalls === null ? '—' : fmtInt(openCalls), { status: openCalls === null ? 'info' : 'ok', hint: '오픈·진행 중 라운드의 콜' }),
     kpi('브레인', brainCount === null ? '—' : fmtInt(brainCount), { status: 'info', hint: fleet ? `보드 ${fleet.length}개` : '보드 없음' }),
     kpi('최근 라운드', roundNo ? `#${roundNo}` : '—', { status: latestRound && now - Date.parse(latestRound.closeAt ?? '') > 15 * 60_000 ? 'warn' : 'ok', hint: latestRound ? `${roundStatus} · 종료 ${fmtClock(latestRound.closeAt)}` : '' }),
@@ -306,6 +340,8 @@ export async function collectUpdown(deps: HubDeps): Promise<HubMode> {
   const sections: HubSection[] = [];
   const tunnelNote = sec.text('DB 기록', TUNNEL_NOTE, { note: `psql ${db.error ?? '응답 없음'}`, open: true });
   if (rec) {
+    const ctrlLine = ctrlBp7 === null ? `${CONTROL_LABEL}: —` : `${CONTROL_LABEL}: ${fmtBp(ctrlBp7)} 히트 점수 (7일)${ctrlBpToday !== null ? ` · 오늘 ${fmtBp(ctrlBpToday)}` : ''}`;
+    sections.push(sec.text('집계 기준', `페이퍼 · 헤드라인은 히트 점수 합계(수익률 아님) · 대조군 제외 · KST 달력 7일\n${ctrlLine}`, { open: true }));
     const label = (d: string): string => d.slice(5);
     const series: HubChartSeries[] = [
       { name: 'BNB', values: days.map((d) => dayBp('BNB', d)), style: 'bar', color: 'warn' },
@@ -314,15 +350,15 @@ export async function collectUpdown(deps: HubDeps): Promise<HubMode> {
     ];
     let cum = 0; let seen = false;
     series.push({ name: '누적(합계)', values: days.map((d) => { const v = sumAssets(d); if (v === null) return seen ? cum : null; seen = true; cum += v; return Math.round(cum * 10) / 10; }), style: 'line', color: 'ok' });
-    sections.push(sec.chart(`일별 손익(bp) ${CHART_DAYS}일`, days.map(label), series, { unit: 'bp', zero: true, open: true, note: 'KST 일 기준 · 히트 점수(17 브레인 합계) · 누적은 14일 시작부터' }));
-    sections.push(sec.table(`최근 트레이드(콜) ${rec.trades.length}건`, ['시각(KST)', '자산', '브레인', '방향', '결과', 'bp', '라운드'],
+    sections.push(sec.chart(`일별 히트 점수 ${CHART_DAYS}일`, days.map(label), series, { unit: '히트 점수', zero: true, open: true, note: 'KST 일 기준 · 히트 점수(대조군 제외) · 누적은 14일 시작부터 · 페이퍼' }));
+    sections.push(sec.table(`최근 콜 ${rec.trades.length}건`, ['시각(KST)', '자산', '브레인', '방향', '결과', '히트 점수', '라운드'],
       rec.trades.map((t) => [fmtKst(t.at), t.asset, brainName(t.brain), ko(SIDE_KO, t.side), ko(RESULT_KO, t.result), t.bp === null ? '—' : fmtBp(t.bp), `#${t.roundNo}`]),
-      { open: true, num: [5, 6], note: '채점된 콜만 · 기권 제외 · 히트 채점 전 콜은 bp —' }));
+      { open: true, num: [5, 6], note: '채점된 콜만 · 기권 제외 · 히트 채점 전 콜은 —' }));
   } else sections.push(tunnelNote);
   if (brains.length > 0) {
-    sections.push(sec.table(`브레인 성적 (30일 보드${rec ? ' + 7일 DB' : ''})`, ['이름', '규칙', 'n', '승률', '엣지', '등급', '연승', '7일 승/패', '7일 bp'],
+    sections.push(sec.table(`브레인 성적 (30일 보드${rec ? ' + 7일 DB' : ''})`, ['이름', '규칙', 'n', '승률', '엣지', '등급', '연승', '7일 승/패', '7일 히트 점수'],
       brains.map((b) => [b.control ? `${b.name} (대조군)` : b.name, b.rule, b.n === null ? '—' : fmtInt(b.n), b.hitRate === null ? '—' : fmtPct(b.hitRate * 100, 1), b.edge === null ? '—' : `${b.edge >= 0 ? '+' : '−'}${fmtPct(Math.abs(b.edge) * 100, 2)}p`, b.grade ? ko(GRADE_KO, b.grade) : '—', b.streak === null ? '—' : `${b.streak}${b.best !== null ? ` / 최고 ${b.best}` : ''}`, b.win7 === null ? '—' : `${fmtInt(b.win7)} / ${fmtInt(b.loss7 ?? 0)}`, b.bp7 === null ? '—' : fmtBp(b.bp7)]),
-      { open: true, num: [2, 3, 4, 6, 7, 8], wrap: [1], note: `7일 bp 순 · 엣지 = 적중률 − 기준선(%p)${fleet ? '' : ' · 보드 없음: DB 7일만'}` }));
+      { open: true, num: [2, 3, 4, 6, 7, 8], wrap: [1], note: `7일 히트 점수 순 · 대조군은 순위 밖 하단 · 엣지 = 적중률 − 기준선(%p)${fleet ? '' : ' · 보드 없음: DB 7일만'}` }));
   }
   if (rec) {
     const ups = rec.open.filter((c) => c.side === 'up').length;
@@ -336,11 +372,11 @@ export async function collectUpdown(deps: HubDeps): Promise<HubMode> {
         title: a, badge: '페이퍼', state: r === null ? 'idle' : 'ok', sub: `7일 ${fmtInt(t.win + t.loss)}콜 · 기권 ${fmtInt(t.abstain)}`,
         rows: [
           { label: '7일 승률', value: fmtRate(r), ...(r !== null ? { status: r >= 50 ? 'ok' as const : 'info' as const } : {}) },
-          { label: '7일 누적', value: w === null ? '—' : `${fmtBp(w)} bp`, ...(w !== null ? { status: bpStatus(w) } : {}) },
-          { label: '오늘', value: td === null ? '—' : `${fmtBp(td)} bp`, ...(td !== null ? { status: bpStatus(td) } : {}) },
-          { label: '어제', value: y === null ? '—' : `${fmtBp(y)} bp`, ...(y !== null ? { status: bpStatus(y) } : {}) },
+          { label: '7일 누적', value: w === null ? '—' : `${fmtBp(w)} 히트 점수`, ...(w !== null ? { status: bpStatus(w) } : {}) },
+          { label: '오늘', value: td === null ? '—' : `${fmtBp(td)} 히트 점수`, ...(td !== null ? { status: bpStatus(td) } : {}) },
+          { label: '어제', value: y === null ? '—' : `${fmtBp(y)} 히트 점수`, ...(y !== null ? { status: bpStatus(y) } : {}) },
         ],
-        spark: { values: days.map((d) => dayBp(a, d)), label: `일별 bp ${CHART_DAYS}일`, unit: 'bp' },
+        spark: { values: days.map((d) => dayBp(a, d)), label: `일별 히트 점수 ${CHART_DAYS}일`, unit: '히트 점수' },
       };
     });
     sections.push(sec.cards('자산별', cards, { cols: 3 }));
@@ -370,7 +406,7 @@ export async function collectUpdown(deps: HubDeps): Promise<HubMode> {
 
   const metrics: Record<string, HubMetricValue> = { '앱': p ? (p.ok === true ? '정상' : '주의') : '응답 없음', 'DB': dbFlag === null ? '미확인' : dbFlag ? '연결됨' : '끊김', '스테이징': stagingText };
   if (rate7 !== null) metrics['7일 승률'] = fmtRate(rate7);
-  if (bp7 !== null) metrics['7일 bp'] = `${fmtBp(bp7)} bp`;
+  if (bp7 !== null) metrics['7일 히트 점수'] = `${fmtBp(bp7)} 히트 점수`;
   if (openCalls !== null) metrics['열린 콜'] = openCalls;
   if (!rec) metrics['DB 터널'] = '끊김';
   const lastActivity = latestIso(rec?.open[0]?.at ?? null, rec?.trades[0]?.at ?? null, worker?.at ?? null, p ? toIso(p.ts) : null, sData ? toIso(sData.ts) : null) ?? new Date(now).toISOString();
