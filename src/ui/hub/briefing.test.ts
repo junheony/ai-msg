@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HubGame, HubMode } from '../../shared/hub-types';
 import type { ApprovalItem, ControlsState, RunItem } from './controls/types';
-import { DAY_MS, decisionsOf, didOf, headlineOf, humanize, leaksOf, markSeen, sinceLabel, sinceOf, standText, verbOf, VISIT_GAP_MS } from './briefing';
+import { DAY_MS, decisionsOf, didOf, headlineOf, humanize, leaksOf, markSeen, modeLabel, runMode, sinceLabel, sinceOf, standText, verbOf, VISIT_GAP_MS } from './briefing';
 
 const T = Date.parse('2026-11-06T09:00:00Z');
 const MIN = 60_000;
@@ -31,7 +31,7 @@ describe('지난번', () => {
 describe('humanize', () => {
   it.each([
     ['NEXUS 유닛 실패 4 (전체 15)', 'NEXUS', '자동 작업 15개 중 4개 실패'],
-    ['v9pp-ex 실패 (exit-code) · 10-15 00:43', undefined, '작업 하나 실패'],
+    ['v9pp-ex 실패 (exit-code) · 10-15 00:43', undefined, '「v9pp-ex」 실패'],
     ['로그 오류 3건 (24h): yb.sched: job ai_news failed: RuntimeError', undefined, '로그 오류 3건 (24시간)'],
     ['sprinkler-independent-activation · 오디오 게이트 차단', undefined, '오디오 게이트 차단'],
     ['메인 watch DOWN · service is not running', undefined, '메인 멈춤'],
@@ -81,6 +81,37 @@ describe('시간이 새는 곳', () => {
     expect([nexus.text, nexus.more, standText(nexus.since, T)]).toEqual(['할 일 6건', 1, '4일째']);
     expect(leaks.find((l) => l.key === 'blocked:b')!.text).toBe('긴 작업 — 한도에 걸려 멈춤');
     expect(leaks.find((l) => l.key === 'alert:quant')!.since).toBeNull();
+  });
+});
+
+describe('BRIEF22: a paused mode and real names', () => {
+  it('a mode the owner paused is no leak and never the headline, even with its old 주의 and flaps on record', () => {
+    const ops = mode({ id: 'ops', name: 'OPS · 펍덱', state: 'idle', stateLabel: '멈춤', paused: { since: iso(T - 22 * 3600_000), signal: '메인 유닛 꺼 둠' }, alerts: [{ level: 'info', text: '메인(서버) 멈춤 · 유닛 꺼 둠 (disabled)' }] });
+    const stuck = { ...ops, alerts: [{ level: 'bad' as const, text: '메인(서버) 정지' }] };
+    const g = game({ open: [{ mode: 'ops', modeName: 'OPS · 펍덱', text: '메인(서버) 정지', level: 'bad', since: iso(T - DAY_MS) }], flaps: [{ mode: 'ops', modeName: 'OPS · 펍덱', text: '하트비트', count: 9, lastAt: iso(T) }] });
+    for (const m of [ops, stuck]) {
+      const leaks = leaksOf([m, mode({ id: 'nexus', name: 'NEXUS', alerts: [{ level: 'warn', text: '스캔 정체' }] })], g, null, [], T);
+      expect(leaks.map((l) => l.key)).toEqual(['alert:nexus']);
+      expect(headlineOf({ decide: null, leaks })).not.toMatch(/OPS/);
+    }
+  });
+
+  it('a run with no readable title keeps its job name; its mode is the one the name says, else no badge — never 기타 / 이름 없는 작업', () => {
+    const runs = [
+      run({ id: 'a', name: 'birb-deep-20261106', title: 'birb-deep-20261106', mode: null, endedAt: iso(T - 10 * MIN) }),
+      run({ id: 'b', name: 'updown-analysis', title: 'updown-analysis', mode: null, endedAt: iso(T - 20 * MIN) }),
+    ];
+    const did = didOf(runs, null, T - DAY_MS, T);
+    expect(did.done.map((d) => [d.who, d.text])).toEqual([['', 'birb deep'], ['UPDOWN', 'updown analysis']]);
+    expect(runMode({ mode: null, name: 'ops-three-20261104', title: '' })).toBe('ops');
+    expect(runMode({ mode: null, name: 'crime-reverse-20261106', title: '' })).toBeNull();
+    expect(modeLabel(null)).toBe('');
+    expect(modeLabel('nope')).toBe('');
+  });
+
+  it('an alert humanize cannot read is shown in its plain words, not a stand-in', () => {
+    const leaks = leaksOf([mode({ id: 'quant', name: 'QUANT', alerts: [{ level: 'warn', text: 'ab' }] })], null, null, [], T);
+    expect(leaks[0]!.text).toBe('ab');
   });
 });
 

@@ -46,8 +46,8 @@ function offlinePreloads(source, fileRoot) {
 
 const [outDir = 'shots-terminal', tag = 'before'] = process.argv.slice(2);
 const state = JSON.parse(fs.readFileSync(process.env.QA_STATE || '/tmp/msg-terminal-qa-state.json', 'utf8'));
-const usageCapture = process.env.CAPTURE === 'usage';
-if (usageCapture && (state.fixture !== 'hermes-synthetic' || state.usageFixture !== 'brief7c-synthetic')) throw new Error('Usage capture requires the isolated synthetic usage fixture');
+const usageCapture = process.env.CAPTURE === 'usage' || process.env.CAPTURE === 'usage22';
+if (usageCapture && (state.fixture !== 'hermes-synthetic' || state.usageFixture !== (process.env.CAPTURE === 'usage22' ? 'brief22-synthetic' : 'brief7c-synthetic'))) throw new Error('Usage capture requires the isolated synthetic usage fixture');
 const DIST = process.env.DIST || state.uiDir;
 const SERVER = state.server;
 if (SERVER !== 'http://127.0.0.1:9381') throw new Error('Only isolated QA port 9381 is allowed');
@@ -59,7 +59,7 @@ try { await fetch(`http://127.0.0.1:${RDP}/json/version`, { signal: AbortSignal.
 const VERBOSE = false; // Never print proxy data from real transcripts.
 const errors = [];
 const SETTLE = Number(process.env.SETTLE_MS || 2500);
-const SIZES = { desktop: { width: 1440, height: 900, scale: 1, mobile: false }, mobile: { width: 390, height: 844, scale: 1, mobile: true }, duo: { width: 382, height: 678, scale: 3, mobile: true } };
+const SIZES = { desktop: { width: 1440, height: 900, scale: 1, mobile: false }, mobile: { width: 390, height: 844, scale: 1, mobile: true }, duo: { width: 382, height: 678, scale: 3, mobile: true }, w360: { width: 360, height: 780, scale: 2, mobile: true }, w390: { width: 390, height: 844, scale: 2, mobile: true }, w980: { width: 980, height: 800, scale: 2, mobile: false }, w1920: { width: 1920, height: 1080, scale: 1, mobile: false } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
@@ -192,7 +192,7 @@ const manifest = { tag, fixture: state.fixture || 'claude-real-redacted', source
 const selectedUrl = base + '?hub=msg&session=' + encodeURIComponent(state.selectedId);
 const inspect = `(() => ({ width: innerWidth, documentWidth: document.documentElement.scrollWidth, overflow: document.documentElement.scrollWidth > innerWidth, chat: !!document.querySelector('.chat'), users: document.querySelectorAll('.msg.user').length, answers: document.querySelectorAll('.msg.assistant .markdown').length, steps: document.querySelectorAll('.tool-group,.activity-steps').length, concise: document.documentElement.dataset.concise, login: !!document.querySelector('input[type=password]'), errorToasts: document.querySelectorAll('.toast.error,.error-toast,[role=alert].toast').length, hamburger: !!document.querySelector('button.menu,.sidebar-toggle') }))()`;
 if (usageCapture) {
-  const { captureUsage } = await import('./usage-capture.mjs');
+  const { captureUsage } = await import(process.env.CAPTURE === 'usage22' ? './brief22-capture.mjs' : './usage-capture.mjs');
   await captureUsage({ send, evaluate, nav, sleep, selectedUrl, outDir, tag, state, errors, sizes: SIZES, selectedSizes: SIZES_SEL, settle: SETTLE });
   closeSockets(); cleanup(); process.exit(errors.length ? 1 : 0);
 }

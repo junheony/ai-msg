@@ -1,0 +1,438 @@
+{
+  "tag": "after",
+  "fixture": "brief22-synthetic",
+  "clock": "2026-11-01T17:00:00.000Z",
+  "provenance": "Synthetic visual comparison only; does not prove live quota or refresh.",
+  "views": {
+    "dark-w360": {
+      "x": 8,
+      "y": 58,
+      "width": 344,
+      "height": 523.15625,
+      "viewport": {
+        "width": 360,
+        "height": 780
+      },
+      "chip": {
+        "x": 177.015625,
+        "width": 128.984375,
+        "right": 306
+      },
+      "documentOverflow": false,
+      "panelInside": true,
+      "panelHorizontalOverflow": false,
+      "panelScrolls": false,
+      "stacked": [],
+      "text": "8곳 중 5곳을 쓸 수 있어요\n\n남음\n리셋까지\nClaude\nA\n98%\n4일\n3시간 전에 읽은 값\nClaude\nB\n24%\n1일 20시간\nFable 소진\nClaude\nC\n98%\n6일\nGPT\n55%\n2일\nGrok 2\n29%\n3일\n\n못 쓰는 곳 3\n\nGrok\n소진\n1일 19시간\nGemini\n로그인 필요\n로그인\nGemini 2\n로그인 필요\n로그인\n주간·Fable·5h 자세히",
+      "rows": [
+        "a",
+        "b",
+        "c",
+        "gpt",
+        "x2",
+        "x1",
+        "g1",
+        "g2"
+      ],
+      "loginButtons": 2,
+      "passed": true
+    },
+    "dark-w390": {
+      "x": 8,
+      "y": 58,
+      "width": 374,
+      "height": 523.15625,
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "chip": {
+        "x": 207.015625,
+        "width": 128.984375,
+        "right": 336
+      },
+      "documentOverflow": false,
+      "panelInside": true,
+      "panelHorizontalOverflow": false,
+      "panelScrolls": false,
+      "stacked": [],
+      "text": "8곳 중 5곳을 쓸 수 있어요\n\n남음\n리셋까지\nClaude\nA\n98%\n4일\n3시간 전에 읽은 값\nClaude\nB\n24%\n1일 20시간\nFable 소진\nClaude\nC\n98%\n6일\nGPT\nCodex\n55%\n2일\nGrok 2\n29%\n3일\n\n못 쓰는 곳 3\n\nGrok\n소진\n1일 19시간\nGemini\n로그인 필요\n로그인\nGemini 2\n로그인 필요\n로그인\n주간·Fable·5h 자세히",
+      "rows": [
+        "a",
+        "b",
+        "c",
+        "gpt",
+        "x2",
+        "x1",
+        "g1",
+        "g2"
+      ],
+      "loginButtons": 2,
+      "passed": true
+    },
+    "dark-w980": {
+      "x": 510,
+      "y": 50,
+      "width": 420,
+      "height": 495.15625,
+      "viewport": {
+        "width": 980,
+        "height": 800
+      },
+      "chip": {
+        "x": 672.0625,
+        "width": 257.9375,
+        "right": 930
+      },
+      "documentOverflow": false,
+      "panelInside": true,
+      "panelHorizontalOverflow": false,
+      "panelScrolls": false,
+      "stacked": [],
+      "text": "8곳 중 5곳을 쓸 수 있어요\n\n남음\n리셋까지\nClaude\nA\n98%\n4일\n3시간 전에 읽은 값\nClaude\nB\n24%\n1일 20시간\nFable 소진\nClaude\nC\n98%\n6일\nGPT\nCodex\n55%\n2일\nGrok 2\n29%\n3일\n\n못 쓰는 곳 3\n\nGrok\n소진\n1일 19시간\nGemini\n로그인 필요\n로그인\nGemini 2\n로그인 필요\n로그인\n주간·Fable·5h 자세히",
+      "rows": [
+        "a",
+        "b",
+        "c",
+        "gpt",
+        "x2",
+        "x1",
+        "g1",
+        "g2"
+      ],
+      "loginButtons": 2,
+      "passed": true
+    },
+    "dark-w1920": {
+      "x": 1442,
+      "y": 50,
+      "width": 420,
+      "height": 495.15625,
+      "viewport": {
+        "width": 1920,
+        "height": 1080
+      },
+      "chip": {
+        "x": 1604.0625,
+        "width": 257.9375,
+        "right": 1862
+      },
+      "documentOverflow": false,
+      "panelInside": true,
+      "panelHorizontalOverflow": false,
+      "panelScrolls": false,
+      "stacked": [],
+      "text": "8곳 중 5곳을 쓸 수 있어요\n\n남음\n리셋까지\nClaude\nA\n98%\n4일\n3시간 전에 읽은 값\nClaude\nB\n24%\n1일 20시간\nFable 소진\nClaude\nC\n98%\n6일\nGPT\nCodex\n55%\n2일\nGrok 2\n29%\n3일\n\n못 쓰는 곳 3\n\nGrok\n소진\n1일 19시간\nGemini\n로그인 필요\n로그인\nGemini 2\n로그인 필요\n로그인\n주간·Fable·5h 자세히",
+      "rows": [
+        "a",
+        "b",
+        "c",
+        "gpt",
+        "x2",
+        "x1",
+        "g1",
+        "g2"
+      ],
+      "loginButtons": 2,
+      "passed": true
+    },
+    "light-w360": {
+      "x": 8,
+      "y": 58,
+      "width": 344,
+      "height": 523.15625,
+      "viewport": {
+        "width": 360,
+        "height": 780
+      },
+      "chip": {
+        "x": 177.015625,
+        "width": 128.984375,
+        "right": 306
+      },
+      "documentOverflow": false,
+      "panelInside": true,
+      "panelHorizontalOverflow": false,
+      "panelScrolls": false,
+      "stacked": [],
+      "text": "8곳 중 5곳을 쓸 수 있어요\n\n남음\n리셋까지\nClaude\nA\n98%\n4일\n3시간 전에 읽은 값\nClaude\nB\n24%\n1일 20시간\nFable 소진\nClaude\nC\n98%\n6일\nGPT\n55%\n2일\nGrok 2\n29%\n3일\n\n못 쓰는 곳 3\n\nGrok\n소진\n1일 19시간\nGemini\n로그인 필요\n로그인\nGemini 2\n로그인 필요\n로그인\n주간·Fable·5h 자세히",
+      "rows": [
+        "a",
+        "b",
+        "c",
+        "gpt",
+        "x2",
+        "x1",
+        "g1",
+        "g2"
+      ],
+      "loginButtons": 2,
+      "passed": true
+    },
+    "light-w390": {
+      "x": 8,
+      "y": 58,
+      "width": 374,
+      "height": 523.15625,
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "chip": {
+        "x": 207.015625,
+        "width": 128.984375,
+        "right": 336
+      },
+      "documentOverflow": false,
+      "panelInside": true,
+      "panelHorizontalOverflow": false,
+      "panelScrolls": false,
+      "stacked": [],
+      "text": "8곳 중 5곳을 쓸 수 있어요\n\n남음\n리셋까지\nClaude\nA\n98%\n4일\n3시간 전에 읽은 값\nClaude\nB\n24%\n1일 20시간\nFable 소진\nClaude\nC\n98%\n6일\nGPT\nCodex\n55%\n2일\nGrok 2\n29%\n3일\n\n못 쓰는 곳 3\n\nGrok\n소진\n1일 19시간\nGemini\n로그인 필요\n로그인\nGemini 2\n로그인 필요\n로그인\n주간·Fable·5h 자세히",
+      "rows": [
+        "a",
+        "b",
+        "c",
+        "gpt",
+        "x2",
+        "x1",
+        "g1",
+        "g2"
+      ],
+      "loginButtons": 2,
+      "passed": true
+    },
+    "light-w980": {
+      "x": 510,
+      "y": 50,
+      "width": 420,
+      "height": 495.15625,
+      "viewport": {
+        "width": 980,
+        "height": 800
+      },
+      "chip": {
+        "x": 672.0625,
+        "width": 257.9375,
+        "right": 930
+      },
+      "documentOverflow": false,
+      "panelInside": true,
+      "panelHorizontalOverflow": false,
+      "panelScrolls": false,
+      "stacked": [],
+      "text": "8곳 중 5곳을 쓸 수 있어요\n\n남음\n리셋까지\nClaude\nA\n98%\n4일\n3시간 전에 읽은 값\nClaude\nB\n24%\n1일 20시간\nFable 소진\nClaude\nC\n98%\n6일\nGPT\nCodex\n55%\n2일\nGrok 2\n29%\n3일\n\n못 쓰는 곳 3\n\nGrok\n소진\n1일 19시간\nGemini\n로그인 필요\n로그인\nGemini 2\n로그인 필요\n로그인\n주간·Fable·5h 자세히",
+      "rows": [
+        "a",
+        "b",
+        "c",
+        "gpt",
+        "x2",
+        "x1",
+        "g1",
+        "g2"
+      ],
+      "loginButtons": 2,
+      "passed": true
+    },
+    "light-w1920": {
+      "x": 1442,
+      "y": 50,
+      "width": 420,
+      "height": 495.15625,
+      "viewport": {
+        "width": 1920,
+        "height": 1080
+      },
+      "chip": {
+        "x": 1604.0625,
+        "width": 257.9375,
+        "right": 1862
+      },
+      "documentOverflow": false,
+      "panelInside": true,
+      "panelHorizontalOverflow": false,
+      "panelScrolls": false,
+      "stacked": [],
+      "text": "8곳 중 5곳을 쓸 수 있어요\n\n남음\n리셋까지\nClaude\nA\n98%\n4일\n3시간 전에 읽은 값\nClaude\nB\n24%\n1일 20시간\nFable 소진\nClaude\nC\n98%\n6일\nGPT\nCodex\n55%\n2일\nGrok 2\n29%\n3일\n\n못 쓰는 곳 3\n\nGrok\n소진\n1일 19시간\nGemini\n로그인 필요\n로그인\nGemini 2\n로그인 필요\n로그인\n주간·Fable·5h 자세히",
+      "rows": [
+        "a",
+        "b",
+        "c",
+        "gpt",
+        "x2",
+        "x1",
+        "g1",
+        "g2"
+      ],
+      "loginButtons": 2,
+      "passed": true
+    }
+  },
+  "errors": [
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "brief22-check"
+    }
+  ],
+  "passed": false
+}

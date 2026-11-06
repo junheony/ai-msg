@@ -47,6 +47,17 @@ describe('foldPass', () => {
     expect(h.resolved.map((r) => r.text).sort()).toEqual(['응답 없음 · timeout', '토너 부족']);
   });
 
+  it('BRIEF22: a mode the owner paused is out of the score, and its old 주의 are dropped — not carried, not 해결', () => {
+    let h = foldPass(blank(), status([mode('ops', 'down', [{ level: 'bad', text: '메인 정지' }]), mode('msg', 'ok')]), T0);
+    expect(Object.keys(h.open)).toHaveLength(1);
+    const paused = { ...mode('ops', 'idle', [{ level: 'info', text: '메인 멈춤' }]), stateLabel: '멈춤', paused: { since: null, signal: '메인 유닛 꺼 둠' } };
+    h = foldPass(h, status([paused, mode('msg', 'ok')]), T0 + 30 * MIN);
+    expect(h.open).toEqual({});
+    expect(h.resolved).toEqual([]);
+    const next = foldPass(blank(), status([paused, mode('msg', 'ok')]), T0 + 60 * MIN);
+    expect(next.days.at(-1)!.minScore).toBe(100);
+  });
+
   it('a ticking number keeps the first wording, so the record does not change every pass', () => {
     const h1 = foldPass(blank(), status([mode('ops', 'warn', [{ level: 'warn', text: '갱신 3분 전' }])]), T0);
     const h2 = foldPass(h1, status([mode('ops', 'warn', [{ level: 'warn', text: '갱신 4분 전' }])]), T0 + MIN);

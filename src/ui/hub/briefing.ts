@@ -1,7 +1,7 @@
 import { alertKey, LIMIT_TICK } from '../../shared/hub-game';
 import type { HubGame, HubMode } from '../../shared/hub-types';
 import { HUB_MODES } from './modes';
-import { isTechnical, plain } from './plain';
+import { isTechnical, plain, slugName } from './plain';
 import type { ApprovalItem, ControlsState, RunItem } from './controls/types';
 
 /**
@@ -27,7 +27,15 @@ export const FLAP_LEAK = 3;
 export const DECIDE_MAX = 3;
 export const LEAK_SHOWN = 4;
 
-export const modeLabel = (m: string | null | undefined): string => HUB_MODES.find((d) => d.id === m)?.label ?? '기타';
+/** A mode's name; '' when the record names no mode (the row then shows no badge — never a stand-in like 기타). */
+export const modeLabel = (m: string | null | undefined): string => HUB_MODES.find((d) => d.id === m)?.label ?? '';
+
+/** The mode a run belongs to: its own record, else a mode id its job name or title says as a word (updown-analysis → UPDOWN). */
+export function runMode(r: Pick<RunItem, 'mode' | 'name' | 'title'>): string | null {
+  if (r.mode) return r.mode;
+  const words = new Set(`${r.name} ${r.title}`.toLowerCase().split(/[^a-z0-9]+/));
+  return HUB_MODES.find((d) => d.id !== 'home' && words.has(d.id))?.id ?? null;
+}
 
 /* ───────── 지난번: when the owner last looked ───────── */
 
@@ -83,19 +91,23 @@ const STAMP = /\b\d{1,2}-\d{1,2}(?:\s+\d{1,2}:\d{2})?\b|\b\d{1,2}:\d{2}\b/g;
 export function humanize(text: string, modeName?: string): string | null {
   let t = text.split(/:\s/)[0]!;
   t = plain(t);
+  // the names plain() put in 「」 are kept whole through the word filter below
+  const names: string[] = [];
+  t = t.replace(/「[^」]*」/g, (n) => `〔${names.push(n) - 1}〕`);
   for (const [re, to] of WORDS) t = t.replace(re, to);
   if (modeName) for (const n of [modeName, modeName.split(/\s*·\s*/)[0]!]) if (n && t.startsWith(`${n} `)) t = t.slice(n.length + 1);
   const segs = t.split(/\s+[·—]\s+|\s+-\s+/).map((s) => s
     .replace(/\([^)]*[a-z]{3,}[^)]*\)/g, '')
-    // an id in front of a bare outcome ("v9pp-ex 실패") still says one thing failed
-    .replace(new RegExp(`^${SLUG.source}\\s+(?=(?:실패|정지|멈춤|중단|차단))`), '작업 하나 ')
+    // an id in front of a bare outcome ("v9pp-ex 실패") is the name of what failed: kept, in 「」
+    .replace(new RegExp(`^(${SLUG.source})\\s+(?=(?:실패|정지|멈춤|중단|차단))`), (_, id: string) => `〔${names.push(`「${id}」`) - 1}〕 `)
     .replace(SLUG, '')
     .replace(STAMP, '')
     .split(/\s+/).filter((w) => PROPER.test(w) || !(/^(?=[\w.]*[a-z])[a-z][\w.]*$/i.test(w) || /[\\/]|\.[a-z0-9]{2,4}$/i.test(w))).join(' ')
     .replace(/^[\s,·:]+|[\s,·:]+$/g, '')
     .replace(/\s{2,}/g, ' ')
     .replace(/\(\s*\)/g, '')
-    .trim());
+    .trim()
+    .replace(/〔(\d+)〕/g, (_, i: string) => names[Number(i)] ?? ''));
   const kept = segs.filter((s) => s.replace(/[^가-힯A-Za-z0-9]/g, '').length > 2 && !isTechnical(s));
   const out = kept.slice(0, 2).join(' · ').trim();
   if (!out) return null;
@@ -122,26 +134,29 @@ export function verbOf(r: Pick<RunItem, 'title' | 'status'>): Verb {
 const endOf = (r: RunItem): number => { const t = Date.parse(r.endedAt ?? r.updatedAt ?? ''); return Number.isFinite(t) ? t : 0; };
 const runText = (r: RunItem): string => {
   let t = r.title;
-  for (const d of HUB_MODES) t = t.replace(new RegExp(`\\b${d.id}\\b`, 'gi'), d.label);
+  // a mode id said as a word (not inside a job slug like updown-analysis)
+  for (const d of HUB_MODES) t = t.replace(new RegExp(`(?<![\\w-])${d.id}(?![\\w-])`, 'gi'), d.label);
   // the row already names the mode: "NEXUS · NEXUS 유닛 실패 원인 조사" reads as a stutter
-  const who = modeLabel(r.mode);
-  if (t.startsWith(`${who} `) && t.length >= who.length + 3) t = t.slice(who.length + 1);
-  return humanize(t) ?? '이름 없는 작업';
+  const who = modeLabel(runMode(r));
+  if (who && t.startsWith(`${who} `) && t.length >= who.length + 3) t = t.slice(who.length + 1);
+  // a job with no readable title still has its job name (birb-deep-20261106 → birb deep), never 이름 없는 작업
+  const h = humanize(t);
+  return h ? h.replace(/^「([^」]+)」$/, '$1') : slugName(r.name) || r.title;
 };
 
 export function didOf(runs: RunItem[] | null, game: HubGame | null, since: number, now: number): Did {
   const done: DoneItem[] = [];
   const working: Did['working'] = [];
   for (const r of runs ?? []) {
-    if (r.alive) { working.push({ key: r.id, who: modeLabel(r.mode), text: runText(r) }); continue; }
+    if (r.alive) { working.push({ key: r.id, who: modeLabel(runMode(r)), text: runText(r) }); continue; }
     if (r.statusKind !== 'done' && r.statusKind !== 'partial') continue;
     const t = endOf(r);
     if (t < since || t > now + 60_000) continue;
-    done.push({ key: r.id, verb: verbOf(r), who: modeLabel(r.mode), text: runText(r), at: new Date(t).toISOString(), partial: r.statusKind === 'partial', runId: r.id });
+    done.push({ key: r.id, verb: verbOf(r), who: modeLabel(runMode(r)), text: runText(r), at: new Date(t).toISOString(), partial: r.statusKind === 'partial', runId: r.id });
   }
   done.sort((a, b) => b.at.localeCompare(a.at));
   const cleared = (game?.resolved ?? []).filter((x) => { const t = Date.parse(x.resolvedAt); return t >= since && t <= now + 60_000; })
-    .map((x) => ({ key: `${x.mode}-${x.resolvedAt}-${x.text}`, who: x.modeName, text: humanize(x.text, x.modeName) ?? '알림 하나', at: x.resolvedAt, tookMs: x.tookMs }));
+    .map((x) => ({ key: `${x.mode}-${x.resolvedAt}-${x.text}`, who: x.modeName, text: humanize(x.text, x.modeName) ?? plain(x.text), at: x.resolvedAt, tookMs: x.tookMs }));
   const tally: Record<Verb, number> = { 배움: 0, 보완: 0, 검증: 0 };
   for (const d of done) tally[d.verb]++;
   return { done, working, cleared, tally };
@@ -171,6 +186,8 @@ export function leaksOf(modes: HubMode[], game: HubGame | null, ctl: ControlsSta
   const out: Leak[] = [];
   const opened = new Map((game?.open ?? []).map((a) => [alertKey(a.mode, a.text), a.since]));
   for (const m of modes) {
+    // a mode the owner paused is not a leak (BRIEF22 §7)
+    if (m.paused) continue;
     const alerts = m.alerts.filter((a) => a.level === 'bad' || a.level === 'warn');
     if (alerts.length === 0) continue;
     const items = alerts.map((a) => ({ a, since: opened.get(alertKey(m.id, a.text)) ?? null }))
@@ -178,7 +195,7 @@ export function leaksOf(modes: HubMode[], game: HubGame | null, ctl: ControlsSta
     const top = items[0]!;
     out.push({
       key: `alert:${m.id}`, kind: 'alert', tone: top.a.level === 'bad' || m.state === 'down' ? 'bad' : 'warn', mode: m.id, who: m.name,
-      text: humanize(top.a.text, m.name) ?? '확인이 필요한 알림', more: items.length - 1, since: top.since,
+      text: humanize(top.a.text, m.name) ?? plain(top.a.text), more: items.length - 1, since: top.since,
     });
   }
   const rs = runs ?? [];
@@ -188,7 +205,7 @@ export function leaksOf(modes: HubMode[], game: HubGame | null, ctl: ControlsSta
     if (now - t > BLOCKED_FRESH_MS) continue;
     if (rs.some((x) => x !== r && x.title === r.title && x.mode === r.mode && (x.alive || endOf(x) > t))) continue;
     out.push({
-      key: `blocked:${r.id}`, kind: 'blocked', tone: 'warn', mode: r.mode, who: modeLabel(r.mode),
+      key: `blocked:${r.id}`, kind: 'blocked', tone: 'warn', mode: runMode(r), who: modeLabel(runMode(r)),
       text: `${runText(r)} — ${r.limitHit || /limit|한도/i.test(r.status ?? '') ? '한도에 걸려 멈춤' : '막혀서 멈춤'}`, more: 0, since: new Date(t).toISOString(), runId: r.id,
     });
   }
@@ -201,9 +218,11 @@ export function leaksOf(modes: HubMode[], game: HubGame | null, ctl: ControlsSta
     out.push({ key: `limit:${l.id}`, kind: 'limit', tone: l.weekly >= 95 ? 'bad' : 'warn', mode: null, who: l.label, text: `이번 주 한도 ${Math.min(100, Math.round(l.weekly))}% 사용`, more: 0, since: null });
   }
   const flapsBy = new Map<string, { who: string; mode: string; count: number; text: string }>();
+  const paused = new Set(modes.filter((m) => m.paused).map((m) => m.id));
   for (const f of game?.flaps ?? []) {
+    if (paused.has(f.mode)) continue;
     const g = flapsBy.get(f.mode);
-    if (g) g.count += f.count; else flapsBy.set(f.mode, { who: f.modeName, mode: f.mode, count: f.count, text: humanize(f.text, f.modeName) ?? '같은 알림' });
+    if (g) g.count += f.count; else flapsBy.set(f.mode, { who: f.modeName, mode: f.mode, count: f.count, text: humanize(f.text, f.modeName) ?? plain(f.text) });
   }
   for (const g of flapsBy.values()) {
     if (g.count < FLAP_LEAK) continue;
@@ -249,7 +268,7 @@ export function decisionsOf(ctl: ControlsState | null, held: DecideHeld): { item
   const open = pending.filter((a) => !a.locked);
   const items = open.filter((a) => !held[a.id]).slice(0, DECIDE_MAX).map((a) => ({
     item: a,
-    who: modeLabel(a.mode),
+    who: modeLabel(a.mode) || a.mode,
     text: humanize(a.title) ?? a.title,
     detail: a.detail && !isTechnical(a.detail) ? (humanize(a.detail.replace(/\s+/g, ' ')) ?? null) : null,
     weighty: a.hook || a.kind === 'pr-merge' || a.kind === 'deploy',
@@ -262,7 +281,7 @@ export function decisionsOf(ctl: ControlsState | null, held: DecideHeld): { item
 export function headlineOf(o: { decide: number | null; leaks: Leak[] }): string {
   const bad = o.leaks.filter((l) => l.tone === 'bad');
   if (o.decide) return `정하실 일 ${o.decide}건만 보시면 돼요`;
-  if (bad.length) return `${bad[0]!.who}에서 시간이 가장 많이 새고 있어요`;
+  if (bad.length) return bad[0]!.who ? `${bad[0]!.who}에서 시간이 가장 많이 새고 있어요` : `${bad[0]!.text}, 여기서 시간이 가장 많이 새고 있어요`;
   if (o.leaks.length) return `정하실 일은 없고, 새는 곳 ${o.leaks.length}곳을 에이전트가 맡을 수 있어요`;
   return '정하실 일도, 막힌 곳도 없어요';
 }

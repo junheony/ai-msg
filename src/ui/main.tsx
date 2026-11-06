@@ -17,6 +17,8 @@ import './hub/hub-brand.css';
 import './hub/hub-nav.css';
 import './hub/overview.css';
 import './hub/lacquer.css';
+// BRIEF22: the usage chip and its popover, said once — after the lacquer.
+import './hub/limits.css';
 import { applyPrefs, loadPrefs } from './prefs';
 import { pinShell, relaxViewport, watchShell } from './shellFit';
 import { watchShortScreen } from './shortScreen';

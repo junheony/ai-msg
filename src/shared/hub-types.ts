@@ -115,6 +115,12 @@ export interface HubMode {
   sources: HubSource[];
   /** Replaces the state word when `idle` means something more exact (꺼짐, 미설정). */
   stateLabel?: string;
+  /**
+   * The owner stopped this mode on purpose (BRIEF22 §7): state is `idle` with stateLabel 멈춤, its stop alerts are `info`,
+   * and the 개요 leaves it out of 장애, 새는 곳, the headline and 건강 점수. `signal` says which reading showed it (systemd
+   * UnitFileState, a clean exit, …); `since` = the last sign it was running.
+   */
+  paused?: { since: string | null; signal: string };
   /** One muted line at the bottom of the collapsed 소스 상태 panel. */
   sourceNote?: string;
   /** A small badge next to the activity line (DRY RUN, PAPER). */

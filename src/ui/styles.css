@@ -3278,7 +3278,6 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-
 .app[data-terminal] .sidebar li.active .session-title { font-weight: 650; }
 .app[data-terminal] .sidebar .session-meta { font-size: var(--fs-xs); }
 .usage-out-count { display: none; }
-.app[data-terminal] .usage-strip .usage-out { display: none; }
 .app[data-terminal] .usage-out-count { display: inline-flex; padding-left: 9px; margin-left: 4px; border-left: 1px solid var(--line-strong); color: var(--muted); font-size: var(--fs-xs); }
 .app[data-terminal] .usage-strip { background: transparent; box-shadow: none; border: 1px solid var(--line); padding: 4px 8px; min-height: 32px; border-radius: 8px; }
 @container pane (max-width: 600px) {

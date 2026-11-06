@@ -16,8 +16,8 @@ describe('plain', () => {
     expect(plain('~/.config/keys.env 에 키 입력')).toBe('설정 파일에 키 입력');
     expect(plain('서버 2대는 systemd')).toBe('서버 2대는 자동 실행');
     expect(plain('TYPECAST_API_KEY 없음')).toBe('설정값 없음');
-    expect(plain("'sprinkler-independent-activation' 무음 시각 초과")).toBe('해당 항목 무음 시각 초과');
-    expect(plain('vf-alba-theater-20261104-151 렌더 실패')).toBe('해당 항목 렌더 실패');
+    expect(plain("'sprinkler-independent-activation' 무음 시각 초과")).toBe('「sprinkler independent activation」 무음 시각 초과');
+    expect(plain('vf-alba-theater-20261104-151 렌더 실패')).toBe('「vf alba theater」 렌더 실패');
     expect(plain('neon-apex-supercar.bak-20261031 v3.1.0 후보')).toBe('neon-apex-supercar 백업 v3.1.0 후보');
   });
   it('leaves a plain sentence and its separators alone, and is idempotent', () => {

@@ -1259,7 +1259,7 @@ describe('App top bar: 작업 현황 · 서버 상태 · 다음 턴', () => {
     expect(screen.queryByRole('dialog', { name: '사용량' })).toBeNull();
     expect(btn.getAttribute('aria-expanded')).toBe('true');
     expect(btn.getAttribute('aria-haspopup')).toBe('true');
-    fireEvent.click(screen.getByRole('button', { name: '자세히' }));
+    fireEvent.click(screen.getByRole('button', { name: '주간·Fable·5h 자세히' }));
     expect(screen.getByRole('dialog', { name: '사용량' })).toBeTruthy();
     expect(screen.queryByTestId('usage-strip-pop')).toBeNull();
     expect(document.activeElement?.getAttribute('aria-label')).toBe('닫기');

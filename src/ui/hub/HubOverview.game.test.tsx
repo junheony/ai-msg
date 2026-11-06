@@ -79,8 +79,10 @@ describe('HubOverview (BRIEF21: three answers)', () => {
     expect(leaks.querySelector('[data-leak="limit:b"]')!.className).toContain('bad');
     expect(leaks.textContent).toContain('이번 주 한도 97% 사용');
     expect(leaks.querySelector('[data-leak="flap:nexus"]')!.textContent).toContain('23번');
-    expect(leaks.textContent).toContain('작업 하나 실패');
-    expect(screen.getByTestId('hub-overview').textContent).not.toMatch(/renders|\.mp4|systemctl|restart|v9pp/);
+    // the id is the name of what failed (BRIEF22 §8: no stand-in like 작업 하나); files, paths and services still never show
+    expect(leaks.textContent).toContain('「v9pp-ex」 실패');
+    expect(screen.getByTestId('hub-overview').textContent).not.toMatch(/renders|\.mp4|systemctl|restart/);
+    expect(screen.getByTestId('hub-overview').textContent).not.toMatch(/기타|이름 없는 작업|해당 항목|작업 하나|알림 하나/);
   });
 
   it('records and limits are folded under the three answers, closed', () => {
@@ -97,5 +99,15 @@ describe('HubOverview (BRIEF21: three answers)', () => {
     expect(within(limits).getByRole('meter', { name: 'Claude A 주간 한도' }).getAttribute('aria-valuenow')).toBe('30');
     // 해결 in the window shows in 한 일 as 풀린 문제, with how long it stood
     expect(screen.getByTestId('ov-did').textContent).toContain('그 사이 풀린 문제 3건');
+  });
+  it('BRIEF22: a mode the owner paused is not a leak nor the headline; it says 멈춤 and since when', () => {
+    const modes = STATUS.modes.map((m) => m.id === 'ops'
+      ? { ...m, state: 'idle' as const, stateLabel: '멈춤', alerts: [{ level: 'info' as const, text: '메인 멈춤 · 유닛 꺼 둠' }], paused: { since: iso(T - 22 * 60 * MIN), signal: '메인 유닛 꺼 둠' } }
+      : m);
+    show({ ...STATUS, modes });
+    const leaks = screen.getByTestId('ov-leaks');
+    expect([...leaks.querySelectorAll('[data-leak]')].map((r) => r.textContent).join(' ')).not.toMatch(/OPS|펍덱|장애/);
+    expect(screen.getByTestId('ov-paused').textContent).toMatch(/OPS.*일부러 멈춰 둔 상태라 새는 곳으로 세지 않았어요/);
+    expect(screen.getByTestId('hub-lead').textContent).not.toMatch(/OPS|펍덱/);
   });
 });

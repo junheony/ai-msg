@@ -52,6 +52,8 @@
 .ov-qh h2 { margin: 0; font-size: calc(20px * var(--font-scale, 1)); font-weight: 650; letter-spacing: -.02em; color: var(--fg-strong); word-break: keep-all; }
 .ov-qh .n { font-size: var(--fs-xs); color: var(--faint); word-break: keep-all; }
 .ov-none { margin: 0; padding: 4px 0; font-size: var(--fs-base); color: var(--muted); word-break: keep-all; }
+/* BRIEF22 §7: a mode the owner paused, said once and quietly — neutral, not a leak */
+.ov-paused { margin: 8px 0 0; font-size: var(--fs-sm); line-height: 1.5; color: var(--muted); word-break: keep-all; }
 .ov-q .hub-who { font-weight: 650; color: var(--fg-strong); }
 .ov-q .t { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; font-size: var(--fs-sm); color: var(--fg); line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
 .ov-q .hint { color: var(--muted); }

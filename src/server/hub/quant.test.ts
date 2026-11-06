@@ -159,7 +159,7 @@ describe('QUANT collector (work environment)', () => {
       ['info', '정지 유닛 4 — 라이브 1h 타일 (유닛 inactive · tel 기록 중단): sh·a1'],
       ['info', '분석 값 부호 3 — 최O용 헷지 분석 (손익·낙폭·펀딩·basis 의 음수/양수에 색)'],
       ['info', '7월 아카이브 판정 2 — 빗썸 RE 3계정 (메이커 회전 순익 음수 · 실자본 판정 NO-GO)'],
-      ['warn', '기타 1 — 분류되지 않은 붉은 타일'],
+      ['warn', '붉은 타일 1 — 디스크'],
     ]);
     expect(red.items[0]!.hint).toContain('10-11 13:01 에 의도적으로 정지');
     expect(red.items[1]!.hint).toBe('아카이브 분석 값 — 부호에 따라 색만 붙음, 장애 아님: 무헷지 vs 헷지: 최대낙폭 무헷지 = -12.48억, 펀딩 순 = -3.28억, P2 헷지 = 8.26억');

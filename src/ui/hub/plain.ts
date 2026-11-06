@@ -6,7 +6,11 @@
  * callers keep the raw string and may show it folded away.
  */
 
-const RULES: [RegExp, string][] = [
+/** "vf-alba-theater-20261104-151" → "vf alba theater": an internal slug read as the name it is (date and run number dropped). */
+export const slugName = (slug: string): string => slug.replace(/-\d{8}(?:-\d+)?$/, '').replace(/^\d{8}-/, '').replace(/[-_]+/g, ' ').trim();
+const named = (_: string, slug: string): string => `「${slugName(slug)}」`;
+
+const RULES: [RegExp, string | ((m: string, g: string) => string)][] = [
   // a command line the owner would have to type: python3 scripts/keys.py keys-check
   [/\b(?:python3?|bash)\s+[\w./~-]+(?:\s+[a-z][\w-]*)*/g, '스크립트 실행'],
   // systemd / launchd units → the thing they are
@@ -21,10 +25,11 @@ const RULES: [RegExp, string][] = [
   [/\b[\w.-]+\.(?:jsonl?|log|csv|db|sqlite)\b/g, '기록 파일'],
   [/\b[\w.-]+\.(?:wav|mp3|m4a)\b/g, '음성 파일'],
   [/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g, '설정값'],
-  // backups and internal slugs: 'sprinkler-independent-activation', vf-alba-theater-20261104-151
+  // backups and internal slugs: 'sprinkler-independent-activation', vf-alba-theater-20261104-151 → the name they carry,
+  // in 「」 (BRIEF22 §8: a real name, never a stand-in like 해당 항목); the date and run number go
   [/\.bak-\d{6,}\b/g, ' 백업'],
-  [/'[a-z0-9]+(?:-[a-z0-9]+){2,}'/g, '해당 항목'],
-  [/\b[a-z]+(?:-[a-z0-9]+)*-\d{8}(?:-\d+)?\b/g, '해당 항목'],
+  [/'([a-z0-9]+(?:-[a-z0-9]+){2,})'/g, named],
+  [/\b([a-z]+(?:-[a-z0-9]+)*-\d{8}(?:-\d+)?)\b/g, named],
   // English enums and words the collectors pass through
   [/\bDRY[ _]RUN\b/g, '모의 실행'],
   [/\bstale\b/g, '오래됨'],
@@ -44,7 +49,7 @@ const RULES: [RegExp, string][] = [
 /** The line with its technical tokens put into words. Idempotent; a line without such tokens is returned as is. */
 export function plain(text: string): string {
   let out = text;
-  for (const [re, to] of RULES) out = out.replace(re, to);
+  for (const [re, to] of RULES) out = typeof to === 'string' ? out.replace(re, to) : out.replace(re, to);
   // "설정 파일 설정 파일" after two adjacent replacements, stray separators, doubled spaces
   return out.replace(/(설정 파일|스크립트|기록 파일|자동 실행 작업)(?:\s*[·,]\s*\1)+/g, '$1').replace(/\s{2,}/g, ' ').replace(/(설정 파일|스크립트|기록 파일|음성 파일) (에|을|를|이|가|은|는|로|의)(?=[\s,.)]|$)/g, '$1$2').replace(/\s+([,)])/g, '$1').replace(/^[\s·,—-]+|[\s·,—-]+$/g, '').trim();
 }

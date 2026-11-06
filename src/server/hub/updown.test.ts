@@ -28,7 +28,8 @@ function psqlOut(o: { daily?: string[]; open?: string[]; rounds?: string[]; end?
   const rounds = o.rounds ?? [T('BNB', 5977929, 'open', '2026-10-30T12:55:00Z', '2026-10-30T13:00:00Z', '2026-10-30T13:05:00Z', '', ''), T('BTC', 5977929, 'open', '2026-10-30T12:55:00Z', '2026-10-30T13:00:00Z', '2026-10-30T13:05:00Z', '', ''), T('BNB', 5977928, 'live', '2026-10-30T12:50:00Z', '2026-10-30T12:55:00Z', '2026-10-30T13:00:00Z', '', '')];
   return [
     '__SEC_daily', ...daily,
-    '__SEC_asset7', T('BNB', 9862, 9889, 0, 14487, 0), T('BTC', 9809, 9952, 0, 14476, 0), T('ETH', 9755, 9888, 0, 14593, 0),
+    '__SEC_ctrl_daily', T('2026-10-29', '-900.2'), T('2026-10-30', '-300.3'),
+    '__SEC_asset7', T('BNB', 8890, 8847, 0, 14487, 0), T('BTC', 8837, 8910, 0, 14476, 0), T('ETH', 8783, 8846, 0, 14593, 0),
     '__SEC_brain7', T('always-up', 2916, 3126, 0), T('momentum-5m', 3041, 3001, 0), T('rubber-band', 825, 808, 4409),
     '__SEC_brainbp', T('always-up', '-1200.5'), T('momentum-5m', '2754.3'), T('rubber-band', '3906'),
     '__SEC_trades',
@@ -79,16 +80,16 @@ describe('collectUpdown · paper record', () => {
     expect(c.args.join(' ')).not.toContain('s3cret');
     expect(c.o.env).toEqual({ PGOPTIONS: '-c default_transaction_read_only=on', PGCONNECT_TIMEOUT: '4', PGPASSWORD: 's3cret' });
     expect(c.o.timeoutMs).toBe(8000);
-    expect(c.o.stdin).toMatch(/__SEC_daily[\s\S]*__SEC_trades[\s\S]*__SEC_end/);
+    expect(c.o.stdin).toMatch(/__SEC_daily[\s\S]*__SEC_ctrl_daily[\s\S]*__SEC_trades[\s\S]*__SEC_end/);
     expect(c.o.stdin).not.toMatch(/\b(insert|update|delete|drop|alter|truncate|create)\b/i);
     expect(m.state).toBe('ok');
     expect(m.tag).toBe('PAPER');
-    expect(m.page!.headline).toBe('페이퍼 · 7일 승률 49.7% (59,155콜) · 어제 −2,119 bp · 열린 콜 2 · 라운드 #5977929 오픈');
-    expect(m.page!.decision).toContain('최악 Momentum Scalper 7일 +2,754.3 bp'); // the control brain is not a candidate
-    expect(m.page!.decision).toContain('최고 Liquidation Hunter +3,906 bp');
+    expect(m.page!.headline).toBe('페이퍼 · 7일 승률 49.9% (53,113콜) · vs 대조군 48.3% · 엣지 +1.7%p · 어제 −2,119 히트 점수 · 열린 콜 2 · 라운드 #5977929 오픈');
+    expect(m.page!.decision).toContain('최악 Momentum Scalper 7일 +2,754.3 히트 점수'); // the control brain is not a candidate
+    expect(m.page!.decision).toContain('최고 Liquidation Hunter +3,906 히트 점수');
     expect(m.page!.decision).toContain('Liquidation Hunter 7연승');
-    const t = table(m.page!.sections, /최근 트레이드/);
-    expect(t.columns).toEqual(['시각(KST)', '자산', '브레인', '방향', '결과', 'bp', '라운드']);
+    const t = table(m.page!.sections, /최근 콜/);
+    expect(t.columns).toEqual(['시각(KST)', '자산', '브레인', '방향', '결과', '히트 점수', '라운드']);
     expect(t.num).toEqual([5, 6]);
     expect(t.rows).toHaveLength(5);
     expect(t.rows[0]).toEqual(['10-30 21:52', 'BNB', 'Always Up', '상승', '패', '—', '#5977928']);
@@ -96,18 +97,20 @@ describe('collectUpdown · paper record', () => {
     expect(t.rows[3]![5]).toBe('−85.5');
     expect(t.rows[4]![4]).toBe('무효');
     expect(m.sources.map((s) => [s.name, s.ok])).toEqual([['app :3090', true], ['staging :3198', true], ['board API', true], ['lab DB (psql)', true]]);
-    expect(m.metrics).toMatchObject({ '앱': '정상', DB: '연결됨', '스테이징': '정상', '7일 승률': '49.7%', '7일 bp': '−5,383.6 bp', '열린 콜': 2 });
+    expect(m.metrics).toMatchObject({ '앱': '정상', DB: '연결됨', '스테이징': '정상', '7일 승률': '49.9%', '7일 히트 점수': '−5,383.6 히트 점수', '열린 콜': 2 });
     expect(m.lastActivity).toBe('2026-10-30T13:00:00.000Z'); // newest of calls, ticks and health
   });
 
   it('daily chart: 14 KST day labels oldest → newest, one aligned series per asset plus a cumulative line, zero line, bp unit', async () => {
     const m = await collectUpdown(deps({ urls: ALL_OK }));
-    const ch = section(m.page!.sections, /일별 손익/);
+    const ch = section(m.page!.sections, /일별 히트 점수/);
     if (!ch || ch.kind !== 'chart') throw new Error('no chart');
+    expect(section(m.page!.sections, /집계 기준/)).toMatchObject({ kind: 'text' });
+    expect(section(m.page!.sections, /집계 기준/)!.kind === 'text' && (section(m.page!.sections, /집계 기준/) as { body: string }).body).toContain('대조군 (The Coin, Always Up)');
     expect(ch.x).toHaveLength(14);
     expect(ch.x[0]).toBe('10-17');
     expect(ch.x[13]).toBe('10-30');
-    expect(ch.unit).toBe('bp');
+    expect(ch.unit).toBe('히트 점수');
     expect(ch.zero).toBe(true);
     expect(ch.series.map((s) => s.name)).toEqual(['BNB', 'BTC', 'ETH', '누적(합계)']);
     for (const s of ch.series) expect(s.values).toHaveLength(14);
@@ -123,26 +126,26 @@ describe('collectUpdown · paper record', () => {
     expect(cum.values[1]).toBe(198.7); // carried forward
     expect(cum.values[13]).toBeCloseTo(-5184.9, 1);
     const kpis = Object.fromEntries(m.page!.kpis.map((k) => [k.label, k]));
-    expect(kpis['오늘']).toMatchObject({ value: '−3,264.6', unit: 'bp', status: 'bad', hint: '어제 −2,119 bp' });
-    expect(kpis['7일 누적']).toMatchObject({ value: '−5,383.6', unit: 'bp' });
-    expect(kpis['7일 승률']).toMatchObject({ value: '49.7%', hint: '승 29,426 · 패 29,729 · 기권 43,556' });
+    expect(kpis['오늘']).toMatchObject({ value: '−3,264.6', unit: '히트 점수', status: 'bad', hint: '어제 −2,119 · 대조군 제외' });
+    expect(kpis['7일 누적']).toMatchObject({ value: '−5,383.6', unit: '히트 점수' });
+    expect(kpis['7일 승률']).toMatchObject({ value: '49.9%', hint: '승 26,510 · 패 26,603 · 기권 43,556 · 대조군 제외 · 대조군 48.3%' });
     expect(kpis['최근 히트']).toMatchObject({ value: '#498159' });
     const cards = section(m.page!.sections, /자산별/);
     if (!cards || cards.kind !== 'cards') throw new Error('no cards');
     expect(cards.items.map((c) => c.title)).toEqual(['BNB', 'BTC', 'ETH']);
     expect(cards.items[0]!.spark!.values).toEqual(bnb.values);
-    expect(cards.items[0]!.rows.map((r) => [r.label, r.value])).toEqual([['7일 승률', '49.9%'], ['7일 누적', '−190.4 bp'], ['오늘', '−33.8 bp'], ['어제', '−156.6 bp']]);
-    expect(cards.items[2]!.rows[3]).toMatchObject({ label: '어제', value: '−878.7 bp', status: 'bad' });
+    expect(cards.items[0]!.rows.map((r) => [r.label, r.value])).toEqual([['7일 승률', '50.1%'], ['7일 누적', '−190.4 히트 점수'], ['오늘', '−33.8 히트 점수'], ['어제', '−156.6 히트 점수']]);
+    expect(cards.items[2]!.rows[3]).toMatchObject({ label: '어제', value: '−878.7 히트 점수', status: 'bad' });
   });
 
   it('brain table joins the 30-day board with the 7-day DB record, sorted by 7-day bp, rule column wraps', async () => {
     const m = await collectUpdown(deps({ urls: ALL_OK }));
     const t = table(m.page!.sections, /브레인 성적/);
     expect(t.title).toBe('브레인 성적 (30일 보드 + 7일 DB)');
-    expect(t.columns).toEqual(['이름', '규칙', 'n', '승률', '엣지', '등급', '연승', '7일 승/패', '7일 bp']);
+    expect(t.columns).toEqual(['이름', '규칙', 'n', '승률', '엣지', '등급', '연승', '7일 승/패', '7일 히트 점수']);
     expect(t.wrap).toEqual([1]);
     expect(t.num).toEqual([2, 3, 4, 6, 7, 8]);
-    expect(t.rows.map((r) => r[0])).toEqual(['Liquidation Hunter', 'Momentum Scalper', 'Always Up (대조군)']);
+    expect(t.rows.map((r) => r[0])).toEqual(['Liquidation Hunter', 'Momentum Scalper', 'Always Up (대조군)']); // controls unranked at bottom
     expect(t.rows[0]).toEqual(['Liquidation Hunter', 'Fades a stretched move.', '5,000', '52%', '+1.5%p', '엣지', '7 / 최고 14', '825 / 808', '+3,906']);
     expect(t.rows[2]!.slice(3)).toEqual(['47.8%', '−2.7%p', '상실', '0 / 최고 21', '2,916 / 3,126', '−1,200.5']);
     expect(m.alerts.some((a) => /LOST/.test(a.text))).toBe(false); // the only LOST brain is the control
@@ -164,7 +167,7 @@ describe('collectUpdown · paper record', () => {
       expect(m.page!.headline).toBe('페이퍼 · DB 터널 끊김 · board API 만 표시 · 라운드 #5977927');
       expect(m.page!.decision).toContain('bbai-lab-tunnel.service 확인');
       const titles = m.page!.sections.map((s) => s.title);
-      expect(titles).toEqual(['DB 기록', '브레인 성적 (30일 보드)', '환경']);
+      expect(titles).toEqual(['DB 기록', '브레인 성적 (30일 보드)', '환경']); // no 집계 기준 without rec
       expect(section(m.page!.sections, /DB 기록/)).toMatchObject({ kind: 'text', body: 'DB 터널 끊김 · board API 만 표시' });
       const t = table(m.page!.sections, /브레인 성적/);
       expect(t.rows).toHaveLength(3);
@@ -190,7 +193,7 @@ describe('collectUpdown · paper record', () => {
     expect(half.state).toBe('down');
     expect(half.alerts[0]).toMatchObject({ level: 'bad', text: '프로덕션 응답 없음 · 연결 실패' });
     expect(half.page!.decision).toBe('프로덕션 :3090 응답 없음 — 서비스 가동 여부 확인');
-    expect(table(half.page!.sections, /최근 트레이드/).rows).toHaveLength(5);
+    expect(table(half.page!.sections, /최근 콜/).rows).toHaveLength(5);
     const dbDown = await collectUpdown(deps({ urls: { ...ALL_OK, updown: { ok: true, db: false, ts: NOW } } }));
     expect(dbDown.state).toBe('down');
     expect(dbDown.alerts[0]).toMatchObject({ level: 'bad', text: '앱 DB 연결 끊김' });
@@ -222,7 +225,7 @@ describe('collectUpdown · paper record', () => {
     expect(d.calls).toHaveLength(2);
     expect(stale.state).toBe('warn');
     expect(stale.alerts.some((a) => /DB 터널 불안정/.test(a.text))).toBe(true);
-    expect(table(stale.page!.sections, /최근 트레이드/).rows).toHaveLength(5);
+    expect(table(stale.page!.sections, /최근 콜/).rows).toHaveLength(5);
     expect(deps({ urls: ALL_OK }).calls).toHaveLength(0); // a fresh deps object gets its own cache
   });
 
