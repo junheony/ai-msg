@@ -7,6 +7,8 @@ import { risingFixture } from '../../../tests/fixtures/yapping-rising';
 import { parseRising } from '../../server/hub/yapping-rising';
 import { dailyFixture } from '../../../tests/fixtures/yapping-daily';
 import { YappingDailyChart } from './YappingDailyChart';
+import { missingSummary, parseSummary } from '../../server/hub/yapping-summary';
+import { summaryFixture, SUMMARY_NOW } from '../../../tests/fixtures/yapping-hub-summary';
 afterEach(cleanup);
 function mode(): HubMode { return { id: 'yapping', name: '야핑봇', state: 'warn', lastActivity: null, metrics: {}, links: [], alerts: [{ level: 'warn', text: '/api/status 응답 없음 · 시간 초과' }], sources: Array.from({ length: 7 }, (_, i) => ({ name: `/api/${i}`, ok: i === 6, ms: 3000, ...(i === 6 ? {} : { error: '시간 초과' }) })), page: { headline: '', decision: '', kpis: [{ label: '속보', value: '5 / 5', hint: '마지막 정상 11-02 01:50' }, { label: '조회수 변화', value: '데이터 없음', hint: '과거 관측값 없음' }], sections: [{ kind: 'table', title: 'X 최근 게시', rows: [['2026-11-01T15:00:00Z', '게시 제목', 'https://x.com/cblabx/status/123']], columns: [] }, { kind: 'table', title: 'Telegram 미러', rows: [['2026-11-01T15:00:00Z', '미러 제목', 'https://t.me/blockschool/123']], columns: [] }] } }; }
 describe('YappingHome', () => {
@@ -109,3 +111,102 @@ describe('YappingHome', () => {
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
   });
 });
+
+describe('YappingHome · hub_summary areas', () => {
+  const withSummary = (raw = summaryFixture()) => { const m = mode(); const p = parseSummary(raw); m.summary = p.summary; m.rising = p.rising!; m.sources = [{ name: '/api/hub_summary', ok: true, ms: 12 }]; return m; };
+  const region = (name: string) => screen.getByRole('region', { name });
+  it('renders the six owner areas from the real fixture in Korean, with safe links and no schema words', () => {
+    const raw = summaryFixture();
+    const { container } = render(<YappingHome mode={withSummary(raw)} now={SUMMARY_NOW} />);
+    for (const name of ['답글', '게시', '활동', '소싱', '건강', 'Rising']) expect(region(name)).toBeTruthy();
+    const replies = region('답글');
+    expect(replies.textContent).toContain(raw.replies.gate_open ? '지금 답글 가능' : '지금은 답글 쉬는 중');
+    expect(replies.textContent).toContain(raw.replies.max_impressions.toLocaleString('ko-KR'));
+    expect(replies.querySelector('a')?.getAttribute('href')).toBe(`https://x.com/cblabx/status/${raw.replies.top[0].tweet_id}`);
+    expect(replies.textContent).toContain('본문 기록 없음');
+    const posts = region('게시');
+    expect(posts.textContent).toContain(`오늘 원글 ${raw.posts.today_original_count}건`);
+    expect(posts.querySelectorAll('.yp-slots li')).toHaveLength(raw.posts.qt.slots.length);
+    expect(posts.textContent).toContain('Binance 업데이트');
+    expect(posts.textContent).not.toMatch(/item_id|draft_id|binance:update/);
+    const actions = region('활동');
+    expect(actions.textContent).toContain('운영 중');
+    expect(actions.textContent).toContain(`${raw.actions.today.like} / ${raw.actions.caps.like}`);
+    expect(actions.querySelectorAll('meter')).toHaveLength(5);
+    expect(region('소싱').textContent).toContain('조건 통과');
+    const health = region('건강');
+    expect(health.textContent).toContain('글쓰기 엔진연결됨');
+    expect(health.textContent).toContain('브라우저 확장 최근 신호');
+    expect(health.querySelector('details')?.open).toBe(false);
+    expect(health.querySelector('summary')?.textContent).toContain(`최근 작업 ${raw.health.last_jobs.length}건`);
+    expect(container.textContent).not.toMatch(/ext_beacon|gate_open|in_window|\bllm\b|last_batch|done_today|[{}]|1\.2\.17/);
+    expect([...container.querySelectorAll('a[target="_blank"]')].every((a) => a.getAttribute('rel') === 'noopener noreferrer')).toBe(true);
+    expect(region('Rising').querySelector('.yp-rising-topic')?.textContent).toMatch(/크립토|AI/);
+    expect(container.querySelectorAll('button')).toHaveLength(0);
+  });
+  it('v2: daily posting limits, reply times, next 인용 slot, Korean job facts and batch freshness', () => {
+    const raw = summaryFixture();
+    render(<YappingHome mode={withSummary(raw)} now={SUMMARY_NOW} />);
+    const posts = region('게시');
+    const limits = posts.querySelector('.yp-limits')!;
+    expect(limits.textContent).toContain('하루 게시 한도');
+    expect(limits.textContent).toContain('한도 적용 중');
+    expect(limits.textContent).toContain(`속보${raw.posts.breaking.today} / ${raw.posts.caps.max_per_day}`);
+    expect(limits.textContent).toContain(`리포트2 / ${raw.posts.caps.report_max_per_day}`);
+    expect(limits.textContent).toContain(`전체 인용 포함${raw.posts.qt.posted_today} / ${raw.posts.caps.total_max_per_day}`);
+    expect(limits.textContent).toContain('최소 간격60분');
+    expect(limits.textContent).toContain('운영 시간08:00 ~ 다음날 01:00');
+    expect(posts.querySelector('.yp-next')?.textContent).toBe('다음 예약 없음');
+    const replies = region('답글');
+    expect(replies.textContent).toContain(raw.replies.top[0].text);
+    expect(replies.textContent).toContain('본문 기록 없음');
+    expect(replies.querySelectorAll('.yp-top-num time')).toHaveLength(3);
+    expect(replies.querySelector('.yp-top-num time')?.textContent).toBe('23분 전');
+    const sourcing = region('소싱');
+    expect(sourcing.querySelector('.yp-card-meta')?.textContent).toBe('마지막 수집 13분 전최신');
+    expect(region('건강').textContent).toContain('계정 80 · 검색 17');
+    expect(document.body.textContent).not.toMatch(/max_per_day|min_gap_min|window_kst|summary_json|age_min|stale|\{'/);
+  });
+  it('v2: a set next slot shows its KST time; stale or failed batches and absent caps read honestly', () => {
+    const raw = summaryFixture();
+    raw.posts.qt.next_at = '2026-11-07T01:00:00+09:00';
+    delete raw.posts.caps;
+    raw.sourcing.last_batch.stale = true; raw.sourcing.last_batch.age_min = 190;
+    const { unmount } = render(<YappingHome mode={withSummary(raw)} now={SUMMARY_NOW} />);
+    expect(region('게시').querySelector('.yp-next')?.textContent).toBe('다음 인용 게시 01:00 · 46분 후');
+    expect(region('게시').querySelector('.yp-limits')?.textContent).toContain('한도 정보 없음');
+    expect(region('게시').querySelector('.yp-limits')?.textContent).not.toMatch(/\d/);
+    expect(region('소싱').querySelector('.yp-card-meta')?.textContent).toBe('마지막 수집 3시간 전오래됨');
+    unmount();
+    const r2 = summaryFixture(); r2.sourcing.last_batch.ok = false;
+    render(<YappingHome mode={withSummary(r2)} now={SUMMARY_NOW} />);
+    expect(region('소싱').querySelector('.yp-card-meta')?.textContent).toContain('수집 실패');
+  });
+  it('404: one honest pending notice, never five rows of zeros; legacy caps and Rising stay', () => {
+    const m = mode(); m.summary = missingSummary('야핑봇 요약 API 대기 중'); m.rising = parseRising(risingFixture());
+    const { container } = render(<YappingHome mode={m} now={Date.now()} />);
+    const notice = screen.getByTestId('yapping-summary');
+    expect(notice.textContent).toContain('야핑봇 요약 API 대기 중');
+    expect(notice.textContent).toContain('소싱');
+    expect(notice.textContent).not.toMatch(/\d/);
+    expect(container.querySelectorAll('.yp-card-actions, .yp-card-health')).toHaveLength(0);
+    expect(container.querySelector('.yp-cap')?.textContent).toContain('5 / 5');
+    expect(region('Rising').querySelectorAll('li')).toHaveLength(10);
+  });
+  it('an older server without any summary says 아직 연결 안 됨', () => {
+    render(<YappingHome mode={mode()} now={Date.now()} />);
+    expect(screen.getByTestId('yapping-summary').textContent).toContain('아직 연결 안 됨');
+  });
+  it('a section error stays inside its card in Korean; a missing batch is 데이터 없음, not 0', () => {
+    const raw = summaryFixture(); raw.health = { error: 'boom' }; delete raw.sourcing.last_batch; raw.actions.today = {};
+    render(<YappingHome mode={withSummary(raw)} now={SUMMARY_NOW} />);
+    expect(region('건강').textContent).toContain('야핑봇이 이 항목을 계산하지 못함');
+    expect(region('건강').textContent).not.toContain('boom');
+    expect(region('소싱').textContent).toContain('데이터 없음');
+    expect(region('소싱').textContent).not.toContain('후보');
+    expect(region('활동').querySelectorAll('meter')).toHaveLength(0);
+    expect(region('활동').textContent).not.toMatch(/\b0\b/);
+    expect(region('답글')).toBeTruthy();
+  });
+});
+

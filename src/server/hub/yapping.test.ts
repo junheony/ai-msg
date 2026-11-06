@@ -5,6 +5,7 @@ import { YAPPING_READ_SCRIPT } from './yapping-read';
 import { yappingSourceSummary } from '../../shared/yapping';
 import { risingFixture } from '../../../tests/fixtures/yapping-rising';
 import { dailyFixture } from '../../../tests/fixtures/yapping-daily';
+import { summaryFixture } from '../../../tests/fixtures/yapping-hub-summary';
 
 const NOW = Date.parse('2026-11-01T17:00:00Z'); // 02:00 KST, previous posting service day
 function projection() {
@@ -16,6 +17,8 @@ function deps(data: unknown = projection()) {
   const fetchJson = vi.fn<(url: string, timeout: number) => Promise<unknown>>(async (url: string) => {
     if (url === HUB_URLS.yappingDaily) return dailyFixture();
     if (url === HUB_URLS.yappingRising) return risingFixture();
+    // Not live until the bot is reloaded: the legacy path is the default.
+    if (url === HUB_URLS.yappingHubSummary) throw new Error('HTTP 404');
     throw new Error('Unexpected HTTP endpoint');
   });
   const d: HubDeps = { exec, fetchJson, latestRender: async () => null, countEntries: async () => null, gitLastCommit: async () => null, readText: async () => null, readTail: async () => null, listDir: async () => null, fileMtime: async () => null, systemdShow: async () => ({ LoadState: 'loaded', ActiveState: 'active', SubState: 'running' }), now: () => now, self: () => ({ uptimeMs: 0, sessions: 0, activeTurns: 0 }), host: 'test', home: '/home/test' };
@@ -54,7 +57,8 @@ describe('auto-growth yapping collector', () => {
     expect(x.rows[0]![2]).toBe('https://x.com/cblabx/status/1');
     expect(tg.rows[0]![2]).toBe('https://t.me/blockschool/1');
     expect(m.page!.sections.some((s) => /로테이션|초안/.test(s.title))).toBe(false);
-    expect(fetchJson).toHaveBeenCalledTimes(2);
+    expect(fetchJson).toHaveBeenCalledTimes(3);
+    expect(fetchJson).toHaveBeenCalledWith(HUB_URLS.yappingHubSummary, HUB_TIMEOUTS.yappingSummary);
     expect(fetchJson).toHaveBeenCalledWith(HUB_URLS.yappingRising, HUB_TIMEOUTS.default);
     expect(fetchJson).toHaveBeenCalledWith(HUB_URLS.yappingDaily, HUB_TIMEOUTS.default);
     expect(exec).toHaveBeenCalledWith('python3', ['-c', YAPPING_READ_SCRIPT, '/home/test/yapping-bot', String(NOW)], { timeoutMs: 1800 });
@@ -96,7 +100,7 @@ describe('auto-growth yapping collector', () => {
   it('uses daily follower observations instead of previous-run deltas and preserves real zeros', async () => {
     const { d, fetchJson } = deps();
     const rows = dailyFixture(); rows[29]!.followers = rows[28]!.followers; rows[29]!.views = 0;
-    fetchJson.mockImplementation(async url => url === HUB_URLS.yappingDaily ? rows : risingFixture());
+    fetchJson.mockImplementation(async url => { if (url === HUB_URLS.yappingHubSummary) throw new Error('HTTP 404'); return url === HUB_URLS.yappingDaily ? rows : risingFixture(); });
     const m = await collectYapping(d);
     expect(kpi(m, '팔로워 변화').value).toBe('0');
     expect(kpi(m, '조회수 변화').value).toBe('0');
@@ -105,7 +109,7 @@ describe('auto-growth yapping collector', () => {
   it('null daily followers never become zero while independent views remain available', async () => {
     const { d, fetchJson } = deps();
     const rows = dailyFixture(); rows[29]!.followers = null;
-    fetchJson.mockImplementation(async url => url === HUB_URLS.yappingDaily ? rows : risingFixture());
+    fetchJson.mockImplementation(async url => { if (url === HUB_URLS.yappingHubSummary) throw new Error('HTTP 404'); return url === HUB_URLS.yappingDaily ? rows : risingFixture(); });
     const m = await collectYapping(d);
     expect(kpi(m, '팔로워 변화').value).toBe('데이터 없음');
     expect(kpi(m, '조회수 변화').value).toBe('+892');
@@ -114,6 +118,7 @@ describe('auto-growth yapping collector', () => {
     const { d, fetchJson } = deps();
     fetchJson.mockImplementation(async url => {
       if (url === HUB_URLS.yappingDaily) throw new DOMException('private upstream', 'TimeoutError');
+      if (url === HUB_URLS.yappingHubSummary) throw new Error('HTTP 404');
       return risingFixture();
     });
     const m = await collectYapping(d);
@@ -145,10 +150,62 @@ describe('auto-growth yapping collector', () => {
   });
 });
 
+describe('hub_summary in the collector', () => {
+  const withSummary = (raw: unknown) => {
+    const t = deps();
+    t.fetchJson.mockImplementation(async (url) => url === HUB_URLS.yappingHubSummary ? raw : url === HUB_URLS.yappingDaily ? dailyFixture() : risingFixture());
+    return t;
+  };
+  it('404 keeps the whole legacy path: local caps, /api/rising, daily, and an honest pending summary', async () => {
+    const { d } = deps();
+    const m = await collectYapping(d);
+    expect(m.state).toBe('ok');
+    expect(kpi(m, '답글').value).toBe('11 / 40');
+    expect(m.rising?.items[0]?.author).toBe('@fixture_1');
+    expect(m.summary?.reason).toBe('야핑봇 요약 API 대기 중');
+    expect(m.summary?.actions).toEqual({ ok: false, reason: '야핑봇 요약 API 대기 중' });
+    expect(m.sources.find((s) => s.name === '/api/hub_summary')).toMatchObject({ ok: false, error: '야핑봇 요약 API 대기 중 · HTTP 404' });
+    expect(yappingSourceSummary(m.sources)).toBe('야핑봇 요약 API 대기 중 · 나머지 소스 연결됨');
+    expect(JSON.stringify(m.summary)).not.toMatch(/: 0[,}]/);
+  });
+  it('happy path: summary numbers win for 속보/답글, its Rising list replaces /api/rising, local lanes stay', async () => {
+    const raw = summaryFixture();
+    const m = await collectYapping(withSummary(raw).d);
+    expect(kpi(m, '답글').value).toBe(`${raw.replies.done_today} / ${raw.replies.daily_cap}`);
+    expect(kpi(m, '속보').value).toBe(`${raw.posts.breaking.today} / ${raw.posts.breaking.cap}`);
+    expect(kpi(m, '리포트').value).toBe('1 / 2');
+    expect(m.metrics['답글']).toBe(kpi(m, '답글').value);
+    expect(m.rising?.items[0]?.author).toBe(raw.rising.items.find((i: { rank: number }) => i.rank === 1).author);
+    expect(m.summary?.replies.ok && m.summary.posts.ok && m.summary.actions.ok && m.summary.sourcing.ok && m.summary.health.ok).toBe(true);
+    expect(m.sources.find((s) => s.name === '/api/hub_summary')?.ok).toBe(true);
+    expect(m.page!.kpis.filter((k) => k.label === '답글')).toHaveLength(1);
+  });
+  it('a broken section stays scoped and falls back to the local counter for that cap', async () => {
+    const raw = summaryFixture(); raw.replies = { error: 'Traceback (most recent call last)' };
+    const m = await collectYapping(withSummary(raw).d);
+    expect(m.summary?.replies).toEqual({ ok: false, reason: '데이터 없음 · 야핑봇이 이 항목을 계산하지 못함' });
+    expect(kpi(m, '답글').value).toBe('11 / 40');
+    expect(m.summary?.posts.ok).toBe(true);
+    expect(JSON.stringify(m)).not.toContain('Traceback');
+  });
+  it('a disconnected writing engine is one calm warning', async () => {
+    const raw = summaryFixture(); raw.health.llm = false;
+    const m = await collectYapping(withSummary(raw).d);
+    expect(m.alerts).toContainEqual({ level: 'warn', text: '글쓰기 엔진 연결 끊김 · 새 게시·답글 작성이 멈출 수 있음' });
+    expect(m.state).toBe('warn');
+  });
+});
+
 describe('collapsed source summary', () => {
   it('groups6/7 API timeouts once and keeps genuine data sources separate', () => {
     const sources = Array.from({ length: 7 }, (_, i) => ({ name: `/api/${i}`, ok: i === 6, ms: 3000, ...(i === 6 ? {} : { error: '시간 초과' }) }));
     expect(yappingSourceSummary([...sources, { name: 'systemd', ok: true, ms: 0 }])).toBe('야핑봇 API 응답 느림 (6/7)');
     expect(yappingSourceSummary([{ name: '기록', ok: false, ms: 0, error: '없음' }])).toBe('소스 확인 필요 (1/1)');
+  });
+  it('names the hub summary when it is the missing or slow piece', () => {
+    const ok = { name: '/api/rising', ok: true, ms: 1 };
+    expect(yappingSourceSummary([{ name: '/api/hub_summary', ok: false, ms: 4000, error: '야핑봇 요약 API 응답 느림 · 시간 초과' }, ok])).toBe('야핑봇 요약 API 응답 느림 · 나머지 소스 연결됨');
+    expect(yappingSourceSummary([{ name: '/api/hub_summary', ok: false, ms: 0, error: '야핑봇 요약 API 대기 중 · HTTP 404' }, { name: 'systemd', ok: false, ms: 0, error: '서비스 정지' }, ok])).toBe('야핑봇 요약 API 대기 중 · 그 외 소스 확인 필요 (1/2)');
+    expect(yappingSourceSummary([{ name: '/api/hub_summary', ok: true, ms: 3 }, ok])).toBe('야핑봇 요약 API · 로컬 운영 기록 연결됨');
   });
 });

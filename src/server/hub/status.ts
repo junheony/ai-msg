@@ -8,6 +8,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { GameStudio, HubAlert, HubKpi, HubMetricValue, HubMode, HubModeId, HubSection, HubSource, HubState, HubStatus, ShortsFactoryView } from '../../shared/hub-types';
 import { HUB_MODE_IDS } from '../../shared/hub-types';
+import { YAPPING_TAB_LABEL } from '../../shared/yapping';
 import { collectOps } from './ops';
 import { collectNexus } from './nexus';
 import { collectQuant } from './quant';
@@ -113,7 +114,7 @@ export function withStudioActivity(mode: HubMode, studio: GameStudio, now: numbe
 /* ───────── aggregate + cache ───────── */
 
 const ORDER: HubModeId[] = [...HUB_MODE_IDS];
-const NAMES: Record<HubModeId, string> = { msg: 'MSG 터미널', nexus: 'NEXUS', trading: 'Trading Room', video: '영상 스튜디오', game: '게임 스튜디오', ops: 'OPS · 펍덱', updown: 'UPDOWN', quant: 'QUANT', yapping: '야핑봇' };
+const NAMES: Record<HubModeId, string> = { msg: 'MSG 터미널', nexus: 'NEXUS', trading: 'Trading Room', video: '영상 스튜디오', game: '게임 스튜디오', ops: 'OPS · 펍덱', updown: 'UPDOWN', quant: 'QUANT', yapping: YAPPING_TAB_LABEL };
 
 /** The 영상 card plus its second project tab (Shorts 공장); a failing shorts collector never takes engineering-shorts down with it. */
 async function withShorts(deps: HubDeps, video: Promise<HubMode>): Promise<HubMode> {
