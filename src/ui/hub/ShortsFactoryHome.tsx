@@ -1,11 +1,14 @@
 /**
  * 영상 › Shorts 공장: the second project tab of the 영상 mode (src/server/hub/shorts.ts ships `mode.shorts`).
- * Read-only: no control anywhere below the tab bar. Every unknown is a word (미공개 · 미수집 · 측정 불가), never a 0 or a bar.
+ * Read-only except 공장 막힌 작업 (FactoryBlockers.tsx) and 크로스포스팅 할 일 (CrosspostTodo.tsx), whose buttons go through the hub controls' confirm step. Every unknown is a word (미공개 · 미수집 · 측정 불가), never a 0 or a bar.
  */
 import { useState } from 'react';
 import type { HubState, SfBlocker, SfLongform, SfLongformItem, SfRoutineRow, SfAccountState, SfCalendar, SfCalendarDay, SfChannel, SfDistribution, SfFile, SfUploadState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPlatformId, ShortsFactoryView } from '../../shared/hub-types';
 import { SF_LEDGER_STATUSES, SF_PLATFORMS } from '../../shared/hub-types';
 import { Attention, Detail, Kpi, Lead } from './HubPage';
+import { useCtl } from './controls/context';
+import { CrosspostTodo, type CrosspostApi } from './CrosspostTodo';
+import { FactoryBlockers, TrendRefs, type FactoryApi } from './FactoryBlockers';
 import { plain } from './plain';
 import { Spark } from './HubSections';
 import { relTime } from './time';
@@ -304,13 +307,31 @@ function Longform({ lf, now }: { lf: SfLongform; now: number }) {
 }
 
 const OWNER_KO: Record<string, string> = { user: '사용자', wait: '기다림', bot: '봇' };
+const BlockerList = ({ items }: { items: SfBlocker[] }) => (
+  <ul className="sf-list warn">
+    {items.map((b) => <li key={b.id} data-testid={`sf-blocker-${b.id}`}><b>{OWNER_KO[b.owner ?? ''] ?? b.owner ?? '—'}</b> · {b.text}{b.scope && <span className="sf-dim"> · {b.scope}</span>}{b.since && <span className="sf-dim"> · {b.since}부터</span>}</li>)}
+  </ul>
+);
 function Blockers({ items }: { items: SfBlocker[] }) {
   return (
     <Sec title="막힘" note={`${items.length}건 · 사용자 ${items.filter((b) => b.owner === 'user').length}`} testid="sf-blockers">
-      <ul className="sf-list warn">
-        {items.map((b) => <li key={b.id} data-testid={`sf-blocker-${b.id}`}><b>{OWNER_KO[b.owner ?? ''] ?? b.owner ?? '—'}</b> · {b.text}{b.scope && <span className="sf-dim"> · {b.scope}</span>}{b.since && <span className="sf-dim"> · {b.since}부터</span>}</li>)}
-      </ul>
+      <BlockerList items={items} />
     </Sec>
+  );
+}
+/** Blockers the crosspost todo (or the factory list) does not already cover (their patterns and merge keys are the curated rows' ids): folded, secondary. */
+export function otherBlockers(blockers: SfBlocker[], todo: ShortsFactoryView['crosspostTodo'], factory?: ShortsFactoryView['factoryBlockers']): SfBlocker[] {
+  const covered = new Set<string>();
+  if (todo && !todo.error) for (const it of todo.items) { covered.add(it.pattern); covered.add(it.mergeKey); covered.add(it.id); }
+  if (factory && !factory.error) for (const it of factory.items) { covered.add(it.mergeKey); covered.add(it.id); }
+  return blockers.filter((b) => !covered.has(b.id));
+}
+function OtherBlockers({ items }: { items: SfBlocker[] }) {
+  return (
+    <details className="sf-xp-other" data-testid="sf-blockers">
+      <summary>기타 막힘 <span className="sf-xp-badge">{items.length}</span></summary>
+      <BlockerList items={items} />
+    </details>
   );
 }
 
@@ -409,8 +430,14 @@ export function sfHeader(sf: ShortsFactoryView): { state: HubState; lastActivity
   return { state: sf.state, lastActivity: at, sources: files.map((f) => ({ name: fileKo(f.name), ok: f.state === 'fresh', label: word[f.state] })) };
 }
 
-export function ShortsFactoryHome({ sf, now }: { sf: ShortsFactoryView; now: number }) {
+export function ShortsFactoryHome({ sf, now, crosspostApi, factoryApi, onRefresh }: { sf: ShortsFactoryView; now: number; /** Overrides the hub controls' api (previews, tests); undefined = the controls context's. */ crosspostApi?: CrosspostApi | null; /** Same, for 공장 막힌 작업. */ factoryApi?: FactoryApi | null; /** Refetches hub status after a crosspost / factory action (the scripts rebuild status.json). */ onRefresh?: () => void }) {
   const warn = sf.alerts.filter((a) => a.level !== 'info').length;
+  const ctl = useCtl();
+  const xpApi = crosspostApi !== undefined ? crosspostApi : ctl?.feed.api ?? null;
+  const fbApi = factoryApi !== undefined ? factoryApi : ctl?.feed.api ?? null;
+  const todo = sf.crosspostTodo ?? null;
+  const fb = sf.factoryBlockers;
+  const rest = otherBlockers(sf.blockers ?? [], todo, fb);
   return (
     <div className="sf" data-testid="sf-root">
       <FileBands files={sf.files} now={now} />
@@ -420,7 +447,11 @@ export function ShortsFactoryHome({ sf, now }: { sf: ShortsFactoryView; now: num
         <div className="sh"><span className="sec-title">주의</span>{warn < sf.alerts.length && <span className="n">참고 {sf.alerts.length - warn}</span>}<span className="cnt">{sf.alerts.length}</span></div>
         <Attention alerts={sf.alerts} now={now} />
       </section>
-      {sf.blockers && sf.blockers.length > 0 && <Blockers items={sf.blockers} />}
+      {fb !== undefined && (fb ? <FactoryBlockers fb={fb} now={now} api={fbApi} onChanged={onRefresh} />
+        : <section className="sec open-static sf-sec" data-testid="sf-factory" aria-label="공장 막힌 작업"><div className="sh"><span className="sec-title">공장 막힌 작업</span></div><div className="b"><div className="sec-empty" data-testid="sf-fb-error">막힌 작업을 불러오지 못했어요</div></div></section>)}
+      {sf.trendRefs ? <TrendRefs tr={sf.trendRefs} now={now} /> : null}
+      {todo ? <CrosspostTodo todo={todo} now={now} api={xpApi} onChanged={onRefresh} /> : null}
+      {todo || fb ? (rest.length > 0 && <OtherBlockers items={rest} />) : rest.length > 0 && <Blockers items={rest} />}
       {sf.routines && sf.routines.length > 0 && <Routines rows={sf.routines} now={now} />}
       <Channels sf={sf} />
       {sf.longform ? <Longform lf={sf.longform} now={now} /> : null}

@@ -51,6 +51,8 @@ function fakeApi(s = state(), runs: RunItem[] = [run({})]) {
     task: vi.fn(async (b) => { calls.push(`task ${b.bot}`); return { id: 't', file: `~/.msg/tasks/${b.bot}/t.json` }; }),
     stop: vi.fn(async (id: string, pid: number) => { calls.push(`stop ${id} ${pid}`); }),
     rerun: vi.fn(async (id: string, e) => { calls.push(`rerun ${id} ${e}`); return { run: run({}), jobDir: '~/jobs/r' }; }),
+    crosspost: vi.fn(async (b) => { calls.push(`crosspost ${b.id} ${b.op}`); return { ok: true as const, id: b.id, op: b.op, result: 'ok' as const }; }),
+    factory: vi.fn(async (b) => { calls.push(`factory ${b.id} ${b.op}`); return { ok: true as const, id: b.id, op: b.op, result: 'ok' as const }; }),
   };
   return { api, calls };
 }

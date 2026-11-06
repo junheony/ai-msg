@@ -12,6 +12,8 @@ import fs from 'node:fs/promises';
 import type http from 'node:http';
 import path from 'node:path';
 import { ApprovalError, type ApprovalsService } from './approvals';
+import { runCrosspost, type CrosspostDeps } from './crosspost';
+import { runFactory, type FactoryDeps } from './factory';
 import { engineStates, isEngine, scanOpenAiLimit, suggestEngine, type EngineState, type SeatUsage } from './engines';
 import { isLockedMode, LOCKED_LABEL, LOCKED_MODES } from './guard';
 import { JobError, MODE_BOT, type createBotTasks, type JobsService } from './jobs';
@@ -30,6 +32,10 @@ export interface ControlsDeps {
   now?: () => number;
   /** Mode ids the hub knows (for defaults). */
   modes: readonly string[];
+  /** Shorts 공장 크로스포스팅 할 일 (status.json + the golf-shorts CLI). Absent = the route answers 503. */
+  crosspost?: CrosspostDeps;
+  /** Shorts 공장 막힌 작업 (status.json factory_blockers + scripts/factory_blockers.py). Absent = the route answers 503. */
+  factory?: FactoryDeps;
 }
 
 export const csrfFor = (token: string): string => createHmac('sha256', token).update('msg-hub-ctl').digest('hex');
@@ -138,6 +144,14 @@ export function createControls(deps: ControlsDeps) {
         const out = await deps.tasks.file({ bot: s(b.bot, 40), mode: s(b.mode, 40), text, by: 'owner(hub)' });
         return { status: 201, body: out, log: { bot: s(b.bot, 40), mode: s(b.mode, 40), file: out.file, textLen: text.length, textSha: sha(text) } };
       });
+    }
+    if (rest === 'shorts/crosspost') {
+      if (!post) return json(res, 405, { error: 'method not allowed' });
+      return mutate(req, res, 'shorts.crosspost', (b) => runCrosspost(deps.crosspost, b));
+    }
+    if (rest === 'shorts/factory') {
+      if (!post) return json(res, 405, { error: 'method not allowed' });
+      return mutate(req, res, 'shorts.factory', (b) => runFactory(deps.factory, b));
     }
     // The client encodes the id (`jobs%3A<name>`): decode the one segment, then validate the decoded id.
     m = /^runs\/([^/]{1,200})\/(log|report|brief|stop|rerun)$/.exec(rest);

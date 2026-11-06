@@ -21,3 +21,9 @@ export interface ControlsState {
 
 export interface LaunchBody { mode: string; engine: EngineId; brief: string; title?: string; cwd?: string }
 export interface LaunchResult { run: RunItem; jobDir: string }
+
+export interface CrosspostBody { id: string; op: 'done' | 'retry' | 'decide'; choice?: string }
+export interface CrosspostResult { ok: true; id: string; op: CrosspostBody['op']; result: 'ok' | 'noop'; choice?: string; counts?: { bot: number; owner: number; decision: number; total: number } }
+
+export interface FactoryBody { id: string; op: 'done' | 'retry' | 'decide'; choice?: string }
+export interface FactoryResult { ok: true; id: string; op: FactoryBody['op']; result: 'ok' | 'noop'; choice?: string; counts?: { bot: number; owner: number; decision: number; total: number } }

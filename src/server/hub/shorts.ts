@@ -6,8 +6,8 @@
  * Honesty rules: a missing or malformed file is said so; a null count stays null (미공개/미수집), never 0; the bootstrap
  * status.json (placeholder) is never healthy. Nothing here writes, uploads or downloads.
  */
-import type { HubAlert, HubKpi, HubState, SfBlocker, SfLongform, SfLongformItem, SfRoutineRow, SfCalendar, SfCalendarDay, SfCalendarItem, SfChannel, SfClaudeAccount, SfDistCell, SfDistChannel, SfDistShort, SfDistUpload, SfDistribution, SfUploadState, SfFile, SfFileState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPipeline, SfPlatformId, SfPlatformStatus, SfRoutineStatus, SfVideo, ShortsFactoryView } from '../../shared/hub-types';
-import { SF_ACCOUNT_STATES, SF_LEDGER_STATUSES, SF_PLATFORMS, SF_UPLOAD_STATES } from '../../shared/hub-types';
+import type { HubAlert, HubKpi, HubState, SfBlocker, SfCrosspostCard, SfCrosspostGroup, SfCrosspostItem, SfCrosspostOp, SfCrosspostTodo, SfLongform, SfLongformItem, SfRoutineRow, SfCalendar, SfCalendarDay, SfCalendarItem, SfChannel, SfClaudeAccount, SfDistCell, SfDistChannel, SfDistShort, SfDistUpload, SfDistribution, SfFactoryBlockers, SfFactoryCard, SfFactoryItem, SfTrendRef, SfTrendRefs, SfViewsPlan, SfViewsPlanChange, SfViewsPlanState, SfUploadState, SfFile, SfFileState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPipeline, SfPlatformId, SfPlatformStatus, SfRoutineStatus, SfVideo, ShortsFactoryView } from '../../shared/hub-types';
+import { SF_ACCOUNT_STATES, SF_CROSSPOST_GROUPS, SF_CROSSPOST_OP_OF, SF_LEDGER_STATUSES, SF_PLATFORMS, SF_UPLOAD_STATES, SF_VIEWS_PLAN_STATES } from '../../shared/hub-types';
 import { DAY_MS, HOUR_MS, HUB_TIMEOUTS, agoFrom, arr, fmtClock, fmtDate, fmtInt, isObj, kpi, num, objs, scrub, slowCache, sortAlerts, str, toIso, type HubDeps, type SlowResult } from './shared';
 
 export const SF_DIR = 'shorts_status';
@@ -32,6 +32,11 @@ interface StatusRaw {
   gateFailures: string[] | null; queueDepth: number | null; scheduled: SchedRow[]; published: SchedRow[]; notes: string[];
   distribution: SfDistribution | null;
   routines: SfRoutineRow[]; longform: SfLongform | null; blockers: SfBlocker[];
+  /** undefined = the file has no crosspost_todo key. */
+  crosspostTodo: SfCrosspostTodo | null | undefined;
+  /** undefined = no factory_blockers / trend_refs key. */
+  factoryBlockers: SfFactoryBlockers | null | undefined;
+  trendRefs: SfTrendRefs | null | undefined;
 }
 interface ChannelsRaw { generatedAt: string | null; plannedTotal: number; channels: SfChannel[] }
 interface HistRow { at: string; atMs: number; channelId: string | null; source: 'collector' | 'user_reference'; videos: { id: string; views: number | null }[]; mapping: string | null }
@@ -97,6 +102,9 @@ export function parseStatus(text: string | null, nowMs: number): { raw: StatusRa
     routines: parseRoutines(obj.routines),
     longform: parseLongform(obj.longform),
     blockers: parseBlockers(obj.blockers, nowMs),
+    crosspostTodo: 'crosspost_todo' in obj ? parseCrosspostTodo(obj.crosspost_todo) : undefined,
+    factoryBlockers: 'factory_blockers' in obj ? parseFactoryBlockers(obj.factory_blockers) : undefined,
+    trendRefs: 'trend_refs' in obj ? parseTrendRefs(obj.trend_refs) : undefined,
   };
   let f = withAge(file, SF_STALE_MS.status, nowMs);
   if (raw.placeholder && f.state !== 'malformed') f = { ...f, state: 'placeholder', note: f.state === 'stale' ? `자리표시자 · ${f.note}` : '자리표시자 · 루틴이 아직 쓰지 않음' };
@@ -147,6 +155,274 @@ export function parseBlockers(v: unknown, nowMs?: number): SfBlocker[] {
     if (nowMs !== undefined && Number.isFinite(sinceMs) && nowMs - sinceMs > SF_BLOCKER_STALE_MS) return [];
     return [{ id: str(b.id, 60) ?? text.slice(0, 20), text, scope: line(b.scope), owner: str(b.owner, 12), since }];
   });
+}
+
+/* ───────── crosspost_todo (golf-shorts scripts/crosspost_todo.py, docs/CROSSPOST_TODO.md) ───────── */
+
+export const SF_CROSSPOST_SCHEMA = 'crosspost_todo/1';
+export const SF_CROSSPOST_LIMITS = { items: 120, options: 8, channels: 24, attempts: 9999 } as const;
+/** Item ids as the script makes them: `{pattern}` or `{pattern}:{channel_id}`. Anything else is dropped (and so never reaches the ctl route). */
+export const CROSSPOST_ID_RE = /^[a-z0-9][a-z0-9_.-]{0,59}(?::[a-z0-9][a-z0-9_.-]{0,59})?$/i;
+const KEY_RE = /^[a-z0-9][a-z0-9_.-]{0,59}$/i;
+const HANGUL_RE = /[가-힣]/;
+
+/**
+ * The script's last_error is for logs ("locked until 2026-11-08T00:00:00+09:00", tracebacks, HTTP codes). The owner sees
+ * one plain Korean line: a known pattern's own words, a short Korean sentence as is, otherwise a safe fallback.
+ */
+export function crosspostErrorKo(v: unknown): string | null {
+  if (typeof v !== 'string' || !v.trim()) return null;
+  const t = v.trim();
+  if (/locked until|lock(?:ed)?\b|잠금/i.test(t)) return '아직 잠금 중이에요 · 풀리면 다시 시도해요';
+  if (/time(?:d)?\s*out|timeout|ETIMEDOUT/i.test(t)) return '응답이 늦어 중간에 멈췄어요';
+  if (/\b429\b|rate.?limit|too many/i.test(t)) return '요청이 많아 잠시 막혔어요';
+  if (/\b40[13]\b|login|log in|session|auth|unauthori[sz]ed|forbidden|로그인/i.test(t)) return '다시 로그인해야 해요';
+  if (/ECONN|ENOTFOUND|EAI_AGAIN|network|connection|socket/i.test(t)) return '연결이 끊겨 실패했어요';
+  if (/captcha|verify|verification|인증/i.test(t)) return '사람 확인(인증)이 필요해요';
+  // A short Korean sentence from the script stays (minus anything credential-shaped, paths and stack-ish text refused).
+  if (HANGUL_RE.test(t) && t.length <= 60 && !/[/\\{}<>]|Error|Traceback|\.py\b|\bat\s/.test(t)) return scrub(redact(t), 60);
+  return '다시 시도가 필요해요';
+}
+
+function crosspostItem(x: Record<string, unknown>, group: SfCrosspostGroup): SfCrosspostItem | null {
+  const id = str(x.id, 121);
+  if (!id || !CROSSPOST_ID_RE.test(id)) return null;
+  if (x.group !== undefined && x.group !== group) return null; // filed under the wrong bucket: not trusted
+  if (x.done === true) return null;
+  const pattern = str(x.pattern, 60) ?? id.split(':')[0]!;
+  const mergeKey = str(x.merge_key, 60) ?? pattern;
+  if (!KEY_RE.test(pattern) || !KEY_RE.test(mergeKey)) return null;
+  const title = line(x.title);
+  if (!title) return null;
+  const allowed: SfCrosspostOp = SF_CROSSPOST_OP_OF[group];
+  const ops = objs(x.actions).some((a) => a.id === allowed) ? [allowed] : [];
+  const options = group === 'decision' && Array.isArray(x.options)
+    ? [...new Set(arr(x.options).map((o) => (typeof o === 'string' && o.trim() ? scrub(o.trim(), 40) : null)).filter((o): o is string => o !== null))].slice(0, SF_CROSSPOST_LIMITS.options)
+    : null;
+  const channels = arr(x.channels).map(line).filter((c): c is string => c !== null).slice(0, SF_CROSSPOST_LIMITS.channels);
+  const attempts = count(x.attempts);
+  return {
+    id, group, pattern, mergeKey, title,
+    channelId: str(x.channel_id, 60),
+    channel: line(x.channel),
+    channels,
+    platform: str(x.platform, 40),
+    how: group === 'owner' ? line(x.how) : null,
+    youtubeUrl: httpOrNull(x.youtube_url),
+    blockedUntil: toIso(x.blocked_until),
+    attempts: attempts === null ? 0 : Math.min(attempts, SF_CROSSPOST_LIMITS.attempts),
+    lastError: crosspostErrorKo(x.last_error),
+    ops,
+    options: options && options.length ? options : group === 'decision' ? [] : null,
+    choice: group === 'decision' ? (typeof x.choice === 'string' && x.choice.trim() ? scrub(x.choice.trim(), 40) : null) : null,
+    decidedAt: group === 'decision' ? toIso(x.decided_at) : null,
+    deferred: group === 'decision' && x.deferred === true,
+  };
+}
+
+/**
+ * status.json `crosspost_todo`. null = not an object. A block with another schema, or one the generator marked with `error`,
+ * comes back empty with a plain Korean reason — the generator's own error text is never shown.
+ * Counts are recomputed from the kept items (the file's own counts are not trusted); cards keep only known item ids, and an
+ * item no card names gets a card of its own so nothing is lost.
+ */
+export function parseCrosspostTodo(v: unknown): SfCrosspostTodo | null {
+  if (!isObj(v)) return null;
+  const empty = (error: string): SfCrosspostTodo => ({ updatedAt: toIso(v.updated_at), counts: { bot: 0, owner: 0, decision: 0, total: 0 }, items: [], cards: [], error });
+  if (v.schema !== SF_CROSSPOST_SCHEMA) return empty('할 일 목록 형식이 달라 보여 줄 수 없어요');
+  if (v.error !== undefined && v.error !== null && v.error !== false) return empty('할 일 목록을 만들지 못했어요 · 다음 갱신 때 다시 시도해요');
+  const items: SfCrosspostItem[] = [];
+  const seen = new Set<string>();
+  for (const g of SF_CROSSPOST_GROUPS) {
+    for (const x of objs(v[g]).slice(0, SF_CROSSPOST_LIMITS.items)) {
+      const it = crosspostItem(x, g);
+      if (!it || seen.has(it.id)) continue;
+      seen.add(it.id); items.push(it);
+    }
+  }
+  const byId = new Map(items.map((it) => [it.id, it]));
+  const cards: SfCrosspostCard[] = [];
+  const carded = new Set<string>();
+  for (const c of objs(v.cards).slice(0, SF_CROSSPOST_LIMITS.items)) {
+    const mergeKey = str(c.merge_key, 60);
+    if (!mergeKey || !KEY_RE.test(mergeKey)) continue;
+    const itemIds = arr(c.item_ids).filter((id): id is string => typeof id === 'string' && byId.get(id)?.mergeKey === mergeKey && !carded.has(id));
+    if (!itemIds.length) continue;
+    const group = byId.get(itemIds[0]!)!.group;
+    const ids = itemIds.filter((id) => byId.get(id)!.group === group);
+    ids.forEach((id) => carded.add(id));
+    cards.push({ mergeKey, group, title: line(c.title) ?? byId.get(ids[0]!)!.title, summary: line(c.summary), itemIds: ids });
+  }
+  for (const it of items) {
+    if (carded.has(it.id)) continue;
+    const card = cards.find((c) => c.mergeKey === it.mergeKey && c.group === it.group);
+    if (card) card.itemIds.push(it.id);
+    else cards.push({ mergeKey: it.mergeKey, group: it.group, title: it.title, summary: null, itemIds: [it.id] });
+    carded.add(it.id);
+  }
+  const counts = { bot: 0, owner: 0, decision: 0, total: items.length };
+  for (const it of items) counts[it.group]++;
+  return { updatedAt: toIso(v.updated_at), counts, items, cards, error: null };
+}
+
+/* ───────── factory_blockers (golf-shorts scripts/factory_blockers.py, docs/FACTORY_BLOCKERS.md) ───────── */
+
+export const SF_FACTORY_SCHEMA = 'factory_blockers/1';
+export const SF_FACTORY_LIMITS = { items: 60, options: 8, blockedBy: 8, changes: 5, refs: 6 } as const;
+/** Item ids as the script makes them (`mystery-test-package`, `paid-gen`). Anything else is dropped (and so never reaches the ctl route). */
+export const FACTORY_ID_RE = /^[a-z0-9][a-z0-9_.-]{0,79}$/i;
+export const SF_FACTORY_MSG = {
+  unavailable: '막힌 작업을 불러오지 못했어요 · 다음 갱신 때 다시 시도해요',
+  schema: '막힌 작업 목록 형식이 달라 보여 줄 수 없어요',
+} as const;
+
+const choiceOf = (o: unknown): string | null => (typeof o === 'string' && o.trim() ? scrub(o.trim(), 40) : null);
+const uniq = (xs: (string | null)[], max: number): string[] => [...new Set(xs.filter((x): x is string => x !== null))].slice(0, max);
+
+/** Internal names the generator writes into its prose → what the owner calls them; any other snake_case name is dropped. */
+const FACTORY_TERMS_KO: Record<string, string> = { trend_refs: '참고 트렌드', factory_blockers: '막힌 작업', views_plan: '조회수 개선 계획', crosspost_todo: '크로스포스팅 할 일', status_json: '상태 기록' };
+export function plainKo(s: string): string {
+  return s.replace(/status\.json/gi, '상태 기록')
+    .replace(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/gi, (w) => FACTORY_TERMS_KO[w.toLowerCase()] ?? '')
+    .replace(/\s*([·,])\s*(?=[·,;]|$)/g, '').replace(/(^|\s)[·,]\s*/g, '$1').replace(/\s{2,}/g, ' ').trim();
+}
+const plainLine = (v: unknown): string | null => { const l = line(v); const p = l === null ? '' : plainKo(l); return p || null; };
+
+function factoryItem(x: Record<string, unknown>, group: SfCrosspostGroup): SfFactoryItem | null {
+  const id = str(x.id, 81);
+  if (!id || !FACTORY_ID_RE.test(id)) return null;
+  if (x.group !== undefined && x.group !== group) return null; // filed under the wrong bucket: not trusted
+  if (x.done === true) return null;
+  const mergeKey = str(x.merge_key, 80) ?? id;
+  if (!FACTORY_ID_RE.test(mergeKey)) return null;
+  const title = plainLine(x.title);
+  if (!title) return null;
+  const allowed: SfCrosspostOp = SF_CROSSPOST_OP_OF[group];
+  const acts = objs(x.actions);
+  const ops = acts.some((a) => a.id === allowed) ? [allowed] : [];
+  // The script checks `--choice` against `options`; `choices` and the buttons' own choice only stand in when options is absent.
+  const options = group !== 'decision' ? null
+    : [arr(x.options), arr(x.choices), acts.filter((a) => a.id === 'decide').map((a) => a.choice)].map((l) => uniq(l.map(choiceOf), SF_FACTORY_LIMITS.options)).find((l) => l.length) ?? [];
+  const until = typeof x.blocked_until === 'string' ? x.blocked_until.trim() : '';
+  const attempts = count(x.attempts);
+  const waiting = count(x.waiting_count);
+  return {
+    id, group, mergeKey, title,
+    why: plainLine(x.why),
+    nextStep: plainLine(x.next_step),
+    since: toIso(x.since),
+    scope: plainLine(x.scope),
+    blockedBy: uniq(arr(x.blocked_by).map((b) => (typeof b === 'string' && FACTORY_ID_RE.test(b) ? b : null)), SF_FACTORY_LIMITS.blockedBy),
+    // A time is a lock the script keeps itself; a Korean condition is shown as what the item waits for.
+    waitFor: until && !Number.isFinite(Date.parse(until)) && HANGUL_RE.test(until) ? scrub(redact(until), 60) : null,
+    attempts: attempts === null ? 0 : Math.min(attempts, SF_CROSSPOST_LIMITS.attempts),
+    lastError: crosspostErrorKo(x.last_error),
+    ops,
+    options,
+    choice: group === 'decision' ? choiceOf(x.choice) : null,
+    decidedAt: group === 'decision' ? toIso(x.decided_at) : null,
+    deferred: group === 'decision' && x.deferred === true,
+    targetKey: x.target_key === 'crosspost_todo' ? 'crosspost_todo' : null,
+    reviewReady: typeof x.review_ready === 'boolean' ? x.review_ready : null,
+    waitingCount: waiting,
+  };
+}
+
+const viewsInt = (v: unknown): number | null => { const n = num(v); return n !== null && n >= 0 && Number.isSafeInteger(n) ? n : null; };
+/** factory_blockers.views_plan: the headline, the collected numbers (null = 미수집, never 0) and the top five changes. */
+export function parseViewsPlan(v: unknown): SfViewsPlan | null {
+  if (!isObj(v)) return null;
+  const changes: SfViewsPlanChange[] = [];
+  for (const c of objs(v.changes)) {
+    const id = str(c.id, 80); const title = plainLine(c.title);
+    if (!id || !FACTORY_ID_RE.test(id) || !title || !(SF_VIEWS_PLAN_STATES as readonly unknown[]).includes(c.status) || changes.some((x) => x.id === id)) continue;
+    changes.push({ id, title, status: c.status as SfViewsPlanState, why: plainLine(c.why) });
+    if (changes.length >= SF_FACTORY_LIMITS.changes) break;
+  }
+  const top = isObj(v.top_video) ? v.top_video : null;
+  const topTitle = top ? plainLine(top.title) : null;
+  return {
+    headline: plainLine(v.headline),
+    collectedAt: toIso(v.collected_at),
+    videos: viewsInt(v.videos), totalViews: viewsInt(v.total_views), maxViews: viewsInt(v.max_views),
+    topVideo: top && topTitle ? { channel: line(top.channel), title: topTitle, views: viewsInt(top.views) } : null,
+    changes,
+    limitations: plainLine(v.limitations),
+  };
+}
+
+/**
+ * status.json `factory_blockers`. null = not an object. Another schema, an `error` from the generator, or `counts: null` comes back
+ * with no items and a plain Korean reason (counts stay null — a failure is never 0건). Counts are recomputed from the kept items;
+ * cards keep only known ids and an item no card names gets its own card.
+ */
+export function parseFactoryBlockers(v: unknown): SfFactoryBlockers | null {
+  if (!isObj(v)) return null;
+  const updatedAt = toIso(v.updated_at);
+  if (v.schema !== SF_FACTORY_SCHEMA) return { updatedAt, counts: null, items: [], cards: [], viewsPlan: null, error: SF_FACTORY_MSG.schema };
+  const viewsPlan = parseViewsPlan(v.views_plan);
+  if ((v.error !== undefined && v.error !== null && v.error !== false) || !isObj(v.counts)) return { updatedAt, counts: null, items: [], cards: [], viewsPlan, error: SF_FACTORY_MSG.unavailable };
+  const items: SfFactoryItem[] = [];
+  const seen = new Set<string>();
+  for (const g of SF_CROSSPOST_GROUPS) {
+    for (const x of objs(v[g]).slice(0, SF_FACTORY_LIMITS.items)) {
+      const it = factoryItem(x, g);
+      if (!it || seen.has(it.id)) continue;
+      seen.add(it.id); items.push(it);
+    }
+  }
+  const byId = new Map(items.map((it) => [it.id, it]));
+  const cards: SfFactoryCard[] = [];
+  const carded = new Set<string>();
+  for (const c of objs(v.cards).slice(0, SF_FACTORY_LIMITS.items)) {
+    const mergeKey = str(c.merge_key, 80);
+    if (!mergeKey || !FACTORY_ID_RE.test(mergeKey)) continue;
+    const itemIds = arr(c.item_ids).filter((id): id is string => typeof id === 'string' && byId.get(id)?.mergeKey === mergeKey && !carded.has(id));
+    if (!itemIds.length) continue;
+    const group = byId.get(itemIds[0]!)!.group;
+    const ids = itemIds.filter((id) => byId.get(id)!.group === group);
+    ids.forEach((id) => carded.add(id));
+    cards.push({ mergeKey, group, title: line(c.title) ?? byId.get(ids[0]!)!.title, summary: line(c.summary), itemIds: ids });
+  }
+  for (const it of items) {
+    if (carded.has(it.id)) continue;
+    const card = cards.find((c) => c.mergeKey === it.mergeKey && c.group === it.group);
+    if (card) card.itemIds.push(it.id);
+    else cards.push({ mergeKey: it.mergeKey, group: it.group, title: it.title, summary: it.why, itemIds: [it.id] });
+    carded.add(it.id);
+  }
+  const counts = { bot: 0, owner: 0, decision: 0, total: items.length };
+  for (const it of items) counts[it.group]++;
+  return { updatedAt, counts, items, cards, viewsPlan, error: null };
+}
+
+/** trend_refs error codes → plain Korean (the code itself is never shown). */
+export function trendErrorKo(code: unknown): string {
+  const c = typeof code === 'string' ? code : '';
+  if (/ytdlp|yt-dlp|fetch|network|http/i.test(c)) return '공개 영상 정보를 가져오지 못했어요';
+  if (/stale|expired|old/i.test(c)) return '자료가 7일을 넘어 쓰지 않아요';
+  if (/missing|no_cache|absent|not_found/i.test(c)) return '아직 수집한 자료가 없어요';
+  if (/corrupt|invalid|malformed|parse|broken/i.test(c)) return '저장된 자료가 깨져 쓰지 않아요';
+  if (/partial|topic/i.test(c)) return '일부 주제 수집이 실패해 이번엔 비워 뒀어요';
+  return '다음 수집 때 다시 시도해요';
+}
+
+/** status.json `trend_refs`: reference-only public metadata. An error (or a per-topic error) is a failed collection, never "0개". */
+export function parseTrendRefs(v: unknown): SfTrendRefs | null {
+  if (!isObj(v)) return null;
+  const generatedAt = toIso(v.generated_at);
+  const errs = objs(v.errors);
+  const failed = (v.error !== undefined && v.error !== null && v.error !== false && v.error !== '') || errs.length > 0;
+  if (failed) return { generatedAt, error: trendErrorKo(typeof v.error === 'string' ? v.error : errs[0]?.code), refs: [], withheld: 0 };
+  const refs: SfTrendRef[] = [];
+  let withheld = 0;
+  for (const r of objs(v.refs)) {
+    if (r.topic_eligible === false) { withheld++; continue; }
+    const id = str(r.id, 40); const title = line(r.title);
+    if (!id || !/^[A-Za-z0-9_-]{6,40}$/.test(id) || !title || refs.some((x) => x.id === id)) continue;
+    if (refs.length < SF_FACTORY_LIMITS.refs) refs.push({ id, title, views: viewsInt(r.views), channel: line(r.channel_title), publishedAt: toIso(r.published_at), topic: line(r.topic) });
+  }
+  return { generatedAt, error: null, refs, withheld };
 }
 
 /* ───────── distribution: status.json `distribution` (golf-shorts scripts/dist.py) ───────── */
@@ -457,8 +733,10 @@ export function buildShortsView(input: { status: string | null; channels: string
     else if (r.status === 'running') { const ms = validMs(r.lastRunAt); if (ms !== null && nowMs - ms > SF_STALE_MS.running) alerts.push({ level: 'warn', text: `${r.name} 실행 중 표시가 6시간 넘게 그대로`, at: r.lastRunAt ?? undefined }); }
   }
   const blockers = st.raw?.blockers ?? [];
+  const todo = st.raw?.crosspostTodo;
   const mine = blockers.filter((b) => b.owner === 'user');
-  if (mine.length) alerts.push({ level: 'info', text: `사람 손이 필요한 막힘 ${mine.length}건`, hint: mine[0]?.text });
+  if (todo && !todo.error) { if (todo.counts.owner + todo.counts.decision) alerts.push({ level: 'info', text: `오너가 할 일 ${todo.counts.owner}건 · 결정 대기 ${todo.counts.decision}건`, hint: todo.cards.find((c) => c.group === 'owner')?.title }); }
+  else if (mine.length) alerts.push({ level: 'info', text: `사람 손이 필요한 막힘 ${mine.length}건`, hint: mine[0]?.text });
   if (pipeline.gateFailures === null) { if (st.raw && st.file.state !== 'placeholder') alerts.push({ level: 'warn', text: '게이트 실패 미보고', hint: 'status.json 에 gate_failures 배열이 없다' }); }
   else if (pipeline.gateFailures.length) alerts.push({ level: 'warn', text: `게이트 실패 ${pipeline.gateFailures.length}건`, hint: pipeline.gateFailures[0] });
   for (const c of channels.filter((c) => c.collection.error).slice(0, SF_LIMITS.channelAlerts)) alerts.push({ level: 'warn', text: `${c.name} 수집 실패 · 이전 값 유지`, at: c.collection.lastAttemptAt ?? undefined, hint: c.collection.error ?? undefined });
@@ -511,7 +789,7 @@ export function buildShortsView(input: { status: string | null; channels: string
   return {
     state, headline, decision, kpis, alerts: sorted,
     files: { status: st.file, channels: ch.file, history: { name: 'history.jsonl', state: input.history === null ? 'missing' : 'fresh', at: hist.rows.at(-1)?.at ?? null, note: input.history === null ? '파일 없음' : null, rows: hist.rows.length, skipped: hist.skipped } },
-    plannedTotal, liveCount, channels, calendar, pipeline, notes: st.raw?.notes ?? [], unmappedReference, ledger, distribution: withYoutubeViews(st.raw?.distribution ?? null, channels), routines, longform: st.raw?.longform ?? null, blockers, generatedAt: new Date(nowMs).toISOString(),
+    plannedTotal, liveCount, channels, calendar, pipeline, notes: st.raw?.notes ?? [], unmappedReference, ledger, distribution: withYoutubeViews(st.raw?.distribution ?? null, channels), routines, longform: st.raw?.longform ?? null, blockers, ...(todo !== undefined ? { crosspostTodo: todo } : {}), ...(st.raw?.factoryBlockers !== undefined ? { factoryBlockers: st.raw.factoryBlockers } : {}), ...(st.raw?.trendRefs !== undefined ? { trendRefs: st.raw.trendRefs } : {}), generatedAt: new Date(nowMs).toISOString(),
   };
 }
 
