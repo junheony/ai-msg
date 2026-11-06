@@ -10,6 +10,8 @@ export const HUB_CACHE_MS = 15_000;
 export const HUB_TIMEOUTS = {
   /** Everything here runs behind the hub's cached answer, so a generous budget costs the page nothing; 3 s read 시간 초과 on healthy services whenever the box was busy. */
   default: 8_000, ops: 12_000, ssh: 8_000, psql: 8_000, py: 8_000,
+  /** 야핑봇 /api/hub_summary is a 20 s cached read on the bot; a short budget keeps a missing endpoint from holding the tab. */
+  yappingSummary: 4_000,
   /** The NEXUS engine (:8080) is a busy arbitrage process: a plain GET takes 0.4–2.4 s on a quiet box and more while it scans, so 3 s read 시간 초과 on every other pass; under a loaded box a first answer has taken 5 s+. The probe runs behind the hub's answer (slowCache + firstWait), so a long budget costs the page nothing. */
   nexus: 15_000,
   /** How long a first hub answer waits for a slow source before saying 불러오는 중 (the load goes on behind). */
@@ -84,6 +86,7 @@ export const HUB_URLS = {
   yappingMetrics: 'http://127.0.0.1:8095/api/metrics',
   yappingRising: 'http://127.0.0.1:8095/api/rising?limit=30',
   yappingDaily: 'http://127.0.0.1:8095/api/metrics/daily?days=30',
+  yappingHubSummary: 'http://127.0.0.1:8095/api/hub_summary',
 } as const;
 
 /** Any field named like this is dropped from every mode, whatever a source sends. */

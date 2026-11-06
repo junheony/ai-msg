@@ -141,6 +141,60 @@ export interface HubMode {
   rising?: YappingRising;
   /** 야핑봇 only: KST calendar-day metrics, independently cached for 60 seconds. */
   daily?: YappingDaily;
+  /** 야핑봇 only: the bot's one-call /api/hub_summary, parsed per section (absent from an older server). */
+  summary?: YappingSummary;
+}
+
+/** One hub_summary section: parsed data, or why it is missing (never a made-up zero). */
+export type YappingPart<T> = { ok: true; data: T } | { ok: false; reason: string };
+export interface YappingTopPost {
+  /** Public x.com/cblabx permalink; null when the id is not a plain number. */
+  url: string | null;
+  text: string;
+  impressions: number | null;
+  likes: number | null;
+}
+export interface YappingReplies {
+  doneToday: number | null; dailyCap: number | null;
+  /** Whether the bot may reply right now. */
+  gateOpen: boolean | null;
+  withViews: number | null; avgImpressions: number | null; maxImpressions: number | null;
+  top: YappingTopPost[];
+}
+export interface YappingBreakingPick { topic: string; score: number | null; authors: number | null; official: boolean; verified: boolean; url: string | null }
+export interface YappingQtSlot { at: string; state: 'done' | 'dropped' | 'pending' | 'other'; lane: 'breaking' | 'report' | null }
+export interface YappingPosts {
+  breaking: { enabled: boolean | null; today: number | null; cap: number | null; lastAt: string | null; picks: YappingBreakingPick[]; covered: number | null } | null;
+  qt: { enabled: boolean | null; slots: YappingQtSlot[]; done: number; dropped: number; pending: number; postedToday: number | null; due: boolean | null; nextAt: string | null } | null;
+  originalsToday: number | null;
+  top: YappingTopPost[];
+}
+export type YappingActionKey = 'follow' | 'unfollow' | 'like' | 'repost' | 'post';
+export interface YappingActions {
+  counts: { key: YappingActionKey; today: number | null; cap: number | null }[];
+  inWindow: boolean | null; enabled: boolean | null;
+}
+export interface YappingSourcing {
+  lastBatch: { candidates: number | null; eligible: number | null; newCards: number | null; posts: number | null; breakingPicked: number | null; at: string | null } | null;
+  reportsPending: number | null; reportsTotal: number | null;
+}
+export interface YappingJob { name: string; at: string | null; ok: boolean | null; summary: string }
+export interface YappingHealth {
+  lastPostAt: string | null; lastReplyAt: string | null;
+  /** Writing engine reachable. */
+  llm: boolean | null;
+  beacon: { at: string | null; auto: boolean | null } | null;
+  jobs: YappingJob[];
+}
+export interface YappingSummary {
+  generatedAt: string | null;
+  /** Whole endpoint unavailable (HTTP 404 before the bot reload, network, parse); sections then all carry the same reason. */
+  reason: string | null;
+  replies: YappingPart<YappingReplies>;
+  posts: YappingPart<YappingPosts>;
+  actions: YappingPart<YappingActions>;
+  sourcing: YappingPart<YappingSourcing>;
+  health: YappingPart<YappingHealth>;
 }
 
 export interface YappingDailyRow {
