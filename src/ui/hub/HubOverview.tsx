@@ -197,6 +197,30 @@ function Badges({ items }: { items: HubAchievement[] }) {
   );
 }
 
+/**
+ * The 자개 inlay (BRIEF20, DESIGN_DIRECTION.md §5): every mode as one tile set into a lacquer tray, in rail order. A healthy
+ * tile is nacre, 주의 an amber glaze, 장애 cinnabar, an idle one bare lacquer. Each tile opens its mode.
+ */
+function Inlay({ modes, onOpenMode }: { modes: HubMode[]; onOpenMode: (m: HubModeKey) => void }) {
+  return (
+    <nav className="ov-inlay" aria-label="모드 한눈에">
+      {modes.map((m) => {
+        // one short figure, never a second copy of the state word
+        const label = m.stateLabel || STATE_LABEL[m.state];
+        const k = kpisOf(m).find((x) => { const v = plain(x.value) || x.value; return v.length <= 7 && v !== label && v !== STATE_LABEL[m.state]; });
+        const fig = k ? (plain(k.value) || k.value) : null;
+        return (
+          <button key={m.id} type="button" className={`ov-tile ${stateClass(m.state)}`} data-mode={m.id} onClick={() => onOpenMode(m.id)} aria-label={`${m.name} ${label}, 열기`}>
+            <span className="ov-tile-n">{m.name}</span>
+            <span className="ov-tile-s">{label}</span>
+            {fig && <span className="ov-tile-f" title={k ? `${plain(k.label) || k.label} ${fig}` : undefined}>{fig}{k?.unit ? <small>{k.unit}</small> : null}</span>}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
 const KST = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 
 /** The 개요's one sentence: what matters most right now, said the way the owner would say it. */
@@ -249,6 +273,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
             <p className="ov-counts">모드 {modes.length}개 중 {counts}</p>
             {todos.length === 0 && <p className="ov-calm">지금 결정할 것 없음</p>}
           </div>
+          <Inlay modes={modes} onOpenMode={onOpenMode} />
           <div className="ov-band">
             {ctl && (
               <button type="button" className={`ov-cell ov-cell-btn${pending ? ' warn' : ''}`} onClick={toInbox}>
@@ -257,11 +282,6 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
                 <span className="ov-cell-s">{pending ? '승인함에서 결정' : '기다리는 승인 없음'}</span>
               </button>
             )}
-            <div className="ov-cell ov-fleet">
-              <span className="ov-cell-l">모드</span>
-              <span className="ov-cell-v"><b>{n.ok}</b>/{modes.length} 정상</span>
-              <span className="ov-dots" aria-hidden="true">{modes.map((m) => <i key={m.id} className={stateClass(m.state)} title={`${m.name} ${STATE_LABEL[m.state]}`} />)}</span>
-            </div>
             <div className="ov-cell">
               <span className="ov-cell-l">자료</span>
               <span className="ov-cell-v"><b>{sourcesOk}</b>/{sources}</span>

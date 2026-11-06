@@ -1485,3 +1485,61 @@ The responsive sweep had two findings:
 - Optional references not opened: footer.design, supahero, 3dicons, glass, Mobbin, Godly and 21st.dev.
 
 STATUS: DONE
+
+## BRIEF20: lacquer and nacre (칠과 자개), a material and composition change on every tab
+
+### Skill load evidence and order
+- I loaded the `frontend-design` skill through the Skill tool at the start of the session. The file named in the brief, `~/.claude-c/skills/frontend-design/SKILL.md`, and the copy the tool loaded, `~/.claude-b/skills/frontend-design/SKILL.md`, have the same sha256: `d91970639e9f5c37682ac7ab60094d35f1c7c1f38d731bd56396563aee10c1d3`.
+- I followed its procedure in order:
+  1. Named the subject.
+  2. Wrote the token plan: colour, type, layout and principles.
+  3. Compared ASCII wireframes A/B/C.
+  4. Reviewed the plan against the "AI default" list and revised it. The revisions are in the second-pass section of DESIGN_DIRECTION.md.
+  5. Rendered specimens (`shots-polish/brief20/direction/specimen-v1.png`, `specimen-v2.png`).
+  6. Implemented.
+  7. Critiqued from screenshots and fixed what I found.
+- Order: DESIGN_DIRECTION.md, the specimens and the before shots went in as their own commit, `7e9d42b` ("written before any product code"). No product code had been changed when that commit was made. All product code is in the BRIEF20 commit that follows it.
+
+### What changed visibly (not paint-only)
+- **Frame and sheet on every tab.** The top bar and the rail now sit on a lacquer frame (`#140e0c`, and `#1e1613` in light). The content is one inset sheet with a 24px radius and a cast shadow. This is the same in dark and light: in light, the frame stays lacquer and only the sheet becomes paper. Every tab, from the terminal to 리서치, sits in the same case, which is the shared product language.
+- **Depth model, three levels.** Frame, then sheet, then raised panel. KPI strips, the 먼저 볼 것 queue, cards and panels are raised panels with no border lines. Radii follow the hierarchy: sheet 24, panel 16, row 8, chips full.
+- **Typography.** I added Hahmlet Variable, a Korean serif, as the voice face. It sets page titles, the opening sentence, section titles and KPI figures. Pretendard stays the working face for body text and controls. The 개요 sentence is clamp(36–68px) at weight 560. Barlow, the old hub number face, is gone.
+- **Colour.** Status uses nacre `#a8d2ee` for 정상, amber `#f0b04a` for 주의 and cinnabar `#ff7a5c` for 장애. There is no green and no purple anywhere, and no brand colour. The primary button is nacre with lacquer ink.
+- **The one bold place: the 자개 inlay on the 개요.** The nine modes are inlaid in a lacquer tray, each tile showing its name, state and one figure. Healthy tiles carry the nacre sheen. Each tile opens its mode. The only motion is a single nacre sweep on page load, which is disabled under reduced-motion.
+- **개요 structure.** The old "모드 n/9 + dots" cell moved into the inlay. The figure band below is now plain type separated by hairlines (결정 대기, 자료, 계정 한도, Streak), not a box.
+- **Mode pages.** `.ph` is sticky and blurred. The lead sentence is set in Hahmlet at clamp(26–40px). Spacing is 48px. KPI figures scale to their cell (`cqi`) and never split mid-number.
+
+### Kept
+- The BRIEF17 추천 다음 작업 behaviour is unchanged: 승인 필요 and 바로 진행, 근거, 진행·보류 and the 직접 입력 fold. The hub stays read-only, with no trading control buttons, and bots stay PAPER ONLY. No product logic changed. The only TSX change is the 개요 layout (`Inlay`).
+
+### Files
+- `DESIGN_DIRECTION.md` and `shots-polish/brief20/direction/*`, in commit 7e9d42b.
+- `src/ui/hub/lacquer.css` (new): the frame, sheet, depth, type and inlay layer, imported last.
+- Tokens: `src/ui/styles.css` (dark, light and prefers-light) and `src/ui/hub/hub-themes.css` (glass).
+- `src/ui/main.tsx`: imports Hahmlet and lacquer.css.
+- `src/ui/hub/HubOverview.tsx`: adds `Inlay` and reorganises the band.
+- `src/ui/prefs.ts`, `index.html` and `game-studio.html`: the theme-color now follows the frame.
+- `src/ui/themeColor.test.ts`: updated to the new intent. The status bar matches `--frame`, which is now the top-bar colour in both themes.
+- `scripts/qa/brief20-capture.mjs`.
+
+### Shots (`shots-polish/brief20/`)
+- `before/` and `after/`: 12 tabs × dark/light × 1440/390.
+- `before-fold/` and `after-fold/`: 개요, NEXUS, OPS and 터미널 at the Fold7 cover (412) and inner (884) widths.
+- `compare/`: 56 side-by-side images, before on the left and after on the right.
+- Capture checks for all 72 after shots: 0 console errors, 0 horizontal scroll, 0 green elements and 0 POST requests (the capture is GET-only).
+
+### Checks
+- `npx vitest run --maxWorkers=3`: 383 files and 4887 tests passed.
+- `npm run typecheck`: passed.
+- `npm run build`: passed.
+- `npm run build:server`: passed.
+- `node scripts/contrast-check.mjs`: all pairs pass.
+
+### Not done or limits
+- Not checked on real devices. Phone and Fold were checked as emulated widths only.
+- The previews ran on ports 9396 and 9397, and both have been stopped. Ports 9310, 9320 and 9377 were not touched.
+- Nothing was merged, deployed, restarted or pushed. The untracked BRIEF*.md files are not in the commit.
+- Developer strings that come from the data, such as some OPS item names, were not changed in this pass.
+- At 884px the inlay wraps as 6+3.
+
+STATUS: DONE

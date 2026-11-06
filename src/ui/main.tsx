@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 // BRIEF18: the product face, split by glyph range so a page downloads only the Hangul it shows.
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
+import '@fontsource-variable/hahmlet/wght.css';
 import './styles.css';
 import './hub/hub-sections.css';
 import './hub/hub-themes.css';
@@ -15,6 +16,7 @@ import './terminal.css';
 import './hub/hub-brand.css';
 import './hub/hub-nav.css';
 import './hub/overview.css';
+import './hub/lacquer.css';
 import { applyPrefs, loadPrefs } from './prefs';
 import { pinShell, relaxViewport, watchShell } from './shellFit';
 import { watchShortScreen } from './shortScreen';

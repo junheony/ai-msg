@@ -6,7 +6,9 @@ import { DEFAULT_PREFS, THEME_COLOR, applyPrefs, applyThemeColor } from './prefs
 
 const html = readFileSync(join(__dirname, 'index.html'), 'utf8');
 const css = readFileSync(join(__dirname, 'styles.css'), 'utf8');
-const sidebarToken = (block: RegExp) => css.match(block)?.[1]?.match(/--sidebar:\s*(#[0-9a-f]{6})/i)?.[1]?.toLowerCase();
+const lacquer = readFileSync(join(__dirname, 'hub', 'lacquer.css'), 'utf8');
+// BRIEF20: the top bar sits on the lacquer frame in both themes, so the status bar takes --frame
+const frameToken = (block: RegExp) => lacquer.match(block)?.[1]?.match(/--frame:\s*(#[0-9a-f]{6})/i)?.[1]?.toLowerCase();
 
 const metas = () => Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
 const content = (scheme: 'dark' | 'light') => metas().find((m) => (m.getAttribute('media') ?? '').includes(scheme))!.getAttribute('content');
@@ -14,15 +16,16 @@ const content = (scheme: 'dark' | 'light') => metas().find((m) => (m.getAttribut
 describe('status-bar colour (PWA top inset)', () => {
   afterEach(() => { document.head.innerHTML = ''; document.documentElement.removeAttribute('data-theme'); });
 
-  it('index.html ships one theme-color per scheme, each the top bar colour (--sidebar) of that theme', () => {
-    expect(html).toMatch(/<meta name="theme-color" content="#111215" media="\(prefers-color-scheme: dark\)"/);
-    expect(html).toMatch(/<meta name="theme-color" content="#fbfbfd" media="\(prefers-color-scheme: light\)"/);
-    expect(sidebarToken(/:root\s*\{([^}]*)\}/)).toBe(THEME_COLOR.dark);
-    expect(sidebarToken(/:root\[data-theme="light"\]\s*\{([^}]*)\}/)).toBe(THEME_COLOR.light);
+  it('index.html ships one theme-color per scheme, each the top bar colour (--frame) of that theme', () => {
+    expect(html).toMatch(/<meta name="theme-color" content="#140e0c" media="\(prefers-color-scheme: dark\)"/);
+    expect(html).toMatch(/<meta name="theme-color" content="#1e1613" media="\(prefers-color-scheme: light\)"/);
+    expect(frameToken(/:root\s*\{([^}]*)\}/)).toBe(THEME_COLOR.dark);
+    expect(frameToken(/:root\[data-theme="light"\]\s*\{([^}]*)\}/)).toBe(THEME_COLOR.light);
   });
 
   it('the safe-area top strip is painted the top bar colour', () => {
-    expect(css).toMatch(/\.app::before\s*\{[^}]*height:\s*env\(safe-area-inset-top[^}]*background:\s*var\(--sidebar\)/);
+    expect(css).toMatch(/\.app::before\s*\{[^}]*height:\s*env\(safe-area-inset-top/);
+    expect(lacquer).toMatch(/\.app::before\s*\{\s*background:\s*var\(--frame\)/);
   });
 
   it('a forced theme points both metas at its colour; system restores each scheme', () => {
