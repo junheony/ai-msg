@@ -1,8 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { HubOverview } from './HubOverview';
-import { HubPage } from './HubPage';
-import { ResearchPage } from './research/ResearchPanel';
 import { LabEmbed } from './lab/LabEmbed';
+import { lazyNamed } from '../lazyNamed';
 import type { HubModeKey } from './modes';
 import type { HubFeed } from './useHubStatus';
 import { liveCtlApi, type CtlApi } from './controls/api';
@@ -12,6 +11,11 @@ import { RunsDrawer } from './controls/Runs';
 import { useControls } from './controls/useControls';
 import './controls/controls.css';
 import { useTableLabels } from './tableCards';
+
+// BRIEF21: a mode page (every mode's homes, charts and tables) and 리서치 load when first opened, so the 개요 — the
+// first screen — waits only on its own code.
+const HubPage = lazyNamed(() => import('./HubPage').then((m) => m.HubPage));
+const ResearchPage = lazyNamed(() => import('./research/ResearchPanel').then((m) => m.ResearchPage));
 
 /**
  * The hub's main area (the rail lives in the shell): the 개요 or one mode's page on the common template. Memoized: App

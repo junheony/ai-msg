@@ -1,0 +1,275 @@
+import { alertKey, LIMIT_TICK } from '../../shared/hub-game';
+import type { HubGame, HubMode } from '../../shared/hub-types';
+import { HUB_MODES } from './modes';
+import { isTechnical, plain } from './plain';
+import type { ApprovalItem, ControlsState, RunItem } from './controls/types';
+
+/**
+ * BRIEF21: the 개요 as three answers, derived from feeds the hub already reads — nothing estimated, nothing invented.
+ *
+ *  1. 한 일: what the agents finished since the owner last looked (worker runs from `~/jobs`, their STATUS line and the
+ *     brief's title), tagged 배움 (looked into something) · 보완 (changed something) · 검증 (checked something), plus the
+ *     problems that cleared in that window (health history). The tag is read off the run's own title/STATUS words.
+ *  2. 새는 곳: where time is being lost now, worst and longest-standing first — open 주의 with how long each has stood
+ *     (health history's first sighting), runs that stopped blocked, every engine at its limit, an account near its weekly
+ *     cap, and an alert that keeps flapping.
+ *  3. 정할 일: the approvals only the owner can give, at most three, oldest first.
+ *
+ * An empty answer says so ("아직 없음"); a feed the server does not send (older server, no controls) is `null`, not zero.
+ */
+
+export const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+/** A run that stopped blocked longer ago than this is history, not a leak. */
+const BLOCKED_FRESH_MS = 3 * DAY_MS;
+/** How many flaps in the kept week make the repeat itself a leak. */
+export const FLAP_LEAK = 3;
+export const DECIDE_MAX = 3;
+export const LEAK_SHOWN = 4;
+
+export const modeLabel = (m: string | null | undefined): string => HUB_MODES.find((d) => d.id === m)?.label ?? '기타';
+
+/* ───────── 지난번: when the owner last looked ───────── */
+
+export const SEEN_KEY = 'deck.hub.seen';
+/** Two opens closer than this are one visit (a refresh is not "last time"). */
+export const VISIT_GAP_MS = 30 * 60_000;
+
+interface Seen { prev: number | null; last: number }
+
+/**
+ * The start of "지난번 이후": the visit before this one, at most a week back; a first visit reads the last 24 hours.
+ * `mark` records this visit (once per 30-minute visit), so a refresh keeps the same window.
+ */
+export function sinceOf(seen: Seen | null, now: number): { since: number; first: boolean } {
+  const prev = seen ? (now - seen.last > VISIT_GAP_MS ? seen.last : seen.prev) : null;
+  if (prev === null || !Number.isFinite(prev) || prev > now) return { since: now - DAY_MS, first: true };
+  return { since: Math.max(prev, now - 7 * DAY_MS), first: false };
+}
+export function markSeen(seen: Seen | null, now: number): Seen {
+  if (!seen) return { prev: null, last: now };
+  return now - seen.last > VISIT_GAP_MS ? { prev: seen.last, last: now } : seen;
+}
+export function readSeen(): Seen | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(SEEN_KEY) ?? 'null') as Seen | null;
+    return v && typeof v.last === 'number' && (v.prev === null || typeof v.prev === 'number') ? v : null;
+  } catch { return null; }
+}
+export function writeSeen(s: Seen): void { try { localStorage.setItem(SEEN_KEY, JSON.stringify(s)); } catch { /* private mode: every open is a first */ } }
+
+/* ───────── plain words for a collector's line ───────── */
+
+const SLUG = /\b(?=[\w-]*[a-z])[a-z0-9]+(?:[-_][a-z0-9]+)+\b/g;
+const PROPER = /^(?:Gemini|Grok|Claude|Codex|Hermes|NEXUS|QUANT|UPDOWN|OPS|MSG|X|API|PR|Primus|Vercel|YouTube|TikTok)$/;
+const WORDS: [RegExp, string][] = [
+  [/유닛 실패 (\d+) \(전체 (\d+)\)/g, '자동 작업 $2개 중 $1개 실패'],
+  [/유닛/g, '자동 작업'],
+  [/하트비트/g, '마지막 신호'],
+  [/\(\s*(\d+)\s*h\s*\)/g, '($1시간)'],
+  [/>\s*(\d+)\s*h\b/g, '($1시간 넘음)'],
+  [/\b(\d+)\s*h\b/g, '$1시간'],
+  [/\bDOWN\b/g, '멈춤'],
+  [/\bstale\b|오래됨/g, '오래됨'],
+];
+/** A date or clock the duration column already says: "10-15 00:43", "11-06", "08:22". */
+const STAMP = /\b\d{1,2}-\d{1,2}(?:\s+\d{1,2}:\d{2})?\b|\b\d{1,2}:\d{2}\b/g;
+
+/**
+ * One alert line in the owner's words, or null when nothing readable is left. The mode name is dropped (the row shows
+ * it), anything after a "label:" tail (an error dump) goes, internal ids and lowercase English go, and segments left as
+ * a lone word are dropped.
+ */
+export function humanize(text: string, modeName?: string): string | null {
+  let t = text.split(/:\s/)[0]!;
+  t = plain(t);
+  for (const [re, to] of WORDS) t = t.replace(re, to);
+  if (modeName) for (const n of [modeName, modeName.split(/\s*·\s*/)[0]!]) if (n && t.startsWith(`${n} `)) t = t.slice(n.length + 1);
+  const segs = t.split(/\s+[·—]\s+|\s+-\s+/).map((s) => s
+    .replace(/\([^)]*[a-z]{3,}[^)]*\)/g, '')
+    // an id in front of a bare outcome ("v9pp-ex 실패") still says one thing failed
+    .replace(new RegExp(`^${SLUG.source}\\s+(?=(?:실패|정지|멈춤|중단|차단))`), '작업 하나 ')
+    .replace(SLUG, '')
+    .replace(STAMP, '')
+    .split(/\s+/).filter((w) => PROPER.test(w) || !(/^(?=[\w.]*[a-z])[a-z][\w.]*$/i.test(w) || /[\\/]|\.[a-z0-9]{2,4}$/i.test(w))).join(' ')
+    .replace(/^[\s,·:]+|[\s,·:]+$/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\(\s*\)/g, '')
+    .trim());
+  const kept = segs.filter((s) => s.replace(/[^가-힯A-Za-z0-9]/g, '').length > 2 && !isTechnical(s));
+  const out = kept.slice(0, 2).join(' · ').trim();
+  if (!out) return null;
+  return /^오래됨/.test(out) ? `자료가 ${out}` : out;
+}
+
+/* ───────── 1. 한 일 ───────── */
+
+export type Verb = '배움' | '보완' | '검증';
+export interface DoneItem { key: string; verb: Verb; who: string; text: string; at: string; partial: boolean; runId: string }
+export interface Cleared { key: string; who: string; text: string; at: string; tookMs: number }
+export interface Did { done: DoneItem[]; working: { key: string; who: string; text: string }[]; cleared: Cleared[]; tally: Record<Verb, number> }
+
+const LEARN = /점검|조사|분석|원인|리서치|연구|찾기|읽기|파악|정리|비교|탐색|audit|research|investigat|analy/i;
+const CHECK = /검증|테스트|확인|리뷰|검토|QA|감사|verify|validat|test|review/i;
+
+/** A run's tag, from its own words: STATUS VALIDATED or a checking title is 검증, a looking-into title 배움, else 보완. */
+export function verbOf(r: Pick<RunItem, 'title' | 'status'>): Verb {
+  if (/VALIDATED|VERIFIED|PASS/i.test(r.status ?? '') || CHECK.test(r.title)) return '검증';
+  if (LEARN.test(r.title)) return '배움';
+  return '보완';
+}
+
+const endOf = (r: RunItem): number => { const t = Date.parse(r.endedAt ?? r.updatedAt ?? ''); return Number.isFinite(t) ? t : 0; };
+const runText = (r: RunItem): string => {
+  let t = r.title;
+  for (const d of HUB_MODES) t = t.replace(new RegExp(`\\b${d.id}\\b`, 'gi'), d.label);
+  // the row already names the mode: "NEXUS · NEXUS 유닛 실패 원인 조사" reads as a stutter
+  const who = modeLabel(r.mode);
+  if (t.startsWith(`${who} `) && t.length >= who.length + 3) t = t.slice(who.length + 1);
+  return humanize(t) ?? '이름 없는 작업';
+};
+
+export function didOf(runs: RunItem[] | null, game: HubGame | null, since: number, now: number): Did {
+  const done: DoneItem[] = [];
+  const working: Did['working'] = [];
+  for (const r of runs ?? []) {
+    if (r.alive) { working.push({ key: r.id, who: modeLabel(r.mode), text: runText(r) }); continue; }
+    if (r.statusKind !== 'done' && r.statusKind !== 'partial') continue;
+    const t = endOf(r);
+    if (t < since || t > now + 60_000) continue;
+    done.push({ key: r.id, verb: verbOf(r), who: modeLabel(r.mode), text: runText(r), at: new Date(t).toISOString(), partial: r.statusKind === 'partial', runId: r.id });
+  }
+  done.sort((a, b) => b.at.localeCompare(a.at));
+  const cleared = (game?.resolved ?? []).filter((x) => { const t = Date.parse(x.resolvedAt); return t >= since && t <= now + 60_000; })
+    .map((x) => ({ key: `${x.mode}-${x.resolvedAt}-${x.text}`, who: x.modeName, text: humanize(x.text, x.modeName) ?? '알림 하나', at: x.resolvedAt, tookMs: x.tookMs }));
+  const tally: Record<Verb, number> = { 배움: 0, 보완: 0, 검증: 0 };
+  for (const d of done) tally[d.verb]++;
+  return { done, working, cleared, tally };
+}
+
+/* ───────── 2. 새는 곳 ───────── */
+
+export type LeakKind = 'alert' | 'blocked' | 'engines' | 'limit' | 'flap';
+export interface Leak {
+  key: string;
+  kind: LeakKind;
+  tone: 'bad' | 'warn';
+  /** Mode id, when the leak belongs to one. */
+  mode: string | null;
+  who: string;
+  text: string;
+  /** More of the same mode's alerts folded into this row. */
+  more: number;
+  /** Since when it has stood, when the record knows; null = not recorded (shown as such, never guessed). */
+  since: string | null;
+  runId?: string;
+}
+
+const RANK = { bad: 0, warn: 1 } as const;
+
+export function leaksOf(modes: HubMode[], game: HubGame | null, ctl: ControlsState | null, runs: RunItem[] | null, now: number): Leak[] {
+  const out: Leak[] = [];
+  const opened = new Map((game?.open ?? []).map((a) => [alertKey(a.mode, a.text), a.since]));
+  for (const m of modes) {
+    const alerts = m.alerts.filter((a) => a.level === 'bad' || a.level === 'warn');
+    if (alerts.length === 0) continue;
+    const items = alerts.map((a) => ({ a, since: opened.get(alertKey(m.id, a.text)) ?? null }))
+      .sort((x, y) => RANK[x.a.level as 'bad' | 'warn'] - RANK[y.a.level as 'bad' | 'warn'] || (x.since ?? '￿').localeCompare(y.since ?? '￿'));
+    const top = items[0]!;
+    out.push({
+      key: `alert:${m.id}`, kind: 'alert', tone: top.a.level === 'bad' || m.state === 'down' ? 'bad' : 'warn', mode: m.id, who: m.name,
+      text: humanize(top.a.text, m.name) ?? '확인이 필요한 알림', more: items.length - 1, since: top.since,
+    });
+  }
+  const rs = runs ?? [];
+  for (const r of rs) {
+    if (r.alive || r.statusKind !== 'blocked') continue;
+    const t = endOf(r);
+    if (now - t > BLOCKED_FRESH_MS) continue;
+    if (rs.some((x) => x !== r && x.title === r.title && x.mode === r.mode && (x.alive || endOf(x) > t))) continue;
+    out.push({
+      key: `blocked:${r.id}`, kind: 'blocked', tone: 'warn', mode: r.mode, who: modeLabel(r.mode),
+      text: `${runText(r)} — ${r.limitHit || /limit|한도/i.test(r.status ?? '') ? '한도에 걸려 멈춤' : '막혀서 멈춤'}`, more: 0, since: new Date(t).toISOString(), runId: r.id,
+    });
+  }
+  if (ctl && ctl.engines.length > 0 && ctl.engines.every((e) => !e.available)) {
+    const back = ctl.engines.map((e) => e.limitedUntil).filter((x): x is string => !!x).sort()[0] ?? null;
+    out.push({ key: 'engines', kind: 'engines', tone: 'bad', mode: null, who: '작업 계정', text: `모든 계정이 한도에 걸려 새 작업을 못 맡겨요${back ? '' : ' · 풀리는 시각 모름'}`, more: 0, since: null });
+  }
+  for (const l of game?.limits ?? []) {
+    if (l.weekly === null || l.weekly < LIMIT_TICK) continue;
+    out.push({ key: `limit:${l.id}`, kind: 'limit', tone: l.weekly >= 95 ? 'bad' : 'warn', mode: null, who: l.label, text: `이번 주 한도 ${Math.min(100, Math.round(l.weekly))}% 사용`, more: 0, since: null });
+  }
+  const flapsBy = new Map<string, { who: string; mode: string; count: number; text: string }>();
+  for (const f of game?.flaps ?? []) {
+    const g = flapsBy.get(f.mode);
+    if (g) g.count += f.count; else flapsBy.set(f.mode, { who: f.modeName, mode: f.mode, count: f.count, text: humanize(f.text, f.modeName) ?? '같은 알림' });
+  }
+  for (const g of flapsBy.values()) {
+    if (g.count < FLAP_LEAK) continue;
+    out.push({ key: `flap:${g.mode}`, kind: 'flap', tone: 'warn', mode: g.mode, who: g.who, text: `${g.text.replace(/\s*·.*$/, '')} 알림이 이번 주 ${g.count}번 떴다가 몇 분 만에 사라짐`, more: 0, since: null });
+  }
+  const standing = (l: Leak) => (l.since ? now - Date.parse(l.since) : -1);
+  // an agent stopped mid-run is the costliest leak after the engines: it is work already paid for, waiting
+  const kindRank: Record<LeakKind, number> = { engines: 0, blocked: 1, alert: 2, limit: 3, flap: 3 };
+  return out.sort((a, b) => RANK[a.tone] - RANK[b.tone] || kindRank[a.kind] - kindRank[b.kind] || standing(b) - standing(a));
+}
+
+/** "17일째" / "5시간째" / "40분째" for a standing leak. */
+export function standText(since: string | null, now: number): string | null {
+  if (!since) return null;
+  const ms = now - Date.parse(since);
+  if (!Number.isFinite(ms) || ms < 0) return null;
+  if (ms >= DAY_MS) return `${Math.floor(ms / DAY_MS)}일째`;
+  if (ms >= HOUR_MS) return `${Math.floor(ms / HOUR_MS)}시간째`;
+  return `${Math.max(1, Math.floor(ms / 60_000))}분째`;
+}
+
+/* ───────── 3. 정할 일 ───────── */
+
+export const DECIDE_HELD_KEY = 'deck.hub.decideHeld';
+export type DecideHeld = Record<string, true>;
+export function readDecideHeld(): DecideHeld {
+  try { const v = JSON.parse(localStorage.getItem(DECIDE_HELD_KEY) ?? '{}') as unknown; return v && typeof v === 'object' && !Array.isArray(v) ? (v as DecideHeld) : {}; } catch { return {}; }
+}
+export function writeDecideHeld(h: DecideHeld): void { try { localStorage.setItem(DECIDE_HELD_KEY, JSON.stringify(h)); } catch { /* private mode: 보류 lasts the page */ } }
+
+export interface Decide {
+  item: ApprovalItem;
+  who: string;
+  text: string;
+  detail: string | null;
+  /** Approving starts something (an executor hook) or is a merge/deploy: it goes through the confirm, never one press. */
+  weighty: boolean;
+}
+
+export function decisionsOf(ctl: ControlsState | null, held: DecideHeld): { items: Decide[]; held: ApprovalItem[]; locked: ApprovalItem[] } | null {
+  if (!ctl) return null;
+  const pending = [...ctl.approvals.pending].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const open = pending.filter((a) => !a.locked);
+  const items = open.filter((a) => !held[a.id]).slice(0, DECIDE_MAX).map((a) => ({
+    item: a,
+    who: modeLabel(a.mode),
+    text: humanize(a.title) ?? a.title,
+    detail: a.detail && !isTechnical(a.detail) ? (humanize(a.detail.replace(/\s+/g, ' ')) ?? null) : null,
+    weighty: a.hook || a.kind === 'pr-merge' || a.kind === 'deploy',
+  }));
+  return { items, held: open.filter((a) => held[a.id]), locked: pending.filter((a) => a.locked) };
+}
+
+/* ───────── the sentence on top ───────── */
+
+export function headlineOf(o: { decide: number | null; leaks: Leak[] }): string {
+  const bad = o.leaks.filter((l) => l.tone === 'bad');
+  if (o.decide) return `정하실 일 ${o.decide}건만 보시면 돼요`;
+  if (bad.length) return `${bad[0]!.who}에서 시간이 가장 많이 새고 있어요`;
+  if (o.leaks.length) return `정하실 일은 없고, 새는 곳 ${o.leaks.length}곳을 에이전트가 맡을 수 있어요`;
+  return '정하실 일도, 막힌 곳도 없어요';
+}
+
+export function sinceLabel(since: number, first: boolean, now: number): string {
+  if (first) return '최근 24시간';
+  const h = Math.round((now - since) / HOUR_MS);
+  if (h < 1) return '지난번 이후';
+  return h < 48 ? `지난번(${h}시간 전) 이후` : `지난번(${Math.round(h / 24)}일 전) 이후`;
+}

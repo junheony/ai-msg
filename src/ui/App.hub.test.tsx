@@ -93,10 +93,10 @@ describe('MSG hub shell', () => {
     fireEvent.click(railButtons()[0]!);
     expect(localStorage.getItem('deck.hubMode')).toBe('home');
     const overview = await screen.findByTestId('hub-overview');
-    expect(overview.querySelectorAll('.ov-row').length).toBe(9);
-    expect(overview.textContent).toContain('sub1 하트비트 정지 · 12분 전');
+    expect(overview.querySelectorAll('.ov-tile').length).toBe(9);
+    expect(overview.querySelector('[data-leak="alert:ops"]')).toBeTruthy();
     expect(hubFetches()).toBe(0);
-    expect(screen.getByText(/푸시 · 변화 때마다/)).toBeTruthy();
+    expect(screen.getByText(/변화가 있을 때마다 바로/)).toBeTruthy();
     const sum = screen.getByRole('status', { name: '상태 요약' });
     expect(sum.textContent).toContain('정상 5');
     expect(sum.textContent).toContain('주의 1');
@@ -123,9 +123,9 @@ describe('MSG hub shell', () => {
     fireEvent.click(items[0]!);
     const overview = await screen.findByTestId('hub-overview');
     await waitFor(() => expect(hubFetches()).toBe(1));
-    await screen.findAllByText('sub1 하트비트 정지 · 12분 전');
-    expect(overview.querySelectorAll('.ov-row').length).toBe(9);
-    expect(screen.getByText(/폴링 15초/)).toBeTruthy();
+    await waitFor(() => expect(overview.querySelector('[data-leak="alert:ops"]')).toBeTruthy());
+    expect(overview.querySelectorAll('.ov-tile').length).toBe(9);
+    expect(screen.getByText('15초마다 확인')).toBeTruthy();
     expect(sock.frames.some((f) => f.type === 'hub_watch')).toBe(false);
   });
 

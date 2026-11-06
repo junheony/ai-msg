@@ -43,7 +43,7 @@ describe('foldPass', () => {
     h = foldPass(h, status([mode('ops', 'down', [{ level: 'bad', text: '응답 없음 · timeout' }])]), T0 + MIN);
     expect(h.resolved).toEqual([]);
     expect(Object.values(h.open).map((a) => a.text).sort()).toEqual(['응답 없음 · timeout', '토너 부족']);
-    h = foldPass(h, status([mode('ops', 'ok')]), T0 + 2 * MIN);
+    h = foldPass(h, status([mode('ops', 'ok')]), T0 + 12 * MIN);
     expect(h.resolved.map((r) => r.text).sort()).toEqual(['응답 없음 · timeout', '토너 부족']);
   });
 
@@ -60,11 +60,30 @@ describe('foldPass', () => {
     expect(h.days.at(-1)!.day > h.days[0]!.day).toBe(true);
     let r = blank();
     for (let i = 0; i < HISTORY_RESOLVED + 4; i++) {
-      r = foldPass(r, status([mode('ops', 'warn', [{ level: 'warn', text: `x${'y'.repeat(i)}` }])]), T0 + i * 2 * MIN);
-      r = foldPass(r, status([mode('ops', 'ok')]), T0 + (i * 2 + 1) * MIN);
+      r = foldPass(r, status([mode('ops', 'warn', [{ level: 'warn', text: `x${'y'.repeat(i)}` }])]), T0 + i * 30 * MIN);
+      r = foldPass(r, status([mode('ops', 'ok')]), T0 + (i * 30 + 15) * MIN);
     }
     expect(r.resolved).toHaveLength(HISTORY_RESOLVED);
     expect(r.resolved[0]!.text.length).toBeGreaterThan(r.resolved[1]!.text.length);
+  });
+});
+
+describe('flaps', () => {
+  it('a 주의 gone within minutes is counted as a flap, not 해결; the game lists open ones with since', () => {
+    let h = blank();
+    for (let i = 0; i < 3; i++) {
+      h = foldPass(h, status([mode('nexus', 'warn', [{ level: 'warn', text: `스캔 정체 · ${i + 5}분 전` }])]), T0 + i * 20 * MIN);
+      h = foldPass(h, status([mode('nexus', 'ok')]), T0 + (i * 20 + 3) * MIN);
+    }
+    expect(h.resolved).toEqual([]);
+    expect(Object.values(h.flaps!)).toEqual([{ mode: 'nexus', modeName: 'NEXUS', text: '스캔 정체 · 5분 전', count: 3, lastAt: new Date(T0 + 43 * MIN).toISOString() }]);
+    h = foldPass(h, status([mode('ops', 'warn', [{ level: 'bad', text: '메인 정지' }])]), T0 + 50 * MIN);
+    const g = gameOf(h, T0 + 50 * MIN, []);
+    expect(g.open).toEqual([{ mode: 'ops', modeName: 'OPS', text: '메인 정지', level: 'bad', since: new Date(T0 + 50 * MIN).toISOString() }]);
+    expect(g.flaps).toHaveLength(1);
+    expect(parseHistory(JSON.stringify(h)).flaps).toEqual(h.flaps);
+    // a week later the count is forgotten
+    expect(foldPass(h, status([mode('nexus', 'ok')]), T0 + 8 * 86_400_000).flaps).toBeUndefined();
   });
 });
 

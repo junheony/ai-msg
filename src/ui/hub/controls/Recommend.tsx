@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { HubMode } from '../../../shared/hub-types';
 import { ChevronRightIcon } from '../HubIcons';
 import { HUB_MODES } from '../modes';
@@ -78,7 +78,7 @@ function RecCard({ rec, n, open, st, now, busy, outcome, onToggle, onGo, onHold 
  * to its slip in the 승인함, whose confirm is the one place a risky action can be started. Writing a brief by hand is
  * folded under 직접 입력, and the engine, folder and rules stay out of sight unless asked for there.
  */
-export function Recommendations({ modes, now }: { modes: HubMode[]; now: number }) {
+export function Recommendations({ modes, now, focus = null }: { modes: HubMode[]; now: number; focus?: { id: string; n: number } | null }) {
   const ctl = useCtl();
   const [held, setHeld] = useState<Held>(readHeld);
   const [busy, setBusy] = useState<string | null>(null);
@@ -88,6 +88,17 @@ export function Recommendations({ modes, now }: { modes: HubMode[]; now: number 
   const st = ctl?.feed.state ?? null;
   const runs = ctl?.feed.runs ?? null;
   const recs = useMemo(() => (st ? recommend({ modes, ctl: st, runs, now }) : []), [modes, st, runs, now]);
+  // the 개요 asked for one card (a 새는 곳 row's 원인 조사 맡기기): open it and bring it into view
+  useEffect(() => {
+    if (!focus) return;
+    setPicked(focus.id);
+    const t = setTimeout(() => {
+      const card = document.querySelector<HTMLElement>(`[data-rec="${CSS.escape(focus.id)}"]`);
+      card?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      card?.querySelector<HTMLElement>('.ctl-btn.solid, button')?.focus({ preventScroll: true });
+    }, 60);
+    return () => clearTimeout(t);
+  }, [focus]);
   if (!ctl || !st) return null;
 
   const isHeld = (r: Rec) => held[r.id] === r.sig;
@@ -100,6 +111,9 @@ export function Recommendations({ modes, now }: { modes: HubMode[]; now: number 
     const a = r.action;
     if (a.kind === 'approval') {
       const slip = document.querySelector<HTMLElement>(`[data-testid="approval-${CSS.escape(a.approvalId)}"]`);
+      // the 승인함 may be folded on the 개요: open it first, or there is nothing to scroll to
+      const fold = slip?.closest('details');
+      if (fold && !fold.open) fold.open = true;
       slip?.scrollIntoView({ block: 'center', behavior: 'smooth' });
       slip?.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true });
       return;

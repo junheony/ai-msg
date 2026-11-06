@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import type { HubGame, HubMode } from '../../shared/hub-types';
+import type { ApprovalItem, ControlsState, RunItem } from './controls/types';
+import { DAY_MS, decisionsOf, didOf, headlineOf, humanize, leaksOf, markSeen, sinceLabel, sinceOf, standText, verbOf, VISIT_GAP_MS } from './briefing';
+
+const T = Date.parse('2026-11-06T09:00:00Z');
+const MIN = 60_000;
+const iso = (ms: number) => new Date(ms).toISOString();
+
+const run = (o: Partial<RunItem>): RunItem => ({ id: 'jobs:x', root: 'jobs', name: 'x', path: '~/jobs/x', title: '작업', mode: 'msg', engine: 'claude', account: 'b', launchedByMsg: true, pids: [], alive: false, startedAt: iso(T - 90 * MIN), endedAt: iso(T - 60 * MIN), elapsedMs: 30 * MIN, status: 'DONE', statusKind: 'done', limitHit: false, hasReport: true, hasLog: true, locked: null, cwd: null, updatedAt: iso(T - 60 * MIN), ...o });
+const mode = (o: Partial<HubMode>): HubMode => ({ id: 'ops', name: 'OPS', state: 'warn', lastActivity: null, metrics: {}, alerts: [], links: [], sources: [], ...o });
+const appr = (o: Partial<ApprovalItem>): ApprovalItem => ({ id: 'a', from: 'shorts-bot', mode: 'video', kind: 'generic', title: '5화 업로드', detail: '', links: [], createdAt: iso(T - 10 * MIN), locked: null, hook: false, ...o });
+const ctl = (o: Partial<ControlsState>): ControlsState => ({ csrf: 'c', home: '/h', lockedLabel: 'L', lockedModes: [], bots: [], suggested: 'claude', modes: {}, engines: [], approvals: { pending: [], decided: [] }, ...o });
+const game = (o: Partial<HubGame>): HubGame => ({ streak: 0, best: 0, last7: [], since: '2026-11-01', resolved: [], resolvedToday: 0, achievements: [], limits: [], ...o });
+
+describe('지난번', () => {
+  it('a first visit reads the last 24 hours; a refresh within 30 minutes keeps the window; a later visit starts at the one before', () => {
+    expect(sinceOf(null, T)).toEqual({ since: T - DAY_MS, first: true });
+    const a = markSeen(null, T - 5 * 3600_000);
+    const b = markSeen(a, T - 5 * 3600_000 + 5 * MIN); // a refresh
+    expect(b).toBe(a);
+    expect(sinceOf(b, T)).toEqual({ since: T - 5 * 3600_000, first: false });
+    const c = markSeen(b, T);
+    expect(sinceOf(c, T + VISIT_GAP_MS - MIN)).toEqual({ since: T - 5 * 3600_000, first: false });
+    expect(sinceOf({ prev: null, last: T - 30 * DAY_MS }, T).since).toBe(T - 7 * DAY_MS);
+    expect(sinceLabel(T - 5 * 3600_000, false, T)).toBe('지난번(5시간 전) 이후');
+    expect(sinceLabel(T - DAY_MS, true, T)).toBe('최근 24시간');
+  });
+});
+
+describe('humanize', () => {
+  it.each([
+    ['NEXUS 유닛 실패 4 (전체 15)', 'NEXUS', '자동 작업 15개 중 4개 실패'],
+    ['v9pp-ex 실패 (exit-code) · 10-15 00:43', undefined, '작업 하나 실패'],
+    ['로그 오류 3건 (24h): yb.sched: job ai_news failed: RuntimeError', undefined, '로그 오류 3건 (24시간)'],
+    ['sprinkler-independent-activation · 오디오 게이트 차단', undefined, '오디오 게이트 차단'],
+    ['메인 watch DOWN · service is not running', undefined, '메인 멈춤'],
+    ['초안 14건 5일 이상 대기 · 최고 10-22 08:22', undefined, '초안 14건 5일 이상 대기'],
+    ['Gemini 로그인 필요', undefined, 'Gemini 로그인 필요'],
+    ['box snapshot stale >24h', undefined, '자료가 오래됨 (24시간 넘음)'],
+  ])('%s', (text, m, want) => { expect(humanize(text, m)).toBe(want); });
+
+  it('gives up (null) rather than show machine output', () => {
+    expect(humanize('Traceback: KeyError foo_bar')).toBeNull();
+    expect(humanize('job_runner')).toBeNull();
+  });
+});
+
+describe('에이전트가 한 일', () => {
+  it('tags each finished run by its own words, keeps the window, lists what is under way and what cleared', () => {
+    expect(verbOf({ title: '야핑봇 수집 오류 원인 찾기', status: 'DONE' })).toBe('배움');
+    expect(verbOf({ title: '개요 다시 짜기', status: 'VALIDATED' })).toBe('검증');
+    expect(verbOf({ title: '5화 썸네일 두 안 만들기', status: 'DONE' })).toBe('보완');
+    const d = didOf([
+      run({ id: 'r1', title: 'nexus 스캔 정체 점검', mode: 'nexus' }),
+      run({ id: 'r2', title: '썸네일 만들기', statusKind: 'partial', status: 'PARTIAL' }),
+      run({ id: 'old', endedAt: iso(T - 2 * DAY_MS) }),
+      run({ id: 'blk', statusKind: 'blocked', status: 'BLOCKED: limit' }),
+      run({ id: 'live', alive: true, endedAt: null, title: '테스트 돌리기' }),
+    ], game({ resolved: [{ mode: 'ops', modeName: 'OPS', text: '토너 부족', level: 'warn', since: iso(T - 5 * 3600_000), resolvedAt: iso(T - 3600_000), tookMs: 4 * 3600_000 }] }), T - DAY_MS, T);
+    expect(d.done.map((x) => [x.runId, x.verb, x.partial])).toEqual([['r1', '배움', false], ['r2', '보완', true]]);
+    expect(d.done[0]!.text).toBe('스캔 정체 점검'); // the row already says NEXUS
+    expect(d.tally).toEqual({ 배움: 1, 보완: 1, 검증: 0 });
+    expect(d.working.map((w) => w.text)).toEqual(['테스트 돌리기']);
+    expect(d.cleared.map((c) => c.text)).toEqual(['토너 부족']);
+  });
+});
+
+describe('시간이 새는 곳', () => {
+  it('bad first, then the longest standing; a blocked run, every engine at its limit and a flapping alert count', () => {
+    const modes = [
+      mode({ id: 'ops', name: 'OPS', alerts: [{ level: 'warn', text: '프린터 멈춤' }, { level: 'info', text: 'fyi' }] }),
+      mode({ id: 'nexus', name: 'NEXUS', state: 'warn', alerts: [{ level: 'warn', text: '스캔 정체' }, { level: 'warn', text: '할 일 6건' }] }),
+      mode({ id: 'quant', name: 'QUANT', alerts: [{ level: 'bad', text: '전략 실패' }] }),
+    ];
+    const g = game({ open: [{ mode: 'nexus', modeName: 'NEXUS', text: '할 일 9건', level: 'warn', since: iso(T - 4 * DAY_MS) }, { mode: 'ops', modeName: 'OPS', text: '프린터 멈춤', level: 'warn', since: iso(T - DAY_MS) }], flaps: [{ mode: 'nexus', modeName: 'NEXUS', text: '스캔 정체 · 5분 전', count: 2, lastAt: iso(T) }, { mode: 'nexus', modeName: 'NEXUS', text: '전략 스캔 정체', count: 2, lastAt: iso(T) }] });
+    const c = ctl({ engines: [{ id: 'claude', label: 'Claude', available: false, limitedUntil: iso(T + 3600_000), reason: null, quota: 'anthropic', detail: '' }] });
+    const leaks = leaksOf(modes, g, c, [run({ id: 'b', statusKind: 'blocked', status: 'BLOCKED: limit', title: '긴 작업' }), run({ id: 'b-old', statusKind: 'blocked', endedAt: iso(T - 5 * DAY_MS) })], T);
+    expect(leaks.map((l) => l.key)).toEqual(['engines', 'alert:quant', 'blocked:b', 'alert:nexus', 'alert:ops', 'flap:nexus']);
+    const nexus = leaks.find((l) => l.key === 'alert:nexus')!;
+    expect([nexus.text, nexus.more, standText(nexus.since, T)]).toEqual(['할 일 6건', 1, '4일째']);
+    expect(leaks.find((l) => l.key === 'blocked:b')!.text).toBe('긴 작업 — 한도에 걸려 멈춤');
+    expect(leaks.find((l) => l.key === 'alert:quant')!.since).toBeNull();
+  });
+});
+
+describe('정하실 일', () => {
+  it('oldest first, three at most, held and locked set apart; a merge or a hook is weighty', () => {
+    const c = ctl({ approvals: { decided: [], pending: [
+      appr({ id: 'a1', createdAt: iso(T - 50 * MIN) }), appr({ id: 'a2', kind: 'pr-merge', createdAt: iso(T - 40 * MIN) }), appr({ id: 'a3', hook: true, createdAt: iso(T - 30 * MIN) }),
+      appr({ id: 'a4', createdAt: iso(T - 20 * MIN) }), appr({ id: 'a5', createdAt: iso(T - 10 * MIN) }), appr({ id: 'q', mode: 'quant', locked: 'mode quant' }),
+    ] } });
+    const d = decisionsOf(c, { a1: true })!;
+    expect(d.items.map((x) => [x.item.id, x.weighty, x.who])).toEqual([['a2', true, '영상 스튜디오'], ['a3', true, '영상 스튜디오'], ['a4', false, '영상 스튜디오']]);
+    expect(d.held.map((x) => x.id)).toEqual(['a1']);
+    expect(d.locked.map((x) => x.id)).toEqual(['q']);
+    expect(decisionsOf(null, {})).toBeNull();
+  });
+
+  it('the sentence on top follows the priority', () => {
+    expect(headlineOf({ decide: 2, leaks: [] })).toBe('정하실 일 2건만 보시면 돼요');
+    expect(headlineOf({ decide: 0, leaks: [{ key: 'k', kind: 'alert', tone: 'bad', mode: 'quant', who: 'QUANT', text: 'x', more: 0, since: null }] })).toBe('QUANT에서 시간이 가장 많이 새고 있어요');
+    expect(headlineOf({ decide: null, leaks: [] })).toBe('정하실 일도, 막힌 곳도 없어요');
+  });
+});

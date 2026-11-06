@@ -10,6 +10,7 @@ import { TradingScoreboard, TradingHome } from './TradingHome';
 import { GameStudioHome } from './gamestudio/GameStudioHome';
 import { readVideoProject, sfHeader, ShortsFactoryHome, VIDEO_PROJECTS, writeVideoProject, type VideoProject } from './ShortsFactoryHome';
 import { modeDef, STATE_LABEL, stateClass } from './modes';
+import { decisionOf, headlineOf, kpisOf, metricText } from './modeFacts';
 import { isTechnical, plain, plainLine } from './plain';
 import { fmtKstFull, relTime } from './time';
 import { historyStats, readHistory } from './replay/history';
@@ -53,20 +54,7 @@ export function SourceStatus({ sources, note }: { sources: SourceRow[]; note?: s
   );
 }
 
-const metricText = (v: HubMode['metrics'][string]): string => (v === null ? '—' : typeof v === 'boolean' ? (v ? '예' : '아니오') : String(v));
-
-/** An older server (no `page`): the first metrics stand in as KPIs so the page is never empty. */
-export function kpisOf(mode: HubMode): HubKpi[] {
-  return mode.page?.kpis ?? Object.entries(mode.metrics).slice(0, 6).map(([label, v]) => ({ label, value: metricText(v) }));
-}
-export function headlineOf(mode: HubMode): string {
-  if (mode.page) return mode.page.headline;
-  const worst = mode.alerts[0];
-  return worst ? worst.text : `${STATE_LABEL[mode.state]}${mode.tag ? ` · ${mode.tag}` : ''}`;
-}
-export function decisionOf(mode: HubMode): string {
-  return mode.page?.decision ?? (mode.alerts.some((a) => a.level !== 'info') ? '주의 항목 확인' : '조치 없음');
-}
+export { decisionOf, headlineOf, kpisOf };
 
 /** The two lines every mode leads with: what is going on, and what to decide next. */
 export function Lead({ state, headline, decision }: { state: HubState; headline: string; decision: string }) {

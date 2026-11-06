@@ -3,6 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { cookieValueFor } from './auth';
 import { AttachmentStore } from './attachments/AttachmentStore';
 import { createRequestHandler, STATIC_NO_BUILD, STATIC_UNREADABLE_PERM, staticOpenFailure } from './http';
@@ -594,6 +595,33 @@ describe('PWA + Web Push over http', () => {
     expect(mf.headers['content-type']).toContain('application/manifest+json');
     expect(mf.headers['cache-control']).toBe('no-cache');
     expect(mf.text).toBe('{"name":"deck"}');
+  });
+
+  it('sends a hashed asset immutable and brotli or gzip as offered; small and binary files go as they are', async () => {
+    await fs.mkdir(path.join(dir, 'assets'), { recursive: true });
+    const js = 'export const hub = "개요";\n'.repeat(300);
+    await fs.writeFile(path.join(dir, 'assets', 'main-Bd4y5qBU.js'), js);
+    await fs.writeFile(path.join(dir, 'assets', 'tiny-AAAAAAAA.js'), 'x');
+    const get = (p: string, ae: string) => new Promise<{ headers: http.IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port, path: p, headers: { host: `127.0.0.1:${port}`, 'accept-encoding': ae } }, (res) => {
+        const parts: Buffer[] = [];
+        res.on('data', (c: Buffer) => parts.push(c));
+        res.on('end', () => resolve({ headers: res.headers, body: Buffer.concat(parts) }));
+      }).on('error', reject);
+    });
+    const br = await get('/assets/main-Bd4y5qBU.js', 'gzip, br');
+    expect(br.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+    expect(br.headers['content-encoding']).toBe('br');
+    expect(br.headers.vary).toBe('accept-encoding');
+    expect(Number(br.headers['content-length'])).toBe(br.body.length);
+    expect(zlib.brotliDecompressSync(br.body).toString()).toBe(js);
+    const gz = await get('/assets/main-Bd4y5qBU.js', 'gzip');
+    expect(zlib.gunzipSync(gz.body).toString()).toBe(js);
+    const plain = await get('/assets/main-Bd4y5qBU.js', '');
+    expect(plain.headers['content-encoding']).toBeUndefined();
+    expect(plain.body.toString()).toBe(js);
+    expect((await get('/assets/tiny-AAAAAAAA.js', 'br')).headers['content-encoding']).toBeUndefined();
+    expect((await get('/', 'br')).headers['cache-control']).toBe('no-store');
   });
 
   it('accepts the https MagicDNS origin (no port) behind tailscale serve and marks the cookie Secure', async () => {

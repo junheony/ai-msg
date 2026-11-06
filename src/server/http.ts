@@ -3,6 +3,7 @@ import type http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
+import { compressedFile, isCompressibleFile, isHashedAsset, MIN_COMPRESS_BYTES, pickEncoding, sendJson } from './compress';
 import type { SessionEntry } from '../shared/session-types';
 import { AttachmentTooLarge, IMAGE_TYPES, MAX_ATTACHMENT_BYTES, isAttachmentId, type AttachmentStore } from './attachments/AttachmentStore';
 import { DirError, listDirs, resolveUnderHome } from './dirs';
@@ -300,7 +301,7 @@ function pipeBody(src: NodeJS.ReadableStream, res: http.ServerResponse, label: s
   });
 }
 
-async function serveStatic(uiDir: string, urlPath: string, method: string, res: http.ServerResponse): Promise<void> {
+async function serveStatic(uiDir: string, urlPath: string, method: string, res: http.ServerResponse, acceptEncoding?: string | string[]): Promise<void> {
   const root = path.resolve(uiDir);
   let decoded: string;
   try {
@@ -347,14 +348,27 @@ async function serveStatic(uiDir: string, urlPath: string, method: string, res: 
       return;
     }
     const rel = path.relative(root, file);
-    // PWA: the service worker and manifest are revalidated every time so a new build takes over promptly.
-    const cache = rel === 'index.html' || rel === 'mini.html' ? 'no-store' : rel === 'sw.js' || rel.endsWith('.webmanifest') ? 'no-cache' : 'public, max-age=3600';
-    res.writeHead(200, {
+    // PWA: the service worker and manifest are revalidated every time so a new build takes over promptly. Vite's
+    // content-hashed assets never change under their name (BRIEF21): a reload asks for none of them again.
+    const cache = rel === 'index.html' || rel === 'mini.html' ? 'no-store' : rel === 'sw.js' || rel.endsWith('.webmanifest') ? 'no-cache' : isHashedAsset(rel) ? 'public, max-age=31536000, immutable' : 'public, max-age=3600';
+    const head = {
       'content-type': MIME[path.extname(file)] ?? 'application/octet-stream',
-      'content-length': String(fst.size),
       'cache-control': cache,
       ...(rel === 'sw.js' ? { 'service-worker-allowed': '/' } : {}),
-    });
+    };
+    // Text over MIN_COMPRESS_BYTES goes brotli/gzip when the browser offers it, compressed once per build (compress.ts).
+    const shrink = isCompressibleFile(file) && fst.size >= MIN_COMPRESS_BYTES;
+    const enc = shrink && method !== 'HEAD' ? pickEncoding(acceptEncoding) : null;
+    if (enc) {
+      let body: Buffer | null = null;
+      try { body = await compressedFile(file, fst, enc); } catch { body = null; }
+      if (body) {
+        res.writeHead(200, { ...head, vary: 'accept-encoding', 'content-encoding': enc, 'content-length': String(body.length) });
+        res.end(body);
+        return;
+      }
+    }
+    res.writeHead(200, { ...head, ...(shrink ? { vary: 'accept-encoding' } : {}), 'content-length': String(fst.size) });
     if (method === 'HEAD') { res.end(); return; }
     streaming = true;
     // autoClose on the handle's stream closes `fh`. A read error is logged and ends the response; it does not escape.
@@ -846,7 +860,7 @@ export function createRequestHandler(deps: HttpDeps) {
         if (url.pathname === '/api/hub/status') {
           if (req.method !== 'GET') { json(res, 405, { error: 'method not allowed' }); return; }
           if (!deps.hub) { json(res, 404, { error: 'not found' }); return; }
-          json(res, 200, await deps.hub.status.status());
+          await sendJson(req, res, 200, await deps.hub.status.status());
           return;
         }
         // Hub controls: cookie + same-origin (above) + CSRF header + confirm header, checked in hub/controls/http.ts.
@@ -896,7 +910,7 @@ export function createRequestHandler(deps: HttpDeps) {
         return;
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') { json(res, 405, { error: 'method not allowed' }); return; }
-      await serveStatic(deps.uiDir, url.pathname, req.method ?? 'GET', res);
+      await serveStatic(deps.uiDir, url.pathname, req.method ?? 'GET', res, req.headers['accept-encoding']);
     })().catch((err: unknown) => {
       // Review M5: details (paths, messages) stay in the server log.
       console.error('deck http: 500', req.method, url.pathname, err);

@@ -1,11 +1,11 @@
-/* ───────── BRIEF19: the 개요 as a briefing ─────────
-   Structure first, paint second. The page reads top to bottom in the order the owner needs it:
-     one sentence (the only display-size type on the page) → a band of five figures → 먼저 볼 것
-     → 추천 다음 작업 as one numbered queue, the 승인함 and the limits beside it
-     → every mode as one ruled row → 업적, 리서치, the server's facts folded.
-   No panel boxes around sections: blocks are separated by space and a hairline, and only two things get a surface —
-   the figure band and the open item of the queue. Healthy is ink, not colour; amber and red are the only interruptions;
-   cobalt is for the thing you can press and where you are. Loaded after hub-brand.css. */
+/* ───────── BRIEF21: the 개요 answers three questions ─────────
+   The owner opens the hub to learn three things, in this order of urgency: what only they can decide, where time is
+   leaking, and what the agents did on their own since the last look. One sentence on top names which of the three
+   matters now; the 자개 inlay keeps every mode one press away; the three answers sit side by side as plain ruled
+   columns; everything else (추천 다음 작업, the whole 승인함, limits, records, the server) is folded beneath.
+   Layout is by the page container, not the viewport, and never splits into a narrow text column beside an empty
+   panel (the BRIEF19/20 980px split did): 3 columns from 1080px, 2 from 640px with 정하실 일 on top when it has
+   something, 1 below. Loaded after hub-brand.css; lacquer.css paints over it. */
 
 .hub-page.ov { gap: 0; max-width: 1280px; padding-top: 0; }
 .ov > * + * { margin-top: 40px; }
@@ -18,32 +18,21 @@
 .ov-reload { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-full, 999px); background: transparent; color: var(--fg); font: inherit; cursor: pointer; }
 .ov-reload:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong)); color: var(--fg-strong); }
 .ov-reload svg { width: 14px; height: 14px; }
-.ov-bar + .ov-brief { margin-top: 18px; }
+.ov-bar + .ov-lead { margin-top: 18px; }
+.ov-lead + .ov-inlay { margin-top: 28px; }
 
 /* the sentence. The one bold thing on the page. */
-.ov-brief { display: grid; gap: 28px; }
 .ov-lead { display: grid; gap: 10px; }
 .ov-lead .ov-say { max-width: 16em; }
 .ov-say { margin: 0; font-family: var(--display, inherit); font-weight: 760; font-size: clamp(calc(30px * var(--font-scale, 1)), 4.2vw, calc(52px * var(--font-scale, 1))); line-height: 1.08; letter-spacing: -.045em; color: var(--fg-strong); text-wrap: balance; }
-.ov-counts { margin: 0; font-size: var(--fs-base); color: var(--muted); font-variant-numeric: tabular-nums; }
-.ov-calm { margin: 0; font-size: var(--fs-sm); color: var(--faint); }
-.ov-lead.bad .ov-counts::before, .ov-lead.warn .ov-counts::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 9px; border-radius: 50%; vertical-align: 1px; background: var(--hub-warn); }
-.ov-lead.bad .ov-counts::before { background: var(--hub-bad); }
+.ov-sub { margin: 0; max-width: 46em; font-size: var(--fs-base); line-height: 1.55; color: var(--muted); word-break: keep-all; }
+.ov-lead.bad .ov-sub::before, .ov-lead.warn .ov-sub::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 9px; border-radius: 50%; vertical-align: 1px; background: var(--hub-warn); }
+.ov-lead.bad .ov-sub::before { background: var(--hub-bad); }
 
-/* the band: five figures in one bordered strip, hairlines between. Not five cards. */
-.ov-band { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); border: 1px solid var(--line); border-radius: var(--r-panel, 16px); background: var(--surface, var(--panel)); overflow: hidden; }
-.ov-cell { position: relative; display: grid; align-content: start; gap: 4px; min-width: 0; padding: 16px 18px 15px; border: 0; border-left: 1px solid var(--line); background: transparent; color: inherit; font: inherit; text-align: left; }
-.ov-band > :first-child { border-left: 0; }
+/* streak cells inside 기록과 업적 */
+.ov-cell { position: relative; display: grid; align-content: start; gap: 4px; min-width: 0; padding: 4px 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
 .ov-cell-l { font-size: var(--fs-xs); color: var(--muted); }
-.ov-cell-v { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ov-cell-v b { margin-right: 2px; font-family: var(--display, inherit); font-size: calc(30px * var(--font-scale, 1)); font-weight: 720; letter-spacing: -.03em; line-height: 1.1; color: var(--fg-strong); }
 .ov-cell-s { font-size: var(--fs-xs); color: var(--faint); overflow-wrap: anywhere; }
-.ov-cell.warn .ov-cell-v b { color: var(--hub-warn); }
-.ov-cell.bad .ov-cell-v b { color: var(--hub-bad); }
-.ov-cell-btn { cursor: pointer; }
-.ov-cell-btn:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
-.ov-cell-btn .ov-cell-s { color: var(--accent); }
-.ov-cell-btn:not(.warn) .ov-cell-s { color: var(--faint); }
 .ov-dots { display: flex; gap: 4px; margin-top: 4px; }
 .ov-dots i { width: 10px; height: 10px; border-radius: 3px; background: color-mix(in srgb, var(--fg) 34%, transparent); }
 .ov-dots i.warn { background: var(--hub-warn); }
@@ -56,36 +45,90 @@
 .ov-week li.none i { background: transparent; box-shadow: inset 0 0 0 1px var(--faint); }
 .ov-streak .ov-cell-s { margin-top: 2px; }
 
-/* section heads: a sentence-case title and a quiet note on one baseline; the count right-aligned */
-.ov-h { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line-strong); }
-.ov-h h2 { margin: 0; font-family: var(--display, inherit); font-size: calc(19px * var(--font-scale, 1)); font-weight: 720; letter-spacing: -.02em; color: var(--fg-strong); }
-.ov-h .n { font-size: var(--fs-xs); color: var(--faint); }
-.ov-h .cnt { margin-left: auto; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+/* ── the three answers ── */
+.ov-three { display: grid; grid-template-columns: minmax(0, 1fr); gap: 36px; align-items: start; }
+.ov-q { display: grid; align-content: start; gap: 14px; min-width: 0; }
+.ov-qh { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line-strong); }
+.ov-qh h2 { margin: 0; font-size: calc(20px * var(--font-scale, 1)); font-weight: 650; letter-spacing: -.02em; color: var(--fg-strong); word-break: keep-all; }
+.ov-qh .n { font-size: var(--fs-xs); color: var(--faint); word-break: keep-all; }
+.ov-none { margin: 0; padding: 4px 0; font-size: var(--fs-base); color: var(--muted); word-break: keep-all; }
+.ov-q .hub-who { font-weight: 650; color: var(--fg-strong); }
+.ov-q .t { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; font-size: var(--fs-sm); color: var(--fg); line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
+.ov-q .hint { color: var(--muted); }
+.ov-link { min-height: 32px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 3px; }
+.ov-link:hover { text-decoration-color: currentColor; }
+.ov-more > summary { display: inline-flex; align-items: center; min-height: 36px; font-size: var(--fs-sm); color: var(--muted); cursor: pointer; }
+.ov-more > summary:hover { color: var(--fg-strong); }
 
-/* 먼저 볼 것: ruled lines, colour only on the dot */
-.ov-todo { margin: 0; padding: 0; list-style: none; }
-.ov-todo li { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px; padding: 13px 2px; border-bottom: 1px solid var(--line); }
-.ov-todo li > .hub-dot { width: 9px; height: 9px; }
-.ov-todo .t { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; font-size: var(--fs-base); color: var(--fg-strong); }
-.ov-todo .hub-who { font-weight: 700; }
-.ov-todo .what { min-width: 0; }
-.ov-todo .hint { flex-basis: 100%; font-size: var(--fs-sm); color: var(--muted); }
-.ov-todo-more { margin: 0; padding: 12px 2px 0; font-size: var(--fs-sm); color: var(--muted); }
-.ov-todo-more button { display: inline-block; min-height: 44px; margin: -10px 0; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.ov-todo-none { margin: 0; padding: 14px 2px; font-size: var(--fs-base); color: var(--muted); }
+/* 1. 에이전트가 한 일: three tags counted, then the finished runs as ruled lines */
+.ov-tally { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 0; }
+.ov-tally > div { display: grid; gap: 2px; padding: 2px 12px; border-left: 1px solid var(--line); }
+.ov-tally > div:first-child { padding-left: 0; border-left: 0; }
+.ov-tally dt { font-size: var(--fs-xs); color: var(--muted); }
+.ov-tally dd { margin: 0; font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ov-tally dd b { margin-right: 2px; font-size: calc(28px * var(--font-scale, 1)); font-weight: 560; line-height: 1.1; color: var(--fg-strong); }
+.ov-tally .zero dd { padding-top: 10px; font-size: var(--fs-xs); color: var(--faint); }
+.ov-did-list, .ov-leak-list, .ov-decide-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.ov-did-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.ov-verb { padding: 1px 8px; border-radius: var(--r-full, 999px); font-size: var(--fs-2xs, 11px); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-strong); white-space: nowrap; }
+.ov-working, .ov-cleared { margin: 0; font-size: var(--fs-sm); color: var(--muted); line-height: 1.5; word-break: keep-all; }
+.ov-pulse { display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; vertical-align: 1px; background: var(--accent); }
+
+/* 2. 시간이 새는 곳: colour only on the dot; how long it has stood, right-aligned; one way in */
+.ov-leak-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "dot t stand" ". go go"; align-items: baseline; gap: 6px 10px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.ov-leak-row > .hub-dot { grid-area: dot; width: 9px; height: 9px; align-self: center; }
+.ov-leak-row > .t { grid-area: t; }
+.ov-stand { grid-area: stand; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ov-leak-row.bad .ov-stand { color: var(--hub-bad); }
+.ov-stand.none { color: var(--faint); }
+.ov-leak-row > .ov-go { grid-area: go; justify-self: start; }
+.ov-go.idle { border-color: transparent; padding-left: 0; color: var(--muted); cursor: default; }
+.ov-go.idle:empty { display: none; }
+
+/* 3. 정하실 일: each request a short paragraph with its two answers under it */
+.ov-ask { display: grid; gap: 6px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.ov-ask-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: var(--fs-xs); }
+.ov-ask-who .at { color: var(--faint); }
+.ov-ask-t { margin: 0; font-size: var(--fs-base); font-weight: 600; line-height: 1.4; color: var(--fg-strong); word-break: keep-all; overflow-wrap: anywhere; }
+.ov-ask-d { margin: 0; font-size: var(--fs-sm); color: var(--muted); word-break: keep-all; overflow-wrap: anywhere; }
+.ov-ask-btns { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+.ov-ask-btns .ctl-btn { min-width: 76px; height: 38px; }
+.ov-locked, .ov-held { margin: 0; font-size: var(--fs-xs); color: var(--faint); word-break: keep-all; }
+
+@container page (min-width: 640px) {
+  .ov-three { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "leak decide" "did did"; gap: 40px 36px; }
+  .ov-three:has(.ov-decide-list) { grid-template-areas: "decide decide" "leak did"; }
+  .ov-did { grid-area: did; }
+  .ov-leaks { grid-area: leak; }
+  .ov-decide { grid-area: decide; }
+  /* spanning the page, a request reads as one line: who and what on the left, its two answers on the right */
+  .ov-three:has(.ov-decide-list) .ov-ask { grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; align-items: center; }
+  .ov-three:has(.ov-decide-list) .ov-ask > :not(.ov-ask-btns) { grid-column: 1; }
+  .ov-three:has(.ov-decide-list) .ov-ask-btns { grid-column: 2; grid-row: 1 / span 3; padding-top: 0; }
+}
+@container page (min-width: 1080px) {
+  .ov-three, .ov-three:has(.ov-decide-list) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr); grid-template-areas: "did leak decide"; gap: 44px; }
+  .ov-three:has(.ov-decide-list) .ov-ask { grid-template-columns: minmax(0, 1fr); }
+  .ov-three:has(.ov-decide-list) .ov-ask-btns { grid-column: auto; grid-row: auto; padding-top: 4px; }
+}
+@container page (max-width: 639px) {
+  .ov-decide:has(.ov-decide-list) { order: -1; }
+  .ov-ask-btns .ctl-btn { flex: 1; height: 44px; }
+  .ov-leak-row > .ov-go:not(.idle) { height: 40px; }
+}
+
+/* ── the folds: one ruled line each, closed until asked ── */
+.ov-folds { display: grid; gap: 0; border-top: 1px solid var(--line-strong); }
+.ov-folds > details.sec { margin: 0; padding: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; }
+.ov-folds > details.sec > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; min-height: 52px; padding: 14px 2px; cursor: pointer; }
+.ov-folds > details.sec > summary .n { font-size: var(--fs-xs); color: var(--faint); word-break: keep-all; }
+.ov-folds > details.sec > .b { padding: 4px 2px 28px; }
+.ov-record { display: grid; gap: 24px; }
+
 .ov-go, .ov-open { display: inline-flex; align-items: center; gap: 4px; height: 34px; padding: 0 12px 0 14px; border: 1px solid var(--line-strong); border-radius: var(--r-full, 999px); background: transparent; color: var(--fg); font: inherit; font-size: var(--fs-sm); white-space: nowrap; cursor: pointer; }
 .ov-go:hover, .ov-open:hover { border-color: var(--accent); color: var(--fg-strong); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .ov-go svg, .ov-open svg { width: 14px; height: 14px; }
 
-/* the work area: the queue on the left, the 승인함, limits and 해결 on the right */
-.ov-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; align-items: start; }
-.ov-main-l:empty { display: none; }
-.ov-main-r { display: grid; gap: 32px; min-width: 0; }
-.ov-main-r > #hub-inbox:empty { display: none; }
-@container page (min-width: 980px) {
-  .ov-main { grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr); }
-  .ov-main:has(> .ov-main-l:empty) { grid-template-columns: minmax(0, 1fr); }
-}
 
 /* the queue: one numbered list across both lanes; the first item open as a decision, the rest one line each */
 .ov .rec.ov-queue { display: grid; gap: 0; padding: 0; border: 0; background: none; box-shadow: none; }
@@ -123,10 +166,8 @@
 .ov .rec-held, .ov .rec-manual { margin-top: 0; }
 .ov .rec-held { margin-top: 18px; }
 
-/* the side: 승인함, limits and 해결 as plain ruled blocks */
-.ov-main-r .gx-panel, .ov-main-r section[aria-label="승인함"] { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
-.ov-side-block { display: grid; gap: 4px; }
-.ov .gx-xps { margin: 6px 0 0; }
+
+/* 기록과 업적 */
 .ov-resolved { margin: 0; padding: 0; list-style: none; }
 .ov-resolved li { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); }
 .ov-resolved .t { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: var(--fs-sm); color: var(--fg); }
@@ -135,76 +176,19 @@
 .ov-resolved .hint { flex-basis: 100%; font-size: var(--fs-xs); color: var(--faint); }
 .ov-resolved .at { font-size: var(--fs-xs); color: var(--faint); white-space: nowrap; }
 
-/* 모드별 상태: one ruled row per mode. Healthy rows are ink only; a troubled row gets a coloured edge and its next step. */
-.ov-rows { display: grid; }
-.ov-row { position: relative; display: grid; grid-template-columns: minmax(180px, 240px) auto minmax(0, 1fr) minmax(0, 220px) auto; align-items: center; gap: 8px 18px; padding: 14px 4px 14px 14px; border-bottom: 1px solid var(--line); }
-.ov-row::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 2px; background: transparent; }
-.ov-row.warn::before { background: var(--hub-warn); }
-.ov-row.bad::before { background: var(--hub-bad); }
-.ov-row-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.ov-row-name .ico { display: inline-grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 9px; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.ov-row-name .ico svg { width: 16px; height: 16px; }
-.ov-row-name b { font-size: var(--fs-base); font-weight: 700; color: var(--fg-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ov-row-name .hub-tag { flex: none; }
-.ov-row .hub-st.ok { background: none; color: var(--muted); padding-left: 0; }
-.ov-row .hub-st.ok > i { background: color-mix(in srgb, var(--fg) 40%, transparent); box-shadow: none; }
-.ov-row-line { display: grid; gap: 2px; min-width: 0; }
-.ov-row-line .t { font-size: var(--fs-sm); color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ov-row.warn .ov-row-line .t, .ov-row.bad .ov-row-line .t { color: var(--fg-strong); font-weight: 600; white-space: normal; }
-.ov-row-line .hint { font-size: var(--fs-xs); color: var(--muted); }
-.ov-row-k { display: flex; gap: 18px; min-width: 0; }
-.ov-row-k > span { display: grid; gap: 0; min-width: 0; }
-.ov-row-k .l { font-size: calc(12px * var(--font-scale, 1)); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ov-row-k b { font-size: var(--fs-sm); font-weight: 650; color: var(--fg); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ov-row-k b.warn { color: var(--hub-warn); }
-.ov-row-k b.bad { color: var(--hub-bad); }
-.ov-row-k small { margin-left: 2px; font-size: .8em; color: var(--muted); font-weight: 500; }
-.ov-row-end { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
-.ov-row-at { font-size: var(--fs-xs); color: var(--faint); white-space: nowrap; }
-.ov-open { height: 32px; }
-
-/* 업적 and the rest: same plain block */
-.ov-block { display: grid; gap: 14px; }
 .ov .gx-ach { padding: 0; border: 0; background: none; box-shadow: none; }
-.ov .gx-foot { margin-top: 24px; }
-.ov > details.sec { margin-top: 32px; }
+.ov .gx-foot { margin-top: 8px; }
 
-/* narrower pages: the row folds to two lines, then the band to two columns */
-@container page (max-width: 980px) {
-  .ov-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name open" "line line" "k st" "act act"; }
-  .ov-row-name { grid-area: name; }
-  .ov-row > .hub-st { grid-area: st; justify-self: end; }
-  .ov-row-line { grid-area: line; }
-  .ov-row-k { grid-area: k; }
-  .ov-row-end { display: contents; }
-  .ov-row-end > .ov-open { grid-area: open; justify-self: end; }
-  .ov-row-end > .ov-row-at { display: none; }
-  .ov-row-end > :not(.ov-open):not(.ov-row-at) { grid-area: act; justify-self: start; }
-  .ov-row-line .t { white-space: normal; }
-  .ov-row-k .l { white-space: normal; }
-}
 @container page (max-width: 600px) {
   .ov > * + * { margin-top: 32px; }
   .ov-bar { padding-top: 14px; }
   .ov-bar .ov-ro { display: none; }
-  .ov-lead { max-width: none; }
-  .ov-band { grid-template-columns: 1fr 1fr; }
-  .ov-cell { padding: 13px 14px; border-left: 0; border-top: 1px solid var(--line); }
-  .ov-cell:nth-child(even) { border-left: 1px solid var(--line); }
-  .ov-cell:nth-child(-n + 2) { border-top: 0; }
-  .ov-band > .ov-streak:nth-child(odd) { grid-column: 1 / -1; }
-  .ov-cell-v b { font-size: calc(26px * var(--font-scale, 1)); }
-  .ov-todo li { gap: 10px; }
-  .ov-todo .t { font-size: var(--fs-sm); }
   .ov-go { height: 40px; }
   .ov .rec-top { grid-template-columns: 24px minmax(0, 1fr); }
   .ov .rec-top .rec-lane { grid-column: 2; justify-self: start; }
   .ov .rec-card.open .rec-top { padding: 14px 14px 4px; }
   .ov .rec-body { padding: 4px 14px 14px; }
   .ov .rec-acts .ctl-btn { flex: 1; height: 44px; }
-  .ov-row { padding-left: 12px; gap: 8px 12px; }
-  .ov-row-at { display: none; }
-  .ov-open { height: 40px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .ov-say { animation: ov-in .5s cubic-bezier(.2, .7, .2, 1) both; }

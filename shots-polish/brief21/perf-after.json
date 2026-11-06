@@ -1,0 +1,239 @@
+{
+ "label": "after",
+ "net": {
+  "down": 20,
+  "up": 5,
+  "rtt": 40,
+  "cpu": 4
+ },
+ "runs": 5,
+ "cold": {
+  "firstOverviewMs": 968,
+  "dclMs": 458,
+  "kB": 1092,
+  "requests": 43
+ },
+ "warm": {
+  "firstOverviewMs": 443,
+  "dclMs": 161,
+  "kB": 56,
+  "requests": 43
+ },
+ "statusPollKB": 50,
+ "raw": {
+  "cold": [
+   {
+    "lead": 835,
+    "dcl": 419,
+    "writes": 0,
+    "bytes": 1118204,
+    "reqs": 43,
+    "top": [
+     "110K /assets/main-gMChHxK6.js",
+     "64K /assets/vendor-DS4kmOYd.js",
+     "58K /assets/react-jJ-S-UmE.js",
+     "51K /assets/hahmlet-110-wght-normal-BIfAfjpu.woff2",
+     "50K /api/hub/status",
+     "49K /assets/hahmlet-113-wght-normal-DD1hkxN8.woff2",
+     "46K /assets/hahmlet-115-wght-normal-h4Frdr0t.woff2",
+     "45K /assets/hahmlet-116-wght-normal-CfMS-4Iu.woff2",
+     "45K /assets/hahmlet-latin-wght-normal-C4EdSHpc.woff2",
+     "43K /assets/hahmlet-117-wght-normal-Vurv3L75.woff2",
+     "37K /assets/PretendardVariable.subset.91-Csm0YNoH.woff2",
+     "36K /assets/hub-sections-C7krOY9t.css"
+    ]
+   },
+   {
+    "lead": 1159,
+    "dcl": 471,
+    "writes": 0,
+    "bytes": 1118204,
+    "reqs": 43,
+    "top": [
+     "110K /assets/main-gMChHxK6.js",
+     "64K /assets/vendor-DS4kmOYd.js",
+     "58K /assets/react-jJ-S-UmE.js",
+     "51K /assets/hahmlet-110-wght-normal-BIfAfjpu.woff2",
+     "50K /api/hub/status",
+     "49K /assets/hahmlet-113-wght-normal-DD1hkxN8.woff2",
+     "46K /assets/hahmlet-115-wght-normal-h4Frdr0t.woff2",
+     "45K /assets/hahmlet-116-wght-normal-CfMS-4Iu.woff2",
+     "45K /assets/hahmlet-latin-wght-normal-C4EdSHpc.woff2",
+     "43K /assets/hahmlet-117-wght-normal-Vurv3L75.woff2",
+     "37K /assets/PretendardVariable.subset.91-Csm0YNoH.woff2",
+     "36K /assets/hub-sections-C7krOY9t.css"
+    ]
+   },
+   {
+    "lead": 893,
+    "dcl": 458,
+    "writes": 0,
+    "bytes": 1118204,
+    "reqs": 43,
+    "top": [
+     "110K /assets/main-gMChHxK6.js",
+     "64K /assets/vendor-DS4kmOYd.js",
+     "58K /assets/react-jJ-S-UmE.js",
+     "51K /assets/hahmlet-110-wght-normal-BIfAfjpu.woff2",
+     "50K /api/hub/status",
+     "49K /assets/hahmlet-113-wght-normal-DD1hkxN8.woff2",
+     "46K /assets/hahmlet-115-wght-normal-h4Frdr0t.woff2",
+     "45K /assets/hahmlet-116-wght-normal-CfMS-4Iu.woff2",
+     "45K /assets/hahmlet-latin-wght-normal-C4EdSHpc.woff2",
+     "43K /assets/hahmlet-117-wght-normal-Vurv3L75.woff2",
+     "37K /assets/PretendardVariable.subset.91-Csm0YNoH.woff2",
+     "36K /assets/hub-sections-C7krOY9t.css"
+    ]
+   },
+   {
+    "lead": 994,
+    "dcl": 452,
+    "writes": 0,
+    "bytes": 1118204,
+    "reqs": 43,
+    "top": [
+     "110K /assets/main-gMChHxK6.js",
+     "64K /assets/vendor-DS4kmOYd.js",
+     "58K /assets/react-jJ-S-UmE.js",
+     "51K /assets/hahmlet-110-wght-normal-BIfAfjpu.woff2",
+     "50K /api/hub/status",
+     "49K /assets/hahmlet-113-wght-normal-DD1hkxN8.woff2",
+     "46K /assets/hahmlet-115-wght-normal-h4Frdr0t.woff2",
+     "45K /assets/hahmlet-116-wght-normal-CfMS-4Iu.woff2",
+     "45K /assets/hahmlet-latin-wght-normal-C4EdSHpc.woff2",
+     "43K /assets/hahmlet-117-wght-normal-Vurv3L75.woff2",
+     "37K /assets/PretendardVariable.subset.91-Csm0YNoH.woff2",
+     "36K /assets/hub-sections-C7krOY9t.css"
+    ]
+   },
+   {
+    "lead": 968,
+    "dcl": 524,
+    "writes": 0,
+    "bytes": 1118204,
+    "reqs": 43,
+    "top": [
+     "110K /assets/main-gMChHxK6.js",
+     "64K /assets/vendor-DS4kmOYd.js",
+     "58K /assets/react-jJ-S-UmE.js",
+     "51K /assets/hahmlet-110-wght-normal-BIfAfjpu.woff2",
+     "50K /api/hub/status",
+     "49K /assets/hahmlet-113-wght-normal-DD1hkxN8.woff2",
+     "46K /assets/hahmlet-115-wght-normal-h4Frdr0t.woff2",
+     "45K /assets/hahmlet-116-wght-normal-CfMS-4Iu.woff2",
+     "45K /assets/hahmlet-latin-wght-normal-C4EdSHpc.woff2",
+     "43K /assets/hahmlet-117-wght-normal-Vurv3L75.woff2",
+     "37K /assets/PretendardVariable.subset.91-Csm0YNoH.woff2",
+     "36K /assets/hub-sections-C7krOY9t.css"
+    ]
+   }
+  ],
+  "warm": [
+   {
+    "lead": 455,
+    "dcl": 163,
+    "writes": 0,
+    "bytes": 57036,
+    "reqs": 43,
+    "top": [
+     "50K /api/hub/status",
+     "3K /api/hub/ctl/runs",
+     "2K /api/hub/ctl/state",
+     "1K /",
+     "0K /assets/main-gMChHxK6.js",
+     "0K /assets/modulepreload-polyfill-P2Xu9kJm.js",
+     "0K /assets/rolldown-runtime-XKyaHtl9.js",
+     "0K /assets/react-jJ-S-UmE.js",
+     "0K /assets/accounts-DHrbqtAG.js",
+     "0K /assets/EngineMark-CsMnVK9V.js",
+     "0K /assets/hub-sections-CIcuNn9F.js",
+     "0K /assets/models-Byn-gvph.js"
+    ]
+   },
+   {
+    "lead": 443,
+    "dcl": 161,
+    "writes": 0,
+    "bytes": 57036,
+    "reqs": 43,
+    "top": [
+     "50K /api/hub/status",
+     "3K /api/hub/ctl/runs",
+     "2K /api/hub/ctl/state",
+     "1K /",
+     "0K /assets/main-gMChHxK6.js",
+     "0K /assets/modulepreload-polyfill-P2Xu9kJm.js",
+     "0K /assets/rolldown-runtime-XKyaHtl9.js",
+     "0K /assets/react-jJ-S-UmE.js",
+     "0K /assets/accounts-DHrbqtAG.js",
+     "0K /assets/EngineMark-CsMnVK9V.js",
+     "0K /assets/hub-sections-CIcuNn9F.js",
+     "0K /assets/models-Byn-gvph.js"
+    ]
+   },
+   {
+    "lead": 401,
+    "dcl": 155,
+    "writes": 0,
+    "bytes": 57036,
+    "reqs": 43,
+    "top": [
+     "50K /api/hub/status",
+     "3K /api/hub/ctl/runs",
+     "2K /api/hub/ctl/state",
+     "1K /",
+     "0K /assets/main-gMChHxK6.js",
+     "0K /assets/modulepreload-polyfill-P2Xu9kJm.js",
+     "0K /assets/rolldown-runtime-XKyaHtl9.js",
+     "0K /assets/react-jJ-S-UmE.js",
+     "0K /assets/accounts-DHrbqtAG.js",
+     "0K /assets/EngineMark-CsMnVK9V.js",
+     "0K /assets/hub-sections-CIcuNn9F.js",
+     "0K /assets/models-Byn-gvph.js"
+    ]
+   },
+   {
+    "lead": 395,
+    "dcl": 147,
+    "writes": 0,
+    "bytes": 57036,
+    "reqs": 43,
+    "top": [
+     "50K /api/hub/status",
+     "3K /api/hub/ctl/runs",
+     "2K /api/hub/ctl/state",
+     "1K /",
+     "0K /assets/main-gMChHxK6.js",
+     "0K /assets/modulepreload-polyfill-P2Xu9kJm.js",
+     "0K /assets/rolldown-runtime-XKyaHtl9.js",
+     "0K /assets/react-jJ-S-UmE.js",
+     "0K /assets/accounts-DHrbqtAG.js",
+     "0K /assets/EngineMark-CsMnVK9V.js",
+     "0K /assets/hub-sections-CIcuNn9F.js",
+     "0K /assets/models-Byn-gvph.js"
+    ]
+   },
+   {
+    "lead": 494,
+    "dcl": 182,
+    "writes": 0,
+    "bytes": 57036,
+    "reqs": 43,
+    "top": [
+     "50K /api/hub/status",
+     "3K /api/hub/ctl/runs",
+     "2K /api/hub/ctl/state",
+     "1K /",
+     "0K /assets/main-gMChHxK6.js",
+     "0K /assets/modulepreload-polyfill-P2Xu9kJm.js",
+     "0K /assets/rolldown-runtime-XKyaHtl9.js",
+     "0K /assets/react-jJ-S-UmE.js",
+     "0K /assets/accounts-DHrbqtAG.js",
+     "0K /assets/EngineMark-CsMnVK9V.js",
+     "0K /assets/hub-sections-CIcuNn9F.js",
+     "0K /assets/models-Byn-gvph.js"
+    ]
+   }
+  ]
+ }
+}

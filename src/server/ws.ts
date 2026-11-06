@@ -319,7 +319,9 @@ const NO_DEVICE = { readyState: WebSocket.CLOSED } as unknown as WebSocket;
 export function attachWebSocket(servers: http.Server[], deps: WsDeps): WsHandle {
   const cwdRoots = deps.cwdRoots ?? [os.homedir()];
   // maxPayload: a text frame over 1 MiB is refused (ws emits 'error' on the socket, handled below).
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
+  // BRIEF21: big frames (a hub_status push is ~180 KB of JSON, a history replay more) go deflated when the browser offers
+  // it; chat deltas stay under the threshold and are sent as they are. No context takeover: no zlib window kept per socket.
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20, perMessageDeflate: { threshold: 16 * 1024, serverNoContextTakeover: true, clientNoContextTakeover: true, zlibDeflateOptions: { level: 6 } } });
   wss.on('error', (err) => console.error('deck ws: server error', err));
   const clients = new Set<WebSocket>();
   /** 백그라운드 작업 sockets → told the task's session id as soon as the engine names it (before any event carries it). */

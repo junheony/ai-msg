@@ -140,41 +140,34 @@ describe('HubPage template', () => {
 });
 
 describe('HubOverview', () => {
-  it('says the worst first in one sentence, counts the states, and lists what to do with a way to each mode', () => {
+  it('one sentence on top, then the three answers; with no controls it says what it cannot read instead of guessing', () => {
     const onOpenMode = vi.fn();
     render(<HubOverview status={STATUS} error={null} loading={false} fetchedAt={T} now={T} pushOn onOpenMode={onOpenMode} onRefresh={() => {}} />);
     const lead = screen.getByTestId('hub-lead');
     expect(lead.className).toContain('bad');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('장애 1곳을 먼저 봐야 해요');
-    expect(lead.textContent).toContain('장애 1, 주의 1, 정상 5, 대기 1, 미확인 1');
-    const todo = screen.getByRole('list', { name: '할 일' });
-    const rows = todo.querySelectorAll('li');
-    expect(rows.length).toBe(2);
-    expect(rows[0]!.className).toBe('bad');
-    // the hint names a service ("nexus 서비스 확인"): the owner gets the fact and a way in, not the unit
-    expect(rows[0]!.textContent).toContain('NEXUS');
-    expect(rows[0]!.textContent).toContain('연결 실패');
-    expect(todo.textContent).not.toContain('서비스');
-    expect(rows[1]!.textContent).toContain('sub1 전원·네트워크 확인');
-    // every mode as one row; only a troubled row carries its next step, a healthy one reads its headline
-    const cards = screen.getByTestId('hub-overview').querySelectorAll('.ov-row');
-    expect(cards.length).toBe(9);
-    expect(cards[1]!.className).toContain('bad');
-    expect(cards[5]!.className).toContain('warn');
-    expect(cards[5]!.textContent).toContain('sub1 전원·네트워크 확인');
-    expect(cards[5]!.querySelector('.ov-row-line')!.getAttribute('title')).toContain('프린터 4대 중 3대 가동');
-    expect(cards[6]!.querySelector('.hint')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'OPS · 펍덱 보기' }));
-    expect(onOpenMode).toHaveBeenCalledWith('ops');
-    fireEvent.click(screen.getByRole('button', { name: 'QUANT 열기' }));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/에서 시간이 가장 많이 새고 있어요$/);
+    expect(lead.textContent).toContain('작업 기록은 이 서버에서 읽지 못했어요');
+    const leaks = screen.getByTestId('ov-leaks');
+    const rows = leaks.querySelectorAll('[data-leak]');
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows[0]!.className).toContain('bad');
+    // human words only: no unit, service, path or raw error on the 개요
+    const text = screen.getByTestId('hub-overview').textContent!;
+    for (const w of ['.service', 'systemd', 'sub1', '하트비트', '{"', 'Error']) expect(text).not.toContain(w);
+    expect(screen.getByTestId('ov-did').textContent).toContain('아직 없음');
+    expect(screen.getByTestId('ov-decide').textContent).toContain('승인 요청을 읽지 못했어요');
+    // every mode is one press away in the inlay
+    fireEvent.click(screen.getByRole('button', { name: /^QUANT .*열기$/ }));
     expect(onOpenMode).toHaveBeenCalledWith('quant');
-    expect(screen.getByText(/푸시 · 변화 때마다/)).toBeTruthy(); // in 서버, not the header
+    // the rest is folded, closed
+    expect(screen.getByTestId<HTMLDetailsElement>('hub-server').open).toBe(false);
+    expect(screen.getByText(/변화가 있을 때마다 바로/)).toBeTruthy();
     expect(document.querySelector('form, input, select, textarea')).toBeNull();
   });
 
-  it('says 폴링 and the stale time when there is no push and the last fetch failed', () => {
+  it('says 15초마다 확인 and the stale time when there is no push and the last fetch failed', () => {
     render(<HubOverview status={STATUS} error="HTTP 503" loading={false} fetchedAt={T - 120_000} now={T} pushOn={false} onOpenMode={() => {}} onRefresh={() => {}} />);
-    expect(screen.getByText(/폴링 15초/)).toBeTruthy();
+    expect(screen.getByText('15초마다 확인')).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toContain('마지막 성공 2분 전');
   });
 });
@@ -227,7 +220,7 @@ it('QUANT counts every account and renders null readings with a quiet reason alo
   expect(screen.getByTestId('hub-lead').textContent).toContain('계정 2');
   cleanup();
   render(<HubOverview status={{ ...STATUS, modes: STATUS.modes.map((m) => m.id === 'quant' ? value : m) }} error={null} loading={false} fetchedAt={T} now={T} pushOn onOpenMode={() => {}} onRefresh={() => {}} />);
-  expect(screen.getByRole('article', { name: 'QUANT' }).textContent).toContain('계정 2');
+  expect(screen.getByRole('button', { name: /^QUANT .*열기$/ }).textContent).toContain('QUANT');
 });
 
 

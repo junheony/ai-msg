@@ -6,16 +6,20 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { HubGame, HubGameDay, HubGameLimit, HubModeId, HubResolved, HubStatus } from '../../shared/hub-types';
+import type { HubFlap, HubGame, HubGameDay, HubGameLimit, HubModeId, HubResolved, HubStatus } from '../../shared/hub-types';
 import { HUB_MODE_IDS } from '../../shared/hub-types';
-import { achievementsOf, healthScore, kstDay, streakOf } from '../../shared/hub-game';
+import { achievementsOf, alertKey, healthScore, kstDay, streakOf } from '../../shared/hub-game';
 import type { HubSelfSeat } from './shared';
 
 export const HISTORY_DAYS = 90;
 export const HISTORY_RESOLVED = 20;
+/** A 주의 gone within this is a flap (a scan a few minutes late), not a fix: counted, kept out of 해결. */
+export const FLAP_MS = 10 * 60_000;
+/** Flap counts older than this are dropped. */
+export const FLAP_KEEP_MS = 7 * 86_400_000;
 
 interface OpenAlert { mode: HubModeId; modeName: string; text: string; level: 'warn' | 'bad'; since: string }
-export interface HubHistoryFile { v: 1; days: HubGameDay[]; open: Record<string, OpenAlert>; resolved: HubResolved[] }
+export interface HubHistoryFile { v: 1; days: HubGameDay[]; open: Record<string, OpenAlert>; resolved: HubResolved[]; flaps?: Record<string, HubFlap> }
 
 const empty = (): HubHistoryFile => ({ v: 1, days: [], open: {}, resolved: [] });
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -37,13 +41,16 @@ export function parseHistory(raw: string | null): HubHistoryFile {
   }
   const resolved = (Array.isArray(o.resolved) ? o.resolved : []).filter((r): r is HubResolved => isObj(r) && typeof r.mode === 'string' && MODES.has(r.mode) && typeof r.modeName === 'string'
     && typeof r.text === 'string' && (r.level === 'warn' || r.level === 'bad') && isIso(r.since) && isIso(r.resolvedAt) && typeof r.tookMs === 'number');
-  return { v: 1, days: dedupeDays(days), open, resolved: resolved.slice(0, HISTORY_RESOLVED) };
+  const flaps: Record<string, HubFlap> = {};
+  if (isObj(o.flaps)) for (const [k, f] of Object.entries(o.flaps)) {
+    if (isObj(f) && typeof f.mode === 'string' && MODES.has(f.mode) && typeof f.modeName === 'string' && typeof f.text === 'string' && typeof f.count === 'number' && f.count > 0 && isIso(f.lastAt)) flaps[k] = f as unknown as HubFlap;
+  }
+  return { v: 1, days: dedupeDays(days), open, resolved: resolved.slice(0, HISTORY_RESOLVED), ...(Object.keys(flaps).length ? { flaps } : {}) };
 }
 
 const dedupeDays = (days: HubGameDay[]): HubGameDay[] => [...new Map(days.map((d) => [d.day, d])).values()].sort((a, b) => a.day.localeCompare(b.day));
 
-/** The same 주의 across passes: its numbers ("2일째", "40분 전") change while it stays one problem. */
-export const alertKey = (mode: string, text: string): string => `${mode}\u0000${text.replace(/\d+(?:[.,]\d+)*/g, '#')}`;
+export { alertKey };
 
 /**
  * One pass folded into the record (pure). The day row keeps the worst of the day; a 주의 open last pass and gone now
@@ -67,15 +74,25 @@ export function foldPass(h: HubHistoryFile, status: HubStatus, now: number): Hub
       openNow[k] = { mode: m.id, modeName: m.name, text: prev?.text ?? a.text, level: a.level === 'bad' || prev?.level === 'bad' ? 'bad' : 'warn', since: prev?.since ?? nowIso };
     }
   }
-  const gone: HubResolved[] = Object.entries(h.open).filter(([k, a]) => !(k in openNow) && answering.has(a.mode))
+  const cleared: HubResolved[] = Object.entries(h.open).filter(([k, a]) => !(k in openNow) && answering.has(a.mode))
     .map(([, a]) => ({ mode: a.mode, modeName: a.modeName, text: a.text, level: a.level, since: a.since, resolvedAt: nowIso, tookMs: Math.max(0, now - Date.parse(a.since)) }));
+  // Gone within minutes is a flap: counted per 주의 (numbers folded, like alertKey), not pushed into 해결 where it would
+  // crowd out the real fixes.
+  const flaps: Record<string, HubFlap> = {};
+  for (const [k, f] of Object.entries(h.flaps ?? {})) if (now - Date.parse(f.lastAt) <= FLAP_KEEP_MS) flaps[k] = f;
+  const gone = cleared.filter((r) => {
+    if (r.tookMs >= FLAP_MS) return true;
+    const k = alertKey(r.mode, r.text);
+    flaps[k] = { mode: r.mode, modeName: r.modeName, text: flaps[k]?.text ?? r.text, count: (flaps[k]?.count ?? 0) + 1, lastAt: nowIso };
+    return false;
+  });
   // A mode that stopped answering keeps its 주의 open (neither lost nor 해결) until it reports again.
   for (const [k, a] of Object.entries(h.open)) if (!(k in openNow) && !answering.has(a.mode)) openNow[k] = a;
   const attention = Object.keys(openNow).length;
   const days = h.days.filter((d) => d.day !== day);
   const was = h.days.find((d) => d.day === day);
   days.push(was ? { day, down: was.down || down, minScore: Math.min(was.minScore, score), maxAttention: Math.max(was.maxAttention, attention) } : { day, down, minScore: score, maxAttention: attention });
-  return { v: 1, days: dedupeDays(days).slice(-HISTORY_DAYS), open: openNow, resolved: [...gone.reverse(), ...h.resolved].slice(0, HISTORY_RESOLVED) };
+  return { v: 1, days: dedupeDays(days).slice(-HISTORY_DAYS), open: openNow, resolved: [...gone.reverse(), ...h.resolved].slice(0, HISTORY_RESOLVED), ...(Object.keys(flaps).length ? { flaps } : {}) };
 }
 
 /** The `game` block for the 개요 from the record and the seats' weekly limits. */
@@ -84,7 +101,9 @@ export function gameOf(h: HubHistoryFile, now: number, seats: readonly HubSelfSe
   const { streak, best, last7 } = streakOf(h.days, today);
   const resolvedToday = h.resolved.filter((r) => kstDay(Date.parse(r.resolvedAt)) === today).length;
   const limits: HubGameLimit[] = seats.filter((s) => s.status !== 'login').map((s) => ({ id: s.id, label: s.label, weekly: s.weekly, resetsAt: s.weeklyResetsAt }));
-  return { streak, best, last7, since: h.days[0]?.day ?? today, resolved: h.resolved, resolvedToday, achievements: achievementsOf({ days: h.days, today, streak, best, resolvedToday, limits }), limits };
+  const open = Object.values(h.open).sort((a, b) => a.since.localeCompare(b.since)).map(({ mode, modeName, text, level, since }) => ({ mode, modeName, text, level, since }));
+  const flaps = Object.values(h.flaps ?? {}).sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+  return { streak, best, last7, since: h.days[0]?.day ?? today, resolved: h.resolved, resolvedToday, achievements: achievementsOf({ days: h.days, today, streak, best, resolvedToday, limits }), limits, open, flaps };
 }
 
 export interface HubHistory { record(status: HubStatus): Promise<HubGame> }

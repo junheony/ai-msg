@@ -1,0 +1,239 @@
+{
+ "label": "before",
+ "net": {
+  "down": 20,
+  "up": 5,
+  "rtt": 40,
+  "cpu": 4
+ },
+ "runs": 5,
+ "cold": {
+  "firstOverviewMs": 1729,
+  "dclMs": 904,
+  "kB": 2607,
+  "requests": 45
+ },
+ "warm": {
+  "firstOverviewMs": 457,
+  "dclMs": 175,
+  "kB": 184,
+  "requests": 45
+ },
+ "statusPollKB": 178,
+ "raw": {
+  "cold": [
+   {
+    "lead": 1890,
+    "dcl": 904,
+    "writes": 0,
+    "bytes": 2669419,
+    "reqs": 45,
+    "top": [
+     "429K /assets/main-Bd4y5qBU.js",
+     "249K /assets/vendor-DS4kmOYd.js",
+     "234K /assets/hub-sections-C7krOY9t.css",
+     "214K /assets/react-jJ-S-UmE.js",
+     "178K /api/hub/status",
+     "165K /assets/HubPage-BXhzDGYm.js",
+     "93K /assets/vendor-YGUPfxYi.css",
+     "71K /assets/main-DYi0B-D8.css",
+     "69K /assets/HubView-DaQtniCu.js",
+     "61K /assets/HubPage-CZGoETjq.css",
+     "51K /assets/hahmlet-110-wght-normal-BIfAfjpu.woff2",
+     "49K /assets/hahmlet-113-wght-normal-DD1hkxN8.woff2"
+    ]
+   },
+   {
+    "lead": 1843,
+    "dcl": 931,
+    "writes": 0,
+    "bytes": 2669419,
+    "reqs": 45,
+    "top": [
+     "429K /assets/main-Bd4y5qBU.js",
+     "249K /assets/vendor-DS4kmOYd.js",
+     "234K /assets/hub-sections-C7krOY9t.css",
+     "214K /assets/react-jJ-S-UmE.js",
+     "178K /api/hub/status",
+     "165K /assets/HubPage-BXhzDGYm.js",
+     "93K /assets/vendor-YGUPfxYi.css",
+     "71K /assets/main-DYi0B-D8.css",
+     "69K /assets/HubView-DaQtniCu.js",
+     "61K /assets/HubPage-CZGoETjq.css",
+     "51K /assets/hahmlet-110-wght-normal-BIfAfjpu.woff2",
+     "49K /assets/hahmlet-113-wght-normal-DD1hkxN8.woff2"
+    ]
+   },
+   {
+    "lead": 1729,
+    "dcl": 866,
+    "writes": 0,
+    "bytes": 2669419,
+    "reqs": 45,
+    "top": [
+     "429K /assets/main-Bd4y5qBU.js",
+     "249K /assets/vendor-DS4kmOYd.js",
+     "234K /assets/hub-sections-C7krOY9t.css",
+     "214K /assets/react-jJ-S-UmE.js",
+     "178K /api/hub/status",
+     "165K /assets/HubPage-BXhzDGYm.js",
+     "93K /assets/vendor-YGUPfxYi.css",
+     "71K /assets/main-DYi0B-D8.css",
+     "69K /assets/HubView-DaQtniCu.js",
+     "61K /assets/HubPage-CZGoETjq.css",
+     "51K /assets/hahmlet-110-wght-normal-BIfAfjpu.woff2",
+     "49K /assets/hahmlet-113-wght-normal-DD1hkxN8.woff2"
+    ]
+   },
+   {
+    "lead": 1690,
+    "dcl": 911,
+    "writes": 0,
+    "bytes": 2669419,
+    "reqs": 45,
+    "top": [
+     "429K /assets/main-Bd4y5qBU.js",
+     "249K /assets/vendor-DS4kmOYd.js",
+     "234K /assets/hub-sections-C7krOY9t.css",
+     "214K /assets/react-jJ-S-UmE.js",
+     "178K /api/hub/status",
+     "165K /assets/HubPage-BXhzDGYm.js",
+     "93K /assets/vendor-YGUPfxYi.css",
+     "71K /assets/main-DYi0B-D8.css",
+     "69K /assets/HubView-DaQtniCu.js",
+     "61K /assets/HubPage-CZGoETjq.css",
+     "51K /assets/hahmlet-110-wght-normal-BIfAfjpu.woff2",
+     "49K /assets/hahmlet-113-wght-normal-DD1hkxN8.woff2"
+    ]
+   },
+   {
+    "lead": 1521,
+    "dcl": 844,
+    "writes": 0,
+    "bytes": 2669419,
+    "reqs": 45,
+    "top": [
+     "429K /assets/main-Bd4y5qBU.js",
+     "249K /assets/vendor-DS4kmOYd.js",
+     "234K /assets/hub-sections-C7krOY9t.css",
+     "214K /assets/react-jJ-S-UmE.js",
+     "178K /api/hub/status",
+     "165K /assets/HubPage-BXhzDGYm.js",
+     "93K /assets/vendor-YGUPfxYi.css",
+     "71K /assets/main-DYi0B-D8.css",
+     "69K /assets/HubView-DaQtniCu.js",
+     "61K /assets/HubPage-CZGoETjq.css",
+     "51K /assets/hahmlet-110-wght-normal-BIfAfjpu.woff2",
+     "49K /assets/hahmlet-113-wght-normal-DD1hkxN8.woff2"
+    ]
+   }
+  ],
+  "warm": [
+   {
+    "lead": 457,
+    "dcl": 175,
+    "writes": 0,
+    "bytes": 188469,
+    "reqs": 45,
+    "top": [
+     "178K /api/hub/status",
+     "2K /",
+     "2K /api/hub/ctl/runs",
+     "2K /api/hub/ctl/state",
+     "0K /assets/main-Bd4y5qBU.js",
+     "0K /assets/modulepreload-polyfill-P2Xu9kJm.js",
+     "0K /assets/rolldown-runtime-XKyaHtl9.js",
+     "0K /assets/react-jJ-S-UmE.js",
+     "0K /assets/accounts-DHrbqtAG.js",
+     "0K /assets/EngineMark-CsMnVK9V.js",
+     "0K /assets/hub-sections-CIcuNn9F.js",
+     "0K /assets/models-Byn-gvph.js"
+    ]
+   },
+   {
+    "lead": 543,
+    "dcl": 177,
+    "writes": 0,
+    "bytes": 188469,
+    "reqs": 45,
+    "top": [
+     "178K /api/hub/status",
+     "2K /",
+     "2K /api/hub/ctl/runs",
+     "2K /api/hub/ctl/state",
+     "0K /assets/main-Bd4y5qBU.js",
+     "0K /assets/modulepreload-polyfill-P2Xu9kJm.js",
+     "0K /assets/rolldown-runtime-XKyaHtl9.js",
+     "0K /assets/react-jJ-S-UmE.js",
+     "0K /assets/accounts-DHrbqtAG.js",
+     "0K /assets/EngineMark-CsMnVK9V.js",
+     "0K /assets/hub-sections-CIcuNn9F.js",
+     "0K /assets/models-Byn-gvph.js"
+    ]
+   },
+   {
+    "lead": 705,
+    "dcl": 445,
+    "writes": 0,
+    "bytes": 188469,
+    "reqs": 45,
+    "top": [
+     "178K /api/hub/status",
+     "2K /",
+     "2K /api/hub/ctl/runs",
+     "2K /api/hub/ctl/state",
+     "0K /assets/main-Bd4y5qBU.js",
+     "0K /assets/modulepreload-polyfill-P2Xu9kJm.js",
+     "0K /assets/rolldown-runtime-XKyaHtl9.js",
+     "0K /assets/react-jJ-S-UmE.js",
+     "0K /assets/accounts-DHrbqtAG.js",
+     "0K /assets/EngineMark-CsMnVK9V.js",
+     "0K /assets/hub-sections-CIcuNn9F.js",
+     "0K /assets/models-Byn-gvph.js"
+    ]
+   },
+   {
+    "lead": 426,
+    "dcl": 160,
+    "writes": 0,
+    "bytes": 188469,
+    "reqs": 45,
+    "top": [
+     "178K /api/hub/status",
+     "2K /",
+     "2K /api/hub/ctl/runs",
+     "2K /api/hub/ctl/state",
+     "0K /assets/main-Bd4y5qBU.js",
+     "0K /assets/modulepreload-polyfill-P2Xu9kJm.js",
+     "0K /assets/rolldown-runtime-XKyaHtl9.js",
+     "0K /assets/react-jJ-S-UmE.js",
+     "0K /assets/accounts-DHrbqtAG.js",
+     "0K /assets/EngineMark-CsMnVK9V.js",
+     "0K /assets/hub-sections-CIcuNn9F.js",
+     "0K /assets/models-Byn-gvph.js"
+    ]
+   },
+   {
+    "lead": 396,
+    "dcl": 148,
+    "writes": 0,
+    "bytes": 188469,
+    "reqs": 45,
+    "top": [
+     "178K /api/hub/status",
+     "2K /",
+     "2K /api/hub/ctl/runs",
+     "2K /api/hub/ctl/state",
+     "0K /assets/main-Bd4y5qBU.js",
+     "0K /assets/modulepreload-polyfill-P2Xu9kJm.js",
+     "0K /assets/rolldown-runtime-XKyaHtl9.js",
+     "0K /assets/react-jJ-S-UmE.js",
+     "0K /assets/accounts-DHrbqtAG.js",
+     "0K /assets/EngineMark-CsMnVK9V.js",
+     "0K /assets/hub-sections-CIcuNn9F.js",
+     "0K /assets/models-Byn-gvph.js"
+    ]
+   }
+  ]
+ }
+}

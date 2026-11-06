@@ -20,6 +20,7 @@ import { buildShortsView } from '../../src/server/hub/shorts';
 import { CHANNELS, HISTORY, LEDGER, NOW, PROBES_OK, STATUS } from '../../src/server/hub/__fixtures__/shorts';
 import { isLabEmbedPath, relayLabRequest } from '../../src/server/hub/labEmbed';
 import { usageFixture } from './usage-fixture';
+import { compressedFile, isCompressibleFile, isHashedAsset, MIN_COMPRESS_BYTES, pickEncoding, sendJson } from '../../src/server/compress';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const port = Number(process.env.BRIEF9_PORT ?? 9391);
@@ -34,6 +35,7 @@ const shorts = buildShortsView({ status: j(STATUS), channels: j(CHANNELS), histo
 for (const m of status.modes) if (m.id === 'video') m.shorts = shorts;
 
 const ctl = process.env.CTL === '1';
+const wire = process.env.WIRE ?? '';
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
 const ctlModes = Object.fromEntries(status.modes.map((m) => [m.id, { locked: m.id === 'trading' || m.id === 'quant', cwd: m.id === 'video' ? '~/engineering-shorts' : null, bot: null, pending: 0 }]));
 const appr = (o: Record<string, unknown>) => ({ from: 'shorts-bot', kind: 'generic', detail: '', links: [], locked: null, hook: false, ...o });
@@ -44,6 +46,24 @@ const ctlState = {
 };
 const run = (i: number, title: string, mode: string, alive: boolean, statusKind: string, min: number) => ({ id: `jobs:2026110${i}-x`, root: 'jobs', name: `2026110${i}-x`, path: `~/jobs/2026110${i}-x`, title, mode, engine: 'claude', account: 'b', launchedByMsg: true, pids: alive ? [{ pid: 4000 + i, alive: true, source: 'msg', file: 'msg-job.json', stoppable: true, why: null }] : [], alive, startedAt: ago(min + 30), endedAt: alive ? null : ago(min), elapsedMs: 30 * 60_000, status: statusKind === 'done' ? 'DONE' : statusKind === 'blocked' ? 'BLOCKED: 한도' : null, statusKind, limitHit: false, hasReport: !alive, hasLog: true, locked: null, cwd: null, updatedAt: ago(min) });
 const ctlRuns = [run(4, '개요에서 실행 관리 치우기', 'msg', true, 'none', 0), run(3, '5화 썸네일 두 안 만들기', 'video', false, 'done', 90), run(2, '야핑봇 수집 오류 원인 찾기', 'yapping', false, 'blocked', 300), run(1, '게임 레벨 3 밸런스', 'game', false, 'done', 1500)];
+if (wire === 'brief21') {
+  // BRIEF21 shots: two more finished runs (one 배움, one 검증) and a SYNTHETIC HubGame — the demo snapshot carries none.
+  // The `open` start times, the resolved items and the NEXUS flap count are made up for the preview; the alert texts are
+  // the snapshot's own. The real hub fills these from ~/.config/deck/hub-history.json.
+  ctlRuns.push(run(5, 'NEXUS 유닛 실패 원인 조사', 'nexus', false, 'done', 200), { ...run(6, '개요 화면 테스트 통과 확인', 'msg', false, 'done', 40), status: 'VALIDATED' });
+  const at = (mode: string, nth: number, min: number) => { const m = status.modes.find((x) => x.id === mode)!; const a = m.alerts[nth]!; return { mode, modeName: m.name, text: a.text, level: a.level, since: ago(min) }; };
+  status.game = {
+    streak: 0, best: 4, since: '2026-10-02', resolvedToday: 1, achievements: [],
+    limits: [{ id: 'a', label: 'Claude 1', weekly: 41, resetsAt: ago(-3 * 1440) }, { id: 'b', label: 'Claude 2', weekly: 86, resetsAt: ago(-2 * 1440) }],
+    last7: ['10-26', '10-27', '10-28', '10-29', '10-30', '10-31', '11-01'].map((d, i) => ({ day: `2026-${d}`, state: i === 4 ? 'down' : i < 2 ? 'none' : 'ok' })) as never,
+    open: [at('quant', 1, 20 * 1440), at('yapping', 0, 5 * 1440 + 200), at('trading', 0, 3 * 1440), at('nexus', 1, 2 * 1440 + 90), at('updown', 0, 6 * 60), at('video', 0, 26 * 60), at('msg', 0, 9 * 60)],
+    resolved: [
+      { mode: 'ops', modeName: 'OPS · 펍덱', text: '프린터 sub2 하트비트 정지', level: 'warn', since: ago(9 * 60), resolvedAt: ago(3 * 60), tookMs: 6 * 3600_000 },
+      { mode: 'game', modeName: '게임 스튜디오', text: '빌드 실패 · 레벨 3', level: 'bad', since: ago(26 * 60), resolvedAt: ago(20 * 60), tookMs: 6 * 3600_000 },
+    ],
+    flaps: [{ mode: 'nexus', modeName: 'NEXUS', text: '스캔 정체 17개 전략 · 최대 9시간 5분 전', count: 7, lastAt: ago(25) }],
+  } as unknown as HubStatus['game'];
+}
 
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'msg-brief9-qa-'));
 await fs.chmod(dir, 0o700);
@@ -98,12 +118,26 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/build') { json(res, 200, { build: null }); return; }
     if (url.pathname === '/api/bootstrap' || url.pathname === '/api/sessions') { json(res, 200, bootstrap); return; }
     if (url.pathname === '/api/usage') { json(res, 200, usageFixture); return; }
-    if (url.pathname === '/api/hub/status') { json(res, 200, { ...status, generatedAt: new Date(NOW).toISOString() }); return; }
+    if (url.pathname === '/api/hub/status') { if (wire === 'brief21') await sendJson(req, res, 200, { ...status, generatedAt: new Date(NOW).toISOString() }); else json(res, 200, { ...status, generatedAt: new Date(NOW).toISOString() }); return; }
     json(res, 404, { error: 'not in preview' }); return;
   }
   const file = path.resolve(uiDir, '.' + (url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)));
   if (!file.startsWith(uiDir + path.sep)) { json(res, 403, {}); return; }
-  try { const body = await fs.readFile(file); res.writeHead(200, { 'content-type': types[path.extname(file)] ?? 'application/octet-stream' }); res.end(body); }
+  try {
+    // WIRE (BRIEF21 measurements): 'prod-before' answers with the production server's headers before BRIEF21 (assets
+    // max-age=3600, nothing compressed); 'brief21' with its headers after (hashed assets immutable, brotli/gzip via the
+    // production compress.ts). Unset keeps the old preview behaviour (no cache headers).
+    const st = await fs.stat(file);
+    const rel = path.relative(uiDir, file);
+    const type = types[path.extname(file)] ?? 'application/octet-stream';
+    if (wire === 'prod-before' || wire === 'brief21') {
+      const cache = rel === 'index.html' ? 'no-store' : wire === 'brief21' && isHashedAsset(rel) ? 'public, max-age=31536000, immutable' : 'public, max-age=3600';
+      const enc = wire === 'brief21' && isCompressibleFile(file) && st.size >= MIN_COMPRESS_BYTES ? pickEncoding(req.headers['accept-encoding']) : null;
+      if (enc) { const body = await compressedFile(file, st, enc); res.writeHead(200, { 'content-type': type, 'cache-control': cache, 'content-encoding': enc, vary: 'accept-encoding', 'content-length': String(body.length) }); res.end(body); return; }
+      const body = await fs.readFile(file); res.writeHead(200, { 'content-type': type, 'cache-control': cache, 'content-length': String(body.length) }); res.end(body); return;
+    }
+    const body = await fs.readFile(file); res.writeHead(200, { 'content-type': type }); res.end(body);
+  }
   catch { const body = await fs.readFile(path.join(uiDir, 'index.html')); res.writeHead(200, { 'content-type': 'text/html' }); res.end(body); }
 });
 const wss = new WebSocketServer({ noServer: true });

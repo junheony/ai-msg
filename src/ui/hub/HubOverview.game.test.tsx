@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { HubOverview } from './HubOverview';
 import { hubStatusFixture } from './__fixtures__/status';
@@ -34,75 +34,68 @@ const game: HubGame = {
 
 const show = (status: HubStatus) => render(<HubOverview status={status} error={null} loading={false} fetchedAt={T} now={T} pushOn onOpenMode={() => {}} onRefresh={() => {}} />);
 
+beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
-describe('HubOverview gamification', () => {
-  it('has no score ring, no HP bars and no 주의 list; 지금 할 일 leads, the history-backed parts hide (no game block)', () => {
+describe('HubOverview (BRIEF21: three answers)', () => {
+  it('leads with one sentence and three blocks; no score ring, no mode list, no 먼저 볼 것', () => {
     show(STATUS);
     expect(screen.queryByTestId('hub-score')).toBeNull();
-    expect(screen.queryByRole('meter', { name: /HP$/ })).toBeNull();
-    expect(screen.queryByRole('list', { name: '주의' })).toBeNull();
-    expect(screen.queryByRole('region', { name: '주의 목록' })).toBeNull();
-    expect(screen.getByTestId('hub-overview').textContent).not.toMatch(/건강 점수|HP/);
-    const now = screen.getByRole('region', { name: '지금 상태' });
-    expect(within(now).getByTestId('hub-lead')).toBeTruthy();
-    expect(within(now).getByRole('list', { name: '할 일' }).querySelectorAll('li')).toHaveLength(2);
-    // the history-backed parts hide
-    expect(screen.queryByRole('region', { name: '무장애 연속' })).toBeNull();
-    expect(screen.queryByRole('region', { name: '계정 한도' })).toBeNull();
-    expect(screen.queryByRole('region', { name: '업적' })).toBeNull();
-    expect(screen.queryByRole('list', { name: '최근 해결' })).toBeNull();
-  });
-
-  it('says so plainly when there is nothing to do', () => {
-    show({ ...STATUS, modes: STATUS.modes.map((m) => ({ ...m, state: 'ok' as const, alerts: [] })) });
+    expect(screen.queryByRole('region', { name: '모드' })).toBeNull();
     expect(screen.queryByRole('list', { name: '할 일' })).toBeNull();
-    expect(screen.getByRole('region', { name: '지금 상태' }).textContent).toContain('지금 할 일 없음');
-    expect(screen.getByTestId('hub-lead').textContent).toContain('지금 결정할 것 없음');
+    expect(screen.getByTestId('hub-lead').querySelector('h1')!.textContent).toBe('NEXUS에서 시간이 가장 많이 새고 있어요');
+    for (const id of ['ov-did', 'ov-leaks', 'ov-decide']) expect(screen.getByTestId(id)).toBeTruthy();
+    // no controls feed (older server): said so, not shown as zero
+    expect(screen.getByTestId('ov-did').textContent).toContain('작업 기록을 읽지 못했어요');
+    expect(screen.getByTestId('ov-decide').textContent).toContain('승인 요청을 읽지 못했어요');
   });
 
-  it('puts an account near its weekly cap on 할 일, and never shows a file, path or service name there', () => {
+  it('새는 곳: worst first, in plain words, with how long it has stood when the record knows', () => {
+    const open = [{ mode: 'ops' as const, modeName: 'OPS · 펍덱', text: 'sub1 하트비트 정지 · 40분 전', level: 'warn' as const, since: iso(T - 3 * 24 * 60 * MIN) }];
+    show({ ...STATUS, game: { ...game, open } });
+    const rows = screen.getByTestId('ov-leaks').querySelectorAll('[data-leak]');
+    expect([...rows].map((r) => r.getAttribute('data-leak'))).toEqual(['alert:nexus', 'alert:ops']);
+    expect(rows[0]!.textContent).toContain('연결 실패');
+    expect(rows[0]!.textContent).toContain('시작 기록 없음');
+    expect(rows[1]!.textContent).toContain('3일째');
+    expect(rows[1]!.textContent).toContain('마지막 신호 정지');
+    expect(screen.getByTestId('ov-leaks').textContent).not.toMatch(/sub1|하트비트/);
+  });
+
+  it('says so plainly when nothing leaks and nothing waits', () => {
+    show({ ...STATUS, modes: STATUS.modes.map((m) => ({ ...m, state: 'ok' as const, alerts: [] })) });
+    expect(screen.getByTestId('ov-leaks').textContent).toContain('새는 곳 없음');
+    expect(screen.getByTestId('hub-lead').textContent).toContain('정하실 일도, 막힌 곳도 없어요');
+  });
+
+  it('an account near its weekly cap and a flapping alert are leaks; never a file, path or service name', () => {
     const quant = STATUS.modes.find((m) => m.id === 'quant')!;
-    const noisy = { ...quant, state: 'warn' as const, alerts: [{ level: 'warn' as const, text: 'v9pp-ex 실패 · renders/draft.mp4', hint: 'systemctl --user restart quant' }], page: { ...quant.page!, headline: 'job_runner 멈춤' } };
-    show({ ...STATUS, modes: STATUS.modes.map((m) => (m.id === 'quant' ? noisy : m)), game: { ...game, limits: [{ id: 'b', label: 'Claude B', weekly: 97, resetsAt: iso(T + 26 * 60 * MIN) }, ...game.limits] } });
-    const todo = screen.getByRole('list', { name: '할 일' });
-    const limit = todo.querySelector('[data-todo="limit-b"]')!;
-    expect(limit.className).toBe('bad');
-    expect(limit.textContent).toContain('이번 주 한도 97% 사용');
-    expect(todo.querySelector('[data-todo="limit-a"]')).toBeNull(); // 30%: nothing to do
-    const q = todo.querySelector('[data-todo="mode-quant"]')!;
-    expect(q.textContent).toContain('주의 상태');
-    expect(todo.textContent).not.toMatch(/renders|\.mp4|systemctl|restart|서비스/);
-    expect(screen.getByTestId('hub-lead').textContent).not.toMatch(/systemctl|서비스/);
+    const noisy = { ...quant, state: 'warn' as const, alerts: [{ level: 'warn' as const, text: 'v9pp-ex 실패 · renders/draft.mp4', hint: 'systemctl --user restart quant' }] };
+    show({ ...STATUS, modes: STATUS.modes.map((m) => (m.id === 'quant' ? noisy : m)), game: { ...game, limits: [{ id: 'b', label: 'Claude B', weekly: 97, resetsAt: iso(T + 26 * 60 * MIN) }, ...game.limits], flaps: [{ mode: 'nexus', modeName: 'NEXUS', text: '스캔 정체 · 5분 전', count: 23, lastAt: iso(T - MIN) }] } });
+    const leaks = screen.getByTestId('ov-leaks');
+    const all = [...leaks.querySelectorAll('[data-leak]')].map((r) => r.getAttribute('data-leak'));
+    expect(all).toContain('limit:b');
+    expect(all).not.toContain('limit:a');
+    expect(leaks.querySelector('[data-leak="limit:b"]')!.className).toContain('bad');
+    expect(leaks.textContent).toContain('이번 주 한도 97% 사용');
+    expect(leaks.querySelector('[data-leak="flap:nexus"]')!.textContent).toContain('23번');
+    expect(leaks.textContent).toContain('작업 하나 실패');
+    expect(screen.getByTestId('hub-overview').textContent).not.toMatch(/renders|\.mp4|systemctl|restart|v9pp/);
   });
 
-  it('shows the streak beside 지금 할 일, the last 24h of 해결 (two at most, not 할 일 rows), limits and badges', () => {
+  it('records and limits are folded under the three answers, closed', () => {
     show({ ...STATUS, game });
-    const streak = screen.getByRole('region', { name: '무장애 연속' });
+    const fold = screen.getByText('기록과 업적').closest('details')!;
+    expect(fold.open).toBe(false);
+    const streak = within(fold).getByRole('region', { name: '무장애 연속' });
     expect(streak.textContent).toContain('12');
     expect(within(streak).getByRole('list', { name: '최근 7일' }).querySelectorAll('li')).toHaveLength(7);
-
-    const resolved = screen.getByRole('list', { name: '최근 해결' });
-    const rows = within(resolved).getAllByRole('listitem');
-    expect(rows).toHaveLength(2);
-    expect(resolved.textContent).toContain('시세 피드 끊김');
-    expect(resolved.textContent).not.toContain('어제보다 오래된 해결');
-    expect(resolved.closest('ul.att')).toBeNull();
-    expect(streak.textContent).toContain('오늘 해결 2건');
-
-    const a = screen.getByRole('meter', { name: 'Claude A 주간 한도' });
-    expect(a.getAttribute('aria-valuenow')).toBe('30');
-    expect(screen.getByRole('meter', { name: 'Gemini 주간 한도' }).getAttribute('aria-valuetext')).toBe('정보 없음');
-
-    const badges = screen.getByRole('region', { name: '업적' });
-    expect(badges.querySelectorAll('li.earned')).toHaveLength(2);
-    expect(badges.querySelectorAll('li.locked')).toHaveLength(3);
-    expect(screen.getByRole('meter', { name: '30일 무장애 진행' }).getAttribute('aria-valuenow')).toBe('40');
-  });
-
-  it('reads 0 days honestly on the first recorded day', () => {
-    show({ ...STATUS, game: { ...game, streak: 0, best: 0, since: '2026-10-30', last7: game.last7.map((d, i) => ({ ...d, state: i === 6 ? 'down' : 'none' })), resolved: [], resolvedToday: 0 } });
-    expect(screen.getByRole('region', { name: '무장애 연속' }).textContent).toContain('오늘부터 기록');
-    expect(screen.queryByRole('list', { name: '최근 해결' })).toBeNull();
+    expect(within(fold).getByRole('list', { name: '해결 기록' }).textContent).toContain('시세 피드 끊김');
+    expect(within(fold).getByRole('list', { name: '업적' }).querySelectorAll('li.earned')).toHaveLength(2);
+    const limits = screen.getByText('계정 한도').closest('details')!;
+    expect(limits.open).toBe(false);
+    expect(within(limits).getByRole('meter', { name: 'Claude A 주간 한도' }).getAttribute('aria-valuenow')).toBe('30');
+    // 해결 in the window shows in 한 일 as 풀린 문제, with how long it stood
+    expect(screen.getByTestId('ov-did').textContent).toContain('그 사이 풀린 문제 3건');
   });
 });

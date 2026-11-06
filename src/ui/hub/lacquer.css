@@ -140,7 +140,7 @@ html, body, #root { background: var(--frame); }
 .sec .b { padding-bottom: 8px; }
 
 /* rows and chips */
-.att li, .ov-todo li { border-radius: 0; }
+.att li { border-radius: 0; }
 .hub-st { height: 24px; padding: 0 10px 0 9px; border: 0; background: var(--pill-bg); font-family: var(--font); font-weight: 550; }
 .hub-st.warn { background: color-mix(in srgb, var(--hub-warn) 14%, transparent); color: var(--hub-warn); }
 .hub-st.bad { background: color-mix(in srgb, var(--hub-bad) 15%, transparent); color: var(--hub-bad); }
@@ -159,12 +159,11 @@ html, body, #root { background: var(--frame); }
 /* ───────── the 개요 ───────── */
 .hub-page.ov { max-width: 1320px; }
 .ov-bar { padding-top: 30px; }
-.ov-bar + .ov-brief { margin-top: 22px; }
-.ov-brief { gap: 30px; }
+.ov-bar + .ov-lead { margin-top: 22px; }
 .ov-lead { gap: 14px; }
 .ov-lead .ov-say { max-width: 15em; }
 .ov-say { font-weight: 560; font-size: clamp(calc(36px * var(--font-scale, 1)), 5vw, calc(68px * var(--font-scale, 1))); line-height: 1.06; letter-spacing: -.04em; }
-.ov-counts { font-size: var(--fs-base); }
+.ov-say { word-break: keep-all; }
 
 /* the inlay: the one bold place */
 .ov-inlay { --tray: #0f0a09; display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 6px; padding: 8px; border-radius: var(--r-panel); background: var(--tray); box-shadow: inset 0 2px 10px rgb(0 0 0 / .7), inset 0 0 0 1px rgb(0 0 0 / .5), 0 1px 0 rgba(243, 236, 228, .05); }
@@ -195,26 +194,21 @@ html, body, #root { background: var(--frame); }
 }
 @keyframes inlay-sweep { 0% { opacity: 0; background-position: 130% 0; } 25% { opacity: 1; } 100% { opacity: 0; background-position: -60% 0; } }
 
-/* the figures under the inlay: plain, on the sheet, no box */
-.ov-band { display: flex; flex-wrap: wrap; row-gap: 16px; border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
-.ov-band > .ov-cell { flex: 0 1 auto; min-width: 150px; }
-.ov-cell { padding: 4px 22px 4px 18px; border-left: 1px solid var(--line); }
-.ov-band > :first-child { padding-left: 0; }
-.ov-cell-v b { font-family: var(--voice); font-weight: 540; font-size: calc(32px * var(--font-scale, 1)); letter-spacing: -.03em; font-variant-numeric: lining-nums tabular-nums; }
-.ov-cell-btn { border-radius: 0; }
-.ov-cell-btn:hover { background: transparent; }
-.ov-cell-btn:hover .ov-cell-s { text-decoration: underline; text-underline-offset: 3px; }
-
-.ov-h { border-bottom-color: var(--line); padding-bottom: 12px; }
-.ov-first { padding: 22px 26px 12px; border-radius: var(--r-panel); background: var(--panel); box-shadow: var(--raise); }
-.ov-first .ov-h { border-bottom: 0; padding-bottom: 4px; }
-.ov-todo li:last-child { border-bottom: 0; }
-
-/* the side column: the 승인함 and the limits as raised panels */
-.ov-side-block { padding: 20px 22px; border-radius: var(--r-panel); background: var(--panel); box-shadow: var(--raise); }
-
-/* mode rows: troubled rows carry a glaze edge, healthy ones are plain */
-.ov-row { border-radius: 0; }
+/* BRIEF21: the inlay is a strip, not a wall — one row of nine wide, 3×3 on a phone; the figure goes when there is no room */
+.ov-inlay { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
+.ov-tile { min-height: 78px; padding: 12px 12px 10px; }
+@container page (min-width: 640px) and (max-width: 1079px) { .ov-inlay:has(> :nth-child(9):last-child) { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@container page (min-width: 1080px) { .ov-inlay:has(> :nth-child(9):last-child) { grid-template-columns: repeat(9, minmax(0, 1fr)); } }
+@container page (max-width: 639px) {
+  .ov-inlay { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 6px; }
+  .ov-tile { min-height: 58px; padding: 10px 9px 8px; }
+  .ov-tile-f { display: none; }
+}
+/* the three answers sit on the sheet; 정하실 일, when it holds something, is the one raised surface below the inlay */
+.ov-decide:has(.ov-decide-list) { padding: 20px 22px 8px; border-radius: var(--r-panel); background: var(--panel); box-shadow: var(--raise); }
+.ov-decide:has(.ov-decide-list) .ov-ask:last-child { border-bottom: 0; }
+.ov-tally dd b { font-family: var(--voice); font-weight: 540; font-variant-numeric: lining-nums tabular-nums; }
+.ov-qh { border-bottom-color: var(--line); }
 
 @media (max-width: 720px) {
   .shell-main { margin: 0 4px; border-radius: 20px; }
@@ -226,19 +220,10 @@ html, body, #root { background: var(--frame); }
   .lead .h.long { font-size: calc(19px * var(--font-scale, 1)); }
   .ov-bar { padding-top: 20px; }
   .ov-say { font-size: calc(34px * var(--font-scale, 1)); }
-  .ov-inlay { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; padding: 6px; }
-  .ov-tile { min-height: 78px; padding: 12px 10px 10px; }
   .ov-tile-n { font-size: var(--fs-xs); }
-  .ov-tile-f { font-size: calc(15px * var(--font-scale, 1)); margin-top: 4px; }
-  .ov-band > .ov-cell { flex: 1 1 40%; min-width: 0; }
-  .ov-cell { padding: 2px 12px; }
-  .ov-band > :nth-child(odd) { border-left: 0; padding-left: 0; }
-  .ov-first { padding: 16px 16px 6px; }
-  .ov-side-block { padding: 16px; }
   .kpi { min-height: 92px; padding: 14px 16px 12px; }
 }
 @media (max-width: 360px) {
-  .ov-inlay { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ov-say { font-size: calc(29px * var(--font-scale, 1)); }
 }
 @media (prefers-reduced-motion: reduce) {

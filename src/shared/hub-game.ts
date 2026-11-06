@@ -46,6 +46,9 @@ export function streakOf(days: readonly HubGameDay[], today: string): { streak: 
 /** Weekly limits at or over this are 위험 (the gauge's tick). */
 export const LIMIT_TICK = 80;
 
+/** The same 주의 across passes: its numbers ("2일째", "40분 전") change while it stays one problem. */
+export const alertKey = (mode: string, text: string): string => `${mode}\u0000${text.replace(/\d+(?:[.,]\d+)*/g, '#')}`;
+
 /**
  * The five 업적, from the record and the current limits only:
  * 7일 무장애 · 30일 무장애 (best run) · 주의 0인 하루 (a finished recorded day with no warn/bad 주의) ·

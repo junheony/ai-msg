@@ -333,7 +333,15 @@ export interface HubGame {
   resolvedToday: number;
   achievements: HubAchievement[];
   limits: HubGameLimit[];
+  /** BRIEF21: the warn/bad 주의 open in the last pass with when each was first seen (oldest first). Optional for older servers. */
+  open?: HubOpenAlert[];
+  /** BRIEF21: 주의 that came and went within minutes, counted instead of listed as 해결 (newest first). */
+  flaps?: HubFlap[];
 }
+/** A 주의 still open and since when (the history file's first sighting). */
+export interface HubOpenAlert { mode: HubModeId; modeName: string; text: string; level: 'warn' | 'bad'; since: string }
+/** A 주의 that keeps clearing on its own within FLAP_MS: how often (in the kept window) and when last. */
+export interface HubFlap { mode: HubModeId; modeName: string; text: string; count: number; lastAt: string }
 
 /* ───────── Shorts 공장 (영상 mode, second project tab; src/server/hub/shorts.ts) ───────── */
 

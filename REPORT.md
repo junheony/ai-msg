@@ -1543,3 +1543,145 @@ STATUS: DONE
 - At 884px the inlay wraps as 6+3.
 
 STATUS: DONE
+
+## BRIEF21: the 개요 answers three questions; lighter to load
+
+### What the owner sees now (개요)
+The page reads top to bottom.
+
+1. **One sentence, chosen by priority.**
+   - When there are decisions: 정하실 일 N건만 보시면 돼요.
+   - Otherwise: X에서 시간이 가장 많이 새고 있어요.
+   - Otherwise: 정하실 일도, 막힌 곳도 없어요.
+   - Under it, one line: 최근 24시간 / 지난번(N시간 전) 이후, 에이전트가 N건을 끝냈고, M건을 하고 있어요.
+2. **The 자개 inlay (BRIEF20).** Every mode is one tile, one press away.
+3. **The three answers.**
+   - **에이전트가 한 일**
+     - 배움 / 보완 / 검증 counts.
+     - The finished runs, each tagged and linking to its report.
+     - 지금 하는 중.
+     - 그 사이 풀린 문제, with how long each problem lasted.
+   - **시간이 새는 곳**
+     - Ranked: 장애 first; then a run stopped mid-way; then standing alerts, longest-standing first; then accounts near their limit; then alerts that keep flapping.
+     - Each row shows how long it has stood (N일째) and gives one way in: 원인 조사 맡기기 (opens the matching 추천 card), 보고서, 한도 보기 or 보기.
+     - Only 4 rows are shown; the rest are folded.
+   - **정하실 일**
+     - At most 3, oldest first.
+     - Each one is one press: 승인 or 보류. A merge, a deploy, or anything that starts a run goes through 확인하고 승인 (a confirm dialog).
+     - 보류 is kept only in this browser. It sends nothing.
+     - Locked requests (QUANT/해당 채팅) are one line saying they are not decided here.
+4. **Folded, closed until opened.** These are each one ruled line:
+   - 추천 다음 작업, with the BRIEF17 behaviour unchanged: 승인 필요 / 바로 진행, 근거, 진행·보류, 직접 입력;
+   - 승인함 전체;
+   - 계정 한도;
+   - 기록과 업적;
+   - 서버 상태.
+5. **Removed from the 개요:**
+   - the figure band;
+   - 먼저 볼 것;
+   - the nine mode rows (the inlay replaces them);
+   - the 리서치 panel (it has its own tab).
+
+### Developer strings
+- Every alert line on the 개요 goes through `humanize()` in `src/ui/hub/briefing.ts`. It:
+  - drops everything after ": ", which is where raw errors sit;
+  - drops unit and slug names, paths, file names, dates and parentheses holding English;
+  - maps known phrases, for example 유닛 실패 4 (전체 15) → 자동 작업 15개 중 4개 실패, 하트비트 → 마지막 신호, DOWN → 멈춤 and stale >24h → 자료가 오래됨 (24시간 넘음).
+- If nothing human is left, the row says 확인이 필요한 알림. Raw text is never shown.
+- The capture audit checks visible text inside the 개요 for `~/`, `/home/`, `.service`, `.json`, `{"`, snake_case and kebab-slugs.
+  - Before: 5 hits per width (shorts-bot, quant-bot, neon-apex…).
+  - After: 0 at every width, in both themes.
+- Mode pages were not reworded in this pass.
+
+### Layout, 360 to 1920
+- **Split removed.** The `@container page (min-width: 980px)` two-column split, with its narrow text column and tall side panel, is gone.
+- **Three answers by container width:**
+  - 3 columns from 1080px;
+  - 2 columns from 640–1079, where 정하실 일 spans the top as one row per request with 보류 and 승인 on the right;
+  - 1 column below 640, where 정하실 일 comes first whenever it has anything.
+- **Inlay by container width:** 9 across from 1080, 5+4 at 640–1079, 3×3 below 640 (no figures there).
+- **Audited:** 390, 768, 980, 1100 and 1440, dark and light, 개요 and NEXUS. All 20 shots had 0 vertically stacked Korean text, 0 horizontal scroll and 0 console errors.
+- **Limitation of the before shots.** They are of the BRIEF20 build (`a4913bb`), not live :9320 (BRIEF17). The brief said not to touch the live port, so I did not capture it. The stacking audit found 0 stacked text in the BRIEF20 build at 980, so the stacking the owner saw on live is not shown in my before shots. The after layout removes the cause anyway: no column goes below its text width.
+
+### Lighter: measured, before vs after
+Both runs used the same read-only preview and data, on a throttled link: 20/5 Mbps, RTT 40ms, CPU ×4, 390px, median of 5. Before is BRIEF20 served the way prod serves it (WIRE=prod-before); after is this branch (WIRE=brief21).
+
+| | before | after |
+|---|---|---|
+| Cold load, bytes over the wire | 2607 kB | **1092 kB** (−58%) |
+| Cold load, first 개요 on screen | 1729 ms | **968 ms** (−44%) |
+| Cold load, DOMContentLoaded | 904 ms | **458 ms** |
+| Refresh (warm), bytes | 184 kB | **56 kB** (−70%) |
+| Refresh (warm), first 개요 | 457 ms | 443 ms |
+| One status poll | 178 kB | **50 kB** (−72%), even though the after status also carries the preview's synthetic `game` |
+
+How:
+- `src/server/compress.ts`: brotli or gzip as the browser offers, for static text and for `/api/hub/status`. Static files are compressed once per (file, mtime, size) into a bounded 48 MB cache.
+- Vite's content-hashed assets are served `immutable` for a year, so a refresh fetches none of them again.
+- The hub socket uses permessage-deflate (`ws.ts`).
+- HubPage and ResearchPage are lazy chunks, loaded when a mode tab opens instead of with the 개요.
+- The warm first-개요 time barely moved: on refresh it is bound by JS parse and render, not by the network.
+- Raw numbers: `shots-polish/brief21/perf-before.json` and `perf-after.json`.
+
+### Where the data comes from: real, derived or missing
+- **Real (read as is):**
+  - finished, running and blocked runs (`/api/hub/ctl/runs`: title, status, end time, report);
+  - approval requests and their lock (`/api/hub/ctl/state`);
+  - engine availability;
+  - weekly account limits;
+  - each mode's alerts (`/api/hub/status`).
+- **Derived, with no new collector:**
+  - **배움/보완/검증.** From the run's own words: STATUS VALIDATED/PASS or a checking title → 검증; a looking-into title → 배움; else 보완. This is a heuristic on the title, not a field the agents write.
+  - **"Since last time".** The previous visit is kept in this browser (`deck.hub.seen`). A refresh within 30 minutes keeps the same window. A first visit reads the last 24 hours, and the window is capped at 7 days.
+  - **How long an alert has stood.** This is new on the server, in `hub-history.ts`. The history it already keeps now also exposes `open`: each open alert with the time it was first seen.
+  - **Alerts that keep flapping.** An alert that clears within 10 minutes no longer counts as 해결. It is counted under `flaps` instead, kept for 7 days, and shown as a leak from 3 occurrences.
+  - **Ranking, and the sentence on top.** Pure functions in `briefing.ts`.
+- **Missing, and said so:**
+  - An alert first seen before the history recorded it shows 시작 기록 없음.
+  - With no run feed, 에이전트가 한 일 shows 작업 기록을 읽지 못했어요.
+  - With no approval feed, 정하실 일 shows 승인 요청을 읽지 못했어요.
+  - An empty tally shows 아직 없음.
+- **Not live yet.** `open` and `flaps` exist only once this server code runs. Live :9320 is untouched, so until a deploy the real hub will show 시작 기록 없음 instead of N일째.
+- **Synthetic, preview shots only.** The demo snapshot has no `game`. For the shots, `scripts/qa/brief9-preview.ts` (WIRE=brief21) makes up:
+  - the start times of 7 open alerts (the alert texts are the snapshot's own);
+  - 2 resolved items;
+  - a NEXUS flap count of 7;
+  - two limits (41%, 86%);
+  - two extra finished runs.
+
+  None of this ships.
+
+### Safety
+- 승인 calls the existing `decide` endpoint only. Weighty items go through a confirm dialog.
+- 보류 is local to the browser.
+- No new endpoint can start a run, trade, restart or deploy. The hub stays read-only and the bots stay PAPER ONLY.
+- The capture blocks any non-GET hub request and recorded 0 such requests.
+- Ports 9320, 9310 and 9377 were not touched. The previews ran on 9398 (before) and 9397 (after), and both are stopped.
+- Nothing was merged, deployed, restarted or pushed.
+
+### Files
+- **New:**
+  - `src/ui/hub/briefing.ts` and `briefing.test.ts`;
+  - `src/ui/hub/modeFacts.ts`;
+  - `src/server/compress.ts` and `compress.test.ts`;
+  - `scripts/qa/brief21-capture.mjs` and `brief21-perf.mjs`.
+- **Changed:**
+  - `HubOverview.tsx`, rewritten;
+  - `overview.css`, a new layout;
+  - `lacquer.css`, a compact inlay and the raised 정하실 일;
+  - `Recommend.tsx` (a `focus` prop);
+  - `HubView.tsx` (lazy pages);
+  - `hub-history.ts` and `hub-types.ts` (`open`, `flaps`);
+  - `http.ts` and `ws.ts` (compression, immutable caching);
+  - tests.
+- **Shots, in `shots-polish/brief21/`:**
+  - `before/dark/` (390, 768, 980, 1100, 1440);
+  - `after/{dark,light}/` (개요 and NEXUS at the same widths, plus `capture.json`);
+  - `compare-w980.png` and `compare-w390.png`, before on the left;
+  - `DIRECTION.md`, the frontend-design plan, its wireframes and the second-pass review.
+
+### Checks
+- `npx vitest run --maxWorkers=3`: 385 files, 4906 tests passed.
+- `npm run typecheck`, `npm run build`, `npm run build:server` and `node scripts/contrast-check.mjs`: all pass.
+
+STATUS: DONE

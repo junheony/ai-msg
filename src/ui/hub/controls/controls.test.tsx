@@ -61,34 +61,42 @@ const view = (api: CtlApi, mode: Parameters<typeof HubView>[0]['mode'] = 'home',
 afterEach(cleanup);
 
 describe('hub controls on the 개요', () => {
-  it('지금 할 일 leads with the open approvals (a locked one is not the owner\'s to decide here) and jumps to 승인함', async () => {
-    const { api } = fakeApi();
+  it('정하실 일: the open approvals by the asking mode, a locked one only as a line; 승인 is one press for a recorded-only request, a merge goes through the confirm, 보류 stays local', async () => {
+    localStorage.clear();
+    const { api, calls } = fakeApi();
     view(api, 'home');
-    const row = await waitFor(() => { const r = document.querySelector('[data-todo="inbox"]'); if (!r) throw new Error('no row'); return r as HTMLElement; });
-    expect(row.textContent).toContain('승인 요청 2건');
-    const scroll = vi.fn();
-    const inbox = document.getElementById('hub-inbox')!;
-    inbox.scrollIntoView = scroll;
-    fireEvent.click(within(row).getByRole('button', { name: '승인함 열기' }));
-    expect(scroll).toHaveBeenCalled();
+    const block = await screen.findByTestId('ov-decide');
+    const rows = await waitFor(() => { const r = block.querySelectorAll('[data-decide]'); if (r.length !== 2) throw new Error('rows'); return r; });
+    expect([...rows].map((r) => r.getAttribute('data-decide'))).toEqual(['a1', 'pr1']);
+    expect(block.textContent).toContain('영상');
+    expect(block.textContent).not.toContain('shorts-bot');
+    expect(block.textContent).toContain(`${LOCK} 1건은 여기서 정하지 않아요`);
+    // generic, no hook: one press records it
+    fireEvent.click(within(rows[0] as HTMLElement).getByRole('button', { name: '승인' }));
+    await waitFor(() => expect(calls).toContain('decide a1 approve'));
+    // a PR merge asks first
+    fireEvent.click(within(rows[1] as HTMLElement).getByRole('button', { name: '확인하고 승인' }));
+    expect(calls).not.toContain('decide pr1 approve');
+    const dlg = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dlg).getByRole('button', { name: '승인' }));
+    await waitFor(() => expect(calls).toContain('decide pr1 approve'));
+    // 보류 is the owner's note to self: nothing is sent
+    fireEvent.click(within(block.querySelector('[data-decide="a1"]') as HTMLElement).getByRole('button', { name: '보류' }));
+    expect(block.querySelector('[data-decide="a1"]')).toBeNull();
+    expect(block.textContent).toContain('보류한 일 1건');
+    expect(calls.filter((c) => c.startsWith('decide'))).toEqual(['decide a1 approve', 'decide pr1 approve']);
+    localStorage.clear();
   });
 
-  it('cards carry only the 승인 badge (no brief to write on the 개요); Trading and QUANT get the lock line and no buttons', async () => {
+  it('a mode page shows its waiting approvals as a badge; Trading gets no buttons', async () => {
     const { api } = fakeApi();
-    view(api, 'home', () => {});
-    await screen.findByTestId('ctl-acts-video');
-    const video = within(screen.getByTestId('ctl-acts-video'));
-    expect(video.queryByRole('button', { name: '다음 작업' })).toBeNull();
-    expect(video.queryByRole('button', { name: '직접 입력' })).toBeNull();
-    // a folder is not something the 개요 shows: 터미널 lives on the mode page head
-    expect(video.queryByRole('button', { name: '터미널' })).toBeNull();
-    expect(video.getByRole('button', { name: '승인 대기 1건' })).toBeTruthy();
-    // a card with nothing waiting has no action strip at all
-    expect(screen.queryByTestId('ctl-acts-game')).toBeNull();
-    for (const m of ['trading', 'quant']) {
-      expect(screen.queryByTestId(`ctl-acts-${m}`)).toBeNull();
-      expect(screen.getByTestId(`ctl-locked-${m}`).textContent).toBe(LOCK);
-    }
+    view(api, 'video', () => {});
+    const video = within(await screen.findByTestId('ctl-acts-video'));
+    expect(video.getByLabelText('승인 대기 1건')).toBeTruthy();
+    cleanup();
+    view(fakeApi().api, 'trading', () => {});
+    await screen.findByTestId('hub-mode-trading');
+    expect(screen.queryByTestId('ctl-acts-trading')).toBeNull();
   });
 
   it('a trading request is read-only: lock band, no approve or reject', async () => {
@@ -199,10 +207,11 @@ describe('실행 관리', () => {
     for (const m of ['home', 'video'] as const) {
       const { api } = fakeApi();
       view(api, m, () => {});
-      await screen.findByTestId('ctl-acts-video');
+      await screen.findByTestId(m === 'home' ? 'ov-decide' : 'ctl-acts-video');
       expect(screen.queryByTestId('runs-drawer')).toBeNull();
       expect(document.body.textContent).not.toContain('~/jobs/');
-      expect(document.body.textContent).not.toContain('Polish copy');
+      // the 개요 names what is under way (that is the agents' work), never the job's folder or controls
+      if (m === 'video') expect(document.body.textContent).not.toContain('Polish copy');
       cleanup();
     }
   });
