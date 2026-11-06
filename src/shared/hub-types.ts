@@ -474,6 +474,76 @@ export interface SfCrosspostTodo {
   /** Plain Korean when the block could not be used (generator error, unknown schema); items are then empty. */
   error: string | null;
 }
+/**
+ * status.json `factory_blockers` (schema factory_blockers/1, golf-shorts scripts/factory_blockers.py, docs/FACTORY_BLOCKERS.md):
+ * the same three groups and ops as crosspost_todo, plus the views plan. Retry only queues a request; nothing here renders or uploads.
+ */
+export interface SfFactoryItem {
+  id: string;
+  group: SfCrosspostGroup;
+  mergeKey: string;
+  title: string;
+  why: string | null;
+  nextStep: string | null;
+  since: string | null;
+  /** Plain Korean scope label (a date, a job, "롱폼 하루 한 편"). */
+  scope: string | null;
+  /** Items this one waits on: the ids as given (titles are looked up from the same block when shown). */
+  blockedBy: string[];
+  /** A Korean wait condition (`blocked_until` that is not a time), e.g. "시험편 오너 검토 완료". */
+  waitFor: string | null;
+  attempts: number;
+  lastError: string | null;
+  ops: SfCrosspostOp[];
+  /** Decision only: the choices `--choice` takes ([] for a decision with none, null otherwise). */
+  options: string[] | null;
+  choice: string | null;
+  decidedAt: string | null;
+  deferred: boolean;
+  /** "crosspost_todo" when the item only points at that panel (its rows are never copied here). */
+  targetKey: string | null;
+  /** Owner review items: false while what is to be reviewed does not exist yet (the script refuses 완료 then). */
+  reviewReady: boolean | null;
+  /** How many videos the item waits on, when it says so. */
+  waitingCount: number | null;
+}
+export interface SfFactoryCard { mergeKey: string; group: SfCrosspostGroup; title: string; summary: string | null; itemIds: string[] }
+export const SF_VIEWS_PLAN_STATES = ['applied', 'pending'] as const;
+export type SfViewsPlanState = (typeof SF_VIEWS_PLAN_STATES)[number];
+export interface SfViewsPlanChange { id: string; title: string; status: SfViewsPlanState; why: string | null }
+export interface SfViewsPlan {
+  headline: string | null;
+  collectedAt: string | null;
+  /** null = not collected (never 0). */
+  videos: number | null;
+  totalViews: number | null;
+  maxViews: number | null;
+  topVideo: { channel: string | null; title: string; views: number | null } | null;
+  /** In priority order, at most five. */
+  changes: SfViewsPlanChange[];
+  limitations: string | null;
+}
+export interface SfFactoryBlockers {
+  updatedAt: string | null;
+  /** null when the block is unusable (see `error`): never shown as 0건. */
+  counts: (Record<SfCrosspostGroup, number> & { total: number }) | null;
+  items: SfFactoryItem[];
+  cards: SfFactoryCard[];
+  viewsPlan: SfViewsPlan | null;
+  /** Plain Korean when the block could not be used (generator error, counts null, unknown schema). */
+  error: string | null;
+}
+/** status.json `trend_refs` (scripts/collect_trend_refs.py): public metadata, reference only — never script material. */
+export interface SfTrendRef { id: string; title: string; views: number | null; channel: string | null; publishedAt: string | null; topic: string | null }
+export interface SfTrendRefs {
+  generatedAt: string | null;
+  /** Plain Korean reason when collection failed; the UI says 수집 실패, never "0개". */
+  error: string | null;
+  /** Only refs that may be shown as topics (topic_eligible !== false). */
+  refs: SfTrendRef[];
+  /** Refs withheld because they are not eligible topics. */
+  withheld: number;
+}
 export interface ShortsFactoryView {
   state: HubState;
   headline: string;
@@ -500,5 +570,9 @@ export interface ShortsFactoryView {
   blockers?: SfBlocker[];
   /** Absent when status.json carries no crosspost_todo block. */
   crosspostTodo?: SfCrosspostTodo | null;
+  /** Absent when status.json carries no factory_blockers block; null when it is not an object. */
+  factoryBlockers?: SfFactoryBlockers | null;
+  /** Absent when status.json carries no trend_refs block. */
+  trendRefs?: SfTrendRefs | null;
   generatedAt: string;
 }

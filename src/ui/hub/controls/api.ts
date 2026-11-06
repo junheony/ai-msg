@@ -1,4 +1,4 @@
-import type { ControlsState, CrosspostBody, CrosspostResult, EngineId, LaunchBody, LaunchResult, RunItem } from './types';
+import type { ControlsState, CrosspostBody, CrosspostResult, EngineId, FactoryBody, FactoryResult, LaunchBody, LaunchResult, RunItem } from './types';
 
 /**
  * The hub controls' client. Reads are plain GETs; every write carries the CSRF value the last `state()` handed out and
@@ -15,6 +15,8 @@ export interface CtlApi {
   rerun(runId: string, engine: EngineId): Promise<LaunchResult>;
   /** Shorts 공장 크로스포스팅 할 일: 완료 · 지금 재시도 · 결정. */
   crosspost(body: CrosspostBody): Promise<CrosspostResult>;
+  /** Shorts 공장 막힌 작업: 완료 표시 · 재시도 요청 · 결정 기록. */
+  factory(body: FactoryBody): Promise<FactoryResult>;
 }
 
 const BASE = '/api/hub/ctl/';
@@ -50,6 +52,7 @@ export function createCtlApi(fetchFn: typeof fetch = (...a) => fetch(...a)): Ctl
     async stop(id, pid) { await post(`runs/${encodeURIComponent(id)}/stop`, { pid }); },
     rerun: (id, engine) => post(`runs/${encodeURIComponent(id)}/rerun`, { engine }),
     crosspost: (b) => post('shorts/crosspost', b.op === 'decide' ? { id: b.id, op: b.op, choice: b.choice } : { id: b.id, op: b.op }),
+    factory: (b) => post('shorts/factory', b.op === 'decide' ? { id: b.id, op: b.op, choice: b.choice } : { id: b.id, op: b.op }),
   };
   return api;
 }

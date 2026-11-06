@@ -14,7 +14,8 @@ import { engineArgv, engineStates, parseLimitReset, scanOpenAiLimit, suggestEngi
 import { approvalLock, forbiddenDir, forbiddenProcess, forbiddenReason, hasSecret, LOCKED_LABEL, redact } from './guard';
 import { createControls, csrfFor } from './http';
 import { countsOf, crosspostArgv, liveCrosspostRunner, resultOf, type CrosspostAction } from './crosspost';
-import { CROSSPOST, STATUS } from '../__fixtures__/shorts';
+import { CROSSPOST, FACTORY, FACTORY_FAILED, STATUS } from '../__fixtures__/shorts';
+import { factoryArgv, factoryResultOf, liveFactoryRunner, type FactoryAction } from './factory';
 import { briefOnly, createBotTasks, createJobs, jobEnv, reportStatus, RULES_MARKER, type ProcInfo } from './jobs';
 
 const TOKEN = 'f'.repeat(64);
@@ -617,5 +618,182 @@ describe('liveCrosspostRunner (a stand-in script in a temp repo, never the real 
     await expect(fs.stat('/tmp/xp-pwned')).rejects.toThrow();
     expect((await run({ id: 'code-2', op: 'retry', by: 'msg' })).code).toBe(2);
     expect((await run({ id: 'code-1', op: 'done', by: 'msg' })).code).toBe(1);
+  });
+});
+
+/* ───────── POST /api/hub/ctl/shorts/factory (runner mocked: the real factory_blockers.py never runs here) ───────── */
+
+describe('/api/hub/ctl/shorts/factory', () => {
+  let server: http.Server;
+  let base = '';
+  let home: string;
+  let status: string | null = null;
+  const OK = '{"ok": true, "id": "x", "op": "done", "dry_run": false, "executed": false, "queued": false, "noop": false}\n';
+  let next: { code: number; stdout: string } | Error = { code: 0, stdout: OK };
+  const calls: FactoryAction[] = [];
+  const cookie = `deck_session=${cookieValueFor(TOKEN)}`;
+  const csrf = csrfFor(TOKEN);
+  const post = (body: unknown, h: Record<string, string> = {}) => fetch(`${base}/api/hub/ctl/shorts/factory`, { method: 'POST', headers: { cookie, origin: base, 'content-type': 'application/json', 'x-msg-csrf': csrf, 'x-msg-confirm': 'yes', ...h }, body: JSON.stringify(body) });
+  const err = async (r: Response) => ((await r.json()) as { error: string }).error;
+
+  beforeAll(async () => {
+    home = await fs.mkdtemp(path.join(os.tmpdir(), 'ctl-fb-'));
+    const root = path.join(home, '.msg');
+    status = JSON.stringify({ ...STATUS, crosspost_todo: CROSSPOST, factory_blockers: FACTORY });
+    const controls = createControls({
+      root, home, token: TOKEN, modes: HUB_MODE_IDS, seats: () => [],
+      approvals: createApprovals({ root }), tasks: createBotTasks({ root }), jobs: createJobs({ home, secrets: [TOKEN] }),
+      factory: {
+        readStatus: async () => status,
+        run: async (a) => { calls.push(a); if (next instanceof Error) throw next; return next; },
+      },
+    });
+    const index = new SessionIndex({ roots: rootsOf({ a: path.join(home, 'a'), b: path.join(home, 'b'), c: path.join(home, 'c') }), pinnedFile: path.join(home, 'p.json') });
+    const usage = new UsageService({ accounts: testRegistry(), deckUrl: 'http://x', fetchFn: async () => ({ ok: true, json: async () => ({ cards: [] }) }) });
+    server = http.createServer(createRequestHandler({ token: TOKEN, uiDir: home, usage, index, hub: { status: { status: async () => ({ host: 'h', generated_at: 'x', modes: [] }) }, controls } }));
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  });
+  afterAll(() => server.close());
+  beforeEach(() => { calls.length = 0; next = { code: 0, stdout: OK }; });
+
+  it('still needs the session, same origin, CSRF, confirm and JSON — and runs nothing when refused', async () => {
+    const b = { id: 'unpushed-commits', op: 'done' };
+    expect((await post(b, { cookie: '' })).status).toBe(401);
+    expect((await post(b, { origin: 'http://evil.example' })).status).toBe(403);
+    expect((await post(b, { 'x-msg-csrf': 'nope' })).status).toBe(403);
+    expect((await post(b, { 'x-msg-confirm': '' })).status).toBe(428);
+    expect((await post(b, { 'content-type': 'text/plain' })).status).toBe(415);
+    expect((await fetch(`${base}/api/hub/ctl/shorts/factory`, { headers: { cookie } })).status).toBe(405);
+    expect(calls).toEqual([]);
+  });
+
+  it('done / retry / decide reach the runner as factory_blockers.py argv with --by msg:owner and no --dry-run', async () => {
+    const done = await post({ id: 'unpushed-commits', op: 'done' });
+    expect(done.status).toBe(200);
+    expect(await done.json()).toEqual({ ok: true, id: 'unpushed-commits', op: 'done', result: 'ok' });
+    next = { code: 0, stdout: '{"ok": true, "queued": true, "noop": false, "already_queued": true}' };
+    const retry = await post({ id: 'mystery-cron-split', op: 'retry' });
+    expect(await retry.json()).toMatchObject({ op: 'retry', result: 'noop' });
+    next = { code: 0, stdout: OK };
+    const dec = await post({ id: 'blender-vs-higgsfield', op: 'decide', choice: 'Blender(무료, 직접 제작)' });
+    expect(dec.status).toBe(200);
+    expect(await dec.json()).toMatchObject({ result: 'ok', choice: 'Blender(무료, 직접 제작)' });
+    expect((await post({ id: 'motion-test', op: 'decide', choice: '합격' })).status).toBe(200);
+    expect(calls).toEqual([
+      { id: 'unpushed-commits', op: 'done', by: 'msg:owner' },
+      { id: 'mystery-cron-split', op: 'retry', by: 'msg:owner' },
+      { id: 'blender-vs-higgsfield', op: 'decide', choice: 'Blender(무료, 직접 제작)', by: 'msg:owner' },
+      { id: 'motion-test', op: 'decide', choice: '합격', by: 'msg:owner' },
+    ]);
+    expect(factoryArgv(calls[2]!)).toEqual(['scripts/factory_blockers.py', 'action', '--id', 'blender-vs-higgsfield', '--op', 'decide', '--choice', 'Blender(무료, 직접 제작)', '--by', 'msg:owner']);
+    expect(factoryArgv(calls[0]!)).toEqual(['scripts/factory_blockers.py', 'action', '--id', 'unpushed-commits', '--op', 'done', '--by', 'msg:owner']);
+    expect(calls.map((c) => factoryArgv(c)).flat()).not.toContain('--dry-run');
+    expect(factoryArgv(calls[0]!, { dryRun: true }).at(-1)).toBe('--dry-run'); // QA helpers only
+    const log = await fs.readFile(path.join(home, '.msg', 'msg-actions.log'), 'utf8');
+    expect(log).toContain('"action":"shorts.factory","result":"ok","id":"unpushed-commits","op":"done"');
+    expect(log).not.toContain('dry_run');
+    expect(log).not.toContain(TOKEN);
+  });
+
+  it('passes validated counts from the script line through; never the rest of stdout', async () => {
+    next = { code: 0, stdout: 'rebuilt\n{"ok": true, "noop": false, "executed": false, "counts": {"bot": 4, "owner": 3, "decision": 9, "total": 16}}\n' };
+    const r = await post({ id: 'unpushed-commits', op: 'done' });
+    const text = await r.text();
+    expect(JSON.parse(text)).toEqual({ ok: true, id: 'unpushed-commits', op: 'done', result: 'ok', counts: { bot: 4, owner: 3, decision: 9, total: 16 } });
+    expect(text).not.toMatch(/rebuilt|executed/);
+  });
+
+  it.each([
+    [{ op: 'done' }, 400, '어떤 항목'],
+    [{ id: 'unpushed-commits; rm -rf ~', op: 'done' }, 400, '어떤 항목'],
+    [{ id: 'unpushed-commits', op: 'render' }, 400, '할 수 없는 동작'],
+    [{ id: 'nobody-here', op: 'done' }, 404, '목록에 없는'],
+    [{ id: 'already-done', op: 'retry' }, 404, '목록에 없는'],
+    [{ id: 'unpushed-commits', op: 'retry' }, 400, '맞지 않는 동작'],
+    [{ id: 'mystery-test-package', op: 'done' }, 400, '맞지 않는 동작'],
+    [{ id: 'paid-gen', op: 'done' }, 400, '맞지 않는 동작'],
+    [{ id: 'paid-gen', op: 'decide' }, 400, '선택지 중 하나'],
+    [{ id: 'paid-gen', op: 'decide', choice: '합격' }, 400, '선택지 중 하나'], // another item's option
+    [{ id: 'paid-gen', op: 'decide', choice: 'defer' }, 400, '선택지 중 하나'], // the script takes no alias
+    [{ id: 'unpushed-commits', op: 'done', choice: '보류' }, 400, '결정 항목에만'],
+  ])('refuses %j with %i before the script runs', async (body, code, words) => {
+    const r = await post(body);
+    expect(r.status).toBe(code);
+    expect(await err(r)).toContain(words);
+    expect(calls).toEqual([]);
+  });
+
+  it('maps the exit code: 1 → 400, 2 → 409 전제 조건, 3 → 503 원본, other / a failed start → 500 — never the script output', async () => {
+    next = { code: 1, stdout: 'error: unknown or resolved item id' };
+    const bad = await post({ id: 'unpushed-commits', op: 'done' });
+    expect(bad.status).toBe(400);
+    expect(await err(bad)).not.toContain('resolved');
+    next = { code: 2, stdout: 'error: test render and contact sheet required before owner review' };
+    const pre = await post({ id: 'mystery-test-review', op: 'done' });
+    expect(pre.status).toBe(409);
+    expect(await err(pre)).toContain('전제 조건');
+    next = { code: 3, stdout: `/home/alice/state.json token=${TOKEN}` };
+    const src = await post({ id: 'unpushed-commits', op: 'done' });
+    expect(src.status).toBe(503);
+    const srcText = await src.text();
+    expect(srcText).toContain('원본 상태 기록');
+    expect(srcText).not.toMatch(/alice|token=/);
+    next = { code: 9, stdout: 'boom' };
+    const other = await post({ id: 'unpushed-commits', op: 'done' });
+    expect(other.status).toBe(500);
+    expect(await other.text()).not.toContain('boom');
+    next = new Error('spawn /usr/bin/python3 ENOENT');
+    const gone = await post({ id: 'unpushed-commits', op: 'done' });
+    expect(gone.status).toBe(500);
+    expect(await gone.text()).not.toContain('ENOENT');
+  });
+
+  it('re-reads status.json every time: a gone id is stale, a failed block (counts null) or broken file is 503', async () => {
+    const keep = status;
+    status = JSON.stringify({ ...STATUS, factory_blockers: { ...FACTORY, owner: [] } });
+    expect((await post({ id: 'unpushed-commits', op: 'done' })).status).toBe(404);
+    status = JSON.stringify({ ...STATUS, factory_blockers: FACTORY_FAILED });
+    expect((await post({ id: 'unpushed-commits', op: 'done' })).status).toBe(503);
+    status = JSON.stringify(STATUS);
+    expect((await post({ id: 'unpushed-commits', op: 'done' })).status).toBe(503);
+    status = '{ nope';
+    expect((await post({ id: 'unpushed-commits', op: 'done' })).status).toBe(503);
+    status = keep;
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('factoryResultOf', () => {
+  it('noop when the script says noop or the retry was already queued; ok otherwise', () => {
+    expect(factoryResultOf('{"ok": true, "noop": true}')).toBe('noop');
+    expect(factoryResultOf('{"ok": true, "noop": false, "already_queued": true}')).toBe('noop');
+    expect(factoryResultOf('{"ok": true, "noop": false}')).toBe('ok');
+    expect(factoryResultOf('garbage')).toBe('ok');
+  });
+});
+
+describe('liveFactoryRunner (a stand-in script in a temp repo, never the real one)', () => {
+  it('passes argv verbatim through execFile — no shell, minimal env — and maps exit codes', async () => {
+    const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'fb-repo-'));
+    await fs.mkdir(path.join(repo, 'scripts'));
+    await fs.writeFile(path.join(repo, 'scripts', 'factory_blockers.py'), [
+      'import json, os, sys',
+      'a = sys.argv[1:]',
+      'i = a[a.index("--id") + 1]',
+      'print(json.dumps({"ok": True, "noop": False, "argv": a, "cwd": os.getcwd(), "env": sorted(os.environ)}))',
+      'sys.exit(int(i.split("-")[1]) if i.startswith("code-") else 0)',
+    ].join('\n'));
+    const run = liveFactoryRunner({ home: os.tmpdir(), repo, timeoutMs: 10_000 });
+    const tricky = '진행; touch /tmp/fb-pwned $(id)';
+    const ok = await run({ id: 'paid-gen', op: 'decide', choice: tricky, by: 'msg:owner' });
+    expect(ok.code).toBe(0);
+    const out = JSON.parse(ok.stdout) as { argv: string[]; cwd: string; env: string[] };
+    expect(out.argv).toEqual(['action', '--id', 'paid-gen', '--op', 'decide', '--choice', tricky, '--by', 'msg:owner']);
+    expect(await fs.realpath(out.cwd)).toBe(await fs.realpath(repo));
+    expect(out.env.filter((k) => !['LC_CTYPE'].includes(k))).toEqual(['HOME', 'LANG', 'PATH', 'PYTHONIOENCODING']);
+    await expect(fs.stat('/tmp/fb-pwned')).rejects.toThrow();
+    expect((await run({ id: 'code-2', op: 'done', by: 'msg:owner' })).code).toBe(2);
+    expect((await run({ id: 'code-3', op: 'retry', by: 'msg:owner' })).code).toBe(3);
   });
 });

@@ -71,7 +71,7 @@ function confirmCopy(a: Ask): { title: string; body: string; label: string } {
   return { title: `${a.card.title} — ‘${a.choice}’(으)로 정할까요?`, body: defer ? '보류로 기록해요. 항목은 목록에 그대로 남아 나중에 다시 정할 수 있어요.' : '선택만 기록해요. 계정을 대신 만들지는 않아요 — 만든 뒤 완료로 닫아 주세요.', label: defer ? '보류로 기록' : '이대로 정하기' };
 }
 
-function Toast({ text }: { text: string | null }) {
+export function Toast({ text }: { text: string | null }) {
   return <div className={`sf-xp-toast${text ? ' on' : ''}`} role="status" aria-live="polite">{text ?? ''}</div>;
 }
 

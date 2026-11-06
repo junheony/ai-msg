@@ -125,3 +125,66 @@ export const XP_BLOCKERS = [
   { id: 'tiktok-name-lock', text: 'TikTok 닉네임 변경 잠금 2026-11-08까지', owner: 'wait', since: '2026-10-30' },
   { id: 'music-license', text: '음원 라이선스 확인 필요', owner: 'user', since: '2026-10-30' },
 ];
+
+/** status.json `factory_blockers` (scripts/factory_blockers.py), trimmed from the live shape; plus rows the parser must drop. */
+const fbItem = (id: string, group: string, title: string, extra: Record<string, unknown> = {}) => ({
+  id, title, group, why: `${title} — 이유`, next_step: `${title} — 다음 단계`, pattern: id, merge_key: id, done: false, since: '2026-11-01T18:41:00+09:00',
+  actions: [{ id: group === 'bot' ? 'retry' : 'done', label: group === 'bot' ? '재시도 요청' : '완료' }], options: null, channel_id: null, channel: null,
+  platform: 'factory', youtube_url: null, how: null, blocked_until: null, attempts: 0, last_error: null, ...extra,
+});
+const fbDecision = (id: string, title: string, options: string[]) => ({
+  ...fbItem(id, 'decision', title), next_step: '선택 기록만 저장', actions: options.map((o) => ({ id: 'decide', label: o, choice: o })), options, choices: options,
+});
+export const FACTORY = {
+  schema: 'factory_blockers/1', updated_at: '2026-11-01T19:12:19+09:00',
+  counts: { bot: 40, owner: 1, decision: 1, total: 42 }, // the file's own counts are not trusted
+  bot: [
+    fbItem('mystery-test-package', 'bot', '미스터리 시험편 패키지 완성', { scope: 'vflf-mystery-20261106-1', evidence: { package_exists: false } }),
+    fbItem('sat-nov7-upload', 'bot', '토요일 쇼츠 묶음 업로드 대기', { scope: '2026-11-07', waiting_ids: ['vf-a-1', 'vf-b-2'], waiting_count: 23, last_error: 'Traceback (most recent call last): /home/alice/x.py' }),
+    fbItem('mystery-cron-split', 'bot', '시험편 확인 후 롱폼 요일 분리', { blocked_until: '시험편 오너 검토 완료', blocked_by: ['mystery-test-review'], scope: '롱폼 하루 한 편' }),
+    fbItem('Bad Id; rm -rf', 'bot', '잘못된 id'),
+    fbItem('owner-in-bot', 'owner', '잘못 들어간 항목'),
+    fbItem('already-done', 'bot', '끝난 항목', { done: true }),
+  ],
+  owner: [
+    fbItem('unpushed-commits', 'owner', '로컬 변경 원격 반영 승인', { how: '완료 버튼은 반영 실행 아님', commits: ['ef37f85d8721ce4b8d6d3040ca2006a1ebab8993'] }),
+    fbItem('mystery-test-review', 'owner', '미스터리 시험편과 장면표 검토', { review_ready: false, blocked_by: ['mystery-test-package', 'mystery-test-render', 'mystery-test-contact-sheet'] }),
+    fbItem('crosspost-setup', 'owner', '다른 플랫폼 설정 목록 확인', { target_key: 'crosspost_todo' }),
+  ],
+  decision: [
+    fbDecision('paid-gen', '유료 영상 생성 도구 써도 될까요?', ['진행', '보류']),
+    fbDecision('blender-vs-higgsfield', '3D 장면은 어떤 방식으로 만들까요?', ['Blender(무료, 직접 제작)', 'Higgsfield(유료, AI 생성)']),
+    { ...fbDecision('motion-test', '움직임 테스트 영상 합격인가요?', []), options: null, choices: null, actions: [{ id: 'decide', label: '합격', choice: '합격' }, { id: 'decide', label: '불합격', choice: '불합격' }] },
+  ],
+  cards: [
+    { merge_key: 'mystery-test-package', group: 'bot', title: '미스터리 시험편 패키지 완성', summary: '자료는 있으나 패키지가 없어 렌더가 건너뛰어짐', item_ids: ['mystery-test-package'] },
+    { merge_key: 'sat-nov7-upload', group: 'bot', title: '토요일 쇼츠 묶음 업로드 대기', summary: '새 묶음의 업로드 기록이 남지 않음', item_ids: ['sat-nov7-upload', 'ghost-id'] },
+    { merge_key: 'unpushed-commits', group: 'owner', title: '로컬 변경 원격 반영 승인', summary: '로컬 커밋이 원격에 반영되지 않음', item_ids: ['unpushed-commits'] },
+    { merge_key: 'paid-gen', group: 'decision', title: '유료 영상 생성 도구 써도 될까요?', summary: 'Higgsfield·Runway 등 유료 도구로 화질을 올릴지', item_ids: ['paid-gen'] },
+  ],
+  views_plan: {
+    headline: '신규 채널의 작은 공개 조회 표본·반전 소재와 롱폼 연결 강화',
+    collected_at: '2026-11-01T17:00:44+09:00', videos: 50, total_views: 48082, max_views: 1600,
+    top_video: { channel: '동물 의외사전', title: '북극곰 털, 사실 하얀색이 아니라고?', views: 1600, id: 'MGCgEs7ASmo' },
+    changes: [
+      { id: 'topic-feedback', title: '실제 조회수와 참고 제목 구조를 다음 선정에 반영', status: 'applied', why: '제목·소재 복사 금지' },
+      { id: 'weird-state', title: '상태가 이상한 변경', status: 'maybe', why: null },
+      { id: 'sourced-hook-title', title: '도입부와 제목의 약속을 출처 있는 결말로 회수', status: 'applied', why: '근거 검사' },
+      { id: 'short-longform-link', title: '같은 주제 쇼츠에서 롱폼 안내 확인', status: 'applied', why: '준비 중인 롱폼은 준비 중으로 표시' },
+      { id: 'dashboard-cards', title: '하루 한 편 목표와 막힌 작업 카드 표시', status: 'applied', why: '작업·결정 구분' },
+      { id: 'mystery-review', title: '미스터리 시험편 검토 후 요일 분리', status: 'pending', why: '패키지·렌더 미완료' },
+      { id: 'sixth-change', title: '여섯 번째는 보이지 않음', status: 'pending', why: null },
+    ],
+    limitations: 'CTR·평균 시청 시간·유지율 없음.',
+  },
+};
+/** The generator failed: counts null, empty groups (docs/FACTORY_BLOCKERS.md). */
+export const FACTORY_FAILED = { schema: 'factory_blockers/1', updated_at: '2026-11-01T19:12:19+09:00', error: 'factory_blockers_unavailable', counts: null, bot: [], owner: [], decision: [], cards: [] };
+export const TREND_FAILED = { schema: 1, generated_at: '2026-11-01T13:07:44+00:00', source: 'yt-dlp_public_metadata', reference_only: true, error: 'ytdlp_failed', errors: [{ topic: '동물 의외의', code: 'ytdlp_failed' }], refs: [] };
+export const TREND_OK = {
+  schema: 1, generated_at: '2026-11-01T09:00:00+00:00', reference_only: true, error: null, errors: [],
+  refs: [
+    { id: 'abcDEF12345', title: '고양이가 상자를 좋아하는 진짜 이유', views: 120000, channel_title: '동물채널', published_at: '2026-10-30T09:00:00Z', topic: '동물', topic_eligible: true },
+    { id: 'zzzKEY00001', title: '새 키보드 언박싱', views: 99000, channel_title: '기계', topic: '키보드', topic_eligible: false },
+  ],
+};
