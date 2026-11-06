@@ -176,3 +176,89 @@
 .sf-ds td { font-size: var(--fs-xs); vertical-align: top; }
 .sf-ds td .sf-dim { display: block; }
 .sf-ds td.sf-name b { display: block; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ───────── 크로스포스팅 할 일 (CrosspostTodo.tsx) ─────────
+   The tally is a small inlay tray (the 개요's tile language): owner work in amber (it needs a hand), decisions lit with
+   nacre (they are the choice), the bot's queue quiet. Cards are raised panels (r-panel), channel rows are rows (r-row).
+   Titles speak in the voice (Hahmlet); names, states and buttons in Pretendard. Phone: one column, rows wrap their
+   buttons under the name — nothing is squeezed to a character per line. */
+.sf-xp .b { gap: 18px; }
+.sf-xp-tally { --tray: #0f0a09; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 6px; border-radius: var(--r-panel, 16px); background: var(--tray); box-shadow: inset 0 2px 10px rgb(0 0 0 / .7), inset 0 0 0 1px rgb(0 0 0 / .5), 0 1px 0 rgba(243, 236, 228, .05); max-width: 720px; }
+.sf-xp-tile { position: relative; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; padding: 12px 14px 11px; border-radius: var(--r-row, 8px); background: #171110; color: #bcaea3; text-decoration: none; box-shadow: inset 0 2px 0 #3a2e2a; overflow: hidden; }
+.sf-xp-tile:focus-visible { outline: 2px solid #a8d2ee; outline-offset: 2px; }
+.sf-xp-tile-l { font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.sf-xp-tile b { font-family: var(--voice, inherit); font-size: calc(24px * var(--font-scale, 1)); font-weight: 520; letter-spacing: -.02em; line-height: 1; color: #f3ece4; font-variant-numeric: lining-nums tabular-nums; }
+.sf-xp-tile.g-owner:not(.zero) { background: linear-gradient(165deg, rgba(240, 176, 74, .17), rgba(240, 176, 74, .03) 70%), #1c1513; box-shadow: inset 0 2px 0 #f0b04a; color: #f0b04a; }
+.sf-xp-tile.g-decision:not(.zero) { background: linear-gradient(118deg, rgba(207, 229, 245, .15), rgba(246, 239, 233, .06) 38%, rgba(240, 212, 204, .13) 56%, rgba(191, 220, 241, .08) 82%), #1c1513; box-shadow: none; color: #cfe5f5; }
+.sf-xp-tile.g-decision:not(.zero)::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--nacre-sheen); }
+.sf-xp-tile.zero b { color: #8a7a6f; }
+
+.sf-xp-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; scroll-margin-top: 72px; }
+.sf-xp-gh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.sf-xp-gh h3 { margin: 0; font-family: var(--voice, inherit); font-size: var(--fs-lg); font-weight: 600; letter-spacing: -.015em; color: var(--fg-strong); white-space: nowrap; }
+.sf-xp-gh p { flex: 1 1 100%; margin: 0; font-size: var(--fs-xs); color: var(--muted); line-height: 1.5; word-break: keep-all; }
+.sf-xp-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 20px; padding: 0 7px; border-radius: var(--r-full, 999px); background: var(--glass); box-shadow: inset 0 0 0 1px var(--glass-line); font-size: var(--fs-2xs); font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sf-xp-group.g-owner .sf-xp-gh .sf-xp-badge { color: var(--hub-warn); background: var(--hub-warn-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hub-warn) 40%, transparent); }
+.sf-xp-group.g-decision .sf-xp-gh .sf-xp-badge { color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
+.sf-xp-none { font-size: var(--fs-xs); color: var(--faint); padding: 2px 0; }
+
+.sf-xp-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 12px; align-items: start; min-width: 0; }
+.sf-xp-card { position: relative; display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px 16px 14px; border-radius: var(--r-panel, 16px); background: var(--surface, var(--panel)); box-shadow: var(--depth, none), inset 0 0 0 1px var(--glass-line); }
+.sf-xp-card.g-owner { box-shadow: var(--depth, none), inset 0 0 0 1px var(--glass-line), inset 3px 0 0 var(--hub-warn); }
+.sf-xp-card.g-decision::before { content: ""; position: absolute; left: 16px; right: 16px; top: 0; height: 2px; border-radius: 0 0 2px 2px; background: var(--nacre-sheen); opacity: .8; }
+.sf-xp-ch { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "plat plat" "title sum"; align-items: baseline; gap: 2px 12px; }
+.sf-xp-plat { grid-area: plat; font-size: var(--fs-2xs); font-weight: 600; letter-spacing: .02em; color: var(--faint); }
+.sf-xp-ch h4 { grid-area: title; margin: 0; font-family: var(--voice, inherit); font-size: var(--fs-lg); font-weight: 600; letter-spacing: -.015em; line-height: 1.25; color: var(--fg-strong); word-break: keep-all; overflow-wrap: anywhere; min-width: 0; }
+.sf-xp-sum { grid-area: sum; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.sf-xp-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 4px; margin: 0; padding: 0; list-style: none; counter-reset: xp; }
+.sf-xp-steps li { counter-increment: xp; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 5px; border-radius: var(--r-full, 999px); background: var(--glass); box-shadow: inset 0 0 0 1px var(--glass-line); font-size: var(--fs-xs); color: var(--fg); white-space: nowrap; }
+.sf-xp-steps li::before { content: counter(xp); display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--line-strong); font-size: var(--fs-2xs); font-weight: 700; color: var(--muted); }
+
+.sf-xp-lock { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; padding: 10px 12px; border-radius: var(--r-row, 8px); background: var(--glass); box-shadow: inset 0 0 0 1px var(--glass-line); font-size: var(--fs-xs); color: var(--muted); }
+.sf-xp-lock b { font-family: var(--voice, inherit); font-size: var(--fs-base); font-weight: 560; color: var(--fg-strong); font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; }
+.sf-xp-left { margin-left: auto; color: var(--hub-warn); font-weight: 600; white-space: nowrap; }
+
+.sf-xp-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.sf-xp-row { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; min-height: 48px; padding: 8px 2px; border-top: 1px solid var(--line); min-width: 0; }
+.sf-xp-row:first-child { border-top: 0; }
+.sf-xp-row.settled .sf-xp-who b { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.sf-xp-who { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.sf-xp-who b { font-size: var(--fs-sm); font-weight: 600; color: var(--fg-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sf-xp-handle, .sf-xp-state { font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.sf-xp-state.lock { color: var(--hub-warn); }
+.sf-xp-how { font-size: var(--fs-xs); color: var(--muted); line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
+.sf-xp-err { font-size: var(--fs-xs); color: var(--hub-bad); line-height: 1.4; word-break: keep-all; }
+.sf-xp-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; flex: 0 0 auto; }
+.sf-xp-ok { font-size: var(--fs-xs); font-weight: 600; color: var(--accent); white-space: nowrap; }
+.sf-xp-ok::before { content: "✓ "; }
+.sf-xp .ctl-btn.sf-xp-locked:disabled { opacity: 1; color: var(--faint); cursor: not-allowed; box-shadow: inset 0 0 0 1px var(--line); font-variant-numeric: tabular-nums; }
+.sf-xp .ctl-btn:disabled { opacity: .5; cursor: not-allowed; }
+
+.sf-xp-dec { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sf-xp-chans { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.sf-xp-chans li { padding: 2px 9px; border-radius: var(--r-full, 999px); background: var(--glass); box-shadow: inset 0 0 0 1px var(--glass-line); font-size: var(--fs-2xs); color: var(--fg); white-space: nowrap; }
+.sf-xp-decstate { margin: 0; font-size: var(--fs-xs); color: var(--muted); }
+.sf-xp-decstate.deferred { color: var(--hub-warn); }
+.sf-xp-decstate.chosen { color: var(--accent); font-weight: 600; }
+.sf-xp-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.sf-xp-opts .ctl-btn { min-width: 96px; }
+.sf-xp-opts .ctl-btn.on { box-shadow: inset 0 0 0 2px var(--accent); }
+
+.sf-xp-other { font-size: var(--fs-xs); color: var(--muted); }
+.sf-xp-other > summary { cursor: pointer; display: inline-flex; align-items: center; gap: 8px; padding: 4px 2px; font-weight: 600; color: var(--muted); }
+.sf-xp-other > ul { margin-top: 6px; }
+
+.sf-xp-toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); z-index: 60; transform: translate(-50%, 8px); padding: 8px 16px; border-radius: var(--r-full, 999px); background: var(--frame-raised, #211816); color: var(--frame-ink, #f3ece4); box-shadow: 0 0 0 1px rgba(243, 236, 228, .1), 0 12px 30px -10px rgb(0 0 0 / .8); font-size: var(--fs-sm); font-weight: 600; opacity: 0; pointer-events: none; transition: opacity var(--t-fast, .15s) var(--ease, ease), transform var(--t-fast, .15s) var(--ease, ease); }
+.sf-xp-toast.on { opacity: 1; transform: translate(-50%, 0); }
+.sf-xp-toast:empty { visibility: hidden; }
+
+@media (max-width: 720px) {
+  .sf-xp-tally { max-width: none; }
+  .sf-xp-tile { flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px 10px 9px; }
+  .sf-xp-tile-l { white-space: normal; word-break: keep-all; line-height: 1.25; }
+  .sf-xp-card { padding: 14px 12px 12px; }
+  .sf-xp-row { flex-wrap: wrap; }
+  .sf-xp-row .sf-xp-who { flex: 1 1 60%; }
+  .sf-xp-steps li { white-space: normal; }
+}

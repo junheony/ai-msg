@@ -1,8 +1,10 @@
 /** The hub controls as the server runs them: `~/.msg` queues, `~/jobs`, the deck usage snapshot for Claude seats. */
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { HUB_MODE_IDS } from '../../../shared/hub-types';
 import type { UsageSnapshot } from '../../../shared/usage-types';
 import { createApprovals } from './approvals';
+import { liveCrosspostRunner } from './crosspost';
 import type { SeatUsage } from './engines';
 import { createControls } from './http';
 import { createBotTasks, createJobs } from './jobs';
@@ -20,5 +22,9 @@ export function createHubControlsLive(o: { home: string; token: string; usage: (
     jobs: createJobs({ home: o.home, secrets: [o.token] }),
     tasks: createBotTasks({ root }),
     seats: () => { try { return seatsOf(o.usage()); } catch { return []; } },
+    crosspost: {
+      readStatus: () => fs.readFile(path.join(o.home, 'shorts_status', 'status.json'), 'utf8').catch(() => null),
+      run: liveCrosspostRunner({ home: o.home }),
+    },
   });
 }

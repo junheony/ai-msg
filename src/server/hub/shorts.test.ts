@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildCalendar, buildShortsView, collectShorts, kstTomorrow, ledgerStatusOf, normalizeLedgerStatusLabel, parseChannels, parseClaudePick, parseCodex, parseDf, parseDistribution, parseHistory, parseLedger, parseStatus, redact, parseBlockers } from './shorts';
+import { buildCalendar, buildShortsView, collectShorts, kstTomorrow, ledgerStatusOf, normalizeLedgerStatusLabel, parseChannels, parseClaudePick, parseCodex, parseDf, parseDistribution, parseHistory, parseLedger, parseStatus, redact, parseBlockers, parseCrosspostTodo, crosspostErrorKo } from './shorts';
 import { stripSecrets, type HubDeps } from './shared';
-import { CH1, CH2, CH3, CHANNELS, DIST, HISTORY, HOME, LEDGER, NOW, NO_PROBES, PLACEHOLDER, PROBES_OK, STATUS } from './__fixtures__/shorts';
+import { CH1, CH2, CH3, CHANNELS, CROSSPOST, DIST, HISTORY, HOME, LEDGER, NOW, NO_PROBES, PLACEHOLDER, PROBES_OK, STATUS, XP_BLOCKERS } from './__fixtures__/shorts';
 
 const j = (v: unknown): string => JSON.stringify(v);
 const view = (o: { status?: unknown; channels?: unknown; history?: string | null; probes?: typeof PROBES_OK | typeof NO_PROBES; now?: number } = {}) =>
@@ -383,5 +383,60 @@ describe('stale blockers', () => {
     ], now);
     expect(out.map((b) => b.id)).toEqual(['new', 'nodate']);
     expect(parseBlockers([{ id: 'old', text: 'x', since: '2026-01-01' }]).map((b) => b.id)).toEqual(['old']); // no clock: kept
+  });
+});
+
+describe('crosspost_todo (status.json, scripts/crosspost_todo.py)', () => {
+  const view = (todo: unknown, extra: Record<string, unknown> = {}) => buildShortsView({ status: JSON.stringify({ ...STATUS, ...extra, crosspost_todo: todo }), channels: JSON.stringify(CHANNELS), history: HISTORY, probes: PROBES_OK, probeNote: null }, NOW);
+
+  it('keeps the 15 live items in three groups, recounts them, and drops bad ids, done and misfiled rows', () => {
+    const t = parseCrosspostTodo(CROSSPOST)!;
+    expect(t.error).toBeNull();
+    expect(t.counts).toEqual({ bot: 6, owner: 7, decision: 2, total: 15 });
+    expect(t.items.map((i) => i.id)).not.toContain('tiktok-name-save:sseol');
+    expect(t.items.map((i) => i.id)).not.toContain('misfiled:x');
+    expect(t.items.every((i) => /^[a-z0-9:._-]+$/i.test(i.id))).toBe(true);
+    expect(t.items.find((i) => i.id === 'ig-youtube-link:sseol')).toMatchObject({ group: 'owner', ops: ['done'], youtubeUrl: 'https://www.youtube.com/@sseol_hanspoon', options: null, choice: null });
+    expect(t.items.find((i) => i.id === 'tiktok-name-lock:sseol')).toMatchObject({ ops: ['retry'], blockedUntil: '2026-11-07T15:00:00.000Z', how: null });
+    expect(t.items.find((i) => i.id === 'x-fb-accounts')).toMatchObject({ ops: ['decide'], options: ['개설 진행', '보류'], choice: '보류', deferred: true, channels: expect.arrayContaining(['건축 뜯어보기']) });
+  });
+
+  it('groups cards by merge_key, keeps only known ids, and gives an uncarded item a card of its own', () => {
+    const t = parseCrosspostTodo(CROSSPOST)!;
+    expect(t.cards.map((c) => [c.mergeKey, c.group, c.itemIds.length])).toEqual([
+      ['tiktok-name-save', 'bot', 2], ['tiktok-name-lock', 'bot', 4], ['ig-youtube-link', 'owner', 6], ['en-google-account', 'decision', 1], ['x-fb-accounts', 'decision', 1], ['archi-thumb-verify', 'owner', 1],
+    ]);
+    expect(t.cards.flatMap((c) => c.itemIds).sort()).toEqual(t.items.map((i) => i.id).sort());
+  });
+
+  it('turns last_error into plain Korean: never a traceback, path or secret', () => {
+    const t = parseCrosspostTodo(CROSSPOST)!;
+    const save = t.items.find((i) => i.id === 'tiktok-name-save:gunggeum-1min')!;
+    expect(save.lastError).toBe('다시 시도가 필요해요');
+    expect(save.attempts).toBe(2);
+    expect(t.items.find((i) => i.id === 'tiktok-name-save:yeoksa-banjeon')!.lastError).toBe('아직 잠금 중이에요 · 풀리면 다시 시도해요');
+    expect(crosspostErrorKo('HTTP 429 Too Many Requests')).toBe('요청이 많아 잠시 막혔어요');
+    expect(crosspostErrorKo('navigation timeout of 30000 ms exceeded')).toBe('응답이 늦어 중간에 멈췄어요');
+    expect(crosspostErrorKo('저장 버튼이 안 보여요')).toBe('저장 버튼이 안 보여요');
+    expect(crosspostErrorKo('/home/alice/.config 저장 실패')).toBe('다시 시도가 필요해요');
+    expect(crosspostErrorKo(null)).toBeNull();
+    expect(JSON.stringify(t)).not.toMatch(/Traceback|sk-EXAMPLE|\/home\/alice/);
+  });
+
+  it('refuses another schema or a generator error with a Korean reason, and is absent when the key is', () => {
+    expect(parseCrosspostTodo({ ...CROSSPOST, schema: 'crosspost_todo/2' })).toMatchObject({ items: [], cards: [], error: expect.stringContaining('형식') });
+    const e = parseCrosspostTodo({ schema: 'crosspost_todo/1', error: 'KeyError: /home/alice/data/x.json', bot: [], owner: [], decision: [] })!;
+    expect(e.error).toMatch(/만들지 못했어요/);
+    expect(JSON.stringify(e)).not.toContain('KeyError');
+    expect(parseCrosspostTodo('nope')).toBeNull();
+    expect(buildShortsView({ status: JSON.stringify(STATUS), channels: JSON.stringify(CHANNELS), history: HISTORY, probes: PROBES_OK, probeNote: null }, NOW)).not.toHaveProperty('crosspostTodo');
+  });
+
+  it('ships the todo on the view and says the owner count in 주의 instead of the flat blocker count', () => {
+    const v = view(CROSSPOST, { blockers: XP_BLOCKERS });
+    expect(v.crosspostTodo?.counts.total).toBe(15);
+    expect(v.alerts.map((a) => a.text)).toContain('오너가 할 일 7건 · 결정 대기 2건');
+    expect(v.alerts.map((a) => a.text).join(' ')).not.toContain('사람 손이 필요한 막힘');
+    expect(v.blockers!.map((b) => b.id)).toEqual(['archi-thumb-verify', 'ig-youtube-link', 'tiktok-name-lock', 'music-license']);
   });
 });

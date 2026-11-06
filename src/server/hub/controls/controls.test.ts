@@ -13,6 +13,8 @@ import { createApprovals, parseRequest } from './approvals';
 import { engineArgv, engineStates, parseLimitReset, scanOpenAiLimit, suggestEngine } from './engines';
 import { approvalLock, forbiddenDir, forbiddenProcess, forbiddenReason, hasSecret, LOCKED_LABEL, redact } from './guard';
 import { createControls, csrfFor } from './http';
+import { crosspostArgv, liveCrosspostRunner, type CrosspostAction } from './crosspost';
+import { CROSSPOST, STATUS } from '../__fixtures__/shorts';
 import { briefOnly, createBotTasks, createJobs, jobEnv, reportStatus, RULES_MARKER, type ProcInfo } from './jobs';
 
 const TOKEN = 'f'.repeat(64);
@@ -435,5 +437,156 @@ describe('scripts/msg-approve', () => {
     await ap.decide(id, 'rejected', 'not yet', 'owner(hub)');
     expect(execFileSync(process.execPath, [cli, 'status', id], { env, encoding: 'utf8' }).trim()).toBe('rejected\tnot yet');
     expect(() => execFileSync(process.execPath, [cli, 'request', '--title', 'x', '--link', 'javascript:alert(1)'], { env, stdio: 'pipe' })).toThrow();
+  });
+});
+
+/* ───────── POST /api/hub/ctl/shorts/crosspost (runner mocked: the real script never runs here) ───────── */
+
+describe('/api/hub/ctl/shorts/crosspost', () => {
+  let server: http.Server;
+  let base = '';
+  let home: string;
+  let status: string | null = null;
+  let next: { code: number; stdout: string } | Error = { code: 0, stdout: '{"result":"ok","detail":"x"}\n' };
+  const calls: CrosspostAction[] = [];
+  const cookie = `deck_session=${cookieValueFor(TOKEN)}`;
+  const csrf = csrfFor(TOKEN);
+  const NOW_MS = Date.parse('2026-11-06T18:40:00+09:00');
+  const post = (body: unknown, h: Record<string, string> = {}) => fetch(`${base}/api/hub/ctl/shorts/crosspost`, { method: 'POST', headers: { cookie, origin: base, 'content-type': 'application/json', 'x-msg-csrf': csrf, 'x-msg-confirm': 'yes', ...h }, body: JSON.stringify(body) });
+  const err = async (r: Response) => ((await r.json()) as { error: string }).error;
+
+  beforeAll(async () => {
+    home = await fs.mkdtemp(path.join(os.tmpdir(), 'ctl-xp-'));
+    const root = path.join(home, '.msg');
+    status = JSON.stringify({ ...STATUS, crosspost_todo: CROSSPOST });
+    const controls = createControls({
+      root, home, token: TOKEN, modes: HUB_MODE_IDS, seats: () => [],
+      approvals: createApprovals({ root }), tasks: createBotTasks({ root }), jobs: createJobs({ home, secrets: [TOKEN] }),
+      crosspost: {
+        readStatus: async () => status,
+        now: () => NOW_MS,
+        run: async (a) => { calls.push(a); if (next instanceof Error) throw next; return next; },
+      },
+    });
+    const index = new SessionIndex({ roots: rootsOf({ a: path.join(home, 'a'), b: path.join(home, 'b'), c: path.join(home, 'c') }), pinnedFile: path.join(home, 'p.json') });
+    const usage = new UsageService({ accounts: testRegistry(), deckUrl: 'http://x', fetchFn: async () => ({ ok: true, json: async () => ({ cards: [] }) }) });
+    server = http.createServer(createRequestHandler({ token: TOKEN, uiDir: home, usage, index, hub: { status: { status: async () => ({ host: 'h', generated_at: 'x', modes: [] }) }, controls } }));
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  });
+  afterAll(() => server.close());
+  beforeEach(() => { calls.length = 0; next = { code: 0, stdout: '{"result":"ok","detail":"x"}\n' }; });
+
+  it('still needs the session, same origin, CSRF, confirm and JSON — and runs nothing when refused', async () => {
+    const b = { id: 'ig-youtube-link:sseol', op: 'done' };
+    expect((await post(b, { cookie: '' })).status).toBe(401);
+    expect((await post(b, { origin: 'http://evil.example' })).status).toBe(403);
+    expect((await post(b, { 'x-msg-csrf': 'nope' })).status).toBe(403);
+    expect((await post(b, { 'x-msg-confirm': '' })).status).toBe(428);
+    expect((await post(b, { 'content-type': 'text/plain' })).status).toBe(415);
+    expect((await fetch(`${base}/api/hub/ctl/shorts/crosspost`, { headers: { cookie } })).status).toBe(405);
+    expect(calls).toEqual([]);
+  });
+
+  it('done / retry / decide reach the runner as an argv array with --by msg', async () => {
+    const done = await post({ id: 'ig-youtube-link:sseol', op: 'done' });
+    expect(done.status).toBe(200);
+    expect(await done.json()).toEqual({ ok: true, id: 'ig-youtube-link:sseol', op: 'done', result: 'ok' });
+    next = { code: 0, stdout: '{"result":"ok"}' };
+    expect((await post({ id: 'tiktok-name-save:gunggeum-1min', op: 'retry' })).status).toBe(200);
+    next = { code: 0, stdout: '{"result":"noop"}' };
+    const dec = await post({ id: 'x-fb-accounts', op: 'decide', choice: '개설 진행' });
+    expect(dec.status).toBe(200);
+    expect(await dec.json()).toMatchObject({ result: 'noop', choice: '개설 진행' });
+    expect((await post({ id: 'en-google-account', op: 'decide', choice: 'defer' })).status).toBe(200);
+    expect(calls).toEqual([
+      { id: 'ig-youtube-link:sseol', op: 'done', by: 'msg' },
+      { id: 'tiktok-name-save:gunggeum-1min', op: 'retry', by: 'msg' },
+      { id: 'x-fb-accounts', op: 'decide', choice: '개설 진행', by: 'msg' },
+      { id: 'en-google-account', op: 'decide', choice: 'defer', by: 'msg' },
+    ]);
+    expect(crosspostArgv(calls[2]!)).toEqual(['scripts/crosspost_todo.py', 'action', '--id', 'x-fb-accounts', '--op', 'decide', '--choice', '개설 진행', '--by', 'msg']);
+    expect(crosspostArgv(calls[0]!)).toEqual(['scripts/crosspost_todo.py', 'action', '--id', 'ig-youtube-link:sseol', '--op', 'done', '--by', 'msg']);
+    const log = await fs.readFile(path.join(home, '.msg', 'msg-actions.log'), 'utf8');
+    expect(log).toContain('"action":"shorts.crosspost","result":"ok","id":"ig-youtube-link:sseol","op":"done"');
+    expect(log).not.toContain(TOKEN);
+    expect(log).not.toContain('detail');
+  });
+
+  it.each([
+    [{ op: 'done' }, 400, '어떤 항목'],
+    [{ id: '', op: 'done' }, 400, '어떤 항목'],
+    [{ id: 'ig-youtube-link:sseol; rm -rf ~', op: 'done' }, 400, '어떤 항목'],
+    [{ id: 'ig-youtube-link:sseol', op: 'delete' }, 400, '할 수 없는 동작'],
+    [{ id: 'ig-youtube-link:nobody', op: 'done' }, 404, '목록에 없는'],
+    [{ id: 'tiktok-name-save:sseol', op: 'retry' }, 404, '목록에 없는'], // done in the state file: not open
+    [{ id: 'ig-youtube-link:sseol', op: 'retry' }, 400, '맞지 않는 동작'],
+    [{ id: 'x-fb-accounts', op: 'done' }, 400, '맞지 않는 동작'],
+    [{ id: 'x-fb-accounts', op: 'decide' }, 400, '선택지 중 하나'],
+    [{ id: 'x-fb-accounts', op: 'decide', choice: '새 계정 만들기' }, 400, '선택지 중 하나'], // another item's option
+    [{ id: 'ig-youtube-link:sseol', op: 'done', choice: '보류' }, 400, '결정 항목에만'],
+    [{ id: 'tiktok-name-lock:sseol', op: 'retry' }, 409, '잠금'], // blocked_until in the future: refused before the script
+  ])('refuses %j with %i', async (body, code, words) => {
+    const r = await post(body);
+    expect(r.status).toBe(code);
+    expect(await err(r)).toContain(words);
+    expect(calls).toEqual([]);
+  });
+
+  it('maps the exit code: 2 → 409 잠금, 1 → 400, other / a failed start → 500 without the script output', async () => {
+    next = { code: 2, stdout: '' };
+    const locked = await post({ id: 'tiktok-name-save:yeoksa-banjeon', op: 'retry' });
+    expect(locked.status).toBe(409);
+    expect(await err(locked)).toContain('아직 잠금 중');
+    next = { code: 1, stdout: 'error: unknown id' };
+    const bad = await post({ id: 'ig-youtube-link:sseol', op: 'done' });
+    expect(bad.status).toBe(400);
+    expect(await err(bad)).not.toContain('unknown id');
+    next = { code: 3, stdout: `token=${TOKEN}` };
+    const boom = await post({ id: 'ig-youtube-link:sseol', op: 'done' });
+    expect(boom.status).toBe(500);
+    expect(await boom.text()).not.toContain(TOKEN);
+    next = new Error('spawn /usr/bin/python3 ENOENT');
+    const gone = await post({ id: 'ig-youtube-link:sseol', op: 'done' });
+    expect(gone.status).toBe(500);
+    expect(await gone.text()).not.toContain('ENOENT');
+  });
+
+  it('re-reads status.json every time: an id gone from the current file is stale, a broken file is 503', async () => {
+    const keep = status;
+    status = JSON.stringify({ ...STATUS, crosspost_todo: { ...CROSSPOST, owner: [] } });
+    expect((await post({ id: 'ig-youtube-link:sseol', op: 'done' })).status).toBe(404);
+    status = '{ nope';
+    expect((await post({ id: 'ig-youtube-link:sseol', op: 'done' })).status).toBe(503);
+    status = null;
+    expect((await post({ id: 'ig-youtube-link:sseol', op: 'done' })).status).toBe(503);
+    status = keep;
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('liveCrosspostRunner (a stand-in script in a temp repo, never the real one)', () => {
+  it('passes argv verbatim through execFile — no shell — and maps exit codes', async () => {
+    const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'xp-repo-'));
+    await fs.mkdir(path.join(repo, 'scripts'));
+    // Echoes its argv and cwd; exits with the code named in --id (code-N) so the mapping can be driven.
+    await fs.writeFile(path.join(repo, 'scripts', 'crosspost_todo.py'), [
+      'import json, os, sys',
+      'a = sys.argv[1:]',
+      'i = a[a.index("--id") + 1]',
+      'print(json.dumps({"result": "ok", "argv": a, "cwd": os.getcwd(), "env": sorted(os.environ)}))',
+      'sys.exit(int(i.split("-")[1]) if i.startswith("code-") else 0)',
+    ].join('\n'));
+    const run = liveCrosspostRunner({ home: os.tmpdir(), repo, timeoutMs: 10_000 });
+    const tricky = '개설 진행; touch /tmp/xp-pwned $(id)';
+    const ok = await run({ id: 'x-fb-accounts', op: 'decide', choice: tricky, by: 'msg' });
+    expect(ok.code).toBe(0);
+    const out = JSON.parse(ok.stdout) as { argv: string[]; cwd: string; env: string[] };
+    expect(out.argv).toEqual(['action', '--id', 'x-fb-accounts', '--op', 'decide', '--choice', tricky, '--by', 'msg']);
+    expect(await fs.realpath(out.cwd)).toBe(await fs.realpath(repo));
+    expect(out.env.filter((k) => !['LC_CTYPE'].includes(k))).toEqual(['HOME', 'LANG', 'PATH', 'PYTHONIOENCODING']);
+    await expect(fs.stat('/tmp/xp-pwned')).rejects.toThrow();
+    expect((await run({ id: 'code-2', op: 'retry', by: 'msg' })).code).toBe(2);
+    expect((await run({ id: 'code-1', op: 'done', by: 'msg' })).code).toBe(1);
   });
 });

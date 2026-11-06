@@ -79,3 +79,49 @@ export const DIST = {
   blockers: [{ channel: '궁금한 1분', platform: 'tiktok', text: '닉네임 변경 잠금 2026-11-08까지' }, { channel: '궁금한 1분', platform: 'instagram', text: '계정 없음' }],
   updated_at: '2026-11-02T00:30:00+09:00',
 };
+
+/** status.json `crosspost_todo` (crosspost_todo/1) in the live 15-item shape: bot 6 · owner 7 · decision 2, plus a few rows the parser must drop. */
+const xpItem = (group: 'bot' | 'owner' | 'decision', pattern: string, ch: [string, string] | null, o: Record<string, unknown> = {}) => ({
+  id: ch ? `${pattern}:${ch[0]}` : pattern, group, pattern, title: o.title ?? pattern, channel_id: ch?.[0] ?? null, channel: ch?.[1] ?? null,
+  platform: group === 'owner' ? (pattern === 'archi-thumb-verify' ? 'youtube' : 'instagram') : 'tiktok', how: null, youtube_url: null, blocked_until: null, attempts: 0, last_error: null, done: false,
+  actions: [{ id: group === 'bot' ? 'retry' : group === 'owner' ? 'done' : 'decide', label: '-' }], merge_key: pattern, options: null, ...o,
+});
+const KR: [string, string, string][] = [['gunggeum-1min', '궁금한 1분', '@gunggeum_1min'], ['sseol', '썰 한 스푼', '@sseol_hanspoon'], ['dongmul-sajeon', '동물 의외사전', '@dongmul.sajeon'], ['yeoksa-banjeon', '역사 반전', '@yeoksa.banjeon'], ['alba-theater', '알바 반전극장', '@alba.bbanjeon'], ['junggo-sseol', '중고거래 썰방', '@junggosseol77']];
+const yt = (h: string) => `https://www.youtube.com/${h}`;
+const LOCK = '2026-11-08T00:00:00+09:00';
+export const CROSSPOST = {
+  schema: 'crosspost_todo/1', updated_at: '2026-11-01T19:39:44+09:00',
+  counts: { bot: 99, owner: 7, decision: 2, total: 15 }, // the file's own counts are not trusted
+  bot: [
+    xpItem('bot', 'tiktok-name-save', ['gunggeum-1min', '궁금한 1분'], { title: '틱톡 이름·소개 저장 재시도', youtube_url: yt('@gunggeum_1min'), attempts: 2, last_error: 'Traceback (most recent call last): File "/home/alice/x.py" token=sk-EXAMPLE12345678' }),
+    xpItem('bot', 'tiktok-name-save', ['yeoksa-banjeon', '역사 반전'], { title: '틱톡 이름·소개 저장 재시도', last_error: 'locked until 2026-11-08T00:00:00+09:00' }),
+    ...KR.filter(([id]) => ['gunggeum-1min', 'sseol', 'dongmul-sajeon', 'yeoksa-banjeon'].includes(id)).map(([id, name]) => xpItem('bot', 'tiktok-name-lock', [id, name], { title: '틱톡 닉네임 변경 잠금 대기', blocked_until: LOCK })),
+    { id: 'bad id with spaces', group: 'bot', title: 'x', actions: [] },
+    xpItem('bot', 'tiktok-name-save', ['sseol', '썰 한 스푼'], { done: true }),
+  ],
+  owner: [
+    ...KR.map(([id, name, h]) => xpItem('owner', 'ig-youtube-link', [id, name], { title: '인스타에 유튜브 링크 넣기', how: `인스타 앱 > 프로필 편집 > 링크 추가 > ${yt(h)}`, youtube_url: yt(h) })),
+    xpItem('owner', 'archi-thumb-verify', ['archi-ddeudeo', '건축 뜯어보기'], { title: '유튜브 휴대폰 인증', how: '휴대폰으로 YouTube Studio 로그인 > 설정 > 채널 > 기능 사용 자격요건 > 휴대폰 인증 > https://www.youtube.com/@archi.ddeudeo 맞춤 썸네일 확인', youtube_url: 'https://www.youtube.com/@archi.ddeudeo' }),
+    xpItem('bot', 'misfiled', ['x', 'y']), // group says bot inside the owner list: dropped
+  ],
+  decision: [
+    xpItem('decision', 'en-google-account', null, { title: 'EN 채널 틱톡·인스타용 구글 계정 결정', platform: 'tiktok/instagram', channel: 'Curious Minute · Animal Oddities · History Flipped', options: ['새 계정 만들기', '보류'], channel_ids: ['curious-minute', 'animal-oddities', 'history-flipped'], channels: ['Curious Minute', 'Animal Oddities', 'History Flipped'], choice: null, decided_at: null, deferred: false }),
+    xpItem('decision', 'x-fb-accounts', null, { title: 'X·페이스북 계정 개설 여부 결정', platform: 'x/facebook', options: ['개설 진행', '보류'], channels: ['궁금한 1분', 'Curious Minute', '썰 한 스푼', '동물 의외사전', 'Animal Oddities', '역사 반전', 'History Flipped', '알바 반전극장', '중고거래 썰방', '건축 뜯어보기'], choice: '보류', decided_at: '2026-11-01T18:30:00+09:00', deferred: true }),
+  ],
+  cards: [
+    { merge_key: 'tiktok-name-save', group: 'bot', title: '틱톡 이름 저장 재시도', summary: '2개 채널', item_ids: ['tiktok-name-save:gunggeum-1min', 'tiktok-name-save:yeoksa-banjeon', 'tiktok-name-save:sseol'] },
+    { merge_key: 'tiktok-name-lock', group: 'bot', title: '틱톡 닉네임 잠금', summary: '4개 채널', item_ids: ['tiktok-name-lock:gunggeum-1min', 'tiktok-name-lock:sseol', 'tiktok-name-lock:dongmul-sajeon', 'tiktok-name-lock:yeoksa-banjeon'] },
+    { merge_key: 'ig-youtube-link', group: 'owner', title: '인스타 유튜브 링크', summary: '6개 채널', item_ids: KR.map(([id]) => `ig-youtube-link:${id}`) },
+    // archi-thumb-verify has no card: it gets one of its own
+    { merge_key: 'en-google-account', group: 'decision', title: 'EN 채널 구글 계정', summary: '3개 채널', item_ids: ['en-google-account'] },
+    { merge_key: 'x-fb-accounts', group: 'decision', title: 'X·페이스북 계정', summary: '10개 채널', item_ids: ['x-fb-accounts', 'unknown-id'] },
+  ],
+  decisions: {},
+};
+/** The curated blocker rows the todo already covers, plus one it does not. */
+export const XP_BLOCKERS = [
+  { id: 'archi-thumb-verify', text: '건축 뜯어보기 맞춤 썸네일: YouTube 휴대폰 인증 필요', owner: 'user', since: '2026-10-30' },
+  { id: 'ig-youtube-link', text: '인스타 6개 계정 프로필에 YouTube 링크 추가', owner: 'user', since: '2026-10-30' },
+  { id: 'tiktok-name-lock', text: 'TikTok 닉네임 변경 잠금 2026-11-08까지', owner: 'wait', since: '2026-10-30' },
+  { id: 'music-license', text: '음원 라이선스 확인 필요', owner: 'user', since: '2026-10-30' },
+];

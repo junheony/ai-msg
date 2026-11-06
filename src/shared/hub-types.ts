@@ -433,6 +433,47 @@ export interface SfLongform {
   progress: { file: string | null; updatedAt: string | null; lines: string[] } | null;
 }
 export interface SfBlocker { id: string; text: string; scope: string | null; /** user = needs the owner's hand, wait = time-locked, bot = ours. */ owner: string | null; since: string | null }
+/** status.json `crosspost_todo` (schema crosspost_todo/1, golf-shorts scripts/crosspost_todo.py): bot / owner / decision items, grouped into cards by merge_key. */
+export const SF_CROSSPOST_GROUPS = ['bot', 'owner', 'decision'] as const;
+export type SfCrosspostGroup = (typeof SF_CROSSPOST_GROUPS)[number];
+export const SF_CROSSPOST_OPS = ['done', 'retry', 'decide'] as const;
+export type SfCrosspostOp = (typeof SF_CROSSPOST_OPS)[number];
+/** The op each group's buttons send (owner 완료 · bot 지금 재시도 · decision 선택). */
+export const SF_CROSSPOST_OP_OF: Record<SfCrosspostGroup, SfCrosspostOp> = { bot: 'retry', owner: 'done', decision: 'decide' };
+export interface SfCrosspostItem {
+  id: string;
+  group: SfCrosspostGroup;
+  pattern: string;
+  mergeKey: string;
+  title: string;
+  /** null for a global item (one row covering several channels: see `channels`). */
+  channelId: string | null;
+  channel: string | null;
+  channels: string[];
+  platform: string | null;
+  /** Owner only: short Korean steps, `>`-separated (the last step is usually the channel's YouTube URL). */
+  how: string | null;
+  youtubeUrl: string | null;
+  blockedUntil: string | null;
+  attempts: number;
+  /** Plain Korean, already mapped from the script's last_error (never the raw text). */
+  lastError: string | null;
+  ops: SfCrosspostOp[];
+  /** Decision only. */
+  options: string[] | null;
+  choice: string | null;
+  decidedAt: string | null;
+  deferred: boolean;
+}
+export interface SfCrosspostCard { mergeKey: string; group: SfCrosspostGroup; title: string; summary: string | null; itemIds: string[] }
+export interface SfCrosspostTodo {
+  updatedAt: string | null;
+  counts: Record<SfCrosspostGroup, number> & { total: number };
+  items: SfCrosspostItem[];
+  cards: SfCrosspostCard[];
+  /** Plain Korean when the block could not be used (generator error, unknown schema); items are then empty. */
+  error: string | null;
+}
 export interface ShortsFactoryView {
   state: HubState;
   headline: string;
@@ -457,5 +498,7 @@ export interface ShortsFactoryView {
   longform?: SfLongform | null;
   /** Open blockers waiting on a person; [] when none reported. */
   blockers?: SfBlocker[];
+  /** Absent when status.json carries no crosspost_todo block. */
+  crosspostTodo?: SfCrosspostTodo | null;
   generatedAt: string;
 }
