@@ -1,8 +1,10 @@
 /**
  * 영상 › Shorts 공장 › 크로스포스팅 할 일 (status.json `crosspost_todo`, parsed in src/server/hub/shorts.ts).
  * Three groups — 봇이 처리 중 · 오너가 할 일 · 결정 대기 — each a set of cards (one per merge_key) with a row per channel.
- * Every button opens CtlConfirm first; only its confirm button reaches POST /api/hub/ctl/shorts/crosspost. The script does
- * not rebuild status.json, so a row the owner just handled is marked here until the next refresh drops it.
+ * Every button opens CtlConfirm first; only its confirm button reaches POST /api/hub/ctl/shorts/crosspost. The script rebuilds
+ * status.json and may answer with fresh counts: those show on the badges at once, and `onChanged` refetches so the list itself
+ * comes from the rebuilt file — a handled row stays marked only until that refresh drops it. Bot retries are queued for the
+ * daily 11:00 KST routine; nothing drives a browser right away.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SfCrosspostCard, SfCrosspostGroup, SfCrosspostItem, SfCrosspostOp, SfCrosspostTodo } from '../../shared/hub-types';
@@ -15,7 +17,7 @@ import { relTime } from './time';
 export type CrosspostApi = Pick<CtlApi, 'crosspost'>;
 
 export const XP_GROUP_KO: Record<SfCrosspostGroup, { title: string; sub: string; empty: string }> = {
-  bot: { title: '봇이 처리 중', sub: '손대지 않아도 봇이 이어서 해요. 잠금이 풀리면 바로 다시 시도할 수 있어요.', empty: '봇이 붙잡고 있는 일이 없어요.' },
+  bot: { title: '봇이 처리 중', sub: '손대지 않아도 봇이 이어서 해요. 재시도는 매일 11:00 정기 작업이 대기열에서 꺼내 처리해요.', empty: '봇이 붙잡고 있는 일이 없어요.' },
   owner: { title: '오너가 할 일', sub: '앱에서 직접 해야 하는 일이에요. 마친 채널은 완료를 눌러 주세요.', empty: '지금 직접 할 일은 없어요.' },
   decision: { title: '결정 대기', sub: '정해 주시면 기록해 둬요. 계정을 대신 만들지는 않아요.', empty: '기다리는 결정이 없어요.' },
 };
@@ -40,6 +42,10 @@ export function remaining(ms: number): string {
   if (h) return mm ? `${h}시간 ${mm}분` : `${h}시간`;
   return `${mm}분`;
 }
+/** The daily KST routine that drains the retry queue. */
+export const XP_RETRY_AT = '11:00';
+export const XP_RETRY_NEXT = `다음 자동 재시도 ${XP_RETRY_AT}`;
+export const XP_RETRY_QUEUED = `${XP_RETRY_AT} 재시도 대기열에 넣었어요`;
 const lockLeft = (it: SfCrosspostItem, now: number): number | null => {
   const ms = it.blockedUntil ? Date.parse(it.blockedUntil) : NaN;
   return Number.isFinite(ms) && ms > now ? ms - now : null;
@@ -60,7 +66,7 @@ type Ask = { item: SfCrosspostItem; card: SfCrosspostCard; op: SfCrosspostOp; ch
 function confirmCopy(a: Ask): { title: string; body: string; label: string } {
   const who = a.item.channelId ? a.item.channel ?? a.item.id : a.card.title;
   if (a.op === 'done') return { title: `${who} — 완료로 표시할까요?`, body: `${a.card.title}을(를) 마쳤을 때만 눌러 주세요. 표시하면 이 채널은 할 일 목록에서 빠져요.`, label: '완료로 표시' };
-  if (a.op === 'retry') return { title: `${who} — 지금 다시 시도할까요?`, body: '봇의 재시도 대기열에 넣어요. 순서가 오면 봇이 처리해요.', label: '재시도 요청' };
+  if (a.op === 'retry') return { title: `${who} — 재시도 대기열에 넣을까요?`, body: `재시도 대기열에 넣어요. 바로 실행되지는 않고, 매일 ${XP_RETRY_AT} 정기 작업이 대기열을 꺼내 다시 시도해요. (${XP_RETRY_NEXT})`, label: '대기열에 넣기' };
   const defer = a.choice === '보류' || a.choice === 'defer';
   return { title: `${a.card.title} — ‘${a.choice}’(으)로 정할까요?`, body: defer ? '보류로 기록해요. 항목은 목록에 그대로 남아 나중에 다시 정할 수 있어요.' : '선택만 기록해요. 계정을 대신 만들지는 않아요 — 만든 뒤 완료로 닫아 주세요.', label: defer ? '보류로 기록' : '이대로 정하기' };
 }
@@ -88,7 +94,7 @@ function OwnerRow({ it, steps, settled, onAsk, onCopy, can }: { it: SfCrosspostI
 
 function BotRow({ it, now, settled, onAsk, can, showLock }: { it: SfCrosspostItem; now: number; settled?: Settled; onAsk: (op: SfCrosspostOp) => void; can: boolean; showLock: boolean }) {
   const left = lockLeft(it, now);
-  const state = left !== null ? (showLock ? `잠금 · ${remaining(left)} 남음` : '잠금 대기') : it.attempts ? '다시 시도할 수 있어요' : '봇 차례를 기다리는 중';
+  const state = left !== null ? (showLock ? `잠금 · ${remaining(left)} 남음` : '잠금 대기') : settled ? XP_RETRY_NEXT : it.attempts ? '다시 시도할 수 있어요' : '봇 차례를 기다리는 중';
   return (
     <li className={`sf-xp-row${settled ? ' settled' : ''}`} data-testid={`sf-xp-row-${it.id}`} data-locked={left !== null ? 'yes' : 'no'}>
       <div className="sf-xp-who">
@@ -97,10 +103,10 @@ function BotRow({ it, now, settled, onAsk, can, showLock }: { it: SfCrosspostIte
         {it.lastError && <span className="sf-xp-err">{it.lastError}</span>}
       </div>
       <div className="sf-xp-acts">
-        {settled ? <span className="sf-xp-ok">재시도 요청했어요</span>
+        {settled ? <span className="sf-xp-ok">{XP_RETRY_QUEUED}</span>
           : it.ops.includes('retry') && (left !== null
             ? <button type="button" className="ctl-btn ghost sm sf-xp-locked" disabled aria-label={`잠금 중 · ${remaining(left)} 남음`}>{remaining(left)} 뒤 가능</button>
-            : <button type="button" className="ctl-btn ghost sm" disabled={!can} onClick={() => onAsk('retry')}>지금 재시도</button>)}
+            : <button type="button" className="ctl-btn ghost sm" disabled={!can} onClick={() => onAsk('retry')}>재시도 요청</button>)}
       </div>
     </li>
   );
@@ -138,6 +144,8 @@ function Card({ card, items, now, settled, onAsk, onCopy, can }: { card: SfCross
   // bot: a lock every row shares is said once, with the unlock time
   const locks = card.group === 'bot' ? [...new Set(items.map((it) => (lockLeft(it, now) !== null ? it.blockedUntil : null)))] : [];
   const sharedLock = locks.length === 1 && locks[0] ? locks[0] : null;
+  // bot: once under the header when any row is unlocked (a locked row keeps its countdown and never claims 11:00)
+  const anyUnlocked = card.group === 'bot' && items.some((it) => lockLeft(it, now) === null);
   return (
     <article className={`sf-xp-card g-${card.group}`} data-testid={`sf-xp-card-${card.mergeKey}`}>
       <header className="sf-xp-ch">
@@ -146,6 +154,7 @@ function Card({ card, items, now, settled, onAsk, onCopy, can }: { card: SfCross
         <span className="sf-xp-sum">{card.group === 'decision' ? card.summary ?? `${first.channels.length}개 채널` : open === items.length ? (card.summary ?? `${items.length}개 채널`) : `${items.length}개 중 ${open}개 남음`}</span>
       </header>
       {shared && shared.length > 0 && <ol className="sf-xp-steps" aria-label="하는 법">{shared.map((s, i) => <li key={i}>{s}</li>)}</ol>}
+      {anyUnlocked && <p className="sf-xp-next" data-testid={`sf-xp-next-${card.mergeKey}`}>{XP_RETRY_NEXT}</p>}
       {sharedLock && <p className="sf-xp-lock"><span>잠금 해제</span><b>{kstDay(sharedLock)}</b><span className="sf-xp-left">{remaining(Date.parse(sharedLock) - now)} 남음</span></p>}
       {card.group === 'decision'
         ? items.map((it) => <DecisionBody key={it.id} it={it} now={now} settled={settled[it.id]} can={can} onAsk={(op, choice) => onAsk({ item: it, card, op, choice })} />)
@@ -164,6 +173,10 @@ export function CrosspostTodo({ todo, now, api, onChanged }: { todo: SfCrosspost
   const [ask, setAsk] = useState<Ask | null>(null);
   const [settled, setSettled] = useState<Record<string, Settled>>({});
   const [toast, setToast] = useState<string | null>(null);
+  // Counts the action answered with: the badges move at once; the next `todo` (the refetch) replaces them. Rows only change via todo.
+  const [countsOverride, setCountsOverride] = useState<SfCrosspostTodo['counts'] | null>(null);
+  useEffect(() => { setCountsOverride(null); }, [todo]);
+  const counts = countsOverride ?? todo.counts;
   const toastT = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (toastT.current) clearTimeout(toastT.current); }, []);
   // A refreshed todo that no longer carries an id has nothing left to mark.
@@ -183,9 +196,9 @@ export function CrosspostTodo({ todo, now, api, onChanged }: { todo: SfCrosspost
           <>
             <nav className="sf-xp-tally" aria-label="묶음별 개수">
               {SF_CROSSPOST_GROUPS.map((g) => (
-                <a key={g} href={`#sf-xp-${g}`} className={`sf-xp-tile g-${g}${todo.counts[g] ? '' : ' zero'}`} data-testid={`sf-xp-tally-${g}`}>
+                <a key={g} href={`#sf-xp-${g}`} className={`sf-xp-tile g-${g}${counts[g] ? '' : ' zero'}`} data-testid={`sf-xp-tally-${g}`}>
                   <span className="sf-xp-tile-l">{XP_GROUP_KO[g].title}</span>
-                  <b>{todo.counts[g]}</b>
+                  <b>{counts[g]}</b>
                 </a>
               ))}
             </nav>
@@ -194,7 +207,7 @@ export function CrosspostTodo({ todo, now, api, onChanged }: { todo: SfCrosspost
               <div key={g} className={`sf-xp-group g-${g}`} id={`sf-xp-${g}`} data-testid={`sf-xp-group-${g}`}>
                 <div className="sf-xp-gh">
                   <h3>{XP_GROUP_KO[g].title}</h3>
-                  <span className="sf-xp-badge" aria-label={`${todo.counts[g]}건`}>{todo.counts[g]}</span>
+                  <span className="sf-xp-badge" aria-label={`${counts[g]}건`}>{counts[g]}</span>
                   <p>{XP_GROUP_KO[g].sub}</p>
                 </div>
                 {!cards.length ? <div className="sf-xp-none">{XP_GROUP_KO[g].empty}</div> : (
@@ -207,7 +220,6 @@ export function CrosspostTodo({ todo, now, api, onChanged }: { todo: SfCrosspost
                 )}
               </div>
             ))}
-            {Object.keys(settled).length > 0 && <p className="sf-rule" data-testid="sf-xp-pending">처리한 항목은 다음 갱신 때 목록에서 정리돼요.</p>}
           </>
         )}
       </div>
@@ -217,7 +229,8 @@ export function CrosspostTodo({ todo, now, api, onChanged }: { todo: SfCrosspost
           onConfirm={async () => {
             const r = await api.crosspost(ask.op === 'decide' ? { id: ask.item.id, op: 'decide', choice: ask.choice! } : { id: ask.item.id, op: ask.op });
             setSettled((s) => ({ ...s, [ask.item.id]: { op: ask.op, ...(ask.choice !== undefined ? { choice: ask.choice } : {}), result: r.result } }));
-            say(ask.op === 'done' ? (r.result === 'noop' ? '이미 완료돼 있어요' : '완료로 표시했어요') : ask.op === 'retry' ? '재시도 요청했어요' : '선택을 기록했어요');
+            if (r.counts) setCountsOverride(r.counts);
+            say(ask.op === 'done' ? (r.result === 'noop' ? '이미 완료돼 있어요' : '완료로 표시했어요') : ask.op === 'retry' ? XP_RETRY_QUEUED : '선택을 기록했어요');
             onChanged?.();
           }}>
           <p>{copy.body}</p>

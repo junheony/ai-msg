@@ -13,7 +13,7 @@ import { createApprovals, parseRequest } from './approvals';
 import { engineArgv, engineStates, parseLimitReset, scanOpenAiLimit, suggestEngine } from './engines';
 import { approvalLock, forbiddenDir, forbiddenProcess, forbiddenReason, hasSecret, LOCKED_LABEL, redact } from './guard';
 import { createControls, csrfFor } from './http';
-import { crosspostArgv, liveCrosspostRunner, type CrosspostAction } from './crosspost';
+import { countsOf, crosspostArgv, liveCrosspostRunner, resultOf, type CrosspostAction } from './crosspost';
 import { CROSSPOST, STATUS } from '../__fixtures__/shorts';
 import { briefOnly, createBotTasks, createJobs, jobEnv, reportStatus, RULES_MARKER, type ProcInfo } from './jobs';
 
@@ -513,6 +513,18 @@ describe('/api/hub/ctl/shorts/crosspost', () => {
     expect(log).not.toContain('detail');
   });
 
+  it('passes validated counts from the script line through; never the rest of stdout', async () => {
+    next = { code: 0, stdout: 'rebuilt status.json\n{"result":"ok","detail":"secret-ish","counts":{"bot":2,"owner":3,"decision":1,"total":6}}\n' };
+    const r = await post({ id: 'ig-youtube-link:sseol', op: 'done' });
+    expect(r.status).toBe(200);
+    const text = await r.text();
+    expect(JSON.parse(text)).toEqual({ ok: true, id: 'ig-youtube-link:sseol', op: 'done', result: 'ok', counts: { bot: 2, owner: 3, decision: 1, total: 6 } });
+    expect(text).not.toContain('detail');
+    expect(text).not.toContain('rebuilt');
+    next = { code: 0, stdout: '{"result":"ok"}' };
+    expect(await (await post({ id: 'ig-youtube-link:sseol', op: 'done' })).json()).not.toHaveProperty('counts');
+  });
+
   it.each([
     [{ op: 'done' }, 400, '어떤 항목'],
     [{ id: '', op: 'done' }, 400, '어떤 항목'],
@@ -562,6 +574,23 @@ describe('/api/hub/ctl/shorts/crosspost', () => {
     expect((await post({ id: 'ig-youtube-link:sseol', op: 'done' })).status).toBe(503);
     status = keep;
     expect(calls).toEqual([]);
+  });
+});
+
+describe('resultOf / countsOf', () => {
+  it('reads the last line only and keeps counts only when all four are non-negative integers', () => {
+    expect(resultOf('{"result":"noop"}')).toBe('noop');
+    expect(resultOf('garbage')).toBe('ok');
+    expect(resultOf('{"result":"weird"}')).toBe('ok');
+    expect(countsOf('{"result":"ok","counts":{"bot":0,"owner":1,"decision":2,"total":3}}')).toEqual({ bot: 0, owner: 1, decision: 2, total: 3 });
+    expect(countsOf('{"result":"ok"}')).toBeNull();
+    expect(countsOf('{"counts":{"bot":0,"owner":1,"decision":2,"total":3}}\n{"result":"ok"}')).toBeNull();
+    expect(countsOf('{"counts":{"bot":-1,"owner":1,"decision":2,"total":3}}')).toBeNull();
+    expect(countsOf('{"counts":{"bot":1.5,"owner":1,"decision":2,"total":3}}')).toBeNull();
+    expect(countsOf('{"counts":{"bot":"1","owner":1,"decision":2,"total":3}}')).toBeNull();
+    expect(countsOf('{"counts":{"bot":1,"owner":1,"decision":2}}')).toBeNull();
+    expect(countsOf('{"counts":[1,2,3,4]}')).toBeNull();
+    expect(countsOf('not json')).toBeNull();
   });
 });
 

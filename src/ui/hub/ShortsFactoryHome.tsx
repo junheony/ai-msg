@@ -428,7 +428,7 @@ export function sfHeader(sf: ShortsFactoryView): { state: HubState; lastActivity
   return { state: sf.state, lastActivity: at, sources: files.map((f) => ({ name: fileKo(f.name), ok: f.state === 'fresh', label: word[f.state] })) };
 }
 
-export function ShortsFactoryHome({ sf, now, crosspostApi }: { sf: ShortsFactoryView; now: number; /** Overrides the hub controls' api (previews, tests); undefined = the controls context's. */ crosspostApi?: CrosspostApi | null }) {
+export function ShortsFactoryHome({ sf, now, crosspostApi, onRefresh }: { sf: ShortsFactoryView; now: number; /** Overrides the hub controls' api (previews, tests); undefined = the controls context's. */ crosspostApi?: CrosspostApi | null; /** Refetches hub status after a crosspost action (the script rebuilds status.json). */ onRefresh?: () => void }) {
   const warn = sf.alerts.filter((a) => a.level !== 'info').length;
   const ctl = useCtl();
   const xpApi = crosspostApi !== undefined ? crosspostApi : ctl?.feed.api ?? null;
@@ -443,7 +443,7 @@ export function ShortsFactoryHome({ sf, now, crosspostApi }: { sf: ShortsFactory
         <div className="sh"><span className="sec-title">주의</span>{warn < sf.alerts.length && <span className="n">참고 {sf.alerts.length - warn}</span>}<span className="cnt">{sf.alerts.length}</span></div>
         <Attention alerts={sf.alerts} now={now} />
       </section>
-      {todo ? <CrosspostTodo todo={todo} now={now} api={xpApi} /> : null}
+      {todo ? <CrosspostTodo todo={todo} now={now} api={xpApi} onChanged={onRefresh} /> : null}
       {todo ? (rest.length > 0 && <OtherBlockers items={rest} />) : rest.length > 0 && <Blockers items={rest} />}
       {sf.routines && sf.routines.length > 0 && <Routines rows={sf.routines} now={now} />}
       <Channels sf={sf} />

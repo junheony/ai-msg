@@ -4,7 +4,7 @@
  *   - the request is checked against the CURRENT status.json `crosspost_todo` (re-read every time: a stale or unknown id is refused),
  *   - the golf-shorts CLI runs through `execFile` with an argv array — never a shell — and a minimal environment,
  *   - the script's exit code maps to a status: 0 ok/noop · 1 → 400 · 2 (retry locked) → 409 · anything else → 500.
- * The script's stdout/stderr never reach the response or the log; only id/op/result do.
+ * The script's stdout/stderr never reach the response or the log; only id/op/result (and validated counts, response only) do.
  */
 import { execFile } from 'node:child_process';
 import path from 'node:path';
@@ -62,10 +62,24 @@ export const CROSSPOST_MSG = {
 } as const;
 
 const RESULTS = ['ok', 'noop'] as const;
-/** The script's one JSON line on success → just its result word. */
-function resultOf(stdout: string): 'ok' | 'noop' {
+export interface CrosspostCounts { bot: number; owner: number; decision: number; total: number }
+/** The script's one JSON line on success (the last line), or null when it is not a JSON object. */
+function lastJson(stdout: string): Record<string, unknown> | null {
   const last = stdout.trim().split('\n').at(-1) ?? '';
-  try { const r = (JSON.parse(last) as { result?: unknown }).result; return (RESULTS as readonly unknown[]).includes(r) ? (r as 'ok' | 'noop') : 'ok'; } catch { return 'ok'; }
+  try { const o = JSON.parse(last) as unknown; return o && typeof o === 'object' && !Array.isArray(o) ? (o as Record<string, unknown>) : null; } catch { return null; }
+}
+/** → just its result word. */
+export function resultOf(stdout: string): 'ok' | 'noop' {
+  const r = lastJson(stdout)?.result;
+  return (RESULTS as readonly unknown[]).includes(r) ? (r as 'ok' | 'noop') : 'ok';
+}
+/** → the rebuilt status.json's counts, only when all four are non-negative integers; nothing else from stdout is kept. */
+export function countsOf(stdout: string): CrosspostCounts | null {
+  const c = lastJson(stdout)?.counts;
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
+  const o = c as Record<string, unknown>;
+  const n = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+  return n(o.bot) && n(o.owner) && n(o.decision) && n(o.total) ? { bot: o.bot, owner: o.owner, decision: o.decision, total: o.total } : null;
 }
 
 /** Validates the body against the current todo; resolves to what the runner gets. Throws JobError with a Korean message. */
@@ -107,5 +121,6 @@ export async function runCrosspost(deps: CrosspostDeps | undefined, body: Record
   if (out.code === 1) throw new JobError(400, CROSSPOST_MSG.invalid);
   if (out.code !== 0) throw new JobError(500, CROSSPOST_MSG.failed);
   const result = resultOf(out.stdout);
-  return { body: { ok: true, id: action.id, op: action.op, result, ...(action.choice !== undefined ? { choice: action.choice } : {}) }, log: { id: action.id, op: action.op, result } };
+  const counts = countsOf(out.stdout);
+  return { body: { ok: true, id: action.id, op: action.op, result, ...(action.choice !== undefined ? { choice: action.choice } : {}), ...(counts ? { counts } : {}) }, log: { id: action.id, op: action.op, result } };
 }

@@ -217,6 +217,7 @@
 
 .sf-xp-lock { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; padding: 10px 12px; border-radius: var(--r-row, 8px); background: var(--glass); box-shadow: inset 0 0 0 1px var(--glass-line); font-size: var(--fs-xs); color: var(--muted); }
 .sf-xp-lock b { font-family: var(--voice, inherit); font-size: var(--fs-base); font-weight: 560; color: var(--fg-strong); font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; }
+.sf-xp-next { margin: 0; font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: lining-nums tabular-nums; }
 .sf-xp-left { margin-left: auto; color: var(--hub-warn); font-weight: 600; white-space: nowrap; }
 
 .sf-xp-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }

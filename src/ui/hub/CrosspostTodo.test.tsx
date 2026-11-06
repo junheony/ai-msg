@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { CHANNELS, CROSSPOST, HISTORY, NOW, PROBES_OK, STATUS, XP_BLOCKERS } from '../../server/hub/__fixtures__/shorts';
 import { buildShortsView } from '../../server/hub/shorts';
 import { createCtlApi } from './controls/api';
-import { howSteps, remaining, urlLabel } from './CrosspostTodo';
+import { CrosspostTodo, howSteps, remaining, urlLabel } from './CrosspostTodo';
 import { ShortsFactoryHome } from './ShortsFactoryHome';
 
 const copied: string[] = [];
@@ -39,7 +39,8 @@ describe('크로스포스팅 할 일', () => {
 
   it('완료 asks first; only the dialog\'s confirm calls the api, then the row is marked', async () => {
     const api = fakeApi();
-    render(<ShortsFactoryHome sf={SF} now={NOW} crosspostApi={api} />);
+    const onRefresh = vi.fn();
+    render(<ShortsFactoryHome sf={SF} now={NOW} crosspostApi={api} onRefresh={onRefresh} />);
     const row = screen.getByTestId('sf-xp-row-ig-youtube-link:sseol');
     fireEvent.click(within(row).getByRole('button', { name: '완료' }));
     const dlg = screen.getByRole('alertdialog');
@@ -51,6 +52,7 @@ describe('크로스포스팅 할 일', () => {
     fireEvent.click(within(row).getByRole('button', { name: '완료' }));
     await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '완료로 표시' })); });
     expect(api.crosspost).toHaveBeenCalledWith({ id: 'ig-youtube-link:sseol', op: 'done' });
+    expect(onRefresh).toHaveBeenCalledTimes(1); // ShortsFactoryHome hands HubPage's refresh to the panel
     await waitFor(() => expect(txt(screen.getByTestId('sf-xp-row-ig-youtube-link:sseol'))).toContain('완료로 표시했어요'));
     expect(txt(screen.getByTestId('sf-xp-card-ig-youtube-link'))).toContain('6개 중 5개 남음');
   });
@@ -62,11 +64,56 @@ describe('크로스포스팅 할 일', () => {
     expect(txt(card)).toContain('11-08(일) 00:00');
     expect(txt(card)).toContain('6일 4시간 남음');
     for (const b of within(card).getAllByRole('button')) expect((b as HTMLButtonElement).disabled).toBe(true);
+    // a locked card keeps its countdown and never claims the 11:00 run
+    expect(txt(card)).not.toContain('11:00');
+    expect(screen.queryByTestId('sf-xp-next-tiktok-name-lock')).toBeNull();
     const row = screen.getByTestId('sf-xp-row-tiktok-name-save:gunggeum-1min');
     expect(txt(row)).toContain('시도 2회');
-    fireEvent.click(within(row).getByRole('button', { name: '지금 재시도' }));
-    await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '재시도 요청' })); });
+    expect(txt(screen.getByTestId('sf-xp-next-tiktok-name-save'))).toBe('다음 자동 재시도 11:00');
+    fireEvent.click(within(row).getByRole('button', { name: '재시도 요청' }));
+    const dlg = screen.getByRole('alertdialog');
+    expect(txt(dlg)).toContain('대기열');
+    expect(txt(dlg)).toContain('11:00 정기 작업');
+    expect(txt(dlg)).not.toContain('순서가 오면');
+    await act(async () => { fireEvent.click(within(dlg).getByRole('button', { name: '대기열에 넣기' })); });
     expect(api.crosspost).toHaveBeenCalledWith({ id: 'tiktok-name-save:gunggeum-1min', op: 'retry' });
+    await waitFor(() => expect(txt(screen.getByTestId('sf-xp-row-tiktok-name-save:gunggeum-1min'))).toContain('11:00 재시도 대기열에 넣었어요'));
+    expect(txt(screen.getByTestId('sf-xp-row-tiktok-name-save:gunggeum-1min'))).toContain('다음 자동 재시도 11:00');
+  });
+
+  it('after a successful action: badges take the answered counts at once, onChanged refetches, and the refreshed todo owns the rows', async () => {
+    const todo = SF.crosspostTodo!;
+    const api = { crosspost: vi.fn(async (b: { id: string; op: 'done' | 'retry' | 'decide' }) => ({ ok: true as const, id: b.id, op: b.op, result: 'ok' as const, counts: { bot: 6, owner: 6, decision: 2, total: 14 } })) };
+    const onChanged = vi.fn();
+    const { rerender } = render(<CrosspostTodo todo={todo} now={NOW} api={api} onChanged={onChanged} />);
+    fireEvent.click(within(screen.getByTestId('sf-xp-row-ig-youtube-link:sseol')).getByRole('button', { name: '완료' }));
+    await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '완료로 표시' })); });
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(txt(screen.getByTestId('sf-xp-tally-owner'))).toBe('오너가 할 일6');
+    // counts alone never remove a row; the old footer note is gone
+    expect(screen.getByTestId('sf-xp-row-ig-youtube-link:sseol')).toBeTruthy();
+    expect(screen.queryByTestId('sf-xp-pending')).toBeNull();
+    // the refetch lands: the row is gone and the badges come from the new todo
+    const items = todo.items.filter((it) => it.id !== 'ig-youtube-link:sseol');
+    const cards = todo.cards.map((c) => ({ ...c, itemIds: c.itemIds.filter((id) => id !== 'ig-youtube-link:sseol') }));
+    rerender(<CrosspostTodo todo={{ ...todo, items, cards, counts: { ...todo.counts, owner: 5 } }} now={NOW} api={api} onChanged={onChanged} />);
+    expect(screen.queryByTestId('sf-xp-row-ig-youtube-link:sseol')).toBeNull();
+    expect(txt(screen.getByTestId('sf-xp-tally-owner'))).toBe('오너가 할 일5');
+  });
+
+  it('without counts in the answer the badges wait for the refetch; a failed action does not refetch', async () => {
+    const onChanged = vi.fn();
+    render(<CrosspostTodo todo={SF.crosspostTodo!} now={NOW} api={fakeApi()} onChanged={onChanged} />);
+    fireEvent.click(within(screen.getByTestId('sf-xp-row-ig-youtube-link:sseol')).getByRole('button', { name: '완료' }));
+    await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '완료로 표시' })); });
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(txt(screen.getByTestId('sf-xp-tally-owner'))).toBe('오너가 할 일7');
+    cleanup();
+    const bad = vi.fn();
+    render(<CrosspostTodo todo={SF.crosspostTodo!} now={NOW} api={{ crosspost: vi.fn(async () => { throw new Error('처리 중 문제가 생겼어요'); }) }} onChanged={bad} />);
+    fireEvent.click(within(screen.getByTestId('sf-xp-row-ig-youtube-link:sseol')).getByRole('button', { name: '완료' }));
+    await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '완료로 표시' })); });
+    expect(bad).not.toHaveBeenCalled();
   });
 
   it('a decision has one button per option, shows the kept choice, and sends the chosen one', async () => {
@@ -87,8 +134,8 @@ describe('크로스포스팅 할 일', () => {
   it('shows the server\'s Korean refusal in the dialog and keeps it open', async () => {
     const api = { crosspost: vi.fn(async () => { throw new Error('아직 잠금 중이에요 · 잠금이 풀린 뒤 다시 시도해 주세요'); }) };
     render(<ShortsFactoryHome sf={SF} now={NOW} crosspostApi={api} />);
-    fireEvent.click(within(screen.getByTestId('sf-xp-row-tiktok-name-save:yeoksa-banjeon')).getByRole('button', { name: '지금 재시도' }));
-    await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '재시도 요청' })); });
+    fireEvent.click(within(screen.getByTestId('sf-xp-row-tiktok-name-save:yeoksa-banjeon')).getByRole('button', { name: '재시도 요청' }));
+    await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '대기열에 넣기' })); });
     expect(txt(screen.getByRole('alert'))).toContain('아직 잠금 중');
   });
 
