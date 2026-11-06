@@ -144,6 +144,44 @@ describe('YappingHome · hub_summary areas', () => {
     expect(region('Rising').querySelector('.yp-rising-topic')?.textContent).toMatch(/크립토|AI/);
     expect(container.querySelectorAll('button')).toHaveLength(0);
   });
+  it('v2: daily posting limits, reply times, next 인용 slot, Korean job facts and batch freshness', () => {
+    const raw = summaryFixture();
+    render(<YappingHome mode={withSummary(raw)} now={SUMMARY_NOW} />);
+    const posts = region('게시');
+    const limits = posts.querySelector('.yp-limits')!;
+    expect(limits.textContent).toContain('하루 게시 한도');
+    expect(limits.textContent).toContain('한도 적용 중');
+    expect(limits.textContent).toContain(`속보${raw.posts.breaking.today} / ${raw.posts.caps.max_per_day}`);
+    expect(limits.textContent).toContain(`리포트2 / ${raw.posts.caps.report_max_per_day}`);
+    expect(limits.textContent).toContain(`전체 인용 포함${raw.posts.qt.posted_today} / ${raw.posts.caps.total_max_per_day}`);
+    expect(limits.textContent).toContain('최소 간격60분');
+    expect(limits.textContent).toContain('운영 시간08:00 ~ 다음날 01:00');
+    expect(posts.querySelector('.yp-next')?.textContent).toBe('다음 예약 없음');
+    const replies = region('답글');
+    expect(replies.textContent).toContain(raw.replies.top[0].text);
+    expect(replies.textContent).toContain('본문 기록 없음');
+    expect(replies.querySelectorAll('.yp-top-num time')).toHaveLength(3);
+    expect(replies.querySelector('.yp-top-num time')?.textContent).toBe('23분 전');
+    const sourcing = region('소싱');
+    expect(sourcing.querySelector('.yp-card-meta')?.textContent).toBe('마지막 수집 13분 전최신');
+    expect(region('건강').textContent).toContain('계정 80 · 검색 17');
+    expect(document.body.textContent).not.toMatch(/max_per_day|min_gap_min|window_kst|summary_json|age_min|stale|\{'/);
+  });
+  it('v2: a set next slot shows its KST time; stale or failed batches and absent caps read honestly', () => {
+    const raw = summaryFixture();
+    raw.posts.qt.next_at = '2026-11-07T01:00:00+09:00';
+    delete raw.posts.caps;
+    raw.sourcing.last_batch.stale = true; raw.sourcing.last_batch.age_min = 190;
+    const { unmount } = render(<YappingHome mode={withSummary(raw)} now={SUMMARY_NOW} />);
+    expect(region('게시').querySelector('.yp-next')?.textContent).toBe('다음 인용 게시 01:00 · 46분 후');
+    expect(region('게시').querySelector('.yp-limits')?.textContent).toContain('한도 정보 없음');
+    expect(region('게시').querySelector('.yp-limits')?.textContent).not.toMatch(/\d/);
+    expect(region('소싱').querySelector('.yp-card-meta')?.textContent).toBe('마지막 수집 3시간 전오래됨');
+    unmount();
+    const r2 = summaryFixture(); r2.sourcing.last_batch.ok = false;
+    render(<YappingHome mode={withSummary(r2)} now={SUMMARY_NOW} />);
+    expect(region('소싱').querySelector('.yp-card-meta')?.textContent).toContain('수집 실패');
+  });
   it('404: one honest pending notice, never five rows of zeros; legacy caps and Rising stay', () => {
     const m = mode(); m.summary = missingSummary('야핑봇 요약 API 대기 중'); m.rising = parseRising(risingFixture());
     const { container } = render(<YappingHome mode={m} now={Date.now()} />);

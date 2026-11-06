@@ -1,4 +1,5 @@
 import type { HubModeId, HubState } from '../../shared/hub-types';
+import { YAPPING_TAB_LABEL } from '../../shared/yapping';
 
 /** The rail's entries: the 개요, the nine modes, 리서치 (a reading page, no status) and 연구소 (an embed, no status). `msg` is the terminal (the existing app, untouched). */
 export type HubModeKey = 'home' | 'research' | 'lab' | HubModeId;
@@ -16,7 +17,7 @@ export const HUB_MODES: readonly HubModeDef[] = [
   { id: 'ops', label: 'OPS · 펍덱', short: 'OPS', icon: 'wrench' },
   { id: 'updown', label: 'UPDOWN', short: 'UPDOWN', icon: 'updown' },
   { id: 'quant', label: 'QUANT', short: 'QUANT', icon: 'bars' },
-  { id: 'yapping', label: '야핑봇', short: '야핑봇', icon: 'bird' },
+  { id: 'yapping', label: YAPPING_TAB_LABEL, short: YAPPING_TAB_LABEL, icon: 'bird' },
   { id: 'research', label: '리서치', short: '리서치', icon: 'book' },
   { id: 'lab', label: '연구소', short: '연구소', icon: 'flask' },
 ];

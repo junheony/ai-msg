@@ -153,6 +153,8 @@ export interface YappingTopPost {
   text: string;
   impressions: number | null;
   likes: number | null;
+  /** When it went out (bot's `at`); null on an older bot. */
+  at: string | null;
 }
 export interface YappingReplies {
   doneToday: number | null; dailyCap: number | null;
@@ -166,8 +168,18 @@ export interface YappingQtSlot { at: string; state: 'done' | 'dropped' | 'pendin
 export interface YappingPosts {
   breaking: { enabled: boolean | null; today: number | null; cap: number | null; lastAt: string | null; picks: YappingBreakingPick[]; covered: number | null } | null;
   qt: { enabled: boolean | null; slots: YappingQtSlot[]; done: number; dropped: number; pending: number; postedToday: number | null; due: boolean | null; nextAt: string | null } | null;
+  /** Daily posting limits (posts.caps); null when the bot does not send them. */
+  caps: YappingPostCaps | null;
   originalsToday: number | null;
   top: YappingTopPost[];
+}
+export interface YappingPostCaps {
+  enabled: boolean | null;
+  /** 속보 / all posts incl. 인용 / 리포트 per KST day. */
+  breakingPerDay: number | null; totalPerDay: number | null; reportPerDay: number | null;
+  minGapMin: number | null;
+  /** KST "HH:MM" pair; the end may run past 24:00 (e.g. "25:00" = 01:00 the next day). */
+  window: { start: string; end: string } | null;
 }
 export type YappingActionKey = 'follow' | 'unfollow' | 'like' | 'repost' | 'post';
 export interface YappingActions {
@@ -175,7 +187,9 @@ export interface YappingActions {
   inWindow: boolean | null; enabled: boolean | null;
 }
 export interface YappingSourcing {
-  lastBatch: { candidates: number | null; eligible: number | null; newCards: number | null; posts: number | null; breakingPicked: number | null; at: string | null } | null;
+  lastBatch: { candidates: number | null; eligible: number | null; newCards: number | null; posts: number | null; breakingPicked: number | null; at: string | null;
+    /** Minutes since the batch, and the bot's own freshness/success flags; null on an older bot. */
+    ageMin: number | null; stale: boolean | null; ok: boolean | null } | null;
   reportsPending: number | null; reportsTotal: number | null;
 }
 export interface YappingJob { name: string; at: string | null; ok: boolean | null; summary: string }

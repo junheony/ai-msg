@@ -19,7 +19,7 @@ describe('hub_summary parse', () => {
     if (!summary.replies.ok || !summary.posts.ok || !summary.actions.ok || !summary.sourcing.ok || !summary.health.ok) throw Error('section missing');
     const r = raw.replies;
     expect(summary.replies.data).toMatchObject({ doneToday: r.done_today, dailyCap: r.daily_cap, gateOpen: r.gate_open, withViews: r.today_count_withviews, avgImpressions: r.avg_impressions, maxImpressions: r.max_impressions });
-    expect(summary.replies.data.top[0]).toEqual({ url: `https://x.com/cblabx/status/${r.top[0].tweet_id}`, text: r.top[0].text, impressions: r.top[0].impressions, likes: r.top[0].likes });
+    expect(summary.replies.data.top[0]).toEqual({ url: `https://x.com/cblabx/status/${r.top[0].tweet_id}`, text: r.top[0].text, impressions: r.top[0].impressions, likes: r.top[0].likes, at: new Date(r.top[0].at).toISOString() });
     const posts = summary.posts.data, b = raw.posts.breaking, q = raw.posts.qt;
     expect(posts.breaking).toMatchObject({ enabled: b.enabled, today: b.today, cap: b.cap, covered: b.covered_24h.length, lastAt: new Date(b.last_at).toISOString() });
     expect(posts.breaking!.picks[0]).toEqual({ topic: b.last_top[0].key, score: b.last_top[0].score, authors: b.last_top[0].authors, official: b.last_top[0].official, verified: b.last_top[0].verified, url: b.last_top[0].quote });
@@ -32,7 +32,7 @@ describe('hub_summary parse', () => {
     expect(summary.actions.data.counts.find((c) => c.key === 'like')).toEqual({ key: 'like', today: raw.actions.today.like, cap: raw.actions.caps.like });
     expect(summary.actions.data).toMatchObject({ inWindow: raw.actions.in_window, enabled: raw.actions.enabled });
     const lb = raw.sourcing.last_batch;
-    expect(summary.sourcing.data).toEqual({ lastBatch: { candidates: lb.candidates, eligible: lb.eligible, newCards: lb.new_cards, posts: lb.posts, breakingPicked: lb.breaking_picked, at: new Date(lb.at).toISOString() }, reportsPending: raw.sourcing.data_reports_pending, reportsTotal: raw.sourcing.data_reports_total });
+    expect(summary.sourcing.data).toEqual({ lastBatch: { candidates: lb.candidates, eligible: lb.eligible, newCards: lb.new_cards, posts: lb.posts, breakingPicked: lb.breaking_picked, at: new Date(lb.at).toISOString(), ageMin: lb.age_min, stale: lb.stale, ok: lb.ok }, reportsPending: raw.sourcing.data_reports_pending, reportsTotal: raw.sourcing.data_reports_total });
     const h = summary.health.data;
     expect(h).toMatchObject({ llm: raw.health.llm, lastPostAt: new Date(raw.health.last_post_at).toISOString(), beacon: { auto: raw.health.ext_beacon.auto === '1', at: new Date(raw.health.ext_beacon.at).toISOString() } });
     expect(JSON.stringify(h)).not.toContain(raw.health.ext_beacon.ver);
@@ -43,6 +43,52 @@ describe('hub_summary parse', () => {
     expect(JSON.stringify(summary)).not.toMatch(/\/home\/|note/);
     expect(rising?.items).toHaveLength(Math.min(10, raw.rising.items.length));
     expect(rising?.items[0]).toMatchObject({ rank: 1, author: raw.rising.items[0].author, topic: raw.rising.items[0].topic, velocityVph: raw.rising.items[0].velocity_vph, ageH: raw.rising.items[0].age_h });
+  });
+  it('v2 fields: posting caps, reply text/time, next 인용 slot, parsed job summaries, batch freshness', () => {
+    const raw = summaryFixture();
+    const { summary } = parseSummary(raw);
+    if (!summary.replies.ok || !summary.posts.ok || !summary.sourcing.ok || !summary.health.ok) throw Error('section missing');
+    const c = raw.posts.caps;
+    expect(summary.posts.data.caps).toEqual({ enabled: c.enabled, breakingPerDay: c.max_per_day, totalPerDay: c.total_max_per_day, reportPerDay: c.report_max_per_day, minGapMin: c.min_gap_min, window: { start: c.window_kst[0], end: c.window_kst[1] } });
+    expect(summary.replies.data.top.map((t) => t.text === '')).toContain(true);
+    expect(summary.replies.data.top.every((t) => t.at !== null)).toBe(true);
+    expect(raw.posts.qt.next_at).toBeNull();
+    expect(summary.posts.data.qt!.nextAt).toBeNull();
+    const jobs = summary.health.data.jobs;
+    expect(jobs.find((j) => j.name === 'startup:inbox_targets')?.summary).toBe('계정 80 · 검색 17');
+    // A cut-off repr with summary_json null still reads its leading facts.
+    expect(raw.health.last_jobs.find((j: { job: string }) => j.job === 'tg_storyline').summary_json).toBeNull();
+    expect(jobs.find((j) => j.name === 'tg_storyline')?.summary).toMatch(/^글 4,431 · 주제 313/);
+    expect(summary.sourcing.data.lastBatch).toMatchObject({ ageMin: raw.sourcing.last_batch.age_min, stale: false, ok: true });
+  });
+  it('v2: summary_json wins over the text; bad caps and odd shapes degrade to null, not zero', () => {
+    const raw = summaryFixture();
+    raw.health.last_jobs[0].summary = 'garbage {';
+    raw.health.last_jobs[0].summary_json = { usernames: 3, file: '/home/max/secret.json' };
+    raw.posts.caps = { max_per_day: 'five', window_kst: ['8 am', 'late'], min_gap_min: -1 };
+    raw.posts.qt.next_at = '2026-11-07T01:00:00+09:00';
+    raw.replies.top[0].at = 'yesterday';
+    raw.sourcing.last_batch = { candidates: 1, at: raw.sourcing.last_batch.at };
+    const { summary } = parseSummary(raw);
+    if (!summary.replies.ok || !summary.posts.ok || !summary.sourcing.ok || !summary.health.ok) throw Error('section missing');
+    expect(summary.health.data.jobs.find((j) => j.name === 'startup:inbox_targets')?.summary).toBe('계정 3');
+    expect(summary.posts.data.caps).toEqual({ enabled: null, breakingPerDay: null, totalPerDay: null, reportPerDay: null, minGapMin: null, window: null });
+    expect(summary.posts.data.qt!.nextAt).toBe('2026-11-06T16:00:00.000Z');
+    expect(summary.replies.data.top[0]!.at).toBeNull();
+    expect(summary.sourcing.data.lastBatch).toMatchObject({ ageMin: null, stale: null, ok: null });
+    expect(JSON.stringify(summary)).not.toContain('secret');
+  });
+  it('v2: an older bot without the new fields still parses (caps null, no times)', () => {
+    const raw = summaryFixture();
+    delete raw.posts.caps;
+    for (const t of raw.replies.top) delete t.at;
+    for (const j of raw.health.last_jobs) delete j.summary_json;
+    for (const k of ['age_min', 'stale', 'ok']) delete raw.sourcing.last_batch[k];
+    const { summary } = parseSummary(raw);
+    if (!summary.posts.ok || !summary.health.ok || !summary.replies.ok) throw Error('section missing');
+    expect(summary.posts.data.caps).toBeNull();
+    expect(summary.replies.data.top[0]!.at).toBeNull();
+    expect(summary.health.data.jobs.find((j) => j.name === 'startup:inbox_targets')?.summary).toBe('계정 80 · 검색 17');
   });
   it('a section-level {error} becomes a Korean missing note; the other sections stay', () => {
     const raw = summaryFixture(); raw.sourcing = { error: "KeyError('last_batch') at /home/max/yapping-bot/app/main.py" }; delete raw.actions;

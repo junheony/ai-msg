@@ -175,3 +175,22 @@ p.yp-quiet { margin: 0; line-height: 1.55; word-break: keep-all; }
 @media(max-width: 1200px) { .yp-ops { grid-template-columns: repeat(2, minmax(0, 1fr)); } .yp-card-health { grid-column: 1 / -1; } }
 @media(max-width: 900px) { .yp-today { grid-template-columns: minmax(0, 1fr); } }
 @media(max-width: 720px) { .yp-ops { grid-template-columns: minmax(0, 1fr); } .yp-card-health { grid-column: auto; } .yp-card-body { padding: 14px 16px 16px; } .yp-lanes { gap: 14px; } .yp-lane strong { font-size: var(--fs-xl); } .yp-picks li { grid-template-columns: minmax(0, 1fr) auto; } .yp-picks li > .yp-quiet { grid-column: 1; grid-row: 2; } .yp-top li > a, .yp-top li > div { grid-template-columns: 16px minmax(0, 1fr); } .yp-top-num { grid-column: 2; } }
+/* v2: daily posting limits, next 인용 slot, reply times, batch freshness */
+.yp-next { margin: 0; font-size: var(--fs-xs); color: var(--fg); line-height: 1.55; }
+.yp-next time { font-variant-numeric: tabular-nums; }
+.yp-limits { border-top: 1px solid var(--line); padding-top: 14px; }
+.yp-limits-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.yp-limits h4 { margin: 0; }
+.yp-limits > h4 { margin-bottom: 8px; }
+.yp-limits dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px 18px; }
+.yp-limits dl > div { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.yp-limits dt { color: var(--muted); font-size: var(--fs-xs); word-break: keep-all; }
+.yp-limits dt small { font-size: inherit; opacity: .8; }
+.yp-limits dd { margin: 0; font-size: var(--fs-base); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.yp-limits dd small { color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
+.yp-limits dd .yp-full { color: var(--fg); }
+.yp-limits dd .yp-full small { color: var(--hub-warn); }
+.yp-limits-window { grid-column: span 2; }
+.yp-limits-window dd { white-space: normal; word-break: keep-all; }
+.yp-top-num time { color: inherit; }
+@media(max-width: 720px) { .yp-limits dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } .yp-limits-window { grid-column: 1 / -1; } }

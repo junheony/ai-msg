@@ -1,5 +1,8 @@
 import type { HubSource, YappingDailyRow } from './hub-types';
 
+/** The tab's display name (rail, mode card, page); renaming the tab is this one line. Ids, routes and test ids stay `yapping`. */
+export const YAPPING_TAB_LABEL = '야핑봇';
+
 const DAY_MS = 86_400_000;
 export const yappingDateKst = (now: number): string => new Date(now + 9 * 3_600_000).toISOString().slice(0, 10);
 
@@ -49,7 +52,7 @@ export function yappingSourceSummary(sources: HubSource[]): string {
 
 const WORDS: Record<string, string> = {
   skip: '건너뜀', skipped: '건너뜀', reason: '사유', 'outside window': '운영 시간 밖', unchanged: '변화 없음', summarized: '요약', archived: '보관',
-  posted: '게시', candidates: '후보', checked: '확인', usernames: '계정', queries: '검색어', 'paid X API reads off': '유료 X API 읽기 꺼짐',
+  posted: '게시', candidates: '후보', checked: '확인', usernames: '계정', queries: '검색', 'paid X API reads off': '유료 X API 읽기 꺼짐',
   error: '오류', errors: '오류', sent: '보냄', dropped: '버림', kept: '유지', new: '새 항목', files: '파일', posts: '글', users: '계정', cards: '카드',
   gathered: '수집', ranked: '순위 집계', feed_items: '피드 항목', pool: '후보', enabled: '켜짐', news_new: '새 뉴스', news_eligible: '쓸 만한 뉴스',
   rss_seen: '읽은 RSS', rss_new: '새 RSS', yap_drafted: '초안', replies_refreshed: '답글 지표 갱신', self_replies: '내 답글', matched: '매칭',
@@ -94,28 +97,34 @@ function pyLiteral(text: string): Py {
   };
   return value(true);
 }
-/**
- * A job's summary as one short plain line: "{'skip': 'unchanged'}" → "건너뜀 변화 없음". Only up to three top-level
- * facts that read as words or counts; ids, paths, links and nested dumps never show.
- */
-export function yappingJobSummary(raw: string): string {
-  const text = raw.replace(/\s+/g, ' ').trim();
-  if (!text) return '';
-  if (/^-?\d+$/.test(text)) return `${Number(text).toLocaleString('ko-KR')}건`;
-  let parsed: Py;
-  try { parsed = pyLiteral(text); } catch { return /^[{[]/.test(text) ? '' : text.length > 50 ? `${text.slice(0, 49)}…` : text; }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return '';
+/** Up to three top-level facts that read as words or counts; ids, paths, links and nested dumps never show. */
+function jobFacts(parsed: Record<string, unknown>): string {
   const facts: string[] = [];
   for (const [k, v] of Object.entries(parsed)) {
     if (facts.length >= 3) break;
     if (!sayable(k) || k === 'ok' || k === 'id' || k === 'at' || k === 'ms' || /_id$|_at$|^rc$|^out$|^plan$/.test(k)) continue;
-    if (typeof v === 'number') facts.push(`${word(k)} ${v.toLocaleString('ko-KR')}`);
+    if (typeof v === 'number' && Number.isFinite(v)) facts.push(`${word(k)} ${v.toLocaleString('ko-KR')}`);
     else if (typeof v === 'boolean') facts.push(k === 'enabled' ? (v ? '켜짐' : '꺼짐') : `${word(k)} ${v ? '예' : '아니오'}`);
     else if (v === null) facts.push(`${word(k)} 없음`);
     else if (Array.isArray(v)) facts.push(`${word(k)} ${v.length ? `${v.length}건` : '없음'}`);
     else if (typeof v === 'string' && v.length <= 32 && sayable(v) && !/[/\\]|https?:/.test(v)) facts.push(`${word(k)} ${word(v)}`);
   }
   return facts.join(' · ');
+}
+/**
+ * A job's summary as one short plain line: {usernames: 80, queries: 17} → "계정 80 · 검색 17". The bot's parsed
+ * `summary_json` wins; without it the Python-repr text is read, and a plain sentence is cut short. Braces never show.
+ */
+export function yappingJobSummary(raw: string, json?: unknown): string {
+  if (json !== null && typeof json === 'object' && !Array.isArray(json)) return jobFacts(json as Record<string, unknown>);
+  if (typeof json === 'number' && Number.isFinite(json)) return `${json.toLocaleString('ko-KR')}건`;
+  const text = raw.replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  if (/^-?\d+$/.test(text)) return `${Number(text).toLocaleString('ko-KR')}건`;
+  let parsed: Py;
+  try { parsed = pyLiteral(text); } catch { return /^[{[]/.test(text) ? '' : text.length > 50 ? `${text.slice(0, 49)}…` : text; }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return '';
+  return jobFacts(parsed);
 }
 
 const JOBS: Record<string, string> = {
