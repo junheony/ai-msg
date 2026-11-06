@@ -257,6 +257,39 @@ export interface NexusHome {
   tabs: { label: string; href: string }[];
   summary: NexusSummary;
   activity: NexusFeedItem[];
+  /** Extra first-screen cards (crime / smallcap / verified gaps / lab / strategies). Optional so older fixtures still type-check. */
+  panel?: NexusPanel;
+}
+
+export interface NexusPanelCoin {
+  sym: string;
+  px: number | null;
+  ret1h: number | null;
+  ret24h: number | null;
+  stage: string;
+  target1: number | null;
+  target2: number | null;
+  invalid: number | null;
+  why: string;
+}
+export interface NexusPanelSignal { sym: string; label: string; ret1h: number | null; ret24h: number | null; why: string }
+export interface NexusPanelSmall { sym: string; stage: string; card: string; ret1h: number | null; ret24h: number | null }
+export interface NexusPanelOpp { name: string; hit_pct: number | null; med_usd_1k: number | null; n: number | null; verdict: string }
+export interface NexusPanelLab { sym: string; side: string; venue: string; entry: string; stop: string; tp: string; until: string; note: string }
+export interface NexusPanelStrat { id: string; name: string; running: boolean; lastAgo: string; staleLook: boolean; signals: number; execs: number }
+export interface NexusPanel {
+  engineMode: string;
+  engineNote: string;
+  scanNote: string;
+  crimeDriving: NexusPanelCoin[];
+  crimeWaiting: NexusPanelCoin[];
+  signalFirst: NexusPanelSignal[];
+  small: NexusPanelSmall[];
+  opps: NexusPanelOpp[];
+  oppsAsof: string | null;
+  lab: NexusPanelLab[];
+  labN: number;
+  strategies: NexusPanelStrat[];
 }
 
 

@@ -5,9 +5,10 @@
  * dashboard); the dashboard's act/yes/no/cmd knobs never leave this file.
  */
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { HubAlert, HubKpi, HubLink, HubMetricValue, HubMode, HubSection, HubSource, HubState, NexusAction, NexusBin, NexusFeedItem, NexusHome, NexusListing, NexusOp, NexusScoreRow, NexusSummary, NexusWalletRow } from '../../shared/hub-types';
+import type { HubAlert, HubKpi, HubLink, HubMetricValue, HubMode, HubSection, HubSource, HubState, NexusAction, NexusBin, NexusFeedItem, NexusHome, NexusListing, NexusOp, NexusPanel, NexusScoreRow, NexusSummary, NexusWalletRow } from '../../shared/hub-types';
 import { DEFAULT_LINKS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, STALE_LIMIT_MS, agoFrom, arr, bool, downMode, fmtClock, fmtInt, fmtKst, fmtNum, fmtUsd, isObj, kpi, latestIso, num, objs, page, probe, scrub, sec, slowCache, sortAlerts, str, toIso, type HubDeps, type SlowResult } from './shared';
 
 /** The engine writes `last_scan` as UTC with no zone mark; read as server time (KST) every strategy looked 9 hours stuck. */
@@ -347,17 +348,186 @@ function engineView(data: Record<string, unknown>, now: number): EngineView {
     kpi('신호 / 체결', `${fmtInt(signals)} / ${fmtInt(execs)}`, { hint: `스캔 ${fmtInt(scans)}` }),
     kpi('거래소 · 체인', `${exchanges.length} · ${chains.length}`),
   ];
-  const stratRows = strategies.map(([name, s]) => [name, s.enabled === true ? '예' : '아니오', s.running === true ? '실행' : '중지', fmtInt(num(s.scan_count) ?? 0), fmtInt(num(s.signal_count) ?? 0), fmtInt(num(s.execution_count) ?? 0), toIso(s.last_scan) ? agoFrom(toIso(s.last_scan), now) : '—', String(num(s.open_positions) ?? 0)]);
+  const stratRows = strategies.map(([name, s]) => [STRAT_KO[name] ?? name, s.enabled === true ? '예' : '아니오', s.running === true ? '실행' : '중지', fmtInt(num(s.scan_count) ?? 0), fmtInt(num(s.signal_count) ?? 0), fmtInt(num(s.execution_count) ?? 0), engineIso(s.last_scan) ? agoFrom(engineIso(s.last_scan), now) : '—', String(num(s.open_positions) ?? 0)]);
   stratRows.sort((a, b) => (a[2] === b[2] ? 0 : a[2] === '실행' ? -1 : 1));
   const riskRows: [string, string][] = [['비상 정지', risk.emergency_stop === true ? '활성' : '아니오'], ['쿨다운', risk.cooldown_active === true ? '진행 중' : '아니오'], ['일간 손익 임계', pnlThr === null ? '—' : `${fmtNum(pnlThr)}%`], ['최소 담보 비율', minColl === null ? '—' : fmtNum(minColl)], ['최대 연속 실패', maxFails === null ? '—' : String(maxFails)], ['손실 계수', num(risk.loss_factor) === null ? '—' : fmtNum(num(risk.loss_factor)!)]];
   if (lock) riskRows.push(['트리플 락', `ENABLED=${scrub(lock.ENABLED, 10) || '?'} · DRY_RUN=${scrub(lock.DRY_RUN, 10) || '?'} · LIVE_CONFIRM=${scrub(lock.LIVE_CONFIRM, 10) || '?'}`]);
   const sections: HubSection[] = [
-    sec.table('전략', ['전략', '활성', '실행', '스캔', '신호', '체결', '마지막 스캔', '포지션'], stratRows, { num: [3, 4, 5, 7], note: `실행 ${live} · 활성 ${enabled} · 전체 ${strategies.length}` }),
+    sec.table('전략', ['전략', '활성', '실행', '스캔', '신호', '체결', '마지막 스캔', '포지션'], stratRows, { num: [3, 4, 5, 7], note: `실행 ${live} · 활성 ${enabled} · 전체 ${strategies.length} · 스캔 시각은 시간대 없이 와서 고치기 전엔 9시간 전으로 보였음` }),
     sec.kv('리스크 · 킬스위치', riskRows),
     sec.kv('거래소 · 체인', [['거래소', exchanges.join(', ') || '—'], ['체인', chains.join(', ') || '—']]),
   ];
   return { running, tag, state, alerts, metrics, kpis, sections, headline, decision, lastScan };
 }
+
+
+/** Plain Korean names for engine strategy ids (tickers stay as-is). */
+export const STRAT_KO: Record<string, string> = {
+  futures_spread: '선물 가격차',
+  depeg_monitor: '페그 이탈 감시',
+  defi_yield: '예치 수익 감시',
+  pump_monitor: '급등 감시',
+  cex_spread: '거래소 사이 가격차',
+  spot_fut_divergence: '현물과 선물 차이',
+  dwf_setup: '세력 자리',
+  liquidity_withdrawal: '유동성 빼기',
+  donato_watcher: '도네이토 감시',
+  top_short_distribution: '공매도 상위 분산',
+  dwf_mass_dump: '세력 대량 매도',
+  flash_crash: '급락',
+  listing_shadow: '상장 그림자',
+  kimchi_premium: '김치 프리미엄',
+  prediction_arb: '예측시장 가격차',
+  listing_arb: '상장 가격차',
+  notice_sniper: '공지 포착',
+  funding_arb: '자금비용 가격차',
+  intra_exchange: '같은 거래소 안 가격차',
+  stale_orderbook: '낡은 호가',
+  ol_divergence: '미결제약정 괴리',
+  oi_divergence: '미결제약정 괴리',
+  mm_footprint: '호가 조작 흔적',
+  korean_spot_perp_arb: '국내 현물·선물 가격차',
+  bybit_index_rebalance: '바이빗 지수 재조정',
+  dex_cex_arb: '개인과 중앙 거래소 가격차',
+  bridge_arb: '다리 이동 가격차',
+  mev_hunter: '끼어들기 포착',
+  liquidation_hunter: '청산 포착',
+  kr_gap: '국내 거래소 사이 가격차',
+};
+
+function readJsonFile(path: string): unknown | null {
+  try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; }
+}
+
+function latestPhase(phases: unknown): string {
+  if (!Array.isArray(phases)) return '';
+  let last = '';
+  for (const p of phases) {
+    if (!isObj(p) || p.found !== true) continue;
+    const lab = scrub(p.label, 20);
+    if (lab) last = lab;
+  }
+  return last;
+}
+
+function whyOf(v: unknown): string {
+  if (typeof v === 'string') return scrub(v, 200);
+  if (Array.isArray(v)) return v.map((x) => scrub(x, 80)).filter(Boolean).join(' · ');
+  return '';
+}
+
+/** Fill first-screen cards from local read-only files + the engine payload. Missing files just leave lists empty. */
+export function attachNexusPanel(home: NexusHome, engine: Record<string, unknown> | null, now: number): NexusHome {
+  const root = homedir();
+  const sfRaw = readJsonFile(join(root, '.local/state/signal_first.json'));
+  const sf = isObj(sfRaw) ? sfRaw : {};
+  const gradesRaw = readJsonFile(join(root, 'arbitrage-nexus/config/gap_verify_grades.json'));
+  const grades = isObj(gradesRaw) ? gradesRaw : {};
+  const topRaw = readJsonFile(join(root, '.local/state/smallcap_watch/top.json'));
+  const top = isObj(topRaw) ? topRaw : {};
+  const revRaw = readJsonFile(join(root, 'jobs/crime-reverse-20261106/reverse_book.json'));
+  const rev = isObj(revRaw) ? revRaw : {};
+  const stageOf: Record<string, string> = {};
+  for (const c of objs(rev.coins)) {
+    const sym = scrub(c.symbol ?? c.sym, 20);
+    if (sym) stageOf[sym] = latestPhase(c.phases);
+  }
+
+  const coinOf = (o: Record<string, unknown>, fallbackStage: string) => {
+    const sym = scrub(o.sym, 20);
+    if (!sym) return null;
+    return {
+      sym, px: num(o.px_now ?? o.px), ret1h: num(o.ret_1h), ret24h: num(o.ret_24h),
+      stage: stageOf[sym] || fallbackStage,
+      target1: num(o.target1), target2: num(o.target2), invalid: num(o.invalid_below ?? o.invalid),
+      why: whyOf(o.reason ?? o.why),
+    };
+  };
+  const crimeDriving = take(sf.driving, 20, (o) => coinOf(o, '운전 중'));
+  const crimeWaiting = take(sf.standby, 20, (o) => coinOf(o, '대기'));
+  const signalFirst = take(sf.candidates, 20, (o) => {
+    const sym = scrub(o.sym, 20);
+    if (!sym) return null;
+    return { sym, label: scrub(o.act_label, 40) || '신호', ret1h: num(o.ret_1h), ret24h: num(o.ret_24h), why: whyOf(o.reasons ?? o.reason) };
+  });
+
+  const small = take(top.strong, 12, (o) => {
+    const sym = scrub(o.sym, 20);
+    if (!sym) return null;
+    return { sym, stage: scrub(o.stage, 40), card: scrub(o.card, 240), ret1h: num(o.ret_1h), ret24h: num(o.ret_24h) };
+  });
+
+  const opps = take(grades.families, 20, (o) => {
+    if (scrub(o.grade, 20) !== '검증됨') return null;
+    const name = scrub(o.name, 80);
+    if (!name) return null;
+    return { name, hit_pct: num(o.hit_pct), med_usd_1k: num(o.med_usd_per_1k), n: num(o.n_scored), verdict: scrub(o.grade, 20) };
+  });
+
+  const lab: NexusPanel['lab'] = [];
+  const labPath = join(root, '.local/state/lab_entry_zones.jsonl');
+  try {
+    const lines = readFileSync(labPath, 'utf8').split('\n');
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      let o: Record<string, unknown>;
+      try { o = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
+      if (!isObj(o)) continue;
+      const until = scrub(o.valid_until_kst, 40);
+      if (until && Date.parse(until) < now) continue;
+      const mode = String(o.mode ?? 'paper');
+      if (mode && mode !== 'paper' && mode !== '모의') continue;
+      let sym = scrub(o.base, 20) || scrub(o.symbol, 20);
+      if (sym.endsWith('USDT')) sym = sym.slice(0, -4);
+      if (!sym) continue;
+      if (lab.length < 8) {
+        const lo = scrub(o.entry_lo, 24), hi = scrub(o.entry_hi, 24);
+        const sideRaw = scrub(o.side_ko, 20) || scrub(o.side, 20);
+        const venueRaw = scrub(o.venue_ko, 40) || scrub(o.venue, 40);
+        const side = sideRaw === 'long' || sideRaw === 'buy' ? '사기' : sideRaw === 'short' || sideRaw === 'sell' ? '팔기' : sideRaw || '사기';
+        const venueKo: Record<string, string> = { binance_usdm: '바이낸스 선물', binance: '바이낸스', bybit: '바이빗', bybit_linear: '바이빗 선물', okx: 'OKX', gate: '게이트', bitget: '비트겟' };
+        const venue = venueKo[venueRaw] ?? venueRaw;
+        lab.push({
+          sym, side, venue,
+          entry: lo && hi ? `${lo}~${hi}` : lo || hi,
+          stop: scrub(o.stop, 24), tp: [scrub(o.tp1, 24), scrub(o.tp2, 24)].filter(Boolean).join(' / '),
+          until, note: scrub(o.rationale, 160),
+        });
+      }
+    }
+  } catch { /* no lab file */ }
+
+  let labN = lab.length;
+  try { labN = readFileSync(labPath, 'utf8').split('\n').filter((l) => l.trim()).length; } catch { /* keep */ }
+
+  const dry = engine ? engine.dry_run === true : true;
+  const running = engine ? engine.running === true : false;
+  const strats = engine && isObj(engine.strategies) ? Object.entries(engine.strategies).filter((e): e is [string, Record<string, unknown>] => isObj(e[1])) : [];
+  const strategies = strats.map(([id, s]) => {
+    const last = engineIso(s.last_scan);
+    const naive = toIso(s.last_scan);
+    const staleLook = !!(last && naive && Math.abs(Date.parse(last) - Date.parse(naive)) > 6 * 3600_000);
+    return {
+      id, name: STRAT_KO[id] ?? id, running: s.running === true,
+      lastAgo: last ? agoFrom(last, now) : '—', staleLook,
+      signals: num(s.signal_count) ?? 0, execs: num(s.execution_count) ?? 0,
+    };
+  });
+  strategies.sort((a, b) => Number(b.running) - Number(a.running));
+
+  const panel: NexusPanel = {
+    engineMode: dry ? '모의 실행' : '실거래',
+    engineNote: !engine ? '엔진 응답 없음' : running ? '돌아가고 있음' : '엔진 정지',
+    scanNote: strategies.some((s) => s.staleLook)
+      ? '스캔 시각에 시간대 표시가 없어 예전에는 9시간 전으로 보였음. 스캐너는 멈추지 않았고, 지금은 세계시로 읽어 고쳤음.'
+      : '스캔은 최근 값이 들어와 있음.',
+    crimeDriving, crimeWaiting, signalFirst, small, opps,
+    oppsAsof: scrub(grades.asof_kst, 40) || null,
+    lab, labN, strategies,
+  };
+  return { ...home, panel };
+}
+
 
 /* ───────── the mode ───────── */
 
@@ -396,7 +566,7 @@ export async function collectNexus(deps: HubDeps): Promise<HubMode> {
   const links: HubLink[] = [{ label: '대시보드', href: dash }];
   const [eng, home] = await Promise.all([cachedProbe(deps, 'engine'), cachedProbe(deps, 'home')]);
   const sources: HubSource[] = [eng.source, home.source];
-  const nexus = isObj(home.data) ? mapNexusHome(home.data, dash) : undefined;
+  const nexus = isObj(home.data) ? attachNexusPanel(mapNexusHome(home.data, dash), isObj(eng.data) ? eng.data : null, deps.now()) : undefined;
   if (!isObj(eng.data) && !nexus) {
     if (eng.pending || home.pending) {
       const m = downMode('nexus', 'NEXUS', { ...eng.source, error: '불러오는 중' }, links);

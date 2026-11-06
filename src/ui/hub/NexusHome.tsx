@@ -314,20 +314,35 @@ const CAT_TONE: Record<string, string> = {
   listing: "info", ddari: "ok", team: "warn", gap: "ok", crime: "bad", pulse: "warn", ops: "bad", alert: "warn",
 };
 
+function fmtPx(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '—';
+  const a = Math.abs(v);
+  if (a >= 100) return v.toFixed(2);
+  if (a >= 1) return v.toFixed(4);
+  if (a >= 0.01) return v.toFixed(5);
+  return v.toFixed(8).replace(/0+$/, '0');
+}
+
 function SummaryStrip({ home }: { home: NexusHomeData }) {
   const s = home.summary ?? { listings: null, ddari_pnl_usd: null, ddari_realized_usd: null, ddari_unrealized_usd: null, ddari_label: null, alerts_important: null, system_issues: null };
-  const ddariMain = s.ddari_label || (s.ddari_pnl_usd == null ? "—" : usd(s.ddari_pnl_usd));
+  const p = home.panel;
+  const ddariMain = s.ddari_label || (s.ddari_pnl_usd == null ? '—' : usd(s.ddari_pnl_usd));
+  const verified = p?.opps?.length ?? home.score.rows.filter((r) => /된다|검증/.test(r.verdict) && !/안 ?된다|허수/.test(r.verdict)).length;
   const cells = [
-    { k: "상장", v: s.listings == null ? "—" : `${s.listings}건`, cls: "" },
-    { k: "따리 DRY 실현/미실현", v: ddariMain, cls: toneOf(s.ddari_realized_usd ?? s.ddari_pnl_usd) },
-    { k: "중요 알람", v: s.alerts_important == null ? "—" : `${s.alerts_important}건`, cls: (s.alerts_important ?? 0) > 0 ? " neg" : "" },
-    { k: "시스템 이상", v: s.system_issues == null ? "—" : `${s.system_issues}건`, cls: (s.system_issues ?? 0) > 0 ? " neg" : "" },
+    { k: '엔진', v: p ? `${p.engineMode} · ${p.engineNote}` : '모의 실행', cls: '' },
+    { k: '운전', v: p ? `${p.crimeDriving.length}개` : '—', cls: p && p.crimeDriving.length ? ' pos' : '' },
+    { k: '대기', v: p ? `${p.crimeWaiting.length}개` : '—', cls: '' },
+    { k: '우리 신호 먼저', v: p ? `${p.signalFirst.length}개` : '—', cls: p && p.signalFirst.length ? ' pos' : '' },
+    { k: '검증된 기회', v: `${verified}건`, cls: verified ? ' pos' : '' },
+    { k: '오늘 알림', v: s.alerts_important == null ? '—' : `${s.alerts_important}건`, cls: (s.alerts_important ?? 0) > 0 ? ' neg' : '' },
+    { k: '지갑 움직임', v: home.flows.persons24 != null ? `24시간 ${home.flows.persons24}명` : `${home.flows.feed.length}건`, cls: '' },
+    { k: '따리 모의 실현/미실현', v: ddariMain, cls: toneOf(s.ddari_realized_usd ?? s.ddari_pnl_usd) },
   ];
   return (
-    <Sec title="오늘 요약" testid="nx-summary" note="읽기 전용">
-      <div className="nx-coins" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 8 }}>
+    <Sec title="오늘 요약" testid="nx-summary" note="한눈에 · 읽기만">
+      <div className="nx-kpis">
         {cells.map((c) => (
-          <div key={c.k} className="nx-kpi" style={{ padding: "8px 10px", border: "1px solid var(--line, #333)", borderRadius: 8 }}>
+          <div key={c.k} className="nx-kpi">
             <div className="nx-dim">{c.k}</div>
             <div className={`nx-sum-v n${c.cls}`}>{c.v}</div>
           </div>
@@ -337,15 +352,189 @@ function SummaryStrip({ home }: { home: NexusHomeData }) {
   );
 }
 
+function CoinCard({ c, kind }: { c: NonNullable<NexusHomeData['panel']>['crimeDriving'][number]; kind: 'drive' | 'wait' }) {
+  return (
+    <article className={`nx-tile ${kind === 'drive' ? 'on' : ''}`}>
+      <div className="nx-tile-h">
+        <b>{c.sym}</b>
+        {c.stage && <span className="nx-badge">{c.stage}</span>}
+        {c.ret24h != null && <span className={`nx-num${toneOf(c.ret24h)}`}>{sgn(c.ret24h, 1)} 하루</span>}
+      </div>
+      <div className="nx-tile-n">
+        <span>지금 {fmtPx(c.px)}</span>
+        {c.target1 != null && <span>목표 {fmtPx(c.target1)}{c.target2 != null ? ` · ${fmtPx(c.target2)}` : ''}</span>}
+        {c.invalid != null && <span>무효 {fmtPx(c.invalid)} 아래</span>}
+      </div>
+      {c.why && <div className="nx-detail">{c.why}</div>}
+    </article>
+  );
+}
+
+function CrimeSec({ home }: { home: NexusHomeData }) {
+  const p = home.panel;
+  let origin = '';
+  try { origin = new URL(home.tabs[0]?.href ?? '').origin; } catch { origin = ''; }
+  if (!origin || origin.includes('127.0.0.1')) origin = 'http://max-linuxserver.tail88e649.ts.net:3005';
+  if (!p && !home.summary) return null;
+  if (!p) return null;
+  return (
+    <Sec title="크라임" testid="nx-crime" note={`운전 ${p.crimeDriving.length} · 대기 ${p.crimeWaiting.length} · 우리 신호 먼저 ${p.signalFirst.length}`} right={<Ext href={`${origin}/crime`}>크라임 전체</Ext>}>
+      {p.crimeDriving.length === 0 ? <Empty text="지금 운전 중인 종목 없음" /> : <div className="nx-tiles">{p.crimeDriving.map((c) => <CoinCard key={c.sym} c={c} kind="drive" />)}</div>}
+      {p.crimeWaiting.length > 0 && (
+        <details className="nx-fold" open={p.crimeWaiting.length <= 6}>
+          <summary><b>대기 {p.crimeWaiting.length}</b> <span className="nx-dim">아직 안 움직임</span></summary>
+          <div className="nx-tiles">{p.crimeWaiting.map((c) => <CoinCard key={c.sym} c={c} kind="wait" />)}</div>
+        </details>
+      )}
+      {p.signalFirst.length > 0 && (
+        <div className="nx-chips">
+          <span className="nx-dim">우리 신호 먼저</span>
+          {p.signalFirst.map((s) => <span key={s.sym} className="nx-chip"><b>{s.sym}</b> {s.label}{s.ret1h != null ? ` ${sgn(s.ret1h, 1)}` : ''}</span>)}
+        </div>
+      )}
+    </Sec>
+  );
+}
+
+function SmallSec({ home }: { home: NexusHomeData }) {
+  const p = home.panel;
+  if (!p) return null;
+  let origin = '';
+  try { origin = new URL(home.tabs[0]?.href ?? '').origin; } catch { origin = ''; }
+  if (!origin || origin.includes('127.0.0.1')) origin = 'http://max-linuxserver.tail88e649.ts.net:3005';
+  return (
+    <Sec title="소형주" testid="nx-small" note={p.small.length ? `강한 자리 ${p.small.length}` : '강한 자리 없음'} right={<Ext href={`${origin}/smallcap`}>소형주 전체</Ext>}>
+      {p.small.length === 0 ? <Empty text="지금 눈에 띄는 소형주 없음" /> : (
+        <div className="nx-tiles">
+          {p.small.map((s) => (
+            <article key={s.sym} className="nx-tile">
+              <div className="nx-tile-h"><b>{s.sym}</b>{s.stage && <span className="nx-badge">{s.stage}</span>}{s.ret1h != null && <span className={`nx-num${toneOf(s.ret1h)}`}>{sgn(s.ret1h, 1)} 1시간</span>}</div>
+              {s.card && <div className="nx-detail">{s.card.split('\n')[0]}</div>}
+            </article>
+          ))}
+        </div>
+      )}
+    </Sec>
+  );
+}
+
+function OppSec({ home }: { home: NexusHomeData }) {
+  const p = home.panel;
+  const rows = p?.opps ?? home.score.rows.filter((r) => /된다|검증/.test(r.verdict) && !/안 ?된다|허수/.test(r.verdict)).map((r) => ({ name: r.name, hit_pct: r.hit_pct, med_usd_1k: r.med_usd_1k, n: r.scored, verdict: r.verdict }));
+  const gap = home.tabs.find((t) => t.label === '갭');
+  return (
+    <Sec title="갭 기회" testid="nx-opps" note={p?.oppsAsof ? `${p.oppsAsof} 채점 · 검증된 것만` : '검증된 것만'} right={gap && <Ext href={gap.href}>갭 전체</Ext>}>
+      {rows.length === 0 ? <Empty text="검증된 기회 없음" /> : (
+        <div className="nx-tiles">
+          {rows.map((r) => (
+            <article key={r.name} className="nx-tile on">
+              <div className="nx-tile-h"><b>{r.name}</b><span className="nx-badge ok">검증됨</span></div>
+              <div className="nx-tile-n">
+                {r.hit_pct != null && <span>맞음 {Math.round(r.hit_pct)}%</span>}
+                {r.med_usd_1k != null && <span className={`nx-num${toneOf(r.med_usd_1k)}`}>천 달러당 {usd1k(r.med_usd_1k)}</span>}
+                {r.n != null && <span>{r.n}건 채점</span>}
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </Sec>
+  );
+}
+
+function WalletSec({ home, now }: { home: NexusHomeData; now: number }) {
+  const W = home.flows;
+  const tab = home.tabs.find((t) => t.label === '지갑');
+  const shown = W.feed.slice(0, 6);
+  return (
+    <Sec title="지갑 움직임" testid="nx-wallets" note={W.ok === false ? '원천 못 읽음' : `최근 ${W.feed.length}건${W.persons24 != null ? ` · 24시간 ${W.persons24}명` : ''}`} right={tab && <Ext href={tab.href}>지갑 전체</Ext>}>
+      {shown.length === 0 ? <Empty text="최근 감시 지갑 이동 없음" /> : (
+        <div className="nx-tiles">
+          {shown.map((w, i) => (
+            <article key={i} className="nx-tile">
+              <div className="nx-tile-h">
+                <b>{w.sym}</b>
+                <span className="nx-badge">{KIND_KO[w.kind] === 'KOL' ? '감시 지갑' : (KIND_KO[w.kind] ?? w.kind)}</span>
+                <span className="nx-num">{usd(w.usd)}</span>
+              </div>
+              <div className="nx-tile-n">
+                <span>{w.who || '—'}</span>
+                <span>{vko(w.venue)}{w.kr === true ? ' · 국내' : ''}</span>
+                <span className="nx-dim">{ageOf(w.t, now)}</span>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </Sec>
+  );
+}
+
+function LabSec({ home }: { home: NexusHomeData }) {
+  const p = home.panel;
+  if (!p) return null;
+  let origin = '';
+  try { origin = new URL(home.tabs[0]?.href ?? '').origin; } catch { origin = ''; }
+  if (!origin || origin.includes('127.0.0.1')) origin = 'http://max-linuxserver.tail88e649.ts.net:3005';
+  return (
+    <Sec title="연구소 모의 카드" testid="nx-lab" note={`모의 ${p.labN}장 · 실거래 없음`} right={<Ext href={`${origin}/smallcap`}>연구소 자리</Ext>}>
+      {p.lab.length === 0 ? <Empty text="유효한 모의 카드 없음" /> : (
+        <div className="nx-tiles">
+          {p.lab.map((c) => (
+            <article key={`${c.sym}-${c.entry}`} className="nx-tile">
+              <div className="nx-tile-h"><b>{c.sym}</b><span className="nx-badge">{c.side}</span><span className="nx-dim">{c.venue}</span></div>
+              <div className="nx-tile-n">
+                {c.entry && <span>자리 {c.entry}</span>}
+                {c.stop && <span>손절 {c.stop}</span>}
+                {c.tp && <span>목표 {c.tp}</span>}
+              </div>
+              {c.note && <div className="nx-detail">{c.note}</div>}
+            </article>
+          ))}
+        </div>
+      )}
+    </Sec>
+  );
+}
+
+function StratSec({ home }: { home: NexusHomeData }) {
+  const p = home.panel;
+  if (!p) return null;
+  const live = p.strategies.filter((s) => s.running);
+  const stopped = p.strategies.filter((s) => !s.running);
+  return (
+    <Sec title="감시 방법" testid="nx-strats" note={`실행 ${live.length} · 중지 ${stopped.length}`}>
+      {p.scanNote && <div className="nx-callout">{p.scanNote}</div>}
+      {live.length === 0 ? <Empty text="실행 중인 감시 없음" /> : (
+        <ul className="nx-strat">
+          {live.map((s) => (
+            <li key={s.id}><b>{s.name}</b><span className="nx-dim">{s.lastAgo}</span><span className="nx-dim">신호 {s.signals} · 체결 {s.execs}</span></li>
+          ))}
+        </ul>
+      )}
+      {stopped.length > 0 && (
+        <details className="nx-fold">
+          <summary><b>중지 {stopped.length}</b> <span className="nx-dim">지금은 안 돌아감</span></summary>
+          <ul className="nx-strat">
+            {stopped.map((s) => <li key={s.id}><b>{s.name}</b><span className="nx-dim">중지</span></li>)}
+          </ul>
+        </details>
+      )}
+    </Sec>
+  );
+}
+
 function ActivityFeed({ home, now }: { home: NexusHomeData; now: number }) {
   const rows: NexusFeedItem[] = home.activity || [];
+  const fail = rows.filter((r) => r.cat === 'ops' || /실패|장애/.test(r.title));
+  const rest = rows.filter((r) => !fail.includes(r));
   return (
-    <Sec title="최근 활동" testid="nx-activity" note={rows.length ? `최근 ${rows.length}건 · 24시간` : "최근 24시간 사건 없음"}>
-      {rows.length === 0 ? <Empty text="최근 활동 없음 — 상장·갭·팀 이동·장애가 여기 쌓입니다" /> : (
+    <Sec title="최근 활동" testid="nx-activity" note={rows.length ? `최근 ${rest.length}건 · 24시간` : '최근 24시간 사건 없음'}>
+      {rest.length === 0 && fail.length === 0 ? <Empty text="최근 활동 없음 — 상장·갭·지갑 이동이 여기 쌓입니다" /> : (
         <ul className="att inner nx-ops">
-          {rows.map((r, i) => (
-            <li key={i} className={toneCls(r.tone) || toneCls(CAT_TONE[r.cat] || "info")}>
-              <i className={`hub-dot ${toneCls(r.tone) || toneCls(CAT_TONE[r.cat] || "info") || "none"}`} />
+          {rest.map((r, i) => (
+            <li key={i} className={toneCls(r.tone) || toneCls(CAT_TONE[r.cat] || 'info')}>
+              <i className={`hub-dot ${toneCls(r.tone) || toneCls(CAT_TONE[r.cat] || 'info') || 'none'}`} />
               <span className="t">
                 <span className="nx-badge">{CAT_KO[r.cat] || r.cat}</span>
                 {r.venue ? <span className="nx-badge">{r.venue}</span> : null}
@@ -355,22 +544,40 @@ function ActivityFeed({ home, now }: { home: NexusHomeData; now: number }) {
                 {r.summary ? <span className="hint">{r.summary}</span> : null}
                 {r.href ? <span className="hint"><Ext href={r.href}>상세</Ext></span> : null}
               </span>
-              <span className="at">{r.ts ? `${kstDay(r.ts, now)} · ${relTime(r.ts, now)}` : ""}</span>
+              <span className="at">{r.ts ? `${kstDay(r.ts, now)} · ${relTime(r.ts, now)}` : ''}</span>
             </li>
           ))}
         </ul>
       )}
+      {fail.length > 0 && (
+        <details className="nx-fold">
+          <summary><b>장애 {fail.length}건, 펼치기</b> <span className="nx-dim">요약에서 접어 둠</span></summary>
+          <ul className="att inner nx-ops">
+            {fail.map((r, i) => (
+              <li key={i} className={toneCls(r.tone) || 'bad'}>
+                <i className="hub-dot bad" />
+                <span className="t">
+                  <span className="nx-badge">장애</span>
+                  {r.title}
+                  {r.summary ? <span className="hint">{r.summary}</span> : null}
+                  {r.href ? <span className="hint"><Ext href={r.href}>상세</Ext></span> : null}
+                </span>
+                <span className="at">{r.ts ? `${kstDay(r.ts, now)} · ${relTime(r.ts, now)}` : ''}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </Sec>
   );
 }
-
 
 /** Pages that live only on the Nexus dashboard — the hub keeps the headline numbers and links out (no second copy of the cards). */
 const DASH_PAGES: [string, string, string][] = [
   ['/basket', '바스켓 분석', '종목별 크라임·SR·매매 카드·온체인'],
   ['/smallcap', '소형캡 판독', '상시 감시 + 크라임 판독기 v2'],
   ['/crime', '크라임', '단계·근거·과거 같은 패턴 결과'],
-  ['/paper-pnl', '모의 손익', 'DRY_RUN 가상 매매 성적'],
+  ['/paper-pnl', '모의 손익', '모의 실행 가상 매매 성적'],
   ['/', '지금', '할 일 카드·오늘 12시간·상장·지갑 흐름'],
 ];
 
@@ -400,6 +607,12 @@ export function NexusHome({ home, now }: { home: NexusHomeData; now: number }) {
       <Tabs home={home} now={now} />
       <Market home={home} />
       <SummaryStrip home={home} />
+      <CrimeSec home={home} />
+      <SmallSec home={home} />
+      <OppSec home={home} />
+      <WalletSec home={home} now={now} />
+      <LabSec home={home} />
+      <StratSec home={home} />
       <ActivityFeed home={home} now={now} />
       <DashLinks home={home} />
       {full ? (
