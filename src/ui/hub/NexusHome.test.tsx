@@ -54,14 +54,22 @@ describe('NexusHome slim default', () => {
     expect(screen.getByTestId('nx-market')).toBeTruthy();
     const sum = screen.getByTestId('nx-summary').textContent!;
     expect(sum).toContain('오늘 요약');
-    expect(sum).toContain('상장');
-    expect(sum).toContain('따리 DRY');
-    expect(sum).toContain('중요 알람');
-    expect(sum).toContain('시스템 이상');
+    expect(sum).toContain('엔진');
+    expect(sum).toContain('모의 실행');
+    expect(sum).toContain('운전');
+    expect(sum).toContain('대기');
+    expect(sum).toContain('우리 신호 먼저');
+    expect(sum).toContain('검증된 기회');
+    expect(sum).toContain('오늘 알림');
+    expect(sum).toContain('지갑 움직임');
     const act = screen.getByTestId('nx-activity').textContent!;
     expect(act).toContain('최근 활동');
+    expect(act).toContain('장애');
+    expect(act).toContain('펼치기');
     expect(act).toContain('x.service 실패');
     expect(act).toContain('ONDO');
+    expect(screen.getByTestId('nx-opps').textContent).toContain('가두리');
+    expect(screen.getByTestId('nx-wallets').textContent).toContain('ONDO');
     const links = screen.getByTestId('nx-links');
     expect(links.textContent).toContain('바스켓 분석');
     expect(links.textContent).toContain(':3005');
@@ -70,6 +78,43 @@ describe('NexusHome slim default', () => {
     expect(hrefs.every((h) => h && !h.includes(':3000') && !h.includes('127.0.0.1'))).toBe(true);
     expect(screen.queryByTestId('nx-todo')).toBeNull();
     expect(screen.queryByTestId('nx-band')).toBeNull();
+  });
+});
+
+describe('NexusHome panel cards', () => {
+  it('renders crime / gap / lab / strategy cards and folds stopped scanners', () => {
+    window.history.pushState({}, '', '/');
+    const home = fixture({
+      panel: {
+        engineMode: '모의 실행', engineNote: '돌아가고 있음',
+        scanNote: '스캔 시각에 시간대 표시가 없어 예전에는 9시간 전으로 보였음.',
+        crimeDriving: [{ sym: 'BIRB', px: 0.11, ret1h: 0.8, ret24h: 28.7, stage: '⑤조정', target1: 0.12, target2: 0.20, invalid: 0.06, why: '하루 +28.8%' }],
+        crimeWaiting: [{ sym: 'MPLX', px: 1, ret1h: null, ret24h: 0.5, stage: '대기', target1: null, target2: null, invalid: null, why: '아직 대기' }],
+        signalFirst: [{ sym: 'GWEI', label: '활동증가', ret1h: 0.1, ret24h: -3, why: '' }],
+        small: [{ sym: 'UAI', stage: '매매 금지', card: '가격 급등', ret1h: 23.3, ret24h: 104 }],
+        opps: [{ name: '실행 따리', hit_pct: 81.6, med_usd_1k: 55.23, n: 114, verdict: '검증됨' }],
+        oppsAsof: '2026-11-06 21:40',
+        lab: [{ sym: 'SIREN', side: '사기', venue: '바이낸스 선물', entry: '0.024~0.025', stop: '0.023', tp: '0.026', until: '', note: '모의' }],
+        labN: 1,
+        strategies: [
+          { id: 'futures_spread', name: '선물 가격차', running: true, lastAgo: '방금', staleLook: true, signals: 6, execs: 6 },
+          { id: 'funding_arb', name: '자금비용 가격차', running: false, lastAgo: '—', staleLook: false, signals: 0, execs: 0 },
+        ],
+      },
+    });
+    render(<NexusHome home={home} now={T} />);
+    expect(screen.getByTestId('nx-crime').textContent).toContain('BIRB');
+    expect(screen.getByTestId('nx-crime').textContent).toContain('⑤조정');
+    expect(screen.getByTestId('nx-crime').textContent).toContain('GWEI');
+    expect(screen.getByTestId('nx-small').textContent).toContain('UAI');
+    expect(screen.getByTestId('nx-opps').textContent).toContain('실행 따리');
+    expect(screen.getByTestId('nx-lab').textContent).toContain('SIREN');
+    const strat = screen.getByTestId('nx-strats').textContent!;
+    expect(strat).toContain('선물 가격차');
+    expect(strat).toContain('9시간 전으로 보였음');
+    expect(strat).toContain('중지 1');
+    expect(strat).toContain('자금비용 가격차');
+    expect(strat).not.toContain('futures_spread');
   });
 });
 
