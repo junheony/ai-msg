@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { HubMode } from '../../shared/hub-types';
 import type { ControlsState, RunItem } from './controls/types';
 import type { OrgSnapshot } from '../../shared/org-types';
-import { opsMapOf, retitleRuns } from './opsmap';
+import { groupLog, opsMapOf, retitleRuns } from './opsmap';
 
 const T = Date.parse('2026-11-06T09:00:00Z');
 const MIN = 60_000;
@@ -109,5 +109,38 @@ describe('opsMapOf', () => {
     const o = org({ jobs: [{ id: '20261106-org-status-scan', goal: '최근 3일 보고서의 끝줄을 읽어, 목록을 정리한다.', engine: 'claude', state: 'done', queuedAt: null, startedAt: null, finishedAt: null, grade: 'pass' }] });
     expect(retitleRuns(runs, o)![0]!.title).toBe('최근 3일 보고서의 끝줄을 읽어');
     expect(retitleRuns(runs, null)).toBe(runs);
+  });
+});
+
+describe('groupLog (BRIEF24)', () => {
+  it('folds one job re-run, and one bot alert that only changed numbers, into one row each', () => {
+    const runs = [
+      run({ id: 'a1', title: '개요 다듬기', startedAt: iso(T - 50 * MIN), endedAt: iso(T - 40 * MIN), updatedAt: iso(T - 40 * MIN) }),
+      run({ id: 'a2', title: '개요 다듬기', startedAt: iso(T - 30 * MIN), endedAt: iso(T - 20 * MIN), updatedAt: iso(T - 20 * MIN), statusKind: 'blocked', status: 'BLOCKED: 빌드 실패' }),
+      run({ id: 'b', title: '다른 일', startedAt: iso(T - 10 * MIN), endedAt: iso(T - 5 * MIN), updatedAt: iso(T - 5 * MIN) }),
+    ];
+    const game = {
+      open: [{ mode: 'nexus', modeName: 'NEXUS', text: '자동 작업 12개 중 1개 실패', level: 'warn', since: iso(T - 3 * MIN) }],
+      resolved: [{ mode: 'nexus', modeName: 'NEXUS', text: '자동 작업 18개 중 7개 실패', level: 'warn', since: iso(T - 90 * MIN), resolvedAt: iso(T - 15 * MIN), tookMs: 1 }],
+    } as never;
+    const g = groupLog(opsMapOf({ ...base, runs, game }).log);
+    expect(g.map((x) => x.subject)).toEqual(['자동 작업 12개 중 1개 실패', '다른 일', '개요 다듬기']);
+    const job = g.find((x) => x.subject === '개요 다듬기')!;
+    expect(job.count).toBe(4);
+    expect(job.steps.map((s) => s.verb)).toEqual(['시작', '통과', '시작', '막힘']);
+    expect(job.tone).toBe('bad');
+    expect(job.loud).toBe(true);
+    expect(g[0]!.steps.map((s) => s.verb)).toEqual(['풀림', '주의 시작']);
+  });
+
+  it('moves only while a worker runs, and lists the work on the loop', () => {
+    const idle = opsMapOf({ ...base, runs: [run({})] });
+    expect(idle.flows.some((f) => f.live)).toBe(false);
+    expect(idle.stations.work.active).toBe(false);
+    expect(idle.moving).toEqual([]);
+    const busy = opsMapOf({ ...base, runs: [run({ id: 'live', alive: true, endedAt: null, statusKind: 'none', status: null, title: '지금 하는 일' })] });
+    expect(busy.flows.filter((f) => f.live).map((f) => `${f.from}-${f.to}`)).toEqual(['route-work']);
+    expect(busy.stations.work.active).toBe(true);
+    expect(busy.moving).toMatchObject([{ title: '지금 하는 일', at: 'work' }]);
   });
 });

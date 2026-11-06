@@ -1900,3 +1900,37 @@ STATUS: DONE
 - Nothing was deployed, merged, pushed or restarted. Port 9320 was not touched. I did not edit NEXUS files, `hub-types.ts` or `HubPage.tsx`.
 
 STATUS: DONE
+
+## BRIEF24 — 개요 운영 고리 한 단계 업그레이드
+
+The owner said BRIEF23 felt 「조금 모자란데」. This pass makes the ring the hero, turns the roster into a live field, folds the repeated log lines, and gives the three answers one big figure each. It still uses real records only.
+
+### What changed
+- **The ring.** It is bigger (1200×750 stage, up to 1160 px wide). Each station is a round medallion with a nacre rim. The words sit outside the ring, so no text is boxed in. Roles with no data get a dashed rim and say 「아직 연결 안 됨」.
+- **Hand-offs as beads.** Each arc carries one white bead per real hand-off in the window, capped at 6. The count is on the arc chip. Arcs with nothing in them stay dark and read 없음.
+- **Motion only on real activity.** Only the 배분 → 실행 arc gets a running dash, and only while a worker is alive. When a worker is alive the 실행 medallion breathes and gets a 지금 chip. 배분 gets it when work is queued or running, and 검증 when a verdict landed in the last 30 minutes. Under `prefers-reduced-motion: reduce` nothing moves (the dash shows still and faint).
+- **현장 (field).** The rows are ordered by what needs a look. Each row shows what that place is doing now: the worker's task, the top alert in plain words (plus 외 N건), or 일부러 멈춰 둠. Places that are calm or paused on purpose fold into a 조용한 곳 pill row. The header counts 주의, 정상 and 작업 중.
+- **지금 고리 위의 일.** Up to 4 cards for today's live work and org jobs. Each card has a 배분 / 실행 / 검증 track that shows where the work is, plus the verdict.
+- **작업 일지.** Entries are grouped per subject, so the four 「BRIEF17 …」 runs read as one row with a step trail (앞서 N건 · 시작×2 · 통과×3 …). Repeated alerts group even when their numbers differ. Rows that are bad, warn or a verdict stand out. The log shows 6 groups, with the rest under 이전 기록 N건.
+- **Three answers.** Each is a raised panel. A Hahmlet heading sits next to one large figure: 한 일 N건, 새는 곳 N곳 (amber, or cinnabar when a row is bad), and 정하실 일 N건 or 없음. Identical 한 일 rows fold into ×n. Zero tallies are hidden. The first leak row is emphasised.
+- **Type.** Nothing renders below 12 px. Station verbs are 23 px, bot names 16 px, and log rows 14 px.
+
+### Honesty
+- Beads, counts and 지금 chips come from `/api/hub/org` and hub history only. Nothing animates without a live worker, a queue entry or a fresh verdict. Exhausted usage limits and intentional pauses stay out of bottlenecks, the headline and 새는 곳 (unchanged from BRIEF22/23).
+- Read-only, PAPER ONLY. No new endpoints and no new writes.
+
+### Shots (`shots-opsmap/brief24/`)
+- `dark/` and `light/`: `home-w{360,390,980,1440,1920}.png` and `-fold.png`. `before/` holds the BRIEF23 state.
+- Audit: no page errors, no horizontal scroll and no stacked text at any width. The one dev-string hit is 「v9pp-ex」 실패. That is the QUANT strategy name in a 새는 곳 row, and it already appeared in BRIEF23.
+
+### Checks
+- `npx vitest run --maxWorkers=3`: 389 files, 4956 tests passed. New tests in `opsmap.test.ts` cover `groupLog` folding (subject trails and digit-insensitive alert grouping) and live/moving derivation.
+- `npx tsc --noEmit -p .`, `npm run build`, `npm run build:server` and `node scripts/contrast-check.mjs`: all pass.
+- **Load** (`brief21-perf.mjs`, 4× CPU, slow network, 5 runs, median):
+  - First 개요 is 1243–1265 ms cold, against 1200 ms at BRIEF23. Warm is 1196–1240 ms.
+  - This is roughly 50 ms slower. It is near run-to-run noise, but I did not A/B it on the same build.
+  - Transfer is unchanged at 2279 kB over 44 requests (no new request).
+  - Bundle: HubView JS 27.8 → 31.4 KB gzip, main CSS 16.9 → 18.4 KB gzip.
+- Nothing was deployed, merged, pushed or restarted. Port 9320 was not touched. NEXUS files were not edited.
+
+STATUS: DONE

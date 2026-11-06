@@ -37,12 +37,15 @@ export interface Station {
   line: string;
   /** A second, quieter line (how the role is held today). */
   note: string | null;
+  /** Something real is in this station right now (a worker running, a job waiting, a verdict in the last half hour). */
+  active: boolean;
 }
 
 /** A hand-off from a station to the next; lit when `n` > 0. */
-export interface Flow { from: StationId; to: StationId; n: number; label: string }
+/** `live` = work is crossing this hand-off right now (a worker is running), the only hand-off that may move. */
+export interface Flow { from: StationId; to: StationId; n: number; label: string; live: boolean }
 
-export interface Worker { key: string; engine: string; who: string; text: string; since: string | null }
+export interface Worker { key: string; engine: string; who: string; mode: string | null; text: string; since: string | null }
 
 export interface Grade {
   /** 'org' = the 채점자's verdicts today; 'report' = the workers' own last lines in the window. */
@@ -52,10 +55,33 @@ export interface Grade {
   held: number;
 }
 
-export interface LogEntry { key: string; at: string; stage: StationId | 'field'; who: string; text: string; tone: 'ok' | 'warn' | 'bad' | 'info' }
+/** `text` is `subject` + `verb`; the subject is what the entry is about, so one job's start, grade and retry group as one. */
+export interface LogEntry { key: string; at: string; stage: StationId | 'field'; who: string; subject: string; verb: string; text: string; tone: 'ok' | 'warn' | 'bad' | 'info' }
+
+/** One thing in the log with everything that happened to it, newest first; `steps` oldest first, repeats folded. */
+export interface LogGroup {
+  key: string; at: string; stage: LogEntry['stage']; who: string; subject: string;
+  /** The latest step's word and tone: what is true of it now. */
+  verb: string; tone: LogEntry['tone'];
+  steps: { verb: string; tone: LogEntry['tone']; n: number }[];
+  count: number;
+  /** A verdict, a failure or a warning: shown louder than the routine starts and hand-offs. */
+  loud: boolean;
+}
+
+/** A piece of work on its way round the loop now: a running worker, or one of today's org jobs. */
+export interface Moving {
+  key: string; title: string; who: string;
+  /** The station it is at: 배분 (queued), 실행 (running), 검증 (graded). */
+  at: 'route' | 'work' | 'grade';
+  /** The verdict, once graded. */
+  verdict: string | null; tone: LogEntry['tone'];
+  since: string | null;
+}
 
 export interface OpsMap {
   stations: Record<StationId, Station>;
+  moving: Moving[];
   flows: Flow[];
   workers: Worker[];
   grade: Grade | null;
@@ -144,7 +170,8 @@ export function opsMapOf({ modes, game, ctl, runs, recs, since, now, org = null 
   const queue = o?.queue ?? null;
   const budgets = o?.budgets ?? null;
 
-  const workers: Worker[] = alive.map((r) => ({ key: r.id, engine: engineName(r.engine, ctl), who: modeLabel(runMode(r)), text: runText(r), since: r.startedAt }));
+  const workers: Worker[] = alive.map((r) => ({ key: r.id, engine: engineName(r.engine, ctl), who: modeLabel(runMode(r)), mode: runMode(r), text: runText(r), since: r.startedAt }));
+  const recentVerdict = verdicts.some((g) => now - t(g.at) <= 30 * 60_000);
   const fam = new Map<string, number>();
   for (const w of workers) if (w.engine) fam.set(w.engine, (fam.get(w.engine) ?? 0) + 1);
   const goRecs = recs?.filter((r) => r.lane === 'go') ?? null;
@@ -156,23 +183,24 @@ export function opsMapOf({ modes, game, ctl, runs, recs, since, now, org = null 
       id: 'plan', role: '참모장', verb: '계획', unlinked: null,
       figure: plan ? plan.items.length : 0, unit: '건',
       line: plan ? firstSentence(plan.summary) || `오늘 계획 ${plan.items.length}건` : '오늘 계획은 아직 없음',
-      note: plan?.engine === 'script' ? '규칙으로 쓴 계획, 모델 참모장은 아직 연결 안 됨' : null,
+      note: plan?.engine === 'script' ? '규칙으로 쓴 계획, 모델 참모장은 아직 연결 안 됨' : null, active: false,
     } : {
       id: 'plan', role: '참모장', verb: '계획', unlinked: '참모장 에이전트는 아직 연결 안 됨',
       figure: goRecs ? goRecs.length : null, unit: '건',
       line: goRecs === null ? '추천을 읽지 못했어요' : goRecs.length ? `지금은 허브 규칙이 다음 작업 ${goRecs.length}건을 제안` : '지금은 허브 규칙이 맡고, 제안할 다음 작업은 없음',
-      note: null,
+      note: null, active: false,
     },
     route: o && queue ? {
       id: 'route', role: 'PM', verb: '배분', unlinked: null,
       figure: budgets?.startedToday ?? null, unit: budgets?.maxJobsPerDay ? `/${budgets.maxJobsPerDay}` : '건',
       line: [`대기 ${queue.ready}`, `실행 ${queue.running}`, `완료 ${queue.done}`, queue.waitingQuota ? `한도 대기 ${queue.waitingQuota}` : ''].filter(Boolean).join(', '),
       note: budgets?.startedToday !== null && budgets?.startedToday !== undefined ? `오늘 시작한 작업${budgets.maxJobsPerDay ? `, 하루 ${budgets.maxJobsPerDay}건까지` : ''}` : null,
+      active: queue.ready + queue.running > 0,
     } : {
       id: 'route', role: 'PM', verb: '배분', unlinked: 'PM 에이전트는 아직 연결 안 됨',
       figure: ctl ? usable.length : null, unit: `/${ctl?.engines.length ?? 0}`,
       line: !ctl ? '엔진 상태를 읽지 못했어요' : next ? `다음 작업은 ${engineName(next.id, ctl) || next.label} 쪽으로 자동 선택` : '쓸 수 있는 엔진이 없어 배분을 멈춤',
-      note: null,
+      note: null, active: false,
     },
     work: {
       id: 'work', role: '워커', verb: '실행', unlinked: null,
@@ -180,61 +208,107 @@ export function opsMapOf({ modes, game, ctl, runs, recs, since, now, org = null 
       line: runs === null ? '작업 목록을 읽지 못했어요' : alive.length
         ? [...fam].map(([k, n]) => `${k} ${n}`).join(', ') + ' 실행 중'
         : '지금 실행 중인 워커 없음',
-      note: null,
+      note: null, active: alive.length > 0,
     },
     grade: grade?.source === 'org' ? {
       id: 'grade', role: '채점자', verb: '검증', unlinked: null,
       figure: verdicts.length, unit: '건',
       line: verdicts.length ? [`통과 ${grade.done}`, grade.blocked ? `다시 하기 ${grade.blocked}` : '', grade.held ? `대기 ${grade.held}` : ''].filter(Boolean).join(', ') : '오늘 채점한 작업은 아직 없음',
-      note: reportLine,
+      note: reportLine, active: recentVerdict,
     } : {
       id: 'grade', role: '채점자', verb: '검증', unlinked: '독립 채점자는 아직 연결 안 됨',
       figure: grade ? grade.total : null, unit: '건',
       line: !grade ? '보고서를 읽지 못했어요' : grade.total ? `보고서 ${grade.total}건을 끝줄로 채점${grade.checks ? `, 검증 작업 ${grade.checks}건` : ''}` : '채점할 보고서가 아직 없음',
-      note: null,
+      note: null, active: false,
     },
     learn: {
       id: 'learn', role: '되먹임', verb: '학습', unlinked: null,
       figure: runs || game || o ? cleared.length + learned + orgLessons : null, unit: '건',
       line: [orgLessons ? `채점 교훈 ${orgLessons}건` : '', cleared.length ? `풀린 문제 ${cleared.length}건` : '', learned ? `조사 ${learned}건` : '', lessons ? `막힌 보고서 ${lessons}건` : ''].filter(Boolean).join(', ') || '이번 창에 배운 것은 아직 없음',
       note: o?.lessons ? (o.lessons.length ? `다음 계획에 넘긴 교훈 ${o.lessons.length}건` : '다음 계획에 넘긴 교훈은 아직 없음') : null,
+      active: false,
     },
   };
 
   // every card the hub's rules raise comes from a result or a standing problem: that is the loop closing
   const fed = (goRecs?.length ?? 0) + (o?.lessons?.length ?? 0);
   const flows: Flow[] = [
-    { from: 'plan', to: 'route', n: o ? (o.jobs ?? []).filter((j) => isToday(j.queuedAt)).length : launched.filter((r) => r.launchedByMsg).length, label: '맡김' },
-    { from: 'route', to: 'work', n: launched.length, label: '시작' },
-    grade?.source === 'org' ? { from: 'work', to: 'grade', n: verdicts.length, label: '채점' } : { from: 'work', to: 'grade', n: finished.length, label: '보고서' },
-    { from: 'grade', to: 'learn', n: lessons + learned + cleared.length + orgLessons, label: '교훈' },
-    { from: 'learn', to: 'plan', n: fed, label: '다음 계획' },
+    { from: 'plan', to: 'route', n: o ? (o.jobs ?? []).filter((j) => isToday(j.queuedAt)).length : launched.filter((r) => r.launchedByMsg).length, label: '맡김', live: false },
+    { from: 'route', to: 'work', n: launched.length, label: '시작', live: alive.length > 0 },
+    grade?.source === 'org' ? { from: 'work', to: 'grade', n: verdicts.length, label: '채점', live: false } : { from: 'work', to: 'grade', n: finished.length, label: '보고서', live: false },
+    { from: 'grade', to: 'learn', n: lessons + learned + cleared.length + orgLessons, label: '교훈', live: false },
+    { from: 'learn', to: 'plan', n: fed, label: '다음 계획', live: false },
   ];
 
   // the log: the loop's own events, newest first — each one a record the hub already keeps
   const log: LogEntry[] = [];
+  const add = (key: string, at: string, stage: LogEntry['stage'], who: string, subject: string, verb: string, tone: LogEntry['tone']) =>
+    log.push({ key, at, stage, who, subject, verb, text: `${subject} ${verb}`, tone });
   for (const r of rs) {
     const who = [engineName(r.engine, ctl), modeLabel(runMode(r))].filter(Boolean).join(' · ');
-    if (Number.isFinite(t(r.startedAt))) log.push({ key: `s:${r.id}`, at: r.startedAt!, stage: 'work', who, text: `${runText(r)} 시작`, tone: 'info' });
+    if (Number.isFinite(t(r.startedAt))) add(`s:${r.id}`, r.startedAt!, 'work', who, runText(r), '시작', 'info');
     if (!r.alive && Number.isFinite(endOf(r)) && r.statusKind !== 'none' && r.statusKind !== 'other') {
       const word = r.statusKind === 'done' ? '통과' : r.statusKind === 'partial' ? '일부만 끝남' : quotaStop(r) ? '한도로 멈춤' : '막힘';
-      log.push({ key: `e:${r.id}`, at: new Date(endOf(r)).toISOString(), stage: 'grade', who, text: `${runText(r)} ${word}`, tone: r.statusKind === 'done' ? 'ok' : r.statusKind === 'partial' || quotaStop(r) ? 'warn' : 'bad' });
+      add(`e:${r.id}`, new Date(endOf(r)).toISOString(), 'grade', who, runText(r), word, r.statusKind === 'done' ? 'ok' : r.statusKind === 'partial' || quotaStop(r) ? 'warn' : 'bad');
     }
   }
-  for (const a of ctl?.approvals.pending ?? []) log.push({ key: `a:${a.id}`, at: a.createdAt, stage: 'plan', who: modeLabel(a.mode), text: `${humanize(a.title) ?? a.title} 승인 요청`, tone: 'warn' });
-  for (const a of ctl?.approvals.decided ?? []) if (a.decision) log.push({ key: `d:${a.id}`, at: a.decision.at, stage: 'route', who: modeLabel(a.mode), text: `${humanize(a.title) ?? a.title} ${a.decision.status === 'approved' ? '승인됨' : '반려됨'}`, tone: 'info' });
-  for (const x of game?.resolved ?? []) log.push({ key: `r:${x.mode}-${x.resolvedAt}-${x.text}`, at: x.resolvedAt, stage: 'learn', who: x.modeName, text: `${humanize(x.text, x.modeName) ?? plain(x.text)} 풀림`, tone: 'ok' });
-  for (const o of game?.open ?? []) log.push({ key: `o:${o.mode}-${o.text}`, at: o.since, stage: 'field', who: o.modeName, text: `${humanize(o.text, o.modeName) ?? plain(o.text)} 주의 시작`, tone: o.level === 'bad' ? 'bad' : 'warn' });
-  if (plan?.at) log.push({ key: `p:${plan.date}`, at: plan.at, stage: 'plan', who: '참모장', text: `오늘 계획 ${plan.items.length}건 작성`, tone: 'info' });
-  for (const j of o?.jobs ?? []) if (j.queuedAt) log.push({ key: `q:${j.id}`, at: j.queuedAt, stage: 'route', who: 'PM', text: `${goalTitle(j.goal)} 배정${j.engine ? `, ${engineName(j.engine, ctl) || j.engine}` : ''}`, tone: 'info' });
+  for (const a of ctl?.approvals.pending ?? []) add(`a:${a.id}`, a.createdAt, 'plan', modeLabel(a.mode), humanize(a.title) ?? a.title, '승인 요청', 'warn');
+  for (const a of ctl?.approvals.decided ?? []) if (a.decision) add(`d:${a.id}`, a.decision.at, 'route', modeLabel(a.mode), humanize(a.title) ?? a.title, a.decision.status === 'approved' ? '승인됨' : '반려됨', 'info');
+  for (const x of game?.resolved ?? []) add(`r:${x.mode}-${x.resolvedAt}-${x.text}`, x.resolvedAt, 'learn', x.modeName, humanize(x.text, x.modeName) ?? plain(x.text), '풀림', 'ok');
+  for (const a of game?.open ?? []) add(`o:${a.mode}-${a.text}`, a.since, 'field', a.modeName, humanize(a.text, a.modeName) ?? plain(a.text), '주의 시작', a.level === 'bad' ? 'bad' : 'warn');
+  if (plan?.at) add(`p:${plan.date}`, plan.at, 'plan', '참모장', `오늘 계획 ${plan.items.length}건`, '작성', 'info');
+  for (const j of o?.jobs ?? []) if (j.queuedAt) add(`q:${j.id}`, j.queuedAt, 'route', 'PM', goalTitle(j.goal), `배정${j.engine ? `, ${engineName(j.engine, ctl) || j.engine}` : ''}`, 'info');
   for (const g of o?.grades ?? []) {
     const v = VERDICT[g.verdict];
-    log.push({ key: `g:${g.job}-${g.at}`, at: g.at, stage: 'grade', who: '채점자', text: `${jobGoal.get(g.job) ?? '작업'} ${v.word}${g.score !== null ? ` ${g.score}점` : ''}${g.lessons.length ? `, 교훈 ${g.lessons.length}건` : ''}`, tone: v.tone });
+    add(`g:${g.job}-${g.at}`, g.at, 'grade', '채점자', jobGoal.get(g.job) ?? '작업', `${v.word}${g.score !== null ? ` ${g.score}점` : ''}${g.lessons.length ? `, 교훈 ${g.lessons.length}건` : ''}`, v.tone);
   }
   const sorted = log.filter((e) => Number.isFinite(t(e.at)) && t(e.at) <= now + 60_000).sort((a, b) => t(b.at) - t(a.at));
 
   const signals = modes.filter((m) => !m.paused && m.alerts.some((a) => a.level === 'bad' || a.level === 'warn')).length;
-  return { stations, flows, workers, grade, log: sorted, signals, ownerCards: plan?.ownerCards ?? [], orgLinked: !!o };
+  const moving: Moving[] = workers.map((w) => ({ key: w.key, title: w.text, who: [w.engine, w.who].filter(Boolean).join(' · '), at: 'work' as const, verdict: null, tone: 'info' as const, since: w.since }));
+  for (const j of o?.jobs ?? []) {
+    if (!isToday(j.queuedAt) && j.state === 'done') continue;
+    const title = goalTitle(j.goal);
+    if (moving.some((m) => m.title === title)) continue;
+    const v = latest.get(j.id)?.verdict ?? j.grade;
+    const who = engineName(j.engine, ctl);
+    if (j.state === 'running') moving.push({ key: `j:${j.id}`, title, who, at: 'work', verdict: null, tone: 'info', since: j.startedAt });
+    else if (j.state === 'done') moving.push({ key: `j:${j.id}`, title, who, at: 'grade', verdict: v ? VERDICT[v].word : null, tone: v ? VERDICT[v].tone : 'info', since: j.finishedAt });
+    else moving.push({ key: `j:${j.id}`, title, who, at: 'route', verdict: j.state === 'waiting_quota' ? '한도 대기' : null, tone: 'info', since: j.queuedAt });
+  }
+
+  return { stations, moving, flows, workers, grade, log: sorted, signals, ownerCards: plan?.ownerCards ?? [], orgLinked: !!o };
+}
+
+/** The word a step is known by in a trail: 「다시 하기 20점, 교훈 2건」 → 다시 하기, 「배정, Claude」 → 배정. */
+const stepWord = (verb: string) => verb.replace(/,.*$/, '').replace(/\s\d+점$/, '').trim();
+
+/**
+ * The log, one row per thing: a job's 배정, 시작, 채점 and retries, or one bot's same 주의 raised again, fold into one row
+ * with its steps in order (a repeat shows as ×n). The 채점자 and PM name the job by its goal and the worker names it by
+ * its run title, which are the same words once retitled, so a job reads as one row from 배정 to 통과. A bot's alert
+ * whose words differ only in their numbers folds too.
+ */
+export function groupLog(log: LogEntry[]): LogGroup[] {
+  const by = new Map<string, LogEntry[]>();
+  for (const e of log) {
+    // a bot's alert raised, cleared and raised again with new numbers is the same leak: one row
+    const alert = e.key.startsWith('o:') || e.key.startsWith('r:');
+    const k = alert ? `f:${e.who}:${e.subject.replace(/[\d.,]+/g, '#')}` : `w:${e.subject}`;
+    const xs = by.get(k);
+    if (xs) xs.push(e); else by.set(k, [e]);
+  }
+  return [...by.entries()].map(([key, xs]) => {
+    const last = xs[0]!;
+    const steps: LogGroup['steps'] = [];
+    for (const e of [...xs].reverse()) {
+      const w = stepWord(e.verb);
+      const p = steps.at(-1);
+      if (p && p.verb === w) { p.n += 1; p.tone = e.tone; } else steps.push({ verb: w, tone: e.tone, n: 1 });
+    }
+    const who = xs.find((e) => e.stage === 'work' || e.stage === 'field')?.who ?? last.who;
+    return { key, at: last.at, stage: last.stage, who, subject: last.subject, verb: last.verb, tone: last.tone, steps, count: xs.length, loud: last.tone === 'bad' || last.tone === 'warn' || last.stage === 'grade' };
+  });
 }
 
 /** An org job's brief is headed by its job id, so its run would be titled with a slug; give it the job's goal instead. */

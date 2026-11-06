@@ -99,20 +99,33 @@ function Badges({ items }: { items: HubAchievement[] }) {
 
 const VERBS: Verb[] = ['배움', '보완', '검증'];
 const VERB_NOTE: Record<Verb, string> = { 배움: '조사하고 원인을 정리한 일', 보완: '고치거나 만든 일', 검증: '확인하고 시험한 일' };
-const DONE_SHOWN = 4;
+const DONE_SHOWN = 3;
 
-/** 1. 에이전트가 한 일: the tally by tag, the finished runs newest first, what is under way, what cleared meanwhile. */
+/** The same job run again reads as one row with ×n, its newest run first. */
+function foldDone(done: Did['done']): (Did['done'][number] & { n: number })[] {
+  const by = new Map<string, Did['done'][number] & { n: number }>();
+  for (const d of done) { const k = `${d.who}|${d.text}`; const x = by.get(k); if (x) x.n += 1; else by.set(k, { ...d, n: 1 }); }
+  return [...by.values()];
+}
+
+/** A question's one figure, set big beside its name, so the three read at a glance. */
+function QFig({ n, unit, none }: { n: number | null; unit: string; none: string }) {
+  return <span className={`ov-q-fig${n ? '' : ' zero'}`}>{n ? <><b>{n}</b>{unit}</> : none}</span>;
+}
+
+/** 1. 에이전트가 한 일: how many finished, by tag, the finished runs newest first (a re-run folded in), what is under way. */
 function DidBlock({ did, label, runs, now, onReport }: { did: Did; label: string; runs: boolean; now: number; onReport: (runId: string) => void }) {
-  const row = (d: Did['done'][number]) => (
+  const done = foldDone(did.done);
+  const row = (d: (typeof done)[number]) => (
     <li key={d.key} className="ov-did-row" data-verb={d.verb}>
       <span className="ov-verb">{d.verb}</span>
-      <span className="t">{d.who && <b className="hub-who">{d.who}</b>}<span className="what">{d.text}{d.partial && <span className="hint"> 일부만 끝남</span>}</span></span>
+      <span className="t">{d.who && <b className="hub-who">{d.who}</b>}<span className="what">{d.text}{d.n > 1 && <span className="ov-times"> ×{d.n}</span>}{d.partial && <span className="hint"> 일부만 끝남</span>}</span></span>
       <button type="button" className="ov-link" onClick={() => onReport(d.runId)} aria-label={`${d.text} 보고서 보기`}>{relTime(d.at, now)}</button>
     </li>
   );
   return (
     <section className="ov-q ov-did" aria-labelledby="ov-q-did" data-testid="ov-did">
-      <header className="ov-qh"><h2 id="ov-q-did">에이전트가 한 일</h2><span className="n">{label}</span></header>
+      <header className="ov-qh"><h2 id="ov-q-did">에이전트가 한 일</h2>{runs && <QFig n={did.done.length} unit="건" none="아직 없음" />}<span className="n">{label}</span></header>
       {!runs ? <p className="ov-none">작업 기록을 읽지 못했어요. 이 서버는 작업 목록을 보내지 않아요.</p> : (
         <>
           <dl className="ov-tally">
@@ -123,9 +136,9 @@ function DidBlock({ did, label, runs, now, onReport }: { did: Did; label: string
               </div>
             ))}
           </dl>
-          {did.done.length > 0 && <ul className="ov-did-list" aria-label="끝낸 작업">{did.done.slice(0, DONE_SHOWN).map(row)}</ul>}
-          {did.done.length > DONE_SHOWN && (
-            <details className="ov-more"><summary>나머지 {did.done.length - DONE_SHOWN}건</summary><ul className="ov-did-list">{did.done.slice(DONE_SHOWN).map(row)}</ul></details>
+          {done.length > 0 && <ul className="ov-did-list" aria-label="끝낸 작업">{done.slice(0, DONE_SHOWN).map(row)}</ul>}
+          {done.length > DONE_SHOWN && (
+            <details className="ov-more"><summary>나머지 {done.length - DONE_SHOWN}건</summary><ul className="ov-did-list">{done.slice(DONE_SHOWN).map(row)}</ul></details>
           )}
           {did.working.length > 0 && (
             <p className="ov-working"><span className="ov-pulse" aria-hidden="true" />지금 하는 중 {did.working.length}건: {did.working.slice(0, 2).map((w) => (w.who ? `${w.who} ${w.text}` : w.text)).join(', ')}{did.working.length > 2 ? ` 외 ${did.working.length - 2}건` : ''}</p>
@@ -135,7 +148,7 @@ function DidBlock({ did, label, runs, now, onReport }: { did: Did; label: string
       <p className="ov-cleared">
         {did.cleared.length === 0
           ? '그 사이 풀린 문제: 아직 없음'
-          : <>그 사이 풀린 문제 {did.cleared.length}건: {did.cleared.slice(0, 2).map((c) => `${c.who} ${c.text} (${spanText(c.tookMs)} 지속)`).join(', ')}{did.cleared.length > 2 ? ` 외 ${did.cleared.length - 2}건` : ''}</>}
+          : <>그 사이 풀린 문제 {did.cleared.length}건{did.cleared[0] ? <span className="hint">, 가장 최근 {did.cleared[0].who} {did.cleared[0].text}</span> : null}</>}
       </p>
     </section>
   );
@@ -167,7 +180,7 @@ function LeakBlock({ leaks, paused, now, act }: { leaks: Leak[]; paused: HubMode
   };
   return (
     <section className="ov-q ov-leaks" aria-labelledby="ov-q-leak" data-testid="ov-leaks">
-      <header className="ov-qh"><h2 id="ov-q-leak">시간이 새는 곳</h2><span className="n">급하고 오래된 순</span></header>
+      <header className="ov-qh"><h2 id="ov-q-leak">시간이 새는 곳</h2><QFig n={leaks.length} unit="곳" none="없음" /><span className="n">급하고 오래된 순</span></header>
       {leaks.length === 0
         ? <p className="ov-none">새는 곳 없음. 막히거나 반복되는 문제가 보이지 않아요.</p>
         : <ol className="ov-leak-list">{leaks.slice(0, LEAK_SHOWN).map(row)}</ol>}
@@ -190,11 +203,11 @@ function DecideBlock({ data, drafts, now, onApprove, onHold, onUnhold, lockedLab
 }) {
   return (
     <section className="ov-q ov-decide" aria-labelledby="ov-q-decide" data-testid="ov-decide">
-      <header className="ov-qh"><h2 id="ov-q-decide">정하실 일</h2><span className="n">사장님만 정할 수 있는 것</span></header>
+      <header className="ov-qh"><h2 id="ov-q-decide">정하실 일</h2>{data && <QFig n={data.items.length} unit="건" none="없음" />}<span className="n">사장님만 정할 수 있는 것</span></header>
       {!data ? <p className="ov-none">승인 요청을 읽지 못했어요. 이 서버는 승인함을 보내지 않아요.</p> : (
         <>
           {data.items.length === 0
-            ? <p className="ov-none">지금 정하실 일 없음</p>
+            ? <p className="ov-none">지금 정하실 일 없음{drafts.length ? '. 참모장 초안만 아래에 있어요.' : ''}</p>
             : (
               <ul className="ov-decide-list">
                 {data.items.map((d) => (
