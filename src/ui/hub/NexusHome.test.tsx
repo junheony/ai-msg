@@ -18,9 +18,9 @@ function fixture(over: Partial<NexusHomeData> = {}): NexusHomeData {
       { id: 'a2', kind: 'wallet', source: 'crime_cex', verdict: '팀→CEX', tone: 'warn', title: 'FET 팀 지갑 → 바이낸스', action: '물량 확인', href: `${DASH}/crime?sym=FET`, nums: ['금액 $1.2M', '2시간'], detail: '', fold: null },
       { id: 'a3', kind: 'trade', source: 'missed', verdict: '놓침', tone: 'info', title: 'PYBOBO', action: '', href: null, nums: [], detail: '', fold: null },
     ],
-    near: [{ id: 'n1', kind: 'near', source: 'kr_gap', verdict: '경로 막힘/미상', tone: 'warn', title: 'ELF HTX→게이트', action: 'HTX 출금중지', href: null, nums: ['갭 +22.63%', '순 모름'], detail: '', fold: null }],
+    near: [{ id: 'n1', kind: 'near', source: 'kr_gap', verdict: '경로 막힘/미상', tone: 'warn', title: 'ELF HTX→게이트', action: 'HTX 출금중지', href: null, nums: ['갭 +2,263bp', '순 모름'], detail: '', fold: null }],
     funnel: { total: 197, route: 142, ident: 9, depth: 10, net: 36, pass: 0 },
-    best_24h: 'PUNDIX 쿠코인→업비트 +15.28%',
+    best_24h: 'PUNDIX 쿠코인→업비트 +1,528bp',
     ops: [{ tone: 'bad', cat: '고장', title: 'x.service 실패', detail: 'why', ts: iso(-300_000), href: `${DASH}/sys` }, { tone: 'q', cat: '승인', title: '채점 기준 추가?', detail: '32일 대기', ts: null, href: null }],
     kr: { ok: true, age_s: 54, fresh: true, min_net: 5, best_net: 0.12, best_sym: 'CRO' },
     listing: { ok: true, age_s: 30, n_seen: 311, upcoming: 0, pending: 0, recent: [{ ex: 'upbit', sym: 'NIL', kind: '마켓추가', network: 'Ethereum', notice_ts: iso(-86_400_000), open_ts: iso(-86_000_000), hedge_perp: '가능', m10: -0.08, m30: 1.5 }] },
@@ -29,7 +29,7 @@ function fixture(over: Partial<NexusHomeData> = {}): NexusHomeData {
     halts: [],
     flows: { ok: true, kol_ok: true, kol_age_s: 42, persons24: 74, usd24: 49_980_429, feed: Array.from({ length: 10 }, (_, i) => ({ t: iso(-60_000 * (i + 1)), kind: i === 0 ? 'team' : 'kol', who: `who${i}`, sym: 'ONDO', usd: 19_953 * (i + 1), venue: 'upbit', kr: true })), coins: [{ sym: 'ENA', persons: 8, usd: 1_671_494 }], deposits_hidden_n: 34, deposits_min_usd: 50_000 },
     score: { ok: true, age_s: 37, rows: [{ sig: 'captive', name: '가두리', hit: 6, scored: 7, hit_pct: 85.7, med_usd_1k: 81.6, verdict: '된다', policy: 'send' }, { sig: 'x', name: '크라임 (crime)', hit: 1, scored: 2, hit_pct: 50, med_usd_1k: -3, verdict: '대부분 허수', policy: 'ledger_only' }] },
-    today: { real: [{ t: iso(-1_000_000), sym: 'KERNEL', route: 'kr_gap', net1k: 17.18, why: '이체 도착 후에도 순 +1.72%' }], armed_n: 0, day_start: iso(-36_000_000) },
+    today: { real: [{ t: iso(-1_000_000), sym: 'KERNEL', route: 'kr_gap', net1k: 17.18, why: '이체 도착 후에도 순 +172bp' }], armed_n: 0, day_start: iso(-36_000_000) },
     band: { t0: iso(-36_000_000), t1: iso(7_200_000), now: iso(0), bin_s: 600, bins: Array.from({ length: 60 }, (_, i) => ({ t: iso(-36_000_000 + 600_000 * i), max: 0.5 + (i % 4) * 0.3, sym: '0G', buy: 'bithumb', sell: 'upbit' })), bins_age_s: 54 },
     tabs: TABS,
     summary: { listings: 1, ddari_pnl_usd: null, ddari_realized_usd: null, ddari_unrealized_usd: null, ddari_label: null, alerts_important: 2, system_issues: 2 },
@@ -137,12 +137,12 @@ describe('NexusHome', () => {
     expect(mk).toContain('BTC$77,253');
     expect(mk).toContain('−5.0% 24h');
     expect(mk).toContain('알트 679종−6.5%');
-    expect(mk).toContain('테더김프+0.52%');
+    expect(mk).toContain('테더김프+52bp');
     expect(mk).toContain('업비트 ₩1,345 ÷ 은행 ₩1,338');
     expect(mk).toContain('입출금 중단없음');
     expect(mk).toContain('막힘업비트 42 · 빗썸 57');
-    expect(mk).toContain('24h 최고PUNDIX 쿠코인→업비트 +15.28%');
-    expect(mk).toContain('+0.12% CRO');
+    expect(mk).toContain('24h 최고PUNDIX 쿠코인→업비트 +1,528bp');
+    expect(mk).toContain('+12bp CRO');
     expect(container.querySelectorAll('button').length).toBe(0);
     expect(container.querySelectorAll('input, select, textarea, form').length).toBe(0);
     expect(container.textContent).not.toMatch(/journalctl|systemctl/);
@@ -179,14 +179,14 @@ describe('NexusHome', () => {
     expect((bins[0] as HTMLElement).style.left).toBe('0%');
     expect((bins[0] as HTMLElement).style.height).toBe('36%'); // 0.5 of max 1.4
     expect((bins[3] as HTMLElement).style.height).toBe('100%');
-    expect(bins[0]!.getAttribute('title')).toBe('12:00 0G 빗썸→업비트 최대 +0.50%');
+    expect(bins[0]!.getAttribute('title')).toBe('12:00 0G 빗썸→업비트 최대 +50bp');
     const now = band.querySelector('.nx-now') as HTMLElement;
     expect(now.style.left).toBe('83.33333333333334%');
     expect(now.textContent).toBe('지금 22:00');
     expect(now.classList.contains('end')).toBe(true); // 83% along: the label hangs left so the track edge cannot cut it
     expect(band.querySelectorAll('.nx-miss').length).toBe(1);
-    expect(band.textContent).toContain('국내갭 10분 칸 60개 · 최대 +1.40% (수수료 전) · 놓침 1');
-    expect(band.querySelector('.nx-list')!.textContent).toContain('21:43KERNEL국내갭$1k당 +$17이체 도착 후에도 순 +1.72%');
+    expect(band.textContent).toContain('국내갭 10분 칸 60개 · 최대 +140bp (수수료 전) · 놓침 1');
+    expect(band.querySelector('.nx-list')!.textContent).toContain('21:43KERNEL국내갭순익 +172bp이체 도착 후에도 순 +172bp');
     expect([...band.querySelectorAll('.nx-axis span')].map((s) => s.textContent)).toEqual(['12:00', '14:00', '16:00', '18:00', '20:00', '22:00', '00:00']);
   });
   it('colours a negative verdict red even though it contains 된다', () => {
@@ -209,8 +209,8 @@ describe('NexusHome', () => {
     expect(fl.textContent).toContain('입금 34건 숨김 (< $50K)');
     const sc = screen.getByTestId('nx-score');
     const rows = sc.querySelectorAll('tbody tr');
-    expect(rows[0]!.textContent).toBe('가두리 captive6786%+$82된다send');
-    expect(rows[1]!.textContent).toBe('크라임 x1250%−$3.0대부분 허수기록만');
+    expect(rows[0]!.textContent).toBe('가두리 captive6786%+816bp된다send');
+    expect(rows[1]!.textContent).toBe('크라임 x1250%−30bp대부분 허수기록만');
     expect(rows[0]!.querySelector('td:nth-child(6)')!.className).toBe('st-ok');
     expect(rows[1]!.querySelector('td:nth-child(6)')!.className).toBe('st-bad');
     const ops = screen.getByTestId('nx-ops');

@@ -16,6 +16,7 @@ import { testRegistry } from '../../src/shared/accounts.testkit';
 import { accountInfos, type ServerMessage } from '../../src/shared/protocol';
 import type { HubStatus } from '../../src/shared/hub-types';
 import type { ProjectEntry, SessionEntry, TranscriptMessage } from '../../src/shared/session-types';
+import { signedPctToBp } from '../../src/shared/bp';
 import { buildShortsView } from '../../src/server/hub/shorts';
 import { CHANNELS, HISTORY, LEDGER, NOW, PROBES_OK, STATUS } from '../../src/server/hub/__fixtures__/shorts';
 import { isLabEmbedPath, relayLabRequest } from '../../src/server/hub/labEmbed';
@@ -34,6 +35,14 @@ const status = JSON.parse(await fs.readFile(statusFile, 'utf8')) as HubStatus;
 const j = (v: unknown) => JSON.stringify(v);
 const shorts = buildShortsView({ status: j(STATUS), channels: j(CHANNELS), history: HISTORY, ledger: j(LEDGER), probes: PROBES_OK, probeNote: null }, NOW);
 for (const m of status.modes) if (m.id === 'video') m.shorts = shorts;
+// NEXUS_BP=1: the frozen snapshot was mapped before edges were shown in bp (BRIEF25). Re-read its NEXUS text the way the
+// current server writes it — signed edge percents to bp, and the two unsigned ones (실행 기준, 일간 손익) — for after-shots.
+if (process.env.NEXUS_BP === '1') {
+  const nx = status.modes.find((m) => m.id === 'nexus');
+  const bp = (v: unknown): unknown => typeof v === 'string' ? signedPctToBp(v.replace(/^실행 기준 (\d+(?:\.\d+)?)%$/, (_, n) => `실행 기준 ${Math.round(Number(n) * 100)}bp`).replace(/^0%$/, '0bp'))
+    : Array.isArray(v) ? v.map(bp) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, bp(x)])) : v;
+  if (nx) Object.assign(nx, bp(nx));
+}
 
 const ctl = process.env.CTL === '1';
 const wire = process.env.WIRE ?? '';

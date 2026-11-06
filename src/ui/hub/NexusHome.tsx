@@ -5,6 +5,8 @@
  * The data is `mode.nexus` (server-mapped, secrets stripped); this file only formats and lays it out.
  */
 import type { NexusAction, NexusFeedItem, NexusHome as NexusHomeData, NexusOp } from '../../shared/hub-types';
+import { pctBp, usd1kBp } from '../../shared/bp';
+import { routeKo } from '../../shared/nexus-words';
 import { ExternalIcon } from './HubIcons';
 import { relTime } from './time';
 import './nexus.css';
@@ -47,13 +49,13 @@ export const usd = (v: number | null | undefined): string => {
   if (a >= 1e3) return `${s}$${(a / 1e3).toFixed(1)}K`;
   return `${s}$${a >= 100 ? Math.round(a) : a.toFixed(a >= 10 ? 1 : 2)}`;
 };
-const usd1k = (v: number | null | undefined): string => (v === null || v === undefined ? '—' : `${v >= 0 ? '+' : '−'}$${Math.abs(v) >= 10 ? Math.abs(v).toFixed(0) : Math.abs(v).toFixed(1)}`);
+/** A signal's name without the ledger key the dashboard appends (`국내↔국내 갭(kr_gap)`). */
+const stripKey = (s: string) => s.replace(/\s*\([^)]*\)\s*$/, '');
 const won = (v: number | null | undefined, digits = 0): string => (v === null || v === undefined ? '—' : `₩${v.toLocaleString('en-US', { maximumFractionDigits: digits })}`);
 const toneOf = (v: number | null | undefined): string => (v === null || v === undefined ? '' : v > 0 ? ' pos' : v < 0 ? ' neg' : '');
 const VKO: Record<string, string> = { bithumb: '빗썸', upbit: '업비트', coinone: '코인원', korbit: '코빗', binance: '바이낸스', bybit: '바이빗', okx: 'OKX', gate: '게이트', bitget: '비트겟', mexc: 'MEXC', htx: 'HTX', kucoin: '쿠코인' };
 const vko = (v: string | null | undefined): string => (v ? VKO[v] ?? v : '—');
 const SRC_KO: Record<string, string> = { gap_exec: '갭이송', kr_gap: '국내갭', blocked: '막힌경로', crime_cex: '팀→CEX', listing: '상장', listing_live: '상장 진행', alert_broken: '알람', ops: '운영', missed: '놓침', near: '근접' };
-const ROUTE_KO: Record<string, string> = { gap_exec_pass: '실행 따리', kr_gap: '국내갭', blocked: '막힌 경로' };
 const KIND_KO: Record<string, string> = { kol: 'KOL', team: '팀', deposit: '입금' };
 /** Dashboard tones (go/bad/warn/info/q) → the hub's state classes. */
 const TONE_CLS: Record<string, string> = { go: 'ok', ok: 'ok', bad: 'bad', warn: 'warn', q: 'info', info: '' };
@@ -109,12 +111,12 @@ function Market({ home }: { home: NexusHomeData }) {
     <div className="nx-market" data-testid="nx-market">
       {item('BTC', kStale ? stop(M.pulse_age_s) : M.btc.px === null ? '모름' : `$${Math.round(M.btc.px).toLocaleString('en-US')}`, M.btc.v !== null && !kStale ? <span className={toneOf(M.btc.v)}>{sgn(M.btc.v, 1)} 24h</span> : undefined)}
       {item(`알트${M.alt.n !== null ? ` ${M.alt.n}종` : ''}`, kStale ? stop(M.pulse_age_s) : <span className={toneOf(M.alt.v)}>{sgn(M.alt.v, 1)}</span>, '중앙 24h')}
-      {item('김프', kStale ? stop(M.pulse_age_s) : sgn(M.kimp.v), M.kimp.n !== null ? `${M.kimp.n}종` : undefined)}
-      {item('테더김프', pStale ? stop(P.age_s) : sgn(P.tprem), P.bank !== null ? `업비트 ${won(P.upbit_usdt)} ÷ 은행 ${won(P.bank, 1)}` : '은행 환율 모름')}
+      {item('김프', kStale ? stop(M.pulse_age_s) : pctBp(M.kimp.v), M.kimp.n !== null ? `${M.kimp.n}종` : undefined)}
+      {item('테더김프', pStale ? stop(P.age_s) : pctBp(P.tprem), P.bank !== null ? `업비트 ${won(P.upbit_usdt)} ÷ 은행 ${won(P.bank, 1)}` : '은행 환율 모름')}
       {item('입출금 중단', home.halts.length ? `${home.halts.length}건` : '없음', home.halts.length ? home.halts.slice(0, 3).join(' · ') : '12시간')}
       {blocked && (blocked.upbit !== null || blocked.bithumb !== null) ? item('막힘', `업비트 ${blocked.upbit ?? '?'} · 빗썸 ${blocked.bithumb ?? '?'}`, '경로') : M.blocked === true ? item('막힘', '있음') : null}
       {item('24h 최고', home.best_24h ?? '—')}
-      {item('국내갭 최고', home.kr.fresh === false ? <span className="nx-stop">자료 낡음 {secAgo(home.kr.age_s)}</span> : <>{sgn(home.kr.best_net)}{home.kr.best_sym ? ` ${home.kr.best_sym}` : ''}</>, home.kr.min_net !== null ? `실행 기준 ${home.kr.min_net}%` : undefined)}
+      {item('국내갭 최고', home.kr.fresh === false ? <span className="nx-stop">자료 낡음 {secAgo(home.kr.age_s)}</span> : <>{pctBp(home.kr.best_net)}{home.kr.best_sym ? ` ${home.kr.best_sym}` : ''}</>, home.kr.min_net !== null ? `실행 기준 ${pctBp(home.kr.min_net, false)}` : undefined)}
     </div>
   );
 }
@@ -181,7 +183,7 @@ function Band({ home, now }: { home: NexusHomeData; now: number }) {
   if (t0 !== null && t1 !== null && span !== null) { const H = 3_600_000; for (let t = Math.ceil((t0 + 9 * H) / (2 * H)) * 2 * H - 9 * H; t <= t1; t += 2 * H) ticks.push(t); }
   const stale = B.bins_age_s !== null && B.bins_age_s > STALE.bins;
   const real = home.today.real;
-  const sum = `국내갭 10분 칸 ${bins.length}개${bins.length ? ` · 최대 ${sgn(cap)} (수수료 전)` : ''} · 놓침 ${real.length}`;
+  const sum = `국내갭 10분 칸 ${bins.length}개${bins.length ? ` · 최대 ${pctBp(cap)} (수수료 전)` : ''} · 놓침 ${real.length}`;
   return (
     <Sec title="오늘 12시간" testid="nx-band" note={sum}>
       {span === null || bins.length === 0 ? <Empty text={span === null ? '띠 자료 없음' : '국내갭 기록 없음 (12시간)'} /> : (
@@ -189,9 +191,9 @@ function Band({ home, now }: { home: NexusHomeData; now: number }) {
           <div className="nx-band-tr" data-testid="nx-band-track">
             {bins.map((b) => (
               <span key={b.t} className="nx-bin" style={{ left: `${pct(b.tm)}%`, width: `calc(${binW.toFixed(3)}% - 1px)`, height: `${Math.max(4, Math.min(100, ((b.max ?? 0) / cap) * 100)).toFixed(0)}%` }}
-                title={`${kst(b.t)} ${b.sym ?? '?'} ${vko(b.buy)}→${vko(b.sell)} 최대 ${sgn(b.max)}`} />
+                title={`${kst(b.t)} ${b.sym ?? '?'} ${vko(b.buy)}→${vko(b.sell)} 최대 ${pctBp(b.max)}`} />
             ))}
-            {real.map((r, i) => { const t = ms(r.t); return t === null ? null : <span key={i} className="nx-miss" style={{ left: `${pct(t)}%` }} title={`${kst(r.t)} ${r.sym} 놓침 $1k당 ${usd1k(r.net1k)} ${r.why}`} />; })}
+            {real.map((r, i) => { const t = ms(r.t); return t === null ? null : <span key={i} className="nx-miss" style={{ left: `${pct(t)}%` }} title={`${kst(r.t)} ${r.sym} 놓침 순익 ${usd1kBp(r.net1k)} ${r.why}`} />; })}
             <span className="nx-fut" style={{ left: `${pct(tn)}%` }} />
             <span className={`nx-now${pct(tn) > NOW_FLIP_PCT ? ' end' : ''}`} style={{ left: `${pct(tn)}%` }}><em>지금 {kst(B.now ?? new Date(tn).toISOString())}</em></span>
             {stale && <span className="nx-stop nx-band-stop">스캔 멈춤 {secAgo(B.bins_age_s)}</span>}
@@ -201,7 +203,7 @@ function Band({ home, now }: { home: NexusHomeData; now: number }) {
       )}
       <div className="nx-sub">오늘 놓친 것 <b>{real.length}</b>{home.today.armed_n !== null ? <span className="nx-dim"> · 잡은 것 {home.today.armed_n === 0 ? '0 (자동 실거래 꺼짐 · 무장 0)' : `모름 (무장 ${home.today.armed_n})`}</span> : null}</div>
       {real.length === 0 ? <Empty text="오늘 '진짜'로 채점된 따리 없음" /> : (
-        <ul className="nx-list">{real.map((r, i) => <li key={i}><span className="nx-t">{kst(r.t)}</span><b>{r.sym}</b><span>{ROUTE_KO[r.route] ?? r.route}</span><span className={`nx-num${toneOf(r.net1k)}`}>$1k당 {usd1k(r.net1k)}</span>{r.why && <span className="nx-dim">{r.why}</span>}</li>)}</ul>
+        <ul className="nx-list">{real.map((r, i) => <li key={i}><span className="nx-t">{kst(r.t)}</span><b>{r.sym}</b><span>{routeKo(r.route)}</span><span className={`nx-num${toneOf(r.net1k)}`}>순익 {usd1kBp(r.net1k)}</span>{r.why && <span className="nx-dim">{r.why}</span>}</li>)}</ul>
       )}
     </Sec>
   );
@@ -266,18 +268,17 @@ function Flows({ home, now }: { home: NexusHomeData; now: number }) {
 function Score({ home }: { home: NexusHomeData }) {
   const S = home.score;
   const more = home.tabs.find((t) => t.label === '더보기');
-  const stripKey = (s: string) => s.replace(/\s*\([^)]*\)\s*$/, '');
   const vcls = (v: string) => (/허수|안 ?된다|폐기/.test(v) ? 'st-bad' : /된다|돈 됐다/.test(v) ? 'st-ok' : '');
   return (
     <Sec title="신호 성적표" testid="nx-score" note={S.ok === false ? '못 읽음' : `7일 · 알림 결과 원장 · ${secAgo(S.age_s)} 채점`} right={more && <Ext href={more.href}>성적 전체</Ext>}>
       <div className="twrap">
         <table className="t nx-t">
-          <thead><tr><th>신호</th><th className="n">맞음</th><th className="n">채점</th><th className="n">맞음%</th><th className="n">$1k당 중앙</th><th>판정</th><th>정책</th></tr></thead>
+          <thead><tr><th>신호</th><th className="n">맞음</th><th className="n">채점</th><th className="n">맞음%</th><th className="n">순익 중앙</th><th>판정</th><th>정책</th></tr></thead>
           <tbody>
             {S.rows.length === 0 ? <tr><td colSpan={7} className="nx-none">없음</td></tr> : S.rows.map((r, i) => (
               <tr key={i}>
                 <td className="nx-wrap"><b>{stripKey(r.name)}</b>{r.sig && <span className="nx-dim nx-mono"> {r.sig}</span>}</td><td className="n">{r.hit ?? '?'}</td><td className="n">{r.scored ?? '?'}</td><td className="n">{r.hit_pct === null ? '—' : `${Math.round(r.hit_pct)}%`}</td>
-                <td className={`n${toneOf(r.med_usd_1k)}`}>{usd1k(r.med_usd_1k)}</td><td className={vcls(r.verdict)}>{r.verdict || '—'}</td><td className="nx-dim">{r.policy === 'ledger_only' ? '기록만' : r.policy || '—'}</td>
+                <td className={`n${toneOf(r.med_usd_1k)}`}>{usd1kBp(r.med_usd_1k)}</td><td className={vcls(r.verdict)}>{r.verdict || '—'}</td><td className="nx-dim">{r.policy === 'ledger_only' ? '기록만' : r.policy || '—'}</td>
               </tr>
             ))}
           </tbody>
@@ -428,10 +429,10 @@ function OppSec({ home }: { home: NexusHomeData }) {
         <div className="nx-tiles">
           {rows.map((r) => (
             <article key={r.name} className="nx-tile on">
-              <div className="nx-tile-h"><b>{r.name}</b><span className="nx-badge ok">검증됨</span></div>
+              <div className="nx-tile-h"><b>{stripKey(r.name)}</b><span className="nx-badge ok">검증됨</span></div>
               <div className="nx-tile-n">
                 {r.hit_pct != null && <span>맞음 {Math.round(r.hit_pct)}%</span>}
-                {r.med_usd_1k != null && <span className={`nx-num${toneOf(r.med_usd_1k)}`}>천 달러당 {usd1k(r.med_usd_1k)}</span>}
+                {r.med_usd_1k != null && <span className={`nx-num${toneOf(r.med_usd_1k)}`}>순익 중앙 {usd1kBp(r.med_usd_1k)}</span>}
                 {r.n != null && <span>{r.n}건 채점</span>}
               </div>
             </article>

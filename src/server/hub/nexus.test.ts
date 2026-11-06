@@ -105,8 +105,8 @@ describe('mapNexusHome', () => {
     expect(h.actions[0]!.fold).toBe('fix');
     expect(h.actions[1]!.fold).toBeNull();
     expect(h.actions[2]!.fold).toBeNull();
-    expect(h.near[0]).toMatchObject({ kind: 'near', title: 'ELF HTX→게이트', tone: 'warn', verdict: '경로 막힘/미상', action: 'HTX 출금중지', nums: ['갭 +22.63%', '순 모름', '깊이 $3.50'] });
-    expect(h.best_24h).toBe('PUNDIX 쿠코인→업비트 +15.28% · 10-30 21:00');
+    expect(h.near[0]).toMatchObject({ kind: 'near', title: 'ELF HTX→게이트', tone: 'warn', verdict: '경로 막힘/미상', action: 'HTX 출금중지', nums: ['갭 +2,263bp', '순 모름', '깊이 $3.50'] });
+    expect(h.best_24h).toBe('PUNDIX 쿠코인→업비트 +1,528bp · 10-30 21:00');
     expect(h.ts).toBe(new Date((S - 20) * 1000).toISOString());
     expect(h.ops[0]!.ts).toBe(new Date((S - 300) * 1000).toISOString());
     expect(h.band.bins[0]!.t).toBe(new Date((S - 36000) * 1000).toISOString());

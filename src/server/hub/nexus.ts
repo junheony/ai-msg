@@ -9,6 +9,8 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { HubAlert, HubKpi, HubLink, HubMetricValue, HubMode, HubSection, HubSource, HubState, NexusAction, NexusBin, NexusFeedItem, NexusHome, NexusListing, NexusOp, NexusPanel, NexusScoreRow, NexusSummary, NexusWalletRow } from '../../shared/hub-types';
+import { pctBp, signedPctToBp, usd1kBp } from '../../shared/bp';
+import { routeKo } from '../../shared/nexus-words';
 import { DEFAULT_LINKS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, STALE_LIMIT_MS, agoFrom, arr, bool, downMode, fmtClock, fmtInt, fmtKst, fmtNum, fmtUsd, isObj, kpi, latestIso, num, objs, page, probe, scrub, sec, slowCache, sortAlerts, str, toIso, type HubDeps, type SlowResult } from './shared';
 
 /** The engine writes `last_scan` as UTC with no zone mark; read as server time (KST) every strategy looked 9 hours stuck. */
@@ -28,8 +30,6 @@ const TAB_PATHS: [string, string][] = [['지금', '/'], ['상장', '/listing'], 
 const VKO: Record<string, string> = { bithumb: '빗썸', upbit: '업비트', coinone: '코인원', korbit: '코빗', binance: '바이낸스', bybit: '바이빗', okx: 'OKX', gate: '게이트', bitget: '비트겟', mexc: 'MEXC', htx: 'HTX', kucoin: '쿠코인' };
 const HALT_KO: Record<string, string> = { paused: '입출금 중단', withdraw_only: '입금 중단', deposit_only: '출금 중단' };
 
-/** `+1.31%` / `−0.50%` (the dashboard's `sgn`). */
-const sgnPct = (v: number, d = 2): string => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}%`;
 
 /** Only http(s) URLs or site-relative paths survive; a path is rewritten onto the outside dashboard. */
 export function hrefOf(v: unknown, dash: string): string | null {
@@ -51,10 +51,11 @@ const strs = (v: unknown, n: number, max = 40): string[] => arr(v).map((x) => sc
 const actionOf = (o: Record<string, unknown>, dash: string): NexusAction | null => {
   const title = scrub(o.title, 200);
   if (!title) return null;
-  const nums = arr(o.nums).slice(0, 8).map((n) => (isObj(n) ? `${scrub(n.k, 40)} ${scrub(n.v, 60)}`.trim() : scrub(n, 60))).filter(Boolean);
+  // the dashboard writes edges in signed percent; the hub reads every edge in bp
+  const nums = arr(o.nums).slice(0, 8).map((n) => signedPctToBp(isObj(n) ? `${scrub(n.k, 40)} ${scrub(n.v, 60)}`.trim() : scrub(n, 60))).filter(Boolean);
   return {
-    id: scrub(o.id, 200) || title, kind: scrub(o.kind, 40), source: scrub(o.source, 40), verdict: scrub(o.verdict, 60), tone: scrub(o.tone, 20) || 'info',
-    title, action: scrub(o.action, 200), href: hrefOf(o.href, dash), nums, detail: scrub(o.detail, 200),
+    id: scrub(o.id, 200) || title, kind: scrub(o.kind, 40), source: scrub(o.source, 40), verdict: signedPctToBp(scrub(o.verdict, 60)), tone: scrub(o.tone, 20) || 'info',
+    title: signedPctToBp(title), action: signedPctToBp(scrub(o.action, 200)), href: hrefOf(o.href, dash), nums, detail: signedPctToBp(scrub(o.detail, 200)),
     fold: o.fold === true ? 'fix' : typeof o.fold === 'string' ? scrub(o.fold, 40) || null : null,
   };
 };
@@ -64,13 +65,13 @@ const nearOf = (o: Record<string, unknown>): NexusAction | null => {
   if (!sym) return null;
   const buy = scrub(o.buy, 20), sell = scrub(o.sell, 20);
   const nums: string[] = [];
-  const gap = num(o.gap_pct); if (gap !== null) nums.push(`갭 ${sgnPct(gap)}`);
-  const net = num(o.net_pct); nums.push(net !== null ? `순 ${sgnPct(net)}` : '순 모름');
+  const gap = num(o.gap_pct); if (gap !== null) nums.push(`갭 ${pctBp(gap)}`);
+  const net = num(o.net_pct); nums.push(net !== null ? `순 ${pctBp(net)}` : '순 모름');
   const depth = num(o.depth_usd); if (depth !== null) nums.push(`깊이 ${fmtUsd(depth)}`);
   const since = toIso(o.since);
   return {
-    id: `near:${sym}:${buy}:${sell}`, kind: 'near', source: 'kr_gap', verdict: scrub(o.why, 60) || scrub(o.gate, 40), tone: o.suspect === true ? 'warn' : 'info',
-    title: `${sym} ${VKO[buy] ?? buy}→${VKO[sell] ?? sell}`, action: scrub(o.route_why, 200), href: null, nums, detail: since ? `${fmtKst(since)}부터` : '', fold: null,
+    id: `near:${sym}:${buy}:${sell}`, kind: 'near', source: 'kr_gap', verdict: signedPctToBp(scrub(o.why, 60) || scrub(o.gate, 40)), tone: o.suspect === true ? 'warn' : 'info',
+    title: `${sym} ${VKO[buy] ?? buy}→${VKO[sell] ?? sell}`, action: signedPctToBp(scrub(o.route_why, 200)), href: null, nums, detail: since ? `${fmtKst(since)}부터` : '', fold: null,
   };
 };
 const opOf = (o: Record<string, unknown>, dash: string): NexusOp | null => {
@@ -109,12 +110,12 @@ const haltOf = (h: unknown): string | null => {
   return `${VKO[ex] ?? ex} ${cur} ${HALT_KO[scrub(h.state, 20)] ?? '막힘'}${since ? ` ${fmtClock(since)}~` : ''}`.trim();
 };
 const best24Of = (v: unknown): string | null => {
-  if (typeof v === 'string') return scrub(v, 120) || null;
+  if (typeof v === 'string') return signedPctToBp(scrub(v, 120)) || null;
   if (!isObj(v)) return null;
   const sym = scrub(v.sym, 20), net = num(v.net), ts = toIso(v.ts);
   if (!sym) return null;
   const buy = scrub(v.buy, 20), sell = scrub(v.sell, 20);
-  return `${sym} ${VKO[buy] ?? buy}→${VKO[sell] ?? sell}${net !== null ? ` ${sgnPct(net)}` : ''}${ts ? ` · ${fmtKst(ts)}` : ''}`;
+  return `${sym} ${VKO[buy] ?? buy}→${VKO[sell] ?? sell}${net !== null ? ` ${pctBp(net)}` : ''}${ts ? ` · ${fmtKst(ts)}` : ''}`;
 };
 const count = (v: unknown): number | null => (Array.isArray(v) ? v.length : num(v));
 
@@ -159,7 +160,7 @@ function buildActivity(h: Omit<NexusHome, "summary" | "activity">, dash: string)
   for (const r of h.today.real) {
     push({
       ts: r.t, cat: "ddari", tone: (r.net1k ?? 0) >= 0 ? "go" : "bad", venue: "", coin: r.sym,
-      title: `따리 채점 · ${r.sym} ${r.route}`, summary: r.why || (r.net1k != null ? `$1k당 ${r.net1k}` : ""),
+      title: `따리 채점 · ${r.sym}${routeKo(r.route) ? ` ${routeKo(r.route)}` : ''}`, summary: r.why || (r.net1k != null ? `순익 ${usd1kBp(r.net1k)}` : ""),
       href: `${dash}/paper-pnl`,
     });
   }
@@ -244,7 +245,7 @@ export function mapNexusHome(d: Record<string, unknown>, dash: string): NexusHom
       deposits_hidden_n: num(W.deposits_hidden_n), deposits_min_usd: num(W.deposits_min_usd),
     },
     score: { ok: bool(S.ok), age_s: num(S.age_s), rows: take(S.rows, NEXUS_LIMITS.score, scoreOf) },
-    today: { real: take(T.real, NEXUS_LIMITS.real, (r) => { const sym = scrub(r.sym, 20); return sym ? { t: toIso(r.t), sym, route: scrub(r.route, 40), net1k: num(r.net1k), why: scrub(r.why, 200) } : null; }), armed_n: num(T.armed_n), day_start: toIso(T.day_start) },
+    today: { real: take(T.real, NEXUS_LIMITS.real, (r) => { const sym = scrub(r.sym, 20); return sym ? { t: toIso(r.t), sym, route: scrub(r.route, 40), net1k: num(r.net1k), why: signedPctToBp(scrub(r.why, 200)) } : null; }), armed_n: num(T.armed_n), day_start: toIso(T.day_start) },
     band: { t0: toIso(B.t0), t1: toIso(B.t1), now: toIso(B.now), bin_s: num(B.bin_s), bins: take(B.bins, NEXUS_LIMITS.bins, binOf), bins_age_s: num(B.bins_age_s) },
     tabs: TAB_PATHS.map(([label, path]) => ({ label, href: `${dash}${path}` })),
   };
@@ -311,7 +312,7 @@ function engineView(data: Record<string, unknown>, now: number): EngineView {
   if (risk.emergency_stop === true) alerts.push({ level: 'bad', text: '비상 정지 활성' });
   if (risk.cooldown_active === true) alerts.push({ level: 'warn', text: '쿨다운 중' });
   const pnlPct = num(risk.daily_pnl_pct), pnlThr = num(ks.daily_pnl_threshold_pct);
-  if (pnlPct !== null && pnlThr !== null && pnlThr < 0 && pnlPct <= pnlThr * 0.7) alerts.push({ level: 'warn', text: `일간 손익 ${fmtNum(pnlPct)}% — 킬스위치 임계 ${fmtNum(pnlThr)}% 근접` });
+  if (pnlPct !== null && pnlThr !== null && pnlThr < 0 && pnlPct <= pnlThr * 0.7) alerts.push({ level: 'warn', text: `일간 손익 ${pctBp(pnlPct)} — 킬스위치 임계 ${pctBp(pnlThr)} 근접` });
   const coll = num(ks.current_collateral_ratio), minColl = num(ks.min_collateral_ratio);
   if (coll !== null && minColl !== null && coll < minColl * 1.3) alerts.push({ level: 'warn', text: `담보 비율 ${fmtNum(coll)} — 최소 ${fmtNum(minColl)} 근접` });
   for (const ex of objs(ks.blocked_exchanges).map(nameOf).concat((Array.isArray(ks.blocked_exchanges) ? ks.blocked_exchanges : []).filter((x): x is string => typeof x === 'string'))) if (ex) alerts.push({ level: 'warn', text: `거래소 차단: ${ex}` });
@@ -341,7 +342,7 @@ function engineView(data: Record<string, unknown>, now: number): EngineView {
   const decision = !running ? '엔진 정지 — 재시작 여부 결정' : lock ? (lock.live_ready === true ? '라이브 준비됨 — 확인 필요' : `라이브 차단: ${scrub(lock.blocker, 80) || '조건 미충족'}`) : '모니터링 — 조치 없음';
   const kpis: HubKpi[] = [
     kpi('전략 실행', `${live}/${strategies.length}`, { status: stalled.length ? 'warn' : live ? 'ok' : 'info', hint: stalled.length ? `스캔 정체 ${stalled.length}` : `활성 ${enabled}` }),
-    kpi('일간 손익', pnl === null ? '—' : fmtUsd(pnl), { status: pnl === null ? 'info' : pnl < 0 ? 'warn' : 'ok', ...(pnlPct !== null ? { hint: `${fmtNum(pnlPct)}%` } : {}) }),
+    kpi('일간 손익', pnl === null ? '—' : fmtUsd(pnl), { status: pnl === null ? 'info' : pnl < 0 ? 'warn' : 'ok', ...(pnlPct !== null ? { hint: pctBp(pnlPct) } : {}) }),
     kpi('노출', exp === null ? '—' : fmtUsd(exp), { ...(num(risk.current_capital) !== null ? { hint: `자본 ${fmtUsd(num(risk.current_capital)!)}` } : {}) }),
     kpi('열린 포지션', pos === null ? '—' : String(pos), { status: 'info' }),
     kpi('담보 비율', coll === null ? '—' : fmtNum(coll), { ...(minColl !== null ? { hint: `최소 ${fmtNum(minColl)}`, status: coll !== null && coll < minColl * 1.3 ? 'warn' : 'ok' } : {}) }),
@@ -350,7 +351,7 @@ function engineView(data: Record<string, unknown>, now: number): EngineView {
   ];
   const stratRows = strategies.map(([name, s]) => [STRAT_KO[name] ?? name, s.enabled === true ? '예' : '아니오', s.running === true ? '실행' : '중지', fmtInt(num(s.scan_count) ?? 0), fmtInt(num(s.signal_count) ?? 0), fmtInt(num(s.execution_count) ?? 0), engineIso(s.last_scan) ? agoFrom(engineIso(s.last_scan), now) : '—', String(num(s.open_positions) ?? 0)]);
   stratRows.sort((a, b) => (a[2] === b[2] ? 0 : a[2] === '실행' ? -1 : 1));
-  const riskRows: [string, string][] = [['비상 정지', risk.emergency_stop === true ? '활성' : '아니오'], ['쿨다운', risk.cooldown_active === true ? '진행 중' : '아니오'], ['일간 손익 임계', pnlThr === null ? '—' : `${fmtNum(pnlThr)}%`], ['최소 담보 비율', minColl === null ? '—' : fmtNum(minColl)], ['최대 연속 실패', maxFails === null ? '—' : String(maxFails)], ['손실 계수', num(risk.loss_factor) === null ? '—' : fmtNum(num(risk.loss_factor)!)]];
+  const riskRows: [string, string][] = [['비상 정지', risk.emergency_stop === true ? '활성' : '아니오'], ['쿨다운', risk.cooldown_active === true ? '진행 중' : '아니오'], ['일간 손익 임계', pctBp(pnlThr)], ['최소 담보 비율', minColl === null ? '—' : fmtNum(minColl)], ['최대 연속 실패', maxFails === null ? '—' : String(maxFails)], ['손실 계수', num(risk.loss_factor) === null ? '—' : fmtNum(num(risk.loss_factor)!)]];
   if (lock) riskRows.push(['트리플 락', `ENABLED=${scrub(lock.ENABLED, 10) || '?'} · DRY_RUN=${scrub(lock.DRY_RUN, 10) || '?'} · LIVE_CONFIRM=${scrub(lock.LIVE_CONFIRM, 10) || '?'}`]);
   const sections: HubSection[] = [
     sec.table('전략', ['전략', '활성', '실행', '스캔', '신호', '체결', '마지막 스캔', '포지션'], stratRows, { num: [3, 4, 5, 7], note: `실행 ${live} · 활성 ${enabled} · 전체 ${strategies.length} · 스캔 시각은 시간대 없이 와서 고치기 전엔 9시간 전으로 보였음` }),
@@ -544,11 +545,11 @@ function homeView(h: NexusHome, now: number): { alerts: HubAlert[]; rows: [strin
   if (bad.length) alerts.push({ level: 'warn', text: `할 일 고장·알람 ${bad.length}건`, hint: bad[0]!.title });
   if (h.flows.ok === false) alerts.push({ level: 'warn', text: '지갑 원천 못 읽음' });
   if (h.score.ok === false) alerts.push({ level: 'warn', text: '신호 성적표 못 읽음' });
-  const best = h.kr.best_net !== null ? `${sgnPct(h.kr.best_net)}${h.kr.best_sym ? ` ${h.kr.best_sym}` : ''}` : '—';
+  const best = h.kr.best_net !== null ? `${pctBp(h.kr.best_net)}${h.kr.best_sym ? ` ${h.kr.best_sym}` : ''}` : '—';
   const rows: [string, string][] = [
     ['자료 시각', h.ts ? `${fmtKst(h.ts)} · ${agoFrom(h.ts, now)}` : '—'],
     ['할 일', `${h.actions.length}건${bad.length ? ` · 고장·알람 ${bad.length}` : ''}${fix.length ? ` · 고칠 것 ${fix.length}` : ''}`],
-    ['국내갭 최고', `${best}${h.kr.age_s !== null ? ` · ${Math.round(h.kr.age_s)}초 전` : ''}${h.kr.min_net !== null ? ` (실행 기준 ${h.kr.min_net}%)` : ''}`],
+    ['국내갭 최고', `${best}${h.kr.age_s !== null ? ` · ${Math.round(h.kr.age_s)}초 전` : ''}${h.kr.min_net !== null ? ` (실행 기준 ${pctBp(h.kr.min_net, false)})` : ''}`],
     ['24h 최고', h.best_24h ?? '—'],
     ['KOL 24h', h.flows.persons24 !== null ? `${h.flows.persons24}명${h.flows.usd24 !== null ? ` · ${fmtUsd(h.flows.usd24)}` : ''}` : '—'],
     ['상장 공지', `${h.listing.n_seen !== null ? `${fmtInt(h.listing.n_seen)}건 감시` : '—'} · 예정 ${h.listing.upcoming ?? 0} · 미정 ${h.listing.pending ?? 0}`],
@@ -556,7 +557,7 @@ function homeView(h: NexusHome, now: number): { alerts: HubAlert[]; rows: [strin
   ];
   const kpis: HubKpi[] = [
     kpi('할 일', String(h.actions.length), { status: bad.length ? 'warn' : 'info', hint: bad.length ? `고장·알람 ${bad.length}` : fix.length ? `고칠 것 ${fix.length}` : '카드' }),
-    kpi('국내갭 최고', best, { status: h.kr.fresh === false ? 'warn' : 'info', ...(h.kr.min_net !== null ? { hint: `실행 기준 ${h.kr.min_net}%` } : {}) }),
+    kpi('국내갭 최고', best, { status: h.kr.fresh === false ? 'warn' : 'info', ...(h.kr.min_net !== null ? { hint: `실행 기준 ${pctBp(h.kr.min_net, false)}` } : {}) }),
   ];
   return { alerts, rows, kpis, nBad: bad.length, firstBad: bad[0]?.title ?? null };
 }
@@ -586,7 +587,7 @@ export async function collectNexus(deps: HubDeps): Promise<HubMode> {
     ...(H && home.stale ? [{ level: 'info' as const, text: `대시보드 응답 지연 · ${fmtAgoMs(home.staleMs)} 전 값 표시` }] : []),
   ];
   const state: HubState = !E ? (eng.pending ? 'unknown' : 'down') : E.state === 'down' ? 'down' : alerts.some((a) => a.level !== 'info') ? 'warn' : 'ok';
-  const headline = E ? `${E.headline}${nexus ? ` · 할 일 ${nexus.actions.length}` : ''}` : `${eng.pending ? '엔진 불러오는 중…' : '엔진 응답 없음'} · 할 일 ${nexus!.actions.length} · 국내갭 최고 ${nexus!.kr.best_net !== null ? sgnPct(nexus!.kr.best_net) : '—'}`;
+  const headline = E ? `${E.headline}${nexus ? ` · 할 일 ${nexus.actions.length}` : ''}` : `${eng.pending ? '엔진 불러오는 중…' : '엔진 응답 없음'} · 할 일 ${nexus!.actions.length} · 국내갭 최고 ${nexus!.kr.best_net !== null ? pctBp(nexus!.kr.best_net) : '—'}`;
   const decision = !E ? (eng.pending ? '첫 응답이 느립니다 — 다음 갱신에 반영' : '엔진 응답 없음 — 서비스 가동 여부 확인') : E.running && H && H.nBad ? `할 일 고장·알람 ${H.nBad}건 확인 — ${H.firstBad}` : E.decision;
   // With the home shown (NexusHome), the KPI row stays short: the home's two, then the engine's four that the home does not say.
   const pick = (labels: string[]): HubKpi[] => labels.map((l) => E?.kpis.find((k) => k.label === l)).filter((k): k is HubKpi => !!k);

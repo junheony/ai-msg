@@ -21,6 +21,8 @@ import './hub/lacquer.css';
 import './hub/opsmap.css';
 // BRIEF22: the usage chip and its popover, said once — after the lacquer.
 import './hub/limits.css';
+// BRIEF25: rotation and short windows (rail, terminal bar, landscape phone) — last, over every sheet.
+import './hub/fit25.css';
 import { applyPrefs, loadPrefs } from './prefs';
 import { pinShell, relaxViewport, watchShell } from './shellFit';
 import { watchShortScreen } from './shortScreen';

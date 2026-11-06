@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { HubOverview } from './HubOverview';
 import { LabEmbed } from './lab/LabEmbed';
-import { lazyNamed } from '../lazyNamed';
+import { lazyNamed, whenIdle } from '../lazyNamed';
 import type { HubModeKey } from './modes';
 import type { HubFeed } from './useHubStatus';
 import { liveCtlApi, type CtlApi } from './controls/api';
@@ -35,6 +35,8 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
   const ctl = useMemo<CtlContext | null>(() => (controls ? { feed: ctlFeed, compose, openRuns, ...(onOpenTerminal ? { openTerminal: onOpenTerminal } : {}) } : null), [controls, ctlFeed, compose, openRuns, onOpenTerminal]);
   // BRIEF13: every hub table carries its column names on its cells, for the one-card-per-row layout on a narrow page
   const tables = useTableLabels();
+  // BRIEF25: once the first screen is up, fetch the mode page so the first switch to a tab renders at once
+  useEffect(() => whenIdle(() => { void HubPage.preload(); }), []);
   if (mode === 'msg') return null;
   if (mode === 'research') return <div className="hub-main" data-mode={mode} ref={tables}><ResearchPage /></div>;
   if (mode === 'lab') return <div className="hub-main" data-mode={mode} ref={tables}><LabEmbed /></div>;

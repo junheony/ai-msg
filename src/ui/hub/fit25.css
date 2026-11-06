@@ -1,0 +1,98 @@
+/* ───────── BRIEF25: turn the screen, nothing breaks ─────────
+   A duo, a foldable or a tablet turned on its side keeps its width but loses half its height, and the window can
+   change shape under a live page (no reload). Every rule here reads the window's height or the page's width at that
+   moment, so a turn back and forth lands on the same layout as a fresh load. Display only: nothing is removed. */
+
+/* ── the mode rail (721–1279: the icon column) ──
+   Twelve modes at 59px each need 754px; a 1024×720 or 980×700 window has 640 under the top bar, so the last ones sat
+   past a hidden scrollbar with nothing to say they were there. On a short window the buttons tighten so all twelve
+   fit; on a phone turned sideways (≤560 tall) the rail is icons only and fades at an edge with more to scroll. */
+@media (min-width: 721px) and (max-width: 1279.98px) {
+  .rail-btn { padding-left: 0; padding-right: 0; }
+  .rail-label { letter-spacing: -.04em; }
+}
+@media (min-width: 721px) and (max-width: 1279.98px) and (max-height: 860px) {
+  .rail { gap: 2px; padding-top: 4px; padding-bottom: 4px; }
+  .rail-btn { gap: 2px; padding-top: 6px; padding-bottom: 5px; line-height: 1.12; }
+  .rail-btn.on::before { top: 8px; bottom: 8px; }
+}
+@media (min-width: 721px) and (max-width: 1279.98px) and (max-height: 560px) {
+  .rail { width: 56px; padding-left: 6px; padding-right: 6px; }
+  .rail-btn { min-height: 40px; justify-content: center; padding: 0; }
+  .rail-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (min-width: 721px) {
+  .rail[data-more-b] { -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 36px), transparent); mask-image: linear-gradient(to bottom, black calc(100% - 36px), transparent); }
+  .rail[data-more-t] { -webkit-mask-image: linear-gradient(to bottom, transparent, black 36px); mask-image: linear-gradient(to bottom, transparent, black 36px); }
+  .rail[data-more-t][data-more-b] { -webkit-mask-image: linear-gradient(to bottom, transparent, black 36px, black calc(100% - 36px), transparent); mask-image: linear-gradient(to bottom, transparent, black 36px, black calc(100% - 36px), transparent); }
+}
+
+/* ── the terminal's top bar between a phone and a laptop (721–1099) ──
+   The session title, the 자동 승인 badge and the usage chip shared ~600px: the badge ran out of its box and over the
+   chip. Here the badge is its shield (its name stays in the label and the tooltip, and the composer chip says it in
+   words) and the chip drops its heading and bar, the way the phone bar already does. */
+@media (min-width: 721px) and (max-width: 1099.98px) {
+  .app[data-terminal] .topbar { flex-wrap: nowrap; column-gap: 6px; }
+  .app[data-terminal] .topbar .perm-badge-full { display: none; }
+  .app[data-terminal] .topbar .pane-head-chips { flex: 0 0 auto; }
+  .app[data-terminal] .topbar .pane-head-chips > .perm-badge { padding: 0 6px; }
+  .app[data-terminal] .topbar-head:not(:empty) { min-width: 0; }
+  .app[data-terminal] .topbar .usage-strip { padding: 4px 6px; }
+  .app[data-terminal] .topbar .usage-strip-head,
+  .app[data-terminal] .topbar .usage-summary .usage-seg-bar { display: none; }
+  .app[data-terminal] .topbar .usage-strip-wrap { min-width: 0; flex: 0 1 auto; }
+}
+@media (min-width: 721px) and (max-width: 899.98px) {
+  /* the mode switch keeps its icon; its name is the session title's room */
+  .app[data-terminal] .topbar .hub-switch-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* ── a phone or a duo turned sideways (wide, ≤560 tall) ──
+   The session list and the composer took the whole height: the account button sat over the list, and the composer
+   covered half the conversation. Both pack tighter; the conversation keeps the room. */
+@media (min-width: 721px) and (max-height: 560px) {
+  /* the account button closes the list instead of floating over its last rows */
+  .sidebar-foot { position: static; margin-top: auto; padding-top: 8px; padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)); background: var(--sidebar); }
+  .sidebar li.session-item { min-height: 48px; }
+  .sidebar .row-open { padding-top: 5px; padding-bottom: 5px; }
+  .chat .chat-body { padding-top: 12px; padding-bottom: 16px; gap: 16px; }
+  /* the composer as on a short phone screen: the text on top, then one row of session chip · + · mic · send */
+  .chat .composer { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .chat .composer > * { flex: 1 0 100%; min-width: 0; }
+  .chat .composer textarea { min-height: 40px; padding: 8px 14px 2px; }
+  .chat .composer-top { order: 2; flex: 1 1 0; padding: 4px 0 6px 6px; }
+  .chat .composer-row { order: 2; flex: 0 0 auto; padding: 4px 6px 6px 4px; gap: 4px; border-top: 0; }
+  .chat .composer .send, .chat .composer .attach, .chat .composer .queue-add, .chat .composer-send .icon-btn.dictate { width: 40px; height: 40px; }
+  .chat .composer-status { display: none; }
+  .chat .composer-wrap { padding-bottom: max(8px, env(safe-area-inset-bottom, 0px)); }
+}
+
+/* ── the safe area: a notch or a rounded corner on the side the phone was turned to ── */
+@media (min-width: 721px) and (max-height: 560px) {
+  .rail { padding-left: max(6px, env(safe-area-inset-left, 0px)); width: calc(56px + env(safe-area-inset-left, 0px)); }
+  .topbar { padding-left: max(8px, env(safe-area-inset-left, 0px)); padding-right: max(8px, env(safe-area-inset-right, 0px)); }
+  .shell-main { padding-right: env(safe-area-inset-right, 0px); }
+}
+
+/* ── a tab's opening line on a short window: the page header and the headline sat ~60px apart, a band of nothing
+   across a landscape tablet's first screen ── */
+@media (max-height: 860px) and (min-width: 721px) {
+  .hub-page > .lead { margin-top: 4px; }
+}
+
+/* ── a tab opens on its first screen, not its whole length ──
+   NEXUS (4,600px on a phone), 야핑 (6,700px) and the 개요 laid out and shaped every line of every section before
+   the first frame of a switch: 150ms+ of layout on a mid phone. Blocks below the first screen now wait until they are
+   near the view; a block keeps its last measured height, so the scrollbar and the page below do not jump. */
+.hub-page > :is(.sec, details.sec):not(:first-child),
+.hub-page .nx > .sec,
+.hub-page .yp-home > :is(section, div, details):not(:first-child):not(.yp-budget),
+.hub-page > :is(.ov-three, .ov-folds) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 480px;
+}
+/* The sticky page header re-blurred everything scrolling under it on every frame. Behind 92% of the page colour the
+   blur is all but invisible; on a touch screen the header is the page colour outright and scrolling stays smooth. */
+@media (pointer: coarse), (max-width: 720px) {
+  .hub-page > .ph { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

@@ -8,6 +8,10 @@ export function markRailEdges(el: HTMLElement): void {
   const max = el.scrollWidth - el.clientWidth;
   el.toggleAttribute('data-more-l', max > 1 && el.scrollLeft > 1);
   el.toggleAttribute('data-more-r', max > 1 && el.scrollLeft < max - 1);
+  // the column rail on a short (landscape) window scrolls too: the same cue at its top and bottom
+  const maxY = el.scrollHeight - el.clientHeight;
+  el.toggleAttribute('data-more-t', maxY > 1 && el.scrollTop > 1);
+  el.toggleAttribute('data-more-b', maxY > 1 && el.scrollTop < maxY - 1);
 }
 
 /**
@@ -21,8 +25,11 @@ const GROUP: Partial<Record<HubModeKey, string>> = { home: '작업 공간', nexu
 export function HubRail({ mode, status, onChange, mac }: { mode: HubModeKey; status: HubStatus | null; onChange: (m: HubModeKey) => void; mac: boolean }) {
   const nav = useRef<HTMLElement>(null);
   // The phone tab bar scrolls sideways: keep the current mode's tab in view when the mode changes (⌘n, the switcher).
+  // After the new tab's first frame: called during the commit, it forced the whole new page's layout before paint.
   useEffect(() => {
-    nav.current?.querySelector<HTMLElement>('.rail-btn.on')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+    let t = 0;
+    const raf = requestAnimationFrame(() => { t = window.setTimeout(() => nav.current?.querySelector<HTMLElement>('.rail-btn.on')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })); });
+    return () => { cancelAnimationFrame(raf); clearTimeout(t); };
   }, [mode]);
   // More tabs past an edge (data-more-l / data-more-r): the CSS edge fade for browsers without scroll-driven animations.
   useEffect(() => {
