@@ -93,7 +93,7 @@ describe('MSG hub shell', () => {
     fireEvent.click(railButtons()[0]!);
     expect(localStorage.getItem('deck.hubMode')).toBe('home');
     const overview = await screen.findByTestId('hub-overview');
-    expect(overview.querySelectorAll('.ov-tile').length).toBe(9);
+    expect(overview.querySelectorAll('.om-bot button').length).toBe(9);
     expect(overview.querySelector('[data-leak="alert:ops"]')).toBeTruthy();
     expect(hubFetches()).toBe(0);
     expect(screen.getByText(/변화가 있을 때마다 바로/)).toBeTruthy();
@@ -124,7 +124,7 @@ describe('MSG hub shell', () => {
     const overview = await screen.findByTestId('hub-overview');
     await waitFor(() => expect(hubFetches()).toBe(1));
     await waitFor(() => expect(overview.querySelector('[data-leak="alert:ops"]')).toBeTruthy());
-    expect(overview.querySelectorAll('.ov-tile').length).toBe(9);
+    expect(overview.querySelectorAll('.om-bot button').length).toBe(9);
     expect(screen.getByText('15초마다 확인')).toBeTruthy();
     expect(sock.frames.some((f) => f.type === 'hub_watch')).toBe(false);
   });

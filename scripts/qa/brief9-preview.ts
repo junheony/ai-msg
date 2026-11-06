@@ -19,6 +19,7 @@ import type { ProjectEntry, SessionEntry, TranscriptMessage } from '../../src/sh
 import { buildShortsView } from '../../src/server/hub/shorts';
 import { CHANNELS, HISTORY, LEDGER, NOW, PROBES_OK, STATUS } from '../../src/server/hub/__fixtures__/shorts';
 import { isLabEmbedPath, relayLabRequest } from '../../src/server/hub/labEmbed';
+import { createOrgService, orgDir } from '../../src/server/hub/org';
 import { usageFixture } from './usage-fixture';
 import { compressedFile, isCompressibleFile, isHashedAsset, MIN_COMPRESS_BYTES, pickEncoding, sendJson } from '../../src/server/compress';
 
@@ -63,6 +64,19 @@ if (wire === 'brief21') {
     ],
     flaps: [{ mode: 'nexus', modeName: 'NEXUS', text: '스캔 정체 17개 전략 · 최대 9시간 5분 전', count: 7, lastAt: ago(25) }],
   } as unknown as HubStatus['game'];
+}
+
+if (wire === 'brief23') {
+  // BRIEF23 shots: the worker runs and the health history are the REAL ones, read-only — the production jobs lister over
+  // ~/jobs (reads files and /proc, starts nothing) and ~/.config/deck/hub-history.json through the production parser.
+  // The approvals are the real (empty) queue. Bot states stay the frozen demo snapshot (the live hub is not touched).
+  const { createJobs } = await import('../../src/server/hub/controls/jobs');
+  const { parseHistory, gameOf } = await import('../../src/server/hub/history');
+  const real = await createJobs({ home: os.homedir() }).list();
+  ctlRuns.splice(0, ctlRuns.length, ...(real as never[]));
+  const hist = parseHistory(await fs.readFile(path.join(os.homedir(), '.config/deck/hub-history.json'), 'utf8').catch(() => null));
+  status.game = gameOf(hist, Date.now(), []);
+  ctlState.approvals.pending = [];
 }
 
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'msg-brief9-qa-'));
@@ -118,7 +132,9 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/build') { json(res, 200, { build: null }); return; }
     if (url.pathname === '/api/bootstrap' || url.pathname === '/api/sessions') { json(res, 200, bootstrap); return; }
     if (url.pathname === '/api/usage') { json(res, 200, usageFixture); return; }
-    if (url.pathname === '/api/hub/status') { if (wire === 'brief21') await sendJson(req, res, 200, { ...status, generatedAt: new Date(NOW).toISOString() }); else json(res, 200, { ...status, generatedAt: new Date(NOW).toISOString() }); return; }
+    // BRIEF23 addendum: the org loop's real state files, read the way the server reads them
+    if (wire === 'brief23' && url.pathname === '/api/hub/org') { json(res, 200, await createOrgService(orgDir(os.homedir())).get()); return; }
+    if (url.pathname === '/api/hub/status') { if (wire === 'brief21' || wire === 'brief23') await sendJson(req, res, 200, { ...status, generatedAt: new Date(NOW).toISOString() }); else json(res, 200, { ...status, generatedAt: new Date(NOW).toISOString() }); return; }
     json(res, 404, { error: 'not in preview' }); return;
   }
   const file = path.resolve(uiDir, '.' + (url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)));

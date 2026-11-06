@@ -36,6 +36,7 @@ import type { AuthLoginHub } from './authLogin/hub';
 import type { HubStatusService } from './hub/status';
 import { HUB_PROXY_PREFIX, HUB_PROXY_TARGETS, proxyHubRequest, type ProxyTarget } from './hub/proxy';
 import { RESEARCH_PREFIX, serveResearch, type ResearchService } from './hub/research';
+import { ORG_PREFIX, serveOrg, type OrgService } from './hub/org';
 import { GAME_PIPELINE_PATH, HUB_FILE_PREFIX, serveHubFile, serveTextDoc, type HubFileRoots } from './hub/files';
 import { createMarketService, REPLAY_PREFIX, serveReplay, type MarketService } from './replay/market';
 import { SR_PREFIX, serveSr, type SrService } from './hub/sr';
@@ -92,6 +93,8 @@ export type HttpDeps = {
   replay?: MarketService;
   /** 리서치: `GET /api/hub/research`, the articles and sources in ~/.msg/research. Absent = 404. */
   research?: ResearchService;
+  /** 개요 운영 고리: `GET /api/hub/org`, the org loop's own state files (read-only). Absent = 404. */
+  org?: OrgService;
   /**
    * MSG mini: `GET /api/mini/status` (the /mini page and the lock-screen widget) and the read-only widget token the
    * settings sheet copies / rotates. Absent = 404 for all three.
@@ -883,6 +886,11 @@ export function createRequestHandler(deps: HttpDeps) {
         if (url.pathname === RESEARCH_PREFIX) {
           if (!deps.research) { json(res, 404, { error: 'not found' }); return; }
           await serveResearch(deps.research, req.method, res);
+          return;
+        }
+        if (url.pathname === ORG_PREFIX) {
+          if (!deps.org) { json(res, 404, { error: 'not found' }); return; }
+          await serveOrg(deps.org, req.method, res);
           return;
         }
         if (url.pathname.startsWith('/api/attachments/') && (req.method === 'GET' || req.method === 'HEAD')) {

@@ -1,0 +1,28 @@
+import { useEffect, useState } from 'react';
+import type { OrgSnapshot } from '../../shared/org-types';
+
+const POLL_MS = 30_000;
+
+/** The org loop's state for the 운영 고리 (GET /api/hub/org). null = not read (no route, no files, or a bad answer): the
+ *  map then shows those roles as 연결 안 됨 and runs on the hub's own feeds. */
+export async function fetchOrg(): Promise<OrgSnapshot | null> {
+  if (typeof fetch !== 'function') return null;
+  try {
+    const r = await fetch('/api/hub/org', { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(7_000), headers: { accept: 'application/json' } });
+    if (!r.ok) return null;
+    const b = await r.json() as Partial<OrgSnapshot> | null;
+    return b && b.linked === true && Array.isArray(b.jobs) ? b as OrgSnapshot : null;
+  } catch { return null; }
+}
+
+export function useOrg(): OrgSnapshot | null {
+  const [org, setOrg] = useState<OrgSnapshot | null>(null);
+  useEffect(() => {
+    let live = true;
+    const pull = () => { void fetchOrg().then((o) => { if (live) setOrg(o); }); };
+    pull();
+    const id = window.setInterval(pull, POLL_MS);
+    return () => { live = false; window.clearInterval(id); };
+  }, []);
+  return org;
+}

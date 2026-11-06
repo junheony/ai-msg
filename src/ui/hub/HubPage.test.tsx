@@ -156,7 +156,7 @@ describe('HubOverview', () => {
     for (const w of ['.service', 'systemd', 'sub1', '하트비트', '{"', 'Error']) expect(text).not.toContain(w);
     expect(screen.getByTestId('ov-did').textContent).toContain('아직 없음');
     expect(screen.getByTestId('ov-decide').textContent).toContain('승인 요청을 읽지 못했어요');
-    // every mode is one press away in the inlay
+    // every mode is one press away in the map's field
     fireEvent.click(screen.getByRole('button', { name: /^QUANT .*열기$/ }));
     expect(onOpenMode).toHaveBeenCalledWith('quant');
     // the rest is folded, closed

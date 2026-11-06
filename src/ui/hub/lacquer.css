@@ -161,50 +161,11 @@ html, body, #root { background: var(--frame); }
 .ov-bar { padding-top: 30px; }
 .ov-bar + .ov-lead { margin-top: 22px; }
 .ov-lead { gap: 14px; }
-.ov-lead .ov-say { max-width: 15em; }
-.ov-say { font-weight: 560; font-size: clamp(calc(36px * var(--font-scale, 1)), 5vw, calc(68px * var(--font-scale, 1))); line-height: 1.06; letter-spacing: -.04em; }
+.ov-lead .ov-say { max-width: 20em; }
+.ov-say { font-weight: 560; font-size: clamp(calc(32px * var(--font-scale, 1)), 4vw, calc(50px * var(--font-scale, 1))); line-height: 1.06; letter-spacing: -.04em; }
 .ov-say { word-break: keep-all; }
 
-/* the inlay: the one bold place */
-.ov-inlay { --tray: #0f0a09; display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 6px; padding: 8px; border-radius: var(--r-panel); background: var(--tray); box-shadow: inset 0 2px 10px rgb(0 0 0 / .7), inset 0 0 0 1px rgb(0 0 0 / .5), 0 1px 0 rgba(243, 236, 228, .05); }
-.ov-tile { position: relative; display: grid; grid-template-rows: auto auto 1fr; gap: 3px; min-width: 0; min-height: 96px; padding: 16px 14px 12px; border: 0; border-radius: var(--r-row); background: linear-gradient(160deg, rgba(243, 236, 228, .05), rgba(243, 236, 228, 0) 60%), #1c1513; color: #f3ece4; font: inherit; text-align: left; cursor: pointer; overflow: hidden; box-shadow: inset 0 3px 0 #3a2e2a; transition: transform var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease); }
-.ov-tile::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit; opacity: 0; }
-.ov-tile.ok { background: linear-gradient(118deg, rgba(207, 229, 245, .17), rgba(246, 239, 233, .07) 38%, rgba(240, 212, 204, .15) 56%, rgba(191, 220, 241, .1) 82%), #1c1513; box-shadow: inset 0 3px 0 #cfe5f5; }
-.ov-tile.ok::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--nacre-sheen); }
-.ov-tile.warn { background: linear-gradient(165deg, rgba(240, 176, 74, .17), rgba(240, 176, 74, .03) 70%), #1c1513; box-shadow: inset 0 3px 0 #f0b04a; }
-.ov-tile.bad { background: linear-gradient(165deg, rgba(255, 122, 92, .24), rgba(255, 122, 92, .05) 70%), #1c1513; box-shadow: inset 0 3px 0 #ff7a5c; }
-.ov-tile:is(.idle, .unknown) { background: #171110; color: #bcaea3; }
-.ov-tile:hover { transform: translateY(-1px); }
-.ov-tile:focus-visible { outline: 2px solid #a8d2ee; outline-offset: 2px; }
-.ov-tile-n { font-size: var(--fs-sm); font-weight: 650; letter-spacing: -.01em; line-height: 1.25; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.ov-tile-s { font-size: var(--fs-xs); color: #bcaea3; }
-.ov-tile.warn .ov-tile-s { color: #f0b04a; }
-.ov-tile.bad .ov-tile-s { color: #ff7a5c; }
-.ov-tile.ok .ov-tile-s { color: #cfe5f5; }
-.ov-tile-f { align-self: end; padding-top: 8px; font-family: var(--voice); font-size: calc(18px * var(--font-scale, 1)); font-weight: 520; letter-spacing: -.02em; font-variant-numeric: lining-nums tabular-nums; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #f3ece4; }
-.ov-tile-f small { margin-left: 2px; font-family: var(--font); font-size: var(--fs-2xs); color: #bcaea3; }
-/* the one orchestrated moment: a single light crosses the tray when the 개요 mounts */
-@media (prefers-reduced-motion: no-preference) {
-  .ov-tile::after { background: linear-gradient(105deg, transparent 30%, rgba(246, 239, 233, .22) 48%, rgba(207, 229, 245, .12) 54%, transparent 70%); background-size: 260% 100%; animation: inlay-sweep 1.5s var(--ease) .25s 1 both; }
-  .ov-tile:nth-child(2)::after { animation-delay: .32s; } .ov-tile:nth-child(3)::after { animation-delay: .39s; }
-  .ov-tile:nth-child(4)::after { animation-delay: .46s; } .ov-tile:nth-child(5)::after { animation-delay: .53s; }
-  .ov-tile:nth-child(6)::after { animation-delay: .6s; } .ov-tile:nth-child(7)::after { animation-delay: .67s; }
-  .ov-tile:nth-child(8)::after { animation-delay: .74s; } .ov-tile:nth-child(n + 9)::after { animation-delay: .81s; }
-  .ov-say { animation: none; }
-}
-@keyframes inlay-sweep { 0% { opacity: 0; background-position: 130% 0; } 25% { opacity: 1; } 100% { opacity: 0; background-position: -60% 0; } }
-
-/* BRIEF21: the inlay is a strip, not a wall — one row of nine wide, 3×3 on a phone; the figure goes when there is no room */
-.ov-inlay { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
-.ov-tile { min-height: 78px; padding: 12px 12px 10px; }
-@container page (min-width: 640px) and (max-width: 1079px) { .ov-inlay:has(> :nth-child(9):last-child) { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
-@container page (min-width: 1080px) { .ov-inlay:has(> :nth-child(9):last-child) { grid-template-columns: repeat(9, minmax(0, 1fr)); } }
-@container page (max-width: 639px) {
-  .ov-inlay { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 6px; }
-  .ov-tile { min-height: 58px; padding: 10px 9px 8px; }
-  .ov-tile-f { display: none; }
-}
-/* the three answers sit on the sheet; 정하실 일, when it holds something, is the one raised surface below the inlay */
+/* the three answers sit on the sheet; 정하실 일, when it holds something, is the one raised surface below the map */
 .ov-decide:has(.ov-decide-list) { padding: 20px 22px 8px; border-radius: var(--r-panel); background: var(--panel); box-shadow: var(--raise); }
 .ov-decide:has(.ov-decide-list) .ov-ask:last-child { border-bottom: 0; }
 .ov-tally dd b { font-family: var(--voice); font-weight: 540; font-variant-numeric: lining-nums tabular-nums; }
@@ -220,13 +181,8 @@ html, body, #root { background: var(--frame); }
   .lead .h.long { font-size: calc(19px * var(--font-scale, 1)); }
   .ov-bar { padding-top: 20px; }
   .ov-say { font-size: calc(34px * var(--font-scale, 1)); }
-  .ov-tile-n { font-size: var(--fs-xs); }
   .kpi { min-height: 92px; padding: 14px 16px 12px; }
 }
 @media (max-width: 360px) {
   .ov-say { font-size: calc(29px * var(--font-scale, 1)); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ov-tile { transition: none; }
-  .ov-tile:hover { transform: none; }
 }

@@ -1,0 +1,192 @@
+/* ───────── BRIEF23: 운영 고리, the 개요 as the map of an organisation that runs itself ─────────
+   One lacquer tray, the same in both themes (a dark object on the sheet, like the frame). Inside it, a ring is carved
+   and inlaid: five stations as plaques on the ring, clockwise from the top — 계획, 배분, 실행, 검증, 학습 — and the pass
+   dial in the middle. A hand-off between two stations is inlaid nacre only when something real sits in it; otherwise
+   the groove stays bare and dotted. A role with no agent behind it is an empty socket: a dashed outline, no fill.
+   The bots of the field sit at the left (on top on a tablet) as small plaques; those raising a 주의 tick amber into a bus
+   that runs into the ring at 학습. The log runs under everything. Below 600px the ring becomes a spine.
+   Loaded after lacquer.css; replaces the BRIEF20 inlay strip. */
+
+.om {
+  --tray: #0f0a09; --plaque: #1c1513; --plaque-hi: #251c19; --groove: rgba(243, 236, 228, .07);
+  --ink: #f3ece4; --ink-2: #e0d6cc; --muted-ink: #bcaea3; --faint-ink: #a39286;
+  --nacre: #a8d2ee; --pearl: #cfe5f5; --amber: #f0b04a; --cinnabar: #ff7a5c;
+  container: opsmap / inline-size;
+  display: grid; gap: 22px; padding: 22px 24px 20px; border-radius: 20px; background: var(--tray); color: var(--ink);
+  box-shadow: inset 0 2px 14px rgb(0 0 0 / .75), inset 0 0 0 1px rgb(0 0 0 / .55), 0 1px 0 rgba(243, 236, 228, .05);
+}
+.ov-lead + .om { margin-top: 28px; }
+.om :focus-visible { outline: 2px solid var(--nacre); outline-offset: 2px; }
+
+.om-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.om-head h2 { margin: 0; font-family: var(--voice); font-size: calc(22px * var(--font-scale, 1)); font-weight: 620; letter-spacing: -.015em; color: var(--ink); }
+.om-head-n { margin: 0; font-size: var(--fs-xs); color: var(--faint-ink); word-break: keep-all; }
+
+.om-body { display: grid; gap: 22px; }
+
+/* ── the field: bots as small plaques ── */
+.om-field { position: relative; display: grid; align-content: start; gap: 10px; min-width: 0; }
+.om-field-h { margin: 0; font-size: var(--fs-xs); color: var(--muted-ink); word-break: keep-all; }
+.om-field ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin: 0; padding: 0; list-style: none; }
+.om-bot { position: relative; min-width: 0; }
+.om-bot button {
+  display: grid; grid-template-columns: 9px minmax(0, 1fr) auto; grid-template-areas: "dot n f" ". s f"; align-items: center; gap: 1px 8px;
+  width: 100%; min-height: 48px; padding: 8px 10px; border: 0; border-radius: var(--r-row, 8px); background: var(--plaque); color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(243, 236, 228, .05);
+}
+.om-bot button:hover { background: var(--plaque-hi); }
+.om-bot-dot { grid-area: dot; width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--faint-ink); }
+.om-bot.ok .om-bot-dot { background: var(--nacre-sheen); box-shadow: none; }
+.om-bot.warn .om-bot-dot { background: var(--amber); box-shadow: none; }
+.om-bot.bad .om-bot-dot { background: var(--cinnabar); box-shadow: none; }
+.om-bot-n { grid-area: n; min-width: 0; font-size: var(--fs-sm); font-weight: 600; letter-spacing: -.01em; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.om-bot-s { grid-area: s; font-size: var(--fs-2xs, 11px); color: var(--muted-ink); white-space: nowrap; }
+.om-bot.warn .om-bot-s { color: var(--amber); }
+.om-bot.bad .om-bot-s { color: var(--cinnabar); }
+.om-bot.ok .om-bot-s { color: var(--pearl); }
+.om-bot-f { grid-area: f; font-family: var(--voice); font-size: calc(15px * var(--font-scale, 1)); font-weight: 520; font-variant-numeric: lining-nums tabular-nums; color: var(--ink-2); white-space: nowrap; max-width: 6.5em; overflow: hidden; text-overflow: ellipsis; }
+.om-bot-f small { margin-left: 2px; font-family: var(--font); font-size: var(--fs-2xs, 11px); color: var(--muted-ink); }
+
+/* ── the loop ── */
+.om-loop { position: relative; min-width: 0; }
+.om-ring { display: none; }
+.om-ring-list { margin: 0; padding: 0; list-style: none; }
+.om-ring-groove { fill: none; stroke: rgb(0 0 0 / .55); stroke-width: 16; }
+.om-arc { fill: none; stroke: #4a3c36; stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 1 9; }
+.om-arc.lit { stroke: url(#om-nacre); stroke-width: 4; stroke-dasharray: none; }
+.om-dial-track { fill: none; stroke: rgba(243, 236, 228, .07); stroke-width: 16; }
+.om-dial-seg { fill: none; stroke-width: 16; }
+.om-dial-seg.done { stroke: url(#om-nacre); }
+.om-dial-seg.partial { stroke: var(--amber); }
+.om-dial-seg.blocked { stroke: var(--cinnabar); }
+
+/* the dial's words */
+.om-dial { display: grid; justify-items: center; align-content: center; gap: 2px; text-align: center; }
+.om-dial-v { font-family: var(--voice); font-weight: 520; letter-spacing: -.03em; line-height: 1; font-variant-numeric: lining-nums tabular-nums; color: var(--ink); }
+.om-dial-v b { font-weight: 520; font-size: calc(56px * var(--font-scale, 1)); }
+.om-dial-v span { font-size: calc(24px * var(--font-scale, 1)); color: var(--muted-ink); }
+.om-dial-v.none { font-size: calc(44px * var(--font-scale, 1)); color: var(--faint-ink); }
+.om-dial-l { margin-top: 4px; font-size: var(--fs-sm); font-weight: 600; color: var(--pearl); }
+.om-dial-s, .om-dial-none { margin: 0; font-size: var(--fs-xs); color: var(--muted-ink); word-break: keep-all; }
+.om-dial-k { margin-top: 6px; font-size: var(--fs-2xs, 11px); color: var(--faint-ink); word-break: keep-all; }
+
+/* a station: an inlaid plaque; an empty socket when no agent holds the role */
+.om-st { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 12px 14px 12px; border-radius: 12px; background: var(--plaque); box-shadow: inset 0 2px 0 var(--pearl), inset 0 0 0 1px rgba(207, 229, 245, .12); }
+.om-st.unlinked { background: rgba(28, 21, 19, .82); box-shadow: none; outline: 1.5px dashed rgba(188, 174, 163, .45); outline-offset: -1.5px; }
+.om-st-h { display: flex; align-items: baseline; gap: 8px; }
+.om-st-v { font-family: var(--voice); font-size: calc(20px * var(--font-scale, 1)); font-weight: 620; letter-spacing: -.02em; color: var(--ink); }
+.om-st-r { font-size: var(--fs-xs); color: var(--muted-ink); }
+.om-st-f { font-size: var(--fs-xs); color: var(--muted-ink); font-variant-numeric: tabular-nums; }
+.om-st-f b { margin-right: 2px; font-family: var(--voice); font-size: calc(26px * var(--font-scale, 1)); font-weight: 520; line-height: 1.05; color: var(--ink); }
+.om-st-l { font-size: calc(12.5px * var(--font-scale, 1)); line-height: 1.4; color: var(--ink-2); word-break: keep-all; overflow-wrap: anywhere; }
+.om-st-n { font-size: var(--fs-2xs, 11px); line-height: 1.35; color: var(--muted-ink); word-break: keep-all; }
+.om-st-u { font-size: var(--fs-2xs, 11px); line-height: 1.35; color: var(--faint-ink); word-break: keep-all; }
+.om-beads { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 2px 0 0; padding: 0; list-style: none; }
+.om-beads li { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-2xs, 11px); color: var(--pearl); }
+.om-beads li.more { color: var(--muted-ink); }
+.om-beads i { width: 8px; height: 8px; border-radius: 50%; background: var(--nacre-sheen); box-shadow: 0 0 0 3px rgba(168, 210, 238, .14); }
+
+/* a hand-off */
+.om-flow span { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: var(--fs-2xs, 11px); white-space: nowrap; color: var(--faint-ink); background: var(--tray); box-shadow: inset 0 0 0 1px #3a2e2a; }
+.om-flow.lit span { color: var(--tray); background: var(--pearl); box-shadow: none; font-weight: 600; }
+
+/* ── the log ── */
+.om-log { display: grid; gap: 8px; padding-top: 16px; border-top: 1px solid var(--groove); }
+.om-log-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0; font-size: var(--fs-sm); font-weight: 650; color: var(--ink); }
+.om-log-h .n { font-size: var(--fs-xs); font-weight: 400; color: var(--faint-ink); }
+.om-log-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.om-log-row { display: grid; grid-template-columns: auto 3.2em minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--groove); font-size: var(--fs-xs); }
+.om-log-row time { min-width: 3.4em; color: var(--faint-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.om-log-stage { justify-self: start; padding: 0 7px; border-radius: 999px; font-size: var(--fs-2xs, 11px); line-height: 1.6; color: var(--muted-ink); box-shadow: inset 0 0 0 1px #3a2e2a; white-space: nowrap; }
+.om-log-row.ok .om-log-stage { color: var(--pearl); box-shadow: inset 0 0 0 1px rgba(207, 229, 245, .35); }
+.om-log-row.warn .om-log-stage { color: var(--amber); box-shadow: inset 0 0 0 1px rgba(240, 176, 74, .4); }
+.om-log-row.bad .om-log-stage { color: var(--cinnabar); box-shadow: inset 0 0 0 1px rgba(255, 122, 92, .45); }
+.om-log-t { min-width: 0; color: var(--ink-2); line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
+.om-log-t b { margin-right: 7px; font-weight: 600; color: var(--ink); }
+.om-none { margin: 0; font-size: var(--fs-sm); color: var(--muted-ink); }
+.om .ov-more > summary { color: var(--muted-ink); }
+.om .ov-more > summary:hover { color: var(--ink); }
+
+/* ── phone: the ring is a spine. Dial on top, then station, hand-off, station … and the hand-back to 계획. ── */
+@container opsmap (max-width: 599px) {
+  .om-loop { display: grid; gap: 14px; }
+  .om-field ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .om-dial { grid-template-columns: 92px minmax(0, 1fr); grid-template-areas: "ring l" "ring s" "ring k"; justify-items: start; column-gap: 16px; text-align: left; }
+  .om-dial::before { content: ""; grid-area: ring; place-self: center; width: 92px; height: 92px; border-radius: 50%;
+    background: conic-gradient(var(--pearl) 0 var(--p1), var(--amber) var(--p1) var(--p2), var(--cinnabar) var(--p2) 100%);
+    -webkit-mask: radial-gradient(closest-side, transparent 74%, #000 75%); mask: radial-gradient(closest-side, transparent 74%, #000 75%); }
+  .om-dial:not(:has(.om-dial-l))::before { background: rgba(243, 236, 228, .08); }
+  .om-dial-v { grid-area: ring; place-self: center; }
+  .om-dial-v b { font-size: calc(30px * var(--font-scale, 1)); }
+  .om-dial-v span { font-size: calc(15px * var(--font-scale, 1)); }
+  .om-dial-v.none { font-size: calc(28px * var(--font-scale, 1)); }
+  .om-dial-l { grid-area: l; align-self: end; margin: 0; font-size: var(--fs-base); }
+  .om-dial-s, .om-dial-none { grid-area: s; }
+  .om-dial-k { grid-area: k; align-self: start; margin-top: 2px; }
+  .om-ring-list { position: relative; display: grid; padding-left: 22px; }
+  .om-ring-list::before { content: ""; position: absolute; left: 6px; top: 18px; bottom: 26px; width: 2px; background: #3a2e2a; }
+  .om-st { position: relative; }
+  .om-st::before { content: ""; position: absolute; left: -21px; top: 19px; width: 12px; height: 12px; border-radius: 50%; background: var(--tray); box-shadow: inset 0 0 0 2px var(--pearl); }
+  .om-st.unlinked::before { box-shadow: inset 0 0 0 2px var(--faint-ink); }
+  .om-flow { position: relative; padding: 7px 0 7px 4px; }
+  .om-flow.lit::before { content: ""; position: absolute; left: -16px; top: 0; bottom: 0; width: 2px; background: var(--nacre-sheen); }
+  .om-flow.back::after { content: ""; position: absolute; left: -16px; top: 50%; width: 12px; height: 2px; background: #3a2e2a; }
+  .om-flow.back.lit::after { background: var(--pearl); }
+}
+@container page (max-width: 600px) {
+  .om { padding: 18px 14px 14px; border-radius: 16px; margin-left: -6px; margin-right: -6px; }
+}
+
+/* ── the ring, from 600px: plaques placed on the drawn ellipse ── */
+@container opsmap (min-width: 600px) {
+  .om-loop { aspect-ratio: 1000 / 660; max-height: 700px; }
+  .om-ring { display: block; position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .om-ring-list > li, .om-dial { position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, -50%); }
+  .om-st { width: clamp(150px, 22%, 210px); }
+  .om-st.unlinked { background: rgba(15, 10, 9, .9); }
+  .om-dial { width: 21%; }
+  .om-dial-k { display: none; }
+  .om-flow { z-index: 1; }
+}
+@container opsmap (min-width: 600px) and (max-width: 759px) {
+  .om-st { padding: 10px 11px; }
+  .om-st-v { font-size: calc(18px * var(--font-scale, 1)); }
+  .om-st-f b { font-size: calc(22px * var(--font-scale, 1)); }
+  .om-dial-v b { font-size: calc(44px * var(--font-scale, 1)); }
+}
+
+/* phone and tablet: the bots sit in rows over the ring, so a name gets the plaque's whole top line */
+@container opsmap (max-width: 1019px) {
+  .om-bot button { grid-template-areas: "dot n n" ". s f"; }
+}
+@container opsmap (min-width: 600px) and (max-width: 1019px) {
+  .om-field ul { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
+}
+
+/* desk: the field at the left, ticking into a bus that enters the ring at 학습 */
+@container opsmap (min-width: 1020px) {
+  .om-body { grid-template-columns: 210px minmax(0, 1fr); gap: 34px; align-items: center; }
+  .om-field ul { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .om-bot button { min-height: 44px; padding: 6px 10px; }
+  .om-field::after { content: ""; position: absolute; right: -18px; top: 30px; bottom: 4px; width: 2px; border-radius: 2px; background: #3a2e2a; }
+  .om-bot.signal::after { content: ""; position: absolute; right: -18px; top: 50%; width: 18px; height: 2px; background: rgba(240, 176, 74, .7); }
+  .om-loop::before { content: ""; position: absolute; left: -16px; top: 39.9%; width: 6%; height: 2px; background: #3a2e2a; }
+  .om-body:has(.om-bot.signal) .om-loop::before, .om-body:has(.om-bot.signal) .om-field::after { background: rgba(240, 176, 74, .55); }
+  .om-log-list { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
+}
+
+/* the one orchestrated moment: the lit hand-offs are inlaid in loop order when the 개요 mounts. A worker bead breathes
+   only while a worker is really running. */
+@media (prefers-reduced-motion: no-preference) {
+  .ov-say { animation: none; }
+  .om-arc.lit { stroke-dasharray: 1; stroke-dashoffset: 1; animation: om-inlay .7s cubic-bezier(.3, .6, .2, 1) calc(.25s + var(--i) * .16s) 1 forwards; }
+  .om.working .om-beads i { animation: om-breathe 2.4s ease-in-out infinite; }
+}
+@keyframes om-inlay { to { stroke-dashoffset: 0; } }
+@keyframes om-breathe { 50% { box-shadow: 0 0 0 5px rgba(168, 210, 238, .06); } }
+
+/* 정하실 일: 참모장's drafts sit under the 승인함 answers, quieter (no buttons; deciding them is not done here) */
+.ov-drafts { display: grid; gap: 2px; margin-top: 10px; }
+.ov-drafts-h { margin: 0; font-size: var(--fs-xs); color: var(--faint); word-break: keep-all; }
+.ov-ask.draft { padding: 10px 0 10px 12px; border-left: 2px dashed var(--line); }
+.ov-ask.draft .ov-ask-t { font-size: var(--fs-sm); }

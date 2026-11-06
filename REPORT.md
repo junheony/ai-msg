@@ -1833,3 +1833,70 @@ The chip and the popover now follow one rule and use the same words.
 - QA ran only on port 9381 (Chrome DevTools on 9344). Both are stopped. Nothing was deployed, pushed or restarted.
 
 STATUS: DONE
+
+## BRIEF23: 개요 = 운영 고리 (에이전트 작전 지도)
+
+### What changed
+- **The BRIEF20/21 inlay strip is replaced by one map, the 운영 고리** (`OpsMap.tsx`, derivation in `opsmap.ts`, styles in `opsmap.css`).
+  - It is a lacquer tray in both themes.
+  - Five stations sit on a carved ring, clockwise: 계획 (참모장), 배분 (PM), 실행 (워커), 검증 (채점자) and 학습 (되먹임). The ring closes back from 학습 to 계획.
+  - Each hand-off between stations is labelled with its count. It is inlaid nacre only when its count is above 0; otherwise the groove stays dotted and the label reads 없음.
+  - The pass dial sits in the middle.
+  - The field bots sit on the left (above the ring below 1020px). Bots raising a live 주의 tick amber into a bus that enters the ring at 학습.
+  - The 작업 일지 runs under the map.
+- **Honest roles.** A role with no data behind it is drawn as an empty, dashed plaque and says 「…아직 연결 안 됨」.
+  - With the org loop linked (addendum), 참모장, PM and 채점자 fill from it.
+  - Today's plan is written by rules (`engine: script`), and the 참모장 plaque says so: 「규칙으로 쓴 계획, 모델 참모장은 아직 연결 안 됨」.
+  - If the org files are missing or unreadable, those three roles say 연결 안 됨 and the map runs on the hub's feeds alone.
+- **Org state, read-only.** New `GET /api/hub/org` (`src/server/hub/org.ts`, types in `src/shared/org-types.ts`). It sits inside the authenticated `/api/` block.
+  - It reads `~/msg-org`: `state.json`, today's `plan/<date>.json`, `queue/{ready,running,done,waiting_quota}`, `memory/grades.jsonl` and the 교훈 section of `memory/MEMORY.md`.
+  - Every read is size-capped and tolerates a torn line. A missing or broken file becomes null.
+  - Paths, pids and file words are rewritten into plain Korean on the server (e.g. a path ending in `REPORT.md` becomes 보고서, a `/mnt/…` path becomes 다른 디스크, `STATUS 줄` becomes 끝줄).
+  - The UI polls it every 30 s. Nothing is written.
+- **Org-job titles.** An org job's run is titled with its job id (its brief is headed by the id). The 개요 now titles it with the job's goal, so 한 일 and the log show words, not a slug.
+- **The three answers stay below the map, unchanged** (한 일, 시간이 새는 곳, 정하실 일).
+  - 새는 곳 still leaves out exhausted limits and intentionally paused modes, using main's `leaksOf`.
+  - 정하실 일 additionally lists 참모장's `owner_cards` as quiet drafts, up to 3 in total, labelled 「참모장이 올린 초안, 승인함에는 아직 없음」. Drafts have no buttons.
+- **Motion.** One orchestrated moment: lit hand-offs inlay in loop order on mount. A worker bead breathes only while a worker is really running. Both are gated by `prefers-reduced-motion: no-preference`. With no activity, nothing moves.
+- **Layout by width.**
+  - Phones (<600px container): the ring becomes a spine of station, hand-off, station, ending with 다음 계획 back to the top. A small conic dial sits on top. Bots are in 2 columns with full names.
+  - 600–1019px: the ring, with the field above it.
+  - ≥1020px: the field column on the left, the ring, and a 2-column log.
+- **No trading controls.** Bot plaques only open the mode (PAPER bots say 모의). No developer strings were added.
+
+### What each element reads (all real, nothing estimated)
+| Element | Source |
+|---|---|
+| 계획 figure and line | org `plan/<today>.json`: item count, first sentence of `summary`, `engine` (when linked). Otherwise the hub's `recommend()` go-lane cards, labelled as rules |
+| 배분 | org `state.json` `budgets.jobs_started_today / max_jobs_per_day` and the queue folder counts. Otherwise usable engines and the engine picker |
+| 실행 | hub runs feed: `alive` runs, engine family Claude/GPT, `/max_concurrent` from the org |
+| 검증 dial | org `grades.jsonl`: today (KST), each job's latest verdict, pass ÷ (pass + fail); `blocked_ok`/`needs_owner` held out and shown as 대기. Otherwise the share of finished reports whose last line is DONE, with quota stops left out |
+| 검증 second line | the workers' own last lines in the window (작업 끝줄로는 N건 중 M건 완료) |
+| 학습 | lessons in today's grades + resolved alerts in `hub-history` + 배움 runs. Second line: 교훈 count in `MEMORY.md` handed to the next plan |
+| Hand-offs | 맡김 = org jobs queued today (otherwise MSG-launched runs) · 시작 = runs started in the window · 채점/보고서 = graded jobs today / finished runs · 교훈 = the 학습 inputs · 다음 계획 = go-lane cards + MEMORY 교훈 |
+| 작업 일지 | run start/end, approvals pending/decided, alerts opened/resolved (`hub-history`), 참모장 plan written, PM 배정 (`queued_at`), 채점자 verdicts with score and lesson count. Newest first, nothing from the future |
+| Field | `HubStatus.modes`: state, live non-paused 주의, one short KPI |
+
+### Shots (`shots-opsmap/brief23/{dark,light}/home-w{360,390,980,1440,1920}{,-fold}.png`, `capture.json`)
+- **Isolated preview on 127.0.0.1:9393** (`WIRE=brief23 CTL=1 scripts/qa/brief9-preview.ts`). It refuses 9320 and is stopped after the shots.
+- **Data provenance:**
+  - Runs are the real `~/jobs` scan.
+  - Alert history is the real `hub-history.json`.
+  - Org state is the real `~/msg-org`. At capture time that was 1 plan item, 1 done job, and grades fail 20 → pass 90, so today reads 1/1.
+  - Approvals are the real queue, which is empty (`~/.msg/approvals` does not exist), so 정하실 일 shows only the two 참모장 drafts.
+  - Bot states come from the frozen demo snapshot.
+- **Audit:** no horizontal scroll and no stacked overlaps at any width or theme.
+  - The one dev-string hit, 「v9pp-ex」 실패, is BRIEF22's 새는 곳 naming of a real job, which I did not change.
+
+### Checks
+- `npx vitest run --maxWorkers=3`: 389 files, 4953 tests passed.
+  - New: `opsmap.test.ts` (10 tests): 연결 안 됨 labels, no activity means nothing lit, unread vs zero, quota stops out of the grade, window, log order, paused modes out, org latest-verdict grading, held verdicts, org retitling.
+  - New: `org.test.ts` (4 tests): no state means not linked, a torn file, a full read, cleaning paths and pids.
+- `npm run typecheck`, `npm run build`, `npm run build:server` and `node scripts/contrast-check.mjs`: all pass.
+- **Load budget.** A/B on the same preview (`brief21-perf.mjs`, 4× CPU, slow network, 5 runs, median):
+  - First 개요: 1173 → 1200 ms cold and 1150 → 1151 ms warm.
+  - DCL: 813 → 820 ms.
+  - Bundle: +~5 KB gzip (HubView 24.1 → 27.8 KB, main CSS 15.6 → 16.9 KB), and one extra small request (`/api/hub/org`).
+- Nothing was deployed, merged, pushed or restarted. Port 9320 was not touched. I did not edit NEXUS files, `hub-types.ts` or `HubPage.tsx`.
+
+STATUS: DONE

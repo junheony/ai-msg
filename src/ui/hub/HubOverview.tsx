@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { LIMIT_TICK } from '../../shared/hub-game';
 import type { HubAchievement, HubGame, HubGameLimit, HubMode, HubResolved, HubStatus } from '../../shared/hub-types';
 import { ChevronRightIcon, GameIcon, ReloadIcon } from './HubIcons';
-import { kpisOf } from './modeFacts';
 import { isTechnical, plain } from './plain';
-import { STATE_LABEL, stateClass, type HubModeKey } from './modes';
+import { STATE_LABEL, type HubModeKey } from './modes';
+import { OpsMap } from './OpsMap';
+import { useOrg } from './orgApi';
+import { opsMapOf, retitleRuns } from './opsmap';
 import { relTime, spanText, untilTime } from './time';
 import {
   decisionsOf, didOf, headlineOf, LEAK_SHOWN, leaksOf, markSeen, readDecideHeld, readSeen, sinceLabel, sinceOf, standText,
@@ -95,29 +97,6 @@ function Badges({ items }: { items: HubAchievement[] }) {
   );
 }
 
-/**
- * The 자개 inlay (BRIEF20 §5): every mode as one tile set into the lacquer tray, in rail order — nacre for healthy,
- * an amber glaze for 주의, cinnabar for 장애, bare lacquer for idle. Each tile opens its mode.
- */
-function Inlay({ modes, onOpenMode }: { modes: HubMode[]; onOpenMode: (m: HubModeKey) => void }) {
-  return (
-    <nav className="ov-inlay" aria-label="모드 한눈에">
-      {modes.map((m) => {
-        const label = m.stateLabel || STATE_LABEL[m.state];
-        const k = kpisOf(m).find((x) => { const v = plain(x.value) || x.value; return v.length <= 7 && v !== label && v !== STATE_LABEL[m.state] && !/[a-z]{3,}/.test(v); });
-        const fig = k ? (plain(k.value) || k.value) : null;
-        return (
-          <button key={m.id} type="button" className={`ov-tile ${stateClass(m.state)}`} data-mode={m.id} onClick={() => onOpenMode(m.id)} aria-label={`${m.name} ${label}, 열기`}>
-            <span className="ov-tile-n">{m.name}</span>
-            <span className="ov-tile-s">{label}</span>
-            {fig && <span className="ov-tile-f" title={k ? `${plain(k.label) || k.label} ${fig}` : undefined}>{fig}{k?.unit ? <small>{k.unit}</small> : null}</span>}
-          </button>
-        );
-      })}
-    </nav>
-  );
-}
-
 const VERBS: Verb[] = ['배움', '보완', '검증'];
 const VERB_NOTE: Record<Verb, string> = { 배움: '조사하고 원인을 정리한 일', 보완: '고치거나 만든 일', 검증: '확인하고 시험한 일' };
 const DONE_SHOWN = 4;
@@ -205,8 +184,8 @@ function LeakBlock({ leaks, paused, now, act }: { leaks: Leak[]; paused: HubMode
 }
 
 /** 3. 정하실 일: at most three, each one press to 승인 or 보류; a merge, deploy or anything that runs goes through the confirm. */
-function DecideBlock({ data, now, onApprove, onHold, onUnhold, lockedLabel }: {
-  data: ReturnType<typeof decisionsOf>; now: number; lockedLabel: string;
+function DecideBlock({ data, drafts, now, onApprove, onHold, onUnhold, lockedLabel }: {
+  data: ReturnType<typeof decisionsOf>; drafts: { title: string; why: string }[]; now: number; lockedLabel: string;
   onApprove: (d: Decide) => void; onHold: (id: string) => void; onUnhold: () => void;
 }) {
   return (
@@ -235,6 +214,16 @@ function DecideBlock({ data, now, onApprove, onHold, onUnhold, lockedLabel }: {
           {data.held.length > 0 && <p className="ov-held">보류한 일 {data.held.length}건 <button type="button" className="ov-link" onClick={onUnhold}>다시 꺼내기</button></p>}
         </>
       )}
+      {drafts.length > 0 && (data?.items.length ?? 0) < 3 && (
+        <div className="ov-drafts" data-testid="ov-drafts">
+          <p className="ov-drafts-h">참모장이 올린 초안, 승인함에는 아직 없음</p>
+          <ul className="ov-decide-list">
+            {drafts.slice(0, 3 - (data?.items.length ?? 0)).map((c) => (
+              <li key={c.title} className="ov-ask draft"><p className="ov-ask-t">{c.title}</p>{c.why && <p className="ov-ask-d">{c.why}</p>}</li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }
@@ -252,7 +241,9 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   const game = status?.game ?? null;
   const ctl = useCtl();
   const st = ctl?.feed.state ?? null;
-  const runs = ctl?.feed.runs ?? null;
+  const org = useOrg();
+  const feedRuns = ctl?.feed.runs ?? null;
+  const runs = useMemo(() => retitleRuns(feedRuns, org), [feedRuns, org]);
   const [window_] = useState(() => sinceOf(readSeen(), now));
   useEffect(() => { writeSeen(markSeen(readSeen(), Date.now())); }, []);
   const [held, setHeld] = useState<DecideHeld>(readDecideHeld);
@@ -266,7 +257,9 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   const did = useMemo(() => didOf(runs, game, window_.since, now), [runs, game, window_.since, now]);
   const leaks = useMemo(() => leaksOf(modes, game, st, runs, now), [modes, game, st, runs, now]);
   const decide = useMemo(() => decisionsOf(st, held), [st, held]);
-  const recIds = useMemo(() => new Set(st ? recommend({ modes, ctl: st, runs, now }).map((r) => r.id) : []), [modes, st, runs, now]);
+  const recs = useMemo(() => (st ? recommend({ modes, ctl: st, runs, now }) : null), [modes, st, runs, now]);
+  const recIds = useMemo(() => new Set((recs ?? []).map((r) => r.id)), [recs]);
+  const map = useMemo(() => opsMapOf({ modes, game, ctl: st, runs, recs, since: window_.since, now, org }), [modes, game, st, runs, recs, window_.since, now, org]);
   const label = sinceLabel(window_.since, window_.first, now);
   const fetched = relTime(fetchedAt ? new Date(fetchedAt).toISOString() : null, now);
   const tone = leaks.some((l) => l.tone === 'bad') ? 'bad' : decide?.items.length || leaks.length ? 'warn' : 'ok';
@@ -318,11 +311,11 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
             <h1 className="ov-say">{headlineOf({ decide: decide ? decide.items.length : null, leaks })}</h1>
             <p className="ov-sub">{sub}</p>
           </header>
-          <Inlay modes={modes} onOpenMode={onOpenMode} />
+          <OpsMap map={map} modes={modes} now={now} fetched={fetched} onOpenMode={onOpenMode} />
           <div className="ov-three">
             <DidBlock did={did} label={label} runs={runs !== null} now={now} onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} />
             <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} now={now} act={leakAct} />
-            <DecideBlock data={decide} now={now} lockedLabel={st?.lockedLabel ?? ''} onApprove={(d) => { if (busy !== d.item.id) void approve(d); }} onHold={hold} onUnhold={unhold} />
+            <DecideBlock data={decide} drafts={map.ownerCards} now={now} lockedLabel={st?.lockedLabel ?? ''} onApprove={(d) => { if (busy !== d.item.id) void approve(d); }} onHold={hold} onUnhold={unhold} />
           </div>
           {fail && <p className="hub-notice" role="alert">{fail}</p>}
           <div className="ov-folds">
