@@ -161,6 +161,12 @@ interface Printer {
   /** Process confirmed running (true), confirmed absent (false), unknown (null: MacBook unreachable). */
   running: boolean | null;
   up: boolean; state: HubState; sub: string; note: string | null;
+  /**
+   * Stopped without a failure (BRIEF22 §7): 'off' = a server unit the owner switched off (inactive, Result=success,
+   * UnitFileState disabled/masked); 'clean' = a server unit that stopped with Result=success, or a reachable MacBook whose
+   * launchd holds no process. null = running, failed, stuck, or not known.
+   */
+  paused: 'off' | 'clean' | null;
 }
 
 function feeTier(v: unknown): FeeTier | null {
@@ -212,13 +218,16 @@ function buildPrinter(p: OpsProfile, row: Record<string, unknown> | null, mirror
   if (overCeiling && state === 'ok') state = 'warn';
   const watch = watchObj ? { level: str(watchObj.level, 10), why: scrub(watchObj.why, 140) } : null;
   if (watch?.level && watch.level !== 'OK' && state === 'ok') state = 'warn';
+  const cleanServer = host === 'server' && unit.active === 'inactive' && (unit.result === null || unit.result === 'success');
+  const paused: Printer['paused'] = up ? null : cleanServer && (unit.fileState === 'disabled' || unit.fileState === 'masked') ? 'off' : cleanServer || (host === 'remote' && macOk === true && running === false) ? 'clean' : null;
+  if (paused === 'off') { state = 'idle'; subParts[0] = `유닛 꺼 둠 (${unit.fileState})`; }
   const noteParts = [...reasons, overCeiling ? `비용 천장 초과 (${fmtBps(bps)} > ${fmtBps(num(ceiling?.bps))})` : null, watch?.why ? `${watch.level && watch.level !== 'OK' ? `[${watch.level}] ` : ''}${watch.why}` : null, host === 'remote' && proc?.pid ? `launchd pid ${proc.pid}` : null, !row && mirror.files ? '상태 API 없음 — 미러 파일 값' : null].filter((x): x is string => !!x);
   return {
     profile: p, name: PROFILE_KO[p], label: (row ? str(row.label, 40) : null) ?? mirror.label, host, hostLabel, daemon, heartbeat, hbAgeS, volume, cost, bps,
     cycles: mirror.day?.cycles ?? null,
     fee: row ? feeTier(row.fee_tier) : null, lifetime: mirror.lifetime, ledger: ledger ? { volume: num(ledger.volume), cost: num(ledger.cost), bps: num(ledger.bps) } : null, markets, lanes,
     cycle: cycleObj ? { status: str(cycleObj.status, 20), volume: num(cycleObj.volume), cost: num(cycleObj.cost) } : null,
-    watch, overCeiling, ceilingBps: num(ceiling?.bps), unit, proc, macOk, running, up, state, sub: subParts.join(' · '), note: noteParts.length ? noteParts.join(' · ') : null,
+    watch, overCeiling, ceilingBps: num(ceiling?.bps), unit, proc, macOk, running, up, state, sub: subParts.join(' · '), note: noteParts.length ? noteParts.join(' · ') : null, paused,
   };
 }
 
@@ -331,6 +340,11 @@ export async function collectOps(deps: HubDeps): Promise<HubMode> {
 
   const ledger = ps && isObj(ps.accounting) && isObj(ps.accounting.lifetime) ? ps.accounting.lifetime : null;
   const printers = OPS_ACCOUNTS.map((p, i) => buildPrinter(p, rowsByProfile.get(p) ?? null, mirrors[i] ?? EMPTY_MIRROR, units[i] ?? unitInfo(PRINTER_UNITS[p], null), macView, now, p === 'main' ? ledger : null));
+  // OPS 멈춤: nothing printing, nothing failed or stuck, and at least one unit switched off by the owner. The other printers
+  // are part of the same pause (a clean stop, or a MacBook the probe cannot reach); a failed unit or a live-but-silent
+  // process is never a pause.
+  const modePaused = printers.every((p) => !p.up && (p.paused !== null || (p.host === 'remote' && p.running === null))) && printers.some((p) => p.paused === 'off');
+  if (modePaused) for (const p of printers) p.state = 'idle';
   const alerts: HubAlert[] = [];
   let state: HubState = 'ok';
   const worse = (s: HubState): void => { const rank: Record<HubState, number> = { ok: 0, idle: 0, unknown: 1, warn: 2, down: 3 }; if (rank[s] > rank[state]) state = s; };
@@ -343,13 +357,17 @@ export async function collectOps(deps: HubDeps): Promise<HubMode> {
   }
   if (!o) alerts.push({ level: 'info', text: `/api/ops 응답 없음 · ${ops.source.error ?? '오류'} — 7일 비용 버킷 없음` });
   const macDown = remoteNeeded && macView.ok === false;
-  if (macDown) { alerts.push({ level: 'warn', text: `맥북 연결 끊김 · 마지막 확인 ${macView.at !== null ? fmtAgo(Math.max(0, now - macView.at)) : '없음'}`, hint: '서브2·서브3 는 하트비트·미러 파일로만 표시 (launchd 확인 불가)' }); worse('warn'); }
+  if (macDown && !modePaused) { alerts.push({ level: 'warn', text: `맥북 연결 끊김 · 마지막 확인 ${macView.at !== null ? fmtAgo(Math.max(0, now - macView.at)) : '없음'}`, hint: '서브2·서브3 는 하트비트·미러 파일로만 표시 (launchd 확인 불가)' }); worse('warn'); }
 
   // Per-printer alerts, worst first per printer.
   const decisions: { rank: number; text: string }[] = [];
   const decide = (rank: number, text: string): void => { decisions.push({ rank, text }); };
   for (const p of printers) {
     const main = p.profile === 'main';
+    if (!p.up && (modePaused || p.paused === 'off')) {
+      alerts.push({ level: 'info', text: `${p.name}(${p.hostLabel}) 멈춤 · ${p.sub}`, at: p.heartbeat });
+      continue;
+    }
     if (!p.up) {
       alerts.push({ level: main ? 'bad' : 'warn', text: `${p.name}(${p.hostLabel}) 정지 · ${p.sub}`, at: p.heartbeat, hint: p.host === 'server' ? `${PRINTER_UNITS[p.profile]} 확인` : `${LAUNCHD_LABEL(p.profile)} (launchd) 확인` });
       worse(main && p.state === 'down' ? 'down' : 'warn');
@@ -368,7 +386,7 @@ export async function collectOps(deps: HubDeps): Promise<HubMode> {
     }
     if (p.unit.restarts && p.unit.restarts > 0 && p.host === 'server') alerts.push({ level: 'info', text: `${p.name} 유닛 재시작 ${p.unit.restarts}회` });
   }
-  if (macDown) decide(3, `맥북 연결 끊김 — ssh·전원 확인 (서브2·서브3 하트비트는 ${printers.filter((p) => p.host === 'remote').map((p) => p.hbAgeS === null ? '없음' : fmtAgo(p.hbAgeS * 1000)).join('·')})`);
+  if (macDown && !modePaused) decide(3, `맥북 연결 끊김 — ssh·전원 확인 (서브2·서브3 하트비트는 ${printers.filter((p) => p.host === 'remote').map((p) => p.hbAgeS === null ? '없음' : fmtAgo(p.hbAgeS * 1000)).join('·')})`);
   // Services from /api/ops (the printer unit itself is covered above).
   const services = o && isObj(o.services) ? Object.entries(o.services).map(([k, v]) => [k, typeof v === 'string' ? v.slice(0, 30) : String(v)] as [string, string]) : [];
   for (const [k, v] of services) if (k !== 'risex-printer' && v !== 'active') alerts.push({ level: 'info', text: `${k} ${v}` });
@@ -387,13 +405,14 @@ export async function collectOps(deps: HubDeps): Promise<HubMode> {
   const tripBps = costObj ? num(costObj.trip_cost_bps) : null;
   const fillRate = costObj ? num(costObj.maker_fill_rate) : null;
 
-  const headline = `프린터 ${up.length}${up.length === printers.length ? '대' : `/${printers.length}`} 가동(서버 ${upServer} · 맥북 ${upRemote})${downNames.length ? `, ${downNames.join('·')} 정지` : ''}${vol !== null ? ` · 오늘 거래량 ${fmtUsd(vol)}` : ''}${cost !== null ? ` · 비용 ${fmtUsd(cost)}${bps !== null ? ` (${fmtBps(bps)})` : ''}` : ''}`;
-  const decision = decisions.sort((a, b) => a.rank - b.rank)[0]?.text ?? (state === 'ok' ? '조치 없음' : '주의 항목 확인');
+  const pauseWhy = (p: Printer): string => p.paused === 'off' ? `${p.name} 유닛 꺼 둠` : p.paused === 'clean' ? `${p.name} ${p.host === 'server' ? '정상 종료' : 'launchd 내림'}` : `${p.name} 맥북 확인 불가`;
+  const headline = modePaused ? `프린터 ${printers.length}대 모두 멈춤 · 실패 아님 (${printers.map(pauseWhy).join(' · ')})` : `프린터 ${up.length}${up.length === printers.length ? '대' : `/${printers.length}`} 가동(서버 ${upServer} · 맥북 ${upRemote})${downNames.length ? `, ${downNames.join('·')} 정지` : ''}${vol !== null ? ` · 오늘 거래량 ${fmtUsd(vol)}` : ''}${cost !== null ? ` · 비용 ${fmtUsd(cost)}${bps !== null ? ` (${fmtBps(bps)})` : ''}` : ''}`;
+  const decision = decisions.sort((a, b) => a.rank - b.rank)[0]?.text ?? (modePaused && state === 'ok' ? '조치 없음 — 일부러 멈춰 둔 상태, 다시 켜면 가동으로 돌아와요' : state === 'ok' ? '조치 없음' : '주의 항목 확인');
   const kpis: HubKpi[] = [
     kpi('오늘 거래량', vol === null ? '—' : fmtUsd(vol), { hint: `${printers.filter((p) => p.volume !== null).length}계정 합` }),
     kpi('오늘 비용', cost === null ? '—' : fmtUsd(cost), { status: cost === null ? 'info' : 'warn', hint: cost === null ? undefined : `PnL ${fmtSignedUsd(-cost)} · 거래량 프린터` }),
     kpi('평균 bps', bps === null ? '—' : fmtFix(bps, 2), { unit: 'bps', hint: '비용 ÷ 거래량' }),
-    kpi('가동 프린터', `${up.length}/${printers.length}`, { status: up.length === printers.length ? 'ok' : printers.some((p) => !p.up && p.profile === 'main') ? 'bad' : 'warn', hint: `서버 ${upServer} · 맥북 ${upRemote}` }),
+    kpi('가동 프린터', `${up.length}/${printers.length}`, { status: up.length === printers.length ? 'ok' : modePaused ? 'info' : printers.some((p) => !p.up && p.profile === 'main') ? 'bad' : 'warn', hint: `서버 ${upServer} · 맥북 ${upRemote}` }),
     kpi('7일 XAU 왕복 비용', tripBps === null ? '—' : fmtFix(tripBps, 2), { unit: 'bps', hint: costObj ? `${num(costObj.trip_cost_usd) !== null ? fmtUsd(num(costObj.trip_cost_usd)!) : '—'} · ${num(costObj.trips) !== null ? `${fmtInt(num(costObj.trips)!)}회` : '—'} · 메인` : '/api/ops 없음' }),
     kpi('메이커 체결률', fillRate === null ? '—' : fmtPct(fillRate <= 1 ? fillRate * 100 : fillRate), { hint: costObj && num(costObj.maker_filled) !== null ? `${fmtInt(num(costObj.maker_filled)!)}/${fmtInt(num(costObj.maker_attempted) ?? 0)} · 7일` : '7일' }),
   ];
@@ -419,7 +438,9 @@ export async function collectOps(deps: HubDeps): Promise<HubMode> {
   if (macView.ok !== null) metrics['맥북'] = macView.ok ? '연결' : '끊김';
   const lastActivity = latestIso(...printers.map((p) => p.heartbeat), o ? toIso(o.generated_at) : null);
   const live = ps ? (ps.unit_is_live === false || ps.live === false) : false;
-  return { id: 'ops', name: 'OPS · 펍덱', state, lastActivity, metrics, alerts: sortAlerts(alerts), links, sources, ...(live ? { tag: 'DRY RUN' } : {}), page: page(headline, decision, kpis, sections) };
+  const pausedAt = modePaused ? latestIso(...printers.map((p) => p.heartbeat)) : null;
+  if (modePaused && state === 'ok') state = 'idle';
+  return { id: 'ops', name: 'OPS · 펍덱', state, ...(modePaused ? { stateLabel: '멈춤', paused: { since: pausedAt, signal: printers.map(pauseWhy).join(' · ') } } : {}), lastActivity, metrics, alerts: sortAlerts(alerts), links, sources, ...(live ? { tag: 'DRY RUN' } : {}), page: page(headline, decision, kpis, sections) };
 }
 
 /** 서비스/유닛: the server units, the MacBook launchd jobs, and the dashboard's service list. */

@@ -1685,3 +1685,80 @@ How:
 - `npm run typecheck`, `npm run build`, `npm run build:server` and `node scripts/contrast-check.mjs`: all pass.
 
 STATUS: DONE
+
+## BRIEF22: 한도 at a glance; OPS 멈춤 is not 장애; real names, no placeholders
+
+### Top-bar chip and 한도 popover
+The chip and the popover now follow one rule and use the same words.
+
+- **The chip** shows the best usable seat (남음 C 98%) and then the blocked seats by reason: 소진 N, 쿨다운 N, 로그인 N. Only non-zero reasons appear. A phone shows a single 못 씀 N.
+  - The chip words use their own classes (`out-spent`, `out-cooldown`, `out-login`, `out-out`). The old bare `login` class collided with the global `.login` page style and drew a large odd pill.
+  - When two seats tie, the fresher reading wins.
+- **The popover** opens with one sentence: 8곳 중 5곳을 쓸 수 있어요. If some seats have no reading, it adds · N곳은 남은 양 모름. Such a seat is not counted as blocked, but the sentence doesn't overstate it either.
+  - Usable seats come first. Each row appears once: name, a bar, 남음 % and 리셋까지. The value is the tightest window (Claude: the weekly; GPT: its 5h).
+  - A row gets a note only when another window is spent or ≤20% (e.g. Fable 소진, 5h 15% 남음 · 2시간 후 리셋), or when the number is old (3시간 전에 읽은 값). No number appears twice.
+  - Blocked seats sit in a separate tray, 못 쓰는 곳 N, ordered 소진, then 쿨다운, then 로그인.
+    - 소진 shows a red word, a red empty track and when it comes back (1일 19시간 후).
+    - 로그인 필요 shows no bar and no number, only the amber words and a 로그인 button.
+    - The two can't be mistaken for each other.
+  - Every window and the exact KST times stay one press away, under 주간·Fable·5h 자세히 (the existing sheet).
+- **Layout:** the popover is `min(420px, 100vw − 16px)` wide, and names no longer truncate at 980.
+  - At ≤380 px the small bar is dropped, because the % next to it says the same. Without this, "Claude" truncated to "Cla…" at 360.
+  - There is no horizontal scroll and no vertically stacked text from 360 to 1920 px, in dark or light. The geometry checks are in `inspection.json`.
+- **Real data only.** `USAGE_FIXTURE=brief22` exists only in the isolated QA server (port 9381) for the shots. The app reads the live usage snapshot.
+
+### OPS 멈춤 (a mode the owner paused on purpose)
+- **Signal used: systemd, not a file list.**
+  - `systemctl --user show` now also reads `UnitFileState`.
+  - A server printer is paused (`off`) when it is `inactive` with `Result=success` (or none) and its unit file is `disabled` or `masked`.
+  - A clean stop of an enabled unit, or a MacBook printer whose reachable launchd probe shows no process, counts as stopped (`clean`). It is not a failure, but it is also not a pause on its own.
+- **OPS reads 멈춤 only when all of these hold:**
+  - every printer is down;
+  - each one is `off` or `clean` (or is remote and can't be checked);
+  - at least one unit was deliberately turned off.
+- **Live state today:**
+
+  | Printer | State |
+  |---|---|
+  | main | `disabled` / inactive / success |
+  | sub1 | clean stop |
+  | sub2 | `masked` |
+  | sub3 | `disabled`, on the MacBook |
+
+  - The 8765 status API agrees: `enabled: disabled`, `service is not running`.
+  - Because systemd gives a reliable signal, no owner-paused file was added.
+- **What a paused mode does:**
+  - State `idle`, label 멈춤, `paused: { since, signal }`.
+  - Headline: 프린터 N대 모두 멈춤 · 실패 아님 (…유닛 꺼 둠…).
+  - Decision: 조치 없음.
+  - Alerts are info only.
+  - It counts in no 장애 or 주의 total, adds nothing to the health score (`history.ts` filters out paused modes), and is not a 새는 곳 or a flap.
+  - Its old open alerts are dropped, neither carried over nor counted as 해결.
+  - The 개요 adds one quiet line: OPS는 일부러 멈춰 둔 상태라 새는 곳으로 세지 않았어요 · N시간 전부터.
+- **What still counts as a failure:**
+  - a failed unit;
+  - an enabled unit that stopped while the others run;
+  - a launchd process that runs but stays silent.
+  - One printer turned off while the rest print shows that printer as 멈춤 (info) and leaves the mode's state to the others.
+
+### Real names instead of placeholders
+- **기타 → real names.** An unknown mode now has no label (and no badge) instead of 기타. A run's mode is read from its `mode` field, or from a hub mode id that appears as a word in its name or title.
+- **이름 없는 작업 → a slug name.** An unnamed run now shows its slug as words (`sprinkler-independent-activation-20261104` becomes sprinkler independent activation).
+- **해당 항목 / 작업 하나 → the actual name in 「」**, e.g. 「v9pp-ex」 실패 or 「vf alba theater」.
+- **알림 하나 → the alert in plain words.**
+- **The quant "기타 N" red alert** now names the tiles: 붉은 타일 N — 디스크 · ….
+- **Category names left unchanged.** Legitimate category names outside the 개요 stay as they are: the token-family legend and the ShortsFactory 기타 platform.
+- **Tests:** they assert that none of 기타, 이름 없는 작업, 해당 항목, 작업 하나 or 알림 하나 appears on the 개요.
+
+### Verification
+- `npx vitest run --maxWorkers=3`: 385 files, 4919 tests passed.
+  - New: OPS 멈춤 (5 cases), the history pause, the briefing pause and real names, the 개요 paused note, and `outSummary`/`limitRows`.
+- `npm run typecheck`, `npm run build`, `npm run build:server` and `node scripts/contrast-check.mjs`: all pass.
+- **Shots:**
+  - Before: `shots-polish/brief22/before/{dark,light}/w{390,980}-{bar,chip,open,pop}.png`.
+  - After: `shots-polish/brief22/after/{dark,light}/w{360,390,980,1920}-{bar,chip,open,pop}.png`, plus `after/inspection.json`. All 8 views pass geometry.
+  - The only console errors are 404s for `/api/hub/ctl/*`, which the QA demo server doesn't serve.
+  - Owner limits: `shots-polish/brief22/owner-limits.png`.
+- QA ran only on port 9381 (Chrome DevTools on 9344). Both are stopped. Nothing was deployed, pushed or restarted.
+
+STATUS: DONE

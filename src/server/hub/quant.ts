@@ -409,7 +409,8 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   if (groups.stopped.length) redItems.push({ level: 'info', text: `정지 유닛 ${groups.stopped.length} — 라이브 1h 타일 (유닛 inactive · tel 기록 중단): ${[...new Set(groups.stopped.map((x) => x.s.id.slice(5)))].join('·')}`, hint: `페이퍼 A/B 가 ${stoppedDate ? fmtKst(stoppedDate) : '10-11'} 에 의도적으로 정지된 상태로 추정 — 장애 아님 (위 라이브 유닛 카드)` });
   if (groups.sign.length) redItems.push({ level: 'info', text: `분석 값 부호 ${groups.sign.length} — 최O용 헷지 분석 (손익·낙폭·펀딩·basis 의 음수/양수에 색)`, hint: `아카이브 분석 값 — 부호에 따라 색만 붙음, 장애 아님: ${hintOf(groups.sign)}` });
   if (groups.archive.length) redItems.push({ level: 'info', text: `7월 아카이브 판정 ${groups.archive.length} — 빗썸 RE 3계정 (메이커 회전 순익 음수 · 실자본 판정 NO-GO)`, hint: `2026-07 아카이브 판정, 라이브 아님: ${hintOf(groups.archive)}` });
-  if (groups.other.length) redItems.push({ level: 'warn', text: `기타 ${groups.other.length} — 분류되지 않은 붉은 타일`, hint: hintOf(groups.other) });
+  // named by their own tiles (BRIEF22 §8: no 기타): "붉은 타일 2 — 디스크·메모리"
+  if (groups.other.length) { const ls = [...new Set(groups.other.map((x) => x.t.label))]; redItems.push({ level: 'warn', text: `붉은 타일 ${groups.other.length} — ${ls.slice(0, 3).join('·')}${ls.length > 3 ? ` 외 ${ls.length - 3}` : ''}`, hint: hintOf(groups.other) }); }
   if (!redItems.length) redItems.push({ level: 'ok', text: snap ? '붉은 타일 없음' : 'qa_dash 응답 없음 — 타일 확인 불가' });
 
   /* ── freshness ── */

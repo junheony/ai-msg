@@ -322,6 +322,72 @@ describe('OPS collector', () => {
     expect(m.state).toBe('ok');
   });
 
+  describe('OPS 멈춤 (BRIEF22 §7): stopped on purpose is not 장애', () => {
+    // the live shape on 11-06: every daemon stalled for a day, main unit switched off, sub1 stopped cleanly, MacBook up with no launchd process
+    const quiet = (): Fx => {
+      const status = JSON.parse(JSON.stringify(STATUS)) as typeof STATUS;
+      for (const r of status.accounts.rows as Record<string, unknown>[]) { r.daemon = 'stalled'; r.updated = sec(-80_000); }
+      const files = Object.fromEntries(Object.entries(FILES).map(([k, v]) => [k, k.endsWith('risex_printer_multi.json') ? multiJson(sec(-80_000)) : v]));
+      const off = { ...UNIT_DEAD, UnitFileState: 'disabled' };
+      return {
+        status, files, ssh: ['PID main none', 'PID sub1 none', 'PID sub2 none', 'PID sub3 none', 'UPTIME  1:47  up 3 days'].join('\n'),
+        units: { 'risex-printer.service': off, 'risex-printer@sub1.service': { ...UNIT_DEAD, UnitFileState: 'enabled' }, 'risex-printer@sub2.service': { ...UNIT_DEAD, LoadState: 'masked', UnitFileState: 'masked' }, 'risex-printer@sub3.service': off },
+      };
+    };
+
+    it('the owner switched the main unit off and nothing failed: 멈춤, no warn/bad alert, no decision, the signal said', async () => {
+      const m = await collectOps(deps(quiet()).deps);
+      expect(m.state).toBe('idle');
+      expect(m.stateLabel).toBe('멈춤');
+      expect(m.paused?.signal).toBe('메인 유닛 꺼 둠 · 서브1 정상 종료 · 서브2 launchd 내림 · 서브3 launchd 내림');
+      expect(m.paused?.since).toBe(new Date(sec(-80_000) * 1000).toISOString());
+      expect(m.alerts.filter((a) => a.level !== 'info')).toEqual([]);
+      expect(m.alerts.find((a) => /메인/.test(a.text))?.text).toBe('메인(서버) 멈춤 · 유닛 꺼 둠 (disabled) · 하트비트 22시간 13분 전');
+      expect(m.page!.headline).toMatch(/^프린터 4대 모두 멈춤 · 실패 아님/);
+      expect(m.page!.decision).toMatch(/^조치 없음/);
+      expect(cards(m.page!.sections).map((c) => c.state)).toEqual(['idle', 'idle', 'idle', 'idle']);
+      expect(m.page!.kpis[3]).toMatchObject({ label: '가동 프린터', value: '0/4', status: 'info' });
+    });
+
+    it('a failed unit is never a pause', async () => {
+      const fx = quiet();
+      fx.units!['risex-printer@sub1.service'] = { ...UNIT_DEAD, ActiveState: 'failed', SubState: 'failed', Result: 'exit-code', UnitFileState: 'enabled' };
+      const m = await collectOps(deps(fx).deps);
+      expect(m.paused).toBeUndefined();
+      expect(m.state).toBe('warn');
+      expect(m.alerts.some((a) => a.level === 'warn' && /서브1\(서버\) 정지/.test(a.text))).toBe(true);
+    });
+
+    it('a launchd process that is there but silent is stuck, not paused', async () => {
+      const fx = quiet();
+      fx.ssh = ['PID main none', 'PID sub1 none', 'PID sub2 72748', 'ETIME sub2 01-05:24:51 x', 'PID sub3 none', 'UPTIME  1:47  up 3 days'].join('\n');
+      const m = await collectOps(deps(fx).deps);
+      expect(m.paused).toBeUndefined();
+      expect(m.state).not.toBe('idle');
+    });
+
+    it('a clean stop alone (unit still enabled) is not the owner switching it off', async () => {
+      const fx = quiet();
+      fx.units!['risex-printer.service'] = { ...UNIT_DEAD, UnitFileState: 'enabled' };
+      fx.units!['risex-printer@sub3.service'] = { ...UNIT_DEAD, UnitFileState: 'enabled' };
+      const m = await collectOps(deps(fx).deps);
+      expect(m.paused).toBeUndefined();
+      expect(m.state).toBe('down');
+    });
+
+    it('one printer switched off while the rest print: that one is 멈춤 (info), the mode stays healthy', async () => {
+      const status = JSON.parse(JSON.stringify(STATUS)) as typeof STATUS;
+      Object.assign(status.accounts.rows[1]!, { daemon: 'stalled', updated: sec(-80_000) });
+      const files = { ...FILES, 'StandX_volume/profiles/sub1/reports/risex_printer_multi.json': multiJson(sec(-80_000)) };
+      const { deps: d } = deps({ status, files, units: { ...UNITS, 'risex-printer@sub1.service': { ...UNIT_DEAD, UnitFileState: 'disabled' } } });
+      const m = await collectOps(d);
+      expect(m.paused).toBeUndefined();
+      expect(m.alerts.find((a) => /서브1\(서버\)/.test(a.text))).toMatchObject({ level: 'info' });
+      expect(m.alerts.filter((a) => a.level === 'bad')).toEqual([]);
+      expect(cards(m.page!.sections)[1]!.state).toBe('idle');
+    });
+  });
+
   it('a dry-run fleet is tagged', async () => {
     const m = await collectOps(deps({ status: { ...STATUS, unit_is_live: false } }).deps);
     expect(m.tag).toBe('DRY RUN');

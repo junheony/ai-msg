@@ -13,7 +13,7 @@ import { testRegistry } from '../../src/shared/accounts.testkit';
 import { accountInfos, type ServerMessage } from '../../src/shared/protocol';
 import type { ProjectEntry, SessionEntry, TranscriptMessage } from '../../src/shared/session-types';
 import { hermesFixtureId, hermesFixtureMessages, terminalFixtureSessions } from './terminal-fixtures';
-import { usageFixture, usageFixtureClock } from './usage-fixture';
+import { usageFixture, usageFixture22, usageFixtureClock } from './usage-fixture';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const uiDir = path.resolve(process.env.DIST ?? path.join(repo, 'dist/ui'));
@@ -21,7 +21,8 @@ const stateFile = process.argv[2] ?? '/tmp/msg-terminal-qa-state.json';
 const serverUrl = 'http://127.0.0.1:9381';
 const root = '/home/max/.claude/projects';
 const synthetic = process.env.FIXTURE === 'hermes';
-const syntheticUsage = process.env.USAGE_FIXTURE === 'brief7c';
+const syntheticUsage = process.env.USAGE_FIXTURE === 'brief7c' || process.env.USAGE_FIXTURE === 'brief22';
+const usageFixtureName = process.env.USAGE_FIXTURE === 'brief22' ? 'brief22-synthetic' : 'brief7c-synthetic';
 if (process.env.USAGE_FIXTURE && !syntheticUsage) throw new Error('Unknown usage QA fixture');
 if (syntheticUsage && !synthetic) throw new Error('Usage QA requires the synthetic Hermes transcript');
 if (process.env.FIXTURE && !synthetic) throw new Error('Unknown terminal QA fixture');
@@ -72,7 +73,7 @@ const messages = synthetic ? hermesFixtureMessages : displayMessages(await readT
 histories.set(selectedId, messages);
 if (synthetic) for (const entry of entries.values()) histories.set(entry.sessionId, messages);
 const pins = projects.flatMap((p) => p.sessions.slice(0, 2)).map((s) => s.sessionId);
-const usageSnapshot = () => syntheticUsage ? usageFixture : usage.snapshot();
+const usageSnapshot = () => syntheticUsage ? (usageFixtureName === 'brief22-synthetic' ? usageFixture22 : usageFixture) : usage.snapshot();
 const bootstrap = { usage: usageSnapshot(), projects, pins, desktop: [], sessionIcons: {} };
 const json = (res: http.ServerResponse, code: number, data: unknown) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(data)); };
 const server = http.createServer(async (req, res) => {
@@ -124,6 +125,6 @@ process.once('SIGTERM', () => void close()); process.once('SIGINT', () => void c
 try {
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(9381, '127.0.0.1', resolve); });
   const counts = { messages: messages.length, user: messages.filter((m) => m.kind === 'user').length, assistant: messages.filter((m) => m.kind === 'assistant').length, toolCalls: messages.reduce((n, m) => n + (m.kind === 'assistant' ? m.toolCalls.length : 0), 0), sessions: entries.size };
-  await fs.writeFile(stateFile, JSON.stringify({ server: serverUrl, tokenFile, uiDir, pid: process.pid, selectedId, fixture: synthetic ? 'hermes-synthetic' : 'claude-real-redacted', sourceFile: synthetic ? 'scripts/qa/terminal-fixtures.ts' : selected.file, ...(syntheticUsage ? { usageFixture: 'brief7c-synthetic', usageClock: usageFixtureClock } : {}), counts }, null, 2) + '\n', { mode: 0o600, flag: 'wx' }); ownsState = true;
+  await fs.writeFile(stateFile, JSON.stringify({ server: serverUrl, tokenFile, uiDir, pid: process.pid, selectedId, fixture: synthetic ? 'hermes-synthetic' : 'claude-real-redacted', sourceFile: synthetic ? 'scripts/qa/terminal-fixtures.ts' : selected.file, ...(syntheticUsage ? { usageFixture: usageFixtureName, usageClock: usageFixtureClock } : {}), counts }, null, 2) + '\n', { mode: 0o600, flag: 'wx' }); ownsState = true;
   console.log(JSON.stringify({ ready: true, stateFile, counts }));
 } catch (e) { await close(); throw e; }

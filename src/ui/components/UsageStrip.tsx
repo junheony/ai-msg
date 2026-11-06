@@ -3,7 +3,7 @@ import type { GrokStatus } from '../../shared/protocol';
 import type { Seat } from '../../shared/accounts';
 import type { UsageSnapshot } from '../../shared/usage-types';
 import { useAccounts } from '../accounts';
-import { buildSeats, resetLabel, resetStamp, SeatIdentity, useUsageRefresh, chipCountdown, chipState, pickMain, PopRow, RESET_PASSED_NOTE, RESET_PASSED_SAID, seatStale, spokenCountdown, staleNote, useClock, windowPassed, type ChipKind, type RouteNext, type SeatData } from './usageSeats';
+import { buildSeats, levelClass, resetLabel, resetStamp, SeatIdentity, shortCountdown, shownPct, useUsageRefresh, chipCountdown, chipState, pickMain, RESET_PASSED_NOTE, RESET_PASSED_SAID, spokenCountdown, staleNote, useClock, windowPassed, type ChipKind, type RouteNext, type SeatData } from './usageSeats';
 import { ClockIcon, RefreshIcon } from './icons';
 
 /**
@@ -123,11 +123,12 @@ const percentValue = (v: string) => /^\d+%$/.test(v);
 /**
  * The seat the collapsed chip names: the one with the MOST left (of its own tightest window), so the chip says where
  * a turn can still go. A seat with a remaining % beats one with no number (가능 / ? / 로그인 필요); the larger % wins,
- * the earlier seat on a tie. With no number anywhere, the first seat that is not blocked, else the first.
+ * then a fresh reading over an old one, then the earlier seat. With no number anywhere, the first seat that is not blocked, else the first.
  */
 export function bestSeg(segs: StripSeg[]): StripSeg {
   const numbered = segs.filter((s) => s.bar !== null && !s.blocked);
-  if (numbered.length > 0) return numbered.reduce((best, s) => (s.bar! > best.bar! ? s : best));
+  // On a tie a fresh reading beats an old one: an old % is only an upper bound of what is left now.
+  if (numbered.length > 0) return numbered.reduce((best, s) => (s.bar! > best.bar! || (s.bar === best.bar && best.stale && !s.stale) ? s : best));
   return segs.find((s) => !s.blocked) ?? segs[0]!;
 }
 
@@ -136,9 +137,106 @@ export function outSegs(segs: StripSeg[], best: StripSeg): StripSeg[] {
   return segs.filter((s) => s.blocked && s.seat !== best.seat);
 }
 
-/** A red pill's word: 소진 (0 % left), 쿨다운, 로그인 (the CLI is logged out). */
-function outWord(s: StripSeg): string {
-  return s.kind === 'cooldown' ? '쿨다운' : s.bar === 0 ? '소진' : '로그인';
+/**
+ * What the chip says about the seats nothing can run on, in the popover's own words: "소진 1", "쿨다운 1", "로그인 2"
+ * (only the non-zero ones, in that order); on a phone one count, "못 씀 3" (the tray's heading is 못 쓰는 곳).
+ */
+export function outSummary(out: StripSeg[], login: (s: StripSeg) => boolean, phone: boolean): { key: string; text: string }[] {
+  if (out.length === 0) return [];
+  if (phone) return [{ key: 'out', text: `못 씀 ${out.length}` }];
+  const n = { spent: 0, cooldown: 0, login: 0 };
+  for (const s of out) n[login(s) ? 'login' : s.kind === 'cooldown' ? 'cooldown' : 'spent']++;
+  return ([['spent', '소진'], ['cooldown', '쿨다운'], ['login', '로그인']] as const).filter(([k]) => n[k] > 0).map(([k, w]) => ({ key: k, text: `${w} ${n[k]}` }));
+}
+
+/** One seat of the popover, said once: its state, what is left, when it resets, and the few notes worth a line. */
+export type LimitRow = {
+  s: StripSeg; d: SeatData;
+  state: 'use' | 'spent' | 'cooldown' | 'login';
+  /** "98%", "소진", "쿨다운", "리셋됨", "가능", "모름"; '' for 로그인 필요 (the row says it with its button). */
+  value: string;
+  /** Time to the reset that matters ("4일", "1일 20시간", "47분"); '' when none is known. */
+  reset: string;
+  /** The exact KST time, for the title. */
+  stamp: string;
+  /** Lines under the row, only when they change what can run: another window spent or low ("Fable 소진"), old numbers. */
+  notes: { text: string; tone: 'warn' | 'muted'; clock?: boolean }[];
+};
+
+/** "4일", "1일 20시간", "47분"; '' without a future reset. The popover's one reset wording, under its 리셋까지 column. */
+function untilText(at: string | null | undefined, now: number): string {
+  const t = at ? shortCountdown(at, now) : '';
+  return t === '리셋됨' ? '' : t;
+}
+
+/**
+ * The popover's rows: every seat once, split into the ones a turn can go to now and the ones it cannot (spent, a
+ * cooldown, logged out). The main window's % is shown once; another window gets a note only when it blocks or nearly
+ * blocks something (spent or ≤20% left), with its own reset when that differs. The rest stays in 자세히 (the sheet).
+ */
+export function limitRows({ segs, seats, now, login }: { segs: StripSeg[]; seats: SeatData[]; now: number; login: (d: SeatData) => boolean }): { usable: LimitRow[]; blocked: LimitRow[] } {
+  const rows = segs.map((s): LimitRow => {
+    const d = seats.find((x) => x.seat === s.seat)!;
+    const main = pickMain(d.rows.filter((r) => !(s.stale && windowPassed(r.w, now))));
+    const at = d.status === 'cooldown' ? d.until : main?.row.w?.resetsAt;
+    const state = login(d) ? 'login' : s.kind === 'cooldown' ? 'cooldown' : s.kind === 'spent' ? 'spent' : 'use';
+    const value = state === 'login' ? '' : s.value === '?' ? '모름' : s.value;
+    const reset = state === 'login' || s.icon === 'refresh' ? '' : untilText(at, now);
+    const notes: LimitRow['notes'] = [];
+    if (state === 'use') {
+      for (const r of d.rows) {
+        if (r === main?.row || !r.w || (s.stale && windowPassed(r.w, now))) continue;
+        const rem = shownPct(r.w);
+        if (rem === null || levelClass(r.w) === 'ok') continue;
+        const own = untilText(r.w.resetsAt, now);
+        const when = own && own !== reset ? ` · ${own} 후 리셋` : '';
+        notes.push({ text: rem === 0 ? `${r.name} 소진${when}` : `${r.name} ${rem}% 남음${when}`, tone: 'warn' });
+      }
+      if (s.icon === 'clock') notes.push({ text: s.reset && s.reset !== '오래됨' ? `${s.reset}에 읽은 값` : '오래된 값', tone: 'muted', clock: true });
+    }
+    return { s, d, state, value, reset, stamp: at ? resetStamp(at) : '', notes };
+  });
+  const order = { spent: 0, cooldown: 1, login: 2, use: 3 } as const;
+  return {
+    usable: rows.filter((r) => r.state === 'use'),
+    blocked: rows.filter((r) => r.state !== 'use').sort((a, b) => order[a.state] - order[b.state]),
+  };
+}
+
+/** One popover row: identity · bar · value · 리셋까지, on the shared column grid; a 로그인 button in place of the numbers. */
+function LimitRowView({ r, onLogin }: { r: LimitRow; onLogin?: () => void }) {
+  const { s, d } = r;
+  const title = [r.stamp && (r.state === 'cooldown' ? `${r.stamp} 이후 다시 쓸 수 있음` : `${r.stamp} 리셋`), d.engine === 'gpt' ? 'Hermes와 한도 공유' : '', s.note, d.hint && r.state === 'login' ? d.hint : ''].filter(Boolean).join('\n');
+  return (
+    <div className={`usage-pop-seat lim-${r.state}${s.current ? ' current' : ''}`} data-testid={`pop-${s.seat}`} {...(title ? { title } : {})}>
+      <span className={`usage-seg ${s.kind}${s.stale && s.kind !== 'stale' ? ' stale' : ''}`} data-testid={`seg-${s.seat}`} {...(s.current ? { 'data-current': '' } : {})}>
+        <span className="usage-pop-who">
+          {s.next && <span className="usage-seg-next" data-testid={`next-${s.seat}`}>→</span>}
+          <SeatIdentity d={d} label={s.label} />
+        </span>
+        {r.state === 'login' ? (
+          <span className="usage-pop-login">
+            <span className="usage-seg-num">로그인 필요</span>
+            {onLogin && <span data-testid={`reauth-${s.seat}`}><button type="button" className="text-btn usage-reauth-btn" onClick={onLogin}>로그인</button></span>}
+          </span>
+        ) : (
+          <>
+            <span className="usage-seg-bar" aria-hidden="true"><i style={{ width: `${s.bar ?? 0}%` }} /></span>
+            <span className="usage-seg-num">
+              {s.icon === 'refresh' && <RefreshIcon className="usage-seg-icon" />}
+              {r.value}
+            </span>
+            <span className="usage-pop-reset">{r.reset}</span>
+          </>
+        )}
+      </span>
+      {r.notes.length > 0 && (
+        <span className="usage-pop-notes">
+          {r.notes.map((n) => <span key={n.text} className={`usage-pop-note ${n.tone}`}>{n.clock && <ClockIcon className="usage-seg-icon" />}{n.text}</span>)}
+        </span>
+      )}
+    </div>
+  );
 }
 
 /** Shared provider identity, single remaining-capacity bar, and a calm exhausted/login state. */
@@ -210,6 +308,8 @@ export function UsageStrip({ usage, current, next = null, grok = null, phone = f
   const aria = `계정별 남은 사용량: ${segs.map((s) => `${s.current ? '지금 ' : ''}${s.spoken}`).join('; ')}${nextSays}`;
   const title = [STRIP_TITLE, ...segs.map((s) => s.note), next ? `다음 턴: ${label(next.account)}${next.asOpus ? ' · Opus' : ''} — ${next.reason}` : ''].filter(Boolean).join('\n');
   const showLeft = percentValue(sum.value);
+  const loginSeg = (x: StripSeg) => needsLogin(seats.find((d) => d.seat === x.seat)!);
+  const outSays = outSummary(out, loginSeg, phone);
   return (
     <div ref={wrapRef} className="usage-strip-wrap" data-summary="">
       <button
@@ -234,34 +334,33 @@ export function UsageStrip({ usage, current, next = null, grok = null, phone = f
             {sum.value}
           </span>
         </span>
-        {out.length > 0 && (
+        {outSays.length > 0 && (
           <span className="usage-out" data-testid="usage-out" aria-hidden="true">
-            {out.map((s) => <span key={s.seat} className={`usage-out-pill ${s.kind}`} data-testid={`out-${s.seat}`}>{s.label}{!phone && <small>{outWord(s)}</small>}</span>)}
+            {outSays.map((o) => <span key={o.key} className={`usage-out-word out-${o.key}`} data-testid={`out-${o.key}`}>{o.text}</span>)}
           </span>
         )}
-        {out.length > 0 && <span className="usage-out-count" aria-hidden="true">확인 {out.length}</span>}
         <span className="usage-strip-caret" aria-hidden="true">{pop ? '▴' : '▾'}</span>
       </button>
-      {pop && (
-        <div id="usage-strip-pop" className="usage-strip-pop" role="group" aria-label="계정별 남은 사용량" data-testid="usage-strip-pop">
-          {segs.map((s) => {
-            const d = seats.find((x) => x.seat === s.seat)!;
-            const old = seatStale(d, snapshotStale) && d.status !== 'cooldown';
-            return (
-              <div key={s.seat} className={`usage-pop-seat${s.current ? ' current' : ''}`} data-testid={`pop-${s.seat}`}>
-                <UsageSeatSummary s={s} d={d} now={now} login={needsLogin(d)} {...(onReauth ? { onLogin: () => { setPop(false); onReauth(s.seat); } } : {})} />
-                {d.engine === 'gpt' && <span className="usage-shared-note">Hermes와 한도 공유</span>}
-                {!needsLogin(d) && d.rows.length > 0 && (
-                  <div className="usage-pop-rows">
-                    {d.rows.map((r) => <PopRow compact key={r.key} id={`pop-${s.seat}-${r.key}`} seat={s.seat} name={r.name} k={r.key} w={r.w} now={now} empty={r.empty} stale={old} polled={d.polled} />)}
-                  </div>
-                )}
+      {pop && (() => {
+        const { usable, blocked } = limitRows({ segs, seats, now, login: needsLogin });
+        const login = (seat: Seat) => (onReauth ? { onLogin: () => { setPop(false); onReauth(seat); } } : {});
+        return (
+          <div id="usage-strip-pop" className="usage-strip-pop" role="group" aria-label="계정별 남은 사용량" data-testid="usage-strip-pop">
+            <div className="usage-pop-head">
+              <p className="usage-pop-say" data-testid="usage-pop-say">{usable.length === 0 ? '지금 쓸 수 있는 곳이 없어요' : usable.length === segs.length ? `${segs.length}곳 모두 쓸 수 있어요` : `${segs.length}곳 중 ${usable.length}곳을 쓸 수 있어요`}{usable.some((r) => r.value === '모름') ? ` · ${usable.filter((r) => r.value === '모름').length}곳은 남은 양 모름` : ''}</p>
+              {usable.length > 0 && <span className="usage-pop-cols" aria-hidden="true"><span>남음</span><span>리셋까지</span></span>}
+            </div>
+            {usable.length > 0 && <div className="usage-pop-list">{usable.map((r) => <LimitRowView key={r.s.seat} r={r} />)}</div>}
+            {blocked.length > 0 && (
+              <div className="usage-pop-out" data-testid="usage-pop-out">
+                <p className="usage-pop-out-head">못 쓰는 곳 {blocked.length}</p>
+                {blocked.map((r) => <LimitRowView key={r.s.seat} r={r} {...login(r.s.seat)} />)}
               </div>
-            );
-          })}
-          <button type="button" className="text-btn usage-strip-more" onClick={onToggle}>자세히</button>
-        </div>
-      )}
+            )}
+            <button type="button" className="text-btn usage-strip-more" onClick={onToggle}>주간·Fable·5h 자세히</button>
+          </div>
+        );
+      })()}
     </div>
   );
 }

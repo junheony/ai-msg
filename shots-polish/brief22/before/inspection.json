@@ -1,0 +1,226 @@
+{
+  "tag": "before",
+  "fixture": "brief22-synthetic",
+  "clock": "2026-11-01T17:00:00.000Z",
+  "provenance": "Synthetic visual comparison only; does not prove live quota or refresh.",
+  "views": {
+    "dark-w390": {
+      "x": 8,
+      "y": 58,
+      "width": 374,
+      "height": 607.671875,
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "chip": {
+        "x": 197.90625,
+        "width": 138.09375,
+        "right": 336
+      },
+      "documentOverflow": false,
+      "panelInside": true,
+      "panelHorizontalOverflow": false,
+      "panelScrolls": true,
+      "stacked": [],
+      "text": "Claude\nA\n98%\n3시간 전\n주간\n98%\n4일 후 리셋\nFable\n98%\n4일 후 리셋\nClaude\nB\n24%\n주간\n24%\n1일 20시간 후 리셋\nFable\n소진 · 1일 20시간 후 리셋\nClaude\nC\n98%\n주간\n98%\n6일 후 리셋\nFable\n97%\n6일 후 리셋\nGPT\nCodex\n55%\nHermes와 한도 공유\n주간\n55%\n2일 후 리셋\n5h\n—\nGemini\n로그인 필요\n로그인\nGemini 2\n로그인 필요\n로그인\nGrok\n소진\n· 1일 19시간 후 리셋\n주간\n소진 · 1일 19시간 후 리셋\nGrok 2\n29%\n주간\n29%\n3일 후 리셋\n자세히",
+      "rows": [
+        "a",
+        "b",
+        "c",
+        "gpt",
+        "g1",
+        "g2",
+        "x1",
+        "x2"
+      ],
+      "loginButtons": 2,
+      "passed": true
+    },
+    "dark-w980": {
+      "x": 590,
+      "y": 50,
+      "width": 340,
+      "height": 576,
+      "viewport": {
+        "width": 980,
+        "height": 800
+      },
+      "chip": {
+        "x": 716.1875,
+        "width": 213.8125,
+        "right": 930
+      },
+      "documentOverflow": false,
+      "panelInside": true,
+      "panelHorizontalOverflow": false,
+      "panelScrolls": true,
+      "stacked": [],
+      "text": "Claude\nA\n98%\n3시간 전\n주간\n98%\n4일 후 리셋\nFable\n98%\n4일 후 리셋\nClaude\nB\n24%\n주간\n24%\n1일 20시간 후 리셋\nFable\n소진 · 1일 20시간 후 리셋\nClaude\nC\n98%\n주간\n98%\n6일 후 리셋\nFable\n97%\n6일 후 리셋\nGPT\nCodex\n55%\nHermes와 한도 공유\n주간\n55%\n2일 후 리셋\n5h\n—\nGemini\n로그인 필요\n로그인\nGemini 2\n로그인 필요\n로그인\nGrok\n소진\n· 1일 19시간 후 리셋\n주간\n소진 · 1일 19시간 후 리셋\nGrok 2\n29%\n주간\n29%\n3일 후 리셋\n자세히",
+      "rows": [
+        "a",
+        "b",
+        "c",
+        "gpt",
+        "g1",
+        "g2",
+        "x1",
+        "x2"
+      ],
+      "loginButtons": 2,
+      "passed": true
+    },
+    "light-w390": {
+      "x": 8,
+      "y": 58,
+      "width": 374,
+      "height": 607.671875,
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "chip": {
+        "x": 197.90625,
+        "width": 138.09375,
+        "right": 336
+      },
+      "documentOverflow": false,
+      "panelInside": true,
+      "panelHorizontalOverflow": false,
+      "panelScrolls": true,
+      "stacked": [],
+      "text": "Claude\nA\n98%\n3시간 전\n주간\n98%\n4일 후 리셋\nFable\n98%\n4일 후 리셋\nClaude\nB\n24%\n주간\n24%\n1일 20시간 후 리셋\nFable\n소진 · 1일 20시간 후 리셋\nClaude\nC\n98%\n주간\n98%\n6일 후 리셋\nFable\n97%\n6일 후 리셋\nGPT\nCodex\n55%\nHermes와 한도 공유\n주간\n55%\n2일 후 리셋\n5h\n—\nGemini\n로그인 필요\n로그인\nGemini 2\n로그인 필요\n로그인\nGrok\n소진\n· 1일 19시간 후 리셋\n주간\n소진 · 1일 19시간 후 리셋\nGrok 2\n29%\n주간\n29%\n3일 후 리셋\n자세히",
+      "rows": [
+        "a",
+        "b",
+        "c",
+        "gpt",
+        "g1",
+        "g2",
+        "x1",
+        "x2"
+      ],
+      "loginButtons": 2,
+      "passed": true
+    },
+    "light-w980": {
+      "x": 590,
+      "y": 50,
+      "width": 340,
+      "height": 576,
+      "viewport": {
+        "width": 980,
+        "height": 800
+      },
+      "chip": {
+        "x": 716.1875,
+        "width": 213.8125,
+        "right": 930
+      },
+      "documentOverflow": false,
+      "panelInside": true,
+      "panelHorizontalOverflow": false,
+      "panelScrolls": true,
+      "stacked": [],
+      "text": "Claude\nA\n98%\n3시간 전\n주간\n98%\n4일 후 리셋\nFable\n98%\n4일 후 리셋\nClaude\nB\n24%\n주간\n24%\n1일 20시간 후 리셋\nFable\n소진 · 1일 20시간 후 리셋\nClaude\nC\n98%\n주간\n98%\n6일 후 리셋\nFable\n97%\n6일 후 리셋\nGPT\nCodex\n55%\nHermes와 한도 공유\n주간\n55%\n2일 후 리셋\n5h\n—\nGemini\n로그인 필요\n로그인\nGemini 2\n로그인 필요\n로그인\nGrok\n소진\n· 1일 19시간 후 리셋\n주간\n소진 · 1일 19시간 후 리셋\nGrok 2\n29%\n주간\n29%\n3일 후 리셋\n자세히",
+      "rows": [
+        "a",
+        "b",
+        "c",
+        "gpt",
+        "g1",
+        "g2",
+        "x1",
+        "x2"
+      ],
+      "loginButtons": 2,
+      "passed": true
+    }
+  },
+  "errors": [
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "brief22-check"
+    }
+  ],
+  "passed": false
+}

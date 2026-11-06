@@ -339,7 +339,7 @@ async function readLoopbackJson(url: string, signal: AbortSignal, tag: string): 
 
 /* ───────── systemd (read-only) ───────── */
 
-export const SYSTEMD_PROPS = ['Id', 'LoadState', 'ActiveState', 'SubState', 'Result', 'NRestarts', 'ActiveEnterTimestamp', 'InactiveEnterTimestamp', 'ExecMainStartTimestamp', 'ExecMainExitTimestamp', 'NextElapseUSecRealtime', 'LastTriggerUSec', 'TimersCalendar', 'Description'] as const;
+export const SYSTEMD_PROPS = ['Id', 'LoadState', 'ActiveState', 'SubState', 'Result', 'NRestarts', 'ActiveEnterTimestamp', 'InactiveEnterTimestamp', 'ExecMainStartTimestamp', 'ExecMainExitTimestamp', 'NextElapseUSecRealtime', 'LastTriggerUSec', 'TimersCalendar', 'Description', 'UnitFileState'] as const;
 
 export interface UnitInfo {
   unit: string;
@@ -352,10 +352,12 @@ export interface UnitInfo {
   exitedAt: string | null;
   nextRun: string | null;
   lastRun: string | null;
+  /** `systemctl show` UnitFileState (enabled, disabled, masked, static, …); null when systemd did not say. */
+  fileState: string | null;
 }
 
 export function unitInfo(unit: string, p: Record<string, string> | null): UnitInfo {
-  if (!p || p.LoadState === 'not-found' || (!p.ActiveState && !p.LoadState)) return { unit, active: 'missing', sub: '', result: null, restarts: null, since: null, exitedAt: null, nextRun: null, lastRun: null };
+  if (!p || p.LoadState === 'not-found' || (!p.ActiveState && !p.LoadState)) return { unit, active: 'missing', sub: '', result: null, restarts: null, since: null, exitedAt: null, nextRun: null, lastRun: null, fileState: null };
   const a = p.ActiveState;
   const active: UnitInfo['active'] = a === 'active' || a === 'activating' || a === 'failed' ? a : a === 'reloading' ? 'active' : 'inactive';
   let nextRun = parseSystemdTime(p.NextElapseUSecRealtime);
@@ -365,6 +367,7 @@ export function unitInfo(unit: string, p: Record<string, string> | null): UnitIn
     unit, active, sub: p.SubState ?? '', result: p.Result ?? null, restarts,
     since: parseSystemdTime(p.ActiveEnterTimestamp) ?? parseSystemdTime(p.InactiveEnterTimestamp),
     exitedAt: parseSystemdTime(p.ExecMainExitTimestamp), nextRun, lastRun: parseSystemdTime(p.LastTriggerUSec) ?? parseSystemdTime(p.ExecMainStartTimestamp),
+    fileState: p.UnitFileState || (p.LoadState === 'masked' ? 'masked' : null),
   };
 }
 

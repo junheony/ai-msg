@@ -127,7 +127,7 @@ function DidBlock({ did, label, runs, now, onReport }: { did: Did; label: string
   const row = (d: Did['done'][number]) => (
     <li key={d.key} className="ov-did-row" data-verb={d.verb}>
       <span className="ov-verb">{d.verb}</span>
-      <span className="t"><b className="hub-who">{d.who}</b><span className="what">{d.text}{d.partial && <span className="hint"> 일부만 끝남</span>}</span></span>
+      <span className="t">{d.who && <b className="hub-who">{d.who}</b>}<span className="what">{d.text}{d.partial && <span className="hint"> 일부만 끝남</span>}</span></span>
       <button type="button" className="ov-link" onClick={() => onReport(d.runId)} aria-label={`${d.text} 보고서 보기`}>{relTime(d.at, now)}</button>
     </li>
   );
@@ -149,7 +149,7 @@ function DidBlock({ did, label, runs, now, onReport }: { did: Did; label: string
             <details className="ov-more"><summary>나머지 {did.done.length - DONE_SHOWN}건</summary><ul className="ov-did-list">{did.done.slice(DONE_SHOWN).map(row)}</ul></details>
           )}
           {did.working.length > 0 && (
-            <p className="ov-working"><span className="ov-pulse" aria-hidden="true" />지금 하는 중 {did.working.length}건: {did.working.slice(0, 2).map((w) => `${w.who} ${w.text}`).join(', ')}{did.working.length > 2 ? ` 외 ${did.working.length - 2}건` : ''}</p>
+            <p className="ov-working"><span className="ov-pulse" aria-hidden="true" />지금 하는 중 {did.working.length}건: {did.working.slice(0, 2).map((w) => (w.who ? `${w.who} ${w.text}` : w.text)).join(', ')}{did.working.length > 2 ? ` 외 ${did.working.length - 2}건` : ''}</p>
           )}
         </>
       )}
@@ -162,8 +162,15 @@ function DidBlock({ did, label, runs, now, onReport }: { did: Did; label: string
   );
 }
 
+/** The topic particle after a name: 은 after a final consonant, 는 after a vowel; 은(는) when the last letter is not Hangul. */
+function topic(name: string): string {
+  const c = name.trim().charCodeAt(name.trim().length - 1);
+  if (c >= 0xac00 && c <= 0xd7a3) return `${name}${(c - 0xac00) % 28 ? '은' : '는'}`;
+  return `${name}은(는)`;
+}
+
 /** 2. 시간이 새는 곳: worst first, then the longest standing; a way in on each row. */
-function LeakBlock({ leaks, now, act }: { leaks: Leak[]; now: number; act: (l: Leak) => { label: string; run?: () => void } }) {
+function LeakBlock({ leaks, paused, now, act }: { leaks: Leak[]; paused: HubMode[]; now: number; act: (l: Leak) => { label: string; run?: () => void } }) {
   const row = (l: Leak) => {
     const stand = standText(l.since, now);
     const a = act(l);
@@ -171,7 +178,7 @@ function LeakBlock({ leaks, now, act }: { leaks: Leak[]; now: number; act: (l: L
       <li key={l.key} className={`ov-leak-row ${l.tone}`} data-leak={l.key}>
         <i className={`hub-dot ${l.tone}`} aria-hidden="true" />
         <span className="t">
-          <b className="hub-who">{l.who}</b>
+          {l.who && <b className="hub-who">{l.who}</b>}
           <span className="what">{l.text}{l.more > 0 && <span className="hint"> 외 {l.more}건</span>}</span>
         </span>
         <span className={`ov-stand${stand ? '' : ' none'}`}>{stand ?? (l.kind === 'alert' ? '시작 기록 없음' : '')}</span>
@@ -187,6 +194,11 @@ function LeakBlock({ leaks, now, act }: { leaks: Leak[]; now: number; act: (l: L
         : <ol className="ov-leak-list">{leaks.slice(0, LEAK_SHOWN).map(row)}</ol>}
       {leaks.length > LEAK_SHOWN && (
         <details className="ov-more"><summary>나머지 {leaks.length - LEAK_SHOWN}곳</summary><ol className="ov-leak-list">{leaks.slice(LEAK_SHOWN).map(row)}</ol></details>
+      )}
+      {paused.length > 0 && (
+        <p className="ov-paused" data-testid="ov-paused" title={paused.map((m) => `${m.name}: ${m.paused!.signal}`).join('\n')}>
+          {topic(paused.map((m) => m.name).join(', '))} 일부러 멈춰 둔 상태라 새는 곳으로 세지 않았어요{paused[0]!.paused!.since ? ` · ${relTime(paused[0]!.paused!.since, now)}부터` : ''}.
+        </p>
       )}
     </section>
   );
@@ -309,7 +321,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
           <Inlay modes={modes} onOpenMode={onOpenMode} />
           <div className="ov-three">
             <DidBlock did={did} label={label} runs={runs !== null} now={now} onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} />
-            <LeakBlock leaks={leaks} now={now} act={leakAct} />
+            <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} now={now} act={leakAct} />
             <DecideBlock data={decide} now={now} lockedLabel={st?.lockedLabel ?? ''} onApprove={(d) => { if (busy !== d.item.id) void approve(d); }} onHold={hold} onUnhold={unhold} />
           </div>
           {fail && <p className="hub-notice" role="alert">{fail}</p>}

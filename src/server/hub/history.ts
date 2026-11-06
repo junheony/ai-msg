@@ -59,13 +59,15 @@ export { alertKey };
  */
 export function foldPass(h: HubHistoryFile, status: HubStatus, now: number): HubHistoryFile {
   const day = kstDay(now);
-  const score = healthScore(status.modes.map((m) => m.state)) ?? 0;
+  // A mode the owner paused is out of the score (BRIEF22 §7): stopping it on purpose is not ill health.
+  const score = healthScore(status.modes.filter((m) => !m.paused).map((m) => m.state)) ?? 100;
   const down = status.modes.some((m) => m.state === 'down');
   const openNow: Record<string, OpenAlert> = {};
   const answering = new Set<string>();
   const nowIso = new Date(now).toISOString();
   for (const m of status.modes) {
-    if (m.state !== 'unknown' && m.state !== 'down') answering.add(m.id);
+    // paused: its stop alerts went quiet because the owner stopped it, not because anything was fixed — not 해결
+    if (m.state !== 'unknown' && m.state !== 'down' && !m.paused) answering.add(m.id);
     for (const a of m.alerts) {
       if (a.level !== 'warn' && a.level !== 'bad') continue;
       const k = alertKey(m.id, a.text);
@@ -87,7 +89,9 @@ export function foldPass(h: HubHistoryFile, status: HubStatus, now: number): Hub
     return false;
   });
   // A mode that stopped answering keeps its 주의 open (neither lost nor 해결) until it reports again.
-  for (const [k, a] of Object.entries(h.open)) if (!(k in openNow) && !answering.has(a.mode)) openNow[k] = a;
+  // A paused mode's old 주의 are dropped outright: neither carried open nor counted 해결.
+  const paused = new Set(status.modes.filter((m) => m.paused).map((m) => m.id));
+  for (const [k, a] of Object.entries(h.open)) if (!(k in openNow) && !answering.has(a.mode) && !paused.has(a.mode)) openNow[k] = a;
   const attention = Object.keys(openNow).length;
   const days = h.days.filter((d) => d.day !== day);
   const was = h.days.find((d) => d.day === day);
