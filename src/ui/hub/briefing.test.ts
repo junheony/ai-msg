@@ -67,7 +67,7 @@ describe('에이전트가 한 일', () => {
 });
 
 describe('시간이 새는 곳', () => {
-  it('bad first, then the longest standing; a blocked run, every engine at its limit and a flapping alert count', () => {
+  it('bad first, then the longest standing; a blocked run (not quota) and a flapping alert count', () => {
     const modes = [
       mode({ id: 'ops', name: 'OPS', alerts: [{ level: 'warn', text: '프린터 멈춤' }, { level: 'info', text: 'fyi' }] }),
       mode({ id: 'nexus', name: 'NEXUS', state: 'warn', alerts: [{ level: 'warn', text: '스캔 정체' }, { level: 'warn', text: '할 일 6건' }] }),
@@ -75,12 +75,36 @@ describe('시간이 새는 곳', () => {
     ];
     const g = game({ open: [{ mode: 'nexus', modeName: 'NEXUS', text: '할 일 9건', level: 'warn', since: iso(T - 4 * DAY_MS) }, { mode: 'ops', modeName: 'OPS', text: '프린터 멈춤', level: 'warn', since: iso(T - DAY_MS) }], flaps: [{ mode: 'nexus', modeName: 'NEXUS', text: '스캔 정체 · 5분 전', count: 2, lastAt: iso(T) }, { mode: 'nexus', modeName: 'NEXUS', text: '전략 스캔 정체', count: 2, lastAt: iso(T) }] });
     const c = ctl({ engines: [{ id: 'claude', label: 'Claude', available: false, limitedUntil: iso(T + 3600_000), reason: null, quota: 'anthropic', detail: '' }] });
-    const leaks = leaksOf(modes, g, c, [run({ id: 'b', statusKind: 'blocked', status: 'BLOCKED: limit', title: '긴 작업' }), run({ id: 'b-old', statusKind: 'blocked', endedAt: iso(T - 5 * DAY_MS) })], T);
-    expect(leaks.map((l) => l.key)).toEqual(['engines', 'alert:quant', 'blocked:b', 'alert:nexus', 'alert:ops', 'flap:nexus']);
+    const leaks = leaksOf(modes, g, c, [run({ id: 'b', statusKind: 'blocked', status: 'BLOCKED: other', title: '긴 작업' }), run({ id: 'b-old', statusKind: 'blocked', endedAt: iso(T - 5 * DAY_MS) }), run({ id: 'b-lim', statusKind: 'blocked', status: 'BLOCKED: limit', title: '한도 작업', limitHit: true })], T);
+    // engines-all-limited and quota-blocked runs are not leaks (limits chip only)
+    expect(leaks.map((l) => l.key)).toEqual(['alert:quant', 'blocked:b', 'alert:nexus', 'alert:ops', 'flap:nexus']);
     const nexus = leaks.find((l) => l.key === 'alert:nexus')!;
     expect([nexus.text, nexus.more, standText(nexus.since, T)]).toEqual(['할 일 6건', 1, '4일째']);
-    expect(leaks.find((l) => l.key === 'blocked:b')!.text).toBe('긴 작업 — 한도에 걸려 멈춤');
+    expect(leaks.find((l) => l.key === 'blocked:b')!.text).toBe('긴 작업 — 막혀서 멈춤');
     expect(leaks.find((l) => l.key === 'alert:quant')!.since).toBeNull();
+  });
+
+  it('an exhausted weekly limit is not a leak or the headline — only the limits chip shows it', () => {
+    const g = game({ limits: [
+      { id: 'grok', label: 'Grok', weekly: 100, resetsAt: iso(T + DAY_MS) },
+      { id: 'ok', label: 'Codex', weekly: 42, resetsAt: null },
+    ] });
+    const c = ctl({ engines: [
+      { id: 'claude', label: 'Claude', available: false, limitedUntil: iso(T + DAY_MS), reason: null, quota: 'anthropic', detail: '' },
+      { id: 'codex', label: 'Codex', available: false, limitedUntil: iso(T + 3600_000), reason: null, quota: 'openai', detail: '' },
+    ] });
+    const alone = leaksOf([], g, c, [run({ id: 'lim', statusKind: 'blocked', status: 'BLOCKED: limit', title: '조사', limitHit: true })], T);
+    expect(alone.map((l) => l.key)).toEqual([]);
+    expect(headlineOf({ decide: null, leaks: alone })).toBe('정하실 일도, 막힌 곳도 없어요');
+    // near-cap (not exhausted) can still warn; exhausted Grok must not own the headline
+    const near = game({ limits: [
+      { id: 'grok', label: 'Grok', weekly: 100, resetsAt: iso(T + DAY_MS) },
+      { id: 'claude', label: 'Claude', weekly: 97, resetsAt: iso(T + 2 * DAY_MS) },
+    ] });
+    const withNear = leaksOf([mode({ id: 'nexus', name: 'NEXUS', alerts: [] })], near, null, [], T);
+    expect(withNear.map((l) => l.key)).toEqual(['limit:claude']);
+    expect(headlineOf({ decide: null, leaks: withNear })).not.toMatch(/Grok/);
+    expect(headlineOf({ decide: null, leaks: withNear })).toBe('Claude에서 시간이 가장 많이 새고 있어요');
   });
 });
 

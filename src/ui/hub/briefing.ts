@@ -11,7 +11,7 @@ import type { ApprovalItem, ControlsState, RunItem } from './controls/types';
  *     brief's title), tagged 배움 (looked into something) · 보완 (changed something) · 검증 (checked something), plus the
  *     problems that cleared in that window (health history). The tag is read off the run's own title/STATUS words.
  *  2. 새는 곳: where time is being lost now, worst and longest-standing first — open 주의 with how long each has stood
- *     (health history's first sighting), runs that stopped blocked, every engine at its limit, an account near its weekly
+ *     (health history's first sighting), runs that stopped blocked (quota-blocked excluded),
  *     cap, and an alert that keeps flapping.
  *  3. 정할 일: the approvals only the owner can give, at most three, oldest first.
  *
@@ -201,22 +201,23 @@ export function leaksOf(modes: HubMode[], game: HubGame | null, ctl: ControlsSta
   const rs = runs ?? [];
   for (const r of rs) {
     if (r.alive || r.statusKind !== 'blocked') continue;
+    // quota-blocked runs are not actionable bottlenecks — reset time is on the limits chip
+    if (r.limitHit || /limit|한도/i.test(r.status ?? '')) continue;
     const t = endOf(r);
     if (now - t > BLOCKED_FRESH_MS) continue;
     if (rs.some((x) => x !== r && x.title === r.title && x.mode === r.mode && (x.alive || endOf(x) > t))) continue;
     out.push({
       key: `blocked:${r.id}`, kind: 'blocked', tone: 'warn', mode: runMode(r), who: modeLabel(runMode(r)),
-      text: `${runText(r)} — ${r.limitHit || /limit|한도/i.test(r.status ?? '') ? '한도에 걸려 멈춤' : '막혀서 멈춤'}`, more: 0, since: new Date(t).toISOString(), runId: r.id,
+      text: `${runText(r)} — 막혀서 멈춤`, more: 0, since: new Date(t).toISOString(), runId: r.id,
     });
   }
-  if (ctl && ctl.engines.length > 0 && ctl.engines.every((e) => !e.available)) {
-    const back = ctl.engines.map((e) => e.limitedUntil).filter((x): x is string => !!x).sort()[0] ?? null;
-    out.push({ key: 'engines', kind: 'engines', tone: 'bad', mode: null, who: '작업 계정', text: `모든 계정이 한도에 걸려 새 작업을 못 맡겨요${back ? '' : ' · 풀리는 시각 모름'}`, more: 0, since: null });
-  }
+  // Exhausted weekly seats (100%) and "every engine limited" stay on the limits chip/popover
+  // (with reset time) only — not 시간이 새는 곳, not the headline. A used-up quota is not actionable.
   for (const l of game?.limits ?? []) {
-    if (l.weekly === null || l.weekly < LIMIT_TICK) continue;
+    if (l.weekly === null || l.weekly < LIMIT_TICK || l.weekly >= 100) continue;
     out.push({ key: `limit:${l.id}`, kind: 'limit', tone: l.weekly >= 95 ? 'bad' : 'warn', mode: null, who: l.label, text: `이번 주 한도 ${Math.min(100, Math.round(l.weekly))}% 사용`, more: 0, since: null });
   }
+
   const flapsBy = new Map<string, { who: string; mode: string; count: number; text: string }>();
   const paused = new Set(modes.filter((m) => m.paused).map((m) => m.id));
   for (const f of game?.flaps ?? []) {
