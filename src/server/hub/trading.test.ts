@@ -167,12 +167,12 @@ describe('collectTrading', () => {
     expect(m.page!.decision).toBe('조치 없음');
     expect(`${m.page!.headline} ${m.page!.decision} ${JSON.stringify(m.page!.sections.map((x) => x.title))}`).not.toMatch(/라이브 전환|체크리스트|keys-check|trade\.env|go_live/);
     expect(m.sourceNote).toBe('라이브 전환 체크 3/6 · 참고용, 페이퍼 전용 운영');
-    expect(m.page!.kpis.map((k) => k.label)).toEqual(['ver2 페이퍼 손익', 'ver2 승률', 'ver2 열린 포지션', 'ver2 원장 검증', '트레이딩룸 :8830', '페이퍼 승률 · 중앙값', '이송 모드', '웨이브 누적 PnL', '레인 살았다/죽었다/수집중']);
+    expect(m.page!.kpis.map((k) => k.label)).toEqual(['ver2 페이퍼 손익', 'ver2 승률', 'ver2 열린 포지션', 'ver2 원장 검증', '트레이딩룸', '페이퍼 승률 · 중앙값', '이송 모드', '웨이브 누적 PnL', '레인 살았다/죽었다/수집중']);
     expect(m.page!.kpis.slice(0, 5).map((k) => k.value)).toEqual(['+$239.02', '73%', '2', '통과', '정상']);
     expect(m.page!.kpis[7]!.value).toBe('+1,664');
     expect(m.page!.kpis[8]!.value).toContain('2');
     expect(m.trading!.scoreboard!.map((r) => [r.id, r.pnl === null, r.win === null, r.open === null, r.updated === null])).toEqual([['room', true, true, true, true], ['ver2', false, false, false, false], ['desk', false, false, false, false], ['wave', false, true, false, false]]);
-    expect(m.page!.sections.map((s) => s.title)).toEqual(['페이퍼 성적 (모드별)', '드롭 사유 (라이브 데스크)', '호가 탐침 후보', '웨이브 페이퍼 (최근 매도)', '레인 성적표', '최근 커밋', '타이머 · 신선도', '헬스 :8830', '펌프 섀도 감지기', '메이커 페이퍼 주의']);
+    expect(m.page!.sections.map((s) => s.title)).toEqual(['페이퍼 성적 (모드별)', '드롭 사유 (라이브 데스크)', '호가 탐침 후보', '웨이브 페이퍼 (최근 매도)', '레인 성적표', '최근 커밋', '타이머 · 신선도', '트레이딩룸 헬스', '펌프 섀도 감지기', '메이커 페이퍼 주의']);
     const wave = section(m.page!.sections, /^웨이브 페이퍼/)!;
     if (wave.kind === 'table') { expect(wave.rows).toHaveLength(2); expect(wave.rows[0]![1]).toBe('BTC'); expect(wave.note).toContain('누적 +1,664'); expect(wave.note).toContain('매도 20'); expect(wave.note).toContain('포지션 3'); }
     const lanes = section(m.page!.sections, /^레인 성적표$/)!;

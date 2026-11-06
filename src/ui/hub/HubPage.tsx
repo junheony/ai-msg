@@ -11,7 +11,7 @@ import { GameStudioHome } from './gamestudio/GameStudioHome';
 import { readVideoProject, sfHeader, ShortsFactoryHome, VIDEO_PROJECTS, writeVideoProject, type VideoProject } from './ShortsFactoryHome';
 import { modeDef, STATE_LABEL, stateClass } from './modes';
 import { decisionOf, headlineOf, kpisOf, metricText } from './modeFacts';
-import { isTechnical, plain, plainLine } from './plain';
+import { isTechnical, plain, plainLine, saidError } from './plain';
 import { fmtKstFull, relTime } from './time';
 import { historyStats, readHistory } from './replay/history';
 import { liveSrApi, type SrApi } from './sr/api';
@@ -19,6 +19,7 @@ import { paperBadge, SrPanel } from './sr/SrPanel';
 import { useSrFeed, type SrFeed } from './sr/useSrFeed';
 import { liveLabApi, type LabApi } from './lab/api';
 import { LabPanel } from './lab/LabPanel';
+import { TradingLab } from './TradingLab';
 import { useLabFeed, type LabFeed } from './lab/useLabFeed';
 import { ApprovalInbox } from './controls/Approvals';
 import { ModeActions } from './controls/CardActions';
@@ -36,6 +37,19 @@ interface SourceRow { name: string; ok: boolean; off?: boolean | undefined; deta
  * 소스 상태: every feed behind a page, folded away. The header shows one dot; the rows only open on request, because a
  * real problem has already surfaced in plain words under 주의.
  */
+/**
+ * The Trading room's source rows in words. The server keeps its probe names (endpoints, file names) as stable ids;
+ * the room shows what each one is. A name not listed here is put through plain() like any other line.
+ */
+const TRADING_SOURCE_KO: Record<string, string> = {
+  'trading /api/status': '트레이딩룸 상태', 'trading /api/health': '트레이딩룸 헬스', 'trading snapshot': '트레이딩룸 스냅샷',
+  'ver2 paper /api/paper/state': '페이퍼 엔진 상태', 'ver2 paper /api/health': '페이퍼 엔진 헬스', 'ver2 paper equity/trades': '페이퍼 엔진 자산·체결',
+  'ver2 ledger /health': '원장 헬스', 'ver2 ledger /ledger/stats': '원장 통계', 'ver2 ledger /ledger/verify': '원장 검증',
+  'go_live_status.json': '출격 준비 기록', 'maker_paper.json': '메이커 페이퍼 기록', 'live_desk.json': '라이브 데스크 기록', 'wave_paper.db': '웨이브 페이퍼 기록',
+  sqlite: '웨이브 DB 읽기', 'git log': '최근 커밋', systemd: '타이머 상태',
+};
+export const tradingSourceName = (name: string): string => TRADING_SOURCE_KO[name] ?? plain(name);
+
 export function SourceStatus({ sources, note }: { sources: SourceRow[]; note?: string | undefined }) {
   const live = sources.filter((s) => !s.off);
   const failed = live.filter((s) => !s.ok).length;
@@ -266,14 +280,14 @@ export function SourceStrip({ lab, sr }: { lab: LabFeed; sr: SrFeed }) {
   return (
     <div className="tr-src" data-testid="tr-src" aria-label="페이퍼 출처">
       <article className={`hs-card ${labTone}`} data-testid="tr-src-lab">
-        <div className="hs-card-top"><h4><span className="tr-src-name">Lab</span> 연구실 페이퍼 요약</h4><span className="hs-badge tr-src-paper ok" title="live=false · read_only=true">PAPER ONLY</span></div>
-        <p className="hs-card-sub">트레이딩 ver2 · 60초 갱신</p>
+        <div className="hs-card-top"><h4><span className="tr-src-name">Lab</span> 연구 증빙</h4><span className="hs-badge tr-src-paper ok" title="live=false · read_only=true">PAPER ONLY</span></div>
+        <p className="hs-card-sub">원장 인증 · 검증 · 60초 갱신</p>
         <dl className="hs-rows">
           <div><dt>기준 시각</dt><dd>{fmtKstFull(snap?.generated_at ?? null)}</dd></div>
           <div><dt>상태</dt><dd className={labTone === 'bad' ? 'bad' : labTone === 'warn' ? 'warn' : 'ok'}>{labState}</dd></div>
           <div><dt>전략 북 · 열린 포지션</dt><dd>{snap?.books ? `${snap.books.length}개` : '미보고'} · {snap?.open_positions_total ?? '미보고'}</dd></div>
         </dl>
-        <div className="hs-card-links"><a className="hub-open" href="#hub-lab">Lab 연구실 요약으로 ↓</a></div>
+        <div className="hs-card-links"><a className="hub-open" href="#hub-lab">연구 증빙으로 ↓</a></div>
       </article>
       <article className={`hs-card ${srTone}`} data-testid="tr-src-sr">
         <div className="hs-card-top"><h4><span className="tr-src-name">SR / DCA</span> 지지·저항 · 분할매수(DCA)</h4><span className={`hs-badge tr-src-paper ${badge.tone}`} title={badge.title}>{badge.text}</span></div>
@@ -350,6 +364,8 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
   const ops = (
     <>
       {mode && <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} />}
+      {/* 연구 → 트레이딩: gates, books, zones — the three answers the room opens with */}
+      {mode?.id === 'trading' && mode.trading && <TradingLab t={mode.trading} now={now} />}
       {mode?.trading?.scoreboard && <TradingScoreboard rows={mode.trading.scoreboard} tag={mode.tag} />}
       {trading && <SourceStrip lab={lab} sr={sr} />}
       {kpis.length > 0 && <div className="kpis" data-testid="hub-kpis">{kpis.map((k, i) => <Kpi key={i} k={k} />)}</div>}
@@ -360,12 +376,12 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
         </section>
       )}
       {mode?.id === 'nexus' && mode.nexus && <NexusHome home={mode.nexus} now={now} />}
-      {trading && <LabPanel api={labApi} now={now} feed={lab} />}
       {trading && <SrPanel api={srApi} now={now} feed={sr} />}
       {mode?.id === 'trading' && mode.trading && <TradingHome t={mode.trading} now={now} />}
       {mode && sections.map((s, i) => <SectionView key={sectionKeys[i]} s={s} name={mode.name} static={trading} />)}
       {mode && !mode.page && Object.keys(mode.metrics).length > 0 && <SectionView s={{ kind: 'kv', title: '지표', open: true, rows: Object.entries(mode.metrics).map(([k, v]) => [k, metricText(v)]) }} name={mode.name} static={trading} />}
       {mode && !mode.page && mode.links.filter((l) => !l.embed).map((l) => <SectionView key={l.href} s={{ kind: 'raw', title: l.label, href: l.href }} name={mode.name} static={trading} />)}
+      {trading && <LabPanel api={labApi} now={now} feed={lab} />}
       {trading && <PracticeCard />}
     </>
   );
@@ -378,7 +394,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
         {head ? <span className="hub-tag">Shorts 공장</span> : mode?.tag && !studio && <span className="hub-tag" title={mode.tag}>{plain(mode.tag)}</span>}
         <span className="meta">{head ? '갱신' : '마지막 활동'} {relTime(head ? head.lastActivity : mode?.lastActivity, now)}</span>
         {head && <SourceStatus sources={head.sources.map((x) => ({ name: x.name, ok: x.ok, detail: x.label }))} />}
-        {!head && !studio && !yapping && mode && mode.sources.length > 0 && <SourceStatus sources={mode.sources.map((x) => ({ name: x.name, ok: x.ok, off: x.off, detail: x.off ? (x.error ?? '꺼짐') : x.ok ? (x.ms ? `${x.ms}ms` : '') : (x.error ?? '오류') }))} note={mode.sourceNote} />}
+        {!head && !studio && !yapping && mode && mode.sources.length > 0 && <SourceStatus sources={mode.sources.map((x) => ({ name: trading ? tradingSourceName(x.name) : x.name, ok: x.ok, off: x.off, detail: x.off ? (x.error ?? '꺼짐') : x.ok ? (x.ms ? `${x.ms}ms` : '') : trading ? saidError(x.error) : (x.error ?? '오류') }))} note={mode.sourceNote} />}
         <span className="ph-end">
           {acts ? <ModeActions mode={modeKey} place="head" /> : <span className="pill">읽기 전용</span>}
           {/* The Trading room has no control anywhere, the header included: its feeds poll on their own (60 s), so the

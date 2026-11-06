@@ -1,0 +1,46 @@
+[
+ {
+  "theme": "dark",
+  "w": 1440,
+  "tab": "trading",
+  "errors": [],
+  "hscroll": false,
+  "stacked": [],
+  "dev": []
+ },
+ {
+  "theme": "dark",
+  "w": 1440,
+  "posts": []
+ },
+ {
+  "theme": "dark",
+  "w": 980,
+  "tab": "trading",
+  "errors": [],
+  "hscroll": false,
+  "stacked": [],
+  "dev": []
+ },
+ {
+  "theme": "dark",
+  "w": 980,
+  "posts": []
+ },
+ {
+  "theme": "dark",
+  "w": 390,
+  "tab": "trading",
+  "errors": [],
+  "hscroll": false,
+  "stacked": [
+   "p.hub-sources-note 18px \"라이브 전환 체크 8/39 · 참고용\""
+  ],
+  "dev": []
+ },
+ {
+  "theme": "dark",
+  "w": 390,
+  "posts": []
+ }
+]

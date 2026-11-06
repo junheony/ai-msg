@@ -75,3 +75,11 @@ export function plainLine(text: string, hint?: string | null): { text: string; h
   const detail = changed ? [text, hint].filter(Boolean).join('\n') : null;
   return { text: shown || text, hint: shownHint || null, detail };
 }
+
+/** An upstream error as the owner should read it: a Korean phrase stays, a timeout says so, anything else is 응답 없음. */
+export function saidError(err: string | null | undefined): string {
+  if (!err) return '응답 없음';
+  if (/time ?out|timed out|abort|시간 초과/i.test(err)) return '시간 초과';
+  const p = plain(err);
+  return /[가-힯]/.test(p) && !isTechnical(p) && !/[:/{}[\]]/.test(p) ? p : '응답 없음';
+}

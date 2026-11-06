@@ -172,15 +172,16 @@ describe('HubOverview', () => {
   });
 });
 
-it('mounts the source strip and both panels before legacy summaries even when trading data is missing', () => {
+it('mounts the source strip and both panels even when trading data is missing, the evidence block after SR', () => {
   const { container } = page('trading', { mode: undefined });
   expect(screen.getByTestId('tr-src')).toBeTruthy();
   expect(screen.getByTestId('lab-panel')).toBeTruthy();
   expect(screen.getByTestId('sr-panel')).toBeTruthy();
   expect(container.querySelector('[data-testid="tr-paper"]')).toBeNull();
   const order = [...container.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid'));
-  expect(order.indexOf('tr-src')).toBeLessThan(order.indexOf('lab-panel'));
-  expect(order.indexOf('lab-panel')).toBeLessThan(order.indexOf('sr-panel'));
+  expect(order.indexOf('tr-src')).toBeLessThan(order.indexOf('sr-panel'));
+  // the evidence block follows the SR panel: it is the foot of the room, not its lead
+  expect(order.indexOf('sr-panel')).toBeLessThan(order.indexOf('lab-panel'));
 });
 
 it('trading sections are static (no fold, no frame): a 원본 is a new-tab link; other modes keep their folds', () => {

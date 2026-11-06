@@ -44,7 +44,7 @@ function taker(m: Record<string, unknown>, live: boolean): TradingWorkstream {
     { label: '섀도 하트비트', value: hb === null ? '—' : `${fmtNum(hb, 0)}s 전`, status: hb === null ? 'info' : hb > HEARTBEAT_WARN_S ? 'warn' : 'ok' },
   ] : [{ label: '테이커 지표', value: '스냅샷에 없음', status: 'info' }];
   const state: HubState = !live ? 'unknown' : hb === null ? 'unknown' : hb > HEARTBEAT_WARN_S ? 'warn' : 'ok';
-  return { id: 'taker', label: '테이커', badge: 'DWF 감시 · 섀도', state, rows, pnl: null, pnlNote: NO_PNL, note: live ? '실포지션 없음 · 섀도 감지기만 가동' : '라이브 상태 없음 (:8830 응답 없음)' };
+  return { id: 'taker', label: '테이커', badge: 'DWF 감시 · 섀도', state, rows, pnl: null, pnlNote: NO_PNL, note: live ? '실포지션 없음 · 섀도 감지기만 가동' : '라이브 상태 없음 (봇 응답 없음)' };
 }
 
 /** 메이커: dwf_maker_paper (+ the maker graft smoke run). Paper only; promotion flags are shown as the bot reports them. */
@@ -110,11 +110,11 @@ export function buildRoom(input: RoomInput, nowMs: number): TradingRoomView {
   if (via === 'none') alerts.unshift({ level: 'warn', text: `트레이딩룸 봇 응답 없음 · ${input.statusError ?? '오류'}` });
   const botSnapshotAgeH = num(m.snapshot_age_h);
   const workstreams: TradingWorkstream[] = via === 'none'
-    ? (['taker', 'maker', 'adaptive'] as const).map((id) => ({ id, label: id === 'taker' ? '테이커' : id === 'maker' ? '메이커' : '어댑티브', badge: '—', state: 'unknown' as HubState, rows: [{ label: '상태', value: '자료 없음', status: 'info' as const }], pnl: null, pnlNote: NO_PNL, note: ':8830 도 스냅샷도 없음' }))
+    ? (['taker', 'maker', 'adaptive'] as const).map((id) => ({ id, label: id === 'taker' ? '테이커' : id === 'maker' ? '메이커' : '어댑티브', badge: '—', state: 'unknown' as HubState, rows: [{ label: '상태', value: '자료 없음', status: 'info' as const }], pnl: null, pnlNote: NO_PNL, note: '봇도 스냅샷도 없음' }))
     : [taker(m, via === 'live'), maker(m, snapshot), adaptive(m, snapshot)];
   const stateStr = status ? str(status.state, 10) : null;
   const kpis: HubKpi[] = [
-    kpi('트레이딩룸 :8830', via === 'live' ? (stateStr === 'down' ? '멈춤' : alerts.some((a) => a.level !== 'info') ? '주의' : '정상') : via === 'snapshot' ? '스냅샷' : '데이터 없음', { status: via === 'live' ? (stateStr === 'down' ? 'bad' : alerts.some((a) => a.level !== 'info') ? 'warn' : 'ok') : via === 'snapshot' ? (stale ? 'warn' : 'info') : 'info', hint: generatedAt ? `${via === 'live' ? '생성' : '스냅샷'} ${agoFrom(generatedAt, nowMs)}` : (input.statusError ?? '') }),
+    kpi('트레이딩룸', via === 'live' ? (stateStr === 'down' ? '멈춤' : alerts.some((a) => a.level !== 'info') ? '주의' : '정상') : via === 'snapshot' ? '스냅샷' : '데이터 없음', { status: via === 'live' ? (stateStr === 'down' ? 'bad' : alerts.some((a) => a.level !== 'info') ? 'warn' : 'ok') : via === 'snapshot' ? (stale ? 'warn' : 'info') : 'info', hint: generatedAt ? `${via === 'live' ? '생성' : '스냅샷'} ${agoFrom(generatedAt, nowMs)}` : (input.statusError ?? '') }),
     kpi('워크스트림', `${workstreams.filter((w) => w.state === 'ok').length}/3 정상`, { status: workstreams.some((w) => w.state === 'warn') ? 'warn' : workstreams.every((w) => w.state === 'unknown') ? 'info' : 'ok', hint: '테이커 · 메이커 · 어댑티브 개별' }),
     kpi('온체인 알림', count(m.onchain_alerts_count ?? (snapshot && isObj(snapshot.onchain_sell_alerts) ? snapshot.onchain_sell_alerts.count : null)), { status: 'info', hint: `마지막 ${when(m.last_onchain_alert_ts ?? (snapshot && isObj(snapshot.onchain_sell_alerts) ? snapshot.onchain_sell_alerts.last_ts : null))}` }),
   ];

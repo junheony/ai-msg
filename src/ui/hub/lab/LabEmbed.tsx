@@ -57,6 +57,8 @@ export function LabEmbed({ probe = probeLab }: { probe?: () => Promise<LabProbe>
           <h1>{def.label}</h1>
           <span className="hub-tag lab-embed-paper" title="실제 주문은 나가지 않습니다. 모의 거래 기록만 다룹니다.">PAPER ONLY</span>
           <span className="meta">크바연 · 모의 거래 기록 · 검증 · 관측</span>
+          {/* the owner's summary of gates, books and zones lives on the Trading room; this tab stays the deep tool */}
+          <a className="lab-embed-to-trading" href="/?hub=trading" data-testid="lab-embed-summary">요약은 트레이딩</a>
           <span className="ph-end">
             <span className="pill">읽기 전용</span>
             {ok && <button type="button" className="pill btn" onClick={() => setFrameKey((k) => k + 1)} aria-label="새로고침"><ReloadIcon /> <span className="pill-label">새로고침</span></button>}

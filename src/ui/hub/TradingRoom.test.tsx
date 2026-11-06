@@ -37,7 +37,7 @@ describe('unified Trading room', () => {
   it('has zero control elements anywhere in hub-mode-trading, header included; every link is a hash or a new-tab read', async () => {
     const { container } = room();
     await waitFor(() => expect(screen.getByTestId('sr-table')).toBeTruthy());
-    await screen.findByText('60,170');
+    await waitFor(() => expect(screen.getByTestId('lab-panel').textContent).toContain('2026-11-01 17:00:00 KST'));
     const page = screen.getByTestId('hub-mode-trading');
     expect(page.querySelectorAll('button').length).toBe(0);
     expect(page.querySelector('header.ph')!.querySelectorAll('button, a, input, select').length).toBe(0);
@@ -70,17 +70,17 @@ describe('unified Trading room', () => {
   it('leads with both paper sources: PAPER ONLY badges, service names, KST times, links down to each section', async () => {
     room();
     await waitFor(() => expect(screen.getByTestId('sr-table')).toBeTruthy());
-    await screen.findByText('60,170');
+    await waitFor(() => expect(screen.getByTestId('lab-panel').textContent).toContain('2026-11-01 17:00:00 KST'));
     const strip = screen.getByTestId('tr-src');
     const lab = within(strip).getByTestId('tr-src-lab'), sr = within(strip).getByTestId('tr-src-sr');
     // the two sources are named as such — Lab, SR / DCA — next to their Korean titles, on the cards and the sections
-    expect(lab.querySelector('h4')!.textContent).toBe('Lab 연구실 페이퍼 요약');
+    expect(lab.querySelector('h4')!.textContent).toBe('Lab 연구 증빙');
     expect(sr.querySelector('h4')!.textContent).toBe('SR / DCA 지지·저항 · 분할매수(DCA)');
-    expect(screen.getByTestId('lab-panel').querySelector('h2')!.textContent).toBe('Lab 연구실 페이퍼 요약');
+    expect(screen.getByTestId('lab-panel').querySelector('h2')!.textContent).toBe('연구 증빙 · 원장과 검증');
     expect(screen.getByTestId('sr-panel').querySelector('.sec-title')!.textContent).toBe('SR / DCA 지지·저항 · 분할매수(DCA)');
-    expect(lab.textContent).toContain('연구실 페이퍼 요약');
+    expect(lab.textContent).toContain('연구 증빙');
     expect(lab.querySelector('.hs-badge')!.textContent).toBe('PAPER ONLY');
-    expect(lab.textContent).toContain('트레이딩 ver2');
+    expect(lab.textContent).toContain('원장 인증');
     expect(lab.textContent).not.toContain('/lab/api');
     expect(lab.textContent).toContain('2026-11-01 17:00 KST');
     expect(lab.textContent).toContain('정상');
@@ -105,15 +105,16 @@ describe('unified Trading room', () => {
   it('keeps the existing content in order and reports DCA honestly, with no kNN scenario probabilities anywhere', async () => {
     const { container } = room();
     await waitFor(() => expect(screen.getByTestId('sr-table')).toBeTruthy());
-    await screen.findByText('60,170');
+    await waitFor(() => expect(screen.getByTestId('lab-panel').textContent).toContain('2026-11-01 17:00:00 KST'));
     const order = [...container.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid'));
     const idx = (id: string) => { const i = order.indexOf(id); expect(i, id).toBeGreaterThanOrEqual(0); return i; };
     expect(idx('hub-lead')).toBeLessThan(idx('tr-src'));
     expect(idx('tr-src')).toBeLessThan(idx('hub-kpis'));
-    expect(idx('hub-kpis')).toBeLessThan(idx('lab-panel'));
-    expect(idx('lab-panel')).toBeLessThan(idx('sr-panel'));
+    expect(idx('hub-kpis')).toBeLessThan(idx('sr-panel'));
     expect(idx('sr-panel')).toBeLessThan(idx('hub-sec-bars'));
-    expect(idx('hub-sec-bars')).toBeLessThan(idx('hub-practice'));
+    // the research evidence (ledger certification, chain check) sits at the foot, after the room's own sections
+    expect(idx('hub-sec-bars')).toBeLessThan(idx('lab-panel'));
+    expect(idx('lab-panel')).toBeLessThan(idx('hub-practice'));
     expect(screen.getByTestId('hub-sec-bars').tagName).toBe('SECTION');
     expect(screen.getByTestId('sr-dca').textContent).toContain('미보고');
     expect(screen.getByTestId('sr-dca').textContent).toContain('stage paper');

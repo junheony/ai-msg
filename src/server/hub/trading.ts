@@ -10,6 +10,7 @@
 import path from 'node:path';
 import type { HubAlert, HubKpi, HubMetricValue, HubMode, HubSection, HubSource, HubState, TradingBotRow, TradingMerged } from '../../shared/hub-types';
 import { collectVer2, kstToIso } from './cblabx';
+import { collectLabDesk } from './labDesk';
 import { DAY_MS, HUB_TIMEOUTS, UNIT_STATE_KO, agoFrom, arr, fmtAgo, fmtInt, fmtKst, fmtNum, fmtPct, fmtUsd, isObj, kpi, latestIso, num, objs, page, scrub, sec, showUnit, slowCache, sortAlerts, str, toIso, type HubDeps, type UnitInfo } from './shared';
 import { collectRoom } from './tradingRoom';
 
@@ -354,7 +355,7 @@ export async function collectTrading(deps: HubDeps): Promise<HubMode> {
     sec.table('레인 성적표', [...LANE_COLS], lanesRows, { wrap: [8], note: lanes ? `${lanes.date ?? ''} · 살았다 ${lanes.alive ?? '—'} · 죽었다 ${lanes.dead ?? '—'} · 수집중 ${lanes.collecting ?? '—'} · 돈 판정표 ${lanes.verdictAt ? `${fmtKst(lanes.verdictAt)} (${agoFrom(lanes.verdictAt, now)})` : '—'}${lanes.ledger ? ` · ${lanes.ledger}` : ''}` : '성적표 파일 없음' }),
     sec.table('최근 커밋', ['시각', '제목'], commitRows, { wrap: [1], note: commitRows.length ? `${TRADING_DIR} · ${commitRows.length}개` : gitErr }),
     sec.kv('타이머 · 신선도', freshRows, { note: '각 2분 주기' }),
-    sec.kv('헬스 :8830', healthRows),
+    sec.kv('트레이딩룸 헬스', healthRows),
     sec.table('펌프 섀도 감지기', ['감지기', '변형', '이벤트', '완료', '적중', '적중률', '마지막'], mmpRows, { num: [2, 3, 4, 5], note: mmp ? (mmp.error ? `sqlite 조회 불가 (${mmp.error})` : `이벤트 ${fmtInt(mmp.n ?? 0)}`) : dbErr }),
   ];
   if (caveats.length) sections.push(sec.list('메이커 페이퍼 주의', caveats.map((c) => ({ text: c, level: 'info' as const }))));
@@ -363,7 +364,8 @@ export async function collectTrading(deps: HubDeps): Promise<HubMode> {
   const lastActivity = latestIso(lastCommit?.at ?? null, fileAt['live_desk.json'] ?? null, fileAt['maker_paper.json'] ?? null, wave?.lastTs ?? null, room.view.generatedAt, kstToIso(v2.lastPollKst), kstToIso(ledger.lastPollKst));
   // The desk's "live candidates" count is not a trading mode: only a bot saying it is live can lift this badge.
   const tag = v2.live === true || str(h?.stage, 20)?.toLowerCase() === 'live' || room.view.workstreams.some((w) => w.badge === 'LIVE') ? 'LIVE' : 'PAPER ONLY';
-  const trading: TradingMerged = { room: room.view, ver2: { paper: v2, ledger }, scoreboard };
+  const lab = await collectLabDesk(deps, v2.books);
+  const trading: TradingMerged = { room: room.view, ver2: { paper: v2, ledger }, scoreboard, lab };
   const sourceNote = gl ? `라이브 전환 체크 ${passed}/${checks.length} · 참고용, 페이퍼 전용 운영` : undefined;
   return { id: 'trading', name: 'Trading Room', state, lastActivity, metrics, alerts: sortAlerts(alerts), links: [], sources, ...(sourceNote ? { sourceNote } : {}), tag, page: page(headline, decision, kpis, sections), trading };
 }

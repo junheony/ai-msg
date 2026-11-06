@@ -24,7 +24,7 @@ describe('buildRoom', () => {
     expect(v.workstreams.map((w) => w.pnl)).toEqual([null, null, null]);
     expect(JSON.stringify(v)).not.toMatch(/total_pnl|pnl_sum|합계/);
     expect(v.alerts).toEqual([{ level: 'warn', text: '스냅샷 오래됨 …', at: '2026-10-31T06:16:06.000Z' }]);
-    expect(v.kpis.map((k) => [k.label, k.value, k.status])).toEqual([['트레이딩룸 :8830', '주의', 'warn'], ['워크스트림', '3/3 정상', 'ok'], ['온체인 알림', '1,113', 'info']]);
+    expect(v.kpis.map((k) => [k.label, k.value, k.status])).toEqual([['트레이딩룸', '주의', 'warn'], ['워크스트림', '3/3 정상', 'ok'], ['온체인 알림', '1,113', 'info']]);
     noHome(v);
   });
   it('warns on a stalled shadow heartbeat and on adaptive_live=true, and badges an unknown taker when the heartbeat is missing', () => {

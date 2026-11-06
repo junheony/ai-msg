@@ -96,7 +96,7 @@ describe('SrPanel', () => {
     expect(clock).toContain('스냅샷 2026-10-31 15:30 KST');
     expect(clock).toContain('룸 상태 2026-10-31 17:58 KST');
     expect(screen.getByTestId('sr-paper').textContent).toBe('PAPER ONLY');
-    expect(container.textContent).toContain('출처 트레이딩룸 :8830');
+    expect(container.textContent).toContain('출처 트레이딩룸 · 지지·저항 스냅샷과 룸 상태');
     expect(container.textContent).toContain('읽기 전용');
   });
 
@@ -177,7 +177,8 @@ describe('SrPanel', () => {
     const { container } = render(<SrPanel api={a} now={NOW} />);
     await waitFor(() => expect(screen.getByTestId('sr-table')).toBeTruthy());
     expect(screen.getByTestId('sr-paper').textContent).toBe('PAPER ONLY · 상태 미확인');
-    expect(container.textContent).toContain('룸 상태(/api/status) 응답 없음');
+    expect(container.textContent).toContain('룸 상태 응답 없음');
+    expect(container.textContent).not.toContain('/api/');
     expect(container.textContent).toContain('시간 초과');
     expect(container.textContent).toContain('룸 상태 미보고');
     expect(screen.getByTestId('sr-dca').textContent).toContain('미보고');

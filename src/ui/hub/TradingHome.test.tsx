@@ -51,24 +51,25 @@ describe('TradingHome', () => {
     const fresh = merged({ room: buildRoom({ status: null, snapshot: SNAPSHOT_8830, statusError: '연결 실패' }, at + 2 * H) });
     const { unmount } = render(<TradingHome t={fresh} now={at + 2 * H} />);
     expect(txt(screen.getByTestId('tr-snapshot-band'))).toContain('스냅샷으로 표시 중');
-    expect(txt(screen.getByTestId('tr-snapshot-band'))).not.toContain('24h 초과');
+    expect(txt(screen.getByTestId('tr-snapshot-band'))).not.toContain('24시간 넘음');
     expect(txt(screen.getByTestId('tr-ws-taker'))).toContain('스냅샷에 없음');
     unmount();
     const stale = merged({ room: buildRoom({ status: null, snapshot: SNAPSHOT_8830, statusError: '연결 실패' }, at + 30 * H) });
     render(<TradingHome t={stale} now={at + 30 * H} />);
     const band = screen.getByTestId('tr-snapshot-band');
     expect(txt(band)).toContain('오래된 스냅샷');
-    expect(txt(band)).toContain('24h 초과');
+    expect(txt(band)).toContain('24시간 넘음');
     expect(band.className).toContain('warn');
   });
-  it('renders the ver2 books with sparklines, the shared equity chart, open positions, trades, the ledger and events', () => {
-    render(<TradingHome t={merged()} now={BOT_NOW} />);
-    const books = screen.getByTestId('tr-books');
-    expect(within(books).getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['① KPB 피벗 돌파 · 15m', '② KPB 피벗 돌파 · 1h', '③ FCV 거짓돌파 · 1h', '④ FCV 거짓돌파 · 4h']);
-    expect(within(screen.getByTestId('tr-book-kpb_15m')).getByText('$60,187.61')).toBeTruthy();
-    expect(txt(screen.getByTestId('tr-book-kpb_15m'))).toContain('열린 2');
-    expect(books.querySelectorAll('.hs-spark svg')).toHaveLength(4);
-    expect(screen.getByTestId('hub-chart').querySelector('svg')?.getAttribute('aria-label')).toBe('ver2 북별 자산 곡선');
+  it('renders the engine (books live on the 페이퍼 북 board), the shared equity chart, open positions, trades, the ledger and events', () => {
+    const { container } = render(<TradingHome t={merged()} now={BOT_NOW} />);
+    // the book cards are not repeated here: TradingLab's 페이퍼 북 board is the one place a book is drawn
+    expect(screen.queryByTestId('tr-books')).toBeNull();
+    expect(screen.queryByTestId('tr-book-kpb_15m')).toBeNull();
+    expect(txt(screen.getByTestId('tr-paper'))).toContain('위 페이퍼 북');
+    expect(screen.getByTestId('hub-chart').querySelector('svg')?.getAttribute('aria-label')).toBe('북별 자산 곡선');
+    // no port, endpoint, unit or file name reaches the page
+    { const m = txt(container).match(/.{0,60}(?::(?:8771|8783|8792|8793|8830|9320)\b|\/api\/|\.service\b|\.jsonl?\b|cblabx-).{0,40}/); expect(m?.[0] ?? null).toBeNull(); }
     expect(txt(screen.getByTestId('tr-paper'))).toContain('PAPER');
     expect(txt(screen.getByTestId('tr-paper'))).toContain('4북 · 열린 2');
     const open = screen.getByTestId('tr-open');
@@ -89,9 +90,9 @@ describe('TradingHome', () => {
   it('keeps the page up when a bot is down, with a plain 응답 없음 block and no retry control', () => {
     const t = merged({ paper: buildPaper(null, '연결 실패', null, null, null), ledger: buildLedger(null, '시간 초과', null, null, null) });
     const { container } = render(<TradingHome t={t} now={BOT_NOW} />);
-    expect(txt(screen.getByTestId('tr-paper'))).toContain(':8771 /api/paper/state 응답 없음');
-    expect(txt(screen.getByTestId('tr-paper'))).toContain('연결 실패');
-    expect(txt(screen.getByTestId('tr-ledger'))).toContain(':8793 /health 응답 없음');
+    expect(txt(screen.getByTestId('tr-paper'))).toContain('페이퍼 엔진 응답 없음 · 연결 실패');
+    expect(txt(screen.getByTestId('tr-ledger'))).toContain('원장 응답 없음 · 시간 초과');
+    expect(txt(container)).not.toMatch(/:(?:8771|8793|8830)\b|\/api\/|cblabx-|ledger\.jsonl/);
     expect(screen.queryByTestId('tr-equity')).toBeNull();
     expect(screen.queryByTestId('tr-open')).toBeNull();
     expect(screen.getByTestId('tr-workstreams')).toBeTruthy(); // the room still renders
@@ -106,7 +107,7 @@ describe('TradingHome', () => {
     const paper = { ...buildPaper(PAPER_STATE, null, PAPER_TRADES, null, null), live: true };
     const ledger = buildLedger(LEDGER_HEALTH, null, LEDGER_RECORDS, LEDGER_STATS, { ok: false, msg: 'hash mismatch at seq 7', n: 26, warnings: ['seq 7 prev 미일치'] });
     render(<TradingHome t={merged({ paper, ledger })} now={BOT_NOW} />);
-    expect(txt(screen.getByRole('alert'))).toContain('LIVE=true');
+    expect(txt(screen.getByRole('alert'))).toContain('실거래 모드');
     expect(txt(screen.getByTestId('tr-ledger'))).toContain('검증 실패');
     expect(txt(screen.getByTestId('tr-ledger'))).toContain('seq 7 prev 미일치');
   });

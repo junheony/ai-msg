@@ -92,3 +92,8 @@
 .lab-embed-head { flex: none; padding-bottom: 0; gap: 0; }
 .lab-embed-head > .ph { position: static; }
 .lab-embed > .hub-iframe { flex: 1; min-height: 0; width: 100%; border: 0; }
+
+/* 연구소 header: one short pointer to where the owner's summary lives (the Trading room) */
+.lab-embed-to-trading { font-size: var(--fs-xs); font-weight: 600; color: var(--link); text-decoration: none; padding: 2px 10px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line-strong); white-space: nowrap; }
+.lab-embed-to-trading:hover { text-decoration: underline; text-underline-offset: 3px; }
+.lab-embed-to-trading:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

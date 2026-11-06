@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReplayCandle } from '../../../shared/replay-types';
 import { SR_SYMBOL_RE, srPaperVerdict, type SrFeedMeta, type SrRange, type SrRoomStatus, type SrScalar, type SrSnapshot } from '../../../shared/sr-types';
+import { saidError } from '../plain';
 import { readReplayPrefs } from '../replay/history';
 import { precisionOf } from '../replay/ReplayChart';
 import { fmtKstFull, relTime } from '../time';
@@ -62,13 +63,13 @@ export function visibleSymbols(symbols: readonly string[], current: string | nul
 export function paperBadge(s: Pick<SrSnapshot, 'room'> | null): { text: string; tone: 'ok' | 'warn' | 'bad'; title: string } {
   const v = s ? srPaperVerdict(s) : 'unverified';
   if (v === 'paper') return { text: 'PAPER ONLY', tone: 'ok', title: 'stage=paper · adaptive_paper_only=true · 실주문 플래그 없음' };
-  if (v === 'live-risk') return { text: 'PAPER ONLY · 라이브 플래그 감지', tone: 'bad', title: '/api/status 가 라이브 관련 플래그를 보고함 — 확인 필요' };
-  return { text: 'PAPER ONLY · 상태 미확인', tone: 'warn', title: '/api/status 미응답 또는 stage·paper 플래그 미보고 — 이 화면은 어차피 읽기 전용' };
+  if (v === 'live-risk') return { text: 'PAPER ONLY · 라이브 플래그 감지', tone: 'bad', title: '룸 상태가 라이브 관련 플래그를 보고함, 확인 필요' };
+  return { text: 'PAPER ONLY · 상태 미확인', tone: 'warn', title: '룸 상태가 응답하지 않았거나 단계·페이퍼 플래그를 보고하지 않음 · 이 화면은 읽기 전용' };
 }
 
 const FeedLine = ({ meta, what }: { meta: SrFeedMeta; what: string }) => (
-  meta.ok ? (meta.stale ? <div className="tr-band warn" role="status"><b>{what} 이전 값 표시 중</b><span className="tr-dim"> · {meta.error ?? '갱신 실패'} · 마지막 정상 {fmtKstFull(meta.lastGoodAt)}</span></div> : null)
-    : <div className="tr-down" role="status"><b>{what} 응답 없음</b>{meta.error && <span className="tr-dim"> · {meta.error}</span>}<p>트레이딩룸(:8830)이 {meta.endpoint} 를 내주면 여기에 나타납니다.</p></div>
+  meta.ok ? (meta.stale ? <div className="tr-band warn" role="status"><b>{what} 이전 값 표시 중</b><span className="tr-dim"> · {meta.error ? saidError(meta.error) : '갱신 실패'} · 마지막 정상 {fmtKstFull(meta.lastGoodAt)}</span></div> : null)
+    : <div className="tr-down" role="status"><b>{what} 응답 없음</b>{saidError(meta.error) !== '응답 없음' && <span className="tr-dim"> · {saidError(meta.error)}</span>}<p>트레이딩룸 봇이 이 자료를 내주면 여기에 나타납니다.</p></div>
 );
 
 function RoomRows({ room, now }: { room: SrRoomStatus; now: number }) {
@@ -180,17 +181,17 @@ export function SrPanel({ api = liveSrApi, now = Date.now(), feed }: SrPanelProp
       <div className="sh sr-head">
         <span className="sec-title"><span className="tr-src-name">SR / DCA</span> 지지·저항 · 분할매수(DCA)</span>
         <span className={`hs-badge sr-paper ${badge.tone}`} title={badge.title} data-testid="sr-paper">{badge.text}</span>
-        <span className="n sr-src">출처 트레이딩룸 :8830 · /api/sr + /api/status · 읽기 전용</span>
+        <span className="n sr-src">출처 트레이딩룸 · 지지·저항 스냅샷과 룸 상태 · 읽기 전용</span>
         <span className="tr-right sr-clock" data-testid="sr-clock">
           <span>스냅샷 <b>{fmtKstFull(meta?.snapshotAt ?? room?.srSnapshot?.mtime ?? null)}</b>{meta?.ageHours !== null && meta?.ageHours !== undefined ? <span className="tr-dim"> · {ageText(meta.ageHours)}</span> : null}</span>
           <span>룸 상태 <b>{fmtKstFull(room?.generatedAt ?? null)}</b></span>
         </span>
       </div>
       <div className="b">
-        {allError && !all && <div className="tr-down" role="status"><b>SR 스냅샷 응답 없음</b><span className="tr-dim"> · {allError}</span><p>트레이딩룸(:8830)이 /api/sr 를 내주면 여기에 구간이 나타납니다.</p></div>}
-        {allError && all && <div className="tr-band warn" role="status" data-testid="sr-client-stale"><b>SR 스냅샷 갱신 실패 · 이전 값 표시 중</b><span className="tr-dim"> · {allError} · 마지막 정상 {fmtKstFull(all.feeds.sr.fetchedAt ?? all.generatedAt)} · 60초 뒤 다시 읽습니다</span></div>}
+        {allError && !all && <div className="tr-down" role="status"><b>SR 스냅샷 응답 없음</b>{saidError(allError) !== '응답 없음' && <span className="tr-dim"> · {saidError(allError)}</span>}<p>트레이딩룸 봇이 지지·저항 스냅샷을 내주면 여기에 구간이 나타납니다.</p></div>}
+        {allError && all && <div className="tr-band warn" role="status" data-testid="sr-client-stale"><b>SR 스냅샷 갱신 실패 · 이전 값 표시 중</b><span className="tr-dim"> · {saidError(allError)} · 마지막 정상 {fmtKstFull(all.feeds.sr.fetchedAt ?? all.generatedAt)} · 60초 뒤 다시 읽습니다</span></div>}
         {all && <FeedLine meta={all.feeds.sr} what="SR 스냅샷" />}
-        {all && <FeedLine meta={all.feeds.status} what="룸 상태(/api/status)" />}
+        {all && <FeedLine meta={all.feeds.status} what="룸 상태" />}
         {!all && !allError && <p className="sec-empty" role="status">SR 스냅샷 불러오는 중…</p>}
         {all && symbols.length === 0 && all.feeds.sr.ok && <p className="sec-empty">스냅샷에 심볼이 없어요.</p>}
         {symbols.length > 0 && (
@@ -244,8 +245,8 @@ export function SrPanel({ api = liveSrApi, now = Date.now(), feed }: SrPanelProp
           <div className="sr-foot">
             <div className="sr-two">
               <div className="sr-col">
-                <h4 className="sr-h4">룸 상태 <span className="tr-dim">/api/status</span></h4>
-                {room ? <RoomRows room={room} now={now} /> : <p className="sec-empty">룸 상태 미보고 · /api/status 응답 없음</p>}
+                <h4 className="sr-h4">룸 상태</h4>
+                {room ? <RoomRows room={room} now={now} /> : <p className="sec-empty">룸 상태 미보고 · 응답 없음</p>}
               </div>
               <div className="sr-col">
                 <h4 className="sr-h4">분할매수(DCA) <span className="tr-dim">보고된 것만</span></h4>

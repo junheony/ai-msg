@@ -299,7 +299,31 @@ export interface Ver2Ledger {
 }
 /** One bot's line on the Trading scoreboard; null = the bot does not report it (shown as 데이터 없음, never guessed). */
 export interface TradingBotRow { id: string; name: string; pnl: string | null; pnlTone: 'pos' | 'neg' | null; win: string | null; open: string | null; updated: string | null; note: string | null }
-export interface TradingMerged { room: TradingRoomView; ver2: { paper: Ver2Paper; ledger: Ver2Ledger }; scoreboard?: TradingBotRow[] }
+export interface TradingMerged { room: TradingRoomView; ver2: { paper: Ver2Paper; ledger: Ver2Ledger }; scoreboard?: TradingBotRow[]; /** 연구 → 트레이딩: hypothesis gates and entry-zone candidates (labDesk.ts). Absent on an older server. */ lab?: LabDesk }
+
+/* ───────── Lab desk on the Trading room: hypothesis gates + entry zones (read-only files) ───────── */
+
+export type LabGateStepState = 'done' | 'active' | 'todo' | 'blocked';
+export interface LabGateStep { id: 'prereg' | 'backtest' | 'pass' | 'shadow' | 'book'; label: string; state: LabGateStepState; hint: string }
+/** One backtest's verdict, read from metrics.json. PASS = ALL window n ≥ 30 and mean-R 95% CI lower bound > 0. */
+export interface LabBacktest { at: string | null; variants: number; pass: number; base: { variant: string; n: number | null; meanR: number | null; ci: [number, number] | null; winRate: number | null } | null; /** A proxy run (H3 liq-tape): shown, never counted toward PASS. */ proxy: boolean }
+export interface LabGateFamily {
+  /** = the hypothesis folder name. */
+  id: string; short: string; title: string; side: 'long' | 'short' | 'neutral';
+  prereg: 'registered' | 'stub' | 'missing';
+  backtest: LabBacktest | null; proxy: LabBacktest | null;
+  shadow: { ok: boolean; at: string | null; open: number | null; entries: number | null } | null;
+  /** The paper book joined 1:1 as `hyp_<folder>`; null = none yet. */
+  book: string | null;
+  steps: LabGateStep[];
+}
+export interface LabGate { ok: boolean; families: LabGateFamily[]; pass: number; variants: number; at: string | null }
+export interface EntryZone {
+  id: string; symbol: string; side: 'long' | 'short'; entryLo: number; entryHi: number; stop: number | null; tp1: number | null; tp2: number | null;
+  invalid: string | null; validUntil: string; rationale: string; source: string; sourceLabel: string; family: string | null; at: string | null;
+}
+export interface EntryZones { via: 'state' | 'mirror' | 'none'; zones: EntryZone[]; /** Zones valid now, before the MAX_ZONES cap on `zones`. Absent on an older server. */ valid?: number; /** Earliest valid_until over every valid zone (not only the capped list). */ soonest?: string | null; /** Rows read before filtering. */ read: number; expired: number; dupes: number; /** Rows dropped because they were not mode=paper or were malformed. */ dropped: number; at: string | null }
+export interface LabDesk { gate: LabGate; zones: EntryZones }
 
 export interface HubStatus {
   modes: HubMode[];

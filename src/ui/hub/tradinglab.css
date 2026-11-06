@@ -1,0 +1,169 @@
+/* 연구 → 트레이딩 desk (src/ui/hub/TradingLab.tsx, DESIGN_TRADINGLAB.md). Everything under .tl-; colours are the
+   lacquer tokens only (nacre --hub-ok, amber --hub-warn, cinnabar --hub-bad) so the light theme follows. The one bold
+   place is the zone ruler's entry band; the ladder, whisker and drawdown bar stay hairline-quiet.
+   Widths: ≥1180 full rows · 721–1179 two-line rows, zones two-up · ≤720 one column, ladder as dots. */
+
+.tl-desk { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.tl { min-width: 0; padding-bottom: 20px; }
+
+/* each block says its verdict first, in the voice */
+.tl-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 2px 16px; padding: 18px 2px 14px; }
+.tl-title { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); white-space: nowrap; }
+.tl-say { margin: 0; font-family: var(--voice); font-size: calc(22px * var(--font-scale, 1)); font-weight: 620; line-height: 1.3; letter-spacing: -.015em; color: var(--fg-strong); word-break: keep-all; }
+.tl-aside { grid-column: 2; margin: 2px 0 0; max-width: 78ch; color: var(--faint); font-size: var(--fs-xs); line-height: 1.5; word-break: keep-all; }
+
+/* badges: PAPER is the engine's own word; 후보 · 섀도우 is amber; 레거시 and 프록시 are muted */
+.tl-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: var(--fs-2xs); font-weight: 600; line-height: 1.6; white-space: nowrap; background: var(--pill-bg); color: var(--muted); }
+.tl-badge.paper { color: var(--hub-info); background: var(--hub-info-soft); }
+.tl-badge.cand { color: var(--hub-warn); background: var(--hub-warn-soft); }
+.tl-badge.legacy { color: var(--faint); background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.tl-badge.proxy { color: var(--faint); background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); border-radius: var(--r-row, 8px); }
+
+/* ───────── 가설 게이트 ───────── */
+.tl-fams { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.tl-fam { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(0, 2.4fr) minmax(220px, 1.3fr); gap: 12px 24px; align-items: start; padding: 14px 16px; border-radius: var(--r-panel, 16px); background: var(--panel); box-shadow: var(--raise); min-width: 0; }
+.tl-fam-id { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.tl-fam-short { font-family: var(--voice); font-size: calc(20px * var(--font-scale, 1)); font-weight: 620; color: var(--fg-strong); }
+.tl-fam-title { flex: 1 1 100%; color: var(--fg); font-size: var(--fs-sm); word-break: keep-all; }
+.tl-fam-side { color: var(--faint); font-size: var(--fs-xs); }
+.tl-fam-k { margin: 0 0 6px; color: var(--muted); font-size: var(--fs-xs); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.tl-fam-bt { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.tl-proxy { padding-top: 8px; border-top: 1px dashed var(--line-strong); }
+
+/* the ladder: five dots on one hairline; done = nacre, active = nacre ring, blocked = amber, todo = hollow */
+.tl-ladder { min-width: 0; }
+.tl-ladder ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: relative; }
+.tl-ladder li { position: relative; display: flex; flex-direction: column; gap: 2px; padding-top: 18px; min-width: 0; }
+.tl-ladder li::before { content: ""; position: absolute; top: 5px; left: 0; right: 0; height: 1px; background: var(--line-strong); }
+.tl-ladder li:first-child::before { left: 6px; }
+.tl-ladder li:last-child::before { right: auto; width: 6px; }
+.tl-ladder li.done::before { background: var(--hub-ok); }
+.tl-ladder li > i { position: absolute; top: 0; left: 0; width: 11px; height: 11px; border-radius: 50%; box-sizing: border-box; border: 1.5px solid var(--line-strong); background: var(--panel); }
+.tl-ladder li.done > i { background: var(--hub-ok); border-color: var(--hub-ok); }
+.tl-ladder li.active > i { border-color: var(--hub-ok); box-shadow: inset 0 0 0 2px var(--panel), inset 0 0 0 6px var(--hub-ok); }
+.tl-ladder li.blocked > i { border-color: var(--hub-warn); background: color-mix(in srgb, var(--hub-warn) 30%, var(--panel)); }
+.tl-ladder .nm { font-size: var(--fs-xs); font-weight: 600; color: var(--fg); white-space: nowrap; }
+.tl-ladder li.todo .nm { color: var(--faint); font-weight: 500; }
+.tl-ladder .ht { font-size: var(--fs-2xs); color: var(--faint); line-height: 1.35; word-break: keep-all; padding-right: 6px; }
+.tl-ladder li.blocked .ht { color: var(--hub-warn); }
+.tl-ladder .sr, .tl-at { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tl-at b { font-weight: 600; color: var(--fg-strong); }
+
+/* the interval against 0: a hairline track, 0 as a taller tick, the CI as a bar, the mean as a dot */
+.tl-wh { min-width: 0; }
+.tl-wh.none { color: var(--faint); font-size: var(--fs-xs); }
+.tl-wh-track { position: relative; height: 14px; }
+.tl-wh-track::before { content: ""; position: absolute; left: 0; right: 0; top: 7px; height: 1px; background: var(--line); }
+.tl-wh-zero { position: absolute; top: 0; width: 1px; height: 14px; background: var(--fg-strong); opacity: .55; }
+.tl-wh-bar { position: absolute; top: 5px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--hub-bad) 70%, transparent); }
+.tl-wh.clears .tl-wh-bar { background: var(--hub-ok); }
+.tl-wh.proxy .tl-wh-bar { background: transparent; box-shadow: inset 0 0 0 1px var(--faint); }
+.tl-wh-mean { position: absolute; top: 3px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--fg-strong); }
+.tl-wh-n { margin: 4px 0 0; display: flex; flex-wrap: wrap; gap: 0 12px; font-size: var(--fs-2xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.tl-wh-n em { font-style: normal; color: var(--hub-warn); }
+
+/* ───────── 페이퍼 북 ───────── */
+.tl-book-list { list-style: none; margin: 0; padding: 4px 0; border-radius: var(--r-panel, 16px); background: var(--panel); box-shadow: var(--raise); }
+.tl-book { display: grid; grid-template-columns: minmax(180px, 1.6fr) minmax(96px, .7fr) minmax(110px, 1fr) minmax(150px, 1fr) minmax(260px, 1.5fr); gap: 6px 20px; align-items: center; padding: 12px 16px; min-width: 0; }
+.tl-book + .tl-book { border-top: 1px solid var(--line); }
+.tl-book-id { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.tl-book-name { color: var(--fg-strong); font-weight: 600; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.tl-book-meta { color: var(--faint); font-size: var(--fs-2xs); }
+.tl-badges { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.tl-book-gate, .tl-book-open { font-size: var(--fs-2xs); color: var(--muted); }
+.tl-book-open { color: var(--hub-warn); }
+.tl-book-ret { display: flex; flex-direction: column; align-items: flex-end; gap: 0; font-variant-numeric: tabular-nums; }
+.tl-book-ret b { font-size: calc(19px * var(--font-scale, 1)); font-weight: 650; color: var(--fg-strong); line-height: 1.2; }
+.tl-book-ret span { font-size: var(--fs-2xs); color: var(--faint); }
+.tl .pos { color: var(--hub-ok); }
+.tl .neg { color: var(--hub-bad); }
+.tl-book-spark .hs-spark-l { display: none; }
+.tl-book-spark .hs-spark svg { height: 28px; }
+.tl-book-spark .hs-spark.empty { font-size: var(--fs-2xs); color: var(--faint); }
+.tl-book-dd { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "k v" "t t"; gap: 4px 8px; align-items: baseline; font-variant-numeric: tabular-nums; }
+.tl-book-dd .k { grid-area: k; font-size: var(--fs-2xs); color: var(--faint); }
+.tl-book-dd b { grid-area: v; font-size: var(--fs-xs); font-weight: 600; color: var(--fg); }
+.tl-dd-track { grid-area: t; position: relative; height: 5px; border-radius: 3px; background: var(--track); overflow: hidden; }
+.tl-dd-track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--hub-bad); opacity: .85; }
+.tl-book-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 12px; margin: 0; }
+.tl-book-figs div { display: flex; flex-direction: column; min-width: 0; }
+.tl-book-figs dt { font-size: var(--fs-2xs); color: var(--faint); white-space: nowrap; }
+.tl-book-figs dd { margin: 0; font-size: var(--fs-xs); font-weight: 600; color: var(--fg); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tl-foot { margin: 10px 2px 0; color: var(--faint); font-size: var(--fs-xs); }
+
+/* ───────── 좋은자리 후보 ───────── */
+.tl-zone-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 12px; }
+.tl-zone { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px 12px; border-radius: var(--r-panel, 16px); background: var(--panel); box-shadow: var(--raise); min-width: 0; }
+.tl-zone-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.tl-zone-sym { font-size: calc(18px * var(--font-scale, 1)); font-weight: 650; letter-spacing: -.01em; color: var(--fg-strong); overflow-wrap: anywhere; }
+.tl-zone-side { font-size: var(--fs-xs); font-weight: 600; }
+.tl-zone-side.long { color: var(--hub-ok); }
+.tl-zone-side.short { color: var(--hub-bad); }
+.tl-zone-top .tl-badge { margin-left: auto; }
+.tl-zone-body { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 14px; align-items: stretch; }
+
+/* the ruler (자): a spine, the entry band with the nacre sheen, a cinnabar stop tick, nacre target ticks */
+.tl-ruler { position: relative; min-height: 112px; }
+.tl-r-spine { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--line-strong); }
+.tl-r-band { position: absolute; left: 4px; right: 4px; min-height: 4px; border-radius: 3px; background: var(--nacre-sheen); opacity: .78; box-shadow: 0 0 0 1px color-mix(in srgb, var(--hub-ok) 50%, transparent); }
+.tl-r-tick { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; border-radius: 1px; }
+.tl-r-tick.stop { background: var(--hub-bad); }
+.tl-r-tick.tp { left: 8px; right: 8px; background: var(--hub-ok); }
+.tl-r-tick.tp2 { opacity: .55; }
+.tl-zone-px { margin: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 4px; }
+.tl-zone-px div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.tl-zone-px dt { font-size: var(--fs-2xs); color: var(--faint); white-space: nowrap; }
+.tl-zone-px dd { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--fg); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tl-zone-px .stop dt { color: var(--hub-bad); }
+.tl-zone-px .entry dd { color: var(--fg-strong); }
+.tl-zone-px .entry dt { color: var(--hub-ok); }
+.tl-zone-until { margin: 2px 0 0; font-size: var(--fs-xs); font-weight: 600; color: var(--fg); }
+.tl-zone-until span { font-weight: 400; color: var(--faint); }
+.tl-zone-until.urgent { color: var(--hub-warn); }
+.tl-zone-inv, .tl-zone-why { margin: 0; font-size: var(--fs-2xs); line-height: 1.5; color: var(--muted); word-break: keep-all; overflow-wrap: anywhere; }
+.tl-zone-why { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.tl-zone-src { margin: auto 0 0; padding-top: 6px; border-top: 1px solid var(--line); font-size: var(--fs-2xs); color: var(--faint); }
+
+.tl-rest { margin-top: 12px; border-radius: var(--r-panel, 16px); background: var(--panel); box-shadow: var(--raise); padding: 6px 0 8px; }
+.tl-rest-h { margin: 0; padding: 6px 16px 4px; font-size: var(--fs-xs); color: var(--muted); }
+.tl-rest-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); column-gap: 8px; }
+.tl-rest-g { margin: 6px 0 2px; padding: 0 16px; font-size: var(--fs-xs); color: var(--faint); }
+.tl-rest ul { list-style: none; margin: 0; padding: 0; }
+/* fixed tracks: every row is its own grid, so auto tracks would not line up down the list */
+.tl-rest li { display: grid; grid-template-columns: minmax(0, 1fr) 18px 10.5em 7.4em; gap: 4px 12px; align-items: baseline; padding: 7px 16px; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; border-top: 1px solid var(--line); }
+.tl-rest b { color: var(--fg-strong); font-weight: 600; overflow-wrap: anywhere; }
+.tl-rest-px, .tl-rest-until { white-space: nowrap; }
+.tl-rest-side.long { color: var(--hub-ok); } .tl-rest-side.short { color: var(--hub-bad); }
+.tl-rest-until.urgent { color: var(--hub-warn); }
+
+/* ───────── mid widths: two-line rows, the whisker under the ladder ───────── */
+@media (max-width: 1179px) {
+  .tl-fam { grid-template-columns: minmax(130px, .8fr) minmax(0, 2.2fr); }
+  .tl-fam-bt { grid-column: 2; }
+  .tl-book { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "id ret" "dd spark" "figs figs"; gap: 8px 20px; }
+  .tl-book-id { grid-area: id; }
+  .tl-book-ret { grid-area: ret; }
+  .tl-book-spark { grid-area: spark; width: 140px; }
+  .tl-book-dd { grid-area: dd; }
+  .tl-book-figs { grid-area: figs; }
+}
+
+/* ───────── phone ───────── */
+@media (max-width: 720px) {
+  .tl-head { grid-template-columns: minmax(0, 1fr); padding: 14px 0 10px; }
+  .tl-aside { grid-column: 1; }
+  .tl-say { font-size: calc(19px * var(--font-scale, 1)); }
+  .tl-fam { grid-template-columns: minmax(0, 1fr); padding: 12px 14px; gap: 10px; }
+  .tl-fam-bt { grid-column: 1; }
+  .tl-fam-title { flex: 0 1 auto; }
+  /* the ladder shrinks to dots; the step it is at is said in words */
+  .tl-ladder li { padding-top: 12px; }
+  .tl-ladder .nm, .tl-ladder .ht { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .tl-at { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; margin: 4px 0 0; font-size: var(--fs-xs); color: var(--muted); }
+  .tl-book { grid-template-areas: "id ret" "dd dd" "figs figs"; padding: 12px 14px; }
+  .tl-book-spark { display: none; }
+  .tl-book-figs { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 8px; }
+  .tl-zone-grid { grid-template-columns: minmax(0, 1fr); }
+  .tl-rest li { grid-template-columns: minmax(0, 1fr) auto; }
+  .tl-rest-px { grid-column: 1; }
+}
