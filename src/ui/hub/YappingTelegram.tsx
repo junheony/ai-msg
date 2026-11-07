@@ -8,7 +8,7 @@ const LANE: Record<string, string> = { hot: '핫 이슈', storyline: '스토리�
 export const tgLane = (lane: string) => LANE[lane] ?? lane;
 const FIX_LABEL: Record<YappingTgFixStatus, string> = { not_applied: '미적용', prepared: '준비', testing: '테스트', live: '운영반영', unknown: '확인 불가' };
 const FIX_STEPS: YappingTgFixStatus[] = ['prepared', 'testing', 'live'];
-const CERTAINTY: Record<YappingTgIssue['certainty'], string> = { confirmed: '확인됨', suspected: '의심', unknown: '확인 전' };
+const CERTAINTY: Record<YappingTgIssue['certainty'], string> = { confirmed: '확인됨', suspected: '의심', unknown: '확실도 미수집' };
 export const n = (v: number) => v.toLocaleString('ko-KR');
 const hhmm = (iso: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
 export const dayText = (day: string) => { const [, m, d] = day.split('-').map(Number); return `${m}월 ${d}일`; };
@@ -90,9 +90,9 @@ function Issues({ issues }: { issues: Telegram['issues'] }) {
   const open = issues.items.filter((i) => i.fix !== 'live').length;
   return <div className="tg-issues">
     <div className="tg-subhead"><h4>품질 이슈</h4><span className="yp-quiet">{ISSUE_ORIGIN(issues)}{issues.items.length ? ` · 운영반영 전 ${open}건` : ''}</span></div>
-    {issues.items.length ? <ul>{issues.items.map((q, i) => <li key={q.postUrl ?? i} data-fix={q.fix}>
+    {issues.items.length ? <ul>{issues.items.map((q, i) => <li key={q.postUrl ?? q.postNumber ?? i} data-fix={q.fix}>
       <div className="tg-issue-head">
-        {q.postUrl ? <a href={q.postUrl} target="_blank" rel="noopener noreferrer">{q.postUrl.replace('https://', '')}</a> : <span className="yp-quiet">게시물 링크 없음</span>}
+        {q.postUrl ? <a href={q.postUrl} target="_blank" rel="noopener noreferrer">{q.postUrl.replace('https://', '')}</a> : <span className="yp-quiet">{q.postNumber ? `게시물 #${q.postNumber} · 링크 없음` : '게시물 링크 없음'}</span>}
         {q.lane && <span className="yp-tag">{tgLane(q.lane)}</span>}
         <span className={`tg-certainty tg-certainty-${q.certainty}`}>{CERTAINTY[q.certainty]}</span>
         {issues.origin === 'mixed' && q.origin === 'review' && <span className="tg-partial">운영자 검수</span>}

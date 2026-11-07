@@ -88,6 +88,29 @@ describe('X own content · planned hub_summary.x_own', () => {
     expect(x.stage).toBeNull();
   });
   it('stage mapping: anything unknown is 확인 불가, not live', () => {
-    expect(['off', 'prepared', 'ready', 'testing', 'live', 'on', 'LIVE ', 'shipping', 3].map(xStage)).toEqual(['off', 'prepared', 'prepared', 'testing', 'live', 'live', 'live', 'unknown', 'unknown']);
+    expect(['off', 'prepared', 'ready', 'testing', 'live', 'on', 'enabled', 'LIVE ', 'shipping', 3].map(xStage)).toEqual(['off', 'prepared', 'prepared', 'testing', 'live', 'unknown', 'unknown', 'live', 'unknown', 'unknown']);
+  });
+  it('stage goes no further than 준비 unless the bot says so: posted slots, counts and tests never raise it', () => {
+    const raw = summaryFixture(); raw.x_own = { today: { posted: 2 }, plan: { day: '2026-11-06', slots: [{ at: '2026-11-06T22:50:00+09:00', state: 'done', tweet_id: '1' }] }, tests: [{ name: '영어 인용', stage: 'live' }] };
+    expect(buildXOwn({ raw, now: AT_SUMMARY }).stage).toBeNull();
+    raw.x_own.stage = 'prepared';
+    expect(buildXOwn({ raw, now: AT_SUMMARY }).stage).toBe('prepared');
+    raw.x_own.stage = 'on';
+    expect(buildXOwn({ raw, now: AT_SUMMARY }).stage).toBe('unknown');
+    raw.x_own.stage = 'live';
+    expect(buildXOwn({ raw, now: AT_SUMMARY }).stage).toBe('live');
+  });
+  it('a count x_own sends as null reads 미수집 and does not fall back to the lane count', () => {
+    const raw = summaryFixture(); raw.x_own = { today: { posted: null, cap: null, prepared: null, failed: null } };
+    const x = buildXOwn({ raw, now: AT_SUMMARY });
+    expect([x.today.posted, x.today.cap, x.today.prepared, x.today.failed].every((v) => v.value === null && !!v.reason)).toBe(true);
+    expect(JSON.stringify(x.today)).not.toMatch(/"value":0/);
+  });
+  it('Telegram data is never an input: a summary with only telegram figures leaves every X figure 미수집', () => {
+    const raw = { telegram: { today: { by_channel_lane: [{ channel: '@cblaboratory', lane: 'hot', attempts: 4, success: 4, failure: 0 }] }, today_by_lane: { hot: { ok: 4, fail: 0 } }, recent: [{ at: '2026-11-06T22:50:00+09:00', ok: true }] } };
+    const x = buildXOwn({ raw, now: AT_SUMMARY });
+    expect(x.origin).toBe('derived');
+    expect(values(x).every((v) => v.value === null)).toBe(true);
+    expect([x.stage, x.plan, x.recent, x.tests]).toEqual([null, null, null, null]);
   });
 });

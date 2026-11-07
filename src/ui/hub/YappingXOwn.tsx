@@ -51,7 +51,7 @@ export function YappingXOwn({ xOwn: x, now }: { xOwn?: XOwn; now: number }) {
       </div>
       <p className="xo-legend yp-quiet">준비와 테스트는 실제 게시 전 단계예요. 실제로 올라간 글은 ‘게시됨’으로만 표시해요.</p>
       <div className="tg-figures">
-        <Figure label="오늘 게시됨" value={posted.value} sub={cap.value !== null ? `하루 한도 ${n(cap.value)}건` : posted.reason ?? cap.reason} />
+        <Figure label="오늘 게시됨" value={posted.value} sub={posted.value === null ? posted.reason : <>하루 한도 {cap.value === null ? <Na /> : `${n(cap.value)}건`}</>} />
         <Figure label="초안 준비 · 게시 전" value={prepared.value} sub={prepared.value === null ? prepared.reason : '아직 올라가지 않은 글'} />
         <Figure label="실패" value={failed.value} tone={failed.value ? 'warn' : undefined} sub={failed.value === null ? failed.reason : failed.value ? '확인 필요' : '오늘 실패 없음'} />
         <Figure label="오늘 노출" value={x.metrics.impressions.value} unit="회" sub={x.metrics.impressions.value === null ? x.metrics.impressions.reason : '오늘 게시된 영어 원글 합계'} />

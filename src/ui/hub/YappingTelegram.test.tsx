@@ -47,6 +47,16 @@ describe('YappingTelegram', () => {
     expect(root.textContent).toContain('확인 불가');
     expect(root.textContent).not.toMatch(/\b0건/);
   });
+  it('certainty in plain Korean; a bare post number shows as #number, not as a link', () => {
+    const s = tgSummaryFixture();
+    s.quality_issues = [{ post_url: 'https://t.me/cblaboratory/796', fix_status: 'testing', certainty: 'confirmed', findings: ['a'] }, { post_url: 'https://t.me/cblaboratory/795', fix_status: 'prepared', certainty: 'suspected', findings: ['b'] }, { post_id: 801, issue: 'c', fix_status: 'prepared' }];
+    render(<YappingTelegram telegram={buildTelegram({ summary: s, now: TG_NOW })} now={TG_NOW} />);
+    const items = [...screen.getByTestId('yapping-telegram').querySelectorAll('.tg-issues > ul > li')];
+    expect(items.map((li) => li.querySelector('.tg-certainty')!.textContent)).toEqual(['확인됨', '의심', '확실도 미수집']);
+    expect(items[2]!.querySelector('a')).toBeNull();
+    expect(items[2]!.textContent).toContain('게시물 #801 · 링크 없음');
+    expect(screen.getByTestId('yapping-telegram').textContent).not.toMatch(/post_id|confirmed|suspected|null|undefined/);
+  });
   it('review log is labelled as a fallback; a mixed list marks which entries are the owner\u2019s', () => {
     render(<YappingTelegram telegram={buildTelegram({ status: tgStatusFixture(), now: TG_NOW })} now={TG_NOW} />);
     const root = screen.getByTestId('yapping-telegram');

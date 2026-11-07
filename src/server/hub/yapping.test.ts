@@ -229,6 +229,16 @@ describe('Telegram and X own content in the collector', () => {
     expect(m.xOwn?.reason).toBe('야핑봇 요약 API 대기 중');
     expect(m.xOwn?.today.posted.value).toBeNull();
   });
+  it('X own content never reads /api/tg_status: summary down + Telegram up leaves every X figure 미수집', async () => {
+    const t = deps();
+    t.fetchJson.mockImplementation(async (url) => { if (url === HUB_URLS.yappingHubSummary) throw new Error('timeout'); return url === HUB_URLS.yappingTgStatus ? tgStatusFixture() : url === HUB_URLS.yappingDaily ? dailyFixture() : risingFixture(); });
+    const m = await collectYapping(t.d);
+    expect(m.telegram?.today.success).toBe(4);
+    const x = m.xOwn!;
+    expect(x.origin).toBe('none');
+    expect([x.today.posted, x.today.cap, x.today.prepared, x.today.failed, ...Object.values(x.metrics)].every((v) => v.value === null)).toBe(true);
+    expect([x.stage, x.plan, x.recent, x.tests]).toEqual([null, null, null, null]);
+  });
   it('X own content: today\u2019s lane counts without x_own, the planned section when it is sent', async () => {
     let m = await collectYapping(live(summaryFixture()).d);
     expect(m.xOwn).toMatchObject({ origin: 'derived', stage: null, today: { posted: { value: 0 }, cap: { value: 2 } } });

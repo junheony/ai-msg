@@ -18,6 +18,7 @@
  *     observed_rejections: [{ reason: string, count: number }],          // 부분 관측: not a total
  *     recent: [{ at, channel, lane, ok, telegram_url, source_url, headline? }],
  *     quality_issues: [{ post_url, findings: string[], certainty: "confirmed"|"suspected", fix_status: "not_applied"|"prepared"|"testing"|"live", lane? }],
+ *       // also accepted, per entry: { post_id: 795 | "795" | "#795" | post url, issue: string | string[], fix_status }
  *     coverage: string
  *   }
  *
@@ -34,7 +35,7 @@ export interface HubSummaryTelegram {
   sourcing?: { candidates?: number | null; rejected?: number | null; pass_rate?: number | null; unavailable_reason?: string };
   observed_rejections?: { reason: string; count: number }[];
   recent?: { at: string; channel: string; lane: string; ok?: boolean; telegram_url?: string | null; source_url?: string | null; headline?: string }[];
-  quality_issues?: { post_url: string; findings?: string[]; certainty?: string; fix_status?: string; lane?: string }[];
+  quality_issues?: ({ post_url: string; findings?: string[]; certainty?: string; fix_status?: string; lane?: string } | { post_id: number | string; issue: string | string[]; fix_status?: string })[];
   coverage?: string;
 }
 
@@ -182,30 +183,50 @@ function sourcingPart(t: Record<string, unknown> | null): YappingTelegram['sourc
   };
 }
 
-/** Parsed hub_summary.telegram.quality_issues; null = not sent (or not a list), [] = the bot says none. */
+/** Message number of a public post link (t.me/<handle>/<n>); null for anything else. */
+const urlNumber = (url: string | null): string | null => url ? /\/(\d{1,12})$/.exec(url)?.[1] ?? null : null;
+/** A bare post number: 795, "795" or "#795". */
+const bareNumber = (v: unknown): string | null =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? String(v) : typeof v === 'string' && /^#?\d{1,12}$/.test(v.trim()) ? v.trim().replace('#', '') : null;
+const texts = (v: unknown): unknown[] => Array.isArray(v) ? v : v === undefined || v === null ? [] : [v];
+
+/**
+ * Parsed hub_summary.telegram.quality_issues; null = not sent (or not a list), [] = the bot says none.
+ * Two entry shapes are read: { post_url, findings[], certainty, fix_status, lane? } and { post_id, issue, fix_status }.
+ */
 function summaryIssues(t: Record<string, unknown> | null): YappingTgIssue[] | null {
   if (!t || !Array.isArray(t.quality_issues)) return null;
   return objs(t.quality_issues).slice(0, 20).flatMap((q): YappingTgIssue[] => {
-    const findings = (Array.isArray(q.findings) ? q.findings : []).map((f) => clean(f, 160)).filter(Boolean).slice(0, 6);
-    const postUrl = publicPostUrl(q.post_url);
+    const findings = [...texts(q.findings), ...texts(q.issue)].map((f) => clean(f, 160)).filter(Boolean).slice(0, 6);
+    // A private chat (t.me/c/…, or a non-public channel next to the id) never shows its message number.
+    const privateChat = [q.post_url, q.post_id].some((v) => typeof v === 'string' && /t\.me\/c\//.test(v)) || ('channel' in q && channelNamer()(q.channel).kind === 'private');
+    const postUrl = privateChat ? null : publicPostUrl(q.post_url) ?? publicPostUrl(q.post_id);
+    const postNumber = privateChat ? null : urlNumber(postUrl) ?? bareNumber(q.post_id);
     // An entry with neither a public post nor a finding says nothing the page can show.
-    if (!postUrl && !findings.length) return [];
-    return [{ postUrl, lane: typeof q.lane === 'string' ? lane(q.lane) : null, findings, certainty: certainty(q.certainty), fix: fixStatus(q.fix_status), origin: 'summary' }];
+    if (!postNumber && !findings.length) return [];
+    return [{ postUrl, postNumber, lane: typeof q.lane === 'string' ? lane(q.lane) : null, findings, certainty: certainty(q.certainty), fix: fixStatus(q.fix_status), origin: 'summary' }];
   });
 }
 
+/** Same post: both links equal, or (when one side only has a number) the same message number. */
+const samePost = (a: YappingTgIssue, b: YappingTgIssue): boolean =>
+  a.postUrl && b.postUrl ? a.postUrl === b.postUrl : !!a.postNumber && a.postNumber === b.postNumber;
+
 /**
  * The bot's own list wins post by post. An owner-review entry stays only for a post the bot has not reported (the
- * hard-coded log is a fallback, never an override). Either kind picks up time, headline and lane from the send log.
+ * hard-coded log is a fallback, never an override). A bot entry given only by number borrows the review's link.
+ * Either kind picks up time, headline and lane from the send log.
  */
 function issuesPart(t: Record<string, unknown> | null, recent: YappingTgPost[]): YappingTelegram['issues'] {
-  const fromBot = summaryIssues(t);
-  const reported = new Set((fromBot ?? []).map((q) => q.postUrl).filter((u): u is string => !!u));
-  const review = TELEGRAM_REVIEW_LOG.items.filter((q) => !q.postUrl || !reported.has(q.postUrl)).map((q): YappingTgIssue => ({ ...q, origin: 'review' }));
-  const sent = new Map(recent.filter((p) => p.telegramUrl).map((p) => [p.telegramUrl!, p]));
+  const reviewed = TELEGRAM_REVIEW_LOG.items.map((q): YappingTgIssue => ({ ...q, postNumber: urlNumber(q.postUrl), origin: 'review' }));
+  const fromBot = summaryIssues(t)?.map((q) => q.postUrl ? q : { ...q, postUrl: reviewed.find((r) => samePost(q, r))?.postUrl ?? null }) ?? null;
+  const review = reviewed.filter((q) => !(fromBot ?? []).some((b) => samePost(b, q)));
+  const sent = recent.filter((p) => p.telegramUrl);
   const items = [...(fromBot ?? []), ...review].map((q): YappingTgIssue => {
-    const p = q.postUrl ? sent.get(q.postUrl) : undefined;
-    return { ...q, lane: q.origin === 'review' && p ? p.lane : q.lane ?? p?.lane ?? null, at: p?.at ?? null, title: p?.title || null };
+    // A number alone matches the send log only when exactly one public post has it.
+    const byNumber = q.postUrl ? [] : sent.filter((p) => urlNumber(p.telegramUrl) === q.postNumber);
+    const p = q.postUrl ? sent.find((s) => s.telegramUrl === q.postUrl) : byNumber.length === 1 ? byNumber[0] : undefined;
+    return { ...q, postUrl: q.postUrl ?? p?.telegramUrl ?? null, lane: q.origin === 'review' && p ? p.lane : q.lane ?? p?.lane ?? null, at: p?.at ?? null, title: p?.title || null };
   });
   const origin = !items.length ? (fromBot ? 'summary' : 'none') : !review.length ? 'summary' : fromBot?.length ? 'mixed' : 'review';
   return { items, origin, reviewedOn: review.length ? TELEGRAM_REVIEW_LOG.reviewedOn : null };

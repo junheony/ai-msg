@@ -18,7 +18,9 @@
  *     tests: [{ name, stage, note? }]                     // e.g. English quote test
  *   }
  *
- * The stage is never inferred: a post that went out today does not make the lane "live" here.
+ * The stage is never inferred: a post that went out today does not make the lane "live" here. Without the bot's own
+ * word it reads 미수집; testing/live show only when x_own.stage says exactly that. GET /api/tg_status (Telegram) is
+ * never an input here — a Telegram send says nothing about X.
  */
 import type { YappingTgValue, YappingXOwn, YappingXOwnPost, YappingXSlot, YappingXStage } from '../../shared/hub-types';
 import { isObj, objs, scrub, toIso } from './shared';
@@ -42,7 +44,8 @@ const ownUrl = (id: unknown): string | null => {
   return s ? `https://x.com/cblabx/status/${s}` : null;
 };
 
-const STAGE: Record<string, YappingXStage> = { off: 'off', disabled: 'off', prepared: 'prepared', ready: 'prepared', testing: 'testing', test: 'testing', live: 'live', on: 'live' };
+// Only an explicit word moves past 준비: "on"/"enabled" says the lane runs, not that it is in test or live.
+const STAGE: Record<string, YappingXStage> = { off: 'off', disabled: 'off', prepared: 'prepared', ready: 'prepared', testing: 'testing', test: 'testing', live: 'live' };
 export const xStage = (v: unknown): YappingXStage => typeof v === 'string' ? STAGE[v.trim().toLowerCase()] ?? 'unknown' : 'unknown';
 
 /** The bot's slot states (pending with/without a draft, leased, done, missed) and the planned names, mapped to five. */
@@ -97,6 +100,8 @@ export function buildXOwn(input: { raw: unknown; reason?: string | null; now: nu
     : jobPlan(sum?.health);
   const none = !sum;
   const why = (s: string) => none ? summaryReason ?? '야핑봇 요약을 받지 못함' : s;
+  // A count x_own sends as null means "not collected": it reads 미수집 and does not fall back to another figure.
+  const sentNull = (k: string) => !!xToday && k in xToday && xToday[k] === null;
   const pick = (k: string) => xToday && count(xToday[k]) !== null ? xToday[k] : undefined;
   // A plan for an earlier service day says nothing about today's drafts.
   const planToday = !!plan && plan.day === xServiceDay(input.now);
@@ -115,9 +120,9 @@ export function buildXOwn(input: { raw: unknown; reason?: string | null; now: nu
     stage: x && 'stage' in x ? xStage(x.stage) : null,
     stageNote: x ? clean(x.stage_note, 120) || null : null,
     today: {
-      posted: value(pick('posted') ?? aToday?.post, why('오늘 게시 수를 받지 못함')),
-      cap: value(pick('cap') ?? aCaps?.post, why('하루 한도를 받지 못함')),
-      prepared: value(prepared, why(plan && !planToday ? '오늘 게시 계획이 아직 없음' : '게시 계획을 아직 받지 못함')),
+      posted: value(sentNull('posted') ? null : pick('posted') ?? aToday?.post, why('오늘 게시 수를 받지 못함')),
+      cap: value(sentNull('cap') ? null : pick('cap') ?? aCaps?.post, why('하루 한도를 받지 못함')),
+      prepared: value(sentNull('prepared') ? null : prepared, why(plan && !planToday ? '오늘 게시 계획이 아직 없음' : '게시 계획을 아직 받지 못함')),
       failed: value(pick('failed'), why(NO_FAILED)),
     },
     plan,

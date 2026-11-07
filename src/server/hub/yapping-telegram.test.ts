@@ -121,6 +121,61 @@ describe('telegram adapter · quality issues: bot list first, owner review as fa
   });
 });
 
+describe('telegram adapter · quality_issues in both shapes', () => {
+  const view = (t: ReturnType<typeof buildTelegram>) => t.issues.items.map((i) => [i.postUrl, i.postNumber, i.findings, i.certainty, i.fix, i.origin]);
+  it('shape A { post_url, findings[], certainty, fix_status, lane }: read as sent, numbered from the link', () => {
+    const summary = tgSummaryFixture();
+    summary.quality_issues = [{ post_url: 'https://t.me/cblaboratory/795', findings: ['이미지 불일치'], certainty: 'suspected', fix_status: 'prepared', lane: 'storyline' }, { post_url: 'https://t.me/cblaboratory/796', findings: ['오분류'], certainty: 'confirmed', fix_status: 'live' }];
+    const t = buildTelegram({ summary, now: TG_NOW });
+    expect(t.issues.origin).toBe('summary');
+    expect(view(t)).toEqual([
+      ['https://t.me/cblaboratory/795', '795', ['이미지 불일치'], 'suspected', 'prepared', 'summary'],
+      ['https://t.me/cblaboratory/796', '796', ['오분류'], 'confirmed', 'live', 'summary']]);
+    expect(t.issues.items[0]).toMatchObject({ lane: 'storyline', at: '2026-11-07T03:01:04.000Z' });
+  });
+  it('shape B { post_id, issue, fix_status }: the number maps onto #795/#796, replaces the owner entry and borrows its link', () => {
+    const summary = tgSummaryFixture();
+    summary.quality_issues = [{ post_id: 795, issue: '사진 검증 추가', fix_status: 'testing' }, { post_id: '#796', issue: ['분류 기준 수정', '게임 농담 제외'], fix_status: 'not_applied' }];
+    const t = buildTelegram({ summary, now: TG_NOW });
+    expect(t.issues.origin).toBe('summary');
+    expect(t.issues.reviewedOn).toBeNull();
+    expect(view(t)).toEqual([
+      ['https://t.me/cblaboratory/795', '795', ['사진 검증 추가'], 'unknown', 'testing', 'summary'],
+      ['https://t.me/cblaboratory/796', '796', ['분류 기준 수정', '게임 농담 제외'], 'unknown', 'not_applied', 'summary']]);
+    // Time and headline still come from the send log.
+    expect(t.issues.items[0]).toMatchObject({ at: '2026-11-07T03:01:04.000Z', title: 'Introducing Voice. Talk to your Muse and Muse talks back' });
+  });
+  it('shape B for a post the review never had: linked only when the send log has exactly one post with that number', () => {
+    const status = tgStatusFixture();
+    const t = buildTelegram({ summary: { quality_issues: [{ post_id: '11776', issue: '데이터 출처 누락', fix_status: 'prepared' }, { post_id: 999, issue: '기록 없음', fix_status: 'bogus' }] }, status, now: TG_NOW });
+    expect(t.issues.origin).toBe('mixed');
+    expect(view(t).slice(0, 2)).toEqual([
+      ['https://t.me/blockschool/11776', '11776', ['데이터 출처 누락'], 'unknown', 'prepared', 'summary'],
+      [null, '999', ['기록 없음'], 'unknown', 'unknown', 'summary']]);
+  });
+  it('mixed shapes in one list: A for #796, B for #795, both owner entries retired', () => {
+    const summary = tgSummaryFixture();
+    summary.quality_issues = [{ post_url: 'https://t.me/cblaboratory/796', findings: ['오분류'], certainty: 'confirmed', fix_status: 'prepared' }, { post_id: '795', issue: '말투 필터', fix_status: 'live' }, 'junk', { post_id: 'abc' }];
+    const t = buildTelegram({ summary, now: TG_NOW });
+    expect(t.issues.origin).toBe('summary');
+    expect(view(t)).toEqual([
+      ['https://t.me/cblaboratory/796', '796', ['오분류'], 'confirmed', 'prepared', 'summary'],
+      ['https://t.me/cblaboratory/795', '795', ['말투 필터'], 'unknown', 'live', 'summary']]);
+  });
+  it('mixed with the fallback: B reports only #796, the owner entry for #795 stays', () => {
+    const summary = tgSummaryFixture();
+    summary.quality_issues = [{ post_id: 796, issue: '분류 수정', fix_status: 'testing' }];
+    const t = buildTelegram({ summary, now: TG_NOW });
+    expect(t.issues.origin).toBe('mixed');
+    expect(t.issues.items.map((i) => [i.postNumber, i.origin, i.fix])).toEqual([['796', 'summary', 'testing'], ['795', 'review', 'not_applied']]);
+  });
+  it('a private chat never shows its number, in either shape', () => {
+    const t = buildTelegram({ summary: { quality_issues: [{ post_id: 'https://t.me/c/9999999999/45278', issue: 'x', fix_status: 'live' }, { post_id: 45172, channel: FAKE_PRIVATE, issue: 'y' }] }, now: TG_NOW });
+    expect(t.issues.items.filter((i) => i.origin === 'summary').map((i) => [i.postUrl, i.postNumber])).toEqual([[null, null], [null, null]]);
+    expect(JSON.stringify(t.issues)).not.toMatch(NO_ID);
+  });
+});
+
 describe('telegram adapter · planned hub_summary.telegram', () => {
   it('prefers summary fields over derivation', () => {
     const t = buildTelegram({ summary: tgSummaryFixture(), status: tgStatusFixture(), now: TG_NOW });

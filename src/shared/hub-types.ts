@@ -232,6 +232,8 @@ export interface YappingTgLaneRow {
 export interface YappingTgPost { at: string; channel: YappingTgChannel; lane: string; ok: boolean | null; telegramUrl: string | null; sourceUrl: string | null; title: string }
 export interface YappingTgIssue {
   postUrl: string | null; lane: string | null; findings: string[]; certainty: 'confirmed' | 'suspected' | 'unknown'; fix: YappingTgFixStatus;
+  /** Message number of the post (795 for t.me/…/795); the key that merges a bot entry sent as a bare post_id. */
+  postNumber?: string | null;
   /** summary = the bot's own record; review = the owner's hard-coded review, shown only for a post the bot has not reported. */
   origin?: 'summary' | 'review';
   /** When the post went out and its headline, from the bot's send log when it still holds the post. */

@@ -39,6 +39,13 @@ describe('YappingXOwn', () => {
     expect([...root.querySelectorAll('.xo-tests .tg-fix-label')].map((l) => l.textContent)).toEqual(['테스트', '운영']);
     expect(root.textContent).not.toMatch(DEV_TEXT);
   });
+  it('posted known but cap null: the cap reads 미수집, never 0', () => {
+    const raw = summaryFixture(); raw.x_own = { today: { posted: 1, cap: null } };
+    render(<YappingXOwn xOwn={buildXOwn({ raw, now: AT_SUMMARY })} now={AT_SUMMARY} />);
+    const root = screen.getByTestId('yapping-xown');
+    expect(root.querySelector('.tg-figure p')!.textContent).toBe('하루 한도 미수집');
+    expect(root.textContent).not.toMatch(DEV_TEXT);
+  });
   it('no summary at all: the reason once, every figure 미수집, no zero', () => {
     render(<YappingXOwn xOwn={buildXOwn({ raw: null, reason: '야핑봇 요약 API 대기 중', now: AT_SUMMARY })} now={AT_SUMMARY} />);
     const root = screen.getByTestId('yapping-xown');
