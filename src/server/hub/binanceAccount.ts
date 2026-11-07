@@ -42,7 +42,8 @@ export const BINANCE_PATHS = {
 } as const;
 
 export const BINANCE_CACHE_MS = 60_000;
-export const PERMS_RECHECK_MS = 6 * HOUR_MS;
+/** Every round (sapi weight 1): a key that gains trade / withdraw rights stops being read within one cache period. */
+export const PERMS_RECHECK_MS = BINANCE_CACHE_MS;
 /** A key that failed the check is looked at again sooner (the owner may have just fixed it on Binance). */
 export const PERMS_BAD_RECHECK_MS = 10 * 60_000;
 export const WEIGHT_CEILING = 1800;
@@ -146,7 +147,7 @@ export function parseCredsFile(text: string): Partial<Creds> {
     if (!m) continue;
     let v = (m[2] ?? '').trim();
     if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
-    if (m[1] === 'BINANCE_API_KEY' && v) out.apiKey = v;
+    if (m[1] === 'BINANCE_API_KEY' && v) out.apiKey ??= v;
     if ((m[1] === 'BINANCE_API_SECRET' || m[1] === 'BINANCE_SECRET_KEY') && v) out.apiSecret ??= v;
   }
   return out;
@@ -181,7 +182,16 @@ export const liveCredsFs: CredsFs = {
     try { const s = await fs.stat(file); return { mode: s.mode & 0o777, isFile: s.isFile() }; }
     catch (err) { if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null; throw err; }
   },
-  read: async (file) => { try { return await fs.readFile(file, 'utf8'); } catch { return null; } },
+  // The mode is checked again on the opened file itself, so a swap between `stat` and `read` cannot slip through.
+  read: async (file) => {
+    let fh: fs.FileHandle | undefined;
+    try {
+      fh = await fs.open(file, 'r');
+      const s = await fh.stat();
+      if (!s.isFile() || (s.mode & 0o077) !== 0) return null;
+      return await fh.readFile('utf8');
+    } catch { return null; } finally { await fh?.close().catch(() => undefined); }
+  },
 };
 
 /* ───────── restrictions ───────── */
@@ -193,7 +203,7 @@ export function checkRestrictions(body: unknown): Restrictions {
   const b = isObj(body) ? body : {};
   const on = new Set<string>();
   for (const [k, v] of Object.entries(b)) {
-    if (k === 'enableReading' || v !== true) continue;
+    if (k === 'enableReading' || k === 'enableFixReadOnly' || v !== true) continue;
     if (k in UNSAFE_FLAGS) on.add(UNSAFE_FLAGS[k]!);
     else if (/^(enable|permits)/.test(k)) on.add(k.slice(0, 40));
   }
@@ -225,13 +235,16 @@ export function normPosition(r: Record<string, unknown>): BinancePosition | null
   const lev = pos0(r.leverage);
   const derived = lev === null && notional !== null && im !== null ? Math.abs(notional) / im : null;
   const iso = n(r.isolatedWallet) ?? n(r.isolatedMargin);
+  // Binance's ROE: on the margin the position was opened with (|qty| · entry / leverage), not today's margin.
+  const entry0 = pos0(r.entryPrice);
+  const roeBase = lev !== null && entry0 !== null ? (Math.abs(amt) * entry0) / lev : null;
   const mt = str(r.marginType, 10)?.toLowerCase();
   return {
     symbol, side, qty: Math.abs(amt),
     entry: pos0(r.entryPrice), mark, liq,
     liqDistPct: mark !== null && liq !== null ? round((Math.abs(mark - liq) / mark) * 100) : null,
     leverage: lev ?? (derived === null ? null : round(derived, 1)), leverageDerived: lev === null && derived !== null,
-    upnl, roePct: upnl !== null && im !== null ? round((upnl / im) * 100) : null,
+    upnl, roePct: upnl === null ? null : roeBase !== null && roeBase > 0 ? round((upnl / roeBase) * 100) : im !== null ? round((upnl / im) * 100) : null,
     notional,
     marginType: mt === 'isolated' || mt === 'cross' ? mt : iso !== null ? (iso > 0 ? 'isolated' : 'cross') : null,
     updatedAt: toIso(n(r.updateTime)),
@@ -275,7 +288,7 @@ export function normSpot(b: unknown): BinanceSpot | null {
 }
 
 export function summarize(futures: BinanceFutures | null, spot: BinanceSpot | null, positions: BinancePosition[], orders: BinanceOrder[]): BinanceSummary {
-  const parts = [futures?.balance ?? null, spot ? spot.stableTotal : null].filter((v): v is number => v !== null);
+  const parts = [futures ? (futures.marginBalance ?? futures.balance) : null, spot ? spot.stableTotal : null].filter((v): v is number => v !== null);
   let riskiest: BinanceSummary['riskiest'] = null;
   for (const p of positions) if (p.liqDistPct !== null && (riskiest === null || p.liqDistPct < riskiest.liqDistPct)) riskiest = { symbol: p.symbol, side: p.side, liqDistPct: p.liqDistPct };
   return { totalUsdt: parts.length ? round(parts.reduce((a, b) => a + b, 0), 2) : null, unrealized: futures?.unrealized ?? null, marginUsedPct: futures?.marginUsedPct ?? null, positions: positions.length, openOrders: orders.length, riskiest, otherCoins: spot?.others.length ?? 0 };

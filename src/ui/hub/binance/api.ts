@@ -26,14 +26,15 @@ export function useBinanceFeed(api: BinanceApi = liveBinanceApi, enabled = true)
   const [feed, setFeed] = useState<BinanceFeed>({ view: null, error: null });
   useEffect(() => {
     if (!enabled) return;
-    let alive = true, timer: ReturnType<typeof setTimeout> | undefined;
+    let alive = true, busy = false, timer: ReturnType<typeof setTimeout> | undefined;
     const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
     const poll = async () => {
       clearTimeout(timer);
-      if (hidden()) return;
+      if (hidden() || busy) return;
+      busy = true;
       try { const view = await api.account(); if (alive) setFeed({ view, error: null }); }
       catch (e: unknown) { if (alive) setFeed((f) => ({ view: f.view, error: e instanceof Error ? e.message : String(e) })); }
-      finally { if (alive && !hidden()) timer = setTimeout(() => { void poll(); }, BINANCE_POLL_MS); }
+      finally { busy = false; if (alive && !hidden()) timer = setTimeout(() => { void poll(); }, BINANCE_POLL_MS); }
     };
     const onVis = () => { if (!hidden()) void poll(); else clearTimeout(timer); };
     document.addEventListener('visibilitychange', onVis);

@@ -14,10 +14,10 @@ export const CREDS_TEXT = `# read-only\nBINANCE_API_KEY=${FAKE_KEY}\nBINANCE_API
 export const restrictionsReadOnly = { ipRestrict: true, createTime: 1_700_000_000_000, enableReading: true, enableWithdrawals: false, enableInternalTransfer: false, permitsUniversalTransfer: false, enableVanillaOptions: false, enableFutures: false, enableMargin: false, enableSpotAndMarginTrading: false, enablePortfolioMarginTrading: false, enableFixApiTrade: false, enableFixReadOnly: false };
 
 export const fAccount = {
-  totalInitialMargin: '1406.21470000', totalMaintMargin: '70.31073500', totalWalletBalance: '12840.55210000', totalUnrealizedProfit: '-184.27310000',
-  totalMarginBalance: '12656.27900000', totalPositionInitialMargin: '1406.21470000', totalOpenOrderInitialMargin: '0.00000000', totalCrossWalletBalance: '12840.55210000',
+  totalInitialMargin: '1406.21470000', totalMaintMargin: '70.31073500', totalWalletBalance: '12656.28210000', totalUnrealizedProfit: '-184.27310000',
+  totalMarginBalance: '12656.27900000', totalPositionInitialMargin: '1406.21470000', totalOpenOrderInitialMargin: '0.00000000', totalCrossWalletBalance: '12656.28210000',
   totalCrossUnPnl: '-184.27310000', availableBalance: '11250.06430000', maxWithdrawAmount: '11250.06430000',
-  assets: [{ asset: 'USDT', walletBalance: '12840.55210000', unrealizedProfit: '-184.27310000' }], positions: [],
+  assets: [{ asset: 'USDT', walletBalance: '12656.28210000', unrealizedProfit: '-184.27310000' }], positions: [],
 };
 
 export const fPositions = [

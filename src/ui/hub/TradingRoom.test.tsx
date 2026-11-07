@@ -219,7 +219,7 @@ describe('내 바이낸스 in the Trading room', () => {
     const panel = screen.getByTestId('bn-panel');
     expect(panel.closest('[data-testid="tr-room"]')).toBeNull();
     expect(panel.closest('.hs-card, [data-testid="hub-sources"]')).toBeNull();
-    for (const card of document.querySelectorAll('.hs-card')) expect(card.textContent).not.toContain('16,710.99');
+    for (const card of document.querySelectorAll('.hs-card')) expect(card.textContent).not.toContain('16,526.72');
     expect(panel.querySelectorAll('button, input, select, form, a[href]').length).toBe(0);
     cleanup();
     const ops = STATUS.modes.find((m) => m.id === 'ops')!;

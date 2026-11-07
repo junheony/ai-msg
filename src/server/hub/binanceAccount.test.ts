@@ -1,7 +1,10 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PassThrough } from 'node:stream';
 import type { ServerResponse } from 'node:http';
-import { BINANCE_CACHE_MS, BINANCE_PATHS, PERMS_RECHECK_MS, binanceCredsLocation, binanceFetch, checkRestrictions, createBinanceAccount, fallbackCredsFs, loadCreds, n, normFutures, normOrder, normPosition, normSpot, parseCredsFile, redact, serveBinance, sign, signedQuery, type BinanceHttp, type CredsFs } from './binanceAccount';
+import { BINANCE_CACHE_MS, BINANCE_PATHS, PERMS_RECHECK_MS, binanceCredsLocation, binanceFetch, checkRestrictions, createBinanceAccount, fallbackCredsFs, liveCredsFs, loadCreds, n, normFutures, normOrder, normPosition, normSpot, parseCredsFile, redact, serveBinance, sign, signedQuery, type BinanceHttp, type CredsFs } from './binanceAccount';
 import { BN_NOW, CREDS_PATH, CREDS_TEXT, FAKE_KEY, FAKE_SECRET, bnStates, bnView, credsFs, fAccount, fPositions, fakeHttp, restrictionsReadOnly, sAccount, type FakeCall } from '../../test/binanceFixture';
 
 const service = (o: { routes?: Parameters<typeof fakeHttp>[0]; mode?: number; text?: string | null; clock?: { t: number } } = {}) => {
@@ -84,7 +87,7 @@ describe('credentials file', () => {
 describe('read-only guard', () => {
   it('reading only → ok; every other flag on → nothing is read', async () => {
     expect(checkRestrictions(restrictionsReadOnly)).toMatchObject({ ok: true, on: [], ipRestrict: true });
-    for (const flag of ['enableWithdrawals', 'enableSpotAndMarginTrading', 'enableFutures', 'enableMargin', 'enableInternalTransfer', 'permitsUniversalTransfer', 'enableSomethingNew']) {
+    for (const flag of ['enableWithdrawals', 'enableSpotAndMarginTrading', 'enableFutures', 'enableMargin', 'enableInternalTransfer', 'permitsUniversalTransfer', 'enableFixApiTrade', 'enableSomethingNew']) {
       expect(checkRestrictions({ ...restrictionsReadOnly, [flag]: true }).ok).toBe(false);
       const { svc, calls } = service({ routes: { [BINANCE_PATHS.restrictions]: { body: { ...restrictionsReadOnly, [flag]: true } } } });
       const v = await svc.get();
@@ -94,22 +97,21 @@ describe('read-only guard', () => {
       expect(paths(calls)).toEqual([BINANCE_PATHS.restrictions]);
     }
     expect(checkRestrictions({ ...restrictionsReadOnly, enableReading: false }).ok).toBe(false);
+    expect(checkRestrictions({ ...restrictionsReadOnly, enableFixReadOnly: true }).ok).toBe(true);
   });
   it('ipRestrict false is reported for the 경고 badge', async () => {
     const v = await bnView({ routes: { [BINANCE_PATHS.restrictions]: { body: { ...restrictionsReadOnly, ipRestrict: false } } } });
     expect(v.state).toBe('ok');
     expect(v.ipRestricted).toBe(false);
   });
-  it('checks the restrictions first, then only every 6 hours (and again at once when the key changes)', async () => {
+  it('checks the restrictions first in every round, so a key that gains trade rights stops being read next round', async () => {
     const { svc, calls, clock } = service();
     await svc.get();
     expect(calls[0]!.url.pathname).toBe(BINANCE_PATHS.restrictions);
     clock.t += BINANCE_CACHE_MS + 1; calls.length = 0;
     await svc.get();
-    expect(paths(calls)).not.toContain(BINANCE_PATHS.restrictions);
-    clock.t += PERMS_RECHECK_MS; calls.length = 0;
-    await svc.get();
     expect(paths(calls)[0]).toBe(BINANCE_PATHS.restrictions);
+    expect(PERMS_RECHECK_MS).toBeLessThanOrEqual(BINANCE_CACHE_MS);
   });
   it('a failed restrictions check reads nothing', async () => {
     const { svc, calls } = service({ routes: { [BINANCE_PATHS.restrictions]: { status: 401, body: { code: -2015, msg: `Invalid API-key, IP, or permissions for action, request ip: 1.2.3.4 key ${FAKE_KEY}` } } } });
@@ -180,7 +182,7 @@ describe('cache, backoff, weight', () => {
     } });
     const v = await svc.get();
     expect(v.state).toBe('ok');
-    expect(v.data?.futures?.balance).toBe(12840.5521);
+    expect(v.data?.futures?.balance).toBe(12656.2821);
     expect(paths(calls).filter((p) => p === '/fapi/v1/time')).toHaveLength(1);
   });
   it('-1021 that persists after the one correction is an error, not a loop', async () => {
@@ -203,7 +205,7 @@ describe('normalisation', () => {
     expect([n('0.00100000'), n('-184.27'), n(''), n('abc'), n(null), n(3)]).toEqual([0.001, -184.27, null, null, null, 3]);
   });
   it('futures account', () => {
-    expect(normFutures(fAccount)).toEqual({ balance: 12840.5521, unrealized: -184.2731, marginBalance: 12656.279, initialMargin: 1406.2147, maintMargin: 70.310735, available: 11250.0643, marginUsedPct: 11.11 });
+    expect(normFutures(fAccount)).toEqual({ balance: 12656.2821, unrealized: -184.2731, marginBalance: 12656.279, initialMargin: 1406.2147, maintMargin: 70.310735, available: 11250.0643, marginUsedPct: 11.11 });
   });
   it('positions: side, derived leverage, ROE, liquidation distance; flat rows dropped', () => {
     const ps = fPositions.map(normPosition).filter(Boolean);
@@ -227,7 +229,7 @@ describe('normalisation', () => {
     const v = await bnView();
     expect(v.state).toBe('ok');
     const d = v.data!;
-    expect(d.summary).toEqual({ totalUsdt: 16710.99, unrealized: -184.2731, marginUsedPct: 11.11, positions: 3, openOrders: 4, riskiest: { symbol: 'SOLUSDT', side: 'short', liqDistPct: 8.24 }, otherCoins: 2 });
+    expect(d.summary).toEqual({ totalUsdt: 16526.72, unrealized: -184.2731, marginUsedPct: 11.11, positions: 3, openOrders: 4, riskiest: { symbol: 'SOLUSDT', side: 'short', liqDistPct: 8.24 }, otherCoins: 2 });
     expect(d.positions[0]!.symbol).toBe('SOLUSDT');
     expect(d.orders.map((o) => o.market)).toEqual(['futures', 'futures', 'futures', 'spot']);
     expect(d.fills.length).toBe(4);
@@ -237,7 +239,7 @@ describe('normalisation', () => {
     const v = await bnView({ routes: { '/api/v3/account': { status: 500, body: null } } });
     expect(v.state).toBe('ok');
     expect(v.data!.spot).toBeNull();
-    expect(v.data!.summary.totalUsdt).toBe(12840.55);
+    expect(v.data!.summary.totalUsdt).toBe(12656.28);
     expect(v.data!.partial).toEqual(['현물 잔고 · HTTP 500']);
   });
 });
@@ -280,7 +282,7 @@ describe('scrubbing', () => {
     expect(head!.h['cache-control']).toBe('no-store');
     const j = JSON.parse(body);
     expect(j.state).toBe('ok');
-    expect(j.data.futures.balance).toBe(12840.5521);
+    expect(j.data.futures.balance).toBe(12656.2821);
     expect(j.credsPath).toBe(CREDS_PATH);
     expect(leak(body)).toEqual([]);
   });
@@ -296,5 +298,19 @@ describe('NEXUS read key fallback', () => {
     expect(await loadCreds(fx, '/h/.config/deck/binance-readonly.env')).toEqual({ ok: true, creds: { apiKey: 'ok', apiSecret: 'os' } });
     files['/h/.config/deck/binance-readonly.env'] = { mode: 0o644, text: '' };
     expect((await loadCreds(fx, '/h/.config/deck/binance-readonly.env')).ok).toBe(false);
+  });
+  it('the first key and the first secret win, so a second pair never mixes with the first', () => {
+    expect(parseCredsFile('BINANCE_API_KEY=a\nBINANCE_SECRET_KEY=s\nBINANCE_API_KEY=b\nBINANCE_API_SECRET=t\n')).toEqual({ apiKey: 'a', apiSecret: 's' });
+  });
+  it('the live read checks the opened file itself: group/other-readable reads nothing (temp dir only)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bn-creds-'));
+    try {
+      const f = path.join(dir, 'k.env');
+      fs.writeFileSync(f, 'BINANCE_API_KEY=x\n', { mode: 0o600 });
+      expect(await liveCredsFs.read(f)).toContain('BINANCE_API_KEY');
+      fs.chmodSync(f, 0o644);
+      expect(await liveCredsFs.read(f)).toBeNull();
+      expect(await liveCredsFs.read(dir)).toBeNull();
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 });

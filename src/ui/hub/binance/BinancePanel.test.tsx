@@ -20,7 +20,7 @@ describe('BinancePanel', () => {
     const { container } = panel(S.ok);
     const p = screen.getByTestId('bn-panel');
     expect(p.dataset.state).toBe('ok');
-    expect(screen.getByTestId('bn-summary').textContent).toMatch(/총 자산 \$16,710\.99.*미실현 -\$184\.27.*증거금 11\.1%.*포지션 3.*미체결 4.*가장 위험 SOLUSDT 숏 8\.2%/);
+    expect(screen.getByTestId('bn-summary').textContent).toMatch(/총 자산 \$16,526\.72.*미실현 -\$184\.27.*증거금 11\.1%.*포지션 3.*미체결 4.*가장 위험 SOLUSDT 숏 8\.2%/);
     expect(screen.getByTestId('bn-tiles').children).toHaveLength(6);
     expect(screen.getByTestId('bn-total').textContent).toContain('다른 코인 2종 환산 안 함');
     expect(screen.getByTestId('bn-coins').textContent).toContain('BNB 1.20311 · BTC 0.0341');
@@ -71,7 +71,7 @@ describe('BinancePanel', () => {
     expect(S.blocked.state).toBe('backoff');
     expect(screen.getByTestId('bn-blocked').textContent).toMatch(/7분 전 값 표시 중 · 23분 후 다시 읽음/);
     expect(screen.getByTestId('bn-data').className).toContain('bn-stale');
-    expect(screen.getByTestId('bn-summary').textContent).toContain('$16,710.99');
+    expect(screen.getByTestId('bn-summary').textContent).toContain('$16,526.72');
   });
 
   it('0644 file, unreachable server, loading', () => {
