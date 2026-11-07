@@ -35,6 +35,14 @@ export function risingPostUrl(value: unknown): string | null {
   return `${url.origin}${url.pathname.replace(/\/$/, '')}`;
 }
 /** One summary in the collapsed source panel, including old-server API failures; the hub summary is named when it is the gap. */
+/** Owner-facing names for the 소스 상태 panel; the server keeps its own names for logs and the summary line. */
+const SOURCE_LABEL: Record<string, string> = {
+  '/api/hub_summary': '야핑봇 요약', '/api/tg_status': '텔레그램 발송 상태', '/api/rising': 'Rising 피드', '/api/metrics/daily': '일별 지표', systemd: '야핑봇 서비스',
+};
+export const yappingSourceLabel = (name: string): string => SOURCE_LABEL[name] ?? (name.startsWith('/') ? '야핑봇 데이터' : name);
+/** A source error without transport codes (HTTP 404, …); the plain reason already says what it means. */
+export const yappingSourceError = (error: string | undefined): string => (error ?? '').replace(/\s*·\s*HTTP \d{3}$/, '').replace(/^HTTP \d{3}$/, '응답 오류').trim() || '확인 필요';
+
 export function yappingSourceSummary(sources: HubSource[]): string {
   const summary = sources.find((s) => s.name === '/api/hub_summary' && !s.ok);
   const rest = sources.filter((s) => s !== summary && !s.ok);

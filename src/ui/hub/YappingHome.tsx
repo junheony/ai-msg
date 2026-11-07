@@ -3,6 +3,7 @@ import type { HubAlert, HubKpi, HubMode, HubSection, YappingRising, YappingSumma
 import { risingPostUrl, yappingRisingTopic } from '../../shared/yapping';
 import { RawNote, YappingSummaryAreas, yappingTime } from './YappingSummary';
 import { YappingTelegram } from './YappingTelegram';
+import { YappingXOwn } from './YappingXOwn';
 import { YappingDailyChart } from './YappingDailyChart';
 import './yapping.css';
 
@@ -76,6 +77,7 @@ export function YappingHome({ mode, now }: { mode: HubMode; now: number }) {
     {noGrowth ? <p className="yp-empty yp-growth-empty" role="status">팔로워·조회수 변화는 비교할 이전 기록이 쌓이면 보여요.</p> : <section className="yp-growth" aria-label="성장 변화">{growth.map(item => <div data-metric={item.label === '팔로워 변화' ? 'followers' : 'views'} className={`yp-growth-item${item.value === '데이터 없음' ? ' yp-missing' : ''}${item.hint?.startsWith('마지막 정상') ? ' yp-stale' : ''}`} key={item.label}><span className="yp-label">{item.label}</span><strong>{item.value}</strong><p>{item.hint}</p></div>)}</section>}
     <YappingDailyChart daily={mode.daily} now={now} />
     <YappingTelegram telegram={mode.telegram} now={now} />
+    <YappingXOwn xOwn={mode.xOwn} now={now} />
     <YappingSummaryAreas summary={mode.summary} now={now} />
     <Recent sections={latest} now={now} />
     <Rising feed={mode.rising} now={now} />

@@ -269,5 +269,15 @@ it('keeps yapping source failures inside the collapsed source panel and only cou
   expect(footer.textContent).toContain('소스 1/7');
   expect(footer.textContent).not.toMatch(/api|실패|시간 초과/);
   expect(container.querySelector('.ph .hub-src-list')).toBeNull();
-  expect(panel.textContent).toContain('/api/0');
+  // Owner-facing names only: no endpoint paths in the panel.
+  expect(panel.textContent).toContain('야핑봇 데이터시간 초과');
+  expect(panel.textContent).not.toContain('/api/');
+});
+it('names yapping sources in plain words and drops transport codes', () => {
+  const y = mode('yapping');
+  const sources = [{ name: '/api/hub_summary', ok: false, ms: 0, error: '야핑봇 요약 API 대기 중 · HTTP 404' }, { name: '/api/tg_status', ok: true, ms: 1 }, { name: 'systemd', ok: true, ms: 0 }, { name: '자동 성장 기록', ok: true, ms: 0 }];
+  const { container } = page('yapping', { mode: { ...y, sources, page: { headline: '', decision: '', kpis: [], sections: [] } } });
+  const rows = [...container.querySelectorAll('.yp-sources li')].map((li) => [...li.querySelectorAll('span')].map((s) => s.textContent));
+  expect(rows).toEqual([['야핑봇 요약', '야핑봇 요약 API 대기 중'], ['텔레그램 발송 상태', '연결됨'], ['야핑봇 서비스', '연결됨'], ['자동 성장 기록', '연결됨']]);
+  expect(container.querySelector('.yp-sources')!.textContent).not.toMatch(/\/api\/|systemd|HTTP \d/);
 });

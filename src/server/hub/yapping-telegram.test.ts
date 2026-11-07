@@ -68,10 +68,56 @@ describe('telegram adapter · derived from /api/tg_status', () => {
     expect([name('-1001'), name('-1002'), name('-1001'), name('@cblaboratory'), name(12345)]).toEqual([
       { kind: 'private', label: '비공개 그룹' }, { kind: 'private', label: '비공개 그룹 2' }, { kind: 'private', label: '비공개 그룹' }, { kind: 'public', handle: 'cblaboratory' }, { kind: 'private', label: '비공개 그룹 3' }]);
   });
-  it('quality issues fall back to the owner review log', () => {
+  it('quality issues fall back to the owner review log, enriched from the send log', () => {
     const t = buildTelegram({ status: tgStatusFixture(), now: TG_NOW });
-    expect(t.issues).toEqual({ items: TELEGRAM_REVIEW_LOG.items, origin: 'review', reviewedOn: '2026-11-07' });
-    expect(t.issues.items.map((i) => [i.postUrl, i.fix])).toEqual([['https://t.me/cblaboratory/795', 'not_applied'], ['https://t.me/cblaboratory/796', 'not_applied']]);
+    expect(t.issues.origin).toBe('review');
+    expect(t.issues.reviewedOn).toBe('2026-11-07');
+    expect(t.issues.items.map((i) => [i.postUrl, i.fix, i.origin])).toEqual([['https://t.me/cblaboratory/795', 'not_applied', 'review'], ['https://t.me/cblaboratory/796', 'not_applied', 'review']]);
+    expect(t.issues.items.map((i) => i.findings)).toEqual(TELEGRAM_REVIEW_LOG.items.map((i) => i.findings));
+    // Time and headline come from the bot's send log when it still holds the post.
+    expect(t.issues.items[0]).toMatchObject({ at: '2026-11-07T03:01:04.000Z', lane: 'storyline' });
+    expect(t.issues.items[0]!.title).toMatch(/^Introducing Voice/);
+    expect(t.issues.items[1]).toMatchObject({ at: '2026-11-07T05:42:52.000Z', title: null });
+  });
+  it('a review entry whose post is no longer in the send log keeps its own lane and has no time', () => {
+    const status = tgStatusFixture(); status.recent = status.recent.filter((r: { message_id: string }) => r.message_id !== '795');
+    const t = buildTelegram({ status, now: TG_NOW });
+    expect(t.issues.items[0]).toMatchObject({ postUrl: 'https://t.me/cblaboratory/795', lane: 'storyline', at: null, title: null, origin: 'review' });
+  });
+});
+
+describe('telegram adapter · quality issues: bot list first, owner review as fallback', () => {
+  const issue = (post_url: string, fix_status: string, findings = ['봇 기록']) => ({ post_url, fix_status, certainty: 'confirmed', findings });
+  it('the bot reporting #795 and #796 replaces both hard-coded entries, its fix status wins', () => {
+    const summary = tgSummaryFixture();
+    summary.quality_issues = [issue('https://t.me/cblaboratory/795', 'testing'), issue('https://t.me/cblaboratory/796', 'live')];
+    const t = buildTelegram({ summary, now: TG_NOW });
+    expect(t.issues.origin).toBe('summary');
+    expect(t.issues.reviewedOn).toBeNull();
+    expect(t.issues.items.map((i) => [i.postUrl, i.fix, i.origin, i.findings])).toEqual([
+      ['https://t.me/cblaboratory/795', 'testing', 'summary', ['봇 기록']], ['https://t.me/cblaboratory/796', 'live', 'summary', ['봇 기록']]]);
+  });
+  it('the bot reporting only #796 keeps the owner entry for #795 as a fallback', () => {
+    const summary = tgSummaryFixture();
+    summary.quality_issues = [issue('https://t.me/cblaboratory/796', 'prepared'), issue('https://t.me/cblaboratory/800', 'not_applied')];
+    const t = buildTelegram({ summary, now: TG_NOW });
+    expect(t.issues.origin).toBe('mixed');
+    expect(t.issues.reviewedOn).toBe('2026-11-07');
+    expect(t.issues.items.map((i) => [i.postUrl, i.fix, i.origin])).toEqual([
+      ['https://t.me/cblaboratory/796', 'prepared', 'summary'], ['https://t.me/cblaboratory/800', 'not_applied', 'summary'], ['https://t.me/cblaboratory/795', 'not_applied', 'review']]);
+  });
+  it('an empty bot list leaves the owner review in place; entries with no post and no finding are ignored', () => {
+    const summary = tgSummaryFixture();
+    summary.quality_issues = [];
+    expect(buildTelegram({ summary, now: TG_NOW }).issues.origin).toBe('review');
+    summary.quality_issues = [{ post_url: 'https://t.me/c/123/795', findings: [] }, 'junk'];
+    const t = buildTelegram({ summary, now: TG_NOW });
+    expect(t.issues.origin).toBe('review');
+    expect(t.issues.items).toHaveLength(2);
+  });
+  it('the summary send list fills time and headline for a bot-reported issue', () => {
+    const t = buildTelegram({ summary: tgSummaryFixture(), now: TG_NOW });
+    expect(t.issues.items[0]).toMatchObject({ postUrl: 'https://t.me/cblaboratory/795', origin: 'summary', at: '2026-11-07T03:01:04.000Z', title: 'Introducing Voice. Talk to your Muse and Muse talks back' });
   });
 });
 

@@ -149,6 +149,8 @@ export interface HubMode {
   summary?: YappingSummary;
   /** 야핑봇 only: Telegram ops & quality (hub_summary.telegram when present, else derived from /api/tg_status). */
   telegram?: YappingTelegram;
+  /** 야핑봇 only: English X own-content status (hub_summary.x_own when present, else what the summary already carries). */
+  xOwn?: YappingXOwn;
 }
 
 /** One hub_summary section: parsed data, or why it is missing (never a made-up zero). */
@@ -228,7 +230,13 @@ export interface YappingTgLaneRow {
   lastSuccessAt: string | null; lastFailureAt: string | null;
 }
 export interface YappingTgPost { at: string; channel: YappingTgChannel; lane: string; ok: boolean | null; telegramUrl: string | null; sourceUrl: string | null; title: string }
-export interface YappingTgIssue { postUrl: string | null; lane: string | null; findings: string[]; certainty: 'confirmed' | 'suspected' | 'unknown'; fix: YappingTgFixStatus }
+export interface YappingTgIssue {
+  postUrl: string | null; lane: string | null; findings: string[]; certainty: 'confirmed' | 'suspected' | 'unknown'; fix: YappingTgFixStatus;
+  /** summary = the bot's own record; review = the owner's hard-coded review, shown only for a post the bot has not reported. */
+  origin?: 'summary' | 'review';
+  /** When the post went out and its headline, from the bot's send log when it still holds the post. */
+  at?: string | null; title?: string | null;
+}
 /** A number the page shows, or why it cannot (shown as 미수집 / 확인 불가). */
 export type YappingTgValue = { value: number; reason: null } | { value: null; reason: string };
 export interface YappingTelegram {
@@ -253,8 +261,32 @@ export interface YappingTelegram {
   /** 부분 관측: only rejections the bot happened to record; never a total. */
   rejections: { items: { reason: string; count: number }[]; reason: string | null };
   recent: YappingTgPost[];
-  issues: { items: YappingTgIssue[]; origin: 'summary' | 'review' | 'none'; reviewedOn: string | null };
+  /** mixed = the bot's list plus owner-review entries for posts it has not reported. */
+  issues: { items: YappingTgIssue[]; origin: 'summary' | 'review' | 'mixed' | 'none'; reviewedOn: string | null };
   coverage: string | null;
+}
+
+/** 꺼짐 · 준비 · 테스트 · 운영; null where it is used = the bot has not said (미수집). */
+export type YappingXStage = 'off' | 'prepared' | 'testing' | 'live' | 'unknown';
+/** One planned English original: planned (no draft yet) → prepared (draft ready) → posted; skipped = the bot let the slot go. */
+export interface YappingXSlot { at: string; state: 'planned' | 'prepared' | 'posted' | 'skipped' | 'failed'; headline: string | null; url: string | null }
+export interface YappingXOwnPost { url: string | null; at: string | null; text: string; impressions: number | null; likes: number | null }
+/** 야핑봇 only: @cblabx's own English X posts (not replies or quotes). Every unknown is null + reason, never 0. */
+export interface YappingXOwn {
+  /** summary = hub_summary.x_own; derived = posting-lane counts and the last scheduler plan; none = no summary at all. */
+  origin: 'summary' | 'derived' | 'none';
+  reason: string | null;
+  asOf: string | null;
+  /** The lane's rollout stage as the bot states it; null = not sent (미수집). Never inferred from post counts. */
+  stage: YappingXStage | null;
+  stageNote: string | null;
+  today: { posted: YappingTgValue; cap: YappingTgValue; prepared: YappingTgValue; failed: YappingTgValue };
+  /** Service day of the plan (03:00 KST reset) and its slots; slots null = no plan received. */
+  plan: { day: string | null; slots: YappingXSlot[] } | null;
+  metrics: { impressions: YappingTgValue; likes: YappingTgValue; replies: YappingTgValue; reposts: YappingTgValue };
+  recent: YappingXOwnPost[] | null;
+  /** Experiments around the lane (e.g. English quotes), each with its own stage. null = none reported. */
+  tests: { name: string; stage: YappingXStage; note: string | null }[] | null;
 }
 
 export interface YappingDailyRow {

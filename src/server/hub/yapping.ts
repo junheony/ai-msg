@@ -7,6 +7,7 @@ import { collectRising } from './yapping-rising';
 import { collectDaily } from './yapping-daily';
 import { collectSummary } from './yapping-summary';
 import { collectTelegram } from './yapping-telegram';
+import { buildXOwn } from './yapping-xown';
 import { YAPPING_TAB_LABEL, yappingDailyDeltas } from '../../shared/yapping';
 
 export const YAPPING_UNITS = { service: 'yapping-bot.service' } as const;
@@ -85,12 +86,13 @@ export async function collectYapping(deps: HubDeps): Promise<HubMode> {
   const sections: HubSection[] = [
     { kind: 'table', title: 'X 최근 게시', open: true, columns: ['시각', '게시물', '링크'], rows: posts.map((p) => [toIso(p.posted_at) ?? '', clean(p.text, 180), `https://x.com/cblabx/status/${p.tweet_id}`]), note: posts.length ? '@cblabx 최근 3건' : '데이터 없음 · 게시 완료 기록을 읽을 수 없음' },
     { kind: 'table', title: 'Telegram 미러', open: true, columns: ['시각', '게시물', '링크'], rows: channel ? mirrors.map((p) => [toIso(p.tg_posted_at) ?? '', clean(p.headline, 180), `https://t.me/${channel}/${p.tg_message_id}`]) : [], note: channel && mirrors.length ? `@${channel} 최근 3건` : '데이터 없음 · 공개 채널 또는 미러 게시 기록 없음' },
-    { kind: 'kv', title: '소스 상태', open: false, rows: [['수집 방식', '로컬 운영 기록 · 읽기 전용'], ['기록 조회', at ? fmtKst(at) : '데이터 없음'], ['게시 운영일', `${day} (03:00 KST 초기화)`], ['답글 운영일', `${dateKst(now)} (00:00 KST 초기화)`], ['야핑봇 요약', summary.generatedAt ? `${fmtKst(summary.generatedAt)} 집계` : summary.reason ?? '데이터 없음'], ['API', '요약 20초 · Rising 30초 · 일별 지표 60초 캐시 · 게시 기록은 로컬'], ['일별 지표', 'KST 날짜별 원글 조회수·게시 수 (답글·리포스트 제외) · 팔로워 기록은 14일치']] },
+    { kind: 'kv', title: '소스 상태', open: false, rows: [['수집 방식', '로컬 운영 기록 · 읽기 전용'], ['기록 조회', at ? fmtKst(at) : '데이터 없음'], ['게시 운영일', `${day} (03:00 KST 초기화)`], ['답글 운영일', `${dateKst(now)} (00:00 KST 초기화)`], ['야핑봇 요약', summary.generatedAt ? `${fmtKst(summary.generatedAt)} 집계` : summary.reason ?? '데이터 없음'], ['갱신 주기', '요약 20초 · Rising 30초 · 텔레그램 30초 · 일별 지표 60초 · 게시 기록은 이 서버에서 직접 읽음'], ['일별 지표', 'KST 날짜별 원글 조회수·게시 수 (답글·리포스트 제외) · 팔로워 기록은 14일치']] },
   ];
   const alerts: HubAlert[] = service.active !== 'active' && service.active !== 'missing' ? [{ level: 'bad', text: '야핑봇 서비스 정지' }] : [];
   if (total !== null && nonnegative(caps.total) !== null && total > Number(caps.total)) alerts.push({ level: 'bad', text: `전체 게시 ${total}건 · 현재 한도 ${caps.total}건 초과` });
   if (summary.health.ok && summary.health.data.llm === false) alerts.push({ level: 'warn', text: '글쓰기 엔진 연결 끊김 · 새 게시·답글 작성이 멈출 수 있음' });
   const state = service.active !== 'active' && service.active !== 'missing' ? 'down' : !at ? 'unknown' : stale || errors.length || !planCurrent || alerts.length ? 'warn' : 'ok';
   const activity = [toIso(posts[0]?.posted_at), summary.health.ok ? summary.health.data.lastPostAt : null, summary.health.ok ? summary.health.data.lastReplyAt : null].filter((x): x is string => !!x).sort().at(-1) ?? null;
-  return { rising, daily: dailyResult.daily, summary, telegram: telegramResult.telegram, id: 'yapping', name: YAPPING_TAB_LABEL, state, tag: '자동 성장', lastActivity: activity, metrics: { '전체 게시': kpis[2]!.value, '답글': kpis[3]!.value, '팔로워 변화': deltas.followers.day }, alerts, links: [{ label: '@cblabx', href: 'https://x.com/cblabx' }], sources, page: { headline: '@cblabx 자동 성장', decision: '속보 · 리포트 · 답글 운영 현황', kpis, sections } };
+  const xOwn = buildXOwn({ raw: summaryResult.raw, reason: summary.reason, now });
+  return { rising, daily: dailyResult.daily, summary, telegram: telegramResult.telegram, xOwn, id: 'yapping', name: YAPPING_TAB_LABEL, state, tag: '자동 성장', lastActivity: activity, metrics: { '전체 게시': kpis[2]!.value, '답글': kpis[3]!.value, '팔로워 변화': deltas.followers.day }, alerts, links: [{ label: '@cblabx', href: 'https://x.com/cblabx' }], sources, page: { headline: '@cblabx 자동 성장', decision: '속보 · 리포트 · 답글 운영 현황', kpis, sections } };
 }

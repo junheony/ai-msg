@@ -350,3 +350,26 @@ a.tg-channel:hover { color: var(--link); }
   .tg-kv { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .tg-recent li { grid-template-columns: 60px minmax(0, 1fr); gap: 8px; }
 }
+/* X 영어 원글: same card language as the Telegram section; prepared reads dashed (게시 전), posted reads solid ink. */
+.xo-stage-note { margin-left: auto; color: var(--muted); font-size: var(--fs-xs); line-height: 1.5; word-break: keep-all; }
+.xo-stage[data-stage="off"] .tg-fix-label { color: var(--muted); }
+.xo-legend { margin: -12px 0 0; font-size: var(--fs-xs); line-height: 1.5; word-break: keep-all; }
+.xo-slots { margin: 0; padding: 0; list-style: none; }
+.xo-slots li { display: grid; grid-template-columns: 52px max-content minmax(0, 1fr); align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); font-size: var(--fs-sm); min-width: 0; }
+.xo-slots li > time { color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.xo-slot-state { font-size: var(--fs-xs); padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.xo-slots li[data-state="prepared"] .xo-slot-state { border-style: dashed; border-color: var(--line-strong); color: var(--fg); }
+.xo-slots li[data-state="posted"] .xo-slot-state { color: var(--fg-strong, var(--fg)); background: var(--mode-soft, var(--accent-soft)); border-color: color-mix(in srgb, var(--mode-ink, var(--accent)) 40%, var(--line)); }
+.xo-slots li[data-state="failed"] .xo-slot-state { color: var(--hub-warn); border-color: color-mix(in srgb, var(--hub-warn) 50%, var(--line)); }
+.xo-slot-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xo-slot-title a { color: var(--link); }
+.xo-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.xo-tests { margin: 0; padding: 0; list-style: none; }
+.xo-tests li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: var(--fs-sm); }
+@media(max-width: 720px) {
+  .xo-stage-note { margin-left: 0; flex-basis: 100%; }
+  .xo-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .xo-slots li { grid-template-columns: 46px minmax(0, 1fr); gap: 4px 8px; }
+  .xo-slot-state { justify-self: start; }
+  .xo-slot-title { grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; }
+}

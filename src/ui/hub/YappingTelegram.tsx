@@ -9,9 +9,9 @@ export const tgLane = (lane: string) => LANE[lane] ?? lane;
 const FIX_LABEL: Record<YappingTgFixStatus, string> = { not_applied: '미적용', prepared: '준비', testing: '테스트', live: '운영반영', unknown: '확인 불가' };
 const FIX_STEPS: YappingTgFixStatus[] = ['prepared', 'testing', 'live'];
 const CERTAINTY: Record<YappingTgIssue['certainty'], string> = { confirmed: '확인됨', suspected: '의심', unknown: '확인 전' };
-const n = (v: number) => v.toLocaleString('ko-KR');
+export const n = (v: number) => v.toLocaleString('ko-KR');
 const hhmm = (iso: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
-const dayText = (day: string) => { const [, m, d] = day.split('-').map(Number); return `${m}월 ${d}일`; };
+export const dayText = (day: string) => { const [, m, d] = day.split('-').map(Number); return `${m}월 ${d}일`; };
 const sourceHost = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return '원문'; } };
 
 function Channel({ channel }: { channel: YappingTgChannel }) {
@@ -19,11 +19,11 @@ function Channel({ channel }: { channel: YappingTgChannel }) {
     ? <a className="tg-channel" href={`https://t.me/${channel.handle}`} target="_blank" rel="noopener noreferrer">@{channel.handle}</a>
     : <span className="tg-channel tg-private" title="링크와 번호는 표시하지 않아요">{channel.label}</span>;
 }
-function Clock({ iso, empty = '없음' }: { iso: string | null; empty?: string }) {
+export function Clock({ iso, empty = '없음' }: { iso: string | null; empty?: string }) {
   return iso ? <time dateTime={iso} title={fmtKstFull(iso)}>{hhmm(iso)}</time> : <span className="yp-quiet">{empty}</span>;
 }
 /** A count, or 미수집 / 확인 불가 with its reason — never a stand-in zero. */
-function Figure({ label, value, unit = '건', tone, sub }: { label: string; value: number | null; unit?: string; tone?: 'warn'; sub?: ReactNode }) {
+export function Figure({ label, value, unit = '건', tone, sub }: { label: string; value: number | null; unit?: string; tone?: 'warn'; sub?: ReactNode }) {
   return <div className={`tg-figure${value === null ? ' tg-unknown' : ''}${tone ? ` tg-${tone}` : ''}`}>
     <span className="yp-label">{label}</span>
     <strong>{value === null ? '미수집' : <>{n(value)}<small>{unit}</small></>}</strong>
@@ -82,16 +82,23 @@ function Sourcing({ t }: { t: Telegram }) {
   </div>;
 }
 
+const ISSUE_ORIGIN = (issues: Telegram['issues']) => {
+  const review = issues.reviewedOn ? `운영자 검수 · ${dayText(issues.reviewedOn)}` : '운영자 검수';
+  return issues.origin === 'review' ? `${review} · 야핑봇 기록이 오면 대체돼요` : issues.origin === 'mixed' ? `야핑봇 기록 + ${review}` : issues.origin === 'summary' ? '야핑봇 기록' : '';
+};
 function Issues({ issues }: { issues: Telegram['issues'] }) {
   const open = issues.items.filter((i) => i.fix !== 'live').length;
   return <div className="tg-issues">
-    <div className="tg-subhead"><h4>품질 이슈</h4><span className="yp-quiet">{issues.origin === 'review' && issues.reviewedOn ? `운영자 검수 · ${dayText(issues.reviewedOn)}` : issues.origin === 'summary' ? '야핑봇 기록' : ''}{issues.items.length ? ` · 운영반영 전 ${open}건` : ''}</span></div>
+    <div className="tg-subhead"><h4>품질 이슈</h4><span className="yp-quiet">{ISSUE_ORIGIN(issues)}{issues.items.length ? ` · 운영반영 전 ${open}건` : ''}</span></div>
     {issues.items.length ? <ul>{issues.items.map((q, i) => <li key={q.postUrl ?? i} data-fix={q.fix}>
       <div className="tg-issue-head">
         {q.postUrl ? <a href={q.postUrl} target="_blank" rel="noopener noreferrer">{q.postUrl.replace('https://', '')}</a> : <span className="yp-quiet">게시물 링크 없음</span>}
         {q.lane && <span className="yp-tag">{tgLane(q.lane)}</span>}
         <span className={`tg-certainty tg-certainty-${q.certainty}`}>{CERTAINTY[q.certainty]}</span>
+        {issues.origin === 'mixed' && q.origin === 'review' && <span className="tg-partial">운영자 검수</span>}
+        {q.at && <Clock iso={q.at} />}
       </div>
+      {q.title && <p className="tg-recent-title" title={q.title}>{q.title}</p>}
       {q.findings.length ? <ul className="tg-findings">{q.findings.map((f) => <li key={f}>{f}</li>)}</ul> : <p className="yp-quiet">세부 내용 기록 없음</p>}
       <FixTrack fix={q.fix} />
     </li>)}</ul> : <p className="yp-quiet">기록된 품질 이슈가 없어요</p>}

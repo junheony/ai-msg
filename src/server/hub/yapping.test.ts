@@ -6,7 +6,8 @@ import { yappingSourceSummary } from '../../shared/yapping';
 import { risingFixture } from '../../../tests/fixtures/yapping-rising';
 import { dailyFixture } from '../../../tests/fixtures/yapping-daily';
 import { summaryFixture } from '../../../tests/fixtures/yapping-hub-summary';
-import { tgStatusFixture } from '../../../tests/fixtures/yapping-telegram';
+import { tgStatusFixture, tgSummaryFixture } from '../../../tests/fixtures/yapping-telegram';
+import { xOwnFixture } from '../../../tests/fixtures/yapping-xown';
 
 const NOW = Date.parse('2026-11-01T17:00:00Z'); // 02:00 KST, previous posting service day
 function projection() {
@@ -197,6 +198,43 @@ describe('hub_summary in the collector', () => {
     const m = await collectYapping(withSummary(raw).d);
     expect(m.alerts).toContainEqual({ level: 'warn', text: '글쓰기 엔진 연결 끊김 · 새 게시·답글 작성이 멈출 수 있음' });
     expect(m.state).toBe('warn');
+  });
+});
+
+describe('Telegram and X own content in the collector', () => {
+  const live = (raw: unknown) => {
+    const t = deps();
+    t.fetchJson.mockImplementation(async (url) => url === HUB_URLS.yappingHubSummary ? raw : url === HUB_URLS.yappingTgStatus ? tgStatusFixture() : url === HUB_URLS.yappingDaily ? dailyFixture() : risingFixture());
+    return t;
+  };
+  it('hub_summary.telegram present: the section comes from the summary, tg_status is only the backup', async () => {
+    const raw = summaryFixture(); raw.telegram = tgSummaryFixture();
+    const m = await collectYapping(live(raw).d);
+    expect(m.telegram?.origin).toBe('summary');
+    expect(m.telegram?.pending.value).toBe(0);
+    expect(m.telegram?.issues.origin).toBe('summary');
+  });
+  it('hub_summary without telegram: the section falls back to tg_status', async () => {
+    const m = await collectYapping(live(summaryFixture()).d);
+    expect(m.telegram?.origin).toBe('derived');
+    expect(m.telegram?.today.success).toBe(4);
+    expect(m.telegram?.pending.value).toBeNull();
+    expect(m.telegram?.issues.origin).toBe('review');
+  });
+  it('hub_summary down: Telegram still from tg_status, X own content says why and invents nothing', async () => {
+    const { d } = deps();
+    const m = await collectYapping(d);
+    expect(m.telegram?.origin).toBe('derived');
+    expect(m.xOwn?.origin).toBe('none');
+    expect(m.xOwn?.reason).toBe('야핑봇 요약 API 대기 중');
+    expect(m.xOwn?.today.posted.value).toBeNull();
+  });
+  it('X own content: today\u2019s lane counts without x_own, the planned section when it is sent', async () => {
+    let m = await collectYapping(live(summaryFixture()).d);
+    expect(m.xOwn).toMatchObject({ origin: 'derived', stage: null, today: { posted: { value: 0 }, cap: { value: 2 } } });
+    const raw = summaryFixture(); raw.x_own = xOwnFixture();
+    m = await collectYapping(live(raw).d);
+    expect(m.xOwn).toMatchObject({ origin: 'summary', stage: 'testing', today: { posted: { value: 1 } } });
   });
 });
 

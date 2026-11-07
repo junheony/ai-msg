@@ -6,8 +6,11 @@ import { parseRising } from './yapping-rising';
 
 /** The bot caches its answer 20 s; asking more often only returns the same numbers. */
 const CACHE_MS = 20_000;
-/** `telegram` is hub_summary.telegram as sent (undefined until the bot ships it); yapping-telegram.ts validates it. */
-export type SummaryResult = { summary: YappingSummary; rising: YappingRising | null; telegram?: unknown; source: HubSource };
+/**
+ * `telegram` is hub_summary.telegram as sent (undefined until the bot ships it); yapping-telegram.ts validates it.
+ * `raw` is the whole payload (null when the call failed); yapping-xown.ts reads it for the English own-content block.
+ */
+export type SummaryResult = { summary: YappingSummary; rising: YappingRising | null; telegram?: unknown; raw?: Record<string, unknown> | null; source: HubSource };
 const cache = new WeakMap<HubDeps, { at: number; value: SummaryResult }>();
 const inflight = new WeakMap<HubDeps, Promise<SummaryResult>>();
 
@@ -98,13 +101,13 @@ function health(r: Record<string, unknown>): YappingHealth {
   return { lastPostAt: toIso(r.last_post_at), lastReplyAt: toIso(r.last_reply_at), llm: flag(r.llm), beacon: beacon && { at: toIso(beacon.at), auto: flag(beacon.auto) }, jobs };
 }
 
-export function parseSummary(raw: unknown): { summary: YappingSummary; rising: YappingRising | null; telegram?: unknown } {
-  if (!isObj(raw) || !['replies', 'posts', 'actions', 'rising', 'sourcing', 'health', 'telegram'].some((k) => k in raw)) throw new Error('응답 형식 오류');
+export function parseSummary(raw: unknown): { summary: YappingSummary; rising: YappingRising | null; telegram?: unknown; raw: Record<string, unknown> } {
+  if (!isObj(raw) || !['replies', 'posts', 'actions', 'rising', 'sourcing', 'health', 'telegram', 'x_own'].some((k) => k in raw)) throw new Error('응답 형식 오류');
   let rising: YappingRising | null = null;
   // Same validator as /api/rising: a malformed list falls back to that feed rather than half a list.
   if (isObj(raw.rising) && !('error' in raw.rising)) { try { rising = parseRising(raw.rising); } catch { rising = null; } }
   return {
-    rising, telegram: raw.telegram,
+    rising, telegram: raw.telegram, raw,
     summary: { generatedAt: toIso(raw.generated_at), reason: null, replies: part(raw.replies, replies), posts: part(raw.posts, posts), actions: part(raw.actions, actions), sourcing: part(raw.sourcing, sourcing), health: part(raw.health, health) },
   };
 }
@@ -127,7 +130,7 @@ export async function collectSummary(deps: HubDeps): Promise<SummaryResult> {
       value = { ...parsed, source: { name: '/api/hub_summary', ok: true, ms: deps.now() - start } };
     } catch (error) {
       const code = errorText(error), reason = summaryReason(code);
-      value = { summary: missingSummary(reason), rising: null, source: { name: '/api/hub_summary', ok: false, ms: deps.now() - start, error: code === 'HTTP 404' ? `${reason} · HTTP 404` : `${reason} · ${code}` } };
+      value = { summary: missingSummary(reason), rising: null, raw: null, source: { name: '/api/hub_summary', ok: false, ms: deps.now() - start, error: code === 'HTTP 404' ? `${reason} · HTTP 404` : `${reason} · ${code}` } };
     }
     // Failures are cached too: a missing endpoint is not re-asked on every hub refresh.
     cache.set(deps, { at: deps.now(), value });

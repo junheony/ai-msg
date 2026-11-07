@@ -39,8 +39,8 @@ export interface HubSummaryTelegram {
 }
 
 /**
- * Owner review of published posts (2026-11-07). Shown only until hub_summary.telegram carries `quality_issues`;
- * the bot's own list then replaces it entirely.
+ * Owner review of published posts (2026-11-07). A fallback only: an entry is dropped as soon as
+ * hub_summary.telegram.quality_issues reports the same post, and the bot's fix status is shown instead.
  */
 export const TELEGRAM_REVIEW_LOG: { reviewedOn: string; items: YappingTgIssue[] } = {
   reviewedOn: '2026-11-07',
@@ -182,14 +182,33 @@ function sourcingPart(t: Record<string, unknown> | null): YappingTelegram['sourc
   };
 }
 
-function issuesPart(t: Record<string, unknown> | null): YappingTelegram['issues'] {
-  if (!t || !Array.isArray(t.quality_issues)) return { items: TELEGRAM_REVIEW_LOG.items, origin: 'review', reviewedOn: TELEGRAM_REVIEW_LOG.reviewedOn };
-  const items: YappingTgIssue[] = objs(t.quality_issues).slice(0, 20).map((q) => ({
-    postUrl: publicPostUrl(q.post_url), lane: typeof q.lane === 'string' ? lane(q.lane) : null,
-    findings: (Array.isArray(q.findings) ? q.findings : []).map((f) => clean(f, 160)).filter(Boolean).slice(0, 6),
-    certainty: certainty(q.certainty), fix: fixStatus(q.fix_status),
-  }));
-  return { items, origin: 'summary', reviewedOn: null };
+/** Parsed hub_summary.telegram.quality_issues; null = not sent (or not a list), [] = the bot says none. */
+function summaryIssues(t: Record<string, unknown> | null): YappingTgIssue[] | null {
+  if (!t || !Array.isArray(t.quality_issues)) return null;
+  return objs(t.quality_issues).slice(0, 20).flatMap((q): YappingTgIssue[] => {
+    const findings = (Array.isArray(q.findings) ? q.findings : []).map((f) => clean(f, 160)).filter(Boolean).slice(0, 6);
+    const postUrl = publicPostUrl(q.post_url);
+    // An entry with neither a public post nor a finding says nothing the page can show.
+    if (!postUrl && !findings.length) return [];
+    return [{ postUrl, lane: typeof q.lane === 'string' ? lane(q.lane) : null, findings, certainty: certainty(q.certainty), fix: fixStatus(q.fix_status), origin: 'summary' }];
+  });
+}
+
+/**
+ * The bot's own list wins post by post. An owner-review entry stays only for a post the bot has not reported (the
+ * hard-coded log is a fallback, never an override). Either kind picks up time, headline and lane from the send log.
+ */
+function issuesPart(t: Record<string, unknown> | null, recent: YappingTgPost[]): YappingTelegram['issues'] {
+  const fromBot = summaryIssues(t);
+  const reported = new Set((fromBot ?? []).map((q) => q.postUrl).filter((u): u is string => !!u));
+  const review = TELEGRAM_REVIEW_LOG.items.filter((q) => !q.postUrl || !reported.has(q.postUrl)).map((q): YappingTgIssue => ({ ...q, origin: 'review' }));
+  const sent = new Map(recent.filter((p) => p.telegramUrl).map((p) => [p.telegramUrl!, p]));
+  const items = [...(fromBot ?? []), ...review].map((q): YappingTgIssue => {
+    const p = q.postUrl ? sent.get(q.postUrl) : undefined;
+    return { ...q, lane: q.origin === 'review' && p ? p.lane : q.lane ?? p?.lane ?? null, at: p?.at ?? null, title: p?.title || null };
+  });
+  const origin = !items.length ? (fromBot ? 'summary' : 'none') : !review.length ? 'summary' : fromBot?.length ? 'mixed' : 'review';
+  return { items, origin, reviewedOn: review.length ? TELEGRAM_REVIEW_LOG.reviewedOn : null };
 }
 
 /** Pure: merge the planned summary section (preferred) with what /api/tg_status shows. */
@@ -218,7 +237,7 @@ export function buildTelegram(input: { summary?: unknown; status?: unknown; stat
     pending: pendingCount !== null ? { value: pendingCount, reason: null, source: clean(pend!.source, 40) || null } : { value: null, reason: missing ? '확인 불가' : '대기열 수를 아직 받지 못함', source: null },
     sourcing: sourcingPart(t),
     rejections,
-    issues: issuesPart(t),
+    issues: issuesPart(t, recent),
     coverage: t && typeof t.coverage === 'string' ? clean(t.coverage, 160) || null : status ? '최근 발송 15건 기준 · 채널×레인은 이 기록에서 계산' : null,
   };
 }
