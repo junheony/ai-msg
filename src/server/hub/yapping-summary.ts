@@ -6,7 +6,8 @@ import { parseRising } from './yapping-rising';
 
 /** The bot caches its answer 20 s; asking more often only returns the same numbers. */
 const CACHE_MS = 20_000;
-export type SummaryResult = { summary: YappingSummary; rising: YappingRising | null; source: HubSource };
+/** `telegram` is hub_summary.telegram as sent (undefined until the bot ships it); yapping-telegram.ts validates it. */
+export type SummaryResult = { summary: YappingSummary; rising: YappingRising | null; telegram?: unknown; source: HubSource };
 const cache = new WeakMap<HubDeps, { at: number; value: SummaryResult }>();
 const inflight = new WeakMap<HubDeps, Promise<SummaryResult>>();
 
@@ -97,13 +98,13 @@ function health(r: Record<string, unknown>): YappingHealth {
   return { lastPostAt: toIso(r.last_post_at), lastReplyAt: toIso(r.last_reply_at), llm: flag(r.llm), beacon: beacon && { at: toIso(beacon.at), auto: flag(beacon.auto) }, jobs };
 }
 
-export function parseSummary(raw: unknown): { summary: YappingSummary; rising: YappingRising | null } {
-  if (!isObj(raw) || !['replies', 'posts', 'actions', 'rising', 'sourcing', 'health'].some((k) => k in raw)) throw new Error('응답 형식 오류');
+export function parseSummary(raw: unknown): { summary: YappingSummary; rising: YappingRising | null; telegram?: unknown } {
+  if (!isObj(raw) || !['replies', 'posts', 'actions', 'rising', 'sourcing', 'health', 'telegram'].some((k) => k in raw)) throw new Error('응답 형식 오류');
   let rising: YappingRising | null = null;
   // Same validator as /api/rising: a malformed list falls back to that feed rather than half a list.
   if (isObj(raw.rising) && !('error' in raw.rising)) { try { rising = parseRising(raw.rising); } catch { rising = null; } }
   return {
-    rising,
+    rising, telegram: raw.telegram,
     summary: { generatedAt: toIso(raw.generated_at), reason: null, replies: part(raw.replies, replies), posts: part(raw.posts, posts), actions: part(raw.actions, actions), sourcing: part(raw.sourcing, sourcing), health: part(raw.health, health) },
   };
 }

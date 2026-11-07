@@ -6,6 +6,7 @@ import { YAPPING_READ_SCRIPT } from './yapping-read';
 import { collectRising } from './yapping-rising';
 import { collectDaily } from './yapping-daily';
 import { collectSummary } from './yapping-summary';
+import { collectTelegram } from './yapping-telegram';
 import { YAPPING_TAB_LABEL, yappingDailyDeltas } from '../../shared/yapping';
 
 export const YAPPING_UNITS = { service: 'yapping-bot.service' } as const;
@@ -38,7 +39,9 @@ export async function collectYapping(deps: HubDeps): Promise<HubMode> {
   const saved = cache.get(deps);
   const freshCache = !!saved && now - saved.at < CACHE_MS;
   // /api/rising is still read beside the summary: it covers Rising whenever the summary is missing or its list is malformed.
-  const [readData, service, risingFeed, dailyResult, summaryResult] = await Promise.all([freshCache ? Promise.resolve(saved.data) : read(deps), showUnit(deps, YAPPING_UNITS.service), collectRising(deps), collectDaily(deps), collectSummary(deps)]);
+  const summaryTask = collectSummary(deps);
+  // tg_status is read alongside the summary; only the merge waits for hub_summary.telegram.
+  const [readData, service, risingFeed, dailyResult, summaryResult, telegramResult] = await Promise.all([freshCache ? Promise.resolve(saved.data) : read(deps), showUnit(deps, YAPPING_UNITS.service), collectRising(deps), collectDaily(deps), summaryTask, collectTelegram(deps, summaryTask.then((s) => s.telegram))]);
   const summary = summaryResult.summary;
   const rising = summaryResult.rising ?? risingFeed.rising;
   if (readData && !freshCache && toIso(readData.at) && isObj(readData.plan) && isObj(readData.caps) && (!Array.isArray(readData.errors) || readData.errors.length === 0)) cache.set(deps, { at: now, data: readData });
@@ -56,6 +59,7 @@ export async function collectYapping(deps: HubDeps): Promise<HubMode> {
     summaryResult.source,
     risingFeed.source,
     dailyResult.source,
+    telegramResult.source,
   ];
   const known = (name: string, n: number | null, cap: number | null, hint: string): HubKpi => ({ label: name, value: n === null || cap === null ? '데이터 없음' : `${n} / ${cap}`, status: stale ? 'info' : n !== null && cap !== null && n > cap ? 'warn' : 'info', hint: `${stale ? `마지막 정상 ${fmtKst(at)} · ` : ''}${cap === null ? '운영 한도 설정을 읽을 수 없음' : n === null && !hint.includes('기록') ? '완료 기록을 읽을 수 없음' : hint}` });
   const laneHint = planCurrent ? `운영일 ${day} · 완료+예약` : '오늘 레인 계획이 아직 기록되지 않음';
@@ -88,5 +92,5 @@ export async function collectYapping(deps: HubDeps): Promise<HubMode> {
   if (summary.health.ok && summary.health.data.llm === false) alerts.push({ level: 'warn', text: '글쓰기 엔진 연결 끊김 · 새 게시·답글 작성이 멈출 수 있음' });
   const state = service.active !== 'active' && service.active !== 'missing' ? 'down' : !at ? 'unknown' : stale || errors.length || !planCurrent || alerts.length ? 'warn' : 'ok';
   const activity = [toIso(posts[0]?.posted_at), summary.health.ok ? summary.health.data.lastPostAt : null, summary.health.ok ? summary.health.data.lastReplyAt : null].filter((x): x is string => !!x).sort().at(-1) ?? null;
-  return { rising, daily: dailyResult.daily, summary, id: 'yapping', name: YAPPING_TAB_LABEL, state, tag: '자동 성장', lastActivity: activity, metrics: { '전체 게시': kpis[2]!.value, '답글': kpis[3]!.value, '팔로워 변화': deltas.followers.day }, alerts, links: [{ label: '@cblabx', href: 'https://x.com/cblabx' }], sources, page: { headline: '@cblabx 자동 성장', decision: '속보 · 리포트 · 답글 운영 현황', kpis, sections } };
+  return { rising, daily: dailyResult.daily, summary, telegram: telegramResult.telegram, id: 'yapping', name: YAPPING_TAB_LABEL, state, tag: '자동 성장', lastActivity: activity, metrics: { '전체 게시': kpis[2]!.value, '답글': kpis[3]!.value, '팔로워 변화': deltas.followers.day }, alerts, links: [{ label: '@cblabx', href: 'https://x.com/cblabx' }], sources, page: { headline: '@cblabx 자동 성장', decision: '속보 · 리포트 · 답글 운영 현황', kpis, sections } };
 }

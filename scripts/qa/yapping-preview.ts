@@ -3,6 +3,8 @@
  * /api/hub_summary answers from tests/fixtures/yapping-hub-summary.json (or HTTP 404 with SUMMARY=404), daily/Rising
  * come from their test fixtures and the local projection is synthetic. Nothing live is read or called; no bot, no
  * systemd. The page is then served by brief9-preview.ts (read-only host) on BRIEF9_PORT (default 9393, never 9320).
+ * TG=derived answers /api/tg_status from tests/fixtures/yapping-telegram.ts; TG=summary also adds the planned
+ * hub_summary.telegram. Either moves the clock to that fixture's moment (2026-11-07 15:05 KST).
  * Run: node --import tsx scripts/qa/yapping-preview.ts   then   node scripts/qa/yapping-capture.mjs <outDir>
  */
 import fs from 'node:fs/promises';
@@ -16,12 +18,15 @@ import { HUB_URLS, type HubDeps } from '../../src/server/hub/shared';
 import { summaryFixture, SUMMARY_NOW } from '../../tests/fixtures/yapping-hub-summary';
 import { dailyFixture } from '../../tests/fixtures/yapping-daily';
 import { risingFixture } from '../../tests/fixtures/yapping-rising';
+import { TG_NOW, tgStatusFixture, tgSummaryFixture } from '../../tests/fixtures/yapping-telegram';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const port = process.env.BRIEF9_PORT ?? '9393';
 if (port === '9320') throw new Error('never the live hub port');
-const now = SUMMARY_NOW;
+const tg = process.env.TG ?? '';
+const now = tg ? TG_NOW : SUMMARY_NOW;
 const raw = summaryFixture();
+if (tg === 'summary') raw.telegram = tgSummaryFixture();
 const kst = new Date(now + 9 * 3_600_000).toISOString().slice(0, 10);
 const day = new Date(now + 6 * 3_600_000).toISOString().slice(0, 10);
 // Synthetic local projection (the read script's shape): lanes and recent posts only; ids are the fixture's own public posts.
@@ -37,6 +42,7 @@ const deps: HubDeps = {
     if (url === HUB_URLS.yappingHubSummary) { if (process.env.SUMMARY === '404') throw new Error('HTTP 404'); return raw; }
     if (url === HUB_URLS.yappingDaily) return dailyFixture(kst);
     if (url === HUB_URLS.yappingRising) return risingFixture();
+    if (url === HUB_URLS.yappingTgStatus && tg) return tgStatusFixture();
     throw new Error('HTTP 404');
   },
   latestRender: async () => null, countEntries: async () => null, gitLastCommit: async () => null, readText: async () => null, readTail: async () => null,

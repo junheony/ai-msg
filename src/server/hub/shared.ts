@@ -88,6 +88,7 @@ export const HUB_URLS = {
   yappingRising: 'http://127.0.0.1:8095/api/rising?limit=30',
   yappingDaily: 'http://127.0.0.1:8095/api/metrics/daily?days=30',
   yappingHubSummary: 'http://127.0.0.1:8095/api/hub_summary',
+  yappingTgStatus: 'http://127.0.0.1:8095/api/tg_status',
 } as const;
 
 /** Any field named like this is dropped from every mode, whatever a source sends. */

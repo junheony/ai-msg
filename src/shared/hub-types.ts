@@ -147,6 +147,8 @@ export interface HubMode {
   daily?: YappingDaily;
   /** 야핑봇 only: the bot's one-call /api/hub_summary, parsed per section (absent from an older server). */
   summary?: YappingSummary;
+  /** 야핑봇 only: Telegram ops & quality (hub_summary.telegram when present, else derived from /api/tg_status). */
+  telegram?: YappingTelegram;
 }
 
 /** One hub_summary section: parsed data, or why it is missing (never a made-up zero). */
@@ -213,6 +215,46 @@ export interface YappingSummary {
   actions: YappingPart<YappingActions>;
   sourcing: YappingPart<YappingSourcing>;
   health: YappingPart<YappingHealth>;
+}
+
+/** Telegram channel as the page may see it: a private chat is a label only, its numeric id never leaves the server. */
+export type YappingTgChannel = { kind: 'public'; handle: string } | { kind: 'private'; label: string };
+/** 미적용 · 준비 · 테스트 · 운영반영; unknown = the bot sent something else. */
+export type YappingTgFixStatus = 'not_applied' | 'prepared' | 'testing' | 'live' | 'unknown';
+export interface YappingTgLaneRow {
+  channel: YappingTgChannel; lane: string;
+  /** null = not observed (never a made-up zero). */
+  attempts: number | null; success: number | null; failure: number | null;
+  lastSuccessAt: string | null; lastFailureAt: string | null;
+}
+export interface YappingTgPost { at: string; channel: YappingTgChannel; lane: string; ok: boolean | null; telegramUrl: string | null; sourceUrl: string | null; title: string }
+export interface YappingTgIssue { postUrl: string | null; lane: string | null; findings: string[]; certainty: 'confirmed' | 'suspected' | 'unknown'; fix: YappingTgFixStatus }
+/** A number the page shows, or why it cannot (shown as 미수집 / 확인 불가). */
+export type YappingTgValue = { value: number; reason: null } | { value: null; reason: string };
+export interface YappingTelegram {
+  /** Where the figures came from: the bot's own hub_summary.telegram, derived from /api/tg_status, or nothing. */
+  origin: 'summary' | 'derived' | 'none';
+  /** Whole section unavailable; everything else then reads 확인 불가. */
+  reason: string | null;
+  asOf: string | null;
+  /** KST calendar day the today block counts (YYYY-MM-DD). */
+  day: string;
+  enabled: boolean | null;
+  policy: string | null;
+  policyStatus: YappingTgFixStatus | null;
+  today: {
+    rows: YappingTgLaneRow[];
+    attempts: number | null; success: number | null; failure: number | null;
+    /** false = the recent log may not hold every send of the day (counts are a floor). null = unknown. */
+    complete: boolean | null;
+  };
+  pending: YappingTgValue & { source: string | null };
+  sourcing: { candidates: YappingTgValue; rejected: YappingTgValue; passRate: YappingTgValue };
+  /** 부분 관측: only rejections the bot happened to record; never a total. */
+  rejections: { items: { reason: string; count: number }[]; reason: string | null };
+  recent: YappingTgPost[];
+  issues: { items: YappingTgIssue[]; origin: 'summary' | 'review' | 'none'; reviewedOn: string | null };
+  coverage: string | null;
 }
 
 export interface YappingDailyRow {

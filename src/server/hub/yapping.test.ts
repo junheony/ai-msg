@@ -6,6 +6,7 @@ import { yappingSourceSummary } from '../../shared/yapping';
 import { risingFixture } from '../../../tests/fixtures/yapping-rising';
 import { dailyFixture } from '../../../tests/fixtures/yapping-daily';
 import { summaryFixture } from '../../../tests/fixtures/yapping-hub-summary';
+import { tgStatusFixture } from '../../../tests/fixtures/yapping-telegram';
 
 const NOW = Date.parse('2026-11-01T17:00:00Z'); // 02:00 KST, previous posting service day
 function projection() {
@@ -17,6 +18,7 @@ function deps(data: unknown = projection()) {
   const fetchJson = vi.fn<(url: string, timeout: number) => Promise<unknown>>(async (url: string) => {
     if (url === HUB_URLS.yappingDaily) return dailyFixture();
     if (url === HUB_URLS.yappingRising) return risingFixture();
+    if (url === HUB_URLS.yappingTgStatus) return tgStatusFixture();
     // Not live until the bot is reloaded: the legacy path is the default.
     if (url === HUB_URLS.yappingHubSummary) throw new Error('HTTP 404');
     throw new Error('Unexpected HTTP endpoint');
@@ -57,7 +59,9 @@ describe('auto-growth yapping collector', () => {
     expect(x.rows[0]![2]).toBe('https://x.com/cblabx/status/1');
     expect(tg.rows[0]![2]).toBe('https://t.me/blockschool/1');
     expect(m.page!.sections.some((s) => /로테이션|초안/.test(s.title))).toBe(false);
-    expect(fetchJson).toHaveBeenCalledTimes(3);
+    expect(fetchJson).toHaveBeenCalledTimes(4);
+    expect(fetchJson).toHaveBeenCalledWith(HUB_URLS.yappingTgStatus, HUB_TIMEOUTS.default);
+    expect(m.telegram?.today.success).toBe(4);
     expect(fetchJson).toHaveBeenCalledWith(HUB_URLS.yappingHubSummary, HUB_TIMEOUTS.yappingSummary);
     expect(fetchJson).toHaveBeenCalledWith(HUB_URLS.yappingRising, HUB_TIMEOUTS.default);
     expect(fetchJson).toHaveBeenCalledWith(HUB_URLS.yappingDaily, HUB_TIMEOUTS.default);

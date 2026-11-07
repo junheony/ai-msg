@@ -1,4 +1,4 @@
-/** BRIEF_YAPPING capture: node scripts/qa/yapping-capture.mjs <outDir>  — full-page 야핑봇 tab at 1440/980/390, against yapping-preview.ts only. */
+/** BRIEF_YAPPING capture: node scripts/qa/yapping-capture.mjs <outDir>  — full-page 야핑봇 tab at 1440/980/390, against yapping-preview.ts only. SCHEME=light for the light theme. */
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -25,7 +25,7 @@ await fs.mkdir(outDir, { recursive: true });
 const suffix = process.env.SUFFIX ?? '';
 for (const width of (process.env.WIDTHS ?? '1440,980,390').split(',').map(Number)) {
   const mobile = width < 720;
-  const ctx = await browser.newContext({ viewport: { width, height: mobile ? 844 : 900 }, deviceScaleFactor: mobile ? 2 : 1, isMobile: mobile, hasTouch: mobile, locale: 'ko-KR', timezoneId: 'Asia/Seoul', colorScheme: 'dark', reducedMotion: 'reduce', serviceWorkers: 'block' });
+  const ctx = await browser.newContext({ viewport: { width, height: mobile ? 844 : 900 }, deviceScaleFactor: mobile ? 2 : 1, isMobile: mobile, hasTouch: mobile, locale: 'ko-KR', timezoneId: 'Asia/Seoul', colorScheme: process.env.SCHEME ?? 'dark', reducedMotion: 'reduce', serviceWorkers: 'block' });
   await ctx.addCookies([{ name: 'deck_session', value: cookieValue, url: base }]);
   await ctx.addInitScript(() => { try { localStorage.setItem('deck.onboarded', '1'); } catch {} });
   await ctx.route('**/*', (route) => (new URL(route.request().url()).origin === base ? route.continue() : route.abort()));
