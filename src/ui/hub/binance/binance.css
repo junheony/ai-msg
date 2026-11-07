@@ -1,0 +1,60 @@
+/* 내 바이낸스 (BinancePanel.tsx): the hub's own tokens only — no colour literals. Section frame, tiles (.tr-mi), bands
+   (.tr-band), tables (.t .tr-t) come from the hub / trading.css. Phone (≤720): every table row becomes a card, labels
+   from data-k, nothing scrolls sideways. */
+.bn .bn-badges { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.hs-badge.bn-ip { background: var(--hub-warn-soft); color: var(--hub-warn); font-weight: 600; }
+.bn .pos { color: var(--hub-ok); }
+.bn .neg { color: var(--hub-bad); }
+.bn b.warn, .bn .bn-warn, .bn .bn-warn b { color: var(--hub-warn); }
+.bn b.bad, .bn .bn-bad, .bn .bn-bad b { color: var(--hub-bad); }
+
+/* the one-line summary */
+.bn-line { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.bn-line span { white-space: nowrap; }
+.bn-line b { font-family: var(--hub-font); font-weight: 600; color: var(--fg-strong); font-variant-numeric: tabular-nums; }
+.bn-line b.pos { color: var(--hub-ok); }
+.bn-line b.neg { color: var(--hub-bad); }
+
+.bn-tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+.bn-mi small { font-size: var(--fs-2xs); color: var(--faint); line-height: 1.35; overflow-wrap: anywhere; }
+.bn-coins { overflow-wrap: anywhere; }
+
+.bn-stale { opacity: .78; }
+.bn [data-testid="bn-data"] { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+/* sub-blocks */
+.bn-block { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bn-h { margin: 0; font-size: var(--fs-base); font-weight: 600; color: var(--fg-strong); }
+.bn-h .tr-dim { font-size: var(--fs-2xs); margin-left: 6px; }
+.bn-fills > summary { cursor: pointer; list-style-position: inside; }
+.bn-fills[open] > summary { margin-bottom: 6px; }
+
+.bn-t { width: 100%; }
+.bn-t td, .bn-t th { white-space: nowrap; }
+.bn-t .bn-roe { font-size: var(--fs-2xs); }
+.bn-t tr.bn-risk-warn td:first-child { box-shadow: inset 3px 0 0 var(--hub-warn); }
+.bn-t tr.bn-risk-bad td:first-child { box-shadow: inset 3px 0 0 var(--hub-bad); }
+.hs-badge.bn-mk-futures { background: var(--hub-info-soft); color: var(--hub-info); }
+.hs-badge.bn-mk-spot { background: var(--mode-soft); color: var(--mode-ink); }
+
+/* setup steps */
+.bn-setup { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-sm); color: var(--fg); line-height: 1.5; }
+.bn-setup b { color: var(--fg-strong); }
+.bn-setup code { font-family: var(--hub-font); font-size: var(--fs-xs); padding: 1px 5px; border-radius: var(--r-sm, 6px); background: var(--bg-raised); color: var(--fg-strong); overflow-wrap: anywhere; word-break: break-all; }
+
+@media (max-width: 1050px) {
+  .bn-t td, .bn-t th { white-space: normal; }
+}
+@media (max-width: 720px) {
+  .bn-line { font-size: var(--fs-xs); gap: 2px 12px; }
+  .bn-t, .bn-t tbody { display: block; }
+  .bn-t thead { display: none; }
+  .bn-t tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--glass-line); border-radius: 10px; background: var(--glass); }
+  .bn-t tr.bn-risk-warn { border-color: var(--hub-warn); }
+  .bn-t tr.bn-risk-bad { border-color: var(--hub-bad); }
+  .bn-t tr.bn-risk-warn td:first-child, .bn-t tr.bn-risk-bad td:first-child { box-shadow: none; }
+  .bn-t td { display: block; padding: 0; border: 0; white-space: normal; text-align: left; min-width: 0; overflow-wrap: anywhere; }
+  .bn-t td.n { text-align: left; }
+  .bn-t td[data-k]::before { content: attr(data-k); display: block; font-size: var(--fs-2xs); color: var(--faint); font-weight: 400; }
+  .bn-t td:first-child { grid-column: 1 / -1; }
+}

@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+/** 내 바이낸스: each state renders its own block, numbers come from the real service over fixtures, nothing can act. */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import type { BinanceAccountView } from '../../../shared/binance-types';
+import { BN_NOW, FAKE_KEY, FAKE_SECRET, bnStates } from '../../../test/binanceFixture';
+import { BinancePanel } from './BinancePanel';
+import { BINANCE_POLL_MS, useBinanceFeed, type BinanceApi } from './api';
+
+let S: Awaited<ReturnType<typeof bnStates>>;
+beforeAll(async () => { S = await bnStates(); });
+afterEach(cleanup);
+const panel = (view: BinanceAccountView | null, error: string | null = null) => render(<BinancePanel feed={{ view, error }} now={BN_NOW} />);
+const ACTIONS = 'button, input, select, textarea, form, a[href], [role="button"], [onclick]';
+
+describe('BinancePanel', () => {
+  it('정상: summary line, six tiles, positions by risk, orders, folded fills', () => {
+    const { container } = panel(S.ok);
+    const p = screen.getByTestId('bn-panel');
+    expect(p.dataset.state).toBe('ok');
+    expect(screen.getByTestId('bn-summary').textContent).toMatch(/총 자산 \$16,710\.99.*미실현 -\$184\.27.*증거금 11\.1%.*포지션 3.*미체결 4.*가장 위험 SOLUSDT 숏 8\.2%/);
+    expect(screen.getByTestId('bn-tiles').children).toHaveLength(6);
+    expect(screen.getByTestId('bn-total').textContent).toContain('다른 코인 2종 환산 안 함');
+    expect(screen.getByTestId('bn-coins').textContent).toContain('BNB 1.20311 · BTC 0.0341');
+    expect(screen.getByTestId('bn-risk').className).toContain('warn');
+    const rows = within(screen.getByTestId('bn-positions')).getAllByRole('row').slice(1);
+    expect(rows.map((r) => r.getAttribute('data-testid'))).toEqual(['bn-pos-SOLUSDT', 'bn-pos-BTCUSDT', 'bn-pos-XRPUSDT']);
+    expect(rows[0]!.className).toContain('bn-risk-warn');
+    expect(rows[0]!.textContent).toMatch(/숏.*42.*182\.35 → 189\.13.*-\$284\.76.*\(-71\.70%\).*20x.*204\.71 · 8\.2%/);
+    expect(rows[1]!.className).toBe('');
+    expect(rows[2]!.textContent).toContain('없음');
+    const orders = within(screen.getByTestId('bn-orders')).getAllByRole('row').slice(1);
+    expect(orders).toHaveLength(4);
+    expect(orders[0]!.textContent).toMatch(/선물.*SOLUSDT.*감소 전용.*매수.*스탑 시장가.*트리거 198\.50.*42.*0%.*11-08 11:25 KST/);
+    expect(orders[3]!.textContent).toMatch(/현물.*BTCUSDT.*매수.*지정가.*70,000\.0/);
+    expect(orders.find((r) => r.textContent!.includes('ETHUSDT'))!.textContent).toContain('30%');
+    const fills = screen.getByTestId('bn-fills') as HTMLDetailsElement;
+    expect(fills.tagName).toBe('DETAILS');
+    expect(fills.open).toBe(false);
+    expect(container.querySelectorAll(ACTIONS)).toHaveLength(0);
+    expect(screen.queryByTestId('bn-ip-warn')).toBeNull();
+  });
+
+  it('키 없음: the three setup lines with the path and chmod 600, no data', () => {
+    panel(S.nokey);
+    expect(screen.getByTestId('bn-panel').dataset.state).toBe('no_creds');
+    const steps = screen.getByTestId('bn-setup').querySelectorAll('li');
+    expect(steps).toHaveLength(3);
+    expect(steps[0]!.textContent).toContain("'읽기'(Enable Reading)만");
+    expect(steps[0]!.textContent).toContain('IP 제한');
+    expect(steps[1]!.textContent).toContain('~/.config/msg/binance-readonly.env');
+    expect(steps[2]!.textContent).toContain('chmod 600');
+    expect(screen.queryByTestId('bn-data')).toBeNull();
+  });
+
+  it('읽기 전용 아님: a red alert, nothing read, the IP badge', () => {
+    panel(S.notro);
+    const band = screen.getByTestId('bn-notro');
+    expect(band.getAttribute('role')).toBe('alert');
+    expect(band.className).toContain('bad');
+    expect(band.textContent).toContain("'읽기'만 켠 키로 바꿔 주세요");
+    expect(band.textContent).toContain('현물·마진 거래');
+    expect(screen.queryByTestId('bn-data')).toBeNull();
+    expect(screen.getByTestId('bn-ip-warn').textContent).toBe('IP 제한 없음');
+  });
+
+  it('일시 차단: the last values as "N분 전", the wait, marked stale', () => {
+    panel(S.blocked);
+    expect(S.blocked.state).toBe('backoff');
+    expect(screen.getByTestId('bn-blocked').textContent).toMatch(/7분 전 값 표시 중 · 23분 후 다시 읽음/);
+    expect(screen.getByTestId('bn-data').className).toContain('bn-stale');
+    expect(screen.getByTestId('bn-summary').textContent).toContain('$16,710.99');
+  });
+
+  it('0644 file, unreachable server, loading', () => {
+    panel({ ...S.nokey, state: 'bad_file', reason: '파일 권한이 0644 — 본인만 읽도록 chmod 600 으로 바꿔 주세요' });
+    expect(screen.getByTestId('bn-badfile').textContent).toContain('0644');
+    expect(screen.getByTestId('bn-setup')).toBeTruthy();
+    cleanup();
+    panel(null, '요청 실패 (502)');
+    expect(screen.getByTestId('bn-unreachable').textContent).toContain('502');
+    cleanup();
+    panel(null);
+    expect(screen.getByTestId('bn-panel').textContent).toContain('불러오는 중');
+  });
+
+  it('never shows the key or the secret, in any state', () => {
+    for (const v of Object.values(S)) {
+      const { container } = panel(v);
+      expect(container.innerHTML).not.toContain(FAKE_KEY);
+      expect(container.innerHTML).not.toContain(FAKE_SECRET);
+      expect(container.innerHTML.toLowerCase()).not.toContain('signature');
+      cleanup();
+    }
+  });
+
+  it('polls once a minute while enabled and visible, stops when hidden, reads again on return', async () => {
+    vi.useFakeTimers();
+    try {
+      const api: BinanceApi = { account: vi.fn(async () => S.ok) };
+      let vis: DocumentVisibilityState = 'visible';
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => vis });
+      function H({ on }: { on: boolean }) { const f = useBinanceFeed(api, on); return <i data-testid="h">{f.view?.state ?? '-'}</i>; }
+      const r = render(<H on={false} />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(BINANCE_POLL_MS * 2); });
+      expect(api.account).toHaveBeenCalledTimes(0);
+      r.rerender(<H on />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+      expect(api.account).toHaveBeenCalledTimes(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(BINANCE_POLL_MS); });
+      expect(api.account).toHaveBeenCalledTimes(2);
+      vis = 'hidden'; document.dispatchEvent(new Event('visibilitychange'));
+      await act(async () => { await vi.advanceTimersByTimeAsync(BINANCE_POLL_MS * 3); });
+      expect(api.account).toHaveBeenCalledTimes(2);
+      vis = 'visible'; document.dispatchEvent(new Event('visibilitychange'));
+      await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+      expect(api.account).toHaveBeenCalledTimes(3);
+    } finally { vi.useRealTimers(); Reflect.deleteProperty(document, 'visibilityState'); }
+  });
+});
+
+describe('binance.css', () => {
+  const css = readFileSync(join(__dirname, 'binance.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  it('has no colour literals and sizes text with the --fs-* scale only', () => {
+    expect(css.match(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\(|(?<![-\w])(?:white|black|red|green|orange|yellow)(?![-\w])/gi) ?? []).toEqual([]);
+    const sizes = [...css.matchAll(/font-size\s*:\s*([^;]+);/g)].map((m) => (m[1] ?? '').trim());
+    expect(sizes.filter((v) => !/^var\(--fs-[\w-]+\)$/.test(v))).toEqual([]);
+  });
+});

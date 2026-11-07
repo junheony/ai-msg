@@ -10,7 +10,7 @@ import { hubStatusFixture } from './__fixtures__/status';
 vi.mock('./lab/LabPanel', () => ({ LabPanel: () => <section data-testid="lab-panel" /> }));
 vi.mock('./sr/SrPanel', async () => ({ ...(await vi.importActual<typeof import('./sr/SrPanel')>('./sr/SrPanel')), SrPanel: () => <section data-testid="sr-panel" /> }));
 // The page's own Trading reads never touch the network in this test.
-const quiet = { labApi: { summary: async () => { throw new Error('offline'); } }, srApi: { sr: async () => { throw new Error('offline'); }, klines: async () => [] } };
+const quiet = { labApi: { summary: async () => { throw new Error('offline'); } }, srApi: { sr: async () => { throw new Error('offline'); }, klines: async () => [] }, binanceApi: { account: async () => { throw new Error('offline'); } } };
 
 const T = Date.parse('2026-10-30T13:00:00Z');
 const STATUS = hubStatusFixture(T);

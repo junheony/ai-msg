@@ -3,7 +3,7 @@
  * The unified read-only Trading room, with the real Lab and SR panels: every interaction is a link, both paper sources
  * carry a PAPER ONLY badge, a source name and a KST time, DCA is 미보고, and the kNN scenario words never appear.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import type { SrRange } from '../../shared/sr-types';
 import type { LabResponse } from '../../shared/lab-types';
@@ -14,6 +14,9 @@ import { hubStatusFixture } from './__fixtures__/status';
 import { HubPage } from './HubPage';
 import type { LabApi } from './lab/api';
 import type { SrApi } from './sr/api';
+import type { BinanceAccountView } from '../../shared/binance-types';
+import { bnView } from '../../test/binanceFixture';
+import type { BinanceApi } from './binance/api';
 
 vi.mock('./sr/SrChart', () => ({ SrChart: (p: { ranges: SrRange[] }) => <div data-testid="sr-chart" data-ranges={p.ranges.map((r) => r.id).join(',')} /> }));
 
@@ -23,12 +26,16 @@ const trading = STATUS.modes.find((m) => m.id === 'trading')!;
 const labAnswer = (extra: Partial<LabResponse> = {}): LabResponse => ({ snapshot: mapLab(labFixture()), state: 'ok', stale: false, ageSeconds: 0, failures: 0, error: null, lastSuccessAt: '2026-11-01T08:00:00Z', ...extra });
 const labApi = (over: Partial<LabApi> = {}): LabApi => ({ summary: vi.fn(async () => labAnswer()), ...over });
 const srApi = (over: Partial<SrApi> = {}): SrApi => ({ sr: vi.fn(async (s: string | null) => { if (s && !SR_SYMBOLS.includes(s)) throw new Error('없는 심볼'); return srSnap(s); }), klines: vi.fn(async () => srCandles(110_000)), ...over });
+/** 내 바이낸스 with a full account (positions, orders, fills), built by the real service over fixtures. */
+let bnOk: BinanceAccountView;
+beforeAll(async () => { bnOk = await bnView(); });
+const binanceApi = (): BinanceApi => ({ account: vi.fn(async () => bnOk) });
 const room = (p: { labApi?: LabApi; srApi?: SrApi; mode?: typeof trading; loading?: boolean } = {}) =>
-  render(<HubPage modeKey="trading" mode={p.mode ?? trading} now={T} error={null} loading={p.loading ?? false} onRefresh={() => {}} generatedAt={STATUS.generated_at} labApi={p.labApi ?? labApi()} srApi={p.srApi ?? srApi()} />);
+  render(<HubPage modeKey="trading" mode={p.mode ?? trading} now={T} error={null} loading={p.loading ?? false} onRefresh={() => {}} generatedAt={STATUS.generated_at} labApi={p.labApi ?? labApi()} srApi={p.srApi ?? srApi()} binanceApi={binanceApi()} />);
 const go = (hash: string) => act(() => { window.location.hash = hash; window.dispatchEvent(new HashChangeEvent('hashchange')); });
 const CONTROLS = 'select, input, textarea, form, details, summary, iframe, [contenteditable], [role="button"], [role="switch"], [role="slider"], [role="tab"], video[controls], audio';
-/** The controls on the page, not counting the 소스 상태 disclosure: it only unfolds a read-only list. */
-const controlsIn = (root: Element, sel: string): Element[] => [...root.querySelectorAll(sel)].filter((e) => !e.closest('[data-testid="hub-sources"]'));
+/** The controls on the page, not counting the 소스 상태 and 내 바이낸스 최근 체결 disclosures: they only unfold a read-only list. */
+const controlsIn = (root: Element, sel: string): Element[] => [...root.querySelectorAll(sel)].filter((e) => !e.closest('[data-testid="hub-sources"], [data-testid="bn-fills"]'));
 
 beforeEach(() => { window.location.hash = ''; localStorage.clear(); });
 afterEach(cleanup);
@@ -201,5 +208,25 @@ describe('unified Trading room', () => {
     expect(screen.getByTestId('sr-paper').textContent).toContain('라이브 플래그 감지');
     expect(screen.getByTestId('sr-paper').className).toContain('bad');
     expect(screen.getByTestId('tr-src-sr').className).toContain('bad');
+  });
+});
+
+describe('내 바이낸스 in the Trading room', () => {
+  it('is its own section, outside the workstream cards, and is not read on any other mode', async () => {
+    const api = binanceApi();
+    render(<HubPage modeKey="trading" mode={trading} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} labApi={labApi()} srApi={srApi()} binanceApi={api} />);
+    await waitFor(() => expect(screen.getByTestId('bn-panel').dataset.state).toBe('ok'));
+    const panel = screen.getByTestId('bn-panel');
+    expect(panel.closest('[data-testid="tr-room"]')).toBeNull();
+    expect(panel.closest('.hs-card, [data-testid="hub-sources"]')).toBeNull();
+    for (const card of document.querySelectorAll('.hs-card')) expect(card.textContent).not.toContain('16,710.99');
+    expect(panel.querySelectorAll('button, input, select, form, a[href]').length).toBe(0);
+    cleanup();
+    const ops = STATUS.modes.find((m) => m.id === 'ops')!;
+    const api2 = binanceApi();
+    render(<HubPage modeKey="ops" mode={ops} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} labApi={labApi()} srApi={srApi()} binanceApi={api2} />);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(api2.account).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('bn-panel')).toBeNull();
   });
 });

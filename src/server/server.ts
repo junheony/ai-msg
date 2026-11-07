@@ -34,6 +34,7 @@ import { execFile } from 'node:child_process';
 import { createRequestHandler, type ServerUpdateDeps } from './http';
 import { hubSelfOf } from './hub/self';
 import { createSrService, fetchSrJson } from './hub/sr';
+import { createBinanceAccountLive } from './hub/binanceAccount';
 import { createLabService, fetchLabJson } from './hub/lab';
 import { createResearchService, researchDir } from './hub/research';
 import { createOrgService, orgDir } from './hub/org';
@@ -411,6 +412,8 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       ...(gameStudioDir ? { pipelineDoc: path.join(cfg.repoRoot, 'docs', 'GAME_PIPELINE.md') } : {}),
       // Trading room SR zones (:8830 /api/sr), read once a minute, filtered per symbol server-side.
       sr: createSrService({ fetchJson: fetchSrJson }),
+      // 내 바이낸스: read-only key from <configDir>/binance-readonly.env; nothing is read until the Trading room asks.
+      binance: createBinanceAccountLive({ configDir: cfg.configDir, home: cfg.home }),
       lab: createLabService({ fetchJson: fetchLabJson }),
       // 승인함 · 다음 작업 · 실행 관리 (~/.msg queues, ~/jobs); DECK_HUB_CONTROLS=0 leaves the hub read-only.
       ...(process.env.DECK_HUB_CONTROLS === '0' ? {} : { controls: createHubControlsLive({ home: cfg.home, token, usage: () => usage.snapshot() }) }),

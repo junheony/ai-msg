@@ -21,6 +21,8 @@ import { liveLabApi, type LabApi } from './lab/api';
 import { LabPanel } from './lab/LabPanel';
 import { TradingLab } from './TradingLab';
 import { useLabFeed, type LabFeed } from './lab/useLabFeed';
+import { liveBinanceApi, useBinanceFeed, type BinanceApi } from './binance/api';
+import { BinancePanel } from './binance/BinancePanel';
 import { ApprovalInbox } from './controls/Approvals';
 import { ModeActions } from './controls/CardActions';
 import { useCtl } from './controls/context';
@@ -332,9 +334,9 @@ export function PracticeCard() {
  * One mode, on the common template: header (name, state, tag, activity, sources) → lead (headline, decision) → KPIs →
  * 주의 → drill-down sections (the first ones open, 원본 보기 last) → footer. Everything is read-only.
  */
-export interface HubPageProps { modeKey: HubModeId; mode: HubMode | undefined; now: number; error: string | null; loading: boolean; onRefresh: () => void; generatedAt: string | null; /** Trading room reads, injectable for tests. */ labApi?: LabApi; srApi?: SrApi }
+export interface HubPageProps { modeKey: HubModeId; mode: HubMode | undefined; now: number; error: string | null; loading: boolean; onRefresh: () => void; generatedAt: string | null; /** Trading room reads, injectable for tests. */ labApi?: LabApi; srApi?: SrApi; binanceApi?: BinanceApi }
 
-export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh, generatedAt, labApi = liveLabApi, srApi = liveSrApi }: HubPageProps) {
+export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh, generatedAt, labApi = liveLabApi, srApi = liveSrApi, binanceApi = liveBinanceApi }: HubPageProps) {
   const def = modeDef(modeKey);
   const trading = modeKey === 'trading';
   // Hub controls: none at all in the Trading room; QUANT shows its requests read-only and nothing else.
@@ -343,6 +345,8 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
   // The Trading room's two paper sources are read once here and shared with the strip and the panels.
   const lab = useLabFeed(labApi, trading);
   const sr = useSrFeed(srApi, trading);
+  // 내 바이낸스: read only while the Trading room is open (and the tab visible) — never on the overview pass.
+  const binance = useBinanceFeed(binanceApi, trading);
   // 영상 carries two projects: engineering-shorts (the mode's own page) and Shorts 공장 (mode.shorts). The choice is kept.
   const [project, setProject] = useState<VideoProject>(readVideoProject);
   const pick = (p: VideoProject) => { setProject(p); writeVideoProject(p); };
@@ -377,6 +381,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
       )}
       {mode?.id === 'nexus' && mode.nexus && <NexusHome home={mode.nexus} now={now} />}
       {trading && <SrPanel api={srApi} now={now} feed={sr} />}
+      {trading && <BinancePanel feed={binance} now={now} />}
       {mode?.id === 'trading' && mode.trading && <TradingHome t={mode.trading} now={now} />}
       {mode && sections.map((s, i) => <SectionView key={sectionKeys[i]} s={s} name={mode.name} static={trading} />)}
       {mode && !mode.page && Object.keys(mode.metrics).length > 0 && <SectionView s={{ kind: 'kv', title: '지표', open: true, rows: Object.entries(mode.metrics).map(([k, v]) => [k, metricText(v)]) }} name={mode.name} static={trading} />}
