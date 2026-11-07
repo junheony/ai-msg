@@ -239,9 +239,9 @@ describe('Telegram and X own content in the collector', () => {
     expect([x.today.posted, x.today.cap, x.today.prepared, x.today.failed, ...Object.values(x.metrics)].every((v) => v.value === null)).toBe(true);
     expect([x.stage, x.plan, x.recent, x.tests]).toEqual([null, null, null, null]);
   });
-  it('X own content: today\u2019s lane counts without x_own, the planned section when it is sent', async () => {
+  it('X own content: counts 미수집 without x_own (no lane fallback), the planned section when it is sent', async () => {
     let m = await collectYapping(live(summaryFixture()).d);
-    expect(m.xOwn).toMatchObject({ origin: 'derived', stage: null, today: { posted: { value: 0 }, cap: { value: 2 } } });
+    expect(m.xOwn).toMatchObject({ origin: 'derived', stage: null, today: { posted: { value: null }, cap: { value: null }, prepared: { value: null }, failed: { value: null } } });
     const raw = summaryFixture(); raw.x_own = xOwnFixture();
     m = await collectYapping(live(raw).d);
     expect(m.xOwn).toMatchObject({ origin: 'summary', stage: 'testing', today: { posted: { value: 1 } } });

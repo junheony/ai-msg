@@ -149,7 +149,7 @@ export interface HubMode {
   summary?: YappingSummary;
   /** 야핑봇 only: Telegram ops & quality (hub_summary.telegram when present, else derived from /api/tg_status). */
   telegram?: YappingTelegram;
-  /** 야핑봇 only: English X own-content status (hub_summary.x_own when present, else what the summary already carries). */
+  /** 야핑봇 only: English X own-content status (hub_summary.x_own; counts 미수집 without it). */
   xOwn?: YappingXOwn;
 }
 
@@ -275,7 +275,7 @@ export interface YappingXSlot { at: string; state: 'planned' | 'prepared' | 'pos
 export interface YappingXOwnPost { url: string | null; at: string | null; text: string; impressions: number | null; likes: number | null }
 /** 야핑봇 only: @cblabx's own English X posts (not replies or quotes). Every unknown is null + reason, never 0. */
 export interface YappingXOwn {
-  /** summary = hub_summary.x_own; derived = posting-lane counts and the last scheduler plan; none = no summary at all. */
+  /** summary = hub_summary.x_own; derived = no x_own (counts 미수집, schedule from the last scheduler plan); none = no summary at all. */
   origin: 'summary' | 'derived' | 'none';
   reason: string | null;
   asOf: string | null;

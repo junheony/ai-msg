@@ -3,8 +3,12 @@
  *
  * Input is the already-fetched /api/hub_summary payload; no extra call.
  *   1. hub_summary.x_own (planned; `HubSummaryXOwn` below) — preferred field by field whenever it is present.
- *   2. What the summary already carries today: actions.today.post / actions.caps.post (the English-original lane) and
- *      the last `lane_posts` job's plan (health.last_jobs[].summary_json.plan.slots). Everything else reads 미수집.
+ *   2. Without x_own.plan, the last `lane_posts` job's plan (health.last_jobs[].summary_json.plan.slots) is shown as
+ *      the schedule only. Everything else reads 미수집.
+ *
+ * Today's counts (posted, cap, prepared, failed) come from x_own.today alone: a missing key, a null, or no x_own at
+ * all reads 미수집. The posting-lane figures (actions.today.post / actions.caps.post) and the scheduler plan are never
+ * counted here — they cover the lane, not what the bot reports as English originals.
  *
  * Planned hub_summary.x_own (every field optional; a missing one reads 미수집, never 0):
  *
@@ -91,8 +95,6 @@ export function buildXOwn(input: { raw: unknown; reason?: string | null; now: nu
   const { raw, reason: summaryReason = null } = input;
   const sum = isObj(raw) ? raw : null;
   const x = sum && isObj(sum.x_own) && !('error' in sum.x_own) ? sum.x_own : null;
-  const actions = sum && isObj(sum.actions) && !('error' in sum.actions) ? sum.actions : null;
-  const aToday = actions && isObj(actions.today) ? actions.today : null, aCaps = actions && isObj(actions.caps) ? actions.caps : null;
   const xToday = x && isObj(x.today) ? x.today : null;
   const m = x && isObj(x.metrics) ? x.metrics : null;
   const plan: YappingXOwn['plan'] = x && isObj(x.plan) && Array.isArray(x.plan.slots)
@@ -100,12 +102,8 @@ export function buildXOwn(input: { raw: unknown; reason?: string | null; now: nu
     : jobPlan(sum?.health);
   const none = !sum;
   const why = (s: string) => none ? summaryReason ?? '야핑봇 요약을 받지 못함' : s;
-  // A count x_own sends as null means "not collected": it reads 미수집 and does not fall back to another figure.
-  const sentNull = (k: string) => !!xToday && k in xToday && xToday[k] === null;
-  const pick = (k: string) => xToday && count(xToday[k]) !== null ? xToday[k] : undefined;
-  // A plan for an earlier service day says nothing about today's drafts.
-  const planToday = !!plan && plan.day === xServiceDay(input.now);
-  const prepared = pick('prepared') ?? (plan && planToday ? plan.slots.filter((s) => s.state === 'prepared').length : undefined);
+  // Counts come from x_own.today only; a missing key, null or no x_own reads 미수집 with no fallback.
+  const today = (k: 'posted' | 'cap' | 'prepared' | 'failed', s: string) => value(xToday?.[k], why(s));
   const recent: YappingXOwnPost[] | null = x && Array.isArray(x.recent) ? objs(x.recent).slice(0, 5).map((p) => ({
     url: ownUrl(p.tweet_id), at: toIso(p.at), text: clean(p.text, 200), impressions: count(p.impressions), likes: count(p.likes),
   })) : null;
@@ -120,10 +118,10 @@ export function buildXOwn(input: { raw: unknown; reason?: string | null; now: nu
     stage: x && 'stage' in x ? xStage(x.stage) : null,
     stageNote: x ? clean(x.stage_note, 120) || null : null,
     today: {
-      posted: value(sentNull('posted') ? null : pick('posted') ?? aToday?.post, why('오늘 게시 수를 받지 못함')),
-      cap: value(sentNull('cap') ? null : pick('cap') ?? aCaps?.post, why('하루 한도를 받지 못함')),
-      prepared: value(sentNull('prepared') ? null : prepared, why(plan && !planToday ? '오늘 게시 계획이 아직 없음' : '게시 계획을 아직 받지 못함')),
-      failed: value(pick('failed'), why(NO_FAILED)),
+      posted: today('posted', '오늘 게시 수를 아직 받지 못함'),
+      cap: today('cap', '하루 한도를 아직 받지 못함'),
+      prepared: today('prepared', '준비된 초안 수를 아직 받지 못함'),
+      failed: today('failed', NO_FAILED),
     },
     plan,
     metrics: {

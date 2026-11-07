@@ -12,16 +12,16 @@ const DEV_TEXT = /\/api\/|hub_summary|x_own|lane_posts|summary_json|systemd|yapp
 const figures = (root: HTMLElement) => [...root.querySelectorAll('.tg-figure')].map((f) => f.querySelector('strong')!.textContent);
 
 describe('YappingXOwn', () => {
-  it('today’s summary: lane count and plan only; stage, failures and reactions read plain 미수집', () => {
+  it('today’s summary without x_own: every count, stage and reaction reads plain 미수집; the schedule still shows', () => {
     render(<YappingXOwn xOwn={buildXOwn({ raw: summaryFixture(), now: AT_SUMMARY })} now={AT_SUMMARY} />);
     const root = screen.getByTestId('yapping-xown');
-    expect(figures(root)).toEqual(['0건', '1건', '미수집', '미수집']);
+    expect(figures(root)).toEqual(['미수집', '미수집', '미수집', '미수집']);
+    expect(root.textContent).not.toMatch(/\d+건/);
     expect(root.querySelector('.tg-bar')!.textContent).toContain('미수집');
     expect(root.querySelector('.tg-bar .tg-fix')).toBeNull();
     expect([...root.querySelectorAll('.xo-metrics dd')].map((d) => d.textContent)).toEqual(['미수집', '미수집', '미수집', '미수집']);
     expect([...root.querySelectorAll('.xo-slots li')].map((li) => li.getAttribute('data-state'))).toEqual(['prepared', 'planned']);
     expect(root.querySelector('.xo-slots li[data-state="prepared"] .xo-slot-state')!.textContent).toBe('초안 준비 · 게시 전');
-    expect(root.textContent).toContain('하루 한도 2건');
     expect(root.textContent).not.toMatch(DEV_TEXT);
     expect(root.querySelectorAll('button, form, input')).toHaveLength(0);
   });
@@ -43,6 +43,14 @@ describe('YappingXOwn', () => {
     const raw = summaryFixture(); raw.x_own = { today: { posted: 1, cap: null } };
     render(<YappingXOwn xOwn={buildXOwn({ raw, now: AT_SUMMARY })} now={AT_SUMMARY} />);
     const root = screen.getByTestId('yapping-xown');
+    expect(root.querySelector('.tg-figure p')!.textContent).toBe('하루 한도 미수집');
+    expect(root.textContent).not.toMatch(DEV_TEXT);
+  });
+  it('posted sent but cap key missing: 하루 한도 미수집, not the lane cap', () => {
+    const raw = summaryFixture(); raw.x_own = { today: { posted: 1 } };
+    render(<YappingXOwn xOwn={buildXOwn({ raw, now: AT_SUMMARY })} now={AT_SUMMARY} />);
+    const root = screen.getByTestId('yapping-xown');
+    expect(figures(root)).toEqual(['1건', '미수집', '미수집', '미수집']);
     expect(root.querySelector('.tg-figure p')!.textContent).toBe('하루 한도 미수집');
     expect(root.textContent).not.toMatch(DEV_TEXT);
   });

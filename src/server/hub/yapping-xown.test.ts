@@ -8,29 +8,33 @@ const AT_SUMMARY = Date.parse('2026-11-06T15:14:00Z');
 const values = (x: ReturnType<typeof buildXOwn>) => [x.today.posted, x.today.cap, x.today.prepared, x.today.failed, ...Object.values(x.metrics)];
 
 describe('X own content · from what hub_summary carries today', () => {
-  it('lane count and cap from actions, the plan from the last scheduler run; everything else 미수집', () => {
-    const x = buildXOwn({ raw: summaryFixture(), now: AT_SUMMARY });
+  it('x_own absent: every count 미수집 (no lane count, cap or plan count); the schedule from the last scheduler run', () => {
+    const raw = summaryFixture();
+    expect(raw.actions.today.post).toBe(0); expect(raw.actions.caps.post).toBe(2);
+    const x = buildXOwn({ raw, now: AT_SUMMARY });
     expect(x.origin).toBe('derived');
-    expect(x.today.posted).toEqual({ value: 0, reason: null });
-    expect(x.today.cap).toEqual({ value: 2, reason: null });
+    expect(x.today).toEqual({
+      posted: { value: null, reason: '오늘 게시 수를 아직 받지 못함' }, cap: { value: null, reason: '하루 한도를 아직 받지 못함' },
+      prepared: { value: null, reason: '준비된 초안 수를 아직 받지 못함' }, failed: { value: null, reason: '실패 수를 아직 받지 못함' },
+    });
     expect(x.plan?.day).toBe('2026-11-06');
     expect(x.plan?.slots.map((s) => [s.at, s.state, s.headline])).toEqual([
       ['2026-11-06T13:50:00.000Z', 'prepared', 'Inkling 2 Small, 에이전트 성능과 출력량 동반 상승'],
       ['2026-11-06T16:00:00.000Z', 'planned', null],
     ]);
-    expect(x.today.prepared).toEqual({ value: 1, reason: null });
-    expect(x.today.failed.value).toBeNull();
     for (const m of Object.values(x.metrics)) expect(m).toEqual({ value: null, reason: '영어 원글만 따로 집계한 값을 아직 받지 못함' });
     // Stage is never inferred from counts.
     expect(x.stage).toBeNull();
     expect(x.recent).toBeNull();
     expect(x.tests).toBeNull();
   });
-  it('a plan for an earlier service day does not count as today’s prepared drafts', () => {
-    const x = buildXOwn({ raw: summaryFixture(), now: Date.parse('2026-11-07T05:00:00Z') });
+  it('prepared slots in the plan are never counted as prepared drafts, today’s plan or not', () => {
     expect(xServiceDay(Date.parse('2026-11-07T05:00:00Z'))).toBe('2026-11-07');
-    expect(x.plan?.day).toBe('2026-11-06');
-    expect(x.today.prepared).toEqual({ value: null, reason: '오늘 게시 계획이 아직 없음' });
+    for (const now of [AT_SUMMARY, Date.parse('2026-11-07T05:00:00Z')]) {
+      const x = buildXOwn({ raw: summaryFixture(), now });
+      expect(x.plan?.slots.some((s) => s.state === 'prepared')).toBe(true);
+      expect(x.today.prepared.value).toBeNull();
+    }
   });
   it('skipped slots never show the bot’s internal reason', () => {
     const raw = summaryFixture();
@@ -76,16 +80,28 @@ describe('X own content · planned hub_summary.x_own', () => {
     expect(x.recent?.[0]).toMatchObject({ url: 'https://x.com/cblabx/status/2118950000000000001', impressions: 1840 });
     expect(x.tests).toEqual([{ name: '영어 인용', stage: 'testing', note: '11월 8일 검토' }, { name: '영어 원글', stage: 'live', note: null }]);
   });
-  it('x_own without a count keeps the existing lane count; an {error} x_own falls back entirely', () => {
+  it('x_own without today: every count 미수집, the lane count and cap are not used; the schedule still shows', () => {
     const raw = summaryFixture(); raw.x_own = { stage: 'prepared' };
     let x = buildXOwn({ raw, now: AT_SUMMARY });
     expect(x.stage).toBe('prepared');
-    expect(x.today.cap).toEqual({ value: 2, reason: null });
+    expect([x.today.posted, x.today.cap, x.today.prepared, x.today.failed].every((v) => v.value === null && !!v.reason)).toBe(true);
     expect(x.plan?.slots).toHaveLength(2);
     raw.x_own = { error: 'boom' };
     x = buildXOwn({ raw, now: AT_SUMMARY });
     expect(x.origin).toBe('derived');
     expect(x.stage).toBeNull();
+    expect(x.today.cap.value).toBeNull();
+  });
+  it('a missing count key reads 미수집 while the keys sent still show', () => {
+    const raw = summaryFixture(); raw.x_own = { today: { posted: 1 } };
+    const x = buildXOwn({ raw, now: AT_SUMMARY });
+    expect(x.today.posted).toEqual({ value: 1, reason: null });
+    expect(x.today.cap).toEqual({ value: null, reason: '하루 한도를 아직 받지 못함' });
+    expect(x.today.prepared.value).toBeNull();
+    expect(x.today.failed.value).toBeNull();
+    raw.x_own = { today: { cap: 2, failed: 0 } };
+    const y = buildXOwn({ raw, now: AT_SUMMARY });
+    expect([y.today.posted.value, y.today.cap.value, y.today.prepared.value, y.today.failed.value]).toEqual([null, 2, null, 0]);
   });
   it('stage mapping: anything unknown is 확인 불가, not live', () => {
     expect(['off', 'prepared', 'ready', 'testing', 'live', 'on', 'enabled', 'LIVE ', 'shipping', 3].map(xStage)).toEqual(['off', 'prepared', 'prepared', 'testing', 'live', 'unknown', 'unknown', 'live', 'unknown', 'unknown']);
