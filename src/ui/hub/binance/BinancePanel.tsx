@@ -9,9 +9,12 @@
  *
  * 포지션 금액 (USDT) is each position's exposure — |notional| from Binance, else |qty| × mark (shared/binance-notional.ts) —
  * never leveraged and not a margin figure; the summary adds them up gross (longs + shorts), apart from 총 자산 / 증거금.
+ * USDT-quoted symbols only: a USDC / FDUSD / coin-M position is '—' there (its native amount sits in the sub-text with its
+ * own quote label), is never converted 1:1, and is counted as excluded in the total's note. The spot total above
+ * (서버 쪽 stableTotal) is a different, preexisting figure and is not touched by this.
  */
 import type { BinanceAccountView, BinanceData, BinanceFill, BinanceOrder, BinancePosition } from '../../../shared/binance-types';
-import { fmtUsdtAmount, grossPositionNotionalUsdt, orderNotionalUsdt, positionNotionalUsdt } from '../../../shared/binance-notional';
+import { fmtUsdtAmount, grossPositionNotionalUsdt, isUsdtQuoted, nativeAmountLabel, orderNotionalNative, orderNotionalUsdt, positionNotionalNative, positionNotionalUsdt, quoteAssetOf } from '../../../shared/binance-notional';
 import { fmtKstFull, relTime, untilTime } from '../time';
 import type { BinanceFeed } from './api';
 import './binance.css';
@@ -57,13 +60,20 @@ function Tile({ k, v, sub, cls, testid }: { k: string; v: React.ReactNode; sub?:
   return <div className={`tr-mi bn-mi ${cls ?? ''}`} data-testid={testid}><span className="k">{k}</span><b>{v}</b>{sub && <small>{sub}</small>}</div>;
 }
 
+/** Tooltip for the two USDT amount cells: the rule, and for a non-USDT symbol why it is '—'. */
+const amtTitle = (symbol: string): string => (isUsdtQuoted(symbol) ? '|수량| × 마크 가격 (USDT) · 레버리지·증거금 아님' : `${quoteAssetOf(symbol) ?? '알 수 없는'} 마켓 · USDT로 환산·합산 안 함`);
+/** The native amount of a non-USDT symbol under the '—', with its own quote asset ("5,000.00 USDC"); nothing for USDT. */
+const Native = ({ label }: { label: string | null }) => (label ? <small className="bn-native" data-testid="bn-amt-native" title="해당 마켓 기준 금액 · USDT 합계에 넣지 않음">{label} · 합산 안 함</small> : null);
+
 function Summary({ d }: { d: BinanceData }) {
   const s = d.summary;
   const risk = s.riskiest;
   const fw = d.futures?.balance ?? null, st = d.spot?.stableTotal ?? null;
   const used = s.marginUsedPct;
   const gross = grossPositionNotionalUsdt(d.positions);
-  const grossSub = gross.total === null ? (d.positions.length ? '가격을 몰라 계산 못 함' : '열린 포지션 없음') : `${gross.known}개 합산 · 롱+숏 · 레버리지·증거금 아님${gross.unknown ? ` · ${gross.unknown}개 모름` : ''}`;
+  // USDT 마켓 포지션만 더한다; 빠진 것(USDT 아닌 quote, 가격 모름)은 개수로 알린다
+  const excluded = gross.excluded ? ` · 제외 ${gross.excluded}개 (${[gross.nonUsdt ? `USDT 아님 ${gross.nonUsdt}` : '', gross.unpriced ? `가격 모름 ${gross.unpriced}` : ''].filter(Boolean).join(' · ')})` : '';
+  const grossSub = d.positions.length === 0 ? '열린 포지션 없음' : gross.total === null ? `USDT 마켓만 · 합산할 포지션 없음${excluded}` : `USDT 마켓만 · ${gross.counted}개 합산 · 롱+숏 · 레버리지·증거금 아님${excluded}`;
   return (
     <>
       <p className="bn-line" data-testid="bn-summary">
@@ -71,7 +81,7 @@ function Summary({ d }: { d: BinanceData }) {
         <span>미실현 <b className={tone(s.unrealized)}>{sUsd(s.unrealized)}</b></span>
         <span>증거금 <b>{pct(used)}</b></span>
         <span>포지션 <b>{s.positions}</b></span>
-        <span>총 포지션 금액 <b data-testid="bn-gross-line">{fmtUsdtAmount(gross.total)}</b></span>
+        <span>총 포지션 금액 (USDT 마켓만) <b data-testid="bn-gross-line">{fmtUsdtAmount(gross.total)}</b></span>
         <span>미체결 <b>{s.openOrders}</b></span>
         {risk && <span>가장 위험 <b className={liqTone(risk.liqDistPct)}>{risk.symbol} {SIDE[risk.side]} {pct(risk.liqDistPct)}</b></span>}
       </p>
@@ -97,7 +107,7 @@ function Positions({ ps }: { ps: BinancePosition[] }) {
       <h4 className="bn-h">포지션 <span className="tr-dim">{ps.length ? `${ps.length}개 · 청산가 가까운 순` : ''}</span></h4>
       {ps.length === 0 ? <div className="sec-empty">열린 선물 포지션 없음</div> : (
         <table className="t tr-t bn-t" aria-label="내 선물 포지션">
-          <thead><tr><th>심볼</th><th>방향</th><th className="n">수량</th><th className="n">포지션 금액 (USDT)</th><th className="n">진입 → 마크</th><th className="n">미실현 (ROE)</th><th className="n">레버리지</th><th className="n">청산가 · 거리</th></tr></thead>
+          <thead><tr><th>심볼</th><th>방향</th><th className="n">수량</th><th className="n" title="USDT 마켓만 · USDC·FDUSD·코인마진 등은 — (환산 안 함)">포지션 금액 (USDT)</th><th className="n">진입 → 마크</th><th className="n">미실현 (ROE)</th><th className="n">레버리지</th><th className="n">청산가 · 거리</th></tr></thead>
           <tbody>
             {ps.map((p) => {
               const lt = liqTone(p.liqDistPct);
@@ -106,7 +116,7 @@ function Positions({ ps }: { ps: BinancePosition[] }) {
                   <td data-k="심볼"><b>{p.symbol}</b>{p.marginType && <span className="tr-dim"> {p.marginType === 'cross' ? '교차' : '격리'}</span>}</td>
                   <td data-k="방향" className={p.side === 'long' ? 'pos' : 'neg'}>{SIDE[p.side]}</td>
                   <td data-k="수량" className="n">{qty(p.qty)}</td>
-                  <td data-k="포지션 금액 (USDT)" className="n bn-amt" data-testid="bn-pos-amt" title="|수량| × 마크 가격 · 레버리지·증거금 아님">{fmtUsdtAmount(positionNotionalUsdt(p))}</td>
+                  <td data-k="포지션 금액 (USDT)" className="n bn-amt" title={amtTitle(p.symbol)}><span data-testid="bn-pos-amt">{fmtUsdtAmount(positionNotionalUsdt(p))}</span><Native label={nativeAmountLabel(p.symbol, positionNotionalNative(p))} /></td>
                   <td data-k="진입 → 마크" className="n">{px(p.entry)} → {px(p.mark)}</td>
                   <td data-k="미실현" className={`n ${tone(p.upnl)}`}>{sUsd(p.upnl)} <span className="bn-roe">({sPct(p.roePct)})</span></td>
                   <td data-k="레버리지" className="n" title={p.leverageDerived ? '명목가 ÷ 개시 증거금으로 계산' : undefined}>{ok(p.leverage) ? `${fmt(p.leverage, Number.isInteger(p.leverage) ? 0 : 1)}x` : '—'}</td>
@@ -129,7 +139,7 @@ function Orders({ os }: { os: BinanceOrder[] }) {
       <h4 className="bn-h">미체결 주문 <span className="tr-dim">{os.length ? `${os.length}건 · 선물 + 현물 · 생성 시각 KST` : ''}</span></h4>
       {os.length === 0 ? <div className="sec-empty">미체결 주문 없음</div> : (
         <table className="t tr-t bn-t" aria-label="내 미체결 주문">
-          <thead><tr><th>시장</th><th>심볼</th><th>방향</th><th>종류</th><th className="n">가격</th><th className="n">수량</th><th className="n">주문 금액 (USDT)</th><th className="n">체결률</th><th>생성</th></tr></thead>
+          <thead><tr><th>시장</th><th>심볼</th><th>방향</th><th>종류</th><th className="n">가격</th><th className="n">수량</th><th className="n" title="USDT 마켓만 · 가격 × 수량 · 시장가·트리거 주문은 —">주문 금액 (USDT)</th><th className="n">체결률</th><th>생성</th></tr></thead>
           <tbody>
             {os.map((o, i) => (
               <tr key={i}>
@@ -139,7 +149,7 @@ function Orders({ os }: { os: BinanceOrder[] }) {
                 <td data-k="종류">{TYPE[o.type] ?? o.type}</td>
                 <td data-k="가격" className="n">{priceOf(o)}</td>
                 <td data-k="수량" className="n">{qty(o.qty)}</td>
-                <td data-k="주문 금액 (USDT)" className="n bn-amt" data-testid="bn-ord-amt" title="가격 × 수량 · 시장가·트리거 주문은 표시 안 함">{fmtUsdtAmount(orderNotionalUsdt(o))}</td>
+                <td data-k="주문 금액 (USDT)" className="n bn-amt" title={amtTitle(o.symbol)}><span data-testid="bn-ord-amt">{fmtUsdtAmount(orderNotionalUsdt(o))}</span><Native label={nativeAmountLabel(o.symbol, orderNotionalNative(o))} /></td>
                 <td data-k="체결률" className="n">{pct(o.filledPct, 0)}</td>
                 <td data-k="생성" className="tr-dim">{kst(o.createdAt)}</td>
               </tr>

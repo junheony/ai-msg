@@ -24,7 +24,9 @@ describe('BinancePanel', () => {
     expect(screen.getByTestId('bn-tiles').children).toHaveLength(7);
     // 총 포지션 금액: gross |notional| over the three positions (9,270.91 + 7,943.46 + 1,922.85), apart from 총 자산
     expect(screen.getByTestId('bn-gross').textContent).toContain('총 포지션 금액 (USDT)19,137.22');
-    expect(screen.getByTestId('bn-gross').textContent).toContain('3개 합산 · 롱+숏 · 레버리지·증거금 아님');
+    expect(screen.getByTestId('bn-gross').textContent).toContain('USDT 마켓만 · 3개 합산 · 롱+숏 · 레버리지·증거금 아님');
+    expect(screen.getByTestId('bn-gross').textContent).not.toContain('제외');
+    expect(screen.queryByTestId('bn-amt-native')).toBeNull();
     expect(screen.getByTestId('bn-gross-line').textContent).toBe('19,137.22');
     expect(screen.getByTestId('bn-total').textContent).toContain('다른 코인 2종 환산 안 함');
     expect(screen.getByTestId('bn-coins').textContent).toContain('BNB 1.20311 · BTC 0.0341');
@@ -55,7 +57,7 @@ describe('BinancePanel', () => {
     expect(screen.queryByTestId('bn-ip-warn')).toBeNull();
   });
 
-  it('포지션 금액: |notional| first, |qty| × mark without it, — without a price or size; the sum skips the unknown', () => {
+  it('포지션 금액: |notional| first, |qty| × mark without it, genuine 0 → 0.00, — without a price; USDC / FDUSD / coin-M → — and out of the sum', () => {
     const base = S.ok.data!.positions[0]!;
     const ps = [
       { ...base, symbol: 'AAAUSDT', side: 'short' as const, qty: 42, mark: 189.13, notional: -7943.46 },
@@ -64,16 +66,45 @@ describe('BinancePanel', () => {
       { ...base, symbol: 'DDDUSDT', side: 'long' as const, qty: 10, mark: null, notional: null, liq: null, liqDistPct: null },
       { ...base, symbol: 'EEEUSDT', side: 'long' as const, qty: 0, mark: 5, notional: null, liq: null, liqDistPct: null },
       { ...base, symbol: 'FFFUSDT', side: 'long' as const, qty: 0.5, mark: 0.9, notional: null, liq: null, liqDistPct: null },
+      { ...base, symbol: 'GGGUSDT', side: 'long' as const, qty: 0, mark: 5, notional: 0, liq: null, liqDistPct: null },
+      { ...base, symbol: 'ETHUSDC', side: 'long' as const, qty: 2, mark: 2500, notional: 5000, liq: null, liqDistPct: null },
+      { ...base, symbol: 'BTCFDUSD', side: 'short' as const, qty: 0.1, mark: 77000, notional: -7700, liq: null, liqDistPct: null },
+      { ...base, symbol: 'BTCUSD_PERP', side: 'long' as const, qty: 10, mark: 77000, notional: null, liq: null, liqDistPct: null },
     ];
     panel({ ...S.ok, data: { ...S.ok.data!, positions: ps, summary: { ...S.ok.data!.summary, positions: ps.length } } });
-    const amt = Object.fromEntries(within(screen.getByTestId('bn-positions')).getAllByRole('row').slice(1).map((r) => [within(r).getAllByRole('cell')[0]!.textContent!.trim().split(' ')[0], within(r).getByTestId('bn-pos-amt').textContent]));
-    expect(amt).toEqual({ AAAUSDT: '7,943.46', BBBUSDT: '1,922.85', CCCUSDT: '8,850.30', DDDUSDT: '—', EEEUSDT: '—', FFFUSDT: '0.4500' });
+    const rows = within(screen.getByTestId('bn-positions')).getAllByRole('row').slice(1);
+    const sym = (r: HTMLElement) => within(r).getAllByRole('cell')[0]!.textContent!.trim().split(' ')[0]!;
+    const amt = Object.fromEntries(rows.map((r) => [sym(r), within(r).getByTestId('bn-pos-amt').textContent]));
+    expect(amt).toEqual({ AAAUSDT: '7,943.46', BBBUSDT: '1,922.85', CCCUSDT: '8,850.30', DDDUSDT: '—', EEEUSDT: '—', FFFUSDT: '0.4500', GGGUSDT: '0.00', ETHUSDC: '—', BTCFDUSD: '—', BTCUSD_PERP: '—' });
+    // the non-USDT rows show their native amount with its own quote under the '—', the USDT rows show nothing extra
+    const native = Object.fromEntries(rows.map((r) => [sym(r), within(r).queryByTestId('bn-amt-native')?.textContent ?? null]));
+    expect(native).toEqual({ AAAUSDT: null, BBBUSDT: null, CCCUSDT: null, DDDUSDT: null, EEEUSDT: null, FFFUSDT: null, GGGUSDT: null, ETHUSDC: '5,000.00 USDC · 합산 안 함', BTCFDUSD: '7,700.00 FDUSD · 합산 안 함', BTCUSD_PERP: '770,000.00 USD · 합산 안 함' });
+    // the total is the five USDT amounts only (5,000 USDC / 7,700 FDUSD / coin-M never added), and says what was left out
     expect(screen.getByTestId('bn-gross').textContent).toContain('18,717.06');
-    expect(screen.getByTestId('bn-gross').textContent).toContain('4개 합산 · 롱+숏 · 레버리지·증거금 아님 · 2개 모름');
+    expect(screen.getByTestId('bn-gross-line').textContent).toBe('18,717.06');
+    expect(screen.getByTestId('bn-gross').textContent).toContain('USDT 마켓만 · 5개 합산 · 롱+숏 · 레버리지·증거금 아님 · 제외 5개 (USDT 아님 3 · 가격 모름 2)');
+    cleanup();
+    // only non-USDT positions: no total, the excluded count still shows
+    const usdcOnly = [ps[7]!];
+    panel({ ...S.ok, data: { ...S.ok.data!, positions: usdcOnly, summary: { ...S.ok.data!.summary, positions: 1 } } });
+    expect(screen.getByTestId('bn-gross').textContent).toBe('총 포지션 금액 (USDT)—USDT 마켓만 · 합산할 포지션 없음 · 제외 1개 (USDT 아님 1)');
     cleanup();
     panel({ ...S.ok, data: { ...S.ok.data!, positions: [], summary: { ...S.ok.data!.summary, positions: 0 } } });
     expect(screen.getByTestId('bn-gross').textContent).toBe('총 포지션 금액 (USDT)—열린 포지션 없음');
     expect(screen.getByTestId('bn-gross-line').textContent).toBe('—');
+  });
+
+  it('주문 금액: a USDC / FDUSD order is — with its native amount, never a USDT figure', () => {
+    const base = S.ok.data!.orders.find((o) => o.price !== null)!;
+    const os = [
+      { ...base, symbol: 'ETHUSDC', price: 2500, qty: 2, filled: 0, filledPct: 0 },
+      { ...base, symbol: 'BTCFDUSD', price: 70000, qty: 0.01, filled: 0, filledPct: 0 },
+      { ...base, symbol: 'ETHUSDT', price: 2500, qty: 2, filled: 0, filledPct: 0 },
+    ];
+    panel({ ...S.ok, data: { ...S.ok.data!, orders: os, summary: { ...S.ok.data!.summary, openOrders: os.length } } });
+    const rows = within(screen.getByTestId('bn-orders')).getAllByRole('row').slice(1);
+    expect(rows.map((r) => within(r).getByTestId('bn-ord-amt').textContent)).toEqual(['—', '—', '5,000.00']);
+    expect(rows.map((r) => within(r).queryByTestId('bn-amt-native')?.textContent ?? null)).toEqual(['5,000.00 USDC · 합산 안 함', '700.00 FDUSD · 합산 안 함', null]);
   });
 
   it('키 없음: the three setup lines with the path and chmod 600, no data', () => {
