@@ -159,6 +159,7 @@ describe('NexusOverview — 홈 > 지금 요약', () => {
     expect(links.length).toBeGreaterThan(8);
     for (const a of links) {
       const href = a.getAttribute('href')!;
+      if (href.startsWith('/?hub=trading#entry=')) continue; // 타점(트레이딩룸) 링크 — 허브 안 다른 모드, 종목만 싣는다
       expect(href.startsWith('/?')).toBe(true);
       expect(href).toContain('nx=');
       expect(href).not.toContain('3005');

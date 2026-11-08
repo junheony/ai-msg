@@ -138,6 +138,7 @@ function CoinDetail({ r, now }: { r: CoinRow; now: number }) {
       </p>
       <p className="nx-cv-levels"><span className="nx-dim">가격 · </span>{r.px !== null ? <>{fmtPx(r.px)} <span className="nx-dim">· {r.pxFrom} 피드 값 · 거래소 재확인 안 함</span></> : <span className="nx-dim">없음</span>}<span className="nx-dim"> · FDV·시총 확인된 출처 없음 → 표시 안 함</span></p>
       <div className="nx-cv-links">
+        <a className="nx-ext in" href={`/?hub=trading#entry=${encodeURIComponent(r.sym)}`} title="트레이딩룸 타점 — 이 코인의 진입 후보와 차트 (연구용 · 미검증)">타점 (트레이딩룸)</a>
         <Ext href={`/crime?sym=${encodeURIComponent(r.sym)}`}>크라임 페이지</Ext>
         {r.kinds.includes('small') && <Ext href="/smallcap">소형주 페이지</Ext>}
       </div>

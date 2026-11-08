@@ -100,7 +100,7 @@ describe('SrPanel', () => {
     expect(out.length).toBe(1);
     expect(out[0]!.getAttribute('rel')).toContain('noopener');
     expect(out[0]!.getAttribute('href')).toMatch(/^https:\/\/cursor\.com\/canvas\//);
-    for (const a of container.querySelectorAll('a[href]')) expect(a.getAttribute('href')).toMatch(/^(#sr=[A-Z0-9]+|#sr-raw=[A-Z0-9]+|#sr-all|https:\/\/cursor\.com\/)/);
+    for (const a of container.querySelectorAll('a[href]')) expect(a.getAttribute('href')).toMatch(/^(#sr=[A-Z0-9]+|#sr-raw=[A-Z0-9]+|#sr-all|#entry=[A-Z0-9]+|https:\/\/cursor\.com\/)/);
     const clock = screen.getByTestId('sr-clock').textContent!;
     expect(clock).toContain('스냅샷 2026-10-31 15:30 KST');
     expect(clock).toContain('룸 상태 2026-10-31 17:58 KST');

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import type { HubAlert, HubKpi, HubMode, HubModeId, HubSection, HubState, NexusHome as NexusHomeT } from '../../shared/hub-types';
+import type { HubAlert, HubKpi, HubMode, HubModeId, HubSection, HubState, NexusHome as NexusHomeT, NexusPanel } from '../../shared/hub-types';
 import type { LabState } from '../../shared/lab-types';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
 import { Cards, Chart, Images, KvGrid, Steps } from './HubSections';
@@ -26,7 +26,9 @@ import { BinancePanel } from './binance/BinancePanel';
 import { liveBinanceCoachApi, useBinanceCoachFeed, type BinanceCoachApi } from './binance/coachApi';
 import { lazyNamed } from '../lazyNamed';
 import { useHash } from './useHash';
-import { labHash, labPathOf, labSegFromHash, labSegOfPath, SUMMARY_HASH, TRADING_LAB_TABS } from './tradingViews';
+import { ENTRY_HASH, labHash, labPathOf, labSegFromHash, labSegOfPath, SUMMARY_HASH, TRADING_LAB_TABS } from './tradingViews';
+import { liveEntryApi, type EntryApi } from './entry/api';
+import { isEntryHash } from './entry/entryModel';
 
 // The Trading room's 연구소 views: the lab gateway's page in a frame through the protected `/lab` relay. Loaded when a
 // 연구소 tab is first opened, so the 요약 — the room's first screen — does not carry it.
@@ -35,6 +37,8 @@ const LabEmbed = lazyNamed(() => import('./lab/LabEmbed').then((m) => m.LabEmbed
 const NexusApp = lazyNamed(() => import('../nexus/NexusApp').then((m) => m.NexusApp));
 declare const __NEXUS_DASH_COMMIT__: string | undefined;
 const NEXUS_DASH_COMMIT = typeof __NEXUS_DASH_COMMIT__ === 'string' ? __NEXUS_DASH_COMMIT__ : 'dev';
+// 타점: the merged entry workspace (cards + chart + SR/NEXUS context), its own chunk with the chart library behind it.
+const EntryView = lazyNamed(() => import('./entry/EntryView').then((m) => m.EntryView));
 import { ApprovalInbox } from './controls/Approvals';
 import { ModeActions } from './controls/CardActions';
 import { useCtl } from './controls/context';
@@ -361,9 +365,9 @@ export function PracticeCard() {
  * One mode, on the common template: header (name, state, tag, activity, sources) → lead (headline, decision) → KPIs →
  * 주의 → drill-down sections (the first ones open, 원본 보기 last) → footer. Everything is read-only.
  */
-export interface HubPageProps { modeKey: HubModeId; mode: HubMode | undefined; now: number; error: string | null; loading: boolean; onRefresh: () => void; generatedAt: string | null; /** Trading room reads, injectable for tests. */ labApi?: LabApi; srApi?: SrApi; binanceApi?: BinanceApi; coachApi?: BinanceCoachApi }
+export interface HubPageProps { modeKey: HubModeId; mode: HubMode | undefined; now: number; error: string | null; loading: boolean; onRefresh: () => void; generatedAt: string | null; /** Trading room reads, injectable for tests. */ labApi?: LabApi; srApi?: SrApi; binanceApi?: BinanceApi; coachApi?: BinanceCoachApi; entryApi?: EntryApi; /** The NEXUS first-screen panel (from the same hub status), for the 타점 view's per-coin context. */ nexusPanel?: NexusPanel | null }
 
-export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh, generatedAt, labApi = liveLabApi, srApi = liveSrApi, binanceApi = liveBinanceApi, coachApi = liveBinanceCoachApi }: HubPageProps) {
+export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh, generatedAt, labApi = liveLabApi, srApi = liveSrApi, binanceApi = liveBinanceApi, coachApi = liveBinanceCoachApi, entryApi = liveEntryApi, nexusPanel = null }: HubPageProps) {
   const def = modeDef(modeKey);
   const trading = modeKey === 'trading';
   // Hub controls: none at all in the Trading room; QUANT shows its requests read-only and nothing else.
@@ -372,7 +376,9 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
   // The Trading room's inner view: 요약 (its own boards) or one 연구소 page, named in the hash (`#lab=chart`).
   const hash = useHash();
   const labSeg = trading ? labSegFromHash(hash) : null;
-  const summary = trading && labSeg === null;
+  // 타점 (`#entry[=SYM&…]`): the room's own merged entry workspace — a third view beside the 요약 and the 연구소 frames.
+  const entryView = trading && labSeg === null && isEntryHash(hash);
+  const summary = trading && labSeg === null && !entryView;
   // The frame went to another lab page by itself: the hash and the tab row follow it (replaced, so 뒤로 is one step).
   const onLabPath = useCallback((p: string) => {
     const seg = labSegOfPath(p);
@@ -490,7 +496,8 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
       </header>
       {trading && (
         <nav className="sf-tabs tr-tabs" aria-label="트레이딩 보기" data-testid="hub-trading-tabs">
-          <a className="sf-tab" href={SUMMARY_HASH} aria-current={labSeg === null ? 'page' : undefined} data-view="summary" title="내 바이낸스 · 게이트 · 페이퍼 북 · 좋은자리 · 원장">요약</a>
+          <a className="sf-tab" href={SUMMARY_HASH} aria-current={summary ? 'page' : undefined} data-view="summary" title="내 바이낸스 · 게이트 · 페이퍼 북 · 좋은자리 · 원장">요약</a>
+          <a className="sf-tab" href={ENTRY_HASH} aria-current={entryView ? 'page' : undefined} data-view="entry" title="타점 — 진입 후보 카드 + 선택 코인 차트 · SR 핵심 · NEXUS 맥락 · 미검증 연구용">타점</a>
           <span className="tr-tabs-group" aria-hidden="true"><HubIcon name="flask" size={13} /> 연구소</span>
           {TRADING_LAB_TABS.map((t) => <a key={t.seg} className="sf-tab" href={labHash(t.seg)} aria-current={labSeg === t.seg ? 'page' : undefined} data-view={t.seg} title={t.hint}>{t.label}</a>)}
         </nav>
@@ -505,8 +512,9 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
         </nav>
       )}
       {labSeg !== null && <div className="tr-lab-view" data-testid="trading-lab-view" data-seg={labSeg}><LabEmbed chrome="inset" path={labPathOf(labSeg)} onPath={onLabPath} /></div>}
-      {labSeg === null && error && <div className="hub-notice" role="alert">상태를 불러오지 못했어요 · {error}</div>}
-      {labSeg === null && !mode && !error && <div className="hub-notice muted hub-loading" role="status">상태를 불러오는 중…</div>}
+      {entryView && <EntryView api={entryApi} srApi={srApi} nexus={nexusPanel} now={now} hash={hash} />}
+      {labSeg === null && !entryView && error && <div className="hub-notice" role="alert">상태를 불러오지 못했어요 · {error}</div>}
+      {labSeg === null && !entryView && !mode && !error && <div className="hub-notice muted hub-loading" role="status">상태를 불러오는 중…</div>}
       {acts && <ApprovalInbox mode={modeKey} now={now} />}
       {factory && mode && (mode.shorts ? <ShortsFactoryHome sf={mode.shorts} now={now} onRefresh={onRefresh} /> : <div className="hub-notice muted" data-testid="sf-absent">Shorts 공장 기록이 아직 이 서버에 없어요. 서버가 업데이트되면 여기에 보여요.</div>)}
       {studio && <GameStudioHome studio={studio} now={now} />}
@@ -515,7 +523,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
           <summary>상세 기록</summary>
           <div className="gs-detail-in">{ops}</div>
         </details>
-      ) : nexus ? <NexusApp mode={mode} now={now} /> : own && labSeg === null && ops}
+      ) : nexus ? <NexusApp mode={mode} now={now} /> : own && labSeg === null && !entryView && ops}
       {mode && (
         <footer className="foot">
           {yapping && <span>소스 {mode.sources.filter((s) => s.ok).length}/{mode.sources.length}</span>}

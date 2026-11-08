@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import { ENTRY_ROWS, fcvFixture, LYN, wvpFixture } from '../../../test/entryFixture';
+import { baseSymbolOf, bestNetR, buildEntryHash, DEFAULT_LAYERS, ema, entryCards, entryCounts, grossR, isEntryHash, nearestVpZones, netR, parseEntryHash, pickEntrySymbol, resolveLabels, riskPct, srSymbolOf, withLayer, wvBandsInRange } from './entryModel';
+
+describe('R and the cost model', () => {
+  it('gross R is target distance over stop distance; net R subtracts the lab page\'s own fee + slippage drag (no funding)', () => {
+    expect(grossR('LONG', 0.1195, 0.113, 0.1335)!).toBeCloseTo(2.1538, 3);
+    // (entry × (0.0005 + 0.0003) + target × 0.0005) / 0.0065 = 0.02498 R of drag
+    expect(netR('LONG', 0.1195, 0.113, 0.1335)!).toBeCloseTo(2.1538 - 0.02498, 3);
+    expect(grossR('SHORT', 0.1335, 0.14, 0.1195)!).toBeCloseTo(2.1538, 3);
+    expect(netR('SHORT', 0.1335, 0.14, 0.1195)!).toBeLessThan(grossR('SHORT', 0.1335, 0.14, 0.1195)!);
+  });
+  it('a stop on the entry has no R (never Infinity)', () => {
+    expect(grossR('LONG', 1, 1, 2)).toBeNull();
+    expect(netR('LONG', 1, 1, 2)).toBeNull();
+    expect(bestNetR(LYN)).toBeNull();
+    expect(bestNetR({ sym: 'X', error: 'e' })).toBeNull();
+  });
+  it('risk % is the stop distance over the entry', () => { expect(riskPct(100, 95)!).toBeCloseTo(5); expect(riskPct(0, 1)).toBeNull(); });
+});
+
+describe('cards', () => {
+  it('plans first by net R descending, then no-setup coins, then errors; filters keep only what they name', () => {
+    expect(entryCards(ENTRY_ROWS, 'all').map((r) => r.sym)).toEqual(['ARIA', 'PROM', 'AKE', 'LYN', 'XAN']);
+    expect(entryCards(ENTRY_ROWS, 'ok').map((r) => r.sym)).toEqual(['ARIA', 'PROM']);
+    expect(entryCards(ENTRY_ROWS, 'long').map((r) => r.sym)).toEqual(['ARIA', 'PROM', 'AKE']);
+    expect(entryCards(ENTRY_ROWS, 'short')).toEqual([]);
+    expect(entryCounts(ENTRY_ROWS)).toEqual({ all: 5, ok: 2, long: 3, short: 0 });
+  });
+  it('the shown symbol is the wanted one when present, else the first with a plan', () => {
+    expect(pickEntrySymbol(ENTRY_ROWS, 'PROM')).toBe('PROM');
+    expect(pickEntrySymbol(ENTRY_ROWS, 'JCT')).toBe('AKE');
+    expect(pickEntrySymbol([LYN], null)).toBe('LYN');
+    expect(pickEntrySymbol([], 'X')).toBeNull();
+  });
+  it('base ↔ futures pair', () => { expect(srSymbolOf('aria')).toBe('ARIAUSDT'); expect(srSymbolOf('BTCUSDT')).toBe('BTCUSDT'); expect(baseSymbolOf('JCTUSDT')).toBe('JCT'); });
+});
+
+describe('indicators and zones', () => {
+  it('EMA is null until the seed SMA, then follows a constant series exactly', () => {
+    const v = ema([5, 5, 5, 5, 5, 5], 3);
+    expect(v.slice(0, 2)).toEqual([null, null]);
+    expect(v.slice(2).every((x) => x !== null && Math.abs(x - 5) < 1e-12)).toBe(true);
+    expect(ema([1, 2], 3)).toEqual([null, null]);
+  });
+  it('nearest volume-profile zones: at most two per side, nearest first, touching rows merged, a zone around the price skipped', () => {
+    const f = fcvFixture('ARIA', '4h', 0.1234);
+    const near = nearestVpZones(f.zones, 0.1234);
+    expect(near.support.length).toBe(2); expect(near.resistance.length).toBe(2);
+    expect(near.support[0]!.poc).toBe(true);
+    expect(near.support[0]!.top).toBeGreaterThan(near.support[1]!.top);
+    expect(near.resistance[0]!.bot).toBeLessThan(near.resistance[1]!.bot);
+    const touching = nearestVpZones([{ row: 0, bot: 90, top: 95, side: 'sup', near: true, poc: false, share: 0.04 }, { row: 1, bot: 95, top: 99, side: 'sup', near: true, poc: true, share: 0.06 }, { row: 2, bot: 99.5, top: 100.5, side: 'sup', near: true, poc: false, share: 0.02 }], 100);
+    expect(touching.support).toEqual([expect.objectContaining({ bot: 90, top: 99, poc: true })]);
+  });
+  it('weekly bands: only those near the candles\' range, strongest first, capped', () => {
+    const wv = wvpFixture('ARIA', 0.1234);
+    const bands = wvBandsInRange(wv, 0.1234 * 0.9, 0.1234 * 1.1);
+    expect(bands.map((b) => b.pct)).toEqual([99, 95]);
+    expect(wvBandsInRange(null, 0, 1)).toEqual([]);
+  });
+});
+
+describe('label collision resolution', () => {
+  it('stacks overlapping labels apart, keeps their order and keeps every label inside the plot', () => {
+    const out = resolveLabels([{ id: 'entry', y: 100, h: 16 }, { id: 'sl', y: 104, h: 16 }, { id: 't1', y: 98, h: 16 }], 300);
+    const by = Object.fromEntries(out.map((o) => [o.id, o.y]));
+    expect(by.t1).toBeLessThan(by.entry!); expect(by.entry).toBeLessThan(by.sl!);
+    expect(by.entry! - by.t1!).toBeGreaterThanOrEqual(18); expect(by.sl! - by.entry!).toBeGreaterThanOrEqual(18);
+    expect(out.every((o) => o.y >= 0 && o.y + 16 <= 300 && o.pinned === null)).toBe(true);
+  });
+  it('a level above or below the plot pins its label to that edge and says so', () => {
+    const out = resolveLabels([{ id: 'up', y: -40, h: 16 }, { id: 'in', y: 150, h: 16 }, { id: 'down', y: 400, h: 16 }], 300);
+    expect(out.find((o) => o.id === 'up')).toEqual({ id: 'up', y: 0, pinned: 'up' });
+    expect(out.find((o) => o.id === 'down')).toEqual({ id: 'down', y: 284, pinned: 'down' });
+    expect(out.find((o) => o.id === 'in')!.pinned).toBeNull();
+  });
+  it('a stack too tall for the plot is pushed back up from the bottom, never below it', () => {
+    const out = resolveLabels(Array.from({ length: 4 }, (_, i) => ({ id: `l${i}`, y: 60 + i, h: 16 })), 70);
+    expect(Math.max(...out.map((o) => o.y + 16))).toBeLessThanOrEqual(70);
+    expect(Math.min(...out.map((o) => o.y))).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('the #entry hash', () => {
+  it('parses the view state with defaults, rejects unknown values, and builds the shortest hash back', () => {
+    expect(isEntryHash('#entry')).toBe(true); expect(isEntryHash('#entry=ARIA&tf=1h')).toBe(true); expect(isEntryHash('#sr=BTCUSDT')).toBe(false); expect(isEntryHash('#lab=entry')).toBe(false);
+    expect(parseEntryHash('#sr=X')).toBeNull();
+    expect(parseEntryHash('#entry')).toEqual({ sym: null, tf: '4h', filter: 'all', layers: [...DEFAULT_LAYERS], mobile: 'list' });
+    const st = parseEntryHash('#entry=aria&tf=1h&f=ok&l=plan,sr&m=chart')!;
+    expect(st).toEqual({ sym: 'ARIA', tf: '1h', filter: 'ok', layers: ['plan', 'sr'], mobile: 'chart' });
+    expect(buildEntryHash(st)).toBe('#entry=ARIA&tf=1h&f=ok&l=sr,plan&m=chart');
+    expect(buildEntryHash(parseEntryHash('#entry=ARIA')!)).toBe('#entry=ARIA');
+    expect(parseEntryHash('#entry=https://evil&tf=2h&f=zzz&m=x')).toEqual({ sym: null, tf: '4h', filter: 'all', layers: [...DEFAULT_LAYERS], mobile: 'list' });
+    expect(parseEntryHash('#entry=ARIA&l=-')!.layers).toEqual([]);
+    expect(buildEntryHash({ ...parseEntryHash('#entry=ARIA')!, layers: [] })).toBe('#entry=ARIA&l=-');
+  });
+  it('toggling a layer adds or removes it', () => {
+    const st = parseEntryHash('#entry=ARIA')!;
+    expect(withLayer(st, 'wv').layers).toContain('wv');
+    expect(withLayer(st, 'plan').layers).not.toContain('plan');
+    expect(buildEntryHash(withLayer(st, 'wv'))).toBe('#entry=ARIA&l=ema,vwma,sr,vp,plan,wv');
+  });
+});

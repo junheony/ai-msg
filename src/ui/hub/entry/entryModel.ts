@@ -1,0 +1,208 @@
+/**
+ * 타점 (entry candidates) — the pure half of the Trading room's merged 타점 view. The numbers come from the lab gateway's
+ * own `entry_finder` (4h volume-profile levels + swings, R from the stop distance) and `fcv` chart feed, read through the
+ * `/lab` relay; this file only shapes them: the cost model the lab's 타점 page already applies, nearest zones per side
+ * (max 2, overlaps merged), label collision resolution for the chart's right edge, and the `#entry=…` hash the view's
+ * links speak. Nothing here invents a probability, a return or a verdict: R is the target distance over the actual
+ * stop distance, and every figure stays 연구용 · 미검증 until the evidence registry accepts a strategy (TradingLab.tsx).
+ */
+
+export type EntryTf = '1h' | '4h';
+export type EntryFilter = 'all' | 'ok' | 'long' | 'short';
+export type EntryLayer = 'ema' | 'vwma' | 'sr' | 'vp' | 'plan' | 'wv';
+export type EntryMobile = 'list' | 'chart';
+
+/** One scenario the finder emitted for a coin (LONG from the nearest support, SHORT from the nearest resistance). */
+export interface EntryScenario { dir: 'LONG' | 'SHORT'; entry: number; sl: number; t1: number; t2: number | null; R1: number; R2: number | null; warn: string[]; Rbest: number; ok: boolean }
+export interface EntryCoin {
+  sym: string; price: number; ch24: number | null; atr: number; atr_pct: number | null; rsi4h: number | null; rsi1h: number | null; trend: string;
+  poc: number | null; val: number | null; vah: number | null; sup: number[]; res: number[]; funding: number | null; oi_chg_24h: number | null;
+  scenarios: EntryScenario[]; best: EntryScenario | null; no_setup: boolean; hot: boolean;
+}
+export interface EntryCoinError { sym: string; error: string }
+export type EntryRow = EntryCoin | EntryCoinError;
+export const isEntryError = (r: EntryRow): r is EntryCoinError => 'error' in r && typeof (r as EntryCoinError).error === 'string';
+/** `GET /lab/api/entries[?symbols=A,B]` — the finder's own envelope (paper_only, its note, its config). */
+export interface EntriesResponse { ts_kst: string; paper_only: boolean; note: string; cfg: Record<string, number | string>; data: EntryRow[] }
+
+/** `[t, o, h, l, c, v]` (ms, chart TF); the last bar is forming when `forming` is true. */
+export type FcvBar = [number, number, number, number, number, number];
+export interface FcvZone { row: number; bot: number; top: number; side: string; near: boolean; poc: boolean; share: number }
+export interface FcvResponse {
+  version: string; symbol: string; tf: string; tick: number; params: Record<string, number>; forming: boolean; generated_ms: number;
+  bars: FcvBar[]; vwma: (number | null)[]; htf: (number | null)[]; htf_src?: string;
+  zones: FcvZone[]; va: { vah: number | null; val: number | null } | null; table?: { last?: number | null; poc?: number | null; sup?: number | null; res?: number | null; flow?: number } | null;
+}
+export interface WvpBand { bot: number; top: number; peak: number; pct: number; share: number }
+export interface WvpResponse { symbol: string; n: number; lo: number; hi: number; step: number; bands: WvpBand[] }
+
+/* ───────── cost model ───────── */
+
+/**
+ * The lab 타점 page's own cost assumption (its inline script: FEE 0.0005, SLIP 0.0003): taker fee each side plus slippage
+ * on the entry only. Funding, exit slippage and partial fills are NOT in it — the 연구 노트 says so next to every R.
+ */
+export const ENTRY_COST = { fee: 0.0005, slip: 0.0003 } as const;
+export const COST_NOTE = '테이커 0.05%/편도 + 진입 슬리피지 0.03% · 펀딩·청산 슬리피지 미포함 (연구소 타점 페이지의 가정)';
+
+/** Target distance over stop distance, sign by direction; null when the stop sits on the entry. */
+export function grossR(dir: EntryScenario['dir'], entry: number, sl: number, target: number): number | null {
+  const risk = Math.abs(entry - sl);
+  if (!(risk > 0) || !Number.isFinite(target)) return null;
+  return (dir === 'LONG' ? target - entry : entry - target) / risk;
+}
+/** `grossR` minus the cost model's drag, in R: (entry × (fee + slip) + target × fee) / stop distance. */
+export function netR(dir: EntryScenario['dir'], entry: number, sl: number, target: number, cost = ENTRY_COST): number | null {
+  const g = grossR(dir, entry, sl, target);
+  if (g === null) return null;
+  return g - (entry * (cost.fee + cost.slip) + target * cost.fee) / Math.abs(entry - sl);
+}
+/** Stop distance as a share of the entry (%), always positive. */
+export const riskPct = (entry: number, sl: number): number | null => (entry > 0 ? (Math.abs(entry - sl) / entry) * 100 : null);
+/** How many ATRs a level sits from the price (signed: above > 0). */
+export const atrDist = (level: number, price: number, atr: number): number | null => (atr > 0 ? (level - price) / atr : null);
+
+/* ───────── rows ───────── */
+
+export const bestNetR = (r: EntryRow): number | null => (isEntryError(r) || !r.best ? null : netR(r.best.dir, r.best.entry, r.best.sl, r.best.t1));
+
+/** Keep the rows the filter asks for, in the page's order: a plan first (net R descending), then no setup, then errors. */
+export function entryCards(rows: readonly EntryRow[], filter: EntryFilter): EntryRow[] {
+  const keep = rows.filter((r) => {
+    if (filter === 'all') return true;
+    if (isEntryError(r) || !r.best) return false;
+    if (filter === 'ok') return r.best.ok;
+    return r.best.dir === (filter === 'long' ? 'LONG' : 'SHORT');
+  });
+  const rank = (r: EntryRow): number => (isEntryError(r) ? 2 : r.best ? 0 : 1);
+  return keep.sort((a, b) => rank(a) - rank(b) || (bestNetR(b) ?? -Infinity) - (bestNetR(a) ?? -Infinity) || a.sym.localeCompare(b.sym));
+}
+
+export interface EntryCounts { all: number; ok: number; long: number; short: number }
+export function entryCounts(rows: readonly EntryRow[]): EntryCounts {
+  const c: EntryCounts = { all: rows.length, ok: 0, long: 0, short: 0 };
+  for (const r of rows) {
+    if (isEntryError(r) || !r.best) continue;
+    if (r.best.ok) c.ok++;
+    if (r.best.dir === 'LONG') c.long++; else c.short++;
+  }
+  return c;
+}
+
+/** The symbol the view shows: the hash's when the list has it (or it was fetched alone), else the first row with a plan, else the first. */
+export function pickEntrySymbol(rows: readonly EntryRow[], wanted: string | null): string | null {
+  if (wanted && rows.some((r) => r.sym === wanted)) return wanted;
+  return rows.find((r) => !isEntryError(r) && r.best)?.sym ?? rows[0]?.sym ?? null;
+}
+
+/** The finder and the chart feed speak base symbols (ARIA); MSG's SR snapshot speaks Binance Futures pairs (ARIAUSDT). */
+export const srSymbolOf = (sym: string): string => (/USDT$/i.test(sym) ? sym.toUpperCase() : `${sym.toUpperCase()}USDT`);
+export const baseSymbolOf = (sym: string): string => sym.toUpperCase().replace(/USDT$/, '');
+
+/* ───────── indicators (client side, chart TF) ───────── */
+
+/** EMA seeded with the SMA of the first `len` values; null until then. */
+export function ema(values: readonly number[], len: number): (number | null)[] {
+  const out: (number | null)[] = new Array(values.length).fill(null);
+  if (len <= 0 || values.length < len) return out;
+  let sum = 0;
+  for (let i = 0; i < len; i++) sum += values[i]!;
+  let prev = sum / len;
+  out[len - 1] = prev;
+  const k = 2 / (len + 1);
+  for (let i = len; i < values.length; i++) { prev = values[i]! * k + prev * (1 - k); out[i] = prev; }
+  return out;
+}
+
+/* ───────── zones ───────── */
+
+export interface PriceBand { lo: number; hi: number; label: string; title: string; kind: 'sr-support' | 'sr-resistance' | 'vp-support' | 'vp-resistance' | 'poc' | 'wv' }
+
+/** The lab's volume-profile zones nearest the price, at most `perSide` each side, touching/overlapping same-side rows merged; a zone the price sits inside is left out. */
+export function nearestVpZones(zones: readonly FcvZone[], last: number, perSide = 2): { support: FcvZone[]; resistance: FcvZone[] } {
+  const merge = (zs: FcvZone[]): FcvZone[] => {
+    const sorted = [...zs].sort((a, b) => a.bot - b.bot);
+    const out: FcvZone[] = [];
+    for (const z of sorted) {
+      const prev = out[out.length - 1];
+      if (prev && z.bot <= prev.top) { prev.top = Math.max(prev.top, z.top); prev.poc = prev.poc || z.poc; prev.near = prev.near || z.near; prev.share = Math.max(prev.share, z.share); }
+      else out.push({ ...z });
+    }
+    return out;
+  };
+  const support = merge(zones.filter((z) => z.top <= last)).sort((a, b) => (last - a.top) - (last - b.top)).slice(0, perSide);
+  const resistance = merge(zones.filter((z) => z.bot >= last)).sort((a, b) => (a.bot - last) - (b.bot - last)).slice(0, perSide);
+  return { support, resistance };
+}
+
+/** The weekly-profile bands that matter on this chart: inside the candles' range (with a margin), strongest first, at most `max`. */
+export function wvBandsInRange(wv: WvpResponse | null, lo: number, hi: number, max = 4): WvpBand[] {
+  if (!wv) return [];
+  const pad = (hi - lo) * 0.25;
+  return wv.bands.filter((b) => b.top >= lo - pad && b.bot <= hi + pad).sort((a, b) => b.pct - a.pct).slice(0, max);
+}
+
+/* ───────── label collision resolution (chart right edge) ───────── */
+
+export interface LabelIn { id: string; /** Desired top edge (px from the plot top). */ y: number; h: number }
+export interface LabelOut { id: string; y: number; /** The level is off the plot: the label is pinned to that edge and says so. */ pinned: 'up' | 'down' | null }
+
+/**
+ * Stack labels so none overlap: those above the plot pin to the top edge, those below to the bottom, then one sweep
+ * down pushes later labels under earlier ones, and one sweep up pulls everything back inside the plot. Order by the
+ * desired position is kept (a stop label never jumps over the entry label).
+ */
+export function resolveLabels(items: readonly LabelIn[], plotH: number, gap = 2): LabelOut[] {
+  const rows = items.map((it) => ({ id: it.id, h: it.h, y: it.y, pinned: (it.y < 0 ? 'up' : it.y + it.h > plotH ? 'down' : null) as LabelOut['pinned'] }));
+  for (const r of rows) r.y = Math.min(Math.max(r.y, 0), Math.max(0, plotH - r.h));
+  rows.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < rows.length; i++) { const p = rows[i - 1]!, c = rows[i]!; if (c.y < p.y + p.h + gap) c.y = p.y + p.h + gap; }
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const c = rows[i]!, n = rows[i + 1];
+    const limit = n ? n.y - gap - c.h : plotH - c.h;
+    if (c.y > limit) c.y = Math.max(0, limit);
+  }
+  return rows.map(({ id, y, pinned }) => ({ id, y, pinned }));
+}
+
+/* ───────── hash ───────── */
+
+export interface EntryHashState { sym: string | null; tf: EntryTf; filter: EntryFilter; layers: EntryLayer[]; mobile: EntryMobile }
+export const ENTRY_LAYERS: readonly EntryLayer[] = ['ema', 'vwma', 'sr', 'vp', 'plan', 'wv'];
+export const LAYER_KO: Record<EntryLayer, string> = { ema: 'EMA 50·200', vwma: 'VWMA 100', sr: 'SR 핵심', vp: '매물대', plan: '계획선', wv: '주봉 매물대' };
+export const DEFAULT_LAYERS: readonly EntryLayer[] = ['ema', 'vwma', 'sr', 'vp', 'plan'];
+export const ENTRY_DEFAULTS: EntryHashState = { sym: null, tf: '4h', filter: 'all', layers: [...DEFAULT_LAYERS], mobile: 'list' };
+const SYM_RE = /^[A-Za-z0-9]{2,20}$/;
+const ENTRY_RE = /^#entry(?:=([^&]*))?(?:&(.*))?$/;
+
+export const isEntryHash = (hash: string): boolean => ENTRY_RE.test(hash);
+
+/** `#entry=ARIA&tf=1h&f=ok&l=ema,plan&m=chart` → state (unknown values fall back to the defaults); not an entry hash → null. */
+export function parseEntryHash(hash: string): EntryHashState | null {
+  const m = ENTRY_RE.exec(hash);
+  if (!m) return null;
+  const st: EntryHashState = { ...ENTRY_DEFAULTS, layers: [...DEFAULT_LAYERS] };
+  const sym = decodeURIComponent(m[1] ?? '');
+  if (SYM_RE.test(sym)) st.sym = sym.toUpperCase();
+  for (const part of (m[2] ?? '').split('&')) {
+    const [k, v = ''] = part.split('=') as [string, string?];
+    if (k === 'tf' && (v === '1h' || v === '4h')) st.tf = v;
+    else if (k === 'f' && (v === 'all' || v === 'ok' || v === 'long' || v === 'short')) st.filter = v;
+    else if (k === 'm' && (v === 'list' || v === 'chart')) st.mobile = v;
+    else if (k === 'l') st.layers = v === '-' ? [] : v.split(',').filter((x): x is EntryLayer => (ENTRY_LAYERS as readonly string[]).includes(x));
+  }
+  return st;
+}
+
+/** The shortest hash that means `st` (defaults left out; no layer at all is `l=-`). */
+export function buildEntryHash(st: EntryHashState): string {
+  const q: string[] = [];
+  if (st.tf !== ENTRY_DEFAULTS.tf) q.push(`tf=${st.tf}`);
+  if (st.filter !== ENTRY_DEFAULTS.filter) q.push(`f=${st.filter}`);
+  const layers = ENTRY_LAYERS.filter((l) => st.layers.includes(l));
+  if (layers.length !== DEFAULT_LAYERS.length || DEFAULT_LAYERS.some((l) => !layers.includes(l))) q.push(`l=${layers.length ? layers.join(',') : '-'}`);
+  if (st.mobile !== ENTRY_DEFAULTS.mobile) q.push(`m=${st.mobile}`);
+  return `#entry${st.sym ? `=${st.sym}` : ''}${q.length ? `&${q.join('&')}` : ''}`;
+}
+
+export const withLayer = (st: EntryHashState, layer: EntryLayer): EntryHashState => ({ ...st, layers: st.layers.includes(layer) ? st.layers.filter((l) => l !== layer) : [...st.layers, layer] });

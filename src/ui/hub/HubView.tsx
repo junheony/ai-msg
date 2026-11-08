@@ -45,7 +45,7 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
       <div className="hub-main" data-mode={mode} ref={tables}>
         {mode === 'home'
           ? <HubOverview status={feed.status} error={feed.error} loading={feed.loading} fetchedAt={feed.fetchedAt} now={now} pushOn={pushOn} onOpenMode={onChangeMode} onRefresh={feed.refresh} />
-          : <HubPage key={mode} modeKey={mode} mode={feed.status?.modes.find((m) => m.id === mode)} now={now} error={feed.error} loading={feed.loading} onRefresh={feed.refresh} generatedAt={feed.status?.generated_at ?? null} />}
+          : <HubPage key={mode} modeKey={mode} mode={feed.status?.modes.find((m) => m.id === mode)} now={now} error={feed.error} loading={feed.loading} onRefresh={feed.refresh} generatedAt={feed.status?.generated_at ?? null} nexusPanel={feed.status?.modes.find((m) => m.id === 'nexus')?.nexus?.panel ?? null} />}
         {ctl && composeFor && <Composer feed={ctlFeed} mode={composeFor} onClose={() => setComposeFor(null)} onShowRuns={() => setRunsOpen(true)} />}
         {ctl && runsOpen && <RunsDrawer now={now} onClose={() => setRunsOpen(false)} />}
       </div>

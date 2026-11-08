@@ -272,6 +272,7 @@ export function SrPanel({ api = liveSrApi, now = Date.now(), feed }: SrPanelProp
             <div className="sr-chart-wrap">
               <div className="sr-cap">
                 <b className="sr-sym">{symbol}</b>
+                <a className="sr-sym-link more en-jump" href={`#entry=${symbol.replace(/USDT$/, '')}`} title="타점 — 이 심볼의 진입 후보 카드와 차트 (연구용 · 미검증)">타점 →</a>
                 <span>선물 1h · {last ? <>마지막 <b className="sr-num">{price(last.c, p)}</b> · {relTime(new Date(last.t).toISOString(), now)}</> : candleError ? <span className="tr-dim">캔들 없음 · {candleError}</span> : candles ? <span className="tr-dim">캔들 없음</span> : '캔들 불러오는 중…'}</span>
                 <span className="sr-cnt"><i className="sr-sw support" />지지 {support}<i className="sr-sw resistance" />저항 {resistance}{!raw && rows.length > 0 && <span className="tr-dim"> · 표시 {stale ? 0 : focus.length}</span>}</span>
                 <span className={`sr-cap-snap${stale ? ' bad' : ''}`} data-testid="sr-cap-snap">SR 스냅샷 <b>{fmtKstFull(snapshotAt)}</b>{ageH !== null ? <span className="tr-dim"> · {ageText(ageH)}</span> : null}{stale ? ' · 계산 제외' : ''}</span>

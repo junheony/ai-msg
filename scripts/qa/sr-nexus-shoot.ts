@@ -18,6 +18,7 @@ import { filterSr, mapSr, mapSrStatus } from '../../src/server/hub/sr';
 import type { HubDeps } from '../../src/server/hub/shared';
 import type { SrSnapshot } from '../../src/shared/sr-types';
 import { nexusHomeFixture, nexusPanelFixture } from './sr-nexus-fixtures';
+import { entriesFixture, fcvFixture, wvpFixture, ENTRY_ROWS } from '../../src/test/entryFixture';
 
 const require = createRequire(process.env.PLAYWRIGHT_FROM || '/home/max/projects/glf-film/package.json');
 const { chromium } = require('playwright-core');
@@ -43,7 +44,7 @@ function srBody(ageH: number, file: string) {
     source: `/x/${file}`, snapshot_mtime_kst: kstIso(snap), snapshot_age_h: ageH, created_at_kst: kstIso(snap - 15 * 60_000), schema_version: 'SRRangesFile_v1',
     policy: 'paper_only; auto MTF VPVR+pivot zones; observe_only_until_absorption',
     method: { tfs: [{ tf: '1h', profile_days: 14, pivot_days: 7, weight: 1 }, { tf: '4h', profile_days: 30, pivot_days: 14, weight: 1.5 }, { tf: '1d', profile_days: 120, pivot_days: 60, weight: 2 }], tiers: 'raw>=4.2:5, >=3.2:4, >=2.2:3, >=1.2:2, else 1' },
-    symbol_count: 3, range_count: 10, symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'],
+    symbol_count: 4, range_count: 16, symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'ARIAUSDT'],
     ranges: [
       z('b1', 'SUPPORT', 76_900, 77_050, 4, 3.9, { '1h': 1, '4h': 0.7, '1d': 0.2, sma200_4h: 1 }),
       z('b2', 'SUPPORT', 75_800, 76_100, 3, 2.6, { '1h': 0.5, '4h': 1, '1d': 0.4 }),
@@ -53,6 +54,8 @@ function srBody(ageH: number, file: string) {
       z('b6', 'RESISTANCE', 80_500, 80_800, 2, 1.5, { '1d': 0.9 }),
       zone('ETHUSDT', 'e1', 'SUPPORT', 2_410, 2_430, 3, 2.9, { '4h': 1 }, snap - H), zone('ETHUSDT', 'e2', 'RESISTANCE', 2_560, 2_585, 4, 3.3, { '1h': 1, '4h': 0.6 }, snap - H),
       zone('SOLUSDT', 's1', 'SUPPORT', 183.5, 184.8, 3, 2.4, { '1h': 0.8 }, snap - H), zone('SOLUSDT', 's2', 'RESISTANCE', 189.6, 190.4, 4, 3.1, { '4h': 1 }, snap - H),
+      zone('ARIAUSDT', 'a1', 'SUPPORT', 0.1188, 0.1202, 4, 3.4, { '1h': 1, '4h': 0.8 }, snap - H), zone('ARIAUSDT', 'a2', 'SUPPORT', 0.1112, 0.1128, 3, 2.5, { '4h': 1 }, snap - H), zone('ARIAUSDT', 'a3', 'SUPPORT', 0.1040, 0.1055, 2, 1.6, { '1d': 0.7 }, snap - H),
+      zone('ARIAUSDT', 'a4', 'RESISTANCE', 0.1328, 0.1342, 4, 3.2, { '1h': 0.9, '4h': 1 }, snap - H), zone('ARIAUSDT', 'a5', 'RESISTANCE', 0.1412, 0.1428, 3, 2.3, { '4h': 0.7 }, snap - H), zone('ARIAUSDT', 'a6', 'RESISTANCE', 0.1500, 0.1520, 2, 1.4, { '1d': 1 }, snap - H),
     ],
     generated_at: kstIso(snap + 5 * 60_000),
   };
@@ -110,8 +113,10 @@ const json = (route: Route, body: unknown, statusCode = 200) => route.fulfill({ 
 const browser = await chromium.launch({ executablePath: process.env.CHROME || path.join(os.homedir(), '.cache/ms-playwright/chromium-1234/chrome-linux64/chrome') });
 const errors: string[] = [];
 const texts: Record<string, string> = {};
-const shots: { scenario: 'sr-fresh' | 'sr-stale' | 'nexus'; width: number }[] = [];
-for (const scenario of ['sr-fresh', 'sr-stale', 'nexus'] as const) for (const width of [1440, 390]) shots.push({ scenario, width });
+type Scenario = 'sr-fresh' | 'sr-stale' | 'nexus' | 'entry' | 'entry-chart';
+const shots: { scenario: Scenario; width: number }[] = [];
+for (const scenario of ['sr-fresh', 'sr-stale', 'nexus', 'entry'] as const) for (const width of [1440, 390]) shots.push({ scenario, width });
+shots.push({ scenario: 'entry-chart', width: 390 }); // the phone's 차트 tab of the 타점 view
 for (const { scenario, width } of shots) {
   const phone = width <= 720;
   const ctx = await browser.newContext({ viewport: { width, height: phone ? 844 : 900 }, deviceScaleFactor: phone ? 2 : 1, colorScheme: 'dark', hasTouch: phone, serviceWorkers: 'block' });
@@ -143,19 +148,29 @@ for (const { scenario, width } of shots) {
       if (u.pathname === '/api/replay/klines') return json(route, candles(u.searchParams.get('symbol') ?? 'BTCUSDT'));
       return json(route, { error: 'preview: not served' }, 503);
     }
+    if (u.pathname.startsWith('/lab/api/')) {
+      const sym = (u.searchParams.get('symbol') ?? 'ARIA').toUpperCase();
+      const price = ENTRY_ROWS.find((r) => r.sym === sym && !('error' in r))?.price ?? 1;
+      if (u.pathname === '/lab/api/entries') return json(route, entriesFixture());
+      if (u.pathname === '/lab/api/fcv') return json(route, fcvFixture(sym, (u.searchParams.get('tf') === '1h' ? '1h' : '4h'), price));
+      if (u.pathname === '/lab/api/wvp') return json(route, wvpFixture(sym, price));
+      return json(route, { error: 'preview: not served' }, 503);
+    }
     let p = path.join(dist, u.pathname === '/' ? 'index.html' : u.pathname);
     if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) p = path.join(dist, 'index.html');
     return route.fulfill({ status: 200, contentType: mime[path.extname(p)] || 'application/octet-stream', body: fs.readFileSync(p) });
   });
   const isNexus = scenario === 'nexus';
-  await page.goto(isNexus ? 'http://msg.test/?hub=nexus' : 'http://msg.test/?hub=trading#sr=BTCUSDT');
-  const target = isNexus ? '[data-testid="nx-coins"]' : '#hub-sr';
+  const isEntry = scenario.startsWith('entry');
+  await page.goto(isNexus ? 'http://msg.test/?hub=nexus' : isEntry ? `http://msg.test/?hub=trading#entry=ARIA${scenario === 'entry-chart' ? '&m=chart' : ''}` : 'http://msg.test/?hub=trading#sr=BTCUSDT');
+  const target = isNexus ? '[data-testid="nx-coins"]' : isEntry ? '[data-testid="hub-entry"]' : '#hub-sr';
   await page.waitForSelector(target, { timeout: 20000 }).catch(async () => {
     const dbg = await page.evaluate(() => ({ page: !!document.querySelector('.hub-page'), mode: document.querySelector('.hub-page')?.getAttribute('data-mode'), secs: [...document.querySelectorAll('section')].map((e) => e.id || e.getAttribute('data-testid')).slice(0, 14), text: (document.body.textContent ?? '').slice(0, 300) }));
     errors.push(`${tag}: no ${target} ${JSON.stringify(dbg)}`);
   });
   await page.evaluate(() => document.fonts?.ready);
-  if (!isNexus) await page.waitForSelector('[data-testid="sr-chart"], [data-testid="sr-no-fresh"], [data-testid="sr-stale-line"]', { timeout: 15000 }).catch(() => errors.push(`${tag}: SR body never settled`));
+  if (isEntry) await page.waitForSelector(scenario === 'entry-chart' ? '[data-testid="en-chart"]' : '[data-testid="en-card-ARIA"]', { timeout: 15000 }).catch(() => errors.push(`${tag}: 타점 body never settled`));
+  else if (!isNexus) await page.waitForSelector('[data-testid="sr-chart"], [data-testid="sr-no-fresh"], [data-testid="sr-stale-line"]', { timeout: 15000 }).catch(() => errors.push(`${tag}: SR body never settled`));
   await page.waitForTimeout(900);
   await page.screenshot({ path: path.join(outDir, `${tag}-page.png`), fullPage: false });
   // The hub page scrolls inside its own container under a sticky header, so an element taller than the viewport would be
@@ -173,6 +188,7 @@ for (const { scenario, width } of shots) {
     await sec.screenshot({ path: path.join(outDir, `${tag}.png`) });
     // the one click: open the first coin (NEXUS) / the archive + tech folds (SR)
     if (isNexus) await page.evaluate(() => { const d = document.querySelector('details.nx-cv') as HTMLDetailsElement | null; if (d) d.open = true; });
+    else if (isEntry) await page.evaluate(() => { for (const d of document.querySelectorAll<HTMLDetailsElement>('[data-testid="hub-entry"] details.sr-fold')) d.open = true; });
     else await page.evaluate(() => { for (const d of document.querySelectorAll<HTMLDetailsElement>('#hub-sr details.sr-fold')) d.open = true; });
     await page.waitForTimeout(300);
     await sec.screenshot({ path: path.join(outDir, `${tag}-open.png`) });
