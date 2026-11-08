@@ -7,7 +7,8 @@
  *
  * Responses are direction-aware and conditional: an invalidation level (closed-candle close beyond it), where it sits
  * against the liquidation price, profit-taking zones, risk-reduction options and 틀렸을 때 대안 — in words, never an action,
- * never a probability. Sizing appears only as a stated assumption (계좌 1% 리스크 가정).
+ * never a probability. Sizing appears only as a stated assumption (계좌 1% 리스크 가정) and only from a real reported equity.
+ * When the mark has already crossed the invalidation the response describes the present state instead of a plan.
  */
 import type { CoachLevel, CoachResponse, CoachTrend } from './binance-coach-types';
 
@@ -111,10 +112,17 @@ export interface ResponseInput {
   /** Further levels (beyond the nearest) in the profit direction, nearest first. */
   farLevels: CoachLevel[];
   trend: CoachTrend | null;
-  /** USDT-quoted notional (null → no USDT loss / sizing figures). */
+  /** USDT-quoted notional (null → the contract is not USDT-quoted: no USDT loss / sizing figures). */
   notionalUsdt: number | null;
-  /** Futures margin balance for the sizing assumption (null → no sizing line). */
-  balanceUsdt: number | null;
+  /**
+   * Real USDT equity the account view reported (선물 증거금 잔고 = 지갑 + 미실현), for the sizing assumption. null → the
+   * sizing line is omitted with a reason — never a guess, never a default.
+   */
+  equityUsdt: number | null;
+  /** Plain words for where `equityUsdt` came from (shown next to the figure). */
+  equityBasis: string | null;
+  /** Why the equity is not usable when it is null (account view stale / not reported …). */
+  equityReason: string | null;
 }
 
 /** Buffer past a level before a close counts as invalidation, in ATR. */
@@ -122,19 +130,28 @@ export const INVALIDATION_BUFFER_ATR = 0.25;
 /** Without a level: invalidation at this many ATR from the entry (coach_v1's default stop distance). */
 export const INVALIDATION_FALLBACK_ATR = 1.5;
 export const SIZING_RISK_PCT = 1;
+/** The present-state sentence when the mark is already beyond the invalidation (never a plan). */
+export const INVALIDATION_CROSSED_KO = '이미 무효화 선을 넘음 (지금 상태)';
 
 const r2 = (v: number): number => Math.round(v * 100) / 100;
 
-/** The direction-aware conditional response. Pure; every sentence is conditional and names its basis. */
+/**
+ * The direction-aware conditional response. Pure; every sentence is conditional and names its basis.
+ *
+ * Long: the invalidation sits BELOW the mark and the liquidation (when reported) is checked against it from below —
+ * "liquidation first" means liq is closer to the mark than the invalidation. Short: mirrored (invalidation above, liq above).
+ * When the mark has already crossed the invalidation (incl. the entry ± 1.5 ATR fallback) the response is a present
+ * state ('이미 무효화 선을 넘음'), with no targets, no sizing and no distance-to-a-future-line.
+ */
 export function buildResponse(i: ResponseInput): CoachResponse {
   const long = i.side === 'long';
   const sgn = long ? 1 : -1;
   const warnings: string[] = [];
-  const out: CoachResponse = { invalidation: null, invalidationBasis: null, invalidationDistPct: null, invalidationDistAtr: null, liqBeforeInvalidation: null, lossAtInvalidationUsdt: null, sizing: null, takeProfits: [], riskReduction: [], ifWrong: [], warnings };
+  const out: CoachResponse = { state: 'none', invalidation: null, invalidationBasis: null, invalidationDistPct: null, invalidationDistAtr: null, liqBeforeInvalidation: null, lossAtInvalidationUsdt: null, sizing: null, sizingReason: null, takeProfits: [], riskReduction: [], ifWrong: [], warnings };
   const mark = fin(i.mark) && i.mark > 0 ? i.mark : null;
   const entry = fin(i.entry) && i.entry > 0 ? i.entry : mark;
-  if (mark === null || entry === null) { warnings.push('마크·진입 가격이 없어 조건부 대응을 계산하지 않음'); return out; }
-  if (i.atr === null) { warnings.push('완성봉이 부족해 ATR 을 계산하지 못함 · 무효화·목표 구간 없음'); }
+  if (mark === null || entry === null) { warnings.push('마크·진입 가격이 없어 조건부 대응을 계산하지 않음'); out.sizingReason = '마크·진입 가격 없음'; return out; }
+  if (i.atr === null) { warnings.push('완성봉이 부족하거나 오래돼 ATR 을 계산하지 못함 · 무효화·목표 구간·사이징 없음'); }
 
   // invalidation: beyond the nearest level against the position (plus a buffer), else a fixed ATR distance from the entry
   const against = long ? i.support : i.resistance;
@@ -147,34 +164,58 @@ export function buildResponse(i: ResponseInput): CoachResponse {
       inval = entry - sgn * INVALIDATION_FALLBACK_ATR * i.atr;
       basis = `가까운 ${long ? '지지' : '저항'} 없음 → 진입가에서 ${INVALIDATION_FALLBACK_ATR} ATR ${long ? '아래' : '위'}를 4h 완성봉 종가가 ${long ? '밑돌면' : '넘으면'} (대체 기준)`;
     }
-    // an invalidation already on the wrong side of the mark is meaningless — the thesis is already past it
-    if (sgn * (mark - inval) <= 0) { warnings.push('무효화 지점이 이미 지나감 (마크 가격이 그 너머) · 포지션 근거가 이미 깨진 상태로 볼 수 있음'); }
   }
   out.invalidation = inval;
   out.invalidationBasis = basis;
-  if (inval !== null) {
+  if (inval === null) { out.sizingReason = '무효화 선이 없어 리스크 거리를 잴 수 없음'; }
+
+  // the mark already beyond the invalidation: a present state, not a plan (long: mark ≤ inval; short: mark ≥ inval)
+  const ahead = inval !== null ? sgn * (mark - inval) : null; // > 0 = the line is still ahead of the mark
+  if (inval !== null && ahead !== null && ahead <= 0) {
+    out.state = 'crossed';
+    const beyondPct = r2(pctDist(mark, inval));
+    warnings.unshift(`${INVALIDATION_CROSSED_KO} · 무효화 선 ${fmtPx(inval)} ${long ? '아래' : '위'}에 마크 ${fmtPx(mark)} (${beyondPct}% 너머) · 포지션 근거는 이미 깨진 상태 · 아래 수치는 계획이 아니라 현재 상태`);
+    out.sizingReason = `${INVALIDATION_CROSSED_KO} · 가정 사이징은 선이 앞에 있을 때만 의미 있음`;
+    if (fin(i.liq) && i.liq > 0 && sgn * (mark - i.liq) > 0 && pctDist(mark, i.liq) < 10) warnings.push(`청산가까지 ${r2(pctDist(mark, i.liq))}% · 4h ATR ${i.atr !== null ? r2(Math.abs(mark - i.liq) / i.atr) : '—'}배 거리`);
+    out.riskReduction = [
+      '무효화 선을 이미 넘은 상태라 "선에 닿으면" 식의 계획은 성립하지 않음 · 유지·축소·정리 중 무엇이든 새 판단으로 다뤄야 함',
+      ...(i.trend && ((long && i.trend === 'down') || (!long && i.trend === 'up')) ? [`4h 추세(${i.trend === 'up' ? '상승' : '하락'})도 포지션 방향과 반대 (미검증)`] : []),
+    ];
+    out.ifWrong = [
+      `원래 근거(${long ? '지지' : '저항'} 유지)는 4h 완성봉 기준으로 이미 끝난 것으로 볼 수 있음 · 지금부터는 "틀렸을 때"가 아니라 "틀린 뒤" 의 판단`,
+      '반대 방향으로 바로 뒤집는 것은 근거가 없음 (coach_v1 홀드아웃: 손절 후 반대 진입 기대값 음수, 참고용·미검증) · 관망이 기본 선택지',
+      ...(against ? [`근거가 되살아나는 조건: 가격이 ${fmtPx(against.price)} 를 ${long ? '되찾고' : '다시 밑돌고'} 4h 완성봉으로 확인될 때 (그 전까지는 과거 레벨)`] : []),
+    ];
+    return out;
+  }
+  if (inval !== null && ahead !== null) {
+    out.state = 'planned';
     out.invalidationDistPct = r2(pctDist(mark, inval));
     out.invalidationDistAtr = i.atr !== null ? r2(Math.abs(mark - inval) / i.atr) : null;
-    if (i.notionalUsdt !== null && i.qty > 0) out.lossAtInvalidationUsdt = r2(Math.max(0, sgn * (mark - inval)) * i.qty);
+    // incremental downside from the MARK (what is still at risk), not the loss measured from the entry
+    if (i.notionalUsdt !== null && i.qty > 0) out.lossAtInvalidationUsdt = r2(ahead * i.qty);
   }
 
-  // liquidation vs invalidation ordering
+  // liquidation vs invalidation ordering (long: liq below mark, short: liq above mark; "first" = closer to the mark than the line)
   if (fin(i.liq) && i.liq > 0) {
     const liqDist = sgn * (mark - i.liq);
-    if (inval !== null) {
-      const invalDist = sgn * (mark - inval);
-      out.liqBeforeInvalidation = liqDist <= invalDist;
+    if (inval !== null && ahead !== null) {
+      out.liqBeforeInvalidation = liqDist <= ahead;
       if (out.liqBeforeInvalidation) warnings.push(`청산가 ${fmtPx(i.liq)} 가 무효화 지점 ${fmtPx(inval)} 보다 가깝다 · 근거가 틀리기 전에 청산이 먼저 올 수 있는 구조`);
     }
     if (liqDist > 0 && pctDist(mark, i.liq) < 10) warnings.push(`청산가까지 ${r2(pctDist(mark, i.liq))}% · 4h ATR ${i.atr !== null ? r2(Math.abs(mark - i.liq) / i.atr) : '—'}배 거리`);
   }
 
-  // sizing as an assumption only
-  if (inval !== null && i.balanceUsdt !== null && i.balanceUsdt > 0 && i.qty > 0 && i.notionalUsdt !== null) {
-    const perUnit = Math.abs(mark - inval);
-    if (perUnit > 0) {
-      const allowedQty = (i.balanceUsdt * SIZING_RISK_PCT / 100) / perUnit;
-      out.sizing = { assumptionPct: SIZING_RISK_PCT, balanceUsdt: r2(i.balanceUsdt), allowedQty: Number(allowedQty.toPrecision(4)), currentQty: i.qty, multiple: r2(i.qty / allowedQty) };
+  // sizing as an assumption only: real reported USDT equity × 1% ÷ (mark → invalidation per unit), USDT-quoted contracts only
+  if (inval !== null && ahead !== null && ahead > 0) {
+    if (i.notionalUsdt === null) out.sizingReason = 'USDT 마켓이 아니라 USDT 리스크 금액을 계산하지 않음';
+    else if (!(fin(i.equityUsdt) && i.equityUsdt > 0)) out.sizingReason = i.equityReason ?? '계정 화면에 사용할 수 있는 선물 자산 값이 없음';
+    else if (!(i.qty > 0)) out.sizingReason = '수량 0';
+    else {
+      const perUnit = ahead; // mark → invalidation, per coin
+      const risk = i.equityUsdt * SIZING_RISK_PCT / 100;
+      const allowedQty = risk / perUnit;
+      out.sizing = { assumptionPct: SIZING_RISK_PCT, balanceUsdt: r2(i.equityUsdt), balanceBasis: i.equityBasis ?? '선물 증거금 잔고', riskUsdt: r2(risk), perUnitUsdt: perUnit, allowedQty: Number(allowedQty.toPrecision(4)), currentQty: i.qty, multiple: r2(i.qty / allowedQty) };
     }
   }
 

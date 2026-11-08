@@ -3,7 +3,10 @@
  *   ① 코인 크기 (FDV · 유통 시총, source + fetched-at KST, 확인 불가 when unknown)
  *   ② 포지션 크기 (USDT notional, share of gross, leverage, liquidation distance)
  *   ③ 추세·지지·저항 (explicit 4h, COMPLETED candles only, ATR basis, always 미검증)
- *   ④ 이렇게 되면 (direction-aware conditionals: invalidation vs liquidation, profit zones, risk reduction, 틀렸을 때)
+ *   ④ 이렇게 되면 (direction-aware conditionals: invalidation vs liquidation, profit zones, risk reduction, 틀렸을 때) — or,
+ *      when the mark is already past the invalidation, 지금 상태 ('이미 무효화 선을 넘음'): a present state, no plan.
+ * Stale inputs are named, never silently used: SR zones older than 24 h read '오래된 과거 레벨 (참고만, 계산 제외)' with their
+ * date; stale candles stop the whole response block; the sizing line says why it is absent.
  * Nothing here is a control: the only interactive element is the <details> disclosure in the row, and the one link is
  * the public data source. Numbers are formatted here; all math lives in shared/binance-coach-math.ts on the server.
  */
@@ -72,12 +75,26 @@ function Size({ s, side }: { s: CoachSize; side: 'long' | 'short' }) {
 
 const lvl = (l: CoachLevel | null) => (l ? <><b>{fmtPx(l.price)}</b><span className="tr-dim"> · {l.basis}</span></> : <span className="tr-dim">—</span>);
 
+/** Stale SR zones: shown for reference only, with the snapshot date, never part of the action figures. */
+function SrReference({ l }: { l: CoachLevels }) {
+  if (!l.srStale || !l.srReference.length) return null;
+  const date = l.srSnapshotAt ? fmtKstFull(l.srSnapshotAt).slice(0, 10) : '날짜 없음';
+  return (
+    <Row k="트레이딩룸 SR" cls="bn-cc-old">
+      <span><b className="bn-cc-na">오래된 과거 레벨 (참고만, 계산 제외)</b><span className="tr-dim"> · {date} 스냅샷 · 24시간 넘음</span></span>
+      <ul className="bn-cc-list tr-dim" data-testid="cc-sr-old">{l.srReference.map((z, i) => <li key={i}>{fmtPx(z.price)} · {z.basis.replace(`${'오래된 과거 레벨 (참고만, 계산 제외)'} · `, '')}</li>)}</ul>
+    </Row>
+  );
+}
+
 function Levels({ l }: { l: CoachLevels }) {
   if (l.status !== 'ok') {
     return (
       <div className="bn-cc-blk" data-testid="cc-levels">
         <h5>추세 · 지지 · 저항 <span className="tr-dim">{l.timeframe} 완성봉</span> <span className="hs-badge">미검증</span></h5>
-        <Row k="상태"><b className="bn-cc-na">확인 불가</b>{l.reason && <span className="tr-dim"> · {l.reason}</span>}</Row>
+        <Row k="상태"><b className="bn-cc-na">{l.candlesStale ? '캔들 오래됨 · 계산 중단' : '확인 불가'}</b>{l.reason && <span className="tr-dim"> · {l.reason}</span>}</Row>
+        {l.candlesStale && l.lastClosedAt && <Row k="마지막 완성봉" cls="bn-cc-src"><span className="tr-dim">{fmtKstFull(l.lastClosedAt)} 시작 봉 · 그 뒤 완성봉이 들어오지 않아 무효화·목표·사이징 없음</span></Row>}
+        <SrReference l={l} />
       </div>
     );
   }
@@ -89,37 +106,49 @@ function Levels({ l }: { l: CoachLevels }) {
       <Row k="가까운 지지">{lvl(l.support)}</Row>
       <Row k="가까운 저항">{lvl(l.resistance)}</Row>
       <Row k={`ATR(14, ${l.timeframe})`}>{ok(l.atr) ? <><b>{fmtPx(l.atr)}</b><span className="tr-dim"> · 마지막 종가의 {pct(l.atrPct, 2)} · 한 봉이 보통 움직이는 폭</span></> : '—'}</Row>
-      <Row k="마지막 완성봉" cls="bn-cc-src"><span className="tr-dim">{l.lastClosedAt ? `${fmtKstFull(l.lastClosedAt)} 시작 봉까지` : '—'} · 진행 중인 봉은 쓰지 않음{l.srSnapshotAt ? ` · 트레이딩룸 SR 스냅샷 ${fmtKstFull(l.srSnapshotAt).slice(0, 10)}` : ''}</span></Row>
+      <Row k="마지막 완성봉" cls="bn-cc-src"><span className="tr-dim">{l.lastClosedAt ? `${fmtKstFull(l.lastClosedAt)} 시작 봉까지` : '—'} · 진행 중인 봉은 쓰지 않음{l.srSnapshotAt && !l.srStale ? ` · 트레이딩룸 SR 스냅샷 ${fmtKstFull(l.srSnapshotAt).slice(0, 10)} (24시간 이내, 계산 포함)` : ''}</span></Row>
+      <SrReference l={l} />
     </div>
   );
 }
 
-function Response({ r, side, qty }: { r: CoachResponse; side: 'long' | 'short'; qty: number }) {
+function Response({ r, side, qty, mark }: { r: CoachResponse; side: 'long' | 'short'; qty: number; mark: number | null }) {
   const dir = side === 'long' ? '아래로' : '위로';
+  const crossed = r.state === 'crossed';
   return (
     <div className="bn-cc-blk bn-cc-resp" data-testid="cc-response">
-      <h5>이렇게 되면 <span className="tr-dim">{side === 'long' ? '롱' : '숏'} 기준 · 조건문 · 확률 아님</span></h5>
+      <h5>{crossed ? '지금 상태' : '이렇게 되면'} <span className="tr-dim">{side === 'long' ? '롱' : '숏'} 기준 · {crossed ? '현재 상태 서술 · 계획 아님' : '조건문'} · 확률 아님</span></h5>
       {r.warnings.length > 0 && <ul className="tr-warns bn-cc-warns" data-testid="cc-warnings">{r.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
-      <Row k="가설이 틀리는 선" cls={r.liqBeforeInvalidation ? 'bn-cc-bad' : ''}>
-        {ok(r.invalidation) ? (
-          <><b>{fmtPx(r.invalidation)}</b><span className="tr-dim"> · 마크에서 {dir} {pct(r.invalidationDistPct)}{ok(r.invalidationDistAtr) ? ` (${r.invalidationDistAtr.toLocaleString('en-US', { maximumFractionDigits: 1 })} ATR)` : ''}</span>
-            {r.invalidationBasis && <span className="bn-cc-sub">{r.invalidationBasis} · 4h 완성봉 종가가 이 선을 넘으면</span>}
-            {ok(r.lossAtInvalidationUsdt) && <span className="bn-cc-sub">여기서 전량 정리하면 약 <b>{fmtUsdtAmount(r.lossAtInvalidationUsdt)}</b> 손실 ({fmtQty(qty)} 기준)</span>}
-          </>
-        ) : <span className="tr-dim">— (추세·지지·저항 없음)</span>}
-      </Row>
-      {r.liqBeforeInvalidation === true && <Row k="주의" cls="bn-cc-bad"><b>청산가가 이 선보다 먼저 옴</b><span className="tr-dim"> · 가설이 틀렸다고 확인되기 전에 포지션이 강제 청산될 수 있는 구조</span></Row>}
-      {r.sizing && (
-        <Row k={`계좌 ${r.sizing.assumptionPct}% 리스크 가정`}>
-          <span>증거금 {fmtUsdtAmount(r.sizing.balanceUsdt)} 의 {r.sizing.assumptionPct}% 를 위 선까지 잃는다고 가정하면 <b>{fmtQty(r.sizing.allowedQty)}</b> 까지 · 지금 수량 {fmtQty(r.sizing.currentQty)} 은 그 <b className={r.sizing.multiple > 1 ? 'neg' : ''}>{r.sizing.multiple.toLocaleString('en-US', { maximumFractionDigits: 1 })}배</b></span>
-          <span className="bn-cc-sub">가정일 뿐 권고 아님 · 리스크 비율은 각자 정하는 값</span>
+      {crossed ? (
+        <Row k="무효화 선" cls="bn-cc-bad">
+          <b data-testid="cc-crossed">이미 무효화 선을 넘음 (지금 상태)</b>
+          <span className="tr-dim">선 {px(r.invalidation)} · 마크 {px(mark)} ({side === 'long' ? '선 아래' : '선 위'}) · 목표 구간·사이징은 선이 앞에 있을 때만 계산</span>
+          {r.invalidationBasis && <span className="bn-cc-sub">원래 기준: {r.invalidationBasis}</span>}
+        </Row>
+      ) : (
+        <Row k="가설이 틀리는 선" cls={r.liqBeforeInvalidation ? 'bn-cc-bad' : ''}>
+          {ok(r.invalidation) ? (
+            <><b>{fmtPx(r.invalidation)}</b><span className="tr-dim"> · 마크에서 {dir} {pct(r.invalidationDistPct)}{ok(r.invalidationDistAtr) ? ` (${r.invalidationDistAtr.toLocaleString('en-US', { maximumFractionDigits: 1 })} ATR)` : ''}</span>
+              {r.invalidationBasis && <span className="bn-cc-sub">{r.invalidationBasis} · 4h 완성봉 종가가 이 선을 넘으면</span>}
+              {ok(r.lossAtInvalidationUsdt) && <span className="bn-cc-sub">마크에서 이 선까지 더 잃는 금액 약 <b>{fmtUsdtAmount(r.lossAtInvalidationUsdt)}</b> ({fmtQty(qty)} 기준 · 진입가 손익과 별개)</span>}
+            </>
+          ) : <span className="tr-dim">— (완성봉 기준 레벨 없음)</span>}
         </Row>
       )}
+      {r.liqBeforeInvalidation === true && <Row k="주의" cls="bn-cc-bad"><b>청산가가 이 선보다 먼저 옴</b><span className="tr-dim"> · 가설이 틀렸다고 확인되기 전에 포지션이 강제 청산될 수 있는 구조</span></Row>}
+      {r.sizing ? (
+        <Row k={`계좌 ${r.sizing.assumptionPct}% 리스크 가정`}>
+          <span>{r.sizing.balanceBasis} {fmtUsdtAmount(r.sizing.balanceUsdt)} 의 {r.sizing.assumptionPct}% = {fmtUsdtAmount(r.sizing.riskUsdt)} 를 마크→위 선 구간({fmtPx(r.sizing.perUnitUsdt)}/개)에서 잃는다고 가정하면 <b>{fmtQty(r.sizing.allowedQty)}</b> 까지 · 지금 수량 {fmtQty(r.sizing.currentQty)} 은 그 <b className={r.sizing.multiple > 1 ? 'neg' : ''}>{r.sizing.multiple.toLocaleString('en-US', { maximumFractionDigits: 1 })}배</b></span>
+          <span className="bn-cc-sub">가정일 뿐 권고 아님 · 리스크 비율은 각자 정하는 값 · 계정 화면이 보고한 값만 사용</span>
+        </Row>
+      ) : (
+        <Row k="계좌 1% 리스크 가정"><span className="tr-dim" data-testid="cc-sizing-none">— · {r.sizingReason ?? '계산 안 함'}</span></Row>
+      )}
       <Row k="이익 실현 구간">
-        {r.takeProfits.length ? <ul className="bn-cc-list">{r.takeProfits.map((t, i) => <li key={i}><b>{fmtPx(t.price)}</b> (+{t.gainPct}%) <span className="tr-dim">· {t.basis}</span></li>)}</ul> : <span className="tr-dim">—</span>}
+        {crossed ? <span className="tr-dim">— (무효화 선을 이미 넘어 목표 구간을 두지 않음)</span> : r.takeProfits.length ? <ul className="bn-cc-list">{r.takeProfits.map((t, i) => <li key={i}><b>{fmtPx(t.price)}</b> (+{t.gainPct}%) <span className="tr-dim">· {t.basis}</span></li>)}</ul> : <span className="tr-dim">—</span>}
       </Row>
       <Row k="리스크 줄이기 (선택지)">{r.riskReduction.length ? <ul className="bn-cc-list">{r.riskReduction.map((t, i) => <li key={i}>{t}</li>)}</ul> : <span className="tr-dim">—</span>}</Row>
-      <Row k="틀렸을 때 대안">{r.ifWrong.length ? <ul className="bn-cc-list">{r.ifWrong.map((t, i) => <li key={i}>{t}</li>)}</ul> : <span className="tr-dim">—</span>}</Row>
+      <Row k={crossed ? '틀린 뒤의 선택지' : '틀렸을 때 대안'}>{r.ifWrong.length ? <ul className="bn-cc-list">{r.ifWrong.map((t, i) => <li key={i}>{t}</li>)}</ul> : <span className="tr-dim">—</span>}</Row>
     </div>
   );
 }
@@ -131,7 +160,7 @@ export function CoachCard({ c, example, disclaimer }: { c: CoachPosition; exampl
         <Fdv f={c.fdv} example={example} />
         <Size s={c.size} side={c.side} />
         <Levels l={c.levels} />
-        <Response r={c.response} side={c.side} qty={c.qty} />
+        <Response r={c.response} side={c.side} qty={c.qty} mark={c.mark} />
       </div>
       <p className="tr-rule bn-cc-rule">{disclaimer}{example ? ' · 예시 데이터' : ''}</p>
     </div>

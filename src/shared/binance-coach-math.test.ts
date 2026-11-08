@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { INVALIDATION_BUFFER_ATR, INVALIDATION_FALLBACK_ATR, atr, buildResponse, closedCandles, sharePct, sma, swingLevels, trendOf, type Candle } from './binance-coach-math';
+import { INVALIDATION_BUFFER_ATR, INVALIDATION_CROSSED_KO, INVALIDATION_FALLBACK_ATR, atr, buildResponse, closedCandles, sharePct, sma, swingLevels, trendOf, type Candle } from './binance-coach-math';
 
 const H4 = 4 * 3_600_000;
 const sup = { price: 74_000, basis: '4h 스윙 저점', source: 'klines' as const };
@@ -31,7 +31,7 @@ describe('closed candles / ATR', () => {
 });
 
 describe('buildResponse · long', () => {
-  const base = { side: 'long' as const, entry: 76_000, mark: 77_000, qty: 0.12, atr: 1_000, support: sup, resistance: res, farLevels: [], trend: 'up' as const, notionalUsdt: 9_240, balanceUsdt: 12_000 };
+  const base = { side: 'long' as const, entry: 76_000, mark: 77_000, qty: 0.12, atr: 1_000, support: sup, resistance: res, farLevels: [], trend: 'up' as const, notionalUsdt: 9_240, equityUsdt: 12_000, equityBasis: '선물 증거금 잔고 (지갑 + 미실현, USDT)', equityReason: null };
   it('invalidation sits a buffer BELOW the nearest support; loss, distance and sizing follow from it', () => {
     const r = buildResponse({ ...base, liq: 41_000 });
     expect(r.invalidation).toBe(74_000 - INVALIDATION_BUFFER_ATR * 1_000);
@@ -40,8 +40,11 @@ describe('buildResponse · long', () => {
     expect(r.invalidationDistPct).toBeCloseTo((77_000 - 73_750) / 77_000 * 100, 1);
     expect(r.lossAtInvalidationUsdt).toBeCloseTo((77_000 - 73_750) * 0.12, 2);
     expect(r.liqBeforeInvalidation).toBe(false);
-    // 1% of 12,000 = 120 USDT risk ÷ 3,250 per coin → 0.0369 allowed; 0.12 is 3.25× that
-    expect(r.sizing).toMatchObject({ assumptionPct: 1, balanceUsdt: 12_000 });
+    expect(r.state).toBe('planned');
+    expect(r.invalidation!).toBeLessThan(77_000); // long: the line is below the mark
+    // 1% of 12,000 = 120 USDT risk ÷ 3,250 per coin (MARK 77,000 → 73,750, not entry 76,000 → 73,750 = 2,250) → 0.0369 allowed; 0.12 is 3.25× that
+    expect(r.sizing).toMatchObject({ assumptionPct: 1, balanceUsdt: 12_000, riskUsdt: 120, perUnitUsdt: 3_250, balanceBasis: '선물 증거금 잔고 (지갑 + 미실현, USDT)' });
+    expect(r.sizingReason).toBeNull();
     expect(r.sizing!.allowedQty).toBeCloseTo(120 / 3_250, 4);
     expect(r.sizing!.multiple).toBeCloseTo(0.12 / (120 / 3_250), 1);
     expect(r.takeProfits[0]).toMatchObject({ price: 80_000 });
@@ -64,12 +67,63 @@ describe('buildResponse · long', () => {
     expect(r.invalidationBasis).toContain('대체 기준');
     expect(r.riskReduction.join(' ')).toContain('추세 역행');
   });
-  it('an invalidation already passed is said so; without ATR nothing is invented', () => {
-    expect(buildResponse({ ...base, mark: 73_000, liq: 41_000 }).warnings.join(' ')).toContain('이미 지나감');
+  it('mark already below the invalidation → a present state (이미 무효화 선을 넘음), no plan: no targets, no sizing, no distance', () => {
+    const r = buildResponse({ ...base, mark: 73_000, liq: 41_000 });
+    expect(r.state).toBe('crossed');
+    expect(r.invalidation).toBe(73_750); // the line is still reported, so the card can show where it was
+    expect(r.warnings[0]).toContain(INVALIDATION_CROSSED_KO);
+    expect(r.warnings[0]).toContain('지금 상태');
+    expect(r.invalidationDistPct).toBeNull();
+    expect(r.invalidationDistAtr).toBeNull();
+    expect(r.lossAtInvalidationUsdt).toBeNull();
+    expect(r.takeProfits).toEqual([]);
+    expect(r.sizing).toBeNull();
+    expect(r.sizingReason).toContain(INVALIDATION_CROSSED_KO);
+    expect(r.liqBeforeInvalidation).toBeNull();
+    expect(JSON.stringify(r)).not.toContain('밑돌면 이 포지션의 근거는 끝난 것으로 보고'); // no future-tense plan
+    expect(r.ifWrong.join(' ')).toContain('틀린 뒤');
+    // exactly ON the line counts as crossed too (long: mark ≤ line)
+    expect(buildResponse({ ...base, mark: 73_750, liq: 41_000 }).state).toBe('crossed');
+  });
+  it('the entry ± 1.5 ATR fallback can be crossed as well (no level, mark already 2 ATR under the entry)', () => {
+    const r = buildResponse({ ...base, support: null, entry: 76_000, mark: 74_000, liq: 41_000 });
+    expect(r.invalidation).toBe(76_000 - INVALIDATION_FALLBACK_ATR * 1_000); // 74,500 > mark 74,000
+    expect(r.state).toBe('crossed');
+    expect(r.invalidationBasis).toContain('대체 기준');
+    expect(r.takeProfits).toEqual([]);
+    expect(r.sizing).toBeNull();
+  });
+  it('without ATR nothing is invented: state none, sizing omitted with a reason', () => {
     const r = buildResponse({ ...base, atr: null, liq: 41_000 });
+    expect(r.state).toBe('none');
     expect(r.invalidation).toBeNull();
     expect(r.takeProfits).toEqual([]);
+    expect(r.sizing).toBeNull();
+    expect(r.sizingReason).toContain('무효화 선이 없어');
     expect(r.warnings.join(' ')).toContain('ATR');
+  });
+  it('sizing needs a real reported USDT equity and a USDT-quoted contract; otherwise the line is omitted with the reason', () => {
+    const noEq = buildResponse({ ...base, liq: 41_000, equityUsdt: null, equityBasis: null, equityReason: '계정 정보가 오래된 라운드 값 · 현재 자산을 모르므로 사이징 생략' });
+    expect(noEq.sizing).toBeNull();
+    expect(noEq.sizingReason).toContain('오래된 라운드');
+    expect(noEq.invalidation).toBe(73_750); // the rest of the response is unaffected
+    expect(noEq.takeProfits.length).toBe(2);
+    const zero = buildResponse({ ...base, liq: 41_000, equityUsdt: 0, equityBasis: null, equityReason: null });
+    expect(zero.sizing).toBeNull();
+    expect(zero.sizingReason).toContain('선물 자산 값이 없음');
+    const coinM = buildResponse({ ...base, liq: 41_000, notionalUsdt: null });
+    expect(coinM.sizing).toBeNull();
+    expect(coinM.sizingReason).toContain('USDT 마켓이 아니라');
+    expect(coinM.lossAtInvalidationUsdt).toBeNull();
+  });
+  it('long ordering: invalidation below mark; liq below the line → not first, liq between line and mark → first', () => {
+    const far = buildResponse({ ...base, liq: 70_000 });
+    expect(far.invalidation! < far.invalidation! + 1 && far.invalidation! < 77_000).toBe(true);
+    expect(70_000 < far.invalidation!).toBe(true);
+    expect(far.liqBeforeInvalidation).toBe(false);
+    const between = buildResponse({ ...base, liq: 74_500 });
+    expect(74_500 > between.invalidation! && 74_500 < 77_000).toBe(true);
+    expect(between.liqBeforeInvalidation).toBe(true);
   });
   it('never says probability or certainty', () => {
     const r = buildResponse({ ...base, liq: 75_000 });
@@ -79,7 +133,7 @@ describe('buildResponse · long', () => {
 });
 
 describe('buildResponse · short (mirrored)', () => {
-  const base = { side: 'short' as const, entry: 182, mark: 189, qty: 42, atr: 5, support: { ...sup, price: 170 }, resistance: { ...res, price: 196 }, farLevels: [{ ...sup, price: 150 }], trend: 'up' as const, notionalUsdt: 7_938, balanceUsdt: 12_000 };
+  const base = { side: 'short' as const, entry: 182, mark: 189, qty: 42, atr: 5, support: { ...sup, price: 170 }, resistance: { ...res, price: 196 }, farLevels: [{ ...sup, price: 150 }], trend: 'up' as const, notionalUsdt: 7_938, equityUsdt: 12_000, equityBasis: '선물 증거금 잔고 (지갑 + 미실현, USDT)', equityReason: null };
   it('invalidation sits a buffer ABOVE the nearest resistance; profit zones go down', () => {
     const r = buildResponse({ ...base, liq: 240 });
     expect(r.invalidation).toBe(196 + 0.25 * 5);
@@ -89,10 +143,30 @@ describe('buildResponse · short (mirrored)', () => {
     expect(r.liqBeforeInvalidation).toBe(false);
     expect(r.riskReduction.join(' ')).toContain('추세 역행'); // short against an up-trend
   });
-  it('short liquidation closer than the invalidation (liq below the invalidation) is flagged; a liq on the wrong side never counts as closer', () => {
-    expect(buildResponse({ ...base, liq: 195 }).liqBeforeInvalidation).toBe(true);
-    // a liq already BELOW mark for a short is nonsense data: liqDist negative → "closer" is true by the inequality, and the card shows the warning
-    expect(buildResponse({ ...base, liq: 204.71 }).liqBeforeInvalidation).toBe(false);
+  it('short ordering: invalidation ABOVE mark; liq above the line → not first, liq between mark and line → first', () => {
+    const r = buildResponse({ ...base, liq: 204.71 });
+    expect(r.state).toBe('planned');
+    expect(r.invalidation!).toBeGreaterThan(189);
+    expect(204.71 > r.invalidation!).toBe(true);
+    expect(r.liqBeforeInvalidation).toBe(false);
+    const between = buildResponse({ ...base, liq: 195 });
+    expect(195 > 189 && 195 < between.invalidation!).toBe(true);
+    expect(between.liqBeforeInvalidation).toBe(true);
+    // the sizing per-unit is the MARK → line distance (189 → 197.25 = 8.25), never the entry → line distance (182 → 197.25)
+    expect(r.sizing!.perUnitUsdt).toBeCloseTo(8.25, 6);
+    expect(r.sizing!.allowedQty).toBeCloseTo(120 / 8.25, 2);
+  });
+  it('short with the mark already ABOVE the invalidation → crossed (mirrored), incl. the fallback', () => {
+    const r = buildResponse({ ...base, mark: 198, liq: 240 });
+    expect(r.state).toBe('crossed');
+    expect(r.warnings[0]).toContain(INVALIDATION_CROSSED_KO);
+    expect(r.takeProfits).toEqual([]);
+    expect(r.sizing).toBeNull();
+    const fb = buildResponse({ ...base, resistance: null, entry: 182, mark: 190, liq: 240 }); // fallback 182 + 7.5 = 189.5 < mark 190
+    expect(fb.invalidation).toBe(189.5);
+    expect(fb.state).toBe('crossed');
+    // and a short whose mark is still below the fallback line is planned
+    expect(buildResponse({ ...base, resistance: null, entry: 182, mark: 189, liq: 240 }).state).toBe('planned');
   });
   it('shares and null handling', () => {
     expect(sharePct(9_270.91, 19_137.22)).toBeCloseTo(48.44, 2);

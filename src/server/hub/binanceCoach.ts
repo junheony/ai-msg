@@ -13,7 +13,7 @@ import type { ServerResponse } from 'node:http';
 import { COACH_DISCLAIMER, type BinanceCoachView, type CoachPosition } from '../../shared/binance-coach-types';
 import { buildResponse, sharePct } from '../../shared/binance-coach-math';
 import { grossPositionNotionalUsdt, positionNotionalUsdt } from '../../shared/binance-notional';
-import type { BinancePosition } from '../../shared/binance-types';
+import type { BinanceAccountView, BinancePosition } from '../../shared/binance-types';
 import type { SrSnapshot } from '../../shared/sr-types';
 import type { BinanceAccountService } from './binanceAccount';
 import { loadLevels, type CandleSource, type SrInput } from './coachLevels';
@@ -44,16 +44,34 @@ async function srFor(sr: SrService | null | undefined): Promise<SrSnapshot | nul
   try { return await sr.get(null); } catch { return null; }
 }
 
+/** The equity the sizing assumption may use, with its basis / the reason it may not. */
+export interface CoachEquity { usdt: number | null; basis: string | null; reason: string | null }
+export const EQUITY_BASIS_KO = '선물 증거금 잔고 (지갑 + 미실현, USDT)';
+
+/**
+ * Real usable equity from the account view, or the reason there is none: the figure must be the account's own reported
+ * `totalMarginBalance` (never derived, never a default), from a non-stale read.
+ */
+export function equityOf(acct: Pick<BinanceAccountView, 'data' | 'stale'>): CoachEquity {
+  const mb = acct.data?.futures?.marginBalance ?? null;
+  if (!acct.data) return { usdt: null, basis: null, reason: '계정 정보 없음 · 사이징 생략' };
+  if (mb === null || !Number.isFinite(mb)) return { usdt: null, basis: null, reason: '계정 화면이 선물 증거금 잔고를 보고하지 않음 · 사이징 생략' };
+  if (mb <= 0) return { usdt: null, basis: null, reason: '선물 증거금 잔고 0 이하 · 사이징 생략' };
+  if (acct.stale) return { usdt: null, basis: null, reason: '계정 정보가 오래된 라운드 값 · 현재 자산을 모르므로 사이징 생략' };
+  return { usdt: mb, basis: EQUITY_BASIS_KO, reason: null };
+}
+
 /** One position → one card. Pure apart from the inputs handed in. */
-export function buildCard(p: BinancePosition, gross: number | null, balance: number | null, fdv: CoachPosition['fdv'], levels: CoachPosition['levels']): CoachPosition {
+export function buildCard(p: BinancePosition, gross: number | null, equity: CoachEquity, fdv: CoachPosition['fdv'], levels: CoachPosition['levels']): CoachPosition {
   const notionalUsdt = positionNotionalUsdt(p);
   const far = (p.side === 'long' ? levels.resistances : levels.supports).slice(1);
   const response = buildResponse({
     side: p.side, entry: p.entry, mark: p.mark, qty: p.qty, liq: p.liq, atr: levels.atr,
     support: levels.support, resistance: levels.resistance, farLevels: far, trend: levels.trend,
-    notionalUsdt, balanceUsdt: balance,
+    notionalUsdt, equityUsdt: equity.usdt, equityBasis: equity.basis, equityReason: equity.reason,
   });
-  if (levels.status !== 'ok' && levels.reason) response.warnings.unshift(`추세·지지·저항 없음 · ${levels.reason}`);
+  if (levels.status !== 'ok' && levels.reason) response.warnings.unshift(`${levels.candlesStale ? '캔들 오래됨' : '추세·지지·저항 없음'} · ${levels.reason}`);
+  if (levels.srStale && levels.srReference.length) response.warnings.push(`트레이딩룸 SR 스냅샷은 ${levels.srSnapshotAt ? levels.srSnapshotAt.slice(0, 10) : '날짜 없음'} 기준 ${levels.srReference.length}개 구간 · 24시간 넘게 지나 참고만, 무효화·목표·사이징 계산에서 제외`);
   if (fdv.multiplier !== 1) response.warnings.push(`${fdv.multiplier.toLocaleString('en-US')}배 묶음 계약 · 계정의 가격은 ${fdv.base} ${fdv.multiplier.toLocaleString('en-US')}개 기준, FDV·시총은 코인 1개 기준 출처값`);
   return {
     symbol: p.symbol, side: p.side, qty: p.qty, entry: p.entry, mark: p.mark, fdv,
@@ -73,14 +91,14 @@ export function createBinanceCoach(deps: BinanceCoachDeps): BinanceCoachService 
     const data = acct.data;
     const positions = (data?.positions ?? []).slice(0, COACH_POSITIONS_MAX);
     const gross = data ? grossPositionNotionalUsdt(data.positions).total : null;
-    const balance = data?.futures?.marginBalance ?? null;
+    const equity = equityOf(acct);
     const [fdvs, sr] = await Promise.all([deps.coins.get(positions.map((p) => p.symbol)), srFor(deps.sr)]);
     const cards = await Promise.all(positions.map(async (p) => {
       const zones = sr ? sr.ranges.filter((r) => r.symbol === p.symbol) : [];
       const srIn: SrInput | null = zones.length ? { zones, snapshotAt: sr?.snapshotAt ?? null } : null;
       const levels = await loadLevels(deps.candles, p.symbol, t, srIn);
       const fdv = fdvs.get(p.symbol) ?? { status: 'unavailable' as const, reason: '조회 안 됨', base: p.symbol, multiplier: 1, coinId: null, coinName: null, priceUsd: null, fdvUsd: null, fdvBasis: null, mcapUsd: null, ratio: null, circulating: null, totalSupply: null, maxSupply: null, sourceName: null, sourceUrl: null, fetchedAt: null, stale: false };
-      return buildCard(p, gross, balance, fdv, levels);
+      return buildCard(p, gross, equity, fdv, levels);
     }));
     return { generatedAt: new Date(t).toISOString(), accountFetchedAt: acct.fetchedAt, accountStale: acct.stale, grossNotionalUsdt: gross, positions: cards, disclaimer: COACH_DISCLAIMER, example: deps.example === true };
   }

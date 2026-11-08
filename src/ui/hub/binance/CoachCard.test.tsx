@@ -57,12 +57,18 @@ describe('코칭 cards in BinancePanel', () => {
     expect(lv).toContain('4h 완성봉 219개 · binance');
     expect(lv).toContain('미검증');
     expect(lv).toContain('진행 중인 봉은 쓰지 않음');
-    expect(lv).toContain('트레이딩룸 SR 스냅샷 2026-10-31');
+    // the fixture SR snapshot (2026-10-31) is older than 24 h → reference only, labelled with its date
+    expect(lv).toContain('오래된 과거 레벨 (참고만, 계산 제외) · 2026-10-31 스냅샷 · 24시간 넘음');
+    expect(within(card).getByTestId('cc-sr-old').textContent).toContain('트레이딩룸 SR 지지 tier 4');
+    expect(lv).not.toContain('계산 포함');
     const r = within(card).getByTestId('cc-response').textContent!;
     expect(r).toContain('롱 기준 · 조건문 · 확률 아님');
     expect(r).toContain('가설이 틀리는 선');
     expect(r).toContain('계좌 1% 리스크 가정');
+    expect(r).toContain('선물 증거금 잔고 (지갑 + 미실현, USDT) 12,656.28 의 1% = 126.56');
+    expect(r).toContain('마크에서 이 선까지 더 잃는 금액');
     expect(r).toContain('가정일 뿐 권고 아님');
+    expect(r).not.toContain('이미 무효화 선을 넘음');
     expect(r).toContain('이익 실현 구간');
     expect(r).toContain('틀렸을 때 대안');
     expect(r).not.toContain('청산가가 이 선보다 먼저 옴');
@@ -98,6 +104,36 @@ describe('코칭 cards in BinancePanel', () => {
     expect(screen.getByTestId('bn-coach-error').textContent).toContain('요청 실패 (503) · 표는 그대로');
     expect(screen.queryAllByTestId(/^bn-coach-row-/)).toHaveLength(0);
     expect(screen.getByTestId('bn-gross-line').textContent).toBe('19,137.22');
+  });
+  it('crossed invalidation reads as a present state (no targets, no sizing); a missing sizing says why; stale candles stop the block', () => {
+    const btc = V.positions.find((p) => p.symbol === 'BTCUSDT')!;
+    const v: BinanceCoachView = {
+      ...V,
+      positions: V.positions.map((p) => p.symbol === 'BTCUSDT'
+        ? { ...p, mark: 73_000, response: { ...p.response, state: 'crossed', invalidation: 73_750, invalidationDistPct: null, invalidationDistAtr: null, lossAtInvalidationUsdt: null, sizing: null, sizingReason: '이미 무효화 선을 넘음 (지금 상태) · 가정 사이징은 선이 앞에 있을 때만 의미 있음', takeProfits: [], warnings: ['이미 무효화 선을 넘음 (지금 상태) · 무효화 선 73,750.0 아래에 마크 73,000.0'] } }
+        : p.symbol === 'SOLUSDT' ? { ...p, response: { ...p.response, sizing: null, sizingReason: '계정 정보가 오래된 라운드 값 · 현재 자산을 모르므로 사이징 생략' } }
+        : { ...p, levels: { ...p.levels, status: 'unavailable', candlesStale: true, reason: '마지막 완성봉이 13시간 전 (2봉 넘게 지남) · 오래된 캔들로는 무효화·목표·사이징을 계산하지 않음', atr: null, support: null, resistance: null, supports: [], resistances: [] }, response: { ...p.response, state: 'none', invalidation: null, takeProfits: [], sizing: null, sizingReason: '무효화 선이 없어 리스크 거리를 잴 수 없음' } }),
+    };
+    panel({ view: v, error: null, loading: false });
+    const row = screen.getByTestId('bn-coach-row-BTCUSDT');
+    expect(row.querySelector('summary')!.textContent).toContain('무효화 선 넘음');
+    const r = within(row).getByTestId('cc-response').textContent!;
+    expect(within(row).getByTestId('cc-crossed').textContent).toBe('이미 무효화 선을 넘음 (지금 상태)');
+    expect(r).toContain('지금 상태');
+    expect(r).toContain('선 73,750.0 · 마크 73,000.0 (선 아래)');
+    expect(r).toContain('무효화 선을 이미 넘어 목표 구간을 두지 않음');
+    expect(r).toContain('틀린 뒤의 선택지');
+    expect(r).not.toContain('가설이 틀리는 선');
+    expect(r).not.toContain('4h 완성봉 종가가 이 선을 넘으면');
+    expect(within(row).getByTestId('cc-sizing-none').textContent).toContain('이미 무효화 선을 넘음');
+    const sol = screen.getByTestId('bn-coach-row-SOLUSDT');
+    expect(within(sol).getByTestId('cc-sizing-none').textContent).toBe('— · 계정 정보가 오래된 라운드 값 · 현재 자산을 모르므로 사이징 생략');
+    expect(within(sol).getByTestId('cc-response').textContent).toContain('가설이 틀리는 선');
+    const xrp = screen.getByTestId('bn-coach-row-XRPUSDT');
+    expect(xrp.querySelector('summary')!.textContent).toContain('캔들 오래됨');
+    expect(within(xrp).getByTestId('cc-levels').textContent).toContain('캔들 오래됨 · 계산 중단 · 마지막 완성봉이 13시간 전');
+    expect(within(xrp).getByTestId('cc-response').textContent).toContain('— (완성봉 기준 레벨 없음)');
+    expect(btc.response.state).toBe('planned'); // the fixture itself is untouched
   });
   it('big USD units', () => {
     expect(bigUsd(1_617_000_000_000)).toBe('$1.62조');

@@ -89,6 +89,8 @@
 .bn-cc-sub { display: block; font-size: var(--fs-2xs); color: var(--muted); line-height: 1.45; }
 .bn-cc-row.bn-cc-bad .bn-cc-k, .bn-cc-row.bn-cc-bad .bn-cc-v > b { color: var(--hub-bad); }
 .bn-cc-stale { color: var(--hub-warn); background: var(--hub-warn-soft); margin-left: 6px; }
+.bn-cc-row.bn-cc-old .bn-cc-k { color: var(--hub-warn); }
+.bn-cc-old .bn-cc-list { font-size: var(--fs-xs); }
 .bn-cc-src { align-items: baseline; }
 .bn-cc-src .hs-badge { margin-left: 6px; }
 .bn-cc-list { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; font-size: var(--fs-sm); line-height: 1.5; }

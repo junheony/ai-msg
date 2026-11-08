@@ -141,7 +141,7 @@ function Positions({ ps, coach }: { ps: BinancePosition[]; coach?: BinanceCoachF
                   <tr className="bn-coach-row" data-testid={`bn-coach-row-${p.symbol}`}>
                     <td colSpan={8}>
                       <details className="bn-coach">
-                        <summary>코칭 <span className="tr-dim">{p.symbol} {SIDE[p.side]} · 코인 크기 · 포지션 크기 · 추세·지지·저항 (4h, 미검증) · 이렇게 되면</span>{card.response.liqBeforeInvalidation && <span className="hs-badge bn-cc-flag">청산가가 먼저</span>}{card.fdv.status !== 'ok' && <span className="hs-badge">FDV 확인 불가</span>}</summary>
+                        <summary>코칭 <span className="tr-dim">{p.symbol} {SIDE[p.side]} · 코인 크기 · 포지션 크기 · 추세·지지·저항 (4h, 미검증) · 이렇게 되면</span>{card.response.state === 'crossed' && <span className="hs-badge bn-cc-flag">무효화 선 넘음</span>}{card.response.liqBeforeInvalidation && <span className="hs-badge bn-cc-flag">청산가가 먼저</span>}{card.levels.candlesStale && <span className="hs-badge bn-cc-stale">캔들 오래됨</span>}{card.fdv.status !== 'ok' && <span className="hs-badge">FDV 확인 불가</span>}</summary>
                         <CoachCard c={card} example={cv!.example} disclaimer={cv!.disclaimer} />
                       </details>
                     </td>

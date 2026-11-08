@@ -49,6 +49,11 @@ export interface CoachLevel {
   source: 'klines' | 'sr_snapshot';
 }
 
+/** SR snapshots older than this are shown as 오래된 과거 레벨 (참고만) and excluded from every action figure. */
+export const SR_FRESH_MS = 24 * 3_600_000;
+/** The last completed candle may be at most this many bars old; older → candles stale → no invalidation / targets / sizing. */
+export const CANDLE_STALE_BARS = 2;
+
 /** Trend / support / resistance out of COMPLETED candles of one explicit timeframe. */
 export interface CoachLevels {
   status: 'ok' | 'unavailable';
@@ -74,6 +79,12 @@ export interface CoachLevels {
   /** The 트레이딩룸 SR snapshot's own zones for the symbol, when it had any (date in `srSnapshotAt`). */
   srZones: { side: 'support' | 'resistance'; low: number; high: number; tier: number }[];
   srSnapshotAt: string | null;
+  /** Snapshot older than SR_FRESH_MS (or undated): its zones are reference only, never in supports / resistances. */
+  srStale: boolean;
+  /** Stale snapshot zones as labelled levels for display only ('오래된 과거 레벨 (참고만, 계산 제외)'). Empty when fresh. */
+  srReference: CoachLevel[];
+  /** The last completed candle is more than CANDLE_STALE_BARS bars old → status is unavailable and nothing is computed. */
+  candlesStale: boolean;
   /** Always 미검증 unless a validated source ever says otherwise. */
   validation: '미검증';
 }
@@ -87,8 +98,17 @@ export interface CoachSize {
   liqDistPct: number | null;
 }
 
+/**
+ * - 'planned': the invalidation is still ahead of the mark (long: below it, short: above it) — the conditional plan applies.
+ * - 'crossed': the mark is already beyond the invalidation (incl. the entry ± 1.5 ATR fallback) — a present state, not a
+ *   plan: no targets, no sizing, no "if it gets there".
+ * - 'none': no invalidation could be computed (no candles / stale candles / no prices).
+ */
+export type CoachResponseState = 'planned' | 'crossed' | 'none';
+
 /** Direction-aware, conditional: what the numbers say, never what to do. */
 export interface CoachResponse {
+  state: CoachResponseState;
   /** Price whose COMPLETED-candle close beyond it would invalidate the position's thesis; null without levels. */
   invalidation: number | null;
   invalidationBasis: string | null;
@@ -99,8 +119,14 @@ export interface CoachResponse {
   liqBeforeInvalidation: boolean | null;
   /** Loss at the invalidation if the whole position were closed there (USDT, positive = loss), USDT-quoted only. */
   lossAtInvalidationUsdt: number | null;
-  /** 계좌 1% 리스크 가정: the size that assumption allows, and how many times the current size exceeds it. */
-  sizing: { assumptionPct: number; balanceUsdt: number; allowedQty: number; currentQty: number; multiple: number } | null;
+  /**
+   * 계좌 1% 리스크 가정: the size that assumption allows, and how many times the current size exceeds it. Only when the
+   * account view reported a real USDT equity figure, the contract is USDT-quoted and the invalidation is still ahead;
+   * the risk is the incremental downside from the MARK to the invalidation (not the loss from the entry).
+   */
+  sizing: { assumptionPct: number; balanceUsdt: number; balanceBasis: string; riskUsdt: number; perUnitUsdt: number; allowedQty: number; currentQty: number; multiple: number } | null;
+  /** Why `sizing` is null (plain words), null when it is present. */
+  sizingReason: string | null;
   /** Profit-taking zones in the position's direction, nearest first. */
   takeProfits: { price: number; basis: string; gainPct: number }[];
   riskReduction: string[];
