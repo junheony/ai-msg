@@ -17,6 +17,8 @@ import { runFactory, type FactoryDeps } from './factory';
 import { engineStates, isEngine, scanOpenAiLimit, suggestEngine, type EngineState, type SeatUsage } from './engines';
 import { isLockedMode, LOCKED_LABEL, LOCKED_MODES } from './guard';
 import { JobError, MODE_BOT, type createBotTasks, type JobsService } from './jobs';
+import type { LoopService } from './loop';
+import { RISK_LABEL, risksOf } from './next';
 
 export const CTL_PREFIX = '/api/hub/ctl/';
 
@@ -36,6 +38,8 @@ export interface ControlsDeps {
   crosspost?: CrosspostDeps;
   /** Shorts 공장 막힌 작업 (status.json factory_blockers + scripts/factory_blockers.py). Absent = the route answers 503. */
   factory?: FactoryDeps;
+  /** 자가 개선 루프 (its switch, KILL and status). Absent = the routes answer 503 and state() says null. */
+  loop?: LoopService;
 }
 
 export const csrfFor = (token: string): string => createHmac('sha256', token).update('msg-hub-ctl').digest('hex');
@@ -79,9 +83,9 @@ export function createControls(deps: ControlsDeps) {
   };
 
   async function state() {
-    const [approvals, eng, bots] = await Promise.all([deps.approvals.list(), engines(), deps.tasks.bots()]);
+    const [approvals, eng, bots, loop] = await Promise.all([deps.approvals.list(), engines(), deps.tasks.bots(), deps.loop ? deps.loop.status().catch(() => null) : null]);
     const modes = Object.fromEntries(deps.modes.map((m) => [m, { locked: isLockedMode(m), cwd: deps.jobs.defaultCwd(m), bot: MODE_BOT[m] ?? null, pending: approvals.pending.filter((a) => a.mode === m).length }]));
-    return { csrf, home: deps.home, lockedLabel: LOCKED_LABEL, lockedModes: LOCKED_MODES, approvals, engines: eng, suggested: suggestEngine(eng), modes, bots };
+    return { csrf, home: deps.home, lockedLabel: LOCKED_LABEL, lockedModes: LOCKED_MODES, approvals, engines: eng, suggested: suggestEngine(eng), modes, bots, loop };
   }
 
   /** Mutations: csrf + confirm + JSON, then the action. Errors keep their status; everything is logged. */
@@ -137,6 +141,40 @@ export function createControls(deps: ControlsDeps) {
         return { status: 201, body: out, log: { mode, engine: b.engine, account: out.run.account, job: out.jobDir, pid: out.run.pids[0]?.pid ?? null, briefLen: brief.length, briefSha: sha(brief) } };
       });
     }
+    if (rest === 'next') {
+      if (!post) return json(res, 405, { error: 'method not allowed' });
+      // 다음 작업: the owner's (possibly edited) draft. Risk is judged again here, on what was sent — a draft that asks
+      // for a merge, a deploy, a push, a delete or a restart is filed to 정하실 일 and never started.
+      return mutate(req, res, 'job.next', async (b) => {
+        const of = s(b.of, 200);
+        if (!/^(?:jobs|wt|design):[A-Za-z0-9._-]{1,120}$/.test(of)) throw new JobError(400, '이어갈 작업 id 가 없습니다');
+        const brief = s(b.brief, 25_000), title = s(b.title, 160);
+        if (!brief.trim()) throw new JobError(400, '할 일을 적어 주세요');
+        const risks = risksOf(`${title}\n${brief}`);
+        if (risks.length) {
+          const words = risks.map((k) => RISK_LABEL[k]).join('·');
+          const id = await deps.approvals.request({ title: `${title || '다음 작업'} (${words})`, from: 'owner(hub)', mode: 'msg', detail: `다음 작업 초안 — ${words} 가 들어 있어 실행하지 않고 정하실 일로 보냈습니다. 이어갈 작업: ${of}\n\n${brief}` });
+          return { status: 202, body: { queued: id, risks }, log: { of, queued: id, risks, briefLen: brief.length, briefSha: sha(brief) } };
+        }
+        if (!isEngine(b.engine)) throw new JobError(400, '엔진을 고르세요');
+        const eng = (await engines()).find((e) => e.id === b.engine)!;
+        if (!eng.available) throw new JobError(409, `${eng.label} 는 지금 쓸 수 없습니다 · ${eng.reason ?? ''}`);
+        const out = await deps.jobs.create({ mode: 'msg', engine: b.engine, brief, title, cwd: s(b.cwd, 400), nextOf: of });
+        return { status: 201, body: out, log: { of, engine: b.engine, account: out.run.account, job: out.jobDir, pid: out.run.pids[0]?.pid ?? null, briefLen: brief.length, briefSha: sha(brief) } };
+      });
+    }
+    if (rest === 'loop' || rest === 'loop/kill') {
+      if (!deps.loop) return json(res, 503, { error: '루프가 설정되지 않았습니다' });
+      const loop = deps.loop;
+      if (rest === 'loop' && get) return json(res, 200, await loop.status(await deps.jobs.list()));
+      if (!post) return json(res, 405, { error: 'method not allowed' });
+      if (rest === 'loop/kill') return mutate(req, res, 'loop.kill', async () => { const out = await loop.kill(await deps.jobs.list()); return { body: out, log: { stopped: out.stopped } }; });
+      return mutate(req, res, 'loop.switch', async (b) => {
+        if (typeof b.enabled !== 'boolean') throw new JobError(400, 'enabled 는 true 또는 false');
+        const cfg = await loop.setEnabled(b.enabled);
+        return { body: { status: await loop.status(await deps.jobs.list()) }, log: { enabled: cfg.enabled } };
+      });
+    }
     if (rest === 'tasks') {
       if (!post) return json(res, 405, { error: 'method not allowed' });
       return mutate(req, res, 'bot.task', async (b) => {
@@ -154,10 +192,14 @@ export function createControls(deps: ControlsDeps) {
       return mutate(req, res, 'shorts.factory', (b) => runFactory(deps.factory, b));
     }
     // The client encodes the id (`jobs%3A<name>`): decode the one segment, then validate the decoded id.
-    m = /^runs\/([^/]{1,200})\/(log|report|brief|stop|rerun)$/.exec(rest);
+    m = /^runs\/([^/]{1,200})\/(log|report|brief|next|stop|rerun)$/.exec(rest);
     const runId = m ? (() => { try { return decodeURIComponent(m[1]!); } catch { return ''; } })() : '';
     if (m && /^(?:jobs|wt|design):[A-Za-z0-9._-]{1,120}$/.test(runId)) {
       const id = runId, op = m[2]!;
+      if (op === 'next') {
+        if (!get) return json(res, 405, { error: 'method not allowed' });
+        try { return json(res, 200, await deps.jobs.nextDraft(id)); } catch (err) { if (err instanceof JobError) return json(res, err.status, { error: err.message }); throw err; }
+      }
       if (op === 'log' || op === 'report' || op === 'brief') {
         if (!get) return json(res, 405, { error: 'method not allowed' });
         try { return json(res, 200, await deps.jobs.read(id, op)); } catch (err) { if (err instanceof JobError) return json(res, err.status, { error: err.message }); throw err; }

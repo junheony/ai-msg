@@ -13,6 +13,8 @@ import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { engineArgv, isClaudeAccount, LIMIT_RE, type EngineId, CLAUDE_ACCOUNTS } from './engines';
+import { mergeActivity, readActivity } from './activity';
+import { draftNext, type NextDraft } from './next';
 import { forbiddenDir, forbiddenProcess, forbiddenReason, hasSecret, isLockedMode, LOCKED_LABEL, redact } from './guard';
 
 export class JobError extends Error { constructor(readonly status: number, message: string) { super(message); } }
@@ -43,6 +45,8 @@ export interface JobsDeps {
   /** Exact values never shown (the login token). */
   secrets?: string[];
   env?: NodeJS.ProcessEnv;
+  /** `~/.msg` (bot activity lines under activity/); default `<home>/.msg`. */
+  msgRoot?: string;
 }
 
 export interface MsgJobMeta {
@@ -57,9 +61,18 @@ export interface MsgJobMeta {
   procStart: string | null;
   startedAt: string;
   rerunOf?: string;
+  /** 다음 작업: the finished run this one continues. */
+  nextOf?: string;
+  /** 자기개선 루프: the chain this run belongs to (the first run's id) and how many loop steps deep it is. */
+  loop?: RunLoop;
 }
 
-export type RunRoot = 'jobs' | 'wt' | 'design';
+export interface RunLoop { root: string; depth: number; from: string }
+
+/** Who put the job on this server: MSG's 다음 작업, a Grok bot (a ~/jobs folder MSG did not launch), a worktree, a bot's activity line. */
+export type RunSource = 'msg' | 'grok' | 'worktree' | 'design' | 'activity';
+
+export type RunRoot = 'jobs' | 'wt' | 'design' | 'act';
 export interface RunPid { pid: number; alive: boolean; source: 'msg' | 'pidfile'; file: string; stoppable: boolean; why: string | null }
 export interface RunItem {
   id: string;
@@ -86,7 +99,21 @@ export interface RunItem {
   locked: string | null;
   cwd: string | null;
   updatedAt: string;
+  /* Optional so an older server's list (and a test's fixture) still reads. */
+  source?: RunSource;
+  /** The bot that reported it (an activity line), when known. */
+  bot?: string | null;
+  /** Under way: a live PID, or no final STATUS yet while run.log / PROGRESS.md moved in the last WORKING_FRESH_MS. */
+  working?: boolean;
+  /** BLOCKED/PARTIAL: the reason after the status word ("BLOCKED: codex limit" → "codex limit"). */
+  reason?: string | null;
+  /** The report's opening lines (secrets masked), or an activity line's detail. */
+  summary?: string | null;
+  loop?: RunLoop | null;
 }
+
+/** A job with no final STATUS whose log moved this recently is still being worked on. */
+export const WORKING_FRESH_MS = 20 * 60_000;
 
 const tilde = (home: string, p: string) => (p === home ? '~' : p.startsWith(home + path.sep) ? `~/${p.slice(home.length + 1)}` : p);
 
@@ -122,8 +149,37 @@ export function reportStatus(text: string): { status: string | null; kind: RunIt
   const all = [...text.matchAll(/^[\s>*_`#-]*STATUS:\s*([^\n]*?)[\s*_`]*$/gim)];
   const last = all[all.length - 1]?.[1]?.trim();
   if (!last) return { status: null, kind: 'none' };
-  const k = /^DONE\b/i.test(last) ? 'done' : /^BLOCKED\b/i.test(last) ? 'blocked' : /^PARTIAL\b/i.test(last) ? 'partial' : 'other';
+  // DONE_WITH_CONCERNS / DONE_NEGATIVE / VALIDATED are finished too; RUNNING is a worker's "not yet"
+  const k = /^(?:DONE|VALIDATED|VERIFIED)/i.test(last) ? 'done' : /^BLOCKED/i.test(last) ? 'blocked' : /^PARTIAL/i.test(last) ? 'partial' : /^(?:RUNNING|IN[\s_-]?PROGRESS|WIP)\b/i.test(last) ? 'none' : 'other';
   return { status: last.slice(0, 160), kind: k };
+}
+
+/** The words after a BLOCKED/PARTIAL status ("BLOCKED: codex limit" → "codex limit"), or null. */
+export function statusReason(status: string | null): string | null {
+  const m = /^(?:BLOCKED|PARTIAL)\w*\s*(?:([:—–-])|\()\s*(.+)$/i.exec(status ?? '');
+  if (!m) return null;
+  // "BLOCKED (x)" → x; "BLOCKED: a (b)" keeps its own parentheses
+  const t = m[1] ? m[2]! : m[2]!.replace(/\)\s*$/, '');
+  return t.trim() || null;
+}
+
+/** A report's opening: the first prose paragraph under the title, as one line (markdown marks dropped), or null. */
+export function reportSummary(text: string, max = 280): string | null {
+  const lines = text.split('\n');
+  const out: string[] = [];
+  let fence = false;
+  for (const raw of lines) {
+    const l = raw.trim();
+    if (/^```/.test(l)) { fence = !fence; if (out.length) break; continue; }
+    if (fence) continue;
+    if (!l) { if (out.length) break; continue; }
+    if (/^#{1,6}\s/.test(l) || /^STATUS:/i.test(l) || /^[-=|]{3,}/.test(l) || /^\|/.test(l) || /^(?:updated|date|작성|날짜)\s*:/i.test(l)) { if (out.length) break; continue; }
+    out.push(l.replace(/^[-*+>]\s+|^\d+[.)]\s+/, '').replace(/\*\*|__|`/g, ''));
+    if (out.join(' ').length >= max) break;
+  }
+  const t = out.join(' ').replace(/\s+/g, ' ').trim();
+  if (!t) return null;
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 }
 
 export function engineOfAccount(acct: string | null): { engine: EngineId | null; account: string | null } {
@@ -256,7 +312,7 @@ export function createJobs(deps: JobsDeps) {
   }
 
   async function runItem(root: RunRoot, name: string, dir: string): Promise<RunItem | null> {
-    const [brief, report, acct, meta, logM, reportM, briefM, dirM] = await Promise.all([
+    const [brief, report, acct, meta, logM, reportM, briefM, dirM, progM] = await Promise.all([
       readText(path.join(dir, 'BRIEF.md'), 16 * 1024).then(async (t) => t ?? (await firstBrief(dir))),
       readText(path.join(dir, 'REPORT.md')),
       readText(path.join(dir, 'account.txt'), 64),
@@ -265,6 +321,7 @@ export function createJobs(deps: JobsDeps) {
       mtime(path.join(dir, 'REPORT.md')),
       mtime(path.join(dir, 'BRIEF.md')),
       mtime(dir),
+      mtime(path.join(dir, 'PROGRESS.md')),
     ]);
     if (brief === null && report === null && logM === null && !meta) return null;
     const title = (meta?.title ?? (brief ? /^#\s+(.+)$/m.exec(brief)?.[1] : null) ?? name).trim().slice(0, 160);
@@ -279,8 +336,12 @@ export function createJobs(deps: JobsDeps) {
       limitHit = LIMIT_RE.test(t);
     }
     const startMs = meta ? Date.parse(meta.startedAt) : briefM ?? dirM;
-    const endMs = alive ? null : (reportM ?? logM ?? null);
-    const updated = Math.max(logM ?? 0, reportM ?? 0, briefM ?? 0, dirM ?? 0);
+    // No final STATUS yet and the log (or PROGRESS.md) still moving: a worker without a pid file is still on it.
+    const moved = Math.max(logM ?? 0, progM ?? 0);
+    const working = alive || (st.kind === 'none' && moved > 0 && now() - moved < WORKING_FRESH_MS);
+    const endMs = working ? null : (reportM ?? logM ?? null);
+    const updated = Math.max(logM ?? 0, reportM ?? 0, briefM ?? 0, dirM ?? 0, progM ?? 0);
+    const source: RunSource = root === 'wt' ? 'worktree' : root === 'design' ? 'design' : meta ? 'msg' : 'grok';
     return {
       id: `${root}:${name}`, root, name, path: tilde(home, dir), title, mode: meta?.mode ?? null, engine, account,
       launchedByMsg: !!meta, pids, alive,
@@ -290,6 +351,10 @@ export function createJobs(deps: JobsDeps) {
       status: st.status, statusKind: st.kind, limitHit, hasReport: report !== null, hasLog: logM !== null, locked,
       cwd: meta ? tilde(home, meta.cwd) : null,
       updatedAt: new Date(updated || now()).toISOString(),
+      source, bot: null, working,
+      reason: st.kind === 'blocked' || st.kind === 'partial' ? (() => { const t = statusReason(st.status); return t ? redact(t, secrets) : null; })() : null,
+      summary: report ? (() => { const t = reportSummary(report); return t ? redact(t, secrets) : null; })() : null,
+      loop: meta?.loop ?? null,
     };
   }
 
@@ -324,7 +389,7 @@ export function createJobs(deps: JobsDeps) {
     return out;
   }
 
-  async function launch(o: { mode: string; engine: EngineId; brief: string; title: string; cwd: string; rerunOf?: string }): Promise<{ run: RunItem; jobDir: string }> {
+  async function launch(o: { mode: string; engine: EngineId; brief: string; title: string; cwd: string; rerunOf?: string; nextOf?: string; loop?: RunLoop }): Promise<{ run: RunItem; jobDir: string }> {
     const date = kstDate(now());
     const slug = slugify(o.title);
     await fs.mkdir(jobsDir, { recursive: true });
@@ -347,7 +412,7 @@ export function createJobs(deps: JobsDeps) {
     await fs.writeFile(path.join(jobDir, 'account.txt'), account + '\n');
     const pid = await spawnDetached(engineArgv(home, o.engine, agentPrompt(jobDir, cwd)), { cwd, env, logFile: path.join(jobDir, 'run.log') });
     const info = await proc(pid);
-    const meta: MsgJobMeta = { launchedBy: 'msg', engine: o.engine, account, mode: o.mode, title: o.title, cwd, brief: o.brief.trim(), pid, procStart: info?.startTime ?? null, startedAt: new Date(now()).toISOString(), ...(o.rerunOf ? { rerunOf: o.rerunOf } : {}) };
+    const meta: MsgJobMeta = { launchedBy: 'msg', engine: o.engine, account, mode: o.mode, title: o.title, cwd, brief: o.brief.trim(), pid, procStart: info?.startTime ?? null, startedAt: new Date(now()).toISOString(), ...(o.rerunOf ? { rerunOf: o.rerunOf } : {}), ...(o.nextOf ? { nextOf: o.nextOf } : {}), ...(o.loop ? { loop: o.loop } : {}) };
     await fs.writeFile(path.join(jobDir, 'msg-job.json'), JSON.stringify(meta, null, 2) + '\n', { mode: 0o600 });
     await fs.writeFile(path.join(jobDir, 'pid.txt'), `${pid}\n`);
     const run = await runItem('jobs', path.basename(jobDir), jobDir);
@@ -373,8 +438,10 @@ export function createJobs(deps: JobsDeps) {
   return {
     defaultCwd: (mode: string): string | null => (MODE_CWD[mode] ? `~/${MODE_CWD[mode]}` : null),
     async list(limit = 80): Promise<RunItem[]> {
-      const items = (await Promise.all((await candidates()).map((c) => runItem(c.root, c.name, c.dir).catch(() => null)))).filter((x): x is RunItem => !!x);
-      items.sort((a, b) => Number(b.alive) - Number(a.alive) || b.updatedAt.localeCompare(a.updatedAt));
+      const found = (await Promise.all((await candidates()).map((c) => runItem(c.root, c.name, c.dir).catch(() => null)))).filter((x): x is RunItem => !!x);
+      const lines = await readActivity({ root: deps.msgRoot ?? path.join(home, '.msg'), home, now: now() }).catch(() => []);
+      const items = mergeActivity(found, lines, { now: now(), secrets });
+      items.sort((a, b) => Number(!!b.working) - Number(!!a.working) || Number(b.alive) - Number(a.alive) || b.updatedAt.localeCompare(a.updatedAt));
       return items.slice(0, limit);
     },
     async get(id: string): Promise<RunItem> {
@@ -396,7 +463,7 @@ export function createJobs(deps: JobsDeps) {
       if (t === null) throw new JobError(404, `${what === 'report' ? 'REPORT.md' : 'BRIEF.md'} 가 없습니다`);
       return { text: redact(t, secrets), truncated: t.length >= 256 * 1024 };
     },
-    async create(o: { mode: string; engine: EngineId; brief: string; title?: string; cwd?: string }): Promise<{ run: RunItem; jobDir: string }> {
+    async create(o: { mode: string; engine: EngineId; brief: string; title?: string; cwd?: string; nextOf?: string; loop?: RunLoop }): Promise<{ run: RunItem; jobDir: string }> {
       const brief = o.brief.trim();
       if (!brief) throw new JobError(400, '할 일을 적어 주세요');
       if (brief.length > MAX_BRIEF) throw new JobError(413, '브리프가 너무 깁니다');
@@ -404,8 +471,18 @@ export function createJobs(deps: JobsDeps) {
       checkBrief(o.mode, title, brief);
       const cwd = resolveCwd(o.mode, o.cwd);
       if (cwd) { const st = await fs.stat(cwd).catch(() => null); if (!st?.isDirectory()) throw new JobError(400, '작업 폴더가 없습니다'); }
-      const res = await launch({ mode: o.mode, engine: o.engine, brief, title, cwd });
+      const res = await launch({ mode: o.mode, engine: o.engine, brief, title, cwd, ...(o.nextOf ? { nextOf: o.nextOf } : {}), ...(o.loop ? { loop: o.loop } : {}) });
       return { ...res, jobDir: tilde(home, res.jobDir) };
+    },
+    /** 다음 작업: the next brief drafted from the run's REPORT.md (next.ts). Its folder: where the run worked, unless that was its own job folder. */
+    async nextDraft(id: string): Promise<NextDraft> {
+      const r = resolveRun(id);
+      const it = await this.get(id);
+      if (it.locked) throw new JobError(403, `${LOCKED_LABEL} · ${it.locked}`);
+      const [report, briefT, meta] = await Promise.all([readText(path.join(r.dir, 'REPORT.md'), 256 * 1024), readText(path.join(r.dir, 'BRIEF.md'), 64 * 1024).then(async (t) => t ?? (await firstBrief(r.dir))), readMeta(r.dir)]);
+      if (report === null && it.statusKind !== 'blocked') throw new JobError(404, 'REPORT.md 가 없습니다');
+      const cwd = r.root === 'wt' ? r.dir : meta ? (path.resolve(meta.cwd) === path.resolve(r.dir) ? null : meta.cwd) : null;
+      return draftNext({ run: { ...it, cwd: cwd ? tilde(home, cwd) : null }, report: report === null ? null : redact(report, secrets), brief: briefT === null ? null : redact(briefT, secrets) });
     },
     async stop(id: string, pid: number): Promise<RunItem> {
       const it = await this.get(id);

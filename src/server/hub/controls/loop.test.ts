@@ -1,0 +1,396 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { jobNameOf, mergeActivity, parseActivity, readActivity } from './activity';
+import { createApprovals } from './approvals';
+import { createJobs, reportStatus, reportSummary, statusReason, type ProcInfo, type RunItem } from './jobs';
+import { createLoop, kstDay, parseConfig, type Pick } from './loop';
+import { parsePick } from './loop-live';
+import { briefWorkDir, draftNext, failureKey, nextItems, risksOf } from './next';
+
+const NOW = Date.parse('2026-11-09T03:00:00Z');
+
+/* ───────── REPORT status, reason, summary ───────── */
+
+describe('report status', () => {
+  it('reads DONE variants as done, RUNNING as not final, and the BLOCKED reason', () => {
+    expect(reportStatus('x\nSTATUS: DONE_WITH_CONCERNS\n').kind).toBe('done');
+    expect(reportStatus('x\nSTATUS: VALIDATED\n').kind).toBe('done');
+    expect(reportStatus('x\nSTATUS: RUNNING\n').kind).toBe('none');
+    const b = reportStatus('x\nSTATUS: BLOCKED: npm ci 실패 (network)\n');
+    expect(b.kind).toBe('blocked');
+    expect(statusReason(b.status)).toBe('npm ci 실패 (network)');
+  });
+  it('summarises the first prose paragraph, not headings or tables', () => {
+    expect(reportSummary('# REPORT\n\n| a | b |\n\n## 요약\n\n**터미널**을 허브 셸로 옮겼다.\n둘째 줄.\n\nSTATUS: DONE')).toBe('터미널을 허브 셸로 옮겼다. 둘째 줄.');
+  });
+});
+
+/* ───────── activity lines ───────── */
+
+describe('activity lines', () => {
+  const home = '/home/u';
+  it('maps job_dir to a ~/jobs name only', () => {
+    expect(jobNameOf(home, '~/jobs/20261109-x')).toBe('20261109-x');
+    expect(jobNameOf(home, '/home/u/jobs/a/')).toBe('a');
+    expect(jobNameOf(home, 'b')).toBe('b');
+    expect(jobNameOf(home, '~/ai-msg')).toBeNull();
+    expect(jobNameOf(home, '~/jobs/../x')).toBeNull();
+    expect(jobNameOf(home, '~/jobs/a/b')).toBeNull();
+  });
+  it('rejects malformed lines', () => {
+    expect(parseActivity('{"ts":"2026-11-09T00:00:00Z","bot":"grok","title":"t","status":"done"}', home, 'g.jsonl')).toMatchObject({ bot: 'grok', status: 'done', job: null });
+    expect(parseActivity('{"ts":"x","bot":"grok","title":"t","status":"done"}', home, 'f')).toBeNull();
+    expect(parseActivity('{"ts":"2026-11-09T00:00:00Z","bot":"grok","title":"t","status":"weird"}', home, 'f')).toBeNull();
+    expect(parseActivity('[1]', home, 'f')).toBeNull();
+    expect(parseActivity('not json', home, 'f')).toBeNull();
+  });
+  it('reads the last week, newest first, and folds lines into runs', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'act-'));
+    await fs.mkdir(path.join(root, 'activity'));
+    const line = (o: Record<string, unknown>) => JSON.stringify(o) + '\n';
+    await fs.writeFile(path.join(root, 'activity', 'grok.jsonl'), [
+      line({ ts: '2026-10-01T00:00:00Z', bot: 'grok', title: 'old', status: 'done' }),
+      line({ ts: '2026-11-09T01:00:00Z', bot: 'grok', title: 'NEXUS 조사', status: 'blocked', detail: 'ssh 거부', job_dir: '~/jobs/j1' }),
+      line({ ts: '2026-11-09T02:00:00Z', bot: 'grok', title: '쇼츠 점검', status: 'running' }),
+      'garbage\n',
+    ].join(''));
+    const lines = await readActivity({ root, home, now: NOW });
+    expect(lines.map((l) => l.title)).toEqual(['쇼츠 점검', 'NEXUS 조사']);
+    const run = { id: 'jobs:j1', root: 'jobs', name: 'j1', statusKind: 'none', alive: false, working: false, status: null, endedAt: null, summary: null, reason: null } as unknown as RunItem;
+    const out = mergeActivity([run], lines, { now: NOW });
+    expect(out[0]).toMatchObject({ bot: 'grok', statusKind: 'blocked', reason: 'ssh 거부' });
+    expect(out[1]).toMatchObject({ root: 'act', source: 'activity', working: true, statusKind: 'none', hasReport: false });
+    expect(out[1]!.id).toMatch(/^act:[0-9a-f]{12}$/);
+  });
+  it('lets the folder REPORT win over the bot line', () => {
+    const run = { id: 'jobs:j1', root: 'jobs', name: 'j1', statusKind: 'done', alive: false, status: 'DONE', summary: 's' } as unknown as RunItem;
+    const out = mergeActivity([run], [{ ts: '2026-11-09T01:00:00Z', bot: 'grok', title: 't', status: 'blocked', detail: 'd', job: 'j1', file: 'g' }], { now: NOW });
+    expect(out[0]).toMatchObject({ statusKind: 'done', bot: 'grok' });
+  });
+});
+
+/* ───────── the next brief ───────── */
+
+const REPORT = `# REPORT
+
+## 요약
+허브 정리.
+
+## 다음 단계
+- 터미널 세션 목록 가상 스크롤
+- [ ] 모바일 하단 탭 44px 확인
+
+## 남은 약점
+1. 미리보기에 WebSocket 이 없음
+- 터미널 세션 목록 가상 스크롤
+
+\`\`\`
+## not a heading
+\`\`\`
+
+STATUS: DONE
+`;
+
+describe('next brief', () => {
+  it('collects the next-work items once each, in order', () => {
+    const { items, from } = nextItems(REPORT);
+    expect(items).toEqual(['터미널 세션 목록 가상 스크롤', '모바일 하단 탭 44px 확인', '미리보기에 WebSocket 이 없음']);
+    expect(from).toEqual(['다음 단계', '남은 약점']);
+  });
+  it('drafts from the BLOCKED reason when the report names no next step', () => {
+    const d = draftNext({ run: { id: 'jobs:x', name: 'x', path: '~/jobs/x', title: 'X', statusKind: 'blocked', status: 'BLOCKED: npm 레지스트리 401', reason: 'npm 레지스트리 401', cwd: null }, report: '# R\nSTATUS: BLOCKED: npm 레지스트리 401', brief: '# X\n작업 폴더: `~/ai-msg-x`\n' });
+    expect(d.items[0]).toContain('npm 레지스트리 401');
+    expect(d.from).toEqual(['STATUS']);
+    expect(d.cwd).toBe('~/ai-msg-x');
+    expect(d.empty).toBe(false);
+    expect(d.risks).toEqual([]);
+  });
+  it('is empty for a DONE report without next steps', () => {
+    expect(draftNext({ run: { id: 'jobs:x', name: 'x', path: '~/jobs/x', title: 'X', statusKind: 'done', status: 'DONE', reason: null, cwd: null }, report: '# R\n잘 됨\nSTATUS: DONE', brief: null }).empty).toBe(true);
+  });
+  it('flags merge, deploy, push, delete, restart and trading asks — but not lines that forbid them', () => {
+    expect(risksOf('- main 에 merge 하고 배포')).toEqual(['merge', 'deploy']);
+    expect(risksOf('- git push origin feat/x')).toEqual(['push']);
+    expect(risksOf('- 오래된 shots 폴더 삭제')).toEqual(['delete']);
+    expect(risksOf('- systemctl --user restart ai-msg')).toEqual(['restart']);
+    expect(risksOf('- ARMED 켜기')).toEqual(['trading']);
+    expect(risksOf('- push·merge·배포 금지\n- 배포 OK 후 활성화\n- never push\n- do not delete files')).toEqual([]);
+    // the standing rules of the draft itself are not asks
+    const d = draftNext({ run: { id: 'jobs:x', name: 'x', path: '~/jobs/x', title: 'X', statusKind: 'done', status: 'DONE', reason: null, cwd: null }, report: '## 다음 단계\n- 테스트 추가', brief: null });
+    expect(risksOf(d.brief)).toEqual([]);
+  });
+  it('reads the work folder line of a brief', () => {
+    expect(briefWorkDir('작업 폴더: ~/ai-msg-termloop (branch x)')).toBe('~/ai-msg-termloop');
+    expect(briefWorkDir('cwd: /home/max/ai-msg-a.')).toBe('/home/max/ai-msg-a');
+    expect(briefWorkDir('nothing')).toBeNull();
+  });
+  it('treats the same failure with other numbers as the same', () => {
+    expect(failureKey('timeout after 31s in ~/jobs/a')).toBe(failureKey('timeout after 40s in ~/jobs/b'));
+    expect(failureKey('npm 401')).not.toBe(failureKey('tsc error'));
+  });
+});
+
+/* ───────── approvals.request ───────── */
+
+describe('approvals.request', () => {
+  it('files a pending request the hub lists, in the msg-approve shape', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'req-'));
+    const a = createApprovals({ root, now: () => new Date(NOW) });
+    const id = await a.request({ title: 'Next: merge feat/x', detail: 'd', from: 'msg-loop' });
+    expect(id).toBe('20261109T030000Z-next-merge-feat-x');
+    const { pending } = await a.list();
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({ id, from: 'msg-loop', kind: 'generic', mode: 'msg' });
+    await expect(a.request({ title: 'Next: merge feat/x', detail: 'd', from: 'msg-loop' })).rejects.toMatchObject({ status: 409 });
+    expect((await fs.readdir(path.join(root, 'approvals', 'pending'))).filter((n) => n.endsWith('.tmp'))).toEqual([]);
+  });
+});
+
+/* ───────── the loop ───────── */
+
+describe('self-improvement loop', () => {
+  let home: string, root: string;
+  let t: number;
+  let procs: Map<number, ProcInfo>;
+  let spawned: { argv: string[]; cwd: string }[];
+  let pick: Pick;
+  let openAi: boolean;
+  let nextPid: number;
+
+  const mkJobs = () => createJobs({
+    home, now: () => t, selfPid: 10, parentPid: 9, pickClaude: async () => 'c',
+    spawnDetached: async (argv, o) => { const pid = nextPid++; spawned.push({ argv, cwd: o.cwd }); procs.set(pid, { pid, alive: true, startTime: 's', cwd: o.cwd, cmdline: argv.join('\0'), cgroup: '' }); await fs.writeFile(o.logFile, 'started\n'); return pid; },
+    proc: async (pid) => procs.get(pid) ?? null,
+    kill: (pid) => { const p = procs.get(pid); if (p) p.alive = false; },
+  });
+  const mk = () => { const jobs = mkJobs(); return { jobs, loop: createLoop({ root, home, now: () => t, jobs, approvals: createApprovals({ root, now: () => new Date(t) }), pick: async () => pick, openAiLimited: async () => openAi }) }; };
+  const job = async (name: string, report: string, brief = `# ${name}\n작업 폴더: \`~/ai-msg-wt\`\n`) => {
+    const d = path.join(home, 'jobs', name);
+    await fs.mkdir(d, { recursive: true });
+    await fs.writeFile(path.join(d, 'BRIEF.md'), brief);
+    await fs.writeFile(path.join(d, 'REPORT.md'), report);
+    await touch(d);
+    return d;
+  };
+  /** the files' times on the test clock (the loop only continues jobs that ended after the switch went on) */
+  const touch = async (d: string) => { for (const n of await fs.readdir(d)) await fs.utimes(path.join(d, n), t / 1000, t / 1000); };
+  /** finish the newest loop job with `report` */
+  const finish = async (report: string) => {
+    const names = (await fs.readdir(path.join(home, 'jobs'))).filter((n) => n.startsWith('20261109-'));
+    const d = path.join(home, 'jobs', names.sort().at(-1)!);
+    await fs.writeFile(path.join(d, 'REPORT.md'), report);
+    await touch(d);
+    for (const p of procs.values()) p.alive = false;
+    t += 60_000;
+    return d;
+  };
+
+  beforeEach(async () => {
+    home = await fs.mkdtemp(path.join(os.tmpdir(), 'loop-'));
+    root = path.join(home, '.msg');
+    // a linked worktree: .git is a file pointing into the main repo's worktrees/
+    await fs.mkdir(path.join(home, 'ai-msg-wt'), { recursive: true });
+    await fs.writeFile(path.join(home, 'ai-msg-wt', '.git'), `gitdir: ${home}/ai-msg/.git/worktrees/ai-msg-wt\n`);
+    await fs.mkdir(path.join(home, 'ai-msg', '.git'), { recursive: true });
+    t = NOW; procs = new Map(); spawned = []; nextPid = 5000; openAi = false;
+    pick = { account: 'c', weeklyPct: 40, ok: true };
+  });
+
+  it('is off by default and an off tick writes nothing', async () => {
+    const { loop } = mk();
+    await job('a', '## 다음 단계\n- 테스트 추가\nSTATUS: DONE');
+    expect(await loop.tick()).toEqual([]);
+    await expect(fs.access(path.join(root, 'loop'))).rejects.toThrow();
+    expect(spawned).toHaveLength(0);
+    expect((await loop.status()).enabled).toBe(false);
+  });
+
+  it('continues only jobs that end after it is switched on, one launch per tick, in the worktree', async () => {
+    const { loop } = mk();
+    await job('old', '## 다음 단계\n- 예전 일\nSTATUS: DONE');
+    t += 60_000;
+    await loop.setEnabled(true);
+    t += 60_000;
+    expect((await loop.tick()).map((d) => d.act)).toEqual(['idle']);
+    await job('a', '## 다음 단계\n- 테스트 추가\nSTATUS: DONE');
+    await job('b', '## 다음 단계\n- 문서 추가\nSTATUS: DONE');
+    t += 60_000;
+    const ds = await loop.tick();
+    expect(ds.at(-1)).toMatchObject({ act: 'launched', engine: 'claude', depth: 1 });
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0]!.cwd).toBe(path.join(home, 'ai-msg-wt'));
+    // the launched one is still running → wait
+    expect((await loop.tick()).map((d) => d.act)).toEqual(['busy']);
+    const lines = (await fs.readFile(path.join(root, 'loop', 'decisions.jsonl'), 'utf8')).trim().split('\n');
+    expect(lines.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('stops a chain at the chain cap', async () => {
+    const { loop } = mk();
+    await loop.setEnabled(true);
+    t += 60_000;
+    await job('a', '## 다음 단계\n- 1단계\nSTATUS: DONE');
+    for (let i = 1; i <= 3; i++) {
+      t += 60_000;
+      expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', depth: i });
+      await finish(`## 다음 단계\n- ${i + 1}단계\nSTATUS: DONE`);
+    }
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'chain-cap', depth: 3 });
+    expect(spawned).toHaveLength(3);
+  });
+
+  it('stops after the same failure twice and shows the stall', async () => {
+    const { loop } = mk();
+    await loop.setEnabled(true);
+    t += 60_000;
+    await job('a', '## 다음 단계\n- 고치기\nSTATUS: DONE');
+    t += 60_000;
+    await loop.tick();
+    await finish('STATUS: BLOCKED: npm ci 실패 after 31s');
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', depth: 2 });
+    await finish('STATUS: BLOCKED: npm ci 실패 after 47s');
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'stalled' });
+    const st = await loop.status();
+    expect(st.stalled[0]!.reason).toContain('npm ci 실패');
+    expect(spawned).toHaveLength(2);
+  });
+
+  it('sends risky drafts to 정하실 일 and never runs them', async () => {
+    const { loop } = mk();
+    await loop.setEnabled(true);
+    t += 60_000;
+    await job('a', '## 다음 단계\n- main 에 merge 하고 배포\nSTATUS: DONE');
+    t += 60_000;
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'to-approval' });
+    expect(spawned).toHaveLength(0);
+    const pend = await fs.readdir(path.join(root, 'approvals', 'pending'));
+    expect(pend).toHaveLength(1);
+    expect(JSON.parse(await fs.readFile(path.join(root, 'approvals', 'pending', pend[0]!), 'utf8'))).toMatchObject({ from: 'msg-loop' });
+  });
+
+  it('skips work outside a linked worktree (the main checkout, a job folder)', async () => {
+    const { loop } = mk();
+    await loop.setEnabled(true);
+    t += 60_000;
+    await job('a', '## 다음 단계\n- 테스트 보강\nSTATUS: DONE', '# a\n작업 폴더: `~/ai-msg`\n');
+    await job('b', '## 다음 단계\n- 문서 보강\nSTATUS: DONE', '# b\n');
+    t += 60_000;
+    expect((await loop.tick()).map((d) => d.act)).toEqual(['not-worktree', 'not-worktree']);
+    expect(spawned).toHaveLength(0);
+  });
+
+  it('uses Codex when Claude weekly use is high, waits when neither can run', async () => {
+    const { loop } = mk();
+    await loop.setEnabled(true);
+    t += 60_000;
+    await job('a', '## 다음 단계\n- 테스트 보강\nSTATUS: DONE');
+    t += 60_000;
+    pick = { account: 'c', weeklyPct: 91, ok: true }; openAi = true;
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'no-engine' });
+    openAi = false;
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', engine: 'codex' });
+    expect(spawned[0]!.argv[1]).toBe('exec');
+  });
+
+  it('honours the daily cap', async () => {
+    const { loop } = mk();
+    await fs.mkdir(path.join(root, 'loop'), { recursive: true });
+    await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 1 }));
+    t += 60_000;
+    await job('a', '## 다음 단계\n- 테스트 보강\nSTATUS: DONE');
+    await job('b', '## 다음 단계\n- 문서 보강\nSTATUS: DONE');
+    t += 60_000;
+    await loop.tick();
+    await finish('STATUS: DONE');
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'daily-cap' });
+    expect((await loop.status()).today).toBe(1);
+  });
+
+  it('KILL stops the running loop job and every later tick', async () => {
+    const { loop, jobs } = mk();
+    await loop.setEnabled(true);
+    t += 60_000;
+    await job('a', '## 다음 단계\n- 테스트 보강\nSTATUS: DONE');
+    t += 60_000;
+    await loop.tick();
+    const out = await loop.kill(await jobs.list());
+    expect(out.stopped).toHaveLength(1);
+    expect([...procs.values()].every((p) => !p.alive)).toBe(true);
+    await job('b', '## 다음 단계\n- 문서 보강\nSTATUS: DONE');
+    t += 60_000;
+    expect((await loop.tick()).map((d) => d.act)).toEqual(['killed']);
+    expect(spawned).toHaveLength(1);
+    expect((await loop.status()).killed).toBe(true);
+  });
+});
+
+describe('loop helpers', () => {
+  it('parses claude-pick --verbose', () => {
+    const err = 'claude-pick: 후보 a: 주간 10% · 리셋 50h\nclaude-pick: 후보 c: 주간 45% · 리셋 108h\n';
+    expect(parsePick('c\n', err, 0)).toEqual({ account: 'c', weeklyPct: 45, ok: true });
+    expect(parsePick('b\n', err, 3)).toMatchObject({ ok: false });
+    expect(parsePick('', '', 4)).toEqual({ account: null, weeklyPct: null, ok: false });
+  });
+  it('clamps the config and counts days in KST', () => {
+    expect(parseConfig({ enabled: 'yes', dailyCap: 999, chainCap: 0 })).toMatchObject({ enabled: false, dailyCap: 6, chainCap: 3 });
+    expect(kstDay(Date.parse('2026-11-08T15:30:00Z'))).toBe('2026-11-09');
+  });
+});
+
+/* ───────── routes ───────── */
+
+describe('/api/hub/ctl next + loop', () => {
+  it('drafts, re-checks risk on what is sent, launches or files to 정하실 일; the switch and KILL', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'loop-http-'));
+    const root = path.join(home, '.msg');
+    await fs.mkdir(path.join(home, 'ai-msg-wt'), { recursive: true });
+    const d = path.join(home, 'jobs', 'a');
+    await fs.mkdir(d, { recursive: true });
+    await fs.writeFile(path.join(d, 'BRIEF.md'), '# A\n작업 폴더: `~/ai-msg-wt`\n');
+    await fs.writeFile(path.join(d, 'REPORT.md'), '## 다음 단계\n- 테스트 보강\nSTATUS: DONE\n');
+    let spawned = 0;
+    const procs = new Map<number, ProcInfo>();
+    const approvals = createApprovals({ root });
+    const jobs = createJobs({ home, pickClaude: async () => 'b', proc: async (p) => procs.get(p) ?? null, spawnDetached: async (argv, o) => { spawned++; const pid = 9000 + spawned; procs.set(pid, { pid, alive: true, startTime: 's', cwd: o.cwd, cmdline: argv.join('\0'), cgroup: '' }); return pid; } });
+    const loop = createLoop({ root, home, jobs, approvals, pick: async () => ({ account: 'b', weeklyPct: 10, ok: true }), openAiLimited: async () => false });
+    const { createControls, csrfFor } = await import('./http');
+    const { HUB_MODE_IDS } = await import('../../../shared/hub-types');
+    const { createBotTasks } = await import('./jobs');
+    const http = await import('node:http');
+    const c = createControls({ root, home, token: 'f'.repeat(64), modes: HUB_MODE_IDS, seats: () => [], approvals, jobs, tasks: createBotTasks({ root }), loop });
+    const server = http.createServer((req, res) => { void c.handle(req, res, new URL(req.url!, 'http://x')); });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/hub/ctl/`;
+    const post = (p: string, body: unknown) => fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', 'x-msg-csrf': csrfFor('f'.repeat(64)), 'x-msg-confirm': 'yes' }, body: JSON.stringify(body) });
+    try {
+      const draft = await (await fetch(`${base}runs/${encodeURIComponent('jobs:a')}/next`)).json() as { brief: string; cwd: string; risks: string[]; title: string };
+      expect(draft).toMatchObject({ cwd: '~/ai-msg-wt', risks: [] });
+      expect(draft.brief).toContain('테스트 보강');
+
+      // edited to ask for a deploy → never started, filed instead
+      const risky = await post('next', { of: 'jobs:a', engine: 'claude', title: draft.title, brief: `${draft.brief}\n- 끝나면 배포`, cwd: draft.cwd });
+      expect(risky.status).toBe(202);
+      expect(((await risky.json()) as { risks: string[] }).risks).toEqual(['deploy']);
+      expect(spawned).toBe(0);
+      expect((await approvals.list()).pending).toHaveLength(1);
+
+      // no confirm header → refused
+      expect((await fetch(base + 'next', { method: 'POST', headers: { 'content-type': 'application/json', 'x-msg-csrf': csrfFor('f'.repeat(64)) }, body: '{}' })).status).toBe(428);
+
+      const ok = await post('next', { of: 'jobs:a', engine: 'claude', title: draft.title, brief: draft.brief, cwd: draft.cwd });
+      expect(ok.status).toBe(201);
+      expect(spawned).toBe(1);
+      const meta = JSON.parse(await fs.readFile(path.join(home, (((await ok.json()) as { jobDir: string }).jobDir).slice(2), 'msg-job.json'), 'utf8')) as { nextOf: string };
+      expect(meta.nextOf).toBe('jobs:a');
+
+      const st0 = await (await fetch(base + 'state')).json() as { loop: { enabled: boolean } };
+      expect(st0.loop.enabled).toBe(false);
+      expect(((await (await post('loop', { enabled: true })).json()) as { status: { enabled: boolean } }).status.enabled).toBe(true);
+      expect((await post('loop', { enabled: 'yes' })).status).toBe(400);
+      expect((await post('loop/kill', {})).status).toBe(200);
+      expect(((await (await fetch(base + 'loop')).json()) as { killed: boolean }).killed).toBe(true);
+    } finally { server.close(); }
+  });
+});

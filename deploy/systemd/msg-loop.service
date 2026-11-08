@@ -1,0 +1,15 @@
+# 자가 개선 루프 — one tick (scripts/msg-loop.ts). Started by msg-loop.timer; does nothing while the switch is off.
+# Install (after the owner's OK): see deploy/systemd/README.md. Not installed by the repo.
+[Unit]
+Description=MSG self-improvement loop tick
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/ai-msg
+ExecStart=%h/ai-msg/node_modules/.bin/tsx scripts/msg-loop.ts tick
+# The agents a tick starts outlive it: only the tick process itself is stopped when it exits.
+KillMode=process
+TimeoutStartSec=120
+Nice=10
+NoNewPrivileges=yes

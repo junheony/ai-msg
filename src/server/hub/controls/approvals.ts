@@ -156,6 +156,24 @@ export function createApprovals(deps: ApprovalsDeps) {
       decided.sort((a, b) => (b.decision!.at).localeCompare(a.decision!.at));
       return { pending, decided };
     },
+    /**
+     * File a request the way scripts/msg-approve.mjs does (same id shape, same fields, .tmp then rename), for things
+     * the hub itself must not do: a 다음 작업 draft that asks for a merge, a deploy, a push, a delete or a restart.
+     */
+    async request(o: { title: string; detail: string; from: string; mode?: string; kind?: ApprovalKind; links?: ApprovalLink[] }): Promise<string> {
+      const createdAt = now().toISOString();
+      const slug = o.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'req';
+      const id = `${createdAt.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}-${slug}`.slice(0, 80);
+      const req = { id, from: o.from, mode: o.mode ?? 'msg', kind: o.kind ?? 'generic', title: o.title.slice(0, 200), detail: o.detail.slice(0, 4000), links: o.links ?? [], createdAt };
+      await fs.mkdir(p.pending, { recursive: true, mode: 0o700 });
+      const file = path.join(p.pending, `${id}.json`);
+      try { await fs.access(file); throw new ApprovalError(409, '같은 요청이 방금 올라갔습니다'); } catch (e) { if (e instanceof ApprovalError) throw e; }
+      const tmp = path.join(p.pending, `.${id}.tmp`);
+      await fs.writeFile(tmp, JSON.stringify(req, null, 2) + '\n', { mode: 0o600 });
+      await fs.rename(tmp, file);
+      await log({ ts: createdAt, id, action: 'requested', kind: req.kind, mode: req.mode, from: req.from, title: req.title });
+      return id;
+    },
     /** Approve or reject one pending request. 404 gone, 403 locked, 409 decided meanwhile. */
     async decide(id: string, status: 'approved' | 'rejected', note: string, by: string): Promise<ApprovalItem> {
       if (!ID_RE.test(id)) throw new ApprovalError(400, '잘못된 요청 id');

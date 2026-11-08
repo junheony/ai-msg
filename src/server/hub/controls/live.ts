@@ -9,6 +9,7 @@ import { liveFactoryRunner } from './factory';
 import type { SeatUsage } from './engines';
 import { createControls } from './http';
 import { createBotTasks, createJobs } from './jobs';
+import { createLoopLive } from './loop-live';
 
 export function seatsOf(snap: UsageSnapshot | null): SeatUsage[] {
   if (!snap) return [];
@@ -17,10 +18,13 @@ export function seatsOf(snap: UsageSnapshot | null): SeatUsage[] {
 
 export function createHubControlsLive(o: { home: string; token: string; usage: () => UsageSnapshot | null }) {
   const root = path.join(o.home, '.msg');
+  const approvals = createApprovals({ root });
+  const jobs = createJobs({ home: o.home, secrets: [o.token] });
   return createControls({
     root, home: o.home, token: o.token, modes: HUB_MODE_IDS,
-    approvals: createApprovals({ root }),
-    jobs: createJobs({ home: o.home, secrets: [o.token] }),
+    approvals, jobs,
+    // the hub only flips the switch, writes KILL and shows the state; the ticks come from the systemd timer
+    loop: createLoopLive({ home: o.home, root, jobs, approvals }),
     tasks: createBotTasks({ root }),
     seats: () => { try { return seatsOf(o.usage()); } catch { return []; } },
     crosspost: {
