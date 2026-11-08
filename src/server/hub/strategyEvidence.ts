@@ -3,15 +3,18 @@
  *
  * A raw entry zone becomes a *recommendation* only when it points (by `evidence_id`, with a matching `strategy_id` and
  * `config_hash`) at a record in the read-only evidence registry `<configDir>/strategy-evidence.json` and that record
- * carries every required field, unexpired. Anything else is denied with a reason code. There is no allowlist, no
- * threshold of our own, and the feed's own PASS/grade/verified/accounting flags are never read: the zone row can only
+ * carries every required field, unexpired, *and* the record's own `decision` is `accepted` under an `acceptancePolicy` the
+ * record declares, every criterion of which this validator re-evaluates against the record's `results.metrics` (v2).
+ * Complete metadata alone never passes: a losing or rejected strategy with every field filled in is still denied.
+ * Anything else is denied with a reason code. There is no allowlist, no threshold of our own (thresholds come only from
+ * the record's policy), and the feed's own PASS/grade/verified/accounting flags are never read: the zone row can only
  * *refer* to evidence, it can never *be* evidence.
  *
  * "Unavailable" (the registry is absent, unreadable or unparseable) and "rejected" (a record exists and fails) are
  * different reason codes so the page can say which one it is. Both yield zero recommendations.
  */
 import path from 'node:path';
-import type { EntryZone, ZoneDenyReason, ZoneEvidence, ZoneRecommendation } from '../../shared/hub-types';
+import type { EntryZone, ZoneCriterion, ZoneDenyReason, ZoneEvidence, ZoneRecommendation } from '../../shared/hub-types';
 import { isObj, num, objs, scrub, str, toIso, type HubDeps } from './shared';
 
 export const EVIDENCE_FILE = 'strategy-evidence.json';
@@ -46,6 +49,16 @@ export async function readEvidenceRegistry(deps: HubDeps): Promise<EvidenceRegis
 }
 
 const isoOf = (v: unknown): string | null => (typeof v === 'string' ? toIso(v) : null);
+/** `{from, to}` as ISO with from < to, or null. */
+function windowOf(v: unknown): { from: string; to: string } | null {
+  if (!isObj(v)) return null;
+  const from = isoOf(v.from), to = isoOf(v.to);
+  return from && to && Date.parse(from) < Date.parse(to) ? { from, to } : null;
+}
+const OPS = new Set(['>=', '>', '<=', '<']);
+const DECISIONS = new Set(['accepted', 'rejected', 'pending']);
+const holds = (value: number, op: ZoneCriterion['op'], threshold: number): boolean =>
+  op === '>=' ? value >= threshold : op === '>' ? value > threshold : op === '<=' ? value <= threshold : value < threshold;
 const nonEmpty = (v: unknown): boolean => (isObj(v) ? Object.keys(v).length > 0 : typeof v === 'string' ? v.trim().length > 0 : Array.isArray(v) ? v.length > 0 : false);
 
 /**
@@ -67,6 +80,11 @@ export function validateEvidence(r: Record<string, unknown>, nowMs: number): { o
   const from = isoOf(win?.from), to = isoOf(win?.to);
   if (!ev || ev.kind !== 'out_of_sample' || !from || !to || Date.parse(from) >= Date.parse(to)) return { ok: false, reason: 'missing-eval-window' };
   if (ev.independent !== true || ev.reusedHistoricalOos !== false) return { ok: false, reason: 'eval-not-independent' };
+  // the fit window must be declared and must not share a moment with the OOS window (touching ends are allowed)
+  const train = windowOf(r.trainWindow);
+  if (!train) return { ok: false, reason: 'missing-train-window' };
+  if (Date.parse(train.from) < Date.parse(to) && Date.parse(from) < Date.parse(train.to)) return { ok: false, reason: 'eval-overlaps-train' };
+  // a positive integer is required, but sampleSize is only one metric: on its own it never makes a recommendation
   const sampleSize = num(r.sampleSize);
   if (sampleSize === null || !Number.isInteger(sampleSize) || sampleSize <= 0) return { ok: false, reason: 'missing-sample-size' };
   const res = isObj(r.result) ? r.result : null;
@@ -76,10 +94,42 @@ export function validateEvidence(r: Record<string, unknown>, nowMs: number): { o
   if (r.accountingValid !== true) return { ok: false, reason: 'accounting-invalid' };
   const prov = isObj(r.provenance) ? r.provenance : null;
   const source = str(prov?.source, 80), provPath = str(prov?.path, 240);
-  if (!source || !provPath) return { ok: false, reason: 'missing-provenance' };
+  if (!source || !provPath) return { ok: false, reason: 'missing-provenance' }; // informational only: the path is shown, never opened
+  // the record's own decision: only an explicit, attributed, dated 'accepted' passes; rejected/pending/absent/malformed all deny
+  const dec = isObj(r.decision) ? r.decision : null;
+  const decidedBy = str(dec?.decidedBy, 80), decidedAt = isoOf(dec?.decidedAt), decPolicyId = str(dec?.policyId, 80);
+  if (!dec || !DECISIONS.has(dec.status as string) || dec.status !== 'accepted' || !decidedBy || !decidedAt || !decPolicyId) return { ok: false, reason: 'decision-not-accepted' };
+  // the policy the record declares (id, version, ≥1 well-formed criterion) and the results measured on the very same OOS window
+  const pol = isObj(r.acceptancePolicy) ? r.acceptancePolicy : null;
+  const policyId = str(pol?.id, 80), policyVersion = str(pol?.version, 40);
+  const rawCriteria = pol && Array.isArray(pol.criteria) ? pol.criteria : null;
+  const results = isObj(r.results) ? r.results : null;
+  const metrics = results && isObj(results.metrics) ? results.metrics : null;
+  const resWin = windowOf(results?.window);
+  if (!policyId || !policyVersion || !rawCriteria || rawCriteria.length === 0 || !metrics || !resWin) return { ok: false, reason: 'policy-or-results-missing' };
+  if (resWin.from !== from || resWin.to !== to) return { ok: false, reason: 'policy-or-results-missing' }; // measured on another window: not these results
+  if (decPolicyId !== policyId) return { ok: false, reason: 'decision-not-accepted' }; // accepted under some other policy
+  const criteria: ZoneCriterion[] = [];
+  for (const c of rawCriteria) {
+    if (!isObj(c)) return { ok: false, reason: 'policy-or-results-missing' };
+    const metric = str(c.metric, 60), threshold = num(c.threshold);
+    if (!metric || threshold === null || !OPS.has(c.op as string)) return { ok: false, reason: 'policy-or-results-missing' };
+    // sampleSize is the record's declared count; a results copy, if present, must agree
+    const measured = num(metrics[metric]);
+    if (metric === 'sampleSize' && measured !== null && measured !== sampleSize) return { ok: false, reason: 'policy-or-results-missing' };
+    const value = metric === 'sampleSize' ? sampleSize : measured;
+    if (value === null) return { ok: false, reason: 'policy-or-results-missing' };
+    criteria.push({ metric: scrub(metric, 60), op: c.op as ZoneCriterion['op'], threshold, value });
+  }
+  // every criterion must hold; an 'accepted' decision over a failing policy is a conflict and still denies
+  if (criteria.some((c) => !holds(c.value, c.op, c.threshold))) return { ok: false, reason: 'policy-failed' };
   return {
     ok: true,
-    evidence: { strategyId: scrub(strategyId, 80), version: scrub(version, 40), configHash: scrub(configHash, 128), sampleSize, evalWindow: { from, to }, resultAt, validUntil, source: scrub(source, 80), provenance: scrub(provPath, 240) },
+    evidence: {
+      strategyId: scrub(strategyId, 80), version: scrub(version, 40), configHash: scrub(configHash, 128), sampleSize, evalWindow: { from, to }, trainWindow: train,
+      resultAt, validUntil, source: scrub(source, 80), provenance: scrub(provPath, 240),
+      decision: { decidedBy: scrub(decidedBy, 80), decidedAt, policyId: scrub(policyId, 80) }, policy: { id: scrub(policyId, 80), version: scrub(policyVersion, 40), criteria },
+    },
   };
 }
 

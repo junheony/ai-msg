@@ -440,9 +440,17 @@ export type ZoneDenyReason =
   | 'evidence-unavailable' | 'evidence-read-error' | 'evidence-unparseable'
   | 'no-evidence-ref' | 'evidence-not-found' | 'evidence-conflict' | 'zone-ref-incomplete'
   | 'missing-strategy-id' | 'missing-version' | 'missing-config-hash' | 'missing-universe' | 'missing-cost-model' | 'missing-eval-window' | 'eval-not-independent'
-  | 'missing-sample-size' | 'missing-result-date' | 'expired' | 'accounting-invalid' | 'missing-provenance';
+  | 'missing-sample-size' | 'missing-result-date' | 'expired' | 'accounting-invalid' | 'missing-provenance'
+  | 'missing-train-window' | 'eval-overlaps-train' | 'decision-not-accepted' | 'policy-or-results-missing' | 'policy-failed';
+/** One acceptance criterion the research record declared, with the value measured on the OOS window. MSG invents no threshold. */
+export interface ZoneCriterion { metric: string; op: '>=' | '>' | '<=' | '<'; threshold: number; value: number }
 /** The validated evidence a recommendation rests on, as read from the registry record (never from the zone row). */
-export interface ZoneEvidence { strategyId: string; version: string; configHash: string; sampleSize: number; evalWindow: { from: string; to: string }; resultAt: string; validUntil: string; source: string; provenance: string }
+export interface ZoneEvidence {
+  strategyId: string; version: string; configHash: string; sampleSize: number; evalWindow: { from: string; to: string }; trainWindow: { from: string; to: string };
+  resultAt: string; validUntil: string; source: string; provenance: string;
+  /** The record's own accepted decision and the policy it satisfied (every criterion evaluated here against `results.metrics`). */
+  decision: { decidedBy: string; decidedAt: string; policyId: string }; policy: { id: string; version: string; criteria: ZoneCriterion[] };
+}
 export interface ZoneRecommendation { zone: EntryZone; evidence: ZoneEvidence }
 export interface EntryZones {
   via: 'state' | 'mirror' | 'none';

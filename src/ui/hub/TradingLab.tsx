@@ -60,8 +60,10 @@ const Badge = ({ kind, children, title }: { kind: 'paper' | 'cand' | 'legacy' | 
 const CANDIDATE = '후보 · 섀도우';
 /** Every feed row, whatever its own flags say. */
 export const RAW_WORD = '원시 탐지 · 미검증';
-/** A zone the evidence registry covers (strategyEvidence.ts). Not 검증됨: the record was checked, the trade was not. */
-export const REC_WORD = '추천 · 근거 기록 충족';
+/** A zone the evidence registry covers (strategyEvidence.ts): the research record's own decision and policy held. Never 검증 완료, never 투자. */
+export const REC_WORD = '근거 기록 · 판정 기준 충족 (연구 기록)';
+/** Heading over a raw card's prices: numbers a research feed emitted, not a recommendation. */
+export const RAW_NUMS = '연구 탐지 수치 · 추천 아님';
 export const NO_REC = '검증 근거를 충족한 전략 없음 · 추천 없음';
 
 const Head = ({ title, say, aside, testid }: { title: string; say: React.ReactNode; aside?: React.ReactNode; testid: string }) => (
@@ -267,6 +269,8 @@ function ZoneCard({ z, now, rec }: { z: EntryZone; now: number; rec?: ZoneRecomm
   const body = (
     <div className="tl-zone-body">
       <Ruler z={z} />
+      <div className="tl-zone-nums">
+        {!rec && <p className="tl-zone-nums-h" data-testid={`tl-zone-nums-${z.id}`}>{RAW_NUMS}</p>}
       <dl className="tl-zone-px">
         {rows.map((r) => (
           <div key={r.k} className={r.c}>
@@ -275,6 +279,7 @@ function ZoneCard({ z, now, rec }: { z: EntryZone; now: number; rec?: ZoneRecomm
           </div>
         ))}
       </dl>
+      </div>
     </div>
   );
   const until = <p className={`tl-zone-until${urgent ? ' urgent' : ''}`}>{left ?? '만료'} <span>· {kstShort(z.validUntil)} 까지</span></p>;
@@ -283,7 +288,7 @@ function ZoneCard({ z, now, rec }: { z: EntryZone; now: number; rec?: ZoneRecomm
       {z.invalid && <p className="tl-zone-inv">무효 조건 · {z.invalid}</p>}
       {z.rationale && <p className="tl-zone-why">{z.rationale}</p>}
       <p className="tl-zone-src">{z.sourceLabel}{z.at ? ` · ${relTime(z.at, now)}` : ''}</p>
-      {rec && <p className="tl-zone-ev" data-testid={`tl-zone-ev-${z.id}`}>근거 · {rec.strategyId} {rec.version} · 표본 {rec.sampleSize} · 독립 OOS {kstShort(rec.evalWindow.from)} – {kstShort(rec.evalWindow.to)} · 결과 {kstShort(rec.resultAt)} · 만료 전 {leftText(rec.validUntil, now) ?? '만료'} · {rec.source}</p>}
+      {rec && <p className="tl-zone-ev" data-testid={`tl-zone-ev-${z.id}`}>근거 · {rec.strategyId} {rec.version} · 표본 {rec.sampleSize} · 독립 OOS {kstShort(rec.evalWindow.from)} – {kstShort(rec.evalWindow.to)} · 결과 {kstShort(rec.resultAt)} · 만료 전 {leftText(rec.validUntil, now) ?? '만료'} · 판정 {rec.policy.id} {rec.policy.version} · 기준 {rec.policy.criteria.length}개 충족 · 판정자 {rec.decision.decidedBy} · {rec.source}</p>}
     </>
   );
   const top = (
@@ -327,6 +332,8 @@ export const DENY_KO: Record<ZoneDenyReason, string> = {
   'missing-strategy-id': '전략 ID 없음', 'missing-version': '버전 없음', 'missing-config-hash': '설정 해시 없음', 'missing-universe': '유니버스 없음', 'missing-cost-model': '비용 모델 없음',
   'missing-eval-window': 'OOS 평가 구간 없음', 'eval-not-independent': 'OOS 독립성 미확인', 'missing-sample-size': '표본 수 없음', 'missing-result-date': '결과 일자 없음',
   'expired': '근거 만료', 'accounting-invalid': '회계 검증 미통과', 'missing-provenance': '출처 경로 없음',
+  'missing-train-window': '학습 구간 없음', 'eval-overlaps-train': '평가 구간이 학습 구간과 겹침', 'decision-not-accepted': '연구 판정 미승인',
+  'policy-or-results-missing': '판정 기준/검증 결과 미제공', 'policy-failed': '판정 기준 미충족',
 };
 export const EVIDENCE_KO = { absent: '근거 파일 없음 (미제공)', error: '근거 파일 읽기 실패', ok: '' } as const;
 

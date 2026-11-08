@@ -7,7 +7,7 @@ import { buildLedger, buildPaper, parseEquity } from '../../server/hub/cblabx';
 import { FAMILIES, buildZones, gateSteps, joinBooks } from '../../server/hub/labDesk';
 import { EXAMPLE_EVIDENCE_ID, EXAMPLE_REGISTRY, exampleZoneRow } from '../../server/hub/__fixtures__/strategy-evidence';
 import { buildRoom } from '../../server/hub/tradingRoom';
-import { NO_REC, RAW_WORD, REC_WORD, TradingLab, bookKind, kstShort, leftText, price } from './TradingLab';
+import { DENY_KO, NO_REC, RAW_NUMS, RAW_WORD, REC_WORD, TradingLab, bookKind, kstShort, leftText, price } from './TradingLab';
 
 const H = 3_600_000;
 const kst = (ms: number): string => new Date(ms + 9 * H).toISOString().slice(0, 19).replace('T', ' ') + ' KST';
@@ -103,6 +103,7 @@ describe('TradingLab', () => {
     const c = screen.getByTestId('tl-zone-z0');
     expect(c.textContent).toContain(RAW_WORD); expect(c.textContent).not.toContain('후보 · 섀도우'); expect(c.textContent).toContain('5시간 남음 · 10-31 20:16 까지'); expect(c.textContent).toContain('H1 섀도우');
     expect([...c.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['목표 2', '목표 1', '진입', '손절']);
+    expect(screen.getByTestId('tl-zone-nums-z0').textContent).toBe(RAW_NUMS);
     const rest = screen.getByTestId('tl-zones-rest');
     expect(rest.textContent).toContain('나머지 3곳'); expect(within(rest).getAllByRole('listitem')).toHaveLength(3);
   });
@@ -115,6 +116,10 @@ describe('TradingLab', () => {
     const rec = screen.getByTestId('tl-zones-rec');
     expect(rec.querySelectorAll('li.tl-zone')).toHaveLength(1);
     expect(rec.textContent).toContain(REC_WORD); expect(rec.textContent).toContain('EXAMPLE'); expect(within(rec).getByTestId(`tl-zone-ev-${EXAMPLE_EVIDENCE_ID}`).textContent).toContain('표본 240');
+    expect(within(rec).getByTestId(`tl-zone-ev-${EXAMPLE_EVIDENCE_ID}`).textContent).toContain('기준 4개 충족');
+    expect(rec.querySelector('.tl-zone-nums-h')).toBeNull();
+    expect(REC_WORD).toBe('근거 기록 · 판정 기준 충족 (연구 기록)'); expect(DENY_KO['policy-or-results-missing']).toBe('판정 기준/검증 결과 미제공');
+    for (const w of ['검증 완료', '투자']) expect(container.textContent).not.toContain(w);
     const fold = screen.getByTestId('tl-zones-raw');
     expect(fold.querySelector('summary')!.textContent).toContain(`${RAW_WORD} (2)`); expect(fold.querySelectorAll('li.tl-zone')).toHaveLength(2);
     expect(container.textContent).not.toContain('검증됨');

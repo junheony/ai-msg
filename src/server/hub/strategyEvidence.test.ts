@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EXAMPLE_CONFIG_HASH, EXAMPLE_EVIDENCE_ID, exampleFile, exampleRecord, exampleZoneRow } from './__fixtures__/strategy-evidence';
+import { EXAMPLE_CONFIG_HASH, EXAMPLE_CRITERIA, EXAMPLE_EVIDENCE_ID, EXAMPLE_METRICS, EXAMPLE_POLICY_ID, exampleFile, exampleRecord, exampleZoneRow } from './__fixtures__/strategy-evidence';
 import { ZONES_FILE, buildZones, parseZone, readZones } from './labDesk';
 import type { HubDeps } from './shared';
 import { EVIDENCE_FILE, judgeZone, readEvidenceRegistry, splitZones, validateEvidence } from './strategyEvidence';
@@ -46,7 +46,52 @@ describe('validateEvidence', () => {
   it('accepts the fully valid example record and reports what it rests on', () => {
     const v = validateEvidence(ok, NOW);
     expect(v.ok).toBe(true);
-    if (v.ok) expect(v.evidence).toMatchObject({ strategyId: 'EXAMPLE_sr_retest_v5', configHash: EXAMPLE_CONFIG_HASH, sampleSize: 240, source: 'EXAMPLE ledger' });
+    if (v.ok) expect(v.evidence).toMatchObject({ strategyId: 'EXAMPLE_sr_retest_v5', configHash: EXAMPLE_CONFIG_HASH, sampleSize: 240, source: 'EXAMPLE ledger', decision: { decidedBy: 'EXAMPLE research desk', policyId: EXAMPLE_POLICY_ID }, policy: { id: EXAMPLE_POLICY_ID, version: '1-example' } });
+    if (v.ok) expect(v.evidence.policy.criteria.map((c) => [c.metric, c.op, c.threshold, c.value])).toEqual(EXAMPLE_CRITERIA.map((c) => [c.metric, c.op, c.threshold, EXAMPLE_METRICS[c.metric as keyof typeof EXAMPLE_METRICS]]));
+  });
+  const pol = ok.acceptancePolicy as { id: string; version: string; criteria: unknown[] };
+  const res = ok.results as { window: { from: string; to: string }; metrics: Record<string, number> };
+  const dec = ok.decision as Record<string, unknown>;
+  const evWin = (ok.evaluation as { window: { from: string; to: string } }).window;
+  it.each<[string, Record<string, unknown>, string]>([
+    // decision: the record's own verdict must be an attributed, dated 'accepted' under the declared policy
+    ['a fully populated record whose decision is rejected', { decision: { ...dec, status: 'rejected' } }, 'decision-not-accepted'],
+    ['a decision still pending', { decision: { ...dec, status: 'pending' } }, 'decision-not-accepted'],
+    ['no decision at all (complete metadata only)', { decision: undefined }, 'decision-not-accepted'],
+    ['a decision with an unknown status word', { decision: { ...dec, status: 'PASS' } }, 'decision-not-accepted'],
+    ['an accepted decision nobody signed', { decision: { ...dec, decidedBy: '' } }, 'decision-not-accepted'],
+    ['an accepted decision under a different policy id', { decision: { ...dec, policyId: 'other' } }, 'decision-not-accepted'],
+    // policy / results: declared by the record, evaluated here; missing pieces are 판정 기준/검증 결과 미제공
+    ['no acceptance policy', { acceptancePolicy: undefined }, 'policy-or-results-missing'],
+    ['a policy with empty criteria', { acceptancePolicy: { ...pol, criteria: [] } }, 'policy-or-results-missing'],
+    ['a criterion with an unknown operator', { acceptancePolicy: { ...pol, criteria: [{ metric: 'netReturnPct', op: '==', threshold: 0 }] } }, 'policy-or-results-missing'],
+    ['no results', { results: undefined }, 'policy-or-results-missing'],
+    ['results without the metric a criterion names', { results: { ...res, metrics: { sampleSize: 240 } } }, 'policy-or-results-missing'],
+    ['results measured on another window than the OOS evaluation', { results: { ...res, window: { from: new Date(NOW - 90 * 24 * H).toISOString(), to: evWin.to } } }, 'policy-or-results-missing'],
+    ['a results sampleSize that disagrees with the record sampleSize', { results: { ...res, metrics: { ...res.metrics, sampleSize: 999 } } }, 'policy-or-results-missing'],
+    // policy evaluation: an accepted decision over failing numbers is a conflict and denies
+    ['accepted but the metrics fail the policy (profit factor under its bar)', { results: { ...res, metrics: { ...res.metrics, profitFactor: 1.1 } } }, 'policy-failed'],
+    ['a negative net return against a > 0 criterion', { results: { ...res, metrics: { ...res.metrics, netReturnPct: -3.2 } } }, 'policy-failed'],
+    ['a drawdown over its <= bar', { results: { ...res, metrics: { ...res.metrics, maxDrawdownPct: 22 } } }, 'policy-failed'],
+    ['a small sample with complete metadata when the policy asks for more', { sampleSize: 30, results: { ...res, metrics: { ...res.metrics, sampleSize: 30 } } }, 'policy-failed'],
+    ['a threshold met exactly under a strict > operator', { acceptancePolicy: { ...pol, criteria: [{ metric: 'profitFactor', op: '>', threshold: 1.45 }] } }, 'policy-failed'],
+    // windows: the fit window must exist and must not touch the OOS window's interior
+    ['no train window', { trainWindow: undefined }, 'missing-train-window'],
+    ['a train window with from ≥ to', { trainWindow: { from: evWin.from, to: evWin.from } }, 'missing-train-window'],
+    ['a train window overlapping the OOS window', { trainWindow: { from: new Date(NOW - 240 * 24 * H).toISOString(), to: new Date(NOW - 30 * 24 * H).toISOString() } }, 'eval-overlaps-train'],
+    ['a train window inside the OOS window', { trainWindow: { from: new Date(NOW - 50 * 24 * H).toISOString(), to: new Date(NOW - 40 * 24 * H).toISOString() } }, 'eval-overlaps-train'],
+    ['a train window that is the OOS window', { trainWindow: { ...evWin } }, 'eval-overlaps-train'],
+  ])('v2 denies %s', (_n, over, reason) => {
+    expect(validateEvidence(exampleRecord(NOW, over), NOW)).toEqual({ ok: false, reason });
+  });
+  it('v2: a train window ending exactly where the OOS window begins is allowed; a ≥ threshold met exactly holds', () => {
+    expect(validateEvidence(exampleRecord(NOW, { trainWindow: { from: new Date(NOW - 100 * 24 * H).toISOString(), to: evWin.from } }), NOW).ok).toBe(true);
+    expect(validateEvidence(exampleRecord(NOW, { acceptancePolicy: { ...pol, criteria: [{ metric: 'profitFactor', op: '>=', threshold: 1.45 }] } }), NOW).ok).toBe(true);
+  });
+  it('v2: sampleSize alone never passes: a huge sample with no policy, no results or a rejected decision is still denied', () => {
+    expect(validateEvidence(exampleRecord(NOW, { sampleSize: 100_000, acceptancePolicy: undefined }), NOW)).toEqual({ ok: false, reason: 'policy-or-results-missing' });
+    expect(validateEvidence(exampleRecord(NOW, { sampleSize: 100_000, results: undefined }), NOW)).toEqual({ ok: false, reason: 'policy-or-results-missing' });
+    expect(validateEvidence(exampleRecord(NOW, { sampleSize: 100_000, decision: { ...dec, status: 'rejected' } }), NOW)).toEqual({ ok: false, reason: 'decision-not-accepted' });
   });
   it.each<[string, Record<string, unknown>, string]>([
     ['missing strategyId', { strategyId: undefined }, 'missing-strategy-id'],
@@ -100,6 +145,9 @@ describe('judgeZone / splitZones', () => {
     expect(await j({ result: { at: new Date(NOW - 48 * H).toISOString(), validUntil: new Date(NOW - 1).toISOString() } })).toEqual({ ok: false, reason: 'expired' });
     expect(await j({ accountingValid: false })).toEqual({ ok: false, reason: 'accounting-invalid' });
     expect(await j({ accountingValid: undefined })).toEqual({ ok: false, reason: 'accounting-invalid' });
+    expect(await j({ decision: { ...(exampleRecord(NOW).decision as object), status: 'rejected' } })).toEqual({ ok: false, reason: 'decision-not-accepted' });
+    expect(await j({ acceptancePolicy: undefined })).toEqual({ ok: false, reason: 'policy-or-results-missing' });
+    expect(await j({ results: { ...(exampleRecord(NOW).results as object), metrics: { ...EXAMPLE_METRICS, netReturnPct: -1 } } })).toEqual({ ok: false, reason: 'policy-failed' });
   });
   it('the synthetic fully valid example (예시) is recommended, carrying the evidence it rests on', async () => {
     const reg = await readEvidenceRegistry(deps({ [EV]: exampleFile(NOW) }));

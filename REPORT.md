@@ -1988,3 +1988,50 @@ STATUS: DONE
 - `patches-v2/`: `git format-patch 7bc419e..HEAD`.
 
 STATUS: DONE
+
+# 좋은자리 후보 fail-closed (feat/rec-failclosed)
+
+## v2
+
+v1(커밋 2c8f3db)의 `validateEvidence`는 메타데이터 필드가 모두 있으면 기록을 통과시켰습니다. 그래서 지는/실패한 전략도 필드만 완전하면 추천될 수 있었습니다. v2는 기록 자체의 **판정**과 **판정 기준·측정값**을 요구하고, 기준을 MSG가 다시 평가합니다. MSG가 정하는 임계값은 없습니다. 머지·푸시·배포·재시작 없음, 리서치 없음, 운영 근거 파일 없음, UI 재설계 없음.
+
+### 추가된 술어 (순서대로, 첫 실패가 사유) — `src/server/hub/strategyEvidence.ts`
+
+기존 v1 술어(strategyId · version · 정확한 configHash · universe · costModel · OOS 평가 구간 · 독립성 · sampleSize 양의 정수 · result.at/validUntil · 만료 · accountingValid===true · provenance)는 그대로이고, 다음이 끼어들거나 뒤에 붙습니다.
+
+1. **`trainWindow` 필수** (독립성 검사 직후): `isObj(trainWindow) && toIso(from) && toIso(to) && from < to`, 아니면 `missing-train-window`.
+2. **구간 분리**: `train.from < eval.to && eval.from < train.to` 이면 `eval-overlaps-train`. 끝점이 맞닿는 경우(`train.to === eval.from`)는 허용.
+3. **`sampleSize`만으로는 통과 불가**: 양의 정수 검사는 그대로지만, 아래 4~6이 필수라 표본 수 하나로 추천되는 경로가 없습니다. 테스트: sampleSize 100,000이어도 정책 없음/결과 없음/판정 rejected 각각 거부.
+4. **`decision` 필수** (provenance 직후): `status ∈ {accepted, rejected, pending}` 이고 **정확히 `accepted`**, `decidedBy`(문자열) · `decidedAt`(ISO) · `policyId`(문자열) 모두 있음. 하나라도 아니면 `decision-not-accepted`. 또한 `decision.policyId !== acceptancePolicy.id` 이면 `decision-not-accepted` (다른 정책 아래의 승인).
+5. **`acceptancePolicy` + `results` 필수**: `policy.id`, `policy.version`, `policy.criteria`(비어 있지 않은 배열, 각 원소 `{metric: string, op ∈ {'>=','>','<=','<'}, threshold: 유한수}`), `results.metrics`(객체), `results.window`(ISO from<to) 이고 `results.window.from/to === evaluation.window.from/to`. 기준이 가리키는 metric 값이 `results.metrics`에 유한수로 없으면 역시 실패. `results.metrics.sampleSize`가 있는데 기록의 `sampleSize`와 다르면 실패. 전부 `policy-or-results-missing` (UI: **판정 기준/검증 결과 미제공**).
+6. **기준 평가**: 모든 기준에 대해 `holds(value, op, threshold)` (`>=`: value ≥ t · `>`: value > t · `<=`: value ≤ t · `<`: value < t). `sampleSize` 기준의 value는 기록의 `sampleSize`, 나머지는 `results.metrics[metric]`. 하나라도 거짓이면 `policy-failed`. `decision`이 `accepted`인데 기준이 실패하는 충돌도 `policy-failed`.
+7. **provenance.path는 표시용**: 존재만 확인하고 열거나 검사하지 않음 (v1과 같음, 문서에 명시).
+
+통과 시 `ZoneEvidence`에 `trainWindow`, `decision{decidedBy, decidedAt, policyId}`, `policy{id, version, criteria[{metric, op, threshold, value}]}`가 추가됩니다 (`src/shared/hub-types.ts`, `ZoneCriterion`).
+
+### UI (`src/ui/hub/TradingLab.tsx`)
+
+- 추천 배지 `REC_WORD` = `근거 기록 · 판정 기준 충족 (연구 기록)`. 테스트가 `검증 완료`·`투자`가 화면에 없음을 확인.
+- 원시 카드의 가격 묶음 위에 제목 `연구 탐지 수치 · 추천 아님` (`RAW_NUMS`, `data-testid=tl-zone-nums-<id>`); 추천 카드에는 없음. `<dl>` 바깥의 `<div class="tl-zone-nums">`에 넣어 마크업 유효.
+- 추천 카드 근거 줄에 `판정 <policy id> <version> · 기준 N개 충족 · 판정자 <decidedBy>` 추가.
+- `DENY_KO` 추가: 학습 구간 없음 · 평가 구간이 학습 구간과 겹침 · 연구 판정 미승인 · 판정 기준/검증 결과 미제공 · 판정 기준 미충족.
+
+### 픽스처 (`src/server/hub/__fixtures__/strategy-evidence.ts`, 합성·EXAMPLE 표기)
+
+`trainWindow`(OOS 시작 180일 전~OOS 시작), `acceptancePolicy` `EXAMPLE_policy_test 1-example`에 기준 4개(`sampleSize >= 100`, `netReturnPct > 0`, `profitFactor >= 1.2`, `maxDrawdownPct <= 15` — 테스트용으로 지어낸 값), `results`(OOS 구간과 같은 window, 측정값 240 / 7.5 / 1.45 / 8.2), `decision accepted` by `EXAMPLE research desk`.
+
+### 테스트 (`strategyEvidence.test.ts` v2 추가분)
+
+요청한 8건 모두 포함: 완전한 기록 + decision rejected → `decision-not-accepted` · accepted인데 metric이 정책 실패(profitFactor 1.1) → `policy-failed` · 음수 수익률(netReturnPct −3.2) → `policy-failed` · 정책 없음 → `policy-or-results-missing` · 학습/평가 겹침 → `eval-overlaps-train` · 학습 구간 없음 → `missing-train-window` · 표본 30 + 완전한 메타데이터, 정책은 ≥100 → `policy-failed` · 유효한 예시 → 추천(기준 4개 value까지 확인). 그 외: pending, 서명 없는 승인, 다른 policyId, 빈 criteria, 모르는 op, 결과 없음, metric 빠짐, 다른 구간의 결과, sampleSize 불일치, 드로다운 초과, `>`에서 같은 값, 학습 구간 from≥to, 학습 구간이 OOS 안/같음, 끝점 맞닿음 허용, `>=`에서 같은 값 통과, 표본 수만으로 불가 3건. `judgeZone` 경유 3건, UI 테스트에 배지 문구·원시 수치 제목·금지어 확인.
+
+### 검증
+
+- 대상 테스트 4파일(`strategyEvidence`, `labDesk`, `TradingLab`, `TradingSummary`) 86건 통과.
+- `tsc --noEmit` 통과. `npm run build`(vite + check-bundle) 통과. `npm run build:server` 통과. 각 1회.
+- 전체 스위트는 돌리지 않았습니다(15분 시간 한도). 손댄 파일을 가져다 쓰는 테스트 4파일만 돌렸습니다.
+
+### 산출물
+
+새 커밋 1개(amend 없음), 같은 워크트리 `feat/rec-failclosed`. 푸시·머지·배포·재시작 없음.
+
+STATUS2: DONE
