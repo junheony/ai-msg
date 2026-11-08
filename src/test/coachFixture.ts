@@ -73,16 +73,42 @@ export const GECKO_ROWS: Record<string, Record<string, unknown>> = {
   ripple: { id: 'ripple', symbol: 'xrp', name: 'XRP', current_price: 1.28, market_cap: 77_000_000_000, fully_diluted_valuation: 128_000_000_000, circulating_supply: 60_100_000_000, total_supply: 99_980_000_000, max_supply: 100_000_000_000, last_updated: '2026-11-08T02:58:11.000Z' },
 };
 
-export interface GeckoCall { url: URL; timeoutMs: number }
-/** Transport answering from GECKO_ROWS for the ids asked (unknown ids simply absent), recording each call; `status` overrides. */
-export function fakeGecko(o: { status?: number; body?: unknown; omit?: string[] } = {}): { http: CoinMetaHttp; calls: GeckoCall[] } {
+/** Extra `/coins/markets` rows for tickers NOT in the hand-checked table (예시 numbers; the koma / swarms prices mirror the 2026-11-08 live check). */
+export const GECKO_DYNAMIC_ROWS: Record<string, Record<string, unknown>> = {
+  'koma-inu': { id: 'koma-inu', symbol: 'koma', name: 'Koma Inu', current_price: 0.015987, market_cap: 9_687_304, fully_diluted_valuation: 9_687_304, circulating_supply: 605_954_336, total_supply: 605_954_336, max_supply: 1_000_000_000, last_updated: '2026-11-08T02:58:11.000Z' },
+  swarms: { id: 'swarms', symbol: 'swarms', name: 'Swarms', current_price: 0.0066958, market_cap: 6_695_673, fully_diluted_valuation: 6_695_673, circulating_supply: 999_984_830, total_supply: 999_984_830, max_supply: 1_000_000_000, last_updated: '2026-11-08T02:58:11.000Z' },
+  // a ticker-unique coin whose price is nowhere near the Binance mark (a different asset with the same ticker)
+  'zork-protocol': { id: 'zork-protocol', symbol: 'zork', name: 'Zork Protocol', current_price: 12.5, market_cap: 1_000_000, fully_diluted_valuation: 2_000_000, circulating_supply: 80_000, total_supply: 160_000, max_supply: null, last_updated: '2026-11-08T02:58:11.000Z' },
+};
+/** `/coins/list?include_platform=true`-shaped rows (예시): the table coins, the two live-checked tickers, an ambiguous ticker and a price-mismatch ticker. */
+export const GECKO_LIST: Record<string, unknown>[] = [
+  { id: 'bitcoin', symbol: 'btc', name: 'Bitcoin', platforms: {} },
+  { id: 'solana', symbol: 'sol', name: 'Solana', platforms: {} },
+  { id: 'pepe', symbol: 'pepe', name: 'Pepe', platforms: { ethereum: '0x6982508145454ce325ddbe47a25d4ec3d2311933' } },
+  { id: 'ripple', symbol: 'xrp', name: 'XRP', platforms: {} },
+  { id: 'koma-inu', symbol: 'koma', name: 'Koma Inu', platforms: { 'binance-smart-chain': '0xd5eaaac47bd1993d661bc087e15dfb079a7f3c19' } },
+  { id: 'swarms', symbol: 'swarms', name: 'Swarms', platforms: { solana: '74SBV4zDXxTRgv1pEMoECskKBkZHc2yGPnc7GYVepump' } },
+  { id: 'neiro-3', symbol: 'neiro', name: 'Neiro (first)', platforms: { ethereum: '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' } },
+  { id: 'neiro-eth', symbol: 'neiro', name: 'Neiro (other)', platforms: { ethereum: '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' } },
+  { id: 'zork-protocol', symbol: 'zork', name: 'Zork Protocol', platforms: { base: '0xcccccccccccccccccccccccccccccccccccccccc' } },
+  { id: 'everlyn', symbol: 'lyn', name: 'Everlyn', platforms: { 'binance-smart-chain': '0x302dfaf2cdbe51a18d97186a7384e87cf599877d' } },
+  { id: 'lyn', symbol: 'lyn', name: 'LYN (pump)', platforms: { solana: 'LynPumpFunTokenAddressXXXXXXXXXXXXXXXXXXXXXX' } },
+];
+
+export interface GeckoCall { url: URL; timeoutMs: number; maxBytes: number | undefined }
+/**
+ * Transport answering `/coins/markets` from GECKO_ROWS + GECKO_DYNAMIC_ROWS for the ids asked (unknown ids simply absent)
+ * and `/coins/list` from GECKO_LIST, recording each call; `status` overrides every answer, `listStatus` only the list.
+ */
+export function fakeGecko(o: { status?: number; body?: unknown; omit?: string[]; listStatus?: number; list?: unknown } = {}): { http: CoinMetaHttp; calls: GeckoCall[] } {
   const calls: GeckoCall[] = [];
-  const http: CoinMetaHttp = async (url, timeoutMs) => {
+  const http: CoinMetaHttp = async (url, timeoutMs, maxBytes) => {
     const u = new URL(url);
-    calls.push({ url: u, timeoutMs });
+    calls.push({ url: u, timeoutMs, maxBytes });
     if (o.status !== undefined) { const r: CoinMetaResponse = { status: o.status, body: o.body ?? null }; return r; }
+    if (u.pathname === '/api/v3/coins/list') return { status: o.listStatus ?? 200, body: o.listStatus !== undefined && o.listStatus !== 200 ? null : (o.list ?? GECKO_LIST) };
     const ids = (u.searchParams.get('ids') ?? '').split(',').filter(Boolean);
-    const body = ids.filter((id) => !(o.omit ?? []).includes(id)).map((id) => GECKO_ROWS[id]).filter(Boolean);
+    const body = ids.filter((id) => !(o.omit ?? []).includes(id)).map((id) => GECKO_ROWS[id] ?? GECKO_DYNAMIC_ROWS[id]).filter(Boolean);
     return { status: 200, body };
   };
   return { http, calls };

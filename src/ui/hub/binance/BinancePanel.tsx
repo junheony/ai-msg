@@ -13,7 +13,7 @@
  * own quote label), is never converted 1:1, and is counted as excluded in the total's note. The spot total above
  * (서버 쪽 stableTotal) is a different, preexisting figure and is not touched by this.
  */
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 import type { BinanceAccountView, BinanceData, BinanceFill, BinanceOrder, BinancePosition } from '../../../shared/binance-types';
 import { fmtUsdtAmount, grossPositionNotionalUsdt, isUsdtQuoted, nativeAmountLabel, orderNotionalNative, orderNotionalUsdt, positionNotionalNative, positionNotionalUsdt, quoteAssetOf } from '../../../shared/binance-notional';
 import { fmtKstFull, relTime, untilTime } from '../time';
@@ -106,30 +106,35 @@ function Summary({ d }: { d: BinanceData }) {
 }
 
 /**
- * The positions table, plus — when the coach feed has a card for a symbol — one extra full-width row under it holding a
- * <details> disclosure (the only thing to click; it opens a read-only card). Without coach data the table is exactly as
- * before. `coach` is optional so the panel can be used without the feature.
+ * The positions table, plus — when the coach feed has a card for a symbol — one extra full-width row under it holding the
+ * 내 포지션 코칭 block. ONE click opens it: the position row itself or the coach row's single toggle (a button that only
+ * shows / hides what is already on the page; nothing here acts on the account). Without coach data the table is exactly
+ * as before. `coach` is optional so the panel can be used without the feature.
  */
 function Positions({ ps, coach }: { ps: BinancePosition[]; coach?: BinanceCoachFeed }) {
   const cv = coach?.view ?? null;
   const cards = new Map<string, CoachPosition>((cv?.positions ?? []).map((c) => [`${c.symbol}-${c.side}`, c]));
-  const coachNote = cv ? (cv.example ? '내 포지션 코칭 · 예시 데이터' : '내 포지션 코칭 · 각 줄 아래') : coach?.error ? '내 포지션 코칭 · 불러오지 못함' : coach?.loading ? '내 포지션 코칭 · 계산 중…' : '';
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const toggle = (k: string) => setOpen((o) => ({ ...o, [k]: !o[k] }));
+  const coachNote = cv ? (cv.example ? '내 포지션 코칭 · 예시 데이터' : '내 포지션 코칭 · 줄을 누르면 열림') : coach?.error ? '내 포지션 코칭 · 불러오지 못함' : coach?.loading ? '내 포지션 코칭 · 계산 중…' : '';
   return (
     <div className="bn-block" data-testid="bn-positions">
       <h4 className="bn-h">포지션 <span className="tr-dim">{ps.length ? `${ps.length}개 · 청산가 가까운 순` : ''}{coachNote ? ` · ${coachNote}` : ''}</span></h4>
       {coach?.error && ps.length > 0 && <p className="tr-rule" data-testid="bn-coach-error">내 포지션 코칭을 불러오지 못함 · {coach.error} · 표는 그대로</p>}
-      {/* what the per-row card is — and what it is not: the 연구소 tab '포지션 코치 (연구소)' is the lab server's own page */}
-      {cv && cards.size > 0 && ps.length > 0 && <p className="tr-rule bn-coach-note" data-testid="bn-coach-note"><b>내 포지션 코칭 (내 바이낸스 보유분)</b> · 내 계정의 열린 포지션마다 한 줄 요약 (FDV · 비중 · 청산거리 · 무효화 선) 과 접힌 상세 · 읽기 전용 · 연구소 탭 '포지션 코치 (연구소)' 와는 별개</p>}
+      {/* what the per-row block is — and what it is not: the 연구소 tab '포지션 코치 (연구소)' is the lab server's own page */}
+      {cv && cards.size > 0 && ps.length > 0 && <p className="tr-rule bn-coach-note" data-testid="bn-coach-note"><b>내 포지션 코칭 (내 바이낸스 보유분)</b> · 포지션 줄을 한 번 누르면 판단 · 관점 무효화 · 목표 · 리스크 · FDV 가 열림 · 읽기 전용 · 연구소 탭 '포지션 코치 (연구소)' 와는 별개</p>}
       {ps.length === 0 ? <div className="sec-empty">열린 선물 포지션 없음</div> : (
         <table className="t tr-t bn-t" aria-label="내 선물 포지션">
           <thead><tr><th>심볼</th><th>방향</th><th className="n">수량</th><th className="n" title="USDT 마켓만 · USDC·FDUSD·코인마진 등은 — (환산 안 함)">포지션 금액 (USDT)</th><th className="n">진입 → 마크</th><th className="n">미실현 (ROE)</th><th className="n">레버리지</th><th className="n">청산가 · 거리</th></tr></thead>
           <tbody>
             {ps.map((p) => {
               const lt = liqTone(p.liqDistPct);
-              const card = cards.get(`${p.symbol}-${p.side}`);
+              const key = `${p.symbol}-${p.side}`;
+              const card = cards.get(key);
+              const isOpen = !!card && !!open[key];
               return (
-                <Fragment key={`${p.symbol}-${p.side}`}>
-                <tr className={`${lt ? `bn-risk-${lt}` : ''}${card ? ' bn-has-coach' : ''}`} data-testid={`bn-pos-${p.symbol}`}>
+                <Fragment key={key}>
+                <tr className={`${lt ? `bn-risk-${lt}` : ''}${card ? ' bn-has-coach' : ''}${isOpen ? ' bn-coach-open' : ''}`} data-testid={`bn-pos-${p.symbol}`} onClick={card ? () => toggle(key) : undefined} aria-expanded={card ? isOpen : undefined} title={card ? (isOpen ? '내 포지션 코칭 닫기' : '내 포지션 코칭 열기') : undefined}>
                   <td data-k="심볼"><b>{p.symbol}</b>{p.marginType && <span className="tr-dim"> {p.marginType === 'cross' ? '교차' : '격리'}</span>}</td>
                   <td data-k="방향" className={p.side === 'long' ? 'pos' : 'neg'}>{SIDE[p.side]}</td>
                   <td data-k="수량" className="n">{qty(p.qty)}</td>
@@ -140,15 +145,15 @@ function Positions({ ps, coach }: { ps: BinancePosition[]; coach?: BinanceCoachF
                   <td data-k="청산가 · 거리" className={`n ${lt ? `bn-${lt}` : ''}`}>{p.liq === null ? <span className="tr-dim">없음</span> : <>{px(p.liq)} · <b>{pct(p.liqDistPct)}</b></>}</td>
                 </tr>
                 {card && (
-                  <tr className="bn-coach-row" data-testid={`bn-coach-row-${p.symbol}`}>
+                  <tr className={`bn-coach-row${isOpen ? ' bn-coach-open' : ''}`} data-testid={`bn-coach-row-${p.symbol}`}>
                     <td colSpan={8}>
-                      <details className="bn-coach">
-                        <summary>
-                          <span className="bn-coach-head"><span className="bn-coach-label">내 포지션 코칭</span><span className="tr-dim">{p.symbol} {SIDE[p.side]} · 내 바이낸스 보유분</span>{card.response.state === 'crossed' && <span className="hs-badge bn-cc-flag">무효화 선 넘음</span>}{card.response.liqBeforeInvalidation && <span className="hs-badge bn-cc-flag">청산가가 먼저</span>}{card.levels.candlesStale && <span className="hs-badge bn-cc-stale">캔들 오래됨</span>}{card.fdv.status !== 'ok' && <span className="hs-badge">FDV 확인 불가</span>}</span>
-                          <CoachBrief c={card} />
-                        </summary>
-                        <CoachCard c={card} example={cv!.example} disclaimer={cv!.disclaimer} />
-                      </details>
+                      <div className="bn-coach">
+                        <button type="button" className="bn-coach-toggle" aria-expanded={isOpen} aria-controls={`bn-coach-${p.symbol}-${p.side}`} onClick={() => toggle(key)} data-testid={`bn-coach-toggle-${p.symbol}`}>
+                          <span className="bn-coach-head"><span className="bn-coach-label">내 포지션 코칭</span><span className="tr-dim">{p.symbol} {SIDE[p.side]}</span></span>
+                          <CoachBrief c={card} example={cv!.example} />
+                        </button>
+                        {isOpen && <div id={`bn-coach-${p.symbol}-${p.side}`}><CoachCard c={card} example={cv!.example} disclaimer={cv!.disclaimer} /></div>}
+                      </div>
                     </td>
                   </tr>
                 )}

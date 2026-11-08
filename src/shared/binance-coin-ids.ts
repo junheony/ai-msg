@@ -31,8 +31,12 @@ export interface CoinProvenance {
 }
 
 export interface CoinEntry { id: string; name: string; provenance?: CoinProvenance }
+/** A chain + contract address (lower-case for EVM) the server resolves to a CoinGecko id by matching the coin list's platforms. */
+export interface CoinContractRef { chain: string; contract: string }
+/** Override entry that names the token only by its contract — the id is looked up, never typed by hand. */
+export interface CoinContractEntry { id: null; name: string | null; contract: CoinContractRef; provenance?: undefined }
 /** `null` = listed as ambiguous (two or more coins share the ticker) — never looked up. */
-export type CoinAllowlist = Readonly<Record<string, CoinEntry | null>>;
+export type CoinAllowlist = Readonly<Record<string, CoinEntry | CoinContractEntry | null>>;
 
 export const DEFAULT_COIN_ALLOWLIST: CoinAllowlist = {
   BTC: { id: 'bitcoin', name: 'Bitcoin' }, ETH: { id: 'ethereum', name: 'Ethereum' }, SOL: { id: 'solana', name: 'Solana' },
@@ -123,14 +127,17 @@ export interface CoinIdentity {
   multiplier: number;
   coinId: string | null;
   coinName: string | null;
-  /** Why there is no coin id: 'unlisted' | 'ambiguous' | 'bad_symbol'. */
-  reason: 'unlisted' | 'ambiguous' | 'bad_symbol' | null;
+  /** Why there is no coin id: 'unlisted' (not in the table → the server tries the public coin list) | 'ambiguous' | 'bad_symbol' | 'contract' (resolve by contract). */
+  reason: 'unlisted' | 'ambiguous' | 'bad_symbol' | 'contract' | null;
+  /** Contract the table ties the ticker to (hand-checked provenance or a contract-only override), for verification. */
+  contract: CoinContractRef | null;
 }
 
 export const COIN_REASON_KO: Record<NonNullable<CoinIdentity['reason']>, string> = {
   unlisted: '코인 매핑 목록에 없는 티커 (binance-coach-coins.json 에 추가 가능)',
   ambiguous: '같은 티커를 쓰는 코인이 둘 이상이라 특정 불가',
   bad_symbol: '심볼 형식을 읽을 수 없음',
+  contract: '컨트랙트 주소로 식별 예정 (코인 목록 조회 전)',
 };
 
 /** Base asset of a futures / spot symbol: the quote suffix off (coin-M `…USD_PERP` / `…USD_YYMMDD` too). */
@@ -150,34 +157,52 @@ export function baseAssetOf(symbol: string): string | null {
  */
 export function resolveCoin(symbol: string, allowlist: CoinAllowlist = DEFAULT_COIN_ALLOWLIST): CoinIdentity {
   const full = baseAssetOf(symbol);
-  if (!full) return { base: symbol.toUpperCase(), multiplier: 1, coinId: null, coinName: null, reason: 'bad_symbol' };
+  if (!full) return { base: symbol.toUpperCase(), multiplier: 1, coinId: null, coinName: null, reason: 'bad_symbol', contract: null };
   let base = full, multiplier = 1;
   if (!(full in allowlist)) {
     for (const [prefix, mult] of MULTIPLIER_PREFIXES) {
       if (full.startsWith(prefix) && full.length > prefix.length && /^[A-Z]/.test(full.slice(prefix.length))) { base = full.slice(prefix.length); multiplier = mult; break; }
     }
   }
-  if (!(base in allowlist)) return { base, multiplier, coinId: null, coinName: null, reason: 'unlisted' };
+  if (!(base in allowlist)) return { base, multiplier, coinId: null, coinName: null, reason: 'unlisted', contract: null };
   const entry = allowlist[base];
-  if (entry === null || entry === undefined) return { base, multiplier, coinId: null, coinName: null, reason: 'ambiguous' };
-  return { base, multiplier, coinId: entry.id, coinName: entry.name, reason: null };
+  if (entry === null || entry === undefined) return { base, multiplier, coinId: null, coinName: null, reason: 'ambiguous', contract: null };
+  if (entry.id === null) return { base, multiplier, coinId: null, coinName: entry.name, reason: 'contract', contract: entry.contract };
+  const prov = entry.provenance;
+  return { base, multiplier, coinId: entry.id, coinName: entry.name, reason: null, contract: prov ? { chain: prov.chain, contract: prov.contract } : null };
 }
 
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const TICKER_RE = /^[A-Z0-9]{1,15}$/;
+const CHAIN_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const CONTRACT_RE = /^[A-Za-z0-9]{20,100}$/;
 
-/** A JSON override → an allowlist, dropping anything malformed (a bad entry can only make a ticker 확인 불가, never mis-map it). */
+/** A chain + contract from loose input (EVM addresses lower-cased; others kept as written), or null. */
+export function parseContractRef(v: unknown): CoinContractRef | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const chain = (v as { chain?: unknown }).chain, contract = (v as { contract?: unknown }).contract;
+  if (typeof chain !== 'string' || !CHAIN_RE.test(chain) || typeof contract !== 'string' || !CONTRACT_RE.test(contract)) return null;
+  return { chain, contract: contract.startsWith('0x') ? contract.toLowerCase() : contract };
+}
+
+/**
+ * A JSON override → an allowlist, dropping anything malformed (a bad entry can only make a ticker 확인 불가, never mis-map
+ * it). Entries: `{ "id": "bitcoin", "name": "Bitcoin" }`, `{ "chain": "binance-smart-chain", "contract": "0x…" }` (the id is
+ * resolved from the public coin list by that address) or `null` (ambiguous on purpose).
+ */
 export function parseCoinAllowlist(v: unknown): CoinAllowlist | null {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
-  const out: Record<string, CoinEntry | null> = {};
+  const out: Record<string, CoinEntry | CoinContractEntry | null> = {};
   for (const [k, e] of Object.entries(v as Record<string, unknown>)) {
     const ticker = k.toUpperCase();
     if (!TICKER_RE.test(ticker)) continue;
     if (e === null) { out[ticker] = null; continue; }
     if (typeof e !== 'object' || e === null || Array.isArray(e)) continue;
     const id = (e as { id?: unknown }).id, name = (e as { name?: unknown }).name;
-    if (typeof id !== 'string' || !ID_RE.test(id)) continue;
-    out[ticker] = { id, name: typeof name === 'string' && name.trim() ? name.slice(0, 60) : id };
+    const nm = typeof name === 'string' && name.trim() ? name.slice(0, 60) : null;
+    const ref = parseContractRef(e);
+    if (typeof id === 'string' && ID_RE.test(id)) { out[ticker] = ref ? { id, name: nm ?? id, provenance: { chain: ref.chain, contract: ref.contract, sources: ['binance-coach-coins.json'], checkedAt: '' } } : { id, name: nm ?? id }; continue; }
+    if (ref) out[ticker] = { id: null, name: nm, contract: ref };
   }
   return out;
 }
@@ -186,5 +211,5 @@ export const coinSourceUrl = (coinId: string): string => `https://www.coingecko.
 
 /** Tickers whose default entry carries contract-matched provenance (for the tests and the report). */
 export function provenanceTickers(allowlist: CoinAllowlist = DEFAULT_COIN_ALLOWLIST): string[] {
-  return Object.entries(allowlist).filter(([, e]) => e?.provenance).map(([t]) => t).sort();
+  return Object.entries(allowlist).filter(([, e]) => e && e.id !== null && e.provenance).map(([t]) => t).sort();
 }

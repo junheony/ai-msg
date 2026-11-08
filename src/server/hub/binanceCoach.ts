@@ -92,12 +92,12 @@ export function createBinanceCoach(deps: BinanceCoachDeps): BinanceCoachService 
     const positions = (data?.positions ?? []).slice(0, COACH_POSITIONS_MAX);
     const gross = data ? grossPositionNotionalUsdt(data.positions).total : null;
     const equity = equityOf(acct);
-    const [fdvs, sr] = await Promise.all([deps.coins.get(positions.map((p) => p.symbol)), srFor(deps.sr)]);
+    const [fdvs, sr] = await Promise.all([deps.coins.get(positions.map((p) => ({ symbol: p.symbol, mark: p.mark }))), srFor(deps.sr)]);
     const cards = await Promise.all(positions.map(async (p) => {
       const zones = sr ? sr.ranges.filter((r) => r.symbol === p.symbol) : [];
       const srIn: SrInput | null = zones.length ? { zones, snapshotAt: sr?.snapshotAt ?? null } : null;
       const levels = await loadLevels(deps.candles, p.symbol, t, srIn);
-      const fdv = fdvs.get(p.symbol) ?? { status: 'unavailable' as const, reason: '조회 안 됨', base: p.symbol, multiplier: 1, coinId: null, coinName: null, priceUsd: null, fdvUsd: null, fdvBasis: null, mcapUsd: null, ratio: null, circulating: null, totalSupply: null, maxSupply: null, sourceName: null, sourceUrl: null, fetchedAt: null, stale: false };
+      const fdv = fdvs.get(p.symbol) ?? { status: 'unavailable' as const, state: 'error' as const, identity: null, reason: '조회 안 됨', base: p.symbol, multiplier: 1, coinId: null, coinName: null, priceUsd: null, fdvUsd: null, fdvBasis: null, mcapUsd: null, ratio: null, circulating: null, totalSupply: null, maxSupply: null, sourceName: null, sourceUrl: null, fetchedAt: null, stale: false };
       return buildCard(p, gross, equity, fdv, levels);
     }));
     return { generatedAt: new Date(t).toISOString(), accountFetchedAt: acct.fetchedAt, accountStale: acct.stale, grossNotionalUsdt: gross, positions: cards, disclaimer: COACH_DISCLAIMER, example: deps.example === true };
