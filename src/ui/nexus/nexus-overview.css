@@ -107,9 +107,9 @@
 
 /* ── 시장 한 줄 ── */
 .nxr .nx-ov .nx-market { display: flex; flex-wrap: wrap; gap: 6px 20px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); box-shadow: var(--shadow-1); font-size: var(--fs-sm); min-width: 0; }
-.nxr .nx-ov .nx-mk { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.nxr .nx-ov .nx-mk { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .nxr .nx-ov .nx-mk .k { color: var(--faint); font-size: var(--fs-xs); white-space: nowrap; }
-.nxr .nx-ov .nx-mk b { color: var(--tx); font-family: var(--mono); font-size: var(--fs-lg); font-weight: 500; font-variant-numeric: tabular-nums; }
+.nxr .nx-ov .nx-mk b { color: var(--tx); font-family: var(--mono); font-size: var(--fs-lg); font-weight: 500; font-variant-numeric: tabular-nums; min-width: 0; white-space: normal; word-break: normal; overflow-wrap: anywhere; }
 .nxr .nx-ov .nx-mk .s { color: var(--muted); font-size: var(--fs-2xs); }
 .nxr .nx-ov .nx-tag { margin-left: 5px; padding: 0 5px; border-radius: var(--r1); background: var(--hub-ok-soft); color: var(--hub-ok); font-size: var(--fs-2xs); font-weight: 700; }
 
