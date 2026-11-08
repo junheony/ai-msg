@@ -2,284 +2,185 @@ import { useEffect, useRef, useState } from 'react';
 import type { GameStudio, StudioAgent, StudioArtifact, StudioEvent, StudioGame, StudioStage } from '../../../shared/hub-types';
 import { ExternalIcon } from '../HubIcons';
 import { relTime } from '../time';
-import { AgentAvatar, agentName, agentStateText } from './AgentAvatar';
+import { AgentAvatar, agentStateText } from './AgentAvatar';
 import './game-studio.css';
 
-/**
- * 게임 스튜디오 as a calm game lobby (read-only). One summary line and the party of agents; then one cartridge per game
- * that says only what matters at a glance — cover, title, where it is on the quest track, and the one next move — with
- * everything else behind 자세히; then the latest loot, the quest log and how a new game is made. The only controls are
- * links, "더 보기" toggles and a viewer for a thumbnail.
- */
-
 const KST = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
-/** `10. 31. 20:28` → `10-31 20:28` (Seoul time). */
 export function kst(iso: string | null): string {
   if (!iso || !Number.isFinite(Date.parse(iso))) return '기록 없음';
   const p = Object.fromEntries(KST.formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
   return `${p.month}-${p.day} ${p.hour === '24' ? '00' : p.hour}:${p.minute}`;
 }
-
-const STATUS_LABEL: Record<StudioGame['status'], string> = { live: '출시', candidate: '출시 후보', building: '제작 중', concept: '콘셉트', paused: '보류', unknown: '상태 미상' };
+function Stamp({ at, now }: { at: string | null; now: number }) {
+  return at && Number.isFinite(Date.parse(at)) ? <time dateTime={at}>{kst(at)} KST · {relTime(at, now)}</time> : <span>시각 미보고</span>;
+}
+function Original({ text }: { text: string | null | undefined }) {
+  return text ? <details className="gs-original"><summary>원문 보기</summary><p>{text}</p></details> : null;
+}
+const STATUS_LABEL: Record<StudioGame['status'], string> = { live: '출시됨', candidate: '출시 후보', building: '제작 중', concept: '기획 중', paused: '보류', unknown: '상태 확인 불가' };
+const STAGE_LABEL: Record<StudioStage['id'], string> = { concept: '기획', assets: '게임 자료 준비', build: '게임 제작', test: '플레이 점검', preview: '미리보기', approval: '오너 승인', release: '출시' };
 const STAGE_STATE: Record<StudioStage['state'], string> = { done: '완료', active: '진행 중', blocked: '막힘', todo: '대기' };
+const GROUP_LABEL: Record<StudioArtifact['group'], string> = { screenshots: '개발 화면', concept: '콘셉트 아트', builds: '게임 결과물', video: '영상', cover: '표지' };
 
-/** Phones get a shorter page: fewer loot tiles before "더 보기". */
-function useNarrow(): boolean {
-  const q = '(max-width: 640px)';
-  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(q).matches);
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const m = window.matchMedia(q);
-    const on = () => setNarrow(m.matches);
-    m.addEventListener?.('change', on);
-    return () => m.removeEventListener?.('change', on);
-  }, []);
-  return narrow;
+/** Only translate recognizable owner actions; preserve unknown instructions in the opt-in original. */
+function nextStep(g: StudioGame): string {
+  const text = g.nextAction?.text ?? '';
+  if (/라이선스|license/i.test(text)) return '게임에 쓰인 자료의 사용 권한을 확인해 주세요.';
+  if (/모바일|휴대폰|mobile/i.test(text)) return '휴대폰에서 플레이를 확인해 주세요.';
+  if (/만료|expired/i.test(text)) return '배포 상태와 새 플레이 주소를 확인해 주세요.';
+  if (g.nextAction?.owner) return '플레이 결과를 확인하고 다음 진행 여부를 결정해 주세요.';
+  if (g.stages.some((s) => s.state === 'blocked')) return '진행을 막는 항목을 확인해 주세요.';
+  return '다음 작업 내용을 확인해 주세요.';
+}
+function taskOf(a: StudioAgent): string {
+  const t = a.title ?? '';
+  if (/QA|검증|테스트|test/i.test(t)) return '플레이 점검';
+  if (/배포|출시|deploy|release/i.test(t)) return '출시 준비';
+  if (/에셋|아트|asset|art/i.test(t)) return '게임 자료 준비';
+  return '게임 제작';
 }
 
-/* ───────── summary + party ───────── */
-
-function Summary({ s }: { s: GameStudio['summary'] }) {
-  return (
-    <p className="gs-summary" data-testid="gs-lobby">
-      <span className={s.working ? 'on' : ''}>작업 중 <b>{s.working}</b></span>
-      <span className={s.owner ? 'owner' : ''}>오너 확인 <b>{s.owner}</b></span>
-      <span className={s.blocked ? 'warn' : ''}>막힘 <b>{s.blocked}</b></span>
-      <span>출시 <b>{s.released}</b></span>
-      <span>게임 <b>{s.games}</b></span>
-    </p>
-  );
-}
-
-/** The BRIEF title without the game name ("BBAI Brawl — 웹 3차 QA" → "웹 3차 QA"). */
-const taskOf = (a: StudioAgent): string => {
-  const t = a.title ?? a.job;
-  const g = a.gameTitle?.replace(/\s*v?\d[\d.]*$/, '');
-  const cut = g && t.toLowerCase().startsWith(g.toLowerCase()) ? t.slice(g.length).replace(/^[\s:·—–-]+/, '') : t;
-  return cut || t;
-};
-
-/** One party member: the face, the job, its state and game; the rest (who, task, last line, time) shows on hover/focus. */
 function Member({ a, now }: { a: StudioAgent; now: number }) {
-  const tip = `gs-tip-${a.job}`;
-  return (
-    <li className={`gs-member st-${a.state}`} data-testid="gs-agent">
-      <button type="button" className="gs-member-btn" aria-describedby={tip}>
-        <AgentAvatar account={a.account} state={a.state} size={48} />
-        <span className="gs-member-name">{a.job}</span>
-        <span className="gs-member-state"><b>{agentStateText(a)}</b>{a.gameTitle ? <span className="gs-member-game"> · {a.gameTitle}</span> : null}</span>
-      </button>
-      <div className="gs-tip" role="tooltip" id={tip}>
-        <p className="gs-tip-game">{agentName(a)}{a.gameTitle ? ` · ${a.gameTitle}` : ''}</p>
-        <p className="gs-tip-task">{taskOf(a)}</p>
-        <p className="gs-tip-line">{(a.state === 'blocked' || a.state === 'stopped' || a.state === 'needs-owner') && a.reason ? a.reason : a.line ?? '로그 기록 없음'}</p>
-        <p className="gs-tip-meta">{a.job} · {a.lineAt ? `마지막 로그 ${relTime(a.lineAt, now)}` : '로그 없음'}</p>
+  const [expanded, setExpanded] = useState(false);
+  return <li className={`gs-member st-${a.state}`} data-testid="gs-agent">
+    <details open={expanded} onToggle={(e) => setExpanded(e.currentTarget.open)}>
+      <summary className="gs-member-btn" aria-expanded={expanded}>
+        <AgentAvatar account={a.account} state={a.state} size={44} title={`${taskOf(a)} · ${agentStateText(a)}`} />
+        <span className="gs-member-name">{a.gameTitle ?? '게임 미지정'} · {taskOf(a)}</span>
+        <span className="gs-member-state"><b>{agentStateText(a)}</b></span>
+      </summary>
+      <div className="gs-member-detail"><p>마지막 활동 <Stamp at={a.lineAt} now={now} /></p>
+        <Original text={[a.title, a.reason, a.line, a.job, a.successor].filter(Boolean).join('\n')} />
       </div>
-    </li>
-  );
+    </details>
+  </li>;
 }
-
-/** Finished work folds under 지난 작업; so does an idle job with no sign of life for hours. Live, asking and blocked stay out. */
 const IDLE_PAST_MS = 3 * 60 * 60_000;
 const isPast = (a: StudioAgent, now: number): boolean => a.state === 'done' || a.state === 'superseded' || a.state === 'stopped' || (a.state === 'idle' && !!a.lineAt && now - Date.parse(a.lineAt) > IDLE_PAST_MS);
-
-function Party({ agents, others, now }: { agents: StudioAgent[]; others: GameStudio['others']; now: number }) {
+function Party({ studio, now }: { studio: GameStudio; now: number }) {
   const [showPast, setShowPast] = useState(false);
-  const current = agents.filter((a) => !isPast(a, now));
-  const past = agents.filter((a) => isPast(a, now));
-  return (
-    <section className="gs-party" aria-label="파티">
-      {current.length > 0 ? <ul className="gs-members">{current.map((a) => <Member key={a.job} a={a} now={now} />)}</ul>
-        : <p className="gs-muted">{agents.length === 0 ? '연결된 에이전트 없음' : '지금 작업 중인 에이전트 없음'}</p>}
-      {past.length > 0 && <button type="button" className="gs-link-btn gs-past-btn" aria-expanded={showPast} onClick={() => setShowPast((v) => !v)}>지난 작업 ({past.length})</button>}
-      {others.count > 0 && <p className="gs-others" title={others.names.join(', ')}>다른 프로젝트 에이전트 {others.count}</p>}
-      {showPast && <ul className="gs-members gs-members-past" data-testid="gs-past">{past.map((a) => <Member key={a.job} a={a} now={now} />)}</ul>}
-    </section>
-  );
+  const current = studio.agents.filter((a) => !isPast(a, now));
+  const past = studio.agents.filter((a) => isPast(a, now));
+  return <section className="gs-sec gs-party" aria-label="제작 작업">
+    <h2>제작 작업</h2>
+    {current.length ? <ul className="gs-members">{current.map((a) => <Member key={a.job} a={a} now={now} />)}</ul> : <p className="gs-muted">{studio.error ? '제작 작업 확인 불가' : studio.agents.length ? '지금 작업 중인 에이전트 없음' : '연결된 에이전트 없음'}</p>}
+    {past.length > 0 && <button type="button" className="gs-link-btn" aria-expanded={showPast} onClick={() => setShowPast(!showPast)}>지난 작업 ({past.length})</button>}
+    {showPast && <ul className="gs-members" data-testid="gs-past">{past.map((a) => <Member key={a.job} a={a} now={now} />)}</ul>}
+    {studio.others.count > 0 && <p className="gs-muted">다른 프로젝트 에이전트 {studio.others.count}</p>}
+  </section>;
 }
-
-/* ───────── cartridge ───────── */
-
-/** Where the game is, in plain Korean: "오너 승인 기다리는 중", "빌드에서 막힘", "출시 완료". */
-function statusLine(stages: StudioStage[], ownerCall: boolean): string {
+export function statusLine(stages: StudioStage[], ownerCall: boolean): string {
+  if (!stages.length) return '진행 단계 미등록';
   const cur = stages.find((s) => s.state === 'active' || s.state === 'blocked');
-  if (!cur) return stages.every((s) => s.state === 'done') ? '모든 단계 완료' : '기록 없음';
-  if (cur.state === 'blocked') return `${cur.label}에서 막힘`;
+  if (!cur) return stages.every((s) => s.state === 'done') ? '모든 단계 완료' : '진행 대기';
+  if (cur.state === 'blocked') return `${STAGE_LABEL[cur.id]}에서 막힘`;
   if (cur.id === 'approval') return ownerCall ? '오너 승인 기다리는 중' : '승인 요청 전';
-  return `${cur.label} 진행 중`;
+  return `${STAGE_LABEL[cur.id]} 진행 중`;
 }
-
 function QuestTrack({ stages, ownerCall }: { stages: StudioStage[]; ownerCall: boolean }) {
   const done = stages.filter((s) => s.state === 'done').length;
-  const cur = stages.find((s) => s.state === 'active' || s.state === 'blocked');
-  return (
-    <div className={`gs-quest${cur?.state === 'blocked' ? ' warn' : ''}`}>
-      <ol className="gs-track" aria-label={`퀘스트 ${done}/${stages.length}${cur ? ` · 지금 ${cur.label}` : ''}`}>
-        {stages.map((s) => (
-          <li key={s.id} className={`gs-dot ${s.state}`} title={`${s.label} · ${STAGE_STATE[s.state]}`} aria-label={`${s.label} ${STAGE_STATE[s.state]}`} />
-        ))}
-      </ol>
-      <p className="gs-quest-now"><b>{statusLine(stages, ownerCall)}</b> <span>{done}/{stages.length}</span></p>
-    </div>
-  );
+  return <div className="gs-quest">
+    {stages.length > 0 && <ol className="gs-track" aria-label={`진행 단계 ${done}/${stages.length}`}>
+      {stages.map((s) => <li key={s.id} className={`gs-dot ${s.state}`} aria-label={`${STAGE_LABEL[s.id]} ${STAGE_STATE[s.state]}`} />)}
+    </ol>}
+    <p className="gs-quest-now"><b>{statusLine(stages, ownerCall)}</b>{stages.length > 0 && <span> {done}/{stages.length}</span>}</p>
+  </div>;
 }
 
-function Cartridge({ g, now, onOpen }: { g: StudioGame; now: number; onOpen: (a: StudioArtifact) => void }) {
-  const blocked = g.stages.some((s) => s.state === 'blocked');
+function Preview({ a, onOpen, viewer = false }: { a: StudioArtifact; onOpen?: (a: StudioArtifact) => void; viewer?: boolean }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [a.src]);
+  if (failed) return <div className="gs-image-fallback" role="status"><b>{a.gameTitle}</b><p>미리보기를 불러오지 못했어요</p><a href={a.src} target="_blank" rel="noopener noreferrer">원본 열기 <ExternalIcon /></a></div>;
+  const media = a.kind === 'video' ? <video src={a.src} controls={viewer} preload="metadata" muted playsInline onError={() => setFailed(true)} /> : <img src={a.src} alt={viewer ? `${a.gameTitle} ${GROUP_LABEL[a.group]}` : ''} loading="lazy" onError={() => setFailed(true)} />;
+  return onOpen ? <button type="button" className="gs-thumb" onClick={() => onOpen(a)} aria-label={`${a.gameTitle} ${GROUP_LABEL[a.group]} 크게 보기`}>{media}</button> : media;
+}
+function Cartridge({ g, now, onOpen, first }: { g: StudioGame; now: number; onOpen: (a: StudioArtifact) => void; first: boolean }) {
   const ownerCall = !!g.nextAction?.owner;
-  return (
-    <article className={`gs-cart${blocked ? ' is-blocked' : ''}`} data-testid="gs-cart">
-      <div className={`gs-cart-art${g.cover ? '' : ' empty'}`}>
-        {g.cover ? (
-          <button type="button" className="gs-cover" onClick={() => onOpen(g.cover!)} aria-label={`${g.title} 표지 크게 보기`}>
-            <img src={g.cover.src} alt="" loading="lazy" decoding="async" />
-          </button>
-        ) : <div className="gs-cover none" aria-hidden="true"><span>{g.title.slice(0, 1)}</span></div>}
-        <span className="gs-badge">{STATUS_LABEL[g.status]}</span>
+  return <article className="gs-cart" data-testid="gs-cart">
+    <div className="gs-cart-row">
+      <div className="gs-cart-thumb">{g.cover ? <Preview a={g.cover} onOpen={onOpen} /> : <span aria-hidden="true">{g.title.slice(0, 1)}</span>}</div>
+      <div className="gs-cart-body"><h3>{g.title}</h3><span className="gs-badge">{STATUS_LABEL[g.status]}</span>
+        <p className="gs-meta">마지막 활동 <Stamp at={g.lastAt} now={now} /></p>
+        {g.nextAction && <p className="gs-next" data-testid="gs-next"><b>{ownerCall ? '오너 확인' : g.stages.some((s) => s.state === 'blocked') ? '막힘 해결' : '다음 행동'}</b> {nextStep(g)}</p>}
       </div>
-      <div className="gs-cart-body">
-        <div className="gs-cart-head">
-          <h3>{g.title}{g.version && !g.title.includes(g.version) ? <span className="gs-ver">v{g.version}</span> : null}</h3>
-          {g.play && <a className="gs-btn play" href={g.play.href} target="_blank" rel="noopener noreferrer"><span aria-hidden="true">▶</span> 플레이</a>}
-        </div>
+      {g.play && <a className="gs-btn play" href={g.play.href} target="_blank" rel="noopener noreferrer">플레이</a>}
+    </div>
+    <details className="gs-more" open={first}>
+      <summary>진행 자세히</summary>
+      <div className="gs-cart-expanded">
+        {g.cover && <div className="gs-cart-art"><Preview a={g.cover} onOpen={onOpen} /><span>{GROUP_LABEL[g.cover.group]}</span></div>}
         <QuestTrack stages={g.stages} ownerCall={ownerCall} />
-        {g.nextAction && (
-          <p className={`gs-next${ownerCall ? ' owner' : ''}`} data-testid="gs-next">
-            <span className="gs-next-k">{ownerCall ? '오너 OK 필요' : blocked ? '막힘 해결' : '다음 행동'}</span>
-            <span className="gs-next-t">{g.nextAction.text}</span>
-          </p>
-        )}
-        <details className="gs-more">
-          <summary>자세히</summary>
-          <dl>
-            {g.titleKo && <div><dt>이름</dt><dd>{g.titleKo}</dd></div>}
-            {(g.genre || g.engine) && <div><dt>장르</dt><dd>{[g.genre, g.engine].filter(Boolean).join(' · ')}</dd></div>}
-            {g.reference && <div><dt>레퍼런스</dt><dd>{g.referenceTitle ?? g.reference}</dd></div>}
-            <div><dt>마지막 활동</dt><dd>{relTime(g.lastAt, now)}</dd></div>
-            {g.facts && <div><dt>검증</dt><dd>{g.facts.verifiedAt ? `${kst(g.facts.verifiedAt)}${g.facts.tests ? ` · ${g.facts.tests}` : ''}` : '기록 없음'}</dd></div>}
-            {g.repos.map((r, i) => <div key={`r${i}`}><dt>{r.label}</dt><dd>{[r.branch, r.remote, r.readonly ? '읽기 전용' : null].filter(Boolean).join(' · ') || '로컬'}</dd></div>)}
-            {g.tests.map((t, i) => <div key={`t${i}`}><dt>{t.label}</dt><dd className={t.found ? '' : 'miss'}>{t.found ? kst(t.at) : '파일 없음'}</dd></div>)}
-            {g.stages.filter((s) => s.note).map((s) => <div key={s.id}><dt>{s.label}</dt><dd>{s.note}</dd></div>)}
-            {g.jobs.length > 0 && <div><dt>에이전트</dt><dd>{g.jobs.join(', ')}</dd></div>}
-          </dl>
-          {g.previews.length > 0 && (
-            <p className="gs-more-links">{g.previews.map((p) => <a key={p.href} href={p.href} target="_blank" rel="noopener noreferrer">{p.label} <ExternalIcon /></a>)}</p>
-          )}
-        </details>
+        <dl>
+          {g.titleKo && <div><dt>이름</dt><dd>{g.titleKo}</dd></div>}
+          {g.referenceTitle && <div><dt>참고 게임</dt><dd>{g.referenceTitle}</dd></div>}
+          {g.facts && <div><dt>마지막 점검</dt><dd><Stamp at={g.facts.verifiedAt} now={now} /></dd></div>}
+        </dl>
+        <Original text={[g.nextAction?.text, ...g.stages.filter((s) => s.note).map((s) => `${s.label}: ${s.note}`), ...g.repos.map((r) => `${r.label}: ${[r.branch, r.remote].filter(Boolean).join(' · ')}`), ...g.tests.map((t) => `${t.label}: ${t.found ? `${kst(t.at)}${t.at && Number.isFinite(Date.parse(t.at)) ? ' KST' : ''}` : '기록 없음'}`), g.facts?.tests, ...g.jobs].filter(Boolean).join('\n')} />
+        {g.previews.length > 0 && <p className="gs-more-links">{g.previews.map((p, i) => <a key={p.href} href={p.href} target="_blank" rel="noopener noreferrer">미리보기 {i + 1} <ExternalIcon /></a>)}</p>}
       </div>
-    </article>
-  );
+    </details>
+  </article>;
 }
-
-/* ───────── loot ───────── */
-
-const GROUP_LABEL: Record<StudioArtifact['group'], string> = { screenshots: '스크린샷', concept: '콘셉트 아트', builds: '빌드', video: '영상', cover: '표지' };
-
-function Loot({ loot, onOpen }: { loot: StudioArtifact[]; onOpen: (a: StudioArtifact) => void }) {
-  const narrow = useNarrow();
+function Loot({ studio, onOpen }: { studio: GameStudio; onOpen: (a: StudioArtifact) => void }) {
   const [more, setMore] = useState(false);
-  const cap = narrow ? 4 : 6;
-  const shown = more ? loot : loot.slice(0, cap);
-  return (
-    <section className="gs-sec gs-loot" aria-labelledby="gs-loot-h">
-      <h2 id="gs-loot-h">결과물</h2>
-      {shown.length === 0 ? <p className="gs-muted">결과물 기록 없음</p> : (
-        <ul className="gs-loot-grid">
-          {shown.map((a) => (
-            <li key={a.src}>
-              <button type="button" className="gs-thumb" onClick={() => onOpen(a)} aria-label={`${a.gameTitle} ${a.name} 크게 보기`}>
-                {a.kind === 'video' ? <video src={`${a.src}#t=0.5`} preload="metadata" muted playsInline /> : <img src={a.src} alt="" loading="lazy" decoding="async" />}
-                {a.kind === 'video' && <span className="gs-thumb-play" aria-hidden="true">▶</span>}
-              </button>
-              <p className="gs-thumb-cap">{a.gameTitle}</p>
-            </li>
-          ))}
-        </ul>
-      )}
-      {loot.length > cap && <button type="button" className="gs-link-btn" onClick={() => setMore((v) => !v)}>{more ? '접기' : `더 보기 (${loot.length - cap})`}</button>}
-    </section>
-  );
+  const shown = more ? studio.loot : studio.loot.slice(0, 4);
+  return <section className="gs-sec gs-loot" aria-labelledby="gs-loot-h"><h2 id="gs-loot-h">결과물</h2>
+    {!shown.length ? <p className="gs-muted">{studio.error ? '결과물 확인 불가' : '결과물 기록 없음'}</p> : <ul className="gs-loot-grid">{shown.map((a) => <li key={a.src}><Preview a={a} onOpen={onOpen} /><p className="gs-thumb-cap">{a.gameTitle} · {GROUP_LABEL[a.group]}</p></li>)}</ul>}
+    {studio.loot.length > 4 && <button type="button" className="gs-link-btn" aria-expanded={more} onClick={() => setMore(!more)}>{more ? '접기' : `더 보기 (${studio.loot.length - 4})`}</button>}
+  </section>;
 }
-
-function Viewer({ a, onClose }: { a: StudioArtifact; onClose: () => void }) {
+function Viewer({ a, now, onClose }: { a: StudioArtifact; now: number; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const d = ref.current;
     if (d && typeof d.showModal === 'function' && !d.open) d.showModal();
+    return () => { if (d?.open && typeof d.close === 'function') d.close(); previous?.focus(); };
   }, []);
-  return (
-    <dialog ref={ref} className="gs-viewer" onClose={onClose} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }} aria-label={`${a.gameTitle} ${a.name}`}>
-      <div className="gs-viewer-in">
-        {a.kind === 'video' ? <video src={a.src} controls autoPlay muted playsInline /> : <img src={a.src} alt={`${a.gameTitle} ${a.name}`} />}
-        <p className="gs-viewer-cap"><b>{a.gameTitle}</b><span>{a.name}</span><span>{GROUP_LABEL[a.group]}{a.job ? ` · ${a.job}` : ''}</span><span>{kst(a.at)} KST</span>
-          <a href={a.src} target="_blank" rel="noopener noreferrer">원본 열기 <ExternalIcon /></a>
-          <button type="button" className="gs-link-btn" onClick={onClose} autoFocus>닫기</button>
-        </p>
-      </div>
-    </dialog>
-  );
+  return <dialog ref={ref} className="gs-viewer" onClose={onClose} onCancel={onClose} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }} aria-label={`${a.gameTitle} ${GROUP_LABEL[a.group]}`}>
+    <div className="gs-viewer-in"><Preview a={a} viewer /><div className="gs-viewer-cap"><b>{a.gameTitle}</b><span>{GROUP_LABEL[a.group]}</span><Stamp at={a.at} now={now} /><a href={a.src} target="_blank" rel="noopener noreferrer">원본 열기 <ExternalIcon /></a><button type="button" className="gs-link-btn" onClick={onClose}>닫기</button></div></div>
+  </dialog>;
 }
-
-/* ───────── quest log ───────── */
-
-function QuestLog({ feed, now }: { feed: StudioEvent[]; now: number }) {
+function QuestLog({ studio, now }: { studio: GameStudio; now: number }) {
   const [more, setMore] = useState(false);
-  const shown = more ? feed : feed.slice(0, 5);
-  return (
-    <section className="gs-sec gs-log" aria-labelledby="gs-log-h">
-      <h2 id="gs-log-h">퀘스트 로그</h2>
-      {feed.length === 0 ? <p className="gs-muted">기록 없음</p> : (
-        <ol className="gs-feed">
-          {shown.map((e, i) => (
-            <li key={i} className={e.level === 'bad' || e.level === 'warn' ? e.level : ''}>
-              <span className="gs-feed-t" title={e.text}>{e.text}</span>
-              <time dateTime={e.at} title={`${kst(e.at)} KST`}>{relTime(e.at, now)}</time>
-            </li>
-          ))}
-        </ol>
-      )}
-      {feed.length > 5 && <button type="button" className="gs-link-btn" onClick={() => setMore((v) => !v)}>{more ? '접기' : `더 보기 (${feed.length - 5})`}</button>}
-    </section>
-  );
+  const eventLabel: Record<StudioEvent['kind'], string> = { stage: '진행 단계 기록', loot: '결과물 기록', agent: '제작 작업 기록', report: '진행 보고', approval: '승인 기록' };
+  return <section className="gs-sec gs-log" aria-labelledby="gs-log-h"><h2 id="gs-log-h">최근 활동</h2>
+    {!studio.feed.length ? <p className="gs-muted">{studio.error ? '활동 기록 확인 불가' : '활동 기록 없음'}</p> : <ol className="gs-feed">{(more ? studio.feed : studio.feed.slice(0, 5)).map((e, i) => <li key={i} className={e.level ?? ''}>
+      <p>{studio.games.find((g) => g.id === e.game)?.title ?? '게임 미지정'} · {eventLabel[e.kind]}{e.level === 'bad' ? ' — 문제 확인 필요' : e.level === 'warn' ? ' — 확인 필요' : ''}</p>
+      <Stamp at={e.at} now={now} /><Original text={e.text} />
+    </li>)}</ol>}
+    {studio.feed.length > 5 && <button type="button" className="gs-link-btn" aria-expanded={more} onClick={() => setMore(!more)}>{more ? '접기' : `더 보기 (${studio.feed.length - 5})`}</button>}
+  </section>;
 }
-
-/* ───────── new game ───────── */
-
-function NewGame({ studio }: { studio: GameStudio }) {
-  return (
-    <section className="gs-new" aria-labelledby="gs-new-h">
-      <h2 id="gs-new-h">새 게임 만들기</h2>
-      <p>있는 게임 하나를 레퍼런스로 골라 템플릿을 복제합니다.</p>
-      <p>콘셉트부터 출시까지 7단계, 증거 파일이 생기면 트랙에 자동 표시됩니다.</p>
-      <p>실행은 터미널에서, 출시는 언제나 오너 OK 뒤에.</p>
-      {studio.pipeline.doc && <a className="gs-new-link" href={studio.pipeline.doc} target="_blank" rel="noopener noreferrer">파이프라인 문서 <ExternalIcon /></a>}
-    </section>
-  );
+const FILTERS = ['진행 중', '출시 후보', '제작 중', '출시됨', '기획·보류'] as const;
+type Filter = typeof FILTERS[number];
+function matches(g: StudioGame, filter: Filter): boolean {
+  return filter === '진행 중' ? g.status !== 'live' : filter === '출시 후보' ? g.status === 'candidate' : filter === '제작 중' ? g.status === 'building' : filter === '출시됨' ? g.status === 'live' : ['concept', 'paused', 'unknown'].includes(g.status);
 }
-
-/* ───────── the view ───────── */
-
 export function GameStudioHome({ studio, now }: { studio: GameStudio; now: number }) {
   const [open, setOpen] = useState<StudioArtifact | null>(null);
-  return (
-    <div className="gs" data-testid="game-studio">
-      <div className="gs-top">
-        <Summary s={studio.summary} />
-        <Party agents={studio.agents} others={studio.others} now={now} />
-      </div>
-      {studio.error && <div className="hub-notice" role="status">{studio.error}</div>}
-      <section className="gs-sec" aria-labelledby="gs-carts-h">
-        <h2 id="gs-carts-h">게임</h2>
-        <div className="gs-cart-grid">{studio.games.map((g) => <Cartridge key={g.id} g={g} now={now} onOpen={setOpen} />)}</div>
-      </section>
-      <div className="gs-split">
-        <Loot loot={studio.loot} onOpen={setOpen} />
-        <div className="gs-side">
-          <QuestLog feed={studio.feed} now={now} />
-          <NewGame studio={studio} />
-        </div>
-      </div>
-      {open && <Viewer a={open} onClose={() => setOpen(null)} />}
+  const [filter, setFilter] = useState<Filter>('진행 중');
+  const approvals = studio.games.filter((g) => g.nextAction?.owner);
+  const games = studio.games.filter((g) => matches(g, filter));
+  const firstCandidate = games.find((g) => g.status === 'candidate')?.id;
+  return <div className="gs" data-testid="game-studio">
+    <div className="gs-top">
+      {studio.error && <div className="hub-notice" role="status"><p>게임 자료를 불러오지 못했어요. 현재 상태는 확인 불가입니다.</p>{studio.games.length > 0 && <p>아래는 마지막으로 받은 자료입니다.</p>}<Original text={studio.error} /></div>}
+      <h2 className="gs-lead">{studio.error ? '게임 진행 상태 확인 불가' : approvals.length ? `진행 전 확인할 게임 ${approvals.length}개` : '현재 오너 확인 요청이 없어요'}</h2>
+      <p className="gs-meta">{studio.error ? '마지막 자료 기준' : '자료 연결됨 · 수집 시각'} <Stamp at={studio.generatedAt} now={now} /></p>
+      {approvals.length > 0 && <ul className="gs-approval" aria-label="오너 확인 목록">{approvals.map((g) => <li key={g.id}><h3>{g.title}</h3><p>{nextStep(g)}</p><p className="gs-meta">마지막 활동 <Stamp at={g.lastAt} now={now} /></p>{g.play && <a className="gs-btn" href={g.play.href} target="_blank" rel="noopener noreferrer">플레이 확인</a>}<Original text={g.nextAction?.text} /></li>)}</ul>}
+      <p className="gs-summary" data-testid="gs-lobby">{studio.error ? '작업 수 · 승인 요청 · 출시 수 확인 불가' : `작업 중 ${studio.summary.working} · 오너 확인 ${studio.summary.owner} · 막힘 ${studio.summary.blocked} · 출시 ${studio.summary.released} · 게임 ${studio.summary.games}`}</p>
     </div>
-  );
+    <section className="gs-sec" aria-labelledby="gs-carts-h"><h2 id="gs-carts-h">게임</h2>
+      <div className="gs-filters" role="group" aria-label="게임 상태 필터">{FILTERS.map((f) => <button type="button" key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{f} ({studio.error ? '확인 불가' : studio.games.filter((g) => matches(g, f)).length})</button>)}</div>
+      {!games.length ? <p className="gs-muted">{studio.error ? '게임 목록 확인 불가' : !studio.games.length ? '등록된 게임 없음' : '선택한 상태의 게임이 없어요'}</p> : <div className="gs-cart-grid">{games.map((g) => <Cartridge key={g.id} g={g} now={now} onOpen={setOpen} first={g.id === firstCandidate} />)}</div>}
+    </section>
+    <Party studio={studio} now={now} />
+    <div className="gs-split"><Loot studio={studio} onOpen={setOpen} /><QuestLog studio={studio} now={now} /></div>
+    <section className="gs-new" aria-labelledby="gs-new-h"><h2 id="gs-new-h">새 게임 만들기</h2>
+      {studio.pipeline.doc && <a className="gs-new-link" href={studio.pipeline.doc} target="_blank" rel="noopener noreferrer">참고 게임 선택 안내 <ExternalIcon /></a>}
+      <p>참고할 게임을 고르고 제작 계획을 확인하세요. 출시는 오너 승인 뒤에 진행됩니다.</p>
+    </section>
+    {open && <Viewer a={open} now={now} onClose={() => setOpen(null)} />}
+  </div>;
 }

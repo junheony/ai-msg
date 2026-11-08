@@ -11,7 +11,7 @@ import type { SfCrosspostGroup, SfCrosspostOp, SfFactoryBlockers, SfFactoryCard,
 import { SF_CROSSPOST_GROUPS } from '../../shared/hub-types';
 import type { CtlApi } from './controls/api';
 import { CtlConfirm } from './controls/Confirm';
-import { Toast, XP_GROUP_KO } from './CrosspostTodo';
+import { Toast, XP_GROUP_KO, VideoText, videoTime } from './CrosspostTodo';
 import { relTime } from './time';
 
 export type FactoryApi = Pick<CtlApi, 'factory'>;
@@ -86,13 +86,13 @@ function ItemBody({ it, byId, settled, onAsk, can }: { it: SfFactoryItem; byId: 
   return (
     <div className="sf-fb-body" data-testid={`sf-fb-row-${it.id}`}>
       <dl className="sf-fb-facts">
-        {it.nextStep && <div><dt>다음 단계</dt><dd>{it.nextStep}</dd></div>}
+        {it.nextStep && <div><dt>다음 단계</dt><dd><VideoText text={it.nextStep} /></dd></div>}
         {before.length > 0 && <div className="wait"><dt>먼저 끝나야 할 일</dt><dd>{known.length ? known.join(' · ') : '선행 작업'}{unknown > 0 && known.length > 0 ? ` 외 ${unknown}건` : ''}</dd></div>}
-        {it.waitFor && <div className="wait"><dt>기다리는 조건</dt><dd>{it.waitFor}</dd></div>}
+        {it.waitFor && <div className="wait"><dt>기다리는 조건</dt><dd><VideoText text={it.waitFor} /></dd></div>}
         {it.waitingCount !== null && it.waitingCount > 0 && <div><dt>대기 영상</dt><dd>{int(it.waitingCount)}편</dd></div>}
-        {it.scope && <div><dt>범위</dt><dd>{it.scope}</dd></div>}
+        {it.scope && <div><dt>범위</dt><dd><VideoText text={it.scope} /></dd></div>}
       </dl>
-      {it.lastError && <p className="sf-xp-err">{it.lastError}</p>}
+      {it.lastError && <div className="sf-xp-err"><VideoText text={it.lastError} fallback="이전 작업을 마치지 못했어요. 다음 단계를 확인해 주세요." /></div>}
       {it.targetKey === 'crosspost_todo' && <a className="sf-fb-ptr" href="#sf-xp-owner" data-testid={`sf-fb-ptr-${it.id}`}>크로스포스팅 할 일에서 채널별로 보기</a>}
       {reviewWait && !settled && <p className="sf-fb-note" data-testid={`sf-fb-review-${it.id}`}>{FB_REVIEW_WAIT}</p>}
       {it.group === 'decision' ? (
@@ -100,9 +100,9 @@ function ItemBody({ it, byId, settled, onAsk, can }: { it: SfFactoryItem; byId: 
           <p className={`sf-xp-decstate${choice ? (deferred ? ' deferred' : ' chosen') : ''}`}>{!choice ? '아직 정하지 않았어요' : deferred ? '보류 중' : `‘${choice}’(으)로 기록됨`}</p>
           {it.ops.includes('decide') && (
             <div className="sf-xp-opts" role="group" aria-label={`${it.title} 선택지`}>
-              {(it.options ?? []).map((o) => {
+              {(it.options ?? []).map((o, index) => {
                 const on = choice === o;
-                return <button key={o} type="button" className={`ctl-btn sm ${isDefer(o) ? 'ghost' : 'solid'}${on ? ' on' : ''}`} aria-pressed={on} disabled={!can} onClick={() => onAsk('decide', o)}>{o}</button>;
+                return <button key={o} type="button" className={`ctl-btn sm ${on || (!choice && index === 0 && !isDefer(o)) ? 'solid' : 'ghost'}${on ? ' on' : ''}`} aria-pressed={on} disabled={!can} onClick={() => onAsk('decide', o)}>{o} 선택 기록</button>;
               })}
             </div>
           )}
@@ -113,7 +113,7 @@ function ItemBody({ it, byId, settled, onAsk, can }: { it: SfFactoryItem; byId: 
           {settled
             ? <span className="sf-xp-ok">{settled.op === 'retry' ? (settled.result === 'noop' ? '이미 대기열에 있어요' : FB_RETRY_QUEUED) : settled.result === 'noop' ? '이미 완료돼 있어요' : '완료로 표시했어요'}</span>
             : it.ops.includes('retry') ? <button type="button" className="ctl-btn ghost sm" disabled={!can} onClick={() => onAsk('retry')}>재시도 요청</button>
-            : it.ops.includes('done') ? <button type="button" className="ctl-btn solid sm" disabled={!can || reviewWait} aria-label={reviewWait ? `완료 · ${FB_REVIEW_WAIT}` : undefined} onClick={() => onAsk('done')}>완료</button>
+            : it.ops.includes('done') ? <button type="button" className="ctl-btn solid sm" disabled={!can || reviewWait} aria-label={reviewWait ? `완료로 표시 · ${FB_REVIEW_WAIT}` : undefined} onClick={() => onAsk('done')}>완료로 표시</button>
             : null}
         </div>
       )}
@@ -128,9 +128,9 @@ function Card({ card, items, byId, now, settled, onAsk, can }: { card: SfFactory
     <article className={`sf-xp-card sf-fb-card g-${card.group}${done ? ' settled' : ''}`} data-testid={`sf-fb-card-${card.mergeKey}`}>
       <header className="sf-xp-ch">
         <h4>{card.title}</h4>
-        {first.since && <span className="sf-xp-sum">{relTime(first.since, now)}부터</span>}
+        {first.since && <span className="sf-xp-sum">{videoTime(first.since, now)}부터</span>}
       </header>
-      {(card.summary ?? first.why) && <p className="sf-fb-why">{card.summary ?? first.why}</p>}
+      {(card.summary ?? first.why) && <div className="sf-fb-why"><VideoText text={card.summary ?? first.why} /></div>}
       {items.map((it) => <ItemBody key={it.id} it={it} byId={byId} settled={settled[it.id]} can={can} onAsk={(op, choice) => onAsk({ item: it, op, ...(choice !== undefined ? { choice } : {}) })} />)}
     </article>
   );
@@ -148,37 +148,39 @@ export function FactoryBlockers({ fb, now, api, onChanged }: { fb: SfFactoryBloc
   const say = useCallback((t: string) => { setToast(t); if (toastT.current) clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(null), 1800); }, []);
   const byId = useMemo(() => new Map(fb.items.map((it) => [it.id, it])), [fb.items]);
   const counts = countsOverride ?? fb.counts;
+  const isRecorded = (it: SfFactoryItem) => { const choice = settled[it.id]?.choice ?? it.choice; return it.group === 'decision' && !!choice && !isDefer(choice); };
   const can = api !== null;
+  const groupCount = (g: SfCrosspostGroup) => g === 'decision' ? fb.items.filter((it) => it.group === 'decision' && !isRecorded(it)).length : counts?.[g] ?? 0;
   const copy = ask ? confirmCopy(ask) : null;
   return (
     <section className="sec open-static sf-sec sf-xp sf-fb" data-testid="sf-factory" aria-label="공장 막힌 작업">
-      <div className="sh"><span className="sec-title">공장 막힌 작업</span>{fb.updatedAt && <span className="n">{relTime(fb.updatedAt, now)} 정리</span>}</div>
+      <div className="sh"><span className="sec-title">공장 막힌 작업</span>{fb.updatedAt && <span className="n">{videoTime(fb.updatedAt, now)} 정리</span>}</div>
       <div className="b">
-        {fb.viewsPlan && <ViewsPlan plan={fb.viewsPlan} now={now} />}
+
         {fb.error || !counts ? <div className="sec-empty sf-fb-error" data-testid="sf-fb-error">{fb.error ?? '막힌 작업을 불러오지 못했어요'}</div> : (
           <>
             <nav className="sf-xp-tally" aria-label="묶음별 개수">
               {SF_CROSSPOST_GROUPS.map((g) => (
-                <a key={g} href={`#sf-fb-${g}`} className={`sf-xp-tile g-${g}${counts[g] ? '' : ' zero'}`} data-testid={`sf-fb-tally-${g}`}>
-                  <span className="sf-xp-tile-l">{FB_GROUP_KO[g].title}</span>
-                  <b>{counts[g]}</b>
+                <a key={g} href={`#sf-fb-${g}`} className={`sf-xp-tile g-${g}${groupCount(g) ? '' : ' zero'}`} data-testid={`sf-fb-tally-${g}`}>
+                  <span className="sf-xp-tile-l">{FB_GROUP_KO[g].title} 보기</span>
+                  <b>{groupCount(g)}</b>
                 </a>
               ))}
             </nav>
             {!can && <p className="sf-rule">버튼은 허브 제어가 연결된 화면에서 쓸 수 있어요.</p>}
-            {SF_CROSSPOST_GROUPS.map((g) => {
-              const cards = fb.cards.filter((c) => c.group === g);
+            {(['owner', 'decision', 'bot'] as const).map((g) => {
+              const cards = fb.cards.filter((c) => c.group === g && c.itemIds.some((id) => { const it = byId.get(id); return it && !isRecorded(it); }));
               return (
                 <div key={g} className={`sf-xp-group g-${g}`} id={`sf-fb-${g}`} data-testid={`sf-fb-group-${g}`}>
                   <div className="sf-xp-gh">
                     <h3>{FB_GROUP_KO[g].title}</h3>
-                    <span className="sf-xp-badge" aria-label={`${counts[g]}건`}>{counts[g]}</span>
+                    <span className="sf-xp-badge" aria-label={`${groupCount(g)}건`}>{groupCount(g)}</span>
                     <p>{FB_GROUP_KO[g].sub}</p>
                   </div>
                   {!cards.length ? <div className="sf-xp-none">{FB_GROUP_KO[g].empty}</div> : (
                     <div className="sf-xp-cards">
                       {cards.map((c) => {
-                        const items = c.itemIds.map((id) => byId.get(id)).filter((x): x is SfFactoryItem => !!x);
+                        const items = c.itemIds.map((id) => byId.get(id)).filter((x): x is SfFactoryItem => !!x && !isRecorded(x));
                         return items.length ? <Card key={c.mergeKey} card={c} items={items} byId={byId} now={now} settled={settled} onAsk={setAsk} can={can} /> : null;
                       })}
                     </div>
@@ -186,8 +188,13 @@ export function FactoryBlockers({ fb, now, api, onChanged }: { fb: SfFactoryBloc
                 </div>
               );
             })}
+            {fb.items.some(isRecorded) && <details className="sf-recorded"><summary>기록한 결정</summary>{fb.cards.filter((c) => c.group === 'decision').map((c) => {
+              const items = c.itemIds.map((id) => byId.get(id)).filter((x): x is SfFactoryItem => !!x && isRecorded(x));
+              return items.length ? <Card key={c.mergeKey} card={c} items={items} byId={byId} now={now} settled={settled} onAsk={setAsk} can={can} /> : null;
+            })}</details>}
           </>
         )}
+        {fb.viewsPlan && <details className="sf-plan-fold"><summary>조회수 개선 계획</summary><ViewsPlan plan={fb.viewsPlan} now={now} /></details>}
       </div>
       <Toast text={toast} />
       {ask && copy && api && (

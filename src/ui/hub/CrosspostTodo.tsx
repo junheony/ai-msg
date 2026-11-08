@@ -16,9 +16,18 @@ import { relTime } from './time';
 
 export type CrosspostApi = Pick<CtlApi, 'crosspost'>;
 
+/** Keep diagnostic strings available, but outside the normal reading flow. */
+export function VideoText({ text, fallback = '세부 내용 확인이 필요해요' }: { text: string | null | undefined; fallback?: string }) {
+  if (!text) return null;
+  const diagnostic = /(?:\b[\w.-]+\.(?:jsonl?|py|md|mp4|sh)\b|[\w.-]+\/[\w.-]+|\b[a-z]+_[a-z_]+\b|\b(?:queued|invalid|unknown|timeout|stale|SDK|Schema|commit|push)\b)/i.test(text) || !/[가-힣]/.test(text);
+  return diagnostic ? <><span>{fallback}</span><details className="sf-raw"><summary>원문 보기</summary><pre>{text}</pre></details></> : <>{text}</>;
+}
+
+export const videoTime = (iso: string | null | undefined, now: number): string => !iso || !Number.isFinite(Date.parse(iso)) ? '시각 미보고' : `${kstDay(iso).replace(/\(.\)/, '')} KST · ${relTime(iso, now)}`;
+
 export const XP_GROUP_KO: Record<SfCrosspostGroup, { title: string; sub: string; empty: string }> = {
   bot: { title: '봇이 처리 중', sub: '손대지 않아도 봇이 이어서 해요. 재시도는 매일 11:00 정기 작업이 대기열에서 꺼내 처리해요.', empty: '봇이 붙잡고 있는 일이 없어요.' },
-  owner: { title: '오너가 할 일', sub: '앱에서 직접 해야 하는 일이에요. 마친 채널은 완료를 눌러 주세요.', empty: '지금 직접 할 일은 없어요.' },
+  owner: { title: '오너가 할 일', sub: '앱에서 직접 해야 하는 일이에요. 마친 채널은 완료로 표시해 주세요.', empty: '지금 직접 할 일은 없어요.' },
   decision: { title: '결정 대기', sub: '정해 주시면 기록해 둬요. 계정을 대신 만들지는 않아요.', empty: '기다리는 결정이 없어요.' },
 };
 const PLATFORM_KO: Record<string, string> = { tiktok: 'TikTok', instagram: 'Instagram', youtube: 'YouTube', x: 'X', facebook: 'Facebook' };
@@ -64,7 +73,7 @@ type Settled = { op: SfCrosspostOp; choice?: string; result: 'ok' | 'noop' };
 type Ask = { item: SfCrosspostItem; card: SfCrosspostCard; op: SfCrosspostOp; choice?: string };
 
 function confirmCopy(a: Ask): { title: string; body: string; label: string } {
-  const who = a.item.channelId ? a.item.channel ?? a.item.id : a.card.title;
+  const who = a.item.channelId ? a.item.channel ?? '채널 미확인' : a.card.title;
   if (a.op === 'done') return { title: `${who} — 완료로 표시할까요?`, body: `${a.card.title}을(를) 마쳤을 때만 눌러 주세요. 표시하면 이 채널은 할 일 목록에서 빠져요.`, label: '완료로 표시' };
   if (a.op === 'retry') return { title: `${who} — 재시도 대기열에 넣을까요?`, body: `재시도 대기열에 넣어요. 바로 실행되지는 않고, 매일 ${XP_RETRY_AT} 정기 작업이 대기열을 꺼내 다시 시도해요. (${XP_RETRY_NEXT})`, label: '대기열에 넣기' };
   const defer = a.choice === '보류' || a.choice === 'defer';
@@ -86,7 +95,7 @@ function OwnerRow({ it, steps, settled, onAsk, onCopy, can }: { it: SfCrosspostI
       <div className="sf-xp-acts">
         {it.youtubeUrl && <button type="button" className="ctl-btn ghost sm" onClick={() => onCopy(it.youtubeUrl!)} aria-label={`${it.channel ?? ''} 유튜브 주소 복사`}>주소 복사</button>}
         {settled ? <span className="sf-xp-ok">완료로 표시했어요</span>
-          : it.ops.includes('done') && <button type="button" className="ctl-btn solid sm" disabled={!can} onClick={() => onAsk('done')}>완료</button>}
+          : it.ops.includes('done') && <button type="button" className="ctl-btn solid sm" disabled={!can} onClick={() => onAsk('done')}>완료로 표시</button>}
       </div>
     </li>
   );
@@ -100,7 +109,7 @@ function BotRow({ it, now, settled, onAsk, can, showLock }: { it: SfCrosspostIte
       <div className="sf-xp-who">
         <b>{it.channel ?? '전체 채널'}</b>
         <span className={`sf-xp-state${left !== null ? ' lock' : ''}`}>{state}{it.attempts > 0 && ` · 시도 ${it.attempts}회`}</span>
-        {it.lastError && <span className="sf-xp-err">{it.lastError}</span>}
+        {it.lastError && <div className="sf-xp-err"><VideoText text={it.lastError} fallback="이전 시도를 마치지 못했어요. 조건을 확인한 뒤 재시도를 요청해 주세요." /></div>}
       </div>
       <div className="sf-xp-acts">
         {settled ? <span className="sf-xp-ok">{XP_RETRY_QUEUED}</span>
@@ -115,7 +124,7 @@ function BotRow({ it, now, settled, onAsk, can, showLock }: { it: SfCrosspostIte
 function DecisionBody({ it, now, settled, onAsk, can }: { it: SfCrosspostItem; now: number; settled?: Settled; onAsk: (op: SfCrosspostOp, choice: string) => void; can: boolean }) {
   const choice = settled?.choice ?? it.choice;
   const deferred = settled ? settled.choice === '보류' || settled.choice === 'defer' : it.deferred;
-  const status = !choice ? '아직 정하지 않았어요' : deferred ? `보류 중${!settled && it.decidedAt ? ` · ${relTime(it.decidedAt, now)}` : ''}` : `‘${choice}’(으)로 기록됨${!settled && it.decidedAt ? ` · ${relTime(it.decidedAt, now)}` : ''}`;
+  const status = !choice ? '아직 정하지 않았어요' : deferred ? `보류 중${!settled && it.decidedAt ? ` · ${videoTime(it.decidedAt, now)}` : ''}` : `‘${choice}’(으)로 기록됨${!settled && it.decidedAt ? ` · ${videoTime(it.decidedAt, now)}` : ''}`;
   const names = it.channels.length ? it.channels : it.channel ? it.channel.split(' · ') : [];
   return (
     <div className="sf-xp-dec" data-testid={`sf-xp-row-${it.id}`}>
@@ -123,10 +132,10 @@ function DecisionBody({ it, now, settled, onAsk, can }: { it: SfCrosspostItem; n
       <p className={`sf-xp-decstate${choice ? (deferred ? ' deferred' : ' chosen') : ''}`}>{status}</p>
       {it.ops.includes('decide') && (
         <div className="sf-xp-opts" role="group" aria-label={`${it.title} 선택지`}>
-          {(it.options ?? []).map((o) => {
+          {(it.options ?? []).map((o, index) => {
             const on = choice === o;
             const defer = o === '보류';
-            return <button key={o} type="button" className={`ctl-btn sm ${defer ? 'ghost' : 'solid'}${on ? ' on' : ''}`} aria-pressed={on} disabled={!can} onClick={() => onAsk('decide', o)}>{o}</button>;
+            return <button key={o} type="button" className={`ctl-btn sm ${on || (!choice && index === 0 && !defer) ? 'solid' : 'ghost'}${on ? ' on' : ''}`} aria-pressed={on} disabled={!can} onClick={() => onAsk('decide', o)}>{o} 선택 기록</button>;
           })}
         </div>
       )}
@@ -186,19 +195,21 @@ export function CrosspostTodo({ todo, now, api, onChanged }: { todo: SfCrosspost
   const byId = useMemo(() => new Map(todo.items.map((it) => [it.id, it])), [todo.items]);
   const can = api !== null;
 
-  const groups = SF_CROSSPOST_GROUPS.map((g) => ({ g, cards: todo.cards.filter((c) => c.group === g) }));
+  const isRecorded = (it: SfCrosspostItem) => { const choice = settled[it.id]?.choice ?? it.choice; return it.group === 'decision' && !!choice && choice !== '보류' && choice !== 'defer'; };
+  const groups = (['owner', 'decision', 'bot'] as const).map((g) => ({ g, cards: todo.cards.filter((c) => c.group === g && c.itemIds.some((id) => { const it = byId.get(id); return it && !isRecorded(it); })) }));
+  const groupCount = (g: SfCrosspostGroup) => g === 'decision' ? todo.items.filter((it) => it.group === 'decision' && !isRecorded(it)).length : counts?.[g] ?? 0;
   const copy = ask ? confirmCopy(ask) : null;
   return (
     <section className="sec open-static sf-sec sf-xp" data-testid="sf-crosspost" aria-label="크로스포스팅 할 일">
-      <div className="sh"><span className="sec-title">크로스포스팅 할 일</span>{todo.updatedAt && <span className="n">{relTime(todo.updatedAt, now)} 정리</span>}</div>
+      <div className="sh"><span className="sec-title">크로스포스팅 할 일</span>{todo.updatedAt && <span className="n">{videoTime(todo.updatedAt, now)} 정리</span>}</div>
       <div className="b">
         {todo.error ? <div className="sec-empty">{todo.error}</div> : (
           <>
             <nav className="sf-xp-tally" aria-label="묶음별 개수">
               {SF_CROSSPOST_GROUPS.map((g) => (
-                <a key={g} href={`#sf-xp-${g}`} className={`sf-xp-tile g-${g}${counts[g] ? '' : ' zero'}`} data-testid={`sf-xp-tally-${g}`}>
-                  <span className="sf-xp-tile-l">{XP_GROUP_KO[g].title}</span>
-                  <b>{counts[g]}</b>
+                <a key={g} href={`#sf-xp-${g}`} className={`sf-xp-tile g-${g}${groupCount(g) ? '' : ' zero'}`} data-testid={`sf-xp-tally-${g}`}>
+                  <span className="sf-xp-tile-l">{XP_GROUP_KO[g].title} 보기</span>
+                  <b>{groupCount(g)}</b>
                 </a>
               ))}
             </nav>
@@ -207,19 +218,23 @@ export function CrosspostTodo({ todo, now, api, onChanged }: { todo: SfCrosspost
               <div key={g} className={`sf-xp-group g-${g}`} id={`sf-xp-${g}`} data-testid={`sf-xp-group-${g}`}>
                 <div className="sf-xp-gh">
                   <h3>{XP_GROUP_KO[g].title}</h3>
-                  <span className="sf-xp-badge" aria-label={`${counts[g]}건`}>{counts[g]}</span>
+                  <span className="sf-xp-badge" aria-label={`${groupCount(g)}건`}>{groupCount(g)}</span>
                   <p>{XP_GROUP_KO[g].sub}</p>
                 </div>
                 {!cards.length ? <div className="sf-xp-none">{XP_GROUP_KO[g].empty}</div> : (
                   <div className="sf-xp-cards">
                     {cards.map((c) => {
-                      const items = c.itemIds.map((id) => byId.get(id)).filter((x): x is SfCrosspostItem => !!x);
+                      const items = c.itemIds.map((id) => byId.get(id)).filter((x): x is SfCrosspostItem => !!x && !isRecorded(x));
                       return items.length ? <Card key={c.mergeKey} card={c} items={items} now={now} settled={settled} onAsk={setAsk} onCopy={onCopy} can={can} /> : null;
                     })}
                   </div>
                 )}
               </div>
             ))}
+            {todo.items.some(isRecorded) && <details className="sf-recorded"><summary>기록한 결정</summary>{todo.cards.filter((c) => c.group === 'decision').map((c) => {
+              const items = c.itemIds.map((id) => byId.get(id)).filter((x): x is SfCrosspostItem => !!x && isRecorded(x));
+              return items.length ? <Card key={c.mergeKey} card={c} items={items} now={now} settled={settled} onAsk={setAsk} onCopy={onCopy} can={can} /> : null;
+            })}</details>}
           </>
         )}
       </div>

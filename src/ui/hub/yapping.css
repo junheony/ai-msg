@@ -14,7 +14,7 @@
 .yp-cap + .yp-cap { border-left: 1px solid var(--line); }
 .yp-label { font-size: var(--fs-base); color: var(--muted); }
 .yp-cap strong { font-family: var(--hub-font); font-size: var(--fs-hub-2xl, var(--fs-display)); line-height: 1.1; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.yp-limit { color: var(--muted); font-size: .6em; }
+.yp-limit { color: var(--muted); font-size: 14px; }
 .yp-cap meter { width: 100%; height: 6px; display: block; border: 0; border-radius: 6px; background: var(--track); }
 .yp-cap meter::-webkit-meter-bar { background: var(--track); border: 0; }
 .yp-cap meter::-webkit-meter-optimum-value { background: var(--mode-ink, var(--accent)); }
@@ -103,7 +103,7 @@
 .yp-card-body { padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .yp-card-missing p { margin: 0; font-size: var(--fs-sm); color: var(--muted); line-height: 1.6; word-break: keep-all; }
 .yp-card h4 { margin: 0 0 8px; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); letter-spacing: .02em; }
-.yp-card small { color: var(--muted); font-size: .62em; font-weight: 400; }
+.yp-card small { color: var(--muted); font-size: 14px; font-weight: 400; }
 .yp-quiet { color: var(--muted); font-size: var(--fs-xs); }
 p.yp-quiet { margin: 0; line-height: 1.55; word-break: keep-all; }
 .yp-warn-text { color: var(--hub-warn); }
@@ -194,3 +194,68 @@ p.yp-quiet { margin: 0; line-height: 1.55; word-break: keep-all; }
 .yp-limits-window dd { white-space: normal; word-break: keep-all; }
 .yp-top-num time { color: inherit; }
 @media(max-width: 720px) { .yp-limits dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } .yp-limits-window { grid-column: 1 / -1; } }
+/* Owner-facing reading scale and controls; keep the lacquer/nacre palette. */
+.yp-home { font-size: 16px; line-height: 1.5; }
+.yp-home .yp-section-head h3 { font-family: var(--voice, 'Hahmlet Variable', Hahmlet, serif); font-size: 22px; }
+.yp-home :is(.yp-section-head > span, .yp-card-meta, .yp-quiet, .yp-chip, .yp-stats dt, .yp-top-num, .yp-lane p, .yp-tag, .yp-slots li, .yp-picks a, .yp-jobs, .yp-pending-areas li, .yp-next, .yp-daily-note, .yp-daily-scale, .yp-daily-dates, .yp-recent time, .yp-link-hint, .yp-rising-topic, .yp-rising-stats span, .yp-source-body, .yp-sources summary > span + span) { font-size: 14px; line-height: 1.5; }
+.yp-home :is(.yp-card small, .yp-limit, .yp-line small, .yp-cap p, .yp-growth p) { font-size: 14px; }
+.yp-home :is(.yp-label, .yp-top-text, .yp-picks strong, .yp-checks li, .yp-line, .yp-empty, .yp-card-missing p) { font-size: 16px; }
+.yp-home .yp-meters strong { font-size: 16px; }
+.yp-home .yp-cap strong { font-size: 26px; white-space: normal; }
+.yp-home .yp-card h4 { font-size: 16px; letter-spacing: normal; }
+.yp-home .yp-daily-scale strong > span { font-size: 14px; }
+.yp-home .yp-daily-readout { font-size: 15px; }
+.yp-home .yp-status { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; }
+.yp-home .yp-status p { margin: 0; font-family: var(--voice, 'Hahmlet Variable', Hahmlet, serif); font-size: 30px; line-height: 1.4; letter-spacing: -.025em; }
+.yp-home .yp-status p > span { display: block; margin-top: 8px; font: 16px/1.5 var(--font); color: var(--muted); letter-spacing: normal; }
+.yp-home .yp-status time { display: block; font-size: 16px; font-family: var(--font); letter-spacing: normal; }
+.yp-home .yp-status a { display: inline-flex; align-items: center; }
+.yp-home :is(button, select, summary) { min-width: 44px; min-height: 44px; box-sizing: border-box; font: inherit; }
+.yp-home a { min-height: 44px; }
+.yp-home summary { cursor: pointer; padding: 10px 0; }
+.yp-home :is(button, select) { border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg-raised); color: var(--fg); padding: 8px 12px; }
+.yp-home button { cursor: pointer; transition: background-color 150ms, border-color 150ms; }
+.yp-home button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.yp-home button:disabled { opacity: .5; cursor: default; }
+.yp-home :is(button, select, summary, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.yp-home .yp-daily-controls { padding: 12px 20px 0; display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
+.yp-home .yp-daily-controls label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.yp-home .yp-daily-controls select { font-size: 16px; max-width: 100%; }
+.yp-home .yp-feed-filter { display: flex; flex-wrap: wrap; gap: 8px; }
+.yp-home .yp-recent a { display: block; text-decoration: none; }
+.yp-home .yp-recent a:hover .yp-link-hint { text-decoration: underline; }
+.yp-home :is(.yp-feed-text, .yp-rising-post a) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow: hidden; }
+.yp-home .yp-more { margin: 8px 20px 16px; }
+.yp-home .yp-budget-rules { display: flex; gap: 8px 24px; flex-wrap: wrap; padding: 12px 20px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+.yp-home .yp-today { grid-template-columns: minmax(0, 1fr); }
+.yp-home .yp-today .yp-card-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.yp-home .yp-ops { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.yp-home .yp-card-actions { grid-row: span 2; }
+.yp-home .yp-card-health { grid-column: auto; }
+.yp-home .yp-card-fold > summary { padding: 12px 20px; color: var(--muted); }
+.yp-home .yp-slots { flex-direction: column; scroll-margin-top: 100px; }
+.yp-home .yp-slots li { flex-wrap: wrap; white-space: normal; }
+.yp-home .yp-chip-ok i { background: var(--accent); box-shadow: none; }
+.yp-home .yp-slots li[data-state="done"] { border-color: var(--accent); }
+.yp-home .yp-meters li[data-state="unknown"] .yp-label { color: var(--hub-warn); }
+.yp-home .yp-raw { font-size: 14px; color: var(--muted); min-width: 0; }
+.yp-home .yp-raw pre { margin: 0; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; background: var(--panel); }
+.yp-home .yp-source-body { display: block; }
+.yp-home .yp-source-body li { display: grid; grid-template-columns: 1fr auto; }
+.yp-home .yp-source-body .yp-raw { grid-column: 1 / -1; }
+@media(max-width: 720px) {
+  .yp-home .yp-status p { font-size: 26px; }
+  .yp-home .yp-section-head h3 { font-size: 20px; }
+  .yp-home .yp-today .yp-card-body, .yp-home .yp-ops { grid-template-columns: minmax(0, 1fr); }
+  .yp-home .yp-card-actions { grid-row: auto; }
+  .yp-home .yp-daily-controls { padding-inline: 16px; }
+  .yp-home .yp-daily-controls label { order: -1; flex-basis: 100%; }
+  .yp-home .yp-daily-controls button { flex: 1; }
+  .yp-home .yp-cap strong { font-size: 24px; }
+  .yp-home .yp-checks li, .yp-home .yp-jobs li > div { flex-wrap: wrap; }
+  .yp-home .yp-jobs li > div > span:last-child { flex-shrink: 1; }
+  .yp-home .yp-picks a { display: inline-flex; align-items: center; }
+}
+@media(prefers-reduced-motion: reduce) { .yp-home *, .yp-home *::before, .yp-home *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+.yp-home .yp-heading h2 a { display: inline-flex; align-items: center; }

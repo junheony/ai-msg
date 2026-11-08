@@ -252,7 +252,7 @@ it('keeps yapping source failures inside the collapsed source panel and only cou
   const { container } = page('yapping', { mode: value });
   const panel = container.querySelector('.yp-sources')!;
   expect(panel.hasAttribute('open')).toBe(false);
-  expect(panel.querySelector('summary')?.textContent).toContain('야핑봇 API 응답 느림 (6/7)');
+  expect(panel.querySelector('summary')?.textContent).toContain('6곳의 기록을 읽지 못했어요');
   const footer = container.querySelector('footer')!;
   expect(footer.textContent).toContain('소스 1/7');
   expect(footer.textContent).not.toMatch(/api|실패|시간 초과/);
