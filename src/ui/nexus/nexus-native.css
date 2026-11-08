@@ -3,7 +3,7 @@
 /* 모드 페이지: 허브의 폭 제한·안쪽 여백·등장 애니메이션을 풀고 대시보드가 제 폭을 쓰게 */
 .hub-page[data-mode="nexus"] { max-width: none; padding: 0; gap: 0; --fs-2xs: 14px; }
 .hub-page[data-mode="nexus"] > * { animation: none; }
-.hub-page[data-mode="nexus"] > .ph { padding-left: 24px; padding-right: 24px; }
+.hub-page[data-mode="nexus"] > .ph { margin-left: 0; margin-right: 0; padding-left: 24px; padding-right: 24px; } /* 모드 페이지 padding 을 0 으로 했으니 허브 머리의 음수 여백(-32/-20/-14px)도 걷는다 — 390px 에서 머리가 화면 밖으로 삐져나오던 원인 */
 .hub-page[data-mode="nexus"] > .foot { padding: 10px 24px 16px; }
 /* 머리 안 NEXUS 상태 알약(고장·수집·KILL·무장) */
 .nx-head { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: var(--fs-xs); color: var(--muted); }
@@ -62,7 +62,7 @@
   .nxr .nxn-find .t { display: none; }
   .nxr .nxn-find kbd { display: none; }
   .nxr .nxn-pop { left: 12px; }
-  .hub-page[data-mode="nexus"] > .ph { padding-left: 12px; padding-right: 12px; }
+  .hub-page[data-mode="nexus"] > .ph { margin-left: 0; margin-right: 0; padding-left: 12px; padding-right: 12px; }
 }
 
 /* ── 상태 화면(없음·고장·불러오는 중)과 읽기 전용 띠 ── */

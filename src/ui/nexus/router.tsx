@@ -57,6 +57,27 @@ export function nativeHref(href: string, cur?: NexusLoc): string {
   return toNative(u.pathname + u.search + u.hash);
 }
 
+/* ───── 같은 종목 건네기 ─────
+ * 화면 본문의 링크가 종목을 받는 화면(?sym=)으로 가는데 종목을 안 적었으면, 지금 보고 있는 종목을 붙인다.
+ * 예) /coin/GMT 의 "크라임 →"(/crime) → /crime?sym=GMT. 원본 대시보드는 이 자리에서 종목을 떨어뜨렸다(CoinPage.tsx).
+ * 메뉴(NexusNav)는 제외 — 메뉴는 화면을 '새로' 여는 길이라 종목을 끌고 가지 않는다. */
+export const SYM_SCREENS: ReadonlySet<string> = new Set(['/crime', '/basket', '/coins/bubble', '/coins/team', '/garduri', '/orderflow', '/signal/cards', '/smallcap', '/listing']);
+export function currentSym(loc: NexusLoc): string | null {
+  const q = loc.search.get('sym');
+  if (q) return q;
+  const m = /^\/(coin|pools|lboard)\/([^/]+)$/.exec(loc.path);
+  return m?.[2] ? decodeURIComponent(m[2]) : null;
+}
+export function carrySym(href: string, cur: NexusLoc): string {
+  if (!href.startsWith('/') || href.startsWith('//') || href.startsWith('/?') || href.startsWith('/hub/')) return href;
+  const sym = currentSym(cur);
+  if (!sym) return href;
+  const u = new URL(href, 'http://nx.local');
+  if (!SYM_SCREENS.has(u.pathname) || u.searchParams.has('sym')) return href;
+  u.searchParams.set('sym', sym);
+  return u.pathname + u.search + u.hash;
+}
+
 export function readLoc(): NexusLoc {
   return parseNativeUrl(new URL(window.location.href));
 }

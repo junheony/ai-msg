@@ -25,9 +25,9 @@ import '@nexus-dash/components/v2/v2.css';
 import './nexus-native.css';
 import CoinDrawer from '@nexus-dash/components/obs/r2/CoinDrawer';
 import { GROUPS, HUBS } from '@nexus-dash/components/obs/groups';
-import { NexusRouterProvider, isPlainClick, nativeHref, useNexusRouter, type NexusLoc } from './router';
+import { NexusRouterProvider, isPlainClick, nativeHref, useNexusRouter, type NexusLoc, carrySym } from './router';
 import { matchRoute, type NxRoute } from './routes';
-import { NxNotFound, NxRedirect } from './shims/navigation';
+import { NxNotFound, NxRedirect, setNxSignal } from './shims/navigation';
 import { READONLY_EVENT } from './shims/fetch';
 import { NexusNav } from './NexusNav';
 import Link from './shims/link';
@@ -136,7 +136,15 @@ function RouteView() {
   const { loc, navigate, tick } = useNexusRouter();
   const m = useMemo(() => matchRoute(loc.path), [loc.path]);
   const key = `${loc.path}?${loc.search.toString()}#${tick}`;
-  if (!m) return <NotFoundView />;
+  // 화면 코드가 notFound() 를 부르면 여기 표시가 켜진다(화면 키가 바뀌면 꺼진다).
+  const [nfKey, setNfKey] = useState<string | null>(null);
+  // redirect()/notFound() 신호기 — 자식이 그리기 전에 등록돼야 하므로 렌더 중에 건다.
+  setNxSignal({
+    redirect: (to) => queueMicrotask(() => navigate(to, { replace: true })),
+    notFound: () => queueMicrotask(() => setNfKey(key)),
+  });
+  useEffect(() => () => setNxSignal(null), []);
+  if (!m || nfKey === key) return <NotFoundView />;
   const Page = lazyFor(m.route);
   const props: PageProps = { params: m.params, searchParams: searchObj(loc.search) };
   return (
@@ -176,7 +184,7 @@ function onBodyClick(e: MouseEvent<HTMLDivElement>, loc: NexusLoc, navigate: (h:
   if (e.defaultPrevented || !isPlainClick(e)) return;
   const a = (e.target as HTMLElement).closest('a[href]') as HTMLAnchorElement | null;
   if (!a || a.hasAttribute('data-nx-href') || a.target || a.hasAttribute('download')) return;
-  const raw = a.getAttribute('href') ?? '';
+  const raw = carrySym(a.getAttribute('href') ?? '', loc);
   const native = nativeHref(raw, loc);
   if (native === raw || !native.startsWith('/?')) return;
   e.preventDefault();

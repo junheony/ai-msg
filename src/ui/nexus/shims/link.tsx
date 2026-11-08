@@ -1,6 +1,6 @@
 /** next/link 대신 — 같은 글자(href)를 허브 주소(`/?hub=nexus&nx=…`)로 바꿔 그린다. 누르면 화면 안에서 이동. */
 import { forwardRef, useContext, type AnchorHTMLAttributes, type MouseEvent } from 'react';
-import { NexusRouterContext, nativeHref, isPlainClick } from '../router';
+import { NexusRouterContext, carrySym, nativeHref, isPlainClick } from '../router';
 
 type UrlObject = { pathname?: string | null; query?: Record<string, string | number | boolean | null | undefined> | string | null; hash?: string | null };
 type Props = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> & {
@@ -12,6 +12,8 @@ type Props = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> & {
   passHref?: boolean;
   legacyBehavior?: boolean;
   locale?: string | false;
+  /** 지금 보는 종목을 ?sym= 로 끌고 간다(기본 켬). 메뉴 링크는 끈다. */
+  carry?: boolean;
 };
 
 function hrefString(h: string | UrlObject): string {
@@ -28,11 +30,12 @@ function hrefString(h: string | UrlObject): string {
 }
 
 const Link = forwardRef<HTMLAnchorElement, Props>(function Link(
-  { href, prefetch: _p, replace, scroll: _s, shallow: _sh, passHref: _ph, legacyBehavior: _lb, locale: _lc, onClick, children, ...rest },
+  { href, prefetch: _p, replace, scroll: _s, shallow: _sh, passHref: _ph, legacyBehavior: _lb, locale: _lc, carry, onClick, children, ...rest },
   ref,
 ) {
   const ctx = useContext(NexusRouterContext);
-  const raw = hrefString(href);
+  const plain = hrefString(href);
+  const raw = ctx && carry !== false ? carrySym(plain, ctx.loc) : plain;
   const native = nativeHref(raw);
   const click = (e: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(e);

@@ -82,6 +82,7 @@ export function nexusNativePlugin(): Plugin {
   const dash = nexusDashDir();
   const under = (id: string) => id.startsWith(dash + path.sep);
   const fetchShim = path.join(SHIMS, 'fetch.ts');
+  const styleShim = path.join(SHIMS, 'NxStyle.tsx');
   return {
     name: 'nexus-native',
     enforce: 'pre',
@@ -109,6 +110,17 @@ export function nexusNativePlugin(): Plugin {
       out = out.replace(/process\.env\.([A-Z_][A-Z0-9_]*)/g, (_m, k: string) => JSON.stringify(ENV[k]) ?? 'undefined');
       // 화면 안 <img src="/api/…"> — 주소 하나뿐이지만 글자 그대로 접두한다.
       out = out.replace(/src=\{`\/api\//g, 'src={`/hub/p/nexus/api/');
+      // 번들 로고·아이콘(public/logos, public/icons)도 허브 원점에는 없다 — 프록시로.
+      out = out.replace(/([`'"])\/(logos|icons)\//g, '$1/hub/p/nexus/$2/');
+      // inline <style> 은 허브 CSP 가 막는다 → CSSOM 으로 넣는 shim 으로(보안 설정은 손대지 않는다).
+      if (/<style[\s>]/.test(out)) {
+        out = out
+          .replace(/<style dangerouslySetInnerHTML=\{\{\s*__html:\s*([^}]+?)\s*\}\}\s*\/>/g, '<__NxStyle css={$1} />')
+          .replace(/<style>/g, '<__NxStyle>')
+          .replace(/<\/style>/g, '</__NxStyle>');
+        if (/<style[\s>]/.test(out)) throw new Error(`nexus-native: ${path.relative(dash, file)} 에 바꾸지 못한 <style> 가 있다`);
+        out = `import { __NxStyle } from ${JSON.stringify(styleShim)};\n` + out;
+      }
       if (file === path.join(dash, 'lib/api.ts')) {
         // ws://<허브 호스트>:8080 은 허브 원점에서 닿지 않는다 — 연결 자체를 하지 않는다(화면은 폴링으로 산다).
         out = out.replace('if (typeof window === "undefined") return noop;', 'return noop;');

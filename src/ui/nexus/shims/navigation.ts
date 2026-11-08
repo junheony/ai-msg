@@ -13,14 +13,30 @@ export class NxNotFound extends Error {
   }
 }
 
+/**
+ * redirect()/notFound() 는 Next 에서 렌더 중 던지는 신호다. 여기서는 에러 경계로 던지면 React 가 콘솔에
+ * 오류로 남기므로, 화면 뿌리(RouteView)가 등록한 신호기로 길을 안내하고 렌더는 '끝나지 않는 대기'로 멈춘다 —
+ * 다음 화면이 이 컴포넌트를 내리면 그만이다. 신호기가 없을 때(테스트 등)만 옛 방식대로 던진다.
+ */
+export interface NxSignal { redirect: (to: string, permanent: boolean) => void; notFound: () => void }
+let signal: NxSignal | null = null;
+export function setNxSignal(s: NxSignal | null): void { signal = s; }
+const NEVER: Promise<never> = new Promise(() => {});
+
 export function redirect(to: string): never {
-  throw new NxRedirect(to);
+  if (!signal) throw new NxRedirect(to);
+  signal.redirect(to, false);
+  throw NEVER;
 }
 export function permanentRedirect(to: string): never {
-  throw new NxRedirect(to, true);
+  if (!signal) throw new NxRedirect(to, true);
+  signal.redirect(to, true);
+  throw NEVER;
 }
 export function notFound(): never {
-  throw new NxNotFound();
+  if (!signal) throw new NxNotFound();
+  signal.notFound();
+  throw NEVER;
 }
 
 function loc(): NexusLoc {

@@ -55,14 +55,14 @@ export function NexusNav() {
   const arch: Sub[] = sec.key === 'home' ? (ARCHIVE as Sub[]) : [];
   const foldOn = folded.find((u) => isOn(u.href));
   const link = (u: Sub, cls: string) => (
-    <Link key={u.href} href={u.href} className={cls + (isOn(u.href) ? ' on' : '')} aria-current={isOn(u.href) ? 'page' : undefined}>{u.label}</Link>
+    <Link carry={false} key={u.href} href={u.href} className={cls + (isOn(u.href) ? ' on' : '')} aria-current={isOn(u.href) ? 'page' : undefined}>{u.label}</Link>
   );
 
   return (
     <div className="nxn" data-testid="nexus-nav" data-section={sec.key}>
       <nav className="nxn-secs" aria-label="NEXUS 구역">
         {(SECTIONS as Section[]).map((s) => (
-          <Link key={s.key} href={s.href} className={'nxn-sec' + (s.key === sec.key ? ' on' : '')} aria-current={s.key === sec.key ? 'page' : undefined} title={s.q}>{s.label}</Link>
+          <Link carry={false} key={s.key} href={s.href} className={'nxn-sec' + (s.key === sec.key ? ' on' : '')} aria-current={s.key === sec.key ? 'page' : undefined} title={s.q}>{s.label}</Link>
         ))}
         <button type="button" className="nxn-find" onClick={() => setOpen(true)} aria-label="코인·화면 찾기 (⌘K)">
           <span aria-hidden="true">⌕</span><span className="t">코인·화면 찾기</span><kbd>⌘K</kbd>
@@ -84,7 +84,7 @@ export function NexusNav() {
                 {arch.length ? (
                   <details className="nxn-arch">
                     <summary>보관 {arch.length}개 — 쓸모 없어 뺀 화면(주소는 그대로)</summary>
-                    {arch.map((u) => <Link key={u.href} href={u.href} className="nxn-it" title={u.href}>{u.label}</Link>)}
+                    {arch.map((u) => <Link carry={false} key={u.href} href={u.href} className="nxn-it" title={u.href}>{u.label}</Link>)}
                   </details>
                 ) : null}
               </div>
