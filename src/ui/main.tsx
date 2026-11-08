@@ -23,6 +23,8 @@ import './hub/opsmap.css';
 import './hub/limits.css';
 // BRIEF25: rotation and short windows (rail, terminal bar, landscape phone) — last, over every sheet.
 import './hub/fit25.css';
+// The terminal inside the hub frame: the icon rail beside the session list, thin themed scrollbars.
+import './hub/terminal-chrome.css';
 import { applyPrefs, loadPrefs } from './prefs';
 import { pinShell, relaxViewport, watchShell } from './shellFit';
 import { watchShortScreen } from './shortScreen';

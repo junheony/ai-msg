@@ -14,7 +14,6 @@ import { openInNewTab } from './ShareMenu';
 import { isMacPlatform, isPinMod, isSafariBrowser, pinKeyLabel } from '../shortcuts';
 import { hasOpenModal } from '../autoReload';
 import { useLongPress } from './FileMenu';
-import { DeckMark } from './DeckMark';
 import { AvatarFace, assignMonograms, avatarIndex, monogram, publishSessionAvatars, type MonoRow, type SessionAvatar } from './SessionIcon';
 import { SessionIconButton } from './SessionIconPicker';
 import { isAutomatedSession } from '../sessionFilters';
@@ -566,7 +565,8 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
       }}
       onScroll={revealed ? () => setRevealed(null) : undefined}>
       <div className="sidebar-head">
-        <span className="sidebar-brand"><DeckMark className="sidebar-brand-mark" />MSG</span>
+        {/* The app's name is the mode switch's ("MSG 터미널") above; this column is the sessions. */}
+        <span className="sidebar-brand">세션</span>
         <span className="grow" />
         <button ref={searchBtn} type="button" className="icon-btn" aria-label="검색" title="세션 검색" aria-expanded={searchOpen} onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}><SearchIcon /></button>
         <span className="new-menu-wrap">

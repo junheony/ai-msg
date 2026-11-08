@@ -862,13 +862,12 @@ describe('Sidebar rows: list rows (avatar, title + time, meta, ⋯ on demand)', 
     expect(screen.queryByTestId('archived-group')).toBeNull();
   });
 
-  it('head: brand, 검색 opens / closes the box (Esc too, clearing it, focus back on 검색) with a 명령 팔레트 button', () => {
+  it('head: 세션 label, 검색 opens / closes the box (Esc too, clearing it, focus back on 검색) with a 명령 팔레트 button', () => {
     const onOpenPalette = vi.fn();
     const p = [{ cwd: '/w/one', name: 'one', pinned: false, sessions: [s('s1', '/w/one', 'first')] }];
     const { container } = render(<Sidebar projects={p} currentSessionId={null} onOpen={noop} onNew={noop} onRefresh={noop} onOpenPalette={onOpenPalette} onOpenFolder={noop} />);
     const brand = container.querySelector('.sidebar-head .sidebar-brand')!;
-    expect(brand.textContent).toBe('MSG');
-    expect(brand.querySelector('svg.deck-mark')).not.toBeNull();
+    expect(brand.textContent).toBe('세션');
     expect(screen.queryByLabelText('세션 검색')).toBeNull();
     openSearch();
     const box = screen.getByLabelText('세션 검색');
