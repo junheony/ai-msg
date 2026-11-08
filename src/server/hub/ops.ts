@@ -200,11 +200,12 @@ function buildPrinter(p: OpsProfile, row: Record<string, unknown> | null, mirror
   const uptimeMs = host === 'server' ? (unit.since ? Math.max(0, now - Date.parse(unit.since)) : null) : proc?.uptimeMs ?? null;
   const subParts: string[] = [];
   let state: HubState = 'ok';
+  const SUB_KO: Record<string, string> = { dead: '종료됨', failed: '실패', exited: '끝남', auto_restart: '재시작 대기', disabled: '자동 시작 끔', masked: '잠금' };
   const reasons: string[] = [];
   if (!up) {
     // Process confirmed running but not printing ⇒ warn; otherwise down.
     state = running === true ? 'warn' : 'down';
-    subParts.push(running === false ? (host === 'server' ? `유닛 ${UNIT_STATE_KO[unit.active]}${unit.sub ? ` (${unit.sub})` : ''}` : 'launchd 프로세스 없음') : daemon === 'stalled' ? '데몬 stalled' : stale ? '데몬 응답 없음' : '데몬 상태 없음');
+    subParts.push(running === false ? (host === 'server' ? `유닛 ${UNIT_STATE_KO[unit.active]}${unit.sub ? ` (${SUB_KO[unit.sub] ?? unit.sub})` : ''}` : 'launchd 프로세스 없음') : daemon === 'stalled' ? '데몬 멈춤' : stale ? '데몬 응답 없음' : '데몬 상태 없음');
   } else {
     if (host === 'remote' && macOk === false) { state = 'warn'; subParts.push(`맥북 연결 끊김 · 마지막 확인 ${mac.at !== null ? fmtAgo(Math.max(0, now - mac.at)) : '없음'}`); reasons.push('ssh 실패 — 미러 파일·상태 API 값으로 표시'); }
     else if (uptimeMs !== null) subParts.push(`가동 ${fmtDuration(uptimeMs)}`);
@@ -220,7 +221,7 @@ function buildPrinter(p: OpsProfile, row: Record<string, unknown> | null, mirror
   if (watch?.level && watch.level !== 'OK' && state === 'ok') state = 'warn';
   const cleanServer = host === 'server' && unit.active === 'inactive' && (unit.result === null || unit.result === 'success');
   const paused: Printer['paused'] = up ? null : cleanServer && (unit.fileState === 'disabled' || unit.fileState === 'masked') ? 'off' : cleanServer || (host === 'remote' && macOk === true && running === false) ? 'clean' : null;
-  if (paused === 'off') { state = 'idle'; subParts[0] = `유닛 꺼 둠 (${unit.fileState})`; }
+  if (paused === 'off') { state = 'idle'; subParts[0] = `유닛 꺼 둠 (${SUB_KO[unit.fileState ?? ""] ?? unit.fileState})`; }
   const noteParts = [...reasons, overCeiling ? `비용 천장 초과 (${fmtBps(bps)} > ${fmtBps(num(ceiling?.bps))})` : null, watch?.why ? `${watch.level && watch.level !== 'OK' ? `[${watch.level}] ` : ''}${watch.why}` : null, host === 'remote' && proc?.pid ? `launchd pid ${proc.pid}` : null, !row && mirror.files ? '상태 API 없음 — 미러 파일 값' : null].filter((x): x is string => !!x);
   return {
     profile: p, name: PROFILE_KO[p], label: (row ? str(row.label, 40) : null) ?? mirror.label, host, hostLabel, daemon, heartbeat, hbAgeS, volume, cost, bps,
@@ -374,7 +375,7 @@ export async function collectOps(deps: HubDeps): Promise<HubMode> {
       decide(main ? 0 : 1, main ? '메인 프린터 정지 — 즉시 확인' : `${p.name} 정지 — 의도된 것인지 확인`);
       continue;
     }
-    if (p.daemon === 'stalled') { alerts.push({ level: main ? 'bad' : 'warn', text: `${p.name} 데몬 stalled`, at: p.heartbeat }); worse('warn'); decide(1, `${p.name} 데몬 stalled — 로그 확인`); }
+    if (p.daemon === 'stalled') { alerts.push({ level: main ? 'bad' : 'warn', text: `${p.name} 데몬 멈춤`, at: p.heartbeat }); worse('warn'); decide(1, `${p.name} 데몬 멈춤 — 로그 확인`); }
     if (p.hbAgeS !== null && p.hbAgeS > HEARTBEAT_ALERT_S) { alerts.push({ level: 'warn', text: `${p.name} 하트비트 ${fmtAgo(p.hbAgeS * 1000)}`, at: p.heartbeat }); worse('warn'); }
     if (p.overCeiling) { alerts.push({ level: 'warn', text: `${p.name} 비용 천장 초과 · ${fmtBps(p.bps)} > ${fmtBps(p.ceilingBps)}` }); worse('warn'); decide(2, `${p.name} 비용 천장 초과 — 레인·클립 점검`); }
     if (p.running === false) { alerts.push({ level: 'warn', text: p.host === 'server' ? `${p.name} 서버 유닛 ${UNIT_STATE_KO[p.unit.active]}인데 하트비트 생존 — 어디서 도는지 확인` : `${p.name} 맥북 launchd 프로세스 없음인데 하트비트 생존 — 확인` }); worse('warn'); decide(2, `${p.name} 프로세스 없음·하트비트 생존 — 어디서 도는지 확인`); }
@@ -409,9 +410,12 @@ export async function collectOps(deps: HubDeps): Promise<HubMode> {
   const headline = modePaused ? `프린터 ${printers.length}대 모두 멈춤 · 실패 아님 (${printers.map(pauseWhy).join(' · ')})` : `프린터 ${up.length}${up.length === printers.length ? '대' : `/${printers.length}`} 가동(서버 ${upServer} · 맥북 ${upRemote})${downNames.length ? `, ${downNames.join('·')} 정지` : ''}${vol !== null ? ` · 오늘 거래량 ${fmtUsd(vol)}` : ''}${cost !== null ? ` · 비용 ${fmtUsd(cost)}${bps !== null ? ` (${fmtBps(bps)})` : ''}` : ''}`;
   const decision = decisions.sort((a, b) => a.rank - b.rank)[0]?.text ?? (modePaused && state === 'ok' ? '조치 없음 — 일부러 멈춰 둔 상태, 다시 켜면 가동으로 돌아와요' : state === 'ok' ? '조치 없음' : '주의 항목 확인');
   const kpis: HubKpi[] = [
-    kpi('오늘 거래량', vol === null ? '—' : fmtUsd(vol), { hint: `${printers.filter((p) => p.volume !== null).length}계정 합` }),
-    kpi('오늘 비용', cost === null ? '—' : fmtUsd(cost), { status: cost === null ? 'info' : 'warn', hint: cost === null ? undefined : `PnL ${fmtSignedUsd(-cost)} · 거래량 프린터` }),
-    kpi('평균 bps', bps === null ? '—' : fmtFix(bps, 2), { unit: 'bps', hint: '비용 ÷ 거래량' }),
+    // all printers stopped on purpose: today's $0.00 is "nothing ran", said as such instead of a zero that reads like a result
+    ...(modePaused && !vol ? [kpi('오늘 거래', '멈춤 중', { status: 'info', hint: '모든 프린터 멈춤 · 오늘 거래·비용 없음' })] : [
+      kpi('오늘 거래량', vol === null ? '—' : fmtUsd(vol), { hint: `${printers.filter((p) => p.volume !== null).length}계정 합` }),
+      kpi('오늘 비용', cost === null ? '—' : fmtUsd(cost), { status: cost === null ? 'info' : 'warn', hint: cost === null ? undefined : `PnL ${fmtSignedUsd(-cost)} · 거래량 프린터` }),
+      kpi('평균 bps', bps === null ? '—' : fmtFix(bps, 2), { unit: 'bps', hint: '비용 ÷ 거래량' }),
+    ]),
     kpi('가동 프린터', `${up.length}/${printers.length}`, { status: up.length === printers.length ? 'ok' : modePaused ? 'info' : printers.some((p) => !p.up && p.profile === 'main') ? 'bad' : 'warn', hint: `서버 ${upServer} · 맥북 ${upRemote}` }),
     kpi('7일 XAU 왕복 비용', tripBps === null ? '—' : fmtFix(tripBps, 2), { unit: 'bps', hint: costObj ? `${num(costObj.trip_cost_usd) !== null ? fmtUsd(num(costObj.trip_cost_usd)!) : '—'} · ${num(costObj.trips) !== null ? `${fmtInt(num(costObj.trips)!)}회` : '—'} · 메인` : '/api/ops 없음' }),
     kpi('메이커 체결률', fillRate === null ? '—' : fmtPct(fillRate <= 1 ? fillRate * 100 : fillRate), { hint: costObj && num(costObj.maker_filled) !== null ? `${fmtInt(num(costObj.maker_filled)!)}/${fmtInt(num(costObj.maker_attempted) ?? 0)} · 7일` : '7일' }),

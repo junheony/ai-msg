@@ -341,7 +341,7 @@ export async function collectUpdown(deps: HubDeps): Promise<HubMode> {
   const tunnelNote = sec.text('DB 기록', TUNNEL_NOTE, { note: `psql ${db.error ?? '응답 없음'}`, open: true });
   if (rec) {
     const ctrlLine = ctrlBp7 === null ? `${CONTROL_LABEL}: —` : `${CONTROL_LABEL}: ${fmtBp(ctrlBp7)} 히트 점수 (7일)${ctrlBpToday !== null ? ` · 오늘 ${fmtBp(ctrlBpToday)}` : ''}`;
-    sections.push(sec.text('집계 기준', `페이퍼 · 헤드라인은 히트 점수 합계(수익률 아님) · 대조군 제외 · KST 달력 7일\n${ctrlLine}`, { open: true }));
+    sections.push(sec.text('집계 기준', `페이퍼 · 헤드라인은 히트 점수 합계(수익률 아님) · 대조군 제외 · KST 달력 7일\n${ctrlLine}`, { open: false }));
     const label = (d: string): string => d.slice(5);
     const series: HubChartSeries[] = [
       { name: 'BNB', values: days.map((d) => dayBp('BNB', d)), style: 'bar', color: 'warn' },
@@ -353,7 +353,7 @@ export async function collectUpdown(deps: HubDeps): Promise<HubMode> {
     sections.push(sec.chart(`일별 히트 점수 ${CHART_DAYS}일`, days.map(label), series, { unit: '히트 점수', zero: true, open: true, note: 'KST 일 기준 · 히트 점수(대조군 제외) · 누적은 14일 시작부터 · 페이퍼' }));
     sections.push(sec.table(`최근 콜 ${rec.trades.length}건`, ['시각(KST)', '자산', '브레인', '방향', '결과', '히트 점수', '라운드'],
       rec.trades.map((t) => [fmtKst(t.at), t.asset, brainName(t.brain), ko(SIDE_KO, t.side), ko(RESULT_KO, t.result), t.bp === null ? '—' : fmtBp(t.bp), `#${t.roundNo}`]),
-      { open: true, num: [5, 6], note: '채점된 콜만 · 기권 제외 · 히트 채점 전 콜은 —' }));
+      { open: false, num: [5, 6], note: '채점된 콜만 · 기권 제외 · 히트 채점 전 콜은 —' }));
   } else sections.push(tunnelNote);
   if (brains.length > 0) {
     sections.push(sec.table(`브레인 성적 (30일 보드${rec ? ' + 7일 DB' : ''})`, ['이름', '규칙', 'n', '승률', '엣지', '등급', '연승', '7일 승/패', '7일 히트 점수'],

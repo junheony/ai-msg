@@ -81,7 +81,7 @@ const WORDS: [RegExp, string][] = [
   [/\bstale\b|오래됨/g, '오래됨'],
 ];
 /** A date or clock the duration column already says: "10-15 00:43", "11-06", "08:22". */
-const STAMP = /\b\d{1,2}-\d{1,2}(?:\s+\d{1,2}:\d{2})?\b|\b\d{1,2}:\d{2}\b/g;
+const STAMP = /\b(?:\d{4}-)?\d{1,2}-\d{1,2}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?(?:\s*KST)?\b|\b\d{1,2}:\d{2}(?:\s*KST)?\b/g;
 
 /**
  * One alert line in the owner's words, or null when nothing readable is left. The mode name is dropped (the row shows
@@ -105,6 +105,7 @@ export function humanize(text: string, modeName?: string): string | null {
     .split(/\s+/).filter((w) => PROPER.test(w) || !(/^(?=[\w.]*[a-z])[a-z][\w.]*$/i.test(w) || /[\\/]|\.[a-z0-9]{2,4}$/i.test(w))).join(' ')
     .replace(/^[\s,·:]+|[\s,·:]+$/g, '')
     .replace(/\s{2,}/g, ' ')
+    .replace(/\(\s*(?:[,·]\s*)?/g, '(')
     .replace(/\(\s*\)/g, '')
     .trim()
     .replace(/〔(\d+)〕/g, (_, i: string) => names[Number(i)] ?? ''));

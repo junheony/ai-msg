@@ -158,3 +158,10 @@ describe('정하실 일', () => {
     expect(headlineOf({ decide: null, leaks: [] })).toBe('정하실 일도, 막힌 곳도 없어요');
   });
 });
+
+describe('humanize — dated asides', () => {
+  it('drops a whole KST stamp instead of leaving "(2026- KST"', () => {
+    expect(humanize('MSG 전면 개편 · 리드 브리프 (2026-11-08 23:45 KST, 오너 요청 t298u)')).not.toMatch(/2026-|KST|\(\s|\(,/);
+    expect(humanize("MSG '블로그 자동화' 탭 추가 (2026-11-08 오너 요청, 네이버 블로그 자동 운영봇 경유)")).toMatch(/\(오너 요청/);
+  });
+});

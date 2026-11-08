@@ -260,13 +260,13 @@ describe('OPS collector', () => {
     expect(m.state).toBe('down');
     const cs = cards(m.page!.sections);
     expect(cs.map((c) => [c.title, c.state])).toEqual([['메인', 'down'], ['서브1', 'warn'], ['서브2', 'warn'], ['서브3', 'ok']]);
-    expect(cs[0]!.sub).toBe('유닛 정지 (dead) · 하트비트 20분 전');
-    expect(cs[1]!.sub).toBe('데몬 stalled · 하트비트 40초 전');
+    expect(cs[0]!.sub).toBe('유닛 정지 (종료됨) · 하트비트 20분 전');
+    expect(cs[1]!.sub).toBe('데몬 멈춤 · 하트비트 40초 전');
     expect(cs[2]!.note).toBe('비용 천장 초과 (4.2 bps > 3.5 bps) · launchd pid 72748');
     expect(m.page!.headline).toBe('프린터 2/4 가동(서버 0 · 맥북 2), 메인·서브1 정지 · 오늘 거래량 $470,000 · 비용 $92.50 (2.0 bps)');
     expect(m.page!.decision).toBe('메인 프린터 정지 — 즉시 확인');
     expect(m.page!.kpis[3]).toMatchObject({ label: '가동 프린터', value: '2/4', status: 'bad' });
-    expect(m.alerts.slice(0, 3).map((a) => [a.level, a.text])).toEqual([['bad', '메인(서버) 정지 · 유닛 정지 (dead) · 하트비트 20분 전'], ['warn', '서브1(서버) 정지 · 데몬 stalled · 하트비트 40초 전'], ['warn', '서브2 비용 천장 초과 · 4.2 bps > 3.5 bps']]);
+    expect(m.alerts.slice(0, 3).map((a) => [a.level, a.text])).toEqual([['bad', '메인(서버) 정지 · 유닛 정지 (종료됨) · 하트비트 20분 전'], ['warn', '서브1(서버) 정지 · 데몬 멈춤 · 하트비트 40초 전'], ['warn', '서브2 비용 천장 초과 · 4.2 bps > 3.5 bps']]);
     expect(m.alerts[0]!.hint).toBe('risex-printer.service 확인');
     const lanes = section(m.page!.sections, /^레인 현황$/) as Extract<HubSection, { kind: 'table' }>;
     expect(lanes.rows.filter((r) => r[1] === '서브2(맥북)').map((r) => r[2])).toEqual(['가동', '가동']);
@@ -342,7 +342,7 @@ describe('OPS collector', () => {
       expect(m.paused?.signal).toBe('메인 유닛 꺼 둠 · 서브1 정상 종료 · 서브2 launchd 내림 · 서브3 launchd 내림');
       expect(m.paused?.since).toBe(new Date(sec(-80_000) * 1000).toISOString());
       expect(m.alerts.filter((a) => a.level !== 'info')).toEqual([]);
-      expect(m.alerts.find((a) => /메인/.test(a.text))?.text).toBe('메인(서버) 멈춤 · 유닛 꺼 둠 (disabled) · 하트비트 22시간 13분 전');
+      expect(m.alerts.find((a) => /메인/.test(a.text))?.text).toBe('메인(서버) 멈춤 · 유닛 꺼 둠 (자동 시작 끔) · 하트비트 22시간 13분 전');
       expect(m.page!.headline).toMatch(/^프린터 4대 모두 멈춤 · 실패 아님/);
       expect(m.page!.decision).toMatch(/^조치 없음/);
       expect(cards(m.page!.sections).map((c) => c.state)).toEqual(['idle', 'idle', 'idle', 'idle']);

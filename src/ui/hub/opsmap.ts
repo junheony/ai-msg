@@ -127,7 +127,11 @@ const VERDICT: Record<OrgVerdict, { word: string; tone: LogEntry['tone'] }> = {
 };
 /** A job's goal as a short title: its first clause. */
 export const goalTitle = (goal: string): string => {
-  const g = goal.split(/(?<=[.。])\s|,\s/)[0]!.replace(/[.。]$/, '').trim();
+  let src = goal.replace(/`([^`]*)`/g, '$1');
+  // asides and paths are detail ("`/`(90%, 남은 175G)와 …"): the title is the words around them
+  for (let i = 0; i < 3 && /\([^()]*\)/.test(src); i++) src = src.replace(/\s*\([^()]*\)/g, '');
+  src = src.replace(/(^|\s)[/~][^\s]*?(?:와|과|에서|의|을|를|은|는|에)?(?=\s|$)/g, '$1').replace(/\s{2,}/g, ' ').trim();
+  const g = src.split(/(?<=[.。])\s|,\s/)[0]!.replace(/[.。]$/, '').trim();
   return g.length > 34 ? `${g.slice(0, 33).trimEnd()}…` : g || '작업';
 };
 const firstSentence = (s: string) => s.split(/(?<=[.。])\s/)[0]!.trim();

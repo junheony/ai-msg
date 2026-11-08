@@ -28,7 +28,8 @@ function val(v: number | null | undefined, unit?: string): string {
   const t = a >= 1000 ? tick(r) : (Number.isInteger(r) ? String(r) : a >= 100 ? String(Math.round(r)) : a >= 10 ? r.toFixed(1) : a >= 0.01 ? r.toFixed(2) : r.toPrecision(2)).replace('-', '−');
   // a currency sign leads the number (−$60.2K, not −60.2K$); a word unit follows it
   if (unit === '$') return t.startsWith('−') ? `−$${t.slice(1)}` : `$${t}`;
-  return unit ? `${t}${unit}` : t;
+  // a symbol unit hugs the number (2.5억, 40%); a spelled-out one gets a space (−585 히트 점수)
+  return unit ? (/^[가-힯]{3,}|\s/.test(unit) ? `${t} ${unit}` : `${t}${unit}`) : t;
 }
 
 /** Nice axis bounds: at most four ticks, the zero line inside when asked. */
