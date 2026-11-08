@@ -102,6 +102,27 @@ export interface SrSnapshot {
   feeds: { sr: SrFeedMeta; status: SrFeedMeta };
   /** The room's status feed, or null when it has never answered. */
   room: SrRoomStatus | null;
+  /**
+   * A PREVIEW snapshot MSG itself rebuilt (scripts/sr/refresh-preview.ts → ~/.local/state/ai-msg/sr-preview/, never the
+   * room's production file): analytical zones, 미검증, shown only inside a closed fold — never on the chart, never a level.
+   * Absent / null when the preview directory holds no file.
+   */
+  preview?: SrPreview | null;
+}
+
+/** The preview file as the panel sees it: the same zone shape, its own freshness, and a fixed 미검증 label. */
+export interface SrPreview {
+  source: string;
+  snapshotAt: string | null;
+  createdAt: string | null;
+  ageHours: number | null;
+  policy: string;
+  schemaVersion: string;
+  symbols: string[];
+  ranges: SrRange[];
+  rangeCount: number;
+  /** Always 미검증: the preview path is MSG's own output, not the room's published snapshot. */
+  validation: '미검증 · 프리뷰 경로';
 }
 
 /** What `/api/hub/sr` answers when neither feed does: never a stack, never a URL. */

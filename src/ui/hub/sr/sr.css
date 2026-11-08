@@ -109,7 +109,10 @@
 .sr-fold-title { font-weight: 600; color: var(--fg-strong); }
 .sr-fold-note { font-size: var(--fs-2xs); color: var(--faint); }
 .sr-fold[open] > :not(summary) { margin: 0 12px 12px; }
-.sr-archive .sr-twrap { border: 0; box-shadow: none; }
+.sr-archive .sr-twrap, .sr-preview .sr-twrap { border: 0; box-shadow: none; }
+.sr-preview { border-style: dashed; margin-top: 8px; }
+.sr-preview .sr-t tr { opacity: .85; }
+.sr-preview-note { margin-top: 6px; }
 .sr-archive .sr-t tr { opacity: .72; }
 .sr-tech .sr-two { padding-top: 4px; }
 .sr-cap-snap { flex-basis: 100%; font-size: var(--fs-2xs); color: var(--muted); }

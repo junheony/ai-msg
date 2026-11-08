@@ -8,6 +8,8 @@
  * merged, srLevels.ts), their distance from the last close and the snapshot's own KST time. A snapshot older than 24 h
  * is one calm line — its zones leave the chart and the levels, and sit only inside a closed 보관(오래됨) fold, never as a
  * level to act on. Room diagnostics, the DCA report and the snapshot file meta live in a closed 기술 세부 fold.
+ * A PREVIEW snapshot (MSG's own rebuild into a preview path, `preview` on the answer) is 미검증 material: its nearest
+ * 2 + 2 zones for the symbol sit in a closed 미리보기 fold with the file's own time — never on the chart, never a level.
  * DCA is reported only as the bot reports it: today that is "미보고"; nothing about fills or stages is invented.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -200,7 +202,20 @@ export function SrPanel({ api = liveSrApi, now = Date.now(), feed }: SrPanelProp
 
   // Old zones are archive material: never on the chart, never a level, only inside the closed fold below.
   const archive = stale && rows.length > 0;
-  const zoneTable = (list: SrRow[], view: 'focus' | 'raw' | 'archive') => (
+  // The preview file, narrowed to this symbol by the server: overlapping zones merged, nearest two per side, as a table only.
+  const previewAll = cur?.preview ?? meta?.preview ?? null;
+  const preview = useMemo(() => {
+    if (!previewAll || !symbol) return previewAll;
+    const ranges = previewAll.ranges.filter((r) => r.symbol === symbol);
+    return { ...previewAll, ranges, rangeCount: ranges.length };
+  }, [previewAll, symbol]);
+  const previewAgeH = preview ? srAgeHours(preview.ageHours, preview.snapshotAt, now) : null;
+  const previewRows = useMemo(() => {
+    if (!preview) return [];
+    const near = nearestMaterial(mergeSameSide(preview.ranges), last?.c ?? null);
+    return sortRows([...near.support, ...near.resistance], last?.c ?? null);
+  }, [preview, last]);
+  const zoneTable = (list: SrRow[], view: 'focus' | 'raw' | 'archive' | 'preview') => (
     <div className="twrap sr-twrap">
       <table className="t sr-t" data-testid="sr-table" data-view={view}>
         <thead><tr><th>방향</th><th className="n">구간</th><th className="n">거리</th><th>등급</th><th>TF</th></tr></thead>
@@ -296,6 +311,17 @@ export function SrPanel({ api = liveSrApi, now = Date.now(), feed }: SrPanelProp
                   </details>
                 </>
               )}
+              {preview && (
+                <details className="sr-fold sr-preview" data-testid="sr-preview">
+                  <summary>
+                    <span className="sr-fold-title">미리보기 스냅샷 · 미검증</span>
+                    <span className="sr-fold-note">{fmtKstFull(preview.snapshotAt)}{previewAgeH !== null ? ` (${ageText(previewAgeH)}${srStale(previewAgeH) ? ' · 오래됨' : ''})` : ''} · 프리뷰 경로 · {symbol} 구간 {preview.rangeCount}개 · 차트·레벨에 올리지 않음 · 판단 근거 아님</span>
+                  </summary>
+                  {previewRows.length > 0
+                    ? <>{zoneTable(previewRows, 'preview')}<p className="tr-rule sr-preview-note">핵심 {previewRows.length}개 · 변 당 최대 2개 · 겹침 합침 · 파일 {preview.source} · {preview.validation} · 운영 스냅샷 아님</p></>
+                    : <p className="sec-empty">{symbol}: 미리보기 파일에 구간 없음 · 파일 {preview.source} · 심볼 {preview.symbols.length}개</p>}
+                </details>
+              )}
             </div>
           </div>
         )}
@@ -317,6 +343,7 @@ export function SrPanel({ api = liveSrApi, now = Date.now(), feed }: SrPanelProp
                     <div><dt>구간 · 심볼</dt><dd>{n(room.srSnapshot.rangeCount)} · {n(room.srSnapshot.symbolCount)}</dd></div>
                   </dl>}
                   <p className="tr-rule">정책 {meta.policy || '—'} · 등급 {meta.method.tiers || '—'} · 파일 {meta.source || '—'}{meta.generatedAt ? ` · 응답 생성 ${fmtKstFull(meta.generatedAt)}` : ''} · 읽기 전용</p>
+                  <p className="tr-rule" data-testid="sr-preview-state">미리보기 스냅샷 {preview ? `${preview.source} · ${fmtKstFull(preview.snapshotAt)} · ${preview.validation}` : '없음 · scripts/sr/refresh-preview.ts 수동 실행으로 프리뷰 경로에 생성 (운영 파일 미변경)'}</p>
                 </div>
               </div>
             </details>

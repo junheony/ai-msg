@@ -396,5 +396,48 @@ describe('SrPanel default view · stale snapshot', () => {
     go('#sr-raw=BTCUSDT');
     await waitFor(() => expect(screen.getByTestId('sr-table').dataset.view).toBe('archive'));
     expect(screen.getByTestId('sr-chart').dataset.ranges).toBe('');
+    // no preview file: no fold, the tech details say so and how one is made
+    expect(screen.queryByTestId('sr-preview')).toBeNull();
+    expect(screen.getByTestId('sr-preview-state').textContent).toContain('미리보기 스냅샷 없음');
+  });
+  it('a PREVIEW snapshot (MSG\'s own rebuild) is a closed 미검증 fold with its own time and the nearest 2 + 2 zones — never on the chart, never a level', async () => {
+    const PREV_AT = new Date(NOW - 2 * 3_600_000).toISOString();
+    const prevZones = [
+      srZone('p-sup-1', 'BTCUSDT', 'support', 109_000, 109_400, 3), srZone('p-sup-2', 'BTCUSDT', 'support', 107_000, 107_300, 2), srZone('p-sup-3', 'BTCUSDT', 'support', 99_000, 99_500, 5),
+      srZone('p-res-1', 'BTCUSDT', 'resistance', 112_000, 112_300, 4), srZone('p-eth', 'ETHUSDT', 'support', 3_000, 3_050, 1),
+    ];
+    const prevApi = api({ sr: vi.fn(async (s: string | null) => {
+      const ranges = s ? prevZones.filter((z) => z.symbol === s) : prevZones;
+      const stale = { ...srSnap(s), ageHours: STALE_H, snapshotAt: new Date(NOW - STALE_H * 3_600_000).toISOString() };
+      return { ...stale, preview: { source: 'sr_ranges_vpvr_mtf_preview_20261031_1600.json', snapshotAt: PREV_AT, createdAt: PREV_AT, ageHours: 2, policy: 'paper_only', schemaVersion: 'SRRangesFile_v1', symbols: ['BTCUSDT', 'ETHUSDT'], ranges, rangeCount: ranges.length, validation: '미검증 · 프리뷰 경로' as const } };
+    }) });
+    const { container } = render(<SrPanel api={prevApi} now={NOW} />);
+    await waitFor(() => expect(screen.getByTestId('sr-preview')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('sr-chart')).toBeTruthy());
+    const fold = screen.getByTestId('sr-preview') as HTMLDetailsElement;
+    expect(fold.tagName).toBe('DETAILS');
+    expect(fold.open).toBe(false);
+    expect(container.querySelectorAll('details[open]').length).toBe(0);
+    const sum = fold.querySelector('summary')!.textContent!;
+    expect(sum).toContain('미리보기 스냅샷 · 미검증');
+    expect(sum).toContain('2026-10-31 16:00 KST');
+    expect(sum).toContain('2.0시간 전');
+    expect(sum).not.toContain('오래됨');
+    expect(sum).toContain('BTCUSDT 구간 4개');
+    expect(sum).toContain('판단 근거 아님');
+    // the live (stale) snapshot still rules the chart and the levels: nothing from the preview reaches them
+    expect(screen.getByTestId('sr-chart').dataset.ranges).toBe('');
+    expect(screen.queryByTestId('sr-levels')).toBeNull();
+    expect(screen.queryByTestId('sr-fresh')).toBeNull();
+    // inside: nearest two per side (the far support left out), distance from the last close
+    const table = fold.querySelector('[data-testid="sr-table"]') as HTMLElement;
+    expect(table.dataset.view).toBe('preview');
+    const trs = within(table).getAllByRole('row').slice(1);
+    expect(trs.length).toBe(3);
+    expect(trs.map((r) => r.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('−0.73%'), expect.stringContaining('+1.95%'), expect.stringContaining('−2.59%')]));
+    expect(trs.some((r) => r.textContent!.includes('99,'))).toBe(false);
+    expect(fold.textContent).toContain('운영 스냅샷 아님');
+    expect(fold.textContent).toContain('sr_ranges_vpvr_mtf_preview_20261031_1600.json');
+    expect(screen.getByTestId('sr-preview-state').textContent).toContain('미검증 · 프리뷰 경로');
   });
 });
