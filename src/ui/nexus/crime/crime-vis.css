@@ -43,7 +43,7 @@
 .nxr .cv-tbl th, .nxr .cv-tbl td { padding: 5px 4px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nxr .cv-tbl th { color: var(--muted); font-weight: 600; font-size: var(--cv-f); position: sticky; top: 0; background: var(--panel); z-index: 1; }
 .nxr .cv-tbl th.r, .nxr .cv-tbl td.r { text-align: right; font-family: var(--mono); }
-.nxr .cv-tbl th:nth-child(1) { width: 96px; } .nxr .cv-tbl td:first-child { white-space: normal; } .nxr .cv-tbl td:first-child .cr-chip { white-space: normal; line-height: 1.15; text-align: center; } /* '체결·가격 엇갈림' 처럼 긴 라벨은 두 줄로 — 잘리지 않게 */
+.nxr .cv-tbl th:nth-child(1) { width: 96px; } .nxr .cv-tbl td:first-child { white-space: normal; } .nxr .cv-tbl td:first-child .cr-act { white-space: normal; line-height: 1.15; text-align: center; } /* '체결·가격 엇갈림' 처럼 긴 라벨은 두 줄로 — 잘리지 않게 */
 .nxr .cv-tbl th:nth-child(2) { width: 72px; } .nxr .cv-tbl th.sp { width: 92px; } .nxr .cv-tbl th:nth-child(4) { width: 96px; }
 .nxr .cv-tbl th:nth-child(5) { width: 58px; } .nxr .cv-tbl th:nth-child(6) { width: 58px; } .nxr .cv-tbl th:nth-child(7) { width: 58px; }
 .nxr .cv-tbl tbody tr { cursor: pointer; }
