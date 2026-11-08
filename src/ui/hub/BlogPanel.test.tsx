@@ -2,7 +2,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { BlogPost, BlogResponse } from '../../shared/blog-types';
-import { BlogPage, nextLine, publishedPosts, upcomingPosts, whenText } from './BlogPanel';
+import { BlogPage, nextLine, publishedPosts, summaryLine, upcomingPosts, whenText } from './BlogPanel';
 
 afterEach(cleanup);
 
@@ -30,6 +30,11 @@ describe('blog lists', () => {
     expect(nextLine(ps, Date.parse('2026-11-11T00:00:00Z'))).toMatch(/^예정일 지남 11.10/);
     expect(nextLine([post({ title: 'undated', state: 'APPROVED' })], 0)).toBeNull();
   });
+  it('counts the same posts as the board, and a dated draft says it is still a draft', () => {
+    const ps = [post({ title: 'a', state: 'APPROVED' }), post({ title: 'b', state: 'READY' }), post({ title: 'd', state: 'DRAFT', scheduledAt: '2026-11-10' }), post({ title: 'x', state: 'DONE' })];
+    expect(summaryLine(ps)).toBe('승인된 2편이 발행을 기다리고, 1편이 나갔어요.');
+    expect(nextLine(ps, Date.parse('2026-11-09T00:00:00Z'))).toBe('다음 발행 11.10 · 네이버 · d (아직 초안)');
+  });
   it('shows KST and never invents an hour', () => {
     expect(whenText('2026-11-06T14:08:00Z')).toBe('11.06 23:08');
     expect(whenText('2026-11-06')).toBe('11.06');
@@ -41,6 +46,7 @@ describe('BlogPage', () => {
     render(<BlogPage api={{ get: async () => response({ posts: [post({ title: '승인 글', state: 'APPROVED' })] }) }} />);
     expect((await screen.findByTestId('blog-naver-wait')).textContent).toContain('데이터 대기 중');
     expect(within(screen.getByTestId('blog-upcoming')).getByText('승인 글')).toBeTruthy();
+    expect(screen.getByTestId('blog-upcoming').textContent).toContain('날짜 미정 1편');
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['다시 불러오기']);
   });
   it('separates owners and links a published post', async () => {

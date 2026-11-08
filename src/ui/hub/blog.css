@@ -87,3 +87,10 @@ a.bl-card:hover { color: var(--accent); }
   .bl-row { grid-template-columns: auto minmax(0, 1fr) auto; }
   .bl-row-title { grid-column: 1 / -1; grid-row: 2; }
 }
+
+/* 발행 예정 splits the calendar from the approved-but-undated; a dated draft says it is still a draft */
+.bl-sub { margin: 20px 0 0; font-size: var(--fs-md, 15px); font-weight: 600; color: var(--fg-strong); }
+.bl-sub .num { font-variant-numeric: tabular-nums; }
+.bl-draft { margin-left: 8px; font-style: normal; font-size: var(--fs-sm, 14px); color: var(--muted); }
+/* what the numbers leave out is part of the answer, so it is body text, not a muted aside */
+.bl-note { margin: 0; color: var(--fg); font-size: var(--fs-md, 15px); line-height: 1.5; }

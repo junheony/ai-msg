@@ -106,7 +106,7 @@ export function NextTask({ feed, runId, onClose, onShowRuns }: { feed: ControlsF
               {error && <p className="ctl-err" role="alert">{error}</p>}
               <div className="ctl-actions">
                 <button type="button" className="ctl-btn ghost" onClick={onClose}>취소</button>
-                <button type="submit" className="ctl-btn solid" disabled={!ready}>다음</button>
+                <button type="submit" className="ctl-btn solid" disabled={!ready}>{risks.length ? '승인함에 올리기 전 확인' : '시작 전 확인'}</button>
               </div>
             </form>
           )}

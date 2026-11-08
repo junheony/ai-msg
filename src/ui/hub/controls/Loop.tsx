@@ -39,7 +39,7 @@ export function LoopPanel({ feed, loop, now }: { feed: ControlsFeed; loop: LoopS
       <dl className="kv one">
         <div><span>상태</span><b>{loop.killed ? '즉시 정지됨 (KILL 파일)' : loop.enabled ? '켜짐' : '꺼짐'}</b></div>
         <div><span>오늘</span><b className="num">{loop.today}/{loop.dailyCap}회 · 연쇄 최대 {loop.chainCap}단계</b></div>
-        <div><span>다음 예정</span><b>{loop.enabled && !loop.killed ? (untilTime(loop.nextAt, now) ?? '기록 없음') : '—'}</b></div>
+        <div><span>다음 예정</span><b>{loop.enabled && !loop.killed ? (untilTime(loop.nextAt, now) ?? '기록 없음') : '꺼져 있어 예약 없음'}</b></div>
         <div><span>마지막 점검</span><b>{relTime(loop.lastTickAt, now)}</b></div>
         <div><span>마지막 결정</span><b>{loop.last ? `${ACT[loop.last.act]} · ${loop.last.why}` : '아직 없음'}</b></div>
         {loop.running && <div><span>지금 실행</span><b><code>{loop.running}</code></b></div>}

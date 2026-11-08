@@ -505,7 +505,7 @@ describe('다음 작업', () => {
     fireEvent.click(within(did).getByRole('button', { name: '쇼츠 점검 다음 작업' }));
     const dlg = await screen.findByTestId('next-task');
     await waitFor(() => expect((within(dlg).getByRole('textbox', { name: '브리프' }) as HTMLTextAreaElement).value).toContain('테스트 보강'));
-    fireEvent.click(within(dlg).getByRole('button', { name: '다음' }));
+    fireEvent.click(within(dlg).getByRole('button', { name: '시작 전 확인' }));
     expect(calls).not.toContain(`next ${done.id} claude`);
     await screen.findByTestId('next-confirm');
     fireEvent.click(within(dlg).getByRole('button', { name: '시작' }));
@@ -524,7 +524,7 @@ describe('다음 작업', () => {
     const dlg = await screen.findByTestId('next-task');
     expect((await within(dlg).findByTestId('next-risk')).textContent).toContain('배포');
     expect(within(dlg).queryByTestId('engine-claude')).toBeNull();
-    fireEvent.click(within(dlg).getByRole('button', { name: '다음' }));
+    fireEvent.click(within(dlg).getByRole('button', { name: '승인함에 올리기 전 확인' }));
     fireEvent.click(await within(dlg).findByRole('button', { name: '승인함에 올리기' }));
     await within(dlg).findByText('정하실 일로 보냈어요');
   });

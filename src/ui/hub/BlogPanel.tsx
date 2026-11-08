@@ -95,6 +95,7 @@ function Row({ post, when, overdue, noLink }: { post: BlogPost; when: string | n
       <span className="bl-row-channel">{channelLabel(post.channel)}</span>
       <span className="bl-row-title">
         {post.url !== null ? <a href={post.url} {...NEW_TAB}>{post.title}<ExternalIcon /></a> : post.title}
+        {post.state === 'DRAFT' && <em className="bl-draft">아직 초안</em>}
         {overdue && <em className="bl-overdue">예정일 지남</em>}
       </span>
       {noLink && post.url === null && <span className="bl-none bl-nolink">링크 없음</span>}
@@ -104,6 +105,9 @@ function Row({ post, when, overdue, noLink }: { post: BlogPost; when: string | n
 
 function Lists({ posts, now }: { posts: BlogPost[]; now: number }) {
   const upcoming = useMemo(() => upcomingPosts(posts), [posts]);
+  const dated = upcoming.filter((p) => p.scheduledAt !== null);
+  const undated = upcoming.filter((p) => p.scheduledAt === null);
+  const rows = (ps: BlogPost[], id?: string) => <ul className="bl-rows" data-testid={id}>{ps.map((p) => <Row key={p.id} post={p} when={p.scheduledAt} overdue={p.scheduledAt !== null && Date.parse(p.scheduledAt) < now} noLink={false} />)}</ul>;
   const published = useMemo(() => publishedPosts(posts), [posts]);
   return (
     <div className="bl-lists">
@@ -111,7 +115,11 @@ function Lists({ posts, now }: { posts: BlogPost[]; now: number }) {
         <h2 id="bl-up" className="bl-h">발행 예정</h2>
         {upcoming.length === 0
           ? <p className="bl-quiet">승인되었거나 일정이 잡힌 글이 없어요.</p>
-          : <ul className="bl-rows" data-testid="blog-upcoming">{upcoming.map((p) => <Row key={p.id} post={p} when={p.scheduledAt} overdue={p.scheduledAt !== null && Date.parse(p.scheduledAt) < now} noLink={false} />)}</ul>}
+          : <div data-testid="blog-upcoming">
+            {dated.length > 0 && rows(dated)}
+            {/* approved but with no date yet: the owner's gap, kept apart from the calendar */}
+            {undated.length > 0 && <><h3 className="bl-sub">날짜 미정 <b className="num">{undated.length}</b>편</h3>{rows(undated)}</>}
+          </div>}
       </section>
       <section aria-labelledby="bl-done">
         <h2 id="bl-done" className="bl-h">발행 완료</h2>
@@ -170,12 +178,12 @@ function Naver({ naver }: { naver: BlogNaverStats }) {
   );
 }
 
-/** One sentence on what is waiting, counted in posts per channel like the board. */
+/** One sentence on what is waiting, counted per channel the same way as the board's 승인됨 + 발행 대기 columns. */
 export function summaryLine(posts: BlogPost[]): string {
   if (posts.length === 0) return '아직 보드에 올라온 글이 없어요.';
   const waiting = posts.filter((p) => p.state === 'APPROVED' || p.state === 'READY').length;
   const done = posts.filter((p) => p.state === 'DONE').length;
-  return waiting > 0 ? `채널별로 ${waiting}편이 발행을 기다리고, ${done}편이 나갔어요.` : `기다리는 글 없이 ${done}편이 나갔어요.`;
+  return waiting > 0 ? `승인된 ${waiting}편이 발행을 기다리고, ${done}편이 나갔어요.` : `기다리는 글 없이 ${done}편이 나갔어요.`;
 }
 
 /** The one date the owner needs next: the earliest post still to go out on a set date (overdue ones first). */
@@ -183,7 +191,8 @@ export function nextLine(posts: BlogPost[], now: number): string | null {
   const next = upcomingPosts(posts).find((p) => p.scheduledAt !== null);
   if (!next) return null;
   const late = Date.parse(next.scheduledAt!) < now;
-  return `${late ? '예정일 지남' : '다음 발행'} ${whenText(next.scheduledAt!)} · ${channelLabel(next.channel)} · ${next.title}`;
+  // a dated draft is on the calendar but nobody approved it yet: say so, so the line is not read as a sure post
+  return `${late ? '예정일 지남' : '다음 발행'} ${whenText(next.scheduledAt!)} · ${channelLabel(next.channel)} · ${next.title}${next.state === 'DRAFT' ? ' (아직 초안)' : ''}`;
 }
 
 export function BlogPage({ api = liveBlogApi }: { api?: BlogApi }) {
@@ -198,7 +207,7 @@ export function BlogPage({ api = liveBlogApi }: { api?: BlogApi }) {
   const notes = data === null ? [] : [
     data.sources.pipeline !== 'ok' && '파이프라인 폴더를 읽지 못했어요.',
     data.rejected > 0 && `탈락 ${data.rejected}편은 보드에서 뺐어요.`,
-    data.skipped > 0 && `읽지 못한 항목 ${data.skipped}개를 뺐어요.`,
+    data.skipped > 0 && `읽지 못한 항목 ${data.skipped}개는 위 숫자에 들어 있지 않아요.`,
   ].filter((n): n is string => typeof n === 'string');
   return (
     <div className="hub-page" data-testid="hub-mode-blog" data-mode="blog">
@@ -211,7 +220,7 @@ export function BlogPage({ api = liveBlogApi }: { api?: BlogApi }) {
       <p className="bl-voice">{data === null ? (error ?? '글 목록을 불러오는 중이에요.') : summaryLine(data.posts)}</p>
       {data !== null && nextLine(data.posts, now) !== null && <p className="bl-next" data-testid="blog-next">{nextLine(data.posts, now)}</p>}
       {data !== null && error !== null && <p className="bl-error" role="status">{error} 마지막으로 받은 내용을 보여 주고 있어요.</p>}
-      {notes.length > 0 && <p className="bl-quiet">{notes.join(' ')}</p>}
+      {notes.length > 0 && <p className="bl-note">{notes.join(' ')}</p>}
       {data !== null && <><Board posts={data.posts} /><Lists posts={data.posts} now={now} /><Naver naver={data.naver} /></>}
     </article>
     </div>
