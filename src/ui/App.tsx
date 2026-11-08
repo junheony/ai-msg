@@ -1403,7 +1403,8 @@ export function App() {
         <ModeSwitcher mode={hubMode} onChange={setHubMode} mac={MAC} phone={phone} onOpenChange={(o) => { hubMenuOpen.current = o; }} />
         {/* The sidebar fold (no ⌘\ needed). After the mode switch, so the switch keeps the same top-left place on every tab. */}
         {!phone && !hubShown && <button type="button" className="icon-btn sidebar-toggle" aria-label={sidebarHidden ? '사이드바 보이기' : '사이드바 숨기기'} title={sidebarHidden ? '사이드바 보이기' : '사이드바 숨기기'} aria-pressed={!sidebarHidden} onClick={toggleSidebar} onMouseEnter={peekable && !peek ? armPeek : undefined} onMouseLeave={peekable ? () => { unlatchPeek(); leavePeek(); } : undefined}>☰</button>}
-        {!phone && hubShown && <HubSummary status={hubFeed.status} fetchedAt={hubFeed.fetchedAt} error={hubFeed.error} pushOn={hubPushOn} />}
+        {/* The terminal shows it too when the server pushes the hub status (it never polls for it, so an older server keeps a quiet bar). */}
+        {!phone && (hubShown || hubPushOn) && <HubSummary status={hubFeed.status} fetchedAt={hubFeed.fetchedAt} error={hubFeed.error} pushOn={hubPushOn} />}
         {/* The session chip of the one pane (desktop) / the shown pane (phone) renders in the terminal's head (Pane → Chat, a portal). */}
         {/* In a hub mode the head names the mode (the session chip stays with its pane, hidden under the overlay). */}
         {hubShown

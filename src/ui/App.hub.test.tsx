@@ -69,6 +69,20 @@ describe('MSG hub shell', () => {
     expect(localStorage.getItem('deck.hubMode')).toBeNull();
   });
 
+  it('the terminal carries the hub summary when the server pushes the status; without push it stays quiet and never polls', async () => {
+    await boot(['hub']);
+    push();
+    expect(document.querySelector('.app')!.getAttribute('data-terminal')).toBe('true');
+    const sum = screen.getByRole('status', { name: '상태 요약' });
+    expect(sum.textContent).toMatch(/정상 \d+/);
+    expect(hubFetches()).toBe(0);
+    cleanup();
+    sock.onMessage = null;
+    await boot();
+    expect(screen.queryByRole('status', { name: '상태 요약' })).toBeNull();
+    expect(hubFetches()).toBe(0);
+  });
+
   it('a hidden tab turns the hub pushes off and back on when it shows again', async () => {
     await boot(['hub']);
     const vis = vi.spyOn(document, 'visibilityState', 'get');

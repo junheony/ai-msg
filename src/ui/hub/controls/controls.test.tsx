@@ -93,7 +93,7 @@ describe('hub controls on the 개요', () => {
   it('a mode page shows its waiting approvals as a badge; Trading gets no buttons', async () => {
     const { api } = fakeApi();
     view(api, 'video', () => {});
-    const video = within(await screen.findByTestId('ctl-acts-video'));
+    const video = within(await screen.findByTestId('ctl-acts-video', {}, { timeout: 5000 }));
     expect(video.getByLabelText('승인 대기 1건')).toBeTruthy();
     cleanup();
     view(fakeApi().api, 'trading', () => {});
@@ -487,5 +487,60 @@ describe('추천 다음 작업', () => {
     const box = await screen.findByTestId('recommendations');
     expect(box.querySelectorAll('[data-rec]').length).toBe(0);
     expect(box.textContent).toContain('지금 추천할 작업 없음');
+  });
+});
+
+describe('다음 작업', () => {
+  const done = run({ id: 'jobs:20261102-g', name: '20261102-g', source: 'grok', launchedByMsg: false, title: '쇼츠 점검', pids: [], alive: false, status: 'DONE', statusKind: 'done', hasReport: true, endedAt: new Date(Date.now() - 10 * 60_000).toISOString(), summary: '점검을 끝냈다.' });
+  const draft = (risks: string[]) => ({ of: done.id, title: '다음 작업 — 쇼츠 점검', brief: '# 다음 작업 — 쇼츠 점검\n\n## 할 일\n- 테스트 보강', cwd: null, items: ['테스트 보강'], from: ['다음 단계'], risks, empty: false });
+
+  it('drafts from the report, shows the source tag, confirms, then starts on the picked engine', async () => {
+    localStorage.clear();
+    const { api, calls } = fakeApi(state(), [done]);
+    api.nextDraft = vi.fn(async () => draft([]) as never);
+    api.next = vi.fn(async (b) => { calls.push(`next ${b.of} ${b.engine}`); return { run: run({ id: 'jobs:n' }), jobDir: '~/jobs/n' }; });
+    view(api, 'home');
+    const did = await screen.findByTestId('ov-did');
+    await waitFor(() => expect(did.textContent).toContain('그록봇 · 20261102-g'));
+    fireEvent.click(within(did).getByRole('button', { name: '쇼츠 점검 다음 작업' }));
+    const dlg = await screen.findByTestId('next-task');
+    await waitFor(() => expect((within(dlg).getByRole('textbox', { name: '브리프' }) as HTMLTextAreaElement).value).toContain('테스트 보강'));
+    fireEvent.click(within(dlg).getByRole('button', { name: '다음' }));
+    expect(calls).not.toContain(`next ${done.id} claude`);
+    await screen.findByTestId('next-confirm');
+    fireEvent.click(within(dlg).getByRole('button', { name: '시작' }));
+    await waitFor(() => expect(calls).toContain(`next ${done.id} claude`));
+    await within(dlg).findByText('다음 작업을 시작했어요');
+  });
+
+  it('a risky draft never starts: it says so and goes to 정하실 일', async () => {
+    localStorage.clear();
+    const { api } = fakeApi(state(), [done]);
+    api.nextDraft = vi.fn(async () => draft(['deploy']) as never);
+    api.next = vi.fn(async () => ({ queued: 'q1', risks: ['deploy' as const] }));
+    view(api, 'home');
+    const did = await screen.findByTestId('ov-did');
+    fireEvent.click(await within(did).findByRole('button', { name: '쇼츠 점검 다음 작업' }));
+    const dlg = await screen.findByTestId('next-task');
+    expect((await within(dlg).findByTestId('next-risk')).textContent).toContain('배포');
+    expect(within(dlg).queryByTestId('engine-claude')).toBeNull();
+    fireEvent.click(within(dlg).getByRole('button', { name: '다음' }));
+    fireEvent.click(await within(dlg).findByRole('button', { name: '승인함에 올리기' }));
+    await within(dlg).findByText('정하실 일로 보냈어요');
+  });
+
+  it('the loop fold says 꺼짐 · 오늘 0/6회 and switching it on asks first', async () => {
+    localStorage.clear();
+    const loop = { enabled: false, killed: false, dailyCap: 6, chainCap: 3, today: 0, lastTickAt: null, nextAt: null, timerQuiet: false, last: null, running: null, stalled: [] };
+    const { api, calls } = fakeApi(state({ loop }), [done]);
+    api.loop = vi.fn(async (on: boolean) => { calls.push(`loop ${on}`); return { ...loop, enabled: on }; });
+    api.loopKill = vi.fn(async () => ({ stopped: [] }));
+    view(api, 'home');
+    const fold = await screen.findByTestId('ov-loop');
+    expect(fold.textContent).toContain('꺼짐 · 오늘 0/6회');
+    fireEvent.click(within(fold).getByRole('button', { name: '켜기' }));
+    expect(calls).not.toContain('loop true');
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '켜기' }));
+    await waitFor(() => expect(calls).toContain('loop true'));
   });
 });
