@@ -84,10 +84,18 @@ describe('SrPanel', () => {
     expect(screen.getByText(/마지막/).textContent).toContain('110,000.0');
   });
 
-  it('is links only: no button, select, input, details or iframe; the dashboard opens in a new tab; every time is KST', async () => {
+  it('is links and closed folds only: no button, select, input or iframe; the dashboard opens in a new tab; every time is KST', async () => {
     const { container } = render(<SrPanel api={api()} now={NOW} />);
     await waitFor(() => expect(screen.getByTestId('sr-table')).toBeTruthy());
-    expect(container.querySelectorAll('button, input, select, textarea, form, details, summary, iframe, [contenteditable]').length).toBe(0);
+    expect(container.querySelectorAll('button, input, select, textarea, form, iframe, [contenteditable]').length).toBe(0);
+    // the only disclosure is the 기술 세부 fold, closed by default, under the actionable content
+    expect(container.querySelectorAll('details[open]').length).toBe(0);
+    expect(screen.getByTestId('sr-tech').tagName).toBe('DETAILS');
+    expect(screen.getByTestId('sr-tech').querySelector('summary')!.textContent).toContain('기술 세부');
+    expect(screen.getByTestId('sr-tech').contains(screen.getByTestId('sr-room'))).toBe(true);
+    expect(screen.getByTestId('sr-tech').contains(screen.getByTestId('sr-dca'))).toBe(true);
+    expect(screen.getByTestId('sr-fresh').textContent).toContain('현재 레벨 · 스냅샷 2026-10-31 15:30 KST');
+    expect(screen.getByTestId('sr-fresh').textContent).toContain('110,000.0 기준');
     const out = container.querySelectorAll('a[target="_blank"]');
     expect(out.length).toBe(1);
     expect(out[0]!.getAttribute('rel')).toContain('noopener');
@@ -354,24 +362,39 @@ describe('SrPanel default view · stale snapshot', () => {
     expect(screen.getByTestId('sr-view').querySelector('a')!.getAttribute('href')).toBe('#sr=BTCUSDT');
     expect(a.sr).toHaveBeenCalledWith('BTCUSDT');
   });
-  it('a snapshot older than 24 h: a prominent 오래된 SR label with the day count, no bands on the chart, no table, "no fresh levels" — the raw list stays one link away', async () => {
-    render(<SrPanel api={staleApi()} now={NOW} />);
+  it('a snapshot older than 24 h: a small 오래된 SR badge and one calm line, no bands on the chart, no levels; the old zones sit only inside a closed 보관 fold', async () => {
+    const { container } = render(<SrPanel api={staleApi()} now={NOW} />);
     await waitFor(() => expect(screen.getByTestId('sr-stale')).toBeTruthy());
     expect(screen.getByTestId('sr-stale').textContent).toBe('오래된 SR (8일 전 · 계산 제외)');
-    expect(screen.getByTestId('sr-stale-band').textContent).toContain('새 레벨 없음');
+    const line = screen.getByTestId('sr-stale-line');
+    expect(line.tagName).toBe('P');
+    expect(line.textContent).toContain('새 스냅샷 없음');
+    expect(line.textContent).toContain('2026-10-23 14:48 KST');
+    expect(line.textContent).toContain('8일 전');
+    expect(container.querySelector('.tr-band.bad')).toBeNull();
     await waitFor(() => expect(screen.getByTestId('sr-chart')).toBeTruthy());
     await waitFor(() => expect(screen.getByTestId('sr-no-fresh')).toBeTruthy());
     expect(screen.getByTestId('sr-chart').dataset.ranges).toBe('');
     expect(screen.getByTestId('sr-chart').dataset.candles).toBe('5');
-    expect(screen.queryByTestId('sr-table')).toBeNull();
     expect(screen.queryByTestId('sr-levels')).toBeNull();
-    expect(screen.getByTestId('sr-no-fresh').textContent).toContain('신선한 레벨 없음');
+    expect(screen.queryByTestId('sr-fresh')).toBeNull();
+    expect(screen.queryByTestId('sr-view')).toBeNull();
+    expect(screen.getByTestId('sr-no-fresh').textContent).toContain('현재 레벨 없음');
     expect(screen.getByTestId('sr-cap-snap').textContent).toContain('계산 제외');
     expect(screen.getByTestId('sr-cap-snap').textContent).toContain('8일 전');
-    go('#sr-raw=BTCUSDT');
-    await waitFor(() => expect(screen.getByTestId('sr-table').dataset.view).toBe('raw'));
+    // the archive: a closed fold holding every old zone with its distance, labelled 참고용, never a level
+    const fold = screen.getByTestId('sr-archive') as HTMLDetailsElement;
+    expect(fold.tagName).toBe('DETAILS');
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector('summary')!.textContent).toContain('보관(오래됨) · 참고용');
+    expect(fold.querySelector('summary')!.textContent).toContain('구간 4개');
+    expect(fold.contains(screen.getByTestId('sr-table'))).toBe(true);
+    expect(screen.getByTestId('sr-table').dataset.view).toBe('archive');
     expect(rows().length).toBe(4);
-    expect(screen.getByTestId('sr-chart').dataset.ranges).toBe('far-res,near-sup,near-res,far-sup');
-    expect(screen.getByTestId('sr-view').textContent).toContain('오래된 스냅샷');
+    expect(rows()[0]!.textContent).toContain('−0.45%');
+    // the raw hash changes nothing while the snapshot is stale: still no bands, the fold is the only list
+    go('#sr-raw=BTCUSDT');
+    await waitFor(() => expect(screen.getByTestId('sr-table').dataset.view).toBe('archive'));
+    expect(screen.getByTestId('sr-chart').dataset.ranges).toBe('');
   });
 });

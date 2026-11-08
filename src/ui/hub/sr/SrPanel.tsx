@@ -1,13 +1,14 @@
 /**
  * Trading room · 지지·저항 · 분할매수(DCA): the 트레이딩룸 bot's SR snapshot (`/api/hub/sr`, read from :8830 `/api/sr`)
- * as a static chart with the zones over recent 1h candles and a table sorted by distance from the last close, plus the
- * room's own paper flags from :8830 `/api/status` (same hub route, second feed). Every interaction here is a link: the
- * symbol is chosen by `#sr=SYMBOL`, the full list by `#sr-all`, the raw zone list by `#sr-raw=SYMBOL`. No control of any
- * kind — the panel reads, it never orders. By default only the nearest material zones show (≤2 per side, overlapping
- * same-side zones merged, srLevels.ts) with one 방어/이탈 and one 회복/돌파 line; a snapshot older than 24 h is called
- * 오래된 SR, its zones leave the chart and no level is read from it. The snapshot's own time stands next to the candle
- * time, so a fresh candle never implies a fresh snapshot.
- * DCA is reported only as the bot reports it: today that is "미보고", with the paper flags that are reported listed.
+ * as a chart with the zones over recent 1h candles (pan/zoom, view-only) and the nearest material levels, plus the room's
+ * own paper flags from :8830 `/api/status` (same hub route, second feed). Every interaction here is a link or a plain
+ * disclosure: the symbol is chosen by `#sr=SYMBOL`, the full list by `#sr-all`, the raw zone list by `#sr-raw=SYMBOL`.
+ * No control of any kind — the panel reads, it never orders.
+ * The main view is the CURRENT picture only: at most two support and two resistance zones (overlapping same-side zones
+ * merged, srLevels.ts), their distance from the last close and the snapshot's own KST time. A snapshot older than 24 h
+ * is one calm line — its zones leave the chart and the levels, and sit only inside a closed 보관(오래됨) fold, never as a
+ * level to act on. Room diagnostics, the DCA report and the snapshot file meta live in a closed 기술 세부 fold.
+ * DCA is reported only as the bot reports it: today that is "미보고"; nothing about fills or stages is invented.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReplayCandle } from '../../../shared/replay-types';
@@ -119,7 +120,7 @@ function DcaBand({ s }: { s: SrSnapshot }) {
     return <div className="tr-band" data-testid="sr-dca"><b>분할매수(DCA) 페이퍼</b>{rows.map(([k, v]) => <span key={k}>{k} <b>{v}</b></span>)}</div>;
   }
   return (
-    <div className="tr-band warn sr-dca" data-testid="sr-dca">
+    <div className="tr-band sr-dca" data-testid="sr-dca">
       <b>분할매수(DCA) 체결 · 단계 미보고</b>
       <span className="tr-dim">{dca ? dca.note : s.splitBuy.note}</span>
       {reported.length > 0 && <span className="sr-dca-rep">보고 중인 항목 · {reported.join(' · ')}</span>}
@@ -191,12 +192,32 @@ export function SrPanel({ api = liveSrApi, now = Date.now(), feed }: SrPanelProp
     const order = new Map((cur?.ranges ?? NO_RANGES).map((r, i) => [r.id, i] as const));
     return merged.filter((r) => ids.has(r.id)).sort((a, b) => (order.get(a.id.split('+')[0]!) ?? 0) - (order.get(b.id.split('+')[0]!) ?? 0));
   }, [merged, near, cur]);
-  const chartRanges = useMemo(() => (raw ? cur?.ranges ?? NO_RANGES : stale ? NO_RANGES : focus), [raw, stale, cur, focus]);
+  const chartRanges = useMemo(() => (stale ? NO_RANGES : raw ? cur?.ranges ?? NO_RANGES : focus), [raw, stale, cur, focus]);
   const tableRows = useMemo(() => (raw ? rows : sortRows(focus, last?.c ?? null)), [raw, rows, focus, last]);
   const bands = srBands(near);
-  const showTable = tableRows.length > 0 && (raw || !stale);
   const { shown, hidden } = visibleSymbols(symbols, symbol, showAll);
   const unknownWanted = wanted && all && !symbols.includes(wanted) && SR_SYMBOL_RE.test(wanted);
+
+  // Old zones are archive material: never on the chart, never a level, only inside the closed fold below.
+  const archive = stale && rows.length > 0;
+  const zoneTable = (list: SrRow[], view: 'focus' | 'raw' | 'archive') => (
+    <div className="twrap sr-twrap">
+      <table className="t sr-t" data-testid="sr-table" data-view={view}>
+        <thead><tr><th>방향</th><th className="n">구간</th><th className="n">거리</th><th>등급</th><th>TF</th></tr></thead>
+        <tbody>
+          {list.map(({ r, dist, hits }) => (
+            <tr key={r.id} className={r.side} title={r.notes.join(' · ') || undefined} data-dist={dist === null ? '' : dist.toFixed(4)}>
+              <td className={`sr-sd ${r.side}`}><i className={`sr-sw ${r.side}`} />{SIDE_KO[r.side]}</td>
+              <td className="n">{price(r.low, p)}<span className="tr-dim"> – </span>{price(r.high, p)}</td>
+              <td className={`n sr-dist ${dist === null ? '' : dist > 0 ? 'above' : 'below'}`}>{pct(dist)}</td>
+              <td><span className={`sr-tier t${r.tier}`} aria-label={`등급 ${r.tier}`} title={r.score === null ? undefined : `점수 ${r.score.toFixed(2)}`}>{'●'.repeat(r.tier)}{'○'.repeat(5 - r.tier)}</span></td>
+              <td className="sr-tf">{hits.length ? hits.join(' ') : <span className="tr-dim">—</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 
   return (
     <section id="hub-sr" className="sec open-static tr-sec sr" data-testid="sr-panel" aria-label="SR / DCA · 지지·저항 · 분할매수(DCA)">
@@ -214,10 +235,9 @@ export function SrPanel({ api = liveSrApi, now = Date.now(), feed }: SrPanelProp
         {allError && !all && <div className="tr-down" role="status"><b>SR 스냅샷 응답 없음</b>{saidError(allError) !== '응답 없음' && <span className="tr-dim"> · {saidError(allError)}</span>}<p>트레이딩룸 봇이 지지·저항 스냅샷을 내주면 여기에 구간이 나타납니다.</p></div>}
         {allError && all && <div className="tr-band warn" role="status" data-testid="sr-client-stale"><b>SR 스냅샷 갱신 실패 · 이전 값 표시 중</b><span className="tr-dim"> · {saidError(allError)} · 마지막 정상 {fmtKstFull(all.feeds.sr.fetchedAt ?? all.generatedAt)} · 60초 뒤 다시 읽습니다</span></div>}
         {stale && ageH !== null && meta && (
-          <div className="tr-band bad sr-stale-band" role="status" data-testid="sr-stale-band">
-            <b>{srStaleLabel(ageH)}</b>
-            <span> · 스냅샷 생성 {fmtKstFull(snapshotAt)} · 새 레벨 없음 — 24시간 넘은 구간은 차트와 방어/돌파 계산에서 뺐습니다 · 캔들은 최신, 스냅샷은 아님</span>
-          </div>
+          <p className="sr-state" role="status" data-testid="sr-stale-line">
+            <b>새 스냅샷 없음</b> · 마지막 {fmtKstFull(snapshotAt)} ({ageText(ageH)}) · 현재 레벨 계산 제외 · 오래된 구간은 보관함에서만 · 캔들은 최신
+          </p>
         )}
         {all && <FeedLine meta={all.feeds.sr} what="SR 스냅샷" />}
         {all && <FeedLine meta={all.feeds.status} what="룸 상태" />}
@@ -244,66 +264,63 @@ export function SrPanel({ api = liveSrApi, now = Date.now(), feed }: SrPanelProp
               {candles && candles.length > 0 && <SrChart candles={candles} ranges={chartRanges} candleColors={candleColors} />}
               {candles && candles.length === 0 && <div className="sr-chart-wait" role="status">이 심볼의 선물 캔들이 없어요 · 표만 보여요</div>}
               {!candles && candleError && <div className="sr-chart-wait" role="status">캔들을 받지 못했어요 · 표는 등급순</div>}
-              <p className="sr-static tr-rule">정지 화면 · 확대·이동 없음 · 가격 축 자동</p>
+              <p className="sr-hint tr-rule">휠·핀치 확대 · 드래그 이동 · 축 더블클릭 초기화 · 가격 축 자동{stale ? ' · 오래된 구간은 차트에 올리지 않음' : ''}</p>
             </div>
             <div className="sr-side">
               {curError && !cur && <div className="tr-down" role="status"><b>{symbol} 구간 응답 없음</b><span className="tr-dim"> · {curError}</span></div>}
               {curError && cur && <div className="tr-band warn" role="status" data-testid="sr-zones-stale"><b>{symbol} 구간 갱신 실패 · 이전 값 표시 중</b><span className="tr-dim"> · {curError}</span></div>}
               {cur && rows.length === 0 && !busy && <p className="sec-empty">{symbol}: 스냅샷에 구간이 없어요.</p>}
+              {!stale && rows.length > 0 && (
+                <p className="sr-fresh" data-testid="sr-fresh">현재 레벨 · 스냅샷 <b>{fmtKstFull(snapshotAt)}</b>{ageH !== null ? <span className="tr-dim"> ({ageText(ageH)})</span> : null}<span className="tr-dim">{last ? ` · 거리는 현재가 ${price(last.c, p)} 기준` : ' · 거리 계산용 가격 없음'}</span></p>
+              )}
               {!stale && rows.length > 0 && (bands.defend || bands.recover) && (
                 <dl className="sr-lv" data-testid="sr-levels" aria-label="방어·이탈 / 회복·돌파">
                   <div className="support"><dt>방어 / 이탈</dt><dd>{bands.defend ? <><b>{price(bands.defend.hold, p)}</b> <span className="tr-dim">방어</span> · <b>{price(bands.defend.beyond, p)}</b> <span className="tr-dim">이탈</span> <span className="tr-dim">· 등급 {bands.defend.tier}</span></> : <span className="tr-dim">가격 아래 지지 없음</span>}</dd></div>
                   <div className="resistance"><dt>회복 / 돌파</dt><dd>{bands.recover ? <><b>{price(bands.recover.hold, p)}</b> <span className="tr-dim">회복</span> · <b>{price(bands.recover.beyond, p)}</b> <span className="tr-dim">돌파</span> <span className="tr-dim">· 등급 {bands.recover.tier}</span></> : <span className="tr-dim">가격 위 저항 없음</span>}</dd></div>
                 </dl>
               )}
-              {stale && !raw && rows.length > 0 && <p className="sec-empty sr-no-fresh" data-testid="sr-no-fresh">신선한 레벨 없음 · 스냅샷 {ageH !== null ? ageText(ageH) : '시각 미상'} · 오래된 구간 {rows.length}개는 원본 보기로만</p>}
-              {rows.length > 0 && symbol && (
+              {!stale && rows.length > 0 && (
                 <p className="sr-view" data-testid="sr-view">
                   {raw
-                    ? <><span className="tr-dim">원본 구간 전체 {rows.length}개{merged.length !== rows.length ? ` · 겹침 합치면 ${merged.length}` : ''}{stale ? ' · 오래된 스냅샷' : ''}</span><a href={`#sr=${symbol}`} className="sr-sym-link more">핵심만 보기</a></>
-                    : <><span className="tr-dim">{stale ? '기본 보기: 오래된 구간 숨김' : `핵심 ${focus.length}개 · 변 당 최대 2개 · 겹침 합침${near.broken ? ` · 가격 반대편 ${near.broken} 제외` : ''}`}</span><a href={`#sr-raw=${symbol}`} className="sr-sym-link more">원본 구간 전체 {rows.length}개 보기</a></>}
+                    ? <><span className="tr-dim">원본 구간 전체 {rows.length}개{merged.length !== rows.length ? ` · 겹침 합치면 ${merged.length}` : ''}</span><a href={`#sr=${symbol}`} className="sr-sym-link more">핵심만 보기</a></>
+                    : <><span className="tr-dim">{`핵심 ${focus.length}개 · 변 당 최대 2개 · 겹침 합침${near.broken ? ` · 가격 반대편 ${near.broken} 제외` : ''}`}</span><a href={`#sr-raw=${symbol}`} className="sr-sym-link more">원본 구간 전체 {rows.length}개 보기</a></>}
                 </p>
               )}
-              {showTable && (
-                <div className="twrap sr-twrap">
-                  <table className="t sr-t" data-testid="sr-table" data-view={raw ? 'raw' : 'focus'}>
-                    <thead><tr><th>방향</th><th className="n">구간</th><th className="n">거리</th><th>등급</th><th>TF</th></tr></thead>
-                    <tbody>
-                      {tableRows.map(({ r, dist, hits }) => (
-                        <tr key={r.id} className={r.side} title={r.notes.join(' · ') || undefined} data-dist={dist === null ? '' : dist.toFixed(4)}>
-                          <td className={`sr-sd ${r.side}`}><i className={`sr-sw ${r.side}`} />{SIDE_KO[r.side]}</td>
-                          <td className="n">{price(r.low, p)}<span className="tr-dim"> – </span>{price(r.high, p)}</td>
-                          <td className={`n sr-dist ${dist === null ? '' : dist > 0 ? 'above' : 'below'}`}>{pct(dist)}</td>
-                          <td><span className={`sr-tier t${r.tier}`} aria-label={`등급 ${r.tier}`} title={r.score === null ? undefined : `점수 ${r.score.toFixed(2)}`}>{'●'.repeat(r.tier)}{'○'.repeat(5 - r.tier)}</span></td>
-                          <td className="sr-tf">{hits.length ? hits.join(' ') : <span className="tr-dim">—</span>}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+              {!stale && tableRows.length > 0 && zoneTable(tableRows, raw ? 'raw' : 'focus')}
+              {archive && (
+                <>
+                  <p className="sec-empty sr-no-fresh" data-testid="sr-no-fresh">현재 레벨 없음 · 스냅샷 {ageH !== null ? ageText(ageH) : '시각 미상'} · 새 스냅샷이 오면 여기에 레벨이 섭니다</p>
+                  <details className="sr-fold sr-archive" data-testid="sr-archive">
+                    <summary><span className="sr-fold-title">보관(오래됨) · 참고용</span><span className="sr-fold-note">{fmtKstFull(snapshotAt)} 스냅샷의 구간 {rows.length}개 · 거리순 · 판단 근거 아님</span></summary>
+                    {zoneTable(rows, 'archive')}
+                  </details>
+                </>
               )}
             </div>
           </div>
         )}
         {meta && (
           <div className="sr-foot">
-            <div className="sr-two">
-              <div className="sr-col">
-                <h4 className="sr-h4">룸 상태</h4>
-                {room ? <RoomRows room={room} now={now} /> : <p className="sec-empty">룸 상태 미보고 · 응답 없음</p>}
+            <details className="sr-fold sr-tech" data-testid="sr-tech">
+              <summary><span className="sr-fold-title">기술 세부</span><span className="sr-fold-note">룸 상태 · 분할매수(DCA) 보고 · 스냅샷 파일 · 규칙 진단 · 판단 근거 아님</span></summary>
+              <div className="sr-two">
+                <div className="sr-col">
+                  <h4 className="sr-h4">룸 상태</h4>
+                  {room ? <RoomRows room={room} now={now} /> : <p className="sec-empty">룸 상태 미보고 · 응답 없음</p>}
+                </div>
+                <div className="sr-col">
+                  <h4 className="sr-h4">분할매수(DCA) <span className="tr-dim">보고된 것만</span></h4>
+                  <DcaBand s={meta} />
+                  {room?.srSnapshot && <dl className="hs-rows sr-snapmeta" aria-label="SR 스냅샷 메타">
+                    <div><dt>스냅샷 파일</dt><dd>{room.srSnapshot.source ?? '미보고'}</dd></div>
+                    <div><dt>파일 시각 (mtime)</dt><dd>{fmtKstFull(room.srSnapshot.mtime)}</dd></div>
+                    <div><dt>구간 · 심볼</dt><dd>{n(room.srSnapshot.rangeCount)} · {n(room.srSnapshot.symbolCount)}</dd></div>
+                  </dl>}
+                  <p className="tr-rule">정책 {meta.policy || '—'} · 등급 {meta.method.tiers || '—'} · 파일 {meta.source || '—'}{meta.generatedAt ? ` · 응답 생성 ${fmtKstFull(meta.generatedAt)}` : ''} · 읽기 전용</p>
+                </div>
               </div>
-              <div className="sr-col">
-                <h4 className="sr-h4">분할매수(DCA) <span className="tr-dim">보고된 것만</span></h4>
-                <DcaBand s={meta} />
-                {room?.srSnapshot && <dl className="hs-rows sr-snapmeta" aria-label="SR 스냅샷 메타">
-                  <div><dt>스냅샷 파일</dt><dd>{room.srSnapshot.source ?? '미보고'}</dd></div>
-                  <div><dt>파일 시각 (mtime)</dt><dd>{fmtKstFull(room.srSnapshot.mtime)}</dd></div>
-                  <div><dt>구간 · 심볼</dt><dd>{n(room.srSnapshot.rangeCount)} · {n(room.srSnapshot.symbolCount)}</dd></div>
-                </dl>}
-                <p className="tr-rule">정책 {meta.policy || '—'} · 등급 {meta.method.tiers || '—'} · 파일 {meta.source || '—'}{meta.generatedAt ? ` · 응답 생성 ${fmtKstFull(meta.generatedAt)}` : ''} · 읽기 전용</p>
-                <a className="hub-open ext" href={SR_DASHBOARD_URL} target="_blank" rel="noopener noreferrer" data-testid="sr-dashboard">SR 대시보드 · 새 탭 ↗</a>
-              </div>
-            </div>
+            </details>
+            <a className="hub-open ext" href={SR_DASHBOARD_URL} target="_blank" rel="noopener noreferrer" data-testid="sr-dashboard">SR 대시보드 · 새 탭 ↗</a>
           </div>
         )}
       </div>
