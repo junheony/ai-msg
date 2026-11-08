@@ -185,8 +185,7 @@
 }
 
 /* ───────── Trading room views: 요약 and the 연구소 tabs (one row under the header; links only, the hash names the view) ───────── */
-.tr-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-bottom: 4px; }
-.tr-tabs::-webkit-scrollbar { display: none; }
+.tr-tabs { flex-wrap: wrap; overflow: visible; row-gap: 2px; margin-bottom: 4px; }
 a.sf-tab { text-decoration: none; color: var(--muted); }
 a.sf-tab:hover { color: var(--fg-strong); }
 a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: var(--mode-ink); }
@@ -198,7 +197,21 @@ a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: va
 .lab-embed-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 0 10px; }
 .lab-embed-tools .meta { color: var(--muted); font-size: var(--fs-sm); }
 .lab-embed-tools .ph-end { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; }
+/* 원장 · 연구 증빙: two parts under one section heading, each headed by its source */
+.tr-parts { display: grid; gap: 22px; }
+.tr-part { min-width: 0; }
+.tr-part + .tr-part { border-top: 1px solid var(--glass-line); padding-top: 20px; }
+.tr-part-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 12px; font-family: var(--hub-font); font-size: var(--fs-lg); font-weight: 600; color: var(--fg-strong); }
+.tr-part-h .tr-right { margin-left: auto; }
+.tr-part-src { color: var(--muted); font-family: var(--font); font-size: var(--fs-sm); font-weight: 400; }
+.tr-part-h .lab-clock { margin-left: auto; }
+.lab-body-part { min-width: 0; }
+.lab-body-part .lab-health { padding-bottom: 16px; }
 @media (max-width: 720px) {
+  /* the view row wraps: every tab (요약 and the nine 연구소 views) stays visible, nothing is cut off at the edge */
+  .tr-tabs { row-gap: 0; }
+  .tr-tabs .sf-tab { height: 34px; padding: 0 9px; }
   .tr-tabs-group { margin-left: 8px; padding-left: 8px; }
+  .tr-part-h .lab-clock, .tr-part-h .tr-right { margin-left: 0; flex-basis: 100%; text-align: left; }
   .tr-lab-view .lab-embed > .hub-iframe { min-height: 70vh; border-radius: 0; }
 }

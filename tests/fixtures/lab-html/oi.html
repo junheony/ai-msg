@@ -1,0 +1,73 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OI 스캔 | 크바연</title><link rel="stylesheet" href="/lab/static/ui_theme_v1/tokens.css"><link rel="stylesheet" href="/lab/static/ui_theme_v1/components.css"><link rel="stylesheet" href="/lab/static/lab_ui_v2/msg.css"><meta name="theme-color" content="#14141c"><script>try{if(window.self!==window.top||/[?&]embed=1/.test(location.search))document.documentElement.classList.add("embed")}catch(e){document.documentElement.classList.add("embed")}</script></head>
+<body><div class="top"><div class="bar"><a class="brand" href="/lab"><i></i>연구소<small>크바연</small></a><nav class="tabs" aria-label="화면"><a href="/lab">홈</a><a href="/lab/chart">차트</a><a href="/lab/entry">타점</a><a href="/lab/ledger">인증 원장</a><a href="/lab/live">모의 거래</a><a href="/lab/verify">검증</a><a href="/lab/oi" class=on aria-current=page>OI 스캔</a><a href="/lab/coach">포지션 코치</a><a href="/lab/positions">내 포지션</a></nav>
+<div class="bar-end"><span class="chip paper" data-tip="실제 주문은 나가지 않습니다. 모의 거래 기록만 다룹니다.">모의 전용</span></div></div>
+<div class="tape" id="tape" aria-label="현재 상태 요약"></div></div><main class="page"><script src="/lab/static/ui_theme_v1/chrome.js"></script><div class="head"><h1>OI 패턴 스캐너</h1><p>바이낸스 USDT 무기한 선물 전 종목을 4시간마다 훑습니다. 공개 시장 데이터만 씁니다. OI(미결제약정)는 아직 정리되지 않은 포지션의 규모입니다.</p></div>
+<div class="stack">
+  <div class="notice"><b>모의·연구 전용 (PAPER ONLY / research).</b> 관측 기록일 뿐 매매 신호가 아니며, 주문이나 포지션과 연결되어 있지 않습니다. 패턴 기준값은 소수 사례에서 정한 값으로 통계 검증 전입니다.</div>
+  <div class="kpis" id="kp"><div class="kpi"><span class="sk w60"></span></div><div class="kpi"><span class="sk w60"></span></div><div class="kpi"><span class="sk w60"></span></div><div class="kpi"><span class="sk w60"></span></div><div class="kpi"><span class="sk w60"></span></div></div>
+  <section class="panel"><div class="panel-h"><h2>패턴 정의</h2></div><div class="tw"><table class="tbl fit" id="pd"><tr><td><span class="sk w80"></span></td></tr></table></div></section>
+  <section class="panel"><div class="panel-h"><h2>이벤트 기록</h2><span class="meta" id="evn"></span></div><div class="toolbar"><div class="seg" id="pf" role="group" aria-label="패턴 고르기"></div></div>
+    <div class="tw tall"><table class="tbl"><thead id="eh"></thead><tbody id="eb"><tr><td><span class="sk w80"></span></td></tr></tbody></table></div>
+    <p class="panel-n">이후 수익률은 탐지 뒤 첫 5분봉 시가에서 h시간 뒤 시가까지입니다. 최대↑와 최대↓는 그 구간 최고가와 최저가가 진입가에서 떨어진 % (가격 기준, 방향 없음)입니다. 기간이 지나면 자동으로 채워집니다.</p></section>
+  <section class="panel"><div class="panel-h"><h2>전 종목 지표</h2><span class="meta" id="mn"></span></div><div class="toolbar"><input class="inp" id="q" placeholder="종목 검색" aria-label="종목 검색"></div>
+    <div class="tw tall"><table class="tbl"><thead id="mh"></thead><tbody id="mb"><tr><td><span class="sk w80"></span></td></tr></tbody></table></div></section>
+  <section class="panel"><details class="gloss"><summary>용어 풀이</summary><dl class="kv">
+    <dt>OI</dt><dd>미결제약정. 아직 정리되지 않은 포지션의 규모입니다.</dd>
+    <dt>펀딩</dt><dd>롱과 숏이 주기마다 서로 내는 비용입니다. 음수면 숏이 롱에게 냅니다. 펀딩/4h는 4시간 기준으로 맞춘 값입니다.</dd>
+    <dt>OI/시총</dt><dd>시가총액 대비 OI 크기입니다. 클수록 선물 쏠림이 큽니다.</dd>
+    <dt>OI/거래량</dt><dd>24시간 거래량 대비 OI 크기입니다.</dd>
+    <dt>플래그</dt><dd>이번 스캔에서 패턴 기준에 걸린 표시입니다. 같은 종목·패턴은 일정 시간 다시 기록하지 않습니다.</dd>
+  </dl></details></section>
+</div>
+<script>
+const {$,esc,J,pct,cls,term,failMsg}=T;
+const usd=x=>x==null?"—":x>=1e9?(x/1e9).toFixed(2)+"B":x>=1e6?(x/1e6).toFixed(1)+"M":x>=1e3?(x/1e3).toFixed(0)+"K":Number(x).toFixed(0);
+const px=x=>x==null?"—":Number(x).toLocaleString("en-US",{maximumSignificantDigits:6});
+const ra=x=>x==null?"—":Number(x).toFixed(2);
+const p3=x=>x==null?"—":(x>=0?"+":"")+Number(x).toFixed(3)+"%";
+const colored=x=>`<span class="${cls(x)}">${pct(x)}</span>`;
+const PK={P1:"가격 급등, OI 급증, 펀딩 음수",P2:"반등 관찰",P3:"변동성 신호 (방향 없음)"};
+const PB={P1:"b-warn",P2:"b-acc",P3:""};
+const PS={P1:"급등·OI 급증",P2:"반등 관찰",P3:"변동성"};
+const tag=p=>`<span class="b ${PB[p]||""}">${esc(p)}</span>`;
+const fw=(e,h,k)=>{const o=e.forward[h];if(!o)return '<span class="mut">대기</span>';if(o.status!=="ok")return '<span class="mut">데이터 없음</span>';return colored(o[k])};
+const EC=[["종목",e=>`<b>${esc(e.symbol)}</b>`,0,"pin"],["패턴",e=>`<span class="nw" data-tip="${esc(PK[e.pattern]||"")}, 원문: ${esc(e.label)}">${tag(e.pattern)} ${esc(PS[e.pattern]||e.label)}</span>`],["탐지 (KST)",e=>esc(e.detected_kst),1],["가격",e=>px(e.price),1],
+ ["가격 24h",e=>colored(e.metrics.price_chg_24h_pct),1],["OI 4h",e=>colored(e.metrics.oi_chg_4h_pct),1],["OI 24h",e=>colored(e.metrics.oi_chg_24h_pct),1],["OI 7d",e=>colored(e.metrics.oi_chg_7d_pct),1],["펀딩/4h",e=>p3(e.metrics.funding_4h_pct),1],
+ ["OI/시총",e=>ra(e.metrics.oi_mcap),1],["OI/거래량",e=>ra(e.metrics.oi_vol),1],["4h 뒤",e=>fw(e,"4","ret_pct"),1],["4h 최대↑",e=>fw(e,"4","mfe_pct"),1],["4h 최대↓",e=>fw(e,"4","mae_pct"),1],["24h 뒤",e=>fw(e,"24","ret_pct"),1],["24h 최대↑",e=>fw(e,"24","mfe_pct"),1],["24h 최대↓",e=>fw(e,"24","mae_pct"),1]];
+const MC=[["종목","symbol",x=>`<b>${esc(x)}</b>`,0,"pin"],["플래그","flags",x=>x?x.split(",").map(tag).join(" "):"",0],["가격","price",px,1],["가격 24h","price_chg_24h_pct",colored,1],["거래량 24h","vol_24h_usd",usd,1],["OI","oi_usd",usd,1],["OI 4h","oi_chg_4h_pct",colored,1],["OI 24h","oi_chg_24h_pct",colored,1],["OI 7d","oi_chg_7d_pct",colored,1],["펀딩","funding_pct",p3,1],["주기","funding_interval_h",x=>x+"h",1],["펀딩/4h","funding_4h_pct",p3,1],["시총","mcap_usd",usd,1],["OI/시총","oi_mcap",ra,1],["OI/거래량","oi_vol",ra,1],["Bybit OI","bybit_oi_usd",usd,1]];
+let EV=[],M=[],pat="",sk="oi_chg_24h_pct",sd=-1;
+const tdc=c=>[c[2]||c[3]===1?"n":"",c[4]||c[3]==="pin"?"pin":""].join(" ").trim();
+function drawE(){const r=EV.filter(e=>!pat||e.pattern===pat);$("evn").textContent=r.length+"건 표시";
+  $("eb").innerHTML=r.map(e=>"<tr>"+EC.map(c=>`<td class="${tdc(c)}">${c[1](e)}</td>`).join("")+"</tr>").join("")||`<tr><td colspan="${EC.length}" class="empty-row">${pat?"이 패턴의 기록이 아직 없습니다. 위에서 다른 패턴을 고르세요.":"아직 기록된 이벤트가 없습니다. 다음 스캔을 기다리세요."}</td></tr>`;}
+function drawM(){const t=$("q").value.trim().toUpperCase();
+  const r=M.filter(x=>!t||x.symbol.includes(t)).sort((a,b)=>{const A=a[sk],B=b[sk];if(A==null&&B==null)return 0;if(A==null)return 1;if(B==null)return -1;return (A>B?1:A<B?-1:0)*sd;});
+  $("mn").textContent=`${r.length}종목, 머리글을 눌러 정렬`;
+  $("mh").innerHTML="<tr>"+MC.map(c=>`<th class="${[c[3]?"n":"",c[4]||""].join(" ").trim()}" data-k="${c[1]}" tabindex="0"${sk===c[1]?` aria-sort="${sd<0?"descending":"ascending"}"`:""}>${c[0]}${sk===c[1]?(sd<0?" ↓":" ↑"):""}</th>`).join("")+"</tr>";
+  $("mb").innerHTML=r.map(x=>"<tr>"+MC.map(c=>`<td class="${[c[3]?"n":"",c[4]||""].join(" ").trim()}">${x[c[1]]==null?"—":c[2](x[c[1]])}</td>`).join("")+"</tr>").join("")||`<tr><td colspan="${MC.length}" class="empty-row">${t?"검색과 맞는 종목이 없습니다.":"아직 스캔 결과가 없습니다."}</td></tr>`;}
+const sortBy=e=>{const th=e.target.closest("th[data-k]");if(!th)return;const k=th.dataset.k;if(k===sk)sd=-sd;else{sk=k;sd=-1}drawM()};
+$("mh").onclick=sortBy;$("mh").onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();sortBy(e)}};$("q").oninput=drawM;
+function load(){
+  J("/lab/api/oi?limit=500").then(d=>{EV=d.events;const l=d.last_scan,c=l&&l.counts?l.counts.events:null,s=d.scanner;
+    const st=s.alive?(s.last_error?["오류","dn",s.last_error]:[s.phase==="idle"?"대기 중":"스캔 중","up",`결과 채움 ${s.last_fill_kst||"—"}`]):["이 서버에서 꺼짐","warn","마지막 스캔 기록을 읽기만 합니다"];
+    $("kp").innerHTML=[
+      ["훑은 종목 / OI 이력 / 시총 매칭",l?`${l.universe} / ${l.n_oi_hist} / ${l.n_mcap}`:"—","","","Bybit 응답 "+(l?l.bybit_http:"—")],
+      ["마지막 스캔 (KST)",l?l.finished_kst:"—","","",l?"상태 "+l.status:"스캔 기록 없음"],
+      ["다음 스캔 (KST)",s.next_scan_kst||"—","","","4시간마다"],
+      ["이번 스캔 이벤트 P1 / P2 / P3",c?`${c.P1} / ${c.P2} / ${c.P3}`:"—","","",`누적 결과 ${d.outcomes_total}건`],
+      ["스캐너",st[0],st[1],"txt",st[2]]
+    ].map(([k,v,cl,_,sub])=>`<div class="kpi"><div class="k">${k}</div><div class="v sm ${_} ${cl}">${esc(v)}</div><div class="d">${esc(sub)}</div></div>`).join("");
+    const T_=d.thresholds;
+    $("pd").innerHTML=`<thead><tr><th>패턴</th><th>이름</th><th>조건</th><th class="n">누적</th></tr></thead><tbody>`+[
+      ["P1",`가격 4h ≥ +${T_.P1.price_4h_pct_gte}%, OI 4h ≥ +${T_.P1.oi_chg_4h_pct_gte}%, 펀딩 ≤ ${T_.P1.funding_per_4h_pct_lte}%/4h (WET, FLOCK 유형)`],
+      ["P2",`OI 4h ≤ ${T_.P2.oi_chg_4h_pct_lte}%`],
+      ["P3",`OI 24h ≥ +${T_.P3.oi_chg_24h_pct_gte}%, |가격 24h| &lt; ${T_.P3.abs_price_24h_pct_lt}%. 변동성 신호일 뿐 방향은 없습니다`]
+    ].map(([p,t])=>`<tr><td>${tag(p)}</td><td class="nw" data-tip="${esc(d.patterns[p])}">${esc(PK[p])}</td><td class="sub" style="min-width:220px">${t}</td><td class="n">${d.event_totals[p]||0}건</td></tr>`).join("")+"</tbody>";
+    $("pf").innerHTML=["","P1","P2","P3"].map(p=>`<button data-p="${p}" class="${p===pat?"on":""}" aria-pressed="${p===pat}">${p||"전체"}</button>`).join("");
+    $("eh").innerHTML="<tr>"+EC.map(c=>`<th class="${tdc(c)}">${c[0]}</th>`).join("")+"</tr>";drawE();
+  }).catch(()=>{$("kp").innerHTML=`<div class="kpi" style="grid-column:1/-1">${failMsg("스캔 요약")}</div>`;$("pd").innerHTML="";$("eb").innerHTML=`<tr><td class="empty-row">스캔 기록을 읽지 못했습니다.</td></tr>`});
+  J("/lab/api/oi/metrics").then(d=>{M=d.metrics;drawM()}).catch(()=>{$("mb").innerHTML=`<tr><td class="empty-row">지표를 읽지 못했습니다.</td></tr>`});
+}
+$("pf").onclick=e=>{if(e.target.dataset.p===undefined)return;pat=e.target.dataset.p;$("pf").querySelectorAll("button").forEach(b=>{b.classList.toggle("on",b.dataset.p===pat);b.setAttribute("aria-pressed",b.dataset.p===pat)});drawE()};
+load();setInterval(load,60000);
+</script>
+<p class="foot">분석·연구용 모의 거래(페이퍼) 기록이며 투자 권유가 아닙니다. 실거래 OFF. 과거·모의 성과는 미래 수익을 보장하지 않습니다. '인증 가능' 표시는 신호가 결과보다 먼저 원장에 기록되었다는 뜻일 뿐 수익성을 의미하지 않습니다.</p></main><div id="tip" role="tooltip"></div></body></html>

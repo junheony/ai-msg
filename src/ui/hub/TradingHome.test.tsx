@@ -5,7 +5,7 @@ import type { TradingMerged } from '../../shared/hub-types';
 import { BOT_NOW, LEDGER_HEALTH, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY, PAPER_EQUITY, PAPER_EVENTS, PAPER_STATE, PAPER_TRADES, SNAPSHOT_8830, STATUS_8830 } from '../../server/hub/__fixtures__/trading-bots';
 import { buildLedger, buildPaper, parseEquity } from '../../server/hub/cblabx';
 import { buildRoom } from '../../server/hub/tradingRoom';
-import { TradingHome, sgn, usd } from './TradingHome';
+import { LedgerPart, TradingHome, sgn, usd } from './TradingHome';
 
 /** The same builders the server uses, so the UI test sees exactly the payload shape the collector ships. */
 const merged = (over: { room?: Partial<TradingMerged['room']>; paper?: Partial<TradingMerged['ver2']['paper']>; ledger?: Partial<TradingMerged['ver2']['ledger']> } = {}): TradingMerged => ({
@@ -62,7 +62,8 @@ describe('TradingHome', () => {
     expect(band.className).toContain('warn');
   });
   it('renders the engine (books live on the 페이퍼 북 board), the shared equity chart, open positions, trades, the ledger and events', () => {
-    const { container } = render(<TradingHome t={merged()} now={BOT_NOW} />);
+    const t = merged();
+    const { container } = render(<TradingHome t={t} now={BOT_NOW} />);
     // the book cards are not repeated here: TradingLab's 페이퍼 북 board is the one place a book is drawn
     expect(screen.queryByTestId('tr-books')).toBeNull();
     expect(screen.queryByTestId('tr-book-kpb_15m')).toBeNull();
@@ -80,18 +81,24 @@ describe('TradingHome', () => {
     expect(within(trades).getAllByRole('row')).toHaveLength(3);
     expect(txt(trades)).toContain('손절');
     expect(txt(trades)).toContain('-27.07');
+    expect(txt(screen.getByTestId('tr-events'))).toContain('XRP tp 청산 +41.34 (…)');
+    expect(screen.queryByTestId('tr-ledger')).toBeNull(); // the ledger is a part of the room's 원장 · 연구 증빙 section, not of this board
+    cleanup();
+    render(<LedgerPart l={t.ver2.ledger} />);
     const ledger = screen.getByTestId('tr-ledger');
+    expect(txt(ledger)).toContain('출처 · 페이퍼 엔진');
     expect(txt(ledger)).toContain('검증 통과');
     expect(txt(ledger)).toContain('통과 · 26건');
     expect(txt(ledger)).toContain('634s'); // 633.8 s median, rounded
     expect(txt(ledger)).not.toContain('7e06f40d');
-    expect(txt(screen.getByTestId('tr-events'))).toContain('XRP tp 청산 +41.34 (…)');
   });
   it('keeps the page up when a bot is down, with a plain 응답 없음 block and no retry control', () => {
     const t = merged({ paper: buildPaper(null, '연결 실패', null, null, null), ledger: buildLedger(null, '시간 초과', null, null, null) });
     const { container } = render(<TradingHome t={t} now={BOT_NOW} />);
     expect(txt(screen.getByTestId('tr-paper'))).toContain('페이퍼 엔진 응답 없음 · 연결 실패');
-    expect(txt(screen.getByTestId('tr-ledger'))).toContain('원장 응답 없음 · 시간 초과');
+    const { container: ledgerDown } = render(<LedgerPart l={t.ver2.ledger} />);
+    expect(txt(ledgerDown)).toContain('원장 응답 없음 · 시간 초과');
+    expect(ledgerDown.querySelectorAll('button')).toHaveLength(0);
     expect(txt(container)).not.toMatch(/:(?:8771|8793|8830)\b|\/api\/|cblabx-|ledger\.jsonl/);
     expect(screen.queryByTestId('tr-equity')).toBeNull();
     expect(screen.queryByTestId('tr-open')).toBeNull();
@@ -108,6 +115,7 @@ describe('TradingHome', () => {
     const ledger = buildLedger(LEDGER_HEALTH, null, LEDGER_RECORDS, LEDGER_STATS, { ok: false, msg: 'hash mismatch at seq 7', n: 26, warnings: ['seq 7 prev 미일치'] });
     render(<TradingHome t={merged({ paper, ledger })} now={BOT_NOW} />);
     expect(txt(screen.getByRole('alert'))).toContain('실거래 모드');
+    render(<LedgerPart l={ledger} />);
     expect(txt(screen.getByTestId('tr-ledger'))).toContain('검증 실패');
     expect(txt(screen.getByTestId('tr-ledger'))).toContain('seq 7 prev 미일치');
   });

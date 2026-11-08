@@ -1,0 +1,133 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>포지션 코치 | 크바연</title><link rel="stylesheet" href="/lab/static/ui_theme_v1/tokens.css"><link rel="stylesheet" href="/lab/static/ui_theme_v1/components.css"><link rel="stylesheet" href="/lab/static/lab_ui_v2/msg.css"><meta name="theme-color" content="#14141c"><script>try{if(window.self!==window.top||/[?&]embed=1/.test(location.search))document.documentElement.classList.add("embed")}catch(e){document.documentElement.classList.add("embed")}</script></head>
+<body><div class="top"><div class="bar"><a class="brand" href="/lab"><i></i>연구소<small>크바연</small></a><nav class="tabs" aria-label="화면"><a href="/lab">홈</a><a href="/lab/chart">차트</a><a href="/lab/entry">타점</a><a href="/lab/ledger">인증 원장</a><a href="/lab/live">모의 거래</a><a href="/lab/verify">검증</a><a href="/lab/oi">OI 스캔</a><a href="/lab/coach" class=on aria-current=page>포지션 코치</a><a href="/lab/positions">내 포지션</a></nav>
+<div class="bar-end"><span class="chip paper" data-tip="실제 주문은 나가지 않습니다. 모의 거래 기록만 다룹니다.">모의 전용</span></div></div>
+<div class="tape" id="tape" aria-label="현재 상태 요약"></div></div><main class="page"><script src="/lab/static/ui_theme_v1/chrome.js"></script><style>
+.cx{display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:12px;align-items:start}
+@media(max-width:900px){.cx{grid-template-columns:minmax(0,1fr)}}
+.cx-form{position:sticky;top:120px;display:grid;gap:14px}
+.cx-form label{display:grid;gap:6px;font-size:var(--fs-xs);color:var(--tx-3)}
+.cx-form .inp{width:100%;font-family:var(--mono)}
+.cx-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cx-side{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;background:var(--bg-0);border:1px solid var(--line);border-radius:999px}
+.cx-side button{height:32px;border:0;border-radius:999px;background:none;color:var(--tx-2);font:600 var(--fs-sm) var(--font);cursor:pointer}
+.cx-side button[aria-pressed=true][data-v=long]{background:var(--up-w);color:var(--up)}
+.cx-side button[aria-pressed=true][data-v=short]{background:var(--dn-w);color:var(--dn)}
+.cx-out{display:grid;gap:12px;min-width:0}
+.cx-hero{display:grid;grid-template-columns:auto minmax(0,1fr);gap:20px;align-items:center;padding:20px}
+.cx-grade{width:76px;height:76px;border-radius:20px;display:grid;place-items:center;font:700 40px/1 var(--mono);background:var(--bg-2);box-shadow:inset 0 0 0 1px var(--line-2)}
+.cx-grade.A,.cx-grade.B{color:var(--up)}.cx-grade.C{color:var(--warn)}.cx-grade.D,.cx-grade.F{color:var(--dn)}
+.cx-hero h2{font-size:var(--fs-lg);margin:0 0 4px}.cx-hero p{margin:0;color:var(--tx-3);font-size:var(--fs-sm)}
+.cx-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@media(max-width:1100px){.cx-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.cx-c{background:var(--bg-1);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+.cx-c .k{font-size:var(--fs-xs);color:var(--tx-3)}.cx-c .v{font:600 22px/1.3 var(--mono);margin-top:4px;letter-spacing:-.02em}.cx-c .d{font-size:var(--fs-xs);color:var(--tx-3);margin-top:2px}
+.gauge{position:relative;height:10px;border-radius:999px;background:linear-gradient(90deg,var(--dn) 0%,var(--warn) 35%,var(--up) 70%);opacity:.9}
+.gauge i{position:absolute;top:-5px;width:4px;height:20px;border-radius:2px;background:var(--tx-1);box-shadow:0 0 0 3px var(--bg-1);transform:translateX(-2px)}
+.gl{display:flex;justify-content:space-between;font-size:var(--fs-xs);color:var(--tx-3);margin-top:8px}
+.rail{position:relative;height:64px;margin:8px 4px 0}
+.rail .ln{position:absolute;top:30px;left:0;right:0;height:2px;background:var(--line-2);border-radius:2px}
+.rail .z{position:absolute;top:22px;height:18px;border-radius:6px;opacity:.5}
+.rail .m{position:absolute;top:18px;width:2px;height:26px;transform:translateX(-1px);border-radius:2px}
+.rail .m span{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;font:500 11px var(--mono);color:var(--tx-2)}
+.rail .m.t span{top:-17px}.rail .m.b span{top:30px}
+.sc{display:grid;gap:10px}
+.sc-r{display:grid;grid-template-columns:52px minmax(0,1fr) 54px 110px;gap:12px;align-items:center;font-size:var(--fs-sm)}
+.sc-r .bar{height:10px;background:var(--bg-3);border-radius:999px;overflow:hidden;min-height:0;padding:0;display:block}
+.sc-r .bar i{display:block;height:100%;border-radius:999px}
+.sc-r .n{font-family:var(--mono);text-align:right}
+.honest{display:flex;gap:10px;align-items:flex-start;padding:12px 16px;border-radius:14px;background:var(--bg-2);color:var(--tx-2);font-size:var(--fs-sm)}
+.honest b{color:var(--warn);white-space:nowrap}
+</style>
+<div class="head"><h1>포지션 코치</h1><p>포지션을 넣으면 과거 유사 사례 통계로 손익 구조, 청산 거리, 시나리오를 보여 줍니다. 기본값으로 바로 결과가 나오며 값을 바꾸면 다시 계산합니다. 주문 기능 없음.</p></div>
+<div class="cx">
+  <form class="panel cx-form panel-b" id="f" autocomplete="off">
+    <div class="cx-row"><label>종목<input class="inp" id="sym" value="BTC" spellcheck="false"></label>
+      <label>봉<select class="inp" id="tf"><option>1h</option><option>4h</option></select></label></div>
+    <div class="cx-side" role="group" aria-label="방향"><button type="button" data-v="long" aria-pressed="true">롱</button><button type="button" data-v="short" aria-pressed="false">숏</button></div>
+    <div class="cx-row"><label>진입가<input class="inp" id="entry" inputmode="decimal"></label><label>레버리지<input class="inp" id="lev" value="5" inputmode="decimal"></label></div>
+    <div class="cx-row"><label>손절가<input class="inp" id="stop" inputmode="decimal"></label><label>목표가<input class="inp" id="tp" inputmode="decimal"></label></div>
+    <div class="cx-row"><label>증거금 (USDT)<input class="inp" id="margin" value="1000" inputmode="decimal"></label><label>계좌 (USDT)<input class="inp" id="acct" value="10000" inputmode="decimal"></label></div>
+    <button class="btn" id="go" type="submit">다시 계산</button>
+    <p class="tiny" id="fh">처음엔 현재가 진입, 손절 1.5 ATR, 목표 3 ATR(2R)로 채웁니다.</p>
+  </form>
+  <div class="cx-out" id="out"><section class="panel panel-b"><span class="sk w80"></span><span class="sk w60"></span><span class="sk w40"></span></section></div>
+</div>
+<script>
+(()=>{
+const {$,esc,f,pct}=T;
+const nf=(x,d)=>x==null||isNaN(x)?"—":Number(x).toLocaleString("en-US",{maximumFractionDigits:d??(Math.abs(x)>=100?1:Math.abs(x)>=1?3:6)});
+let side="long";
+document.querySelectorAll(".cx-side button").forEach(b=>b.onclick=()=>{side=b.dataset.v;document.querySelectorAll(".cx-side button").forEach(x=>x.setAttribute("aria-pressed",x===b))});
+const J=(u,ms=60000)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);return fetch(u,{cache:"no-store",signal:c.signal}).then(async r=>{clearTimeout(t);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"HTTP "+r.status);return j}).catch(e=>{clearTimeout(t);throw e.name==="AbortError"?new Error("시간 초과"):e})};
+const sym=()=>$("sym").value.trim().toUpperCase().replace(/USDT$/,"");
+async function defaults(){
+  const c=(await J(`/lab/api/coach/api/context?sym=${sym()}&tf=${$("tf").value}`,30000)).context;
+  const s=side==="long"?1:-1,dp=c.close>=100?1:c.close>=1?4:6,r=v=>Number(v.toFixed(dp));
+  $("entry").value=r(c.close);$("stop").value=r(c.close-s*1.5*c.atr);$("tp").value=r(c.close+s*3*c.atr);
+}
+async function run(first){
+  $("go").disabled=true;$("go").textContent="분석 중";
+  let d,example=false,errMsg="";
+  try{
+    if(first||!$("entry").value)await defaults();
+    const q=new URLSearchParams({sym:sym(),side,entry:$("entry").value,stop:$("stop").value,tp:$("tp").value,tf:$("tf").value,lev:$("lev").value});
+    d=await J("/lab/api/coach/api/coach?"+q);
+  }catch(e){
+    errMsg=e.message;
+    if(first){try{d=await J("/lab/api/v2/coach_example");example=true}catch(_){}}
+  }
+  $("go").disabled=false;$("go").textContent="다시 계산";
+  if(!d){$("out").innerHTML=`<section class="panel"><div class="empty"><h3>코치 분석을 받지 못했습니다</h3><p class="small mut">${esc(errMsg)}</p><button class="btn sub" onclick="location.reload()" style="margin-top:10px">다시 시도</button></div></section>`;return}
+  if(example){const i=d.input;$("sym").value=i.sym;$("entry").value=i.entry;$("stop").value=i.stop;$("tp").value=i.tps[0]}
+  render(d,example,errMsg);
+}
+function render(d,example,errMsg){
+  const i=d.input,c=d.context,g=d.grade||{},P=d.probability||{},t0=(P.per_tp||[])[0]||{},st=t0.stats||{};
+  const lev=Number($("lev").value)||1,margin=Number($("margin").value)||0,acct=Number($("acct").value)||0;
+  const s=i.side==="long"?1:-1,tp=i.tps[0],notional=margin*lev,qty=notional/i.entry;
+  const win=(tp-i.entry)*s*qty,loss=(i.stop-i.entry)*s*qty,fee=notional*0.0007*2;
+  const liq=i.entry*(1-s*(1/lev-0.004)),liqD=Math.abs(liq-i.entry)/i.entry*100,stopD=Math.abs(i.stop-i.entry)/i.entry*100;
+  const risk=acct?Math.abs(loss)/acct*100:null,rr=t0.rr??Math.abs(tp-i.entry)/Math.abs(i.entry-i.stop);
+  const p=t0.calibrated_p??st.p,be=t0.naive_breakeven??1/(1+rr);
+  const stopFirst=s>0?i.stop>liq:i.stop<liq;
+  // 게이지: 손절이 청산보다 얼마나 앞에 있는지 (0=손절이 청산 뒤, 1=청산까지 여유 큼)
+  const safety=Math.max(0,Math.min(1,stopFirst?1-stopD/liqD:0));
+  const sc=((d.if_wrong||{}).scenario||{}).scenarios||[];
+  const SC={bull:"var(--up)",base:"var(--acc)",bear:"var(--dn)"};
+  const span=Math.abs(tp-i.stop),liqIn=Math.abs(liq-i.entry)<span*1.5;const pts=[i.stop,i.entry,tp,c.close].concat(liqIn?[liq]:[]);const zs=[c.nearest_support,c.nearest_resistance].filter(Boolean);
+  let lo=Math.min(...pts),hi=Math.max(...pts);zs.forEach(z=>{if(z.high>lo-span&&z.low<hi+span){lo=Math.min(lo,z.low);hi=Math.max(hi,z.high)}});const pad=(hi-lo)*.05;lo-=pad;hi+=pad;
+  const X=v=>((v-lo)/(hi-lo)*100).toFixed(2);
+  const mk=(v,l,col,pos)=>`<div class="m ${pos}" style="left:${X(v)}%;background:${col}"><span>${l} ${nf(v)}</span></div>`;
+  $("out").innerHTML=`
+  ${example?`<div class="notice">코치 API에 연결하지 못해 저장된 예시(BTC 롱)를 보여 줍니다. ${esc(errMsg)}</div>`:""}
+  <section class="panel cx-hero"><div class="cx-grade ${esc(g.grade||"")}" data-tip="${esc(g.scale||"")}">${esc(g.grade||"—")}</div>
+    <div><h2>${esc(i.sym)} ${i.side==="long"?'<span class="up">롱</span>':'<span class="dn">숏</span>'} · ${esc(i.tf)} · ${lev}x</h2>
+    <p>${esc(c.flow_ko||"")} · 가격이 VWMA ${esc(c.price_vs_vwma||"")}, 4H SMA200 ${esc(c.price_vs_sma200||"")} · ${esc(c.vol_ko||"")} · 흐름과 방향 ${esc(c.relation_ko||"—")}</p></div></section>
+  <div class="cx-cards">
+    <div class="cx-c"><div class="k">목표 도달 시</div><div class="v up">+${nf(win,1)}</div><div class="d">USDT, 수수료 약 ${nf(fee,1)} 별도</div></div>
+    <div class="cx-c"><div class="k">손절 시</div><div class="v dn">${nf(loss,1)}</div><div class="d">USDT, 계좌의 ${risk==null?"—":risk.toFixed(2)+"%"}</div></div>
+    <div class="cx-c"><div class="k">손익비 R:R</div><div class="v">${nf(rr,2)}</div><div class="d">손익분기 적중률 ${(be*100).toFixed(1)}%</div></div>
+    <div class="cx-c"><div class="k">과거 유사 적중률</div><div class="v ${p!=null&&p>be?"up":"dn"}">${p==null?"—":(p*100).toFixed(1)+"%"}</div><div class="d">n=${st.n??"—"}, 기대값 ${st.exp_R==null?"—":nf(st.exp_R,2)+"R"}</div></div>
+  </div>
+  <div class="cols c11" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px">
+    <section class="panel"><div class="panel-h"><h2>리스크 게이지</h2><span class="meta">격리, 유지증거금 0.4% 가정</span></div><div class="panel-b">
+      <div class="gauge" role="img" aria-label="청산 여유도"><i style="left:${(safety*100).toFixed(1)}%"></i></div>
+      <div class="gl"><span>위험</span><span>여유</span></div>
+      <dl class="kv" style="margin-top:14px"><dt>추정 청산가</dt><dd class="num">${nf(liq)} (${liqD.toFixed(2)}%)</dd><dt>손절까지</dt><dd class="num">${stopD.toFixed(2)}%</dd>
+      <dt>순서</dt><dd>${stopFirst?'<span class="b b-pass">손절이 청산보다 먼저</span>':'<span class="b b-fail">청산이 손절보다 먼저, 레버리지 낮추기</span>'}</dd>
+      <dt>포지션 규모</dt><dd class="num">${nf(notional,0)} USDT</dd><dt>계좌 대비 위험</dt><dd class="num ${risk>2?"dn":""}">${risk==null?"—":risk.toFixed(2)+"%"}${risk>2?" (2% 초과)":""}</dd></dl></div></section>
+    <section class="panel"><div class="panel-h"><h2>시나리오</h2><span class="meta">${sc.length?(((d.if_wrong.scenario.H_days)||7)+"일, 유사 사례 "+(d.if_wrong.scenario.pool_n||"")+"건"):""}</span></div><div class="panel-b sc">
+      ${sc.length?sc.map(x=>`<div class="sc-r"><span>${esc(x.name)}</span><span class="bar"><i style="width:${(x.prob*100).toFixed(1)}%;background:${SC[x.key]||"var(--tx-2)"}"></i></span><span class="n">${(x.prob*100).toFixed(0)}%</span><span class="n mut">${nf(x.target)}</span></div>`).join(""):'<p class="tiny">시나리오 표본이 부족합니다.</p>'}
+      <div class="rail" aria-label="가격 위치">${zs.map(z=>`<div class="z" style="left:${X(z.low)}%;width:${(X(z.high)-X(z.low)).toFixed(2)}%;background:${z===c.nearest_support?"var(--up-w)":"var(--dn-w)"};box-shadow:inset 0 0 0 1px ${z===c.nearest_support?"var(--up)":"var(--dn)"}"></div>`).join("")}<div class="ln"></div>
+        ${liqIn?mk(liq,"청산","var(--warn)","b"):`<span class="tiny" style="position:absolute;${(liq<lo)?"left:0":"right:0"};top:48px;color:var(--warn)">${liq<lo?"← ":""}청산 ${nf(liq)}${liq<lo?"":" →"}</span>`}${mk(i.stop,"손절","var(--dn)","t")}${mk(i.entry,"진입","var(--acc)","b")}${mk(tp,"목표","var(--up)","t")}</div>
+      <p class="tiny" style="margin-top:6px">상자는 가까운 지지(초록)·저항(빨강) 매물대. ${esc(c.sr_note||"")}</p></div></section>
+  </div>
+  <section class="panel"><div class="panel-h"><h2>틀렸을 때</h2></div><div class="panel-b"><p style="margin:0 0 8px">${esc((d.if_wrong||{}).invalidation_rule||"")}. 대응: <b>${esc((d.if_wrong||{}).action||"—")}</b></p><p class="tiny" style="margin:0">${esc((d.if_wrong||{}).rule||"")}</p></div></section>
+  <div class="honest"><b>정직한 고지</b><span>엔진 우위 없음: 홀드아웃에서 확률 보정은 잘 맞지만 단순 1/(1+R)보다 낫다고 구분되지 않았습니다. ${esc(d.disclaimer||"")}</span></div>`;
+}
+$("f").onsubmit=e=>{e.preventDefault();run(false)};
+$("tf").onchange=()=>{$("entry").value="";run(true)};
+run(true);
+})();
+</script>
+<p class="foot">분석·연구용 모의 거래(페이퍼) 기록이며 투자 권유가 아닙니다. 실거래 OFF. 과거·모의 성과는 미래 수익을 보장하지 않습니다. '인증 가능' 표시는 신호가 결과보다 먼저 원장에 기록되었다는 뜻일 뿐 수익성을 의미하지 않습니다.</p></main><div id="tip" role="tooltip"></div></body></html>

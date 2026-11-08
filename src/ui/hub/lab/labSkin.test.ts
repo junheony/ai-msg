@@ -46,7 +46,7 @@ describe('the frame', () => {
     expect(els).toHaveLength(1);
     expect(els[0]!.textContent).toContain('--bg-0:#0a1130');
     expect(els[0]!.textContent).toContain('--acc:#8f7dff');
-    expect(LAB_CSS).toContain('.bar-end{display:none}');
+    expect(LAB_CSS).toContain('.top .bar{display:none}');
   });
   it('rewrites the page text, its tooltips, and what its scripts add later; hides the terminal commands', async () => {
     const doc = document;

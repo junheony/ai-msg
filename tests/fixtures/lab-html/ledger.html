@@ -1,0 +1,30 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>인증 원장 | 크바연</title><link rel="stylesheet" href="/lab/static/ui_theme_v1/tokens.css"><link rel="stylesheet" href="/lab/static/ui_theme_v1/components.css"><link rel="stylesheet" href="/lab/static/lab_ui_v2/msg.css"><meta name="theme-color" content="#14141c"><script>try{if(window.self!==window.top||/[?&]embed=1/.test(location.search))document.documentElement.classList.add("embed")}catch(e){document.documentElement.classList.add("embed")}</script></head>
+<body><div class="top"><div class="bar"><a class="brand" href="/lab"><i></i>연구소<small>크바연</small></a><nav class="tabs" aria-label="화면"><a href="/lab">홈</a><a href="/lab/chart">차트</a><a href="/lab/entry">타점</a><a href="/lab/ledger" class=on aria-current=page>인증 원장</a><a href="/lab/live">모의 거래</a><a href="/lab/verify">검증</a><a href="/lab/oi">OI 스캔</a><a href="/lab/coach">포지션 코치</a><a href="/lab/positions">내 포지션</a></nav>
+<div class="bar-end"><span class="chip paper" data-tip="실제 주문은 나가지 않습니다. 모의 거래 기록만 다룹니다.">모의 전용</span></div></div>
+<div class="tape" id="tape" aria-label="현재 상태 요약"></div></div><main class="page"><script src="/lab/static/ui_theme_v1/chrome.js"></script><div class="head"><h1>인증 원장</h1><p>한 번 적으면 고칠 수 없게 줄줄이 묶은 기록(해시체인, sha256)입니다. 각 기록의 hash는 sha256(seq, ts, prev, body)로 만듭니다. 최신순으로 보여 줍니다.</p></div>
+<section class="panel">
+  <div class="toolbar"><label class="small sub" for="kd">종류</label><select id="kd" class="inp"><option value="">전체</option><option value="signal">신호</option><option value="exit">청산</option><option value="gap">공백</option><option value="rules">규칙</option><option value="baseline">기준선</option><option value="day_root">일일 지문</option><option value="migration">이전</option></select><span class="tiny" id="cnt"></span></div>
+  <div class="tw tall"><table class="tbl"><thead><tr><th class="n">#</th><th class="n">기록 (KST)</th><th>종류</th><th>내용</th><th class="n">지연</th><th>인증</th><th>hash</th></tr></thead><tbody id="tb"><tr><td colspan="7"><span class="sk w80"></span><span class="sk w60"></span></td></tr></tbody></table></div>
+</section>
+<script>
+const {$,esc,J,f,sg}=T;
+const KIND={signal:"신호",exit:"청산",gap:"공백",rules:"규칙",baseline:"기준선",day_root:"일일 지문",migration:"이전"};
+function desc(b){switch(b.kind){
+  case"signal":return `${esc(b.strategy)} ${esc(b.sym)} <b class="${b.side=="long"?"up":"dn"}">${b.side=="long"?"롱":"숏"}</b> <span class="num">@${f(b.bar_close_price,6)}</span>, 손절 <span class="num">${f(b.sl,6)}</span>, 목표 <span class="num">${f(b.tp,6)}</span>, 봉 마감 <span class="num">${esc(b.signal_close_kst)}</span>`;
+  case"exit":return `${esc(b.strategy)} ${esc(b.sym)} <span data-tip="${esc(b.reason)}">${esc(({tp:"목표 도달",sl:"손절",stop:"손절"})[b.reason]||b.reason)}</span> <span class="num">@${f(b.exit_price,6)}</span>, R(모의) <span class="num">${sg(b.r_paper)}</span>, R(인증) <span class="num">${sg(b.r_cert)}</span>, 참조 <span class="num">#${b.ref??"—"}</span>`;
+  case"gap":return `<span class="warn">원장 중단 <span class="num">${esc(b.from_kst)}</span>부터 <span class="num">${esc(b.to_kst)}</span>까지 (${Math.round(b.seconds/60)}분)</span>`;
+  case"rules":return `규칙 v${esc(b.version)} <span class="hash">${esc(b.rules_hash.slice(0,16))}…</span>, 파일 ${Object.keys(b.doc.files).length}개`;
+  case"baseline":return `${esc(b.note)}, 보유 ${b.open_sids.length}, 청산 ${b.closed_n}`;
+  case"migration":return `<span class="warn">호스트 이전 ${esc(b.from_host)}에서 ${esc(b.to_host)}로</span>, 이전 head <span class="hash">${esc(b.prev_head.slice(0,16))}…</span> (seq ${b.prev_seq})`;
+  case"day_root":return `<span class="num">${esc(b.day_kst)}</span> 요약 지문(Merkle) <span class="hash">${esc(b.merkle_root.slice(0,16))}…</span>, OTS ${esc(b.anchor&&b.anchor.status)}`;
+}return ""}
+function load(){J("/lab/api/ledger/ledger?limit=300&kind="+$("kd").value).then(d=>{
+  $("cnt").textContent=`${d.records.length}건 표시`;
+  $("tb").innerHTML=d.records.map(r=>{const b=r.body;
+    const lat=b.latency_ms!=null?(b.latency_ms/1000<120?Math.round(b.latency_ms/1000)+"초":Math.round(b.latency_ms/60000)+"분"):"";
+    const c=b.certifiable===true?'<span class="b b-pass">인증 가능</span>':b.certifiable===false?'<span class="b b-fail">불가</span>':"";
+    return `<tr><td class="n">${r.seq}</td><td class="n">${esc(r.ts_kst)}</td><td class="nw"><span class="b" data-tip="${esc(b.kind)}">${esc(KIND[b.kind]||b.kind)}</span></td><td style="min-width:420px">${desc(b)}</td><td class="n">${lat}</td><td class="nw">${c}</td><td class="hash">${esc(r.hash.slice(0,12))}</td></tr>`}).join("")||`<tr><td colspan="7" class="empty-row">이 종류의 기록이 없습니다. 위에서 다른 종류를 고르세요.</td></tr>`;
+}).catch(()=>{$("cnt").textContent="";$("tb").innerHTML=`<tr><td colspan="7" class="empty-row">원장 서비스에 연결하지 못했습니다. 서비스 상태를 확인한 뒤 새로고침하세요.</td></tr>`})}
+$("kd").onchange=load;load();setInterval(load,15000);
+</script>
+<p class="foot">분석·연구용 모의 거래(페이퍼) 기록이며 투자 권유가 아닙니다. 실거래 OFF. 과거·모의 성과는 미래 수익을 보장하지 않습니다. '인증 가능' 표시는 신호가 결과보다 먼저 원장에 기록되었다는 뜻일 뿐 수익성을 의미하지 않습니다.</p></main><div id="tip" role="tooltip"></div></body></html>

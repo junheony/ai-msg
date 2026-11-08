@@ -43,9 +43,15 @@ export function ExtraTree({ v, depth = 0 }: { v: LabExtraValue; depth?: number }
 const nested = (x: LabExtraValue) => typeof x === 'object' && x !== null && (Array.isArray(x) ? x.length > 0 : Object.keys(x).length > 0) ? 'lab-extra-nest' : undefined;
 const hasExtra = (v: Record<string, LabExtraValue> | undefined): v is Record<string, LabExtraValue> => !!v && Object.keys(v).length > 0;
 
-export interface LabPanelProps { api?: LabApi; now?: number; /** The page's shared read, when it already polls (the source strip does); otherwise the panel polls itself. */ feed?: LabFeed }
+export interface LabPanelProps {
+  api?: LabApi; now?: number;
+  /** The page's shared read, when it already polls (the source strip does); otherwise the panel polls itself. */
+  feed?: LabFeed;
+  /** `part`: one part of the Trading room's 원장 · 연구 증빙 section (HubPage), headed by its source — no section, h2 or PAPER badge of its own (the section has them). */
+  part?: boolean;
+}
 
-export function LabPanel({ api = liveLabApi, now = Date.now(), feed }: LabPanelProps) {
+export function LabPanel({ api = liveLabApi, now = Date.now(), feed, part = false }: LabPanelProps) {
   const own = useLabFeed(api, feed === undefined);
   const { response, clientError, clientFailures } = feed ?? own;
   const s = response?.snapshot;
@@ -56,10 +62,9 @@ export function LabPanel({ api = liveLabApi, now = Date.now(), feed }: LabPanelP
   const field = (path: string, value: string | number | boolean | null, format?: (v: never) => string) => s ? <Field s={s} path={path} value={value} format={format} /> : null;
   // On the Trading room this is the evidence block at the foot of the page: the books, positions and closes it used to
   // repeat are the room's own 페이퍼 북 board now (one source, the paper engine). Static like the rest of the room.
-  return <section id="hub-lab" className={`sec open-static lab${offline ? ' lab-offline' : ''}`} aria-label="연구 증빙 · 원장과 검증" data-testid="lab-panel">
-    {failed && <div className="lab-alert lab-failed" role="alert">원장 검증 실패: {s.verify.msg ?? '상세 미보고'}</div>}
-    <header className="sh lab-header"><div><h2>연구 증빙 · 원장과 검증</h2><span className="lab-sub">인증 진행 · 원장 무결성 · 새로 보고된 항목 · 읽기 전용</span></div><span className="lab-paper hs-badge" data-testid="lab-paper" title="실거래 꺼짐 · 읽기 전용 · 모의 거래 기록만">PAPER ONLY · LIVE OFF</span><div className="lab-clock">기준 시각 {s ? field('generated_at', s.generated_at, kst) : '—'}{age !== null && age >= 90 && <b className="lab-warning">이전 값 ({age}초 전)</b>}</div></header>
-    <div className="b lab-body">
+  const clock = <div className="lab-clock">기준 시각 {s ? field('generated_at', s.generated_at, kst) : '—'}{age !== null && age >= 90 && <b className="lab-warning">이전 값 ({age}초 전)</b>}</div>;
+  const body = (
+    <div className={part ? 'lab-body-part' : 'b lab-body'}>
       {offline && <div className="lab-alert" role="status">오프라인 · 마지막 갱신 {s ? kst(s.generated_at) : '없음'}<span>요약 서비스 연결 상태 확인</span></div>}
       {!offline && (clientError || response?.error) && <div className="lab-alert" role="status">{saidError(clientError ?? response?.error)} · {s ? '이전 값 표시 중' : '요약 미보고'}<span>다음 60초 주기에 다시 확인합니다.</span></div>}
       {!response && !clientError && <p role="status">연구 증빙 불러오는 중…</p>}
@@ -92,5 +97,17 @@ export function LabPanel({ api = liveLabApi, now = Date.now(), feed }: LabPanelP
       </>}
       <p className="lab-disclaimer">분석·연구용 모의 거래(페이퍼) 기록이며 투자 권유가 아닙니다. 실거래 OFF.</p>
     </div>
+  );
+  if (part) {
+    return <div className={`lab tr-part${offline ? ' lab-offline' : ''}`} data-testid="lab-panel" data-source="lab-summary">
+      {failed && <div className="lab-alert lab-failed" role="alert">원장 검증 실패: {s.verify.msg ?? '상세 미보고'}</div>}
+      <h3 className="tr-part-h"><span>연구 증빙 · 검증</span><small className="tr-part-src">출처 · 연구소 요약 서비스</small>{clock}</h3>
+      {body}
+    </div>;
+  }
+  return <section id="hub-lab" className={`sec open-static lab${offline ? ' lab-offline' : ''}`} aria-label="연구 증빙 · 원장과 검증" data-testid="lab-panel">
+    {failed && <div className="lab-alert lab-failed" role="alert">원장 검증 실패: {s.verify.msg ?? '상세 미보고'}</div>}
+    <header className="sh lab-header"><div><h2>연구 증빙 · 원장과 검증</h2><span className="lab-sub">인증 진행 · 원장 무결성 · 새로 보고된 항목 · 읽기 전용</span></div><span className="lab-paper hs-badge" data-testid="lab-paper" title="실거래 꺼짐 · 읽기 전용 · 모의 거래 기록만">PAPER ONLY · LIVE OFF</span>{clock}</header>
+    {body}
   </section>;
 }

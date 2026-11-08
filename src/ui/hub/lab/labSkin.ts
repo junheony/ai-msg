@@ -24,18 +24,18 @@ ${R} body{background:var(--bg-0);color:var(--tx-1);font-family:var(--font);font-
 ${R} a{color:var(--acc)}
 ${R} :focus-visible{box-shadow:0 0 0 2px var(--bg-0),0 0 0 4px var(--acc);border-radius:6px}
 ${R} .top{background:var(--bg-0);-webkit-backdrop-filter:none;backdrop-filter:none}
-${R} .bar{max-width:1176px;margin:0 auto;padding:0 var(--gut,32px);box-sizing:content-box;min-height:0;gap:0;border:0;align-items:stretch;flex-wrap:nowrap}
-${R} .top .brand,${R} .bar-end{display:none}
-${R} .tabs{flex:1;gap:4px;padding:0;background:none;border:0;border-bottom:1px solid var(--line-2);border-radius:0;overflow-x:auto;order:0;width:auto}
-${R} .tabs a{height:40px;margin-bottom:-1px;padding:0 10px;border:0!important;border-bottom:2px solid transparent!important;border-radius:0;background:none;box-shadow:none;color:var(--tx-2);font-size:14px;font-weight:500}
-${R} .tabs a:hover{background:none;color:var(--tx-1)}
-${R} .tabs a.on{background:none;box-shadow:none;color:var(--fg-strong,var(--tx-1));font-weight:600;border-bottom-color:var(--acc)!important}
+/* The gateway's top bar (a.brand 연구소·크바연 + nav.tabs 화면 + .bar-end 모의 전용) repeats the Trading room's own header
+   and view row, which lists every one of its pages (tradingViews.ts); its page title (.head h1: 차트, 포지션 코치 …) is the
+   current tab's name. Both leave the frame visually, the title staying for screen readers. Nothing is removed from the DOM:
+   the gateway's own scripts (chrome.js) still find their elements, and a page opened outside the frame has no skin at all. */
+${R} .top .bar{display:none}
+${R} .head h1{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
 ${R} .tape{max-width:1176px;margin:0 auto;padding:10px var(--gut,32px) 2px;box-sizing:content-box;gap:6px 22px;flex-wrap:wrap;min-height:0;background:none;border:0}
 ${R} .tape-i{height:auto;gap:6px;padding:0;border:0;border-radius:0;background:none;font-size:13px;color:var(--tx-3)}
 ${R} .tape-i b{font-family:var(--font);font-size:13px;font-weight:600;color:var(--tx-1)}
 ${R} .tape-i b.up{color:var(--up)}${R} .tape-i b.dn{color:var(--dn)}${R} .tape-i b.warn{color:var(--warn)}
 ${R} .page{max-width:1176px;margin:0 auto;padding:20px var(--gut,32px) 48px;box-sizing:content-box}
-${R} .head{margin:0 0 16px}
+${R} .head{position:relative;margin:0 0 16px}
 ${R} .head h1{font-family:var(--hf,var(--font));font-size:23px;font-weight:600;letter-spacing:0;color:var(--fg-strong,var(--tx-1))}
 ${R} .head p{color:var(--tx-2);font-size:14px;line-height:1.6}
 ${R} :is(.stack,.cols){gap:16px}
@@ -106,7 +106,6 @@ ${R} :is(pre,code){font-family:var(--code,monospace)}${R} dd.hash{overflow-wrap:
   ${R} .kpis{grid-template-columns:1fr 1fr}
   ${R} .kpi{min-height:84px;padding:12px 14px 10px}
   ${R} .kpi .v{font-size:24px}
-  ${R} .tabs a{height:44px}
 }`;
 
 /**

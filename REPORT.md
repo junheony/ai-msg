@@ -1934,3 +1934,57 @@ The owner said BRIEF23 felt 「조금 모자란데」. This pass makes the ring 
 - Nothing was deployed, merged, pushed or restarted. Port 9320 was not touched. NEXUS files were not edited.
 
 STATUS: DONE
+
+## 수정 v2
+
+트레이딩 룸 안에 연구소 화면이 들어갈 때만 연구소의 상단 바(브랜드·탭·모의 전용 배지)와 페이지 제목이 숨고, 숨긴 탭이 가리키던 9개 화면은 모두 트레이딩 보기 줄의 탭으로 옮겼습니다. 요약의 원장 두 구역은 제목 하나짜리 한 구역으로 합쳤고, 폰에서는 보기 줄이 줄바꿈합니다. 머지·푸시·배포·재시작은 하지 않았고, 연구소 서비스와 게이트웨이 코드는 읽기 전용 GET으로 HTML만 받아 보았습니다.
+
+### 실제 연구소 HTML에서 찾은 선택자 (읽기 전용 GET, 2026-11-08, 비밀값 없음)
+
+`/lab/`, `/lab/chart`, `/lab/oi`, `/lab/ledger`, `/lab/live`, `/lab/coach` 여섯 페이지 모두 같은 틀이었습니다. `tests/fixtures/lab-html/*.html`에 그대로 저장했습니다.
+
+| 요소 | 실제 선택자 | 내용 |
+| --- | --- | --- |
+| 상단 바 | `.top > .bar` | 아래 셋을 담는 줄 |
+| 브랜드 | `.top > .bar > a.brand[href="/lab"]` | 「연구소 크바연」 |
+| 탭 줄 | `.top > .bar > nav.tabs[aria-label="화면"]` | 홈 `/lab` · 차트 `/lab/chart` · 타점 `/lab/entry` · 인증 원장 `/lab/ledger` · 모의 거래 `/lab/live` · 검증 `/lab/verify` · OI 스캔 `/lab/oi` · 포지션 코치 `/lab/coach` · 내 포지션 `/lab/positions`; 현재 탭은 `a.on[aria-current=page]` |
+| 배지 | `.top > .bar > .bar-end > .chip.paper` | 「모의 전용」 |
+| 상태 띠 | `.top > .tape#tape[aria-label="현재 상태 요약"]` | 중복이 아니라서 남김 |
+| 페이지 제목 | `.page > .head > h1` | 홈 「연구소」, 차트 「차트」, OI 「OI 패턴 스캐너」, 원장 「인증 원장」, 모의 「모의 거래」, 코치 「포지션 코치」 |
+| 문서 제목 | `<title>` | 「포지션 코치 \| 크바연」 꼴 |
+| 코치 경로 | `/lab/coach` | 실제 경로 확인 |
+
+### 1) 임베드에서만 숨김 (`src/ui/hub/lab/labSkin.ts`)
+
+- 전에는 `.top .brand`와 `.bar-end`만 숨기고 `nav.tabs`는 허브 모양으로 다시 꾸몄습니다. 이제 `html:root .top .bar{display:none}`으로 브랜드·탭·배지가 든 줄 전체를 숨기고, `.head h1`은 화면에서만 치웁니다(스크린 리더용 1px 클립). DOM에서 지우지는 않아 연구소의 `chrome.js`가 찾는 요소는 그대로 있습니다. `.tape`는 남깁니다.
+- 이 스타일은 `LabEmbed`의 iframe `onLoad`에서 `skinLab()`이 넣는 `<style id="msg-hub-skin">` 하나뿐입니다. 직접 연 `/lab`(:8792)이나 「새 창에서 열기」(릴레이 `/lab/...`)에는 들어가지 않습니다. 릴레이의 `neutralizeLabLinks`는 localhost 링크만 바꾸고 탭 링크는 건드리지 않는 것도 테스트로 확인했습니다.
+- 숨긴 탭의 9개 화면은 `TRADING_LAB_TABS`(`src/ui/hub/tradingViews.ts`)에 모두 올렸습니다. 매핑: 요약 `#` | 연구소: 홈 `#lab=home` → `/lab`, 차트 `#lab=chart`, OI 스캔 `#lab=oi`, 장부 `#lab=ledger`, 페이퍼 `#lab=live`, 타점 `#lab=entry`, 검증 `#lab=verify`, **포지션 코치 `#lab=coach` → `/lab/coach`**, 내 포지션 `#lab=positions`. 테스트가 실제 HTML의 `nav.tabs` 링크 집합과 탭 집합이 서로 같음을 확인합니다(빠진 화면도, 연구소에 없는 탭도 없음).
+
+### 2) 요약의 원장 한 구역 (`src/ui/hub/HubPage.tsx`)
+
+- 구역 하나 `[data-testid=hub-ledger]`, `id=hub-lab`(출처 카드의 「연구 증빙으로 ↓」 링크 유지), 제목 하나 「원장 · 연구 증빙」, 오른쪽에 PAPER ONLY · LIVE OFF 배지 하나.
+- 첫 부분 `LedgerPart`(`TradingHome.tsx`에서 분리, `data-source=paper-engine`): 제목 줄 「원장 — 출처 · 페이퍼 엔진(트레이딩-ver2) 원장 서비스」, 기존 검증·엔진 준비·오류·지연 한도, 북별 통계 표, 최근 기록 표 그대로.
+- 둘째 부분 `LabPanel part`(`data-source=lab-summary`): 「연구 증빙 · 검증 — 출처 · 연구소 요약 서비스」, 기준 시각, 엔진 상태, 인증 진행, 원장 무결성, 추가 보고 항목, 면책 문구 그대로. 자체 `<section>`·`h2`·배지는 만들지 않습니다.
+- 트레이딩 보드(`TradingHome`)에서는 원장 구역을 뺐습니다. 포트·경로·유닛 이름 금지 검사는 그대로 통과합니다.
+
+### 3) 폰 390 보기 줄 (`src/ui/hub/trading.css`)
+
+`.tr-tabs`를 `flex-wrap: wrap; overflow: visible`로 바꿨습니다. 390에서 세 줄로 접히고 탭 10개가 모두 화면 안에 있습니다(캡처 감사 `tabsRows: 3, tabsOverflow: false, tabsAllInView: true`). 1440에서는 한 줄입니다.
+
+### 테스트
+
+- 새 파일 `src/ui/hub/lab/labSkin.fixtures.test.ts`(16건): 실제 HTML 여섯 장에서 위 선택자 존재, 탭 집합 일치(코치 포함), 스킨 CSS의 `.top .bar{display:none}`과 `.head h1` 클립, 단독 `/lab`은 릴레이를 거쳐도 탭·브랜드·제목·링크가 그대로이고 스킨 id가 없음.
+- `TradingRoom.test.tsx`: 탭 10개 순서와 href, `#lab=coach` 딥링크, 원장 구역 제목 1개·h2 0개·두 부분의 출처 라벨·배지 1개, 「원장」 단독 제목과 「연구 증빙 · 원장과 검증」 제목 없음. `TradingHome.test.tsx`는 `LedgerPart` 단독 렌더로 바꿨습니다. `labEmbed.test.ts`의 `/lab` 401 테스트는 손대지 않고 함께 돌렸습니다.
+- 대상 테스트 9파일 120건 통과. `tsc --noEmit`, `npm run build`, `npm run build:server` 통과.
+- 전체 `vitest run --maxWorkers=3` 1회: 398 파일 5,140건 전부 통과(10분 이내). 이번 실행에서는 알려진 간헐 실패 `controls.test.tsx`도 통과했습니다. 다만 1회뿐이라 부하가 높을 때의 간헐 실패가 사라졌다고는 말할 수 없습니다.
+
+### 스크린샷 (`shots/`, 격리 프리뷰 9387/9388, 종료함)
+
+`trading-summary`, `trading-summary-ledger`(원장 구역으로 스크롤), `trading-lab-oi`, `trading-lab-coach`, `standalone-lab-coach`(프레임 밖: 스킨 없음, 바 보임, 탭 9개, 제목 보임) × desktop-1440 · mobile-390. 프리뷰의 대체 게이트웨이(`tradinglab-merge-preview.ts`)는 실제 HTML과 같은 클래스 구조로 바꿨습니다. 프리뷰의 트레이딩 픽스처에는 페이퍼 엔진 블록이 없어 샷의 원장 구역에는 연구소 부분만 보입니다. 두 부분이 함께 있는 경우는 테스트로 확인했습니다.
+
+### 산출물
+
+- 커밋: `feat/trading-lab-merge`에 새 커밋 1개(amend 없음), 제목 「feat(hub): 연구소 chrome hidden in the Trading frame only; every gateway view a tab; one 원장 section」.
+- `patches-v2/`: `git format-patch 7bc419e..HEAD`.
+
+STATUS: DONE

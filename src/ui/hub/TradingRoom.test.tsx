@@ -17,6 +17,15 @@ import type { SrApi } from './sr/api';
 import type { BinanceAccountView } from '../../shared/binance-types';
 import { bnView } from '../../test/binanceFixture';
 import type { BinanceApi } from './binance/api';
+import type { TradingMerged } from '../../shared/hub-types';
+import { BOT_NOW, LEDGER_HEALTH, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY, PAPER_EQUITY, PAPER_EVENTS, PAPER_STATE, PAPER_TRADES, STATUS_8830 } from '../../server/hub/__fixtures__/trading-bots';
+import { buildLedger, buildPaper, parseEquity } from '../../server/hub/cblabx';
+import { buildRoom } from '../../server/hub/tradingRoom';
+/** The paper engine's block (room + ver2 paper + ledger), from the bot fixtures, for the 원장 part. */
+const buildMerged = (): TradingMerged => ({
+  room: buildRoom({ status: STATUS_8830, snapshot: null, statusError: null }, BOT_NOW),
+  ver2: { paper: buildPaper(PAPER_STATE, null, PAPER_TRADES, parseEquity(PAPER_EQUITY), PAPER_EVENTS), ledger: buildLedger(LEDGER_HEALTH, null, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY) },
+});
 
 vi.mock('./sr/SrChart', () => ({ SrChart: (p: { ranges: SrRange[] }) => <div data-testid="sr-chart" data-ranges={p.ranges.map((r) => r.id).join(',')} /> }));
 
@@ -83,7 +92,19 @@ describe('unified Trading room', () => {
     // the two sources are named as such — Lab, SR / DCA — next to their Korean titles, on the cards and the sections
     expect(lab.querySelector('h4')!.textContent).toBe('Lab 연구 증빙');
     expect(sr.querySelector('h4')!.textContent).toBe('SR / DCA 지지·저항 · 분할매수(DCA)');
-    expect(screen.getByTestId('lab-panel').querySelector('h2')!.textContent).toBe('연구 증빙 · 원장과 검증');
+    // one 원장 section: the paper engine's ledger and the 연구소 evidence under a single heading, each part named by its source
+    const ledgerSec = screen.getByTestId('hub-ledger');
+    expect(ledgerSec.querySelectorAll('.sec-title')).toHaveLength(1);
+    expect(ledgerSec.querySelector('.sec-title')!.textContent).toBe('원장 · 연구 증빙');
+    expect(ledgerSec.querySelectorAll('h2')).toHaveLength(0);
+    expect(within(ledgerSec).getByTestId('lab-panel').dataset.source).toBe('lab-summary');
+    expect(within(ledgerSec).getByTestId('lab-panel').textContent).toContain('출처 · 연구소 요약');
+    // this fixture's Trading mode has no paper-engine block, so the ledger part is absent here (its own test is below)
+    expect(within(ledgerSec).queryByTestId('tr-ledger')).toBeNull();
+    expect(within(ledgerSec).getAllByTestId('lab-paper')).toHaveLength(1);
+    // the old second heading is gone from the page: no section is titled 원장 alone, none 연구 증빙 · 원장과 검증
+    expect([...document.querySelectorAll('.sec-title, h2')].map((e) => e.textContent)).not.toContain('원장');
+    expect([...document.querySelectorAll('.sec-title, h2')].map((e) => e.textContent)).not.toContain('연구 증빙 · 원장과 검증');
     expect(screen.getByTestId('sr-panel').querySelector('.sec-title')!.textContent).toBe('SR / DCA 지지·저항 · 분할매수(DCA)');
     expect(lab.textContent).toContain('연구 증빙');
     expect(lab.querySelector('.hs-badge')!.textContent).toBe('PAPER ONLY');
@@ -100,7 +121,7 @@ describe('unified Trading room', () => {
     expect(sr.textContent).toContain('2026-10-31 17:58 KST');
     expect(sr.textContent).toContain('3 · 5');
     expect(within(sr).getByRole('link').getAttribute('href')).toBe('#hub-sr');
-    expect(document.getElementById('hub-lab')).toBe(screen.getByTestId('lab-panel'));
+    expect(document.getElementById('hub-lab')).toBe(screen.getByTestId('hub-ledger'));
     expect(document.getElementById('hub-sr')).toBe(screen.getByTestId('sr-panel'));
     // the panels carry their own badge + source + KST, so the verdict is visible wherever the reader lands
     expect(screen.getByTestId('lab-paper').textContent).toBe('PAPER ONLY · LIVE OFF');
@@ -250,13 +271,33 @@ describe('내 바이낸스 in the Trading room', () => {
   });
 });
 
+describe('원장 · 연구 증빙 (one section, two sources)', () => {
+  it('with the paper engine reporting: its ledger part first, the 연구소 part second, one heading above both', async () => {
+    const t = buildMerged();
+    room({ mode: { ...trading, trading: t } });
+    await waitFor(() => expect(screen.getByTestId('lab-panel').textContent).toContain('2026-11-01 17:00:00 KST'));
+    const sec = screen.getByTestId('hub-ledger');
+    expect(sec.querySelectorAll('.sec-title')).toHaveLength(1);
+    expect(sec.querySelectorAll('h2')).toHaveLength(0);
+    const parts = [...sec.querySelectorAll('.tr-part')];
+    expect(parts.map((p) => p.getAttribute('data-source'))).toEqual(['paper-engine', 'lab-summary']);
+    expect(parts[0]!.textContent).toContain('출처 · 페이퍼 엔진');
+    expect(parts[0]!.textContent).toContain('검증 통과');
+    expect(parts[1]!.textContent).toContain('출처 · 연구소 요약');
+    expect(parts[1]!.textContent).toContain('인증 진행');
+    expect(screen.queryAllByTestId('tr-ledger')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-testid="hub-ledger"]')).toHaveLength(1);
+    expect(sec.querySelectorAll('button, details, summary, iframe')).toHaveLength(0);
+  });
+});
+
 describe('연구소 inside the Trading room', () => {
   it('the view row: 요약 current by default, then the 연구소 tabs as hash links in order — no button, no tab role', async () => {
     room();
     const tabs = screen.getByTestId('hub-trading-tabs');
     const links = [...tabs.querySelectorAll('a')];
-    expect(links.map((a) => a.textContent)).toEqual(['요약', '차트', 'OI 스캔', '장부', '페이퍼']);
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(['#', '#lab=chart', '#lab=oi', '#lab=ledger', '#lab=live']);
+    expect(links.map((a) => a.textContent)).toEqual(['요약', '홈', '차트', 'OI 스캔', '장부', '페이퍼', '타점', '검증', '포지션 코치', '내 포지션']);
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['#', '#lab=home', '#lab=chart', '#lab=oi', '#lab=ledger', '#lab=live', '#lab=entry', '#lab=verify', '#lab=coach', '#lab=positions']);
     expect(links[0]!.getAttribute('aria-current')).toBe('page');
     expect(tabs.querySelectorAll('button, [role="tab"]').length).toBe(0);
     await waitFor(() => expect(screen.getByTestId('bn-panel').dataset.state).toBe('ok'));
@@ -288,6 +329,15 @@ describe('연구소 inside the Trading room', () => {
     go('');
     await waitFor(() => expect(screen.getByTestId('bn-panel')).toBeTruthy());
     expect(screen.queryByTestId('trading-lab-view')).toBeNull();
+  });
+  it('#lab=coach: the 포지션 코치 tab is current and the frame is asked for /lab/coach', async () => {
+    room();
+    await waitFor(() => expect(screen.getByTestId('bn-panel').dataset.state).toBe('ok'));
+    go('#lab=coach');
+    const view = await screen.findByTestId('trading-lab-view');
+    expect(view.dataset.seg).toBe('coach');
+    expect(screen.getByTestId('hub-trading-tabs').querySelector('a[aria-current="page"]')!.textContent).toBe('포지션 코치');
+    expect(screen.queryByTestId('hub-ledger')).toBeNull();
   });
   it('the old page (#lab, #lab=home) and anything that is not a plain segment land on the gateway front page, never on a URL', async () => {
     room();

@@ -1,0 +1,32 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>모의 거래 | 크바연</title><link rel="stylesheet" href="/lab/static/ui_theme_v1/tokens.css"><link rel="stylesheet" href="/lab/static/ui_theme_v1/components.css"><link rel="stylesheet" href="/lab/static/lab_ui_v2/msg.css"><meta name="theme-color" content="#14141c"><script>try{if(window.self!==window.top||/[?&]embed=1/.test(location.search))document.documentElement.classList.add("embed")}catch(e){document.documentElement.classList.add("embed")}</script></head>
+<body><div class="top"><div class="bar"><a class="brand" href="/lab"><i></i>연구소<small>크바연</small></a><nav class="tabs" aria-label="화면"><a href="/lab">홈</a><a href="/lab/chart">차트</a><a href="/lab/entry">타점</a><a href="/lab/ledger">인증 원장</a><a href="/lab/live" class=on aria-current=page>모의 거래</a><a href="/lab/verify">검증</a><a href="/lab/oi">OI 스캔</a><a href="/lab/coach">포지션 코치</a><a href="/lab/positions">내 포지션</a></nav>
+<div class="bar-end"><span class="chip paper" data-tip="실제 주문은 나가지 않습니다. 모의 거래 기록만 다룹니다.">모의 전용</span></div></div>
+<div class="tape" id="tape" aria-label="현재 상태 요약"></div></div><main class="page"><script src="/lab/static/ui_theme_v1/chrome.js"></script><div class="head"><h1>모의 거래</h1><p>v4 페이퍼 엔진의 실시간 상태입니다. 실제 돈이 움직이지 않으며 15초마다 새로 읽습니다.</p></div>
+<div class="stack">
+  <section class="panel"><div class="panel-h"><h2>전략별 수익 곡선</h2><span class="meta" id="bk-m">시작 금액 대비 %, 모든 칸 같은 기간과 눈금, 점선은 0%</span></div><div class="mini-grid" id="bk"><div class="mini"><span class="sk w80"></span><span class="sk w60"></span></div></div></section>
+  <section class="panel"><div class="panel-h"><h2>보유 포지션</h2><span class="meta" id="op-n"></span></div><div class="tw"><table class="tbl"><thead><tr><th>전략</th><th>종목</th><th>방향</th><th class="n">진입 (KST)</th><th class="n">진입가</th><th class="n">현재가</th><th class="n">손절 / 목표</th><th class="n">미실현 손익</th></tr></thead><tbody id="op"><tr><td colspan="8"><span class="sk w80"></span></td></tr></tbody></table></div></section>
+  <section class="panel"><div class="panel-h"><h2>최근 청산</h2><span class="meta">최신 30건</span></div><div class="tw tall"><table class="tbl"><thead><tr><th>전략</th><th>종목</th><th>방향</th><th class="n">진입</th><th class="n">청산</th><th>사유</th><th class="n">R</th><th class="n">손익</th></tr></thead><tbody id="tr"><tr><td colspan="8"><span class="sk w80"></span></td></tr></tbody></table></div></section>
+  <section class="panel"><div class="panel-h"><h2>v5 연결과 원본 데이터</h2></div><div class="panel-b" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><a class="btn" href="http://127.0.0.1:8783/app" target="_blank" rel="noopener">v5 대시보드 열기 (/app, v5 로그인)</a><a class="btn sub" href="http://127.0.0.1:8783/" target="_blank" rel="noopener">v5 홈</a><a class="btn sub" href="/lab/api/paper/api/paper/trades" target="_blank" rel="noopener">모의 체결 JSON</a><a class="btn sub" href="/lab/api/paper/api/paper/equity" target="_blank" rel="noopener">자산 곡선 JSON</a></div></section>
+</div>
+<script>
+const {$,esc,J,f,pct,sg,cls,sideB,equitySeries,domain,curve,failMsg}=T;
+const REASON={tp:"목표 도달",sl:"손절",stop:"손절"};
+let S={},BOOKS=[];
+function drawBooks(){
+  const dom=domain(S);$("bk").innerHTML=BOOKS.map(b=>{const ret=(b.equity/b.cash_start-1)*100;
+    return `<div class="mini"><div class="mini-t"><span title="${esc(b.label)}">${esc(b.label)}</span><span class="mini-v ${cls(ret)}">${pct(ret)}</span></div>${curve(S[b.id],b.label,dom)}<div class="tiny num">청산 ${b.n_trades} (이김 ${b.wins}), 보유 ${b.open.length}, 최대 낙폭 ${f(b.max_dd_pct)}%</div></div>`}).join("");
+}
+function loadCurves(){J("/lab/api/paper/api/paper/equity").then(d=>{if(BOOKS.length){S=equitySeries(d.equity,BOOKS);drawBooks()}}).catch(()=>{$("bk-m").textContent="곡선 데이터를 받지 못했습니다"})}
+function load(){
+  J("/lab/api/paper/api/paper/state").then(s=>{
+    const first=!BOOKS.length;BOOKS=s.books;drawBooks();if(first)loadCurves();
+    const rows=s.books.flatMap(b=>b.open.map(o=>[b,o]));$("op-n").textContent=`${rows.length}개`;
+    $("op").innerHTML=rows.map(([b,o])=>`<tr><td class="nw">${esc(b.id)}</td><td>${esc(o.sym)}</td><td>${sideB(o.side)}</td><td class="n">${esc(o.entry_kst)}</td><td class="n">${f(o.entry,6)}</td><td class="n">${f(o.mark,6)}</td><td class="n">${f(o.stop,6)} / ${f(o.tp,6)}</td><td class="n ${cls(o.upnl)}">${pct(o.upnl_pct)}</td></tr>`).join("")||`<tr><td colspan="8" class="empty-row">열린 포지션이 없습니다. 전략이 신호를 내면 여기에 나타납니다.</td></tr>`;
+  }).catch(()=>{$("bk").innerHTML=failMsg("모의 거래 상태");$("op").innerHTML=`<tr><td colspan="8" class="empty-row">데이터를 받지 못했습니다.</td></tr>`});
+  J("/lab/api/paper/api/paper/trades").then(d=>{
+    $("tr").innerHTML=d.trades.slice(0,30).map(t=>`<tr><td class="nw">${esc(t.book)}</td><td>${esc(t.sym)}</td><td>${sideB(t.side)}</td><td class="n">${esc(t.entry_kst)}</td><td class="n">${esc(t.exit_kst)}</td><td class="nw">${esc(REASON[t.reason]||t.reason)}</td><td class="n ${cls(t.r)}">${sg(t.r)}</td><td class="n ${cls(t.pnl)}">${sg(t.pnl)}</td></tr>`).join("")||`<tr><td colspan="8" class="empty-row">아직 청산된 거래가 없습니다.</td></tr>`;
+  }).catch(()=>{$("tr").innerHTML=`<tr><td colspan="8" class="empty-row">데이터를 받지 못했습니다.</td></tr>`});
+}
+load();setInterval(load,15000);setInterval(loadCurves,300000);
+</script>
+<p class="foot">분석·연구용 모의 거래(페이퍼) 기록이며 투자 권유가 아닙니다. 실거래 OFF. 과거·모의 성과는 미래 수익을 보장하지 않습니다. '인증 가능' 표시는 신호가 결과보다 먼저 원장에 기록되었다는 뜻일 뿐 수익성을 의미하지 않습니다.</p></main><div id="tip" role="tooltip"></div></body></html>

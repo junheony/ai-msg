@@ -1,0 +1,110 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>차트 | 크바연</title><link rel="stylesheet" href="/lab/static/ui_theme_v1/tokens.css"><link rel="stylesheet" href="/lab/static/ui_theme_v1/components.css"><link rel="stylesheet" href="/lab/static/lab_ui_v2/msg.css"><meta name="theme-color" content="#14141c"><script>try{if(window.self!==window.top||/[?&]embed=1/.test(location.search))document.documentElement.classList.add("embed")}catch(e){document.documentElement.classList.add("embed")}</script></head>
+<body><div class="top"><div class="bar"><a class="brand" href="/lab"><i></i>연구소<small>크바연</small></a><nav class="tabs" aria-label="화면"><a href="/lab">홈</a><a href="/lab/chart" class=on aria-current=page>차트</a><a href="/lab/entry">타점</a><a href="/lab/ledger">인증 원장</a><a href="/lab/live">모의 거래</a><a href="/lab/verify">검증</a><a href="/lab/oi">OI 스캔</a><a href="/lab/coach">포지션 코치</a><a href="/lab/positions">내 포지션</a></nav>
+<div class="bar-end"><span class="chip paper" data-tip="실제 주문은 나가지 않습니다. 모의 거래 기록만 다룹니다.">모의 전용</span></div></div>
+<div class="tape" id="tape" aria-label="현재 상태 요약"></div></div><main class="page"><script src="/lab/static/ui_theme_v1/chrome.js"></script><style>
+.muted{color:var(--tx-3)}#st{color:var(--tx-3);font-size:var(--fs-xs)}
+.cv-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.cv-bar .inp{width:150px;text-transform:uppercase}
+.cv-tg{display:flex;gap:6px;flex-wrap:wrap}
+.cv-tg label{display:inline-flex;gap:5px;align-items:center;font-size:var(--fs-sm);color:var(--tx-2);background:var(--bg-2);border:1px solid var(--line-2);border-radius:var(--r-2);padding:3px 8px;cursor:pointer;user-select:none}
+.cv-tg input{accent-color:var(--acc);margin:0}
+.cv-wrap{position:relative;border-top:1px solid var(--line)}
+.cv-plot{position:relative;height:min(68vh,640px);min-height:360px}
+.cv-wrap canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:crosshair}
+.cv-ohlc{position:absolute;left:10px;bottom:28px;font:var(--fs-xs)/1.4 var(--mono);color:var(--tx-2);pointer-events:none;background:rgba(14,18,22,.7);padding:2px 6px;border-radius:var(--r-2)}
+.cv-zoom{position:absolute;right:82px;bottom:28px;display:flex;gap:4px}
+.cv-zoom button{width:28px;height:26px;background:var(--bg-2);color:var(--tx-1);border:1px solid var(--line-2);border-radius:var(--r-2);font:inherit;cursor:pointer}
+/* FCV 요약표: Pine v5 표와 같은 진한 배경 · 흰 글씨 · 상태 색 칸 */
+.fcv-t{position:absolute;left:10px;top:10px;border-collapse:collapse;background:#131722;border:1px solid #363A45;font-size:13px;z-index:2;min-width:230px}
+.fcv-t td{padding:5px 9px;border:1px solid #2A2E39;color:#fff;white-space:nowrap;font-family:var(--mono)}
+.fcv-t td:first-child{color:#D1D4DC;font-family:var(--font);background:#131722}
+.fcv-t tr.h td{background:#2A2E39;font-weight:700}.fcv-t tr.h td:last-child{color:#00BCD4}
+.fcv-t .g{background:#1B7A4A}.fcv-t .r{background:#B0283A}.fcv-t .y{background:#E6B800;color:#111}.fcv-t .n{background:#4A4E5A}
+.cv-leg{display:flex;gap:14px;flex-wrap:wrap;font-size:var(--fs-xs);color:var(--tx-2);padding:8px 12px;border-top:1px solid var(--line)}
+.cv-leg i{display:inline-block;width:18px;height:0;border-top:2px solid;vertical-align:middle;margin-right:5px}
+.cv-leg i.box{height:9px;border:2px solid;width:14px}
+@media(max-width:720px){.cv-plot{height:62vh;min-height:330px}.fcv-t{position:static;width:calc(100% - 16px);margin:8px;font-size:12.5px}.cv-zoom{right:64px}.cv-bar .inp{width:120px}}
+</style>
+<div class="head"><h1>차트</h1><p>FCV v5 지표를 그대로 옮겼습니다. 거래량이 몰린 가격대(매물대)를 지지·저항 상자로, 흐름과 신호를 함께 봅니다. 시세는 Binance 선물 공개 데이터, 시간은 한국 시간입니다.</p></div>
+<section class="panel">
+  <div class="panel-b">
+    <div class="cv-bar">
+      <input class="inp" id="sym" value="ELSAUSDT" aria-label="종목" spellcheck="false" autocomplete="off">
+      <div class="seg" id="tfs" role="group" aria-label="봉 간격"></div>
+      <span class="meta small" id="st">불러오는 중</span><span class="chip" data-tip="매물대·POC·가치영역은 지금 고른 봉 단위의 최근 300봉(형성 중 봉 제외)으로 매번 다시 계산합니다. TradingView FCV v5와 같은 방식입니다.">매물대: 이 TF의 300봉 기준 · Binance USDT-M Perp</span>
+    </div>
+    <div class="cv-tg" id="tg"></div>
+  </div>
+  <div class="cv-wrap" id="wrap">
+    <table class="fcv-t" id="ft" aria-label="FCV 요약"></table>
+    <div class="cv-plot">
+    <canvas id="cv" aria-label="가격 차트"></canvas>
+    <div class="cv-ohlc" id="ohlc"></div>
+    <div class="cv-zoom"><button id="zi" aria-label="확대">+</button><button id="zo" aria-label="축소">−</button><button id="zr" aria-label="처음 보기로" title="처음 보기로">⟲</button></div>
+    </div>
+  </div>
+  <div class="cv-leg">
+    <span><i style="border-color:#fff"></i>VWMA 100</span>
+    <span><i style="border-color:#7CE04A"></i>4시간 200 이평</span>
+    <span><i class="box" style="border-color:#26A69A"></i>지지 매물대</span>
+    <span><i class="box" style="border-color:#F23645"></i>저항 매물대</span>
+    <span><i class="box" style="border-color:#E6B800"></i>POC (가장 많이 거래된 가격대)</span>
+    <span><i style="border-color:#C0C6CC;border-top-style:dashed"></i>VAH / VAL (거래량 70%가 모인 범위)</span>
+    <span><i style="border-color:#B2B5BE;border-top-style:dotted"></i>채널 (바로 위·아래 선)</span>
+    <span>★ = 현재가와 가장 가까운 지지·저항</span>
+  </div>
+</section>
+<div class="cols c11" style="margin-top:14px">
+  <section class="panel"><div class="panel-h"><h2>매물대 목록</h2><span class="meta" id="zm"></span></div>
+    <div class="tw"><table class="tbl"><thead><tr><th>구분</th><th class="n">가격대</th><th class="n">거래량 비중</th><th class="n">현재가와 거리</th></tr></thead><tbody id="zb"><tr><td colspan="4"><span class="sk w80"></span></td></tr></tbody></table></div></section>
+  <section class="panel"><div class="panel-h"><h2>최근 신호</h2><span class="meta">봉 마감 기준, 최신 12건</span></div>
+    <div class="tw"><table class="tbl"><thead><tr><th>시각 (KST)</th><th>신호</th><th>흐름 일치</th><th class="n">기준 가격</th></tr></thead><tbody id="sb"><tr><td colspan="4"><span class="sk w80"></span></td></tr></tbody></table></div></section>
+</div>
+<section class="panel" style="margin-top:14px"><div class="panel-h"><h2>읽는 법</h2></div><div class="panel-b small">
+  <p><b>매물대 지지</b>: 아래 매물대 윗선까지 꼬리가 내려왔다가 그 위에서 마감한 봉입니다. 흐름이 정배열(상승)일 때만 표시합니다.</p>
+  <p><b>매물대 저항</b>: 위 매물대 아랫선까지 꼬리가 올라갔다가 그 아래에서 마감한 봉입니다. 흐름이 역배열(하락)일 때만 표시합니다.</p>
+  <p><b>흐름</b>: 정배열은 VWMA가 4시간 이평 위에 있고 위로 기울 때, 역배열은 아래에 있고 둘 다 아래로 기울 때입니다. 나머지는 전환입니다. 작은 삼각형은 VWMA에 닿았다 되돌아간 봉이고, 흐릿하면 흐름과 방향이 다릅니다.</p>
+  <p>매물대 상자는 최근 마감봉 300개로 다시 그리므로 새 봉이 마감되면 조금씩 움직입니다. 마커는 그 시점까지의 마감봉으로만 만든 존을 쓰므로 한 번 찍히면 바뀌지 않습니다. 신호는 분석용이며 매매 권유가 아닙니다.</p>
+</div></section>
+<script src="/lab/static/chart_vp_v1/chart_vp_v1.js"></script>
+<script>
+(function(){
+const {$,esc,J}=T;
+const TFS=["5m","15m","1h","4h","1d"],TFK={"5m":"5분","15m":"15분","1h":"1시간","4h":"4시간","1d":"1일"};
+const TG=[["vp","매물대"],["va","가치영역"],["chan","채널"],["touch","VWMA 터치"],["bg","흐름 배경"],["flowlbl","흐름 바뀜 표시"]];
+const qs=new URLSearchParams(location.search);let sym=(qs.get("symbol")||localStorage.getItem("cvp.sym")||"ELSAUSDT").toUpperCase(),tf=qs.get("tf")||localStorage.getItem("cvp.tf")||"15m";
+if(!TFS.includes(tf))tf="15m";$("sym").value=sym;
+let D=null;const mob=()=>innerWidth<720;
+const ch=CVP.make($("cv"),{vis:mob()?80:150,padL:()=>mob()?0:$("ft").offsetWidth+10,onHover:i=>{if(!D)return;const k=D.bars[i==null?D.bars.length-1:i];const f=ch.fmt;
+  $("ohlc").textContent=`${CVP.kst(k[0],"1m")} 시 ${f(k[1])} 고 ${f(k[2])} 저 ${f(k[3])} 종 ${f(k[4])}`}});
+$("tfs").innerHTML=TFS.map(t=>`<button data-t="${t}" class="${t===tf?"on":""}">${TFK[t]}</button>`).join("");
+$("tfs").onclick=e=>{const t=e.target.dataset.t;if(!t)return;tf=t;$("tfs").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.t===tf));load(true)};
+$("tg").innerHTML=TG.map(([k,t])=>`<label><input type="checkbox" data-k="${k}" checked>${t}</label>`).join("");
+$("tg").onchange=e=>{const k=e.target.dataset.k;if(k)ch.toggle(k,e.target.checked)};
+$("sym").onkeydown=e=>{if(e.key==="Enter"){sym=$("sym").value.trim().toUpperCase().replace(/[^A-Z0-9]/g,"");if(!sym.endsWith("USDT"))sym+="USDT";$("sym").value=sym;load(true)}};
+$("zi").onclick=()=>ch.zoom(1/1.25);$("zo").onclick=()=>ch.zoom(1.25);$("zr").onclick=()=>ch.reset(mob()?80:150);
+const rng=z=>z?`${ch.fmt(z.bot)}~${ch.fmt(z.top)}`:"—";
+function table(d){const t=d.table,fl=t.flow===1?["정배열 ↑","g"]:t.flow===-1?["역배열 ↓","r"]:["전환","n"];
+  const sg=t.sig?[`${t.sig.name} · ${t.sig.ago}봉 전`,t.sig.dir>0?"g":"r"]:["—","n"];
+  $("ft").innerHTML=`<tr class="h"><td>FCV</td><td>${esc(d.version)}</td></tr><tr><td>흐름</td><td class="${fl[1]}">${fl[0]}</td></tr>`+
+   `<tr><td>지지★</td><td class="${t.sup?"g":"n"}">${rng(t.sup)}</td></tr><tr><td>저항★</td><td class="${t.res?"r":"n"}">${rng(t.res)}</td></tr>`+
+   `<tr><td>POC</td><td class="${t.poc?"y":"n"}">${rng(t.poc)}</td></tr><tr><td>신호</td><td class="${sg[1]}">${esc(sg[0])}</td></tr>`}
+function lists(d){const last=d.table.last;
+  $("zm").textContent=`최근 마감봉 ${d.vp.bars}개, ${CVP.kst(d.vp.from_t,"1m")} ~ ${CVP.kst(d.vp.to_t,"1m")}`;
+  $("zb").innerHTML=[...d.zones].sort((a,b)=>b.top-a.top).map(z=>{const m=(z.bot+z.top)/2,g=(m/last-1)*100;
+    return `<tr><td class="nw"><b class="${z.side==="sup"?"up":"dn"}">${z.side==="sup"?"지지":"저항"}${z.near?"★":""}</b>${z.poc?' <span class="b b-warn">POC</span>':""}</td><td class="n">${rng(z)}</td><td class="n">${z.share.toFixed(1)}%</td><td class="n">${(g>=0?"+":"")+g.toFixed(2)}%</td></tr>`}).join("")||`<tr><td colspan="4" class="empty-row">조건을 넘는 매물대가 없습니다.</td></tr>`;
+  const NM={vp_sup:"매물대 지지",vp_res:"매물대 저항",vw_long:"VWMA 지지",vw_short:"VWMA 저항"};
+  const ms=d.markers.slice(-12).reverse();
+  $("sb").innerHTML=ms.map(m=>{const k=d.bars.find(b=>b[0]===m.t),up=m.kind==="vp_sup"||m.kind==="vw_long",vp=m.kind.startsWith("vp");
+    return `<tr><td class="n nw">${new Date(m.t).toLocaleString("ko-KR",{timeZone:"Asia/Seoul",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false})}</td><td class="nw"><b class="${up?"up":"dn"}">${NM[m.kind]}</b></td><td>${vp||m.matched?"예":'<span class="muted">아니오</span>'}</td><td class="n">${vp?ch.fmt(m.lvl):k?ch.fmt(k[4]):"—"}</td></tr>`}).join("")||`<tr><td colspan="4" class="empty-row">보이는 구간에 신호가 없습니다.</td></tr>`}
+let busy=false;
+function load(reset){if(busy)return;busy=true;localStorage.setItem("cvp.sym",sym);localStorage.setItem("cvp.tf",tf);history.replaceState(null,"",`?symbol=${sym}&tf=${tf}`);
+  $("st").textContent=reset?"불러오는 중":$("st").textContent;
+  J(`/lab/api/fcv?symbol=${encodeURIComponent(sym)}&tf=${tf}`).then(d=>{D=d;ch.set(d);table(d);lists(d);
+    $("st").textContent=`${d.symbol} ${TFK[d.tf]} · 4H 기준 ${d.htf_src} · ${new Date(d.generated_ms).toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul",hour12:false})} 갱신 (30초마다)`})
+   .catch(e=>{$("st").textContent=`${sym} 데이터를 받지 못했습니다 (${e.message}). 종목 이름을 확인하세요.`})
+   .finally(()=>{busy=false})}
+load(true);setInterval(()=>{if(!document.hidden)load(false)},30000);
+})();
+</script>
+<p class="foot">분석·연구용 모의 거래(페이퍼) 기록이며 투자 권유가 아닙니다. 실거래 OFF. 과거·모의 성과는 미래 수익을 보장하지 않습니다. '인증 가능' 표시는 신호가 결과보다 먼저 원장에 기록되었다는 뜻일 뿐 수익성을 의미하지 않습니다.</p></main><div id="tip" role="tooltip"></div></body></html>

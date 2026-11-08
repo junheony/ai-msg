@@ -6,12 +6,21 @@
  */
 export interface TradingLabTab { seg: string; label: string; hint: string }
 
-/** The lab pages the Trading room offers as tabs; the gateway's remaining pages stay reachable through its own tab row inside the frame. */
+/**
+ * Every page of the gateway's own tab row (`nav.tabs[aria-label="화면"]`: 홈 · 차트 · 타점 · 인증 원장 · 모의 거래 · 검증 ·
+ * OI 스캔 · 포지션 코치 · 내 포지션). That row is hidden inside the Trading room (labSkin.ts), so this list is the only
+ * way to each view there — a page missing here would be unreachable.
+ */
 export const TRADING_LAB_TABS: readonly TradingLabTab[] = [
+  { seg: 'home', label: '홈', hint: '연구소 첫 화면 — 현재 상태 요약 (연구소 서버)' },
   { seg: 'chart', label: '차트', hint: '연구소 차트 (연구소 서버)' },
   { seg: 'oi', label: 'OI 스캔', hint: '전 종목 OI 패턴 스캐너 (연구소 서버)' },
   { seg: 'ledger', label: '장부', hint: '인증 원장 — 해시 체인 기록 (연구소 서버)' },
   { seg: 'live', label: '페이퍼', hint: '모의 거래 — PAPER ONLY (연구소 서버)' },
+  { seg: 'entry', label: '타점', hint: '타점 — 진입 구간 후보 (연구소 서버)' },
+  { seg: 'verify', label: '검증', hint: '원장 검증 — 누구나 다시 계산할 수 있는 지문 (연구소 서버)' },
+  { seg: 'coach', label: '포지션 코치', hint: '포지션 코치 — 열린 자리의 점검표 (연구소 서버)' },
+  { seg: 'positions', label: '내 포지션', hint: '내 포지션 (연구소 서버, 별도 로그인)' },
 ];
 
 export const LAB_HOME_SEG = 'home';

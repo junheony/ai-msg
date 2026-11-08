@@ -242,11 +242,16 @@ function Events({ p }: { p: Ver2Paper }) {
 
 /* ───────── 원장 ───────── */
 
-function Ledger({ l }: { l: Ver2Ledger }) {
+/**
+ * The paper engine's hash-chained ledger, as one part of the room's single 원장 · 연구 증빙 section (HubPage): the other
+ * part is the 연구소 summary's evidence (LabPanel `part`). One section heading above both; each part names its source.
+ */
+export function LedgerPart({ l }: { l: Ver2Ledger }) {
   const v = l.verify;
   const vState: HubState = v === null ? 'unknown' : v.ok === true ? 'ok' : 'down';
   return (
-    <Sec title="원장" testid="tr-ledger" note={l.ok ? <>{int(l.records)}건 · 마지막 확인 {hm(l.lastPollKst)}</> : saidError(l.error)} right={l.ok ? <span className={`hub-st ${stateClass(vState)}`}><i />검증 {v === null ? '—' : v.ok === true ? '통과' : '실패'}</span> : <span className="hub-st bad"><i />응답 없음</span>}>
+    <div className="tr-part" data-testid="tr-ledger" data-source="paper-engine">
+      <h3 className="tr-part-h"><span>원장</span><small className="tr-part-src">출처 · 페이퍼 엔진(트레이딩-ver2) 원장 서비스</small><span className="n tr-note">{l.ok ? <>{int(l.records)}건 · 마지막 확인 {hm(l.lastPollKst)}</> : saidError(l.error)}</span><span className="tr-right">{l.ok ? <span className={`hub-st ${stateClass(vState)}`}><i />검증 {v === null ? '—' : v.ok === true ? '통과' : '실패'}</span> : <span className="hub-st bad"><i />응답 없음</span>}</span></h3>
       {!l.ok && <Down what="원장" error={l.error} hint="원장 서비스가 멈췄거나 느립니다. 이 화면은 원장 기록을 건드리지 않습니다." />}
       {l.ok && (
         <>
@@ -276,7 +281,7 @@ function Ledger({ l }: { l: Ver2Ledger }) {
           )}
         </>
       )}
-    </Sec>
+    </div>
   );
 }
 
@@ -299,7 +304,7 @@ export function TradingHome({ t, now }: { t: TradingMerged; now: number }) {
         <Positions p={ver2.paper} />
         <Trades p={ver2.paper} />
       </div>
-      <Ledger l={ver2.ledger} />
+      {/* the ledger is the first part of the room's 원장 · 연구 증빙 section, under the page's own boards (HubPage) */}
       <Events p={ver2.paper} />
     </div>
   );

@@ -6,7 +6,7 @@ import { Cards, Chart, Images, KvGrid, Steps } from './HubSections';
 import { YappingHome } from './YappingHome';
 import './quant.css';
 import { NexusHome } from './NexusHome';
-import { TradingScoreboard, TradingHome } from './TradingHome';
+import { LedgerPart, TradingScoreboard, TradingHome } from './TradingHome';
 import { GameStudioHome } from './gamestudio/GameStudioHome';
 import { readVideoProject, sfHeader, ShortsFactoryHome, VIDEO_PROJECTS, writeVideoProject, type VideoProject } from './ShortsFactoryHome';
 import { modeDef, STATE_LABEL, stateClass } from './modes';
@@ -405,7 +405,16 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
       {mode && sections.map((s, i) => <SectionView key={sectionKeys[i]} s={s} name={mode.name} static={trading} />)}
       {mode && !mode.page && Object.keys(mode.metrics).length > 0 && <SectionView s={{ kind: 'kv', title: '지표', open: true, rows: Object.entries(mode.metrics).map(([k, v]) => [k, metricText(v)]) }} name={mode.name} static={trading} />}
       {mode && !mode.page && mode.links.filter((l) => !l.embed).map((l) => <SectionView key={l.href} s={{ kind: 'raw', title: l.label, href: l.href }} name={mode.name} static={trading} />)}
-      {trading && <LabPanel api={labApi} now={now} feed={lab} />}
+      {/* 원장 · 연구 증빙: the paper engine's ledger and the 연구소 summary's evidence read as one section — one heading, each part named by its source */}
+      {trading && (
+        <section id="hub-lab" className="sec open-static tr-sec tr-ledger-sec" aria-label="원장 · 연구 증빙" data-testid="hub-ledger">
+          <div className="sh"><span className="sec-title">원장 · 연구 증빙</span><span className="n tr-note">페이퍼 엔진 원장 · 인증 진행 · 원장 무결성 · 읽기 전용</span><span className="tr-right"><span className="lab-paper hs-badge" data-testid="lab-paper" title="실거래 꺼짐 · 읽기 전용 · 모의 거래 기록만">PAPER ONLY · LIVE OFF</span></span></div>
+          <div className="b tr-parts">
+            {mode?.trading && <LedgerPart l={mode.trading.ver2.ledger} />}
+            <LabPanel api={labApi} now={now} feed={lab} part />
+          </div>
+        </section>
+      )}
       {trading && <PracticeCard />}
     </>
   );

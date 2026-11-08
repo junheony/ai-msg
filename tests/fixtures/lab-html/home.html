@@ -1,0 +1,68 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>홈 | 크바연</title><link rel="stylesheet" href="/lab/static/ui_theme_v1/tokens.css"><link rel="stylesheet" href="/lab/static/ui_theme_v1/components.css"><link rel="stylesheet" href="/lab/static/lab_ui_v2/msg.css"><meta name="theme-color" content="#14141c"><script>try{if(window.self!==window.top||/[?&]embed=1/.test(location.search))document.documentElement.classList.add("embed")}catch(e){document.documentElement.classList.add("embed")}</script></head>
+<body><div class="top"><div class="bar"><a class="brand" href="/lab"><i></i>연구소<small>크바연</small></a><nav class="tabs" aria-label="화면"><a href="/lab" class=on aria-current=page>홈</a><a href="/lab/chart">차트</a><a href="/lab/entry">타점</a><a href="/lab/ledger">인증 원장</a><a href="/lab/live">모의 거래</a><a href="/lab/verify">검증</a><a href="/lab/oi">OI 스캔</a><a href="/lab/coach">포지션 코치</a><a href="/lab/positions">내 포지션</a></nav>
+<div class="bar-end"><span class="chip paper" data-tip="실제 주문은 나가지 않습니다. 모의 거래 기록만 다룹니다.">모의 전용</span></div></div>
+<div class="tape" id="tape" aria-label="현재 상태 요약"></div></div><main class="page"><script src="/lab/static/ui_theme_v1/chrome.js"></script><div class="head"><h1>연구소</h1><p>전략 신호를 결과가 나오기 전에 고칠 수 없는 장부(원장)에 먼저 적고, 누구나 검증할 수 있게 공개하는 것이 목표입니다. 지금은 내부 미리보기입니다.</p></div>
+<div class="stack">
+  <div class="kpis" id="kp"><div class="kpi"><span class="sk w60"></span></div><div class="kpi"><span class="sk w60"></span></div><div class="kpi"><span class="sk w60"></span></div><div class="kpi"><span class="sk w60"></span></div></div>
+  <div class="cols c21">
+    <section class="panel"><div class="panel-h"><h2>전략별 현황</h2><span class="meta">인증 목표: 인증 가능한 청산 100건</span></div>
+      <div class="tw" id="prog"><div class="panel-b" id="prog-sk"></div></div>
+      <p class="panel-n" id="prog-n"></p></section>
+    <div class="stack" style="align-content:start">
+      <section class="panel"><div class="panel-h"><h2>인증 통과 기준</h2><span class="meta" id="cr-all"></span></div><div id="crit"><div class="panel-b" id="crit-sk"></div></div></section>
+      <section class="panel"><div class="panel-h"><h2>원장 상태</h2><span class="meta" id="lst-b"></span></div><div class="panel-b" id="lst"></div></section>
+    </div>
+  </div>
+  <section class="panel"><div class="panel-h"><h2>최근 청산</h2><span class="meta">최신 10건</span></div><div class="tw" id="rc"></div></section>
+  <section class="panel"><div class="panel-h"><h2>인증 원칙</h2></div><div class="tw"><table class="tbl">
+    <tr><td class="nw"><b>규칙 동결</b></td><td class="sub">전략 코드와 설정값의 지문(sha256)을 원장 첫 기록(rules)으로 고정합니다. 바뀌면 새 버전 기록이 체인에 남습니다.</td></tr>
+    <tr><td class="nw"><b>사전 기록</b></td><td class="sub">신호 봉이 마감된 뒤 원장에 적기까지 걸린 시간(지연)을 저장합니다. 90초 안에, 청산 전에 적힌 것만 '인증 가능'입니다.</td></tr>
+    <tr><td class="nw"><b>체결가 정직성</b></td><td class="sub">모의 체결가(봉 종가)와 별도로, 기록 직후 시세(first price after record)로 R(처음 잡은 위험 대비 손익 배수)을 다시 계산합니다.</td></tr>
+    <tr><td class="nw"><b>공백 공개</b></td><td class="sub">원장이 멈춘 구간은 gap 기록으로 남기고 숨기지 않습니다.</td></tr>
+    <tr><td class="nw"><b>앵커링</b></td><td class="sub">매일 그날 기록의 요약 지문(Merkle root)을 OpenTimestamps로 남깁니다(해시만 전송). 외부 공개(X, 텔레그램)는 아직 보류입니다.</td></tr>
+  </table></div></section>
+</div>
+<script>
+const {$,esc,f,pct,sg,cls,term,sideB,skeleton,equitySeries,domain,spark}=T;
+/* v2: 요청마다 12초 제한. 끝없는 스켈레톤 대신 실패 문구와 다시 시도 버튼을 보여 줍니다 */
+const J=(u,ms=12000)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);return fetch(u,{cache:"no-store",signal:c.signal}).then(r=>{clearTimeout(t);if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}).catch(e=>{clearTimeout(t);throw e.name==="AbortError"?new Error("시간 초과"):e})};
+const failMsg=what=>`<div class="empty"><h3>${esc(what)} 데이터를 불러오지 못했습니다</h3><p class="small mut">응답이 없거나 서비스가 멈췄을 수 있습니다.</p><button class="btn sub" onclick="location.reload()" style="margin-top:10px">다시 시도</button></div>`;
+$("prog-sk").innerHTML=skeleton(5);$("crit-sk").innerHTML=skeleton(3);$("lst").innerHTML=skeleton(4);$("rc").innerHTML=`<div class="panel-b">${skeleton(4)}</div>`;
+const REASON={tp:"목표 도달",sl:"손절",stop:"손절"};
+Promise.allSettled([J("/lab/api/paper/api/paper/state"),J("/lab/api/ledger/ledger/stats"),J("/lab/api/ledger/health"),J("/lab/api/ledger/ledger/verify"),J("/lab/api/v2/equity"),J("/lab/api/summary")]).then(r=>{
+  const [s,st,h,v,eqs,sum]=r.map(x=>x.status==="fulfilled"?x.value:null);
+  const books=s&&s.books;
+  if(!books){$("kp").innerHTML=`<div class="kpi" style="grid-column:1/-1">${failMsg("모의 거래 상태")}</div>`;$("prog").innerHTML=failMsg("전략 현황");$("prog-n").remove()}
+  else{
+    const eq=books.reduce((a,b)=>a+b.equity,0),cs=books.reduce((a,b)=>a+b.cash_start,0),n=books.reduce((a,b)=>a+b.n_trades,0),op=books.reduce((a,b)=>a+b.open.length,0);
+    $("kp").innerHTML=[["모의 총자산",f(eq,0),"",`USDT, 전략 ${books.length}개 합계`],["모의 수익률",pct((eq/cs-1)*100),cls(eq-cs),"시작 금액 대비"],["청산 / 보유",n+" / "+op,"","끝난 거래 / 열린 포지션"],["원장 기록",h?h.records:"—","","고칠 수 없게 묶인 기록 수"]]
+      .map(([k,val,c,d])=>`<div class="kpi"><div class="k">${k}</div><div class="v ${c}">${val}</div><div class="d">${d}</div></div>`).join("");
+    const S=eqs?equitySeries(eqs.equity,books):{},dom=domain(S),stats=st?st.stats:{};
+    $("prog").innerHTML=`<table class="tbl"><thead><tr><th>전략</th><th style="width:22%" data-tip="모든 줄이 같은 기간과 눈금입니다. 점선은 0%">수익 곡선</th><th class="n">수익률</th><th style="width:20%">인증 진행</th><th class="n">인증 청산</th><th class="n">신호</th><th class="n">그중 인증</th></tr></thead><tbody>${books.map(b=>{
+      const x=stats[b.id]||{exits_cert:0,signals:0,signals_cert:0},ret=(b.equity/b.cash_start-1)*100;
+      return `<tr><td class="nw">${esc(b.label)}</td><td>${spark(S[b.id],dom)}</td><td class="n ${cls(ret)}">${pct(ret)}</td><td><div class="meter" role="img" aria-label="${x.exits_cert}/100"><i style="width:${Math.min(100,x.exits_cert)}%"></i></div></td><td class="n">${x.exits_cert}/100</td><td class="n">${x.signals}</td><td class="n">${x.signals_cert}</td></tr>`}).join("")}</tbody></table>`;
+    $("prog-n").textContent=`원장 시작 이전의 모의 청산을 포함한 전체 청산은 ${n}건이며, 원장 시작 이전 청산은 기준선(baseline)으로 인증 대상이 아닙니다.`;
+  }
+  const L=sum&&sum.ledger,C=L&&L.criteria;
+  if(!C)$("crit").innerHTML=failMsg("인증 기준");
+  else{
+    const B=p=>p===true?'<span class="b b-pass">통과</span>':p===false?'<span class="b b-fail">미달</span>':'<span class="b">계산 불가</span>';
+    $("crit").innerHTML=`<table class="tbl"><thead><tr><th>기준</th><th class="n">지금</th><th class="n">목표</th><th>결과</th></tr></thead><tbody>
+      <tr><td>인증 청산 수</td><td class="n">${C.trades.value??"—"}</td><td class="n">100건 이상</td><td>${B(C.trades.pass)}</td></tr>
+      <tr><td>기록 기간</td><td class="n">${C.span.value_days==null?"—":f(C.span.value_days)+"일"}</td><td class="n">90일 이상</td><td>${B(C.span.pass)}</td></tr>
+      <tr><td>${term("기대값 하한","거래 1건당 평균 손익(R)의 95% 신뢰구간 아래쪽 값. 0보다 커야 우연이 아니라고 볼 수 있습니다.")}</td><td class="n ${cls(C.expectancy_ci_lower.value)}">${C.expectancy_ci_lower.value==null?"—":f(C.expectancy_ci_lower.value,3)+"R"}</td><td class="n">0R 초과</td><td>${B(C.expectancy_ci_lower.pass)}</td></tr></tbody></table>`;
+    $("cr-all").innerHTML=L.all_pass===true?'<span class="b b-pass">전부 통과</span>':L.all_pass===false?'<span class="b b-fail">아직 미달</span>':"";
+  }
+  if(!h||!v||!s)$("lst").innerHTML=failMsg("원장 상태");
+  else{
+    const V=sum&&sum.verify;
+    $("lst-b").innerHTML=`<span class="b ${v.ok?"b-pass":"b-fail"}">${v.ok?"검사 통과":"검사 실패"}</span>`;
+    $("lst").innerHTML=`<dl class="kv"><dt>검사 결과</dt><dd class="hash">${esc(v.msg)}</dd><dt>마지막 확인</dt><dd class="num">${esc(h.last_poll_kst)}</dd><dt>오류</dt><dd class="num">${h.errors}건</dd><dt>엔진 첫 시작</dt><dd class="num">${esc(s.first_start_kst)}</dd><dt>최근 재시작</dt><dd class="num">${esc(s.started_kst)}</dd>${V&&V.gap_count!=null?`<dt>${term("공백","원장이 60초 넘게 끊긴 구간. 숨기지 않고 기록합니다.")}</dt><dd class="num">${V.gap_count}회, 합계 ${Math.round(V.gap_seconds_total/60)}분</dd>`:""}${V&&V.last_merkle_root_date?`<dt>마지막 요약 지문</dt><dd class="num">${esc(V.last_merkle_root_date)}, OTS ${esc(V.last_ots_status)}</dd>`:""}</dl>`;
+  }
+  const R=sum&&sum.recent_closed_trades;
+  if(!R)$("rc").innerHTML=failMsg("최근 청산");
+  else if(!R.length)$("rc").innerHTML=`<div class="empty"><h3>아직 청산된 거래가 없습니다</h3><p class="small">모의 거래가 끝나면 여기에 쌓입니다.</p></div>`;
+  else $("rc").innerHTML=`<table class="tbl"><thead><tr><th>전략</th><th>종목</th><th>방향</th><th class="n">진입 (KST)</th><th class="n">청산 (KST)</th><th class="n">진입가</th><th class="n">청산가</th><th>사유</th><th class="n">R</th><th class="n">손익</th><th>인증</th></tr></thead><tbody>${R.map(t=>`<tr><td class="nw">${esc(t.book)}</td><td>${esc(t.sym)}</td><td>${sideB(t.side)}</td><td class="n">${esc(t.entry_kst)}</td><td class="n">${esc(t.exit_kst)}</td><td class="n">${f(t.entry,6)}</td><td class="n">${f(t.exit,6)}</td><td class="nw">${esc(REASON[t.reason]||t.reason)}</td><td class="n ${cls(t.r)}">${sg(t.r)}</td><td class="n ${cls(t.pnl)}">${sg(t.pnl)}</td><td>${t.ledger_certifiable===true?'<span class="b b-pass">가능</span>':t.ledger_certifiable===false?'<span class="b b-fail">불가</span>':'<span class="mut nw">원장 기록 없음</span>'}</td></tr>`).join("")}</tbody></table>`;
+});
+</script>
+<p class="foot">분석·연구용 모의 거래(페이퍼) 기록이며 투자 권유가 아닙니다. 실거래 OFF. 과거·모의 성과는 미래 수익을 보장하지 않습니다. '인증 가능' 표시는 신호가 결과보다 먼저 원장에 기록되었다는 뜻일 뿐 수익성을 의미하지 않습니다.</p></main><div id="tip" role="tooltip"></div></body></html>
