@@ -35,6 +35,7 @@ import { handleAuthLogin } from './authLogin/http';
 import type { AuthLoginHub } from './authLogin/hub';
 import type { HubStatusService } from './hub/status';
 import { HUB_PROXY_PREFIX, HUB_PROXY_TARGETS, proxyHubRequest, type ProxyTarget } from './hub/proxy';
+import { BLOG_PREFIX, serveBlog, type BlogService } from './hub/blog';
 import { RESEARCH_PREFIX, serveResearch, type ResearchService } from './hub/research';
 import { ORG_PREFIX, serveOrg, type OrgService } from './hub/org';
 import { GAME_PIPELINE_PATH, HUB_FILE_PREFIX, serveHubFile, serveTextDoc, type HubFileRoots } from './hub/files';
@@ -95,6 +96,8 @@ export type HttpDeps = {
   replay?: MarketService;
   /** 리서치: `GET /api/hub/research`, the articles and sources in ~/.msg/research. Absent = 404. */
   research?: ResearchService;
+  /** 블로그 자동화: `GET /api/hub/blog`, read from the post folders on every request. Absent = 404. */
+  blog?: BlogService;
   /** 개요 운영 고리: `GET /api/hub/org`, the org loop's own state files (read-only). Absent = 404. */
   org?: OrgService;
   /**
@@ -895,6 +898,11 @@ export function createRequestHandler(deps: HttpDeps) {
         if (url.pathname === BINANCE_PREFIX) {
           if (!deps.hub?.binance) { json(res, 404, { error: 'not found' }); return; }
           await serveBinance(deps.hub.binance, req.method, res);
+          return;
+        }
+        if (url.pathname === BLOG_PREFIX) {
+          if (!deps.blog) { json(res, 404, { error: 'not found' }); return; }
+          await serveBlog(deps.blog, req.method, res);
           return;
         }
         if (url.pathname === RESEARCH_PREFIX) {
