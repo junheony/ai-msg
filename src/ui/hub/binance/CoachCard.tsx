@@ -14,7 +14,7 @@
  * (shared/binance-coach-math.ts); this file only formats.
  */
 import type { CoachFdv, CoachLevel, CoachPosition } from '../../../shared/binance-coach-types';
-import { FDV_STATE_KO } from '../../../shared/binance-coach-types';
+import { FDV_STATE_KO, isCoreHolding } from '../../../shared/binance-coach-types';
 import { fmtPx, fmtQty } from '../../../shared/binance-coach-math';
 import { fmtUsdtAmount } from '../../../shared/binance-notional';
 import { fmtUsdCompact } from '../../../shared/fmt-usd';
@@ -27,6 +27,37 @@ const x1 = (v: number): string => v.toLocaleString('en-US', { maximumFractionDig
 const kst = (iso: string | null | undefined): string => (iso ? fmtKstFull(iso).replace(/^\d{4}-\d{2}-\d{2} /, '') : '—');
 const supplyName: Record<NonNullable<CoachFdv['fdvBasis']>, string> = { source: '출처 FDV 값 그대로', price_x_total_supply: '가격 × 총 공급량(total supply) 계산', price_x_max_supply: '가격 × 최대 공급량(max supply) 계산' };
 const TREND_KO = { up: '상승', down: '하락', flat: '횡보' } as const;
+
+/**
+ * Presentation threshold for the 먼 구간 진입 flag: the entry sits more than this many ATR(14) past the nearest level on
+ * the position's own side (long: above the support, short: below the resistance). A label for reading the numbers —
+ * not a validated rule, not a signal.
+ */
+export const FAR_ENTRY_ATR = 2;
+/**
+ * HOW the invalidation was crossed. 'closed' = the last COMPLETED 4h close is already past the line (the basis the card
+ * states). 'touch' = only the mark (the running candle) is past it while the completed close is still inside — an edge
+ * touch, a reclaim is possible and nothing is decided yet. null = not crossed, or no close to compare.
+ */
+export function crossKind(c: CoachPosition): 'closed' | 'touch' | null {
+  const r = c.response, l = c.levels;
+  if (r.state !== 'crossed' || !ok(r.invalidation) || !ok(l.lastClose)) return null;
+  return (c.side === 'long' ? l.lastClose <= r.invalidation : l.lastClose >= r.invalidation) ? 'closed' : 'touch';
+}
+/**
+ * The entry far past the nearest level on the position's side, in ATR(14), measured against the CURRENT completed-candle
+ * levels (the levels at entry time are not kept, so this says "far from today's level", not "chased at the time").
+ */
+export function farEntry(c: CoachPosition): { atr: number; level: number; what: '지지' | '저항' } | null {
+  const l = c.levels;
+  if (l.status !== 'ok' || !ok(c.entry) || !ok(l.atr) || l.atr <= 0) return null;
+  const lv = c.side === 'long' ? l.support : l.resistance;
+  if (!lv) return null;
+  const d = (c.side === 'long' ? c.entry - lv.price : lv.price - c.entry) / l.atr;
+  return d > FAR_ENTRY_ATR ? { atr: d, level: lv.price, what: c.side === 'long' ? '지지' : '저항' } : null;
+}
+const CORE_TITLE = '오너가 장기 보유 의도로 선언한 핵심 보유 (2026-11-09) · 아래 무효화·목표·사이징은 전술 참고값이지 보유 여부의 기준이 아님';
+const TOUCH_TITLE = '마크만 무효화 선을 넘음 · 마지막 4h 완성봉 종가는 아직 선 안쪽 · 되찾기(reclaim) 가능 · 종가 확정 전 단계';
 
 export type Tone = '' | 'pos' | 'warn' | 'bad';
 
@@ -63,6 +94,12 @@ export function coachBadges(c: CoachPosition, example: boolean): CoachBadge[] {
   if (c.levels.candlesStale) out.push({ text: '캔들 오래됨', tone: 'warn', id: 'candles-stale', title: c.levels.reason ?? undefined });
   else if (c.levels.status !== 'ok') out.push({ text: '레벨 없음', tone: 'warn', id: 'levels-none', title: c.levels.reason ?? undefined });
   if (c.response.state === 'crossed') out.push({ text: '무효화 선 넘음', tone: 'bad', id: 'crossed' });
+  const ck = crossKind(c);
+  if (ck === 'touch') out.push({ text: '가장자리 터치 · 결정 전', tone: 'warn', id: 'cross-touch', title: TOUCH_TITLE });
+  else if (ck === 'closed') out.push({ text: '완성봉 종가 확인', tone: 'bad', id: 'cross-closed', title: '마지막 4h 완성봉 종가가 이미 무효화 선 밖 · 이탈 확정' });
+  const fe = farEntry(c);
+  if (fe) out.push({ text: `먼 구간 진입 · ${fe.what}에서 ${x1(fe.atr)} ATR`, tone: 'warn', id: 'far-entry', title: `진입 ${px(c.entry)} 은 현재 ${fe.what} ${fmtPx(fe.level)} 에서 ${x1(fe.atr)} ATR ${c.side === 'long' ? '위' : '아래'} · 추격 진입 여부는 진입 당시 맥락으로 판단 · 현재 레벨 기준 라벨` });
+  if (isCoreHolding(c.symbol)) out.push({ text: '핵심 보유 · 장기 의도', tone: '', id: 'core', title: CORE_TITLE });
   if (c.response.liqBeforeInvalidation === true) out.push({ text: '청산가가 먼저', tone: 'bad', id: 'liq-first' });
   if (c.levels.srStale && c.levels.srReference.length) out.push({ text: 'SR 오래됨 (제외)', tone: '', id: 'sr-stale', title: srOldTitle(c.levels) });
   if (example) out.push({ text: '예시', tone: '', id: 'example' });
@@ -112,7 +149,12 @@ export function coachJudgement(c: CoachPosition): string {
   const side = c.side === 'long' ? '롱' : '숏';
   const trend = l.status === 'ok' && l.trend ? `4h ${TREND_KO[l.trend]}${l.trend === 'flat' ? '' : ' 추세'}` : null;
   const against = l.trend && ((c.side === 'long' && l.trend === 'down') || (c.side === 'short' && l.trend === 'up'));
-  if (r.state === 'crossed') return `${side} 포지션의 근거(${c.side === 'long' ? '지지' : '저항'} 유지)는 4h 완성봉 기준으로 이미 깨짐 · 마크가 무효화 선 ${c.side === 'long' ? '아래' : '위'}에 있음 · 지금부터는 계획이 아니라 새 판단`;
+  if (r.state === 'crossed') {
+    const ck = crossKind(c);
+    const basis = ck === 'touch' ? '마크 기준으로' : '4h 완성봉 종가 기준으로';
+    const tail = ck === 'touch' ? '완성봉 종가는 아직 선 안쪽 (가장자리 터치 · 되찾기 가능 · 결정 전)' : '지금부터는 계획이 아니라 새 판단';
+    return `${side} 포지션의 근거(${c.side === 'long' ? '지지' : '저항'} 유지)는 ${basis} 이미 깨짐 · 마크가 무효화 선 ${c.side === 'long' ? '아래' : '위'}에 있음 · ${tail}`;
+  }
   if (r.state !== 'planned' || !ok(r.invalidation)) return `${side} · ${l.candlesStale ? '완성봉이 오래돼' : '완성봉 기준 레벨이 없어'} 무효화 선·목표를 두지 않음${ok(s.liqDistPct) ? ` · 청산까지 ${pct(s.liqDistPct)}` : ''}`;
   const parts = [`${trend ? `${trend} ${against ? '을 거스르는' : '속'} ` : ''}${side}`, `무효화 선까지 ${pct(r.invalidationDistPct)}${ok(r.invalidationDistAtr) ? ` (${x1(r.invalidationDistAtr)} ATR)` : ''}`];
   if (r.liqBeforeInvalidation === true) parts.push('청산가가 그 선보다 먼저 옴');
@@ -144,18 +186,25 @@ export function CoachCard({ c, example, disclaimer }: { c: CoachPosition; exampl
   const r = c.response, l = c.levels, s = c.size, f = c.fdv;
   const long = c.side === 'long';
   const crossed = r.state === 'crossed';
+  const ck = crossKind(c), fe = farEntry(c), core = isCoreHolding(c.symbol);
   const risks: { text: string; tone: Tone; title?: string }[] = [];
   // the distance to liquidation is in the judgement line already; here the price and the leverage once
   if (ok(s.liq) && ok(s.liqDistPct)) risks.push({ text: `청산가 ${fmtPx(s.liq)}${ok(s.leverage) ? ` · ${x1(s.leverage)}x` : ''}${s.liqDistPct < 15 ? ` · ${pct(s.liqDistPct)} ${long ? '아래' : '위'}` : ''}`, tone: s.liqDistPct < 5 ? 'bad' : s.liqDistPct < 15 ? 'warn' : '' });
   else risks.push({ text: `청산가 없음${ok(s.leverage) ? ` · ${x1(s.leverage)}x` : ''}`, tone: '' });
   // the stale-SR warning is long and already a badge in the brief: one short badge here too, the full sentence in its tooltip
   for (const w of r.warnings) risks.push(/SR 스냅샷.*24시간/.test(w) ? { text: 'SR 오래됨 (제외)', tone: '', title: w } : { text: w, tone: /청산|무효화 선을 넘음/.test(w) ? 'bad' : 'warn' });
+  // entry far past the current level on the position's side — a reading of the numbers, not a verdict on the entry
+  if (fe) risks.push({ text: `먼 구간 진입 · ${fe.what} ${fmtPx(fe.level)} 에서 ${x1(fe.atr)} ATR ${long ? '위' : '아래'} 진입 · 현재 레벨 기준 · 추격 여부는 진입 당시 맥락으로`, tone: 'warn' });
   return (
     <div className="bn-cc" data-testid={`bn-coach-${c.symbol}`}>
+      {core && <p className="bn-cc-core" data-testid="cc-core" title={CORE_TITLE}><b>핵심 보유 · 장기 보유 의도</b> <span className="tr-dim">· 오너 선언 · 아래 무효화·목표·사이징은 전술 참고값 · 보유 여부의 기준 아님</span></p>}
       <p className="bn-cc-judge" data-testid="cc-judgement"><span className="bn-cc-kicker" title="모델이 숫자를 읽어 붙인 라벨 · 확률·가능성 아님">모델 판단:</span> <b className={`bn-cc-word ${coachVerdict(c).tone}`} data-testid="cc-model-word">{coachVerdict(c).word}</b> {coachJudgement(c)}</p>
       <div className="bn-cc-rows">
         <Row k="관점 무효화" note="대응 기준 · 자동 손절 아님" id="cc-inval" cls={crossed || r.liqBeforeInvalidation ? 'bn-cc-bad' : ''}>
-          {crossed ? <span><b data-testid="cc-crossed">이미 넘음</b><span className="tr-dim"> · 선 {px(r.invalidation)} · 마크 {px(c.mark)} ({long ? '선 아래' : '선 위'}) · 목표·사이징 없음</span></span>
+          {crossed ? <span><b data-testid="cc-crossed">이미 넘음</b><span className="tr-dim"> · 선 {px(r.invalidation)} · 마크 {px(c.mark)} ({long ? '선 아래' : '선 위'}) · 목표·사이징 없음</span>
+              {ck && <span className={`bn-cc-sub ${ck === 'touch' ? 'warn' : 'bad'}`} data-testid="cc-cross-kind" title={ck === 'touch' ? TOUCH_TITLE : undefined}>{ck === 'touch'
+                ? <>가장자리 터치 · 마크만 넘음 (진행 중 봉) · 마지막 4h 완성봉 종가 {px(l.lastClose)} 는 아직 선 {long ? '위' : '아래'} · 되찾기 가능 · 결정 전 단계</>
+                : <>완성봉 종가 확인 · 마지막 4h 완성봉 종가 {px(l.lastClose)} 도 선 {long ? '아래' : '위'} · 이탈 확정</>}</span>}</span>
             : ok(r.invalidation) ? <span><b>{fmtPx(r.invalidation)}</b><span className="tr-dim"> · 마크 {long ? '아래' : '위'} · 4h 완성봉 종가 기준{ok(r.lossAtInvalidationUsdt) ? ` · 그 선까지 약 ${fmtUsdtAmount(r.lossAtInvalidationUsdt)} USDT 더 잃음` : ''}</span></span>
             : <span className="tr-dim">— 완성봉 기준 레벨 없음{l.candlesStale ? ' (캔들 오래됨)' : ''}</span>}
         </Row>
@@ -187,13 +236,15 @@ export function CoachCard({ c, example, disclaimer }: { c: CoachPosition; exampl
             </> : <span className="bn-cc-na">{l.candlesStale ? '캔들 오래됨 · 계산 중단' : '확인 불가'}{l.reason ? <span className="tr-dim"> · {l.reason}</span> : null}</span>}
             {l.srStale && l.srReference.length > 0 && <span><span className="hs-badge bn-cc-badge" data-testid="cc-sr-old" title={srOldTitle(l)}>SR 오래됨 (제외) · {l.srReference.length}개</span></span>}
           </Row>
-          {r.invalidationBasis && <Row k="무효화 기준"><span>{r.invalidationBasis}{crossed ? ' (이미 넘음)' : ' · 4h 완성봉 종가가 이 선을 넘으면'}</span></Row>}
+          {r.invalidationBasis && <Row k="무효화 기준"><span>{r.invalidationBasis}{crossed ? ` (${ck === 'touch' ? '마크만 넘음 · 완성봉 종가는 아직 안쪽' : ck === 'closed' ? '완성봉 종가도 넘음' : '이미 넘음'})` : ' · 4h 완성봉 종가가 이 선을 넘으면'}</span></Row>}
           {r.takeProfits.length > 0 && !crossed && <Row k="목표 근거"><ul className="bn-cc-list">{r.takeProfits.slice(0, 2).map((t, i) => <li key={i}>목표{i + 1} {t.basis}</li>)}</ul></Row>}
           <Row k="계좌 1% 리스크 가정" id="cc-sizing">
             {r.sizing ? <span>{r.sizing.balanceBasis} {fmtUsdtAmount(r.sizing.balanceUsdt)} 의 {r.sizing.assumptionPct}% = {fmtUsdtAmount(r.sizing.riskUsdt)} USDT 를 마크→무효화 선 구간({fmtPx(r.sizing.perUnitUsdt)}/개)에서 잃는다고 가정하면 <b>{fmtQty(r.sizing.allowedQty)}</b> 까지 · 지금 수량 {fmtQty(r.sizing.currentQty)} 은 그 <b className={r.sizing.multiple > 1 ? 'neg' : ''}>{x1(r.sizing.multiple)}배</b><span className="bn-cc-sub">가정일 뿐 권고 아님 · 리스크 비율은 각자 정하는 값 · 계정 화면이 보고한 값만 사용</span></span>
               : <span className="tr-dim" data-testid="cc-sizing-none">— · {r.sizingReason ?? '계산 안 함'}</span>}
           </Row>
           <Row k="포지션 크기"><span><b>{fmtUsdtAmount(s.notionalUsdt)}</b> USDT{ok(s.sharePct) ? <span className="tr-dim"> · 전체의 {pct(s.sharePct)}</span> : null} · 수량 {fmtQty(c.qty)} · 진입 {px(c.entry)} → 마크 {px(c.mark)}</span></Row>
+          <Row k="미보고 항목" id="cc-unreported"><span className="tr-dim">MAE(진입 후 최대 역행 폭) · 누적 펀딩 · 급반전(진입 직후 되돌림) — 계정 화면이 주지 않는 값 · 체결·펀딩 내역을 읽지 않아 표시 안 함 · 추정하지 않음</span></Row>
+          {core && <Row k="보유 의도"><span>핵심 보유 (장기) · 이 카드의 무효화·목표는 전술 참고값 · 장기 보유 여부는 별개 판단 · 검증된 전략 주장 아님</span></Row>}
           {r.riskReduction.length > 0 && <Row k="리스크 줄이기 (선택지)"><ul className="bn-cc-list">{r.riskReduction.map((t, i) => <li key={i}>{t}</li>)}</ul></Row>}
           {r.ifWrong.length > 0 && <Row k={crossed ? '틀린 뒤의 선택지' : '틀렸을 때 대안'}><ul className="bn-cc-list">{r.ifWrong.map((t, i) => <li key={i}>{t}</li>)}</ul></Row>}
           <Row k="FDV 기준" id="cc-fdv-basis">

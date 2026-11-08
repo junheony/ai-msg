@@ -20,7 +20,8 @@ import { fmtKstFull, relTime, untilTime } from '../time';
 import type { BinanceFeed } from './api';
 import type { BinanceCoachFeed } from './coachApi';
 import { CoachBrief, CoachCard } from './CoachCard';
-import type { CoachPosition } from '../../../shared/binance-coach-types';
+import type { BinanceCoachView, CoachPosition } from '../../../shared/binance-coach-types';
+import { isCoreHolding } from '../../../shared/binance-coach-types';
 import './binance.css';
 
 /** Below this distance to the liquidation price (%) a position is flagged; below half of it, red. */
@@ -105,11 +106,55 @@ function Summary({ d }: { d: BinanceData }) {
   );
 }
 
+/** One positions table (the whole list, or one group of it). */
+function PosTable({ rows, label, cards, open, toggle, cv }: { rows: BinancePosition[]; label: string; cards: Map<string, CoachPosition>; open: Record<string, boolean>; toggle: (k: string) => void; cv: BinanceCoachView | null }) {
+  return (
+    <table className="t tr-t bn-t" aria-label={label}>
+      <thead><tr><th>심볼</th><th>방향</th><th className="n">수량</th><th className="n" title="USDT 마켓만 · USDC·FDUSD·코인마진 등은 — (환산 안 함)">포지션 금액 (USDT)</th><th className="n">진입 → 마크</th><th className="n">미실현 (ROE)</th><th className="n">레버리지</th><th className="n">청산가 · 거리</th></tr></thead>
+      <tbody>
+        {rows.map((p) => {
+          const lt = liqTone(p.liqDistPct);
+          const key = `${p.symbol}-${p.side}`;
+          const card = cards.get(key);
+          const isOpen = !!card && !!open[key];
+          return (
+            <Fragment key={key}>
+            <tr className={`${lt ? `bn-risk-${lt}` : ''}${card ? ' bn-has-coach' : ''}${isOpen ? ' bn-coach-open' : ''}`} data-testid={`bn-pos-${p.symbol}`} onClick={card ? () => toggle(key) : undefined} aria-expanded={card ? isOpen : undefined} title={card ? (isOpen ? '내 포지션 코칭 닫기' : '내 포지션 코칭 열기') : undefined}>
+              <td data-k="심볼"><b>{p.symbol}</b>{p.marginType && <span className="tr-dim"> {p.marginType === 'cross' ? '교차' : '격리'}</span>}</td>
+              <td data-k="방향" className={p.side === 'long' ? 'pos' : 'neg'}>{SIDE[p.side]}</td>
+              <td data-k="수량" className="n">{qty(p.qty)}</td>
+              <td data-k="포지션 금액 (USDT)" className="n bn-amt" title={amtTitle(p.symbol)}><span data-testid="bn-pos-amt">{fmtUsdtAmount(positionNotionalUsdt(p))}</span><Native label={nativeAmountLabel(p.symbol, positionNotionalNative(p))} /></td>
+              <td data-k="진입 → 마크" className="n">{px(p.entry)} → {px(p.mark)}</td>
+              <td data-k="미실현" className={`n ${tone(p.upnl)}`}>{sUsd(p.upnl)} <span className="bn-roe">({sPct(p.roePct)})</span></td>
+              <td data-k="레버리지" className="n" title={p.leverageDerived ? '명목가 ÷ 개시 증거금으로 계산' : undefined}>{ok(p.leverage) ? `${fmt(p.leverage, Number.isInteger(p.leverage) ? 0 : 1)}x` : '—'}</td>
+              <td data-k="청산가 · 거리" className={`n ${lt ? `bn-${lt}` : ''}`}>{p.liq === null ? <span className="tr-dim">없음</span> : <>{px(p.liq)} · <b>{pct(p.liqDistPct)}</b></>}</td>
+            </tr>
+            {card && (
+              <tr className={`bn-coach-row${isOpen ? ' bn-coach-open' : ''}`} data-testid={`bn-coach-row-${p.symbol}`}>
+                <td colSpan={8}>
+                  <div className="bn-coach">
+                    <button type="button" className="bn-coach-toggle" aria-expanded={isOpen} aria-controls={`bn-coach-${p.symbol}-${p.side}`} onClick={() => toggle(key)} data-testid={`bn-coach-toggle-${p.symbol}`}>
+                      <span className="bn-coach-head"><span className="bn-coach-label">내 포지션 코칭</span><span className="tr-dim">{p.symbol} {SIDE[p.side]}</span></span>
+                      <CoachBrief c={card} example={cv!.example} />
+                    </button>
+                    {isOpen && <div id={`bn-coach-${p.symbol}-${p.side}`}><CoachCard c={card} example={cv!.example} disclaimer={cv!.disclaimer} /></div>}
+                  </div>
+                </td>
+              </tr>
+            )}
+            </Fragment>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
 /**
  * The positions table, plus — when the coach feed has a card for a symbol — one extra full-width row under it holding the
  * 내 포지션 코칭 block. ONE click opens it: the position row itself or the coach row's single toggle (a button that only
  * shows / hides what is already on the page; nothing here acts on the account). Without coach data the table is exactly
- * as before. `coach` is optional so the panel can be used without the feature.
+ * as before; owner-declared 핵심 보유 (ARIA/YGG/ELSA) get their own group above the 전술 ones. `coach` is optional so the panel can be used without the feature.
  */
 function Positions({ ps, coach }: { ps: BinancePosition[]; coach?: BinanceCoachFeed }) {
   const cv = coach?.view ?? null;
@@ -117,52 +162,29 @@ function Positions({ ps, coach }: { ps: BinancePosition[]; coach?: BinanceCoachF
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const toggle = (k: string) => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const coachNote = cv ? (cv.example ? '내 포지션 코칭 · 예시 데이터' : '내 포지션 코칭 · 줄을 누르면 열림') : coach?.error ? '내 포지션 코칭 · 불러오지 못함' : coach?.loading ? '내 포지션 코칭 · 계산 중…' : '';
+  // owner-declared core holdings (long-hold intent) are listed apart from the tactical positions; same table, same numbers
+  const core = ps.filter((p) => isCoreHolding(p.symbol)), tactical = ps.filter((p) => !isCoreHolding(p.symbol));
+  const tableProps = { cards, open, toggle, cv };
   return (
     <div className="bn-block" data-testid="bn-positions">
-      <h4 className="bn-h">포지션 <span className="tr-dim">{ps.length ? `${ps.length}개 · 청산가 가까운 순` : ''}{coachNote ? ` · ${coachNote}` : ''}</span></h4>
+      <h4 className="bn-h">포지션 <span className="tr-dim">{ps.length ? `${ps.length}개 · ${core.length ? `핵심 보유 ${core.length}개 · 전술 ${tactical.length}개 · 각각 ` : ''}청산가 가까운 순` : ''}{coachNote ? ` · ${coachNote}` : ''}</span></h4>
       {coach?.error && ps.length > 0 && <p className="tr-rule" data-testid="bn-coach-error">내 포지션 코칭을 불러오지 못함 · {coach.error} · 표는 그대로</p>}
       {/* what the per-row block is — and what it is not: the 연구소 tab '포지션 코치 (연구소)' is the lab server's own page */}
       {cv && cards.size > 0 && ps.length > 0 && <p className="tr-rule bn-coach-note" data-testid="bn-coach-note"><b>내 포지션 코칭 (내 바이낸스 보유분)</b> · 포지션 줄을 한 번 누르면 판단 · 관점 무효화 · 목표 · 리스크 · FDV 가 열림 · 읽기 전용 · 연구소 탭 '포지션 코치 (연구소)' 와는 별개</p>}
-      {ps.length === 0 ? <div className="sec-empty">열린 선물 포지션 없음</div> : (
-        <table className="t tr-t bn-t" aria-label="내 선물 포지션">
-          <thead><tr><th>심볼</th><th>방향</th><th className="n">수량</th><th className="n" title="USDT 마켓만 · USDC·FDUSD·코인마진 등은 — (환산 안 함)">포지션 금액 (USDT)</th><th className="n">진입 → 마크</th><th className="n">미실현 (ROE)</th><th className="n">레버리지</th><th className="n">청산가 · 거리</th></tr></thead>
-          <tbody>
-            {ps.map((p) => {
-              const lt = liqTone(p.liqDistPct);
-              const key = `${p.symbol}-${p.side}`;
-              const card = cards.get(key);
-              const isOpen = !!card && !!open[key];
-              return (
-                <Fragment key={key}>
-                <tr className={`${lt ? `bn-risk-${lt}` : ''}${card ? ' bn-has-coach' : ''}${isOpen ? ' bn-coach-open' : ''}`} data-testid={`bn-pos-${p.symbol}`} onClick={card ? () => toggle(key) : undefined} aria-expanded={card ? isOpen : undefined} title={card ? (isOpen ? '내 포지션 코칭 닫기' : '내 포지션 코칭 열기') : undefined}>
-                  <td data-k="심볼"><b>{p.symbol}</b>{p.marginType && <span className="tr-dim"> {p.marginType === 'cross' ? '교차' : '격리'}</span>}</td>
-                  <td data-k="방향" className={p.side === 'long' ? 'pos' : 'neg'}>{SIDE[p.side]}</td>
-                  <td data-k="수량" className="n">{qty(p.qty)}</td>
-                  <td data-k="포지션 금액 (USDT)" className="n bn-amt" title={amtTitle(p.symbol)}><span data-testid="bn-pos-amt">{fmtUsdtAmount(positionNotionalUsdt(p))}</span><Native label={nativeAmountLabel(p.symbol, positionNotionalNative(p))} /></td>
-                  <td data-k="진입 → 마크" className="n">{px(p.entry)} → {px(p.mark)}</td>
-                  <td data-k="미실현" className={`n ${tone(p.upnl)}`}>{sUsd(p.upnl)} <span className="bn-roe">({sPct(p.roePct)})</span></td>
-                  <td data-k="레버리지" className="n" title={p.leverageDerived ? '명목가 ÷ 개시 증거금으로 계산' : undefined}>{ok(p.leverage) ? `${fmt(p.leverage, Number.isInteger(p.leverage) ? 0 : 1)}x` : '—'}</td>
-                  <td data-k="청산가 · 거리" className={`n ${lt ? `bn-${lt}` : ''}`}>{p.liq === null ? <span className="tr-dim">없음</span> : <>{px(p.liq)} · <b>{pct(p.liqDistPct)}</b></>}</td>
-                </tr>
-                {card && (
-                  <tr className={`bn-coach-row${isOpen ? ' bn-coach-open' : ''}`} data-testid={`bn-coach-row-${p.symbol}`}>
-                    <td colSpan={8}>
-                      <div className="bn-coach">
-                        <button type="button" className="bn-coach-toggle" aria-expanded={isOpen} aria-controls={`bn-coach-${p.symbol}-${p.side}`} onClick={() => toggle(key)} data-testid={`bn-coach-toggle-${p.symbol}`}>
-                          <span className="bn-coach-head"><span className="bn-coach-label">내 포지션 코칭</span><span className="tr-dim">{p.symbol} {SIDE[p.side]}</span></span>
-                          <CoachBrief c={card} example={cv!.example} />
-                        </button>
-                        {isOpen && <div id={`bn-coach-${p.symbol}-${p.side}`}><CoachCard c={card} example={cv!.example} disclaimer={cv!.disclaimer} /></div>}
-                      </div>
-                    </td>
-                  </tr>
-                )}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
+      {ps.length === 0 ? <div className="sec-empty">열린 선물 포지션 없음</div>
+        : core.length === 0 ? <PosTable rows={ps} label="내 선물 포지션" {...tableProps} />
+        : (
+          <>
+            <div className="bn-group" data-testid="bn-pos-core">
+              <h5 className="bn-group-h">핵심 보유 <span className="tr-dim">{core.length}개 · 장기 보유 의도 (오너 선언 2026-11-09) · 코칭의 무효화·목표는 전술 참고값</span></h5>
+              <PosTable rows={core} label="핵심 보유 포지션" {...tableProps} />
+            </div>
+            <div className="bn-group" data-testid="bn-pos-tactical">
+              <h5 className="bn-group-h">전술 <span className="tr-dim">{tactical.length ? `${tactical.length}개 · 청산가 가까운 순` : '없음'}</span></h5>
+              {tactical.length ? <PosTable rows={tactical} label="전술 포지션" {...tableProps} /> : <div className="sec-empty">전술 포지션 없음</div>}
+            </div>
+          </>
+        )}
     </div>
   );
 }

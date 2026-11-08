@@ -122,6 +122,14 @@
 .bn-cc-more .bn-cc-row { font-size: var(--fs-xs); }
 .bn-cc-more .bn-cc-list { font-size: var(--fs-xs); }
 .bn-cc-rule { padding-left: 2px; }
+/* 핵심 보유 line at the top of a core-holding card; the cross-kind sub line under 관점 무효화 */
+.bn-cc-core { margin: 0 0 6px; font-size: var(--fs-xs); line-height: 1.5; color: var(--fg-strong); padding: 2px 8px; border-left: 2px solid var(--hub-info); background: var(--glass); border-radius: 0 6px 6px 0; }
+.bn-cc-sub.warn { color: var(--hub-warn); }
+.bn-cc-sub.bad { color: var(--hub-bad); }
+/* position groups: 핵심 보유 (장기 의도) above 전술 — only when a core holding is open */
+.bn-group { margin-top: 10px; }
+.bn-group-h { margin: 0 0 4px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.bn-group-h .tr-dim { font-weight: 400; }
 @media (max-width: 720px) {
   /* the coach row and its cell dissolve (display: contents) so the block sits in the card flow right under its position card */
   .bn-t tr.bn-coach-row, .bn-t tr.bn-coach-row td { display: contents; }

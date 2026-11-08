@@ -10,7 +10,9 @@ import type { BinanceCoachView, CoachPosition } from '../../../shared/binance-co
 import { BN_NOW, bnStates } from '../../../test/binanceFixture';
 import { coachView } from '../../../test/coachFixture';
 import { BinancePanel } from './BinancePanel';
-import { coachBrief, coachVerdict } from './CoachCard';
+import { coachBrief, coachVerdict, crossKind, farEntry } from './CoachCard';
+import type { BinancePosition } from '../../../shared/binance-types';
+import { isCoreHolding } from '../../../shared/binance-coach-types';
 
 let S: Awaited<ReturnType<typeof bnStates>>;
 let V: BinanceCoachView;
@@ -248,6 +250,104 @@ describe('코칭 cards in BinancePanel', () => {
     expect(within(xrp).getByTestId('cc-inval').textContent).toContain('완성봉 기준 레벨 없음 (캔들 오래됨)');
     expect(within(xrp).getByTestId('cc-more').textContent).toContain('캔들 오래됨 · 계산 중단 · 마지막 완성봉이 13시간 전');
     expect(btc.response.state).toBe('planned'); // the fixture itself is untouched
+  });
+  it('crossed: an edge touch (mark past the line, completed close still inside) is told apart from a confirmed close; no 완성봉 기준 claim for a touch', () => {
+    const btc = V.positions.find((p) => p.symbol === 'BTCUSDT')!;
+    const crossedAt = (lastClose: number): CoachPosition => ({ ...btc, mark: 73_000, levels: { ...btc.levels, lastClose }, response: { ...btc.response, state: 'crossed', invalidation: 73_750, invalidationDistPct: null, invalidationDistAtr: null, lossAtInvalidationUsdt: null, sizing: null, sizingReason: '이미 무효화 선을 넘음', takeProfits: [], warnings: ['이미 무효화 선을 넘음 (지금 상태)'] } });
+    // the fixture's last completed close (77,180) is above the line → touch
+    expect(crossKind(crossedAt(77_180))).toBe('touch');
+    expect(crossKind(crossedAt(73_700))).toBe('closed');
+    expect(crossKind(crossedAt(73_750))).toBe('closed'); // on the line counts as closed for a long
+    expect(crossKind({ ...crossedAt(77_180), levels: { ...btc.levels, lastClose: null } })).toBeNull();
+    expect(crossKind(btc)).toBeNull(); // planned → nothing to classify
+    // a short mirrors: close at or above the line = closed
+    const sol = V.positions.find((p) => p.symbol === 'SOLUSDT')!;
+    const solX: CoachPosition = { ...sol, response: { ...sol.response, state: 'crossed', invalidation: 190.86 } };
+    expect(crossKind({ ...solX, levels: { ...sol.levels, lastClose: 189.4 } })).toBe('touch');
+    expect(crossKind({ ...solX, levels: { ...sol.levels, lastClose: 191 } })).toBe('closed');
+    const touch = crossedAt(77_180), closed = crossedAt(73_700);
+    panel({ view: { ...V, positions: V.positions.map((p) => p.symbol === 'BTCUSDT' ? touch : p.symbol === 'SOLUSDT' ? { ...solX, mark: 192, levels: { ...sol.levels, lastClose: 191 } } : p) }, error: null, loading: false });
+    const t = screen.getByTestId('bn-coach-toggle-BTCUSDT');
+    expect(within(t).getByTestId('cc-badge-crossed').textContent).toBe('무효화 선 넘음');
+    expect(within(t).getByTestId('cc-badge-cross-touch').textContent).toBe('가장자리 터치 · 결정 전');
+    expect(within(t).getByTestId('cc-badge-cross-touch').title).toContain('되찾기(reclaim) 가능');
+    expect(within(t).queryByTestId('cc-badge-cross-closed')).toBeNull();
+    const card = openCard('BTCUSDT');
+    const judge = within(card).getByTestId('cc-judgement').textContent!;
+    expect(judge).toContain('마크 기준으로 이미 깨짐 · 마크가 무효화 선 아래에 있음 · 완성봉 종가는 아직 선 안쪽 (가장자리 터치 · 되찾기 가능 · 결정 전)');
+    expect(judge).not.toContain('4h 완성봉 종가 기준으로 이미 깨짐');
+    expect(within(card).getByTestId('cc-cross-kind').textContent).toBe('가장자리 터치 · 마크만 넘음 (진행 중 봉) · 마지막 4h 완성봉 종가 77,180.0 는 아직 선 위 · 되찾기 가능 · 결정 전 단계');
+    expect(within(card).getByTestId('cc-cross-kind').className).toContain('warn');
+    expect(within(card).getByTestId('cc-more').textContent).toContain('(마크만 넘음 · 완성봉 종가는 아직 안쪽)');
+    // the confirmed case, on the short
+    const st = screen.getByTestId('bn-coach-toggle-SOLUSDT');
+    expect(within(st).getByTestId('cc-badge-cross-closed').textContent).toBe('완성봉 종가 확인');
+    expect(within(st).queryByTestId('cc-badge-cross-touch')).toBeNull();
+    const solCard = openCard('SOLUSDT');
+    expect(within(solCard).getByTestId('cc-judgement').textContent).toContain('4h 완성봉 종가 기준으로 이미 깨짐 · 마크가 무효화 선 위에 있음 · 지금부터는 계획이 아니라 새 판단');
+    expect(within(solCard).getByTestId('cc-cross-kind').textContent).toBe('완성봉 종가 확인 · 마지막 4h 완성봉 종가 191.00 도 선 위 · 이탈 확정');
+    expect(within(solCard).getByTestId('cc-cross-kind').className).toContain('bad');
+    // never a probability / proven-strategy claim
+    expect(`${card.textContent!.split('근거 보기')[0]} ${solCard.textContent!.split('근거 보기')[0]}`).not.toMatch(/확률|검증된 전략|보장/);
+    // rendering the closed BTC too, for the long wording
+    cleanup();
+    panel({ view: { ...V, positions: V.positions.map((p) => p.symbol === 'BTCUSDT' ? closed : p) }, error: null, loading: false });
+    expect(within(openCard('BTCUSDT')).getByTestId('cc-cross-kind').textContent).toBe('완성봉 종가 확인 · 마지막 4h 완성봉 종가 73,700.0 도 선 아래 · 이탈 확정');
+  });
+  it('먼 구간 진입: entry more than 2 ATR past the current level on its own side is flagged as a reading, not a verdict; MAE · 펀딩 · 급반전 are declared 미보고, never invented', () => {
+    const btc = V.positions.find((p) => p.symbol === 'BTCUSDT')!, sol = V.positions.find((p) => p.symbol === 'SOLUSDT')!, xrp = V.positions.find((p) => p.symbol === 'XRPUSDT')!;
+    expect(farEntry(btc)).toBeNull(); // long entered below today's support → nothing to flag
+    expect(farEntry(xrp)?.atr ?? null).toBeNull(); // 1.2 ATR above support → under the threshold
+    const fe = farEntry(sol)!; // short entered 7.6 USDT (2.2 ATR) below today's resistance
+    expect(fe.what).toBe('저항');
+    expect(fe.atr).toBeCloseTo(2.2, 1);
+    expect(farEntry({ ...sol, levels: { ...sol.levels, status: 'unavailable', atr: null } })).toBeNull();
+    expect(farEntry({ ...btc, entry: 79_500 })?.atr).toBeCloseTo(2.59, 2); // long 2.6 ATR above the support
+    panel({ view: V, error: null, loading: false });
+    expect(within(screen.getByTestId('bn-coach-toggle-BTCUSDT')).queryByTestId('cc-badge-far-entry')).toBeNull();
+    const badge = within(screen.getByTestId('bn-coach-toggle-SOLUSDT')).getByTestId('cc-badge-far-entry');
+    expect(badge.textContent).toBe('먼 구간 진입 · 저항에서 2.2 ATR');
+    expect(badge.title).toContain('진입 182.35 은 현재 저항 189.99 에서 2.2 ATR 아래');
+    expect(badge.title).toContain('현재 레벨 기준 라벨');
+    const sol$ = openCard('SOLUSDT');
+    expect(within(sol$).getByTestId('cc-risks').textContent).toContain('먼 구간 진입 · 저항 189.99 에서 2.2 ATR 아래 진입 · 현재 레벨 기준 · 추격 여부는 진입 당시 맥락으로');
+    const un = within(sol$).getByTestId('cc-unreported').textContent!;
+    expect(un).toContain('미보고 항목');
+    expect(un).toContain('MAE(진입 후 최대 역행 폭) · 누적 펀딩 · 급반전(진입 직후 되돌림) — 계정 화면이 주지 않는 값');
+    expect(un).toContain('추정하지 않음');
+    expect(sol$.textContent!.split('근거 보기')[0]).not.toContain('MAE'); // the 미보고 line is secondary, under 근거 보기
+    expect(screen.getByTestId('bn-coach-row-BTCUSDT').textContent).not.toContain('MAE'); // closed card: nothing about it on the brief
+  });
+  it('핵심 보유 (ARIA/YGG/ELSA): listed in their own group above 전술 with a long-hold note; the card carries the badge and labels its numbers as tactical references', () => {
+    expect(['ARIAUSDT', 'YGGUSDT', 'ELSAUSDT', '1000ARIAUSDT'].map(isCoreHolding)).toEqual([true, true, true, true]);
+    expect(['BTCUSDT', 'SOLUSDT', 'ARIAX', 'ELSAUSDC'].map(isCoreHolding)).toEqual([false, false, false, true]);
+    const btc = V.positions.find((p) => p.symbol === 'BTCUSDT')!;
+    const ariaPos: BinancePosition = { symbol: 'ARIAUSDT', side: 'long', qty: 12_000, entry: 0.1402, mark: 0.1511, liq: 0.0711, liqDistPct: 52.9, leverage: 2, leverageDerived: false, upnl: 130.8, roePct: 15.5, notional: 1813.2, marginType: 'cross', updatedAt: new Date(BN_NOW - 3_600_000).toISOString() };
+    const ariaCard: CoachPosition = { ...btc, symbol: 'ARIAUSDT', qty: 12_000, entry: 0.1402, mark: 0.1511, size: { ...btc.size, notionalUsdt: 1813.2, liq: 0.0711, liqDistPct: 52.9, leverage: 2 } };
+    const feed = { view: { ...S.ok, data: { ...S.ok.data!, positions: [...S.ok.data!.positions, ariaPos] } }, error: null };
+    render(<BinancePanel feed={feed} now={BN_NOW} coach={{ view: { ...V, positions: [...V.positions, ariaCard] }, error: null, loading: false }} />);
+    const pos = screen.getByTestId('bn-positions');
+    expect(within(pos).getByRole('heading', { level: 4 }).textContent).toContain('4개 · 핵심 보유 1개 · 전술 3개 · 각각 청산가 가까운 순');
+    const core = screen.getByTestId('bn-pos-core'), tact = screen.getByTestId('bn-pos-tactical');
+    expect(core.compareDocumentPosition(tact) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(core).getByRole('heading', { level: 5 }).textContent).toBe('핵심 보유 1개 · 장기 보유 의도 (오너 선언 2026-11-09) · 코칭의 무효화·목표는 전술 참고값');
+    expect(within(core).getAllByTestId(/^bn-pos-/).filter((r) => r.tagName === 'TR').map((r) => r.getAttribute('data-testid'))).toEqual(['bn-pos-ARIAUSDT']);
+    expect(within(tact).getAllByRole('row').slice(1).filter((r) => r.getAttribute('data-testid')?.startsWith('bn-pos-')).map((r) => r.getAttribute('data-testid'))).toEqual(['bn-pos-SOLUSDT', 'bn-pos-BTCUSDT', 'bn-pos-XRPUSDT']);
+    expect(within(tact).getByRole('heading', { level: 5 }).textContent).toBe('전술 3개 · 청산가 가까운 순');
+    const t = screen.getByTestId('bn-coach-toggle-ARIAUSDT');
+    expect(within(t).getByTestId('cc-badge-core').textContent).toBe('핵심 보유 · 장기 의도');
+    expect(within(screen.getByTestId('bn-coach-toggle-BTCUSDT')).queryByTestId('cc-badge-core')).toBeNull();
+    const card = openCard('ARIAUSDT');
+    expect(within(card).getByTestId('cc-core').textContent).toBe('핵심 보유 · 장기 보유 의도 · 오너 선언 · 아래 무효화·목표·사이징은 전술 참고값 · 보유 여부의 기준 아님');
+    expect(card.firstElementChild!.getAttribute('data-testid')).toBe('cc-core'); // the first thing the card says
+    expect(within(card).getByTestId('cc-more').textContent).toContain('보유 의도핵심 보유 (장기) · 이 카드의 무효화·목표는 전술 참고값 · 장기 보유 여부는 별개 판단 · 검증된 전략 주장 아님');
+    expect(within(openCard('BTCUSDT')).queryByTestId('cc-core')).toBeNull();
+    // without a core holding the table is one piece, exactly as before
+    cleanup();
+    panel({ view: V, error: null, loading: false });
+    expect(screen.queryByTestId('bn-pos-core')).toBeNull();
+    expect(screen.getByTestId('bn-positions').querySelectorAll('table')).toHaveLength(1);
+    expect(within(screen.getByTestId('bn-positions')).getByRole('heading', { level: 4 }).textContent).toContain('3개 · 청산가 가까운 순');
   });
   it('coachBrief / coachVerdict: the words follow the numbers', () => {
     const btc = V.positions.find((p) => p.symbol === 'BTCUSDT')!;

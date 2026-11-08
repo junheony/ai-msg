@@ -175,4 +175,12 @@ export interface BinanceCoachView {
   example: boolean;
 }
 
+/**
+ * Owner-declared core holdings (2026-11-09): long-hold intent, shown apart from the tactical positions. Bases of the
+ * USDT-M symbols. A presentation grouping only — the coach computes the same numbers; the card just labels them as
+ * tactical references rather than a reason to hold or close.
+ */
+export const CORE_HOLDINGS: readonly string[] = ['ARIA', 'YGG', 'ELSA'];
+export const isCoreHolding = (symbol: string): boolean => CORE_HOLDINGS.includes(symbol.replace(/^(1000|1M)/, '').replace(/(USDT|USDC|BUSD|FDUSD|USD)$/, ''));
+
 export const COACH_DISCLAIMER = '설명용 계산 · 투자 조언 아님 · 확률·보장 없음 · 지지·저항·추세는 미검증 · 주문 기능 없음';
