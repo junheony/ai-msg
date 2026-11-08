@@ -1,0 +1,101 @@
+// @vitest-environment jsdom
+/**
+ * The 요약's research block: status words come only from the data at hand (never 검증 완료), the shortlist is short and
+ * ranked by what matters now, realized and unrealized stay apart, and the engine verdict is read from its own flag.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import type { LabGateFamily, LabGateStep, TradingMerged, Ver2Book, Ver2LedgerStat } from '../../shared/hub-types';
+import { BOT_NOW, LEDGER_HEALTH, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY, PAPER_EQUITY, PAPER_EVENTS, PAPER_STATE, PAPER_TRADES, STATUS_8830 } from '../../server/hub/__fixtures__/trading-bots';
+import { buildLedger, buildPaper, parseEquity } from '../../server/hub/cblabx';
+import { buildRoom } from '../../server/hub/tradingRoom';
+import { bookStatus, engineVerdict, shortlist, TradingSummary, ver2Totals, SHORTLIST } from './TradingSummary';
+
+const book = (id: string, o: Partial<Ver2Book> = {}): Ver2Book => ({ id, label: id, strategy: id, tf: '1h', symbols: ['BTCUSDT'], cashStart: 60_000, equity: 60_000, realized: 0, unrealized: 0, nTrades: 0, wins: 0, netPnl: 0, avgR: null, maxDdPct: 0, openN: 0, lastBarKst: null, signalsSeen: null, spark: [], ...o });
+const stat = (book: string, progress: string | null): Ver2LedgerStat => ({ book, signals: null, signalsCert: null, exits: null, exitsCert: null, rCertSum: null, latencyMedianS: null, progress });
+const steps = (pass: LabGateStep['state'], shadow: LabGateStep['state'] = 'todo'): LabGateStep[] => [
+  { id: 'prereg', label: '사전등록', state: 'done', hint: '' }, { id: 'backtest', label: '백테스트', state: 'done', hint: '' }, { id: 'pass', label: '통과', state: pass, hint: '' }, { id: 'shadow', label: '섀도우', state: shadow, hint: '' }, { id: 'book', label: '페이퍼 북', state: 'todo', hint: '' },
+];
+const fam = (o: Partial<LabGateFamily>): LabGateFamily => ({ id: 'h1', short: 'H1', title: 'H1', side: 'short', prereg: 'registered', backtest: { at: null, variants: 12, pass: 0, base: null, proxy: false }, proxy: null, shadow: null, book: 'hyp_h1', steps: steps('blocked'), ...o });
+
+function merged(books: Ver2Book[], families: LabGateFamily[] = []): TradingMerged {
+  const paper = buildPaper(PAPER_STATE, null, PAPER_TRADES, parseEquity(PAPER_EQUITY), PAPER_EVENTS);
+  return {
+    room: buildRoom({ status: STATUS_8830, snapshot: null, statusError: null }, BOT_NOW),
+    ver2: { paper: { ...paper, books }, ledger: buildLedger(LEDGER_HEALTH, null, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY) },
+    lab: { gate: { ok: true, families, pass: 0, variants: 12, at: null }, zones: { via: 'state', zones: [], read: 0, expired: 0, dupes: 0, dropped: 0, at: null } },
+  };
+}
+afterEach(cleanup);
+
+describe('bookStatus', () => {
+  it('under 30 trades is 표본부족 whatever the return; enough trades with a short ledger run is 추가검증; complete is 페이퍼 진행 — never 인증', () => {
+    expect(bookStatus(book('kpb_15m', { nTrades: 25, equity: 70_000 }), stat('kpb_15m', '15/100'), undefined)).toMatchObject({ kind: 'sample', label: '표본부족 (n=25)' });
+    expect(bookStatus(book('zoo3_carry', { nTrades: null }), undefined, undefined).label).toBe('표본부족 (n=0)');
+    expect(bookStatus(book('zoo3_x', { nTrades: 40 }), stat('zoo3_x', '15/100'), undefined)).toMatchObject({ kind: 'more', label: '추가검증 (원장 인증 15/100)' });
+    expect(bookStatus(book('zoo3_y', { nTrades: 40 }), stat('zoo3_y', '100/100'), undefined)).toMatchObject({ kind: 'paper', label: '페이퍼 진행 (인증 아님)' });
+    expect(bookStatus(book('zoo3_z', { nTrades: 40 }), undefined, undefined).kind).toBe('paper');
+  });
+  it('a hypothesis book follows its gate: blocked PASS = 검증 실패 with the count, active shadow = 추가검증, a passed backtest is PASS (백테스트 · 실거래 인증 아님)', () => {
+    expect(bookStatus(book('hyp_h1'), undefined, fam({}))).toMatchObject({ kind: 'failed', label: '검증 실패 (백테스트 기준 미달 0/12)', tone: 'bad' });
+    expect(bookStatus(book('hyp_h1'), undefined, fam({ steps: steps('todo', 'active'), shadow: { ok: true, at: null, open: 1, entries: 3 } }))).toMatchObject({ kind: 'more', label: '추가검증 (섀도우)' });
+    expect(bookStatus(book('hyp_h1'), undefined, fam({ steps: steps('done'), backtest: { at: null, variants: 12, pass: 4, base: null, proxy: false } }))).toMatchObject({ kind: 'pass-bt', label: 'PASS (백테스트 · 실거래 인증 아님)' });
+    expect(bookStatus(book('hyp_h1'), undefined, fam({ steps: steps('todo'), backtest: null })).label).toBe('후보 · 섀도우');
+  });
+});
+
+describe('shortlist / ver2Totals / engineVerdict', () => {
+  it('ranks open positions first, then trade count, then the size of the move, and caps at five', () => {
+    const books = [book('a', { nTrades: 50 }), book('b', { openN: 2, nTrades: 1 }), book('c', { nTrades: 50, equity: 58_000 }), book('d'), book('e', { openN: 1 }), book('f', { nTrades: 5 }), book('g')];
+    const { shown, rest } = shortlist(books);
+    expect(shown.map((b) => b.id)).toEqual(['b', 'e', 'c', 'a', 'f']);
+    expect(shown.length).toBe(SHORTLIST);
+    expect(rest).toBe(2);
+  });
+  it('sums realized and unrealized separately over ver2 books only, and says null when none reports', () => {
+    expect(ver2Totals([book('a', { realized: 100, unrealized: -30 }), book('b', { realized: -20, unrealized: null })])).toEqual({ realized: 80, unrealized: -30, counted: 2 });
+    expect(ver2Totals([book('a', { realized: null, unrealized: null })])).toEqual({ realized: null, unrealized: null, counted: 0 });
+  });
+  it('the verdict is the engine\'s own live flag: false → PAPER ONLY · LIVE OFF, true → red, unknown → 모드 미보고, down → 응답 없음', () => {
+    const paper = buildPaper(PAPER_STATE, null, PAPER_TRADES, parseEquity(PAPER_EQUITY), PAPER_EVENTS);
+    expect(engineVerdict({ ...paper, live: false })).toEqual({ text: 'PAPER ONLY · LIVE OFF', tone: 'ok' });
+    expect(engineVerdict({ ...paper, live: true }).tone).toBe('bad');
+    expect(engineVerdict({ ...paper, live: null })).toEqual({ text: 'PAPER · 모드 미보고', tone: 'warn' });
+    expect(engineVerdict({ ...paper, ok: false, error: '연결 실패' }).tone).toBe('bad');
+  });
+});
+
+describe('TradingSummary', () => {
+  it('renders one status row and a shortlist of at most five with honest labels, keeps failure and thin-sample counts visible, links the 연구소 tabs, never says 검증 완료', () => {
+    const books = [book('hyp_h1', { openN: 3, nTrades: 2 }), book('kpb_15m', { nTrades: 25, openN: 6, realized: 341.5, unrealized: -726.43 }), book('zoo3_a', { nTrades: 40 }), book('zoo3_b'), book('zoo3_c'), book('zoo3_d'), book('fcv_1h', { nTrades: 11, equity: 59_970 })];
+    const t = merged(books, [fam({})]);
+    t.ver2.ledger.stats = [stat('zoo3_a', '15/100')];
+    const { container } = render(<TradingSummary t={t} lab={null} />);
+    expect(screen.getAllByTestId('tr-research-status').length).toBe(1);
+    expect(screen.getByTestId('tr-rs-verdict').textContent).toBe('PAPER ONLY · LIVE OFF');
+    expect(screen.getByTestId('tr-rs-realized').textContent).toBe('+$341.50');
+    expect(screen.getByTestId('tr-rs-unrealized').textContent).toBe('−$726.43');
+    const rows = [...container.querySelectorAll('.tr-sl-row')];
+    expect(rows.length).toBe(5);
+    expect(rows.map((r) => r.getAttribute('data-testid'))).toEqual(['tr-sl-kpb_15m', 'tr-sl-hyp_h1', 'tr-sl-zoo3_a', 'tr-sl-fcv_1h', 'tr-sl-zoo3_b']);
+    expect(rows.map((r) => r.getAttribute('data-status'))).toEqual(['sample', 'failed', 'more', 'sample', 'sample']);
+    expect(rows[1]!.textContent).toContain('검증 실패 (백테스트 기준 미달 0/12)');
+    expect(rows[2]!.textContent).toContain('추가검증 (원장 인증 15/100)');
+    expect(screen.getByTestId('tr-shortlist').textContent).toContain('검증 실패 1 · 표본부족 5');
+    expect(screen.getByTestId('tr-shortlist').textContent).toContain('나머지 2개 북');
+    expect([...container.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['#lab=ledger', '#lab=live', '#lab=verify', '#hub-lab']);
+    expect(container.textContent).not.toContain('검증 완료');
+    expect(container.textContent).not.toMatch(/인증 완료|검증됨/);
+    expect(container.querySelectorAll('button, input, select, form, details').length).toBe(0);
+    expect(container.querySelectorAll('svg, canvas').length).toBe(0); // no sparkline on the 요약
+  });
+  it('a down engine says so in the row and shows no strategy list but keeps the ledger reading', () => {
+    const t = merged([]);
+    t.ver2.paper = { ...t.ver2.paper, ok: false, error: '연결 실패', books: [] };
+    render(<TradingSummary t={t} lab={{ response: null, clientError: '시간 초과', clientFailures: 1 }} />);
+    expect(screen.getByTestId('tr-rs-verdict').textContent).toBe('페이퍼 엔진 응답 없음');
+    expect(screen.getByTestId('tr-shortlist').textContent).toContain('전략 목록 없음');
+    expect(screen.getByTestId('tr-rs-lab').textContent).toContain('시간 초과');
+    expect(screen.getByTestId('tr-rs-ledger').textContent).toContain('검증');
+  });
+});

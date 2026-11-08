@@ -215,3 +215,42 @@ a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: va
   .tr-part-h .lab-clock, .tr-part-h .tr-right { margin-left: 0; flex-basis: 100%; text-align: left; }
   .tr-lab-view .lab-embed > .hub-iframe { min-height: 70vh; border-radius: 0; }
 }
+
+/* 요약 research block (TradingSummary.tsx): one status row, a short strategy list, links to the 연구소 tabs; the
+   boards it replaced sit once in the 전체 보기 fold (.tr-detail), closed by default. */
+.tr-rs { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.tr-rs-badge { align-self: flex-start; font-weight: 700; }
+.tr-rs-badge.ok { color: var(--hub-ok); background: var(--hub-ok-soft); }
+.tr-rs-badge.warn { color: var(--hub-warn); background: var(--hub-warn-soft); }
+.tr-rs-badge.bad { color: var(--hub-bad); background: var(--hub-bad-soft); }
+.tr-rs-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 6px 14px; margin: 0; }
+@media (max-width: 720px) { .tr-rs-rows { grid-template-columns: 1fr 1fr; gap: 6px; } .tr-rs-rows > div { padding: 6px 8px; } .tr-rs-rows dt { white-space: normal; } }
+.tr-rs-rows > div { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border: 1px solid var(--glass-line); border-radius: 10px; background: var(--glass); min-width: 0; }
+.tr-rs-rows dt { font-size: var(--fs-2xs); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr-rs-rows dd { margin: 0; font-family: var(--hub-font); font-size: var(--fs-sm); font-weight: 500; color: var(--fg-strong); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tr-rs-rows dd.ok, .tr-rs-rows dd .ok { color: var(--hub-ok); }
+.tr-rs-rows dd.bad, .tr-rs-rows dd .bad { color: var(--hub-bad); }
+.tr-rs-rows dd.warn, .tr-rs-rows dd .warn { color: var(--hub-warn); }
+.tr-sl { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.tr-sl-h { margin: 0; font-size: var(--fs-xs); color: var(--muted); }
+.tr-sl-h b { color: var(--fg-strong); font-family: var(--hub-font); }
+.tr-sl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--glass-line); border-radius: 12px; background: var(--glass); overflow: hidden; }
+.tr-sl-row { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.4fr) repeat(3, minmax(0, .7fr)); gap: 4px 12px; align-items: center; padding: 8px 12px; font-size: var(--fs-xs); border-top: 1px solid var(--glass-line); min-width: 0; }
+.tr-sl-row:first-child { border-top: 0; }
+.tr-sl-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-sl-name b { color: var(--fg-strong); font-family: var(--hub-font); font-weight: 600; }
+.tr-sl-st { font-weight: 600; font-size: var(--fs-2xs); color: var(--muted); }
+.tr-sl-st.ok { color: var(--hub-ok); } .tr-sl-st.warn { color: var(--hub-warn); } .tr-sl-st.bad { color: var(--hub-bad); }
+.tr-sl-fig { font-family: var(--hub-font); font-variant-numeric: tabular-nums; color: var(--fg-strong); white-space: nowrap; }
+.tr-sl-fig .k { font-family: var(--font); color: var(--faint); font-size: var(--fs-2xs); margin-right: 4px; }
+.tr-sl-fig.ok { color: var(--hub-ok); } .tr-sl-fig.bad { color: var(--hub-bad); }
+.tr-sl-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; font-size: var(--fs-xs); }
+.tr-detail > summary { cursor: pointer; list-style: none; }
+.tr-detail > summary::-webkit-details-marker { display: none; }
+.tr-detail > summary .sec-title::before { content: "▸ "; color: var(--muted); }
+.tr-detail[open] > summary .sec-title::before { content: "▾ "; }
+.tr-detail-b { display: flex; flex-direction: column; gap: 14px; padding: 4px 2px 20px; min-width: 0; }
+@media (max-width: 720px) {
+  .tr-sl-row { grid-template-columns: 1fr 1fr; }
+  .tr-sl-row .tr-sl-name, .tr-sl-row .tr-sl-st { grid-column: 1 / -1; white-space: normal; }
+}

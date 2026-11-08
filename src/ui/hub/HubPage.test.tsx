@@ -179,9 +179,11 @@ it('mounts the source strip and both panels even when trading data is missing, t
   expect(screen.getByTestId('sr-panel')).toBeTruthy();
   expect(container.querySelector('[data-testid="tr-paper"]')).toBeNull();
   const order = [...container.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid'));
-  expect(order.indexOf('tr-src')).toBeLessThan(order.indexOf('sr-panel'));
-  // the evidence block follows the SR panel: it is the foot of the room, not its lead
-  expect(order.indexOf('sr-panel')).toBeLessThan(order.indexOf('lab-panel'));
+  // the source cards moved into the 전체 보기 fold after the SR panel; the evidence block is still the foot of the room
+  expect(order.indexOf('sr-panel')).toBeLessThan(order.indexOf('tr-detail'));
+  expect(order.indexOf('tr-detail')).toBeLessThan(order.indexOf('tr-src'));
+  expect(order.indexOf('tr-src')).toBeLessThan(order.indexOf('lab-panel'));
+  expect(screen.getByTestId('tr-detail').contains(screen.getByTestId('tr-src'))).toBe(true);
 });
 
 it('trading sections are static (no fold, no frame): a 원본 is a new-tab link; other modes keep their folds', () => {
@@ -189,8 +191,10 @@ it('trading sections are static (no fold, no frame): a 원본 is a new-tab link;
   const withRaw = { ...t, page: { ...t.page!, sections: [...t.page!.sections, { kind: 'raw' as const, title: '원본', href: '/hub/p/trading/', embed: true }] } };
   page('trading', { mode: withRaw });
   expect(document.querySelector('iframe')).toBeNull();
-  expect([...document.querySelectorAll('details')].map((d) => d.getAttribute('data-testid'))).toEqual(['hub-sources']); // the one fold on the page, closed
+  // two folds on the page, both closed: the source list and the 요약's 전체 보기 (the boards moved out of the 요약 live there once)
+  expect([...document.querySelectorAll('details')].map((d) => d.getAttribute('data-testid'))).toEqual(['hub-sources', 'tr-detail']);
   expect(screen.getByTestId<HTMLDetailsElement>('hub-sources').open).toBe(false);
+  expect(screen.getByTestId<HTMLDetailsElement>('tr-detail').open).toBe(false);
   const raw = screen.getByTestId('hub-sec-raw');
   expect(raw.tagName).toBe('SECTION');
   expect(raw.querySelector('a')!.getAttribute('target')).toBe('_blank');

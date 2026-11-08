@@ -45,8 +45,8 @@ const room = (p: { labApi?: LabApi; srApi?: SrApi; mode?: typeof trading; loadin
   render(<HubPage modeKey="trading" mode={p.mode ?? trading} now={T} error={null} loading={p.loading ?? false} onRefresh={() => {}} generatedAt={STATUS.generated_at} labApi={p.labApi ?? labApi()} srApi={p.srApi ?? srApi()} binanceApi={binanceApi()} />);
 const go = (hash: string) => act(() => { window.location.hash = hash; window.dispatchEvent(new HashChangeEvent('hashchange')); });
 const CONTROLS = 'select, input, textarea, form, details, summary, iframe, [contenteditable], [role="button"], [role="switch"], [role="slider"], [role="tab"], video[controls], audio';
-/** The controls on the page, not counting the 소스 상태 and 내 바이낸스 최근 체결 disclosures: they only unfold a read-only list. */
-const controlsIn = (root: Element, sel: string): Element[] => [...root.querySelectorAll(sel)].filter((e) => !e.closest('[data-testid="hub-sources"], [data-testid="bn-fills"]'));
+/** The controls on the page, not counting the 소스 상태, 내 바이낸스 최근 체결 and 요약 전체 보기 disclosures: they only unfold a read-only block. */
+const controlsIn = (root: Element, sel: string): Element[] => [...root.querySelectorAll(sel)].filter((e) => !e.closest('[data-testid="hub-sources"], [data-testid="bn-fills"]') && !(e.matches('details, summary') && e.closest('[data-testid="tr-detail"]')));
 
 beforeEach(() => { window.location.hash = ''; localStorage.clear(); });
 afterEach(cleanup);
@@ -66,7 +66,7 @@ describe('unified Trading room', () => {
     expect(links.length).toBeGreaterThan(5);
     for (const a of links) {
       const href = a.getAttribute('href')!;
-      if (href.startsWith('#')) { expect(href).toMatch(/^#(hub-lab|hub-sr|hub-practice|sr-all|sr=[A-Z0-9]+|lab=[a-z]+)?$/); continue; }
+      if (href.startsWith('#')) { expect(href).toMatch(/^#(hub-lab|hub-sr|hub-practice|sr-all|sr=[A-Z0-9]+|sr-raw=[A-Z0-9]+|lab=[a-z]+)?$/); continue; }
       expect(href).toMatch(/^https?:\/\//);
       expect(a.getAttribute('target')).toBe('_blank');
       expect(a.getAttribute('rel')).toContain('noopener');
@@ -132,27 +132,48 @@ describe('unified Trading room', () => {
     expect(screen.getByTestId('sr-clock').textContent).toContain('KST');
   });
 
-  it('keeps the existing content in order and reports DCA honestly, with no kNN scenario probabilities anywhere', async () => {
-    const { container } = room();
+  it('요약 order: 내 바이낸스 → 좋은자리 후보 → 연구 상태 (one status row + shortlist) → 주의 → SR → 전체 보기 fold → 증빙 → 복기; the boards appear once, inside the fold', async () => {
+    const { container } = room({ mode: { ...trading, trading: { ...buildMerged(), scoreboard: [{ id: 'ver2', name: 'ver2 페이퍼', pnl: '+$1', pnlTone: 'pos', win: null, open: null, updated: null, note: null }] } } });
     await waitFor(() => expect(screen.getByTestId('sr-table')).toBeTruthy());
     await waitFor(() => expect(screen.getByTestId('lab-panel').textContent).toContain('2026-11-01 17:00:00 KST'));
     const order = [...container.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid'));
     const idx = (id: string) => { const i = order.indexOf(id); expect(i, id).toBeGreaterThanOrEqual(0); return i; };
-    expect(idx('hub-lead')).toBeLessThan(idx('tr-src'));
-    expect(idx('tr-src')).toBeLessThan(idx('hub-kpis'));
-    expect(idx('hub-kpis')).toBeLessThan(idx('sr-panel'));
-    expect(idx('sr-panel')).toBeLessThan(idx('hub-sec-bars'));
-    // the research evidence (ledger certification, chain check) sits at the foot, after the room's own sections
-    expect(idx('hub-sec-bars')).toBeLessThan(idx('lab-panel'));
+    const page = screen.getByTestId('hub-mode-trading');
+    const attention = page.querySelector('section[aria-label="주의"]')!;
+    expect(idx('bn-panel')).toBeLessThan(idx('tr-summary'));
+    expect(idx('tr-summary')).toBeLessThan(idx('sr-panel'));
+    expect(screen.getByTestId('tr-summary').compareDocumentPosition(attention) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(attention.compareDocumentPosition(screen.getByTestId('sr-panel')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(idx('sr-panel')).toBeLessThan(idx('tr-detail'));
+    expect(idx('tr-detail')).toBeLessThan(idx('lab-panel'));
     expect(idx('lab-panel')).toBeLessThan(idx('hub-practice'));
+    // the status row and the shortlist are one block each, and they come before the fold
+    expect(idx('tr-research-status')).toBeLessThan(idx('tr-shortlist'));
+    expect(idx('tr-shortlist')).toBeLessThan(idx('tr-detail'));
+    // each of the boards the 요약 used to repeat appears exactly once, and only inside the closed 전체 보기 fold
+    const detail = screen.getByTestId<HTMLDetailsElement>('tr-detail');
+    expect(detail.open).toBe(false);
+    for (const id of ['hub-lead', 'hub-kpis', 'tr-scoreboard', 'tr-src', 'tr-room', 'tr-paper', 'hub-sec-bars']) {
+      const els = container.querySelectorAll(`[data-testid="${id}"]`);
+      expect(els.length, id).toBe(1);
+      expect(detail.contains(els[0]!), id).toBe(true);
+    }
     expect(screen.getByTestId('hub-sec-bars').tagName).toBe('SECTION');
+    // the status row says PAPER ONLY · LIVE OFF from the engine's own flag, keeps realized and unrealized apart, and links the 연구소 tabs
+    const rs = screen.getByTestId('tr-research-status');
+    expect(screen.getByTestId('tr-rs-verdict').textContent).toBe('PAPER ONLY · LIVE OFF');
+    expect(rs.textContent).toContain('실현 (ver2 북');
+    expect(rs.textContent).toContain('평가 (미실현 · 따로)');
+    expect(rs.textContent).toContain('합산 안 함');
+    const links = [...screen.getByTestId('tr-shortlist').querySelectorAll('a')].map((a) => a.getAttribute('href'));
+    expect(links).toEqual(expect.arrayContaining(['#lab=ledger', '#lab=live', '#lab=verify', '#hub-lab']));
+    expect(screen.getByTestId('tr-shortlist').querySelectorAll('.tr-sl-row').length).toBeLessThanOrEqual(5);
+    expect(screen.getByTestId('tr-summary').textContent).not.toContain('검증 완료');
     expect(screen.getByTestId('sr-dca').textContent).toContain('미보고');
     expect(screen.getByTestId('sr-dca').textContent).toContain('stage paper');
     expect(screen.getByTestId('hub-practice').textContent).toContain('복기 연습 기록');
     expect(container.querySelector('a[href="#replay"]')).toBeNull();
     expect(container.textContent).not.toMatch(/knn|k-nn|scenario|probab|시나리오|확률/i);
-    // the existing Room / ver2 content is all still there, static
-    expect(screen.getByTestId('hub-sec-bars')).toBeTruthy();
     expect(controlsIn(container, 'details, summary').length).toBe(0);
   });
 

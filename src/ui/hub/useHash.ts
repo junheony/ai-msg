@@ -17,8 +17,8 @@ export function useHash(): string {
   return hash;
 }
 
-/** `#sr=BTCUSDT` → BTCUSDT (upper-cased, validated by the caller); any other hash → null. */
+/** `#sr=BTCUSDT` or `#sr-raw=BTCUSDT` → BTCUSDT (upper-cased, validated by the caller); any other hash → null. */
 export function hashSymbol(hash: string): string | null {
-  const m = /^#sr=([A-Za-z0-9]{3,20})$/.exec(hash);
+  const m = /^#sr(?:-raw)?=([A-Za-z0-9]{3,20})$/.exec(hash);
   return m ? m[1]!.toUpperCase() : null;
 }

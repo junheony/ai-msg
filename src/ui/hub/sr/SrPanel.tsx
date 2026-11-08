@@ -2,7 +2,11 @@
  * Trading room · 지지·저항 · 분할매수(DCA): the 트레이딩룸 bot's SR snapshot (`/api/hub/sr`, read from :8830 `/api/sr`)
  * as a static chart with the zones over recent 1h candles and a table sorted by distance from the last close, plus the
  * room's own paper flags from :8830 `/api/status` (same hub route, second feed). Every interaction here is a link: the
- * symbol is chosen by `#sr=SYMBOL`, the full list by `#sr-all`. No control of any kind — the panel reads, it never orders.
+ * symbol is chosen by `#sr=SYMBOL`, the full list by `#sr-all`, the raw zone list by `#sr-raw=SYMBOL`. No control of any
+ * kind — the panel reads, it never orders. By default only the nearest material zones show (≤2 per side, overlapping
+ * same-side zones merged, srLevels.ts) with one 방어/이탈 and one 회복/돌파 line; a snapshot older than 24 h is called
+ * 오래된 SR, its zones leave the chart and no level is read from it. The snapshot's own time stands next to the candle
+ * time, so a fresh candle never implies a fresh snapshot.
  * DCA is reported only as the bot reports it: today that is "미보고", with the paper flags that are reported listed.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -15,6 +19,7 @@ import { fmtKstFull, relTime } from '../time';
 import { hashSymbol, useHash } from '../useHash';
 import { liveSrApi, type SrApi } from './api';
 import { SrChart } from './SrChart';
+import { hashSrRaw, mergeSameSide, nearestMaterial, srAgeHours, srBands, srStale, srStaleLabel } from './srLevels';
 import { EMPTY_SR_FEED, useSrFeed, type SrFeed } from './useSrFeed';
 import './sr.css';
 
@@ -173,6 +178,23 @@ export function SrPanel({ api = liveSrApi, now = Date.now(), feed }: SrPanelProp
   const meta = all ?? cur;
   const room = meta?.room ?? null;
   const badge = paperBadge(meta);
+  // The default view: overlapping same-side zones merged, the nearest two per side on the proper side of the close,
+  // in the file's order so the chart bands keep their place. `#sr-raw=SYMBOL` shows every zone as the file has it.
+  const raw = hashSrRaw(hash);
+  const snapshotAt = meta?.snapshotAt ?? room?.srSnapshot?.mtime ?? null;
+  const ageH = srAgeHours(meta?.ageHours, snapshotAt, now);
+  const stale = srStale(ageH);
+  const merged = useMemo(() => mergeSameSide(cur?.ranges ?? NO_RANGES), [cur]);
+  const near = useMemo(() => nearestMaterial(merged, last?.c ?? null), [merged, last]);
+  const focus = useMemo(() => {
+    const ids = new Set([...near.support, ...near.resistance].map((r) => r.id));
+    const order = new Map((cur?.ranges ?? NO_RANGES).map((r, i) => [r.id, i] as const));
+    return merged.filter((r) => ids.has(r.id)).sort((a, b) => (order.get(a.id.split('+')[0]!) ?? 0) - (order.get(b.id.split('+')[0]!) ?? 0));
+  }, [merged, near, cur]);
+  const chartRanges = useMemo(() => (raw ? cur?.ranges ?? NO_RANGES : stale ? NO_RANGES : focus), [raw, stale, cur, focus]);
+  const tableRows = useMemo(() => (raw ? rows : sortRows(focus, last?.c ?? null)), [raw, rows, focus, last]);
+  const bands = srBands(near);
+  const showTable = tableRows.length > 0 && (raw || !stale);
   const { shown, hidden } = visibleSymbols(symbols, symbol, showAll);
   const unknownWanted = wanted && all && !symbols.includes(wanted) && SR_SYMBOL_RE.test(wanted);
 
@@ -181,6 +203,7 @@ export function SrPanel({ api = liveSrApi, now = Date.now(), feed }: SrPanelProp
       <div className="sh sr-head">
         <span className="sec-title"><span className="tr-src-name">SR / DCA</span> 지지·저항 · 분할매수(DCA)</span>
         <span className={`hs-badge sr-paper ${badge.tone}`} title={badge.title} data-testid="sr-paper">{badge.text}</span>
+        {stale && ageH !== null && <span className="hs-badge sr-stale" data-testid="sr-stale" title={`스냅샷 ${fmtKstFull(snapshotAt)} · 24시간 넘어 차트·방어/돌파 계산에서 뺌`}>{srStaleLabel(ageH)}</span>}
         <span className="n sr-src">출처 트레이딩룸 · 지지·저항 스냅샷과 룸 상태 · 읽기 전용</span>
         <span className="tr-right sr-clock" data-testid="sr-clock">
           <span>스냅샷 <b>{fmtKstFull(meta?.snapshotAt ?? room?.srSnapshot?.mtime ?? null)}</b>{meta?.ageHours !== null && meta?.ageHours !== undefined ? <span className="tr-dim"> · {ageText(meta.ageHours)}</span> : null}</span>
@@ -190,6 +213,12 @@ export function SrPanel({ api = liveSrApi, now = Date.now(), feed }: SrPanelProp
       <div className="b">
         {allError && !all && <div className="tr-down" role="status"><b>SR 스냅샷 응답 없음</b>{saidError(allError) !== '응답 없음' && <span className="tr-dim"> · {saidError(allError)}</span>}<p>트레이딩룸 봇이 지지·저항 스냅샷을 내주면 여기에 구간이 나타납니다.</p></div>}
         {allError && all && <div className="tr-band warn" role="status" data-testid="sr-client-stale"><b>SR 스냅샷 갱신 실패 · 이전 값 표시 중</b><span className="tr-dim"> · {saidError(allError)} · 마지막 정상 {fmtKstFull(all.feeds.sr.fetchedAt ?? all.generatedAt)} · 60초 뒤 다시 읽습니다</span></div>}
+        {stale && ageH !== null && meta && (
+          <div className="tr-band bad sr-stale-band" role="status" data-testid="sr-stale-band">
+            <b>{srStaleLabel(ageH)}</b>
+            <span> · 스냅샷 생성 {fmtKstFull(snapshotAt)} · 새 레벨 없음 — 24시간 넘은 구간은 차트와 방어/돌파 계산에서 뺐습니다 · 캔들은 최신, 스냅샷은 아님</span>
+          </div>
+        )}
         {all && <FeedLine meta={all.feeds.sr} what="SR 스냅샷" />}
         {all && <FeedLine meta={all.feeds.status} what="룸 상태" />}
         {!all && !allError && <p className="sec-empty" role="status">SR 스냅샷 불러오는 중…</p>}
@@ -209,9 +238,10 @@ export function SrPanel({ api = liveSrApi, now = Date.now(), feed }: SrPanelProp
               <div className="sr-cap">
                 <b className="sr-sym">{symbol}</b>
                 <span>선물 1h · {last ? <>마지막 <b className="sr-num">{price(last.c, p)}</b> · {relTime(new Date(last.t).toISOString(), now)}</> : candleError ? <span className="tr-dim">캔들 없음 · {candleError}</span> : candles ? <span className="tr-dim">캔들 없음</span> : '캔들 불러오는 중…'}</span>
-                <span className="sr-cnt"><i className="sr-sw support" />지지 {support}<i className="sr-sw resistance" />저항 {resistance}</span>
+                <span className="sr-cnt"><i className="sr-sw support" />지지 {support}<i className="sr-sw resistance" />저항 {resistance}{!raw && rows.length > 0 && <span className="tr-dim"> · 표시 {stale ? 0 : focus.length}</span>}</span>
+                <span className={`sr-cap-snap${stale ? ' bad' : ''}`} data-testid="sr-cap-snap">SR 스냅샷 <b>{fmtKstFull(snapshotAt)}</b>{ageH !== null ? <span className="tr-dim"> · {ageText(ageH)}</span> : null}{stale ? ' · 계산 제외' : ''}</span>
               </div>
-              {candles && candles.length > 0 && <SrChart candles={candles} ranges={cur?.ranges ?? NO_RANGES} candleColors={candleColors} />}
+              {candles && candles.length > 0 && <SrChart candles={candles} ranges={chartRanges} candleColors={candleColors} />}
               {candles && candles.length === 0 && <div className="sr-chart-wait" role="status">이 심볼의 선물 캔들이 없어요 · 표만 보여요</div>}
               {!candles && candleError && <div className="sr-chart-wait" role="status">캔들을 받지 못했어요 · 표는 등급순</div>}
               <p className="sr-static tr-rule">정지 화면 · 확대·이동 없음 · 가격 축 자동</p>
@@ -220,12 +250,26 @@ export function SrPanel({ api = liveSrApi, now = Date.now(), feed }: SrPanelProp
               {curError && !cur && <div className="tr-down" role="status"><b>{symbol} 구간 응답 없음</b><span className="tr-dim"> · {curError}</span></div>}
               {curError && cur && <div className="tr-band warn" role="status" data-testid="sr-zones-stale"><b>{symbol} 구간 갱신 실패 · 이전 값 표시 중</b><span className="tr-dim"> · {curError}</span></div>}
               {cur && rows.length === 0 && !busy && <p className="sec-empty">{symbol}: 스냅샷에 구간이 없어요.</p>}
-              {rows.length > 0 && (
+              {!stale && rows.length > 0 && (bands.defend || bands.recover) && (
+                <dl className="sr-lv" data-testid="sr-levels" aria-label="방어·이탈 / 회복·돌파">
+                  <div className="support"><dt>방어 / 이탈</dt><dd>{bands.defend ? <><b>{price(bands.defend.hold, p)}</b> <span className="tr-dim">방어</span> · <b>{price(bands.defend.beyond, p)}</b> <span className="tr-dim">이탈</span> <span className="tr-dim">· 등급 {bands.defend.tier}</span></> : <span className="tr-dim">가격 아래 지지 없음</span>}</dd></div>
+                  <div className="resistance"><dt>회복 / 돌파</dt><dd>{bands.recover ? <><b>{price(bands.recover.hold, p)}</b> <span className="tr-dim">회복</span> · <b>{price(bands.recover.beyond, p)}</b> <span className="tr-dim">돌파</span> <span className="tr-dim">· 등급 {bands.recover.tier}</span></> : <span className="tr-dim">가격 위 저항 없음</span>}</dd></div>
+                </dl>
+              )}
+              {stale && !raw && rows.length > 0 && <p className="sec-empty sr-no-fresh" data-testid="sr-no-fresh">신선한 레벨 없음 · 스냅샷 {ageH !== null ? ageText(ageH) : '시각 미상'} · 오래된 구간 {rows.length}개는 원본 보기로만</p>}
+              {rows.length > 0 && symbol && (
+                <p className="sr-view" data-testid="sr-view">
+                  {raw
+                    ? <><span className="tr-dim">원본 구간 전체 {rows.length}개{merged.length !== rows.length ? ` · 겹침 합치면 ${merged.length}` : ''}{stale ? ' · 오래된 스냅샷' : ''}</span><a href={`#sr=${symbol}`} className="sr-sym-link more">핵심만 보기</a></>
+                    : <><span className="tr-dim">{stale ? '기본 보기: 오래된 구간 숨김' : `핵심 ${focus.length}개 · 변 당 최대 2개 · 겹침 합침${near.broken ? ` · 가격 반대편 ${near.broken} 제외` : ''}`}</span><a href={`#sr-raw=${symbol}`} className="sr-sym-link more">원본 구간 전체 {rows.length}개 보기</a></>}
+                </p>
+              )}
+              {showTable && (
                 <div className="twrap sr-twrap">
-                  <table className="t sr-t" data-testid="sr-table">
+                  <table className="t sr-t" data-testid="sr-table" data-view={raw ? 'raw' : 'focus'}>
                     <thead><tr><th>방향</th><th className="n">구간</th><th className="n">거리</th><th>등급</th><th>TF</th></tr></thead>
                     <tbody>
-                      {rows.map(({ r, dist, hits }) => (
+                      {tableRows.map(({ r, dist, hits }) => (
                         <tr key={r.id} className={r.side} title={r.notes.join(' · ') || undefined} data-dist={dist === null ? '' : dist.toFixed(4)}>
                           <td className={`sr-sd ${r.side}`}><i className={`sr-sw ${r.side}`} />{SIDE_KO[r.side]}</td>
                           <td className="n">{price(r.low, p)}<span className="tr-dim"> – </span>{price(r.high, p)}</td>

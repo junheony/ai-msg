@@ -19,7 +19,8 @@ import { paperBadge, SrPanel } from './sr/SrPanel';
 import { useSrFeed, type SrFeed } from './sr/useSrFeed';
 import { liveLabApi, type LabApi } from './lab/api';
 import { LabPanel } from './lab/LabPanel';
-import { TradingLab } from './TradingLab';
+import { GateBoard, BookBoard, ZoneBoard } from './TradingLab';
+import { LAB_STATE_KO, TradingSummary } from './TradingSummary';
 import { useLabFeed, type LabFeed } from './lab/useLabFeed';
 import { liveBinanceApi, useBinanceFeed, type BinanceApi } from './binance/api';
 import { BinancePanel } from './binance/BinancePanel';
@@ -269,7 +270,6 @@ export function SectionView({ s, name, static: isStatic = false }: { s: HubSecti
 
 /* ───────── Trading room: the two paper sources, up front ───────── */
 
-const LAB_STATE_KO: Record<LabState, string> = { ok: '정상', partial: '일부 오류', loading: '엔진 준비 중', stale: '이전 값', error: '오류', offline: '오프라인', 'verify-failed': '원장 검증 실패' };
 const toneOfLab = (st: LabState | undefined, clientError: string | null): '' | 'warn' | 'bad' => (!st || clientError ? 'bad' : st === 'ok' ? '' : st === 'error' || st === 'offline' || st === 'verify-failed' ? 'bad' : 'warn');
 
 /** A feed's own error after "응답 없음 · " only when it is a Korean phrase (시간 초과); an English one stays in the tooltip. */
@@ -387,15 +387,53 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
   const sectionKeys = sections.map((s) => { const n = seen.get(s.title) ?? 0; seen.set(s.title, n + 1); return n ? `${s.title}#${n}` : s.title; });
   // 게임 mode with the studio collector on: the lobby leads and the old ops view folds under 상세 기록.
   const studio = mode?.id === 'game' ? mode.studio : undefined;
-  const ops = (
+  // The Trading 요약 reads top to bottom: 내 바이낸스 → 좋은자리 후보 → one research status row + a short strategy list →
+  // 주의 → SR. The full boards (lead line, gate ladders, every book, bot table, source cards, KPI tiles, room/engine
+  // detail, drill-down sections) are kept once, inside the 전체 보기 fold — never repeated above it.
+  const tradingDetail = trading && (
+    <details className="sec tr-detail" data-testid="tr-detail">
+      <summary className="sh"><span className="sec-title">전체 보기</span><span className="n tr-note">요약 위에서 뺀 상세 · 가설 게이트 · 페이퍼 북 전체 · 봇별 성적 · 출처 카드 · 지표 · 트레이딩룸/페이퍼 엔진 · 접힌 상태가 기본</span><span className="cnt">{String((mode?.trading?.ver2.paper.books.length ?? 0) + (mode?.trading?.scoreboard?.length ?? 0) + sections.length)}</span></summary>
+      <div className="b tr-detail-b">
+        {mode && <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} />}
+        {mode?.id === 'trading' && mode.trading?.lab && <GateBoard gate={mode.trading.lab.gate} now={now} />}
+        {mode?.id === 'trading' && mode.trading && <BookBoard t={mode.trading} />}
+        {mode?.trading?.scoreboard && <TradingScoreboard rows={mode.trading.scoreboard} tag={mode.tag} />}
+        <SourceStrip lab={lab} sr={sr} />
+        {kpis.length > 0 && <div className="kpis" data-testid="hub-kpis">{kpis.map((k, i) => <Kpi key={i} k={k} />)}</div>}
+        {mode?.id === 'trading' && mode.trading && <TradingHome t={mode.trading} now={now} />}
+        {mode && sections.map((s, i) => <SectionView key={sectionKeys[i]} s={s} name={mode.name} static />)}
+        {mode && !mode.page && Object.keys(mode.metrics).length > 0 && <SectionView s={{ kind: 'kv', title: '지표', open: true, rows: Object.entries(mode.metrics).map(([k, v]) => [k, metricText(v)]) }} name={mode.name} static />}
+        {mode && !mode.page && mode.links.filter((l) => !l.embed).map((l) => <SectionView key={l.href} s={{ kind: 'raw', title: l.label, href: l.href }} name={mode.name} static />)}
+      </div>
+    </details>
+  );
+  const ops = trading ? (
     <>
       {/* 내 바이낸스 leads the Trading room: the owner's own account first, right under the header, before the bots' answers */}
-      {trading && <BinancePanel feed={binance} now={now} coach={coach} />}
+      <BinancePanel feed={binance} now={now} coach={coach} />
+      {mode?.id === 'trading' && mode.trading?.lab && <ZoneBoard zones={mode.trading.lab.zones} now={now} />}
+      {mode?.id === 'trading' && mode.trading && <TradingSummary t={mode.trading} lab={lab} />}
+      {mode && (
+        <section className="sec open-static" aria-label="주의">
+          <div className="sh"><span className="sec-title">주의</span><span className="cnt">{mode.alerts.length}</span></div>
+          <Attention alerts={mode.alerts} now={now} />
+        </section>
+      )}
+      <SrPanel api={srApi} now={now} feed={sr} />
+      {tradingDetail}
+      {/* 원장 · 연구 증빙: the paper engine's ledger and the 연구소 summary's evidence read as one section — one heading, each part named by its source */}
+      <section id="hub-lab" className="sec open-static tr-sec tr-ledger-sec" aria-label="원장 · 연구 증빙" data-testid="hub-ledger">
+        <div className="sh"><span className="sec-title">원장 · 연구 증빙</span><span className="n tr-note">페이퍼 엔진 원장 · 인증 진행 · 원장 무결성 · 읽기 전용</span><span className="tr-right"><span className="lab-paper hs-badge" data-testid="lab-paper" title="실거래 꺼짐 · 읽기 전용 · 모의 거래 기록만">PAPER ONLY · LIVE OFF</span></span></div>
+        <div className="b tr-parts">
+          {mode?.trading && <LedgerPart l={mode.trading.ver2.ledger} />}
+          <LabPanel api={labApi} now={now} feed={lab} part />
+        </div>
+      </section>
+      <PracticeCard />
+    </>
+  ) : (
+    <>
       {mode && <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} />}
-      {/* 연구 → 트레이딩: gates, books, zones — the three answers the room opens with */}
-      {mode?.id === 'trading' && mode.trading && <TradingLab t={mode.trading} now={now} />}
-      {mode?.trading?.scoreboard && <TradingScoreboard rows={mode.trading.scoreboard} tag={mode.tag} />}
-      {trading && <SourceStrip lab={lab} sr={sr} />}
       {kpis.length > 0 && <div className="kpis" data-testid="hub-kpis">{kpis.map((k, i) => <Kpi key={i} k={k} />)}</div>}
       {mode && (
         <section className="sec open-static" aria-label="주의">
@@ -404,22 +442,9 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
         </section>
       )}
       {mode?.id === 'nexus' && mode.nexus && <NexusHome home={mode.nexus} now={now} />}
-      {trading && <SrPanel api={srApi} now={now} feed={sr} />}
-      {mode?.id === 'trading' && mode.trading && <TradingHome t={mode.trading} now={now} />}
-      {mode && sections.map((s, i) => <SectionView key={sectionKeys[i]} s={s} name={mode.name} static={trading} />)}
-      {mode && !mode.page && Object.keys(mode.metrics).length > 0 && <SectionView s={{ kind: 'kv', title: '지표', open: true, rows: Object.entries(mode.metrics).map(([k, v]) => [k, metricText(v)]) }} name={mode.name} static={trading} />}
-      {mode && !mode.page && mode.links.filter((l) => !l.embed).map((l) => <SectionView key={l.href} s={{ kind: 'raw', title: l.label, href: l.href }} name={mode.name} static={trading} />)}
-      {/* 원장 · 연구 증빙: the paper engine's ledger and the 연구소 summary's evidence read as one section — one heading, each part named by its source */}
-      {trading && (
-        <section id="hub-lab" className="sec open-static tr-sec tr-ledger-sec" aria-label="원장 · 연구 증빙" data-testid="hub-ledger">
-          <div className="sh"><span className="sec-title">원장 · 연구 증빙</span><span className="n tr-note">페이퍼 엔진 원장 · 인증 진행 · 원장 무결성 · 읽기 전용</span><span className="tr-right"><span className="lab-paper hs-badge" data-testid="lab-paper" title="실거래 꺼짐 · 읽기 전용 · 모의 거래 기록만">PAPER ONLY · LIVE OFF</span></span></div>
-          <div className="b tr-parts">
-            {mode?.trading && <LedgerPart l={mode.trading.ver2.ledger} />}
-            <LabPanel api={labApi} now={now} feed={lab} part />
-          </div>
-        </section>
-      )}
-      {trading && <PracticeCard />}
+      {mode && sections.map((s, i) => <SectionView key={sectionKeys[i]} s={s} name={mode.name} static={false} />)}
+      {mode && !mode.page && Object.keys(mode.metrics).length > 0 && <SectionView s={{ kind: 'kv', title: '지표', open: true, rows: Object.entries(mode.metrics).map(([k, v]) => [k, metricText(v)]) }} name={mode.name} static={false} />}
+      {mode && !mode.page && mode.links.filter((l) => !l.embed).map((l) => <SectionView key={l.href} s={{ kind: 'raw', title: l.label, href: l.href }} name={mode.name} static={false} />)}
     </>
   );
   return (

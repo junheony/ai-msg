@@ -1,0 +1,154 @@
+/**
+ * The Trading 요약's one research block, after 내 바이낸스 and 좋은자리 후보: a single compact status row for the paper
+ * engine (PAPER ONLY / LIVE OFF verdict, realized and unrealized kept apart, freshness, errors, ledger check) and a short
+ * list of the few books that matter now, each with a status word derived only from what the feeds already say. No
+ * backtest word is ever upgraded to 인증: PASS is written 「PASS (백테스트 · 실거래 인증 아님)」, and a book with fewer than
+ * 30 trades is 표본부족 whatever its return. The full boards (gate ladders, every book with its sparkline, bot table,
+ * KPI tiles, room/engine detail) live once in the 전체 보기 fold below, and the 연구소 tabs (장부 · 페이퍼 · 검증) are linked.
+ * Read-only; nothing here sums books from different engines.
+ */
+import type { LabGateFamily, TradingMerged, Ver2Book, Ver2LedgerStat } from '../../shared/hub-types';
+import type { LabState } from '../../shared/lab-types';
+import type { LabFeed } from './lab/useLabFeed';
+import { bookKind } from './TradingLab';
+import { saidError } from './plain';
+import { fmtKstFull } from './time';
+import { labHash } from './tradingViews';
+
+export const LAB_STATE_KO: Record<LabState, string> = { ok: '정상', partial: '일부 오류', loading: '엔진 준비 중', stale: '이전 값', error: '오류', offline: '오프라인', 'verify-failed': '원장 검증 실패' };
+
+/** Below this many closed trades a paper record is only 표본부족, the lab's own PASS floor (labDesk PASS_MIN_N). */
+export const MIN_SAMPLE = 30;
+/** Books listed on the 요약 before the rest fold away. */
+export const SHORTLIST = 5;
+
+const ok = (v: number | null | undefined): v is number => v !== null && v !== undefined && Number.isFinite(v);
+const fix = (v: number, d: number): string => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+const usdSigned = (v: number | null): string => (v === null ? '없음' : `${v > 0 ? '+' : v < 0 ? '−' : ''}$${fix(Math.abs(v), 2)}`);
+const pctSigned = (v: number | null): string => (v === null ? '없음' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${fix(Math.abs(v), 2)}%`);
+
+export type BookStatusKind = 'sample' | 'failed' | 'more' | 'pass-bt' | 'paper' | 'candidate';
+export interface BookStatus { kind: BookStatusKind; label: string; tone: '' | 'ok' | 'warn' | 'bad' }
+
+/**
+ * The one status word a book earns from the data at hand:
+ *  - a hypothesis book follows its gate: PASS only as 「PASS (백테스트 · 실거래 인증 아님)」, a blocked PASS step is 검증 실패,
+ *    an active shadow is 추가검증, otherwise 후보;
+ *  - any book with under 30 closed trades is 표본부족 (n), whatever its return;
+ *  - a legacy book with enough trades is 추가검증 while its ledger certification is short of its target, else
+ *    페이퍼 진행 — never 검증 완료, which no feed states.
+ */
+export function bookStatus(b: Ver2Book, stat: Ver2LedgerStat | undefined, gate: LabGateFamily | undefined): BookStatus {
+  const n = ok(b.nTrades) ? b.nTrades : 0;
+  if (gate) {
+    const pass = gate.steps.find((s) => s.id === 'pass');
+    if (gate.backtest && gate.backtest.pass > 0 && pass?.state === 'done') return { kind: 'pass-bt', label: 'PASS (백테스트 · 실거래 인증 아님)', tone: 'ok' };
+    if (pass?.state === 'blocked') return { kind: 'failed', label: `검증 실패 (백테스트 기준 미달 ${gate.backtest ? `${gate.backtest.pass}/${gate.backtest.variants}` : ''})`.replace(' )', ')'), tone: 'bad' };
+    if (gate.shadow?.ok) return { kind: 'more', label: '추가검증 (섀도우)', tone: 'warn' };
+    return { kind: 'candidate', label: '후보 · 섀도우', tone: '' };
+  }
+  if (n < MIN_SAMPLE) return { kind: 'sample', label: `표본부족 (n=${n})`, tone: 'warn' };
+  const prog = stat?.progress ? /^(\d+)\s*\/\s*(\d+)$/.exec(stat.progress) : null;
+  if (prog && Number(prog[1]) < Number(prog[2])) return { kind: 'more', label: `추가검증 (원장 인증 ${stat!.progress})`, tone: 'warn' };
+  return { kind: 'paper', label: '페이퍼 진행 (인증 아님)', tone: '' };
+}
+
+/** Books that matter now: open positions first, then the most traded, then the largest move; the first `SHORTLIST`. */
+export function shortlist(books: readonly Ver2Book[], n = SHORTLIST): { shown: Ver2Book[]; rest: number } {
+  const ret = (b: Ver2Book): number => (b.cashStart && ok(b.equity) ? Math.abs((b.equity - b.cashStart) / b.cashStart) : 0);
+  const sorted = [...books].sort((a, b) => b.openN - a.openN || (b.nTrades ?? 0) - (a.nTrades ?? 0) || ret(b) - ret(a) || a.id.localeCompare(b.id));
+  return { shown: sorted.slice(0, n), rest: Math.max(0, sorted.length - n) };
+}
+
+/** Realized and unrealized over the ver2 books only, each on its own; null when no book reports it. */
+export function ver2Totals(books: readonly Ver2Book[]): { realized: number | null; unrealized: number | null; counted: number } {
+  const r = books.filter((b) => ok(b.realized)), u = books.filter((b) => ok(b.unrealized));
+  return { realized: r.length ? r.reduce((s, b) => s + b.realized!, 0) : null, unrealized: u.length ? u.reduce((s, b) => s + b.unrealized!, 0) : null, counted: Math.max(r.length, u.length) };
+}
+
+/** The paper engine's one verdict word, from its own `live` flag — never assumed. */
+export function engineVerdict(p: TradingMerged['ver2']['paper']): { text: string; tone: 'ok' | 'warn' | 'bad' } {
+  if (!p.ok) return { text: '페이퍼 엔진 응답 없음', tone: 'bad' };
+  if (p.live === true) return { text: 'LIVE 플래그 감지 · 확인 필요', tone: 'bad' };
+  if (p.live === false) return { text: 'PAPER ONLY · LIVE OFF', tone: 'ok' };
+  return { text: 'PAPER · 모드 미보고', tone: 'warn' };
+}
+
+export function ResearchStatus({ t, lab }: { t: TradingMerged; lab: LabFeed | null }) {
+  const p = t.ver2.paper, l = t.ver2.ledger;
+  const v = engineVerdict(p);
+  const tot = ver2Totals(p.books);
+  const labState = lab ? (lab.clientError ?? (lab.response ? LAB_STATE_KO[lab.response.state] : '불러오는 중…')) : null;
+  const labTone = !lab ? '' : lab.clientError || (lab.response && (lab.response.state === 'error' || lab.response.state === 'offline' || lab.response.state === 'verify-failed')) ? 'bad' : lab.response?.state === 'ok' ? 'ok' : 'warn';
+  const verify = l.verify;
+  return (
+    <div className="tr-rs" data-testid="tr-research-status" role="group" aria-label="연구 상태">
+      <span className={`hs-badge tr-rs-badge ${v.tone}`} data-testid="tr-rs-verdict" title="페이퍼 엔진이 보고한 live 플래그에서 읽음">{v.text}</span>
+      <dl className="tr-rs-rows">
+        <div><dt>실현 (ver2 북 {tot.counted}개 합)</dt><dd className={tot.realized === null ? '' : tot.realized > 0 ? 'ok' : tot.realized < 0 ? 'bad' : ''} data-testid="tr-rs-realized">{usdSigned(tot.realized)}</dd></div>
+        <div><dt>평가 (미실현 · 따로)</dt><dd className={tot.unrealized === null ? '' : tot.unrealized > 0 ? 'ok' : tot.unrealized < 0 ? 'bad' : ''} data-testid="tr-rs-unrealized">{usdSigned(tot.unrealized)}</dd></div>
+        <div><dt>엔진 확인</dt><dd data-testid="tr-rs-fresh">{p.ok ? <>{p.lastPollKst ?? '시각 없음'}{ok(p.errors) && p.errors > 0 ? <span className="warn"> · 오류 {p.errors}</span> : ''}{p.lastError ? <span className="warn"> · {saidError(p.lastError)}</span> : ''}</> : <span className="bad">{saidError(p.error)}</span>}</dd></div>
+        <div><dt>원장</dt><dd className={!l.ok ? 'bad' : verify?.ok === false ? 'bad' : verify?.ok === true ? 'ok' : ''} data-testid="tr-rs-ledger">{l.ok ? <>{ok(l.records) ? `${l.records.toLocaleString('en-US')}건` : '건수 없음'} · 검증 {verify === null ? '없음' : verify.ok === true ? '통과' : verify.ok === false ? '실패' : '미정'}</> : saidError(l.error)}</dd></div>
+        {lab && <div><dt>연구 증빙</dt><dd className={labTone} data-testid="tr-rs-lab">{labState}{lab.response?.snapshot?.generated_at ? ` · ${fmtKstFull(lab.response.snapshot.generated_at)}` : ''}</dd></div>}
+      </dl>
+      <p className="tr-rule">ver2 페이퍼 북끼리만 합산 · 트레이딩룸 워크스트림·다른 봇은 합산 안 함 · 실현과 평가는 따로 · 읽기 전용</p>
+    </div>
+  );
+}
+
+export function Shortlist({ t }: { t: TradingMerged }) {
+  const p = t.ver2.paper;
+  const { shown, rest } = shortlist(p.books);
+  const stats = new Map(t.ver2.ledger.stats.map((s) => [s.book, s]));
+  const families = t.lab?.gate.families ?? [];
+  const ret = (b: Ver2Book): number | null => (b.cashStart && ok(b.equity) ? ((b.equity - b.cashStart) / b.cashStart) * 100 : null);
+  const fails = p.books.filter((b) => bookStatus(b, stats.get(b.id), families.find((f) => f.book === b.id)).kind === 'failed').length;
+  const thin = p.books.filter((b) => bookStatus(b, stats.get(b.id), families.find((f) => f.book === b.id)).kind === 'sample').length;
+  return (
+    <div className="tr-sl" data-testid="tr-shortlist">
+      <p className="tr-sl-h">
+        <b>전략 {Math.min(shown.length, p.books.length)}개{rest > 0 ? ` (전체 ${p.books.length})` : ''}</b>
+        <span className="tr-dim"> · 열린 포지션·체결 많은 순 · 검증 실패 {fails} · 표본부족 {thin}</span>
+      </p>
+      {!p.ok && <p className="tr-err">페이퍼 엔진 {saidError(p.error)} · 전략 목록 없음</p>}
+      {p.ok && shown.length === 0 && <p className="sec-empty">돌고 있는 페이퍼 북 없음</p>}
+      {shown.length > 0 && (
+        <ol className="tr-sl-list">
+          {shown.map((b) => {
+            const st = bookStatus(b, stats.get(b.id), families.find((f) => f.book === b.id));
+            const r = ret(b);
+            return (
+              <li key={b.id} className={`tr-sl-row ${bookKind(b.id)}`} data-testid={`tr-sl-${b.id}`} data-status={st.kind}>
+                <span className="tr-sl-name"><b>{b.label}</b><span className="tr-dim"> · {b.tf}{b.openN > 0 ? ` · 열린 ${b.openN}` : ''}</span></span>
+                <span className={`tr-sl-st ${st.tone}`}>{st.label}</span>
+                <span className="tr-sl-fig"><span className="k">체결</span> {ok(b.nTrades) ? b.nTrades : '없음'}</span>
+                <span className={`tr-sl-fig ${r === null ? '' : r > 0 ? 'ok' : r < 0 ? 'bad' : ''}`}><span className="k">수익률</span> {pctSigned(r)}</span>
+                <span className="tr-sl-fig"><span className="k">원장 인증</span> {stats.get(b.id)?.progress ?? '없음'}</span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      <p className="tr-sl-links">
+        <a className="hub-open" href={labHash('ledger')}>장부</a>
+        <a className="hub-open" href={labHash('live')}>페이퍼</a>
+        <a className="hub-open" href={labHash('verify')}>검증</a>
+        <a className="hub-open" href="#hub-lab">원장 · 연구 증빙 ↓</a>
+        {rest > 0 && <span className="tr-dim">나머지 {rest}개 북은 아래 전체 보기에</span>}
+      </p>
+    </div>
+  );
+}
+
+/** The 요약's research section: the status row and the shortlist, one heading. */
+export function TradingSummary({ t, lab }: { t: TradingMerged; lab: LabFeed | null }) {
+  return (
+    <section id="hub-research" className="sec open-static tr-sec tr-summary" aria-label="연구 상태" data-testid="tr-summary">
+      <div className="sh"><span className="sec-title">연구 상태</span><span className="n tr-note">페이퍼 엔진 · 원장 · 전략 상태 한 줄씩 · 상세는 전체 보기와 연구소 탭</span></div>
+      <div className="b">
+        <ResearchStatus t={t} lab={lab} />
+        <Shortlist t={t} />
+      </div>
+    </section>
+  );
+}

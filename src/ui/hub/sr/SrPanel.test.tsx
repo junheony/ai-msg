@@ -5,6 +5,7 @@ import type { SrRange } from '../../../shared/sr-types';
 import { SR_NOW, SR_ZONES, srCandles, srRoom, srSnap, srZone, SR_SYMBOLS } from '../../../test/srFixture';
 import type { SrApi } from './api';
 import { paperBadge, SrPanel, sortRows, visibleSymbols, SYMBOLS_SHOWN } from './SrPanel';
+import { hashSrRaw, mergeSameSide, nearestMaterial, srAgeHours, srBands, srStale, srStaleLabel } from './srLevels';
 
 // The chart is a canvas library; the panel test only needs to see what it was asked to draw.
 vi.mock('./SrChart', () => ({
@@ -91,7 +92,7 @@ describe('SrPanel', () => {
     expect(out.length).toBe(1);
     expect(out[0]!.getAttribute('rel')).toContain('noopener');
     expect(out[0]!.getAttribute('href')).toMatch(/^https:\/\/cursor\.com\/canvas\//);
-    for (const a of container.querySelectorAll('a[href]')) expect(a.getAttribute('href')).toMatch(/^(#sr=[A-Z0-9]+|#sr-all|https:\/\/cursor\.com\/)/);
+    for (const a of container.querySelectorAll('a[href]')) expect(a.getAttribute('href')).toMatch(/^(#sr=[A-Z0-9]+|#sr-raw=[A-Z0-9]+|#sr-all|https:\/\/cursor\.com\/)/);
     const clock = screen.getByTestId('sr-clock').textContent!;
     expect(clock).toContain('스냅샷 2026-10-31 15:30 KST');
     expect(clock).toContain('룸 상태 2026-10-31 17:58 KST');
@@ -212,9 +213,12 @@ describe('SrPanel', () => {
       expect(polls).toBe(2);
       expect((a.sr as ReturnType<typeof vi.fn>).mock.calls.filter(([s]) => s === 'BTCUSDT').length).toBe(2);
       expect(screen.getByTestId('sr-clock').textContent).toContain('스냅샷 2026-10-31 17:30 KST');
-      expect(rows().length).toBe(5);
+      // the default view keeps the nearest two per side: the new support joins, the far one leaves (the raw list has all 5)
+      expect(rows().length).toBe(4);
       expect(rows()[0]!.textContent).toContain('109,900.0 – 109,950.0');
       expect(screen.getByTestId('sr-chart').dataset.ranges).toContain('new-sup');
+      expect(screen.getByTestId('sr-chart').dataset.ranges).not.toContain('far-sup');
+      expect(screen.getByTestId('sr-view').textContent).toContain('원본 구간 전체 5개 보기');
       expect(a.klines).toHaveBeenCalledTimes(1);
       expect(screen.queryByTestId('sr-client-stale')).toBeNull();
       expect(screen.queryByTestId('sr-zones-stale')).toBeNull();
@@ -271,5 +275,103 @@ describe('SrPanel', () => {
     expect(container.textContent).not.toContain('Error');
     expect(screen.queryByTestId('sr-table')).toBeNull();
     expect(container.querySelectorAll('button, select, input').length).toBe(0);
+  });
+});
+
+describe('srLevels (default view helpers)', () => {
+  const z = (id: string, side: SrRange['side'], low: number, high: number, tier: number, inv: Partial<Pick<SrRange, 'invalidateBelow' | 'invalidateAbove'>> = {}) => ({ ...srZone(id, 'X', side, low, high, tier), ...inv });
+  it('merges overlapping or touching same-side zones into one (union span, stronger tier, hits per tf, notes kept) and never across sides', () => {
+    const m = mergeSameSide([z('a', 'support', 100, 110, 2), z('b', 'support', 105, 120, 4), z('c', 'support', 130, 140, 1), z('d', 'resistance', 108, 112, 3)]);
+    expect(m.map((r) => r.id)).toEqual(['a+b', 'c', 'd']);
+    expect(m[0]).toMatchObject({ low: 100, high: 120, mid: 110, tier: 4, side: 'support' });
+    expect(m[0]!.notes).toEqual(['tier=2', 'tier=4']);
+    expect(m[0]!.tfHits['1h']).toBe(1);
+    expect(mergeSameSide([])).toEqual([]);
+  });
+  it('picks at most two per side on the proper side of the close, nearest first; a support above the close is broken and left out', () => {
+    const all = [z('s1', 'support', 99, 100, 1), z('s2', 'support', 90, 92, 5), z('s3', 'support', 80, 82, 3), z('bad', 'support', 120, 122, 5), z('r1', 'resistance', 104, 106, 2), z('r2', 'resistance', 110, 112, 4), z('r3', 'resistance', 150, 152, 5)];
+    const near = nearestMaterial(all, 101);
+    expect(near.support.map((r) => r.id)).toEqual(['s1', 's2']);
+    expect(near.resistance.map((r) => r.id)).toEqual(['r1', 'r2']);
+    expect(near.broken).toBe(1);
+    // no price: the strongest two per side stand in
+    const blind = nearestMaterial(all, null);
+    expect(blind.support.map((r) => r.id)).toEqual(['s2', 'bad']);
+    expect(blind.resistance.map((r) => r.id)).toEqual(['r3', 'r2']);
+    expect(blind.broken).toBe(0);
+  });
+  it('reads one 방어/이탈 and one 회복/돌파 pair from the nearest zones, using the bot\'s invalidation level when it gives one', () => {
+    const near = nearestMaterial([z('s', 'support', 90, 92, 3, { invalidateBelow: 89 }), z('r', 'resistance', 110, 112, 2)], 100);
+    const b = srBands(near);
+    expect(b.defend).toEqual({ hold: 92, beyond: 89, tier: 3 });
+    expect(b.recover).toEqual({ hold: 110, beyond: 112, tier: 2 });
+    expect(srBands(nearestMaterial([], 100))).toEqual({ defend: null, recover: null });
+  });
+  it('calls a snapshot older than 24 h stale, in days past two days, and computes the age from the time when the server gives none', () => {
+    expect(srStale(2.5)).toBe(false);
+    expect(srStale(24)).toBe(false);
+    expect(srStale(24.5)).toBe(true);
+    expect(srStale(null)).toBe(false);
+    expect(srStaleLabel(195)).toBe('오래된 SR (8일 전 · 계산 제외)');
+    expect(srStaleLabel(30)).toBe('오래된 SR (30시간 전 · 계산 제외)');
+    expect(srAgeHours(2.5, null, NOW)).toBe(2.5);
+    expect(srAgeHours(null, new Date(NOW - 48 * 3_600_000).toISOString(), NOW)).toBeCloseTo(48, 5);
+    expect(srAgeHours(null, null, NOW)).toBeNull();
+    expect(hashSrRaw('#sr-raw=BTCUSDT')).toBe(true);
+    expect(hashSrRaw('#sr-raw')).toBe(true);
+    expect(hashSrRaw('#sr=BTCUSDT')).toBe(false);
+  });
+});
+
+describe('SrPanel default view · stale snapshot', () => {
+  const STALE_H = 195.2;
+  const staleApi = () => api({ sr: vi.fn(async (s: string | null) => ({ ...srSnap(s), ageHours: STALE_H, snapshotAt: new Date(NOW - STALE_H * 3_600_000).toISOString() })) });
+  it('shows only the nearest two per side by default, the 방어/이탈 · 회복/돌파 lines, the snapshot time beside the candle time, and a link to the raw list', async () => {
+    const extra = srZone('farther-sup', 'BTCUSDT', 'support', 95_000, 95_500, 5);
+    const a = api({ sr: vi.fn(async (s: string | null) => { const snap = srSnap(s); return { ...snap, ranges: [...snap.ranges, extra], rangeCount: snap.rangeCount + 1 }; }) });
+    render(<SrPanel api={a} now={NOW} />);
+    await waitFor(() => expect(screen.getByTestId('sr-table')).toBeTruthy());
+    expect(screen.getByTestId('sr-table').dataset.view).toBe('focus');
+    expect(rows().length).toBe(4);
+    expect(screen.getByTestId('sr-chart').dataset.ranges).toBe('far-res,near-sup,near-res,far-sup');
+    const lv = screen.getByTestId('sr-levels').textContent!;
+    expect(lv).toContain('방어 / 이탈');
+    expect(lv).toContain('109,700.0'); // nearest support's top = 방어
+    expect(lv).toContain('109,300.0'); // no invalidation level given → its bottom = 이탈
+    expect(lv).toContain('회복 / 돌파');
+    expect(lv).toContain('110,900.0');
+    expect(screen.getByTestId('sr-cap-snap').textContent).toContain('SR 스냅샷 2026-10-31 15:30 KST');
+    expect(screen.getByTestId('sr-cap-snap').textContent).toContain('2.5시간 전');
+    expect(screen.queryByTestId('sr-stale')).toBeNull();
+    const view = screen.getByTestId('sr-view');
+    expect(view.textContent).toContain('핵심 4개');
+    expect(view.querySelector('a')!.getAttribute('href')).toBe('#sr-raw=BTCUSDT');
+    expect(view.querySelector('a')!.textContent).toBe('원본 구간 전체 5개 보기');
+    go('#sr-raw=BTCUSDT');
+    await waitFor(() => expect(screen.getByTestId('sr-table').dataset.view).toBe('raw'));
+    expect(rows().length).toBe(5);
+    expect(screen.getByTestId('sr-chart').dataset.ranges).toBe('far-res,near-sup,near-res,far-sup,farther-sup');
+    expect(screen.getByTestId('sr-view').querySelector('a')!.getAttribute('href')).toBe('#sr=BTCUSDT');
+    expect(a.sr).toHaveBeenCalledWith('BTCUSDT');
+  });
+  it('a snapshot older than 24 h: a prominent 오래된 SR label with the day count, no bands on the chart, no table, "no fresh levels" — the raw list stays one link away', async () => {
+    render(<SrPanel api={staleApi()} now={NOW} />);
+    await waitFor(() => expect(screen.getByTestId('sr-stale')).toBeTruthy());
+    expect(screen.getByTestId('sr-stale').textContent).toBe('오래된 SR (8일 전 · 계산 제외)');
+    expect(screen.getByTestId('sr-stale-band').textContent).toContain('새 레벨 없음');
+    await waitFor(() => expect(screen.getByTestId('sr-chart')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('sr-no-fresh')).toBeTruthy());
+    expect(screen.getByTestId('sr-chart').dataset.ranges).toBe('');
+    expect(screen.getByTestId('sr-chart').dataset.candles).toBe('5');
+    expect(screen.queryByTestId('sr-table')).toBeNull();
+    expect(screen.queryByTestId('sr-levels')).toBeNull();
+    expect(screen.getByTestId('sr-no-fresh').textContent).toContain('신선한 레벨 없음');
+    expect(screen.getByTestId('sr-cap-snap').textContent).toContain('계산 제외');
+    expect(screen.getByTestId('sr-cap-snap').textContent).toContain('8일 전');
+    go('#sr-raw=BTCUSDT');
+    await waitFor(() => expect(screen.getByTestId('sr-table').dataset.view).toBe('raw'));
+    expect(rows().length).toBe(4);
+    expect(screen.getByTestId('sr-chart').dataset.ranges).toBe('far-res,near-sup,near-res,far-sup');
+    expect(screen.getByTestId('sr-view').textContent).toContain('오래된 스냅샷');
   });
 });

@@ -94,3 +94,23 @@
   .sr-room .hs-rows > div { flex-direction: column; align-items: stretch; gap: 0; }
   .hub-page[data-mode="trading"] .sr-room .hs-rows dd { max-width: none; margin-left: 0; text-align: left; }
 }
+
+/* default view: the nearest levels, the stale verdict, the raw-list link (phase 2) */
+.sr-stale { font-weight: 700; color: var(--hub-bad); border-color: color-mix(in srgb, var(--hub-bad) 55%, var(--glass-line)); background: var(--hub-bad-soft); }
+.sr-stale-band { font-size: var(--fs-sm); }
+.sr-stale-band b { font-size: var(--fs-base); }
+.sr-cap-snap { flex-basis: 100%; font-size: var(--fs-2xs); color: var(--muted); }
+.sr-cap-snap b { font-family: var(--hub-font); color: var(--fg-strong); font-weight: 500; font-variant-numeric: tabular-nums; }
+.sr-cap-snap.bad, .sr-cap-snap.bad b { color: var(--hub-bad); }
+.sr-lv { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; }
+.sr-lv > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--glass-line); border-left-width: 3px; border-radius: 0 10px 10px 0; background: var(--glass); min-width: 0; }
+.sr-lv > div.support { border-left-color: var(--hub-ok); }
+.sr-lv > div.resistance { border-left-color: var(--hub-bad); }
+.sr-lv dt { font-size: var(--fs-2xs); color: var(--faint); font-weight: 600; }
+.sr-lv dd { margin: 0; font-size: var(--fs-sm); color: var(--fg); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sr-lv dd b { font-family: var(--hub-font); font-weight: 600; color: var(--fg-strong); }
+.sr-lv .support dd b { color: var(--hub-ok); }
+.sr-lv .resistance dd b { color: var(--hub-bad); }
+.sr-view { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; font-size: var(--fs-xs); }
+.sr-no-fresh { color: var(--hub-bad); font-weight: 600; }
+@media (max-width: 720px) { .sr-lv { grid-template-columns: 1fr; } }
