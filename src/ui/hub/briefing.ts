@@ -89,7 +89,8 @@ const STAMP = /\b(?:\d{4}-)?\d{1,2}-\d{1,2}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?(?:\s
  * a lone word are dropped.
  */
 export function humanize(text: string, modeName?: string): string | null {
-  let t = text.split(/:\s/)[0]!;
+  // a job brief's own label goes, and a "label:" cut inside a bracket leaves no open aside behind
+  let t = text.replace(/^\s*BRIEF\s*[—:-]\s*/i, '').split(/:\s/)[0]!.replace(/\s*\([^)]*$/, '');
   t = plain(t);
   // the names plain() put in 「」 are kept whole through the word filter below
   const names: string[] = [];

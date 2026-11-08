@@ -165,3 +165,10 @@ describe('humanize — dated asides', () => {
     expect(humanize("MSG '블로그 자동화' 탭 추가 (2026-11-08 오너 요청, 네이버 블로그 자동 운영봇 경유)")).toMatch(/\(오너 요청/);
   });
 });
+
+describe('humanize — job brief titles', () => {
+  it('never leaves a bracket the "label:" cut opened, and drops the BRIEF label', () => {
+    expect(humanize('BRIEF — ROT SIGNAL visual overhaul (milestone 1: LOCAL QA build only)')).toBeNull();
+    expect(humanize('BRIEF: 홈 화면 정리 (1단계: 미리보기만)')).toBe('홈 화면 정리');
+  });
+});

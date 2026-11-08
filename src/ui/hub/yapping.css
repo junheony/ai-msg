@@ -259,3 +259,5 @@ p.yp-quiet { margin: 0; line-height: 1.55; word-break: keep-all; }
 @media(prefers-reduced-motion: reduce) { .yp-home *, .yp-home *::before, .yp-home *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
 .yp-home .yp-heading h2 a { display: inline-flex; align-items: center; }
+/* the schedule jump is a nacre link like the rest of the hub, not the browser's default blue */
+.yp-home .yp-status a { color: var(--link, #a8d2ee); text-underline-offset: 4px; }
