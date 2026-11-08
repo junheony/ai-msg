@@ -198,7 +198,7 @@
 }
 
 /* 그록봇 · <folder>: a source tag, not a mode — same weight, muted so the work reads first */
-.ov-q .hub-who.src { font-weight: 560; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ov-q .hub-who.src { display: block; margin-right: 0; white-space: normal; overflow-wrap: anywhere; font-weight: 560; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* a finished row's text opens its report (or the bot's line); the time stays plain beside it */
 .ov-what { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; transition: text-decoration-color 150ms ease-out; }
 .ov-what:hover, .ov-what:focus-visible { text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent); }
