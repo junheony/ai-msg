@@ -1976,7 +1976,7 @@ STATUS: DONE
 - 새 파일 `src/ui/hub/lab/labSkin.fixtures.test.ts`(16건): 실제 HTML 여섯 장에서 위 선택자 존재, 탭 집합 일치(코치 포함), 스킨 CSS의 `.top .bar{display:none}`과 `.head h1` 클립, 단독 `/lab`은 릴레이를 거쳐도 탭·브랜드·제목·링크가 그대로이고 스킨 id가 없음.
 - `TradingRoom.test.tsx`: 탭 10개 순서와 href, `#lab=coach` 딥링크, 원장 구역 제목 1개·h2 0개·두 부분의 출처 라벨·배지 1개, 「원장」 단독 제목과 「연구 증빙 · 원장과 검증」 제목 없음. `TradingHome.test.tsx`는 `LedgerPart` 단독 렌더로 바꿨습니다. `labEmbed.test.ts`의 `/lab` 401 테스트는 손대지 않고 함께 돌렸습니다.
 - 대상 테스트 9파일 120건 통과. `tsc --noEmit`, `npm run build`, `npm run build:server` 통과.
-- 전체 `vitest run --maxWorkers=3` 1회: 398 파일 5,140건 전부 통과(10분 이내). 이번 실행에서는 알려진 간헐 실패 `controls.test.tsx`도 통과했습니다. 다만 1회뿐이라 부하가 높을 때의 간헐 실패가 사라졌다고는 말할 수 없습니다.
+- 전체 `vitest run --maxWorkers=3` 1회: 398 파일 5,140건 전부 통과(91.4초, 10분 한도 안). 이번 실행에서는 알려진 간헐 실패 `controls.test.tsx`도 통과했습니다. 다만 1회뿐이라 부하가 높을 때의 간헐 실패가 사라졌다고는 말할 수 없습니다.
 
 ### 스크린샷 (`shots/`, 격리 프리뷰 9387/9388, 종료함)
 
