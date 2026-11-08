@@ -49,6 +49,8 @@ describe('coin identity (allowlist)', () => {
       AINUSDT: { id: 'infinity-ground', chain: 'binance-smart-chain', contract: '0x9558a9254890b2a8b057a789f413631b9084f4a3', rejected: [] },
       ARIAUSDT: { id: 'aria-ai', chain: 'binance-smart-chain', contract: '0x5d3a12c42e5372b2cc3264ab3cdcf660a1555238', rejected: ['aria-chain'] },
       JCTUSDT: { id: 'janction', chain: 'binance-smart-chain', contract: '0xea37a8de1de2d9d10772eeb569e28bfa5cb17707', rejected: ['jade-city-token'] },
+      // pinned 2026-11-08: the official investor page investors.swarms.world prints the Solana mint; CoinGecko ties the same mint to `swarms`
+      SWARMSUSDT: { id: 'swarms', chain: 'solana', contract: '74SBV4zDXxTRgv1pEMoECskKBkZHc2yGPnc7GYVepump', rejected: ['swarms-2'] },
     };
     for (const [symbol, w] of Object.entries(want)) {
       const r = resolveCoin(symbol);
@@ -62,7 +64,7 @@ describe('coin identity (allowlist)', () => {
       expect(Date.parse(entry.provenance!.checkedAt)).toBeGreaterThan(Date.parse('2026-11-08T10:00:00Z'));
       for (const bad of w.rejected) { expect(r.coinId).not.toBe(bad); expect(entry.provenance!.rejected!.map((x) => x.id)).toContain(bad); }
     }
-    expect(provenanceTickers()).toEqual(['AIN', 'ARIA', 'ELSA', 'HANA', 'IDOL', 'JCT', 'JELLYJELLY', 'KOMA', 'LYN', 'YGG']);
+    expect(provenanceTickers()).toEqual(['AIN', 'ARIA', 'ELSA', 'HANA', 'IDOL', 'JCT', 'JELLYJELLY', 'KOMA', 'LYN', 'SWARMS', 'YGG']);
     // JELLYJELLY is the whole ticker — not 'JELLY' twice and not a multiplier prefix
     expect(resolveCoin('JELLYJELLYUSDT').base).toBe('JELLYJELLY');
     expect(baseAssetOf('1000LYNUSDT')).toBe('1000LYN');

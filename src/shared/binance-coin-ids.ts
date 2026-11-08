@@ -120,9 +120,12 @@ export const DEFAULT_COIN_ALLOWLIST: CoinAllowlist = {
     rejected: [{ id: 'koma', why: 'other tokens use the KOMA ticker on BSC (e.g. 0xeeb7…f7fe, 0xaaf5…2760); not the address Binance printed' }],
     note: 'The Binance announcement prints the address but not the chain name; the chain is the CoinGecko platform key that holds this exact address (binance-smart-chain), corroborated by third-party pages (Coinbase asset page: BNB Smart Chain; the Cyberscope audit PDF hosted on skynet.certik.com links the same address on bscscan.com). Not in the Binance Alpha token list; project site komabnb.com prints no address.',
   } },
-  // SWARMS (SWARMSUSDT, onboard 2025-01-07) is NOT pinned on purpose: no official source stating the mint was reachable on
-  // 2026-11-08 (the Binance Futures announcement page was not located — only third-party reports of it; swarms.world /
-  // docs.swarms.world print no token address; x.com/swarms_corp answered 403). It therefore resolves as 식별 미확정.
+  SWARMS: { id: 'swarms', name: 'Swarms', provenance: {
+    chain: 'solana', contract: '74SBV4zDXxTRgv1pEMoECskKBkZHc2yGPnc7GYVepump', checkedAt: '2026-11-08T20:40:01Z',
+    sources: ['https://fapi.binance.com/fapi/v1/exchangeInfo (SWARMSUSDT PERPETUAL, onboard 2025-01-07)', 'https://investors.swarms.world (official investor page; links pump.fun/coin/74SBV4…pump and birdeye.so/token/74SBV4…pump?chain=solana — the only address it prints; fetched 2026-11-08T20:40:01Z)', 'https://api.coingecko.com/api/v3/coins/swarms (platforms.solana = 74SBV4…pump; owner check 2026-11-09 01:59 KST, FDV ≈ $6.65M)'],
+    rejected: [{ id: 'swarms-2', why: 'other tokens reuse the SWARMS ticker on Solana and BSC; not the mint the official investor page links' }],
+    note: 'swarms.world / docs.swarms.world print no token address and the Binance Futures announcement page was not located (2026-11-08); the official investor subdomain investors.swarms.world does print the mint, and CoinGecko ties the same mint to id swarms. Binance Futures SWARMSUSDT is the only Binance market on the ticker.',
+  } },
   // Listed as ambiguous on purpose: more than one coin trades under the ticker, so a lookup could price the wrong one.
   NEIRO: null, AI: null, ACE: null, MAGIC: null, ARK: null, BOND: null, SUN: null, MOVE: null, ALPHA: null, TRU: null, MEME: null, CAT: null, DOG: null,
 };
