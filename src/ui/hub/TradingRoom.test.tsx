@@ -45,8 +45,12 @@ const room = (p: { labApi?: LabApi; srApi?: SrApi; mode?: typeof trading; loadin
   render(<HubPage modeKey="trading" mode={p.mode ?? trading} now={T} error={null} loading={p.loading ?? false} onRefresh={() => {}} generatedAt={STATUS.generated_at} labApi={p.labApi ?? labApi()} srApi={p.srApi ?? srApi()} binanceApi={binanceApi()} />);
 const go = (hash: string) => act(() => { window.location.hash = hash; window.dispatchEvent(new HashChangeEvent('hashchange')); });
 const CONTROLS = 'select, input, textarea, form, details, summary, iframe, [contenteditable], [role="button"], [role="switch"], [role="slider"], [role="tab"], video[controls], audio';
-/** The controls on the page, not counting the 소스 상태, 내 바이낸스 최근 체결 and 요약 전체 보기 disclosures: they only unfold a read-only block. */
-const controlsIn = (root: Element, sel: string): Element[] => [...root.querySelectorAll(sel)].filter((e) => !e.closest('[data-testid="hub-sources"], [data-testid="bn-fills"]') && !(e.matches('details, summary') && e.closest('[data-testid="tr-detail"]')));
+/**
+ * The controls on the page, not counting the 소스 상태, 내 바이낸스 최근 체결, 요약 전체 보기 and the SR panel's 보관(오래됨) /
+ * 미리보기 / 기술 세부 disclosures: they only unfold a read-only block (the SR folds hold the stale archive and diagnostics
+ * that used to be dumped into the main view).
+ */
+const controlsIn = (root: Element, sel: string): Element[] => [...root.querySelectorAll(sel)].filter((e) => !e.closest('[data-testid="hub-sources"], [data-testid="bn-fills"]') && !(e.matches('details, summary') && e.closest('[data-testid="tr-detail"], details.sr-fold')));
 
 beforeEach(() => { window.location.hash = ''; localStorage.clear(); });
 afterEach(cleanup);
