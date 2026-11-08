@@ -9,11 +9,67 @@
 .nx-head { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: var(--fs-xs); color: var(--muted); }
 .nx-head .nx-hd { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .nx-head .nx-hd i { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); opacity: .6; }
-.nx-head .nx-hd.ok i { background: #3fb950; opacity: 1; } .nx-head .nx-hd.bad i { background: #f85149; opacity: 1; } .nx-head .nx-hd.warn i { background: #d29922; opacity: 1; }
+.nx-head .nx-hd.ok i { background: var(--hub-ok); opacity: 1; } .nx-head .nx-hd.bad i { background: var(--hub-bad); opacity: 1; } .nx-head .nx-hd.warn i { background: var(--hub-warn); opacity: 1; }
 .nx-head .nx-clock { font-family: var(--mono); }
 
+
+/* ══ MSG → 대시보드 토큰 다리 (2026-11-09, 오너: "톤이 다르잖아") ═══════════════════════════════════════════════
+   대시보드 themes.css 는 `html[data-theme=dark]` 의 네이비 팔레트(--bg #0A0D12 · --panel #10141B · --tx #E7EBF1 …)를
+   `.nxr[data-theme=dark]` 로 가둬 가져온다. MSG 껍데기는 따뜻한 갈색(--bg #1d1614 · --panel #28201d · --fg-strong #f3ece4)이라
+   NEXUS 몸통만 다른 앱처럼 보였다. 이름이 같은 변수(--bg/--panel/--line/--muted/--mono…)가 .nxr 안에서 덮이므로 MSG 값을 먼저
+   .hub-page 에서 `--msg-*` 로 잡아 두고(여기선 MSG 값이 계산돼 들어온다), 대시보드 선택자와 ★같은 특이도★로 뒤에서 다시 배정한다.
+   !important 없음 · 의미색(--up/--accum 초록, --down/--loss/--kill 빨강, --warn/--armed 앰버, --series-*) 유지 · 밝은 벌은
+   `--msg-*` 가 MSG 밝은 토큰에서 저절로 바뀌므로 한 벌이면 된다. 어두운 벌 before/after 값은 home-theme/computed-*.json. */
+.hub-page[data-mode="nexus"] {
+  --msg-bg: var(--bg); --msg-bg-raised: var(--bg-raised); --msg-sidebar: var(--sidebar); --msg-panel: var(--panel);
+  --msg-hover: var(--hover); --msg-selected: var(--selected); --msg-line: var(--line); --msg-line-strong: var(--line-strong);
+  --msg-fg: var(--fg); --msg-fg-strong: var(--fg-strong); --msg-muted: var(--muted); --msg-faint: var(--faint);
+  --msg-accent: var(--accent); --msg-link: var(--link); --msg-warn: var(--warn); --msg-danger: var(--danger); --msg-info: var(--hub-info);
+  --msg-btn-bg: var(--btn-primary-bg); --msg-btn-fg: var(--btn-primary-fg); --msg-pill-bg: var(--pill-bg);
+  --msg-font: var(--font); --msg-mono: var(--mono);
+  --msg-r-xs: var(--r-xs); --msg-r-sm: var(--r-sm); --msg-r-card: var(--radius-card); --msg-r-full: var(--r-full);
+  --msg-elev-1: var(--elev-1); --msg-elev-2: var(--elev-2); --msg-elev-3: var(--elev-3);
+}
+.nxr[data-theme], .nxr[data-theme] :is(.obs,.obs-vars,.opx) {
+  /* 바탕·면 */
+  --bg: var(--msg-bg); --ground: var(--msg-bg); --ground-grad: var(--msg-bg); --sunken: var(--msg-bg); --sunken-2: var(--msg-bg); --field-bg: var(--msg-bg); --well: var(--msg-bg); --map-bg: var(--msg-bg);
+  --panel: var(--msg-panel); --pop: var(--msg-panel); --card-soft: var(--msg-panel); --head-bg: var(--msg-panel); --band-bg: var(--msg-panel); --band-bg-hi: var(--msg-bg-raised); --glass: var(--msg-panel);
+  --panel2: var(--msg-bg-raised); --raised: var(--msg-bg-raised); --chip-bg-2: var(--msg-bg-raised); --head: var(--msg-bg-raised);
+  --nav-bg: color-mix(in srgb, var(--msg-bg) 90%, transparent);
+  --chip-bg: var(--msg-pill-bg); --neu-bg: var(--msg-pill-bg); --zebra: var(--msg-pill-bg);
+  /* 선 */
+  --line: var(--msg-line); --hairline: var(--msg-line); --hairline-soft: var(--msg-line); --map-line: var(--msg-line); --chart-grid: var(--msg-line);
+  --line-2: var(--msg-line-strong); --line2: var(--msg-line-strong); --chart-axis: var(--msg-line-strong);
+  /* 글자 */
+  --tx: var(--msg-fg-strong); --tx-2: var(--msg-muted); --muted: var(--msg-muted); --tx-3: var(--msg-faint); --dim: var(--msg-faint); --faint: var(--msg-faint);
+  --tx-4: color-mix(in srgb, var(--msg-faint) 70%, var(--msg-panel)); --code-ink: var(--msg-fg);
+  /* 올림·선택 */
+  --hover: var(--msg-hover); --hover-bg: var(--msg-hover); --hover-soft: var(--msg-hover); --row-hover: var(--msg-hover);
+  --sel-bg: color-mix(in srgb, var(--msg-accent) 10%, var(--msg-panel)); --sel-bg-hi: color-mix(in srgb, var(--msg-accent) 18%, var(--msg-panel)); --sel-bar: var(--msg-accent);
+  --focus: var(--msg-accent); --ring: color-mix(in srgb, var(--msg-accent) 45%, transparent);
+  /* 강조(비의미) = MSG 강조색, 정보색 = 허브 정보색 */
+  --accent: var(--msg-accent); --accent-fill: var(--msg-accent); --accent-tx: var(--msg-accent); --sec: var(--msg-accent); --acc: var(--msg-accent);
+  --accent-ink: var(--msg-btn-fg); --on-accent: var(--msg-btn-fg); --sec-ink: var(--msg-btn-fg); --acc-ink: var(--msg-btn-fg);
+  --info: var(--msg-info); --info-tx: var(--msg-info); --cool: var(--msg-info); --info-bg: color-mix(in srgb, var(--msg-info) 14%, transparent);
+  /* 의미색 — 앰버·빨강은 MSG 경고·위험색(뜻 그대로), 초록(--up/--accum/--opp)은 MSG 에 없으므로 대시보드 값 유지 */
+  --warn: var(--msg-warn); --warn-tx: var(--msg-warn); --warm: var(--msg-warn); --armed: var(--msg-warn); --wait: var(--msg-warn); --warn-bg: color-mix(in srgb, var(--msg-warn) 14%, transparent);
+  --down: var(--msg-danger); --down-tx: var(--msg-danger); --distrib: var(--msg-danger); --loss: var(--msg-danger); --kill: var(--msg-danger); --alarm: var(--msg-danger); --fail: var(--msg-danger); --down-bg: color-mix(in srgb, var(--msg-danger) 14%, transparent);
+  /* 글꼴·둥글기·그림자·여백 */
+  --sans: var(--msg-font); --display: var(--msg-font); --font-pretendard: var(--msg-font);
+  --mono: var(--msg-mono); --font-jbm: var(--msg-mono);
+  --r1: var(--msg-r-xs); --r2: var(--msg-r-sm); --r3: var(--msg-r-card); --rpill: var(--msg-r-full);
+  --shadow: var(--msg-elev-1); --shadow-1: var(--msg-elev-1); --shadow-2: var(--msg-elev-2); --shadow-3: var(--msg-elev-3);
+  --gut: 24px;
+}
+@media (max-width: 899px) { .nxr[data-theme], .nxr[data-theme] :is(.obs,.obs-vars,.opx) { --gut: 12px; } }
+/* v2 껍데기(받은편지함·알림·오늘 계획·메뉴)는 제 변수(--v2-*)에 박힌 네이비를 쓴다 */
+.nxr .v2 { --v2-bg: var(--msg-bg); --v2-panel: var(--msg-panel); --v2-panel2: var(--msg-bg-raised); --v2-line: var(--msg-line); --v2-tx: var(--msg-fg-strong); --v2-mut: var(--msg-muted); --v2-dim: var(--msg-faint); --v2-b: var(--msg-info); --v2-c: var(--msg-warn); --v2-bad: var(--msg-danger); --v2-warn: var(--msg-warn); background: var(--msg-bg); }
+/* 대시보드 뿌리·본문 바탕: 허브 바탕과 한 장 */
+.nxr { background: var(--msg-bg); color: var(--tx); font-family: var(--sans); }
+.nxr .nx-page { background: var(--msg-bg); }
+
 /* 대시보드 뿌리: 글꼴은 허브 것(Pretendard 가변 · 모노) */
-.nxr { --font-pretendard: var(--font); --font-jbm: var(--mono); min-height: 100%; font-size: 16px; position: relative; }
+.nxr { --font-pretendard: var(--msg-font); --font-jbm: var(--msg-mono); min-height: 100%; font-size: 16px; position: relative; }
 .nxr .min-h-screen { min-height: 0; }
 .nxr .nx-page { min-height: 40vh; }
 /* v2 Shell 의 "읽기 전용" 꼬리말은 허브 꼬리말과 겹친다 */
@@ -31,20 +87,20 @@
 .nxr .nxn-secs::-webkit-scrollbar { display: none; }
 .nxr .nxn-sec { flex: none; padding: 8px 13px; border-radius: 8px 8px 0 0; font-size: 16px; font-weight: 650; color: var(--muted); text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; }
 .nxr .nxn-sec:hover { color: var(--tx); background: var(--hover-soft, color-mix(in srgb, var(--tx) 6%, transparent)); }
-.nxr .nxn-sec.on { color: var(--tx); font-weight: 800; border-bottom-color: var(--warm, var(--tx)); }
-.nxr .nxn-find { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel2); color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; }
+.nxr .nxn-sec.on { color: var(--tx); font-weight: 800; border-bottom-color: var(--accent); }
+.nxr .nxn-find { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--panel2); color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; }
 .nxr .nxn-find:hover { color: var(--tx); border-color: var(--line2); }
 .nxr .nxn-find kbd { font-family: var(--mono); font-size: 14px; border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; color: var(--dim); }
 .nxr .nxn-subs { display: flex; align-items: center; gap: 6px; padding: 8px 24px; overflow-x: auto; scrollbar-width: none; position: relative; }
 .nxr .nxn-subs::-webkit-scrollbar { display: none; }
 .nxr .nxn-sub { flex: none; white-space: nowrap; font-size: 15px; color: var(--muted); padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); text-decoration: none; background: transparent; cursor: pointer; }
 .nxr .nxn-sub:hover { color: var(--tx); border-color: var(--line2); }
-.nxr .nxn-sub.on { color: var(--on-accent, #0e1116); background: var(--tx); border-color: var(--tx); font-weight: 700; }
+.nxr .nxn-sub.on { color: var(--msg-btn-fg); background: var(--msg-btn-bg); border-color: var(--msg-btn-bg); font-weight: 700; }
 .nxr .nxn-here { border-style: dashed; color: var(--dim); }
 .nxr .nxn-more { flex: none; }
 .nxr .nxn-more > summary { list-style: none; }
 .nxr .nxn-more > summary::-webkit-details-marker { display: none; }
-.nxr .nxn-pop { position: absolute; left: 24px; top: 100%; z-index: 30; width: min(360px, calc(100vw - 48px)); max-height: 70vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line2); border-radius: 12px; padding: 6px; box-shadow: 0 12px 40px rgba(0,0,0,.45); }
+.nxr .nxn-pop { position: absolute; left: 24px; top: 100%; z-index: 30; width: min(360px, calc(100vw - 48px)); max-height: 70vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line2); border-radius: 12px; padding: 6px; box-shadow: var(--shadow-2); }
 .nxr .nxn-g { display: flex; align-items: center; gap: 6px; padding: 10px 12px 4px; font-size: 14px; font-weight: 700; color: var(--muted); border-top: 1px solid var(--line); margin-top: 4px; cursor: pointer; list-style: none; min-height: 40px; }
 .nxr .nxn-g::-webkit-details-marker { display: none; }
 .nxr .nxn-g::before { content: "▸"; color: var(--dim); }
@@ -69,11 +125,11 @@
 .nxr .nx-state { margin: 24px; padding: 20px 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--tx); max-width: 720px; }
 .nxr .nx-state h2 { margin: 0 0 8px; font-size: 19px; }
 .nxr .nx-state p { margin: 6px 0; font-size: 16px; color: var(--muted); }
-.nxr .nx-state.bad { border-color: color-mix(in srgb, var(--distrib, #f85149) 50%, var(--line)); }
+.nxr .nx-state.bad { border-color: color-mix(in srgb, var(--distrib) 50%, var(--line)); }
 .nxr .nx-state pre { font-size: 14px; white-space: pre-wrap; color: var(--dim); font-family: var(--mono); }
 .nxr .nx-note { padding: 14px 24px; color: var(--muted); font-size: 15px; }
 .nxr .nx-btn { font: inherit; font-size: 14px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--line2); background: var(--panel2); color: var(--tx); cursor: pointer; }
-.nxr .nx-ro { position: sticky; top: 0; z-index: 9; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 24px; background: color-mix(in srgb, var(--warm, #d29922) 18%, var(--panel)); border-bottom: 1px solid var(--warm, #d29922); color: var(--tx); font-size: 15px; }
+.nxr .nx-ro { position: sticky; top: 0; z-index: 9; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 24px; background: color-mix(in srgb, var(--warm) 18%, var(--panel)); border-bottom: 1px solid var(--warm); color: var(--tx); font-size: 15px; }
 .nxr .nx-ro code { font-family: var(--mono); font-size: 14px; }
 .nxr .nx-ro .nx-btn { margin-left: auto; }
 .nxr .nx-foot { padding: 12px 24px 18px; color: var(--dim); font-size: 14px; border-top: 1px solid var(--line); }

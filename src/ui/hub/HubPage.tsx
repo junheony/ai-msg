@@ -515,7 +515,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
           <summary>상세 기록</summary>
           <div className="gs-detail-in">{ops}</div>
         </details>
-      ) : nexus ? <NexusApp /> : own && labSeg === null && ops}
+      ) : nexus ? <NexusApp mode={mode} now={now} /> : own && labSeg === null && ops}
       {mode && (
         <footer className="foot">
           {yapping && <span>소스 {mode.sources.filter((s) => s.ok).length}/{mode.sources.length}</span>}

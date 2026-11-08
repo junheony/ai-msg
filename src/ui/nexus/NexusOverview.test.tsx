@@ -1,0 +1,191 @@
+// @vitest-environment jsdom
+/** 홈 > 지금 요약(NexusOverview) — 908fad9 NexusHome.test 의 이식. 링크는 네이티브(`/?hub=nexus&nx=…`), 멈춤·낡음·검증 0건 문구 그대로. */
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import type { HubMode, NexusHome } from '../../shared/hub-types';
+import { NexusOverview, ageOf, dashPath, kstDay, secAgo, usd } from './NexusOverview';
+
+const T = Date.parse('2026-10-30T13:00:00Z'); // 22:00 KST
+const iso = (minAgo: number) => new Date(T - minAgo * 60_000).toISOString();
+
+function home(over: Partial<NexusHome> = {}): NexusHome {
+  return {
+    ts: iso(0.5), late: false,
+    head: { armed_n: 0, kill: false, gap_age_s: 6, failed_nexus: 4, failed_all: 14 },
+    actions: [
+      { id: 'a1', kind: 'gap', source: 'kr_gap', verdict: '근접', tone: 'warn', title: 'WIF 업비트→빗썸', action: '문턱 아래 — 보기만', href: '/arb', nums: ['+14bp', '깊이 $3K'], detail: '', fold: null },
+      { id: 'a2', kind: 'ops', source: 'alert_broken', verdict: '고장', tone: 'bad', title: 'NEXUS 유닛 실패 4', action: '/sys 에서 확인', href: '/?hub=nexus&nx=%2Fsys', nums: [], detail: 'nexus-kol.service', fold: 'fix' },
+    ],
+    near: [],
+    funnel: { total: 183, route: 83, ident: 14, depth: 11, net: 75, pass: 0 },
+    best_24h: 'BOB 빗썸→게이트 +863bp · 10-30 20:43',
+    ops: [{ tone: 'warn', cat: '수집', title: 'KOL 수집 느림', detail: '88초', ts: iso(3), href: '/sys' }],
+    kr: { ok: true, age_s: 12, fresh: true, min_net: 5, best_net: 0.14, best_sym: 'WIF' },
+    listing: { ok: true, age_s: 40, n_seen: 334, upcoming: 1, pending: 0, recent: [{ ex: 'upbit', sym: 'ABC', kind: 'KRW', network: 'SOL', notice_ts: iso(120), open_ts: iso(-60), hedge_perp: 'binance', m10: null, m30: null }] },
+    market: { btc: { v: -5.0, px: 77253 }, alt: { v: -6.5, n: 679 }, kimp: { v: 0.051, n: 164 }, pulse_age_s: 20, blocked: null, blocked_n: { upbit: 42, bithumb: 57 } },
+    peg: { bank: 1355.4, upbit_usdt: 1365, age_s: 39, tprem: 0.52 },
+    halts: [],
+    flows: { ok: true, kol_ok: true, kol_age_s: 88, persons24: 47, usd24: 1_234_000, feed: [{ t: iso(10), kind: 'kol', who: '감시 지갑 A', sym: 'ETH', usd: 125_000, venue: 'upbit', kr: true }], coins: [{ sym: 'ETH', persons: 3, usd: 300_000 }], deposits_hidden_n: 2, deposits_min_usd: 50_000 },
+    score: { ok: true, age_s: 811, rows: [{ sig: 'kr_gap', name: '국내↔국내 갭(kr_gap)', hit: 3, scored: 10, hit_pct: 30, med_usd_1k: -0.4, verdict: '허수', policy: 'ledger_only' }] },
+    today: { real: [], armed_n: 0, day_start: iso(600) },
+    band: { t0: iso(720), t1: iso(0), now: iso(0), bin_s: 600, bins: [{ t: iso(600), max: 0.4, sym: 'WIF', buy: 'upbit', sell: 'bithumb' }], bins_age_s: 30 },
+    tabs: [{ label: '지금', href: '/?hub=nexus&nx=/' }],
+    summary: { listings: 2, ddari_pnl_usd: 0, ddari_realized_usd: 0, ddari_unrealized_usd: null, ddari_label: '실현 $+0.0 · 미실현 $0.0', alerts_important: 14, system_issues: 4 },
+    activity: [{ ts: iso(30), cat: 'team', tone: 'warn', venue: '빗썸', coin: 'GSTOCK', title: '팀 지갑 → 거래소', summary: '$42K', href: '/coins/team', confirmed: false }, { ts: iso(40), cat: 'ops', tone: 'bad', venue: '', coin: '', title: '유닛 실패 nexus-kol', summary: '', href: null }],
+    panel: {
+      engineMode: '모의 실행', engineNote: '돌아가고 있음', scanNote: '스캔 7초마다', crimeDriving: [{ sym: 'GSTOCK', px: 0.0421, ret1h: 1.2, ret24h: 18.4, stage: '운전 중', target1: 0.05, target2: null, invalid: 0.038, why: '거래량 3배' }],
+      crimeWaiting: [], signalFirst: [{ sym: 'ABC', label: '우리가 먼저', ret1h: 0.4, ret24h: 2, why: '' }], small: [], opps: [], oppsAsof: '2026-10-29 21:40', lab: [], labN: 152,
+      strategies: [{ id: 's1', name: '국내갭', running: true, lastAgo: '7초 전', staleLook: false, signals: 12, execs: 0 }, { id: 's2', name: '상장따리', running: false, lastAgo: '', staleLook: false, signals: 0, execs: 0 }],
+    },
+    ...over,
+  };
+}
+
+function mode(nexus: NexusHome | undefined = home(), over: Partial<HubMode> = {}): HubMode {
+  return {
+    id: 'nexus', name: 'NEXUS', state: 'warn', lastActivity: iso(0.5), metrics: {}, links: [], sources: [{ name: 'engine', ok: true, ms: 23 }], tag: null,
+    alerts: [{ level: 'warn', text: 'NEXUS 유닛 실패 4 (전체 14)', at: iso(2), hint: '/sys 에서 어떤 유닛인지 확인' }],
+    page: {
+      headline: '모의 실행 · 전략 29개 중 실행 1', decision: '고장 유닛 4개부터 본다',
+      kpis: [{ label: '할 일', value: '2', status: 'warn', hint: '고장·알람 1' }, { label: '국내갭 최고', value: '+14', unit: 'bp', status: 'ok' }],
+      sections: [
+        { kind: 'table', title: '전략', columns: ['이름', '상태'], rows: [['국내갭', '실행'], ['상장따리', '중지']] },
+        { kind: 'kv', title: '리스크·킬스위치', rows: [['KILL', '꺼짐'], ['무장', '0']] },
+      ],
+    },
+    nexus,
+    ...over,
+  } as HubMode;
+}
+
+afterEach(cleanup);
+
+describe('NexusOverview — 홈 > 지금 요약', () => {
+  it('허브 리드 · KPI · 주의 가 nxo- 이름으로 먼저 오고, 그 다음 원래 순서(시장 → 오늘 요약 → 크라임 → … → 바로가기)', () => {
+    render(<NexusOverview mode={mode()} now={T} />);
+    expect(screen.getByTestId('nx-ov-lead').textContent).toContain('모의 실행 · 전략 29개 중 실행 1');
+    expect(screen.getByTestId('nx-ov-lead').textContent).toContain('다음 결정');
+    expect(screen.getByTestId('nx-ov-kpis').querySelectorAll('.nxo-kpi').length).toBe(2);
+    expect(screen.getByTestId('nx-ov-att').textContent).toContain('NEXUS 유닛 실패 4');
+    const order = Array.from(document.querySelectorAll('[data-testid^="nx-"]')).map((e) => e.getAttribute('data-testid'));
+    const idx = (t: string) => order.indexOf(t);
+    expect(idx('nx-ov-lead')).toBeLessThan(idx('nx-fresh'));
+    expect(idx('nx-market')).toBeLessThan(idx('nx-summary'));
+    expect(idx('nx-summary')).toBeLessThan(idx('nx-crime'));
+    expect(idx('nx-activity')).toBeLessThan(idx('nx-links'));
+    expect(idx('nx-links')).toBeLessThan(idx('nx-ov-sec-table'));
+    // 허브 공용 클래스(.sec/.kpi/.lead/.att)는 대시보드 CSS 와 충돌하므로 여기 없다
+    expect(document.querySelector('.nx-ov .sec, .nx-ov .kpi, .nx-ov .lead, .nx-ov .att')).toBeNull();
+    expect(document.querySelector('iframe')).toBeNull();
+  });
+
+  it('시장 한 줄: 값·단위·출처, 24h 최고는 "원시 갭 · 검증 아님"', () => {
+    render(<NexusOverview mode={mode()} now={T} />);
+    const m = screen.getByTestId('nx-market').textContent!;
+    expect(m).toContain('BTC$77,253');
+    expect(m).toContain('−5.0% 24h');
+    expect(m).toContain('알트 679종');
+    expect(m).toContain('테더김프');
+    expect(m).toContain('막힘업비트 42 · 빗썸 57');
+    expect(m).toContain('원시 갭 · 검증 아님');
+    expect(m).toContain('WIF');
+  });
+
+  it('멈춤·낡음 표시는 지우지 않는다(펄스 >300s, 페그 >300s, 국내갭 fresh=false, KOL >900s)', () => {
+    const h = home();
+    h.market.pulse_age_s = 900; h.peg.age_s = 1200; h.kr.fresh = false; h.kr.age_s = 1800; h.flows.kol_age_s = 2000;
+    render(<NexusOverview mode={mode(h)} now={T} />);
+    const m = screen.getByTestId('nx-market').textContent!;
+    expect(m).toContain('멈춤 15분 전');
+    expect(m).toContain('멈춤 20분 전');
+    expect(m).toContain('자료 낡음 30분 전');
+    expect(screen.getByTestId('nx-flows').textContent).toContain('KOL 멈춤 33분 전');
+  });
+
+  it('검증된 기회: 검증 파일 0건 + 깔때기 통과 0 → "검증된 기회 없음" 과 경고, 초록 수익 주장 없음; 요약 칸은 원시/검증 을 가른다', () => {
+    render(<NexusOverview mode={mode()} now={T} />);
+    const o = screen.getByTestId('nx-opps').textContent!;
+    expect(o).toContain('검증된 기회 없음');
+    expect(o).toContain('지금 깔때기를 통과한 갭은 0');
+    expect(o).toContain('2026-10-29 21:40 채점');
+    const s = screen.getByTestId('nx-summary').textContent!;
+    expect(s).toContain('검증된 기회0건');
+    expect(s).toContain('원시 신호 · 검증 아님');
+    expect(s).toContain('모의 · 실거래 없음');
+    expect(screen.getByTestId('nx-band').textContent).toContain("오늘 '진짜'로 채점된 따리 없음");
+    expect(screen.getByTestId('nx-todo').textContent).toContain('통과 0 — 지금 실행 가능한 갭은 없다');
+  });
+
+  it('성적표 판정: 허수 → 빨강 클래스, 된다 → 초록 클래스', () => {
+    const h = home();
+    h.score.rows.push({ sig: 'listing', name: '상장(listing)', hit: 8, scored: 10, hit_pct: 80, med_usd_1k: 2.1, verdict: '된다', policy: 'alert' });
+    render(<NexusOverview mode={mode(h)} now={T} />);
+    const tds = Array.from(screen.getByTestId('nx-score').querySelectorAll('td'));
+    expect(tds.find((t) => t.textContent === '허수')?.className).toBe('nxo-bad');
+    expect(tds.find((t) => t.textContent === '된다')?.className).toBe('nxo-ok');
+  });
+
+  it('링크는 전부 허브 안(네이티브) — /?hub=nexus&nx=…, 바깥 origin·:3005·새 탭 없음; 서버 href 도 대시보드 길로 통일', () => {
+    render(<NexusOverview mode={mode()} now={T} />);
+    const links = Array.from(document.querySelectorAll('a[href]')) as HTMLAnchorElement[];
+    expect(links.length).toBeGreaterThan(8);
+    for (const a of links) {
+      const href = a.getAttribute('href')!;
+      expect(href.startsWith('/?')).toBe(true);
+      expect(href).toContain('nx=');
+      expect(href).not.toContain('3005');
+      expect(a.getAttribute('target')).toBeNull();
+    }
+    expect(links.find((a) => a.textContent?.startsWith('크라임 전체'))?.getAttribute('data-nx-href')).toBe('/crime');
+    expect(links.find((a) => a.textContent?.startsWith('GSTOCK'))?.getAttribute('data-nx-href')).toBe('/crime?sym=GSTOCK');
+    expect(dashPath('/?hub=nexus&nx=%2Fsys')).toBe('/sys');
+    expect(dashPath('/?hub=nexus&nx=/coins/team&sym=GSTOCK')).toBe('/coins/team?sym=GSTOCK');
+    expect(dashPath('http://max-linuxserver.tail88e649.ts.net:3005/crime')).toBeNull();
+    expect(dashPath('/arb')).toBe('/arb');
+  });
+
+  it('서버 묶음(전략 표 · 리스크 kv)은 그려지고, 전체 보기와 받은편지함 원본은 접혀 있다', () => {
+    render(<NexusOverview mode={mode()} now={T} />);
+    expect(screen.getByTestId('nx-ov-sec-table').textContent).toContain('상장따리');
+    expect(screen.getByTestId('nx-ov-sec-kv').textContent).toContain('KILL꺼짐');
+    const full = screen.getByTestId('nx-ov-full') as HTMLDetailsElement;
+    expect(full.open).toBe(false);
+    expect(full.textContent).toContain('할 일');
+    expect(full.textContent).toContain('운영 메모');
+    expect((screen.getByTestId('nx-ov-inbox') as HTMLDetailsElement).open).toBe(false);
+    // 고장 카드는 '고칠 것' 접힘 안, 장애 활동은 접힘 안
+    expect(screen.getByTestId('nx-todo').textContent).toContain('고칠 것 1');
+    expect(screen.getByTestId('nx-activity').textContent).toContain('장애 1건, 펼치기');
+    expect(screen.getByTestId('nx-activity').textContent).toContain('미확정');
+  });
+
+  it('데이터 나이: 지연이면 warn 알약과 무엇이 늦는지', () => {
+    render(<NexusOverview mode={mode(home({ late: true, late_what: ['kol', 'band'] }))} now={T} />);
+    const f = screen.getByTestId('nx-fresh');
+    expect(f.textContent).toContain('데이터 30초 전 · 지연');
+    expect(f.textContent).toContain('kol, band 불러오는 중');
+    expect(f.querySelector('.nx-fr-st.warn')).not.toBeNull();
+  });
+
+  it('mode.nexus 가 없으면 빈 상태를 말하고 허브 리드·주의는 그대로', () => {
+    render(<NexusOverview mode={mode(home(), { nexus: undefined })} now={T} />);
+    expect(screen.getByTestId('nx-ov-nohome').textContent).toContain('/api/v2/home');
+    expect(screen.getByTestId('nx-ov-lead')).toBeTruthy();
+    expect(screen.queryByTestId('nx-market')).toBeNull();
+    expect(screen.queryByTestId('nx-ov-full')).toBeNull();
+  });
+
+  it('helpers', () => {
+    expect(ageOf(iso(0.5), T)).toBe('30초 전');
+    expect(ageOf(iso(5), T)).toBe('5분 전');
+    expect(ageOf(null, T)).toBe('시각 모름');
+    expect(secAgo(null)).toBe('나이 모름');
+    expect(secAgo(90)).toBe('90초 전');
+    expect(secAgo(7200)).toBe('2.0시간 전');
+    expect(kstDay(iso(0), T)).toBe('22:00');
+    expect(kstDay(iso(60 * 24), T)).toBe('어제 22:00');
+    expect(usd(1_234_000)).toBe('$1.2M');
+    expect(usd(-45_000)).toBe('−$45K');
+    expect(usd(12.345)).toBe('$12.3');
+  });
+});

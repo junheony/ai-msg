@@ -99,7 +99,7 @@ describe('HubPage template', () => {
     expect(a.getAttribute('rel')).toContain('noopener');
   });
 
-  it('NEXUS: the dashboard itself is the body (owner 2026-11-08 23:00: 그냥 안에 똑같이 넣어줘) — no frame, no 원본 link, no hub summary cards; one header with the collector head pills', () => {
+  it('NEXUS: the dashboard itself is the body (owner 2026-11-08 23:00: 그냥 안에 똑같이 넣어줘); the hub summary lives INSIDE it at `/` (NexusOverview, owner 2026-11-09 01:55: 이전 요약 어디갔어) so the template draws no second lead/kpis/주의; one header with the collector head pills', () => {
     const m = mode('nexus');
     page('nexus', { mode: { ...m, nexus: { head: { armed_n: 0, kill: false, gap_age_s: 28, failed_nexus: 3, failed_all: 13 } } as never } });
     expect(document.querySelector('iframe')).toBeNull();

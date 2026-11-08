@@ -31,6 +31,11 @@ import { NxNotFound, NxRedirect, setNxSignal } from './shims/navigation';
 import { READONLY_EVENT } from './shims/fetch';
 import { NexusNav } from './NexusNav';
 import Link from './shims/link';
+import type { HubMode } from '../../shared/hub-types';
+import { NexusOverview } from './NexusOverview';
+
+/** 허브가 넘기는 요약 자료(mode.nexus·page·alerts) 와 시각 — 홈 `/` 에서만 쓴다. */
+export type NexusAppProps = { mode?: HubMode; now: number };
 
 /* ───────── 묶음 표식(data-section) — 대시보드 ThemeRoot 가 <html> 에 붙이던 것을 .nxr 에 붙인다 ───────── */
 function sectionOf(path: string): string {
@@ -132,7 +137,7 @@ function LoadingView({ what }: { what: string }) {
   return <div className="nx-note nx-loading" role="status" aria-live="polite">{what} 화면 불러오는 중…</div>;
 }
 
-function RouteView() {
+function RouteView({ mode, now }: NexusAppProps) {
   const { loc, navigate, tick } = useNexusRouter();
   const m = useMemo(() => matchRoute(loc.path), [loc.path]);
   const key = `${loc.path}?${loc.search.toString()}#${tick}`;
@@ -145,6 +150,8 @@ function RouteView() {
   });
   useEffect(() => () => setNxSignal(null), []);
   if (!m || nfKey === key) return <NotFoundView />;
+  // 홈 `/` = 허브 요약(NexusOverview, 908fad9 NexusHome 복원). 대시보드 원본 받은편지함은 그 안에 접혀 있다. 다른 142 경로는 대시보드 화면 그대로.
+  if (loc.path === '/' && mode) return <NexusOverview mode={mode} now={now} />;
   const Page = lazyFor(m.route);
   const props: PageProps = { params: m.params, searchParams: searchObj(loc.search) };
   return (
@@ -191,7 +198,7 @@ function onBodyClick(e: MouseEvent<HTMLDivElement>, loc: NexusLoc, navigate: (h:
   navigate(raw);
 }
 
-function Body() {
+function Body({ mode, now }: NexusAppProps) {
   const { loc, navigate } = useNexusRouter();
   const theme = useDashTheme();
   const section = useMemo(() => sectionOf(loc.path), [loc.path]);
@@ -204,17 +211,17 @@ function Body() {
         <div className="h7-bar"><div className="h7-row2"><div className="h7-sub" id="obs-navsub" /><div className="h7-head" id="obs-navhead" /></div></div>
       </nav>
       <main className="nx-page" data-testid="nexus-page">
-        <RouteView />
+        <RouteView mode={mode} now={now} />
       </main>
       <CoinDrawer />
     </div>
   );
 }
 
-export function NexusApp() {
+export function NexusApp({ mode, now }: NexusAppProps) {
   return (
     <NexusRouterProvider>
-      <Body />
+      <Body mode={mode} now={now} />
     </NexusRouterProvider>
   );
 }
