@@ -4,13 +4,15 @@
  *
  *  - 가설 게이트: a five-step ladder per hypothesis and the base variant's mean-R 95% interval drawn against 0.
  *  - 페이퍼 북: one row per book, sorted by return, with the drawdown drawn as a bar. The equal starting cash is small print.
- *  - 좋은자리 후보: one card per live entry zone with a price ruler (stop, entry band, targets on one scale) and its expiry.
+ *  - 좋은자리 후보: fail-closed. The panel recommends only zones backed by a validated evidence record (server-side,
+ *    strategyEvidence.ts); with none it says 추천 없음 and why, by count. The raw feed stays behind one closed fold,
+ *    '원시 탐지 · 미검증', one card per unexpired row with a price ruler and its expiry — never counted as a recommendation.
  *
  * Read-only like the rest of the room: no <button>, no form, nothing that asks for a run. The one disclosure is on the phone:
  * a 좋은자리 card shows symbol, side, badge, entry band and time left, and folds the ruler, prices, 무효 조건 and rationale. PASS is earned by the lab's
  * own rule only; nothing here says 검증됨. A field the source does not give is shown as 없음, never estimated.
  */
-import type { EntryZone, EntryZones, LabGate, LabGateFamily, LabBacktest, TradingMerged, Ver2Book, Ver2LedgerStat } from '../../shared/hub-types';
+import type { EntryZone, EntryZones, LabGate, LabGateFamily, LabBacktest, TradingMerged, Ver2Book, Ver2LedgerStat, ZoneDenyReason, ZoneRecommendation } from '../../shared/hub-types';
 import { Spark } from './HubSections';
 import { saidError } from './plain';
 import { relTime } from './time';
@@ -53,9 +55,14 @@ const SIDE_KO = { long: '롱', short: '숏', neutral: '양방향' } as const;
 export type BookKind = 'hyp' | 'legacy' | 'other';
 export const bookKind = (id: string): BookKind => (/^hyp_/i.test(id) ? 'hyp' : /^(kpb|fcv|zoo3)_/i.test(id) ? 'legacy' : 'other');
 
-const Badge = ({ kind, children, title }: { kind: 'paper' | 'cand' | 'legacy' | 'proxy'; children: React.ReactNode; title?: string }) => <span className={`tl-badge ${kind}`} title={title}>{children}</span>;
+const Badge = ({ kind, children, title }: { kind: 'paper' | 'cand' | 'legacy' | 'proxy' | 'raw' | 'rec'; children: React.ReactNode; title?: string }) => <span className={`tl-badge ${kind}`} title={title}>{children}</span>;
 /** The only status word a hypothesis-side item ever gets while PASS is 0 (and it stays the word after: paper is not proof). */
 const CANDIDATE = '후보 · 섀도우';
+/** Every feed row, whatever its own flags say. */
+export const RAW_WORD = '원시 탐지 · 미검증';
+/** A zone the evidence registry covers (strategyEvidence.ts). Not 검증됨: the record was checked, the trade was not. */
+export const REC_WORD = '추천 · 근거 기록 충족';
+export const NO_REC = '검증 근거를 충족한 전략 없음 · 추천 없음';
 
 const Head = ({ title, say, aside, testid }: { title: string; say: React.ReactNode; aside?: React.ReactNode; testid: string }) => (
   <div className="tl-head" data-testid={`${testid}-head`}>
@@ -246,7 +253,7 @@ function Ruler({ z }: { z: EntryZone }) {
   );
 }
 
-function ZoneCard({ z, now }: { z: EntryZone; now: number }) {
+function ZoneCard({ z, now, rec }: { z: EntryZone; now: number; rec?: ZoneRecommendation['evidence'] }) {
   const phone = useIsPhone();
   const left = leftText(z.validUntil, now);
   const urgent = Date.parse(z.validUntil) - now < URGENT_MS;
@@ -276,13 +283,14 @@ function ZoneCard({ z, now }: { z: EntryZone; now: number }) {
       {z.invalid && <p className="tl-zone-inv">무효 조건 · {z.invalid}</p>}
       {z.rationale && <p className="tl-zone-why">{z.rationale}</p>}
       <p className="tl-zone-src">{z.sourceLabel}{z.at ? ` · ${relTime(z.at, now)}` : ''}</p>
+      {rec && <p className="tl-zone-ev" data-testid={`tl-zone-ev-${z.id}`}>근거 · {rec.strategyId} {rec.version} · 표본 {rec.sampleSize} · 독립 OOS {kstShort(rec.evalWindow.from)} – {kstShort(rec.evalWindow.to)} · 결과 {kstShort(rec.resultAt)} · 만료 전 {leftText(rec.validUntil, now) ?? '만료'} · {rec.source}</p>}
     </>
   );
   const top = (
     <div className="tl-zone-top">
       <b className="tl-zone-sym">{z.symbol}</b>
       <span className={`tl-zone-side ${z.side}`}>{z.side === 'long' ? '롱' : '숏'}</span>
-      <Badge kind="cand">{CANDIDATE}</Badge>
+      {rec ? <Badge kind="rec">{REC_WORD}</Badge> : <Badge kind="raw">{RAW_WORD}</Badge>}
     </div>
   );
   // phone: what to act on stays in view, the rest folds (closed by default)
@@ -312,47 +320,75 @@ function ZoneCard({ z, now }: { z: EntryZone; now: number }) {
 
 const VIA_WORD: Record<EntryZones['via'], string> = { state: '', mirror: '보조 사본에서 읽음', none: '' };
 
+/** Reason codes in the page's words. The registry-level three say 근거 파일; the rest say what the record or the row lacked. */
+export const DENY_KO: Record<ZoneDenyReason, string> = {
+  'evidence-unavailable': '근거 파일 없음', 'evidence-read-error': '근거 파일 읽기 실패', 'evidence-unparseable': '근거 파일 형식 오류',
+  'no-evidence-ref': '근거 참조 없음', 'evidence-not-found': '참조한 근거 없음', 'evidence-conflict': '근거 불일치', 'zone-ref-incomplete': '참조 불완전',
+  'missing-strategy-id': '전략 ID 없음', 'missing-version': '버전 없음', 'missing-config-hash': '설정 해시 없음', 'missing-universe': '유니버스 없음', 'missing-cost-model': '비용 모델 없음',
+  'missing-eval-window': 'OOS 평가 구간 없음', 'eval-not-independent': 'OOS 독립성 미확인', 'missing-sample-size': '표본 수 없음', 'missing-result-date': '결과 일자 없음',
+  'expired': '근거 만료', 'accounting-invalid': '회계 검증 미통과', 'missing-provenance': '출처 경로 없음',
+};
+export const EVIDENCE_KO = { absent: '근거 파일 없음 (미제공)', error: '근거 파일 읽기 실패', ok: '' } as const;
+
+/** `근거 참조 없음 12 · 근거 만료 1`, biggest first. */
+export function denySummary(denied: EntryZones['denied']): string {
+  return (Object.entries(denied) as [ZoneDenyReason, number][]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${DENY_KO[k] ?? k} ${n}`).join(' · ');
+}
+
 export function ZoneBoard({ zones, now }: { zones: EntryZones; now: number }) {
-  const list = zones.zones;
-  const soonest = zones.soonest ?? [...list].sort((a, b) => Date.parse(a.validUntil) - Date.parse(b.validUntil))[0]?.validUntil;
-  const bySrc = [...list.reduce((m, z) => m.set(z.sourceLabel, (m.get(z.sourceLabel) ?? 0) + 1), new Map<string, number>())];
-  const valid = Math.max(list.length, zones.valid ?? 0);
-  const say = zones.via === 'none' ? '자리 피드를 읽지 못했습니다' : list.length === 0 ? '지금 유효한 자리 없음' : <>지금 유효 {valid}곳{soonest ? ` · 가장 빠른 만료 ${leftText(soonest, now) ?? '곧'}` : ''}</>;
+  const rec = zones.recommended ?? [];
+  const raw = zones.raw ?? [];
+  const valid = Math.max(raw.length, zones.valid ?? 0);
+  const soonest = zones.soonest ?? [...raw].sort((a, b) => Date.parse(a.validUntil) - Date.parse(b.validUntil))[0]?.validUntil;
+  const bySrc = [...raw.reduce((m, z) => m.set(z.sourceLabel, (m.get(z.sourceLabel) ?? 0) + 1), new Map<string, number>())];
+  const evWord = zones.evidence ? EVIDENCE_KO[zones.evidence.status] : EVIDENCE_KO.absent;
+  const denies = denySummary(zones.denied ?? {});
+  // the recommendation count is the recommended list and nothing else: raw rows never add to it
+  const say = rec.length === 0 ? NO_REC : <>추천 {rec.length}곳 · 근거 기록 {zones.evidence?.records ?? 0}건</>;
+  const aside = [evWord && zones.evidence?.status !== 'ok' ? evWord : zones.evidence?.status === 'ok' ? `근거 기록 ${zones.evidence.records}건` : '', denies ? `미추천 사유 · ${denies}` : '', '주문 없음'].filter(Boolean).join(' · ');
   const hidden = [zones.expired ? `만료 ${zones.expired} 숨김` : '', zones.dupes ? `중복 ${zones.dupes} 합침` : '', VIA_WORD[zones.via]].filter(Boolean);
   // the open cards are the ones about to expire, not whichever the feed listed first
   const until = (z: EntryZone) => Date.parse(z.validUntil) || Infinity;
-  const ordered = [...list].sort((a, b) => until(a) - until(b));
+  const ordered = [...raw].sort((a, b) => until(a) - until(b));
   const first = ordered.slice(0, OPEN_ZONES), rest = ordered.slice(OPEN_ZONES);
   const restBySrc = [...rest.reduce((m, z) => m.set(z.sourceLabel, [...(m.get(z.sourceLabel) ?? []), z]), new Map<string, EntryZone[]>())]
     .map(([k, zs]) => [k, zs] as const);
+  const rawSay = zones.via === 'none' ? '자리 피드를 읽지 못했습니다' : raw.length === 0 ? '만료 전 자리 없음' : <>만료 전 {valid}곳{soonest ? ` · 가장 빠른 만료 ${leftText(soonest, now) ?? '곧'}` : ''}</>;
   return (
     <section id="hub-zones" className="sec open-static tl tl-zones" aria-label="좋은자리 후보" data-testid="tl-zones">
-      <Head testid="tl-zones" title="좋은자리 후보" say={say}
-        aside={list.length > 0 || hidden.length > 0 ? <>{valid > list.length ? `최근 ${list.length}곳 중 ` : ''}{bySrc.map(([k, n]) => `${k} ${n}`).join(' · ')}{hidden.length ? `${bySrc.length ? ' · ' : ''}${hidden.join(' · ')}` : ''} · 모두 {CANDIDATE} · 주문 없음</> : undefined} />
-      {first.length > 0 && <ul className="tl-zone-grid">{first.map((z) => <ZoneCard key={z.id} z={z} now={now} />)}</ul>}
-      {rest.length > 0 && (
-        <div className="tl-rest" data-testid="tl-zones-rest">
-          <p className="tl-rest-h">나머지 {rest.length}곳 · 진입 구간과 남은 시간만{valid > list.length ? ` · 최근 ${list.length}곳까지 표시` : ''}</p>
-          {/* grouped by source, soonest expiry first: the source is said once per group instead of on every row */}
-          <div className="tl-rest-groups">
-            {restBySrc.map(([src, zs]) => (
-              <div key={src} className="tl-rest-group">
-                <p className="tl-rest-g">{src} · {zs.length}곳</p>
-                <ul>
-                  {zs.map((z) => (
-                    <li key={z.id} data-testid={`tl-zone-${z.id}`}>
-                      <b>{z.symbol}</b>
-                      <span className={`tl-rest-side ${z.side}`}>{z.side === 'long' ? '롱' : '숏'}</span>
-                      <span className="tl-rest-px">{price(z.entryLo)} – {price(z.entryHi)}</span>
-                      <span className={`tl-rest-until${Date.parse(z.validUntil) - now < URGENT_MS ? ' urgent' : ''}`}>{leftText(z.validUntil, now) ?? '만료'}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
+      <Head testid="tl-zones" title="좋은자리 후보" say={say} aside={aside} />
+      {rec.length > 0 && <ul className="tl-zone-grid" data-testid="tl-zones-rec">{rec.map((r) => <ZoneCard key={r.zone.id} z={r.zone} now={now} rec={r.evidence} />)}</ul>}
+      {/* the raw feed: one closed fold, opt-in, no control beyond the disclosure itself */}
+      <details className="tl-raw" data-testid="tl-zones-raw">
+        <summary className="tl-raw-sum"><span className="tl-raw-title">{RAW_WORD} ({valid})</span><span className="tl-raw-say">{rawSay}</span></summary>
+        <p className="tl-raw-note" data-testid="tl-zones-raw-note">
+          {valid > raw.length ? `최근 ${raw.length}곳 중 ` : ''}{bySrc.map(([k, n]) => `${k} ${n}`).join(' · ')}{hidden.length ? `${bySrc.length ? ' · ' : ''}${hidden.join(' · ')}` : ''}{bySrc.length || hidden.length ? ' · ' : ''}모두 {RAW_WORD} · 추천 수에 포함 안 됨 · 주문 없음
+        </p>
+        {first.length > 0 && <ul className="tl-zone-grid">{first.map((z) => <ZoneCard key={z.id} z={z} now={now} />)}</ul>}
+        {rest.length > 0 && (
+          <div className="tl-rest" data-testid="tl-zones-rest">
+            <p className="tl-rest-h">나머지 {rest.length}곳 · 진입 구간과 남은 시간만{valid > raw.length ? ` · 최근 ${raw.length}곳까지 표시` : ''}</p>
+            {/* grouped by source, soonest expiry first: the source is said once per group instead of on every row */}
+            <div className="tl-rest-groups">
+              {restBySrc.map(([src, zs]) => (
+                <div key={src} className="tl-rest-group">
+                  <p className="tl-rest-g">{src} · {zs.length}곳</p>
+                  <ul>
+                    {zs.map((z) => (
+                      <li key={z.id} data-testid={`tl-zone-${z.id}`}>
+                        <b>{z.symbol}</b>
+                        <span className={`tl-rest-side ${z.side}`}>{z.side === 'long' ? '롱' : '숏'}</span>
+                        <span className="tl-rest-px">{price(z.entryLo)} – {price(z.entryHi)}</span>
+                        <span className={`tl-rest-until${Date.parse(z.validUntil) - now < URGENT_MS ? ' urgent' : ''}`}>{leftText(z.validUntil, now) ?? '만료'}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </details>
     </section>
   );
 }

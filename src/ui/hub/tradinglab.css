@@ -17,6 +17,17 @@
 .tl-badge.paper { color: var(--hub-info); background: var(--hub-info-soft); }
 .tl-badge.cand { color: var(--hub-warn); background: var(--hub-warn-soft); }
 .tl-badge.legacy { color: var(--faint); background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.tl-badge.raw { color: var(--faint); background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.tl-badge.rec { color: var(--hub-ok); background: var(--hub-ok-soft, var(--pill-bg)); }
+.tl-raw { margin-top: 12px; border-radius: var(--r-panel, 16px); background: var(--panel); box-shadow: var(--raise); padding: 0 0 8px; }
+.tl-raw > summary { list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 10px 16px; font-size: var(--fs-xs); color: var(--muted); }
+.tl-raw > summary::-webkit-details-marker { display: none; }
+.tl-raw > summary::before { content: '▸'; margin-right: 6px; color: var(--faint); }
+.tl-raw[open] > summary::before { content: '▾'; }
+.tl-raw-title { font-weight: 600; color: var(--fg-strong); }
+.tl-raw-note { margin: 0; padding: 0 16px 8px; font-size: var(--fs-2xs); color: var(--faint); }
+.tl-raw .tl-zone-grid { padding: 0 12px; }
+.tl-zone-ev { margin: 4px 0 0; font-size: var(--fs-2xs); color: var(--hub-ok); overflow-wrap: anywhere; }
 .tl-badge.proxy { color: var(--faint); background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); border-radius: var(--r-row, 8px); }
 
 /* ───────── 가설 게이트 ───────── */

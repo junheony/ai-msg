@@ -13,6 +13,7 @@
 import path from 'node:path';
 import type { EntryZone, EntryZones, LabBacktest, LabDesk, LabGate, LabGateFamily, LabGateStep, Ver2Book } from '../../shared/hub-types';
 import { SLOW_CACHE_MS, isObj, num, objs, scrub, slowCache, str, toIso, type HubDeps } from './shared';
+import { readEvidenceRegistry, splitZones, type EvidenceRegistry } from './strategyEvidence';
 
 export const HYP_DIR = 'cblabx-lab/hypotheses';
 export const ZONES_FILE = '.local/state/lab_entry_zones.jsonl';
@@ -143,11 +144,19 @@ export function parseZone(r: Record<string, unknown>): EntryZone | 'not-paper' |
     stop: zoneNum(r.stop), tp1: zoneNum(r.tp1), tp2: zoneNum(r.tp2),
     invalid: scrub(r.invalid_below_or_above ?? r.invalid_if, 160) || null, validUntil,
     rationale: scrub(r.rationale, 200), source: scrub(src, 30), sourceLabel: known?.label ?? (scrub(src, 30) || '출처 미상'), family: known?.family ?? null, at,
+    // a *reference* to evidence only; pass/grade/verified/accounting flags on the row are deliberately not read
+    evidenceId: scrub(r.evidence_id, 80) || null, strategyId: scrub(r.strategy_id, 80) || null, configHash: scrub(r.config_hash, 128) || null,
   };
 }
 
-/** Hide what has expired, keep the newest row per id, newest first. */
-export function buildZones(rows: Record<string, unknown>[], via: EntryZones['via'], nowMs: number): EntryZones {
+const NO_REGISTRY: EvidenceRegistry = { status: 'absent', records: new Map(), error: null };
+const EMPTY_ZONES = (via: EntryZones['via']): EntryZones => ({ via, recommended: [], raw: [], denied: {}, evidence: { status: 'absent', records: 0 }, valid: 0, soonest: null, read: 0, expired: 0, dupes: 0, dropped: 0, at: null });
+
+/**
+ * Hide what has expired, keep the newest row per id, newest first → `raw`; then judge every unexpired zone against the
+ * evidence registry → `recommended` + `denied`. With no registry (the default) every zone is denied `evidence-unavailable`.
+ */
+export function buildZones(rows: Record<string, unknown>[], via: EntryZones['via'], nowMs: number, reg: EvidenceRegistry = NO_REGISTRY): EntryZones {
   const byId = new Map<string, EntryZone>();
   let expired = 0, dupes = 0, dropped = 0;
   for (const r of rows) {
@@ -161,7 +170,9 @@ export function buildZones(rows: Record<string, unknown>[], via: EntryZones['via
   const zones = [...byId.values()].sort((a, b) => (b.at ?? '').localeCompare(a.at ?? '') || a.validUntil.localeCompare(b.validUntil));
   const stamps = zones.map((z) => z.at).filter((v): v is string => !!v).sort();
   const soonest = zones.reduce<string | null>((m, z) => (m === null || Date.parse(z.validUntil) < Date.parse(m) ? z.validUntil : m), null);
-  return { via, zones: zones.slice(0, MAX_ZONES), valid: zones.length, soonest, read: rows.length, expired, dupes, dropped, at: stamps[stamps.length - 1] ?? null };
+  const { recommended, denied } = splitZones(zones, reg, nowMs);
+  const evidence = { status: reg.status, records: reg.records.size };
+  return { via, recommended, raw: zones.slice(0, MAX_ZONES), denied, evidence, valid: zones.length, soonest, read: rows.length, expired, dupes, dropped, at: stamps[stamps.length - 1] ?? null };
 }
 
 export function parseJsonl(text: string | null, tail: boolean): Record<string, unknown>[] {
@@ -176,11 +187,14 @@ export function parseJsonl(text: string | null, tail: boolean): Record<string, u
 
 export async function readZones(deps: HubDeps): Promise<EntryZones> {
   const now = deps.now();
-  const rows = parseJsonl(await deps.readTail(path.join(deps.home, ZONES_FILE), ZONES_TAIL_BYTES).catch(() => null), true);
-  if (rows.length > 0) return buildZones(rows, 'state', now);
+  const [rows, reg] = await Promise.all([
+    deps.readTail(path.join(deps.home, ZONES_FILE), ZONES_TAIL_BYTES).catch(() => null).then((t) => parseJsonl(t, true)),
+    readEvidenceRegistry(deps),
+  ]);
+  if (rows.length > 0) return buildZones(rows, 'state', now, reg);
   const mirror = await readJson(deps, path.join(deps.home, ZONES_MIRROR));
   const cards = isObj(mirror) ? objs(mirror.cards) : [];
-  return cards.length > 0 ? buildZones(cards, 'mirror', now) : { via: 'none', zones: [], valid: 0, soonest: null, read: 0, expired: 0, dupes: 0, dropped: 0, at: null };
+  return cards.length > 0 ? buildZones(cards, 'mirror', now, reg) : { ...EMPTY_ZONES('none'), evidence: { status: reg.status, records: reg.records.size } };
 }
 
 /* ───────── collector ───────── */

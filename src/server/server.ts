@@ -411,7 +411,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     const tradingSr = createSrService({ fetchJson: fetchSrJson });
     const binanceAccount = createBinanceAccountLive({ configDir: cfg.configDir, home: cfg.home });
     const hub = {
-      status: createHubStatus(liveHubDeps({ home: cfg.home, host: os.hostname(), ...(gameStudioDir ? { studioDir: gameStudioDir } : {}), self: hubSelf }), { history: hubHistory }),
+      status: createHubStatus(liveHubDeps({ home: cfg.home, host: os.hostname(), configDir: cfg.configDir, ...(gameStudioDir ? { studioDir: gameStudioDir } : {}), self: hubSelf }), { history: hubHistory }),
       // Read-only media the hub pages show (영상 renders, 게임 builds); see hub/files.ts for the allowlist.
       fileRoots: { video: path.join(cfg.home, 'engineering-shorts'), game: path.join(cfg.home, 'games'), ...(gameStudioDir ? studioFileRoots(cfg.home) : {}) },
       ...(gameStudioDir ? { pipelineDoc: path.join(cfg.repoRoot, 'docs', 'GAME_PIPELINE.md') } : {}),

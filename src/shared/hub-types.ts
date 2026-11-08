@@ -432,8 +432,31 @@ export interface LabGate { ok: boolean; families: LabGateFamily[]; pass: number;
 export interface EntryZone {
   id: string; symbol: string; side: 'long' | 'short'; entryLo: number; entryHi: number; stop: number | null; tp1: number | null; tp2: number | null;
   invalid: string | null; validUntil: string; rationale: string; source: string; sourceLabel: string; family: string | null; at: string | null;
+  /** The evidence record this zone claims (`evidence_id` / `strategy_id` / `config_hash` on the row); null = the row makes no claim. Only a reference — never proof. */
+  evidenceId: string | null; strategyId: string | null; configHash: string | null;
 }
-export interface EntryZones { via: 'state' | 'mirror' | 'none'; zones: EntryZone[]; /** Zones valid now, before the MAX_ZONES cap on `zones`. Absent on an older server. */ valid?: number; /** Earliest valid_until over every valid zone (not only the capped list). */ soonest?: string | null; /** Rows read before filtering. */ read: number; expired: number; dupes: number; /** Rows dropped because they were not mode=paper or were malformed. */ dropped: number; at: string | null }
+/** Why a raw zone is not a recommendation (strategyEvidence.ts, docs/STRATEGY_EVIDENCE.md). `evidence-*` = the registry itself; the rest = this zone/record. */
+export type ZoneDenyReason =
+  | 'evidence-unavailable' | 'evidence-read-error' | 'evidence-unparseable'
+  | 'no-evidence-ref' | 'evidence-not-found' | 'evidence-conflict' | 'zone-ref-incomplete'
+  | 'missing-strategy-id' | 'missing-version' | 'missing-config-hash' | 'missing-universe' | 'missing-cost-model' | 'missing-eval-window' | 'eval-not-independent'
+  | 'missing-sample-size' | 'missing-result-date' | 'expired' | 'accounting-invalid' | 'missing-provenance';
+/** The validated evidence a recommendation rests on, as read from the registry record (never from the zone row). */
+export interface ZoneEvidence { strategyId: string; version: string; configHash: string; sampleSize: number; evalWindow: { from: string; to: string }; resultAt: string; validUntil: string; source: string; provenance: string }
+export interface ZoneRecommendation { zone: EntryZone; evidence: ZoneEvidence }
+export interface EntryZones {
+  via: 'state' | 'mirror' | 'none';
+  /** Zones backed by a validated evidence record. The only list the page recommends from; empty is the normal state. */
+  recommended: ZoneRecommendation[];
+  /** Every unexpired feed row (newest per id, capped at MAX_ZONES): 원시 탐지 · 미검증. Never counted as a recommendation. */
+  raw: EntryZone[];
+  /** Denials by reason over every raw zone (before the cap). */
+  denied: Partial<Record<ZoneDenyReason, number>>;
+  /** The registry `<configDir>/strategy-evidence.json`: absent / error / ok with its record count. */
+  evidence: { status: 'absent' | 'error' | 'ok'; records: number };
+  /** Raw zones unexpired now, before the MAX_ZONES cap on `raw`. */ valid: number; /** Earliest valid_until over every unexpired raw zone (not only the capped list). */ soonest: string | null;
+  /** Rows read before filtering. */ read: number; expired: number; dupes: number; /** Rows dropped because they were not mode=paper or were malformed. */ dropped: number; at: string | null;
+}
 export interface LabDesk { gate: LabGate; zones: EntryZones }
 
 export interface HubStatus {

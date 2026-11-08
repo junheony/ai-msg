@@ -5,8 +5,9 @@ import type { LabBacktest, LabGate, LabGateFamily, TradingMerged, Ver2Book } fro
 import { BOT_NOW, LEDGER_HEALTH, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY, PAPER_EQUITY, PAPER_EVENTS, PAPER_STATE, PAPER_TRADES, STATUS_8830 } from '../../server/hub/__fixtures__/trading-bots';
 import { buildLedger, buildPaper, parseEquity } from '../../server/hub/cblabx';
 import { FAMILIES, buildZones, gateSteps, joinBooks } from '../../server/hub/labDesk';
+import { EXAMPLE_EVIDENCE_ID, EXAMPLE_REGISTRY, exampleZoneRow } from '../../server/hub/__fixtures__/strategy-evidence';
 import { buildRoom } from '../../server/hub/tradingRoom';
-import { TradingLab, bookKind, kstShort, leftText, price } from './TradingLab';
+import { NO_REC, RAW_WORD, REC_WORD, TradingLab, bookKind, kstShort, leftText, price } from './TradingLab';
 
 const H = 3_600_000;
 const kst = (ms: number): string => new Date(ms + 9 * H).toISOString().slice(0, 19).replace('T', ' ') + ' KST';
@@ -27,13 +28,13 @@ function gate(): LabGate {
 }
 const zone = (id: string, o: Record<string, unknown> = {}) => ({ id, mode: 'paper', symbol: `${id.toUpperCase()}USDT`, side: 'long', entry_zone: [100, 98], stop: 95, tp1: 106, tp2: 110, valid_until_kst: kst(BOT_NOW + 5 * H), ts_kst: kst(BOT_NOW - H), source: 'h1_shadow', rationale: '지지 재시험', ...o });
 
-function merged(o: { books?: Ver2Book[]; zones?: Record<string, unknown>[]; lab?: false } = {}): TradingMerged {
+function merged(o: { books?: Ver2Book[]; zones?: Record<string, unknown>[]; lab?: false; registry?: Parameters<typeof buildZones>[3] } = {}): TradingMerged {
   const paper = buildPaper(PAPER_STATE, null, PAPER_TRADES, parseEquity(PAPER_EQUITY), PAPER_EVENTS);
   const books = o.books ?? paper.books;
   return {
     room: buildRoom({ status: STATUS_8830, snapshot: null, statusError: null }, BOT_NOW),
     ver2: { paper: { ...paper, books }, ledger: buildLedger(LEDGER_HEALTH, null, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY) },
-    ...(o.lab === false ? {} : { lab: { gate: joinBooks(gate(), books), zones: buildZones(o.zones ?? [zone('sol'), zone('eth', { side: 'short', entry_zone: [2000, 2010], stop: 2050, tp1: 1950, tp2: null })], 'state', BOT_NOW) } }),
+    ...(o.lab === false ? {} : { lab: { gate: joinBooks(gate(), books), zones: buildZones(o.zones ?? [zone('sol'), zone('eth', { side: 'short', entry_zone: [2000, 2010], stop: 2050, tp1: 1950, tp2: null })], 'state', BOT_NOW, o.registry) } }),
   };
 }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -43,9 +44,12 @@ describe('TradingLab', () => {
     const { container } = render(<TradingLab t={merged()} now={BOT_NOW} />);
     const ids = [...container.querySelectorAll('section')].map((s) => s.id);
     expect(ids).toEqual(['hub-gate', 'hub-books', 'hub-zones']);
-    expect(container.querySelectorAll('button, input, select, textarea, form, details, summary, a, [onclick], [role="button"]')).toHaveLength(0);
+    expect(container.querySelectorAll('button, input, select, textarea, form, a, [onclick], [role="button"]')).toHaveLength(0);
+    // the raw-feed fold is the only disclosure on the desktop, and it starts closed
+    expect([...container.querySelectorAll('details')].map((d) => d.className)).toEqual(['tl-raw']);
+    expect((container.querySelector('details.tl-raw') as HTMLDetailsElement).open).toBe(false);
     const text = container.textContent ?? '';
-    expect(text).not.toContain('검증됨');
+    expect(text).not.toContain('검증됨'); expect(text).not.toContain('유효');
     expect(text).not.toMatch(/8771|8783|8792|8793|8830|9320|\/api\/|\.service|\.jsonl?|cblabx-|\/home\/|\/Users\//);
   });
 
@@ -83,17 +87,37 @@ describe('TradingLab', () => {
     expect(screen.getByTestId('tl-books-head').textContent).toContain('시작 자금 모두 $60,000');
   });
 
-  it('draws zone cards as candidates with countdown and prices high to low, then a static list past nine', () => {
+  it('by default recommends nothing: the empty-state line, the denial counts, and the raw feed behind a closed fold', () => {
     const many = Array.from({ length: 12 }, (_, i) => zone(`z${i}`, { ts_kst: kst(BOT_NOW - (i + 1) * 60_000) }));
     render(<TradingLab t={merged({ zones: many })} now={BOT_NOW} />);
-    const cards = screen.getByTestId('tl-zones').querySelectorAll('li.tl-zone');
+    const head = screen.getByTestId('tl-zones-head');
+    expect(head.textContent).toContain(NO_REC); expect(head.textContent).toContain('근거 파일 없음 (미제공)'); expect(head.textContent).toContain('미추천 사유 · 근거 파일 없음 12');
+    expect(head.textContent).not.toMatch(/추천 \d+곳/); expect(screen.queryByTestId('tl-zones-rec')).toBeNull();
+    const fold = screen.getByTestId('tl-zones-raw') as HTMLDetailsElement;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector('summary')!.textContent).toContain(`${RAW_WORD} (12)`); expect(fold.querySelector('summary')!.textContent).toContain('만료 전 12곳');
+    expect(screen.getByTestId('tl-zones-raw-note').textContent).toContain('추천 수에 포함 안 됨');
+    // inside the fold: the existing cards, badged raw, countdown and prices high to low, then a static list past nine
+    const cards = fold.querySelectorAll('li.tl-zone');
     expect(cards).toHaveLength(9);
     const c = screen.getByTestId('tl-zone-z0');
-    expect(c.textContent).toContain('후보 · 섀도우'); expect(c.textContent).toContain('5시간 남음 · 10-31 20:16 까지'); expect(c.textContent).toContain('H1 섀도우');
+    expect(c.textContent).toContain(RAW_WORD); expect(c.textContent).not.toContain('후보 · 섀도우'); expect(c.textContent).toContain('5시간 남음 · 10-31 20:16 까지'); expect(c.textContent).toContain('H1 섀도우');
     expect([...c.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['목표 2', '목표 1', '진입', '손절']);
     const rest = screen.getByTestId('tl-zones-rest');
-    expect(rest.textContent).toContain('나머지 3곳'); expect(rest.textContent).not.toContain('까지 표시');
-    expect(screen.getByTestId('tl-zones-head').textContent).toContain('지금 유효 12곳'); expect(within(rest).getAllByRole('listitem')).toHaveLength(3);
+    expect(rest.textContent).toContain('나머지 3곳'); expect(within(rest).getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('recommends only the zone whose evidence record validates, keeps the same raw row in the raw fold too, and never says 검증됨', () => {
+    const rows = [exampleZoneRow(BOT_NOW), zone('forged', { pass: true, grade: 'A', verified: true, accounting_valid: true })];
+    const { container } = render(<TradingLab t={merged({ zones: rows, registry: EXAMPLE_REGISTRY(BOT_NOW) })} now={BOT_NOW} />);
+    const head = screen.getByTestId('tl-zones-head');
+    expect(head.textContent).toContain('추천 1곳'); expect(head.textContent).toContain('근거 기록 1건'); expect(head.textContent).toContain('미추천 사유 · 근거 참조 없음 1');
+    const rec = screen.getByTestId('tl-zones-rec');
+    expect(rec.querySelectorAll('li.tl-zone')).toHaveLength(1);
+    expect(rec.textContent).toContain(REC_WORD); expect(rec.textContent).toContain('EXAMPLE'); expect(within(rec).getByTestId(`tl-zone-ev-${EXAMPLE_EVIDENCE_ID}`).textContent).toContain('표본 240');
+    const fold = screen.getByTestId('tl-zones-raw');
+    expect(fold.querySelector('summary')!.textContent).toContain(`${RAW_WORD} (2)`); expect(fold.querySelectorAll('li.tl-zone')).toHaveLength(2);
+    expect(container.textContent).not.toContain('검증됨');
   });
 
   it('opens the nine soonest-expiring zones as cards; a later-listed zone about to expire is not buried in the list', () => {
@@ -111,19 +135,20 @@ describe('TradingLab', () => {
     const more = screen.getByTestId('tl-zone-more-sol') as HTMLDetailsElement;
     expect(more.open).toBe(false);
     const shown = [...c.children].filter((e) => e !== more).map((e) => e.textContent).join(' ');
-    for (const w of ['SOLUSDT', '롱', '후보 · 섀도우', '진입 98.00 – 100.00', '5시간 남음']) expect(shown).toContain(w);
+    for (const w of ['SOLUSDT', '롱', RAW_WORD, '진입 98.00 – 100.00', '5시간 남음']) expect(shown).toContain(w);
     expect(shown).not.toContain('손절'); expect(shown).not.toContain('지지 재시험');
     // the ruler, prices, 무효 조건 and rationale are all still there, behind the fold
     expect(more.querySelector('.tl-ruler')).toBeTruthy(); expect(more.textContent).toContain('지지 재시험'); expect(more.querySelectorAll('dt')).toHaveLength(4);
     // the fold is the only control: no button, link, form or request
     expect(container.querySelectorAll('button, input, select, textarea, form, a, [onclick], [role="button"]')).toHaveLength(0);
-    expect(container.querySelectorAll('details').length).toBe(container.querySelectorAll('details.tl-zone-more').length);
+    expect(container.querySelectorAll('details').length).toBe(container.querySelectorAll('details.tl-zone-more').length + 1); // + the raw fold
   });
 
   it('shows a calm empty zone state and renders without a lab desk from an older server', () => {
     render(<TradingLab t={merged({ zones: [zone('old', { valid_until_kst: kst(BOT_NOW - H) })] })} now={BOT_NOW} />);
-    expect(screen.getByTestId('tl-zones-head').textContent).toContain('지금 유효한 자리 없음');
-    expect(screen.getByTestId('tl-zones-head').textContent).toContain('만료 1 숨김');
+    expect(screen.getByTestId('tl-zones-head').textContent).toContain(NO_REC);
+    const fold = screen.getByTestId('tl-zones-raw');
+    expect(fold.querySelector('summary')!.textContent).toContain('만료 전 자리 없음'); expect(fold.textContent).toContain('만료 1 숨김');
     cleanup();
     const { container } = render(<TradingLab t={merged({ lab: false })} now={BOT_NOW} />);
     expect([...container.querySelectorAll('section')].map((s) => s.id)).toEqual(['hub-books']);
