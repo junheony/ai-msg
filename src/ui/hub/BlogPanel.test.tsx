@@ -2,7 +2,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { BlogPost, BlogResponse } from '../../shared/blog-types';
-import { BlogPage, publishedPosts, upcomingPosts, whenText } from './BlogPanel';
+import { BlogPage, nextLine, publishedPosts, upcomingPosts, whenText } from './BlogPanel';
 
 afterEach(cleanup);
 
@@ -23,6 +23,12 @@ describe('blog lists', () => {
   it('lists published posts newest first', () => {
     const list = publishedPosts([post({ title: 'a', state: 'DONE', publishedAt: '2026-11-01' }), post({ title: 'b', state: 'DONE', publishedAt: '2026-11-06' })]);
     expect(list.map((p) => p.title)).toEqual(['b', 'a']);
+  });
+  it('names the next dated post under the headline, and says when its day has passed', () => {
+    const ps = [post({ title: 'undated', state: 'APPROVED' }), post({ title: '태국 TDAC', state: 'READY', scheduledAt: '2026-11-10' })];
+    expect(nextLine(ps, Date.parse('2026-11-09T00:00:00Z'))).toBe('다음 발행 11.10 · 네이버 · 태국 TDAC');
+    expect(nextLine(ps, Date.parse('2026-11-11T00:00:00Z'))).toMatch(/^예정일 지남 11.10/);
+    expect(nextLine([post({ title: 'undated', state: 'APPROVED' })], 0)).toBeNull();
   });
   it('shows KST and never invents an hour', () => {
     expect(whenText('2026-11-06T14:08:00Z')).toBe('11.06 23:08');

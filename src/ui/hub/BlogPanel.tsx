@@ -18,6 +18,9 @@ export const liveBlogApi: BlogApi = {
 
 const REFRESH_MS = 60_000;
 const NEW_TAB = { target: '_blank', rel: 'noopener noreferrer' } as const;
+/** The pipeline's folder names, in the page's language (the code stays in the tooltip). */
+const STATE_LABEL: Record<BlogState, string> = { DRAFT: '초안', APPROVED: '승인됨', READY: '발행 대기', DONE: '발행됨' };
+
 const OWNERS: { id: BlogOwner; label: string }[] = [{ id: 'naver-bot', label: '네이버 블로그 자동 운영봇' }, { id: 'blog-auto', label: '블로그자동화' }];
 const CHANNEL_LABEL: Record<string, string> = { naver: '네이버', wordpress: '워드프레스', tistory: '티스토리', medium: '미디엄' };
 const channelLabel = (c: string): string => CHANNEL_LABEL[c] ?? c;
@@ -52,7 +55,7 @@ function Board({ posts }: { posts: BlogPost[] }) {
     <section className="bl-board" aria-label="글 상태 보드">
       <div className="bl-grid bl-columns" aria-hidden="true">
         <span />
-        {BLOG_STATES.map((s) => <span key={s} className="bl-col">{s}<b>{countOf(s)}</b></span>)}
+        {BLOG_STATES.map((s) => <span key={s} className="bl-col" title={s}>{STATE_LABEL[s]}<b>{countOf(s)}</b></span>)}
       </div>
       {lanes.map((lane) => (
         <div key={lane.id} className="bl-owner" data-testid={`blog-owner-${lane.id}`}>
@@ -64,7 +67,7 @@ function Board({ posts }: { posts: BlogPost[] }) {
                 const cards = inLane.filter((p) => p.state === s);
                 return (
                   <div key={s} className="bl-cell" data-state={s} data-empty={cards.length === 0 || undefined}>
-                    <span className="bl-cell-state">{s}</span>
+                    <span className="bl-cell-state">{STATE_LABEL[s]}</span>
                     {cards.map((p) => <Card key={p.id} post={p} />)}
                   </div>
                 );
@@ -175,6 +178,14 @@ export function summaryLine(posts: BlogPost[]): string {
   return waiting > 0 ? `채널별로 ${waiting}편이 발행을 기다리고, ${done}편이 나갔어요.` : `기다리는 글 없이 ${done}편이 나갔어요.`;
 }
 
+/** The one date the owner needs next: the earliest post still to go out on a set date (overdue ones first). */
+export function nextLine(posts: BlogPost[], now: number): string | null {
+  const next = upcomingPosts(posts).find((p) => p.scheduledAt !== null);
+  if (!next) return null;
+  const late = Date.parse(next.scheduledAt!) < now;
+  return `${late ? '예정일 지남' : '다음 발행'} ${whenText(next.scheduledAt!)} · ${channelLabel(next.channel)} · ${next.title}`;
+}
+
 export function BlogPage({ api = liveBlogApi }: { api?: BlogApi }) {
   const [data, setData] = useState<BlogResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -198,6 +209,7 @@ export function BlogPage({ api = liveBlogApi }: { api?: BlogApi }) {
       </header>
     <article className="bl" data-testid="blog-page">
       <p className="bl-voice">{data === null ? (error ?? '글 목록을 불러오는 중이에요.') : summaryLine(data.posts)}</p>
+      {data !== null && nextLine(data.posts, now) !== null && <p className="bl-next" data-testid="blog-next">{nextLine(data.posts, now)}</p>}
       {data !== null && error !== null && <p className="bl-error" role="status">{error} 마지막으로 받은 내용을 보여 주고 있어요.</p>}
       {notes.length > 0 && <p className="bl-quiet">{notes.join(' ')}</p>}
       {data !== null && <><Board posts={data.posts} /><Lists posts={data.posts} now={now} /><Naver naver={data.naver} /></>}
