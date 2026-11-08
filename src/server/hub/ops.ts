@@ -182,8 +182,11 @@ function buildPrinter(p: OpsProfile, row: Record<string, unknown> | null, mirror
   const daemon: Printer['daemon'] = daemonRaw === 'alive' || daemonRaw === 'stalled' || daemonRaw === 'unset' ? daemonRaw : null;
   const heartbeat = latestIso(row ? toIso(row.updated) : null, mirror.heartbeat);
   const hbAgeS = heartbeat ? Math.max(0, (now - Date.parse(heartbeat)) / 1000) : null;
-  const volume = (row ? num(row.volume) : null) ?? mirror.day?.volume ?? null;
-  const cost = (row ? num(row.cost) : null) ?? mirror.day?.cost ?? null;
+  // the mirror's day file is today's only if it says so: a stopped printer's last day must not read as "오늘" (KST or UTC day)
+  const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const mirrorDay = mirror.day?.day && [isoDay(now), isoDay(now + 9 * 3_600_000)].includes(mirror.day.day) ? mirror.day : null;
+  const volume = (row ? num(row.volume) : null) ?? mirrorDay?.volume ?? null;
+  const cost = (row ? num(row.cost) : null) ?? mirrorDay?.cost ?? null;
   const bps = (row ? num(row.bps) : null) ?? (volume && cost !== null && volume > 0 ? (cost / volume) * 1e4 : null);
   const cycleObj = row && isObj(row.cycle) ? row.cycle : null;
   const watchObj = row && isObj(row.watch) ? row.watch : null;
@@ -225,7 +228,7 @@ function buildPrinter(p: OpsProfile, row: Record<string, unknown> | null, mirror
   const noteParts = [...reasons, overCeiling ? `비용 천장 초과 (${fmtBps(bps)} > ${fmtBps(num(ceiling?.bps))})` : null, watch?.why ? `${watch.level && watch.level !== 'OK' ? `[${watch.level}] ` : ''}${watch.why}` : null, host === 'remote' && proc?.pid ? `launchd pid ${proc.pid}` : null, !row && mirror.files ? '상태 API 없음 — 미러 파일 값' : null].filter((x): x is string => !!x);
   return {
     profile: p, name: PROFILE_KO[p], label: (row ? str(row.label, 40) : null) ?? mirror.label, host, hostLabel, daemon, heartbeat, hbAgeS, volume, cost, bps,
-    cycles: mirror.day?.cycles ?? null,
+    cycles: mirrorDay?.cycles ?? null,
     fee: row ? feeTier(row.fee_tier) : null, lifetime: mirror.lifetime, ledger: ledger ? { volume: num(ledger.volume), cost: num(ledger.cost), bps: num(ledger.bps) } : null, markets, lanes,
     cycle: cycleObj ? { status: str(cycleObj.status, 20), volume: num(cycleObj.volume), cost: num(cycleObj.cost) } : null,
     watch, overCeiling, ceilingBps: num(ceiling?.bps), unit, proc, macOk, running, up, state, sub: subParts.join(' · '), note: noteParts.length ? noteParts.join(' · ') : null, paused,

@@ -303,6 +303,14 @@ describe('OPS collector', () => {
     noHome(m);
   });
 
+  it('printer status down and a mirror day file from an earlier day: its numbers are not shown as 오늘', async () => {
+    const files = { ...FILES, 'StandX_volume/profiles/sub2/state_daemon/day.json': JSON.stringify({ day: '2026-10-27', volume: 200_000, cost: 30, cycles: 1 }) };
+    const { deps: d } = deps({ status: new Error('fetch failed: ECONNREFUSED'), files });
+    const cs = cards((await collectOps(d)).page!.sections);
+    expect(rowOf(cs[2]!, '오늘 거래량')).not.toContain('200,000');
+    expect(rowOf(cs[3]!, '오늘 거래량')).toBe('$120,000');
+  });
+
   it('nothing at all (no API, no files, no /api/ops) is a down mode that still lists the systemd units', async () => {
     const m = await collectOps(deps({ status: new Error('fetch failed: ECONNREFUSED'), ops: new Error('fetch failed: ECONNREFUSED'), files: {} }).deps);
     expect(m.state).toBe('down');
