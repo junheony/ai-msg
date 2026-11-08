@@ -1,9 +1,10 @@
 /**
  * The Trading 요약's one research block, after 내 바이낸스 and 좋은자리 후보: a single compact status row for the paper
  * engine (PAPER ONLY / LIVE OFF verdict, realized and unrealized kept apart, freshness, errors, ledger check) and a short
- * list of the few books that matter now, each with a status word derived only from what the feeds already say. No
- * backtest word is ever upgraded to 인증: PASS is written 「PASS (백테스트 · 실거래 인증 아님)」, and a book with fewer than
- * 30 trades is 표본부족 whatever its return. The full boards (gate ladders, every book with its sparkline, bot table,
+ * list of the few books that matter now, each with a status word derived only from what the feeds already say. Nothing
+ * is ever called 통과 / 검증 완료 / PASS: legacy promotion is withheld (an external audit found interval-PnL, gap and
+ * survivorship issues), so the only words are 검증 보류 (with what is pending), 표본부족 (n) and 실패. A passed backtest is
+ * 「검증 보류 (백테스트만)」, and a book with fewer than 30 trades is 표본부족 whatever its return. The full boards (gate ladders, every book with its sparkline, bot table,
  * KPI tiles, room/engine detail) live once in the 전체 보기 fold below, and the 연구소 tabs (장부 · 페이퍼 · 검증) are linked.
  * Read-only; nothing here sums books from different engines.
  */
@@ -28,29 +29,31 @@ const usdSigned = (v: number | null): string => (v === null ? '없음' : `${v > 
 const pctSigned = (v: number | null): string => (v === null ? '없음' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${fix(Math.abs(v), 2)}%`);
 
 export type BookStatusKind = 'sample' | 'failed' | 'more' | 'pass-bt' | 'paper' | 'candidate';
+/** Words that would read as certification; no shortlist label may contain them (tested). */
+export const FORBIDDEN_STATUS_WORDS = /PASS|통과|검증 완료|인증 완료|검증됨|인증됨/;
 export interface BookStatus { kind: BookStatusKind; label: string; tone: '' | 'ok' | 'warn' | 'bad' }
 
 /**
  * The one status word a book earns from the data at hand:
- *  - a hypothesis book follows its gate: PASS only as 「PASS (백테스트 · 실거래 인증 아님)」, a blocked PASS step is 검증 실패,
- *    an active shadow is 추가검증, otherwise 후보;
+ *  - a hypothesis book follows its gate: a passed backtest is only 「검증 보류 (백테스트만 · 실거래 인증 아님)」, a blocked
+ *    gate step is 실패 (with the count), an active shadow is 검증 보류 (섀도우), otherwise 검증 보류 (후보);
  *  - any book with under 30 closed trades is 표본부족 (n), whatever its return;
- *  - a legacy book with enough trades is 추가검증 while its ledger certification is short of its target, else
- *    페이퍼 진행 — never 검증 완료, which no feed states.
+ *  - a legacy book with enough trades is 검증 보류 (원장 인증 a/b) while its ledger certification is short of its target,
+ *    else 검증 보류 (페이퍼 진행) — never 검증 완료 / 통과 / PASS, which no feed states and which promotion withholds.
  */
 export function bookStatus(b: Ver2Book, stat: Ver2LedgerStat | undefined, gate: LabGateFamily | undefined): BookStatus {
   const n = ok(b.nTrades) ? b.nTrades : 0;
   if (gate) {
     const pass = gate.steps.find((s) => s.id === 'pass');
-    if (gate.backtest && gate.backtest.pass > 0 && pass?.state === 'done') return { kind: 'pass-bt', label: 'PASS (백테스트 · 실거래 인증 아님)', tone: 'ok' };
-    if (pass?.state === 'blocked') return { kind: 'failed', label: `검증 실패 (백테스트 기준 미달 ${gate.backtest ? `${gate.backtest.pass}/${gate.backtest.variants}` : ''})`.replace(' )', ')'), tone: 'bad' };
-    if (gate.shadow?.ok) return { kind: 'more', label: '추가검증 (섀도우)', tone: 'warn' };
-    return { kind: 'candidate', label: '후보 · 섀도우', tone: '' };
+    if (gate.backtest && gate.backtest.pass > 0 && pass?.state === 'done') return { kind: 'pass-bt', label: '검증 보류 (백테스트만 · 실거래 인증 아님)', tone: 'warn' };
+    if (pass?.state === 'blocked') return { kind: 'failed', label: `실패 (백테스트 기준 미달 ${gate.backtest ? `${gate.backtest.pass}/${gate.backtest.variants}` : ''})`.replace(' )', ')'), tone: 'bad' };
+    if (gate.shadow?.ok) return { kind: 'more', label: '검증 보류 (섀도우)', tone: 'warn' };
+    return { kind: 'candidate', label: '검증 보류 (후보 · 섀도우 전)', tone: '' };
   }
   if (n < MIN_SAMPLE) return { kind: 'sample', label: `표본부족 (n=${n})`, tone: 'warn' };
   const prog = stat?.progress ? /^(\d+)\s*\/\s*(\d+)$/.exec(stat.progress) : null;
-  if (prog && Number(prog[1]) < Number(prog[2])) return { kind: 'more', label: `추가검증 (원장 인증 ${stat!.progress})`, tone: 'warn' };
-  return { kind: 'paper', label: '페이퍼 진행 (인증 아님)', tone: '' };
+  if (prog && Number(prog[1]) < Number(prog[2])) return { kind: 'more', label: `검증 보류 (원장 인증 ${stat!.progress})`, tone: 'warn' };
+  return { kind: 'paper', label: '검증 보류 (페이퍼 진행 · 인증 아님)', tone: '' };
 }
 
 /** Books that matter now: open positions first, then the most traded, then the largest move; the first `SHORTLIST`. */
@@ -108,7 +111,7 @@ export function Shortlist({ t }: { t: TradingMerged }) {
     <div className="tr-sl" data-testid="tr-shortlist">
       <p className="tr-sl-h">
         <b>전략 {Math.min(shown.length, p.books.length)}개{rest > 0 ? ` (전체 ${p.books.length})` : ''}</b>
-        <span className="tr-dim"> · 열린 포지션·체결 많은 순 · 검증 실패 {fails} · 표본부족 {thin}</span>
+        <span className="tr-dim"> · 열린 포지션·체결 많은 순 · 실패 {fails} · 표본부족 {thin}</span>
       </p>
       {!p.ok && <p className="tr-err">페이퍼 엔진 {saidError(p.error)} · 전략 목록 없음</p>}
       {p.ok && shown.length === 0 && <p className="sec-empty">돌고 있는 페이퍼 북 없음</p>}

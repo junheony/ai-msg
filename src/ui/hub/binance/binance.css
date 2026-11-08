@@ -88,6 +88,7 @@
 .bn-cc-bi.warn b { color: var(--hub-warn); }
 .bn-cc-bi.bad b { color: var(--hub-bad); }
 .bn-cc-badge { font-weight: 600; vertical-align: 1px; }
+.bn-cc-kicker { font-size: var(--fs-2xs); color: var(--muted); letter-spacing: .01em; }
 .bn-cc-badge.warn { color: var(--hub-warn); background: var(--hub-warn-soft); }
 .bn-cc-badge.bad { color: var(--hub-bad); background: var(--hub-bad-soft); }
 .bn-coach-note { overflow-wrap: anywhere; word-break: keep-all; }

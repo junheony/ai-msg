@@ -62,7 +62,7 @@ describe('coin identity (allowlist)', () => {
       expect(Date.parse(entry.provenance!.checkedAt)).toBeGreaterThan(Date.parse('2026-11-08T10:00:00Z'));
       for (const bad of w.rejected) { expect(r.coinId).not.toBe(bad); expect(entry.provenance!.rejected!.map((x) => x.id)).toContain(bad); }
     }
-    expect(provenanceTickers()).toEqual(['AIN', 'ARIA', 'ELSA', 'HANA', 'IDOL', 'JCT', 'JELLYJELLY', 'LYN', 'YGG']);
+    expect(provenanceTickers()).toEqual(['AIN', 'ARIA', 'ELSA', 'HANA', 'IDOL', 'JCT', 'JELLYJELLY', 'KOMA', 'LYN', 'YGG']);
     // JELLYJELLY is the whole ticker — not 'JELLY' twice and not a multiplier prefix
     expect(resolveCoin('JELLYJELLYUSDT').base).toBe('JELLYJELLY');
     expect(baseAssetOf('1000LYNUSDT')).toBe('1000LYN');

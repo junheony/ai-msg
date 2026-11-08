@@ -48,7 +48,7 @@ describe('coinMeta (CoinGecko adapter)', () => {
     expect(m.get('NEIROUSDT')!.reason).toContain('둘 이상');
     expect(m.get('BTCUSDT')!.identity).toBe('수동 매핑 (검증된 목록)');
   });
-  it('dynamic coverage: a ticker not in the table is resolved through the public coin list — unique ticker + price agreeing with the mark', async () => {
+  it('dynamic coverage: a ticker not in the table goes through the public coin list — unique ticker + price agreeing with the mark is only 식별 미확정 (candidate named, NO FDV); KOMA is verified by the table\'s official contract', async () => {
     const { s, calls } = svc();
     const m = await s.get([{ symbol: 'KOMAUSDT', mark: 0.015889 }, { symbol: 'SWARMSUSDT', mark: 0.0066868 }, { symbol: 'BTCUSDT', mark: 77_257 }]);
     // one list read (bounded to the list's own byte limit), then one batched markets call for all three ids
@@ -57,13 +57,29 @@ describe('coinMeta (CoinGecko adapter)', () => {
     expect(calls[0]!.maxBytes).toBe(COIN_LIST_MAX_BYTES);
     expect(calls[1]!.url.searchParams.get('ids')).toBe('bitcoin,koma-inu,swarms');
     for (const k of [...calls[1]!.url.searchParams.keys()]) expect(k).not.toMatch(/mark|price|qty|key|token/i); // the mark is compared locally, never sent
+    // KOMA: pinned from the Binance Futures announcement's printed contract, which the coin list ties to koma-inu → verified
     const koma = m.get('KOMAUSDT')!;
     expect(koma).toMatchObject({ status: 'ok', state: 'ok', coinId: 'koma-inu', coinName: 'Koma Inu', fdvUsd: 9_687_304, mcapUsd: 9_687_304, ratio: 1, fdvBasis: 'source' });
-    expect(koma.identity).toBe('티커 유일 일치 (binance-smart-chain 0xd5ea…3c19) · 마크 대비 가격 차 0.6%');
+    expect(koma.identity).toBe('수동 매핑 · 컨트랙트 일치 (binance-smart-chain 0xd5ea…3c19)');
+    expect(DEFAULT_COIN_ALLOWLIST.KOMA!.provenance!.sources.some((u) => /^https:\/\/www\.binance\.com\/en\/support\/announcement\//.test(u))).toBe(true);
+    // SWARMS: not in the table; the one coin on the ticker agrees on price — that is a coincidence check, not a contract, so no FDV
     const sw = m.get('SWARMSUSDT')!;
-    expect(sw).toMatchObject({ status: 'ok', state: 'ok', coinId: 'swarms', fdvUsd: 6_695_673 });
-    expect(sw.identity).toContain('solana 74SBV4…pump');
-    expect(sw.identity).toContain('0.1%');
+    expect(sw).toMatchObject({ status: 'unavailable', state: 'unverified', coinId: 'swarms', coinName: 'Swarms', fdvUsd: null, mcapUsd: null, ratio: null, priceUsd: null, sourceName: 'CoinGecko' });
+    expect(sw.identity).toBe('티커+가격 일치 (미확정) · 티커 유일 일치 (solana 74SBV4…pump) · 마크 대비 가격 차 0.1%');
+    expect(sw.reason).toContain("후보 'Swarms' (swarms)");
+    expect(sw.reason).toContain('FDV 표시 안 함');
+  });
+  it('STRICT: unique ticker + the EXACT same price is still never verified; two coins on the ticker + same price → 식별 모호', async () => {
+    const same = createCoinMetaService({ http: fakeGecko().http, now: () => BN_NOW, allowlist: {} });
+    const m = await same.get([{ symbol: 'SWARMSUSDT', mark: 0.0066958 }, { symbol: 'KOMAUSDT', mark: 0.015987 }, { symbol: 'NEIROUSDT', mark: 1 }]);
+    for (const sym of ['SWARMSUSDT', 'KOMAUSDT']) {
+      const r = m.get(sym)!;
+      expect(r.status).toBe('unavailable');
+      expect(r.state).toBe('unverified');
+      expect(r.fdvUsd).toBeNull();
+      expect(r.identity).toContain('0.0%');
+    }
+    expect(m.get('NEIROUSDT')).toMatchObject({ status: 'unavailable', state: 'ambiguous', coinId: null, fdvUsd: null });
   });
   it('dynamic coverage refuses: several coins on the ticker → 식별 모호; price far from the mark → 식별 모호; no mark → 식별 모호; ticker unknown → 미지원', async () => {
     const { s } = svc({}, BN_NOW);
@@ -93,8 +109,10 @@ describe('coinMeta (CoinGecko adapter)', () => {
     const s = createCoinMetaService({ http: g.http, now: () => BN_NOW, allowlist: table });
     const m = await s.get([{ symbol: 'LYNUSDT', mark: 0.1 }, { symbol: 'BADUSDT', mark: 0.1 }, { symbol: 'KOMAUSDT', mark: 999 }, { symbol: 'NOPEUSDT', mark: 1 }]);
     expect(m.get('LYNUSDT')!.identity).toBe('수동 매핑 · 컨트랙트 일치 (binance-smart-chain 0x302d…877d)');
-    expect(m.get('BADUSDT')).toMatchObject({ status: 'unavailable', state: 'ambiguous', coinId: null });
+    // official-source mismatch: the table's contract belongs to another coin on the list → denied, no FDV, even though the id exists
+    expect(m.get('BADUSDT')).toMatchObject({ status: 'unavailable', state: 'ambiguous', coinId: null, fdvUsd: null, mcapUsd: null });
     expect(m.get('BADUSDT')!.reason).toContain("'everlyn' 이 다름");
+    expect(m.get('BADUSDT')!.reason).toContain('매핑 확인 필요');
     // contract-matched identity needs no price check (999 is nowhere near the price) — the address is the proof
     expect(m.get('KOMAUSDT')).toMatchObject({ status: 'ok', coinId: 'koma-inu', identity: '컨트랙트 일치 (binance-smart-chain 0xd5ea…3c19)' });
     expect(m.get('NOPEUSDT')).toMatchObject({ status: 'unavailable', state: 'unsupported' });
@@ -104,7 +122,8 @@ describe('coinMeta (CoinGecko adapter)', () => {
   it('coin list: read once a day, retried after 10 minutes on failure (state 조회 전 → 조회 실패), 429 pauses both endpoints (조회 제한)', async () => {
     const g = fakeGecko({ listStatus: 500 });
     const c = { t: BN_NOW };
-    const s = createCoinMetaService({ http: g.http, now: () => c.t });
+    // KOMA is pinned in the default table since phase 3, so an empty table makes KOMAUSDT an unlisted ticker again
+    const s = createCoinMetaService({ http: g.http, now: () => c.t, allowlist: {} });
     let k = (await s.get([{ symbol: 'KOMAUSDT', mark: 0.016 }])).get('KOMAUSDT')!;
     expect(k).toMatchObject({ status: 'unavailable', state: 'error' });
     expect(k.reason).toContain('코인 목록 응답 500');
@@ -117,7 +136,7 @@ describe('coinMeta (CoinGecko adapter)', () => {
     // a good list is kept for a day
     const g2 = fakeGecko();
     const c2 = { t: BN_NOW };
-    const s2 = createCoinMetaService({ http: g2.http, now: () => c2.t });
+    const s2 = createCoinMetaService({ http: g2.http, now: () => c2.t, allowlist: {} });
     await s2.get([{ symbol: 'KOMAUSDT', mark: 0.016 }]);
     c2.t += COIN_LIST_TTL_MS - 1;
     await s2.get([{ symbol: 'KOMAUSDT', mark: 0.016 }]);
@@ -127,7 +146,7 @@ describe('coinMeta (CoinGecko adapter)', () => {
     expect(g2.calls.filter((x) => x.url.pathname === '/api/v3/coins/list')).toHaveLength(2);
     // 429 on the list → 조회 제한 for the unlisted ticker AND no markets call for the table ticker
     const g3 = fakeGecko({ listStatus: 429 });
-    const s3 = createCoinMetaService({ http: g3.http, now: () => BN_NOW });
+    const s3 = createCoinMetaService({ http: g3.http, now: () => BN_NOW, allowlist: { BTC: DEFAULT_COIN_ALLOWLIST.BTC! } });
     const m3 = await s3.get([{ symbol: 'KOMAUSDT', mark: 0.016 }, { symbol: 'BTCUSDT', mark: 77_000 }]);
     expect(m3.get('KOMAUSDT')).toMatchObject({ state: 'rate_limited' });
     expect(m3.get('BTCUSDT')).toMatchObject({ state: 'rate_limited', coinId: 'bitcoin' });

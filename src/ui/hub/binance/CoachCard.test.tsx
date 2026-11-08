@@ -86,20 +86,26 @@ describe('코칭 cards in BinancePanel', () => {
     panel({ view: V, error: null, loading: false });
     const card = openCard('BTCUSDT');
     const judge = within(card).getByTestId('cc-judgement').textContent!;
-    expect(judge).toContain('추세');
+    expect(judge).toMatch(/^모델 판단: 추세 /);
+    expect(within(card).getByTestId('cc-model-word').textContent).toBe('추세');
     expect(judge).toContain('4h 상승 추세 속 롱');
     expect(judge).toContain('무효화 선까지 0.7%');
     expect(judge).toContain('청산가는 45.9% 뒤');
     expect(judge).not.toMatch(/확률|%\s*확률|보장/);
     const inv = within(card).getByTestId('cc-inval').textContent!;
     expect(inv).toContain('관점 무효화대응 기준 · 자동 손절 아님');
-    expect(inv).toContain('76,719.2 · 마크에서 아래로 0.7%');
-    expect(inv).toContain('4h 완성봉 종가 기준');
+    expect(inv).toContain('76,719.2 · 마크 아래 · 4h 완성봉 종가 기준');
+    expect(inv).not.toContain('0.7%'); // the distance is in the judgement line only
     expect(inv).toContain('더 잃음');
     const tp = within(card).getByTestId('cc-targets').textContent!;
     expect(tp).toMatch(/목표1 [\d,.]+ \(\+[\d.]+%\)목표2 [\d,.]+ \(\+[\d.]+%\)/);
     const risks = within(card).getByTestId('cc-risks').textContent!;
-    expect(risks).toContain('청산가 41,820.3 · 45.9% 아래 · 10x');
+    expect(risks).toContain('청산가 41,820.3 · 10x');
+    expect(risks).not.toContain('45.9%'); // the distance is in the judgement line only
+    expect(risks).not.toContain('24시간 넘게'); // the stale-SR sentence is a badge with a tooltip, not a bullet of text
+    const riskBadge = within(card).getByTestId('cc-risk-sr-old');
+    expect(riskBadge.textContent).toBe('SR 오래됨 (제외)');
+    expect(riskBadge.title).toContain('24시간 넘게');
     const fdv = within(card).getByTestId('cc-fdv').textContent!;
     expect(fdv).toBe('FDV / 시총 / 비율Bitcoin$1.6T / $1.5T / 1.06배 · 대부분 이미 유통 중');
     const src = within(card).getByTestId('cc-source').textContent!;
@@ -111,6 +117,9 @@ describe('코칭 cards in BinancePanel', () => {
     const main = card.textContent!.split('근거 보기')[0]!;
     expect(main.match(/\$1\.6T/g)).toHaveLength(1);
     expect(main.match(/76,719\.2/g)).toHaveLength(1);
+    expect(main.match(/0\.7%/g)).toHaveLength(1);
+    expect(main.match(/45\.9%/g)).toHaveLength(1);
+    expect(main).not.toMatch(/확률|가능성|%\s*chance/i);
     expect(main).not.toContain('계좌 1%');
     expect(main).not.toContain('coach_v1');
     // the 근거 보기 secondary holds the sizing arithmetic, trend / levels, the SR reference, FDV basis and the disclaimer
@@ -122,7 +131,11 @@ describe('코칭 cards in BinancePanel', () => {
     expect(more).toContain('상승');
     expect(more).toContain('지지 76,964.0');
     expect(more).toContain('진행 중인 봉은 쓰지 않음');
-    expect(within(card).getByTestId('cc-sr-old').textContent).toContain('2026-10-31 스냅샷 · 24시간 넘음 · 참고만, 계산 제외');
+    // the stale-SR note is one badge; the long text is its tooltip
+    const srOld = within(card).getByTestId('cc-sr-old');
+    expect(srOld.textContent).toBe('SR 오래됨 (제외) · 1개');
+    expect(srOld.getAttribute('title')).toContain('트레이딩룸 SR 2026-10-31 스냅샷 · 24시간 넘음 · 참고만, 계산 제외: ');
+    expect(within(screen.getByTestId('bn-coach-toggle-BTCUSDT')).getByTestId('cc-badge-sr-stale').getAttribute('title')).toContain('24시간 넘음');
     expect(more).toContain('FDV 기준출처 FDV 값 그대로');
     expect(more).toContain('코인 식별: 수동 매핑');
     expect(more).toContain('투자 조언 아님');
@@ -132,7 +145,7 @@ describe('코칭 cards in BinancePanel', () => {
     panel({ view: V, error: null, loading: false });
     const sol = openCard('SOLUSDT').textContent!;
     expect(sol).toContain('숏');
-    expect(sol).toContain('마크에서 위로');
+    expect(sol).toContain('마크 위 · 4h 완성봉 종가 기준');
     expect(sol).toContain('가격 × 총 공급량(total supply) 계산');
     expect(sol).toContain('비율은 두 값이 같은 출처·같은 시각일 때만');
     expect(sol).toMatch(/FDV \/ 시총 \/ 비율Solana\$[\d.]+[KMBT] \/ \$[\d.]+[KMBT] \/ —/);
@@ -155,7 +168,9 @@ describe('코칭 cards in BinancePanel', () => {
     expect(within(btcT).getByTestId('cc-badge-liq-first').textContent).toBe('청산가가 먼저');
     expect(btcT.querySelector('.bn-cc-bi')!.textContent).toBe('FDV 식별 모호');
     const btc = openCard('BTCUSDT');
-    expect(within(btc).getByTestId('cc-fdv').textContent).toContain('확인 불가 식별 모호티커 BTC 를 쓰는 코인이 2개');
+    expect(within(btc).getByTestId('cc-fdv').textContent).toBe('FDV / 시총Bitcoin확인 불가 식별 모호');
+    expect(within(btc).getByTestId('cc-fdv-state').getAttribute('title')).toContain('티커 BTC 를 쓰는 코인이 2개');
+    expect(within(btcT).getByTestId('cc-badge-fdv-ambiguous').getAttribute('title')).toContain('컨트랙트 없이는 특정 불가');
     expect(within(btc).getByTestId('cc-risks').textContent).toContain('청산가 X 가 무효화 지점 Y 보다 가깝다');
     expect(within(btc).getByTestId('cc-judgement').textContent).toContain('청산가가 그 선보다 먼저 옴');
     const solT = screen.getByTestId('bn-coach-toggle-SOLUSDT');
@@ -172,6 +187,33 @@ describe('코칭 cards in BinancePanel', () => {
     expect(screen.getByTestId('bn-coach-error').textContent).toContain('요청 실패 (503) · 표는 그대로');
     expect(screen.queryAllByTestId(/^bn-coach-row-/)).toHaveLength(0);
     expect(screen.getByTestId('bn-gross-line').textContent).toBe('19,137.22');
+  });
+  it('식별 미확정 (ticker + price only): collapsed and opened show 「— · 식별 미확정」 with the candidate in the tooltip only — never the candidate\'s FDV', () => {
+    const v: BinanceCoachView = {
+      ...V,
+      positions: V.positions.map((p) => p.symbol === 'XRPUSDT'
+        ? { ...p, fdv: { ...p.fdv, status: 'unavailable', state: 'unverified', coinId: 'swarms', coinName: 'Swarms', identity: '티커+가격 일치 (미확정) · 티커 유일 일치 (solana 74SBV4…pump) · 마크 대비 가격 차 0.1%', reason: "후보 'Swarms' (swarms) 은 티커와 가격만 일치 (마크 대비 0.1%) · 컨트랙트 증거 없음 → FDV 표시 안 함", fdvUsd: null, mcapUsd: null, ratio: null, priceUsd: null, fdvBasis: null } }
+        : p),
+    };
+    panel({ view: v, error: null, loading: false });
+    const t = screen.getByTestId('bn-coach-toggle-XRPUSDT');
+    const badge = within(t).getByTestId('cc-badge-fdv-unverified');
+    expect(badge.textContent).toBe('식별 미확정 · 티커+가격 일치');
+    expect(badge.getAttribute('title')).toContain('후보 Swarms (swarms)');
+    expect(badge.getAttribute('title')).toContain('컨트랙트 증거 없음');
+    const bi = t.querySelector('.bn-cc-bi')!;
+    expect(bi.textContent).toBe('FDV — · 식별 미확정');
+    expect(bi.getAttribute('title')).toContain('후보 Swarms');
+    expect(t.textContent).not.toContain('Swarms'); // the candidate's name is tooltip-only
+    expect(t.textContent).not.toMatch(/\$[\d.]+[KMBT]/);
+    const card = openCard('XRPUSDT');
+    const fdv = within(card).getByTestId('cc-fdv');
+    expect(fdv.textContent).toBe('FDV / 시총XRP— · 식별 미확정 티커+가격 일치 · 컨트랙트 증거 없음');
+    expect(within(card).getByTestId('cc-fdv-unverified').getAttribute('title')).toContain('후보 Swarms (swarms)');
+    expect(card.textContent!.split('근거 보기')[0]).not.toMatch(/\$[\d.]+[KMBT]/);
+    expect(within(card).getByTestId('cc-fdv-basis').textContent).toContain('코인 식별: 티커+가격 일치 (미확정)');
+    expect(within(card).getByTestId('cc-source').textContent).toContain('CoinGecko ↗');
+    expect(coachBrief(v.positions.find((p) => p.symbol === 'XRPUSDT')!)[1]).toMatchObject({ k: 'FDV', v: '— · 식별 미확정', tone: 'warn' });
   });
   it('crossed invalidation reads as a present state (no targets, no sizing); a missing sizing says why; stale candles stop the block', () => {
     const btc = V.positions.find((p) => p.symbol === 'BTCUSDT')!;
@@ -211,7 +253,7 @@ describe('코칭 cards in BinancePanel', () => {
     const btc = V.positions.find((p) => p.symbol === 'BTCUSDT')!;
     expect(coachBrief(btc).map((b) => `${b.k} ${b.v}|${b.tone}`.trim())).toEqual(['추세|pos', 'FDV $1.6T|', '무효화 76,719.2 (−0.7%)|']);
     const fdvNa: CoachPosition = { ...btc, fdv: { ...btc.fdv, status: 'unavailable', state: 'unsupported', fdvUsd: null } };
-    expect(coachBrief(fdvNa)[1]).toEqual({ k: 'FDV', v: '미지원', tone: 'warn' });
+    expect(coachBrief(fdvNa)[1]).toMatchObject({ k: 'FDV', v: '미지원', tone: 'warn' });
     expect(coachBrief({ ...btc, fdv: { ...btc.fdv, stale: true } })[1]).toEqual({ k: 'FDV', v: '$1.6T', tone: 'warn' });
     expect(coachVerdict({ ...btc, response: { ...btc.response, state: 'crossed' } })).toEqual({ word: '무효화', tone: 'bad' });
     expect(coachVerdict({ ...btc, size: { ...btc.size, liqDistPct: 3.2 } })).toEqual({ word: '위험', tone: 'bad' });

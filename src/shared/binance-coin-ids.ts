@@ -114,6 +114,15 @@ export const DEFAULT_COIN_ALLOWLIST: CoinAllowlist = {
     rejected: [{ id: 'jade-city-token', why: 'same ticker in CoinGecko search; not the Binance-listed contract (record not fetched: 429)' }],
     note: 'docs.janction.ai token pages do not print the address in the fetched index; Binance Futures announcement page not located — exchange-side source is the Binance Alpha token list.',
   } },
+  KOMA: { id: 'koma-inu', name: 'Koma Inu', provenance: {
+    chain: 'binance-smart-chain', contract: '0xd5eaaac47bd1993d661bc087e15dfb079a7f3c19', checkedAt: '2026-11-08T15:05:00Z',
+    sources: ['https://fapi.binance.com/fapi/v1/exchangeInfo (KOMAUSDT PERPETUAL, onboard 2024-12-10)', 'https://www.binance.com/en/support/announcement/binance-futures-will-launch-usd%E2%93%A2-margined-raysolusdt-komausdt-virtualusdt-and-spxusdt-perpetual-contracts-with-up-to-75x-leverage-43f5771df16344a8b5ce26f67d21fc0d (Binance Futures, 2024-12-10: "this Futures listing is for Koma Inu with the contract address here for verification: 0xd5eaAaC47bD1993d661bc087E15dfb079a7f3C19")', 'https://api.coingecko.com/api/v3/coins/list?include_platform=true (koma-inu · platforms.binance-smart-chain = 0xd5ea…3c19, 2026-11-08T14:01:35Z live check)'],
+    rejected: [{ id: 'koma', why: 'other tokens use the KOMA ticker on BSC (e.g. 0xeeb7…f7fe, 0xaaf5…2760); not the address Binance printed' }],
+    note: 'The Binance announcement prints the address but not the chain name; the chain is the CoinGecko platform key that holds this exact address (binance-smart-chain), corroborated by third-party pages (Coinbase asset page: BNB Smart Chain; the Cyberscope audit PDF hosted on skynet.certik.com links the same address on bscscan.com). Not in the Binance Alpha token list; project site komabnb.com prints no address.',
+  } },
+  // SWARMS (SWARMSUSDT, onboard 2025-01-07) is NOT pinned on purpose: no official source stating the mint was reachable on
+  // 2026-11-08 (the Binance Futures announcement page was not located — only third-party reports of it; swarms.world /
+  // docs.swarms.world print no token address; x.com/swarms_corp answered 403). It therefore resolves as 식별 미확정.
   // Listed as ambiguous on purpose: more than one coin trades under the ticker, so a lookup could price the wrong one.
   NEIRO: null, AI: null, ACE: null, MAGIC: null, ARK: null, BOND: null, SUN: null, MOVE: null, ALPHA: null, TRU: null, MEME: null, CAT: null, DOG: null,
 };

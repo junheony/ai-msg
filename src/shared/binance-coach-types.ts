@@ -12,18 +12,21 @@ export type CoachFdvStatus = 'ok' | 'unavailable';
 export type CoachFdvBasis = 'source' | 'price_x_total_supply' | 'price_x_max_supply';
 /**
  * Why the FDV block is what it is, for the compact badge:
- *   ok · unsupported (no CoinGecko coin uses the ticker / bad symbol) · ambiguous (several coins use the ticker and nothing
- *   proves which one, or the one candidate's price disagrees with the Binance mark) · rate_limited (429 backoff) ·
- *   pending (coin list / markets not read yet this round) · error (upstream failure, malformed answer, id missing).
+ *   ok (identity proven: hand-checked table with provenance, or a contract-address match) · unverified (the ONE CoinGecko coin
+ *   on the ticker whose price agrees with the Binance mark — a ticker + price coincidence is NOT contract proof, so the
+ *   candidate is named but its FDV is never shown as the coin's) · unsupported (no CoinGecko coin uses the ticker / bad
+ *   symbol) · ambiguous (several coins use the ticker and nothing proves which one, the one candidate's price disagrees
+ *   with the mark, or an official contract disagrees with the mapping) · rate_limited (429 backoff) · pending (coin list /
+ *   markets not read yet this round) · error (upstream failure, malformed answer, id missing).
  */
-export type CoachFdvState = 'ok' | 'unsupported' | 'ambiguous' | 'rate_limited' | 'pending' | 'error';
-export const FDV_STATE_KO: Record<CoachFdvState, string> = { ok: '', unsupported: '미지원', ambiguous: '식별 모호', rate_limited: '조회 제한', pending: '조회 전', error: '조회 실패' };
+export type CoachFdvState = 'ok' | 'unverified' | 'unsupported' | 'ambiguous' | 'rate_limited' | 'pending' | 'error';
+export const FDV_STATE_KO: Record<CoachFdvState, string> = { ok: '', unverified: '식별 미확정', unsupported: '미지원', ambiguous: '식별 모호', rate_limited: '조회 제한', pending: '조회 전', error: '조회 실패' };
 
 /** FDV and circulating market cap, both in USD, each with its own basis; `ratio` only when both came straight from the source. */
 export interface CoachFdv {
   status: CoachFdvStatus;
   state: CoachFdvState;
-  /** How the coin was identified (plain words): 수동 매핑 · 컨트랙트 일치 · 티커 유일 + 가격 일치 … null when it was not. */
+  /** How the coin was identified (plain words): 수동 매핑 · 컨트랙트 일치 · 티커+가격 일치 (미확정) … null when it was not. */
   identity: string | null;
   /** Why it is 확인 불가 (allowlist miss, ambiguous ticker, upstream failure …). */
   reason: string | null;

@@ -8,9 +8,10 @@
  *   1. the table (shared/binance-coin-ids.ts): a hand-checked id, or a chain + contract address that is matched against the
  *      coin list's platforms (the id comes from the match, and a hand-checked id whose contract the list gives to a different
  *      coin is reported as 식별 모호 rather than trusted);
- *   2. not in the table: the coins whose ticker equals the base asset. Exactly one → accepted only if its per-coin price
- *      agrees with the Binance mark (±25 %) — the same asset trades at the same price; a disagreement is 식별 모호. Two or
- *      more → 식별 모호 (nothing proves which); none → 미지원.
+ *   2. not in the table: the coins whose ticker equals the base asset. Exactly one, with a per-coin price that agrees with
+ *      the Binance mark (±25 %) → 식별 미확정 (unverified): the candidate is NAMED, but a ticker + price coincidence is not
+ *      contract proof, so its FDV is never served as the coin's FDV. A disagreement is 식별 모호. Two or more → 식별 모호
+ *      (nothing proves which); none → 미지원. Only the table (official provenance) or a contract match is ever verified.
  * Binance has no official documented public endpoint for FDV / market cap / supply / contract addresses, so CoinGecko stays
  * the source and the Binance side of the proof is the mark price the account view already holds.
  *
@@ -40,7 +41,7 @@ export const COIN_LIST_TTL_MS = 24 * HOUR_MS;
 export const COIN_LIST_RETRY_MS = 10 * 60_000;
 export const COIN_LIST_TIMEOUT_MS = 20_000;
 export const COIN_LIST_MAX_BYTES = 16_000_000;
-/** A ticker-unique candidate is accepted only when CoinGecko's per-coin price is within this fraction of the Binance mark. */
+/** A ticker-unique candidate is even NAMED (as 식별 미확정) only when CoinGecko's per-coin price is within this fraction of the Binance mark. */
 export const COIN_PRICE_MATCH_TOL = 0.25;
 const BODY_MAX_BYTES = 1_000_000;
 
@@ -277,7 +278,8 @@ export function createCoinMetaService(deps: CoinMetaDeps): CoinMetaService {
           const src = hit.row.priceUsd;
           const diff = src !== null ? Math.abs(src - perCoin) / perCoin : null;
           if (diff === null || diff > COIN_PRICE_MATCH_TOL) { out.set(symbol, unavailable(i.base, i.multiplier, 'ambiguous', `티커 유일 일치 '${r.coinId}' 의 출처 가격${src !== null ? ` ${src.toPrecision(4)}` : ' 없음'} 이 마크 ${perCoin.toPrecision(4)} 와 ${diff !== null ? `${Math.round(diff * 100)}% ` : ''}달라 같은 코인으로 보지 않음`, { coinId: r.coinId, coinName: r.coinName, identity: r.identity, sourceName: COIN_SOURCE_NAME, sourceUrl: coinSourceUrl(r.coinId) })); continue; }
-          out.set(symbol, fdvOf(i.base, i.multiplier, r.coinId, hit.row, hit.at, t2, `${r.identity} · 마크 대비 가격 차 ${(diff * 100).toFixed(1)}%`));
+          // ticker + price agree, but that is a coincidence check, not contract proof: name the candidate, serve no FDV
+          out.set(symbol, unavailable(i.base, i.multiplier, 'unverified', `후보 '${r.coinName ?? r.coinId}' (${r.coinId}) 은 티커와 가격만 일치 (마크 대비 ${(diff * 100).toFixed(1)}%) · 컨트랙트 증거 없음 → FDV 표시 안 함`, { coinId: r.coinId, coinName: r.coinName, identity: `티커+가격 일치 (미확정) · ${r.identity} · 마크 대비 가격 차 ${(diff * 100).toFixed(1)}%`, sourceName: COIN_SOURCE_NAME, sourceUrl: coinSourceUrl(r.coinId) }));
           continue;
         }
         out.set(symbol, fdvOf(i.base, i.multiplier, r.coinId, hit.row, hit.at, t2, r.identity));

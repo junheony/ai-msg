@@ -7,8 +7,10 @@
  *   opened     →  one compact block, each value once: 판단 한 줄 · 관점 무효화 (대응 기준, 자동 손절 아님) 가격 + 거리 ·
  *                 목표1 / 목표2 · 핵심 리스크 (청산 거리, 경고) · FDV / 시총 / 비율 · a tiny source / time / 미검증 line.
  *   '근거 보기'  →  the only secondary: 1 % sizing arithmetic, trend / level bases, coach_v1 notes, FDV basis, supply, disclaimer.
- * Stale or missing inputs are named, never silently used (오래됨 · 캔들 오래됨 · 미지원 · 식별 모호 · 조회 제한 · 이미 넘음 ·
- * 청산가가 먼저). No probabilities, no orders; the one link is the public data source. Math lives on the server
+ * Stale or missing inputs are named, never silently used (오래됨 · 캔들 오래됨 · 미지원 · 식별 미확정 · 식별 모호 · 조회 제한 ·
+ * 이미 넘음 · 청산가가 먼저); long explanations sit in a badge's tooltip (title), each value appears once. The verdict word
+ * is a model label (「모델 판단: 추세」), never a probability. A 식별 미확정 FDV is 「— · 식별 미확정」 with the candidate's
+ * name in the tooltip only. No orders; the one link is the public data source. Math lives on the server
  * (shared/binance-coach-math.ts); this file only formats.
  */
 import type { CoachFdv, CoachLevel, CoachPosition } from '../../../shared/binance-coach-types';
@@ -46,28 +48,37 @@ export function coachVerdict(c: CoachPosition): { word: string; tone: Tone } {
 }
 
 /** Badges a card carries wherever it is shown (collapsed and open): FDV state, stale data, structural warnings, 예시. */
-export function coachBadges(c: CoachPosition, example: boolean): { text: string; tone: Tone; id: string }[] {
-  const out: { text: string; tone: Tone; id: string }[] = [];
+export interface CoachBadge { text: string; tone: Tone; id: string; /** The long form, as a tooltip (title). */ title?: string }
+
+/** The candidate a 식별 미확정 block names — tooltip only, never as the coin's FDV. */
+export const unverifiedTitle = (f: CoachFdv): string => `식별 미확정 · 후보 ${f.coinName ?? f.coinId ?? '?'}${f.coinId ? ` (${f.coinId})` : ''} · 티커와 가격만 일치, 컨트랙트 증거 없음 · FDV 표시 안 함${f.reason ? ` · ${f.reason}` : ''}`;
+const srOldTitle = (l: CoachPosition['levels']): string => `트레이딩룸 SR ${l.srSnapshotAt ? fmtKstFull(l.srSnapshotAt).slice(0, 10) : '날짜 없음'} 스냅샷 · 24시간 넘음 · 참고만, 계산 제외: ${l.srReference.map((z) => fmtPx(z.price)).join(', ')}`;
+
+export function coachBadges(c: CoachPosition, example: boolean): CoachBadge[] {
+  const out: CoachBadge[] = [];
   const f = c.fdv;
-  if (f.state !== 'ok') out.push({ text: `FDV ${FDV_STATE_KO[f.state] || '확인 불가'}`, tone: 'warn', id: `fdv-${f.state}` });
-  else if (f.stale) out.push({ text: 'FDV 오래됨', tone: 'warn', id: 'fdv-stale' });
-  if (c.levels.candlesStale) out.push({ text: '캔들 오래됨', tone: 'warn', id: 'candles-stale' });
-  else if (c.levels.status !== 'ok') out.push({ text: '레벨 없음', tone: 'warn', id: 'levels-none' });
+  if (f.state === 'unverified') out.push({ text: '식별 미확정 · 티커+가격 일치', tone: 'warn', id: 'fdv-unverified', title: unverifiedTitle(f) });
+  else if (f.state !== 'ok') out.push({ text: `FDV ${FDV_STATE_KO[f.state] || '확인 불가'}`, tone: 'warn', id: `fdv-${f.state}`, title: f.reason ?? undefined });
+  else if (f.stale) out.push({ text: 'FDV 오래됨', tone: 'warn', id: 'fdv-stale', title: f.fetchedAt ? `${kst(f.fetchedAt)} 읽음 · 30분 넘음` : undefined });
+  if (c.levels.candlesStale) out.push({ text: '캔들 오래됨', tone: 'warn', id: 'candles-stale', title: c.levels.reason ?? undefined });
+  else if (c.levels.status !== 'ok') out.push({ text: '레벨 없음', tone: 'warn', id: 'levels-none', title: c.levels.reason ?? undefined });
   if (c.response.state === 'crossed') out.push({ text: '무효화 선 넘음', tone: 'bad', id: 'crossed' });
   if (c.response.liqBeforeInvalidation === true) out.push({ text: '청산가가 먼저', tone: 'bad', id: 'liq-first' });
-  if (c.levels.srStale && c.levels.srReference.length) out.push({ text: 'SR 오래됨 (제외)', tone: '', id: 'sr-stale' });
+  if (c.levels.srStale && c.levels.srReference.length) out.push({ text: 'SR 오래됨 (제외)', tone: '', id: 'sr-stale', title: srOldTitle(c.levels) });
   if (example) out.push({ text: '예시', tone: '', id: 'example' });
   return out;
 }
 
 /** One item of the collapsed line: label, value and a tone. */
-export interface CoachBriefItem { k: string; v: string; tone: Tone }
+export interface CoachBriefItem { k: string; v: string; tone: Tone; title?: string }
 
 /** The collapsed line: judgement word · FDV · 관점 무효화 level (price and distance, or its state). */
 export function coachBrief(c: CoachPosition): CoachBriefItem[] {
   const v = coachVerdict(c);
   const f = c.fdv, r = c.response;
-  const fdv: CoachBriefItem = f.status === 'ok' && ok(f.fdvUsd) ? { k: 'FDV', v: fmtUsdCompact(f.fdvUsd), tone: f.stale ? 'warn' : '' } : { k: 'FDV', v: FDV_STATE_KO[f.state] || '확인 불가', tone: 'warn' };
+  const fdv: CoachBriefItem = f.status === 'ok' && ok(f.fdvUsd) ? { k: 'FDV', v: fmtUsdCompact(f.fdvUsd), tone: f.stale ? 'warn' : '' }
+    : f.state === 'unverified' ? { k: 'FDV', v: '— · 식별 미확정', tone: 'warn', title: unverifiedTitle(f) }
+    : { k: 'FDV', v: FDV_STATE_KO[f.state] || '확인 불가', tone: 'warn', title: f.reason ?? undefined };
   const inv: CoachBriefItem = r.state === 'crossed' ? { k: '무효화', v: `${px(r.invalidation)} 이미 넘음`, tone: 'bad' }
     : r.state === 'planned' && ok(r.invalidation) ? { k: '무효화', v: `${fmtPx(r.invalidation)} (${c.side === 'long' ? '−' : '+'}${pct(r.invalidationDistPct)})`, tone: r.liqBeforeInvalidation ? 'bad' : '' }
     : { k: '무효화', v: c.levels.candlesStale ? '없음 · 캔들 오래됨' : '없음', tone: 'warn' };
@@ -75,7 +86,7 @@ export function coachBrief(c: CoachPosition): CoachBriefItem[] {
 }
 
 function Badges({ items }: { items: ReturnType<typeof coachBadges> }) {
-  return <>{items.map((b) => <span key={b.id} className={`hs-badge bn-cc-badge${b.tone ? ` ${b.tone}` : ''}`} data-testid={`cc-badge-${b.id}`}>{b.text}</span>)}</>;
+  return <>{items.map((b) => <span key={b.id} className={`hs-badge bn-cc-badge${b.tone ? ` ${b.tone}` : ''}`} data-testid={`cc-badge-${b.id}`} title={b.title}>{b.text}</span>)}</>;
 }
 
 /** The collapsed line as inline content (inside the row's single toggle). */
@@ -83,8 +94,9 @@ export function CoachBrief({ c, example }: { c: CoachPosition; example: boolean 
   const [verdict, ...rest] = coachBrief(c);
   return (
     <span className="bn-cc-brief" data-testid="cc-brief">
+      <span className="bn-cc-kicker" title="모델이 숫자를 읽어 붙인 라벨 · 확률·가능성 아님">모델 판단</span>
       <b className={`bn-cc-word${verdict!.tone ? ` ${verdict!.tone}` : ''}`} data-testid="cc-verdict">{verdict!.v}</b>
-      {rest.map((b, i) => <span key={i} className={`bn-cc-bi${b.tone ? ` ${b.tone}` : ''}`}>{b.k} <b>{b.v}</b></span>)}
+      {rest.map((b, i) => <span key={i} className={`bn-cc-bi${b.tone ? ` ${b.tone}` : ''}`} title={b.title}>{b.k} <b>{b.v}</b></span>)}
       <Badges items={coachBadges(c, example)} />
     </span>
   );
@@ -112,9 +124,13 @@ export function coachJudgement(c: CoachPosition): string {
 const lvl = (l: CoachLevel | null) => (l ? <><b>{fmtPx(l.price)}</b><span className="tr-dim"> · {l.basis}</span></> : <span className="tr-dim">—</span>);
 
 function FdvRow({ f }: { f: CoachFdv }) {
-  const badge = f.state !== 'ok' ? <span className="hs-badge bn-cc-badge warn">{FDV_STATE_KO[f.state] || '확인 불가'}</span> : f.stale ? <span className="hs-badge bn-cc-badge warn" data-testid="cc-fdv-stale">오래됨</span> : null;
+  if (f.state === 'unverified') {
+    // the candidate is named in the tooltip only; its FDV is not the coin's FDV until a contract proves the identity
+    return <Row k="FDV / 시총" id="cc-fdv" note={f.base}><span title={unverifiedTitle(f)} data-testid="cc-fdv-unverified"><b className="bn-cc-na">— · 식별 미확정</b> <span className="hs-badge bn-cc-badge warn">티커+가격 일치 · 컨트랙트 증거 없음</span></span></Row>;
+  }
+  const badge = f.state !== 'ok' ? <span className="hs-badge bn-cc-badge warn" title={f.reason ?? undefined} data-testid="cc-fdv-state">{FDV_STATE_KO[f.state] || '확인 불가'}</span> : f.stale ? <span className="hs-badge bn-cc-badge warn" data-testid="cc-fdv-stale" title={f.fetchedAt ? `${kst(f.fetchedAt)} 읽음 · 30분 넘음` : undefined}>오래됨</span> : null;
   if (f.status !== 'ok') {
-    return <Row k="FDV / 시총" id="cc-fdv" note={f.coinName ?? f.base}><span><b className="bn-cc-na">확인 불가</b> {badge}</span>{f.reason && <span className="bn-cc-sub">{f.reason}</span>}</Row>;
+    return <Row k="FDV / 시총" id="cc-fdv" note={f.coinName ?? f.base}><span><b className="bn-cc-na">확인 불가</b> {badge}</span></Row>;
   }
   return (
     <Row k="FDV / 시총 / 비율" id="cc-fdv" note={`${f.coinName ?? f.base}${f.multiplier !== 1 ? ` · ${f.multiplier.toLocaleString('en-US')}배 묶음, 코인 1개 기준` : ''}`}>
@@ -128,17 +144,19 @@ export function CoachCard({ c, example, disclaimer }: { c: CoachPosition; exampl
   const r = c.response, l = c.levels, s = c.size, f = c.fdv;
   const long = c.side === 'long';
   const crossed = r.state === 'crossed';
-  const risks: { text: string; tone: Tone }[] = [];
-  if (ok(s.liq) && ok(s.liqDistPct)) risks.push({ text: `청산가 ${fmtPx(s.liq)} · ${pct(s.liqDistPct)} ${long ? '아래' : '위'}${ok(s.leverage) ? ` · ${x1(s.leverage)}x` : ''}`, tone: s.liqDistPct < 5 ? 'bad' : s.liqDistPct < 15 ? 'warn' : '' });
+  const risks: { text: string; tone: Tone; title?: string }[] = [];
+  // the distance to liquidation is in the judgement line already; here the price and the leverage once
+  if (ok(s.liq) && ok(s.liqDistPct)) risks.push({ text: `청산가 ${fmtPx(s.liq)}${ok(s.leverage) ? ` · ${x1(s.leverage)}x` : ''}${s.liqDistPct < 15 ? ` · ${pct(s.liqDistPct)} ${long ? '아래' : '위'}` : ''}`, tone: s.liqDistPct < 5 ? 'bad' : s.liqDistPct < 15 ? 'warn' : '' });
   else risks.push({ text: `청산가 없음${ok(s.leverage) ? ` · ${x1(s.leverage)}x` : ''}`, tone: '' });
-  for (const w of r.warnings) risks.push({ text: w, tone: /청산|무효화 선을 넘음/.test(w) ? 'bad' : 'warn' });
+  // the stale-SR warning is long and already a badge in the brief: one short badge here too, the full sentence in its tooltip
+  for (const w of r.warnings) risks.push(/SR 스냅샷.*24시간/.test(w) ? { text: 'SR 오래됨 (제외)', tone: '', title: w } : { text: w, tone: /청산|무효화 선을 넘음/.test(w) ? 'bad' : 'warn' });
   return (
     <div className="bn-cc" data-testid={`bn-coach-${c.symbol}`}>
-      <p className="bn-cc-judge" data-testid="cc-judgement"><b className={`bn-cc-word ${coachVerdict(c).tone}`}>{coachVerdict(c).word}</b> {coachJudgement(c)}</p>
+      <p className="bn-cc-judge" data-testid="cc-judgement"><span className="bn-cc-kicker" title="모델이 숫자를 읽어 붙인 라벨 · 확률·가능성 아님">모델 판단:</span> <b className={`bn-cc-word ${coachVerdict(c).tone}`} data-testid="cc-model-word">{coachVerdict(c).word}</b> {coachJudgement(c)}</p>
       <div className="bn-cc-rows">
         <Row k="관점 무효화" note="대응 기준 · 자동 손절 아님" id="cc-inval" cls={crossed || r.liqBeforeInvalidation ? 'bn-cc-bad' : ''}>
           {crossed ? <span><b data-testid="cc-crossed">이미 넘음</b><span className="tr-dim"> · 선 {px(r.invalidation)} · 마크 {px(c.mark)} ({long ? '선 아래' : '선 위'}) · 목표·사이징 없음</span></span>
-            : ok(r.invalidation) ? <span><b>{fmtPx(r.invalidation)}</b><span className="tr-dim"> · 마크에서 {long ? '아래로' : '위로'} {pct(r.invalidationDistPct)}{ok(r.invalidationDistAtr) ? ` (${x1(r.invalidationDistAtr)} ATR)` : ''} · 4h 완성봉 종가 기준{ok(r.lossAtInvalidationUsdt) ? ` · 그 선까지 약 ${fmtUsdtAmount(r.lossAtInvalidationUsdt)} USDT 더 잃음` : ''}</span></span>
+            : ok(r.invalidation) ? <span><b>{fmtPx(r.invalidation)}</b><span className="tr-dim"> · 마크 {long ? '아래' : '위'} · 4h 완성봉 종가 기준{ok(r.lossAtInvalidationUsdt) ? ` · 그 선까지 약 ${fmtUsdtAmount(r.lossAtInvalidationUsdt)} USDT 더 잃음` : ''}</span></span>
             : <span className="tr-dim">— 완성봉 기준 레벨 없음{l.candlesStale ? ' (캔들 오래됨)' : ''}</span>}
         </Row>
         <Row k="목표" note="가까운 순" id="cc-targets">
@@ -147,7 +165,7 @@ export function CoachCard({ c, example, disclaimer }: { c: CoachPosition; exampl
             : <span className="tr-dim">—</span>}
         </Row>
         <Row k="핵심 리스크" id="cc-risks">
-          <ul className="bn-cc-list">{risks.map((w, i) => <li key={i} className={w.tone}>{w.text}</li>)}</ul>
+          <ul className="bn-cc-list">{risks.map((w, i) => <li key={i} className={w.tone}>{w.title ? <span className="hs-badge bn-cc-badge" data-testid="cc-risk-sr-old" title={w.title}>{w.text}</span> : w.text}</li>)}</ul>
         </Row>
         <FdvRow f={f} />
       </div>
@@ -167,7 +185,7 @@ export function CoachCard({ c, example, disclaimer }: { c: CoachPosition; exampl
               <span>ATR(14) {ok(l.atr) ? <><b>{fmtPx(l.atr)}</b><span className="tr-dim"> · 종가의 {pct(l.atrPct, 2)}</span></> : '—'}</span>
               <span className="bn-cc-sub">진행 중인 봉은 쓰지 않음{l.srSnapshotAt && !l.srStale ? ` · 트레이딩룸 SR 스냅샷 ${fmtKstFull(l.srSnapshotAt).slice(0, 10)} 포함` : ''}</span>
             </> : <span className="bn-cc-na">{l.candlesStale ? '캔들 오래됨 · 계산 중단' : '확인 불가'}{l.reason ? <span className="tr-dim"> · {l.reason}</span> : null}</span>}
-            {l.srStale && l.srReference.length > 0 && <span className="bn-cc-sub" data-testid="cc-sr-old">트레이딩룸 SR {l.srSnapshotAt ? fmtKstFull(l.srSnapshotAt).slice(0, 10) : '날짜 없음'} 스냅샷 · 24시간 넘음 · 참고만, 계산 제외: {l.srReference.map((z) => fmtPx(z.price)).join(', ')}</span>}
+            {l.srStale && l.srReference.length > 0 && <span><span className="hs-badge bn-cc-badge" data-testid="cc-sr-old" title={srOldTitle(l)}>SR 오래됨 (제외) · {l.srReference.length}개</span></span>}
           </Row>
           {r.invalidationBasis && <Row k="무효화 기준"><span>{r.invalidationBasis}{crossed ? ' (이미 넘음)' : ' · 4h 완성봉 종가가 이 선을 넘으면'}</span></Row>}
           {r.takeProfits.length > 0 && !crossed && <Row k="목표 근거"><ul className="bn-cc-list">{r.takeProfits.slice(0, 2).map((t, i) => <li key={i}>목표{i + 1} {t.basis}</li>)}</ul></Row>}

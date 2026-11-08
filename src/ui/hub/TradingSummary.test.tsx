@@ -9,7 +9,7 @@ import type { LabGateFamily, LabGateStep, TradingMerged, Ver2Book, Ver2LedgerSta
 import { BOT_NOW, LEDGER_HEALTH, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY, PAPER_EQUITY, PAPER_EVENTS, PAPER_STATE, PAPER_TRADES, STATUS_8830 } from '../../server/hub/__fixtures__/trading-bots';
 import { buildLedger, buildPaper, parseEquity } from '../../server/hub/cblabx';
 import { buildRoom } from '../../server/hub/tradingRoom';
-import { bookStatus, engineVerdict, shortlist, TradingSummary, ver2Totals, SHORTLIST } from './TradingSummary';
+import { bookStatus, engineVerdict, shortlist, TradingSummary, ver2Totals, FORBIDDEN_STATUS_WORDS, SHORTLIST } from './TradingSummary';
 
 const book = (id: string, o: Partial<Ver2Book> = {}): Ver2Book => ({ id, label: id, strategy: id, tf: '1h', symbols: ['BTCUSDT'], cashStart: 60_000, equity: 60_000, realized: 0, unrealized: 0, nTrades: 0, wins: 0, netPnl: 0, avgR: null, maxDdPct: 0, openN: 0, lastBarKst: null, signalsSeen: null, spark: [], ...o });
 const stat = (book: string, progress: string | null): Ver2LedgerStat => ({ book, signals: null, signalsCert: null, exits: null, exitsCert: null, rCertSum: null, latencyMedianS: null, progress });
@@ -29,18 +29,25 @@ function merged(books: Ver2Book[], families: LabGateFamily[] = []): TradingMerge
 afterEach(cleanup);
 
 describe('bookStatus', () => {
-  it('under 30 trades is 표본부족 whatever the return; enough trades with a short ledger run is 추가검증; complete is 페이퍼 진행 — never 인증', () => {
+  it('under 30 trades is 표본부족 whatever the return; enough trades with a short ledger run is 검증 보류 (원장 인증 a/b); complete is 검증 보류 (페이퍼 진행) — never 인증', () => {
     expect(bookStatus(book('kpb_15m', { nTrades: 25, equity: 70_000 }), stat('kpb_15m', '15/100'), undefined)).toMatchObject({ kind: 'sample', label: '표본부족 (n=25)' });
     expect(bookStatus(book('zoo3_carry', { nTrades: null }), undefined, undefined).label).toBe('표본부족 (n=0)');
-    expect(bookStatus(book('zoo3_x', { nTrades: 40 }), stat('zoo3_x', '15/100'), undefined)).toMatchObject({ kind: 'more', label: '추가검증 (원장 인증 15/100)' });
-    expect(bookStatus(book('zoo3_y', { nTrades: 40 }), stat('zoo3_y', '100/100'), undefined)).toMatchObject({ kind: 'paper', label: '페이퍼 진행 (인증 아님)' });
+    expect(bookStatus(book('zoo3_x', { nTrades: 40 }), stat('zoo3_x', '15/100'), undefined)).toMatchObject({ kind: 'more', label: '검증 보류 (원장 인증 15/100)' });
+    expect(bookStatus(book('zoo3_y', { nTrades: 40 }), stat('zoo3_y', '100/100'), undefined)).toMatchObject({ kind: 'paper', label: '검증 보류 (페이퍼 진행 · 인증 아님)' });
     expect(bookStatus(book('zoo3_z', { nTrades: 40 }), undefined, undefined).kind).toBe('paper');
   });
-  it('a hypothesis book follows its gate: blocked PASS = 검증 실패 with the count, active shadow = 추가검증, a passed backtest is PASS (백테스트 · 실거래 인증 아님)', () => {
-    expect(bookStatus(book('hyp_h1'), undefined, fam({}))).toMatchObject({ kind: 'failed', label: '검증 실패 (백테스트 기준 미달 0/12)', tone: 'bad' });
-    expect(bookStatus(book('hyp_h1'), undefined, fam({ steps: steps('todo', 'active'), shadow: { ok: true, at: null, open: 1, entries: 3 } }))).toMatchObject({ kind: 'more', label: '추가검증 (섀도우)' });
-    expect(bookStatus(book('hyp_h1'), undefined, fam({ steps: steps('done'), backtest: { at: null, variants: 12, pass: 4, base: null, proxy: false } }))).toMatchObject({ kind: 'pass-bt', label: 'PASS (백테스트 · 실거래 인증 아님)' });
-    expect(bookStatus(book('hyp_h1'), undefined, fam({ steps: steps('todo'), backtest: null })).label).toBe('후보 · 섀도우');
+  it('a hypothesis book follows its gate: a blocked gate = 실패 with the count, active shadow = 검증 보류 (섀도우), a passed backtest is only 검증 보류 (백테스트만) — no label ever says PASS / 통과 / 검증 완료', () => {
+    expect(bookStatus(book('hyp_h1'), undefined, fam({}))).toMatchObject({ kind: 'failed', label: '실패 (백테스트 기준 미달 0/12)', tone: 'bad' });
+    expect(bookStatus(book('hyp_h1'), undefined, fam({ steps: steps('todo', 'active'), shadow: { ok: true, at: null, open: 1, entries: 3 } }))).toMatchObject({ kind: 'more', label: '검증 보류 (섀도우)' });
+    const passed = bookStatus(book('hyp_h1'), undefined, fam({ steps: steps('done'), backtest: { at: null, variants: 12, pass: 4, base: null, proxy: false } }));
+    expect(passed).toMatchObject({ kind: 'pass-bt', label: '검증 보류 (백테스트만 · 실거래 인증 아님)', tone: 'warn' });
+    expect(passed.tone).not.toBe('ok');
+    expect(bookStatus(book('hyp_h1'), undefined, fam({ steps: steps('todo'), backtest: null })).label).toBe('검증 보류 (후보 · 섀도우 전)');
+    const all = [
+      bookStatus(book('a', { nTrades: 25 }), undefined, undefined), bookStatus(book('b', { nTrades: 40 }), stat('b', '15/100'), undefined), bookStatus(book('c', { nTrades: 40 }), stat('c', '100/100'), undefined),
+      bookStatus(book('d'), undefined, fam({})), bookStatus(book('e'), undefined, fam({ steps: steps('todo', 'active'), shadow: { ok: true, at: null, open: 1, entries: 3 } })), passed, bookStatus(book('f'), undefined, fam({ steps: steps('todo'), backtest: null })),
+    ];
+    for (const s of all) { expect(s.label).not.toMatch(FORBIDDEN_STATUS_WORDS); expect(s.label).toMatch(/^(검증 보류|표본부족|실패)/); }
   });
 });
 
@@ -79,9 +86,11 @@ describe('TradingSummary', () => {
     expect(rows.length).toBe(5);
     expect(rows.map((r) => r.getAttribute('data-testid'))).toEqual(['tr-sl-kpb_15m', 'tr-sl-hyp_h1', 'tr-sl-zoo3_a', 'tr-sl-fcv_1h', 'tr-sl-zoo3_b']);
     expect(rows.map((r) => r.getAttribute('data-status'))).toEqual(['sample', 'failed', 'more', 'sample', 'sample']);
-    expect(rows[1]!.textContent).toContain('검증 실패 (백테스트 기준 미달 0/12)');
-    expect(rows[2]!.textContent).toContain('추가검증 (원장 인증 15/100)');
-    expect(screen.getByTestId('tr-shortlist').textContent).toContain('검증 실패 1 · 표본부족 5');
+    expect(rows[1]!.textContent).toContain('실패 (백테스트 기준 미달 0/12)');
+    expect(rows[2]!.textContent).toContain('검증 보류 (원장 인증 15/100)');
+    expect(screen.getByTestId('tr-shortlist').textContent).toContain('실패 1 · 표본부족 5');
+    for (const r of rows) expect(r.querySelector('.tr-sl-st')!.textContent).not.toMatch(FORBIDDEN_STATUS_WORDS);
+    expect(screen.getByTestId('tr-shortlist').textContent).not.toMatch(/PASS|검증 실패|추가검증/);
     expect(screen.getByTestId('tr-shortlist').textContent).toContain('나머지 2개 북');
     expect([...container.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['#lab=ledger', '#lab=live', '#lab=verify', '#hub-lab']);
     expect(container.textContent).not.toContain('검증 완료');
