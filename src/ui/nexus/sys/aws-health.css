@@ -1,0 +1,67 @@
+/* AWS 수집기·노드 구획(/sys#aws-health) — 따뜻한 MSG 테마 변수만 쓴다. 글자 ≥ 14px. 중첩 스크롤은 표 가로 넘침(.nxa-tw)만. */
+.nxr .nxa { margin: 18px 0 8px; scroll-margin-top: 120px; font-size: 15px; color: var(--tx); }
+.nxr .nxa-h { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin-bottom: 10px; }
+.nxr .nxa-h h2 { margin: 0; font-size: 20px; line-height: 1.3; }
+.nxr .nxa-h h2 small, .nxr .nxa h3 small, .nxr .nxa h4 small { display: block; font-size: 14px; font-weight: 400; color: var(--dim); margin-top: 2px; }
+.nxr .nxa-ctl { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--dim); flex-wrap: wrap; }
+.nxr .nxa-btn { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line2); background: var(--panel); color: var(--tx); cursor: pointer; }
+.nxr .nxa-btn:disabled { opacity: .6; cursor: default; }
+.nxr .nxa-band { margin: 0 0 10px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line2); background: var(--panel); line-height: 1.45; }
+.nxr .nxa-band small { font-size: 14px; color: var(--dim); }
+.nxr .nxa-band.ok { border-color: color-mix(in srgb, var(--up) 45%, var(--line2)); }
+.nxr .nxa-band.warn { border-color: color-mix(in srgb, var(--warn) 60%, var(--line2)); background: color-mix(in srgb, var(--warn) 8%, var(--panel)); }
+.nxr .nxa-band.bad { border-color: color-mix(in srgb, var(--down) 60%, var(--line2)); background: color-mix(in srgb, var(--down) 8%, var(--panel)); }
+.nxr .nxa-band.dim { color: var(--dim); }
+.nxr .nxa .bad { color: var(--down); }
+.nxr .nxa-box { margin: 0 0 12px; padding: 12px 14px 10px; border-radius: 14px; border: 1px solid var(--line2); background: var(--panel); }
+.nxr .nxa-box h3 { margin: 0 0 10px; font-size: 17px; }
+.nxr .nxa-box h4 { margin: 14px 0 6px; font-size: 15px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.nxr .nxa-box h4 small { display: inline; margin: 0; }
+.nxr .nxa-cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 10px; }
+.nxr .nxa-cells.two { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.nxr .nxa-cell { display: grid; grid-template-columns: 1fr; gap: 1px; padding: 7px 10px; border-radius: 10px; background: var(--panel2); border-left: 3px solid var(--line2); min-width: 0; }
+.nxr .nxa-cell .k { font-size: 14px; color: var(--dim); }
+.nxr .nxa-cell .v { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.nxr .nxa-cell .v small, .nxr .nxa-cell .t { font-size: 14px; font-weight: 400; color: var(--dim); }
+.nxr .nxa-cell .e { color: var(--down); }
+.nxr .nxa-cell.ok { border-left-color: var(--up); }
+.nxr .nxa-cell.warn { border-left-color: var(--warn); }
+.nxr .nxa-cell.bad { border-left-color: var(--down); }
+.nxr .nxa-cell.bad .v { color: var(--down); }
+.nxr .nxa-cell.dim .v { color: var(--dim); font-weight: 500; }
+.nxr .nxa-pill { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 14px; font-weight: 600; border: 1px solid var(--line2); background: var(--panel2); color: var(--tx); white-space: nowrap; }
+.nxr .nxa-pill.ok { color: var(--up); border-color: color-mix(in srgb, var(--up) 50%, var(--line2)); }
+.nxr .nxa-pill.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 60%, var(--line2)); }
+.nxr .nxa-pill.bad { color: var(--down); border-color: color-mix(in srgb, var(--down) 60%, var(--line2)); }
+.nxr .nxa-pill.dim { color: var(--dim); }
+.nxr .nxa-tw { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+.nxr .nxa-t { width: 100%; border-collapse: collapse; font-size: 14px; }
+.nxr .nxa-t th, .nxr .nxa-t td { padding: 6px 8px; border-bottom: 1px solid var(--line2); text-align: left; vertical-align: top; white-space: nowrap; }
+.nxr .nxa-t th { color: var(--dim); font-weight: 500; }
+.nxr .nxa-t td small { color: var(--dim); font-size: 14px; }
+.nxr .nxa-t tr.bad > td:first-child { box-shadow: inset 3px 0 0 var(--down); }
+.nxr .nxa-t tr.warn > td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+.nxr .nxa-t tr.ok > td:first-child { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--up) 55%, transparent); }
+.nxr .nxa-t td.ok { color: var(--up); } .nxr .nxa-t td.warn { color: var(--warn); } .nxr .nxa-t td.bad { color: var(--down); }
+.nxr .nxa-t.ev td { white-space: normal; overflow-wrap: anywhere; min-width: 90px; }
+.nxr .nxa-t.ev code { font-size: 14px; }
+.nxr .nxa-disk { display: block; font-size: 14px; }
+.nxr .nxa-disk.warn { color: var(--warn); } .nxr .nxa-disk.bad { color: var(--down); }
+.nxr .nxa-note { margin: 8px 0 2px; font-size: 14px; color: var(--dim); line-height: 1.45; }
+.nxr .nxa-note.warn { color: var(--warn); }
+.nxr .nxa-fold, .nxr .nxa-ev { margin: 8px 0; }
+.nxr .nxa-fold > summary, .nxr .nxa-ev > summary { cursor: pointer; font-size: 14px; color: var(--dim); padding: 4px 0; }
+.nxr .nxa-foot { margin-top: 4px; font-size: 14px; color: var(--dim); line-height: 1.5; overflow-wrap: anywhere; }
+/* 시스템 화면 아래 허브 덧붙임(감시기 요약 · AWS) */
+.nxr .nx-sys-extra .v2-main { padding-top: 0; }
+/* 대시보드 .v2 는 min-height:100vh — 허브가 덧붙이는 띠·구획 래퍼는 글자 변수만 빌리고 높이는 내용만큼(안 그러면 /watchers 띠 밑에 1화면 분량 빈칸) */
+.nxr .v2.nx-flat { min-height: 0; }
+.nxr .nx-sys-watch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 4px 0 6px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line2); background: var(--panel); font-size: 15px; }
+.nxr .nx-sys-watch b { font-size: 16px; }
+.nxr .nx-sys-watch small { color: var(--dim); font-size: 14px; }
+.nxr .nx-xlink { font-size: 14px; color: var(--dim); display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 10px 0 0; padding: 8px 14px; border-radius: 12px; border: 1px dashed var(--line2); }
+@media (max-width: 899px) {
+  .nxr .nxa { scroll-margin-top: 150px; }
+  .nxr .nxa-cells { grid-template-columns: 1fr 1fr; }
+  .nxr .nxa-cells.two { grid-template-columns: 1fr; }
+}

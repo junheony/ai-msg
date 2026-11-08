@@ -34,6 +34,7 @@ import { execFile } from 'node:child_process';
 import { createRequestHandler, type ServerUpdateDeps } from './http';
 import { hubSelfOf } from './hub/self';
 import { createSrService, fetchSrJson } from './hub/sr';
+import { DEFAULT_AWS_HEALTH_FILE, createAwsHealthService } from './hub/awsHealth';
 import { createBinanceAccountLive } from './hub/binanceAccount';
 import { createBinanceCoachLive } from './hub/binanceCoachLive';
 import { createLabService, fetchLabJson } from './hub/lab';
@@ -420,6 +421,8 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       // 포지션 코칭: the same cached account view + public FDV (CoinGecko, allowlist) + public closed 4h candles + the SR snapshot.
       binanceCoach: await createBinanceCoachLive({ account: binanceAccount, sr: tradingSr, configDir: cfg.configDir }),
       lab: createLabService({ fetchJson: fetchLabJson }),
+      // NEXUS 시스템 · AWS 수집기/노드: the manual producer's local sanitized snapshot (DECK_AWS_HEALTH_SNAPSHOT overrides the file); read-only, no SSH/S3.
+      awsHealth: createAwsHealthService({ file: process.env.DECK_AWS_HEALTH_SNAPSHOT || DEFAULT_AWS_HEALTH_FILE(cfg.home) }),
       // 승인함 · 다음 작업 · 실행 관리 (~/.msg queues, ~/jobs); DECK_HUB_CONTROLS=0 leaves the hub read-only.
       ...(process.env.DECK_HUB_CONTROLS === '0' ? {} : { controls: createHubControlsLive({ home: cfg.home, token, usage: () => usage.snapshot() }) }),
     };
@@ -428,6 +431,10 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     const hubRecordTimer = setInterval(() => { hub.status.status().catch(() => undefined); }, 5 * 60 * 1000);
     hubRecordTimer.unref();
     cleanup.push(() => clearInterval(hubRecordTimer));
+    // AWS health: keep the 1-min snapshot cache warm outside the request path (a local file read; nothing remote).
+    const awsHealthTimer = setInterval(() => { hub.awsHealth.get().catch(() => undefined); }, 60 * 1000);
+    awsHealthTimer.unref();
+    cleanup.push(() => clearInterval(awsHealthTimer));
     // MSG mini (/mini, the lock-screen widget): read-only; the widget token file is made on its first use, never logged.
     const miniTracker = new MiniTracker();
     const mini = {

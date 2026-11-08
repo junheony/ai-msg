@@ -14,6 +14,8 @@ type Props = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> & {
   locale?: string | false;
   /** 지금 보는 종목을 ?sym= 로 끌고 간다(기본 켬). 메뉴 링크는 끈다. */
   carry?: boolean;
+  /** 메뉴 줄에서 여는 링크: 그 구역 키를 history.state 에 적어 두 구역에 보이는 화면도 연 줄에 머문다. */
+  sec?: string;
 };
 
 function hrefString(h: string | UrlObject): string {
@@ -30,7 +32,7 @@ function hrefString(h: string | UrlObject): string {
 }
 
 const Link = forwardRef<HTMLAnchorElement, Props>(function Link(
-  { href, prefetch: _p, replace, scroll: _s, shallow: _sh, passHref: _ph, legacyBehavior: _lb, locale: _lc, carry, onClick, children, ...rest },
+  { href, prefetch: _p, replace, scroll: _s, shallow: _sh, passHref: _ph, legacyBehavior: _lb, locale: _lc, carry, sec, onClick, children, ...rest },
   ref,
 ) {
   const ctx = useContext(NexusRouterContext);
@@ -42,7 +44,7 @@ const Link = forwardRef<HTMLAnchorElement, Props>(function Link(
     if (e.defaultPrevented || !ctx || !isPlainClick(e) || rest.target) return;
     if (native === raw) return; // 바깥 주소 — 브라우저에 맡긴다
     e.preventDefault();
-    ctx.navigate(raw, { replace: !!replace });
+    ctx.navigate(raw, { replace: !!replace, ...(sec ? { sec } : {}) });
   };
   return (
     <a ref={ref} {...rest} href={native} data-nx-href={raw} onClick={click}>

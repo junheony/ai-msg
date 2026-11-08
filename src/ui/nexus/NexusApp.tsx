@@ -117,7 +117,7 @@ function NotFoundView() {
   return (
     <section className="nx-state" data-testid="nexus-notfound">
       <h2>화면 없음</h2>
-      <p>NEXUS 에 <code>{loc.path}</code> 라는 화면은 없다. 주소를 확인하거나 메뉴·찾기(⌘K)로 가자.</p>
+      <p>NEXUS 에 <code>{loc.path}</code> 라는 화면은 없다. 주소를 확인하거나 메뉴·찾기(/)로 가자.</p>
       <p><Link href="/">홈으로</Link> · <Link href="/legacy">모든 화면 목록</Link></p>
     </section>
   );

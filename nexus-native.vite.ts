@@ -71,6 +71,9 @@ const OVERRIDES: Record<string, string> = {
   'app/crime/radar.tsx': path.join(HERE, 'src/ui/nexus/crime/CrimeRadar.tsx'),
   // 팀 물량 화면은 허브가 라벨 근거·관찰·매도 확인을 갈라 그린다(원본 page.tsx 의 자료·링크는 그대로).
   'app/coins/team/page.tsx': path.join(HERE, 'src/ui/nexus/team/TeamCards.tsx'),
+  // 시스템 화면: 원본 SysPage 그대로 + 감시기 요약 줄 + AWS 수집기·노드 구획(#aws-health). 감시기 화면: 원본 + 교차 링크 띠.
+  'app/sys/page.tsx': path.join(HERE, 'src/ui/nexus/sys/SysNative.tsx'),
+  'app/watchers/page.tsx': path.join(HERE, 'src/ui/nexus/sys/WatchersNative.tsx'),
 };
 /** 대체 화면이 원본에서 빌려 쓰는, 원본이 export 하지 않은 부품 — 변환 단계에서 named export 를 덧붙인다. */
 const EXPOSE: Record<string, string[]> = {

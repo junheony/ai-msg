@@ -18,10 +18,12 @@ export interface NexusLoc {
   search: URLSearchParams;
   hash: string;
   params?: Record<string, string | string[]>;
+  /** 메뉴가 기억하는 구역(history.state.nxSec) — 두 구역에 보이는 화면(/watchers: 시그널·시스템)을 어느 줄에서 열었는지. 딥링크엔 없다. */
+  sec?: string;
 }
 export interface NexusRouter {
   loc: NexusLoc;
-  navigate: (href: string, opts?: { replace?: boolean }) => void;
+  navigate: (href: string, opts?: { replace?: boolean; /** 메뉴 줄에서 열 때 그 구역을 history.state 에 적는다(뒤로/앞으로도 기억). */ sec?: string }) => void;
   refresh: () => void;
   tick: number;
 }
@@ -78,8 +80,16 @@ export function carrySym(href: string, cur: NexusLoc): string {
   return u.pathname + u.search + u.hash;
 }
 
+/** history.state 에 적힌 구역 키(없으면 undefined). 다른 코드가 쓴 state 는 건드리지 않는다. */
+export function secOfState(state: unknown): string | undefined {
+  const v = state && typeof state === 'object' ? (state as { nxSec?: unknown }).nxSec : undefined;
+  return typeof v === 'string' && /^[a-z]{1,16}$/.test(v) ? v : undefined;
+}
+
 export function readLoc(): NexusLoc {
-  return parseNativeUrl(new URL(window.location.href));
+  const loc = parseNativeUrl(new URL(window.location.href));
+  const sec = secOfState(history.state);
+  return sec ? { ...loc, sec } : loc;
 }
 
 export function isPlainClick(e: MouseEvent): boolean {
@@ -108,7 +118,7 @@ export function normalizeHistoryUrl(url: string | URL, curPath: string): string 
   return toNative(u.pathname + u.search + u.hash);
 }
 
-const sameLoc = (a: NexusLoc, b: NexusLoc) => a.path === b.path && a.hash === b.hash && a.search.toString() === b.search.toString();
+const sameLoc = (a: NexusLoc, b: NexusLoc) => a.path === b.path && a.hash === b.hash && a.sec === b.sec && a.search.toString() === b.search.toString();
 
 export function NexusRouterProvider({ children }: { children: ReactNode }) {
   const [loc, setLoc] = useState<NexusLoc>(() => readLoc());
@@ -128,7 +138,10 @@ export function NexusRouterProvider({ children }: { children: ReactNode }) {
     const wrap = (orig: typeof history.pushState) =>
       function (this: History, data: unknown, title: string, url?: string | URL | null) {
         const fixed = url === undefined || url === null ? url : normalizeHistoryUrl(url, locRef.current.path);
-        const r = orig.call(this, data, title, fixed);
+        // 화면이 제 질의(?tab=)만 바꾸는 pushState 에는 state 가 없다 — 메뉴 구역 기억을 같은 화면 안에서는 잇는다.
+        const sec = locRef.current.sec;
+        const keep = (data === null || data === undefined) && sec && (fixed === undefined || fixed === null || parseNativeUrl(new URL(String(fixed), window.location.href)).path === locRef.current.path);
+        const r = orig.call(this, keep ? { nxSec: sec } : data, title, fixed);
         queueMicrotask(sync);
         return r;
       };
@@ -150,19 +163,20 @@ export function NexusRouterProvider({ children }: { children: ReactNode }) {
     };
   }, [sync]);
 
-  const navigate = useCallback((href: string, opts?: { replace?: boolean }) => {
+  const navigate = useCallback((href: string, opts?: { replace?: boolean; sec?: string }) => {
     const target = nativeHref(href, locRef.current);
+    const state = opts?.sec ? { nxSec: opts.sec } : null;
     if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('//') || target.startsWith('/hub/')) {
       window.location.assign(target);
       return;
     }
     if (target.startsWith('#')) {
-      history.pushState(history.state, '', target);
+      history.pushState(state ?? history.state, '', target);
       return;
     }
     const cur = window.location.pathname + window.location.search + window.location.hash;
     const same = target === cur;
-    (opts?.replace || same ? history.replaceState : history.pushState).call(history, null, '', target);
+    (opts?.replace || same ? history.replaceState : history.pushState).call(history, state, '', target);
     sync();
   }, [sync]);
 
