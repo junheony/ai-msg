@@ -183,3 +183,22 @@
   .tr-sb-name { grid-column: 1 / -1; }
   .tr-sb-row [data-k]::before { content: attr(data-k); display: block; font-size: var(--fs-2xs); color: var(--faint); }
 }
+
+/* ───────── Trading room views: 요약 and the 연구소 tabs (one row under the header; links only, the hash names the view) ───────── */
+.tr-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-bottom: 4px; }
+.tr-tabs::-webkit-scrollbar { display: none; }
+a.sf-tab { text-decoration: none; color: var(--muted); }
+a.sf-tab:hover { color: var(--fg-strong); }
+a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: var(--mode-ink); }
+.tr-tabs-group { display: inline-flex; align-items: center; gap: 5px; margin: 0 2px 0 14px; padding-left: 14px; border-left: 1px solid var(--line-strong); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .2px; white-space: nowrap; }
+.tr-tabs-group svg { opacity: .8; }
+.tr-lab-view { display: flex; flex-direction: column; flex: 1; min-height: min(78vh, 1100px); }
+.tr-lab-view .lab-embed { flex: 1; }
+.tr-lab-view .lab-embed > .hub-iframe { min-height: min(70vh, 1000px); border-radius: var(--r-lg, 12px); }
+.lab-embed-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 0 10px; }
+.lab-embed-tools .meta { color: var(--muted); font-size: var(--fs-sm); }
+.lab-embed-tools .ph-end { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; }
+@media (max-width: 720px) {
+  .tr-tabs-group { margin-left: 8px; padding-left: 8px; }
+  .tr-lab-view .lab-embed > .hub-iframe { min-height: 70vh; border-radius: 0; }
+}

@@ -1,6 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { HubOverview } from './HubOverview';
-import { LabEmbed } from './lab/LabEmbed';
 import { lazyNamed, whenIdle } from '../lazyNamed';
 import type { HubModeKey } from './modes';
 import type { HubFeed } from './useHubStatus';
@@ -39,7 +38,6 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
   useEffect(() => whenIdle(() => { void HubPage.preload(); }), []);
   if (mode === 'msg') return null;
   if (mode === 'research') return <div className="hub-main" data-mode={mode} ref={tables}><ResearchPage /></div>;
-  if (mode === 'lab') return <div className="hub-main" data-mode={mode} ref={tables}><LabEmbed /></div>;
   return (
     <CtlProvider value={ctl}>
       <div className="hub-main" data-mode={mode} ref={tables}>

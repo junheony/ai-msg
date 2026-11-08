@@ -1,7 +1,6 @@
 /** 연구소: the lab gateway's own pages in a frame, through the same-origin `/lab` relay; a sentence instead of an empty frame when it is down. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ExternalIcon, HubIcon, ReloadIcon } from '../HubIcons';
-import { modeDef } from '../modes';
 import { plainLabWords, skinLab } from './labSkin';
 import './lab.css';
 
@@ -11,6 +10,8 @@ export const LAB_PROBE_OK_MS = 30_000;
 export const LAB_PROBE_OFFLINE_MS = 15_000;
 /** The gateway restarts in seconds: one missed probe does not throw away the page being read. */
 const FAILURES_TO_OFFLINE = 2;
+/** Only the relay's own paths are ever given to the frame. */
+const isLabPath = (p: string): boolean => p === LAB_EMBED_HOME || p.startsWith(`${LAB_EMBED_HOME}/`);
 
 export async function probeLab(): Promise<LabProbe> {
   try {
@@ -19,15 +20,27 @@ export async function probeLab(): Promise<LabProbe> {
   } catch { return 'offline'; }
 }
 
-export function LabEmbed({ probe = probeLab }: { probe?: () => Promise<LabProbe> }) {
+export interface LabEmbedProps {
+  probe?: () => Promise<LabProbe>;
+  /** The page asked for (the Trading room's 연구소 tab): a relay path. The frame follows a change without remounting. */
+  path?: string;
+  /** Where the frame went on its own (a tab inside the gateway's page), as a relay path. */
+  onPath?: (path: string) => void;
+  /** `page`: the old stand-alone 연구소 page with its own title band. `inset`: inside the Trading room, which already has the header — a slim tool row only. */
+  chrome?: 'page' | 'inset';
+}
+
+export function LabEmbed({ probe = probeLab, path: wanted, onPath, chrome = 'page' }: LabEmbedProps) {
   const [state, setState] = useState<LabProbe | 'checking'>('checking');
   const stateRef = useRef(state);
   stateRef.current = state;
   const failures = useRef(0);
   // Where the frame is now: the new-window link follows it, and a reload or coming back from an outage returns to it.
-  const [path, setPath] = useState(LAB_EMBED_HOME);
+  const [own, setOwn] = useState(wanted ?? LAB_EMBED_HOME);
+  const path = own;
+  const setPath = useCallback((p: string) => { setOwn(p); onPath?.(p); }, [onPath]);
   const [frameKey, setFrameKey] = useState(0);
-  const def = modeDef('lab');
+  const def = { label: '연구소', icon: 'flask' as const };
 
   const check = useCallback(async () => {
     const next = await probe();
@@ -50,15 +63,22 @@ export function LabEmbed({ probe = probeLab }: { probe?: () => Promise<LabProbe>
   const text = state === 'checking' ? '연구소 서버 연결 확인 중…' : state === 'login' ? '로그인이 필요합니다 — 다시 로그인한 뒤 시도하세요' : '연구소 서버에 연결할 수 없습니다 — 잠시 뒤 다시 시도하세요';
   return (
     <div className="lab-embed" data-testid={ok ? 'lab-embed' : undefined}>
-      {/* the hub's title band, in the hub page's column: the frame's own tab row and figures start under it */}
+      {chrome === 'inset' ? (
+        <div className="lab-embed-tools" data-testid="lab-embed-tools">
+          <span className="hub-tag lab-embed-paper" title="실제 주문은 나가지 않습니다. 모의 거래 기록만 다룹니다.">PAPER ONLY</span>
+          <span className="meta">연구소 서버의 화면 · 읽기 전용</span>
+          <span className="ph-end">
+            {ok && <button type="button" className="pill btn" onClick={() => setFrameKey((k) => k + 1)} aria-label="새로고침"><ReloadIcon /> <span className="pill-label">새로고침</span></button>}
+            <a className="pill btn" href={path} target="_blank" rel="noopener noreferrer" aria-label="새 창에서 열기"><span className="pill-label">새 창에서 열기</span> <ExternalIcon /></a>
+          </span>
+        </div>
+      ) : (
       <div className="hub-page lab-embed-head" data-mode="lab">
         <header className="ph">
           <span className="mode-ico"><HubIcon name={def.icon} size={18} /></span>
           <h1>{def.label}</h1>
           <span className="hub-tag lab-embed-paper" title="실제 주문은 나가지 않습니다. 모의 거래 기록만 다룹니다.">PAPER ONLY</span>
           <span className="meta">크바연 · 모의 거래 기록 · 검증 · 관측</span>
-          {/* the owner's summary of gates, books and zones lives on the Trading room; this tab stays the deep tool */}
-          <a className="lab-embed-to-trading" href="/?hub=trading" data-testid="lab-embed-summary">요약은 트레이딩</a>
           <span className="ph-end">
             <span className="pill">읽기 전용</span>
             {ok && <button type="button" className="pill btn" onClick={() => setFrameKey((k) => k + 1)} aria-label="새로고침"><ReloadIcon /> <span className="pill-label">새로고침</span></button>}
@@ -66,8 +86,9 @@ export function LabEmbed({ probe = probeLab }: { probe?: () => Promise<LabProbe>
           </span>
         </header>
       </div>
+      )}
       {ok
-        ? <LabFrame key={frameKey} start={path} onNavigate={setPath} />
+        ? <LabFrame key={frameKey} start={path} want={wanted} onNavigate={setPath} />
         : (
           <div className="lab-embed-off" data-testid="lab-embed-off" role={state === 'checking' ? 'status' : 'alert'}>
             <p>{text}</p>
@@ -79,11 +100,18 @@ export function LabEmbed({ probe = probeLab }: { probe?: () => Promise<LabProbe>
 }
 
 /** `src` is fixed for the frame's life: feeding the followed location back into it would load every inner page twice. */
-function LabFrame({ start, onNavigate }: { start: string; onNavigate: (path: string) => void }) {
+function LabFrame({ start, want, onNavigate }: { start: string; want?: string | undefined; onNavigate: (path: string) => void }) {
   const [src] = useState(start);
   const frame = useRef<HTMLIFrameElement>(null);
   const unplain = useRef<() => void>(() => {});
   useEffect(() => () => unplain.current(), []);
+  // A Trading-room tab asks for another lab page: the one frame moves there (same origin, so its location is ours to
+  // set); a page the frame reached by itself is already `want`, so nothing reloads twice.
+  const at = useRef(start);
+  useEffect(() => {
+    if (!want || want === at.current || !isLabPath(want)) return;
+    try { frame.current?.contentWindow?.location.replace(want); at.current = want; } catch { /* not readable: the frame keeps its page */ }
+  }, [want]);
   // the frame's gutter follows the hub page's (32 px, 16 px on a phone), which is set by the window, not the frame
   useEffect(() => {
     const mq = window.matchMedia?.('(max-width: 720px)');
@@ -100,8 +128,8 @@ function LabFrame({ start, onNavigate }: { start: string; onNavigate: (path: str
       if (doc) unplain.current = plainLabWords(doc);
     } catch { /* not readable: the gateway keeps its own look */ }
     try {
-      const at = frame.current?.contentWindow?.location;
-      if (at && (at.pathname === LAB_EMBED_HOME || at.pathname.startsWith(`${LAB_EMBED_HOME}/`))) onNavigate(at.pathname + at.search);
+      const loc = frame.current?.contentWindow?.location;
+      if (loc && isLabPath(loc.pathname)) { at.current = loc.pathname; onNavigate(loc.pathname + loc.search); }
     } catch { /* not readable: the link keeps the last page */ }
   };
   // allow-forms: the coach's ticket is a <form> its script handles; without it the submit event never fires. The relay's form-action 'none' still stops a real submit.

@@ -4,31 +4,53 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { HUB_MODES, modeAt, modeDigit } from '../modes';
+import { HUB_MODE_KEY, HUB_MODES, isHubModeKey, modeAt, modeDigit, readHubMode, resolveHubMode } from '../modes';
+import { labPathOf, labSegFromHash, labSegOfPath, TRADING_LAB_TABS } from '../tradingViews';
 import { HubRail } from '../HubRail';
 import { LAB_PROBE_OK_MS, LabEmbed, probeLab, type LabProbe } from './LabEmbed';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 const settle = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
-describe('연구소 in the rail', () => {
-  it('is the last entry, with no shortcut; the entries before it keep their place and digit', () => {
-    expect(HUB_MODES.map((m) => m.id)).toEqual(['home', 'msg', 'nexus', 'trading', 'video', 'game', 'ops', 'updown', 'quant', 'yapping', 'research', 'lab']);
-    expect(HUB_MODES[11]).toMatchObject({ label: '연구소', icon: 'flask' });
-    expect(HUB_MODES.map((_, i) => modeDigit(i))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 0, null, null]);
+describe('연구소 is a view of the Trading room, not a rail entry', () => {
+  it('is gone from the rail; the entries before it keep their place and digit', () => {
+    expect(HUB_MODES.map((m) => m.id)).toEqual(['home', 'msg', 'nexus', 'trading', 'video', 'game', 'ops', 'updown', 'quant', 'yapping', 'research']);
+    expect(HUB_MODES.map((_, i) => modeDigit(i))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 0, null]);
     expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(modeAt)).toEqual(HUB_MODES.slice(0, 10).map((m) => m.id));
-    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(modeAt)).not.toContain('lab');
+    expect(isHubModeKey('lab')).toBe(false);
   });
-  it('shows up with an icon, no state dot and no key hint, and selects', () => {
-    const onChange = vi.fn();
-    render(<HubRail mode="msg" status={null} onChange={onChange} mac />);
-    const btn = screen.getByRole('button', { name: '연구소' });
-    expect(btn.getAttribute('title')).toBe('연구소');
-    expect(btn.querySelector('svg path')).toBeTruthy();
-    expect(btn.querySelector('.hub-dot')).toBeNull();
-    fireEvent.click(btn);
-    expect(onChange).toHaveBeenCalledWith('lab');
+  it('the old key (a link `?hub=lab`, a kept choice) opens the Trading room on the 연구소 view', () => {
+    expect(resolveHubMode('lab')).toEqual({ mode: 'trading', hash: '#lab=home' });
+    expect(resolveHubMode('trading')).toEqual({ mode: 'trading', hash: null });
+    expect(resolveHubMode('nope')).toBeNull();
+    localStorage.setItem(HUB_MODE_KEY, 'lab');
+    expect(readHubMode()).toBe('trading');
+    localStorage.removeItem(HUB_MODE_KEY);
+  });
+  it('the rail has no 연구소 button; 트레이딩 is there with its digit', () => {
+    render(<HubRail mode="msg" status={null} onChange={vi.fn()} mac />);
+    expect(screen.queryByRole('button', { name: '연구소' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Trading Room' }).getAttribute('title')).toBe('Trading Room (⌘4)');
     expect(screen.getByRole('button', { name: '야핑봇' }).getAttribute('title')).toBe('야핑봇 (⌘0)');
+  });
+});
+
+describe('tradingViews', () => {
+  it('reads the view from the hash and turns it into a relay path only', () => {
+    expect(labSegFromHash('')).toBeNull();
+    expect(labSegFromHash('#sr=BTCUSDT')).toBeNull();
+    expect(labSegFromHash('#lab')).toBe('home');
+    expect(labSegFromHash('#lab=home')).toBe('home');
+    expect(labSegFromHash('#lab=chart')).toBe('chart');
+    expect(labSegFromHash('#lab=OI')).toBe('oi');
+    // nothing that is not a plain segment: no URL, no dot segment, no slash
+    for (const bad of ['#lab=https://evil.example', '#lab=../api', '#lab=a/b', '#lab=%2e%2e']) expect(labSegFromHash(bad)).toBe('home');
+    expect(labPathOf('home')).toBe('/lab');
+    expect(labPathOf('oi')).toBe('/lab/oi');
+    expect(labSegOfPath('/lab')).toBe('home');
+    expect(labSegOfPath('/lab/ledger?x=1')).toBe('ledger');
+    expect(labSegOfPath('/api/hub')).toBeNull();
+    expect(TRADING_LAB_TABS.map((t) => t.label)).toEqual(['차트', 'OI 스캔', '장부', '페이퍼']);
   });
 });
 

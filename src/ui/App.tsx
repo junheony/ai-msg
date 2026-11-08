@@ -35,7 +35,7 @@ import { arrangeFloats, clampFloat, dockSlot, EDGE_PX, FLOAT_MIN_H, FLOAT_MIN_W,
 import { isMacPlatform, isPinMod, isTypingTarget, matchPaneShortcut, matchPinShortcut, matchShortcut, type ShortcutId } from './shortcuts';
 import { useIsPhone } from './useIsPhone';
 import { HubSummary, ModeSwitcher } from './hub/ModeSwitcher';
-import { isHubModeKey, modeAt, modeDef, readHubMode, writeHubMode, type HubModeKey } from './hub/modes';
+import { modeAt, modeDef, readHubMode, resolveHubMode, writeHubMode, type HubModeKey } from './hub/modes';
 import { useHubStatus, type HubPush } from './hub/useHubStatus';
 import { HubRail } from './hub/HubRail';
 import { useTouchTooltip } from './useTouchTooltip';
@@ -183,7 +183,13 @@ export function App() {
   // `/?hub=<mode>` opens that mode (a link, a screenshot run); the address loses the parameter once read.
   const [hubMode, setHubModeState] = useState<HubModeKey>(() => {
     const q = new URLSearchParams(window.location.search).get('hub');
-    if (isHubModeKey(q)) { writeHubMode(q); return q; }
+    const r = resolveHubMode(q);
+    if (r) {
+      writeHubMode(r.mode);
+      // a retired entry (`?hub=lab`): its page is a view of the Trading room now, named in the hash
+      if (r.hash && !window.location.hash) { try { history.replaceState(history.state, '', `${window.location.pathname}${window.location.search}${r.hash}`); } catch { /* address stays */ } }
+      return r.mode;
+    }
     return readHubMode();
   });
   const hubModeRef = useRef(hubMode);

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { HubAlert, HubKpi, HubMode, HubModeId, HubSection, HubState } from '../../shared/hub-types';
 import type { LabState } from '../../shared/lab-types';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
@@ -23,6 +23,13 @@ import { TradingLab } from './TradingLab';
 import { useLabFeed, type LabFeed } from './lab/useLabFeed';
 import { liveBinanceApi, useBinanceFeed, type BinanceApi } from './binance/api';
 import { BinancePanel } from './binance/BinancePanel';
+import { lazyNamed } from '../lazyNamed';
+import { useHash } from './useHash';
+import { labHash, labPathOf, labSegFromHash, labSegOfPath, SUMMARY_HASH, TRADING_LAB_TABS } from './tradingViews';
+
+// The Trading room's 연구소 views: the lab gateway's page in a frame through the protected `/lab` relay. Loaded when a
+// 연구소 tab is first opened, so the 요약 — the room's first screen — does not carry it.
+const LabEmbed = lazyNamed(() => import('./lab/LabEmbed').then((m) => m.LabEmbed));
 import { ApprovalInbox } from './controls/Approvals';
 import { ModeActions } from './controls/CardActions';
 import { useCtl } from './controls/context';
@@ -342,11 +349,22 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
   // Hub controls: none at all in the Trading room; QUANT shows its requests read-only and nothing else.
   const ctl = useCtl()?.feed.state ?? null;
   const acts = !trading && ctl;
-  // The Trading room's two paper sources are read once here and shared with the strip and the panels.
-  const lab = useLabFeed(labApi, trading);
-  const sr = useSrFeed(srApi, trading);
-  // 내 바이낸스: read only while the Trading room is open (and the tab visible) — never on the overview pass.
-  const binance = useBinanceFeed(binanceApi, trading);
+  // The Trading room's inner view: 요약 (its own boards) or one 연구소 page, named in the hash (`#lab=chart`).
+  const hash = useHash();
+  const labSeg = trading ? labSegFromHash(hash) : null;
+  const summary = trading && labSeg === null;
+  // The frame went to another lab page by itself: the hash and the tab row follow it (replaced, so 뒤로 is one step).
+  const onLabPath = useCallback((p: string) => {
+    const seg = labSegOfPath(p);
+    if (!seg || seg === labSegFromHash(window.location.hash)) return;
+    try { history.replaceState(history.state, '', labHash(seg)); window.dispatchEvent(new HashChangeEvent('hashchange')); } catch { /* address stays */ }
+  }, []);
+  // The Trading room's two paper sources are read once here and shared with the strip and the panels — on the 요약
+  // only: while a 연구소 page shows, the frame is the one thing talking to the lab.
+  const lab = useLabFeed(labApi, summary);
+  const sr = useSrFeed(srApi, summary);
+  // 내 바이낸스: read only while the Trading room's 요약 is open (and the tab visible) — never on the overview pass.
+  const binance = useBinanceFeed(binanceApi, summary);
   // 영상 carries two projects: engineering-shorts (the mode's own page) and Shorts 공장 (mode.shorts). The choice is kept.
   const [project, setProject] = useState<VideoProject>(readVideoProject);
   const pick = (p: VideoProject) => { setProject(p); writeVideoProject(p); };
@@ -410,6 +428,13 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
             : <button type="button" className="pill btn" onClick={onRefresh} disabled={loading} aria-label="지금 새로고침"><ReloadIcon /> <span className="pill-label">{loading ? '불러오는 중…' : '새로고침'}</span></button>}
         </span>
       </header>
+      {trading && (
+        <nav className="sf-tabs tr-tabs" aria-label="트레이딩 보기" data-testid="hub-trading-tabs">
+          <a className="sf-tab" href={SUMMARY_HASH} aria-current={labSeg === null ? 'page' : undefined} data-view="summary" title="내 바이낸스 · 게이트 · 페이퍼 북 · 좋은자리 · 원장">요약</a>
+          <span className="tr-tabs-group" aria-hidden="true"><HubIcon name="flask" size={13} /> 연구소</span>
+          {TRADING_LAB_TABS.map((t) => <a key={t.seg} className="sf-tab" href={labHash(t.seg)} aria-current={labSeg === t.seg ? 'page' : undefined} data-view={t.seg} title={t.hint}>{t.label}</a>)}
+        </nav>
+      )}
       {modeKey === 'video' && (
         <nav className="sf-tabs" role="tablist" aria-label="영상 프로젝트" data-testid="hub-video-tabs">
           {VIDEO_PROJECTS.map((p) => {
@@ -419,8 +444,9 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
           })}
         </nav>
       )}
-      {error && <div className="hub-notice" role="alert">상태를 불러오지 못했어요 · {error}</div>}
-      {!mode && !error && <div className="hub-notice muted hub-loading" role="status">상태를 불러오는 중…</div>}
+      {labSeg !== null && <div className="tr-lab-view" data-testid="trading-lab-view" data-seg={labSeg}><LabEmbed chrome="inset" path={labPathOf(labSeg)} onPath={onLabPath} /></div>}
+      {labSeg === null && error && <div className="hub-notice" role="alert">상태를 불러오지 못했어요 · {error}</div>}
+      {labSeg === null && !mode && !error && <div className="hub-notice muted hub-loading" role="status">상태를 불러오는 중…</div>}
       {acts && <ApprovalInbox mode={modeKey} now={now} />}
       {factory && mode && (mode.shorts ? <ShortsFactoryHome sf={mode.shorts} now={now} onRefresh={onRefresh} /> : <div className="hub-notice muted" data-testid="sf-absent">Shorts 공장 기록이 아직 이 서버에 없어요. 서버가 업데이트되면 여기에 보여요.</div>)}
       {studio && <GameStudioHome studio={studio} now={now} />}
@@ -429,7 +455,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
           <summary>상세 기록</summary>
           <div className="gs-detail-in">{ops}</div>
         </details>
-      ) : own && ops}
+      ) : own && labSeg === null && ops}
       {mode && (
         <footer className="foot">
           {yapping && <span>소스 {mode.sources.filter((s) => s.ok).length}/{mode.sources.length}</span>}

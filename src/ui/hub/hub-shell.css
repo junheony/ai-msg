@@ -7,7 +7,7 @@
    Scale: chips 6 px, controls 8 px, panels 12 px. Rules are 1 px --line. Spacing steps 4/8/12/16/24/32. */
 
 /* place no longer has a hue: every mode is the accent */
-[data-mode], [data-mode="home"], [data-mode="msg"], [data-mode="nexus"], [data-mode="trading"], [data-mode="video"], [data-mode="game"], [data-mode="ops"], [data-mode="updown"], [data-mode="quant"], [data-mode="yapping"], [data-mode="lab"], [data-mode="research"] {
+[data-mode], [data-mode="home"], [data-mode="msg"], [data-mode="nexus"], [data-mode="trading"], [data-mode="video"], [data-mode="game"], [data-mode="ops"], [data-mode="updown"], [data-mode="quant"], [data-mode="yapping"], [data-mode="research"] {
   --mode-hue: var(--accent); --mode-ink: var(--accent); --mode-soft: var(--accent-soft);
 }
 :root, :root[data-theme="light"] { --glass: var(--bg-raised); --glass-line: var(--line); --glass-hi: transparent; --glass-shadow: none; --hub-glow: 0%; --hub-glow-2: 0%; --hub-grain: 0; --hub-head-bg: var(--bg); }

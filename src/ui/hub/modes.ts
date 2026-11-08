@@ -1,8 +1,13 @@
 import type { HubModeId, HubState } from '../../shared/hub-types';
 import { YAPPING_TAB_LABEL } from '../../shared/yapping';
 
-/** The rail's entries: the 개요, the nine modes, 리서치 (a reading page, no status) and 연구소 (an embed, no status). `msg` is the terminal (the existing app, untouched). */
-export type HubModeKey = 'home' | 'research' | 'lab' | HubModeId;
+/**
+ * The rail's entries: the 개요, the nine modes and 리서치 (a reading page, no status). `msg` is the terminal (the existing
+ * app, untouched). `lab` (the old 연구소 entry) is no longer in the rail: its pages live inside the Trading room as the
+ * 연구소 views, and the key is kept only so old links and a kept choice land there (`legacyMode`).
+ */
+export type HubModeKey = 'home' | 'research' | HubModeId;
+export type LegacyHubModeKey = 'lab';
 export type HubIconName = 'grid' | 'terminal' | 'nodes' | 'candles' | 'clapper' | 'gamepad' | 'wrench' | 'updown' | 'bars' | 'bird' | 'book' | 'flask';
 
 export interface HubModeDef { id: HubModeKey; label: string; short: string; icon: HubIconName }
@@ -19,8 +24,17 @@ export const HUB_MODES: readonly HubModeDef[] = [
   { id: 'quant', label: 'QUANT', short: 'QUANT', icon: 'bars' },
   { id: 'yapping', label: YAPPING_TAB_LABEL, short: YAPPING_TAB_LABEL, icon: 'bird' },
   { id: 'research', label: '리서치', short: '리서치', icon: 'book' },
-  { id: 'lab', label: '연구소', short: '연구소', icon: 'flask' },
 ];
+
+/** Where a retired rail entry opens now: the Trading room, on its 연구소 view (the gateway's front page). */
+export const LEGACY_MODES: Record<LegacyHubModeKey, { mode: HubModeKey; hash: string }> = { lab: { mode: 'trading', hash: '#lab=home' } };
+export const isLegacyHubModeKey = (v: unknown): v is LegacyHubModeKey => typeof v === 'string' && Object.prototype.hasOwnProperty.call(LEGACY_MODES, v);
+/** The mode a stored or linked key opens: itself, a retired key's new home, or null for anything else. */
+export function resolveHubMode(v: unknown): { mode: HubModeKey; hash: string | null } | null {
+  if (isHubModeKey(v)) return { mode: v, hash: null };
+  if (isLegacyHubModeKey(v)) return { mode: LEGACY_MODES[v].mode, hash: LEGACY_MODES[v].hash };
+  return null;
+}
 
 export const HUB_MODE_KEY = 'deck.hubMode';
 export const DEFAULT_HUB_MODE: HubModeKey = 'msg';
@@ -44,7 +58,7 @@ export function modeDigit(index: number): number | null {
 export function readHubMode(): HubModeKey {
   try {
     const v = localStorage.getItem(HUB_MODE_KEY);
-    return isHubModeKey(v) ? v : DEFAULT_HUB_MODE;
+    return resolveHubMode(v)?.mode ?? DEFAULT_HUB_MODE;
   } catch { return DEFAULT_HUB_MODE; }
 }
 export function writeHubMode(mode: HubModeKey): void {
