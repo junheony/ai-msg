@@ -505,12 +505,10 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
 
   /* ── page ── */
   const activeJobs = iocJobs.filter((j) => j.process === 'active');
-  const headline = [
-    g1.daysDone !== null ? `G1 PAPER ${g1.daysDone}/${g1.daysNeeded}일` : 'G1 PAPER 자료 없음',
-    mid?.mean !== null && mid?.mean !== undefined ? `mid ${fmtBp(mid.mean)}` : '',
-    g1.verdict ? `판정 ${g1.verdict.text}` : `최종 판정 ${finalAt}`,
-    activeJobs.length ? `IOC 연구 ${activeJobs.length}건 진행` : iocJobs.some((j) => j.research === 'blocked') ? 'IOC 연구 막힘' : '',
-  ].filter(Boolean).join(' · ');
+  // One fact: where G1 stands against its 7-day clock. mid, IOC and friends each have their own tile right below.
+  const headline = g1.daysDone === null ? `G1 PAPER 자료 없음 — 최종 판정 ${finalAt}`
+    : g1.verdict ? `G1 PAPER 판정 ${g1.verdict.text}`
+    : `G1 PAPER ${g1.daysDone}/${g1.daysNeeded}일 — 최종 판정 ${finalAt}`;
   const decisions: string[] = [];
   if (g1.process === 'inactive' && endMs !== null && now < endMs) decisions.push('G1 PAPER 프로세스 멈춤 확인');
   if (hsBad.length) decisions.push('HS_N4 저장 결과 해시 확인');

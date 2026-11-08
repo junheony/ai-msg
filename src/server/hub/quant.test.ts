@@ -105,7 +105,7 @@ describe('QUANT collector (work environment)', () => {
     expect(m.sources.slice(0, 2)).toEqual([{ name: 'snapshot.json', ok: true, ms: 0 }, { name: 'friends_snapshot.json', ok: true, ms: 0 }]);
     expect(m.sources[2]).toMatchObject({ name: 'G1 · IOC 연구 파일', ok: false });
     // no G1 files in this fixture: the headline says so instead of inventing a count, and friends never enter it
-    expect(m.page!.headline).toBe('G1 PAPER 자료 없음 · 최종 판정 미상');
+    expect(m.page!.headline).toBe('G1 PAPER 자료 없음 — 최종 판정 미상');
     expect(m.page!.headline).not.toMatch(/만원|억/);
     expect(m.page!.kpis.find((k) => k.label === '친구 계정 7일')).toMatchObject({ value: '+1,854만원', status: 'info', hint: '실계좌 관측 4개 · 별도' });
     const secs = m.page!.sections;
@@ -383,7 +383,7 @@ function rdeps(over: { files?: Record<string, string | undefined>; size?: Record
 describe('QUANT current research', () => {
   it('leads with G1 PAPER 5/7 as pending — a verdict needs its own file, never an automatic PASS', async () => {
     const m = await collectQuant(rdeps());
-    expect(m.page!.headline).toBe('G1 PAPER 5/7일 · mid +26.89bp · 최종 판정 11/10 00:45 이후 · IOC 연구 1건 진행');
+    expect(m.page!.headline).toBe('G1 PAPER 5/7일 — 최종 판정 11/10 00:45 이후');
     expect(m.page!.decision).toBe('HS_N4 저장 결과 해시 확인'); // fixture HOLD bytes ≠ frozen md5; G1 itself asks nothing of the owner
     expect(m.page!.sections[0]).toMatchObject({ kind: 'steps', title: 'G1 PAPER 7일 — 11/07까지 완료' });
     const steps = (m.page!.sections[0] as { items: { label: string; state: string }[] }).items;

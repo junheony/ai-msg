@@ -1,0 +1,37 @@
+/* ───────── ANTI-SLOP pass (owner rule 2026-11-09, ~/jobs/msg-overhaul-20261108/ANTI-SLOP.md) ─────────
+   Loaded last. Each block names the rule it answers; the reference behind each is in AUDIT.md "Anti-slop pass".
+   Nothing here adds decoration: every rule removes a default (a dot, a glow, a loop, a card) or moves weight onto the
+   one thing a page has to say first. */
+
+/* KPI labels: a status dot only where the status means something to act on (주의/장애). A pearl dot on every normal
+   tile and a nacre-coloured hint under it spent the one accent on "nothing to see" (rule: 상태색은 의미에만). */
+.kpi:is(.ok, .info) .l::before { content: none; }
+.kpi .h.ok { color: var(--muted); }
+
+/* Motion only when state changes (rule: 150–250ms, no loop that runs regardless of what the owner did). The 운영 고리's
+   breathing 실행 medallion, its running dash and the pulsing bot dot looped forever; the headline slid in on load and
+   the hand-off arcs drew themselves in a 0.7s staggered sequence. All now sit still in their final state. */
+.ov-say { animation: none; }
+.om-hand.lit .om-arc { animation: none; stroke-dashoffset: 0; }
+.om-arc-run, .om.working .om-st[data-station="work"] .om-node, .om.working .om-bot.busy .om-bot-dot { animation: none; }
+
+/* 개요: the three answers were three identical raised cards (same radius, shadow, padding — the SaaS card kit). They
+   are now one surface split by hairlines, read across like a terminal's panes; an empty answer is a quiet word, not a
+   46px "없음" set as large as a real count. */
+.ov-three { gap: 0; border-radius: 18px; background: var(--panel); box-shadow: var(--raise); overflow: hidden; }
+.ov-three .ov-q, .ov-three .ov-decide:has(.ov-decide-list) { border-radius: 0; background: transparent; box-shadow: none; padding: 22px 24px 18px; }
+.ov-three > .ov-q + .ov-q { box-shadow: inset 1px 0 0 var(--line); }
+.ov-q-fig.zero { font-family: var(--font); font-size: var(--fs-base); color: var(--muted); }
+@container page (max-width: 600px) {
+  .ov-three > .ov-q + .ov-q { box-shadow: inset 0 1px 0 var(--line); }
+}
+
+/* 야핑봇: the 3-second answer is when the next post goes out, not the account name. The name becomes a title-size
+   line; the next post time is the largest text on the page, its label above it. */
+.yp-home .yp-heading.yp-heading h2 { font-size: calc(22px * var(--font-scale, 1)); }
+.yp-home.yp-home .yp-status p { font-family: var(--font); font-size: var(--fs-base); line-height: 1.5; letter-spacing: normal; color: var(--muted); }
+.yp-home.yp-home .yp-status time { display: block; margin-top: 2px; font-family: var(--voice, 'Hahmlet Variable', Hahmlet, serif); font-size: calc(34px * var(--font-scale, 1)); font-weight: 560; line-height: 1.2; letter-spacing: -.03em; color: var(--fg-strong); font-variant-numeric: lining-nums tabular-nums; }
+@media (max-width: 720px) { .yp-home.yp-home .yp-status time { font-size: calc(27px * var(--font-scale, 1)); } }
+/* follower/view change: the figure sat at the far right of a half-width row, 500px from its label */
+.yp-home .yp-growth-item { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.yp-home .yp-growth-item strong { order: 0; }

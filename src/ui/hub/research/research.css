@@ -25,8 +25,10 @@
 
 /* tag filter: the swatch teaches the colour before the cards use it */
 .rs-filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: -8px; }
-.rs-f { appearance: none; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: var(--r-full); background: transparent; color: var(--muted); font-family: var(--font); font-size: var(--fs-sm); font-weight: 500; cursor: pointer; transition: background-color .15s, color .15s, border-color .15s; }
+.rs-f { appearance: none; display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-full); background: transparent; color: var(--muted); font-family: var(--font); font-size: var(--fs-sm); font-weight: 500; cursor: pointer; transition: background-color .15s, color .15s, border-color .15s; }
 .rs-f[data-tone]::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--rs-tone); }
+/* a grey dot on an uncoloured tag teaches nothing: only the four narrative colours keep a swatch */
+.rs-f[data-tone="other"]::before { content: none; }
 .rs-f:hover { color: var(--fg-strong); border-color: var(--muted); }
 .rs-f[aria-pressed="true"] { background: var(--fg-strong); border-color: var(--fg-strong); color: var(--bg); }
 .rs-f-n { font-family: var(--hub-font); font-variant-numeric: tabular-nums; opacity: .72; }
@@ -34,7 +36,8 @@
 /* the cover */
 .rs-lead {
   --rs-ink: #2b2b3a; --rs-on: #f1f1f7; --rs-on-2: #c3c3d2;
-  display: flex; flex-direction: column; gap: 48px; min-height: 440px; padding: 36px 44px 36px; border-radius: 20px;
+  /* the cover sizes to its text: no 440px floor of empty ink (anti-slop: no hero filled with air) */
+  display: flex; flex-direction: column; gap: 22px; padding: 28px 36px 28px; border-radius: 20px;
   background: var(--rs-ink); color: var(--rs-on); transition: background-color .25s;
 }
 .rs-lead[data-tone="rwa"] { --rs-ink: #0e3346; --rs-on: #e6f4fb; --rs-on-2: #a9d0e3; }
@@ -45,7 +48,7 @@
 .rs-lead-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .rs-lead .rs-date, .rs-lead .rs-daily { color: var(--rs-on); font-size: var(--fs-lg); }
 .rs-lead .rs-chip { --rs-tone: var(--rs-on); border-color: color-mix(in srgb, var(--rs-on) 45%, transparent); font-size: var(--fs-sm); }
-.rs-lead-title { margin: auto 0 0; max-width: 21em; font-family: var(--rs-serif); font-size: clamp(32px, 4.4vw, 64px); font-weight: 400; line-height: 1.16; letter-spacing: -.035em; text-wrap: balance; color: var(--rs-on); }
+.rs-lead-title { margin: 0; max-width: 24em; font-family: var(--rs-serif); font-size: clamp(30px, 3.2vw, 46px); font-weight: 400; line-height: 1.16; letter-spacing: -.035em; text-wrap: balance; color: var(--rs-on); }
 .rs-lead-foot { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 32px; align-items: end; }
 .rs-lead-sum { grid-column: 1; margin: 0; max-width: 46ch; font-size: clamp(18px, 1.5vw, 21px); line-height: 1.5; color: var(--rs-on); }
 .rs-lead-sum.rs-pending { color: var(--rs-on-2); font-size: var(--fs-base); }
@@ -96,7 +99,7 @@
   .rs { gap: 24px; margin-top: 24px; padding-top: 28px; }
   .rs-head { flex-direction: column; }
   .rs-deck { font-size: var(--fs-base); }
-  .rs-lead { gap: 32px; min-height: 380px; padding: 22px 20px 20px; border-radius: 16px; }
+  .rs-lead { gap: 18px; padding: 22px 20px 20px; border-radius: 16px; }
   .rs-lead .rs-date, .rs-lead .rs-daily { font-size: var(--fs-base); }
   .rs-lead-foot { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .rs-lead-go { grid-column: 1; grid-row: auto; justify-content: center; margin-top: 14px; }

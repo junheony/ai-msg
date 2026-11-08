@@ -303,19 +303,12 @@ export async function collectUpdown(deps: HubDeps): Promise<HubMode> {
   if (lost > 0) alerts.push({ level: 'info', text: `등급 상실(LOST) 브레인 ${lost}개 (30일 보드)` });
 
   /* headline · decision · KPIs */
-  const headParts = ['페이퍼'];
-  if (rate7 !== null) {
-    let ratePart = `7일 승률 ${fmtRate(rate7)} (${fmtInt(total7.win + total7.loss)}콜)`;
-    if (ctrlRate7 !== null && edgePp !== null) {
-      const approx = Math.abs(edgePp) < 0.5 ? ' ≈ 대조군' : '';
-      ratePart += ` · vs 대조군 ${fmtRate(ctrlRate7)} · 엣지 ${edgePp >= 0 ? '+' : '−'}${fmtPct(Math.abs(edgePp), 1)}p${approx}`;
-    }
-    headParts.push(ratePart);
-  } else headParts.push(rec ? '7일 콜 없음' : TUNNEL_NOTE);
-  if (bpYesterday !== null) headParts.push(`어제 ${fmtBp(bpYesterday)} 히트 점수`);
-  if (openCalls !== null) headParts.push(`열린 콜 ${openCalls}`);
-  if (roundNo) headParts.push(`라운드 #${roundNo}${roundStatus ? ` ${roundStatus}` : ''}`);
-  const headline = headParts.join(' · ');
+  // One fact the owner needs in three seconds: is the fleet beating the coin-flip control? Win rate, calls, yesterday and
+  // the round sit in the KPI row right under it, so they are not repeated here (anti-slop: one headline, not a dot list).
+  const edgeWord = edgePp === null ? '' : Math.abs(edgePp) < 0.5 ? '대조군과 차이 없음' : edgePp > 0 ? '대조군보다 앞섬' : '대조군보다 뒤처짐';
+  const headline = rate7 === null ? `페이퍼 · ${rec ? '7일 콜 없음' : TUNNEL_NOTE}${roundNo ? ` · 라운드 #${roundNo}` : ''}`
+    : ctrlRate7 !== null && edgePp !== null ? `7일 엣지 ${edgePp >= 0 ? '+' : '−'}${fmtPct(Math.abs(edgePp), 1)}p — ${edgeWord}`
+    : `7일 승률 ${fmtRate(rate7)} — 대조군 자료 없음`;
   const decision = !p ? '프로덕션 :3090 응답 없음 — 서비스 가동 여부 확인'
     : dbFlag === false ? '앱 DB 끊김 — 로그 확인'
     : !rec ? `DB 터널 끊김 (${db.error ?? '응답 없음'}) — bbai-lab-tunnel.service 확인 · 보드만 표시`
@@ -329,12 +322,9 @@ export async function collectUpdown(deps: HubDeps): Promise<HubMode> {
     kpi('7일 승률', fmtRate(rate7), { status: rate7 === null || rate7 < 50 ? 'info' : 'ok', hint: rec ? `승 ${fmtInt(total7.win)} · 패 ${fmtInt(total7.loss)} · 기권 ${fmtInt(total7.abstain)} · 대조군 제외${ctrlRate7 !== null ? ` · 대조군 ${fmtRate(ctrlRate7)}` : ''}` : TUNNEL_NOTE }),
     kpi('7일 누적', bp7 === null ? '—' : fmtBp(bp7), { unit: '히트 점수', status: bp7 === null ? 'info' : bpStatus(bp7), hint: heatHint }),
     kpi('오늘', bpToday === null ? '—' : fmtBp(bpToday), { unit: '히트 점수', status: bpToday === null ? 'info' : bpStatus(bpToday), hint: bpYesterday === null ? 'KST 기준 · 대조군 제외' : `어제 ${fmtBp(bpYesterday)} · 대조군 제외` }),
-    kpi('열린 콜', openCalls === null ? '—' : fmtInt(openCalls), { status: openCalls === null ? 'info' : 'ok', hint: '오픈·진행 중 라운드의 콜' }),
-    kpi('브레인', brainCount === null ? '—' : fmtInt(brainCount), { status: 'info', hint: fleet ? `보드 ${fleet.length}개` : '보드 없음' }),
-    kpi('최근 라운드', roundNo ? `#${roundNo}` : '—', { status: latestRound && now - Date.parse(latestRound.closeAt ?? '') > 15 * 60_000 ? 'warn' : 'ok', hint: latestRound ? `${roundStatus} · 종료 ${fmtClock(latestRound.closeAt)}` : '' }),
+    kpi('열린 콜', openCalls === null ? '—' : fmtInt(openCalls), { status: latestRound && now - Date.parse(latestRound.closeAt ?? '') > 15 * 60_000 ? 'warn' : openCalls === null ? 'info' : 'ok', hint: [roundNo ? `라운드 #${roundNo}${roundStatus ? ` ${roundStatus}` : ''}` : '', latestRound ? `종료 ${fmtClock(latestRound.closeAt)}` : '', brainCount !== null ? `브레인 ${fmtInt(brainCount)}` : ''].filter(Boolean).join(' · ') || '오픈·진행 중 라운드의 콜' }),
   ];
   const lastHeat = rec?.heats[0] ?? null;
-  if (lastHeat) kpis.push(kpi('최근 히트', `#${lastHeat.heatNo}`, { status: lastHeat.status === 'void' ? 'warn' : 'ok', hint: `${fmtKst(lastHeat.at)} · 1위 ${lastHeat.top || '—'}` }));
 
   /* sections */
   const sections: HubSection[] = [];

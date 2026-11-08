@@ -188,8 +188,8 @@ export function ResearchPage({ api }: { api?: ResearchApi }) {
         <h1>리서치</h1>
         <span className="ph-end"><span className="pill">읽기 전용</span></span>
       </header>
+      {/* no tagline here: the header names the page and the newest article (the cover) is the first thing read */}
       <section className="rs rs-page" aria-label="리서치">
-        <p className="rs-deck">시장 내러티브를 검증한 글과, 다음 국면을 준비할 때 읽을 곳.</p>
         <ResearchBody {...(api ? { api } : {})} />
       </section>
     </div>

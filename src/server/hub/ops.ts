@@ -410,7 +410,9 @@ export async function collectOps(deps: HubDeps): Promise<HubMode> {
   const fillRate = costObj ? num(costObj.maker_fill_rate) : null;
 
   const pauseWhy = (p: Printer): string => p.paused === 'off' ? `${p.name} 유닛 꺼 둠` : p.paused === 'clean' ? `${p.name} ${p.host === 'server' ? '정상 종료' : 'launchd 내림'}` : `${p.name} 맥북 확인 불가`;
-  const headline = modePaused ? `프린터 ${printers.length}대 모두 멈춤 · 실패 아님 (${printers.map(pauseWhy).join(' · ')})` : `프린터 ${up.length}${up.length === printers.length ? '대' : `/${printers.length}`} 가동(서버 ${upServer} · 맥북 ${upRemote})${downNames.length ? `, ${downNames.join('·')} 정지` : ''}${vol !== null ? ` · 오늘 거래량 ${fmtUsd(vol)}` : ''}${cost !== null ? ` · 비용 ${fmtUsd(cost)}${bps !== null ? ` (${fmtBps(bps)})` : ''}` : ''}`;
+  // One fact: are the printers running. The split by host, cost and bps are the KPI tiles right under it.
+  const headline = modePaused ? `프린터 ${printers.length}대 모두 멈춤 — ${printers.every((p) => p.paused === 'off' || p.paused === 'clean') ? '일부러 꺼 둔 상태' : '일부 확인 불가'}`
+    : `프린터 ${up.length}${up.length === printers.length ? '대 모두 가동' : `/${printers.length} 가동`}${downNames.length ? ` — ${downNames.join('·')} 정지` : vol !== null ? ` · 오늘 거래량 ${fmtUsd(vol)}` : ''}`;
   const decision = decisions.sort((a, b) => a.rank - b.rank)[0]?.text ?? (modePaused && state === 'ok' ? '조치 없음 — 일부러 멈춰 둔 상태, 다시 켜면 가동으로 돌아와요' : state === 'ok' ? '조치 없음' : '주의 항목 확인');
   const kpis: HubKpi[] = [
     // all printers stopped on purpose: today's $0.00 is "nothing ran", said as such instead of a zero that reads like a result
@@ -419,7 +421,7 @@ export async function collectOps(deps: HubDeps): Promise<HubMode> {
       kpi('오늘 비용', cost === null ? '—' : fmtUsd(cost), { status: cost === null ? 'info' : 'warn', hint: cost === null ? undefined : `PnL ${fmtSignedUsd(-cost)} · 거래량 프린터` }),
       kpi('평균 bps', bps === null ? '—' : fmtFix(bps, 2), { unit: 'bps', hint: '비용 ÷ 거래량' }),
     ]),
-    kpi('가동 프린터', `${up.length}/${printers.length}`, { status: up.length === printers.length ? 'ok' : modePaused ? 'info' : printers.some((p) => !p.up && p.profile === 'main') ? 'bad' : 'warn', hint: `서버 ${upServer} · 맥북 ${upRemote}` }),
+    kpi('가동 프린터', `${up.length}/${printers.length}`, { status: up.length === printers.length ? 'ok' : modePaused ? 'info' : printers.some((p) => !p.up && p.profile === 'main') ? 'bad' : 'warn', hint: modePaused ? printers.map(pauseWhy).join(' · ') : `서버 ${upServer} · 맥북 ${upRemote}` }),
     kpi('7일 XAU 왕복 비용', tripBps === null ? '—' : fmtFix(tripBps, 2), { unit: 'bps', hint: costObj ? `${num(costObj.trip_cost_usd) !== null ? fmtUsd(num(costObj.trip_cost_usd)!) : '—'} · ${num(costObj.trips) !== null ? `${fmtInt(num(costObj.trips)!)}회` : '—'} · 메인` : '/api/ops 없음' }),
     kpi('메이커 체결률', fillRate === null ? '—' : fmtPct(fillRate <= 1 ? fillRate * 100 : fillRate), { hint: costObj && num(costObj.maker_filled) !== null ? `${fmtInt(num(costObj.maker_filled)!)}/${fmtInt(num(costObj.maker_attempted) ?? 0)} · 7일` : '7일' }),
   ];
