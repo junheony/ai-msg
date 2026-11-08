@@ -16,6 +16,8 @@
 .bn-line b.neg { color: var(--hub-bad); }
 
 .bn-tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+/* labels such as 총 포지션 금액 (USDT) wrap instead of being cut off in a narrow tile */
+.bn-mi .k { white-space: normal; overflow: visible; text-overflow: clip; }
 .bn-mi small { font-size: var(--fs-2xs); color: var(--faint); line-height: 1.35; overflow-wrap: anywhere; }
 .bn-coins { overflow-wrap: anywhere; }
 

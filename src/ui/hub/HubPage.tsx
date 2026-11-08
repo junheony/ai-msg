@@ -367,6 +367,8 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
   const studio = mode?.id === 'game' ? mode.studio : undefined;
   const ops = (
     <>
+      {/* 내 바이낸스 leads the Trading room: the owner's own account first, right under the header, before the bots' answers */}
+      {trading && <BinancePanel feed={binance} now={now} />}
       {mode && <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} />}
       {/* 연구 → 트레이딩: gates, books, zones — the three answers the room opens with */}
       {mode?.id === 'trading' && mode.trading && <TradingLab t={mode.trading} now={now} />}
@@ -381,7 +383,6 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
       )}
       {mode?.id === 'nexus' && mode.nexus && <NexusHome home={mode.nexus} now={now} />}
       {trading && <SrPanel api={srApi} now={now} feed={sr} />}
-      {trading && <BinancePanel feed={binance} now={now} />}
       {mode?.id === 'trading' && mode.trading && <TradingHome t={mode.trading} now={now} />}
       {mode && sections.map((s, i) => <SectionView key={sectionKeys[i]} s={s} name={mode.name} static={trading} />)}
       {mode && !mode.page && Object.keys(mode.metrics).length > 0 && <SectionView s={{ kind: 'kv', title: '지표', open: true, rows: Object.entries(mode.metrics).map(([k, v]) => [k, metricText(v)]) }} name={mode.name} static={trading} />}

@@ -229,4 +229,21 @@ describe('내 바이낸스 in the Trading room', () => {
     expect(api2.account).not.toHaveBeenCalled();
     expect(screen.queryByTestId('bn-panel')).toBeNull();
   });
+
+  it('leads the room: the first content block right under the header, before the lead, the gates and every other section', async () => {
+    room();
+    await waitFor(() => expect(screen.getByTestId('bn-panel').dataset.state).toBe('ok'));
+    const page = screen.getByTestId('hub-mode-trading');
+    const kids = [...page.children];
+    expect(kids[0]!.tagName).toBe('HEADER');
+    expect(kids[1]).toBe(screen.getByTestId('bn-panel'));
+    const panel = screen.getByTestId('bn-panel');
+    for (const id of ['hub-lead', 'tr-room', 'hub-kpis', 'sr-panel', 'lab-panel']) {
+      const el = screen.queryByTestId(id);
+      if (el) expect(panel.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING, id).toBeTruthy();
+    }
+    expect(panel.compareDocumentPosition(screen.getByTestId('hub-lead')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(panel.compareDocumentPosition(page.querySelector('section[aria-label="주의"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(panel.querySelectorAll('button, input, select, form, a[href]').length).toBe(0);
+  });
 });

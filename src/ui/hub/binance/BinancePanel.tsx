@@ -6,8 +6,12 @@
  *
  * The total is the futures wallet plus spot dollar stablecoins (1:1); every other coin is shown as an amount, never
  * priced. Positions closer than 10% to their liquidation price are flagged.
+ *
+ * 포지션 금액 (USDT) is each position's exposure — |notional| from Binance, else |qty| × mark (shared/binance-notional.ts) —
+ * never leveraged and not a margin figure; the summary adds them up gross (longs + shorts), apart from 총 자산 / 증거금.
  */
 import type { BinanceAccountView, BinanceData, BinanceFill, BinanceOrder, BinancePosition } from '../../../shared/binance-types';
+import { fmtUsdtAmount, grossPositionNotionalUsdt, orderNotionalUsdt, positionNotionalUsdt } from '../../../shared/binance-notional';
 import { fmtKstFull, relTime, untilTime } from '../time';
 import type { BinanceFeed } from './api';
 import './binance.css';
@@ -58,6 +62,8 @@ function Summary({ d }: { d: BinanceData }) {
   const risk = s.riskiest;
   const fw = d.futures?.balance ?? null, st = d.spot?.stableTotal ?? null;
   const used = s.marginUsedPct;
+  const gross = grossPositionNotionalUsdt(d.positions);
+  const grossSub = gross.total === null ? (d.positions.length ? '가격을 몰라 계산 못 함' : '열린 포지션 없음') : `${gross.known}개 합산 · 롱+숏 · 레버리지·증거금 아님${gross.unknown ? ` · ${gross.unknown}개 모름` : ''}`;
   return (
     <>
       <p className="bn-line" data-testid="bn-summary">
@@ -65,6 +71,7 @@ function Summary({ d }: { d: BinanceData }) {
         <span>미실현 <b className={tone(s.unrealized)}>{sUsd(s.unrealized)}</b></span>
         <span>증거금 <b>{pct(used)}</b></span>
         <span>포지션 <b>{s.positions}</b></span>
+        <span>총 포지션 금액 <b data-testid="bn-gross-line">{fmtUsdtAmount(gross.total)}</b></span>
         <span>미체결 <b>{s.openOrders}</b></span>
         {risk && <span>가장 위험 <b className={liqTone(risk.liqDistPct)}>{risk.symbol} {SIDE[risk.side]} {pct(risk.liqDistPct)}</b></span>}
       </p>
@@ -73,6 +80,7 @@ function Summary({ d }: { d: BinanceData }) {
         <Tile k="미실현 손익" v={sUsd(s.unrealized)} cls={s.unrealized === null || s.unrealized === 0 ? '' : s.unrealized > 0 ? 'ok' : 'bad'} sub={d.futures ? `증거금 잔고 ${usd(d.futures.marginBalance)}` : '선물 계정 못 읽음'} testid="bn-upnl" />
         <Tile k="사용 증거금 비율" v={pct(used)} cls={!ok(used) ? '' : used >= 80 ? 'bad' : used >= 50 ? 'warn' : ''} sub={d.futures ? `개시 ${usd(d.futures.initialMargin)} · 가용 ${usd(d.futures.available)}` : undefined} />
         <Tile k="포지션" v={s.positions} sub="USDⓈ-M 선물" />
+        <Tile k="총 포지션 금액 (USDT)" v={fmtUsdtAmount(gross.total)} sub={grossSub} testid="bn-gross" />
         <Tile k="미체결 주문" v={s.openOrders} sub={`선물 ${d.orders.filter((o) => o.market === 'futures').length} · 현물 ${d.orders.filter((o) => o.market === 'spot').length}`} />
         <Tile k="가장 위험한 포지션" v={risk ? `${risk.symbol} ${SIDE[risk.side]}` : '—'} cls={risk ? liqTone(risk.liqDistPct) : ''} sub={risk ? `청산가까지 ${pct(risk.liqDistPct)}` : '청산가 있는 포지션 없음'} testid="bn-risk" />
       </div>
@@ -89,7 +97,7 @@ function Positions({ ps }: { ps: BinancePosition[] }) {
       <h4 className="bn-h">포지션 <span className="tr-dim">{ps.length ? `${ps.length}개 · 청산가 가까운 순` : ''}</span></h4>
       {ps.length === 0 ? <div className="sec-empty">열린 선물 포지션 없음</div> : (
         <table className="t tr-t bn-t" aria-label="내 선물 포지션">
-          <thead><tr><th>심볼</th><th>방향</th><th className="n">수량</th><th className="n">진입 → 마크</th><th className="n">미실현 (ROE)</th><th className="n">레버리지</th><th className="n">청산가 · 거리</th></tr></thead>
+          <thead><tr><th>심볼</th><th>방향</th><th className="n">수량</th><th className="n">포지션 금액 (USDT)</th><th className="n">진입 → 마크</th><th className="n">미실현 (ROE)</th><th className="n">레버리지</th><th className="n">청산가 · 거리</th></tr></thead>
           <tbody>
             {ps.map((p) => {
               const lt = liqTone(p.liqDistPct);
@@ -98,6 +106,7 @@ function Positions({ ps }: { ps: BinancePosition[] }) {
                   <td data-k="심볼"><b>{p.symbol}</b>{p.marginType && <span className="tr-dim"> {p.marginType === 'cross' ? '교차' : '격리'}</span>}</td>
                   <td data-k="방향" className={p.side === 'long' ? 'pos' : 'neg'}>{SIDE[p.side]}</td>
                   <td data-k="수량" className="n">{qty(p.qty)}</td>
+                  <td data-k="포지션 금액 (USDT)" className="n bn-amt" data-testid="bn-pos-amt" title="|수량| × 마크 가격 · 레버리지·증거금 아님">{fmtUsdtAmount(positionNotionalUsdt(p))}</td>
                   <td data-k="진입 → 마크" className="n">{px(p.entry)} → {px(p.mark)}</td>
                   <td data-k="미실현" className={`n ${tone(p.upnl)}`}>{sUsd(p.upnl)} <span className="bn-roe">({sPct(p.roePct)})</span></td>
                   <td data-k="레버리지" className="n" title={p.leverageDerived ? '명목가 ÷ 개시 증거금으로 계산' : undefined}>{ok(p.leverage) ? `${fmt(p.leverage, Number.isInteger(p.leverage) ? 0 : 1)}x` : '—'}</td>
@@ -120,7 +129,7 @@ function Orders({ os }: { os: BinanceOrder[] }) {
       <h4 className="bn-h">미체결 주문 <span className="tr-dim">{os.length ? `${os.length}건 · 선물 + 현물 · 생성 시각 KST` : ''}</span></h4>
       {os.length === 0 ? <div className="sec-empty">미체결 주문 없음</div> : (
         <table className="t tr-t bn-t" aria-label="내 미체결 주문">
-          <thead><tr><th>시장</th><th>심볼</th><th>방향</th><th>종류</th><th className="n">가격</th><th className="n">수량</th><th className="n">체결률</th><th>생성</th></tr></thead>
+          <thead><tr><th>시장</th><th>심볼</th><th>방향</th><th>종류</th><th className="n">가격</th><th className="n">수량</th><th className="n">주문 금액 (USDT)</th><th className="n">체결률</th><th>생성</th></tr></thead>
           <tbody>
             {os.map((o, i) => (
               <tr key={i}>
@@ -130,6 +139,7 @@ function Orders({ os }: { os: BinanceOrder[] }) {
                 <td data-k="종류">{TYPE[o.type] ?? o.type}</td>
                 <td data-k="가격" className="n">{priceOf(o)}</td>
                 <td data-k="수량" className="n">{qty(o.qty)}</td>
+                <td data-k="주문 금액 (USDT)" className="n bn-amt" data-testid="bn-ord-amt" title="가격 × 수량 · 시장가·트리거 주문은 표시 안 함">{fmtUsdtAmount(orderNotionalUsdt(o))}</td>
                 <td data-k="체결률" className="n">{pct(o.filledPct, 0)}</td>
                 <td data-k="생성" className="tr-dim">{kst(o.createdAt)}</td>
               </tr>

@@ -21,19 +21,31 @@ describe('BinancePanel', () => {
     const p = screen.getByTestId('bn-panel');
     expect(p.dataset.state).toBe('ok');
     expect(screen.getByTestId('bn-summary').textContent).toMatch(/총 자산 \$16,526\.72.*미실현 -\$184\.27.*증거금 11\.1%.*포지션 3.*미체결 4.*가장 위험 SOLUSDT 숏 8\.2%/);
-    expect(screen.getByTestId('bn-tiles').children).toHaveLength(6);
+    expect(screen.getByTestId('bn-tiles').children).toHaveLength(7);
+    // 총 포지션 금액: gross |notional| over the three positions (9,270.91 + 7,943.46 + 1,922.85), apart from 총 자산
+    expect(screen.getByTestId('bn-gross').textContent).toContain('총 포지션 금액 (USDT)19,137.22');
+    expect(screen.getByTestId('bn-gross').textContent).toContain('3개 합산 · 롱+숏 · 레버리지·증거금 아님');
+    expect(screen.getByTestId('bn-gross-line').textContent).toBe('19,137.22');
     expect(screen.getByTestId('bn-total').textContent).toContain('다른 코인 2종 환산 안 함');
     expect(screen.getByTestId('bn-coins').textContent).toContain('BNB 1.20311 · BTC 0.0341');
     expect(screen.getByTestId('bn-risk').className).toContain('warn');
     const rows = within(screen.getByTestId('bn-positions')).getAllByRole('row').slice(1);
     expect(rows.map((r) => r.getAttribute('data-testid'))).toEqual(['bn-pos-SOLUSDT', 'bn-pos-BTCUSDT', 'bn-pos-XRPUSDT']);
     expect(rows[0]!.className).toContain('bn-risk-warn');
-    expect(rows[0]!.textContent).toMatch(/숏.*42.*182\.35 → 189\.13.*-\$284\.76.*\(-71\.70%\).*20x.*204\.71 · 8\.2%/);
+    expect(rows[0]!.textContent).toMatch(/숏.*42.*7,943\.46.*182\.35 → 189\.13.*-\$284\.76.*\(-71\.70%\).*20x.*204\.71 · 8\.2%/);
+    // 포지션 금액 (USDT) sits right after 수량; the short reads positive
+    const head = within(screen.getByTestId('bn-positions')).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(head.indexOf('포지션 금액 (USDT)')).toBe(head.indexOf('수량') + 1);
+    expect(rows.map((r) => within(r).getByTestId('bn-pos-amt').textContent)).toEqual(['7,943.46', '9,270.91', '1,922.85']);
     expect(rows[1]!.className).toBe('');
     expect(rows[2]!.textContent).toContain('없음');
     const orders = within(screen.getByTestId('bn-orders')).getAllByRole('row').slice(1);
     expect(orders).toHaveLength(4);
-    expect(orders[0]!.textContent).toMatch(/선물.*SOLUSDT.*감소 전용.*매수.*스탑 시장가.*트리거 198\.50.*42.*0%.*11-08 11:25 KST/);
+    expect(orders[0]!.textContent).toMatch(/선물.*SOLUSDT.*감소 전용.*매수.*스탑 시장가.*트리거 198\.50.*42.*—.*0%.*11-08 11:25 KST/);
+    // 주문 금액 (USDT) = price × origQty after 수량: 82,000 × 0.06, stop-market → —, 2,880 × 1.5, spot 70,000 × 0.00714
+    const ohead = within(screen.getByTestId('bn-orders')).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(ohead.indexOf('주문 금액 (USDT)')).toBe(ohead.indexOf('수량') + 1);
+    expect(orders.map((r) => `${within(r).getAllByRole('cell')[1]!.textContent}:${within(r).getByTestId('bn-ord-amt').textContent}`)).toEqual(['SOLUSDT 감소 전용:—', 'BTCUSDT 감소 전용:4,920.00', 'ETHUSDT:4,320.00', 'BTCUSDT:499.80']);
     expect(orders[3]!.textContent).toMatch(/현물.*BTCUSDT.*매수.*지정가.*70,000\.0/);
     expect(orders.find((r) => r.textContent!.includes('ETHUSDT'))!.textContent).toContain('30%');
     const fills = screen.getByTestId('bn-fills') as HTMLDetailsElement;
@@ -41,6 +53,27 @@ describe('BinancePanel', () => {
     expect(fills.open).toBe(false);
     expect(container.querySelectorAll(ACTIONS)).toHaveLength(0);
     expect(screen.queryByTestId('bn-ip-warn')).toBeNull();
+  });
+
+  it('포지션 금액: |notional| first, |qty| × mark without it, — without a price or size; the sum skips the unknown', () => {
+    const base = S.ok.data!.positions[0]!;
+    const ps = [
+      { ...base, symbol: 'AAAUSDT', side: 'short' as const, qty: 42, mark: 189.13, notional: -7943.46 },
+      { ...base, symbol: 'BBBUSDT', side: 'long' as const, qty: 1500, mark: 1.2819, notional: null },
+      { ...base, symbol: 'CCCUSDT', side: 'short' as const, qty: 3, mark: 2950.1, notional: 0 },
+      { ...base, symbol: 'DDDUSDT', side: 'long' as const, qty: 10, mark: null, notional: null, liq: null, liqDistPct: null },
+      { ...base, symbol: 'EEEUSDT', side: 'long' as const, qty: 0, mark: 5, notional: null, liq: null, liqDistPct: null },
+      { ...base, symbol: 'FFFUSDT', side: 'long' as const, qty: 0.5, mark: 0.9, notional: null, liq: null, liqDistPct: null },
+    ];
+    panel({ ...S.ok, data: { ...S.ok.data!, positions: ps, summary: { ...S.ok.data!.summary, positions: ps.length } } });
+    const amt = Object.fromEntries(within(screen.getByTestId('bn-positions')).getAllByRole('row').slice(1).map((r) => [within(r).getAllByRole('cell')[0]!.textContent!.trim().split(' ')[0], within(r).getByTestId('bn-pos-amt').textContent]));
+    expect(amt).toEqual({ AAAUSDT: '7,943.46', BBBUSDT: '1,922.85', CCCUSDT: '8,850.30', DDDUSDT: '—', EEEUSDT: '—', FFFUSDT: '0.4500' });
+    expect(screen.getByTestId('bn-gross').textContent).toContain('18,717.06');
+    expect(screen.getByTestId('bn-gross').textContent).toContain('4개 합산 · 롱+숏 · 레버리지·증거금 아님 · 2개 모름');
+    cleanup();
+    panel({ ...S.ok, data: { ...S.ok.data!, positions: [], summary: { ...S.ok.data!.summary, positions: 0 } } });
+    expect(screen.getByTestId('bn-gross').textContent).toBe('총 포지션 금액 (USDT)—열린 포지션 없음');
+    expect(screen.getByTestId('bn-gross-line').textContent).toBe('—');
   });
 
   it('키 없음: the three setup lines with the path and chmod 600, no data', () => {
