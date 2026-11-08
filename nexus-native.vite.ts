@@ -69,6 +69,8 @@ const OVERRIDES: Record<string, string> = {
   'components/obs/BuildWatch.tsx': path.join(SHIMS, 'BuildWatch.tsx'),
   // 크라임 레이더 화면은 허브가 시각 근거판으로 대신 그린다(원본 radar.tsx 의 ChartPane/LiqPane/DetailPane 은 아래 EXPOSE 로 꺼내 재사용).
   'app/crime/radar.tsx': path.join(HERE, 'src/ui/nexus/crime/CrimeRadar.tsx'),
+  // 팀 물량 화면은 허브가 라벨 근거·관찰·매도 확인을 갈라 그린다(원본 page.tsx 의 자료·링크는 그대로).
+  'app/coins/team/page.tsx': path.join(HERE, 'src/ui/nexus/team/TeamCards.tsx'),
 };
 /** 대체 화면이 원본에서 빌려 쓰는, 원본이 export 하지 않은 부품 — 변환 단계에서 named export 를 덧붙인다. */
 const EXPOSE: Record<string, string[]> = {
@@ -94,7 +96,13 @@ export function nexusNativePlugin(): Plugin {
     enforce: 'pre',
     async resolveId(source, importer) {
       const fromDash = !!importer && under(strip(importer));
-      if (source.startsWith('@nexus-dash/')) return this.resolve(path.join(dash, source.slice('@nexus-dash/'.length)), importer, { skipSelf: true });
+      if (source.startsWith('@nexus-dash/')) {
+        // 허브 쪽(routes.gen.ts)이 바로 여는 라우트 파일도 OVERRIDES 를 탄다. 단 대체 파일이 원본을 빌리려 여는 경우(CrimeRadar → @nexus-dash/app/crime/radar)는 원본 그대로.
+        const r = await this.resolve(path.join(dash, source.slice('@nexus-dash/'.length)), importer, { skipSelf: true });
+        if (!r) return r;
+        const ov = OVERRIDES[path.relative(dash, strip(r.id))];
+        return ov && ov !== strip(importer ?? '') ? { id: ov } : r;
+      }
       if (!fromDash) return null;
       if (source in NEXT_SHIMS) return NEXT_SHIMS[source]!;
       if (source.startsWith('next/')) throw new Error(`nexus-native: 대시보드가 쓰는 ${source} 에 shim 이 없다 (${importer})`);
