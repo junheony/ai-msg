@@ -19,7 +19,7 @@ import { fmtUsdtAmount, grossPositionNotionalUsdt, isUsdtQuoted, nativeAmountLab
 import { fmtKstFull, relTime, untilTime } from '../time';
 import type { BinanceFeed } from './api';
 import type { BinanceCoachFeed } from './coachApi';
-import { CoachCard } from './CoachCard';
+import { CoachBrief, CoachCard } from './CoachCard';
 import type { CoachPosition } from '../../../shared/binance-coach-types';
 import './binance.css';
 
@@ -113,11 +113,13 @@ function Summary({ d }: { d: BinanceData }) {
 function Positions({ ps, coach }: { ps: BinancePosition[]; coach?: BinanceCoachFeed }) {
   const cv = coach?.view ?? null;
   const cards = new Map<string, CoachPosition>((cv?.positions ?? []).map((c) => [`${c.symbol}-${c.side}`, c]));
-  const coachNote = cv ? (cv.example ? '코칭 · 예시 데이터' : '코칭 카드는 각 줄 아래') : coach?.error ? '코칭 · 불러오지 못함' : coach?.loading ? '코칭 · 계산 중…' : '';
+  const coachNote = cv ? (cv.example ? '내 포지션 코칭 · 예시 데이터' : '내 포지션 코칭 · 각 줄 아래') : coach?.error ? '내 포지션 코칭 · 불러오지 못함' : coach?.loading ? '내 포지션 코칭 · 계산 중…' : '';
   return (
     <div className="bn-block" data-testid="bn-positions">
       <h4 className="bn-h">포지션 <span className="tr-dim">{ps.length ? `${ps.length}개 · 청산가 가까운 순` : ''}{coachNote ? ` · ${coachNote}` : ''}</span></h4>
-      {coach?.error && ps.length > 0 && <p className="tr-rule" data-testid="bn-coach-error">코칭 카드를 불러오지 못함 · {coach.error} · 표는 그대로</p>}
+      {coach?.error && ps.length > 0 && <p className="tr-rule" data-testid="bn-coach-error">내 포지션 코칭을 불러오지 못함 · {coach.error} · 표는 그대로</p>}
+      {/* what the per-row card is — and what it is not: the 연구소 tab '포지션 코치 (연구소)' is the lab server's own page */}
+      {cv && cards.size > 0 && ps.length > 0 && <p className="tr-rule bn-coach-note" data-testid="bn-coach-note"><b>내 포지션 코칭 (내 바이낸스 보유분)</b> · 내 계정의 열린 포지션마다 한 줄 요약 (FDV · 비중 · 청산거리 · 무효화 선) 과 접힌 상세 · 읽기 전용 · 연구소 탭 '포지션 코치 (연구소)' 와는 별개</p>}
       {ps.length === 0 ? <div className="sec-empty">열린 선물 포지션 없음</div> : (
         <table className="t tr-t bn-t" aria-label="내 선물 포지션">
           <thead><tr><th>심볼</th><th>방향</th><th className="n">수량</th><th className="n" title="USDT 마켓만 · USDC·FDUSD·코인마진 등은 — (환산 안 함)">포지션 금액 (USDT)</th><th className="n">진입 → 마크</th><th className="n">미실현 (ROE)</th><th className="n">레버리지</th><th className="n">청산가 · 거리</th></tr></thead>
@@ -141,7 +143,10 @@ function Positions({ ps, coach }: { ps: BinancePosition[]; coach?: BinanceCoachF
                   <tr className="bn-coach-row" data-testid={`bn-coach-row-${p.symbol}`}>
                     <td colSpan={8}>
                       <details className="bn-coach">
-                        <summary>코칭 <span className="tr-dim">{p.symbol} {SIDE[p.side]} · 코인 크기 · 포지션 크기 · 추세·지지·저항 (4h, 미검증) · 이렇게 되면</span>{card.response.state === 'crossed' && <span className="hs-badge bn-cc-flag">무효화 선 넘음</span>}{card.response.liqBeforeInvalidation && <span className="hs-badge bn-cc-flag">청산가가 먼저</span>}{card.levels.candlesStale && <span className="hs-badge bn-cc-stale">캔들 오래됨</span>}{card.fdv.status !== 'ok' && <span className="hs-badge">FDV 확인 불가</span>}</summary>
+                        <summary>
+                          <span className="bn-coach-head"><span className="bn-coach-label">내 포지션 코칭</span><span className="tr-dim">{p.symbol} {SIDE[p.side]} · 내 바이낸스 보유분</span>{card.response.state === 'crossed' && <span className="hs-badge bn-cc-flag">무효화 선 넘음</span>}{card.response.liqBeforeInvalidation && <span className="hs-badge bn-cc-flag">청산가가 먼저</span>}{card.levels.candlesStale && <span className="hs-badge bn-cc-stale">캔들 오래됨</span>}{card.fdv.status !== 'ok' && <span className="hs-badge">FDV 확인 불가</span>}</span>
+                          <CoachBrief c={card} />
+                        </summary>
                         <CoachCard c={card} example={cv!.example} disclaimer={cv!.disclaimer} />
                       </details>
                     </td>

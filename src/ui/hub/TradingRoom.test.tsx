@@ -17,6 +17,8 @@ import type { SrApi } from './sr/api';
 import type { BinanceAccountView } from '../../shared/binance-types';
 import { bnView } from '../../test/binanceFixture';
 import type { BinanceApi } from './binance/api';
+import type { BinanceCoachApi } from './binance/coachApi';
+import { coachView } from '../../test/coachFixture';
 import type { TradingMerged } from '../../shared/hub-types';
 import { BOT_NOW, LEDGER_HEALTH, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY, PAPER_EQUITY, PAPER_EVENTS, PAPER_STATE, PAPER_TRADES, STATUS_8830 } from '../../server/hub/__fixtures__/trading-bots';
 import { buildLedger, buildPaper, parseEquity } from '../../server/hub/cblabx';
@@ -329,6 +331,35 @@ describe('연구소 inside the Trading room', () => {
     go('');
     await waitFor(() => expect(screen.getByTestId('bn-panel')).toBeTruthy());
     expect(screen.queryByTestId('trading-lab-view')).toBeNull();
+  });
+  it('내 포지션 코칭 is read on the 요약 only once the account shows positions, pauses in a 연구소 view and resumes on 요약; never without positions', async () => {
+    const cv = (await coachView()).view;
+    const coachApi: BinanceCoachApi = { coach: vi.fn(async () => cv) };
+    const bn = binanceApi();
+    render(<HubPage modeKey="trading" mode={trading} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} labApi={labApi()} srApi={srApi()} binanceApi={bn} coachApi={coachApi} />);
+    await waitFor(() => expect(screen.getByTestId('bn-panel').dataset.state).toBe('ok'));
+    await waitFor(() => expect(screen.getAllByTestId(/^bn-coach-row-/).length).toBe(3));
+    expect(coachApi.coach).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('bn-coach-note').textContent).toContain('내 포지션 코칭 (내 바이낸스 보유분)');
+    // the 연구소 tab of the same name is the lab server's page — a different thing, named differently
+    expect(within(screen.getByTestId('hub-trading-tabs')).getByText('포지션 코치')).toBeTruthy();
+    go('#lab=coach');
+    await screen.findByTestId('trading-lab-view');
+    expect(screen.queryByTestId('bn-panel')).toBeNull();
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(coachApi.coach).toHaveBeenCalledTimes(1);
+    go('');
+    await waitFor(() => expect(screen.getAllByTestId(/^bn-coach-row-/).length).toBe(3));
+    expect(coachApi.coach).toHaveBeenCalledTimes(2);
+    cleanup();
+    // no open position → the coach endpoint is never asked (no public FDV / candle reads for nothing)
+    const empty: BinanceAccountView = { ...bnOk, data: { ...bnOk.data!, positions: [] } };
+    const coachApi2: BinanceCoachApi = { coach: vi.fn(async () => cv) };
+    render(<HubPage modeKey="trading" mode={trading} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} labApi={labApi()} srApi={srApi()} binanceApi={{ account: vi.fn(async () => empty) }} coachApi={coachApi2} />);
+    await waitFor(() => expect(screen.getByTestId('bn-panel').dataset.state).toBe('ok'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(coachApi2.coach).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('bn-coach-note')).toBeNull();
   });
   it('#lab=coach: the 포지션 코치 tab is current and the frame is asked for /lab/coach', async () => {
     room();

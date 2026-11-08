@@ -6,7 +6,7 @@ import type { BinanceCoachView } from '../../../shared/binance-coach-types';
 import { BN_NOW, bnStates } from '../../../test/binanceFixture';
 import { coachView } from '../../../test/coachFixture';
 import { BinancePanel } from './BinancePanel';
-import { bigUsd } from './CoachCard';
+import { bigUsd, coachBrief } from './CoachCard';
 
 let S: Awaited<ReturnType<typeof bnStates>>;
 let V: BinanceCoachView;
@@ -134,6 +134,49 @@ describe('코칭 cards in BinancePanel', () => {
     expect(within(xrp).getByTestId('cc-levels').textContent).toContain('캔들 오래됨 · 계산 중단 · 마지막 완성봉이 13시간 전');
     expect(within(xrp).getByTestId('cc-response').textContent).toContain('— (완성봉 기준 레벨 없음)');
     expect(btc.response.state).toBe('planned'); // the fixture itself is untouched
+  });
+  it('the row reads 내 포지션 코칭 (내 바이낸스 보유분) with a one-line brief — FDV · 비중 · 청산거리 · 무효화 선 — and the four blocks are nested disclosures', () => {
+    panel({ view: V, error: null, loading: false });
+    const note = screen.getByTestId('bn-coach-note').textContent!;
+    expect(note).toContain('내 포지션 코칭 (내 바이낸스 보유분)');
+    expect(note).toContain("연구소 탭 '포지션 코치 (연구소)' 와는 별개");
+    expect(screen.getByTestId('bn-positions').textContent).toContain('내 포지션 코칭 · 예시 데이터');
+    const btc = screen.getByTestId('bn-coach-row-BTCUSDT');
+    const sum = btc.querySelector('details.bn-coach > summary')!;
+    expect(sum.querySelector('.bn-coach-label')!.textContent).toBe('내 포지션 코칭');
+    expect(sum.textContent).toContain('BTCUSDT 롱 · 내 바이낸스 보유분');
+    const brief = within(btc).getAllByTestId('cc-brief')[0]!;
+    expect([...brief.querySelectorAll('.bn-cc-bi')].map((b) => b.textContent)).toEqual(['FDV $1.62조', '비중 48.4%', '청산까지 45.9%', '무효화 선까지 0.7% (아래)']);
+    expect(sum.contains(brief)).toBe(true); // the brief is in the collapsed row, not only inside the card
+    // once open: the same four as tiles first, then four nested <details>, each with its own one-line gist
+    const card = within(btc).getByTestId('bn-coach-BTCUSDT');
+    expect(within(card).getByTestId('cc-strip').textContent).toBe('FDV$1.62조비중48.4%청산까지45.9%무효화 선까지0.7% (아래)');
+    const secs = [...card.querySelectorAll('details.bn-cc-blk')];
+    expect(secs.map((d) => d.getAttribute('data-testid'))).toEqual(['cc-fdv', 'cc-size', 'cc-levels', 'cc-response']);
+    for (const d of secs) expect(d.hasAttribute('open')).toBe(false);
+    expect(secs.map((d) => d.querySelector(':scope > summary .bn-cc-gist')!.textContent)).toEqual([
+      'FDV $1.62조 · 시총 $1.53조 · 1.06배',
+      '9,270.91 USDT · 전체의 48.4% · 10x · 청산까지 45.9%',
+      '추세 상승 쪽 · 지지 76,964.0 · 저항 77,707.2 · ATR 1.27%',
+      '무효화 선 76,719.2 (마크에서 아래로 0.7%) · 목표 2곳 · 1% 사이징 계산함',
+    ]);
+    // the short side mirrors the direction word; no liquidation reads 청산가 없음
+    const sol = within(screen.getByTestId('bn-coach-row-SOLUSDT')).getAllByTestId('cc-brief')[0]!.textContent;
+    expect(sol).toContain('무효화 선까지 0.9% (위)');
+    expect(within(screen.getByTestId('bn-coach-row-XRPUSDT')).getAllByTestId('cc-brief')[0]!.textContent).toContain('청산가 없음');
+  });
+  it('coachBrief: 확인 불가 FDV, crossed invalidation, stale candles and a near liquidation are named in the brief', () => {
+    const btc = V.positions.find((p) => p.symbol === 'BTCUSDT')!;
+    const plain = coachBrief(btc);
+    expect(plain.map((b) => `${b.k} ${b.v}`)).toEqual(['FDV $1.62조', '비중 48.4%', '청산까지 45.9%', '무효화 선까지 0.7% (아래)']);
+    expect(plain.map((b) => b.tone)).toEqual(['', '', '', '']);
+    const crossed = coachBrief({ ...btc, fdv: { ...btc.fdv, status: 'unavailable', fdvUsd: null }, size: { ...btc.size, liqDistPct: 3.2 }, response: { ...btc.response, state: 'crossed' } });
+    expect(crossed.map((b) => `${b.k} ${b.v}|${b.tone}`)).toEqual(['FDV 확인 불가|warn', '비중 48.4%|', '청산까지 3.2%|bad', '무효화 선 이미 넘음|bad']);
+    const stale = coachBrief({ ...btc, fdv: { ...btc.fdv, stale: true }, levels: { ...btc.levels, candlesStale: true }, response: { ...btc.response, state: 'none', invalidation: null, invalidationDistPct: null } });
+    expect(stale[0]).toEqual({ k: 'FDV', v: '$1.62조', tone: 'warn' });
+    expect(stale[3]).toEqual({ k: '무효화 선', v: '없음 · 캔들 오래됨', tone: 'warn' });
+    const liqFirst = coachBrief({ ...btc, response: { ...btc.response, liqBeforeInvalidation: true } });
+    expect(liqFirst[3]!.tone).toBe('bad');
   });
   it('big USD units', () => {
     expect(bigUsd(1_617_000_000_000)).toBe('$1.62조');
