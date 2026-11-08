@@ -23,6 +23,7 @@ import { TradingLab } from './TradingLab';
 import { useLabFeed, type LabFeed } from './lab/useLabFeed';
 import { liveBinanceApi, useBinanceFeed, type BinanceApi } from './binance/api';
 import { BinancePanel } from './binance/BinancePanel';
+import { liveBinanceCoachApi, useBinanceCoachFeed, type BinanceCoachApi } from './binance/coachApi';
 import { lazyNamed } from '../lazyNamed';
 import { useHash } from './useHash';
 import { labHash, labPathOf, labSegFromHash, labSegOfPath, SUMMARY_HASH, TRADING_LAB_TABS } from './tradingViews';
@@ -341,9 +342,9 @@ export function PracticeCard() {
  * One mode, on the common template: header (name, state, tag, activity, sources) → lead (headline, decision) → KPIs →
  * 주의 → drill-down sections (the first ones open, 원본 보기 last) → footer. Everything is read-only.
  */
-export interface HubPageProps { modeKey: HubModeId; mode: HubMode | undefined; now: number; error: string | null; loading: boolean; onRefresh: () => void; generatedAt: string | null; /** Trading room reads, injectable for tests. */ labApi?: LabApi; srApi?: SrApi; binanceApi?: BinanceApi }
+export interface HubPageProps { modeKey: HubModeId; mode: HubMode | undefined; now: number; error: string | null; loading: boolean; onRefresh: () => void; generatedAt: string | null; /** Trading room reads, injectable for tests. */ labApi?: LabApi; srApi?: SrApi; binanceApi?: BinanceApi; coachApi?: BinanceCoachApi }
 
-export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh, generatedAt, labApi = liveLabApi, srApi = liveSrApi, binanceApi = liveBinanceApi }: HubPageProps) {
+export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh, generatedAt, labApi = liveLabApi, srApi = liveSrApi, binanceApi = liveBinanceApi, coachApi = liveBinanceCoachApi }: HubPageProps) {
   const def = modeDef(modeKey);
   const trading = modeKey === 'trading';
   // Hub controls: none at all in the Trading room; QUANT shows its requests read-only and nothing else.
@@ -365,6 +366,9 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
   const sr = useSrFeed(srApi, summary);
   // 내 바이낸스: read only while the Trading room's 요약 is open (and the tab visible) — never on the overview pass.
   const binance = useBinanceFeed(binanceApi, summary);
+  // 코칭 cards: same gate as the account read (요약 only, paused in 연구소 views) and only once that read shows at least
+  // one open position — no public FDV / candle reads otherwise.
+  const coach = useBinanceCoachFeed(coachApi, summary && (binance.view?.data?.positions.length ?? 0) > 0);
   // 영상 carries two projects: engineering-shorts (the mode's own page) and Shorts 공장 (mode.shorts). The choice is kept.
   const [project, setProject] = useState<VideoProject>(readVideoProject);
   const pick = (p: VideoProject) => { setProject(p); writeVideoProject(p); };
@@ -386,7 +390,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
   const ops = (
     <>
       {/* 내 바이낸스 leads the Trading room: the owner's own account first, right under the header, before the bots' answers */}
-      {trading && <BinancePanel feed={binance} now={now} />}
+      {trading && <BinancePanel feed={binance} now={now} coach={coach} />}
       {mode && <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} />}
       {/* 연구 → 트레이딩: gates, books, zones — the three answers the room opens with */}
       {mode?.id === 'trading' && mode.trading && <TradingLab t={mode.trading} now={now} />}

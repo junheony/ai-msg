@@ -13,10 +13,14 @@
  * own quote label), is never converted 1:1, and is counted as excluded in the total's note. The spot total above
  * (서버 쪽 stableTotal) is a different, preexisting figure and is not touched by this.
  */
+import { Fragment } from 'react';
 import type { BinanceAccountView, BinanceData, BinanceFill, BinanceOrder, BinancePosition } from '../../../shared/binance-types';
 import { fmtUsdtAmount, grossPositionNotionalUsdt, isUsdtQuoted, nativeAmountLabel, orderNotionalNative, orderNotionalUsdt, positionNotionalNative, positionNotionalUsdt, quoteAssetOf } from '../../../shared/binance-notional';
 import { fmtKstFull, relTime, untilTime } from '../time';
 import type { BinanceFeed } from './api';
+import type { BinanceCoachFeed } from './coachApi';
+import { CoachCard } from './CoachCard';
+import type { CoachPosition } from '../../../shared/binance-coach-types';
 import './binance.css';
 
 /** Below this distance to the liquidation price (%) a position is flagged; below half of it, red. */
@@ -101,18 +105,29 @@ function Summary({ d }: { d: BinanceData }) {
   );
 }
 
-function Positions({ ps }: { ps: BinancePosition[] }) {
+/**
+ * The positions table, plus — when the coach feed has a card for a symbol — one extra full-width row under it holding a
+ * <details> disclosure (the only thing to click; it opens a read-only card). Without coach data the table is exactly as
+ * before. `coach` is optional so the panel can be used without the feature.
+ */
+function Positions({ ps, coach }: { ps: BinancePosition[]; coach?: BinanceCoachFeed }) {
+  const cv = coach?.view ?? null;
+  const cards = new Map<string, CoachPosition>((cv?.positions ?? []).map((c) => [`${c.symbol}-${c.side}`, c]));
+  const coachNote = cv ? (cv.example ? '코칭 · 예시 데이터' : '코칭 카드는 각 줄 아래') : coach?.error ? '코칭 · 불러오지 못함' : coach?.loading ? '코칭 · 계산 중…' : '';
   return (
     <div className="bn-block" data-testid="bn-positions">
-      <h4 className="bn-h">포지션 <span className="tr-dim">{ps.length ? `${ps.length}개 · 청산가 가까운 순` : ''}</span></h4>
+      <h4 className="bn-h">포지션 <span className="tr-dim">{ps.length ? `${ps.length}개 · 청산가 가까운 순` : ''}{coachNote ? ` · ${coachNote}` : ''}</span></h4>
+      {coach?.error && ps.length > 0 && <p className="tr-rule" data-testid="bn-coach-error">코칭 카드를 불러오지 못함 · {coach.error} · 표는 그대로</p>}
       {ps.length === 0 ? <div className="sec-empty">열린 선물 포지션 없음</div> : (
         <table className="t tr-t bn-t" aria-label="내 선물 포지션">
           <thead><tr><th>심볼</th><th>방향</th><th className="n">수량</th><th className="n" title="USDT 마켓만 · USDC·FDUSD·코인마진 등은 — (환산 안 함)">포지션 금액 (USDT)</th><th className="n">진입 → 마크</th><th className="n">미실현 (ROE)</th><th className="n">레버리지</th><th className="n">청산가 · 거리</th></tr></thead>
           <tbody>
             {ps.map((p) => {
               const lt = liqTone(p.liqDistPct);
+              const card = cards.get(`${p.symbol}-${p.side}`);
               return (
-                <tr key={`${p.symbol}-${p.side}`} className={lt ? `bn-risk-${lt}` : ''} data-testid={`bn-pos-${p.symbol}`}>
+                <Fragment key={`${p.symbol}-${p.side}`}>
+                <tr className={`${lt ? `bn-risk-${lt}` : ''}${card ? ' bn-has-coach' : ''}`} data-testid={`bn-pos-${p.symbol}`}>
                   <td data-k="심볼"><b>{p.symbol}</b>{p.marginType && <span className="tr-dim"> {p.marginType === 'cross' ? '교차' : '격리'}</span>}</td>
                   <td data-k="방향" className={p.side === 'long' ? 'pos' : 'neg'}>{SIDE[p.side]}</td>
                   <td data-k="수량" className="n">{qty(p.qty)}</td>
@@ -122,6 +137,17 @@ function Positions({ ps }: { ps: BinancePosition[] }) {
                   <td data-k="레버리지" className="n" title={p.leverageDerived ? '명목가 ÷ 개시 증거금으로 계산' : undefined}>{ok(p.leverage) ? `${fmt(p.leverage, Number.isInteger(p.leverage) ? 0 : 1)}x` : '—'}</td>
                   <td data-k="청산가 · 거리" className={`n ${lt ? `bn-${lt}` : ''}`}>{p.liq === null ? <span className="tr-dim">없음</span> : <>{px(p.liq)} · <b>{pct(p.liqDistPct)}</b></>}</td>
                 </tr>
+                {card && (
+                  <tr className="bn-coach-row" data-testid={`bn-coach-row-${p.symbol}`}>
+                    <td colSpan={8}>
+                      <details className="bn-coach">
+                        <summary>코칭 <span className="tr-dim">{p.symbol} {SIDE[p.side]} · 코인 크기 · 포지션 크기 · 추세·지지·저항 (4h, 미검증) · 이렇게 되면</span>{card.response.liqBeforeInvalidation && <span className="hs-badge bn-cc-flag">청산가가 먼저</span>}{card.fdv.status !== 'ok' && <span className="hs-badge">FDV 확인 불가</span>}</summary>
+                        <CoachCard c={card} example={cv!.example} disclaimer={cv!.disclaimer} />
+                      </details>
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               );
             })}
           </tbody>
@@ -190,7 +216,7 @@ const STATE_PILL: Record<BinanceAccountView['state'], [string, string]> = {
   ok: ['ok', '연결됨'], no_creds: ['', '키 없음'], bad_file: ['warn', '파일 권한'], not_read_only: ['bad', '읽기 전용 아님'], backoff: ['warn', '일시 차단'], error: ['warn', '읽기 실패'],
 };
 
-export function BinancePanel({ feed, now }: { feed: BinanceFeed; now: number }) {
+export function BinancePanel({ feed, now, coach }: { feed: BinanceFeed; now: number; /** 포지션 코칭 cards (optional — the section is unchanged without it). */ coach?: BinanceCoachFeed }) {
   const v = feed.view;
   const [pillCls, pillText] = v ? STATE_PILL[v.state] : feed.error ? ['warn', '응답 없음'] : ['', '불러오는 중'];
   const d = v?.data ?? null;
@@ -240,7 +266,7 @@ export function BinancePanel({ feed, now }: { feed: BinanceFeed; now: number }) 
           <div className={v!.stale ? 'bn-stale' : ''} data-testid="bn-data">
             <Summary d={d} />
             {d.partial.length > 0 && <ul className="tr-warns" data-testid="bn-partial">{d.partial.map((p, i) => <li key={i}>못 읽은 부분: {p}</li>)}</ul>}
-            <Positions ps={d.positions} />
+            <Positions ps={d.positions} coach={coach} />
             <Orders os={d.orders} />
             <Fills fs={d.fills} />
           </div>

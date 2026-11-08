@@ -62,3 +62,50 @@
   .bn-t td[data-k]::before { content: attr(data-k); display: block; font-size: var(--fs-2xs); color: var(--faint); font-weight: 400; }
   .bn-t td:first-child { grid-column: 1 / -1; }
 }
+
+/* ── 포지션 코칭: one extra full-width row under a position; a <details> disclosure opens a read-only card. ── */
+.bn-t tr.bn-coach-row td { padding: 0 0 10px; white-space: normal; border-top: 0; }
+.bn-t tr.bn-has-coach td { border-bottom: 0; }
+.bn-coach { margin: 0 0 0 4px; border-left: 2px solid var(--glass-line); padding-left: 10px; }
+.bn-coach > summary { cursor: pointer; list-style-position: inside; font-size: var(--fs-sm); font-weight: 600; color: var(--fg-strong); line-height: 1.5; }
+.bn-coach > summary .tr-dim { font-weight: 400; font-size: var(--fs-2xs); }
+.bn-coach > summary .hs-badge { margin-left: 6px; vertical-align: 1px; }
+.bn-coach[open] > summary { margin-bottom: 8px; }
+.bn-cc-flag { color: var(--hub-bad); background: var(--hub-bad-soft); }
+.bn-cc { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.bn-cc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px 18px; }
+.bn-cc-blk { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 10px 12px; border: 1px solid var(--glass-line); border-radius: 10px; background: var(--glass); }
+.bn-cc-blk h5 { margin: 0 0 2px; font-size: var(--fs-sm); font-weight: 600; color: var(--fg-strong); }
+.bn-cc-blk h5 .tr-dim { font-weight: 400; font-size: var(--fs-2xs); margin-left: 4px; }
+.bn-cc-blk h5 .hs-badge { margin-left: 6px; vertical-align: 1px; }
+.bn-cc-row { display: grid; grid-template-columns: minmax(96px, 36%) minmax(0, 1fr); gap: 2px 10px; font-size: var(--fs-sm); line-height: 1.5; color: var(--fg); }
+.bn-cc-k { color: var(--muted); font-size: var(--fs-xs); padding-top: 1px; }
+.bn-cc-v { min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 1px; }
+.bn-cc-v > b, .bn-cc-v b { font-family: var(--hub-font); font-weight: 600; color: var(--fg-strong); font-variant-numeric: tabular-nums; }
+.bn-cc-v b.pos { color: var(--hub-ok); }
+.bn-cc-v b.neg { color: var(--hub-bad); }
+.bn-cc-v a { color: var(--hub-info); text-decoration: underline; text-underline-offset: 2px; }
+.bn-cc-na { color: var(--hub-warn) !important; }
+.bn-cc-sub { display: block; font-size: var(--fs-2xs); color: var(--muted); line-height: 1.45; }
+.bn-cc-row.bn-cc-bad .bn-cc-k, .bn-cc-row.bn-cc-bad .bn-cc-v > b { color: var(--hub-bad); }
+.bn-cc-stale { color: var(--hub-warn); background: var(--hub-warn-soft); margin-left: 6px; }
+.bn-cc-src { align-items: baseline; }
+.bn-cc-src .hs-badge { margin-left: 6px; }
+.bn-cc-list { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; font-size: var(--fs-sm); line-height: 1.5; }
+.bn-cc-warns { font-size: var(--fs-xs); line-height: 1.5; }
+.bn-cc-resp { grid-column: 1 / -1; }
+.bn-cc-rule { padding-left: 2px; }
+@media (max-width: 720px) {
+  /* the coach row and its cell dissolve (display: contents) so the <details> sits in the card flow right under its position card */
+  .bn-t tr.bn-coach-row, .bn-t tr.bn-coach-row td { display: contents; }
+  .bn-t tr.bn-has-coach { margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  .bn-coach { display: block; margin: 0 0 8px; border: 1px solid var(--glass-line); border-top: 0; border-radius: 0 0 10px 10px; padding: 8px 12px 10px; background: var(--glass); }
+  .bn-cc-grid { grid-template-columns: 1fr; gap: 8px; }
+  .bn-cc-blk { padding: 10px; }
+  .bn-cc-row { grid-template-columns: 1fr; gap: 0; font-size: var(--fs-base); }
+  .bn-cc-k { font-size: var(--fs-xs); }
+  .bn-cc-row + .bn-cc-row { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--glass-line); }
+  .bn-cc-list { font-size: var(--fs-base); }
+  .bn-coach > summary { font-size: var(--fs-base); }
+  .bn-coach > summary .tr-dim { display: block; font-size: var(--fs-xs); }
+}

@@ -35,6 +35,7 @@ import { createRequestHandler, type ServerUpdateDeps } from './http';
 import { hubSelfOf } from './hub/self';
 import { createSrService, fetchSrJson } from './hub/sr';
 import { createBinanceAccountLive } from './hub/binanceAccount';
+import { createBinanceCoachLive } from './hub/binanceCoachLive';
 import { createLabService, fetchLabJson } from './hub/lab';
 import { createResearchService, researchDir } from './hub/research';
 import { createOrgService, orgDir } from './hub/org';
@@ -405,15 +406,19 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     const hubSelf = () => hubSelfOf({ startedAt, sessions: () => index.sessions(), running: () => ws.running(), activeTurns: () => ws.activeTurns(), usage: () => usage.snapshot(), accounts });
     // 개요 게이미피케이션: the per-day 장애 / 해결 record beside the other per-host state (0600, atomic, 90 days).
     const hubHistory = createHubHistory({ file: path.join(cfg.configDir, 'hub-history.json'), seats: () => hubSelf().seats ?? [] });
+    const tradingSr = createSrService({ fetchJson: fetchSrJson });
+    const binanceAccount = createBinanceAccountLive({ configDir: cfg.configDir, home: cfg.home });
     const hub = {
       status: createHubStatus(liveHubDeps({ home: cfg.home, host: os.hostname(), ...(gameStudioDir ? { studioDir: gameStudioDir } : {}), self: hubSelf }), { history: hubHistory }),
       // Read-only media the hub pages show (영상 renders, 게임 builds); see hub/files.ts for the allowlist.
       fileRoots: { video: path.join(cfg.home, 'engineering-shorts'), game: path.join(cfg.home, 'games'), ...(gameStudioDir ? studioFileRoots(cfg.home) : {}) },
       ...(gameStudioDir ? { pipelineDoc: path.join(cfg.repoRoot, 'docs', 'GAME_PIPELINE.md') } : {}),
       // Trading room SR zones (:8830 /api/sr), read once a minute, filtered per symbol server-side.
-      sr: createSrService({ fetchJson: fetchSrJson }),
+      sr: tradingSr,
       // 내 바이낸스: read-only key from <configDir>/binance-readonly.env; nothing is read until the Trading room asks.
-      binance: createBinanceAccountLive({ configDir: cfg.configDir, home: cfg.home }),
+      binance: binanceAccount,
+      // 포지션 코칭: the same cached account view + public FDV (CoinGecko, allowlist) + public closed 4h candles + the SR snapshot.
+      binanceCoach: await createBinanceCoachLive({ account: binanceAccount, sr: tradingSr, configDir: cfg.configDir }),
       lab: createLabService({ fetchJson: fetchLabJson }),
       // 승인함 · 다음 작업 · 실행 관리 (~/.msg queues, ~/jobs); DECK_HUB_CONTROLS=0 leaves the hub read-only.
       ...(process.env.DECK_HUB_CONTROLS === '0' ? {} : { controls: createHubControlsLive({ home: cfg.home, token, usage: () => usage.snapshot() }) }),
