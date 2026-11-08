@@ -182,7 +182,9 @@ export function App() {
   // too); an older server is polled only while a hub mode shows. The last mode is kept per browser.
   // `/?hub=<mode>` opens that mode (a link, a screenshot run); the address loses the parameter once read.
   const [hubMode, setHubModeState] = useState<HubModeKey>(() => {
-    const q = new URLSearchParams(window.location.search).get('hub');
+    const sp = new URLSearchParams(window.location.search);
+    // `?nx=/crime` alone (a NEXUS deep link whose `hub=` was already dropped, or a reload inside the mode) means NEXUS.
+    const q = sp.get('hub') ?? (sp.has('nx') ? 'nexus' : null);
     const r = resolveHubMode(q);
     if (r) {
       writeHubMode(r.mode);

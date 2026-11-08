@@ -1,11 +1,10 @@
 import { useCallback, useMemo, useState } from 'react';
-import type { HubAlert, HubKpi, HubMode, HubModeId, HubSection, HubState } from '../../shared/hub-types';
+import type { HubAlert, HubKpi, HubMode, HubModeId, HubSection, HubState, NexusHome as NexusHomeT } from '../../shared/hub-types';
 import type { LabState } from '../../shared/lab-types';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
 import { Cards, Chart, Images, KvGrid, Steps } from './HubSections';
 import { YappingHome } from './YappingHome';
 import './quant.css';
-import { NexusHome } from './NexusHome';
 import { LedgerPart, TradingScoreboard, TradingHome } from './TradingHome';
 import { GameStudioHome } from './gamestudio/GameStudioHome';
 import { readVideoProject, sfHeader, ShortsFactoryHome, VIDEO_PROJECTS, writeVideoProject, type VideoProject } from './ShortsFactoryHome';
@@ -32,6 +31,10 @@ import { labHash, labPathOf, labSegFromHash, labSegOfPath, SUMMARY_HASH, TRADING
 // The Trading room's 연구소 views: the lab gateway's page in a frame through the protected `/lab` relay. Loaded when a
 // 연구소 tab is first opened, so the 요약 — the room's first screen — does not carry it.
 const LabEmbed = lazyNamed(() => import('./lab/LabEmbed').then((m) => m.LabEmbed));
+// NEXUS 대시보드 전체(143 화면)가 허브 몸통에 네이티브로 — 소스는 빌드 때 배포본에서 그대로 들어온다(nexus-native.vite.ts).
+const NexusApp = lazyNamed(() => import('../nexus/NexusApp').then((m) => m.NexusApp));
+declare const __NEXUS_DASH_COMMIT__: string | undefined;
+const NEXUS_DASH_COMMIT = typeof __NEXUS_DASH_COMMIT__ === 'string' ? __NEXUS_DASH_COMMIT__ : 'dev';
 import { ApprovalInbox } from './controls/Approvals';
 import { ModeActions } from './controls/CardActions';
 import { useCtl } from './controls/context';
@@ -60,6 +63,22 @@ const TRADING_SOURCE_KO: Record<string, string> = {
   sqlite: '웨이브 DB 읽기', 'git log': '최근 커밋', systemd: '타이머 상태',
 };
 export const tradingSourceName = (name: string): string => TRADING_SOURCE_KO[name] ?? plain(name);
+
+/** NEXUS 머리 알약 — 대시보드 윗줄(TopNav)이 보여 주던 고장·수집·KILL·무장을 허브 머리에서 한 번만. 값은 수집기의 /api/v2/home 것. */
+export function NexusHeadPills({ head }: { head: NexusHomeT['head'] }) {
+  const gap = head.gap_age_s;
+  const gapTxt = gap == null ? '수집 ?' : gap < 60 ? `수집 ${Math.round(gap)}초 전` : gap < 3600 ? `수집 ${Math.round(gap / 60)}분 전` : `수집 ${(gap / 3600).toFixed(1)}시간 전`;
+  const gapCls = gap == null ? '' : gap > 600 ? 'bad' : gap > 120 ? 'warn' : 'ok';
+  const fail = head.failed_nexus;
+  return (
+    <span className="nx-head" data-testid="nexus-head">
+      <span className={`nx-hd ${fail == null ? '' : fail > 0 ? 'bad' : 'ok'}`} title="NEXUS 서비스 고장 수 / 전체 고장 수"><i />{fail == null ? '고장 ?' : `고장 ${fail}${head.failed_all != null ? `/${head.failed_all}` : ''}`}</span>
+      <span className={`nx-hd ${gapCls}`} title="갭 수집기의 마지막 측정"><i />{gapTxt}</span>
+      <span className={`nx-hd ${head.kill == null ? '' : head.kill ? 'bad' : 'ok'}`} title="엔진 kill 스위치"><i />{head.kill == null ? 'KILL ?' : head.kill ? 'KILL 켜짐' : 'KILL 꺼짐'}</span>
+      <span className={`nx-hd ${head.armed_n == null ? '' : head.armed_n > 0 ? 'warn' : 'ok'}`} title="무장(ARMED) 전략 수"><i />{head.armed_n == null ? '무장 ?' : `무장 ${head.armed_n}`}</span>
+    </span>
+  );
+}
 
 export function SourceStatus({ sources, note }: { sources: SourceRow[]; note?: string | undefined }) {
   const live = sources.filter((s) => !s.off);
@@ -377,6 +396,9 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
   const mode = modeKey === 'video' && !factory && modeIn?.videoOwn ? { ...modeIn, ...modeIn.videoOwn } : modeIn;
   const ownView = mode?.videoOwn ?? mode;
   const own = !factory;
+  // NEXUS: the header stays (state · 마지막 활동 · sources · 고장/수집/KILL/무장 pills); the body is the dashboard itself, not the
+  // hub's summary cards — one page, one nav, one scroller.
+  const nexus = modeKey === 'nexus';
   const yapping = modeKey === 'yapping' && !!mode?.page;
   // While Shorts 공장 is selected the header speaks for it, not for engineering-shorts.
   const head = factory && mode?.shorts ? sfHeader(mode.shorts) : null;
@@ -441,7 +463,6 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
           <Attention alerts={mode.alerts} now={now} />
         </section>
       )}
-      {mode?.id === 'nexus' && mode.nexus && <NexusHome home={mode.nexus} now={now} />}
       {mode && sections.map((s, i) => <SectionView key={sectionKeys[i]} s={s} name={mode.name} static={false} />)}
       {mode && !mode.page && Object.keys(mode.metrics).length > 0 && <SectionView s={{ kind: 'kv', title: '지표', open: true, rows: Object.entries(mode.metrics).map(([k, v]) => [k, metricText(v)]) }} name={mode.name} static={false} />}
       {mode && !mode.page && mode.links.filter((l) => !l.embed).map((l) => <SectionView key={l.href} s={{ kind: 'raw', title: l.label, href: l.href }} name={mode.name} static={false} />)}
@@ -457,6 +478,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
         <span className="meta">{head ? '갱신' : '마지막 활동'} {relTime(head ? head.lastActivity : mode?.lastActivity, now)}</span>
         {head && <SourceStatus sources={head.sources.map((x) => ({ name: x.name, ok: x.ok, detail: x.label }))} />}
         {!head && !studio && !yapping && mode && mode.sources.length > 0 && <SourceStatus sources={mode.sources.map((x) => ({ name: trading ? tradingSourceName(x.name) : x.name, ok: x.ok, off: x.off, detail: x.off ? (x.error ?? '꺼짐') : x.ok ? (x.ms ? `${x.ms}ms` : '') : trading ? saidError(x.error) : (x.error ?? '오류') }))} note={mode.sourceNote} />}
+        {nexus && mode?.nexus && <NexusHeadPills head={mode.nexus.head} />}
         <span className="ph-end">
           {acts ? <ModeActions mode={modeKey} place="head" /> : <span className="pill">읽기 전용</span>}
           {/* The Trading room has no control anywhere, the header included: its feeds poll on their own (60 s), so the
@@ -493,11 +515,12 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
           <summary>상세 기록</summary>
           <div className="gs-detail-in">{ops}</div>
         </details>
-      ) : own && labSeg === null && ops}
+      ) : nexus ? <NexusApp /> : own && labSeg === null && ops}
       {mode && (
         <footer className="foot">
           {yapping && <span>소스 {mode.sources.filter((s) => s.ok).length}/{mode.sources.length}</span>}
           <span>서버 생성 {relTime(generatedAt, now)}</span>
+          {nexus && <span title="허브에 들어 있는 대시보드 소스의 커밋">대시보드 {NEXUS_DASH_COMMIT}</span>}
           <span>{acts ? (ctl.modes[modeKey]?.locked ? ctl.lockedLabel : '조치는 확인 후 실행 · 모두 기록') : '읽기 전용 · 제어 없음'}</span>
         </footer>
       )}

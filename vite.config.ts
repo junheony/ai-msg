@@ -2,13 +2,19 @@ import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
+import { NEXUS_CHUNK_GROUPS, nexusCssPlugin, nexusDashCommit, nexusDashDir, nexusNativePlugin } from './nexus-native.vite.ts';
 
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
+// NEXUS 대시보드 소스(배포본)가 허브 번들에 그대로 들어간다 — nexus-native.vite.ts 참고.
+const nexusDash = nexusDashDir();
 
 export default defineConfig({
   root: 'src/ui',
-  define: { __DECK_VERSION__: JSON.stringify(version) },
-  plugins: [react()],
+  define: { __DECK_VERSION__: JSON.stringify(version), __NEXUS_DASH_COMMIT__: JSON.stringify(nexusDashCommit(nexusDash)) },
+  plugins: [nexusNativePlugin(), react()],
+  css: { postcss: { plugins: [nexusCssPlugin()] } },
+  // 대시보드 node_modules 의 react/lightweight-charts 가 아니라 허브 것 하나만 — 두 React 는 훅이 깨진다.
+  resolve: { dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react-dom/client', 'lightweight-charts'] },
   build: {
     outDir: '../../dist/ui',
     emptyOutDir: true,
@@ -26,6 +32,8 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
+            // NEXUS 대시보드 의존성(recharts · d3 · 그 밖) — 허브 vendor 와 섞이지 않게 먼저 집는다.
+            ...NEXUS_CHUNK_GROUPS,
             { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
             // lightweight-charts is dynamically imported by the Trading room's replay chart; its own chunk keeps it out of vendor.
             { name: 'charts', test: /node_modules[\\/]lightweight-charts[\\/]/ },

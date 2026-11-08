@@ -193,6 +193,25 @@ describe('/hub/p/nx/ (a Next.js app-router upstream: the NEXUS dashboard)', () =
     expect(await (await fetch(`${base}/hub/p/ops/`, { headers: COOKIE })).text()).not.toContain('data-hub-embed');
   });
 
+  it('sends a browser navigation to a screen (Accept: text/html, not /api|/_next|/icons…) to the native NEXUS address; data and assets still pass', async () => {
+    // The dashboard screens live natively inside the hub (NEXUS mode) since 11-08; an old proxied page URL is a bookmark that must land there.
+    const html = { ...COOKIE, accept: 'text/html,application/xhtml+xml,*/*;q=0.8' };
+    const page = await fetch(`${base}/hub/p/nx/crime?sym=GMT`, { headers: html, redirect: 'manual' });
+    expect(page.status).toBe(302);
+    expect(page.headers.get('location')).toBe('/?hub=nexus&nx=/crime&sym=GMT');
+    expect(page.headers.get('cache-control')).toBe('no-store');
+    expect((await fetch(`${base}/hub/p/nx/`, { headers: html, redirect: 'manual' })).headers.get('location')).toBe('/?hub=nexus&nx=/');
+    expect((await fetch(`${base}/hub/p/nx/crime`, { method: 'HEAD', headers: html, redirect: 'manual' })).status).toBe(302);
+    seen.length = 0;
+    expect((await fetch(`${base}/hub/p/nx/api/snapshot.json`, { headers: html })).status).toBe(200);
+    expect((await fetch(`${base}/hub/p/nx/_next/static/a.js`, { headers: html, redirect: 'manual' })).status).not.toBe(302);
+    expect(seen.map((x) => x.url)).toEqual(['/api/snapshot.json', '/_next/static/a.js']);
+    // a plain fetch (no text/html) of a screen is not a navigation: the proxy still answers it (the RSC/asset tests above)
+    expect((await fetch(`${base}/hub/p/nx/crime`, { headers: COOKIE, redirect: 'manual' })).status).toBe(200);
+    // other upstreams are untouched
+    expect((await fetch(`${base}/hub/p/ops/`, { headers: html, redirect: 'manual' })).status).toBe(200);
+  });
+
   it('brings redirects back under the prefix: root-relative, and absolute ones to the upstream itself; elsewhere is left alone', async () => {
     const rel = await fetch(`${base}/hub/p/nx/signal`, { headers: COOKIE, redirect: 'manual' });
     expect(rel.status).toBe(307);

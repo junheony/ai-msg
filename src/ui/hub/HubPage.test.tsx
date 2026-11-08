@@ -87,16 +87,33 @@ describe('HubPage template', () => {
   });
 
   it('an outside 원본 is a new-tab link, never a frame', () => {
-    page('nexus');
+    // (was asserted on the NEXUS fixture; NEXUS no longer has a 원본 section — the dashboard itself is the body, see below)
+    const ops = mode('ops');
+    page('ops', { mode: { ...ops, page: { headline: 'OPS 응답 없음', decision: '확인', kpis: [], sections: [{ kind: 'raw', title: '원본 보기', href: 'http://ops.example/' }] } } });
     const raw = screen.getByTestId('hub-sec-raw');
     fireEvent.click(raw.querySelector('summary')!);
     expect(raw.querySelector('iframe')).toBeNull();
     const a = raw.querySelector('a')!;
-    expect(a.getAttribute('href')).toBe('http://nexus.example/');
+    expect(a.getAttribute('href')).toBe('http://ops.example/');
     expect(a.getAttribute('target')).toBe('_blank');
     expect(a.getAttribute('rel')).toContain('noopener');
-    expect(screen.getByTestId('hub-lead').className).toContain('bad');
+  });
+
+  it('NEXUS: the dashboard itself is the body (owner 2026-11-08 23:00: 그냥 안에 똑같이 넣어줘) — no frame, no 원본 link, no hub summary cards; one header with the collector head pills', () => {
+    const m = mode('nexus');
+    page('nexus', { mode: { ...m, nexus: { head: { armed_n: 0, kill: false, gap_age_s: 28, failed_nexus: 3, failed_all: 13 } } as never } });
+    expect(document.querySelector('iframe')).toBeNull();
+    expect(screen.queryByTestId('hub-sec-raw')).toBeNull();
+    expect(screen.queryByTestId('hub-lead')).toBeNull();
+    expect(screen.queryByTestId('hub-kpis')).toBeNull();
+    expect(screen.queryByText('주의')).toBeNull();
+    expect(document.querySelectorAll('.ph').length).toBe(1);
     expect(screen.getByTestId('hub-sources').textContent).toContain('nexus시간 초과');
+    const head = screen.getByTestId('nexus-head').textContent!;
+    expect(head).toContain('고장 3/13');
+    expect(head).toContain('수집 28초 전');
+    expect(head).toContain('KILL 꺼짐');
+    expect(head).toContain('무장 0');
   });
 
   it('bars scale to the largest magnitude and mark negatives; lists, kv and text render their rows', () => {

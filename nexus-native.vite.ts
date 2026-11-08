@@ -1,0 +1,238 @@
+/**
+ * NEXUS 대시보드(Next.js 앱 라우터 소스)를 허브 Vite 번들에 "그대로" 넣는 빌드 플러그인.
+ *
+ * 원칙: 대시보드 소스는 한 글자도 복사하지 않는다. 배포본(release/internal/current/dashboard)에서
+ * 그대로 읽어 컴파일하고, Next 전용 모듈(next/link·next/navigation·next/font/local)만 허브 쪽 shim 으로
+ * 갈아 끼운다. 화면 공통 윗줄(TopNav·ObsNav·BuildWatch)은 허브가 하나로 맡으므로 빈 부품으로 바꾼다.
+ *
+ *  - `@nexus-dash/<경로>`  → <dash>/<경로>
+ *  - `@/<경로>` (대시보드 파일 안에서) → <dash>/<경로>
+ *  - 대시보드 .ts/.tsx:  "use client" 제거 · 맨 앞 fetch( → __nxFetch( (프록시 접두·읽기 전용 차단) ·
+ *    process.env.NEXT_PUBLIC_* 상수화 · lib/api.ts 의 WebSocket 연결 끔(허브 원점에서는 닿지 않는다)
+ *  - 대시보드 .css:  globals.css 만 tailwind 처리 · 모든 선택자를 `.nxr` 아래로 가둠(html/:root/body → .nxr) ·
+ *    font-size 14px 바닥
+ */
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Plugin } from 'vite';
+
+const HERE = path.dirname(new URL(import.meta.url).pathname);
+
+function firstDir(cands: string[]): string | null {
+  for (const c of cands) {
+    try {
+      if (fs.statSync(path.join(c, 'package.json')).isFile()) return fs.realpathSync(c);
+    } catch { /* next */ }
+  }
+  return null;
+}
+
+/** 대시보드 소스 뿌리(실경로). `NEXUS_DASH_SRC` > 내부 배포본 > 저장소. */
+export function nexusDashDir(): string {
+  const home = process.env.HOME ?? '/home/max';
+  const env = process.env.NEXUS_DASH_SRC;
+  const found = firstDir([
+    ...(env ? [env] : []),
+    path.join(home, 'arbitrage-nexus/release/internal/current/dashboard'),
+    path.join(home, 'arbitrage-nexus/dashboard'),
+  ]);
+  if (!found) throw new Error('NEXUS 대시보드 소스를 찾지 못했다 (NEXUS_DASH_SRC 를 지정하라)');
+  return found;
+}
+
+/** 배포본의 release-version.json 커밋(없으면 git). 화면 꼬리말에 적는다. */
+export function nexusDashCommit(dash: string): string {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(path.dirname(dash), 'release-version.json'), 'utf8')) as { commit?: string };
+    if (j.commit) return j.commit;
+  } catch { /* fall through */ }
+  try {
+    const head = fs.readFileSync(path.join(dash, '.git/HEAD'), 'utf8').trim();
+    const ref = head.startsWith('ref:') ? fs.readFileSync(path.join(dash, '.git', head.slice(5)), 'utf8').trim() : head;
+    return ref.slice(0, 7);
+  } catch {
+    return 'unknown';
+  }
+}
+
+const SHIMS = path.join(HERE, 'src/ui/nexus/shims');
+const NEXT_SHIMS: Record<string, string> = {
+  'next/link': path.join(SHIMS, 'link.tsx'),
+  'next/navigation': path.join(SHIMS, 'navigation.ts'),
+  'next/font/local': path.join(SHIMS, 'font.ts'),
+};
+/** 대시보드 안에서 허브가 대신 맡는 부품 → 빈 shim (경로는 대시보드 뿌리 기준). */
+const OVERRIDES: Record<string, string> = {
+  'components/v2/TopNav.tsx': path.join(SHIMS, 'TopNav.tsx'),
+  'components/obs/ObsNav.tsx': path.join(SHIMS, 'ObsNav.tsx'),
+  'components/obs/BuildWatch.tsx': path.join(SHIMS, 'BuildWatch.tsx'),
+};
+const ENV: Record<string, string | undefined> = {
+  NEXT_PUBLIC_NEXUS_PROFILE: 'internal',
+  NEXUS_PROFILE: 'internal',
+  NEXT_PUBLIC_API_URL: '',
+  NEXT_PUBLIC_WS_URL: undefined,
+  NODE_ENV: 'production',
+};
+
+const strip = (id: string) => id.split('?')[0]!;
+
+export function nexusNativePlugin(): Plugin {
+  const dash = nexusDashDir();
+  const under = (id: string) => id.startsWith(dash + path.sep);
+  const fetchShim = path.join(SHIMS, 'fetch.ts');
+  return {
+    name: 'nexus-native',
+    enforce: 'pre',
+    async resolveId(source, importer) {
+      const fromDash = !!importer && under(strip(importer));
+      if (source.startsWith('@nexus-dash/')) return this.resolve(path.join(dash, source.slice('@nexus-dash/'.length)), importer, { skipSelf: true });
+      if (!fromDash) return null;
+      if (source in NEXT_SHIMS) return NEXT_SHIMS[source]!;
+      if (source.startsWith('next/')) throw new Error(`nexus-native: 대시보드가 쓰는 ${source} 에 shim 이 없다 (${importer})`);
+      const target = source.startsWith('@/') ? path.join(dash, source.slice(2)) : source;
+      const r = await this.resolve(target, importer, { skipSelf: true });
+      if (!r) return r;
+      const rel = path.relative(dash, strip(r.id));
+      const ov = OVERRIDES[rel];
+      return ov ? { id: ov } : r;
+    },
+    transform(code, id) {
+      const file = strip(id);
+      if (!under(file) || !/\.tsx?$/.test(file) || file.endsWith('.d.ts')) return null;
+      let out = code.replace(/^\s*(["'])use client\1;?/, '');
+      if (/(^|[^.\w$])fetch\(/.test(out)) {
+        out = out.replace(/(^|[^.\w$])fetch\(/g, '$1__nxFetch(');
+        out = `import { __nxFetch } from ${JSON.stringify(fetchShim)};\n` + out;
+      }
+      out = out.replace(/process\.env\.([A-Z_][A-Z0-9_]*)/g, (_m, k: string) => JSON.stringify(ENV[k]) ?? 'undefined');
+      // 화면 안 <img src="/api/…"> — 주소 하나뿐이지만 글자 그대로 접두한다.
+      out = out.replace(/src=\{`\/api\//g, 'src={`/hub/p/nexus/api/');
+      if (file === path.join(dash, 'lib/api.ts')) {
+        // ws://<허브 호스트>:8080 은 허브 원점에서 닿지 않는다 — 연결 자체를 하지 않는다(화면은 폴링으로 산다).
+        out = out.replace('if (typeof window === "undefined") return noop;', 'return noop;');
+      }
+      return { code: out, map: null };
+    },
+  };
+}
+
+/* ────────────────────────────── CSS ────────────────────────────── */
+
+type PostcssLike = { Root: unknown; Declaration: unknown };
+
+/** 대시보드 CSS 전처리: globals.css 의 tailwind 지시어 처리 → `.nxr` 가두기 → 글자 바닥. */
+export function nexusCssPlugin() {
+  const dash = nexusDashDir();
+  const req = createRequire(path.join(dash, 'package.json'));
+  const postcss = req('postcss') as (plugins?: unknown[]) => { process: (root: unknown, o: { from: string }) => Promise<unknown> };
+  const selectorParser = req('postcss-selector-parser') as SelectorParser;
+  let tailwind: unknown | null = null;
+  const tailwindFor = () => {
+    if (tailwind) return tailwind;
+    const tw = req('tailwindcss') as (c: unknown) => unknown;
+    const loadConfig = req('tailwindcss/loadConfig') as (p: string) => { content: string[] };
+    const cfg = loadConfig(path.join(dash, 'tailwind.config.ts'));
+    cfg.content = cfg.content.map((g) => (g.startsWith('.') ? path.join(dash, g) : g));
+    tailwind = tw(cfg);
+    return tailwind;
+  };
+  const scope = scopeSelector(selectorParser);
+  return {
+    postcssPlugin: 'nexus-native-css',
+    async Once(root: PostcssRoot, { result }: { result: { opts: { from?: string } } }) {
+      const from = result.opts.from ? strip(result.opts.from) : '';
+      if (!from.startsWith(dash + path.sep)) return;
+      if (from === path.join(dash, 'app/globals.css')) {
+        await postcss([tailwindFor()]).process(root, { from });
+      }
+      root.walkRules((rule) => {
+        let p: PostcssNode | undefined = rule.parent;
+        while (p) {
+          if (p.type === 'atrule' && /^(keyframes|font-face|property|-webkit-keyframes)$/.test(p.name ?? '')) return;
+          p = p.parent;
+        }
+        rule.selector = scope(rule.selector);
+      });
+      root.walkDecls(/^font-size$/i, (d) => {
+        d.value = floorFont(d.value);
+      });
+    },
+  };
+}
+
+interface PostcssNode { type: string; name?: string; parent?: PostcssNode }
+interface PostcssRule extends PostcssNode { selector: string }
+interface PostcssDecl extends PostcssNode { value: string }
+interface PostcssRoot {
+  walkRules(cb: (r: PostcssRule) => void): void;
+  walkDecls(re: RegExp, cb: (d: PostcssDecl) => void): void;
+}
+interface SelNode { type: string; value: string; remove(): void; replaceWith(...n: SelNode[]): void; next(): SelNode | undefined; prev(): SelNode | undefined }
+interface Selector extends SelNode { nodes: SelNode[]; first: SelNode; prepend(n: SelNode): void; insertAfter(a: SelNode, b: SelNode): void }
+interface SelectorParser {
+  (fn: (sels: { each(cb: (s: Selector) => void): void }) => void): { processSync(s: string): string };
+  className(o: { value: string }): SelNode;
+  combinator(o: { value: string }): SelNode;
+}
+
+const ROOTISH = (n: SelNode) => (n.type === 'tag' && /^(html|body)$/i.test(n.value)) || (n.type === 'pseudo' && n.value === ':root');
+
+/** 선택자 하나를 `.nxr` 아래로. html/:root/body 는 .nxr 자신으로, 그 밖은 `.nxr ` 후손으로. */
+export function scopeSelector(parser: SelectorParser): (sel: string) => string {
+  const proc = parser((sels) => {
+    sels.each((sel) => {
+      const nodes = sel.nodes;
+      const first = nodes.find((n) => n.type !== 'combinator');
+      if (!first) return;
+      if (first.type === 'pseudo' && /^::?(selection|-webkit-scrollbar|before|after|placeholder|-moz-|file-selector)/.test(first.value) && nodes.length === 1) {
+        // `::-webkit-scrollbar` 같은 홀로 선 의사요소 — `.nxr ::-webkit-scrollbar`
+        sel.prepend(parser.combinator({ value: ' ' }));
+        sel.prepend(parser.className({ value: 'nxr' }));
+        return;
+      }
+      const roots = nodes.filter(ROOTISH);
+      if (roots.length === 0) {
+        if (first.type === 'class' && first.value === 'nxr') return;
+        sel.prepend(parser.combinator({ value: ' ' }));
+        sel.prepend(parser.className({ value: 'nxr' }));
+        return;
+      }
+      // 첫 뿌리 → .nxr ; `html body` / `html … body` 처럼 둘째 뿌리는 앞 결합자와 함께 지운다.
+      const [head, ...rest] = roots;
+      head!.replaceWith(parser.className({ value: 'nxr' }));
+      for (const r of rest) {
+        const prev = r.prev();
+        const nx = r.next();
+        if (prev && prev.type === 'combinator') prev.remove();
+        else if (nx && nx.type === 'combinator') nx.remove();
+        r.remove();
+      }
+    });
+  });
+  return (sel: string) => {
+    try {
+      // `html .obs body` 류가 `.nxr .obs .nxr` 로 남으면 뒤쪽을 뗀다 — 한 요소가 두 번 뿌리일 수는 없다.
+      return proc.processSync(sel).replace(/(\.nxr)(\s+[^,]*?)\s+\.nxr(?![\w-])/g, '$1$2');
+    } catch {
+      return sel.includes('.nxr') ? sel : `.nxr ${sel}`;
+    }
+  };
+}
+
+/** 14px 바닥 — 사람 눈이 읽는 글자. px·rem 상수만 올린다(계산식은 두되 clamp 의 아래쪽 상수는 올린다). */
+export function floorFont(v: string): string {
+  const px = v.match(/^(\d*\.?\d+)px$/);
+  if (px) return Number(px[1]) < 14 ? '14px' : v;
+  const rem = v.match(/^(\d*\.?\d+)rem$/);
+  if (rem) return Number(rem[1]) * 16 < 14 ? '.875rem' : v;
+  return v.replace(/clamp\(\s*(\d*\.?\d+)px/g, (m, n: string) => (Number(n) < 14 ? 'clamp(14px' : m));
+}
+
+/** rolldown 코드 분할: 대시보드 node_modules 는 허브 vendor 와 섞지 않는다(각 500 KiB 아래). */
+export const NEXUS_CHUNK_GROUPS = [
+  { name: 'nexus-recharts', test: /arbitrage-nexus[\\/].*node_modules[\\/]recharts[\\/]/, priority: 30 },
+  { name: 'nexus-d3', test: /arbitrage-nexus[\\/].*node_modules[\\/](d3-[a-z-]+|victory-vendor|internmap|delaunator|robust-predicates)[\\/]/, priority: 30 },
+  { name: 'nexus-vendor', test: /arbitrage-nexus[\\/].*node_modules[\\/](?!(react|react-dom|scheduler|lightweight-charts)[\\/])/, priority: 20 },
+];

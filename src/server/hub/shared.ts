@@ -4,7 +4,7 @@
  * Nothing here can run, trigger or change anything; nothing named like a secret ever leaves `stripSecrets`.
  */
 import type { HubAlert, HubCardItem, HubChartSeries, HubImage, HubKpi, HubLevel, HubLink, HubMode, HubModeId, HubPage, HubSection, HubSource, HubStep } from '../../shared/hub-types';
-import { NEXUS_EMBED_PREFIX } from '../../shared/nexus-embed';
+import { NEXUS_PROXY_PREFIX } from '../../shared/nexus-native';
 
 export const HUB_CACHE_MS = 15_000;
 /** Per-source timeouts (ms). The ops dashboard is slow by nature. */
@@ -144,7 +144,7 @@ export interface HubDeps {
 }
 
 /** Where NEXUS links point: the hub's own embed proxy (the dashboard itself listens on loopback only). */
-export const DEFAULT_LINKS = { nexus: NEXUS_EMBED_PREFIX };
+export const DEFAULT_LINKS = { nexus: NEXUS_PROXY_PREFIX };
 
 /* ───────── value helpers ───────── */
 

@@ -5,13 +5,14 @@
  * dashboard); the dashboard's act/yes/no/cmd knobs never leave this file.
  */
 import { execFileSync } from 'node:child_process';
+import { nexusNativeHref } from '../../shared/nexus-native';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { HubAlert, HubKpi, HubLink, HubMetricValue, HubMode, HubSection, HubSource, HubState, NexusAction, NexusBin, NexusFeedItem, NexusHome, NexusListing, NexusOp, NexusPanel, NexusScoreRow, NexusSummary, NexusWalletRow } from '../../shared/hub-types';
 import { pctBp, signedPctToBp, usd1kBp } from '../../shared/bp';
 import { routeKo } from '../../shared/nexus-words';
-import { DEFAULT_LINKS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, STALE_LIMIT_MS, agoFrom, arr, bool, downMode, fmtClock, fmtInt, fmtKst, fmtNum, fmtUsd, isObj, kpi, latestIso, num, objs, page, probe, scrub, sec, slowCache, sortAlerts, str, toIso, type HubDeps, type SlowResult } from './shared';
+import { HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, STALE_LIMIT_MS, agoFrom, arr, bool, downMode, fmtClock, fmtInt, fmtKst, fmtNum, fmtUsd, isObj, kpi, latestIso, num, objs, page, probe, scrub, sec, slowCache, sortAlerts, str, toIso, type HubDeps, type SlowResult } from './shared';
 
 /** The engine writes `last_scan` as UTC with no zone mark; read as server time (KST) every strategy looked 9 hours stuck. */
 const engineIso = (v: unknown): string | null => toIso(typeof v === 'string' && /T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v) ? `${v}Z` : v);
@@ -31,12 +32,17 @@ const VKO: Record<string, string> = { bithumb: '빗썸', upbit: '업비트', coi
 const HALT_KO: Record<string, string> = { paused: '입출금 중단', withdraw_only: '입금 중단', deposit_only: '출금 중단' };
 
 
-/** Only http(s) URLs or site-relative paths survive; a path is rewritten onto the dashboard base (the embed prefix). */
+/** `dash` for the live collector: dashboard paths become the hub's own native NEXUS address (`/?hub=nexus&nx=/crime&sym=X`), i.e. the
+ * screen inside MSG — not a proxied copy. Any other `dash` is an origin to prefix (tests, an external base). */
+export const NEXUS_NATIVE = 'nexus:native';
+export const link = (dash: string, path: string): string => (dash === NEXUS_NATIVE ? nexusNativeHref(path) : `${dash}${path}`);
+
+/** Only http(s) URLs or site-relative paths survive; a path is rewritten onto the dashboard base (see `link`). */
 export function hrefOf(v: unknown, dash: string): string | null {
   const s = str(v, 300);
   if (!s) return null;
   if (/^https?:\/\//i.test(s)) return s;
-  if (s.startsWith('/') && !s.startsWith('//')) return `${dash}${s}`;
+  if (s.startsWith('/') && !s.startsWith('//')) return link(dash, s);
   return null;
 }
 
@@ -130,7 +136,7 @@ function buildActivity(h: Omit<NexusHome, "summary" | "activity">, dash: string)
       ts: L.notice_ts || L.open_ts, cat: "listing", tone: L.kind.includes("상폐") ? "bad" : "warn",
       venue: L.ex || "국내", coin: L.sym, title: `${L.ex} ${L.kind} · ${L.sym}`,
       summary: [L.network && `망 ${L.network}`, L.open_ts && "개시 예정", L.hedge_perp && `헷지 ${L.hedge_perp}`].filter(Boolean).join(" · ") || L.kind,
-      href: `${dash}/listing`,
+      href: link(dash, '/listing'),
     });
   }
   for (const a of h.actions) {
@@ -138,13 +144,13 @@ function buildActivity(h: Omit<NexusHome, "summary" | "activity">, dash: string)
     push({
       ts: null, cat, tone: a.tone || "info", venue: "", coin: "",
       title: a.title, summary: a.action || a.verdict || a.detail || "",
-      href: a.href || `${dash}/`,
+      href: a.href || link(dash, '/'),
     });
   }
   for (const a of h.near.slice(0, 8)) {
     push({
       ts: null, cat: "gap", tone: a.tone || "info", venue: "", coin: a.title.split(" ")[0] || "",
-      title: a.title, summary: a.action || a.verdict || "", href: `${dash}/arb`,
+      title: a.title, summary: a.action || a.verdict || "", href: link(dash, '/arb'),
     });
   }
   for (const f of h.flows.feed) {
@@ -154,20 +160,20 @@ function buildActivity(h: Omit<NexusHome, "summary" | "activity">, dash: string)
       tone: f.kr ? "warn" : "info", venue: f.venue || "", coin: f.sym,
       title: `${f.sym} ${f.kind} · ${f.who}`,
       summary: [f.usd != null ? `≈$${Math.round(f.usd).toLocaleString("en-US")}` : "", f.venue, confirmed === false ? "미확정" : confirmed === true ? "확정" : ""].filter(Boolean).join(" · "),
-      href: `${dash}/coins/team`, confirmed,
+      href: link(dash, '/coins/team'), confirmed,
     });
   }
   for (const r of h.today.real) {
     push({
       ts: r.t, cat: "ddari", tone: (r.net1k ?? 0) >= 0 ? "go" : "bad", venue: "", coin: r.sym,
       title: `따리 채점 · ${r.sym}${routeKo(r.route) ? ` ${routeKo(r.route)}` : ''}`, summary: r.why || (r.net1k != null ? `순익 ${usd1kBp(r.net1k)}` : ""),
-      href: `${dash}/paper-pnl`,
+      href: link(dash, '/paper-pnl'),
     });
   }
   for (const o of h.ops) {
     push({
       ts: o.ts, cat: "ops", tone: o.tone || "warn", venue: "", coin: "",
-      title: o.title, summary: o.detail || "", href: o.href || `${dash}/sys`,
+      title: o.title, summary: o.detail || "", href: o.href || link(dash, '/sys'),
     });
   }
   const tsMs = (s: string | null) => (s ? Date.parse(s) : 0);
@@ -247,7 +253,7 @@ export function mapNexusHome(d: Record<string, unknown>, dash: string): NexusHom
     score: { ok: bool(S.ok), age_s: num(S.age_s), rows: take(S.rows, NEXUS_LIMITS.score, scoreOf) },
     today: { real: take(T.real, NEXUS_LIMITS.real, (r) => { const sym = scrub(r.sym, 20); return sym ? { t: toIso(r.t), sym, route: scrub(r.route, 40), net1k: num(r.net1k), why: signedPctToBp(scrub(r.why, 200)) } : null; }), armed_n: num(T.armed_n), day_start: toIso(T.day_start) },
     band: { t0: toIso(B.t0), t1: toIso(B.t1), now: toIso(B.now), bin_s: num(B.bin_s), bins: take(B.bins, NEXUS_LIMITS.bins, binOf), bins_age_s: num(B.bins_age_s) },
-    tabs: TAB_PATHS.map(([label, path]) => ({ label, href: `${dash}${path}` })),
+    tabs: TAB_PATHS.map(([label, path]) => ({ label, href: link(dash, path) })),
   };
   const built = buildActivity(out, dash);
   return { ...out, summary: built.summary, activity: built.activity };
@@ -563,16 +569,16 @@ function homeView(h: NexusHome, now: number): { alerts: HubAlert[]; rows: [strin
 }
 
 export async function collectNexus(deps: HubDeps): Promise<HubMode> {
-  const dash = (deps.links?.nexus ?? DEFAULT_LINKS.nexus).replace(/\/+$/, '');
-  // The dashboard opens inside the NEXUS tab (NexusHome's frame); the link is kept for the rail and marked embed.
-  const links: HubLink[] = [{ label: '대시보드', href: `${dash}/`, embed: true }];
+  // Links point at the dashboard screens living natively inside the NEXUS mode (`/?hub=nexus&nx=…`); `deps.links.nexus` keeps an origin override for tests.
+  const dash = deps.links?.nexus ? deps.links.nexus.replace(/\/+$/, '') : NEXUS_NATIVE;
+  const links: HubLink[] = [{ label: '대시보드', href: link(dash, '/'), embed: true }];
   const [eng, home] = await Promise.all([cachedProbe(deps, 'engine'), cachedProbe(deps, 'home')]);
   const sources: HubSource[] = [eng.source, home.source];
   const nexus = isObj(home.data) ? attachNexusPanel(mapNexusHome(home.data, dash), isObj(eng.data) ? eng.data : null, deps.now()) : undefined;
   if (!isObj(eng.data) && !nexus) {
     if (eng.pending || home.pending) {
       const m = downMode('nexus', 'NEXUS', { ...eng.source, error: '불러오는 중' }, links);
-      return { ...m, state: 'unknown', sources, alerts: [{ level: 'info', text: '엔진·대시보드 첫 응답을 기다리는 중 (4초+)', hint: '다음 갱신(15초)에 반영' }], page: page('엔진 불러오는 중…', '첫 응답이 느립니다 — 다음 갱신에 반영', [], [sec.raw('대시보드', `${dash}/`, { note: 'MSG 안에서 열림 · 읽기 전용', open: true, embed: true })]) };
+      return { ...m, state: 'unknown', sources, alerts: [{ level: 'info', text: '엔진·대시보드 첫 응답을 기다리는 중 (4초+)', hint: '다음 갱신(15초)에 반영' }], page: page('엔진 불러오는 중…', '첫 응답이 느립니다 — 다음 갱신에 반영', [], [sec.raw('대시보드', link(dash, '/'), { note: 'MSG 안에서 열림 · 읽기 전용', open: true, embed: true })]) };
     }
     const m = downMode('nexus', 'NEXUS', eng.source, links); m.sources = sources; m.alerts.push({ level: 'warn', text: '대시보드 응답 없음' }); return m;
   }

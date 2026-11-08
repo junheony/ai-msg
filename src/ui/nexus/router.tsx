@@ -1,0 +1,167 @@
+/**
+ * 허브 안 NEXUS 라우터 — 주소 한 줄: `/?nx=<대시보드 경로>&<대시보드 질의 그대로>#hash`
+ *   /?nx=/crime&sym=GMT   ↔ 대시보드의 /crime?sym=GMT
+ * 뒤로/앞으로(popstate)·새 탭 깊은 링크·검색이 전부 이 주소 위에서 돈다. `hub`·`nx` 두 키만 허브 몫이고
+ * 나머지 질의는 대시보드 화면이 `location.search` 로 직접 읽던 그대로 맨 위에 둔다(화면 코드를 안 고친다).
+ *
+ * 대시보드 화면이 history.pushState/replaceState 로 제 주소를 쓰는 경우(~20 군데)를 위해, 마운트 동안 두 함수를
+ * 감싸 `nx` 가 빠지거나(`?seed=`) 대시보드 절대 경로(`/coins/wallet?c=`)를 쓰면 허브 주소로 되돌린다.
+ */
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+
+import { HUB_PARAM, NEXUS_PASS_RE as PASS_RE, NEXUS_PROXY_PREFIX, NX_PARAM, nexusNativeHref, parseNexusNative } from '../../shared/nexus-native';
+
+export { NX_PARAM, HUB_PARAM, NEXUS_PROXY_PREFIX };
+
+export interface NexusLoc {
+  path: string;
+  search: URLSearchParams;
+  hash: string;
+  params?: Record<string, string | string[]>;
+}
+export interface NexusRouter {
+  loc: NexusLoc;
+  navigate: (href: string, opts?: { replace?: boolean }) => void;
+  refresh: () => void;
+  tick: number;
+}
+export const NexusRouterContext = createContext<NexusRouter | null>(null);
+
+export function useNexusRouter(): NexusRouter {
+  const c = useContext(NexusRouterContext);
+  if (!c) throw new Error('NexusRouterProvider 밖');
+  return c;
+}
+
+/** 허브 주소(URL) → 대시보드 위치. */
+export const parseNativeUrl = (u: URL): NexusLoc => parseNexusNative(u);
+
+/** 대시보드 href(`/crime?sym=X#h`) → 허브 안 주소(`/?nx=/crime&sym=X#h`). 모드 안에서는 `hub=` 를 안 붙인다. */
+export const toNative = (dashHref: string, withHub = false): string => nexusNativeHref(dashHref, withHub);
+
+/** 화면 안 아무 href → 허브 안에서 쓸 href. 바깥 주소·프록시 자원은 그대로. 상대 주소는 지금 위치 기준. */
+export function nativeHref(href: string, cur?: NexusLoc): string {
+  if (!href) return href;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//')) return href;
+  if (href.startsWith('#')) return href;
+  if (href.startsWith(NEXUS_PROXY_PREFIX + '/') || href === NEXUS_PROXY_PREFIX) {
+    const rest = href.slice(NEXUS_PROXY_PREFIX.length) || '/';
+    return PASS_RE.test(rest) ? href : toNative(rest);
+  }
+  if (href.startsWith('/hub/') || href.startsWith('/?')) return href;
+  if (PASS_RE.test(href)) return NEXUS_PROXY_PREFIX + href;
+  if (href.startsWith('/')) return toNative(href);
+  // 상대 주소(`?tab=x`, `coin/GMT`)
+  const c = cur ?? readLoc();
+  const u = new URL(href, `http://nx.local${c.path}?${c.search.toString()}`);
+  return toNative(u.pathname + u.search + u.hash);
+}
+
+export function readLoc(): NexusLoc {
+  return parseNativeUrl(new URL(window.location.href));
+}
+
+export function isPlainClick(e: MouseEvent): boolean {
+  return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+}
+
+/**
+ * 대시보드 코드가 쓴 history 주소를 허브 꼴로. 같은 원점이 아니면 손대지 않는다.
+ *  - `/?nx=…`                   그대로
+ *  - `/?seed=…` (nx 가 빠짐)     지금 nx 를 다시 끼운다
+ *  - `/coins/wallet?c=…`         nx=/coins/wallet 로 옮긴다
+ */
+export function normalizeHistoryUrl(url: string | URL, curPath: string): string | URL {
+  let u: URL;
+  try { u = new URL(String(url), window.location.href); } catch { return url; }
+  if (u.origin !== window.location.origin) return url;
+  if (u.pathname.startsWith('/hub/')) return url;
+  if (u.pathname === '/' || u.pathname === '') {
+    if (u.searchParams.has(NX_PARAM)) return url;
+    const sp = new URLSearchParams(u.search);
+    const out = new URLSearchParams();
+    out.set(NX_PARAM, curPath);
+    for (const [k, v] of sp) if (k !== HUB_PARAM) out.append(k, v);
+    return `/?${out.toString().replace(/%2F/g, '/')}${u.hash}`;
+  }
+  return toNative(u.pathname + u.search + u.hash);
+}
+
+const sameLoc = (a: NexusLoc, b: NexusLoc) => a.path === b.path && a.hash === b.hash && a.search.toString() === b.search.toString();
+
+export function NexusRouterProvider({ children }: { children: ReactNode }) {
+  const [loc, setLoc] = useState<NexusLoc>(() => readLoc());
+  const [tick, setTick] = useState(0);
+  const locRef = useRef(loc);
+  locRef.current = loc;
+
+  const sync = useCallback(() => {
+    const next = readLoc();
+    if (!sameLoc(locRef.current, next)) setLoc(next);
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener('popstate', sync);
+    const push = history.pushState;
+    const replace = history.replaceState;
+    const wrap = (orig: typeof history.pushState) =>
+      function (this: History, data: unknown, title: string, url?: string | URL | null) {
+        const fixed = url === undefined || url === null ? url : normalizeHistoryUrl(url, locRef.current.path);
+        const r = orig.call(this, data, title, fixed);
+        queueMicrotask(sync);
+        return r;
+      };
+    history.pushState = wrap(push);
+    history.replaceState = wrap(replace);
+    return () => {
+      window.removeEventListener('popstate', sync);
+      history.pushState = push;
+      history.replaceState = replace;
+      // 모드를 떠난다 — 대시보드 질의를 주소에서 걷는다(hub 키만 남긴다)
+      try {
+        const u = new URL(window.location.href);
+        const keep = new URLSearchParams();
+        const hub = u.searchParams.get(HUB_PARAM);
+        if (hub) keep.set(HUB_PARAM, hub);
+        const qs = keep.toString();
+        replace.call(history, history.state, '', u.pathname + (qs ? `?${qs}` : ''));
+      } catch { /* 주소는 그대로 */ }
+    };
+  }, [sync]);
+
+  const navigate = useCallback((href: string, opts?: { replace?: boolean }) => {
+    const target = nativeHref(href, locRef.current);
+    if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('//') || target.startsWith('/hub/')) {
+      window.location.assign(target);
+      return;
+    }
+    if (target.startsWith('#')) {
+      history.pushState(history.state, '', target);
+      return;
+    }
+    const cur = window.location.pathname + window.location.search + window.location.hash;
+    const same = target === cur;
+    (opts?.replace || same ? history.replaceState : history.pushState).call(history, null, '', target);
+    sync();
+  }, [sync]);
+
+  const refresh = useCallback(() => setTick((t) => t + 1), []);
+
+  // 화면이 바뀌면 허브의 단 하나의 스크롤러(.hub-main)를 맨 위로; #hash 면 그 자리로
+  const lastPath = useRef<string>(loc.path);
+  useEffect(() => {
+    if (lastPath.current !== loc.path) {
+      lastPath.current = loc.path;
+      if (!loc.hash) document.querySelector('.hub-main')?.scrollTo({ top: 0 });
+    }
+    if (loc.hash) {
+      const id = decodeURIComponent(loc.hash.slice(1));
+      const t = setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }), 80);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+  }, [loc.path, loc.hash]);
+
+  const value = useMemo<NexusRouter>(() => ({ loc, navigate, refresh, tick }), [loc, navigate, refresh, tick]);
+  return <NexusRouterContext.Provider value={value}>{children}</NexusRouterContext.Provider>;
+}

@@ -1,0 +1,80 @@
+/* 허브 안 NEXUS — 대시보드 CSS 는 전부 `.nxr` 아래로 가둬져 들어온다(nexus-native.vite.ts). 여기는 이음새만. */
+
+/* 모드 페이지: 허브의 폭 제한·안쪽 여백·등장 애니메이션을 풀고 대시보드가 제 폭을 쓰게 */
+.hub-page[data-mode="nexus"] { max-width: none; padding: 0; gap: 0; --fs-2xs: 14px; }
+.hub-page[data-mode="nexus"] > * { animation: none; }
+.hub-page[data-mode="nexus"] > .ph { padding-left: 24px; padding-right: 24px; }
+.hub-page[data-mode="nexus"] > .foot { padding: 10px 24px 16px; }
+/* 머리 안 NEXUS 상태 알약(고장·수집·KILL·무장) */
+.nx-head { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: var(--fs-xs); color: var(--muted); }
+.nx-head .nx-hd { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.nx-head .nx-hd i { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); opacity: .6; }
+.nx-head .nx-hd.ok i { background: #3fb950; opacity: 1; } .nx-head .nx-hd.bad i { background: #f85149; opacity: 1; } .nx-head .nx-hd.warn i { background: #d29922; opacity: 1; }
+.nx-head .nx-clock { font-family: var(--mono); }
+
+/* 대시보드 뿌리: 글꼴은 허브 것(Pretendard 가변 · 모노) */
+.nxr { --font-pretendard: var(--font); --font-jbm: var(--mono); min-height: 100%; font-size: 16px; position: relative; }
+.nxr .min-h-screen { min-height: 0; }
+.nxr .nx-page { min-height: 40vh; }
+/* v2 Shell 의 "읽기 전용" 꼬리말은 허브 꼬리말과 겹친다 */
+.nxr .v2-foot { display: none; }
+/* 옛 화면의 폰 하단 탭바(TopNav)는 없다 — 그 여백도 */
+.nxr .nx-tabbar { display: none; }
+/* 제목 자리 줄: 비어 있으면 숨김(nav.css 규칙 그대로), 있으면 얇은 띠 */
+.nxr .nx-slotbar { position: static; border-bottom: 1px solid var(--line); }
+.nxr .nx-slotbar .h7-bar { padding: 0 24px; min-height: 0; }
+.nxr .nx-slotbar .h7-row2 { padding: 6px 0; }
+
+/* ── 메뉴 한 벌(NexusNav) — 대시보드 토큰(--panel/--line/--tx/--muted)으로 그려 화면과 한 몸 ── */
+.nxr .nxn { position: sticky; top: 0; z-index: 7; background: color-mix(in srgb, var(--panel) 94%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
+.nxr .nxn-secs { display: flex; align-items: center; gap: 2px; padding: 6px 24px 0; overflow-x: auto; scrollbar-width: none; }
+.nxr .nxn-secs::-webkit-scrollbar { display: none; }
+.nxr .nxn-sec { flex: none; padding: 8px 13px; border-radius: 8px 8px 0 0; font-size: 16px; font-weight: 650; color: var(--muted); text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; }
+.nxr .nxn-sec:hover { color: var(--tx); background: var(--hover-soft, color-mix(in srgb, var(--tx) 6%, transparent)); }
+.nxr .nxn-sec.on { color: var(--tx); font-weight: 800; border-bottom-color: var(--warm, var(--tx)); }
+.nxr .nxn-find { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel2); color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; }
+.nxr .nxn-find:hover { color: var(--tx); border-color: var(--line2); }
+.nxr .nxn-find kbd { font-family: var(--mono); font-size: 14px; border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; color: var(--dim); }
+.nxr .nxn-subs { display: flex; align-items: center; gap: 6px; padding: 8px 24px; overflow-x: auto; scrollbar-width: none; position: relative; }
+.nxr .nxn-subs::-webkit-scrollbar { display: none; }
+.nxr .nxn-sub { flex: none; white-space: nowrap; font-size: 15px; color: var(--muted); padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); text-decoration: none; background: transparent; cursor: pointer; }
+.nxr .nxn-sub:hover { color: var(--tx); border-color: var(--line2); }
+.nxr .nxn-sub.on { color: var(--on-accent, #0e1116); background: var(--tx); border-color: var(--tx); font-weight: 700; }
+.nxr .nxn-here { border-style: dashed; color: var(--dim); }
+.nxr .nxn-more { flex: none; }
+.nxr .nxn-more > summary { list-style: none; }
+.nxr .nxn-more > summary::-webkit-details-marker { display: none; }
+.nxr .nxn-pop { position: absolute; left: 24px; top: 100%; z-index: 30; width: min(360px, calc(100vw - 48px)); max-height: 70vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line2); border-radius: 12px; padding: 6px; box-shadow: 0 12px 40px rgba(0,0,0,.45); }
+.nxr .nxn-g { display: flex; align-items: center; gap: 6px; padding: 10px 12px 4px; font-size: 14px; font-weight: 700; color: var(--muted); border-top: 1px solid var(--line); margin-top: 4px; cursor: pointer; list-style: none; min-height: 40px; }
+.nxr .nxn-g::-webkit-details-marker { display: none; }
+.nxr .nxn-g::before { content: "▸"; color: var(--dim); }
+.nxr .nxn-grp[open] > .nxn-g::before { content: "▾"; }
+.nxr .nxn-g em { margin-left: auto; font-style: normal; font-weight: 400; color: var(--dim); }
+.nxr .nxn-grp:first-child > .nxn-g { border-top: 0; margin-top: 0; }
+.nxr .nxn-row { display: block; }
+.nxr .nxn-it { display: block; padding: 10px 12px; border-radius: 8px; font-size: 15px; color: var(--muted); text-decoration: none; }
+.nxr .nxn-it:hover { background: var(--panel2); color: var(--tx); }
+.nxr .nxn-it.on { color: var(--tx); font-weight: 700; background: var(--panel2); }
+.nxr .nxn-arch { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
+.nxr .nxn-arch > summary { cursor: pointer; padding: 8px 12px; font-size: 14px; color: var(--dim); }
+@media (max-width: 899px) {
+  .nxr .nxn-secs, .nxr .nxn-subs, .nxr .nx-slotbar .h7-bar { padding-left: 12px; padding-right: 12px; }
+  .nxr .nxn-find .t { display: none; }
+  .nxr .nxn-find kbd { display: none; }
+  .nxr .nxn-pop { left: 12px; }
+  .hub-page[data-mode="nexus"] > .ph { padding-left: 12px; padding-right: 12px; }
+}
+
+/* ── 상태 화면(없음·고장·불러오는 중)과 읽기 전용 띠 ── */
+.nxr .nx-state { margin: 24px; padding: 20px 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--tx); max-width: 720px; }
+.nxr .nx-state h2 { margin: 0 0 8px; font-size: 19px; }
+.nxr .nx-state p { margin: 6px 0; font-size: 16px; color: var(--muted); }
+.nxr .nx-state.bad { border-color: color-mix(in srgb, var(--distrib, #f85149) 50%, var(--line)); }
+.nxr .nx-state pre { font-size: 14px; white-space: pre-wrap; color: var(--dim); font-family: var(--mono); }
+.nxr .nx-note { padding: 14px 24px; color: var(--muted); font-size: 15px; }
+.nxr .nx-btn { font: inherit; font-size: 14px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--line2); background: var(--panel2); color: var(--tx); cursor: pointer; }
+.nxr .nx-ro { position: sticky; top: 0; z-index: 9; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 24px; background: color-mix(in srgb, var(--warm, #d29922) 18%, var(--panel)); border-bottom: 1px solid var(--warm, #d29922); color: var(--tx); font-size: 15px; }
+.nxr .nx-ro code { font-family: var(--mono); font-size: 14px; }
+.nxr .nx-ro .nx-btn { margin-left: auto; }
+.nxr .nx-foot { padding: 12px 24px 18px; color: var(--dim); font-size: 14px; border-top: 1px solid var(--line); }
+.nxr .nx-foot code { font-family: var(--mono); }

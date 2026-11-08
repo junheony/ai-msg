@@ -4,6 +4,7 @@
  * Absolute `/api/…`-style paths inside HTML/JS/CSS are rewritten under the prefix so the page keeps working.
  */
 import http from 'node:http';
+import { NEXUS_PASS_RE, nexusNativeHref } from '../../shared/nexus-native';
 
 export const HUB_PROXY_PREFIX = '/hub/p/';
 
@@ -191,6 +192,14 @@ export function proxyHubRequest(req: http.IncomingMessage, res: http.ServerRespo
         return resolve();
       }
       return json(403, { error: '허용되지 않은 경로입니다' });
+    }
+    // A `next` target's screens live natively inside the hub now (NEXUS mode): a page URL through the proxy — a bookmark, an old
+    // link — goes to the native address. Only data and assets (/api, /_next, /icons…) are still fetched through here.
+    const screen = parsed.rest.startsWith('/') ? parsed.rest : `/${parsed.rest}`;
+    if (target.next && (req.method === 'GET' || req.method === 'HEAD') && !NEXUS_PASS_RE.test(screen) && String(req.headers.accept ?? '').includes('text/html')) {
+      res.writeHead(302, { location: nexusNativeHref(`${screen}${url.search}`), 'cache-control': 'no-store' });
+      res.end();
+      return resolve();
     }
     const prefix = `${HUB_PROXY_PREFIX}${parsed.id}/`;
     const headers: Record<string, string> = { host: `127.0.0.1:${target.port}`, 'accept-encoding': 'identity' };

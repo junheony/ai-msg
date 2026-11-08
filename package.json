@@ -31,6 +31,7 @@
     "dev:ui": "vite",
     "build": "vite build && node scripts/check-bundle.mjs",
     "typecheck": "tsc --noEmit",
+    "gen:nexus": "node scripts/gen-nexus-routes.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "DECK_E2E=1 vitest run tests/e2e",
