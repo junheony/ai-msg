@@ -9,7 +9,7 @@ import { nexusNativeHref } from '../../shared/nexus-native';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { HubAlert, HubKpi, HubLink, HubMetricValue, HubMode, HubSection, HubSource, HubState, NexusAction, NexusBin, NexusFeedItem, NexusHome, NexusListing, NexusOp, NexusPanel, NexusScoreRow, NexusSummary, NexusWalletRow } from '../../shared/hub-types';
+import type { HubAlert, HubKpi, HubLink, HubMetricValue, HubMode, HubSection, HubSource, HubState, NexusAction, NexusBin, NexusFeedItem, NexusHome, NexusListing, NexusOp, NexusPanel, NexusPanelAsof, NexusPanelBookCoin, NexusScoreRow, NexusSummary, NexusWalletRow } from '../../shared/hub-types';
 import { pctBp, signedPctToBp, usd1kBp } from '../../shared/bp';
 import { routeKo } from '../../shared/nexus-words';
 import { HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, STALE_LIMIT_MS, agoFrom, arr, bool, downMode, fmtClock, fmtInt, fmtKst, fmtNum, fmtUsd, isObj, kpi, latestIso, num, objs, page, probe, scrub, sec, slowCache, sortAlerts, str, toIso, type HubDeps, type SlowResult } from './shared';
@@ -423,23 +423,35 @@ function whyOf(v: unknown): string {
   return '';
 }
 
-/** Fill first-screen cards from local read-only files + the engine payload. Missing files just leave lists empty. */
-export function attachNexusPanel(home: NexusHome, engine: Record<string, unknown> | null, now: number): NexusHome {
-  const root = homedir();
-  const sfRaw = readJsonFile(join(root, '.local/state/signal_first.json'));
+/** `2026-11-09 06:00[:06]` written in Seoul time → ISO; epoch seconds → ISO; anything else → null. */
+export function kstIso(v: unknown): string | null {
+  if (typeof v === 'number' && Number.isFinite(v) && v > 1e9) return new Date(v * 1000).toISOString();
+  if (typeof v !== 'string') return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(v.trim());
+  if (!m) return null;
+  const t = Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]! - 9, +m[5]!, +(m[6] ?? 0));
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+}
+/** A channel post link is passed through only when it is a plain https://t.me/… URL. */
+const tmeUrl = (v: unknown): string | null => (typeof v === 'string' && /^https:\/\/t\.me\/[A-Za-z0-9_]+\/\d+$/.test(v) ? v : null);
+
+/**
+ * The coin-view sources, mapped from the three read-only files (pure: callers pass the parsed JSON). The coin view in
+ * the UI merges these per ticker; this side only labels each source's own time so the UI can print freshness.
+ */
+export function panelCoinSources(sfRaw: unknown, topRaw: unknown, revRaw: unknown): Pick<NexusPanel, 'crimeDriving' | 'crimeWaiting' | 'signalFirst' | 'small' | 'book' | 'asof'> {
   const sf = isObj(sfRaw) ? sfRaw : {};
-  const gradesRaw = readJsonFile(join(root, 'arbitrage-nexus/config/gap_verify_grades.json'));
-  const grades = isObj(gradesRaw) ? gradesRaw : {};
-  const topRaw = readJsonFile(join(root, '.local/state/smallcap_watch/top.json'));
   const top = isObj(topRaw) ? topRaw : {};
-  const revRaw = readJsonFile(join(root, 'jobs/crime-reverse-20261106/reverse_book.json'));
   const rev = isObj(revRaw) ? revRaw : {};
   const stageOf: Record<string, string> = {};
+  const book: NexusPanelBookCoin[] = [];
   for (const c of objs(rev.coins)) {
     const sym = scrub(c.symbol ?? c.sym, 20);
-    if (sym) stageOf[sym] = latestPhase(c.phases);
+    if (!sym) continue;
+    const stage = latestPhase(c.phases);
+    stageOf[sym] = stage;
+    if (book.length < 30) book.push({ sym, stage, direction: scrub(c.drive_direction, 20) });
   }
-
   const coinOf = (o: Record<string, unknown>, fallbackStage: string) => {
     const sym = scrub(o.sym, 20);
     if (!sym) return null;
@@ -448,6 +460,7 @@ export function attachNexusPanel(home: NexusHome, engine: Record<string, unknown
       stage: stageOf[sym] || fallbackStage,
       target1: num(o.target1), target2: num(o.target2), invalid: num(o.invalid_below ?? o.invalid),
       why: whyOf(o.reason ?? o.why),
+      channelAt: kstIso(o.channel_kst), channelUrl: tmeUrl(o.channel_url), channelN: num(o.channel_n),
     };
   };
   const crimeDriving = take(sf.driving, 20, (o) => coinOf(o, '운전 중'));
@@ -455,14 +468,27 @@ export function attachNexusPanel(home: NexusHome, engine: Record<string, unknown
   const signalFirst = take(sf.candidates, 20, (o) => {
     const sym = scrub(o.sym, 20);
     if (!sym) return null;
-    return { sym, label: scrub(o.act_label, 40) || '신호', ret1h: num(o.ret_1h), ret24h: num(o.ret_24h), why: whyOf(o.reasons ?? o.reason) };
+    return { sym, label: scrub(o.act_label, 40) || '신호', ret1h: num(o.ret_1h), ret24h: num(o.ret_24h), why: whyOf(o.reasons ?? o.reason), firstOnAt: kstIso(o.first_on_kst) ?? kstIso(o.first_on_ts), kinds: strs(o.kind_labels, 6) };
   });
-
   const small = take(top.strong, 12, (o) => {
     const sym = scrub(o.sym, 20);
     if (!sym) return null;
-    return { sym, stage: scrub(o.stage, 40), card: scrub(o.card, 240), ret1h: num(o.ret_1h), ret24h: num(o.ret_24h) };
+    const last = isObj(o.last_signal) ? o.last_signal : {};
+    return { sym, stage: scrub(o.stage, 40), card: scrub(o.card, 240), ret1h: num(o.ret_1h), ret24h: num(o.ret_24h), px: num(o.px), score: num(o.score), band: scrub(o.band, 20), lastSignalAt: kstIso(last.ts) };
   });
+  const asof: NexusPanelAsof = { signalFirst: kstIso(sf.ts_kst) ?? kstIso(sf.ts), board: kstIso(sf.board_kst), small: kstIso(top.ts_kst) ?? kstIso(top.ts), book: kstIso(rev.asof_kst) };
+  return { crimeDriving, crimeWaiting, signalFirst, small, book, asof };
+}
+
+/** Fill first-screen cards from local read-only files + the engine payload. Missing files just leave lists empty. */
+export function attachNexusPanel(home: NexusHome, engine: Record<string, unknown> | null, now: number): NexusHome {
+  const root = homedir();
+  const sfRaw = readJsonFile(join(root, '.local/state/signal_first.json'));
+  const gradesRaw = readJsonFile(join(root, 'arbitrage-nexus/config/gap_verify_grades.json'));
+  const grades = isObj(gradesRaw) ? gradesRaw : {};
+  const topRaw = readJsonFile(join(root, '.local/state/smallcap_watch/top.json'));
+  const revRaw = readJsonFile(join(root, 'jobs/crime-reverse-20261106/reverse_book.json'));
+  const coins = panelCoinSources(sfRaw, topRaw, revRaw);
 
   const opps = take(grades.families, 20, (o) => {
     if (scrub(o.grade, 20) !== '검증됨') return null;
@@ -528,7 +554,7 @@ export function attachNexusPanel(home: NexusHome, engine: Record<string, unknown
     scanNote: strategies.some((s) => s.staleLook)
       ? '스캔 시각에 시간대 표시가 없어 예전에는 9시간 전으로 보였음. 스캐너는 멈추지 않았고, 지금은 세계시로 읽어 고쳤음.'
       : '스캔은 최근 값이 들어와 있음.',
-    crimeDriving, crimeWaiting, signalFirst, small, opps,
+    ...coins, opps,
     oppsAsof: scrub(grades.asof_kst, 40) || null,
     lab, labN, strategies,
   };

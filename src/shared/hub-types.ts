@@ -343,9 +343,27 @@ export interface NexusPanelCoin {
   target2: number | null;
   invalid: number | null;
   why: string;
+  /** Last Telegram-channel mention the signal board recorded (KST → ISO) and its post URL (https://t.me/… only). */
+  channelAt?: string | null;
+  channelUrl?: string | null;
+  channelN?: number | null;
 }
-export interface NexusPanelSignal { sym: string; label: string; ret1h: number | null; ret24h: number | null; why: string }
-export interface NexusPanelSmall { sym: string; stage: string; card: string; ret1h: number | null; ret24h: number | null }
+export interface NexusPanelSignal {
+  sym: string; label: string; ret1h: number | null; ret24h: number | null; why: string;
+  /** When our own rule first switched on for the coin (ISO); the rule kinds in words (거래량 증가 · 미결제약정 급증). */
+  firstOnAt?: string | null;
+  kinds?: string[];
+}
+export interface NexusPanelSmall {
+  sym: string; stage: string; card: string; ret1h: number | null; ret24h: number | null;
+  px?: number | null; score?: number | null; band?: string;
+  /** The watch's last signal time (ISO). */
+  lastSignalAt?: string | null;
+}
+/** One coin of the hand-written 역분해 기록장 (reverse_book.json): the latest found phase and the drive direction. */
+export interface NexusPanelBookCoin { sym: string; stage: string; direction: string }
+/** When each read-only source was written (ISO; null = unknown / file missing). */
+export interface NexusPanelAsof { signalFirst: string | null; board: string | null; small: string | null; book: string | null }
 export interface NexusPanelOpp { name: string; hit_pct: number | null; med_usd_1k: number | null; n: number | null; verdict: string }
 export interface NexusPanelLab { sym: string; side: string; venue: string; entry: string; stop: string; tp: string; until: string; note: string }
 export interface NexusPanelStrat { id: string; name: string; running: boolean; lastAgo: string; staleLook: boolean; signals: number; execs: number }
@@ -357,6 +375,9 @@ export interface NexusPanel {
   crimeWaiting: NexusPanelCoin[];
   signalFirst: NexusPanelSignal[];
   small: NexusPanelSmall[];
+  /** 역분해 기록장 coins (stale, hand-written) — a source line on the coin view, never a live signal. */
+  book?: NexusPanelBookCoin[];
+  asof?: NexusPanelAsof;
   opps: NexusPanelOpp[];
   oppsAsof: string | null;
   lab: NexusPanelLab[];
