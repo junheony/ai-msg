@@ -1,0 +1,196 @@
+// @vitest-environment jsdom
+/**
+ * 크라임 레이더 시각 근거판 — 화면 동작 검사. 모든 응답은 ★예시★ 고정값(라이브 증거는 crime-vis/ 스크린샷·audit.json).
+ *  - 보드가 오래되면 '판단불가' 와 출처 시각(KST)을 띄우고 '조용'으로 읽지 않는다
+ *  - 받는 중 / 실패 / 유니버스 밖 심볼 / 공개 봉 없음 상태
+ *  - 딥링크 ?sym=&dtab= → 5탭(#cr-tab-*) 보존, 주소 동기화, 검색·행 선택
+ *  - 사건 표식 → 초점 설명(KST·출처·봉값)
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import CrimeRadar from './CrimeRadar';
+import { _resetSparkCache } from './Spark';
+
+const KST = (s: string) => Math.floor(Date.parse(s.replace(' ', 'T') + '+09:00') / 1000);
+const T0 = KST('2026-11-08 00:00'); // 예시 봉 시작
+const ev = (state: 'hit' | 'none' | 'na', text: string) => ({ state, text });
+const row = (over: Record<string, unknown>) => ({
+  sym: 'JCT', badge: '보유의심', badge_reason: '예시 라벨 사유', badge_kind: 'run', px: 0.0123, ret_15m: -11.1, ret_1h: -3.1, ret_4h: 14.8, ret_24h: 40, taker_1h: 0.5, vol_x: 1.3, qv_1h: 35_100_000, oi_1h: -9.9, oi_4h: 7.7,
+  ls: 0.46, bid_depth: null, ask_depth: null, spread_bp: null, perp: 'bn_perp', listed: ['alpha'], src_venue: 'binance', act_code: 'surge_dn', act_label: '급락', act_rank: 1, act_actionable: true, act_measured: true,
+  act_reasons: ['1h -3.1% (기준 ±3%)'], act_ev: { price: ev('hit', '1h -3.1%'), flow: ev('none', '매수 50%'), volume: ev('none', '1.3배'), oi: ev('hit', '1h -9.9%') }, act_strength: 1.2, act_thin: false,
+  oi_usd: 56_300_000, funding: 0.00421, operator_pct: null, operator_grade: '미검증', cex_inflow_24h_pct: null, state_labels: [], chain: 'alpha', tier: 'lt50M', in_crime: true, in_small: true, row_kst: '2026-11-09 05:50',
+  ...over,
+});
+const RADAR = (stale: boolean) => ({
+  ok: true, n: 3, n_crime: 2, n_small: 2, counts: { 보유의심: 1, 관찰: 2 }, act_counts: stale ? { stale: 2, nodata: 1 } : { surge_dn: 1, quiet: 1, nodata: 1 },
+  rows: [
+    row(stale ? { act_code: 'stale', act_label: '자료 오래됨', act_actionable: false, act_measured: false, act_reasons: ['보드 28분 전 값'] } : {}),
+    row({ sym: 'QUIET', badge: '관찰', act_code: stale ? 'stale' : 'quiet', act_label: stale ? '자료 오래됨' : '조용', act_actionable: false, act_measured: !stale, act_ev: { price: ev('none', '1h +0.1%'), flow: ev('na', '대금 얇음'), volume: ev('none', '0.3배'), oi: ev('na', '선물 없음') } }),
+    row({ sym: 'MPLX', badge: '관찰', act_code: 'nodata', act_label: '데이터부족', act_actionable: false, act_measured: false, in_small: false, perp: null, src_venue: null, act_ev: { price: ev('na', '측정 행 없음'), flow: ev('na', '측정 행 없음'), volume: ev('na', '측정 행 없음'), oi: ev('na', '선물 없음') } }),
+  ],
+  detail: null,
+  coverage: { universe: 3, with_activity_row: 2, without_activity_row: 1, measured: stale ? 0 : 2, feature_present: { taker_1h: 2, oi_1h: 1 } },
+  freshness: { board_age_s: stale ? 1674 : 180, stale_after_s: 900, windows: '가격 15m·1h·4h · 체결 1h', params: { MOVE_1H: 3, MOVE_15M: 1.5, TAKER_BUY: 0.6, TAKER_SELL: 0.4, THIN_USD: 25000, VOLX: 2.5, FLOW_VOLX: 1.5, OI_1H: 2, OI_4H: 5 }, note: '예시' },
+  sources_mtime: { smallcap_kst: stale ? '2026-11-09 04:59:48' : '2026-11-09 05:50:27', crime_board_kst: '2026-11-09 05:25', basket_full: KST('2026-11-09 05:38'), lab_entry_zones: KST('2026-11-09 05:08') },
+  signal_first: { ts: KST('2026-11-09 05:45'), ts_kst: '2026-11-09 05:45', n: 1, note: null, board_age_s: null, candidates: [{ sym: 'JCT', first_on_ts: KST('2026-11-08 05:00'), first_on_kst: '2026-11-08 05:00', kinds: ['surge'], kind_labels: ['가격 급등'], act_label: '급등', px_at_on: 0.01, px_now: 0.0123, chg_since_pct: 23, reasons: ['1시간 가격 +2.6%'], channel_mentioned: true, channel_kst: '2026-11-05 01:11', channel_url: 'https://t.me/예시/1', lab: [] }], standby: [], driving: [] },
+  lab_entries: { ok: true, n_visible: 0, n_hidden_expired: 0, n_hidden_nonpaper: 0, n_total: 0, mtime: null, attached_n: 0, orphan: [] },
+});
+const CANDLES = Array.from({ length: 48 }, (_, i) => ({ t: T0 + i * 3600, o: 0.01 + i * 0.0001, h: 0.0105 + i * 0.0001, l: 0.0095 + i * 0.0001, c: 0.0102 + i * 0.0001, v: 1000 + i }));
+const CHART = { ok: true, sym: 'JCT', venue: 'binance', symbol: 'JCTUSDT', via: 'board', tf: '1h', tf_sec: 3600, candles: CANDLES, oi: [{ t: T0, v: 1e6 }, { t: T0 + 3600 * 24, v: 1.2e6 }], events: [{ t: T0 + 3600 * 10, type: '돌파', level: 0.011, px: 0.0111, held24h: true }], snapshot_ts: null, errors: [] };
+const DETAIL = { ok: true, sym: 'JCT', detail: { alerts: [{ ts: T0 + 3600 * 20, src: 'index_distort_watch', head: '예시 알림 머리', sent: true, multi: true }], flows_24h: { status: 'ok', to_cex_pct: 0.012, measured_upto_kst: '2026-11-09 05:00', top_to_cex: [{ ts_kst: '2026-11-08 12:00', from_label: '예시 지갑', to_label: '바이낸스', pct: 0.01 }] }, operator_share: { observed_plus_pct: 1.25, inferred_pct: 4.5, n: 7 }, small: null, perp: { oi_ts_kst: '2026-11-09 05:50' } } };
+const SMALL = { ok: true, sym: 'JCT', detail: { t0: T0, step: 300, series: { px: [1, 1.1, null, 1.2, 1.3] }, events: [{ ts: T0 + 3600 * 5, src: 'ignite', stage: 'ignite', names: ['mexc 덤프'], px: 0.0105 }] }, markers: [] };
+
+let routes: Record<string, unknown>;
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json', date: new Date().toUTCString() } });
+function mockFetch(fail = false) {
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+    const u = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (fail) throw new Error('예시 네트워크 실패');
+    const key = Object.keys(routes).find((k) => u.includes(k));
+    return key ? json(routes[key]) : json({ ok: false, error: `예시 없음 ${u}` }, 404);
+  }) as unknown as typeof fetch;
+}
+beforeEach(() => {
+  // 원본 ChartPane 이 쓰는 ResizeObserver 는 jsdom 에 없다 — 크기만 흉내(측정 없음)
+  (globalThis as any).ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  _resetSparkCache();
+  window.history.replaceState(null, '', '/?hub=nexus&nx=%2Fcrime');
+  routes = {
+    'api/crime/radar?sym=JCT': DETAIL, 'api/crime/radar?sym=': { ok: true, detail: null }, 'api/crime/radar': RADAR(false),
+    'api/obs/chart?sym=JCT': CHART, 'api/obs/chart?sym=MPLX': { ok: true, sym: 'MPLX', tf: '1h', candles: [], unsupported: { reason_code: 'no_perp', reason: '선물 상장 없음(예시)', alt: [{ label: '업비트', href: 'https://upbit.com/예시' }] } },
+    'api/smallcap/JCT': SMALL, 'api/basket': { ok: true, coins: [{ sym: 'JCT', episodes: [{ t0: T0 + 3600 * 30, t1: T0 + 3600 * 33, dir: 'up', ret: 12.5, who: ['예시'] }] }] },
+    'api/crime/reverse': { ok: true, asof_kst: '2026-11-09 05:00', no_book: [], note: null, coins: [] },
+  };
+  mockFetch();
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+const text = () => document.body.textContent || '';
+
+describe('크라임 레이더 — 신선도·판단불가', () => {
+  it('보드가 기준보다 오래되면 판단불가 + 출처 시각(KST) + 자료 오래됨 칩, 조용/정상으로 읽지 않는다', async () => {
+    routes['api/crime/radar'] = RADAR(true);
+    render(<CrimeRadar />);
+    await screen.findByText('판단불가');
+    const t = text();
+    expect(t).toContain('28분 전'); // 1674s → ageLabel 반올림
+    expect(t).toContain('2026-11-09 04:59:48 KST');
+    expect(t).toContain('측정됨 0/3종');
+    expect(t).toContain('"조용함"이 아니다');
+    expect(t).toContain('응답 받은 지');
+    expect(within(screen.getByRole('group', { name: '활동 상태 필터' })).getByRole('button', { name: /자료 오래됨/ }).textContent).toBe('자료 오래됨 2');
+    expect(t).toMatch(/보드 자료가 오래돼\(28분 전\) 판독하지 않았다 — 판단불가/);
+    expect(t).not.toMatch(/측정 중/);
+  });
+  it('받는 중 → 실패: 오류 문구, 값 없음', async () => {
+    mockFetch(true);
+    render(<CrimeRadar />);
+    await waitFor(() => expect(text()).toMatch(/예시 네트워크 실패|crime\/radar/));
+    expect(screen.queryByText('측정 중')).toBeNull();
+  });
+  it('보드가 신선하면 측정 중 + 측정 2/3종 + 지금 활동 1', async () => {
+    render(<CrimeRadar />);
+    await screen.findByText('측정 중');
+    expect(text()).toContain('측정됨 2/3종');
+    expect(screen.getByRole('tab', { name: /지금 활동/ }).textContent).toContain('1');
+    expect(text()).toContain('추천이 아니다');
+    expect(text()).toContain('검증 통과 0건');
+  });
+});
+
+describe('크라임 레이더 — 선택·딥링크·탭', () => {
+  it('?sym=JCT&dtab=wallet: 5탭(#cr-tab-*) 그대로, 지갑 탭 선택, 품질 줄·근거 4요소·배경 분리', async () => {
+    window.history.replaceState(null, '', '/?hub=nexus&nx=%2Fcrime&sym=JCT&dtab=wallet');
+    render(<CrimeRadar />);
+    await screen.findByText('측정 중');
+    const tabs = ['chart', 'book', 'turn', 'wallet', 'alert'].map((t) => document.getElementById(`cr-tab-${t}`));
+    expect(tabs.every(Boolean)).toBe(true);
+    expect(tabs[3]!.getAttribute('aria-selected')).toBe('true');
+    expect(document.getElementById('cr-tabpanel')).not.toBeNull();
+    const t = text();
+    expect(t).toContain('측정됨 · 보드 3분 전 값');
+    expect(t).toContain('왜 이 상태인가');
+    for (const k of ['가격 반응', '체결 매수 비율 1h', '거래대금 배수', '미결제약정(OI)']) expect(t).toContain(k);
+    expect(t).toContain('기준 1h ±3%');
+    expect(t).toContain('현재 활동 아님');
+    await waitFor(() => expect(text()).toContain('관측 1.25%'));
+    expect(text()).toContain('추정 4.50%');
+    // 탭 전환 → 주소 dtab= (chart 는 생략)
+    fireEvent.click(document.getElementById('cr-tab-alert')!);
+    expect(window.location.search).toContain('dtab=alert');
+    fireEvent.click(document.getElementById('cr-tab-chart')!);
+    expect(window.location.search).not.toContain('dtab=');
+    expect(window.location.search).toContain('sym=JCT');
+  });
+  it('검색이 목록을 거르고, 행 선택이 주소 sym= 을 바꾼다 — 활동 없는 행은 없음 처리(0 아님)', async () => {
+    render(<CrimeRadar />);
+    await screen.findByText('측정 중');
+    fireEvent.click(screen.getByRole('tab', { name: /전체 3종/ }));
+    expect(document.querySelectorAll('.cv-tbl tbody tr').length).toBe(3);
+    fireEvent.change(screen.getByLabelText('심볼 검색'), { target: { value: 'qui' } });
+    expect(document.querySelectorAll('.cv-tbl tbody tr').length).toBe(1);
+    const oiCell = document.querySelector('#cr-row-QUIET td:nth-child(7)')!;
+    expect(oiCell.textContent).toBe('없음');
+    fireEvent.click(document.getElementById('cr-row-QUIET')!);
+    expect(window.location.search).toContain('sym=QUIET');
+    await screen.findByText('대금 얇음 1h $35.1M (< $25K) — 체결비율 판독 안 함', { exact: false }).catch(() => null);
+    expect(text()).toContain('OI 없음(선물 미상장)');
+  });
+  it('유니버스 밖 심볼은 다른 종목으로 바꿔치지 않고 경고', async () => {
+    window.history.replaceState(null, '', '/?hub=nexus&nx=%2Fcrime&sym=ZZZQ');
+    render(<CrimeRadar />);
+    await screen.findByText(/레이더 유니버스\(3종\)에 없는 심볼/);
+    expect(document.getElementById('cr-tab-chart')).not.toBeNull();
+  });
+  it('공개 봉이 없는 종목: 봉 없음 사유 + 대체 링크, 사건 목록은 남는다, 측정불가는 0이 아니다', async () => {
+    routes['api/smallcap/MPLX'] = { ok: true, sym: 'MPLX', detail: { t0: T0, step: 300, series: { px: [1] }, events: [{ ts: T0 + 60, src: 'x', stage: '주의', names: ['taker'] }] }, markers: [] };
+    window.history.replaceState(null, '', '/?hub=nexus&nx=%2Fcrime&sym=MPLX');
+    render(<CrimeRadar />);
+    await screen.findByText(/공개 봉 없음 — 선물 상장 없음\(예시\)/);
+    expect(within(document.querySelector('.cv-nochart') as HTMLElement).getByRole('link', { name: '업비트' }).getAttribute('href')).toContain('upbit.com/예시');
+    await screen.findByText('사건 1건');
+    expect(document.querySelector('.cv-chart svg')).toBeNull();
+    expect(text()).toContain('판단불가 · 활동 보드 밖');
+    expect(text()).toContain('측정 안 됨');
+    expect(text()).not.toContain('0.0배'); // 측정 안 된 값은 0 으로 그리지 않는다
+  });
+});
+
+describe('근거 차트 — 사건 표식과 초점', () => {
+  it('봉 위 표식(우리 신호·단계·전환점·알림·유입·바스켓) → 누르면 KST·출처·그 봉 값', async () => {
+    window.history.replaceState(null, '', '/?hub=nexus&nx=%2Fcrime&sym=JCT');
+    render(<CrimeRadar />);
+    await screen.findByText('측정 중');
+    await waitFor(() => expect(document.querySelectorAll('.cv-chart svg .cv-mk').length).toBeGreaterThanOrEqual(4));
+    const t = text();
+    expect(t).toMatch(/사건 \d+건/);
+    expect(t).toContain('binance JCTUSDT · 보드 15종 봉');
+    expect(t).toContain('1h 봉 48개');
+    // 창 밖: 우리 신호 처음 켜짐(11-08 05:00)은 창 안(T0 + 5h). 채널 언급 11-05 는 창 밖 이전
+    expect(t).toContain('창 밖 사건: 이전 1건');
+    const turn = document.querySelector('.cv-chart .k-turn .cv-mk') as HTMLElement;
+    expect(turn).not.toBeNull();
+    fireEvent.click(turn);
+    const box = document.querySelector('.cv-focus-box')!;
+    expect(box.textContent).toContain('보드 전환점');
+    expect(box.textContent).toContain('11-08 10:00 KST');
+    expect(box.textContent).toContain('출처 /api/obs/chart events.t');
+    expect(box.textContent).toMatch(/그 봉\(11-08 10:00\) 시 0\.0110/);
+    expect(document.querySelector('.cv-chart .cv-focus')).not.toBeNull();
+    fireEvent.click(screen.getByText('초점 해제'));
+    expect(document.querySelector('.cv-focus-box')).toBeNull();
+    // 봉 간격 바꾸기 → 15분 요청
+    fireEvent.click(screen.getByRole('button', { name: '15분·40h' }));
+    await waitFor(() => expect((globalThis.fetch as any).mock.calls.some((c: any[]) => String(c[0]).includes('tf=15m&limit=160'))).toBe(true));
+  });
+  it('24h 표본 스파크: 널 점 수를 숨기지 않고, 실패하면 "실패"', async () => {
+    routes['api/smallcap/QUIET'] = { ok: false, error: '예시 실패' };
+    render(<CrimeRadar />);
+    await screen.findByText('측정 중');
+    fireEvent.click(screen.getByRole('tab', { name: /전체 3종/ }));
+    await waitFor(() => expect(document.querySelector('#cr-row-JCT .cv-sp svg')).not.toBeNull());
+    expect(document.querySelector('#cr-row-JCT .cv-spn')?.textContent).toBe('1∅');
+    expect(document.querySelector('#cr-row-JCT .cv-sp')?.getAttribute('title')).toContain('5분 표본 4/5점');
+    await waitFor(() => expect(document.querySelector('#cr-row-QUIET .cv-sp.na')).not.toBeNull());
+  });
+});

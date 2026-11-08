@@ -67,6 +67,12 @@ const OVERRIDES: Record<string, string> = {
   'components/v2/TopNav.tsx': path.join(SHIMS, 'TopNav.tsx'),
   'components/obs/ObsNav.tsx': path.join(SHIMS, 'ObsNav.tsx'),
   'components/obs/BuildWatch.tsx': path.join(SHIMS, 'BuildWatch.tsx'),
+  // 크라임 레이더 화면은 허브가 시각 근거판으로 대신 그린다(원본 radar.tsx 의 ChartPane/LiqPane/DetailPane 은 아래 EXPOSE 로 꺼내 재사용).
+  'app/crime/radar.tsx': path.join(HERE, 'src/ui/nexus/crime/CrimeRadar.tsx'),
+};
+/** 대체 화면이 원본에서 빌려 쓰는, 원본이 export 하지 않은 부품 — 변환 단계에서 named export 를 덧붙인다. */
+const EXPOSE: Record<string, string[]> = {
+  'app/crime/radar.tsx': ['ChartPane', 'LiqPane', 'DetailPane'],
 };
 const ENV: Record<string, string | undefined> = {
   NEXT_PUBLIC_NEXUS_PROFILE: 'internal',
@@ -120,6 +126,13 @@ export function nexusNativePlugin(): Plugin {
           .replace(/<\/style>/g, '</__NxStyle>');
         if (/<style[\s>]/.test(out)) throw new Error(`nexus-native: ${path.relative(dash, file)} 에 바꾸지 못한 <style> 가 있다`);
         out = `import { __NxStyle } from ${JSON.stringify(styleShim)};\n` + out;
+      }
+      const expose = EXPOSE[path.relative(dash, file)];
+      if (expose) {
+        for (const n of expose) {
+          if (!new RegExp(`^function ${n}\\(`, 'm').test(out)) throw new Error(`nexus-native: ${path.relative(dash, file)} 에 ${n} 함수가 없다 — 허브 대체 화면이 빌려 쓰는 부품`);
+        }
+        out += `\nexport { ${expose.join(', ')} };\n`;
       }
       if (file === path.join(dash, 'lib/api.ts')) {
         // ws://<허브 호스트>:8080 은 허브 원점에서 닿지 않는다 — 연결 자체를 하지 않는다(화면은 폴링으로 산다).

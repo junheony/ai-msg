@@ -11,6 +11,8 @@ export default defineConfig({
   // NEXUS 대시보드 파일은 제 tsconfig 가 `jsx: preserve`(Next 용)라 — 허브처럼 자동 런타임으로 변환한다(빌드는 plugin-react 가 맡는다).
   oxc: { jsx: { runtime: 'automatic' } },
   resolve: {
+    // 대시보드 소스가 release/deps 의 react 를 따로 끌어오면 훅이 깨진다 — 빌드(vite.config.ts)와 같은 단일 React.
+    dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react-dom/client', 'lightweight-charts'],
     alias: [
       // Production code-splits these views. Tests keep the synchronous components.
       // Match the whole specifier. Vite replaces only the matched span, so a

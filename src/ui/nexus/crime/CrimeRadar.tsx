@@ -1,0 +1,525 @@
+/**
+ * 크라임 레이더 — 허브 네이티브 시각 근거판 (nexus-native.vite.ts OVERRIDES: app/crime/radar.tsx → 이 파일).
+ *  원본(대시보드 b8b1207 app/crime/radar.tsx)의 자료·규칙·탭은 그대로 쓰고, "왜 떴는지"를 글 카드 벽 대신
+ *  실제 봉 차트 + 사건 시각 표식 + 요소별 원값/임계값 + 별도 품질 표시로 보여준다. 숫자 점수는 만들지 않는다(근거: REPORT).
+ *  보존: 딥링크 ?sym=&dtab= · 5탭(#cr-tab-*) · 주체/언급 알림 구분(원본 DetailPane) · 활동≠보유 · 유니버스 수 · 검색·칩·배경 필터 · 옛 화면 링크.
+ */
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Age, Failed, Head, Shell, Waiting, useFeedAt as _useFeedAt } from '@nexus-dash/components/obs/kit';
+
+/* @nexus-dash/* 는 any 로 들어온다(dash.d.ts) — 여기서만 쓰는 좁은 타입을 입힌다. */
+type Feed<T> = { data: T | null; err: string | null; age: number | null; okAt: number | null; tries: number; recvAge: number | null };
+const useFeedAt = _useFeedAt as <T>(url: string, ms: number) => Feed<T>;
+import { DTABS, DTAB_LABEL, normSym, pickDtab } from '@nexus-dash/lib/crime/handoff';
+import { ACT_LABEL, ACT_PARAMS, ageLabel, fmtFundPct, fmtShare, fmtX } from '@nexus-dash/lib/crime/activity';
+import { ChartPane, DetailPane, LiqPane } from '@nexus-dash/app/crime/radar';
+import { BookTab, TurnTab } from '@nexus-dash/app/crime/symtabs';
+import { EvidenceChart, type Focus, type OiPt } from './EvidenceChart';
+import { Spark } from './Spark';
+import { MARK_LABEL, bucketIndex, collectMarks, isNum, kst, toSec, type Candle, type Mark } from './align';
+import './crime-vis.css';
+
+/* ───────── 타입(원본 radar.tsx 의 부분집합) ───────── */
+export type DTab = 'chart' | 'book' | 'turn' | 'wallet' | 'alert';
+type ActCode = 'surge_up' | 'surge_dn' | 'buy_flow' | 'sell_flow' | 'conflict' | 'rising' | 'thin_move' | 'quiet' | 'idle' | 'stale' | 'nodata';
+type Ev = { state: 'hit' | 'none' | 'na'; text: string };
+export type Row = {
+  sym: string; badge: string; badge_reason: string; badge_kind: string; px: number | null; ret_1h: number | null; ret_24h: number | null;
+  ret_15m: number | null; ret_4h: number | null; taker_1h: number | null; vol_x: number | null; qv_1h: number | null; oi_1h: number | null; oi_4h: number | null;
+  ls: number | null; bid_depth: number | null; ask_depth: number | null; spread_bp: number | null; perp: string | null; listed: string[]; src_venue: string | null;
+  act_code: ActCode; act_label: string; act_rank: number; act_actionable: boolean; act_measured: boolean; act_reasons: string[];
+  act_ev: { price: Ev; flow: Ev; volume: Ev; oi: Ev }; act_strength: number; act_thin: boolean;
+  oi_usd: number | null; funding: number | null; operator_pct: number | null; operator_grade: string; cex_inflow_24h_pct: number | null;
+  state_labels: string[]; chain: string | null; tier: string | null; in_crime: boolean; in_small: boolean; row_kst?: string | null;
+};
+type LabEntry = { id: string; symbol: string; base: string; venue_ko: string; side_ko: string; entry_lo: number | null; entry_hi: number | null; stop: number | null; tp1: number | null; tp2: number | null; invalid: string; valid_until_kst: string | null; rationale: string; badge: string; ts_kst?: string | null; source?: string; mode?: string };
+type Cand = { sym: string; first_on_ts?: number | null; first_on_kst: string | null; kinds?: string[]; kind_labels?: string[]; act_label?: string; px_at_on?: number | null; px_now?: number | null; chg_since_pct: number | null; ret_1h?: number | null; ret_24h?: number | null; vol_x?: number | null; oi_1h?: number | null; reasons?: string[]; channel_mentioned: boolean; channel_kst?: string | null; channel_url?: string | null; drawup_30d_pct?: number | null; vol_max_30d_x?: number | null; lab?: LabEntry[] };
+type Standby = { sym: string; px_now: number | null; ret_4h?: number | null; ret_24h?: number | null; reason?: string; channel_kst?: string | null; channel_n?: number; channel_url?: string | null; drawup_30d_pct?: number | null; vol_max_30d_x?: number | null; lab?: LabEntry[] };
+type Driving = { sym: string; px_now: number | null; ret_1h?: number | null; ret_4h?: number | null; ret_24h?: number | null; target1?: number | null; target2?: number | null; invalid_below?: number | null; why?: string[]; reason?: string; channel_kst?: string | null; channel_n?: number; channel_url?: string | null; lab?: LabEntry[] };
+export type Radar = {
+  ok: boolean; n: number; n_crime: number; n_small: number; counts: Record<string, number>; act_counts: Record<string, number>; rows: Row[]; detail: any;
+  coverage: { universe: number; with_activity_row: number; without_activity_row: number; measured: number; feature_present: Record<string, number> };
+  freshness: { board_age_s: number | null; stale_after_s: number; windows: string; params: Record<string, number>; note: string };
+  sources_mtime: Record<string, number | string | null>;
+  signal_first?: { ts: number | null; ts_kst: string | null; n: number; note: string | null; board_age_s: number | null; candidates: Cand[]; standby?: Standby[]; driving?: Driving[] };
+  lab_entries?: { ok: boolean; n_visible: number; n_hidden_expired: number; n_hidden_nonpaper: number; n_total: number; mtime: number | null; attached_n: number; orphan: LabEntry[]; note?: string | null };
+  note?: string;
+};
+type ChartResp = { ok: boolean; sym: string; venue?: string; symbol?: string; via?: string; tf: string; tf_sec?: number; candles: Candle[]; oi?: OiPt[]; events?: any[]; snapshot_ts?: number | null; snapshot_age_s?: number | null; errors?: string[]; unsupported?: { reason_code: string; reason: string; alt?: { label: string; href: string }[] } | null; error?: string };
+
+/* ───────── 상수·포맷 ───────── */
+const BADGES = ['보유의심', '주의', '후보', '관찰', '마무리', '종료'] as const;
+const BCLS: Record<string, string> = { 보유의심: 'b-run', 주의: 'b-warn', 후보: 'b-cand', 관찰: 'b-obs', 마무리: 'b-fin', 종료: 'b-end' };
+const ACT_CHIPS: ActCode[] = ['surge_up', 'surge_dn', 'conflict', 'buy_flow', 'sell_flow', 'rising', 'thin_move', 'quiet', 'idle', 'nodata', 'stale'];
+const ACLS: Record<ActCode, string> = { surge_up: 'a-up', surge_dn: 'a-dn', buy_flow: 'a-up', sell_flow: 'a-dn', conflict: 'a-mix', rising: 'a-rise', thin_move: 'a-thin', quiet: 'a-quiet', idle: 'a-quiet', stale: 'a-miss', nodata: 'a-miss' };
+const TFS: { tf: string; sec: number; limit: number; label: string }[] = [{ tf: '15m', sec: 900, limit: 160, label: '15분·40h' }, { tf: '1h', sec: 3600, limit: 168, label: '1시간·7일' }, { tf: '4h', sec: 14400, limit: 180, label: '4시간·30일' }];
+const PAGE = 60;
+const fmtUsd = (v: number | null | undefined) => !isNum(v) ? '—' : v >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `$${(v / 1e3).toFixed(0)}K` : `$${v.toFixed(0)}`;
+const fmtPct = (v: number | null | undefined, d = 1) => !isNum(v) ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(d)}%`;
+const fmtPx = (v: number | null | undefined) => !isNum(v) ? '—' : v >= 100 ? v.toFixed(1) : v >= 1 ? v.toFixed(3) : v >= 0.01 ? v.toFixed(4) : v.toPrecision(3);
+const tone = (v: number | null | undefined) => (!isNum(v) || v === 0 ? '' : v > 0 ? 'up' : 'dn');
+const mtimeKst = (v: unknown) => { const s = toSec(v); return s == null ? '시각 모름' : `${kst(s, true)} KST`; };
+const ago = (v: unknown, now: number) => { const s = toSec(v); return s == null ? '' : ageLabel(now - s); };
+
+function ActChip({ code, title }: { code: ActCode; title?: string }) {
+  return <span className={`cr-act ${ACLS[code] || 'a-miss'}`} title={title}>{ACT_LABEL[code] || code}</span>;
+}
+function Badge({ b, sm }: { b: string; sm?: boolean }) { return <span className={`cr-badge ${sm ? 'sm' : ''} ${BCLS[b] || ''}`}>{b}</span>; }
+
+/* ───────── 화면 ───────── */
+export default function CrimeRadar() {
+  const { data: d, err, age, tries } = useFeedAt<Radar>('/api/crime/radar', 30000);
+  const [view, setView] = useState<'now' | 'all'>('now');
+  const [chip, setChip] = useState<string>('전체');
+  const [bgChip, setBgChip] = useState<string>('전체');
+  const [q, setQ] = useState('');
+  const [hideEst, setHideEst] = useState(false);
+  const [sel, setSel] = useState<string | null>(null);
+  const [dtab, setDtab] = useState<DTab>('chart');
+  const [limit, setLimit] = useState(PAGE);
+  const deep = useRef(false);
+
+  /* ?sym=&dtab= 딥링크 — 마운트 시 한 번(원본과 같은 규약). */
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const s = normSym(sp.get('sym'));
+    if (s) { setSel(s); deep.current = true; setView('all'); }
+    setDtab(pickDtab(sp.get('dtab')));
+  }, []);
+  const syncUrl = (sym: string | null, tab: DTab) => {
+    try {
+      const u = new URL(window.location.href);
+      if (sym) u.searchParams.set('sym', sym); else u.searchParams.delete('sym');
+      if (sym && tab !== 'chart') u.searchParams.set('dtab', tab); else u.searchParams.delete('dtab');
+      window.history.replaceState(null, '', u.toString());
+    } catch { /* 주소를 못 바꿔도 화면은 바뀐다 */ }
+  };
+  /** 선택 판이 보이게 — 목록은 안쪽 스크롤러가 없으니(한 스크롤) 판이 화면 밖이면 판 머리로 옮긴다(붙박이 머리 높이는 CSS scroll-margin). */
+  const showPanel = () => requestAnimationFrame(() => {
+    const el = document.querySelector<HTMLElement>('.cv-sel');
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if ((r.top < 0 || r.top > window.innerHeight * 0.5) && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start' });
+  });
+  const pickSym = (sym: string) => { setSel(sym); syncUrl(sym, dtab); showPanel(); };
+  const pickTab = (t: DTab) => { setDtab(t); syncUrl(sel, t); };
+
+  const byAct = (a: Row, b: Row) => a.act_rank - b.act_rank || b.act_strength - a.act_strength || a.sym.localeCompare(b.sym);
+  const rows = useMemo(() => {
+    const ql = q.trim().toUpperCase();
+    return (d?.rows || []).filter((r) => chip === '전체' || r.act_code === chip).filter((r) => bgChip === '전체' || r.badge === bgChip).filter((r) => !ql || r.sym.includes(ql)).filter((r) => !hideEst || r.operator_grade !== '추정').sort(byAct);
+  }, [d, chip, bgChip, q, hideEst]);
+  const live = useMemo(() => {
+    const ql = q.trim().toUpperCase();
+    return (d?.rows || []).filter((r) => r.act_actionable && (!ql || r.sym.includes(ql))).filter((r) => chip === '전체' || r.act_code === chip).sort(byAct);
+  }, [d, chip, q]);
+  useEffect(() => { setLimit(PAGE); }, [chip, bgChip, q, hideEst, view]);
+  /* 딥링크 행이 보이도록: 페이지 늘리고 스크롤 */
+  useEffect(() => {
+    if (!sel || !d || !deep.current) return;
+    const i = rows.findIndex((r) => r.sym === sel);
+    if (i >= limit) { setLimit(Math.ceil((i + 1) / PAGE) * PAGE); return; }
+    deep.current = false;
+    showPanel(); // 딥링크: 행은 목록에 켜져 있고, 보이는 건 근거 판이어야 한다
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel, d, rows, limit]);
+
+  const head = (a: ReactNode) => (
+    <Head name="크라임 레이더" kicker="CRIME RADAR" age={a} question={<b>지금 실제로 움직이는 종목은 어디인가? 그 근거(봉·체결·대금·OI·사건 시각)는 얼마나 최신이고, 어디까지 측정됐나?</b>} />
+  );
+  if (!d) {
+    return <Shell on="/crime">{head(<Age sec={null} />)}{err ? <Failed what="크라임 레이더(/api/crime/radar)" error={err} /> : <Waiting what="crime/radar" tries={tries} err={err} />}</Shell>;
+  }
+  const row = sel ? d.rows.find((r) => r.sym === sel) || null : null;
+  const bAge = d.freshness.board_age_s;
+  const stale = isNum(bAge) && bAge > d.freshness.stale_after_s;
+  const ac = d.act_counts;
+  const unmeasured = (ac.nodata || 0) + (ac.stale || 0);
+  const list = view === 'now' ? live : rows;
+  const shown = list.slice(0, limit);
+
+  return (
+    <Shell on="/crime">
+      {head(<Age sec={age} label="응답" />)}
+      <div className="cr-radar cv">
+        <FreshBanner d={d} stale={stale} respAge={age} />
+        <Records d={d} sel={sel} pickSym={pickSym} />
+        <div className="cr-bar cv-bar">
+          <div className="cr-views" role="tablist" aria-label="보기">
+            <button role="tab" aria-selected={view === 'now'} className={view === 'now' ? 'on' : ''} onClick={() => setView('now')}>지금 활동 <b>{live.length}</b></button>
+            <button role="tab" aria-selected={view === 'all'} className={view === 'all' ? 'on' : ''} onClick={() => setView('all')}>전체 {d.n}종</button>
+          </div>
+          <div className="cr-chips" role="group" aria-label="활동 상태 필터">
+            <button className={`cr-chip ${chip === '전체' ? 'on' : ''}`} onClick={() => setChip('전체')}>전체 <b>{view === 'now' ? d.rows.filter((r) => r.act_actionable).length : d.n}</b></button>
+            {ACT_CHIPS.map((c) => (
+              <button key={c} className={`cr-chip ${ACLS[c]} ${chip === c ? 'on' : ''}`} onClick={() => setChip(c)} title={c === 'nodata' || c === 'stale' ? '측정 못 한 종목 — 정상/조용이 아님' : undefined}>{ACT_LABEL[c]} <b>{ac[c] || 0}</b></button>
+            ))}
+          </div>
+          <input className="cr-search" placeholder="심볼 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="심볼 검색" />
+          <a className="cr-leg" href="/crime?legacy=1">옛 화면</a>
+        </div>
+        <div className="cr-grid cv-layout">
+          <section className="cr-p cv-list" aria-label="종목 목록">
+            {view === 'all' ? (
+              <div className="cr-subbar">
+                <span className="cr-sub">배경 라벨 거르기(활동 아님):</span>
+                {['전체', ...BADGES].map((b) => <button key={b} className={`cr-chip sm ${BCLS[b] || ''} ${bgChip === b ? 'on' : ''}`} onClick={() => setBgChip(b)}>{b} <b>{b === '전체' ? d.n : d.counts[b] || 0}</b></button>)}
+                <label className="cr-tog"><input type="checkbox" checked={hideEst} onChange={(e) => setHideEst(e.target.checked)} /> 추정 숨김</label>
+              </div>
+            ) : null}
+            {!list.length ? (
+              <p className="cr-hint">{view === 'now' ? (stale ? `보드 자료가 오래돼(${isNum(bAge) ? ageLabel(bAge) : '시각 미상'}) 판독하지 않았다 — 판단불가.` : `기준을 넘은 종목이 없다 — 측정된 ${d.coverage.measured}종 모두 기준 미달.`) + ` 측정 못 한 ${unmeasured}종은 '전체' 보기에서 데이터부족/자료 오래됨으로 확인.` : '조건에 맞는 종목 없음'}</p>
+            ) : (
+              <table className="cv-tbl">
+                <thead>
+                  <tr><th>현재 활동</th><th>심볼</th><th className="sp" title="소형캡 보드 5분 표본 가격, 마지막 24h. 널은 끊김">24h 표본</th><th title="가격 · 체결 · 대금 · OI — 넘음/미달/측정불가">근거 4칸</th><th className="r">1h</th><th className="r hm" title="1h 대금 ÷ 48h 시간당 평균">대금×</th><th className="r hm">OI 1h</th><th className="hm">배경(활동 아님)</th></tr>
+                </thead>
+                <tbody>
+                  {shown.map((r) => (
+                    <tr key={r.sym} id={`cr-row-${r.sym}`} className={`${sel === r.sym ? 'sel' : ''} ${r.act_measured ? '' : 'unm'}`} onClick={() => pickSym(r.sym)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') pickSym(r.sym); }}>
+                      <td><ActChip code={r.act_code} title={r.act_reasons.join(' · ')} /></td>
+                      <td className="sym">{r.sym}</td>
+                      <td className="sp"><Spark sym={r.sym} /></td>
+                      <td><EvCells r={r} /></td>
+                      <td className={`r ${tone(r.ret_1h)}`}>{fmtPct(r.ret_1h)}</td>
+                      <td className="r hm">{fmtX(r.vol_x)}</td>
+                      <td className={`r hm ${tone(r.oi_1h)}`}>{r.act_ev.oi.state === 'na' ? <span className="cr-na" title={r.act_ev.oi.text}>없음</span> : fmtPct(r.oi_1h)}</td>
+                      <td className="hm"><Badge b={r.badge} sm /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <div className="cr-foot cv-foot">
+              <span>{Math.min(limit, list.length)}/{list.length}종 표시 · 정렬: 활동 상태 → 임계값 대비 세기(규칙 세기일 뿐, 확률 아님) · 측정 못 한 행은 흐리게</span>
+              {list.length > limit ? <button type="button" className="cv-more" onClick={() => setLimit(limit + PAGE)}>더 보기 (+{Math.min(PAGE, list.length - limit)})</button> : null}
+            </div>
+          </section>
+          <section className="cr-symp cv-sel" aria-label="선택 종목">
+            {sel ? <SymPanel key={sel} sym={sel} row={row} d={d} dtab={dtab} setDtab={pickTab} boardAge={bAge} stale={stale} />
+              : <p className="cr-hint cr-p">목록이나 위 기록에서 종목을 고르면 실제 봉 차트 위에 사건 시각(우리 신호·단계·전환점·알림·유입)이 찍히고, 요소별 근거와 차트·청산 / 호가·체결 / 전환점·이벤트 / 지갑·MM / 알림·규칙 탭이 열립니다. 주소(?sym=)로도 열립니다.</p>}
+          </section>
+        </div>
+        <ReverseBook sel={sel} pickSym={pickSym} />
+      </div>
+    </Shell>
+  );
+}
+
+/* ───────── 신선도·판단불가 띠 ───────── */
+function FreshBanner({ d, stale, respAge }: { d: Radar; stale: boolean; respAge: number | null }) {
+  const now = Date.now() / 1000;
+  const bAge = d.freshness.board_age_s;
+  const m = d.sources_mtime || {};
+  const srcs: [string, unknown][] = [['소형캡 보드(활동 측정)', m.smallcap_kst ?? m.smallcap], ['크라임 보드(배경 라벨)', m.crime_board_kst ?? m.crime_board], ['우리 신호', d.signal_first?.ts_kst ?? m.signal_first], ['바스켓', m.basket_full], ['연구소 모의', m.lab_entry_zones]];
+  return (
+    <section className={`cr-fresh cv-fresh ${stale ? 'bad' : ''}`} aria-label="자료 신선도와 측정 범위">
+      <div className="cv-fresh-h">
+        {stale ? <b className="cv-verdict bad">판단불가</b> : d.coverage.measured === 0 ? <b className="cv-verdict bad">판단불가</b> : <b className="cv-verdict ok">측정 중</b>}
+        <span>활동 자료 = 소형캡 보드 <b>{isNum(bAge) ? ageLabel(bAge) : '시각 미상'}</b> 값{m.smallcap_kst ? ` (${m.smallcap_kst} KST)` : ''} · 기준 {Math.round(d.freshness.stale_after_s / 60)}분{stale ? ' — 수집이 늦어 현재 활동으로 판독하지 않는다. "조용함"이 아니다.' : ''}</span>
+      </div>
+      <div className="cv-fresh-row"><b>측정됨</b> {d.coverage.measured}/{d.coverage.universe}종 · 자료 오래됨 {d.act_counts.stale || 0} · 데이터부족 {d.act_counts.nodata || 0} · 활동 보드 밖 {d.coverage.without_activity_row}종(배경 라벨만) · 체결비율 있음 {d.coverage.feature_present.taker_1h}종 · OI 있음 {d.coverage.feature_present.oi_1h}종</div>
+      <div className="cv-fresh-row cv-srcs"><b>출처 시각(KST)</b> {srcs.map(([k, v]) => <span key={k}>{k} <i>{mtimeKst(v)}{ago(v, now) ? ` · ${ago(v, now)}` : ''}</i></span>)} <span>응답 받은 지 <i>{isNum(respAge) ? ageLabel(respAge) : '—'}</i> (자료 시각과 다름)</span></div>
+      <div className="cr-sub">측정 창 {d.freshness.windows}. 기준은 휴리스틱(분포 관측 기반, 라벨 데이터로 정밀도 미검증) — 점수가 아니라 요소별 "넘음/미달/측정불가"로만 표시한다. 체결 우세는 테이커 체결 비율일 뿐 "누가" 샀는지가 아니다.</div>
+    </section>
+  );
+}
+
+/* ───────── 근거 4칸 ───────── */
+const EV_KEYS = [['price', '가격'], ['flow', '체결'], ['volume', '대금'], ['oi', 'OI']] as const;
+function EvCells({ r }: { r: Row }) {
+  return (
+    <span className="cv-ev4" aria-label="근거 4칸">
+      {EV_KEYS.map(([k, l]) => { const e = r.act_ev[k]; return <i key={k} className={`s-${e.state}`} title={`${l}: ${e.text}`}>{l}</i>; })}
+    </span>
+  );
+}
+
+/* ───────── 우리 쪽 기록 — 추천 아님 ───────── */
+function Records({ d, sel, pickSym }: { d: Radar; sel: string | null; pickSym: (s: string) => void }) {
+  const sf = d.signal_first; const lab = d.lab_entries;
+  const [open, setOpen] = useState<'cand' | 'standby' | 'driving' | 'lab'>('cand');
+  const groups: { id: 'cand' | 'standby' | 'driving' | 'lab'; label: string; n: number }[] = [
+    { id: 'cand', label: '우리 신호 먼저', n: sf?.candidates?.length || 0 }, { id: 'standby', label: '크라임 대기', n: sf?.standby?.length || 0 }, { id: 'driving', label: '운전 중', n: sf?.driving?.length || 0 }, { id: 'lab', label: '연구소 모의 자리', n: lab?.orphan?.length || 0 },
+  ];
+  const cls = (s: string) => `cv-rec ${sel === s ? 'sel' : ''}`;
+  const labN = (l?: LabEntry[]) => (l?.length ? <span className="cv-tag lab">모의 {l.length}장</span> : null);
+  return (
+    <section className="cv-recs" aria-label="우리 쪽 기록 (추천 아님)">
+      <div className="cr-sf-h cv-recs-h">
+        <b>우리 쪽 기록</b>
+        <span className="cr-sub">우리 신호 {sf?.ts_kst ? `갱신 ${sf.ts_kst} KST` : '자료 없음'} · 실행가능 기회 검증 통과 0건 · 모의 자리는 가상·미검증 — 근거 참조용이지 추천이 아니다. 누르면 아래에서 차트·사건으로 확인.</span>
+      </div>
+      <div className="cv-recs-tabs" role="tablist" aria-label="기록 종류">
+        {groups.map((g) => <button key={g.id} role="tab" aria-selected={open === g.id} className={open === g.id ? 'on' : ''} onClick={() => setOpen(g.id)}>{g.label} <b>{g.n}</b></button>)}
+      </div>
+      <div className="cv-recs-body" role="tabpanel">
+        {open === 'cand' ? (!sf?.candidates?.length ? <p className="cr-hint">지금은 해당하는 종목이 없다.</p> : (
+          <ul className="cv-reclist">
+            <li className="cv-rec head"><span>심볼</span><span>처음 켜진 시각(KST)</span><span>켜진 신호 · 값</span><span>그 뒤 가격</span><span>채널 언급</span></li>
+            {sf.candidates.map((c) => (
+              <li key={c.sym} className={cls(c.sym)} tabIndex={0} onClick={() => pickSym(c.sym)} onKeyDown={(e) => { if (e.key === 'Enter') pickSym(c.sym); }}>
+                <span><b className="sym">{c.sym}</b>{c.act_label ? <span className="cr-act a-rise">{c.act_label}</span> : null}{labN(c.lab)}</span>
+                <span>{c.first_on_kst || '모름'}</span>
+                <span>{(c.kind_labels || []).join(' · ') || '—'}{c.reasons?.length ? <small className="cv-dim"> · {c.reasons.join(' · ')}</small> : null}</span>
+                <span className={tone(c.chg_since_pct)}>{fmtPct(c.chg_since_pct)}{isNum(c.px_at_on) ? <small className="cv-dim"> ({fmtPx(c.px_at_on)}→{fmtPx(c.px_now)})</small> : null}</span>
+                <span>{c.channel_mentioned ? (c.channel_url ? <a href={c.channel_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{c.channel_kst || '있음'}</a> : c.channel_kst || '있음') : '없음'}</span>
+              </li>
+            ))}
+          </ul>
+        )) : open === 'standby' ? (!sf?.standby?.length ? <p className="cr-hint">지금은 해당하는 종목이 없다.</p> : (
+          <ul className="cv-reclist">
+            <li className="cv-rec head"><span>심볼</span><span>채널 최근 언급(KST)</span><span>왜 대기</span><span>4h / 24h</span><span>30일 최대</span></li>
+            {sf.standby.map((c) => (
+              <li key={c.sym} className={cls(c.sym)} tabIndex={0} onClick={() => pickSym(c.sym)} onKeyDown={(e) => { if (e.key === 'Enter') pickSym(c.sym); }}>
+                <span><b className="sym">{c.sym}</b>{labN(c.lab)}</span>
+                <span>{c.channel_url ? <a href={c.channel_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{c.channel_kst || '모름'}</a> : c.channel_kst || '모름'}{c.channel_n ? <small className="cv-dim"> · {c.channel_n}번</small> : null}</span>
+                <span>채널에 올랐고 30일 안 큰 운전 흔적 없음</span>
+                <span><span className={tone(c.ret_4h)}>{fmtPct(c.ret_4h)}</span> / <span className={tone(c.ret_24h)}>{fmtPct(c.ret_24h)}</span></span>
+                <span>{isNum(c.drawup_30d_pct) ? `상승 ${fmtPct(c.drawup_30d_pct)}` : <span className="cr-na">측정 없음</span>}{isNum(c.vol_max_30d_x) ? ` · 대금 ${fmtX(c.vol_max_30d_x)}` : ''}</span>
+              </li>
+            ))}
+          </ul>
+        )) : open === 'driving' ? (!sf?.driving?.length ? <p className="cr-hint">지금은 운전 중으로 보이는 종목이 없다.</p> : (
+          <ul className="cv-reclist">
+            <li className="cv-rec head"><span>심볼</span><span>근거(측정값)</span><span>1h / 4h / 24h</span><span>2주 고저 추정 (검증 아님)</span><span>채널 언급</span></li>
+            {sf.driving.map((c) => (
+              <li key={c.sym} className={cls(c.sym)} tabIndex={0} onClick={() => pickSym(c.sym)} onKeyDown={(e) => { if (e.key === 'Enter') pickSym(c.sym); }}>
+                <span><b className="sym">{c.sym}</b><span className="cr-act a-up">운전 중</span>{labN(c.lab)}</span>
+                <span>{(c.why || []).join(' · ') || c.reason || '—'}</span>
+                <span><span className={tone(c.ret_1h)}>{fmtPct(c.ret_1h)}</span> / <span className={tone(c.ret_4h)}>{fmtPct(c.ret_4h)}</span> / <span className={tone(c.ret_24h)}>{fmtPct(c.ret_24h)}</span></span>
+                <span>고점 {fmtPx(c.target1)} · {fmtPx(c.target2)} · 저점 {fmtPx(c.invalid_below)} <small className="cv-dim">(최근 2주 고저, 목표/손절 아님)</small></span>
+                <span>{c.channel_url ? <a href={c.channel_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{c.channel_kst || '있음'}</a> : c.channel_kst || '없음'}</span>
+              </li>
+            ))}
+          </ul>
+        )) : (!lab?.orphan?.length ? <p className="cr-hint">겹치지 않는 모의 자리가 없다.{lab ? ` (보이는 ${lab.n_visible} · 기한지남 ${lab.n_hidden_expired} · 실거래아님 ${lab.n_hidden_nonpaper})` : ''}</p> : (
+          <ul className="cv-reclist">
+            <li className="cv-rec head"><span>심볼</span><span>기록 시각(KST)</span><span>모의 자리(가상)</span><span>유효 기한(KST)</span><span>상태</span></li>
+            {lab.orphan.map((e) => (
+              <li key={e.id} className={cls(e.base)} tabIndex={0} onClick={() => pickSym(e.base)} onKeyDown={(ev) => { if (ev.key === 'Enter') pickSym(e.base); }}>
+                <span><b className="sym">{e.base}</b><small className="cv-dim"> {e.venue_ko}</small></span>
+                <span>{e.ts_kst ? kst(toSec(e.ts_kst), true) : '모름'}</span>
+                <span>{e.side_ko} {fmtPx(e.entry_lo)}~{fmtPx(e.entry_hi)} · 손절 {fmtPx(e.stop)} · 목표 {fmtPx(e.tp1)}/{fmtPx(e.tp2)}</span>
+                <span>{e.valid_until_kst ? kst(toSec(e.valid_until_kst), true) : '—'}</span>
+                <span><span className="cv-tag lab">가상 · 미검증</span> <small className="cv-dim">{e.source || ''}</small></span>
+              </li>
+            ))}
+          </ul>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/* ───────── 선택 종목 ───────── */
+function SymPanel({ sym, row, d, dtab, setDtab, boardAge, stale }: { sym: string; row: Row | null; d: Radar; dtab: DTab; setDtab: (t: DTab) => void; boardAge: number | null; stale: boolean }) {
+  const f = useFeedAt<Radar>(`/api/crime/radar?sym=${sym}`, 60000);
+  const dt = f.data?.detail;
+  const sc = useFeedAt<any>(`/api/smallcap/${encodeURIComponent(sym)}`, 120000);
+  const bk = useFeedAt<any>('/api/basket', 120000);
+  const [tfi, setTfi] = useState(1);
+  const tf = TFS[tfi]!;
+  const ch = useFeedAt<ChartResp>(`/api/obs/chart?sym=${encodeURIComponent(sym)}&tf=${tf.tf}&limit=${tf.limit}`, 60000);
+  const [focus, setFocus] = useState<Focus>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const onKey = (e: KeyboardEvent) => {
+    const tabs = DTABS as readonly DTab[];
+    const i = tabs.indexOf(dtab);
+    const n = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : null;
+    if (n == null) return;
+    e.preventDefault();
+    const t = tabs[(n + tabs.length) % tabs.length]!;
+    setDtab(t);
+    requestAnimationFrame(() => tabsRef.current?.querySelector<HTMLElement>(`[data-t="${t}"]`)?.focus());
+  };
+
+  const cand = d.signal_first?.candidates?.find((c) => c.sym === sym) || null;
+  const labs = [...(d.lab_entries?.orphan || []).filter((e) => e.base === sym), ...(cand?.lab || []), ...((d.signal_first?.standby || []).find((c) => c.sym === sym)?.lab || []), ...((d.signal_first?.driving || []).find((c) => c.sym === sym)?.lab || [])];
+  const chart = ch.data;
+  const candles: Candle[] = chart?.ok && Array.isArray(chart.candles) ? chart.candles : [];
+  const tfSec = isNum(chart?.tf_sec) ? chart!.tf_sec! : tf.sec;
+  const episodes = useMemo(() => (bk.data?.coins || []).find((c: any) => (c.sym || c.symbol) === sym)?.episodes || [], [bk.data, sym]);
+  const { marks, dropped } = useMemo(() => collectMarks({
+    signal: cand, smallEvents: sc.data?.detail?.events, smallMarkers: sc.data?.markers, chartEvents: chart?.events, episodes,
+    alerts: (dt?.alerts || []).filter((a: any) => a && a.sent !== undefined), flows: dt?.flows_24h?.status === 'ok' ? dt.flows_24h.top_to_cex : null, lab: labs,
+  }), [cand, sc.data, chart?.events, episodes, dt, labs.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const venueLabel = chart?.ok && chart.candles?.length ? `${chart.venue || '?'} ${chart.symbol || ''} · ${chart.via === 'board' ? '보드 15종 봉' : '공개 선물 봉(폴백)'}` : '봉 없음';
+
+  return (
+    <>
+      <div className="cr-p cr-symh cv-symh">
+        <div className="cr-ph">
+          <h3>{sym} {row ? <Badge b={row.badge} /> : null}</h3>
+          <span className="cr-sub">{row?.tier || ''}{row?.chain ? ` · ${row.chain}` : ''}{row?.perp ? ` · ${row.perp}` : ''}{row?.listed?.length ? ` · ${row.listed.join(',')}` : ''}</span>
+        </div>
+        {row ? <QualityLine r={row} boardAge={boardAge} stale={stale} /> : <p className="cr-warn">'{sym}' 는 레이더 유니버스({d.n}종)에 없는 심볼입니다. 배지·지갑·보드 자료는 없고, 공개 시세 차트·청산만 시도합니다. 다른 종목으로 바꿔 보여주지 않습니다.</p>}
+        <div className="cv-tfbar">
+          <span className="cr-sub">근거 차트 · 실제 봉 위에 사건 시각(KST)</span>
+          <div role="group" aria-label="봉 간격">{TFS.map((t, i) => <button key={t.tf} type="button" className={`cv-tf ${i === tfi ? 'on' : ''}`} aria-pressed={i === tfi} onClick={() => { setTfi(i); setFocus(null); }}>{t.label}</button>)}</div>
+        </div>
+        {ch.err && !chart ? <p className="cr-warn">봉을 못 받음(/api/obs/chart): {ch.err}</p>
+          : !chart ? <p className="cr-hint">봉 받는 중…{ch.tries > 1 ? ` (시도 ${ch.tries})` : ''}</p>
+          : chart.ok === false ? <p className="cr-warn">봉 없음: {chart.error || '응답 ok:false'}</p>
+          : chart.unsupported ? <p className="cr-warn cv-nochart">공개 봉 없음 — {chart.unsupported.reason}{chart.unsupported.alt?.length ? <> · 직접 보기: {chart.unsupported.alt.map((a) => <a key={a.href} href={a.href} target="_blank" rel="noreferrer">{a.label}</a>)}</> : null}<br /><span className="cr-sub">사건 시각은 아래 목록에 그대로 남긴다 — 봉이 없을 뿐 사건이 없는 게 아니다.</span></p>
+          : !candles.length ? <p className="cr-warn">봉 0개 (응답은 ok) — 차트를 그리지 않는다.</p>
+          : <EvidenceChart sym={sym} candles={candles} tfSec={tfSec} tfLabel={chart.tf || tf.tf} oi={chart.oi || []} marks={marks} focus={focus} onFocus={setFocus} venueLabel={venueLabel} />}
+        {chart?.errors?.length ? <p className="cr-sub">봉 출처 메모: {chart.errors.join(' · ')}</p> : null}
+        <MarkList marks={marks} dropped={dropped} candles={candles} tfSec={tfSec} focus={focus} setFocus={setFocus} px={row?.px ?? null} loading={{ small: !sc.data && !sc.err, basket: !bk.data && !bk.err, detail: !dt && !f.err }} errs={{ small: sc.err, basket: bk.err, detail: f.err }} />
+        {row ? <EvidencePanel r={row} params={{ ...(ACT_PARAMS as Params), ...(d.freshness.params || {}) } as Params} dt={dt} /> : null}
+        <div className="cr-tabs" role="tablist" aria-label="선택 종목 탭" ref={tabsRef} onKeyDown={onKey}>
+          {(DTABS as readonly DTab[]).map((t) => (
+            <button key={t} id={`cr-tab-${t}`} data-t={t} role="tab" aria-selected={dtab === t} aria-controls="cr-tabpanel" tabIndex={dtab === t ? 0 : -1} className={dtab === t ? 'on' : ''} onClick={() => setDtab(t)}>{DTAB_LABEL[t]}</button>
+          ))}
+        </div>
+      </div>
+      <div id="cr-tabpanel" role="tabpanel" aria-labelledby={`cr-tab-${dtab}`} className="cr-tp">
+        {dtab === 'chart' ? (
+          <>
+            <section className="cr-p cr-chart" aria-label="차트"><ChartPane sym={sym} /></section>
+            <section className="cr-p cr-liq" aria-label="실시간 청산"><LiqPane sym={sym} /></section>
+          </>
+        ) : dtab === 'book' ? <section className="cr-p" aria-label="호가·체결"><BookTab sym={sym} depth={dt?.small ?? null} /></section>
+          : dtab === 'turn' ? <section className="cr-p" aria-label="전환점·이벤트"><TurnTab sym={sym} /></section>
+          : dtab === 'wallet' ? <section className="cr-p cr-detail" aria-label="지갑·MM"><DetailPane sym={sym} row={row} part="wallet" dt={dt} err={f.err} /></section>
+          : <section className="cr-p cr-detail" aria-label="알림·규칙"><DetailPane sym={sym} row={row} part="alert" dt={dt} err={f.err} /></section>}
+      </div>
+    </>
+  );
+}
+
+/** 품질 한 줄 — 활동 판독 가능 여부와 그 이유. 조용/정상으로 바꿔 부르지 않는다. */
+function QualityLine({ r, boardAge, stale }: { r: Row; boardAge: number | null; stale: boolean }) {
+  const q: { cls: string; text: string }[] = [];
+  if (r.act_code === 'stale' || stale) q.push({ cls: 'bad', text: `판단불가 · 보드 ${isNum(boardAge) ? ageLabel(boardAge) : '시각 미상'} 값(기준 15분) — 현재 활동 판독 안 함` });
+  else if (r.act_code === 'nodata' || !r.in_small) q.push({ cls: 'bad', text: '판단불가 · 활동 보드 밖(측정 행 없음) — 배경 라벨만 있음' });
+  else q.push({ cls: 'ok', text: `측정됨 · 보드 ${isNum(boardAge) ? ageLabel(boardAge) : '시각 미상'} 값${r.row_kst ? ` · 행 ${r.row_kst} KST` : ''}` });
+  if (r.act_thin) q.push({ cls: 'warn', text: `대금 얇음 1h ${fmtUsd(r.qv_1h)} (< $${(ACT_PARAMS as Params).THIN_USD / 1000}K) — 체결비율 판독 안 함` });
+  if (!r.src_venue) q.push({ cls: 'warn', text: '측정 거래소 없음' });
+  if (r.act_ev.oi.state === 'na') q.push({ cls: 'dim', text: 'OI 없음(선물 미상장)' });
+  return (
+    <div className="cv-quality" aria-label="자료 품질">
+      <span className="cv-qlab">품질</span>
+      {q.map((x, i) => <span key={i} className={`cv-q ${x.cls}`}>{x.text}</span>)}
+      <span className="cv-q dim">현재 활동 <ActChip code={r.act_code} /> {r.act_reasons[0] || ''}</span>
+    </div>
+  );
+}
+
+/** 사건 목록 — 차트 표식과 같은 자료. 봉이 없어도 남는다. 초점 사건은 상세 설명. */
+function MarkList({ marks, dropped, candles, tfSec, focus, setFocus, px, loading, errs }: { marks: Mark[]; dropped: number; candles: Candle[]; tfSec: number; focus: Focus; setFocus: (f: Focus) => void; px: number | null; loading: Record<string, boolean>; errs: Record<string, string | null | undefined> }) {
+  const [all, setAll] = useState(false);
+  const fm = focus ? marks.find((m) => m.kind === focus.kind && m.t === focus.t) : null;
+  const idx = fm ? bucketIndex(fm.t, candles, tfSec) : null;
+  const c = idx != null ? candles[idx] : null;
+  const recent = all ? marks : marks.slice(-10);
+  const pending = Object.entries(loading).filter(([, v]) => v).map(([k]) => ({ small: '소형캡 단계', basket: '바스켓', detail: '알림·유입' }[k] || k));
+  const failed = Object.entries(errs).filter(([, v]) => v).map(([k, v]) => `${({ small: '소형캡', basket: '바스켓', detail: '상세' } as Record<string, string>)[k] || k}: ${v}`);
+  return (
+    <div className="cv-marks">
+      <div className="cv-marks-h"><b>사건 {marks.length}건</b> <span className="cr-sub">우리 신호·소형캡 단계·보드 전환점·알림 발송·거래소 유입·바스켓·모의 — 전부 기록된 시각(KST){dropped ? ` · 시각 못 읽은 ${dropped}건 제외` : ''}{pending.length ? ` · 받는 중: ${pending.join(', ')}` : ''}</span></div>
+      {failed.length ? <p className="cr-warn">{failed.join(' · ')}</p> : null}
+      {fm ? (
+        <div className="cv-focus-box" role="status">
+          <b>{MARK_LABEL[fm.kind]}</b> <span>{kst(fm.t, true)} KST{fm.t1 ? ` ~ ${kst(fm.t1, true)}` : ''}</span> — {fm.label}
+          {fm.detail ? <div className="cv-dim">{/^https?:/.test(fm.detail) ? <a href={fm.detail} target="_blank" rel="noreferrer">{fm.detail}</a> : fm.detail}</div> : null}
+          <div className="cv-dim">출처 {fm.src}{isNum(fm.px) ? ` · 기록된 가격 ${fmtPx(fm.px)}` : ''}{c ? ` · 그 봉(${kst(c.t)}) 시 ${fmtPx(c.o)} 고 ${fmtPx(c.h)} 저 ${fmtPx(c.l)} 종 ${fmtPx(c.c)}${isNum(px) && c.c ? ` · 그 봉 종가 대비 지금 ${fmtPct(((px as number) / c.c - 1) * 100)}` : ''}` : candles.length ? ' · 현재 봉 창 밖(또는 빠진 봉)' : ''}</div>
+          <button type="button" className="cv-more" onClick={() => setFocus(null)}>초점 해제</button>
+        </div>
+      ) : null}
+      {!marks.length ? <p className="cr-hint">{pending.length ? '사건 자료 받는 중…' : '기록된 사건 없음 — 이 종목에 대해 우리 쪽 시각 기록이 없다.'}</p> : (
+        <ul className="cv-marklist">
+          {recent.map((m, i) => {
+            const on = focus?.kind === m.kind && focus.t === m.t;
+            return <li key={`${m.kind}${m.t}${i}`} className={`k-${m.kind} ${on ? 'on' : ''}`}><button type="button" onClick={() => setFocus(on ? null : { kind: m.kind, t: m.t })} aria-pressed={on}><i className="cv-dot" /><span className="t">{kst(m.t)}</span><span className="k">{MARK_LABEL[m.kind]}</span><span className="l">{m.label}</span></button></li>;
+          })}
+        </ul>
+      )}
+      {marks.length > 10 ? <button type="button" className="cv-more" onClick={() => setAll(!all)}>{all ? '최근 10건만' : `전체 ${marks.length}건 보기`}</button> : null}
+    </div>
+  );
+}
+
+/** 요소별 근거 — 원값 vs 임계값, 상태. 점수 없음. 배경(보유)은 따로. */
+type Params = { MOVE_1H: number; MOVE_15M: number; TAKER_BUY: number; TAKER_SELL: number; THIN_USD: number; VOLX: number; FLOW_VOLX: number; OI_1H: number; OI_4H: number };
+function EvidencePanel({ r, params, dt }: { r: Row; params: Params; dt: any }) {
+  const e = r.act_ev;
+  const meter = (v: number | null | undefined, th: number) => {
+    if (!isNum(v) || !isNum(th) || th <= 0) return null;
+    const ratio = Math.min(2, Math.abs(v) / th);
+    return <span className="cv-meter" title={`|값| ÷ 임계값 = ${(Math.abs(v) / th).toFixed(2)} (2배에서 자름)`}><i style={{ width: `${(ratio / 2) * 100}%` }} /><em style={{ left: '50%' }} /></span>;
+  };
+  const items: { k: string; st: Ev; vals: ReactNode; th: string; m: ReactNode }[] = [
+    { k: '가격 반응', st: e.price, vals: <>15m {fmtPct(r.ret_15m)} · 1h <b>{fmtPct(r.ret_1h)}</b> · 4h {fmtPct(r.ret_4h)}</>, th: `1h ±${params.MOVE_1H}% / 15m ±${params.MOVE_15M}%`, m: meter(r.ret_1h, params.MOVE_1H) },
+    { k: '체결 매수 비율 1h', st: e.flow, vals: <><b>{fmtShare(r.taker_1h)}</b> <small>(대금 {fmtUsd(r.qv_1h)})</small></>, th: `≥${(params.TAKER_BUY * 100).toFixed(0)}% 매수 / ≤${(params.TAKER_SELL * 100).toFixed(0)}% 매도 · 대금 ≥$${params.THIN_USD / 1000}K`, m: isNum(r.taker_1h) ? <span className="cv-meter share" title="0%~100%, 매수 우세 기준선과 매도 우세 기준선"><i style={{ width: `${r.taker_1h * 100}%` }} /><em style={{ left: `${params.TAKER_SELL * 100}%` }} /><em style={{ left: `${params.TAKER_BUY * 100}%` }} /></span> : null },
+    { k: '거래대금 배수', st: e.volume, vals: <><b>{fmtX(r.vol_x)}</b> <small>(1h {fmtUsd(r.qv_1h)} ÷ 48h 시간평균)</small></>, th: `≥${params.VOLX}배 (흐름 조합은 ≥${params.FLOW_VOLX}배)`, m: meter(r.vol_x, params.VOLX) },
+    { k: '미결제약정(OI)', st: e.oi, vals: <>1h <b>{fmtPct(r.oi_1h)}</b> · 4h {fmtPct(r.oi_4h)} <small>({fmtUsd(r.oi_usd)} · 펀딩 {fmtFundPct(r.funding)} · L/S {isNum(r.ls) ? r.ls.toFixed(2) : '—'})</small></>, th: `1h ±${params.OI_1H}% / 4h ±${params.OI_4H}%`, m: meter(r.oi_1h, params.OI_1H) },
+  ];
+  const ST: Record<Ev['state'], string> = { hit: '넘음', none: '미달', na: '측정불가' };
+  const os = dt?.operator_share; const fl = dt?.flows_24h;
+  return (
+    <div className="cv-evp" aria-label="요소별 근거">
+      <div className="cv-evp-h"><b>왜 이 상태인가</b> <span className="cr-sub">요소별 원값 · 임계값 · 판정 — 점수로 합치지 않는다(휴리스틱 임계값, 정밀도 미검증). 측정불가는 0이 아니다.</span></div>
+      <ul className="cv-evlist">
+        {items.map((it) => (
+          <li key={it.k} className={`s-${it.st.state}`}>
+            <span className="k">{it.k}</span>
+            <span className="v">{it.st.state === 'na' ? <span className="cr-na">측정 안 됨</span> : it.vals}</span>
+            <span className="m">{it.st.state === 'na' ? null : it.m}<span className="th">기준 {it.th}</span></span>
+            <span className={`st s-${it.st.state}`} title={it.st.text}>{ST[it.st.state]}</span>
+            <span className="why cv-dim">{it.st.text}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="cv-bg">
+        <b>배경(보유·집중) — 현재 활동 아님</b> <Badge b={r.badge} sm /> <span>{r.badge_reason}</span>{r.state_labels?.length ? <span className="cv-dim"> · 라벨 {r.state_labels.join(', ')}</span> : null}
+        <div className="cv-dim">라벨 신뢰도 {r.operator_grade} · {os ? <>운전주체 의심 보유: <b>관측 {isNum(os.observed_plus_pct) ? `${os.observed_plus_pct.toFixed(2)}%` : '—'}</b> / 추정 {isNum(os.inferred_pct) ? `${os.inferred_pct.toFixed(2)}%` : '—'} (주소 {os.n ?? '—'}) — 관측과 추정은 다른 값이다</> : '보유 추정값 없음'}{dt?.observed_note ? ` · ${dt.observed_note}` : ''}</div>
+        <div className="cv-dim">지갑 흐름 24h: {fl?.status === 'ok' ? <>→거래소 {isNum(fl.to_cex_pct) ? `${fl.to_cex_pct.toFixed(3)}%` : '—'} (공급 대비){fl.measured_upto_kst ? ` · 측정 ${fl.measured_upto_kst} KST 까지` : ''}</> : `미측정${fl?.status ? ` (${fl.status})` : ''}`}{dt?.perp?.oi_ts_kst ? ` · OI 시각 ${dt.perp.oi_ts_kst} KST` : ''} — 보유·입출금은 누가 쥐고 있다는 사실이지 지금 사고 있다는 증거가 아니다. 자세한 건 지갑·MM 탭.</div>
+      </div>
+    </div>
+  );
+}
+
+/* ───────── 운전 역분해 기록(접힘) ───────── */
+type RevPhase = { label: string; found: boolean; ts_kst: string | null; close: number | null; why: string | null };
+type RevCoin = { symbol: string; unit: string; drive_direction: string; book_note: string | null; figs: string[]; phases: RevPhase[]; from_low_to_peak_pct: number | null; checklist: string[]; our_signal: { have: boolean; kind: string | null; our_first_kst: string | null; channel_kst: string | null; hours_before_post: number | null; hours_before_pump: number | null; order: string[] } | null };
+type ReverseBook = { ok: boolean; asof_kst: string | null; no_book: string[]; note: string | null; coins: RevCoin[]; error?: string };
+function ReverseBook({ sel, pickSym }: { sel: string | null; pickSym: (s: string) => void }) {
+  const { data: rev } = useFeedAt<ReverseBook>('/api/crime/reverse', 60000);
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <details className="cv-rev">
+      <summary><b>운전 역분해 기록</b> <span className="cr-sub">{rev?.asof_kst ? `갱신 ${rev.asof_kst} KST` : '자료 없음'} · 예전에 운전된 종목을 출발→긁기→꺾임→재출발→조정 순으로 되짚은 기록{rev?.coins?.length ? ` · ${rev.coins.length}종` : ''}</span></summary>
+      {!rev || rev.ok === false ? <p className="cr-hint">{rev?.error || '기록장을 아직 불러오지 못했다.'}</p> : !rev.coins?.length ? <p className="cr-hint">기록된 종목이 없다.</p> : (
+        <>
+          {rev.note ? <p className="cr-sub">{rev.note}</p> : null}
+          <ul className="cr-rev-list">
+            {rev.coins.map((c: RevCoin) => {
+              const o = open === c.symbol; const sig = c.our_signal;
+              return (
+                <li key={c.symbol} className={`cr-rev-card ${o ? 'open' : ''} ${sel === c.symbol ? 'sel' : ''}`}>
+                  <button type="button" className="cr-rev-h" onClick={() => setOpen(o ? null : c.symbol)}>
+                    <b className="sym">{c.symbol}</b><span className="cr-act a-rise">{c.drive_direction || '방향 모름'}</span>
+                    {isNum(c.from_low_to_peak_pct) ? <span className="cr-sub">저점→고점 +{c.from_low_to_peak_pct.toFixed(0)}%</span> : null}
+                    {sig?.have && isNum(sig.hours_before_post) ? <span className="cr-rev-lead">우리 신호가 채널 글보다 {sig.hours_before_post.toFixed(0)}시간 먼저</span> : <span className="cr-sub">우리 신호 기록 없음</span>}
+                    <span className="cr-rev-tog">{o ? '접기' : '펼치기'}</span>
+                  </button>
+                  {o ? (
+                    <div className="cr-rev-body">
+                      <ol className="cr-rev-phases">{c.phases.map((ph: RevPhase, i: number) => <li key={i} className={ph.found ? 'ok' : 'miss'}><b>{ph.label || `${i + 1}`}</b>{ph.found ? <span>{ph.ts_kst || '시각 모름'} KST{isNum(ph.close) ? ` · 종가 ${fmtPx(ph.close)}${c.unit || ''}` : ''}{ph.why ? ` — ${ph.why}` : ''}</span> : <span className="cr-sub">특정하지 못함</span>}</li>)}</ol>
+                      {sig?.have ? <p className="cr-rev-sig">우리 신호{sig.kind ? `(${sig.kind})` : ''} 처음 켠 시각 <b>{sig.our_first_kst || '모름'}</b>{sig.channel_kst ? <> · 채널 글 <b>{sig.channel_kst}</b></> : null}{isNum(sig.hours_before_pump) ? <> · 펌핑보다 {sig.hours_before_pump.toFixed(0)}시간 먼저</> : null}{sig.order?.length ? <> · 순서 {sig.order.join(' → ')}</> : null}</p> : null}
+                      {c.figs?.length ? <div className="cr-rev-figs">{c.figs.map((f: string) => <img key={f} src={`/hub/p/nexus/api/crime/reverse/fig?name=${encodeURIComponent(f)}`} alt={`${c.symbol} 호가 그림`} loading="lazy" />)}</div> : <p className="cr-hint">{c.book_note || '호가 그림 없음'}</p>}
+                      {c.checklist?.length ? <div className="cr-rev-check"><b>다음에 알아챌 때</b><ul>{c.checklist.map((t: string, i: number) => <li key={i}>{t}</li>)}</ul></div> : null}
+                      <button type="button" className="cr-histbtn" onClick={() => pickSym(c.symbol)}>이 종목을 레이더에서 열기</button>
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+          {rev.no_book?.length ? <p className="cr-sub">호가 원본이 없던 종목: {rev.no_book.join(', ')}</p> : null}
+        </>
+      )}
+    </details>
+  );
+}
