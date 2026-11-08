@@ -201,7 +201,9 @@ export function App() {
   const [hubPush, setHubPush] = useState<HubPush | null>(null);
   const hubPushOn = has('hub');
   const hubShown = hubMode !== 'msg';
-  const hubFeed = useHubStatus(hubShown || hubPushOn, hubPush, hubPushOn);
+  // A desktop terminal wears the hub's bar and rail too (BRIEF 2026-11-09 §1), so it reads the status like any hub tab;
+  // only once the socket says hello (signed in). A phone's terminal shows neither and still never asks for it.
+  const hubFeed = useHubStatus((!phone && state.ready) || hubShown || hubPushOn, hubPush, hubPushOn);
   // A hidden tab stops the pushes (the server stops probing for it); back in view, `on: true` brings a fresh status at once.
   // (`has` is read at the event: the feature list arrives with hello, which does not itself re-render.)
   useEffect(() => {
@@ -1401,19 +1403,16 @@ export function App() {
         {/* ☰ (phone drawer / tablet sidebar fold) is the terminal's: a hub mode has no sidebar to open, so the mode switch is the first thing top-left. */}
         {phone && !hubShown && <button type="button" className="menu" data-sheet-return="" aria-label="메뉴" aria-expanded={drawer} onClick={() => setDrawer((d) => !d)}>☰</button>}
         <ModeSwitcher mode={hubMode} onChange={setHubMode} mac={MAC} phone={phone} onOpenChange={(o) => { hubMenuOpen.current = o; }} />
-        {/* The sidebar fold (no ⌘\ needed). After the mode switch, so the switch keeps the same top-left place on every tab. */}
-        {!phone && !hubShown && <button type="button" className="icon-btn sidebar-toggle" aria-label={sidebarHidden ? '사이드바 보이기' : '사이드바 숨기기'} title={sidebarHidden ? '사이드바 보이기' : '사이드바 숨기기'} aria-pressed={!sidebarHidden} onClick={toggleSidebar} onMouseEnter={peekable && !peek ? armPeek : undefined} onMouseLeave={peekable ? () => { unlatchPeek(); leavePeek(); } : undefined}>☰</button>}
-        {/* The terminal shows it too when the server pushes the hub status (it never polls for it, so an older server keeps a quiet bar). */}
-        {!phone && (hubShown || hubPushOn) && <HubSummary status={hubFeed.status} fetchedAt={hubFeed.fetchedAt} error={hubFeed.error} pushOn={hubPushOn} />}
+        {!phone && <HubSummary status={hubFeed.status} fetchedAt={hubFeed.fetchedAt} error={hubFeed.error} pushOn={hubPushOn} />}
         {/* The session chip of the one pane (desktop) / the shown pane (phone) renders in the terminal's head (Pane → Chat, a portal). */}
         {/* In a hub mode the head names the mode (the session chip stays with its pane, hidden under the overlay). */}
+        {/* On a desktop the terminal's bar is the hub's (BRIEF 2026-11-09 §1): the session chip sits in the pane's own head. */}
         {hubShown
           ? <div className="topbar-head hub-head" data-testid="hub-head"><span className="hub-head-title">{modeDef(hubMode).label}</span></div>
-          : <div className="topbar-head" ref={setHeadSlot} />}
+          : phone ? <div className="topbar-head" ref={setHeadSlot} /> : <div className="topbar-head hub-head"><span className="hub-head-title">{modeDef(hubMode).label}</span></div>}
         {/* Every seat's usage, collapsed to the tightest remaining amount. The list of seats opens under the pill. */}
         <UsageStrip onRefresh={refreshUsage} usage={state.usage} current={active.session?.account ?? null} next={preview} grok={state.grok ?? null} phone={phone} rowSlot={stripRow} open={usageOpen !== null} onToggle={() => setUsageOpen((v) => (v ? null : 'limits'))} reauth={loginSeats} onReauth={has('authLogin') ? setAuthSeat : undefined} />
         <div className="topbar-end">
-          {!phone && <button type="button" className="icon-btn split" onClick={addPane} aria-label="새 분할" title={`새 분할 (${mod}⇧O) — 세션 칩을 끌어 순서를 바꾸거나 카드로 떼어낼 수 있어요`}><SplitIcon /></button>}
           <ActivityButton
             ready={state.ready} connected={state.connected} downSince={downSince} onRetry={retryNow}
             pending={state.pending} questions={state.questions}
@@ -1479,6 +1478,7 @@ export function App() {
         <div ref={bodyRef} className="shell-main">
         <div ref={liveRef} className="sr-only" aria-live="polite" aria-atomic="true" data-testid="cards-live" />
         {phone && drawer && <div className="drawer-backdrop" onClick={() => setDrawer(false)} />}
+        {tucked && <button type="button" className="icon-btn sidebar-toggle sidebar-show" aria-label="사이드바 보이기" title="사이드바 보이기" aria-pressed={false} onClick={toggleSidebar} onMouseEnter={peekable && !peek ? armPeek : undefined} onMouseLeave={peekable ? () => { unlatchPeek(); leavePeek(); } : undefined}>☰</button>}
         {peekable && <div className="sidebar-hotzone" data-testid="sidebar-hotzone" aria-hidden="true" onMouseEnter={peek ? undefined : armPeek} onMouseLeave={() => { unlatchPeek(); if (!peek) clearPeekTimer(); }} />}
         <div
           ref={sidebarWrap}
@@ -1488,6 +1488,11 @@ export function App() {
           onMouseLeave={peekable ? () => { unlatchPeek(); if (peek) leavePeek(); } : undefined}
         >
           <Sidebar
+            headTools={phone ? undefined : <>
+              <button type="button" className="icon-btn split" onClick={addPane} aria-label="새 분할" title={`새 분할 (${mod}⇧O) — 세션 칩을 끌어 순서를 바꾸거나 카드로 떼어낼 수 있어요`}><SplitIcon /></button>
+              {/* The sidebar fold (no ⌘\ needed); folded, it comes back from the ☰ at the panel's top-left corner. */}
+              {!sidebarHidden && <button type="button" className="icon-btn sidebar-toggle" aria-label="사이드바 숨기기" title="사이드바 숨기기" aria-pressed onClick={toggleSidebar}>☰</button>}
+            </>}
             projects={state.projects}
             currentSessionId={active.session?.sessionId ?? null}
             onOpen={(sessionId, cwd, title) => {

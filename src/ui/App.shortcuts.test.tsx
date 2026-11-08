@@ -34,6 +34,9 @@ const sidebar = () => document.querySelector('.sidebar') as HTMLElement;
 const press = (code: string, extra: Record<string, unknown> = {}, target: Element | Window = window) => fireEvent.keyDown(target, { code, key: '', ctrlKey: true, ...extra });
 let fetchMock: ReturnType<typeof vi.fn>;
 
+/** The undo toast (the bar's 상태 요약 is a status region too, so the toast is found by its class). */
+const toast = () => document.querySelector<HTMLElement>('.toast[role="status"]');
+
 describe('desktop-like navigation', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -187,11 +190,11 @@ describe('desktop-like navigation', () => {
     fireEvent.click(within(row).getByText('삭제…'));
     const dlg = screen.getByRole('alertdialog', { name: '대화 삭제' });
     fireEvent.click(within(dlg).getByText('삭제'));
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('삭제됨'));
+    await waitFor(() => expect(toast()!.textContent).toContain('삭제됨'));
     expect(fetchMock.mock.calls.find((c) => c[0] === '/api/session-trash')![1]).toMatchObject({ method: 'POST', body: JSON.stringify({ sessionId: 's2' }) });
     fireEvent.click(screen.getByText('되돌리기'));
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => c[0] === '/api/session-trash/restore')).toBe(true));
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(toast()).toBeNull();
   });
 
   it('보관 offers 되돌리기 for 8 s; 되돌리기 unarchives through the same meta call', async () => {
@@ -199,14 +202,14 @@ describe('desktop-like navigation', () => {
     const row = within(sidebar()).getByText('two').closest('li')!;
     fireEvent.click(within(row).getByLabelText('세션 메뉴'));
     fireEvent.click(within(row).getByText('보관'));
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('보관했어요'));
+    await waitFor(() => expect(toast()!.textContent).toContain('보관했어요'));
     const metas = () => fetchMock.mock.calls.filter((c) => String(c[0]).includes('/meta') || String(c[0]).includes('session-meta'));
     expect(metas().length).toBe(1);
     expect(String(metas()[0]![1]?.body)).toContain('"archived":true');
     fireEvent.click(screen.getByText('되돌리기'));
     await waitFor(() => expect(metas().length).toBe(2));
     expect(String(metas()[1]![1]?.body)).toContain('"archived":false');
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(toast()).toBeNull();
   });
 
   it('보관 while a 삭제 undo shows keeps the 삭제 toast (the archive can be undone from the archived list)', async () => {
@@ -215,15 +218,15 @@ describe('desktop-like navigation', () => {
     fireEvent.click(within(two).getByLabelText('세션 메뉴'));
     fireEvent.click(within(two).getByText('삭제…'));
     fireEvent.click(within(screen.getByRole('alertdialog', { name: '대화 삭제' })).getByText('삭제'));
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('삭제됨'));
+    await waitFor(() => expect(toast()!.textContent).toContain('삭제됨'));
     const metas = () => fetchMock.mock.calls.filter((c) => String(c[0]).includes('/meta') || String(c[0]).includes('session-meta'));
     const one = within(sidebar()).getByText('one').closest('li')!;
     fireEvent.click(within(one).getByLabelText('세션 메뉴'));
     fireEvent.click(within(one).getByText('보관'));
     await waitFor(() => expect(metas().length).toBe(1));
     await act(async () => {});
-    expect(screen.getByRole('status').textContent).toContain('삭제됨');
-    expect(screen.getByRole('status').textContent).not.toContain('보관했어요');
+    expect(toast()!.textContent).toContain('삭제됨');
+    expect(toast()!.textContent).not.toContain('보관했어요');
   });
 
   it('보관 toast goes away by itself after 8 s', async () => {
@@ -234,14 +237,14 @@ describe('desktop-like navigation', () => {
       const row = within(sidebar()).getByText('two').closest('li')!;
       fireEvent.click(within(row).getByLabelText('세션 메뉴'));
       fireEvent.click(within(row).getByText('보관'));
-      await waitFor(() => expect(screen.getByRole('status').textContent).toContain('보관했어요'));
+      await waitFor(() => expect(toast()!.textContent).toContain('보관했어요'));
       // The toast is in the DOM before its passive effect (which arms the 8 s timer) has run; under load that effect
       // can lag until the next scheduler tick. Flush it first so the clock below actually counts against the timer.
       await act(async () => {});
       act(() => { vi.advanceTimersByTime(7_000); });
-      expect(screen.queryByRole('status')).not.toBeNull();
+      expect(toast()).not.toBeNull();
       act(() => { vi.advanceTimersByTime(1_500); });
-      expect(screen.queryByRole('status')).toBeNull();
+      expect(toast()).toBeNull();
     } finally { vi.useRealTimers(); }
   });
 

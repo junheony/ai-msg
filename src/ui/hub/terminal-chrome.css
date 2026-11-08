@@ -5,19 +5,19 @@
 
 * { scrollbar-width: thin; scrollbar-color: var(--line-strong, rgba(127, 127, 127, .35)) transparent; }
 
-/* BRIEF 2026-11-09 §1: the terminal is one more hub page. The rail is the hub's own at every width (labelled 작업 공간 /
-   운영과 제작 / 읽을거리 from 1280px, the icon rail below), the bar carries HubSummary, and the session list and the chat
-   stand on the hub's panel surface (--panel, --raise, the 개요's 18px corner) inside the same sheet. Below 721px the
-   drawer and the one pane keep the phone layout untouched. */
+/* BRIEF 2026-11-09 §1 (+ owner 06:05): the terminal is one more hub page, the same shell to the pixel. The rail is the
+   hub's at every width (labelled 작업 공간 / 운영과 제작 / 읽을거리 from 1280px, the icon rail below), the bar is the hub's
+   (HubSummary, usage, activity; the session chip moved into the pane's head, ☰ and 새 분할 into the session column's
+   head), and the body is the same sheet (lacquer.css .shell-main): the session list is its left column behind a
+   hairline, the chat its right, both on the sheet's own ground. Below 721px the drawer and the one pane are untouched. */
 @media (min-width: 721px) {
-  .app[data-terminal] .shell-main { gap: 10px; padding: 10px; background: var(--bg); }
-  .app[data-terminal] .sidebar-wrap:not(.hidden) .sidebar { border-right: 0; border-radius: 18px; background: var(--panel); box-shadow: var(--raise); }
-  .app[data-terminal] .sidebar-wrap.hidden .sidebar { border-right: 0; background: var(--panel); }
-  .app[data-terminal] .panes { border-radius: 18px; background: var(--line); box-shadow: var(--raise); overflow: hidden; }
-  .app[data-terminal] .pane { background: var(--panel); }
-  .app[data-terminal] .topbar .hub-sum { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+  .app[data-terminal] .sidebar-wrap:not(.hidden) .sidebar { border-right: 1px solid var(--line); background: transparent; }
+  .app[data-terminal] .sidebar-wrap.hidden .sidebar { background: var(--panel); }
+  .app[data-terminal] .pane { background: var(--bg); }
+  .app[data-terminal] .sidebar-head .sidebar-toggle { font-size: var(--fs-base); color: var(--muted); }
+  /* folded: the way back is a quiet ☰ at the sheet's top-left corner, over the pane head's empty start */
+  .app[data-terminal] .shell-main > .sidebar-show { position: absolute; top: 10px; left: 10px; z-index: 21; color: var(--muted); }
+  .app[data-terminal] .shell-main:has(> .sidebar-show) .pane-head { padding-left: 52px; }
 }
-/* the session chip needs the room before the sync time does */
-@media (min-width: 721px) and (max-width: 1279.98px) { .app[data-terminal] .hub-sync { display: none; } }
 
 .sidebar-brand { font-size: var(--fs-sm); font-weight: 600; color: var(--muted); letter-spacing: 0; }
