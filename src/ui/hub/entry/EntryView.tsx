@@ -256,7 +256,8 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
                       <li>경고: RSI(4h) ≥ {String(cfg.rsi_hot ?? 80)} 과열 · ≥ {String(cfg.rsi_warn ?? 70)} 주의 · 4h EMA{String(cfg.ema_trend ?? 50)} 역행 · 과매도. 경고 1개당 R에서 1.0 을 빼고 방향을 고른다.</li>
                       <li>선행 정보: 4h 는 진행 중 봉을 뺀다(선행 없음). 단, 현재가·RSI 1h 는 진행 중 1h 봉을 포함하고, 스윙 확인은 {String(cfg.swing_k ?? 6)}봉 늦다. 캐시 {String(cfg.cache_sec ?? 60)}초.</li>
                       <li>비용: 화면의 비용 후 R = {COST_NOTE}. 원본 R 은 비용 전.</li>
-                      <li>증거: 연구소 자체 백테스트 우위 미입증(17코인 −0.08R · 신규 20종목 −0.17R, 원본 페이지 설명) · 전진 기록(entry_fwd) 종결 1건(−1.01R) · 2026-11-05 13:01 KST 이후 멈춤. 표본·독립 OOS·비용 모델이 증거 등록부에 없어 추천 0.</li>
+                      <li>증거: 연구소 자체 백테스트 우위 미입증(17코인 −0.08R · 신규 20종목 −0.17R, 원본 페이지 설명) · 전진 기록(entry_fwd) 요약 파일은 2026-11-05 13:01 KST에서 멈춤(종결 1건 −1.01R), 원시 기록은 2026-11-09 05:01 KST까지 종결 25건 평균 −0.45R(사전등록 최소 100건 미달 · 펀딩 미반영). 표본·독립 OOS·비용 모델이 증거 등록부에 없어 추천 0.</li>
+                      <li>다음 단계: 실거래 체결·연구 신호·페이퍼를 한 모양의 결정 이벤트로 기록하고 시점 고정 피처·비용 후 전방 결과로 평가하는 루프(docs/trading-loop-spec.md). 이 화면에는 아직 그 데이터가 없다.</li>
                       <li>SR 핵심 = MSG SR 스냅샷(트레이딩룸 봇 VPVR MTF) · 24h 넘으면 제외. 매물대 = 연구소 fcv(차트 TF 300봉). 주봉 매물대 = 일봉 730개 프로필(선택 레이어).</li>
                     </ul>
                     <p className="tr-dim">원본: <a href={`/lab/entry?sym=${encodeURIComponent(coin.sym)}`} target="_blank" rel="noopener noreferrer">연구소 타점 페이지 ↗</a> · <a href="#lab=entry">연구소 화면으로 보기</a> · 연구소 보고서 본문(entry_score REPORT 등)은 이 화면에 싣지 않음.</p>

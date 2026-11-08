@@ -33,7 +33,10 @@ describe('the real gateway HTML', () => {
     const navSegs = [...parse(html('home.html')).querySelectorAll(`${NAV} a`)].map((a) => labSegOfPath(a.getAttribute('href')!));
     expect(navSegs).toEqual(['home', 'chart', 'entry', 'ledger', 'live', 'verify', 'oi', 'coach', 'positions']);
     const tabSegs = TRADING_LAB_TABS.map((t) => t.seg);
-    for (const seg of navSegs) expect(tabSegs).toContain(seg);
+    // The gateway's 타점 page is the one nav entry without a relay tab: the room renders its own `#entry` view from the
+    // same feeds (src/ui/hub/entry/EntryView.tsx) and links the original page from there.
+    for (const seg of navSegs) if (seg !== 'entry') expect(tabSegs).toContain(seg);
+    expect(tabSegs).not.toContain('entry');
     for (const seg of tabSegs) expect(navSegs).toContain(seg);
     expect(TRADING_LAB_TABS.find((t) => t.seg === 'coach')!.label).toBe('포지션 코치');
     expect(tabSegs).toContain(LAB_HOME_SEG);
