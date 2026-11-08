@@ -44,6 +44,8 @@ export interface JobsDeps {
   parentPid?: number;
   /** Exact values never shown (the login token). */
   secrets?: string[];
+  /** The loop's lessons section for every 다음 작업 draft (loop-learn.ts); none when absent. */
+  lessons?: () => Promise<string>;
   env?: NodeJS.ProcessEnv;
   /** `~/.msg` (bot activity lines under activity/); default `<home>/.msg`. */
   msgRoot?: string;
@@ -482,7 +484,8 @@ export function createJobs(deps: JobsDeps) {
       const [report, briefT, meta] = await Promise.all([readText(path.join(r.dir, 'REPORT.md'), 256 * 1024), readText(path.join(r.dir, 'BRIEF.md'), 64 * 1024).then(async (t) => t ?? (await firstBrief(r.dir))), readMeta(r.dir)]);
       if (report === null && it.statusKind !== 'blocked') throw new JobError(404, 'REPORT.md 가 없습니다');
       const cwd = r.root === 'wt' ? r.dir : meta ? (path.resolve(meta.cwd) === path.resolve(r.dir) ? null : meta.cwd) : null;
-      return draftNext({ run: { ...it, cwd: cwd ? tilde(home, cwd) : null }, report: report === null ? null : redact(report, secrets), brief: briefT === null ? null : redact(briefT, secrets) });
+      const lessons = deps.lessons ? await deps.lessons().catch(() => '') : '';
+      return draftNext({ run: { ...it, cwd: cwd ? tilde(home, cwd) : null }, report: report === null ? null : redact(report, secrets), brief: briefT === null ? null : redact(briefT, secrets), lessons: redact(lessons, secrets) });
     },
     async stop(id: string, pid: number): Promise<RunItem> {
       const it = await this.get(id);

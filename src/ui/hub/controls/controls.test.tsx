@@ -543,4 +543,19 @@ describe('다음 작업', () => {
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '켜기' }));
     await waitFor(() => expect(calls).toContain('loop true'));
   });
+
+  it('the loop fold shows what it learned and the last measure; an idle loop\'s stop is a quiet outline', async () => {
+    localStorage.clear();
+    const lastMetric = { ts: 'x', run: 'jobs:20261109-a', root: 'jobs:a', depth: 1, engine: 'claude', status: 'blocked' as const, durationMs: 25 * 60_000, blockedMs: 0, tests: { passed: 10, failed: 2, total: 12, passRate: 0.833 }, ownerRejected: 1, ownerReverted: 0 };
+    const loop = { enabled: false, killed: false, dailyCap: 6, chainCap: 3, today: 0, lastTickAt: null, nextAt: null, timerQuiet: false, last: null, running: null, stalled: [], learn: { lessons: 2, lastMetric, hooks: { preview: { enabled: false }, batchApproval: { enabled: false, at: '09:00' } } } };
+    const { api } = fakeApi(state({ loop }), [done]);
+    api.loop = vi.fn(async () => loop);
+    api.loopKill = vi.fn(async () => ({ stopped: [] }));
+    view(api, 'home');
+    const panel = await screen.findByTestId('loop-panel');
+    expect(panel.textContent).toContain('거절·되돌림 2건 — 다음 브리프에 들어감');
+    expect(panel.textContent).toContain('막힘 · 25분 · 테스트 83% (10/12) · 거절·되돌림 1');
+    expect(panel.textContent).not.toContain('다음 단계 훅');
+    expect(within(panel).getByRole('button', { name: '즉시 정지' }).className).toContain('danger-text');
+  });
 });

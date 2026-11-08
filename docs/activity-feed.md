@@ -1,4 +1,4 @@
-updated: 2026-11-09, source: src/server/hub/controls/activity.ts, jobs.ts (runItem/reportStatus), next.ts, loop.ts, deploy/systemd/
+updated: 2026-11-09, source: src/server/hub/controls/activity.ts, jobs.ts (runItem/reportStatus), next.ts, loop.ts, loop-learn.ts, deploy/systemd/
 
 # Bot activity feed and job folders (what the hub overview reads)
 
@@ -70,3 +70,15 @@ Safeguards:
 - **Engine choice:** Claude via claude-pick. Codex when that seat's weekly use is ≥85% or no seat is free. Wait when neither can run.
 
 Install steps: `deploy/systemd/README.md`. Units are not installed by the repo.
+
+## 5. What the loop learns (`loop-learn.ts`)
+Learning runs only while the loop is on. It never changes a decision; an error in it is skipped.
+
+| file | written | read |
+|---|---|---|
+| `metrics.jsonl` | one line per loop job once it ends: `{ts, run, root, depth, engine, status, durationMs, blockedMs, tests:{passed,failed,total,passRate}\|null, ownerRejected, ownerReverted}` | the overview's 자가 개선 루프 fold (마지막 측정); later stages |
+| `lessons.jsonl` | `{ts, kind: rejected\|reverted\|manual, ref, title, note}`. Sources: drafts from `msg-loop` / `owner(hub)` that the owner **rejected** in 승인함 (note = the rejection note); `Revert "…"` commits in a loop job's worktree since it started (`git log`, read-only); `msg-loop lesson "<what not to do>" ["<why>"]` | **every** 다음 작업 draft (hub button and loop) gets the newest 8 as `## 지난 거절·되돌림 (자동 포함)`. That section is never judged for risk |
+| `hooks.json` | by hand: `{"preview":{"enabled":false},"batchApproval":{"enabled":false,"at":"09:00"}}` | stage 2 plug points (`LoopDeps.stage2`). A switch on with nothing plugged in changes nothing |
+
+- `tests` is the last test count the REPORT states. These forms are read: vitest `Tests  2 failed | 5293 passed (5295)`, `12 passed, 1 failed`, `통과 40/42`.
+- `blockedMs` is how long a 막힘/일부 end had waited when it was measured.

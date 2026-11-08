@@ -16,12 +16,17 @@
  *                                     or any folder guard.ts forbids; otherwise skipped.
  *   engine                           → Claude via claude-pick; Codex when Claude's weekly use is high or no seat is free;
  *                                     wait when neither can run.
+ *
+ * Learning (loop-learn.ts, when a learn service is given): each tick first writes one metrics.jsonl line per loop job
+ * that has ended, and files new lessons (owner rejections in 승인함, revert commits in loop worktrees); the newest
+ * lessons go into every next brief. A learning error never stops or changes a decision.
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { forbiddenDir } from './guard';
 import type { EngineId } from './engines';
 import type { RunItem, RunLoop } from './jobs';
+import type { LearnService, LoopHooks, LoopMetric } from './loop-learn';
 import { failureKey, RISK_LABEL, type NextDraft } from './next';
 
 export interface LoopConfig {
@@ -52,11 +57,15 @@ interface LoopState {
   stalled: LoopStall[];
   lastTickAt: string | null;
   last: LoopDecision | null;
+  /** Loop jobs already written to metrics.jsonl (run → when). */
+  measured: Record<string, string>;
+  /** Drafts this loop filed to 승인함, by chain, so an owner rejection counts against that chain. */
+  asked: { id: string; root: string; run: string }[];
 }
 
 const QUIET = new Set<LoopAct>(['idle', 'busy', 'daily-cap', 'killed', 'no-engine']);
 
-const empty = (): LoopState => ({ handled: {}, launches: [], failures: {}, stalled: [], lastTickAt: null, last: null });
+const empty = (): LoopState => ({ handled: {}, launches: [], failures: {}, stalled: [], lastTickAt: null, last: null, measured: {}, asked: [] });
 
 export interface LoopStatus {
   enabled: boolean;
@@ -73,6 +82,8 @@ export interface LoopStatus {
   stalled: LoopStall[];
   /** The loop job running now, if any. */
   running: string | null;
+  /** What it has learned: lessons on file, the last metrics line, and the stage-2 hook switches. Absent without a learn service. */
+  learn?: { lessons: number; lastMetric: LoopMetric | null; hooks: LoopHooks };
 }
 
 export interface Pick { account: string | null; weeklyPct: number | null; ok: boolean }
@@ -93,6 +104,14 @@ export interface LoopDeps {
   pick: () => Promise<Pick>;
   /** OpenAI (Codex/Hermes) limit hit right now. */
   openAiLimited: () => Promise<boolean>;
+  /** metrics.jsonl, lessons.jsonl and hooks.json (loop-learn.ts). Optional: without it the loop decides exactly as before. */
+  learn?: LearnService;
+  /**
+   * Stage 2 (not built yet): the plug points the hooks.json switches turn on. With a switch on but no plug, the loop
+   * behaves as today. `batch` files a draft into the day's one combined approval and returns its id (null = file it alone);
+   * `preview` gets each 완료 loop job so a reviewed UI change can be previewed.
+   */
+  stage2?: { batch?: (req: { title: string; detail: string; root: string; run: string }) => Promise<string | null>; preview?: (run: RunItem) => Promise<void> };
 }
 
 export const kstDay = (ms: number) => new Date(ms + 9 * 3600_000).toISOString().slice(0, 10);
@@ -159,7 +178,8 @@ export function createLoop(deps: LoopDeps) {
   const save = async (st: LoopState) => {
     // keep the state small: the last 500 handled runs, 60 launches, 20 stalls
     const h = Object.entries(st.handled).sort((a, b) => b[1].at.localeCompare(a[1].at)).slice(0, 500);
-    await writeJson(p.state, { ...st, handled: Object.fromEntries(h), launches: st.launches.slice(-60), stalled: st.stalled.slice(-20) });
+    const m = Object.entries(st.measured).sort((a, b) => b[1].localeCompare(a[1])).slice(0, 500);
+    await writeJson(p.state, { ...st, handled: Object.fromEntries(h), launches: st.launches.slice(-60), stalled: st.stalled.slice(-20), measured: Object.fromEntries(m), asked: st.asked.slice(-200) });
   };
 
   /** Every loop job still running gets SIGTERM (stoppable PIDs only; guard.ts still decides). */
@@ -180,6 +200,20 @@ export function createLoop(deps: LoopDeps) {
     return { engine: 'codex', why: `${claudeWhy} → Codex` };
   }
 
+  /** Metrics for ended loop jobs, then new lessons; stage-2 preview for 완료 ones. Never throws. Returns the hook switches. */
+  async function learnStep(learn: LearnService, st: LoopState, runs: RunItem[]): Promise<LoopHooks | null> {
+    try {
+      await learn.sync(runs);
+      const rejected = new Set((await learn.lessons()).filter((l) => l.kind === 'rejected').map((l) => l.ref));
+      const ms = await learn.measure(runs, st.measured, (root) => st.asked.filter((a) => a.root === root && rejected.has(a.id)).length);
+      const hooks = await learn.hooks();
+      if (hooks.preview.enabled && deps.stage2?.preview) {
+        for (const m of ms) { const r = runs.find((x) => x.id === m.run); if (r && m.status === 'done') await deps.stage2.preview(r).catch(() => {}); }
+      }
+      return hooks;
+    } catch { return null; }
+  }
+
   return {
     paths: p,
     config,
@@ -189,11 +223,13 @@ export function createLoop(deps: LoopDeps) {
       const every = cfg.everyMin * 60_000;
       const quiet = cfg.enabled && !k && (last === null ? !!cfg.enabledAt && now() - Date.parse(cfg.enabledAt) > 3 * every : now() - last > 3 * every);
       const running = runs?.find((r) => r.loop && (r.alive || r.working))?.id ?? null;
+      const learn = deps.learn ? await learnStatus(deps.learn).catch(() => undefined) : undefined;
       return {
         enabled: cfg.enabled, killed: k, dailyCap: cfg.dailyCap, chainCap: cfg.chainCap, today: todayCount(st),
         lastTickAt: st.lastTickAt,
         nextAt: cfg.enabled && !k && last !== null && !quiet ? new Date(Math.max(now(), last + every)).toISOString() : null,
         timerQuiet: quiet, last: st.last, stalled: st.stalled.slice(-5).reverse(), running,
+        ...(learn ? { learn } : {}),
       };
     },
     /** The 켜기/끄기 switch. Turning it on starts the clock: only jobs that end from now on are continued. */
@@ -232,8 +268,9 @@ export function createLoop(deps: LoopDeps) {
           await done({ act: 'killed', why: stopped.length ? `KILL 파일 · 멈춤 ${stopped.join(', ')}` : 'KILL 파일 있음' });
           return out;
         }
-        if (todayCount(st) >= cfg.dailyCap) { await done({ act: 'daily-cap', why: `오늘 ${todayCount(st)}/${cfg.dailyCap}회` }); return out; }
         const runs = await deps.jobs.list();
+        const hooks = deps.learn ? await learnStep(deps.learn, st, runs) : null;
+        if (todayCount(st) >= cfg.dailyCap) { await done({ act: 'daily-cap', why: `오늘 ${todayCount(st)}/${cfg.dailyCap}회` }); return out; }
         const busy = runs.find((r) => r.loop && (r.alive || r.working));
         if (busy) { await done({ act: 'busy', run: busy.id, why: '루프 작업이 아직 실행 중' }); return out; }
         const since = cfg.enabledAt ? Date.parse(cfg.enabledAt) : now();
@@ -263,8 +300,12 @@ export function createLoop(deps: LoopDeps) {
           if (!draft || draft.empty) { await done({ act: 'nothing-next', run: r.id, why: 'REPORT 에 다음 단계가 없음' }); continue; }
           if (draft.risks.length) {
             const words = draft.risks.map((k) => RISK_LABEL[k]).join('·');
-            const id = await deps.approvals.request({ title: `${draft.title} (${words})`, from: 'msg-loop', mode: 'msg', detail: `자가 개선 루프가 만든 다음 작업 초안입니다. ${words} 가 들어 있어 실행하지 않았습니다.\n\n${draft.brief}` });
-            await done({ act: 'to-approval', run: r.id, approval: id, why: `${words} → 정하실 일` });
+            const req = { title: `${draft.title} (${words})`, detail: `자가 개선 루프가 만든 다음 작업 초안입니다. ${words} 가 들어 있어 실행하지 않았습니다.\n\n${draft.brief}` };
+            // stage 2: with batchApproval on and a plug, the draft joins the day's one approval; otherwise it is filed alone
+            const batched = hooks?.batchApproval.enabled && deps.stage2?.batch ? await deps.stage2.batch({ ...req, root, run: r.id }).catch(() => null) : null;
+            const id = batched ?? (await deps.approvals.request({ ...req, from: 'msg-loop', mode: 'msg' }));
+            st.asked.push({ id, root, run: r.id });
+            await done({ act: 'to-approval', run: r.id, approval: id, why: `${words} → 정하실 일${batched ? ' (묶음)' : ''}` });
             continue;
           }
           const abs = draft.cwd ? (draft.cwd.startsWith('~/') ? path.join(deps.home, draft.cwd.slice(2)) : draft.cwd) : null;
@@ -292,6 +333,14 @@ export function createLoop(deps: LoopDeps) {
 }
 
 export type LoopService = ReturnType<typeof createLoop>;
+
+async function learnStatus(learn: LearnService): Promise<NonNullable<LoopStatus['learn']>> {
+  const [lessons, hooks, metrics] = await Promise.all([learn.lessons(), learn.hooks(), fs.readFile(learn.paths.metrics, 'utf8').catch(() => '')]);
+  const lastLine = metrics.trimEnd().split('\n').pop();
+  let lastMetric: LoopMetric | null = null;
+  try { lastMetric = lastLine ? (JSON.parse(lastLine) as LoopMetric) : null; } catch { lastMetric = null; }
+  return { lessons: lessons.length, lastMetric, hooks };
+}
 
 /** The one-line Korean for a decision, for the overview and the CLI. */
 export function decisionText(d: LoopDecision): string {

@@ -109,7 +109,7 @@ export interface NextDraft {
 const shortTitle = (t: string) => t.replace(/^\s*(?:BRIEF\s*[—:-]\s*|#\s*)/i, '').replace(/^다음 작업\s*[—:-]\s*/, '').replace(/\s+/g, ' ').trim().slice(0, 70);
 
 /** The next brief for a run, from its REPORT.md (and its BRIEF.md for the work folder). Pure. */
-export function draftNext(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'title' | 'statusKind' | 'status' | 'reason' | 'cwd'>; report: string | null; brief: string | null }): NextDraft {
+export function draftNext(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'title' | 'statusKind' | 'status' | 'reason' | 'cwd'>; report: string | null; brief: string | null; /** loop-learn's lessons section, written in as is (never judged for risk). */ lessons?: string }): NextDraft {
   const { run } = o;
   const { items, from } = o.report ? nextItems(o.report) : { items: [], from: [] };
   const blocked = run.statusKind === 'blocked' || run.statusKind === 'partial';
@@ -128,6 +128,7 @@ export function draftNext(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'titl
     '## 할 일',
     ...todo.map((t) => `- ${t}`),
     '',
+    ...(o.lessons?.trim() ? [o.lessons.trim(), ''] : []),
     '## 지킬 것',
     '- 로컬 커밋만 한다. push·PR·merge·배포·서비스 재시작·파일 삭제가 필요하면 하지 말고 `msg-approve request` 로 승인함에 올린다.',
     '- 끝나면 무엇을 했고 무엇이 남았는지 REPORT.md 의 "다음 단계" 와 "남은 약점" 에 적는다.',

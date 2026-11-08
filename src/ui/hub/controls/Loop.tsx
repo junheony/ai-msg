@@ -18,6 +18,15 @@ export function loopLine(l: LoopStatus, now: number): string {
   return `켜짐 · 오늘 ${l.today}/${l.dailyCap}회 · ${l.timerQuiet ? '타이머 응답 없음' : next ? `다음 예정 ${next}` : '다음 예정 기록 없음'}`;
 }
 
+const STATUS_WORD: Record<string, string> = { done: '완료', blocked: '막힘', partial: '일부', other: '기타', none: '보고 없음' };
+
+/** One metrics line in words: how it ended, how long, the stated test pass rate. */
+export function metricText(m: NonNullable<NonNullable<LoopStatus['learn']>['lastMetric']>): string {
+  const min = m.durationMs === null ? null : Math.max(1, Math.round(m.durationMs / 60_000));
+  const tests = m.tests ? `테스트 ${Math.round(m.tests.passRate * 100)}% (${m.tests.passed}/${m.tests.total})` : '테스트 기록 없음';
+  return [STATUS_WORD[m.status] ?? m.status, min === null ? null : `${min}분`, tests, m.ownerRejected + m.ownerReverted ? `거절·되돌림 ${m.ownerRejected + m.ownerReverted}` : null].filter(Boolean).join(' · ');
+}
+
 /**
  * 자가 개선 루프: off by default. On, the systemd timer continues one finished worktree job per tick (loop.ts). The
  * switch and 즉시 정지 both go through the confirm; 즉시 정지 writes KILL, which only a manual `rm` undoes.
@@ -34,12 +43,16 @@ export function LoopPanel({ feed, loop, now }: { feed: ControlsFeed; loop: LoopS
         <div><span>마지막 점검</span><b>{relTime(loop.lastTickAt, now)}</b></div>
         <div><span>마지막 결정</span><b>{loop.last ? `${ACT[loop.last.act]} · ${loop.last.why}` : '아직 없음'}</b></div>
         {loop.running && <div><span>지금 실행</span><b><code>{loop.running}</code></b></div>}
+        {loop.learn && <div><span>배운 것</span><b className="num">{loop.learn.lessons ? `거절·되돌림 ${loop.learn.lessons}건 — 다음 브리프에 들어감` : '아직 없음'}</b></div>}
+        {loop.learn?.lastMetric && <div><span>마지막 측정</span><b className="num">{metricText(loop.learn.lastMetric)}</b></div>}
+        {loop.learn && (loop.learn.hooks.preview.enabled || loop.learn.hooks.batchApproval.enabled) && <div><span>다음 단계 훅</span><b>{[loop.learn.hooks.preview.enabled && '자동 미리보기', loop.learn.hooks.batchApproval.enabled && `묶음 승인 ${loop.learn.hooks.batchApproval.at}`].filter(Boolean).join(' · ')} (켜짐, 연결 전)</b></div>}
       </dl>
       {loop.timerQuiet && <p className="ctl-hint">켜져 있지만 타이머가 30분 넘게 돌지 않았어요. systemd 타이머가 설치되지 않았을 수 있어요 (deploy/systemd/README.md).</p>}
       {loop.killed && <p className="ctl-hint">다시 켜려면 서버에서 <code>rm ~/.msg/loop/KILL</code> 을 직접 지우세요.</p>}
+      {/* the stop is loud only while there is something to stop; on an idle loop it is one quiet outline */}
       <div className="ctl-actions">
         {canSwitch && <button type="button" className="ctl-btn ghost" onClick={() => setAsk(loop.enabled ? 'off' : 'on')}>{loop.enabled ? '끄기' : '켜기'}</button>}
-        {feed.api.loopKill && !loop.killed && <button type="button" className="ctl-btn danger" onClick={() => setAsk('kill')}>즉시 정지</button>}
+        {feed.api.loopKill && !loop.killed && <button type="button" className={`ctl-btn ${loop.enabled || loop.running ? 'danger' : 'ghost danger-text'}`} onClick={() => setAsk('kill')}>즉시 정지</button>}
       </div>
       {ask && (
         <CtlConfirm

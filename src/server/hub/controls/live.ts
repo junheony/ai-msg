@@ -9,7 +9,7 @@ import { liveFactoryRunner } from './factory';
 import type { SeatUsage } from './engines';
 import { createControls } from './http';
 import { createBotTasks, createJobs } from './jobs';
-import { createLoopLive } from './loop-live';
+import { createLearnLive, createLoopLive } from './loop-live';
 
 export function seatsOf(snap: UsageSnapshot | null): SeatUsage[] {
   if (!snap) return [];
@@ -19,7 +19,9 @@ export function seatsOf(snap: UsageSnapshot | null): SeatUsage[] {
 export function createHubControlsLive(o: { home: string; token: string; usage: () => UsageSnapshot | null }) {
   const root = path.join(o.home, '.msg');
   const approvals = createApprovals({ root });
-  const jobs = createJobs({ home: o.home, secrets: [o.token] });
+  // every 다음 작업 draft carries the owner's past rejections and reverts (loop-learn.ts)
+  const learn = createLearnLive({ home: o.home, root, approvals });
+  const jobs = createJobs({ home: o.home, secrets: [o.token], lessons: () => learn.lessonLines() });
   return createControls({
     root, home: o.home, token: o.token, modes: HUB_MODE_IDS,
     approvals, jobs,
