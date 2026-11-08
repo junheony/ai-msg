@@ -1,0 +1,56 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { BlogPost, BlogResponse } from '../../shared/blog-types';
+import { BlogPage, publishedPosts, upcomingPosts, whenText } from './BlogPanel';
+
+afterEach(cleanup);
+
+const post = (over: Partial<BlogPost>): BlogPost => ({ id: over.title ?? 'p', title: 'p', state: 'DRAFT', channel: 'naver', owner: 'naver-bot', scheduledAt: null, publishedAt: null, url: null, ...over });
+const response = (over: Partial<BlogResponse> = {}): BlogResponse => ({
+  posts: [], rejected: 0, skipped: 0, sources: { pipeline: 'ok', singlePosts: 'ok' },
+  naver: { state: 'missing', updatedAt: null, weeklyViews: [], neighbors: null }, ...over,
+});
+
+describe('blog lists', () => {
+  it('keeps approved, ready and dated posts as upcoming, soonest first and undated last', () => {
+    const list = upcomingPosts([
+      post({ title: 'undated', state: 'APPROVED' }), post({ title: 'later', state: 'READY', scheduledAt: '2026-11-12' }),
+      post({ title: 'soon', state: 'DRAFT', scheduledAt: '2026-11-10' }), post({ title: 'plain draft' }), post({ title: 'done', state: 'DONE' }),
+    ]);
+    expect(list.map((p) => p.title)).toEqual(['soon', 'later', 'undated']);
+  });
+  it('lists published posts newest first', () => {
+    const list = publishedPosts([post({ title: 'a', state: 'DONE', publishedAt: '2026-11-01' }), post({ title: 'b', state: 'DONE', publishedAt: '2026-11-06' })]);
+    expect(list.map((p) => p.title)).toEqual(['b', 'a']);
+  });
+  it('shows KST and never invents an hour', () => {
+    expect(whenText('2026-11-06T14:08:00Z')).toBe('11.06 23:08');
+    expect(whenText('2026-11-06')).toBe('11.06');
+  });
+});
+
+describe('BlogPage', () => {
+  it('shows 데이터 대기 중 when the 네이버 file does not exist, and has no write controls', async () => {
+    render(<BlogPage api={{ get: async () => response({ posts: [post({ title: '승인 글', state: 'APPROVED' })] }) }} />);
+    expect((await screen.findByTestId('blog-naver-wait')).textContent).toContain('데이터 대기 중');
+    expect(within(screen.getByTestId('blog-upcoming')).getByText('승인 글')).toBeTruthy();
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['다시 불러오기']);
+  });
+  it('separates owners and links a published post', async () => {
+    render(<BlogPage api={{ get: async () => response({ posts: [post({ title: '네이버 글', state: 'DONE', url: 'https://blog.naver.com/a/1', publishedAt: '2026-11-06' }), post({ title: '티스토리 글', channel: 'tistory', owner: 'blog-auto' })] }) }} />);
+    await waitFor(() => expect(screen.getByTestId('blog-owner-blog-auto').textContent).toContain('티스토리 글'));
+    expect(screen.getByTestId('blog-owner-blog-auto').textContent).not.toContain('네이버 글');
+    expect(within(screen.getByTestId('blog-published')).getByRole('link').getAttribute('href')).toBe('https://blog.naver.com/a/1');
+  });
+  it('shows views and neighbours once the file exists', async () => {
+    render(<BlogPage api={{ get: async () => response({ naver: { state: 'ok', updatedAt: '2026-11-09T01:00:00+09:00', weeklyViews: [{ week: '2026-W45', views: 1200 }], neighbors: { total: 90, mutual: 40, pending: 3 } } }) }} />);
+    const naver = await screen.findByTestId('blog-naver');
+    expect(naver.textContent).toContain('서로이웃40');
+    expect(naver.textContent).not.toContain('데이터 대기 중');
+  });
+  it('says what failed when the first load fails', async () => {
+    render(<BlogPage api={{ get: async () => { throw new Error('서버가 응답하지 않았어요 (500).'); } }} />);
+    expect(await screen.findByText(/서버가 응답하지 않았어요/)).toBeTruthy();
+  });
+});
