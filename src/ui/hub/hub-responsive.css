@@ -160,3 +160,10 @@
 @media (hover: none) and (pointer: coarse) {
   .hub-menu .hub-kbd, .hub-menu .hub-menu-foot { display: none; }
 }
+
+/* the mode switch is one fixed width on every tab (the longest name fits), so 개요 ↔ 터미널 moves nothing in the bar:
+   the 상태 요약 starts at the same x whichever mode is named, and the terminal's chip looks like every other mode's */
+@media (min-width: 721px) {
+  .topbar .hub-switch, .topbar .hub-switch.hub-on { min-width: 168px; border-color: var(--line-strong); }
+  .topbar .hub-switch > svg:last-child { margin-left: auto; }
+}

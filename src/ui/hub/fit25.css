@@ -32,7 +32,7 @@
    chip. Here the badge is its shield (its name stays in the label and the tooltip, and the composer chip says it in
    words) and the chip drops its heading and bar, the way the phone bar already does. */
 @media (min-width: 721px) and (max-width: 1099.98px) {
-  .app[data-terminal] .topbar { flex-wrap: nowrap; column-gap: 6px; }
+  .app[data-terminal] .topbar { flex-wrap: nowrap; }
   .app[data-terminal] .topbar .perm-badge-full { display: none; }
   .app[data-terminal] .topbar .pane-head-chips { flex: 0 0 auto; }
   .app[data-terminal] .topbar .pane-head-chips > .perm-badge { padding: 0 6px; }
@@ -41,10 +41,6 @@
   .app[data-terminal] .topbar .usage-strip-head,
   .app[data-terminal] .topbar .usage-summary .usage-seg-bar { display: none; }
   .app[data-terminal] .topbar .usage-strip-wrap { min-width: 0; flex: 0 1 auto; }
-}
-@media (min-width: 721px) and (max-width: 899.98px) {
-  /* the mode switch keeps its icon; its name is the session title's room */
-  .app[data-terminal] .topbar .hub-switch-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
 /* ── a phone or a duo turned sideways (wide, ≤560 tall) ──
