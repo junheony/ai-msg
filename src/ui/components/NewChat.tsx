@@ -189,7 +189,7 @@ export function NewChat({ projects, pins = [], sessionIcons = {}, defaultCwd, on
         <h1 className="newchat-greeting"><EngineMark engine={engine === 'auto' ? 'claude' : engine} decorative />{greeting(new Date(t).getHours())}</h1>
         <p className="newchat-invitation">작업할 폴더와 엔진을 고르고, 다음 할 일을 알려주세요.</p>
         {projects.length === 0 ? (
-          <p className="muted">프로젝트가 없습니다. 사이드바의 폴더 열기로 시작하거나 ~/.config/deck/projects.json 에 고정 프로젝트를 적어두세요.</p>
+          <p className="muted">아직 고른 폴더가 없어요. 왼쪽 + 메뉴의 폴더 열기로 작업할 폴더를 고르면 여기서 바로 시작할 수 있어요.</p>
         ) : (
           <form className="newchat-box" onSubmit={(e) => { e.preventDefault(); start(); }}
             onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
