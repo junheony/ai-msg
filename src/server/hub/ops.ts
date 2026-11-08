@@ -369,7 +369,9 @@ export async function collectOps(deps: HubDeps): Promise<HubMode> {
   for (const p of printers) {
     const main = p.profile === 'main';
     if (!p.up && (modePaused || p.paused === 'off')) {
-      alerts.push({ level: 'info', text: `${p.name}(${p.hostLabel}) 멈춤 · ${p.sub}`, at: p.heartbeat });
+      // All printers parked on purpose: the headline, the 가동 tile and each printer card already say so — repeating
+      // every one under 주의 made a deliberate stop read like four warnings.
+      if (!modePaused) alerts.push({ level: 'info', text: `${p.name}(${p.hostLabel}) 멈춤 · ${p.sub}`, at: p.heartbeat });
       continue;
     }
     if (!p.up) {

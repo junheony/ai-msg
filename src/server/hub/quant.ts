@@ -506,8 +506,8 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   /* ── page ── */
   const activeJobs = iocJobs.filter((j) => j.process === 'active');
   // One fact: where G1 stands against its 7-day clock. mid, IOC and friends each have their own tile right below.
-  const headline = g1.daysDone === null ? `G1 PAPER 자료 없음 — 최종 판정 ${finalAt}`
-    : g1.verdict ? `G1 PAPER 판정 ${g1.verdict.text}`
+  const headline = g1.verdict ? `G1 PAPER 판정 ${g1.verdict.text}`
+    : g1.daysDone === null ? `G1 PAPER 자료 없음 — 최종 판정 ${finalAt}`
     : `G1 PAPER ${g1.daysDone}/${g1.daysNeeded}일 — 최종 판정 ${finalAt}`;
   const decisions: string[] = [];
   if (g1.process === 'inactive' && endMs !== null && now < endMs) decisions.push('G1 PAPER 프로세스 멈춤 확인');

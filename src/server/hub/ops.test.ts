@@ -350,7 +350,8 @@ describe('OPS collector', () => {
       expect(m.paused?.signal).toBe('메인 유닛 꺼 둠 · 서브1 정상 종료 · 서브2 launchd 내림 · 서브3 launchd 내림');
       expect(m.paused?.since).toBe(new Date(sec(-80_000) * 1000).toISOString());
       expect(m.alerts.filter((a) => a.level !== 'info')).toEqual([]);
-      expect(m.alerts.find((a) => /메인/.test(a.text))?.text).toBe('메인(서버) 멈춤 · 유닛 꺼 둠 (자동 시작 끔) · 하트비트 22시간 13분 전');
+      expect(m.alerts.find((a) => /메인/.test(a.text))).toBeUndefined(); // the why is on the 가동 tile, not a 주의 row
+      expect(m.page!.kpis.find((k) => k.label === '가동 프린터')?.hint).toMatch(/메인 유닛 꺼 둠/);
       expect(m.page!.headline).toMatch(/^프린터 4대 모두 멈춤 — 일부러 꺼 둔 상태$/);
       expect(m.page!.decision).toMatch(/^조치 없음/);
       expect(cards(m.page!.sections).map((c) => c.state)).toEqual(['idle', 'idle', 'idle', 'idle']);

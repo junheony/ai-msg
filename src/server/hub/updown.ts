@@ -305,7 +305,7 @@ export async function collectUpdown(deps: HubDeps): Promise<HubMode> {
   /* headline · decision · KPIs */
   // One fact the owner needs in three seconds: is the fleet beating the coin-flip control? Win rate, calls, yesterday and
   // the round sit in the KPI row right under it, so they are not repeated here (anti-slop: one headline, not a dot list).
-  const edgeWord = edgePp === null ? '' : Math.abs(edgePp) < 0.5 ? '대조군과 차이 없음' : edgePp > 0 ? '대조군보다 앞섬' : '대조군보다 뒤처짐';
+  const edgeWord = edgePp === null ? '' : Math.abs(edgePp) < 0.5 ? '대조군과 0.5%p 안쪽' : edgePp > 0 ? '대조군보다 앞섬' : '대조군보다 뒤처짐';
   const headline = rate7 === null ? `페이퍼 · ${rec ? '7일 콜 없음' : TUNNEL_NOTE}${roundNo ? ` · 라운드 #${roundNo}` : ''}`
     : ctrlRate7 !== null && edgePp !== null ? `7일 엣지 ${edgePp >= 0 ? '+' : '−'}${fmtPct(Math.abs(edgePp), 1)}p — ${edgeWord}`
     : `7일 승률 ${fmtRate(rate7)} — 대조군 자료 없음`;

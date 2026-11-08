@@ -381,6 +381,10 @@ function rdeps(over: { files?: Record<string, string | undefined>; size?: Record
 }
 
 describe('QUANT current research', () => {
+  it('a verdict file leads even when the daily tallies are gone (verdict is checked before 자료 없음)', async () => {
+    const m = await collectQuant(deps({ ...FULL, files: { ...FULL.files, [`${G1}/out/G1_verdict.json`]: JSON.stringify({ verdict: 'FAIL' }) } }));
+    expect(m.page!.headline).toBe('G1 PAPER 판정 FAIL');
+  });
   it('leads with G1 PAPER 5/7 as pending — a verdict needs its own file, never an automatic PASS', async () => {
     const m = await collectQuant(rdeps());
     expect(m.page!.headline).toBe('G1 PAPER 5/7일 — 최종 판정 11/10 00:45 이후');
