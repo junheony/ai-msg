@@ -9,7 +9,7 @@ import { createRequestHandler, SECURITY_HEADERS } from '../http';
 import { SessionIndex } from '../sessions/SessionIndex';
 import { UsageService } from '../usage/UsageService';
 import { rootsOf, testRegistry } from '../../shared/accounts.testkit';
-import { HUB_PROXY_CSP, decodedProxyPath, parseHubProxyPath, rewriteProxiedText, upstreamPath } from './proxy';
+import { HUB_PROXY_CSP, HUB_PROXY_TARGETS, NEXUS_DENY_RE, PROXY_DENY_RE, decodedProxyPath, embedNavShim, injectShim, parseHubProxyPath, rewriteLocation, rewriteProxiedText, upstreamPath } from './proxy';
 import type { HubStatus } from '../../shared/hub-types';
 
 const TOKEN = 'f'.repeat(64);
@@ -18,6 +18,8 @@ let server: http.Server;
 let upstream: http.Server;
 let upstreamPort = 0;
 const seen: { method: string; url: string; headers: http.IncomingHttpHeaders }[] = [];
+/** Responses held open for the timeout test, ended at the close. */
+const slow: http.ServerResponse[] = [];
 const COOKIE = { cookie: `deck_session=${cookieValueFor(TOKEN)}` };
 const STATUS: HubStatus = { modes: [], host: 'deck-host.example.ts.net', generated_at: '2026-10-30T10:00:00.000Z' };
 
@@ -29,6 +31,14 @@ beforeAll(async () => {
     if (req.url === '/app.js?v=1') { res.writeHead(200, { 'content-type': 'application/javascript' }); res.end('fetch("/api/snapshot.json", { cache: "no-store" })'); return; }
     if (req.url === '/big.js') { res.writeHead(200, { 'content-type': 'application/javascript' }); const chunk = 'a'.repeat(1024 * 1024); for (let i = 0; i < 9; i += 1) res.write(chunk); res.end(); return; }
     if (req.url === '/bin') { res.writeHead(200, { 'content-type': 'application/octet-stream' }); res.end(Buffer.from([0, 1, 2, 3])); return; }
+    // a Next.js-shaped upstream (the NEXUS dashboard)
+    if (req.url === '/crime') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', vary: 'RSC, Next-Router-State-Tree', 'x-frame-options': 'DENY' }); res.end('<!DOCTYPE html><html><head><meta charset="utf-8"><script src="/_next/static/a.js"></script></head><body><a href="/basket">b</a><img src="/icons/x.png"></body></html>'); return; }
+    if (req.url?.startsWith('/crime?_rsc=')) { res.writeHead(200, { 'content-type': 'text/x-component', vary: 'RSC' }); res.end('1:I["/_next/static/chunks/app/crime/page.js"]\n2:["$","a",null,{"href":"/basket"}]\n'); return; }
+    if (req.url === '/signal') { res.writeHead(307, { location: '/crime' }); res.end(); return; }
+    if (req.url === '/abs') { res.writeHead(302, { location: `http://127.0.0.1:${upstreamPort}/crime?x=1#top` }); res.end(); return; }
+    if (req.url === '/away') { res.writeHead(302, { location: 'https://other.example/x' }); res.end(); return; }
+    if (req.url === '/wallets' || req.url === '/tokens' || req.url === '/api/wallet-feed') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}'); return; }
+    if (req.url === '/slow') { slow.push(res); return; }
     res.writeHead(404, { 'content-type': 'text/plain' }); res.end('nope');
   });
   await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
@@ -42,12 +52,12 @@ beforeAll(async () => {
   await attachments.init();
   server = http.createServer(createRequestHandler({
     token: TOKEN, uiDir, usage, index, attachments, build: () => null, version: '0.1.0-test',
-    hub: { status: { status: async () => STATUS }, proxyTargets: { quant: { port: upstreamPort }, ops: { port: upstreamPort, root: '/ops' }, dead: { port: 1 } } },
+    hub: { status: { status: async () => STATUS }, proxyTargets: { quant: { port: upstreamPort }, ops: { port: upstreamPort, root: '/ops' }, dead: { port: 1 }, nx: { port: upstreamPort, next: true, deny: NEXUS_DENY_RE, timeoutMs: 400 } } },
   }));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });
-afterAll(() => { server.close(); upstream.close(); });
+afterAll(() => { for (const r of slow) r.end(); server.close(); upstream.close(); });
 
 describe('GET /api/hub/status', () => {
   it('needs the cookie, answers the aggregator JSON, and is GET only', async () => {
@@ -146,7 +156,101 @@ describe('/hub/p/<id>/ embed proxy', () => {
   });
 });
 
+describe('/hub/p/nx/ (a Next.js app-router upstream: the NEXUS dashboard)', () => {
+  it('is wired by default as `nexus` on 127.0.0.1:3005 with the NEXUS deny list and a longer timeout', () => {
+    expect(HUB_PROXY_TARGETS.nexus).toMatchObject({ port: 3005, next: true, deny: NEXUS_DENY_RE });
+    expect(HUB_PROXY_TARGETS.nexus!.timeoutMs!).toBeGreaterThanOrEqual(45_000);
+  });
+
+  it('passes the router headers upstream (and only there), keeps Vary, and rewrites the RSC payload', async () => {
+    seen.length = 0;
+    const rsc = await fetch(`${base}/hub/p/nx/crime?_rsc=abc`, { headers: { ...COOKIE, rsc: '1', 'next-router-state-tree': '%5B%22%22%5D', 'next-url': '/crime' } });
+    expect(rsc.status).toBe(200);
+    expect(rsc.headers.get('content-type')).toContain('text/x-component');
+    expect(rsc.headers.get('vary')).toBe('RSC');
+    expect(await rsc.text()).toBe('1:I["/hub/p/nx/_next/static/chunks/app/crime/page.js"]\n2:["$","a",null,{"href":"/basket"}]\n');
+    expect(seen[0]).toMatchObject({ url: '/crime?_rsc=abc', headers: { rsc: '1', 'next-router-state-tree': '%5B%22%22%5D', 'next-url': '/crime' } });
+    expect(seen[0]!.headers.cookie).toBeUndefined();
+    seen.length = 0;
+    await fetch(`${base}/hub/p/quant/api/snapshot.json`, { headers: { ...COOKIE, rsc: '1', 'next-router-state-tree': 'x' } });
+    expect(seen[0]!.headers.rsc).toBeUndefined();
+    expect(seen[0]!.headers['next-router-state-tree']).toBeUndefined();
+  });
+
+  it('puts the navigation shim at the top of <head>, rewrites assets, and drops the upstream X-Frame-Options', async () => {
+    const res = await fetch(`${base}/hub/p/nx/crime`, { headers: COOKIE });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-frame-options')).toBeNull();
+    expect(res.headers.get('content-security-policy')).toBe(HUB_PROXY_CSP);
+    const html = await res.text();
+    expect(html.indexOf('<script data-hub-embed="nav">')).toBe(html.indexOf('<head>') + '<head>'.length);
+    expect(html).toContain('var P="/hub/p/nx"');
+    expect(html).toContain('src="/hub/p/nx/_next/static/a.js"');
+    expect(html).toContain('src="/hub/p/nx/icons/x.png"');
+    expect(html).toContain('href="/basket"'); // page links stay as written: the shim prefixes them on click / the router fetches them through fetch()
+    expect(Number(res.headers.get('content-length'))).toBe(Buffer.byteLength(html));
+    // other upstreams get no shim
+    expect(await (await fetch(`${base}/hub/p/ops/`, { headers: COOKIE })).text()).not.toContain('data-hub-embed');
+  });
+
+  it('brings redirects back under the prefix: root-relative, and absolute ones to the upstream itself; elsewhere is left alone', async () => {
+    const rel = await fetch(`${base}/hub/p/nx/signal`, { headers: COOKIE, redirect: 'manual' });
+    expect(rel.status).toBe(307);
+    expect(rel.headers.get('location')).toBe('/hub/p/nx/crime');
+    const abs = await fetch(`${base}/hub/p/nx/abs`, { headers: COOKIE, redirect: 'manual' });
+    expect(abs.headers.get('location')).toBe('/hub/p/nx/crime?x=1#top');
+    const away = await fetch(`${base}/hub/p/nx/away`, { headers: COOKIE, redirect: 'manual' });
+    expect(away.headers.get('location')).toBe('https://other.example/x');
+  });
+
+  it('allows the dashboard\'s wallet/token analytics pages but still refuses key/login/auth paths — with a sentence when a page was asked for', async () => {
+    for (const p of ['/hub/p/nx/wallets', '/hub/p/nx/tokens', '/hub/p/nx/api/wallet-feed']) expect((await fetch(`${base}${p}`, { headers: COOKIE })).status).toBe(200);
+    for (const p of ['/hub/p/nx/accounts/keys', '/hub/p/nx/api/auth/login', '/hub/p/nx/api/obs/r2/gokeys/key', '/hub/p/nx/secrets.json']) {
+      const r = await fetch(`${base}${p}`, { headers: COOKIE });
+      expect(r.status).toBe(403);
+      expect(r.headers.get('content-type')).toContain('application/json');
+    }
+    expect(seen.some((s) => /keys|login|gokeys/.test(s.url))).toBe(false);
+    const page = await fetch(`${base}/hub/p/nx/accounts/keys`, { headers: { ...COOKIE, accept: 'text/html,application/xhtml+xml' } });
+    expect(page.status).toBe(403);
+    expect(page.headers.get('content-type')).toContain('text/html');
+    expect(page.headers.get('content-security-policy')).toBe(HUB_PROXY_CSP);
+    expect(await page.text()).toContain('MSG 안에서 열지 않아요');
+    // the quant/ops deny list is unchanged
+    expect((await fetch(`${base}/hub/p/quant/wallet.json`, { headers: COOKIE })).status).toBe(403);
+    expect(PROXY_DENY_RE.test('/wallet.json')).toBe(true);
+    expect(NEXUS_DENY_RE.test('/wallets')).toBe(false);
+    expect(NEXUS_DENY_RE.test('/accounts/keys')).toBe(true);
+    expect(NEXUS_DENY_RE.test('/api/auth/login')).toBe(true);
+  });
+
+  it('answers 502 when the upstream is slower than the target\'s own timeout', async () => {
+    const res = await fetch(`${base}/hub/p/nx/slow`, { headers: COOKIE });
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: '업스트림 연결 실패' });
+  });
+});
+
 describe('proxy helpers', () => {
+  it('rewrites a Location under the prefix only when it points back at the upstream', () => {
+    const t = { port: 3005 };
+    expect(rewriteLocation('/crime', '/hub/p/nexus/', t)).toBe('/hub/p/nexus/crime');
+    expect(rewriteLocation('/hub/p/nexus/crime', '/hub/p/nexus/', t)).toBe('/hub/p/nexus/crime');
+    expect(rewriteLocation('http://127.0.0.1:3005/a?b=1', '/hub/p/nexus/', t)).toBe('/hub/p/nexus/a?b=1');
+    expect(rewriteLocation('http://localhost:3005/a', '/hub/p/nexus/', t)).toBe('/hub/p/nexus/a');
+    expect(rewriteLocation('http://127.0.0.1:3010/a', '/hub/p/nexus/', t)).toBe('http://127.0.0.1:3010/a');
+    expect(rewriteLocation('//evil.example/x', '/hub/p/nexus/', t)).toBe('//evil.example/x');
+    expect(rewriteLocation('https://x.example/', '/hub/p/nexus/', t)).toBe('https://x.example/');
+  });
+  it('injects the shim after <head> (or first when there is none); the shim carries the prefix and a parent message', () => {
+    const shim = embedNavShim('/hub/p/nexus/');
+    expect(shim.startsWith('<script data-hub-embed="nav">')).toBe(true);
+    expect(shim).toContain('var P="/hub/p/nexus"');
+    expect(shim).toContain("'nexus-embed:nav'");
+    expect(shim).toContain('serviceWorker');
+    expect(injectShim('<html><head lang="ko"><title>x</title></head></html>', 'S')).toBe('<html><head lang="ko">S<title>x</title></head></html>');
+    expect(injectShim('<p>x</p>', 'S')).toBe('S<p>x</p>');
+  });
   it('parses hub paths and maps the root', () => {
     expect(parseHubProxyPath('/hub/p/quant/api/x')).toEqual({ id: 'quant', rest: '/api/x' });
     expect(parseHubProxyPath('/hub/p/quant')).toEqual({ id: 'quant', rest: '' });
@@ -168,5 +272,7 @@ describe('proxy helpers', () => {
   });
   it('rewrites only known root-absolute prefixes', () => {
     expect(rewriteProxiedText('url(/img/a.png) "/api/x" \'/css/y\' "/" "/other" a/b "/favicon.ico"', '/hub/p/q/')).toBe('url(/hub/p/q/img/a.png) "/hub/p/q/api/x" \'/hub/p/q/css/y\' "/" "/other" a/b "/hub/p/q/favicon.ico"');
+    // a next target's scripts: assets gain the prefix, API literals stay (the page concatenates them; the shim prefixes at fetch time)
+    expect(rewriteProxiedText('"/api/engine"+"/api/paper-pnl" "/_next/static/a.js" `/logos/${x}` "/icons/i.png"', '/hub/p/nexus/', true)).toBe('"/api/engine"+"/api/paper-pnl" "/hub/p/nexus/_next/static/a.js" `/hub/p/nexus/logos/${x}` "/hub/p/nexus/icons/i.png"');
   });
 });

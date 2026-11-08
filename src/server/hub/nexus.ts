@@ -25,13 +25,13 @@ const nameOf = (v: unknown): string | null => (typeof v === 'string' ? v : isObj
 /** Array bounds for the home view (the live JSON is ~25 KB; the hub status is pushed to every client). */
 export const NEXUS_LIMITS = { actions: 20, near: 20, ops: 20, recent: 20, feed: 30, coins: 15, score: 20, real: 20, bins: 200, halts: 20 } as const;
 
-/** The dashboard's tabs (lib/v2/ia.ts): 지금 / 상장 / 갭 / 지갑 / 더보기 → outside links. */
+/** The dashboard's tabs (lib/v2/ia.ts): 지금 / 상장 / 갭 / 지갑 / 더보기 → pages inside the NEXUS tab. */
 const TAB_PATHS: [string, string][] = [['지금', '/'], ['상장', '/listing'], ['갭', '/arb'], ['지갑', '/coins'], ['더보기', '/alerts']];
 const VKO: Record<string, string> = { bithumb: '빗썸', upbit: '업비트', coinone: '코인원', korbit: '코빗', binance: '바이낸스', bybit: '바이빗', okx: 'OKX', gate: '게이트', bitget: '비트겟', mexc: 'MEXC', htx: 'HTX', kucoin: '쿠코인' };
 const HALT_KO: Record<string, string> = { paused: '입출금 중단', withdraw_only: '입금 중단', deposit_only: '출금 중단' };
 
 
-/** Only http(s) URLs or site-relative paths survive; a path is rewritten onto the outside dashboard. */
+/** Only http(s) URLs or site-relative paths survive; a path is rewritten onto the dashboard base (the embed prefix). */
 export function hrefOf(v: unknown, dash: string): string | null {
   const s = str(v, 300);
   if (!s) return null;
@@ -564,14 +564,15 @@ function homeView(h: NexusHome, now: number): { alerts: HubAlert[]; rows: [strin
 
 export async function collectNexus(deps: HubDeps): Promise<HubMode> {
   const dash = (deps.links?.nexus ?? DEFAULT_LINKS.nexus).replace(/\/+$/, '');
-  const links: HubLink[] = [{ label: '대시보드', href: dash }];
+  // The dashboard opens inside the NEXUS tab (NexusHome's frame); the link is kept for the rail and marked embed.
+  const links: HubLink[] = [{ label: '대시보드', href: `${dash}/`, embed: true }];
   const [eng, home] = await Promise.all([cachedProbe(deps, 'engine'), cachedProbe(deps, 'home')]);
   const sources: HubSource[] = [eng.source, home.source];
   const nexus = isObj(home.data) ? attachNexusPanel(mapNexusHome(home.data, dash), isObj(eng.data) ? eng.data : null, deps.now()) : undefined;
   if (!isObj(eng.data) && !nexus) {
     if (eng.pending || home.pending) {
       const m = downMode('nexus', 'NEXUS', { ...eng.source, error: '불러오는 중' }, links);
-      return { ...m, state: 'unknown', sources, alerts: [{ level: 'info', text: '엔진·대시보드 첫 응답을 기다리는 중 (4초+)', hint: '다음 갱신(15초)에 반영' }], page: page('엔진 불러오는 중…', '첫 응답이 느립니다 — 다음 갱신에 반영', [], [sec.raw('원본 대시보드', dash, { note: '외부 대시보드 (새 탭)' })]) };
+      return { ...m, state: 'unknown', sources, alerts: [{ level: 'info', text: '엔진·대시보드 첫 응답을 기다리는 중 (4초+)', hint: '다음 갱신(15초)에 반영' }], page: page('엔진 불러오는 중…', '첫 응답이 느립니다 — 다음 갱신에 반영', [], [sec.raw('대시보드', `${dash}/`, { note: 'MSG 안에서 열림 · 읽기 전용', open: true, embed: true })]) };
     }
     const m = downMode('nexus', 'NEXUS', eng.source, links); m.sources = sources; m.alerts.push({ level: 'warn', text: '대시보드 응답 없음' }); return m;
   }
@@ -593,10 +594,8 @@ export async function collectNexus(deps: HubDeps): Promise<HubMode> {
   const pick = (labels: string[]): HubKpi[] => labels.map((l) => E?.kpis.find((k) => k.label === l)).filter((k): k is HubKpi => !!k);
   const kpis: HubKpi[] = H ? [...H.kpis, ...pick(['전략 실행', '신호 / 체결', '일간 손익', '열린 포지션'])] : (E?.kpis.slice(0, 6) ?? []);
   // No 요약 kv: the home already says all of it (할 일, 국내갭, 24h, KOL, 상장, 유닛). Without the home, the engine page stands alone.
-  const sections: HubSection[] = [
-    ...(E?.sections ?? []),
-    sec.raw('원본 대시보드', dash, { note: '외부 대시보드 (새 탭)' }),
-  ];
+  // No 원본 대시보드 frame here: NexusHome opens every dashboard page inside the tab itself.
+  const sections: HubSection[] = [...(E?.sections ?? [])];
   const metrics: Record<string, HubMetricValue> = { ...(E?.metrics ?? {}), ...(nexus ? { '할 일': nexus.actions.length } : {}) };
   return {
     id: 'nexus', name: 'NEXUS', state, lastActivity: E?.lastScan ?? nexus?.ts ?? new Date(now).toISOString(), metrics, alerts: sortAlerts(alerts), links, sources,

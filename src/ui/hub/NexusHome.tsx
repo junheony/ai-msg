@@ -1,13 +1,17 @@
 /**
  * NEXUS 지금: the standalone dashboard's home (components/v2/InboxPage.tsx + HomeParts.tsx) ported read-only.
  * Same order of things — tabs · 시장 one-liner · 할 일 cards · 오늘 12시간 띠 · 상장 · 지갑 흐름 · 신호 성적표 · 운영 메모 —
- * minus the hero answer block and every decide/act button. Links go to the outside dashboard in a new tab.
+ * minus the hero answer block and every decide/act button. Every dashboard page opens inside this tab: the links are
+ * same-origin paths under the hub's embed proxy (`/hub/p/nexus/…`), and picking one swaps the summary for a frame
+ * (`?hub=nexus&nx=/crime` opens the tab straight on that page). Only a true outside URL still opens a new tab.
  * The data is `mode.nexus` (server-mapped, secrets stripped); this file only formats and lays it out.
  */
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { NexusAction, NexusFeedItem, NexusHome as NexusHomeData, NexusOp } from '../../shared/hub-types';
 import { pctBp, usd1kBp } from '../../shared/bp';
+import { NEXUS_EMBED_PREFIX, NEXUS_VIEW_PARAM, cleanNexusView, nexusEmbedHref, nexusViewLabel, nexusViewOf } from '../../shared/nexus-embed';
 import { routeKo } from '../../shared/nexus-words';
-import { ExternalIcon } from './HubIcons';
+import { ExternalIcon, ReloadIcon } from './HubIcons';
 import { relTime } from './time';
 import './nexus.css';
 
@@ -66,9 +70,21 @@ const STALE = { pulse: 300, peg: 300, kol: 900, bins: 600 } as const;
 /** Past this point of the band the 지금 label hangs left of its line, or a phone-width track would cut it off. */
 const NOW_FLIP_PCT = 70;
 
-const Ext = ({ href, children, className = 'nx-ext', title }: { href: string; children: React.ReactNode; className?: string; title?: string }) => (
-  <a className={className} href={href} target="_blank" rel="noopener noreferrer" title={title}>{children} <ExternalIcon /></a>
-);
+/** Where a link opens: a dashboard page (under the embed prefix) swaps the summary for the frame; null returns to the summary. */
+const NxNav = createContext<(view: string | null) => void>(() => {});
+/** The dashboard base every section builds its page links on (`/hub/p/nexus`), read off the tabs the server sent. */
+const dashBase = (home: NexusHomeData): string => (home.tabs[0]?.href ?? NEXUS_EMBED_PREFIX).replace(/\/+$/, '') || NEXUS_EMBED_PREFIX;
+const plainClick = (e: React.MouseEvent): boolean => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+
+/** A link: a dashboard page opens inside the tab (a plain click; modifier clicks keep the browser's own behaviour), anything else in a new tab. */
+const Ext = ({ href, children, className = 'nx-ext', title }: { href: string; children: React.ReactNode; className?: string; title?: string }) => {
+  const go = useContext(NxNav);
+  const view = nexusViewOf(href);
+  if (view !== null) {
+    return <a className={`${className} in`} href={href} title={title} onClick={(e) => { if (!plainClick(e)) return; e.preventDefault(); go(view); }}>{children}</a>;
+  }
+  return <a className={className} href={href} target="_blank" rel="noopener noreferrer" title={title}>{children} <ExternalIcon /></a>;
+};
 const Empty = ({ text }: { text: string }) => <div className="nx-empty">{text}</div>;
 const Sec = ({ title, note, right, children, testid }: { title: string; note?: React.ReactNode; right?: React.ReactNode; children: React.ReactNode; testid: string }) => (
   <section className="sec open-static nx-sec" data-testid={testid}>
@@ -79,14 +95,25 @@ const Sec = ({ title, note, right, children, testid }: { title: string; note?: R
 
 /* ───────── parts ───────── */
 
-function Tabs({ home, now }: { home: NexusHomeData; now: number }) {
+/** The tab strip: 지금 is this summary; the dashboard's other tabs open their page in the frame below. */
+function Tabs({ home, now, view }: { home: NexusHomeData; now: number; view: string | null }) {
   const h = home.head;
+  const go = useContext(NxNav);
+  const here = view === null ? null : view.replace(/[?#].*$/, '').replace(/\/+$/, '') || '/';
   return (
     <div className="nx-top">
       <nav className="nx-tabs" aria-label="NEXUS 탭">
-        {home.tabs.map((t) => (t.label === '지금'
-          ? <span key={t.label} className="nx-tab on" aria-current="page">{t.label}</span>
-          : <a key={t.label} className="nx-tab" href={t.href} target="_blank" rel="noopener noreferrer">{t.label} <ExternalIcon /></a>))}
+        {home.tabs.map((t) => {
+          if (t.label === '지금') {
+            return view === null
+              ? <span key={t.label} className="nx-tab on" aria-current="page">{t.label}</span>
+              : <a key={t.label} className="nx-tab" href="/?hub=nexus" onClick={(e) => { if (!plainClick(e)) return; e.preventDefault(); go(null); }}>{t.label}</a>;
+          }
+          const path = nexusViewOf(t.href);
+          const on = path !== null && here === path.replace(/\/+$/, '');
+          if (path === null) return <a key={t.label} className="nx-tab" href={t.href} target="_blank" rel="noopener noreferrer">{t.label} <ExternalIcon /></a>;
+          return <a key={t.label} className={`nx-tab${on ? ' on' : ''}`} aria-current={on ? 'page' : undefined} href={t.href} onClick={(e) => { if (!plainClick(e)) return; e.preventDefault(); go(path); }}>{t.label}</a>;
+        })}
       </nav>
       <div className="nx-fresh">
         <span className={`hub-st ${home.late ? 'warn' : 'ok'}`}><i />데이터 {ageOf(home.ts, now)}{home.late ? ' · 지연' : ''}</span>
@@ -373,13 +400,10 @@ function CoinCard({ c, kind }: { c: NonNullable<NexusHomeData['panel']>['crimeDr
 
 function CrimeSec({ home }: { home: NexusHomeData }) {
   const p = home.panel;
-  let origin = '';
-  try { origin = new URL(home.tabs[0]?.href ?? '').origin; } catch { origin = ''; }
-  if (!origin || origin.includes('127.0.0.1')) origin = 'http://max-linuxserver.tail88e649.ts.net:3005';
-  if (!p && !home.summary) return null;
+  const base = dashBase(home);
   if (!p) return null;
   return (
-    <Sec title="크라임" testid="nx-crime" note={`운전 ${p.crimeDriving.length} · 대기 ${p.crimeWaiting.length} · 우리 신호 먼저 ${p.signalFirst.length}`} right={<Ext href={`${origin}/crime`}>크라임 전체</Ext>}>
+    <Sec title="크라임" testid="nx-crime" note={`운전 ${p.crimeDriving.length} · 대기 ${p.crimeWaiting.length} · 우리 신호 먼저 ${p.signalFirst.length}`} right={<Ext href={`${base}/crime`}>크라임 전체</Ext>}>
       {p.crimeDriving.length === 0 ? <Empty text="지금 운전 중인 종목 없음" /> : <div className="nx-tiles">{p.crimeDriving.map((c) => <CoinCard key={c.sym} c={c} kind="drive" />)}</div>}
       {p.crimeWaiting.length > 0 && (
         <details className="nx-fold" open={p.crimeWaiting.length <= 6}>
@@ -400,11 +424,9 @@ function CrimeSec({ home }: { home: NexusHomeData }) {
 function SmallSec({ home }: { home: NexusHomeData }) {
   const p = home.panel;
   if (!p) return null;
-  let origin = '';
-  try { origin = new URL(home.tabs[0]?.href ?? '').origin; } catch { origin = ''; }
-  if (!origin || origin.includes('127.0.0.1')) origin = 'http://max-linuxserver.tail88e649.ts.net:3005';
+  const base = dashBase(home);
   return (
-    <Sec title="소형주" testid="nx-small" note={p.small.length ? `강한 자리 ${p.small.length}` : '강한 자리 없음'} right={<Ext href={`${origin}/smallcap`}>소형주 전체</Ext>}>
+    <Sec title="소형주" testid="nx-small" note={p.small.length ? `강한 자리 ${p.small.length}` : '강한 자리 없음'} right={<Ext href={`${base}/smallcap`}>소형주 전체</Ext>}>
       {p.small.length === 0 ? <Empty text="지금 눈에 띄는 소형주 없음" /> : (
         <div className="nx-tiles">
           {p.small.map((s) => (
@@ -474,11 +496,9 @@ function WalletSec({ home, now }: { home: NexusHomeData; now: number }) {
 function LabSec({ home }: { home: NexusHomeData }) {
   const p = home.panel;
   if (!p) return null;
-  let origin = '';
-  try { origin = new URL(home.tabs[0]?.href ?? '').origin; } catch { origin = ''; }
-  if (!origin || origin.includes('127.0.0.1')) origin = 'http://max-linuxserver.tail88e649.ts.net:3005';
+  const base = dashBase(home);
   return (
-    <Sec title="연구소 모의 카드" testid="nx-lab" note={`모의 ${p.labN}장 · 실거래 없음`} right={<Ext href={`${origin}/smallcap`}>연구소 자리</Ext>}>
+    <Sec title="연구소 모의 카드" testid="nx-lab" note={`모의 ${p.labN}장 · 실거래 없음`} right={<Ext href={`${base}/smallcap`}>연구소 자리</Ext>}>
       {p.lab.length === 0 ? <Empty text="유효한 모의 카드 없음" /> : (
         <div className="nx-tiles">
           {p.lab.map((c) => (
@@ -573,59 +593,149 @@ function ActivityFeed({ home, now }: { home: NexusHomeData; now: number }) {
   );
 }
 
-/** Pages that live only on the Nexus dashboard — the hub keeps the headline numbers and links out (no second copy of the cards). */
+/** Pages that live only on the Nexus dashboard — the hub keeps the headline numbers here and opens the page itself in the frame. */
 const DASH_PAGES: [string, string, string][] = [
   ['/basket', '바스켓 분석', '종목별 크라임·SR·매매 카드·온체인'],
   ['/smallcap', '소형캡 판독', '상시 감시 + 크라임 판독기 v2'],
   ['/crime', '크라임', '단계·근거·과거 같은 패턴 결과'],
   ['/paper-pnl', '모의 손익', '모의 실행 가상 매매 성적'],
-  ['/', '지금', '할 일 카드·오늘 12시간·상장·지갑 흐름'],
+  ['/', '대시보드 홈', '대시보드의 지금 화면 · 전체 메뉴'],
 ];
 
 function DashLinks({ home }: { home: NexusHomeData }) {
-  let origin = "";
-  try { origin = new URL(home.tabs[0]?.href ?? "").origin; } catch { origin = ""; }
-  if (!origin || origin.includes(":3000") || origin.includes("127.0.0.1")) {
-    origin = "http://max-linuxserver.tail88e649.ts.net:3005";
-  }
-  const open = home.actions.filter((a) => a.fold !== "fix").length;
-  const fix = home.actions.filter((a) => a.fold === "fix").length;
+  const base = dashBase(home);
+  const open = home.actions.filter((a) => a.fold !== 'fix').length;
+  const fix = home.actions.filter((a) => a.fold === 'fix').length;
   return (
-    <Sec title="화면 바로가기" testid="nx-links" note={`할 일 ${open}${fix ? ` · 고칠 것 ${fix}` : ""} · :3005`}>
+    <Sec title="화면 바로가기" testid="nx-links" note={`할 일 ${open}${fix ? ` · 고칠 것 ${fix}` : ''} · 이 탭 안에서 열림`}>
       <div className="nx-coins">
         {DASH_PAGES.map(([path, label, hint]) => (
-          <Ext key={path} href={`${origin}${path}`} title={hint}>{label}</Ext>
+          <Ext key={path} href={`${base}${path}`} title={hint}>{label}</Ext>
         ))}
       </div>
     </Sec>
   );
 }
 
-export function NexusHome({ home, now }: { home: NexusHomeData; now: number }) {
-  const full = typeof location !== "undefined" && new URLSearchParams(location.search).get("full") === "1";
+/* ───────── the frame: a dashboard page inside the tab ───────── */
+
+const VIEW_KEY = 'hub.nexus.view';
+/** The page to open first: `?nx=/crime` on the address (then removed), else the page this browser tab was on, else the summary. */
+// Only reads: a render React throws away (a lazy sibling suspending in the same pass) runs this again, so the address
+// must still carry the parameter then — `dropViewParam` removes it from the committed mount's effect.
+function initialView(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const v = cleanNexusView(new URLSearchParams(window.location.search).get(NEXUS_VIEW_PARAM));
+    if (v) return v;
+  } catch { /* no address to read */ }
+  try { return cleanNexusView(sessionStorage.getItem(VIEW_KEY)); } catch { return null; }
+}
+function dropViewParam(): void {
+  try {
+    const q = new URLSearchParams(window.location.search);
+    if (!q.has(NEXUS_VIEW_PARAM)) return;
+    q.delete(NEXUS_VIEW_PARAM);
+    const search = q.toString();
+    window.history.replaceState(null, '', window.location.pathname + (search ? `?${search}` : '') + window.location.hash);
+  } catch { /* address stays */ }
+}
+function rememberView(v: string | null): void {
+  try { if (v === null) sessionStorage.removeItem(VIEW_KEY); else sessionStorage.setItem(VIEW_KEY, v); } catch { /* not kept */ }
+}
+
+/**
+ * The dashboard page in a same-origin frame. `src` is fixed for the frame's life (feeding the followed location back
+ * would load every page twice); a new destination remounts it. The page's own navigations (the proxy's shim posts
+ * them, and the load event confirms) move `at`, which the bar's name and 새 창 link follow.
+ */
+function NexusFrame({ view, onAt }: { view: string; onAt: (path: string) => void }) {
+  const [src] = useState(() => nexusEmbedHref(view));
+  const [loaded, setLoaded] = useState(false);
+  const [frameKey, setFrameKey] = useState(0);
+  const frame = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin || e.source !== frame.current?.contentWindow) return;
+      const d = e.data as { type?: unknown; path?: unknown } | null;
+      if (!d || d.type !== 'nexus-embed:nav' || typeof d.path !== 'string') return;
+      const v = cleanNexusView(d.path);
+      if (v) onAt(v);
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, [onAt]);
+  const onLoad = () => {
+    setLoaded(true);
+    try {
+      const w = frame.current?.contentWindow;
+      const at = w?.location;
+      if (!at) return;
+      // The proxy's shim marks dashboard documents; one of those may show the bare path for a moment (it hydrates that way).
+      const shimmed = typeof (w as unknown as { __hubEmbed?: unknown }).__hubEmbed === 'string';
+      const v = nexusViewOf(at.pathname + at.search) ?? (shimmed ? cleanNexusView(at.pathname + at.search) : null);
+      if (v !== null) onAt(v);
+      // A page that left the prefix (a script set location.href = '/x') is brought back under it.
+      else if (at.origin === window.location.origin && at.pathname.startsWith('/') && !at.pathname.startsWith('/hub/')) at.replace(nexusEmbedHref(at.pathname + at.search));
+    } catch { /* not readable: the bar keeps the last page */ }
+  };
   return (
-    <div className="nx" data-testid="nexus-home">
-      <Tabs home={home} now={now} />
-      <Market home={home} />
-      <SummaryStrip home={home} />
-      <CrimeSec home={home} />
-      <SmallSec home={home} />
-      <OppSec home={home} />
-      <WalletSec home={home} now={now} />
-      <LabSec home={home} />
-      <StratSec home={home} />
-      <ActivityFeed home={home} now={now} />
-      <DashLinks home={home} />
-      {full ? (
-        <>
-          <Todo home={home} />
-          <Band home={home} now={now} />
-          <Listing home={home} now={now} />
-          <Flows home={home} now={now} />
-          <Score home={home} />
-          <Ops ops={home.ops} now={now} />
-        </>
-      ) : null}
+    <div className="hub-frame nx-frame" data-testid="nx-frame">
+      <div className="hub-fh">
+        <span className="hub-fh-title">{nexusViewLabel(view)}</span>
+        <span className="hub-fh-meta">{loaded ? '읽기 전용 · 대시보드 화면 그대로' : '불러오는 중…'}</span>
+        <button type="button" className="pill btn" onClick={() => { setLoaded(false); setFrameKey((k) => k + 1); }} aria-label="화면 새로고침"><ReloadIcon /> <span className="pill-label">새로고침</span></button>
+        <a className="pill btn" href={nexusEmbedHref(view)} target="_blank" rel="noopener noreferrer" aria-label="새 창에서 열기"><span className="pill-label">새 창</span> <ExternalIcon /></a>
+      </div>
+      <iframe key={frameKey} ref={frame} className="hub-iframe" title={`NEXUS ${nexusViewLabel(view)}`} src={src} onLoad={onLoad} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" />
     </div>
+  );
+}
+
+export function NexusHome({ home, now }: { home: NexusHomeData; now: number }) {
+  const full = typeof location !== 'undefined' && new URLSearchParams(location.search).get('full') === '1';
+  // Which dashboard page the frame shows (null = this summary). `want` is what was picked (a new pick reloads the
+  // frame); `at` follows the frame's own navigation so the bar names the page actually on screen.
+  const [want, setWant] = useState<{ view: string; n: number } | null>(() => { const v = initialView(); return v ? { view: v, n: 0 } : null; });
+  const [at, setAt] = useState<string | null>(want?.view ?? null);
+  const go = useCallback((v: string | null) => {
+    const clean = v === null ? null : cleanNexusView(v);
+    setWant(clean === null ? null : (w) => ({ view: clean, n: (w?.n ?? 0) + 1 }));
+    setAt(clean);
+  }, []);
+  const onAt = useCallback((p: string) => { setAt(p); }, []);
+  useEffect(() => { rememberView(at); }, [at]);
+  useEffect(() => { dropViewParam(); }, []);
+  const view = at ?? want?.view ?? null;
+  return (
+    <NxNav.Provider value={go}>
+      <div className="nx" data-testid="nexus-home" data-view={view ?? undefined}>
+        <Tabs home={home} now={now} view={view} />
+        {want ? <NexusFrame key={want.n} view={view ?? want.view} onAt={onAt} /> : (
+          <>
+            <Market home={home} />
+            <SummaryStrip home={home} />
+            <CrimeSec home={home} />
+            <SmallSec home={home} />
+            <OppSec home={home} />
+            <WalletSec home={home} now={now} />
+            <LabSec home={home} />
+            <StratSec home={home} />
+            <ActivityFeed home={home} now={now} />
+            <DashLinks home={home} />
+            {full ? (
+              <>
+                <Todo home={home} />
+                <Band home={home} now={now} />
+                <Listing home={home} now={now} />
+                <Flows home={home} now={now} />
+                <Score home={home} />
+                <Ops ops={home.ops} now={now} />
+              </>
+            ) : null}
+          </>
+        )}
+      </div>
+    </NxNav.Provider>
   );
 }

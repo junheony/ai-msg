@@ -142,3 +142,15 @@
 @media (max-width: 420px) {
   .nx-kpis, .nx-tiles { grid-template-columns: 1fr; }
 }
+
+/* Inside links (dashboard pages open in the frame below): a chevron instead of the outside-arrow icon */
+.nx-ext.in::after { content: '›'; font-weight: 700; opacity: .7; margin-left: 1px; }
+.nx-tab.in::after { content: none; }
+
+/* The frame: a dashboard page in the tab. Height follows the window, so the page's own scroll is the only scroll. */
+.hub-frame.nx-frame { height: max(480px, calc(100vh - 236px)); min-height: 480px; }
+.nx-frame > .hub-iframe { flex: 1; min-height: 0; }
+.nx-frame .hub-fh-meta { font-family: var(--font); }
+@media (max-width: 720px) {
+  .hub-frame.nx-frame { height: max(360px, calc(100vh - 170px)); min-height: 360px; }
+}

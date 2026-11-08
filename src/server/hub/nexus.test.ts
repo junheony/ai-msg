@@ -166,7 +166,9 @@ describe('collectNexus', () => {
     expect(m.page!.kpis.map((k) => k.label)).toEqual(['할 일', '국내갭 최고', '전략 실행', '신호 / 체결', '일간 손익', '열린 포지션']);
     expect(section(secs, /전략/)).toMatchObject({ kind: 'table' });
     expect(section(secs, /전략/)!.open).toBeFalsy();
-    expect(secs.at(-1)).toMatchObject({ kind: 'raw', href: 'http://dash.example:3005' });
+    // no 원본 대시보드 frame section: NexusHome opens the dashboard's pages inside the tab; the mode link carries the base
+    expect(secs.some((s) => s.kind === 'raw')).toBe(false);
+    expect(m.links).toEqual([{ label: '대시보드', href: 'http://dash.example:3005/', embed: true }]);
     expect(m.alerts.some((a) => a.text.includes('유닛 실패 2'))).toBe(true);
     expect(m.page!.kpis.map((k) => k.label)).toContain('할 일');
     expect(m.metrics['할 일']).toBe(20);

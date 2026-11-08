@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { NexusHome as NexusHomeData } from '../../shared/hub-types';
 import { ageOf, kstDay, NexusHome, sgn, usd } from './NexusHome';
 
 const T = Date.parse('2026-10-30T13:00:00Z'); // 22:00 KST
 const iso = (offsetMs: number): string => new Date(T + offsetMs).toISOString();
-const DASH = 'http://dash.example:3005';
+/** The server sends every dashboard href under the hub's embed prefix (shared/nexus-embed.ts). */
+const DASH = '/hub/p/nexus';
 const TABS = [['지금', '/'], ['상장', '/listing'], ['갭', '/arb'], ['지갑', '/coins'], ['더보기', '/alerts']].map(([label, p]) => ({ label: label!, href: `${DASH}${p}` }));
 
 function fixture(over: Partial<NexusHomeData> = {}): NexusHomeData {
@@ -45,7 +46,7 @@ const empty = (): NexusHomeData => fixture({ actions: [], near: [], ops: [], lis
 
 afterEach(cleanup);
 /* The sections below are the ?full=1 view; the default is the slim one (see 'slim default'). */
-beforeEach(() => { window.history.pushState({}, '', '/?full=1'); });
+beforeEach(() => { sessionStorage.clear(); window.history.pushState({}, '', '/?full=1'); });
 
 describe('NexusHome slim default', () => {
   it('shows today summary + 24h activity feed, then dash links; not the full dashboard sections', () => {
@@ -72,10 +73,13 @@ describe('NexusHome slim default', () => {
     expect(screen.getByTestId('nx-wallets').textContent).toContain('ONDO');
     const links = screen.getByTestId('nx-links');
     expect(links.textContent).toContain('바스켓 분석');
-    expect(links.textContent).toContain(':3005');
+    expect(links.textContent).toContain('이 탭 안에서 열림');
+    expect(links.textContent).not.toContain(':3005');
     const hrefs = [...links.querySelectorAll('a')].map((a) => a.getAttribute('href'));
-    expect(hrefs.some((h) => h && h.includes(':3005/basket'))).toBe(true);
-    expect(hrefs.every((h) => h && !h.includes(':3000') && !h.includes('127.0.0.1'))).toBe(true);
+    expect(hrefs).toEqual([`${DASH}/basket`, `${DASH}/smallcap`, `${DASH}/crime`, `${DASH}/paper-pnl`, `${DASH}/`]);
+    // nothing points at the loopback-only dashboard host or opens a new tab
+    expect(hrefs.every((h) => h && !h.includes(':3005') && !h.includes(':3000') && !h.includes('127.0.0.1'))).toBe(true);
+    expect([...links.querySelectorAll('a')].every((a) => a.getAttribute('target') === null)).toBe(true);
     expect(screen.queryByTestId('nx-todo')).toBeNull();
     expect(screen.queryByTestId('nx-band')).toBeNull();
   });
@@ -107,6 +111,11 @@ describe('NexusHome panel cards', () => {
     expect(screen.getByTestId('nx-crime').textContent).toContain('⑤조정');
     expect(screen.getByTestId('nx-crime').textContent).toContain('GWEI');
     expect(screen.getByTestId('nx-small').textContent).toContain('UAI');
+    // 크라임 전체 / 소형주 전체 / 연구소 자리: pages inside the tab, on the embed prefix (never the :3005 host)
+    expect(screen.getByTestId('nx-crime').querySelector('a.nx-ext')!.getAttribute('href')).toBe(`${DASH}/crime`);
+    expect(screen.getByTestId('nx-crime').querySelector('a.nx-ext')!.getAttribute('target')).toBeNull();
+    expect(screen.getByTestId('nx-small').querySelector('a.nx-ext')!.getAttribute('href')).toBe(`${DASH}/smallcap`);
+    expect(screen.getByTestId('nx-lab').querySelector('a.nx-ext')!.getAttribute('href')).toBe(`${DASH}/smallcap`);
     expect(screen.getByTestId('nx-opps').textContent).toContain('실행 따리');
     expect(screen.getByTestId('nx-lab').textContent).toContain('SIREN');
     const strat = screen.getByTestId('nx-strats').textContent!;
@@ -119,14 +128,82 @@ describe('NexusHome panel cards', () => {
 });
 
 describe('NexusHome', () => {
-  it('shows the tab strip: 지금 active, the other four as outside links in a new tab', () => {
+  it('shows the tab strip: 지금 active, the other four as same-origin links that open their page inside the tab', () => {
     render(<NexusHome home={fixture()} now={T} />);
     const nav = screen.getByRole('navigation', { name: 'NEXUS 탭' });
     expect(nav.querySelector('.nx-tab.on')!.textContent).toBe('지금');
     const links = nav.querySelectorAll('a');
     expect([...links].map((a) => [a.textContent!.trim(), a.getAttribute('href')])).toEqual([['상장', `${DASH}/listing`], ['갭', `${DASH}/arb`], ['지갑', `${DASH}/coins`], ['더보기', `${DASH}/alerts`]]);
-    for (const a of links) { expect(a.getAttribute('target')).toBe('_blank'); expect(a.getAttribute('rel')).toBe('noopener noreferrer'); }
+    for (const a of links) expect(a.getAttribute('target')).toBeNull();
     expect(screen.getByTestId('nexus-home').textContent).toContain('데이터 20초 전');
+    expect(screen.queryByTestId('nx-frame')).toBeNull();
+    // 상장 → the frame on /listing, the tab lit; 지금 → back to the summary
+    fireEvent.click(links[0]!);
+    const frame = screen.getByTestId('nx-frame');
+    expect(frame.querySelector('iframe')!.getAttribute('src')).toBe(`${DASH}/listing`);
+    expect(frame.querySelector('.hub-fh-title')!.textContent).toBe('상장');
+    expect(nav.querySelector('.nx-tab.on')!.textContent).toBe('상장');
+    expect(screen.queryByTestId('nx-market')).toBeNull();
+    expect(screen.getByTestId('nexus-home').textContent).toContain('데이터 20초 전');
+    expect(sessionStorage.getItem('hub.nexus.view')).toBe('/listing');
+    fireEvent.click(screen.getByText('지금'));
+    expect(screen.queryByTestId('nx-frame')).toBeNull();
+    expect(screen.getByTestId('nx-market')).toBeTruthy();
+    expect(nav.querySelector('.nx-tab.on')!.textContent).toBe('지금');
+    expect(sessionStorage.getItem('hub.nexus.view')).toBeNull();
+  });
+  it('opens a section link inside the tab (갭 전체 → /arb), names the page in the bar, and keeps a modifier click for the browser', () => {
+    render(<NexusHome home={fixture()} now={T} />);
+    const gap = screen.getByTestId('nx-opps').querySelector('a.nx-ext')!;
+    expect(gap.textContent).toContain('갭 전체');
+    // a modifier click is left to the browser (new tab): the handler must not prevent it — seen above React's root
+    // listener on document, which then stops jsdom from actually navigating
+    let left: boolean | null = null;
+    const watch = (e: Event) => { left = !e.defaultPrevented; e.preventDefault(); };
+    document.addEventListener('click', watch);
+    fireEvent.click(gap, { ctrlKey: true });
+    document.removeEventListener('click', watch);
+    expect(left).toBe(true);
+    expect(screen.queryByTestId('nx-frame')).toBeNull();
+    fireEvent.click(gap);
+    const frame = screen.getByTestId('nx-frame');
+    const iframe = frame.querySelector('iframe')!;
+    expect(iframe.getAttribute('src')).toBe(`${DASH}/arb`);
+    expect(iframe.getAttribute('sandbox')).toContain('allow-same-origin');
+    expect(frame.querySelector('.hub-fh-title')!.textContent).toBe('갭');
+    expect(frame.querySelector('a.pill')!.getAttribute('href')).toBe(`${DASH}/arb`);
+    // the frame tells where it went (the proxy's shim posts it): the bar follows without reloading the frame
+    fireEvent(window, new MessageEvent('message', { data: { type: 'nexus-embed:nav', path: '/crime?sym=FET' }, origin: window.location.origin, source: iframe.contentWindow }));
+    expect(frame.querySelector('.hub-fh-title')!.textContent).toBe('크라임 · FET');
+    expect(frame.querySelector('iframe')).toBe(iframe);
+    // a stranger's message is ignored
+    fireEvent(window, new MessageEvent('message', { data: { type: 'nexus-embed:nav', path: '/arb' }, origin: 'https://evil.example', source: iframe.contentWindow }));
+    expect(frame.querySelector('.hub-fh-title')!.textContent).toBe('크라임 · FET');
+  });
+  it('opens on the page `?nx=` names and drops the parameter; remembers the page across a re-render in this browser tab', () => {
+    window.history.replaceState(null, '', '/?hub=nexus&nx=%2Fcrime%3Fsym%3DXAN');
+    const r = render(<NexusHome home={fixture()} now={T} />);
+    expect(screen.getByTestId('nx-frame').querySelector('iframe')!.getAttribute('src')).toBe(`${DASH}/crime?sym=XAN`);
+    expect(screen.getByTestId('nx-frame').querySelector('.hub-fh-title')!.textContent).toBe('크라임 · XAN');
+    expect(window.location.search).toBe('?hub=nexus');
+    r.unmount();
+    render(<NexusHome home={fixture()} now={T} />);
+    expect(screen.getByTestId('nx-frame').querySelector('iframe')!.getAttribute('src')).toBe(`${DASH}/crime?sym=XAN`);
+    // a non-path value is refused
+    sessionStorage.clear();
+    window.history.replaceState(null, '', '/?nx=https%3A%2F%2Fevil.example');
+    cleanup();
+    render(<NexusHome home={fixture()} now={T} />);
+    expect(screen.queryByTestId('nx-frame')).toBeNull();
+  });
+  it('still opens a true outside URL in a new tab', () => {
+    const h = fixture();
+    h.activity = [{ ts: iso(-60_000), cat: 'listing', tone: 'info', venue: '', coin: '', title: 'x', summary: '', href: 'https://x.example/p' }];
+    render(<NexusHome home={h} now={T} />);
+    const a = screen.getByTestId('nx-activity').querySelector('a')!;
+    expect(a.getAttribute('href')).toBe('https://x.example/p');
+    expect(a.getAttribute('target')).toBe('_blank');
+    expect(a.getAttribute('rel')).toBe('noopener noreferrer');
   });
   it('has no hero answer block, only the one-line 시장 summary; and never a button', () => {
     const { container } = render(<NexusHome home={fixture()} now={T} />);
@@ -158,7 +235,7 @@ describe('NexusHome', () => {
     expect(open[0]!.querySelector('.nx-badge')!.className).toContain('warn');
     const link = open[0]!.querySelector('a')!;
     expect(link.getAttribute('href')).toBe(`${DASH}/crime?sym=FET`);
-    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('target')).toBeNull();
     expect(open[1]!.querySelector('a')).toBeNull();
     const folds = todo.querySelectorAll('details.nx-fold');
     expect(folds.length).toBe(2);
