@@ -342,6 +342,23 @@ export function denySummary(denied: EntryZones['denied']): string {
   return (Object.entries(denied) as [ZoneDenyReason, number][]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${DENY_KO[k] ?? k} ${n}`).join(' · ');
 }
 
+/**
+ * 추천 0 일 때 무엇이 비어 있는지 — a short map, not a wall: the evidence registry's state, the denial reasons with their
+ * counts (biggest first, the long tail folded into one count), the raw feed's size. Nothing here is a level or an order.
+ */
+export function missingMap(zones: EntryZones): { k: string; v: string }[] {
+  const ev = zones.evidence;
+  const denied = (Object.entries(zones.denied ?? {}) as [ZoneDenyReason, number][]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  const top = denied.slice(0, 4).map(([k, n]) => `${DENY_KO[k] ?? k} ${n}`), tail = denied.slice(4).reduce((a, [, n]) => a + n, 0);
+  const raw = Math.max(zones.raw?.length ?? 0, zones.valid ?? 0);
+  return [
+    { k: '검증 근거', v: !ev || ev.status === 'absent' ? '근거 파일 없음 (미제공) · 전략별 OOS 평가·표본·비용 모델이 있어야 추천 가능' : ev.status === 'error' ? '근거 파일 읽기 실패 · 고칠 때까지 추천 없음' : ev.records === 0 ? '근거 기록 0건 · 승인된 판정이 없음' : `근거 기록 ${ev.records}건 · 원시 자리가 참조하지 않음` },
+    { k: '미추천 사유', v: denied.length ? `${top.join(' · ')}${tail ? ` · 외 ${tail}` : ''}` : '없음 (원시 자리 없음)' },
+    { k: '원시 탐지', v: zones.via === 'none' ? '자리 피드 응답 없음' : raw ? `${raw}곳 · 모두 미검증 · 추천 수에 포함 안 됨` : '만료 전 자리 없음' },
+    { k: '주문', v: '없음 · 이 화면은 기록만 읽음' },
+  ];
+}
+
 export function ZoneBoard({ zones, now }: { zones: EntryZones; now: number }) {
   const rec = zones.recommended ?? [];
   const raw = zones.raw ?? [];
@@ -365,6 +382,11 @@ export function ZoneBoard({ zones, now }: { zones: EntryZones; now: number }) {
     <section id="hub-zones" className="sec open-static tl tl-zones" aria-label="좋은자리 후보" data-testid="tl-zones">
       <Head testid="tl-zones" title="좋은자리 후보" say={say} aside={aside} />
       {rec.length > 0 && <ul className="tl-zone-grid" data-testid="tl-zones-rec">{rec.map((r) => <ZoneCard key={r.zone.id} z={r.zone} now={now} rec={r.evidence} />)}</ul>}
+      {rec.length === 0 && (
+        <dl className="tl-missing" data-testid="tl-missing" aria-label="추천 0 · 부족한 것">
+          {missingMap(zones).map((r) => <div key={r.k}><dt>{r.k}</dt><dd>{r.v}</dd></div>)}
+        </dl>
+      )}
       {/* the raw feed: one closed fold, opt-in, no control beyond the disclosure itself */}
       <details className="tl-raw" data-testid="tl-zones-raw">
         <summary className="tl-raw-sum"><span className="tl-raw-title">{RAW_WORD} ({valid})</span><span className="tl-raw-say">{rawSay}</span></summary>

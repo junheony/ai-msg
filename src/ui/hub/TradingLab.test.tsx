@@ -93,6 +93,16 @@ describe('TradingLab', () => {
     const head = screen.getByTestId('tl-zones-head');
     expect(head.textContent).toContain(NO_REC); expect(head.textContent).toContain('근거 파일 없음 (미제공)'); expect(head.textContent).toContain('미추천 사유 · 근거 파일 없음 12');
     expect(head.textContent).not.toMatch(/추천 \d+곳/); expect(screen.queryByTestId('tl-zones-rec')).toBeNull();
+    // the missing-evidence map: what would have to exist for a recommendation, in four short rows, no level, no order
+    const miss = screen.getByTestId('tl-missing');
+    expect(miss.tagName).toBe('DL');
+    const rows = [...miss.querySelectorAll('div')].map((d) => `${d.querySelector('dt')!.textContent}: ${d.querySelector('dd')!.textContent}`);
+    expect(rows.length).toBe(4);
+    expect(rows[0]).toContain('검증 근거: 근거 파일 없음 (미제공)');
+    expect(rows[1]).toContain('미추천 사유: 근거 파일 없음 12');
+    expect(rows[2]).toContain('원시 탐지: 12곳 · 모두 미검증 · 추천 수에 포함 안 됨');
+    expect(rows[3]).toContain('주문: 없음');
+    expect(miss.querySelectorAll('a, button').length).toBe(0);
     const fold = screen.getByTestId('tl-zones-raw') as HTMLDetailsElement;
     expect(fold.open).toBe(false);
     expect(fold.querySelector('summary')!.textContent).toContain(`${RAW_WORD} (12)`); expect(fold.querySelector('summary')!.textContent).toContain('만료 전 12곳');
@@ -113,6 +123,7 @@ describe('TradingLab', () => {
     const { container } = render(<TradingLab t={merged({ zones: rows, registry: EXAMPLE_REGISTRY(BOT_NOW) })} now={BOT_NOW} />);
     const head = screen.getByTestId('tl-zones-head');
     expect(head.textContent).toContain('추천 1곳'); expect(head.textContent).toContain('근거 기록 1건'); expect(head.textContent).toContain('미추천 사유 · 근거 참조 없음 1');
+    expect(screen.queryByTestId('tl-missing')).toBeNull();
     const rec = screen.getByTestId('tl-zones-rec');
     expect(rec.querySelectorAll('li.tl-zone')).toHaveLength(1);
     expect(rec.textContent).toContain(REC_WORD); expect(rec.textContent).toContain('EXAMPLE'); expect(within(rec).getByTestId(`tl-zone-ev-${EXAMPLE_EVIDENCE_ID}`).textContent).toContain('표본 240');
