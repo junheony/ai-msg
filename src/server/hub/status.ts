@@ -359,6 +359,7 @@ export function liveHubDeps(opts: { home: string; host: string; self: () => HubS
     readTail: readTailOf,
     listDir: async (dir) => { try { return (await fs.readdir(dir)).filter((n) => !n.startsWith('.')).sort(); } catch { return null; } },
     fileMtime: async (file) => { try { return (await fs.stat(file)).mtimeMs; } catch { return null; } },
+    fileSize: async (file) => { try { return (await fs.stat(file)).size; } catch { return null; } },
     systemdShow: systemdShowUser,
     exec: execReadOnly,
     now: () => Date.now(),

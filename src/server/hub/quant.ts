@@ -6,6 +6,7 @@
  */
 import path from 'node:path';
 import type { HubAlert, HubCardItem, HubChartSeries, HubKpi, HubLevel, HubMetricValue, HubMode, HubSection, HubSource, HubState } from '../../shared/hub-types';
+import { DATA_KO, IOC_JOBS, PROCESS_KO, RESEARCH_KO, readG1, readHs, readIocJob, readStopEvidence } from './quantResearch';
 import { DAY_MS, HOUR_MS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, UNIT_STATE_KO, agoFrom, arr, downMode, fmtDate, fmtInt, fmtKrw, fmtKst, fmtNum, isObj, kpi, latestIso, num, objs, page, scrub, sec, showUnit, slowCache, sortAlerts, str, toIso, unitInfo, type HubDeps, type UnitInfo } from './shared';
 
 /* ───────── qa_dash snapshot (:8810) ───────── */
@@ -255,10 +256,12 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const links = [{ label: '열기', href: '/hub/p/quant/', embed: true }];
   const now = deps.now();
   const t0 = now;
+  const researchP = Promise.all([readG1(deps, now), Promise.all(IOC_JOBS.map((j) => readIocJob(deps, j))), readHs(deps), readStopEvidence(deps)]);
   const [{ data, source, stale: snapshotStale, at: snapshotAt }, fr, accountMetadata] = await Promise.all([snapshotOf(deps), friendsOf(deps).catch(() => ({ value: null, at: null, stale: true, error: '오류' })), accountMetadataOf(deps).catch(() => [])]);
+  const [g1, iocJobs, hs, stopEv] = await researchP;
   const friendsSrc: HubSource = { name: 'friends_snapshot.json', ok: fr.value !== null && !fr.stale, ms: Math.max(0, deps.now() - t0), ...(fr.error ? { error: fr.error } : fr.value === null ? { error: '파일 없음' } : {}) };
   const snap = isObj(data) ? data : null;
-  if (!snap && !fr.value) return { ...downMode('quant', 'QUANT', source, links), sources: [source, friendsSrc] };
+  if (!snap && !fr.value && !g1.latestDay && !g1.heartbeatAt) return { ...downMode('quant', 'QUANT', source, links), sources: [source, friendsSrc] };
   const tabs = snap ? parseSnapshot(snap) : [];
   const friends = fr.value;
   const today = fmtDate(new Date(now).toISOString());
@@ -362,123 +365,205 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
     return sec.chart('일별 순익 (원) 30일', dates.map((d) => d.slice(5)), series, { unit: '원', zero: true, open: true, note: `수수료 차감 후 · 오늘(${today.slice(5)}) 부분일 제외` });
   })();
 
-  /* ── paper unit cards ── */
-  const sg = tabs.find((t) => t.tab === 'sguard');
-  const sgTable = sg?.sections.find((s) => s.id === 'sg_table');
-  const scoreAsof = SG_UNITS.map((u) => units.find((x) => x.id === u.id)?.score?.asof ?? null).find((v) => v) ?? null;
-  const unitCards: HubCardItem[] = known.map((u) => {
-    const st = unitState(u);
-    const at = st === 'warn' ? stoppedAt(u) : st === 'bad' ? (u.info.exitedAt ?? u.info.since) : u.info.since;
-    const result = u.info.result === 'success' ? '정상 종료' : u.info.result === 'exit-code' ? '비정상 종료 (exit-code)' : u.info.result ? `Result=${u.info.result}` : '';
-    const sub = st === 'ok' ? `가동 ${at ? `${fmtKst(at)} 부터` : ''}${u.info.restarts ? ` · 재시작 ${u.info.restarts}` : ''}`.trim()
-      : st === 'bad' ? `실패 ${at ? fmtKst(at) : ''} · ${result || 'exit-code'}`.replace(/\s+·/, ' ·')
-      : st === 'warn' ? `정지 ${at ? fmtKst(at) : '시각 미상'}${result ? ` · ${result}` : ''}` : '상태 미상';
-    const rows: HubCardItem['rows'] = [];
-    if (u.score) {
-      rows.push({ label: '24h 체결 / 대금', value: `${tileStr(u.score, /^체결N/)} / ${tileStr(u.score, /^체결대금/)}` });
-      rows.push({ label: '24h markout5s 중앙', value: tileStr(u.score, /markout5s 중앙/) });
-      rows.push({ label: '24h crossed-at-fill', value: tileStr(u.score, /crossed/i) });
-      rows.push({ label: '24h 가드취소 touch/approach', value: `${tileStr(u.score, /가드취소 touch/)} / ${tileStr(u.score, /가드취소 approach/)}` });
-    }
-    if (u.fill) rows.push({ label: '마지막 체결', value: `${fmtKst(u.fill.at)}${u.fill.sym ? ` · ${u.fill.sym} ${u.fill.side}` : ''}`.trim() });
-    else if (u.live) rows.push({ label: '체결 1h', value: tileStr(u.live, /^체결 1h/) });
-    rows.push({ label: '역할', value: u.role || '—' });
-    return {
-      title: u.unit, badge: 'PAPER', state: st === 'ok' ? 'ok' : st === 'warn' ? 'warn' : st === 'bad' ? 'down' : 'unknown', sub, rows,
-      note: st === 'bad' ? `${UNIT_STATE_KO.failed} — 로그 확인 후 재시작/폐기 결정` : st === 'warn' && u.score ? '의도적 정지로 추정 — 기록 없음 · 24h 스코어는 10-09 A/B 채점' : st === 'warn' ? '정지 — 기록 없음' : '',
-    };
+  /* ── 현재: G0b V4 · G1 PAPER ── */
+  const g1Days = ((): string[] => { const out: string[] = []; if (!g1.periodFrom || !g1.periodTo) return out; for (let d = g1.periodFrom; d < g1.periodTo && out.length < 10; d = addDay(d, 1)) out.push(d); return out; })();
+  const g1Steps = g1Days.map((d): { label: string; state: 'done' | 'active' | 'todo' | 'blocked'; hint?: string } => ({
+    label: d.slice(5).replace('-', '/'),
+    state: g1.latestDay && d <= g1.latestDay ? 'done' : d <= today ? (g1.process === 'active' ? 'active' : 'blocked') : 'todo',
+    hint: g1.latestDay && d <= g1.latestDay ? '일일 보고 있음' : d === today ? '오늘 · 기록 중' : d < today ? '보고 대기 (다음 날 00:50 무렵)' : '예정',
+  }));
+  const mid = g1.models.find((m) => m.key === 'mid') ?? null;
+  const pess = g1.models.find((m) => m.key === 'pess') ?? null;
+  const passN = g1.criteria.filter((c) => c.pass === true).length;
+  const failC = g1.criteria.filter((c) => c.pass === false);
+  const finalAt = g1.periodTo ? `${g1.periodTo.slice(5).replace('-', '/')} 00:45 이후` : '미상';
+  const MODEL_KO: Record<string, string> = { mid: '중간 (mid)', pess: '비관 (pess)', opt: '낙관 (opt) · 참고' };
+  const g1Card: HubCardItem = {
+    title: 'G0b V4 · G1 PAPER', badge: 'PAPER ONLY',
+    state: g1.process === 'active' && g1.data === 'fresh' ? 'ok' : g1.process === 'unknown' || g1.data === 'unknown' ? 'unknown' : 'warn',
+    sub: `7일 전진검증 · ${g1.periodFrom ? `${g1.periodFrom.slice(5).replace('-', '/')}–${g1.periodTo?.slice(5).replace('-', '/') ?? '?'}` : '기간 미상'} · 실주문 없음`,
+    rows: [
+      { label: '진행', value: g1.daysDone === null ? '—' : `${g1.daysDone}/${g1.daysNeeded}일 완료${g1.latestDay ? ` (${g1.latestDay.slice(5).replace('-', '/')}까지)` : ''}`, status: g1.data === 'fresh' ? 'ok' : g1.data === 'stale' ? 'warn' : 'info' },
+      { label: '최종 판정', value: g1.verdict ? `${g1.verdict.text} · ${fmtKst(g1.verdict.at)}` : `아직 없음 · ${finalAt} 결과 파일로`, status: g1.research === 'final-pass' ? 'ok' : g1.research === 'fail' ? 'bad' : 'info' },
+      { label: '프로세스', value: `${PROCESS_KO[g1.process]}${g1.alive === true ? ' (PID 확인)' : g1.alive === false ? ' (PID 없음)' : ''}`, status: g1.process === 'active' ? 'ok' : g1.process === 'retired' ? 'info' : 'warn' },
+      { label: '심장박동', value: g1.heartbeatAt ? `${fmtKst(g1.heartbeatAt)} · ${agoFrom(g1.heartbeatAt, now)}` : '기록 없음', status: g1.heartbeatAt ? 'info' : 'warn' },
+      { label: '일일 보고', value: g1.latestAt ? `${DATA_KO[g1.data]} · ${fmtKst(g1.latestAt)} 작성` : DATA_KO[g1.data], status: g1.data === 'fresh' ? 'ok' : g1.data === 'stale' || g1.data === 'missing' ? 'warn' : 'info' },
+      { label: '사전등록', value: g1.prereg ? '있음 · 규칙 고정' : '파일 없음', status: g1.prereg ? 'info' : 'warn' },
+    ],
+    note: '심장박동이 살아 있어도 자료가 완전하거나 수익이 난다는 뜻은 아님 · 자동 PASS 없음',
+  };
+  const modelCard: HubCardItem = {
+    title: '체결 모형별 누적', badge: '시뮬레이션', state: 'idle',
+    sub: g1.latestDay ? `${g1.periodFrom?.slice(5).replace('-', '/') ?? '?'}–${g1.latestDay.slice(5).replace('-', '/')} · 진입일 기준` : '자료 없음',
+    rows: [
+      ...g1.models.map((m) => ({ label: MODEL_KO[m.key] ?? m.key, value: m.mean === null ? '—' : `${fmtBp(m.mean)}${m.ciLo !== null && m.ciHi !== null ? ` · 95% ${fmtNum(m.ciLo, 1)}~${fmtNum(m.ciHi, 1)}` : ''}${m.n !== null ? ` · ${fmtInt(m.n)}건` : ''}`, status: m.key === 'opt' ? 'info' as const : signStatus(m.mean) })),
+      { label: '최악 낙폭 (mid)', value: g1.worstDd === null ? '—' : fmtWon(g1.worstDd) },
+      { label: '8개 기준 중간 현황', value: g1.criteria.length ? `${passN}/${g1.criteria.length} 충족${failC.length ? ` · 미충족: ${failC.map((c) => c.label.replace(/^\d+\s*/, '')).join(', ')}` : ''}` : '—', status: 'info' },
+    ],
+    note: '중간 현황은 판정이 아님 · 친구 계정 수익과 합산하지 않음',
+  };
+
+  /* ── 현재: IOC 연구 ── */
+  const RS_STATUS: Partial<Record<string, 'ok' | 'warn' | 'bad' | 'info'>> = { blocked: 'warn', fail: 'bad' };
+  const iocCards: HubCardItem[] = iocJobs.map((j) => ({
+    title: j.title, badge: '연구 전용', state: j.process === 'active' ? 'ok' : j.research === 'blocked' ? 'warn' : 'idle',
+    sub: `${j.launchedAt ? `시작 ${fmtKst(j.launchedAt)}` : '시작 기록 없음'}${j.account ? ` · 계정 ${j.account}` : ''}${j.window ? ` · ${j.window}` : ''}`,
+    rows: ([
+      { label: '프로세스', value: `${PROCESS_KO[j.process]}${j.alive === true ? ' (PID 확인)' : ''}`, status: j.process === 'active' ? 'ok' : 'info' },
+      { label: '연구 단계', value: RESEARCH_KO[j.research], status: RS_STATUS[j.research] ?? 'info' },
+      { label: '체크리스트', value: j.checks ? `${j.checks.done} 완료 · ${j.checks.todo} 남음` : '—' },
+      { label: '마지막 진행 기록', value: j.progressAt ? `${fmtKst(j.progressAt)} · ${agoFrom(j.progressAt, now)}` : '—' },
+      { label: '보고서', value: j.report ? `${fmtKst(j.report.at)} 작성` : '아직 없음' },
+    ] as HubCardItem['rows']),
+    note: j.report ? plainStatus(j.report.status) : j.process === 'active' ? '진행 중 — 계획된 단계와 완료된 단계를 구분해 체크리스트로 셈' : j.reasons[0],
+  }));
+
+  /* ── IOC 연구: HS_N4 저장 결과 ── */
+  const pr = (v: number | null): string => (v === null ? '—' : v.toFixed(4).replace(/^0/, ''));
+  const kstWindow = (utcDay: string | null): string => (utcDay ? `${utcDay.slice(5).replace('-', '/')} 09:00 – ${addDay(utcDay, 1).slice(5).replace('-', '/')} 09:00` : '—');
+  const hsRows = hs.map((h) => [
+    kstWindow(h.day), h.cycle ? `c${h.cycle}` : '—', h.verdict === 'FOUND' ? '저장된 FOUND' : h.verdict ?? `읽기 실패 · ${h.reason ?? ''}`,
+    h.nonbnComb ? `${pr(h.nonbnComb.p)} / ${pr(h.nonbnComb.r)} / ${h.nonbnComb.n === null ? '—' : fmtInt(h.nonbnComb.n)}` : '—',
+    h.comb ? `${pr(h.comb.p)} / ${pr(h.comb.r)} / ${h.comb.n === null ? '—' : fmtInt(h.comb.n)}` : '—',
+    h.nonbnComb?.placebo === null || h.nonbnComb?.placebo === undefined ? '—' : pr(h.nonbnComb.placebo),
+    h.hashOk === true ? '일치' : h.hashOk === false ? '불일치 · 검증 대기' : '—',
+  ]);
+  const hsBad = hs.filter((h) => h.hashOk === false || h.reason);
+
+  /* ── 친구 계정 관측 (separate from our paper) ── */
+  const friendNote = `실계좌 관측 · 우리 PAPER 결과와 합산하지 않음 · 7일 = ${weekFrom.slice(5)}~${yday.slice(5)} · 순익은 수수료 후 · 자본은 원가 기준 · 스냅샷 ${fmtKst(friends?.ts ?? genAtOf(snap))}`;
+
+  /* ── 아카이브: legacy units (spec §6: all nine, with their stop record) ── */
+  const legacyRows = units.map((u) => {
+    const ev = stopEv.units[u.unit];
+    const nowState = u.info.active === 'missing' ? '유닛 없음' : `${UNIT_STATE_KO[u.info.active]}${u.info.fileState ? ` · ${u.info.fileState}` : ''}`;
+    return [u.unit, LEGACY_ROLE[u.unit] ?? u.role ?? '—', nowState, ev ? `${ev.active ?? '?'} · ${ev.file ?? '?'}` : LEGACY_STOP[u.unit] ?? '—'];
   });
 
-  /* ── red tiles grouped by reason ── */
+  /* ── red tiles grouped by reason (원본 qa_dash 표시) ── */
   let warnN = 0, badN = 0;
-  const groups: Record<'stopped' | 'sign' | 'archive' | 'other', { tab: Tab; s: Section; t: Tile }[]> = { stopped: [], sign: [], archive: [], other: [] };
+  const groups: Record<'stopped' | 'sign' | 'archive' | 'probe' | 'friend' | 'other', { tab: Tab; s: Section; t: Tile }[]> = { stopped: [], sign: [], archive: [], probe: [], friend: [], other: [] };
   for (const tab of tabs) for (const s of tab.sections) for (const t of s.items) {
     if (t.status !== 'warn' && t.status !== 'bad') continue;
     if (t.status === 'warn') warnN++; else badN++;
-    const g = s.id.startsWith('live_') ? 'stopped' : tab.tab === 'choi' ? 'sign' : tab.tab === 're' || /아카이브/.test(s.note) ? 'archive' : 'other';
+    const g = s.id.startsWith('live_') ? 'stopped' : tab.tab === 'choi' ? 'sign' : tab.tab === 're' || /아카이브/.test(s.note) ? 'archive' : tab.tab === 'ioc' ? 'probe' : tab.tab === 'upbit' ? 'friend' : 'other';
     groups[g].push({ tab, s, t });
   }
   const redN = warnN + badN;
-  /** `섹션: 라벨 = 값, 라벨 = 값 / 섹션: …` — the section title once per section, bounded. */
   const hintOf = (xs: { s: Section; t: Tile }[]): string => {
     const bySec = new Map<string, string[]>();
     for (const { s, t } of xs.slice(0, 8)) { const k = s.title.split(' — ')[0] ?? s.title; bySec.set(k, [...(bySec.get(k) ?? []), `${t.label} = ${tileText(t)}`]); }
     return [...bySec.entries()].map(([k, v]) => `${k}: ${v.join(', ')}`).join(' / ').slice(0, 240);
   };
   const redItems: { text: string; level: HubLevel | 'ok'; hint?: string }[] = [];
-  if (groups.stopped.length) redItems.push({ level: 'info', text: `정지 유닛 ${groups.stopped.length} — 라이브 1h 타일 (유닛 inactive · tel 기록 중단): ${[...new Set(groups.stopped.map((x) => x.s.id.slice(5)))].join('·')}`, hint: `페이퍼 A/B 가 ${stoppedDate ? fmtKst(stoppedDate) : '10-11'} 에 의도적으로 정지된 상태로 추정 — 장애 아님 (위 라이브 유닛 카드)` });
-  if (groups.sign.length) redItems.push({ level: 'info', text: `분석 값 부호 ${groups.sign.length} — 최O용 헷지 분석 (손익·낙폭·펀딩·basis 의 음수/양수에 색)`, hint: `아카이브 분석 값 — 부호에 따라 색만 붙음, 장애 아님: ${hintOf(groups.sign)}` });
-  if (groups.archive.length) redItems.push({ level: 'info', text: `7월 아카이브 판정 ${groups.archive.length} — 빗썸 RE 3계정 (메이커 회전 순익 음수 · 실자본 판정 NO-GO)`, hint: `2026-07 아카이브 판정, 라이브 아님: ${hintOf(groups.archive)}` });
-  // named by their own tiles (BRIEF22 §8: no 기타): "붉은 타일 2 — 디스크·메모리"
+  if (groups.stopped.length) redItems.push({ level: 'info', text: `옛 PAPER 실험 ${new Set(groups.stopped.map((x) => x.s.id)).size}개 — 보관 종료 (10월 A/B)`, hint: '의도된 정지 — 장애 아님 · 아래 아카이브 표' });
+  if (groups.probe.length) redItems.push({ level: 'info', text: 'IOC probe G1 (11/05, 종료) · H1/SP1/P1 실험 — 11/05 수동 기록', hint: `지금의 G1 PAPER 와 다른 실험 — 이름만 같음: ${hintOf(groups.probe)}` });
+  if (groups.sign.length) redItems.push({ level: 'info', text: `최O용 헷지 분석 ${groups.sign.length} — 음수/양수에 색만 붙음`, hint: `아카이브 분석 값, 장애 아님: ${hintOf(groups.sign)}` });
+  if (groups.archive.length) redItems.push({ level: 'info', text: `7월 빗썸 RE 3계정 판정 ${groups.archive.length} — 실자본 NO-GO`, hint: `2026-07 아카이브 판정: ${hintOf(groups.archive)}` });
+  if (groups.friend.length) redItems.push({ level: 'info', text: `업비트 친구 계정 ${groups.friend.length} — 위 친구 계정 관측 카드`, hint: hintOf(groups.friend) });
   if (groups.other.length) { const ls = [...new Set(groups.other.map((x) => x.t.label))]; redItems.push({ level: 'warn', text: `붉은 타일 ${groups.other.length} — ${ls.slice(0, 3).join('·')}${ls.length > 3 ? ` 외 ${ls.length - 3}` : ''}`, hint: hintOf(groups.other) }); }
-  if (!redItems.length) redItems.push({ level: 'ok', text: snap ? '붉은 타일 없음' : 'qa_dash 응답 없음 — 타일 확인 불가' });
+  if (!redItems.length) redItems.push({ level: 'ok', text: snap ? '붉은 타일 없음' : '원본 대시보드 응답 없음 — 타일 확인 불가' });
 
-  /* ── freshness ── */
-  const genAt = snap ? toIso(snap.generated_at) : null;
+  const sg = tabs.find((t) => t.tab === 'sguard');
+  const sgTable = sg?.sections.find((s) => s.id === 'sg_table');
+
+  /* ── 데이터: one row per source, its own clock ── */
+  const genAt = genAtOf(snap);
   const reAsof = tabs.find((t) => t.tab === 're')?.sections.find((s) => s.id.startsWith('tiles_'))?.asof ?? null;
   const choiAsof = tabs.find((t) => t.tab === 'choi')?.sections.find((s) => s.id === 'hedge_tiles')?.asof ?? null;
-  const fresh: [string, string][] = [
-    ['friends_snapshot (30분 타이머)', friends ? `${fmtKst(friends.ts)} · ${agoFrom(friends.ts, now)}${fr.stale ? ' · 캐시(갱신 실패)' : ''}` : `없음${fr.error ? ` · ${fr.error}` : ''}`],
-    ['qa_dash snapshot (5분 타이머)', genAt ? `${fmtKst(genAt)} · ${agoFrom(genAt, now)}${snapshotStale ? ' · 이전 값(갱신 실패)' : ''}` : `없음${source.error ? ` · ${source.error}` : ''}`],
-    ['S 가드 24h 스코어', scoreAsof ? `${fmtKst(scoreAsof)} · ${agoFrom(scoreAsof, now)}` : '—'],
-    ['RE 3계정 아카이브', reAsof ? `${fmtKst(reAsof)} (07-07~13 구간)` : '—'],
-    ['최O용 헷지 분석', choiAsof ? fmtKst(choiAsof) : '—'],
-    ['infra watch (09:00 일보)', infra ? infra.head : '파일 없음'],
-    ['전략 기록', '없음 — RE/IOC 메이커 회전은 역공학 추정 (핸드오프는 MacBook)'],
+  const scoreAsof = SG_UNITS.map((u) => units.find((x) => x.id === u.id)?.score?.asof ?? null).find((v) => v) ?? null;
+  const hsAt = latestIso(...hs.map((h) => h.at));
+  const iocAt = latestIso(...iocJobs.map((j) => j.progressAt));
+  const freshRows: string[][] = [
+    ['G1 심장박동', '실행 기록', g1.heartbeatAt ? fmtKst(g1.heartbeatAt) : '—', g1.heartbeatAt ? agoFrom(g1.heartbeatAt, now) : '—', PROCESS_KO[g1.process]],
+    ['G1 일일 보고', '검증 표본', g1.latestDay ? `${g1.periodFrom?.slice(5) ?? '?'} ~ ${g1.latestDay.slice(5)} (KST 일)` : '—', g1.latestAt ? `${fmtKst(g1.latestAt)} 작성` : '—', DATA_KO[g1.data]],
+    ['IOC 연구 진행 기록', '연구 작업', '—', iocAt ? `${fmtKst(iocAt)} · ${agoFrom(iocAt, now)}` : '—', iocJobs.some((j) => j.process === 'active') ? '작업 실행 중' : '작업 멈춤'],
+    ['HS_N4 HOLD 3일', '저장 결과', '10/31–11/03 09:00 (UTC 일 → KST)', hsAt ? `${fmtKst(hsAt)} 저장` : '—', hsBad.length ? '검증 대기' : '고정 · 해시 일치'],
+    ['친구 계정 스냅샷', '실계좌 관측', friends?.ts ? fmtKst(friends.ts) : '—', friends?.ts ? `${agoFrom(friends.ts, now)}${fr.stale ? ' · 이전 값' : ''}` : `없음${fr.error ? ` · ${plainErr(fr.error)}` : ''}`, !friends ? '없음' : friends.ts && now - Date.parse(friends.ts) > 2 * HOUR_MS ? '늦음 (30분 주기)' : '최신 (30분 주기)'],
+    ['원본 대시보드 스냅샷', '재생성 시각', '—', genAt ? `${fmtKst(genAt)} · ${agoFrom(genAt, now)}${snapshotStale ? ' · 이전 값' : ''}` : '없음', '안의 실험 신선도는 각자 창 기준'],
+    ['옛 A/B 24h 스코어', '아카이브', scoreAsof ? '10-09 11:52 ~ 10-10 11:52' : '—', scoreAsof ? fmtKst(scoreAsof) : '—', '보관'],
+    ['IOC probe 상태판', '수동 기록', '11-05 새벽', '—', '보관 · 수동 값'],
+    ['RE 3계정 · 최O용 헷지', '아카이브', reAsof ? '07-07 ~ 07-13' : '—', [reAsof, choiAsof].filter(Boolean).map((v) => fmtKst(v!)).join(' · ') || '—', '보관'],
+    ['MacBook 연구 원천', '수신기 · 경제성 · observer', '—', '—', '이 서버에서 읽을 수 없음'],
   ];
 
-  /* ── alerts / state ── */
+  /* ── alerts / state: today's problems only; retired legacy stays in the archive ── */
   const errors = (Array.isArray(snap?.errors) ? snap!.errors : []).filter((e): e is string => typeof e === 'string').slice(0, 5).map((e) => scrub(e));
-  const alerts: HubAlert[] = errors.map((e) => ({ level: 'warn' as const, text: `qa_dash 오류: ${e}` }));
-  for (const u of failed) alerts.push({ level: u.info.exitedAt && now - Date.parse(u.info.exitedAt) > 3 * DAY_MS ? 'warn' : 'bad', text: `${u.unit} 실패 (${u.info.result ?? 'failed'})${u.info.exitedAt ? ` · ${fmtKst(u.info.exitedAt)}` : ''}`, hint: '로그 확인 후 재시작/폐기 결정', at: u.info.exitedAt });
-  if (snapshotStale && snap) alerts.push({ level: 'warn', text: `qa_dash 갱신 실패 · ${source.error ?? '오류'} · 이전 값 ${fmtKst(snapshotAt ? new Date(snapshotAt).toISOString() : genAt)}` });
-  if (!snap) alerts.push({ level: 'warn', text: `qa_dash 응답 없음 · ${source.error ?? '오류'}` });
-  if (!friends) alerts.push({ level: 'warn', text: `friends_snapshot 없음${friendsSrc.error ? ` · ${friendsSrc.error}` : ''} — 계정 수치는 qa_dash 기준`, hint: 'friends-snapshot.timer (30분) 확인' });
-  else if (friends.ts && now - Date.parse(friends.ts) > 2 * HOUR_MS) alerts.push({ level: 'warn', text: `friends_snapshot ${agoFrom(friends.ts, now)} — 30분 타이머 지연`, at: friends.ts });
-  if (genAt && now - Date.parse(genAt) > DAY_MS) alerts.push({ level: 'warn', text: `qa_dash 스냅샷 ${agoFrom(genAt, now)} 생성`, at: genAt });
-  if (lagging.length) alerts.push({ level: 'warn', text: `계정 수집 지연: ${lagging.map((a) => `${a.name} ${infraOf(a)!.text}`).join(' · ')}`, hint: `infra watch ${infra!.date}` });
-  if (infra && infraStale) alerts.push({ level: 'warn', text: `infra watch 보고 ${infra.date} 이후 없음 — 수집 상태 미상` });
-  if (sgStopped.length) alerts.push({ level: 'info', text: `페이퍼 A/B 유닛 ${sgStopped.length}개 정지${stoppedDate ? ` ${Math.floor((now - Date.parse(stoppedDate)) / DAY_MS)}일 (${fmtKst(stoppedDate)})` : ''} — 재개/폐기 미결`, at: stoppedDate });
-  for (const a of negY) alerts.push({ level: 'info', text: `${labelOf(a.name)} 어제 순익 ${fmtWon(yRow(a)!.net!)}`, hint: `상위 심볼: ${yRow(a)!.top.map(([s, v]) => `${s} ${fmtWon(v)}`).join(' · ') || '—'}` });
-  const state: HubState = alerts.some((a) => a.level === 'bad' || a.level === 'warn') ? 'warn' : accounts.length ? 'ok' : 'unknown';
-  const lastActivity = latestIso(friends?.ts ?? null, genAt);
+  const alerts: HubAlert[] = errors.map((e) => ({ level: 'warn' as const, text: `원본 대시보드 오류: ${e}` }));
+  const endMs = g1.periodTo ? Date.parse(`${g1.periodTo}T00:00:00+09:00`) : null;
+  if (g1.process === 'inactive' && endMs !== null && now < endMs) alerts.push({ level: 'bad', text: 'G1 PAPER 프로세스가 기간 중에 멈춤', hint: g1.heartbeatAt ? `마지막 심장박동 ${fmtKst(g1.heartbeatAt)}` : '심장박동 기록 없음', at: g1.heartbeatAt });
+  if (g1.data === 'stale') alerts.push({ level: 'warn', text: `G1 일일 보고가 늦음 — 마지막 ${g1.latestDay?.slice(5) ?? '—'}`, hint: '다음 날 00:50 무렵 작성되는 보고 기준', at: g1.latestAt });
+  if (g1.data === 'missing' || g1.reasons.length) alerts.push({ level: 'warn', text: `G1 자료 일부를 읽지 못함 — ${g1.reasons.slice(0, 2).join(' · ') || '일일 보고 없음'}` });
+  if (hsBad.length) alerts.push({ level: 'warn', text: `HS_N4 저장 결과 ${hsBad.length}건 검증 대기 (해시 불일치 또는 읽기 실패)`, hint: '자동 재채점 안 함' });
+  if (snapshotStale && snap) alerts.push({ level: 'info', text: `원본 대시보드 갱신 실패 · 이전 값 ${fmtKst(snapshotAt ? new Date(snapshotAt).toISOString() : genAt)}` });
+  if (!friends) alerts.push({ level: 'info', text: '친구 계정 스냅샷 없음 — 계정 수치는 원본 대시보드 기준', hint: '30분 타이머 확인' });
+  else if (friends.ts && now - Date.parse(friends.ts) > 2 * HOUR_MS) alerts.push({ level: 'info', text: `친구 계정 스냅샷 ${agoFrom(friends.ts, now)} — 30분 주기보다 늦음`, at: friends.ts });
+  if (lagging.length) alerts.push({ level: 'info', text: `친구 계정 수집 지연: ${lagging.map((a) => `${labelOf(a.name)} ${infraOf(a)!.text}`).join(' · ')}`, hint: `infra watch ${infra!.date}` });
+  for (const a of negY) alerts.push({ level: 'info', text: `친구 계정 ${labelOf(a.name)} 어제 순익 ${fmtWon(yRow(a)!.net!)}`, hint: `상위 심볼: ${yRow(a)!.top.map(([s, v]) => `${s} ${fmtWon(v)}`).join(' · ') || '—'}` });
+  const state: HubState = alerts.some((a) => a.level === 'bad') ? 'down' : alerts.some((a) => a.level === 'warn') ? 'warn' : g1.process === 'unknown' && !accounts.length ? 'unknown' : 'ok';
+  const lastActivity = latestIso(g1.heartbeatAt, iocAt, friends?.ts ?? genAt);
 
   /* ── page ── */
+  const activeJobs = iocJobs.filter((j) => j.process === 'active');
   const headline = [
-    `계정 ${accounts.length}`,
-    sumNet7 !== null ? `7일 순익 ${fmtWon(sumNet7)}${bp7 !== null ? ` (${fmtBp(bp7)})` : ''}` : '7일 순익 —',
-    equityNow !== null ? `자본(원가) ${fmtKrw(equityNow)}` : '',
-    sgStopped.length ? `라이브 페이퍼 유닛 ${sgStopped.length} 정지${stoppedDate ? `(${fmtDate(stoppedDate).slice(5)})` : ''}` : running.length ? `페이퍼 유닛 가동 ${running.length}/${known.length}` : '',
-    failed.length ? `${failed.map((u) => u.unit).join('·')} 실패` : '',
+    g1.daysDone !== null ? `G1 PAPER ${g1.daysDone}/${g1.daysNeeded}일` : 'G1 PAPER 자료 없음',
+    mid?.mean !== null && mid?.mean !== undefined ? `mid ${fmtBp(mid.mean)}` : '',
+    g1.verdict ? `판정 ${g1.verdict.text}` : `최종 판정 ${finalAt}`,
+    activeJobs.length ? `IOC 연구 ${activeJobs.length}건 진행` : iocJobs.some((j) => j.research === 'blocked') ? 'IOC 연구 막힘' : '',
   ].filter(Boolean).join(' · ');
   const decisions: string[] = [];
-  if (sgStopped.length) decisions.push(`정지된 v9flws A/B(${sgStopped.map((u) => u.id).join('·')}) 재개/폐기 결정`);
-  if (failed.length) decisions.push(`${failed.map((u) => u.unit).join('·')} 실패 확인`);
-  if (lagging.length) decisions.push(`수집 지연 계정(${lagging.map((a) => a.name).join('·')}) 확인`);
-  if (negY.length) decisions.push(`어제 적자 계정(${negY.map((a) => a.name).join('·')}) 상위 심볼 확인`);
-  if (!friends) decisions.push('friends_snapshot 타이머 확인');
-  const decision = decisions.length ? decisions.join(' · ') : '조치 없음';
+  if (g1.process === 'inactive' && endMs !== null && now < endMs) decisions.push('G1 PAPER 프로세스 멈춤 확인');
+  if (hsBad.length) decisions.push('HS_N4 저장 결과 해시 확인');
+  const decision = decisions.length ? decisions.join(' · ') : `정하실 일 없음 — G1 은 ${finalAt} 최종 결과 파일로 판정`;
   const kpis: HubKpi[] = [
-    kpi('7일 순익 합', sumNet7 === null ? '—' : fmtWon(sumNet7), { status: signStatus(sumNet7), hint: `${yday.slice(5)} 까지 7일 · 수수료 후` }),
-    kpi('7일 평균 bp', bp7 === null ? '—' : fmtBp(bp7), { status: signStatus(bp7), hint: sumTurn7 !== null ? `회전 ${fmtKrw(sumTurn7)}` : '회전 가중' }),
-    kpi('어제 순익', sumYNet === null ? '—' : fmtWon(sumYNet), { status: signStatus(sumYNet), hint: yday }),
-    kpi('총 자본 (원가)', equityNow === null ? '—' : fmtKrw(equityNow), { status: 'info', hint: '코인·OTC 평균매수가 평가' }),
-    kpi('어제 체결 수', sumYFills === null ? '—' : fmtInt(sumYFills), { hint: `전체 ${accounts.length}계정 중 값이 있는 계정 합` }),
-    kpi('페이퍼 유닛 가동', known.length ? `${running.length}/${known.length}` : '—', { status: failed.length ? 'bad' : sgStopped.length ? 'warn' : 'ok', hint: failed.length ? `실패 ${failed.map((u) => u.unit).join('·')}` : sgStopped.length ? `정지 ${sgStopped.length}` : '' }),
-    kpi('스냅샷 신선도', friends?.ts ? agoFrom(friends.ts, now) : '—', { status: !friends ? 'bad' : friends.ts && now - Date.parse(friends.ts) > 2 * HOUR_MS ? 'warn' : 'ok', hint: `qa_dash ${genAt ? agoFrom(genAt, now) : '없음'}` }),
+    kpi('G1 진행', g1.daysDone === null ? '—' : `${g1.daysDone}/${g1.daysNeeded}일`, { status: g1.data === 'fresh' ? 'ok' : g1.data === 'stale' ? 'warn' : 'info', hint: g1.latestDay ? `${g1.latestDay.slice(5)}까지 · 판정 ${finalAt}` : '일일 보고 없음' }),
+    kpi('G1 mid 누적', mid?.mean === null || mid?.mean === undefined ? '—' : fmtBp(mid.mean), { status: signStatus(mid?.mean ?? null), hint: mid?.n !== null && mid?.n !== undefined ? `${fmtInt(mid.n)}건 · 시뮬레이션` : '시뮬레이션' }),
+    kpi('G1 비관 누적', pess?.mean === null || pess?.mean === undefined ? '—' : fmtBp(pess.mean), { status: signStatus(pess?.mean ?? null), hint: pess?.n !== null && pess?.n !== undefined ? `${fmtInt(pess.n)}건 · 시뮬레이션` : '시뮬레이션' }),
+    kpi('G1 기준 충족', g1.criteria.length ? `${passN}/${g1.criteria.length}` : '—', { status: 'info', hint: '중간 현황 · 판정 아님' }),
+    kpi('G1 프로세스', PROCESS_KO[g1.process], { status: g1.process === 'active' ? 'ok' : g1.process === 'retired' ? 'info' : 'warn', hint: g1.heartbeatAt ? `심장박동 ${agoFrom(g1.heartbeatAt, now)}` : '' }),
+    kpi('IOC 연구', activeJobs.length ? `${activeJobs.length}건 진행` : '진행 없음', { status: 'info', hint: iocJobs.filter((j) => j.research === 'blocked').length ? `막힘 ${iocJobs.filter((j) => j.research === 'blocked').length} · 진단 전용` : '진단 전용' }),
+    kpi('친구 계정 7일', sumNet7 === null ? '—' : fmtWon(sumNet7), { status: 'info', hint: `실계좌 관측 ${accounts.length}개 · 별도` }),
   ];
   const sections: HubSection[] = [];
-  if (accounts.length) sections.push(sec.cards(`계정 (${accounts.length})`, cards, { cols: 3, open: true, note: `7일 = ${weekFrom.slice(5)}~${yday.slice(5)} · 순익은 수수료 후 · 자본은 원가 기준 · 스냅샷 ${fmtKst(friends?.ts ?? genAt)} · 합계는 값이 있는 계정만` }));
-  else sections.push(sec.text('계정 (0)', `등록된 계정 정보 없음: friends_snapshot 및 qa_dash accounts 확인${fr.error ? ` (${fr.error})` : ''}. 30분 타이머(friends-snapshot.timer) 와 상태 폴더를 확인.`, { open: true, note: '계정 카드 · 자본 추이 · 일별 순익 생략' }));
-  if (unitCards.length) sections.push(sec.cards('라이브 페이퍼 유닛', unitCards, { cols: 3, open: true, note: `systemd --user 읽기 전용${scoreAsof ? ` · 24h 스코어 기준 ${fmtKst(scoreAsof)}` : ''} · 정지 = 주의, 실패 = 장애` }));
-  if (equityChart) sections.push(equityChart);
-  if (dailyChart) sections.push(dailyChart);
-  if (sgTable) sections.push(tableSection(sgTable, { title: '24h A/B 스코어 (창 × 유닛)', open: false }));
-  sections.push(sec.list('표시 색이 붉은 타일 — 이유별', redItems, { open: groups.other.length > 0, note: snap ? `qa_dash 붉은/노란 타일 ${redN} (bad ${badN} · warn ${warnN}) — 전부 의도된 상태의 표시이며 장애 ${groups.other.length}` : 'qa_dash 응답 없음' }));
-  sections.push(sec.kv('스냅샷 · 소스 신선도', fresh));
-  sections.push(sec.raw('원본 보기 (qa_dash)', '/hub/p/quant/', { embed: true, note: '읽기 전용 프록시 · RE 아카이브·최O용 헷지 탭은 여기서' }));
+  if (g1Steps.length) sections.push(sec.steps(`G1 PAPER 7일 — ${g1.latestDay ? `${g1.latestDay.slice(5).replace('-', '/')}까지 완료` : '진행 미상'}`, g1Steps, { open: true, note: `최종 판정 ${finalAt}` }));
+  sections.push(sec.cards('지금 검증 중', [g1Card, modelCard], { cols: 2, open: true, note: 'PAPER 전용 · 실주문 없음' }));
+  if (g1.criteria.length) sections.push(sec.list('8개 기준 — 중간 현황', g1.criteria.map((c) => ({ text: c.label, level: c.pass === true ? 'ok' as const : c.pass === false ? 'warn' as const : 'info' as const, hint: c.pass === true ? '지금 충족' : c.pass === false ? '아직 미충족' : '값 없음' })), { open: false, note: '판정 아님 · 규칙 변경 근거로 쓰지 않음' }));
+  sections.push(sec.cards('IOC 연구', iocCards, { cols: 3, open: true, note: '연구 전용 · 실주문·수집기 제어 없음' }));
+  sections.push(sec.table('HS_N4 저장 결과 — HOLD 3일', ['구간 (KST)', '회차', '결과', 'NONBN_COMB P / R / n', 'COMB P / R / n', '위약 P', '해시'], hsRows, { open: true, num: [], note: 'FOUND 는 정해 둔 재현 기준일 뿐 — 거래소 시각 기준 · 다른 팩에 노출된 날 · 독립성 미검증 · 실거래 허가나 수익 인증이 아님' }));
+  if (accounts.length) sections.push(sec.cards(`친구 계정 관측 (${accounts.length})`, cards, { cols: 3, open: true, note: friendNote }));
+  else sections.push(sec.text('친구 계정 관측 (0)', `등록된 계정 정보 없음${fr.error ? ` (${plainErr(fr.error)})` : ''}. 30분 타이머와 상태 폴더를 확인.`, { open: true }));
+  if (equityChart) sections.push({ ...equityChart, title: '친구 계정 자본 추이 (원가 기준, 억)', open: false });
+  if (dailyChart) sections.push({ ...dailyChart, title: '친구 계정 일별 순익 (원) 30일', open: false });
+  sections.push(sec.table('자료 신선도', ['자료', '종류', '측정 구간', '파일 · 관측 시각', '상태'], freshRows, { open: false, note: '자료마다 자기 시계 — 원본 대시보드가 새로 만들어져도 안의 실험이 최신이라는 뜻은 아님' }));
+  sections.push(sec.table('아카이브 — 옛 PAPER 실험 9개', ['유닛', '역할', '지금', '정지 확인 (11-08 21:22)'], legacyRows, { open: false, note: '10월 실험 · 의도된 정지 · 실패 이력은 보존 (v9pp-ex) · 지금 장애 목록에서는 제외' }));
+  if (sgTable) sections.push(tableSection(sgTable, { title: '아카이브 — 10월 A/B 24h 스코어', open: false, note: '창 10-09 11:52 ~ 10-10 11:52 KST' }));
+  sections.push(sec.list('원본 대시보드의 붉은 타일 — 이유별', redItems, { open: groups.other.length > 0, note: snap ? `${redN}개 · 지금 장애 ${groups.other.length}` : '원본 대시보드 응답 없음' }));
+  sections.push(sec.raw('원본 보기 (qa_dash)', '/hub/p/quant/', { embed: true, note: '읽기 전용 · RE 아카이브·최O용 헷지·업비트 탭은 여기서' }));
 
-  const metrics: Record<string, HubMetricValue> = { '계정': accounts.length, '7일 순익': sumNet7 === null ? '—' : fmtWon(sumNet7), '어제': sumYNet === null ? '—' : fmtWon(sumYNet), '유닛 가동': known.length ? `${running.length}/${known.length}` : '—' };
+  const metrics: Record<string, HubMetricValue> = { 'G1': g1.daysDone === null ? '—' : `${g1.daysDone}/${g1.daysNeeded}일`, 'mid': mid?.mean === null || mid?.mean === undefined ? '—' : fmtBp(mid.mean), 'IOC 연구': activeJobs.length ? `${activeJobs.length}건 진행` : '—', '친구 계정': accounts.length };
   if (lastActivity) metrics['생성'] = agoFrom(lastActivity, now);
-  return { id: 'quant', name: 'QUANT', state, lastActivity, metrics, alerts: sortAlerts(alerts), links, sources: [source, friendsSrc], page: page(headline, decision, kpis, sections) };
+  const researchSrc: HubSource = { name: 'G1 · IOC 연구 파일', ok: g1.reasons.length === 0, ms: Math.max(0, deps.now() - t0), ...(g1.reasons.length ? { error: g1.reasons.slice(0, 2).join(' · ') } : {}) };
+  return { id: 'quant', name: 'QUANT', state, lastActivity, metrics, alerts: sortAlerts(alerts), links, sources: [source, friendsSrc, researchSrc], tag: 'PAPER', page: page(headline, decision, kpis, sections) };
 }
+
+const addDay = (day: string, n: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+const genAtOf = (snap: Record<string, unknown> | null): string | null => (snap ? toIso(snap.generated_at) : null);
+/** A worker's `STATUS: BLOCKED: <english reason>` → the Korean part only (the English stays in the REPORT). */
+function plainStatus(s: string): string {
+  const head = s.split(':')[0]!.trim().toUpperCase();
+  const ko = head === 'DONE' ? '보고서 완료' : head === 'BLOCKED' ? '막힘 — 보고서에 이유' : head === 'FAIL' ? '실패 — 보고서 확인' : '보고서 있음';
+  return /[가-힯]/.test(s) ? `${ko} · ${s.slice(s.indexOf(':') + 1).trim().slice(0, 80)}` : ko;
+}
+const plainErr = (e: string): string => (/[가-힯]/.test(e) ? e : '읽기 실패');
+
+/** What each legacy unit was (spec §6), in plain Korean. */
+const LEGACY_ROLE: Record<string, string> = {
+  'v9flws-sh': '취소 없는 위험 태그 (그림자)', 'v9flws-a1': '1틱 접근 시 오래된 호가 취소', 'v9flws-a2': '2틱 접근 시 오래된 호가 취소',
+  'v9flwf-ex': '기본 대조군', 'v9mk4-m0r': '선물 당김 없는 기준군', 'v9mk4-m3': '선물 불리 100ms·1틱 당김', 'v9mk4-pc': '방향 뒤집은 위약군',
+  'v9pp2-ex': '4종 시범 재시험', 'v9pp-ex': '앞선 시범',
+};
+/** Spec §6 record for units the stop evidence file does not list. */
+const LEGACY_STOP: Record<string, string> = {
+  'v9flws-sh': '이미 inactive · disabled', 'v9flws-a1': '이미 inactive · disabled', 'v9flws-a2': '이미 inactive · disabled', 'v9flwf-ex': '이미 inactive · disabled',
+  'v9mk4-m0r': 'inactive · static', 'v9mk4-m3': 'inactive · static', 'v9mk4-pc': 'inactive · static', 'v9pp2-ex': 'inactive · disabled', 'v9pp-ex': '이미 failed · disabled (이력 보존)',
+};
