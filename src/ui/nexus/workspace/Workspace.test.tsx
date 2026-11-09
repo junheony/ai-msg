@@ -39,7 +39,7 @@ const BUBBLE_ARIA = { ok: true, sym: 'ARIA', chain: 'bsc', ca: CA, supply: 1e9, 
   dormant: [{ addr: '0x55179d328a60338453f8fc35200a958b043a8418', amount: 17_650_000, pct: 1.765, src: 'memo', src_cls: 'team', src_label: '휴면 릴레이', received_at: NOW - 86400 * 200, last_move: NOW - 86400 * 150, idle_days: 150, kind: 'relay' }],
   woke: [{ addr: '0x212ea08aade1bad779057fb37aaa4377fc61c071', amt: 53919.7, pct: 0.0054, idle_before: 31.08, first_ts: NOW - 7200, to: { '기타': 53919.7 }, bal: 27212640 }], pumps: [], team_proxy: [], team_n: 2, mm_n: 1, nodes, links: [{ s: nodes[0]!.id, t: nodes[1]!.id, amt: 1_000_000, n: 3, last: NOW - 86400 }] };
 const TEAM = { ts: NOW - 600, days: 7, label_snapshot: '11-05', coins: [
-  { sym: 'ARIA', chain: 'bsc', held: true, status: '잠잠', line: '★예시★ ARIA 팀 물량: 7일 이동 없음', remaining: 900_000, held_now: 900_000, cex: 0, dex: 0, dex_sell: 0, dex_move: 0, dex_unk: 0, bridge: 0, other: 0, total: 900_000, last_risky: null, bar: {}, n_wallets: 1, explorer: 'https://bscscan.com', dormant: null, wallets: [{ addr: nodes[0]!.id, label: '★예시★ 배분 Safe D', cat: 'team', bal: 900_000 }], events: [] },
+  { sym: 'ARIA', chain: 'bsc', held: true, status: '잠잠', line: '★예시★ ARIA 팀 물량: 7일 이동 없음', remaining: 900_000, held_now: 900_000, cex: 0, dex: 0, dex_sell: 0, dex_move: 0, dex_unk: 0, bridge: 0, other: 0, total: 900_000, last_risky: null, bar: {}, n_wallets: 1, explorer: 'https://bscscan.com', dormant: { n: 16, still: 16, amt: 5.5e8, pct: 5.483, src: 'table', woke: [] }, wallets: [{ addr: nodes[0]!.id, label: '★예시★ 배분 Safe D', cat: 'team', bal: 900_000 }], events: [] },
   { sym: 'ZZZ', chain: 'ethereum', held: false, status: '매도 중', line: '★예시★ ZZZ 팀 매도', remaining: 1, held_now: 1, cex: 50, dex: 0, dex_sell: 0, dex_move: 0, dex_unk: 0, bridge: 0, other: 0, total: 51, last_risky: NOW - 100, bar: {}, n_wallets: 1, explorer: null, dormant: null, wallets: [], events: [{ ts: NOW - 3600, wallet: '★예시★ ZZZ 금고', src: '0x5281b722c330752cb03b0932723666ad986fb315', kind: 'cex', dest: '비트겟', hops: 1, amt: 303712, usd: 6959, tx: '0x61a8', role: 'routine' }] },
 ], _meta: { complete: true, age_s: 600 } };
 const BASKET = { ok: true, ts: NOW - 300, age_s: 300, coins: [
@@ -131,6 +131,7 @@ describe('코인 작업대 상세(B)', () => {
     const tp = within(det).getByTestId('team-panel');
     expect(within(tp).getByText('ARIA 배분 Safe E')).toBeTruthy();
     expect(within(tp).getByText(/7일 거래소 도착/)).toBeTruthy();
+    expect(tp.textContent).toMatch(/16곳 중 16곳 아직 · 5\.5억 \(공급 5\.5% · 분모 = 총공급\)/); // pct 는 이미 % (×100 금지)
     expect(within(tp).getByText(/잠자는 물량\(지도\) 1곳/)).toBeTruthy();
     expect(tp.textContent).toMatch(/→ 기타 5만/); // woke.to 가 객체({라벨: 양})여도 글자로(React #31 회귀)
     const ep = within(det).getByTestId('events-panel');
