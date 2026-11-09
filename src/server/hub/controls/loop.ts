@@ -467,7 +467,7 @@ export function createLoop(deps: LoopDeps) {
             const fixRisks = risksOf((full?.fixes ?? []).join('\n')).filter((k) => k === 'key' || k === 'trading' || k === 'push');
             if (fixRisks.length) {
               const words = fixRisks.map((k) => RISK_LABEL[k]).join('·');
-              const id = await deps.approvals.request({ title: `${title} (${words})`, detail: `검증 ${v.score}점으로 돌려보낼 수정 작업에 ${words} 가 들어 있어 실행하지 않았습니다.\n\n${brief}`, from: 'msg-loop', mode: 'msg' });
+              const id = await deps.approvals.request({ title: `${title} (${words})`, detail: `검증 ${v.score}점으로 돌려보낼 수정 작업에 ${words} 가 들어 있어 실행하지 않았습니다.\n\n수정 지시:\n${(full?.fixes ?? []).map((f) => `- ${f}`).join('\n')}\n\n원래 작업: ${r.path}`, from: 'msg-loop', mode: 'msg' });
               st.asked.push({ id, root, run: r.id });
               await done({ act: 'to-approval', run: r.id, approval: id, score: v.score, why: `수정 지시에 ${words} → 정하실 일` });
               continue;

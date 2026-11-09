@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ApprovalsService } from './approvals';
 import { isClaudeAccount, scanOpenAiLimit } from './engines';
-import type { JobsService } from './jobs';
+import { briefOnly, type JobsService } from './jobs';
 import { createLoop, loopPaths, type Pick } from './loop';
 import { createLearn } from './loop-learn';
 import { createBoss, type WeeklyHeadlines } from './boss';
@@ -81,7 +81,7 @@ export const loopWorktree = (home: string, now: () => number = Date.now) => asyn
 export function createLoopLive(o: { home: string; root: string; jobs: JobsService; approvals: ApprovalsService; router?: ReturnType<typeof createRouterLive>; boss?: { scan(): Promise<unknown> }; secrets?: string[] }) {
   const dir = loopPaths(o.root).dir;
   return createLoop({
-    root: o.root, home: o.home, jobs: { ...o.jobs, brief: async (id: string) => (await o.jobs.read(id, 'brief')).text || null }, approvals: o.approvals,
+    root: o.root, home: o.home, jobs: { ...o.jobs, brief: async (id: string) => briefOnly((await o.jobs.read(id, 'brief')).text ?? '') || null }, approvals: o.approvals,
     learn: createLearnLive(o),
     router: o.router ?? createRouterLive(o),
     // 검증 on another seat (Sonnet, then hermes); every verdict also lands in the org grades log the 개요 counts

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApprovals } from './approvals';
 import { constraintsOf, forbiddenAsk, forbiddenReason } from './guard';
-import { createJobs, type ProcInfo } from './jobs';
+import { briefOnly, createJobs, type ProcInfo } from './jobs';
 import { createLoop, isAiMsg, type Pick } from './loop';
 import { createLearn } from './loop-learn';
 import { draftNext, ownerRisks, risksOf } from './next';
@@ -140,7 +140,7 @@ describe('the closed loop', () => {
     });
     const log = createRsiLog({ home, root });
     const loop = createLoop({
-      root, home, now: () => t, jobs: { ...jobs, brief: async (id: string) => (await jobs.read(id, 'brief')).text || null }, approvals, learn, verify, log, pick: async () => pick, openAiLimited: async () => false,
+      root, home, now: () => t, jobs: { ...jobs, brief: async (id: string) => briefOnly((await jobs.read(id, 'brief')).text ?? '') || null }, approvals, learn, verify, log, pick: async () => pick, openAiLimited: async () => false,
       boss: { scan: async () => { scans++; return {}; } },
     });
     return { loop, jobs, verify, learn };
@@ -251,6 +251,11 @@ describe('the closed loop', () => {
     answers.push('{"score":40,"issues":["안 함"],"fixes":["브랜치를 push 한다"],"rules":[],"next":[]}');
     expect((await loop.tick()).at(-1)).toMatchObject({ act: 'to-approval' });
     expect(spawned).toHaveLength(1);
+    // the owner can still answer it in the hub: the brief's own rules footer does not lock it
+    const { pending } = await createApprovals({ root, now: () => new Date(t) }).list();
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.locked).toBeFalsy();
+    expect(pending[0]!.detail).toContain('브랜치를 push 한다');
   });
 
   it('writes the day summary once the day is over', async () => {
