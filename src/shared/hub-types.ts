@@ -149,6 +149,8 @@ export interface HubMode {
   summary?: YappingSummary;
   /** 야핑봇 only: Telegram ops & quality (hub_summary.telegram when present, else derived from /api/tg_status). */
   telegram?: YappingTelegram;
+  /** 야핑봇 only: daily self-improvement loop (watchdog.json self_improve; absent until the bot writes it). */
+  selfImprove?: YappingSelfImprove;
   /** 야핑봇 only: English X own-content status (hub_summary.x_own; counts 미수집 without it). */
   xOwn?: YappingXOwn;
 }
@@ -241,6 +243,8 @@ export interface YappingTgIssue {
 }
 /** A number the page shows, or why it cannot (shown as 미수집 / 확인 불가). */
 export type YappingTgValue = { value: number; reason: null } | { value: null; reason: string };
+/** null = not reported (never a made-up zero). */
+export interface YappingSelfImprove { enabled: boolean | null; lastRun: string | null; followersDelta24h: number | null; activeExperiments: number | null; topInsight: string | null; killSwitch: string | null; file: string | null }
 export interface YappingTelegram {
   /** Where the figures came from: the bot's own hub_summary.telegram, derived from /api/tg_status, or nothing. */
   origin: 'summary' | 'derived' | 'none';

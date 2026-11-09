@@ -5,6 +5,7 @@ import { RawNote, YappingSummaryAreas, yappingTime } from './YappingSummary';
 import { YappingTelegram } from './YappingTelegram';
 import { YappingXOwn } from './YappingXOwn';
 import { YappingDailyChart } from './YappingDailyChart';
+import { YappingSelfImprove } from './YappingSelfImprove';
 import './yapping.css';
 
 const count = (value: number | null | undefined) => value == null ? '미보고' : value.toLocaleString('ko-KR');
@@ -78,6 +79,7 @@ export function YappingHome({ mode, now }: { mode: HubMode; now: number }) {
     <YappingDailyChart daily={mode.daily} now={now} />
     <YappingTelegram telegram={mode.telegram} now={now} />
     <YappingXOwn xOwn={mode.xOwn} now={now} />
+    <YappingSelfImprove data={mode.selfImprove} now={now} />
     <YappingSummaryAreas summary={mode.summary} now={now} />
     <Recent sections={latest} now={now} />
     <Rising feed={mode.rising} now={now} />

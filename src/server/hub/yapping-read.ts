@@ -21,6 +21,10 @@ try:
     out['followers'] = {k:f.get(k) for k in ('at','followers','delta_since_last_run')}
 except Exception: error('팔로워 관측')
 try:
+    s = w.get('self_improve')
+    if isinstance(s, dict): out['self_improve'] = {k:s.get(k) for k in ('enabled','last_run','followers_delta_24h','active_experiments','top_insight','kill_switch','file')}
+except Exception: pass
+try:
     c = sqlite3.connect((root/'data/yb.db').as_uri()+'?mode=ro', uri=True, timeout=.3)
     c.row_factory = sqlite3.Row
     c.execute('PRAGMA query_only=ON')

@@ -106,6 +106,12 @@
 .yp-card h4 { margin: 0 0 8px; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); letter-spacing: .02em; }
 .yp-card small { color: var(--muted); font-size: 14px; font-weight: 400; }
 .yp-quiet { color: var(--muted); font-size: var(--fs-xs); }
+.yp-si-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 20px; margin: 0; }
+.yp-si-stats dt { font-size: var(--fs-xs); color: var(--muted); }
+.yp-si-stats dd { margin: 4px 0 0; font-size: var(--fs-lg); font-weight: 500; font-variant-numeric: tabular-nums; }
+.yp-si-insight { margin: 0; font-size: var(--fs-sm); line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere; }
+.yp-si code { font-size: inherit; overflow-wrap: anywhere; }
+@media(max-width: 720px) { .yp-si-stats { grid-template-columns: 1fr; } }
 p.yp-quiet { margin: 0; line-height: 1.55; word-break: keep-all; }
 .yp-warn-text { color: var(--hub-warn); }
 .yp-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); font-size: var(--fs-xs); color: var(--fg); white-space: nowrap; }

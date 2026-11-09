@@ -12,6 +12,20 @@ import { summaryFixture, SUMMARY_NOW } from '../../../tests/fixtures/yapping-hub
 afterEach(cleanup);
 function mode(): HubMode { return { id: 'yapping', name: '야핑봇', state: 'warn', lastActivity: null, metrics: {}, links: [], alerts: [{ level: 'warn', text: '/api/status 응답 없음 · 시간 초과' }], sources: Array.from({ length: 7 }, (_, i) => ({ name: `/api/${i}`, ok: i === 6, ms: 3000, ...(i === 6 ? {} : { error: '시간 초과' }) })), page: { headline: '', decision: '', kpis: [{ label: '속보', value: '5 / 5', hint: '마지막 정상 11-02 01:50' }, { label: '조회수 변화', value: '데이터 없음', hint: '과거 관측값 없음' }], sections: [{ kind: 'table', title: 'X 최근 게시', rows: [['2026-11-01T15:00:00Z', '게시 제목', 'https://x.com/cblabx/status/123']], columns: [] }, { kind: 'table', title: 'Telegram 미러', rows: [['2026-11-01T15:00:00Z', '미러 제목', 'https://t.me/blockschool/123']], columns: [] }] } }; }
 describe('YappingHome', () => {
+  it('shows the read-only self-improve card only when the bot reports it', () => {
+    const m = mode();
+    const { rerender } = render(<YappingHome mode={m} now={Date.parse('2026-11-09T20:00:00Z')} />);
+    expect(screen.queryByTestId('yapping-self-improve')).toBeNull();
+    m.selfImprove = { enabled: true, lastRun: '2026-11-09T18:15:32.000Z', followersDelta24h: 7, activeExperiments: 1, topInsight: 'mid 답글 노출이 가장 높다', killSwitch: 'config/targets.yaml self_improve.enabled', file: 'data/improve/latest.json' };
+    rerender(<YappingHome mode={m} now={Date.parse('2026-11-09T20:00:00Z')} />);
+    const card = screen.getByTestId('yapping-self-improve');
+    expect(card.textContent).toContain('켜짐 · 읽기 전용');
+    expect(card.textContent).toContain('+7명');
+    expect(card.textContent).toContain('1개');
+    expect(card.textContent).toContain('mid 답글 노출이 가장 높다');
+    expect(card.textContent).toContain('config/targets.yaml self_improve.enabled');
+    expect(card.querySelector('button')).toBeNull();
+  });
   it('renders 30 calendar slots with independent bars and only observed follower points', () => {
     const m = mode(); m.daily = { rows: dailyFixture(), reason: null };
     m.page!.kpis.push({ label: '팔로워 변화', value: '+5명', hint: '오늘 − 어제 · 7일 전 대비 +29명' });

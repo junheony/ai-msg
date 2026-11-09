@@ -15,7 +15,7 @@ describe.skipIf(!python)('read-only Python projection', () => {
     try {
       mkdirSync(path.join(root, 'config')); mkdirSync(path.join(root, 'data'));
       writeFileSync(path.join(root, 'config/targets.yaml'), 'breaking:\n  max_qt_per_day: 5\n  total_qt_max_per_day: 7\ndata_reports:\n  max_qt_per_day: 2\nreplies_auto:\n  daily_soft_cap: 40\nai_news:\n  tg_channel: "@blockschool"\n  irrelevant_value: "DO_NOT_PROJECT"\n');
-      writeFileSync(path.join(root, 'data/watchdog.json'), JSON.stringify({ at: '2026-11-02T02:00:00+09:00', followers: { at: '2026-11-02T02:00:00+09:00', followers: 508, delta_since_last_run: 3, irrelevant_value: 'DO_NOT_PROJECT' } }));
+      writeFileSync(path.join(root, 'data/watchdog.json'), JSON.stringify({ at: '2026-11-02T02:00:00+09:00', followers: { at: '2026-11-02T02:00:00+09:00', followers: 508, delta_since_last_run: 3, irrelevant_value: 'DO_NOT_PROJECT' }, self_improve: { enabled: true, last_run: '2026-11-02T01:00:00+09:00', followers_delta_24h: 7, active_experiments: 1, top_insight: 'mid', kill_switch: 'k', file: 'f', extra_key: 'DO_NOT_PROJECT' } }));
       execFileSync('python3', ['-c', String.raw`
 import sqlite3, sys, json, pathlib
 c=sqlite3.connect(str(pathlib.Path(sys.argv[1])/'data/yb.db'))
@@ -40,6 +40,7 @@ c.commit(); c.close()
       expect(data.posts).toHaveLength(3); expect(data.mirrors).toHaveLength(3);
       expect(data.posts[0].tweet_id).toBe('103'); expect(data.mirrors[0].tg_message_id).toBe(203);
       expect(data.followers.delta_since_last_run).toBe(3);
+      expect(data.self_improve).toEqual({ enabled: true, last_run: '2026-11-02T01:00:00+09:00', followers_delta_24h: 7, active_experiments: 1, top_insight: 'mid', kill_switch: 'k', file: 'f' });
       expect(raw).not.toContain('DO_NOT_PROJECT');
       expect(raw).not.toContain(root);
       expect(digest()).toBe(hash); expect(statSync(db).mtimeMs).toBe(mtime);
