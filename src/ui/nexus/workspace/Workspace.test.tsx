@@ -49,7 +49,7 @@ const BASKET = { ok: true, ts: NOW - 300, age_s: 300, coins: [
 ] };
 
 function json(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }); }
-const routes: Record<string, unknown> = { 'api/watch': WATCH, 'api/v2/bubble/list': BUBBLE_LIST, 'api/v2/bubble/coin': BUBBLE_ARIA, 'api/v2/bubble/live': { ok: true, sym: 'ARIA', chain: 'bsc', lanes: [], totals: {} }, 'api/v2/flow/team': TEAM, 'api/v2/basket': BASKET, 'api/v2/basket?sym=': { ok: true, coin: { ...BASKET.coins[1], events: [{ ts: NOW - 600, rule: 'X3', title: '거래량 급증', who: '바이낸스 현물 거래량', sev: 2, usd: 1000, pct: 3, n: 12, first_ts: NOW - 86400 * 3 }], hold: [], top: [], flows: null } }, 'api/v2/coins-band': { ok: true, coins: [] }, 'api/lanes': { ok: true, lanes: [] } };
+const routes: Record<string, unknown> = { 'api/watch': WATCH, 'api/v2/bubble/list': BUBBLE_LIST, 'api/v2/bubble/coin': BUBBLE_ARIA, 'api/v2/bubble/live': { ok: true, sym: 'ARIA', chain: 'bsc', lanes: [], totals: {} }, 'api/v2/flow/team': TEAM, 'api/v2/basket': BASKET, 'api/v2/basket?sym=': { ok: true, coin: { ...BASKET.coins[1], events: [{ ts: NOW - 600, rule: 'X3', title: '거래량 급증', who: '바이낸스 현물 거래량', sev: 2, usd: 1000, pct: 3, n: 12, first_ts: NOW - 86400 * 3 }], hold: [], top: [], flows: null, ev_last: { ts: NOW - 7200, title: '거래량 급증' }, status: '매수 2순위' } }, 'api/v2/coins-band': { ok: true, coins: [] }, 'api/lanes': { ok: true, lanes: [] } };
 beforeEach(() => {
   globalThis.fetch = vi.fn(async (input: any) => {
     const u = typeof input === 'string' ? input : input.url;
@@ -174,6 +174,9 @@ describe('코인 작업대 상세(B)', () => {
     const bd = screen.getByTestId('basket-detail').textContent || '';
     expect(bd).toMatch(/총공급 기준/);
     expect(bd).toMatch(/묶음 시작 .*최근 12건 중 첫 · 최초 아님/);
+    expect(bd).toMatch(/마지막 2시간 전 · 거래량 급증/); // ev_last 는 객체({ts,title}) — NaN 금지
+    expect(bd).not.toMatch(/NaN/);
+    expect(bd).toMatch(/엔진 상태 매수 2순위 · 체인 ethereum/);
     expect(bd).toMatch(/소스 라벨은 사건 문구 그대로/);
   });
   it('옛 /coins/team 옆 패널(T11): 전 종목 최근 이동 접이 · 팀 메타줄(T12) · 관련 화면 링크(C2)', async () => {
