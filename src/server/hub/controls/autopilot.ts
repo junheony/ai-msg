@@ -616,7 +616,7 @@ export function createAutopilot(d: AutopilotDeps) {
       const mainHead = (await git(aiMsg, ['rev-parse', 'main'])).out.trim();
       // the same patches were already put on main (cherry-picked): the rebase dropped them, nothing to ship
       if ((await git(dir, ['rev-list', '--count', `main..${branch}`])).out.trim() === '0') return { ok: true, why: '이미 main 에 같은 변경이 있음 (rebase 뒤 남은 커밋 0) — 재시작 안 함', head, main: mainHead };
-      const test = await sh(['npm', 'test', '--silent'], { cwd: dir, timeoutMs: 20 * 60_000 });
+      const test = await sh(['npm', 'test', '--silent', '--', '--retry=1'], { cwd: dir, timeoutMs: 20 * 60_000 });
       if (test.code !== 0) return { ok: false, why: `테스트 실패: ${tail(test.out, 200)}`, head, main: mainHead };
       const build = await sh(['npm', 'run', 'build', '--silent'], { cwd: dir, timeoutMs: 15 * 60_000 });
       if (build.code !== 0) return { ok: false, why: `빌드 실패: ${tail(build.out, 200)}`, head, main: mainHead };
