@@ -1,34 +1,10 @@
-import type { CSSProperties } from 'react';
 import type { HubMode } from '../../shared/hub-types';
 import { humanize } from './briefing';
 import { kpisOf } from './modeFacts';
 import { plain } from './plain';
 import { STATE_LABEL, stateClass, type HubModeKey } from './modes';
 import { relTime, spanText } from './time';
-import { groupLog, STATIONS, type Flow, type LogEntry, type LogGroup, type Moving, type OpsMap as Map_, type StationId, type Worker } from './opsmap';
-
-/*
- * The loop is drawn on a 1200 × 750 field (room above for 계획's words): an ellipse round the pass dial, five stations on it clockwise from the top,
- * each a round inlaid medallion with its words outside the ring (계획 above, 배분 and 실행 to the right, 검증 and 학습 to
- * the left) so the middle stays clear for the dial and the hand-offs. Positions are percentages of the field, so the
- * HTML sits exactly on the SVG ring at any width. Below 600px the same list stacks into a spine and the ring is not drawn.
- */
-const W = 1200, H = 750, CX = 600, CY = 440, RX = 340, RY = 252;
-const ANGLE: Record<StationId, number> = { plan: -90, route: -15, work: 55, grade: 125, learn: 195 };
-const SIDE: Record<StationId, 'above' | 'right' | 'left'> = { plan: 'above', route: 'right', work: 'right', grade: 'left', learn: 'left' };
-const at = (deg: number) => { const r = (deg * Math.PI) / 180; return { x: CX + RX * Math.cos(r), y: CY + RY * Math.sin(r) }; };
-const pos = (p: { x: number; y: number }): CSSProperties => ({ '--x': `${(p.x / W) * 100}%`, '--y': `${(p.y / H) * 100}%` } as CSSProperties);
-const GAP = 11;
-const span = (f: Flow) => { const a = ANGLE[f.from] + GAP, b = (ANGLE[f.to] < ANGLE[f.from] ? ANGLE[f.to] + 360 : ANGLE[f.to]) - GAP; return [a, b] as const; };
-function arc(f: Flow): string {
-  const [a, b] = span(f);
-  const p = at(a), q = at(b);
-  return `M${p.x.toFixed(1)} ${p.y.toFixed(1)} A${RX} ${RY} 0 0 1 ${q.x.toFixed(1)} ${q.y.toFixed(1)}`;
-}
-const mid = (f: Flow) => { const [a, b] = span(f); return at((a + b) / 2); };
-/** One bead per thing that crossed the hand-off, spread along it; past six the label carries the count. */
-const BEADS = 6;
-const beads = (f: Flow) => { const [a, b] = span(f); const m = Math.min(f.n, BEADS); return Array.from({ length: m }, (_, k) => at(a + ((b - a) * (k + 1)) / (m + 1))); };
+import { groupLog, stripOf, type LogEntry, type LogGroup, type Moving, type OpsMap as Map_, type StripCell, type Worker } from './opsmap';
 
 const STAGE: Record<LogEntry['stage'], string> = { plan: '계획', route: '배분', work: '실행', grade: '검증', learn: '학습', field: '현장' };
 const CLOCK = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -39,93 +15,85 @@ function when(iso: string, now: number): string {
   return day === DAY.format(now) ? CLOCK.format(d) : `${day.replace('-', '/')} ${CLOCK.format(d)}`;
 }
 
-/** The pass dial: today's verdicts (or the reports' last lines) split pass / part / sent back round one ring. */
-function Dial({ map }: { map: Map_ }) {
-  const g = map.grade;
-  const R = 138, C = 2 * Math.PI * R;
-  const segs = g && g.total ? [['done', g.done], ['partial', g.partial], ['blocked', g.blocked]] as const : [];
-  const many = segs.filter((s) => s[1]).length > 1;
-  let off = 0;
-  return (
-    <>
-      <circle className="om-dial-bed" cx={CX} cy={CY} r={R + 26} />
-      <circle className="om-dial-track" cx={CX} cy={CY} r={R} />
-      {segs.map(([k, n]) => {
-        const len = (n / g!.total) * C;
-        const el = n ? <circle key={k} className={`om-dial-seg ${k}`} cx={CX} cy={CY} r={R} strokeDasharray={`${Math.max(0, len - (many ? 8 : 0))} ${C}`} strokeDashoffset={-off} transform={`rotate(-90 ${CX} ${CY})`} /> : null;
-        off += len;
-        return el;
-      })}
-    </>
-  );
-}
-
-function DialText({ map }: { map: Map_ }) {
-  const g = map.grade;
-  const pct = g && g.total ? Math.round((g.done / g.total) * 100) : null;
-  return (
-    <div className="om-dial" style={{ ...pos({ x: CX, y: CY }), '--p1': `${g && g.total ? (g.done / g.total) * 100 : 0}%`, '--p2': `${g && g.total ? ((g.done + g.partial) / g.total) * 100 : 0}%` } as CSSProperties} data-testid="om-dial" role="group" aria-label={map.grade?.source === 'org' ? '오늘 검증 통과율' : '검증 통과'}>
-      {!g ? <p className="om-dial-none">보고서를 읽지 못했어요</p> : !g.total ? (
-        <><span className="om-dial-v none">0</span><p className="om-dial-none">{g.source === 'org' ? (g.held ? `오늘 판정 ${g.held}건은 대기라 통과율에서 빠짐` : '오늘 채점한 작업이 아직 없어요') : '채점할 보고서가 아직 없어요'}</p></>
-      ) : (
-        <>
-          <span className="om-dial-l">통과 {pct}%</span>
-          <span className="om-dial-v"><b>{g.done}</b><span>/{g.total}</span></span>
-          <span className="om-dial-s">{g.source === 'org'
-            ? [g.blocked ? `다시 하기 ${g.blocked}` : '', g.held ? `대기 ${g.held} 제외` : ''].filter(Boolean).join(', ') || '오늘 판정 모두 통과'
-            : [g.partial ? `일부 ${g.partial}` : '', g.blocked ? `막힘 ${g.blocked}` : ''].filter(Boolean).join(', ') || '모두 끝까지 끝남'}</span>
-        </>
-      )}
-      <span className="om-dial-k">{g?.source === 'org' ? '오늘 채점자 판정, 한도 대기 제외' : '작업이 쓴 마지막 줄 기준'}</span>
-    </div>
-  );
-}
-
-function StationItem({ map, id }: { map: Map_; id: StationId }) {
-  const s = map.stations[id];
-  return (
-    <li className={`om-st ${SIDE[id]}${s.unlinked ? ' unlinked' : ''}${s.active ? ' active' : ''}`} data-station={id} style={pos(at(ANGLE[id]))}>
-      <span className="om-node">
-        {s.figure !== null ? <span className="om-node-f"><b>{s.figure}</b><small>{s.unit}</small></span> : <span className="om-node-f none">–</span>}
-      </span>
-      <span className="om-st-b">
-        <span className="om-st-h"><b className="om-st-v">{s.verb}</b><span className="om-st-r">{s.role}</span>{s.active && <span className="om-st-now">지금</span>}</span>
-        <span className="om-st-l">{s.line}</span>
-        {s.note && <span className="om-st-n">{s.note}</span>}
-        {s.unlinked && <span className="om-st-u">{s.unlinked}</span>}
-      </span>
-    </li>
-  );
-}
-
-function FlowItem({ f }: { f: Flow }) {
-  return (
-    <li className={`om-flow${f.n ? ' lit' : ''}${f.live ? ' live' : ''}${f.to === 'plan' ? ' back' : ''}`} data-flow={`${f.from}-${f.to}`} style={pos(mid(f))} aria-label={`${f.label} ${f.n}건${f.live ? ', 지금 진행 중' : ''}`}>
-      <span>{f.n ? <>{f.label} <b>{f.n}</b></> : `${f.label} 없음`}</span>
-    </li>
-  );
-}
-
 const RANK: Record<string, number> = { bad: 1, warn: 2, unknown: 3, idle: 4, ok: 5 };
+const loud = (m: HubMode) => (m.paused ? [] : m.alerts.filter((a) => a.level === 'bad' || a.level === 'warn'));
+const said = (text: string, m: HubMode) => humanize(text, m.name) ?? plain(text);
+const ago = (iso: string | null | undefined, now: number) => { const r = relTime(iso, now); return r === '기록 없음' ? '활동 기록 없음' : `활동 ${r}`; };
 
-/** A bot in the field: what it is doing now, in one line — its running worker, its loudest 주의, or that it is quiet. */
-function Bot({ m, workers, quiet = false, onOpen }: { m: HubMode; workers: Worker[]; quiet?: boolean; onOpen: () => void }) {
+/** One figure a quiet bot's own page leads with, with its label, so "63%" reads "ver2 승률 63%". null = nothing short to show. */
+export function quietFact(m: HubMode): { label: string; value: string; unit: string } | null {
+  if (m.paused) return null;
+  for (const k of kpisOf(m)) {
+    const v = (plain(k.value) || k.value).trim();
+    if (!v || /^[—–-]$/.test(v) || v.length > 12 || !k.label) continue;
+    return { label: plain(k.label) || k.label, value: v, unit: k.unit ?? '' };
+  }
+  return null;
+}
+
+/** A field with something wrong: what and why, one line each (its two loudest 주의), and when it last moved. */
+function Problem({ m, workers, now, onOpen }: { m: HubMode; workers: Worker[]; now: number; onOpen: () => void }) {
   const label = m.stateLabel || STATE_LABEL[m.state];
-  const k = kpisOf(m).find((x) => { const v = plain(x.value) || x.value; return v.length <= 7 && v !== label && !/[a-z]{3,}/.test(v); });
-  const fig = k ? (plain(k.value) || k.value) : null;
-  const alerts = m.paused ? [] : m.alerts.filter((a) => a.level === 'bad' || a.level === 'warn');
-  const top = alerts.find((a) => a.level === 'bad') ?? alerts[0];
+  const alerts = loud(m).sort((a, b) => (a.level === b.level ? 0 : a.level === 'bad' ? -1 : 1));
+  const lines = alerts.length ? alerts.slice(0, 2).map((a) => said(a.text, m)) : [`상태 ${label}, 주의 기록은 없음`];
   const w = workers[0];
-  const now = w ? `워커가 ${w.text} 하는 중` : m.paused ? '일부러 멈춰 둠' : top ? (humanize(top.text, m.name) ?? plain(top.text)) : label === '정상' ? '조용함, 할 일 없음' : label;
   return (
-    <li className={`om-bot ${stateClass(m.state)}${alerts.length ? ' signal' : ''}${w ? ' busy' : ''}${m.paused ? ' paused' : ''}${quiet ? ' quiet' : ''}`}>
-      <button type="button" data-mode={m.id} onClick={onOpen} aria-label={`${m.name} ${label}, 열기`}>
-        <i className="om-bot-dot" aria-hidden="true" />
+    <li className={`om-bot problem ${stateClass(m.state)}`}>
+      <button type="button" data-mode={m.id} onClick={onOpen} aria-label={`${m.name} ${label}: ${lines.join(', ')}. 열기`}>
         <span className="om-bot-n">{m.name}{m.tag === 'PAPER' && <span className="om-bot-tag">모의</span>}</span>
-        {fig && <span className="om-bot-f">{fig}{k?.unit ? <small>{k.unit}</small> : null}</span>}
-        {!quiet && <span className="om-bot-now">{now}{alerts.length > 1 && <span className="more"> 외 {alerts.length - 1}건</span>}</span>}
+        <span className="om-bot-why">
+          <span className="om-bot-w1">{lines[0]}</span>
+          {(lines[1] || alerts.length > 2) && <span className="om-bot-w2">{lines[1]}{alerts.length > 2 && <span className="more">{lines[1] ? ', ' : ''}외 {alerts.length - 2}건</span>}</span>}
+          {w && <span className="om-bot-w2 busy">워커가 {w.text} 하는 중</span>}
+        </span>
+        <span className="om-bot-age">{alerts.length > 0 && <span className="om-bot-k">주의 {alerts.length}건{alerts.some((x) => x.level === 'bad') ? `, 장애 ${alerts.filter((x) => x.level === 'bad').length}` : ''}</span>}{ago(m.lastActivity, now)}</span>
+        <span className="om-bot-open">열기</span>
       </button>
     </li>
+  );
+}
+
+/** A quiet field: its name, the one figure its page leads with (labelled), and when it last moved. */
+function Quiet({ m, workers, now, onOpen }: { m: HubMode; workers: Worker[]; now: number; onOpen: () => void }) {
+  const f = quietFact(m);
+  const w = workers[0];
+  const fact = w ? <span className="om-q-f busy">워커가 {w.text} 하는 중</span>
+    : m.paused ? <span className="om-q-f none">일부러 멈춰 둠{m.paused.since ? `, ${relTime(m.paused.since, now)}부터` : ''}</span>
+      : f ? <span className="om-q-f"><span className="l">{f.label}</span><b>{f.value}</b>{f.unit && <small>{f.unit}</small>}</span>
+        : <span className="om-q-f none">요약 수치 없음</span>;
+  return (
+    <li className={`om-bot quiet ${stateClass(m.state)}${w ? ' busy' : ''}${m.paused ? ' paused' : ''}`}>
+      <button type="button" data-mode={m.id} onClick={onOpen} aria-label={`${m.name} ${m.paused ? '멈춤' : '정상'}, 열기`}>
+        <span className="om-bot-n">{m.name}{m.tag === 'PAPER' && <span className="om-bot-tag">모의</span>}</span>
+        {fact}
+        <span className="om-bot-age">{m.paused ? '' : ago(m.lastActivity, now)}</span>
+      </button>
+    </li>
+  );
+}
+
+/** The loop in one row: a number per step, what it counts, and the line behind it. */
+function Strip({ cells, orgLoading }: { cells: StripCell[]; orgLoading: boolean }) {
+  return (
+    <ol className="om-strip" aria-label="계획에서 학습까지, 학습은 다음 계획으로" data-testid="om-strip">
+      {cells.map((c) => {
+        const sp = c.split, tot = sp ? sp.pass + sp.fail + sp.held : 0;
+        return (
+          <li key={c.id} className={`om-cell${c.unlinked ? ' unlinked' : ''}${c.active ? ' active' : ''}${c.figure === null ? ' unread' : ''}`} data-station={c.id}>
+            <span className="om-cell-v">{c.verb}{c.active && <span className="om-cell-now">지금</span>}</span>
+            <span className="om-cell-f">{c.figure === null ? (orgLoading ? '…' : '–') : <><b>{c.figure}</b>{c.unit && <small>{c.unit}</small>}</>}</span>
+            <span className="om-cell-m">{c.means}</span>
+            {sp && tot > 0 && (
+              <span className="om-cell-bar" aria-hidden="true">
+                {sp.pass > 0 && <i className="pass" style={{ flexGrow: sp.pass }} />}{sp.fail > 0 && <i className="fail" style={{ flexGrow: sp.fail }} />}{sp.held > 0 && <i className="held" style={{ flexGrow: sp.held }} />}
+              </span>
+            )}
+            {c.detail && <span className={`om-cell-d${c.tone ? ` ${c.tone}` : ''}`}>{c.detail}</span>}
+            {c.unlinked && <span className="om-cell-u">{orgLoading ? '조직 기록 읽는 중' : c.unlinked}</span>}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -190,62 +158,38 @@ function Log({ log, now }: { log: LogEntry[]; now: number }) {
 }
 
 /**
- * The 운영 지도 (BRIEF23, BRIEF24): the hub's agents as one organisation running its own loop. The field of bots on the
- * left says what each is doing now; the loop plans, routes, runs, grades and learns, and each hand-off carries one bead
- * per thing that crossed it; the dial in the middle is the grade. Under it, the work on the loop now and the log, one row
- * per thing. All figures come from the feeds; roles with no agent yet say 연결 안 됨. The only motion is a running worker.
+ * The 운영 고리 (BRIEF23, BRIEF24; redesigned 2026-11-09 when the ring read as decoration): top to bottom, what the
+ * owner has to look at first. The fields with a problem, one line of what and why each and a way in; the loop as one
+ * strip of numbers, each saying what it counts; the quiet fields, each with when it last moved and its one labelled
+ * figure. Under it, the work on the loop now and the log. Every figure comes from the feeds; nothing moves on its own.
  */
-export function OpsMap({ map, modes, now, fetched, onOpenMode }: { map: Map_; modes: HubMode[]; now: number; fetched: string; onOpenMode: (m: HubModeKey) => void }) {
-  const working = map.workers.length > 0;
-  const field = [...modes].sort((a, b) => {
-    const wa = map.workers.some((w) => w.mode === a.id) ? 0 : 1, wb = map.workers.some((w) => w.mode === b.id) ? 0 : 1;
-    const pa = a.paused ? 1 : 0, pb = b.paused ? 1 : 0;
-    return wa - wb || pa - pb || (RANK[stateClass(a.state)] ?? 9) - (RANK[stateClass(b.state)] ?? 9);
-  });
+export function OpsMap({ map, modes, now, fetched, onOpenMode, orgLoading = false }: { map: Map_; modes: HubMode[]; now: number; fetched: string; onOpenMode: (m: HubModeKey) => void; orgLoading?: boolean }) {
   const busy = (m: HubMode) => map.workers.some((w) => w.mode === m.id);
-  const calm = (m: HubMode) => !busy(m) && (!!m.paused || (m.state === 'ok' && !m.alerts.some((a) => a.level === 'bad' || a.level === 'warn')));
-  const quiet = modes.filter((m) => !m.paused && m.state === 'ok').length;
-  const still = field.filter(calm);
+  const calm = (m: HubMode) => !!m.paused || (m.state === 'ok' && loud(m).length === 0);
+  const problems = modes.filter((m) => !calm(m)).sort((a, b) => (RANK[stateClass(a.state)] ?? 9) - (RANK[stateClass(b.state)] ?? 9) || loud(b).length - loud(a).length);
+  const quiet = modes.filter(calm).sort((a, b) => Number(busy(b)) - Number(busy(a)) || Number(!!a.paused) - Number(!!b.paused));
+  const of = (m: HubMode) => map.workers.filter((w) => w.mode === m.id);
+  const source = orgLoading ? '조직 기록 읽는 중' : map.orgLinked ? '조직 기록과 허브 기록' : '허브 기록만, 조직 기록은 연결 안 됨';
   return (
-    <section className={`om${working ? ' working' : ''}`} aria-labelledby="om-title" data-testid="ov-map">
+    <section className={`om${map.workers.length ? ' working' : ''}`} aria-labelledby="om-title" data-testid="ov-map">
       <header className="om-head">
         <h2 id="om-title">운영 고리</h2>
-        <p className="om-head-n">{map.orgLinked ? '조직 기록과 허브 기록으로 그린 지도' : '허브 기록으로 그린 지도, 조직 기록은 아직 연결 안 됨'}, 갱신 {fetched}</p>
+        <p className="om-head-n">{source}, 갱신 {fetched}</p>
       </header>
-      <div className="om-body">
-        <nav className="om-field" aria-label="현장 봇">
-          <p className="om-field-h"><b>현장 {modes.length}곳</b>{map.signals > 0 && <span className="warn">주의 {map.signals}</span>}{quiet > 0 && <span className="ok">정상 {quiet}</span>}{working && <span className="busy">작업 중 {map.workers.length}</span>}</p>
-          <ul>{field.filter((m) => !calm(m)).map((m) => <Bot key={m.id} m={m} workers={map.workers.filter((w) => w.mode === m.id)} onOpen={() => onOpenMode(m.id)} />)}</ul>
-          {still.length > 0 && (
-            <div className="om-still"><span className="om-still-h">조용한 곳</span>
-              <ul>{still.map((m) => <Bot key={m.id} m={m} workers={[]} quiet onOpen={() => onOpenMode(m.id)} />)}</ul>
-            </div>
-          )}
-        </nav>
-        <div className="om-loop">
-          <svg className="om-ring" viewBox={`0 0 ${W} ${H}`} aria-hidden="true" focusable="false">
-            <defs>
-              <linearGradient id="om-nacre" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stopColor="#cfe5f5" /><stop offset=".4" stopColor="#f6efe9" /><stop offset=".58" stopColor="#f0d4cc" /><stop offset="1" stopColor="#bfdcf1" />
-              </linearGradient>
-              <radialGradient id="om-bed" cx=".5" cy=".5" r=".5"><stop offset=".7" stopColor="#000" stopOpacity=".5" /><stop offset="1" stopColor="#000" stopOpacity="0" /></radialGradient>
-            </defs>
-            <ellipse className="om-ring-groove" cx={CX} cy={CY} rx={RX} ry={RY} />
-            {map.flows.map((f, i) => (
-              <g key={f.from} className={`om-hand${f.n ? ' lit' : ''}${f.live ? ' live' : ''}`} style={{ '--i': i } as CSSProperties}>
-                <path className="om-arc" d={arc(f)} pathLength={1} />
-                {f.live && <path className="om-arc-run" d={arc(f)} pathLength={1} />}
-                {beads(f).map((p, k) => <circle key={k} className="om-bead" cx={p.x} cy={p.y} r={6} style={{ '--k': k } as CSSProperties} />)}
-              </g>
-            ))}
-            <Dial map={map} />
-          </svg>
-          <DialText map={map} />
-          <ol className="om-ring-list" aria-label="계획에서 학습까지, 다시 계획으로">
-            {STATIONS.map((id, i) => [<StationItem key={id} map={map} id={id} />, <FlowItem key={`f-${id}`} f={map.flows[i]!} />])}
-          </ol>
-        </div>
+      <nav className="om-field" aria-label="현장">
+        <h3 className={`om-sub-h${problems.length ? ' hot' : ''}`}>{problems.length ? <>문제 있는 현장 <b>{problems.length}곳</b></> : '문제 있는 현장 없음'}<span className="n">{problems.length ? `현장 ${modes.length}곳 중` : modes.length ? `현장 ${modes.length}곳 모두 정상이거나 일부러 멈춰 둠` : '현장 목록이 비어 있어요'}</span></h3>
+        {problems.length > 0 && <ul className="om-problems" data-testid="om-problems">{problems.map((m) => <Problem key={m.id} m={m} workers={of(m)} now={now} onOpen={() => onOpenMode(m.id)} />)}</ul>}
+      </nav>
+      <div className="om-loop">
+        <h3 className="om-sub-h">고리 <span className="n">계획에서 학습까지, 학습은 다음 계획으로</span></h3>
+        <Strip cells={stripOf(map)} orgLoading={orgLoading} />
       </div>
+      {quiet.length > 0 && (
+        <nav className="om-still" aria-label="조용한 현장">
+          <h3 className="om-sub-h">조용한 곳 <span className="n">{quiet.length}곳, 주의 없음</span></h3>
+          <ul className="om-quiet" data-testid="om-quiet">{quiet.map((m) => <Quiet key={m.id} m={m} workers={of(m)} now={now} onOpen={() => onOpenMode(m.id)} />)}</ul>
+        </nav>
+      )}
       <div className="om-foot">
         <MovingWork items={map.moving} now={now} />
         <Log log={map.log} now={now} />

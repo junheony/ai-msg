@@ -260,7 +260,8 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   const game = status?.game ?? null;
   const ctl = useCtl();
   const st = ctl?.feed.state ?? null;
-  const org = useOrg();
+  const orgRead = useOrg();
+  const org = orgRead ?? null;
   const feedRuns = ctl?.feed.runs ?? null;
   const runs = useMemo(() => retitleRuns(feedRuns, org), [feedRuns, org]);
   const [window_] = useState(() => sinceOf(readSeen(), now));
@@ -341,7 +342,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
               </p>
             )}
           </header>
-          <OpsMap map={map} modes={modes} now={now} fetched={fetched} onOpenMode={onOpenMode} />
+          <OpsMap map={map} modes={modes} now={now} fetched={fetched} onOpenMode={onOpenMode} orgLoading={orgRead === undefined} />
           <div className="ov-three">
             <DidBlock did={did} label={label} runs={runs !== null} now={now} onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} />
             <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} now={now} act={leakAct} onNext={onNext} />
