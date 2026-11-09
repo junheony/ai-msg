@@ -147,7 +147,7 @@ export function createLearn(d: LearnDeps) {
      */
     async addGraded(v: { run: string; path: string; attempt: number; pass: boolean; score: number; grader: string; issues: string[]; rules: string[]; ts: string }): Promise<Lesson[]> {
       const have = new Set((await lessons()).map((l) => `${l.kind}:${l.ref}`));
-      const items = [...v.rules.map((r) => ({ title: r, rule: r })), ...(v.pass ? [] : v.issues.slice(0, 2).map((t) => ({ title: t, rule: undefined as string | undefined })))];
+      const items = [...v.rules.map((r) => ({ title: r, rule: r })), ...(v.pass ? [] : v.issues.filter((t) => !/^채점 모델 응답 없음/.test(t)).slice(0, 2).map((t) => ({ title: t, rule: undefined as string | undefined })))];
       const out: Lesson[] = [];
       for (const [n, it] of items.entries()) {
         const l: Lesson = { ts: v.ts, kind: 'graded', ref: `${v.run}#${v.attempt}#${n}`, title: it.title.slice(0, 200), note: `${v.path} ${v.grader} ${v.score}점${v.pass ? '' : ' 돌려보냄'}`, ...(it.rule ? { rule: it.rule.slice(0, 300) } : {}) };

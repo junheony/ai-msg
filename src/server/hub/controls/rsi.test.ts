@@ -9,7 +9,7 @@ import { createLoop, isAiMsg, type Pick } from './loop';
 import { createLearn } from './loop-learn';
 import { draftNext, ownerRisks, risksOf } from './next';
 import { createRsiLog, summaryMarkdown, withSummary } from './rsi-log';
-import { createVerify, decide, floorOf, orgRow, otherAccount, parseGrade, shipHold, type VerifyFacts } from './verify';
+import { createVerify, decide, floorOf, orgRow, otherAccount, PADDED_HEX, parseGrade, shipHold, type VerifyFacts } from './verify';
 
 const NOW = Date.parse('2026-11-09T03:00:00Z');
 
@@ -54,6 +54,11 @@ describe('verify helpers', () => {
     const v = decide({ run, facts: facts({ tests: { passed: 9, failed: 1, total: 10, passRate: 0.9 } }), graded: { score: 95, issues: [], fixes: [], rules: [], next: [] }, grader: 'sonnet@a', attempt: 0, now: 'x' });
     expect(v).toMatchObject({ score: 60, pass: false, floor: '테스트 1건 실패' });
     expect(v.fixes[0]).toContain('테스트 1건 실패');
+  });
+  it('does not take a zero-padded topic for a key', () => {
+    const topic = `0x${'0'.repeat(24)}${'ab'.repeat(20)}`;
+    expect(topic.replace(PADDED_HEX, '')).toBe('');
+    expect(`0x${'1f'.repeat(32)}`.replace(PADDED_HEX, '')).not.toBe('');
   });
   it('reads the grader JSON out of chatter; without an answer the rules decide', () => {
     expect(parseGrade('네.\n{"score": 82.4, "issues": ["샷 없음"], "rules": ["UI 바꾸면 1440 샷", "b", "c"], "next": ["x"]}\n끝')).toMatchObject({ score: 82, issues: ['샷 없음'], rules: ['UI 바꾸면 1440 샷', 'b'], next: ['x'] });

@@ -88,6 +88,9 @@ export function floorOf(f: VerifyFacts): { cap: number; why: string } | null {
 
 const MAX_PROMPT = 60_000;
 
+/** A 32-byte value with 8+ leading zero bytes is a padded address or event topic (a log line), never a private key. */
+export const PADDED_HEX = /\b0x0{16}[0-9a-fA-F]{48}\b/g;
+
 /** The grading prompt: the rubric, then the facts, cut to fit one argv. */
 export function gradePrompt(o: { brief: string; report: string; facts: VerifyFacts; attempt: number }): string {
   const { facts: f } = o;
@@ -232,7 +235,7 @@ export function createVerify(d: VerifyDeps) {
       }
     }
     const shots = [...await pngsSince(jobDir, since), ...(cwd && cwd !== jobDir ? (await pngsSince(cwd, since)).map((s) => `${r.cwd}/${s}`) : [])];
-    return { status: r.statusKind, statusLine: statusLineOf(report), tests: parseTests(report), commits, diffStat, diff, shots, secret: !!report && hasSecret(report) };
+    return { status: r.statusKind, statusLine: statusLineOf(report), tests: parseTests(report), commits, diffStat, diff, shots, secret: !!report && hasSecret(report.replace(PADDED_HEX, '')) };
   }
 
   const verdicts = async (): Promise<Verdict[]> => {
