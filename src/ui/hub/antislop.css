@@ -9,11 +9,8 @@
 .kpi .h.ok { color: var(--muted); }
 
 /* Motion only when state changes (rule: 150–250ms, no loop that runs regardless of what the owner did). The 운영 고리's
-   breathing 실행 medallion, its running dash and the pulsing bot dot looped forever; the headline slid in on load and
-   the hand-off arcs drew themselves in a 0.7s staggered sequence. All now sit still in their final state. */
+   breathing ring (since removed) looped forever and the headline slid in on load. All now sit still in their final state. */
 .ov-say { animation: none; }
-.om-hand.lit .om-arc { animation: none; stroke-dashoffset: 0; }
-.om-arc-run, .om.working .om-st[data-station="work"] .om-node, .om.working .om-bot.busy .om-bot-dot { animation: none; }
 
 /* 개요: the three answers were three identical raised cards (same radius, shadow, padding — the SaaS card kit). They
    are now one surface split by hairlines, read across like a terminal's panes; an empty answer is a quiet word, not a
