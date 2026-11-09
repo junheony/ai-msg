@@ -84,7 +84,7 @@ describe('collectUpdown · paper record', () => {
     expect(c.o.stdin).not.toMatch(/\b(insert|update|delete|drop|alter|truncate|create)\b/i);
     expect(m.state).toBe('ok');
     expect(m.tag).toBe('PAPER');
-    expect(m.page!.headline).toBe('페이퍼 · 7일 승률 49.9% (53,113콜) · vs 대조군 48.3% · 엣지 +1.7%p · 어제 −2,119 히트 점수 · 열린 콜 2 · 라운드 #5977929 오픈');
+    expect(m.page!.headline).toBe('7일 엣지 +1.7%p — 대조군보다 앞섬');
     expect(m.page!.decision).toContain('최악 Momentum Scalper 7일 +2,754.3 히트 점수'); // the control brain is not a candidate
     expect(m.page!.decision).toContain('최고 Liquidation Hunter +3,906 히트 점수');
     expect(m.page!.decision).toContain('Liquidation Hunter 7연승');
@@ -129,7 +129,8 @@ describe('collectUpdown · paper record', () => {
     expect(kpis['오늘']).toMatchObject({ value: '−3,264.6', unit: '히트 점수', status: 'bad', hint: '어제 −2,119 · 대조군 제외' });
     expect(kpis['7일 누적']).toMatchObject({ value: '−5,383.6', unit: '히트 점수' });
     expect(kpis['7일 승률']).toMatchObject({ value: '49.9%', hint: '승 26,510 · 패 26,603 · 기권 43,556 · 대조군 제외 · 대조군 48.3%' });
-    expect(kpis['최근 히트']).toMatchObject({ value: '#498159' });
+    expect(kpis['최근 히트']).toBeUndefined(); // an ID is not a figure: the round sits in 열린 콜's hint, the heat in 환경
+    expect(kpis['열린 콜']!.hint).toMatch(/^라운드 #5977929 오픈 · 종료 /);
     const cards = section(m.page!.sections, /자산별/);
     if (!cards || cards.kind !== 'cards') throw new Error('no cards');
     expect(cards.items.map((c) => c.title)).toEqual(['BNB', 'BTC', 'ETH']);
@@ -173,7 +174,8 @@ describe('collectUpdown · paper record', () => {
       expect(t.rows).toHaveLength(3);
       expect(t.rows[0]![8]).toBe('—');
       expect(m.metrics).toMatchObject({ 'DB 터널': '끊김' });
-      expect(Object.fromEntries(m.page!.kpis.map((k) => [k.label, k.value]))).toMatchObject({ '7일 승률': '—', '열린 콜': '—', '브레인': '3', '최근 라운드': '#5977927' });
+      expect(Object.fromEntries(m.page!.kpis.map((k) => [k.label, k.value]))).toMatchObject({ '7일 승률': '—', '열린 콜': '—' });
+      expect(m.page!.kpis.find((k) => k.label === '열린 콜')!.hint).toMatch(/^라운드 #5977927.* · 브레인 3$/);
     }
   });
 

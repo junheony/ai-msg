@@ -71,12 +71,14 @@ export function ModeSwitcher({ mode, onChange, mac, phone, onOpenChange }: { mod
 /** 정상 / 주의 / 장애 counts and the last sync time, for the header (desktop) while the hub is showing. */
 export function HubSummary({ status, fetchedAt, error, pushOn }: { status: HubStatus | null; fetchedAt: number | null; error: string | null; pushOn?: boolean }) {
   const n = { ok: 0, warn: 0, down: 0 };
+  // before the first answer the counts are unknown, not zero
+  const c = (v: number) => (status ? v : '—');
   for (const m of status?.modes ?? []) { if (m.state === 'ok') n.ok++; else if (m.state === 'warn') n.warn++; else if (m.state === 'down') n.down++; }
   return (
     <div className="hub-sum" role="status" aria-label="상태 요약">
-      <span className="hub-chip ok"><i />정상 {n.ok}</span>
-      <span className="hub-chip warn"><i />주의 {n.warn}</span>
-      <span className="hub-chip bad"><i />장애 {n.down}</span>
+      <span className="hub-chip ok"><i />정상 {c(n.ok)}</span>
+      <span className="hub-chip warn"><i />주의 {c(n.warn)}</span>
+      <span className="hub-chip bad"><i />장애 {c(n.down)}</span>
       <span className="hub-sync" title={error ? `갱신 실패 · ${error}` : undefined}>{error ? `갱신 실패 · ${error}` : fetchedAt ? `${pushOn ? '푸시' : '동기화'} ${hhmmss(fetchedAt)}` : '불러오는 중…'}</span>
     </div>
   );

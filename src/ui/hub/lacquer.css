@@ -105,6 +105,8 @@ html, body, #root { background: var(--frame); }
 :root[data-theme="light"] .mode-ico { color: #a8d2ee; }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .mode-ico { color: #a8d2ee; } }
 .lead { margin-top: 26px; gap: 12px; }
+/* the page gap already parts the masthead from its sentence; the extra margin left ~60px of dead band */
+.hub-page > .ph + .lead { margin-top: 0; }
 .lead .h { font-size: clamp(calc(26px * var(--font-scale, 1)), 2.9vw, calc(40px * var(--font-scale, 1))); font-weight: 560; line-height: 1.16; letter-spacing: -.035em; max-width: 24em; }
 .lead .h.long { font-size: clamp(calc(21px * var(--font-scale, 1)), 1.9vw, calc(26px * var(--font-scale, 1))); font-weight: 540; line-height: 1.32; letter-spacing: -.02em; max-width: 34em; }
 .lead.warn .h::before, .lead.bad .h::before { width: .26em; height: .26em; margin-right: .36em; vertical-align: .2em; }
@@ -124,7 +126,8 @@ html, body, #root { background: var(--frame); }
 /* Hahmlet sets wider than the old face: a figure scales to its cell and never splits mid-number */
 .kpi { container-type: inline-size; }
 .kpi .v { overflow-wrap: break-word; word-break: keep-all; }
-.kpi .v:not(.sm, .xs, .xxs) { font-size: min(var(--kpi-fs, var(--fs-hub-2xl)), 24cqi); }
+/* 21cqi: a 7-character value ("$403.28") still fits a sixth-width cell on one line instead of breaking mid-number */
+.kpi .v:not(.sm, .xs, .xxs) { font-size: min(var(--kpi-fs, var(--fs-hub-2xl)), 21cqi); }
 .kpi .v.sm { font-size: min(var(--fs-display), 17cqi); }
 .kpi .v.xs { font-size: min(var(--fs-xl), 14cqi); }
 

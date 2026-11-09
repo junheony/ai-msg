@@ -1,22 +1,23 @@
 /* ───────── the terminal inside the hub frame ─────────
-   The session list is the terminal's navigation, so on a wide window the hub rail stays the icon rail here (as it is
-   between 721 and 1279px) instead of a second labelled column beside it. Scrollbars are thin and take the theme's line
+   Scrollbars are thin and take the theme's line
    colour everywhere: a desktop browser that always shows scrollbars drew a thick grey bar beside the session list.
    Loaded last. */
 
 * { scrollbar-width: thin; scrollbar-color: var(--line-strong, rgba(127, 127, 127, .35)) transparent; }
 
-@media (min-width: 1280px) {
-  .app[data-terminal] .rail { width: 72px; gap: 4px; padding: 10px 6px; }
-  .app[data-terminal] .rail-group { display: none; }
-  .app[data-terminal] .rail-btn { flex-direction: column; justify-content: center; gap: 4px; padding: 9px 0 7px; font-size: var(--fs-2xs); }
-  .app[data-terminal] .rail-btn.on::before { left: -6px; top: 10px; bottom: 10px; }
-  .app[data-terminal] .rail-label { text-align: center; letter-spacing: -.04em; }
-}
-@media (min-width: 1280px) and (max-height: 860px) {
-  .app[data-terminal] .rail { gap: 2px; padding-top: 4px; padding-bottom: 4px; }
-  .app[data-terminal] .rail-btn { gap: 2px; padding-top: 6px; padding-bottom: 5px; line-height: 1.12; }
-  .app[data-terminal] .rail-btn.on::before { top: 8px; bottom: 8px; }
+/* BRIEF 2026-11-09 §1 (+ owner 06:05): the terminal is one more hub page, the same shell to the pixel. The rail is the
+   hub's at every width (labelled 작업 공간 / 운영과 제작 / 읽을거리 from 1280px, the icon rail below), the bar is the hub's
+   (HubSummary, usage, activity; the session chip moved into the pane's head, ☰ and 새 분할 into the session column's
+   head), and the body is the same sheet (lacquer.css .shell-main): the session list is its left column behind a
+   hairline, the chat its right, both on the sheet's own ground. Below 721px the drawer and the one pane are untouched. */
+@media (min-width: 721px) {
+  .app[data-terminal] .sidebar-wrap:not(.hidden) .sidebar { border-right: 1px solid var(--line); background: transparent; }
+  .app[data-terminal] .sidebar-wrap.hidden .sidebar { background: var(--panel); }
+  .app[data-terminal] .pane { background: var(--bg); }
+  .app[data-terminal] .sidebar-head .sidebar-toggle { font-size: var(--fs-base); color: var(--muted); }
+  /* folded: the way back is a quiet ☰ at the sheet's top-left corner, over the pane head's empty start */
+  .app[data-terminal] .shell-main > .sidebar-show { position: absolute; top: 10px; left: 10px; z-index: 21; color: var(--muted); }
+  .app[data-terminal] .shell-main:has(> .sidebar-show) .pane-head { padding-left: 52px; }
 }
 
 .sidebar-brand { font-size: var(--fs-sm); font-weight: 600; color: var(--muted); letter-spacing: 0; }

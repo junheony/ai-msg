@@ -81,7 +81,7 @@ const WORDS: [RegExp, string][] = [
   [/\bstale\b|오래됨/g, '오래됨'],
 ];
 /** A date or clock the duration column already says: "10-15 00:43", "11-06", "08:22". */
-const STAMP = /\b\d{1,2}-\d{1,2}(?:\s+\d{1,2}:\d{2})?\b|\b\d{1,2}:\d{2}\b/g;
+const STAMP = /\b(?:\d{4}-)?\d{1,2}-\d{1,2}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?(?:\s*KST)?\b|\b\d{1,2}:\d{2}(?:\s*KST)?\b/g;
 
 /**
  * One alert line in the owner's words, or null when nothing readable is left. The mode name is dropped (the row shows
@@ -89,7 +89,8 @@ const STAMP = /\b\d{1,2}-\d{1,2}(?:\s+\d{1,2}:\d{2})?\b|\b\d{1,2}:\d{2}\b/g;
  * a lone word are dropped.
  */
 export function humanize(text: string, modeName?: string): string | null {
-  let t = text.split(/:\s/)[0]!;
+  // a job brief's own label goes, and a "label:" cut inside a bracket leaves no open aside behind
+  let t = text.replace(/^\s*BRIEF\s*[—:-]\s*/i, '').split(/:\s/)[0]!.replace(/\s*\([^)]*$/, '');
   t = plain(t);
   // the names plain() put in 「」 are kept whole through the word filter below
   const names: string[] = [];
@@ -105,6 +106,7 @@ export function humanize(text: string, modeName?: string): string | null {
     .split(/\s+/).filter((w) => PROPER.test(w) || !(/^(?=[\w.]*[a-z])[a-z][\w.]*$/i.test(w) || /[\\/]|\.[a-z0-9]{2,4}$/i.test(w))).join(' ')
     .replace(/^[\s,·:]+|[\s,·:]+$/g, '')
     .replace(/\s{2,}/g, ' ')
+    .replace(/\(\s*(?:[,·]\s*)?/g, '(')
     .replace(/\(\s*\)/g, '')
     .trim()
     .replace(/〔(\d+)〕/g, (_, i: string) => names[Number(i)] ?? ''));
@@ -117,9 +119,24 @@ export function humanize(text: string, modeName?: string): string | null {
 /* ───────── 1. 한 일 ───────── */
 
 export type Verb = '배움' | '보완' | '검증';
-export interface DoneItem { key: string; verb: Verb; who: string; text: string; at: string; partial: boolean; runId: string }
+export interface DoneItem {
+  key: string; verb: Verb; who: string; text: string; at: string; partial: boolean; runId: string;
+  /** Where the record came from when no hub launch wrote it: "그록봇 · <job folder>", or the bot of an activity line. */
+  src: string | null;
+  /** A REPORT.md to continue from (다음 작업). */
+  canNext: boolean;
+}
 export interface Cleared { key: string; who: string; text: string; at: string; tookMs: number }
-export interface Did { done: DoneItem[]; working: { key: string; who: string; text: string }[]; cleared: Cleared[]; tally: Record<Verb, number> }
+export interface Did { done: DoneItem[]; working: { key: string; who: string; text: string; src: string | null }[]; cleared: Cleared[]; tally: Record<Verb, number> }
+
+/** The source tag of a run nobody launched from the hub: a bot's job folder or a bot's activity line. */
+export function srcOf(r: Pick<RunItem, 'source' | 'name' | 'bot'>): string | null {
+  if (r.source === 'grok') return `${r.bot ?? '그록봇'} · ${r.name}`;
+  if (r.source === 'activity') return r.bot ?? r.name;
+  return null;
+}
+/** A run 다음 작업 can continue: a job folder with a report (an activity line has none). */
+export const canNextOf = (r: Pick<RunItem, 'root' | 'hasReport' | 'locked'>): boolean => r.root !== 'act' && r.hasReport && !r.locked;
 
 const LEARN = /점검|조사|분석|원인|리서치|연구|찾기|읽기|파악|정리|비교|탐색|audit|research|investigat|analy/i;
 const CHECK = /검증|테스트|확인|리뷰|검토|QA|감사|verify|validat|test|review/i;
@@ -148,11 +165,12 @@ export function didOf(runs: RunItem[] | null, game: HubGame | null, since: numbe
   const done: DoneItem[] = [];
   const working: Did['working'] = [];
   for (const r of runs ?? []) {
-    if (r.alive) { working.push({ key: r.id, who: modeLabel(runMode(r)), text: runText(r) }); continue; }
+    // a pid alive, or no final STATUS yet with run.log / PROGRESS.md still moving (the server's `working`)
+    if (r.alive || r.working) { working.push({ key: r.id, who: modeLabel(runMode(r)), text: runText(r), src: srcOf(r) }); continue; }
     if (r.statusKind !== 'done' && r.statusKind !== 'partial') continue;
     const t = endOf(r);
     if (t < since || t > now + 60_000) continue;
-    done.push({ key: r.id, verb: verbOf(r), who: modeLabel(runMode(r)), text: runText(r), at: new Date(t).toISOString(), partial: r.statusKind === 'partial', runId: r.id });
+    done.push({ key: r.id, verb: verbOf(r), who: modeLabel(runMode(r)), text: runText(r), at: new Date(t).toISOString(), partial: r.statusKind === 'partial', runId: r.id, src: srcOf(r), canNext: canNextOf(r) });
   }
   done.sort((a, b) => b.at.localeCompare(a.at));
   const cleared = (game?.resolved ?? []).filter((x) => { const t = Date.parse(x.resolvedAt); return t >= since && t <= now + 60_000; })
@@ -164,7 +182,7 @@ export function didOf(runs: RunItem[] | null, game: HubGame | null, since: numbe
 
 /* ───────── 2. 새는 곳 ───────── */
 
-export type LeakKind = 'alert' | 'blocked' | 'engines' | 'limit' | 'flap';
+export type LeakKind = 'alert' | 'blocked' | 'engines' | 'limit' | 'flap' | 'stall';
 export interface Leak {
   key: string;
   kind: LeakKind;
@@ -178,6 +196,9 @@ export interface Leak {
   /** Since when it has stood, when the record knows; null = not recorded (shown as such, never guessed). */
   since: string | null;
   runId?: string;
+  src?: string | null;
+  /** 다음 작업 can start from this row's report. */
+  canNext?: boolean;
 }
 
 const RANK = { bad: 0, warn: 1 } as const;
@@ -200,16 +221,25 @@ export function leaksOf(modes: HubMode[], game: HubGame | null, ctl: ControlsSta
   }
   const rs = runs ?? [];
   for (const r of rs) {
-    if (r.alive || r.statusKind !== 'blocked') continue;
+    if (r.alive || r.working || r.statusKind !== 'blocked') continue;
     // quota-blocked runs are not actionable bottlenecks — reset time is on the limits chip
     if (r.limitHit || /limit|한도/i.test(r.status ?? '')) continue;
     const t = endOf(r);
     if (now - t > BLOCKED_FRESH_MS) continue;
     if (rs.some((x) => x !== r && x.title === r.title && x.mode === r.mode && (x.alive || endOf(x) > t))) continue;
+    // the reason the report (or the bot's line) gives, in plain words when it has any
+    const why = r.reason ? (humanize(r.reason) ?? (isTechnical(r.reason) ? null : r.reason.slice(0, 120))) : null;
     out.push({
       key: `blocked:${r.id}`, kind: 'blocked', tone: 'warn', mode: runMode(r), who: modeLabel(runMode(r)),
-      text: `${runText(r)} — 막혀서 멈춤`, more: 0, since: new Date(t).toISOString(), runId: r.id,
+      text: `${runText(r)} — ${why ? `막힘: ${why}` : '막혀서 멈춤'}`, more: 0, since: new Date(t).toISOString(), runId: r.id,
+      src: srcOf(r), canNext: canNextOf(r) || (r.root !== 'act' && !r.locked),
     });
+  }
+  // the self-improvement loop stopped a chain: the same failure twice (loop.ts)
+  for (const x of ctl?.loop?.stalled ?? []) {
+    if (now - Date.parse(x.at) > BLOCKED_FRESH_MS) continue;
+    const why = humanize(x.reason) ?? (isTechnical(x.reason) ? null : x.reason.slice(0, 120));
+    out.push({ key: `stall:${x.root}`, kind: 'stall', tone: 'warn', mode: null, who: '자가 개선 루프', text: `같은 실패가 두 번 나서 멈춤${why ? `: ${why}` : ''}`, more: 0, since: x.at, runId: x.run, canNext: false });
   }
   // Exhausted weekly seats (100%) and "every engine limited" stay on the limits chip/popover
   // (with reset time) only — not 시간이 새는 곳, not the headline. A used-up quota is not actionable.
@@ -231,7 +261,7 @@ export function leaksOf(modes: HubMode[], game: HubGame | null, ctl: ControlsSta
   }
   const standing = (l: Leak) => (l.since ? now - Date.parse(l.since) : -1);
   // an agent stopped mid-run is the costliest leak after the engines: it is work already paid for, waiting
-  const kindRank: Record<LeakKind, number> = { engines: 0, blocked: 1, alert: 2, limit: 3, flap: 3 };
+  const kindRank: Record<LeakKind, number> = { engines: 0, blocked: 1, stall: 1, alert: 2, limit: 3, flap: 3 };
   return out.sort((a, b) => RANK[a.tone] - RANK[b.tone] || kindRank[a.kind] - kindRank[b.kind] || standing(b) - standing(a));
 }
 

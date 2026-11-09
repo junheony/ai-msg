@@ -158,3 +158,43 @@ describe('정하실 일', () => {
     expect(headlineOf({ decide: null, leaks: [] })).toBe('정하실 일도, 막힌 곳도 없어요');
   });
 });
+
+describe('humanize — dated asides', () => {
+  it('drops a whole KST stamp instead of leaving "(2026- KST"', () => {
+    expect(humanize('MSG 전면 개편 · 리드 브리프 (2026-11-08 23:45 KST, 오너 요청 t298u)')).not.toMatch(/2026-|KST|\(\s|\(,/);
+    expect(humanize("MSG '블로그 자동화' 탭 추가 (2026-11-08 오너 요청, 네이버 블로그 자동 운영봇 경유)")).toMatch(/\(오너 요청/);
+  });
+});
+
+describe('humanize — job brief titles', () => {
+  it('never leaves a bracket the "label:" cut opened, and drops the BRIEF label', () => {
+    expect(humanize('BRIEF — ROT SIGNAL visual overhaul (milestone 1: LOCAL QA build only)')).toBeNull();
+    expect(humanize('BRIEF: 홈 화면 정리 (1단계: 미리보기만)')).toBe('홈 화면 정리');
+  });
+});
+
+describe('그록봇 jobs and the loop on the overview', () => {
+  it('a grok job folder reads 그록봇 · <folder>; a fresh log without REPORT is under way; BLOCKED says why; a loop stall is a leak', () => {
+    const g = game({});
+    const runs = [
+      run({ id: 'jobs:g1', name: '20261106-nexus', source: 'grok', launchedByMsg: false, title: 'NEXUS 조사' }),
+      run({ id: 'jobs:g2', name: '20261106-wip', source: 'grok', launchedByMsg: false, status: null, statusKind: 'none', hasReport: false, endedAt: null, working: true, title: '쇼츠 점검' }),
+      run({ id: 'jobs:g3', name: '20261106-blk', source: 'grok', launchedByMsg: false, status: 'BLOCKED: 키 권한 없음', statusKind: 'blocked', reason: '키 권한 없음', title: '배포 준비' }),
+      run({ id: 'act:grok:x', root: 'act', name: 'grok', source: 'activity', bot: 'grok-nexus', hasReport: false, title: '봇 메모' }),
+    ];
+    const d = didOf(runs, g, T - DAY_MS, T);
+    const g1 = d.done.find((x) => x.runId === 'jobs:g1')!;
+    expect(g1.src).toBe('그록봇 · 20261106-nexus');
+    expect(g1.canNext).toBe(true);
+    expect(d.done.find((x) => x.runId === 'act:grok:x')).toMatchObject({ src: 'grok-nexus', canNext: false });
+    expect(d.working.map((w) => w.src)).toEqual(['그록봇 · 20261106-wip']);
+    const c = ctl({ loop: { enabled: true, killed: false, dailyCap: 6, chainCap: 3, today: 2, lastTickAt: iso(T - 5 * MIN), nextAt: iso(T + 5 * MIN), timerQuiet: false, last: null, running: null, stalled: [{ root: 'jobs:r', run: 'jobs:g3', reason: 'timeout after 31s', at: iso(T - 10 * MIN) }] } });
+    const leaks = leaksOf([], g, c, runs, T);
+    const blk = leaks.find((l) => l.key === 'blocked:jobs:g3')!;
+    expect(blk.text).toContain('막힘: 키 권한 없음');
+    expect(blk).toMatchObject({ src: '그록봇 · 20261106-blk', canNext: true });
+    const stall = leaks.find((l) => l.kind === 'stall')!;
+    expect(stall.who).toBe('자가 개선 루프');
+    expect(stall.text).toContain('같은 실패가 두 번');
+  });
+});

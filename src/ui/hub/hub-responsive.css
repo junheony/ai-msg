@@ -14,11 +14,11 @@
 @media (min-width: 721px) {
   /* On a hub tab the centre slot holds only the visually hidden title, but it still reserved 220px — at 900 that pushed
      the activity button onto a second row of its own. */
-  .app:not([data-terminal]) .topbar-head.hub-head:not(:empty) { min-width: 0; flex-basis: 0; }
+  .app .topbar-head.hub-head:not(:empty) { min-width: 0; flex-basis: 0; }
 }
 @media (min-width: 721px) and (max-width: 1099.98px) {
-  .app:not([data-terminal]) .topbar { flex-wrap: nowrap; }
-  .app:not([data-terminal]) .topbar .hub-sum { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+  .app .topbar { flex-wrap: nowrap; }
+  .app .topbar .hub-sum { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 }
 /* the usage popover hangs from the chip's right edge; on a phone or a cover screen the chip sits left of the activity
    button, so a 340px box ran off the window's left edge. There it hangs from the bar instead, inset from both edges. */
@@ -27,7 +27,7 @@
   .topbar .usage-strip-pop { left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); top: calc(100% + 4px); width: auto; max-width: 480px; margin-left: auto; }
 }
 /* the sync time is the page header's 갱신 again; below 900 the state chips need its room */
-@media (max-width: 899.98px) { .app:not([data-terminal]) .hub-sync { display: none; } }
+@media (max-width: 899.98px) { .app .hub-sync { display: none; } }
 
 /* ── section headers: the note never runs under the count ── */
 @container page (max-width: 639.98px) {
@@ -159,4 +159,11 @@
 /* a touch screen without a keyboard: the mode menu's shortcut keys and their note are noise */
 @media (hover: none) and (pointer: coarse) {
   .hub-menu .hub-kbd, .hub-menu .hub-menu-foot { display: none; }
+}
+
+/* the mode switch is one fixed width on every tab (the longest name fits), so 개요 ↔ 터미널 moves nothing in the bar:
+   the 상태 요약 starts at the same x whichever mode is named, and the terminal's chip looks like every other mode's */
+@media (min-width: 721px) {
+  .topbar .hub-switch, .topbar .hub-switch.hub-on { min-width: 168px; border-color: var(--line-strong); }
+  .topbar .hub-switch > svg:last-child { margin-left: auto; }
 }

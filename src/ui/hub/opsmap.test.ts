@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { HubMode } from '../../shared/hub-types';
 import type { ControlsState, RunItem } from './controls/types';
 import type { OrgSnapshot } from '../../shared/org-types';
-import { groupLog, opsMapOf, retitleRuns } from './opsmap';
+import { goalTitle, groupLog, opsMapOf, retitleRuns } from './opsmap';
 
 const T = Date.parse('2026-11-06T09:00:00Z');
 const MIN = 60_000;
@@ -142,5 +142,12 @@ describe('groupLog (BRIEF24)', () => {
     expect(busy.flows.filter((f) => f.live).map((f) => `${f.from}-${f.to}`)).toEqual(['route-work']);
     expect(busy.stations.work.active).toBe(true);
     expect(busy.moving).toMatchObject([{ title: '지금 하는 일', at: 'work' }]);
+  });
+});
+
+describe('goalTitle', () => {
+  it('titles a job by its words, not by the path or aside it opens with', () => {
+    expect(goalTitle('`/`(90%, 남은 175G)와 `/mnt/data`(94%, 남은 120G)에서 공간을 가장 많이 쓰는 디렉터리 상위 15개 표를 만든다. `df -h` 만 쓴다.')).toBe('공간을 가장 많이 쓰는 디렉터리 상위 15개 표를 만든다');
+    expect(goalTitle('폴더 테스트에서 실패하는 테스트 1개의 이름과 원인을 확정한다. 고치지 않는다.')).toBe('폴더 테스트에서 실패하는 테스트 1개의 이름과 원인을 확정한다');
   });
 });

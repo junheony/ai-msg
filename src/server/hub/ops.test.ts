@@ -119,7 +119,7 @@ describe('OPS collector', () => {
     const m = await collectOps(d);
     expect(m).toMatchObject({ id: 'ops', state: 'ok', metrics: { '프린터': '4/4', '오늘 거래량': '$470,000', '오늘 비용': '$92.50 (2.0 bps)', '맥북': '연결' } });
     expect(m.tag).toBeUndefined();
-    expect(m.page!.headline).toBe('프린터 4대 가동(서버 2 · 맥북 2) · 오늘 거래량 $470,000 · 비용 $92.50 (2.0 bps)');
+    expect(m.page!.headline).toBe('프린터 4대 모두 가동 · 오늘 거래량 $470,000');
     expect(m.page!.decision).toBe('서브1 티어 변경 임박 ($200,000 남음) — 테이커 2.5→2.1 bps');
     expect(m.page!.kpis.map((k) => [k.label, k.value])).toEqual([['오늘 거래량', '$470,000'], ['오늘 비용', '$92.50'], ['평균 bps', '1.97'], ['가동 프린터', '4/4'], ['7일 XAU 왕복 비용', '2.00'], ['메이커 체결률', '35.5%']]);
     expect(m.page!.kpis[1]).toMatchObject({ status: 'warn', hint: 'PnL −$92.50 · 거래량 프린터' });
@@ -202,7 +202,7 @@ describe('OPS collector', () => {
     expect(cs[2]!.note).toBe('ssh 실패 — 미러 파일·상태 API 값으로 표시');
     expect(rowOf(cs[2]!, '오늘 거래량')).toBe('$200,000');
     expect(rowOf(cs[2]!, '평생 거래량')).toBe('$1.68M');
-    expect(m.page!.headline).toBe('프린터 4대 가동(서버 2 · 맥북 2) · 오늘 거래량 $470,000 · 비용 $92.50 (2.0 bps)');
+    expect(m.page!.headline).toBe('프린터 4대 모두 가동 · 오늘 거래량 $470,000');
     expect(m.page!.kpis[3]).toMatchObject({ label: '가동 프린터', value: '4/4', status: 'ok' });
     expect(m.alerts[0]).toMatchObject({ level: 'warn', text: '맥북 연결 끊김 · 마지막 확인 0초 전' });
     expect(m.page!.decision).toMatch(/^맥북 연결 끊김 — ssh·전원 확인/);
@@ -260,13 +260,13 @@ describe('OPS collector', () => {
     expect(m.state).toBe('down');
     const cs = cards(m.page!.sections);
     expect(cs.map((c) => [c.title, c.state])).toEqual([['메인', 'down'], ['서브1', 'warn'], ['서브2', 'warn'], ['서브3', 'ok']]);
-    expect(cs[0]!.sub).toBe('유닛 정지 (dead) · 하트비트 20분 전');
-    expect(cs[1]!.sub).toBe('데몬 stalled · 하트비트 40초 전');
+    expect(cs[0]!.sub).toBe('유닛 정지 (종료됨) · 하트비트 20분 전');
+    expect(cs[1]!.sub).toBe('데몬 멈춤 · 하트비트 40초 전');
     expect(cs[2]!.note).toBe('비용 천장 초과 (4.2 bps > 3.5 bps) · launchd pid 72748');
-    expect(m.page!.headline).toBe('프린터 2/4 가동(서버 0 · 맥북 2), 메인·서브1 정지 · 오늘 거래량 $470,000 · 비용 $92.50 (2.0 bps)');
+    expect(m.page!.headline).toBe('프린터 2/4 가동 — 메인·서브1 정지');
     expect(m.page!.decision).toBe('메인 프린터 정지 — 즉시 확인');
     expect(m.page!.kpis[3]).toMatchObject({ label: '가동 프린터', value: '2/4', status: 'bad' });
-    expect(m.alerts.slice(0, 3).map((a) => [a.level, a.text])).toEqual([['bad', '메인(서버) 정지 · 유닛 정지 (dead) · 하트비트 20분 전'], ['warn', '서브1(서버) 정지 · 데몬 stalled · 하트비트 40초 전'], ['warn', '서브2 비용 천장 초과 · 4.2 bps > 3.5 bps']]);
+    expect(m.alerts.slice(0, 3).map((a) => [a.level, a.text])).toEqual([['bad', '메인(서버) 정지 · 유닛 정지 (종료됨) · 하트비트 20분 전'], ['warn', '서브1(서버) 정지 · 데몬 멈춤 · 하트비트 40초 전'], ['warn', '서브2 비용 천장 초과 · 4.2 bps > 3.5 bps']]);
     expect(m.alerts[0]!.hint).toBe('risex-printer.service 확인');
     const lanes = section(m.page!.sections, /^레인 현황$/) as Extract<HubSection, { kind: 'table' }>;
     expect(lanes.rows.filter((r) => r[1] === '서브2(맥북)').map((r) => r[2])).toEqual(['가동', '가동']);
@@ -297,10 +297,18 @@ describe('OPS collector', () => {
     expect(rowOf(cs[2]!, '오늘 비용')).toBe('$30.00 (1.5 bps)');
     expect(rowOf(cs[2]!, '사이클')).toBe('1회 (오늘)');
     expect(cs[2]!.note).toBe('launchd pid 72748 · 상태 API 없음 — 미러 파일 값');
-    expect(m.page!.headline).toBe('프린터 4대 가동(서버 2 · 맥북 2) · 오늘 거래량 $470,000 · 비용 $92.50 (2.0 bps)');
+    expect(m.page!.headline).toBe('프린터 4대 모두 가동 · 오늘 거래량 $470,000');
     expect(section(m.page!.sections, /^비용 버킷/)).toBeDefined();
     expect(section(m.page!.sections, /^레인 현황$/)).toBeUndefined();
     noHome(m);
+  });
+
+  it('printer status down and a mirror day file from an earlier day: its numbers are not shown as 오늘', async () => {
+    const files = { ...FILES, 'StandX_volume/profiles/sub2/state_daemon/day.json': JSON.stringify({ day: '2026-10-27', volume: 200_000, cost: 30, cycles: 1 }) };
+    const { deps: d } = deps({ status: new Error('fetch failed: ECONNREFUSED'), files });
+    const cs = cards((await collectOps(d)).page!.sections);
+    expect(rowOf(cs[2]!, '오늘 거래량')).not.toContain('200,000');
+    expect(rowOf(cs[3]!, '오늘 거래량')).toBe('$120,000');
   });
 
   it('nothing at all (no API, no files, no /api/ops) is a down mode that still lists the systemd units', async () => {
@@ -342,8 +350,9 @@ describe('OPS collector', () => {
       expect(m.paused?.signal).toBe('메인 유닛 꺼 둠 · 서브1 정상 종료 · 서브2 launchd 내림 · 서브3 launchd 내림');
       expect(m.paused?.since).toBe(new Date(sec(-80_000) * 1000).toISOString());
       expect(m.alerts.filter((a) => a.level !== 'info')).toEqual([]);
-      expect(m.alerts.find((a) => /메인/.test(a.text))?.text).toBe('메인(서버) 멈춤 · 유닛 꺼 둠 (disabled) · 하트비트 22시간 13분 전');
-      expect(m.page!.headline).toMatch(/^프린터 4대 모두 멈춤 · 실패 아님/);
+      expect(m.alerts.find((a) => /메인/.test(a.text))).toBeUndefined(); // the why is on the 가동 tile, not a 주의 row
+      expect(m.page!.kpis.find((k) => k.label === '가동 프린터')?.hint).toMatch(/메인 유닛 꺼 둠/);
+      expect(m.page!.headline).toMatch(/^프린터 4대 모두 멈춤 — 일부러 꺼 둔 상태$/);
       expect(m.page!.decision).toMatch(/^조치 없음/);
       expect(cards(m.page!.sections).map((c) => c.state)).toEqual(['idle', 'idle', 'idle', 'idle']);
       expect(m.page!.kpis[3]).toMatchObject({ label: '가동 프린터', value: '0/4', status: 'info' });

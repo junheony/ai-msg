@@ -319,9 +319,12 @@ export function ZoneBoard({ zones, now }: { zones: EntryZones; now: number }) {
   const valid = Math.max(list.length, zones.valid ?? 0);
   const say = zones.via === 'none' ? '자리 피드를 읽지 못했습니다' : list.length === 0 ? '지금 유효한 자리 없음' : <>지금 유효 {valid}곳{soonest ? ` · 가장 빠른 만료 ${leftText(soonest, now) ?? '곧'}` : ''}</>;
   const hidden = [zones.expired ? `만료 ${zones.expired} 숨김` : '', zones.dupes ? `중복 ${zones.dupes} 합침` : '', VIA_WORD[zones.via]].filter(Boolean);
-  const first = list.slice(0, OPEN_ZONES), rest = list.slice(OPEN_ZONES);
+  // the open cards are the ones about to expire, not whichever the feed listed first
+  const until = (z: EntryZone) => Date.parse(z.validUntil) || Infinity;
+  const ordered = [...list].sort((a, b) => until(a) - until(b));
+  const first = ordered.slice(0, OPEN_ZONES), rest = ordered.slice(OPEN_ZONES);
   const restBySrc = [...rest.reduce((m, z) => m.set(z.sourceLabel, [...(m.get(z.sourceLabel) ?? []), z]), new Map<string, EntryZone[]>())]
-    .map(([k, zs]) => [k, zs.sort((a, b) => Date.parse(a.validUntil) - Date.parse(b.validUntil))] as const);
+    .map(([k, zs]) => [k, zs] as const);
   return (
     <section id="hub-zones" className="sec open-static tl tl-zones" aria-label="좋은자리 후보" data-testid="tl-zones">
       <Head testid="tl-zones" title="좋은자리 후보" say={say}

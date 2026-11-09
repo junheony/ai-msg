@@ -19,14 +19,14 @@ const fakeApi = (extra: Record<string, unknown> = {}) => ({ factory: vi.fn(async
 afterEach(cleanup);
 
 describe('공장 막힌 작업', () => {
-  it('sits above the crosspost panel: views plan first, then the three groups with recounted badges', () => {
+  it('sits above the crosspost panel: owner groups first, with the views plan folded afterwards with recounted badges', () => {
     render(<ShortsFactoryHome sf={SF} now={NOW} factoryApi={fakeApi()} crosspostApi={null} />);
     const fb = screen.getByTestId('sf-factory');
     const xp = screen.getByTestId('sf-crosspost');
     expect(fb.compareDocumentPosition(xp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const vp = within(fb).getByTestId('sf-views-plan');
-    expect(vp.compareDocumentPosition(within(fb).getByTestId('sf-fb-group-bot')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(['bot', 'owner', 'decision'].map((g) => txt(screen.getByTestId(`sf-fb-tally-${g}`)))).toEqual(['봇이 처리 중3', '오너가 할 일3', '결정 대기3']);
+    expect(within(fb).getByTestId('sf-fb-group-bot').compareDocumentPosition(vp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(['bot', 'owner', 'decision'].map((g) => txt(screen.getByTestId(`sf-fb-tally-${g}`)))).toEqual(['봇이 처리 중 보기3', '오너가 할 일 보기3', '결정 대기 보기3']);
     // no raw JSON, paths, ids-as-text or English codes
     expect(txt(fb)).not.toMatch(/Traceback|\/home\/|\{"|factory_blockers|mystery-test-render|ytdlp/);
   });
@@ -71,17 +71,17 @@ describe('공장 막힌 작업', () => {
     expect(api.factory).toHaveBeenCalledWith({ id: 'mystery-test-package', op: 'retry' });
     expect(onRefresh).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(txt(screen.getByTestId('sf-fb-row-mystery-test-package'))).toContain('재시도 요청을 대기열에 넣었어요'));
-    expect(txt(screen.getByTestId('sf-fb-tally-bot'))).toBe('봇이 처리 중2'); // answered counts at once
+    expect(txt(screen.getByTestId('sf-fb-tally-bot'))).toBe('봇이 처리 중 보기2'); // answered counts at once
   });
 
   it('완료 says it is a mark only; a decision records the choice only', async () => {
     const api = fakeApi();
     render(<FactoryBlockers fb={SF.factoryBlockers!} now={NOW} api={api} />);
-    fireEvent.click(within(screen.getByTestId('sf-fb-row-unpushed-commits')).getByRole('button', { name: '완료' }));
+    fireEvent.click(within(screen.getByTestId('sf-fb-row-unpushed-commits')).getByRole('button', { name: '완료로 표시' }));
     expect(txt(screen.getByRole('alertdialog'))).toContain('완료 표시만 기록해요. 실제 반영이나 연결을 대신 실행하지 않아요');
     await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '완료로 표시' })); });
     expect(api.factory).toHaveBeenLastCalledWith({ id: 'unpushed-commits', op: 'done' });
-    fireEvent.click(within(screen.getByTestId('sf-fb-row-paid-gen')).getByRole('button', { name: '진행' }));
+    fireEvent.click(within(screen.getByTestId('sf-fb-row-paid-gen')).getByRole('button', { name: '진행 선택 기록' }));
     expect(txt(screen.getByRole('alertdialog'))).toContain('선택만 기록해요');
     await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '선택 기록' })); });
     expect(api.factory).toHaveBeenLastCalledWith({ id: 'paid-gen', op: 'decide', choice: '진행' });
@@ -92,7 +92,7 @@ describe('공장 막힌 작업', () => {
     const api = { factory: vi.fn(async () => { throw new Error('아직 전제 조건이 갖춰지지 않았어요'); }) };
     const onRefresh = vi.fn();
     render(<FactoryBlockers fb={SF.factoryBlockers!} now={NOW} api={api} onChanged={onRefresh} />);
-    fireEvent.click(within(screen.getByTestId('sf-fb-row-unpushed-commits')).getByRole('button', { name: '완료' }));
+    fireEvent.click(within(screen.getByTestId('sf-fb-row-unpushed-commits')).getByRole('button', { name: '완료로 표시' }));
     await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '완료로 표시' })); });
     expect(txt(screen.getByRole('alertdialog'))).toContain('전제 조건');
     expect(onRefresh).not.toHaveBeenCalled();
@@ -155,5 +155,29 @@ describe('참고 트렌드', () => {
     expect(txt(tr)).not.toContain('키보드');
     expect(within(tr).queryAllByRole('button')).toHaveLength(0);
     expect(txt(tr)).toContain('참고용');
+  });
+});
+
+describe('video audit owner priority', () => {
+  it('places a combined source-labelled queue before performance and folds the plan', () => {
+    render(<ShortsFactoryHome sf={SF} now={NOW} factoryApi={fakeApi()} crosspostApi={null} />);
+    const queue = screen.getByTestId('sf-owner-queue');
+    expect(txt(queue)).toContain('공장');
+    fireEvent.click(within(queue).getByRole('button', { name: /전체 보기/ }));
+    expect(txt(queue)).toContain('교차 게시');
+    expect(queue.querySelectorAll('details.sf-owner-item[open]')).toHaveLength(1);
+    expect(queue.compareDocumentPosition(screen.getByTestId('sf-kpis')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId('sf-views-plan').closest('details')?.open).toBe(false);
+  });
+  it('moves an answered decision out of pending work into the recorded fold', async () => {
+    const api = fakeApi();
+    render(<ShortsFactoryHome sf={SF} now={NOW} factoryApi={api} />);
+    fireEvent.click(within(screen.getByTestId('sf-fb-row-paid-gen')).getByRole('button', { name: '진행 선택 기록' }));
+    expect(api.factory).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '선택 기록' })); });
+    const recorded = screen.getByTestId('sf-fb-row-paid-gen');
+    expect(recorded.closest<HTMLDetailsElement>('details.sf-recorded')?.open).toBe(false);
+    expect(txt(screen.getByTestId('sf-fb-tally-decision'))).toBe('결정 대기 보기2');
+    expect(within(screen.getByTestId('sf-fb-group-decision')).queryByTestId('sf-fb-row-paid-gen')).toBeNull();
   });
 });

@@ -71,7 +71,7 @@
 .ov-tally dd b { margin-right: 2px; font-size: calc(28px * var(--font-scale, 1)); font-weight: 560; line-height: 1.1; color: var(--fg-strong); }
 .ov-tally .zero dd { padding-top: 10px; font-size: var(--fs-xs); color: var(--faint); }
 .ov-did-list, .ov-leak-list, .ov-decide-list { display: grid; margin: 0; padding: 0; list-style: none; }
-.ov-did-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.ov-did-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: baseline; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
 .ov-verb { padding: 1px 8px; border-radius: var(--r-full, 999px); font-size: var(--fs-2xs, 11px); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-strong); white-space: nowrap; }
 .ov-working, .ov-cleared { margin: 0; font-size: var(--fs-sm); color: var(--muted); line-height: 1.5; word-break: keep-all; }
 .ov-pulse { display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; vertical-align: 1px; background: var(--accent); }
@@ -83,7 +83,7 @@
 .ov-stand { grid-area: stand; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ov-leak-row.bad .ov-stand { color: var(--hub-bad); }
 .ov-stand.none { color: var(--faint); }
-.ov-leak-row > .ov-go { grid-area: go; justify-self: start; }
+.ov-leak-row > .ov-acts { grid-area: go; display: flex; flex-wrap: wrap; gap: 8px; justify-self: start; }
 .ov-go.idle { border-color: transparent; padding-left: 0; color: var(--muted); cursor: default; }
 .ov-go.idle:empty { display: none; }
 
@@ -196,3 +196,14 @@
   .ov-say { animation: ov-in .5s cubic-bezier(.2, .7, .2, 1) both; }
   @keyframes ov-in { from { opacity: 0; transform: translateY(6px); } }
 }
+
+/* 그록봇 · <folder>: a source tag, not a mode — same weight, muted so the work reads first */
+.ov-q .hub-who.src { display: block; margin-right: 0; white-space: normal; overflow-wrap: anywhere; font-weight: 560; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* a finished row's text opens its report (or the bot's line); the time stays plain beside it */
+.ov-what { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; transition: text-decoration-color 150ms ease-out; }
+.ov-what:hover, .ov-what:focus-visible { text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.ov-at { font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* 다음 작업: quiet until pointed at; the one accent only on hover */
+.ov-next { height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r-full, 999px); background: transparent; color: var(--fg); font: inherit; font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; transition: border-color 150ms ease-out, color 150ms ease-out; }
+.ov-next:hover, .ov-next:focus-visible { border-color: var(--accent); color: var(--fg-strong); }
+.ov-leak-row .ov-next { height: 34px; padding: 0 12px; font-size: var(--fs-sm); }

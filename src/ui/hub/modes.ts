@@ -6,9 +6,9 @@ import { YAPPING_TAB_LABEL } from '../../shared/yapping';
  * app, untouched). `lab` (the old 연구소 entry) is no longer in the rail: its pages live inside the Trading room as the
  * 연구소 views, and the key is kept only so old links and a kept choice land there (`legacyMode`).
  */
-export type HubModeKey = 'home' | 'research' | HubModeId;
+export type HubModeKey = 'home' | 'blog' | 'research' | HubModeId;
 export type LegacyHubModeKey = 'lab';
-export type HubIconName = 'grid' | 'terminal' | 'nodes' | 'candles' | 'clapper' | 'gamepad' | 'wrench' | 'updown' | 'bars' | 'bird' | 'book' | 'flask';
+export type HubIconName = 'grid' | 'terminal' | 'nodes' | 'candles' | 'clapper' | 'gamepad' | 'wrench' | 'updown' | 'bars' | 'bird' | 'book' | 'flask' | 'pen';
 
 export interface HubModeDef { id: HubModeKey; label: string; short: string; icon: HubIconName }
 
@@ -23,6 +23,7 @@ export const HUB_MODES: readonly HubModeDef[] = [
   { id: 'updown', label: 'UPDOWN', short: 'UPDOWN', icon: 'updown' },
   { id: 'quant', label: 'QUANT', short: 'QUANT', icon: 'bars' },
   { id: 'yapping', label: YAPPING_TAB_LABEL, short: YAPPING_TAB_LABEL, icon: 'bird' },
+  { id: 'blog', label: '블로그 자동화', short: '블로그', icon: 'pen' },
   { id: 'research', label: '리서치', short: '리서치', icon: 'book' },
 ];
 

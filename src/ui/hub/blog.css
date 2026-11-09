@@ -1,0 +1,96 @@
+/* 블로그 자동화: a reading page on the lacquer sheet. The one loud element is the board, where a published post wears the
+   nacre inlay; everything else stays in the page's own ink. */
+
+.bl { --bl-serif: var(--voice, "Hahmlet Variable", "Noto Serif KR", serif); display: flex; flex-direction: column; gap: 40px; margin-top: 8px; }
+.bl a { color: inherit; text-decoration: none; }
+.bl a:focus-visible, .bl button:focus-visible, .bl .bl-bar-slot:focus-visible { outline: none; box-shadow: var(--focus); }
+.bl-quiet { margin: 0; color: var(--muted); font-size: var(--fs-md, 15px); line-height: 1.5; }
+.bl-none { color: var(--faint, var(--muted)); }
+.bl-error { margin: 0; color: var(--warn, #f0b04a); font-size: var(--fs-md, 15px); }
+
+.bl-voice { margin: 0; font-family: var(--bl-serif); font-size: clamp(26px, 2.6vw, 36px); font-weight: 400; line-height: 1.3; letter-spacing: -.025em; color: var(--fg-strong); }
+.bl-reload { appearance: none; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; margin-left: 8px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: var(--r-full, 999px); background: transparent; color: var(--fg); font: inherit; font-size: var(--fs-md, 15px); cursor: pointer; }
+.bl-reload:hover { border-color: var(--muted); color: var(--fg-strong); }
+.bl-h { margin: 0; font-family: var(--bl-serif); font-size: clamp(24px, 2.2vw, 30px); font-weight: 400; line-height: 1.2; letter-spacing: -.025em; color: var(--fg-strong); }
+
+/* the board: one row per channel, one column per state, in the order a post moves */
+.bl-board { display: flex; flex-direction: column; gap: 8px; }
+.bl-grid { display: grid; grid-template-columns: 112px repeat(4, minmax(0, 1fr)); gap: 8px; }
+.bl-columns { position: sticky; top: 0; z-index: 1; padding-block: 8px; background: var(--bg); border-bottom: 1px solid var(--line-strong); }
+.bl-col { display: flex; align-items: baseline; gap: 8px; padding-inline: 12px; font-size: var(--fs-sm, 14px); font-weight: 600; letter-spacing: .02em; color: var(--muted); }
+.bl-col b { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--fg-strong); }
+.bl-owner { display: flex; flex-direction: column; gap: 8px; padding-top: 16px; }
+.bl-owner-name { margin: 0; font-family: var(--bl-serif); font-size: var(--fs-lg, 18px); font-weight: 500; color: var(--fg-strong); }
+.bl-channel { display: flex; flex-direction: column; gap: 2px; margin: 0; padding-top: 12px; font-size: var(--fs-md, 15px); font-weight: 600; color: var(--fg); }
+.bl-channel small { font-size: var(--fs-sm, 14px); font-weight: 400; color: var(--muted); }
+.bl-lane { min-height: 72px; }
+.bl-cell { display: flex; flex-direction: column; min-width: 0; padding: 0 12px; border-left: 1px solid var(--line); }
+.bl-cell-state { display: none; }
+/* a post is a line in its column, not a tile: hairlines between, no fill, no shadow (ANTI-SLOP: no grid of equal cards) */
+.bl-card { display: flex; flex-direction: column; gap: 2px; padding-block: 10px; border-top: 1px solid var(--line); color: var(--fg); transition: color 150ms ease; }
+.bl-card:first-child { border-top: 0; }
+.bl-card-title { font-size: var(--fs-md, 15px); line-height: 1.4; overflow-wrap: anywhere; }
+.bl-card time { font-size: var(--fs-sm, 14px); font-variant-numeric: tabular-nums; color: var(--muted); }
+.bl-card[data-state="DRAFT"] { color: var(--muted); }
+.bl-card[data-state="DONE"] { color: var(--fg-strong); }
+a.bl-card:hover { color: var(--accent); }
+/* the one date to act on, right under the headline */
+.bl-next { margin: -24px 0 0; font-size: var(--fs-lg, 18px); font-weight: 600; color: var(--fg-strong); font-variant-numeric: tabular-nums; }
+
+/* lists */
+.bl-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; align-items: start; }
+.bl-lists > section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.bl-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.bl-row { display: grid; grid-template-columns: 104px 76px minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline; padding-block: 12px; border-top: 1px solid var(--line); font-size: var(--fs-md, 15px); line-height: 1.45; }
+.bl-date { font-variant-numeric: tabular-nums; color: var(--muted); }
+.bl-row-channel { color: var(--muted); }
+.bl-row-title { min-width: 0; color: var(--fg-strong); overflow-wrap: anywhere; }
+.bl-row-title a { color: var(--accent); }
+.bl-row-title a:hover { text-decoration: underline; }
+.bl-row-title svg { margin-left: 4px; vertical-align: -2px; }
+.bl-overdue { margin-left: 8px; font-style: normal; font-size: var(--fs-sm, 14px); color: var(--warn, #f0b04a); }
+.bl-nolink { font-size: var(--fs-sm, 14px); white-space: nowrap; }
+
+/* 네이버 */
+.bl-naver { display: flex; flex-direction: column; gap: 16px; }
+.bl-naver-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.bl-wait { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 24px; border-radius: var(--r-panel, 16px); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--muted); font-size: var(--fs-md, 15px); line-height: 1.5; }
+.bl-wait b { font-family: var(--bl-serif); font-size: var(--fs-lg, 18px); font-weight: 500; color: var(--fg-strong); }
+.bl-naver-body { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 40px; }
+.bl-sub { margin: 0 0 12px; font-size: var(--fs-md, 15px); font-weight: 600; color: var(--fg); }
+.bl-bars { display: flex; align-items: stretch; gap: 2px; height: 148px; border-bottom: 1px solid var(--line-strong); }
+.bl-bar-slot { position: relative; flex: 1 1 0; display: flex; align-items: flex-end; min-width: 0; border-radius: 4px 4px 0 0; }
+.bl-bar { display: block; width: 100%; max-width: 40px; margin-inline: auto; border-radius: 4px 4px 0 0; background: var(--accent); }
+.bl-bar-slot:hover .bl-bar, .bl-bar-slot:focus-visible .bl-bar { background: var(--fg-strong); }
+.bl-tip { display: none; position: absolute; bottom: calc(100% - 28px); left: 50%; z-index: 2; transform: translateX(-50%); flex-direction: column; padding: 6px 10px; border-radius: var(--r-row, 8px); background: var(--frame, #140e0c); color: var(--frame-muted, #bcaea3); font-size: var(--fs-sm, 14px); white-space: nowrap; pointer-events: none; }
+.bl-tip b { font-weight: 600; color: var(--frame-ink, #f3ece4); font-variant-numeric: tabular-nums; }
+.bl-bar-slot:hover .bl-tip, .bl-bar-slot:focus-visible .bl-tip { display: flex; }
+.bl-axis { display: flex; justify-content: space-between; margin-top: 6px; font-size: var(--fs-sm, 14px); color: var(--muted); font-variant-numeric: tabular-nums; }
+.bl-table { margin-top: 8px; border-collapse: collapse; font-size: var(--fs-md, 15px); font-variant-numeric: tabular-nums; }
+.bl-table :is(th, td) { padding: 4px 24px 4px 0; text-align: left; }
+.bl-neighbors dl { display: flex; flex-direction: column; margin: 0; }
+.bl-neighbors dl > div { display: flex; align-items: baseline; justify-content: space-between; padding-block: 10px; border-top: 1px solid var(--line); }
+.bl-neighbors dt { color: var(--muted); font-size: var(--fs-md, 15px); }
+.bl-neighbors dd { margin: 0; font-family: var(--bl-serif); font-size: 28px; color: var(--fg-strong); font-variant-numeric: tabular-nums; }
+
+/* narrow: each channel becomes a stack, and a state with nothing in it says nothing */
+@media (max-width: 900px) {
+  .bl { gap: 32px; }
+  .bl-columns { display: none; }
+  .bl-grid { grid-template-columns: minmax(0, 1fr); }
+  .bl-lane { min-height: 0; }
+  .bl-channel { flex-direction: row; align-items: baseline; gap: 8px; padding-top: 4px; }
+  .bl-cell[data-empty] { display: none; }
+  .bl-cell { border-left: 0; padding: 0; }
+  .bl-cell-state { display: block; font-size: var(--fs-sm, 14px); font-weight: 600; color: var(--muted); }
+  .bl-lists, .bl-naver-body { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .bl-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .bl-row-title { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* 발행 예정 splits the calendar from the approved-but-undated; a dated draft says it is still a draft */
+.bl-sub { margin: 20px 0 0; font-size: var(--fs-md, 15px); font-weight: 600; color: var(--fg-strong); }
+.bl-sub .num { font-variant-numeric: tabular-nums; }
+.bl-draft { margin-left: 8px; font-style: normal; font-size: var(--fs-sm, 14px); color: var(--muted); }
+/* what the numbers leave out is part of the answer, so it is body text, not a muted aside */
+.bl-note { margin: 0; color: var(--fg); font-size: var(--fs-md, 15px); line-height: 1.5; }

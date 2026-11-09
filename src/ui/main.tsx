@@ -25,6 +25,8 @@ import './hub/limits.css';
 import './hub/fit25.css';
 // The terminal inside the hub frame: the icon rail beside the session list, thin themed scrollbars.
 import './hub/terminal-chrome.css';
+// ANTI-SLOP pass (2026-11-09): removals and the one-thing-first weights, last of all (see the file's header).
+import './hub/antislop.css';
 import { applyPrefs, loadPrefs } from './prefs';
 import { pinShell, relaxViewport, watchShell } from './shellFit';
 import { watchShortScreen } from './shortScreen';

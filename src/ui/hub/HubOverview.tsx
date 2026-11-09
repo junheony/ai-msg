@@ -19,6 +19,8 @@ import { Recommendations } from './controls/Recommend';
 import { recommend } from './controls/recommend';
 import type { RunItem } from './controls/types';
 import { RunViewer } from './controls/Runs';
+import { LoopPanel, loopLine } from './controls/Loop';
+import { NextTask } from './controls/NextTask';
 
 const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
 const weekdayOf = (day: string) => WEEKDAY[new Date(`${day}T00:00:00Z`).getUTCDay()] ?? '';
@@ -114,13 +116,14 @@ function QFig({ n, unit, none }: { n: number | null; unit: string; none: string 
 }
 
 /** 1. 에이전트가 한 일: how many finished, by tag, the finished runs newest first (a re-run folded in), what is under way. */
-function DidBlock({ did, label, runs, now, onReport }: { did: Did; label: string; runs: boolean; now: number; onReport: (runId: string) => void }) {
+function DidBlock({ did, label, runs, now, onReport, onNext }: { did: Did; label: string; runs: boolean; now: number; onReport: (runId: string) => void; onNext: ((runId: string) => void) | null }) {
   const done = foldDone(did.done);
   const row = (d: (typeof done)[number]) => (
     <li key={d.key} className="ov-did-row" data-verb={d.verb}>
       <span className="ov-verb">{d.verb}</span>
-      <span className="t">{d.who && <b className="hub-who">{d.who}</b>}<span className="what">{d.text}{d.n > 1 && <span className="ov-times"> ×{d.n}</span>}{d.partial && <span className="hint"> 일부만 끝남</span>}</span></span>
-      <button type="button" className="ov-link" onClick={() => onReport(d.runId)} aria-label={`${d.text} 보고서 보기`}>{relTime(d.at, now)}</button>
+      <span className="t">{(d.src ?? d.who) && <b className={`hub-who${d.src ? ' src' : ''}`}>{d.src ?? d.who}</b>}<button type="button" className="what ov-what" onClick={() => onReport(d.runId)} aria-label={`${d.text} 보고서 보기`}>{d.text}{d.n > 1 && <span className="ov-times"> ×{d.n}</span>}{d.partial && <span className="hint"> 일부만 끝남</span>}</button></span>
+      {onNext && d.canNext ? <button type="button" className="ov-next" onClick={() => onNext(d.runId)} aria-label={`${d.text} 다음 작업`}>다음 작업</button> : <span />}
+      <span className="ov-at">{relTime(d.at, now)}</span>
     </li>
   );
   return (
@@ -141,7 +144,7 @@ function DidBlock({ did, label, runs, now, onReport }: { did: Did; label: string
             <details className="ov-more"><summary>나머지 {done.length - DONE_SHOWN}건</summary><ul className="ov-did-list">{done.slice(DONE_SHOWN).map(row)}</ul></details>
           )}
           {did.working.length > 0 && (
-            <p className="ov-working"><span className="ov-pulse" aria-hidden="true" />지금 하는 중 {did.working.length}건: {did.working.slice(0, 2).map((w) => (w.who ? `${w.who} ${w.text}` : w.text)).join(', ')}{did.working.length > 2 ? ` 외 ${did.working.length - 2}건` : ''}</p>
+            <p className="ov-working"><span className="ov-pulse" aria-hidden="true" />지금 하는 중 {did.working.length}건: {did.working.slice(0, 2).map((w) => { const who = w.src ?? w.who; return who ? `${who} ${w.text}` : w.text; }).join(', ')}{did.working.length > 2 ? ` 외 ${did.working.length - 2}건` : ''}</p>
           )}
         </>
       )}
@@ -162,7 +165,7 @@ function topic(name: string): string {
 }
 
 /** 2. 시간이 새는 곳: worst first, then the longest standing; a way in on each row. */
-function LeakBlock({ leaks, paused, now, act }: { leaks: Leak[]; paused: HubMode[]; now: number; act: (l: Leak) => { label: string; run?: () => void } }) {
+function LeakBlock({ leaks, paused, now, act, onNext }: { leaks: Leak[]; paused: HubMode[]; now: number; act: (l: Leak) => { label: string; run?: () => void }; onNext: ((runId: string) => void) | null }) {
   const row = (l: Leak) => {
     const stand = standText(l.since, now);
     const a = act(l);
@@ -170,11 +173,14 @@ function LeakBlock({ leaks, paused, now, act }: { leaks: Leak[]; paused: HubMode
       <li key={l.key} className={`ov-leak-row ${l.tone}`} data-leak={l.key}>
         <i className={`hub-dot ${l.tone}`} aria-hidden="true" />
         <span className="t">
-          {l.who && <b className="hub-who">{l.who}</b>}
+          {(l.src ?? l.who) && <b className={`hub-who${l.src ? ' src' : ''}`}>{l.src ?? l.who}</b>}
           <span className="what">{l.text}{l.more > 0 && <span className="hint"> 외 {l.more}건</span>}</span>
         </span>
         <span className={`ov-stand${stand ? '' : ' none'}`}>{stand ?? (l.kind === 'alert' ? '시작 기록 없음' : '')}</span>
-        {a.run ? <button type="button" className="ov-go" onClick={a.run}>{a.label} <ChevronRightIcon /></button> : <span className="ov-go idle">{a.label}</span>}
+        <span className="ov-acts">
+          {onNext && l.canNext && l.runId && <button type="button" className="ov-next" onClick={() => onNext(l.runId!)} aria-label={`${l.src ?? l.who ?? l.text} 다음 작업`}>다음 작업</button>}
+          {a.run ? <button type="button" className="ov-go" onClick={a.run}>{a.label} <ChevronRightIcon /></button> : <span className="ov-go idle">{a.label}</span>}
+        </span>
       </li>
     );
   };
@@ -264,6 +270,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
   const [ask, setAsk] = useState<Decide | null>(null);
   const [report, setReport] = useState<RunItem | null>(null);
+  const [nextOf, setNextOf] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [fail, setFail] = useState<string | null>(null);
 
@@ -293,7 +300,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   };
   // a leak row's way in: the matching 원인 조사 card, the running job, the report, or the mode's page
   const leakAct = (l: Leak): { label: string; run?: () => void } => {
-    if (l.runId) { const r = runs?.find((x) => x.id === l.runId); return r?.hasReport ? { label: '보고서', run: () => setReport(r) } : { label: '기록 없음' }; }
+    if (l.runId) { const r = runs?.find((x) => x.id === l.runId); return r && (r.hasReport || r.summary) ? { label: r.hasReport ? '보고서' : '봇 기록', run: () => setReport(r) } : { label: '기록 없음' }; }
     if (l.kind === 'engines' || l.kind === 'limit') return { label: '한도 보기', run: () => openFold('ov-fold-limits') };
     if (!l.mode) return { label: '' };
     if (runs?.some((r) => r.alive && r.mode === l.mode)) return { label: '조사 중' };
@@ -308,6 +315,9 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   };
   const today = game ? (game.last7.at(-1)?.day ?? game.since) : '';
   const pendingAll = st?.approvals.pending.length ?? 0;
+  // 다음 작업 needs a hub that drafts it and controls that are not read-only
+  const onNext = ctl?.feed.api.nextDraft && ctl.feed.api.next ? setNextOf : null;
+  const loop = st?.loop ?? null;
 
   return (
     <div className="hub-page ov" data-testid="hub-overview">
@@ -326,8 +336,8 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
           </header>
           <OpsMap map={map} modes={modes} now={now} fetched={fetched} onOpenMode={onOpenMode} />
           <div className="ov-three">
-            <DidBlock did={did} label={label} runs={runs !== null} now={now} onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} />
-            <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} now={now} act={leakAct} />
+            <DidBlock did={did} label={label} runs={runs !== null} now={now} onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} />
+            <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} now={now} act={leakAct} onNext={onNext} />
             <DecideBlock data={decide} drafts={map.ownerCards} now={now} lockedLabel={st?.lockedLabel ?? ''} onApprove={(d) => { if (busy !== d.item.id) void approve(d); }} onHold={hold} onUnhold={unhold} />
           </div>
           {fail && <p className="hub-notice" role="alert">{fail}</p>}
@@ -342,6 +352,12 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
               <details className="sec ov-fold" id="ov-fold-inbox">
                 <summary><span className="sec-title">승인함 전체</span><span className="n">{pendingAll ? `대기 ${pendingAll}건, 최근 결정 포함` : '대기 없음, 최근 결정 포함'}</span></summary>
                 <div className="b" id="hub-inbox"><ApprovalInbox now={now} /></div>
+              </details>
+            )}
+            {ctl && loop && (
+              <details className="sec ov-fold" id="ov-fold-loop" data-testid="ov-loop">
+                <summary><span className="sec-title">자가 개선 루프</span><span className="n">{loopLine(loop, now)}</span></summary>
+                <div className="b"><LoopPanel feed={ctl.feed} loop={loop} now={now} /></div>
               </details>
             )}
             {game && game.limits.length > 0 && (
@@ -388,6 +404,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
           <p className="ctl-muted">{ask.item.hook ? '승인하면 요청한 쪽의 실행이 시작돼요.' : '결정은 기록으로만 남아요.'}</p>
         </CtlConfirm>
       )}
+      {nextOf && ctl && <NextTask feed={ctl.feed} runId={nextOf} onClose={() => setNextOf(null)} onShowRuns={ctl.openRuns} />}
       {report && <RunViewer run={report} what="report" onClose={() => setReport(null)} />}
     </div>
   );

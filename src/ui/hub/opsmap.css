@@ -211,6 +211,9 @@
   .om-st-b { position: absolute; width: clamp(150px, 19cqi, 230px); }
   .om-st.above .om-st-b { left: 0; bottom: 50px; transform: translateX(-50%); justify-items: center; text-align: center; }
   .om-st.above .om-st-h { justify-content: center; }
+  /* 계획's words sit above the ring: a wider, shorter block so they don't climb into the 조용한 곳 row */
+  .om-st.above .om-st-b { width: clamp(240px, 36cqi, 440px); }
+  .om-loop { margin-top: 36px; }
   .om-st.right .om-st-b { left: 52px; top: 0; transform: translateY(-50%); }
   .om-st.left .om-st-b { right: 52px; top: 0; transform: translateY(-50%); justify-items: end; text-align: right; }
   .om-st.left .om-st-h { justify-content: flex-end; }

@@ -1,0 +1,47 @@
+// msg-loop — one tick of the 자가 개선 루프 (src/server/hub/controls/loop.ts), for the systemd --user timer.
+//
+//   tsx scripts/msg-loop.ts tick      → one decision (at most one launch), printed and appended to ~/.msg/loop/decisions.jsonl
+//   tsx scripts/msg-loop.ts status    → switch, today's count, last decision, stalled chains
+//   tsx scripts/msg-loop.ts on|off    → the switch (the hub's 켜기/끄기 does the same)
+//   tsx scripts/msg-loop.ts kill      → writes ~/.msg/loop/KILL and SIGTERMs running loop jobs. Undo: rm ~/.msg/loop/KILL by hand.
+//   tsx scripts/msg-loop.ts lesson "x" ["why"] → appends a lesson; the newest lessons go into every next brief
+//   tsx scripts/msg-loop.ts metrics   → where the per-job metrics are (~/.msg/loop/metrics.jsonl)
+//
+// Off by default: a tick with the switch off does nothing and writes nothing.
+import os from 'node:os';
+import path from 'node:path';
+import { createApprovals } from '../src/server/hub/controls/approvals';
+import { createJobs } from '../src/server/hub/controls/jobs';
+import { decisionText } from '../src/server/hub/controls/loop';
+import { createLearnLive, createLoopLive } from '../src/server/hub/controls/loop-live';
+
+const home = os.homedir();
+const root = path.join(home, '.msg');
+const approvals = createApprovals({ root });
+const learn = createLearnLive({ home, root, approvals });
+const jobs = createJobs({ home, lessons: () => learn.lessonLines() });
+const loop = createLoopLive({ home, root, jobs, approvals });
+
+const cmd = process.argv[2] ?? 'status';
+if (cmd === 'tick') {
+  const ds = await loop.tick();
+  for (const d of ds) console.log(`${d.ts} ${d.act}${d.run ? ` ${d.run}` : ''} — ${decisionText(d)}`);
+  if (!ds.length) console.log('loop off: nothing to do');
+} else if (cmd === 'status') {
+  console.log(JSON.stringify(await loop.status(await jobs.list()), null, 2));
+} else if (cmd === 'on' || cmd === 'off') {
+  const c = await loop.setEnabled(cmd === 'on');
+  console.log(`loop ${c.enabled ? 'on' : 'off'} (daily ${c.dailyCap}, chain ${c.chainCap}, Codex at weekly ${c.codexAtWeeklyPct}%)`);
+} else if (cmd === 'kill') {
+  const out = await loop.kill(await jobs.list());
+  console.log(`KILL written: ${loop.paths.kill}; stopped ${out.stopped.length ? out.stopped.join(', ') : 'nothing'}`);
+} else if (cmd === 'lesson') {
+  // a lesson by hand: it goes into every next brief, like an owner rejection
+  const l = await learn.addLesson(process.argv[3] ?? '', process.argv[4] ?? '');
+  console.log(`lesson added: ${l.title}`);
+} else if (cmd === 'metrics') {
+  console.log(learn.paths.metrics);
+} else {
+  console.error('usage: msg-loop tick|status|on|off|kill|lesson "<what not to do>" ["<why>"]|metrics');
+  process.exit(2);
+}

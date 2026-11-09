@@ -96,6 +96,14 @@ describe('TradingLab', () => {
     expect(screen.getByTestId('tl-zones-head').textContent).toContain('지금 유효 12곳'); expect(within(rest).getAllByRole('listitem')).toHaveLength(3);
   });
 
+  it('opens the nine soonest-expiring zones as cards; a later-listed zone about to expire is not buried in the list', () => {
+    const many = Array.from({ length: 12 }, (_, i) => zone(`z${i}`, { ts_kst: kst(BOT_NOW - (i + 1) * 60_000), valid_until_kst: kst(BOT_NOW + (i < 9 ? 6 : 1) * H + i * 60_000) }));
+    render(<TradingLab t={merged({ zones: many })} now={BOT_NOW} />);
+    const cards = [...screen.getByTestId('tl-zones').querySelectorAll('li.tl-zone')].map((c) => c.getAttribute('data-testid'));
+    expect(cards.slice(0, 3)).toEqual(['tl-zone-z9', 'tl-zone-z10', 'tl-zone-z11']);
+    expect(within(screen.getByTestId('tl-zones-rest')).getAllByRole('listitem').map((li) => li.getAttribute('data-testid'))).toEqual(['tl-zone-z6', 'tl-zone-z7', 'tl-zone-z8']);
+  });
+
   it('on the phone a zone card keeps symbol, side, badge, entry band and time left in view and folds the rest, closed', () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 720px)', media: q, addEventListener: () => {}, removeEventListener: () => {} }));
     const { container } = render(<TradingLab t={merged()} now={BOT_NOW} />);

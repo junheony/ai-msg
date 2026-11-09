@@ -51,22 +51,37 @@ describe('MSG hub shell', () => {
   });
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-  it('starts in the terminal with the rail in place: every mode, no overlay, no polling, and Ctrl+1 keeps its pinned-row meaning', async () => {
+  it('starts in the terminal with the rail in place: every mode, no overlay, one status read for the bar, and Ctrl+1 keeps its pinned-row meaning', async () => {
     await boot();
     expect(switcher().getAttribute('aria-label')).toBe('모드: MSG 터미널');
-    expect(railButtons().map((b) => b.dataset.mode)).toEqual(['home', 'msg', 'nexus', 'trading', 'video', 'game', 'ops', 'updown', 'quant', 'yapping', 'research']);
+    expect(railButtons().map((b) => b.dataset.mode)).toEqual(['home', 'msg', 'nexus', 'trading', 'video', 'game', 'ops', 'updown', 'quant', 'yapping', 'blog', 'research']);
     expect(railButtons()[1]!.getAttribute('aria-current')).toBe('page');
     // The rail is the body's first child and the terminal its sibling: it never moves between modes.
     const body = document.querySelector('.body')!;
     expect(body.children[0]).toBe(rail());
     expect(body.children[1]!.className).toBe('shell-main');
     expect(screen.queryByTestId('hub-overlay')).toBeNull();
-    expect(hubFetches()).toBe(0);
+    // The terminal wears the same status bar as every hub tab, so an older server is read once for it (then every 15 s).
+    await waitFor(() => expect(hubFetches()).toBe(1));
     expect(sock.frames.some((f) => f.type === 'hub_watch')).toBe(false);
     // No 고정됨 row → the key is left to the browser (not prevented), exactly as before the hub.
     expect(press('Digit1')).toBe(true);
     expect(screen.queryByTestId('hub-overlay')).toBeNull();
     expect(localStorage.getItem('deck.hubMode')).toBeNull();
+  });
+
+  it('the terminal carries the hub summary: pushed by a hub server without a fetch, polled from an older one', async () => {
+    await boot(['hub']);
+    push();
+    expect(document.querySelector('.app')!.getAttribute('data-terminal')).toBe('true');
+    const sum = screen.getByRole('status', { name: '상태 요약' });
+    expect(sum.textContent).toMatch(/정상 \d+/);
+    expect(hubFetches()).toBe(0);
+    cleanup();
+    sock.onMessage = null;
+    await boot();
+    expect((await screen.findByRole('status', { name: '상태 요약' })).textContent).toMatch(/정상 \d+/);
+    expect(hubFetches()).toBe(1);
   });
 
   it('a hidden tab turns the hub pushes off and back on when it shows again', async () => {
@@ -118,7 +133,7 @@ describe('MSG hub shell', () => {
     await boot();
     fireEvent.click(switcher());
     const items = screen.getAllByRole('menuitemradio');
-    expect(items.map((i) => i.textContent?.replace(/⌘\d|Ctrl\+\d/g, '').trim())).toEqual(['개요', 'MSG 터미널', 'NEXUS', 'Trading Room', '영상 스튜디오', '게임 스튜디오', 'OPS · 펍덱', 'UPDOWN', 'QUANT', '야핑봇', '리서치']);
+    expect(items.map((i) => i.textContent?.replace(/⌘\d|Ctrl\+\d/g, '').trim())).toEqual(['개요', 'MSG 터미널', 'NEXUS', 'Trading Room', '영상 스튜디오', '게임 스튜디오', 'OPS · 펍덱', 'UPDOWN', 'QUANT', '야핑봇', '블로그 자동화', '리서치']);
     expect(items[1]!.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(items[0]!);
     const overview = await screen.findByTestId('hub-overview');
@@ -136,11 +151,12 @@ describe('MSG hub shell', () => {
       await boot();
       expect(screen.getByRole('button', { name: '사이드바 보이기' })).toBeTruthy();
       expect(screen.getByTestId('sidebar-hotzone')).toBeTruthy();
-      // The mode switch stays first on every tab; the fold sits right after it (BRIEF11).
+      // The mode switch stays first on every tab and the bar is the hub's; a folded list is reopened from the panel's corner.
       expect(document.querySelector('.topbar')!.firstElementChild!.classList.contains('hub-switch-wrap')).toBe(true);
-      expect(document.querySelector('.topbar > .hub-switch-wrap + .sidebar-toggle')).not.toBeNull();
+      expect(document.querySelector('.topbar .sidebar-toggle')).toBeNull();
+      expect(document.querySelector('.shell-main > .sidebar-show')).not.toBeNull();
       fireEvent.click(railButtons()[2]!); // Ctrl+digit keeps its pinned-row meaning in the terminal: the rail switches
-      await screen.findByTestId('hub-mode-nexus');
+      await screen.findByTestId('hub-mode-nexus', {}, { timeout: 5000 });
       expect(screen.queryByRole('button', { name: /사이드바/ })).toBeNull();
       expect(screen.queryByTestId('sidebar-hotzone')).toBeNull();
       expect(document.querySelector('.topbar')!.firstElementChild!.classList.contains('hub-switch-wrap')).toBe(true);

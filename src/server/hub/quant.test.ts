@@ -99,20 +99,19 @@ const FULL: Fx = {
 /* ───────── tests ───────── */
 
 describe('QUANT collector (work environment)', () => {
-  it('builds all discovered account cards with rows, equity sparkline, 7-day top symbols and collector health', async () => {
+  it('builds all discovered account cards as 친구 계정 관측, kept apart from our paper results', async () => {
     const m = await collectQuant(deps(FULL));
-    expect(m).toMatchObject({ id: 'quant', state: 'warn', lastActivity: iso(-300_000), metrics: { '7일 순익': '+1,854만원', '어제': '+175만원', '유닛 가동': '1/4', '생성': '5분 전' } });
-    expect(m.sources).toEqual([{ name: 'snapshot.json', ok: true, ms: 0 }, { name: 'friends_snapshot.json', ok: true, ms: 0 }]);
-    expect(m.page!.headline).toBe('계정 4 · 7일 순익 +1,854만원 (+3.61bp) · 자본(원가) 59.85억 · 라이브 페이퍼 유닛 2 정지(10-11) · v9pp-ex 실패');
-    expect(m.page!.decision).toBe('정지된 v9flws A/B(sh·a1) 재개/폐기 결정 · v9pp-ex 실패 확인 · 수집 지연 계정(빗썸2) 확인 · 어제 적자 계정(범수3) 상위 심볼 확인');
-    expect(m.page!.kpis.map((k) => [k.label, k.value, k.status])).toEqual([
-      ['7일 순익 합', '+1,854만원', 'ok'], ['7일 평균 bp', '+3.61bp', 'ok'], ['어제 순익', '+175만원', 'ok'], ['총 자본 (원가)', '59.85억', 'info'],
-      ['어제 체결 수', '4,000', undefined], ['페이퍼 유닛 가동', '1/4', 'bad'], ['스냅샷 신선도', '20분 전', 'ok'],
-    ]);
+    expect(m).toMatchObject({ id: 'quant', state: 'warn', lastActivity: iso(-20 * 60_000), tag: 'PAPER', metrics: { '친구 계정': 4, '생성': '20분 전' } });
+    expect(m.sources.slice(0, 2)).toEqual([{ name: 'snapshot.json', ok: true, ms: 0 }, { name: 'friends_snapshot.json', ok: true, ms: 0 }]);
+    expect(m.sources[2]).toMatchObject({ name: 'G1 · IOC 연구 파일', ok: false });
+    // no G1 files in this fixture: the headline says so instead of inventing a count, and friends never enter it
+    expect(m.page!.headline).toBe('G1 PAPER 자료 없음 — 최종 판정 미상');
+    expect(m.page!.headline).not.toMatch(/만원|억/);
+    expect(m.page!.kpis.find((k) => k.label === '친구 계정 7일')).toMatchObject({ value: '+1,854만원', status: 'info', hint: '실계좌 관측 4개 · 별도' });
     const secs = m.page!.sections;
-    expect(secs.map((s) => s.kind)).toEqual(['cards', 'cards', 'chart', 'chart', 'table', 'list', 'kv', 'raw']);
-    const acct = section(secs, /^계정/) as { kind: 'cards'; items: HubCardItem[]; cols: number; open: boolean; note: string };
-    expect(acct).toMatchObject({ cols: 3, open: true, note: expect.stringContaining('7일 = 10-23~10-29') });
+    const acct = section(secs, /^친구 계정 관측/) as { kind: 'cards'; items: HubCardItem[]; cols: number; open: boolean; note: string };
+    expect(acct).toMatchObject({ cols: 3, open: true, note: expect.stringContaining('우리 PAPER 결과와 합산하지 않음') });
+    expect(acct.note).toContain('7일 = 10-23~10-29');
     expect(acct.items.map((c) => [c.title, c.badge, c.state])).toEqual([['빗썸1', '빗썸', 'ok'], ['빗썸2', '빗썸', 'warn'], ['범수3', '거래소 미보고', 'warn'], ['WILL', '거래소 미보고', 'ok']]);
     const b1 = acct.items[0]!;
     expect(b1.sub).toBe('SEED 15.51억 → 21.5억 (+39%) · 원가 기준 · 03-13~10-30');
@@ -122,128 +121,89 @@ describe('QUANT collector (work environment)', () => {
       { label: '어제 회전', value: '20억' },
       { label: '어제 체결', value: '1,000건' },
       { label: '어제 수수료', value: '100,000원' },
-      { label: '상위 심볼 7일', value: 'BTC +370만원 · SOL +120만원 · XRP +60만원' }, // 10-23~10-29: BTC 6×50만 + 70만, SOL 6×20만, XRP 6×10만 (ETH 30만 ranks 4th)
+      { label: '상위 심볼 7일', value: 'BTC +370만원 · SOL +120만원 · XRP +60만원' },
       { label: '수집 상태', value: '🟢 수집 9초전 · 디스크 60%(잔여 20G)', status: 'ok' },
     ]);
     expect(b1.spark).toEqual({ values: [15.51, 20, 20.5, 21, 21.2, 21.46, 21.5], label: '자본(원가) 60일', unit: '억' });
-    expect(b1.note).toContain('역공학');
     expect(row(acct.items[1]!, /수집 상태/)).toEqual({ label: '수집 상태', value: '🔴 수집 3시간전 · 디스크 57%(잔여 21G)', status: 'warn' });
     expect(row(acct.items[2]!, /어제 순익/)).toEqual({ label: '어제 순익 (10-29)', value: '-25만원 (-1.25bp)', status: 'bad' });
-    expect(row(acct.items[2]!, /상위 심볼/)!.value).toBe('DOGE -140만원');
-    // Every discovered account participates in the cards and totals.
-    expect(section(secs, /기타 계정/)).toBeUndefined();
-    expect(m.metrics['계정']).toBe(4);
     noHome(m);
   });
 
-  it('aligns the equity chart on the union of dates (missing day → null, 억) and draws daily net as bars with a zero line', async () => {
+  it('keeps the friend charts (collapsed) aligned on the union of dates', async () => {
     const secs = (await collectQuant(deps(FULL))).page!.sections;
-    const eq = section(secs, /^자본 추이/) as { kind: 'chart'; x: string[]; series: { name: string; values: (number | null)[] }[]; unit: string; open: boolean; note: string };
+    const eq = section(secs, /자본 추이/) as { kind: 'chart'; title: string; x: string[]; series: { name: string; values: (number | null)[] }[]; unit: string; open: boolean };
+    expect(eq.title).toBe('친구 계정 자본 추이 (원가 기준, 억)');
     expect(eq.x).toEqual(['03-13', '10-25', '10-26', '10-27', '10-28', '10-29', '10-30']);
-    expect(eq.series.map((s) => s.name)).toEqual(['빗썸1', '빗썸2', '범수3', 'WILL']);
-    expect(eq.series[0]!.values).toEqual([15.51, 20, 20.5, 21, 21.2, 21.46, 21.5]);
-    expect(eq.series[1]!.values).toEqual([null, 18, 18.1, 18.2, 18.3, 18.64, 18.7]);
     expect(eq.series[2]!.values).toEqual([null, 18, 18.2, null, 18.5, 18.6, 18.65]);
-    expect(eq).toMatchObject({ unit: '억', open: true, note: expect.stringContaining('평균매수가') });
-    const daily = section(secs, /^일별 순익/) as { kind: 'chart'; x: string[]; series: { name: string; values: (number | null)[]; style?: string }[]; zero?: boolean; note: string };
-    expect(daily.x).toEqual(['10-23', '10-24', '10-25', '10-26', '10-27', '10-28', '10-29']); // today (10-30, partial) excluded
+    expect(eq).toMatchObject({ unit: '억', open: false });
+    const daily = section(secs, /일별 순익/) as { kind: 'chart'; x: string[]; zero?: boolean; series: { values: (number | null)[]; style?: string }[] };
+    expect(daily.x).toEqual(['10-23', '10-24', '10-25', '10-26', '10-27', '10-28', '10-29']);
     expect(daily.zero).toBe(true);
-    expect(daily.series.map((s) => s.style)).toEqual(['bar', 'bar', 'bar', 'bar']);
     expect(daily.series[2]!.values).toEqual([800_000, 800_000, 800_000, 800_000, 800_000, 800_000, -250_000]);
   });
 
-  it('groups the red tiles by reason with counts (stopped units / sign colouring / July archive / other) instead of listing them', async () => {
+  it('groups the source dashboard red tiles by reason; old experiments read as archive, not as today', async () => {
     const secs = (await collectQuant(deps(FULL))).page!.sections;
     const red = section(secs, /붉은 타일 — 이유별/) as { kind: 'list'; items: { text: string; level: string; hint?: string }[]; open: boolean; note: string };
     expect(red.items.map((i) => [i.level, i.text])).toEqual([
-      ['info', '정지 유닛 4 — 라이브 1h 타일 (유닛 inactive · tel 기록 중단): sh·a1'],
-      ['info', '분석 값 부호 3 — 최O용 헷지 분석 (손익·낙폭·펀딩·basis 의 음수/양수에 색)'],
-      ['info', '7월 아카이브 판정 2 — 빗썸 RE 3계정 (메이커 회전 순익 음수 · 실자본 판정 NO-GO)'],
+      ['info', '옛 PAPER 실험 2개 — 보관 종료 (10월 A/B)'],
+      ['info', '최O용 헷지 분석 3 — 음수/양수에 색만 붙음'],
+      ['info', '7월 빗썸 RE 3계정 판정 2 — 실자본 NO-GO'],
       ['warn', '붉은 타일 1 — 디스크'],
     ]);
-    expect(red.items[0]!.hint).toContain('10-11 13:01 에 의도적으로 정지');
-    expect(red.items[1]!.hint).toBe('아카이브 분석 값 — 부호에 따라 색만 붙음, 장애 아님: 무헷지 vs 헷지: 최대낙폭 무헷지 = -12.48억, 펀딩 순 = -3.28억, P2 헷지 = 8.26억');
-    expect(red.items[2]!.hint).toBe('2026-07 아카이브 판정, 라이브 아님: 빗썸1: 메이커 회전 순익 = -1.39 bp / 최종 감사(07-14): 실자본 판정 = NO-GO');
     expect(red.items[3]!.hint).toBe('미분류: 디스크 = 97%');
-    expect(red.open).toBe(true); // only because an unexplained tile exists
-    expect(red.note).toBe('qa_dash 붉은/노란 타일 10 (bad 6 · warn 4) — 전부 의도된 상태의 표시이며 장애 1');
+    expect(red).toMatchObject({ open: true, note: '10개 · 지금 장애 1' });
     const withoutMisc = { ...SNAPSHOT, tabs: SNAPSHOT.tabs.filter((t) => t.tab !== 'misc') };
     const red2 = section((await collectQuant(deps({ ...FULL, urls: { quant: withoutMisc } }))).page!.sections, /붉은 타일/) as { items: unknown[]; open: boolean; note: string };
     expect(red2.items).toHaveLength(3);
-    expect(red2).toMatchObject({ open: false, note: expect.stringContaining('장애 0') });
+    expect(red2).toMatchObject({ open: false, note: '10개 · 지금 장애 0'.replace('10', '9') });
   });
 
-  it('shows the paper units as cards: stopped (warn, time from the fills tail), running (ok), failed (down + bad alert), live-tile fallback', async () => {
+  it('puts all nine legacy units in a collapsed archive table and keeps them out of today\'s alerts', async () => {
     const m = await collectQuant(deps(FULL));
-    const units = cards(m.page!.sections, /라이브 페이퍼 유닛/);
-    expect(units.map((u) => [u.title, u.badge, u.state, u.sub])).toEqual([
-      ['v9flws-sh', 'PAPER', 'warn', '정지 10-11 13:01 · 정상 종료'],
-      ['v9flws-a1', 'PAPER', 'warn', '정지 시각 미상'], // not in systemd here → the live tile says inactive
-      ['v9mk4-m3', 'PAPER', 'ok', '가동 10-22 03:40 부터'],
-      ['v9pp-ex', 'PAPER', 'down', '실패 10-15 00:43 · 비정상 종료 (exit-code)'],
-    ]);
-    const sh = units[0]!;
-    expect(sh.rows).toEqual([
-      { label: '24h 체결 / 대금', value: '2,524 / 2.77억' }, { label: '24h markout5s 중앙', value: '0 bp' }, { label: '24h crossed-at-fill', value: '22.2%' }, { label: '24h 가드취소 touch/approach', value: '0 / 0' },
-      { label: '마지막 체결', value: '10-11 13:01 · ONDO ask' }, { label: '역할', value: '섀도 — 가드 태그만 (취소 없음, 추정)' },
-    ]);
-    expect(sh.note).toContain('의도적 정지로 추정 — 기록 없음');
-    expect(units[1]!.rows).toEqual(expect.arrayContaining([{ label: '24h 가드취소 touch/approach', value: '1,461 / 0' }, { label: '체결 1h', value: '0' }]));
-    expect(units[2]!.rows).toEqual([{ label: '역할', value: 'v9mk4 paper arm M3 (maker_v2 perp_pull 실험, … config/v9mk4_M3.json)' }]);
-    expect(units[3]!.note).toContain('로그 확인');
-    expect(m.alerts).toEqual([
-      { level: 'warn', text: 'v9pp-ex 실패 (exit-code) · 10-15 00:43', hint: '로그 확인 후 재시작/폐기 결정', at: '2026-10-14T15:43:32.000Z' },
-      { level: 'warn', text: '계정 수집 지연: 빗썸2 🔴 수집 3시간전 · 디스크 57%(잔여 21G)', hint: 'infra watch 2026-10-30' },
-      { level: 'info', text: '페이퍼 A/B 유닛 2개 정지 19일 (10-11 13:01) — 재개/폐기 미결', at: '2026-10-11T04:01:43.998Z' },
-      { level: 'info', text: '범수3 어제 순익 -25만원', hint: '상위 심볼: DOGE -20만원' },
-    ]);
-    // the 24h A/B table and the raw proxy embed stay, collapsed, with paths blanked
-    expect(section(m.page!.sections, /24h A\/B 스코어/)).toMatchObject({ kind: 'table', open: false, columns: ['창', '유닛', '체결N', '체결대금'], rows: [['1h', 'wf', '53', '2,068,042원'], ['24h', 'sh', '2,524', '2.77억']], num: [2, 3] });
+    expect(section(m.page!.sections, /라이브 페이퍼 유닛/)).toBeUndefined();
+    const arch = section(m.page!.sections, /아카이브 — 옛 PAPER 실험 9개/) as { kind: 'table'; open: boolean; rows: string[][] };
+    expect(arch.open).toBe(false);
+    expect(arch.rows.map((r) => r[0])).toEqual(['v9flws-sh', 'v9flws-a1', 'v9flws-a2', 'v9flwf-ex', 'v9mk4-m0r', 'v9mk4-m3', 'v9mk4-pc', 'v9pp2-ex', 'v9pp-ex']);
+    expect(arch.rows[8]).toEqual(['v9pp-ex', '앞선 시범', '실패', '이미 failed · disabled (이력 보존)']);
+    expect(arch.rows[1]![2]).toBe('유닛 없음');
+    // a failed or stopped legacy unit is history, not a 장애
+    expect(m.alerts.some((a) => /v9pp|v9flws|페이퍼 A\/B/.test(a.text))).toBe(false);
+    expect(m.page!.decision).not.toMatch(/v9pp|v9flws/);
+    expect(m.alerts.filter((a) => a.level === 'info').map((a) => a.text)).toEqual(expect.arrayContaining(['친구 계정 범수3 어제 순익 -25만원']));
+    expect(section(m.page!.sections, /10월 A\/B 24h/)).toMatchObject({ kind: 'table', open: false, columns: ['창', '유닛', '체결N', '체결대금'], rows: [['1h', 'wf', '53', '2,068,042원'], ['24h', 'sh', '2,524', '2.77억']] });
     expect(m.page!.sections[m.page!.sections.length - 1]).toMatchObject({ kind: 'raw', href: '/hub/p/quant/', embed: true });
-    expect(section(m.page!.sections, /신선도/)).toMatchObject({ kind: 'kv', rows: expect.arrayContaining([['friends_snapshot (30분 타이머)', '10-30 21:40 · 20분 전'], ['S 가드 24h 스코어', '10-10 11:57 · 20일 10시간 전'], ['infra watch (09:00 일보)', '2026-10-30 09:00 KST — 🟡 일부 지연'], ['전략 기록', '없음 — RE/IOC 메이커 회전은 역공학 추정 (핸드오프는 MacBook)']]) });
+    const fresh = section(m.page!.sections, /^자료 신선도/) as { kind: 'table'; rows: string[][] };
+    expect(fresh.rows.find((r) => r[0] === '친구 계정 스냅샷')).toEqual(['친구 계정 스냅샷', '실계좌 관측', '10-30 21:40', '20분 전', '최신 (30분 주기)']);
+    expect(fresh.rows.find((r) => r[0] === '옛 A/B 24h 스코어')).toEqual(['옛 A/B 24h 스코어', '아카이브', '10-09 11:52 ~ 10-10 11:52', '10-10 11:57', '보관']);
+    expect(fresh.rows.find((r) => r[0] === 'MacBook 연구 원천')![4]).toBe('이 서버에서 읽을 수 없음');
     noHome(m);
   });
 
-  it('without the friends file the page degrades: a text section with a note, no charts, "—" KPIs, a warn alert; without both sources it is down', async () => {
+  it('without the friends file the page degrades to a text section; with nothing at all it is down', async () => {
     const m = await collectQuant(deps({ ...FULL, files: { 'quant_analyzer/results/daily/infra_2026-10-30.txt': INFRA } }));
-    expect(m.state).toBe('warn');
-    expect(m.alerts.map((a) => a.text)).toContain('friends_snapshot 없음 · 파일 없음 — 계정 수치는 qa_dash 기준');
+    expect(m.alerts.map((a) => a.text)).toContain('친구 계정 스냅샷 없음 — 계정 수치는 원본 대시보드 기준');
     expect(m.sources[1]).toEqual({ name: 'friends_snapshot.json', ok: false, ms: 0, error: '파일 없음' });
-    const secs = m.page!.sections;
-    expect(secs[0]).toMatchObject({ kind: 'text', title: '계정 (0)', open: true, body: expect.stringContaining('등록된 계정 정보 없음'), note: '계정 카드 · 자본 추이 · 일별 순익 생략' });
-    expect(secs.map((s) => s.kind)).toEqual(['text', 'cards', 'table', 'list', 'kv', 'raw']);
-    expect(m.page!.kpis.slice(0, 5).map((k) => k.value)).toEqual(['—', '—', '—', '—', '—']);
-    expect(m.page!.kpis[6]).toMatchObject({ label: '스냅샷 신선도', value: '—', status: 'bad' });
-    expect(m.page!.headline).toBe('계정 0 · 7일 순익 — · 라이브 페이퍼 유닛 2 정지(10-11) · v9pp-ex 실패');
-    expect(m.page!.decision).toContain('friends_snapshot 타이머 확인');
-    expect(m.metrics).toEqual({ '계정': 0, '7일 순익': '—', '어제': '—', '유닛 가동': '1/4', '생성': '5분 전' });
-    // qa_dash down but the friends file present: cards and charts still come, the units fall back to systemd only
+    expect(section(m.page!.sections, /^친구 계정 관측/)).toMatchObject({ kind: 'text', title: '친구 계정 관측 (0)', open: true });
+    expect(section(m.page!.sections, /자본 추이/)).toBeUndefined();
+    expect(m.page!.kpis.find((k) => k.label === '친구 계정 7일')!.value).toBe('—');
     const m2 = await collectQuant(deps({ ...FULL, urls: {} }));
-    expect(m2.state).toBe('warn');
-    expect(m2.alerts.map((a) => a.text)).toContain('qa_dash 응답 없음 · 연결 실패');
-    expect(m2.page!.sections.map((s) => s.kind)).toEqual(['cards', 'cards', 'chart', 'chart', 'list', 'kv', 'raw']);
-    expect(cards(m2.page!.sections, /라이브 페이퍼 유닛/).map((u) => u.title)).toEqual(['v9flws-sh', 'v9mk4-m3', 'v9pp-ex']);
-    expect(section(m2.page!.sections, /붉은 타일/)).toMatchObject({ items: [{ level: 'ok', text: 'qa_dash 응답 없음 — 타일 확인 불가' }] });
-    // neither source: down
+    expect(section(m2.page!.sections, /붉은 타일/)).toMatchObject({ items: [{ level: 'ok', text: '원본 대시보드 응답 없음 — 타일 확인 불가' }] });
     const m3 = await collectQuant(deps({ units: UNITS }));
     expect(m3).toMatchObject({ state: 'down', sources: [{ name: 'snapshot.json', ok: false }, { name: 'friends_snapshot.json', ok: false }] });
     noHome(m);
     noHome(m2);
   });
 
-  it('flags a stale friends snapshot and an old infra report; a broken friends file is reported, not thrown', async () => {
+  it('flags a stale friends snapshot as information about the friend accounts; a broken friends file is reported, not thrown', async () => {
     const stale = { ...FRIENDS, ts: (NOW - 3 * 3_600_000) / 1000 };
     const m = await collectQuant(deps({ ...FULL, files: { ...FULL.files, [FRIENDS_FILE]: JSON.stringify(stale), 'quant_analyzer/results/daily/infra_2026-10-27.txt': INFRA }, dirs: { 'quant_analyzer/results/daily': ['infra_2026-10-27.txt'] } }));
-    expect(m.alerts.map((a) => a.text)).not.toContain('계정 수집 지연');
-    expect(m.alerts.map((a) => a.text)).toEqual(expect.arrayContaining(['friends_snapshot 3시간 0분 전 — 30분 타이머 지연', 'infra watch 보고 2026-10-27 이후 없음 — 수집 상태 미상']));
-    expect(m.page!.kpis[6]).toMatchObject({ value: '3시간 0분 전', status: 'warn' });
-    expect(row(cards(m.page!.sections, /^계정/)[0]!, /수집 상태/)).toEqual({ label: '수집 상태', value: '🟢 수집 9초전 · 디스크 60%(잔여 20G) (10-27 보고)', status: 'warn' });
-    const noInfra = await collectQuant(deps({ ...FULL, dirs: {} }));
-    expect(row(cards(noInfra.page!.sections, /^계정/)[0]!, /수집 상태/)).toEqual({ label: '수집 상태', value: '보고 없음', status: 'info' });
+    expect(m.alerts.find((a) => a.text === '친구 계정 스냅샷 3시간 0분 전 — 30분 주기보다 늦음')).toMatchObject({ level: 'info' });
+    expect(row(cards(m.page!.sections, /^친구 계정 관측/)[0]!, /수집 상태/)).toEqual({ label: '수집 상태', value: '🟢 수집 9초전 · 디스크 60%(잔여 20G) (10-27 보고)', status: 'warn' });
     const broken = await collectQuant(deps({ ...FULL, files: { ...FULL.files, [FRIENDS_FILE]: '{not json' } }));
-    expect(broken.state).toBe('warn');
     expect(broken.sources[1]).toMatchObject({ name: 'friends_snapshot.json', ok: false, error: '응답 형식 오류' });
-    expect(broken.page!.sections[0]!.kind).toBe('text');
+    expect(section(broken.page!.sections, /^친구 계정 관측/)!.kind).toBe('text');
   });
 
   it('reads the friends file once per deps within the slow cache window and never leaks the home path', async () => {
@@ -291,25 +251,24 @@ const upbitSnapshot = {
 describe('dynamic QUANT accounts', () => {
   it('unions arbitrary friend names, gauge-only names and snapshot accounts, deduplicating snapshot_name aliases', async () => {
     const m = await collectQuant(deps({ urls: { quant: upbitSnapshot }, files: { [FRIENDS_FILE]: JSON.stringify({ accts: ['new-user', 'live-key', '다른 거래소 새 이름'], gauge: { 'gauge only': { net: 10 } } }) } }));
-    const accounts = cards(m.page!.sections, /^계정/);
+    const accounts = cards(m.page!.sections, /^친구 계정 관측/);
     expect(accounts.map((a) => a.title)).toEqual(['새 계정', '다른 거래소 새 이름', 'gauge only', '미수집 계정']);
     expect(accounts[0]!.badge).toBe('업비트');
-    expect(m.metrics['계정']).toBe(4);
-    expect(m.page!.headline).toContain('계정 4');
+    expect(m.metrics['친구 계정']).toBe(4);
     expect(accounts.some((a) => /빗썸1|빗썸2|범수3/.test(a.title))).toBe(false);
     noHome(m);
   });
 
   it('renders snapshot values without a friends file and keeps no-data accounts with their reason', async () => {
     const m = await collectQuant(deps({ urls: { quant: upbitSnapshot } }));
-    const accounts = cards(m.page!.sections, /^계정/);
+    const accounts = cards(m.page!.sections, /^친구 계정 관측/);
     expect(accounts).toHaveLength(2);
     expect(row(accounts[0]!, /^현재 자본/)).toMatchObject({ value: '120,000원' });
     expect(accounts[1]).toMatchObject({ title: '미수집 계정', badge: '업비트', state: 'unknown', sub: '데이터 없음', note: expect.stringContaining('401 IP not registered') });
     expect(accounts[1]!.rows.every((r) => r.value === '—' && r.status === 'info')).toBe(true);
-    expect(m.metrics).toMatchObject({ '계정': 2, '7일 순익': '+900원' });
-    expect(m.page!.kpis.find((k) => k.label === '총 자본 (원가)')?.value).toBe('120,000원');
-    expect(m.page!.sections[0]!.title).toBe('계정 (2)');
+    expect(m.metrics).toMatchObject({ '친구 계정': 2 });
+    expect(m.page!.kpis.find((k) => k.label === '친구 계정 7일')?.value).toBe('+900원');
+    expect(section(m.page!.sections, /^친구 계정 관측/)!.title).toBe('친구 계정 관측 (2)');
   });
 
   it('keeps the last valid snapshot through timeouts, coalesces refresh and exposes stale freshness', async () => {
@@ -325,10 +284,10 @@ describe('dynamic QUANT accounts', () => {
     const [failed, concurrent] = await Promise.all([collectQuant(d), collectQuant(d)]);
     expect(calls).toBe(2);
     expect(failed.sources[0]).toMatchObject({ ok: false, error: '시간 초과' });
-    expect(cards(failed.page!.sections, /^계정/)).toEqual(cards(initial.page!.sections, /^계정/));
-    expect(concurrent.metrics['계정']).toBe(2);
+    expect(cards(failed.page!.sections, /^친구 계정 관측/)).toEqual(cards(initial.page!.sections, /^친구 계정 관측/));
+    expect(concurrent.metrics['친구 계정']).toBe(2);
     expect(failed.alerts.some((a) => a.text.includes('이전 값'))).toBe(true);
-    expect(JSON.stringify(section(failed.page!.sections, /소스 신선도/))).toContain('이전 값(갱신 실패)');
+    expect(JSON.stringify(section(failed.page!.sections, /^자료 신선도/))).toContain('이전 값');
     await collectQuant(d);
     expect(calls).toBe(2);
   });
@@ -343,7 +302,7 @@ describe('dynamic QUANT accounts', () => {
     d.fetchJson = async () => ({ error: 'not a snapshot' });
     const m = await collectQuant(d);
     expect(m.sources[0]).toMatchObject({ ok: false, error: '응답 형식 오류' });
-    expect(m.metrics['계정']).toBe(2);
+    expect(m.metrics['친구 계정']).toBe(2);
   });
 });
 
@@ -351,10 +310,11 @@ describe('dynamic QUANT accounts', () => {
 it('has_data=false overrides contradictory stale tiles and friend figures, never turning null into zero', async () => {
   const snapshot = { generated_at: iso(-1000), tabs: [{ tab: 'exchange', accounts: [{ key: 'x', snapshot_name: 'stale', label: '중지 계정', has_data: false, reason: 'collector inactive' }], sections: [{ id: 'x', account: 'x', kind: 'tiles', items: [tile('7일 순익', 1000000, 'krw')] }] }] };
   const m = await collectQuant(deps({ urls: { quant: snapshot }, files: { [FRIENDS_FILE]: JSON.stringify({ accts: ['stale'], gauge: { stale: { net: 1000000 } } }) } }));
-  expect(cards(m.page!.sections, /^계정/)[0]).toMatchObject({ note: 'collector inactive', rows: [{ label: '7일 순익', value: '—', status: 'info' }] });
-  expect(m.metrics).toMatchObject({ '계정': 1, '7일 순익': '—' });
+  expect(cards(m.page!.sections, /^친구 계정 관측/)[0]).toMatchObject({ note: 'collector inactive', rows: [{ label: '7일 순익', value: '—', status: 'info' }] });
+  expect(m.metrics).toMatchObject({ '친구 계정': 1 });
+  expect(m.page!.kpis.find((k) => k.label === '친구 계정 7일')?.value).toBe('—');
   const empty = await collectQuant(deps({ urls: { quant: { tabs: [] } }, files: { [FRIENDS_FILE]: JSON.stringify({ accts: ['nulls'], daily: { nulls: { '2026-10-29': { net: null, turn: null } } } }) } }));
-  expect(empty.metrics['7일 순익']).toBe('—');
+  expect(empty.page!.kpis.find((k) => k.label === '친구 계정 7일')?.value).toBe('—');
 });
 
 
@@ -366,8 +326,8 @@ it('reads exchange/label metadata once and only enriches dynamically present acc
   await collectQuant(d);
   expect(calls).toHaveLength(1);
   expect(calls[0]).toEqual(['-I', '-c', ACCOUNT_METADATA_PY, HOME + '/arbitrage-nexus/scripts/friends_snapshot.py']);
-  expect(cards(m.page!.sections, /^계정/)).toMatchObject([{ title: '메타데이터 이름', badge: '빗썸' }]);
-  expect(m.metrics['계정']).toBe(1);
+  expect(cards(m.page!.sections, /^친구 계정 관측/)).toMatchObject([{ title: '메타데이터 이름', badge: '빗썸' }]);
+  expect(m.metrics['친구 계정']).toBe(1);
 });
 
 
@@ -385,4 +345,112 @@ it('metadata parser reads only ACCTS literals without running Python source or e
     writeFileSync(source, 'ACCTS = make_accounts()');
     expect(spawnSync('python3', ['-I', '-c', ACCOUNT_METADATA_PY, source], { timeout: 3000 }).status).not.toBe(0);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+/* ───────── current research: G0b V4 · G1 PAPER, IOC jobs, HS_N4 (spec MSG_QUANT_UPGRADE_20261108) ───────── */
+
+const G1 = '/mnt/data/re_g1/g0b_v4_g1';
+const IOC = '/mnt/data/re_live_ioc/ioc_next_20261108';
+const HS = '/mnt/data/re_live_ioc/long_horizon_plan_20261106/fire_val2/cycle_bn/out';
+const NOW_G1 = Date.parse('2026-11-08T14:51:30Z'); // 11-08 23:51:30 KST
+const LATEST_MD = ['# G1 LATEST', 'G1 기간 2026-11-03 ~ 2026-11-10', '## 누적',
+  '- mid: N=1072 days=5 mean=+26.89bp CI[+9.9,+37.8] p50=+5.71 timeout=13.9% KRW/day=17,286',
+  '- pess: N=1325 days=5 mean=+12.10bp CI[+1.2,+20.0] p50=+2.00 timeout=20.1% KRW/day=7,000',
+  '- opt: N=2461 days=5 mean=+36.43bp CI[+20.0,+50.0] p50=+9.00 timeout=9.0% KRW/day=40,000', ''].join('\n');
+const CRITERIA = { '1 N>=1000 & days>=7': false, '2 mean>0': true, '3 CI>0': true, '4 p50>0': true, '5 symday': true, '6 h1/h2': true, '7 timeout': true, '8 dd': true };
+const v4 = (n: number, mean: number) => ({ N: n, days: 5, mean, ci_lo: 9.9, ci_hi: 37.8, p50: 5.71, timeout: 0.139, krw_day: 17286 });
+const DAILY = JSON.stringify({ day: '2026-11-07', criteria: CRITERIA, v4_mid: v4(1072, 26.89), v4_pess: v4(1325, 12.1), worst_dd_krw: -11903.8 });
+const hold = (day: string, cycle: string) => JSON.stringify({ day, role: 'HOLD', cycle, verdict: 'FOUND', hypotheses: { HS_N4: { COMB: { precision: 0.15, recall: 0.4, n_pos: 120, placebo_P: 0.03 }, NONBN_COMB: { precision: 0.205, recall: 0.31, n_pos: 88, placebo_P: 0.02 } } } });
+const RESEARCH: Record<string, string> = {
+  [`${G1}/heartbeat.json`]: JSON.stringify({ ts: '2026-11-08 23:51:10 KST', pid: 678488, state: { done_until: 1794063600000, end: 1794236400000 } }),
+  [`${G1}/out/LATEST.md`]: LATEST_MD,
+  [`${G1}/out/daily/G1_daily_2026-11-07.json`]: DAILY,
+  [`${G1}/out/daily/G1_daily_2026-11-06.json`]: DAILY,
+  '/proc/678488/cmdline': 'python3\0g1_runner.py\0--daemon\0',
+  '/proc/1901163/cmdline': 'claude\0-p\0',
+  [`${IOC}/launched_at.txt`]: '2026-11-08 21:22:46 KST', [`${IOC}/account.txt`]: 'c\n', [`${IOC}/worker.pid`]: '1287613\n',
+  [`${IOC}/PROGRESS.md`]: '- [x] a\n- [x] b\n', [`${IOC}/REPORT.md`]: '# R\n\nSTATUS: BLOCKED: independent tape missing\n',
+  [`${IOC}/trigger_next_2345/launched2_at.txt`]: '2026-11-08 23:44:37 KST', [`${IOC}/trigger_next_2345/worker2.pid`]: '1901163',
+  [`${IOC}/trigger_next_2345/PROGRESS.md`]: '- [x] a\n- [x] b\n- [x] c\n- [ ] d\n- [ ] e\n- [ ] f\n- [ ] g\n',
+  [`${HS}/HOLD_2026-10-31_c6.json`]: hold('2026-10-31', '6'), [`${HS}/HOLD_2026-11-01_c6b.json`]: hold('2026-11-01', '6b'), [`${HS}/HOLD_2026-11-02_c6c.json`]: hold('2026-11-02', '6c'),
+};
+function rdeps(over: { files?: Record<string, string | undefined>; size?: Record<string, number>; now?: number } = {}): HubDeps {
+  const files: Record<string, string> = Object.fromEntries(Object.entries({ ...FULL.files, ...RESEARCH, ...over.files }).filter((e): e is [string, string] => e[1] !== undefined));
+  const base = deps({ ...FULL, files, dirs: { ...FULL.dirs, [`${G1}/out/daily`]: Object.keys(files).filter((f) => f.startsWith(`${G1}/out/daily/`)).map((f) => f.split('/').pop()!) }, mtimes: { [`${G1}/G1_PREREG.md`]: NOW_G1 - 6 * 86_400_000, '/proc/self': NOW_G1, [`${G1}/out/daily/G1_daily_2026-11-07.json`]: Date.parse('2026-11-08T00:51:00+09:00') } });
+  return { ...base, now: () => over.now ?? NOW_G1, fileSize: async (f) => over.size?.[f] ?? (files[f] === undefined ? null : Buffer.byteLength(files[f]!)) };
+}
+
+describe('QUANT current research', () => {
+  it('a verdict file leads even when the daily tallies are gone (verdict is checked before 자료 없음)', async () => {
+    const m = await collectQuant(deps({ ...FULL, files: { ...FULL.files, [`${G1}/out/G1_verdict.json`]: JSON.stringify({ verdict: 'FAIL' }) } }));
+    expect(m.page!.headline).toBe('G1 PAPER 판정 FAIL');
+  });
+  it('leads with G1 PAPER 5/7 as pending — a verdict needs its own file, never an automatic PASS', async () => {
+    const m = await collectQuant(rdeps());
+    expect(m.page!.headline).toBe('G1 PAPER 5/7일 — 최종 판정 11/10 00:45 이후');
+    expect(m.page!.decision).toBe('HS_N4 저장 결과 해시 확인'); // fixture HOLD bytes ≠ frozen md5; G1 itself asks nothing of the owner
+    expect(m.page!.sections[0]).toMatchObject({ kind: 'steps', title: 'G1 PAPER 7일 — 11/07까지 완료' });
+    const steps = (m.page!.sections[0] as { items: { label: string; state: string }[] }).items;
+    expect(steps.map((s) => s.state)).toEqual(['done', 'done', 'done', 'done', 'done', 'active', 'todo']);
+    const [g1, model] = cards(m.page!.sections, /^지금 검증 중/);
+    expect(g1).toMatchObject({ title: 'G0b V4 · G1 PAPER', badge: 'PAPER ONLY', state: 'ok' });
+    expect(row(g1!, /최종 판정/)).toMatchObject({ value: '아직 없음 · 11/10 00:45 이후 결과 파일로', status: 'info' });
+    expect(row(g1!, /프로세스/)!.value).toBe('실행 중 (PID 확인)');
+    expect(row(model!, /비관/)!.value).toContain('+12.1bp');
+    expect(row(model!, /8개 기준/)!.value).toMatch(/^7\/8 충족 · 미충족: /);
+    expect(JSON.stringify(m)).not.toMatch(/최종 PASS|"PASS"/);
+    expect(m.page!.kpis.find((k) => k.label === 'G1 기준 충족')).toMatchObject({ value: '7/8', hint: '중간 현황 · 판정 아님' });
+    expect(m.alerts.some((a) => /G1/.test(a.text))).toBe(false);
+  });
+
+  it('keeps the old 11/05 IOC probe "G1" in the archive under its own name (name collision)', async () => {
+    const m = await collectQuant(rdeps());
+    const red = section(m.page!.sections, /붉은 타일/) as { items: { text: string; hint?: string }[] };
+    const probe = red.items.find((i) => /IOC probe G1/.test(i.text));
+    if (probe) expect(probe.hint).toMatch(/G1 PAPER 와 다른 실험/);
+    const fresh = section(m.page!.sections, /^자료 신선도/) as { rows: string[][] };
+    expect(fresh.rows.find((r) => r[0] === 'IOC probe 상태판')![4]).toBe('보관 · 수동 값');
+    expect(fresh.rows.find((r) => r[0] === 'G1 일일 보고')![4]).toBe('최신');
+  });
+
+  it('shows IOC jobs with process, research step and report status apart; a BLOCKED report is not a failure of G1', async () => {
+    const jobs = cards((await collectQuant(rdeps())).page!.sections, /^IOC 연구/);
+    expect(jobs.map((j) => [j.title, row(j, /프로세스/)!.value, row(j, /연구 단계/)!.value])).toEqual([
+      ['수신시각 인과성 · 독립자료 감사', '보관 종료', '막힘'],
+      ['후속 점검 (22:18)', '확인 불가', '진행 중 · 미판정'],
+      ['발화 규칙 진단 (23:45)', '실행 중 (PID 확인)', '진행 중 · 미판정'],
+    ]);
+    expect(jobs[0]!.sub).toBe('시작 11-08 21:22 · 계정 c');
+    expect(row(jobs[2]!, /체크리스트/)!.value).toBe('3 완료 · 4 남음');
+    expect(JSON.stringify(jobs)).not.toMatch(/independent tape missing|worker\.pid|\/mnt\//);
+  });
+
+  it('shows HS_N4 as stored FOUND with KST windows, and a hash mismatch as pending verification, never re-scored', async () => {
+    const m = await collectQuant(rdeps());
+    const t = section(m.page!.sections, /^HS_N4 저장 결과/) as { rows: string[][]; note: string };
+    expect(t.rows[0]!.slice(0, 6)).toEqual(['10/31 09:00 – 11/01 09:00', 'c6', '저장된 FOUND', '.2050 / .3100 / 88', '.1500 / .4000 / 120', '.0200']);
+    expect(t.rows.every((r) => r[6] === '불일치 · 검증 대기')).toBe(true); // fixture bytes ≠ the frozen md5
+    expect(t.note).toMatch(/독립성 미검증/);
+    expect(m.alerts.find((a) => /HS_N4/.test(a.text))).toMatchObject({ level: 'warn', hint: '자동 재채점 안 함' });
+  });
+
+  it('fails closed on oversized or missing files: null + reason, never 0', async () => {
+    const big = await collectQuant(rdeps({ size: { [`${G1}/out/LATEST.md`]: 10_000_000 }, files: { [`${G1}/out/daily/G1_daily_2026-11-07.json`]: undefined, [`${G1}/out/daily/G1_daily_2026-11-06.json`]: undefined } }));
+    expect(big.alerts.find((a) => /G1 자료 일부/.test(a.text))!.text).toContain('파일이 너무 큼');
+    expect(big.page!.kpis.find((k) => k.label === 'G1 mid 누적')!.value).toBe('—');
+    expect(big.page!.kpis.find((k) => k.label === 'G1 진행')!.value).toBe('—');
+    const dead = await collectQuant(rdeps({ files: { '/proc/678488/cmdline': undefined } }));
+    expect(dead.alerts.find((a) => a.level === 'bad')!.text).toBe('G1 PAPER 프로세스가 기간 중에 멈춤');
+    expect(dead.state).toBe('down');
+    const late = await collectQuant(rdeps({ now: Date.parse('2026-11-09T18:00:00Z'), files: { [`${G1}/out/daily/G1_daily_2026-11-07.json`]: DAILY } }));
+    expect(late.alerts.find((a) => /늦음/.test(a.text))).toMatchObject({ level: 'warn', text: 'G1 일일 보고가 늦음 — 마지막 11-07' });
+  });
+
+  it('never sums friend accounts into our paper numbers', async () => {
+    const m = await collectQuant(rdeps());
+    const g1Kpis = m.page!.kpis.filter((k) => k.label.startsWith('G1'));
+    expect(g1Kpis.map((k) => k.value).join(' ')).not.toMatch(/만원|억/);
+    expect(m.page!.kpis.find((k) => k.label === '친구 계정 7일')!.hint).toContain('별도');
+    noHome(m);
+  });
 });

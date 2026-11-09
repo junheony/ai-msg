@@ -253,3 +253,11 @@ select.ctl-input { appearance: auto; }
   .rec-card { padding: 12px 12px 10px; }
   .rec-acts .ctl-btn { flex: 1; height: 40px; }
 }
+
+/* 다음 작업: the risk note is the one warning in the dialog; the summary leads the report viewer */
+.ctl-risk { margin: 0; padding: 10px 12px; border-radius: var(--ctl-r); box-shadow: inset 2px 0 0 var(--hub-warn); background: color-mix(in srgb, var(--hub-warn) 8%, transparent); color: var(--fg-strong); font-size: var(--fs-sm); line-height: 1.45; word-break: keep-all; }
+.ctl-next .ctl-textarea { min-height: 220px; font-family: var(--mono, ui-monospace, monospace); font-size: var(--fs-xs); }
+.ctl-summary { margin: 0 0 12px; padding: 0 0 12px; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); line-height: 1.55; color: var(--fg-strong); word-break: keep-all; overflow-wrap: anywhere; }
+.ctl-loop { display: grid; gap: 10px; }
+.ctl-loop .num { font-variant-numeric: tabular-nums; }
+.ctl-loop .ctl-actions { justify-content: flex-start; }

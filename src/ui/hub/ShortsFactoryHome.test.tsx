@@ -47,7 +47,7 @@ describe('영상 project tabs', () => {
   it('opens on Shorts 공장, switches to engineering-shorts on click and remembers the choice', () => {
     page(video(FULL));
     const tabs = within(screen.getByTestId('hub-video-tabs')).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual([`Shorts 공장${FULL.alerts.filter((a) => a.level !== 'info').length}`, expect.stringMatching(/^engineering-shorts/)]);
+    expect(tabs.map((t) => t.textContent)).toEqual([`Shorts 공장${FULL.alerts.filter((a) => a.level !== 'info').length}`, expect.stringMatching(/^공학 영상 보관함/)]);
     expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
     expect(screen.getByTestId('sf-root')).toBeTruthy();
     expect(screen.queryByTestId('hub-sec-text')).toBeNull();
@@ -76,7 +76,7 @@ describe('영상 project tabs', () => {
     page({ ...base, state: 'down', alerts: [{ level: 'bad', text: 'factory-alert' }], videoOwn: { state: 'idle', lastActivity: '2026-09-01T00:00:00.000Z', alerts: [], metrics: {} } });
     const root = screen.getByTestId('hub-mode-video');
     expect(txt(root)).not.toContain('factory-alert');
-    expect(within(screen.getByTestId('hub-video-tabs')).getAllByRole('tab')[1]!.textContent).toBe('engineering-shorts');
+    expect(within(screen.getByTestId('hub-video-tabs')).getAllByRole('tab')[1]!.textContent).toBe('공학 영상 보관함');
   });
   it('tells when the server sent no Shorts 공장 payload instead of showing an empty page', () => {
     localStorage.setItem(VIDEO_PROJECT_KEY, 'factory');
@@ -91,16 +91,16 @@ describe('영상 project tabs', () => {
 });
 
 describe('ShortsFactoryHome', () => {
-  it('renders the lead, nine KPI tiles, 주의 and no control or link below the tabs', () => {
+  it('renders the lead, three performance KPIs and a read-only calendar expansion', () => {
     const { container } = render(<ShortsFactoryHome sf={FULL} now={NOW} />);
-    expect(txt(screen.getByTestId('hub-lead'))).toContain(FULL.headline);
+    expect(txt(screen.getByTestId('hub-lead'))).toContain('영상 제작 현황을 확인해 주세요');
     expect(txt(screen.getByTestId('hub-lead'))).toContain('다음 결정');
-    expect(screen.getByTestId('sf-kpis').querySelectorAll('.kpi')).toHaveLength(9);
+    expect(screen.getByTestId('sf-kpis').querySelectorAll('.kpi')).toHaveLength(3);
     expect(txt(screen.getByTestId('sf-kpis'))).toContain('미공개');
     expect(txt(screen.getByTestId('sf-kpis'))).toContain('/20');
     expect(txt(screen.getByTestId('sf-alerts'))).toContain('썰 한 스푼 내일(11-02) 예약 없음');
-    expect(txt(screen.getByTestId('sf-alerts'))).toContain('→ 계획 20:00 KST');
-    expect(container.querySelectorAll('button, input, select, textarea, form, [onclick], [role="button"], a[href]')).toHaveLength(0);
+    expect(txt(screen.getByTestId('sf-alerts'))).toContain('계획 20:00 KST');
+    expect(screen.getByRole('button', { name: '2주 보기' })).toBeTruthy();
     expect(container.textContent).not.toContain(HOME);
   });
   it('channel table: leader first with a bar, 미공개 for hidden counts, sparkline from history, failure keeps the previous data', () => {
@@ -122,6 +122,7 @@ describe('ShortsFactoryHome', () => {
   });
   it('platforms: YouTube 개설, the rest 미개설; a channel without a platforms block is 미확인 everywhere', () => {
     render(<ShortsFactoryHome sf={FULL} now={NOW} />);
+    fireEvent.click(screen.getByText('운영 상세'));
     const t = screen.getByTestId('sf-platforms');
     expect(within(t).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['채널', 'YouTube', 'TikTok', 'Instagram', 'X', '기타']);
     const rows = within(t).getAllByRole('row').slice(1);
@@ -148,6 +149,8 @@ describe('ShortsFactoryHome', () => {
   it('calendar: two KST weeks from Monday, today and tomorrow marked, scheduled and published listed, a short tomorrow flagged', () => {
     render(<ShortsFactoryHome sf={FULL} now={NOW} />);
     const cal = screen.getByTestId('sf-calendar');
+    expect(cal.querySelectorAll('.sf-day')).toHaveLength(2);
+    fireEvent.click(within(cal).getByRole('button', { name: '2주 보기' }));
     const days = within(cal).getAllByRole('listitem').filter((li) => li.className.includes('sf-day'));
     expect(days).toHaveLength(14);
     expect(days[0]!.getAttribute('data-testid')).toBe('sf-day-2026-10-26');
@@ -169,20 +172,21 @@ describe('ShortsFactoryHome', () => {
     render(<ShortsFactoryHome sf={FULL} now={NOW} />);
     const p = txt(screen.getByTestId('sf-pipeline'));
     expect(p).toContain('루틴 상태정상');
-    expect(p).toContain('ep-041.mp4');
+    expect(p).toContain('영상 생성 기록 있음');
     expect(p).toContain('1건');
     expect(p).toContain('91%');
     expect(p).toContain('계정 b 선택 · 후보 2/3');
     expect(p).toContain('Codex준비됨');
     expect(screen.getByTestId('sf-pipeline').querySelector('[title="codex-cli 0.159.2"]')).not.toBeNull();
     expect(txt(screen.getByTestId('sf-gates'))).toContain('caption-length · ep-040 caption 2.1s over');
+    fireEvent.click(screen.getByText('운영 상세'));
     const claude = screen.getByTestId('sf-claude');
     expect(within(claude).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['a 제외 · 보호 계정', 'b 후보 · 주간 31% · 리셋 52h · 점수 0.41', 'c 후보 · 주간 70% · 리셋 12h · 점수 0.83 · stale']);
     expect(screen.getByTestId('sf-log').querySelector('pre')!.textContent).toContain('[19:54:50] upload queued');
     expect(screen.getByTestId('sf-log').querySelector('pre')!.textContent).not.toContain(HOME);
     expect(txt(screen.getByTestId('sf-notes'))).toContain('TikTok 계정 신청 대기');
-    expect(txt(screen.getByTestId('sf-notes'))).toContain('VFfjBXHu6Oo 431회');
-    expect(txt(screen.getByTestId('sf-band'))).toContain('자료 최신');
+    expect(txt(screen.getByTestId('sf-notes'))).toContain('참고 영상 431회');
+    expect(txt(screen.getByTestId('sf-band'))).toContain('자료 수집 최신');
   });
   it('with nothing on disk every area says what is missing and what to do; nothing reads as healthy', () => {
     render(<ShortsFactoryHome sf={EMPTY} now={NOW} />);
@@ -202,7 +206,7 @@ describe('ShortsFactoryHome', () => {
     expect(p).toContain('미보고');
     expect(p).toContain('측정 불가');
     expect(p).toContain('확인 불가');
-    expect(txt(screen.getByTestId('sf-log'))).toContain('실행 기록 없음');
+    expect(txt(screen.getByTestId('sf-log'))).toContain('실행 여부를 확인할 수 없어요');
     expect(txt(screen.getByTestId('sf-alerts'))).toContain('호스트 점검(df · claude-pick · codex) 진행 중');
     expect(screen.queryByTestId('sf-notes')).toBeNull();
   });
@@ -217,7 +221,7 @@ describe('ShortsFactoryHome', () => {
   it('적용 현황: chips count every status plus 미분류, the table is newest first with links, type words, badges and clipped cells; a chip filters', () => {
     render(<ShortsFactoryHome sf={LEDGERED} now={NOW} />);
     const sec = screen.getByTestId('sf-ledger');
-    expect(txt(sec.querySelector('.sh')!)).toContain('6건 · 30분 전 갱신');
+    expect(txt(sec.querySelector('.sh')!)).toContain('6건 · 자료 기록 11-01 19:30 KST · 30분 전');
     const chips = within(screen.getByTestId('sf-ledger-chips')).getAllByRole('button');
     expect(chips.map((c) => c.textContent)).toEqual(['전체6', '적용됨 – 운영 중1', '구현됨 – 꺼짐1', '문서만1', '검토 후 제외1', '미착수1', '미분류1']);
     expect(chips[0]!.getAttribute('aria-pressed')).toBe('true');
@@ -238,7 +242,8 @@ describe('ShortsFactoryHome', () => {
     expect(txt(rows[1]!)).toContain('갱신 2026-10-30');
     expect(txt(rows[1]!)).toContain('d4e5f6a · gates/caption.py · CAPTION_ALIGN=0');
     expect(txt(rows[1]!)).toContain('한국어 샘플 50개로 재측정');
-    expect(rows[1]!.querySelector('.sf-clip.sf-ev')!.getAttribute('title')).toBe('d4e5f6a · gates/caption.py · CAPTION_ALIGN=0');
+    expect(rows[1]!.querySelector('details')?.open).toBe(false);
+    expect(within(rows[1]!).getByText('검증 기록 보기')).toBeTruthy();
     expect(txt(rows[0]!)).not.toContain('sk-EXAMPLE');
     expect(txt(sec)).not.toContain(HOME);
     fireEvent.click(chips[4]!); // 검토 후 제외
@@ -324,5 +329,34 @@ describe("routines · longform · blockers · setup checklist", () => {
     const chip = screen.getByTestId("sf-setup");
     expect(txt(chip)).toBe("설정 1/2");
     expect(chip.getAttribute("title")).toContain("남음: 링크");
+  });
+});
+
+describe('video audit meaning regressions', () => {
+  it('keeps an executed routine distinct from an absent log body', () => {
+    const sf = { ...FULL, pipeline: { ...FULL.pipeline, routine: { ...FULL.pipeline.routine, logTail: [] } } };
+    render(<ShortsFactoryHome sf={sf} now={NOW} />);
+    const log = screen.getByTestId('sf-log');
+    expect(txt(log)).toContain('실행은 기록됐지만 상세 로그는 제공되지 않았어요');
+    expect(txt(log)).toContain('11-01 19:50 KST · 10분 전');
+    expect(txt(log)).not.toContain('실행 기록 없음');
+  });
+  it('shows malformed history separately from fresh production data and incomplete owner data', () => {
+    render(<ShortsFactoryHome sf={{ ...FULL, factoryBlockers: null, files: { ...FULL.files, history: { ...FULL.files.history, state: 'malformed', note: 'history.jsonl invalid' } } }} now={NOW} />);
+    expect(txt(screen.getByTestId('sf-band'))).toContain('조회 이력 형식 오류');
+    expect(txt(screen.getByTestId('sf-band'))).not.toContain('자료 수집 최신');
+    expect(txt(screen.getByTestId('sf-owner-queue'))).toContain('일부 자료 확인 불가');
+    expect(txt(screen.getByTestId('sf-owner-queue'))).not.toContain('0건');
+  });
+  it('names Shorts success without concealing malformed and unreported routines', () => {
+    render(<ShortsFactoryHome sf={{ ...FULL, routines: [
+      { id: 'longform', name: '롱폼', status: 'invalid', lastRunAt: null, schedule: null, note: 'invalid format' },
+      { id: 'upload', name: '업로드', status: 'unknown', lastRunAt: null, schedule: null, note: null },
+    ] }} now={NOW} />);
+    expect(txt(screen.getByTestId('sf-run-state'))).toContain('Shorts 제작 마지막 실행 정상');
+    expect(txt(screen.getByTestId('sf-run-state'))).toContain('롱폼 확인 필요');
+    expect(txt(screen.getByTestId('sf-run-state'))).toContain('업로드 미보고');
+    expect(txt(screen.getByTestId('sf-routines').querySelector('.sh'))).toContain('실패 0 · 형식 오류 1 · 미보고 1');
+    expect(screen.getByTestId('sf-routine-longform').querySelector('details')?.open).toBe(false);
   });
 });

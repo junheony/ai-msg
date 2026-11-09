@@ -35,12 +35,6 @@ const QUICK_STARTS = [
   { label: '짧게 정리', text: '지금까지를 세 줄로 정리해 줘.' },
 ] as const;
 
-export function greeting(hour: number): string {
-  if (hour >= 5 && hour < 11) return '좋은 아침이에요';
-  if (hour >= 11 && hour < 17) return '좋은 오후예요';
-  if (hour >= 17 && hour < 22) return '좋은 저녁이에요';
-  return '늦은 시간까지 수고 많아요';
-}
 
 function ago(ms: number, now = Date.now()): string {
   const d = now - ms;
@@ -186,11 +180,10 @@ export function NewChat({ projects, pins = [], sessionIcons = {}, defaultCwd, on
   return (
     <div className="newchat" data-engine={engine}>
       <div className="newchat-inner">
-        <h1 className="newchat-greeting"><EngineMark engine={engine === 'auto' ? 'claude' : engine} decorative />{greeting(new Date(t).getHours())}</h1>
-        <p className="newchat-invitation">작업할 폴더와 엔진을 고르고, 다음 할 일을 알려주세요.</p>
-        {projects.length === 0 ? (
-          <p className="muted">프로젝트가 없습니다. 사이드바의 폴더 열기로 시작하거나 ~/.config/deck/projects.json 에 고정 프로젝트를 적어두세요.</p>
-        ) : (
+        {/* The heading says where a new session would start (or that it cannot yet), not a time-of-day greeting. */}
+        <h1 className="newchat-greeting"><EngineMark engine={engine === 'auto' ? 'claude' : engine} decorative />{projects.length === 0 ? '작업할 폴더가 아직 없어요' : `새 세션 · ${project?.name ?? '폴더 선택'}`}</h1>
+        <p className="newchat-invitation">{projects.length === 0 ? '왼쪽 + 메뉴의 폴더 열기로 폴더를 고르면 여기서 바로 시작해요.' : '엔진을 고르고 할 일을 적으면 이 폴더에서 시작해요.'}</p>
+        {projects.length === 0 ? null : (
           <form className="newchat-box" onSubmit={(e) => { e.preventDefault(); start(); }}
             onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
             onDrop={(e) => { e.preventDefault(); setDrag(false); const files = filesFrom(e.dataTransfer); if (files.length) void addFiles(files); }}>

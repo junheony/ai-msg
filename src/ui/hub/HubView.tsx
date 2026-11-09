@@ -14,6 +14,7 @@ import { useTableLabels } from './tableCards';
 // BRIEF21: a mode page (every mode's homes, charts and tables) and 리서치 load when first opened, so the 개요 — the
 // first screen — waits only on its own code.
 const HubPage = lazyNamed(() => import('./HubPage').then((m) => m.HubPage));
+const BlogPage = lazyNamed(() => import('./BlogPanel').then((m) => m.BlogPage));
 const ResearchPage = lazyNamed(() => import('./research/ResearchPanel').then((m) => m.ResearchPage));
 
 /**
@@ -37,6 +38,7 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
   // BRIEF25: once the first screen is up, fetch the mode page so the first switch to a tab renders at once
   useEffect(() => whenIdle(() => { void HubPage.preload(); }), []);
   if (mode === 'msg') return null;
+  if (mode === 'blog') return <div className="hub-main" data-mode={mode} ref={tables}><BlogPage /></div>;
   if (mode === 'research') return <div className="hub-main" data-mode={mode} ref={tables}><ResearchPage /></div>;
   return (
     <CtlProvider value={ctl}>

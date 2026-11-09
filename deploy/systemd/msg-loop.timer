@@ -1,0 +1,12 @@
+# Ticks msg-loop.service every 10 minutes (keep in sync with ~/.msg/loop/config.json everyMin, default 10).
+[Unit]
+Description=MSG self-improvement loop timer
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+AccuracySec=1min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

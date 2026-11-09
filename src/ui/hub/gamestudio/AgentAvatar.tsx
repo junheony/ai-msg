@@ -57,7 +57,7 @@ const FACES: Record<StudioAgent['account'], ReactElement> = {
 
 export const agentName = (a: Pick<StudioAgent, 'account'>): string => (a.account === 'codex' ? 'Codex' : a.account === 'unknown' ? '에이전트' : `Claude ${a.account}`);
 export const AGENT_STATE_LABEL: Record<StudioAgent['state'], string> = { working: '작업 중', 'needs-owner': '승인 필요', blocked: '막힘', stopped: '중단됨', superseded: '이어받음', done: '완료', idle: '대기' };
-export const agentStateText = (a: Pick<StudioAgent, 'state' | 'successor'>): string => (a.state === 'superseded' && a.successor ? `이어받음 → ${a.successor}` : AGENT_STATE_LABEL[a.state]);
+export const agentStateText = (a: Pick<StudioAgent, 'state' | 'successor'>): string => AGENT_STATE_LABEL[a.state];
 
 export function AgentAvatar({ account, state, size = 56, title }: { account: StudioAgent['account']; state: StudioAgent['state']; size?: number; title?: string }) {
   return (

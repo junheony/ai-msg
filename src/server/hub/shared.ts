@@ -125,6 +125,8 @@ export interface HubDeps {
   /** Entry names of a folder (null when unreadable), dot-files excluded. */
   listDir: (dir: string) => Promise<string[] | null>;
   fileMtime: (file: string) => Promise<number | null>;
+  /** A file's size in bytes (null when missing); lets bounded readers refuse an oversized file before reading. */
+  fileSize?: (file: string) => Promise<number | null>;
   /** `systemctl --user show <unit> -p …` as a key/value record; null when systemd is unavailable. Read-only. */
   systemdShow: (unit: string) => Promise<Record<string, string> | null>;
   /**

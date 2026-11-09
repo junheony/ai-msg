@@ -32,7 +32,9 @@ export function RunViewer({ run, what, onClose }: { run: RunItem; what: 'log' | 
   const [err, setErr] = useState<string | null>(null);
   const [truncated, setTruncated] = useState(false);
   const pre = useRef<HTMLPreElement>(null);
-  const load = () => { ctl.feed.api.read(run.id, what).then((r) => { setText(r.text); setTruncated(!!r.truncated); setErr(null); }, (e: unknown) => setErr(e instanceof Error ? e.message : '읽지 못했어요')); };
+  // an activity line has no file to read: its detail is all there is
+  const noFile = what === 'report' && !run.hasReport;
+  const load = () => { if (noFile) return; ctl.feed.api.read(run.id, what).then((r) => { setText(r.text); setTruncated(!!r.truncated); setErr(null); }, (e: unknown) => setErr(e instanceof Error ? e.message : '읽지 못했어요')); };
   useEffect(load, [run.id, what]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (what === 'log' && pre.current) pre.current.scrollTop = pre.current.scrollHeight; }, [text, what]);
   useEffect(() => {
@@ -45,12 +47,13 @@ export function RunViewer({ run, what, onClose }: { run: RunItem; what: 'log' | 
       <div className="modal-backdrop ctl-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
         <div className={`modal ctl-modal ctl-viewer ${what}`} role="dialog" aria-modal="true" aria-label={`${run.title} ${what === 'log' ? '로그' : '보고서'}`} onKeyDown={trapTab} data-testid={`viewer-${what}`}>
           <div className="ctl-composer-head">
-            <h2>{what === 'log' ? '로그 끝부분' : 'REPORT.md'}</h2>
+            <h2>{what === 'log' ? '로그 끝부분' : noFile ? '봇 기록' : 'REPORT.md'}</h2>
             <span className="ctl-muted ctl-ellip">{run.path}</span>
             {what === 'log' && <button type="button" className="ctl-btn ghost sm" onClick={load}>새로 읽기</button>}
             <button type="button" className="ctl-x" onClick={onClose} aria-label="닫기" autoFocus>×</button>
           </div>
-          {err ? <p className="ctl-err">{err}</p> : text === null ? <p className="ctl-muted">읽는 중…</p> : what === 'log'
+          {what === 'report' && run.summary && <p className="ctl-summary" data-testid="viewer-summary">{run.summary}</p>}
+          {noFile ? <p className="ctl-muted">{run.summary ? '봇이 남긴 기록이라 보고서 파일은 없어요.' : '보고서도, 봇이 남긴 설명도 없어요.'}</p> : err ? <p className="ctl-err">{err}</p> : text === null ? <p className="ctl-muted">읽는 중…</p> : what === 'log'
             ? <pre ref={pre} className="ctl-log">{truncated ? '… (앞부분 생략)\n' : ''}{text}</pre>
             : <div className="ctl-md"><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml>{text}</ReactMarkdown></div>}
         </div>
