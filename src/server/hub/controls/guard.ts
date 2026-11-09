@@ -61,7 +61,9 @@ export function clausesOf(text: string): { text: string; negated: boolean }[] {
   for (const line of text.split('\n')) {
     if (/^\s*```/.test(line)) { fence = !fence; continue; }
     if (!line.trim()) continue;
-    if (FENCE_HEAD.test(line)) { out.push({ text: line.trim(), negated: true }); continue; }
+    // "…하지 않는다: a, b, c" and "a, b, c 모두 금지." forbid the whole list, not just the clause holding the verb
+    const head = line.match(/^([^:：]{2,80})[:：]/)?.[1];
+    if (FENCE_HEAD.test(line) || (head && NEGATED.test(head)) || /(?:모두|전부|일체)\s*금지\W*$/.test(line)) { out.push({ text: line.trim(), negated: true }); continue; }
     for (const c of line.split(/[.;。!?]\s+|,\s+|\s+—\s+/)) if (c.trim()) out.push({ text: c.trim(), negated: NEGATED.test(c) });
   }
   return out;

@@ -22,6 +22,12 @@ describe('constraints are not asks (the 403 on a next draft)', () => {
     expect(forbiddenAsk('ARMED 로 켜고 FSD 시작')).not.toBeNull();
     expect(forbiddenAsk('trading 대시보드 문구 다듬기')).toBeNull(); // a topic, not an act
   });
+  it('reads a list under a forbidding head as forbidden, item by item', () => {
+    expect(forbiddenAsk('- 트레이딩 제어는 하지 않는다: 무장/해제, 라이브 전환, 키, 보호 서비스 재시작, 원장 쓰기 모두 금지.')).toBeNull();
+    expect(forbiddenAsk('라이브 전환, 키 교체 모두 금지.')).toBeNull();
+    expect(forbiddenAsk('다음: 라이브 전환, 점검')).toBe('go live');
+  });
+
   it('carries the forbidding clauses into the next brief, without making it risky', () => {
     expect(constraintsOf(brief)).toEqual(expect.arrayContaining([expect.stringContaining('금지: 라이브 트레이딩')]));
     const run = { id: 'jobs:a', name: 'a', path: '~/jobs/a', title: 'A', statusKind: 'done' as const, status: 'DONE', reason: null, cwd: '~/ai-msg-wt' };
@@ -134,7 +140,7 @@ describe('the closed loop', () => {
     });
     const log = createRsiLog({ home, root });
     const loop = createLoop({
-      root, home, now: () => t, jobs, approvals, learn, verify, log, pick: async () => pick, openAiLimited: async () => false,
+      root, home, now: () => t, jobs: { ...jobs, brief: async (id: string) => (await jobs.read(id, 'brief')).text || null }, approvals, learn, verify, log, pick: async () => pick, openAiLimited: async () => false,
       boss: { scan: async () => { scans++; return {}; } },
     });
     return { loop, jobs, verify, learn };
@@ -223,6 +229,28 @@ describe('the closed loop', () => {
     expect((await loop.tick()).at(-1)).toMatchObject({ act: 'stalled' });
     expect(spawned).toHaveLength(2);
     expect((await loop.status()).stalled[0]!.reason).toContain('검증 미달 3회');
+  });
+
+  it('a restart in the grader\'s words does not stop a fix; a push does; a live job outside ai-msg is fixed read-only', async () => {
+    const { loop } = mk();
+    await loop.setEnabled(true);
+    t += 60_000;
+    const d = path.join(home, 'jobs', 'a');
+    await fs.mkdir(d, { recursive: true });
+    await fs.writeFile(path.join(d, 'BRIEF.md'), '# a\n운영 유닛을 고치고 systemctl --user restart foo.service 로 재시작한다.\n');
+    await fs.writeFile(path.join(d, 'REPORT.md'), '## 다음 단계\n- 더\nSTATUS: DONE');
+    await touch(d);
+    t += 60_000;
+    answers.push('{"score":40,"issues":["재시작 후 확인 증거 없음"],"fixes":["재시작 결과를 조회해 REPORT 에 적는다"],"rules":[],"next":[]}');
+    const ds = await loop.tick();
+    expect(ds.at(-1)).toMatchObject({ act: 'sent-back' });
+    expect(ds.at(-1)!.why).toContain('읽기 전용');
+    const fixDir = path.join(home, 'jobs', (await fs.readdir(path.join(home, 'jobs'))).filter((n) => n.startsWith('20261109-')).sort().at(-1)!);
+    expect(await fs.readFile(path.join(fixDir, 'BRIEF.md'), 'utf8')).toContain('**읽기 전용 수정**');
+    await finish('## 다음 단계\n- 더\nSTATUS: DONE');
+    answers.push('{"score":40,"issues":["안 함"],"fixes":["브랜치를 push 한다"],"rules":[],"next":[]}');
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'to-approval' });
+    expect(spawned).toHaveLength(1);
   });
 
   it('writes the day summary once the day is over', async () => {

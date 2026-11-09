@@ -166,7 +166,8 @@ export function createLearn(d: LearnDeps) {
       const add = async (l: Lesson) => { const k = `${l.kind}:${l.ref}`; if (have.has(k)) return; have.add(k); out.push(l); await append(p.lessons, l); };
       const { decided } = await d.approvals.list().catch(() => ({ decided: [] as ApprovalItem[], pending: [] }));
       for (const a of decided) {
-        if (a.decision?.status !== 'rejected' || !OURS.has(a.from)) continue;
+        // a request the loop withdrew itself (decided by msg-loop) is not the owner's rejection
+        if (a.decision?.status !== 'rejected' || !OURS.has(a.from) || a.decision.by === 'msg-loop') continue;
         await add({ ts: a.decision.at, kind: 'rejected', ref: a.id, title: a.title.slice(0, 200), note: a.decision.note.slice(0, 400) });
       }
       for (const r of runs) {

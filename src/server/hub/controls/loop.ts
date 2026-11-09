@@ -458,9 +458,13 @@ export function createLoop(deps: LoopDeps) {
             const full = deps.verify ? (await deps.verify.verdicts().catch((): Verdict[] => [])).filter((x) => x.run === r.id).pop() : undefined;
             const original = deps.jobs.brief ? await deps.jobs.brief(r.id).catch(() => null) : null;
             const title = `수정 ${v.attempt + 1}/${MAX_FIXES} — ${r.title.replace(/^수정 \d\/\d — /, '')}`.slice(0, 110);
-            const brief = full ? fixBrief({ original: original ?? `# ${r.title}`, verdict: full, reportPath: r.path }) : `${original ?? `# ${r.title}`}\n\n## 검증에서 돌려보냄\n${v.score}점 — 기준 미달. 이전 REPORT(${r.path}) 를 읽고 부족한 점을 고친다.`;
-            // the grader's fixes are new asks: an owner risk in them (outside ai-msg's ship step) goes to 정하실 일, not to a run
-            const fixRisks = ownerRisks(risksOf([...(full?.fixes ?? []), ...(full?.issues ?? [])].join('\n')), isAiMsg(r.root === 'wt' ? r.path : r.cwd));
+            const aiMsgRun = isAiMsg(r.root === 'wt' ? r.path : r.cwd);
+            // outside ai-msg, a job whose own brief changed live things (restart, deploy, merge, delete) is fixed read-only
+            const readOnly = !aiMsgRun && ownerRisks(risksOf(original ?? ''), false).length > 0;
+            const brief = full ? fixBrief({ original: original ?? `# ${r.title}`, verdict: full, reportPath: r.path, readOnly }) : `${original ?? `# ${r.title}`}\n\n## 검증에서 돌려보냄\n${v.score}점 — 기준 미달. 이전 REPORT(${r.path}) 를 읽고 부족한 점을 고친다.`;
+            // what the grader asks a fix to do: keys, trading or push in it are the owner's (the brief's own rules send a
+            // restart, merge or delete to 승인함 from inside the run, so those do not stop it here)
+            const fixRisks = risksOf((full?.fixes ?? []).join('\n')).filter((k) => k === 'key' || k === 'trading' || k === 'push');
             if (fixRisks.length) {
               const words = fixRisks.map((k) => RISK_LABEL[k]).join('·');
               const id = await deps.approvals.request({ title: `${title} (${words})`, detail: `검증 ${v.score}점으로 돌려보낼 수정 작업에 ${words} 가 들어 있어 실행하지 않았습니다.\n\n${brief}`, from: 'msg-loop', mode: 'msg' });
@@ -472,7 +476,7 @@ export function createLoop(deps: LoopDeps) {
             let fixCwd = r.root === 'wt' ? r.path : r.cwd ?? (await deps.jobs.nextDraft(r.id).catch(() => null))?.cwd ?? null;
             const fixAbs = fixCwd ? (fixCwd.startsWith('~/') ? path.join(deps.home, fixCwd.slice(2)) : fixCwd) : null;
             if (fixAbs && (forbiddenDir(deps.home, fixAbs) || !(await isLinkedWorktree(fixAbs)))) fixCwd = null;
-            return await launchStep({ r, title, brief, cwd: fixCwd, loop: { root, depth, from: r.id, fix: v.attempt + 1 }, act: 'sent-back', note: `검증 ${v.score}점 → 돌려보냄 ${v.attempt + 1}/${MAX_FIXES}` });
+            return await launchStep({ r, title, brief, cwd: fixCwd, loop: { root, depth, from: r.id, fix: v.attempt + 1 }, act: 'sent-back', note: `검증 ${v.score}점 → 돌려보냄 ${v.attempt + 1}/${MAX_FIXES}${readOnly ? ' (읽기 전용)' : ''}` });
           }
           if (r.statusKind !== 'done') {
             const key = failureKey(r.reason ?? r.status);

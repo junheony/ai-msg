@@ -283,7 +283,7 @@ export function createVerify(d: VerifyDeps) {
 export type VerifyService = ReturnType<typeof createVerify>;
 
 /** The brief a fix run gets: the original brief, then what the grader wants fixed. */
-export function fixBrief(o: { original: string; verdict: Verdict; reportPath: string }): string {
+export function fixBrief(o: { original: string; verdict: Verdict; reportPath: string; readOnly?: boolean }): string {
   const v = o.verdict;
   return [
     o.original.trim(), '',
@@ -292,6 +292,7 @@ export function fixBrief(o: { original: string; verdict: Verdict; reportPath: st
     ...(v.issues.length ? ['부족한 점:', ...v.issues.map((x) => `- ${x}`)] : []),
     ...(v.fixes.length ? ['할 일:', ...v.fixes.map((x) => `- ${x}`)] : []),
     '이것은 수정 실행이다: 위 원래 브리프의 라이브 적용·서비스 재시작·배포 단계는 이미 한 것으로 보고 다시 하지 않는다(커밋은 작업 폴더의 로컬 브랜치에만). 지적된 것만 고치고, 재시작 같은 게 꼭 필요하면 하지 말고 `msg-approve request` 로 올린다.',
+    ...(o.readOnly ? ['**읽기 전용 수정**: 원래 작업이 운영 중인 것을 바꿨다. 이번에는 코드·설정·서비스·데이터를 바꾸지 않는다. 조회 명령으로 증거를 모아 REPORT.md 만 새로 쓴다. 바꿔야만 고칠 수 있으면 그 내용을 `msg-approve request` 로 올리고 `STATUS: BLOCKED: 승인 필요` 로 끝낸다.'] : []),
     '고친 뒤 REPORT.md 를 새로 쓰고, 첫 줄 STATUS 와 테스트·빌드 숫자, 스크린샷 경로를 적는다.',
   ].join('\n');
 }
