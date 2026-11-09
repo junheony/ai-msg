@@ -1,6 +1,7 @@
 import type { HubGame, HubMode } from '../../shared/hub-types';
 import type { OrgJob, OrgSnapshot, OrgVerdict } from '../../shared/org-types';
-import { humanize, modeLabel, runMode, verbOf } from './briefing';
+import { briefTitle, humanize, isLive, modeLabel, runMode, verbOf } from './briefing';
+import { spanText } from './time';
 import { plain, slugName } from './plain';
 import type { Rec } from './controls/recommend';
 import type { ControlsState, RunItem } from './controls/types';
@@ -77,6 +78,8 @@ export interface Moving {
   /** The verdict, once graded. */
   verdict: string | null; tone: LogEntry['tone'];
   since: string | null;
+  /** Not moving although it still says it is: why (a worker gone quiet, a queued job nobody started). Listed last. */
+  stalled: string | null;
 }
 
 export interface OpsMap {
@@ -104,8 +107,23 @@ const endOf = (r: RunItem): number => t(r.endedAt ?? r.updatedAt);
 const quotaStop = (r: RunItem): boolean => r.limitHit || /limit|한도/i.test(r.status ?? '');
 const runText = (r: RunItem): string => {
   const h = humanize(r.title);
-  return h ? h.replace(/^「([^」]+)」$/, '$1') : slugName(r.name) || r.title;
+  return h ? h.replace(/^「([^」]+)」$/, '$1') : briefTitle(r.title) ?? (slugName(r.name) || r.title);
 };
+/** A queued org job nobody started for this long is stuck at 배분, not on its way. */
+export const ROUTE_STALE_MS = 3 * 3_600_000;
+/** A running org job with no live worker behind it for this long has stopped. */
+const ORG_RUN_STALE_MS = 30 * 60_000;
+const FINAL_WORD: Partial<Record<RunItem['statusKind'], string>> = { done: '완료', blocked: '막힘', partial: '일부만 끝남' };
+/** Why a run with a live PID is not running: its report is in and only the processes it started stayed, or its log went quiet. */
+export function stallText(r: RunItem, now: number): string | null {
+  if (!r.alive || isLive(r)) return null;
+  if (r.stalled === 'reported') {
+    const n = r.pids.filter((p) => p.alive).length;
+    return `보고서는 ${FINAL_WORD[r.statusKind] ?? '끝남'}, 띄워 둔 프로세스 ${n}개만 남음`;
+  }
+  const moved = t(r.movedAt ?? r.updatedAt);
+  return Number.isFinite(moved) ? `로그가 ${spanText(now - moved)}째 그대로` : '로그 갱신 없음';
+}
 
 export interface OpsInput {
   modes: HubMode[];
@@ -150,9 +168,10 @@ export function opsMapOf({ modes, game, ctl, runs, recs, since, now, org = null 
   const orgLessons = (o?.grades ?? []).filter((g) => isToday(g.at)).reduce((n, g) => n + g.lessons.length, 0);
   const jobGoal = new Map<string, string>((o?.jobs ?? []).map((j: OrgJob) => [j.id, goalTitle(j.goal)]));
   const inWindow = (ms: number) => Number.isFinite(ms) && ms >= since && ms <= now + 60_000;
-  const alive = rs.filter((r) => r.alive);
+  const alive = rs.filter(isLive);
+  const stuck = rs.filter((r) => r.alive && !isLive(r));
   const launched = rs.filter((r) => inWindow(t(r.startedAt)));
-  const finished = rs.filter((r) => !r.alive && inWindow(endOf(r)) && (r.statusKind === 'done' || r.statusKind === 'partial' || r.statusKind === 'blocked'));
+  const finished = rs.filter((r) => !isLive(r) && inWindow(endOf(r)) && (r.statusKind === 'done' || r.statusKind === 'partial' || r.statusKind === 'blocked'));
   const graded = finished.filter((r) => !(r.statusKind === 'blocked' && quotaStop(r)));
   const cleared = (game?.resolved ?? []).filter((x) => inWindow(t(x.resolvedAt)));
 
@@ -212,7 +231,7 @@ export function opsMapOf({ modes, game, ctl, runs, recs, since, now, org = null 
       line: runs === null ? '작업 목록을 읽지 못했어요' : alive.length
         ? [...fam].map(([k, n]) => `${k} ${n}`).join(', ') + ' 실행 중'
         : '지금 실행 중인 워커 없음',
-      note: null, active: alive.length > 0,
+      note: stuck.length ? `프로세스만 남고 멈춘 작업 ${stuck.length}건` : null, active: alive.length > 0,
     },
     grade: grade?.source === 'org' ? {
       id: 'grade', role: '채점자', verb: '검증', unlinked: null,
@@ -251,7 +270,7 @@ export function opsMapOf({ modes, game, ctl, runs, recs, since, now, org = null 
   for (const r of rs) {
     const who = [engineName(r.engine, ctl), modeLabel(runMode(r))].filter(Boolean).join(' · ');
     if (Number.isFinite(t(r.startedAt))) add(`s:${r.id}`, r.startedAt!, 'work', who, runText(r), '시작', 'info');
-    if (!r.alive && Number.isFinite(endOf(r)) && r.statusKind !== 'none' && r.statusKind !== 'other') {
+    if (!isLive(r) && Number.isFinite(endOf(r)) && r.statusKind !== 'none' && r.statusKind !== 'other') {
       const word = r.statusKind === 'done' ? '통과' : r.statusKind === 'partial' ? '일부만 끝남' : quotaStop(r) ? '한도로 멈춤' : '막힘';
       add(`e:${r.id}`, new Date(endOf(r)).toISOString(), 'grade', who, runText(r), word, r.statusKind === 'done' ? 'ok' : r.statusKind === 'partial' || quotaStop(r) ? 'warn' : 'bad');
     }
@@ -269,17 +288,33 @@ export function opsMapOf({ modes, game, ctl, runs, recs, since, now, org = null 
   const sorted = log.filter((e) => Number.isFinite(t(e.at)) && t(e.at) <= now + 60_000).sort((a, b) => t(b.at) - t(a.at));
 
   const signals = modes.filter((m) => !m.paused && m.alerts.some((a) => a.level === 'bad' || a.level === 'warn')).length;
-  const moving: Moving[] = workers.map((w) => ({ key: w.key, title: w.text, who: [w.engine, w.who].filter(Boolean).join(' · '), at: 'work' as const, verdict: null, tone: 'info' as const, since: w.since }));
+  const moving: Moving[] = workers.map((w) => ({ key: w.key, title: w.text, who: [w.engine, w.who].filter(Boolean).join(' · '), at: 'work' as const, verdict: null, tone: 'info' as const, since: w.since, stalled: null }));
+  const stalled: Moving[] = stuck.map((r) => ({
+    key: r.id, title: runText(r), who: [engineName(r.engine, ctl), modeLabel(runMode(r))].filter(Boolean).join(' · '),
+    at: 'work' as const, verdict: '멈춤', tone: 'warn' as const, since: r.movedAt ?? r.updatedAt, stalled: stallText(r, now),
+  }));
+  const runOf = new Map(rs.map((r) => [r.name, r]));
   for (const j of o?.jobs ?? []) {
     if (!isToday(j.queuedAt) && j.state === 'done') continue;
     const title = goalTitle(j.goal);
-    if (moving.some((m) => m.title === title)) continue;
+    if ([...moving, ...stalled].some((m) => m.title === title || m.key === `jobs:${j.id}`)) continue;
     const v = latest.get(j.id)?.verdict ?? j.grade;
     const who = engineName(j.engine, ctl);
-    if (j.state === 'running') moving.push({ key: `j:${j.id}`, title, who, at: 'work', verdict: null, tone: 'info', since: j.startedAt });
-    else if (j.state === 'done') moving.push({ key: `j:${j.id}`, title, who, at: 'grade', verdict: v ? VERDICT[v].word : null, tone: v ? VERDICT[v].tone : 'info', since: j.finishedAt });
-    else moving.push({ key: `j:${j.id}`, title, who, at: 'route', verdict: j.state === 'waiting_quota' ? '한도 대기' : null, tone: 'info', since: j.queuedAt });
+    const stop = (since: string | null, why: string) => stalled.push({ key: `j:${j.id}`, title, who, at: j.state === 'running' ? 'work' : 'route', verdict: '멈춤', tone: 'warn', since, stalled: why });
+    if (j.state === 'running') {
+      // the org's queue says running; the job folder's processes say whether it is
+      const run = runOf.get(j.id);
+      const age = now - t(j.startedAt);
+      if (run && !isLive(run) && !run.working) stop(j.startedAt, stallText(run, now) ?? '실행 프로세스가 없음');
+      else if (!run && age > ORG_RUN_STALE_MS) stop(j.startedAt, '실행 프로세스를 찾지 못함');
+      else moving.push({ key: `j:${j.id}`, title, who, at: 'work', verdict: null, tone: 'info', since: j.startedAt, stalled: null });
+    } else if (j.state === 'done') moving.push({ key: `j:${j.id}`, title, who, at: 'grade', verdict: v ? VERDICT[v].word : null, tone: v ? VERDICT[v].tone : 'info', since: j.finishedAt, stalled: null });
+    else if (now - t(j.queuedAt) > ROUTE_STALE_MS && !(o?.queue?.running)) {
+      stop(j.queuedAt, `배분 후 ${spanText(now - t(j.queuedAt))}째 시작 안 됨${j.state === 'waiting_quota' ? ', 한도 대기' : ''}`);
+    } else moving.push({ key: `j:${j.id}`, title, who, at: 'route', verdict: j.state === 'waiting_quota' ? '한도 대기' : null, tone: 'info', since: j.queuedAt, stalled: null });
   }
+  // what is moving first; what only says it is, last, with its reason
+  moving.push(...stalled);
 
   return { stations, moving, flows, workers, grade, log: sorted, signals, ownerCards: plan?.ownerCards ?? [], orgLinked: !!o };
 }

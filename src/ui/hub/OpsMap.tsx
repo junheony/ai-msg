@@ -143,9 +143,9 @@ function MovingWork({ items, now }: { items: Moving[]; now: number }) {
             const step = MOVE_STEPS.findIndex(([id]) => id === m.at);
             const age = m.since ? Date.parse(m.since) : NaN;
             return (
-              <li key={m.key} className={`om-card at-${m.at} ${m.tone}`}>
+              <li key={m.key} className={`om-card at-${m.at} ${m.tone}${m.stalled ? ' stalled' : ''}`}>
                 <span className="om-card-t">{m.title}</span>
-                <span className="om-card-w">{[m.who, m.at === 'work' && Number.isFinite(age) ? `${spanText(now - age)}째 실행 중` : m.since ? relTime(m.since, now) : ''].filter(Boolean).join(', ')}</span>
+                <span className="om-card-w">{[m.who, m.stalled ?? (m.at === 'work' && Number.isFinite(age) ? `${spanText(now - age)}째 실행 중` : m.since ? relTime(m.since, now) : '')].filter(Boolean).join(', ')}</span>
                 <ol className="om-track" aria-label={`${MOVE_STEPS[step]![1]} 단계${m.verdict ? `, ${m.verdict}` : ''}`}>
                   {MOVE_STEPS.map(([id, w], i) => <li key={id} className={i < step ? 'past' : i === step ? 'here' : ''}><i aria-hidden="true" />{w}</li>)}
                 </ol>

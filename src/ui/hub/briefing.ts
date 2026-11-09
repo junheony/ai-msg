@@ -149,6 +149,20 @@ export function verbOf(r: Pick<RunItem, 'title' | 'status'>): Verb {
 }
 
 const endOf = (r: RunItem): number => { const t = Date.parse(r.endedAt ?? r.updatedAt ?? ''); return Number.isFinite(t) ? t : 0; };
+/**
+ * A brief's heading as a title when humanize() keeps nothing of it (English words): the label, a "label:" tail, an aside
+ * cut open by that tail and a leading job slug go. "BRIEF — ROT SIGNAL visual overhaul (milestone 1: LOCAL QA build)"
+ * → "ROT SIGNAL visual overhaul", never "(milestone 1"; "scrap-synapse-p2 — Scrap Synapse: backend" → "Scrap Synapse".
+ */
+/** The worker is on it now (the server's `live`; an older server's list only has `alive`). */
+export const isLive = (r: Pick<RunItem, 'alive' | 'live'>): boolean => r.live ?? r.alive;
+
+export function briefTitle(title: string): string | null {
+  const t = title.replace(/^\s*BRIEF\s*[—:-]\s*/i, '').split(/:\s/)[0]!.replace(/\s*\([^)]*$/, '').replace(/\s*\([^)]*\)/g, '')
+    .replace(/^[a-z0-9]+(?:[-_][a-z0-9]+)+\s+[—–-]\s+/i, '').replace(/[\s—–·-]+$/, '').trim();
+  if (t.replace(/[^가-힯A-Za-z0-9]/g, '').length < 3 || /^[a-z0-9]+(?:[-_][a-z0-9]+)+$/i.test(t)) return null;
+  return t.length > 48 ? `${t.slice(0, 47).trimEnd()}…` : t;
+}
 const runText = (r: RunItem): string => {
   let t = r.title;
   // a mode id said as a word (not inside a job slug like updown-analysis)
@@ -158,15 +172,15 @@ const runText = (r: RunItem): string => {
   if (who && t.startsWith(`${who} `) && t.length >= who.length + 3) t = t.slice(who.length + 1);
   // a job with no readable title still has its job name (birb-deep-20261106 → birb deep), never 이름 없는 작업
   const h = humanize(t);
-  return h ? h.replace(/^「([^」]+)」$/, '$1') : slugName(r.name) || r.title;
+  return h ? h.replace(/^「([^」]+)」$/, '$1') : briefTitle(t) ?? (slugName(r.name) || r.title);
 };
 
 export function didOf(runs: RunItem[] | null, game: HubGame | null, since: number, now: number): Did {
   const done: DoneItem[] = [];
   const working: Did['working'] = [];
   for (const r of runs ?? []) {
-    // a pid alive, or no final STATUS yet with run.log / PROGRESS.md still moving (the server's `working`)
-    if (r.alive || r.working) { working.push({ key: r.id, who: modeLabel(runMode(r)), text: runText(r), src: srcOf(r) }); continue; }
+    // a live worker, or no final STATUS yet with run.log / PROGRESS.md still moving (the server's `working`)
+    if (isLive(r) || r.working) { working.push({ key: r.id, who: modeLabel(runMode(r)), text: runText(r), src: srcOf(r) }); continue; }
     if (r.statusKind !== 'done' && r.statusKind !== 'partial') continue;
     const t = endOf(r);
     if (t < since || t > now + 60_000) continue;
@@ -221,12 +235,12 @@ export function leaksOf(modes: HubMode[], game: HubGame | null, ctl: ControlsSta
   }
   const rs = runs ?? [];
   for (const r of rs) {
-    if (r.alive || r.working || r.statusKind !== 'blocked') continue;
+    if (isLive(r) || r.working || r.statusKind !== 'blocked') continue;
     // quota-blocked runs are not actionable bottlenecks — reset time is on the limits chip
     if (r.limitHit || /limit|한도/i.test(r.status ?? '')) continue;
     const t = endOf(r);
     if (now - t > BLOCKED_FRESH_MS) continue;
-    if (rs.some((x) => x !== r && x.title === r.title && x.mode === r.mode && (x.alive || endOf(x) > t))) continue;
+    if (rs.some((x) => x !== r && x.title === r.title && x.mode === r.mode && (isLive(x) || endOf(x) > t))) continue;
     // the reason the report (or the bot's line) gives, in plain words when it has any
     const why = r.reason ? (humanize(r.reason) ?? (isTechnical(r.reason) ? null : r.reason.slice(0, 120))) : null;
     out.push({

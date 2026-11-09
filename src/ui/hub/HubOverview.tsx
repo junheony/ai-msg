@@ -9,7 +9,7 @@ import { useOrg } from './orgApi';
 import { opsMapOf, retitleRuns } from './opsmap';
 import { relTime, spanText, untilTime } from './time';
 import {
-  decisionsOf, didOf, headlineOf, LEAK_SHOWN, leaksOf, markSeen, readDecideHeld, readSeen, sinceLabel, sinceOf, standText,
+  decisionsOf, didOf, headlineOf, isLive, LEAK_SHOWN, leaksOf, markSeen, readDecideHeld, readSeen, sinceLabel, sinceOf, standText,
   writeDecideHeld, writeSeen, type Decide, type DecideHeld, type Did, type Leak, type Verb,
 } from './briefing';
 import { ApprovalInbox } from './controls/Approvals';
@@ -303,7 +303,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
     if (l.runId) { const r = runs?.find((x) => x.id === l.runId); return r && (r.hasReport || r.summary) ? { label: r.hasReport ? '보고서' : '봇 기록', run: () => setReport(r) } : { label: '기록 없음' }; }
     if (l.kind === 'engines' || l.kind === 'limit') return { label: '한도 보기', run: () => openFold('ov-fold-limits') };
     if (!l.mode) return { label: '' };
-    if (runs?.some((r) => r.alive && r.mode === l.mode)) return { label: '조사 중' };
+    if (runs?.some((r) => isLive(r) && r.mode === l.mode)) return { label: '조사 중' };
     const locked = st?.modes[l.mode]?.locked;
     if (l.kind === 'alert' && st && !locked && recIds.has(`mode:${l.mode}`)) return { label: '원인 조사 맡기기', run: () => { setRecOpen(true); setFocus({ id: `mode:${l.mode}`, n: Date.now() }); } };
     return { label: '보기', run: () => onOpenMode(l.mode as HubModeKey) };

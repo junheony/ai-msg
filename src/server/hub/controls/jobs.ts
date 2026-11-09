@@ -105,8 +105,17 @@ export interface RunItem {
   source?: RunSource;
   /** The bot that reported it (an activity line), when known. */
   bot?: string | null;
-  /** Under way: a live PID, or no final STATUS yet while run.log / PROGRESS.md moved in the last WORKING_FRESH_MS. */
+  /** Under way: a live worker (`live`), or no final STATUS yet while run.log / PROGRESS.md moved in the last WORKING_FRESH_MS. */
   working?: boolean;
+  /**
+   * The worker is really on it: a PID alive, no final STATUS for this run, and run.log / PROGRESS.md moved in the last
+   * RUN_FRESH_MS. `alive` alone also holds for a dev server a finished job left behind, or a worker hung for days.
+   */
+  live?: boolean;
+  /** A PID alive but not `live`: 'reported' = the report already has its final STATUS, 'quiet' = the log stopped moving. */
+  stalled?: 'reported' | 'quiet' | null;
+  /** When run.log / PROGRESS.md last moved (the start, when neither exists). */
+  movedAt?: string | null;
   /** BLOCKED/PARTIAL: the reason after the status word ("BLOCKED: codex limit" → "codex limit"). */
   reason?: string | null;
   /** The report's opening lines (secrets masked), or an activity line's detail. */
@@ -116,6 +125,8 @@ export interface RunItem {
 
 /** A job with no final STATUS whose log moved this recently is still being worked on. */
 export const WORKING_FRESH_MS = 20 * 60_000;
+/** A live PID whose job log has not moved for this long is a stalled worker, not a running one. */
+export const RUN_FRESH_MS = 30 * 60_000;
 
 const tilde = (home: string, p: string) => (p === home ? '~' : p.startsWith(home + path.sep) ? `~/${p.slice(home.length + 1)}` : p);
 
@@ -340,7 +351,12 @@ export function createJobs(deps: JobsDeps) {
     const startMs = meta ? Date.parse(meta.startedAt) : briefM ?? dirM;
     // No final STATUS yet and the log (or PROGRESS.md) still moving: a worker without a pid file is still on it.
     const moved = Math.max(logM ?? 0, progM ?? 0);
-    const working = alive || (st.kind === 'none' && moved > 0 && now() - moved < WORKING_FRESH_MS);
+    // A report left from an earlier run is not this run's last word (a hub rerun starts after it).
+    const reported = (st.kind === 'done' || st.kind === 'blocked' || st.kind === 'partial') && !(meta && (reportM ?? 0) < (startMs ?? 0));
+    const movedMs = moved || startMs || 0;
+    const live = alive && !reported && movedMs > 0 && now() - movedMs < RUN_FRESH_MS;
+    const stalled = alive && !live ? (reported ? 'reported' as const : 'quiet' as const) : null;
+    const working = live || (st.kind === 'none' && moved > 0 && now() - moved < WORKING_FRESH_MS);
     const endMs = working ? null : (reportM ?? logM ?? null);
     const updated = Math.max(logM ?? 0, reportM ?? 0, briefM ?? 0, dirM ?? 0, progM ?? 0);
     const source: RunSource = root === 'wt' ? 'worktree' : root === 'design' ? 'design' : meta ? 'msg' : 'grok';
@@ -353,7 +369,7 @@ export function createJobs(deps: JobsDeps) {
       status: st.status, statusKind: st.kind, limitHit, hasReport: report !== null, hasLog: logM !== null, locked,
       cwd: meta ? tilde(home, meta.cwd) : null,
       updatedAt: new Date(updated || now()).toISOString(),
-      source, bot: null, working,
+      source, bot: null, working, live, stalled, movedAt: movedMs ? new Date(movedMs).toISOString() : null,
       reason: st.kind === 'blocked' || st.kind === 'partial' ? (() => { const t = statusReason(st.status); return t ? redact(t, secrets) : null; })() : null,
       summary: report ? (() => { const t = reportSummary(report); return t ? redact(t, secrets) : null; })() : null,
       loop: meta?.loop ?? null,

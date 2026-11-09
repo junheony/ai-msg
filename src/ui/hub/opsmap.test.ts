@@ -151,3 +151,56 @@ describe('goalTitle', () => {
     expect(goalTitle('폴더 테스트에서 실패하는 테스트 1개의 이름과 원인을 확정한다. 고치지 않는다.')).toBe('폴더 테스트에서 실패하는 테스트 1개의 이름과 원인을 확정한다');
   });
 });
+
+describe('the work on the loop: running means a live worker', () => {
+  const pid = (n: number) => ({ pid: n, alive: true, source: 'pidfile' as const, file: 'pid.txt', stoppable: true, why: null });
+  const org = (o: Partial<OrgSnapshot>): OrgSnapshot => ({ linked: true, updatedAt: iso(T), plan: null, queue: { ready: 1, running: 0, done: 0, waitingQuota: 0 }, budgets: null, jobs: [], grades: [], lessons: [], ...o });
+
+  it('puts a hung worker and a finished job with its servers up under 멈춤, last, with the reason', () => {
+    const runs = [
+      run({ id: 'jobs:hung', name: 'hung', title: '개요 다듬기', alive: true, live: false, stalled: 'quiet', movedAt: iso(T - (14 * 60 + 39) * MIN), statusKind: 'none', status: null, endedAt: null, pids: [pid(1)], startedAt: iso(T - 15 * 60 * MIN) }),
+      run({ id: 'jobs:scrap-synapse-p2', name: 'scrap-synapse-p2', title: 'scrap-synapse-p2 — Scrap Synapse: backend + rankings', alive: true, live: false, stalled: 'reported', pids: [pid(2), pid(3)], startedAt: iso(T - 6 * 24 * 60 * MIN) }),
+      run({ id: 'jobs:now', name: 'now', title: '지금 하는 일', alive: true, live: true, working: true, statusKind: 'none', status: null, endedAt: null, pids: [pid(4)] }),
+    ];
+    const m = opsMapOf({ ...base, runs });
+    expect(m.workers.map((w) => w.text)).toEqual(['지금 하는 일']);
+    expect(m.stations.work.figure).toBe(1);
+    expect(m.stations.work.note).toBe('프로세스만 남고 멈춘 작업 2건');
+    expect(m.moving.map((x) => [x.title, x.stalled])).toEqual([
+      ['지금 하는 일', null],
+      ['개요 다듬기', '로그가 14시간 39분째 그대로'],
+      ['Scrap Synapse', '보고서는 완료, 띄워 둔 프로세스 2개만 남음'],
+    ]);
+    expect(m.moving.filter((x) => x.stalled).every((x) => x.verdict === '멈춤' && x.tone === 'warn')).toBe(true);
+  });
+
+  it('an older server without `live` still reads its `alive` as running', () => {
+    const m = opsMapOf({ ...base, runs: [run({ alive: true, statusKind: 'none', status: null, endedAt: null, title: '지금 하는 일' })] });
+    expect(m.moving).toMatchObject([{ title: '지금 하는 일', at: 'work', stalled: null }]);
+  });
+
+  it('a brief headed in English keeps its words, never the aside cut open at "label:"', () => {
+    const m = opsMapOf({ ...base, runs: [run({ name: 'rot-signal-visual-1108', title: 'BRIEF — ROT SIGNAL visual overhaul (milestone 1: LOCAL QA build only)', alive: true, live: false, stalled: 'reported', pids: [pid(5)] })] });
+    expect(m.moving[0]!.title).toBe('ROT SIGNAL visual overhaul');
+  });
+
+  it('a job queued hours ago that nothing started is stuck at 배분, not on its way', () => {
+    const job = (id: string, queuedAgoMin: number) => ({ id, goal: `${id} 원인을 찾는다.`, engine: 'claude', state: 'ready' as const, queuedAt: iso(T - queuedAgoMin * MIN), startedAt: null, finishedAt: null, grade: null });
+    const m = opsMapOf({ ...base, org: org({ jobs: [job('방금', 10), job('오래', 3 * 60 + 5)] }) });
+    expect(m.moving.map((x) => [x.title, x.at, x.stalled])).toEqual([
+      ['방금 원인을 찾는다', 'route', null],
+      ['오래 원인을 찾는다', 'route', '배분 후 3시간 5분째 시작 안 됨'],
+    ]);
+    // while the org is running something, the queue behind it is waiting its turn, not stuck
+    const busy = opsMapOf({ ...base, org: org({ queue: { ready: 2, running: 1, done: 0, waitingQuota: 0 }, jobs: [job('오래', 5 * 60)] }) });
+    expect(busy.moving[0]!.stalled).toBeNull();
+  });
+
+  it('an org job the queue calls running, with no live worker in its folder, has stopped', () => {
+    const j = { id: '20261109-org-x', goal: '로그를 읽는다.', engine: 'claude', state: 'running' as const, queuedAt: iso(T - 5 * 60 * MIN), startedAt: iso(T - 4 * 60 * MIN), finishedAt: null, grade: null };
+    const none = opsMapOf({ ...base, org: org({ jobs: [j] }) });
+    expect(none.moving).toMatchObject([{ title: '로그를 읽는다', at: 'work', stalled: '실행 프로세스를 찾지 못함' }]);
+    const quiet = opsMapOf({ ...base, runs: [run({ id: `jobs:${j.id}`, name: j.id, title: j.id, alive: true, live: false, stalled: 'quiet', movedAt: iso(T - 2 * 60 * MIN), statusKind: 'none', status: null, endedAt: null, pids: [pid(6)] })], org: org({ jobs: [j] }) });
+    expect(quiet.moving.filter((x) => x.stalled).map((x) => x.stalled)).toEqual(['로그가 2시간째 그대로']);
+  });
+});

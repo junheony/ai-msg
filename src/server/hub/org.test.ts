@@ -44,4 +44,9 @@ describe('org state reader', () => {
     expect(clean('작업 시작 (pid 12)')).toBe('작업 시작');
     expect(clean('참모총장: /home/max/msg-org/plan/2026-11-06.json 작성')).toBe('참모총장: 폴더 작성');
   });
+
+  it('names a script by its file name and folds a run of folders into one word', () => {
+    expect(clean('`~/wiki/tools/refresh.sh` 가 exit 1로 실패한 원인을 찾는다.')).toBe('refresh.sh가 exit 1로 실패한 원인을 찾는다.');
+    expect(clean('멈춘 잡 ~/jobs/a, ~/jobs/b, ~/jobs/c 의 BRIEF 를 읽는다')).toBe('멈춘 잡 폴더 여러 곳의 지시서를 읽는다');
+  });
 });

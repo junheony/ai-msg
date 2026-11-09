@@ -311,6 +311,50 @@ describe('jobs: launch, list, stop, rerun', () => {
   });
 });
 
+describe('jobs: a live PID is not a running worker by itself', () => {
+  const NOW = Date.parse('2026-11-09T05:00:00Z');
+  let home: string;
+  let procs: Map<number, ProcInfo>;
+  const mk = () => createJobs({ home, now: () => NOW, selfPid: 10, parentPid: 9, secrets: [TOKEN], proc: async (pid) => procs.get(pid) ?? null, kill: () => undefined });
+  const job = async (name: string, o: { report?: string; logAgoMin?: number; pids: number[] }) => {
+    const dir = path.join(home, 'jobs', name);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'BRIEF.md'), `# ${name}\nwork`);
+    if (o.report) await fs.writeFile(path.join(dir, 'REPORT.md'), o.report);
+    if (o.logAgoMin !== undefined) {
+      await fs.writeFile(path.join(dir, 'run.log'), 'x\n');
+      const at = new Date(NOW - o.logAgoMin * 60_000);
+      await fs.utimes(path.join(dir, 'run.log'), at, at);
+    }
+    for (const [i, pid] of o.pids.entries()) {
+      await fs.writeFile(path.join(dir, i ? `p${i}.pid` : 'pid.txt'), `${pid}\n`);
+      procs.set(pid, { pid, alive: true, startTime: 's', cwd: dir, cmdline: 'node', cgroup: '' });
+    }
+  };
+  beforeEach(async () => { home = await fs.mkdtemp(path.join(os.tmpdir(), 'ctl-live-')); procs = new Map(); });
+
+  it('a worker whose log moved in the last 30 minutes is live', async () => {
+    await job('fresh', { logAgoMin: 5, pids: [7100] });
+    expect(await mk().get('jobs:fresh')).toMatchObject({ alive: true, live: true, working: true, stalled: null, endedAt: null });
+  });
+
+  it('a log quiet for hours is stalled, not running', async () => {
+    await job('hung', { logAgoMin: 14 * 60, pids: [7200] });
+    const r = await mk().get('jobs:hung');
+    expect(r).toMatchObject({ alive: true, live: false, working: false, stalled: 'quiet' });
+    expect(Date.parse(r.movedAt!)).toBe(NOW - 14 * 60 * 60_000);
+  });
+
+  it('a finished report with its dev servers still up is not running either', async () => {
+    await job('served', { report: '# R\n\nSTATUS: DONE\n', logAgoMin: 1, pids: [7300, 7301] });
+    const r = await mk().get('jobs:served');
+    expect(r).toMatchObject({ alive: true, live: false, working: false, stalled: 'reported', statusKind: 'done' });
+    expect(r.endedAt).not.toBeNull();
+    // the processes are still the job's to stop
+    expect(r.pids.filter((p) => p.alive && p.stoppable)).toHaveLength(2);
+  });
+});
+
 describe('bot tasks', () => {
   it('files a queued task and refuses trading bots and text', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ctl-task-'));

@@ -23,16 +23,23 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const when = (v: unknown): string | null => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null);
 
+const SCRIPT = /\/[\w-]+\.(?:sh|py|ts|js|mjs|cjs)$/;
+
 /** Words for the owner: a path becomes what it is (보고서, 지시서, 다른 디스크, 폴더), a pid goes, file words are said in Korean. */
 export function clean(s: string): string {
   return s
     .replace(/`/g, '')
     .replace(/(?:~|\/home\/[^\s/]+|\/(?:mnt|tmp|var|etc|usr|opt|srv))\/[^\s,)」]*/g, (p) =>
-      /REPORT\.md$/.test(p) ? '보고서' : /BRIEF\.md$/.test(p) ? '지시서' : /^\/mnt\//.test(p) ? '다른 디스크' : '폴더')
+      /REPORT\.md$/.test(p) ? '보고서' : /BRIEF\.md$/.test(p) ? '지시서' : /^\/mnt\//.test(p) ? '다른 디스크'
+        // a script is named by its own name ("refresh.sh"), so the goal still says what fails ("폴더가 exit 1로…" did not)
+        : SCRIPT.test(p) ? p.slice(p.lastIndexOf('/') + 1) : '폴더')
+    // a script name and its particle are one word: "refresh.sh 가" → "refresh.sh가"
+    .replace(/(\b[\w-]+\.(?:sh|py|ts|js|mjs|cjs)) (이|가|의|을|를|은|는|에|와|과)(?=\s|$)/g, '$1$2')
     .replace(/(^|\s)\/(?=\s)/g, '$1루트')
     .replace(/\s*\bpid\s*\d+/gi, '').replace(/\(\s*\)/g, '')
     .replace(/\bSTATUS 줄/g, '끝줄').replace(/\bDONE\/BLOCKED\b/g, '완료·막힘').replace(/\bREPORT\b/g, '보고서').replace(/\bBRIEF\b/g, '지시서')
     .replace(/(보고서|지시서|폴더|디스크) (의|에|를|은|는|가)(?=\s|$)/g, '$1$2')
+    .replace(/폴더(?:, 폴더)+/g, '폴더 여러 곳')
     .replace(/\s+([,.)])/g, '$1')
     .replace(/\s{2,}/g, ' ')
     .trim();
