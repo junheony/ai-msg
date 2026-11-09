@@ -1,0 +1,177 @@
+/**
+ * 코인 작업대 목록 — 네 원천을 종목 기준으로 합친다(읽기 전용, 숫자 재계산 없음).
+ *  /api/watch(22종: 가격·등급·척추·라벨·알림) ∪ /api/v2/bubble/list(63종: 판정·칩·30일 팀 이동·디떱 등급·자료 시각)
+ *  ∪ /api/v2/flow/team(93종: 엔진 판정·7일 거래소·보유) ∪ /api/v2/basket(14종: 포렌식 판정·보유 구성·가격 대체)
+ *  빈 칸은 0 이 아니라 null → 화면에서 "미측정"/"미관측". 판정 우선순위: 보유자 지도 → 바스켓 포렌식 → (없음).
+ */
+export type Verdict = '운전' | '분배' | '매집' | '방치' | '멈춤' | string;
+export type Row = {
+  sym: string;
+  /** 지도·팀·감시에 적힌 체인들(중복 제거) */ chains: string[];
+  /** 지도 기본 체인(첫 체인) 또는 감시 체인 */ chain: string | null;
+  ca: string | null;
+  verdict: Verdict | null; verdictSrc: 'bubble' | 'basket' | null; verdictSub: string | null;
+  px: number | null; chg: number | null; vol: number | null; priceReason: string | null;
+  grade: string | null; score: number | null; crimeReason: string | null; riskN: number;
+  teamPct: number | null; /** 팀% 분해(총공급 기준) — 바스켓 구성(팀/락·베스팅/내부자) 또는 지도 칩(팀·금고만) */ teamBreak: { team: number | null; lock: number | null; insider: number | null; mm: number | null; src: 'bubble' | 'basket' } | null; cexPct: number | null; dwfPct: number | null; drivePct: number | null; mmPct: number | null; dormantPct: number | null;
+  /** 30일 팀 묶음 → 거래소+DEX % */ team30: number | null;
+  dwfTier: string | null; held: boolean; isFinale: boolean;
+  spine: { ts: number | null; title: string | null; tier: string | null; watcher: string | null; reason: string | null } | null;
+  tags: string[]; tagReason: string | null;
+  lastAlert: { ts: number | null; tsExact: boolean; severity: string | null; watcher: string | null; title: string | null } | null;
+  teamStatus: string | null; teamLine: string | null; teamCex7: number | null; teamDex7: number | null;
+  basketStatus: string | null; basketTier: string | null; basketAct: string | null; /** 바스켓 판정 딱지의 판정일(why 의 [MM-DD …]) — 10-20 이후 갱신 없음(감사 11-09) */ basketVerdictDate: string | null; /** 바스켓 홀더 스냅샷 낡음(stale) */ basketStale: boolean | null; basketHoldAge: number | null;
+  /** 자료 시각(초) — 지도 배치 ts 우선, 없으면 팀 요약 ts */ ts: number | null; tsSrc: 'bubble' | 'team' | null;
+  in: { watch: boolean; bubble: boolean; team: boolean; basket: boolean };
+};
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const up = (s: unknown) => String(s || '').toUpperCase();
+
+export function mergeRows(src: { watch?: any; bubble?: any; team?: any; basket?: any }): Row[] {
+  const map = new Map<string, Row>();
+  const get = (sym: string): Row => {
+    const k = up(sym); let r = map.get(k);
+    if (!r) {
+      r = { sym: k, chains: [], chain: null, ca: null, verdict: null, verdictSrc: null, verdictSub: null, px: null, chg: null, vol: null, priceReason: null, grade: null, score: null, crimeReason: null, riskN: 0,
+        teamPct: null, teamBreak: null, cexPct: null, dwfPct: null, drivePct: null, mmPct: null, dormantPct: null, team30: null, dwfTier: null, held: false, isFinale: false, spine: null, tags: [], tagReason: null, lastAlert: null,
+        teamStatus: null, teamLine: null, teamCex7: null, teamDex7: null, basketStatus: null, basketTier: null, basketAct: null, basketVerdictDate: null, basketStale: null, basketHoldAge: null, ts: null, tsSrc: null, in: { watch: false, bubble: false, team: false, basket: false } };
+      map.set(k, r);
+    }
+    return r;
+  };
+  const addChain = (r: Row, c: unknown) => { const s = String(c || '').toLowerCase(); if (s && !r.chains.includes(s)) r.chains.push(s); };
+  // 1) 보유자 지도 — 판정·칩·시각
+  for (const c of src.bubble?.coins || []) {
+    const r = get(c.sym); r.in.bubble = true; r.held = !!c.held || r.held; r.dwfTier = c.dwf || r.dwfTier;
+    const chs: any[] = c.chains || [];
+    for (const ch of chs) addChain(r, ch.chain);
+    const ch = chs[0];
+    if (ch) {
+      r.verdict = ch.verdict || null; r.verdictSrc = ch.verdict ? 'bubble' : null;
+      const cp = ch.chips || {};
+      // ★0 은 미측정★(애드덤 §1) 지도 칩 0 = 그 범주 라벨 지갑이 상위 보유자에 없다는 뜻이지 잰 0% 가 아니다
+      r.teamPct = isNum(cp.team) && cp.team > 0 ? cp.team : null; r.cexPct = isNum(cp.cex) && cp.cex > 0 ? cp.cex : null;
+      if (r.teamPct !== null) r.teamBreak = { team: r.teamPct, lock: null, insider: null, mm: isNum(cp.mm) && cp.mm > 0 ? cp.mm : null, src: 'bubble' }; r.dwfPct = isNum(cp.dwf) ? cp.dwf : null; r.drivePct = isNum(cp.drive) ? cp.drive : null; r.mmPct = isNum(cp.mm) ? cp.mm : null; r.dormantPct = isNum(cp.dormant) ? cp.dormant : null;
+      r.team30 = isNum(ch.team30_cex) || isNum(ch.team30_dex) ? (ch.team30_cex || 0) + (ch.team30_dex || 0) : null;
+      if (isNum(ch.ts)) { r.ts = ch.ts; r.tsSrc = 'bubble'; }
+    }
+  }
+  // 2) 감시 — 가격·등급·척추·라벨·알림
+  for (const w of src.watch?.rows || []) {
+    const r = get(w.sym); r.in.watch = true; r.ca = w.ca || r.ca; addChain(r, w.chain); r.isFinale = !!w.isFinale;
+    r.px = isNum(w.price?.px) ? w.price.px : r.px; r.chg = isNum(w.price?.chg) ? w.price.chg : r.chg; r.vol = isNum(w.price?.vol) ? w.price.vol : r.vol; r.priceReason = w.price?.reason || null;
+    r.grade = w.crime?.grade || null; r.score = isNum(w.crime?.score) ? w.crime.score : null; r.crimeReason = w.crime?.reason || null; r.riskN = (w.crime?.localEvents || []).length;
+    r.spine = w.spine || null; r.tags = w.binanceTag?.tags || []; r.tagReason = w.binanceTag?.reason || null; r.lastAlert = w.lastAlert || null;
+    if (!r.verdict && w.verdict) { r.verdictSub = w.verdictDetail || w.verdict; }
+  }
+  // 3) 팀 물량 — 엔진 판정·7일
+  for (const t of src.team?.coins || []) {
+    const r = get(t.sym); r.in.team = true; addChain(r, t.chain); r.held = r.held || !!t.held;
+    r.teamStatus = t.status || null; r.teamLine = t.line || null; r.teamCex7 = isNum(t.cex) ? t.cex : null; r.teamDex7 = isNum(t.dex) ? t.dex : null;
+    if (r.ts === null && isNum(src.team?.ts)) { r.ts = src.team.ts; r.tsSrc = 'team'; }
+  }
+  // 4) 바스켓 — 포렌식 판정·가격 대체·보유 구성 대체
+  for (const b of src.basket?.coins || []) {
+    const r = get(b.sym); r.in.basket = true; r.basketStatus = b.status || null; r.basketTier = b.tier || null; r.basketAct = b.fverdict?.act || null;
+    for (const ch of b.chains || []) addChain(r, typeof ch === 'string' ? ch : ch?.chain);
+    if (!r.verdict && b.fverdict?.big) { r.verdict = b.fverdict.big; r.verdictSrc = 'basket'; r.verdictSub = b.fverdict.sub || null; }
+    if (r.px === null && isNum(b.px)) r.px = b.px;
+    if (r.chg === null && isNum(b.chg24)) r.chg = b.chg24;
+    // ★항목 없음 = 미측정★(애드덤 §1: HOME/EDU 거래소, CNPY 팀 — 0% 로 그리지 않는다) · 분해(팀/락/내부자/MM)는 따로 들고 간다
+    if (Array.isArray(b.comp)) {
+      const g = (k: string) => { const x = b.comp.find((y: any) => y.k === k); return x && isNum(x.pct) && x.pct > 0 ? x.pct : null; };
+      const team = g('team'), lock = g('lock'), insider = g('insider'), mm = g('mm'), cex = g('cex');
+      if (r.teamPct === null && (team !== null || lock !== null || insider !== null)) { r.teamPct = (team || 0) + (lock || 0) + (insider || 0); r.teamBreak = { team, lock, insider, mm, src: 'basket' }; }
+      if (r.cexPct === null && cex !== null) r.cexPct = cex;
+    }
+    const m = /\[(\d\d-\d\d)[^\]]*\]/.exec(String(b.fverdict?.why || '')); r.basketVerdictDate = m ? m[1]! : null;
+    r.basketStale = typeof b.stale === 'boolean' ? b.stale : null; r.basketHoldAge = isNum(b.hold_age) ? b.hold_age : null;
+  }
+  for (const r of map.values()) r.chain = r.chains[0] || null;
+  return [...map.values()];
+}
+
+export type Pick = 'all' | 'watch' | 'held' | 'basket' | 'dwf' | 'team';
+export const PICK_KO: Record<Pick, string> = { all: '전체', watch: '워치리스트', held: '보유', basket: '바스켓', dwf: '디떱 감시', team: '팀 물량' };
+export const VERDICTS = ['운전', '분배', '매집', '방치', '멈춤'] as const;
+export function filterRows(rows: Row[], o: { q?: string; pick?: Pick; verdict?: string | null }): Row[] {
+  const q = (o.q || '').trim().toUpperCase();
+  return rows.filter((r) => {
+    if (q && !r.sym.includes(q) && !(r.ca || '').toUpperCase().includes(q)) return false;
+    switch (o.pick || 'all') {
+      case 'watch': if (!r.in.watch) return false; break;
+      case 'held': if (!r.held) return false; break;
+      case 'basket': if (!r.in.basket) return false; break;
+      case 'dwf': if (!r.dwfTier) return false; break;
+      case 'team': if (!r.in.team) return false; break;
+    }
+    if (o.verdict === '미측정') return !r.verdict;
+    if (o.verdict && r.verdict !== o.verdict) return false;
+    return true;
+  });
+}
+export type SortKey = 'sym' | 'verdict' | 'px' | 'chg' | 'vol' | 'score' | 'teamPct' | 'cexPct' | 'team30' | 'spine' | 'alert' | 'ts';
+export const SORT_KO: Record<SortKey, string> = { sym: '종목', verdict: '판정', px: '현재가', chg: '24H', vol: '거래대금', score: '점수', teamPct: '팀%', cexPct: '거래소%', team30: '30일 팀→거래소·DEX', spine: '척추', alert: '알림', ts: '자료' };
+const VORD: Record<string, number> = { 운전: 0, 분배: 1, 매집: 2, 방치: 3, 멈춤: 4 };
+export function sortRows(rows: Row[], key: SortKey, dir: 1 | -1 = -1): Row[] {
+  const val = (r: Row): number | string | null => {
+    switch (key) {
+      case 'sym': return r.sym;
+      case 'verdict': return r.verdict ? (VORD[r.verdict] ?? 9) : null;
+      case 'px': return r.px; case 'chg': return r.chg; case 'vol': return r.vol; case 'score': return r.score;
+      case 'teamPct': return r.teamPct; case 'cexPct': return r.cexPct; case 'team30': return r.team30;
+      case 'spine': return r.spine?.ts ?? null; case 'alert': return r.lastAlert?.ts ?? null; case 'ts': return r.ts;
+    }
+  };
+  return [...rows].sort((a, b) => {
+    const x = val(a), y = val(b);
+    if (x === null && y === null) return a.sym.localeCompare(b.sym);
+    if (x === null) return 1; if (y === null) return -1; // 미측정은 항상 뒤
+    if (typeof x === 'string' || typeof y === 'string') return String(x).localeCompare(String(y)) * (key === 'sym' ? -dir : dir);
+    if (key === 'verdict') return (x - y) * -dir;
+    return (y - x) * -dir * -1;
+  });
+}
+/** 기본 정렬: 운전 → 분배 → … 그 안에서 30일 팀 이동 큰 순, 판정 없는 종목은 뒤 */
+export function defaultOrder(rows: Row[]): Row[] {
+  return [...rows].sort((a, b) => {
+    const va = a.verdict ? (VORD[a.verdict] ?? 9) : 99, vb = b.verdict ? (VORD[b.verdict] ?? 9) : 99;
+    if (va !== vb) return va - vb;
+    if (a.in.watch !== b.in.watch) return a.in.watch ? -1 : 1;
+    return (b.team30 ?? -1) - (a.team30 ?? -1) || a.sym.localeCompare(b.sym);
+  });
+}
+
+export const AGE_WARN_S = 16 * 3600;
+export function ageTone(ts: number | null, nowSec: number): 'ok' | 'warn' | 'bad' | 'na' {
+  if (!isNum(ts)) return 'na';
+  const a = nowSec - ts;
+  return a >= AGE_WARN_S * 2 ? 'bad' : a >= AGE_WARN_S ? 'warn' : 'ok';
+}
+export function ageTxt(ts: number | null, nowSec: number): string {
+  if (!isNum(ts)) return '미관측';
+  const s = Math.max(0, nowSec - ts);
+  if (s < 90) return '방금';
+  if (s < 3600) return `${Math.round(s / 60)}분 전`;
+  if (s < 86400 * 2) return `${Math.round(s / 3600)}시간 전`;
+  return `${Math.round(s / 86400)}일 전`;
+}
+export const fmtPx = (x: number | null): string => {
+  if (!isNum(x)) return '미측정';
+  if (x >= 100) return x.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  if (x >= 1) return x.toFixed(3);
+  if (x >= 0.001) return x.toFixed(4);
+  return x.toPrecision(3);
+};
+export const fmtUsd = (x: number | null): string => {
+  if (!isNum(x)) return '미측정';
+  if (x >= 1e9) return '$' + (x / 1e9).toFixed(2) + 'B';
+  if (x >= 1e6) return '$' + (x / 1e6).toFixed(1) + 'M';
+  if (x >= 1e3) return '$' + (x / 1e3).toFixed(0) + 'K';
+  return '$' + x.toFixed(0);
+};
+/** 0 은 안 그린다(미측정) · 반올림해 0 이 될 만큼 작은 값은 "<0.1%" (잰 값과 안 잰 값을 섞지 않는다) */
+export const fmtPct = (x: number | null, d = 1): string => { if (!isNum(x)) return '미측정'; const unit = Math.pow(10, -d); if (x !== 0 && Math.abs(x) < unit / 2) return `${x < 0 ? '>-' : '<'}${unit}%`; return (Math.abs(x) >= 10 ? x.toFixed(1) : x.toFixed(d)) + '%'; };
+export const VTONE: Record<string, string> = { 분배: 'bad', 운전: 'drive', 매집: 'ok', 멈춤: 'mut', 방치: 'mut' };
+export const CHAIN_KO: Record<string, string> = { ethereum: '이더리움', bsc: 'BSC', base: 'Base', arbitrum: '아비트럼', solana: '솔라나', polygon: '폴리곤' };
+export const chainKo = (c: string | null) => (c ? CHAIN_KO[c] || c : '미관측');

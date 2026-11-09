@@ -70,7 +70,11 @@ const OVERRIDES: Record<string, string> = {
   // 크라임 레이더 화면은 허브가 시각 근거판으로 대신 그린다(원본 radar.tsx 의 ChartPane/LiqPane/DetailPane 은 아래 EXPOSE 로 꺼내 재사용).
   'app/crime/radar.tsx': path.join(HERE, 'src/ui/nexus/crime/CrimeRadar.tsx'),
   // 팀 물량 화면은 허브가 라벨 근거·관찰·매도 확인을 갈라 그린다(원본 page.tsx 의 자료·링크는 그대로).
-  'app/coins/team/page.tsx': path.join(HERE, 'src/ui/nexus/team/TeamCards.tsx'),
+  'app/coins/team/page.tsx': path.join(HERE, 'src/ui/nexus/workspace/TeamLegacy.tsx'),
+  // 코인 작업대(t296/t297): 운전 종목·팀 물량·감시·보유자 지도를 /coins 한 화면으로 합친다. 옛 화면은 ?legacy=1 과 옛 라우트(띠 한 줄 얹음)로 그대로 연다.
+  'app/coins/page.tsx': path.join(HERE, 'src/ui/nexus/workspace/Workspace.tsx'),
+  'app/coins/bubble/page.tsx': path.join(HERE, 'src/ui/nexus/workspace/BubbleLegacy.tsx'),
+  'app/watch/page.tsx': path.join(HERE, 'src/ui/nexus/workspace/WatchLegacy.tsx'),
   // 시스템 화면: 원본 SysPage 그대로 + 감시기 요약 줄 + AWS 수집기·노드 구획(#aws-health). 감시기 화면: 원본 + 교차 링크 띠.
   'app/sys/page.tsx': path.join(HERE, 'src/ui/nexus/sys/SysNative.tsx'),
   'app/watchers/page.tsx': path.join(HERE, 'src/ui/nexus/sys/WatchersNative.tsx'),
@@ -78,6 +82,8 @@ const OVERRIDES: Record<string, string> = {
 /** 대체 화면이 원본에서 빌려 쓰는, 원본이 export 하지 않은 부품 — 변환 단계에서 named export 를 덧붙인다. */
 const EXPOSE: Record<string, string[]> = {
   'app/crime/radar.tsx': ['ChartPane', 'LiqPane', 'DetailPane'],
+  'app/coins/bubble/page.tsx': ['useGraph', 'Graph', 'Sheet', 'Legend', 'LiveCard'],
+  'app/watch/page.tsx': ['SourceHealth'],
 };
 const ENV: Record<string, string | undefined> = {
   NEXT_PUBLIC_NEXUS_PROFILE: 'internal',
