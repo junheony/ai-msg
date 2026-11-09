@@ -5,7 +5,7 @@
  *  - 더보기 안 화면(/watchers)을 보면 줄 안에 선택 알약이 따로 생기고 버튼은 그대로
  *  - /watchers 딥링크는 시그널(정본), 시스템 줄에서 열면(history.state.nxSec) 시스템에 머문다
  *  - Esc 는 팝업을 닫고 초점을 버튼으로 · 바깥 클릭도 닫는다 · 팝업 항목 클릭은 구역을 history.state 에 남긴다
- *  - 시스템 줄 허브 알약 AWS·노드 → /sys#aws-health
+ *  - 시스템 줄(2026-11-10 합치기): 3뷰 알약(한눈에·수집·노드·실행·감시·화면) · 옛 /health·/watchers 는 더보기 「옛 하위탭(합쳐짐)」
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -33,16 +33,46 @@ describe('NexusNav 더보기', () => {
     const it = within(pop).getByText('감시기 현황');
     expect(it.classList.contains('on')).toBe(true); expect(it.closest('details')!.hasAttribute('open')).toBe(true);
   });
-  it('시스템 줄에서 연 /watchers(history.state.nxSec=sys): 시스템 구역에 머물고 선택 알약 · AWS·노드 알약도 보인다', () => {
+  it('시스템 줄에서 연 /watchers(history.state.nxSec=sys): 시스템 구역에 머물고 3뷰 알약 + 「옛 하위탭(합쳐짐)」 선택 알약', async () => {
     go('/?hub=nexus&nx=%2Fwatchers', { nxSec: 'sys' });
     mount();
     expect(screen.getByTestId('nexus-nav').getAttribute('data-section')).toBe('sys');
-    // 시스템 줄에선 감시기 현황이 접히지 않은 알약(5개 ≤ SUB_VISIBLE)이라 선택 알약은 따로 없다
-    expect(screen.queryByTestId('nexus-more-selected')).toBeNull();
-    const on = screen.getByText('감시기 현황', { selector: 'a.nxn-sub' });
-    expect(on.classList.contains('on')).toBe(true); expect(on.getAttribute('aria-current')).toBe('page');
-    expect(screen.getByTestId('nexus-aws-pill').getAttribute('href')).toBe('/?nx=/sys#aws-health'); // 모드 안에선 hub= 를 안 붙인다(router.tsx toNative)
+    // 3뷰 알약(옛 6 하위탭 + AWS·노드 알약은 없다)
+    const pills = screen.getAllByRole('link').filter((a) => a.classList.contains('nxn-sub') && !a.classList.contains('nxn-more-sel')).map((a) => a.textContent);
+    expect(pills).toEqual(['한눈에', '수집·노드', '실행·감시·화면']);
+    expect(screen.queryByTestId('nexus-aws-pill')).toBeNull();
+    expect(screen.getByTestId('nexus-sys-view-scanners').getAttribute('href')).toBe('/?nx=/scanners');
+    // 옛 주소 /watchers 는 더보기 묶음 항목 → 줄 안 선택 알약(점선)로 켜진다 · 세 뷰 알약은 꺼져 있다
+    const sel = screen.getByTestId('nexus-more-selected');
+    expect(sel.textContent).toMatch(/^감시기 현황\(옛 주소/); expect(sel.classList.contains('on')).toBe(true);
+    for (const t of ['한눈에', '수집·노드', '실행·감시·화면']) expect(screen.getByText(t, { selector: 'a.nxn-sub' }).classList.contains('on')).toBe(false);
+    const { SECTIONS } = await import('@nexus-dash/lib/v2/ia');
+    const sys = (SECTIONS as { key: string; more: unknown[] }[]).find((s) => s.key === 'sys')!;
+    expect(screen.getByTestId('nexus-more').textContent).toBe(`⋯ 더보기 ${2 + sys.more.length}`); // 옛 하위탭 2 + 운영·도움말 more
     expect(screen.getByTestId('nexus-more').getAttribute('aria-label')).toMatch(/^시스템 더보기 \d+개$/);
+    const pop = screen.getByTestId('nexus-more-pop');
+    const grp = within(pop).getByText('옛 하위탭(합쳐짐)').closest('details')!;
+    expect(grp.hasAttribute('open')).toBe(true);
+    expect(within(grp).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/?nx=/health', '/?nx=/watchers']);
+  });
+  it('시스템 3뷰 켜짐: /sys → 한눈에 · /scanners·/system?tab=scanners → 수집·노드 · /exec → 실행·감시·화면 · /health·/system?tab=health → 옛 하위탭 선택 알약', () => {
+    const on = () => screen.getAllByRole('link').filter((a) => a.classList.contains('nxn-sub') && a.classList.contains('on')).map((a) => a.textContent);
+    for (const [url, want] of [['/sys', '한눈에'], ['/scanners', '수집·노드'], ['/system?tab=scanners', '수집·노드'], ['/exec', '실행·감시·화면']] as const) {
+      const u = new URL(url, 'http://x'); const q = u.searchParams.get('tab');
+      go(`/?hub=nexus&nx=${encodeURIComponent(u.pathname)}${q ? `&tab=${q}` : ''}`, { nxSec: 'sys' });
+      const r = mount();
+      expect(r.getByTestId('nexus-nav').getAttribute('data-section')).toBe('sys');
+      expect(on()).toEqual([want]);
+      r.unmount();
+    }
+    for (const url of ['/health', '/system?tab=health']) {
+      const u = new URL(url, 'http://x'); const q = u.searchParams.get('tab');
+      go(`/?hub=nexus&nx=${encodeURIComponent(u.pathname)}${q ? `&tab=${q}` : ''}`, { nxSec: 'sys' });
+      const r = mount();
+      expect(r.getByTestId('nexus-more-selected').textContent).toMatch(/^화면 건강\(옛 주소/);
+      expect(on().filter((t) => !/옛 주소/.test(t || ''))).toEqual([]);
+      r.unmount();
+    }
   });
   it('엉뚱한 nxSec(그 구역에 없는 화면)은 무시한다', () => {
     go('/?hub=nexus&nx=%2Fwatchers', { nxSec: 'crime' });
@@ -85,16 +115,15 @@ describe('NexusNav 더보기', () => {
     expect(screen.getByTestId('nexus-more-selected').textContent).toBe('감시기 현황');
     expect(screen.getByTestId('nexus-more').textContent).toMatch(/^⋯ 더보기 \d+$/);
   });
-  it('AWS·노드 알약: /sys#aws-health 로 가고 켜지며, 시스템 알약은 꺼진다 · 뒤로 가면 돌아온다', async () => {
+  it('시스템 알약 클릭: 수집·노드 → /scanners 로 가고 켜지며 한눈에는 꺼진다 · history.state 에 sys 를 남긴다', async () => {
     go('/?hub=nexus&nx=%2Fsys');
     mount();
-    const sysPill = screen.getByText('시스템', { selector: 'a.nxn-sub' });
-    expect(sysPill.classList.contains('on')).toBe(true);
-    fireEvent.click(screen.getByTestId('nexus-aws-pill'));
-    await screen.findByTestId('nexus-aws-pill');
-    expect(window.location.hash).toBe('#aws-health');
-    expect(screen.getByTestId('nexus-aws-pill').classList.contains('on')).toBe(true);
-    expect(screen.getByText('시스템', { selector: 'a.nxn-sub' }).classList.contains('on')).toBe(false);
+    expect(screen.getByText('한눈에', { selector: 'a.nxn-sub' }).classList.contains('on')).toBe(true);
+    fireEvent.click(screen.getByTestId('nexus-sys-view-scanners'));
+    await screen.findByTestId('nexus-sys-view-scanners');
+    expect(new URL(window.location.href).searchParams.get('nx')).toBe('/scanners');
+    expect(screen.getByTestId('nexus-sys-view-scanners').classList.contains('on')).toBe(true);
+    expect(screen.getByText('한눈에', { selector: 'a.nxn-sub' }).classList.contains('on')).toBe(false);
     expect(history.state).toEqual({ nxSec: 'sys' });
   });
   it("찾기: '/' 는 코인·화면 찾기를 열고 ⌘K/Ctrl+K 는 허브 명령판 몫이라 건드리지 않는다(두 겹 방지)", () => {
@@ -113,7 +142,8 @@ describe('NexusNav 더보기', () => {
     for (const s of SECTIONS as { key: string; href: string; subs: unknown[]; more: unknown[] }[]) {
       go('/?hub=nexus&nx=' + encodeURIComponent(s.href));
       const r = mount();
-      const n = Math.max(0, s.subs.length - SUB_VISIBLE) + s.more.length;
+      // 시스템 구역은 허브가 3뷰로 덮어 그린다 — 접힌 것은 옛 하위탭 2(/health·/watchers) + more
+      const n = s.key === 'sys' ? 2 + s.more.length : Math.max(0, s.subs.length - SUB_VISIBLE) + s.more.length;
       const btn = r.queryByTestId('nexus-more');
       if (n === 0 && s.key !== 'home') expect(btn).toBeNull();
       else expect(btn!.textContent).toBe(`⋯ 더보기 ${n}`);

@@ -1,0 +1,33 @@
+/* 시스템 탭 합치기(2026-11-10 t300c) — 뷰 구획 띠 · 한눈에 카드 · 옛 주소 안내 · 끼워 넣은 원본 화면 이음새 */
+.nxr .nx-vstrip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 24px; font-size: 15px; color: var(--muted); border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 70%, transparent); }
+.nxr .nx-vstrip > b { color: var(--tx); font-size: 15px; margin-right: 4px; }
+.nxr .nx-vs-it { display: inline-flex; align-items: baseline; gap: 5px; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); text-decoration: none; font-size: 15px; white-space: nowrap; }
+.nxr .nx-vs-it small { font-size: 14px; color: var(--dim); }
+.nxr .nx-vs-it:hover { color: var(--tx); border-color: var(--line2); }
+.nxr .nx-vs-it.on { color: var(--tx); border-color: var(--accent); }
+.nxr .nx-vs-note { font-size: 14px; color: var(--dim); }
+.nxr .nx-merged { border-style: dashed; border-color: var(--line2); border-bottom: 1px dashed var(--line2); }
+@media (max-width: 899px) { .nxr .nx-vstrip { padding-left: 12px; padding-right: 12px; } }
+
+/* 한눈에 카드 띠(/sys 머리 바로 아래) — 한 화면에 같은 수를 두 번 두지 않는다: 원본 SysPage 가 가진 실행·실패 유닛·디스크는 카드로 다시 그리지 않는다 */
+.nxr .nx-glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; padding: 10px 24px 4px; }
+.nxr .nx-gl { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--tx); text-decoration: none; border-left-width: 4px; min-width: 0; }
+.nxr .nx-gl:hover { border-color: var(--line2); background: var(--panel2); }
+.nxr .nx-gl .k { font-size: 14px; color: var(--muted); display: flex; justify-content: space-between; gap: 6px; }
+.nxr .nx-gl .k i { font-style: normal; color: var(--dim); }
+.nxr .nx-gl .v { font-size: 17px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.nxr .nx-gl .s { font-size: 14px; color: var(--dim); overflow-wrap: anywhere; }
+.nxr .nx-gl.ok { border-left-color: var(--up, #3fb950); } .nxr .nx-gl.warn { border-left-color: var(--warn); } .nxr .nx-gl.bad { border-left-color: var(--down); } .nxr .nx-gl.dim { border-left-color: var(--line2); }
+.nxr .nx-glance-foot { padding: 0 24px 6px; font-size: 14px; color: var(--dim); }
+@media (max-width: 899px) { .nxr .nx-glance, .nxr .nx-glance-foot { padding-left: 12px; padding-right: 12px; } .nxr .nx-glance { grid-template-columns: 1fr 1fr; } }
+
+/* 끼워 넣은 원본 화면(감시기 현황 · 화면 건강 · AWS) — 제 껍데기의 100vh 최소 높이·바닥 여백을 걷고 구획 머리를 단다 */
+.nxr .nx-embed { scroll-margin-top: 104px; border-top: 1px solid var(--line); }
+.nxr .nx-embed > .nx-embed-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 14px 24px 0; font-size: 14px; color: var(--dim); }
+.nxr .nx-embed > .nx-embed-h b { font-size: 15px; color: var(--muted); }
+.nxr .nx-embed .v2 { min-height: 0; padding-bottom: 0; }
+.nxr .nx-embed .obs { min-height: 0; }
+.nxr .nx-embed .obs-head { padding-top: 10px; padding-bottom: 10px; border-bottom: 0; }
+.nxr .nx-embed .obs-head .obs-brand { font-size: 20px; }
+.nxr #aws-health, .nxr #aws-collector, .nxr #aws-nodes, .nxr #aws-nexus { scroll-margin-top: 104px; }
+@media (max-width: 899px) { .nxr .nx-embed > .nx-embed-h { padding-left: 12px; padding-right: 12px; } }

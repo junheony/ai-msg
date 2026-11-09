@@ -8,7 +8,9 @@
  *  - 버튼 글자는 "⋯ 더보기 N" 으로 고정(aria-label·aria-expanded·aria-haspopup·aria-controls). 더보기 안 화면을 보고 있어도 버튼을 그 이름으로 바꾸지 않고,
  *    줄 안에 선택 알약(`nexus-more-selected`)을 따로 둔다 — 지금 화면 맥락과 "나머지 화면 열기" 가 섞이지 않게.
  *  - 두 구역에 보이는 화면(/watchers: 시그널 정본 · 시스템 mirror)은 연 줄(history.state.nxSec)에 머문다. 딥링크는 ia.ts 기본(정본 구역).
- *  - 시스템 줄엔 허브 전용 알약 "AWS·노드"(/sys#aws-health) — 대시보드 menu.ts 는 그대로.
+ *  - 시스템 줄(2026-11-10 t300c 합치기): 대시보드 menu.ts 의 하위탭 6개(시스템·실행·무장·수집기·화면 건강·감시기 현황 + 허브 AWS·노드)를
+ *    허브가 3뷰 알약으로 덮어 그린다 — 한눈에(/sys) · 수집·노드(/scanners = 수집기 + AWS·노드) · 실행·감시·화면(/exec = 실행·무장 + 감시기 현황 + 화면 건강).
+ *    옛 주소 /health·/watchers 는 더보기 「옛 하위탭(합쳐짐)」 묶음에 남는다(삭제 아님). menu.ts 자체는 그대로.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ARCHIVE, SECTIONS, SUB_VISIBLE, locate } from '@nexus-dash/lib/v2/ia';
@@ -20,9 +22,27 @@ import CoinSearch from '@nexus-dash/components/v2/CoinSearch';
 import Link from './shims/link';
 import { useNexusRouter } from './router';
 
-/** 허브가 시스템 줄에 덧붙이는 화면(대시보드 메뉴 표 밖) — 시스템 본문 안 구획으로 간다. */
-export const AWS_HEALTH_HREF = '/sys#aws-health';
+/** 옛 허브 알약 "AWS·노드" 의 자리 — 이제 수집·노드 뷰 안 구획(/sys#aws-health 는 여기로 넘어간다). */
+export const AWS_HEALTH_HREF = '/scanners#aws-health';
 export const AWS_HEALTH_LABEL = 'AWS·노드';
+
+/** 시스템 구역 3뷰(허브 override). `also` 는 그 뷰로 켜지는 다른 주소. */
+export const SYS_VIEWS: Sub[] = [
+  { href: '/sys', label: '한눈에' }, // /system(탭 없음)은 대시보드 IA 상 성적›돈 판정 also 이고 화면 자체가 /sys 로 넘어간다
+  { href: '/scanners', label: '수집·노드', also: ['/system?tab=scanners'] },
+  { href: '/exec', label: '실행·감시·화면' },
+];
+export const SYS_VIEW_TITLE: Record<string, string> = {
+  '/sys': '옛 「시스템」 + 수집기·AWS 노드·감시기·화면 건강 요약 카드',
+  '/scanners': '옛 「수집기」 + 「AWS·노드」 를 한 뷰로',
+  '/exec': '옛 「실행·무장」 + 「감시기 현황」 + 「화면 건강」 을 한 뷰로',
+};
+/** 합쳐진 옛 하위탭 — 주소는 그대로 열리고 더보기 묶음에 남는다. */
+export const SYS_OLD_G = '옛 하위탭(합쳐짐)';
+export const SYS_OLD: Sub[] = [
+  { href: '/health', label: '화면 건강(옛 주소 → 실행·감시·화면)', also: ['/system?tab=health'], g: SYS_OLD_G },
+  { href: '/watchers', label: '감시기 현황(옛 주소 → 실행·감시·화면)', g: SYS_OLD_G },
+];
 
 const hit = (u: Sub, p: string) => u.href === p || (u.also || []).includes(p);
 
@@ -73,11 +93,14 @@ export function NexusNav() {
   const closeMore = () => { if (moreRef.current) moreRef.current.open = false; };
   const at = useMemo(() => locateWithHint(path, tab, loc.sec), [path, tab, loc.sec]);
   const sec = at.sec;
-  const subOn = at.sub;
-  const awsOn = sec.key === 'sys' && path === '/sys' && loc.hash === '#aws-health';
-  const isOn = (h: string) => subOn?.href === h && !(awsOn && h === '/sys');
-  const shown: Sub[] = sec.subs.slice(0, SUB_VISIBLE);
-  const folded: Sub[] = [...sec.subs.slice(SUB_VISIBLE), ...sec.more];
+  const sysRow = sec.key === 'sys';
+  // 시스템 구역: 하위탭 6 → 3뷰. 지금 주소(+?tab=)로 켜질 알약을 다시 고른다(옛 주소는 더보기 묶음 항목으로 켜진다).
+  const cur = tab ? `${path}?tab=${tab}` : path;
+  const sysAll = [...SYS_VIEWS, ...SYS_OLD];
+  const subOn: Sub | null = sysRow ? (sysAll.find((u) => u.href === path || (u.also || []).includes(cur) || (u.also || []).includes(path)) ?? null) : at.sub;
+  const isOn = (h: string) => subOn?.href === h;
+  const shown: Sub[] = sysRow ? SYS_VIEWS : sec.subs.slice(0, SUB_VISIBLE);
+  const folded: Sub[] = sysRow ? [...SYS_OLD, ...sec.more] : [...sec.subs.slice(SUB_VISIBLE), ...sec.more];
   const groups: { g: string; items: Sub[] }[] = [];
   for (const u of folded) {
     const g = u.g || '주요';
@@ -87,7 +110,7 @@ export function NexusNav() {
   const arch: Sub[] = sec.key === 'home' ? (ARCHIVE as Sub[]) : [];
   const foldOn = folded.find((u) => isOn(u.href));
   const link = (u: Sub, cls: string, extra?: { testid?: string; title?: string }) => (
-    <Link carry={false} sec={sec.key} key={u.href} href={u.href} className={cls + (isOn(u.href) ? ' on' : '')} aria-current={isOn(u.href) ? 'page' : undefined} data-testid={extra?.testid} title={extra?.title}>{u.label}</Link>
+    <Link carry={false} sec={sec.key} key={u.href} href={u.href} className={cls + (isOn(u.href) ? ' on' : '')} aria-current={isOn(u.href) ? 'page' : undefined} data-testid={extra?.testid ?? (sysRow && SYS_VIEW_TITLE[u.href] ? `nexus-sys-view-${u.href.slice(1)}` : undefined)} title={extra?.title ?? (sysRow ? SYS_VIEW_TITLE[u.href] : undefined)}>{u.label}</Link>
   );
   const popId = `nxn-pop-${sec.key}`;
   const moreCount = folded.length;
@@ -102,7 +125,7 @@ export function NexusNav() {
     const right = left + on.offsetWidth;
     if (left < row.scrollLeft) row.scrollLeft = Math.max(0, left - 8);
     else if (right > row.scrollLeft + row.clientWidth) row.scrollLeft = right - row.clientWidth + 8;
-  }, [path, tab, sec.key, awsOn]);
+  }, [path, tab, sec.key]);
 
   return (
     <div className="nxn" data-testid="nexus-nav" data-section={sec.key}>
@@ -118,9 +141,6 @@ export function NexusNav() {
         <nav className="nxn-subs" aria-label={`${sec.label} 하위 메뉴`}>
           <div className="nxn-scroll" ref={scrollRef}>
             {shown.map((u) => link(u, 'nxn-sub'))}
-            {sec.key === 'sys' ? (
-              <Link carry={false} sec="sys" href={AWS_HEALTH_HREF} className={'nxn-sub nxn-hub' + (awsOn ? ' on' : '')} aria-current={awsOn ? 'page' : undefined} data-testid="nexus-aws-pill" title="AWS 오더북 수집기·ETH/Base/BSC 노드 상태 — 시스템 화면 안 구획(허브 추가)">{AWS_HEALTH_LABEL}</Link>
-            ) : null}
             {foldOn ? link(foldOn, 'nxn-sub nxn-more-sel', { testid: 'nexus-more-selected', title: `더보기 안 화면 · ${foldOn.g || '주요'}` }) : null}
             {!subOn && path !== sec.href ? <span className="nxn-sub nxn-here" title={path}>이 화면: {path}</span> : null}
           </div>

@@ -78,6 +78,10 @@ const OVERRIDES: Record<string, string> = {
   // 시스템 화면: 원본 SysPage 그대로 + 감시기 요약 줄 + AWS 수집기·노드 구획(#aws-health). 감시기 화면: 원본 + 교차 링크 띠.
   'app/sys/page.tsx': path.join(HERE, 'src/ui/nexus/sys/SysNative.tsx'),
   'app/watchers/page.tsx': path.join(HERE, 'src/ui/nexus/sys/WatchersNative.tsx'),
+  // 시스템 탭 합치기(2026-11-10 t300c): 수집·노드(/scanners = 수집기 + AWS·노드) · 실행·감시·화면(/exec = 실행·무장 + 감시기 현황 + 화면 건강) · /health 옛 주소 안내
+  'app/scanners/page.tsx': path.join(HERE, 'src/ui/nexus/sys/ScannersNative.tsx'),
+  'app/exec/page.tsx': path.join(HERE, 'src/ui/nexus/sys/ExecNative.tsx'),
+  'app/health/page.tsx': path.join(HERE, 'src/ui/nexus/sys/HealthNative.tsx'),
 };
 /** 대체 화면이 원본에서 빌려 쓰는, 원본이 export 하지 않은 부품 — 변환 단계에서 named export 를 덧붙인다. */
 const EXPOSE: Record<string, string[]> = {

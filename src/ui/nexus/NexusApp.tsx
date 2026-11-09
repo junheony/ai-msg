@@ -198,6 +198,9 @@ function onBodyClick(e: MouseEvent<HTMLDivElement>, loc: NexusLoc, navigate: (h:
   navigate(raw);
 }
 
+/** 윗줄 제목 자리를 두지 않는 화면(합친 뷰) */
+const SLOTLESS: ReadonlySet<string> = new Set(['/exec']);
+
 function Body({ mode, now }: NexusAppProps) {
   const { loc, navigate } = useNexusRouter();
   const theme = useDashTheme();
@@ -207,8 +210,9 @@ function Body({ mode, now }: NexusAppProps) {
       <NexusNav />
       <ReadOnlyBanner />
       {/* 옛 화면(ObsNav)의 제목 자리 — 화면이 Head/HubStrip 을 portal 로 꽂는다(components/obs/NavSlot.tsx) */}
+      {/* 합친 뷰(/exec = 실행 + 감시기 현황 + 화면 건강)에서는 자리를 비워 둔다 — 끼워 넣은 화면 건강의 Head 가 윗줄로 튀어 올라 뷰 제목처럼 보이지 않게, 제 구획 안에 제자리 그림(NavSlot 의 fallback) */}
       <nav className="obs-nav h7-nav h7-one nx-legacy nx-slotbar" aria-label="화면 제목">
-        <div className="h7-bar"><div className="h7-row2"><div className="h7-sub" id="obs-navsub" /><div className="h7-head" id="obs-navhead" /></div></div>
+        <div className="h7-bar"><div className="h7-row2"><div className="h7-sub" id={SLOTLESS.has(loc.path) ? undefined : 'obs-navsub'} /><div className="h7-head" id={SLOTLESS.has(loc.path) ? undefined : 'obs-navhead'} /></div></div>
       </nav>
       <main className="nx-page" data-testid="nexus-page">
         <RouteView mode={mode} now={now} />
