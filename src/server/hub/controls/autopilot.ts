@@ -305,7 +305,8 @@ export function createAutopilot(d: AutopilotDeps) {
           const info = await proc(x.pid);
           if (!info?.alive) continue;
           let why: string | null = forbiddenProcess({ pid: x.pid, cmdline: info.cmdline, cgroup: info.cgroup, selfPid, parentPid });
-          if (!why && /\.service\b/.test(info.cgroup)) why = '서비스 유닛 소속';
+          // a job the autopilot or the loop started lives in their oneshot unit's cgroup; any other unit is a service
+          if (!why && /\.service\b/.test(info.cgroup.replace(/msg-(?:autopilot|loop)\.service/g, ''))) why = '서비스 유닛 소속';
           if (!why && (ports.get(x.pid) ?? []).some((port) => PROTECTED_PORTS.includes(port))) why = '보호 포트';
           if (!why && x.source === 'pidfile') {
             const fm = (await fs.stat(path.join(dir, x.file)).catch(() => null))?.mtimeMs ?? null;
