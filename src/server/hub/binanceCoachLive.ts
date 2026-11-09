@@ -9,7 +9,7 @@ import { DEFAULT_COIN_ALLOWLIST, parseCoinAllowlist, type CoinAllowlist } from '
 import { createMarketService } from '../replay/market';
 import type { BinanceAccountService } from './binanceAccount';
 import { createBinanceCoach, type BinanceCoachService } from './binanceCoach';
-import { coinMetaFetch, createCoinMetaService } from './coinMeta';
+import { coinMetaFetch, coinMetaFileStore, createCoinMetaService } from './coinMeta';
 import type { SrService } from './sr';
 
 export const COACH_COINS_FILE = 'binance-coach-coins.json';
@@ -28,5 +28,5 @@ export async function loadCoinAllowlist(configDir: string, log: (line: string) =
 
 export async function createBinanceCoachLive(o: { account: BinanceAccountService; sr: SrService | null; configDir: string }): Promise<BinanceCoachService> {
   const allowlist = await loadCoinAllowlist(o.configDir);
-  return createBinanceCoach({ account: o.account, sr: o.sr, coins: createCoinMetaService({ http: coinMetaFetch, allowlist }), candles: createMarketService() });
+  return createBinanceCoach({ account: o.account, sr: o.sr, coins: createCoinMetaService({ http: coinMetaFetch, allowlist, store: coinMetaFileStore() }), candles: createMarketService() });
 }

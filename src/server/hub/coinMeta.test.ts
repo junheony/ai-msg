@@ -1,5 +1,8 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { COIN_LIST_MAX_BYTES, COIN_LIST_RETRY_MS, COIN_LIST_TTL_MS, COIN_META_BACKOFF_MS, COIN_META_FRESH_MS, COIN_META_KEEP_MS, COIN_META_MIN_GAP_MS, COIN_META_STALE_MS, createCoinMetaService, fdvFromRow, mapMarketsRow, marketsUrl } from './coinMeta';
+import { COIN_LIST_MAX_BYTES, COIN_LIST_RETRY_MS, COIN_LIST_TTL_MS, COIN_META_BACKOFF_MS, COIN_META_CACHE_FILE, COIN_META_FRESH_MS, COIN_META_KEEP_MS, COIN_META_KEEP_VERIFIED_MS, COIN_META_LIST_FILE, COIN_META_MIN_GAP_MS, COIN_META_STALE_MS, DEX_MIN_GAP_MS, DEX_MIN_LIQUIDITY_MARKED_USD, DEX_MIN_LIQUIDITY_USD, coinMetaFileStore, createCoinMetaService, pickDexRow, type CoinMetaHttp, fdvFromRow, mapMarketsRow, marketsUrl } from './coinMeta';
 import { DEFAULT_COIN_ALLOWLIST } from '../../shared/binance-coin-ids';
 import { GECKO_ROWS, fakeGecko } from '../../test/coachFixture';
 import { BN_NOW } from '../../test/binanceFixture';
@@ -190,7 +193,7 @@ describe('coinMeta (CoinGecko adapter)', () => {
     const v = (await s3.get(['BTCUSDT'])).get('BTCUSDT')!;
     expect(v.status).toBe('ok');
     expect(v.stale).toBe(true);
-    c3.t += COIN_META_KEEP_MS;
+    c3.t += COIN_META_KEEP_VERIFIED_MS;
     const gone = (await s3.get(['BTCUSDT'])).get('BTCUSDT')!;
     expect(gone.status).toBe('unavailable');
     expect(gone.reason).toContain('503');
@@ -223,5 +226,120 @@ describe('coinMeta (CoinGecko adapter)', () => {
     await Promise.all([s3.get(['BTCUSDT']), s3.get(['SOLUSDT']), s3.get(['BTCUSDT', 'SOLUSDT'])]);
     expect(calls).toHaveLength(1);
     expect(GECKO_ROWS.bitcoin).toBeTruthy();
+  });
+
+  const SWARMS_MINT = DEFAULT_COIN_ALLOWLIST.SWARMS!.provenance!.contract;
+  const dexPair = (o: Record<string, unknown> = {}) => ({ chainId: 'solana', baseToken: { address: SWARMS_MINT, symbol: 'swarms' }, quoteToken: { address: 'So11', symbol: 'SOL' }, priceUsd: '0.0066', fdv: 6_600_000, marketCap: 6_500_000, liquidity: { usd: 1_200_000 }, ...o });
+  /** CoinGecko always 429; DexScreener answers `dex`. */
+  const limited = (dex: unknown[] | number) => {
+    const calls: URL[] = [];
+    const http: CoinMetaHttp = async (url) => {
+      const u = new URL(url);
+      calls.push(u);
+      if (u.host !== 'api.dexscreener.com') return { status: 429, body: null };
+      return typeof dex === 'number' ? { status: dex, body: null } : { status: 200, body: dex };
+    };
+    return { http, calls };
+  };
+  const withDisk = async (run: (dir: string) => Promise<void>) => {
+    const dir = await mkdtemp(join(tmpdir(), 'coin-meta-'));
+    try { await run(dir); } finally { await rm(dir, { recursive: true, force: true }); }
+  };
+
+  it('disk cache: a new process during a 429 serves the last-good FDV (stale, not 조회 제한) up to the verified keep, and makes no CoinGecko call inside the saved backoff', async () => {
+    await withDisk(async (dir) => {
+      const first = createCoinMetaService({ http: fakeGecko().http, now: () => BN_NOW, store: coinMetaFileStore(dir) });
+      await first.get(['BTCUSDT']);
+      const g = limited([]);
+      const c = { t: BN_NOW + COIN_META_STALE_MS + 60_000 };
+      const second = createCoinMetaService({ http: g.http, now: () => c.t, store: coinMetaFileStore(dir) });
+      expect((await second.get(['BTCUSDT'])).get('BTCUSDT')).toMatchObject({ status: 'ok', state: 'ok', stale: true, fdvUsd: 1_617_000_000_000, sourceName: 'CoinGecko' });
+      expect(g.calls.filter((u) => u.host === 'api.coingecko.com')).toHaveLength(1);
+      const third = createCoinMetaService({ http: g.http, now: () => c.t + COIN_META_MIN_GAP_MS, store: coinMetaFileStore(dir) });
+      await third.get(['BTCUSDT']);
+      expect(g.calls.filter((u) => u.host === 'api.coingecko.com')).toHaveLength(1);
+      c.t = BN_NOW + COIN_META_KEEP_VERIFIED_MS + 1;
+      const late = createCoinMetaService({ http: g.http, now: () => c.t, store: coinMetaFileStore(dir) });
+      expect((await late.get(['BTCUSDT'])).get('BTCUSDT')).toMatchObject({ status: 'unavailable', state: 'rate_limited' });
+    });
+  });
+  it('disk cache: the coin list is reused after a restart instead of being read again; a corrupt file is ignored', async () => {
+    await withDisk(async (dir) => {
+      const g = fakeGecko();
+      await createCoinMetaService({ http: g.http, now: () => BN_NOW, store: coinMetaFileStore(dir) }).get(['SWARMSUSDT']);
+      const g2 = fakeGecko();
+      await createCoinMetaService({ http: g2.http, now: () => BN_NOW + COIN_META_FRESH_MS + 1, store: coinMetaFileStore(dir) }).get(['SWARMSUSDT']);
+      expect(g.calls.map((x) => x.url.pathname)).toContain('/api/v3/coins/list');
+      expect(g2.calls.map((x) => x.url.pathname)).toEqual(['/api/v3/coins/markets']);
+    });
+    const bad = createCoinMetaService({ http: fakeGecko().http, now: () => BN_NOW, store: { load: async () => ({ snapshot: { rows: [{ at: 'x' }, 7], backoffUntil: 'soon' }, list: { at: 1, entries: 'no' } }), saveSnapshot: async () => { throw new Error('disk full'); }, saveList: async () => {} } });
+    expect((await bad.get(['BTCUSDT'])).get('BTCUSDT')).toMatchObject({ status: 'ok' });
+  });
+  it('no secrets on disk: only public market fields, no mark, owner-only file', async () => {
+    await withDisk(async (dir) => {
+      await createCoinMetaService({ http: fakeGecko().http, now: () => BN_NOW, store: coinMetaFileStore(dir) }).get([{ symbol: 'SWARMSUSDT', mark: 0.00123456 }]);
+      const text = await readFile(join(dir, COIN_META_CACHE_FILE), 'utf8');
+      expect(text).not.toMatch(/key|token|cookie|session|auth|secret|jwt|bearer/i);
+      expect(text).not.toContain('0.00123456');
+      const list = await readFile(join(dir, COIN_META_LIST_FILE), 'utf8');
+      expect(Object.keys(JSON.parse(list))).toEqual(['at', 'entries']);
+      expect(Object.keys(JSON.parse(list).entries[0]).sort()).toEqual(['id', 'name', 'platforms', 'symbol']);
+      const { stat } = await import('node:fs/promises');
+      expect((await stat(join(dir, COIN_META_CACHE_FILE))).mode & 0o777).toBe(0o600);
+    });
+  });
+  it('DexScreener fallback: SWARMS during a 429 is asked by chain + mint, reads FDV with its own source and no ratio; once per gap', async () => {
+    const g = limited([dexPair({ liquidity: { usd: 50_000 }, fdv: 1 }), dexPair()]);
+    const c = { t: BN_NOW };
+    const s = createCoinMetaService({ http: g.http, now: () => c.t });
+    const v = (await s.get([{ symbol: 'SWARMSUSDT', mark: 0.0067 }])).get('SWARMSUSDT')!;
+    expect(v).toMatchObject({ status: 'ok', state: 'ok', coinId: 'swarms', fdvUsd: 6_600_000, mcapUsd: 6_500_000, ratio: null, fdvBasis: 'source', sourceName: 'DexScreener' });
+    expect(v.sourceUrl).toBe(`https://dexscreener.com/solana/${SWARMS_MINT}`);
+    expect(v.identity).toContain('DexScreener');
+    const dex = g.calls.filter((u) => u.host === 'api.dexscreener.com');
+    expect(dex.map((u) => u.pathname)).toEqual([`/tokens/v1/solana/${SWARMS_MINT}`]);
+    expect([...dex[0]!.searchParams.keys()]).toEqual([]);
+    c.t += DEX_MIN_GAP_MS - 1;
+    await s.get(['SWARMSUSDT']);
+    expect(g.calls.filter((u) => u.host === 'api.dexscreener.com')).toHaveLength(1);
+  });
+  it('DexScreener fallback refuses: a pool where the mint is the quote token, a thin pool, a price far from the mark, a coin with no contract; a DexScreener error leaves 조회 제한', async () => {
+    expect(pickDexRow([dexPair({ baseToken: { address: 'other' }, quoteToken: { address: SWARMS_MINT } })], 'swarms', null, 'solana', SWARMS_MINT)).toBeNull();
+    expect(pickDexRow([dexPair({ liquidity: { usd: DEX_MIN_LIQUIDITY_USD - 1 } })], 'swarms', null, 'solana', SWARMS_MINT)).toBeNull();
+    expect(pickDexRow([dexPair({ chainId: 'bsc' })], 'swarms', null, 'solana', SWARMS_MINT)).toBeNull();
+    const far = createCoinMetaService({ http: limited([dexPair()]).http, now: () => BN_NOW });
+    expect((await far.get([{ symbol: 'SWARMSUSDT', mark: 1 }])).get('SWARMSUSDT')).toMatchObject({ status: 'unavailable', state: 'rate_limited', fdvUsd: null });
+    const down = createCoinMetaService({ http: limited(500).http, now: () => BN_NOW });
+    expect((await down.get(['SWARMSUSDT'])).get('SWARMSUSDT')).toMatchObject({ status: 'unavailable', state: 'rate_limited' });
+    const noContract = limited([]);
+    const s = createCoinMetaService({ http: noContract.http, now: () => BN_NOW, allowlist: { BTC: { id: 'bitcoin', name: 'Bitcoin' } } });
+    await s.get(['BTCUSDT']);
+    expect(noContract.calls.filter((u) => u.host === 'api.dexscreener.com')).toHaveLength(0);
+  });
+  it('DexScreener fallback: a pool under the plain floor counts only when the Binance mark agrees with its price', async () => {
+    const thin = [dexPair({ liquidity: { usd: DEX_MIN_LIQUIDITY_MARKED_USD + 100 } })];
+    expect(DEX_MIN_LIQUIDITY_MARKED_USD).toBeLessThan(DEX_MIN_LIQUIDITY_USD);
+    const noMark = createCoinMetaService({ http: limited(thin).http, now: () => BN_NOW });
+    expect((await noMark.get(['SWARMSUSDT'])).get('SWARMSUSDT')).toMatchObject({ status: 'unavailable', state: 'rate_limited' });
+    const marked = createCoinMetaService({ http: limited(thin).http, now: () => BN_NOW });
+    expect((await marked.get([{ symbol: 'SWARMSUSDT', mark: 0.0067 }])).get('SWARMSUSDT')).toMatchObject({ status: 'ok', fdvUsd: 6_600_000, sourceName: 'DexScreener' });
+    const tooThin = createCoinMetaService({ http: limited([dexPair({ liquidity: { usd: DEX_MIN_LIQUIDITY_MARKED_USD - 1 } })]).http, now: () => BN_NOW });
+    expect((await tooThin.get([{ symbol: 'SWARMSUSDT', mark: 0.0067 }])).get('SWARMSUSDT')).toMatchObject({ status: 'unavailable' });
+  });
+  it('a CoinGecko recovery replaces the DexScreener value, and a good CoinGecko row is never replaced by the fallback', async () => {
+    let down = true;
+    const up = fakeGecko();
+    const lim = limited([dexPair()]);
+    const c = { t: BN_NOW };
+    const s = createCoinMetaService({ http: (u, ms, max) => (down ? lim.http(u, ms, max) : up.http(u, ms, max)), now: () => c.t });
+    expect((await s.get(['SWARMSUSDT'])).get('SWARMSUSDT')!.sourceName).toBe('DexScreener');
+    down = false;
+    c.t += COIN_META_BACKOFF_MS + 1;
+    const v = (await s.get(['SWARMSUSDT'])).get('SWARMSUSDT')!;
+    expect(v).toMatchObject({ sourceName: 'CoinGecko', fdvUsd: 6_695_673 });
+    down = true;
+    c.t += COIN_META_FRESH_MS + 1;
+    expect((await s.get(['SWARMSUSDT'])).get('SWARMSUSDT')!.sourceName).toBe('CoinGecko');
+    expect(COIN_META_KEEP_MS).toBeLessThan(COIN_META_KEEP_VERIFIED_MS);
   });
 });
