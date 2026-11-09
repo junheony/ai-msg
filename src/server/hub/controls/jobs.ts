@@ -16,7 +16,7 @@ import { engineArgv, isClaudeAccount, LIMIT_RE, type ClaudeModel, type EngineId,
 import type { RouteInput, RouteVerdict } from './router';
 import { mergeActivity, readActivity } from './activity';
 import { draftNext, type NextDraft } from './next';
-import { forbiddenDir, forbiddenProcess, forbiddenReason, hasSecret, isLockedMode, LOCKED_LABEL, redact } from './guard';
+import { forbiddenAsk, forbiddenDir, forbiddenProcess, forbiddenReason, hasSecret, isLockedMode, LOCKED_LABEL, redact } from './guard';
 
 export class JobError extends Error { constructor(readonly status: number, message: string) { super(message); } }
 
@@ -74,7 +74,8 @@ export interface MsgJobMeta {
   loop?: RunLoop;
 }
 
-export interface RunLoop { root: string; depth: number; from: string }
+/** `fix`: this run is the n-th fix run the grader sent back (verify.ts); same depth as the run it fixes. */
+export interface RunLoop { root: string; depth: number; from: string; fix?: number }
 
 /** Who put the job on this server: MSG's 다음 작업, a Grok bot (a ~/jobs folder MSG did not launch), a worktree, a bot's activity line. */
 export type RunSource = 'msg' | 'grok' | 'worktree' | 'design' | 'activity';
@@ -344,7 +345,8 @@ export function createJobs(deps: JobsDeps) {
     if (brief === null && report === null && logM === null && !meta) return null;
     const title = (meta?.title ?? (brief ? /^#\s+(.+)$/m.exec(brief)?.[1] : null) ?? name).trim().slice(0, 160);
     const { engine, account } = meta ? { engine: meta.engine, account: meta.account } : engineOfAccount(acct);
-    const locked = (isLockedMode(meta?.mode) ? `mode ${meta!.mode}` : null) ?? forbiddenReason(name, title, meta ? meta.brief : brief ? briefOnly(brief).slice(0, 4000) : null);
+    // the folder name by the broad words; the title and brief by what they ask for ("트레이딩 금지" is a constraint, not a lock)
+    const locked = (isLockedMode(meta?.mode) ? `mode ${meta!.mode}` : null) ?? forbiddenReason(name) ?? forbiddenAsk(title, meta ? meta.brief : brief ? briefOnly(brief).slice(0, 4000) : null);
     const pids = await runPids(dir, meta, locked);
     const alive = pids.some((p) => p.alive);
     const st = report ? reportStatus(report) : { status: null, kind: 'none' as const };
@@ -444,7 +446,8 @@ export function createJobs(deps: JobsDeps) {
 
   function checkBrief(mode: string, title: string, brief: string): void {
     if (isLockedMode(mode)) throw new JobError(403, `${LOCKED_LABEL} · mode ${mode}`);
-    const why = forbiddenReason(title, brief);
+    // only a clause that asks for a trading control refuses the brief; one that forbids it is kept as a constraint
+    const why = forbiddenAsk(title, brief);
     if (why) throw new JobError(403, `${LOCKED_LABEL} · 트레이딩 제어로 보이는 내용 (${why})`);
     if (hasSecret(title) || hasSecret(brief)) throw new JobError(422, '비밀값처럼 보이는 문자열이 있습니다 — 빼고 다시 보내세요');
   }

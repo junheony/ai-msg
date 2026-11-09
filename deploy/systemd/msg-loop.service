@@ -7,9 +7,10 @@ After=network-online.target
 [Service]
 Type=oneshot
 WorkingDirectory=%h/ai-msg
-ExecStart=%h/ai-msg/node_modules/.bin/tsx scripts/msg-loop.ts tick
+# one tick at a time (a hand-run `msg-loop tick` waits its turn); a tick grades up to 2 runs on another seat (≤3 min each)
+ExecStart=/usr/bin/flock -w 60 %h/.msg/loop/tick.lock %h/ai-msg/node_modules/.bin/tsx scripts/msg-loop.ts tick
 # The agents a tick starts outlive it: only the tick process itself is stopped when it exits.
 KillMode=process
-TimeoutStartSec=120
+TimeoutStartSec=900
 Nice=10
 NoNewPrivileges=yes

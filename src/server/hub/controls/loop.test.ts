@@ -222,7 +222,9 @@ describe('self-improvement loop', () => {
     expect(ds.at(-1)).toMatchObject({ act: 'launched', engine: 'claude', depth: 1 });
     expect(spawned).toHaveLength(1);
     expect(spawned[0]!.cwd).toBe(path.join(home, 'ai-msg-wt'));
-    // the launched one is still running → wait
+    // another chain goes on beside it (up to maxClaude); then both are running → wait
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched' });
+    expect(spawned).toHaveLength(2);
     expect((await loop.tick()).map((d) => d.act)).toEqual(['busy']);
     const lines = (await fs.readFile(path.join(root, 'loop', 'decisions.jsonl'), 'utf8')).trim().split('\n');
     expect(lines.length).toBeGreaterThanOrEqual(3);
@@ -283,7 +285,7 @@ describe('self-improvement loop', () => {
     const { loop } = mk();
     await loop.setEnabled(true);
     t += 60_000;
-    await job('a', '## 다음 단계\n- main 에 merge 하고 배포\nSTATUS: DONE');
+    await job('a', '## 다음 단계\n- 원격에 git push 하기\nSTATUS: DONE');
     t += 60_000;
     expect((await loop.tick()).at(-1)).toMatchObject({ act: 'to-approval' });
     expect(spawned).toHaveLength(0);
@@ -292,15 +294,18 @@ describe('self-improvement loop', () => {
     expect(JSON.parse(await fs.readFile(path.join(root, 'approvals', 'pending', pend[0]!), 'utf8'))).toMatchObject({ from: 'msg-loop' });
   });
 
-  it('skips work outside a linked worktree (the main checkout, a job folder)', async () => {
+  it('skips the main checkout (no worktree maker); a run with no folder goes on in its job folder on Sonnet', async () => {
     const { loop } = mk();
     await loop.setEnabled(true);
     t += 60_000;
     await job('a', '## 다음 단계\n- 테스트 보강\nSTATUS: DONE', '# a\n작업 폴더: `~/ai-msg`\n');
     await job('b', '## 다음 단계\n- 문서 보강\nSTATUS: DONE', '# b\n');
     t += 60_000;
-    expect((await loop.tick()).map((d) => d.act)).toEqual(['not-worktree', 'not-worktree']);
-    expect(spawned).toHaveLength(0);
+    const ds = [...(await loop.tick()), ...(await loop.tick())];
+    expect(ds.map((d) => d.act).filter((a) => a !== 'busy').sort()).toEqual(['launched', 'not-worktree']);
+    expect(ds.find((d) => d.act === 'launched')).toMatchObject({ run: 'jobs:b', engine: 'claude', model: 'sonnet' });
+    expect(ds.find((d) => d.act === 'not-worktree')).toMatchObject({ run: 'jobs:a' });
+    expect(spawned).toHaveLength(1);
   });
 
   it('uses Codex when Claude weekly use is high, waits when neither can run', async () => {
@@ -356,7 +361,7 @@ describe('loop helpers', () => {
     expect(parsePick('', '', 4)).toEqual({ account: null, weeklyPct: null, ok: false });
   });
   it('clamps the config and counts days in KST', () => {
-    expect(parseConfig({ enabled: 'yes', dailyCap: 999, chainCap: 0 })).toMatchObject({ enabled: false, dailyCap: 6, chainCap: 3 });
+    expect(parseConfig({ enabled: 'yes', dailyCap: 999, chainCap: 0 })).toMatchObject({ enabled: false, dailyCap: 12, chainCap: 3 });
     expect(kstDay(Date.parse('2026-11-08T15:30:00Z'))).toBe('2026-11-09');
   });
 });

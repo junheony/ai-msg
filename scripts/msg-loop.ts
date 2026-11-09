@@ -6,6 +6,10 @@
 //   tsx scripts/msg-loop.ts kill      → writes ~/.msg/loop/KILL and SIGTERMs running loop jobs. Undo: rm ~/.msg/loop/KILL by hand.
 //   tsx scripts/msg-loop.ts lesson "x" ["why"] → appends a lesson; the newest lessons go into every next brief
 //   tsx scripts/msg-loop.ts metrics   → where the per-job metrics are (~/.msg/loop/metrics.jsonl)
+//   tsx scripts/msg-loop.ts summary [YYYY-MM-DD] → writes the day's 하루 요약 into ~/wiki/log/rsi/<day>.md now
+//
+// Each tick: grade what ended (another seat) → send back below 70 (≤2) or continue → log the cycle in ~/wiki/log/rsi.
+// ~/.msg/loop/KILL or ~/.msg-autopilot.stop stops it.
 //
 // Off by default: a tick with the switch off does nothing and writes nothing.
 import os from 'node:os';
@@ -25,7 +29,7 @@ let boss: ReturnType<typeof createBossLive> | null = null;
 const lessons = async () => [await learn.lessonLines(), boss ? await boss.checksSection().catch(() => '') : ''].filter(Boolean).join('\n\n');
 const jobs = createJobs({ home, lessons, route: (i) => router.quick(i) });
 boss = createBossLive({ home, root, jobs, approvals });
-const loop = createLoopLive({ home, root, jobs, approvals, router });
+const loop = createLoopLive({ home, root, jobs, approvals, router, boss });
 
 const cmd = process.argv[2] ?? 'status';
 if (cmd === 'tick') {
@@ -44,9 +48,11 @@ if (cmd === 'tick') {
   // a lesson by hand: it goes into every next brief, like an owner rejection
   const l = await learn.addLesson(process.argv[3] ?? '', process.argv[4] ?? '');
   console.log(`lesson added: ${l.title}`);
+} else if (cmd === 'summary') {
+  console.log(await loop.writeSummary(process.argv[3]) ?? 'no log');
 } else if (cmd === 'metrics') {
   console.log(learn.paths.metrics);
 } else {
-  console.error('usage: msg-loop tick|status|on|off|kill|lesson "<what not to do>" ["<why>"]|metrics');
+  console.error('usage: msg-loop tick|status|on|off|kill|lesson "<what not to do>" ["<why>"]|metrics|summary [day]');
   process.exit(2);
 }

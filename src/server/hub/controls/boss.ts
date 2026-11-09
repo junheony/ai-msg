@@ -50,12 +50,21 @@ export const PATTERNS: BossPattern[] = [
     fix: '상태명·라벨·버튼은 한국어로 쓴다.' },
   { id: 'decision-far', rule: 'd', label: '결정 항목이 헤드라인에서 멂', re: /결정[^\n]{0,30}(?:거리|멀|맨\s*위|아래)|정하실\s*일[^\n]{0,20}(?:위로|맨\s*위)/,
     fix: '정하실 일(결정)이 있는 화면은 그 항목을 헤드라인 바로 아래에 둔다. 레이아웃 변경이 필요하면 승인함에 먼저 올린다.' },
+  // what the loop's grader (verify.ts) keeps saying, in its own words
+  { id: 'no-test-evidence', rule: 'd', label: '테스트·빌드 숫자 없이 완료라고 함', re: /테스트[^\n]{0,20}(?:숫자|결과|증거)[^\n]{0,10}(?:없|누락|빠)|(?:빌드|build)[^\n]{0,15}(?:증거|결과)[^\n]{0,10}(?:없|누락)|증거\s*(?:없|부족)/,
+    fix: 'REPORT 에 실제로 돌린 테스트·빌드 명령과 그 끝줄 숫자(예: `Tests 161 passed (161)`)를 그대로 적는다. 돌리지 않았으면 "안 돌림"과 이유를 적는다.' },
+  { id: 'no-shot', rule: 'd', label: 'UI 변경인데 스크린샷 없음', re: /스크린샷[^\n]{0,15}(?:없|누락|빠)|샷[^\n]{0,10}(?:없|누락)/,
+    fix: 'UI 를 바꾼 작업은 마지막 커밋을 빌드한 뒤 1440(필요하면 390) 스크린샷을 찍고 REPORT 에 경로를 적는다.' },
+  { id: 'no-next', rule: 'd', label: '다음 개선 제안 없음', re: /다음\s*(?:개선|단계|작업)[^\n]{0,15}(?:제안)?[^\n]{0,10}(?:없|누락|빠|모호)/,
+    fix: 'REPORT 에 "## 다음 단계" 를 두고 바로 실행할 수 있는 다음 개선 1~3개를 구체적으로(파일·화면·기준 숫자) 적는다.' },
+  { id: 'scope-creep', rule: 'd', label: '브리프 밖 변경', re: /브리프\s*(?:밖|범위\s*밖|외)|범위\s*(?:이탈|밖|초과)|요청하지\s*않은\s*변경/,
+    fix: '브리프가 요구한 파일·화면만 바꾼다. 꼭 필요한 곁가지 변경은 REPORT 에 왜 필요했는지 한 줄로 적는다.' },
   { id: 'slop-generic', rule: 'd', label: 'SaaS 템플릿처럼 보임(슬롭)', re: /슬롭\s*테스트\s*(?:탈락|실패)|템플릿처럼|카드\s*(?:반복|그리드)|글래스모피즘|그라데이션/,
     fix: 'after 샷마다 ANTI-SLOP.md 금지 목록을 하나씩 확인하고 REPORT 의 Anti-slop review 에 통과·수정 내역을 적는다.' },
 ];
 const PATTERN_BY_ID = new Map(PATTERNS.map((p) => [p.id, p]));
 
-export interface Evidence { pattern: string; rule: BossRule; source: string; at: string; text: string }
+export interface Evidence { pattern: string; rule: BossRule; source: string; at: string; text: string; /** A grading's own cause rule, used when no known pattern matched. */ fix?: string }
 
 /** Headings whose lines are review remarks (where a mistake is named), not feature descriptions. */
 const REVIEW_HEAD = /anti-?slop|리뷰|review|지적|슬롭|피드백|오너|codex/i;
@@ -85,8 +94,9 @@ export function reportEvidence(source: string, at: string, md: string): Evidence
 /** Owner lessons and rejected drafts: a known pattern when one matches, else grouped by their normalised text. */
 export function lessonEvidence(lessons: Lesson[], rejected: ApprovalItem[]): Evidence[] {
   const items = [
-    ...lessons.map((l) => ({ source: `lesson:${l.kind}:${l.ref}`, at: l.ts, text: `${l.title}${l.note ? ` — ${l.note}` : ''}` })),
-    ...rejected.filter((a) => a.decision?.status === 'rejected').map((a) => ({ source: `approval:${a.id}`, at: a.decision!.at, text: `${a.title}${a.decision!.note ? ` — ${a.decision!.note}` : ''}` })),
+    // a grading's lesson is matched by its title alone (its note is the score line, the same for every grading)
+    ...lessons.map((l) => ({ source: `lesson:${l.kind}:${l.ref}`, at: l.ts, text: l.kind === 'graded' ? l.title : `${l.title}${l.note ? ` — ${l.note}` : ''}`, fix: l.rule })),
+    ...rejected.filter((a) => a.decision?.status === 'rejected').map((a) => ({ source: `approval:${a.id}`, at: a.decision!.at, text: `${a.title}${a.decision!.note ? ` — ${a.decision!.note}` : ''}`, fix: undefined as string | undefined })),
   ];
   const seen = new Set<string>();
   return items.flatMap((it) => {
@@ -95,7 +105,7 @@ export function lessonEvidence(lessons: Lesson[], rejected: ApprovalItem[]): Evi
     const known = PATTERNS.find((p) => p.re?.test(it.text));
     const key = known ? known.id : `said:${failureKey(it.text).slice(0, 60)}`;
     if (!known && key === 'said:') return [];
-    return [{ pattern: key, rule: known && known.rule !== 'd' ? known.rule : 'b', source: it.source, at: it.at, text: it.text.slice(0, 200) }];
+    return [{ pattern: key, rule: known && known.rule !== 'd' ? known.rule : 'b', source: it.source, at: it.at, text: it.text.slice(0, 200), ...(it.fix ? { fix: it.fix } : {}) }];
   });
 }
 
@@ -156,7 +166,7 @@ export function repeats(ev: Evidence[], min = 2): Repeat[] {
     }
     if (uniq.length < min) continue;
     const p = PATTERN_BY_ID.get(id);
-    out.push({ pattern: id, rule: p?.rule ?? 'b', label: p?.label ?? `같은 지적: ${uniq[0]!.text.slice(0, 80)}`, fix: p?.fix ?? null, count: uniq.length, first: uniq[0]!.at, last: uniq[uniq.length - 1]!.at, evidence: uniq });
+    out.push({ pattern: id, rule: p?.rule ?? 'b', label: p?.label ?? `같은 지적: ${uniq[0]!.text.slice(0, 80)}`, fix: p?.fix ?? uniq.find((e) => e.fix)?.fix ?? null, count: uniq.length, first: uniq[0]!.at, last: uniq[uniq.length - 1]!.at, evidence: uniq });
   }
   return out.sort((a, b) => b.count - a.count || a.pattern.localeCompare(b.pattern));
 }

@@ -9,7 +9,9 @@ import { createLoop, loopPaths, type Pick } from './loop';
 import { createLearn } from './loop-learn';
 import { createBoss, type WeeklyHeadlines } from './boss';
 import { createRouter, quotaFromDeck, sonnetJudge } from './router';
+import { createRsiLog } from './rsi-log';
 import { createUsageAudit } from './usageAudit';
+import { createVerify } from './verify';
 
 /** `claude-pick --allow-protected-last --verbose` → the chosen account and its weekly use (from the stderr verdicts). */
 export function parsePick(stdout: string, stderr: string, code: number): Pick {
@@ -58,11 +60,37 @@ export const weeklyLive = (o: { home: string; root: string; jobs: JobsService; a
   return { boss, audit };
 };
 
-export function createLoopLive(o: { home: string; root: string; jobs: JobsService; approvals: ApprovalsService; router?: ReturnType<typeof createRouterLive> }) {
+const git = (args: string[], timeoutMs = 60_000): Promise<string> => new Promise((resolve, reject) => {
+  execFile('git', args, { timeout: timeoutMs }, (err, stdout, stderr) => (err ? reject(new Error(String(stderr || err.message).trim().slice(0, 200))) : resolve(String(stdout))));
+});
+
+/**
+ * A fresh linked worktree of ~/ai-msg on a new `loop/<stamp>` branch from main, for a draft that names the main
+ * checkout (the loop never works in it). node_modules is a link to the main checkout's, as the hand-made worktrees do.
+ */
+export const loopWorktree = (home: string, now: () => number = Date.now) => async (_title: string): Promise<string> => {
+  const stamp = new Date(now() + 9 * 3600_000).toISOString().slice(0, 16).replace(/[-:T]/g, '');
+  const repo = path.join(home, 'ai-msg');
+  let dir = path.join(home, `ai-msg-loop-${stamp}`);
+  for (let i = 2; await fs.access(dir).then(() => true, () => false); i++) dir = path.join(home, `ai-msg-loop-${stamp}-${i}`);
+  await git(['-C', repo, 'worktree', 'add', '-b', `loop/${path.basename(dir).slice('ai-msg-loop-'.length)}`, dir, 'main']);
+  await fs.symlink(path.join(repo, 'node_modules'), path.join(dir, 'node_modules')).catch(() => {});
+  return dir;
+};
+
+export function createLoopLive(o: { home: string; root: string; jobs: JobsService; approvals: ApprovalsService; router?: ReturnType<typeof createRouterLive>; boss?: { scan(): Promise<unknown> }; secrets?: string[] }) {
+  const dir = loopPaths(o.root).dir;
   return createLoop({
-    root: o.root, home: o.home, jobs: o.jobs, approvals: o.approvals,
+    root: o.root, home: o.home, jobs: { ...o.jobs, brief: async (id: string) => (await o.jobs.read(id, 'brief')).text || null }, approvals: o.approvals,
     learn: createLearnLive(o),
     router: o.router ?? createRouterLive(o),
+    // 검증 on another seat (Sonnet, then hermes); every verdict also lands in the org grades log the 개요 counts
+    verify: createVerify({ home: o.home, dir, secrets: o.secrets ?? [] }),
+    log: createRsiLog({ home: o.home, root: o.root, secrets: o.secrets ?? [] }),
+    worktree: loopWorktree(o.home),
+    // msg-autopilot's switch stops this loop too (one kill switch for both)
+    stopFiles: [path.join(o.home, '.msg-autopilot.stop')],
+    ...(o.boss ? { boss: o.boss } : {}),
     pick: livePickVerbose(o.home),
     openAiLimited: async () => (await scanOpenAiLimit({ home: o.home, now: Date.now })) !== null,
   });

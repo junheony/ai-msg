@@ -1,0 +1,242 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createApprovals } from './approvals';
+import { constraintsOf, forbiddenAsk, forbiddenReason } from './guard';
+import { createJobs, type ProcInfo } from './jobs';
+import { createLoop, isAiMsg, type Pick } from './loop';
+import { createLearn } from './loop-learn';
+import { draftNext, ownerRisks, risksOf } from './next';
+import { createRsiLog, summaryMarkdown, withSummary } from './rsi-log';
+import { createVerify, decide, floorOf, orgRow, otherAccount, parseGrade, shipHold, type VerifyFacts } from './verify';
+
+const NOW = Date.parse('2026-11-09T03:00:00Z');
+
+describe('constraints are not asks (the 403 on a next draft)', () => {
+  const brief = '# 작업\n금지: 라이브 트레이딩, 키 출력, ledger 수정, rm 삭제, ARMED/FSD, nexus-engine 리로드, push.\n현재 실거래 대상 없음(조회만) — 그래도 라이브 트레이딩 동작은 계속 금지.\n## 할 일\n- 루프 고치기';
+  it('passes a brief that only forbids trading controls; still refuses one that asks for them', () => {
+    expect(forbiddenReason(brief)).not.toBeNull(); // the broad guard still sees the words
+    expect(forbiddenAsk('작업', brief)).toBeNull();
+    expect(forbiddenAsk('nexus-engine 리로드 해줘')).not.toBeNull();
+    expect(forbiddenAsk('ARMED 로 켜고 FSD 시작')).not.toBeNull();
+    expect(forbiddenAsk('trading 대시보드 문구 다듬기')).toBeNull(); // a topic, not an act
+  });
+  it('carries the forbidding clauses into the next brief, without making it risky', () => {
+    expect(constraintsOf(brief)).toEqual(expect.arrayContaining([expect.stringContaining('금지: 라이브 트레이딩')]));
+    const run = { id: 'jobs:a', name: 'a', path: '~/jobs/a', title: 'A', statusKind: 'done' as const, status: 'DONE', reason: null, cwd: '~/ai-msg-wt' };
+    const d = draftNext({ run, report: '## 다음 단계\n- 테스트 추가\n', brief });
+    expect(d.brief).toContain('## 제약 (이전 브리프에서 그대로)');
+    expect(d.brief).toContain('ARMED/FSD');
+    expect(d.risks).toEqual([]);
+    expect(forbiddenAsk(d.title, d.brief)).toBeNull();
+  });
+  it('merge and restart of ai-msg are the ship step, not the owner\'s; push and keys stay the owner\'s', () => {
+    const rs = risksOf('- main 에 머지하고 재시작\n- 원격에 git push');
+    expect(ownerRisks(rs, true)).toEqual(['push']);
+    expect(ownerRisks(rs, false)).toEqual(rs);
+    expect(isAiMsg('~/ai-msg')).toBe(true);
+    expect(isAiMsg('~/ai-msg-rsi')).toBe(true);
+    expect(isAiMsg('/home/max/ai-msg-loop-x')).toBe(true);
+    expect(isAiMsg('~/cblab')).toBe(false);
+    expect(isAiMsg(null)).toBe(false);
+  });
+});
+
+describe('verify helpers', () => {
+  const facts = (o: Partial<VerifyFacts> = {}): VerifyFacts => ({ status: 'done', statusLine: 'DONE', tests: { passed: 10, failed: 0, total: 10, passRate: 1 }, commits: ['abc x'], diffStat: null, diff: null, shots: [], secret: false, ...o });
+  const run = { id: 'jobs:a', name: 'a', path: '~/jobs/a', account: 'c' };
+  it('caps by the facts whatever the model says', () => {
+    expect(floorOf(facts({ secret: true }))!.cap).toBe(0);
+    expect(floorOf(facts({ statusLine: null }))!.cap).toBe(30);
+    expect(floorOf(facts({ tests: { passed: 9, failed: 1, total: 10, passRate: 0.9 } }))!.cap).toBe(60);
+    expect(floorOf(facts())).toBeNull();
+    const v = decide({ run, facts: facts({ tests: { passed: 9, failed: 1, total: 10, passRate: 0.9 } }), graded: { score: 95, issues: [], fixes: [], rules: [], next: [] }, grader: 'sonnet@a', attempt: 0, now: 'x' });
+    expect(v).toMatchObject({ score: 60, pass: false, floor: '테스트 1건 실패' });
+    expect(v.fixes[0]).toContain('테스트 1건 실패');
+  });
+  it('reads the grader JSON out of chatter; without an answer the rules decide', () => {
+    expect(parseGrade('네.\n{"score": 82.4, "issues": ["샷 없음"], "rules": ["UI 바꾸면 1440 샷", "b", "c"], "next": ["x"]}\n끝')).toMatchObject({ score: 82, issues: ['샷 없음'], rules: ['UI 바꾸면 1440 샷', 'b'], next: ['x'] });
+    expect(parseGrade('점수 80')).toBeNull();
+    expect(decide({ run, facts: facts(), graded: null, grader: 'x', attempt: 0, now: 'x' })).toMatchObject({ score: 70, pass: true, grader: 'rules' });
+    expect(decide({ run, facts: facts({ tests: null, commits: [] }), graded: null, grader: 'x', attempt: 0, now: 'x' })).toMatchObject({ score: 40, pass: false });
+  });
+  it('grades on another seat, and writes the org row the overview counts', () => {
+    expect(otherAccount('c')).toBe('a');
+    expect(otherAccount('a')).toBe('b');
+    expect(otherAccount(null)).toBe('b');
+    const v = decide({ run, facts: facts(), graded: { score: 50, issues: ['증거 부족'], fixes: [], rules: ['규칙'], next: [] }, grader: 'sonnet@a', attempt: 1, now: '2026-11-09T15:30:00.000Z' });
+    expect(orgRow(v)).toMatchObject({ ts: '2026-11-10T00:30:00+09:00', job: 'a', verdict: 'fail', score: 50, lessons: ['규칙', '증거 부족'], next: 'rework', by: 'msg-loop' });
+  });
+  it('holds a failed or a not-yet-graded loop run from shipping, never a run the loop does not grade', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hold-'));
+    const ended = new Date(NOW).toISOString();
+    expect(await shipHold({ dir, run: { id: 'jobs:x', loop: null, endedAt: ended }, now: NOW })).toBeNull();
+    expect(await shipHold({ dir, run: { id: 'jobs:x', loop: { root: 'r', depth: 1, from: 'f' }, endedAt: ended }, now: NOW + 60_000 })).toBe('검증 대기 중');
+    expect(await shipHold({ dir, run: { id: 'jobs:x', loop: { root: 'r', depth: 1, from: 'f' }, endedAt: ended }, now: NOW + 3600_000 })).toBeNull();
+    await fs.writeFile(path.join(dir, 'verdicts.jsonl'), JSON.stringify({ run: 'jobs:x', pass: false, score: 40, grader: 'sonnet@a' }) + '\n');
+    expect(await shipHold({ dir, run: { id: 'jobs:x', loop: null, endedAt: ended }, now: NOW })).toContain('40점');
+  });
+});
+
+describe('rsi-log', () => {
+  it('puts the day summary under the title and replaces it in place', () => {
+    const s = { day: '2026-11-09', graded: 2, passed: 1, sentBack: 1, launched: 2, stopped: 0, toOwner: 0, lessons: ['샷을 찍는다'], rules: ['no-shot'], started: ['~/jobs/x'] };
+    const md = withSummary('# 일지\n\n## 사이클\n- a\n', summaryMarkdown(s));
+    expect(md.indexOf('## 하루 요약')).toBeLessThan(md.indexOf('## 사이클'));
+    const again = withSummary(md, summaryMarkdown({ ...s, graded: 3 }));
+    expect(again.match(/## 하루 요약/g)).toHaveLength(1);
+    expect(again).toContain('3건 채점');
+    expect(again).toContain('- a');
+  });
+  it('writes the wiki line and the activity line, redacted', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'rsi-'));
+    const log = createRsiLog({ home, root: path.join(home, '.msg'), secrets: ['sk-SECRETVALUE123'] });
+    await log.line({ ts: '2026-11-09T15:30:00Z', step: '검증', run: 'jobs:a', jobDir: '~/jobs/a', text: 'sonnet 82점 sk-SECRETVALUE123', status: 'info' });
+    const md = await fs.readFile(path.join(home, 'wiki', 'log', 'rsi', '2026-11-10.md'), 'utf8');
+    expect(md).toContain('00:30 **검증** `jobs:a`');
+    expect(md).not.toContain('SECRETVALUE');
+    const act = JSON.parse(await fs.readFile(path.join(home, '.msg', 'activity', 'msg-loop.jsonl'), 'utf8'));
+    expect(act).toMatchObject({ bot: 'msg-loop', title: '재귀 개선 · 검증', job_dir: '~/jobs/a' });
+  });
+});
+
+/* ───────── one full cycle: execute → verify → (send back → fix) → learn → next ───────── */
+
+describe('the closed loop', () => {
+  let home: string, root: string, t: number;
+  let procs: Map<number, ProcInfo>;
+  let spawned: { argv: string[]; cwd: string }[];
+  let nextPid: number;
+  let answers: string[];
+  let prompts: string[];
+  let scans: number;
+  const pick: Pick = { account: 'c', weeklyPct: 40, ok: true };
+
+  const mk = () => {
+    const approvals = createApprovals({ root, now: () => new Date(t) });
+    const dir = path.join(root, 'loop');
+    const learn = createLearn({ dir, home, now: () => t, approvals, reverts: async () => [], report: (r) => fs.readFile(path.join(home, r.path.slice(2), 'REPORT.md'), 'utf8').catch(() => null) });
+    const jobs = createJobs({
+      home, now: () => t, selfPid: 10, parentPid: 9, pickClaude: async () => 'c', lessons: () => learn.lessonLines(),
+      spawnDetached: async (argv, o) => { const pid = nextPid++; spawned.push({ argv, cwd: o.cwd }); procs.set(pid, { pid, alive: true, startTime: 's', cwd: o.cwd, cmdline: argv.join('\0'), cgroup: '' }); await fs.writeFile(o.logFile, 'started\n'); return pid; },
+      proc: async (pid) => procs.get(pid) ?? null,
+      kill: (pid) => { const p = procs.get(pid); if (p) p.alive = false; },
+    });
+    const verify = createVerify({
+      home, dir, orgGrades: path.join(home, 'msg-org', 'memory', 'grades.jsonl'), now: () => t, git: async () => null,
+      judges: (worker) => [{ by: `sonnet@${otherAccount(worker)}`, run: async (p) => { prompts.push(p); return answers.shift() ?? 'no'; } }],
+    });
+    const log = createRsiLog({ home, root });
+    const loop = createLoop({
+      root, home, now: () => t, jobs, approvals, learn, verify, log, pick: async () => pick, openAiLimited: async () => false,
+      boss: { scan: async () => { scans++; return {}; } },
+    });
+    return { loop, jobs, verify, learn };
+  };
+  const touch = async (d: string) => { for (const n of await fs.readdir(d)) await fs.utimes(path.join(d, n), t / 1000, t / 1000); };
+  const finish = async (report: string) => {
+    const names = (await fs.readdir(path.join(home, 'jobs'))).filter((n) => n.startsWith('20261109-'));
+    const d = path.join(home, 'jobs', names.sort().at(-1)!);
+    await fs.writeFile(path.join(d, 'REPORT.md'), report);
+    await touch(d);
+    for (const p of procs.values()) p.alive = false;
+    t += 60_000;
+    return d;
+  };
+
+  beforeEach(async () => {
+    home = await fs.mkdtemp(path.join(os.tmpdir(), 'rsi-loop-'));
+    root = path.join(home, '.msg');
+    await fs.mkdir(path.join(home, 'ai-msg-wt'), { recursive: true });
+    await fs.writeFile(path.join(home, 'ai-msg-wt', '.git'), `gitdir: ${home}/ai-msg/.git/worktrees/ai-msg-wt\n`);
+    await fs.mkdir(path.join(home, 'ai-msg', '.git'), { recursive: true });
+    t = NOW; procs = new Map(); spawned = []; nextPid = 5000; answers = []; prompts = []; scans = 0;
+  });
+
+  it('grades on another seat, sends a weak run back with the fixes, then continues the passed fix with its lessons', async () => {
+    const { loop, verify } = mk();
+    await loop.setEnabled(true);
+    t += 60_000;
+    const d = path.join(home, 'jobs', 'a');
+    await fs.mkdir(d, { recursive: true });
+    await fs.writeFile(path.join(d, 'BRIEF.md'), '# a\n작업 폴더: `~/ai-msg-wt`\n금지: 라이브 트레이딩, push.\n');
+    await fs.writeFile(path.join(d, 'REPORT.md'), '## 요약\n고침\n## 다음 단계\n- 테스트 보강\nSTATUS: DONE');
+    await touch(d);
+    t += 60_000;
+    // 1) graded 45 → sent back once, in the same worktree, with the grader's fixes in the brief
+    answers.push('{"score":45,"issues":["테스트 숫자 없음"],"fixes":["npm test 결과를 REPORT 에 적는다"],"rules":["REPORT 에 테스트 숫자를 적는다"],"next":[]}');
+    let ds = await loop.tick();
+    expect(ds.map((x) => x.act)).toEqual(['graded', 'sent-back']);
+    expect(ds[0]).toMatchObject({ score: 45, learned: 2 });
+    expect(scans).toBe(1);
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0]!.cwd).toBe(path.join(home, 'ai-msg-wt'));
+    const fixDir = path.join(home, 'jobs', (await fs.readdir(path.join(home, 'jobs'))).filter((n) => n.startsWith('20261109-')).sort().at(-1)!);
+    const fixBriefTxt = await fs.readFile(path.join(fixDir, 'BRIEF.md'), 'utf8');
+    expect(fixBriefTxt).toContain('검증에서 돌려보냄 (1/2)');
+    expect(fixBriefTxt).toContain('npm test 결과를 REPORT 에 적는다');
+    expect(prompts[0]).toContain('## 보고서');
+    // 2) the fix ends with numbers → graded 85 → its REPORT's next step launches, carrying the lesson and the constraint
+    await finish('## 요약\n고침. Tests 12 passed\n## 다음 단계\n- 문서 보강\nSTATUS: DONE');
+    answers.push('{"score":85,"issues":[],"fixes":[],"rules":[],"next":["x"]}');
+    ds = await loop.tick();
+    expect(ds.map((x) => x.act)).toEqual(['graded', 'launched']);
+    expect(spawned).toHaveLength(2);
+    const nextDir = path.join(home, 'jobs', (await fs.readdir(path.join(home, 'jobs'))).filter((n) => n.startsWith('20261109-')).sort().at(-1)!);
+    const nextBrief = await fs.readFile(path.join(nextDir, 'BRIEF.md'), 'utf8');
+    expect(nextBrief).toContain('채점 지적: REPORT 에 테스트 숫자를 적는다');
+    expect(nextBrief).toContain('## 제약 (이전 브리프에서 그대로)');
+    // real numbers: two gradings in the org log, one cycle log with every step
+    const org = (await fs.readFile(path.join(home, 'msg-org', 'memory', 'grades.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
+    expect(org.map((r) => r.verdict)).toEqual(['fail', 'pass']);
+    expect(await verify.today()).toMatchObject({ graded: 2, passed: 1, sentBack: 1 });
+    const md = await fs.readFile(path.join(home, 'wiki', 'log', 'rsi', '2026-11-09.md'), 'utf8');
+    for (const w of ['**검증**', '**돌려보냄**', '**다음 작업 시작**']) expect(md).toContain(w);
+    const st = await loop.status();
+    expect(st.verify).toMatchObject({ graded: 2 });
+  });
+
+  it('stops a chain after MAX_FIXES fix runs with the grader\'s reason', async () => {
+    const { loop } = mk();
+    await loop.setEnabled(true);
+    t += 60_000;
+    const d = path.join(home, 'jobs', 'a');
+    await fs.mkdir(d, { recursive: true });
+    await fs.writeFile(path.join(d, 'BRIEF.md'), '# a\n작업 폴더: `~/ai-msg-wt`\n');
+    await fs.writeFile(path.join(d, 'REPORT.md'), '## 다음 단계\n- 더\nSTATUS: DONE');
+    await touch(d);
+    t += 60_000;
+    const weak = '{"score":30,"issues":["안 함"],"fixes":["하기"],"rules":[],"next":[]}';
+    answers.push(weak);
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'sent-back' });
+    await finish('## 다음 단계\n- 더\nSTATUS: DONE');
+    answers.push(weak);
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'sent-back' });
+    await finish('## 다음 단계\n- 더\nSTATUS: DONE');
+    answers.push(weak);
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'stalled' });
+    expect(spawned).toHaveLength(2);
+    expect((await loop.status()).stalled[0]!.reason).toContain('검증 미달 3회');
+  });
+
+  it('writes the day summary once the day is over', async () => {
+    const { loop } = mk();
+    await loop.setEnabled(true);
+    t += 60_000;
+    const d = path.join(home, 'jobs', 'a');
+    await fs.mkdir(d, { recursive: true });
+    await fs.writeFile(path.join(d, 'BRIEF.md'), '# a\n작업 폴더: `~/ai-msg-wt`\n');
+    await fs.writeFile(path.join(d, 'REPORT.md'), '## 다음 단계\n- 더\nSTATUS: DONE');
+    await touch(d);
+    t += 60_000;
+    answers.push('{"score":90,"issues":[],"fixes":[],"rules":["UI 를 바꾸면 1440 샷을 찍는다"],"next":[]}');
+    await loop.tick();
+    t += 86_400_000;
+    await loop.tick();
+    const md = await fs.readFile(path.join(home, 'wiki', 'log', 'rsi', '2026-11-09.md'), 'utf8');
+    expect(md).toContain('## 하루 요약');
+    expect(md).toContain('1건 채점 → 통과 1');
+    expect(md).toContain('UI 를 바꾸면 1440 샷을 찍는다');
+  });
+});

@@ -35,8 +35,12 @@ export interface LoopMetric {
   ownerReverted: number;
 }
 
-export type LessonKind = 'rejected' | 'reverted' | 'manual';
-export interface Lesson { ts: string; kind: LessonKind; /** approval id, commit sha, or 'manual' */ ref: string; title: string; note: string }
+export type LessonKind = 'rejected' | 'reverted' | 'manual' | 'graded';
+export interface Lesson {
+  ts: string; kind: LessonKind; /** approval id, commit sha, 'manual', or `<run>#<attempt>#<n>` for a grading */ ref: string; title: string; note: string;
+  /** A grading's cause rule, which the boss writes into CLAUDE.md / AGENTS.md once it repeats across jobs. */
+  rule?: string;
+}
 
 export interface LoopHooks {
   /** A reviewed UI change that could be previewed automatically (stage 2). */
@@ -76,8 +80,8 @@ export function parseTests(report: string | null): TestCount | null {
 export function lessonsSection(lessons: Lesson[], max = 8): string {
   const pick = lessons.slice(-max).reverse();
   if (!pick.length) return '';
-  const word: Record<LessonKind, string> = { rejected: '오너가 거절', reverted: '오너가 되돌림', manual: '오너 메모' };
-  return ['## 지난 거절·되돌림 (자동 포함)', '같은 방향을 다시 제안하지 말고, 피할 수 없으면 왜 다른지 REPORT 에 적는다.',
+  const word: Record<LessonKind, string> = { rejected: '오너가 거절', reverted: '오너가 되돌림', manual: '오너 메모', graded: '채점 지적' };
+  return ['## 지난 거절·되돌림·채점 지적 (자동 포함)', '같은 방향을 다시 제안하지 말고, 같은 지적을 다시 받지 않게 한다. 피할 수 없으면 왜 다른지 REPORT 에 적는다.',
     ...pick.map((l) => `- ${word[l.kind]}: ${l.title}${l.note ? ` — ${l.note}` : ''}`.slice(0, 300))].join('\n');
 }
 
@@ -136,6 +140,21 @@ export function createLearn(d: LearnDeps) {
       if (!l.title) throw new Error('lesson title is empty');
       await append(p.lessons, l);
       return l;
+    },
+    /**
+     * A grading's lessons: each cause rule, and on a fail its first issues. Written once per (run, attempt, n). Returns the
+     * ones added (the loop counts them as 학습).
+     */
+    async addGraded(v: { run: string; path: string; attempt: number; pass: boolean; score: number; grader: string; issues: string[]; rules: string[]; ts: string }): Promise<Lesson[]> {
+      const have = new Set((await lessons()).map((l) => `${l.kind}:${l.ref}`));
+      const items = [...v.rules.map((r) => ({ title: r, rule: r })), ...(v.pass ? [] : v.issues.slice(0, 2).map((t) => ({ title: t, rule: undefined as string | undefined })))];
+      const out: Lesson[] = [];
+      for (const [n, it] of items.entries()) {
+        const l: Lesson = { ts: v.ts, kind: 'graded', ref: `${v.run}#${v.attempt}#${n}`, title: it.title.slice(0, 200), note: `${v.path} ${v.grader} ${v.score}점${v.pass ? '' : ' 돌려보냄'}`, ...(it.rule ? { rule: it.rule.slice(0, 300) } : {}) };
+        if (have.has(`graded:${l.ref}`)) continue;
+        await append(p.lessons, l); out.push(l);
+      }
+      return out;
     },
     /**
      * New lessons since the last sync: owner rejections of our drafts in 승인함, and revert commits in loop worktrees.

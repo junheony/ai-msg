@@ -45,6 +45,65 @@ export function forbiddenReason(...texts: (string | null | undefined)[]): string
   return null;
 }
 
+/**
+ * A clause that forbids or defers an act ("트레이딩 금지", "키 출력 금지", "push 하지 말 것", "without merging") is a
+ * constraint the brief carries, not an ask. next.ts uses the same words to keep such clauses out of a draft's risks.
+ */
+export const NEGATED = /금지|하지\s*(?:말|않|마)|말\s*것|않는다|않음|없이|안\s*함|제외|보류|건드리지|손대지|승인\s*(?:후|받|요청|함)|정하실\s*일|오너\s*(?:결정|승인|OK)|(?:배포|머지|merge|deploy)\s*OK\s*후|조회만|읽기\s*전용|read[\s-]*only|\bnever\b|\bwithout\b|\bdo\s+not\b|\bdon'?t\b|\bno\s+(?:[\w.-]+\s+)?(?:push|merge|deploy|restart|keys?|orders?|writes?|trading|live|delet\w*|[\w-]*\.env)\b|\bafter\s+(?:owner|approval)\b|msg-approve/i;
+
+/** A line headed "금지:" / "Do not:" forbids everything it lists. */
+export const FENCE_HEAD = /^\s*(?:[-*]\s*)?(?:\*\*)?(?:금지|하지\s*말\s*것|절대\s*금지|금지\s*사항|제약|forbidden|never|do\s+not|don'?t)(?:\*\*)?\s*[:：]/i;
+
+/** A brief's lines split into clauses (sentence ends, commas, dashes), each with whether it forbids rather than asks. */
+export function clausesOf(text: string): { text: string; negated: boolean }[] {
+  const out: { text: string; negated: boolean }[] = [];
+  let fence = false;
+  for (const line of text.split('\n')) {
+    if (/^\s*```/.test(line)) { fence = !fence; continue; }
+    if (!line.trim()) continue;
+    if (FENCE_HEAD.test(line)) { out.push({ text: line.trim(), negated: true }); continue; }
+    for (const c of line.split(/[.;。!?]\s+|,\s+|\s+—\s+/)) if (c.trim()) out.push({ text: c.trim(), negated: NEGATED.test(c) });
+  }
+  return out;
+}
+
+/**
+ * The trading controls a job brief may not ask for: arming, FSD, going live, keys, nexus-engine, cblabx units, the
+ * protected ports, the ledger. Narrower than FORBIDDEN on purpose — the bare words trading/quant name a topic, not an
+ * act, and a job still cannot work in a trading folder (forbiddenDir) or signal a trading process (forbiddenProcess).
+ */
+const ACTS = FORBIDDEN.filter((f) => f.why !== 'trading');
+
+/**
+ * Why a brief is off-limits: the first clause that ASKS for a trading control. A clause that forbids it
+ * ("라이브 트레이딩 금지", "키는 출력하지 말 것", "Do not: arm, go live") is a constraint and passes.
+ */
+export function forbiddenAsk(...texts: (string | null | undefined)[]): string | null {
+  for (const t of texts) {
+    if (!t) continue;
+    for (const c of clausesOf(t)) {
+      if (c.negated) continue;
+      for (const f of ACTS) if (f.re.test(c.text)) return f.why;
+    }
+  }
+  return null;
+}
+
+/** The forbidding clauses of a brief, de-duplicated, for the next brief's 제약 section (at most `max`). */
+export function constraintsOf(text: string | null | undefined, max = 12): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const c of clausesOf(text ?? '')) {
+    if (!c.negated) continue;
+    const t = c.text.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().slice(0, 240);
+    const k = t.toLowerCase();
+    if (t.length < 3 || seen.has(k) || /^STATUS:/i.test(t)) continue;
+    seen.add(k); out.push(t);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 export const isLockedMode = (mode: string | null | undefined): boolean => !!mode && LOCKED_MODES.includes(mode);
 
 /** Folders (relative to home) a launched job may not use as its working dir: the trading repos, state and keys. */

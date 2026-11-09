@@ -4,16 +4,25 @@
  * self-improvement loop (loop.ts). A draft whose own items ask for a merge, a deploy, a push, a delete, a restart or a
  * trading control is never launched: it goes to 정하실 일 (the 승인함) instead. Nothing here reads beyond the texts given.
  */
-import { forbiddenReason } from './guard';
+import { constraintsOf, FENCE_HEAD, forbiddenAsk, NEGATED } from './guard';
 import { briefOnly, type RunItem } from './jobs';
 import type { RouteVerdict } from './router';
 
 /** Headings whose items are the next work. */
-const NEXT_HEAD = /다음\s*(?:단계|작업|할\s*일|과제|스텝)|남은\s*(?:약점|일|과제|문제|작업|항목|리스크|위험)|후속|미완|미해결|한계|알려진\s*(?:문제|약점)|개선\s*(?:점|할)|\bnext(?:\s+steps?)?\b|\bremaining\b|\bfollow[\s-]?ups?\b|\bopen\s+(?:issues|items|questions)\b|\bknown\s+(?:issues|gaps|limitations)\b|\btodo\b|\bweak(?:ness|nesses|\s+spots)\b|\blimitations?\b/i;
+const NEXT_HEAD = /다음\s*(?:단계|작업|할\s*일|과제|스텝|개선)|(?:개선|후속)\s*(?:제안|과제)|제안(?:하는)?\s*(?:다음|작업|개선)|남은\s*(?:약점|일|과제|문제|작업|항목|리스크|위험)|후속|미완|미해결|한계|알려진\s*(?:문제|약점)|개선\s*(?:점|할)|\bnext(?:\s+steps?)?\b|\bremaining\b|\bfollow[\s-]?ups?\b|\bopen\s+(?:issues|items|questions)\b|\bknown\s+(?:issues|gaps|limitations)\b|\btodo\b|\bweak(?:ness|nesses|\s+spots)\b|\blimitations?\b/i;
 
 export const MAX_ITEMS = 12;
 
 export type Risk = 'merge' | 'deploy' | 'push' | 'delete' | 'restart' | 'key' | 'trading';
+/**
+ * The risks only the owner decides (정하실 일): live trading, keys, deleting files, pushing, and deploying outside
+ * ai-msg. A merge and a restart of ai-msg are the loop's own ship step (tests must pass first), so for a draft that
+ * works in an ai-msg worktree they are not asks for the owner; anywhere else they still are.
+ */
+export function ownerRisks(risks: Risk[], aiMsg: boolean): Risk[] {
+  return risks.filter((k) => !(aiMsg && (k === 'merge' || k === 'restart' || k === 'deploy')));
+}
+
 export const RISK_LABEL: Record<Risk, string> = { merge: '머지', deploy: '배포', push: 'push', delete: '삭제', restart: '서비스 재시작', key: '키·시크릿', trading: '트레이딩 제어' };
 
 const RISKS: { k: Risk; re: RegExp }[] = [
@@ -25,18 +34,14 @@ const RISKS: { k: Risk; re: RegExp }[] = [
   { k: 'restart', re: /\bsystemctl\s+(?:--user\s+)?(?:restart|start|stop|enable|disable)\b|\brestart\w*|재시작|재기동|\bkill\s+-?\d*\s*\d{2,}/i },
 ];
 
-/** A line that forbids or defers the act ("push 금지", "배포 OK 후", "without merging") does not ask for it. */
-const NEGATED = /금지|하지\s*(?:말|않|마)|말\s*것|않는다|않음|없이|안\s*함|제외|보류|승인\s*(?:후|받|요청|함)|정하실\s*일|오너\s*(?:결정|승인|OK)|(?:배포|머지|merge|deploy)\s*OK\s*후|\bnever\b|\bwithout\b|\bdo\s+not\b|\bdon'?t\b|\bno\s+(?:[\w.-]+\s+)?(?:push|merge|deploy|restart|keys?|orders?|writes?|delet\w*|[\w-]*\.env)\b|\bafter\s+(?:owner|approval)\b|msg-approve/i;
-
-const FENCE_HEAD = /^\s*(?:[-*]\s*)?(?:\*\*)?(?:금지|하지\s*말\s*것|절대\s*금지|forbidden|never|do\s+not|don'?t)(?:\*\*)?\s*[:：]/i;
 
 /** What in `text` needs the owner: one entry per kind, in a fixed order. Clauses that forbid the act are not asks. */
 export function risksOf(text: string): Risk[] {
   const found = new Set<Risk>();
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
-    // a line naming a trading control is the owner's even when it says not to (guard.ts is deliberately broad)
-    if (forbiddenReason(line)) found.add('trading');
+    // a line that asks for a trading control is the owner's; "라이브 트레이딩 금지" is a constraint, not an ask
+    if (forbiddenAsk(line)) found.add('trading');
     // a line headed "금지:" / "Do not:" forbids everything it lists
     if (FENCE_HEAD.test(line)) continue;
     // per clause: "main 에 머지 후 재시작. push·삭제 금지." asks for the merge and the restart, not for the push
@@ -129,6 +134,8 @@ export function draftNext(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'titl
   const usedFrom = items.length ? from : todo.length ? ['STATUS'] : [];
   const cwd = run.cwd ?? briefWorkDir(o.brief ? briefOnly(o.brief) : null);
   const title = `다음 작업 — ${shortTitle(run.title) || run.name}`;
+  // "트레이딩·키 금지" in the old brief is carried as a constraint (never a reason to refuse the draft)
+  const constraints = constraintsOf(o.brief ? briefOnly(o.brief) : null);
   const statusWord = run.statusKind === 'done' ? 'STATUS: DONE' : run.status ? `STATUS: ${run.status}` : '보고 없음';
   const body = [
     `# ${title}`,
@@ -140,6 +147,7 @@ export function draftNext(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'titl
     ...todo.map((t) => `- ${t}`),
     '',
     ...(o.lessons?.trim() ? [o.lessons.trim(), ''] : []),
+    ...(constraints.length ? ['## 제약 (이전 브리프에서 그대로)', ...constraints.map((c) => `- ${c}`), ''] : []),
     '## 지킬 것',
     '- 로컬 커밋만 한다. push·PR·merge·배포·서비스 재시작·파일 삭제가 필요하면 하지 말고 `msg-approve request` 로 승인함에 올린다.',
     '- 끝나면 무엇을 했고 무엇이 남았는지 REPORT.md 의 "다음 단계" 와 "남은 약점" 에 적는다.',

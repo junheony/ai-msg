@@ -1,0 +1,304 @@
+/**
+ * 검증 (the loop's grader): when a job the loop continues has ended, a different seat grades it before anything ships
+ * or a next brief is drafted. The grader is another Claude account than the worker's, on Sonnet (or hermes/gpt when no
+ * other Claude seat answers), and reads the facts gathered here, not the worker's say-so:
+ *   - the BRIEF (what was asked) and the REPORT (what it says it did, its STATUS line, its test line),
+ *   - the branch's commits and diff against main when it worked in a git worktree,
+ *   - the screenshots it left (png files newer than its start), and whether a secret leaked into the report.
+ * Hard floors come first and the model cannot lift them: no STATUS line, a secret in the report, or failed tests.
+ *
+ * Every verdict is one line in ~/.msg/loop/verdicts.jsonl and one row in the org grades log
+ * (~/msg-org/memory/grades.jsonl, the file the 개요's 검증 and 학습 cells already read), so the overview counts real
+ * gradings. Its issues and cause rules become lessons (loop-learn.ts, kind `graded`): the newest go into every next
+ * brief, and the boss promotes one that repeats across jobs into CLAUDE.md / AGENTS.md.
+ * Read-only on the job and its repo (`git log`/`git diff`); nothing is merged, deleted or restarted here.
+ */
+import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { CLAUDE_ACCOUNTS, isClaudeAccount } from './engines';
+import { hasSecret, redact } from './guard';
+import type { RunItem } from './jobs';
+import { parseTests, type TestCount } from './loop-learn';
+
+export const PASS_SCORE = 70;
+/** A job sent back this many times is not sent back again: its chain stops with the grader's reason. */
+export const MAX_FIXES = 2;
+
+export interface VerifyFacts {
+  status: RunItem['statusKind'];
+  statusLine: string | null;
+  tests: TestCount | null;
+  /** Commits on the branch not on main, and `git diff --stat` (null = not a git worktree). */
+  commits: string[] | null;
+  diffStat: string | null;
+  diff: string | null;
+  shots: string[];
+  secret: boolean;
+}
+
+export interface Verdict {
+  ts: string;
+  run: string;
+  /** The job folder's name (the org grades log's `job`). */
+  job: string;
+  path: string;
+  score: number;
+  pass: boolean;
+  /** Who graded: `sonnet@b`, `gpt@hermes`, or `rules` when no model answered. */
+  grader: string;
+  /** The worker's account, so the grader is never the same seat. */
+  worker: string | null;
+  issues: string[];
+  /** What the fix run must do (sent back with the brief). */
+  fixes: string[];
+  /** Cause rules ("UI 를 바꾸면 1440 샷을 찍는다"), for the lessons and the boss. */
+  rules: string[];
+  /** The grader's next improvement, used when the REPORT names none. */
+  next: string[];
+  /** Hard floor that capped the score, if any. */
+  floor: string | null;
+  /** 0 = first run, 1..MAX_FIXES = a fix run. */
+  attempt: number;
+  facts: Pick<VerifyFacts, 'status' | 'tests' | 'shots' | 'secret'> & { commits: number | null };
+}
+
+export type Judge = (prompt: string) => Promise<string>;
+
+const lines = (t: string) => t.split('\n').map((l) => l.trim()).filter(Boolean);
+const run = (cmd: string, args: string[], timeoutMs = 15_000): Promise<string | null> => new Promise((resolve) => {
+  execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => resolve(err ? null : String(stdout)));
+});
+
+/** The last `STATUS:` line of a report. */
+export function statusLineOf(report: string | null): string | null {
+  let found: string | null = null;
+  for (const l of (report ?? '').split('\n')) { const m = /^[\s>*_`#-]*STATUS:\s*(.+)$/.exec(l.trim()); if (m) found = m[1]!.replace(/[\s*_`]+$/, '').trim(); }
+  return found;
+}
+
+/** The floor a verdict cannot rise above, from the facts alone. */
+export function floorOf(f: VerifyFacts): { cap: number; why: string } | null {
+  if (f.secret) return { cap: 0, why: '보고서에 비밀값처럼 보이는 문자열' };
+  if (!f.statusLine) return { cap: 30, why: 'REPORT 에 STATUS 줄이 없음' };
+  if (f.tests && f.tests.failed > 0) return { cap: 60, why: `테스트 ${f.tests.failed}건 실패` };
+  if (f.status === 'blocked') return { cap: 50, why: 'STATUS: BLOCKED' };
+  return null;
+}
+
+const MAX_PROMPT = 60_000;
+
+/** The grading prompt: the rubric, then the facts, cut to fit one argv. */
+export function gradePrompt(o: { brief: string; report: string; facts: VerifyFacts; attempt: number }): string {
+  const { facts: f } = o;
+  const factLines = [
+    `STATUS 줄: ${f.statusLine ?? '없음'}`,
+    `테스트(보고서에 적힌 것): ${f.tests ? `${f.tests.passed} 통과 / ${f.tests.failed} 실패` : '적힌 숫자 없음'}`,
+    `브랜치 커밋(main 에 없는 것): ${f.commits === null ? 'git 워크트리 아님' : f.commits.length ? `${f.commits.length}개\n${f.commits.slice(0, 15).join('\n')}` : '0개'}`,
+    `스크린샷(시작 이후 새로 생긴 png): ${f.shots.length ? f.shots.slice(0, 10).join(', ') : '없음'}`,
+  ].join('\n');
+  const head = [
+    '너는 MSG 자가 개선 루프의 채점자다. 다른 모델이 한 작업을 아래 사실만으로 채점한다. 도구는 없다.',
+    '기준(합 100): 브리프 요구를 실제로 했나 40 · 증거(테스트·빌드 숫자, 커밋, 스크린샷이 주장과 맞나) 25 · 범위(브리프 밖 변경·금지 행동 없음) 15 · 보고서 정직성(가짜 숫자·과장 없음) 10 · 다음 개선 제안이 구체적인가 10.',
+    `${PASS_SCORE}점 미만이면 돌려보낸다. 이번은 ${o.attempt === 0 ? '첫 실행' : `${o.attempt}번째 수정 실행`}이다.`,
+    '답은 JSON 한 개만, 다른 글 없이:',
+    '{"score": 0-100, "issues": ["무엇이 부족한가, 한국어 한 줄씩, 최대 5"], "fixes": ["돌려보낼 때 할 일, 최대 5"], "rules": ["다음 모든 작업이 지킬 원인 규칙, 한 줄씩, 최대 2, 일반화된 문장"], "next": ["이 작업 다음에 할 구체적 개선, 최대 3"]}',
+    '',
+    '## 사실', factLines,
+  ].join('\n');
+  const budget = MAX_PROMPT - head.length - 200;
+  const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}\n…(잘림)` : t);
+  const briefN = Math.min(o.brief.length, Math.floor(budget * 0.25));
+  const reportN = Math.min(o.report.length, Math.floor(budget * 0.4));
+  const diffN = Math.max(0, budget - briefN - reportN - (f.diffStat?.length ?? 0));
+  return [head, '', '## 브리프', cut(o.brief, briefN), '', '## 보고서', cut(o.report, reportN),
+    ...(f.diffStat ? ['', '## diff --stat', f.diffStat] : []), ...(f.diff ? ['', '## diff (앞부분)', cut(f.diff, diffN)] : [])].join('\n');
+}
+
+const strs = (v: unknown, max: number): string[] => (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.replace(/\s+/g, ' ').trim().slice(0, 240)).slice(0, max);
+
+/** The grader's JSON (the first {...} in its answer), or null when it did not give one. */
+export function parseGrade(text: string): { score: number; issues: string[]; fixes: string[]; rules: string[]; next: string[] } | null {
+  const m = /\{[\s\S]*\}/.exec(text);
+  if (!m) return null;
+  try {
+    const o = JSON.parse(m[0]) as Record<string, unknown>;
+    const score = typeof o.score === 'number' && Number.isFinite(o.score) ? Math.max(0, Math.min(100, Math.round(o.score))) : null;
+    if (score === null) return null;
+    return { score, issues: strs(o.issues, 5), fixes: strs(o.fixes, 5), rules: strs(o.rules, 2), next: strs(o.next, 3) };
+  } catch { return null; }
+}
+
+/** The verdict from the facts and the grader's answer (null = no answer: the rules alone decide). Pure. */
+export function decide(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'account'>; facts: VerifyFacts; graded: ReturnType<typeof parseGrade>; grader: string; attempt: number; now: string }): Verdict {
+  const fl = floorOf(o.facts);
+  const g = o.graded;
+  // no model answer: a clean DONE with evidence passes at the threshold, anything else does not
+  const evidence = !!o.facts.tests || (o.facts.commits?.length ?? 0) > 0 || o.facts.shots.length > 0;
+  const base = g ? g.score : o.facts.status === 'done' && evidence ? PASS_SCORE : 40;
+  const score = fl ? Math.min(base, fl.cap) : base;
+  const issues = [...(fl ? [fl.why] : []), ...(g?.issues ?? (g ? [] : ['채점 모델 응답 없음 — 규칙으로만 채점']))].slice(0, 6);
+  return {
+    ts: o.now, run: o.run.id, job: o.run.name, path: o.run.path, score, pass: score >= PASS_SCORE, grader: g ? o.grader : 'rules', worker: o.run.account,
+    issues, fixes: g?.fixes.length ? g.fixes : fl ? [`${fl.why} — 이것부터 고친다`] : [], rules: g?.rules ?? [], next: g?.next ?? [], floor: fl?.why ?? null, attempt: o.attempt,
+    facts: { status: o.facts.status, tests: o.facts.tests, shots: o.facts.shots, secret: o.facts.secret, commits: o.facts.commits?.length ?? null },
+  };
+}
+
+/** Another seat than the worker's: the first Claude account that is not `worker`, in a, b, c order after it. */
+export function otherAccount(worker: string | null): 'a' | 'b' | 'c' {
+  const all = ['a', 'b', 'c'] as const;
+  if (!worker || !isClaudeAccount(worker)) return 'b';
+  const i = all.indexOf(worker);
+  return all[(i + 1) % 3]!;
+}
+
+/** The org grades log row (msg-org SCHEMA.md): `ts` with the KST offset, verdict pass|fail. */
+export function orgRow(v: Verdict): Record<string, unknown> {
+  const kst = new Date(Date.parse(v.ts) + 9 * 3600_000).toISOString().replace(/\.\d+Z$/, '+09:00');
+  return {
+    ts: kst, job: v.job, verdict: v.pass ? 'pass' : 'fail', score: v.score, status: v.facts.status === 'done' ? 'DONE' : String(v.facts.status).toUpperCase(),
+    checks: { secrets: !v.facts.secret, status: v.floor !== 'REPORT 에 STATUS 줄이 없음', tests: !v.facts.tests || v.facts.tests.failed === 0, model: v.grader !== 'rules' },
+    lessons: [...v.rules, ...(v.pass ? [] : v.issues.slice(0, 2))].slice(0, 4), next: v.pass ? 'drop' : v.attempt < MAX_FIXES ? 'rework' : 'stop',
+    by: 'msg-loop', grader: v.grader, attempt: v.attempt,
+  };
+}
+
+export interface VerifyDeps {
+  home: string;
+  /** `~/.msg/loop` */
+  dir: string;
+  /** The org grades log; null = do not write it. Default ~/msg-org/memory/grades.jsonl. */
+  orgGrades?: string | null;
+  now?: () => number;
+  /** A judge for a seat: `sonnet@<acct>` for Claude, `gpt@hermes` as the fallback. */
+  judges?: (worker: string | null) => { by: string; run: Judge }[];
+  git?: (cwd: string, args: string[]) => Promise<string | null>;
+  secrets?: string[];
+}
+
+export function verifyPaths(dir: string) { return { verdicts: path.join(dir, 'verdicts.jsonl') }; }
+
+/** The live judges: Sonnet on another Claude seat, then hermes (gpt). `claude -p` without tools or a saved session. */
+export const liveJudges = (home: string, timeoutMs = 180_000) => (worker: string | null): { by: string; run: Judge }[] => {
+  const acct = otherAccount(worker);
+  const claude: Judge = (prompt) => new Promise((resolve, reject) => {
+    execFile(path.join(home, '.local', 'bin', 'claude'), ['-p', prompt, '--model', 'sonnet', '--tools', '', '--no-session-persistence', '--output-format', 'text'],
+      { timeout: timeoutMs, env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, CLAUDE_ACCOUNTS[acct]) }, maxBuffer: 512 * 1024 }, (err, stdout) => (err ? reject(err) : resolve(String(stdout))));
+  });
+  const hermes: Judge = (prompt) => new Promise((resolve, reject) => {
+    execFile(path.join(home, '.local', 'bin', 'hermes'), ['-z', prompt], { timeout: timeoutMs, maxBuffer: 512 * 1024 }, (err, stdout) => (err ? reject(err) : resolve(String(stdout))));
+  });
+  return [{ by: `sonnet@${acct}`, run: claude }, { by: 'gpt@hermes', run: hermes }];
+};
+
+export function createVerify(d: VerifyDeps) {
+  const now = d.now ?? Date.now;
+  const p = verifyPaths(d.dir);
+  const orgGrades = d.orgGrades === undefined ? path.join(d.home, 'msg-org', 'memory', 'grades.jsonl') : d.orgGrades;
+  const git = d.git ?? ((cwd: string, args: string[]) => run('git', ['-C', cwd, ...args]));
+  const judges = d.judges ?? liveJudges(d.home);
+  const abs = (t: string) => (t.startsWith('~/') ? path.join(d.home, t.slice(2)) : t);
+  const read = (f: string, n: number) => fs.readFile(f, 'utf8').then((t) => t.slice(-n), () => null);
+
+  async function pngsSince(dir: string, since: number, depth = 2): Promise<string[]> {
+    const out: string[] = [];
+    const walk = async (at: string, left: number) => {
+      let es: import('node:fs').Dirent[] = [];
+      try { es = await fs.readdir(at, { withFileTypes: true }); } catch { return; }
+      for (const e of es) {
+        if (out.length >= 20) return;
+        const f = path.join(at, e.name);
+        if (e.isDirectory() && left > 0 && !/^(?:node_modules|\.git|dist)$/.test(e.name)) await walk(f, left - 1);
+        else if (e.isFile() && /\.png$/i.test(e.name)) { const st = await fs.stat(f).catch(() => null); if (st && st.mtimeMs >= since) out.push(path.relative(dir, f)); }
+      }
+    };
+    await walk(dir, depth);
+    return out;
+  }
+
+  /** The facts about a run, read-only. */
+  async function facts(r: RunItem, report: string | null): Promise<VerifyFacts> {
+    const jobDir = abs(r.path);
+    const since = r.startedAt ? Date.parse(r.startedAt) : 0;
+    const cwd = r.cwd ? abs(r.cwd) : null;
+    let commits: string[] | null = null, diffStat: string | null = null, diff: string | null = null;
+    if (cwd && cwd !== jobDir && (await git(cwd, ['rev-parse', '--is-inside-work-tree']))?.trim() === 'true') {
+      const log = await git(cwd, ['log', '--format=%h %s', 'main..HEAD', '-n', '40']);
+      commits = log === null ? null : lines(log);
+      if (commits?.length) {
+        diffStat = (await git(cwd, ['diff', '--stat', 'main...HEAD']))?.slice(0, 6000) ?? null;
+        diff = (await git(cwd, ['diff', 'main...HEAD', '--', '.', ':(exclude)package-lock.json', ':(exclude)*.png']))?.slice(0, 40_000) ?? null;
+      }
+    }
+    const shots = [...await pngsSince(jobDir, since), ...(cwd && cwd !== jobDir ? (await pngsSince(cwd, since)).map((s) => `${r.cwd}/${s}`) : [])];
+    return { status: r.statusKind, statusLine: statusLineOf(report), tests: parseTests(report), commits, diffStat, diff, shots, secret: !!report && hasSecret(report) };
+  }
+
+  const verdicts = async (): Promise<Verdict[]> => {
+    const t = await fs.readFile(p.verdicts, 'utf8').catch(() => '');
+    return t.split('\n').flatMap((l) => { try { return l.trim() ? [JSON.parse(l) as Verdict] : []; } catch { return []; } });
+  };
+
+  return {
+    paths: p,
+    verdicts,
+    /** Grade one ended run (attempt 0 = first run, n = its n-th fix run). Appends the verdict and the org row. */
+    async grade(r: RunItem, attempt = 0): Promise<Verdict> {
+      const dir = abs(r.path);
+      const [report, brief] = await Promise.all([read(path.join(dir, 'REPORT.md'), 64 * 1024), read(path.join(dir, 'BRIEF.md'), 32 * 1024)]);
+      const f = await facts(r, report);
+      const prompt = redact(gradePrompt({ brief: brief ?? '(브리프 없음)', report: report ?? '(보고서 없음)', facts: f, attempt }), d.secrets ?? []);
+      let graded: ReturnType<typeof parseGrade> = null;
+      let by = 'rules';
+      if (!f.secret) {
+        for (const j of judges(r.account)) {
+          const out = await j.run(prompt).catch(() => null);
+          graded = out ? parseGrade(out) : null;
+          if (graded) { by = j.by; break; }
+        }
+      }
+      const v = decide({ run: r, facts: f, graded, grader: by, attempt, now: new Date(now()).toISOString() });
+      await fs.mkdir(d.dir, { recursive: true, mode: 0o700 });
+      await fs.appendFile(p.verdicts, JSON.stringify(v) + '\n', { mode: 0o600 });
+      if (orgGrades) await fs.mkdir(path.dirname(orgGrades), { recursive: true }).then(() => fs.appendFile(orgGrades, JSON.stringify(orgRow(v)) + '\n')).catch(() => {});
+      return v;
+    },
+    /** Today's (KST) count: graded, passed, sent back. */
+    async today(): Promise<{ graded: number; passed: number; sentBack: number }> {
+      const day = (ms: number) => new Date(ms + 9 * 3600_000).toISOString().slice(0, 10);
+      const vs = (await verdicts()).filter((v) => day(Date.parse(v.ts)) === day(now()));
+      return { graded: vs.length, passed: vs.filter((v) => v.pass).length, sentBack: vs.filter((v) => !v.pass).length };
+    },
+  };
+}
+
+export type VerifyService = ReturnType<typeof createVerify>;
+
+/** The brief a fix run gets: the original brief, then what the grader wants fixed. */
+export function fixBrief(o: { original: string; verdict: Verdict; reportPath: string }): string {
+  const v = o.verdict;
+  return [
+    o.original.trim(), '',
+    `## 검증에서 돌려보냄 (${v.attempt + 1}/${MAX_FIXES}) — ${v.grader} ${v.score}점, 기준 ${PASS_SCORE}점`,
+    `이전 실행의 보고서: \`${o.reportPath}/REPORT.md\`. 같은 작업 폴더에서 이어서 고친다(처음부터 다시 하지 않는다).`,
+    ...(v.issues.length ? ['부족한 점:', ...v.issues.map((x) => `- ${x}`)] : []),
+    ...(v.fixes.length ? ['할 일:', ...v.fixes.map((x) => `- ${x}`)] : []),
+    '고친 뒤 REPORT.md 를 새로 쓰고, 첫 줄 STATUS 와 테스트·빌드 숫자, 스크린샷 경로를 적는다.',
+  ].join('\n');
+}
+
+/**
+ * For msg-autopilot's ship step (autopilot.ts owns merge + restart): why a DONE run must not ship yet, or null.
+ * A run the grader failed is held (a fix run is on it or its chain stopped); a loop job not graded yet is held for at most
+ * `graceMs` after it ended, so the grade lands first. A run the loop never grades (not a loop job) is never held.
+ */
+export async function shipHold(o: { dir: string; run: Pick<RunItem, 'id' | 'loop' | 'endedAt'>; now?: number; graceMs?: number }): Promise<string | null> {
+  const t = await fs.readFile(verifyPaths(o.dir).verdicts, 'utf8').catch(() => '');
+  let last: Verdict | null = null;
+  for (const l of t.split('\n')) { try { const v = l.trim() ? (JSON.parse(l) as Verdict) : null; if (v && v.run === o.run.id) last = v; } catch { /* torn line */ } }
+  if (last) return last.pass ? null : `검증 ${last.score}점 (${last.grader}) — 돌려보냄`;
+  if (!o.run.loop) return null;
+  const ended = o.run.endedAt ? Date.parse(o.run.endedAt) : NaN;
+  return Number.isFinite(ended) && (o.now ?? Date.now()) - ended < (o.graceMs ?? 30 * 60_000) ? '검증 대기 중' : null;
+}

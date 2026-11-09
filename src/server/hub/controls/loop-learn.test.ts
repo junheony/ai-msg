@@ -33,7 +33,7 @@ describe('loop-learn helpers', () => {
     const run = { id: 'jobs:a', name: 'a', path: '~/jobs/a', title: 'A', statusKind: 'done' as const, status: 'DONE', reason: null, cwd: '~/ai-msg-wt' };
     const lessons = lessonsSection([{ ts: 'x', kind: 'rejected', ref: 'r1', title: '배포까지 한 번에 하자는 초안', note: '' }]);
     const d = draftNext({ run, report: '## 다음 단계\n- 테스트 추가\n', brief: null, lessons });
-    expect(d.brief).toContain('## 지난 거절·되돌림 (자동 포함)');
+    expect(d.brief).toContain('## 지난 거절·되돌림·채점 지적 (자동 포함)');
     expect(d.brief.indexOf('지난 거절')).toBeLessThan(d.brief.indexOf('## 지킬 것'));
     expect(d.risks).toEqual([]);
   });
@@ -119,7 +119,7 @@ describe('the loop learns', () => {
     await job('a', '## 다음 단계\n- 1단계\nSTATUS: DONE');
     await loop.tick();
     t += 60_000;
-    await finish('## 다음 단계\n- main 에 머지하고 배포\nSTATUS: DONE');
+    await finish('## 다음 단계\n- 원격에 git push 하고 배포\nSTATUS: DONE');
     const asked = (await loop.tick()).find((d) => d.act === 'to-approval')!;
     expect(asked.approval).toBeTruthy();
     await approvals.decide(asked.approval!, 'rejected', '배포는 묶어서 내가 한다', 'owner');
@@ -168,12 +168,12 @@ describe('the loop learns', () => {
     const { loop } = mk({ stage2: { batch: async (r) => { batched.push(r.title); return 'batch-20261109'; } } });
     await loop.setEnabled(true);
     t += 60_000;
-    await job('a', '## 다음 단계\n- main 에 머지\nSTATUS: DONE');
+    await job('a', '## 다음 단계\n- 원격에 git push\nSTATUS: DONE');
     expect((await loop.tick()).at(-1)).toMatchObject({ act: 'to-approval' });
     expect(batched).toEqual([]);
     await fs.writeFile(path.join(root, 'loop', 'hooks.json'), JSON.stringify({ batchApproval: { enabled: true } }));
     t += 60_000;
-    await job('b', '## 다음 단계\n- 배포\nSTATUS: DONE');
+    await job('b', '## 다음 단계\n- 태그 push\nSTATUS: DONE');
     const d = (await loop.tick()).at(-1)!;
     expect(d).toMatchObject({ act: 'to-approval', approval: 'batch-20261109' });
     expect(d.why).toContain('(묶음)');
