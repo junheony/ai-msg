@@ -25,6 +25,9 @@
 .nxr .cv-reclist { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .nxr .cv-rec { display: grid; grid-template-columns: minmax(120px, .9fr) minmax(120px, .8fr) minmax(160px, 1.6fr) minmax(90px, .8fr) minmax(90px, .7fr); gap: 4px 12px; align-items: baseline; padding: 6px 8px; border-radius: var(--r1); font-size: var(--cv-f); line-height: 1.45; cursor: pointer; min-width: 0; }
 .nxr .cv-rec > span { min-width: 0; overflow-wrap: anywhere; }
+.nxr .cv-rec.six { grid-template-columns: minmax(110px, .8fr) minmax(104px, .7fr) minmax(110px, .7fr) minmax(170px, 1.7fr) minmax(90px, .7fr) minmax(80px, .6fr); }
+.nxr .cv-cand-h { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; font-size: 15px; margin: 2px 0 6px; }
+.nxr .cv-line1 { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nxr .cv-rec:hover { background: var(--panel2); } .nxr .cv-rec.sel { background: var(--panel2); outline: 1px solid var(--line2); }
 .nxr .cv-rec:focus-visible { outline: 2px solid var(--tx); outline-offset: -2px; }
 .nxr .cv-rec.head { cursor: default; color: var(--muted); border-bottom: 1px solid var(--line); border-radius: 0; padding-top: 2px; padding-bottom: 4px; }
@@ -44,8 +47,9 @@
 .nxr .cv-tbl th { color: var(--muted); font-weight: 600; font-size: var(--cv-f); position: sticky; top: 0; background: var(--panel); z-index: 1; }
 .nxr .cv-tbl th.r, .nxr .cv-tbl td.r { text-align: right; font-family: var(--mono); }
 .nxr .cv-tbl th:nth-child(1) { width: 96px; } .nxr .cv-tbl td:first-child { white-space: normal; } .nxr .cv-tbl td:first-child .cr-act { white-space: normal; line-height: 1.15; text-align: center; } /* '체결·가격 엇갈림' 처럼 긴 라벨은 두 줄로 — 잘리지 않게 */
-.nxr .cv-tbl th:nth-child(2) { width: 72px; } .nxr .cv-tbl th.sp { width: 92px; } .nxr .cv-tbl th:nth-child(4) { width: 96px; }
-.nxr .cv-tbl th:nth-child(5) { width: 58px; } .nxr .cv-tbl th:nth-child(6) { width: 58px; } .nxr .cv-tbl th:nth-child(7) { width: 58px; }
+.nxr .cv-tbl th:nth-child(2) { width: 66px; } .nxr .cv-tbl th.scth { width: 132px; } .nxr .cv-tbl th.sp { width: 78px; } .nxr .cv-tbl th:nth-child(5) { width: 90px; }
+.nxr .cv-tbl th:nth-child(6) { width: 54px; } .nxr .cv-tbl th:nth-child(7) { width: 56px; } .nxr .cv-tbl th:nth-child(8) { width: 58px; }
+.nxr .cv-tbl td.sym { font-size: 14px; }
 .nxr .cv-tbl tbody tr { cursor: pointer; }
 .nxr .cv-tbl tbody tr:hover { background: var(--panel2); } .nxr .cv-tbl tbody tr.sel { background: var(--panel2); box-shadow: inset 3px 0 0 var(--tx); }
 .nxr .cv-tbl tbody tr:focus-visible { outline: 2px solid var(--tx); outline-offset: -2px; }
@@ -150,12 +154,19 @@
 .nxr .cv-rev .cr-rev-card.sel { outline: 1px solid var(--line2); }
 
 /* ── 폰 390 / 좁은 화면 ── */
-@media (max-width: 1300px) { .nxr .cv-tbl th:nth-child(6), .nxr .cv-tbl td:nth-child(6) { display: none; } }
+@media (max-width: 1700px) { .nxr .cv-tbl th:nth-child(7), .nxr .cv-tbl td:nth-child(7) { display: none; } } /* 대금× 는 점수 근거 줄·근거 4칸에 있다 */
 @media (max-width: 980px) {
   .nxr .cv-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "symp" "table"; }
   .nxr .cv-list { grid-area: table; } .nxr .cv-sel { grid-area: symp; }
   .nxr .cv-tbl .hm { display: none; }
-  .nxr .cv-tbl th:nth-child(1) { width: 84px; } .nxr .cv-tbl th:nth-child(2) { width: 62px; } .nxr .cv-tbl th.sp { width: 66px; } .nxr .cv-tbl th:nth-child(4) { width: auto; } .nxr .cv-tbl th:nth-child(5) { width: 58px; }
+  .nxr .cv-tbl th:nth-child(1) { width: 84px; } .nxr .cv-tbl th:nth-child(2) { width: 62px; } .nxr .cv-tbl th.scth { width: 92px; } .nxr .cv-tbl th.sp, .nxr .cv-tbl td.sp { display: none; } .nxr .cv-tbl th:nth-child(5) { width: auto; } .nxr .cv-tbl th:nth-child(6) { width: 58px; }
+  .nxr .cv-tbl td.sct .cv-sc-line { display: none; } /* 폰: 근거 한 줄은 아래 근거 판에서 — 표는 숫자·막대·신뢰만 */
+  .nxr .cv-scorebar { gap: 6px 8px; } .nxr .cv-scorebar .cr-sub { flex-basis: 100%; order: 9; }
+  .nxr .cv-rec.six { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .nxr .cv-rec.six > span:nth-child(4) { grid-column: 1 / -1; }
+  .nxr .cv-scp-t th:nth-child(2), .nxr .cv-scp-t td:nth-child(2), .nxr .cv-scp-t th:nth-child(4), .nxr .cv-scp-t td:nth-child(4) { display: none; } /* 폰: 기준·세기는 접힌 식 요약으로 */
+  .nxr .cv-sc-row { flex-wrap: wrap; gap: 4px 6px; } .nxr .cv-tbl td.sct .cv-sc-bar { width: 44px; }
+  .nxr .cv-scp-t td.kv { min-width: 0; max-width: none; } .nxr .cv-scp-t th, .nxr .cv-scp-t td { padding: 4px 4px; } .nxr .cv-scp-t td.kv .raw, .nxr .cv-scp-t td.kv .asof { padding-left: 0; }
   .nxr .cv-tbl th, .nxr .cv-tbl td { padding: 5px 3px; }
   .nxr .cv-tbl td .cr-act { padding: 1px 5px; }
   .nxr .cv-tbl td.sp svg { max-width: 60px; }
@@ -167,3 +178,50 @@
   .nxr .cv-marklist button { grid-template-columns: 14px 86px minmax(0, 1fr); } .nxr .cv-marklist .k { display: none; }
   .nxr .cv-symh h3 { font-size: 20px; }
 }
+
+/* ── 활동 점수(0–100, 규칙 세기 · 승률 아님) — 칸 · 막대 · 신뢰 · 정렬 막대 · 분해표 ── */
+.nxr .cv { --k-price: #e07a5f; --k-volume: #d9a441; --k-oi: #7fb8a4; --k-flow: #c7a0e8; --k-fund: #8aa4c8; }
+.nxr .cv-scorebar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 0 8px; border-bottom: 1px solid var(--line); margin-bottom: 6px; font-size: var(--cv-f); }
+.nxr .cv-topl { font-size: 15px; color: var(--tx); } .nxr .cv-topl i { font-style: normal; font-family: var(--mono); background: var(--panel2); border-radius: var(--rpill); padding: 0 8px; margin-left: 2px; }
+.nxr .cv-topl.dim { color: var(--muted); font-weight: 500; }
+.nxr .cv-sortctl { display: inline-flex; gap: 4px; }
+.nxr .cv-minsc { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.nxr .cv-minsc select { font: inherit; font-size: var(--cv-f); color: var(--tx); background: var(--panel2); border: 1px solid var(--line2); border-radius: var(--r1); padding: 4px 6px; min-height: 32px; }
+.nxr .cv-tbl td.sct { white-space: normal; line-height: 1.3; }
+.nxr .cv-tbl td.sct .cv-sc-row { flex-wrap: wrap; gap: 3px 5px; } .nxr .cv-tbl td.sct .cv-sc-bar { width: 50px; } .nxr .cv-tbl td.sct .cv-conf { padding: 0 5px; line-height: 17px; }
+.nxr .cv-score { display: inline-flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 100%; vertical-align: middle; }
+.nxr .cv-sc-row { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.nxr .cv-sc-n { font-family: var(--mono); font-size: 16px; font-weight: 700; min-width: 26px; text-align: right; color: var(--tx); }
+.nxr .cv-score.none .cv-sc-n { color: var(--muted); font-weight: 600; }
+.nxr .cv-score.c-low .cv-sc-n { color: var(--muted); }
+.nxr .cv-sc-bar { display: inline-flex; width: 72px; height: 8px; border-radius: 4px; background: var(--panel2); overflow: hidden; flex: 0 0 auto; }
+.nxr .cv-sc-bar i { display: block; height: 100%; background: var(--tx); }
+.nxr .k-price { background: var(--k-price) !important; } .nxr .k-volume { background: var(--k-volume) !important; } .nxr .k-oi { background: var(--k-oi) !important; } .nxr .k-flow { background: var(--k-flow) !important; } .nxr .k-fund { background: var(--k-fund) !important; }
+.nxr .cv-score.c-low .cv-sc-bar i { opacity: .5; }
+.nxr .cv-conf { font-style: normal; font-size: var(--cv-f); line-height: 18px; padding: 0 6px; border-radius: var(--rpill); border: 1px solid var(--line2); color: var(--muted); white-space: nowrap; }
+.nxr .cv-conf.c-high { color: var(--tx); border-color: var(--tx); } .nxr .cv-conf.c-mid { color: var(--tx); border-style: dashed; } .nxr .cv-conf.c-low { color: var(--distrib, #d9775f); border-color: currentColor; }
+.nxr .cv-sc-line { display: block; font-size: var(--cv-f); color: var(--muted); white-space: normal; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
+.nxr .cv-score.none .cv-sc-line { color: var(--muted); }
+.nxr .cv-rec .cv-score .cv-sc-bar { width: 56px; }
+/* 분해표 */
+.nxr .cv-scp { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.nxr .cv-scp-h { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 15px; }
+.nxr .cv-scp-h .cr-sub { flex-basis: 100%; }
+.nxr .cv-scp-wrap { overflow-x: auto; margin-top: 6px; }
+.nxr .cv-scp-t { width: 100%; border-collapse: collapse; font-size: var(--cv-f); }
+.nxr .cv-scp-t th, .nxr .cv-scp-t td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; line-height: 1.4; }
+.nxr .cv-scp-t th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.nxr .cv-scp-t th.r, .nxr .cv-scp-t td.r { text-align: right; font-family: var(--mono); white-space: nowrap; }
+.nxr .cv-scp-t td.kv { min-width: 140px; max-width: 230px; } .nxr .cv-scp-t td.kv .raw { display: block; font-family: var(--mono); color: var(--tx); margin-top: 2px; padding-left: 15px; white-space: normal; overflow-wrap: anywhere; font-size: var(--cv-f); }
+.nxr .cv-scp-t td:nth-child(2) { min-width: 84px; max-width: 120px; white-space: normal; overflow-wrap: anywhere; }
+.nxr .cv-scp-t tr.na td.kv .raw { color: var(--muted); font-family: inherit; }
+.nxr .cv-scp-t td.kv .asof { display: block; font-size: 14px; margin-top: 2px; padding-left: 15px; white-space: normal; overflow-wrap: anywhere; }
+.nxr .cv-scp-t th.r, .nxr .cv-scp-t td.r { padding-left: 4px; padding-right: 4px; }
+.nxr .cv-scp-n { font-family: var(--mono); color: var(--tx); }
+.nxr .cv-sc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; font-size: var(--cv-f); }
+.nxr .cv-sc-head .cv-score { flex-direction: row; align-items: center; gap: 10px; flex-wrap: wrap; } .nxr .cv-sc-head .cv-sc-line { display: inline; -webkit-line-clamp: unset; }
+.nxr .cv-sc-jump { color: var(--muted); font-size: var(--cv-f); white-space: nowrap; }
+.nxr .cv-scp-t tr.na td { color: var(--muted); }
+.nxr .cv-sc-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+.nxr .cv-scp-sum { margin-top: 6px; line-height: 1.5; } .nxr .cv-scp-sum b { color: var(--tx); font-family: var(--mono); }
+.nxr .cv-scp-f { margin-top: 6px; font-size: var(--cv-f); } .nxr .cv-scp-f summary { cursor: pointer; color: var(--muted); } .nxr .cv-scp-f p { margin: 6px 0 0; line-height: 1.55; }

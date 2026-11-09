@@ -129,7 +129,7 @@ describe('크라임 레이더 — 선택·딥링크·탭', () => {
     expect(document.querySelectorAll('.cv-tbl tbody tr').length).toBe(3);
     fireEvent.change(screen.getByLabelText('심볼 검색'), { target: { value: 'qui' } });
     expect(document.querySelectorAll('.cv-tbl tbody tr').length).toBe(1);
-    const oiCell = document.querySelector('#cr-row-QUIET td:nth-child(7)')!;
+    const oiCell = document.querySelector('#cr-row-QUIET td:nth-child(8)')!; // 3열 = 활동 점수 → OI 는 8열
     expect(oiCell.textContent).toBe('없음');
     fireEvent.click(document.getElementById('cr-row-QUIET')!);
     expect(window.location.search).toContain('sym=QUIET');
@@ -192,5 +192,120 @@ describe('근거 차트 — 사건 표식과 초점', () => {
     expect(document.querySelector('#cr-row-JCT .cv-spn')?.textContent).toBe('1∅');
     expect(document.querySelector('#cr-row-JCT .cv-sp')?.getAttribute('title')).toContain('5분 표본 4/5점');
     await waitFor(() => expect(document.querySelector('#cr-row-QUIET .cv-sp.na')).not.toBeNull());
+  });
+});
+
+/* ───────── 활동 점수(0–100) — 칸·지금 볼 것·정렬·분해표 (★예시★) ───────── */
+describe('크라임 레이더 — 활동 점수·지금 볼 것', () => {
+  it('점수 칸: 숫자 + 요소별 기여 막대 + 신뢰 배지 + 한 줄 근거; 측정 못 한 행은 0 이 아니라 "—" 와 사유', async () => {
+    render(<CrimeRadar />);
+    await screen.findByText('측정 중');
+    fireEvent.click(screen.getByRole('tab', { name: /전체 3종/ }));
+    const jct = document.querySelector('#cr-row-JCT td.sct')!;
+    expect(jct.querySelector('.cv-sc-n')!.textContent).toMatch(/^\d+$/);
+    expect(Number(jct.querySelector('.cv-sc-n')!.textContent)).toBeGreaterThan(0);
+    expect(jct.querySelectorAll('.cv-sc-bar i').length).toBeGreaterThanOrEqual(3); // 가격·대금·OI·펀딩 기여(체결은 50% → 0)
+    expect(jct.querySelector('.cv-conf')!.textContent).toBe('높음');
+    expect(jct.querySelector('.cv-sc-line')!.textContent).toContain('가격 반응 15m -11.1% 기준 7.4배');
+    expect(jct.getAttribute('title') || jct.querySelector('.cv-score')!.getAttribute('title')).toContain('승률 아님');
+    const mplx = document.querySelector('#cr-row-MPLX td.sct')!;
+    expect(mplx.querySelector('.cv-sc-n')!.textContent).toBe('—');
+    expect(mplx.textContent).toContain('활동 보드 밖');
+    expect(mplx.textContent).not.toMatch(/\b0\b/);
+    // 머리글·꼬리말에 승률이라는 말이 없다
+    expect(text().replace(/승률 아님|승률·기대수익/g, '')).not.toContain('승률'); // 승률은 부정문으로만 등장
+    expect(text()).toContain('규칙 세기 0–100, 승률 아님');
+  });
+  it('보드가 오래되면 모든 행이 점수 없음(0 아님) 이고 지금 볼 것이 없다', async () => {
+    routes['api/crime/radar'] = RADAR(true);
+    render(<CrimeRadar />);
+    await screen.findAllByText('판단불가', { exact: false });
+    fireEvent.click(screen.getByRole('tab', { name: /전체 3종/ }));
+    const ns = Array.from(document.querySelectorAll('.cv-tbl td.sct .cv-sc-n')).map((e) => e.textContent);
+    expect(ns.length).toBe(3);
+    expect(ns.every((v) => v === '—')).toBe(true);
+    expect(text()).toContain('보드 자료 오래됨');
+    expect(text()).toContain('지금 볼 것 없음');
+  });
+  it('지금 볼 것: 점수순 상위 8 만 보이고 나머지 N개는 접힘 → 펼치기 → 활동 상태순으로 바꾸면 옛 정렬', async () => {
+    const many: any = { ...RADAR(false) };
+    const rows = Array.from({ length: 12 }, (_, i) => row({ sym: `EX${String(i).padStart(2, '0')}`, ret_1h: 3.2 + i * 1.7, ret_15m: 0.4 + i * 0.5, ret_4h: 2 + i, vol_x: 1 + i * 0.8, act_code: 'surge_up', act_label: '급등', act_strength: 12 - i /* 옛 정렬은 EX00 이 1등 */ }));
+    many.rows = rows; many.n = 12; many.n_small = 12; many.counts = { 보유의심: 12 }; many.act_counts = { surge_up: 12 };
+    routes['api/crime/radar'] = many;
+    render(<CrimeRadar />);
+    await screen.findByText('측정 중');
+    const syms = () => Array.from(document.querySelectorAll('.cv-tbl tbody tr td.sym')).map((e) => e.textContent);
+    expect(syms().length).toBe(8);
+    expect(syms()[0]).toBe('EX11'); // 점수 1등 = 움직임 가장 큰 행
+    expect(text()).toContain('지금 볼 것 8');
+    const rest = screen.getByRole('button', { name: '나머지 4개 펼치기' });
+    fireEvent.click(rest);
+    expect(syms().length).toBe(12);
+    expect(screen.getByRole('button', { name: '지금 볼 것 8개만' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '활동 상태순' }));
+    expect(syms()[0]).toBe('EX00');
+    expect(syms().length).toBe(12);
+    expect(text()).toContain('활동 상태 → 임계값 대비 세기(옛 정렬)');
+    // 최소 점수 거르기
+    fireEvent.click(screen.getByRole('button', { name: '점수순' }));
+    fireEvent.change(screen.getByLabelText('최소 점수'), { target: { value: '60' } });
+    const n60 = syms().length;
+    expect(n60).toBeGreaterThan(0); expect(n60).toBeLessThan(12);
+    for (const n of Array.from(document.querySelectorAll('.cv-tbl td.sct .cv-sc-n'))) expect(Number(n.textContent)).toBeGreaterThanOrEqual(60);
+  });
+  it('딥링크 ?sym= 이 접힌 나머지에 있으면 접힘을 풀어 그 행이 보인다', async () => {
+    const many: any = { ...RADAR(false) };
+    many.rows = Array.from({ length: 12 }, (_, i) => row({ sym: `EX${String(i).padStart(2, '0')}`, ret_1h: 3.2 + i * 1.7, vol_x: 1 + i * 0.8, act_code: 'surge_up', act_label: '급등' }));
+    many.n = 12;
+    routes['api/crime/radar'] = many; routes['api/crime/radar?sym=EX00'] = { ok: true, sym: 'EX00', detail: null };
+    window.history.replaceState(null, '', '/?hub=nexus&nx=%2Fcrime&sym=EX00');
+    render(<CrimeRadar />);
+    await screen.findByText('측정 중');
+    await waitFor(() => expect(document.getElementById('cr-row-EX00')).not.toBeNull());
+  });
+  it('기록판 "우리 신호 먼저": 점수 열 + 한 줄 근거, 긴 사유는 제목(툴팁)으로만', async () => {
+    render(<CrimeRadar />);
+    await screen.findByText('측정 중');
+    const head = document.querySelector('.cv-rec.six.head')!;
+    expect(head.textContent).toContain('점수');
+    const li = Array.from(document.querySelectorAll('.cv-rec.six:not(.head)'));
+    expect(li.length).toBe(1);
+    expect(li[0]!.querySelector('.cv-sc-n')!.textContent).toMatch(/^\d+$/);
+    expect(li[0]!.querySelector('.cv-line1')!.getAttribute('title')).toContain('1시간 가격 +2.6%');
+    expect(text()).toContain('활동 점수순(지금 레이더 행 값, 승률 아님)');
+  });
+  it('근거 판: 점수 분해표(요소·원값·자료 시각·기준·배수·세기·무게·기여점) + 기여 합 = 점수 + 빠진 요소 명시 + 식·검증 요약', async () => {
+    window.history.replaceState(null, '', '/?hub=nexus&nx=%2Fcrime&sym=QUIET');
+    routes['api/crime/radar?sym=QUIET'] = { ok: true, sym: 'QUIET', detail: null };
+    render(<CrimeRadar />);
+    await screen.findByText('측정 중');
+    const scp = await waitFor(() => { const e = document.querySelector('.cv-scp'); if (!e) throw new Error('no panel'); return e; });
+    const ths = Array.from(scp.querySelectorAll('thead th')).map((e) => e.textContent);
+    expect(ths).toEqual(['요소 · 원값', '기준(임계값)', '배수', '세기', '무게', '기여점']);
+    const trs = Array.from(scp.querySelectorAll('tbody tr'));
+    expect(trs.length).toBe(5);
+    const contribs = trs.map((tr) => tr.querySelectorAll('td')[5]!.textContent!);
+    const sum = contribs.filter((c) => c !== '제외').reduce((a, c) => a + Number(c), 0);
+    const score = Number(document.querySelector('.cv-sc-head .cv-sc-n')!.textContent);
+    expect(Math.abs(sum - score)).toBeLessThanOrEqual(0.5);
+    expect(trs.some((tr) => tr.className === 'na')).toBe(false); // QUIET 은 다섯 요소 측정(예시 행이 OI·펀딩 값을 가짐)
+    expect(scp.textContent).toContain('2026-11-09 05:50:27 KST');
+    expect(scp.textContent).toContain('다섯 요소 모두 측정');
+    expect(scp.textContent).toContain('승률·기대수익·추천·검증된 기회가 아니다');
+    expect(scp.querySelector('details summary')!.textContent).toBe('식·무게·검증 요약');
+    expect(scp.textContent).toContain('오를 것"이 아니다');
+    // 요소 빠진 행: OI·펀딩 없음 → 제외 2개, 신뢰 보통
+    cleanup();
+    window.history.replaceState(null, '', '/?hub=nexus&nx=%2Fcrime&sym=NOOI');
+    const r2: any = { ...RADAR(false) }; r2.rows = [...r2.rows, row({ sym: 'NOOI', oi_1h: null, oi_4h: null, funding: null, perp: null, src_venue: 'bn' })]; r2.n = 4;
+    routes['api/crime/radar'] = r2; routes['api/crime/radar?sym=NOOI'] = { ok: true, sym: 'NOOI', detail: null };
+    render(<CrimeRadar />);
+    await screen.findByText('측정 중');
+    const scp2 = await waitFor(() => { const e = document.querySelector('.cv-scp'); if (!e) throw new Error('no panel'); return e; });
+    expect(scp2.querySelectorAll('tbody tr.na').length).toBe(2);
+    expect(scp2.textContent).toContain('빠진 요소(분모에서도 제외, 0 아님): 미결제약정 변화, 펀딩');
+    expect(document.querySelector('.cv-sc-head .cv-conf')!.textContent).toBe('보통');
+    expect(scp2.querySelector('.cv-scp-n')!.textContent).toContain('신뢰 보통');
+    expect(scp2.textContent).toContain('측정된 무게 75');
   });
 });
