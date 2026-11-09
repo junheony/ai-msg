@@ -420,8 +420,9 @@ export function createAutopilot(d: AutopilotDeps) {
         if (hold) { acts.push({ item: w.branch, cls: 'done-unshipped', act: '배포 보류 (루프 검증)', result: hold, ok: false }); for (const a of related) marks.approvals[a.id] = `msg-autopilot: 루프 검증 대기 — ${hold.slice(0, 60)}`; continue; }
         if (dry) { acts.push({ item: w.branch, cls: 'done-unshipped', act: 'rebase → test → build → 머지 → 재시작', result: `예정 · main 보다 ${ahead}커밋 앞섬`, ok: true }); continue; }
         if (shipped) { acts.push({ item: w.branch, cls: 'done-unshipped', act: '배포', result: '다음 주기 (한 번에 하나씩)', ok: false }); for (const a of related) marks.approvals[a.id] = 'msg-autopilot: 다음 주기에 테스트 후 자동 머지'; continue; }
-        shipped = true;
         const res = await this.ship(w.dir, w.branch);
+        // the one real ship of this tick (test + build + restart); an already-on-main branch does not use it up
+        if (!res.noop) shipped = true;
         st.ship[w.branch] = { head: res.head ?? head, main: res.main ?? mainHead, result: res.ok ? 'merged' : 'blocked', why: res.why, at };
         acts.push({ item: w.branch, cls: 'done-unshipped', act: 'rebase → test → build → 머지 → 재시작', result: res.why, ok: res.ok });
         if (res.ok) {
@@ -595,7 +596,7 @@ export function createAutopilot(d: AutopilotDeps) {
     },
 
     /** rebase → test → build → ff-merge → build + build:server → restart. `retry`: nothing went wrong with the branch. */
-    async ship(dir: string, branch: string): Promise<{ ok: boolean; retry?: boolean; why: string; head?: string; main?: string }> {
+    async ship(dir: string, branch: string): Promise<{ ok: boolean; retry?: boolean; noop?: boolean; why: string; head?: string; main?: string }> {
       const dirty = (await git(dir, ['status', '--porcelain', '--untracked-files=no'])).out.trim();
       if (dirty) return { ok: false, why: '워크트리에 커밋 안 된 변경이 있음' };
       const top = (await git(aiMsg, ['rev-parse', '--abbrev-ref', 'HEAD'])).out.trim();
@@ -615,7 +616,7 @@ export function createAutopilot(d: AutopilotDeps) {
       const head = (await git(dir, ['rev-parse', branch])).out.trim();
       const mainHead = (await git(aiMsg, ['rev-parse', 'main'])).out.trim();
       // the same patches were already put on main (cherry-picked): the rebase dropped them, nothing to ship
-      if ((await git(dir, ['rev-list', '--count', `main..${branch}`])).out.trim() === '0') return { ok: true, why: '이미 main 에 같은 변경이 있음 (rebase 뒤 남은 커밋 0) — 재시작 안 함', head, main: mainHead };
+      if ((await git(dir, ['rev-list', '--count', `main..${branch}`])).out.trim() === '0') return { ok: true, noop: true, why: '이미 main 에 같은 변경이 있음 (rebase 뒤 남은 커밋 0) — 재시작 안 함', head, main: mainHead };
       const test = await sh(['npm', 'test', '--silent', '--', '--retry=2'], { cwd: dir, timeoutMs: 20 * 60_000 });
       if (test.code !== 0) return { ok: false, why: `테스트 실패: ${tail(test.out, 200)}`, head, main: mainHead };
       const build = await sh(['npm', 'run', 'build', '--silent'], { cwd: dir, timeoutMs: 15 * 60_000 });
