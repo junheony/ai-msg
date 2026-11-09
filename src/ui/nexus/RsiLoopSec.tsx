@@ -21,7 +21,7 @@ export type RsiBoard = { ts: number; ver: string; stages: string[]; axes: RsiAxi
 const STAGE_KO: Record<string, string> = { detect: '탐지', outcome: '결과', score: '채점', propose: '제안', validate: '검증', shadow: '섀도', approve: '승인' };
 const STATUS_KO: [string, string][] = [['card', '카드'], ['shadow', '섀도 중'], ['shadow_pass', '섀도 통과'], ['holdout_fail', '검증 실패'], ['shadow_fail', '섀도 실패'], ['approved', '승인'], ['rejected', '거절']];
 
-const fmt = (v: number | null | undefined, unit = '') => (typeof v === 'number' && Number.isFinite(v) ? `${Math.abs(v) < 10 && !Number.isInteger(v) ? v.toFixed(3) : v}${unit}` : '—');
+const fmt = (v: number | null | undefined, unit = '') => (typeof v === 'number' && Number.isFinite(v) ? `${Math.abs(v) < 10 && !Number.isInteger(v) ? Number(v.toFixed(3)) : v}${unit}` : '—');
 const ago = (tsS: number, nowMs: number) => { const m = Math.max(0, Math.round((nowMs / 1000 - tsS) / 60)); return m < 60 ? `${m}분 전` : `${Math.round(m / 60)}시간 전`; };
 
 export function Trend({ pts, w = 72, h = 18 }: { pts: { v: number }[]; w?: number; h?: number }) {

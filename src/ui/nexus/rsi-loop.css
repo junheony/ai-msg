@@ -18,7 +18,11 @@
 .nxr .nx-ov .rsi-err[open] > summary::before { content: '▾ '; }
 @media (max-width: 640px) {
   .nxr .nx-ov .rsi-rows { display: block; }
-  .nxr .nx-ov .rsi-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 6px 0; border-top: 1px solid var(--line2); }
-  .nxr .nx-ov .rsi-h { flex-basis: 100%; }
-  .nxr .nx-ov .rsi-s { flex-basis: 100%; }
+  .nxr .nx-ov .rsi-row { display: grid; grid-template-columns: 76px 84px minmax(0, 1fr); grid-template-areas: "t t h" "tr d s"; gap: 2px 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line2); }
+  .nxr .nx-ov .rsi-t { grid-area: t; }
+  .nxr .nx-ov .rsi-h { grid-area: h; text-align: right; }
+  .nxr .nx-ov .rsi-h { white-space: normal; font-size: var(--fs-sm); }
+  .nxr .nx-ov .rsi-row > .rsi-tr { grid-area: tr; }
+  .nxr .nx-ov .rsi-dots { grid-area: d; }
+  .nxr .nx-ov .rsi-s { grid-area: s; text-align: right; }
 }
