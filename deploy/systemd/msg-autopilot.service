@@ -1,0 +1,18 @@
+# msg-autopilot — one tick (scripts/msg-autopilot.ts run). Started by msg-autopilot.timer every 10 minutes.
+# flock -n: a tick still running (a merge's test + build can take minutes) makes the next one exit at once.
+# Kill switch: touch ~/.msg-autopilot.stop. Install: see deploy/systemd/README.md.
+[Unit]
+Description=MSG autopilot tick (leftovers, stalls, DONE ai-msg branches, fix jobs)
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/ai-msg
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStartPre=/usr/bin/mkdir -p %h/.msg/autopilot
+ExecStart=/usr/bin/flock -n -E 0 %h/.msg/autopilot/lock %h/ai-msg/node_modules/.bin/tsx scripts/msg-autopilot.ts run
+# The jobs a tick starts outlive it: only the tick process itself is stopped when it exits.
+KillMode=process
+TimeoutStartSec=50min
+Nice=10
+NoNewPrivileges=yes

@@ -1,0 +1,11 @@
+[Unit]
+Description=MSG autopilot every 10 minutes
+
+[Timer]
+OnBootSec=7min
+OnUnitActiveSec=10min
+AccuracySec=1min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

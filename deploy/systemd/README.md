@@ -35,3 +35,25 @@ systemctl --user enable --now msg-boss.timer msg-boss-weekly.timer msg-usage-aud
 ```
 
 Try without writing: `npx tsx scripts/msg-boss.ts dry`, `npx tsx scripts/msg-usage-audit.ts dry`, `npx tsx scripts/msg-route.ts --file BRIEF.md`.
+
+# msg-autopilot (systemd --user)
+
+Every 10 minutes, one tick of `scripts/msg-autopilot.ts run` (src/server/hub/controls/autopilot.ts). On by default once
+installed, unlike msg-loop. Each tick:
+- stops leftover processes of jobs that already reported, but only ones the job folder's pid file proves it started;
+- resumes stalls once;
+- ships DONE ai-msg worktree branches (rebase, test, build, ff-merge, restart ai-msg.service);
+- files one approval for other repos;
+- sends fix jobs for blocked work an agent can fix.
+
+Limits: 12 launches a day, 4 of its own jobs at once.
+
+```sh
+cp ~/ai-msg/deploy/systemd/msg-autopilot.service ~/ai-msg/deploy/systemd/msg-autopilot.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now msg-autopilot.timer
+```
+
+- Dry run: `cd ~/ai-msg && npx tsx scripts/msg-autopilot.ts dry`. Status: `… status`, `journalctl --user -u msg-autopilot`.
+- Stop: `touch ~/.msg-autopilot.stop` (checked first every tick; remove it by hand to resume).
+- Log: `~/wiki/log/autopilot/YYYY-MM-DD.md`, `~/.msg/autopilot/ticks.jsonl`, and the activity line `msg-autopilot`.

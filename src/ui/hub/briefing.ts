@@ -236,6 +236,8 @@ export function leaksOf(modes: HubMode[], game: HubGame | null, ctl: ControlsSta
   const rs = runs ?? [];
   for (const r of rs) {
     if (isLive(r) || r.working || r.statusKind !== 'blocked') continue;
+    // msg-autopilot took it: a later run replaced it, or a fix job is live on it (shown under 고리 위의 일 instead)
+    if (r.autopilot?.hide) continue;
     // quota-blocked runs are not actionable bottlenecks — reset time is on the limits chip
     if (r.limitHit || /limit|한도/i.test(r.status ?? '')) continue;
     const t = endOf(r);
@@ -310,7 +312,8 @@ export interface Decide {
 export function decisionsOf(ctl: ControlsState | null, held: DecideHeld): { items: Decide[]; held: ApprovalItem[]; locked: ApprovalItem[] } | null {
   if (!ctl) return null;
   const pending = [...ctl.approvals.pending].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const open = pending.filter((a) => !a.locked);
+  // a merge msg-autopilot ships under the owner's standing MSG approval is not the owner's to decide
+  const open = pending.filter((a) => !a.locked && !a.autopilot);
   const items = open.filter((a) => !held[a.id]).slice(0, DECIDE_MAX).map((a) => ({
     item: a,
     who: modeLabel(a.mode) || a.mode,

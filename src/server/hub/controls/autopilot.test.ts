@@ -1,0 +1,266 @@
+import { describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import type { ApprovalItem, ApprovalsService } from './approvals';
+import { readMarks } from './autopilot-marks';
+import { AP_DAILY_CAP, chainBase, classify, createAutopilot, pidfileOwns, supersededBy, triage, type Sh } from './autopilot';
+import { createJobs, type JobsService, type ProcInfo, type RunItem } from './jobs';
+
+const NOW = Date.parse('2026-11-10T03:00:00Z');
+const MIN = 60_000;
+const iso = (ms: number) => new Date(ms).toISOString();
+const run = (o: Partial<RunItem>): RunItem => ({ id: 'jobs:x', root: 'jobs', name: 'x', path: '~/jobs/x', title: '작업', mode: 'msg', engine: 'claude', account: 'b', launchedByMsg: true, pids: [], alive: false, startedAt: iso(NOW - 200 * MIN), endedAt: iso(NOW - 60 * MIN), elapsedMs: 30 * MIN, status: 'DONE', statusKind: 'done', limitHit: false, hasReport: true, hasLog: true, locked: null, cwd: null, updatedAt: iso(NOW - 60 * MIN), source: 'msg', bot: null, working: false, live: false, stalled: null, movedAt: iso(NOW - 60 * MIN), reason: null, summary: null, loop: null, ...o } as RunItem);
+
+/* ───────── rules ───────── */
+
+describe('autopilot rules', () => {
+  it('classifies running, stalled, leftover, blocked, done and locked', () => {
+    expect(classify(run({ alive: true, live: true, hasReport: false, statusKind: 'none', status: null }), NOW)).toBe('running');
+    expect(classify(run({ alive: true, hasReport: false, statusKind: 'none', status: null, stalled: 'quiet', movedAt: iso(NOW - 61 * MIN) }), NOW)).toBe('stalled');
+    // quiet but under an hour: not yet
+    expect(classify(run({ alive: true, hasReport: false, statusKind: 'none', status: null, stalled: 'quiet', movedAt: iso(NOW - 40 * MIN) }), NOW)).toBe('running');
+    expect(classify(run({ alive: true, stalled: 'reported' }), NOW)).toBe('leftover');
+    expect(classify(run({ statusKind: 'blocked', status: 'BLOCKED: x' }), NOW)).toBe('blocked');
+    expect(classify(run({}), NOW)).toBe('done');
+    expect(classify(run({ alive: true, locked: 'keys' }), NOW)).toBe('locked');
+  });
+  it('sees a later DONE run of the same chain as replacing a blocked one', () => {
+    expect(chainBase('brawl-resume-1109c')).toBe('brawl-resume-1109');
+    const old = run({ id: 'jobs:brawl-resume-1109b', name: 'brawl-resume-1109b', title: 'b', statusKind: 'blocked', endedAt: iso(NOW - 300 * MIN) });
+    const fin = run({ id: 'jobs:brawl-resume-1109f', name: 'brawl-resume-1109f', title: 'f', endedAt: iso(NOW - 100 * MIN) });
+    expect(supersededBy(old, [old, fin])?.id).toBe('jobs:brawl-resume-1109f');
+    expect(supersededBy(fin, [old, fin])).toBeNull();
+    expect(supersededBy(run({ name: 'other', statusKind: 'blocked', endedAt: iso(NOW - 300 * MIN) }), [fin])).toBeNull();
+  });
+  it('leaves money, keys, deletion, public release and accounts with the owner', () => {
+    expect(triage('Upbit 에 IP 차단 문의 필요')).toBe('owner');
+    expect(triage('공개 배포 결정 필요')).toBe('owner');
+    expect(triage('API key 교체 필요')).toBe('owner');
+    expect(triage('gh auth login 필요')).toBe('owner');
+    expect(triage('vitest 3개 실패')).toBe('agent');
+    expect(triage('main 충돌')).toBe('agent');
+    expect(triage('nexus-native 가 진행 중이라 탭을 남김')).toBe('agent');
+    expect(triage('그냥 멈춤')).toBe('unclear');
+  });
+  it('trusts a pid file only when its process started when the file was written', () => {
+    const f = NOW - 24 * 60 * MIN;
+    expect(pidfileOwns({ fileMtimeMs: f, procStartMs: f - 2000 })).toBe(true);
+    expect(pidfileOwns({ fileMtimeMs: f, procStartMs: f - 20 * MIN })).toBe(false);
+    expect(pidfileOwns({ fileMtimeMs: f, procStartMs: f + 5 * MIN })).toBe(false);
+  });
+});
+
+/* ───────── one tick against fakes ───────── */
+
+async function setup(runs: RunItem[], o: { pending?: Partial<ApprovalItem>[]; sh?: (argv: string[]) => Sh; proc?: (pid: number) => ProcInfo | null; ports?: Map<number, number[]>; startMs?: number } = {}) {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'ap-'));
+  const root = path.join(home, '.msg');
+  for (const r of runs) if (r.root === 'jobs') await fs.mkdir(path.join(home, 'jobs', r.name), { recursive: true });
+  const killed: number[] = [];
+  const created: { brief: string; cwd?: string; title?: string }[] = [];
+  const reruns: { id: string; note?: string; model?: string }[] = [];
+  const decided: string[] = [];
+  const requested: string[] = [];
+  const jobs = {
+    list: async () => runs,
+    read: async (_id: string, what: string) => ({ text: what === 'brief' ? '# 작업\n할 일' : '', truncated: false }),
+    rerun: async (id: string, _e: string, x: { note?: string; model?: string } = {}) => { reruns.push({ id, ...x }); return { run: run({ id: `jobs:${id.slice(5)}-r`, alive: true }), jobDir: `~/jobs/${id.slice(5)}-r` }; },
+    create: async (x: { brief: string; cwd?: string; title?: string }) => { created.push(x); return { run: run({ id: `jobs:fix-${created.length}`, alive: true }), jobDir: `~/jobs/fix-${created.length}` }; },
+  } as unknown as JobsService;
+  const approvals = {
+    list: async () => ({ pending: (o.pending ?? []).map((a) => ({ id: 'a1', from: 'boss', mode: 'msg', kind: 'generic', title: '', detail: '', links: [], createdAt: iso(NOW), locked: null, hook: false, ...a })), decided: [] }),
+    decide: async (id: string) => { decided.push(id); return {}; },
+    request: async (x: { title: string }) => { requested.push(x.title); return 'req-1'; },
+  } as unknown as ApprovalsService;
+  const ap = createAutopilot({
+    home, root, jobs, approvals, now: () => NOW, sleep: async () => {},
+    proc: async (pid) => (o.proc ? o.proc(pid) : null), procStartMs: async () => o.startMs ?? null,
+    listening: async () => o.ports ?? new Map(), kill: (pid) => { killed.push(pid); },
+    sh: async (argv) => (o.sh ? o.sh(argv) : { code: 1, out: '' }), claudeCount: async () => 2,
+    mergeFact: async () => null, selfPid: 1, parentPid: 1, wikiDir: path.join(home, 'wiki'),
+  });
+  return { home, root, ap, killed, created, reruns, decided, requested };
+}
+
+const alive = (pid: number, extra: Partial<ProcInfo> = {}): ProcInfo => ({ pid, alive: true, startTime: '1', cwd: '/x', cmdline: 'node vite', cgroup: '0::/user.slice/session-1.scope', ...extra });
+
+describe('autopilot tick', () => {
+  it('does nothing while the stop file exists', async () => {
+    const s = await setup([run({ alive: true, stalled: 'reported', pids: [{ pid: 50, alive: true, source: 'pidfile', file: 'dev.pid', stoppable: false, why: null }] })]);
+    await fs.writeFile(path.join(s.home, '.msg-autopilot.stop'), '');
+    const acts = await s.ap.tick();
+    expect(acts[0]!.result).toMatch(/아무것도 하지 않음/);
+    expect(s.killed).toEqual([]);
+  });
+
+  it('stops a reported job’s dev server its pid file proves, never a protected port, a service or a locked job', async () => {
+    const pidfile = (pid: number, file: string) => ({ pid, alive: true, source: 'pidfile' as const, file, stoppable: false, why: '이 작업의 프로세스인지 확인할 수 없음' });
+    const runs = [
+      run({ id: 'jobs:rot', name: 'rot', path: '~/jobs/rot', alive: true, stalled: 'reported', pids: [pidfile(50, 'dev.pid'), pidfile(51, 'preview.pid'), pidfile(52, 'svc.pid')] }),
+      run({ id: 'jobs:lk', name: 'lk', path: '~/jobs/lk', alive: true, locked: 'keys', pids: [pidfile(60, 'a.pid')] }),
+    ];
+    const s = await setup(runs, { ports: new Map([[51, [8771]]]), proc: (pid) => alive(pid, pid === 52 ? { cgroup: '0::/user.slice/user@1000.service/app.slice/x.service' } : {}) });
+    for (const f of ['dev.pid', 'preview.pid', 'svc.pid']) await fs.writeFile(path.join(s.home, 'jobs', 'rot', f), '1');
+    const st = await fs.stat(path.join(s.home, 'jobs', 'rot', 'dev.pid'));
+    // the processes started when the files were written
+    const s2 = await setup(runs, { ports: new Map([[51, [8771]]]), startMs: st.mtimeMs, proc: (pid) => alive(pid, pid === 52 ? { cgroup: '0::/user.slice/user@1000.service/app.slice/x.service' } : {}) });
+    await fs.rm(path.join(s2.home, 'jobs'), { recursive: true });
+    await fs.symlink(path.join(s.home, 'jobs'), path.join(s2.home, 'jobs'));
+    const acts = await s2.ap.tick();
+    expect(s2.killed).toEqual([50]);
+    const a = acts.find((x) => x.item === 'jobs:rot')!;
+    expect(a.result).toMatch(/51 \(보호 포트\)/);
+    expect(a.result).toMatch(/52 \(서비스 유닛 소속\)/);
+    expect(acts.find((x) => x.item === 'jobs:lk')!.cls).toBe('locked');
+    // and with no start time to compare, the pid file proves nothing
+    await s.ap.tick();
+    expect(s.killed).toEqual([]);
+  });
+
+  it('resumes a stalled job once with a RESUME note, then moves the same failure to BLOCKED', async () => {
+    const stalled = (id: string) => run({ id: `jobs:${id}`, name: id, path: `~/jobs/${id}`, alive: true, hasReport: false, statusKind: 'none', status: null, stalled: 'quiet', movedAt: iso(NOW - 90 * MIN), pids: [{ pid: 70, alive: true, source: 'msg', file: 'msg-job.json', stoppable: true, why: null }] });
+    const s = await setup([stalled('st')], { proc: () => null });
+    const acts = await s.ap.tick();
+    expect(s.killed).toEqual([70]);
+    expect(s.reruns).toHaveLength(1);
+    expect(s.reruns[0]!.note).toMatch(/RESUME/);
+    expect(s.reruns[0]!.model).toBe('sonnet');
+    expect(acts.find((a) => a.cls === 'stalled')!.ok).toBe(true);
+    // the resumed run stalls the same way: BLOCKED with the reason, no third run
+    const state = JSON.parse(await fs.readFile(path.join(s.root, 'autopilot', 'state.json'), 'utf8'));
+    expect(state.resumeOf['jobs:st-r']).toBe('jobs:st');
+    const s3 = await setup([stalled('st-r')], { proc: () => null });
+    await fs.mkdir(path.join(s3.root, 'autopilot'), { recursive: true });
+    await fs.writeFile(path.join(s3.root, 'autopilot', 'state.json'), JSON.stringify(state));
+    const acts3 = await s3.ap.tick();
+    expect(s3.reruns).toHaveLength(0);
+    expect(acts3.find((a) => a.cls === 'blocked')!.result).toMatch(/같은 실패 2회/);
+    expect(await fs.readFile(path.join(s3.home, 'jobs', 'st-r', 'REPORT.md'), 'utf8')).toMatch(/^STATUS: BLOCKED/);
+  });
+
+  it('hides replaced blocked runs, sends one fix job for an agent-fixable block and leaves owner work alone', async () => {
+    const runs = [
+      run({ id: 'jobs:brawl-1109', name: 'brawl-1109', title: 'a', statusKind: 'blocked', status: 'BLOCKED: x', endedAt: iso(NOW - 300 * MIN) }),
+      run({ id: 'jobs:brawl-1109f', name: 'brawl-1109f', title: 'f', endedAt: iso(NOW - 100 * MIN) }),
+      run({ id: 'jobs:b', name: 'b', path: '~/jobs/b', title: '빌드', statusKind: 'blocked', status: 'BLOCKED: npm run build 실패', reason: 'npm run build 실패' }),
+      run({ id: 'jobs:o', name: 'o', title: '키', statusKind: 'blocked', status: 'BLOCKED: API key 교체 필요', reason: 'API key 교체 필요' }),
+    ];
+    const s = await setup(runs);
+    await s.ap.tick();
+    expect(s.created).toHaveLength(1);
+    expect(s.created[0]!.cwd).toBe('~/jobs/b');
+    expect(s.created[0]!.brief).toMatch(/push 금지/);
+    const m = await readMarks(s.root);
+    expect(m.runs['jobs:brawl-1109']!.hide).toBe(true);
+    expect(m.runs['jobs:b']!.hide).toBe(true);
+    expect(m.runs['jobs:o']).toBeUndefined();
+    // the next tick does not send it again
+    await s.ap.tick();
+    expect(s.created).toHaveLength(1);
+    expect(await fs.readFile(path.join(s.home, 'wiki', '2026-11-10.md'), 'utf8')).toMatch(/수리 작업 보냄/);
+  });
+
+  it('stops launching at the daily cap', async () => {
+    const s = await setup([run({ id: 'jobs:b', name: 'b', statusKind: 'blocked', status: 'BLOCKED: test 실패', reason: 'test 실패' })]);
+    await fs.mkdir(path.join(s.root, 'autopilot'), { recursive: true });
+    await fs.writeFile(path.join(s.root, 'autopilot', 'state.json'), JSON.stringify({ day: '2026-11-10', dispatches: AP_DAILY_CAP }));
+    const acts = await s.ap.tick();
+    expect(s.created).toHaveLength(0);
+    expect(acts[0]!.result).toMatch(/하루 한도/);
+  });
+
+  it('a conflicting ai-msg branch: rebase aborted, fix job sent, its merge request taken off 정하실 일', async () => {
+    const calls: string[] = [];
+    const sh = (argv: string[]): Sh => {
+      const c = argv.slice(3).join(' ');
+      calls.push(`${argv[2]} ${c}`);
+      if (c === 'worktree list --porcelain') return { code: 0, out: `worktree ${argv[2]}\nHEAD 1\nbranch refs/heads/main\n\nworktree /w/ai-msg-x\nHEAD 2\nbranch refs/heads/feat/x\n` };
+      if (c.startsWith('rev-list --count')) return { code: 0, out: '3\n' };
+      if (c.startsWith('rev-parse --abbrev-ref')) return { code: 0, out: 'main\n' };
+      if (c.startsWith('rev-parse')) return { code: 0, out: 'abc123def456\n' };
+      if (c.startsWith('status')) return { code: 0, out: '' };
+      if (c === 'rebase main') return { code: 1, out: 'CONFLICT' };
+      if (c.startsWith('diff --name-only')) return { code: 0, out: 'src/a.ts\nsrc/b.css\n' };
+      return { code: 0, out: '' };
+    };
+    const wt = run({ id: 'wt:ai-msg-x', root: 'wt', name: 'ai-msg-x', path: '/w/ai-msg-x' });
+    const s = await setup([wt], { sh, pending: [{ id: 'm1', title: '머지 대기: feat/x', detail: '워크트리: /w/ai-msg-x' }] });
+    const acts = await s.ap.tick();
+    expect(calls.some((c) => c.endsWith('rebase --abort'))).toBe(true);
+    expect(calls.some((c) => c.includes('merge'))).toBe(false);
+    expect(acts.find((a) => a.cls === 'done-unshipped')!.result).toMatch(/main 충돌: 파일 2개/);
+    expect(s.created).toHaveLength(1);
+    expect(s.created[0]!.cwd).toBe('/w/ai-msg-x');
+    expect(s.created[0]!.brief).toMatch(/git rebase main/);
+    expect((await readMarks(s.root)).approvals['m1']).toMatch(/수리 작업/);
+    expect(s.decided).toEqual([]);
+  });
+
+  it('a clean ai-msg branch: tested, built, ff-merged, the hub restarted, its request closed', async () => {
+    const calls: string[] = [];
+    const sh = (argv: string[]): Sh => {
+      calls.push(argv.join(' '));
+      const c = argv.slice(3).join(' ');
+      if (argv[0] === 'systemctl' && argv[2] === 'is-active') return { code: 0, out: 'active\n' };
+      if (argv[0] !== 'git') return { code: 0, out: '' };
+      if (c === 'worktree list --porcelain') return { code: 0, out: `worktree /w/ai-msg\nbranch refs/heads/main\n\nworktree /w/ai-msg-y\nbranch refs/heads/feat/y\n` };
+      if (c.startsWith('rev-list --count')) return { code: 0, out: '2\n' };
+      if (c.startsWith('rev-parse --abbrev-ref')) return { code: 0, out: 'main\n' };
+      if (c.startsWith('rev-parse')) return { code: 0, out: 'fff000aaa111\n' };
+      return { code: 0, out: '' };
+    };
+    const s = await setup([run({ id: 'wt:ai-msg-y', root: 'wt', name: 'ai-msg-y', path: '/w/ai-msg-y' })], { sh, pending: [{ id: 'm2', title: '머지 대기: feat/y' }] });
+    const ap = createAutopilot({ home: s.home, root: s.root, jobs: { list: async () => [run({ id: 'wt:ai-msg-y', root: 'wt', name: 'ai-msg-y', path: '/w/ai-msg-y' })], read: async () => ({ text: '' }) } as unknown as JobsService, approvals: { list: async () => ({ pending: [{ id: 'm2', title: '머지 대기: feat/y', detail: '', locked: null, hook: false }], decided: [] }), decide: async (id: string) => { s.decided.push(id); return {}; } } as unknown as ApprovalsService, now: () => NOW, sleep: async () => {}, sh: async (a) => sh(a), claudeCount: async () => 0, mergeFact: async () => null, aiMsg: '/w/ai-msg', wikiDir: path.join(s.home, 'wiki') });
+    const acts = await ap.tick();
+    expect(calls).toContain('git -C /w/ai-msg-y rebase main');
+    expect(calls).toContain('npm test --silent');
+    expect(calls).toContain('git -C /w/ai-msg merge --ff-only feat/y');
+    expect(calls).toContain('npm run build:server --silent');
+    expect(calls).toContain('systemctl --user restart ai-msg.service');
+    expect(calls.some((c) => / push/.test(c))).toBe(false);
+    expect(acts.find((a) => a.cls === 'done-unshipped')!.ok).toBe(true);
+    expect(s.decided).toEqual(['m2']);
+  });
+});
+
+describe('autopilot ship lock', () => {
+  it('will not merge a branch whose files touch a trading area, whatever its brief said', async () => {
+    const sh = (argv: string[]): Sh => {
+      const c = argv.slice(3).join(' ');
+      if (c === 'worktree list --porcelain') return { code: 0, out: `worktree ${argv[2]}\nbranch refs/heads/main\n\nworktree /w/ai-msg-q\nbranch refs/heads/feat/q\n` };
+      if (c.startsWith('rev-list --count')) return { code: 0, out: '1\n' };
+      if (c.startsWith('diff --name-only main...')) return { code: 0, out: 'src/ui/quant.ts\n' };
+      return { code: 0, out: '' };
+    };
+    const s = await setup([run({ id: 'wt:ai-msg-q', root: 'wt', name: 'ai-msg-q', path: '/w/ai-msg-q' })], { sh });
+    const acts = await s.ap.tick();
+    expect(acts.find((a) => a.item === 'feat/q')!.cls).toBe('locked');
+    expect(s.created).toHaveLength(0);
+  });
+});
+
+/* ───────── jobs.ts: any work file moving is movement ───────── */
+
+describe('jobs movedAt', () => {
+  it('a worker writing run-opus-c.log, not run.log, is live, not stalled', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'apj-'));
+    const dir = path.join(home, 'jobs', 'j1');
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'BRIEF.md'), '# 조사\n');
+    await fs.writeFile(path.join(dir, 'pid.txt'), '4242\n');
+    await fs.writeFile(path.join(dir, 'run.log'), 'x');
+    await fs.writeFile(path.join(dir, 'dev.log'), 'x');
+    const old = new Date(Date.now() - 3 * 3600_000);
+    for (const f of ['BRIEF.md', 'pid.txt', 'run.log']) await fs.utimes(path.join(dir, f), old, old);
+    await fs.utimes(dir, old, old);
+    const proc = vi.fn(async (pid: number): Promise<ProcInfo> => ({ pid, alive: true, startTime: '1', cwd: dir, cmdline: 'claude -p x', cgroup: '0::/user.slice/session-1.scope' }));
+    const jobs = createJobs({ home, proc, msgRoot: path.join(home, '.msg') });
+    // only the dev server log moved: still stalled
+    expect((await jobs.get('jobs:j1')).stalled).toBe('quiet');
+    await fs.writeFile(path.join(dir, 'run-opus-c.log'), 'working');
+    const r = await jobs.get('jobs:j1');
+    expect(r.stalled).toBeNull();
+    expect(r.live).toBe(true);
+  });
+});

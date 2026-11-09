@@ -198,3 +198,13 @@ describe('그록봇 jobs and the loop on the overview', () => {
     expect(stall.text).toContain('같은 실패가 두 번');
   });
 });
+
+describe('msg-autopilot marks', () => {
+  it('keeps runs the autopilot took off 새는 곳 and its merges off 정하실 일', () => {
+    const leaks = leaksOf([], null, null, [run({ id: 'a', statusKind: 'blocked', status: 'BLOCKED: x', title: '가', autopilot: { note: '대신함', hide: true } }), run({ id: 'b', statusKind: 'blocked', status: 'BLOCKED: y', title: '나' })], T);
+    expect(leaks.map((l) => l.runId)).toEqual(['b']);
+    const ap = (id: string, o: Partial<ApprovalItem> = {}): ApprovalItem => ({ id, from: 'boss', mode: 'msg', kind: 'generic', title: id, detail: '', links: [], createdAt: iso(T), locked: null, hook: false, ...o } as ApprovalItem);
+    const d = decisionsOf(ctl({ approvals: { pending: [ap('owner'), ap('merge', { autopilot: '자동 머지' })], decided: [] } }), {});
+    expect(d!.items.map((i) => i.item.id)).toEqual(['owner']);
+  });
+});

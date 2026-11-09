@@ -8,6 +8,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { readMarks } from './autopilot-marks';
 import { approvalLock, LOCKED_LABEL } from './guard';
 import { RISK_LABEL, type Risk } from './next';
 import { ROUTE_ENGINES, ROUTE_KINDS, type RouteVerdict } from './router';
@@ -62,6 +63,8 @@ export interface ApprovalItem extends ApprovalRequest {
   decision?: ApprovalDecision;
   /** An executor hook exists for this kind (approve would run it); false = decision is only recorded. */
   hook: boolean;
+  /** msg-autopilot is shipping it under the owner's standing MSG merge approval: not a 정하실 일 (autopilot-marks.ts). */
+  autopilot?: string;
 }
 
 export const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
@@ -175,6 +178,8 @@ export function createApprovals(deps: ApprovalsDeps) {
       const [pend, dec] = await Promise.all([readDir(p.pending, 200), readDir(p.decided, 30)]);
       const pending = (await Promise.all(pend.map((x) => toItem(x.raw, x.id)))).filter((x): x is ApprovalItem => !!x && !x.decision);
       pending.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      const marks = await readMarks(deps.root);
+      for (const a of pending) if (marks.approvals[a.id] && !a.locked) a.autopilot = marks.approvals[a.id];
       const decided = (await Promise.all(dec.map((x) => toItem(x.raw, x.id)))).filter((x): x is ApprovalItem => !!x && !!x.decision);
       decided.sort((a, b) => (b.decision!.at).localeCompare(a.decision!.at));
       return { pending, decided };

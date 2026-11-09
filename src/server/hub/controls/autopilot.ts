@@ -1,0 +1,647 @@
+// msg-autopilot — the jobs nobody needs to look at, handled by a timer (scripts/msg-autopilot.ts, every 10 minutes).
+//
+// One tick, in order:
+//   1. leftover  a job that reported but still has processes: SIGTERM the ones its own pid file proves it started
+//   2. stalled   alive, no REPORT, nothing written for 60+ min: stop it and run the same brief again with a RESUME note
+//                (at most 2 tries per chain; the same failure twice → BLOCKED with the reason written down)
+//   3. ship      an ai-msg worktree branch whose job said DONE and main lacks: rebase → npm test → npm run build →
+//                ff-merge main → build + build:server → restart ai-msg.service (the owner's standing MSG merge
+//                approval). Any other repo: one approval request, never a merge.
+//   4. blocked   read why; what an agent can fix (build, test, env, timer, conflict) gets one fix job through the
+//                router; money, keys, live trading, deletion, public release and the owner's calls stay with the owner
+//   5. marks     replaced/fixed runs leave 새는 곳, merges it is shipping leave 정하실 일 (autopilot-marks.ts)
+//
+// Caps: 12 launches a day, 4 of its own jobs alive at once. Kill switch: ~/.msg-autopilot.stop (checked first).
+// Never: push, rm, keys, ledgers, a trading/locked job (guard.ts decides), service units, the protected ports.
+import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { ApprovalItem, ApprovalsService } from './approvals';
+import { readMarks, writeMarks, type AutopilotMarks } from './autopilot-marks';
+import { gitMergeFact, workTreeOf } from './boss';
+import type { ClaudeModel } from './engines';
+import { forbiddenProcess, forbiddenReason, hasSecret, isLockedMode, PROTECTED_PORTS, redact } from './guard';
+import { procInfo, type JobsService, type ProcInfo, type RunItem } from './jobs';
+import { kstDay } from './loop';
+import { failureKey } from './next';
+import { launchFor, type RouteInput, type RouteVerdict } from './router';
+
+export const AP_DAILY_CAP = 12;
+export const AP_ALIVE_CAP = 4;
+/** No launch while this many headless Claude workers already run on the box (seats are shared with everyone). */
+export const AP_BOX_CAP = 10;
+export const AP_MAX_TRIES = 2;
+export const STALL_MS = 60 * 60_000;
+/** A worker still alive this long after its REPORT is a leftover, not a worker finishing up. */
+export const REPORTED_GRACE_MS = 30 * 60_000;
+export const BLOCKED_DAYS = 3;
+/** A pid file's process must have started this close to the file's write (the job wrote it when it started it). */
+export const PIDFILE_BEFORE_MS = 15 * 60_000;
+export const PIDFILE_AFTER_MS = 60_000;
+
+export type ApClass = 'running' | 'stalled' | 'done-unshipped' | 'blocked' | 'leftover' | 'done' | 'locked' | 'other';
+
+export interface ApAction {
+  /** 항목: the run, branch or approval. */
+  item: string;
+  cls: ApClass | 'approval';
+  /** 조치 */
+  act: string;
+  /** 결과 */
+  result: string;
+  /** false = it did not go through (blocked, refused, deferred). */
+  ok: boolean;
+}
+
+export interface ApState {
+  day: string;
+  dispatches: number;
+  /** stall chains by their first run id */
+  chains: Record<string, { tries: number; keys: string[]; blocked?: string }>;
+  /** resumed run id → its chain's first run id */
+  resumeOf: Record<string, string>;
+  /** subject (run id, or `branch:<name>@<head>`) → the fix job launched for it */
+  fixes: Record<string, { run: string; at: string }>;
+  /** ai-msg branch → last ship attempt */
+  ship: Record<string, { head: string; main: string; result: 'merged' | 'blocked'; why: string; at: string }>;
+  /** `<repo>:<branch>` → approval id filed for it */
+  filed: Record<string, string>;
+  /** `<run id>:<pid>` → when it was stopped */
+  killed: Record<string, string>;
+}
+
+const emptyState = (day: string): ApState => ({ day, dispatches: 0, chains: {}, resumeOf: {}, fixes: {}, ship: {}, filed: {}, killed: {} });
+
+/* ───────── pure rules (tested) ───────── */
+
+/** `brawl-resume-1109`, `brawl-resume-1109b` … `1109f`: one chain of attempts. */
+export const chainBase = (name: string) => name.replace(/(\d)[a-z]$/, '$1');
+
+const endMs = (r: RunItem) => Date.parse(r.endedAt ?? r.updatedAt);
+
+/** A blocked run some later run of the same chain (or title) finished: its blocker is history. */
+export function supersededBy(r: RunItem, runs: RunItem[]): RunItem | null {
+  if (r.root !== 'jobs') return null;
+  const t = endMs(r);
+  // the same second counts: a coordinator often writes the replacing report together with the old one
+  return runs.find((x) => x !== r && x.root === 'jobs' && x.statusKind === 'done' && endMs(x) >= t - 60_000
+    && (chainBase(x.name) === chainBase(r.name) || x.title === r.title)) ?? null;
+}
+
+export function classify(r: RunItem, now: number): ApClass {
+  if (r.locked) return 'locked';
+  const reported = r.hasReport && (r.statusKind === 'done' || r.statusKind === 'blocked' || r.statusKind === 'partial');
+  if (reported && r.alive) return 'leftover';
+  if (r.alive && !reported && r.stalled === 'quiet' && r.movedAt && now - Date.parse(r.movedAt) >= STALL_MS) return 'stalled';
+  if (r.alive || r.working) return 'running';
+  if (r.statusKind === 'blocked' || r.statusKind === 'partial') return 'blocked';
+  if (r.statusKind === 'done') return 'done';
+  return 'other';
+}
+
+/** The owner's: money, keys, live trading, deletion, public release, an account or a call only they can make. */
+const OWNER_RE = /결제|구매|요금|가격|비용\s*승인|\$\d|api\s*key|키\s*(?:발급|교체|입력|필요)|시크릿|secret|토큰\s*(?:발급|필요|만료)|credential|라이브|실거래|live\s*trad|실계좌|삭제|delete|공개\s*(?:배포|출시)|public\s*release|스토어|store\s*submit|오너\s*(?:결정|확인|승인|판단)|owner\s*(?:decision|approval|call)|사람이\s*(?:직접|해야)|로그인|login|gh\s*auth|2fa|otp|계정|맥\s*화면|mac\b|코디네이터|업비트\s*문의|문의/i;
+/** An agent's: the build, the tests, the environment, a timer, a conflict, a dependency that has since landed. */
+const AGENT_RE = /빌드|build|테스트|test|vitest|tsc|타입\s*에러|type\s*error|lint|타이머|timer|systemd|환경|\benv\b|설치|install|모듈|module|의존|dependenc|충돌|conflict|rebase|경로|\bpath\b|ENOENT|EADDRINUSE|크래시|crash|에러|error|실패|fail|진행\s*중이|in\s*progress|기다리|대기|선행/i;
+
+export function triage(text: string): 'owner' | 'agent' | 'unclear' {
+  if (OWNER_RE.test(text)) return 'owner';
+  if (AGENT_RE.test(text)) return 'agent';
+  return 'unclear';
+}
+
+/** The pid file proves the job started that process: the file sits in the job folder and was written when it started. */
+export function pidfileOwns(o: { fileMtimeMs: number; procStartMs: number }): boolean {
+  return o.procStartMs >= o.fileMtimeMs - PIDFILE_BEFORE_MS && o.procStartMs <= o.fileMtimeMs + PIDFILE_AFTER_MS;
+}
+
+export function resumeNote(o: { run: RunItem; movedAt: string; tries: number; at: string }): string {
+  return [
+    '## RESUME (msg-autopilot)',
+    `이전 실행 \`${o.run.path}\` 이 ${o.movedAt.slice(0, 16).replace('T', ' ')} UTC 이후 60분 넘게 아무것도 쓰지 않아 멈춘 것으로 보고 종료했습니다 (${o.at.slice(0, 16).replace('T', ' ')} UTC, 재개 ${o.tries}회째).`,
+    `그 폴더의 run.log·PROGRESS.md·작업 파일을 먼저 읽고, 이미 끝난 단계는 다시 하지 말고 남은 단계부터 이어서 하세요.`,
+    '오래 기다리는 단계가 있으면 기다리는 동안에도 PROGRESS.md 에 한 줄씩 남기세요 (멈춤으로 오인되지 않게).',
+  ].join('\n');
+}
+
+const tail = (t: string, n = 300) => t.replace(/\x1b\[[0-9;]*m/g, '').trim().split('\n').slice(-6).join(' ').slice(-n);
+
+/* ───────── the service ───────── */
+
+export interface Sh { code: number; out: string }
+
+export interface AutopilotDeps {
+  home: string;
+  /** `~/.msg` */
+  root: string;
+  jobs: JobsService;
+  approvals: ApprovalsService;
+  route?: (i: RouteInput) => Promise<RouteVerdict>;
+  now?: () => number;
+  proc?: (pid: number) => Promise<ProcInfo | null>;
+  /** When the process started (epoch ms), from /proc/<pid>/stat and the boot time. */
+  procStartMs?: (info: ProcInfo) => Promise<number | null>;
+  /** pid → its listening TCP ports. */
+  listening?: () => Promise<Map<number, number[]>>;
+  kill?: (pid: number, sig: 'SIGTERM') => void;
+  /** Runs argv (no shell); resolves the exit code and the combined output. */
+  sh?: (argv: string[], o: { cwd: string; timeoutMs: number }) => Promise<Sh>;
+  /** Headless Claude workers alive on the box. */
+  claudeCount?: () => Promise<number>;
+  mergeFact?: typeof gitMergeFact;
+  sleep?: (ms: number) => Promise<void>;
+  selfPid?: number;
+  parentPid?: number;
+  /** `~/ai-msg`: the main checkout the hub is built from. */
+  aiMsg?: string;
+  wikiDir?: string;
+  stopFile?: string;
+  /** The unit restarted after a merge. */
+  unit?: string;
+}
+
+/** The kill switch: `~/.msg-autopilot.stop` exists (the 자가 개선 루프 treats it as a second KILL). */
+export const autopilotStopped = (home: string): Promise<boolean> => fs.access(path.join(home, '.msg-autopilot.stop')).then(() => true, () => false);
+
+export function autopilotPaths(home: string, root: string) {
+  const dir = path.join(root, 'autopilot');
+  return { dir, state: path.join(dir, 'state.json'), lock: path.join(dir, 'lock'), log: path.join(dir, 'ticks.jsonl'), stop: path.join(home, '.msg-autopilot.stop'), activity: path.join(root, 'activity', 'msg-autopilot.jsonl'), wiki: path.join(home, 'wiki', 'log', 'autopilot') };
+}
+
+const defaultSh = (argv: string[], o: { cwd: string; timeoutMs: number }): Promise<Sh> => new Promise((resolve) => {
+  execFile(argv[0]!, argv.slice(1), { cwd: o.cwd, timeout: o.timeoutMs, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, CI: '1', FORCE_COLOR: '0' } }, (err, stdout, stderr) => {
+    const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : 1) : 0;
+    resolve({ code, out: `${stdout ?? ''}${stderr ?? ''}` });
+  });
+});
+
+let bootMs: number | null = null;
+const defaultStartMs = async (info: ProcInfo): Promise<number | null> => {
+  if (bootMs === null) {
+    const m = /^btime\s+(\d+)/m.exec(await fs.readFile('/proc/stat', 'utf8').catch(() => ''));
+    bootMs = m ? Number(m[1]) * 1000 : 0;
+  }
+  const ticks = Number(info.startTime);
+  // CLK_TCK is 100 on Linux x86/arm
+  return bootMs && Number.isFinite(ticks) ? bootMs + ticks * 10 : null;
+};
+
+const defaultListening = async (): Promise<Map<number, number[]>> => {
+  const { out } = await defaultSh(['ss', '-Htlnp'], { cwd: '/', timeoutMs: 10_000 });
+  const map = new Map<number, number[]>();
+  for (const line of out.split('\n')) {
+    const port = Number(/:(\d+)\s/.exec(line.split(/\s+/).slice(3, 4).join(' ') + ' ')?.[1]);
+    for (const m of line.matchAll(/pid=(\d+)/g)) { const pid = Number(m[1]); map.set(pid, [...(map.get(pid) ?? []), port]); }
+  }
+  return map;
+};
+
+/** Headless Claude workers (`claude -p …`) alive on the box. Shared with the 자가 개선 루프 for the caps. */
+export const countClaudeWorkers = async (): Promise<number> => {
+  let n = 0;
+  for (const d of await fs.readdir('/proc').catch(() => [] as string[])) {
+    if (!/^\d+$/.test(d)) continue;
+    const argv = (await fs.readFile(`/proc/${d}/cmdline`, 'utf8').catch(() => '')).split('\0');
+    if ((argv[0] === 'claude' || argv[0]!.endsWith('/claude')) && argv[1] === '-p') n++;
+  }
+  return n;
+};
+
+export function createAutopilot(d: AutopilotDeps) {
+  const p = autopilotPaths(d.home, d.root);
+  const now = d.now ?? Date.now;
+  const proc = d.proc ?? procInfo;
+  const startMs = d.procStartMs ?? defaultStartMs;
+  const listening = d.listening ?? defaultListening;
+  const kill = d.kill ?? ((pid: number, sig: 'SIGTERM') => process.kill(pid, sig));
+  const sh = d.sh ?? defaultSh;
+  const claudeCount = d.claudeCount ?? countClaudeWorkers;
+  const mergeFact = d.mergeFact ?? gitMergeFact;
+  const sleep = d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const selfPid = d.selfPid ?? process.pid;
+  const parentPid = d.parentPid ?? process.ppid;
+  const aiMsg = d.aiMsg ?? path.join(d.home, 'ai-msg');
+  const stopFile = d.stopFile ?? p.stop;
+  const wikiDir = d.wikiDir ?? p.wiki;
+  const unit = d.unit ?? 'ai-msg.service';
+  const expand = (t: string) => (t === '~' ? d.home : t.startsWith('~/') ? path.join(d.home, t.slice(2)) : t);
+  const tilde = (t: string) => (t.startsWith(d.home + '/') ? `~/${t.slice(d.home.length + 1)}` : t);
+  const git = async (dir: string, args: string[], timeoutMs = 60_000) => sh(['git', '-C', dir, ...args], { cwd: dir, timeoutMs });
+
+  async function loadState(): Promise<ApState> {
+    const day = kstDay(now());
+    try {
+      const s = { ...emptyState(day), ...(JSON.parse(await fs.readFile(p.state, 'utf8')) as Partial<ApState>) };
+      return s.day === day ? s : { ...s, day, dispatches: 0 };
+    } catch { return emptyState(day); }
+  }
+  async function saveState(s: ApState) {
+    await fs.mkdir(p.dir, { recursive: true, mode: 0o700 });
+    await fs.writeFile(`${p.state}.tmp`, JSON.stringify(s, null, 2) + '\n', { mode: 0o600 });
+    await fs.rename(`${p.state}.tmp`, p.state);
+  }
+
+  /** The engine and model for a launch: the router's pick (it avoids Fable when Fable is spent), Sonnet otherwise. */
+  async function pick(title: string, text: string, cwd: string | null): Promise<{ engine: 'claude' | 'codex'; model?: ClaudeModel; why: string }> {
+    const v = d.route ? await d.route({ title, text, cwd }).catch(() => null) : null;
+    const l = v ? launchFor(v.engine) : { engine: 'claude' as const, model: 'sonnet' as const };
+    // ops and fix work: Sonnet first; Opus only when the router asked for it
+    const model = l.engine === 'claude' ? (l.model === 'fable' && v?.kind === 'ops' ? 'sonnet' : l.model ?? 'sonnet') : undefined;
+    return { engine: l.engine, ...(model ? { model } : {}), why: v ? `${v.kind}·${v.engine}` : '기본 sonnet' };
+  }
+
+  return {
+    paths: p,
+    async status() {
+      const s = await loadState();
+      const stop = await fs.access(stopFile).then(() => true, () => false);
+      return { stop, stopFile, day: s.day, dispatches: s.dispatches, dailyCap: AP_DAILY_CAP, aliveCap: AP_ALIVE_CAP, chains: s.chains, ship: s.ship, fixes: s.fixes, filed: s.filed };
+    },
+
+    /** One pass. `dry`: decide and report, change nothing (no kill, no launch, no git write, no file). */
+    async tick(o: { dry?: boolean } = {}): Promise<ApAction[]> {
+      const dry = !!o.dry;
+      const acts: ApAction[] = [];
+      if (await fs.access(stopFile).then(() => true, () => false)) {
+        acts.push({ item: 'msg-autopilot', cls: 'other', act: '멈춤 스위치 확인', result: `${tilde(stopFile)} 있음 — 아무것도 하지 않음`, ok: false });
+        return acts;
+      }
+      const st = await loadState();
+      const at = new Date(now()).toISOString();
+      const runs = await d.jobs.list(400);
+      const marks: AutopilotMarks = { runs: {}, approvals: {} };
+      const mine = new Set([...Object.keys(st.resumeOf), ...Object.values(st.fixes).map((f) => f.run)]);
+      const box = await claudeCount().catch(() => 0);
+      let launched = 0;
+      /** null = may launch; else why not. */
+      const capWhy = (): string | null => {
+        if (st.dispatches >= AP_DAILY_CAP) return `하루 한도 ${AP_DAILY_CAP}회 다 씀`;
+        const own = runs.filter((r) => mine.has(r.id) && r.alive).length + launched;
+        if (own >= AP_ALIVE_CAP) return `autopilot 작업 ${own}개 실행 중 (최대 ${AP_ALIVE_CAP})`;
+        if (box + launched >= AP_BOX_CAP) return `서버의 Claude 작업 ${box + launched}개 (최대 ${AP_BOX_CAP})`;
+        return null;
+      };
+      const counted = (id: string) => { st.dispatches++; launched++; mine.add(id); };
+
+      const waitDead = async (pids: number[]) => {
+        for (let i = 0; i < 15; i++) {
+          const alive = (await Promise.all(pids.map((x) => proc(x)))).some((x) => x?.alive);
+          if (!alive) return true;
+          await sleep(1000);
+        }
+        return false;
+      };
+
+      /* 1. leftover processes of jobs that already reported */
+      const ports = runs.some((r) => classify(r, now()) === 'leftover') ? await listening().catch(() => new Map<number, number[]>()) : new Map<number, number[]>();
+      for (const r of runs) {
+        if (r.root !== 'jobs' || !r.hasReport || !r.alive) continue;
+        if (r.statusKind !== 'done' && r.statusKind !== 'blocked' && r.statusKind !== 'partial') continue;
+        if (r.locked) { acts.push({ item: r.id, cls: 'locked', act: '분류만 (잠김)', result: `보고 후 프로세스 ${r.pids.filter((x) => x.alive).length}개 남음 · ${r.locked} — 손대지 않음`, ok: false }); continue; }
+        const dir = expand(r.path);
+        const stopped: string[] = [], kept: string[] = [];
+        for (const x of r.pids.filter((y) => y.alive)) {
+          const info = await proc(x.pid);
+          if (!info?.alive) continue;
+          let why: string | null = forbiddenProcess({ pid: x.pid, cmdline: info.cmdline, cgroup: info.cgroup, selfPid, parentPid });
+          if (!why && /\.service\b/.test(info.cgroup)) why = '서비스 유닛 소속';
+          if (!why && (ports.get(x.pid) ?? []).some((port) => PROTECTED_PORTS.includes(port))) why = '보호 포트';
+          if (!why && x.source === 'pidfile') {
+            const fm = (await fs.stat(path.join(dir, x.file)).catch(() => null))?.mtimeMs ?? null;
+            const sm = await startMs(info);
+            if (fm === null || sm === null || !pidfileOwns({ fileMtimeMs: fm, procStartMs: sm })) why = 'pid 파일과 시작 시각이 안 맞음 (재사용된 PID 일 수 있음)';
+          }
+          if (!why && x.source === 'msg') {
+            if (!x.stoppable) why = x.why ?? '멈출 수 없음';
+            else if (now() - endMs(r) < REPORTED_GRACE_MS) why = '보고 직후 — 마무리 중일 수 있음';
+          }
+          if (why) { kept.push(`${x.pid} (${why})`); continue; }
+          if (!dry) { try { kill(x.pid, 'SIGTERM'); st.killed[`${r.id}:${x.pid}`] = at; } catch (e) { kept.push(`${x.pid} (신호 실패 ${(e as NodeJS.ErrnoException).code ?? ''})`); continue; } }
+          stopped.push(`${x.pid}${(ports.get(x.pid) ?? []).length ? ` :${ports.get(x.pid)!.join(',')}` : ''}`);
+        }
+        if (stopped.length || kept.length) acts.push({ item: r.id, cls: 'leftover', act: `보고(${r.statusKind}) 뒤 남은 프로세스 종료`, result: [stopped.length ? `${dry ? '종료 예정' : 'SIGTERM'} ${stopped.join(', ')}` : '', kept.length ? `남김 ${kept.join(', ')}` : ''].filter(Boolean).join(' · '), ok: stopped.length > 0 });
+      }
+
+      /* 2. stalled: alive, no report, 60+ min silent */
+      for (const r of runs) {
+        if (r.root !== 'jobs' || r.hasReport || !r.alive || r.stalled !== 'quiet' || !r.movedAt || now() - Date.parse(r.movedAt) < STALL_MS) continue;
+        const quiet = `${Math.round((now() - Date.parse(r.movedAt)) / 60_000)}분`;
+        if (r.locked) { acts.push({ item: r.id, cls: 'locked', act: '분류만 (잠김)', result: `${quiet} 조용함 · ${r.locked} — 해당 채팅 몫, 손대지 않음`, ok: false }); continue; }
+        const pids = r.pids.filter((x) => x.alive && x.stoppable).map((x) => x.pid);
+        if (!pids.length) { acts.push({ item: r.id, cls: 'stalled', act: '분류만', result: `${quiet} 조용함 · 이 작업의 PID 로 확인되는 프로세스가 없음`, ok: false }); continue; }
+        const chain = st.resumeOf[r.id] ?? r.id;
+        const ch = st.chains[chain] ?? { tries: 0, keys: [] };
+        const key = failureKey('stalled quiet no report');
+        if (ch.blocked) continue;
+        if (ch.keys.includes(key) || ch.tries >= AP_MAX_TRIES) {
+          const why = ch.keys.includes(key) ? `같은 실패 2회: 재개 뒤에도 ${quiet} 동안 아무것도 쓰지 않음` : `재시도 ${AP_MAX_TRIES}회 다 씀`;
+          if (!dry) {
+            for (const x of pids) { try { kill(x, 'SIGTERM'); } catch { /* gone */ } }
+            const report = path.join(expand(r.path), 'REPORT.md');
+            if (!(await fs.access(report).then(() => true, () => false))) await fs.writeFile(report, `STATUS: BLOCKED — msg-autopilot: ${why}\n\n원래 작업: ${r.path}\n체인 첫 실행: ${chain}\n기록: ${at}\n`, { mode: 0o644 });
+            ch.blocked = why;
+            st.chains[chain] = ch;
+          }
+          acts.push({ item: r.id, cls: 'blocked', act: '막힘으로 옮김', result: why, ok: false });
+          continue;
+        }
+        const cap = capWhy();
+        if (cap) { acts.push({ item: r.id, cls: 'stalled', act: '종료 후 재개', result: `미룸 — ${cap} (다음 주기)`, ok: false }); continue; }
+        const brief = (await d.jobs.read(r.id, 'brief').catch(() => ({ text: '' }))).text;
+        const pk = await pick(r.title, brief.slice(0, 4000), r.cwd);
+        if (dry) { acts.push({ item: r.id, cls: 'stalled', act: `종료 후 재개 (${pk.engine}${pk.model ? ` ${pk.model}` : ''})`, result: `예정 · ${quiet} 조용함`, ok: true }); continue; }
+        for (const x of pids) { try { kill(x, 'SIGTERM'); } catch { /* gone */ } }
+        if (!(await waitDead(pids))) { acts.push({ item: r.id, cls: 'stalled', act: 'SIGTERM', result: '15초 안에 끝나지 않음 — 다음 주기에 다시 봄', ok: false }); continue; }
+        try {
+          const res = await d.jobs.rerun(r.id, pk.engine, { ...(pk.model ? { model: pk.model } : {}), note: resumeNote({ run: r, movedAt: r.movedAt, tries: ch.tries + 1, at }) });
+          ch.tries++; ch.keys.push(key); st.chains[chain] = ch; st.resumeOf[res.run.id] = chain; counted(res.run.id);
+          acts.push({ item: r.id, cls: 'stalled', act: `종료 후 재개 (${pk.engine}${pk.model ? ` ${pk.model}` : ''}, ${pk.why})`, result: `${res.jobDir} 시작 · 재개 ${ch.tries}/${AP_MAX_TRIES}`, ok: true });
+        } catch (e) {
+          acts.push({ item: r.id, cls: 'stalled', act: '재개', result: `실패: ${(e as Error).message.slice(0, 160)}`, ok: false });
+        }
+      }
+
+      /* 3. ship: DONE work main does not have */
+      const pending = (await d.approvals.list().catch(() => ({ pending: [] as ApprovalItem[] }))).pending;
+      const doneByDir = new Map<string, RunItem>();
+      const busyDirs = new Set<string>();
+      for (const r of runs) {
+        if (r.alive || r.working) { busyDirs.add(expand(r.path)); if (r.cwd) busyDirs.add(expand(r.cwd)); continue; }
+        if (r.statusKind !== 'done' || !r.hasReport || now() - endMs(r) > 14 * 86400_000) continue;
+        if (r.root === 'wt') { doneByDir.set(expand(r.path), r); continue; }
+        if (r.root !== 'jobs') continue;
+        const text = (await d.jobs.read(r.id, 'report').catch(() => ({ text: '' }))).text;
+        const wt = workTreeOf(text);
+        if (wt && !doneByDir.has(expand(wt))) doneByDir.set(expand(wt), r);
+      }
+      const wts: { dir: string; branch: string }[] = [];
+      {
+        const { code, out } = await git(aiMsg, ['worktree', 'list', '--porcelain']);
+        let cur: string | null = null;
+        if (code === 0) for (const line of out.split('\n')) {
+          if (line.startsWith('worktree ')) cur = line.slice(9).trim();
+          else if (line.startsWith('branch refs/heads/') && cur && cur !== aiMsg) wts.push({ dir: cur, branch: line.slice(18).trim() });
+        }
+      }
+      const aiMsgDirs = new Set([aiMsg, ...wts.map((w) => w.dir)]);
+      const mentions = (a: ApprovalItem, branch: string, dir: string) => `${a.title}\n${a.detail}`.includes(branch) || `${a.title}\n${a.detail}`.includes(tilde(dir));
+      let shipped = false;
+      const shipBlocked: { branch: string; dir: string; head: string; why: string; run: RunItem }[] = [];
+      for (const w of wts) {
+        const run = doneByDir.get(w.dir);
+        if (!run || w.branch === 'main') continue;
+        const ahead = (await git(w.dir, ['rev-list', '--count', `main..${w.branch}`])).out.trim();
+        const related = pending.filter((a) => !a.locked && mentions(a, w.branch, w.dir));
+        if (ahead === '0') {
+          // already on main: the merge requests for it are done with
+          for (const a of related) {
+            if (dry) { acts.push({ item: a.id, cls: 'approval', act: '정리 예정', result: `${w.branch} 는 이미 main 에 있음`, ok: true }); continue; }
+            if (a.hook) continue;
+            await d.approvals.decide(a.id, 'approved', `msg-autopilot: ${w.branch} 가 이미 main 에 들어가 있어 정리 (오너 상시 MSG 머지 승인)`, 'msg-autopilot').catch(() => null);
+            acts.push({ item: a.id, cls: 'approval', act: '승인함 정리', result: `${w.branch} 는 이미 main 에 있음`, ok: true });
+          }
+          continue;
+        }
+        if (busyDirs.has(w.dir)) { acts.push({ item: w.branch, cls: 'running', act: '배포 보류', result: '이 워크트리에서 작업이 아직 돌고 있음', ok: false }); for (const a of related) marks.approvals[a.id] = 'msg-autopilot: 수리 작업이 끝나면 테스트 후 자동 머지'; continue; }
+        // A brief that lists the protected units ("go-live-status 건드리지 말 것") locks its run; what ships is the
+        // branch, so the lock for a merge is read off what the branch changes: its files and its commit subjects.
+        const lock = await this.shipLock(w.dir, w.branch, run);
+        if (lock) { acts.push({ item: w.branch, cls: 'locked', act: '분류만 (잠김)', result: `${lock} — 해당 채팅 몫`, ok: false }); continue; }
+        const head = (await git(w.dir, ['rev-parse', w.branch])).out.trim();
+        const mainHead = (await git(aiMsg, ['rev-parse', 'main'])).out.trim();
+        const prev = st.ship[w.branch];
+        if (prev && prev.result === 'blocked' && prev.head === head && prev.main === mainHead) {
+          shipBlocked.push({ branch: w.branch, dir: w.dir, head, why: prev.why, run });
+          for (const a of related) marks.approvals[a.id] = `msg-autopilot: 막힘(${prev.why.slice(0, 60)}) — 수리 작업으로 넘김`;
+          continue;
+        }
+        if (dry) { acts.push({ item: w.branch, cls: 'done-unshipped', act: 'rebase → test → build → 머지 → 재시작', result: `예정 · main 보다 ${ahead}커밋 앞섬`, ok: true }); continue; }
+        if (shipped) { acts.push({ item: w.branch, cls: 'done-unshipped', act: '배포', result: '다음 주기 (한 번에 하나씩)', ok: false }); for (const a of related) marks.approvals[a.id] = 'msg-autopilot: 다음 주기에 테스트 후 자동 머지'; continue; }
+        shipped = true;
+        const res = await this.ship(w.dir, w.branch);
+        st.ship[w.branch] = { head: res.head ?? head, main: res.main ?? mainHead, result: res.ok ? 'merged' : 'blocked', why: res.why, at };
+        acts.push({ item: w.branch, cls: 'done-unshipped', act: 'rebase → test → build → 머지 → 재시작', result: res.why, ok: res.ok });
+        if (res.ok) {
+          for (const a of related) {
+            if (a.hook) continue;
+            await d.approvals.decide(a.id, 'approved', `msg-autopilot: ${w.branch} 를 테스트·빌드 후 main 에 머지하고 ${unit} 재시작 (오너 상시 MSG 머지 승인)`, 'msg-autopilot').catch(() => null);
+            acts.push({ item: a.id, cls: 'approval', act: '승인함 정리', result: `${w.branch} 머지됨`, ok: true });
+          }
+        } else if (res.retry) {
+          for (const a of related) marks.approvals[a.id] = 'msg-autopilot: 다음 주기에 다시 머지 시도';
+          delete st.ship[w.branch];
+        } else {
+          shipBlocked.push({ branch: w.branch, dir: w.dir, head: res.head ?? head, why: res.why, run });
+          for (const a of related) marks.approvals[a.id] = `msg-autopilot: 막힘(${res.why.slice(0, 60)}) — 수리 작업으로 넘김`;
+        }
+      }
+      // other repos: one approval, never a merge
+      for (const [dir, run] of doneByDir) {
+        if (aiMsgDirs.has(dir) || [...aiMsgDirs].some((x) => dir.startsWith(x + '/'))) continue;
+        const fact = await mergeFact(dir).catch(() => null);
+        if (!fact || fact.mergedAt) continue;
+        const key = `${tilde(fact.repo)}:${fact.branch}`;
+        if (st.filed[key]) continue;
+        const have = pending.find((a) => `${a.title}\n${a.detail}`.includes(fact.branch));
+        if (have) { st.filed[key] = have.id; acts.push({ item: key, cls: 'done-unshipped', act: '승인함 (이미 있음)', result: have.id, ok: true }); continue; }
+        if (run.locked || forbiddenReason(fact.branch, fact.repo)) { acts.push({ item: key, cls: 'locked', act: '분류만 (잠김)', result: '해당 채팅 몫', ok: false }); continue; }
+        if (dry) { acts.push({ item: key, cls: 'done-unshipped', act: '승인함 1건', result: '예정 (ai-msg 밖 레포는 머지하지 않음)', ok: true }); continue; }
+        const id = await d.approvals.request({
+          title: `머지·공개 결정: ${path.basename(fact.repo)} ${fact.branch}`.slice(0, 200),
+          detail: `msg-autopilot: ${run.path} 가 STATUS: DONE 으로 끝났는데 ${fact.branch} 가 ${tilde(fact.repo)} 의 main 에 없습니다. 워크트리: ${tilde(dir)}\nai-msg 밖 레포라 autopilot 은 머지·배포하지 않습니다. 보고 요약: ${run.summary ?? run.status ?? ''}`.slice(0, 4000),
+          from: 'msg-autopilot', mode: run.mode ?? 'msg', kind: 'pr-merge',
+        }).catch((e: Error) => `실패: ${e.message}`);
+        st.filed[key] = id;
+        acts.push({ item: key, cls: 'done-unshipped', act: '승인함 1건 (머지 안 함)', result: id, ok: !id.startsWith('실패') });
+      }
+
+      /* 4. blocked: who can fix it */
+      const handled = new Set<string>();
+      for (const b of shipBlocked) {
+        handled.add(b.run.id);
+        const subject = `branch:${b.branch}@${b.head.slice(0, 12)}`;
+        const fx = st.fixes[subject];
+        if (fx) {
+          const f = runs.find((x) => x.id === fx.run);
+          if (f && (f.alive || f.working)) marks.runs[b.run.id] = { note: `msg-autopilot: 수리 작업 ${f.path} 진행 중`, hide: true, at };
+          acts.push({ item: b.branch, cls: 'blocked', act: '수리 작업 (이미 보냄)', result: `${fx.run}${f ? ` · ${f.statusKind === 'none' ? (f.alive ? '실행 중' : '끝남') : f.statusKind}` : ''}`, ok: true });
+          continue;
+        }
+        const cap = capWhy();
+        if (cap) { acts.push({ item: b.branch, cls: 'blocked', act: '수리 작업 보내기', result: `미룸 — ${cap}`, ok: false }); continue; }
+        const title = `자동 수리: ${b.branch} main 위로 다시 올리기`;
+        const brief = [
+          `# ${title}`, '',
+          `msg-autopilot 이 \`${tilde(b.dir)}\` (브랜치 \`${b.branch}\`) 를 main 에 머지하려다 막혔습니다: ${b.why.replace(/:.*$/, '')}.`,
+          `이 작업의 보고: ${b.run.path}/REPORT.md`, '',
+          '## 할 일',
+          `1. \`${tilde(b.dir)}\` 에서 \`git rebase main\` — 충돌은 양쪽 의도를 모두 살려 해결 (main 쪽 최근 변경을 지우지 말 것).`,
+          '2. `npm test` 와 `npm run build` 가 둘 다 통과할 때까지 고치고 커밋.',
+          '3. REPORT.md 첫 줄 `STATUS: DONE` (또는 `STATUS: BLOCKED — 이유`). 머지·재시작은 msg-autopilot 이 다음 주기에 테스트 후 합니다.', '',
+          '## 규칙',
+          '- push 금지. main 에 머지 금지. ~/ai-msg 메인 체크아웃과 다른 워크트리는 수정 금지.',
+          '- rm 으로 파일 삭제 금지. 서비스 유닛 재시작 금지.',
+          '- 띄운 dev/preview 서버는 끝날 때 끄고 REPORT 에 `남긴 프로세스:` 를 적기.',
+        ].join('\n');
+        if (dry) { acts.push({ item: b.branch, cls: 'blocked', act: '수리 작업 보내기', result: '예정', ok: true }); continue; }
+        const pk = await pick(title, brief, tilde(b.dir));
+        try {
+          const res = await d.jobs.create({ mode: 'msg', engine: pk.engine, ...(pk.model ? { model: pk.model } : {}), brief, title, cwd: tilde(b.dir) });
+          st.fixes[subject] = { run: res.run.id, at }; counted(res.run.id);
+          marks.runs[b.run.id] = { note: `msg-autopilot: 수리 작업 ${res.jobDir} 진행 중`, hide: true, at };
+          acts.push({ item: b.branch, cls: 'blocked', act: `수리 작업 보냄 (${pk.engine}${pk.model ? ` ${pk.model}` : ''})`, result: res.jobDir, ok: true });
+        } catch (e) {
+          acts.push({ item: b.branch, cls: 'blocked', act: '수리 작업 보내기', result: `거절: ${(e as Error).message.slice(0, 160)}`, ok: false });
+        }
+      }
+      for (const r of runs) {
+        if (handled.has(r.id) || r.alive || r.working || (r.statusKind !== 'blocked' && r.statusKind !== 'partial')) continue;
+        if (r.root !== 'jobs' && r.root !== 'wt') continue;
+        if (now() - endMs(r) > BLOCKED_DAYS * 86400_000) continue;
+        const by = supersededBy(r, runs);
+        if (by) { marks.runs[r.id] = { note: `msg-autopilot: 나중 실행 ${by.path} 가 끝내서 지난 막힘`, hide: true, at }; acts.push({ item: r.id, cls: 'blocked', act: '새는 곳에서 뺌', result: `${by.id} 가 DONE 으로 대신함`, ok: true }); continue; }
+        if (r.limitHit) { acts.push({ item: r.id, cls: 'blocked', act: '분류만', result: '한도 걸림 — 리셋 후 다시', ok: false }); continue; }
+        if (r.locked) { acts.push({ item: r.id, cls: 'locked', act: '분류만 (잠김)', result: `${r.locked} — 해당 채팅 몫`, ok: false }); continue; }
+        const text = [r.status, r.reason, r.summary].filter(Boolean).join('\n');
+        const who = triage(text);
+        if (who !== 'agent') { acts.push({ item: r.id, cls: 'blocked', act: who === 'owner' ? '오너 몫으로 분류' : '분류만 (이유가 불분명)', result: (r.reason ?? r.status ?? '').slice(0, 140), ok: false }); continue; }
+        const fx = st.fixes[r.id];
+        if (fx) {
+          const f = runs.find((x) => x.id === fx.run);
+          if (f && (f.alive || f.working)) marks.runs[r.id] = { note: `msg-autopilot: 수리 작업 ${f.path} 진행 중`, hide: true, at };
+          acts.push({ item: r.id, cls: 'blocked', act: '수리 작업 (이미 보냄)', result: `${fx.run}${f ? ` · ${f.alive || f.working ? '실행 중' : f.statusKind}` : ''}`, ok: true });
+          continue;
+        }
+        const cap = capWhy();
+        if (cap) { acts.push({ item: r.id, cls: 'blocked', act: '수리 작업 보내기', result: `미룸 — ${cap}`, ok: false }); continue; }
+        const cwd = r.root === 'wt' ? r.path : r.cwd && expand(r.cwd) !== aiMsg ? r.cwd : r.path;
+        const reason = redact((r.reason ?? r.status ?? '').slice(0, 600));
+        const title = `자동 수리: ${r.title}`.slice(0, 120);
+        const brief = [
+          `# ${title}`, '',
+          `msg-autopilot 이 막힌 작업을 넘깁니다. 원래 작업 폴더: \`${r.path}\` — 그 REPORT.md 와 BRIEF.md 를 먼저 읽으세요.`,
+          `막힌 이유 (보고 그대로): ${reason}`, '',
+          '## 할 일',
+          '1. 막힌 이유가 아직 유효한지 확인 (이미 풀렸을 수 있음: 선행 작업이 끝났거나 환경이 바뀜).',
+          '2. 빌드·테스트·환경·타이머·충돌처럼 에이전트가 고칠 수 있는 것이면 고치고, 원래 작업의 완료 조건을 다시 확인.',
+          '3. 돈·키·삭제·공개 배포·오너 결정이 필요하면 고치지 말고 `STATUS: BLOCKED — 오너: <무엇을>` 으로 끝내기.',
+          '4. REPORT.md 첫 줄 `STATUS: DONE|BLOCKED`.', '',
+          '## 규칙',
+          '- push 금지. main 머지·서비스 재시작 금지 (ai-msg 브랜치는 msg-autopilot 이 테스트 후 머지).',
+          '- rm 으로 파일 삭제 금지. 키·시크릿 출력 금지.',
+          '- 띄운 dev/preview 서버는 끝날 때 끄고 REPORT 에 `남긴 프로세스:` 를 적기.',
+        ].join('\n');
+        if (forbiddenReason(title, brief) || hasSecret(brief)) { acts.push({ item: r.id, cls: 'locked', act: '분류만', result: '브리프가 가드에 걸림 — 오너/해당 채팅 몫', ok: false }); continue; }
+        if (dry) { acts.push({ item: r.id, cls: 'blocked', act: '수리 작업 보내기', result: `예정 · ${reason.slice(0, 100)}`, ok: true }); continue; }
+        const pk = await pick(title, brief, cwd);
+        try {
+          const res = await d.jobs.create({ mode: r.mode ?? 'msg', engine: pk.engine, ...(pk.model ? { model: pk.model } : {}), brief, title, cwd });
+          st.fixes[r.id] = { run: res.run.id, at }; counted(res.run.id);
+          marks.runs[r.id] = { note: `msg-autopilot: 수리 작업 ${res.jobDir} 진행 중`, hide: true, at };
+          acts.push({ item: r.id, cls: 'blocked', act: `수리 작업 보냄 (${pk.engine}${pk.model ? ` ${pk.model}` : ''})`, result: res.jobDir, ok: true });
+        } catch (e) {
+          acts.push({ item: r.id, cls: 'blocked', act: '수리 작업 보내기', result: `거절: ${(e as Error).message.slice(0, 160)}`, ok: false });
+        }
+      }
+
+      /* 5. what the hub shows, and the record */
+      if (!dry) {
+        // a fix job that is still live keeps its blocked run off 새는 곳 even when this tick did not touch it
+        const prevMarks = await readMarks(d.root);
+        for (const [id, m] of Object.entries(prevMarks.runs)) if (!marks.runs[id] && /수리 작업/.test(m.note)) {
+          const fx = Object.entries(st.fixes).find(([s]) => s === id)?.[1];
+          const f = fx ? runs.find((x) => x.id === fx.run) : undefined;
+          if (f && (f.alive || f.working)) marks.runs[id] = m;
+        }
+        await writeMarks(d.root, marks);
+        await saveState(st);
+        await this.record(acts, at);
+      }
+      return acts;
+    },
+
+    /**
+     * Ship one finished run's ai-msg worktree branch (the run's own worktree, or the one its REPORT names). Refuses
+     * locked runs, runs still going, and anything that is not an ai-msg worktree. Same pipeline as the tick's ship step.
+     */
+    async shipRun(run: RunItem): Promise<{ ok: boolean; why: string; merged?: string }> {
+      if (await fs.access(stopFile).then(() => true, () => false)) return { ok: false, why: '멈춤 스위치' };
+      if (run.locked) return { ok: false, why: `잠김 · ${run.locked}` };
+      if (run.alive || run.working) return { ok: false, why: '아직 실행 중' };
+      const dir = run.root === 'wt' ? expand(run.path) : (() => { const w = workTreeOf(run.summary ?? ''); return w ? expand(w) : null; })()
+        ?? (run.root === 'jobs' ? await d.jobs.read(run.id, 'report').then((r) => { const w = workTreeOf(r.text); return w ? expand(w) : null; }, () => null) : null);
+      if (!dir) return { ok: false, why: '워크트리를 찾지 못함' };
+      const { out } = await git(aiMsg, ['worktree', 'list', '--porcelain']);
+      const block = out.split('\n\n').find((b) => b.startsWith(`worktree ${dir}\n`));
+      const branch = block ? /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] : null;
+      if (!branch || branch === 'main' || dir === aiMsg) return { ok: false, why: 'ai-msg 워크트리 브랜치가 아님' };
+      const res = await this.ship(dir, branch);
+      return res.ok ? { ok: true, why: res.why, merged: res.head } : { ok: false, why: res.why };
+    },
+
+    /** Why this branch may not be merged by the hub: a locked mode, a trading word in the title, files or commits. */
+    async shipLock(dir: string, branch: string, run: RunItem): Promise<string | null> {
+      if (run.mode && isLockedMode(run.mode)) return `mode ${run.mode}`;
+      const files = (await git(dir, ['diff', '--name-only', `main...${branch}`])).out;
+      const subjects = (await git(dir, ['log', '--format=%s', `main..${branch}`])).out;
+      const why = forbiddenReason(run.title, branch, files, subjects);
+      return why ? `브랜치 내용: ${why}` : null;
+    },
+
+    /** rebase → test → build → ff-merge → build + build:server → restart. `retry`: nothing went wrong with the branch. */
+    async ship(dir: string, branch: string): Promise<{ ok: boolean; retry?: boolean; why: string; head?: string; main?: string }> {
+      const dirty = (await git(dir, ['status', '--porcelain', '--untracked-files=no'])).out.trim();
+      if (dirty) return { ok: false, why: '워크트리에 커밋 안 된 변경이 있음' };
+      const top = (await git(aiMsg, ['rev-parse', '--abbrev-ref', 'HEAD'])).out.trim();
+      const mainDirty = (await git(aiMsg, ['status', '--porcelain', '--untracked-files=no'])).out.trim();
+      if (top !== 'main' || mainDirty) return { ok: false, retry: true, why: `~/ai-msg 메인 체크아웃이 ${top !== 'main' ? `${top} 브랜치` : '수정 중'} — 다음 주기` };
+      const rb = await git(dir, ['rebase', 'main'], 120_000);
+      if (rb.code !== 0) {
+        const files = (await git(dir, ['diff', '--name-only', '--diff-filter=U'])).out.trim().split('\n').filter(Boolean);
+        await git(dir, ['rebase', '--abort']);
+        const head = (await git(dir, ['rev-parse', branch])).out.trim();
+        return { ok: false, why: `main 충돌: 파일 ${files.length || '?'}개 (${files.slice(0, 4).map((f) => path.basename(f)).join(', ')})`, head };
+      }
+      const head = (await git(dir, ['rev-parse', branch])).out.trim();
+      const mainHead = (await git(aiMsg, ['rev-parse', 'main'])).out.trim();
+      // the same patches were already put on main (cherry-picked): the rebase dropped them, nothing to ship
+      if ((await git(dir, ['rev-list', '--count', `main..${branch}`])).out.trim() === '0') return { ok: true, why: '이미 main 에 같은 변경이 있음 (rebase 뒤 남은 커밋 0) — 재시작 안 함', head, main: mainHead };
+      const test = await sh(['npm', 'test', '--silent'], { cwd: dir, timeoutMs: 20 * 60_000 });
+      if (test.code !== 0) return { ok: false, why: `테스트 실패: ${tail(test.out, 200)}`, head, main: mainHead };
+      const build = await sh(['npm', 'run', 'build', '--silent'], { cwd: dir, timeoutMs: 15 * 60_000 });
+      if (build.code !== 0) return { ok: false, why: `빌드 실패: ${tail(build.out, 200)}`, head, main: mainHead };
+      const merge = await git(aiMsg, ['merge', '--ff-only', branch]);
+      if (merge.code !== 0) return { ok: false, retry: true, why: `ff 머지 안 됨 (main 이 그 사이 움직임): ${tail(merge.out, 120)}` };
+      const b1 = await sh(['npm', 'run', 'build', '--silent'], { cwd: aiMsg, timeoutMs: 15 * 60_000 });
+      const b2 = b1.code === 0 ? await sh(['npm', 'run', 'build:server', '--silent'], { cwd: aiMsg, timeoutMs: 10 * 60_000 }) : b1;
+      if (b2.code !== 0) return { ok: false, why: `머지 후 ~/ai-msg 빌드 실패 (재시작 안 함): ${tail(b2.out, 160)}`, head, main: mainHead };
+      const rs = await sh(['systemctl', '--user', 'restart', unit], { cwd: aiMsg, timeoutMs: 120_000 });
+      await sleep(5000);
+      const act = (await sh(['systemctl', '--user', 'is-active', unit], { cwd: aiMsg, timeoutMs: 10_000 })).out.trim();
+      const short = head.slice(0, 7);
+      if (rs.code !== 0 || act !== 'active') return { ok: false, why: `머지(${short})·빌드는 됐는데 ${unit} 가 ${act || '응답 없음'} — 확인 필요`, head, main: mainHead };
+      return { ok: true, why: `main ${short} 머지 · 빌드 · ${unit} 재시작 (active)`, head, main: mainHead };
+    },
+
+    /** ~/wiki/log/autopilot/<day>.md, the activity feed line, ~/.msg/autopilot/ticks.jsonl. Only ticks that did something. */
+    async record(acts: ApAction[], at: string) {
+      const did = acts.filter((a) => a.ok || a.cls === 'blocked' || a.cls === 'stalled' || a.cls === 'leftover');
+      await fs.mkdir(p.dir, { recursive: true, mode: 0o700 });
+      await fs.appendFile(p.log, JSON.stringify({ ts: at, acts }) + '\n', { mode: 0o600 });
+      if (!did.length) return;
+      const day = kstDay(Date.parse(at));
+      const hhmm = new Date(Date.parse(at) + 9 * 3600_000).toISOString().slice(11, 16);
+      const file = path.join(wikiDir, `${day}.md`);
+      await fs.mkdir(wikiDir, { recursive: true });
+      const head = await fs.access(file).then(() => '', () => `# msg-autopilot ${day}\n\n| 시각 | 항목 | 조치 | 결과 |\n|---|---|---|---|\n`);
+      const cell = (t: string) => redact(t).replace(/\|/g, '/').replace(/\n/g, ' ');
+      await fs.appendFile(file, head + did.map((a) => `| ${hhmm} | ${cell(a.item)} | ${cell(a.act)} | ${cell(a.result)} |`).join('\n') + '\n');
+      const okN = did.filter((a) => a.ok).length;
+      const line = { ts: at, bot: 'msg-autopilot', title: '자동 처리 (msg-autopilot)', status: 'done', detail: `${hhmm} 처리 ${okN}건 · 남김 ${did.length - okN}건 — ${did.slice(0, 4).map((a) => `${a.act}: ${a.item.replace(/^jobs:/, '')}`).join(' · ')}`.slice(0, 600) };
+      await fs.mkdir(path.dirname(p.activity), { recursive: true, mode: 0o700 });
+      await fs.appendFile(p.activity, JSON.stringify(line) + '\n', { mode: 0o600 });
+    },
+  };
+}
+
+export type AutopilotService = ReturnType<typeof createAutopilot>;

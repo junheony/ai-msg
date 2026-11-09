@@ -12,6 +12,7 @@ import { execFile, spawn } from 'node:child_process';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { readMarks } from './autopilot-marks';
 import { engineArgv, isClaudeAccount, LIMIT_RE, type ClaudeModel, type EngineId, CLAUDE_ACCOUNTS } from './engines';
 import type { RouteInput, RouteVerdict } from './router';
 import { mergeActivity, readActivity } from './activity';
@@ -127,6 +128,8 @@ export interface RunItem {
   /** The report's opening lines (secrets masked), or an activity line's detail. */
   summary?: string | null;
   loop?: RunLoop | null;
+  /** What msg-autopilot did about it (autopilot-marks.ts); `hide` keeps it off 새는 곳. */
+  autopilot?: { note: string; hide: boolean } | null;
 }
 
 /** A job with no final STATUS whose log moved this recently is still being worked on. */
@@ -300,6 +303,9 @@ export function createJobs(deps: JobsDeps) {
     return out;
   }
 
+  /** Not the worker's own output: the brief, setup, pid files, the report and leftover dev/preview server logs. */
+  const WORK_SKIP_RE = /^(?:BRIEF[\w-]*\.md|REPORT\.md|account\.txt|msg-job\.json|pid\.txt|[\w.-]+\.pid|(?:dev|preview|backend|server|vite)[\w.-]*\.log)$|^\./;
+
   const inside = (p: string | null, dir: string) => !!p && (p === dir || p.startsWith(dir + path.sep));
 
   /** Every PID this job owns, each with whether the hub may SIGTERM it and why not. */
@@ -330,6 +336,20 @@ export function createJobs(deps: JobsDeps) {
     return out;
   }
 
+  /**
+   * Newest mtime among the job folder's own work files (run-opus-c.log, SYNTHESIS.md, notes …), so a worker that logs
+   * somewhere other than run.log is not called stalled. Setup files and leftover dev-server logs do not count.
+   */
+  async function workMoved(dir: string): Promise<number | null> {
+    let names: string[] = [];
+    try { names = (await fs.readdir(dir)).filter((n) => !WORK_SKIP_RE.test(n)).slice(0, 200); } catch { return null; }
+    const ms = await Promise.all(names.map(async (n) => {
+      try { const st = await fs.stat(path.join(dir, n)); return st.isFile() ? st.mtimeMs : 0; } catch { return 0; }
+    }));
+    const best = Math.max(0, ...ms);
+    return best || null;
+  }
+
   async function runItem(root: RunRoot, name: string, dir: string): Promise<RunItem | null> {
     const [brief, report, acct, meta, logM, reportM, briefM, dirM, progM] = await Promise.all([
       readText(path.join(dir, 'BRIEF.md'), 16 * 1024).then(async (t) => t ?? (await firstBrief(dir))),
@@ -342,6 +362,7 @@ export function createJobs(deps: JobsDeps) {
       mtime(dir),
       mtime(path.join(dir, 'PROGRESS.md')),
     ]);
+    const workM = root === 'jobs' ? await workMoved(dir) : null;
     if (brief === null && report === null && logM === null && !meta) return null;
     const title = (meta?.title ?? (brief ? /^#\s+(.+)$/m.exec(brief)?.[1] : null) ?? name).trim().slice(0, 160);
     const { engine, account } = meta ? { engine: meta.engine, account: meta.account } : engineOfAccount(acct);
@@ -357,7 +378,7 @@ export function createJobs(deps: JobsDeps) {
     }
     const startMs = meta ? Date.parse(meta.startedAt) : briefM ?? dirM;
     // No final STATUS yet and the log (or PROGRESS.md) still moving: a worker without a pid file is still on it.
-    const moved = Math.max(logM ?? 0, progM ?? 0);
+    const moved = Math.max(logM ?? 0, progM ?? 0, workM ?? 0);
     // A report left from an earlier run is not this run's last word (a hub rerun starts after it).
     const reported = (st.kind === 'done' || st.kind === 'blocked' || st.kind === 'partial') && !(meta && (reportM ?? 0) < (startMs ?? 0));
     const movedMs = moved || startMs || 0;
@@ -466,7 +487,8 @@ export function createJobs(deps: JobsDeps) {
     async list(limit = 80): Promise<RunItem[]> {
       const found = (await Promise.all((await candidates()).map((c) => runItem(c.root, c.name, c.dir).catch(() => null)))).filter((x): x is RunItem => !!x);
       const lines = await readActivity({ root: deps.msgRoot ?? path.join(home, '.msg'), home, now: now() }).catch(() => []);
-      const items = mergeActivity(found, lines, { now: now(), secrets });
+      const marks = await readMarks(deps.msgRoot ?? path.join(home, '.msg'));
+      const items = mergeActivity(found, lines, { now: now(), secrets }).map((r) => { const m = marks.runs[r.id]; return m ? { ...r, autopilot: { note: m.note, hide: m.hide } } : r; });
       items.sort((a, b) => Number(!!b.working) - Number(!!a.working) || Number(b.alive) - Number(a.alive) || b.updatedAt.localeCompare(a.updatedAt));
       return items.slice(0, limit);
     },
@@ -522,7 +544,8 @@ export function createJobs(deps: JobsDeps) {
       try { kill(pid, 'SIGTERM'); } catch (err) { throw new JobError(409, `신호를 보내지 못했습니다 (${(err as NodeJS.ErrnoException).code ?? 'error'})`); }
       return it;
     },
-    async rerun(id: string, engine: EngineId): Promise<{ run: RunItem; jobDir: string }> {
+    /** Run the same brief again. `o.note` is appended (an autopilot RESUME note), `o.model` picks the Claude model. */
+    async rerun(id: string, engine: EngineId, o: { model?: ClaudeModel; note?: string } = {}): Promise<{ run: RunItem; jobDir: string }> {
       const r = resolveRun(id);
       const it = await this.get(id);
       if (it.locked) throw new JobError(403, `${LOCKED_LABEL} · ${it.locked}`);
@@ -534,7 +557,9 @@ export function createJobs(deps: JobsDeps) {
       checkBrief(mode, it.title, raw);
       const cwd = meta ? meta.cwd : r.dir;
       if (forbiddenDir(home, cwd)) throw new JobError(403, '이 폴더에서는 다시 실행할 수 없습니다');
-      const res = await launch({ mode, engine, brief: raw, title: it.title, cwd, rerunOf: id });
+      const note = o.note?.trim() ?? '';
+      if (note) checkBrief(mode, it.title, note);
+      const res = await launch({ mode, engine, ...(o.model ? { model: o.model } : {}), brief: note ? `${raw.trim()}\n\n${note}` : raw, title: it.title, cwd, rerunOf: id });
       return { ...res, jobDir: tilde(home, res.jobDir) };
     },
   };
