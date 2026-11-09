@@ -25,6 +25,7 @@ import { procInfo, type JobsService, type ProcInfo, type RunItem } from './jobs'
 import { kstDay } from './loop';
 import { failureKey } from './next';
 import { launchFor, type RouteInput, type RouteVerdict } from './router';
+import { shipHold } from './verify';
 
 export const AP_DAILY_CAP = 12;
 export const AP_ALIVE_CAP = 4;
@@ -415,6 +416,8 @@ export function createAutopilot(d: AutopilotDeps) {
           for (const a of related) marks.approvals[a.id] = `msg-autopilot: 막힘(${prev.why.slice(0, 60)}) — 수리 작업으로 넘김`;
           continue;
         }
+        const hold = await shipHold({ dir: path.join(d.root, 'loop'), run, now: now() }).catch(() => null);
+        if (hold) { acts.push({ item: w.branch, cls: 'done-unshipped', act: '배포 보류 (루프 검증)', result: hold, ok: false }); for (const a of related) marks.approvals[a.id] = `msg-autopilot: 루프 검증 대기 — ${hold.slice(0, 60)}`; continue; }
         if (dry) { acts.push({ item: w.branch, cls: 'done-unshipped', act: 'rebase → test → build → 머지 → 재시작', result: `예정 · main 보다 ${ahead}커밋 앞섬`, ok: true }); continue; }
         if (shipped) { acts.push({ item: w.branch, cls: 'done-unshipped', act: '배포', result: '다음 주기 (한 번에 하나씩)', ok: false }); for (const a of related) marks.approvals[a.id] = 'msg-autopilot: 다음 주기에 테스트 후 자동 머지'; continue; }
         shipped = true;
@@ -566,7 +569,6 @@ export function createAutopilot(d: AutopilotDeps) {
      */
     async shipRun(run: RunItem): Promise<{ ok: boolean; why: string; merged?: string }> {
       if (await fs.access(stopFile).then(() => true, () => false)) return { ok: false, why: '멈춤 스위치' };
-      if (run.locked) return { ok: false, why: `잠김 · ${run.locked}` };
       if (run.alive || run.working) return { ok: false, why: '아직 실행 중' };
       const dir = run.root === 'wt' ? expand(run.path) : (() => { const w = workTreeOf(run.summary ?? ''); return w ? expand(w) : null; })()
         ?? (run.root === 'jobs' ? await d.jobs.read(run.id, 'report').then((r) => { const w = workTreeOf(r.text); return w ? expand(w) : null; }, () => null) : null);
@@ -575,6 +577,10 @@ export function createAutopilot(d: AutopilotDeps) {
       const block = out.split('\n\n').find((b) => b.startsWith(`worktree ${dir}\n`));
       const branch = block ? /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] : null;
       if (!branch || branch === 'main' || dir === aiMsg) return { ok: false, why: 'ai-msg 워크트리 브랜치가 아님' };
+      const lock = await this.shipLock(dir, branch, run);
+      if (lock) return { ok: false, why: `잠김 · ${lock}` };
+      const hold = await shipHold({ dir: path.join(d.root, 'loop'), run, now: now() }).catch(() => null);
+      if (hold) return { ok: false, why: `루프 검증 보류 · ${hold}` };
       const res = await this.ship(dir, branch);
       return res.ok ? { ok: true, why: res.why, merged: res.head } : { ok: false, why: res.why };
     },
@@ -593,8 +599,12 @@ export function createAutopilot(d: AutopilotDeps) {
       const dirty = (await git(dir, ['status', '--porcelain', '--untracked-files=no'])).out.trim();
       if (dirty) return { ok: false, why: '워크트리에 커밋 안 된 변경이 있음' };
       const top = (await git(aiMsg, ['rev-parse', '--abbrev-ref', 'HEAD'])).out.trim();
-      const mainDirty = (await git(aiMsg, ['status', '--porcelain', '--untracked-files=no'])).out.trim();
-      if (top !== 'main' || mainDirty) return { ok: false, retry: true, why: `~/ai-msg 메인 체크아웃이 ${top !== 'main' ? `${top} 브랜치` : '수정 중'} — 다음 주기` };
+      if (top !== 'main') return { ok: false, retry: true, why: `~/ai-msg 메인 체크아웃이 ${top} 브랜치 — 다음 주기` };
+      // the main checkout may carry someone's uncommitted files (studio/games/*.json): fine unless the branch touches them
+      const mainDirty = (await git(aiMsg, ['status', '--porcelain', '--untracked-files=no'])).out.split('\n').map((l) => l.slice(3).trim()).filter(Boolean);
+      const touches = new Set((await git(dir, ['diff', '--name-only', `main...${branch}`])).out.split('\n').filter(Boolean));
+      const overlap = mainDirty.filter((f) => touches.has(f));
+      if (overlap.length) return { ok: false, retry: true, why: `~/ai-msg 메인 체크아웃의 커밋 안 된 파일과 겹침 (${overlap.slice(0, 3).join(', ')}) — 다음 주기` };
       const rb = await git(dir, ['rebase', 'main'], 120_000);
       if (rb.code !== 0) {
         const files = (await git(dir, ['diff', '--name-only', '--diff-filter=U'])).out.trim().split('\n').filter(Boolean);
