@@ -122,7 +122,7 @@ export interface NextDraft {
   route?: RouteVerdict;
 }
 
-const shortTitle = (t: string) => t.replace(/^\s*(?:BRIEF\s*[—:-]\s*|#\s*)/i, '').replace(/^다음 작업\s*[—:-]\s*/, '').replace(/\s+/g, ' ').trim().slice(0, 70);
+const shortTitle = (t: string) => t.replace(/^\s*(?:BRIEF\s*[—:-]\s*|#\s*)/i, '').replace(/^(?:(?:다음 작업|수정 \d\/\d)\s*[—:-]\s*)+/, '').replace(/\s+/g, ' ').trim().slice(0, 70);
 
 /** The next brief for a run, from its REPORT.md (and its BRIEF.md for the work folder). Pure. */
 export function draftNext(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'title' | 'statusKind' | 'status' | 'reason' | 'cwd'>; report: string | null; brief: string | null; /** loop-learn's lessons section, written in as is (never judged for risk). */ lessons?: string }): NextDraft {

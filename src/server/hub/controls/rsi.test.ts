@@ -72,6 +72,11 @@ describe('verify helpers', () => {
     expect(hasSecret(secretText('password=hunter2hunter2'))).toBe(true);
   });
 
+  it('a fix run\'s next job is not titled as a fix', () => {
+    const d = draftNext({ run: { id: 'jobs:x', name: 'x', path: '~/jobs/x', title: '수정 1/2 — 다음 작업 — 자동 수리', statusKind: 'done', status: 'DONE', reason: null, cwd: null }, report: '## 다음 단계\n- 더\nSTATUS: DONE', brief: null });
+    expect(d.title).toBe('다음 작업 — 자동 수리');
+  });
+
   it('counts "47/47 통과" as test numbers', () => {
     expect(parseTests('vitest 47/47 통과, 빌드 OK')).toMatchObject({ passed: 47, failed: 0 });
     expect(parseTests('643/650 passed')).toMatchObject({ passed: 643, failed: 7 });
