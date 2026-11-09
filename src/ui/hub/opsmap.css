@@ -122,8 +122,32 @@
 .om-card.at-grade:not(.stalled) .om-track { display: none; }
 .om-cards-more { font-size: var(--fs-sm); color: var(--muted-ink); }
 
+/* the owner's taps on a card or the PM station: start, take out, clean up, raise today's cap — and the answer under them */
+.om-acts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.om-act { height: 32px; padding: 0 14px; border: 0; border-radius: 999px; font: inherit; font-size: var(--fs-xs); font-weight: 650; white-space: nowrap; cursor: pointer;
+  color: var(--ink); background: transparent; box-shadow: inset 0 0 0 1px rgba(243, 236, 228, .3); }
+.om-act:hover:not(:disabled) { background: var(--plaque-hi); }
+.om-act.go { color: var(--tray); background: var(--pearl); box-shadow: none; }
+.om-act.go:hover:not(:disabled) { background: #e2effa; }
+.om-act.stop { color: var(--amber); box-shadow: inset 0 0 0 1px rgba(240, 176, 74, .5); }
+.om-act:disabled { opacity: .55; cursor: default; }
+.om-act[aria-busy="true"] { opacity: 1; }
+.om-act-msg { grid-column: 1 / -1; font-size: var(--fs-xs); line-height: 1.45; color: var(--pearl); word-break: keep-all; overflow-wrap: anywhere; }
+.om-act-msg.bad { color: var(--cinnabar); }
+/* 손볼 작업: stalled work with a tap, up top beside the fields with a problem — same surface and status edge as a problem
+   row, the reason in amber, the buttons at the row's end (under it on a phone) */
+.om-todo-list .om-todo-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "t acts" "w acts" "msg msg";
+  align-items: center; gap: 3px 18px; padding: 14px 18px; box-shadow: inset 3px 0 0 var(--amber); }
+.om-todo-row + .om-todo-row { border-top: 1px solid var(--groove); }
+.om-todo-row.bad { box-shadow: inset 3px 0 0 var(--cinnabar); }
+.om-todo-t { grid-area: t; min-width: 0; font-size: var(--fs-lg); font-weight: 620; line-height: 1.35; color: var(--ink); word-break: keep-all; overflow-wrap: anywhere; }
+.om-todo-w { grid-area: w; min-width: 0; font-size: var(--fs-sm); line-height: 1.4; color: #f6d29c; word-break: keep-all; overflow-wrap: anywhere; }
+.om-todo-row .om-acts { grid-area: acts; margin-top: 0; justify-content: flex-end; }
+.om-todo-row .om-act-msg { grid-area: msg; }
+.om-head .om-act-msg { flex-basis: 100%; margin: 0; font-size: var(--fs-sm); }
+
 .om-log-list { display: grid; margin: 0; padding: 0; list-style: none; }
-.om-log-row { display: grid; grid-template-columns: 3.4em minmax(0, 1fr); align-items: baseline; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--groove); font-size: var(--fs-sm); }
+.om-log-row { display: grid; grid-template-columns: minmax(3.4em, max-content) minmax(0, 1fr); align-items: baseline; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--groove); font-size: var(--fs-sm); }
 .om-log-row time { color: var(--faint-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .om-log-t { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 14px; min-width: 0; }
 .om-log-s { flex: 1 1 16em; min-width: 0; color: var(--muted-ink); line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
@@ -147,6 +171,8 @@
   .om-cell:nth-child(3n + 1) { padding-left: 2px; box-shadow: none; }
   .om-cell:nth-child(n + 4) { border-top: 1px solid var(--groove); }
   .om-bot.problem button { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "n open" "why why" "age age"; gap: 4px 12px; }
+  .om-todo-list .om-todo-row { grid-template-columns: minmax(0, 1fr); grid-template-areas: "t" "w" "acts" "msg"; }
+  .om-todo-row .om-acts { justify-content: flex-start; margin-top: 8px; }
   .om-bot.problem .om-bot-n { grid-area: n; } .om-bot.problem .om-bot-why { grid-area: why; } .om-bot.problem .om-bot-age { grid-area: age; } .om-bot.problem .om-bot-open { grid-area: open; }
 }
 @container opsmap (max-width: 459px) {
@@ -156,6 +182,7 @@
   .om-cell:nth-child(n + 3) { border-top: 1px solid var(--groove); }
   .om-quiet { grid-template-columns: minmax(0, 1fr); }
   .om-log-row { grid-template-columns: 3.2em minmax(0, 1fr); gap: 10px; }
+  .om-act { height: var(--phone-tap, 44px); padding: 0 18px; font-size: var(--fs-sm); }
 }
 @container page (max-width: 600px) {
   .om { gap: 26px; padding: 22px 16px 18px; border-radius: 18px; margin-left: -6px; margin-right: -6px; }

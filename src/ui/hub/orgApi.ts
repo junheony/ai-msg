@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { OrgSnapshot } from '../../shared/org-types';
 
 const POLL_MS = 30_000;
@@ -15,15 +15,26 @@ export async function fetchOrg(): Promise<OrgSnapshot | null> {
   } catch { return null; }
 }
 
-/** undefined until the first answer, so the map can say 읽는 중 instead of 연결 안 됨 for those first seconds. */
-export function useOrg(): OrgSnapshot | null | undefined {
+/**
+ * The org state, polled every 30 s, and a way to read it again now (after one of the 운영 고리's buttons). The state is
+ * undefined until the first answer, so the map can say 읽는 중 instead of 연결 안 됨 for those first seconds.
+ */
+export function useOrgFeed(): { org: OrgSnapshot | null | undefined; refresh: () => void } {
   const [org, setOrg] = useState<OrgSnapshot | null | undefined>(undefined);
+  const pullRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     let live = true;
     const pull = () => { void fetchOrg().then((o) => { if (live) setOrg(o); }); };
+    pullRef.current = pull;
     pull();
     const id = window.setInterval(pull, POLL_MS);
-    return () => { live = false; window.clearInterval(id); };
+    return () => { live = false; pullRef.current = () => undefined; window.clearInterval(id); };
   }, []);
-  return org;
+  const refresh = useCallback(() => pullRef.current(), []);
+  return { org, refresh };
+}
+
+/** undefined until the first answer, so the map can say 읽는 중 instead of 연결 안 됨 for those first seconds. */
+export function useOrg(): OrgSnapshot | null | undefined {
+  return useOrgFeed().org;
 }

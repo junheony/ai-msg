@@ -37,7 +37,7 @@ import type { HubStatusService } from './hub/status';
 import { HUB_PROXY_PREFIX, HUB_PROXY_TARGETS, proxyHubRequest, type ProxyTarget } from './hub/proxy';
 import { BLOG_PREFIX, serveBlog, type BlogService } from './hub/blog';
 import { RESEARCH_PREFIX, serveResearch, type ResearchService } from './hub/research';
-import { ORG_PREFIX, serveOrg, type OrgService } from './hub/org';
+import { ORG_ACT_PATH, ORG_PREFIX, serveOrg, serveOrgAct, type OrgActDeps, type OrgService } from './hub/org';
 import { GAME_PIPELINE_PATH, HUB_FILE_PREFIX, serveHubFile, serveTextDoc, type HubFileRoots } from './hub/files';
 import { createMarketService, REPLAY_PREFIX, serveReplay, type MarketService } from './replay/market';
 import { SR_PREFIX, serveSr, type SrService } from './hub/sr';
@@ -45,7 +45,7 @@ import { AWS_HEALTH_PREFIX, serveAwsHealth, type AwsHealthService } from './hub/
 import { BINANCE_PREFIX, serveBinance, type BinanceAccountService } from './hub/binanceAccount';
 import { BINANCE_COACH_PREFIX, serveBinanceCoach, type BinanceCoachService } from './hub/binanceCoach';
 import { LAB_PREFIX, serveLab, type LabService } from './hub/lab';
-import { CTL_PREFIX, type ControlsService } from './hub/controls/http';
+import { CTL_PREFIX, csrfFor, type ControlsService } from './hub/controls/http';
 import { isLabEmbedPath, relayLabRequest } from './hub/labEmbed';
 import type { MiniStatusService } from './mini/status';
 import { bearerOf, type WidgetTokenStore } from './mini/widgetToken';
@@ -101,6 +101,11 @@ export type HttpDeps = {
   blog?: BlogService;
   /** 개요 운영 고리: `GET /api/hub/org`, the org loop's own state files (read-only). Absent = 404. */
   org?: OrgService;
+  /**
+   * 운영 고리's buttons: `POST /api/hub/org/act` → the org's `bin/act.sh` (runner injected). Same gate as the hub
+   * controls: cookie + same origin here, their CSRF value + `x-msg-confirm: yes` + JSON in hub/org.ts. Absent = 404.
+   */
+  orgAct?: Omit<OrgActDeps, 'csrf'>;
   /**
    * MSG mini: `GET /api/mini/status` (the /mini page and the lock-screen widget) and the read-only widget token the
    * settings sheet copies / rotates. Absent = 404 for all three.
@@ -915,6 +920,12 @@ export function createRequestHandler(deps: HttpDeps) {
         if (url.pathname === RESEARCH_PREFIX) {
           if (!deps.research) { json(res, 404, { error: 'not found' }); return; }
           await serveResearch(deps.research, req.method, res);
+          return;
+        }
+        // 운영 고리's buttons: the session cookie and same origin were checked above; CSRF + confirm + JSON in hub/org.ts.
+        if (url.pathname === ORG_ACT_PATH) {
+          if (!deps.org || !deps.orgAct) { json(res, 404, { error: 'not found' }); return; }
+          await serveOrgAct({ ...deps.orgAct, csrf: csrfFor(deps.token) }, req, res);
           return;
         }
         if (url.pathname === ORG_PREFIX) {

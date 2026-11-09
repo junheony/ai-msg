@@ -1,10 +1,12 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HubMode } from '../../shared/hub-types';
 import { humanize } from './briefing';
 import { kpisOf } from './modeFacts';
 import { plain } from './plain';
 import { STATE_LABEL, stateClass, type HubModeKey } from './modes';
 import { relTime, spanText } from './time';
-import { groupLog, stripOf, type LogEntry, type LogGroup, type Moving, type OpsMap as Map_, type StripCell, type Worker } from './opsmap';
+import { groupLog, stripOf, type LogEntry, type LogGroup, type Moving, type OpsAct, type OpsMap as Map_, type StripCell, type Worker } from './opsmap';
+import { CtlConfirm } from './controls/Confirm';
 
 const STAGE: Record<LogEntry['stage'], string> = { plan: '계획', route: '배분', work: '실행', grade: '검증', learn: '학습', field: '현장' };
 const CLOCK = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -13,6 +15,85 @@ function when(iso: string, now: number): string {
   const d = Date.parse(iso);
   const day = DAY.format(d);
   return day === DAY.format(now) ? CLOCK.format(d) : `${day.replace('-', '/')} ${CLOCK.format(d)}`;
+}
+
+/** What the 운영 고리's buttons call: one tap, one action; resolves to the short sentence to show, throws to show why not. */
+export interface OpsActions {
+  run: (a: OpsAct) => Promise<string>;
+  /** The org loop's act.sh is reachable through this server (else only MSG's own runs can be cleaned up). */
+  org: boolean;
+}
+
+const actLabel = (a: OpsAct): string => (a.kind === 'start' ? '지금 시작' : a.kind === 'drop' ? '버리기' : a.kind === 'cap-add' ? `오늘 한도 +${a.n}` : '정리');
+/** Taking a job out of the queue or stopping processes asks once more; starting one or raising the cap is the tap itself. */
+const weighty = (a: OpsAct): boolean => a.kind === 'drop' || a.kind === 'stop' || a.kind === 'clean';
+const askCopy = (a: OpsAct, title: string): { title: string; body: string; label: string } =>
+  a.kind === 'drop' ? { title: `${title} — 대기열에서 뺄까요?`, body: '시작하지 않고 대기열에서만 빼요. 지시서와 파일은 지우지 않아요.', label: '버리기' }
+    : a.kind === 'clean' ? { title: `${title} — 정리할까요?`, body: `남아 있는 프로세스 ${a.pids.length}개에 정지 신호를 보내요. 작업 폴더와 보고서는 그대로 남아요.`, label: '정리' }
+    : { title: `${title} — 정리할까요?`, body: '남아 있는 프로세스를 멈추고 채점자에게 넘겨요. 작업 폴더와 보고서는 그대로 남아요.', label: '정리' };
+const errText = (err: unknown): string => (err instanceof Error && /[가-힣]/.test(err.message) ? err.message : '조치를 보내지 못했어요');
+
+type ActNote = { key: string; text: string; tone: 'ok' | 'bad' };
+
+/** The buttons' shared state: one action in flight at a time (every button waits), its answer shown for a few seconds. */
+function useOpsActs(actions: OpsActions | undefined) {
+  const [busy, setBusy] = useState<{ key: string; kind: OpsAct['kind'] } | null>(null);
+  const [note, setNote] = useState<ActNote | null>(null);
+  const [ask, setAsk] = useState<{ key: string; a: OpsAct; title: string } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  const say = useCallback((n: ActNote) => { setNote(n); if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => setNote(null), 6_000); }, []);
+  const exec = useCallback(async (key: string, a: OpsAct) => {
+    if (!actions) return;
+    setBusy({ key, kind: a.kind });
+    try { say({ key, text: await actions.run(a), tone: 'ok' }); } catch (err) { say({ key, text: errText(err), tone: 'bad' }); throw err; } finally { setBusy(null); }
+  }, [actions, say]);
+  const tap = (key: string, a: OpsAct, title: string) => { if (busy) return; if (weighty(a)) setAsk({ key, a, title }); else void exec(key, a).catch(() => undefined); };
+  const usable = (a: OpsAct) => !!actions && (a.kind === 'clean' || actions.org);
+  return { busy, note, ask, setAsk, exec, tap, usable };
+}
+type Acts = ReturnType<typeof useOpsActs>;
+
+/** A row's or a cell's buttons and, under them, the answer to the last tap on it. */
+function ActRow({ k, title, list, acts }: { k: string; title: string; list: OpsAct[] | null | undefined; acts: Acts }) {
+  const shown = (list ?? []).filter(acts.usable);
+  const note = acts.note?.key === k ? acts.note : null;
+  if (!shown.length && !note) return null;
+  return (
+    <>
+      {shown.length > 0 && (
+        <span className="om-acts" role="group" aria-label={`${title} 조치`}>
+          {shown.map((a) => (
+            <button key={a.kind} type="button" className={`om-act ${a.kind === 'start' || a.kind === 'cap-add' ? 'go' : weighty(a) ? 'stop' : ''}`} disabled={acts.busy !== null} aria-busy={acts.busy?.key === k && acts.busy.kind === a.kind} onClick={() => acts.tap(k, a, title)}>
+              {acts.busy?.key === k && acts.busy.kind === a.kind ? '보내는 중…' : actLabel(a)}
+            </button>
+          ))}
+        </span>
+      )}
+      {note && <span className={`om-act-msg ${note.tone}`} role="status">{note.text}</span>}
+    </>
+  );
+}
+
+/**
+ * Stalled work the owner can settle with one tap, at the top of the 운영 고리 next to the fields with a problem: what it
+ * is, why it reads 멈춤, and its buttons. These cards leave 지금 고리 위의 일, so nothing shows twice.
+ */
+function Todo({ items, acts }: { items: Moving[]; acts: Acts }) {
+  return (
+    <section className="om-todo" aria-labelledby="om-todo-h" data-testid="om-todo">
+      <h3 id="om-todo-h" className="om-sub-h hot">손볼 작업 <b>{items.length}건</b><span className="n">멈춘 채 남은 일, 버튼 한 번으로 처리</span></h3>
+      <ul className="om-problems om-todo-list">
+        {items.map((m) => (
+          <li key={m.key} className={`om-todo-row ${m.tone}`} data-key={m.key}>
+            <span className="om-todo-t">{m.title}</span>
+            <span className="om-todo-w">{[m.who, m.stalled].filter(Boolean).join(', ')}</span>
+            <ActRow k={m.key} title={m.title} list={m.acts} acts={acts} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 const RANK: Record<string, number> = { bad: 1, warn: 2, unknown: 3, idle: 4, ok: 5 };
@@ -73,7 +154,7 @@ function Quiet({ m, workers, now, onOpen }: { m: HubMode; workers: Worker[]; now
 }
 
 /** The loop in one row: a number per step, what it counts, and the line behind it. */
-function Strip({ cells, orgLoading }: { cells: StripCell[]; orgLoading: boolean }) {
+function Strip({ cells, orgLoading, acts }: { cells: StripCell[]; orgLoading: boolean; acts: Acts }) {
   return (
     <ol className="om-strip" aria-label="계획에서 학습까지, 학습은 다음 계획으로" data-testid="om-strip">
       {cells.map((c) => {
@@ -90,6 +171,7 @@ function Strip({ cells, orgLoading }: { cells: StripCell[]; orgLoading: boolean 
             )}
             {c.detail && <span className={`om-cell-d${c.tone ? ` ${c.tone}` : ''}`}>{c.detail}</span>}
             {c.unlinked && <span className="om-cell-u">{orgLoading ? '조직 기록 읽는 중' : c.unlinked}</span>}
+            <ActRow k={`st:${c.id}`} title={`${c.verb} 칸`} list={c.act ? [c.act] : null} acts={acts} />
           </li>
         );
       })}
@@ -101,7 +183,7 @@ const MOVE_STEPS = [['route', '배분'], ['work', '실행'], ['grade', '검증']
 const MOVE_SHOWN = 4;
 
 /** The work on its way round the loop now, each with where it stands — the cards that travel between the roles. */
-function MovingWork({ items, now }: { items: Moving[]; now: number }) {
+function MovingWork({ items, now, acts }: { items: Moving[]; now: number; acts: Acts }) {
   return (
     <section className="om-moving" aria-labelledby="om-moving-h" data-testid="om-moving">
       <h3 id="om-moving-h" className="om-sub-h">지금 고리 위의 일</h3>
@@ -118,6 +200,7 @@ function MovingWork({ items, now }: { items: Moving[]; now: number }) {
                   {MOVE_STEPS.map(([id, w], i) => <li key={id} className={i < step ? 'past' : i === step ? 'here' : ''}><i aria-hidden="true" />{w}</li>)}
                 </ol>
                 {m.verdict && <span className={`om-card-v ${m.tone}`}>{m.verdict}</span>}
+                <ActRow k={m.key} title={m.title} list={m.acts} acts={acts} />
               </li>
             );
           })}
@@ -163,7 +246,22 @@ function Log({ log, now }: { log: LogEntry[]; now: number }) {
  * strip of numbers, each saying what it counts; the quiet fields, each with when it last moved and its one labelled
  * figure. Under it, the work on the loop now and the log. Every figure comes from the feeds; nothing moves on its own.
  */
-export function OpsMap({ map, modes, now, fetched, onOpenMode, orgLoading = false }: { map: Map_; modes: HubMode[]; now: number; fetched: string; onOpenMode: (m: HubModeKey) => void; orgLoading?: boolean }) {
+export function OpsMap({ map, modes, now, fetched, onOpenMode, orgLoading = false, actions }: {
+  map: Map_; modes: HubMode[]; now: number; fetched: string; onOpenMode: (m: HubModeKey) => void; orgLoading?: boolean;
+  /** Absent = read-only: no buttons. */ actions?: OpsActions;
+}) {
+  const acts = useOpsActs(actions);
+  const ask = acts.ask;
+  const copy = ask ? askCopy(ask.a, ask.title) : null;
+  // stalled work with a tap the owner can make goes up top; the rest stays on the loop below, each card in one place
+  const todo = map.moving.filter((m) => m.stalled && (m.acts ?? []).some(acts.usable));
+  const todoKeys = new Set(todo.map((m) => m.key));
+  const moving = map.moving.filter((m) => !todoKeys.has(m.key));
+  const cells = stripOf(map);
+  // the answer to a tap whose card has since left the screen (dropped, stopped) still gets said once, up top
+  // (a strip cell keeps its own answer: the cell stays when its button goes)
+  const shownKeys = new Set([...todoKeys, ...moving.slice(0, MOVE_SHOWN).map((m) => m.key)]);
+  const orphan = acts.note && !acts.note.key.startsWith('st:') && !shownKeys.has(acts.note.key) ? acts.note : null;
   const busy = (m: HubMode) => map.workers.some((w) => w.mode === m.id);
   const calm = (m: HubMode) => !!m.paused || (m.state === 'ok' && loud(m).length === 0);
   const problems = modes.filter((m) => !calm(m)).sort((a, b) => (RANK[stateClass(a.state)] ?? 9) - (RANK[stateClass(b.state)] ?? 9) || loud(b).length - loud(a).length);
@@ -175,14 +273,16 @@ export function OpsMap({ map, modes, now, fetched, onOpenMode, orgLoading = fals
       <header className="om-head">
         <h2 id="om-title">운영 고리</h2>
         <p className="om-head-n">{source}, 갱신 {fetched}</p>
+        {orphan && <p className={`om-act-msg ${orphan.tone}`} role="status">{orphan.text}</p>}
       </header>
+      {todo.length > 0 && <Todo items={todo} acts={acts} />}
       <nav className="om-field" aria-label="현장">
         <h3 className={`om-sub-h${problems.length ? ' hot' : ''}`}>{problems.length ? <>문제 있는 현장 <b>{problems.length}곳</b></> : '문제 있는 현장 없음'}<span className="n">{problems.length ? `현장 ${modes.length}곳 중` : modes.length ? `현장 ${modes.length}곳 모두 정상이거나 일부러 멈춰 둠` : '현장 목록이 비어 있어요'}</span></h3>
         {problems.length > 0 && <ul className="om-problems" data-testid="om-problems">{problems.map((m) => <Problem key={m.id} m={m} workers={of(m)} now={now} onOpen={() => onOpenMode(m.id)} />)}</ul>}
       </nav>
       <div className="om-loop">
         <h3 className="om-sub-h">고리 <span className="n">계획에서 학습까지, 학습은 다음 계획으로</span></h3>
-        <Strip cells={stripOf(map)} orgLoading={orgLoading} />
+        <Strip cells={cells} orgLoading={orgLoading} acts={acts} />
       </div>
       {quiet.length > 0 && (
         <nav className="om-still" aria-label="조용한 현장">
@@ -191,9 +291,14 @@ export function OpsMap({ map, modes, now, fetched, onOpenMode, orgLoading = fals
         </nav>
       )}
       <div className="om-foot">
-        <MovingWork items={map.moving} now={now} />
+        <MovingWork items={moving} now={now} acts={acts} />
         <Log log={map.log} now={now} />
       </div>
+      {ask && copy && (
+        <CtlConfirm title={copy.title} confirmLabel={copy.label} tone="danger" onClose={() => acts.setAsk(null)} onConfirm={() => acts.exec(ask.key, ask.a)}>
+          <p>{copy.body}</p>
+        </CtlConfirm>
+      )}
     </section>
   );
 }

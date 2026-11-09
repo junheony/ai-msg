@@ -204,3 +204,88 @@ describe('the work on the loop: running means a live worker', () => {
     expect(quiet.moving.filter((x) => x.stalled).map((x) => x.stalled)).toEqual(['로그가 2시간째 그대로']);
   });
 });
+
+describe('the taps each card offers', () => {
+  const pid = (n: number, o: { alive?: boolean; stoppable?: boolean } = {}) => ({ pid: n, alive: o.alive ?? true, source: 'pidfile' as const, file: 'pid.txt', stoppable: o.stoppable ?? true, why: null });
+  const org = (o: Partial<OrgSnapshot>): OrgSnapshot => ({ linked: true, updatedAt: iso(T), plan: null, queue: { ready: 1, running: 0, done: 0, waitingQuota: 0 }, budgets: null, jobs: [], grades: [], lessons: [], ...o });
+  const job = (id: string, state: 'ready' | 'running' | 'done' | 'waiting_quota', agoMin = 4 * 60) => ({ id, goal: `${id} 일을 한다.`, engine: 'claude', state, queuedAt: iso(T - agoMin * MIN), startedAt: state === 'running' ? iso(T - agoMin * MIN) : null, finishedAt: null, grade: null });
+  const actsOf = (m: ReturnType<typeof opsMapOf>, title: string) => m.moving.find((x) => x.title.startsWith(title))?.acts ?? [];
+
+  it('a queued org job (ready or waiting on quota): 지금 시작 and 버리기, stalled or not; a non-org id: none', () => {
+    const m = opsMapOf({ ...base, org: org({ jobs: [job('20261106-org-old', 'ready'), job('20261106-org-new', 'ready', 10), job('20261106-org-quota', 'waiting_quota'), job('20261106-hand', 'ready')] }) });
+    expect(actsOf(m, '20261106-org-old')).toEqual([{ kind: 'start', job: '20261106-org-old' }, { kind: 'drop', job: '20261106-org-old' }]);
+    expect(m.moving.find((x) => x.title.startsWith('20261106-org-old'))!.stalled).toMatch(/시작 안 됨/);
+    expect(actsOf(m, '20261106-org-new')).toEqual([{ kind: 'start', job: '20261106-org-new' }, { kind: 'drop', job: '20261106-org-new' }]);
+    expect(actsOf(m, '20261106-org-quota')).toEqual([{ kind: 'start', job: '20261106-org-quota' }, { kind: 'drop', job: '20261106-org-quota' }]);
+    expect(actsOf(m, '20261106-hand')).toEqual([]);
+  });
+
+  it('every worker seat taken: no 지금 시작 (act.sh would refuse), 버리기 stays', () => {
+    const at = (running: number) => opsMapOf({ ...base, org: org({ queue: { ready: 1, running, done: 0, waitingQuota: 1 }, budgets: { maxConcurrent: 3, maxJobsPerDay: 8, startedToday: 2 }, jobs: [job('20261106-org-a', 'ready', 10), job('20261106-org-q', 'waiting_quota', 10)] }) });
+    expect(actsOf(at(3), '20261106-org-a')).toEqual([{ kind: 'drop', job: '20261106-org-a' }]);
+    expect(actsOf(at(4), '20261106-org-q')).toEqual([{ kind: 'drop', job: '20261106-org-q' }]);
+    expect(actsOf(at(2), '20261106-org-a')).toEqual([{ kind: 'start', job: '20261106-org-a' }, { kind: 'drop', job: '20261106-org-a' }]);
+  });
+
+  it('a stalled running org job, or its leftover processes while the queue says running: 정리 through the org; a live one: nothing', () => {
+    const gone = opsMapOf({ ...base, org: org({ jobs: [job('20261106-org-gone', 'running')] }) });
+    expect(actsOf(gone, '20261106-org-gone')).toEqual([{ kind: 'stop', job: '20261106-org-gone' }]);
+    const leftRun = run({ id: 'jobs:20261106-org-left', name: '20261106-org-left', title: '보고서 정리', alive: true, live: false, stalled: 'reported', pids: [pid(7)] });
+    const left = opsMapOf({ ...base, runs: [leftRun], org: org({ jobs: [job('20261106-org-left', 'running')] }) });
+    expect(actsOf(left, '보고서 정리')).toEqual([{ kind: 'stop', job: '20261106-org-left' }]);
+    const live = opsMapOf({ ...base, runs: [run({ id: 'jobs:20261106-org-live', name: '20261106-org-live', title: '하는 중', alive: true, live: true, working: true, statusKind: 'none', status: null, endedAt: null, pids: [pid(8)] })] });
+    expect(actsOf(live, '하는 중')).toEqual([]);
+  });
+
+  it('leftover processes of an org job already graded (or not in the queue): the PID 정리, not act.sh stop it would refuse', () => {
+    const leftRun = run({ id: 'jobs:20261106-org-left', name: '20261106-org-left', title: '보고서 정리', alive: true, live: false, stalled: 'reported', statusKind: 'done', pids: [pid(7)] });
+    const graded = opsMapOf({ ...base, runs: [leftRun], org: org({ jobs: [{ ...job('20261106-org-left', 'done'), queuedAt: iso(T - 60 * MIN), finishedAt: iso(T - 30 * MIN), grade: 'pass' }] }) });
+    expect(actsOf(graded, '보고서 정리')).toEqual([{ kind: 'clean', run: 'jobs:20261106-org-left', pids: [7] }]);
+    const unknown = opsMapOf({ ...base, runs: [leftRun], org: org({ jobs: [] }) });
+    expect(actsOf(unknown, '보고서 정리')).toEqual([{ kind: 'clean', run: 'jobs:20261106-org-left', pids: [7] }]);
+    // org feed not read yet: running (act.sh stop) and graded (PID stop) look the same — no tap
+    const unread = opsMapOf({ ...base, runs: [leftRun] });
+    expect(actsOf(unread, '보고서 정리')).toEqual([]);
+  });
+
+  it('a locked (trading) run never gets a tap, through the org or by PID', () => {
+    const locked = { locked: '트레이딩', pids: [pid(9)] };
+    const leftover = opsMapOf({ ...base, runs: [run({ id: 'jobs:20261106-org-bot', name: '20261106-org-bot', title: '봇', alive: true, live: false, stalled: 'quiet', ...locked })], org: org({ jobs: [job('20261106-org-bot', 'running')] }) });
+    expect(actsOf(leftover, '봇')).toEqual([]);
+    // the run's processes are gone, so the queue's card stands for it: still nothing
+    const quiet = opsMapOf({ ...base, runs: [run({ id: 'jobs:20261106-org-bot', name: '20261106-org-bot', title: '봇', alive: false, live: false, ...locked })], org: org({ jobs: [job('20261106-org-bot', 'running')] }) });
+    const card = quiet.moving.find((x) => x.key === 'j:20261106-org-bot')!;
+    expect(card.verdict).toBe('멈춤');
+    expect(card.acts).toEqual([]);
+    const queued = opsMapOf({ ...base, runs: [run({ id: 'jobs:20261106-org-q', name: '20261106-org-q', title: '대기 봇', ...locked })], org: org({ jobs: [job('20261106-org-q', 'ready')] }) });
+    expect(actsOf(queued, '20261106-org-q')).toEqual([]);
+  });
+
+  it('before the run list is read, a running org job is not called stalled and no card gets a tap', () => {
+    const m = opsMapOf({ ...base, runs: null, org: org({ jobs: [job('20261106-org-run', 'running'), job('20261106-org-wait', 'ready')] }) });
+    const r = m.moving.find((x) => x.key === 'j:20261106-org-run')!;
+    expect(r.stalled).toBeNull();
+    expect(r.verdict).toBeNull();
+    expect(r.acts ?? []).toEqual([]);
+    expect(actsOf(m, '20261106-org-wait')).toEqual([]);
+    expect(m.moving.every((x) => (x.acts ?? []).length === 0)).toBe(true);
+  });
+
+  it('MSG\'s own run with processes left: 정리 by its stoppable live PIDs; a locked run or nothing stoppable: none', () => {
+    const own = opsMapOf({ ...base, runs: [run({ id: 'jobs:scrap', name: 'scrap', title: '스크랩', alive: true, live: false, stalled: 'reported', pids: [pid(2), pid(3, { alive: false }), pid(4, { stoppable: false }), pid(5)] })] });
+    expect(actsOf(own, '스크랩')).toEqual([{ kind: 'clean', run: 'jobs:scrap', pids: [2, 5] }]);
+    const locked = opsMapOf({ ...base, runs: [run({ id: 'jobs:t', name: 't', title: '매매', alive: true, live: false, stalled: 'quiet', locked: '트레이딩', pids: [pid(2)] })] });
+    expect(actsOf(locked, '매매')).toEqual([]);
+    const none = opsMapOf({ ...base, runs: [run({ id: 'jobs:n', name: 'n', title: '못 멈춤', alive: true, live: false, stalled: 'quiet', pids: [pid(2, { stoppable: false })] })] });
+    expect(actsOf(none, '못 멈춤')).toEqual([]);
+  });
+
+  it('the PM station offers 오늘 한도 +4 only once today\'s cap is used up', () => {
+    const at = (startedToday: number) => opsMapOf({ ...base, org: org({ budgets: { maxConcurrent: 3, maxJobsPerDay: 8, startedToday } }) }).stations.route.act;
+    expect(at(8)).toEqual({ kind: 'cap-add', n: 4 });
+    expect(at(9)).toEqual({ kind: 'cap-add', n: 4 });
+    expect(at(7)).toBeNull();
+    expect(opsMapOf({ ...base, org: org({ budgets: null }) }).stations.route.act).toBeNull();
+    expect(opsMapOf(base).stations.route.act).toBeUndefined();
+  });
+});
