@@ -188,9 +188,12 @@ const mayAct = (runsKnown: boolean, run: RunItem | undefined): boolean => runsKn
  * stopped and graded by the org's act.sh; anything else (MSG's own run, or an org job already graded, which act.sh
  * would refuse) gets SIGTERM on each live PID the hub may stop. Nothing stoppable, nothing offered.
  */
-function cleanActs(r: RunItem, orgState: OrgJob['state'] | undefined): OpsAct[] {
+function cleanActs(r: RunItem, orgState: OrgJob['state'] | undefined, orgKnown: boolean): OpsAct[] {
   if (!mayAct(true, r)) return [];
-  if (r.root === 'jobs' && ORG_JOB_RE.test(r.name) && orgState === 'running') return [{ kind: 'stop', job: r.name }];
+  const orgJob = r.root === 'jobs' && ORG_JOB_RE.test(r.name);
+  // Until the org feed is read we can't tell running (act.sh stop, which grades) from graded (PID stop) — offer nothing.
+  if (orgJob && !orgKnown) return [];
+  if (orgJob && orgState === 'running') return [{ kind: 'stop', job: r.name }];
   const pids = r.pids.filter((p) => p.alive && p.stoppable).map((p) => p.pid);
   return pids.length ? [{ kind: 'clean', run: r.id, pids }] : [];
 }
@@ -344,7 +347,7 @@ export function opsMapOf({ modes, game, ctl, runs, recs, since, now, org = null 
   const orgState = new Map((o?.jobs ?? []).map((j) => [j.id, j.state]));
   const stalled: Moving[] = stuck.map((r) => ({
     key: r.id, title: runText(r), who: [engineName(r.engine, ctl), modeLabel(runMode(r))].filter(Boolean).join(' · '),
-    at: 'work' as const, verdict: '멈춤', tone: 'warn' as const, since: r.movedAt ?? r.updatedAt, stalled: stallText(r, now), acts: cleanActs(r, orgState.get(r.name)),
+    at: 'work' as const, verdict: '멈춤', tone: 'warn' as const, since: r.movedAt ?? r.updatedAt, stalled: stallText(r, now), acts: cleanActs(r, orgState.get(r.name), o !== null),
   }));
   const runOf = new Map(rs.map((r) => [r.name, r]));
   const seatsFull = !!budgets?.maxConcurrent && (queue?.running ?? 0) >= budgets.maxConcurrent;

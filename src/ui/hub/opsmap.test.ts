@@ -241,8 +241,11 @@ describe('the taps each card offers', () => {
     const leftRun = run({ id: 'jobs:20261106-org-left', name: '20261106-org-left', title: '보고서 정리', alive: true, live: false, stalled: 'reported', statusKind: 'done', pids: [pid(7)] });
     const graded = opsMapOf({ ...base, runs: [leftRun], org: org({ jobs: [{ ...job('20261106-org-left', 'done'), queuedAt: iso(T - 60 * MIN), finishedAt: iso(T - 30 * MIN), grade: 'pass' }] }) });
     expect(actsOf(graded, '보고서 정리')).toEqual([{ kind: 'clean', run: 'jobs:20261106-org-left', pids: [7] }]);
-    const unknown = opsMapOf({ ...base, runs: [leftRun] });
+    const unknown = opsMapOf({ ...base, runs: [leftRun], org: org({ jobs: [] }) });
     expect(actsOf(unknown, '보고서 정리')).toEqual([{ kind: 'clean', run: 'jobs:20261106-org-left', pids: [7] }]);
+    // org feed not read yet: running (act.sh stop) and graded (PID stop) look the same — no tap
+    const unread = opsMapOf({ ...base, runs: [leftRun] });
+    expect(actsOf(unread, '보고서 정리')).toEqual([]);
   });
 
   it('a locked (trading) run never gets a tap, through the org or by PID', () => {

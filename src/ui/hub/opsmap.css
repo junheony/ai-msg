@@ -147,7 +147,7 @@
 .om-head .om-act-msg { flex-basis: 100%; margin: 0; font-size: var(--fs-sm); }
 
 .om-log-list { display: grid; margin: 0; padding: 0; list-style: none; }
-.om-log-row { display: grid; grid-template-columns: 3.4em minmax(0, 1fr); align-items: baseline; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--groove); font-size: var(--fs-sm); }
+.om-log-row { display: grid; grid-template-columns: minmax(3.4em, max-content) minmax(0, 1fr); align-items: baseline; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--groove); font-size: var(--fs-sm); }
 .om-log-row time { color: var(--faint-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .om-log-t { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 14px; min-width: 0; }
 .om-log-s { flex: 1 1 16em; min-width: 0; color: var(--muted-ink); line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
