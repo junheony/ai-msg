@@ -15,8 +15,9 @@ export async function fetchOrg(): Promise<OrgSnapshot | null> {
   } catch { return null; }
 }
 
-export function useOrg(): OrgSnapshot | null {
-  const [org, setOrg] = useState<OrgSnapshot | null>(null);
+/** undefined until the first answer, so the map can say 읽는 중 instead of 연결 안 됨 for those first seconds. */
+export function useOrg(): OrgSnapshot | null | undefined {
+  const [org, setOrg] = useState<OrgSnapshot | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
     const pull = () => { void fetchOrg().then((o) => { if (live) setOrg(o); }); };

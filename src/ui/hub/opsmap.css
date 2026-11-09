@@ -1,12 +1,8 @@
-/* ───────── BRIEF23 → BRIEF24: 운영 고리, the 개요 as the map of an organisation that runs itself ─────────
-   One lacquer tray, the same in both themes (a dark object on the sheet, like the frame). Inside it a ring is carved
-   and inlaid: five stations as round nacre medallions on the ring, clockwise from the top — 계획, 배분, 실행, 검증,
-   학습 — each with its words outside the ring, and the pass dial set into a well in the middle. A hand-off is inlaid
-   nacre only when something real crossed it, with one bead per thing (up to six); otherwise the groove stays bare and
-   dotted. A role with no agent behind it is an empty socket: a dashed rim, no fill. The only thing that moves is the
-   hand-off into 실행 and the 실행 medallion, and only while a worker is really running.
-   The field of bots on top says what each loud bot is doing now (the calm ones fold into one row); under the ring, the work on the loop and the log.
-   Below 600px the ring becomes a spine. Loaded after lacquer.css. */
+/* ───────── 운영 고리 (BRIEF23 → BRIEF24 → ring redesign 2026-11-09) ─────────
+   One lacquer tray, the same in both themes. The ring diagram is gone (it was decoration that hid what the numbers
+   meant). Top to bottom: the fields with a problem, one row each of what and why; the loop as one strip of six
+   labelled numbers; the quiet fields as a dense list with each one's last activity and labelled figure; then the work
+   on the loop and the log. Nothing moves on its own. Loaded after lacquer.css. */
 
 .om {
   --tray: #0f0a09; --plaque: #1b1412; --plaque-hi: #241b18; --groove: rgba(243, 236, 228, .08);
@@ -23,103 +19,75 @@
 .om-head h2 { margin: 0; font-family: var(--voice); font-size: calc(26px * var(--font-scale, 1)); font-weight: 620; letter-spacing: -.02em; color: var(--ink); }
 .om-head-n { margin: 0; font-size: var(--fs-sm); color: var(--faint-ink); word-break: keep-all; }
 
-.om-body { display: grid; gap: 26px; }
-
-/* ── the field: each bot with what it is doing now ── */
-.om-field { position: relative; display: grid; align-content: start; gap: 12px; min-width: 0; }
-.om-field-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0; font-size: var(--fs-sm); color: var(--muted-ink); }
-.om-field-h b { font-weight: 650; color: var(--ink); }
-.om-field-h .warn { color: var(--amber); }
-.om-field-h .ok { color: var(--pearl); }
-.om-field-h .busy { color: var(--nacre); }
-.om-field > ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
-.om-bot { position: relative; min-width: 0; }
+/* ── the field with a problem: one row per field, what and why, its last activity, 열기. One surface split by hairlines,
+   a 3px status edge only on the rows that carry a 주의 (ref: The Seeker 배송 운영 대시보드 예외 처리 목록). ── */
+.om-sub-h.hot { color: var(--ink); }
+.om-sub-h.hot b { margin-left: 2px; font-weight: 620; color: var(--amber); font-variant-numeric: tabular-nums; }
+.om-problems, .om-quiet { display: grid; margin: 0; padding: 0; list-style: none; }
+.om-bot { min-width: 0; }
 .om-bot button {
-  position: relative; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; grid-template-areas: "dot n f" ". now now"; align-items: center; gap: 3px 10px;
-  width: 100%; min-height: 62px; padding: 11px 14px 11px 13px; border: 0; border-radius: 10px; background: var(--plaque); color: var(--ink); font: inherit; text-align: left; cursor: pointer;
-  box-shadow: inset 0 1px 0 rgba(243, 236, 228, .05);
+  display: grid; align-items: baseline; width: 100%; min-width: 0; margin: 0; border: 0; font: inherit; text-align: left; color: inherit; cursor: pointer; background: transparent;
 }
-.om-bot button:hover { background: var(--plaque-hi); }
-.om-bot button::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 2px; border-radius: 2px; background: transparent; }
-.om-bot.warn button::before { background: var(--amber); }
-.om-bot.bad button::before { background: var(--cinnabar); }
-.om-bot.busy button::before { background: var(--nacre-sheen); }
-.om-bot.paused button { background: transparent; box-shadow: inset 0 0 0 1px var(--groove); }
-.om-still { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.om-still-h { font-size: var(--fs-sm); color: var(--faint-ink); }
-.om-field .om-still ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.om-bot.quiet button { grid-template-columns: 8px auto auto; grid-template-areas: "dot n f"; min-height: 40px; padding: 7px 14px 7px 12px; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--groove); }
-.om-bot.quiet button:hover { background: var(--plaque); }
-.om-bot.quiet button::before { display: none; }
-.om-bot.quiet .om-bot-dot { width: 8px; height: 8px; }
-.om-bot.quiet .om-bot-n { font-size: var(--fs-sm); font-weight: 560; }
-.om-bot.quiet .om-bot-f { font-size: var(--fs-base); color: var(--ink-2); }
-.om-bot-dot { grid-area: dot; width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--faint-ink); }
-.om-bot.ok .om-bot-dot { background: var(--nacre-sheen); box-shadow: none; }
-.om-bot.warn .om-bot-dot { background: var(--amber); box-shadow: none; }
-.om-bot.bad .om-bot-dot { background: var(--cinnabar); box-shadow: none; }
-.om-bot.busy .om-bot-dot { background: var(--nacre-sheen); box-shadow: 0 0 0 4px rgba(168, 210, 238, .16); }
-.om-bot-n { grid-area: n; display: flex; align-items: baseline; gap: 7px; min-width: 0; font-size: var(--fs-base); font-weight: 620; letter-spacing: -.01em; line-height: 1.25; overflow: hidden; white-space: nowrap; }
+.om-bot button:hover { background: var(--plaque); }
+.om-problems { border-radius: 12px; background: var(--plaque); overflow: hidden; }
+.om-bot.problem button { grid-template-columns: minmax(8em, 11em) minmax(0, 1fr) auto auto; gap: 4px 22px; padding: 13px 18px 13px 16px; box-shadow: inset 3px 0 0 var(--faint-ink); }
+.om-bot.problem + .om-bot.problem button { border-top: 1px solid var(--groove); }
+.om-bot.problem button:hover { background: var(--plaque-hi); }
+.om-bot.problem.warn button { box-shadow: inset 3px 0 0 var(--amber); }
+.om-bot.problem.bad button { box-shadow: inset 3px 0 0 var(--cinnabar); }
+.om-bot-n { display: flex; align-items: baseline; gap: 7px; min-width: 0; font-size: var(--fs-base); font-weight: 620; letter-spacing: -.01em; line-height: 1.3; color: var(--ink); }
 .om-bot-tag { flex: none; font-size: var(--fs-2xs); font-weight: 500; color: var(--muted-ink); }
-.om-bot-f { grid-area: f; font-family: var(--voice); font-size: calc(18px * var(--font-scale, 1)); font-weight: 540; font-variant-numeric: lining-nums tabular-nums; color: var(--ink); white-space: nowrap; max-width: 7em; overflow: hidden; text-overflow: ellipsis; }
-.om-bot-f small { margin-left: 2px; font-family: var(--font); font-size: var(--fs-xs); color: var(--muted-ink); }
-.om-bot-now { grid-area: now; min-width: 0; font-size: var(--fs-sm); line-height: 1.35; color: var(--muted-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.om-bot-now .more { color: var(--faint-ink); }
-.om-bot.warn .om-bot-now { color: #f4c98a; }
-.om-bot.bad .om-bot-now { color: #ffa48d; }
-.om-bot.busy .om-bot-now { color: var(--pearl); }
-.om-bot.paused .om-bot-now { color: var(--faint-ink); }
+.om-bot-why { display: grid; gap: 3px; min-width: 0; }
+.om-bot-w1 { font-size: var(--fs-base); line-height: 1.4; color: var(--ink); word-break: keep-all; overflow-wrap: anywhere; }
+.om-bot.warn .om-bot-w1 { color: #f6d29c; }
+.om-bot.bad .om-bot-w1 { color: #ffb19e; }
+.om-bot-w2 { font-size: var(--fs-sm); line-height: 1.4; color: var(--muted-ink); word-break: keep-all; overflow-wrap: anywhere; }
+.om-bot-w2 .more { color: var(--faint-ink); }
+.om-bot-w2.busy { color: var(--pearl); }
+.om-bot-age { font-size: var(--fs-sm); color: var(--faint-ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.om-bot-open { font-size: var(--fs-sm); font-weight: 600; color: var(--nacre); white-space: nowrap; }
+.om-bot button:hover .om-bot-open { text-decoration: underline; text-underline-offset: 3px; }
 
-/* ── the loop ── */
-.om-loop { position: relative; min-width: 0; }
-.om-ring { display: none; }
-.om-ring-list { margin: 0; padding: 0; list-style: none; }
-.om-ring-groove { fill: none; stroke: rgb(0 0 0 / .6); stroke-width: 22; }
-.om-arc { fill: none; stroke: #4a3c36; stroke-width: 3; stroke-linecap: round; stroke-dasharray: .004 .014; }
-.om-hand.lit .om-arc { stroke: url(#om-nacre); stroke-width: 6; stroke-dasharray: none; }
-.om-arc-run { fill: none; stroke: #fff; stroke-width: 6; stroke-linecap: round; stroke-dasharray: .06 .94; opacity: .9; }
-.om-bead { fill: var(--tray); stroke: var(--pearl); stroke-width: 3; }
-.om-hand.lit .om-bead { r: 7px; fill: #fff; stroke: rgba(207, 229, 245, .3); stroke-width: 8; }
-.om-dial-bed { fill: url(#om-bed); }
-.om-dial-track { fill: none; stroke: rgba(243, 236, 228, .07); stroke-width: 18; }
-.om-dial-seg { fill: none; stroke-width: 18; stroke-linecap: butt; }
-.om-dial-seg.done { stroke: url(#om-nacre); }
-.om-dial-seg.partial { stroke: var(--amber); }
-.om-dial-seg.blocked { stroke: var(--cinnabar); }
+/* ── the loop as one strip: six steps read left to right, a number each with what it counts under it (ref: The
+   Seeker 결제 컴플라이언스 대시보드 KPI 스트립). Hairlines between cells, no tiles; a role with no agent yet reads dashed. ── */
+.om-strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; border-block: 1px solid var(--groove); }
+.om-cell { display: grid; align-content: start; gap: 3px; min-width: 0; padding: 14px 16px 15px; }
+.om-cell:first-child { padding-left: 2px; }
+.om-cell + .om-cell { box-shadow: inset 1px 0 0 var(--groove); }
+.om-cell-v { display: flex; align-items: center; gap: 7px; font-size: var(--fs-sm); font-weight: 650; color: var(--ink-2); }
+.om-cell-now { padding: 0 7px; border-radius: 999px; font-size: var(--fs-2xs); font-weight: 650; line-height: 1.6; color: var(--tray); background: var(--pearl); }
+.om-cell-f { display: flex; align-items: baseline; gap: 3px; margin-top: 2px; font-family: var(--voice); font-variant-numeric: lining-nums tabular-nums; color: var(--ink); white-space: nowrap; }
+.om-cell-f b { font-size: calc(34px * var(--font-scale, 1)); font-weight: 540; letter-spacing: -.03em; line-height: 1; }
+.om-cell-f small { font-family: var(--font); font-size: var(--fs-sm); color: var(--muted-ink); }
+.om-cell.unread .om-cell-f { font-size: calc(30px * var(--font-scale, 1)); line-height: 1; color: var(--faint-ink); }
+.om-cell-m { font-size: var(--fs-xs); line-height: 1.35; color: var(--muted-ink); word-break: keep-all; }
+.om-cell-d { margin-top: 5px; font-size: var(--fs-xs); line-height: 1.35; color: var(--faint-ink); word-break: keep-all; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.om-cell-d.warn { color: var(--amber); }
+.om-cell-d.bad { color: var(--cinnabar); }
+.om-cell-u { font-size: var(--fs-2xs); line-height: 1.35; color: var(--faint-ink); word-break: keep-all; }
+.om-cell.unlinked .om-cell-f b { color: var(--ink-2); }
+.om-cell.unlinked .om-cell-v::after { content: ""; flex: 1; max-width: 28px; border-top: 1px dashed var(--faint-ink); }
+.om-cell-bar { display: flex; gap: 2px; height: 4px; margin-top: 6px; border-radius: 2px; overflow: hidden; }
+.om-cell-bar i { min-width: 3px; }
+.om-cell-bar .pass { background: var(--pearl); }
+.om-cell-bar .fail { background: var(--cinnabar); }
+.om-cell-bar .held { background: var(--faint-ink); opacity: .6; }
 
-/* the dial's words */
-.om-dial { display: grid; justify-items: center; align-content: center; gap: 2px; text-align: center; }
-.om-dial-v { font-family: var(--voice); font-weight: 520; letter-spacing: -.03em; line-height: 1; font-variant-numeric: lining-nums tabular-nums; color: var(--ink); }
-.om-dial-v b { font-weight: 520; font-size: calc(64px * var(--font-scale, 1)); }
-.om-dial-v span { font-size: calc(26px * var(--font-scale, 1)); color: var(--muted-ink); }
-.om-dial-v.none { font-size: calc(48px * var(--font-scale, 1)); color: var(--faint-ink); }
-.om-dial-l { font-size: var(--fs-sm); font-weight: 650; color: var(--pearl); }
-.om-dial-s, .om-dial-none { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--muted-ink); word-break: keep-all; }
-.om-dial-k { margin-top: 6px; font-size: var(--fs-xs); color: var(--faint-ink); word-break: keep-all; }
+/* ── the quiet fields: a dense three-column list, name · the page's own figure with its label · last activity ── */
+.om-quiet { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); column-gap: 32px; }
+.om-bot.quiet button { grid-template-columns: minmax(6.5em, auto) minmax(0, 1fr) auto; gap: 12px; padding: 9px 4px; border-bottom: 1px solid var(--groove); border-radius: 0; }
+.om-bot.quiet .om-bot-n { font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); }
+.om-q-f { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: var(--fs-sm); color: var(--muted-ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.om-q-f .l { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.om-q-f b { flex: none; font-weight: 620; color: var(--ink); }
+.om-q-f small { flex: none; }
+.om-q-f.none, .om-q-f.busy { display: block; overflow: hidden; text-overflow: ellipsis; }
+.om-q-f small { margin-left: -4px; font-size: var(--fs-xs); color: var(--muted-ink); }
+.om-q-f.none { color: var(--faint-ink); }
+.om-q-f.busy { color: var(--pearl); }
+.om-bot.quiet .om-bot-age { font-size: var(--fs-xs); }
 
-/* a station: a round inlaid medallion with the figure in it, and its words beside it */
-.om-st { min-width: 0; }
-.om-node { display: grid; place-items: center; width: 76px; height: 76px; border-radius: 50%; background: radial-gradient(circle at 50% 38%, #2a201c, #17110f 70%); box-shadow: inset 0 0 0 3px #e9eef2, inset 0 0 0 4px rgb(0 0 0 / .4), 0 0 0 6px var(--tray), 0 6px 18px rgb(0 0 0 / .5); }
-.om-node-f { display: flex; align-items: baseline; justify-content: center; gap: 1px; font-variant-numeric: lining-nums tabular-nums; color: var(--ink); }
-.om-node-f b { font-family: var(--voice); font-size: calc(30px * var(--font-scale, 1)); font-weight: 540; letter-spacing: -.03em; line-height: 1; }
-.om-node-f small { font-size: var(--fs-xs); color: var(--muted-ink); }
-.om-node-f.none { font-family: var(--voice); font-size: calc(26px * var(--font-scale, 1)); color: var(--faint-ink); }
-.om-st.unlinked .om-node { background: var(--tray); box-shadow: 0 0 0 6px var(--tray); outline: 2px dashed rgba(188, 174, 163, .55); outline-offset: -2px; }
-.om-st.active .om-node { box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 4px rgb(0 0 0 / .4), 0 0 0 6px var(--tray), 0 0 0 8px rgba(207, 229, 245, .45), 0 0 34px rgba(168, 210, 238, .28); }
-.om-st-b { display: grid; align-content: start; gap: 5px; min-width: 0; }
-.om-st-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; }
-.om-st-v { font-family: var(--voice); font-size: calc(23px * var(--font-scale, 1)); font-weight: 620; letter-spacing: -.02em; line-height: 1.15; color: var(--ink); }
-.om-st-r { font-size: var(--fs-sm); color: var(--muted-ink); }
-.om-st-now { align-self: center; padding: 1px 8px; border-radius: 999px; font-size: var(--fs-2xs); font-weight: 650; color: var(--tray); background: var(--pearl); }
-.om-st-l { font-size: var(--fs-sm); line-height: 1.45; color: var(--ink-2); word-break: keep-all; overflow-wrap: anywhere; }
-.om-st-n, .om-st-u { font-size: var(--fs-xs); line-height: 1.4; color: var(--faint-ink); word-break: keep-all; }
-
-/* a hand-off */
-.om-flow span { display: inline-block; padding: 3px 11px; border-radius: 999px; font-size: var(--fs-xs); white-space: nowrap; color: var(--faint-ink); background: var(--tray); box-shadow: inset 0 0 0 1px #3a2e2a; }
-.om-flow span b { font-weight: 700; font-variant-numeric: tabular-nums; }
-.om-flow.lit span { color: var(--tray); background: var(--pearl); box-shadow: 0 0 0 4px var(--tray); font-weight: 600; }
-
-/* ── under the ring: the work on the loop now, and the log ── */
+/* ── under the strip: the work on the loop now, and the log ── */
 .om-foot { display: grid; gap: 28px; padding-top: 24px; border-top: 1px solid var(--groove); }
 .om-sub-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 12px; font-family: var(--voice); font-size: calc(19px * var(--font-scale, 1)); font-weight: 620; letter-spacing: -.015em; color: var(--ink); }
 .om-sub-h .n { font-family: var(--font); font-size: var(--fs-sm); font-weight: 400; letter-spacing: 0; color: var(--faint-ink); }
@@ -168,36 +136,20 @@
 .om .ov-more > summary { color: var(--muted-ink); }
 .om .ov-more > summary:hover { color: var(--ink); }
 
-/* ── phone: the ring is a spine. Dial on top, then station, hand-off, station … and the hand-back to 계획. ── */
-@container opsmap (max-width: 599px) {
-  .om-loop { display: grid; gap: 18px; }
-  .om-field > ul { grid-template-columns: minmax(0, 1fr); gap: 5px; }
-  .om-bot button { min-height: 58px; padding: 10px 12px; }
-  .om-dial { grid-template-columns: 104px minmax(0, 1fr); grid-template-areas: "ring l" "ring s" "ring k"; justify-items: start; column-gap: 18px; text-align: left; }
-  .om-dial::before { content: ""; grid-area: ring; place-self: center; width: 104px; height: 104px; border-radius: 50%;
-    background: conic-gradient(var(--pearl) 0 var(--p1), var(--amber) var(--p1) var(--p2), var(--cinnabar) var(--p2) 100%);
-    -webkit-mask: radial-gradient(closest-side, transparent 76%, #000 77%); mask: radial-gradient(closest-side, transparent 76%, #000 77%); }
-  .om-dial:not(:has(.om-dial-l))::before { background: rgba(243, 236, 228, .08); }
-  .om-dial-v { grid-area: ring; place-self: center; }
-  .om-dial-v b { font-size: calc(34px * var(--font-scale, 1)); }
-  .om-dial-v span { font-size: calc(16px * var(--font-scale, 1)); }
-  .om-dial-v.none { font-size: calc(30px * var(--font-scale, 1)); }
-  .om-dial-l { grid-area: l; align-self: end; margin: 0; font-size: var(--fs-lg); }
-  .om-dial-s, .om-dial-none { grid-area: s; margin: 0; }
-  .om-dial-k { grid-area: k; align-self: start; margin-top: 2px; }
-  .om-ring-list { position: relative; display: grid; }
-  .om-ring-list::before { content: ""; position: absolute; left: 27px; top: 28px; bottom: 30px; width: 2px; background: #3a2e2a; }
-  .om-st { position: relative; display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 14px; align-items: start; }
-  .om-node { width: 56px; height: 56px; box-shadow: inset 0 0 0 2.5px #e9eef2, 0 0 0 5px var(--tray); }
-  .om-st.active .om-node { box-shadow: inset 0 0 0 2.5px #fff, 0 0 0 5px var(--tray), 0 0 0 7px rgba(207, 229, 245, .45); }
-  .om-node-f b { font-size: calc(22px * var(--font-scale, 1)); }
-  .om-node-f small { font-size: var(--fs-2xs); }
-  .om-st-b { padding-top: 4px; }
-  .om-st-v { font-size: calc(21px * var(--font-scale, 1)); }
-  .om-flow { position: relative; padding: 10px 0 10px 70px; }
-  .om-flow.lit::before { content: ""; position: absolute; left: 26px; top: 0; bottom: 0; width: 4px; border-radius: 2px; background: var(--nacre-sheen); }
-  .om-flow.back::after { content: ""; position: absolute; left: 28px; top: 50%; width: 30px; height: 2px; background: #3a2e2a; }
-  .om-flow.back.lit::after { background: var(--pearl); }
+/* ── phone: the strip folds to two columns, a problem row stacks its reason under the name ── */
+@container opsmap (max-width: 719px) {
+  .om-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .om-cell:nth-child(3n + 1) { padding-left: 2px; box-shadow: none; }
+  .om-cell:nth-child(n + 4) { border-top: 1px solid var(--groove); }
+  .om-bot.problem button { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "n open" "why why" "age age"; gap: 4px 12px; }
+  .om-bot.problem .om-bot-n { grid-area: n; } .om-bot.problem .om-bot-why { grid-area: why; } .om-bot.problem .om-bot-age { grid-area: age; } .om-bot.problem .om-bot-open { grid-area: open; }
+}
+@container opsmap (max-width: 459px) {
+  .om-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .om-cell:nth-child(n) { padding-left: 16px; box-shadow: inset 1px 0 0 var(--groove); border-top: 0; }
+  .om-cell:nth-child(2n + 1) { padding-left: 2px; box-shadow: none; }
+  .om-cell:nth-child(n + 3) { border-top: 1px solid var(--groove); }
+  .om-quiet { grid-template-columns: minmax(0, 1fr); }
   .om-log-row { grid-template-columns: 3.2em minmax(0, 1fr); gap: 10px; }
 }
 @container page (max-width: 600px) {
@@ -205,61 +157,10 @@
   .om-head h2 { font-size: calc(23px * var(--font-scale, 1)); }
 }
 
-/* ── the ring, from 600px: medallions placed on the drawn ellipse, words outside it ── */
-@container opsmap (min-width: 600px) {
-  .om-loop { aspect-ratio: 1200 / 750; max-height: 800px; }
-  .om-ring { display: block; position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-  .om-dial, .om-flow { position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, -50%); }
-  .om-st { position: absolute; left: var(--x); top: var(--y); width: 0; height: 0; }
-  .om-node { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); }
-  .om-st-b { position: absolute; width: clamp(150px, 19cqi, 230px); }
-  .om-st.above .om-st-b { left: 0; bottom: 50px; transform: translateX(-50%); justify-items: center; text-align: center; }
-  .om-st.above .om-st-h { justify-content: center; }
-  /* 계획's words sit above the ring: a wider, shorter block so they don't climb into the 조용한 곳 row */
-  .om-st.above .om-st-b { width: clamp(240px, 36cqi, 440px); }
-  .om-loop { margin-top: 36px; }
-  .om-st.right .om-st-b { left: 52px; top: 0; transform: translateY(-50%); }
-  .om-st.left .om-st-b { right: 52px; top: 0; transform: translateY(-50%); justify-items: end; text-align: right; }
-  .om-st.left .om-st-h { justify-content: flex-end; }
-  .om-dial { width: 24%; }
-  .om-dial-k { display: none; }
-  .om-flow { z-index: 1; }
-}
-@container opsmap (min-width: 600px) and (max-width: 819px) {
-  .om-node { width: 60px; height: 60px; }
-  .om-node-f b { font-size: calc(24px * var(--font-scale, 1)); }
-  .om-st-v { font-size: calc(19px * var(--font-scale, 1)); }
-  .om-st-l { font-size: var(--fs-xs); }
-  .om-st-n, .om-st-u { display: none; }
-  .om-st.right .om-st-b { left: 42px; } .om-st.left .om-st-b { right: 42px; } .om-st.above .om-st-b { bottom: 40px; }
-  .om-dial-v b { font-size: calc(46px * var(--font-scale, 1)); }
-  .om-dial-s { display: none; }
-}
-
 /* tablet and up: the work on the loop beside the log */
 @container opsmap (min-width: 820px) {
   .om-foot { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 36px; }
 }
-
-/* wide desk: the ring keeps a sane height, so the words beside it can breathe */
-@container opsmap (min-width: 1200px) {
-  .om-loop { width: min(100%, 1160px); justify-self: center; }
-}
-
-/* The only motion is real work: while a worker runs, light travels along the hand-off into 실행 and the 실행
-   medallion breathes. Lit hand-offs are inlaid in loop order once when the 개요 mounts. */
-@media (prefers-reduced-motion: no-preference) {
-  .ov-say { animation: none; }
-  .om-hand.lit .om-arc { stroke-dasharray: 1; stroke-dashoffset: 1; animation: om-inlay .7s cubic-bezier(.3, .6, .2, 1) calc(.25s + var(--i) * .16s) 1 forwards; }
-  .om-arc-run { animation: om-run 2.6s linear infinite; }
-  .om.working .om-st[data-station="work"] .om-node { animation: om-breathe 2.6s ease-in-out infinite; }
-  .om.working .om-bot.busy .om-bot-dot { animation: om-dot 2.6s ease-in-out infinite; }
-}
-@media (prefers-reduced-motion: reduce) { .om-arc-run { stroke-dasharray: none; opacity: .35; } }
-@keyframes om-inlay { to { stroke-dashoffset: 0; } }
-@keyframes om-run { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-@keyframes om-breathe { 50% { box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 4px rgb(0 0 0 / .4), 0 0 0 6px var(--tray), 0 0 0 12px rgba(207, 229, 245, .16), 0 0 44px rgba(168, 210, 238, .36); } }
-@keyframes om-dot { 50% { box-shadow: 0 0 0 7px rgba(168, 210, 238, .05); } }
 
 /* 정하실 일: 참모장's drafts sit under the 승인함 answers, quieter (no buttons; deciding them is not done here) */
 .ov-drafts { display: grid; gap: 2px; margin-top: 10px; }
