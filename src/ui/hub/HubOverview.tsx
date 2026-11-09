@@ -338,7 +338,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
             <p className="ov-sub">{sub}</p>
             {weekly.length > 0 && (
               <p className="ov-weekly" data-testid="ov-weekly">
-                {weekly.map((w, i) => <span key={w.key} title={w.path}>{i ? ' · ' : ''}{w.line}</span>)}
+                {weekly.map((w) => <span key={w.key} title={w.path}>{w.line}</span>)}
               </p>
             )}
           </header>
