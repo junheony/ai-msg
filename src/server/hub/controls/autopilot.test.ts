@@ -158,7 +158,10 @@ describe('autopilot tick', () => {
     // the next tick does not send it again
     await s.ap.tick();
     expect(s.created).toHaveLength(1);
-    expect(await fs.readFile(path.join(s.home, 'wiki', '2026-11-10.md'), 'utf8')).toMatch(/수리 작업 보냄/);
+    const log = await fs.readFile(path.join(s.home, 'wiki', '2026-11-10.md'), 'utf8');
+    expect(log).toMatch(/수리 작업 보냄/);
+    // a replaced run is logged once, not on every 10-minute tick
+    expect(log.match(/새는 곳에서 뺌/g)).toHaveLength(1);
   });
 
   it('stops launching at the daily cap', async () => {

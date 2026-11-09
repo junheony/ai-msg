@@ -271,6 +271,7 @@ export function createAutopilot(d: AutopilotDeps) {
       const at = new Date(now()).toISOString();
       const runs = await d.jobs.list(400);
       const marks: AutopilotMarks = { runs: {}, approvals: {} };
+      const priorMarks = await readMarks(d.root); // a hide already on file is not news: log it once, not every tick
       const mine = new Set([...Object.keys(st.resumeOf), ...Object.values(st.fixes).map((f) => f.run)]);
       const box = await claudeCount().catch(() => 0);
       let launched = 0;
@@ -504,7 +505,7 @@ export function createAutopilot(d: AutopilotDeps) {
         if (r.root !== 'jobs' && r.root !== 'wt') continue;
         if (now() - endMs(r) > BLOCKED_DAYS * 86400_000) continue;
         const by = supersededBy(r, runs);
-        if (by) { marks.runs[r.id] = { note: `msg-autopilot: 나중 실행 ${by.path} 가 끝내서 지난 막힘`, hide: true, at }; acts.push({ item: r.id, cls: 'blocked', act: '새는 곳에서 뺌', result: `${by.id} 가 DONE 으로 대신함`, ok: true }); continue; }
+        if (by) { marks.runs[r.id] = { note: `msg-autopilot: 나중 실행 ${by.path} 가 끝내서 지난 막힘`, hide: true, at }; if (!priorMarks.runs[r.id]?.hide) acts.push({ item: r.id, cls: 'blocked', act: '새는 곳에서 뺌', result: `${by.id} 가 DONE 으로 대신함`, ok: true }); continue; }
         if (r.limitHit) { acts.push({ item: r.id, cls: 'blocked', act: '분류만', result: '한도 걸림 — 리셋 후 다시', ok: false }); continue; }
         if (r.locked) { acts.push({ item: r.id, cls: 'locked', act: '분류만 (잠김)', result: `${r.locked} — 해당 채팅 몫`, ok: false }); continue; }
         const text = [r.status, r.reason, r.summary].filter(Boolean).join('\n');
