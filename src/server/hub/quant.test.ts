@@ -452,7 +452,8 @@ describe('QUANT current research', () => {
     const titles = m.page!.sections.map((x) => x.title);
     const at = titles.indexOf('에이전트별 작업 현황');
     expect(titles[at - 1]).toBe('IOC 연구');
-    expect(titles.slice(at + 1, at + 3)).toEqual(['Claude — 진행중 1 · 완료 0 · 실패 0', 'HS_N4 저장 결과 — HOLD 3일']);
+    expect(titles.slice(at + 1, at + 3)).toEqual(['Claude', 'HS_N4 저장 결과 — HOLD 3일']);
+    expect(m.page!.sections[at + 1]!.note).toBe('진행중 1 · 완료 0 · 실패 0');
     expect(m.sources!.find((x) => x.name === 'quant_agent_cards.json')!.ok).toBe(true);
     noHome(m.page);
     const none = await collectQuant(rdeps());

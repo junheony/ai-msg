@@ -97,7 +97,10 @@ export function jobCard(j: AgentJob): HubCardItem {
   };
 }
 
-/** The count table, then per agent: running · failed · recently finished cards (open) and older finished ones (collapsed). */
+/**
+ * The count table, then per agent: running · failed · recently finished cards (open) and older finished ones (collapsed).
+ * A section title never wraps, so it is the agent alone and the counts ride beside it as the short note (their own row on a phone).
+ */
 export function agentSections(c: AgentCards, now: number): HubSection[] {
   if (!c.feed) return [sec.text(TITLE, `작업 카드 자료 없음 (${c.reason ?? '파일 없음'}) — 10분 타이머(quant-agent-cards)와 상태 폴더를 확인.`, { open: true })];
   const { feed } = c;
@@ -107,6 +110,8 @@ export function agentSections(c: AgentCards, now: number): HubSection[] {
     `기준 ${fmtKst(feed.asOf)}${isLate(feed, now) ? ` · ${agoFrom(feed.asOf, now)} — 10분 주기보다 늦음` : ''}`,
     '파일에서 읽은 그대로 — 진행중 = 프로세스 살아 있음 · 완료 = 보고서 있음 (판정이 NOT FOUND 여도 완료) · 실패 = BLOCKED 또는 보고서 없이 종료',
     '근거 경로는 /mnt/data 절대 경로 또는 홈 폴더 기준',
+    '끝난 지 3일 넘은 완료 작업은 각 에이전트의 「이전 완료」 접힌 칸',
+    ...feed.groups.filter((g) => g.note).map((g) => `${g.title}: ${g.note}`),
     ...(feed.dropped ? [`형식 오류 ${feed.dropped}건 제외`] : []),
   ].join(' · ');
   const out: HubSection[] = [sec.table(TITLE, ['에이전트', ...JOB_STATUSES, '합계'], rows, { open: true, num: [1, 2, 3, 4], note })];
@@ -115,10 +120,10 @@ export function agentSections(c: AgentCards, now: number): HubSection[] {
     const isOld = (j: AgentJob): boolean => { const end = endMs(j); return j.status === '완료' && end !== null && end < cutoff; };
     const old = g.items.filter(isOld);
     const recent = g.items.filter((j) => !isOld(j));
-    const title = `${g.title} — ${countsText(g.items)}`;
-    if (recent.length) out.push(sec.cards(title, recent.map(jobCard), { cols: 3, open: true, note: [g.note, old.length ? `3일 이전 완료 ${old.length}건은 바로 아래 접힌 칸` : ''].filter(Boolean).join(' · ') }));
-    else out.push(sec.text(title, g.items.length ? '최근 3일 안에 진행·실패·완료한 작업 없음 — 이전 완료는 바로 아래.' : '기록된 작업 없음.', { open: true, ...(g.note ? { note: g.note } : {}) }));
-    if (old.length) out.push(sec.cards(`${g.title} — 이전 완료 ${old.length}건`, old.map(jobCard), { cols: 3, open: false, note: '3일 이전에 끝난 작업 · 최신순' }));
+    const note = countsText(g.items);
+    if (recent.length) out.push(sec.cards(g.title, recent.map(jobCard), { cols: 3, open: true, note }));
+    else out.push(sec.text(g.title, g.items.length ? '최근 3일 안에 진행·실패·완료한 작업 없음 — 이전 완료는 바로 아래.' : '기록된 작업 없음.', { open: true, note }));
+    if (old.length) out.push(sec.cards(`${g.title} 이전 완료`, old.map(jobCard), { cols: 3, open: false, note: '3일 이전에 끝난 작업 · 최신순' }));
   }
   return out;
 }
