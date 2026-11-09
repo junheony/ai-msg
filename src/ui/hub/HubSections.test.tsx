@@ -10,6 +10,21 @@ afterEach(cleanup);
 const sec = (s: HubSection) => render(<SectionView s={s} name="테스트" />);
 
 describe('cards', () => {
+  it('a badge tone colours the badge and stacked rows put the label above a wrapping value (작업 카드)', () => {
+    sec({ kind: 'cards', title: 'Claude — 진행중 1 · 완료 0 · 실패 1', open: true, cols: 3, items: [
+      { title: '작업 A', badge: '진행중', badgeTone: 'info', stack: true, rows: [{ label: '무엇을 했나', value: '긴 문장' }] },
+      { title: '작업 B', badge: '실패', badgeTone: 'bad', rows: [{ label: '결과', value: '없음' }] },
+      { title: '작업 C', badge: '빗썸 현물', rows: [] },
+    ] });
+    const items = screen.getByTestId('hub-sec-cards').querySelectorAll('.hs-card');
+    expect(items[0]!.querySelector('.hs-badge')!.className).toBe('hs-badge info');
+    expect(items[0]!.querySelector('.hs-rows')!.className).toBe('hs-rows stack');
+    expect(items[0]!.querySelector('.hub-st')).toBeNull();
+    expect(items[1]!.querySelector('.hs-badge')!.className).toBe('hs-badge bad');
+    expect(items[1]!.querySelector('.hs-rows')!.className).toBe('hs-rows');
+    expect(items[2]!.querySelector('.hs-badge')!.className).toBe('hs-badge');
+  });
+
   it('renders a card per item: title, badge, state pill, rows with status colours, spark, note and links', () => {
     sec({ kind: 'cards', title: '계정', open: true, cols: 3, items: [
       { title: '빗썸1', badge: '빗썸 현물', state: 'ok', sub: 'SEED 15.5억 → 21.5억', rows: [{ label: '7일 순익', value: '+6.16M', status: 'ok' }, { label: '어제', value: '−0.2M', status: 'bad' }], spark: { values: [1, 2, null, 4], label: '자본', unit: '억' }, note: '원가 기준', links: [{ label: '원본', href: 'http://x/' }] },

@@ -4,3 +4,5 @@
 .hub-page[data-mode="quant"] .hs-rows dt { white-space: normal; word-break: keep-all; }
 .hub-page[data-mode="quant"] .hs-rows > div { flex-wrap: wrap; }
 .hub-page[data-mode="quant"] .hs-rows dd { margin-left: auto; max-width: 100%; }
+/* 에이전트별 작업 카드: stacked rows start at the left edge (the rule above right-aligns figures). */
+.hub-page[data-mode="quant"] .hs-rows.stack dd { margin-left: 0; }

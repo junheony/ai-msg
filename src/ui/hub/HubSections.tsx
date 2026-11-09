@@ -109,12 +109,12 @@ function Card({ c }: { c: HubCardItem }) {
     <article className={`hs-card ${c.state ? stateClass(c.state) : ''}`} aria-label={c.title}>
       <div className="hs-card-top">
         <h4>{c.title}</h4>
-        {c.badge && <span className="hs-badge">{c.badge}</span>}
+        {c.badge && <span className={`hs-badge${c.badgeTone ? ` ${c.badgeTone}` : ''}`}>{c.badge}</span>}
         {c.state && <span className={`hub-st ${stateClass(c.state)}`}><i />{STATE_LABEL[c.state]}</span>}
       </div>
       {c.sub && <p className="hs-card-sub">{c.sub}</p>}
       {c.rows.length > 0 && (
-        <dl className="hs-rows">
+        <dl className={`hs-rows${c.stack ? ' stack' : ''}`}>
           {c.rows.map((r, i) => <div key={i}><dt>{r.label}</dt><dd className={r.status ?? ''}>{r.value}</dd></div>)}
         </dl>
       )}

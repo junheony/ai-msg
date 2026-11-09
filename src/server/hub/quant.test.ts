@@ -446,6 +446,21 @@ describe('QUANT current research', () => {
     expect(late.alerts.find((a) => /늦음/.test(a.text))).toMatchObject({ level: 'warn', text: 'G1 일일 보고가 늦음 — 마지막 11-07' });
   });
 
+  it('puts the agent work cards between IOC 연구 and HS_N4; without the feed it says so and keeps no home path', async () => {
+    const feed = { as_of: new Date(NOW_G1 - 60_000).toISOString(), groups: [{ key: 'claude', title: 'Claude', note: '', items: [{ name: '작업', status: '진행중', agent: 'Claude Code', account: 'b', start_kst: '2026-11-08 23:00', what: '한 일', result: '진행 중', evidence: '~/jobs/x' }] }] };
+    const m = await collectQuant(rdeps({ files: { '.local/state/quant_agent_cards.json': JSON.stringify(feed) } }));
+    const titles = m.page!.sections.map((x) => x.title);
+    const at = titles.indexOf('에이전트별 작업 현황');
+    expect(titles[at - 1]).toBe('IOC 연구');
+    expect(titles.slice(at + 1, at + 3)).toEqual(['Claude — 진행중 1 · 완료 0 · 실패 0', 'HS_N4 저장 결과 — HOLD 3일']);
+    expect(m.sources!.find((x) => x.name === 'quant_agent_cards.json')!.ok).toBe(true);
+    noHome(m.page);
+    const none = await collectQuant(rdeps());
+    expect(section(none.page!.sections, /^에이전트별 작업 현황$/)!.kind).toBe('text');
+    expect(none.sources!.find((x) => x.name === 'quant_agent_cards.json')).toMatchObject({ ok: false, error: '파일 없음' });
+    expect(none.state).toBe((await collectQuant(rdeps({ files: { '.local/state/quant_agent_cards.json': JSON.stringify(feed) } }))).state); // a missing feed is not a QUANT incident
+  });
+
   it('never sums friend accounts into our paper numbers', async () => {
     const m = await collectQuant(rdeps());
     const g1Kpis = m.page!.kpis.filter((k) => k.label.startsWith('G1'));
