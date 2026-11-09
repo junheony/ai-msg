@@ -402,10 +402,11 @@ export function stripOf(map: OpsMap): StripCell[] {
     cell({
       id: 'route', verb: '배분', figure: route.figure, unit: route.unit,
       means: route.unlinked ? '쓸 수 있는 엔진 / 전체' : route.unit.startsWith('/') ? '오늘 시작 / 하루 한도' : '오늘 시작한 작업',
-      detail: route.line, unlinked: route.unlinked, active: route.active,
+      // the org queue counts only its own jobs; 실행 counts every worker, so the queue line says whose it is
+      detail: route.unlinked ? route.line : `조직 대기열 ${route.line}`, unlinked: route.unlinked, active: route.active,
     }),
     cell({
-      id: 'work', verb: '실행', figure: work.figure, unit: work.unit, means: work.unit.startsWith('/') ? '지금 도는 워커 / 동시 한도' : '지금 도는 워커',
+      id: 'work', verb: '실행', figure: work.figure, unit: work.unit, means: work.unit.startsWith('/') ? '지금 도는 워커 전체 / 동시 한도' : '지금 도는 워커 전체',
       detail: work.note ?? work.line, tone: work.note ? 'warn' : null, active: work.active,
     }),
     grade,

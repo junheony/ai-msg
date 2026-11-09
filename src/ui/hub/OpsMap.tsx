@@ -46,7 +46,7 @@ function Problem({ m, workers, now, onOpen }: { m: HubMode; workers: Worker[]; n
           {(lines[1] || alerts.length > 2) && <span className="om-bot-w2">{lines[1]}{alerts.length > 2 && <span className="more">{lines[1] ? ', ' : ''}외 {alerts.length - 2}건</span>}</span>}
           {w && <span className="om-bot-w2 busy">워커가 {w.text} 하는 중</span>}
         </span>
-        <span className="om-bot-age">{ago(m.lastActivity, now)}</span>
+        <span className="om-bot-age">{alerts.length > 0 && <span className="om-bot-k">주의 {alerts.length}건{alerts.some((x) => x.level === 'bad') ? `, 장애 ${alerts.filter((x) => x.level === 'bad').length}` : ''}</span>}{ago(m.lastActivity, now)}</span>
         <span className="om-bot-open">열기</span>
       </button>
     </li>
@@ -88,7 +88,7 @@ function Strip({ cells, orgLoading }: { cells: StripCell[]; orgLoading: boolean 
                 {sp.pass > 0 && <i className="pass" style={{ flexGrow: sp.pass }} />}{sp.fail > 0 && <i className="fail" style={{ flexGrow: sp.fail }} />}{sp.held > 0 && <i className="held" style={{ flexGrow: sp.held }} />}
               </span>
             )}
-            {c.detail && <span className={`om-cell-d${c.tone ? ` ${c.tone}` : ''}`} title={c.detail}>{c.detail}</span>}
+            {c.detail && <span className={`om-cell-d${c.tone ? ` ${c.tone}` : ''}`}>{c.detail}</span>}
             {c.unlinked && <span className="om-cell-u">{orgLoading ? '조직 기록 읽는 중' : c.unlinked}</span>}
           </li>
         );

@@ -39,6 +39,7 @@ describe('운영 고리 (redesign)', () => {
     expect(rows[0]!.querySelector('.om-bot-w1')!.textContent).toContain('주문 실패 3건');
     expect(rows[0]!.querySelector('.om-bot-w2')!.textContent).toContain('외 1건');
     expect(rows[0]!.textContent).toContain('활동 12분 전');
+    expect(rows[0]!.querySelector('.om-bot-k')!.textContent).toBe('주의 3건, 장애 1');
     expect(rows[0]!.textContent).toContain('열기');
     fireEvent.click(rows[0]!);
     expect(opened).toEqual(['nexus']);

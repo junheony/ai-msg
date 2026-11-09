@@ -21,7 +21,8 @@
 
 /* ── the field with a problem: one row per field, what and why, its last activity, 열기. One surface split by hairlines,
    a 3px status edge only on the rows that carry a 주의 (ref: The Seeker 배송 운영 대시보드 예외 처리 목록). ── */
-.om-sub-h.hot { color: var(--ink); }
+.om-sub-h.hot { color: var(--ink); font-size: calc(22px * var(--font-scale, 1)); }
+.om-bot.problem .om-bot-n { font-size: var(--fs-lg); }
 .om-sub-h.hot b { margin-left: 2px; font-weight: 620; color: var(--amber); font-variant-numeric: tabular-nums; }
 .om-problems, .om-quiet { display: grid; margin: 0; padding: 0; list-style: none; }
 .om-bot { min-width: 0; }
@@ -30,7 +31,7 @@
 }
 .om-bot button:hover { background: var(--plaque); }
 .om-problems { border-radius: 12px; background: var(--plaque); overflow: hidden; }
-.om-bot.problem button { grid-template-columns: minmax(8em, 11em) minmax(0, 1fr) auto auto; gap: 4px 22px; padding: 13px 18px 13px 16px; box-shadow: inset 3px 0 0 var(--faint-ink); }
+.om-bot.problem button { grid-template-columns: minmax(8em, 11em) minmax(0, 1fr) auto auto; gap: 4px 22px; padding: 15px 18px 15px 18px; box-shadow: inset 3px 0 0 var(--faint-ink); }
 .om-bot.problem + .om-bot.problem button { border-top: 1px solid var(--groove); }
 .om-bot.problem button:hover { background: var(--plaque-hi); }
 .om-bot.problem.warn button { box-shadow: inset 3px 0 0 var(--amber); }
@@ -38,13 +39,15 @@
 .om-bot-n { display: flex; align-items: baseline; gap: 7px; min-width: 0; font-size: var(--fs-base); font-weight: 620; letter-spacing: -.01em; line-height: 1.3; color: var(--ink); }
 .om-bot-tag { flex: none; font-size: var(--fs-2xs); font-weight: 500; color: var(--muted-ink); }
 .om-bot-why { display: grid; gap: 3px; min-width: 0; }
-.om-bot-w1 { font-size: var(--fs-base); line-height: 1.4; color: var(--ink); word-break: keep-all; overflow-wrap: anywhere; }
+.om-bot-w1 { font-size: var(--fs-lg); font-weight: 560; line-height: 1.35; color: var(--ink); word-break: keep-all; overflow-wrap: anywhere; }
 .om-bot.warn .om-bot-w1 { color: #f6d29c; }
 .om-bot.bad .om-bot-w1 { color: #ffb19e; }
 .om-bot-w2 { font-size: var(--fs-sm); line-height: 1.4; color: var(--muted-ink); word-break: keep-all; overflow-wrap: anywhere; }
 .om-bot-w2 .more { color: var(--faint-ink); }
 .om-bot-w2.busy { color: var(--pearl); }
-.om-bot-age { font-size: var(--fs-sm); color: var(--faint-ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.om-bot-age { font-size: var(--fs-sm); color: var(--muted-ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.om-bot-age .om-bot-k { margin-right: 12px; font-weight: 600; color: var(--amber); }
+.om-bot.bad .om-bot-age .om-bot-k { color: var(--cinnabar); }
 .om-bot-open { font-size: var(--fs-sm); font-weight: 600; color: var(--nacre); white-space: nowrap; }
 .om-bot button:hover .om-bot-open { text-decoration: underline; text-underline-offset: 3px; }
 
@@ -57,14 +60,14 @@
 .om-cell-v { display: flex; align-items: center; gap: 7px; font-size: var(--fs-sm); font-weight: 650; color: var(--ink-2); }
 .om-cell-now { padding: 0 7px; border-radius: 999px; font-size: var(--fs-2xs); font-weight: 650; line-height: 1.6; color: var(--tray); background: var(--pearl); }
 .om-cell-f { display: flex; align-items: baseline; gap: 3px; margin-top: 2px; font-family: var(--voice); font-variant-numeric: lining-nums tabular-nums; color: var(--ink); white-space: nowrap; }
-.om-cell-f b { font-size: calc(34px * var(--font-scale, 1)); font-weight: 540; letter-spacing: -.03em; line-height: 1; }
+.om-cell-f b { font-size: calc(26px * var(--font-scale, 1)); font-weight: 540; letter-spacing: -.03em; line-height: 1; }
 .om-cell-f small { font-family: var(--font); font-size: var(--fs-sm); color: var(--muted-ink); }
-.om-cell.unread .om-cell-f { font-size: calc(30px * var(--font-scale, 1)); line-height: 1; color: var(--faint-ink); }
+.om-cell.unread .om-cell-f { font-size: calc(24px * var(--font-scale, 1)); line-height: 1; color: var(--faint-ink); }
 .om-cell-m { font-size: var(--fs-xs); line-height: 1.35; color: var(--muted-ink); word-break: keep-all; }
-.om-cell-d { margin-top: 5px; font-size: var(--fs-xs); line-height: 1.35; color: var(--faint-ink); word-break: keep-all; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.om-cell-d { margin-top: 5px; font-size: var(--fs-xs); line-height: 1.35; color: var(--muted-ink); word-break: keep-all; overflow-wrap: anywhere; }
 .om-cell-d.warn { color: var(--amber); }
 .om-cell-d.bad { color: var(--cinnabar); }
-.om-cell-u { font-size: var(--fs-2xs); line-height: 1.35; color: var(--faint-ink); word-break: keep-all; }
+.om-cell-u { font-size: var(--fs-xs); line-height: 1.35; color: var(--faint-ink); word-break: keep-all; }
 .om-cell.unlinked .om-cell-f b { color: var(--ink-2); }
 .om-cell.unlinked .om-cell-v::after { content: ""; flex: 1; max-width: 28px; border-top: 1px dashed var(--faint-ink); }
 .om-cell-bar { display: flex; gap: 2px; height: 4px; margin-top: 6px; border-radius: 2px; overflow: hidden; }
@@ -115,6 +118,8 @@
 .om-track li.past::after { background: var(--nacre-sheen); }
 .om-track li.here { color: var(--ink); font-weight: 650; }
 .om-track li.here i { background: var(--nacre-sheen); box-shadow: 0 0 0 4px rgba(168, 210, 238, .18); }
+/* a graded card has its verdict: the 배분·실행·검증 track only repeats it, so it folds and the log comes up */
+.om-card.at-grade:not(.stalled) .om-track { display: none; }
 .om-cards-more { font-size: var(--fs-sm); color: var(--muted-ink); }
 
 .om-log-list { display: grid; margin: 0; padding: 0; list-style: none; }
