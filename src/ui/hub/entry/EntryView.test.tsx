@@ -11,7 +11,7 @@ import type { EntryChartProps } from './EntryChart';
 import { EntryView, NO_NEXUS, RESEARCH_WORD } from './EntryView';
 
 vi.mock('./EntryChart', () => ({
-  EntryChart: (p: EntryChartProps) => <div data-testid="en-chart" data-forming={String(p.forming)} data-bands={p.bands.map((b) => b.kind).join(',')} data-plan={p.plan.map((x) => x.label).join('|')} data-lines={p.lines.map((l) => l.id).join(',')} data-bars={p.bars.length} />,
+  EntryChart: (p: EntryChartProps) => <div data-testid="en-chart" data-forming={String(p.forming)} data-bands={p.bands.map((b) => `${b.side}:${b.kinds.join('+')}`).join(',')} data-plan={p.plan.map((x) => x.label).join('|')} data-lines={p.lines.map((l) => l.id).join(',')} data-bars={p.bars.length} />,
 }));
 
 const T = ENTRY_NOW;
@@ -80,15 +80,18 @@ describe('타점 view', () => {
     expect(layers.querySelector('[data-layer="plan"]')!.getAttribute('aria-pressed')).toBe('true');
     expect([...screen.getByRole('navigation', { name: '목록·차트' }).querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['#entry=ARIA', '#entry=ARIA&m=chart']);
   });
-  it('the chart gets at most two SR zones per side, two volume-profile zones per side, the four plan labels and the three lines', async () => {
+  it('the chart gets SR + 매물대 merged into at most two bands above and two below, the four plan labels and the three lines; no chart caption', async () => {
     render(<EntryView api={entryApi()} srApi={srApi()} nexus={null} now={T} hash="#entry=ARIA" />);
     const chart = await screen.findByTestId('en-chart');
     await waitFor(() => expect(chart.dataset.bands).toContain('sr-support'));
     const bands = chart.dataset.bands!.split(',');
-    expect(bands.filter((b) => b === 'sr-support').length).toBe(2);
-    expect(bands.filter((b) => b === 'sr-resistance').length).toBe(2);
-    expect(bands.filter((b) => b.startsWith('vp-') || b === 'poc').length).toBe(4);
-    expect(bands).not.toContain('wv');
+    expect(bands.filter((b) => b.startsWith('above:')).length).toBeLessThanOrEqual(2);
+    expect(bands.filter((b) => b.startsWith('below:')).length).toBeLessThanOrEqual(2);
+    expect(bands.length).toBeGreaterThanOrEqual(2);
+    expect(bands.some((b) => b.includes('sr-resistance'))).toBe(true);
+    expect(bands.some((b) => /vp-|poc/.test(b))).toBe(true);
+    expect(bands.join()).not.toContain('wv');
+    expect(document.querySelector('.en-chart-foot')).toBeNull();
     expect(chart.dataset.plan!.split('|').map((s) => s.split(' ')[0])).toEqual(['진입', '손절', '1차', '2차']);
     expect(chart.dataset.plan).toContain('1차 0.13350 · 2.13R');
     expect(chart.dataset.lines).toBe('ema50,ema200,vwma');
@@ -103,7 +106,7 @@ describe('타점 view', () => {
     expect(chart.dataset.bands).toBe(''); expect(chart.dataset.lines).toBe('');
     expect(api.wvp).not.toHaveBeenCalled();
     rerender(<EntryView api={api} srApi={srApi()} nexus={null} now={T} hash="#entry=ARIA&l=wv" />);
-    await waitFor(() => expect(screen.getByTestId('en-chart').dataset.bands).toMatch(/^wv(,wv)*$/));
+    await waitFor(() => expect(screen.getByTestId('en-chart').dataset.bands).toMatch(/^(above|below):wv(,(above|below):wv)*$/));
     expect(api.wvp).toHaveBeenCalledWith('ARIA');
     expect(screen.getByTestId('en-chart').dataset.plan).toBe('');
   });

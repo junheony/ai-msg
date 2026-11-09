@@ -142,6 +142,31 @@ export function wvBandsInRange(wv: WvpResponse | null, lo: number, hi: number, m
   return wv.bands.filter((b) => b.top >= lo - pad && b.bot <= hi + pad).sort((a, b) => b.pct - a.pct).slice(0, max);
 }
 
+/** One band the chart draws: SR zones, 매물대 and 주봉 rows that overlap merged into a single range, side-coloured, text on hover only. */
+export interface ChartBand { lo: number; hi: number; side: 'above' | 'below'; /** Short hover label (the sources, deduped). */ label: string; /** Full hover title, one source per line. */ title: string; kinds: PriceBand['kind'][] }
+
+/**
+ * Merge every price band into one set and keep only what is near: overlapping or touching ranges are unioned (their
+ * labels kept for the hover), then the `perSide` nearest above and below `price`. A range the price sits inside counts
+ * on the side its middle is on, nearest of all. No price → nothing (there is no "near" to measure from).
+ */
+export function mergeBands(bands: readonly PriceBand[], price: number | null, perSide = 2): ChartBand[] {
+  if (price === null || !Number.isFinite(price)) return [];
+  const sorted = bands.filter((b) => Number.isFinite(b.lo) && Number.isFinite(b.hi)).map((b) => ({ ...b, lo: Math.min(b.lo, b.hi), hi: Math.max(b.lo, b.hi) })).sort((a, b) => a.lo - b.lo);
+  const groups: { lo: number; hi: number; parts: PriceBand[] }[] = [];
+  for (const b of sorted) {
+    const g = groups[groups.length - 1];
+    if (g && b.lo <= g.hi) { g.hi = Math.max(g.hi, b.hi); g.parts.push(b); } else groups.push({ lo: b.lo, hi: b.hi, parts: [b] });
+  }
+  const out = groups.map((g) => {
+    const side: ChartBand['side'] = (g.lo + g.hi) / 2 >= price ? 'above' : 'below';
+    const dist = price >= g.lo && price <= g.hi ? 0 : side === 'above' ? g.lo - price : price - g.hi;
+    return { lo: g.lo, hi: g.hi, side, dist, label: [...new Set(g.parts.map((x) => x.label))].join(' + '), title: g.parts.map((x) => x.title).join('\n'), kinds: [...new Set(g.parts.map((x) => x.kind))] };
+  });
+  const pick = (side: ChartBand['side']) => out.filter((b) => b.side === side).sort((a, b) => a.dist - b.dist).slice(0, perSide);
+  return [...pick('above'), ...pick('below')].map(({ dist: _d, ...b }) => b).sort((a, b) => b.hi - a.hi);
+}
+
 /* ───────── label collision resolution (chart right edge) ───────── */
 
 export interface LabelIn { id: string; /** Desired top edge (px from the plot top). */ y: number; h: number }

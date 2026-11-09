@@ -25,7 +25,7 @@ import { liveEntryApi, ENTRY_POLL_MS, type EntryApi } from './api';
 import { EntryChart, type ChartLine, type PlanLine } from './EntryChart';
 import {
   atrDist, baseSymbolOf, bestNetR, buildEntryHash, COST_NOTE, ema, entryCards, entryCounts, ENTRY_DEFAULTS, ENTRY_LAYERS, grossR, isEntryError, LAYER_KO, nearestVpZones, netR, parseEntryHash,
-  pickEntrySymbol, riskPct, srSymbolOf, withLayer, wvBandsInRange, type EntryCoin, type EntryFilter, type EntryHashState, type EntryRow, type EntryScenario, type EntryTf, type PriceBand,
+  mergeBands, pickEntrySymbol, riskPct, srSymbolOf, withLayer, wvBandsInRange, type ChartBand, type EntryCoin, type EntryFilter, type EntryHashState, type EntryRow, type EntryScenario, type EntryTf, type PriceBand,
 } from './entryModel';
 import { usePolled } from './usePolled';
 import './entry.css';
@@ -151,7 +151,8 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
   const srFresh = !!sr.data && !srStale(srAgeH);
   const srNear = useMemo(() => (sr.data && srFresh ? nearestMaterial(mergeSameSide(sr.data.ranges), lastClose) : null), [sr.data, srFresh, lastClose]);
   const vpNear = useMemo(() => (fcv.data && lastClose !== null ? nearestVpZones(fcv.data.zones, lastClose) : null), [fcv.data, lastClose]);
-  const bands = useMemo<PriceBand[]>(() => {
+  // SR + 매물대 (+ 주봉) → one merged set, ≤ 2 above and ≤ 2 below the price (the owner could not read the stacked zones)
+  const bands = useMemo<ChartBand[]>(() => {
     const out: PriceBand[] = [];
     if (st.layers.includes('sr') && srNear) {
       for (const z of srNear.support) out.push({ lo: z.low, hi: z.high, kind: 'sr-support', label: `SR 지지 ${z.tier}`, title: `SR 지지 · 등급 ${z.tier} · ${z.low}–${z.high} · 스냅샷 ${fmtKstFull(sr.data?.snapshotAt)}` });
@@ -165,8 +166,8 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
       const lo = Math.min(...bars.map((b) => b[3])), hi = Math.max(...bars.map((b) => b[2]));
       for (const b of wvBandsInRange(wv.data, lo, hi)) out.push({ lo: b.bot, hi: b.top, kind: 'wv', label: `주봉 ${b.pct.toFixed(0)}%`, title: `주봉 매물대 (일봉 730개 프로필) · ${b.bot}–${b.top} · 상위 ${b.pct.toFixed(0)}%` });
     }
-    return out;
-  }, [st.layers, srNear, vpNear, wantWv, wv.data, bars, fcv.data, sr.data?.snapshotAt]);
+    return mergeBands(out, lastClose);
+  }, [st.layers, srNear, vpNear, wantWv, wv.data, bars, fcv.data, sr.data?.snapshotAt, lastClose]);
   const plan = useMemo<PlanLine[]>(() => {
     if (!st.layers.includes('plan') || !coin || isEntryError(coin) || !coin.best) return [];
     const b = coin.best, p = coin.price;
@@ -232,7 +233,6 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
             </nav>
             <div className="en-chart-wrap">
               {bars.length > 0 && fcv.data ? <EntryChart bars={bars} forming={fcv.data.forming} lines={lines} bands={bands} plan={plan} candleColors={candleColors} /> : <div className="sr-chart-wait" role="status">{fcv.error ? `차트 자료 응답 없음 · ${saidError(fcv.error)}` : sym ? '차트 준비 중…' : '코인을 고르면 차트가 뜹니다'}</div>}
-              {fcv.data && <div className="en-chart-foot tr-dim">{fcv.data.tf.toUpperCase()} {fcv.data.bars.length}봉 · 마지막 봉 {fcv.data.forming ? '진행 중' : '완성'} · EMA200 = 차트 TF 이평 (연구소 계산) · 휠/핀치 확대 · 드래그 이동 · 축 더블클릭 초기화</div>}
             </div>
             {coin && !isEntryError(coin) && (
               <div className="en-sel" data-testid="en-sel">

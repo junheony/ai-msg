@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ENTRY_ROWS, fcvFixture, LYN, wvpFixture } from '../../../test/entryFixture';
-import { baseSymbolOf, bestNetR, buildEntryHash, DEFAULT_LAYERS, ema, entryCards, entryCounts, grossR, isEntryHash, nearestVpZones, netR, parseEntryHash, pickEntrySymbol, resolveLabels, riskPct, srSymbolOf, withLayer, wvBandsInRange } from './entryModel';
+import { baseSymbolOf, bestNetR, buildEntryHash, DEFAULT_LAYERS, ema, entryCards, entryCounts, grossR, isEntryHash, mergeBands, nearestVpZones, netR, parseEntryHash, pickEntrySymbol, resolveLabels, riskPct, srSymbolOf, withLayer, wvBandsInRange, type PriceBand } from './entryModel';
 
 describe('R and the cost model', () => {
   it('gross R is target distance over stop distance; net R subtracts the lab page\'s own fee + slippage drag (no funding)', () => {
@@ -100,5 +100,13 @@ describe('the #entry hash', () => {
     expect(withLayer(st, 'wv').layers).toContain('wv');
     expect(withLayer(st, 'plan').layers).not.toContain('plan');
     expect(buildEntryHash(withLayer(st, 'wv'))).toBe('#entry=ARIA&l=ema,vwma,sr,vp,plan,wv');
+  });
+  it('mergeBands: overlapping SR + 매물대 become one band with both labels; ≤ 2 nearest per side; the band holding the price counts as nearest; no price → none', () => {
+    const b = (lo: number, hi: number, kind: PriceBand['kind'], label: string = kind) => ({ lo, hi, kind, label, title: `${label} ${lo}–${hi}` });
+    const out = mergeBands([b(0.95, 0.97, 'sr-support'), b(0.96, 0.98, 'vp-support', '매물대'), b(0.90, 0.91, 'sr-support'), b(0.80, 0.82, 'poc'), b(1.04, 1.06, 'sr-resistance'), b(1.10, 1.12, 'vp-resistance'), b(1.20, 1.22, 'wv'), b(0.99, 1.005, 'poc', 'POC')], 1);
+    expect(out.map((x) => [x.side, x.lo, x.hi])).toEqual([['above', 1.10, 1.12], ['above', 1.04, 1.06], ['below', 0.99, 1.005], ['below', 0.95, 0.98]]);
+    expect(out[3]).toMatchObject({ label: 'sr-support + 매물대', kinds: ['sr-support', 'vp-support'] });
+    expect(out[3]!.title.split('\n')).toHaveLength(2);
+    expect(mergeBands([b(1, 2, 'poc')], null)).toEqual([]);
   });
 });
