@@ -6,7 +6,7 @@ import { createApprovals } from './approvals';
 import { constraintsOf, forbiddenAsk, forbiddenReason, hasSecret } from './guard';
 import { briefOnly, createJobs, type ProcInfo } from './jobs';
 import { createLoop, isAiMsg, type Pick } from './loop';
-import { createLearn } from './loop-learn';
+import { createLearn, parseTests } from './loop-learn';
 import { draftNext, ownerRisks, risksOf } from './next';
 import { createRsiLog, summaryMarkdown, withSummary } from './rsi-log';
 import { createVerify, decide, floorOf, orgRow, otherAccount, BARE_HEX, parseGrade, secretText, shipHold, type VerifyFacts } from './verify';
@@ -70,6 +70,11 @@ describe('verify helpers', () => {
     expect(hasSecret(secretText('SECRET = re.compile(r"(sk-ant-[A-Za-z0-9_-]{16,})")'))).toBe(false);
     expect(hasSecret(secretText('token: process.env.DECK_TOKEN, password=${PW}, api_key=<your-key>'))).toBe(false);
     expect(hasSecret(secretText('password=hunter2hunter2'))).toBe(true);
+  });
+
+  it('counts "47/47 통과" as test numbers', () => {
+    expect(parseTests('vitest 47/47 통과, 빌드 OK')).toMatchObject({ passed: 47, failed: 0 });
+    expect(parseTests('643/650 passed')).toMatchObject({ passed: 643, failed: 7 });
   });
 
   it('reads the grader JSON out of chatter; without an answer the rules decide', () => {
@@ -179,7 +184,7 @@ describe('the closed loop', () => {
     const d = path.join(home, 'jobs', 'a');
     await fs.mkdir(d, { recursive: true });
     await fs.writeFile(path.join(d, 'BRIEF.md'), '# a\n작업 폴더: `~/ai-msg-wt`\n금지: 라이브 트레이딩, push.\n');
-    await fs.writeFile(path.join(d, 'REPORT.md'), '## 요약\n고침\n## 다음 단계\n- 테스트 보강\nSTATUS: DONE');
+    await fs.writeFile(path.join(d, 'REPORT.md'), `## 요약\n고침 tx 0x${'ab'.repeat(32)}\n## 다음 단계\n- 테스트 보강\nSTATUS: DONE`);
     await touch(d);
     t += 60_000;
     // 1) graded 45 → sent back once, in the same worktree, with the grader's fixes in the brief
@@ -196,6 +201,8 @@ describe('the closed loop', () => {
     expect(fixBriefTxt).toContain('npm test 결과를 REPORT 에 적는다');
     expect(fixBriefTxt).toContain('채점 지적: REPORT 에 테스트 숫자를 적는다');
     expect(prompts[0]).toContain('## 보고서');
+    expect(prompts[0]).toContain('고침 tx «64자hex»');
+    expect(prompts[0]).not.toContain('abababab');
     // 2) the fix ends with numbers → graded 85 → its REPORT's next step launches, carrying the lesson and the constraint
     await finish('## 요약\n고침. Tests 12 passed\n## 다음 단계\n- 문서 보강\nSTATUS: DONE');
     answers.push('{"score":85,"issues":[],"fixes":[],"rules":[],"next":["x"]}');

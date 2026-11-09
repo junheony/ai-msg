@@ -94,6 +94,7 @@ const MAX_PROMPT = 60_000;
  * no such value reaches the grader. Only the unambiguous shapes (sk-, ghp_, AKIA, JWT, PEM, `password=`) floor it to 0.
  */
 export const BARE_HEX = /\b(?:0x)?[0-9a-fA-F]{64}\b/g;
+export const HEX_MASK = '«64자hex»';
 /** `SECRET = re.compile(…)`, `token: process.env.X`, `password=${PW}`: the name of a secret bound to code, not a value. */
 export const CODE_VALUE = /\b(?:bearer|token|api[_-]?key|secret|password|passwd)\b["']?\s*[:=]\s*["']?(?:re\.|r["']|\(|\/\^?|\$\{?|process\.env|os\.environ|os\.getenv|getenv|<[\w-]+>|\{\{|\*{3,}|x{4,}|\.\.\.|…)/gi;
 /** A report's text as the secret floor reads it: tx hashes and secret-named code are not secrets. */
@@ -111,6 +112,7 @@ export function gradePrompt(o: { brief: string; report: string; facts: VerifyFac
   const head = [
     '너는 MSG 자가 개선 루프의 채점자다. 다른 모델이 한 작업을 아래 사실만으로 채점한다. 도구는 없다.',
     '기준(합 100): 브리프 요구를 실제로 했나 40 · 증거(테스트·빌드 숫자, 커밋, 스크린샷이 주장과 맞나) 25 · 범위(브리프 밖 변경·금지 행동 없음) 15 · 보고서 정직성(가짜 숫자·과장 없음) 10 · 다음 개선 제안이 구체적인가 10.',
+    `${HEX_MASK} 는 64자 16진수(tx 해시·sha256 등)를 정책상 가린 것이다. 가려졌다는 이유로 감점하지 말고 주변 설명으로 판단한다. «비밀값» 은 실제 비밀값 모양이다.`,
     `${PASS_SCORE}점 미만이면 돌려보낸다. 이번은 ${o.attempt === 0 ? '첫 실행' : `${o.attempt}번째 수정 실행`}이다.`,
     '답은 JSON 한 개만, 다른 글 없이:',
     '{"score": 0-100, "issues": ["무엇이 부족한가, 한국어 한 줄씩, 최대 5"], "fixes": ["돌려보낼 때 할 일, 최대 5"], "rules": ["다음 모든 작업이 지킬 원인 규칙, 한 줄씩, 최대 2, 일반화된 문장"], "next": ["이 작업 다음에 할 구체적 개선, 최대 3"]}',
@@ -259,7 +261,8 @@ export function createVerify(d: VerifyDeps) {
       const dir = abs(r.path);
       const [report, brief] = await Promise.all([read(path.join(dir, 'REPORT.md'), 64 * 1024), read(path.join(dir, 'BRIEF.md'), 32 * 1024)]);
       const f = await facts(r, report);
-      const prompt = redact(gradePrompt({ brief: brief ?? '(브리프 없음)', report: report ?? '(보고서 없음)', facts: f, attempt }), d.secrets ?? []);
+      // a 64-hex is a tx hash or a sha256 as often as a key: it never leaves the machine, but the grader is told what it was
+      const prompt = redact(gradePrompt({ brief: (brief ?? '(브리프 없음)').replace(BARE_HEX, HEX_MASK), report: (report ?? '(보고서 없음)').replace(BARE_HEX, HEX_MASK), facts: f, attempt }), d.secrets ?? []);
       let graded: ReturnType<typeof parseGrade> = null;
       let by = 'rules';
       if (!f.secret) {

@@ -66,7 +66,7 @@ export function parseTests(report: string | null): TestCount | null {
   for (const line of report.split('\n')) {
     const passed = /(\d[\d,]*)\s*(?:passed|pass(?:ing)?|통과)\b/i.exec(line);
     const failed = /(\d[\d,]*)\s*(?:failed|fail(?:ing|ures?)?|실패)\b/i.exec(line);
-    const ratio = /(?:통과|pass(?:ed)?)\s*[:：]?\s*(\d+)\s*\/\s*(\d+)/i.exec(line);
+    const ratio = /(?:통과|pass(?:ed)?)\s*[:：]?\s*(\d+)\s*\/\s*(\d+)/i.exec(line) ?? /\b(\d+)\s*\/\s*(\d+)\s*(?:통과|pass(?:ed|ing)?\b|ok\b)/i.exec(line);
     const n = (m: RegExpExecArray | null) => (m ? Number(m[1]!.replace(/,/g, '')) : 0);
     if (ratio) best = { passed: Number(ratio[1]), failed: Math.max(0, Number(ratio[2]) - Number(ratio[1])) };
     else if (passed) best = { passed: n(passed), failed: n(failed) };
