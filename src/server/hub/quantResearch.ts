@@ -71,7 +71,7 @@ async function pidAlive(deps: HubDeps, pid: number | null, expect: RegExp): Prom
 
 /* ───────── G0b V4 · G1 PAPER ───────── */
 
-export interface FillModel { key: 'mid' | 'pess' | 'opt'; n: number | null; days: number | null; mean: number | null; ciLo: number | null; ciHi: number | null; p50: number | null; timeout: number | null; krwDay: number | null }
+export interface FillModel { key: 'mid' | 'pess' | 'opt'; n: number | null; days: number | null; mean: number | null; ciLo: number | null; ciHi: number | null; p50: number | null; timeout: number | null; krwDay: number | null; symdayPos: number | null; h1: number | null; h2: number | null }
 export interface G1Reading {
   id: 'g0b-v4-g1-paper';
   periodFrom: string | null; periodTo: string | null;
@@ -91,7 +91,7 @@ export interface G1Reading {
 
 const model = (key: FillModel['key'], o: unknown): FillModel | null => {
   if (!isObj(o)) return null;
-  return { key, n: num(o.N), days: num(o.days), mean: num(o.mean), ciLo: num(o.ci_lo), ciHi: num(o.ci_hi), p50: num(o.p50), timeout: num(o.timeout), krwDay: num(o.krw_day) };
+  return { key, n: num(o.N), days: num(o.days), mean: num(o.mean), ciLo: num(o.ci_lo), ciHi: num(o.ci_hi), p50: num(o.p50), timeout: num(o.timeout), krwDay: num(o.krw_day), symdayPos: num(o.symday_pos), h1: num(o.h1), h2: num(o.h2) };
 };
 /** `- opt: N=2461 days=5 mean=+36.43bp CI[+23.4,+43.4] p50=+23.32 … timeout=12.1% KRW/day=53,760` (누적 block only). */
 export function latestModel(md: string, key: FillModel['key']): FillModel | null {
@@ -101,7 +101,7 @@ export function latestModel(md: string, key: FillModel['key']): FillModel | null
   const f = (re: RegExp): number | null => { const m = re.exec(line); return m ? Number(m[1]!.replace(/,/g, '')) : null; };
   const ci = /CI\[([+-]?[\d.]+),([+-]?[\d.]+)\]/.exec(line);
   const t = f(/timeout=([\d.]+)%/);
-  return { key, n: f(/N=(\d+)/), days: f(/days=(\d+)/), mean: f(/mean=([+-]?[\d.]+)bp/), ciLo: ci ? Number(ci[1]) : null, ciHi: ci ? Number(ci[2]) : null, p50: f(/p50=([+-]?[\d.]+)/), timeout: t === null ? null : t / 100, krwDay: f(/KRW\/day=([\d,]+)/) };
+  return { key, n: f(/N=(\d+)/), days: f(/days=(\d+)/), mean: f(/mean=([+-]?[\d.]+)bp/), ciLo: ci ? Number(ci[1]) : null, ciHi: ci ? Number(ci[2]) : null, p50: f(/p50=([+-]?[\d.]+)/), timeout: t === null ? null : t / 100, krwDay: f(/KRW\/day=([\d,]+)/), symdayPos: null, h1: null, h2: null };
 }
 
 export async function readG1(deps: HubDeps, now: number): Promise<G1Reading> {
