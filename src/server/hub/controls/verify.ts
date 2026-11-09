@@ -88,8 +88,12 @@ export function floorOf(f: VerifyFacts): { cap: number; why: string } | null {
 
 const MAX_PROMPT = 60_000;
 
-/** A 32-byte value with 8+ leading zero bytes is a padded address or event topic (a log line), never a private key. */
-export const PADDED_HEX = /\b0x0{16}[0-9a-fA-F]{48}\b/g;
+/**
+ * A bare 32-byte hex value: a tx hash, an event topic — or a private key; the text alone cannot tell. It does not floor
+ * the grade (onchain reports are full of tx hashes); it is masked in the prompt like every secret shape (redact()), so
+ * no such value reaches the grader. Only the unambiguous shapes (sk-, ghp_, AKIA, JWT, PEM, `password=`) floor it to 0.
+ */
+export const BARE_HEX = /\b(?:0x)?[0-9a-fA-F]{64}\b/g;
 
 /** The grading prompt: the rubric, then the facts, cut to fit one argv. */
 export function gradePrompt(o: { brief: string; report: string; facts: VerifyFacts; attempt: number }): string {
@@ -235,7 +239,7 @@ export function createVerify(d: VerifyDeps) {
       }
     }
     const shots = [...await pngsSince(jobDir, since), ...(cwd && cwd !== jobDir ? (await pngsSince(cwd, since)).map((s) => `${r.cwd}/${s}`) : [])];
-    return { status: r.statusKind, statusLine: statusLineOf(report), tests: parseTests(report), commits, diffStat, diff, shots, secret: !!report && hasSecret(report.replace(PADDED_HEX, '')) };
+    return { status: r.statusKind, statusLine: statusLineOf(report), tests: parseTests(report), commits, diffStat, diff, shots, secret: !!report && hasSecret(report.replace(BARE_HEX, '')) };
   }
 
   const verdicts = async (): Promise<Verdict[]> => {
@@ -287,6 +291,7 @@ export function fixBrief(o: { original: string; verdict: Verdict; reportPath: st
     `이전 실행의 보고서: \`${o.reportPath}/REPORT.md\`. 같은 작업 폴더에서 이어서 고친다(처음부터 다시 하지 않는다).`,
     ...(v.issues.length ? ['부족한 점:', ...v.issues.map((x) => `- ${x}`)] : []),
     ...(v.fixes.length ? ['할 일:', ...v.fixes.map((x) => `- ${x}`)] : []),
+    '이것은 수정 실행이다: 위 원래 브리프의 라이브 적용·서비스 재시작·배포 단계는 이미 한 것으로 보고 다시 하지 않는다(커밋은 작업 폴더의 로컬 브랜치에만). 지적된 것만 고치고, 재시작 같은 게 꼭 필요하면 하지 말고 `msg-approve request` 로 올린다.',
     '고친 뒤 REPORT.md 를 새로 쓰고, 첫 줄 STATUS 와 테스트·빌드 숫자, 스크린샷 경로를 적는다.',
   ].join('\n');
 }
