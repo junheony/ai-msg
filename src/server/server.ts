@@ -34,6 +34,8 @@ import { execFile } from 'node:child_process';
 import { createRequestHandler, type ServerUpdateDeps } from './http';
 import { hubSelfOf } from './hub/self';
 import { createSrService, fetchSrJson } from './hub/sr';
+import { createCycleService } from './hub/entryCycle';
+import { createEntryPlanService, fetchEntryJson } from './hub/entryPlan';
 import { DEFAULT_AWS_HEALTH_FILE, createAwsHealthService } from './hub/awsHealth';
 import { createSrPreviewReader } from './hub/srPreview';
 import { createBinanceAccountLive } from './hub/binanceAccount';
@@ -412,6 +414,11 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     // SR PREVIEW: MSG's own rebuilt snapshot under ~/.local/state/ai-msg/sr-preview/ (scripts/sr/refresh-preview.ts, run by
     // hand) — 미검증 fold material only; the room's production file is never read from or written to by this.
     const tradingSr = createSrService({ fetchJson: fetchSrJson, preview: createSrPreviewReader({ home: cfg.home }) });
+    // 타점: frozen setups + the crime-watch universe rotation (public data only), and the 4h prior-cycle profiles; both keep state beside SR's.
+    const entryStateDir = path.join(cfg.home, '.local', 'state', 'ai-msg');
+    const entryPlan = createEntryPlanService({ stateDir: entryStateDir, fetchJson: fetchEntryJson });
+    entryPlan.start();
+    const entryCycle = createCycleService({ stateDir: entryStateDir, fetchJson: (url) => fetchEntryJson(url, 20_000) });
     const binanceAccount = createBinanceAccountLive({ configDir: cfg.configDir, home: cfg.home });
     const hub = {
       status: createHubStatus(liveHubDeps({ home: cfg.home, host: os.hostname(), configDir: cfg.configDir, ...(gameStudioDir ? { studioDir: gameStudioDir } : {}), self: hubSelf }), { history: hubHistory }),
@@ -420,6 +427,8 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       ...(gameStudioDir ? { pipelineDoc: path.join(cfg.repoRoot, 'docs', 'GAME_PIPELINE.md') } : {}),
       // Trading room SR zones (:8830 /api/sr), read once a minute, filtered per symbol server-side.
       sr: tradingSr,
+      entryPlan,
+      entryCycle,
       // 내 바이낸스: read-only key from <configDir>/binance-readonly.env; nothing is read until the Trading room asks.
       binance: binanceAccount,
       // 포지션 코칭: the same cached account view + public FDV (CoinGecko, allowlist) + public closed 4h candles + the SR snapshot.

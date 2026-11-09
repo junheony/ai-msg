@@ -7,13 +7,15 @@
  * stop distance, and every figure stays 연구용 · 미검증 until the evidence registry accepts a strategy (TradingLab.tsx).
  */
 
+import type { EntryUniverseCounts, FrozenMeta } from '../../../shared/entry-plan';
+
 export type EntryTf = '1h' | '4h';
 export type EntryFilter = 'all' | 'ok' | 'long' | 'short';
-export type EntryLayer = 'ema' | 'vwma' | 'sr' | 'vp' | 'plan' | 'wv';
+export type EntryLayer = 'ema' | 'vwma' | 'sr' | 'vp' | 'plan' | 'wv' | 'pc';
 export type EntryMobile = 'list' | 'chart';
 
 /** One scenario the finder emitted for a coin (LONG from the nearest support, SHORT from the nearest resistance). */
-export interface EntryScenario { dir: 'LONG' | 'SHORT'; entry: number; sl: number; t1: number; t2: number | null; R1: number; R2: number | null; warn: string[]; Rbest: number; ok: boolean }
+export interface EntryScenario { dir: 'LONG' | 'SHORT'; entry: number; sl: number; t1: number; t2: number | null; R1: number; R2: number | null; warn: string[]; Rbest: number; ok: boolean; /** Present once MSG froze this setup (hub/entryPlan.ts); its levels then never follow the price. */ frozen?: FrozenMeta }
 export interface EntryCoin {
   sym: string; price: number; ch24: number | null; atr: number; atr_pct: number | null; rsi4h: number | null; rsi1h: number | null; trend: string;
   poc: number | null; val: number | null; vah: number | null; sup: number[]; res: number[]; funding: number | null; oi_chg_24h: number | null;
@@ -23,7 +25,7 @@ export interface EntryCoinError { sym: string; error: string }
 export type EntryRow = EntryCoin | EntryCoinError;
 export const isEntryError = (r: EntryRow): r is EntryCoinError => 'error' in r && typeof (r as EntryCoinError).error === 'string';
 /** `GET /lab/api/entries[?symbols=A,B]` — the finder's own envelope (paper_only, its note, its config). */
-export interface EntriesResponse { ts_kst: string; paper_only: boolean; note: string; cfg: Record<string, number | string>; data: EntryRow[] }
+export interface EntriesResponse { ts_kst: string; paper_only: boolean; note: string; cfg: Record<string, number | string>; data: EntryRow[]; universe?: EntryUniverseCounts | null; scanned?: number; lastError?: string | null }
 
 /** `[t, o, h, l, c, v]` (ms, chart TF); the last bar is forming when `forming` is true. */
 export type FcvBar = [number, number, number, number, number, number];
@@ -43,6 +45,12 @@ export interface WvpResponse { symbol: string; n: number; lo: number; hi: number
  * on the entry only. Funding, exit slippage and partial fills are NOT in it — the 연구 노트 says so next to every R.
  */
 export const ENTRY_COST = { fee: 0.0005, slip: 0.0003 } as const;
+/** R from a price taken now instead of the frozen entry (same stop and target, costs applied); null once the price is past either. */
+export function liveNetR(s: Pick<EntryScenario, 'dir' | 'sl'>, price: number, target: number, cost = ENTRY_COST): number | null {
+  const risk = s.dir === 'LONG' ? price - s.sl : s.sl - price, room = s.dir === 'LONG' ? target - price : price - target;
+  if (!(risk > 0) || !(room > 0)) return null;
+  return netR(s.dir, price, s.sl, target, cost);
+}
 export const COST_NOTE = '테이커 0.05%/편도 + 진입 슬리피지 0.03% · 펀딩·청산 슬리피지 미포함 (연구소 타점 페이지의 가정)';
 
 /** Target distance over stop distance, sign by direction; null when the stop sits on the entry. */
@@ -74,9 +82,12 @@ export function entryCards(rows: readonly EntryRow[], filter: EntryFilter): Entr
     if (filter === 'ok') return r.best.ok;
     return r.best.dir === (filter === 'long' ? 'LONG' : 'SHORT');
   });
-  const rank = (r: EntryRow): number => (isEntryError(r) ? 2 : r.best ? 0 : 1);
+  const rank = (r: EntryRow): number => (isEntryError(r) ? 3 : !r.best ? 2 : r.best.ok ? 0 : 1);
   return keep.sort((a, b) => rank(a) - rank(b) || (bestNetR(b) ?? -Infinity) - (bestNetR(a) ?? -Infinity) || a.sym.localeCompare(b.sym));
 }
+
+/** Cards with a plan, and the rest (no setup, errors) the list keeps behind a closed fold. */
+export const splitCards = (cards: readonly EntryRow[]): { setups: EntryRow[]; rest: EntryRow[] } => ({ setups: cards.filter((r) => !isEntryError(r) && r.best), rest: cards.filter((r) => isEntryError(r) || !r.best) });
 
 export interface EntryCounts { all: number; ok: number; long: number; short: number }
 export function entryCounts(rows: readonly EntryRow[]): EntryCounts {
@@ -193,9 +204,9 @@ export function resolveLabels(items: readonly LabelIn[], plotH: number, gap = 2)
 /* ───────── hash ───────── */
 
 export interface EntryHashState { sym: string | null; tf: EntryTf; filter: EntryFilter; layers: EntryLayer[]; mobile: EntryMobile }
-export const ENTRY_LAYERS: readonly EntryLayer[] = ['ema', 'vwma', 'sr', 'vp', 'plan', 'wv'];
-export const LAYER_KO: Record<EntryLayer, string> = { ema: 'EMA 50·200', vwma: 'VWMA 100', sr: 'SR 핵심', vp: '매물대', plan: '계획선', wv: '주봉 매물대' };
-export const DEFAULT_LAYERS: readonly EntryLayer[] = ['ema', 'vwma', 'sr', 'vp', 'plan'];
+export const ENTRY_LAYERS: readonly EntryLayer[] = ['ema', 'vwma', 'sr', 'vp', 'plan', 'wv', 'pc'];
+export const LAYER_KO: Record<EntryLayer, string> = { ema: 'EMA 50·200', vwma: 'VWMA 100', sr: 'SR 핵심', vp: '매물대', plan: '계획선', wv: '주봉 매물대', pc: '이전 사이클 매물대' };
+export const DEFAULT_LAYERS: readonly EntryLayer[] = ['ema', 'vwma', 'sr', 'vp', 'plan', 'pc'];
 export const ENTRY_DEFAULTS: EntryHashState = { sym: null, tf: '4h', filter: 'all', layers: [...DEFAULT_LAYERS], mobile: 'list' };
 const SYM_RE = /^[A-Za-z0-9]{2,20}$/;
 const ENTRY_RE = /^#entry(?:=([^&]*))?(?:&(.*))?$/;

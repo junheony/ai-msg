@@ -329,7 +329,7 @@ describe('연구소 inside the Trading room', () => {
     expect(screen.queryByTestId('bn-coach-note')).toBeNull();
   });
   it('#entry shows the room\'s own 타점 workspace in place of the 요약 (no frame, 요약 reads paused), the 타점 tab current; its folds are sr-folds, its links hashes', async () => {
-    const entryApi: EntryApi = { entries: vi.fn(async () => entriesFixture()), fcv: vi.fn(async (s: string, tf: '1h' | '4h') => fcvFixture(s, tf)), wvp: vi.fn(async (s: string) => wvpFixture(s)) };
+    const entryApi: EntryApi = { entries: vi.fn(async () => entriesFixture()), fcv: vi.fn(async (s: string, tf: '1h' | '4h') => fcvFixture(s, tf)), wvp: vi.fn(async (s: string) => wvpFixture(s)), cycle: vi.fn(async (s: string) => ({ symbol: s, cycle: null })) };
     const bn = binanceApi();
     const { container } = render(<HubPage modeKey="trading" mode={trading} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} labApi={labApi()} srApi={srApi()} binanceApi={bn} entryApi={entryApi} />);
     await waitFor(() => expect(screen.getByTestId('bn-panel').dataset.state).toBe('ok'));

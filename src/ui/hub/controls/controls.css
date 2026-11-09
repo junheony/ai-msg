@@ -91,6 +91,19 @@ select.ctl-input { appearance: auto; }
 .ctl-slip.approved .ctl-verdict b { color: var(--hub-ok); }
 .ctl-slip.rejected .ctl-verdict b { color: var(--hub-bad); }
 .ctl-verdict q { flex-basis: 100%; color: var(--fg); }
+
+/* Idle 승인함: nothing hub-decidable — one-line chip; expand for locked/view-only + recent decisions. */
+.ctl-inbox-idle { border-top: 1px solid var(--line); }
+.ctl-inbox-idle > summary.ctl-inbox-chip {
+  list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px;
+  min-height: 40px; padding: 10px 2px; font-size: var(--fs-sm);
+}
+.ctl-inbox-idle > summary.ctl-inbox-chip::-webkit-details-marker { display: none; }
+.ctl-inbox-idle > summary.ctl-inbox-chip .n { color: var(--muted); font-weight: 600; }
+.ctl-inbox-idle > summary.ctl-inbox-chip:hover .n { color: var(--fg); }
+.ctl-inbox-idle[open] > summary.ctl-inbox-chip .n { color: var(--fg-strong); }
+.ctl-inbox-idle:not([open]) > .b { display: none; }
+
 .ctl-history { margin-top: 14px; }
 .ctl-history > summary { cursor: pointer; padding: 6px 2px; font-size: var(--fs-sm); color: var(--muted); font-weight: 600; }
 .ctl-history > summary:hover { color: var(--fg); }
