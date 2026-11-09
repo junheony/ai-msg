@@ -202,14 +202,14 @@ export interface Envelope { tone: Tone; title: string; detail: string; ageText: 
 export function envelope(v: AwsHealthView): Envelope {
   const generatedKst = v.snapshot ? fmtKst(v.snapshot.generated_utc) : '—';
   const ageText = fmtAge(v.generated_age_s);
-  const producer = '수동 수집(collect.sh, 예약 없음)';
+  const producer = '자동 수집(collect.sh, 5분마다)';
   const cacheText = `허브 캐시 ${v.cache.ttl_s}초 · 마지막 읽기 ${v.cache.at_utc ? fmtKst(v.cache.at_utc) : '—'}`;
   // 마지막 좋은 값이 있을 때(ready)만 "표시" 라고 말한다 — 처음부터 못 읽었으면 보여줄 값이 없다
   const cacheError = v.cache.error ? `최근 다시 읽기 실패: ${v.cache.error} — ${v.ready ? '마지막 좋은 값 표시' : '보여줄 마지막 좋은 값 없음'}` : null;
   if (!v.ready) return { tone: 'bad', title: '스냅샷 없음', detail: v.error ?? '읽지 못함', ageText, generatedKst, producer, cacheText, cacheError };
   const stale = `신선 기준 ${Math.round(v.stale_after_s / 60)}분 · 오래됨 ${Math.round(v.old_after_s / 3600)}시간`;
-  if (v.freshness === 'fresh') return { tone: 'ok', title: `관측 ${ageText} 전`, detail: `${stale} — 이 값은 사람이 돌린 수집의 결과이지 지금 원격 상태가 아니다`, ageText, generatedKst, producer, cacheText, cacheError };
-  if (v.freshness === 'stale') return { tone: 'warn', title: `오래된 관측 · ${ageText} 전`, detail: `${stale} — 그 뒤 수집이 돌지 않았다(수동). 아래 값은 관측 시각 기준`, ageText, generatedKst, producer, cacheText, cacheError };
+  if (v.freshness === 'fresh') return { tone: 'ok', title: `관측 ${ageText} 전`, detail: `${stale} — 이 값은 최근 수집 스냅샷이지 실시간 SSH 조회가 아니다`, ageText, generatedKst, producer, cacheText, cacheError };
+  if (v.freshness === 'stale') return { tone: 'warn', title: `오래된 관측 · ${ageText} 전`, detail: `${stale} — 그 뒤 수집이 돌지 않았다. 아래 값은 관측 시각 기준`, ageText, generatedKst, producer, cacheText, cacheError };
   return { tone: 'bad', title: `아주 오래된 관측 · ${ageText} 전`, detail: `${stale} — 현재 상태로 읽으면 안 된다`, ageText, generatedKst, producer, cacheText, cacheError };
 }
 

@@ -5,7 +5,7 @@
  * 1분 캐시로 다시 읽어, 스키마 확인 → 키·깊이·길이 제한 → 비밀 이름 필드 삭제 → 홈 경로·IP·토큰 꼴 문자열 가림 → 봉투 나이·신선도 판정 후 돌려준다.
  * 하지 않는 일: SSH · S3 · 원격 스캔 · 수집 실행 · collect.env 읽기(파일 경로는 스냅샷 하나로 고정, 요청으로 바꿀 수 없다).
  * 실패(없음·깨진 JSON·다른 스키마·너무 큼)는 마지막 좋은 값을 유지한 채 `cache.error` 로 알린다 — 건강한 기본값을 지어내지 않는다.
- * 생산자(collect.sh)는 수동이라 "신선" 은 사람이 돌린 뒤 15분(STALE)·6시간(OLD) 기준이고, 화면 갱신 주기와는 별개다.
+ * 생산자(collect.sh)는 5분 timer라 "신선" 은 수집 뒤 15분(STALE)·6시간(OLD) 기준이고, 화면 갱신 주기와는 별개다.
  */
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -23,7 +23,7 @@ export const AWS_HEALTH_MAX_BYTES = 2 * 1024 * 1024;
 export const AWS_HEALTH_STALE_S = 15 * 60;
 export const AWS_HEALTH_OLD_S = 6 * 3600;
 export const AWS_HEALTH_LIMITS = { depth: 6, arr: 200, keys: 100, str: 400, key: 80, metrics: 400 } as const;
-export const AWS_HEALTH_PRODUCER_NOTE = '수동 수집(collect.sh, 예약 없음) — 사람이 돌린 시각의 관측. 허브는 로컬 스냅샷만 다시 읽는다(SSH·S3 없음).';
+export const AWS_HEALTH_PRODUCER_NOTE = '자동 수집(collect.sh, systemd timer 5분) — 스냅샷 시각의 관측. 허브는 로컬 스냅샷만 다시 읽는다(SSH·S3 없음).';
 export const DEFAULT_AWS_HEALTH_FILE = (home: string): string => path.join(home, 'jobs', 'nexus-aws-health-20261109', 'snapshot.json');
 
 /** The file was read but is not a nexus-aws-health/1 snapshot — the previous value is kept, like a missing file. */
@@ -153,7 +153,7 @@ export function createAwsHealthService(deps: AwsHealthDeps): AwsHealthService {
         generated_age_s: age,
         freshness: freshnessOf(age),
         stale_after_s: AWS_HEALTH_STALE_S, old_after_s: AWS_HEALTH_OLD_S,
-        producer: { mode: 'manual', scheduled: false, note: AWS_HEALTH_PRODUCER_NOTE },
+        producer: { mode: 'scheduled', scheduled: true, note: AWS_HEALTH_PRODUCER_NOTE },
         file: { name: path.basename(file), dir: path.dirname(file).split(path.sep).filter(Boolean).slice(-2).join('/'), mtime_utc: last?.mtime_utc ?? null, bytes: last?.bytes ?? null },
         cache: { at_utc: at === null ? null : new Date(at).toISOString(), ttl_s: AWS_HEALTH_CACHE_MS / 1000, stale: error !== null, error },
         counts: { metrics: snap ? Object.keys(snap.metrics).length : 0, errored, dropped: last?.dropped ?? 0 },
