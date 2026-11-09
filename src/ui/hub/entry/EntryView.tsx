@@ -43,8 +43,7 @@ const TREND_KO: Record<string, string> = { up: '상승 (4h EMA50 위)', down: '�
 const px = (v: number | null | undefined, ref?: number): string => (v === null || v === undefined || !Number.isFinite(v) ? '—' : v.toLocaleString('en-US', { minimumFractionDigits: precisionOf(ref ?? v), maximumFractionDigits: precisionOf(ref ?? v) }));
 const r = (v: number | null): string => (v === null ? '—' : `${v >= 0 ? '' : '−'}${Math.abs(v).toFixed(2)}R`);
 const pct = (v: number | null | undefined, d = 2): string => (v === null || v === undefined ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}%`);
-const KST_FMT = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const kst = (ms: number): string => KST_FMT.format(new Date(ms)).replace(', ', ' ');
+const kst = (ms: number): string => { const t = new Date(ms + 9 * 3_600_000).toISOString(); return `${t.slice(5, 7)}/${t.slice(8, 10)} ${t.slice(11, 16)}`; };
 const TRIGGER_KO: Record<FrozenTrigger, string> = { zone_touch: '구간 터치 지정가', close_reclaim: '4H 종가 회복', close_rejection: '4H 종가 이탈' };
 const STATUS_KO: Record<FrozenMeta['status'], string> = { pending: '대기', triggered: '진입됨', invalidated: '무효', expired: '만료', stopped: '손절', target: '목표 도달', zone_gone: '구간 소멸' };
 
@@ -304,7 +303,7 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
                 <h4>NEXUS 맥락</h4>
                 <Nexus row={nexusRow} nexus={nexus} now={now} />
                 <details className="sr-fold en-notes" data-testid="en-notes">
-                  <summary><span className="sr-fold-title">연구 노트 · 계산 규칙 · 증거 공백</span><span className="sr-fold-note">entry_finder 규칙 그대로 · 바꾼 것 없음</span></summary>
+                  <summary><span className="sr-fold-title">연구 노트 · 계산 규칙 · 증거 공백</span><span className="sr-fold-note">entry_finder 규칙 + 값 고정</span></summary>
                   <div>
                     <ul className="en-rules">
                       <li>레벨: 4h 완성봉 {String(cfg.bars ?? 300)}개 매물대({String(cfg.rows ?? 40)}행) 의 HVN(≥{String(cfg.hvn_min ?? 0.2)}×POC)·POC·VAH·VAL + 스윙 고저(±{String(cfg.swing_k ?? 6)}봉) → 현재가 ±{String(cfg.near_excl_atr ?? 0.3)} ATR 안 제외, 변 당 2개(간격 ≥{String(cfg.min_gap_atr ?? 0.7)} ATR).</li>
