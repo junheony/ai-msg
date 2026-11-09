@@ -136,6 +136,7 @@
 .nxr .nx-state h2 { margin: 0 0 8px; font-size: 19px; }
 .nxr .nx-state p { margin: 6px 0; font-size: 16px; color: var(--muted); }
 .nxr .nx-state.bad { border-color: color-mix(in srgb, var(--distrib) 50%, var(--line)); }
+.nxr .nx-state.warn { border-color: color-mix(in srgb, var(--hub-warn, #c89b3c) 55%, var(--line)); }
 .nxr .nx-state pre { font-size: 14px; white-space: pre-wrap; color: var(--dim); font-family: var(--mono); }
 .nxr .nx-note { padding: 14px 24px; color: var(--muted); font-size: 15px; }
 .nxr .nx-btn { font: inherit; font-size: 14px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--line2); background: var(--panel2); color: var(--tx); cursor: pointer; }

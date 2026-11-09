@@ -3,7 +3,9 @@ import { relTime } from './time';
 
 export const KST = 'Asia/Seoul';
 export const HHMM = new Intl.DateTimeFormat('en-GB', { timeZone: KST, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const MDHM = new Intl.DateTimeFormat('en-GB', { timeZone: KST, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+/** 월/일 순서를 손으로 맞춘다 — en-GB 는 일/월(`06/11` = 11월 6일)로 찍어 6월 11일로 읽혔다(2026-11-10). */
+const MDHM_PARTS = new Intl.DateTimeFormat('en-GB', { timeZone: KST, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const MDHM = { format: (d: Date): string => { const p = Object.fromEntries(MDHM_PARTS.formatToParts(d).map((x) => [x.type, x.value])); return `${p.month}/${p.day} ${p.hour}:${p.minute}`; } };
 const DAY = new Intl.DateTimeFormat('en-CA', { timeZone: KST, year: 'numeric', month: '2-digit', day: '2-digit' });
 export const ms = (iso: string | null | undefined): number | null => { if (!iso) return null; const t = Date.parse(iso); return Number.isFinite(t) ? t : null; };
 /** `21:49` in Seoul time; '—' when unknown. */
@@ -17,7 +19,7 @@ export function kstDay(iso: string | null | undefined, now: number): string {
   const dd = Math.round((Date.parse(a) - Date.parse(b)) / 86_400_000);
   if (dd === -1) return `어제 ${HHMM.format(new Date(t))}`;
   if (dd === 1) return `내일 ${HHMM.format(new Date(t))}`;
-  return MDHM.format(new Date(t)).replace(',', '');
+  return MDHM.format(new Date(t));
 }
 /** `N초 전` under a minute, then relTime's 분/시간/일. */
 export function ageOf(iso: string | null | undefined, now: number): string {

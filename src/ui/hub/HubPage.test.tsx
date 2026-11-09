@@ -110,7 +110,8 @@ describe('HubPage template', () => {
     expect(document.querySelectorAll('.ph').length).toBe(1);
     expect(screen.getByTestId('hub-sources').textContent).toContain('nexus시간 초과');
     const head = screen.getByTestId('nexus-head').textContent!;
-    expect(head).toContain('고장 3/13');
+    expect(head).toContain('고장 3 (전체 13)');
+    expect(head).toContain('정상 · 수집 28초 전 · KILL 꺼짐 · 무장 0');
     expect(head).toContain('수집 28초 전');
     expect(head).toContain('KILL 꺼짐');
     expect(head).toContain('무장 0');

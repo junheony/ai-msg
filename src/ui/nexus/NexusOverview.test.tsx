@@ -61,7 +61,7 @@ function mode(nexus: NexusHome | undefined = home(), over: Partial<HubMode> = {}
 afterEach(cleanup);
 
 describe('NexusOverview — 홈 > 지금 요약', () => {
-  it('허브 리드 · KPI · 주의 가 nxo- 이름으로 먼저 오고, 그 다음 원래 순서(시장 → 오늘 요약 → 코인 관측 → … → 바로가기)', () => {
+  it('지금 볼 것 · KPI · 바로가기 · 주의 가 nxo- 이름으로 먼저 오고, 그 다음 시장 → 오늘 요약 → 코인 관측 → …', () => {
     render(<NexusOverview mode={mode()} now={T} />);
     expect(screen.getByTestId('nx-ov-lead').textContent).toContain('모의 실행 · 전략 29개 중 실행 1');
     expect(screen.getByTestId('nx-ov-lead').textContent).toContain('다음 결정');
@@ -72,8 +72,12 @@ describe('NexusOverview — 홈 > 지금 요약', () => {
     expect(idx('nx-ov-lead')).toBeLessThan(idx('nx-fresh'));
     expect(idx('nx-market')).toBeLessThan(idx('nx-summary'));
     expect(idx('nx-summary')).toBeLessThan(idx('nx-coins'));
-    expect(idx('nx-activity')).toBeLessThan(idx('nx-links'));
-    expect(idx('nx-links')).toBeLessThan(idx('nx-ov-sec-table'));
+    // 바로가기(코인 작업대 먼저)는 KPI 바로 아래로 올라왔다 — 아래에 또 두지 않는다
+    expect(idx('nx-ov-kpis')).toBeLessThan(idx('nx-links'));
+    expect(idx('nx-links')).toBeLessThan(idx('nx-ov-att'));
+    expect(screen.getAllByTestId('nx-links')).toHaveLength(1);
+    expect(screen.getByTestId('nx-links').querySelector('a')?.getAttribute('data-nx-href')).toBe('/coins');
+    expect(idx('nx-activity')).toBeLessThan(idx('nx-ov-sec-table'));
     // 허브 공용 클래스(.sec/.kpi/.lead/.att)는 대시보드 CSS 와 충돌하므로 여기 없다
     expect(document.querySelector('.nx-ov .sec, .nx-ov .kpi, .nx-ov .lead, .nx-ov .att')).toBeNull();
     expect(document.querySelector('iframe')).toBeNull();
@@ -216,5 +220,67 @@ describe('NexusOverview — 홈 > 지금 요약', () => {
     expect(usd(1_234_000)).toBe('$1.2M');
     expect(usd(-45_000)).toBe('−$45K');
     expect(usd(12.345)).toBe('$12.3');
+  });
+});
+
+describe('NexusOverview — 2026-11-10 다듬기', () => {
+  it('지금 볼 것: 고장 유닛 판정 한 줄 + 다음 행동 하나, 서버 헤드라인은 원문에; 판정이 말한 주의는 접힘', () => {
+    render(<NexusOverview mode={mode()} now={T} />);
+    expect(screen.getByTestId('nx-verdict').textContent).toBe('NEXUS 유닛 4개 고장 (서버 전체 14)');
+    const lead = screen.getByTestId('nx-ov-lead');
+    expect(lead.querySelector('.nxo-cta')?.getAttribute('data-nx-href')).toBe('/sys');
+    expect(lead.querySelectorAll('.nxo-cta')).toHaveLength(1);
+    expect(lead.querySelector('details.nxo-rawline')?.textContent).toContain('모의 실행 · 전략 29개 중 실행 1');
+    const att = screen.getByTestId('nx-ov-att');
+    expect(att.querySelector('details.nxo-att-raw')?.textContent).toContain('주의 원문 1');
+  });
+
+  it('홈 스냅샷이 30분 넘게 늙으면 멈춤 판정(빨강) + 데이터 줄 이유 + 시장 흐림', () => {
+    render(<NexusOverview mode={mode(home({ ts: iso(17 * 60) }))} now={T} />);
+    expect(screen.getByTestId('nx-verdict').textContent).toContain('대시보드 홈 계산이 05:00 에 멈췄다 (17시간 전)');
+    expect(screen.getByTestId('nx-ov-lead').className).toContain('bad');
+    expect(screen.getByTestId('nx-fresh').textContent).toContain('에 멈춤');
+    expect(screen.getByTestId('nx-market').className).toContain('stale');
+  });
+
+  it('KPI: 빈 값 → 미측정, 신호/체결 → 모의, 손익·포지션 → 실전 계좌 한 칸', () => {
+    const m = mode();
+    m.page!.kpis = [
+      { label: '할 일', value: '2', status: 'warn', hint: '고장·알람 1' }, { label: '국내갭 최고', value: '—', status: 'info' },
+      { label: '전략 실행', value: '17/29', status: 'ok' }, { label: '신호 / 체결', value: '1,379 / 823' },
+      { label: '일간 손익', value: '$0.00', status: 'ok' }, { label: '열린 포지션', value: '0', status: 'info' },
+    ];
+    render(<NexusOverview mode={m} now={T} />);
+    const k = screen.getByTestId('nx-ov-kpis');
+    const t = k.textContent!;
+    expect(k.querySelectorAll('.nxo-kpi')).toHaveLength(5);
+    expect(t).toContain('국내갭 최고미측정');
+    expect(t).not.toContain('—');
+    expect(t).toContain('신호 / 모의 체결모의');
+    expect(t).toContain('실전 계좌모의거래 없음');
+    expect(t).toContain('일간 손익 $0.00 · 열린 포지션 0');
+    expect(t).toContain('고칠 것 1 (유닛 0 · 알람 1)');
+  });
+
+  it('오늘 요약은 확인 · 추정 · 기록 세 묶음, 추정은 쌓은 막대', () => {
+    render(<NexusOverview mode={mode()} now={T} />);
+    const s = screen.getByTestId('nx-summary');
+    expect(s.querySelectorAll('.nx-sum-g')).toHaveLength(3);
+    expect(s.querySelector('.g-est .nx-stack')?.getAttribute('aria-label')).toBe('운전 추정 1 · 대기 0 · 우리 신호 먼저 1');
+  });
+
+  it('코인 관측: 8종만 펼치고 나머지는 더 보기, 가격 없으면 미측정', () => {
+    const h = home();
+    h.panel!.signalFirst = Array.from({ length: 12 }, (_, i) => ({ sym: `C${i}`, label: '우리가 먼저', ret1h: null, ret24h: i, why: '' }));
+    render(<NexusOverview mode={mode(h)} now={T} />);
+    const c = screen.getByTestId('nx-coins');
+    expect(c.querySelectorAll('details.nx-cv')).toHaveLength(8);
+    expect(c.textContent).toContain('가격 미측정');
+    fireEvent.click(screen.getByTestId('nx-cv-more'));
+    expect(c.querySelectorAll('details.nx-cv')).toHaveLength(13);
+  });
+
+  it('kstDay 는 월/일 순서 (en-GB 일/월 아님)', () => {
+    expect(kstDay('2026-11-06T08:34:00Z', Date.parse('2026-11-10T00:00:00Z'))).toBe('11/06 17:34');
   });
 });

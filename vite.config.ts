@@ -2,6 +2,7 @@ import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
+import { keepOldAssets } from './src/build/keepOldAssets.ts';
 import { NEXUS_CHUNK_GROUPS, nexusCssPlugin, nexusDashCommit, nexusDashDir, nexusNativePlugin } from './nexus-native.vite.ts';
 
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
@@ -11,13 +12,15 @@ const nexusDash = nexusDashDir();
 export default defineConfig({
   root: 'src/ui',
   define: { __DECK_VERSION__: JSON.stringify(version), __NEXUS_DASH_COMMIT__: JSON.stringify(nexusDashCommit(nexusDash)) },
-  plugins: [nexusNativePlugin(), react()],
+  // keepOldAssets: 재배포 뒤에도 열린 탭이 옛 chunk 를 받을 수 있게 7일 남긴다(emptyOutDir 을 대신 맡음).
+  plugins: [nexusNativePlugin(), react(), keepOldAssets()],
   css: { postcss: { plugins: [nexusCssPlugin()] } },
   // 대시보드 node_modules 의 react/lightweight-charts 가 아니라 허브 것 하나만 — 두 React 는 훅이 깨진다.
   resolve: { dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react-dom/client', 'lightweight-charts'] },
   build: {
     outDir: '../../dist/ui',
-    emptyOutDir: true,
+    // 비우지 않는다 — 옛 해시 chunk 는 keepOldAssets 가 유예 뒤에 지운다.
+    emptyOutDir: false,
     // The CSP has no font-src data: — KaTeX fonts must stay files, never inlined.
     assetsInlineLimit: (file) => (/\.(woff2?|ttf)$/.test(file) ? false : undefined),
     // React and the other deps (mostly react-markdown + remark-gfm) as separate chunks, each under the 500 kB warning.

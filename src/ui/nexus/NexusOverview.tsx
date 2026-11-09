@@ -8,10 +8,12 @@
  * 대시보드 CSS 가 `.nxr .v/.t/.n/.b/.lead` 같은 맨 클래스를 가두어 쓰므로 허브의 .sec/.kpi/.att 를 그대로 못 쓴다 — 이 화면은 nxo-/nx- 이름만 쓴다.
  */
 import { Suspense, lazy, useState, type ReactNode } from 'react';
+import { withChunkRetry } from '../chunkReload';
 import type { HubAlert, HubKpi, HubMode, HubSection, NexusAction, NexusFeedItem, NexusHome as NexusHomeData, NexusOp } from '../../shared/hub-types';
 import { pctBp, usd1kBp } from '../../shared/bp';
 import { routeKo } from '../../shared/nexus-words';
 import { decisionOf, headlineOf, kpisOf } from '../hub/modeFacts';
+import { coveredAlert, homeKpis, homeStale, splitActions, verdictOf, type HomeKpi } from './homeVerdict';
 import { stateClass } from '../hub/modes';
 import { isTechnical, plain, plainLine } from '../hub/plain';
 import { relTime } from '../hub/time';
@@ -43,29 +45,67 @@ export { dashPath };
 
 /* ───────── 허브 리드 · KPI · 주의 (HubPage 의 Lead/Kpi/Attention 과 같은 글·논리, 이름만 nxo-) ───────── */
 
-function OvLead({ mode }: { mode: HubMode }) {
+/** "지금 볼 것" — 판정 한 줄 + 다음 행동 하나. 정하실 일(결정 필요)은 바로 아래. 서버 헤드라인(숫자 줄)은 '원문'에 접어 둔다. */
+function OvLead({ mode, now }: { mode: HubMode; now: number }) {
   const headline = plain(headlineOf(mode));
   const decision = decisionOf(mode);
+  const v = verdictOf(mode, now);
+  const decide = mode.nexus ? splitActions(mode.nexus.actions).decide : [];
+  const raw = (
+    <details className="nx-raw nxo-rawline">
+      <summary>원문</summary>
+      <p className="nxo-h-raw">{headline}</p>
+      <p className="nxo-d"><span className="nxo-dk">다음 결정</span> {isTechnical(decision) ? <pre>{decision}</pre> : plain(decision)}</p>
+    </details>
+  );
+  if (!v) {
+    return (
+      <div className={`nxo-lead ${stateClass(mode.state)}`} data-testid="nx-ov-lead">
+        <p className={`nxo-h${headline.length > 56 ? ' long' : ''}`}>{headline}</p>
+        <p className="nxo-d"><span className="nxo-dk">다음 결정</span> {isTechnical(decision) ? <>아래 주의 항목 확인 <details className="nx-raw"><summary>자세히</summary><pre>{decision}</pre></details></> : plain(decision)}</p>
+      </div>
+    );
+  }
   return (
-    <div className={`nxo-lead ${stateClass(mode.state)}`} data-testid="nx-ov-lead">
-      <p className={`nxo-h${headline.length > 56 ? ' long' : ''}`}>{headline}</p>
-      <p className="nxo-d"><span className="nxo-dk">다음 결정</span> {isTechnical(decision) ? <>아래 주의 항목 확인 <details className="nx-raw"><summary>자세히</summary><pre>{decision}</pre></details></> : plain(decision)}</p>
+    <div className={`nxo-lead nxo-verdict ${v.level}`} data-testid="nx-ov-lead">
+      <span className="nxo-eyebrow">지금 볼 것</span>
+      <p className={`nxo-h${v.text.length > 40 ? ' long' : ''}`} data-testid="nx-verdict">{v.text}</p>
+      <p className="nxo-d">{v.why}</p>
+      <div className="nxo-next">
+        <Go href={v.next.href} className={`nxo-cta ${v.level}`}>{v.next.label}</Go>
+        {v.also.length > 0 && <span className="nxo-also"><span className="nx-dim">그 다음</span> {v.also.join(' · ')}</span>}
+        {raw}
+      </div>
+      {decide.length > 0 && (
+        <div className="nxo-decide" data-testid="nx-decide">
+          <span className="nxo-dk">정하실 일 {decide.length}</span>
+          <ul>{decide.map((a) => <li key={a.id}><b>{a.title}</b>{a.href && <Go href={a.href}>열기</Go>}</li>)}</ul>
+        </div>
+      )}
     </div>
   );
 }
 
-function OvKpi({ k }: { k: HubKpi }) {
+function OvKpi({ k }: { k: HomeKpi }) {
   const value = plain(k.value) || k.value;
   const { hint } = plainLine('', k.hint);
   const width = Array.from(value).reduce((n, ch) => n + (/[ᄀ-ᇿ　-鿿가-힯＀-￯]/.test(ch) ? 1.8 : 1), 0) + (k.unit?.length ?? 0) * 0.7;
   const size = width > 13 ? ' xxs' : width > 11 ? ' xs' : width > 8 ? ' sm' : '';
-  return (
-    <div className={`nxo-kpi ${k.status ?? ''}`}>
-      <span className="nxo-kl" title={k.label}>{plain(k.label)}</span>
-      <span className={`nxo-kv${size}`} title={`${k.value}${k.unit ?? ''}`}>{value}{k.unit && <span className="nxo-ku">{k.unit}</span>}</span>
+  const body = (
+    <>
+      <span className="nxo-kl" title={k.label}>{plain(k.label)}{k.tag && <span className={`nxo-tag t-${k.tag}`}>{k.tag}</span>}</span>
+      <span className={`nxo-kv${size}${k.tag === '미측정' ? ' miss' : ''}`} title={`${k.value}${k.unit ?? ''}`}>{value}{k.unit && <span className="nxo-ku">{k.unit}</span>}</span>
+      {k.bar && k.bar.total > 0 && (
+        <span className="nxo-kbar" role="img" aria-label={k.bar.parts.map((p) => `${p.label} ${p.n}`).join(' · ')}>
+          {k.bar.parts.filter((p) => p.n > 0).map((p) => <i key={p.label} className={p.cls} style={{ flexGrow: p.n }} title={`${p.label} ${p.n}`} />)}
+        </span>
+      )}
       {hint && <span className={`nxo-kh ${k.status ?? ''}`} title={k.hint}>{hint}</span>}
-    </div>
+    </>
   );
+  return k.href
+    ? <Go href={k.href} className={`nxo-kpi nxo-kpi-a ${k.status ?? ''}`} title={`${k.label} — 자세히`}>{body}</Go>
+    : <div className={`nxo-kpi ${k.status ?? ''}`}>{body}</div>;
 }
 
 function OvAttention({ alerts, now }: { alerts: HubAlert[]; now: number }) {
@@ -87,6 +127,28 @@ function OvAttention({ alerts, now }: { alerts: HubAlert[]; now: number }) {
         );
       })}
     </ul>
+  );
+}
+
+/** 주의 — 판정이 이미 말한 항목(유닛 실패·고장·알람 건수)은 '주의 원문'으로 접는다(같은 것을 두 번 안 보임). 새 항목만 펼쳐 둔다. */
+function OvAttSec({ mode, now }: { mode: HubMode; now: number }) {
+  const covered = mode.nexus ? mode.alerts.filter(coveredAlert) : [];
+  const fresh = mode.alerts.filter((a) => !covered.includes(a));
+  return (
+    <section className="nxo-sec nxo-att-sec" aria-label="주의" data-testid="nx-ov-att">
+      {fresh.length > 0 || covered.length === 0 ? (
+        <>
+          <div className="nxo-sh"><span className="nxo-title">주의</span><span className="nxo-cnt">{fresh.length}</span></div>
+          <OvAttention alerts={fresh} now={now} />
+        </>
+      ) : null}
+      {covered.length > 0 && (
+        <details className="nx-fold nxo-att-raw">
+          <summary><b>주의 원문 {covered.length}</b> <span className="nx-dim">위 판정·할 일 칸에 이미 반영 — 서버 문구 그대로</span></summary>
+          <OvAttention alerts={covered} now={now} />
+        </details>
+      )}
+    </section>
   );
 }
 
@@ -125,11 +187,13 @@ function OvSection({ s }: { s: HubSection }) {
 
 /* ───────── parts (908fad9) ───────── */
 
-/** 데이터 나이 한 줄 — KILL·무장·유닛 실패는 허브 머리(NexusHeadPills)에 이미 있어 여기서는 안 되풀이한다. */
+/** 데이터 나이 한 줄 — KILL·무장·유닛 실패는 허브 머리(NexusHeadPills)에 이미 있어 여기서는 안 되풀이한다. 30분 넘게 늙으면 빨강 + 어느 칸이 낡았는지. */
 function Fresh({ home, now }: { home: NexusHomeData; now: number }) {
+  const stale = homeStale(home, now);
   return (
-    <div className="nx-fresh" data-testid="nx-fresh">
-      <span className={`nx-fr-st ${home.late ? 'warn' : 'ok'}`}><i />데이터 {ageOf(home.ts, now)}{home.late ? ' · 지연' : ''}</span>
+    <div className={`nx-fresh${stale ? ' stale' : ''}`} data-testid="nx-fresh">
+      <span className={`nx-fr-st ${stale ? 'bad' : home.late ? 'warn' : 'ok'}`}><i />데이터 {ageOf(home.ts, now)}{stale ? ` · ${kstDay(home.ts, now)} 에 멈춤` : home.late ? ' · 지연' : ''}</span>
+      {stale && <span className="nx-fr-why">대시보드 홈 계산(/api/v2/home)이 그때 값을 계속 내준다 — 아래 시장·할 일·지갑 흐름·12시간 띠는 그 시각 기준. 코인 관측·검증·엔진은 따로 읽어 최신.</span>}
       {home.late && home.late_what?.length ? <span className="nx-dim">{home.late_what.join(', ')} 불러오는 중</span> : null}
       <span className="nx-dim">대시보드 /api/v2/home · 엔진 상태 · 검증 파일 — 읽기만</span>
     </div>
@@ -137,23 +201,24 @@ function Fresh({ home, now }: { home: NexusHomeData; now: number }) {
 }
 
 /** The one-line 시장 summary. */
-function Market({ home }: { home: NexusHomeData }) {
+function Market({ home, stale = false }: { home: NexusHomeData; stale?: boolean }) {
   const M = home.market, P = home.peg;
   const kStale = M.pulse_age_s !== null && M.pulse_age_s > STALE.pulse;
   const pStale = P.age_s !== null && P.age_s > STALE.peg;
   const stop = (age: number | null) => <span className="nx-stop">멈춤 {secAgo(age)}</span>;
   const item = (k: string, v: ReactNode, s?: ReactNode) => <span className="nx-mk"><span className="k">{k}</span><b>{v}</b>{s !== undefined && <span className="s">{s}</span>}</span>;
   const blocked = M.blocked_n;
+  const pb = (v: number | null | undefined, signed = true) => (v === null || v === undefined ? '미측정' : pctBp(v, signed));
   return (
-    <div className="nx-market" data-testid="nx-market">
-      {item('BTC', kStale ? stop(M.pulse_age_s) : M.btc.px === null ? '모름' : `$${Math.round(M.btc.px).toLocaleString('en-US')}`, M.btc.v !== null && !kStale ? <span className={toneOf(M.btc.v)}>{sgn(M.btc.v, 1)} 24h</span> : undefined)}
+    <div className={`nx-market${stale ? ' stale' : ''}`} data-testid="nx-market" title={stale ? '대시보드 홈 계산이 멈춘 때의 값' : undefined}>
+      {item('BTC', kStale ? stop(M.pulse_age_s) : M.btc.px === null ? '미측정' : `$${Math.round(M.btc.px).toLocaleString('en-US')}`, M.btc.v !== null && !kStale ? <span className={toneOf(M.btc.v)}>{sgn(M.btc.v, 1)} 24h</span> : undefined)}
       {item(`알트${M.alt.n !== null ? ` ${M.alt.n}종` : ''}`, kStale ? stop(M.pulse_age_s) : <span className={toneOf(M.alt.v)}>{sgn(M.alt.v, 1)}</span>, '중앙 24h')}
-      {item('김프', kStale ? stop(M.pulse_age_s) : pctBp(M.kimp.v), M.kimp.n !== null ? `${M.kimp.n}종` : undefined)}
-      {item('테더김프', pStale ? stop(P.age_s) : pctBp(P.tprem), P.bank !== null ? `업비트 ${won(P.upbit_usdt)} ÷ 은행 ${won(P.bank, 1)}` : '은행 환율 모름')}
+      {item('김프', kStale ? stop(M.pulse_age_s) : pb(M.kimp.v), M.kimp.n !== null ? `${M.kimp.n}종` : undefined)}
+      {item('테더김프', pStale ? stop(P.age_s) : pb(P.tprem), P.bank !== null ? `업비트 ${won(P.upbit_usdt)} ÷ 은행 ${won(P.bank, 1)}` : '은행 환율 모름')}
       {item('입출금 중단', home.halts.length ? `${home.halts.length}건` : '없음', home.halts.length ? home.halts.slice(0, 3).join(' · ') : '12시간')}
       {blocked && (blocked.upbit !== null || blocked.bithumb !== null) ? item('막힘', `업비트 ${blocked.upbit ?? '?'} · 빗썸 ${blocked.bithumb ?? '?'}`, '경로') : M.blocked === true ? item('막힘', '있음') : null}
-      {item('24h 최고', home.best_24h ?? '—', '원시 갭 · 검증 아님')}
-      {item('국내갭 최고', home.kr.fresh === false ? <span className="nx-stop">자료 낡음 {secAgo(home.kr.age_s)}</span> : <>{pctBp(home.kr.best_net)}{home.kr.best_sym ? ` ${home.kr.best_sym}` : ''}</>, home.kr.min_net !== null ? `실행 기준 ${pctBp(home.kr.min_net, false)}` : undefined)}
+      {item('24h 최고', home.best_24h ?? '미측정', '원시 갭 · 검증 아님')}
+      {item('국내갭 최고', home.kr.fresh === false ? <span className="nx-stop">자료 낡음 {secAgo(home.kr.age_s)}</span> : <>{pb(home.kr.best_net)}{home.kr.best_sym ? ` ${home.kr.best_sym}` : ''}</>, home.kr.min_net !== null ? `실행 기준 ${pb(home.kr.min_net, false)}` : undefined)}
     </div>
   );
 }
@@ -346,55 +411,84 @@ const CAT_TONE: Record<string, string> = { listing: 'info', ddari: 'ok', team: '
 /** 검증된 기회 = 검증 파일(gap_verify_grades) 의 '검증됨' 가족. 없으면 성적표의 '된다' 판정을 세되 '안 된다/허수'는 뺀다 — 원시 신호 수가 아니다. */
 const verifiedRows = (home: NexusHomeData) => home.panel?.opps ?? home.score.rows.filter((r) => /된다|검증/.test(r.verdict) && !/안 ?된다|허수/.test(r.verdict)).map((r) => ({ name: r.name, hit_pct: r.hit_pct, med_usd_1k: r.med_usd_1k, n: r.scored, verdict: r.verdict }));
 
+/** 오늘 요약 — 8칸 숫자 대신 세 묶음: 확인(검증·엔진) / 추정(원시 판독, 쌓은 막대) / 기록(알림·지갑·모의 손익). 색으로 확인·추정·미확인을 나눈다. */
 function SummaryStrip({ home }: { home: NexusHomeData }) {
   const s = home.summary ?? { listings: null, ddari_pnl_usd: null, ddari_realized_usd: null, ddari_unrealized_usd: null, ddari_label: null, alerts_important: null, system_issues: null };
   const p = home.panel;
-  const ddariMain = s.ddari_label || (s.ddari_pnl_usd == null ? '—' : usd(s.ddari_pnl_usd));
+  const ddariMain = s.ddari_label || (s.ddari_pnl_usd == null ? '미측정' : usd(s.ddari_pnl_usd));
   const verified = verifiedRows(home).length;
-  const cells = [
-    { k: '엔진', v: p ? `${p.engineMode} · ${p.engineNote}` : '응답 없음', cls: p ? '' : ' neg', h: '엔진 /api/status' },
-    { k: '운전 추정', v: p ? `${p.crimeDriving.length}개` : '—', cls: p && p.crimeDriving.length ? ' pos' : '', h: '원시 판독 · 매매 지시 아님' },
-    { k: '대기', v: p ? `${p.crimeWaiting.length}개` : '—', cls: '', h: '원시 판독' },
-    { k: '우리 신호 먼저', v: p ? `${p.signalFirst.length}개` : '—', cls: p && p.signalFirst.length ? ' pos' : '', h: '원시 신호 · 검증 아님' },
-    { k: '검증된 기회', v: `${verified}건`, cls: verified ? ' pos' : '', h: p?.oppsAsof ? `${p.oppsAsof} 채점` : '검증 파일 기준' },
-    { k: '오늘 알림', v: s.alerts_important == null ? '—' : `${s.alerts_important}건`, cls: (s.alerts_important ?? 0) > 0 ? ' neg' : '', h: '중요 알림' },
-    { k: '지갑 움직임', v: home.flows.ok === false ? '못 읽음' : home.flows.persons24 != null ? `24시간 ${home.flows.persons24}명` : `${home.flows.feed.length}건`, cls: home.flows.ok === false ? ' neg' : '', h: 'KOL·팀 지갑 감시' },
-    { k: '따리 모의 실현/미실현', v: ddariMain, cls: toneOf(s.ddari_realized_usd ?? s.ddari_pnl_usd), h: '모의 · 실거래 없음' },
-  ];
+  const est = p ? [
+    { k: '운전 추정', n: p.crimeDriving.length, cls: 'drive' },
+    { k: '대기', n: p.crimeWaiting.length, cls: 'wait' },
+    { k: '우리 신호 먼저', n: p.signalFirst.length, cls: 'sig' },
+  ] : [];
+  const estN = est.reduce((a, b) => a + b.n, 0);
+  const cell = (k: string, v: ReactNode, h: string, cls = '') => (
+    <div className="nx-sum-c">
+      <span className="nx-sum-k">{k}</span><span className={`nx-sum-v${cls}`}>{v}</span>
+      <span className="nx-dim nx-src">{h}</span>
+    </div>
+  );
   return (
-    <Sec title="오늘 요약" testid="nx-summary" note="한눈에 · 읽기만 · 원시 신호와 검증은 다른 칸">
-      <div className="nx-kpis">
-        {cells.map((c) => (
-          <div key={c.k} className="nx-kpi">
-            <div className="nx-dim">{c.k}</div>
-            <div className={`nx-sum-v${c.cls}`}>{c.v}</div>
-            <div className="nx-dim nx-src">{c.h}</div>
-          </div>
-        ))}
+    <Sec title="오늘 요약" testid="nx-summary" note="확인 · 추정 · 기록 — 원시 신호와 검증은 다른 묶음">
+      <div className="nx-sum">
+        <div className="nx-sum-g g-ok">
+          <div className="nx-sum-gh"><i />확인<span className="nx-dim">검증 파일·엔진 응답</span></div>
+          {cell('검증된 기회', `${verified}건`, p?.oppsAsof ? `${p.oppsAsof} 채점 · 지금 통과 ${home.funnel.pass ?? '미측정'}` : '검증 파일 기준', verified ? ' pos' : '')}
+          {cell('엔진', p ? `${p.engineMode} · ${p.engineNote}` : '응답 없음', '엔진 /api/status', p ? '' : ' neg')}
+        </div>
+        <div className="nx-sum-g g-est">
+          <div className="nx-sum-gh"><i />추정<span className="nx-dim">원시 판독 · 매매 지시 아님</span></div>
+          {p ? (
+            <div className="nx-sum-c">
+              <span className="nx-sum-k">코인 판독 {estN}건</span>
+              <span className="nx-stack" role="img" aria-label={est.map((e) => `${e.k} ${e.n}`).join(' · ')}>
+                {est.filter((e) => e.n > 0).map((e) => <i key={e.k} className={e.cls} style={{ flexGrow: e.n }} title={`${e.k} ${e.n}`} />)}
+              </span>
+              <span className="nx-stack-l">{est.map((e) => <span key={e.k}><i className={e.cls} />{e.k} <b>{e.n}</b></span>)}</span>
+              <span className="nx-dim nx-src">원시 신호 · 검증 아님</span>
+            </div>
+          ) : cell('코인 판독', '미측정', '엔진 패널 없음', ' miss')}
+        </div>
+        <div className="nx-sum-g g-log">
+          <div className="nx-sum-gh"><i />기록<span className="nx-dim">알림·지갑·모의 매매</span></div>
+          {cell('오늘 알림', s.alerts_important == null ? '미측정' : `${s.alerts_important}건`, '중요 알림 · 알림 탭', s.alerts_important == null ? ' miss' : '')}
+          {cell('지갑 움직임', home.flows.ok === false ? '못 읽음' : home.flows.persons24 != null ? `24시간 ${home.flows.persons24}명` : `${home.flows.feed.length}건`, 'KOL·팀 지갑 감시', home.flows.ok === false ? ' neg' : '')}
+          {cell('따리 실현/미실현', ddariMain, '모의 · 실거래 없음', toneOf(s.ddari_realized_usd ?? s.ddari_pnl_usd))}
+        </div>
       </div>
     </Sec>
   );
 }
 
+/** 갭 기회 — 검증된 가족을 '순익 중앙'(1천 달러당) 가로 막대로, 맞음% 는 옆 숫자. 0 기준선 왼쪽은 손해. */
 function OppSec({ home }: { home: NexusHomeData }) {
   const p = home.panel;
-  const rows = verifiedRows(home);
+  const rows = [...verifiedRows(home)].sort((a, b) => (b.med_usd_1k ?? -1e9) - (a.med_usd_1k ?? -1e9));
   const pass = home.funnel.pass;
+  const cap = Math.max(0.01, ...rows.map((r) => Math.abs(r.med_usd_1k ?? 0)));
+  const neg = rows.some((r) => (r.med_usd_1k ?? 0) < 0);
   return (
     <Sec title="갭 기회" testid="nx-opps" note={<>{p?.oppsAsof ? `${p.oppsAsof} 채점 · 검증된 가족만` : '검증된 가족만'}{pass !== null ? ` · 지금 깔때기 통과 ${pass}` : ''}</>} right={<Go href="/arb">갭 전체</Go>}>
       {pass === 0 && <div className="nx-callout nx-callout-warn">검증된 가족은 지난 성적이다. 지금 깔때기를 통과한 갭은 0 — 당장 실행할 수 있는 수익은 없다.</div>}
       {rows.length === 0 ? <Empty text="검증된 기회 없음" /> : (
-        <div className="nx-tiles">
-          {rows.map((r) => (
-            <article key={r.name} className="nx-tile on">
-              <div className="nx-tile-h"><b>{stripKey(r.name)}</b><span className="nx-badge ok">검증됨</span></div>
-              <div className="nx-tile-n">
-                {r.hit_pct != null && <span>맞음 {Math.round(r.hit_pct)}%</span>}
-                {r.med_usd_1k != null && <span className={`nx-num${toneOf(r.med_usd_1k)}`}>순익 중앙 {usd1kBp(r.med_usd_1k)}</span>}
-                {r.n != null && <span>{r.n}건 채점</span>}
+        <div className={`nx-obar${neg ? ' has-neg' : ''}`} role="list" aria-label="검증된 갭 가족 · 순익 중앙">
+          <div className="nx-obar-h nx-dim"><span>가족</span><span>순익 중앙 (1천 달러당)</span><span className="num">맞음 · 채점</span></div>
+          {rows.map((r) => {
+            const v = r.med_usd_1k;
+            const w = v == null ? 0 : (Math.abs(v) / cap) * 100;
+            return (
+              <div key={r.name} className="nx-obar-r" role="listitem">
+                <b className="nx-obar-n" title={r.name}>{stripKey(r.name)}</b>
+                <span className="nx-obar-t">
+                  {v == null ? <span className="nx-dim">미측정</span> : <i className={v < 0 ? 'neg' : 'pos'} style={{ width: `${Math.max(2, w).toFixed(1)}%` }} />}
+                  <span className={`nx-obar-v nx-num${toneOf(v)}`}>{v == null ? '' : `순익 중앙 ${usd1kBp(v)}`}</span>
+                </span>
+                <span className="nx-obar-s num">{r.hit_pct != null ? `맞음 ${Math.round(r.hit_pct)}%` : '맞음 미측정'}{r.n != null ? ` · ${r.n}건 채점` : ''}</span>
               </div>
-            </article>
-          ))}
+            );
+          })}
+          <div className="nx-dim nx-src">모두 '검증됨' 가족 · 지난 7일 성적 · 실행 가능 여부는 위 깔때기</div>
         </div>
       )}
     </Sec>
@@ -428,14 +522,26 @@ function WalletSec({ home, now }: { home: NexusHomeData; now: number }) {
   );
 }
 
+/** 긴 목록은 앞 몇 개만 — 나머지는 버튼 하나로 펼친다(버리지 않음). */
+function FoldList<T>({ items, first, label, render }: { items: T[]; first: number; label: string; render: (shown: T[]) => ReactNode }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? items : items.slice(0, first);
+  return (
+    <>
+      {render(shown)}
+      {items.length > first && <button type="button" className="nx-more" aria-expanded={all} onClick={() => setAll((x) => !x)}>{all ? '접기' : `${label} ${items.length - first}개 더 보기`}</button>}
+    </>
+  );
+}
+
 function LabSec({ home }: { home: NexusHomeData }) {
   const p = home.panel;
   if (!p) return null;
   return (
     <Sec title="연구소 모의 카드" testid="nx-lab" note={`모의 ${p.labN}장 · 실거래 없음`} right={<Go href="/smallcap">연구소 자리</Go>}>
       {p.lab.length === 0 ? <Empty text="유효한 모의 카드 없음" /> : (
-        <div className="nx-tiles">
-          {p.lab.map((c) => (
+        <FoldList items={p.lab} first={4} label="모의 카드" render={(shown) => <div className="nx-tiles">
+          {shown.map((c) => (
             <article key={`${c.sym}-${c.entry}`} className="nx-tile">
               <div className="nx-tile-h"><b>{c.sym}</b><span className="nx-badge">{c.side}</span><span className="nx-dim">{c.venue}</span></div>
               <div className="nx-tile-n">
@@ -446,7 +552,7 @@ function LabSec({ home }: { home: NexusHomeData }) {
               {c.note && <div className="nx-detail">{c.note}</div>}
             </article>
           ))}
-        </div>
+        </div>} />
       )}
     </Sec>
   );
@@ -461,11 +567,11 @@ function StratSec({ home }: { home: NexusHomeData }) {
     <Sec title="감시 방법" testid="nx-strats" note={`실행 ${live.length} · 중지 ${stopped.length}`} right={<Go href="/sys">시스템</Go>}>
       {p.scanNote && <div className="nx-callout">{p.scanNote}</div>}
       {live.length === 0 ? <Empty text="실행 중인 감시 없음" /> : (
-        <ul className="nx-strat">
-          {live.map((s) => (
-            <li key={s.id}><b>{s.name}</b><span className="nx-dim">{s.lastAgo}</span><span className="nx-dim">신호 {s.signals} · 체결 {s.execs}</span></li>
+        <FoldList items={live} first={6} label="실행 중" render={(shown) => <ul className="nx-strat">
+          {shown.map((s) => (
+            <li key={s.id}><b>{s.name}</b><span className="nx-dim">{s.lastAgo}</span><span className="nx-dim">신호 {s.signals} · 모의 체결 {s.execs}</span></li>
           ))}
-        </ul>
+        </ul>} />
       )}
       {stopped.length > 0 && (
         <details className="nx-fold">
@@ -516,7 +622,7 @@ function ActivityFeed({ home, now }: { home: NexusHomeData; now: number }) {
   );
 }
 
-/** 자세한 화면으로 가는 길 — 전부 네이티브(새 탭·:3005 없음). */
+/** 자세한 화면으로 가는 길 — 전부 네이티브(새 탭·:3005 없음). 첫 칸은 코인 작업대(/coins): 홈에서 가장 자주 가는 곳. */
 const DASH_PAGES: [string, string, string][] = [
   ['/basket', '바스켓 분석', '종목별 크라임·SR·매매 카드·온체인'],
   ['/smallcap', '소형캡 판독', '상시 감시 + 크라임 판독기 v2'],
@@ -526,20 +632,19 @@ const DASH_PAGES: [string, string, string][] = [
   ['/sys', '시스템', '고장·수집·엔진·키 상태'],
 ];
 
-function DashLinks({ home }: { home: NexusHomeData }) {
-  const open = home.actions.filter((a) => a.fold !== 'fix').length;
-  const fix = home.actions.filter((a) => a.fold === 'fix').length;
+function DashLinks() {
   return (
-    <Sec title="화면 바로가기" testid="nx-links" note={`할 일 ${open}${fix ? ` · 고칠 것 ${fix}` : ''} · 모두 허브 안에서 열림`}>
-      <div className="nx-coins nx-links">
+    <nav className="nx-nav" aria-label="화면 바로가기" data-testid="nx-links">
+      <Go href="/coins" className="nx-nav-primary" title="코인별 관측·지갑·타점을 한 곳에서">코인 작업대<span className="nx-nav-sub">코인별 관측 · 지갑 · 타점</span></Go>
+      <div className="nx-nav-rest">
         {DASH_PAGES.map(([path, label, hint]) => <Go key={path} href={path} title={hint} className="nx-ext nx-link-chip">{label}</Go>)}
       </div>
-    </Sec>
+    </nav>
   );
 }
 
 /* ───────── 대시보드 원본 받은편지함(InboxPage): 접어서, 펼칠 때만 올린다 ───────── */
-const Inbox = lazy(() => import('@nexus-dash/app/page'));
+const Inbox = lazy(withChunkRetry(() => import('@nexus-dash/app/page')));
 function InboxFold() {
   const [open, setOpen] = useState(false);
   return (
@@ -559,21 +664,20 @@ function InboxFold() {
 
 export function NexusOverview({ mode, now }: { mode: HubMode; now: number }) {
   const home = mode.nexus;
-  const kpis = kpisOf(mode);
+  const kpis = home ? homeKpis(kpisOf(mode), home, home.panel?.engineMode ?? null) : kpisOf(mode);
   const sections = mode.page?.sections ?? [];
   const full = typeof location !== 'undefined' && new URLSearchParams(location.search).get('full') === '1';
+  const stale = home ? homeStale(home, now) : false;
   return (
     <div className="nx-ov" data-testid="nexus-overview">
-      <OvLead mode={mode} />
+      <OvLead mode={mode} now={now} />
       {kpis.length > 0 && <div className="nxo-kpis" data-testid="nx-ov-kpis">{kpis.map((k, i) => <OvKpi key={i} k={k} />)}</div>}
-      <section className="nxo-sec" aria-label="주의" data-testid="nx-ov-att">
-        <div className="nxo-sh"><span className="nxo-title">주의</span><span className="nxo-cnt">{mode.alerts.length}</span></div>
-        <OvAttention alerts={mode.alerts} now={now} />
-      </section>
+      {home && <DashLinks />}
+      <OvAttSec mode={mode} now={now} />
       {home ? (
         <>
           <Fresh home={home} now={now} />
-          <Market home={home} />
+          <Market home={home} stale={stale} />
           <SummaryStrip home={home} />
           <CoinsSec home={home} now={now} />
           <OppSec home={home} />
@@ -581,7 +685,6 @@ export function NexusOverview({ mode, now }: { mode: HubMode; now: number }) {
           <LabSec home={home} />
           <StratSec home={home} />
           <ActivityFeed home={home} now={now} />
-          <DashLinks home={home} />
         </>
       ) : (
         <div className="nx-empty" data-testid="nx-ov-nohome">대시보드 요약(/api/v2/home)을 아직 못 받았다 — 허브 상태의 NEXUS 원천을 확인.</div>

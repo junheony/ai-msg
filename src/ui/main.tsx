@@ -31,12 +31,15 @@ import './hub/antislop.css';
 import { applyPrefs, loadPrefs } from './prefs';
 import { pinShell, relaxViewport, watchShell } from './shellFit';
 import { watchShortScreen } from './shortScreen';
+import { installChunkReload } from './chunkReload';
 
 // Before the first render (no inline script: the CSP forbids it) so a saved theme/font size doesn't flash.
 watchShortScreen();
 applyPrefs(loadPrefs());
 // 시스템 테마 follows the OS live; the hub theme falls back to classic while that is light, so re-apply on a flip.
 if (typeof matchMedia === 'function') matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => applyPrefs(loadPrefs()));
+// 재배포 뒤 낡은 chunk 를 못 받으면 한 번만 새로 읽는다(chunkReload.ts).
+installChunkReload();
 relaxViewport();
 pinShell();
 watchShell();

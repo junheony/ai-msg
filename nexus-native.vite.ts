@@ -41,12 +41,19 @@ export function nexusDashDir(): string {
   return found;
 }
 
-/** 배포본의 release-version.json 커밋(없으면 git). 화면 꼬리말에 적는다. */
+/** 배포본의 release-version.json 커밋 · 빌드 날짜(없으면 git). 화면 꼬리말에 적는다.
+ *  내부 배포본은 그 파일을 대시보드 폴더 **안**(build/<시각>/dashboard/release-version.json)에 둔다 — 위 폴더만 보던 때는
+ *  늘 'unknown' 이었다(2026-11-10). 둘 다 본다. */
 export function nexusDashCommit(dash: string): string {
-  try {
-    const j = JSON.parse(fs.readFileSync(path.join(path.dirname(dash), 'release-version.json'), 'utf8')) as { commit?: string };
-    if (j.commit) return j.commit;
-  } catch { /* fall through */ }
+  for (const dir of [dash, path.dirname(dash)]) {
+    try {
+      const j = JSON.parse(fs.readFileSync(path.join(dir, 'release-version.json'), 'utf8')) as { commit?: string; built_at?: string };
+      if (j.commit) {
+        const day = typeof j.built_at === 'string' ? /^\d{4}-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(j.built_at) : null;
+        return day ? `${j.commit} · ${day[1]}-${day[2]} ${day[3]} 빌드` : j.commit;
+      }
+    } catch { /* next */ }
+  }
   try {
     const head = fs.readFileSync(path.join(dash, '.git/HEAD'), 'utf8').trim();
     const ref = head.startsWith('ref:') ? fs.readFileSync(path.join(dash, '.git', head.slice(5)), 'utf8').trim() : head;

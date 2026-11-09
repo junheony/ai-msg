@@ -7,7 +7,7 @@
  */
 import { useMemo, useState } from 'react';
 import type { NexusHome as NexusHomeData, NexusPanel } from '../../shared/hub-types';
-import { fmtPx, kstDay, sgn, toneOf } from './nexusFmt';
+import { ageOf, fmtPx, kstDay, sgn, toneOf } from './nexusFmt';
 import { Empty, Ext, Sec } from './nexusParts';
 
 export type CoinKind = 'drive' | 'signal' | 'small' | 'wait' | 'book';
@@ -24,6 +24,8 @@ const KIND_TONE: Record<CoinKind, string> = { drive: 'warn', signal: 'info', sma
 const ORDER: Record<CoinKind, number> = { drive: 0, signal: 1, small: 2, wait: 3, book: 4 };
 const ACTIVE: CoinKind[] = ['drive', 'signal', 'small'];
 const PHASE_RE = /^[①-⑳]/;
+/** 첫 화면에 펼쳐 두는 줄 수 — 나머지는 '더 보기' 한 번(버리지 않음). */
+export const COINS_FIRST = 8;
 
 export interface CoinSignal { kind: CoinKind; label: string; at: string | null; detail: string; quality: string; url?: string | null }
 export interface CoinRow {
@@ -150,24 +152,26 @@ export function CoinsSec({ home, now }: { home: NexusHomeData; now: number }) {
   const p = home.panel;
   const rows = useMemo(() => (p ? mergeCoins(p) : []), [p]);
   const [filter, setFilter] = useState<Filter>('active');
+  const [all, setAll] = useState(false);
   if (!p) return null;
   const counts = Object.fromEntries(FILTERS.map((f) => [f.id, rows.filter((r) => matches(r, f.id)).length])) as Record<Filter, number>;
-  const shown = rows.filter((r) => matches(r, filter));
+  const matched = rows.filter((r) => matches(r, filter));
+  const shown = all ? matched : matched.slice(0, COINS_FIRST);
   const asof = p.asof;
-  const fresh = asof ? `${[asof.board ?? asof.signalFirst ? `신호판 ${kstDay(asof.board ?? asof.signalFirst, now)}` : '신호판 시각 없음', asof.small ? `소형주 ${kstDay(asof.small, now)}` : '', asof.book ? `기록장 ${kstDay(asof.book, now)}` : ''].filter(Boolean).join(' · ')} KST` : '출처 시각 없음';
+  const fresh = asof ? `${[asof.board ?? asof.signalFirst ? `신호판 ${kstDay(asof.board ?? asof.signalFirst, now)}` : '신호판 시각 없음', asof.small ? `소형주 ${kstDay(asof.small, now)}` : '', asof.book ? `기록장 ${kstDay(asof.book, now)} (${ageOf(asof.book, now)} · 수동)` : ''].filter(Boolean).join(' · ')} KST` : '출처 시각 없음';
   return (
     <Sec title="코인 관측" testid="nx-coins" note={`${rows.length}종 · 크라임 추정 · 우리 신호 · 소형주 한 줄로 합침 · ${fresh}`} right={<><Ext href="/crime">크라임 전체</Ext> <Ext href="/smallcap">소형주 전체</Ext></>}>
       <div className="nx-cv-filters" role="group" aria-label="코인 관측 필터">
-        {FILTERS.map((f) => <button key={f.id} type="button" className={`nx-cv-f${filter === f.id ? ' on' : ''}`} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)} data-testid={`nx-cv-f-${f.id}`}>{f.label}<b>{counts[f.id]}</b></button>)}
+        {FILTERS.map((f) => <button key={f.id} type="button" className={`nx-cv-f${filter === f.id ? ' on' : ''}`} aria-pressed={filter === f.id} onClick={() => { setFilter(f.id); setAll(false); }} data-testid={`nx-cv-f-${f.id}`}>{f.label}<b>{counts[f.id]}</b></button>)}
       </div>
-      {shown.length === 0 ? <Empty text={rows.length === 0 ? '지금 관측된 코인 없음' : '이 필터에 해당하는 코인 없음'} /> : (
+      {matched.length === 0 ? <Empty text={rows.length === 0 ? '지금 관측된 코인 없음' : '이 필터에 해당하는 코인 없음'} /> : (
         <div className="nx-cv-list">
           {shown.map((r) => (
             <details key={r.sym} className="nx-cv" data-testid={`nx-cv-${r.sym}`}>
               <summary>
                 <span className="nx-cv-id"><b className="nx-cv-sym">{r.sym}</b><span className="nx-cv-badges">{r.kinds.map((k) => <Badge key={k} kind={k} text={k === 'small' && r.smallStage ? `소형주 ${r.smallStage}` : k === 'book' && r.bookStage ? `기록 ${r.bookStage}` : undefined} />)}{r.bookStage && !r.kinds.includes('book') && <Badge kind="book" text={`기록 ${r.bookStage}`} />}</span></span>
                 <span className="nx-cv-nums">
-                  <span>{r.px !== null ? fmtPx(r.px) : '가격 —'}</span>
+                  <span>{r.px !== null ? fmtPx(r.px) : '가격 미측정'}</span>
                   <span className={`n${toneOf(r.ret1h)}`}>1시간 {sgn(r.ret1h, 1)}</span>
                   <span className={`n${toneOf(r.ret24h)}`}>하루 {sgn(r.ret24h, 1)}</span>
                   {r.target1 !== null && <span className="nx-dim">목표 {fmtPx(r.target1)}</span>}
@@ -180,7 +184,8 @@ export function CoinsSec({ home, now }: { home: NexusHomeData; now: number }) {
           ))}
         </div>
       )}
-      {filter === 'active' && rows.length > shown.length && <p className="nx-cv-hidden">대기 {counts.wait} · 기록장만 {counts.book} 은 필터로 봄 · 모두 미검증 관측</p>}
+      {matched.length > COINS_FIRST && <button type="button" className="nx-more" aria-expanded={all} onClick={() => setAll((x) => !x)} data-testid="nx-cv-more">{all ? '접기' : `${matched.length - COINS_FIRST}종 더 보기`}</button>}
+      {filter === 'active' && rows.length > matched.length && <p className="nx-cv-hidden">대기 {counts.wait} · 기록장만 {counts.book} 은 필터로 봄 · 모두 미검증 관측</p>}
     </Sec>
   );
 }

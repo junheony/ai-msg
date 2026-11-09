@@ -65,18 +65,32 @@ const TRADING_SOURCE_KO: Record<string, string> = {
 };
 export const tradingSourceName = (name: string): string => TRADING_SOURCE_KO[name] ?? plain(name);
 
-/** NEXUS 머리 알약 — 대시보드 윗줄(TopNav)이 보여 주던 고장·수집·KILL·무장을 허브 머리에서 한 번만. 값은 수집기의 /api/v2/home 것. */
-export function NexusHeadPills({ head }: { head: NexusHomeT['head'] }) {
+/**
+ * NEXUS 머리 알약 — 대시보드 윗줄(TopNav)이 보여 주던 고장·수집·KILL·무장을 허브 머리에서 한 번만. 값은 수집기의 /api/v2/home 것.
+ * 이상한 것만 따로 알약으로, 정상인 것은 '정상' 한 알약에 모은다(2026-11-10 홈 다듬기). 홈 스냅샷(ts)이 30분 넘게 늙으면
+ * 이 값들도 그때 값이므로 '홈 멈춤' 알약을 맨 앞에 둔다.
+ */
+export function NexusHeadPills({ head, ts, now }: { head: NexusHomeT['head']; ts?: string | null; now?: number }) {
   const gap = head.gap_age_s;
   const gapTxt = gap == null ? '수집 ?' : gap < 60 ? `수집 ${Math.round(gap)}초 전` : gap < 3600 ? `수집 ${Math.round(gap / 60)}분 전` : `수집 ${(gap / 3600).toFixed(1)}시간 전`;
   const gapCls = gap == null ? '' : gap > 600 ? 'bad' : gap > 120 ? 'warn' : 'ok';
   const fail = head.failed_nexus;
+  const t = ts ? Date.parse(ts) : NaN;
+  const ageMs = now !== undefined && Number.isFinite(t) ? now - t : null;
+  const stale = ageMs !== null && ageMs > 30 * 60_000;
+  const pills: { cls: string; text: string; title: string }[] = [
+    { cls: fail == null ? '' : fail > 0 ? 'bad' : 'ok', text: fail == null ? '고장 ?' : fail > 0 ? `고장 ${fail}${head.failed_all != null && head.failed_all !== fail ? ` (전체 ${head.failed_all})` : ''}` : '고장 0', title: 'NEXUS 유닛 고장 수 (서버 전체 고장 수)' },
+    { cls: gapCls, text: gapTxt, title: '갭 수집기의 마지막 측정' },
+    { cls: head.kill == null ? '' : head.kill ? 'bad' : 'ok', text: head.kill == null ? 'KILL ?' : head.kill ? 'KILL 켜짐' : 'KILL 꺼짐', title: '엔진 kill 스위치' },
+    { cls: head.armed_n == null ? '' : head.armed_n > 0 ? 'warn' : 'ok', text: head.armed_n == null ? '무장 ?' : `무장 ${head.armed_n}`, title: '무장(ARMED) 전략 수' },
+  ];
+  const odd = pills.filter((p) => p.cls !== 'ok');
+  const fine = pills.filter((p) => p.cls === 'ok');
   return (
     <span className="nx-head" data-testid="nexus-head">
-      <span className={`nx-hd ${fail == null ? '' : fail > 0 ? 'bad' : 'ok'}`} title="NEXUS 서비스 고장 수 / 전체 고장 수"><i />{fail == null ? '고장 ?' : `고장 ${fail}${head.failed_all != null ? `/${head.failed_all}` : ''}`}</span>
-      <span className={`nx-hd ${gapCls}`} title="갭 수집기의 마지막 측정"><i />{gapTxt}</span>
-      <span className={`nx-hd ${head.kill == null ? '' : head.kill ? 'bad' : 'ok'}`} title="엔진 kill 스위치"><i />{head.kill == null ? 'KILL ?' : head.kill ? 'KILL 켜짐' : 'KILL 꺼짐'}</span>
-      <span className={`nx-hd ${head.armed_n == null ? '' : head.armed_n > 0 ? 'warn' : 'ok'}`} title="무장(ARMED) 전략 수"><i />{head.armed_n == null ? '무장 ?' : `무장 ${head.armed_n}`}</span>
+      {stale && <span className="nx-hd bad" title={`대시보드 홈 계산이 멈춤 — 아래 값은 ${ts} 기준`}><i />홈 멈춤 {Math.round(ageMs! / 3_600_000)}시간</span>}
+      {odd.map((p) => <span key={p.title} className={`nx-hd ${p.cls}`} title={p.title}><i />{p.text}</span>)}
+      {fine.length > 0 && <span className="nx-hd ok" title={fine.map((p) => p.title).join(' · ')}><i />정상 · {fine.map((p) => p.text).join(' · ')}</span>}
     </span>
   );
 }
@@ -442,7 +456,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
         <span className="meta">{head ? '갱신' : '마지막 활동'} {relTime(head ? head.lastActivity : mode?.lastActivity, now)}</span>
         {head && <SourceStatus sources={head.sources.map((x) => ({ name: x.name, ok: x.ok, detail: x.label }))} />}
         {!head && !studio && !yapping && mode && mode.sources.length > 0 && <SourceStatus sources={mode.sources.map((x) => ({ name: trading ? tradingSourceName(x.name) : x.name, ok: x.ok, off: x.off, detail: x.off ? (x.error ?? '꺼짐') : x.ok ? (x.ms ? `${x.ms}ms` : '') : trading ? saidError(x.error) : (x.error ?? '오류') }))} note={mode.sourceNote} />}
-        {nexus && mode?.nexus && <NexusHeadPills head={mode.nexus.head} />}
+        {nexus && mode?.nexus && <NexusHeadPills head={mode.nexus.head} ts={mode.nexus.ts} now={now} />}
         <span className="ph-end">
           {acts ? <ModeActions mode={modeKey} place="head" /> : <span className="pill">읽기 전용</span>}
           {/* The Trading room has no control anywhere, the header included: its feeds poll on their own (60 s), so the

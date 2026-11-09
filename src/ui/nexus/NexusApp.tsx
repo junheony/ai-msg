@@ -33,6 +33,7 @@ import { NexusNav } from './NexusNav';
 import Link from './shims/link';
 import type { HubMode } from '../../shared/hub-types';
 import { NexusOverview } from './NexusOverview';
+import { isChunkLoadError, withChunkRetry } from '../chunkReload';
 
 /** 허브가 넘기는 요약 자료(mode.nexus·page·alerts) 와 시각 — 홈 `/` 에서만 쓴다. */
 export type NexusAppProps = { mode?: HubMode; now: number };
@@ -74,7 +75,9 @@ const LAZY = new Map<string, ComponentType<PageProps>>();
 function lazyFor(route: NxRoute): ComponentType<PageProps> {
   let c = LAZY.get(route.path);
   if (!c) {
-    c = lazy(() => route.load().then((m) => ({ default: (m.default ?? (() => null)) as ComponentType<PageProps> })));
+    // 낡은 chunk(재배포 뒤 열린 탭)면 한 번 새로 읽는다. 실패한 lazy 는 버려 '다시 그리기'가 진짜로 다시 받게 한다.
+    const load = withChunkRetry(route.load);
+    c = lazy(() => load().then((m) => ({ default: (m.default ?? (() => null)) as ComponentType<PageProps> }), (err: unknown) => { LAZY.delete(route.path); throw err; }));
     LAZY.set(route.path, c);
   }
   return c;
@@ -124,6 +127,15 @@ function NotFoundView() {
 }
 function ErrorView({ err, retry }: { err: unknown; retry: () => void }) {
   const msg = err instanceof Error ? err.message : String(err);
+  // 새로 읽기를 한 번 했는데도 chunk 를 못 받았다 — 화면 고장이 아니라 배포가 바뀐 것. 다시 그리기 대신 새로고침을 건넨다.
+  if (isChunkLoadError(err)) return (
+    <section className="nx-state warn" role="alert" data-testid="nexus-error" data-kind="chunk">
+      <h2>새 버전이 배포됐다 — 이 화면 파일을 다시 받아야 한다</h2>
+      <p>열려 있던 탭이 옛 빌드의 파일을 찾았다. 새로고침하면 새 빌드로 열린다(입력·설정은 그대로).</p>
+      <pre>{msg.slice(0, 300)}</pre>
+      <p><button type="button" className="nx-btn" onClick={() => window.location.reload()}>새로고침</button> <button type="button" className="nx-btn" onClick={retry}>다시 그리기</button></p>
+    </section>
+  );
   return (
     <section className="nx-state bad" role="alert" data-testid="nexus-error">
       <h2>이 화면을 그리다 멈췄다</h2>
