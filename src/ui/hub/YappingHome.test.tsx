@@ -326,4 +326,20 @@ describe('YappingHome · audited meaning and interaction', () => {
     expect(screen.queryByRole('link', { name: /게시 제목/ })).toBeNull();
     expect(screen.getByRole('link', { name: /미러 제목/ })).toBeTruthy();
   });
+  it('pins each source panel row: plain name, status, 기록 N and a folded 원문 보기', () => {
+    const { container } = render(<YappingHome mode={mode()} now={Date.parse('2026-11-01T17:00:00Z')} />);
+    const rows = [...container.querySelectorAll('.yp-sources li')];
+    expect(rows).toHaveLength(7);
+    rows.forEach((row, i) => {
+      const spans = row.querySelectorAll(':scope > span');
+      expect(spans[0]?.textContent).toBe('야핑봇 데이터');
+      expect(spans[1]?.textContent).toBe(i === 6 ? '연결됨' : '시간 초과');
+      expect(row.querySelector('small')?.textContent).toBe(`기록 ${i + 1}`);
+      const raw = row.querySelector('details.yp-raw');
+      expect(raw?.querySelector('summary')?.textContent).toBe('원문 보기');
+      expect(raw?.hasAttribute('open')).toBe(false);
+      expect(raw?.querySelector('pre')?.textContent).toContain(`/api/${i}`);
+      expect(row.textContent?.replace(raw?.textContent ?? '', '')).not.toContain('/api/');
+    });
+  });
 });
