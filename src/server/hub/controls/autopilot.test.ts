@@ -214,7 +214,7 @@ describe('autopilot tick', () => {
     const ap = createAutopilot({ home: s.home, root: s.root, jobs: { list: async () => [run({ id: 'wt:ai-msg-y', root: 'wt', name: 'ai-msg-y', path: '/w/ai-msg-y' })], read: async () => ({ text: '' }) } as unknown as JobsService, approvals: { list: async () => ({ pending: [{ id: 'm2', title: '머지 대기: feat/y', detail: '', locked: null, hook: false }], decided: [] }), decide: async (id: string) => { s.decided.push(id); return {}; } } as unknown as ApprovalsService, now: () => NOW, sleep: async () => {}, sh: async (a) => sh(a), claudeCount: async () => 0, mergeFact: async () => null, aiMsg: '/w/ai-msg', wikiDir: path.join(s.home, 'wiki') });
     const acts = await ap.tick();
     expect(calls).toContain('git -C /w/ai-msg-y rebase main');
-    expect(calls).toContain('npm test --silent -- --retry=1');
+    expect(calls).toContain('npm test --silent -- --retry=2');
     expect(calls).toContain('git -C /w/ai-msg merge --ff-only feat/y');
     expect(calls).toContain('npm run build:server --silent');
     expect(calls).toContain('systemctl --user restart ai-msg.service');
