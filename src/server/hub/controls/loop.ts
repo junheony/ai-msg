@@ -7,8 +7,10 @@
  *   KILL file (`~/.msg/loop/KILL`)  → nothing starts, and every running loop job gets SIGTERM. Removing the file by hand
  *                                     is the only way back (the hub never deletes it).
  *   switch off                       → nothing starts (the default; the switch is config.json `enabled`).
- *   daily cap (6)                    → at most this many launches per KST day.
- *   one at a time                    → a loop job still running means wait.
+ *   daily cap                        → at most this many launches per KST day (stalls, waits and asks are still decided).
+ *   seats                            → Claude full, or better-class work waiting (seats.ts) → Codex (code) / Hermes (ops).
+ *   approval wait                    → a run whose REPORT says `승인 대기: <id>` (still pending) waits; no next draft.
+ *   goals                            → idle: one read-only 목표 점검 job per tab per KST day (goals.ts, ~/wiki/goals).
  *   chain cap (3)                    → a chain of loop jobs grown from one job stops at this depth.
  *   same failure twice               → a chain whose runs end BLOCKED twice for the same reason stops, shown in 시간이 새는 곳.
  *   risky draft                      → merge / deploy / push / delete / restart / trading → 정하실 일 (승인함), never run.
@@ -29,6 +31,7 @@ import type { RunItem, RunLoop } from './jobs';
 import type { LearnService, LoopHooks, LoopMetric } from './loop-learn';
 import { failureKey, ownerRisks, risksOf, RISK_LABEL, type NextDraft, type Risk } from './next';
 import type { RsiLog } from './rsi-log';
+import { goalBrief, goalReportLines, type GoalGap } from './goals';
 import { fixBrief, MAX_FIXES, type Verdict, type VerifyService } from './verify';
 import { ENGINE_LABEL, launchFor, routeLine, routeRules, type RouteInput, type RouteVerdict } from './router';
 
@@ -52,9 +55,9 @@ export const LOOP_DEFAULTS: LoopConfig = { enabled: false, enabledAt: null, dail
 /** Grading takes a model call; at most this many per tick. */
 export const GRADES_PER_TICK = 2;
 
-export type LoopAct = 'killed' | 'off' | 'daily-cap' | 'busy' | 'idle' | 'chain-cap' | 'stalled' | 'nothing-next' | 'to-approval' | 'not-worktree' | 'no-engine' | 'launched' | 'failed' | 'graded' | 'sent-back' | 'same-task';
+export type LoopAct = 'killed' | 'off' | 'daily-cap' | 'busy' | 'idle' | 'chain-cap' | 'stalled' | 'nothing-next' | 'to-approval' | 'not-worktree' | 'no-engine' | 'launched' | 'failed' | 'graded' | 'sent-back' | 'same-task' | 'waiting';
 
-export interface LoopDecision { ts: string; act: LoopAct; run?: string; why: string; job?: string; engine?: EngineId; model?: string; approval?: string; depth?: number; route?: string; score?: number; learned?: number }
+export interface LoopDecision { ts: string; act: LoopAct; run?: string; why: string; job?: string; engine?: EngineId; model?: string; approval?: string; depth?: number; route?: string; score?: number; learned?: number; goal?: string }
 
 /** What the loop keeps of a verdict (verify.ts) to decide on the run. */
 export interface LoopVerdict { at: string; score: number; pass: boolean; attempt: number; grader: string; next: string[] }
@@ -77,9 +80,11 @@ interface LoopState {
   verified: Record<string, LoopVerdict>;
   /** KST days whose 하루 요약 is written. */
   summarized: string[];
+  /** tab → its last 목표 점검 job (one per tab per KST day). */
+  goals: Record<string, { day: string; job: string; title: string; at: string }>;
 }
 
-const QUIET = new Set<LoopAct>(['idle', 'busy', 'daily-cap', 'killed', 'no-engine']);
+const QUIET = new Set<LoopAct>(['idle', 'busy', 'daily-cap', 'killed', 'no-engine', 'waiting']);
 
 /** The cycle log's verb for each decision worth a line (rsi-log.ts); the waiting ones are not logged. */
 const STEP: Partial<Record<LoopAct, string>> = {
@@ -93,7 +98,12 @@ export const isAiMsg = (cwd: string | null | undefined): boolean => !!cwd && /^(
 /** How long a failed start waits before its one retry. */
 export const RETRY_FAILED_MS = 20 * 60_000;
 
-const empty = (): LoopState => ({ handled: {}, launches: [], failures: {}, stalled: [], lastTickAt: null, last: null, measured: {}, asked: [], verified: {}, summarized: [] });
+const empty = (): LoopState => ({ handled: {}, launches: [], failures: {}, stalled: [], lastTickAt: null, last: null, measured: {}, asked: [], verified: {}, summarized: [], goals: {} });
+
+/** A REPORT's own `승인 대기: <id>` (the CLAUDE.md rule puts it on line 2). */
+export const approvalWaitOf = (report: string): string | null => /^\s*[-*>]?\s*\**승인 대기\**\s*:\s*`?([A-Za-z0-9][A-Za-z0-9._-]{0,79})/m.exec(report.split('\n').slice(0, 12).join('\n'))?.[1] ?? null;
+
+export interface GoalProgress { tab: string; goal: string; source: string; alerts: number; now: string | null; next: string | null; job: string | null; at: string | null }
 
 export interface LoopStatus {
   enabled: boolean;
@@ -114,6 +124,8 @@ export interface LoopStatus {
   learn?: { lessons: number; lastMetric: LoopMetric | null; hooks: LoopHooks };
   /** Today's (KST) gradings, when a verifier is wired. */
   verify?: { graded: number; passed: number; sentBack: number };
+  /** 탭별 목표: the goal, open alerts, and the last 목표 점검 job's `현재:`/`다음:`. Absent without a goals source. */
+  goals?: GoalProgress[];
 }
 
 export interface Pick { account: string | null; weeklyPct: number | null; ok: boolean }
@@ -159,11 +171,19 @@ export interface LoopDeps {
   /** metrics.jsonl, lessons.jsonl and hooks.json (loop-learn.ts). Optional: without it the loop decides exactly as before. */
   learn?: LearnService;
   /**
-   * Stage 2 (not built yet): the plug points the hooks.json switches turn on. With a switch on but no plug, the loop
-   * behaves as today. `batch` files a draft into the day's one combined approval and returns its id (null = file it alone);
+   * Stage 2: the plug points the hooks.json switches turn on. With a switch on but no plug, the loop behaves as before.
+   * `batch` (loop-live.ts dailyBatch) files a draft into the day's one combined approval and returns its id (null = file it alone);
    * `preview` gets each 완료 loop job so a reviewed UI change can be previewed.
    */
   stage2?: { batch?: (req: { title: string; detail: string; root: string; run: string }) => Promise<string | null>; preview?: (run: RunItem) => Promise<void> };
+  /** 탭별 목표와 그 차이 (goals.ts), worst first. With it an idle loop starts one read-only 목표 점검 job per tab per KST day. */
+  goals?: () => Promise<GoalGap[]>;
+  /** A run's REPORT.md (its `승인 대기: <id>`, a goal job's `현재:`/`다음:`). */
+  report?: (r: RunItem) => Promise<string | null>;
+  /** Ids pending in 승인함. With it a chain that waits on one of them waits, instead of drafting the next job. */
+  pendingApprovals?: () => Promise<Set<string>>;
+  /** Better-class work (장애·출하·수리) waiting for a Claude seat (seats.ts): while any waits, a loop launch does not take Claude. */
+  seatsAhead?: () => Promise<{ title: string }[]>;
 }
 
 export const kstDay = (ms: number) => new Date(ms + 9 * 3600_000).toISOString().slice(0, 10);
@@ -226,7 +246,7 @@ export function createLoop(deps: LoopDeps) {
       await fs.appendFile(p.decisions, JSON.stringify(full) + '\n', { mode: 0o600, flag: 'a' });
     }
     st.last = full;
-    if (d.run && d.act !== 'busy' && d.act !== 'no-engine' && d.act !== 'idle' && d.act !== 'graded') {
+    if (d.run && d.act !== 'busy' && d.act !== 'no-engine' && d.act !== 'idle' && d.act !== 'graded' && d.act !== 'daily-cap' && d.act !== 'waiting') {
       const prev = st.handled[d.run];
       st.handled[d.run] = { at: full.ts, act: d.act, ...(d.act === 'failed' ? { tries: (prev?.act === 'failed' ? prev.tries ?? 1 : 0) + 1 } : {}) };
     }
@@ -329,6 +349,29 @@ export function createLoop(deps: LoopDeps) {
     }
   }
 
+  const tilde = (f: string) => (f.startsWith(deps.home + path.sep) ? `~/${path.relative(deps.home, f)}` : f);
+  const sameJob = (r: RunItem, job: string) => r.root === 'jobs' && path.basename(r.path) === path.basename(job);
+
+  /** 탭별 목표 for the overview: the goal, its open alerts, and the last 목표 점검 job's 현재/다음 (from its REPORT). */
+  async function goalProgress(st: LoopState, runs: RunItem[]): Promise<GoalProgress[]> {
+    const gaps = await deps.goals!();
+    return Promise.all(gaps.map(async (g): Promise<GoalProgress> => {
+      const last = st.goals?.[g.tab];
+      const run = last?.job ? runs.find((r) => sameJob(r, last.job)) : undefined;
+      // without the run list (the overview's status pass) the REPORT is read from the job folder directly
+      const rep = last?.job && deps.report && (run ? run.hasReport : true) ? await deps.report(run ?? ({ path: last.job } as RunItem)).catch(() => null) : null;
+      const l = rep ? goalReportLines(rep) : { now: null, next: null };
+      const live = !!run && (run.alive || !!run.working);
+      return { tab: g.tab, goal: g.goals[0]!, source: g.source, alerts: g.alerts.filter((a) => a.level !== 'info').length, now: l.now, next: l.next ?? (live ? `${last!.title} (진행 중)` : null), job: last?.job || null, at: last?.at ?? null };
+    }));
+  }
+
+  /** Claude has no seat: code → Codex, ops/research → Hermes (one OpenAI quota); null when that is spent too. */
+  async function overflow(full: string, cwd: string | null): Promise<{ engine: EngineId | null; why: string }> {
+    if (await deps.openAiLimited().catch(() => true)) return { engine: null, why: `${full}, Codex·Hermes 한도 도달` };
+    return cwd ? { engine: 'codex', why: `${full} → Codex` } : { engine: 'hermes', why: `${full} → Hermes` };
+  }
+
   return {
     paths: p,
     config,
@@ -343,6 +386,7 @@ export function createLoop(deps: LoopDeps) {
       const running = runs?.find((r) => r.loop && (r.alive || r.working))?.id ?? null;
       const learn = deps.learn ? await learnStatus(deps.learn).catch(() => undefined) : undefined;
       const verify = deps.verify ? await deps.verify.today().catch(() => undefined) : undefined;
+      const goals = deps.goals ? await goalProgress(st, runs ?? []).catch(() => undefined) : undefined;
       return {
         enabled: cfg.enabled, killed: k, dailyCap: cfg.dailyCap, chainCap: cfg.chainCap, today: todayCount(st),
         lastTickAt: st.lastTickAt,
@@ -350,6 +394,7 @@ export function createLoop(deps: LoopDeps) {
         timerQuiet: quiet, last: st.last, stalled: st.stalled.slice(-5).reverse(), running,
         ...(learn ? { learn } : {}),
         ...(verify ? { verify } : {}),
+        ...(goals ? { goals } : {}),
       };
     },
     /** The 켜기/끄기 switch. Turning it on starts the clock: only jobs that end from now on are continued. */
@@ -383,9 +428,13 @@ export function createLoop(deps: LoopDeps) {
       const out: LoopDecision[] = [];
       const done = async (d: Omit<LoopDecision, 'ts'>) => { out.push(await record(st, d)); };
       /** One launch (a next run or a fix run): the seat check, then the router's engine and model. Ends the tick. */
-      const launchStep = async (o: { r: RunItem; title: string; brief: string; cwd: string | null; loop: RunLoop; route?: RouteVerdict | null; act: 'launched' | 'sent-back'; note: string }): Promise<LoopDecision[]> => {
-        const eng = await chooseEngine(cfg);
-        if (!eng.engine) { await done({ act: 'no-engine', run: o.r.id, why: eng.why }); return out; }
+      // set once the tick knows them: the caps gate a launch, not the bookkeeping (a chain still stops, waits or asks)
+      let capped: string | null = null;
+      let seatFull: string | null = null;
+      const launchStep = async (o: { r: { id: string; statusKind: RunItem['statusKind'] }; title: string; brief: string; cwd: string | null; loop: RunLoop; route?: RouteVerdict | null; act: 'launched' | 'sent-back'; note: string; goal?: string }): Promise<LoopDecision[]> => {
+        if (capped) { await done({ act: 'daily-cap', why: capped }); return out; }
+        const eng = seatFull ? await overflow(seatFull, o.cwd) : await chooseEngine(cfg);
+        if (!eng.engine) { await done({ act: seatFull ? 'busy' : 'no-engine', run: o.r.id, why: eng.why }); return out; }
         // the seat check wins (a full Claude week → Codex); otherwise the router's engine: Codex, or Claude with its model.
         // Fable full → the router already says Opus; a run with no folder (ops, research) runs on Sonnet in its job folder.
         let engine: EngineId = eng.engine;
@@ -399,9 +448,10 @@ export function createLoop(deps: LoopDeps) {
           why = `${eng.why} · 라우터 ${ENGINE_LABEL[route.engine]}${engine === 'claude' && route.engine === 'codex' ? '(Codex 한도 → Claude)' : ''}`;
         }
         try {
-          const res = await deps.jobs.create({ mode: o.cwd ? 'msg' : 'ops', engine, ...(model ? { model } : {}), brief: o.brief, title: o.title, ...(o.cwd ? { cwd: o.cwd } : {}), nextOf: o.r.id, loop: o.loop });
+          const res = await deps.jobs.create({ mode: o.cwd ? 'msg' : 'ops', engine, ...(model ? { model } : {}), brief: o.brief, title: o.title, ...(o.cwd ? { cwd: o.cwd } : {}), ...(o.goal ? {} : { nextOf: o.r.id }), loop: o.loop });
           st.launches.push({ at: iso(), run: o.r.id, job: res.jobDir, engine, depth: o.loop.depth, title: o.title });
-          await done({ act: o.act, run: o.r.id, job: res.jobDir, engine, ...(model ? { model } : {}), depth: o.loop.depth, why: `${o.note ? `${o.note} · ` : ''}${why}`.replace(/^ · /, ''), ...(route ? { route: routeLine(route) } : {}) });
+          if (o.goal) st.goals[o.goal] = { day: kstDay(now()), job: res.jobDir, title: o.title, at: iso() };
+          await done({ act: o.act, run: o.r.id, job: res.jobDir, engine, ...(model ? { model } : {}), depth: o.loop.depth, why: `${o.note ? `${o.note} · ` : ''}${why}`.replace(/^ · /, ''), ...(route ? { route: routeLine(route) } : {}), ...(o.goal ? { goal: o.goal } : {}) });
         } catch (err) {
           await done({ act: 'failed', run: o.r.id, why: `시작 실패: ${(err as Error).message.slice(0, 160)}` });
         }
@@ -424,10 +474,44 @@ export function createLoop(deps: LoopDeps) {
         const since = cfg.enabledAt ? Date.parse(cfg.enabledAt) : now();
         // 검증: grade what ended (another seat, verify.ts) before anything is continued or sent back
         if (deps.verify) await verifyStep(deps.verify, st, runs, cfg, since, done);
-        if (todayCount(st) >= cfg.dailyCap) { await done({ act: 'daily-cap', why: `오늘 ${todayCount(st)}/${cfg.dailyCap}회` }); return out; }
-        // the cap counts workers really on it (a PID whose log still moves); a PID left behind for days does not hold a seat
+        st.goals ??= {};
+        capped = todayCount(st) >= cfg.dailyCap ? `오늘 ${todayCount(st)}/${cfg.dailyCap}회` : null;
+        // the cap counts workers really on it (a PID whose log still moves); a PID left behind for days does not hold a seat.
+        // Better-class work waiting for a seat (장애·출하·수리, seats.ts) goes first: the loop's new work overflows instead.
         const claudeAlive = runs.filter((r) => r.engine === 'claude' && (r.live !== undefined ? r.live || !!r.working : r.alive || !!r.working)).length;
-        if (claudeAlive >= cfg.maxClaude) { await done({ act: 'busy', why: `Claude 작업 ${claudeAlive}/${cfg.maxClaude}개 실행 중` }); return out; }
+        const ahead = deps.seatsAhead ? await deps.seatsAhead().catch(() => []) : [];
+        seatFull = claudeAlive >= cfg.maxClaude ? `Claude 작업 ${claudeAlive}/${cfg.maxClaude}개 실행 중` : ahead.length ? `먼저 기다리는 일 ${ahead.length}건 (${ahead[0]!.title.slice(0, 40)})` : null;
+        const pending = deps.pendingApprovals ? await deps.pendingApprovals().catch(() => null) : null;
+        const waits: string[] = [];
+        /** A draft or fix the owner must decide: the day's one card when batching is on, else a card of its own. */
+        const ask = async (req: { title: string; detail: string; route?: RouteVerdict }, root: string, run: string): Promise<{ id: string; batched: boolean }> => {
+          const b = hooks?.batchApproval.enabled !== false && deps.stage2?.batch ? await deps.stage2.batch({ title: req.title, detail: req.detail, root, run }).catch(() => null) : null;
+          return { id: b ?? (await deps.approvals.request({ ...req, from: 'msg-loop', mode: 'msg' })), batched: !!b };
+        };
+        /** 목표 점검: one read-only job per tab per KST day, worst gap first. True when it decided something (ends the tick). */
+        const goalStep = async (): Promise<boolean> => {
+          if (!deps.goals) return false;
+          const day = kstDay(now());
+          for (const g of await deps.goals().catch((): GoalGap[] => [])) {
+            const last = st.goals[g.tab];
+            if (last?.day === day || (last?.job && runs.some((r) => sameJob(r, last.job) && (r.alive || r.working)))) continue;
+            const { title, brief } = goalBrief(g, tilde);
+            const root = `goal:${g.tab}:${day}`;
+            const risks = ownerRisks(risksOf(brief), false);
+            if (risks.length) {
+              const words = risks.map((k) => RISK_LABEL[k]).join('·');
+              const a = await ask({ title: `${title} (${words})`, detail: `탭 목표에서 만든 점검 작업에 ${words} 가 들어 있어 실행하지 않았습니다.\n\n${brief}` }, root, root);
+              st.asked.push({ id: a.id, root, run: root });
+              st.goals[g.tab] = { day, job: '', title, at: iso() };
+              await done({ act: 'to-approval', run: root, approval: a.id, goal: g.tab, why: `목표 점검 ${g.tab}: ${words} → 정하실 일${a.batched ? ' (묶음)' : ''}` });
+              return true;
+            }
+            const alerts = g.alerts.filter((a) => a.level !== 'info').length;
+            await launchStep({ r: { id: root, statusKind: 'none' }, title, brief, cwd: null, loop: { root, depth: 0, from: root }, act: 'launched', note: `목표 점검 ${g.tab}${alerts ? ` · 열린 알림 ${alerts}건` : ''}`, goal: g.tab });
+            return true;
+          }
+          return false;
+        };
         // a chain with a run still working waits for it (another chain may go)
         const aliveRoots = new Set(runs.filter((r) => r.loop && (r.alive || r.working)).map((r) => r.loop!.root));
         const stalledRoots = new Set(st.stalled.map((s) => s.root));
@@ -447,6 +531,7 @@ export function createLoop(deps: LoopDeps) {
           cands.sort((a, b) => urg(b) - urg(a));
         }
         if (!cands.length) {
+          if (await goalStep()) return out;
           const busy = runs.find((r) => r.loop && (r.alive || r.working));
           await done(busy ? { act: 'busy', run: busy.id, why: '루프 작업이 아직 실행 중' } : { act: 'idle', why: '이어갈 완료 작업 없음' });
           return out;
@@ -456,11 +541,19 @@ export function createLoop(deps: LoopDeps) {
           const root = r.loop?.root ?? r.id;
           const v = st.verified[r.id];
           if (stalledRoots.has(root)) { await done({ act: 'stalled', run: r.id, why: '이 연쇄는 같은 실패로 멈춰 있음' }); continue; }
+          // a run (or its chain) that waits on an owner decision waits: no next draft, no failure counted, until it is decided
+          if (pending) {
+            const own = r.statusKind !== 'done' && deps.report ? approvalWaitOf((await deps.report(r).catch(() => null)) ?? '') : null;
+            const wait = own && pending.has(own) ? own : st.asked.find((a) => a.root === root && pending.has(a.id))?.id;
+            if (wait) { waits.push(wait); continue; }
+          }
           // 돌려보냄: below the bar → a fix run in the same folder, at most MAX_FIXES times, then the chain stops with the reason
           if (v && !v.pass) {
             if (v.attempt >= MAX_FIXES) {
-              st.stalled.push({ root, run: r.id, reason: `검증 미달 ${v.attempt + 1}회 (마지막 ${v.score}점)`, at: iso() });
-              await done({ act: 'stalled', run: r.id, score: v.score, why: `검증 미달 ${v.attempt + 1}회 — 수정 ${MAX_FIXES}번으로도 기준 미달, 여기서 멈춤` });
+              // the grader's own top issue is the one-line reason (a long study below the bar stops here, with why)
+              const top = deps.verify ? (await deps.verify.verdicts().catch((): Verdict[] => [])).filter((x) => x.run === r.id).pop()?.issues[0]?.replace(/\s+/g, ' ').slice(0, 140) : undefined;
+              st.stalled.push({ root, run: r.id, reason: `검증 미달 ${v.attempt + 1}회 (마지막 ${v.score}점)${top ? ` — ${top}` : ''}`, at: iso() });
+              await done({ act: 'stalled', run: r.id, score: v.score, why: `검증 미달 ${v.attempt + 1}회 — 수정 ${MAX_FIXES}번으로도 기준 미달, 여기서 멈춤${top ? ` · 이유: ${top}` : ''}` });
               continue;
             }
             const full = deps.verify ? (await deps.verify.verdicts().catch((): Verdict[] => [])).filter((x) => x.run === r.id).pop() : undefined;
@@ -478,9 +571,9 @@ export function createLoop(deps: LoopDeps) {
             const fixRisks = risksOf((full?.fixes ?? []).join('\n')).filter((k) => k === 'key' || k === 'trading' || k === 'push');
             if (fixRisks.length) {
               const words = fixRisks.map((k) => RISK_LABEL[k]).join('·');
-              const id = await deps.approvals.request({ title: `${title} (${words})`, detail: `검증 ${v.score}점으로 돌려보낼 수정 작업에 ${words} 가 들어 있어 실행하지 않았습니다.\n\n수정 지시:\n${(full?.fixes ?? []).map((f) => `- ${f}`).join('\n')}\n\n원래 작업: ${r.path}`, from: 'msg-loop', mode: 'msg' });
-              st.asked.push({ id, root, run: r.id });
-              await done({ act: 'to-approval', run: r.id, approval: id, score: v.score, why: `수정 지시에 ${words} → 정하실 일` });
+              const a = await ask({ title: `${title} (${words})`, detail: `검증 ${v.score}점으로 돌려보낼 수정 작업에 ${words} 가 들어 있어 실행하지 않았습니다.\n\n수정 지시:\n${(full?.fixes ?? []).map((f) => `- ${f}`).join('\n')}\n\n원래 작업: ${r.path}` }, root, r.id);
+              st.asked.push({ id: a.id, root, run: r.id });
+              await done({ act: 'to-approval', run: r.id, approval: a.id, score: v.score, why: `수정 지시에 ${words} → 정하실 일${a.batched ? ' (묶음)' : ''}` });
               continue;
             }
             // the same folder as the run it fixes (a job that never named one runs in its job folder); never the main checkout
@@ -515,11 +608,9 @@ export function createLoop(deps: LoopDeps) {
           if (risks.length) {
             const words = risks.map((k) => RISK_LABEL[k]).join('·');
             const req = { title: `${draft.title} (${words})`, detail: `자가 개선 루프가 만든 다음 작업 초안입니다. ${words} 가 들어 있어 실행하지 않았습니다.${route ? `\n라우터: ${routeLine(route)} — ${route.why}` : ''}\n\n${draft.brief}`, ...(route ? { route } : {}) };
-            // stage 2: with batchApproval on and a plug, the draft joins the day's one approval; otherwise it is filed alone
-            const batched = hooks?.batchApproval.enabled && deps.stage2?.batch ? await deps.stage2.batch({ ...req, root, run: r.id }).catch(() => null) : null;
-            const id = batched ?? (await deps.approvals.request({ ...req, from: 'msg-loop', mode: 'msg' }));
-            st.asked.push({ id, root, run: r.id });
-            await done({ act: 'to-approval', run: r.id, approval: id, why: `${words} → 정하실 일${batched ? ' (묶음)' : ''}`, ...(route ? { route: routeLine(route) } : {}) });
+            const a = await ask(req, root, r.id);
+            st.asked.push({ id: a.id, root, run: r.id });
+            await done({ act: 'to-approval', run: r.id, approval: a.id, why: `${words} → 정하실 일${a.batched ? ' (묶음)' : ''}`, ...(route ? { route: routeLine(route) } : {}) });
             continue;
           }
           let cwd = draft.cwd;
@@ -539,6 +630,8 @@ export function createLoop(deps: LoopDeps) {
           const merge = all.length > risks.length ? ' · 머지·재시작은 검증 통과 후 autopilot' : '';
           return await launchStep({ r, title: draft.title, brief: draft.brief, cwd, loop: { root, depth: depth + 1, from: r.id }, route, act: 'launched', note: merge });
         }
+        if (await goalStep()) return out;
+        if (waits.length) await done({ act: 'waiting', why: `승인 대기 ${waits.length}건 (${waits[0]}) — 정해지면 이어감` });
         return out;
       } finally {
         await summaryStep(st).catch(() => {});
@@ -563,7 +656,7 @@ export function decisionText(d: LoopDecision): string {
   const what: Record<LoopAct, string> = {
     killed: '정지됨', off: '꺼짐', 'daily-cap': '오늘 한도', busy: '대기', idle: '대기', 'chain-cap': '연쇄 한도', stalled: '같은 실패로 멈춤',
     'nothing-next': '다음 단계 없음', 'to-approval': '정하실 일로', 'not-worktree': '건너뜀', 'no-engine': '엔진 없음', launched: '시작', failed: '시작 실패',
-    graded: '검증', 'sent-back': '돌려보냄', 'same-task': '같은 작업 반복',
+    graded: '검증', 'sent-back': '돌려보냄', 'same-task': '같은 작업 반복', waiting: '승인 대기',
   };
   return `${what[d.act]} · ${d.why}`;
 }

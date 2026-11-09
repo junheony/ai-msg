@@ -35,6 +35,14 @@ export interface VerifyFacts {
   diff: string | null;
   shots: string[];
   secret: boolean;
+  /** Where `tests` came from: the REPORT's own line, or the last lines of a log in the job folder. */
+  testsFrom?: 'report' | 'evidence' | null;
+  /** The last lines of the job folder's evidence logs (`evidence/*`, `*.log`, `*.txt`), `file: line ⏎ line`. */
+  evidence?: string[];
+  /** Commit hashes the REPORT cites that git really has: `abc1234 subject (~/repo)`. */
+  cited?: string[];
+  /** `sha256sum -c` over the job folder's SHA256SUMS / *.sha256 files. */
+  sums?: { ok: number; total: number } | null;
 }
 
 export interface Verdict {
@@ -60,15 +68,37 @@ export interface Verdict {
   floor: string | null;
   /** 0 = first run, 1..MAX_FIXES = a fix run. */
   attempt: number;
-  facts: Pick<VerifyFacts, 'status' | 'tests' | 'shots' | 'secret'> & { commits: number | null };
+  facts: Pick<VerifyFacts, 'status' | 'tests' | 'shots' | 'secret'> & { commits: number | null; cited?: number; evidence?: number };
 }
 
 export type Judge = (prompt: string) => Promise<string>;
 
 const lines = (t: string) => t.split('\n').map((l) => l.trim()).filter(Boolean);
-const run = (cmd: string, args: string[], timeoutMs = 15_000): Promise<string | null> => new Promise((resolve) => {
-  execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => resolve(err ? null : String(stdout)));
+const run = (cmd: string, args: string[], timeoutMs = 15_000, cwd?: string): Promise<string | null> => new Promise((resolve) => {
+  execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, ...(cwd ? { cwd } : {}) }, (err, stdout) => resolve(err ? null : String(stdout)));
 });
+/** `sha256sum -c` keeps going past a mismatch and exits 1; its stdout is what counts. */
+const runAll = (cmd: string, args: string[], cwd: string, timeoutMs = 30_000): Promise<string> => new Promise((resolve) => {
+  execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 1024 * 1024, cwd }, (_err, stdout) => resolve(String(stdout ?? '')));
+});
+
+/** Short commit hashes a report cites (7–12 hex with a letter and a digit, not part of a longer hex run). */
+export function citedHashes(report: string | null): string[] {
+  const out = new Set<string>();
+  for (const m of (report ?? '').matchAll(/(?<![0-9a-fA-Fx])([0-9a-f]{7,12})(?![0-9a-fA-F])/g)) {
+    const h = m[1]!;
+    if (/[a-f]/.test(h) && /\d/.test(h)) out.add(h);
+    if (out.size >= 12) break;
+  }
+  return [...out];
+}
+
+/** `~/dir` paths a report names (where its commits may live). */
+export function citedDirs(report: string | null): string[] {
+  const out = new Set<string>();
+  for (const m of (report ?? '').matchAll(/(?:^|[\s`(])(~\/[\w.-]+)(?=[\s`)/:,]|$)/gm)) { out.add(m[1]!); if (out.size >= 8) break; }
+  return [...out];
+}
 
 /** The last `STATUS:` line of a report. */
 export function statusLineOf(report: string | null): string | null {
@@ -105,9 +135,12 @@ export function gradePrompt(o: { brief: string; report: string; facts: VerifyFac
   const { facts: f } = o;
   const factLines = [
     `STATUS 줄: ${f.statusLine ?? '없음'}`,
-    `테스트(보고서에 적힌 것): ${f.tests ? `${f.tests.passed} 통과 / ${f.tests.failed} 실패` : '적힌 숫자 없음'}`,
+    `테스트(${f.testsFrom === 'evidence' ? '잡 폴더 로그 끝줄에서' : '보고서에 적힌 것'}): ${f.tests ? `${f.tests.passed} 통과 / ${f.tests.failed} 실패` : '적힌 숫자 없음'}`,
     `브랜치 커밋(main 에 없는 것): ${f.commits === null ? 'git 워크트리 아님' : f.commits.length ? `${f.commits.length}개\n${f.commits.slice(0, 15).join('\n')}` : '0개'}`,
+    `보고서가 인용한 커밋(git 에서 확인됨): ${f.cited?.length ? `${f.cited.length}개\n${f.cited.join('\n')}` : '없음'}`,
+    ...(f.sums ? [`sha256 대조(sha256sum -c): ${f.sums.ok}/${f.sums.total} 일치`] : []),
     `스크린샷(시작 이후 새로 생긴 png): ${f.shots.length ? f.shots.slice(0, 10).join(', ') : '없음'}`,
+    `잡 폴더 증거 로그 끝줄: ${f.evidence?.length ? `\n${f.evidence.join('\n')}` : '없음'}`,
   ].join('\n');
   const head = [
     '너는 MSG 자가 개선 루프의 채점자다. 다른 모델이 한 작업을 아래 사실만으로 채점한다. 도구는 없다.',
@@ -147,14 +180,14 @@ export function decide(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'account
   const fl = floorOf(o.facts);
   const g = o.graded;
   // no model answer: a clean DONE with evidence passes at the threshold, anything else does not
-  const evidence = !!o.facts.tests || (o.facts.commits?.length ?? 0) > 0 || o.facts.shots.length > 0;
+  const evidence = !!o.facts.tests || (o.facts.commits?.length ?? 0) > 0 || (o.facts.cited?.length ?? 0) > 0 || o.facts.shots.length > 0;
   const base = g ? g.score : o.facts.status === 'done' && evidence ? PASS_SCORE : 40;
   const score = fl ? Math.min(base, fl.cap) : base;
   const issues = [...(fl ? [fl.why] : []), ...(g?.issues ?? (g ? [] : ['채점 모델 응답 없음 — 규칙으로만 채점']))].slice(0, 6);
   return {
     ts: o.now, run: o.run.id, job: o.run.name, path: o.run.path, score, pass: score >= PASS_SCORE, grader: g ? o.grader : 'rules', worker: o.run.account,
     issues, fixes: g?.fixes.length ? g.fixes : fl ? [`${fl.why} — 이것부터 고친다`] : [], rules: g?.rules ?? [], next: g?.next ?? [], floor: fl?.why ?? null, attempt: o.attempt,
-    facts: { status: o.facts.status, tests: o.facts.tests, shots: o.facts.shots, secret: o.facts.secret, commits: o.facts.commits?.length ?? null },
+    facts: { status: o.facts.status, tests: o.facts.tests, shots: o.facts.shots, secret: o.facts.secret, commits: o.facts.commits?.length ?? null, cited: o.facts.cited?.length ?? 0, evidence: o.facts.evidence?.length ?? 0 },
   };
 }
 
@@ -187,8 +220,15 @@ export interface VerifyDeps {
   /** A judge for a seat: `sonnet@<acct>` for Claude, `gpt@hermes` as the fallback. */
   judges?: (worker: string | null) => { by: string; run: Judge }[];
   git?: (cwd: string, args: string[]) => Promise<string | null>;
+  /** `sha256sum -c <file>` in `dir`, its stdout. */
+  sha256Check?: (dir: string, file: string) => Promise<string>;
   secrets?: string[];
 }
+
+/** Files in a job folder whose last lines are evidence: `evidence/**` (2 deep), and top-level `*.log` / `*.txt` but run.log. */
+const EVIDENCE_FILE = /\.(?:log|txt|out)$/i;
+export const EVIDENCE_FILES = 10;
+export const EVIDENCE_TAIL_LINES = 3;
 
 export function verifyPaths(dir: string) { return { verdicts: path.join(dir, 'verdicts.jsonl') }; }
 
@@ -211,6 +251,7 @@ export function createVerify(d: VerifyDeps) {
   const orgGrades = d.orgGrades === undefined ? path.join(d.home, 'msg-org', 'memory', 'grades.jsonl') : d.orgGrades;
   const git = d.git ?? ((cwd: string, args: string[]) => run('git', ['-C', cwd, ...args]));
   const judges = d.judges ?? liveJudges(d.home);
+  const sha256Check = d.sha256Check ?? ((dir: string, file: string) => runAll('sha256sum', ['-c', file], dir));
   const abs = (t: string) => (t.startsWith('~/') ? path.join(d.home, t.slice(2)) : t);
   const read = (f: string, n: number) => fs.readFile(f, 'utf8').then((t) => t.slice(-n), () => null);
 
@@ -245,7 +286,76 @@ export function createVerify(d: VerifyDeps) {
       }
     }
     const shots = [...await pngsSince(jobDir, since), ...(cwd && cwd !== jobDir ? (await pngsSince(cwd, since)).map((s) => `${r.cwd}/${s}`) : [])];
-    return { status: r.statusKind, statusLine: statusLineOf(report), tests: parseTests(report), commits, diffStat, diff, shots, secret: !!report && hasSecret(secretText(report)) };
+    const ev = await evidenceOf(jobDir);
+    const fromReport = parseTests(report);
+    const fromLogs = fromReport ? null : parseTests(ev.tails.join('\n'));
+    return {
+      status: r.statusKind, statusLine: statusLineOf(report), tests: fromReport ?? fromLogs, testsFrom: fromReport ? 'report' : fromLogs ? 'evidence' : null,
+      commits, diffStat, diff, shots, secret: !!report && hasSecret(secretText(report)),
+      evidence: ev.lines, cited: await citedCommits(report, [cwd, ...citedDirs(report).map(abs), path.join(d.home, 'ai-msg')]), sums: await sumsOf(jobDir, ev.sumFiles),
+    };
+  }
+
+  /** The newest evidence files' last lines (secrets masked later with the whole prompt), and the checksum files. */
+  async function evidenceOf(jobDir: string): Promise<{ lines: string[]; tails: string[]; sumFiles: string[] }> {
+    const found: { rel: string; mtime: number }[] = [];
+    const sumFiles: string[] = [];
+    const walk = async (at: string, left: number, any: boolean) => {
+      let es: import('node:fs').Dirent[] = [];
+      try { es = await fs.readdir(at, { withFileTypes: true }); } catch { return; }
+      for (const e of es) {
+        const f = path.join(at, e.name);
+        const rel = path.relative(jobDir, f);
+        if (e.isDirectory()) { if (left > 0 && (any || e.name === 'evidence')) await walk(f, left - 1, true); continue; }
+        if (!e.isFile()) continue;
+        if (/^SHA256SUMS|\.sha256$/i.test(e.name)) { sumFiles.push(rel); continue; }
+        if (rel === 'run.log' || (!any && !EVIDENCE_FILE.test(e.name)) || (any && !EVIDENCE_FILE.test(e.name) && !/\.(?:json|md|csv)$/i.test(e.name))) continue;
+        const st = await fs.stat(f).catch(() => null);
+        if (st && st.size > 0) found.push({ rel, mtime: st.mtimeMs });
+      }
+    };
+    await walk(jobDir, 2, false);
+    const pick = found.sort((a, b) => b.mtime - a.mtime).slice(0, EVIDENCE_FILES);
+    const lines: string[] = [];
+    const tails: string[] = [];
+    for (const e of pick) {
+      const t = await read(path.join(jobDir, e.rel), 4096);
+      // eslint-disable-next-line no-control-regex
+      const last = (t ?? '').replace(/\x1b\[[0-9;]*m/g, '').split('\n').map((l) => l.trim()).filter(Boolean).slice(-EVIDENCE_TAIL_LINES).map((l) => l.slice(0, 200));
+      if (!last.length) continue;
+      tails.push(...last);
+      lines.push(`${e.rel}: ${last.join(' ⏎ ')}`);
+    }
+    return { lines, tails, sumFiles: sumFiles.slice(0, 4) };
+  }
+
+  /** The cited hashes git knows, in the first repo that has each. */
+  async function citedCommits(report: string | null, dirs: (string | null)[]): Promise<string[]> {
+    const hashes = citedHashes(report);
+    if (!hashes.length) return [];
+    const repos: string[] = [];
+    for (const dir of [...new Set(dirs.filter((x): x is string => !!x))]) {
+      if (repos.length >= 4) break;
+      if ((await git(dir, ['rev-parse', '--is-inside-work-tree']))?.trim() === 'true') repos.push(dir);
+    }
+    const out: string[] = [];
+    for (const h of hashes) {
+      for (const repo of repos) {
+        const l = (await git(repo, ['log', '-1', '--format=%h %s', h, '--']))?.trim();
+        if (l) { out.push(`${l.slice(0, 140)} (${repo.startsWith(d.home + '/') ? `~/${repo.slice(d.home.length + 1)}` : repo})`); break; }
+      }
+    }
+    return out;
+  }
+
+  async function sumsOf(jobDir: string, files: string[]): Promise<{ ok: number; total: number } | null> {
+    if (!files.length) return null;
+    let ok = 0, total = 0;
+    for (const f of files) {
+      const outText = await sha256Check(path.dirname(path.join(jobDir, f)), path.basename(f)).catch(() => '');
+      for (const l of outText.split('\n')) { if (/:\s*(?:OK|FAILED.*)$/.test(l)) { total++; if (/:\s*OK$/.test(l)) ok++; } }
+    }
+    return total ? { ok, total } : null;
   }
 
   const verdicts = async (): Promise<Verdict[]> => {

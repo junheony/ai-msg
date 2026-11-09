@@ -29,7 +29,10 @@ interface StatusRaw {
   routine: { lastRunAt: string | null; status: SfRoutineStatus; logTail: string[] };
   lastRender: { file: string | null; at: string | null };
   /** null = the file does not carry a gate_failures array (nothing is known, not "none"). */
-  gateFailures: string[] | null; queueDepth: number | null; scheduled: SchedRow[]; published: SchedRow[]; notes: string[];
+  gateFailures: string[] | null;
+  /** Entries the file still carries but that are older than 24 h or than the last run (its ring buffer never empties). */
+  gateCleared: number;
+  queueDepth: number | null; scheduled: SchedRow[]; published: SchedRow[]; notes: string[];
   distribution: SfDistribution | null;
   routines: SfRoutineRow[]; longform: SfLongform | null; blockers: SfBlocker[];
   /** undefined = the file has no crosspost_todo key. */
@@ -81,6 +84,26 @@ function schedRows(v: unknown): SchedRow[] {
   return out;
 }
 
+/** gate_failures older than this are not shown (the factory's errors[-20:] ring buffer is never cleared). */
+export const SF_GATE_WINDOW_MS = 24 * 3600_000;
+/** A failure this close before the last run's stamp belongs to that run. */
+const GATE_RUN_SLACK_MS = 10 * 60_000;
+
+/**
+ * status.json gate_failures, current only: within 24 h and from the latest run (a later run supersedes an earlier run's
+ * rejects — retries get new slugs, so "the same item later passed" is not knowable). Entries without `at` are kept.
+ */
+export function gateFailuresOf(v: unknown, lastRunAt: string | null, nowMs: number): { gateFailures: string[] | null; gateCleared: number } {
+  if (!Array.isArray(v)) return { gateFailures: null, gateCleared: 0 };
+  const rows = arr(v).map((g) => ({ text: isObj(g) ? line([str(g.gate, 60), line(g.detail)].filter(Boolean).join(' · ')) : line(g), at: isObj(g) ? validMs(toIso(g.at)) : null })).filter((r) => r.text !== null);
+  const stamped = rows.map((r) => r.at).filter((x): x is number => x !== null);
+  const runMs = validMs(lastRunAt);
+  const latest = Math.max(runMs ?? -Infinity, stamped.length ? Math.max(...stamped) : -Infinity);
+  const from = Math.max(nowMs - SF_GATE_WINDOW_MS, Number.isFinite(latest) ? latest - GATE_RUN_SLACK_MS : -Infinity);
+  const keep = rows.filter((r) => r.at === null || r.at >= from);
+  return { gateFailures: keep.slice(0, 20).map((r) => r.text!), gateCleared: rows.length - keep.length };
+}
+
 export function parseStatus(text: string | null, nowMs: number): { raw: StatusRaw | null; file: SfFile } {
   const { obj, file } = parseJsonFile('status.json', text);
   if (!obj) return { raw: null, file };
@@ -93,7 +116,7 @@ export function parseStatus(text: string | null, nowMs: number): { raw: StatusRa
     placeholder: obj.placeholder === true || status === 'unknown',
     routine: { lastRunAt: toIso(routine.last_run_at), status, logTail: lines(routine.log_tail, SF_LIMITS.logLines) },
     lastRender: { file: baseName(render.file), at: toIso(render.at) },
-    gateFailures: !Array.isArray(obj.gate_failures) ? null : arr(obj.gate_failures).slice(0, 20).map((g) => (isObj(g) ? line([str(g.gate, 60), line(g.detail)].filter(Boolean).join(' · ')) : line(g))).filter((s): s is string => s !== null),
+    ...gateFailuresOf(obj.gate_failures, toIso(routine.last_run_at), nowMs),
     queueDepth: count(obj.queue_depth),
     scheduled: schedRows(obj.scheduled),
     published: schedRows(obj.published),
@@ -738,7 +761,8 @@ export function buildShortsView(input: { status: string | null; channels: string
   if (todo && !todo.error) { if (todo.counts.owner + todo.counts.decision) alerts.push({ level: 'info', text: `오너가 할 일 ${todo.counts.owner}건 · 결정 대기 ${todo.counts.decision}건`, hint: todo.cards.find((c) => c.group === 'owner')?.title }); }
   else if (mine.length) alerts.push({ level: 'info', text: `사람 손이 필요한 막힘 ${mine.length}건`, hint: mine[0]?.text });
   if (pipeline.gateFailures === null) { if (st.raw && st.file.state !== 'placeholder') alerts.push({ level: 'warn', text: '게이트 실패 미보고', hint: 'status.json 에 gate_failures 배열이 없다' }); }
-  else if (pipeline.gateFailures.length) alerts.push({ level: 'warn', text: `게이트 실패 ${pipeline.gateFailures.length}건`, hint: pipeline.gateFailures[0] });
+  // the last run's rejects in a run that still made videos are the normal reject rate, not a fault
+  else if (pipeline.gateFailures.length) alerts.push({ level: routine.status === 'ok' ? 'info' : 'warn', text: `게이트 실패 ${pipeline.gateFailures.length}건 · 마지막 실행`, hint: pipeline.gateFailures[0] });
   for (const c of channels.filter((c) => c.collection.error).slice(0, SF_LIMITS.channelAlerts)) alerts.push({ level: 'warn', text: `${c.name} 수집 실패 · 이전 값 유지`, at: c.collection.lastAttemptAt ?? undefined, hint: c.collection.error ?? undefined });
   const tomorrow = kstTomorrow(nowMs); const tmLabel = tomorrow.slice(5);
   let tomorrowOk = 0;

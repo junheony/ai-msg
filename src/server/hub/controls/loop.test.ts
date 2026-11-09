@@ -208,6 +208,43 @@ describe('self-improvement loop', () => {
     expect((await loop.status()).enabled).toBe(false);
   });
 
+  it('목표 점검: one read-only job per tab a day, the given (worst-first) order; the decision names the tab', async () => {
+    const jobs = mkJobs();
+    const gap = (tab: string, alerts: { level: 'down' | 'warn' | 'info'; text: string; since: string }[] = []) => ({ tab, goals: [`${tab} 목표`], source: 's', where: null, file: path.join(home, 'wiki', 'goals', `${tab}.md`), alerts });
+    const loop = createLoop({ root, home, now: () => t, jobs, approvals: createApprovals({ root, now: () => new Date(t) }), pick: async () => pick, openAiLimited: async () => openAi,
+      goals: async () => [gap('quant', [{ level: 'down', text: 'x', since: '' }]), gap('msg')] });
+    await loop.setEnabled(true);
+    t += 60_000;
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', goal: 'quant', engine: 'claude', model: 'sonnet' });
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', goal: 'msg' });
+    expect(spawned).toHaveLength(2);
+    expect((await loop.tick()).at(-1)!.act).not.toBe('launched');
+    expect(spawned).toHaveLength(2);
+    const st = await loop.status();
+    expect(st.goals?.map((g) => g.tab)).toEqual(['quant', 'msg']);
+  });
+
+  it('a chain waiting on an owner decision (승인 대기: <id>, still pending) drafts nothing until it is decided', async () => {
+    const jobs = mkJobs();
+    const approvals = createApprovals({ root, now: () => new Date(t) });
+    const loop = createLoop({ root, home, now: () => t, jobs, approvals, pick: async () => pick, openAiLimited: async () => openAi,
+      report: (r) => fs.readFile(path.join(r.path.startsWith('~/') ? path.join(home, r.path.slice(2)) : r.path, 'REPORT.md'), 'utf8').catch(() => null),
+      pendingApprovals: async () => new Set((await approvals.list()).pending.map((a) => a.id)) });
+    await loop.setEnabled(true);
+    t += 60_000;
+    await job('a', '## 다음 단계\n- 테스트 추가\nSTATUS: DONE');
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched' });
+    const id = await approvals.request({ title: 'merge', detail: 'd', from: 'job' });
+    await finish(`STATUS: BLOCKED: 머지 승인 필요\n승인 대기: ${id}\n## 다음 단계\n- 머지 후 재시작`);
+    const d = (await loop.tick()).at(-1)!;
+    expect(d).toMatchObject({ act: 'waiting' });
+    expect(d.why).toContain(id);
+    expect(spawned).toHaveLength(1);
+    await approvals.decide(id, 'approved', '', 'owner');
+    t += 60_000;
+    expect((await loop.tick()).at(-1)!.act).not.toBe('waiting');
+  });
+
   it('continues only jobs that end after it is switched on, one launch per tick, in the worktree', async () => {
     const { loop } = mk();
     await job('old', '## 다음 단계\n- 예전 일\nSTATUS: DONE');

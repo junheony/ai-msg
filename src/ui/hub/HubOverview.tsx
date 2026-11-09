@@ -20,6 +20,7 @@ import { recommend } from './controls/recommend';
 import type { RunItem } from './controls/types';
 import { RunViewer } from './controls/Runs';
 import { LoopPanel, loopLine } from './controls/Loop';
+import { GoalList, goalsLine } from './controls/Goals';
 import { NextTask } from './controls/NextTask';
 
 const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
@@ -381,6 +382,12 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
               <details className="sec ov-fold" id="ov-fold-inbox">
                 <summary><span className="sec-title">승인함 전체</span><span className="n">{pendingAll ? `대기 ${pendingAll}건, 최근 결정 포함` : '대기 없음, 최근 결정 포함'}</span></summary>
                 <div className="b" id="hub-inbox"><ApprovalInbox now={now} /></div>
+              </details>
+            )}
+            {loop?.goals && loop.goals.length > 0 && (
+              <details className="sec ov-fold" id="ov-fold-goals" data-testid="ov-goals">
+                <summary><span className="sec-title">탭 목표</span><span className="n">{goalsLine(loop.goals)}</span></summary>
+                <div className="b"><GoalList goals={loop.goals} now={now} /></div>
               </details>
             )}
             {ctl && loop && (

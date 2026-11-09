@@ -45,15 +45,15 @@ export interface Lesson {
 export interface LoopHooks {
   /** A reviewed UI change that could be previewed automatically (stage 2). */
   preview: { enabled: boolean };
-  /** One combined approval a day instead of one per draft (stage 2); `at` is KST HH:MM. */
+  /** One combined approval a day instead of one per draft (on unless hooks.json says `false`); `at` is KST HH:MM. */
   batchApproval: { enabled: boolean; at: string };
 }
-export const HOOK_DEFAULTS: LoopHooks = { preview: { enabled: false }, batchApproval: { enabled: false, at: '09:00' } };
+export const HOOK_DEFAULTS: LoopHooks = { preview: { enabled: false }, batchApproval: { enabled: true, at: '09:00' } };
 
 export function parseHooks(raw: unknown): LoopHooks {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, Record<string, unknown> | undefined>) : {};
   const at = typeof o.batchApproval?.at === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(o.batchApproval.at) ? o.batchApproval.at : HOOK_DEFAULTS.batchApproval.at;
-  return { preview: { enabled: o.preview?.enabled === true }, batchApproval: { enabled: o.batchApproval?.enabled === true, at } };
+  return { preview: { enabled: o.preview?.enabled === true }, batchApproval: { enabled: o.batchApproval?.enabled !== false, at } };
 }
 
 /**

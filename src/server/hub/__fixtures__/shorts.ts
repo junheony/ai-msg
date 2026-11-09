@@ -10,7 +10,7 @@ export const STATUS = {
   schema: 1, generated_at: '2026-11-01T19:55:00+09:00', placeholder: false,
   routine: { last_run_at: '2026-11-01T19:50:00+09:00', status: 'ok', log_tail: ['[19:50:01] render ep-041 ok', '[19:54:00] wrote /Users/alice/renders/ep-041.mp4', '[19:54:50] upload queued'] },
   last_render: { file: '/Users/alice/renders/ep-041.mp4', at: '2026-11-01T19:54:00+09:00' },
-  gate_failures: [{ gate: 'caption-length', at: '2026-11-01T18:30:00+09:00', detail: 'ep-040 caption 2.1s over' }],
+  gate_failures: [{ gate: 'caption-length', at: '2026-11-01T19:48:00+09:00', detail: 'ep-040 caption 2.1s over' }],
   queue_depth: 3,
   scheduled: [
     { channel_id: CH1, video_id: 'ep-042', title: '내일 18시', publish_at: '2026-11-02T18:00:00+09:00' },

@@ -81,7 +81,7 @@ describe('Shorts 공장 · files', () => {
     expect(v.alerts.find((a) => a.text.includes('썰 한 스푼 내일'))?.hint).toBe('계획 20:00 KST');
     expect(texts(v).some((t) => t.startsWith('궁금한 1분 내일') || t.startsWith('Curious Minute 내일'))).toBe(false);
     expect(v.alerts.find((a) => a.text === 'Curious Minute 수집 실패 · 이전 값 유지')).toMatchObject({ level: 'warn', at: '2026-11-01T10:41:00.000Z' });
-    expect(texts(v)).toContain('게이트 실패 1건');
+    expect(texts(v)).toContain('게이트 실패 1건 · 마지막 실행');
     expect(texts(v)).toContain('history.jsonl 깨진 줄 2개 건너뜀');
     expect(texts(v)).toContain('참고 관측 1건 채널 미지정');
     expect(v.alerts.map((a) => a.level)).toEqual([...v.alerts.map((a) => a.level)].sort((a, b) => ({ bad: 0, warn: 1, info: 2 })[a] - ({ bad: 0, warn: 1, info: 2 })[b]));

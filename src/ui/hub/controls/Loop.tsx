@@ -8,7 +8,7 @@ import type { LoopDecision, LoopStatus } from './types';
 const ACT: Record<LoopDecision['act'], string> = {
   killed: '정지됨', off: '꺼짐', 'daily-cap': '오늘 한도', busy: '대기', idle: '대기', 'chain-cap': '연쇄 한도', stalled: '같은 실패로 멈춤',
   'nothing-next': '다음 단계 없음', 'to-approval': '정하실 일로', 'not-worktree': '건너뜀', 'no-engine': '엔진 없음', launched: '시작', failed: '시작 실패',
-  graded: '검증', 'sent-back': '돌려보냄', 'same-task': '같은 작업 반복',
+  graded: '검증', 'sent-back': '돌려보냄', 'same-task': '같은 작업 반복', waiting: '승인 대기',
 };
 
 /** The fold's one line: 켜짐 / 꺼짐 / 정지, today's count against the cap, the next tick. */
@@ -46,7 +46,8 @@ export function LoopPanel({ feed, loop, now }: { feed: ControlsFeed; loop: LoopS
         {loop.running && <div><span>지금 실행</span><b><code>{loop.running}</code></b></div>}
         {loop.learn && <div><span>배운 것</span><b className="num">{loop.learn.lessons ? `거절·되돌림 ${loop.learn.lessons}건 — 다음 브리프에 들어감` : '아직 없음'}</b></div>}
         {loop.learn?.lastMetric && <div><span>마지막 측정</span><b className="num">{metricText(loop.learn.lastMetric)}</b></div>}
-        {loop.learn && (loop.learn.hooks.preview.enabled || loop.learn.hooks.batchApproval.enabled) && <div><span>다음 단계 훅</span><b>{[loop.learn.hooks.preview.enabled && '자동 미리보기', loop.learn.hooks.batchApproval.enabled && `묶음 승인 ${loop.learn.hooks.batchApproval.at}`].filter(Boolean).join(' · ')} (켜짐, 연결 전)</b></div>}
+        {loop.learn?.hooks.batchApproval.enabled && <div><span>승인 요청</span><b>하루 한 장으로 묶음</b></div>}
+        {loop.learn?.hooks.preview.enabled && <div><span>다음 단계 훅</span><b>자동 미리보기 (켜짐, 연결 전)</b></div>}
       </dl>
       {loop.timerQuiet && <p className="ctl-hint">켜져 있지만 타이머가 30분 넘게 돌지 않았어요. systemd 타이머가 설치되지 않았을 수 있어요 (deploy/systemd/README.md).</p>}
       {loop.killed && <p className="ctl-hint">다시 켜려면 서버에서 <code>rm ~/.msg/loop/KILL</code> 을 직접 지우세요.</p>}

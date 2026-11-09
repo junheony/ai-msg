@@ -202,6 +202,27 @@ export function createApprovals(deps: ApprovalsDeps) {
       await log({ ts: createdAt, id, action: 'requested', kind: req.kind, mode: req.mode, from: req.from, title: req.title });
       return id;
     },
+    /**
+     * Adds a section to a pending request (the 자가 개선 루프's one card a day). False when it is gone, decided, locked,
+     * or the detail would pass 4000 chars — then the caller files a new one.
+     */
+    async append(id: string, o: { title?: string; detail: string }): Promise<boolean> {
+      if (!ID_RE.test(id)) return false;
+      const file = path.join(p.pending, `${id}.json`);
+      let raw: Record<string, unknown>;
+      try { raw = JSON.parse(await fs.readFile(file, 'utf8')) as Record<string, unknown>; } catch { return false; }
+      const item = await toItem(raw, id);
+      if (!item || item.decision || item.locked) return false;
+      const detail = `${item.detail}\n\n${o.detail}`;
+      if (detail.length > 4000) return false;
+      const next = { ...raw, detail, ...(o.title ? { title: o.title.slice(0, 200) } : {}) };
+      const tmp = path.join(p.pending, `.${id}.tmp`);
+      await fs.writeFile(tmp, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 });
+      try { await fs.access(file); } catch { return false; } // decided meanwhile: do not resurrect it
+      await fs.rename(tmp, file);
+      await log({ ts: now().toISOString(), id, action: 'appended', from: item.from, title: next.title });
+      return true;
+    },
     /** Approve or reject one pending request. 404 gone, 403 locked, 409 decided meanwhile. */
     async decide(id: string, status: 'approved' | 'rejected', note: string, by: string): Promise<ApprovalItem> {
       if (!ID_RE.test(id)) throw new ApprovalError(400, '잘못된 요청 id');

@@ -209,3 +209,16 @@
 .ov-next { height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r-full, 999px); background: transparent; color: var(--fg); font: inherit; font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; transition: border-color 150ms ease-out, color 150ms ease-out; }
 .ov-next:hover, .ov-next:focus-visible { border-color: var(--accent); color: var(--fg-strong); }
 .ov-leak-row .ov-next { height: 34px; padding: 0 12px; font-size: var(--fs-sm); }
+
+/* 탭 목표: one row per tab — the goal, then 지금 / 다음 in the muted tone of the folds */
+.ov-goals ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.ov-goals li { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); column-gap: 14px; row-gap: 2px; }
+.ov-goals li > :not(.ov-goal-tab) { grid-column: 2; margin: 0; }
+.ov-goal-tab { grid-row: span 3; font-weight: 600; font-size: var(--fs-sm, 13px); }
+.ov-goal-alert { font-weight: 400; color: var(--warn, #d9a441); font-size: var(--fs-xs); }
+.ov-goal-t { font-size: var(--fs-sm, 13px); line-height: 1.5; word-break: keep-all; }
+.ov-goal-now, .ov-goal-next { font-size: var(--fs-xs); color: var(--muted); line-height: 1.5; word-break: keep-all; }
+.ov-goal-now > span:first-child, .ov-goal-next > span:first-child { display: inline-block; min-width: 2.6em; color: var(--faint); }
+.ov-goal-next .at { color: var(--faint); }
+.ov-goal-foot { margin: 14px 0 0; font-size: var(--fs-xs); color: var(--faint); word-break: keep-all; }
+@media (max-width: 560px) { .ov-goals li { grid-template-columns: minmax(0, 1fr); } .ov-goals li > :not(.ov-goal-tab) { grid-column: 1; } .ov-goal-tab { grid-row: auto; } }

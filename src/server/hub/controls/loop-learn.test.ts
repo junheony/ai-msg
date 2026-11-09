@@ -25,7 +25,8 @@ describe('loop-learn helpers', () => {
     expect(s.split('\n').filter((l) => l.startsWith('- '))).toEqual(['- 오너가 거절: 초안 3 — 배포는 아직', '- 오너가 거절: 초안 2']);
   });
   it('keeps the stage-2 hooks off unless switched on, with a sane batch time', () => {
-    expect(parseHooks(null)).toEqual({ preview: { enabled: false }, batchApproval: { enabled: false, at: '09:00' } });
+    expect(parseHooks(null)).toEqual({ preview: { enabled: false }, batchApproval: { enabled: true, at: '09:00' } });
+    expect(parseHooks({ batchApproval: { enabled: false } }).batchApproval.enabled).toBe(false);
     expect(parseHooks({ preview: { enabled: 'yes' }, batchApproval: { enabled: true, at: '25:00' } })).toEqual({ preview: { enabled: false }, batchApproval: { enabled: true, at: '09:00' } });
     expect(parseHooks({ batchApproval: { enabled: true, at: '18:30' } }).batchApproval.at).toBe('18:30');
   });
@@ -163,20 +164,22 @@ describe('the loop learns', () => {
     expect(await learn.lessonLines()).toContain('- 오너 메모: 터미널 전용 상단바를 다시 만들지 말 것 — 허브와 같은 셸');
   });
 
-  it('stage-2 hooks do nothing until switched on and plugged; then a risky draft joins the day\'s batch', async () => {
+  it('stage-2 batch is on by default (one approval card a day); hooks.json enabled:false sends drafts one by one', async () => {
     const batched: string[] = [];
     const { loop } = mk({ stage2: { batch: async (r) => { batched.push(r.title); return 'batch-20261109'; } } });
     await loop.setEnabled(true);
     t += 60_000;
     await job('a', '## 다음 단계\n- 원격에 git push\nSTATUS: DONE');
-    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'to-approval' });
-    expect(batched).toEqual([]);
-    await fs.writeFile(path.join(root, 'loop', 'hooks.json'), JSON.stringify({ batchApproval: { enabled: true } }));
-    t += 60_000;
-    await job('b', '## 다음 단계\n- 태그 push\nSTATUS: DONE');
     const d = (await loop.tick()).at(-1)!;
     expect(d).toMatchObject({ act: 'to-approval', approval: 'batch-20261109' });
     expect(d.why).toContain('(묶음)');
+    expect(batched).toHaveLength(1);
+    await fs.writeFile(path.join(root, 'loop', 'hooks.json'), JSON.stringify({ batchApproval: { enabled: false } }));
+    t += 60_000;
+    await job('b', '## 다음 단계\n- 태그 push\nSTATUS: DONE');
+    const e = (await loop.tick()).at(-1)!;
+    expect(e).toMatchObject({ act: 'to-approval' });
+    expect(e.approval).not.toBe('batch-20261109');
     expect(batched).toHaveLength(1);
   });
 

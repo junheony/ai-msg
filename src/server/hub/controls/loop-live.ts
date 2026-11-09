@@ -5,7 +5,9 @@ import path from 'node:path';
 import type { ApprovalsService } from './approvals';
 import { isClaudeAccount, scanOpenAiLimit } from './engines';
 import { briefOnly, type JobsService } from './jobs';
-import { createLoop, loopPaths, type Pick } from './loop';
+import { goalGaps } from './goals';
+import { createLoop, kstDay, loopPaths, type Pick } from './loop';
+import { createSeatQueue } from './seats';
 import { createLearn } from './loop-learn';
 import { createBoss, type WeeklyHeadlines } from './boss';
 import { createRouter, quotaFromDeck, sonnetJudge } from './router';
@@ -78,6 +80,22 @@ export const loopWorktree = (home: string, now: () => number = Date.now) => asyn
   return dir;
 };
 
+/**
+ * The loop's approvals as one card a day: each draft the owner must decide becomes a section of today's
+ * `자가 개선 루프 묶음 <day>` card while it fits (4000 chars), else a new card for the rest of the day.
+ */
+export const dailyBatch = (approvals: Pick2<ApprovalsService, 'list' | 'request' | 'append'>, now: () => number = Date.now) =>
+  async (req: { title: string; detail: string; root: string; run: string }): Promise<string> => {
+    const head = `자가 개선 루프 묶음 ${kstDay(now())}`;
+    const sec = `### ${req.title}\n원래 작업: ${req.run}\n${req.detail}`.slice(0, 1400);
+    for (const a of (await approvals.list()).pending.filter((x) => x.from === 'msg-loop' && x.title.startsWith(head))) {
+      const n = Number(/· (\d+)건/.exec(a.title)?.[1] ?? 1);
+      if (await approvals.append(a.id, { title: `${head} · ${n + 1}건`, detail: sec })) return a.id;
+    }
+    return approvals.request({ title: `${head} · 1건`, detail: `오늘 루프가 실행하지 않고 멈춘 초안을 한 장에 모읍니다. 승인 = 이 묶음 전부 진행, 거절 = 전부 버림 (각 연쇄의 교훈으로 남음).\n\n${sec}`, from: 'msg-loop', mode: 'msg' });
+  };
+type Pick2<T, K extends keyof T> = { [P in K]: T[P] };
+
 export function createLoopLive(o: { home: string; root: string; jobs: JobsService; approvals: ApprovalsService; router?: ReturnType<typeof createRouterLive>; boss?: { scan(): Promise<unknown> }; secrets?: string[] }) {
   const dir = loopPaths(o.root).dir;
   return createLoop({
@@ -99,5 +117,10 @@ export function createLoopLive(o: { home: string; root: string; jobs: JobsServic
     ...(o.boss ? { boss: o.boss } : {}),
     pick: livePickVerbose(o.home),
     openAiLimited: async () => (await scanOpenAiLimit({ home: o.home, now: Date.now })) !== null,
+    stage2: { batch: dailyBatch(o.approvals) },
+    goals: () => goalGaps({ goalsDir: path.join(o.home, 'wiki', 'goals'), historyFile: path.join(o.home, '.config', 'deck', 'hub-history.json') }),
+    report: (r) => fs.readFile(path.join(r.path.startsWith('~/') ? path.join(o.home, r.path.slice(2)) : r.path, 'REPORT.md'), 'utf8').then((t) => t.slice(0, 64 * 1024), () => null),
+    pendingApprovals: async () => new Set((await o.approvals.list()).pending.map((a) => a.id)),
+    seatsAhead: () => createSeatQueue({ root: o.root }).ahead(3),
   });
 }

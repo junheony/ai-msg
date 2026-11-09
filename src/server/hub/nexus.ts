@@ -18,6 +18,25 @@ import { HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, STALE_LIMIT_MS, agoFrom, arr, bo
 const engineIso = (v: unknown): string | null => toIso(typeof v === 'string' && /T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v) ? `${v}Z` : v);
 /** Sub-minute scanners run late on a busy box without being stuck: a stall is at least this long. */
 const SCAN_STALL_FLOOR_MS = 5 * 60_000;
+/** A strategy whose own scan takes longer than its interval: its observed cycle (×3, up to this) is the bar instead. */
+const SCAN_STALL_CYCLE_CAP_MS = 30 * 60_000;
+/** The observed cycle needs this much watching before it counts. */
+const SCAN_CYCLE_WATCH_MS = 10 * 60_000;
+const cycleSeen = new Map<string, { at: number; n: number }>();
+/**
+ * How long one scan round of a strategy really takes, from its scan_count across the hub's own passes (the engine
+ * stamps last_scan at the start of a round, so a 470 s round on a 60 s interval looked stalled every round).
+ */
+export function observedCycleMs(name: string, count: number | null, now: number, seen = cycleSeen): number | null {
+  if (count === null) return null;
+  const s = seen.get(name);
+  if (!s || count < s.n) { seen.set(name, { at: now, n: count }); return null; }
+  if (now - s.at < SCAN_CYCLE_WATCH_MS || count === s.n) return null;
+  const ms = (now - s.at) / (count - s.n);
+  // keep a sliding window: restart the watch every hour so a strategy that slows down is seen as slow
+  if (now - s.at > 3600_000) seen.set(name, { at: now - SCAN_CYCLE_WATCH_MS, n: Math.max(s.n, count - Math.round(SCAN_CYCLE_WATCH_MS / ms)) });
+  return ms;
+}
 
 const nameOf = (v: unknown): string | null => (typeof v === 'string' ? v : isObj(v) ? str(v.name ?? v.id ?? v.exchange ?? v.chain, 40) : null);
 
@@ -329,7 +348,8 @@ function engineView(data: Record<string, unknown>, now: number): EngineView {
   for (const [name, s] of strategies) {
     if (s.running !== true) continue;
     const last = engineIso(s.last_scan), iv = num(s.scan_interval);
-    if (last && iv && now - Date.parse(last) > Math.max(iv * 3 * 1000, SCAN_STALL_FLOOR_MS)) stalled.push({ name, last });
+    const cycle = observedCycleMs(name, num(s.scan_count), now);
+    if (last && iv && now - Date.parse(last) > Math.max(iv * 3 * 1000, Math.min((cycle ?? 0) * 3, SCAN_STALL_CYCLE_CAP_MS), SCAN_STALL_FLOOR_MS)) stalled.push({ name, last });
   }
   if (stalled.length) {
     stalled.sort((a, b) => Date.parse(a.last) - Date.parse(b.last));

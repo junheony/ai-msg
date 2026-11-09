@@ -19,7 +19,8 @@ import path from 'node:path';
 import type { ApprovalItem, ApprovalsService } from './approvals';
 import { readMarks, writeMarks, type AutopilotMarks } from './autopilot-marks';
 import { gitMergeFact, workTreeOf } from './boss';
-import type { ClaudeModel } from './engines';
+import { scanOpenAiLimit, type ClaudeModel, type EngineId } from './engines';
+import { createSeatQueue, liveSeats, overflowEngine, SEAT_PRIO_LABEL, seatPrio, type SeatPrio, type SeatQueue } from './seats';
 import { forbiddenProcess, forbiddenReason, hasSecret, isLockedMode, PROTECTED_PORTS, redact } from './guard';
 import { procInfo, type JobsService, type ProcInfo, type RunItem } from './jobs';
 import { kstDay } from './loop';
@@ -147,8 +148,12 @@ export interface AutopilotDeps {
   kill?: (pid: number, sig: 'SIGTERM') => void;
   /** Runs argv (no shell); resolves the exit code and the combined output. */
   sh?: (argv: string[], o: { cwd: string; timeoutMs: number }) => Promise<Sh>;
-  /** Headless Claude workers alive on the box. */
+  /** Headless Claude workers holding a seat on the box (seats.ts: finished/dead/grader processes do not). */
   claudeCount?: () => Promise<number>;
+  /** OpenAI (Codex/Hermes) limit hit right now: no overflow when true. */
+  openAiLimited?: () => Promise<boolean>;
+  /** The shared waiting queue (seats.ts, ~/.msg/seats/queue.json). */
+  seats?: SeatQueue;
   mergeFact?: typeof gitMergeFact;
   sleep?: (ms: number) => Promise<void>;
   selfPid?: number;
@@ -197,16 +202,8 @@ const defaultListening = async (): Promise<Map<number, number[]>> => {
   return map;
 };
 
-/** Headless Claude workers (`claude -p …`) alive on the box. Shared with the 자가 개선 루프 for the caps. */
-export const countClaudeWorkers = async (): Promise<number> => {
-  let n = 0;
-  for (const d of await fs.readdir('/proc').catch(() => [] as string[])) {
-    if (!/^\d+$/.test(d)) continue;
-    const argv = (await fs.readFile(`/proc/${d}/cmdline`, 'utf8').catch(() => '')).split('\0');
-    if ((argv[0] === 'claude' || argv[0]!.endsWith('/claude')) && argv[1] === '-p') n++;
-  }
-  return n;
-};
+/** Headless Claude workers (`claude -p …`) holding a seat: a grader call, a stopped/zombie one, or one whose REPORT is long final does not. */
+export const countClaudeWorkers = async (): Promise<number> => (await liveSeats()).busy;
 
 export function createAutopilot(d: AutopilotDeps) {
   const p = autopilotPaths(d.home, d.root);
@@ -217,6 +214,8 @@ export function createAutopilot(d: AutopilotDeps) {
   const kill = d.kill ?? ((pid: number, sig: 'SIGTERM') => process.kill(pid, sig));
   const sh = d.sh ?? defaultSh;
   const claudeCount = d.claudeCount ?? countClaudeWorkers;
+  const openAiLimited = d.openAiLimited ?? (async () => (await scanOpenAiLimit({ home: d.home, now: () => (d.now ?? Date.now)() })) !== null);
+  const seats = d.seats ?? createSeatQueue({ root: d.root, ...(d.now ? { now: d.now } : {}) });
   const mergeFact = d.mergeFact ?? gitMergeFact;
   const sleep = d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const selfPid = d.selfPid ?? process.pid;
@@ -275,15 +274,32 @@ export function createAutopilot(d: AutopilotDeps) {
       const mine = new Set([...Object.keys(st.resumeOf), ...Object.values(st.fixes).map((f) => f.run)]);
       const box = await claudeCount().catch(() => 0);
       let launched = 0;
-      /** null = may launch; else why not. */
+      let launchedClaude = 0;
+      /** null = may launch; else why not (autopilot's own caps; the box's Claude seats are seatFor's). */
       const capWhy = (): string | null => {
         if (st.dispatches >= AP_DAILY_CAP) return `하루 한도 ${AP_DAILY_CAP}회 다 씀`;
         const own = runs.filter((r) => mine.has(r.id) && r.alive).length + launched;
         if (own >= AP_ALIVE_CAP) return `autopilot 작업 ${own}개 실행 중 (최대 ${AP_ALIVE_CAP})`;
-        if (box + launched >= AP_BOX_CAP) return `서버의 Claude 작업 ${box + launched}개 (최대 ${AP_BOX_CAP})`;
         return null;
       };
-      const counted = (id: string) => { st.dispatches++; launched++; mine.add(id); };
+      /**
+       * A Claude seat for one piece of work, by class (장애 > 출하 > 수리 > 신규): free seats minus those kept for better-class
+       * work already waiting. No seat → Codex (code) or Hermes (ops) while OpenAI has quota; else it waits in the queue.
+       */
+      const seatFor = async (o: { key: string; prio: SeatPrio; title: string; code: boolean }): Promise<{ engine: EngineId | null; why: string }> => {
+        const ahead = await seats.ahead(o.prio, o.key).catch(() => []);
+        const used = box + launchedClaude;
+        const full = used >= AP_BOX_CAP ? `서버의 Claude 작업 ${used}개 (최대 ${AP_BOX_CAP})` : used + ahead.length >= AP_BOX_CAP ? `남은 Claude 자리는 먼저 기다리는 일 ${ahead.length}건 몫` : null;
+        if (!full) { if (!dry) await seats.done(o.key).catch(() => {}); return { engine: 'claude', why: '' }; }
+        const ov = overflowEngine({ code: o.code, openAiLimited: await openAiLimited().catch(() => true) });
+        if (ov) { if (!dry) await seats.done(o.key).catch(() => {}); return { engine: ov, why: `${full} → ${ov === 'codex' ? 'Codex' : 'Hermes'}` }; }
+        const pos = dry ? 0 : await seats.wait({ key: o.key, prio: o.prio, title: o.title, by: 'msg-autopilot' }).catch(() => 0);
+        return { engine: null, why: `${full}, Codex·Hermes 한도 — 대기열${pos ? ` ${pos}번` : ''} (${SEAT_PRIO_LABEL[o.prio]})` };
+      };
+      /** The router's pick on a Claude seat; the overflow engine (no model) otherwise. */
+      const onSeat = (pk: { engine: 'claude' | 'codex'; model?: ClaudeModel; why: string }, seat: { engine: EngineId | null; why: string }): { engine: EngineId; model?: ClaudeModel; why: string } =>
+        seat.engine === 'claude' || seat.engine === null ? pk : { engine: seat.engine, why: `${pk.why} · ${seat.why}` };
+      const counted = (id: string, engine: EngineId) => { st.dispatches++; launched++; if (engine === 'claude') launchedClaude++; mine.add(id); };
 
       const waitDead = async (pids: number[]) => {
         for (let i = 0; i < 15; i++) {
@@ -351,13 +367,15 @@ export function createAutopilot(d: AutopilotDeps) {
         const cap = capWhy();
         if (cap) { acts.push({ item: r.id, cls: 'stalled', act: '종료 후 재개', result: `미룸 — ${cap} (다음 주기)`, ok: false }); continue; }
         const brief = (await d.jobs.read(r.id, 'brief').catch(() => ({ text: '' }))).text;
-        const pk = await pick(r.title, brief.slice(0, 4000), r.cwd);
+        const seat = await seatFor({ key: `resume:${r.id}`, prio: seatPrio({ kind: 'repair', text: `${r.title}\n${brief.slice(0, 400)}` }), title: r.title, code: !!r.cwd });
+        if (!seat.engine) { acts.push({ item: r.id, cls: 'stalled', act: '종료 후 재개', result: `미룸 — ${seat.why}`, ok: false }); continue; }
+        const pk = onSeat(await pick(r.title, brief.slice(0, 4000), r.cwd), seat);
         if (dry) { acts.push({ item: r.id, cls: 'stalled', act: `종료 후 재개 (${pk.engine}${pk.model ? ` ${pk.model}` : ''})`, result: `예정 · ${quiet} 조용함`, ok: true }); continue; }
         for (const x of pids) { try { kill(x, 'SIGTERM'); } catch { /* gone */ } }
         if (!(await waitDead(pids))) { acts.push({ item: r.id, cls: 'stalled', act: 'SIGTERM', result: '15초 안에 끝나지 않음 — 다음 주기에 다시 봄', ok: false }); continue; }
         try {
           const res = await d.jobs.rerun(r.id, pk.engine, { ...(pk.model ? { model: pk.model } : {}), note: resumeNote({ run: r, movedAt: r.movedAt, tries: ch.tries + 1, at }) });
-          ch.tries++; ch.keys.push(key); st.chains[chain] = ch; st.resumeOf[res.run.id] = chain; counted(res.run.id);
+          ch.tries++; ch.keys.push(key); st.chains[chain] = ch; st.resumeOf[res.run.id] = chain; counted(res.run.id, pk.engine);
           acts.push({ item: r.id, cls: 'stalled', act: `종료 후 재개 (${pk.engine}${pk.model ? ` ${pk.model}` : ''}, ${pk.why})`, result: `${res.jobDir} 시작 · 재개 ${ch.tries}/${AP_MAX_TRIES}`, ok: true });
         } catch (e) {
           acts.push({ item: r.id, cls: 'stalled', act: '재개', result: `실패: ${(e as Error).message.slice(0, 160)}`, ok: false });
@@ -476,6 +494,8 @@ export function createAutopilot(d: AutopilotDeps) {
         const cap = capWhy();
         if (cap) { acts.push({ item: b.branch, cls: 'blocked', act: '수리 작업 보내기', result: `미룸 — ${cap}`, ok: false }); continue; }
         const title = `자동 수리: ${b.branch} main 위로 다시 올리기`;
+        const seat = await seatFor({ key: subject, prio: seatPrio({ kind: 'ship', text: `${b.run.title}\n${b.run.summary ?? ''}` }), title, code: true });
+        if (!seat.engine) { acts.push({ item: b.branch, cls: 'blocked', act: '수리 작업 보내기', result: `미룸 — ${seat.why}`, ok: false }); continue; }
         const brief = [
           `# ${title}`, '',
           `msg-autopilot 이 \`${tilde(b.dir)}\` (브랜치 \`${b.branch}\`) 를 main 에 머지하려다 막혔습니다: ${b.why.replace(/:.*$/, '')}.`,
@@ -490,17 +510,19 @@ export function createAutopilot(d: AutopilotDeps) {
           '- 띄운 dev/preview 서버는 끝날 때 끄고 REPORT 에 `남긴 프로세스:` 를 적기.',
         ].join('\n');
         if (dry) { acts.push({ item: b.branch, cls: 'blocked', act: '수리 작업 보내기', result: '예정', ok: true }); continue; }
-        const pk = await pick(title, brief, tilde(b.dir));
+        const pk = onSeat(await pick(title, brief, tilde(b.dir)), seat);
         try {
           const res = await d.jobs.create({ mode: 'msg', engine: pk.engine, ...(pk.model ? { model: pk.model } : {}), brief, title, cwd: tilde(b.dir) });
-          st.fixes[subject] = { run: res.run.id, at }; counted(res.run.id);
+          st.fixes[subject] = { run: res.run.id, at }; counted(res.run.id, pk.engine);
           marks.runs[b.run.id] = { note: `msg-autopilot: 수리 작업 ${res.jobDir} 진행 중`, hide: true, at };
           acts.push({ item: b.branch, cls: 'blocked', act: `수리 작업 보냄 (${pk.engine}${pk.model ? ` ${pk.model}` : ''})`, result: res.jobDir, ok: true });
         } catch (e) {
           acts.push({ item: b.branch, cls: 'blocked', act: '수리 작업 보내기', result: `거절: ${(e as Error).message.slice(0, 160)}`, ok: false });
         }
       }
-      for (const r of runs) {
+      // 오너 체감 장애 first (seats.ts), then oldest-listed order as before
+      const repairPrio = (r: RunItem) => seatPrio({ kind: 'repair', text: [r.title, r.status, r.reason].filter(Boolean).join('\n') });
+      for (const r of [...runs].sort((a, b) => repairPrio(a) - repairPrio(b))) {
         if (handled.has(r.id) || r.alive || r.working || (r.statusKind !== 'blocked' && r.statusKind !== 'partial')) continue;
         if (r.root !== 'jobs' && r.root !== 'wt') continue;
         if (now() - endMs(r) > BLOCKED_DAYS * 86400_000) continue;
@@ -538,11 +560,13 @@ export function createAutopilot(d: AutopilotDeps) {
           '- 띄운 dev/preview 서버는 끝날 때 끄고 REPORT 에 `남긴 프로세스:` 를 적기.',
         ].join('\n');
         if (forbiddenReason(title, brief) || hasSecret(brief)) { acts.push({ item: r.id, cls: 'locked', act: '분류만', result: '브리프가 가드에 걸림 — 오너/해당 채팅 몫', ok: false }); continue; }
+        const seat = await seatFor({ key: `fix:${r.id}`, prio: repairPrio(r), title, code: r.root === 'wt' || !!r.cwd });
+        if (!seat.engine) { acts.push({ item: r.id, cls: 'blocked', act: '수리 작업 보내기', result: `미룸 — ${seat.why}`, ok: false }); continue; }
         if (dry) { acts.push({ item: r.id, cls: 'blocked', act: '수리 작업 보내기', result: `예정 · ${reason.slice(0, 100)}`, ok: true }); continue; }
-        const pk = await pick(title, brief, cwd);
+        const pk = onSeat(await pick(title, brief, cwd), seat);
         try {
           const res = await d.jobs.create({ mode: r.mode ?? 'msg', engine: pk.engine, ...(pk.model ? { model: pk.model } : {}), brief, title, cwd });
-          st.fixes[r.id] = { run: res.run.id, at }; counted(res.run.id);
+          st.fixes[r.id] = { run: res.run.id, at }; counted(res.run.id, pk.engine);
           marks.runs[r.id] = { note: `msg-autopilot: 수리 작업 ${res.jobDir} 진행 중`, hide: true, at };
           acts.push({ item: r.id, cls: 'blocked', act: `수리 작업 보냄 (${pk.engine}${pk.model ? ` ${pk.model}` : ''})`, result: res.jobDir, ok: true });
         } catch (e) {
