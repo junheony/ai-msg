@@ -210,10 +210,11 @@ describe('self-improvement loop', () => {
 
   it('목표 점검: one read-only job per tab a day, the given (worst-first) order; the decision names the tab', async () => {
     const jobs = mkJobs();
+    await fs.mkdir(path.join(root, 'loop'), { recursive: true });
     const gap = (tab: string, alerts: { level: 'down' | 'warn' | 'info'; text: string; since: string }[] = []) => ({ tab, goals: [`${tab} 목표`], source: 's', where: null, file: path.join(home, 'wiki', 'goals', `${tab}.md`), alerts });
     const loop = createLoop({ root, home, now: () => t, jobs, approvals: createApprovals({ root, now: () => new Date(t) }), pick: async () => pick, openAiLimited: async () => openAi,
       goals: async () => [gap('quant', [{ level: 'down', text: 'x', since: '' }]), gap('msg')] });
-    await loop.setEnabled(true);
+    await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 1 }));
     t += 60_000;
     expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', goal: 'quant', engine: 'claude', model: 'sonnet' });
     expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', goal: 'msg' });
@@ -222,6 +223,8 @@ describe('self-improvement loop', () => {
     expect(spawned).toHaveLength(2);
     const st = await loop.status();
     expect(st.goals?.map((g) => g.tab)).toEqual(['quant', 'msg']);
+    // outside the daily cap: they neither count toward it nor stop at it
+    expect(st.today).toBe(0);
   });
 
   it('a chain waiting on an owner decision (승인 대기: <id>, still pending) drafts nothing until it is decided', async () => {

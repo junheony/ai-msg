@@ -7,7 +7,7 @@
  *   KILL file (`~/.msg/loop/KILL`)  → nothing starts, and every running loop job gets SIGTERM. Removing the file by hand
  *                                     is the only way back (the hub never deletes it).
  *   switch off                       → nothing starts (the default; the switch is config.json `enabled`).
- *   daily cap                        → at most this many launches per KST day (stalls, waits and asks are still decided).
+ *   daily cap                        → at most this many launches per KST day (stalls, waits and asks are still decided; 목표 점검 jobs are outside it).
  *   seats                            → Claude full, or better-class work waiting (seats.ts) → Codex (code) / Hermes (ops).
  *   approval wait                    → a run whose REPORT says `승인 대기: <id>` (still pending) waits; no next draft.
  *   goals                            → idle: one read-only 목표 점검 job per tab per KST day (goals.ts, ~/wiki/goals).
@@ -66,7 +66,7 @@ export interface LoopStall { root: string; run: string; reason: string; at: stri
 
 interface LoopState {
   handled: Record<string, { at: string; act: LoopAct; tries?: number }>;
-  launches: { at: string; run: string; job: string; engine: EngineId; depth: number; title?: string }[];
+  launches: { at: string; run: string; job: string; engine: EngineId; depth: number; title?: string; goal?: string }[];
   /** chain root → failure keys of its BLOCKED runs, oldest first. */
   failures: Record<string, string[]>;
   stalled: LoopStall[];
@@ -257,7 +257,8 @@ export function createLoop(deps: LoopDeps) {
     }
     return full;
   };
-  const todayCount = (st: LoopState) => st.launches.filter((l) => kstDay(Date.parse(l.at)) === kstDay(now())).length;
+  // 목표 점검 jobs are not counted: they are bounded on their own (one per tab a day, read-only)
+  const todayCount = (st: LoopState) => st.launches.filter((l) => !l.goal && kstDay(Date.parse(l.at)) === kstDay(now())).length;
   const save = async (st: LoopState) => {
     // keep the state small: the last 500 handled runs, 60 launches, 20 stalls
     const h = Object.entries(st.handled).sort((a, b) => b[1].at.localeCompare(a[1].at)).slice(0, 500);
@@ -432,7 +433,7 @@ export function createLoop(deps: LoopDeps) {
       let capped: string | null = null;
       let seatFull: string | null = null;
       const launchStep = async (o: { r: { id: string; statusKind: RunItem['statusKind'] }; title: string; brief: string; cwd: string | null; loop: RunLoop; route?: RouteVerdict | null; act: 'launched' | 'sent-back'; note: string; goal?: string }): Promise<LoopDecision[]> => {
-        if (capped) { await done({ act: 'daily-cap', why: capped }); return out; }
+        if (capped && !o.goal) { await done({ act: 'daily-cap', why: capped }); return out; }
         const eng = seatFull ? await overflow(seatFull, o.cwd) : await chooseEngine(cfg);
         if (!eng.engine) { await done({ act: seatFull ? 'busy' : 'no-engine', run: o.r.id, why: eng.why }); return out; }
         // the seat check wins (a full Claude week → Codex); otherwise the router's engine: Codex, or Claude with its model.
@@ -449,7 +450,7 @@ export function createLoop(deps: LoopDeps) {
         }
         try {
           const res = await deps.jobs.create({ mode: o.cwd ? 'msg' : 'ops', engine, ...(model ? { model } : {}), brief: o.brief, title: o.title, ...(o.cwd ? { cwd: o.cwd } : {}), ...(o.goal ? {} : { nextOf: o.r.id }), loop: o.loop });
-          st.launches.push({ at: iso(), run: o.r.id, job: res.jobDir, engine, depth: o.loop.depth, title: o.title });
+          st.launches.push({ at: iso(), run: o.r.id, job: res.jobDir, engine, depth: o.loop.depth, title: o.title, ...(o.goal ? { goal: o.goal } : {}) });
           if (o.goal) st.goals[o.goal] = { day: kstDay(now()), job: res.jobDir, title: o.title, at: iso() };
           await done({ act: o.act, run: o.r.id, job: res.jobDir, engine, ...(model ? { model } : {}), depth: o.loop.depth, why: `${o.note ? `${o.note} · ` : ''}${why}`.replace(/^ · /, ''), ...(route ? { route: routeLine(route) } : {}), ...(o.goal ? { goal: o.goal } : {}) });
         } catch (err) {
