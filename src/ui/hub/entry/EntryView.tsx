@@ -25,7 +25,7 @@ import { fmtKstFull } from '../time';
 import { liveEntryApi, ENTRY_POLL_MS, type EntryApi } from './api';
 import { EntryChart, type ChartLine, type PlanLine } from './EntryChart';
 import {
-  baseSymbolOf, bestNetR, buildEntryHash, COST_NOTE, ema, entryCards, entryCounts, ENTRY_DEFAULTS, ENTRY_LAYERS, isEntryError, LAYER_KO, liveNetR, nearestVpZones, netR, parseEntryHash,
+  baseSymbolOf, bestNetR, buildEntryHash, COST_NOTE, ema, entryCards, entryCounts, ENTRY_DEFAULTS, ENTRY_LAYERS, isEntryError, LAYER_KO, liveNetR, nearestVpZones, netR, noSetupReason, DEFAULT_MIN_R, parseEntryHash,
   mergeBands, pickEntrySymbol, riskPct, splitCards, srSymbolOf, withLayer, wvBandsInRange, type ChartBand, type EntryCoin, type EntryFilter, type EntryHashState, type EntryRow, type EntryScenario, type EntryTf, type PriceBand,
 } from './entryModel';
 import { FLOW_KO, fixFcv, type FcvFlowFeed } from './fcvFlow';
@@ -38,6 +38,8 @@ export const RESEARCH_WORD = '미검증 · 연구용';
 export const NO_NEXUS = 'NEXUS 관측 없음';
 const DIR_KO = { LONG: '롱', SHORT: '숏' } as const;
 const FILTERS: { f: EntryFilter; label: string }[] = [{ f: 'all', label: '전체' }, { f: 'ok', label: '조건 충족' }, { f: 'long', label: '롱' }, { f: 'short', label: '숏' }];
+/** The finder's gate as the envelope's cfg states it (the server grades `ok` with the same min_R). */
+interface Gate { minR: number; entryMaxAtr: number }
 const TREND_KO: Record<string, string> = { up: '상승 (4h EMA50 위)', down: '하락 (4h EMA50 아래)', flat: '횡보' };
 
 const px = (v: number | null | undefined, ref?: number): string => (v === null || v === undefined || !Number.isFinite(v) ? '—' : v.toLocaleString('en-US', { minimumFractionDigits: precisionOf(ref ?? v), maximumFractionDigits: precisionOf(ref ?? v) }));
@@ -49,7 +51,8 @@ const STATUS_KO: Record<FrozenMeta['status'], string> = { pending: '대기', tri
 
 /* ───────── pieces ───────── */
 
-function Card({ row, on, href }: { row: EntryRow; on: boolean; href: string }) {
+function Card({ row, on, href, gate }: { row: EntryRow; on: boolean; href: string; gate: Gate }) {
+  const { minR, entryMaxAtr } = gate;
   if (isEntryError(row)) return <li className="en-card err" data-testid={`en-card-${row.sym}`}><a href={href} className={on ? 'on' : ''} aria-current={on ? 'true' : undefined}><b className="en-sym">{row.sym}</b> <span className="en-note">오류 · {saidError(row.error)}</span></a></li>;
   const b = row.best;
   const net = bestNetR(row);
@@ -60,7 +63,7 @@ function Card({ row, on, href }: { row: EntryRow; on: boolean; href: string }) {
           <b className="en-sym">{row.sym}</b>
           {b && <span className={`en-dir ${b.dir.toLowerCase()}`}>{DIR_KO[b.dir]}</span>}
           <span className="en-px">{px(row.price)} <span className={row.ch24 !== null && row.ch24 < 0 ? 'neg' : 'pos'}>{pct(row.ch24)}</span></span>
-          {b ? <span className="en-r" title={`1차 목표까지 순 R · ${COST_NOTE}`}>{r(net)}<small>1차{b.frozen ? ' · 고정' : ''}</small></span> : <span className="en-note">{row.no_setup ? '자리 없음 (1 ATR 안에 레벨 없음)' : '계획 없음'}</span>}
+          {b ? <span className="en-r" title={`1차 목표까지 순 R · ${COST_NOTE}`}>{r(net)}<small>1차{b.frozen ? ' · 고정' : ''}</small></span> : <span className="en-note">{noSetupReason(row, minR, entryMaxAtr)}</span>}
         </div>
         {b && (
           <div className="en-card-nums">
@@ -69,7 +72,7 @@ function Card({ row, on, href }: { row: EntryRow; on: boolean; href: string }) {
         )}
         <div className="en-card-meta">
           <span>ATR {pct(row.atr_pct, 1)}</span><span>RSI 4h {row.rsi4h?.toFixed(0) ?? '—'}</span>
-          {b && !b.ok && <span className="en-chip weak">R {b.Rbest.toFixed(1)} · 조건 미충족</span>}
+          {b && !b.ok && <span className="en-chip weak">1차 순 {r(net)} · 조건 미충족</span>}
           {b?.warn.map((w) => <span key={w} className="en-chip warn">{w}</span>)}
         </div>
       </a>
@@ -90,7 +93,7 @@ function FreezeStrip({ f, price }: { f: FrozenMeta; price: number }) {
   );
 }
 
-function PlanCard({ s, coin }: { s: EntryScenario; coin: EntryCoin }) {
+function PlanCard({ s, coin, minR }: { s: EntryScenario; coin: EntryCoin; minR: number }) {
   const p = coin.price;
   const num = (label: string, v: number, sub: string, cls = '') => <div className={`en-pc-num ${cls}`}><dt>{label}</dt><dd>{px(v, p)}<small>{sub}</small></dd></div>;
   const n1 = netR(s.dir, s.entry, s.sl, s.t1), n2 = s.t2 !== null ? netR(s.dir, s.entry, s.sl, s.t2) : null;
@@ -100,7 +103,7 @@ function PlanCard({ s, coin }: { s: EntryScenario; coin: EntryCoin }) {
       <div className="en-pc-head">
         <span className={`en-pc-dir ${s.dir.toLowerCase()}`}>{DIR_KO[s.dir]}</span>
         <span className="en-pc-state">{s.frozen ? STATUS_KO[s.frozen.status] : '고정 전'}</span>
-        <span className="en-pc-gate">{s.ok ? <span className="en-chip ok">R ≥ 2</span> : <span className="en-chip weak">R {s.Rbest.toFixed(1)} 미충족</span>}{s.warn.map((w) => <span key={w} className="en-chip warn">{w}</span>)}</span>
+        <span className="en-pc-gate">{s.ok ? <span className="en-chip ok">1차 순 R ≥ {minR}</span> : <span className="en-chip weak">1차 순 {r(n1)} 미충족</span>}{s.warn.map((w) => <span key={w} className="en-chip warn">{w}</span>)}</span>
       </div>
       <dl className="en-pc-nums">
         {num('진입', s.entry, `현재가 대비 ${pct((s.entry / p - 1) * 100, 1)}`)}
@@ -114,17 +117,18 @@ function PlanCard({ s, coin }: { s: EntryScenario; coin: EntryCoin }) {
   );
 }
 
-function Plan({ coin }: { coin: EntryCoin }) {
+function Plan({ coin, gate }: { coin: EntryCoin; gate: Gate }) {
+  const { minR, entryMaxAtr } = gate;
   const b = coin.best;
-  if (!b) return <p className="en-empty" data-testid="en-plan-none">{coin.no_setup ? '지금 자리 없음 · 현재가 1 ATR 안에 레벨이 없음' : '계획 없음'}</p>;
+  if (!b) return <p className="en-empty" data-testid="en-plan-none">{`지금 계획 없음 · ${noSetupReason(coin, minR, entryMaxAtr)}`}</p>;
   const other = coin.scenarios.filter((s) => s.dir !== b.dir);
   return (
     <div data-testid="en-plan">
-      <PlanCard s={b} coin={coin} />
+      <PlanCard s={b} coin={coin} minR={minR} />
       {other.map((s) => (
         <details key={s.dir} className="sr-fold en-other" data-testid="en-plan-other">
           <summary><span className="sr-fold-title">반대 방향 {DIR_KO[s.dir]}</span><span className="sr-fold-note">1차 {r(netR(s.dir, s.entry, s.sl, s.t1))}</span></summary>
-          <PlanCard s={s} coin={coin} />
+          <PlanCard s={s} coin={coin} minR={minR} />
         </details>
       ))}
     </div>
@@ -223,6 +227,7 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
   const nexusRow = sym ? nexusRows.find((x) => baseSymbolOf(x.sym) === baseSymbolOf(sym)) ?? null : null;
   const link = (over: Partial<EntryHashState>) => buildEntryHash({ ...st, sym, ...over });
   const cfg = list.data?.cfg ?? {};
+  const gate: Gate = { minR: typeof cfg.min_R === 'number' ? cfg.min_R : DEFAULT_MIN_R, entryMaxAtr: typeof cfg.entry_max_atr === 'number' ? cfg.entry_max_atr : 1 };
   const srLine = !sym ? null : sr.error ? `SR 핵심: ${/구간 없음/.test(sr.error) ? `${srSymbolOf(sym)} 구간 없음 (스냅샷에 이 심볼 없음)` : saidError(sr.error)}`
     : !sr.data ? 'SR 핵심: 읽는 중…'
     : !srFresh ? `SR 핵심: 스냅샷 ${srAgeH !== null ? srStaleLabel(srAgeH) : '시각 미상'} · 오래됨 → 차트·레벨에서 제외`
@@ -251,14 +256,14 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
         <div className="en-grid">
           <div className="en-list" data-testid="en-list">
             <ol className="en-cards">
-              {setups.map((row) => <Card key={row.sym} row={row} on={row.sym === sym} href={link({ sym: row.sym })} />)}
+              {setups.map((row) => <Card key={row.sym} row={row} on={row.sym === sym} href={link({ sym: row.sym })} gate={gate} />)}
               {list.data && setups.length === 0 && <li className="en-empty">{list.data.scanned === 0 ? '첫 스캔 중…' : '이 필터에 해당하는 자리 없음'}</li>}
               {!list.data && !list.error && <li className="en-empty">읽는 중…</li>}
             </ol>
             {rest.length > 0 && (
               <details className="sr-fold en-fold" data-testid="en-fold" open={rest.some((row) => row.sym === sym)}>
-                <summary><span className="sr-fold-title">자리 없음·오류 {rest.length}</span></summary>
-                <ol className="en-cards">{rest.map((row) => <Card key={row.sym} row={row} on={row.sym === sym} href={link({ sym: row.sym })} />)}</ol>
+                <summary><span className="sr-fold-title">계획 없음·오류 {rest.length}</span></summary>
+                <ol className="en-cards">{rest.map((row) => <Card key={row.sym} row={row} on={row.sym === sym} href={link({ sym: row.sym })} gate={gate} />)}</ol>
               </details>
             )}
           </div>
@@ -284,7 +289,7 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
             {coin && !isEntryError(coin) && (
               <div className="en-sel" data-testid="en-sel">
                 <h4>계획</h4>
-                <Plan coin={coin} />
+                <Plan coin={coin} gate={gate} />
                 <h4>근거</h4>
                 <ul className="en-why" data-testid="en-why">
                   <li className="long" data-testid="en-sr">{srLine?.replace(/^SR 핵심: /, 'SR ')}</li>
@@ -307,7 +312,7 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
                   <div>
                     <ul className="en-rules">
                       <li>레벨: 4h 완성봉 {String(cfg.bars ?? 300)}개 매물대({String(cfg.rows ?? 40)}행) 의 HVN(≥{String(cfg.hvn_min ?? 0.2)}×POC)·POC·VAH·VAL + 스윙 고저(±{String(cfg.swing_k ?? 6)}봉) → 현재가 ±{String(cfg.near_excl_atr ?? 0.3)} ATR 안 제외, 변 당 2개(간격 ≥{String(cfg.min_gap_atr ?? 0.7)} ATR).</li>
-                      <li>계획: 가장 가까운 레벨이 {String(cfg.entry_max_atr ?? 1)} ATR 안이면 진입 = 그 레벨, 손절 = 진입 − 1.0~1.5 ATR(여유 {String(cfg.sl_buf_atr ?? 0.3)} ATR), 목표 = 반대편 레벨 1·2. R = 목표 거리 ÷ 손절 거리. 조건 충족 = R ≥ {String(cfg.min_R ?? 2)}.</li>
+                      <li>계획: 가장 가까운 레벨이 {String(cfg.entry_max_atr ?? 1)} ATR 안이면 진입 = 그 레벨, 손절 = 진입 − 1.0 ATR (숏은 +), 목표 = 반대편 레벨 1·2. R = 목표 거리 ÷ 손절 거리. 조건 충족 = 1차 목표 순 R(비용 후) ≥ {String(cfg.min_R ?? 2)} — 카드에 보이는 그 숫자.</li>
                       <li>경고: RSI(4h) ≥ {String(cfg.rsi_hot ?? 80)} 과열 · ≥ {String(cfg.rsi_warn ?? 70)} 주의 · 4h EMA{String(cfg.ema_trend ?? 50)} 역행 · 과매도. 경고 1개당 R에서 1.0 을 빼고 방향을 고른다.</li>
                       <li>선행 정보: 4h 는 진행 중 봉을 뺀다(선행 없음). 단, 현재가·RSI 1h 는 진행 중 1h 봉을 포함하고, 스윙 확인은 {String(cfg.swing_k ?? 6)}봉 늦다. 캐시 {String(cfg.cache_sec ?? 60)}초.</li>
                       <li>비용: 화면의 R = {COST_NOTE}.</li>

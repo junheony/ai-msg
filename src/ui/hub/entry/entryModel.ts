@@ -8,6 +8,7 @@
  */
 
 import type { EntryUniverseCounts, FrozenMeta } from '../../../shared/entry-plan';
+import { ENTRY_COST, netR } from '../../../shared/entry-plan';
 
 export type EntryTf = '1h' | '4h';
 export type EntryFilter = 'all' | 'ok' | 'long' | 'short';
@@ -40,11 +41,7 @@ export interface WvpResponse { symbol: string; n: number; lo: number; hi: number
 
 /* ───────── cost model ───────── */
 
-/**
- * The lab 타점 page's own cost assumption (its inline script: FEE 0.0005, SLIP 0.0003): taker fee each side plus slippage
- * on the entry only. Funding, exit slippage and partial fills are NOT in it — the 연구 노트 says so next to every R.
- */
-export const ENTRY_COST = { fee: 0.0005, slip: 0.0003 } as const;
+export { ENTRY_COST, grossR, netR, passesMinR, DEFAULT_MIN_R } from '../../../shared/entry-plan';
 /** R from a price taken now instead of the frozen entry (same stop and target, costs applied); null once the price is past either. */
 export function liveNetR(s: Pick<EntryScenario, 'dir' | 'sl'>, price: number, target: number, cost = ENTRY_COST): number | null {
   const risk = s.dir === 'LONG' ? price - s.sl : s.sl - price, room = s.dir === 'LONG' ? target - price : price - target;
@@ -53,18 +50,6 @@ export function liveNetR(s: Pick<EntryScenario, 'dir' | 'sl'>, price: number, ta
 }
 export const COST_NOTE = '테이커 0.05%/편도 + 진입 슬리피지 0.03% · 펀딩·청산 슬리피지 미포함 (연구소 타점 페이지의 가정)';
 
-/** Target distance over stop distance, sign by direction; null when the stop sits on the entry. */
-export function grossR(dir: EntryScenario['dir'], entry: number, sl: number, target: number): number | null {
-  const risk = Math.abs(entry - sl);
-  if (!(risk > 0) || !Number.isFinite(target)) return null;
-  return (dir === 'LONG' ? target - entry : entry - target) / risk;
-}
-/** `grossR` minus the cost model's drag, in R: (entry × (fee + slip) + target × fee) / stop distance. */
-export function netR(dir: EntryScenario['dir'], entry: number, sl: number, target: number, cost = ENTRY_COST): number | null {
-  const g = grossR(dir, entry, sl, target);
-  if (g === null) return null;
-  return g - (entry * (cost.fee + cost.slip) + target * cost.fee) / Math.abs(entry - sl);
-}
 /** Stop distance as a share of the entry (%), always positive. */
 export const riskPct = (entry: number, sl: number): number | null => (entry > 0 ? (Math.abs(entry - sl) / entry) * 100 : null);
 /** How many ATRs a level sits from the price (signed: above > 0). */
@@ -73,6 +58,23 @@ export const atrDist = (level: number, price: number, atr: number): number | nul
 /* ───────── rows ───────── */
 
 export const bestNetR = (r: EntryRow): number | null => (isEntryError(r) || !r.best ? null : netR(r.best.dir, r.best.entry, r.best.sl, r.best.t1));
+
+/**
+ * Why a coin has no plan, said the way it actually is (audit X4): the finder sets `no_setup` both when no level is near
+ * and when its scenarios fail the R gate, and it needs a level on each side (the opposite one is the target).
+ */
+export function noSetupReason(c: Pick<EntryCoin, 'scenarios' | 'sup' | 'res' | 'price' | 'atr'>, minR = 2, entryMaxAtr = 1): string {
+  if (c.scenarios.length) {
+    const best = Math.max(...c.scenarios.map((s) => netR(s.dir, s.entry, s.sl, s.t1) ?? -Infinity));
+    return `1차 순 R ${Number.isFinite(best) ? best.toFixed(2) : '—'} < ${minR} · 조건 미충족`;
+  }
+  const sup = c.sup ?? [], res = c.res ?? [];
+  if (!sup.length && !res.length) return '위·아래 모두 레벨 없음';
+  if (!res.length) return '지지만 있음 · 위 저항(목표) 없어 계획 불가';
+  if (!sup.length) return '저항만 있음 · 아래 지지(목표) 없어 계획 불가';
+  const d = (v: number) => (c.atr > 0 ? (Math.abs(v - c.price) / c.atr).toFixed(1) : '—');
+  return `현재가 ${entryMaxAtr} ATR 안에 레벨 없음 (지지 ${d(sup[0]!)} · 저항 ${d(res[0]!)} ATR)`;
+}
 
 /** Keep the rows the filter asks for, in the page's order: a plan first (net R descending), then no setup, then errors. */
 export function entryCards(rows: readonly EntryRow[], filter: EntryFilter): EntryRow[] {
@@ -205,7 +207,7 @@ export function resolveLabels(items: readonly LabelIn[], plotH: number, gap = 2)
 
 export interface EntryHashState { sym: string | null; tf: EntryTf; filter: EntryFilter; layers: EntryLayer[]; mobile: EntryMobile }
 export const ENTRY_LAYERS: readonly EntryLayer[] = ['ema', 'vwma', 'sr', 'vp', 'plan', 'wv', 'pc'];
-export const LAYER_KO: Record<EntryLayer, string> = { ema: 'EMA 50·200', vwma: 'VWMA 100', sr: 'SR 핵심', vp: '매물대', plan: '계획선', wv: '주봉 매물대', pc: '이전 사이클 매물대' };
+export const LAYER_KO: Record<EntryLayer, string> = { ema: 'EMA50 · SMA200(4H)', vwma: 'VWMA 100', sr: 'SR 핵심', vp: '매물대', plan: '계획선', wv: '주봉 매물대', pc: '이전 사이클 매물대' };
 export const DEFAULT_LAYERS: readonly EntryLayer[] = ['ema', 'vwma', 'sr', 'vp', 'plan', 'pc'];
 export const ENTRY_DEFAULTS: EntryHashState = { sym: null, tf: '4h', filter: 'all', layers: [...DEFAULT_LAYERS], mobile: 'list' };
 const SYM_RE = /^[A-Za-z0-9]{2,20}$/;

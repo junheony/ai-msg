@@ -32,3 +32,31 @@ export interface CycleProfile {
   poc: number; vah: number; val: number; levels: CycleLevel[]; computedAt: number;
 }
 export type CycleResponse = { symbol: string; cycle: CycleProfile | null; reason?: string };
+
+/* ───────── cost model + grade (one rule for the server's freeze gate and the view's 조건 충족) ───────── */
+
+/**
+ * The lab 타점 page's own cost assumption (its inline script: FEE 0.0005, SLIP 0.0003): taker fee each side plus slippage
+ * on the entry only. Funding, exit slippage and partial fills are NOT in it — the 연구 노트 says so next to every R.
+ */
+export const ENTRY_COST = { fee: 0.0005, slip: 0.0003 } as const;
+export const DEFAULT_MIN_R = 2;
+
+/** Target distance over stop distance, sign by direction; null when the stop sits on the entry. */
+export function grossR(dir: FrozenDir, entry: number, sl: number, target: number): number | null {
+  const risk = Math.abs(entry - sl);
+  if (!(risk > 0) || !Number.isFinite(target)) return null;
+  return (dir === 'LONG' ? target - entry : entry - target) / risk;
+}
+/** `grossR` minus the cost model's drag, in R: (entry × (fee + slip) + target × fee) / stop distance. */
+export function netR(dir: FrozenDir, entry: number, sl: number, target: number, cost: { fee: number; slip: number } = ENTRY_COST): number | null {
+  const g = grossR(dir, entry, sl, target);
+  if (g === null) return null;
+  return g - (entry * (cost.fee + cost.slip) + target * cost.fee) / Math.abs(entry - sl);
+}
+
+/**
+ * 조건 충족 = the R the card shows — 1차 목표, after costs — at or above `minR`. The finder's own `ok` is max(R1, R2) ≥ 2
+ * before costs, so a 0.99R first target passed on the strength of a far second one (audit X3); MSG never trusts it.
+ */
+export const passesMinR = (s: { dir: FrozenDir; entry: number; sl: number; t1: number }, minR: number = DEFAULT_MIN_R): boolean => (netR(s.dir, s.entry, s.sl, s.t1) ?? -Infinity) >= minR;

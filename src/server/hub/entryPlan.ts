@@ -12,6 +12,7 @@ import path from 'node:path';
 import type { CycleService } from './entryCycle';
 import { CYCLE_SYMBOL_RE } from './entryCycle';
 import type { EntryUniverseCounts, FrozenDir, FrozenMeta, FrozenSetup, FrozenTrigger } from '../../shared/entry-plan';
+import { DEFAULT_MIN_R, passesMinR } from '../../shared/entry-plan';
 
 export const ENTRY_PLAN_PREFIX = '/api/hub/entry';
 export const ENTRY_CYCLE_PREFIX = '/api/hub/entry/cycle';
@@ -110,12 +111,23 @@ export function liveTouch(f: FrozenSetup, price: number, now: number): void {
 }
 
 const metaOf = (f: FrozenSetup): FrozenMeta => ({ key: f.key, zoneId: f.zoneId, tf: f.tf, createdAt: f.createdAt, signalBarClose: f.signalBarClose, triggerType: f.triggerType, triggerPrice: f.triggerPrice, expiryBars: f.expiryBars, expiresAt: f.expiresAt, invalidation: f.invalidation, status: f.status, statusAt: f.statusAt, t1Hit: f.t1Hit });
-const scenarioOf = (f: FrozenSetup): FinderScenario => ({ dir: f.dir, entry: f.entry, sl: f.sl, t1: f.t1, t2: f.t2, R1: f.R1, R2: f.R2, warn: f.warn, Rbest: Math.max(f.R1, f.R2 ?? 0), ok: true, frozen: metaOf(f) });
+const scenarioOf = (f: FrozenSetup, minR: number): FinderScenario => ({ dir: f.dir, entry: f.entry, sl: f.sl, t1: f.t1, t2: f.t2, R1: f.R1, R2: f.R2, warn: f.warn, Rbest: Math.max(f.R1, f.R2 ?? 0), ok: passesMinR(f, minR), frozen: metaOf(f) });
+
+/**
+ * Re-grade the finder's row on the R the card shows: `ok` = 1차 목표 순 R ≥ min_R (the finder's own is max(R1, R2) ≥ 2
+ * before costs — audit X3). `best` is then the finder's pick rule over the passing scenarios only, and no pass → no best.
+ */
+export function gradeRow(row: FinderRow, minR: number = DEFAULT_MIN_R): FinderRow {
+  if (row.error || !row.scenarios) return row;
+  const scenarios = row.scenarios.map((s) => ({ ...s, ok: passesMinR(s, minR) }));
+  const best = scenarios.filter((s) => s.ok).sort((a, b) => (b.Rbest - b.warn.length) - (a.Rbest - a.warn.length))[0] ?? null;
+  return { ...row, scenarios, best, no_setup: !best };
+}
 
 /** The finder's row with every active frozen setup put in place of the live scenario of that direction. */
-export function decorateRow(row: FinderRow, active: readonly FrozenSetup[]): FinderRow {
+export function decorateRow(row: FinderRow, active: readonly FrozenSetup[], minR: number = DEFAULT_MIN_R): FinderRow {
   if (row.error) return row;
-  const frozen = active.map(scenarioOf), dirs = new Set(frozen.map((s) => s.dir));
+  const frozen = active.map((f) => scenarioOf(f, minR)), dirs = new Set(frozen.map((s) => s.dir));
   const scenarios = [...frozen, ...(row.scenarios ?? []).filter((s) => !dirs.has(s.dir))];
   const rank = (s: FinderScenario): number => (s.frozen?.status === 'triggered' ? 2 : s.frozen ? 1 : 0);
   const best = frozen.length ? [...frozen].sort((a, b) => rank(b) - rank(a) || (b.Rbest - b.warn.length) - (a.Rbest - a.warn.length))[0]! : row.best ?? null;
@@ -147,6 +159,7 @@ interface Persisted { active: FrozenSetup[]; history: FrozenSetup[] }
 const LAB = 'http://127.0.0.1:8792/lab/api/entries';
 const FAPI = 'https://fapi.binance.com';
 const RADAR = 'http://127.0.0.1:3005/api/crime/radar';
+const minROf = (cfg: Record<string, number | string>): number => (typeof cfg.min_R === 'number' && cfg.min_R > 0 ? cfg.min_R : DEFAULT_MIN_R);
 const kstNow = (ms: number): string => `${new Date(ms + 9 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ')} KST`;
 
 export function createEntryPlanService(deps: EntryPlanDeps): EntryPlanService {
@@ -189,7 +202,9 @@ export function createEntryPlanService(deps: EntryPlanDeps): EntryPlanService {
   };
   const absorb = async (fresh: readonly FinderRow[]) => {
     const t = now();
-    for (const row of fresh) {
+    const minR = minROf(cfg);
+    for (const raw of fresh) {
+      const row = gradeRow(raw, minR);
       rows.set(baseSym(row.sym), row);
       if (row.error) continue;
       for (const f of active.filter((x) => baseSym(x.sym) === baseSym(row.sym))) if (f.status === 'pending' && t >= f.signalBarClose + FOUR_H_MS && zoneGone(f, row)) { f.status = 'zone_gone'; f.statusAt = t; retire(f); }
@@ -252,7 +267,7 @@ export function createEntryPlanService(deps: EntryPlanDeps): EntryPlanService {
     const keys = syms ?? [...rows.keys()];
     return keys.map((k) => rows.get(baseSym(k))).filter((r): r is FinderRow => !!r).map((row) => {
       const b = baseSym(row.sym), price = prices.get(b);
-      return decorateRow(price === undefined || row.error ? row : { ...row, price }, active.filter((f) => baseSym(f.sym) === b));
+      return decorateRow(price === undefined || row.error ? row : { ...row, price }, active.filter((f) => baseSym(f.sym) === b), minROf(cfg));
     });
   };
   return {

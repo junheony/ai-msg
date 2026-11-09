@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ENTRY_ROWS, fcvFixture, LYN, wvpFixture } from '../../../test/entryFixture';
-import { baseSymbolOf, bestNetR, buildEntryHash, DEFAULT_LAYERS, ema, entryCards, entryCounts, grossR, isEntryHash, mergeBands, nearestVpZones, netR, parseEntryHash, pickEntrySymbol, resolveLabels, riskPct, srSymbolOf, withLayer, wvBandsInRange, type PriceBand } from './entryModel';
+import { baseSymbolOf, bestNetR, buildEntryHash, DEFAULT_LAYERS, ema, entryCards, entryCounts, grossR, isEntryHash, LAYER_KO, mergeBands, nearestVpZones, netR, noSetupReason, passesMinR, parseEntryHash, pickEntrySymbol, resolveLabels, riskPct, srSymbolOf, withLayer, wvBandsInRange, type PriceBand } from './entryModel';
 
 describe('R and the cost model', () => {
   it('gross R is target distance over stop distance; net R subtracts the lab page\'s own fee + slippage drag (no funding)', () => {
@@ -108,5 +108,24 @@ describe('the #entry hash', () => {
     expect(out[3]).toMatchObject({ label: 'sr-support + 매물대', kinds: ['sr-support', 'vp-support'] });
     expect(out[3]!.title.split('\n')).toHaveLength(2);
     expect(mergeBands([b(1, 2, 'poc')], null)).toEqual([]);
+  });
+});
+
+describe('honest gate and no-setup reasons (audit X3/X4/X9)', () => {
+  const S = { dir: 'LONG' as const, entry: 0.1, sl: 0.09, t1: 0.11, t2: 0.149, R1: 1, R2: 4.9, warn: [], Rbest: 4.9, ok: true };
+  it('조건 충족 is the card\'s own number: 1차 순 R ≥ min_R', () => {
+    expect(passesMinR(S)).toBe(false);
+    expect(passesMinR({ ...S, t1: 0.13 })).toBe(true);
+  });
+  it('says which case it is: R gate fail, one side missing, nothing near', () => {
+    const base = { price: 0.52, atr: 0.03, sup: [0.47], res: [0.56], scenarios: [] };
+    expect(noSetupReason({ ...base, scenarios: [S] })).toMatch(/^1차 순 R 0\.9\d < 2 · 조건 미충족$/);
+    expect(noSetupReason({ ...base, res: [] })).toContain('지지만 있음');
+    expect(noSetupReason({ ...base, sup: [] })).toContain('저항만 있음');
+    expect(noSetupReason({ ...base, sup: [], res: [] })).toBe('위·아래 모두 레벨 없음');
+    expect(noSetupReason(LYN)).toBe('현재가 1 ATR 안에 레벨 없음 (지지 1.7 · 저항 1.3 ATR)');
+  });
+  it('the MA layer names what is drawn: client EMA50 + the feed\'s 4H SMA200', () => {
+    expect(LAYER_KO.ema).toBe('EMA50 · SMA200(4H)');
   });
 });

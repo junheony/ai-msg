@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { advanceSetup, createEntryPlanService, FOUR_H_MS, freezeScenario, lastClosedBarClose, liveTouch, mergeUniverse, triggerTypeOf, zoneGone, type Bar, type FinderRow, type FinderScenario } from './entryPlan';
+import { advanceSetup, createEntryPlanService, decorateRow, FOUR_H_MS, freezeScenario, gradeRow, lastClosedBarClose, liveTouch, mergeUniverse, triggerTypeOf, zoneGone, type Bar, type FinderRow, type FinderScenario } from './entryPlan';
 
 const T0 = lastClosedBarClose(Date.UTC(2026, 10, 9, 13)) + 600_000;
 const LONG: FinderScenario = { dir: 'LONG', entry: 0.1, sl: 0.09, t1: 0.13, t2: 0.15, R1: 3, R2: 5, warn: [], Rbest: 5, ok: true };
@@ -56,6 +56,27 @@ describe('freeze rules', () => {
   });
 });
 
+describe('grade (audit X3)', () => {
+  // IDOL on 2026-11-10: 1차 R≈1.0, 2차 R≈4.9 → the finder said ok (max(R1, R2) ≥ 2) while the card showed ~1R
+  const IDOL: FinderScenario = { dir: 'LONG', entry: 0.1, sl: 0.09, t1: 0.11, t2: 0.149, R1: 1, R2: 4.9, warn: [], Rbest: 4.9, ok: true };
+  it('ok follows 1차 순 R ≥ min_R, not the finder\'s max(R1, R2)', () => {
+    const g = gradeRow(row({ scenarios: [IDOL], best: IDOL }));
+    expect(g.scenarios![0]!.ok).toBe(false); expect(g.best).toBeNull(); expect(g.no_setup).toBe(true);
+    const k = gradeRow(row());
+    expect(k.scenarios![0]!.ok).toBe(true); expect(k.best?.dir).toBe('LONG'); expect(k.no_setup).toBe(false);
+  });
+  it('costs count: a gross 2.0R first target is under the 2R gate', () => {
+    const edge: FinderScenario = { ...IDOL, t1: 0.12, R1: 2, Rbest: 4.9 };
+    expect(gradeRow(row({ scenarios: [edge], best: edge })).scenarios![0]!.ok).toBe(false);
+    expect(gradeRow(row({ scenarios: [edge], best: edge }), 1.9).scenarios![0]!.ok).toBe(true);
+  });
+  it('a frozen setup is graded the same way (stays shown, no longer counted 조건 충족)', () => {
+    const f = freezeScenario(row(), IDOL, T0, 0.11);
+    const d = decorateRow(row({ scenarios: [], best: null }), [f]);
+    expect(d.best?.frozen?.key).toBe(f.key); expect(d.best?.ok).toBe(false);
+  });
+});
+
 describe('service', () => {
   const dirs: string[] = [];
   afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -83,5 +104,20 @@ describe('service', () => {
     expect([b.entry, b.sl, b.t1, b.R1]).toEqual([a.entry, a.sl, a.t1, a.R1]);
     const again = (await mk().tick().then(async () => { const s = mk(); await s.tick(); return s.snapshot(['ARIA']); })).data[0]!.best!;
     expect(again.R1).toBe(a.R1);
+  });
+  it('a scenario the finder calls ok on its second target alone is not frozen', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'plan-')); dirs.push(dir);
+    const weak: FinderScenario = { ...LONG, t1: 0.11, R1: 1, R2: 4.9, Rbest: 4.9, ok: true };
+    const fetchJson = async (url: string): Promise<unknown> => {
+      if (url.includes('/lab/api/entries')) return { ts_kst: 'x', cfg: { min_R: 2 }, data: [row({ scenarios: [weak], best: weak })] };
+      if (url.includes('exchangeInfo')) return { symbols: [] };
+      if (url.includes('radar')) return { rows: [] };
+      if (url.includes('ticker/price')) return [{ symbol: 'ARIAUSDT', price: '0.11' }];
+      return [];
+    };
+    const svc = createEntryPlanService({ stateDir: dir, fetchJson, now: () => T0 });
+    await svc.tick();
+    const r = (await svc.snapshot(['ARIA'])).data[0]!;
+    expect(r.best).toBeNull(); expect(r.no_setup).toBe(true); expect(r.scenarios![0]!.frozen).toBeUndefined();
   });
 });

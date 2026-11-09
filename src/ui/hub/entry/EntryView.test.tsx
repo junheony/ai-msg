@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import type { NexusPanel } from '../../../shared/hub-types';
 import type { SrSnapshot } from '../../../shared/sr-types';
-import { ARIA, ENTRY_NOW, entriesFixture, fcvFixture, wvpFixture } from '../../../test/entryFixture';
+import { ARIA, ENTRY_NOW, LYN, entriesFixture, fcvFixture, wvpFixture } from '../../../test/entryFixture';
 import { srSnap, srZone } from '../../../test/srFixture';
 import type { SrApi } from '../sr/api';
 import type { EntryApi } from './api';
@@ -51,7 +51,7 @@ describe('타점 view', () => {
     expect(aria.getAttribute('href')).toBe('#entry=ARIA');
     expect(aria.querySelector('.en-r')!.textContent).toMatch(/^2\.13R/);
     expect(screen.getByTestId('en-card-AKE').textContent).toContain('조건 미충족');
-    expect(screen.getByTestId('en-card-LYN').textContent).toContain('자리 없음');
+    expect(screen.getByTestId('en-card-LYN').textContent).toContain('현재가 1 ATR 안에 레벨 없음');
     expect(screen.getByTestId('en-card-XAN').textContent).toContain('오류');
     // plan: both scenarios, the chosen one marked, gross → net R per target
     const plan = await screen.findByTestId('en-plan');
@@ -65,7 +65,7 @@ describe('타점 view', () => {
     expect(container.querySelectorAll(CONTROLS).length).toBe(0);
     for (const d of container.querySelectorAll('details')) { expect(d.className).toContain('sr-fold'); expect((d as HTMLDetailsElement).open).toBe(false); }
     expect(screen.getByTestId('hub-entry').textContent).not.toMatch(/비용 전|연구소 entry_finder/);
-    expect(screen.getByTestId('en-fold').textContent).toContain('자리 없음·오류 2');
+    expect(screen.getByTestId('en-fold').textContent).toContain('계획 없음·오류 2');
     for (const a of container.querySelectorAll('a[href]')) { const h = a.getAttribute('href')!; expect(h.startsWith('#') || a.getAttribute('target') === '_blank').toBe(true); }
     expect(api.entries).toHaveBeenCalledTimes(1);
   });
@@ -158,7 +158,7 @@ describe('타점 view', () => {
   });
   it('no setup, a failed coin and a dead feed each say so plainly', async () => {
     render(<EntryView api={entryApi()} srApi={srApi()} nexus={null} now={T} hash="#entry=LYN" />);
-    expect((await screen.findByTestId('en-plan-none')).textContent).toContain('자리 없음');
+    expect((await screen.findByTestId('en-plan-none')).textContent).toContain('현재가 1 ATR 안에 레벨 없음 (지지 1.7 · 저항 1.3 ATR)');
     cleanup();
     render(<EntryView api={entryApi()} srApi={srApi()} nexus={null} now={T} hash="#entry=XAN" />);
     await waitFor(() => expect(screen.getByTestId('hub-entry').textContent).toContain('XAN 계산 실패'));
@@ -167,5 +167,20 @@ describe('타점 view', () => {
     render(<EntryView api={dead} srApi={srApi()} nexus={null} now={T} hash="#entry" />);
     await waitFor(() => expect(screen.getByTestId('en-state').textContent).toContain('타점 자료 응답 없음'));
     expect(screen.getByTestId('hub-entry').querySelectorAll('[data-testid^="en-card-"]').length).toBe(0);
+  });
+  it('audit X3/X4/X8/X9: R-gate fail and one-sided levels say why, the note says 1.0 ATR, the MA chip names SMA200', async () => {
+    const api = entryApi();
+    const failing = { ...ARIA.scenarios[0]!, t1: 0.126, R1: 1.0, ok: false }; // 2차 R 3.46 alone made the finder say ok
+    api.entries.mockResolvedValue(entriesFixture([{ ...ARIA, sym: 'IDOL', best: null, no_setup: true, scenarios: [failing] }, { ...LYN, sym: 'SWARMS', res: [] }]));
+    const { container } = render(<EntryView api={api} srApi={srApi()} nexus={null} now={T} hash="#entry=IDOL" />);
+    const none = await screen.findByTestId('en-plan-none');
+    expect(none.textContent).toContain('1차 순 R 0.98 < 2 · 조건 미충족');
+    expect(none.textContent).not.toContain('ATR 안에 레벨');
+    expect(screen.getByTestId('en-card-SWARMS').textContent).toContain('지지만 있음 · 위 저항(목표) 없어 계획 불가');
+    const notes = screen.getByTestId('en-notes').textContent!;
+    expect(notes).toContain('손절 = 진입 − 1.0 ATR');
+    expect(notes).not.toContain('1.5 ATR');
+    expect(notes).toContain('1차 목표 순 R');
+    expect(container.querySelector('[data-layer="ema"]')!.textContent).toBe('EMA50 · SMA200(4H)');
   });
 });
