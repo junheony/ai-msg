@@ -3,13 +3,13 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createApprovals } from './approvals';
-import { constraintsOf, forbiddenAsk, forbiddenReason } from './guard';
+import { constraintsOf, forbiddenAsk, forbiddenReason, hasSecret } from './guard';
 import { briefOnly, createJobs, type ProcInfo } from './jobs';
 import { createLoop, isAiMsg, type Pick } from './loop';
 import { createLearn } from './loop-learn';
 import { draftNext, ownerRisks, risksOf } from './next';
 import { createRsiLog, summaryMarkdown, withSummary } from './rsi-log';
-import { createVerify, decide, floorOf, orgRow, otherAccount, BARE_HEX, parseGrade, shipHold, type VerifyFacts } from './verify';
+import { createVerify, decide, floorOf, orgRow, otherAccount, BARE_HEX, parseGrade, secretText, shipHold, type VerifyFacts } from './verify';
 
 const NOW = Date.parse('2026-11-09T03:00:00Z');
 
@@ -66,6 +66,12 @@ describe('verify helpers', () => {
     expect(hash.replace(BARE_HEX, '')).toBe('');
     expect(`sk-ant-${'a'.repeat(30)}`.replace(BARE_HEX, '')).not.toBe('');
   });
+  it('does not floor a report that quotes secret-named code; still floors a real assignment', () => {
+    expect(hasSecret(secretText('SECRET = re.compile(r"(sk-ant-[A-Za-z0-9_-]{16,})")'))).toBe(false);
+    expect(hasSecret(secretText('token: process.env.DECK_TOKEN, password=${PW}, api_key=<your-key>'))).toBe(false);
+    expect(hasSecret(secretText('password=hunter2hunter2'))).toBe(true);
+  });
+
   it('reads the grader JSON out of chatter; without an answer the rules decide', () => {
     expect(parseGrade('네.\n{"score": 82.4, "issues": ["샷 없음"], "rules": ["UI 바꾸면 1440 샷", "b", "c"], "next": ["x"]}\n끝')).toMatchObject({ score: 82, issues: ['샷 없음'], rules: ['UI 바꾸면 1440 샷', 'b'], next: ['x'] });
     expect(parseGrade('점수 80')).toBeNull();

@@ -94,6 +94,10 @@ const MAX_PROMPT = 60_000;
  * no such value reaches the grader. Only the unambiguous shapes (sk-, ghp_, AKIA, JWT, PEM, `password=`) floor it to 0.
  */
 export const BARE_HEX = /\b(?:0x)?[0-9a-fA-F]{64}\b/g;
+/** `SECRET = re.compile(…)`, `token: process.env.X`, `password=${PW}`: the name of a secret bound to code, not a value. */
+export const CODE_VALUE = /\b(?:bearer|token|api[_-]?key|secret|password|passwd)\b["']?\s*[:=]\s*["']?(?:re\.|r["']|\(|\/\^?|\$\{?|process\.env|os\.environ|os\.getenv|getenv|<[\w-]+>|\{\{|\*{3,}|x{4,}|\.\.\.|…)/gi;
+/** A report's text as the secret floor reads it: tx hashes and secret-named code are not secrets. */
+export const secretText = (report: string): string => report.replace(BARE_HEX, '').replace(CODE_VALUE, '');
 
 /** The grading prompt: the rubric, then the facts, cut to fit one argv. */
 export function gradePrompt(o: { brief: string; report: string; facts: VerifyFacts; attempt: number }): string {
@@ -239,7 +243,7 @@ export function createVerify(d: VerifyDeps) {
       }
     }
     const shots = [...await pngsSince(jobDir, since), ...(cwd && cwd !== jobDir ? (await pngsSince(cwd, since)).map((s) => `${r.cwd}/${s}`) : [])];
-    return { status: r.statusKind, statusLine: statusLineOf(report), tests: parseTests(report), commits, diffStat, diff, shots, secret: !!report && hasSecret(report.replace(BARE_HEX, '')) };
+    return { status: r.statusKind, statusLine: statusLineOf(report), tests: parseTests(report), commits, diffStat, diff, shots, secret: !!report && hasSecret(secretText(report)) };
   }
 
   const verdicts = async (): Promise<Verdict[]> => {
