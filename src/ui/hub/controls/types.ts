@@ -4,11 +4,20 @@ import type { EngineId, EngineState } from '../../../server/hub/controls/engines
 import type { RunItem, RunPid } from '../../../server/hub/controls/jobs';
 import type { LoopDecision, LoopStatus } from '../../../server/hub/controls/loop';
 import type { NextDraft, Risk } from '../../../server/hub/controls/next';
+import type { RouteEngine, RouteKind, RouteVerdict } from '../../../server/hub/controls/router';
+import type { WeeklyHeadlines } from '../../../server/hub/controls/boss';
 
-export type { ApprovalItem, EngineId, EngineState, LoopDecision, LoopStatus, NextDraft, Risk, RunItem, RunPid };
+export type { ApprovalItem, EngineId, EngineState, LoopDecision, LoopStatus, NextDraft, Risk, RouteVerdict, RunItem, RunPid, WeeklyHeadlines };
 
 /** next.ts RISK_LABEL, repeated so the bundle does not pull in the server module. */
-export const RISK_LABEL: Record<Risk, string> = { merge: '머지', deploy: '배포', push: 'push', delete: '삭제', restart: '서비스 재시작', trading: '트레이딩 제어' };
+export const RISK_LABEL: Record<Risk, string> = { merge: '머지', deploy: '배포', push: 'push', delete: '삭제', restart: '서비스 재시작', key: '키·시크릿', trading: '트레이딩 제어' };
+
+/** router.ts KIND_LABEL / ENGINE_LABEL, repeated for the same reason. */
+export const KIND_LABEL: Record<RouteKind, string> = { code: '코드', research: '리서치', design: '디자인', ops: '운영' };
+export const ENGINE_LABEL: Record<RouteEngine, string> = { sonnet: 'Sonnet', opus: 'Opus', fable: 'Fable', codex: 'Codex' };
+
+/** The router's verdict in one line: "MSG 허브 · 디자인 · 긴급 2 · Fable". */
+export const routeText = (v: RouteVerdict) => [v.project ?? '프로젝트 미정', KIND_LABEL[v.kind], `긴급 ${v.urgency}`, ENGINE_LABEL[v.engine]].join(' · ');
 
 export interface ModeControls { locked: boolean; cwd: string | null; bot: string | null; pending: number }
 
@@ -24,9 +33,12 @@ export interface ControlsState {
   bots: string[];
   /** 자가 개선 루프; absent/null on an older server. */
   loop?: LoopStatus | null;
+  /** 보스·사용량 감사의 주간 한 줄; absent/null on an older server or before the first Friday. */
+  weekly?: WeeklyHeadlines | null;
 }
 
-export interface NextBody { of: string; engine: EngineId; title: string; brief: string; cwd?: string }
+/** `model`: Claude's model (the router's suggestion unless the owner changed the engine). */
+export interface NextBody { of: string; engine: EngineId; title: string; brief: string; cwd?: string; model?: 'sonnet' | 'opus' | 'fable' }
 /** 201 = started (`run`), 202 = filed to 정하실 일 (`queued`, the approval id). */
 export type NextResult = LaunchResult | { queued: string; risks: Risk[] };
 

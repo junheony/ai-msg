@@ -50,7 +50,8 @@ describe('tradingViews', () => {
     expect(labSegOfPath('/lab')).toBe('home');
     expect(labSegOfPath('/lab/ledger?x=1')).toBe('ledger');
     expect(labSegOfPath('/api/hub')).toBeNull();
-    expect(TRADING_LAB_TABS.map((t) => t.label)).toEqual(['홈', '차트', 'OI 스캔', '장부', '페이퍼', '타점', '검증', '포지션 코치', '내 포지션']);
+    // 타점 is the room's own `#entry` view now (tradingViews.ts), not a relayed lab page.
+    expect(TRADING_LAB_TABS.map((t) => t.label)).toEqual(['홈', '차트', 'OI 스캔', '장부', '페이퍼', '검증', '포지션 코치', '내 포지션']);
   });
 });
 

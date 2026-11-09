@@ -413,3 +413,61 @@ export function retitleRuns(runs: RunItem[] | null, org: OrgSnapshot | null): Ru
   const goal = new Map(org.jobs.filter((j) => j.goal).map((j) => [j.id, goalTitle(j.goal)]));
   return runs.map((r) => (goal.has(r.name) && (r.title === r.name || !r.title.trim()) ? { ...r, title: goal.get(r.name)! } : r));
 }
+
+/**
+ * The loop as one strip (the 운영 고리 redesign, 2026-11-09): six cells in loop order, each one number with a label that
+ * says what the number counts, and one line of what stands behind it. The figures are the stations' and hand-offs'
+ * own; a cell with nothing read says so (`figure` null) instead of a zero.
+ */
+export interface StripCell {
+  id: StationId | 'hand';
+  verb: string;
+  figure: number | null;
+  /** Read right after the figure: "/8", "건", "/6 통과". */
+  unit: string;
+  /** What the figure counts, in words. */
+  means: string;
+  /** One line behind it; `tone` colours it only when it is a problem. */
+  detail: string | null;
+  tone: 'warn' | 'bad' | null;
+  /** The role has no agent yet: the reason. */
+  unlinked: string | null;
+  active: boolean;
+  /** 검증 only: pass / sent back / held, for the segmented bar. */
+  split?: { pass: number; fail: number; held: number };  /** 배분 only: the tap the PM's cap state offers (오늘 한도 +4 once today's cap is used up). */
+  act?: OpsAct | null;
+}
+
+export function stripOf(map: OpsMap): StripCell[] {
+  const s = map.stations, org = map.orgLinked, g = map.grade, hand = map.flows[0]!;
+  const cell = (c: Omit<StripCell, 'tone' | 'active' | 'unlinked'> & Partial<Pick<StripCell, 'tone' | 'active' | 'unlinked'>>): StripCell => ({ tone: null, active: false, unlinked: null, ...c });
+  const work = s.work, route = s.route;
+  const grade: StripCell = !g ? cell({ id: 'grade', verb: '검증', figure: null, unit: '', means: '채점 결과', detail: s.grade.line, unlinked: s.grade.unlinked })
+    : g.source === 'org' ? cell({
+      id: 'grade', verb: '검증', figure: g.total ? g.done : 0, unit: g.total ? `/${g.total} 통과` : '건',
+      means: g.total ? `오늘 채점 통과 ${Math.round((g.done / g.total) * 100)}%` : '오늘 채점한 작업',
+      detail: g.blocked ? `다시 하기 ${g.blocked}건${g.held ? `, 한도·오너 대기 ${g.held}건 제외` : ''}` : g.held ? `한도·오너 대기 ${g.held}건은 통과율에서 뺌` : g.total ? '오늘 판정 모두 통과' : null,
+      tone: g.blocked ? 'bad' : null, active: s.grade.active, split: { pass: g.done, fail: g.blocked, held: g.held },
+    }) : cell({
+      id: 'grade', verb: '검증', figure: g.done, unit: `/${g.total} 완료`, means: '보고서 끝줄 기준 완료',
+      detail: [g.partial ? `일부만 ${g.partial}건` : '', g.blocked ? `막힘 ${g.blocked}건` : ''].filter(Boolean).join(', ') || (g.total ? '모두 끝까지 끝남' : '채점할 보고서 없음'),
+      tone: g.blocked ? 'bad' : g.partial ? 'warn' : null, unlinked: s.grade.unlinked, split: { pass: g.done, fail: g.blocked + g.partial, held: 0 },
+    });
+  return [
+    cell({ id: 'plan', verb: '계획', figure: s.plan.figure, unit: s.plan.unit, means: org ? '오늘 계획에 오른 작업' : '허브 규칙이 제안한 다음 작업', detail: s.plan.line, unlinked: s.plan.unlinked }),
+    // without the org the count is of runs MSG launched, so an unread job list is a dash, not 0
+    cell({ id: 'hand', verb: '맡김', figure: org || s.work.figure !== null ? hand.n : null, unit: '건', means: org ? '오늘 PM에 넘긴 작업' : '지난번 이후 MSG가 띄운 작업', detail: org || s.work.figure !== null ? null : '작업 목록을 읽지 못했어요' }),
+    cell({
+      id: 'route', verb: '배분', figure: route.figure, unit: route.unit,
+      means: route.unlinked ? '쓸 수 있는 엔진 / 전체' : route.unit.startsWith('/') ? '오늘 시작 / 하루 한도' : '오늘 시작한 작업',
+      // the org queue counts only its own jobs; 실행 counts every worker, so the queue line says whose it is
+      detail: route.unlinked ? route.line : `조직 대기열 ${route.line}`, unlinked: route.unlinked, active: route.active, act: route.act,
+    }),
+    cell({
+      id: 'work', verb: '실행', figure: work.figure, unit: work.unit, means: work.unit.startsWith('/') ? '지금 도는 워커 전체 / 동시 한도' : '지금 도는 워커 전체',
+      detail: work.note ?? work.line, tone: work.note ? 'warn' : null, active: work.active,
+    }),
+    grade,
+    cell({ id: 'learn', verb: '학습', figure: s.learn.figure, unit: s.learn.unit, means: '교훈·풀린 문제·조사', detail: s.learn.line, active: s.learn.active }),
+  ];
+}

@@ -93,7 +93,14 @@ export function LabPanel({ api = liveLabApi, now = Date.now(), feed, part = fals
             <Evidence s={s} label="Gap 시간" path="verify.gap_seconds_total" value={s.verify.gap_seconds_total} format={(v: number) => `${numeric(v)}초`} />
           </dl><p className="lab-sub">Gap은 원장 폴링이 60초 넘게 멈춘 기록입니다.</p></section>
         </div>
-        {!s.loading && hasExtra(s.extra) && <section className="lab-detail lab-extra-sec" aria-label="추가 보고 항목" data-testid="lab-extra"><h3>추가 보고 항목 <small>요약 피드가 새로 내보낸 필드 · 그대로 표시</small></h3><ExtraTree v={s.extra} /></section>}
+        {/* Fields the summary feed exports beyond the known schema are kept, but folded: a closed 기술 세부 under the
+            actionable content, never a raw JSON wall in the main view (they are diagnostics, not a signal). */}
+        {!s.loading && hasExtra(s.extra) && (
+          <details className="lab-detail lab-extra-sec lab-tech" data-testid="lab-extra">
+            <summary><span className="lab-tech-title">기술 세부</span><span className="lab-tech-note">추가 보고 항목 · 요약 피드가 새로 내보낸 필드 · 그대로 표시 · 판단 근거 아님</span></summary>
+            <ExtraTree v={s.extra} />
+          </details>
+        )}
       </>}
       <p className="lab-disclaimer">분석·연구용 모의 거래(페이퍼) 기록이며 투자 권유가 아닙니다. 실거래 OFF.</p>
     </div>

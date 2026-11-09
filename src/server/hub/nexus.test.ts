@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HubSection } from '../../shared/hub-types';
-import { collectNexus, hrefOf, mapNexusHome, NEXUS_LIMITS } from './nexus';
+import { collectNexus, hrefOf, kstIso, mapNexusHome, NEXUS_LIMITS, panelCoinSources } from './nexus';
 import { HUB_TIMEOUTS, HUB_URLS, SECRET_FIELD_RE, SLOW_CACHE_MS, SLOW_ERROR_RETRY_MS, stripSecrets, type HubDeps } from './shared';
 
 const NOW = Date.parse('2026-10-30T13:00:00Z'); // 22:00 KST
@@ -294,5 +294,39 @@ describe('collectNexus', () => {
     d.fetchJson = async (url, t) => { if (url === HUB_URLS.nexusHome) n += 1; return inner(url, t); };
     await collectNexus(d); await collectNexus(d);
     expect(n).toBe(1);
+  });
+});
+
+describe('panelCoinSources (coin view sources)', () => {
+  it('kstIso: Seoul wall-clock strings and epoch seconds → ISO; junk → null', () => {
+    expect(kstIso('2026-11-09 06:00')).toBe('2026-11-08T21:00:00.000Z');
+    expect(kstIso('2026-11-09 05:56:06')).toBe('2026-11-08T20:56:06.000Z');
+    expect(kstIso(1794171600.418664)).toBe('2026-11-08T21:00:00.418Z');
+    expect(kstIso('어제')).toBeNull();
+    expect(kstIso(null)).toBeNull();
+    expect(kstIso(12)).toBeNull();
+  });
+  it('maps the three files with their own times, keeps only t.me post links, folds the 기록장 stage onto the coin, and survives missing files', () => {
+    const sf = {
+      ts: 1794171600.4, ts_kst: '2026-11-09 06:00', board_kst: '2026-11-09 05:56:06',
+      driving: [{ sym: 'JCT', px_now: 0.011873, ret_1h: -10.13, ret_24h: 313.26, target1: 0.01282, target2: 0.0149, invalid_below: 0.00246, why: ['4시간 +9.3%', '하루 +313.3%'], reason: '지금 움직이는 중', channel_kst: '2026-10-25 06:00', channel_url: 'https://t.me/easychartgo/21590', channel_n: 4 }],
+      standby: [{ sym: 'MPLX', px_now: 0.0744, ret_24h: 1.96, reason: '아직 대기', channel_kst: '2026-11-06 08:37', channel_url: 'javascript:alert(1)', channel_n: 12 }],
+      candidates: [{ sym: 'MERL', first_on_kst: '2026-11-09 03:00', act_label: '활동증가', kind_labels: ['거래량 증가', '미결제약정 급증'], px_now: 0.0318, ret_1h: 1.05, ret_24h: 7.49, reasons: ['거래대금 평소의 6.0배'] }],
+    };
+    const top = { ts_kst: '2026-11-09 06:01:06', strong: [{ sym: 'JCT', stage: '매매 금지', score: 60, band: 'ge50M', px: 0.011783, ret_1h: -13.2, ret_24h: 310.56, card: 'JCT · ge50M\n뜻: 과열', last_signal: { ts: 1794171366.12, stage: '매매 금지' } }] };
+    const rev = { asof_kst: '2026-11-06 17:34', coins: [{ symbol: 'BIRB', drive_direction: '올리기', phases: [{ label: '①출발', found: true }, { label: '⑤조정', found: true }, { label: '⑥재시동', found: false }] }, { symbol: 'JCT', drive_direction: '', phases: [] }] };
+    const c = panelCoinSources(sf, top, rev);
+    expect(c.asof).toEqual({ signalFirst: '2026-11-08T21:00:00.000Z', board: '2026-11-08T20:56:06.000Z', small: '2026-11-08T21:01:06.000Z', book: '2026-11-06T08:34:00.000Z' });
+    expect(c.crimeDriving).toEqual([{ sym: 'JCT', px: 0.011873, ret1h: -10.13, ret24h: 313.26, stage: '운전 중', target1: 0.01282, target2: 0.0149, invalid: 0.00246, why: '지금 움직이는 중', channelAt: '2026-10-24T21:00:00.000Z', channelUrl: 'https://t.me/easychartgo/21590', channelN: 4 }]);
+    expect(c.crimeWaiting[0]).toMatchObject({ sym: 'MPLX', stage: '대기', channelUrl: null, channelN: 12, channelAt: '2026-11-05T23:37:00.000Z' });
+    expect(c.signalFirst).toEqual([{ sym: 'MERL', label: '활동증가', ret1h: 1.05, ret24h: 7.49, why: '거래대금 평소의 6.0배', firstOnAt: '2026-11-08T18:00:00.000Z', kinds: ['거래량 증가', '미결제약정 급증'] }]);
+    expect(c.small).toEqual([{ sym: 'JCT', stage: '매매 금지', card: 'JCT · ge50M\n뜻: 과열', ret1h: -13.2, ret24h: 310.56, px: 0.011783, score: 60, band: 'ge50M', lastSignalAt: '2026-11-08T20:56:06.120Z' }]);
+    expect(c.book).toEqual([{ sym: 'BIRB', stage: '⑤조정', direction: '올리기' }, { sym: 'JCT', stage: '', direction: '' }]);
+    // a coin in the 기록장 with a found phase takes that stage even on the live list
+    const c2 = panelCoinSources({ driving: [{ sym: 'BIRB', px_now: 0.11 }] }, {}, rev);
+    expect(c2.crimeDriving[0]!.stage).toBe('⑤조정');
+    // nothing read → every list empty, every time null
+    const none = panelCoinSources(null, undefined, 'x');
+    expect(none).toEqual({ crimeDriving: [], crimeWaiting: [], signalFirst: [], small: [], book: [], asof: { signalFirst: null, board: null, small: null, book: null } });
   });
 });

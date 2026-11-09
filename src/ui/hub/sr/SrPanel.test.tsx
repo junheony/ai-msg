@@ -84,15 +84,23 @@ describe('SrPanel', () => {
     expect(screen.getByText(/마지막/).textContent).toContain('110,000.0');
   });
 
-  it('is links only: no button, select, input, details or iframe; the dashboard opens in a new tab; every time is KST', async () => {
+  it('is links and closed folds only: no button, select, input or iframe; the dashboard opens in a new tab; every time is KST', async () => {
     const { container } = render(<SrPanel api={api()} now={NOW} />);
     await waitFor(() => expect(screen.getByTestId('sr-table')).toBeTruthy());
-    expect(container.querySelectorAll('button, input, select, textarea, form, details, summary, iframe, [contenteditable]').length).toBe(0);
+    expect(container.querySelectorAll('button, input, select, textarea, form, iframe, [contenteditable]').length).toBe(0);
+    // the only disclosure is the 기술 세부 fold, closed by default, under the actionable content
+    expect(container.querySelectorAll('details[open]').length).toBe(0);
+    expect(screen.getByTestId('sr-tech').tagName).toBe('DETAILS');
+    expect(screen.getByTestId('sr-tech').querySelector('summary')!.textContent).toContain('기술 세부');
+    expect(screen.getByTestId('sr-tech').contains(screen.getByTestId('sr-room'))).toBe(true);
+    expect(screen.getByTestId('sr-tech').contains(screen.getByTestId('sr-dca'))).toBe(true);
+    expect(screen.getByTestId('sr-fresh').textContent).toContain('현재 레벨 · 스냅샷 2026-10-31 15:30 KST');
+    expect(screen.getByTestId('sr-fresh').textContent).toContain('110,000.0 기준');
     const out = container.querySelectorAll('a[target="_blank"]');
     expect(out.length).toBe(1);
     expect(out[0]!.getAttribute('rel')).toContain('noopener');
     expect(out[0]!.getAttribute('href')).toMatch(/^https:\/\/cursor\.com\/canvas\//);
-    for (const a of container.querySelectorAll('a[href]')) expect(a.getAttribute('href')).toMatch(/^(#sr=[A-Z0-9]+|#sr-raw=[A-Z0-9]+|#sr-all|https:\/\/cursor\.com\/)/);
+    for (const a of container.querySelectorAll('a[href]')) expect(a.getAttribute('href')).toMatch(/^(#sr=[A-Z0-9]+|#sr-raw=[A-Z0-9]+|#sr-all|#entry=[A-Z0-9]+|https:\/\/cursor\.com\/)/);
     const clock = screen.getByTestId('sr-clock').textContent!;
     expect(clock).toContain('스냅샷 2026-10-31 15:30 KST');
     expect(clock).toContain('룸 상태 2026-10-31 17:58 KST');
@@ -354,24 +362,82 @@ describe('SrPanel default view · stale snapshot', () => {
     expect(screen.getByTestId('sr-view').querySelector('a')!.getAttribute('href')).toBe('#sr=BTCUSDT');
     expect(a.sr).toHaveBeenCalledWith('BTCUSDT');
   });
-  it('a snapshot older than 24 h: a prominent 오래된 SR label with the day count, no bands on the chart, no table, "no fresh levels" — the raw list stays one link away', async () => {
-    render(<SrPanel api={staleApi()} now={NOW} />);
+  it('a snapshot older than 24 h: a small 오래된 SR badge and one calm line, no bands on the chart, no levels; the old zones sit only inside a closed 보관 fold', async () => {
+    const { container } = render(<SrPanel api={staleApi()} now={NOW} />);
     await waitFor(() => expect(screen.getByTestId('sr-stale')).toBeTruthy());
     expect(screen.getByTestId('sr-stale').textContent).toBe('오래된 SR (8일 전 · 계산 제외)');
-    expect(screen.getByTestId('sr-stale-band').textContent).toContain('새 레벨 없음');
+    const line = screen.getByTestId('sr-stale-line');
+    expect(line.tagName).toBe('P');
+    expect(line.textContent).toContain('새 스냅샷 없음');
+    expect(line.textContent).toContain('2026-10-23 14:48 KST');
+    expect(line.textContent).toContain('8일 전');
+    expect(container.querySelector('.tr-band.bad')).toBeNull();
     await waitFor(() => expect(screen.getByTestId('sr-chart')).toBeTruthy());
     await waitFor(() => expect(screen.getByTestId('sr-no-fresh')).toBeTruthy());
     expect(screen.getByTestId('sr-chart').dataset.ranges).toBe('');
     expect(screen.getByTestId('sr-chart').dataset.candles).toBe('5');
-    expect(screen.queryByTestId('sr-table')).toBeNull();
     expect(screen.queryByTestId('sr-levels')).toBeNull();
-    expect(screen.getByTestId('sr-no-fresh').textContent).toContain('신선한 레벨 없음');
+    expect(screen.queryByTestId('sr-fresh')).toBeNull();
+    expect(screen.queryByTestId('sr-view')).toBeNull();
+    expect(screen.getByTestId('sr-no-fresh').textContent).toContain('현재 레벨 없음');
     expect(screen.getByTestId('sr-cap-snap').textContent).toContain('계산 제외');
     expect(screen.getByTestId('sr-cap-snap').textContent).toContain('8일 전');
-    go('#sr-raw=BTCUSDT');
-    await waitFor(() => expect(screen.getByTestId('sr-table').dataset.view).toBe('raw'));
+    // the archive: a closed fold holding every old zone with its distance, labelled 참고용, never a level
+    const fold = screen.getByTestId('sr-archive') as HTMLDetailsElement;
+    expect(fold.tagName).toBe('DETAILS');
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector('summary')!.textContent).toContain('보관(오래됨) · 참고용');
+    expect(fold.querySelector('summary')!.textContent).toContain('구간 4개');
+    expect(fold.contains(screen.getByTestId('sr-table'))).toBe(true);
+    expect(screen.getByTestId('sr-table').dataset.view).toBe('archive');
     expect(rows().length).toBe(4);
-    expect(screen.getByTestId('sr-chart').dataset.ranges).toBe('far-res,near-sup,near-res,far-sup');
-    expect(screen.getByTestId('sr-view').textContent).toContain('오래된 스냅샷');
+    expect(rows()[0]!.textContent).toContain('−0.45%');
+    // the raw hash changes nothing while the snapshot is stale: still no bands, the fold is the only list
+    go('#sr-raw=BTCUSDT');
+    await waitFor(() => expect(screen.getByTestId('sr-table').dataset.view).toBe('archive'));
+    expect(screen.getByTestId('sr-chart').dataset.ranges).toBe('');
+    // no preview file: no fold, the tech details say so and how one is made
+    expect(screen.queryByTestId('sr-preview')).toBeNull();
+    expect(screen.getByTestId('sr-preview-state').textContent).toContain('미리보기 스냅샷 없음');
+  });
+  it('a PREVIEW snapshot (MSG\'s own rebuild) is a closed 미검증 fold with its own time and the nearest 2 + 2 zones — never on the chart, never a level', async () => {
+    const PREV_AT = new Date(NOW - 2 * 3_600_000).toISOString();
+    const prevZones = [
+      srZone('p-sup-1', 'BTCUSDT', 'support', 109_000, 109_400, 3), srZone('p-sup-2', 'BTCUSDT', 'support', 107_000, 107_300, 2), srZone('p-sup-3', 'BTCUSDT', 'support', 99_000, 99_500, 5),
+      srZone('p-res-1', 'BTCUSDT', 'resistance', 112_000, 112_300, 4), srZone('p-eth', 'ETHUSDT', 'support', 3_000, 3_050, 1),
+    ];
+    const prevApi = api({ sr: vi.fn(async (s: string | null) => {
+      const ranges = s ? prevZones.filter((z) => z.symbol === s) : prevZones;
+      const stale = { ...srSnap(s), ageHours: STALE_H, snapshotAt: new Date(NOW - STALE_H * 3_600_000).toISOString() };
+      return { ...stale, preview: { source: 'sr_ranges_vpvr_mtf_preview_20261031_1600.json', snapshotAt: PREV_AT, createdAt: PREV_AT, ageHours: 2, policy: 'paper_only', schemaVersion: 'SRRangesFile_v1', symbols: ['BTCUSDT', 'ETHUSDT'], ranges, rangeCount: ranges.length, validation: '미검증 · 프리뷰 경로' as const } };
+    }) });
+    const { container } = render(<SrPanel api={prevApi} now={NOW} />);
+    await waitFor(() => expect(screen.getByTestId('sr-preview')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('sr-chart')).toBeTruthy());
+    const fold = screen.getByTestId('sr-preview') as HTMLDetailsElement;
+    expect(fold.tagName).toBe('DETAILS');
+    expect(fold.open).toBe(false);
+    expect(container.querySelectorAll('details[open]').length).toBe(0);
+    const sum = fold.querySelector('summary')!.textContent!;
+    expect(sum).toContain('미리보기 스냅샷 · 미검증');
+    expect(sum).toContain('2026-10-31 16:00 KST');
+    expect(sum).toContain('2.0시간 전');
+    expect(sum).not.toContain('오래됨');
+    expect(sum).toContain('BTCUSDT 구간 4개');
+    expect(sum).toContain('판단 근거 아님');
+    // the live (stale) snapshot still rules the chart and the levels: nothing from the preview reaches them
+    expect(screen.getByTestId('sr-chart').dataset.ranges).toBe('');
+    expect(screen.queryByTestId('sr-levels')).toBeNull();
+    expect(screen.queryByTestId('sr-fresh')).toBeNull();
+    // inside: nearest two per side (the far support left out), distance from the last close
+    const table = fold.querySelector('[data-testid="sr-table"]') as HTMLElement;
+    expect(table.dataset.view).toBe('preview');
+    const trs = within(table).getAllByRole('row').slice(1);
+    expect(trs.length).toBe(3);
+    expect(trs.map((r) => r.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('−0.73%'), expect.stringContaining('+1.95%'), expect.stringContaining('−2.59%')]));
+    expect(trs.some((r) => r.textContent!.includes('99,'))).toBe(false);
+    expect(fold.textContent).toContain('운영 스냅샷 아님');
+    expect(fold.textContent).toContain('sr_ranges_vpvr_mtf_preview_20261031_1600.json');
+    expect(screen.getByTestId('sr-preview-state').textContent).toContain('미검증 · 프리뷰 경로');
   });
 });

@@ -13,14 +13,19 @@ import path from 'node:path';
 import { createApprovals } from '../src/server/hub/controls/approvals';
 import { createJobs } from '../src/server/hub/controls/jobs';
 import { decisionText } from '../src/server/hub/controls/loop';
-import { createLearnLive, createLoopLive } from '../src/server/hub/controls/loop-live';
+import { createBossLive, createLearnLive, createLoopLive, createRouterLive } from '../src/server/hub/controls/loop-live';
 
 const home = os.homedir();
 const root = path.join(home, '.msg');
 const approvals = createApprovals({ root });
 const learn = createLearnLive({ home, root, approvals });
-const jobs = createJobs({ home, lessons: () => learn.lessonLines() });
-const loop = createLoopLive({ home, root, jobs, approvals });
+// every brief carries the owner's lessons and the boss's open checks; the router (Sonnet only when unsure) picks the engine
+const router = createRouterLive({ home, root });
+let boss: ReturnType<typeof createBossLive> | null = null;
+const lessons = async () => [await learn.lessonLines(), boss ? await boss.checksSection().catch(() => '') : ''].filter(Boolean).join('\n\n');
+const jobs = createJobs({ home, lessons, route: (i) => router.quick(i) });
+boss = createBossLive({ home, root, jobs, approvals });
+const loop = createLoopLive({ home, root, jobs, approvals, router });
 
 const cmd = process.argv[2] ?? 'status';
 if (cmd === 'tick') {

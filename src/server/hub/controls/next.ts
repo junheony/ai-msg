@@ -6,37 +6,46 @@
  */
 import { forbiddenReason } from './guard';
 import { briefOnly, type RunItem } from './jobs';
+import type { RouteVerdict } from './router';
 
 /** Headings whose items are the next work. */
 const NEXT_HEAD = /다음\s*(?:단계|작업|할\s*일|과제|스텝)|남은\s*(?:약점|일|과제|문제|작업|항목|리스크|위험)|후속|미완|미해결|한계|알려진\s*(?:문제|약점)|개선\s*(?:점|할)|\bnext(?:\s+steps?)?\b|\bremaining\b|\bfollow[\s-]?ups?\b|\bopen\s+(?:issues|items|questions)\b|\bknown\s+(?:issues|gaps|limitations)\b|\btodo\b|\bweak(?:ness|nesses|\s+spots)\b|\blimitations?\b/i;
 
 export const MAX_ITEMS = 12;
 
-export type Risk = 'merge' | 'deploy' | 'push' | 'delete' | 'restart' | 'trading';
-export const RISK_LABEL: Record<Risk, string> = { merge: '머지', deploy: '배포', push: 'push', delete: '삭제', restart: '서비스 재시작', trading: '트레이딩 제어' };
+export type Risk = 'merge' | 'deploy' | 'push' | 'delete' | 'restart' | 'key' | 'trading';
+export const RISK_LABEL: Record<Risk, string> = { merge: '머지', deploy: '배포', push: 'push', delete: '삭제', restart: '서비스 재시작', key: '키·시크릿', trading: '트레이딩 제어' };
 
 const RISKS: { k: Risk; re: RegExp }[] = [
   { k: 'merge', re: /\bmerg(?:e|es|ed|ing)\b|머지|병합|\bPR\s*(?:올리|생성|열|open|create)|\bpull\s+request\b|\bgh\s+pr\b/i },
   { k: 'deploy', re: /\bdeploy\w*|배포|\bpublish\w*|출시|\bship(?:ping)?\b|\brelease\s+to\b|스토어\s*(?:업로드|제출)|\bvercel\s+--prod\b/i },
   { k: 'push', re: /\bgit\s+push\b|\bpush(?:es|ed|ing)?\b|푸시/i },
   { k: 'delete', re: /\brm\s+-\w|\bdelet\w*|\bremov(?:e|al)\s+(?:the\s+)?(?:file|folder|dir|branch|data)|\bprune\b|\bpurge\b|\bdrop\s+(?:table|database)\b|삭제|지우|제거|정리\s*삭제/i },
+  { k: 'key', re: /\bapi[\s_-]*key|\bprivate\s+key|\bsecret\s*key|\bseed\s+phrase|니모닉|시크릿|비밀\s*키|개인\s*키|(?:api|API)\s*키|키\s*(?:발급|교체|회전|등록|재발급|넣|바꾸)|토큰\s*(?:발급|교체|재발급)|\bcredential|자격\s*증명|\.env\b|\brotate\s+(?:the\s+)?(?:key|token)/i },
   { k: 'restart', re: /\bsystemctl\s+(?:--user\s+)?(?:restart|start|stop|enable|disable)\b|\brestart\w*|재시작|재기동|\bkill\s+-?\d*\s*\d{2,}/i },
 ];
 
 /** A line that forbids or defers the act ("push 금지", "배포 OK 후", "without merging") does not ask for it. */
-const NEGATED = /금지|하지\s*(?:말|않|마)|말\s*것|않는다|않음|없이|안\s*함|제외|보류|승인\s*(?:후|받|요청|함)|정하실\s*일|오너\s*(?:결정|승인|OK)|(?:배포|머지|merge|deploy)\s*OK\s*후|\bnever\b|\bwithout\b|\bdo\s+not\b|\bdon'?t\b|\bno\s+(?:push|merge|deploy)\b|\bafter\s+(?:owner|approval)\b|msg-approve/i;
+const NEGATED = /금지|하지\s*(?:말|않|마)|말\s*것|않는다|않음|없이|안\s*함|제외|보류|승인\s*(?:후|받|요청|함)|정하실\s*일|오너\s*(?:결정|승인|OK)|(?:배포|머지|merge|deploy)\s*OK\s*후|\bnever\b|\bwithout\b|\bdo\s+not\b|\bdon'?t\b|\bno\s+(?:[\w.-]+\s+)?(?:push|merge|deploy|restart|keys?|orders?|writes?|delet\w*|[\w-]*\.env)\b|\bafter\s+(?:owner|approval)\b|msg-approve/i;
 
-/** What in `text` needs the owner: one entry per kind, in a fixed order. Lines that forbid the act are not asks. */
+const FENCE_HEAD = /^\s*(?:[-*]\s*)?(?:\*\*)?(?:금지|하지\s*말\s*것|절대\s*금지|forbidden|never|do\s+not|don'?t)(?:\*\*)?\s*[:：]/i;
+
+/** What in `text` needs the owner: one entry per kind, in a fixed order. Clauses that forbid the act are not asks. */
 export function risksOf(text: string): Risk[] {
   const found = new Set<Risk>();
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     // a line naming a trading control is the owner's even when it says not to (guard.ts is deliberately broad)
     if (forbiddenReason(line)) found.add('trading');
-    if (NEGATED.test(line)) continue;
-    for (const r of RISKS) if (r.re.test(line)) found.add(r.k);
+    // a line headed "금지:" / "Do not:" forbids everything it lists
+    if (FENCE_HEAD.test(line)) continue;
+    // per clause: "main 에 머지 후 재시작. push·삭제 금지." asks for the merge and the restart, not for the push
+    for (const clause of line.split(/[.;。!?]\s+|,\s+|\s+—\s+/)) {
+      if (!clause.trim() || NEGATED.test(clause)) continue;
+      for (const r of RISKS) if (r.re.test(clause)) found.add(r.k);
+    }
   }
-  return (['merge', 'deploy', 'push', 'delete', 'restart', 'trading'] as Risk[]).filter((k) => found.has(k));
+  return (['merge', 'deploy', 'push', 'delete', 'restart', 'key', 'trading'] as Risk[]).filter((k) => found.has(k));
 }
 
 interface Section { head: string; level: number; body: string[] }
@@ -104,6 +113,8 @@ export interface NextDraft {
   risks: Risk[];
   /** Nothing to continue: the report names no next step and the run is not blocked. */
   empty: boolean;
+  /** The router's verdict (router.ts), attached by jobs.nextDraft; absent on an older server. */
+  route?: RouteVerdict;
 }
 
 const shortTitle = (t: string) => t.replace(/^\s*(?:BRIEF\s*[—:-]\s*|#\s*)/i, '').replace(/^다음 작업\s*[—:-]\s*/, '').replace(/\s+/g, ' ').trim().slice(0, 70);

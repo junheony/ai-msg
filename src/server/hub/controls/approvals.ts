@@ -9,6 +9,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { approvalLock, LOCKED_LABEL } from './guard';
+import { RISK_LABEL, type Risk } from './next';
+import { ROUTE_ENGINES, ROUTE_KINDS, type RouteVerdict } from './router';
 
 export const APPROVAL_KINDS = ['generic', 'pr-merge', 'deploy'] as const;
 export type ApprovalKind = (typeof APPROVAL_KINDS)[number];
@@ -30,6 +32,25 @@ export interface ApprovalRequest {
   pr?: { url?: string; base?: string; head?: string; files?: number; additions?: number; deletions?: number };
   /** deploy: what and where. */
   deploy?: { target?: string; version?: string };
+  /** The router's verdict on the draft (router.ts), when a router judged it. */
+  route?: RouteVerdict;
+}
+
+/** A file's `route` as a verdict, or undefined when any field is off (a hand-written request needs none). */
+export function parseRoute(v: unknown): RouteVerdict | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  const risk = o.risk as { reasons?: unknown } | undefined;
+  const reasons = Array.isArray(risk?.reasons) ? risk.reasons.filter((r): r is Risk => typeof r === 'string' && r in RISK_LABEL) : [];
+  if (!(o.urgency === 1 || o.urgency === 2 || o.urgency === 3)) return undefined;
+  if (typeof o.kind !== 'string' || !(ROUTE_KINDS as readonly string[]).includes(o.kind)) return undefined;
+  if (typeof o.engine !== 'string' || !(ROUTE_ENGINES as readonly string[]).includes(o.engine)) return undefined;
+  const sv = (x: unknown, n: number) => (typeof x === 'string' && x ? x.slice(0, n) : null);
+  return {
+    project: sv(o.project, 120), bot: sv(o.bot, 80), session: sv(o.session, 120), urgency: o.urgency, kind: o.kind as RouteVerdict['kind'], engine: o.engine as RouteVerdict['engine'],
+    risk: { needsApproval: reasons.length > 0, reasons }, why: sv(o.why, 300) ?? '', by: o.by === 'sonnet' || o.by === 'hermes' ? o.by : 'rules',
+    confidence: typeof o.confidence === 'number' && o.confidence >= 0 && o.confidence <= 1 ? o.confidence : 0,
+  };
 }
 
 export interface ApprovalDecision { status: 'approved' | 'rejected'; by: string; at: string; note: string; hook: 'none' | 'launched' | 'failed' }
@@ -73,6 +94,8 @@ export function parseRequest(raw: unknown, fileId: string): ApprovalRequest | nu
     createdAt: typeof o.createdAt === 'string' && !Number.isNaN(Date.parse(o.createdAt)) ? o.createdAt : new Date(0).toISOString(),
   };
   if (kind !== rawKind) req.rawKind = rawKind;
+  const route = parseRoute(o.route);
+  if (route) req.route = route;
   if (o.pr && typeof o.pr === 'object') {
     const p = o.pr as Record<string, unknown>;
     req.pr = Object.fromEntries(Object.entries({ url: httpUrl(p.url), base: str(p.base, 120) || undefined, head: str(p.head, 120) || undefined, files: int(p.files), additions: int(p.additions), deletions: int(p.deletions) }).filter(([, v]) => v !== undefined));
@@ -160,11 +183,11 @@ export function createApprovals(deps: ApprovalsDeps) {
      * File a request the way scripts/msg-approve.mjs does (same id shape, same fields, .tmp then rename), for things
      * the hub itself must not do: a 다음 작업 draft that asks for a merge, a deploy, a push, a delete or a restart.
      */
-    async request(o: { title: string; detail: string; from: string; mode?: string; kind?: ApprovalKind; links?: ApprovalLink[] }): Promise<string> {
+    async request(o: { title: string; detail: string; from: string; mode?: string; kind?: ApprovalKind; links?: ApprovalLink[]; route?: RouteVerdict }): Promise<string> {
       const createdAt = now().toISOString();
       const slug = o.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'req';
       const id = `${createdAt.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}-${slug}`.slice(0, 80);
-      const req = { id, from: o.from, mode: o.mode ?? 'msg', kind: o.kind ?? 'generic', title: o.title.slice(0, 200), detail: o.detail.slice(0, 4000), links: o.links ?? [], createdAt };
+      const req = { id, from: o.from, mode: o.mode ?? 'msg', kind: o.kind ?? 'generic', title: o.title.slice(0, 200), detail: o.detail.slice(0, 4000), links: o.links ?? [], createdAt, ...(o.route ? { route: o.route } : {}) };
       await fs.mkdir(p.pending, { recursive: true, mode: 0o700 });
       const file = path.join(p.pending, `${id}.json`);
       try { await fs.access(file); throw new ApprovalError(409, '같은 요청이 방금 올라갔습니다'); } catch (e) { if (e instanceof ApprovalError) throw e; }

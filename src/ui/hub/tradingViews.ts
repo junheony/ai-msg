@@ -17,7 +17,8 @@ export const TRADING_LAB_TABS: readonly TradingLabTab[] = [
   { seg: 'oi', label: 'OI 스캔', hint: '전 종목 OI 패턴 스캐너 (연구소 서버)' },
   { seg: 'ledger', label: '장부', hint: '인증 원장 — 해시 체인 기록 (연구소 서버)' },
   { seg: 'live', label: '페이퍼', hint: '모의 거래 — PAPER ONLY (연구소 서버)' },
-  { seg: 'entry', label: '타점', hint: '타점 — 진입 구간 후보 (연구소 서버)' },
+  // 타점 (`entry`) is no longer a frame: the room's own 타점 view (`#entry`, entry/EntryView.tsx) grew out of that page and
+  // links back to it; `#lab=entry` still opens the original frame for anyone holding the old link.
   { seg: 'verify', label: '검증', hint: '원장 검증 — 누구나 다시 계산할 수 있는 지문 (연구소 서버)' },
   { seg: 'coach', label: '포지션 코치', hint: '포지션 코치 — 열린 자리의 점검표 (연구소 서버)' },
   { seg: 'positions', label: '내 포지션', hint: '내 포지션 (연구소 서버, 별도 로그인)' },
@@ -50,3 +51,5 @@ export function labSegOfPath(pathname: string): string | null {
 export const labHash = (seg: string): string => `#lab=${seg}`;
 /** The 요약 tab's link: an empty hash, which also clears a chosen `#sr=` symbol — the room starts over at the top. */
 export const SUMMARY_HASH = '#';
+/** The 타점 tab's link; `#entry=SYM&tf=…` keeps a coin and the chart options (entry/entryModel.ts). */
+export const ENTRY_HASH = '#entry';

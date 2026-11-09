@@ -6,7 +6,7 @@
  * Field names that look like secrets never pass `stripSecrets`; home paths never pass `scrub`.
  */
 import type { ServerResponse } from 'node:http';
-import { SR_SYMBOL_RE, type SrFeedMeta, type SrRange, type SrRoomStatus, type SrScalar, type SrSide, type SrSnapshot, type SrTimeframe } from '../../shared/sr-types';
+import { SR_SYMBOL_RE, type SrFeedMeta, type SrPreview, type SrRange, type SrRoomStatus, type SrScalar, type SrSide, type SrSnapshot, type SrTimeframe } from '../../shared/sr-types';
 import { HUB_TIMEOUTS, HUB_URLS, SECRET_FIELD_RE, SLOW_CACHE_MS, arr, bool, errorText, fetchLoopbackJson, isObj, num, scrub, slowCache, str, stripSecrets, toIso } from './shared';
 
 export const SR_PREFIX = '/api/hub/sr';
@@ -28,7 +28,12 @@ export interface SrService {
   get(symbol: string | null): Promise<SrSnapshot>;
 }
 
-export interface SrDeps { fetchJson: (url: string, timeoutMs: number) => Promise<unknown>; now?: () => number }
+export interface SrDeps {
+  fetchJson: (url: string, timeoutMs: number) => Promise<unknown>;
+  now?: () => number;
+  /** The PREVIEW snapshot reader (srPreview.ts), when the deployment has one; null / a throw → no preview, never an error. */
+  preview?: (() => Promise<SrPreview | null>) | null;
+}
 
 /** The production transport: GET one of the two fixed loopback URLs, no redirects, bounded body (see `fetchLoopbackJson`). */
 export const fetchSrJson = (url: string, timeoutMs: number): Promise<unknown> => fetchLoopbackJson(SR_ALLOWED_URLS, url, timeoutMs, 'sr');
@@ -145,11 +150,17 @@ export function mapSrStatus(body: unknown): SrRoomStatus {
   });
 }
 
-/** One symbol's zones out of the whole snapshot; null when the symbol is not in it. */
+/** The preview narrowed to one symbol (its zones only; a symbol the preview lacks → empty list, still the same file meta). */
+export function filterSrPreview(p: SrPreview, symbol: string): SrPreview {
+  const ranges = p.ranges.filter((r) => r.symbol === symbol);
+  return { ...p, ranges, rangeCount: ranges.length };
+}
+
+/** One symbol's zones out of the whole snapshot; null when the symbol is not in it. The preview, if any, narrows too. */
 export function filterSr(all: SrSnapshot, symbol: string): SrSnapshot | null {
   if (!all.symbols.includes(symbol)) return null;
   const ranges = all.ranges.filter((r) => r.symbol === symbol);
-  return { ...all, symbol, ranges, rangeCount: ranges.length };
+  return { ...all, symbol, ranges, rangeCount: ranges.length, ...(all.preview ? { preview: filterSrPreview(all.preview, symbol) } : {}) };
 }
 
 /* ───────── service ───────── */
@@ -174,16 +185,18 @@ function feed<T>(deps: SrDeps, url: string, endpoint: string, ttl: number, valid
 export function createSrService(deps: SrDeps): SrService {
   const srFeed = feed(deps, SR_URL, '/api/sr', SR_CACHE_MS, validSrBody, mapSr);
   const statusFeed = feed(deps, SR_STATUS_URL, '/api/status', SR_STATUS_CACHE_MS, validStatusBody, mapSrStatus);
+  const previewRead = async (): Promise<SrPreview | null> => { if (!deps.preview) return null; try { return (await deps.preview()) ?? null; } catch { return null; } };
   return {
     async get(symbol) {
       if (symbol !== null && !SR_SYMBOL_RE.test(symbol)) throw new SrHttpError(400, 'symbol 은 영문 대문자·숫자 3–20자');
-      // Independent: a silent status never hides the zones, a silent SR never hides the room's paper flags.
-      const [sr, status] = await Promise.all([srFeed(), statusFeed()]);
+      // Independent: a silent status never hides the zones, a silent SR never hides the room's paper flags, and the
+      // preview (MSG's own file) never decides the answer either way.
+      const [sr, status, preview] = await Promise.all([srFeed(), statusFeed(), previewRead()]);
       if (!sr.value && !status.value) throw new SrHttpError(503, `SR 스냅샷을 읽지 못했어요 · ${sr.meta.error ?? status.meta.error ?? '오류'}`);
       const base = sr.value ?? mapSr({ ranges: [] });
-      const all: SrSnapshot = { ...base, feeds: { sr: sr.meta, status: status.meta }, room: status.value };
+      const all: SrSnapshot = { ...base, feeds: { sr: sr.meta, status: status.meta }, room: status.value, preview };
       if (symbol === null) return all;
-      if (!sr.value) return { ...all, symbol, ranges: [], rangeCount: 0 };
+      if (!sr.value) return { ...all, symbol, ranges: [], rangeCount: 0, preview: preview ? filterSrPreview(preview, symbol) : null };
       const one = filterSr(all, symbol);
       if (!one) throw new SrHttpError(404, `${symbol}: 스냅샷에 없는 심볼`);
       return one;

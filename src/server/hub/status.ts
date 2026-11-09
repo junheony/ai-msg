@@ -349,7 +349,7 @@ export async function readTailOf(file: string, maxBytes: number): Promise<string
 }
 
 /** Everything a live server needs; tests build their own `HubDeps`. */
-export function liveHubDeps(opts: { home: string; host: string; self: () => HubSelf; links?: HubDeps['links']; studioDir?: string }): HubDeps {
+export function liveHubDeps(opts: { home: string; host: string; self: () => HubSelf; links?: HubDeps['links']; studioDir?: string; configDir?: string }): HubDeps {
   return {
     fetchJson: withLastGood(fetchJsonWithTimeout),
     latestRender: (dir) => latestRenderIn(dir),
@@ -368,6 +368,7 @@ export function liveHubDeps(opts: { home: string; host: string; self: () => HubS
     home: opts.home,
     ...(opts.links ? { links: opts.links } : {}),
     ...(opts.studioDir ? { studioDir: opts.studioDir } : {}),
+    ...(opts.configDir ? { configDir: opts.configDir } : {}),
   };
 }
 

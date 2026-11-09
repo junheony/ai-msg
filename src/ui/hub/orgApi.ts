@@ -15,9 +15,12 @@ export async function fetchOrg(): Promise<OrgSnapshot | null> {
   } catch { return null; }
 }
 
-/** The org state and a way to read it again now (after one of the 운영 고리's buttons), polled every 30 s. */
-export function useOrgFeed(): { org: OrgSnapshot | null; refresh: () => void } {
-  const [org, setOrg] = useState<OrgSnapshot | null>(null);
+/**
+ * The org state, polled every 30 s, and a way to read it again now (after one of the 운영 고리's buttons). The state is
+ * undefined until the first answer, so the map can say 읽는 중 instead of 연결 안 됨 for those first seconds.
+ */
+export function useOrgFeed(): { org: OrgSnapshot | null | undefined; refresh: () => void } {
+  const [org, setOrg] = useState<OrgSnapshot | null | undefined>(undefined);
   const pullRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     let live = true;
@@ -29,4 +32,9 @@ export function useOrgFeed(): { org: OrgSnapshot | null; refresh: () => void } {
   }, []);
   const refresh = useCallback(() => pullRef.current(), []);
   return { org, refresh };
+}
+
+/** undefined until the first answer, so the map can say 읽는 중 instead of 연결 안 됨 for those first seconds. */
+export function useOrg(): OrgSnapshot | null | undefined {
+  return useOrgFeed().org;
 }

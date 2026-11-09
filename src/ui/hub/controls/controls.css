@@ -261,3 +261,8 @@ select.ctl-input { appearance: auto; }
 .ctl-loop { display: grid; gap: 10px; }
 .ctl-loop .num { font-variant-numeric: tabular-nums; }
 .ctl-loop .ctl-actions { justify-content: flex-start; }
+/* 라우터 판정 한 줄 (router.ts): 무엇을 · 어디서 · 어떤 엔진으로, 그 근거는 작은 글씨로 */
+.ctl-route { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: var(--fs-sm); line-height: 1.45; color: var(--fg-strong); word-break: keep-all; overflow-wrap: anywhere; }
+.ctl-route-h { font-weight: 600; color: var(--fg); }
+.ctl-route-why { flex-basis: 100%; color: var(--fg); font-size: var(--fs-xs); }
+.ctl-route-chip { display: inline-block; margin-top: 4px; font-size: var(--fs-xs); color: var(--fg); word-break: keep-all; }

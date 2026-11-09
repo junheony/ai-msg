@@ -217,3 +217,31 @@
   .nxr .nx-ov .nx-kpis, .nxr .nx-ov .nx-tiles { grid-template-columns: 1fr; }
   .nxr .nx-ov .nxo-kpis { grid-template-columns: 1fr 1fr; }
 }
+
+/* ── 코인 관측(nx-coins): one row per ticker, filters that only hide, a click opens the detail (hub/NexusCoins.tsx) ── */
+.nxr .nx-ov .nx-cv-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.nxr .nx-ov .nx-cv-f { font: inherit; font-size: var(--fs-2xs); line-height: 1.6; padding: 1px 9px; border-radius: var(--r-full, 999px); border: 1px solid var(--line2); background: var(--pill-bg); color: var(--muted); cursor: pointer; }
+.nxr .nx-ov .nx-cv-f.on { color: var(--tx); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.nxr .nx-ov .nx-cv-f b { font-weight: 700; margin-left: 4px; font-variant-numeric: tabular-nums; }
+.nxr .nx-ov .nx-cv-f:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.nxr .nx-ov .nx-cv-list { display: flex; flex-direction: column; gap: 6px; }
+.nxr .nx-ov .nx-cv { border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); }
+.nxr .nx-ov .nx-cv > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: minmax(150px, auto) 1fr auto; gap: 4px 12px; align-items: baseline; padding: 8px 12px; }
+.nxr .nx-ov .nx-cv > summary::-webkit-details-marker { display: none; }
+.nxr .nx-ov .nx-cv[open] > summary { border-bottom: 1px dashed var(--line2); }
+.nxr .nx-ov .nx-cv-id { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.nxr .nx-ov .nx-cv-sym { font-size: var(--fs-md); color: var(--tx); }
+.nxr .nx-ov .nx-cv-badges { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.nxr .nx-ov .nx-cv-nums { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; color: var(--muted); }
+.nxr .nx-ov .nx-cv-when { white-space: nowrap; }
+.nxr .nx-ov .nx-cv-body { padding: 8px 12px 10px; font-size: var(--fs-xs); line-height: 1.55; color: var(--muted); }
+.nxr .nx-ov .nx-cv-signals { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.nxr .nx-ov .nx-cv-signals li { overflow-wrap: anywhere; }
+.nxr .nx-ov .nx-cv-signals a, .nxr .nx-ov .nx-cv-body a { color: var(--accent); }
+.nxr .nx-ov .nx-cv-levels { margin: 8px 0 0; }
+.nxr .nx-ov .nx-cv-links { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; }
+.nxr .nx-ov .nx-cv-hidden { margin: 8px 0 0; color: var(--faint); font-size: var(--fs-xs); }
+@media (max-width: 720px) {
+  .nxr .nx-ov .nx-cv > summary { grid-template-columns: 1fr; gap: 4px; }
+  .nxr .nx-ov .nx-cv-when { white-space: normal; }
+}

@@ -10,6 +10,8 @@ import type { LabResponse } from '../../shared/lab-types';
 import { mapLab } from '../../server/hub/lab';
 import { labFixture, LAB_NOW } from '../../test/labFixture';
 import { srCandles, srSnap, SR_SYMBOLS } from '../../test/srFixture';
+import { entriesFixture, fcvFixture, wvpFixture } from '../../test/entryFixture';
+import type { EntryApi } from './entry/api';
 import { hubStatusFixture } from './__fixtures__/status';
 import { HubPage } from './HubPage';
 import type { LabApi } from './lab/api';
@@ -45,8 +47,12 @@ const room = (p: { labApi?: LabApi; srApi?: SrApi; mode?: typeof trading; loadin
   render(<HubPage modeKey="trading" mode={p.mode ?? trading} now={T} error={null} loading={p.loading ?? false} onRefresh={() => {}} generatedAt={STATUS.generated_at} labApi={p.labApi ?? labApi()} srApi={p.srApi ?? srApi()} binanceApi={binanceApi()} />);
 const go = (hash: string) => act(() => { window.location.hash = hash; window.dispatchEvent(new HashChangeEvent('hashchange')); });
 const CONTROLS = 'select, input, textarea, form, details, summary, iframe, [contenteditable], [role="button"], [role="switch"], [role="slider"], [role="tab"], video[controls], audio';
-/** The controls on the page, not counting the 소스 상태, 내 바이낸스 최근 체결 and 요약 전체 보기 disclosures: they only unfold a read-only block. */
-const controlsIn = (root: Element, sel: string): Element[] => [...root.querySelectorAll(sel)].filter((e) => !e.closest('[data-testid="hub-sources"], [data-testid="bn-fills"]') && !(e.matches('details, summary') && e.closest('[data-testid="tr-detail"]')));
+/**
+ * The controls on the page, not counting the 소스 상태, 내 바이낸스 최근 체결, 요약 전체 보기 and the SR panel's 보관(오래됨) /
+ * 미리보기 / 기술 세부 disclosures: they only unfold a read-only block (the SR folds hold the stale archive and diagnostics
+ * that used to be dumped into the main view).
+ */
+const controlsIn = (root: Element, sel: string): Element[] => [...root.querySelectorAll(sel)].filter((e) => !e.closest('[data-testid="hub-sources"], [data-testid="bn-fills"]') && !(e.matches('details, summary') && e.closest('[data-testid="tr-detail"], details.sr-fold')));
 
 beforeEach(() => { window.location.hash = ''; localStorage.clear(); });
 afterEach(cleanup);
@@ -66,7 +72,7 @@ describe('unified Trading room', () => {
     expect(links.length).toBeGreaterThan(5);
     for (const a of links) {
       const href = a.getAttribute('href')!;
-      if (href.startsWith('#')) { expect(href).toMatch(/^#(hub-lab|hub-sr|hub-practice|sr-all|sr=[A-Z0-9]+|sr-raw=[A-Z0-9]+|lab=[a-z]+)?$/); continue; }
+      if (href.startsWith('#')) { expect(href).toMatch(/^#(hub-lab|hub-sr|hub-practice|sr-all|sr=[A-Z0-9]+|sr-raw=[A-Z0-9]+|lab=[a-z]+|entry(=[A-Z0-9]+)?(&[a-z]=[^&#]*)*)?$/); continue; }
       expect(href).toMatch(/^https?:\/\//);
       expect(a.getAttribute('target')).toBe('_blank');
       expect(a.getAttribute('rel')).toContain('noopener');
@@ -319,8 +325,8 @@ describe('연구소 inside the Trading room', () => {
     room();
     const tabs = screen.getByTestId('hub-trading-tabs');
     const links = [...tabs.querySelectorAll('a')];
-    expect(links.map((a) => a.textContent)).toEqual(['요약', '홈', '차트', 'OI 스캔', '장부', '페이퍼', '타점', '검증', '포지션 코치', '내 포지션']);
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(['#', '#lab=home', '#lab=chart', '#lab=oi', '#lab=ledger', '#lab=live', '#lab=entry', '#lab=verify', '#lab=coach', '#lab=positions']);
+    expect(links.map((a) => a.textContent)).toEqual(['요약', '타점', '홈', '차트', 'OI 스캔', '장부', '페이퍼', '검증', '포지션 코치', '내 포지션']);
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['#', '#entry', '#lab=home', '#lab=chart', '#lab=oi', '#lab=ledger', '#lab=live', '#lab=verify', '#lab=coach', '#lab=positions']);
     expect(links[0]!.getAttribute('aria-current')).toBe('page');
     expect(tabs.querySelectorAll('button, [role="tab"]').length).toBe(0);
     await waitFor(() => expect(screen.getByTestId('bn-panel').dataset.state).toBe('ok'));
@@ -381,6 +387,25 @@ describe('연구소 inside the Trading room', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
     expect(coachApi2.coach).not.toHaveBeenCalled();
     expect(screen.queryByTestId('bn-coach-note')).toBeNull();
+  });
+  it('#entry shows the room\'s own 타점 workspace in place of the 요약 (no frame, 요약 reads paused), the 타점 tab current; its folds are sr-folds, its links hashes', async () => {
+    const entryApi: EntryApi = { entries: vi.fn(async () => entriesFixture()), fcv: vi.fn(async (s: string, tf: '1h' | '4h') => fcvFixture(s, tf)), wvp: vi.fn(async (s: string) => wvpFixture(s)) };
+    const bn = binanceApi();
+    const { container } = render(<HubPage modeKey="trading" mode={trading} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} labApi={labApi()} srApi={srApi()} binanceApi={bn} entryApi={entryApi} />);
+    await waitFor(() => expect(screen.getByTestId('bn-panel').dataset.state).toBe('ok'));
+    go('#entry=ARIA&tf=1h');
+    const view = await screen.findByTestId('hub-entry');
+    await screen.findByTestId('en-card-ARIA');
+    expect(screen.queryByTestId('trading-lab-view')).toBeNull();
+    expect(screen.queryByTestId('bn-panel')).toBeNull();
+    expect(screen.queryByTestId('hub-sr')).toBeNull();
+    expect(screen.getByTestId('hub-trading-tabs').querySelector('a[aria-current="page"]')!.textContent).toBe('타점');
+    expect(entryApi.fcv).toHaveBeenCalledWith('ARIA', '1h');
+    expect(controlsIn(container, `button, ${CONTROLS}`).length).toBe(0);
+    for (const a of view.querySelectorAll('a[href]')) { const h = a.getAttribute('href')!; if (!h.startsWith('#')) { expect(h).toMatch(/^\/lab\/entry\?sym=/); expect(a.getAttribute('target')).toBe('_blank'); } }
+    go('');
+    await waitFor(() => expect(screen.getByTestId('bn-panel').dataset.state).toBe('ok'));
+    expect(screen.queryByTestId('hub-entry')).toBeNull();
   });
   it('#lab=coach: the 포지션 코치 tab is current and the frame is asked for /lab/coach', async () => {
     room();

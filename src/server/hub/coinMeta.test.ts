@@ -49,7 +49,11 @@ describe('coinMeta (CoinGecko adapter)', () => {
     expect(m.get('BTCUSDT')!.identity).toBe('수동 매핑 (검증된 목록)');
   });
   it('dynamic coverage: a ticker not in the table goes through the public coin list — unique ticker + price agreeing with the mark is only 식별 미확정 (candidate named, NO FDV); KOMA is verified by the table\'s official contract', async () => {
-    const { s, calls } = svc();
+    // SWARMS is pinned in the default table (see below); drop it here so the ticker takes the dynamic path
+    const { SWARMS: _sw, ...withoutSwarms } = DEFAULT_COIN_ALLOWLIST;
+    const g = fakeGecko();
+    const s = createCoinMetaService({ http: g.http, now: () => BN_NOW, allowlist: withoutSwarms });
+    const calls = g.calls;
     const m = await s.get([{ symbol: 'KOMAUSDT', mark: 0.015889 }, { symbol: 'SWARMSUSDT', mark: 0.0066868 }, { symbol: 'BTCUSDT', mark: 77_257 }]);
     // one list read (bounded to the list's own byte limit), then one batched markets call for all three ids
     expect(calls.map((c) => c.url.pathname)).toEqual(['/api/v3/coins/list', '/api/v3/coins/markets']);
@@ -89,7 +93,14 @@ describe('coinMeta (CoinGecko adapter)', () => {
     expect(zork.reason).toContain('달라 같은 코인으로 보지 않음');
     expect(m.get('ZZZQQUSDT')).toMatchObject({ status: 'unavailable', state: 'unsupported', coinId: null });
     expect(m.get('ZZZQQUSDT')!.reason).toContain('티커 ZZZQQ 인 코인이 없음');
-    const noMark = m.get('SWARMSUSDT')!;
+    // SWARMS is pinned: the table's Solana mint matches the coin list, so the mark is not needed and the FDV reads
+    const sw = m.get('SWARMSUSDT')!;
+    expect(sw).toMatchObject({ status: 'ok', state: 'ok', coinId: 'swarms', coinName: 'Swarms', fdvUsd: 6_695_673, fdvBasis: 'source' });
+    expect(sw.identity).toBe('수동 매핑 · 컨트랙트 일치 (solana 74SBV4…pump)');
+    expect(DEFAULT_COIN_ALLOWLIST.SWARMS!.provenance!.sources.some((u) => u.startsWith('https://investors.swarms.world'))).toBe(true);
+    // without the pin the same ticker with no mark is 식별 모호: the ticker alone never picks a coin
+    const bare = createCoinMetaService({ http: fakeGecko().http, now: () => BN_NOW, allowlist: {} });
+    const noMark = (await bare.get(['SWARMSUSDT'])).get('SWARMSUSDT')!;
     expect(noMark).toMatchObject({ status: 'unavailable', state: 'ambiguous', coinId: 'swarms' });
     expect(noMark.reason).toContain('마크 가격이 없어');
     // two coins on the ticker, nothing in the table: never picked by name

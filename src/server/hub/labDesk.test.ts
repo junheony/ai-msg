@@ -105,15 +105,15 @@ describe('zones', () => {
       zone({ id: 'live', mode: 'live' }),
       zone({ id: 'bad', side: 'up' }),
     ], 'state', NOW);
-    expect(z.zones).toHaveLength(1);
-    expect(z.zones[0]).toMatchObject({ id: 'z1', entryLo: 148, entryHi: 150, stop: 146, sourceLabel: 'H1 섀도우', family: 'H1_crime_fade' });
+    expect(z.raw).toHaveLength(1);
+    expect(z.raw[0]).toMatchObject({ id: 'z1', entryLo: 148, entryHi: 150, stop: 146, sourceLabel: 'H1 섀도우', family: 'H1_crime_fade' });
     expect({ read: z.read, expired: z.expired, dupes: z.dupes, dropped: z.dropped, valid: z.valid }).toEqual({ read: 5, expired: 1, dupes: 1, dropped: 2, valid: 1 });
   });
   it(`caps the list at ${MAX_ZONES} newest but counts every valid zone and finds the soonest expiry among all`, () => {
     const rows = Array.from({ length: MAX_ZONES + 10 }, (_, i) => zone({ id: `z${i}`, ts_kst: `2026-11-06 ${String(10 + Math.floor(i / 6)).padStart(2, '0')}:${String((i % 6) * 10).padStart(2, '0')}:00 KST`, valid_until_kst: i === 0 ? '2026-11-06 21:30:00 KST' : '2026-11-07 09:00:00 KST' }));
     const z = buildZones(rows, 'state', NOW);
-    expect(z.zones).toHaveLength(MAX_ZONES); expect(z.valid).toBe(MAX_ZONES + 10);
-    expect(z.zones.some((x) => x.id === 'z0')).toBe(false); // the oldest row falls off the list…
+    expect(z.raw).toHaveLength(MAX_ZONES); expect(z.valid).toBe(MAX_ZONES + 10);
+    expect(z.raw.some((x) => x.id === 'z0')).toBe(false); // the oldest row falls off the list…
     expect(Date.parse(z.soonest!)).toBe(Date.parse('2026-11-06T12:30:00Z')); // …but its expiry is still the soonest
   });
   it('skips the torn first line of a tail read and broken lines', () => {
@@ -123,13 +123,20 @@ describe('zones', () => {
   it('reads the state file first and the feed mirror only when the state file is empty', async () => {
     const mirror = JSON.stringify({ cards: [zone({ id: 'm1', source: 'lab_v5_sr' })] });
     const fromState = await readZones(deps({ [ZONES_FILE]: JSON.stringify(zone()) + '\n', [ZONES_MIRROR]: mirror }));
-    expect(fromState.via).toBe('state'); expect(fromState.zones[0]!.id).toBe('z1');
+    expect(fromState.via).toBe('state'); expect(fromState.raw[0]!.id).toBe('z1');
     const fromMirror = await readZones(deps({ [ZONES_MIRROR]: mirror }));
-    expect(fromMirror.via).toBe('mirror'); expect(fromMirror.zones[0]).toMatchObject({ id: 'm1', sourceLabel: 'SR v5 연구', family: null });
+    expect(fromMirror.via).toBe('mirror'); expect(fromMirror.raw[0]).toMatchObject({ id: 'm1', sourceLabel: 'SR v5 연구', family: null });
     expect((await readZones(deps({}))).via).toBe('none');
   });
   it('collects gate and zones together without touching the network', async () => {
     const desk = await collectLabDesk(deps({ [ZONES_FILE]: JSON.stringify(zone()) }), []);
-    expect(desk.gate.families).toHaveLength(4); expect(desk.zones.zones).toHaveLength(1);
+    expect(desk.gate.families).toHaveLength(4); expect(desk.zones.raw).toHaveLength(1);
+  });
+  it('fail-closed: the legacy feed yields zero recommendations and names the absent registry', async () => {
+    const z = await readZones(deps({ [ZONES_FILE]: [zone(), zone({ id: 'z2', pass: true, grade: 'A', verified: true, accounting_valid: true })].map((r) => JSON.stringify(r)).join('\n') }));
+    expect(z.raw).toHaveLength(2); expect(z.recommended).toEqual([]);
+    expect(z.denied).toEqual({ 'evidence-unavailable': 2 }); expect(z.evidence).toEqual({ status: 'absent', records: 0 });
+    // the row's own reference fields are carried as a reference only
+    expect(z.raw.find((x) => x.id === 'z2')).toMatchObject({ evidenceId: null, strategyId: null, configHash: null });
   });
 });

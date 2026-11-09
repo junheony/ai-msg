@@ -9,58 +9,23 @@
  */
 import { Suspense, lazy, useState, type ReactNode } from 'react';
 import type { HubAlert, HubKpi, HubMode, HubSection, NexusAction, NexusFeedItem, NexusHome as NexusHomeData, NexusOp } from '../../shared/hub-types';
-import { parseNexusNative } from '../../shared/nexus-native';
 import { pctBp, usd1kBp } from '../../shared/bp';
 import { routeKo } from '../../shared/nexus-words';
 import { decisionOf, headlineOf, kpisOf } from '../hub/modeFacts';
 import { stateClass } from '../hub/modes';
 import { isTechnical, plain, plainLine } from '../hub/plain';
 import { relTime } from '../hub/time';
-import Link from './shims/link';
+import { HHMM, ms, kst, kstDay, ageOf, secAgo, sgn, toneOf, usd } from '../hub/nexusFmt';
+import { CoinsSec } from '../hub/NexusCoins';
+import { Empty, Go, Sec, dashPath } from '../hub/nexusParts';
 import './nexus-overview.css';
 
 /* ───────── formatting (908fad9 그대로) ───────── */
 
-const KST = 'Asia/Seoul';
-const HHMM = new Intl.DateTimeFormat('en-GB', { timeZone: KST, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const MDHM = new Intl.DateTimeFormat('en-GB', { timeZone: KST, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const DAY = new Intl.DateTimeFormat('en-CA', { timeZone: KST, year: 'numeric', month: '2-digit', day: '2-digit' });
-const ms = (iso: string | null | undefined): number | null => { if (!iso) return null; const t = Date.parse(iso); return Number.isFinite(t) ? t : null; };
-/** `21:49` in Seoul time; '—' when unknown. */
-export const kst = (iso: string | null | undefined): string => { const t = ms(iso); return t === null ? '—' : HHMM.format(new Date(t)); };
-/** `21:49` today, `어제 21:49`, otherwise `10/28 21:49` (Seoul). */
-export function kstDay(iso: string | null | undefined, now: number): string {
-  const t = ms(iso);
-  if (t === null) return '—';
-  const a = DAY.format(new Date(t)), b = DAY.format(new Date(now));
-  if (a === b) return HHMM.format(new Date(t));
-  const dd = Math.round((Date.parse(a) - Date.parse(b)) / 86_400_000);
-  if (dd === -1) return `어제 ${HHMM.format(new Date(t))}`;
-  if (dd === 1) return `내일 ${HHMM.format(new Date(t))}`;
-  return MDHM.format(new Date(t)).replace(',', '');
-}
-/** `N초 전` under a minute, then relTime's 분/시간/일. */
-export function ageOf(iso: string | null | undefined, now: number): string {
-  const t = ms(iso);
-  if (t === null) return '시각 모름';
-  const s = Math.max(0, Math.round((now - t) / 1000));
-  return s < 60 ? `${s}초 전` : relTime(iso, now);
-}
-/** Seconds of source age → `N초 전` / `N분 전` / `N시간 전`; '나이 모름' for null. */
-export const secAgo = (s: number | null | undefined): string => (s === null || s === undefined ? '나이 모름' : s < 120 ? `${Math.round(s)}초 전` : s < 7200 ? `${Math.round(s / 60)}분 전` : `${(s / 3600).toFixed(1)}시간 전`);
-export const sgn = (v: number | null | undefined, d = 2): string => (v === null || v === undefined ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}%`);
-export const usd = (v: number | null | undefined): string => {
-  if (v === null || v === undefined) return '—';
-  const a = Math.abs(v), s = v < 0 ? '−' : '';
-  if (a >= 1e6) return `${s}$${(a / 1e6).toFixed(a >= 1e7 ? 0 : 1)}M`;
-  if (a >= 1e4) return `${s}$${Math.round(a / 1e3)}K`;
-  if (a >= 1e3) return `${s}$${(a / 1e3).toFixed(1)}K`;
-  return `${s}$${a >= 100 ? Math.round(a) : a.toFixed(a >= 10 ? 1 : 2)}`;
-};
+export { ageOf, kst, kstDay, secAgo, sgn, usd } from '../hub/nexusFmt';
 /** A signal's name without the ledger key the dashboard appends (`국내↔국내 갭(kr_gap)`). */
 const stripKey = (s: string) => s.replace(/\s*\([^)]*\)\s*$/, '');
 const won = (v: number | null | undefined, digits = 0): string => (v === null || v === undefined ? '—' : `₩${v.toLocaleString('en-US', { maximumFractionDigits: digits })}`);
-const toneOf = (v: number | null | undefined): string => (v === null || v === undefined ? '' : v > 0 ? ' pos' : v < 0 ? ' neg' : '');
 const VKO: Record<string, string> = { bithumb: '빗썸', upbit: '업비트', coinone: '코인원', korbit: '코빗', binance: '바이낸스', bybit: '바이빗', okx: 'OKX', gate: '게이트', bitget: '비트겟', mexc: 'MEXC', htx: 'HTX', kucoin: '쿠코인' };
 const vko = (v: string | null | undefined): string => (v ? VKO[v] ?? v : '—');
 const SRC_KO: Record<string, string> = { gap_exec: '갭이송', kr_gap: '국내갭', blocked: '막힌경로', crime_cex: '팀→CEX', listing: '상장', listing_live: '상장 진행', alert_broken: '알람', ops: '운영', missed: '놓침', near: '근접' };
@@ -74,35 +39,7 @@ const STALE = { pulse: 300, peg: 300, kol: 900, bins: 600 } as const;
 /** Past this point of the band the 지금 label hangs left of its line, or a phone-width track would cut it off. */
 const NOW_FLIP_PCT = 70;
 
-/** 서버가 준 href 는 허브 주소(`/?hub=nexus&nx=/sys`)일 수도, 대시보드 길(`/sys`)일 수도 있다 → 대시보드 길로 통일(Link 가 종목을 얹고 허브 주소로 바꾼다). */
-export function dashPath(href: string | null | undefined): string | null {
-  if (!href) return null;
-  if (href.startsWith('/?')) {
-    try {
-      const p = parseNexusNative(new URL(href, 'http://nx.local'));
-      const qs = p.search.toString();
-      return `${p.path}${qs ? `?${qs}` : ''}${p.hash}`;
-    } catch { return null; }
-  }
-  if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//')) return null; // 바깥 주소는 요약에서 안 쓴다
-  return href;
-}
-
-/* ───────── building blocks ───────── */
-
-/** 화면 안 링크 — 네이티브 라우터(종목 유지, 뒤로가기 보존). */
-const Go = ({ href, children, className = 'nx-ext', title }: { href: string; children: ReactNode; className?: string; title?: string }) => {
-  const p = dashPath(href);
-  if (!p) return null;
-  return <Link href={p} className={className} title={title}>{children}<span className="nx-chev" aria-hidden="true">›</span></Link>;
-};
-const Empty = ({ text }: { text: string }) => <div className="nx-empty">{text}</div>;
-const Sec = ({ title, note, right, children, testid }: { title: string; note?: ReactNode; right?: ReactNode; children: ReactNode; testid: string }) => (
-  <section className="nxo-sec" data-testid={testid}>
-    <div className="nxo-sh"><span className="nxo-title">{title}</span>{note !== undefined && <span className="nxo-note">{note}</span>}{right !== undefined && <span className="nxo-right">{right}</span>}</div>
-    <div className="nxo-body">{children}</div>
-  </section>
-);
+export { dashPath };
 
 /* ───────── 허브 리드 · KPI · 주의 (HubPage 의 Lead/Kpi/Attention 과 같은 글·논리, 이름만 nxo-) ───────── */
 
@@ -406,15 +343,6 @@ function Ops({ ops, now }: { ops: NexusOp[]; now: number }) {
 const CAT_KO: Record<string, string> = { listing: '상장', ddari: '따리', team: '팀/지갑', gap: '갭', crime: '크라임', pulse: '펌프', ops: '장애', alert: '알람' };
 const CAT_TONE: Record<string, string> = { listing: 'info', ddari: 'ok', team: 'warn', gap: 'ok', crime: 'bad', pulse: 'warn', ops: 'bad', alert: 'warn' };
 
-function fmtPx(v: number | null | undefined): string {
-  if (v === null || v === undefined || !Number.isFinite(v)) return '—';
-  const a = Math.abs(v);
-  if (a >= 100) return v.toFixed(2);
-  if (a >= 1) return v.toFixed(4);
-  if (a >= 0.01) return v.toFixed(5);
-  return v.toFixed(8).replace(/0+$/, '0');
-}
-
 /** 검증된 기회 = 검증 파일(gap_verify_grades) 의 '검증됨' 가족. 없으면 성적표의 '된다' 판정을 세되 '안 된다/허수'는 뺀다 — 원시 신호 수가 아니다. */
 const verifiedRows = (home: NexusHomeData) => home.panel?.opps ?? home.score.rows.filter((r) => /된다|검증/.test(r.verdict) && !/안 ?된다|허수/.test(r.verdict)).map((r) => ({ name: r.name, hit_pct: r.hit_pct, med_usd_1k: r.med_usd_1k, n: r.scored, verdict: r.verdict }));
 
@@ -425,7 +353,7 @@ function SummaryStrip({ home }: { home: NexusHomeData }) {
   const verified = verifiedRows(home).length;
   const cells = [
     { k: '엔진', v: p ? `${p.engineMode} · ${p.engineNote}` : '응답 없음', cls: p ? '' : ' neg', h: '엔진 /api/status' },
-    { k: '운전', v: p ? `${p.crimeDriving.length}개` : '—', cls: p && p.crimeDriving.length ? ' pos' : '', h: '원시 판독 · 매매 지시 아님' },
+    { k: '운전 추정', v: p ? `${p.crimeDriving.length}개` : '—', cls: p && p.crimeDriving.length ? ' pos' : '', h: '원시 판독 · 매매 지시 아님' },
     { k: '대기', v: p ? `${p.crimeWaiting.length}개` : '—', cls: '', h: '원시 판독' },
     { k: '우리 신호 먼저', v: p ? `${p.signalFirst.length}개` : '—', cls: p && p.signalFirst.length ? ' pos' : '', h: '원시 신호 · 검증 아님' },
     { k: '검증된 기회', v: `${verified}건`, cls: verified ? ' pos' : '', h: p?.oppsAsof ? `${p.oppsAsof} 채점` : '검증 파일 기준' },
@@ -444,65 +372,6 @@ function SummaryStrip({ home }: { home: NexusHomeData }) {
           </div>
         ))}
       </div>
-    </Sec>
-  );
-}
-
-function CoinCard({ c, kind }: { c: NonNullable<NexusHomeData['panel']>['crimeDriving'][number]; kind: 'drive' | 'wait' }) {
-  return (
-    <article className={`nx-tile ${kind === 'drive' ? 'on' : ''}`}>
-      <div className="nx-tile-h">
-        <Go href={`/crime?sym=${encodeURIComponent(c.sym)}`} className="nx-ext nx-sym"><b>{c.sym}</b></Go>
-        {c.stage && <span className="nx-badge">{c.stage}</span>}
-        {c.ret24h != null && <span className={`nx-num${toneOf(c.ret24h)}`}>{sgn(c.ret24h, 1)} 하루</span>}
-      </div>
-      <div className="nx-tile-n">
-        <span>지금 {fmtPx(c.px)}</span>
-        {c.target1 != null && <span>목표 {fmtPx(c.target1)}{c.target2 != null ? ` · ${fmtPx(c.target2)}` : ''}</span>}
-        {c.invalid != null && <span>무효 {fmtPx(c.invalid)} 아래</span>}
-      </div>
-      {c.why && <div className="nx-detail">{c.why}</div>}
-    </article>
-  );
-}
-
-function CrimeSec({ home }: { home: NexusHomeData }) {
-  const p = home.panel;
-  if (!p) return null;
-  return (
-    <Sec title="크라임" testid="nx-crime" note={`운전 ${p.crimeDriving.length} · 대기 ${p.crimeWaiting.length} · 우리 신호 먼저 ${p.signalFirst.length} · 원시 판독`} right={<Go href="/crime">크라임 전체</Go>}>
-      {p.crimeDriving.length === 0 ? <Empty text="지금 운전 중인 종목 없음" /> : <div className="nx-tiles">{p.crimeDriving.map((c) => <CoinCard key={c.sym} c={c} kind="drive" />)}</div>}
-      {p.crimeWaiting.length > 0 && (
-        <details className="nx-fold" open={p.crimeWaiting.length <= 6}>
-          <summary><b>대기 {p.crimeWaiting.length}</b> <span className="nx-dim">아직 안 움직임</span></summary>
-          <div className="nx-tiles">{p.crimeWaiting.map((c) => <CoinCard key={c.sym} c={c} kind="wait" />)}</div>
-        </details>
-      )}
-      {p.signalFirst.length > 0 && (
-        <div className="nx-chips">
-          <span className="nx-dim">우리 신호 먼저</span>
-          {p.signalFirst.map((s) => <span key={s.sym} className="nx-chip"><b>{s.sym}</b> {s.label}{s.ret1h != null ? ` ${sgn(s.ret1h, 1)}` : ''}</span>)}
-        </div>
-      )}
-    </Sec>
-  );
-}
-
-function SmallSec({ home }: { home: NexusHomeData }) {
-  const p = home.panel;
-  if (!p) return null;
-  return (
-    <Sec title="소형주" testid="nx-small" note={p.small.length ? `강한 자리 ${p.small.length} · 판독기 v2` : '강한 자리 없음'} right={<Go href="/smallcap">소형주 전체</Go>}>
-      {p.small.length === 0 ? <Empty text="지금 눈에 띄는 소형주 없음" /> : (
-        <div className="nx-tiles">
-          {p.small.map((s) => (
-            <article key={s.sym} className="nx-tile">
-              <div className="nx-tile-h"><Go href={`/smallcap?sym=${encodeURIComponent(s.sym)}`} className="nx-ext nx-sym"><b>{s.sym}</b></Go>{s.stage && <span className="nx-badge">{s.stage}</span>}{s.ret1h != null && <span className={`nx-num${toneOf(s.ret1h)}`}>{sgn(s.ret1h, 1)} 1시간</span>}</div>
-              {s.card && <div className="nx-detail">{s.card.split('\n')[0]}</div>}
-            </article>
-          ))}
-        </div>
-      )}
     </Sec>
   );
 }
@@ -706,8 +575,7 @@ export function NexusOverview({ mode, now }: { mode: HubMode; now: number }) {
           <Fresh home={home} now={now} />
           <Market home={home} />
           <SummaryStrip home={home} />
-          <CrimeSec home={home} />
-          <SmallSec home={home} />
+          <CoinsSec home={home} now={now} />
           <OppSec home={home} />
           <WalletSec home={home} now={now} />
           <LabSec home={home} />

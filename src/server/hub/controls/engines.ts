@@ -8,6 +8,10 @@ import path from 'node:path';
 
 export const ENGINES = ['claude', 'codex', 'hermes'] as const;
 export type EngineId = (typeof ENGINES)[number];
+/** The Claude model aliases the router may ask for (`claude --model <alias>`); none = the account's default. */
+export const CLAUDE_MODELS = ['sonnet', 'opus', 'fable'] as const;
+export type ClaudeModel = (typeof CLAUDE_MODELS)[number];
+export const isClaudeModel = (v: unknown): v is ClaudeModel => typeof v === 'string' && (CLAUDE_MODELS as readonly string[]).includes(v);
 export const isEngine = (v: unknown): v is EngineId => typeof v === 'string' && (ENGINES as readonly string[]).includes(v);
 
 export const CLAUDE_ACCOUNTS: Record<'a' | 'b' | 'c', string> = { a: '.claude', b: '.claude-b', c: '.claude-c' };
@@ -116,10 +120,10 @@ export function suggestEngine(states: EngineState[], wanted?: EngineId): EngineI
 }
 
 /** argv for an engine. `prompt` is the one-line instruction that points the agent at BRIEF.md. */
-export function engineArgv(home: string, engine: EngineId, prompt: string): string[] {
+export function engineArgv(home: string, engine: EngineId, prompt: string, model?: ClaudeModel): string[] {
   const bin = (n: string) => path.join(home, '.local', 'bin', n);
   switch (engine) {
-    case 'claude': return [bin('claude'), '-p', prompt, '--dangerously-skip-permissions'];
+    case 'claude': return [bin('claude'), '-p', prompt, '--dangerously-skip-permissions', ...(model ? ['--model', model] : [])];
     case 'codex': return [bin('codex'), 'exec', '--dangerously-bypass-approvals-and-sandbox', prompt];
     case 'hermes': return [bin('hermes'), '-z', prompt];
   }

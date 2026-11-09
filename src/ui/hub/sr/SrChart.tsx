@@ -1,7 +1,7 @@
 /**
  * Candles with the bot's support/resistance zones laid over them as translucent bands. lightweight-charts draws the
  * candles (loaded on first use, like the replay chart); the bands are plain DOM placed with `priceToCoordinate`, so they
- * follow every resize, and carry a label the canvas could not. Read-only: nothing here sends anything.
+ * follow every resize, pan and zoom, and carry a label the canvas could not. Read-only: nothing here sends anything.
  */
 import { useEffect, useRef, useState } from 'react';
 import type { ReplayCandle } from '../../../shared/replay-types';
@@ -60,10 +60,11 @@ export function SrChart({ candles, ranges, candleColors, height = 360 }: SrChart
       timeScale: { borderColor: theme.border, timeVisible: true, secondsVisible: false, rightOffset: 10, barSpacing: 6, minBarSpacing: 2, tickMarkMaxCharacterLength: 12, tickMarkFormatter },
       localization: { timeFormatter: (t: Time) => fmtFull.format(new Date((t as number) * 1000)), locale: 'ko-KR' },
       crosshair: { mode: CrosshairMode.Normal },
-      // A static picture: the Trading room's only interactions are links. No wheel zoom, no drag, no pinch; the whole
-      // window is fitted once and a swipe on a phone scrolls the page. The crosshair still reads a price on hover.
-      handleScale: false,
-      handleScroll: false,
+      // Pan and zoom are view-only (nothing is sent): wheel/pinch zoom, horizontal drag, double-click on an axis resets.
+      // Vertical touch drag stays with the page so a phone swipe over the chart still scrolls. The bands follow every
+      // move through the visible-range subscription below; the price axis keeps autoscaling to the visible candles.
+      handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: { time: true, price: true } },
+      handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
     });
     const candle = chart.addSeries(CandlestickSeries, {
       upColor: theme.up, downColor: theme.down, borderVisible: false, wickUpColor: theme.up, wickDownColor: theme.down,
@@ -102,7 +103,11 @@ export function SrChart({ candles, ranges, candleColors, height = 360 }: SrChart
     };
     place();
     const raf = requestAnimationFrame(place);
-    chart.timeScale().subscribeVisibleLogicalRangeChange(place);
+    // Pan/zoom: the logical range moves on every drag or wheel; the autoscaled price axis settles in the same frame, so
+    // the bands are placed once more on the next frame to meet the final coordinates.
+    let moveRaf = 0;
+    const onMove = () => { place(); cancelAnimationFrame(moveRaf); moveRaf = requestAnimationFrame(place); };
+    chart.timeScale().subscribeVisibleLogicalRangeChange(onMove);
     let roRaf = 0;
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
       // the chart caches each tick's label: crossing NARROW_PX re-applies the formatter so the whole axis switches together
@@ -115,8 +120,9 @@ export function SrChart({ candles, ranges, candleColors, height = 360 }: SrChart
       alive = false;
       cancelAnimationFrame(raf);
       cancelAnimationFrame(roRaf);
+      cancelAnimationFrame(moveRaf);
       ro?.disconnect();
-      chart.timeScale().unsubscribeVisibleLogicalRangeChange(place);
+      chart.timeScale().unsubscribeVisibleLogicalRangeChange(onMove);
       for (const { d } of nodes) d.remove();
       chart.remove();
     };

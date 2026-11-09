@@ -17,6 +17,22 @@
 .tl-badge.paper { color: var(--hub-info); background: var(--hub-info-soft); }
 .tl-badge.cand { color: var(--hub-warn); background: var(--hub-warn-soft); }
 .tl-badge.legacy { color: var(--faint); background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.tl-badge.raw { color: var(--faint); background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.tl-badge.rec { color: var(--hub-ok); background: var(--hub-ok-soft, var(--pill-bg)); }
+.tl-missing { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 4px 0 0; padding: 10px 16px; border-radius: var(--r-panel, 16px); background: var(--panel); box-shadow: var(--raise); font-size: var(--fs-xs); }
+.tl-missing > div { display: contents; }
+.tl-missing dt { color: var(--faint); white-space: nowrap; }
+.tl-missing dd { margin: 0; color: var(--muted); }
+@media (max-width: 560px) { .tl-missing { grid-template-columns: 1fr; } .tl-missing dt { margin-top: 4px; } }
+.tl-raw { margin-top: 12px; border-radius: var(--r-panel, 16px); background: var(--panel); box-shadow: var(--raise); padding: 0 0 8px; }
+.tl-raw > summary { list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 10px 16px; font-size: var(--fs-xs); color: var(--muted); }
+.tl-raw > summary::-webkit-details-marker { display: none; }
+.tl-raw > summary::before { content: '▸'; margin-right: 6px; color: var(--faint); }
+.tl-raw[open] > summary::before { content: '▾'; }
+.tl-raw-title { font-weight: 600; color: var(--fg-strong); }
+.tl-raw-note { margin: 0; padding: 0 16px 8px; font-size: var(--fs-2xs); color: var(--faint); }
+.tl-raw .tl-zone-grid { padding: 0 12px; }
+.tl-zone-ev { margin: 4px 0 0; font-size: var(--fs-2xs); color: var(--hub-ok); overflow-wrap: anywhere; }
 .tl-badge.proxy { color: var(--faint); background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); border-radius: var(--r-row, 8px); }
 
 /* ───────── 가설 게이트 ───────── */
@@ -110,6 +126,7 @@
 .tl-r-tick.stop { background: var(--hub-bad); }
 .tl-r-tick.tp { left: 8px; right: 8px; background: var(--hub-ok); }
 .tl-r-tick.tp2 { opacity: .55; }
+.tl-zone-nums-h { margin: 0 0 2px; font-size: var(--fs-2xs); color: var(--faint); }
 .tl-zone-px { margin: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 4px; }
 .tl-zone-px div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .tl-zone-px dt { font-size: var(--fs-2xs); color: var(--faint); white-space: nowrap; }

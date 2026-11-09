@@ -143,6 +143,8 @@ export interface HubDeps {
   links?: { nexus?: string };
   /** 게임 스튜디오: the repo's `studio/` folder (manifests in games/*.json). Absent = the plain ops page only. */
   studioDir?: string;
+  /** MSG's own config dir (`<configDir>/strategy-evidence.json`, read-only). Absent = no evidence registry = zero recommendations. */
+  configDir?: string;
 }
 
 /** Where NEXUS links point: the hub's own embed proxy (the dashboard itself listens on loopback only). */

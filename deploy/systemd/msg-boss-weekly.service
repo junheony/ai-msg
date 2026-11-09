@@ -1,0 +1,11 @@
+# boss weekly summary (scripts/msg-boss.ts). Started by msg-boss-weekly.timer. Writes only wiki pages, ~/.msg state and 승인함 requests — never stops, deletes or merges.
+[Unit]
+Description=MSG boss weekly summary
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/ai-msg
+ExecStart=%h/ai-msg/node_modules/.bin/tsx scripts/msg-boss.ts weekly
+TimeoutStartSec=600
+Nice=10
+NoNewPrivileges=yes

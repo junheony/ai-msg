@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** 홈 > 지금 요약(NexusOverview) — 908fad9 NexusHome.test 의 이식. 링크는 네이티브(`/?hub=nexus&nx=…`), 멈춤·낡음·검증 0건 문구 그대로. */
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { HubMode, NexusHome } from '../../shared/hub-types';
 import { NexusOverview, ageOf, dashPath, kstDay, secAgo, usd } from './NexusOverview';
 
@@ -61,7 +61,7 @@ function mode(nexus: NexusHome | undefined = home(), over: Partial<HubMode> = {}
 afterEach(cleanup);
 
 describe('NexusOverview — 홈 > 지금 요약', () => {
-  it('허브 리드 · KPI · 주의 가 nxo- 이름으로 먼저 오고, 그 다음 원래 순서(시장 → 오늘 요약 → 크라임 → … → 바로가기)', () => {
+  it('허브 리드 · KPI · 주의 가 nxo- 이름으로 먼저 오고, 그 다음 원래 순서(시장 → 오늘 요약 → 코인 관측 → … → 바로가기)', () => {
     render(<NexusOverview mode={mode()} now={T} />);
     expect(screen.getByTestId('nx-ov-lead').textContent).toContain('모의 실행 · 전략 29개 중 실행 1');
     expect(screen.getByTestId('nx-ov-lead').textContent).toContain('다음 결정');
@@ -71,12 +71,40 @@ describe('NexusOverview — 홈 > 지금 요약', () => {
     const idx = (t: string) => order.indexOf(t);
     expect(idx('nx-ov-lead')).toBeLessThan(idx('nx-fresh'));
     expect(idx('nx-market')).toBeLessThan(idx('nx-summary'));
-    expect(idx('nx-summary')).toBeLessThan(idx('nx-crime'));
+    expect(idx('nx-summary')).toBeLessThan(idx('nx-coins'));
     expect(idx('nx-activity')).toBeLessThan(idx('nx-links'));
     expect(idx('nx-links')).toBeLessThan(idx('nx-ov-sec-table'));
     // 허브 공용 클래스(.sec/.kpi/.lead/.att)는 대시보드 CSS 와 충돌하므로 여기 없다
     expect(document.querySelector('.nx-ov .sec, .nx-ov .kpi, .nx-ov .lead, .nx-ov .att')).toBeNull();
     expect(document.querySelector('iframe')).toBeNull();
+  });
+
+  it('코인 관측: 크라임 추정·우리 신호·소형주를 한 섹션에 한 코인 한 줄로 — 따로 된 크라임/소형주 없음, 버튼은 필터뿐, 말은 "추정 (입증 아님)"', () => {
+    const h = home();
+    h.panel = {
+      ...h.panel!,
+      crimeDriving: [{ sym: 'BIRB', px: 0.11, ret1h: 0.8, ret24h: 28.7, stage: '⑤조정', target1: 0.12, target2: 0.20, invalid: 0.06, why: '하루 +28.8%' }],
+      crimeWaiting: [{ sym: 'MPLX', px: 1, ret1h: null, ret24h: 0.5, stage: '대기', target1: null, target2: null, invalid: null, why: '아직 대기' }],
+      signalFirst: [{ sym: 'GWEI', label: '활동증가', ret1h: 0.1, ret24h: -3, why: '' }],
+      small: [{ sym: 'UAI', stage: '매매 금지', card: '가격 급등', ret1h: 23.3, ret24h: 104 }],
+    };
+    render(<NexusOverview mode={mode(h)} now={T} />);
+    const coins = screen.getByTestId('nx-coins');
+    for (const w of ['BIRB', '⑤조정', 'GWEI', 'UAI', '매매 금지', '입증 아님', 'FDV']) expect(coins.textContent).toContain(w);
+    expect(coins.textContent).not.toMatch(/입증됨|크라임 확정|검증됨/); // never "crime proven"; FDV is named only to say it is NOT shown
+    expect(screen.queryByTestId('nx-crime')).toBeNull();
+    expect(screen.queryByTestId('nx-small')).toBeNull();
+    // default filter 활성 hides the 대기 row; 전체 shows it. The filters are the only buttons in the section.
+    expect(coins.textContent).not.toContain('MPLX');
+    expect(coins.querySelectorAll('button').length).toBe(7);
+    fireEvent.click(screen.getByTestId('nx-cv-f-all'));
+    expect(screen.getByTestId('nx-coins').textContent).toContain('MPLX');
+    expect(screen.getByTestId('nx-cv-MPLX').textContent).toContain('대기');
+    // 크라임 전체 / 소형주 전체: native links inside the hub, never the :3005 host or a new tab
+    const ext = Array.from(coins.querySelectorAll('.nxo-sh a.nx-ext'));
+    expect(ext[0]!.getAttribute('data-nx-href')).toBe('/crime');
+    expect(ext[0]!.getAttribute('target')).toBeNull();
+    expect(ext[1]!.getAttribute('data-nx-href')).toBe('/smallcap');
   });
 
   it('시장 한 줄: 값·단위·출처, 24h 최고는 "원시 갭 · 검증 아님"', () => {
@@ -131,13 +159,14 @@ describe('NexusOverview — 홈 > 지금 요약', () => {
     expect(links.length).toBeGreaterThan(8);
     for (const a of links) {
       const href = a.getAttribute('href')!;
+      if (href.startsWith('/?hub=trading#entry=')) continue; // 타점(트레이딩룸) 링크 — 허브 안 다른 모드, 종목만 싣는다
       expect(href.startsWith('/?')).toBe(true);
       expect(href).toContain('nx=');
       expect(href).not.toContain('3005');
       expect(a.getAttribute('target')).toBeNull();
     }
     expect(links.find((a) => a.textContent?.startsWith('크라임 전체'))?.getAttribute('data-nx-href')).toBe('/crime');
-    expect(links.find((a) => a.textContent?.startsWith('GSTOCK'))?.getAttribute('data-nx-href')).toBe('/crime?sym=GSTOCK');
+    expect(links.find((a) => a.textContent?.startsWith('크라임 페이지'))?.getAttribute('data-nx-href')).toBe('/crime?sym=GSTOCK');
     expect(dashPath('/?hub=nexus&nx=%2Fsys')).toBe('/sys');
     expect(dashPath('/?hub=nexus&nx=/coins/team&sym=GSTOCK')).toBe('/coins/team?sym=GSTOCK');
     expect(dashPath('http://max-linuxserver.tail88e649.ts.net:3005/crime')).toBeNull();

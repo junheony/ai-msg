@@ -9,7 +9,7 @@ import { liveFactoryRunner } from './factory';
 import type { SeatUsage } from './engines';
 import { createControls } from './http';
 import { createBotTasks, createJobs } from './jobs';
-import { createLearnLive, createLoopLive } from './loop-live';
+import { createBossLive, createLearnLive, createLoopLive, createRouterLive, weeklyLive } from './loop-live';
 
 export function seatsOf(snap: UsageSnapshot | null): SeatUsage[] {
   if (!snap) return [];
@@ -21,10 +21,16 @@ export function createHubControlsLive(o: { home: string; token: string; usage: (
   const approvals = createApprovals({ root });
   // every 다음 작업 draft carries the owner's past rejections and reverts (loop-learn.ts)
   const learn = createLearnLive({ home: o.home, root, approvals });
-  const jobs = createJobs({ home: o.home, secrets: [o.token], lessons: () => learn.lessonLines() });
+  // the router's rules-only verdict on each draft (the hub request never waits on a model); the boss's open checks
+  const router = createRouterLive({ home: o.home, root, judge: false });
+  let boss: ReturnType<typeof createBossLive> | null = null;
+  const lessons = async () => [await learn.lessonLines(), boss ? await boss.checksSection().catch(() => '') : ''].filter(Boolean).join('\n\n');
+  const jobs = createJobs({ home: o.home, secrets: [o.token], lessons, route: (i) => router.quick(i) });
+  boss = createBossLive({ home: o.home, root, jobs, approvals });
   return createControls({
     root, home: o.home, token: o.token, modes: HUB_MODE_IDS,
-    approvals, jobs,
+    approvals, jobs, router,
+    weekly: weeklyLive({ home: o.home, root, jobs, approvals }),
     // the hub only flips the switch, writes KILL and shows the state; the ticks come from the systemd timer
     loop: createLoopLive({ home: o.home, root, jobs, approvals }),
     tasks: createBotTasks({ root }),

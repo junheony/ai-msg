@@ -12,7 +12,8 @@ import { execFile, spawn } from 'node:child_process';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { engineArgv, isClaudeAccount, LIMIT_RE, type EngineId, CLAUDE_ACCOUNTS } from './engines';
+import { engineArgv, isClaudeAccount, LIMIT_RE, type ClaudeModel, type EngineId, CLAUDE_ACCOUNTS } from './engines';
+import type { RouteInput, RouteVerdict } from './router';
 import { mergeActivity, readActivity } from './activity';
 import { draftNext, type NextDraft } from './next';
 import { forbiddenDir, forbiddenProcess, forbiddenReason, hasSecret, isLockedMode, LOCKED_LABEL, redact } from './guard';
@@ -46,6 +47,8 @@ export interface JobsDeps {
   secrets?: string[];
   /** The loop's lessons section for every 다음 작업 draft (loop-learn.ts); none when absent. */
   lessons?: () => Promise<string>;
+  /** The router's quick (rules-only) verdict for a draft (router.ts); none when absent. */
+  route?: (input: RouteInput) => Promise<RouteVerdict>;
   env?: NodeJS.ProcessEnv;
   /** `~/.msg` (bot activity lines under activity/); default `<home>/.msg`. */
   msgRoot?: string;
@@ -63,6 +66,8 @@ export interface MsgJobMeta {
   procStart: string | null;
   startedAt: string;
   rerunOf?: string;
+  /** The Claude model asked for (the router's engine), when not the account default. */
+  model?: ClaudeModel;
   /** 다음 작업: the finished run this one continues. */
   nextOf?: string;
   /** 자기개선 루프: the chain this run belongs to (the first run's id) and how many loop steps deep it is. */
@@ -407,7 +412,7 @@ export function createJobs(deps: JobsDeps) {
     return out;
   }
 
-  async function launch(o: { mode: string; engine: EngineId; brief: string; title: string; cwd: string; rerunOf?: string; nextOf?: string; loop?: RunLoop }): Promise<{ run: RunItem; jobDir: string }> {
+  async function launch(o: { mode: string; engine: EngineId; model?: ClaudeModel; brief: string; title: string; cwd: string; rerunOf?: string; nextOf?: string; loop?: RunLoop }): Promise<{ run: RunItem; jobDir: string }> {
     const date = kstDate(now());
     const slug = slugify(o.title);
     await fs.mkdir(jobsDir, { recursive: true });
@@ -428,9 +433,9 @@ export function createJobs(deps: JobsDeps) {
       env.CLAUDE_CONFIG_DIR = path.join(home, CLAUDE_ACCOUNTS[account as 'a' | 'b' | 'c']);
     }
     await fs.writeFile(path.join(jobDir, 'account.txt'), account + '\n');
-    const pid = await spawnDetached(engineArgv(home, o.engine, agentPrompt(jobDir, cwd)), { cwd, env, logFile: path.join(jobDir, 'run.log') });
+    const pid = await spawnDetached(engineArgv(home, o.engine, agentPrompt(jobDir, cwd), o.engine === 'claude' ? o.model : undefined), { cwd, env, logFile: path.join(jobDir, 'run.log') });
     const info = await proc(pid);
-    const meta: MsgJobMeta = { launchedBy: 'msg', engine: o.engine, account, mode: o.mode, title: o.title, cwd, brief: o.brief.trim(), pid, procStart: info?.startTime ?? null, startedAt: new Date(now()).toISOString(), ...(o.rerunOf ? { rerunOf: o.rerunOf } : {}), ...(o.nextOf ? { nextOf: o.nextOf } : {}), ...(o.loop ? { loop: o.loop } : {}) };
+    const meta: MsgJobMeta = { launchedBy: 'msg', engine: o.engine, account, mode: o.mode, title: o.title, cwd, brief: o.brief.trim(), pid, procStart: info?.startTime ?? null, startedAt: new Date(now()).toISOString(), ...(o.engine === 'claude' && o.model ? { model: o.model } : {}), ...(o.rerunOf ? { rerunOf: o.rerunOf } : {}), ...(o.nextOf ? { nextOf: o.nextOf } : {}), ...(o.loop ? { loop: o.loop } : {}) };
     await fs.writeFile(path.join(jobDir, 'msg-job.json'), JSON.stringify(meta, null, 2) + '\n', { mode: 0o600 });
     await fs.writeFile(path.join(jobDir, 'pid.txt'), `${pid}\n`);
     const run = await runItem('jobs', path.basename(jobDir), jobDir);
@@ -481,7 +486,7 @@ export function createJobs(deps: JobsDeps) {
       if (t === null) throw new JobError(404, `${what === 'report' ? 'REPORT.md' : 'BRIEF.md'} 가 없습니다`);
       return { text: redact(t, secrets), truncated: t.length >= 256 * 1024 };
     },
-    async create(o: { mode: string; engine: EngineId; brief: string; title?: string; cwd?: string; nextOf?: string; loop?: RunLoop }): Promise<{ run: RunItem; jobDir: string }> {
+    async create(o: { mode: string; engine: EngineId; model?: ClaudeModel; brief: string; title?: string; cwd?: string; nextOf?: string; loop?: RunLoop }): Promise<{ run: RunItem; jobDir: string }> {
       const brief = o.brief.trim();
       if (!brief) throw new JobError(400, '할 일을 적어 주세요');
       if (brief.length > MAX_BRIEF) throw new JobError(413, '브리프가 너무 깁니다');
@@ -489,7 +494,7 @@ export function createJobs(deps: JobsDeps) {
       checkBrief(o.mode, title, brief);
       const cwd = resolveCwd(o.mode, o.cwd);
       if (cwd) { const st = await fs.stat(cwd).catch(() => null); if (!st?.isDirectory()) throw new JobError(400, '작업 폴더가 없습니다'); }
-      const res = await launch({ mode: o.mode, engine: o.engine, brief, title, cwd, ...(o.nextOf ? { nextOf: o.nextOf } : {}), ...(o.loop ? { loop: o.loop } : {}) });
+      const res = await launch({ mode: o.mode, engine: o.engine, ...(o.model ? { model: o.model } : {}), brief, title, cwd, ...(o.nextOf ? { nextOf: o.nextOf } : {}), ...(o.loop ? { loop: o.loop } : {}) });
       return { ...res, jobDir: tilde(home, res.jobDir) };
     },
     /** 다음 작업: the next brief drafted from the run's REPORT.md (next.ts). Its folder: where the run worked, unless that was its own job folder. */
@@ -501,7 +506,10 @@ export function createJobs(deps: JobsDeps) {
       if (report === null && it.statusKind !== 'blocked') throw new JobError(404, 'REPORT.md 가 없습니다');
       const cwd = r.root === 'wt' ? r.dir : meta ? (path.resolve(meta.cwd) === path.resolve(r.dir) ? null : meta.cwd) : null;
       const lessons = deps.lessons ? await deps.lessons().catch(() => '') : '';
-      return draftNext({ run: { ...it, cwd: cwd ? tilde(home, cwd) : null }, report: report === null ? null : redact(report, secrets), brief: briefT === null ? null : redact(briefT, secrets), lessons: redact(lessons, secrets) });
+      const draft = draftNext({ run: { ...it, cwd: cwd ? tilde(home, cwd) : null }, report: report === null ? null : redact(report, secrets), brief: briefT === null ? null : redact(briefT, secrets), lessons: redact(lessons, secrets) });
+      if (!deps.route) return draft;
+      const route = await deps.route({ title: draft.title, text: draft.items.join('\n'), cwd: draft.cwd, statusKind: it.statusKind }).catch(() => null);
+      return route ? { ...draft, route } : draft;
     },
     async stop(id: string, pid: number): Promise<RunItem> {
       const it = await this.get(id);

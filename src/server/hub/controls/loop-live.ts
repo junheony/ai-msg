@@ -7,6 +7,9 @@ import { isClaudeAccount, scanOpenAiLimit } from './engines';
 import type { JobsService } from './jobs';
 import { createLoop, loopPaths, type Pick } from './loop';
 import { createLearn } from './loop-learn';
+import { createBoss, type WeeklyHeadlines } from './boss';
+import { createRouter, quotaFromDeck, sonnetJudge } from './router';
+import { createUsageAudit } from './usageAudit';
 
 /** `claude-pick --allow-protected-last --verbose` → the chosen account and its weekly use (from the stderr verdicts). */
 export function parsePick(stdout: string, stderr: string, code: number): Pick {
@@ -31,10 +34,35 @@ export function createLearnLive(o: { home: string; root: string; approvals: Appr
   });
 }
 
-export function createLoopLive(o: { home: string; root: string; jobs: JobsService; approvals: ApprovalsService }) {
+/** The router: rules, and Sonnet (no tools, no saved session) only when the rules are unsure. Quota from usage-deck. */
+export function createRouterLive(o: { home: string; root: string; judge?: boolean }) {
+  return createRouter({
+    home: o.home, root: o.root,
+    quota: async () => quotaFromDeck(JSON.parse(await fs.readFile(path.join(o.home, '.local', 'state', 'usage-deck', 'state.json'), 'utf8'))),
+    judge: o.judge === false ? null : { by: 'sonnet', run: sonnetJudge({ home: o.home, timeoutMs: 60_000 }) },
+  });
+}
+
+export function createBossLive(o: { home: string; root: string; jobs: JobsService; approvals: ApprovalsService }) {
+  const learn = createLearnLive(o);
+  return createBoss({ home: o.home, root: o.root, runs: () => o.jobs.list(), lessons: () => learn.lessons(), approvals: o.approvals });
+}
+
+export function createUsageAuditLive(o: { home: string; root: string; jobs: JobsService; approvals: ApprovalsService }) {
+  return createUsageAudit({ home: o.home, root: o.root, runs: () => o.jobs.list(), approvals: o.approvals });
+}
+
+/** The overview's two weekly lines. */
+export const weeklyLive = (o: { home: string; root: string; jobs: JobsService; approvals: ApprovalsService }) => async (): Promise<WeeklyHeadlines> => {
+  const [boss, audit] = await Promise.all([createBossLive(o).headline(), createUsageAuditLive(o).headline()]);
+  return { boss, audit };
+};
+
+export function createLoopLive(o: { home: string; root: string; jobs: JobsService; approvals: ApprovalsService; router?: ReturnType<typeof createRouterLive> }) {
   return createLoop({
     root: o.root, home: o.home, jobs: o.jobs, approvals: o.approvals,
     learn: createLearnLive(o),
+    router: o.router ?? createRouterLive(o),
     pick: livePickVerbose(o.home),
     openAiLimited: async () => (await scanOpenAiLimit({ home: o.home, now: Date.now })) !== null,
   });

@@ -21,7 +21,9 @@ function draw(o: { runs?: RunItem[]; org?: OrgSnapshot | null; actions?: OpsActi
   const map = opsMapOf({ modes: [], game: null, ctl: null, runs: o.runs ?? [], recs: [], since: T - 24 * 60 * MIN, now: T, org: o.org ?? null });
   render(<OpsMap map={map} modes={[]} now={T} fetched="방금" onOpenMode={() => undefined} actions={o.actions} />);
 }
-const card = (title: string) => within(screen.getByTestId('om-moving')).getAllByRole('listitem').find((li) => li.classList.contains('om-card') && li.querySelector('.om-card-t')?.textContent === title)!;
+/** A card by its title, wherever it sits: 손볼 작업 up top or 지금 고리 위의 일 below. */
+const card = (title: string) => [...document.querySelectorAll<HTMLElement>('.om-card, .om-todo-row')].find((li) => li.querySelector('.om-card-t, .om-todo-t')?.textContent === title)!;
+const where = (title: string) => (card(title).closest('[data-testid="om-todo"]') ? 'todo' : card(title).closest('[data-testid="om-moving"]') ? 'moving' : null);
 const actions = (impl?: (a: OpsAct) => Promise<string>, orgOk = true) => {
   const calls: OpsAct[] = [];
   const a: OpsActions = { org: orgOk, run: vi.fn(async (x: OpsAct) => { calls.push(x); return impl ? impl(x) : '처리했어요'; }) };
@@ -117,6 +119,44 @@ describe('운영 고리 buttons', () => {
     render(<OpsMap map={map} modes={[]} now={T} fetched="방금" onOpenMode={() => undefined} actions={a} />);
     expect(card('로그를 읽는다').textContent).not.toContain('멈춤');
     expect(document.querySelectorAll('.om-act')).toHaveLength(0);
+  });
+
+  it('stalled work with a tap goes up to 손볼 작업, right under the head, and leaves the loop list: each card once', () => {
+    const { a } = actions();
+    const fresh = { ...READY, id: '20261109-org-fresh', goal: '새 작업을 한다.', queuedAt: iso(T - 5 * MIN) };
+    draw({ org: org({ jobs: [READY, fresh] }), actions: a, runs: [run({ id: 'jobs:scrap', name: 'scrap', title: '스크랩', alive: true, live: false, stalled: 'reported', statusKind: 'done', pids: [pid(2)] })] });
+    expect(where('디스크 사용량을 정리한다')).toBe('todo');
+    expect(where('스크랩')).toBe('todo');
+    // a job only just queued is not a problem: its buttons stay on its card below
+    expect(where('새 작업을 한다')).toBe('moving');
+    expect(within(card('새 작업을 한다')).getAllByRole('button').map((b) => b.textContent)).toEqual(['지금 시작', '버리기']);
+    const todo = screen.getByTestId('om-todo');
+    expect(todo.querySelector('h3')!.textContent).toContain('손볼 작업 2건');
+    const titles = [...document.querySelectorAll('.om-card-t, .om-todo-t')].map((e) => e.textContent);
+    for (const t of ['디스크 사용량을 정리한다', '스크랩', '새 작업을 한다']) expect(titles.filter((x) => x === t)).toHaveLength(1);
+    // it sits above the fields and the strip
+    const om = screen.getByTestId('ov-map');
+    const order = [...om.children].map((el) => el.getAttribute('data-testid') ?? el.className);
+    expect(order.indexOf('om-todo')).toBe(1);
+  });
+
+  it('without buttons (read-only, or a locked run) a stalled card stays below and there is no 손볼 작업', () => {
+    draw({ org: org({ jobs: [READY] }) });
+    expect(screen.queryByTestId('om-todo')).toBeNull();
+    expect(where('디스크 사용량을 정리한다')).toBe('moving');
+  });
+
+  it('the answer to a tap whose card then leaves is still said, under the head', async () => {
+    let gone = false;
+    const { a } = actions(async () => { gone = true; return '대기열에서 뺐어요'; });
+    const map = (jobs: OrgSnapshot['jobs']) => opsMapOf({ modes: [], game: null, ctl: null, runs: [], recs: [], since: T - 24 * 60 * MIN, now: T, org: org({ jobs }) });
+    const { rerender } = render(<OpsMap map={map([READY])} modes={[]} now={T} fetched="방금" onOpenMode={() => undefined} actions={a} />);
+    fireEvent.click(within(card('디스크 사용량을 정리한다')).getByRole('button', { name: '버리기' }));
+    await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '버리기' })); });
+    expect(gone).toBe(true);
+    rerender(<OpsMap map={map([])} modes={[]} now={T} fetched="방금" onOpenMode={() => undefined} actions={a} />);
+    expect(screen.queryByTestId('om-todo')).toBeNull();
+    expect(within(document.querySelector<HTMLElement>('.om-head')!).getByRole('status').textContent).toBe('대기열에서 뺐어요');
   });
 
   it('no cap button under the cap; no buttons at all without controls', () => {

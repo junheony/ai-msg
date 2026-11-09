@@ -35,6 +35,7 @@ import { createRequestHandler, type ServerUpdateDeps } from './http';
 import { hubSelfOf } from './hub/self';
 import { createSrService, fetchSrJson } from './hub/sr';
 import { DEFAULT_AWS_HEALTH_FILE, createAwsHealthService } from './hub/awsHealth';
+import { createSrPreviewReader } from './hub/srPreview';
 import { createBinanceAccountLive } from './hub/binanceAccount';
 import { createBinanceCoachLive } from './hub/binanceCoachLive';
 import { createLabService, fetchLabJson } from './hub/lab';
@@ -408,10 +409,12 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     const hubSelf = () => hubSelfOf({ startedAt, sessions: () => index.sessions(), running: () => ws.running(), activeTurns: () => ws.activeTurns(), usage: () => usage.snapshot(), accounts });
     // 개요 게이미피케이션: the per-day 장애 / 해결 record beside the other per-host state (0600, atomic, 90 days).
     const hubHistory = createHubHistory({ file: path.join(cfg.configDir, 'hub-history.json'), seats: () => hubSelf().seats ?? [] });
-    const tradingSr = createSrService({ fetchJson: fetchSrJson });
+    // SR PREVIEW: MSG's own rebuilt snapshot under ~/.local/state/ai-msg/sr-preview/ (scripts/sr/refresh-preview.ts, run by
+    // hand) — 미검증 fold material only; the room's production file is never read from or written to by this.
+    const tradingSr = createSrService({ fetchJson: fetchSrJson, preview: createSrPreviewReader({ home: cfg.home }) });
     const binanceAccount = createBinanceAccountLive({ configDir: cfg.configDir, home: cfg.home });
     const hub = {
-      status: createHubStatus(liveHubDeps({ home: cfg.home, host: os.hostname(), ...(gameStudioDir ? { studioDir: gameStudioDir } : {}), self: hubSelf }), { history: hubHistory }),
+      status: createHubStatus(liveHubDeps({ home: cfg.home, host: os.hostname(), configDir: cfg.configDir, ...(gameStudioDir ? { studioDir: gameStudioDir } : {}), self: hubSelf }), { history: hubHistory }),
       // Read-only media the hub pages show (영상 renders, 게임 builds); see hub/files.ts for the allowlist.
       fileRoots: { video: path.join(cfg.home, 'engineering-shorts'), game: path.join(cfg.home, 'games'), ...(gameStudioDir ? studioFileRoots(cfg.home) : {}) },
       ...(gameStudioDir ? { pipelineDoc: path.join(cfg.repoRoot, 'docs', 'GAME_PIPELINE.md') } : {}),

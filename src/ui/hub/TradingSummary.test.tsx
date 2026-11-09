@@ -23,7 +23,7 @@ function merged(books: Ver2Book[], families: LabGateFamily[] = []): TradingMerge
   return {
     room: buildRoom({ status: STATUS_8830, snapshot: null, statusError: null }, BOT_NOW),
     ver2: { paper: { ...paper, books }, ledger: buildLedger(LEDGER_HEALTH, null, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY) },
-    lab: { gate: { ok: true, families, pass: 0, variants: 12, at: null }, zones: { via: 'state', zones: [], read: 0, expired: 0, dupes: 0, dropped: 0, at: null } },
+    lab: { gate: { ok: true, families, pass: 0, variants: 12, at: null }, zones: { via: 'state', recommended: [], raw: [], denied: {}, evidence: { status: 'absent', records: 0 }, valid: 0, soonest: null, read: 0, expired: 0, dupes: 0, dropped: 0, at: null } },
   };
 }
 afterEach(cleanup);

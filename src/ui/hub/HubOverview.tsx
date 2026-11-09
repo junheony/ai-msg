@@ -260,7 +260,8 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   const game = status?.game ?? null;
   const ctl = useCtl();
   const st = ctl?.feed.state ?? null;
-  const { org, refresh: refreshOrg } = useOrgFeed();
+  const { org: orgRead, refresh: refreshOrg } = useOrgFeed();
+  const org = orgRead ?? null;
   const feedRuns = ctl?.feed.runs ?? null;
   const runs = useMemo(() => retitleRuns(feedRuns, org), [feedRuns, org]);
   const [window_] = useState(() => sinceOf(readSeen(), now));
@@ -339,6 +340,8 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   // 다음 작업 needs a hub that drafts it and controls that are not read-only
   const onNext = ctl?.feed.api.nextDraft && ctl.feed.api.next ? setNextOf : null;
   const loop = st?.loop ?? null;
+  // the boss's weekly summary and the usage audit, one line each, newest file in the title
+  const weekly = [st?.weekly?.boss, st?.weekly?.audit].flatMap((w, i) => (w?.line ? [{ key: i ? 'audit' : 'boss', line: w.line, path: w.path ?? '' }] : []));
 
   return (
     <div className="hub-page ov" data-testid="hub-overview">
@@ -354,8 +357,13 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
           <header className={`ov-lead ${tone}`} data-testid="hub-lead">
             <h1 className="ov-say">{headlineOf({ decide: decide ? decide.items.length : null, leaks })}</h1>
             <p className="ov-sub">{sub}</p>
+            {weekly.length > 0 && (
+              <p className="ov-weekly" data-testid="ov-weekly">
+                {weekly.map((w) => <span key={w.key} title={w.path}>{w.line}</span>)}
+              </p>
+            )}
           </header>
-          <OpsMap map={map} modes={modes} now={now} fetched={fetched} onOpenMode={onOpenMode} actions={opsActions} />
+          <OpsMap map={map} modes={modes} now={now} fetched={fetched} onOpenMode={onOpenMode} orgLoading={orgRead === undefined} actions={opsActions} />
           <div className="ov-three">
             <DidBlock did={did} label={label} runs={runs !== null} now={now} onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} />
             <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} now={now} act={leakAct} onNext={onNext} />
