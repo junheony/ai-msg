@@ -318,6 +318,8 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   // 다음 작업 needs a hub that drafts it and controls that are not read-only
   const onNext = ctl?.feed.api.nextDraft && ctl.feed.api.next ? setNextOf : null;
   const loop = st?.loop ?? null;
+  // the boss's weekly summary and the usage audit, one line each, newest file in the title
+  const weekly = [st?.weekly?.boss, st?.weekly?.audit].flatMap((w, i) => (w?.line ? [{ key: i ? 'audit' : 'boss', line: w.line, path: w.path ?? '' }] : []));
 
   return (
     <div className="hub-page ov" data-testid="hub-overview">
@@ -333,6 +335,11 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
           <header className={`ov-lead ${tone}`} data-testid="hub-lead">
             <h1 className="ov-say">{headlineOf({ decide: decide ? decide.items.length : null, leaks })}</h1>
             <p className="ov-sub">{sub}</p>
+            {weekly.length > 0 && (
+              <p className="ov-weekly" data-testid="ov-weekly">
+                {weekly.map((w, i) => <span key={w.key} title={w.path}>{i ? ' · ' : ''}{w.line}</span>)}
+              </p>
+            )}
           </header>
           <OpsMap map={map} modes={modes} now={now} fetched={fetched} onOpenMode={onOpenMode} />
           <div className="ov-three">

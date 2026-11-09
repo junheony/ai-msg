@@ -28,6 +28,7 @@
 .ov-sub { margin: 0; max-width: 46em; font-size: var(--fs-base); line-height: 1.55; color: var(--muted); word-break: keep-all; }
 .ov-lead.bad .ov-sub::before, .ov-lead.warn .ov-sub::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 9px; border-radius: 50%; vertical-align: 1px; background: var(--hub-warn); }
 .ov-lead.bad .ov-sub::before { background: var(--hub-bad); }
+.ov-weekly { margin: 6px 0 0; max-width: 46em; font-size: var(--fs-sm, 13px); line-height: 1.5; color: var(--muted); word-break: keep-all; }
 
 /* streak cells inside 기록과 업적 */
 .ov-cell { position: relative; display: grid; align-content: start; gap: 4px; min-width: 0; padding: 4px 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }

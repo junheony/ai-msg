@@ -1,0 +1,11 @@
+# boss weekly summary — 금요일 21:00 KST, ~/wiki/log/boss/
+[Unit]
+Description=MSG boss weekly summary timer
+
+[Timer]
+OnCalendar=Fri *-*-* 21:00:00 Asia/Seoul
+AccuracySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

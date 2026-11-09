@@ -14,10 +14,12 @@ import path from 'node:path';
 import { ApprovalError, type ApprovalsService } from './approvals';
 import { runCrosspost, type CrosspostDeps } from './crosspost';
 import { runFactory, type FactoryDeps } from './factory';
-import { engineStates, isEngine, scanOpenAiLimit, suggestEngine, type EngineState, type SeatUsage } from './engines';
+import { engineStates, isClaudeModel, isEngine, scanOpenAiLimit, suggestEngine, type EngineState, type SeatUsage } from './engines';
 import { isLockedMode, LOCKED_LABEL, LOCKED_MODES } from './guard';
 import { JobError, MODE_BOT, type createBotTasks, type JobsService } from './jobs';
 import type { LoopService } from './loop';
+import { launchFor, routeLine, type RouterService } from './router';
+import type { WeeklyHeadlines } from './boss';
 import { RISK_LABEL, risksOf } from './next';
 
 export const CTL_PREFIX = '/api/hub/ctl/';
@@ -40,6 +42,10 @@ export interface ControlsDeps {
   factory?: FactoryDeps;
   /** 자가 개선 루프 (its switch, KILL and status). Absent = the routes answer 503 and state() says null. */
   loop?: LoopService;
+  /** 라우터 (router.ts): rules-only verdicts on what the owner sends to 다음 작업. Absent = no verdict. */
+  router?: Pick<RouterService, 'quick'>;
+  /** 보스·사용량 감사: the newest weekly lines for the overview (boss.ts). Absent = null. */
+  weekly?: () => Promise<WeeklyHeadlines | null>;
 }
 
 export const csrfFor = (token: string): string => createHmac('sha256', token).update('msg-hub-ctl').digest('hex');
@@ -83,9 +89,9 @@ export function createControls(deps: ControlsDeps) {
   };
 
   async function state() {
-    const [approvals, eng, bots, loop] = await Promise.all([deps.approvals.list(), engines(), deps.tasks.bots(), deps.loop ? deps.loop.status().catch(() => null) : null]);
+    const [approvals, eng, bots, loop, weekly] = await Promise.all([deps.approvals.list(), engines(), deps.tasks.bots(), deps.loop ? deps.loop.status().catch(() => null) : null, deps.weekly ? deps.weekly().catch(() => null) : null]);
     const modes = Object.fromEntries(deps.modes.map((m) => [m, { locked: isLockedMode(m), cwd: deps.jobs.defaultCwd(m), bot: MODE_BOT[m] ?? null, pending: approvals.pending.filter((a) => a.mode === m).length }]));
-    return { csrf, home: deps.home, lockedLabel: LOCKED_LABEL, lockedModes: LOCKED_MODES, approvals, engines: eng, suggested: suggestEngine(eng), modes, bots, loop };
+    return { csrf, home: deps.home, lockedLabel: LOCKED_LABEL, lockedModes: LOCKED_MODES, approvals, engines: eng, suggested: suggestEngine(eng), modes, bots, loop, weekly };
   }
 
   /** Mutations: csrf + confirm + JSON, then the action. Errors keep their status; everything is logged. */
@@ -151,16 +157,20 @@ export function createControls(deps: ControlsDeps) {
         const brief = s(b.brief, 25_000), title = s(b.title, 160);
         if (!brief.trim()) throw new JobError(400, '할 일을 적어 주세요');
         const risks = risksOf(`${title}\n${brief}`);
+        // the router judges what was actually sent (rules only — the owner is waiting on this request)
+        const route = deps.router ? await deps.router.quick({ title, text: brief, cwd: s(b.cwd, 400) || null }).catch(() => null) : null;
         if (risks.length) {
           const words = risks.map((k) => RISK_LABEL[k]).join('·');
-          const id = await deps.approvals.request({ title: `${title || '다음 작업'} (${words})`, from: 'owner(hub)', mode: 'msg', detail: `다음 작업 초안 — ${words} 가 들어 있어 실행하지 않고 정하실 일로 보냈습니다. 이어갈 작업: ${of}\n\n${brief}` });
+          const id = await deps.approvals.request({ title: `${title || '다음 작업'} (${words})`, from: 'owner(hub)', mode: 'msg', detail: `다음 작업 초안 — ${words} 가 들어 있어 실행하지 않고 정하실 일로 보냈습니다. 이어갈 작업: ${of}${route ? `\n라우터: ${routeLine(route)} — ${route.why}` : ''}\n\n${brief}`, ...(route ? { route } : {}) });
           return { status: 202, body: { queued: id, risks }, log: { of, queued: id, risks, briefLen: brief.length, briefSha: sha(brief) } };
         }
         if (!isEngine(b.engine)) throw new JobError(400, '엔진을 고르세요');
         const eng = (await engines()).find((e) => e.id === b.engine)!;
         if (!eng.available) throw new JobError(409, `${eng.label} 는 지금 쓸 수 없습니다 · ${eng.reason ?? ''}`);
-        const out = await deps.jobs.create({ mode: 'msg', engine: b.engine, brief, title, cwd: s(b.cwd, 400), nextOf: of });
-        return { status: 201, body: out, log: { of, engine: b.engine, account: out.run.account, job: out.jobDir, pid: out.run.pids[0]?.pid ?? null, briefLen: brief.length, briefSha: sha(brief) } };
+        // Claude runs with the model the owner kept (the router's suggestion by default); none = the account default
+        const model = b.engine === 'claude' ? (isClaudeModel(b.model) ? b.model : route ? launchFor(route.engine).model : undefined) : undefined;
+        const out = await deps.jobs.create({ mode: 'msg', engine: b.engine, ...(model ? { model } : {}), brief, title, cwd: s(b.cwd, 400), nextOf: of });
+        return { status: 201, body: out, log: { of, engine: b.engine, model: model ?? null, account: out.run.account, job: out.jobDir, pid: out.run.pids[0]?.pid ?? null, briefLen: brief.length, briefSha: sha(brief), route: route ? routeLine(route) : null } };
       });
     }
     if (rest === 'loop' || rest === 'loop/kill') {

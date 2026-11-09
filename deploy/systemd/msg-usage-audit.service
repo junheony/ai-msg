@@ -1,0 +1,11 @@
+# weekly usage audit (scripts/msg-usage-audit.ts). Started by msg-usage-audit.timer. Writes only wiki pages, ~/.msg state and 승인함 requests — never stops, deletes or merges.
+[Unit]
+Description=MSG weekly usage audit
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/ai-msg
+ExecStart=%h/ai-msg/node_modules/.bin/tsx scripts/msg-usage-audit.ts run
+TimeoutStartSec=600
+Nice=10
+NoNewPrivileges=yes

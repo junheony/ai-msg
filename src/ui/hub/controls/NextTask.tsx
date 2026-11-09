@@ -3,7 +3,7 @@ import { trapTab } from '../../components/Dialogs';
 import { EnginePicker } from './Composer';
 import { CtlLayer } from './Confirm';
 import type { ControlsFeed } from './useControls';
-import { RISK_LABEL, type EngineId, type NextDraft, type Risk } from './types';
+import { ENGINE_LABEL, RISK_LABEL, routeText, type EngineId, type NextDraft, type Risk } from './types';
 
 type Step = 'load' | 'edit' | 'confirm' | 'done';
 
@@ -31,7 +31,13 @@ export function NextTask({ feed, runId, onClose, onShowRuns }: { feed: ControlsF
     let off = false;
     if (!feed.api.nextDraft) { setError('이 서버는 다음 작업 초안을 만들지 않아요'); setStep('edit'); return; }
     feed.api.nextDraft(runId).then(
-      (d) => { if (off) return; setDraft(d); setTitle(d.title); setBrief(d.brief); setStep('edit'); },
+      (d) => {
+        if (off) return;
+        setDraft(d); setTitle(d.title); setBrief(d.brief); setStep('edit');
+        // the router's engine, when that engine is free (Codex → codex, the Claude models → claude)
+        const want: EngineId | null = d.route ? (d.route.engine === 'codex' ? 'codex' : 'claude') : null;
+        if (want && st?.engines.some((e) => e.id === want && e.available)) setEngine(want);
+      },
       (e: unknown) => { if (off) return; setError(e instanceof Error ? e.message : '초안을 만들지 못했어요'); setStep('edit'); },
     );
     return () => { off = true; };
@@ -45,14 +51,18 @@ export function NextTask({ feed, runId, onClose, onShowRuns }: { feed: ControlsF
 
   const risks = draft?.risks ?? [];
   const eng = st?.engines.find((e) => e.id === engine) ?? null;
+  const route = draft?.route ?? null;
+  // Claude runs on the router's model; a Codex verdict or another engine keeps the account default
+  const model = engine === 'claude' && route && route.engine !== 'codex' ? route.engine : undefined;
+  const engLabel = `${eng?.label ?? ''}${model ? ` · ${ENGINE_LABEL[model]}` : ''}`;
   const ready = !!draft && brief.trim().length > 0 && (risks.length > 0 || !!eng?.available);
   const send = async () => {
     if (!draft || !feed.api.next) return;
     setBusy(true); setError(null);
     try {
-      const out = await feed.api.next({ of: draft.of, engine: engine ?? 'claude', title: title.trim() || draft.title, brief, cwd: draft.cwd ?? undefined });
+      const out = await feed.api.next({ of: draft.of, engine: engine ?? 'claude', title: title.trim() || draft.title, brief, cwd: draft.cwd ?? undefined, ...(model ? { model } : {}) });
       if ('queued' in out) setDone({ text: '정하실 일로 보냈어요', sub: `${riskText(out.risks)} 이(가) 들어 있어 바로 시작하지 않았어요. 승인함에서 정하세요.`, raw: out.queued });
-      else setDone({ text: '다음 작업을 시작했어요', sub: '진행 상황은 실행 관리에서 볼 수 있어요.', raw: `${out.jobDir} · ${eng?.label ?? ''}${out.run.account ? ` ${out.run.account}` : ''}` });
+      else setDone({ text: '다음 작업을 시작했어요', sub: '진행 상황은 실행 관리에서 볼 수 있어요.', raw: `${out.jobDir} · ${engLabel}${out.run.account ? ` ${out.run.account}` : ''}` });
       setStep('done');
       feed.refresh();
     } catch (err) {
@@ -86,7 +96,8 @@ export function NextTask({ feed, runId, onClose, onShowRuns }: { feed: ControlsF
               {risks.length > 0 && <p className="ctl-risk" role="note">{riskText(risks)}이(가) 들어 있어 실행하지 않고 승인함에 올립니다.</p>}
               <dl className="ctl-dl">
                 <div><dt>제목</dt><dd>{title.trim() || draft.title}</dd></div>
-                {!risks.length && <div><dt>엔진</dt><dd>{eng?.label}</dd></div>}
+                {route && <div><dt>라우터</dt><dd>{routeText(route)}</dd></div>}
+                {!risks.length && <div><dt>엔진</dt><dd>{engLabel}</dd></div>}
                 <div><dt>작업 폴더</dt><dd><code>{draft.cwd ?? '새 작업 폴더'}</code></dd></div>
                 <div><dt>이어 받는 작업</dt><dd><code>{draft.of}</code></dd></div>
               </dl>
@@ -99,6 +110,12 @@ export function NextTask({ feed, runId, onClose, onShowRuns }: { feed: ControlsF
           ) : (
             <form className="ctl-form" onSubmit={(e) => { e.preventDefault(); if (ready) setStep('confirm'); }}>
               {draft?.empty && <p className="ctl-hint">보고서에 다음 단계나 남은 약점이 없어요. 할 일을 직접 적어 주세요.</p>}
+              {route && (
+                <p className="ctl-route" data-testid="next-route">
+                  <span className="ctl-route-h">라우터</span> {routeText(route)}
+                  <span className="ctl-route-why">{route.why}</span>
+                </p>
+              )}
               {risks.length > 0 && <p className="ctl-risk" role="note" data-testid="next-risk">{riskText(risks)}이(가) 들어 있어 시작하지 않고 정하실 일로 갑니다.</p>}
               <label className="ctl-field"><span>제목</span><input className="ctl-input" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} disabled={!draft} /></label>
               <label className="ctl-field"><span>브리프</span><textarea ref={ref} className="ctl-input ctl-textarea" value={brief} onChange={(e) => setBrief(e.target.value)} rows={10} maxLength={20000} disabled={!draft} /></label>

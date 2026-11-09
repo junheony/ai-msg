@@ -27,7 +27,8 @@ import { forbiddenDir } from './guard';
 import type { EngineId } from './engines';
 import type { RunItem, RunLoop } from './jobs';
 import type { LearnService, LoopHooks, LoopMetric } from './loop-learn';
-import { failureKey, RISK_LABEL, type NextDraft } from './next';
+import { failureKey, RISK_LABEL, type NextDraft, type Risk } from './next';
+import { ENGINE_LABEL, launchFor, routeLine, routeRules, type RouteInput, type RouteVerdict } from './router';
 
 export interface LoopConfig {
   enabled: boolean;
@@ -45,7 +46,7 @@ export const LOOP_DEFAULTS: LoopConfig = { enabled: false, enabledAt: null, dail
 
 export type LoopAct = 'killed' | 'off' | 'daily-cap' | 'busy' | 'idle' | 'chain-cap' | 'stalled' | 'nothing-next' | 'to-approval' | 'not-worktree' | 'no-engine' | 'launched' | 'failed';
 
-export interface LoopDecision { ts: string; act: LoopAct; run?: string; why: string; job?: string; engine?: EngineId; approval?: string; depth?: number }
+export interface LoopDecision { ts: string; act: LoopAct; run?: string; why: string; job?: string; engine?: EngineId; model?: string; approval?: string; depth?: number; route?: string }
 
 export interface LoopStall { root: string; run: string; reason: string; at: string }
 
@@ -96,10 +97,15 @@ export interface LoopDeps {
   jobs: {
     list(): Promise<RunItem[]>;
     nextDraft(id: string): Promise<NextDraft>;
-    create(o: { mode: string; engine: EngineId; brief: string; title?: string; cwd?: string; nextOf?: string; loop?: RunLoop }): Promise<{ run: RunItem; jobDir: string }>;
+    create(o: { mode: string; engine: EngineId; model?: 'sonnet' | 'opus' | 'fable'; brief: string; title?: string; cwd?: string; nextOf?: string; loop?: RunLoop }): Promise<{ run: RunItem; jobDir: string }>;
     stop(id: string, pid: number): Promise<unknown>;
   };
-  approvals: { request(o: { title: string; detail: string; from: string; mode?: string }): Promise<string> };
+  approvals: { request(o: { title: string; detail: string; from: string; mode?: string; route?: RouteVerdict }): Promise<string> };
+  /**
+   * The router (router.ts): its verdict on each draft decides the engine and model, orders the candidates by urgency, and
+   * a verdict that needs the owner sends the draft to 승인함. Without it the loop decides exactly as before.
+   */
+  router?: { route(input: RouteInput, o?: { ref?: string }): Promise<RouteVerdict> };
   /** claude-pick's choice and that account's weekly use. */
   pick: () => Promise<Pick>;
   /** OpenAI (Codex/Hermes) limit hit right now. */
@@ -280,6 +286,11 @@ export function createLoop(deps: LoopDeps) {
           r.endedAt !== null && Date.parse(r.endedAt) >= since &&
           (r.statusKind === 'done' || ((r.statusKind === 'blocked' || r.statusKind === 'partial') && !!r.loop)),
         ).sort((a, b) => a.endedAt!.localeCompare(b.endedAt!));
+        // the router's urgency first (rules only, no model call), oldest first within the same urgency
+        if (deps.router) {
+          const urg = (r: RunItem) => routeRules({ title: r.title, text: `${r.reason ?? ''}\n${r.summary ?? ''}`, cwd: r.cwd, statusKind: r.statusKind }, []).urgency;
+          cands.sort((a, b) => urg(b) - urg(a));
+        }
         if (!cands.length) { await done({ act: 'idle', why: '이어갈 완료 작업 없음' }); return out; }
         for (const r of cands) {
           const depth = r.loop?.depth ?? 0;
@@ -298,14 +309,17 @@ export function createLoop(deps: LoopDeps) {
           if (depth >= cfg.chainCap) { await done({ act: 'chain-cap', run: r.id, depth, why: `연쇄 ${depth}/${cfg.chainCap} — 여기서 멈춤` }); continue; }
           const draft = await deps.jobs.nextDraft(r.id).catch(() => null);
           if (!draft || draft.empty) { await done({ act: 'nothing-next', run: r.id, why: 'REPORT 에 다음 단계가 없음' }); continue; }
-          if (draft.risks.length) {
-            const words = draft.risks.map((k) => RISK_LABEL[k]).join('·');
-            const req = { title: `${draft.title} (${words})`, detail: `자가 개선 루프가 만든 다음 작업 초안입니다. ${words} 가 들어 있어 실행하지 않았습니다.\n\n${draft.brief}` };
+          // the full verdict (the cheap model only when the rules are unsure); a router error keeps the old path
+          const route = deps.router ? await deps.router.route({ title: draft.title, text: draft.items.join('\n'), cwd: draft.cwd, statusKind: r.statusKind }, { ref: r.id }).catch(() => draft.route ?? null) : (draft.route ?? null);
+          const risks = [...new Set<Risk>([...draft.risks, ...(route?.risk.reasons ?? [])])];
+          if (risks.length) {
+            const words = risks.map((k) => RISK_LABEL[k]).join('·');
+            const req = { title: `${draft.title} (${words})`, detail: `자가 개선 루프가 만든 다음 작업 초안입니다. ${words} 가 들어 있어 실행하지 않았습니다.${route ? `\n라우터: ${routeLine(route)} — ${route.why}` : ''}\n\n${draft.brief}`, ...(route ? { route } : {}) };
             // stage 2: with batchApproval on and a plug, the draft joins the day's one approval; otherwise it is filed alone
             const batched = hooks?.batchApproval.enabled && deps.stage2?.batch ? await deps.stage2.batch({ ...req, root, run: r.id }).catch(() => null) : null;
             const id = batched ?? (await deps.approvals.request({ ...req, from: 'msg-loop', mode: 'msg' }));
             st.asked.push({ id, root, run: r.id });
-            await done({ act: 'to-approval', run: r.id, approval: id, why: `${words} → 정하실 일${batched ? ' (묶음)' : ''}` });
+            await done({ act: 'to-approval', run: r.id, approval: id, why: `${words} → 정하실 일${batched ? ' (묶음)' : ''}`, ...(route ? { route: routeLine(route) } : {}) });
             continue;
           }
           const abs = draft.cwd ? (draft.cwd.startsWith('~/') ? path.join(deps.home, draft.cwd.slice(2)) : draft.cwd) : null;
@@ -315,10 +329,20 @@ export function createLoop(deps: LoopDeps) {
           }
           const eng = await chooseEngine(cfg);
           if (!eng.engine) { await done({ act: 'no-engine', run: r.id, why: eng.why }); return out; }
+          // the seat check wins (a full Claude week → Codex); otherwise the router's engine: Codex, or Claude with its model
+          let engine: EngineId = eng.engine;
+          let model: 'sonnet' | 'opus' | 'fable' | undefined;
+          let why = eng.why;
+          if (route && eng.engine === 'claude') {
+            const l = launchFor(route.engine);
+            if (l.engine === 'codex' && !(await deps.openAiLimited().catch(() => true))) engine = 'codex';
+            model = engine === 'claude' ? l.model : undefined;
+            why = `${eng.why} · 라우터 ${ENGINE_LABEL[route.engine]}${engine === 'claude' && route.engine === 'codex' ? '(Codex 한도 → Claude)' : ''}`;
+          }
           try {
-            const res = await deps.jobs.create({ mode: 'msg', engine: eng.engine, brief: draft.brief, title: draft.title, cwd: draft.cwd!, nextOf: r.id, loop: { root, depth: depth + 1, from: r.id } });
-            st.launches.push({ at: iso(), run: r.id, job: res.jobDir, engine: eng.engine, depth: depth + 1 });
-            await done({ act: 'launched', run: r.id, job: res.jobDir, engine: eng.engine, depth: depth + 1, why: eng.why });
+            const res = await deps.jobs.create({ mode: 'msg', engine, ...(model ? { model } : {}), brief: draft.brief, title: draft.title, cwd: draft.cwd!, nextOf: r.id, loop: { root, depth: depth + 1, from: r.id } });
+            st.launches.push({ at: iso(), run: r.id, job: res.jobDir, engine, depth: depth + 1 });
+            await done({ act: 'launched', run: r.id, job: res.jobDir, engine, ...(model ? { model } : {}), depth: depth + 1, why, ...(route ? { route: routeLine(route) } : {}) });
           } catch (err) {
             await done({ act: 'failed', run: r.id, why: `시작 실패: ${(err as Error).message.slice(0, 160)}` });
           }

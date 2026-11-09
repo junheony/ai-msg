@@ -1,0 +1,11 @@
+# weekly usage audit — 금요일 20:30 KST, ~/wiki/log/usage-audit/ + 승인함 (제안만)
+[Unit]
+Description=MSG weekly usage audit timer
+
+[Timer]
+OnCalendar=Fri *-*-* 20:30:00 Asia/Seoul
+AccuracySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

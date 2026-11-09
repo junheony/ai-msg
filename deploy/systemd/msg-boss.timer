@@ -1,0 +1,11 @@
+# boss scan — 하루 세 번 (09·13·18시 KST)
+[Unit]
+Description=MSG boss scan timer
+
+[Timer]
+OnCalendar=*-*-* 09,13,18:00:00 Asia/Seoul
+AccuracySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

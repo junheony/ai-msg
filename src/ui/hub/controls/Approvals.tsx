@@ -4,7 +4,7 @@ import { HUB_MODES } from '../modes';
 import { relTime } from '../time';
 import { CtlConfirm } from './Confirm';
 import { useCtl } from './context';
-import type { ApprovalItem } from './types';
+import { routeText, type ApprovalItem } from './types';
 
 const KIND_LABEL: Record<ApprovalItem['kind'], string> = { generic: '일반', 'pr-merge': 'PR 머지', deploy: '배포' };
 export const modeName = (m: string): string => HUB_MODES.find((d) => d.id === m)?.label ?? m;
@@ -43,6 +43,7 @@ export function ApprovalSlip({ item, lockedLabel, now, onDecide }: { item: Appro
         <span className="ctl-meta">{item.from} 요청 · {modeName(item.mode)} · {relTime(item.createdAt, now)}</span>
       </div>
       {item.detail && <p className="ctl-detail">{item.detail}</p>}
+      {item.route && <span className="ctl-route-chip" data-testid="approval-route" title={item.route.why}>라우터: {routeText(item.route)}</span>}
       {item.pr && <PrFacts pr={item.pr} />}
       {item.deploy && (item.deploy.target || item.deploy.version) && <div className="ctl-pr"><span>대상 <b>{item.deploy.target ?? '?'}</b></span>{item.deploy.version && <span>버전 <b>{item.deploy.version}</b></span>}</div>}
       {item.links.length > 0 && <div className="ctl-links">{item.links.map((l) => <a key={l.href} className="ctl-link" href={l.href} target="_blank" rel="noopener noreferrer">{l.label} <ExternalIcon /></a>)}</div>}

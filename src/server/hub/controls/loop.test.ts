@@ -7,6 +7,7 @@ import { createApprovals } from './approvals';
 import { createJobs, reportStatus, reportSummary, statusReason, type ProcInfo, type RunItem } from './jobs';
 import { createLoop, kstDay, parseConfig, type Pick } from './loop';
 import { parsePick } from './loop-live';
+import { createRouter } from './router';
 import { briefWorkDir, draftNext, failureKey, nextItems, risksOf } from './next';
 
 const NOW = Date.parse('2026-11-09T03:00:00Z');
@@ -227,7 +228,28 @@ describe('self-improvement loop', () => {
     expect(lines.length).toBeGreaterThanOrEqual(3);
   });
 
+  it('with a router: its engine picks the model, its line goes into the decision; the seat check still wins', async () => {
+    const jobs = mkJobs();
+    const approvals = createApprovals({ root, now: () => new Date(t) });
+    const router = createRouter({ home, root, registry: async () => null, now: () => t });
+    const loop = createLoop({ root, home, now: () => t, jobs, approvals, pick: async () => pick, openAiLimited: async () => openAi, router });
+    await loop.setEnabled(true);
+    t += 60_000;
+    await job('a', '## 다음 단계\n- jobs.ts 리팩터 (여러 파일) 구현과 테스트\nSTATUS: DONE');
+    t += 60_000;
+    const d = (await loop.tick()).at(-1)!;
+    expect(d).toMatchObject({ act: 'launched', engine: 'claude', model: 'opus' });
+    expect(d.route).toContain('Opus');
+    expect(spawned[0]!.argv.join(' ')).toContain('--model opus');
+    expect((await fs.readFile(router.paths.verdicts, 'utf8')).trim().split('\n')).toHaveLength(1);
+    // a full Claude week: the seat check sends it to Codex whatever the router said
+    await finish('## 다음 단계\n- 또 리팩터 (여러 파일)\nSTATUS: DONE');
+    pick = { account: 'c', weeklyPct: 95, ok: true };
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', engine: 'codex' });
+  });
+
   it('stops a chain at the chain cap', async () => {
+
     const { loop } = mk();
     await loop.setEnabled(true);
     t += 60_000;
