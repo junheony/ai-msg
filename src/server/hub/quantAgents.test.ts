@@ -42,15 +42,15 @@ describe('QUANT agent work cards', () => {
     expect(table.note).toContain('기준 11-09 15:55');
     expect(table.note).toContain('형식 오류 1건 제외'); // the RUNNING item: said, not silently lost
     expect(table.note).not.toContain('늦음');
-    const claude = secs.find((s) => /^Claude — /.test(s.title))!;
-    expect(claude.title).toBe('Claude — 진행중 1 · 완료 2 · 실패 1');
+    const claude = secs.find((s) => s.title === 'Claude')!;
+    expect(claude.note).toBe('진행중 1 · 완료 2 · 실패 1'); // counts beside the title: a title never wraps on a phone
     expect(claude.open).toBe(true);
     expect(cardsOf(claude).map((x) => [x.title, x.badge, x.badgeTone])).toEqual([['진행 작업', '진행중', 'info'], ['막힌 작업', '실패', 'bad'], ['방금 끝난 작업', '완료', 'ok']]);
     expect(cardsOf(claude).every((x) => x.state === undefined && x.stack === true)).toBe(true); // no 정상/장애 pill on a job
-    const old = secs.find((s) => s.title === 'Claude — 이전 완료 1건')!;
+    const old = secs.find((s) => s.title === 'Claude 이전 완료')!;
     expect(old.open).toBe(false);
-    expect(secs.map((s) => s.title)).toContain('GPT · Codex · Hermes — 진행중 0 · 완료 1 · 실패 0');
-    expect(secs.map((s) => s.title)).toContain('QUANT (Grok 봇) — 진행중 0 · 완료 1 · 실패 0');
+    expect(cardsOf(old)).toHaveLength(1);
+    expect(secs.filter((s) => s.note === '진행중 0 · 완료 1 · 실패 0').map((s) => s.title)).toEqual(['GPT · Codex · Hermes', 'QUANT (Grok 봇)']);
   });
 
   it('a card says who, when (KST), what, the result and where the evidence is — never a home path', () => {

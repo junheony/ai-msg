@@ -11,10 +11,13 @@
 .hs-card-top h4 { margin: 0; font-family: var(--hub-font); font-size: var(--fs-lg); font-weight: 600; line-height: 1.15; color: var(--fg-strong); min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
 .hs-card-top .hub-st { margin-left: auto; }
 .hs-badge { font-family: var(--hub-font); font-size: var(--fs-xs); font-weight: 500; letter-spacing: .2px; padding: 1px 7px; border-radius: var(--r-full); border: 1px solid var(--glass-line); color: var(--muted); white-space: nowrap; }
-.hs-badge.ok { color: var(--hub-ok); background: var(--hub-ok-soft); border-color: transparent; font-weight: 600; }
+/* Tones must read apart even where a theme paints ok and info the same blue: ok is a quiet outline (most rows are done),
+   info is filled with a live dot, warn and bad are filled. */
+.hs-badge.ok { color: var(--hub-ok); border-color: color-mix(in srgb, var(--hub-ok) 38%, transparent); font-weight: 600; }
 .hs-badge.warn { color: var(--hub-warn); background: var(--hub-warn-soft); border-color: transparent; font-weight: 600; }
 .hs-badge.bad { color: var(--hub-bad); background: var(--hub-bad-soft); border-color: transparent; font-weight: 600; }
-.hs-badge.info { color: var(--hub-info); background: var(--hub-info-soft); border-color: transparent; font-weight: 600; }
+.hs-badge.info { display: inline-flex; align-items: center; gap: 5px; color: var(--hub-info); background: var(--hub-info-soft); border-color: transparent; font-weight: 600; }
+.hs-badge.info::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .hs-card-sub { margin: 0; font-size: var(--fs-xs); color: var(--muted); line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; }
 .hs-rows { margin: 0; display: flex; flex-direction: column; }
 .hs-rows > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; min-height: 26px; padding: 3px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); min-width: 0; }
