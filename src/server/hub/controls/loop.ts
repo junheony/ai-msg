@@ -136,6 +136,11 @@ export interface LoopDeps {
   worktree?: (title: string) => Promise<string>;
   /** Extra kill switches (any one present stops the loop like KILL), e.g. ~/.msg-autopilot.stop. */
   stopFiles?: string[];
+  /**
+   * Whether a worktree's REPORT.md is that worktree's own (changed there or on its branch), not the copy every checkout
+   * inherits from main. Default: yes. Without it a live session's worktree would look finished.
+   */
+  ownReport?: (r: RunItem) => Promise<boolean>;
   /** The boss's scan (boss.ts): after new graded lessons, so a repeated one becomes a CLAUDE.md / AGENTS.md rule. */
   boss?: { scan(): Promise<{ added?: string[] } | unknown> };
   approvals: { request(o: { title: string; detail: string; from: string; mode?: string; route?: RouteVerdict }): Promise<string> };
@@ -404,7 +409,11 @@ export function createLoop(deps: LoopDeps) {
           await done({ act: 'killed', why: stopped.length ? `KILL 파일 · 멈춤 ${stopped.join(', ')}` : 'KILL 파일 있음' });
           return out;
         }
-        const runs = await deps.jobs.list();
+        const all = await deps.jobs.list();
+        // a worktree whose REPORT.md is main's copy has not reported anything: not graded, not continued
+        const inherited = new Set<string>();
+        if (deps.ownReport) for (const r of all) if (r.root === 'wt' && r.hasReport && !(await deps.ownReport(r).catch(() => true))) inherited.add(r.id);
+        const runs = all.filter((r) => !inherited.has(r.id));
         const hooks = deps.learn ? await learnStep(deps.learn, st, runs) : null;
         const since = cfg.enabledAt ? Date.parse(cfg.enabledAt) : now();
         // 검증: grade what ended (another seat, verify.ts) before anything is continued or sent back

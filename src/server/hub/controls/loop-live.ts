@@ -90,6 +90,12 @@ export function createLoopLive(o: { home: string; root: string; jobs: JobsServic
     worktree: loopWorktree(o.home),
     // msg-autopilot's switch stops this loop too (one kill switch for both)
     stopFiles: [path.join(o.home, '.msg-autopilot.stop')],
+    ownReport: async (r) => {
+      const dir = r.path.startsWith('~/') ? path.join(o.home, r.path.slice(2)) : r.path;
+      const dirty = await git(['-C', dir, 'status', '--porcelain', '--', 'REPORT.md']).catch(() => 'x');
+      if (dirty.trim()) return true;
+      return !!(await git(['-C', dir, 'diff', '--name-only', 'main...HEAD', '--', 'REPORT.md']).catch(() => 'x')).trim();
+    },
     ...(o.boss ? { boss: o.boss } : {}),
     pick: livePickVerbose(o.home),
     openAiLimited: async () => (await scanOpenAiLimit({ home: o.home, now: Date.now })) !== null,
