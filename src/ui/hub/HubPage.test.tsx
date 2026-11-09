@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { HubPage } from './HubPage';
+import { HubPage, NexusHeadPills } from './HubPage';
 import { HubOverview } from './HubOverview';
 import { hubStatusFixture } from './__fixtures__/status';
 
@@ -115,6 +115,17 @@ describe('HubPage template', () => {
     expect(head).toContain('수집 28초 전');
     expect(head).toContain('KILL 꺼짐');
     expect(head).toContain('무장 0');
+  });
+
+  it('NEXUS head: a stale home snapshot is a small amber 지연 badge, not a red 홈 멈춤 pill; fresh → no badge (2026-11-10)', () => {
+    const head = { armed_n: 0, kill: false, gap_age_s: 28, failed_nexus: 0, failed_all: 0 };
+    const now = Date.parse('2026-11-10T01:00:00Z');
+    const { container, unmount } = render(<NexusHeadPills head={head as never} ts="2026-11-09T06:00:00Z" now={now} />);
+    expect(container.querySelector('.nx-lag')?.textContent).toBe('지연 19시간');
+    expect(container.querySelector('.nx-hd.bad')).toBeNull();
+    unmount();
+    const fresh = render(<NexusHeadPills head={head as never} ts="2026-11-10T00:59:50Z" now={now} />);
+    expect(fresh.container.querySelector('.nx-lag')).toBeNull();
   });
 
   it('bars scale to the largest magnitude and mark negatives; lists, kv and text render their rows', () => {

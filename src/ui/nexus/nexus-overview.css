@@ -298,7 +298,11 @@
 /* 데이터 나이 — 멈춤은 빨강 + 이유 한 줄, 낡은 시장 줄은 흐리게 */
 .nxr .nx-ov .nx-fr-st.bad { background: var(--hub-bad-soft); color: var(--hub-bad); }
 .nxr .nx-ov .nx-fr-st.bad i { background: var(--hub-bad); }
-.nxr .nx-ov .nx-fresh.stale { padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--hub-bad) 45%, var(--line)); border-radius: var(--r3); background: color-mix(in srgb, var(--hub-bad) 6%, var(--panel)); }
+/* 지연(홈 스냅샷 30분+): 빨간 상자 대신 기본 색 + 작은 '지연' 배지 — 배너는 위 판정 한 곳(2026-11-10) */
+.nxr .nx-ov .nx-fr-st.lag { background: var(--pill-bg); color: var(--muted); }
+.nxr .nx-ov .nx-fr-st.lag i { background: var(--hub-warn); }
+.nxr .nx-ov .nx-lag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--r1); background: var(--hub-warn-soft); color: var(--hub-warn); font-size: var(--fs-2xs); font-weight: 700; letter-spacing: .02em; }
+.nxr .nx-ov .nxo-tag.t-지연 { background: var(--hub-warn-soft); color: var(--hub-warn); }
 .nxr .nx-ov .nx-fr-why { flex-basis: 100%; color: var(--tx); font-size: var(--fs-xs); line-height: 1.5; word-break: keep-all; }
 .nxr .nx-ov .nx-market.stale { opacity: .55; border-style: dashed; }
 

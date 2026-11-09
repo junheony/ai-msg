@@ -235,12 +235,28 @@ describe('NexusOverview — 2026-11-10 다듬기', () => {
     expect(att.querySelector('details.nxo-att-raw')?.textContent).toContain('주의 원문 1');
   });
 
-  it('홈 스냅샷이 30분 넘게 늙으면 멈춤 판정(빨강) + 데이터 줄 이유 + 시장 흐림', () => {
-    render(<NexusOverview mode={mode(home({ ts: iso(17 * 60) }))} now={T} />);
+  it('홈 스냅샷이 30분 넘게 늙으면 멈춤 판정(주황 배너 한 곳) + 나머지는 작은 지연 배지 + 시장 흐림 — 빨강 없음', () => {
+    const { container } = render(<NexusOverview mode={mode(home({ ts: iso(17 * 60) }))} now={T} />);
     expect(screen.getByTestId('nx-verdict').textContent).toContain('대시보드 홈 계산이 05:00 에 멈췄다 (17시간 전)');
-    expect(screen.getByTestId('nx-ov-lead').className).toContain('bad');
-    expect(screen.getByTestId('nx-fresh').textContent).toContain('에 멈춤');
+    const lead = screen.getByTestId('nx-ov-lead');
+    expect(lead.className).toContain('warn');
+    expect(lead.className).not.toContain('bad');
+    expect(lead.querySelector('.nxo-cta.bad')).toBeNull();
+    const fresh = screen.getByTestId('nx-fresh');
+    expect(fresh.querySelector('.nx-lag')?.textContent).toBe('지연');
+    expect(fresh.querySelector('.nx-fr-st.bad')).toBeNull();
+    expect(fresh.className).not.toContain('stale');
     expect(screen.getByTestId('nx-market').className).toContain('stale');
+    expect(screen.getByTestId('nx-ov-kpis').querySelector('.nxo-tag.t-지연')?.textContent).toBe('지연');
+    expect(container.querySelectorAll('.nxo-verdict')).toHaveLength(1);
+  });
+
+  it('홈 스냅샷이 신선해지면 지연 배너·배지가 저절로 사라진다', () => {
+    const { container } = render(<NexusOverview mode={mode(home({ ts: iso(1) }))} now={T} />);
+    expect(screen.getByTestId('nx-verdict').textContent).not.toContain('멈췄다');
+    expect(container.querySelector('.nx-lag')).toBeNull();
+    expect(container.querySelector('.nxo-tag.t-지연')).toBeNull();
+    expect(screen.getByTestId('nx-market').className).not.toContain('stale');
   });
 
   it('KPI: 빈 값 → 미측정, 신호/체결 → 모의, 손익·포지션 → 실전 계좌 한 칸', () => {

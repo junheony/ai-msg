@@ -68,7 +68,7 @@ export const tradingSourceName = (name: string): string => TRADING_SOURCE_KO[nam
 /**
  * NEXUS 머리 알약 — 대시보드 윗줄(TopNav)이 보여 주던 고장·수집·KILL·무장을 허브 머리에서 한 번만. 값은 수집기의 /api/v2/home 것.
  * 이상한 것만 따로 알약으로, 정상인 것은 '정상' 한 알약에 모은다(2026-11-10 홈 다듬기). 홈 스냅샷(ts)이 30분 넘게 늙으면
- * 이 값들도 그때 값이므로 '홈 멈춤' 알약을 맨 앞에 둔다.
+ * 이 값들도 그때 값이므로 맨 앞에 작은 '지연' 배지를 둔다(빨강 아님 — 지연 배너는 홈 판정 한 곳, 2026-11-10).
  */
 export function NexusHeadPills({ head, ts, now }: { head: NexusHomeT['head']; ts?: string | null; now?: number }) {
   const gap = head.gap_age_s;
@@ -88,7 +88,7 @@ export function NexusHeadPills({ head, ts, now }: { head: NexusHomeT['head']; ts
   const fine = pills.filter((p) => p.cls === 'ok');
   return (
     <span className="nx-head" data-testid="nexus-head">
-      {stale && <span className="nx-hd bad" title={`대시보드 홈 계산이 멈춤 — 아래 값은 ${ts} 기준`}><i />홈 멈춤 {Math.round(ageMs! / 3_600_000)}시간</span>}
+      {stale && <span className="nx-lag" title={`대시보드 홈 계산이 멈춤 — 머리 값은 ${ts} 기준`}>지연 {Math.round(ageMs! / 3_600_000)}시간</span>}
       {odd.map((p) => <span key={p.title} className={`nx-hd ${p.cls}`} title={p.title}><i />{p.text}</span>)}
       {fine.length > 0 && <span className="nx-hd ok" title={fine.map((p) => p.title).join(' · ')}><i />정상 · {fine.map((p) => p.text).join(' · ')}</span>}
     </span>

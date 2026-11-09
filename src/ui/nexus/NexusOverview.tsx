@@ -187,12 +187,13 @@ function OvSection({ s }: { s: HubSection }) {
 
 /* ───────── parts (908fad9) ───────── */
 
-/** 데이터 나이 한 줄 — KILL·무장·유닛 실패는 허브 머리(NexusHeadPills)에 이미 있어 여기서는 안 되풀이한다. 30분 넘게 늙으면 빨강(왜·어느 칸인지는 위 판정 한 줄이 말한다). */
+/** 데이터 나이 한 줄 — KILL·무장·유닛 실패는 허브 머리(NexusHeadPills)에 이미 있어 여기서는 안 되풀이한다. 30분 넘게 늙으면 작은 '지연' 배지만(왜·어느 칸인지는 위 판정 배너 한 곳이 말한다 — 빨강 아님). */
 function Fresh({ home, now }: { home: NexusHomeData; now: number }) {
   const stale = homeStale(home, now);
   return (
-    <div className={`nx-fresh${stale ? ' stale' : ''}`} data-testid="nx-fresh">
-      <span className={`nx-fr-st ${stale ? 'bad' : home.late ? 'warn' : 'ok'}`}><i />데이터 {ageOf(home.ts, now)}{stale ? ` · ${kstDay(home.ts, now)} 에 멈춤` : home.late ? ' · 지연' : ''}</span>
+    <div className="nx-fresh" data-testid="nx-fresh">
+      {stale ? <span className="nx-lag" title={`대시보드 홈 계산이 ${kstDay(home.ts, now)} 에 멈춤 — 아래 시장·지갑·띠 값은 그때 값`}>지연</span> : null}
+      <span className={`nx-fr-st ${stale ? 'lag' : home.late ? 'warn' : 'ok'}`}><i />데이터 {ageOf(home.ts, now)}{stale ? ` · ${kstDay(home.ts, now)} 기준` : home.late ? ' · 지연' : ''}</span>
       {home.late && home.late_what?.length ? <span className="nx-dim">{home.late_what.join(', ')} 불러오는 중</span> : null}
       <span className="nx-dim">대시보드 /api/v2/home · 엔진 상태 · 검증 파일 — 읽기만</span>
     </div>
@@ -663,7 +664,7 @@ function InboxFold() {
 
 export function NexusOverview({ mode, now }: { mode: HubMode; now: number }) {
   const home = mode.nexus;
-  const kpis = home ? homeKpis(kpisOf(mode), home, home.panel?.engineMode ?? null) : kpisOf(mode);
+  const kpis = home ? homeKpis(kpisOf(mode), home, home.panel?.engineMode ?? null, now) : kpisOf(mode);
   const sections = mode.page?.sections ?? [];
   const full = typeof location !== 'undefined' && new URLSearchParams(location.search).get('full') === '1';
   const stale = home ? homeStale(home, now) : false;

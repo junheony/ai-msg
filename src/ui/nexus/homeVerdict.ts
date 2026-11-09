@@ -1,6 +1,7 @@
 /**
  * 홈 > 지금 의 "지금 볼 것" 한 줄 — 숫자 벽(서버 헤드라인) 대신 판정 하나와 다음 행동 하나. 순수 함수(테스트: homeVerdict.test.ts).
  * 순서: KILL·엔진 응답 없음 → 대시보드 홈 계산 멈춤(30분+) → NEXUS 유닛 고장 → 지금 실행 가능한 갭 → 조용함.
+ * 빨강(bad)은 진짜 장애(KILL·엔진 응답 없음)에만. 데이터 지연은 주황 — 이 판정 한 곳이 지연 배너이고 나머지 칸은 작은 '지연' 배지만(2026-11-10 오너 "왜 죄다 빨간색").
  * 같은 사실을 두 번 안 쓰려고, 판정이 이미 말한 주의 항목(유닛 실패·고장·알람)은 `covered` 로 돌려준다 — 화면은 그것을 접는다.
  */
 import type { HubAlert, HubKpi, HubMode, NexusAction, NexusHome } from '../../shared/hub-types';
@@ -68,7 +69,7 @@ export function verdictOf(mode: HubMode, now: number): Verdict | null {
   if (!home.panel) return pick({ level: 'bad', text: '엔진이 응답하지 않는다', why: '엔진 /api/status 응답 없음', next: { label: '시스템에서 확인', href: '/sys' } });
   if (stale) {
     return pick({
-      level: 'bad',
+      level: 'warn',
       text: `대시보드 홈 계산이 ${kstDay(home.ts, now)} 에 멈췄다 (${ageOf(home.ts, now)})`,
       why: '시장 한 줄 · 할 일 · 지갑 흐름 · 12시간 띠는 그때 값이다. 엔진·코인 관측·검증 파일은 따로 읽어 최신.',
       next: { label: '시스템에서 대시보드 상태 보기', href: '/sys' },
@@ -90,8 +91,9 @@ export const isMissing = (v: string | null | undefined): boolean => v === null |
  * 서버 KPI(src/server/hub/nexus.ts)를 홈 모양으로 다듬는다 — 서버는 안 건드린다(허브 재시작 없이 반영).
  * 빈 값 → 미측정, 신호/체결 → 모의 표시, 일간 손익 + 열린 포지션 → '실전 계좌' 한 칸, 할 일 → 열린 것 / 고칠 것 나눔.
  */
-export interface HomeKpi extends HubKpi { tag?: '모의' | '실전' | '미측정'; href?: string; bar?: { parts: { n: number; cls: string; label: string }[]; total: number } }
-export function homeKpis(kpis: HubKpi[], home: NexusHome | undefined, engineMode: string | null): HomeKpi[] {
+export interface HomeKpi extends HubKpi { tag?: '모의' | '실전' | '미측정' | '지연'; href?: string; bar?: { parts: { n: number; cls: string; label: string }[]; total: number } }
+/** now 를 주면 홈 스냅샷이 멈춘 동안 그 스냅샷에서 센 칸(할 일)에 '지연' 배지를 단다. */
+export function homeKpis(kpis: HubKpi[], home: NexusHome | undefined, engineMode: string | null, now?: number): HomeKpi[] {
   const paper = !engineMode || /모의|DRY|paper/i.test(engineMode);
   const out: HomeKpi[] = [];
   let pnl: HubKpi | undefined, pos: HubKpi | undefined;
@@ -103,7 +105,7 @@ export function homeKpis(kpis: HubKpi[], home: NexusHome | undefined, engineMode
       const s = splitActions(home.actions);
       const total = s.open.length + s.decide.length + s.fix.length;
       out.push({
-        ...k, value: String(total), unit: '건', href: '/notify',
+        ...k, value: String(total), unit: '건', href: '/notify', ...(now !== undefined && homeStale(home, now) ? { tag: '지연' as const } : {}),
         hint: `열린 ${s.open.length} · 정하실 일 ${s.decide.length} · 고칠 것 ${s.fix.length} (유닛 ${s.units.length} · 알람 ${s.alarms.length})`,
         bar: { total, parts: [{ n: s.fix.length, cls: 'bad', label: '고칠 것' }, { n: s.decide.length, cls: 'warn', label: '정하실 일' }, { n: s.open.length, cls: 'info', label: '열린' }] },
       });
