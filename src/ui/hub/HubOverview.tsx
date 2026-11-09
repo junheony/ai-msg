@@ -4,9 +4,9 @@ import type { HubAchievement, HubGame, HubGameLimit, HubMode, HubResolved, HubSt
 import { ChevronRightIcon, GameIcon, ReloadIcon } from './HubIcons';
 import { isTechnical, plain } from './plain';
 import { STATE_LABEL, type HubModeKey } from './modes';
-import { OpsMap } from './OpsMap';
-import { useOrg } from './orgApi';
-import { opsMapOf, retitleRuns } from './opsmap';
+import { OpsMap, type OpsActions } from './OpsMap';
+import { useOrgFeed } from './orgApi';
+import { opsMapOf, retitleRuns, type OpsAct } from './opsmap';
 import { relTime, spanText, untilTime } from './time';
 import {
   decisionsOf, didOf, headlineOf, isLive, LEAK_SHOWN, leaksOf, markSeen, readDecideHeld, readSeen, sinceLabel, sinceOf, standText,
@@ -260,7 +260,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   const game = status?.game ?? null;
   const ctl = useCtl();
   const st = ctl?.feed.state ?? null;
-  const org = useOrg();
+  const { org, refresh: refreshOrg } = useOrgFeed();
   const feedRuns = ctl?.feed.runs ?? null;
   const runs = useMemo(() => retitleRuns(feedRuns, org), [feedRuns, org]);
   const [window_] = useState(() => sinceOf(readSeen(), now));
@@ -280,6 +280,27 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   const recs = useMemo(() => (st ? recommend({ modes, ctl: st, runs, now }) : null), [modes, st, runs, now]);
   const recIds = useMemo(() => new Set((recs ?? []).map((r) => r.id)), [recs]);
   const map = useMemo(() => opsMapOf({ modes, game, ctl: st, runs, recs, since: window_.since, now, org }), [modes, game, st, runs, recs, window_.since, now, org]);
+  // 운영 고리's buttons: org jobs through the org's act.sh, MSG's own leftover runs through the hub's stop; both feeds re-read after
+  const opsActions = useMemo<OpsActions | undefined>(() => {
+    if (!ctl) return undefined;
+    const api = ctl.feed.api;
+    return {
+      org: !!api.orgAct,
+      run: async (a: OpsAct) => {
+        try {
+          if (a.kind === 'clean') {
+            let n = 0, last: unknown = null;
+            for (const pid of a.pids) { try { await api.stop(a.run, pid); n++; } catch (err) { last = err; } }
+            if (!n) throw last instanceof Error ? last : new Error('프로세스를 멈추지 못했어요');
+            return n === a.pids.length ? `프로세스 ${n}개에 정지 신호를 보냈어요` : `프로세스 ${a.pids.length}개 중 ${n}개에 정지 신호를 보냈어요`;
+          }
+          if (!api.orgAct) throw new Error('이 서버에서는 조직 작업을 다룰 수 없어요');
+          const r = await api.orgAct(a.kind === 'cap-add' ? { action: 'cap-add', n: a.n } : { action: a.kind, id: a.job });
+          return r.msg || '처리했어요';
+        } finally { refreshOrg(); ctl.feed.refresh(); }
+      },
+    };
+  }, [ctl, refreshOrg]);
   const label = sinceLabel(window_.since, window_.first, now);
   const fetched = relTime(fetchedAt ? new Date(fetchedAt).toISOString() : null, now);
   const tone = leaks.some((l) => l.tone === 'bad') ? 'bad' : decide?.items.length || leaks.length ? 'warn' : 'ok';
@@ -334,7 +355,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
             <h1 className="ov-say">{headlineOf({ decide: decide ? decide.items.length : null, leaks })}</h1>
             <p className="ov-sub">{sub}</p>
           </header>
-          <OpsMap map={map} modes={modes} now={now} fetched={fetched} onOpenMode={onOpenMode} />
+          <OpsMap map={map} modes={modes} now={now} fetched={fetched} onOpenMode={onOpenMode} actions={opsActions} />
           <div className="ov-three">
             <DidBlock did={did} label={label} runs={runs !== null} now={now} onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} />
             <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} now={now} act={leakAct} onNext={onNext} />

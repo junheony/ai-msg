@@ -46,4 +46,15 @@ export interface OrgSnapshot {
   lessons: string[] | null;
 }
 
-export const ORG_EMPTY: OrgSnapshot = { linked: false, updatedAt: null, plan: null, queue: null, budgets: null, jobs: [], grades: null, lessons: null };
+/** An org loop job id (`<yyyymmdd>-org-<slug>`): the only ids `POST /api/hub/org/act` takes. */
+export const ORG_JOB_RE = /^[0-9]{8}-org-[a-z0-9-]{1,80}$/;
+
+/** What the 운영 고리's buttons can ask of the org loop (`$ORG/bin/act.sh <action> [arg]`). */
+export type OrgActBody =
+  | { action: 'start' | 'drop' | 'stop'; id: string }
+  | { action: 'cap-add'; n: number };
+
+/** act.sh's one line: done or not, and a short Korean sentence for the owner. */
+export interface OrgActResult { ok: boolean; msg: string }
+
+export const ORG_EMPTY: OrgSnapshot ={ linked: false, updatedAt: null, plan: null, queue: null, budgets: null, jobs: [], grades: null, lessons: null };

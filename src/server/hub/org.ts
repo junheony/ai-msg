@@ -1,13 +1,16 @@
 /**
  * The org loop's state, for the 개요's 운영 고리 (BRIEF23 addendum). The loop lives outside this repo and writes its own
- * files (its SCHEMA.md is the authority): a snapshot, today's plan, a disk queue, a grades log and a memory file. This
- * only reads them, on every GET, capped in size; a missing or broken file is null, never an error, so the map can say
+ * files (its SCHEMA.md is the authority): a snapshot, today's plan, a disk queue, a grades log and a memory file. The GET
+ * only reads them (the owner's buttons go through the org's own act.sh, below), on every GET, capped in size; a missing or broken file is null, never an error, so the map can say
  * 연결 안 됨 for that role. Paths and process ids are cut out of every line of text before it leaves the server.
  */
+import { spawn, type ChildProcess } from 'node:child_process';
+import { timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
-import type { ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
-import { ORG_EMPTY, type OrgGradeRow, type OrgJob, type OrgPlan, type OrgSnapshot, type OrgVerdict } from '../../shared/org-types';
+import { ORG_EMPTY, ORG_JOB_RE, type OrgActResult, type OrgGradeRow, type OrgJob, type OrgPlan, type OrgSnapshot, type OrgVerdict } from '../../shared/org-types';
+import { jobEnv } from './controls/jobs';
 
 export const ORG_PREFIX = '/api/hub/org';
 const MAX_JSON = 256_000;
@@ -145,6 +148,178 @@ export function createOrgService(root: string, clock: () => number = Date.now): 
         lessons: memory === null ? null : lessonsOf(memory),
       };
     },
+  };
+}
+
+/* ───────── POST /api/hub/org/act: the 운영 고리's buttons ───────── */
+
+/**
+ * The owner's one tap on a card of 지금 고리 위의 일 (or the PM station) — the tap is the approval. The org loop does the
+ * work in its own `bin/act.sh <action> [arg]`, which answers one JSON line `{"ok":…,"msg":"…"}` and exits 0 (done),
+ * 2 (bad arguments) or 1 (failed). Here: the hub's own gate (cookie and same origin in http.ts; the hub controls' CSRF
+ * value, `x-msg-confirm: yes` and a JSON body here, exactly as /api/hub/ctl/* asks), a strict whitelist, then spawn —
+ * no shell — with a timeout. The runner is injected so tests never start a process.
+ */
+export const ORG_ACT_PATH = `${ORG_PREFIX}/act`;
+export const ORG_ACT_TIMEOUT_MS = 60_000;
+const ORG_ACTIONS = ['start', 'drop', 'stop', 'cap-add'] as const;
+type OrgAction = (typeof ORG_ACTIONS)[number];
+
+export type OrgActRunner = (argv: string[]) => Promise<{ code: number; stdout: string }>;
+
+export const ORG_ACT_MSG = {
+  badAction: '할 수 없는 조치예요',
+  badId: '조직 작업 id 가 아니에요',
+  badN: '한도는 1에서 8건까지 늘릴 수 있어요',
+  missing: '조직 쪽 조치 스크립트를 찾지 못했어요',
+  timeout: '조치가 시간 안에 끝나지 않았어요 · 잠시 뒤 상태를 확인해 주세요',
+  garbled: '조치 결과를 읽지 못했어요 · 새로고침해 상태를 확인해 주세요',
+  failed: '조치를 하지 못했어요',
+} as const;
+
+export class OrgActError extends Error { constructor(readonly status: number, message: string) { super(message); } }
+
+/** The body → act.sh argv, or a 400. Nothing but the whitelist gets through: an id is `ORG_JOB_RE`, `n` an integer 1..8. */
+export function orgActArgv(body: unknown): [OrgAction, string] {
+  const b = obj(body) ?? {};
+  const action = str(b.action) as OrgAction;
+  if (!ORG_ACTIONS.includes(action)) throw new OrgActError(400, ORG_ACT_MSG.badAction);
+  if (action === 'cap-add') {
+    const n = b.n;
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 8) throw new OrgActError(400, ORG_ACT_MSG.badN);
+    return [action, String(n)];
+  }
+  const id = str(b.id);
+  if (!ORG_JOB_RE.test(id)) throw new OrgActError(400, ORG_ACT_MSG.badId);
+  return [action, id];
+}
+
+/** act.sh's last non-empty stdout line as `{ok, msg}`; null when it is not that. The msg is cleaned like any org text. */
+export function orgActResultOf(stdout: string): OrgActResult | null {
+  const last = stdout.trim().split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '';
+  try {
+    const o = obj(JSON.parse(last));
+    if (!o || typeof o.ok !== 'boolean') return null;
+    return { ok: o.ok, msg: clean(str(o.msg)).slice(0, 300) };
+  } catch { return null; }
+}
+
+/** Grace between SIGTERM and SIGKILL for a timed-out act.sh's process group. */
+export const ORG_ACT_KILL_GRACE_MS = 3_000;
+const killGroup = (pid: number, sig: NodeJS.Signals) => { try { process.kill(-pid, sig); } catch { /* already gone */ } };
+
+/** How long to wait for act.sh's stdout to drain once it has exited (a worker it started may hold the pipe open). */
+export const ORG_ACT_DRAIN_MS = 500;
+/** The tail of act.sh's stdout kept: its answer is the last line. */
+const MAX_ACT_OUT = 64 * 1024;
+
+/**
+ * The real runner: `<root>/bin/act.sh` spawned with no shell, the server's env minus secrets, a 60 s timeout. The script
+ * runs as its own process group (detached; execFile would drop that option), so a timeout stops everything it started —
+ * SIGTERM, then SIGKILL after a grace — not only bash. Once act.sh itself has exited, nothing is ever killed: a worker it
+ * launched keeps running, and the answer is read from what act.sh printed.
+ */
+export function liveOrgActRunner(o: {
+  root: string; timeoutMs?: number; env?: NodeJS.ProcessEnv; spawn?: typeof spawn; kill?: (pid: number, sig: NodeJS.Signals) => void;
+}): OrgActRunner {
+  const start = o.spawn ?? spawn;
+  const kill = o.kill ?? killGroup;
+  const env = { ...jobEnv(o.env ?? process.env), MSG_ORG_ROOT: o.root };
+  return (argv) => new Promise((resolve, reject) => {
+    let out = '';
+    let settled = false;
+    let timedOut = false;
+    const timers: NodeJS.Timeout[] = [];
+    const finish = (f: () => void) => { if (settled) return; settled = true; timers.forEach(clearTimeout); child?.stdout?.destroy(); f(); };
+    const fail = (status: number, msg: string) => finish(() => reject(new OrgActError(status, msg)));
+    let child: ChildProcess | null = null;
+    try {
+      child = start(path.join(o.root, 'bin', 'act.sh'), argv, { cwd: o.root, env, detached: true, shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch { fail(503, ORG_ACT_MSG.failed); return; }
+    child.stdout?.setEncoding('utf8');
+    child.stdout?.on('data', (c: string) => { out = (out + c).slice(-MAX_ACT_OUT); });
+    child.on('error', (e: NodeJS.ErrnoException) => fail(503, e.code === 'ENOENT' || e.code === 'EACCES' ? ORG_ACT_MSG.missing : ORG_ACT_MSG.failed));
+    let exitCode: number | null = null;
+    const answer = () => finish(() => {
+      if (timedOut) return reject(new OrgActError(504, ORG_ACT_MSG.timeout));
+      if (exitCode === null) return reject(new OrgActError(503, ORG_ACT_MSG.failed));
+      resolve({ code: exitCode, stdout: out });
+    });
+    child.on('exit', (code) => {
+      exitCode = code;
+      if (!timedOut) timers.forEach(clearTimeout);
+      timers.push(setTimeout(answer, ORG_ACT_DRAIN_MS));
+    });
+    child.on('close', answer);
+    const pid = child.pid;
+    timers.push(setTimeout(() => {
+      if (!pid || exitCode !== null) return;
+      timedOut = true;
+      kill(pid, 'SIGTERM');
+      timers.push(setTimeout(() => { kill(pid, 'SIGKILL'); answer(); }, ORG_ACT_KILL_GRACE_MS));
+    }, o.timeoutMs ?? ORG_ACT_TIMEOUT_MS));
+  });
+}
+
+export interface OrgActDeps {
+  run: OrgActRunner;
+  /** The hub controls' per-login CSRF value (`csrfFor(token)`), the one `GET /api/hub/ctl/state` hands out. */
+  csrf: string;
+  /** One line per action, done or refused (the hub's `~/.msg/msg-actions.log`). */
+  log?: (line: Record<string, unknown>) => Promise<void>;
+}
+
+const MAX_ACT_BODY = 4096;
+function readActBody(req: IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', (c: Buffer) => { data += c.toString('utf8'); if (data.length > MAX_ACT_BODY) { reject(new OrgActError(413, '요청이 너무 큽니다')); req.destroy(); } });
+    req.on('end', () => { try { resolve(JSON.parse(data || '{}')); } catch { reject(new OrgActError(400, 'JSON 이 아닙니다')); } });
+    req.on('error', reject);
+  });
+}
+
+const sameStr = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
+
+export async function serveOrgAct(deps: OrgActDeps, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const send = (status: number, body: unknown) => {
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(body));
+  };
+  const log = async (line: Record<string, unknown>) => { try { await deps.log?.({ action: 'org.act', ...line }); } catch { /* the log never blocks the answer */ } };
+  res.setHeader('Allow', 'POST');
+  if (req.method !== 'POST') { send(405, { error: 'method not allowed' }); return; }
+  const tok = req.headers['x-msg-csrf'];
+  if (typeof tok !== 'string' || !tok || !sameStr(tok.slice(0, 128), deps.csrf)) { await log({ result: 'refused', reason: 'csrf' }); send(403, { error: 'CSRF 확인 실패 — 페이지를 새로고침하세요' }); return; }
+  if (req.headers['x-msg-confirm'] !== 'yes') { await log({ result: 'refused', reason: 'no-confirm' }); send(428, { error: '확인 단계가 필요합니다' }); return; }
+  if (!/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) { send(415, { error: 'JSON 으로 보내세요' }); return; }
+  let argv: [OrgAction, string] | null = null;
+  try {
+    argv = orgActArgv(await readActBody(req));
+    const out = await deps.run(argv);
+    const r = orgActResultOf(out.stdout);
+    if (!r) throw new OrgActError(502, ORG_ACT_MSG.garbled);
+    const ok = out.code === 0 && r.ok;
+    const msg = r.msg || (ok ? '처리했어요' : ORG_ACT_MSG.failed);
+    await log({ op: argv[0], arg: argv[1], result: ok ? 'ok' : 'failed', code: out.code, msg });
+    // exit 2 = act.sh refused the arguments; anything else not ok = it tried and could not
+    send(ok ? 200 : out.code === 2 ? 400 : 409, ok ? { ok, msg } : { ok, msg, error: msg });
+  } catch (err) {
+    const status = err instanceof OrgActError ? err.status : 500;
+    const msg = err instanceof OrgActError ? err.message : '서버 내부 오류';
+    if (status === 500) console.error('deck hub org act:', err);
+    await log({ op: argv?.[0] ?? null, arg: argv?.[1] ?? null, result: 'refused', status, reason: msg });
+    send(status, { ok: false, msg, error: msg });
+  }
+}
+
+/** Appends one JSON line per action to the hub's action log (`~/.msg/msg-actions.log`), as the hub controls do. */
+export function orgActLog(file: string, now: () => number = Date.now): (line: Record<string, unknown>) => Promise<void> {
+  return async (line) => {
+    try {
+      await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+      await fs.appendFile(file, JSON.stringify({ ts: new Date(now()).toISOString(), by: 'owner(hub)', ...line }) + '\n', { mode: 0o600, flag: 'a' });
+    } catch (err) { console.error('deck: hub action log write failed', err instanceof Error ? err.message : err); }
   };
 }
 

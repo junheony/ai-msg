@@ -1,3 +1,4 @@
+import type { OrgActBody, OrgActResult } from '../../../shared/org-types';
 import type { ControlsState, CrosspostBody, CrosspostResult, EngineId, FactoryBody, FactoryResult, LaunchBody, LaunchResult, LoopStatus, NextBody, NextDraft, NextResult, RunItem } from './types';
 
 /**
@@ -25,6 +26,8 @@ export interface CtlApi {
   loop?(enabled: boolean): Promise<LoopStatus>;
   /** 즉시 정지: KILL file + SIGTERM to running loop jobs. */
   loopKill?(): Promise<{ stopped: string[] }>;
+  /** 운영 고리's buttons: the org loop's act.sh (POST /api/hub/org/act), same CSRF + confirm as every write here. */
+  orgAct?(body: OrgActBody): Promise<OrgActResult>;
 }
 
 const BASE = '/api/hub/ctl/';
@@ -42,7 +45,7 @@ export function createCtlApi(fetchFn: typeof fetch = (...a) => fetch(...a)): Ctl
   const get = <T,>(p: string) => fetchFn(BASE + p, { credentials: 'same-origin', cache: 'no-store' }).then((r) => body<T>(r));
   const post = async <T,>(p: string, data: unknown): Promise<T> => {
     if (!csrf) await api.state();
-    return body<T>(await fetchFn(BASE + p, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-msg-csrf': csrf, 'x-msg-confirm': 'yes' }, body: JSON.stringify(data) }));
+    return body<T>(await fetchFn(p.startsWith('/') ? p : BASE + p, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-msg-csrf': csrf, 'x-msg-confirm': 'yes' }, body: JSON.stringify(data) }));
   };
   const api: CtlApi = {
     async state() {
@@ -65,6 +68,7 @@ export function createCtlApi(fetchFn: typeof fetch = (...a) => fetch(...a)): Ctl
     next: (b) => post('next', b),
     async loop(enabled) { return (await post<{ status: LoopStatus }>('loop', { enabled })).status; },
     loopKill: () => post('loop/kill', {}),
+    orgAct: (b) => post('/api/hub/org/act', b),
   };
   return api;
 }

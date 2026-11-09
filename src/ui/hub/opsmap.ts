@@ -1,5 +1,5 @@
 import type { HubGame, HubMode } from '../../shared/hub-types';
-import type { OrgJob, OrgSnapshot, OrgVerdict } from '../../shared/org-types';
+import { ORG_JOB_RE, type OrgJob, type OrgSnapshot, type OrgVerdict } from '../../shared/org-types';
 import { briefTitle, humanize, isLive, modeLabel, runMode, verbOf } from './briefing';
 import { spanText } from './time';
 import { plain, slugName } from './plain';
@@ -40,6 +40,8 @@ export interface Station {
   note: string | null;
   /** Something real is in this station right now (a worker running, a job waiting, a verdict in the last half hour). */
   active: boolean;
+  /** The one thing the owner can do here with a tap (PM: today's job cap is used up → raise it). */
+  act?: OpsAct | null;
 }
 
 /** A hand-off from a station to the next; lit when `n` > 0. */
@@ -70,6 +72,19 @@ export interface LogGroup {
   loud: boolean;
 }
 
+/**
+ * What a tap on the 운영 고리 can do. The org loop's jobs (ids `ORG_JOB_RE`) go through its act.sh: start a queued job now,
+ * take it out of the queue, stop a stalled one's processes and grade it, raise today's cap. MSG's own runs (~/jobs, a
+ * worktree) that left processes behind go through the hub's own stop: SIGTERM to each of their stoppable live PIDs.
+ */
+export type OpsAct =
+  | { kind: 'start' | 'drop' | 'stop'; job: string }
+  | { kind: 'cap-add'; n: number }
+  | { kind: 'clean'; run: string; pids: number[] };
+
+/** How much one tap raises today's org job cap by. */
+export const CAP_STEP = 4;
+
 /** A piece of work on its way round the loop now: a running worker, or one of today's org jobs. */
 export interface Moving {
   key: string; title: string; who: string;
@@ -80,6 +95,8 @@ export interface Moving {
   since: string | null;
   /** Not moving although it still says it is: why (a worker gone quiet, a queued job nobody started). Listed last. */
   stalled: string | null;
+  /** The taps this card offers, in order (none = nothing the hub can do about it from here). */
+  acts?: OpsAct[];
 }
 
 export interface OpsMap {
@@ -156,8 +173,42 @@ const firstSentence = (s: string) => s.split(/(?<=[.。])\s/)[0]!.trim();
 
 export const LOG_SHOWN = 8;
 
+/** Today's org job cap is used up: as many started as the day allows. */
+const capHit = (b: OrgSnapshot['budgets']): boolean =>
+  !!b && b.maxJobsPerDay !== null && b.maxJobsPerDay > 0 && b.startedToday !== null && b.startedToday >= b.maxJobsPerDay;
+
+/**
+ * The one rule every tap on a job or run passes first: nothing until the run list has been read (a job only looks
+ * stalled for want of it), and nothing on a locked (trading) run — act.sh has no lock check of its own.
+ */
+const mayAct = (runsKnown: boolean, run: RunItem | undefined): boolean => runsKnown && !run?.locked;
+
+/**
+ * A run whose processes outlived its work (report in, or log gone quiet). An org job the queue still calls running is
+ * stopped and graded by the org's act.sh; anything else (MSG's own run, or an org job already graded, which act.sh
+ * would refuse) gets SIGTERM on each live PID the hub may stop. Nothing stoppable, nothing offered.
+ */
+function cleanActs(r: RunItem, orgState: OrgJob['state'] | undefined): OpsAct[] {
+  if (!mayAct(true, r)) return [];
+  if (r.root === 'jobs' && ORG_JOB_RE.test(r.name) && orgState === 'running') return [{ kind: 'stop', job: r.name }];
+  const pids = r.pids.filter((p) => p.alive && p.stoppable).map((p) => p.pid);
+  return pids.length ? [{ kind: 'clean', run: r.id, pids }] : [];
+}
+
+/**
+ * An org job's taps by its queue state: a queued one (ready, or waiting on quota — act.sh start takes both) can start
+ * now, unless every worker seat is taken, or leave the queue; a running one that stopped can be stopped and graded.
+ */
+function jobActs(j: OrgJob, run: RunItem | undefined, runsKnown: boolean, seatsFull: boolean): OpsAct[] {
+  if (!ORG_JOB_RE.test(j.id) || !mayAct(runsKnown, run)) return [];
+  if (j.state === 'ready' || j.state === 'waiting_quota') return [...(seatsFull ? [] : [{ kind: 'start' as const, job: j.id }]), { kind: 'drop', job: j.id }];
+  if (j.state === 'running') return [{ kind: 'stop', job: j.id }];
+  return [];
+}
+
 export function opsMapOf({ modes, game, ctl, runs, recs, since, now, org = null }: OpsInput): OpsMap {
   const rs = runs ?? [];
+  const runsKnown = runs !== null;
   const o = org?.linked ? org : null;
   const today = dayOf(now);
   const isToday = (iso: string | null) => !!iso && Number.isFinite(t(iso)) && dayOf(t(iso)) === today;
@@ -219,6 +270,7 @@ export function opsMapOf({ modes, game, ctl, runs, recs, since, now, org = null 
       line: [`대기 ${queue.ready}`, `실행 ${queue.running}`, `완료 ${queue.done}`, queue.waitingQuota ? `한도 대기 ${queue.waitingQuota}` : ''].filter(Boolean).join(', '),
       note: budgets?.startedToday !== null && budgets?.startedToday !== undefined ? `오늘 시작한 작업${budgets.maxJobsPerDay ? `, 하루 ${budgets.maxJobsPerDay}건까지` : ''}` : null,
       active: queue.ready + queue.running > 0,
+      act: capHit(budgets) ? { kind: 'cap-add', n: CAP_STEP } : null,
     } : {
       id: 'route', role: 'PM', verb: '배분', unlinked: 'PM 에이전트는 아직 연결 안 됨',
       figure: ctl ? usable.length : null, unit: `/${ctl?.engines.length ?? 0}`,
@@ -289,29 +341,34 @@ export function opsMapOf({ modes, game, ctl, runs, recs, since, now, org = null 
 
   const signals = modes.filter((m) => !m.paused && m.alerts.some((a) => a.level === 'bad' || a.level === 'warn')).length;
   const moving: Moving[] = workers.map((w) => ({ key: w.key, title: w.text, who: [w.engine, w.who].filter(Boolean).join(' · '), at: 'work' as const, verdict: null, tone: 'info' as const, since: w.since, stalled: null }));
+  const orgState = new Map((o?.jobs ?? []).map((j) => [j.id, j.state]));
   const stalled: Moving[] = stuck.map((r) => ({
     key: r.id, title: runText(r), who: [engineName(r.engine, ctl), modeLabel(runMode(r))].filter(Boolean).join(' · '),
-    at: 'work' as const, verdict: '멈춤', tone: 'warn' as const, since: r.movedAt ?? r.updatedAt, stalled: stallText(r, now),
+    at: 'work' as const, verdict: '멈춤', tone: 'warn' as const, since: r.movedAt ?? r.updatedAt, stalled: stallText(r, now), acts: cleanActs(r, orgState.get(r.name)),
   }));
   const runOf = new Map(rs.map((r) => [r.name, r]));
+  const seatsFull = !!budgets?.maxConcurrent && (queue?.running ?? 0) >= budgets.maxConcurrent;
   for (const j of o?.jobs ?? []) {
     if (!isToday(j.queuedAt) && j.state === 'done') continue;
     const title = goalTitle(j.goal);
     if ([...moving, ...stalled].some((m) => m.title === title || m.key === `jobs:${j.id}`)) continue;
     const v = latest.get(j.id)?.verdict ?? j.grade;
     const who = engineName(j.engine, ctl);
-    const stop = (since: string | null, why: string) => stalled.push({ key: `j:${j.id}`, title, who, at: j.state === 'running' ? 'work' : 'route', verdict: '멈춤', tone: 'warn', since, stalled: why });
+    const run = runOf.get(j.id);
+    const acts = jobActs(j, run, runsKnown, seatsFull);
+    const stop = (since: string | null, why: string) => stalled.push({ key: `j:${j.id}`, title, who, at: j.state === 'running' ? 'work' : 'route', verdict: '멈춤', tone: 'warn', since, stalled: why, acts });
     if (j.state === 'running') {
-      // the org's queue says running; the job folder's processes say whether it is
-      const run = runOf.get(j.id);
+      // the org's queue says running; the job folder's processes say whether it is — and with no run list read yet,
+      // nothing says it is not
       const age = now - t(j.startedAt);
-      if (run && !isLive(run) && !run.working) stop(j.startedAt, stallText(run, now) ?? '실행 프로세스가 없음');
+      if (!runsKnown) moving.push({ key: `j:${j.id}`, title, who, at: 'work', verdict: null, tone: 'info', since: j.startedAt, stalled: null });
+      else if (run && !isLive(run) && !run.working) stop(j.startedAt, stallText(run, now) ?? '실행 프로세스가 없음');
       else if (!run && age > ORG_RUN_STALE_MS) stop(j.startedAt, '실행 프로세스를 찾지 못함');
       else moving.push({ key: `j:${j.id}`, title, who, at: 'work', verdict: null, tone: 'info', since: j.startedAt, stalled: null });
     } else if (j.state === 'done') moving.push({ key: `j:${j.id}`, title, who, at: 'grade', verdict: v ? VERDICT[v].word : null, tone: v ? VERDICT[v].tone : 'info', since: j.finishedAt, stalled: null });
     else if (now - t(j.queuedAt) > ROUTE_STALE_MS && !(o?.queue?.running)) {
       stop(j.queuedAt, `배분 후 ${spanText(now - t(j.queuedAt))}째 시작 안 됨${j.state === 'waiting_quota' ? ', 한도 대기' : ''}`);
-    } else moving.push({ key: `j:${j.id}`, title, who, at: 'route', verdict: j.state === 'waiting_quota' ? '한도 대기' : null, tone: 'info', since: j.queuedAt, stalled: null });
+    } else moving.push({ key: `j:${j.id}`, title, who, at: 'route', verdict: j.state === 'waiting_quota' ? '한도 대기' : null, tone: 'info', since: j.queuedAt, stalled: null, acts });
   }
   // what is moving first; what only says it is, last, with its reason
   moving.push(...stalled);
