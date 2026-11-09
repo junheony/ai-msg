@@ -145,7 +145,7 @@ export function rulesFooter(jobDir: string, cwd: string, home: string): string {
     `- 작업 폴더: \`${tilde(home, cwd)}\``,
     `- 끝나면 \`${tilde(home, jobDir)}/REPORT.md\` 를 쓴다. 맨 위에 짧은 한국어 요약, 마지막 줄은 \`STATUS: DONE\` 또는 \`STATUS: BLOCKED: <이유>\`.`,
     '- 트레이딩 제어는 하지 않는다: 무장/해제, 라이브 전환, 키, 보호 서비스 재시작, 원장 쓰기 모두 금지.',
-    '- push·merge·배포·서비스 재시작이 필요하면 하지 말고 `msg-approve request` 로 승인함에 올린다.',
+    '- push·merge·배포·서비스 재시작·파일이나 브랜치 삭제가 필요하면 하지 말고 `msg-approve request` 로 승인함에 올린다. 커밋은 작업 폴더의 로컬 브랜치에만.',
     '- 토큰·키 같은 비밀값을 파일·로그·리포트에 쓰지 않는다.',
     '',
   ].join('\n');
