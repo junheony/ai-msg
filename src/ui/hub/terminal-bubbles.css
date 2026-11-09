@@ -1,0 +1,100 @@
+/* ───────── 2026-11-09: the terminal reads as a chat (Grok Bot desktop) ─────────
+   Owner: "말풍선으로 시인성 좋게". The owner's words are a filled bubble on the right; each reply run (the assistant rows
+   between two owner messages) is one quiet card on the left with a head line — the session's avatar, its name, the
+   model and time, and the run's state as a small pill. The work stays a folded chip inside the card, apart from the
+   answer. Ground, rail, bar, accent and fonts are the hub's (hub-themes.css / terminal-chrome.css); nothing here blurs,
+   glows or animates. Loaded after terminal-chrome.css. */
+
+.app .chat {
+  --read-width: 760px;
+  --chat-fs: calc(15px * var(--font-scale, 1));
+  --card-bg: color-mix(in srgb, var(--fg) 4%, var(--bg));
+  --card-edge: var(--line);
+}
+:root[data-width="wide"] .app .chat { --read-width: 960px; }
+.app .chat .chat-body { container: chatbody / inline-size; gap: 22px; padding: 28px min(32px, 4%) 40px; }
+
+/* the owner: right, filled, 70% at most, the tail corner toward the edge */
+:root .app .chat .msg.user pre {
+  max-width: min(70%, 560px); padding: 11px 16px; border-radius: 20px 20px 6px 20px;
+  background: color-mix(in srgb, var(--accent) 17%, var(--bg-raised)); box-shadow: none;
+  color: var(--fg-strong); font-size: var(--chat-fs); line-height: 1.65;
+}
+.app .chat .msg.user .msg-user-foot { min-height: 22px; }
+
+/* a reply run: one card; the rows inside it join edge to edge */
+.app .chat .msg.assistant.in-run {
+  gap: 10px; padding: 14px 20px; border: 1px solid var(--card-edge); border-radius: 16px; background: var(--card-bg);
+}
+.app .chat .msg.assistant.in-run.run-lead { border-top-left-radius: 6px; }
+.app .chat .msg.assistant.in-run:not(.run-end) { padding-bottom: 6px; border-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.app .chat .msg.assistant.in-run:not(.run-lead) { margin-top: -22px; padding-top: 6px; border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
+
+/* the head: avatar · name · model · time, the state at the end */
+.reply-head { display: flex; align-items: center; gap: 10px; min-height: 28px; margin-bottom: 2px; }
+.reply-head .head-avatar { --head-av: 28px; }
+.reply-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); font-weight: 650; color: var(--fg-strong); }
+.reply-meta { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.reply-meta > * + *::before { content: "·"; margin-right: 6px; color: var(--faint); }
+.reply-head .reply-status { margin-left: auto; }
+
+/* the state: a small pill, coloured only by what it means */
+.app .chat .reply-status, .app .chat .reply-status.success, .app .chat .reply-status.partial, .app .chat .reply-status.blocked {
+  display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; flex: none; height: 22px; padding: 0 9px;
+  border-radius: 999px; font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0;
+}
+.app .chat .reply-status.success { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--fg); }
+.app .chat .reply-status.partial { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--fg-strong); }
+.app .chat .reply-status.blocked { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--fg-strong); }
+.app .chat .reply-status.partial::before { background: var(--warn); }
+.app .chat .reply-status.blocked::before { background: var(--danger); }
+
+/* the answer: 15 / 1.65, a reading measure; headings close to what they head */
+.app .chat .msg.assistant > .markdown { font-size: var(--chat-fs); line-height: 1.65; color: var(--fg); }
+.app .chat .msg.assistant > .markdown :is(h1, h2) { font-size: calc(var(--chat-fs) * 1.2); }
+.app .chat .msg.assistant > .markdown :is(h3, h4) { font-size: calc(var(--chat-fs) * 1.05); font-weight: 650; color: var(--fg-strong); }
+.app .chat .msg.assistant > .markdown strong { color: var(--fg-strong); font-weight: 650; }
+.app .chat .msg.assistant > .markdown li + li { margin-top: .3em; }
+.app .chat .msg.assistant > .markdown .md-table { border-radius: 10px; }
+.app .chat .msg.assistant.in-run .code-block { background: var(--code-bg); }
+
+/* the work: a folded chip, quieter than the answer and set apart from it */
+:root .app .chat .msg.assistant .activity-steps { align-self: flex-start; max-width: 100%; }
+:root .app .chat .msg.assistant .activity-steps[open] { align-self: stretch; }
+:root .app .chat .msg.assistant .activity-steps > summary {
+  min-height: 26px; padding: 0 11px 0 8px; border-radius: 999px; background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--muted);
+}
+:root .app .chat .msg.assistant .activity-steps > summary:hover { background: var(--hover); color: var(--fg); }
+.app .chat .activity-steps .activity-count { font-variant-numeric: tabular-nums; }
+.app .chat .activity-steps[open] > .activity-steps-body { padding-bottom: 4px; }
+
+/* the foot (account pill, copy / retry) sits on the card's last line */
+.app .chat .msg.assistant.in-run > .turn-foot { margin-top: -2px; }
+/* a row the run continues past keeps its hover actions inside the card (styles.css hangs them 22 px below the row) */
+.app .chat .msg.assistant.in-run.quiet-model { position: relative; padding-bottom: 6px; }
+.app .chat .msg.assistant.in-run.quiet-model:not(:has(.turn-badge, .role-badge)) > .turn-foot { left: auto; right: 14px; bottom: 0; }
+
+/* composer: one rounded field as in Grok — the controls on one row under the text */
+:root .app .chat .composer { border-radius: 24px; }
+:root .app .chat .composer :is(.attach, .send) { border-radius: 999px; }
+.app .chat .composer-wrap { padding-bottom: 14px; }
+
+/* new message below while reading above: the jump button says so in the accent */
+.app .chat .jump-bottom.unread { padding: 0 14px; border-radius: 999px; background: var(--accent); color: var(--btn-primary-fg, #fff); box-shadow: none; font-weight: 600; }
+
+@media (max-width: 720px) {
+  .app .chat .chat-body { gap: 18px; padding: 16px 12px 22px; }
+  :root .app .chat .msg.user pre { max-width: 86%; }
+  .app .chat .msg.assistant.in-run:not(.run-lead) { margin-top: -18px; }
+}
+
+/* a narrow pane (a split, the 760 px window): the same as a phone, by the pane's own width */
+@container chatbody (max-width: 560px) {
+  :root .app .chat .msg.user pre { max-width: 86%; }
+  .app .chat .msg.assistant.in-run { padding: 12px 14px; border-radius: 14px; }
+  .app .chat .msg.assistant.in-run.run-lead { border-top-left-radius: 6px; }
+  .app .chat .msg.assistant.in-run:not(.run-lead) { padding-top: 4px; }
+  .app .chat .msg.assistant.in-run:not(.run-end) { padding-bottom: 4px; }
+  .reply-head { gap: 8px; }
+}

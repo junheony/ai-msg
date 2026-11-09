@@ -59,7 +59,7 @@ try { await fetch(`http://127.0.0.1:${RDP}/json/version`, { signal: AbortSignal.
 const VERBOSE = false; // Never print proxy data from real transcripts.
 const errors = [];
 const SETTLE = Number(process.env.SETTLE_MS || 2500);
-const SIZES = { desktop: { width: 1440, height: 900, scale: 1, mobile: false }, mobile: { width: 390, height: 844, scale: 1, mobile: true }, duo: { width: 382, height: 678, scale: 3, mobile: true }, w360: { width: 360, height: 780, scale: 2, mobile: true }, w390: { width: 390, height: 844, scale: 2, mobile: true }, w980: { width: 980, height: 800, scale: 2, mobile: false }, w1920: { width: 1920, height: 1080, scale: 1, mobile: false } };
+const SIZES = { desktop: { width: 1440, height: 900, scale: 1, mobile: false }, mobile: { width: 390, height: 844, scale: 1, mobile: true }, duo: { width: 382, height: 678, scale: 3, mobile: true }, w360: { width: 360, height: 780, scale: 2, mobile: true }, w390: { width: 390, height: 844, scale: 2, mobile: true }, w760: { width: 760, height: 900, scale: 1, mobile: false }, w980: { width: 980, height: 800, scale: 2, mobile: false }, w1920: { width: 1920, height: 1080, scale: 1, mobile: false } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
@@ -261,6 +261,8 @@ for (const sizeName of SIZES_SEL) {
   await capture('header');
   await evaluate(`window.__qaAnswer.closest('.msg.assistant').scrollIntoView({block:'start'}); true`); await capture('answer-top');
   await evaluate(`window.__qaAnswer.scrollIntoView({block:'end'}); true`); await capture('answer-bottom');
+  // The reply run's last line (account pill, copy) and what follows it: the card's close against the next owner bubble.
+  await evaluate(`(() => { const m = window.__qaAnswer.closest('.msg.assistant'); const body = m.closest('.chat-body'); const r = m.getBoundingClientRect(), b = body.getBoundingClientRect(); body.scrollTop += r.bottom - b.top - b.height * .55; return true; })()`); await capture('run-end');
   interactions.options = await evaluate(`(() => { const b=document.querySelector('button.session-chip'); if(!b)return null; b.click(); return true; })()`);
   await sleep(150);
   interactions.modelMenu = await evaluate(`!!document.querySelector('[data-testid=\"model-menu\"]')`);

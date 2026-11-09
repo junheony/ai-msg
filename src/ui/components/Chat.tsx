@@ -11,7 +11,7 @@ import { latestContext } from '../context';
 import { has } from '../features';
 import { latestTodos } from '../todos';
 import { useStickToBottom } from '../stickToBottom';
-import { presentTranscript } from '../terminalPresentation';
+import { presentTranscript, replyRuns } from '../terminalPresentation';
 import { ATTACHMENT_ONLY_TEXT, filesFrom, replaceAttachment, uploadFile, usePasteUploads, type UploadFn } from '../upload';
 import { AgentContext, BackgroundPill, StatusRow, type AgentCtx } from './Activity';
 import { useAccounts } from '../accounts';
@@ -29,7 +29,7 @@ import { PERM_MODE_LABEL, nextPermMode, permModeHint, type PermMode } from '../.
 import { useIsPhone } from '../useIsPhone';
 import { HeadItem, SessionChipHead, type HeadGrip, type HeadGroup, type HeadMenuCtl, type HeadMenuItem } from './SessionChipHead';
 import type { CommandItem } from '../autocomplete';
-import { MessageActionsContext, MessageView, RegenerateContext, type MessageActions, type Regenerate } from './MessageView';
+import { MessageActionsContext, MessageView, RegenerateContext, ReplyIdentityContext, type MessageActions, type Regenerate, type ReplyIdentity } from './MessageView';
 import { FIND_EVENT, FindBar } from './FindBar';
 import type { ReplyTurn } from '../replyTurn';
 import { PermissionCard } from './PermissionCard';
@@ -334,6 +334,8 @@ export function Chat(p: ChatProps) {
   const shown = useMemo(() => presented.map((p) => p.item), [presented]);
   const keys = useMemo(() => messageKeys(shown), [shown]);
   const dividers = useMemo(() => timeDividers(shown), [shown]);
+  const runs = useMemo(() => replyRuns(presented), [presented]);
+  const replyWho = useMemo<ReplyIdentity>(() => ({ sessionKey: p.sessionId ?? null, title: p.title, ...(p.cwd ? { cwd: p.cwd } : {}) }), [p.sessionId, p.title, p.cwd]);
   const todos = useMemo(() => latestTodos(p.items), [p.items]);
 
   // Review M12: a failed last turn can be re-sent as-is.
@@ -615,6 +617,7 @@ export function Chat(p: ChatProps) {
         )}
         {/* Reopened from the recent cache: the kept transcript shows while the fresh history is on its way. */}
         {p.loading && p.items.length > 0 && <div className="chat-refreshing" role="status" data-testid="chat-refreshing">불러오는 중…</div>}
+        <ReplyIdentityContext.Provider value={replyWho}>
         <AgentContext.Provider value={agentCtx}>
           <MessageActionsContext.Provider value={msgActions}>
             <RegenerateContext.Provider value={regen}>
@@ -623,13 +626,14 @@ export function Chat(p: ChatProps) {
                 return (
                   <Fragment key={keys[i]}>
                     {at != null && <div className="msg-time" data-testid="msg-time"><time dateTime={new Date(at).toISOString()}>{timeLabel(at)}</time></div>}
-                    <MessageView item={it} cwd={p.cwd} last={i === shown.length - 1} steps={presented[i]!.steps} quietModel={presented[i]!.quietModel} statusOverride={presented[i]!.statusOverride} />
+                    <MessageView item={it} cwd={p.cwd} last={i === shown.length - 1} steps={presented[i]!.steps} quietModel={presented[i]!.quietModel} statusOverride={presented[i]!.statusOverride} run={runs[i]} />
                   </Fragment>
                 );
               })}
             </RegenerateContext.Provider>
           </MessageActionsContext.Provider>
         </AgentContext.Provider>
+        </ReplyIdentityContext.Provider>
         {retryPrompt !== null && <button type="button" className="btn ghost retry" onClick={() => { p.onSend(retryPrompt); scroll.attach(); }}>재시도</button>}
         {fastRefused && <button type="button" className="btn ghost retry" data-testid="fast-standard-retry" onClick={() => { p.onSendStandard?.(retryPrompt!); scroll.attach(); }}>표준으로 다시 보내기</button>}
         {lockedTurn !== null && p.onCodexHandoff && <button type="button" className="btn ghost retry" data-testid="codex-handoff" onClick={() => p.onCodexHandoff?.(lockedTurn)}>MSG 에서 새 GPT 세션으로 이어가기</button>}

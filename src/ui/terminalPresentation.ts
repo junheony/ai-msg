@@ -76,3 +76,45 @@ export function presentTranscript(items: ChatItem[], busy = false, activeTurnId:
   }
   return out;
 }
+
+/** An answer's state: its lead marker, the turn's error-aware override unless the reply itself says BLOCKED. */
+export function answerStatus(text: string, statusOverride?: ReplyStatus): ReplyStatus | null {
+  const parsed = replyStatus(text).status;
+  return parsed === 'BLOCKED' ? 'BLOCKED' : statusOverride ?? parsed;
+}
+
+/**
+ * Where an assistant row sits in its reply run — the assistant rows between two other rows, drawn as one card. The
+ * first carries the head: the model, the reply's time (the run's last known call, else when the owner sent) and the
+ * state of the run's last answer. `ms`: how long this row's steps took (from the owner's message or the row before it
+ * to this row's last call), null when either end is unknown.
+ */
+export type ReplyRun = { lead: boolean; end: boolean; at: number | null; model: string | null; status: ReplyStatus | null; ms: number | null };
+
+export function replyRuns(rows: readonly Pick<PresentedItem, 'item' | 'statusOverride'>[]): (ReplyRun | undefined)[] {
+  const out: (ReplyRun | undefined)[] = rows.map(() => undefined);
+  let sentAt: number | null = null;
+  for (let i = 0; i < rows.length;) {
+    const it = rows[i]!.item;
+    if (it.kind !== 'assistant') { if (it.kind === 'user') sentAt = it.at ?? null; i++; continue; }
+    let j = i;
+    while (j < rows.length && rows[j]!.item.kind === 'assistant') j++;
+    const run = rows.slice(i, j).map((r) => ({ it: r.item as AssistantItem, override: r.statusOverride }));
+    const lastAt = run.reduce<number | null>((t, r) => r.it.ctx?.at ?? t, null);
+    const final = run.at(-1)!;
+    const head = {
+      at: lastAt ?? sentAt,
+      model: run.map((r) => r.it.model ?? r.it.badge?.model).find(Boolean) ?? null,
+      status: final.it.streaming ? null : answerStatus(final.it.text, final.override),
+    };
+    let from = sentAt;
+    run.forEach((r, k) => {
+      const to = r.it.ctx?.at ?? null;
+      const ms = from !== null && to !== null && to > from ? to - from : null;
+      out[i + k] = { lead: k === 0, end: k === run.length - 1, ...(k === 0 ? head : { at: null, model: head.model, status: null }), ms };
+      if (to !== null) from = to;
+    });
+    i = j;
+  }
+  return out;
+}

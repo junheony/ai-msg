@@ -8,7 +8,7 @@ import { AvatarFace, avatarIndex, monogram, useSessionAvatar, useSessionIconStor
 import { SessionIconButton } from './SessionIconPicker';
 
 /** The same face the sidebar row shows: chosen icon, else the title's leading emoji, else its letters. */
-function HeadAvatar({ sessionKey, cwd, title }: { sessionKey: string; cwd?: string; title: string }) {
+export function HeadAvatar({ sessionKey, cwd, title }: { sessionKey: string; cwd?: string; title: string }) {
   const shared = useSessionAvatar(sessionKey);
   const { icons } = useSessionIconStore();
   const folder = cwd ? (cwd.split('/').filter(Boolean).pop() ?? cwd) : '';

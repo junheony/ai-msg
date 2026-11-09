@@ -23,8 +23,13 @@ import { CopyIcon, EditIcon, RetryIcon } from './icons';
 import { Lightbox, attachmentUrl } from './Lightbox';
 import { RoleBadge } from './RoleBadge';
 import { ToolCalls } from './ToolCallView';
-import { REPLY_STATUS_KO, replyStatus, type AssistantItem } from '../terminalPresentation';
+import { REPLY_STATUS_KO, answerStatus, replyStatus, type AssistantItem, type ReplyRun, type ReplyStatus } from '../terminalPresentation';
 import { TurnBadge, isAbortError, isFailedTurn, isStoppedTurn } from './TurnBadge';
+import { HeadAvatar } from './SessionChipHead';
+import { timeLabel } from '../dateGroups';
+
+const sameRun = (a: ReplyRun | undefined, b: ReplyRun | undefined) => a === b || (!!a && !!b && a.lead === b.lead && a.end === b.end
+  && a.at === b.at && a.model === b.model && a.status === b.status && a.ms === b.ms);
 
 /** Plain text of a rendered markdown subtree (code blocks arrive as nested elements). */
 function textOf(node: ReactNode): string {
@@ -184,7 +189,15 @@ function Thinking({ t, streaming, concise = false }: { t: NonNullable<Extract<Ch
 }
 
 /** One process disclosure, with original records kept in sequence (including model/source information). */
-export function ActivitySteps({ items, cwd }: { items: AssistantItem[]; cwd?: string }) {
+/** 2분 · 45초 · 1시간 3분: how long a step run took, coarse on purpose (it labels a folded chip). */
+export function spanLabel(ms: number): string {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${Math.max(1, s)}초`;
+  const m = Math.round(s / 60);
+  return m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}`;
+}
+
+export function ActivitySteps({ items, cwd, ms = null }: { items: AssistantItem[]; cwd?: string; /** How long the run took (absent / null = unknown). */ ms?: number | null }) {
   const calls = items.flatMap((it) => it.toolCalls);
   const thoughts = items.filter((it) => it.thinking).length;
   const live = items.some((it) => it.streaming);
@@ -195,7 +208,7 @@ export function ActivitySteps({ items, cwd }: { items: AssistantItem[]; cwd?: st
       <summary>
         <span className="activity-caret" aria-hidden="true">›</span>
         <span className="activity-title">{live ? '작업 진행 중' : '작업 과정'}</span>
-        <span className="activity-count">{[calls.length ? `도구 ${calls.length}개` : '', thoughts ? `생각 ${thoughts}개` : ''].filter(Boolean).join(' · ')}</span>
+        <span className="activity-count">{[calls.length ? `도구 ${calls.length}회` : '', thoughts ? `생각 ${thoughts}개` : '', !live && ms ? spanLabel(ms) : ''].filter(Boolean).join(' · ')}</span>
         {errors > 0 && <span className="activity-errors">오류 {errors}</span>}
       </summary>
       <div className="activity-steps-body">
@@ -211,10 +224,14 @@ export function ActivitySteps({ items, cwd }: { items: AssistantItem[]; cwd?: st
   );
 }
 
-function Answer({ text, statusOverride }: { text: string; statusOverride?: 'PARTIAL' | 'BLOCKED' | 'SUCCESS' }) {
+function StatusPill({ status }: { status: ReplyStatus }) {
+  return <span className={`reply-status ${status.toLowerCase()}`} data-status={status} aria-label={`작업 상태: ${REPLY_STATUS_KO[status]}`}>{REPLY_STATUS_KO[status]}</span>;
+}
+
+function Answer({ text, statusOverride, noStatus = false }: { text: string; statusOverride?: ReplyStatus; /** The run's head already shows the state. */ noStatus?: boolean }) {
   const parsed = replyStatus(text);
-  const status = parsed.status === 'BLOCKED' ? 'BLOCKED' : statusOverride ?? parsed.status;
-  return <>{status && <span className={`reply-status ${status.toLowerCase()}`} data-status={status} aria-label={`작업 상태: ${REPLY_STATUS_KO[status]}`}>{REPLY_STATUS_KO[status]}</span>}{parsed.text && <Markdown text={parsed.text} />}</>;
+  const status = noStatus ? null : answerStatus(text, statusOverride);
+  return <>{status && <StatusPill status={status} />}{parsed.text && <Markdown text={parsed.text} />}</>;
 }
 
 const NOTICE_ICON: Record<InjectedNotice['kind'], string> = { task: '⚙', command: '›_', output: '›_', hook: '↪' };
@@ -304,6 +321,26 @@ function AttachmentTiles({ files }: { files: SentFile[] }) {
  * Message actions supplied by the chat (a context so MessageView's memo still holds across composer keystrokes).
  * onEdit: put a sent message back in the composer; onRetry: re-send the last prompt (only given while idle).
  */
+/** Who answers in this pane: the session's avatar and name on the head of each reply run. */
+export type ReplyIdentity = { sessionKey: string | null; title: string; cwd?: string };
+export const ReplyIdentityContext = createContext<ReplyIdentity | null>(null);
+
+function ReplyHead({ run }: { run: ReplyRun }) {
+  const who = useContext(ReplyIdentityContext);
+  const title = who?.title || '에이전트';
+  return (
+    <div className="reply-head" data-testid="reply-head">
+      <HeadAvatar sessionKey={who?.sessionKey ?? ''} title={title} {...(who?.cwd ? { cwd: who.cwd } : {})} />
+      <span className="reply-name">{title}</span>
+      <span className="reply-meta">
+        {run.model && <span className="reply-model" title={run.model}>{modelLabelOf(run.model)}</span>}
+        {run.at != null && <time dateTime={new Date(run.at).toISOString()}>{timeLabel(run.at)}</time>}
+      </span>
+      {run.status && <StatusPill status={run.status} />}
+    </div>
+  );
+}
+
 export type MessageActions = {
   onEdit?: (text: string) => void;
   onRetry?: () => void;
@@ -580,7 +617,7 @@ function ChoiceCards({ choices, onPick }: { choices: DeckChoices; onPick: ((text
  * markdown of) the whole transcript. Items are immutable (the reducer replaces what changes), so identity is enough.
  * `last`: the conversation's last message (its actions stay visible and it offers 재시도).
  */
-export const MessageView = memo(function MessageView({ item, cwd, last = false, steps, quietModel = false, statusOverride }: { item: ChatItem; /** Session folder: diff card paths are shown relative to it. */ cwd?: string; last?: boolean; steps?: AssistantItem[]; quietModel?: boolean; statusOverride?: 'PARTIAL' | 'BLOCKED' | 'SUCCESS' }) {
+export const MessageView = memo(function MessageView({ item, cwd, last = false, steps, quietModel = false, statusOverride, run }: { item: ChatItem; /** Session folder: diff card paths are shown relative to it. */ cwd?: string; last?: boolean; steps?: AssistantItem[]; quietModel?: boolean; statusOverride?: 'PARTIAL' | 'BLOCKED' | 'SUCCESS'; /** Its place in the reply card (absent: drawn alone, no head). */ run?: ReplyRun }) {
   const actions = useContext(MessageActionsContext);
   const regen = useContext(RegenerateContext);
   const [prefs] = usePrefs();
@@ -671,16 +708,17 @@ export const MessageView = memo(function MessageView({ item, cwd, last = false, 
   const split = liveCuts ? { lead: liveLead, live: splitDeckChoices(item.text.slice(liveCut), true).text } : null;
   const reply = last && !item.streaming ? actions.onReply : undefined;
   const completedError = steps === undefined && !item.streaming && !(steps ?? [item]).some((step) => step.streaming) && (steps ?? [item]).some((step) => step.toolCalls.some((call) => call.isError));
-  const answerStatus = statusOverride ?? (completedError ? 'PARTIAL' : undefined);
+  const turnStatus = statusOverride ?? (completedError ? 'PARTIAL' : undefined);
   const hasActions = !item.streaming && (!!item.text || !!retry || !!again || !!pick);
   const regenPick: RegenPick | null = pick && regen ? { models: regen.models, current: regen.current, sticky: !!(turn && branchFrom), onPick: pick } : null;
   return (
     <FileRootContext.Provider value={cwd || null}>
-    <div ref={msgRef} className={`msg assistant ${item.streaming ? 'streaming' : ''}${last ? ' last' : ''}${quietModel ? ' quiet-model' : ''}`} {...(hasActions ? press : {})}>
+    <div ref={msgRef} className={`msg assistant ${item.streaming ? 'streaming' : ''}${last ? ' last' : ''}${quietModel ? ' quiet-model' : ''}${run ? ` in-run${run.lead ? ' run-lead' : ''}${run.end ? ' run-end' : ''}` : ''}`} {...(hasActions ? press : {})}>
+      {run?.lead && <ReplyHead run={run} />}
       {/* Concise: mid-turn notes stay (milestones); full-mode attempts always show. */}
       {item.notes.map((n, i) => <div key={i} className={`note${concise ? ' concise-note' : ''}`}>{n}</div>)}
       {(!concise || !item.streaming) && item.attempts.map((t, i) => <Markdown key={i} text={t} className="markdown failed-attempt muted" />)}
-      <ActivitySteps items={steps ?? [item]} cwd={cwd} />
+      <ActivitySteps items={steps ?? [item]} cwd={cwd} ms={run?.ms ?? null} />
       {/* Concise, mid-turn: text before the last tool call folds into a gray lead line; the text since streams live below it. */}
       {split && (!split.live || item.toolCalls.length > 0) && (
         <div className="concise-progress" data-testid="concise-progress" aria-live="polite">
@@ -692,14 +730,14 @@ export const MessageView = memo(function MessageView({ item, cwd, last = false, 
               : '처리 중…'}
         </div>
       )}
-      {split ? split.live && <Answer text={split.live} statusOverride={answerStatus} /> : (shownText || answerStatus) && <Answer text={shownText} statusOverride={answerStatus} />}
+      {split ? split.live && <Answer text={split.live} statusOverride={turnStatus} noStatus={!!run} /> : (shownText || (turnStatus && !run)) && <Answer text={shownText} statusOverride={turnStatus} noStatus={!!run} />}
       {choices && !item.streaming && <ChoiceCards choices={choices} onPick={reply} />}
       {item.streaming && (!split || !!split.live) && <span className="cursor" aria-label="응답 작성 중" />}
       {item.error && !(!item.streaming && isAbortError(item.error, !!item.interrupted)) && <div className="error">오류: {item.error}</div>}
       {(item.badge || item.model || item.toolCalls.length > 0 || steps?.some((step) => step.toolCalls.length > 0) || hasActions) && (
         <div className="turn-foot">
           {item.badge && <TurnBadge badge={item.badge} {...(item.model ? { model: item.model } : {})} stopped={stopped} failed={stopped && isFailedTurn({ error: item.error, interrupted: !!item.interrupted })} cacheNote={item.cacheNote ?? null} ctx={last ? (item.ctx ?? null) : null} />}
-          {!item.badge && item.model && <span className="msg-model" data-testid="msg-model" title={item.model}>{modelLabelOf(item.model)}</span>}
+          {!item.badge && item.model && !(run && item.model === run.model) && <span className="msg-model" data-testid="msg-model" title={item.model}>{modelLabelOf(item.model)}</span>}
           {hasActions && (
             <div className="msg-actions" data-testid="turn-actions">
               {item.text && <CopyButton icon text={shownText || item.text} label="응답 복사" {...(copied ? { onDone: copied } : {})} />}
@@ -724,5 +762,5 @@ export const MessageView = memo(function MessageView({ item, cwd, last = false, 
     </FileRootContext.Provider>
   );
 }, (before, after) => before.item === after.item && before.cwd === after.cwd && before.last === after.last
-  && before.quietModel === after.quietModel && before.statusOverride === after.statusOverride && (before.steps === after.steps || (!!before.steps && !!after.steps
+  && before.quietModel === after.quietModel && before.statusOverride === after.statusOverride && sameRun(before.run, after.run) && (before.steps === after.steps || (!!before.steps && !!after.steps
     && before.steps.length === after.steps.length && before.steps.every((step, i) => step === after.steps![i]))));

@@ -1,0 +1,326 @@
+{
+  "tag": "before",
+  "fixture": "claude-real-redacted",
+  "source": "/home/max/.claude/projects/-home-max-agentic-harness/3640bba1-fb7e-4021-aead-07c8953df686.jsonl",
+  "counts": {
+    "messages": 1000,
+    "user": 21,
+    "assistant": 498,
+    "toolCalls": 463,
+    "sessions": 7
+  },
+  "dist": "/tmp/msg-bubbles-baseline/ui",
+  "conciseMode": true,
+  "headerChecks": false,
+  "sizes": {
+    "desktop": {
+      "frame": {
+        "answerHash": "f923f8b0",
+        "answerChars": 2606,
+        "user": true,
+        "toolGroups": 148
+      },
+      "shots": [
+        {
+          "file": "shots/before-desktop-turn.png",
+          "scope": "transcript",
+          "width": 1440,
+          "documentWidth": 1440,
+          "overflow": false,
+          "chat": true,
+          "users": 21,
+          "answers": 187,
+          "steps": 148,
+          "concise": "on",
+          "login": false,
+          "errorToasts": 0,
+          "hamburger": true
+        },
+        {
+          "file": "shots/before-desktop-header.png",
+          "scope": "transcript",
+          "width": 1440,
+          "documentWidth": 1440,
+          "overflow": false,
+          "chat": true,
+          "users": 21,
+          "answers": 187,
+          "steps": 148,
+          "concise": "on",
+          "login": false,
+          "errorToasts": 0,
+          "hamburger": true
+        },
+        {
+          "file": "shots/before-desktop-answer-top.png",
+          "scope": "transcript",
+          "width": 1440,
+          "documentWidth": 1440,
+          "overflow": false,
+          "chat": true,
+          "users": 21,
+          "answers": 187,
+          "steps": 148,
+          "concise": "on",
+          "login": false,
+          "errorToasts": 0,
+          "hamburger": true
+        },
+        {
+          "file": "shots/before-desktop-answer-bottom.png",
+          "scope": "transcript",
+          "width": 1440,
+          "documentWidth": 1440,
+          "overflow": false,
+          "chat": true,
+          "users": 21,
+          "answers": 187,
+          "steps": 148,
+          "concise": "on",
+          "login": false,
+          "errorToasts": 0,
+          "hamburger": true
+        },
+        {
+          "file": "shots/before-desktop-model-picker.png",
+          "scope": "transcript",
+          "width": 1440,
+          "documentWidth": 1440,
+          "overflow": false,
+          "chat": true,
+          "users": 21,
+          "answers": 187,
+          "steps": 148,
+          "concise": "on",
+          "login": false,
+          "errorToasts": 0,
+          "hamburger": true
+        },
+        {
+          "file": "shots/before-desktop-list.png",
+          "scope": "transcript",
+          "width": 1440,
+          "documentWidth": 1440,
+          "overflow": false,
+          "chat": true,
+          "users": 21,
+          "answers": 187,
+          "steps": 148,
+          "concise": "on",
+          "login": false,
+          "errorToasts": 0,
+          "hamburger": true
+        }
+      ],
+      "interactions": {
+        "header": {
+          "viewportWidth": 1440,
+          "visible": true,
+          "inside": true,
+          "titleWidth": 34.171875,
+          "titleVisible": true,
+          "identityMarks": 1,
+          "hermes": false,
+          "modelChipVisible": true,
+          "modelChipHasEngine": false,
+          "modelChipHasVisibleLabel": false,
+          "modelChipModelVisible": false,
+          "modelChipHasModel": false,
+          "autoApprove": true,
+          "autoApproveVisible": true,
+          "autoApproveText": "자동 승인",
+          "autoApproveTooltip": true,
+          "autoApproveColor": "rgb(188, 174, 163)",
+          "dangerColor": "rgb(255, 122, 92)",
+          "autoApproveQuiet": true,
+          "statuses": [],
+          "statusVisible": false,
+          "errorCountVisible": false,
+          "finished": true
+        },
+        "composer": {
+          "editable": true,
+          "blockedAccount": false
+        },
+        "options": true,
+        "modelMenu": true,
+        "picker": {
+          "reachable": true,
+          "hermes": false,
+          "astra": false
+        },
+        "usageRoute": "topbar",
+        "usageMenu": true,
+        "usageClosed": true,
+        "expandStep": true,
+        "homeHasHamburger": true
+      }
+    },
+    "w760": {
+      "frame": {
+        "answerHash": "f923f8b0",
+        "answerChars": 2606,
+        "user": true,
+        "toolGroups": 148
+      },
+      "shots": [
+        {
+          "file": "shots/before-w760-turn.png",
+          "scope": "transcript",
+          "width": 760,
+          "documentWidth": 760,
+          "overflow": false,
+          "chat": true,
+          "users": 21,
+          "answers": 187,
+          "steps": 148,
+          "concise": "on",
+          "login": false,
+          "errorToasts": 0,
+          "hamburger": true
+        },
+        {
+          "file": "shots/before-w760-header.png",
+          "scope": "transcript",
+          "width": 760,
+          "documentWidth": 760,
+          "overflow": false,
+          "chat": true,
+          "users": 21,
+          "answers": 187,
+          "steps": 148,
+          "concise": "on",
+          "login": false,
+          "errorToasts": 0,
+          "hamburger": true
+        },
+        {
+          "file": "shots/before-w760-answer-top.png",
+          "scope": "transcript",
+          "width": 760,
+          "documentWidth": 760,
+          "overflow": false,
+          "chat": true,
+          "users": 21,
+          "answers": 187,
+          "steps": 148,
+          "concise": "on",
+          "login": false,
+          "errorToasts": 0,
+          "hamburger": true
+        },
+        {
+          "file": "shots/before-w760-answer-bottom.png",
+          "scope": "transcript",
+          "width": 760,
+          "documentWidth": 760,
+          "overflow": false,
+          "chat": true,
+          "users": 21,
+          "answers": 187,
+          "steps": 148,
+          "concise": "on",
+          "login": false,
+          "errorToasts": 0,
+          "hamburger": true
+        },
+        {
+          "file": "shots/before-w760-model-picker.png",
+          "scope": "transcript",
+          "width": 760,
+          "documentWidth": 760,
+          "overflow": false,
+          "chat": true,
+          "users": 21,
+          "answers": 187,
+          "steps": 148,
+          "concise": "on",
+          "login": false,
+          "errorToasts": 0,
+          "hamburger": true
+        },
+        {
+          "file": "shots/before-w760-list.png",
+          "scope": "transcript",
+          "width": 760,
+          "documentWidth": 760,
+          "overflow": false,
+          "chat": true,
+          "users": 21,
+          "answers": 187,
+          "steps": 148,
+          "concise": "on",
+          "login": false,
+          "errorToasts": 0,
+          "hamburger": true
+        }
+      ],
+      "interactions": {
+        "header": {
+          "viewportWidth": 760,
+          "visible": true,
+          "inside": true,
+          "titleWidth": 34.171875,
+          "titleVisible": true,
+          "identityMarks": 1,
+          "hermes": false,
+          "modelChipVisible": true,
+          "modelChipHasEngine": false,
+          "modelChipHasVisibleLabel": false,
+          "modelChipModelVisible": false,
+          "modelChipHasModel": false,
+          "autoApprove": true,
+          "autoApproveVisible": true,
+          "autoApproveText": "자동 승인",
+          "autoApproveTooltip": true,
+          "autoApproveColor": "rgb(188, 174, 163)",
+          "dangerColor": "rgb(255, 122, 92)",
+          "autoApproveQuiet": true,
+          "statuses": [],
+          "statusVisible": false,
+          "errorCountVisible": false,
+          "finished": true
+        },
+        "composer": {
+          "editable": true,
+          "blockedAccount": false
+        },
+        "options": true,
+        "modelMenu": true,
+        "picker": {
+          "reachable": true,
+          "hermes": false,
+          "astra": false
+        },
+        "usageRoute": "topbar",
+        "usageMenu": true,
+        "usageClosed": true,
+        "expandStep": true,
+        "homeHasHamburger": true
+      }
+    }
+  },
+  "errors": [
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/org"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/state"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/ctl/runs"
+    },
+    {
+      "kind": "api",
+      "status": 404,
+      "path": "/api/hub/org"
+    }
+  ],
+  "passed": false
+}
