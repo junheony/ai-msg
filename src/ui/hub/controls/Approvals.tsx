@@ -72,7 +72,9 @@ export function ApprovalSlip({ item, lockedLabel, now, onDecide }: { item: Appro
   );
 }
 
-/** 승인함: pending requests (all, or one mode's), and the last few decisions folded under them. */
+/** 승인함: pending requests (all, or one mode's), and the last few decisions folded under them.
+ *  Hub-decidable slips stay open. When this hub has nothing to decide (0 open), the section collapses to a one-line
+ *  chip — locked/view-only slips and recent decisions live inside, so they do not push the mode home down. */
 export function ApprovalInbox({ mode, now }: { mode?: string; now: number }) {
   const ctl = useCtl();
   const [ask, setAsk] = useState<{ item: ApprovalItem; d: 'approve' | 'reject'; note: string } | null>(null);
@@ -81,39 +83,76 @@ export function ApprovalInbox({ mode, now }: { mode?: string; now: number }) {
   const pending = st.approvals.pending.filter((a) => !mode || a.mode === mode);
   const decided = st.approvals.decided.filter((a) => !mode || a.mode === mode).slice(0, 6);
   if (mode && pending.length === 0 && decided.length === 0) return null;
-  const open = pending.filter((a) => !a.locked).length;
+  const openable = pending.filter((a) => !a.locked);
+  const locked = pending.filter((a) => !!a.locked);
+  const open = openable.length;
+  const idle = open === 0;
+  const headNote = open ? `결정할 것 ${open}건` : pending.length ? '허브에서 결정할 것 없음' : '대기 중인 요청 없음';
+  const chipNote = `승인함 ${open}${locked.length ? ` · 다른 곳 ${locked.length}건` : ''}${decided.length ? ` · 최근 결정 ${decided.length}건` : ''}`;
+
+  const confirm = ask && (
+    <CtlConfirm
+      title={ask.d === 'approve' ? '이 요청을 승인할까요?' : '이 요청을 거절할까요?'}
+      confirmLabel={ask.d === 'approve' ? '승인' : '거절'}
+      tone={ask.d === 'approve' ? 'primary' : 'danger'}
+      onClose={() => setAsk(null)}
+      onConfirm={async () => { await ctl.feed.api.decide(ask.item.id, ask.d, ask.note); ctl.feed.refresh(); }}
+    >
+      <p><b>{ask.item.title}</b></p>
+      <p className="ctl-muted">{ask.item.from} 요청 · {KIND_LABEL[ask.item.kind]}</p>
+      {ask.note && <p>메모: {ask.note}</p>}
+      <p className="ctl-muted">{ask.d === 'approve' && ask.item.hook ? `승인하면 ${ask.item.kind} 실행 훅이 시작됩니다.` : '결정은 기록으로 남고, 요청은 최근 결정으로 옮겨집니다.'}</p>
+    </CtlConfirm>
+  );
+
+  const body = (
+    <div className="b">
+      {openable.length > 0 && (
+        <div className="ctl-slips">{openable.map((a) => <ApprovalSlip key={a.id} item={a} lockedLabel={st.lockedLabel} now={now} onDecide={(item, d, note) => setAsk({ item, d, note })} />)}</div>
+      )}
+      {locked.length > 0 && (
+        idle ? (
+          <div className="ctl-slips" data-testid="approval-locked-list">{locked.map((a) => <ApprovalSlip key={a.id} item={a} lockedLabel={st.lockedLabel} now={now} />)}</div>
+        ) : (
+          <details className="ctl-history" data-testid="approval-locked-fold">
+            <summary>다른 곳에서만 결정 {locked.length}건</summary>
+            <div className="ctl-slips">{locked.map((a) => <ApprovalSlip key={a.id} item={a} lockedLabel={st.lockedLabel} now={now} />)}</div>
+          </details>
+        )
+      )}
+      {pending.length === 0 && <p className="ctl-empty">지금 결정할 요청이 없어요. 봇이 승인을 요청하면 여기에 올라와요.</p>}
+      {decided.length > 0 && (
+        <details className="ctl-history">
+          <summary>최근 결정 {decided.length}건</summary>
+          <div className="ctl-slips">{decided.map((a) => <ApprovalSlip key={a.id} item={a} lockedLabel={st.lockedLabel} now={now} />)}</div>
+        </details>
+      )}
+    </div>
+  );
+
+  if (idle) {
+    return (
+      <details className="sec ctl-inbox ctl-inbox-idle" aria-label="승인함" data-testid="approval-inbox" data-idle="">
+        <summary className="sh ctl-inbox-chip">
+          <span className="sec-title">승인함</span>
+          <span className="n">{chipNote} ▸</span>
+          <span className="cnt">{pending.length}</span>
+        </summary>
+        {body}
+        {confirm}
+      </details>
+    );
+  }
+
   return (
     <section className="sec open-static ctl-inbox" aria-label="승인함" data-testid="approval-inbox">
       <div className="sh">
         <span className="sec-title">승인함</span>
-        <span className="n">{open ? `결정할 것 ${open}건` : pending.length ? '허브에서 결정할 것 없음' : '대기 중인 요청 없음'}</span>
+        <span className="n">{headNote}</span>
         <span className="cnt">{pending.length}</span>
       </div>
-      <div className="b">
-        {pending.length === 0
-          ? <p className="ctl-empty">지금 결정할 요청이 없어요. 봇이 승인을 요청하면 여기에 올라와요.</p>
-          : <div className="ctl-slips">{pending.map((a) => <ApprovalSlip key={a.id} item={a} lockedLabel={st.lockedLabel} now={now} onDecide={(item, d, note) => setAsk({ item, d, note })} />)}</div>}
-        {decided.length > 0 && (
-          <details className="ctl-history">
-            <summary>최근 결정 {decided.length}건</summary>
-            <div className="ctl-slips">{decided.map((a) => <ApprovalSlip key={a.id} item={a} lockedLabel={st.lockedLabel} now={now} />)}</div>
-          </details>
-        )}
-      </div>
-      {ask && (
-        <CtlConfirm
-          title={ask.d === 'approve' ? '이 요청을 승인할까요?' : '이 요청을 거절할까요?'}
-          confirmLabel={ask.d === 'approve' ? '승인' : '거절'}
-          tone={ask.d === 'approve' ? 'primary' : 'danger'}
-          onClose={() => setAsk(null)}
-          onConfirm={async () => { await ctl.feed.api.decide(ask.item.id, ask.d, ask.note); ctl.feed.refresh(); }}
-        >
-          <p><b>{ask.item.title}</b></p>
-          <p className="ctl-muted">{ask.item.from} 요청 · {KIND_LABEL[ask.item.kind]}</p>
-          {ask.note && <p>메모: {ask.note}</p>}
-          <p className="ctl-muted">{ask.d === 'approve' && ask.item.hook ? `승인하면 ${ask.item.kind} 실행 훅이 시작됩니다.` : '결정은 기록으로 남고, 요청은 최근 결정으로 옮겨집니다.'}</p>
-        </CtlConfirm>
-      )}
+      {body}
+      {confirm}
     </section>
   );
 }

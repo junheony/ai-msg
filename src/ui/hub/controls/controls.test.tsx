@@ -101,6 +101,24 @@ describe('hub controls on the 개요', () => {
     expect(screen.queryByTestId('ctl-acts-trading')).toBeNull();
   });
 
+  it('collapses to a chip when nothing is hub-decidable on a mode page', async () => {
+    const s = state();
+    s.approvals.pending = [appr({ id: 'nx1', mode: 'nexus', kind: 'deploy', title: 'NEXUS callJson timeout', locked: 'nexus-engine', lockedLabel: LOCK })];
+    s.approvals.decided = [appr({ id: 'nx0', mode: 'nexus', kind: 'deploy', title: 'NEXUS makeSwr', locked: null, decision: { status: 'approved', by: 'owner', at: '2026-11-09T17:01:24.000Z', note: 'done', hook: 'none' } })];
+    const { api } = fakeApi(s);
+    view(api, 'nexus');
+    const inbox = await screen.findByTestId('approval-inbox');
+    expect(inbox.tagName.toLowerCase()).toBe('details');
+    expect(inbox.getAttribute('data-idle')).not.toBeNull();
+    expect((inbox as HTMLDetailsElement).open).toBe(false);
+    expect(inbox.textContent).toMatch(/승인함 0/);
+    expect(inbox.textContent).toMatch(/최근 결정 1건/);
+    expect(inbox.querySelector('summary.ctl-inbox-chip')).toBeTruthy();
+    (inbox as HTMLDetailsElement).open = true;
+    expect(await screen.findByTestId('approval-nx1')).toBeTruthy();
+    expect(within(screen.getByTestId('approval-nx1')).getByTestId('approval-locked')).toBeTruthy();
+  });
+
   it('a trading request is read-only: lock band, no approve or reject', async () => {
     const { api } = fakeApi();
     view(api);
