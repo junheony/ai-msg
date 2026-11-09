@@ -357,7 +357,7 @@ const LATEST_MD = ['# G1 LATEST', 'G1 기간 2026-11-03 ~ 2026-11-10', '## 누�
   '- mid: N=1072 days=5 mean=+26.89bp CI[+9.9,+37.8] p50=+5.71 timeout=13.9% KRW/day=17,286',
   '- pess: N=1325 days=5 mean=+12.10bp CI[+1.2,+20.0] p50=+2.00 timeout=20.1% KRW/day=7,000',
   '- opt: N=2461 days=5 mean=+36.43bp CI[+20.0,+50.0] p50=+9.00 timeout=9.0% KRW/day=40,000', ''].join('\n');
-const CRITERIA = { '1 N>=1000 & days>=7': false, '2 mean>0': true, '3 CI>0': true, '4 p50>0': true, '5 symday': true, '6 h1/h2': true, '7 timeout': true, '8 dd': true };
+const CRITERIA = { '1 N>=1000 & days>=7': false, '2 mean>+3': true, '3 CI lo>0': true, '4 p50>0': true, '5 symday>=60%': true, '6 halves>0': true, '7 timeout<=15% & DD>=-50만': true, '8 pess mean>0': true };
 const v4 = (n: number, mean: number) => ({ N: n, days: 5, mean, ci_lo: 9.9, ci_hi: 37.8, p50: 5.71, timeout: 0.139, krw_day: 17286 });
 const DAILY = JSON.stringify({ day: '2026-11-07', criteria: CRITERIA, v4_mid: v4(1072, 26.89), v4_pess: v4(1325, 12.1), worst_dd_krw: -11903.8 });
 const hold = (day: string, cycle: string) => JSON.stringify({ day, role: 'HOLD', cycle, verdict: 'FOUND', hypotheses: { HS_N4: { COMB: { precision: 0.15, recall: 0.4, n_pos: 120, placebo_P: 0.03 }, NONBN_COMB: { precision: 0.205, recall: 0.31, n_pos: 88, placebo_P: 0.02 } } } });
@@ -397,7 +397,14 @@ describe('QUANT current research', () => {
     expect(row(g1!, /최종 판정/)).toMatchObject({ value: '아직 없음 · 11/10 00:45 이후 결과 파일로', status: 'info' });
     expect(row(g1!, /프로세스/)!.value).toBe('실행 중 (PID 확인)');
     expect(row(model!, /비관/)!.value).toContain('+12.1bp');
-    expect(row(model!, /8개 기준/)!.value).toMatch(/^7\/8 충족 · 미충족: /);
+    expect(row(model!, /8개 기준/)!.value).toMatch(/^7\/8 충족 · 미충족: 1번/);
+    const crit = section(m.page!.sections, /^8개 기준/) as { title: string; note: string; items: { text: string; hint: string; level: string }[] };
+    expect(crit.title).toContain('G0b V4');
+    expect(crit.note).toContain('bp');
+    expect(crit.items).toHaveLength(8);
+    expect(crit.items[0]).toMatchObject({ level: 'warn', text: expect.stringContaining('현재 1,072건 · 5일 / 목표 1,000건 이상 · 7일 이상'), hint: '미달 · N>=1000 & days>=7' });
+    expect(crit.items[1]).toMatchObject({ level: 'ok', text: expect.stringContaining('현재 +26.89bp / 목표 +3bp 초과'), hint: expect.stringMatching(/^통과/) });
+    expect(crit.items[6]!.text).toContain('최대낙폭 −11,904원');
     expect(JSON.stringify(m)).not.toMatch(/최종 PASS|"PASS"/);
     expect(m.page!.kpis.find((k) => k.label === 'G1 기준 충족')).toMatchObject({ value: '7/8', hint: '중간 현황 · 판정 아님' });
     expect(m.alerts.some((a) => /G1/.test(a.text))).toBe(false);

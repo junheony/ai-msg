@@ -249,6 +249,32 @@ export const fmtWon = (v: number): string => {
 };
 const fmtBp = (v: number): string => `${v >= 0 ? '+' : ''}${fmtNum(v, 2)}bp`;
 const signStatus = (v: number | null): 'ok' | 'bad' | 'info' => (v === null ? 'info' : v >= 0 ? 'ok' : 'bad');
+/** G1 8개 기준 → 쉬운 말 한 줄씩. 정의는 G1_PREREG §4 · g1_runner.py criteria() 그대로(전부 mid 기준, #8만 pess). 단위: 평균·구간 = bp(수수료 차감 후), 낙폭 = 원(KRW). */
+export function g1CriteriaItems(g1: G1Reading): { text: string; level: 'ok' | 'warn' | 'info'; hint: string }[] {
+  const mid = g1.models.find((m) => m.key === 'mid') ?? null;
+  const pess = g1.models.find((m) => m.key === 'pess') ?? null;
+  const bp = (v: number | null | undefined): string => (v === null || v === undefined ? '값 없음' : fmtBp(v));
+  const pct = (v: number | null | undefined): string => (v === null || v === undefined ? '값 없음' : `${fmtNum(v * 100, 0)}%`);
+  const find = (n: number): boolean | null => g1.criteria.find((c) => c.label.startsWith(`${n} `))?.pass ?? null;
+  const rows: { n: number; q: string; now: string; goal: string; code: string }[] = [
+    { n: 1, q: '거래가 충분히 쌓였나', now: `${mid?.n === null || mid?.n === undefined ? '값 없음' : `${fmtInt(mid.n)}건`} · ${mid?.days ?? '값 없음'}${mid?.days == null ? '' : '일'}`, goal: '1,000건 이상 · 7일 이상', code: 'N>=1000 & days>=7' },
+    { n: 2, q: '거래 한 번당 평균 수익이 +3bp를 넘나', now: bp(mid?.mean), goal: '+3bp 초과 (수수료 뺀 뒤)', code: 'mean>+3' },
+    { n: 3, q: '운이 아니라고 말할 만한가 (평균의 95% 신뢰구간 하단이 0보다 큼)', now: bp(mid?.ciLo), goal: '0bp 초과', code: 'CI lo>0' },
+    { n: 4, q: '가운데 값 거래도 이익인가', now: bp(mid?.p50), goal: '0bp 초과', code: 'p50>0' },
+    { n: 5, q: '종목×날짜로 쪼갰을 때 이익 난 칸이 60% 이상인가', now: pct(mid?.symdayPos), goal: '60% 이상', code: 'symday>=60%' },
+    { n: 6, q: '기간 전반·후반 둘 다 이익인가', now: `전반 ${bp(mid?.h1)} · 후반 ${bp(mid?.h2)}`, goal: '둘 다 0bp 초과', code: 'halves>0' },
+    { n: 7, q: '시간초과 청산이 적고 최대낙폭이 −50만원 안쪽인가', now: `시간초과 ${mid?.timeout == null ? '값 없음' : `${fmtNum(mid.timeout * 100, 1)}%`} · 최대낙폭 ${g1.worstDd === null ? '값 없음' : `${g1.worstDd < 0 ? '−' : '+'}${fmtInt(Math.abs(g1.worstDd))}원`}`, goal: '시간초과 15% 이하 · 낙폭 −50만원 이내', code: 'timeout<=15% & DD>=-50만' },
+    { n: 8, q: '비용을 비관적으로 잡아도 평균이 플러스인가', now: bp(pess?.mean), goal: '0bp 초과 (비관 모형)', code: 'pess mean>0' },
+  ];
+  return rows.map((r) => {
+    const pass = find(r.n);
+    return {
+      text: `${r.n}. ${r.q} — 현재 ${r.now} / 목표 ${r.goal}`,
+      level: pass === true ? 'ok' as const : pass === false ? 'warn' as const : 'info' as const,
+      hint: `${pass === true ? '통과' : pass === false ? '미달' : '값 없음'} · ${r.code}`,
+    };
+  });
+}
 const dateMinus = (ms: number, days: number): string => fmtDate(new Date(ms - days * DAY_MS).toISOString());
 
 /* ───────── collector ───────── */
@@ -401,7 +427,7 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
     rows: [
       ...g1.models.map((m) => ({ label: MODEL_KO[m.key] ?? m.key, value: m.mean === null ? '—' : `${fmtBp(m.mean)}${m.ciLo !== null && m.ciHi !== null ? ` · 95% ${fmtNum(m.ciLo, 1)}~${fmtNum(m.ciHi, 1)}` : ''}${m.n !== null ? ` · ${fmtInt(m.n)}건` : ''}`, status: m.key === 'opt' ? 'info' as const : signStatus(m.mean) })),
       { label: '최악 낙폭 (mid)', value: g1.worstDd === null ? '—' : fmtWon(g1.worstDd) },
-      { label: '8개 기준 중간 현황', value: g1.criteria.length ? `${passN}/${g1.criteria.length} 충족${failC.length ? ` · 미충족: ${failC.map((c) => c.label.replace(/^\d+\s*/, '')).join(', ')}` : ''}` : '—', status: 'info' },
+      { label: '8개 기준 중간 현황', value: g1.criteria.length ? `${passN}/${g1.criteria.length} 충족${failC.length ? ` · 미충족: ${failC.map((c) => `${c.label.match(/^\d+/)?.[0] ?? ''}번`).join(', ')} (아래 8개 기준 참고)` : ''}` : '—', status: 'info' },
     ],
     note: '중간 현황은 판정이 아님 · 친구 계정 수익과 합산하지 않음',
   };
@@ -528,7 +554,7 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const sections: HubSection[] = [];
   if (g1Steps.length) sections.push(sec.steps(`G1 PAPER 7일 — ${g1.latestDay ? `${g1.latestDay.slice(5).replace('-', '/')}까지 완료` : '진행 미상'}`, g1Steps, { open: true, note: `최종 판정 ${finalAt}` }));
   sections.push(sec.cards('지금 검증 중', [g1Card, modelCard], { cols: 2, open: true, note: 'PAPER 전용 · 실주문 없음' }));
-  if (g1.criteria.length) sections.push(sec.list('8개 기준 — 중간 현황', g1.criteria.map((c) => ({ text: c.label, level: c.pass === true ? 'ok' as const : c.pass === false ? 'warn' as const : 'info' as const, hint: c.pass === true ? '지금 충족' : c.pass === false ? '아직 미충족' : '값 없음' })), { open: false, note: '판정 아님 · 규칙 변경 근거로 쓰지 않음' }));
+  if (g1.criteria.length) sections.push(sec.list('8개 기준 — 중간 현황 · G0b V4 페이퍼(G1)', g1CriteriaItems(g1), { open: false, note: '전략 G0b V4 · 페이퍼 런 G1 · 실주문 없음 · 체결 모형 중간(mid), 8번만 비관(pess) · 단위: 평균·구간 bp(수수료 8bp 뺀 뒤, 1bp=0.01%) · 낙폭 원(KRW) · 판정 아님 · 규칙 변경 근거로 쓰지 않음 · 출처 G1_PREREG §4' }));
   sections.push(sec.cards('IOC 연구', iocCards, { cols: 3, open: true, note: '연구 전용 · 실주문·수집기 제어 없음' }));
   sections.push(...agentSections(agentCards, now));
   sections.push(sec.table('HS_N4 저장 결과 — HOLD 3일', ['구간 (KST)', '회차', '결과', 'NONBN_COMB P / R / n', 'COMB P / R / n', '위약 P', '해시'], hsRows, { open: true, num: [], note: 'FOUND 는 정해 둔 재현 기준일 뿐 — 거래소 시각 기준 · 다른 팩에 노출된 날 · 독립성 미검증 · 실거래 허가나 수익 인증이 아님' }));
