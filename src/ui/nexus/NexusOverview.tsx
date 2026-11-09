@@ -20,6 +20,7 @@ import { relTime } from '../hub/time';
 import { HHMM, ms, kst, kstDay, ageOf, secAgo, sgn, toneOf, usd } from '../hub/nexusFmt';
 import { CoinsSec } from '../hub/NexusCoins';
 import { Empty, Go, Sec, dashPath } from '../hub/nexusParts';
+import { RsiLoopSec } from './RsiLoopSec';
 import './nexus-overview.css';
 
 /* ───────── formatting (908fad9 그대로) ───────── */
@@ -684,6 +685,7 @@ export function NexusOverview({ mode, now }: { mode: HubMode; now: number }) {
           <WalletSec home={home} now={now} />
           <LabSec home={home} />
           <StratSec home={home} />
+          <RsiLoopSec now={now} />
           <ActivityFeed home={home} now={now} />
         </>
       ) : (

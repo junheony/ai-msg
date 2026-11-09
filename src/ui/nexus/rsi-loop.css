@@ -1,0 +1,24 @@
+/* 홈 > 자기개선 루프 — 축 한 줄씩, 숫자·선·점만 */
+.nxr .nx-ov .rsi-dec { padding: 4px 0 8px; font-size: var(--fs-sm); }
+.nxr .nx-ov .rsi-card { display: inline-block; margin: 0 8px 0 4px; color: var(--warn, #c88a00); }
+.nxr .nx-ov .rsi-rows { display: grid; grid-template-columns: minmax(96px, 9em) minmax(0, 1fr) 76px 84px minmax(0, 12em); gap: 4px 12px; align-items: center; font-size: var(--fs-sm); }
+.nxr .nx-ov .rsi-row { display: contents; }
+.nxr .nx-ov .rsi-t { font-weight: 600; white-space: nowrap; }
+.nxr .nx-ov .rsi-h { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nxr .nx-ov .rsi-hn { color: var(--faint); }
+.nxr .nx-ov .rsi-s { color: var(--faint); font-size: var(--fs-xs); }
+.nxr .nx-ov .rsi-tr path { fill: none; stroke: currentColor; stroke-width: 1.3; }
+.nxr .nx-ov .rsi-tr.na { color: var(--faint); font-size: var(--fs-xs); }
+.nxr .nx-ov .rsi-dots { display: inline-flex; gap: 4px; }
+.nxr .nx-ov .rsi-dots i { width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--faint); }
+.nxr .nx-ov .rsi-dots i.on { background: currentColor; border-color: currentColor; }
+.nxr .nx-ov .rsi-err { margin-top: 8px; color: var(--faint); font-size: var(--fs-xs); }
+.nxr .nx-ov .rsi-err > summary { cursor: pointer; list-style: none; }
+.nxr .nx-ov .rsi-err > summary::before { content: '▸ '; }
+.nxr .nx-ov .rsi-err[open] > summary::before { content: '▾ '; }
+@media (max-width: 640px) {
+  .nxr .nx-ov .rsi-rows { display: block; }
+  .nxr .nx-ov .rsi-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 6px 0; border-top: 1px solid var(--line2); }
+  .nxr .nx-ov .rsi-h { flex-basis: 100%; }
+  .nxr .nx-ov .rsi-s { flex-basis: 100%; }
+}
