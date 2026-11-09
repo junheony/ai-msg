@@ -93,7 +93,7 @@ function OvKpi({ k }: { k: HomeKpi }) {
   const size = width > 13 ? ' xxs' : width > 11 ? ' xs' : width > 8 ? ' sm' : '';
   const body = (
     <>
-      <span className="nxo-kl" title={k.label}>{plain(k.label)}{k.tag && <span className={`nxo-tag t-${k.tag}`}>{k.tag}</span>}</span>
+      <span className="nxo-kl" title={k.label}>{plain(k.label)}{k.tag && k.tag !== '미측정' && <span className={`nxo-tag t-${k.tag}`}>{k.tag}</span>}</span>
       <span className={`nxo-kv${size}${k.tag === '미측정' ? ' miss' : ''}`} title={`${k.value}${k.unit ?? ''}`}>{value}{k.unit && <span className="nxo-ku">{k.unit}</span>}</span>
       {k.bar && k.bar.total > 0 && (
         <span className="nxo-kbar" role="img" aria-label={k.bar.parts.map((p) => `${p.label} ${p.n}`).join(' · ')}>
@@ -187,13 +187,12 @@ function OvSection({ s }: { s: HubSection }) {
 
 /* ───────── parts (908fad9) ───────── */
 
-/** 데이터 나이 한 줄 — KILL·무장·유닛 실패는 허브 머리(NexusHeadPills)에 이미 있어 여기서는 안 되풀이한다. 30분 넘게 늙으면 빨강 + 어느 칸이 낡았는지. */
+/** 데이터 나이 한 줄 — KILL·무장·유닛 실패는 허브 머리(NexusHeadPills)에 이미 있어 여기서는 안 되풀이한다. 30분 넘게 늙으면 빨강(왜·어느 칸인지는 위 판정 한 줄이 말한다). */
 function Fresh({ home, now }: { home: NexusHomeData; now: number }) {
   const stale = homeStale(home, now);
   return (
     <div className={`nx-fresh${stale ? ' stale' : ''}`} data-testid="nx-fresh">
       <span className={`nx-fr-st ${stale ? 'bad' : home.late ? 'warn' : 'ok'}`}><i />데이터 {ageOf(home.ts, now)}{stale ? ` · ${kstDay(home.ts, now)} 에 멈춤` : home.late ? ' · 지연' : ''}</span>
-      {stale && <span className="nx-fr-why">대시보드 홈 계산(/api/v2/home)이 그때 값을 계속 내준다 — 아래 시장·할 일·지갑 흐름·12시간 띠는 그 시각 기준. 코인 관측·검증·엔진은 따로 읽어 최신.</span>}
       {home.late && home.late_what?.length ? <span className="nx-dim">{home.late_what.join(', ')} 불러오는 중</span> : null}
       <span className="nx-dim">대시보드 /api/v2/home · 엔진 상태 · 검증 파일 — 읽기만</span>
     </div>
@@ -610,7 +609,7 @@ function ActivityFeed({ home, now }: { home: NexusHomeData; now: number }) {
   return (
     <Sec title="최근 활동" testid="nx-activity" note={rows.length ? `최근 ${rest.length}건 · 24시간` : '최근 24시간 사건 없음'} right={<Go href="/notify">알림 전체</Go>}>
       {rest.length === 0 && fail.length === 0 ? <Empty text="최근 활동 없음 — 상장·갭·지갑 이동이 여기 쌓입니다" /> : (
-        <ul className="nxo-att inner nx-ops">{rest.map((r, i) => item(r, i))}</ul>
+        <FoldList items={rest} first={6} label="활동" render={(shown) => <ul className="nxo-att inner nx-ops">{shown.map((r, i) => item(r, i))}</ul>} />
       )}
       {fail.length > 0 && (
         <details className="nx-fold">

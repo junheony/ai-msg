@@ -54,14 +54,13 @@ export const coveredAlert = (a: HubAlert): boolean => /유닛 실패|고장·알
 export function verdictOf(mode: HubMode, now: number): Verdict | null {
   const home = mode.nexus;
   if (!home) return null;
-  const { units, alarms, decide, open } = splitActions(home.actions);
+  const { units, alarms, open } = splitActions(home.actions); // 정하실 일은 판정 바로 아래 목록이 따로 보인다 — also 에 안 넣음
   const broken = brokenText(home);
   const age = homeAgeMs(home, now);
   const stale = age !== null && age > HOME_STALE_MS;
   const pass = home.funnel.pass ?? 0;
   const also: string[] = [];
   if (broken) also.push(broken);
-  if (decide.length) also.push(`정하실 일 ${decide.length}`);
   if (open.length) also.push(`할 일 ${open.length}`);
   const pick = (v: Omit<Verdict, 'also'>, drop?: string): Verdict => ({ ...v, also: also.filter((x) => x !== drop).slice(0, 2) });
 

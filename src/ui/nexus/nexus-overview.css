@@ -350,3 +350,7 @@
   .nxr .nx-ov .nx-obar-t { grid-column: 1 / -1; order: 3; }
   .nxr .nx-ov .nx-obar-h > span:nth-child(2) { display: none; }
 }
+@media (max-width: 720px) {
+  .nxr .nx-ov .nx-market { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+  .nxr .nx-ov .nx-market .nx-mk { min-width: 0; overflow-wrap: anywhere; }
+}

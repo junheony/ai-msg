@@ -80,7 +80,7 @@ export function NexusHeadPills({ head, ts, now }: { head: NexusHomeT['head']; ts
   const stale = ageMs !== null && ageMs > 30 * 60_000;
   const pills: { cls: string; text: string; title: string }[] = [
     { cls: fail == null ? '' : fail > 0 ? 'bad' : 'ok', text: fail == null ? '고장 ?' : fail > 0 ? `고장 ${fail}${head.failed_all != null && head.failed_all !== fail ? ` (전체 ${head.failed_all})` : ''}` : '고장 0', title: 'NEXUS 유닛 고장 수 (서버 전체 고장 수)' },
-    { cls: gapCls, text: gapTxt, title: '갭 수집기의 마지막 측정' },
+    { cls: stale ? '' : gapCls, text: stale ? '수집 미측정' : gapTxt, title: stale ? '홈 스냅샷이 멈춰 수집 나이를 모름' : '갭 수집기의 마지막 측정' },
     { cls: head.kill == null ? '' : head.kill ? 'bad' : 'ok', text: head.kill == null ? 'KILL ?' : head.kill ? 'KILL 켜짐' : 'KILL 꺼짐', title: '엔진 kill 스위치' },
     { cls: head.armed_n == null ? '' : head.armed_n > 0 ? 'warn' : 'ok', text: head.armed_n == null ? '무장 ?' : `무장 ${head.armed_n}`, title: '무장(ARMED) 전략 수' },
   ];
