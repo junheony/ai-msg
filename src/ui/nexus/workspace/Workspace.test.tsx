@@ -40,7 +40,7 @@ const BUBBLE_ARIA = { ok: true, sym: 'ARIA', chain: 'bsc', ca: CA, supply: 1e9, 
   woke: [{ addr: '0x212ea08aade1bad779057fb37aaa4377fc61c071', amt: 53919.7, pct: 0.0054, idle_before: 31.08, first_ts: NOW - 7200, to: { '기타': 53919.7 }, bal: 27212640 }], pumps: [], team_proxy: [], team_n: 2, mm_n: 1, nodes, links: [{ s: nodes[0]!.id, t: nodes[1]!.id, amt: 1_000_000, n: 3, last: NOW - 86400 }] };
 const TEAM = { ts: NOW - 600, days: 7, label_snapshot: '11-05', coins: [
   { sym: 'ARIA', chain: 'bsc', held: true, status: '잠잠', line: '★예시★ ARIA 팀 물량: 7일 이동 없음', remaining: 900_000, held_now: 900_000, cex: 0, dex: 0, dex_sell: 0, dex_move: 0, dex_unk: 0, bridge: 0, other: 0, total: 900_000, last_risky: null, bar: {}, n_wallets: 1, explorer: 'https://bscscan.com', dormant: null, wallets: [{ addr: nodes[0]!.id, label: '★예시★ 배분 Safe D', cat: 'team', bal: 900_000 }], events: [] },
-  { sym: 'ZZZ', chain: 'ethereum', held: false, status: '매도 중', line: '★예시★ ZZZ 팀 매도', remaining: 1, held_now: 1, cex: 50, dex: 0, dex_sell: 0, dex_move: 0, dex_unk: 0, bridge: 0, other: 0, total: 51, last_risky: NOW - 100, bar: {}, n_wallets: 1, explorer: null, dormant: null, wallets: [], events: [] },
+  { sym: 'ZZZ', chain: 'ethereum', held: false, status: '매도 중', line: '★예시★ ZZZ 팀 매도', remaining: 1, held_now: 1, cex: 50, dex: 0, dex_sell: 0, dex_move: 0, dex_unk: 0, bridge: 0, other: 0, total: 51, last_risky: NOW - 100, bar: {}, n_wallets: 1, explorer: null, dormant: null, wallets: [], events: [{ ts: NOW - 3600, wallet: '★예시★ ZZZ 금고', src: '0x5281b722c330752cb03b0932723666ad986fb315', kind: 'cex', dest: '비트겟', hops: 1, amt: 303712, usd: 6959, tx: '0x61a8', role: 'routine' }] },
 ], _meta: { complete: true, age_s: 600 } };
 const BASKET = { ok: true, ts: NOW - 300, age_s: 300, coins: [
   { sym: 'BABY', tier: 'B', status: 'hold', chains: ['ethereum'], px: 0.5, chg24: 1.2, comp: [{ k: 'team', pct: 5 }, { k: 'cex', pct: 20 }], fverdict: { v: 'hold', big: '방치', sub: '', act: '지켜보기', why: '', confirm: '' }, flags: [], verdict: '방치', ev_n24: 0 },
@@ -174,6 +174,16 @@ describe('코인 작업대 상세(B)', () => {
     expect(bd).toMatch(/총공급 기준/);
     expect(bd).toMatch(/묶음 시작 .*최근 12건 중 첫 · 최초 아님/);
     expect(bd).toMatch(/소스 라벨은 사건 문구 그대로/);
+  });
+  it('옛 /coins/team 옆 패널(T11): 전 종목 최근 이동 접이 · 팀 메타줄(T12) · 관련 화면 링크(C2)', async () => {
+    render(<Workspace />);
+    const tr = await screen.findByTestId('team-recent');
+    expect(tr.textContent).toMatch(/7일 거래소 도착 1종목 \(ZZZ\)/);
+    fireEvent.click(within(tr).getByText(/팀 지갑 최근 이동/));
+    expect(tr.textContent).toMatch(/★예시★ ZZZ 금고 → 비트겟/);
+    for (const t of ['막힌 경로', '실행', '크라임 포렌식']) expect(screen.getAllByText(t).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByTestId('coin-row').find((r) => r.getAttribute('data-sym') === 'ARIA')!);
+    await waitFor(() => expect(screen.getByTestId('team-meta').textContent).toMatch(/창 7일 · 라벨 스냅샷 11-05/));
   });
   it('?legacy=1 → 옛 종목 화면 + 띠', async () => {
     window.history.replaceState(null, '', '/?hub=nexus&nx=%2Fcoins%3Flegacy%3D1');

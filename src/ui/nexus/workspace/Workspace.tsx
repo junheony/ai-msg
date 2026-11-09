@@ -141,8 +141,9 @@ function WorkspaceBody({ q, go }: { q: Q; go: (n: Partial<Q>, r?: boolean) => vo
         {loading && !fails.length ? <Loading what="종목·감시·팀·지도 자료" /> : null}
         <WatchStrip w={watch.data} now={now} open={!q.sym} />
         <CoinList rows={rows} now={now} sel={q.sym} onPick={(r) => go({ sym: r.sym, chain: r.chain, sel: null })} open={!q.sym} />
+        {!q.sym ? <TeamRecent team={team.data || null} now={now} onPick={(sym, chain) => go({ sym, chain, sel: null })} /> : null}
         {q.sym ? (
-          <Detail key={q.sym + ':' + (chain || '')} sym={q.sym} chain={chain} row={row} bCoin={bCoin} teamCoin={(team.data?.coins || []).find((c: TeamCoin) => c.sym === q.sym) || null} teamTs={team.data?.ts ?? null} watchRow={(watch.data?.rows || []).find((r: any) => r.sym === q.sym) || null} now={now} wide={wide} sel={q.sel} setSel={(s) => go({ sel: s || null }, true)} setChain={(c) => go({ chain: c, sel: null })} />
+          <Detail key={q.sym + ':' + (chain || '')} sym={q.sym} chain={chain} row={row} bCoin={bCoin} teamCoin={(team.data?.coins || []).find((c: TeamCoin) => c.sym === q.sym) || null} teamTs={team.data?.ts ?? null} teamMeta={team.data ? { days: team.data.days, label_snapshot: team.data.label_snapshot || team.data._meta?.label_snapshot, rules: team.data.rules, engine: team.data._meta?.engine, age_s: team.data._meta?.age_s } : null} watchRow={(watch.data?.rows || []).find((r: any) => r.sym === q.sym) || null} now={now} wide={wide} sel={q.sel} setSel={(s) => go({ sel: s || null }, true)} setChain={(c) => go({ chain: c, sel: null })} />
         ) : (
           <div className="ws-empty">종목을 고르면 아래에 <b>보유자 지도 · 한 줄 판정 · 디떱(DWF)·운전 연결 근거 · 팀 물량 · 사건 · KOL/탐색기</b>가 한 화면으로 열린다.<br />표의 줄을 누르거나 주소에 <code>?sym=ARIA</code> 를 붙인다.</div>
         )}
@@ -194,7 +195,7 @@ function WatchStrip({ w, now, open }: { w: any; now: number; open: boolean }) {
             </div>
             <div>
               <LaneVerdict keys={['finale', 'desk_distribution', 'key_wallet']} />
-              <div className="ws-links" style={{ marginTop: 8 }}><span className="lg">이어 보기</span><Link href="/lanes" carry={false}>레인 성적표</Link><Link href="/ops" carry={false}>운영</Link><Link href="/board" carry={false}>가격판</Link><Link href="/flow" carry={false}>흐름</Link><Link href="/tracker" carry={false}>추적기</Link></div>
+              <div className="ws-links" style={{ marginTop: 8 }}><span className="lg">이어 보기</span><Link href="/lanes" carry={false}>레인 성적표</Link><Link href="/ops" carry={false}>운영</Link><Link href="/board" carry={false}>가격판</Link><Link href="/flow" carry={false}>흐름</Link><Link href="/tracker" carry={false}>추적기</Link><Link href="/crime" carry={false}>크라임 포렌식</Link><Link href="/kol" carry={false}>KOL 레이더</Link><Link href="/blocked" carry={false}>막힌 경로</Link><Link href="/exec" carry={false}>실행</Link></div>
             </div>
           </div>
         </>
@@ -207,6 +208,29 @@ function GradeBar({ label, n, max, col, none }: { label: string; n: number; max:
 }
 
 /* ───────── A. 목록 ───────── */
+/** 옛 /coins/team 옆 패널(T11): 전 종목 7일 도착 요약 + 거래소 도착 / 확인 스왑 / DEX 미확인·컨트랙트 이동 최근 30건 */
+function TeamRecent({ team, now, onPick }: { team: TeamApi | null; now: number; onPick: (sym: string, chain: string | null) => void }) {
+  const all = useMemo(() => {
+    if (!team?.coins) return [];
+    const out: Array<{ sym: string; chain: string; explorer: string; ev: TeamCoin['events'][number] }> = [];
+    for (const c of team.coins) for (const ev of c.events || []) if (ev && isNum(ev.ts) && now - ev.ts <= 30 * 86400) out.push({ sym: c.sym, chain: c.chain, explorer: c.explorer, ev });
+    return out.sort((a, b) => b.ev.ts - a.ev.ts);
+  }, [team, now]);
+  if (!team) return null;
+  const arrived7 = new Set(all.filter((x) => now - x.ev.ts <= 7 * 86400 && (evSem(x.ev).code === 'cex' || evSem(x.ev).code === 'cex_med')).map((x) => x.sym));
+  const lists: Array<[string, (c: string) => boolean]> = [['거래소 도착', (c) => c === 'cex' || c === 'cex_med'], ['확인 스왑', (c) => c === 'dex_swap'], ['DEX 미확인·컨트랙트 이동', (c) => c === 'dex_move' || c === 'dex_unk' || c === 'bridge' || c === 'move']];
+  return (
+    <details className="ws-fold" data-testid="team-recent">
+      <summary>팀 지갑 최근 이동(전 종목 · 30일) — 7일 거래소 도착 {arrived7.size}종목{arrived7.size ? ` (${[...arrived7].slice(0, 6).join(' · ')}${arrived7.size > 6 ? ' …' : ''})` : ''} · 사건 {all.length}건 · 팀 요약 {team.ts ? hours(now - team.ts) + ' 전' : '시각 미기록'}</summary>
+      <div className="ws-two">
+        {lists.map(([title, f]) => { const xs = all.filter((x) => f(evSem(x.ev).code)); return (
+          <div key={title} className="ws-box"><h3>{title} <span className="cnt">{xs.length}건</span></h3>
+            {xs.length ? <ul className="ws-list">{xs.slice(0, 30).map((x, i) => { const sem = evSem(x.ev); return <li key={x.sym + x.ev.ts + i}><a href="#" onClick={(e) => { e.preventDefault(); onPick(x.sym, x.chain); }} className="sym">{x.sym}</a><span className={'ws-chip sm t-' + sem.tone}>{sem.label}</span><span>{x.ev.wallet} → {evWhere(x.ev)}</span><span className="m">{hm(x.ev.ts)}</span><span className="r">{kr(x.ev.amt)} · {usdKo(x.ev.usd)}</span>{x.ev.tx ? txLink(x.explorer, x.ev.tx) : null}</li>; })}</ul> : <div className="ws-na">30일 안 없음</div>}
+          </div>); })}
+      </div>
+    </details>
+  );
+}
 function CoinList({ rows, now, sel, onPick, open }: { rows: Row[]; now: number; sel: string | null; onPick: (r: Row) => void; open: boolean }) {
   const [pick, setPick] = useState<Pick>('all');
   const [verdict, setVerdict] = useState<string | null>(null);
@@ -263,7 +287,7 @@ function RowTr({ r, now, on, onPick, anyRisk }: { r: Row; now: number; on: boole
   const tone = ageTone(r.ts, now);
   return (
     <tr className={on ? 'on' : ''} onClick={() => onPick(r)} data-testid="coin-row" data-sym={r.sym}>
-      <td><span className="sym">{r.sym}</span> {r.isFinale ? <span className="ws-chip sm t-bad">막판</span> : null}{r.held ? <span className="ws-chip sm t-ok">보유</span> : null}{r.dwfTier ? <span className="ws-chip sm" style={{ color: '#a371f7' }}>디떱 {r.dwfTier}</span> : null}
+      <td><span className="sym">{r.sym}</span> {r.isFinale ? <span className="ws-chip sm t-bad">막판</span> : null}{r.held ? <span className="ws-chip sm t-ok">보유</span> : null}{r.dwfTier ? <span className="ws-chip sm" style={{ color: '#a371f7' }}>디떱 {r.dwfTier}</span> : null}{r.basketTier === 'secondary' ? <span className="ws-chip sm t-dim" title="바스켓 tier secondary — 보조(지워도 되는) 종목">보조</span> : null}
         <span className="sub">{r.chains.length ? r.chains.map(chainKo).join(' · ') : '체인 미관측'}{r.ca ? ` · ${r.ca.slice(0, 6)}…${r.ca.slice(-4)}` : ''}</span></td>
       <td><span className={'ws-vd v-' + (r.verdict || '미측정')}>{r.verdict || '미측정'}{r.verdictSrc === 'basket' ? <span className="src" title={`바스켓 판정 딱지(지도 없음) · 판정일 ${r.basketVerdictDate || '미기록'}`}>b{r.basketVerdictDate ? ` ${r.basketVerdictDate}` : ''}</span> : null}</span>{r.verdictSrc === 'basket' && (daysSince(r.basketVerdictDate, now) ?? 99) > 7 ? <span className="sub" style={{ color: 'var(--v2-warn)' }}>딱지 {daysSince(r.basketVerdictDate, now) ?? '?'}일 정체</span> : null}{r.verdictSub ? <span className="sub" title={r.verdictSub}>{r.verdictSub}</span> : null}</td>
       {r.px == null && r.chg == null && r.vol == null ? <td colSpan={3} className="dim" title={r.priceReason || undefined}>{r.priceReason ? `가격 못 잼 · ${r.priceReason}` : '가격 미측정'}</td> : (<>
@@ -273,7 +297,7 @@ function RowTr({ r, now, on, onPick, anyRisk }: { r: Row; now: number; on: boole
       <td>{r.grade || r.score != null ? <span className={'ws-chip sm t-' + gradeTone(r.grade)} title={r.crimeReason || '크라임 점수'}>{r.grade || '—'} · {r.score ?? '—'}</span> : <span className="dim" title={r.crimeReason || undefined}>{r.crimeReason ? '못 잼' : '미측정'}</span>}</td>
       <td className="num" title={r.teamBreak ? `총공급 기준 · ${r.teamBreak.src === 'basket' ? '바스켓 구성' : '지도 팀·금고 칩'} — 팀 ${fmtPct(r.teamBreak.team)} · 락·베스팅 ${fmtPct(r.teamBreak.lock)} · 내부자 ${fmtPct(r.teamBreak.insider)} · MM ${fmtPct(r.teamBreak.mm)}` : '팀·락·내부자 라벨 지갑 없음 — 미측정(0 아님)'}>{fmtPct(r.teamPct)}{r.teamBreak && (r.teamBreak.lock || r.teamBreak.insider) ? <span className="sub">팀 {fmtPct(r.teamBreak.team)} · 락 {fmtPct(r.teamBreak.lock)}{r.teamBreak.insider ? ` · 내부자 ${fmtPct(r.teamBreak.insider)}` : ''}</span> : null}</td>
       <td className="num" title={r.cexPct == null ? '거래소 라벨 지갑 없음 또는 홀더 스냅샷 낡음 — 미측정(0 아님)' : '총공급 기준 · 거래소 입금주소 라벨 지갑 합'}>{fmtPct(r.cexPct)}{r.basketStale && r.verdictSrc === 'basket' ? <span className="sub">스냅샷 낡음</span> : null}</td>
-      <td className="num">{r.team30 != null ? fmtPct(r.team30) : <span className="dim">미측정</span>}</td>
+      <td className="num" title="팀 묶음이 30일간 거래소·DEX 로 보낸 공급 %(지도 배치) · 0 = 원장에 이동 없음(잰 값)">{r.team30 == null ? <span className="dim">미측정</span> : r.team30 === 0 ? <span className="dim">이동 0</span> : fmtPct(r.team30)}</td>
       <td>{r.dwfPct != null && r.dwfPct > 0 ? <span style={{ color: '#a371f7' }}>{fmtPct(r.dwfPct, 2)}</span> : r.dwfTier ? <span className="mut">감시 {r.dwfTier}</span> : <span className="dim">—</span>}</td>
       {anyRisk ? <td>{r.riskN ? <span className="ws-chip sm t-bad">{r.riskN}건</span> : <span className="dim">—</span>}</td> : null}
       <td>{r.spine?.title ? <><span>{r.spine.title}</span><span className="sub">{[r.spine.tier, r.spine.watcher, r.spine.ts ? hours(now - r.spine.ts) + ' 전' : ''].filter(Boolean).join(' · ')}</span></> : <span className="dim" title={r.spine?.reason || undefined}>{r.in.watch ? '없음' : '감시 밖'}</span>}</td>
@@ -285,8 +309,8 @@ function RowTr({ r, now, on, onPick, anyRisk }: { r: Row; now: number; on: boole
 }
 
 /* ───────── B. 상세 ───────── */
-type DetailProps = { sym: string; chain: string | null; row: Row | null; bCoin: any; teamCoin: TeamCoin | null; teamTs: number | null; watchRow: any; now: number; wide: boolean; sel: string | null; setSel: (s: string | null) => void; setChain: (c: string) => void };
-function Detail({ sym, chain, row, bCoin, teamCoin, teamTs, watchRow, now, wide, sel, setSel, setChain }: DetailProps) {
+type DetailProps = { sym: string; chain: string | null; row: Row | null; bCoin: any; teamCoin: TeamCoin | null; teamTs: number | null; teamMeta: { days?: number; label_snapshot?: string; rules?: Record<string, unknown>; engine?: string; age_s?: number } | null; watchRow: any; now: number; wide: boolean; sel: string | null; setSel: (s: string | null) => void; setChain: (c: string) => void };
+function Detail({ sym, chain, row, bCoin, teamCoin, teamTs, teamMeta, watchRow, now, wide, sel, setSel, setChain }: DetailProps) {
   const url = bCoin && chain ? `/api/v2/bubble/coin?sym=${sym}&chain=${chain}` : null;
   const cd = useJson<any>(url, 60_000);
   const d = cd.data && cd.data.sym === sym && cd.data.chain === chain ? cd.data : null;
@@ -361,7 +385,7 @@ function Detail({ sym, chain, row, bCoin, teamCoin, teamTs, watchRow, now, wide,
               <span className="bb-chip" style={{ borderColor: '#c08cff' }}>MM <b>{pz(c.mm)}</b></span>
               <span className="bb-chip" style={{ borderColor: KIND_COL.cex }}>거래소 <b>{pz(c.cex, 1)}</b></span>
               <span className="bb-chip dorm">잠자는 물량 <b>{p2(c.dormant, 1)}</b></span>
-              <span className="bb-chip">팀→거래소·DEX 30일 <b>{isNum(t30.cex_pct) || isNum(t30.dex_pct) ? p2((t30.cex_pct || 0) + (t30.dex_pct || 0)) : '미측정'}</b></span>
+              <span className="bb-chip">팀→거래소·DEX 30일 <b>{isNum(t30.cex_pct) || isNum(t30.dex_pct) ? ((t30.cex_pct || 0) + (t30.dex_pct || 0) === 0 ? '이동 0' : p2((t30.cex_pct || 0) + (t30.dex_pct || 0))) : '미측정'}</b></span>
             </div>
             {node ? <Sheet n={node} d={d} g={g} onClose={() => setSel(null)} inline /> : <div className="bb-hint">지도의 원이나 아래 연결 근거의 상자를 누르면 지갑 상세(이름·배지·잔고·근거·이동·링크)가 여기에 열린다.</div>}
           </div>
@@ -369,7 +393,7 @@ function Detail({ sym, chain, row, bCoin, teamCoin, teamTs, watchRow, now, wide,
       ) : null}
 
       <EvidencePanel ev={ev} d={d} sym={sym} chain={chain} sel={sel} setSel={setSel} explorer={explorer} hasMap={!!bCoin} />
-      <TeamPanel d={d} tc={teamCoin} teamTs={teamTs} row={row} now={now} t7={t7} t30={t30} t90={t90} setSel={setSel} explorer={explorer} chain={chain} />
+      <TeamPanel d={d} tc={teamCoin} teamTs={teamTs} teamMeta={teamMeta} row={row} now={now} t7={t7} t30={t30} t90={t90} setSel={setSel} explorer={explorer} chain={chain} />
       <EventsPanel d={d} tc={teamCoin} watchRow={watchRow} row={row} now={now} explorer={explorer} chain={chain} sym={sym} />
     </div>
   );
@@ -420,7 +444,7 @@ function EvidencePanel({ ev, d, sym, chain, sel, setSel, explorer, hasMap }: { e
 function Tile({ k, v, s, dim }: { k: string; v: ReactNode; s?: ReactNode; dim?: boolean }) {
   return <div className="ws-cell"><div className="k">{k}</div><div className={'v' + (dim ? ' dim' : '')}>{v}</div>{s ? <div className="s">{s}</div> : null}</div>;
 }
-function TeamPanel({ d, tc, teamTs, row, now, t7, t30, t90, setSel, explorer, chain }: { d: any; tc: TeamCoin | null; teamTs: number | null; row: Row | null; now: number; t7: any; t30: any; t90: any; setSel: (s: string) => void; explorer: string | null; chain: string | null }) {
+function TeamPanel({ d, tc, teamTs, teamMeta, row, now, t7, t30, t90, setSel, explorer, chain }: { d: any; tc: TeamCoin | null; teamTs: number | null; teamMeta: { days?: number; label_snapshot?: string; rules?: Record<string, unknown>; engine?: string; age_s?: number } | null; row: Row | null; now: number; t7: any; t30: any; t90: any; setSel: (s: string) => void; explorer: string | null; chain: string | null }) {
   const [moreSrc, setMoreSrc] = useState(false);
   const [moreEnt, setMoreEnt] = useState<Record<string, boolean>>({});
   const [moreDorm, setMoreDorm] = useState(false);
@@ -432,7 +456,7 @@ function TeamPanel({ d, tc, teamTs, row, now, t7, t30, t90, setSel, explorer, ch
   const stackSum = stack.reduce((s, [, , v]) => s + (isNum(v) ? v : 0), 0);
   const dormTop = (d?.dormant || []).slice().sort((a: any, b: any) => (b.pct || 0) - (a.pct || 0));
   const bySrc: any[] = t30.by_src || [];
-  const flowTile = (lab: string, t: any) => <Tile key={lab} k={`${lab} 팀→거래소·DEX`} v={isNum(t.cex_pct) || isNum(t.dex_pct) ? p2((t.cex_pct || 0) + (t.dex_pct || 0)) : '미측정'} s={isNum(t.cex_pct) || isNum(t.dex_pct) ? `거래소 ${p2(t.cex_pct)} · DEX ${p2(t.dex_pct)}${isNum(t.wd_pct) ? ` · 출금 ${p2(t.wd_pct)}` : ''}${t.partial ? ' · 원장 일부' : ''}` : '지도 배치 없음'} dim={!(isNum(t.cex_pct) || isNum(t.dex_pct))} />;
+  const flowTile = (lab: string, t: any) => <Tile key={lab} k={`${lab} 팀→거래소·DEX`} v={isNum(t.cex_pct) || isNum(t.dex_pct) ? ((t.cex_pct || 0) + (t.dex_pct || 0) === 0 ? '이동 0' : p2((t.cex_pct || 0) + (t.dex_pct || 0))) : '미측정'} s={isNum(t.cex_pct) || isNum(t.dex_pct) ? `거래소 ${p2(t.cex_pct)} · DEX ${p2(t.dex_pct)}${isNum(t.wd_pct) ? ` · 출금 ${p2(t.wd_pct)}` : ''}${t.partial ? ' · 원장 일부' : ''}` : '지도 배치 없음'} dim={!(isNum(t.cex_pct) || isNum(t.dex_pct))} />;
   return (
     <div className="ws-box" data-testid="team-panel">
       <h3>팀 물량 · 보유 구성 <span className="q">누가 쥐고, 7일간 어디로 갔나</span><span className="cnt">{tc ? `팀 요약 ${teamTs ? ageTxt(teamTs, now) : '시각 미기록'} · ${tc.status || ''}` : '팀 물량 추적 밖(미관측)'}</span></h3>
@@ -477,6 +501,7 @@ function TeamPanel({ d, tc, teamTs, row, now, t7, t30, t90, setSel, explorer, ch
               </div>
             ))}
           </>) : <div className="ws-na">팀 물량 추적(/api/v2/flow/team)에 이 종목이 없다 — 미관측.</div>}
+          {teamMeta ? <div className="ws-sub" data-testid="team-meta">팀 요약 {teamTs ? hours(now - teamTs) + ' 전' : '시각 미기록'} · 창 {teamMeta.days ?? '—'}일 · 라벨 스냅샷 {teamMeta.label_snapshot || '미기록'}{teamMeta.engine ? ` · 엔진 ${teamMeta.engine}` : ''}{teamMeta.rules && Object.keys(teamMeta.rules).length ? ` · 규칙 ${Object.entries(teamMeta.rules).map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : String(v)}`).join(' · ')}` : ''}</div> : null}
         </div>
       </div>
       {d ? (
@@ -538,7 +563,7 @@ function BasketDetail({ b, now }: { b: any; now: number }) {
   return (
     <div data-testid="basket-detail">
       <div className="ws-sub">바스켓 자료 {b.age_s != null ? hours(b.age_s) + ' 전' : '시각 미기록'}{b.watch ? ` · 감시 ${b.watch.live ? '살아 있음' : '죽음'}${b.watch.stale ? '(낡음)' : ''}` : ''}</div>
-      <div className="ws-mid"><span className={'ws-vd v-' + (fv.big || '미측정')}>{fv.big || c.verdict || '미측정'}</span>{fv.sub ? ` · ${fv.sub}` : ''}{fv.why ? <div className="ws-sub">{fv.why}</div> : null}{fv.act ? <div className="ws-sub"><b>할 일</b> {fv.act}</div> : null}{fv.confirm ? <div className="ws-sub">확인: {fv.confirm}</div> : null}</div>
+      <div className="ws-mid"><span className={'ws-vd v-' + (fv.big || '미측정')}>{fv.big || c.verdict || '미측정'}</span>{fv.sub ? ` · ${fv.sub}` : ''}{fv.why ? <div className="ws-sub">{fv.why}</div> : null}{fv.act ? <div className="ws-sub"><b>할 일</b> {fv.act}</div> : null}{fv.confirm ? <div className="ws-sub"><b>바뀌는 신호</b> {fv.confirm}</div> : null}</div>
       <div className="ws-sub">보유 구성 — <b>총공급 기준</b>(유통량 아님) · 홀더 스냅샷 {c.hold_age != null ? hours(c.hold_age) + ' 전' : '없음'}{c.stale || (c.hold_age != null && c.hold_age > STALE_S) ? <span className="ws-chip sm t-warn">낡음(7일+ 또는 미사용)</span> : null} · 미측정 칸은 빗금(0 아님)</div>
       {c.comp?.length ? (<><div className="ws-stack">{c.comp.map((x: any) => isNum(x.pct) && x.pct > 0 ? <i key={x.k} style={{ width: `${x.pct}%`, background: CAT_COL[x.k] || '#6e7681', outline: x.k === 'unmeasured' ? '1px dashed #6e7681' : undefined }} title={`${CAT_KO[x.k] || x.k} ${x.pct.toFixed(1)}%`} /> : null)}</div>
         <div className="ws-chips">{c.comp.map((x: any) => <span key={x.k} className="ws-chip sm" style={{ borderColor: CAT_COL[x.k] }}>{CAT_KO[x.k] || x.k} {fmtPct(x.pct)}</span>)}</div></>) : null}
