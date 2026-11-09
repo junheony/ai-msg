@@ -35,6 +35,7 @@ const projection = {
   plan: { day, breaking: 5, report: 2, posted: raw.posts.qt.posted_today, reserved: 0 }, replies: raw.replies.done_today,
   posts: raw.posts.top.map((p: { tweet_id: string; text: string }, i: number) => ({ tweet_id: p.tweet_id, text: p.text, posted_at: new Date(now - (i + 1) * 47 * 60_000).toISOString() })),
   mirrors: [], channel: null,
+  self_improve: { enabled: true, last_run: new Date(now - 42 * 60_000).toISOString(), mode: 'real', followers_delta_24h: 7, active_experiments: 1, top_insight: '답글 중앙 노출은 mid 36회(99건), small 15회(84건), large 2회(87건)로 mid가 가장 높다.', kill_switch: 'config/targets.yaml self_improve.enabled', file: 'data/improve/latest.json' },
 };
 const deps: HubDeps = {
   exec: async () => JSON.stringify(projection),
