@@ -20,6 +20,7 @@ const entryApi = (): EntryApi & { entries: ReturnType<typeof vi.fn> } => ({
   entries: vi.fn(async (symbols?: readonly string[]) => (symbols?.length ? entriesFixture(symbols.map((s) => ({ ...ARIA, sym: s }))) : entriesFixture())),
   fcv: vi.fn(async (sym: string, tf: '1h' | '4h') => fcvFixture(sym, tf, priceOf(sym))),
   wvp: vi.fn(async (sym: string) => wvpFixture(sym, priceOf(sym))),
+  cycle: vi.fn(async (sym: string) => ({ symbol: `${sym}USDT`, cycle: null, reason: '없음' })),
 });
 /** Three supports and three resistances around ARIA's price: the view must keep two per side. */
 const ariaSr = (ageHours = 2): SrSnapshot => ({
@@ -54,18 +55,30 @@ describe('타점 view', () => {
     expect(screen.getByTestId('en-card-XAN').textContent).toContain('오류');
     // plan: both scenarios, the chosen one marked, gross → net R per target
     const plan = await screen.findByTestId('en-plan');
-    expect(within(plan).getByTestId('en-plan-long').className).toBe('best');
-    expect(within(plan).getByTestId('en-plan-long').textContent).toContain('2.15R → 2.13R');
+    expect(within(plan).getByTestId('en-plan-long').textContent).toContain('계획 2.13R');
+    expect(within(plan).getByTestId('en-plan-long').textContent).not.toContain('→');
+    expect((screen.getByTestId('en-plan-other') as HTMLDetailsElement).open).toBe(false);
     expect(within(plan).getByTestId('en-plan-short').textContent).toContain('추세 역행');
     expect(screen.getByTestId('en-research').textContent).toBe(RESEARCH_WORD);
     expect(screen.getByTestId('en-rec0').textContent).toContain('추천 0');
     expect(screen.getByTestId('en-state').textContent).toContain('2026-11-09 06:29:40 KST');
     expect(container.querySelectorAll(CONTROLS).length).toBe(0);
-    expect(container.querySelectorAll('details').length).toBe(1);
-    expect(container.querySelector('details')!.className).toContain('sr-fold');
-    expect((container.querySelector('details') as HTMLDetailsElement).open).toBe(false);
+    for (const d of container.querySelectorAll('details')) { expect(d.className).toContain('sr-fold'); expect((d as HTMLDetailsElement).open).toBe(false); }
+    expect(screen.getByTestId('hub-entry').textContent).not.toMatch(/비용 전|연구소 entry_finder/);
+    expect(screen.getByTestId('en-fold').textContent).toContain('자리 없음·오류 2');
     for (const a of container.querySelectorAll('a[href]')) { const h = a.getAttribute('href')!; expect(h.startsWith('#') || a.getAttribute('target') === '_blank').toBe(true); }
     expect(api.entries).toHaveBeenCalledTimes(1);
+  });
+  it('a frozen setup leads with plan R and its meta strip, live R stays labelled secondary', async () => {
+    const api = entryApi();
+    const frozen = { key: 'ARIA:LONG:S0.12', zoneId: 'S0.12', tf: '4h' as const, createdAt: T - 3_600_000, signalBarClose: T - 7_200_000, triggerType: 'zone_touch' as const, triggerPrice: ARIA.best!.entry, expiryBars: 6, expiresAt: T + 80_000_000, invalidation: { side: 'close_below' as const, level: ARIA.best!.sl }, status: 'pending' as const, statusAt: T - 3_600_000, t1Hit: false };
+    const best = { ...ARIA.best!, frozen };
+    api.entries.mockResolvedValue(entriesFixture([{ ...ARIA, best, scenarios: ARIA.scenarios.map((s) => (s.dir === best.dir ? best : s)) }]));
+    render(<EntryView api={api} srApi={srApi()} nexus={null} now={T} hash="#entry=ARIA" />);
+    const strip = await screen.findByTestId('en-freeze');
+    for (const w of ['4H', '생성', '신호봉', '구간 터치 지정가', '만료', '무효 ']) expect(strip.textContent).toContain(w);
+    expect(screen.getAllByTestId('en-live-r')[0]!.textContent).toContain('참고');
+    expect(screen.getByTestId('en-card-ARIA').querySelector('.en-r')!.textContent).toContain('1차 · 고정');
   });
   it('every option is a hash link: filter, timeframe, layer toggles, mobile list/chart', async () => {
     render(<EntryView api={entryApi()} srApi={srApi()} nexus={null} now={T} hash="#entry=ARIA" />);
@@ -75,8 +88,8 @@ describe('타점 view', () => {
     expect(nav.textContent).toContain('조건 충족 2');
     expect([...screen.getByRole('navigation', { name: '봉 간격' }).querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['#entry=ARIA&tf=1h', '#entry=ARIA']);
     const layers = screen.getByTestId('en-layers');
-    expect(layers.querySelector('[data-layer="wv"]')!.getAttribute('href')).toBe('#entry=ARIA&l=ema,vwma,sr,vp,plan,wv');
-    expect(layers.querySelector('[data-layer="plan"]')!.getAttribute('href')).toBe('#entry=ARIA&l=ema,vwma,sr,vp');
+    expect(layers.querySelector('[data-layer="wv"]')!.getAttribute('href')).toBe('#entry=ARIA&l=ema,vwma,sr,vp,plan,wv,pc');
+    expect(layers.querySelector('[data-layer="plan"]')!.getAttribute('href')).toBe('#entry=ARIA&l=ema,vwma,sr,vp,pc');
     expect(layers.querySelector('[data-layer="plan"]')!.getAttribute('aria-pressed')).toBe('true');
     expect([...screen.getByRole('navigation', { name: '목록·차트' }).querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['#entry=ARIA', '#entry=ARIA&m=chart']);
   });
@@ -145,12 +158,12 @@ describe('타점 view', () => {
   });
   it('no setup, a failed coin and a dead feed each say so plainly', async () => {
     render(<EntryView api={entryApi()} srApi={srApi()} nexus={null} now={T} hash="#entry=LYN" />);
-    expect((await screen.findByTestId('en-plan-none')).textContent).toContain('자리가 없음');
+    expect((await screen.findByTestId('en-plan-none')).textContent).toContain('자리 없음');
     cleanup();
     render(<EntryView api={entryApi()} srApi={srApi()} nexus={null} now={T} hash="#entry=XAN" />);
     await waitFor(() => expect(screen.getByTestId('hub-entry').textContent).toContain('XAN 계산 실패'));
     cleanup();
-    const dead: EntryApi = { entries: vi.fn(async () => { throw new Error('ECONNREFUSED'); }), fcv: vi.fn(async () => { throw new Error('x'); }), wvp: vi.fn(async () => { throw new Error('x'); }) };
+    const dead: EntryApi = { entries: vi.fn(async () => { throw new Error('ECONNREFUSED'); }), fcv: vi.fn(async () => { throw new Error('x'); }), wvp: vi.fn(async () => { throw new Error('x'); }), cycle: vi.fn(async () => { throw new Error('x'); }) };
     render(<EntryView api={dead} srApi={srApi()} nexus={null} now={T} hash="#entry" />);
     await waitFor(() => expect(screen.getByTestId('en-state').textContent).toContain('타점 자료 응답 없음'));
     expect(screen.getByTestId('hub-entry').querySelectorAll('[data-testid^="en-card-"]').length).toBe(0);

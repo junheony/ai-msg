@@ -10,10 +10,14 @@ symbol at a time and publishes an SRRangesFile_v1 snapshot into the room's produ
   - one file per KST day (`sr_ranges_vpvr_mtf_<YYYYMMDD>h.json`), replaced atomically each hour; older files are
     never deleted (the 10/31 snapshots stay);
   - sequential, `--sleep` seconds between symbols, kline cache in ~/.cache/ai-msg/sr-cache (not the writer's dir);
-  - if fewer than half the symbols succeed the previous file is left as is (exit 4) so a bad hour never replaces a
-    good snapshot with a thin one.
+  - if fewer than half the core symbols succeed the previous file is left as is (exit 4) so a bad hour never replaces a
+    good snapshot with a thin one;
+  - universe: the core list below every hour with 1m, then the long tail of the 타점 universe (크라임 감시 ∩ Binance perps,
+    written by MSG to ~/.local/state/ai-msg/entry-universe.json) without 1m, in rotation from a saved cursor until
+    `--budget-min` (a full pass of ~370 symbols cannot fit the unit's 40-minute TimeoutStartSec). A symbol not refreshed
+    this hour keeps its zones from the newest previous file, so the file always covers everything scanned so far.
 
-  python3 scripts/sr/sr_refresh_hourly.py [--symbols BTC,ETH] [--out DIR] [--sleep 4] [--no-1m] [--dry-run]
+  python3 scripts/sr/sr_refresh_hourly.py [--symbols BTC,ETH] [--out DIR] [--sleep 4] [--no-1m] [--no-tail] [--budget-min 30] [--dry-run]
 """
 from __future__ import annotations
 
@@ -29,6 +33,8 @@ HOME = Path.home()
 WRITER_DIR = HOME / "tr_inputs" / "sr_vpvr"
 PROD_DIR = HOME / "trading-status" / "snapshot" / "sr"
 CACHE_DIR = HOME / ".cache" / "ai-msg" / "sr-cache"
+UNIVERSE_FILE = HOME / ".local" / "state" / "ai-msg" / "entry-universe.json"
+CURSOR_FILE = HOME / ".local" / "state" / "ai-msg" / "sr-tail-cursor.json"
 KST = timezone(timedelta(hours=9))
 
 # The symbols of the last production snapshot (sr_ranges_vpvr_mtf_20261031b.json: BTC, majors, the room's smallcaps)
@@ -59,21 +65,67 @@ def conv(o):
     return o
 
 
+def load_tail(core: list[str], universe: Path = UNIVERSE_FILE) -> list[str]:
+    """The universe minus the core list; empty when MSG has not written it yet."""
+    try:
+        syms = json.loads(universe.read_text(encoding="utf-8"))["symbols"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    seen = set(core)
+    return [s for s in (str(x).upper() for x in syms) if not (s in seen or seen.add(s))]
+
+
+def rotate(tail: list[str], cursor: int) -> list[str]:
+    if not tail:
+        return []
+    c = cursor % len(tail)
+    return tail[c:] + tail[:c]
+
+
+def read_cursor(path: Path = CURSOR_FILE) -> int:
+    try:
+        return int(json.loads(path.read_text(encoding="utf-8"))["cursor"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0
+
+
+def write_cursor(cursor: int, path: Path = CURSOR_FILE) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"cursor": cursor}), encoding="utf-8")
+
+
+def retained_ranges(out: Path, refreshed: set[str], keep: set[str]) -> list[dict]:
+    """Zones of symbols not refreshed this hour, from the newest previous hourly file."""
+    files = sorted(out.glob("sr_ranges_vpvr_mtf_*h.json"), key=lambda f: f.stat().st_mtime, reverse=True)
+    if not files:
+        return []
+    try:
+        old = json.loads(files[0].read_text(encoding="utf-8")).get("ranges", [])
+    except (OSError, ValueError):
+        return []
+    return [r for r in old if r.get("symbol") not in refreshed and r.get("symbol") in keep]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--symbols", default=DEFAULT_SYMBOLS)
+    ap.add_argument("--symbols", default=None, help="exact list; no tail rotation")
     ap.add_argument("--out", default=str(PROD_DIR))
     ap.add_argument("--sleep", type=float, default=4.0, help="seconds between symbols")
     ap.add_argument("--no-1m", action="store_true")
+    ap.add_argument("--no-tail", action="store_true", help="core list only")
+    ap.add_argument("--budget-min", type=float, default=30.0, help="stop starting tail symbols after this many minutes")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
 
-    syms = [s.strip().upper() for s in a.symbols.split(",") if s.strip()]
+    syms = [s.strip().upper() for s in (a.symbols or DEFAULT_SYMBOLS).split(",") if s.strip()]
+    tail = [] if a.symbols or a.no_tail else load_tail(syms)
+    cursor = read_cursor() if tail else 0
+    started = time.time()
     out = Path(a.out)
     now = datetime.now(KST)
     tag = now.strftime("%Y%m%d") + "h"
     target = out / f"sr_ranges_vpvr_mtf_{tag}.json"
-    log(f"start symbols={len(syms)} out={target} 1m={'off' if a.no_1m else 'on'}")
+    log(f"start core={len(syms)} tail={len(tail)} cursor={cursor} budget={a.budget_min:.0f}m out={target} 1m={'off' if a.no_1m else 'core only'}")
     if a.dry_run:
         log("dry-run · nothing fetched")
         return 0
@@ -86,31 +138,48 @@ def main() -> int:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     m.CACHE = CACHE_DIR
 
-    metas, unresolved = m.resolve(syms)
+    ordered_tail = rotate(tail, cursor)
+    metas, unresolved = m.resolve(syms + ordered_tail)
+    core_set = set(syms)
     log(f"resolved {len(metas)} unresolved {unresolved}")
     now_kst = datetime.now(KST).isoformat()
     now_utc = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
     ranges, ok, failed = [], [], []
+    core_total = core_ok = tail_done = tail_tried = 0
     for i, (raw, meta) in enumerate(metas.items()):
+        is_core = raw in core_set
+        if not is_core and time.time() - started > a.budget_min * 60:
+            log(f"budget reached · tail stopped after {tail_tried}")
+            break
         if i:
             time.sleep(a.sleep)
         t0 = time.time()
+        core_total += is_core
+        tail_tried += not is_core
         try:
-            r = m.analyze(meta, use_1m=not a.no_1m)
+            r = m.analyze(meta, use_1m=is_core and not a.no_1m)
             zs = m.to_ranges(r, now_kst, now_utc, tag)
             ranges += zs
             ok.append(meta["symbol"])
+            core_ok += is_core
+            tail_done += not is_core
             log(f"  {meta['symbol']} ok {len(zs)} zones {time.time() - t0:.0f}s")
         except Exception as e:  # noqa: BLE001
             failed.append(meta["symbol"])
             log(f"  {meta['symbol']} FAIL {type(e).__name__}: {str(e)[:160]}")
 
-    if len(ok) < max(1, len(metas) // 2):
-        log(f"only {len(ok)}/{len(metas)} symbols ok · previous snapshot kept, nothing written")
+    if core_ok < max(1, core_total // 2):
+        log(f"only {core_ok}/{core_total} core symbols ok · previous snapshot kept, nothing written")
         return 4
 
-    tfs = [t for t in m.TFS if not (a.no_1m and t[0] == "1m")]
+    kept = retained_ranges(out, set(ok), {m_["symbol"] for m_ in metas.values()})
+    ranges += kept
+    if tail:
+        # a tried symbol moves the cursor whether or not it worked: one bad coin must not hold the rotation
+        write_cursor((cursor + tail_tried) % len(tail))
+
+    tfs = [t for t in m.TFS if not (a.no_1m and t[0] == "1m")]  # the tail runs without 1m even when this lists it
     doc = {
         "schema_version": "SRRangesFile_v1",
         "policy": "paper_only; auto MTF VPVR+pivot zones; observe_only_until_absorption; hourly refresh (msg-sr-refresh)",
@@ -119,6 +188,7 @@ def main() -> int:
             "tfs": [{"tf": t[0], "profile_days": t[2], "pivot_days": t[3], "fractal_n": t[4], "weight": t[5]} for t in tfs],
             "tiers": "raw>=4.2:5, >=3.2:4, >=2.2:3, >=1.2:2, else 1; raw=Σ tf_weight*min(1,tf_score)+SMA200",
             "unresolved": unresolved,
+            "tail": {"total": len(tail), "refreshed": tail_done, "tried": tail_tried, "cursor_was": cursor, "retained_ranges": len(kept)},
             "failed": failed,
             "charts": False,
         },

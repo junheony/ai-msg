@@ -99,7 +99,7 @@ describe('the #entry hash', () => {
     const st = parseEntryHash('#entry=ARIA')!;
     expect(withLayer(st, 'wv').layers).toContain('wv');
     expect(withLayer(st, 'plan').layers).not.toContain('plan');
-    expect(buildEntryHash(withLayer(st, 'wv'))).toBe('#entry=ARIA&l=ema,vwma,sr,vp,plan,wv');
+    expect(buildEntryHash(withLayer(st, 'wv'))).toBe('#entry=ARIA&l=ema,vwma,sr,vp,plan,wv,pc');
   });
   it('mergeBands: overlapping SR + 매물대 become one band with both labels; ≤ 2 nearest per side; the band holding the price counts as nearest; no price → none', () => {
     const b = (lo: number, hi: number, kind: PriceBand['kind'], label: string = kind) => ({ lo, hi, kind, label, title: `${label} ${lo}–${hi}` });
