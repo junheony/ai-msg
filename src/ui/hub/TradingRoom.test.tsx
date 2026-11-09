@@ -60,7 +60,6 @@ afterEach(cleanup);
 describe('unified Trading room', () => {
   it('has zero control elements anywhere in hub-mode-trading, header included; every link is a hash or a new-tab read', async () => {
     const { container } = room();
-    await waitFor(() => expect(screen.getByTestId('sr-table')).toBeTruthy());
     await waitFor(() => expect(screen.getByTestId('lab-panel').textContent).toContain('2026-11-01 17:00:00 KST'));
     const page = screen.getByTestId('hub-mode-trading');
     expect(page.querySelectorAll('button').length).toBe(0);
@@ -72,7 +71,7 @@ describe('unified Trading room', () => {
     expect(links.length).toBeGreaterThan(5);
     for (const a of links) {
       const href = a.getAttribute('href')!;
-      if (href.startsWith('#')) { expect(href).toMatch(/^#(hub-lab|hub-sr|hub-practice|sr-all|sr=[A-Z0-9]+|sr-raw=[A-Z0-9]+|lab=[a-z]+|entry(=[A-Z0-9]+)?(&[a-z]=[^&#]*)*)?$/); continue; }
+      if (href.startsWith('#')) { expect(href).toMatch(/^#(hub-lab|lab=[a-z]+|entry(=[A-Z0-9]+)?(&[a-z]=[^&#]*)*)?$/); continue; }
       expect(href).toMatch(/^https?:\/\//);
       expect(a.getAttribute('target')).toBe('_blank');
       expect(a.getAttribute('rel')).toContain('noopener');
@@ -91,15 +90,14 @@ describe('unified Trading room', () => {
     expect(screen.getByRole('button', { name: '지금 새로고침' })).toBeTruthy();
   });
 
-  it('leads with both paper sources: PAPER ONLY badges, service names, KST times, links down to each section', async () => {
+  it('the Lab source card: PAPER ONLY badge, KST time, link down to the one 원장 · 연구 증빙 section; no SR / DCA card', async () => {
     room();
-    await waitFor(() => expect(screen.getByTestId('sr-table')).toBeTruthy());
     await waitFor(() => expect(screen.getByTestId('lab-panel').textContent).toContain('2026-11-01 17:00:00 KST'));
     const strip = screen.getByTestId('tr-src');
-    const lab = within(strip).getByTestId('tr-src-lab'), sr = within(strip).getByTestId('tr-src-sr');
-    // the two sources are named as such — Lab, SR / DCA — next to their Korean titles, on the cards and the sections
+    const lab = within(strip).getByTestId('tr-src-lab');
+    expect(within(strip).queryByTestId('tr-src-sr')).toBeNull();
+    expect(strip.textContent).not.toContain('SR / DCA');
     expect(lab.querySelector('h4')!.textContent).toBe('Lab 연구 증빙');
-    expect(sr.querySelector('h4')!.textContent).toBe('SR / DCA 지지·저항 · 분할매수(DCA)');
     // one 원장 section: the paper engine's ledger and the 연구소 evidence under a single heading, each part named by its source
     const ledgerSec = screen.getByTestId('hub-ledger');
     expect(ledgerSec.querySelectorAll('.sec-title')).toHaveLength(1);
@@ -107,14 +105,10 @@ describe('unified Trading room', () => {
     expect(ledgerSec.querySelectorAll('h2')).toHaveLength(0);
     expect(within(ledgerSec).getByTestId('lab-panel').dataset.source).toBe('lab-summary');
     expect(within(ledgerSec).getByTestId('lab-panel').textContent).toContain('출처 · 연구소 요약');
-    // this fixture's Trading mode has no paper-engine block, so the ledger part is absent here (its own test is below)
     expect(within(ledgerSec).queryByTestId('tr-ledger')).toBeNull();
     expect(within(ledgerSec).getAllByTestId('lab-paper')).toHaveLength(1);
-    // the old second heading is gone from the page: no section is titled 원장 alone, none 연구 증빙 · 원장과 검증
     expect([...document.querySelectorAll('.sec-title, h2')].map((e) => e.textContent)).not.toContain('원장');
     expect([...document.querySelectorAll('.sec-title, h2')].map((e) => e.textContent)).not.toContain('연구 증빙 · 원장과 검증');
-    expect(screen.getByTestId('sr-panel').querySelector('.sec-title')!.textContent).toBe('SR / DCA 지지·저항 · 분할매수(DCA)');
-    expect(lab.textContent).toContain('연구 증빙');
     expect(lab.querySelector('.hs-badge')!.textContent).toBe('PAPER ONLY');
     expect(lab.textContent).toContain('원장 인증');
     expect(lab.textContent).not.toContain('/lab/api');
@@ -122,41 +116,20 @@ describe('unified Trading room', () => {
     expect(lab.textContent).toContain('정상');
     expect(lab.textContent).toContain('1개 · 1');
     expect(within(lab).getByRole('link').getAttribute('href')).toBe('#hub-lab');
-    expect(sr.textContent).toContain('지지·저항 · 분할매수(DCA)');
-    expect(sr.querySelector('.hs-badge')!.textContent).toBe('PAPER ONLY');
-    expect(sr.textContent).toContain('트레이딩룸');
-    expect(sr.textContent).toContain('2026-10-31 15:30 KST');
-    expect(sr.textContent).toContain('2026-10-31 17:58 KST');
-    expect(sr.textContent).toContain('3 · 5');
-    expect(within(sr).getByRole('link').getAttribute('href')).toBe('#hub-sr');
     expect(document.getElementById('hub-lab')).toBe(screen.getByTestId('hub-ledger'));
-    expect(document.getElementById('hub-sr')).toBe(screen.getByTestId('sr-panel'));
-    // the panels carry their own badge + source + KST, so the verdict is visible wherever the reader lands
     expect(screen.getByTestId('lab-paper').textContent).toBe('PAPER ONLY · LIVE OFF');
-    expect(screen.getByTestId('sr-paper').textContent).toBe('PAPER ONLY');
-    expect(screen.getByTestId('lab-panel').textContent).toContain('2026-11-01 17:00:00 KST');
-    expect(screen.getByTestId('sr-clock').textContent).toContain('KST');
   });
 
-  it('요약 order: 내 바이낸스 → 좋은자리 후보 → 연구 상태 (one status row + shortlist) → 주의 → SR → 전체 보기 fold → 증빙 → 복기; the boards appear once, inside the fold', async () => {
+  it('요약 order: 내 바이낸스 → 좋은자리 후보 → 연구 상태 (one status row + shortlist) → 전체 보기 fold → 증빙; the boards appear once, inside the fold', async () => {
     const { container } = room({ mode: { ...trading, trading: { ...buildMerged(), scoreboard: [{ id: 'ver2', name: 'ver2 페이퍼', pnl: '+$1', pnlTone: 'pos', win: null, open: null, updated: null, note: null }] } } });
-    await waitFor(() => expect(screen.getByTestId('sr-table')).toBeTruthy());
     await waitFor(() => expect(screen.getByTestId('lab-panel').textContent).toContain('2026-11-01 17:00:00 KST'));
     const order = [...container.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid'));
     const idx = (id: string) => { const i = order.indexOf(id); expect(i, id).toBeGreaterThanOrEqual(0); return i; };
-    const page = screen.getByTestId('hub-mode-trading');
-    const attention = page.querySelector('section[aria-label="주의"]')!;
     expect(idx('bn-panel')).toBeLessThan(idx('tr-summary'));
-    expect(idx('tr-summary')).toBeLessThan(idx('sr-panel'));
-    expect(screen.getByTestId('tr-summary').compareDocumentPosition(attention) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(attention.compareDocumentPosition(screen.getByTestId('sr-panel')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(idx('sr-panel')).toBeLessThan(idx('tr-detail'));
+    expect(idx('tr-summary')).toBeLessThan(idx('tr-detail'));
     expect(idx('tr-detail')).toBeLessThan(idx('lab-panel'));
-    expect(idx('lab-panel')).toBeLessThan(idx('hub-practice'));
-    // the status row and the shortlist are one block each, and they come before the fold
     expect(idx('tr-research-status')).toBeLessThan(idx('tr-shortlist'));
     expect(idx('tr-shortlist')).toBeLessThan(idx('tr-detail'));
-    // each of the boards the 요약 used to repeat appears exactly once, and only inside the closed 전체 보기 fold
     const detail = screen.getByTestId<HTMLDetailsElement>('tr-detail');
     expect(detail.open).toBe(false);
     for (const id of ['hub-lead', 'hub-kpis', 'tr-scoreboard', 'tr-src', 'tr-room', 'tr-paper', 'hub-sec-bars']) {
@@ -165,7 +138,6 @@ describe('unified Trading room', () => {
       expect(detail.contains(els[0]!), id).toBe(true);
     }
     expect(screen.getByTestId('hub-sec-bars').tagName).toBe('SECTION');
-    // the status row says PAPER ONLY · LIVE OFF from the engine's own flag, keeps realized and unrealized apart, and links the 연구소 tabs
     const rs = screen.getByTestId('tr-research-status');
     expect(screen.getByTestId('tr-rs-verdict').textContent).toBe('PAPER ONLY · LIVE OFF');
     expect(rs.textContent).toContain('실현 (ver2 북');
@@ -175,89 +147,56 @@ describe('unified Trading room', () => {
     expect(links).toEqual(expect.arrayContaining(['#lab=ledger', '#lab=live', '#lab=verify', '#hub-lab']));
     expect(screen.getByTestId('tr-shortlist').querySelectorAll('.tr-sl-row').length).toBeLessThanOrEqual(5);
     expect(screen.getByTestId('tr-summary').textContent).not.toContain('검증 완료');
-    expect(screen.getByTestId('sr-dca').textContent).toContain('미보고');
-    expect(screen.getByTestId('sr-dca').textContent).toContain('stage paper');
-    expect(screen.getByTestId('hub-practice').textContent).toContain('복기 연습 기록');
     expect(container.querySelector('a[href="#replay"]')).toBeNull();
     expect(container.textContent).not.toMatch(/knn|k-nn|scenario|probab|시나리오|확률/i);
     expect(controlsIn(container, 'details, summary').length).toBe(0);
   });
 
+  it('복기 연습 기록 and the standalone SR / DCA panel are gone from the 요약; no link points at them; stored replay history is left alone', async () => {
+    localStorage.setItem('deck.replay.history.v1', '[{"keep":"me"}]');
+    const api = srApi();
+    const { container } = room({ srApi: api });
+    await waitFor(() => expect(screen.getByTestId('lab-panel').textContent).toContain('2026-11-01 17:00:00 KST'));
+    for (const id of ['hub-practice', 'sr-panel', 'sr-table', 'sr-chart', 'sr-dca', 'tr-src-sr']) expect(screen.queryByTestId(id), id).toBeNull();
+    expect(document.getElementById('hub-practice')).toBeNull();
+    expect(document.getElementById('hub-sr')).toBeNull();
+    expect(container.textContent).not.toContain('복기 연습 기록');
+    expect(container.textContent).not.toContain('SR / DCA');
+    expect(container.textContent).not.toContain('보관(오래됨)');
+    expect(container.querySelector('a[href="#hub-practice"], a[href="#hub-sr"], a[href^="#sr="], a[href="#sr-all"]')).toBeNull();
+    // the 요약 no longer reads the SR feed at all (the 타점 view does, for its chart bands)
+    expect(api.sr).not.toHaveBeenCalled();
+    expect(localStorage.getItem('deck.replay.history.v1')).toBe('[{"keep":"me"}]');
+  });
+
+  it('주의 is shown only when there are alerts — no empty zero-panel on the 요약', async () => {
+    const { unmount } = room({ mode: { ...trading, alerts: [] } });
+    expect(screen.getByTestId('hub-mode-trading').querySelector('section[aria-label="주의"]')).toBeNull();
+    unmount();
+    room({ mode: { ...trading, alerts: [{ level: 'warn', text: '테스트 경고', at: null }] } });
+    expect(screen.getByTestId('hub-mode-trading').querySelector('section[aria-label="주의"]')).toBeTruthy();
+  });
+
   it('#replay is not a sub-screen any more: the hash changes nothing, the room stays and no control appears', async () => {
     const { container } = room();
-    await waitFor(() => expect(screen.getByTestId('sr-table')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('lab-panel')).toBeTruthy());
     go('#replay');
     expect(screen.queryByTestId('hub-practice-screen')).toBeNull();
     expect(screen.queryByTestId('replay-trainer')).toBeNull();
+    expect(screen.queryByTestId('hub-practice')).toBeNull();
     expect(screen.getByTestId('tr-src')).toBeTruthy();
-    expect(screen.getByTestId('sr-panel')).toBeTruthy();
     expect(screen.getByTestId('lab-panel')).toBeTruthy();
-    expect(screen.getByTestId('hub-practice').textContent).toContain('복기 연습 기록');
     expect(controlsIn(container, `button, ${CONTROLS}`).length).toBe(0);
   });
 
-  it('a poll that fails after a good one keeps the zones on screen but says so, instead of passing cached data off as fresh', async () => {
-    vi.useFakeTimers();
-    try {
-      let calls = 0;
-      const api = srApi({ sr: vi.fn(async (s: string | null) => { if (s === null && ++calls > 1) throw new Error('연결 실패'); return srSnap(s); }) });
-      room({ srApi: api });
-      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-      expect(screen.getByTestId('sr-table')).toBeTruthy();
-      expect(screen.queryByTestId('sr-client-stale')).toBeNull();
-      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-      const band = screen.getByTestId('sr-client-stale');
-      expect(band.textContent).toContain('SR 스냅샷 갱신 실패 · 이전 값 표시 중');
-      expect(band.textContent).toContain('연결 실패');
-      expect(band.textContent).toContain('KST');
-      expect(screen.getByTestId('sr-table')).toBeTruthy();
-      expect(screen.getByTestId('tr-src-sr').textContent).toContain('2026-10-31 15:30 KST');
-    } finally { vi.useRealTimers(); }
-  });
-
-  it('a symbol link in the SR section drives the chart from the hash and nothing else re-renders into a control', async () => {
-    const api = srApi();
-    const { container } = room({ srApi: api });
-    await waitFor(() => expect(screen.getByTestId('sr-table')).toBeTruthy());
-    go('#sr=ETHUSDT');
-    await waitFor(() => expect(api.sr).toHaveBeenCalledWith('ETHUSDT'));
-    await waitFor(() => expect(screen.getByTestId('sr-chart').dataset.ranges).toBe('eth'));
-    expect(controlsIn(container, CONTROLS).length).toBe(0);
-    expect(api.sr).toHaveBeenCalledWith(null);
-    expect((api.sr as ReturnType<typeof vi.fn>).mock.calls.filter(([s]) => s === null).length).toBe(1);
-  });
-
-  it('status feed out, SR feed up: the SR card and badge say 상태 미확인, the zones still show; lab out: its card says so, SR unaffected', async () => {
-    const statusDown = srApi({ sr: vi.fn(async (s: string | null) => srSnap(s, { room: null })) });
-    const { unmount } = room({ srApi: statusDown });
-    await waitFor(() => expect(screen.getByTestId('sr-table')).toBeTruthy());
-    const srCard = screen.getByTestId('tr-src-sr');
-    expect(srCard.className).toContain('warn');
-    expect(srCard.querySelector('.hs-badge')!.textContent).toBe('PAPER ONLY · 상태 미확인');
-    expect(srCard.textContent).toContain('응답 없음 · 시간 초과');
-    expect(srCard.textContent).toContain('2026-10-31 15:30 KST');
-    expect(screen.getByTestId('tr-src-lab').className).not.toContain('bad');
-    unmount();
+  it('lab out: its card says so', async () => {
     room({ labApi: labApi({ summary: vi.fn(async () => { throw new Error('ECONNREFUSED'); }) }) });
-    await waitFor(() => expect(screen.getByTestId('sr-table')).toBeTruthy());
     const labCard = await screen.findByTestId('tr-src-lab');
     await waitFor(() => expect(labCard.textContent).toContain('요약 서버 연결 오류'));
     expect(labCard.className).toContain('bad');
     expect(labCard.textContent).toContain('— 미보고');
     expect(labCard.textContent).not.toContain('ECONNREFUSED');
-    expect(screen.getByTestId('tr-src-sr').querySelector('.hs-badge')!.textContent).toBe('PAPER ONLY');
     expect(screen.getByTestId('lab-panel').textContent).toContain('요약 서버 연결 오류');
-  });
-
-  it('a live flag from the room turns the badge red instead of hiding behind PAPER ONLY', async () => {
-    const live = srApi({ sr: vi.fn(async (s: string | null) => { const snap = srSnap(s); return { ...snap, room: { ...snap.room!, paper: { ...snap.room!.paper, adaptiveLive: true } } }; }) });
-    room({ srApi: live });
-    await waitFor(() => expect(screen.getByTestId('sr-table')).toBeTruthy());
-    expect(screen.getByTestId('sr-paper').textContent).toContain('라이브 플래그 감지');
-    expect(screen.getByTestId('sr-paper').className).toContain('bad');
-    expect(screen.getByTestId('tr-src-sr').className).toContain('bad');
   });
 });
 
@@ -290,12 +229,13 @@ describe('내 바이낸스 in the Trading room', () => {
     expect(kids[1]).toBe(screen.getByTestId('hub-trading-tabs'));
     expect(kids[2]).toBe(screen.getByTestId('bn-panel'));
     const panel = screen.getByTestId('bn-panel');
-    for (const id of ['hub-lead', 'tr-room', 'hub-kpis', 'sr-panel', 'lab-panel']) {
+    for (const id of ['hub-lead', 'tr-room', 'hub-kpis', 'lab-panel']) {
       const el = screen.queryByTestId(id);
       if (el) expect(panel.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING, id).toBeTruthy();
     }
     expect(panel.compareDocumentPosition(screen.getByTestId('hub-lead')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(panel.compareDocumentPosition(page.querySelector('section[aria-label="주의"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const attention = page.querySelector('section[aria-label="주의"]');
+    if (attention) expect(panel.compareDocumentPosition(attention) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(panel.querySelectorAll('button, input, select, form, a[href]').length).toBe(0);
   });
 });

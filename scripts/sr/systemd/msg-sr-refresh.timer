@@ -1,0 +1,11 @@
+[Unit]
+Description=MSG SR refresh, hourly at :07
+
+[Timer]
+OnCalendar=*-*-* *:07:00
+RandomizedDelaySec=120
+Persistent=true
+Unit=msg-sr-refresh.service
+
+[Install]
+WantedBy=timers.target

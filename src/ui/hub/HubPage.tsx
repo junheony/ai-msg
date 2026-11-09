@@ -12,10 +12,7 @@ import { modeDef, STATE_LABEL, stateClass } from './modes';
 import { decisionOf, headlineOf, kpisOf, metricText } from './modeFacts';
 import { isTechnical, plain, plainLine, saidError } from './plain';
 import { fmtKstFull, relTime } from './time';
-import { historyStats, readHistory } from './replay/history';
 import { liveSrApi, type SrApi } from './sr/api';
-import { paperBadge, SrPanel } from './sr/SrPanel';
-import { useSrFeed, type SrFeed } from './sr/useSrFeed';
 import { liveLabApi, type LabApi } from './lab/api';
 import { LabPanel } from './lab/LabPanel';
 import { GateBoard, BookBoard, ZoneBoard } from './TradingLab';
@@ -299,17 +296,13 @@ const toneOfLab = (st: LabState | undefined, clientError: string | null): '' | '
 const said = (err: string | null | undefined): string => (err && /[가-힯]/.test(err) ? ` · ${plain(err)}` : '');
 
 /**
- * Where the paper numbers come from, before any of them: one card per source with its PAPER ONLY verdict, the service
- * behind it, the reading's time in KST and a link down to its section. Both sources stay discoverable from the fold.
+ * Where the paper numbers come from: the 연구소 card with its PAPER ONLY verdict, the reading's time in KST and a link
+ * down to its section. SR zones are no longer a card here — they live on the 타점 chart (`#entry`), fresh only.
  */
-export function SourceStrip({ lab, sr }: { lab: LabFeed; sr: SrFeed }) {
+export function SourceStrip({ lab }: { lab: LabFeed }) {
   const snap = lab.response?.snapshot ?? null;
   const labTone = toneOfLab(lab.response?.state, lab.clientError);
   const labState = lab.clientError ?? (lab.response ? LAB_STATE_KO[lab.response.state] + said(lab.response.error) : '불러오는 중…');
-  const all = sr.all;
-  const badge = paperBadge(all);
-  const srOk = all?.feeds.sr.ok ?? false, stOk = all?.feeds.status.ok ?? false;
-  const srTone = !all ? (sr.error ? 'bad' : '') : badge.tone === 'bad' ? 'bad' : !srOk && !stOk ? 'bad' : !srOk || !stOk || all.feeds.sr.stale || all.feeds.status.stale ? 'warn' : '';
   return (
     <div className="tr-src" data-testid="tr-src" aria-label="페이퍼 출처">
       <article className={`hs-card ${labTone}`} data-testid="tr-src-lab">
@@ -322,40 +315,7 @@ export function SourceStrip({ lab, sr }: { lab: LabFeed; sr: SrFeed }) {
         </dl>
         <div className="hs-card-links"><a className="hub-open" href="#hub-lab">연구 증빙으로 ↓</a></div>
       </article>
-      <article className={`hs-card ${srTone}`} data-testid="tr-src-sr">
-        <div className="hs-card-top"><h4><span className="tr-src-name">SR / DCA</span> 지지·저항 · 분할매수(DCA)</h4><span className={`hs-badge tr-src-paper ${badge.tone}`} title={badge.title}>{badge.text}</span></div>
-        <p className="hs-card-sub">트레이딩룸 · 60초 갱신</p>
-        <dl className="hs-rows">
-          <div><dt>SR 스냅샷</dt><dd className={!all ? '' : srOk ? (all.feeds.sr.stale ? 'warn' : 'ok') : 'bad'} title={(all ? all.feeds.sr.error : sr.error) ?? undefined}>{all ? (srOk ? fmtKstFull(all.snapshotAt ?? all.room?.srSnapshot?.mtime ?? null) + (all.feeds.sr.stale ? ' · 이전 값' : '') : `응답 없음${said(all.feeds.sr.error)}`) : sr.error ? `응답 없음${said(sr.error)}` : '불러오는 중…'}</dd></div>
-          <div><dt>룸 상태</dt><dd className={!all ? '' : stOk ? (all.feeds.status.stale ? 'warn' : 'ok') : 'bad'} title={all?.feeds.status.error ?? undefined}>{all ? (stOk ? fmtKstFull(all.room?.generatedAt ?? null) + (all.feeds.status.stale ? ' · 이전 값' : '') : `응답 없음${said(all.feeds.status.error)}`) : '—'}</dd></div>
-          <div><dt>심볼 · 구간</dt><dd>{all ? `${all.symbols.length} · ${all.rangeCount}` : '—'}</dd></div>
-        </dl>
-        <div className="hs-card-links"><a className="hub-open" href="#hub-sr">SR / DCA 지지·저항으로 ↓</a></div>
-      </article>
     </div>
-  );
-}
-
-/**
- * The replay log this browser holds, read-only: counts and the running result. The interactive trainer is not reachable
- * from the Trading room — no link, no sub-screen — so the room stays links-only end to end.
- */
-export function PracticeCard() {
-  const st = useMemo(() => historyStats(readHistory()), []);
-  const pct = (v: number | null) => (v === null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(2)}%`);
-  return (
-    <section id="hub-practice" className="sec open-static tr-sec tr-practice" aria-label="복기 연습 기록" data-testid="hub-practice">
-      <div className="sh"><span className="sec-title">복기 연습 기록</span><span className="n">이 브라우저에 저장된 모의 복기 · 주문 없음</span><span className="cnt">{st.sessions}</span></div>
-      <div className="b">
-        <div className="tr-mini">
-          <div className="tr-mi"><span className="k">세션</span><b>{st.sessions}</b></div>
-          <div className="tr-mi"><span className="k">판단 횟수</span><b>{st.trades}</b></div>
-          <div className={`tr-mi${st.hitRate === null ? '' : st.hitRate >= 0.5 ? ' ok' : ' warn'}`}><span className="k">적중률</span><b>{st.hitRate === null ? '—' : `${Math.round(st.hitRate * 100)}%`}</b></div>
-          <div className={`tr-mi${st.totalPct > 0 ? ' ok' : st.totalPct < 0 ? ' bad' : ''}`}><span className="k">누적 결과</span><b>{pct(st.sessions ? st.totalPct : null)}</b></div>
-        </div>
-        <p className="tr-rule">이 브라우저에 저장된 복기 기록만 읽어 보여줍니다 · 재생·판단 조작 화면은 트레이딩 룸에서 열리지 않습니다</p>
-      </div>
-    </section>
   );
 }
 
@@ -385,10 +345,9 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
     if (!seg || seg === labSegFromHash(window.location.hash)) return;
     try { history.replaceState(history.state, '', labHash(seg)); window.dispatchEvent(new HashChangeEvent('hashchange')); } catch { /* address stays */ }
   }, []);
-  // The Trading room's two paper sources are read once here and shared with the strip and the panels — on the 요약
-  // only: while a 연구소 page shows, the frame is the one thing talking to the lab.
+  // The 연구소 feed is read once here and shared with the strip and the ledger part — on the 요약 only: while a 연구소
+  // page shows, the frame is the one thing talking to the lab. SR is read by the 타점 view only (its chart bands).
   const lab = useLabFeed(labApi, summary);
-  const sr = useSrFeed(srApi, summary);
   // 내 바이낸스: read only while the Trading room's 요약 is open (and the tab visible) — never on the overview pass.
   const binance = useBinanceFeed(binanceApi, summary);
   // 코칭 cards: same gate as the account read (요약 only, paused in 연구소 views) and only once that read shows at least
@@ -416,7 +375,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
   // 게임 mode with the studio collector on: the lobby leads and the old ops view folds under 상세 기록.
   const studio = mode?.id === 'game' ? mode.studio : undefined;
   // The Trading 요약 reads top to bottom: 내 바이낸스 → 좋은자리 후보 → one research status row + a short strategy list →
-  // 주의 → SR. The full boards (lead line, gate ladders, every book, bot table, source cards, KPI tiles, room/engine
+  // 주의 (only when non-empty). The full boards (lead line, gate ladders, every book, bot table, source cards, KPI tiles, room/engine
   // detail, drill-down sections) are kept once, inside the 전체 보기 fold — never repeated above it.
   const tradingDetail = trading && (
     <details className="sec tr-detail" data-testid="tr-detail">
@@ -426,7 +385,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
         {mode?.id === 'trading' && mode.trading?.lab && <GateBoard gate={mode.trading.lab.gate} now={now} />}
         {mode?.id === 'trading' && mode.trading && <BookBoard t={mode.trading} />}
         {mode?.trading?.scoreboard && <TradingScoreboard rows={mode.trading.scoreboard} tag={mode.tag} />}
-        <SourceStrip lab={lab} sr={sr} />
+        <SourceStrip lab={lab} />
         {kpis.length > 0 && <div className="kpis" data-testid="hub-kpis">{kpis.map((k, i) => <Kpi key={i} k={k} />)}</div>}
         {mode?.id === 'trading' && mode.trading && <TradingHome t={mode.trading} now={now} />}
         {mode && sections.map((s, i) => <SectionView key={sectionKeys[i]} s={s} name={mode.name} static />)}
@@ -441,13 +400,13 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
       <BinancePanel feed={binance} now={now} coach={coach} />
       {mode?.id === 'trading' && mode.trading?.lab && <ZoneBoard zones={mode.trading.lab.zones} now={now} />}
       {mode?.id === 'trading' && mode.trading && <TradingSummary t={mode.trading} lab={lab} />}
-      {mode && (
+      {/* 주의 only when there is something to say: an empty zero-panel is not shown on the 요약 */}
+      {mode && mode.alerts.length > 0 && (
         <section className="sec open-static" aria-label="주의">
           <div className="sh"><span className="sec-title">주의</span><span className="cnt">{mode.alerts.length}</span></div>
           <Attention alerts={mode.alerts} now={now} />
         </section>
       )}
-      <SrPanel api={srApi} now={now} feed={sr} />
       {tradingDetail}
       {/* 원장 · 연구 증빙: the paper engine's ledger and the 연구소 summary's evidence read as one section — one heading, each part named by its source */}
       <section id="hub-lab" className="sec open-static tr-sec tr-ledger-sec" aria-label="원장 · 연구 증빙" data-testid="hub-ledger">
@@ -457,7 +416,6 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
           <LabPanel api={labApi} now={now} feed={lab} part />
         </div>
       </section>
-      <PracticeCard />
     </>
   ) : (
     <>

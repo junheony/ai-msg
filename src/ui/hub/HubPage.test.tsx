@@ -189,15 +189,15 @@ describe('HubOverview', () => {
   });
 });
 
-it('mounts the source strip and both panels even when trading data is missing, the evidence block after SR', () => {
+it('mounts the source strip and the evidence panel even when trading data is missing; no standalone SR panel, no 복기 panel', () => {
   const { container } = page('trading', { mode: undefined });
   expect(screen.getByTestId('tr-src')).toBeTruthy();
   expect(screen.getByTestId('lab-panel')).toBeTruthy();
-  expect(screen.getByTestId('sr-panel')).toBeTruthy();
+  expect(screen.queryByTestId('sr-panel')).toBeNull();
+  expect(screen.queryByTestId('hub-practice')).toBeNull();
   expect(container.querySelector('[data-testid="tr-paper"]')).toBeNull();
   const order = [...container.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid'));
-  // the source cards moved into the 전체 보기 fold after the SR panel; the evidence block is still the foot of the room
-  expect(order.indexOf('sr-panel')).toBeLessThan(order.indexOf('tr-detail'));
+  // the source card sits in the 전체 보기 fold; the evidence block is still the foot of the room
   expect(order.indexOf('tr-detail')).toBeLessThan(order.indexOf('tr-src'));
   expect(order.indexOf('tr-src')).toBeLessThan(order.indexOf('lab-panel'));
   expect(screen.getByTestId('tr-detail').contains(screen.getByTestId('tr-src'))).toBe(true);
