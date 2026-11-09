@@ -498,9 +498,9 @@ export function createLoop(deps: LoopDeps) {
           for (const g of await deps.goals().catch((): GoalGap[] => [])) {
             const last = st.goals[g.tab];
             if (last?.day === day || (last?.job && runs.some((r) => sameJob(r, last.job) && (r.alive || r.working)))) continue;
-            const { title, brief } = goalBrief(g, tilde);
+            const { title, brief, actions } = goalBrief(g, tilde);
             const root = `goal:${g.tab}:${day}`;
-            const risks = ownerRisks(risksOf(brief), false);
+            const risks = ownerRisks(risksOf(actions), false);
             if (risks.length) {
               const words = risks.map((k) => RISK_LABEL[k]).join('·');
               const a = await ask({ title: `${title} (${words})`, detail: `탭 목표에서 만든 점검 작업에 ${words} 가 들어 있어 실행하지 않았습니다.\n\n${brief}` }, root, root);

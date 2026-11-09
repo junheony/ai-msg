@@ -67,8 +67,24 @@ export function goalReportLines(report: string): { now: string | null; next: str
   return { now: one('현재'), next: one('다음(?: 작업)?') };
 }
 
-/** The read-only brief for one tab's gap job: measure now against the goal, propose the next job. */
-export function goalBrief(g: GoalGap, tilde: (p: string) => string): { title: string; brief: string } {
+/** What the goal job itself does (fixed, read-only): the risk check reads this, not the quoted goals and alerts. */
+const GOAL_ACTIONS = [
+  '## 할 일',
+  '1. 목표의 각 기준마다 지금 값을 읽기 전용으로 확인한다 (파일·로그·허브 API 읽기만). 값을 못 찾으면 "못 찾음: 어디를 봤는지"를 적는다.',
+  '2. 목표와의 차이가 가장 큰 기준 하나를 고르고, 그 차이를 줄일 다음 작업 하나를 구체적으로 쓴다 (폴더·파일·완료 조건).',
+  '3. 열린 알림이 목표를 막고 있으면 그 원인을 한 줄로 적는다.', '',
+  '## REPORT 형식 (이 줄들을 그대로 쓴다)',
+  '- `현재: <기준별 지금 값 한 줄>`',
+  '- `다음: <다음 작업 제목 한 줄>`',
+  '- `## 다음 단계` 아래에 다음 작업을 1~3줄로 (루프가 이걸로 다음 작업을 만든다).', '',
+  '금지: 실거래·주문·포지션 변경, 키·토큰 출력, ledger 수정, 파일 삭제, 서비스 재시작, 유료 생성, 공개 배포, push. 읽기와 이 잡 폴더에 쓰기만.',
+];
+
+/**
+ * The read-only brief for one tab's gap job: measure now against the goal, propose the next job. `actions` is the part
+ * the job does — the owner's goal ("deployed capital", "소액 라이브") is quoted, not an instruction, so it is not risk-checked.
+ */
+export function goalBrief(g: GoalGap, tilde: (p: string) => string): { title: string; brief: string; actions: string } {
   const title = `목표 점검: ${g.tab} — 목표와 지금의 차이`;
   const brief = [
     `# ${title}`, '',
@@ -81,15 +97,7 @@ export function goalBrief(g: GoalGap, tilde: (p: string) => string): { title: st
     '## 지금 열린 알림 (허브 기준)',
     ...(g.alerts.length ? g.alerts.map((a) => `- [${a.level}] ${a.text}${a.since ? ` (since ${a.since.slice(0, 16)})` : ''}`) : ['- 없음']),
     '',
-    '## 할 일',
-    '1. 목표의 각 기준마다 지금 값을 읽기 전용으로 확인한다 (파일·로그·허브 API 읽기만). 값을 못 찾으면 "못 찾음: 어디를 봤는지"를 적는다.',
-    '2. 목표와의 차이가 가장 큰 기준 하나를 고르고, 그 차이를 줄일 다음 작업 하나를 구체적으로 쓴다 (폴더·파일·완료 조건).',
-    '3. 열린 알림이 목표를 막고 있으면 그 원인을 한 줄로 적는다.', '',
-    '## REPORT 형식 (이 줄들을 그대로 쓴다)',
-    '- `현재: <기준별 지금 값 한 줄>`',
-    '- `다음: <다음 작업 제목 한 줄>`',
-    '- `## 다음 단계` 아래에 다음 작업을 1~3줄로 (루프가 이걸로 다음 작업을 만든다).', '',
-    '금지: 실거래·주문·포지션 변경, 키·토큰 출력, ledger 수정, 파일 삭제, 서비스 재시작, 유료 생성, 공개 배포, push. 읽기와 이 잡 폴더에 쓰기만.',
+    ...GOAL_ACTIONS,
   ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
-  return { title, brief };
+  return { title, brief, actions: GOAL_ACTIONS.join('\n') };
 }
