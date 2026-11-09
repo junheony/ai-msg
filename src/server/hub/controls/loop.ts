@@ -62,7 +62,7 @@ export interface LoopVerdict { at: string; score: number; pass: boolean; attempt
 export interface LoopStall { root: string; run: string; reason: string; at: string }
 
 interface LoopState {
-  handled: Record<string, { at: string; act: LoopAct }>;
+  handled: Record<string, { at: string; act: LoopAct; tries?: number }>;
   launches: { at: string; run: string; job: string; engine: EngineId; depth: number; title?: string }[];
   /** chain root → failure keys of its BLOCKED runs, oldest first. */
   failures: Record<string, string[]>;
@@ -89,6 +89,9 @@ const STEP: Partial<Record<LoopAct, string>> = {
 
 /** `~/ai-msg` or one of its `~/ai-msg-*` worktrees. */
 export const isAiMsg = (cwd: string | null | undefined): boolean => !!cwd && /^(?:~|\/home\/[^/]+)\/ai-msg(?:-[\w.-]+)?\/?$/.test(cwd);
+
+/** How long a failed start waits before its one retry. */
+export const RETRY_FAILED_MS = 20 * 60_000;
 
 const empty = (): LoopState => ({ handled: {}, launches: [], failures: {}, stalled: [], lastTickAt: null, last: null, measured: {}, asked: [], verified: {}, summarized: [] });
 
@@ -223,7 +226,10 @@ export function createLoop(deps: LoopDeps) {
       await fs.appendFile(p.decisions, JSON.stringify(full) + '\n', { mode: 0o600, flag: 'a' });
     }
     st.last = full;
-    if (d.run && d.act !== 'busy' && d.act !== 'no-engine' && d.act !== 'idle' && d.act !== 'graded') st.handled[d.run] = { at: full.ts, act: d.act };
+    if (d.run && d.act !== 'busy' && d.act !== 'no-engine' && d.act !== 'idle' && d.act !== 'graded') {
+      const prev = st.handled[d.run];
+      st.handled[d.run] = { at: full.ts, act: d.act, ...(d.act === 'failed' ? { tries: (prev?.act === 'failed' ? prev.tries ?? 1 : 0) + 1 } : {}) };
+    }
     if (!repeat && deps.log && STEP[d.act]) {
       const name = d.run && /^jobs:/.test(d.run) ? d.run.slice(5) : null;
       const jobDir = d.job ?? (name ? `~/jobs/${name}` : undefined);
@@ -425,8 +431,10 @@ export function createLoop(deps: LoopDeps) {
         // a chain with a run still working waits for it (another chain may go)
         const aliveRoots = new Set(runs.filter((r) => r.loop && (r.alive || r.working)).map((r) => r.loop!.root));
         const stalledRoots = new Set(st.stalled.map((s) => s.root));
+        // a start that failed (a refusal from an older guard, a spawn error) is tried once more after RETRY_FAILED_MS
+        const open = (id: string) => { const h = st.handled[id]; return !h || (h.act === 'failed' && (h.tries ?? 1) < 2 && now() - Date.parse(h.at) >= RETRY_FAILED_MS); };
         const cands = runs.filter((r) =>
-          (r.root === 'jobs' || r.root === 'wt') && r.hasReport && !r.locked && !r.alive && !r.working && !st.handled[r.id] &&
+          (r.root === 'jobs' || r.root === 'wt') && r.hasReport && !r.locked && !r.alive && !r.working && open(r.id) &&
           r.endedAt !== null && Date.parse(r.endedAt) >= since &&
           (r.statusKind === 'done' || ((r.statusKind === 'blocked' || r.statusKind === 'partial') && !!r.loop)) &&
           // with a grader, a finished run goes on only once it is graded
@@ -459,9 +467,12 @@ export function createLoop(deps: LoopDeps) {
             const original = deps.jobs.brief ? await deps.jobs.brief(r.id).catch(() => null) : null;
             const title = `수정 ${v.attempt + 1}/${MAX_FIXES} — ${r.title.replace(/^수정 \d\/\d — /, '')}`.slice(0, 110);
             const aiMsgRun = isAiMsg(r.root === 'wt' ? r.path : r.cwd);
-            // outside ai-msg, a job whose own brief changed live things (restart, deploy, merge, delete) is fixed read-only
-            const readOnly = !aiMsgRun && ownerRisks(risksOf(original ?? ''), false).length > 0;
-            const brief = full ? fixBrief({ original: original ?? `# ${r.title}`, verdict: full, reportPath: r.path, readOnly }) : `${original ?? `# ${r.title}`}\n\n## 검증에서 돌려보냄\n${v.score}점 — 기준 미달. 이전 REPORT(${r.path}) 를 읽고 부족한 점을 고친다.`;
+            // outside ai-msg a job changed live things (units, disks, data) the loop cannot test or undo: its fix only
+            // gathers evidence and rewrites the REPORT; a change it still needs goes to 승인함 from inside the run
+            const readOnly = !aiMsgRun;
+            const lessonText = deps.learn ? await deps.learn.lessonLines().catch(() => '') : '';
+            const fixText = full ? fixBrief({ original: original ?? `# ${r.title}`, verdict: full, reportPath: r.path, readOnly }) : `${original ?? `# ${r.title}`}\n\n## 검증에서 돌려보냄\n${v.score}점 — 기준 미달. 이전 REPORT(${r.path}) 를 읽고 부족한 점을 고친다.`;
+            const brief = lessonText ? `${fixText}\n\n${lessonText}` : fixText;
             // what the grader asks a fix to do: keys, trading or push in it are the owner's (the brief's own rules send a
             // restart, merge or delete to 승인함 from inside the run, so those do not stop it here)
             const fixRisks = risksOf((full?.fixes ?? []).join('\n')).filter((k) => k === 'key' || k === 'trading' || k === 'push');

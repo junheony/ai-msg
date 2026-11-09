@@ -122,6 +122,7 @@ describe('the closed loop', () => {
   let answers: string[];
   let prompts: string[];
   let scans: number;
+  let spawnFail: boolean;
   const pick: Pick = { account: 'c', weeklyPct: 40, ok: true };
 
   const mk = () => {
@@ -130,7 +131,7 @@ describe('the closed loop', () => {
     const learn = createLearn({ dir, home, now: () => t, approvals, reverts: async () => [], report: (r) => fs.readFile(path.join(home, r.path.slice(2), 'REPORT.md'), 'utf8').catch(() => null) });
     const jobs = createJobs({
       home, now: () => t, selfPid: 10, parentPid: 9, pickClaude: async () => 'c', lessons: () => learn.lessonLines(),
-      spawnDetached: async (argv, o) => { const pid = nextPid++; spawned.push({ argv, cwd: o.cwd }); procs.set(pid, { pid, alive: true, startTime: 's', cwd: o.cwd, cmdline: argv.join('\0'), cgroup: '' }); await fs.writeFile(o.logFile, 'started\n'); return pid; },
+      spawnDetached: async (argv, o) => { if (spawnFail) throw new Error('spawn 실패'); const pid = nextPid++; spawned.push({ argv, cwd: o.cwd }); procs.set(pid, { pid, alive: true, startTime: 's', cwd: o.cwd, cmdline: argv.join('\0'), cgroup: '' }); await fs.writeFile(o.logFile, 'started\n'); return pid; },
       proc: async (pid) => procs.get(pid) ?? null,
       kill: (pid) => { const p = procs.get(pid); if (p) p.alive = false; },
     });
@@ -162,7 +163,7 @@ describe('the closed loop', () => {
     await fs.mkdir(path.join(home, 'ai-msg-wt'), { recursive: true });
     await fs.writeFile(path.join(home, 'ai-msg-wt', '.git'), `gitdir: ${home}/ai-msg/.git/worktrees/ai-msg-wt\n`);
     await fs.mkdir(path.join(home, 'ai-msg', '.git'), { recursive: true });
-    t = NOW; procs = new Map(); spawned = []; nextPid = 5000; answers = []; prompts = []; scans = 0;
+    t = NOW; procs = new Map(); spawned = []; nextPid = 5000; answers = []; prompts = []; scans = 0; spawnFail = false;
   });
 
   it('grades on another seat, sends a weak run back with the fixes, then continues the passed fix with its lessons', async () => {
@@ -187,6 +188,7 @@ describe('the closed loop', () => {
     const fixBriefTxt = await fs.readFile(path.join(fixDir, 'BRIEF.md'), 'utf8');
     expect(fixBriefTxt).toContain('검증에서 돌려보냄 (1/2)');
     expect(fixBriefTxt).toContain('npm test 결과를 REPORT 에 적는다');
+    expect(fixBriefTxt).toContain('채점 지적: REPORT 에 테스트 숫자를 적는다');
     expect(prompts[0]).toContain('## 보고서');
     // 2) the fix ends with numbers → graded 85 → its REPORT's next step launches, carrying the lesson and the constraint
     await finish('## 요약\n고침. Tests 12 passed\n## 다음 단계\n- 문서 보강\nSTATUS: DONE');
@@ -231,7 +233,7 @@ describe('the closed loop', () => {
     expect((await loop.status()).stalled[0]!.reason).toContain('검증 미달 3회');
   });
 
-  it('a restart in the grader\'s words does not stop a fix; a push does; a live job outside ai-msg is fixed read-only', async () => {
+  it('a restart in the grader\'s words does not stop a fix; a push does; a job outside ai-msg is fixed read-only', async () => {
     const { loop } = mk();
     await loop.setEnabled(true);
     t += 60_000;
@@ -256,6 +258,28 @@ describe('the closed loop', () => {
     expect(pending).toHaveLength(1);
     expect(pending[0]!.locked).toBeFalsy();
     expect(pending[0]!.detail).toContain('브랜치를 push 한다');
+  });
+
+  it('tries a failed start once more after 20 minutes, then leaves it', async () => {
+    const { loop } = mk();
+    await loop.setEnabled(true);
+    t += 60_000;
+    const d = path.join(home, 'jobs', 'a');
+    await fs.mkdir(d, { recursive: true });
+    await fs.writeFile(path.join(d, 'BRIEF.md'), '# a\n작업 폴더: `~/ai-msg-wt`\n');
+    await fs.writeFile(path.join(d, 'REPORT.md'), '## 다음 단계\n- 문서 보강\nSTATUS: DONE');
+    await touch(d);
+    t += 60_000;
+    spawnFail = true;
+    answers.push('{"score":90,"issues":[],"fixes":[],"rules":[],"next":[]}');
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'failed' });
+    t += 5 * 60_000;
+    expect((await loop.tick()).map((x) => x.act)).not.toContain('failed');
+    t += 20 * 60_000;
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'failed' });
+    t += 25 * 60_000;
+    expect((await loop.tick()).map((x) => x.act)).not.toContain('failed');
+    expect(spawned).toHaveLength(0);
   });
 
   it('writes the day summary once the day is over', async () => {
