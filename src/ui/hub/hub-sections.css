@@ -11,12 +11,20 @@
 .hs-card-top h4 { margin: 0; font-family: var(--hub-font); font-size: var(--fs-lg); font-weight: 600; line-height: 1.15; color: var(--fg-strong); min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
 .hs-card-top .hub-st { margin-left: auto; }
 .hs-badge { font-family: var(--hub-font); font-size: var(--fs-xs); font-weight: 500; letter-spacing: .2px; padding: 1px 7px; border-radius: var(--r-full); border: 1px solid var(--glass-line); color: var(--muted); white-space: nowrap; }
+.hs-badge.ok { color: var(--hub-ok); background: var(--hub-ok-soft); border-color: transparent; font-weight: 600; }
+.hs-badge.warn { color: var(--hub-warn); background: var(--hub-warn-soft); border-color: transparent; font-weight: 600; }
+.hs-badge.bad { color: var(--hub-bad); background: var(--hub-bad-soft); border-color: transparent; font-weight: 600; }
+.hs-badge.info { color: var(--hub-info); background: var(--hub-info-soft); border-color: transparent; font-weight: 600; }
 .hs-card-sub { margin: 0; font-size: var(--fs-xs); color: var(--muted); line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; }
 .hs-rows { margin: 0; display: flex; flex-direction: column; }
 .hs-rows > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; min-height: 26px; padding: 3px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); min-width: 0; }
 .hs-rows > div:last-child { border-bottom: 0; }
 .hs-rows dt { color: var(--muted); flex: 0 1 auto; min-width: min(100%, 10ch); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hs-rows dd { margin: 0; font-family: var(--hub-font); font-size: var(--fs-base); font-weight: 500; color: var(--fg-strong); font-variant-numeric: tabular-nums; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+/* Stacked rows: label above a sentence or a path (작업 카드). */
+.hs-rows.stack > div { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 2px; padding: 6px 0; }
+.hs-rows.stack dt { font-size: var(--fs-xs); min-width: 0; }
+.hs-rows.stack dd { margin-left: 0; text-align: left; font-size: var(--fs-sm); font-weight: 400; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
 .hs-rows dd.ok { color: var(--hub-ok); }
 .hs-rows dd.warn { color: var(--hub-warn); }
 .hs-rows dd.bad { color: var(--hub-bad); }

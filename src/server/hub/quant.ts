@@ -6,6 +6,7 @@
  */
 import path from 'node:path';
 import type { HubAlert, HubCardItem, HubChartSeries, HubKpi, HubLevel, HubMetricValue, HubMode, HubSection, HubSource, HubState } from '../../shared/hub-types';
+import { agentSections, agentSource, readAgentCards } from './quantAgents';
 import { DATA_KO, IOC_JOBS, PROCESS_KO, RESEARCH_KO, readG1, readHs, readIocJob, readStopEvidence } from './quantResearch';
 import { DAY_MS, HOUR_MS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, UNIT_STATE_KO, agoFrom, arr, downMode, fmtDate, fmtInt, fmtKrw, fmtKst, fmtNum, isObj, kpi, latestIso, num, objs, page, scrub, sec, showUnit, slowCache, sortAlerts, str, toIso, unitInfo, type HubDeps, type UnitInfo } from './shared';
 
@@ -259,6 +260,8 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const researchP = Promise.all([readG1(deps, now), Promise.all(IOC_JOBS.map((j) => readIocJob(deps, j))), readHs(deps), readStopEvidence(deps)]);
   const [{ data, source, stale: snapshotStale, at: snapshotAt }, fr, accountMetadata] = await Promise.all([snapshotOf(deps), friendsOf(deps).catch(() => ({ value: null, at: null, stale: true, error: '오류' })), accountMetadataOf(deps).catch(() => [])]);
   const [g1, iocJobs, hs, stopEv] = await researchP;
+  const agentCards = await readAgentCards(deps);
+  const agentSrc = agentSource(agentCards, now, Math.max(0, deps.now() - t0));
   const friendsSrc: HubSource = { name: 'friends_snapshot.json', ok: fr.value !== null && !fr.stale, ms: Math.max(0, deps.now() - t0), ...(fr.error ? { error: fr.error } : fr.value === null ? { error: '파일 없음' } : {}) };
   const snap = isObj(data) ? data : null;
   if (!snap && !fr.value && !g1.latestDay && !g1.heartbeatAt) return { ...downMode('quant', 'QUANT', source, links), sources: [source, friendsSrc] };
@@ -527,6 +530,7 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   sections.push(sec.cards('지금 검증 중', [g1Card, modelCard], { cols: 2, open: true, note: 'PAPER 전용 · 실주문 없음' }));
   if (g1.criteria.length) sections.push(sec.list('8개 기준 — 중간 현황', g1.criteria.map((c) => ({ text: c.label, level: c.pass === true ? 'ok' as const : c.pass === false ? 'warn' as const : 'info' as const, hint: c.pass === true ? '지금 충족' : c.pass === false ? '아직 미충족' : '값 없음' })), { open: false, note: '판정 아님 · 규칙 변경 근거로 쓰지 않음' }));
   sections.push(sec.cards('IOC 연구', iocCards, { cols: 3, open: true, note: '연구 전용 · 실주문·수집기 제어 없음' }));
+  sections.push(...agentSections(agentCards, now));
   sections.push(sec.table('HS_N4 저장 결과 — HOLD 3일', ['구간 (KST)', '회차', '결과', 'NONBN_COMB P / R / n', 'COMB P / R / n', '위약 P', '해시'], hsRows, { open: true, num: [], note: 'FOUND 는 정해 둔 재현 기준일 뿐 — 거래소 시각 기준 · 다른 팩에 노출된 날 · 독립성 미검증 · 실거래 허가나 수익 인증이 아님' }));
   if (accounts.length) sections.push(sec.cards(`친구 계정 관측 (${accounts.length})`, cards, { cols: 3, open: true, note: friendNote }));
   else sections.push(sec.text('친구 계정 관측 (0)', `등록된 계정 정보 없음${fr.error ? ` (${plainErr(fr.error)})` : ''}. 30분 타이머와 상태 폴더를 확인.`, { open: true }));
@@ -541,7 +545,7 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const metrics: Record<string, HubMetricValue> = { 'G1': g1.daysDone === null ? '—' : `${g1.daysDone}/${g1.daysNeeded}일`, 'mid': mid?.mean === null || mid?.mean === undefined ? '—' : fmtBp(mid.mean), 'IOC 연구': activeJobs.length ? `${activeJobs.length}건 진행` : '—', '친구 계정': accounts.length };
   if (lastActivity) metrics['생성'] = agoFrom(lastActivity, now);
   const researchSrc: HubSource = { name: 'G1 · IOC 연구 파일', ok: g1.reasons.length === 0, ms: Math.max(0, deps.now() - t0), ...(g1.reasons.length ? { error: g1.reasons.slice(0, 2).join(' · ') } : {}) };
-  return { id: 'quant', name: 'QUANT', state, lastActivity, metrics, alerts: sortAlerts(alerts), links, sources: [source, friendsSrc, researchSrc], tag: 'PAPER', page: page(headline, decision, kpis, sections) };
+  return { id: 'quant', name: 'QUANT', state, lastActivity, metrics, alerts: sortAlerts(alerts), links, sources: [source, friendsSrc, researchSrc, agentSrc], tag: 'PAPER', page: page(headline, decision, kpis, sections) };
 }
 
 const addDay = (day: string, n: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);

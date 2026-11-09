@@ -50,13 +50,17 @@ export interface HubKpi {
 /** One card in a `cards` section: an account, a printer, an episode, a game, a unit. */
 export interface HubCardItem {
   title: string;
-  /** A badge next to the title (호스트, 전략, 버전). */
+  /** A badge next to the title (호스트, 전략, 버전, 작업 상태). */
   badge?: string;
+  /** Colours the badge when it carries a status (진행중 · 완료 · 실패); without it the badge stays neutral. */
+  badgeTone?: 'ok' | 'warn' | 'bad' | 'info';
   state?: HubState;
   /** A one-line status under the title. */
   sub?: string;
   /** Label → value rows (short). `status` colours the value. */
   rows: { label: string; value: string; status?: 'ok' | 'warn' | 'bad' | 'info' }[];
+  /** Label above value, left-aligned and wrapping: for rows whose values are sentences or paths, not figures. */
+  stack?: boolean;
   /** A sparkline (equity, PnL); values only, oldest first. */
   spark?: { values: (number | null)[]; label?: string; unit?: string };
   /** Links out (플레이, 영상, 원본). */
