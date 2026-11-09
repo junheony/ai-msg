@@ -338,7 +338,7 @@ export function opsMapOf({ modes, game, ctl, runs, recs, since, now, org = null 
   for (const j of o?.jobs ?? []) if (j.queuedAt) add(`q:${j.id}`, j.queuedAt, 'route', 'PM', goalTitle(j.goal), `배정${j.engine ? `, ${engineName(j.engine, ctl) || j.engine}` : ''}`, 'info');
   for (const g of o?.grades ?? []) {
     const v = VERDICT[g.verdict];
-    add(`g:${g.job}-${g.at}`, g.at, 'grade', '채점자', jobGoal.get(g.job) ?? '작업', `${v.word}${g.score !== null ? ` ${g.score}점` : ''}${g.lessons.length ? `, 교훈 ${g.lessons.length}건` : ''}`, v.tone);
+    add(`g:${g.job}-${g.at}`, g.at, 'grade', '채점자', jobGoal.get(g.job) ?? g.job, `${v.word}${g.score !== null ? ` ${g.score}점` : ''}${g.lessons.length ? `, 교훈 ${g.lessons.length}건` : ''}`, v.tone);
   }
   const sorted = log.filter((e) => Number.isFinite(t(e.at)) && t(e.at) <= now + 60_000).sort((a, b) => t(b.at) - t(a.at));
 

@@ -95,7 +95,7 @@ describe('opsMapOf', () => {
     expect(m.grade).toMatchObject({ source: 'org', done: 1, blocked: 1, total: 2, held: 1 });
     expect(m.stations.learn.figure).toBe(2);
     expect(m.ownerCards).toHaveLength(1);
-    expect(m.log.filter((e) => e.stage === 'grade').map((e) => e.text)).toContain('작업 다시 하기 20점, 교훈 2건');
+    expect(m.log.filter((e) => e.stage === 'grade').map((e) => e.text)).toContain('a 다시 하기 20점, 교훈 2건');
   });
 
   it('keeps 연결 안 됨 when the org is not linked', () => {
