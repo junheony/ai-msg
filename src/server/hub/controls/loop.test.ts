@@ -227,6 +227,22 @@ describe('self-improvement loop', () => {
     expect(st.today).toBe(0);
   });
 
+  it('at the daily cap a chain waits but the day\'s 목표 점검 still starts', async () => {
+    const jobs = mkJobs();
+    await fs.mkdir(path.join(root, 'loop'), { recursive: true });
+    await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 1 }));
+    let goals: { tab: string; goals: string[]; source: string; where: null; file: string; alerts: never[] }[] = [];
+    const loop = createLoop({ root, home, now: () => t, jobs, approvals: createApprovals({ root, now: () => new Date(t) }), pick: async () => pick, openAiLimited: async () => openAi, goals: async () => goals });
+    t += 60_000;
+    await job('a', '## 다음 단계\n- 테스트 추가\nSTATUS: DONE');
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched' });
+    await finish('## 다음 단계\n- 문서 추가\nSTATUS: DONE');
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'daily-cap' });
+    goals = [{ tab: 'quant', goals: ['Sharpe'], source: '', where: null, file: path.join(home, 'q.md'), alerts: [] }];
+    t += 60_000;
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', goal: 'quant' });
+  });
+
   it('a chain waiting on an owner decision (승인 대기: <id>, still pending) drafts nothing until it is decided', async () => {
     const jobs = mkJobs();
     const approvals = createApprovals({ root, now: () => new Date(t) });

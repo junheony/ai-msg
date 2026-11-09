@@ -432,8 +432,10 @@ export function createLoop(deps: LoopDeps) {
       // set once the tick knows them: the caps gate a launch, not the bookkeeping (a chain still stops, waits or asks)
       let capped: string | null = null;
       let seatFull: string | null = null;
+      let goalTurn = async (): Promise<boolean> => false;
       const launchStep = async (o: { r: { id: string; statusKind: RunItem['statusKind'] }; title: string; brief: string; cwd: string | null; loop: RunLoop; route?: RouteVerdict | null; act: 'launched' | 'sent-back'; note: string; goal?: string }): Promise<LoopDecision[]> => {
-        if (capped && !o.goal) { await done({ act: 'daily-cap', why: capped }); return out; }
+        // at the cap a chain cannot start; a 목표 점검 (outside the cap) takes the tick instead
+        if (capped && !o.goal) { if (!(await goalTurn())) await done({ act: 'daily-cap', why: capped }); return out; }
         const eng = seatFull ? await overflow(seatFull, o.cwd) : await chooseEngine(cfg);
         if (!eng.engine) { await done({ act: seatFull ? 'busy' : 'no-engine', run: o.r.id, why: eng.why }); return out; }
         // the seat check wins (a full Claude week → Codex); otherwise the router's engine: Codex, or Claude with its model.
@@ -513,6 +515,7 @@ export function createLoop(deps: LoopDeps) {
           }
           return false;
         };
+        goalTurn = goalStep;
         // a chain with a run still working waits for it (another chain may go)
         const aliveRoots = new Set(runs.filter((r) => r.loop && (r.alive || r.working)).map((r) => r.loop!.root));
         const stalledRoots = new Set(st.stalled.map((s) => s.root));
