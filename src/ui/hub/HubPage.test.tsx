@@ -270,14 +270,21 @@ it('keeps yapping source failures inside the collapsed source panel and only cou
   expect(footer.textContent).not.toMatch(/api|실패|시간 초과/);
   expect(container.querySelector('.ph .hub-src-list')).toBeNull();
   // Owner-facing names only: no endpoint paths in the panel.
-  expect(panel.textContent).toContain('야핑봇 데이터시간 초과');
-  expect(panel.textContent).not.toContain('/api/');
+  const visible = (el: Element) => { const c = el.cloneNode(true) as Element; c.querySelectorAll('.yp-raw').forEach((n) => n.remove()); return c.textContent ?? ''; };
+  expect(visible(panel)).toContain('야핑봇 데이터시간 초과');
+  expect(visible(panel)).not.toContain('/api/');
+  // main's `기록 N` numbering and the 원문 보기 fold stay; the raw endpoint lives only inside the fold.
+  expect(panel.querySelectorAll('li')[0].textContent).toContain('기록 1');
+  expect(panel.querySelector('.yp-raw summary')?.textContent).toBe('원문 보기');
+  expect(panel.querySelector('.yp-raw pre')?.textContent).toContain('/api/0');
 });
 it('names yapping sources in plain words and drops transport codes', () => {
   const y = mode('yapping');
   const sources = [{ name: '/api/hub_summary', ok: false, ms: 0, error: '야핑봇 요약 API 대기 중 · HTTP 404' }, { name: '/api/tg_status', ok: true, ms: 1 }, { name: 'systemd', ok: true, ms: 0 }, { name: '자동 성장 기록', ok: true, ms: 0 }];
   const { container } = page('yapping', { mode: { ...y, sources, page: { headline: '', decision: '', kpis: [], sections: [] } } });
-  const rows = [...container.querySelectorAll('.yp-sources li')].map((li) => [...li.querySelectorAll('span')].map((s) => s.textContent));
+  const rows = [...container.querySelectorAll('.yp-sources li')].map((li) => [...li.querySelectorAll(':scope > span')].map((s) => s.textContent));
   expect(rows).toEqual([['야핑봇 요약', '야핑봇 요약 API 대기 중'], ['텔레그램 발송 상태', '연결됨'], ['야핑봇 서비스', '연결됨'], ['자동 성장 기록', '연결됨']]);
-  expect(container.querySelector('.yp-sources')!.textContent).not.toMatch(/\/api\/|systemd|HTTP \d/);
+  const shown = container.querySelector('.yp-sources')!.cloneNode(true) as Element;
+  shown.querySelectorAll('.yp-raw').forEach((n) => n.remove());
+  expect(shown.textContent).not.toMatch(/\/api\/|systemd|HTTP \d/);
 });

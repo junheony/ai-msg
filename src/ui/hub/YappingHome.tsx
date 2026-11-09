@@ -81,7 +81,7 @@ export function YappingHome({ mode, now }: { mode: HubMode; now: number }) {
     <YappingSummaryAreas summary={mode.summary} now={now} />
     <Recent sections={latest} now={now} />
     <Rising feed={mode.rising} now={now} />
-    <details className="yp-sources"><summary><span>기록 연결 상태</span><span>{!mode.sources.length ? '미확인' : failedSources ? `${failedSources}곳의 기록을 읽지 못했어요` : '모두 연결됨'}</span></summary><div className="yp-source-body"><ul>{mode.sources.map((source, i) => <li key={`${source.name}-${i}`}><span>{yappingSourceLabel(source.name)}</span><span>{source.ok ? '연결됨' : yappingSourceError(source.error)}</span></li>)}</ul></div></details>
+    <details className="yp-sources"><summary><span>기록 연결 상태</span><span>{!mode.sources.length ? '미확인' : failedSources ? `${failedSources}곳의 기록을 읽지 못했어요` : '모두 연결됨'}</span></summary><div className="yp-source-body"><ul>{mode.sources.map((source, i) => <li key={`${source.name}-${i}`}><span>{yappingSourceLabel(source.name)}</span><span>{source.ok ? '연결됨' : yappingSourceError(source.error)}</span><small>기록 {i + 1}</small><RawNote text={[source.name, source.error].filter(Boolean).join('\n')} /></li>)}</ul></div></details>
   </div>;
 }
 

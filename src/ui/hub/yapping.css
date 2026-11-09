@@ -88,7 +88,8 @@
 .yp-sources summary > span + span { margin-left: 16px; font-size: var(--fs-xs); }
 .yp-source-body { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 0 4px 16px; }
 .yp-source-body ul { margin: 0; padding: 0; list-style: none; }
-.yp-source-body li, .yp-source-body dl > div { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 8px; }
+.yp-source-body li, .yp-source-body dl > div { display: flex; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; margin: 0 0 8px; }
+.yp-source-body li > .yp-raw { flex-basis: 100%; }
 .yp-source-body dl, .yp-source-body dd { margin: 0; }
 .yp-source-body dd { text-align: right; }
 .yp-home a:focus-visible, .yp-sources summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 3px; }
