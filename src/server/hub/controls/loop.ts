@@ -419,7 +419,8 @@ export function createLoop(deps: LoopDeps) {
         // 검증: grade what ended (another seat, verify.ts) before anything is continued or sent back
         if (deps.verify) await verifyStep(deps.verify, st, runs, cfg, since, done);
         if (todayCount(st) >= cfg.dailyCap) { await done({ act: 'daily-cap', why: `오늘 ${todayCount(st)}/${cfg.dailyCap}회` }); return out; }
-        const claudeAlive = runs.filter((r) => r.engine === 'claude' && (r.alive || r.working)).length;
+        // the cap counts workers really on it (a PID whose log still moves); a PID left behind for days does not hold a seat
+        const claudeAlive = runs.filter((r) => r.engine === 'claude' && (r.live !== undefined ? r.live || !!r.working : r.alive || !!r.working)).length;
         if (claudeAlive >= cfg.maxClaude) { await done({ act: 'busy', why: `Claude 작업 ${claudeAlive}/${cfg.maxClaude}개 실행 중` }); return out; }
         // a chain with a run still working waits for it (another chain may go)
         const aliveRoots = new Set(runs.filter((r) => r.loop && (r.alive || r.working)).map((r) => r.loop!.root));
@@ -458,6 +459,15 @@ export function createLoop(deps: LoopDeps) {
             const original = deps.jobs.brief ? await deps.jobs.brief(r.id).catch(() => null) : null;
             const title = `수정 ${v.attempt + 1}/${MAX_FIXES} — ${r.title.replace(/^수정 \d\/\d — /, '')}`.slice(0, 110);
             const brief = full ? fixBrief({ original: original ?? `# ${r.title}`, verdict: full, reportPath: r.path }) : `${original ?? `# ${r.title}`}\n\n## 검증에서 돌려보냄\n${v.score}점 — 기준 미달. 이전 REPORT(${r.path}) 를 읽고 부족한 점을 고친다.`;
+            // the grader's fixes are new asks: an owner risk in them (outside ai-msg's ship step) goes to 정하실 일, not to a run
+            const fixRisks = ownerRisks(risksOf([...(full?.fixes ?? []), ...(full?.issues ?? [])].join('\n')), isAiMsg(r.root === 'wt' ? r.path : r.cwd));
+            if (fixRisks.length) {
+              const words = fixRisks.map((k) => RISK_LABEL[k]).join('·');
+              const id = await deps.approvals.request({ title: `${title} (${words})`, detail: `검증 ${v.score}점으로 돌려보낼 수정 작업에 ${words} 가 들어 있어 실행하지 않았습니다.\n\n${brief}`, from: 'msg-loop', mode: 'msg' });
+              st.asked.push({ id, root, run: r.id });
+              await done({ act: 'to-approval', run: r.id, approval: id, score: v.score, why: `수정 지시에 ${words} → 정하실 일` });
+              continue;
+            }
             // the same folder as the run it fixes (a job that never named one runs in its job folder); never the main checkout
             let fixCwd = r.root === 'wt' ? r.path : r.cwd ?? (await deps.jobs.nextDraft(r.id).catch(() => null))?.cwd ?? null;
             const fixAbs = fixCwd ? (fixCwd.startsWith('~/') ? path.join(deps.home, fixCwd.slice(2)) : fixCwd) : null;
