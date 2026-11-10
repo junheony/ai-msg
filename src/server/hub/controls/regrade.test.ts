@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createApprovals } from './approvals';
 import { createCardActs, parseCard } from './cardacts';
 import { briefOnly, createJobs, JobError, type ProcInfo } from './jobs';
-import { createLoop, type Pick } from './loop';
+import { createLoop, type LoopDecision, type Pick } from './loop';
 import { createLearn } from './loop-learn';
 import { candidates, createPrecheck, vet, type ExecFn } from './precheck';
 import { createVerify, otherAccount } from './verify';
@@ -248,7 +248,7 @@ describe('loop 작업 전 검사 · 새 코드로 다시 채점', () => {
     return d;
   };
   const stateFile = () => path.join(root, 'loop', 'state.json');
-  const stateOf = async () => JSON.parse(await fs.readFile(stateFile(), 'utf8')) as { stalled: { root: string; run: string; reason: string }[]; regrading?: Record<string, string>; verified: Record<string, { score: number; pass: boolean }> };
+  const stateOf = async () => JSON.parse(await fs.readFile(stateFile(), 'utf8')) as { stalled: { root: string; run: string; reason: string }[]; regrading?: Record<string, string>; verified: Record<string, { score: number; pass: boolean }>; last: LoopDecision | null };
 
   beforeEach(async () => {
     home = await fs.mkdtemp(path.join(os.tmpdir(), 'regrade-'));
