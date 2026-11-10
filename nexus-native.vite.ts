@@ -89,6 +89,8 @@ const OVERRIDES: Record<string, string> = {
   'app/scanners/page.tsx': path.join(HERE, 'src/ui/nexus/sys/ScannersNative.tsx'),
   'app/exec/page.tsx': path.join(HERE, 'src/ui/nexus/sys/ExecNative.tsx'),
   'app/health/page.tsx': path.join(HERE, 'src/ui/nexus/sys/HealthNative.tsx'),
+  // 책상: 원본 그대로 + 맨 위 '정하실 일'을 허브 버튼(TabChoice)으로. 원본의 눌리지 않는 결정 표·'결정됨' 칩은 가린다(2026-11-10).
+  'app/desk/page.tsx': path.join(HERE, 'src/ui/nexus/desk/DeskNative.tsx'),
 };
 /** 대체 화면이 원본에서 빌려 쓰는, 원본이 export 하지 않은 부품 — 변환 단계에서 named export 를 덧붙인다. */
 const EXPOSE: Record<string, string[]> = {
