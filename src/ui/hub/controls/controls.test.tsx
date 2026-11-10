@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { HubView } from '../HubView';
 import { hubStatusFixture } from '../__fixtures__/status';
 import type { HubFeed } from '../useHubStatus';
+import { shortTitle } from './Approvals';
 import { createCtlApi, type CtlApi } from './api';
 import type { ApprovalItem, ControlsState, RunItem } from './types';
 
@@ -101,7 +102,7 @@ describe('hub controls on the 개요', () => {
     expect(screen.queryByTestId('ctl-acts-trading')).toBeNull();
   });
 
-  it('collapses to a chip when nothing is hub-decidable on a mode page', async () => {
+  it('collapses to a strip when nothing is hub-decidable on a mode page', async () => {
     const s = state();
     s.approvals.pending = [appr({ id: 'nx1', mode: 'nexus', kind: 'deploy', title: 'NEXUS callJson timeout', locked: 'nexus-engine', lockedLabel: LOCK })];
     s.approvals.decided = [appr({ id: 'nx0', mode: 'nexus', kind: 'deploy', title: 'NEXUS makeSwr', locked: null, decision: { status: 'approved', by: 'owner', at: '2026-11-09T17:01:24.000Z', note: 'done', hook: 'none' } })];
@@ -109,14 +110,48 @@ describe('hub controls on the 개요', () => {
     view(api, 'nexus');
     const inbox = await screen.findByTestId('approval-inbox');
     expect(inbox.tagName.toLowerCase()).toBe('details');
-    expect(inbox.getAttribute('data-idle')).not.toBeNull();
     expect((inbox as HTMLDetailsElement).open).toBe(false);
-    expect(inbox.textContent).toMatch(/승인함 0/);
-    expect(inbox.textContent).toMatch(/최근 결정 1건/);
-    expect(inbox.querySelector('summary.ctl-inbox-chip')).toBeTruthy();
+    const strip = within(inbox).getByTestId('approval-strip');
+    expect(strip.textContent).toMatch(/^승인함/);
+    expect(strip.textContent).toMatch(/다른 곳 1건 · 최근 결정 1건/);
     (inbox as HTMLDetailsElement).open = true;
     expect(await screen.findByTestId('approval-nx1')).toBeTruthy();
     expect(within(screen.getByTestId('approval-nx1')).getByTestId('approval-locked')).toBeTruthy();
+  });
+
+  it('a mode page folds even a decidable request into `승인 N건 ›`: short title, the filed one and its paths under 자세히, buttons when opened', async () => {
+    const s = state();
+    const long = 'stock-arb-engine 재시작 — 10-02 레이트 가드 미적용으로 바이낸스 IP 418 차단, NEXUS 유닛 5개 동반 실패';
+    s.approvals.pending = [
+      appr({ id: 'sa1', mode: 'nexus', kind: 'deploy', title: long, detail: 'stock-arb-engine(/etc/systemd/system/stock-arb-engine.service, PID 5067) 재시작', deploy: { target: 'stock-arb-engine.service' } }),
+      appr({ id: 'nx1', mode: 'nexus', kind: 'deploy', title: 'NEXUS callJson timeout', locked: 'nexus-engine', lockedLabel: LOCK }),
+    ];
+    s.approvals.decided = [];
+    const { api, calls } = fakeApi(s);
+    view(api, 'nexus');
+    const inbox = await screen.findByTestId('approval-inbox') as HTMLDetailsElement;
+    expect(inbox.open).toBe(false);
+    const strip = within(inbox).getByTestId('approval-strip');
+    expect(strip.textContent).toBe('승인 1건다른 곳 1건›');
+    expect(strip.textContent).not.toMatch(/실패|418|service/);
+    fireEvent.click(strip);
+    expect(inbox.open).toBe(true);
+    const slip = screen.getByTestId('approval-sa1');
+    expect(slip.querySelector('h4')!.textContent).toBe('주식 차익 엔진 재시작 승인');
+    const more = within(slip).getByTestId('approval-more') as HTMLDetailsElement;
+    expect(more.open).toBe(false);
+    for (const t of [long, '/etc/systemd/system', 'PID 5067', 'stock-arb-engine.service']) expect(more.textContent).toContain(t);
+    expect(within(slip).getByRole('button', { name: '승인' })).toBeTruthy();
+    expect(within(slip).getByRole('button', { name: '거절' })).toBeTruthy();
+    expect(calls).toEqual([]);
+  });
+
+  it('shortTitle: the request before its reason, plain names, 승인 once while waiting', () => {
+    expect(shortTitle({ title: 'stock-arb-engine 재시작 — 10-02 레이트 가드 미적용으로 바이낸스 IP 418 차단, NEXUS 유닛 5개 동반 실패' })).toBe('주식 차익 엔진 재시작 승인');
+    expect(shortTitle({ title: 'NEXUS callJson 본문 읽기(res.arrayBuffer) 시간 제한 + :3005 재시작' })).toBe('NEXUS callJson 본문 읽기 시간 제한 + :3005 재시작 승인');
+    expect(shortTitle({ title: 'PR 머지 승인 요청' })).toBe('PR 머지 승인 요청');
+    expect(shortTitle({ title: 'Upload ep 5', decision: { status: 'approved', by: 'o', at: '2026-11-09T00:00:00Z', note: '', hook: 'none' } })).toBe('Upload ep 5');
+    expect(shortTitle({ title: 'x'.repeat(80) }).length).toBeLessThanOrEqual(40 + ' 승인'.length);
   });
 
   it('a trading request is read-only: lock band, no approve or reject', async () => {
