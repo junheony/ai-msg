@@ -128,7 +128,7 @@ export function keyNumbers(report: string | null, result: string): string[] {
 }
 
 const STRATEGY: [RegExp, string][] = [
-  [/\bG2\b/, 'G2 (소액 실거래 시험)'], [/\bG1\b|G0b/i, 'G1 (7일 모의 거래)'], [/HS[_\s]?N4/i, 'HS_N4 재현'], [/IOC|빗썸|bithumb/i, '빗썸 IOC'],
+  [/\bG2\b/, 'G2 (청산 60분판 모의 거래)'], [/\bG1\b|G0b/i, 'G1 (7일 모의 거래)'], [/HS[_\s]?N4/i, 'HS_N4 재현'], [/IOC|빗썸|bithumb/i, '빗썸 IOC'],
   [/크라임|crime|펌프/i, '크라임 감시'], [/\bSR\b|Trading ROOM|트레이딩룸/i, '트레이딩룸 SR'], [/OKX/, 'OKX'], [/업비트|upbit/i, '업비트'], [/MSG/, 'MSG 화면'],
 ];
 /** Which strategy a job is about (at most two), from its name, what it did and its result. */
