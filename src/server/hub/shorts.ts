@@ -6,7 +6,7 @@
  * Honesty rules: a missing or malformed file is said so; a null count stays null (미공개/미수집), never 0; the bootstrap
  * status.json (placeholder) is never healthy. Nothing here writes, uploads or downloads.
  */
-import type { HubAlert, HubKpi, HubState, SfBestVideo, SfBlocker, SfBreakout, SfBreakouts, SfGoal, SfGoalDelta, SfLoopRule, SfOwnerItem, SfOwnerQueue, SfViralLoop, SfCrosspostCard, SfCrosspostGroup, SfCrosspostItem, SfCrosspostOp, SfCrosspostTodo, SfLongform, SfLongformItem, SfRoutineRow, SfCalendar, SfCalendarDay, SfCalendarItem, SfChannel, SfClaudeAccount, SfDistCell, SfDistChannel, SfDistShort, SfDistUpload, SfDistribution, SfFactoryBlockers, SfFactoryCard, SfFactoryItem, SfTrendRef, SfTrendRefs, SfUploadFlow, SfViewsPlan, SfViewsPlanChange, SfViewsPlanState, SfUploadState, SfFile, SfFileState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPipeline, SfPlatformId, SfPlatformStatus, SfRoutineStatus, SfVideo, ShortsFactoryView } from '../../shared/hub-types';
+import type { HubAlert, HubKpi, HubState, SfBestVideo, SfBlocker, SfBreakout, SfBreakouts, SfChannelYpp, SfGoal, SfGoalDelta, SfYppMetric, SfLoopRule, SfOwnerItem, SfOwnerQueue, SfViralLoop, SfCrosspostCard, SfCrosspostGroup, SfCrosspostItem, SfCrosspostOp, SfCrosspostTodo, SfLongform, SfLongformItem, SfRoutineRow, SfCalendar, SfCalendarDay, SfCalendarItem, SfChannel, SfClaudeAccount, SfDistCell, SfDistChannel, SfDistShort, SfDistUpload, SfDistribution, SfFactoryBlockers, SfFactoryCard, SfFactoryItem, SfTrendRef, SfTrendRefs, SfUploadFlow, SfViewsPlan, SfViewsPlanChange, SfViewsPlanState, SfUploadState, SfFile, SfFileState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPipeline, SfPlatformId, SfPlatformStatus, SfRoutineStatus, SfVideo, ShortsFactoryView } from '../../shared/hub-types';
 import { SF_ACCOUNT_STATES, SF_CROSSPOST_GROUPS, SF_CROSSPOST_OP_OF, SF_LEDGER_STATUSES, SF_PLATFORMS, SF_UPLOAD_STATES, SF_VIEWS_PLAN_STATES } from '../../shared/hub-types';
 import { DAY_MS, HOUR_MS, HUB_TIMEOUTS, agoFrom, arr, fmtClock, fmtDate, fmtInt, isObj, kpi, num, objs, scrub, slowCache, sortAlerts, str, toIso, type HubDeps, type SlowResult } from './shared';
 
@@ -17,6 +17,8 @@ export const SF_STALE_MS = { status: 6 * HOUR_MS, channels: 8 * HOUR_MS, running
 export const SF_LIMITS = { distPlatforms: 12, distShorts: 200, videos: 10, logLines: 40, lineChars: 200, historyBytes: 2 * 1024 * 1024, changelogBytes: 64 * 1024, snapshotBytes: 2 * 1024 * 1024, days: 14, sparkPoints: 40, items: 400, channelAlerts: 20, top: 5, rules: 8 } as const;
 /** The 90-day goal the home page measures against (views across every channel's shorts). */
 export const SF_GOAL = { target: 10_000_000, windowDays: 90 } as const;
+/** YouTube Partner Program thresholds, measured per channel (never summed across channels). */
+export const SF_YPP = { subscribers: 1_000, shortsViews: 10_000_000, shortsDays: 90, watchHours: 4_000, longformDays: 365 } as const;
 /** The viral loop's own files (golf-shorts-automation): status.json is mirrored into shorts_status/status.json `viral_loop`; the changelog is read for the last run's changes. */
 export const SF_LOOP_DIR = 'golf-shorts-automation/data/viral/loop';
 /** Host probes once a minute; the first hub answer waits this long for them before saying 확인 중. */
@@ -787,6 +789,52 @@ export function buildGoal(rows: HistRow[], channels: SfChannel[], latest: Map<st
   };
 }
 
+/* ───────── per-channel YPP progress ───────── */
+
+const yppPct = (v: number | null, target: number): number | null => (v === null ? null : Math.min(100, Math.round((v / target) * 10_000) / 100));
+const yppMetric = (value: number | null, target: number, partial: boolean, note: string | null): SfYppMetric => ({ value, target, pct: yppPct(value, target), partial, note });
+/** Channels we do not run for the factory never get a YPP row. */
+const NOT_FACTORY_RE = /한강\s*펜트뷰/;
+
+/**
+ * Per factory channel: 구독자 / 쇼츠 90일 조회 / 롱폼 365일 시청시간(추정). Unknown stays null (미공개 / 미수집), never 0.
+ * Sorted by score = min(subPct, max(shortsPct, hoursPct)) with unknown as 0, then subscribers, then name.
+ */
+export function buildYpp(channels: SfChannel[], latest: Map<string, VideoObs>, longform: SfLongform | null, nowMs: number): SfChannelYpp[] {
+  const longIds = new Set((longform?.published ?? []).map((i) => i.id));
+  const out = channels.filter((c) => !NOT_FACTORY_RE.test(c.name)).map((c): SfChannelYpp => {
+    const subscribers = yppMetric(c.subscribers, SF_YPP.subscribers, false, c.subscribers === null ? '미공개' : null);
+    // 쇼츠: dated videos inside the window; undated ones are kept but make the window partial
+    const uploaded = new Map(c.videos.map((v) => [v.id, v.uploadedAt]));
+    const mine = [...latest].filter(([id, o]) => o.channelId === c.id && !longIds.has(id));
+    let shortsViews: number | null = null; let undated = 0;
+    const cutoff = nowMs - SF_YPP.shortsDays * DAY_MS;
+    for (const [id, o] of mine) {
+      const up = validMs(uploaded.get(id) ?? null);
+      if (up === null) undated++;
+      else if (up < cutoff) continue;
+      shortsViews = (shortsViews ?? 0) + o.views;
+    }
+    const shorts = yppMetric(shortsViews, SF_YPP.shortsViews, undated > 0, shortsViews === null ? '미수집' : undated > 0 ? '업로드일 없는 영상 포함 · 90일 창 부분적' : '수집된 영상 기준');
+    // 롱폼: Σ views × duration ÷ 3600, an estimate (no Analytics API)
+    const pubs = (longform?.published ?? []).filter((i) => i.channelName === c.name && (validMs(i.at) === null || validMs(i.at)! >= nowMs - SF_YPP.longformDays * DAY_MS));
+    let seconds = 0; let counted = 0;
+    for (const i of pubs) { const o = latest.get(i.id); if (o && i.durationS !== null) { seconds += o.views * i.durationS; counted++; } }
+    const hours = counted ? Math.round((seconds / 3600) * 10) / 10 : null;
+    const longNote = !longform ? '추정치 미수집' : !pubs.length ? '게시한 롱폼 없음 · 추정치(조회×길이, API 없음)' : counted === 0 ? '추정치 미수집 · 롱폼 조회·길이 없음' : counted < pubs.length ? `추정치(조회×길이, API 없음) · ${pubs.length}편 중 ${counted}편만 계산` : '추정치(조회×길이, API 없음)';
+    const long = yppMetric(!longform ? null : !pubs.length ? 0 : hours, SF_YPP.watchHours, true, longNote);
+    const subPct = subscribers.pct ?? 0;
+    const watchPct = Math.max(shorts.pct ?? 0, long.pct ?? 0);
+    const score = Math.round(Math.min(subPct, watchPct) * 100) / 100;
+    const subOk = subPct >= 100; const watchOk = watchPct >= 100;
+    const bottleneck = subOk && watchOk ? 'none' : !subOk && !watchOk ? 'both' : !subOk ? 'sub' : 'watch';
+    const bottleneckText = { none: '세 조건을 채웠어요', both: '구독도 시청도 남음', sub: '구독이 남음', watch: '쇼츠·롱폼 시청이 남음' }[bottleneck];
+    return { channelId: c.id, name: c.name, accountEmail: c.accountEmail ?? null, subscribers, shorts, longform: long, score, bottleneck, bottleneckText };
+  });
+  const subsOf = (y: SfChannelYpp) => y.subscribers.value ?? -1;
+  return out.sort((a, b) => b.score - a.score || subsOf(b) - subsOf(a) || a.name.localeCompare(b.name, 'ko'));
+}
+
 /* ───────── video titles: the loop's daily snapshot (viral/loop/snapshots/YYYYMMDD.json) names every video we ever observed ───────── */
 /** `videos[].id → title` from a loop snapshot; empty on anything unparseable. channels.json only keeps the latest five titles. */
 export function parseSnapshotTitles(text: string | null): Map<string, string> {
@@ -1069,6 +1117,7 @@ export function buildShortsView(input: { status: string | null; channels: string
   const liveCount = channels.filter((c) => c.platforms.youtube === 'live').length;
   const calendar = calendarBase;
   const goal = buildGoal(hist.rows, channels, obs, nowMs);
+  const ypp = buildYpp(channels, obs, st.raw?.longform ?? null, nowMs);
   const loopFile = st.raw?.viralLoop === undefined && input.loopStatus ? (() => { try { return parseViralLoop(JSON.parse(input.loopStatus)); } catch { return null; } })() : undefined;
   const loopBase = st.raw?.viralLoop !== undefined ? st.raw.viralLoop : loopFile;
   const changelog = parseLoopChangelog(input.loopChangelog ?? null);
@@ -1132,8 +1181,8 @@ export function buildShortsView(input: { status: string | null; channels: string
   const kpis: HubKpi[] = [
     kpi('개설 채널', n === 0 ? '—' : String(liveCount), { unit: `/${plannedTotal}`, status: n === 0 ? 'warn' : liveCount === 0 ? 'warn' : ch.file.state === 'fresh' ? 'ok' : 'warn', hint: ch.file.state === 'fresh' ? `${n}개 기록 · ${agoFrom(ch.file.at, nowMs)} 수집` : `channels.json ${ch.file.state === 'missing' ? '없음' : ch.file.state === 'stale' ? '오래됨' : '형식 오류'}` }),
     kpi('구독자 합', subs.sum === null ? '미공개' : fmtInt(subs.sum), { status: subs.sum === null ? 'info' : undefined, hint: pub(subs, '공개 수집 응답에 없음') }),
-    // YouTube hides the channel totals, so the honest number is the sum of each collected video's latest observed views.
-    kpi(goal.label, goal.collectedViews === null ? '미수집' : fmtInt(goal.collectedViews), { status: goal.collectedViews === null ? 'info' : undefined, hint: n === 0 ? 'channels.json 없음' : goal.collectedViews === null ? '관측된 영상 조회 없음' : `영상 ${goal.collectedVideos}편 최신 관측 합 · ${goal.channelsObserved}/${n} 채널${views.sum === null ? ' · 채널 총조회는 미공개' : ''}` }),
+    // Not a combined 10M race: YPP is per channel, so show the channel closest to monetization.
+    kpi('가장 가까운 채널', ypp.length ? ypp[0]!.name : '—', { status: 'info', hint: !ypp.length ? 'channels.json 없음' : `수익화 조건 ${ypp[0]!.score}% · ${ypp[0]!.bottleneckText}` }),
     kpi('최신 영상 조회 합', latest.sum === null ? '미수집' : fmtInt(latest.sum), { status: latest.sum === null ? 'info' : undefined, hint: n === 0 ? 'channels.json 없음' : `${latest.n}/${n} 채널 · 채널당 최신 1편` }),
     kpi('루틴', ROUTINE_KO[routine.status], { status: routine.status === 'ok' ? 'ok' : routine.status === 'failed' ? 'bad' : 'warn', hint: routine.lastRunAt ? `${agoFrom(routine.lastRunAt, nowMs)} 실행` : '실행 기록 없음' }),
     ...(st.raw?.longform ? [kpi('롱폼 오늘', st.raw.longform.doneToday === null ? '미보고' : String(st.raw.longform.doneToday), { unit: st.raw.longform.targetPerDay ? `/${st.raw.longform.targetPerDay}` : undefined, status: st.raw.longform.doneToday !== null && st.raw.longform.targetPerDay !== null && st.raw.longform.doneToday >= st.raw.longform.targetPerDay ? 'ok' : 'info', hint: `게시 ${st.raw.longform.published.length} · 대기 ${st.raw.longform.pending.length}` })] : []),
@@ -1151,7 +1200,7 @@ export function buildShortsView(input: { status: string | null; channels: string
     state, headline, decision, kpis, alerts: sorted,
     files: { status: st.file, channels: ch.file, history: { name: 'history.jsonl', state: input.history === null ? 'missing' : 'fresh', at: hist.rows.at(-1)?.at ?? null, note: input.history === null ? '파일 없음' : null, rows: hist.rows.length, skipped: hist.skipped } },
     plannedTotal, liveCount, channels, calendar, uploadFlow: st.raw && st.file.state !== 'placeholder' ? st.raw.uploadFlow : null, pipeline, notes: st.raw?.notes ?? [], unmappedReference, ledger, distribution: withYoutubeViews(st.raw?.distribution ?? null, channels), routines, longform: st.raw?.longform ?? null, blockers, ...(todo !== undefined ? { crosspostTodo: todo } : {}), ...(st.raw?.factoryBlockers !== undefined ? { factoryBlockers: st.raw.factoryBlockers } : {}), ...(st.raw?.trendRefs !== undefined ? { trendRefs: st.raw.trendRefs } : {}),
-    goal, breakouts, ...(viralLoop !== undefined ? { viralLoop } : {}), ownerQueue, generatedAt: new Date(nowMs).toISOString(),
+    goal, ypp, breakouts, ...(viralLoop !== undefined ? { viralLoop } : {}), ownerQueue, generatedAt: new Date(nowMs).toISOString(),
   };
 }
 

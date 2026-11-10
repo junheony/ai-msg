@@ -388,6 +388,22 @@
 /* ───────── 홈 개편 (2026-11): goal → channels by login → 돌파 → loop → folded operations → one owner line.
    One bold element: the goal bar with its Hahmlet number. Everything else is quiet rows; the accent sits only on the bar fill and links.
    Long text wraps or clips with an ellipsis — nothing nowrap without an overflow rule. */
+.sf-ypp { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 22px 24px 18px; border-radius: var(--r-panel, 16px); background: linear-gradient(180deg, rgba(243, 236, 228, .04), transparent 55%), var(--surface, var(--panel)); box-shadow: var(--depth, none), inset 0 0 0 1px var(--glass-line); }
+.sf-ypp-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.sf-ypp-row { display: grid; grid-template-columns: minmax(120px, 170px) minmax(0, 1fr); gap: 4px 20px; padding: 12px 0; border-top: 1px solid var(--glass-line); min-width: 0; }
+.sf-ypp-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.sf-ypp-name b { font-size: 16px; font-weight: 600; color: var(--fg-strong); }
+.sf-ypp-acct { font-size: 13px; color: var(--faint); }
+.sf-ypp-ms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 20px; min-width: 0; }
+.sf-ypp-m { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.sf-ypp-ml { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 14px; color: var(--muted); }
+.sf-ypp-mv { font-size: 18px; font-weight: 500; color: var(--fg-strong); font-variant-numeric: lining-nums tabular-nums; }
+.sf-ypp-mt { font-size: 13px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.sf-ypp-bar { position: relative; height: 8px; border-radius: 4px; background: #150f0d; box-shadow: inset 0 1px 3px rgb(0 0 0 / .7), inset 0 0 0 1px rgb(0 0 0 / .4); }
+.sf-ypp-fill { position: absolute; inset: 0 auto 0 0; min-width: 3px; border-radius: 4px; background: var(--accent); }
+.sf-ypp-m.empty .sf-ypp-fill { display: none; }
+.sf-ypp-note { margin: 0; font-size: 13px; line-height: 1.4; color: var(--faint); word-break: keep-all; overflow-wrap: anywhere; }
+.sf-ypp-bn { grid-column: 2; margin: 0; font-size: 14px; font-weight: 600; color: var(--muted); }
 .sf-goal { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 22px 24px 18px; border-radius: var(--r-panel, 16px); background: linear-gradient(180deg, rgba(243, 236, 228, .04), transparent 55%), var(--surface, var(--panel)); box-shadow: var(--depth, none), inset 0 0 0 1px var(--glass-line); }
 .sf-goal-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
 .sf-goal-head h2 { margin: 0; font-family: var(--voice, 'Hahmlet', serif); font-size: 22px; font-weight: 600; letter-spacing: -.01em; color: var(--fg-strong); word-break: keep-all; }
@@ -501,6 +517,10 @@
 
 @media (max-width: 720px) {
   .sf-goal { padding: 16px 14px 14px; }
+  .sf-ypp { padding: 16px 14px 14px; }
+  .sf-ypp-row { grid-template-columns: minmax(0, 1fr); }
+  .sf-ypp-ms { grid-template-columns: minmax(0, 1fr); }
+  .sf-ypp-bn { grid-column: 1; }
   .sf-goal-bar { margin: 22px 0 28px; }
   .sf-goal-mark { font-size: 12px; }
   .sf-goal-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }

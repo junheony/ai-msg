@@ -99,12 +99,12 @@ describe('영상 project tabs', () => {
 });
 
 describe('ShortsFactoryHome', () => {
-  it('opens on the 90-day goal, then the channel table, 돌파, the loop, the folded operations, and ends with the one owner line', () => {
+  it('opens on the per-channel YPP progress, then the channel table, 돌파, the loop, the folded operations, and ends with the one owner line', () => {
     const { container } = render(<ShortsFactoryHome sf={RICH} now={NOW} />);
     expect(screen.queryByTestId('hub-lead')).toBeNull();
     expect(screen.queryByTestId('sf-kpis')).toBeNull();
     const ids = Array.from(screen.getByTestId('sf-root').children).map((el) => el.getAttribute('data-testid'));
-    expect(ids).toEqual(['sf-goal', 'sf-channels', 'sf-breakouts', 'sf-loop', 'sf-ops', 'sf-work', 'sf-plan', 'sf-detail', 'sf-owner-queue']);
+    expect(ids).toEqual(['sf-ypp', 'sf-channels', 'sf-breakouts', 'sf-loop', 'sf-ops', 'sf-work', 'sf-plan', 'sf-detail', 'sf-owner-queue']);
     for (const id of ['sf-ops', 'sf-work', 'sf-plan', 'sf-detail', 'sf-owner-queue']) expect((screen.getByTestId(id) as HTMLDetailsElement).open).toBe(false);
     expect(txt(screen.getByTestId('sf-reservation'))).toBe('내일 예약 없는 채널 1개 · 위 채널 표의 예약 칸'); // one number; the channel row above carries it
     expect(txt(screen.getByTestId('sf-alerts'))).not.toContain('썰 한 스푼 내일(11-02) 예약 없음');
@@ -113,32 +113,45 @@ describe('ShortsFactoryHome', () => {
     expect(container.textContent).not.toMatch(/creditscend|한강/);
     expect(container.innerHTML).not.toMatch(/creditscend|한강/);
   });
-  it('목표 진행: the collected sum leads, the bar carries the pace ghost and the target, days and deltas are honest', () => {
+  it('수익화 진행: per-channel rows with the three metrics, closest first; no combined 10M headline', () => {
     render(<ShortsFactoryHome sf={RICH} now={NOW} />);
-    const g = screen.getByTestId('sf-goal');
-    expect(txt(screen.getByTestId('sf-goal-n'))).toBe('4,002');
-    expect(txt(g)).toContain('90일 안에 10,000,000 조회');
-    expect(txt(g)).toContain('수집된 쇼츠 조회 · 0.04%');
-    expect(txt(g)).toContain('10-25 수집 시작 · 8일째 · 83일 남음');
-    expect(txt(g)).toContain('남은 조회9,995,998');
-    expect(txt(screen.getByTestId('sf-goal-today'))).toBe('오늘+802 조회구독 +50');
-    expect(txt(screen.getByTestId('sf-goal-week'))).toBe('최근 7일+2,502 조회구독 +200');
-    expect(txt(g)).toContain('구독자 합1,200공개 1/3 채널');
-    expect(txt(g)).toContain('총조회를 숨겨');
-    expect(txt(g)).not.toContain('미공개 조회');
-    const bar = screen.getByTestId('sf-goal-bar');
-    expect(bar.getAttribute('aria-valuenow')).toBe('0.04');
-    expect((bar.querySelector('.sf-goal-fill') as HTMLElement).style.width).toBe('0.4%'); // a hairline, so the bar is visibly a bar at 0.04%
-    expect(txt(bar.querySelector('.sf-goal-mark'))).toBe(`이 속도면 ${Math.round((4002 / 7) * 90).toLocaleString('en-US')}`);
-    expect(txt(bar.querySelector('.sf-goal-tick'))).toBe('10,000,000');
+    const y = screen.getByTestId('sf-ypp');
+    expect(txt(y)).toContain('채널별 수익화 진행');
+    expect(txt(y)).not.toContain('90일 안에 10,000,000 조회');
+    expect(txt(y)).not.toContain('구독자 합');
+    expect(screen.queryByTestId('sf-goal')).toBeNull();
+    const rows = within(y).getAllByTestId(/^sf-ypp-row-/);
+    expect(rows).toHaveLength(3);
+    // sorted: Curious Minute (1,200 subs) is the closest
+    expect(txt(rows[0]!.querySelector('.sf-ypp-name b'))).toBe('Curious Minute');
+    const first = rows[0]!;
+    expect(txt(within(first).getByTestId('sf-ypp-sub'))).toContain('1,200');
+    expect(txt(within(first).getByTestId('sf-ypp-sub'))).toContain('/ 1,000 · 100%');
+    expect(txt(within(first).getByTestId('sf-ypp-shorts'))).toContain('수집된 쇼츠 조회');
+    expect(txt(within(first).getByTestId('sf-ypp-shorts'))).toContain('/ 10,000,000');
+    expect(txt(within(first).getByTestId('sf-ypp-long'))).toContain('롱폼 365일 시청시간');
+    expect(txt(within(first).getByTestId('sf-ypp-long'))).toContain('/ 4,000');
+    expect(txt(within(first).getByTestId('sf-ypp-long'))).toContain('추정치 미수집');
+    expect(txt(within(first).getByTestId('sf-ypp-bn'))).toBe('쇼츠·롱폼 시청이 남음');
+    // 0.01% still draws a hairline so the bar reads as a bar
+    const bar = within(first).getByTestId('sf-ypp-shorts-bar');
+    expect(bar.getAttribute('aria-valuenow')).toBe('0.01');
+    expect((bar.querySelector('.sf-ypp-fill') as HTMLElement).style.width).toBe('0.4%');
+    // hidden subscribers are 미공개, an uncollected channel says 미수집; neither draws a fill
+    const hidden = rows.find((r) => txt(r).includes('궁금한 1분'))!;
+    expect(txt(within(hidden).getByTestId('sf-ypp-sub'))).toContain('미공개');
+    expect((within(hidden).getByTestId('sf-ypp-sub-bar').querySelector('.sf-ypp-fill') as HTMLElement).style.width).toBe('0%');
+    expect(txt(within(hidden).getByTestId('sf-ypp-shorts'))).toContain('수집된 쇼츠 조회'); // undated videos → the window is partial
+    expect(txt(within(hidden).getByTestId('sf-ypp-shorts'))).toContain('업로드일 없는 영상 포함');
+    const none = rows.find((r) => txt(r).includes('썰 한 스푼'))!;
+    expect(txt(within(none).getByTestId('sf-ypp-shorts'))).toContain('미수집');
+    expect(txt(within(none).getByTestId('sf-ypp-shorts'))).not.toMatch(/^0\b/);
+    expect(txt(within(none).getByTestId('sf-ypp-bn'))).toBe('구독도 시청도 남음');
+    // the account label is shown, plain
+    expect(txt(first)).toContain('max190927@gmail.com');
     cleanup();
-    // nothing observed at all: the word, no zero, no bar fill, no pace
     render(<ShortsFactoryHome sf={EMPTY} now={NOW} />);
-    expect(txt(screen.getByTestId('sf-goal-n'))).toBe('미수집');
-    expect((screen.getByTestId('sf-goal-bar').querySelector('.sf-goal-fill') as HTMLElement).style.width).toBe('0%');
-    expect(screen.getByTestId('sf-goal-bar').querySelector('.sf-goal-mark')).toBeNull();
-    expect(txt(screen.getByTestId('sf-goal-today'))).toBe('오늘미수집');
-    expect(txt(screen.getByTestId('sf-goal'))).toContain('수집 시작 전');
+    expect(txt(screen.getByTestId('sf-ypp-empty'))).toContain('채널 기록이 없어요');
   });
   it('채널 표: one group per Google login with the e-mail as its header, KR/EN badge, collected views, 7-day views, best video with a link, tomorrow count and one status', () => {
     render(<ShortsFactoryHome sf={RICH} now={NOW} />);
@@ -354,7 +367,7 @@ describe('ShortsFactoryHome', () => {
     expect(band).toContain('조회 이력 없음');
     expect(band).not.toMatch(/\.py|SCHEMA|\.json/);
     expect(screen.queryByTestId('sf-kpis')).toBeNull();
-    expect(txt(screen.getByTestId('sf-goal'))).toContain('채널 기록이 없어요');
+    expect(txt(screen.getByTestId('sf-ypp'))).toContain('채널 기록이 없어요');
     expect(txt(screen.getByTestId('sf-channels'))).toContain('채널 데이터 없음');
     expect(txt(screen.getByTestId('sf-platforms'))).toContain('채널 데이터 없음');
     expect(txt(screen.getByTestId('sf-calendar'))).toContain('제작 상태 없음 · 예정·게시를 그릴 수 없다');

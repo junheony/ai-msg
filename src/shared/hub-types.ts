@@ -948,6 +948,32 @@ export interface SfTrendRefs {
   /** Refs withheld because they are not eligible topics. */
   withheld: number;
 }
+/** One YPP metric. `value` null = not observed (미수집), never 0. */
+export interface SfYppMetric {
+  value: number | null;
+  target: number;
+  /** 0–100, null when value is null. */
+  pct: number | null;
+  /** The number is only partly what YouTube counts (undated videos included / duration×views estimate). */
+  partial: boolean;
+  /** One short Korean caveat shown under the bar; null when the number is firm. */
+  note: string | null;
+}
+/** Per-channel YouTube Partner Program progress: 구독자 1,000 + (쇼츠 90일 조회 1,000만 또는 롱폼 365일 시청 4,000시간). */
+export interface SfChannelYpp {
+  channelId: string;
+  name: string;
+  accountEmail: string | null;
+  subscribers: SfYppMetric;
+  shorts: SfYppMetric;
+  /** Hours estimated as Σ(views × duration) ÷ 3600 over longforms; no Analytics API behind it. */
+  longform: SfYppMetric;
+  /** min(subPct, max(shortsPct, hoursPct)), unknown = 0. */
+  score: number;
+  /** `sub` = 구독이 남음, `watch` = 쇼츠·롱폼 시청이 남음, `both`, `none` = 세 조건 충족. */
+  bottleneck: 'sub' | 'watch' | 'both' | 'none';
+  bottleneckText: string;
+}
 export interface ShortsFactoryView {
   state: HubState;
   headline: string;
@@ -982,6 +1008,8 @@ export interface ShortsFactoryView {
   trendRefs?: SfTrendRefs | null;
   /** 90-day views goal, from history.jsonl's latest observation per video (never the channel's hidden total). */
   goal?: SfGoal;
+  /** Per-channel YPP progress, closest to monetization first. Replaces the combined 10M bar on the home. */
+  ypp?: SfChannelYpp[];
   /** Our top videos next to the competitors' breakouts the viral loop found. */
   breakouts?: SfBreakouts;
   /** status.json `viral_loop` (the loop's own status file, mirrored); absent when the block is missing. */

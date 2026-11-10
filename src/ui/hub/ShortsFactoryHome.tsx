@@ -1,12 +1,12 @@
 /**
  * 영상 › Shorts 공장: the second project tab of the 영상 mode (src/server/hub/shorts.ts ships `mode.shorts`).
- * Top to bottom: the 90-day views goal, the channel table grouped by Google login, 돌파 (ours next to the competitors'),
+ * Top to bottom: per-channel YPP progress, the channel table grouped by Google login, 돌파 (ours next to the competitors'),
  * the viral loop's last run, then the operational sections folded, and at the very bottom the one line of things only the owner can do.
  * Read-only except 공장 막힌 작업 (FactoryBlockers.tsx) and 크로스포스팅 할 일 (CrosspostTodo.tsx), whose buttons go through the hub controls' confirm step.
  * Every unknown is a word (미공개 · 미수집 · 측정 불가), never a 0 or a bar.
  */
 import { useState } from 'react';
-import type { HubState, SfBlocker, SfBreakout, SfBreakouts, SfGoal, SfGoalDelta, SfLongform, SfLongformItem, SfLoopRule, SfOwnerItem, SfOwnerQueue, SfRoutineRow, SfAccountState, SfChannel, SfDistribution, SfFile, SfUploadState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPlatformId, SfViralLoop, ShortsFactoryView } from '../../shared/hub-types';
+import type { HubState, SfBlocker, SfBreakout, SfBreakouts, SfChannelYpp, SfYppMetric, SfLongform, SfLongformItem, SfLoopRule, SfOwnerItem, SfOwnerQueue, SfRoutineRow, SfAccountState, SfChannel, SfDistribution, SfFile, SfUploadState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPlatformId, SfViralLoop, ShortsFactoryView } from '../../shared/hub-types';
 import { SF_LEDGER_STATUSES, SF_PLATFORMS } from '../../shared/hub-types';
 import { useCtl } from './controls/context';
 import { CrosspostTodo, VideoText, videoTime, type CrosspostApi } from './CrosspostTodo';
@@ -83,48 +83,46 @@ function FileBands({ files, now }: { files: ShortsFactoryView['files']; now: num
 
 const NA = ({ text = '미공개' }: { text?: string }) => <span className="sf-na">{text}</span>;
 
-/* ───────── 목표 진행: 90일 1,000만 조회 ───────── */
+/* ───────── 수익화 진행: 채널별 YPP (구독자 1,000 + 쇼츠 90일 1,000만 조회 또는 롱폼 365일 4,000시간) ───────── */
 
-const pctOf = (v: number | null, target: number): number => (v === null || target <= 0 ? 0 : Math.min(100, (v / target) * 100));
-/** `+802 조회 · 구독 +50`, or what is missing; `partial` says the window is shorter than asked. */
-function Delta({ d, label }: { d: SfGoalDelta; label: string }) {
-  const views = d.views === null ? <NA text="미수집" /> : <b>{signed(d.views)}</b>;
-  const subs = d.subscribers === null ? null : <span className="sf-goal-sub">구독 {signed(d.subscribers)}</span>;
+/** The bar always shows a hairline for a tiny non-zero share, so "a little" never looks like "nothing". */
+const yppFill = (m: SfYppMetric): number => (m.pct === null ? 0 : m.pct > 0 ? Math.max(0.4, m.pct) : 0);
+function YppBar({ m, label, big, none, testId }: { m: SfYppMetric; label: string; big: string; none: string; testId: string }) {
   return (
-    <div className="sf-goal-delta" data-testid={`sf-goal-${label === '오늘' ? 'today' : 'week'}`}>
-      <dt>{label}</dt>
-      <dd>{views}{d.views !== null && ' 조회'}{subs}{d.partial && d.since && <span className="sf-goal-since">{kstDay(d.since)} 수집 시작부터</span>}</dd>
+    <div className={`sf-ypp-m${m.value === null ? ' empty' : ''}`} data-testid={testId}>
+      <div className="sf-ypp-ml"><span>{label}</span><b className="sf-ypp-mv">{m.value === null ? <NA text={none} /> : big}</b><span className="sf-ypp-mt">/ {int(m.target)}{m.pct !== null && <> · {m.pct}%</>}</span></div>
+      <div className="sf-ypp-bar" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={m.pct ?? 0} data-testid={`${testId}-bar`}>
+        <i className="sf-ypp-fill" style={{ width: `${yppFill(m)}%` }} />
+      </div>
+      {m.note && <p className="sf-ypp-note">{m.note}</p>}
     </div>
   );
 }
-function Goal({ g }: { g: SfGoal }) {
-  const pct = pctOf(g.collectedViews, g.target);
-  const projPct = g.projected === null ? null : pctOf(g.projected, g.target);
-  const none = g.collectedViews === null;
-  const stretch = g.projected !== null && g.projected > g.target;
+function Ypp({ list }: { list: SfChannelYpp[] }) {
   return (
-    <section className={`sf-goal${none ? ' empty' : ''}`} data-testid="sf-goal" aria-label="목표 진행">
+    <section className="sf-ypp" data-testid="sf-ypp" aria-label="채널별 수익화 진행">
       <div className="sf-goal-head">
-        <h2>{g.windowDays}일 안에 {int(g.target)} 조회</h2>
-        <p className="sf-goal-when">{g.startAt ? <>{kstDay(g.startAt)} 수집 시작 · {g.daysElapsed}일째{g.daysLeft !== null && <> · <b>{g.daysLeft}일 남음</b></>}</> : '수집 시작 전 · 이력이 쌓이면 날짜가 세어져요'}</p>
+        <h2>채널별 수익화 진행</h2>
+        <p className="sf-goal-when">채널 하나가 구독자 1,000명 + 쇼츠 90일 1,000만 조회 또는 롱폼 365일 4,000시간을 채워야 해요</p>
       </div>
-      <div className="sf-goal-now">
-        <b className="sf-goal-n" data-testid="sf-goal-n">{none ? '미수집' : int(g.collectedViews)}</b>
-        <span className="sf-goal-l">{g.label}{!none && <> · <span className="sf-goal-pct">{g.pct ?? 0}%</span></>}</span>
-      </div>
-      <div className="sf-goal-bar" role="progressbar" aria-label={`${g.windowDays}일 조회 목표 진행`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct * 100) / 100} data-testid="sf-goal-bar">
-        <i className="sf-goal-fill" style={{ width: `${Math.max(none ? 0 : 0.4, pct)}%` }} />
-        {projPct !== null && projPct > pct && <i className="sf-goal-ghost" style={{ left: `${pct}%`, width: `${projPct - pct}%` }} title={`이 속도면 ${g.windowDays}일에 ${int(g.projected)}`} />}
-        {projPct !== null && <span className={`sf-goal-mark${stretch ? ' over' : ''}`} style={{ left: `${Math.min(99, projPct)}%` }}>이 속도면 {int(g.projected)}</span>}
-        <span className="sf-goal-tick" aria-hidden="true">{int(g.target)}</span>
-      </div>
-      <dl className="sf-goal-facts">
-        <div><dt>남은 조회</dt><dd>{g.remaining === null ? <NA text="미수집" /> : int(g.remaining)}</dd></div>
-        <Delta d={g.today} label="오늘" />
-        <Delta d={g.week} label="최근 7일" />
-        <div><dt>구독자 합</dt><dd>{g.subscribers === null ? <NA /> : int(g.subscribers)}<span className="sf-goal-sub">공개 {g.subscribersPublic}/{g.channelsTotal} 채널</span></dd></div>
-      </dl>
-      {(g.note || !none) && <p className="sf-goal-note">{g.note ?? `영상 ${g.collectedVideos}편의 최신 관측 조회를 더한 값 · ${g.channelsObserved}/${g.channelsTotal} 채널`}{g.note && !none && <> · 영상 {g.collectedVideos}편 · {g.channelsObserved}/{g.channelsTotal} 채널</>}</p>}
+      {!list.length ? <p className="sf-goal-note" data-testid="sf-ypp-empty">채널 기록이 없어요 · channels.json이 채워지면 보여요</p> : (
+        <ol className="sf-ypp-list">
+          {list.map((y) => {
+            const partial = y.shorts.partial;
+            return (
+              <li key={y.channelId} className="sf-ypp-row" data-testid={`sf-ypp-row-${y.channelId}`}>
+                <div className="sf-ypp-name"><b>{y.name}</b>{y.accountEmail && <span className="sf-ypp-acct">{y.accountEmail}</span>}</div>
+                <div className="sf-ypp-ms">
+                  <YppBar m={y.subscribers} label="구독자" big={int(y.subscribers.value)} none="미공개" testId="sf-ypp-sub" />
+                  <YppBar m={y.shorts} label={partial ? '수집된 쇼츠 조회' : '쇼츠 90일 조회'} big={int(y.shorts.value)} none="미수집" testId="sf-ypp-shorts" />
+                  <YppBar m={y.longform} label="롱폼 365일 시청시간" big={`${int(y.longform.value)}시간`} none="추정치 미수집" testId="sf-ypp-long" />
+                </div>
+                <p className="sf-ypp-bn" data-testid="sf-ypp-bn">{y.bottleneckText}</p>
+              </li>
+            );
+          })}
+        </ol>
+      )}
     </section>
   );
 }
@@ -612,7 +610,7 @@ export function ShortsFactoryHome({ sf, now, crosspostApi, factoryApi, onRefresh
   const xpOwner = todo && !todo.error ? todo.items.filter((it) => it.group === 'owner').length : null;
   return (
     <div className="sf" data-testid="sf-root">
-      {sf.goal && <Goal g={sf.goal} />}
+      {sf.ypp && <Ypp list={sf.ypp} />}
       <Channels sf={sf} now={now} />
       {sf.breakouts && <Breakouts b={sf.breakouts} />}
       <Loop l={sf.viralLoop} now={now} />

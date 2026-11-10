@@ -61,7 +61,8 @@ describe('Shorts 공장 · files', () => {
     expect(kpiOf(v, '구독자 합')).toMatchObject({ value: '1,200', hint: '1/3 채널 공개' });
     // YouTube hides channel totals: the KPI is the honest sum of each collected video's latest observed views (545 + 2,300 + 1,157), never 미공개 or 0
     expect(v.kpis.some((k) => k.label === '총 조회 합')).toBe(false);
-    expect(kpiOf(v, '수집된 쇼츠 조회')).toMatchObject({ value: '4,002', hint: '영상 3편 최신 관측 합 · 2/3 채널 · 채널 총조회는 미공개' });
+    expect(v.kpis.some((k) => k.label === '수집된 쇼츠 조회')).toBe(false); // the summed 10M tile is gone; YPP is per channel
+    expect(kpiOf(v, '가장 가까운 채널').value).toBe('Curious Minute');
     expect(kpiOf(v, '최신 영상 조회 합')).toMatchObject({ value: '1,702', hint: '2/3 채널 · 채널당 최신 1편' });
     expect(kpiOf(v, '루틴')).toMatchObject({ value: '정상', status: 'ok', hint: '10분 전 실행' });
     expect(kpiOf(v, '대기열')).toMatchObject({ value: '3' });
@@ -565,7 +566,7 @@ describe('Shorts 공장 · 예약표 data (2026-11-10)', () => {
 });
 
 /* ───────── 홈 개편: goal · channel table · breakouts · loop · owner queue ───────── */
-import { accountOf, buildGoal, kstMidnight, latestViewsByVideo, newestSnapshot, ownerQueueOf, parseHitsTop, parseLoopChangelog, parseSnapshotTitles, parseViralLoop, subscribersSince, viewsSince, SF_ACCOUNT_OF } from './shorts';
+import { accountOf, buildGoal, buildYpp, kstMidnight, latestViewsByVideo, newestSnapshot, ownerQueueOf, parseHitsTop, parseLoopChangelog, parseSnapshotTitles, parseViralLoop, subscribersSince, viewsSince, SF_ACCOUNT_OF } from './shorts';
 import { HISTORY_8D, HITS_TOP, LOOP_CHANGELOG, LOOP_SNAPSHOT, VIRAL_LOOP } from './__fixtures__/shorts';
 
 const full = (extra: Record<string, unknown> = {}, o: { history?: string; loopStatus?: string | null; loopChangelog?: string | null; loopSnapshot?: string | null; channels?: unknown; now?: number } = {}) =>
@@ -638,7 +639,9 @@ describe('홈 개편 · the view', () => {
   it('goal and the KPI agree; the goal survives an empty history by falling back to channels.json videos', () => {
     const v = full();
     expect(v.goal).toMatchObject({ collectedViews: 4002, daysElapsed: 8 });
-    expect(kpiOf(v, '수집된 쇼츠 조회').value).toBe('4,002');
+    // no tile presents the summed 10M race: YPP is per channel
+    expect(v.kpis.map((k) => k.label)).not.toContain('수집된 쇼츠 조회');
+    expect(kpiOf(v, '가장 가까운 채널').value).toBe(v.ypp![0]!.name);
     const noHist = buildShortsView({ status: j(STATUS), channels: j(CHANNELS), history: null, probes: PROBES_OK, probeNote: null }, NOW);
     expect(noHist.goal).toMatchObject({ collectedViews: 4002, startAt: null, daysElapsed: null, projected: null, today: { views: null, partial: false } });
     expect(noHist.channels[0]!.collectedViews).toBe(2845);
@@ -720,5 +723,72 @@ describe('홈 개편 · video titles from the loop snapshot', () => {
     expect(both.channels[1]!.bestVideo!.title).toBe('kept');
     const hits = full({ hits_top: HITS_TOP }, { channels: untitled, loopSnapshot: j(LOOP_SNAPSHOT) });
     expect(hits.channels[0]!.bestVideo!.title).toBe(HITS_TOP[0]!.title);
+  });
+});
+
+describe('buildYpp · 채널별 수익화 진행', () => {
+  const rows = parseHistory(HISTORY_8D).rows;
+  const chans = parseChannels(j(CHANNELS), NOW).raw!.channels;
+  const obs = latestViewsByVideo(rows, chans);
+  it('one row per channel with the three metrics; unknown stays null, never 0', () => {
+    const y = buildYpp(chans, obs, null, NOW);
+    expect(y).toHaveLength(3);
+    const c2 = y.find((r) => r.channelId === CH2)!;
+    expect(c2.subscribers).toMatchObject({ value: 1200, target: 1000, pct: 100, note: null });
+    expect(c2.shorts).toMatchObject({ value: 1157, target: 10_000_000, pct: 0.01 });
+    const c1 = y.find((r) => r.channelId === CH1)!;
+    expect(c1.subscribers).toMatchObject({ value: null, pct: null, note: '미공개' });
+    const c3 = y.find((r) => r.channelId === CH3)!;
+    expect(c3.shorts).toMatchObject({ value: null, pct: null, note: '미수집' });
+    // no longform block at all: unknown, not 0 hours
+    expect(c3.longform).toMatchObject({ value: null, pct: null, note: '추정치 미수집' });
+  });
+  it('sorts by min(subPct, max(shortsPct, hoursPct)) with unknown as 0, then subscribers, then name', () => {
+    const y = buildYpp(chans, obs, null, NOW);
+    expect(y[0]).toMatchObject({ channelId: CH2, score: 0.01, bottleneck: 'watch', bottleneckText: '쇼츠·롱폼 시청이 남음' });
+    // channels with an unknown sub count score 0 and do not outrank anyone with a known one
+    expect(y.slice(1).every((r) => r.score === 0)).toBe(true);
+    const mk = (id: string, name: string, subs: number | null) => ({ ...chans[0]!, id, name, subscribers: subs, videos: [] });
+    const tie = buildYpp([mk('a', '나', 5), mk('b', '가', 5), mk('c', '다', 9), mk('d', '라', null)], new Map(), null, NOW);
+    expect(tie.map((r) => r.name)).toEqual(['다', '가', '나', '라']);
+    // enough subscribers but no watching scores 0; a little of both beats it
+    const hi = { ...mk('h', '시청', 10), videos: [] };
+    const big = new Map([['v1', { channelId: 'h', views: 9_000_000, atMs: NOW }]]);
+    const sub = { ...mk('s', '구독', 1000), videos: [] };
+    const r = buildYpp([hi, sub], big, null, NOW);
+    expect(r.map((x) => x.name)).toEqual(['시청', '구독']); // 시청: min(1%, 90%) = 1; 구독: min(100%, 0) = 0
+  });
+  it('쇼츠: dated videos use the 90-day window; undated ones are kept but marked as a partial window', () => {
+    const ch = { ...chans[0]!, id: 'x', name: 'X', videos: [{ id: 'old00000', title: null, views: 5, uploadedAt: new Date(NOW - 200 * 86_400_000).toISOString() }, { id: 'new00000', title: null, views: 5, uploadedAt: new Date(NOW - 10 * 86_400_000).toISOString() }] };
+    const o = new Map([['old00000', { channelId: 'x', views: 700, atMs: NOW }], ['new00000', { channelId: 'x', views: 300, atMs: NOW }]]);
+    const dated = buildYpp([ch], o, null, NOW)[0]!;
+    expect(dated.shorts).toMatchObject({ value: 300, partial: false });
+    const withUndated = buildYpp([ch], new Map([...o, ['und00000', { channelId: 'x', views: 50, atMs: NOW }]]), null, NOW)[0]!;
+    expect(withUndated.shorts).toMatchObject({ value: 350, partial: true });
+    expect(withUndated.shorts.note).toContain('업로드일 없는 영상 포함');
+    expect(withUndated.shorts.note).toContain('부분적');
+  });
+  it('롱폼: Σ views × duration ÷ 3600 is labelled 추정치; missing views is 미수집, no published longform is an honest 0', () => {
+    const lf = (published: { id: string; channelName: string; durationS: number | null; at?: string | null }[]) => ({ targetPerDay: null, doneToday: null, pending: [], queue: [], progress: null, published: published.map((p) => ({ title: null, url: null, state: null, plan: null, at: null, ...p })) });
+    const ch = { ...chans[1]!, videos: [] };
+    const o = new Map([['LF000001', { channelId: ch.id, views: 3600, atMs: NOW }]]);
+    const y = buildYpp([ch], o, lf([{ id: 'LF000001', channelName: ch.name, durationS: 600 }]), NOW)[0]!;
+    expect(y.longform).toMatchObject({ value: 600, target: 4000, pct: 15, partial: true });
+    expect(y.longform.note).toContain('추정치');
+    expect(y.shorts.value).toBeNull(); // the longform view is not counted as a Short
+    const noViews = buildYpp([ch], new Map(), lf([{ id: 'LF000002', channelName: ch.name, durationS: 600 }]), NOW)[0]!;
+    expect(noViews.longform).toMatchObject({ value: null, pct: null });
+    expect(noViews.longform.note).toContain('추정치 미수집');
+    const none = buildYpp([ch], new Map(), lf([]), NOW)[0]!;
+    expect(none.longform).toMatchObject({ value: 0, pct: 0 });
+    const old = buildYpp([ch], o, lf([{ id: 'LF000001', channelName: ch.name, durationS: 600, at: new Date(NOW - 400 * 86_400_000).toISOString() }]), NOW)[0]!;
+    expect(old.longform.value).toBe(0); // outside the 365 days
+  });
+  it('never includes 한강펜트뷰, and the view carries the list', () => {
+    const y = buildYpp([{ ...chans[0]!, name: '한강펜트뷰' }, chans[1]!], obs, null, NOW);
+    expect(y.map((r) => r.name)).toEqual(['Curious Minute']);
+    const v = full();
+    expect(v.ypp!.map((r) => r.channelId)).toEqual([CH2, expect.any(String), expect.any(String)]);
+    expect(JSON.stringify(v.ypp)).not.toContain('한강');
   });
 });
