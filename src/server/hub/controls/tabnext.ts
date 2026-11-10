@@ -27,9 +27,10 @@ import type { EngineState } from './engines';
 import { isLockedMode, isResearchMode, LOCKED_LABEL } from './guard';
 import { JobError, type JobsService, type RunItem } from './jobs';
 import { RISK_LABEL, risksOf, type Risk } from './next';
+import { readPipe } from './pipeline';
 
-import type { TabAct, TabDecision, TabRec, TabTimelineItem, TabView } from './tabnext.types';
-export type { TabAct, TabDecision, TabRec, TabTimelineItem, TabView };
+import type { PipeView, TabAct, TabDecision, TabRec, TabTimelineItem, TabView } from './tabnext.types';
+export type { PipeView, TabAct, TabDecision, TabRec, TabTimelineItem, TabView };
 
 export interface TabStore {
   acts: TabAct[];
@@ -364,18 +365,19 @@ export function createTabNext(deps: TabNextDeps) {
     async view(modeRaw: string): Promise<TabView> {
       const mode = checkMode(modeRaw);
       const s = await read();
-      const [facts, runs, decisions, verdicts, ticks] = await Promise.all([
+      const [facts, runs, decisions, verdicts, ticks, pipe] = await Promise.all([
         deps.facts ? deps.facts(mode).catch(() => null) : null,
         deps.jobs.list().catch(() => [] as RunItem[]),
         readJsonl(path.join(deps.root, 'loop', 'decisions.jsonl')),
         readJsonl(path.join(deps.root, 'loop', 'verdicts.jsonl')),
         readJsonl(path.join(deps.root, 'autopilot', 'ticks.jsonl')),
+        readPipe(mode, deps.home, now()).catch(() => null),
       ]);
       const { recs, auto, by, open } = await recsFor(mode, s);
       const tl = buildTimeline(mode, { decisions, verdicts, ticks }, runs, now());
       const t = now();
       return {
-        mode, now: nowLine(mode, facts, open), recs, auto, timeline: tl.items, score: tl.score,
+        mode, now: nowLine(mode, facts, open), pipe, recs, auto, timeline: tl.items, score: tl.score,
         acts: s.acts.filter((a) => a.mode === mode && t - Date.parse(a.at) < TIMELINE_MS),
         decisions: s.decisions[mode] ?? {},
         held: Object.entries(s.held).filter(([, u]) => Date.parse(u) > t).map(([k]) => k),

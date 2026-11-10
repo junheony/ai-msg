@@ -18,6 +18,7 @@
 // Caps: 12–24 launches a day (execCap: more when the Claude accounts have room), 4 of its own jobs alive at once.
 // Kill switch: ~/.msg-autopilot.stop (checked first).
 // Never: push, rm, keys, ledgers, a trading/locked job (guard.ts decides), service units, the protected ports.
+import { createDeployQueue, type DeployQueue } from './deployQueue';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -202,6 +203,8 @@ export interface AutopilotDeps {
   stopFile?: string;
   /** The unit restarted after a merge. */
   unit?: string;
+  /** The deploy queue (deployQueue.ts): the only way a merge gets the unit restarted. */
+  deploy?: { request: DeployQueue['request']; flush: DeployQueue['flush'] };
   /** claude-pick's view of the accounts (loop-live.ts livePickVerbose): the day's cap grows with their room. */
   pick?: () => Promise<Pick>;
 }
@@ -264,6 +267,8 @@ export function createAutopilot(d: AutopilotDeps) {
   const stopFile = d.stopFile ?? p.stop;
   const wikiDir = d.wikiDir ?? p.wiki;
   const unit = d.unit ?? 'ai-msg.service';
+  // default: requests are only written (no pid to signal); the real queue is passed by scripts/msg-autopilot.ts
+  const deploy = d.deploy ?? createDeployQueue({ dir: path.join(d.root, 'deploy-queue'), mainPid: async () => null, activity: async () => null, drainSignal: async () => {} });
   const expand = (t: string) => (t === '~' ? d.home : t.startsWith('~/') ? path.join(d.home, t.slice(2)) : t);
   const tilde = (t: string) => (t.startsWith(d.home + '/') ? `~/${t.slice(d.home.length + 1)}` : t);
   const git = async (dir: string, args: string[], timeoutMs = 60_000) => sh(['git', '-C', dir, ...args], { cwd: dir, timeoutMs });
@@ -686,6 +691,9 @@ export function createAutopilot(d: AutopilotDeps) {
         await writeMarks(d.root, marks);
         await saveState(st);
         await this.record(acts, at);
+        // the queue's one drain signal for everything merged since the last one (this tick's and other jobs')
+        const fl = await deploy.flush().catch((e: unknown) => ({ action: 'error', why: String(e) }));
+        if (fl.action === 'signaled') acts.push({ item: 'deploy-queue', cls: 'other', act: '재시작 신호 1회', result: `${unit} drain 시작 (요청 ${(fl as { pending: number }).pending}건 묶음)`, ok: true });
       }
       return acts;
     },
@@ -752,12 +760,10 @@ export function createAutopilot(d: AutopilotDeps) {
       const b1 = await sh(['npm', 'run', 'build', '--silent'], { cwd: aiMsg, timeoutMs: 15 * 60_000 });
       const b2 = b1.code === 0 ? await sh(['npm', 'run', 'build:server', '--silent'], { cwd: aiMsg, timeoutMs: 10 * 60_000 }) : b1;
       if (b2.code !== 0) return { ok: false, why: `머지 후 ~/ai-msg 빌드 실패 (재시작 안 함): ${tail(b2.out, 160)}`, head, main: mainHead };
-      const rs = await sh(['systemctl', '--user', 'restart', unit], { cwd: aiMsg, timeoutMs: 120_000 });
-      await sleep(5000);
-      const act = (await sh(['systemctl', '--user', 'is-active', unit], { cwd: aiMsg, timeoutMs: 10_000 })).out.trim();
+      // never `systemctl restart` here: a second signal while the unit drains forces it and cuts the owner's running turns
       const short = head.slice(0, 7);
-      if (rs.code !== 0 || act !== 'active') return { ok: false, why: `머지(${short})·빌드는 됐는데 ${unit} 가 ${act || '응답 없음'} — 확인 필요`, head, main: mainHead };
-      return { ok: true, why: `main ${short} 머지 · 빌드 · ${unit} 재시작 (active)`, head, main: mainHead };
+      await deploy.request('msg-autopilot', short);
+      return { ok: true, why: `main ${short} 머지 · 빌드 · ${unit} 재시작은 배포 큐에 요청 (최대 20분에 1번 모아서, drain)`, head, main: mainHead };
     },
 
     /** ~/wiki/log/autopilot/<day>.md, the activity feed line, ~/.msg/autopilot/ticks.jsonl. Only ticks that did something. */

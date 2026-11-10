@@ -287,7 +287,8 @@ describe('autopilot tick', () => {
     expect(calls).toContain('npm test --silent -- --retry=2');
     expect(calls).toContain('git -C /w/ai-msg merge --ff-only feat/y');
     expect(calls).toContain('npm run build:server --silent');
-    expect(calls).toContain('systemctl --user restart ai-msg.service');
+    expect(calls.some((c) => /systemctl/.test(c))).toBe(false); // the restart goes through the deploy queue, never directly
+    expect((await (await import('./deployQueue')).createDeployQueue({ dir: path.join(s.root, 'deploy-queue'), mainPid: async () => null, activity: async () => null, drainSignal: async () => {} }).pending())).toHaveLength(1);
     expect(calls.some((c) => / push/.test(c))).toBe(false);
     expect(acts.find((a) => a.cls === 'done-unshipped')!.ok).toBe(true);
     expect(s.decided).toEqual(['m2']);

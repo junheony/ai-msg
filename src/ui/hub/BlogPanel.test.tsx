@@ -49,10 +49,12 @@ describe('BlogPage', () => {
     expect(screen.getByTestId('blog-upcoming').textContent).toContain('날짜 미정 1편');
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['다시 불러오기']);
   });
-  it('separates owners and links a published post', async () => {
+  it('puts every channel under the one blog bot and links a published post', async () => {
     render(<BlogPage api={{ get: async () => response({ posts: [post({ title: '네이버 글', state: 'DONE', url: 'https://blog.naver.com/a/1', publishedAt: '2026-11-06' }), post({ title: '티스토리 글', channel: 'tistory', owner: 'blog-auto' })] }) }} />);
-    await waitFor(() => expect(screen.getByTestId('blog-owner-blog-auto').textContent).toContain('티스토리 글'));
-    expect(screen.getByTestId('blog-owner-blog-auto').textContent).not.toContain('네이버 글');
+    // one bot lane for every channel (2026-11-11 통합), each channel its own row
+    await waitFor(() => expect(screen.getByTestId('blog-owner-naver-bot').textContent).toContain('티스토리 글'));
+    expect(screen.getByTestId('blog-owner-naver-bot').textContent).toContain('네이버 블로그 자동 운영봇');
+    expect(screen.queryByTestId('blog-owner-blog-auto')).toBeNull();
     expect(within(screen.getByTestId('blog-published')).getByRole('link').getAttribute('href')).toBe('https://blog.naver.com/a/1');
   });
   it('shows views and neighbours once the file exists', async () => {

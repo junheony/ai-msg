@@ -35,6 +35,27 @@
 .tn-pt { font-weight: 700; font-variant-numeric: tabular-nums; }
 .tn-pt.ok { color: var(--hub-ok, #2e8b57); }
 .tn-pt.bad { color: var(--hub-bad, #c0392b); }
+/* 콘텐츠 탭 자동화율 줄 (PipeLine): wraps; the stage table folds under it */
+.tn-pipe { grid-column: 1 / -1; display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+.tn-pipe-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0; font-size: var(--fs-sm, 14px); line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
+.tn-rate { font-size: var(--fs-md, 16px); font-variant-numeric: tabular-nums; }
+.tn-rate[data-tone="ok"] { color: var(--hub-ok, #2e8b57); }
+.tn-rate[data-tone="semi"] { color: var(--hub-warn, #b7791f); }
+.tn-rate[data-tone="bad"] { color: var(--hub-bad, #c0392b); }
+.tn-pipe-next { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.tn-st { padding: 0 6px; border-radius: 6px; font-size: var(--fs-2xs, 12px); font-weight: 650; box-shadow: inset 0 0 0 1px currentColor; white-space: nowrap; }
+.tn-st.ok { color: var(--hub-ok, #2e8b57); }
+.tn-st.semi { color: var(--hub-warn, #b7791f); }
+.tn-st.manual { color: var(--muted); }
+.tn-st.bad { color: var(--hub-bad, #c0392b); }
+.tn-stages { font-size: var(--fs-xs, 13px); }
+.tn-stages > summary { cursor: pointer; color: var(--muted); overflow-wrap: anywhere; }
+.tn-stages ol { display: grid; margin: 6px 0 0; padding: 0; list-style: none; }
+.tn-stage { display: grid; grid-template-columns: 7em 4.2em 9.5em minmax(0, 1fr); gap: 2px 8px; align-items: baseline; padding: 5px 0; border-top: 1px solid var(--line); line-height: 1.45; }
+.tn-stage:first-child { border-top: 0; }
+.tn-stage-name { font-weight: 600; overflow-wrap: anywhere; }
+.tn-stage-why { min-width: 0; color: var(--muted); overflow-wrap: anywhere; word-break: keep-all; }
+@container (max-width: 640px) { .tn-stage { grid-template-columns: 6em 4.2em minmax(0, 1fr); } .tn-stage-why { grid-column: 1 / -1; } }
 /* tab buttons inside pages (TabButtons.tsx) */
 .tb { grid-column: auto; display: inline-grid; }
 .tbc { display: grid; gap: 6px; min-width: 0; }
