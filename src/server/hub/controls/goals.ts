@@ -16,8 +16,12 @@ import { parseLaunch, type LaunchItem } from '../../../shared/launch-checklist';
 
 export interface TabGoal { tab: string; goals: string[]; source: string; where: string | null; file: string }
 export interface TabAlert { level: 'down' | 'warn' | 'info'; text: string; since: string }
-/** The tab's 출시 체크리스트 (`<tab>-launch.md` next to the goal), when it has one: the next open item and the count. */
-export interface GoalLaunch { next: LaunchItem | null; done: number; total: number }
+/**
+ * The tab's 출시 체크리스트 next to the goal, when it has one: the next open item and the count. `<tab>-launch.md` for a
+ * product, `<tab>-live-ready.md` for a trading tab's 라이브 준비 (same format; the first one found wins).
+ */
+export interface GoalLaunch { next: LaunchItem | null; done: number; total: number; file: string }
+export const CHECKLIST_SUFFIXES = ['-launch.md', '-live-ready.md'] as const;
 export interface GoalGap extends TabGoal { alerts: TabAlert[]; launch?: GoalLaunch }
 
 /** Tab ids a goal file may name (src/ui/hub/modes.ts). The job itself runs as an 'ops' job in its own folder (read-only). */
@@ -32,7 +36,7 @@ export function parseGoal(text: string, file: string): TabGoal | null {
 }
 
 export async function readGoals(dir: string): Promise<TabGoal[]> {
-  const names = (await fs.readdir(dir).catch(() => [] as string[])).filter((n) => n.endsWith('.md') && n !== 'README.md' && !n.endsWith('-launch.md')).sort();
+  const names = (await fs.readdir(dir).catch(() => [] as string[])).filter((n) => n.endsWith('.md') && n !== 'README.md' && !CHECKLIST_SUFFIXES.some((x) => n.endsWith(x))).sort();
   const out: TabGoal[] = [];
   for (const n of names) {
     const g = parseGoal(await fs.readFile(path.join(dir, n), 'utf8').catch(() => ''), path.join(dir, n));
@@ -62,10 +66,14 @@ export async function goalGaps(o: { goalsDir: string; historyFile: string }): Pr
   const alerts = openAlerts(await fs.readFile(o.historyFile, 'utf8').then((t) => JSON.parse(t) as unknown, () => null));
   const score = (g: GoalGap) => g.alerts.filter((a) => a.level === 'down').length * 100 + g.alerts.filter((a) => a.level === 'warn').length;
   const launchOf = async (g: TabGoal): Promise<GoalLaunch | undefined> => {
-    const text = await fs.readFile(path.join(path.dirname(g.file), `${g.tab}-launch.md`), 'utf8').catch(() => null);
-    if (text === null) return undefined;
-    const { next, done, total } = parseLaunch(text);
-    return total ? { next, done, total } : undefined;
+    for (const suffix of CHECKLIST_SUFFIXES) {
+      const file = path.join(path.dirname(g.file), `${g.tab}${suffix}`);
+      const text = await fs.readFile(file, 'utf8').catch(() => null);
+      if (text === null) continue;
+      const { next, done, total } = parseLaunch(text);
+      return total ? { next, done, total, file } : undefined;
+    }
+    return undefined;
   };
   const out = await Promise.all(goals.map(async (g): Promise<GoalGap> => {
     const launch = await launchOf(g);
@@ -111,7 +119,7 @@ export function goalBrief(g: GoalGap, tilde: (p: string) => string): { title: st
     ...(g.alerts.length ? g.alerts.map((a) => `- [${a.level}] ${a.text}${a.since ? ` (since ${a.since.slice(0, 16)})` : ''}`) : ['- 없음']),
     '',
     ...(g.launch ? [
-      `## 출시 체크리스트 (${tilde(path.join(path.dirname(g.file), `${g.tab}-launch.md`))}, ${g.launch.done}/${g.launch.total} 완료)`,
+      `## 출시 체크리스트 (${tilde(g.launch.file)}, ${g.launch.done}/${g.launch.total} 완료)`,
       g.launch.next
         ? `이번 회차는 다음 열린 항목 하나만 집는다: **${g.launch.next.group} · ${g.launch.next.text}**${g.launch.next.note ? ` — ${g.launch.next.note}` : ''}. 이 항목의 지금 상태와 완료 조건, 그걸 끝낼 다음 작업을 쓴다.`
         : '모든 항목이 완료로 표시돼 있다. 완료 표시가 실제와 맞는지 하나씩 확인한다.',

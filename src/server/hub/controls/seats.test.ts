@@ -119,6 +119,17 @@ describe('goal launch checklist', () => {
     expect(brief).toContain('**법 · 법률 검토** — 의견서 받기');
     expect(actions).not.toContain('법률 검토');
   });
+
+  it('a trading tab\'s <tab>-live-ready.md (라이브 준비) is read the same way and named in the brief', async () => {
+    const dir = await tmp();
+    await fs.writeFile(path.join(dir, 'nexus.md'), '탭: nexus\n목표: 키만 주면 바로 고');
+    await fs.writeFile(path.join(dir, 'nexus-live-ready.md'), '## 한도\n- [x] 삼중 잠금\n- [ ] 첫 라이브 설정 파일 — 초안\n## 오너 전용\n- [ ] 키 입력\n');
+    const gaps = await goalGaps({ goalsDir: dir, historyFile: path.join(dir, 'none.json') });
+    expect(gaps.map((g) => g.tab)).toEqual(['nexus']);
+    const nx = gaps[0]!;
+    expect(nx.launch).toMatchObject({ done: 1, total: 3, next: { group: '한도', text: '첫 라이브 설정 파일' }, file: path.join(dir, 'nexus-live-ready.md') });
+    expect(goalBrief(nx, (p) => p).brief).toContain(`(${path.join(dir, 'nexus-live-ready.md')}, 1/3 완료)`);
+  });
 });
 
 describe('NEXUS scan cycle', () => {
