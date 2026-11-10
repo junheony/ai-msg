@@ -103,6 +103,24 @@ describe('tab goals', () => {
   });
 });
 
+describe('goal launch checklist', () => {
+  it('a tab with <tab>-launch.md hands its goal job the first open item; the checklist itself is not a goal', async () => {
+    const dir = await tmp();
+    await fs.writeFile(path.join(dir, 'stable.md'), '탭: stable\n목표: 상용화 퀄리티로 실제 출시');
+    await fs.writeFile(path.join(dir, 'stable-launch.md'), '탭: stable\n목표: 아님\n## 법\n- [x] 구조\n- [ ] 법률 검토 — 의견서 받기\n');
+    await fs.writeFile(path.join(dir, 'msg.md'), '탭: msg\n목표: 루프');
+    const gaps = await goalGaps({ goalsDir: dir, historyFile: path.join(dir, 'none.json') });
+    expect(gaps.map((g) => g.tab).sort()).toEqual(['msg', 'stable']);
+    const st = gaps.find((g) => g.tab === 'stable')!;
+    expect(st.launch).toMatchObject({ done: 1, total: 2, next: { group: '법', text: '법률 검토' } });
+    expect(gaps.find((g) => g.tab === 'msg')!.launch).toBeUndefined();
+    const { brief, actions } = goalBrief(st, (p) => p);
+    expect(brief).toContain('1/2 완료');
+    expect(brief).toContain('**법 · 법률 검토** — 의견서 받기');
+    expect(actions).not.toContain('법률 검토');
+  });
+});
+
 describe('NEXUS scan cycle', () => {
   it('learns a strategy\'s real cycle from its scan count after a 10-minute watch', () => {
     const seen = new Map<string, { at: number; n: number }>();
