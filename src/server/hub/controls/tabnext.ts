@@ -143,7 +143,7 @@ export function ruleRecs(mode: string, facts: TabFacts | null, todos: { text: st
   for (const t of todos) {
     if (out.length >= 6) break;
     out.push({
-      id: `goal:${sha(`${mode}:${t.text}`)}`, title: t.text.slice(0, 90), why: '탭 목표 파일에 아직 열려 있는 항목이에요', eta: etaOf(t.text), lane: t.owner ? 'owner' : 'go', from: 'goal',
+      id: `goal:${sha(`${mode}:${t.text}`)}`, title: t.text.split(/\s+[—–]\s+/)[0]!.replace(/`/g, '').slice(0, 90), why: '탭 목표 파일에 아직 열려 있는 항목이에요', eta: etaOf(t.text), lane: t.owner ? 'owner' : 'go', from: 'goal',
       brief: `- 목표 항목 "${t.text}" 를 진행한다. 오너 결정이 필요한 부분은 하지 않고 선택지 2~3개와 추천안을 REPORT 에 적는다.`,
     });
   }

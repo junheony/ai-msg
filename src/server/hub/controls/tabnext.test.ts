@@ -47,6 +47,7 @@ describe('탭 다음 할 일', () => {
     const r = ruleRecs('video', { alerts: [{ level: 'warn', text: '3시간 갱신 없음' }] } as never, [{ text: '썸네일 개선', owner: false }]);
     expect(r.map((x) => x.from)).toEqual(['alert', 'goal']);
     expect(r[0]!.title).toContain('3시간 갱신 없음');
+    expect(ruleRecs('stable', null, [{ text: '법인 국가 비교 — 후보 3곳의 `비용`', owner: false }])[0]!.title).toBe('법인 국가 비교');
   });
 
   it('parses model picks, drops ids in titles, forces owner lane on risky work', () => {
