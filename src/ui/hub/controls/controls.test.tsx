@@ -669,3 +669,35 @@ describe('다음 작업', () => {
     expect(within(panel).getByRole('button', { name: '즉시 정지' }).className).toContain('danger-text');
   });
 });
+
+describe('탭 맨 위 다음 할 일', () => {
+  const tabView = (mode: string, locked = false) => ({
+    mode, now: '주의 · 걸린 문제 1건', by: 'rule' as const, locked, held: [], decisions: {}, acts: [], auto: [], score: { last: 75, delta: 15, runs: 2 },
+    recs: [{ id: 'alert:abc', title: "'갱신 없음' 원인 찾아 고치기", why: '주의로 떠 있어요', eta: '40분', lane: 'go' as const, from: 'alert' as const, brief: '- x' }],
+    timeline: [{ at: '2026-11-02T01:00:00Z', kind: 'graded' as const, text: '자막 채점 — 맞춤', score: 75, delta: 15, pass: true, runId: null }],
+  });
+
+  it('shows 지금 상태, a rec with [실행 · 다른 걸로 · 보류], the loop timeline; 실행 goes through the confirm', async () => {
+    const { api, calls } = fakeApi();
+    api.tab = vi.fn(async (m: string) => tabView(m));
+    api.tabAct = vi.fn(async (b) => { calls.push(`tab ${b.mode} ${b.id} ${b.action}`); return { say: '작업을 시작했어요' }; });
+    view(api, 'video');
+    const box = await screen.findByTestId('tab-next');
+    await waitFor(() => expect(box.textContent).toContain('지금 상태'));
+    expect(box.textContent).toContain('주의 · 걸린 문제 1건');
+    expect(within(box).getByTestId('tab-timeline').textContent).toContain('75점 (+15)');
+    fireEvent.click(within(box).getByRole('button', { name: '실행' }));
+    fireEvent.click(await screen.findByRole('button', { name: '시작' }));
+    await waitFor(() => expect(calls).toContain('tab video alert:abc run'));
+  });
+
+  it('QUANT: no 실행 button, only the chat line', async () => {
+    const { api } = fakeApi();
+    api.tab = vi.fn(async (m: string) => tabView(m, true));
+    api.tabAct = vi.fn();
+    view(api, 'quant');
+    const box = await screen.findByTestId('tab-next');
+    await waitFor(() => expect(box.textContent).toContain('QUANT 채팅에서 승인'));
+    expect(within(box).queryByRole('button', { name: '실행' })).toBeNull();
+  });
+});
