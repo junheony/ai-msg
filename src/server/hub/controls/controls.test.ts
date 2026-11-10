@@ -530,6 +530,19 @@ describe('/api/hub/ctl over HTTP', () => {
     expect(log).toContain('briefSha');
   });
 
+  it('탭 버튼: GET tab/<mode> 는 보기, tab/run·tab/act·tab/decide 는 POST (act/run 을 탭 이름으로 읽지 않음)', async () => {
+    const v = await fetch(`${base}/api/hub/ctl/tab/video`, { headers: { cookie } });
+    expect(v.status).toBe(200);
+    expect(Array.isArray(((await v.json()) as { recs: unknown[] }).recs)).toBe(true);
+    expect((await fetch(`${base}/api/hub/ctl/tab/run`, { headers: { cookie } })).status).toBe(405);
+    const run = await post('/api/hub/ctl/tab/run', { mode: 'msg', key: 'test:x', title: '버튼 시험', brief: '- 아무것도 바꾸지 않는다' });
+    expect(run.status).toBe(201);
+    const dec = await post('/api/hub/ctl/tab/decide', { mode: 'msg', key: 'q1', question: '고를까?', choice: '그대로' });
+    expect(dec.status).toBe(200);
+    const act = await post('/api/hub/ctl/tab/act', { mode: 'msg', id: 'nope', action: 'hold' });
+    expect(act.status).toBe(200);
+  });
+
   it('serves runs, a log tail, and refuses stop for a PID that is not the job\'s', async () => {
     const res = await fetch(`${base}/api/hub/ctl/runs`, { headers: { cookie } });
     const { runs } = (await res.json()) as { runs: { id: string; pids: { pid: number }[] }[] };

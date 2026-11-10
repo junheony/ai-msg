@@ -197,7 +197,8 @@ export function createControls(deps: ControlsDeps) {
         return { status, body: out, log: { card: card.key, cardAction: b.action, run: out.run?.id ?? null, job: out.jobDir ?? null, queued: out.queued ?? null, engine: out.record.engine ?? null, noteLen: note.length, noteSha: note ? sha(note) : null } };
       });
     }
-    m = /^tab\/([a-z]{2,20})$/.exec(rest);
+    // tab/act · tab/run · tab/decide are the POSTs below, not a tab named act/run/decide
+    m = /^tab\/(?!(?:act|run|decide)$)([a-z]{2,20})$/.exec(rest);
     if (m) {
       if (!get) return json(res, 405, { error: 'method not allowed' });
       try { return json(res, 200, await tabs.view(m[1]!)); } catch (err) { if (err instanceof JobError) return json(res, err.status, { error: err.message }); throw err; }
