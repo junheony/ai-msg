@@ -131,3 +131,21 @@ describe('탭 다음 할 일', () => {
     expect(v.recs[0]!.title).toBe('새 추천');
   });
 });
+
+describe('추천 캐시', () => {
+  it('asks the model again only when the kind of problem changes, not when a count moves', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'tabnext-c-'));
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'tabnext-ch-'));
+    await fs.mkdir(path.join(home, 'wiki', 'goals'), { recursive: true });
+    await fs.writeFile(path.join(home, 'wiki', 'goals', 'nexus.md'), '# nexus\n목표: 페이퍼 검증\n');
+    let n = 3; let asked = 0;
+    const tabs = createTabNext({ root, home, jobs: fakeJobs().jobs, approvals: createApprovals({ root }), engines: async () => eng(), modes: ['nexus'],
+      facts: async () => ({ alerts: [{ level: 'warn', text: `유닛 실패 ${n}` }] } as never), model: async () => { asked++; return '[{"id":"new:a","title":"페이퍼 검증","why":"x"}]'; } });
+    await tabs.view('nexus'); await new Promise((r) => setTimeout(r, 10));
+    n = 5;
+    const v = await tabs.view('nexus');
+    expect(asked).toBe(1);
+    expect(v.by).toBe('model');
+    await fs.rm(root, { recursive: true, force: true }); await fs.rm(home, { recursive: true, force: true });
+  });
+});

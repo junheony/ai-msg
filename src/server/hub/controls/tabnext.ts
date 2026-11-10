@@ -319,7 +319,8 @@ export function createTabNext(deps: TabNextDeps) {
     const [goal, facts] = await Promise.all([goalText(mode), deps.facts ? deps.facts(mode).catch(() => null) : null]);
     const todos = goalTodos(goal);
     const rules = ruleRecs(mode, facts, todos);
-    const sig = sha(`${goal}\n${JSON.stringify(facts?.alerts ?? [])}`);
+    // counts in alert text move every pass (유닛 실패 4 → 5): the model is asked again only when the kind of problem changes
+    const sig = sha(`${goal}\n${JSON.stringify((facts?.alerts ?? []).map((x) => `${x.level}:${x.text.replace(/\d+/g, '#')}`))}`);
     let hit = recCache.get(mode);
     if (!hit || hit.sig !== sig || now() - hit.at > REC_CACHE_MS) {
       hit = { at: now(), sig, recs: rules, by: 'rule' };
