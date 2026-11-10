@@ -51,11 +51,17 @@ export async function handleAuthLogin(
     const sub = hub.subscribe(id, (ev) => {
       if (ev.type === 'out') sse(res, 'out', { text: ev.text });
       else if (ev.type === 'link') sse(res, 'link', { url: ev.url });
+      else if (ev.type === 'status') sse(res, 'status', { text: ev.text });
       else if (ev.type === 'error') sse(res, 'error', { message: ev.message });
       else { sse(res, 'exit', { code: ev.code }); if (!res.writableEnded) res.end(); }
     });
     if (!sub.ok) { sse(res, 'error', { message: '로그인 창이 없습니다' }); if (!res.writableEnded) res.end(); return true; }
-    req.on('close', () => sub.unsub());
+    // A comment every 15 s: a quiet stream (agy waiting for the code) must not look idle to a proxy or the app.
+    const beat = setInterval(() => { if (res.writableEnded || res.destroyed) clearInterval(beat); else res.write(':\n\n'); }, 15_000);
+    beat.unref?.();
+    const done = () => { clearInterval(beat); sub.unsub(); };
+    req.on('close', done);
+    res.on('close', done);
     return true;
   }
   if (action === 'input' && req.method === 'POST') {

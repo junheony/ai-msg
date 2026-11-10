@@ -406,6 +406,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       },
       // agy keeps running after a good code; the window asks the login probe and closes itself when it says yes.
       geminiLoggedIn: async (seat) => { if (!geminiLogin) return false; await geminiLogin.refresh(); return geminiLogin.get(seat); },
+      log: (line) => console.log(`deck: ${line}`),
     });
     // 게임 스튜디오 (gamified view): the repo's studio/ manifests; DECK_GAME_STUDIO=0 keeps the plain ops page.
     const gameStudioDir = process.env.DECK_GAME_STUDIO === '0' ? null : path.join(cfg.repoRoot, 'studio');

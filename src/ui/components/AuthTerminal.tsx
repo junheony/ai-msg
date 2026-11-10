@@ -4,6 +4,9 @@ import { Sheet, SheetHead } from './Dialogs';
 
 type Phase = 'starting' | 'open' | 'done' | 'error';
 
+/** A stream that ends without `exit` (proxy, sleep, network) is opened again; the server replays the screen. */
+const STREAM_RETRIES = 5;
+
 /** URLs in the login output become links so a phone can open them. Trailing punctuation stays outside the link. */
 export function linkify(text: string): ReactNode[] {
   const re = /https?:\/\/[^\s<>"']+/g;
@@ -45,6 +48,10 @@ export function AuthTerminal({ seat, title, onClose, onLoggedIn, fetchFn = fetch
   const [link, setLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [codeSent, setCodeSent] = useState(false);
+  /** The server's one-line state while there is no screen or address yet (starting, menu picked, why it ended). */
+  const [status, setStatus] = useState('');
+  const [startedAt, setStartedAt] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
   const idRef = useRef<string | null>(null);
   const outRef = useRef<HTMLPreElement>(null);
   const onCloseRef = useRef(onClose);
@@ -69,31 +76,50 @@ export function AuthTerminal({ seat, title, onClose, onLoggedIn, fetchFn = fetch
         idRef.current = id;
         if (cancelled) { stop(id); return; }
         setLabel(body.label ?? '');
+        setStartedAt(Date.now());
         setPhase('open');
-        const stream = await fetchFn(`/api/auth-login/${id}/stream`, { signal: ac.signal });
-        if (!stream.ok || !stream.body) { if (!cancelled) { setError('출력을 받지 못했습니다'); setPhase('error'); } return; }
-        const reader = stream.body.getReader();
-        const dec = new TextDecoder();
-        let buf = '';
-        for (;;) {
-          const step = await reader.read();
-          if (step.done || cancelled) break;
-          buf += dec.decode(step.value, { stream: true });
-          const parsed = takeSse(buf);
-          buf = parsed.rest;
-          for (const ev of parsed.events) {
-            if (ev.event === 'out') {
-              const text = (JSON.parse(ev.data) as { text?: string }).text ?? '';
-              setOut((prev) => (prev + text).slice(-16_000));
-            } else if (ev.event === 'link') {
-              const url = (JSON.parse(ev.data) as { url?: string }).url ?? '';
-              if (/^https:\/\//.test(url)) setLink(url);
-            } else if (ev.event === 'error') {
-              setError((JSON.parse(ev.data) as { message?: string }).message ?? '로그인 창이 닫혔습니다');
-            } else if (ev.event === 'exit') {
-              const exitCode = (JSON.parse(ev.data) as { code?: number | null }).code;
-              if (exitCode === 0) { setPhase('done'); onLoggedInRef.current?.(); }
-              else if (!cancelled) setPhase((p) => (p === 'done' ? p : 'error'));
+        let ended = false;
+        for (let attempt = 0; !ended && !cancelled; attempt++) {
+          if (attempt > 0) {
+            if (attempt > STREAM_RETRIES) { setError('서버와 연결이 계속 끊깁니다 — 창을 닫고 다시 열어 주세요'); setPhase('error'); return; }
+            setStatus('연결이 끊겨 다시 잇는 중…');
+            await new Promise((r) => setTimeout(r, 1000));
+            if (cancelled) return;
+          }
+          let stream: Response;
+          try { stream = await fetchFn(`/api/auth-login/${id}/stream`, { signal: ac.signal }); } catch { continue; }
+          if (stream.status === 404) { if (!cancelled) { setError('서버에서 이 로그인 창이 이미 닫혔습니다 — 다시 열어 주세요'); setPhase((p) => (p === 'done' ? p : 'error')); } return; }
+          if (!stream.ok || !stream.body) continue;
+          // The server replays the whole screen to each new stream.
+          setOut('');
+          setStatus('');
+          const reader = stream.body.getReader();
+          const dec = new TextDecoder();
+          let buf = '';
+          for (;;) {
+            let step: ReadableStreamReadResult<Uint8Array>;
+            try { step = await reader.read(); } catch { break; }
+            if (step.done || cancelled) break;
+            buf += dec.decode(step.value, { stream: true });
+            const parsed = takeSse(buf);
+            buf = parsed.rest;
+            for (const ev of parsed.events) {
+              if (ev.event === 'status') {
+                setStatus((JSON.parse(ev.data) as { text?: string }).text ?? '');
+              } else if (ev.event === 'out') {
+                const text = (JSON.parse(ev.data) as { text?: string }).text ?? '';
+                setOut((prev) => (prev + text).slice(-16_000));
+              } else if (ev.event === 'link') {
+                const url = (JSON.parse(ev.data) as { url?: string }).url ?? '';
+                if (/^https:\/\//.test(url)) setLink(url);
+              } else if (ev.event === 'error') {
+                setError((JSON.parse(ev.data) as { message?: string }).message ?? '로그인 창이 닫혔습니다');
+              } else if (ev.event === 'exit') {
+                ended = true;
+                const exitCode = (JSON.parse(ev.data) as { code?: number | null }).code;
+                if (exitCode === 0) { setPhase('done'); onLoggedInRef.current?.(); }
+                else if (!cancelled) setPhase((p) => (p === 'done' ? p : 'error'));
+              }
             }
           }
         }
@@ -105,6 +131,12 @@ export function AuthTerminal({ seat, title, onClose, onLoggedIn, fetchFn = fetch
   }, [seat, fetchFn]);
 
   useEffect(() => { if (outRef.current) outRef.current.scrollTop = outRef.current.scrollHeight; }, [out]);
+  // The seconds next to the status line: a slow start reads as "still working", not as a dead box.
+  useEffect(() => {
+    if (phase !== 'open' || link) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [phase, link]);
 
   const agy = seat === 'g1' || seat === 'g2';
   const note = agy
@@ -150,8 +182,14 @@ export function AuthTerminal({ seat, title, onClose, onLoggedIn, fetchFn = fetch
             <summary>agy 화면 보기</summary>
             <pre ref={outRef} className="auth-term-out" role="log" data-testid="auth-out">{linkify(out)}</pre>
           </details>
-        ) : (
-          <pre ref={outRef} className="auth-term-out" role="log" aria-live="polite" data-testid="auth-out">{out ? linkify(out) : (phase === 'starting' ? '여는 중…' : '')}</pre>
+        ) : out ? (
+          <pre ref={outRef} className="auth-term-out" role="log" aria-live="polite" data-testid="auth-out">{linkify(out)}</pre>
+        ) : null}
+        {!link && (phase === 'starting' || phase === 'open') && (
+          <p className="auth-note auth-status" role="status" data-testid="auth-status">
+            {phase === 'starting' ? '로그인 창을 여는 중…' : (status || (out ? '화면을 받는 중…' : '서버의 첫 화면을 기다리는 중…'))}
+            {phase === 'open' && <span className="auth-status-time"> · {Math.max(0, Math.round((now - startedAt) / 1000))}초</span>}
+          </p>
         )}
         {error && <p className="auth-note update-error" role="alert">{error}</p>}
         {phase === 'done' && <p className="auth-note" role="status">로그인됐습니다.</p>}

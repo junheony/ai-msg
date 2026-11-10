@@ -151,15 +151,17 @@ describe('AuthLoginHub', () => {
     function agyHub(geminiLoggedIn?: (seat: 'g1' | 'g2') => Promise<boolean>) {
       const home = fs.mkdtempSync(path.join(os.tmpdir(), 'deck-authagy-'));
       const exits: Array<[string, number | null]> = [];
+      const logs: string[] = [];
       let pty: FakePty | null = null;
       const h = new AuthLoginHub({
         accounts, home, bins: { claude: null, codex: null, grok: null, gemini: '/h/.local/bin/agy' },
         baseEnv: { PATH: '/bin', HOME: home },
         spawn: () => { pty = new FakePty(); return pty; },
         onExit: (seat, code) => exits.push([seat, code]),
+        log: (line) => logs.push(line),
         ...(geminiLoggedIn ? { geminiLoggedIn } : {}),
       });
-      return { h, pty: () => pty!, exits, done: () => fs.rmSync(home, { recursive: true, force: true }) };
+      return { h, pty: () => pty!, exits, logs, done: () => fs.rmSync(home, { recursive: true, force: true }) };
     }
 
     it('picks Google OAuth with CR once, even when the menu arrives in pieces', () => {
@@ -232,6 +234,47 @@ describe('AuthLoginHub', () => {
         await vi.advanceTimersByTimeAsync(10_000);
         expect(asked).toEqual([]);
         expect(t.exits).toEqual([]);
+      } finally { vi.useRealTimers(); t.done(); }
+    });
+
+    it('a status line covers the wait: starting, replayed to a late viewer, menu picked, cleared by the address; the log has steps, not the address', () => {
+      const t = agyHub();
+      try {
+        const started = t.h.start('g1');
+        if (!started.ok) throw new Error('start');
+        const statuses: string[] = [];
+        t.h.subscribe(started.id, (ev) => { if (ev.type === 'status') statuses.push(ev.text); });
+        expect(statuses).toEqual(['agy를 켜는 중입니다…']);
+        t.pty().emit('Select login method:\r\n > 1. Google OAuth\r\n');
+        expect(statuses.at(-1)).toMatch(/Google 로그인을 골랐습니다/);
+        const late: string[] = [];
+        t.h.subscribe(started.id, (ev) => { if (ev.type === 'status') late.push(ev.text); });
+        expect(late).toEqual([statuses.at(-1)]);
+        t.pty().emit(`\u001b]8;;${URL}\u0007→ Click here\u001b]8;;\u0007`);
+        expect(statuses.at(-1)).toBe('');
+        const log = t.logs.join('\n');
+        expect(log).toMatch(/start agy/);
+        expect(log).toMatch(/first output after \d+ ms/);
+        expect(log).toMatch(/menu: picked Google OAuth/);
+        expect(log).toMatch(/address found .*sent to 2 open viewer/);
+        expect(log).toMatch(/viewer connected \(#2,/);
+        expect(log).not.toContain('accounts.google.com');
+        expect(log).not.toContain('Select login');
+      } finally { t.done(); }
+    });
+
+    it('says so when agy shows nothing for 30 s, and when it ends without a screen', () => {
+      vi.useFakeTimers();
+      const t = agyHub();
+      try {
+        const started = t.h.start('g2');
+        if (!started.ok) throw new Error('start');
+        const evs: string[] = [];
+        t.h.subscribe(started.id, (ev) => { evs.push(ev.type === 'status' ? `status:${ev.text}` : ev.type === 'error' ? `error:${ev.message}` : ev.type); });
+        vi.advanceTimersByTime(30_000);
+        expect(evs.at(-1)).toMatch(/^status:30초가 지나도 agy 화면이 오지 않습니다/);
+        t.pty().done(1);
+        expect(evs.slice(-2)).toEqual(['error:agy가 화면 없이 끝났습니다 (종료 코드 1) — 서버 로그를 확인하세요', 'exit']);
       } finally { vi.useRealTimers(); t.done(); }
     });
   });

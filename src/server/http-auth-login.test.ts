@@ -93,6 +93,8 @@ describe('/api/auth-login', () => {
     await readSome();
     expect(text).toContain('https://claude.ai/login');
     expect(text).toContain('event: link\ndata: {"url":"https://accounts.google.com/o/oauth2/auth?x=1"}');
+    // The address is out, so the replay carries no "starting…" status line.
+    expect(text).not.toContain('event: status');
 
     expect((await post(`/api/auth-login/${body.id}/input`, { key: 'down' })).status).toBe(200);
     expect((await post(`/api/auth-login/${body.id}/input`, { key: 'tab' })).status).toBe(400);

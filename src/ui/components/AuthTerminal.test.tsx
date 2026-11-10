@@ -104,4 +104,65 @@ describe('AuthTerminal', () => {
     expect(screen.queryByRole('button', { name: '아래' })).toBeNull();
     unmount();
   });
+
+  it('shows a status line with seconds instead of an empty box while nothing has printed', async () => {
+    const enc = new TextEncoder();
+    let push: ((s: string) => void) | null = null;
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/auth-login' && init?.method === 'POST') return new Response(JSON.stringify({ id: '44444444-4444-4444-8444-444444444444', label: 'agy', seat: 'g1' }), { status: 200 });
+      if (String(url).endsWith('/stream')) return new Response(new ReadableStream({ start(c) { push = (s) => c.enqueue(enc.encode(s)); c.enqueue(enc.encode(':\n\n')); } }), { status: 200 });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+    const { unmount } = render(<AuthTerminal seat="g1" title="Gemini" onClose={() => {}} fetchFn={fetchFn as unknown as typeof fetch} />);
+    expect((await screen.findByTestId('auth-status')).textContent).toMatch(/서버의 첫 화면을 기다리는 중… · \d+초/);
+    expect(screen.queryByTestId('auth-out')).toBeNull();
+    await waitFor(() => expect(push).not.toBeNull());
+    push!('event: status\ndata: {"text":"agy를 켜는 중입니다…"}\n\n');
+    await waitFor(() => expect(screen.getByTestId('auth-status').textContent).toMatch(/^agy를 켜는 중입니다…/));
+    unmount();
+  });
+
+  it('opens the stream again when it ends without an exit, and the replayed screen is not doubled', async () => {
+    const URL = 'https://accounts.google.com/o/oauth2/auth?client_id=c&state=s';
+    const enc = new TextEncoder();
+    let streams = 0;
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/auth-login' && init?.method === 'POST') return new Response(JSON.stringify({ id: '55555555-5555-4555-8555-555555555555', label: 'agy', seat: 'g1' }), { status: 200 });
+      if (String(url).endsWith('/stream')) {
+        streams += 1;
+        const first = streams === 1;
+        return new Response(new ReadableStream({
+          start(c) {
+            c.enqueue(enc.encode('event: out\ndata: {"text":"Welcome\\n"}\n\n'));
+            if (first) c.close();
+            else c.enqueue(enc.encode(`event: link\ndata: ${JSON.stringify({ url: URL })}\n\n`));
+          },
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+    const { unmount } = render(<AuthTerminal seat="g1" title="Gemini" onClose={() => {}} fetchFn={fetchFn as unknown as typeof fetch} />);
+    const open = await screen.findByRole('link', { name: 'Google 로그인 열기' }, { timeout: 3000 });
+    expect(open.getAttribute('href')).toBe(URL);
+    expect(streams).toBe(2);
+    expect(screen.getByTestId('auth-out').textContent).toBe('Welcome\n');
+    unmount();
+  });
+
+  it('a window the server already closed says so instead of staying blank', async () => {
+    let streams = 0;
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/auth-login' && init?.method === 'POST') return new Response(JSON.stringify({ id: '66666666-6666-4666-8666-666666666666', label: 'agy', seat: 'g1' }), { status: 200 });
+      if (String(url).endsWith('/stream')) {
+        streams += 1;
+        if (streams === 1) return new Response(new ReadableStream({ start(c) { c.close(); } }), { status: 200 });
+        return new Response(JSON.stringify({ error: '로그인 창이 없습니다' }), { status: 404 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+    const { unmount } = render(<AuthTerminal seat="g1" title="Gemini" onClose={() => {}} fetchFn={fetchFn as unknown as typeof fetch} />);
+    expect((await screen.findByRole('alert', {}, { timeout: 3000 })).textContent).toMatch(/이미 닫혔습니다/);
+    expect(screen.queryByTestId('auth-code')).toBeNull();
+    unmount();
+  });
 });
