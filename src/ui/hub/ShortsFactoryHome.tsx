@@ -1,15 +1,16 @@
 /**
  * 영상 › Shorts 공장: the second project tab of the 영상 mode (src/server/hub/shorts.ts ships `mode.shorts`).
- * Read-only except 공장 막힌 작업 (FactoryBlockers.tsx) and 크로스포스팅 할 일 (CrosspostTodo.tsx), whose buttons go through the hub controls' confirm step. Every unknown is a word (미공개 · 미수집 · 측정 불가), never a 0 or a bar.
+ * Top to bottom: the 90-day views goal, the channel table grouped by Google login, 돌파 (ours next to the competitors'),
+ * the viral loop's last run, then the operational sections folded, and at the very bottom the one line of things only the owner can do.
+ * Read-only except 공장 막힌 작업 (FactoryBlockers.tsx) and 크로스포스팅 할 일 (CrosspostTodo.tsx), whose buttons go through the hub controls' confirm step.
+ * Every unknown is a word (미공개 · 미수집 · 측정 불가), never a 0 or a bar.
  */
 import { useState } from 'react';
-import type { HubState, SfBlocker, SfLongform, SfLongformItem, SfRoutineRow, SfAccountState, SfChannel, SfDistribution, SfFile, SfUploadState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPlatformId, ShortsFactoryView } from '../../shared/hub-types';
+import type { HubState, SfBlocker, SfBreakout, SfBreakouts, SfGoal, SfGoalDelta, SfLongform, SfLongformItem, SfLoopRule, SfOwnerItem, SfOwnerQueue, SfRoutineRow, SfAccountState, SfChannel, SfDistribution, SfFile, SfUploadState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPlatformId, SfViralLoop, ShortsFactoryView } from '../../shared/hub-types';
 import { SF_LEDGER_STATUSES, SF_PLATFORMS } from '../../shared/hub-types';
-import { Kpi, Lead } from './HubPage';
 import { useCtl } from './controls/context';
 import { CrosspostTodo, VideoText, videoTime, type CrosspostApi } from './CrosspostTodo';
 import { FactoryBlockers, TrendRefs, type FactoryApi } from './FactoryBlockers';
-import { Spark } from './HubSections';
 import { relTime } from './time';
 import { ScheduleGrid } from './ScheduleGrid';
 import { CardButtons } from './controls/CardButtons';
@@ -27,6 +28,8 @@ export function writeVideoProject(p: VideoProject): void {
 }
 
 const int = (v: number | null | undefined): string => (v === null || v === undefined || !Number.isFinite(v) ? '—' : v.toLocaleString('en-US'));
+/** `+1,234` / `−12` / `0`: a signed delta, never an unsigned gain. */
+const signed = (v: number): string => (v > 0 ? `+${int(v)}` : v < 0 ? `−${int(-v)}` : '0');
 const KST_FMT = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
 /** `11-01 19:54` in Seoul time; '—' when unknown. */
 export const kst = (iso: string | null | undefined): string => {
@@ -35,13 +38,15 @@ export const kst = (iso: string | null | undefined): string => {
   for (const x of KST_FMT.formatToParts(new Date(iso))) p[x.type] = x.value;
   return `${p.month}-${p.day} ${p.hour === '24' ? '00' : p.hour}:${p.minute}`;
 };
+/** `11-01` in Seoul time. */
+const kstDay = (iso: string | null | undefined): string => kst(iso).slice(0, 5);
 const PLATFORM_KO: Record<SfPlatformId, string> = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram', x: 'X', other: '기타' };
 /** The three files by what they hold; the file name itself is for 자세히. */
 export const FILE_NAME_KO: Record<string, string> = { 'status.json': '제작 상태', 'channels.json': '채널 데이터', 'history.jsonl': '조회 이력' };
 const fileKo = (name: string) => FILE_NAME_KO[name] ?? '추가 자료';
-const fileWords = (text: string) => text.replace(/\b(?:status|channels)\.json\b|\bhistory\.jsonl\b/g, (m) => FILE_NAME_KO[m] ?? m);
 const FILE_KO: Record<SfFile['state'], string> = { fresh: '최신', stale: '오래됨', placeholder: '자리표시자', missing: '없음', malformed: '형식 오류' };
 const ROUTINE_KO: Record<ShortsFactoryView['pipeline']['routine']['status'], string> = { ok: '정상', failed: '실패', running: '실행 중', unknown: '미보고', invalid: '형식 오류' };
+const LANG_KO: Record<string, string> = { ko: 'KR', en: 'EN' };
 
 const Sec = ({ title, note, right, children, testid, className }: { title: string; note?: React.ReactNode; right?: React.ReactNode; children: React.ReactNode; testid: string; className?: string }) => (
   <section className={`sec open-static sf-sec ${className ?? ''}`} data-testid={testid} aria-label={title}>
@@ -78,40 +83,179 @@ function FileBands({ files, now }: { files: ShortsFactoryView['files']; now: num
 
 const NA = ({ text = '미공개' }: { text?: string }) => <span className="sf-na">{text}</span>;
 
-function Channels({ sf, now }: { sf: ShortsFactoryView; now: number }) {
-  const rows = [...sf.channels].sort((a, b) => (b.latestViews ?? -1) - (a.latestViews ?? -1) || a.name.localeCompare(b.name));
-  const max = Math.max(0, ...rows.map((c) => c.latestViews ?? 0));
-  const collected = (c: SfChannel): { text: string; cls: string } => {
-    if (c.collection.error) return { text: `실패 · 이전 값 유지 ${videoTime(c.collection.lastSuccessAt, now)}`, cls: 'warn' };
-    if (!c.collection.lastSuccessAt) return { text: '미수집', cls: 'warn' };
-    return { text: `${c.collection.stale ? '오래됨 ' : ''}${videoTime(c.collection.lastSuccessAt, now)}`, cls: c.collection.stale ? 'warn' : 'ok' };
-  };
+/* ───────── 목표 진행: 90일 1,000만 조회 ───────── */
+
+const pctOf = (v: number | null, target: number): number => (v === null || target <= 0 ? 0 : Math.min(100, (v / target) * 100));
+/** `+802 조회 · 구독 +50`, or what is missing; `partial` says the window is shorter than asked. */
+function Delta({ d, label }: { d: SfGoalDelta; label: string }) {
+  const views = d.views === null ? <NA text="미수집" /> : <b>{signed(d.views)}</b>;
+  const subs = d.subscribers === null ? null : <span className="sf-goal-sub">구독 {signed(d.subscribers)}</span>;
   return (
-    <Sec title="채널 비교" note={sf.channels.length ? `최신 영상 조회 내림차순 · 개설 ${sf.liveCount}/${sf.plannedTotal}` : undefined} testid="sf-channels">
-      {!rows.length ? <div className="sec-empty">채널 데이터 없음 · 채널 수집을 한 번 돌리면 채워진다.</div> : (
+    <div className="sf-goal-delta" data-testid={`sf-goal-${label === '오늘' ? 'today' : 'week'}`}>
+      <dt>{label}</dt>
+      <dd>{views}{d.views !== null && ' 조회'}{subs}{d.partial && d.since && <span className="sf-goal-since">{kstDay(d.since)} 수집 시작부터</span>}</dd>
+    </div>
+  );
+}
+function Goal({ g }: { g: SfGoal }) {
+  const pct = pctOf(g.collectedViews, g.target);
+  const projPct = g.projected === null ? null : pctOf(g.projected, g.target);
+  const none = g.collectedViews === null;
+  const stretch = g.projected !== null && g.projected > g.target;
+  return (
+    <section className={`sf-goal${none ? ' empty' : ''}`} data-testid="sf-goal" aria-label="목표 진행">
+      <div className="sf-goal-head">
+        <h2>{g.windowDays}일 안에 {int(g.target)} 조회</h2>
+        <p className="sf-goal-when">{g.startAt ? <>{kstDay(g.startAt)} 수집 시작 · {g.daysElapsed}일째{g.daysLeft !== null && <> · <b>{g.daysLeft}일 남음</b></>}</> : '수집 시작 전 · 이력이 쌓이면 날짜가 세어져요'}</p>
+      </div>
+      <div className="sf-goal-now">
+        <b className="sf-goal-n" data-testid="sf-goal-n">{none ? '미수집' : int(g.collectedViews)}</b>
+        <span className="sf-goal-l">{g.label}{!none && <> · <span className="sf-goal-pct">{g.pct ?? 0}%</span></>}</span>
+      </div>
+      <div className="sf-goal-bar" role="progressbar" aria-label={`${g.windowDays}일 조회 목표 진행`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct * 100) / 100} data-testid="sf-goal-bar">
+        <i className="sf-goal-fill" style={{ width: `${Math.max(none ? 0 : 0.4, pct)}%` }} />
+        {projPct !== null && projPct > pct && <i className="sf-goal-ghost" style={{ left: `${pct}%`, width: `${projPct - pct}%` }} title={`이 속도면 ${g.windowDays}일에 ${int(g.projected)}`} />}
+        {projPct !== null && <span className={`sf-goal-mark${stretch ? ' over' : ''}`} style={{ left: `${Math.min(99, projPct)}%` }}>이 속도면 {int(g.projected)}</span>}
+        <span className="sf-goal-tick" aria-hidden="true">{int(g.target)}</span>
+      </div>
+      <dl className="sf-goal-facts">
+        <div><dt>남은 조회</dt><dd>{g.remaining === null ? <NA text="미수집" /> : int(g.remaining)}</dd></div>
+        <Delta d={g.today} label="오늘" />
+        <Delta d={g.week} label="최근 7일" />
+        <div><dt>구독자 합</dt><dd>{g.subscribers === null ? <NA /> : int(g.subscribers)}<span className="sf-goal-sub">공개 {g.subscribersPublic}/{g.channelsTotal} 채널</span></dd></div>
+      </dl>
+      {(g.note || !none) && <p className="sf-goal-note">{g.note ?? `영상 ${g.collectedVideos}편의 최신 관측 조회를 더한 값 · ${g.channelsObserved}/${g.channelsTotal} 채널`}{g.note && !none && <> · 영상 {g.collectedVideos}편 · {g.channelsObserved}/{g.channelsTotal} 채널</>}</p>}
+    </section>
+  );
+}
+
+/* ───────── 채널 표: Google 계정별 ───────── */
+
+function Thumb({ src, alt, size }: { src: string | null; alt: string; size: 'sm' | 'md' }) {
+  const [off, setOff] = useState(src === null);
+  return <span className={`sf-th sf-th-${size}${off ? ' off' : ''}`} aria-hidden="true">{!off && src && <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={() => setOff(true)} />}</span>;
+}
+/** Rows grouped by the Google login they live under, in the order channels.json lists them; unmapped channels close the table. */
+export function groupByAccount(channels: SfChannel[]): { email: string | null; rows: SfChannel[] }[] {
+  const groups: { email: string | null; rows: SfChannel[] }[] = [];
+  for (const c of channels) {
+    const email = c.accountEmail ?? null;
+    const g = groups.find((x) => x.email === email);
+    if (g) g.rows.push(c); else groups.push({ email, rows: [c] });
+  }
+  return [...groups.filter((g) => g.email !== null), ...groups.filter((g) => g.email === null)];
+}
+function Channels({ sf, now }: { sf: ShortsFactoryView; now: number }) {
+  const groups = groupByAccount(sf.channels);
+  const accounts = groups.filter((g) => g.email !== null).length;
+  const warn = sf.channels.filter((c) => c.status?.level === 'warn').length;
+  const tomorrow = sf.calendar.days.find((d) => d.tomorrow)?.date.slice(5) ?? '내일';
+  return (
+    <Sec title="채널" note={sf.channels.length ? `${sf.channels.length}개 · 계정 ${accounts}${warn ? ` · 경고 ${warn}` : ''}` : undefined} testid="sf-channels">
+      {!sf.channels.length ? <div className="sec-empty">채널 데이터 없음 · 채널 수집을 한 번 돌리면 채워진다.</div> : (
         <div className="twrap" tabIndex={0} aria-label="표, 옆으로 스크롤해 전체 열 보기">
-          <p className="sf-scroll-hint">옆으로 밀어 전체 항목 보기</p><table className="t sf-t">
-            <thead><tr><th>채널</th><th>업로드 KST</th><th className="n">구독자</th><th className="n">총 조회</th><th className="n">최신 영상 조회</th><th className="w">추이</th><th>수집</th></tr></thead>
-            <tbody>
-              {rows.map((c, i) => {
-                const col = collected(c);
-                return (
-                  <tr key={c.id} className={i === 0 && c.latestViews !== null ? 'sf-top' : ''} data-testid={`sf-ch-${c.id}`}>
-                    <td className="sf-name"><b>{c.name}</b>{c.videos[0]?.title && <span className="sf-dim">{c.videos[0].title}</span>}</td>
-                    <td>{c.publishKst ?? <NA text="미정" />}</td>
-                    <td className="n">{c.subscribers === null ? <NA /> : int(c.subscribers)}</td>
-                    <td className="n">{c.totalViews === null ? <NA /> : int(c.totalViews)}</td>
-                    <td className="n sf-latest">{c.latestViews === null ? <NA text="미수집" /> : <><span>{int(c.latestViews)}</span><i className="sf-bar" style={{ width: `${max ? Math.max(2, Math.round((c.latestViews / max) * 100)) : 0}%` }} /></>}</td>
-                    <td className="w sf-spark">{c.spark ? <Spark values={c.spark.values} label={c.spark.label} /> : <NA text="이력 없음" />}</td>
-                    <td className={`sf-col ${col.cls}`} title={c.collection.error ?? undefined}>{col.text}{c.collection.error && <div className="sf-dim"><VideoText text={c.collection.error} fallback="수집을 마치지 못했어요. 이전 값과 기준시각을 확인해 주세요." /></div>}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
+          <p className="sf-scroll-hint">옆으로 밀어 전체 항목 보기</p>
+          <table className="t sf-t sf-ct">
+            <thead><tr><th>채널</th><th className="n">구독자</th><th className="n">수집 조회</th><th className="n">7일 조회</th><th>베스트 영상</th><th className="n">{tomorrow} 예약</th><th>상태</th></tr></thead>
+            {groups.map((g) => (
+              <tbody key={g.email ?? 'none'} data-testid={`sf-acct-${g.email ?? 'none'}`}>
+                <tr className="sf-acct"><th scope="rowgroup" colSpan={7}><span className="sf-acct-mail">{g.email ?? '계정 미지정'}</span><span className="sf-acct-n">채널 {g.rows.length}</span></th></tr>
+                {g.rows.map((c) => {
+                  const st = c.status ?? { level: 'ok' as const, reason: null };
+                  return (
+                    <tr key={c.id} data-testid={`sf-ch-${c.id}`} data-status={st.level}>
+                      <td className="sf-name"><b>{c.name}</b>{c.lang && LANG_KO[c.lang] && <span className="sf-lang">{LANG_KO[c.lang]}</span>}</td>
+                      <td className="n">{c.subscribers === null ? <NA /> : int(c.subscribers)}</td>
+                      <td className="n">{c.collectedViews === null || c.collectedViews === undefined ? <NA text="미수집" /> : <span title={`영상 ${c.collectedVideos ?? 0}편의 최신 관측 합`}>{int(c.collectedViews)}</span>}</td>
+                      <td className="n">{c.views7d === null || c.views7d === undefined ? <NA text="이력 없음" /> : signed(c.views7d)}</td>
+                      <td className="sf-best">{c.bestVideo ? <a href={c.bestVideo.url} target="_blank" rel="noopener noreferrer" className="sf-best-a" title={c.bestVideo.title ?? c.bestVideo.id}><Thumb src={c.bestVideo.thumbnailUrl} alt="" size="sm" /><span className="sf-best-t">{c.bestVideo.title ?? <span className="sf-dim">제목 미수집</span>}</span><span className="sf-best-v">{int(c.bestVideo.views)}</span></a> : <NA text="미수집" />}</td>
+                      <td className="n">{c.tomorrowScheduled === null || c.tomorrowScheduled === undefined ? <NA text="확인 불가" /> : c.tomorrowScheduled === 0 ? <span className="sf-zero">0</span> : int(c.tomorrowScheduled)}</td>
+                      <td className={`sf-st ${st.level}`}>{st.level === 'ok' ? '정상' : st.reason}{c.collection.error && <span className="sf-dim" title={c.collection.error}>{videoTime(c.collection.lastSuccessAt, now)} 값</span>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            ))}
           </table>
         </div>
       )}
-      {sf.channels.length > 0 && <p className="sf-rule">구독자·총 조회는 공개된 값이 있을 때만 숫자로 보이고, 없으면 미공개다. 공개 조회수는 반올림되어 조금 줄어 보일 수 있다. 추이는 최신 영상 조회가 두 번 이상 쌓였을 때 그린다.</p>}
+      {sf.channels.length > 0 && <p className="sf-rule">계정은 로그인 이메일만 적혀요. 구독자는 공개된 값이 있을 때만 숫자, 없으면 미공개. 수집 조회는 유튜브가 채널 총조회를 숨겨 수집된 영상의 최신 관측을 더한 값이에요. 7일 조회는 7일 전 관측 대비 증가분, 이력이 짧으면 수집 시작부터.</p>}
+    </Sec>
+  );
+}
+
+/* ───────── 돌파: 우리 상위 5 · 경쟁 돌파 5 ───────── */
+
+function BreakoutList({ items, ours, testid, empty }: { items: SfBreakout[]; ours: boolean; testid: string; empty: string }) {
+  if (!items.length) return <p className="sec-empty" data-testid={testid}>{empty}</p>;
+  return (
+    <ol className="sf-bo-list" data-testid={testid}>
+      {items.slice(0, 5).map((b) => (
+        <li key={b.videoId} data-testid={`sf-bo-${b.videoId}`}>
+          <a href={b.url} target="_blank" rel="noopener noreferrer" className="sf-bo-a" title={b.title ?? b.videoId}>
+            <Thumb src={b.thumbnailUrl} alt="" size="md" />
+            <span className="sf-bo-txt"><span className="sf-bo-t">{b.title ?? b.videoId}</span><span className="sf-bo-ch">{b.channel}</span></span>
+            <span className="sf-bo-n"><b>{int(b.views)}</b>{b.ratio !== null && <span className={`sf-bo-x${ours && b.ratio >= 3 ? ' hot' : ''}`} title="채널 중앙값 대비">×{b.ratio}</span>}</span>
+          </a>
+        </li>
+      ))}
+    </ol>
+  );
+}
+function Breakouts({ b }: { b: SfBreakouts }) {
+  return (
+    <Sec title="돌파" note={b.note ?? undefined} testid="sf-breakouts">
+      <div className="sf-bo">
+        <div className="sf-bo-col">
+          <h3>우리 상위 {Math.min(5, b.ours.length) || ''}</h3>
+          <BreakoutList items={b.ours} ours testid="sf-bo-ours" empty="아직 수집된 영상이 없어요" />
+        </div>
+        <div className="sf-bo-col">
+          <h3>경쟁 채널 돌파{b.competitors.length ? ` ${Math.min(5, b.competitors.length)}` : ''}</h3>
+          <BreakoutList items={b.competitors} ours={false} testid="sf-bo-rivals" empty="바이럴 루프가 경쟁 돌파를 아직 기록하지 않았어요" />
+        </div>
+      </div>
+      <p className="sf-rule">×는 그 채널 영상 조회 중앙값 대비 배수. 경쟁 채널은 루프가 찾은 돌파 영상이고 우리 것과 섞지 않아요.</p>
+    </Sec>
+  );
+}
+
+/* ───────── 바이럴 루프 ───────── */
+
+const RULE_KO: Record<SfLoopRule['action'], { text: string; cls: string }> = { boost: { text: '올림', cls: 'ok' }, demote: { text: '내림', cls: 'warn' }, other: { text: '조정', cls: 'muted' } };
+function Loop({ l, now }: { l: SfViralLoop | null | undefined; now: number }) {
+  if (l === undefined) return <Sec title="바이럴 루프" note="상태 파일 없음" testid="sf-loop"><p className="sec-empty">루프가 한 번 돌면 마지막 실행과 바뀐 규칙이 여기에 보여요.</p></Sec>;
+  if (l === null || l.error) return <Sec title="바이럴 루프" note={l?.updatedAt ? `마지막 실행 ${kst(l.updatedAt)}` : undefined} testid="sf-loop" className="sf-loop-bad"><p className="sec-empty">{l?.error ?? '루프 상태를 읽지 못했어요'}</p>{l && l.errors.length > 0 && <ul className="sf-list warn">{l.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>}</Sec>;
+  const c = l.counts;
+  const counts = [['채점', c.scored], ['성숙', c.mature], ['돌파', c.breakouts], ['폭망', c.flops], ['경쟁 돌파', c.competitorBreakouts], ['규칙', c.rules], ['가설', c.hypotheses]].filter((x): x is [string, number] => x[1] !== null);
+  const x = l.experiments;
+  return (
+    <Sec title="바이럴 루프" note={<>마지막 실행 {kst(l.updatedAt)} KST{l.updatedAt && <> · {relTime(l.updatedAt, now)}</>}</>} testid="sf-loop">
+      {l.summary && <p className="sf-loop-sum">{l.summary}</p>}
+      <div className="sf-loop">
+        <div className="sf-loop-col">
+          <h3>이번 실행에서 바뀐 것</h3>
+          {l.changes.length ? <ul className="sf-list" data-testid="sf-loop-changes">{l.changes.map((ch, i) => <li key={i}>{ch}</li>)}</ul> : <p className="sec-empty">변경 기록 없음</p>}
+          <h3>실험</h3>
+          <dl className="sf-loop-x" data-testid="sf-loop-x">
+            <div><dt>평가 중</dt><dd>{x.testing === null ? <NA text="미보고" /> : `${x.testing}편`}</dd></div>
+            <div><dt>72시간 평가</dt><dd>{x.nextScore72h ? kst(x.nextScore72h) : <NA text="—" />}</dd></div>
+            <div><dt>7일 평가</dt><dd>{x.nextScore7d ? kst(x.nextScore7d) : <NA text="—" />}</dd></div>
+            {x.winning.length > 0 && <div><dt>이긴 실험</dt><dd>{x.winning.join(', ')}</dd></div>}
+            {x.losing.length > 0 && <div><dt>진 실험</dt><dd>{x.losing.join(', ')}</dd></div>}
+          </dl>
+        </div>
+        <div className="sf-loop-col">
+          <h3>주요 규칙</h3>
+          {l.topRules.length ? (
+            <ul className="sf-loop-rules" data-testid="sf-loop-rules">
+              {l.topRules.map((r) => { const k = RULE_KO[r.action]; return <li key={r.id}><span className={`sf-badge ${k.cls}`}>{k.text}{r.weightDelta !== null && <> {signed(Math.round(r.weightDelta * 100) / 100)}</>}</span><span className="sf-loop-why">{r.rationale ?? r.id}</span></li>; })}
+            </ul>
+          ) : <p className="sec-empty">규칙 변경 없음</p>}
+        </div>
+      </div>
+      <p className="sf-rule" data-testid="sf-loop-counts">{counts.map(([k, v]) => `${k} ${int(v)}`).join(' · ')}{l.explorePct !== null && ` · 탐색 ${l.explorePct}%`}</p>
+      {l.errors.length > 0 && <ul className="sf-list warn">{l.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>}
     </Sec>
   );
 }
@@ -412,16 +556,36 @@ function Ledger({ ledger, now }: { ledger: SfLedger; now: number }) {
   );
 }
 
-function OwnerQueue({ items, unavailable }: { unavailable: boolean; items: { id: string; source: string; title: string; why: string | null; href: string }[] }) {
-  const [showAll, setShowAll] = useState(false);
-  return <Sec title="오너 확인 대기" note={unavailable ? '일부 자료 확인 불가' : `${items.length}건`} testid="sf-owner-queue">
-    {unavailable && <p>오너 작업 자료를 모두 확인하지 못했어요. 아래 수집 상태를 확인해 주세요.</p>}
-    {!items.length ? <p>{unavailable ? '확인 가능한 오너 대기 항목이 없어요.' : '현재 보고된 오너 확인 대기가 없어요.'}</p> : (showAll ? items : items.slice(0, 3)).map((it, index) => <details key={it.id} className="sf-owner-item" open={index === 0}>
-      <summary><span className="sf-badge">{it.source}</span> {it.title}</summary>
-      <div><VideoText text={it.why} /><a href={it.href}>작업과 기록 버튼 보기</a></div>
-    </details>)}
-    {items.length > 3 && <button type="button" className="sf-chip" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? '우선 3건만 보기' : `오너 확인 ${items.length}건 전체 보기`}</button>}
-  </Sec>;
+/* ───────── 확인할 일: the one bottom line ───────── */
+
+function OwnerRow({ it }: { it: SfOwnerItem }) {
+  return (
+    <li data-testid={`sf-owner-${it.id}`}>
+      <b>{it.title}</b>
+      {it.detail && <span className="sf-owner-d"><VideoText text={it.detail} /></span>}
+      <span className="sf-owner-m">{it.url && <a href={it.url} target="_blank" rel="noopener noreferrer">유튜브에서 열기</a>}{it.since && <span>{it.since}부터</span>}</span>
+    </li>
+  );
+}
+function OwnerLine({ q, unavailable }: { q: SfOwnerQueue | undefined; unavailable: boolean }) {
+  const items = q?.items ?? []; const decisions = q?.decisions ?? [];
+  const note = q?.note ?? (unavailable ? '일부 자료 확인 불가 · 수가 모자랄 수 있어요' : null);
+  return (
+    <details className={`sf-owner${items.length ? ' has' : ''}`} data-testid="sf-owner-queue">
+      <summary><span className="sf-owner-n">확인할 일 {q ? items.length : '—'}</span><span className="sf-owner-sub">{decisions.length ? `결정 대기 ${decisions.length}` : ''}{note ? ` · ${note}` : ''}</span><span className="sf-owner-chev" aria-hidden="true">›</span></summary>
+      <div className="sf-owner-body">
+        {!items.length && <p className="sec-empty">{q ? '지금 오너만 할 수 있는 일은 없어요.' : '확인할 일 자료가 아직 없어요.'}</p>}
+        {items.length > 0 && <ul className="sf-owner-list" data-testid="sf-owner-items">{items.map((it) => <OwnerRow key={it.id} it={it} />)}</ul>}
+        {decisions.length > 0 && (
+          <div className="sf-owner-dec" data-testid="sf-owner-decisions">
+            <h3>결정 대기 {decisions.length} <span>급하지 않은 제품 아이디어 · 위 숫자에 넣지 않았어요</span></h3>
+            <ul className="sf-owner-list">{decisions.map((it) => <OwnerRow key={it.id} it={it} />)}</ul>
+          </div>
+        )}
+        {q && q.excluded > 0 && <p className="sf-rule">제외 {q.excluded}건: 에이전트가 처리하는 일, 일시 중지된 IG·TikTok 작업, 이미 답한 결정.</p>}
+      </div>
+    </details>
+  );
 }
 
 /** What the page header shows while this project is selected: its own state, the newest file time, the three files as sources. */
@@ -433,62 +597,87 @@ export function sfHeader(sf: ShortsFactoryView): { state: HubState; lastActivity
 }
 
 export function ShortsFactoryHome({ sf, now, crosspostApi, factoryApi, onRefresh }: { sf: ShortsFactoryView; now: number; /** Overrides the hub controls' api (previews, tests); undefined = the controls context's. */ crosspostApi?: CrosspostApi | null; /** Same, for 공장 막힌 작업. */ factoryApi?: FactoryApi | null; /** Refetches hub status after a crosspost / factory action (the scripts rebuild status.json). */ onRefresh?: () => void }) {
-  const warn = sf.alerts.filter((a) => a.level !== 'info').length;
   const ctl = useCtl();
   const xpApi = crosspostApi !== undefined ? crosspostApi : ctl?.feed.api ?? null;
   const fbApi = factoryApi !== undefined ? factoryApi : ctl?.feed.api ?? null;
   const todo = sf.crosspostTodo ?? null;
   const fb = sf.factoryBlockers;
   const rest = otherBlockers(sf.blockers ?? [], todo, fb);
-  const ownerItems = [
-    ...(fb?.error ? [] : (fb?.items ?? []).filter((it) => it.group === 'owner' || (it.group === 'decision' && (!it.choice || it.deferred))).map((it) => ({ id: `factory-${it.id}`, source: '공장', title: it.title, why: it.why, href: `#sf-fb-${it.group}` }))),
-    ...(todo?.error ? [] : (todo?.items ?? []).filter((it) => it.group === 'owner' || (it.group === 'decision' && (!it.choice || it.deferred))).map((it) => ({ id: `crosspost-${it.id}`, source: '교차 게시', title: `${it.channel ? `${it.channel} · ` : ''}${it.title}`, why: it.how, href: `#sf-xp-${it.group}` }))),
-  ];
+  const warn = sf.alerts.filter((a) => a.level !== 'info').length;
+  const routine = sf.pipeline.routine;
+  const broken = sf.routines?.filter((r) => r.status === 'failed' || r.status === 'invalid' || r.status === 'unknown') ?? [];
+  const tmDay = sf.calendar.days.find((d) => d.tomorrow);
+  const booked = tmDay ? new Set(tmDay.items.filter((i) => i.kind !== 'failed').map((i) => i.channelId)).size : null;
+  const fbOwner = fb && !fb.error ? fb.items.filter((it) => it.group === 'owner').length : null;
+  const xpOwner = todo && !todo.error ? todo.items.filter((it) => it.group === 'owner').length : null;
   return (
     <div className="sf" data-testid="sf-root">
-      <Lead state={sf.state} headline={ownerItems.length ? `직접 확인할 일이 ${ownerItems.length}건 있어요` : sf.files.status.state === 'fresh' ? '영상 제작 현황을 확인해 주세요' : '제작 자료를 확인할 필요가 있어요'} decision={ownerItems.length ? '오너 확인 대기에서 먼저 볼 일을 선택해 주세요' : '수집 상태와 마지막 실행 기록을 확인해 주세요'} />
-      <OwnerQueue items={ownerItems} unavailable={fb === null || !!fb?.error || !!todo?.error || (!fb && !todo)} />
-      <div className="sf-run-state" data-testid="sf-run-state"><b>Shorts 제작 마지막 실행 {ROUTINE_KO[sf.pipeline.routine.status]}</b><span>{videoTime(sf.pipeline.routine.lastRunAt, now)}</span>{sf.routines?.filter((r) => r.status === 'failed' || r.status === 'invalid' || r.status === 'unknown').map((r) => <span key={r.id}>{r.name} {r.status === 'unknown' ? '미보고' : '확인 필요'}</span>)}</div>
-      <FileBands files={sf.files} now={now} />
-      <div className="kpis" data-testid="sf-kpis">{sf.kpis.filter((k) => ['개설 채널', '총 조회 합', '최신 영상 조회 합'].includes(k.label)).map((k, i) => <Kpi key={i} k={{ ...k, hint: k.hint ? fileWords(k.hint) : k.hint }} />)}</div>
-      <section className="sec open-static" aria-label="Shorts 공장 주의" data-testid="sf-alerts">
-        <div className="sh"><span className="sec-title">주의</span>{warn < sf.alerts.length && <span className="n">참고 {sf.alerts.length - warn}</span>}<span className="cnt">{sf.alerts.length}</span></div>
-        <ul className="sf-list">{sf.alerts.filter((a) => !a.text.includes('예약 없음')).map((a, index) => <li key={index}><VideoText text={a.text} fallback="운영 상태 확인이 필요해요" />{a.hint && <VideoText text={a.hint} fallback="상세 내용을 확인한 뒤 조치해 주세요." />}</li>)}</ul>
-        {/* the channels themselves are the empty 내일 cells of 예약표 below: one number here, not a second list */}
-        {sf.alerts.some((a) => a.text.includes('예약 없음')) && <p className="sf-reservation" data-testid="sf-reservation">내일 예약 없는 채널 {sf.alerts.filter((a) => a.text.includes('예약 없음')).length}개 · 아래 예약표의 빈 칸</p>}
-      </section>
-      {fb !== undefined && (fb ? <FactoryBlockers fb={fb} now={now} api={fbApi} onChanged={onRefresh} />
-        : <section className="sec open-static sf-sec" data-testid="sf-factory" aria-label="공장 막힌 작업"><div className="sh"><span className="sec-title">공장 막힌 작업</span></div><div className="b"><div className="sec-empty" data-testid="sf-fb-error">막힌 작업을 불러오지 못했어요</div></div></section>)}
-      {todo ? <CrosspostTodo todo={todo} now={now} api={xpApi} onChanged={onRefresh} /> : null}
-      {todo || fb ? (rest.length > 0 && <OtherBlockers items={rest} />) : rest.length > 0 && <Blockers items={rest} />}
-      {sf.routines && sf.routines.length > 0 && <Routines rows={sf.routines} now={now} />}
+      {sf.goal && <Goal g={sf.goal} />}
       <Channels sf={sf} now={now} />
-      {sf.longform ? <Longform lf={sf.longform} now={now} /> : null}
-      <ScheduleGrid cal={sf.calendar} channels={sf.channels} flow={sf.uploadFlow} now={now} />
-      {sf.distribution ? <DistMatrix d={sf.distribution} /> : null}
-      <details className="sf-operations"><summary>운영 상세</summary><div className="sf-grid">
-        {!sf.distribution && <Platforms channels={sf.channels} />}
-        <Pipeline sf={sf} now={now} />
-      </div></details>
-      {sf.trendRefs ? <details><summary>참고 트렌드 보기</summary><TrendRefs tr={sf.trendRefs} now={now} /></details> : null}
-      <Ledger ledger={sf.ledger} now={now} />
-      <Sec title="최근 실행 기록" testid="sf-log">
-        {/* The raw log lines are for whoever debugs the routine: folded, with when it last ran up front. */}
-        <div className="sf-log-line">마지막 실행 {videoTime(sf.pipeline.routine.lastRunAt, now)}
-          {sf.pipeline.routine.logTail.length ? <details className="hub-raw"><summary>원문 보기</summary><pre className="sf-log">{sf.pipeline.routine.logTail.join('\n')}</pre></details> : <p className="sec-empty">{sf.pipeline.routine.lastRunAt ? '실행은 기록됐지만 상세 로그는 제공되지 않았어요' : '실행 시각과 상세 로그가 미보고 상태예요. 실행 여부를 확인할 수 없어요.'}</p>}
+      {sf.breakouts && <Breakouts b={sf.breakouts} />}
+      <Loop l={sf.viralLoop} now={now} />
+
+      <details className="sf-fold" data-testid="sf-ops">
+        <summary><span>운영 상태</span><span className="sf-fold-sum">제작 루틴 {ROUTINE_KO[routine.status]} {videoTime(routine.lastRunAt, now)}{warn ? ` · 주의 ${warn}` : ''}{broken.length ? ` · 확인할 루틴 ${broken.length}` : ''}</span></summary>
+        <div className="sf-fold-body">
+          <div className="sf-run-state" data-testid="sf-run-state"><b>Shorts 제작 마지막 실행 {ROUTINE_KO[routine.status]}</b><span>{videoTime(routine.lastRunAt, now)}</span>{broken.map((r) => <span key={r.id}>{r.name} {r.status === 'unknown' ? '미보고' : '확인 필요'}</span>)}</div>
+          <FileBands files={sf.files} now={now} />
+          <section className="sec open-static" aria-label="Shorts 공장 주의" data-testid="sf-alerts">
+            <div className="sh"><span className="sec-title">주의</span>{warn < sf.alerts.length && <span className="n">참고 {sf.alerts.length - warn}</span>}<span className="cnt">{sf.alerts.length}</span></div>
+            {/* the channels themselves carry 내일 예약 in the table above: no second list of them here */}
+            <ul className="sf-list">{sf.alerts.filter((a) => !a.text.includes('예약 없음')).map((a, index) => <li key={index}><VideoText text={a.text} fallback="운영 상태 확인이 필요해요" />{a.hint && <VideoText text={a.hint} fallback="상세 내용을 확인한 뒤 조치해 주세요." />}</li>)}</ul>
+            {sf.alerts.some((a) => a.text.includes('예약 없음')) && <p className="sf-reservation" data-testid="sf-reservation">내일 예약 없는 채널 {sf.alerts.filter((a) => a.text.includes('예약 없음')).length}개 · 위 채널 표의 예약 칸</p>}
+          </section>
+          {sf.routines && sf.routines.length > 0 && <Routines rows={sf.routines} now={now} />}
         </div>
-      </Sec>
-      {(sf.notes.length > 0 || sf.unmappedReference.length > 0) && (
-        <Sec title="메모" testid="sf-notes">
-          {sf.notes.length > 0 && <ul className="sf-list">{sf.notes.map((n, i) => <li key={i}><VideoText text={n} /></li>)}</ul>}
-          {sf.unmappedReference.length > 0 && (
-            <div className="sf-ref">
-              <p className="sf-rule">참고 관측 · 채널 미지정 (채널이 정해지면 채널 추이에 합쳐진다)</p>
-              <ul className="sf-list">{sf.unmappedReference.map((r) => <li key={`${r.videoId}-${r.at}`}><b>참고 영상</b> {r.views === null ? '조회 미기록' : `${int(r.views)}회`} · {videoTime(r.at, now)}</li>)}</ul>
+      </details>
+
+      <details className="sf-fold" data-testid="sf-work">
+        <summary><span>막힌 작업과 크로스포스팅</span><span className="sf-fold-sum">{fbOwner !== null ? `공장 오너 항목 ${fbOwner}` : '공장 목록 없음'} · {xpOwner !== null ? `크로스포스팅 ${xpOwner} (일시 중지)` : '크로스포스팅 목록 없음'}{rest.length ? ` · 기타 막힘 ${rest.length}` : ''}</span></summary>
+        <div className="sf-fold-body">
+          {fb !== undefined && (fb ? <FactoryBlockers fb={fb} now={now} api={fbApi} onChanged={onRefresh} />
+            : <section className="sec open-static sf-sec" data-testid="sf-factory" aria-label="공장 막힌 작업"><div className="sh"><span className="sec-title">공장 막힌 작업</span></div><div className="b"><div className="sec-empty" data-testid="sf-fb-error">막힌 작업을 불러오지 못했어요</div></div></section>)}
+          {todo ? <CrosspostTodo todo={todo} now={now} api={xpApi} onChanged={onRefresh} /> : null}
+          {todo || fb ? (rest.length > 0 && <OtherBlockers items={rest} />) : rest.length > 0 && <Blockers items={rest} />}
+        </div>
+      </details>
+
+      <details className="sf-fold" data-testid="sf-plan">
+        <summary><span>예약표와 롱폼</span><span className="sf-fold-sum">{booked === null ? '예약 확인 불가' : `내일 예약 ${booked}/${sf.channels.length}`}{sf.longform ? ` · 롱폼 오늘 ${sf.longform.doneToday ?? '—'}/${sf.longform.targetPerDay ?? '—'}` : ''}</span></summary>
+        <div className="sf-fold-body">
+          <ScheduleGrid cal={sf.calendar} channels={sf.channels} flow={sf.uploadFlow} now={now} />
+          {sf.longform ? <Longform lf={sf.longform} now={now} /> : null}
+        </div>
+      </details>
+
+      <details className="sf-fold" data-testid="sf-detail">
+        <summary><span>운영 상세</span><span className="sf-fold-sum">플랫폼 · 파이프라인 · 적용 현황 {sf.ledger.total || ''} · 실행 기록</span></summary>
+        <div className="sf-fold-body">
+          {sf.distribution ? <DistMatrix d={sf.distribution} /> : <Platforms channels={sf.channels} />}
+          <Pipeline sf={sf} now={now} />
+          {sf.trendRefs ? <details><summary>참고 트렌드 보기</summary><TrendRefs tr={sf.trendRefs} now={now} /></details> : null}
+          <Ledger ledger={sf.ledger} now={now} />
+          <Sec title="최근 실행 기록" testid="sf-log">
+            {/* The raw log lines are for whoever debugs the routine: folded, with when it last ran up front. */}
+            <div className="sf-log-line">마지막 실행 {videoTime(routine.lastRunAt, now)}
+              {routine.logTail.length ? <details className="hub-raw"><summary>원문 보기</summary><pre className="sf-log">{routine.logTail.join('\n')}</pre></details> : <p className="sec-empty">{routine.lastRunAt ? '실행은 기록됐지만 상세 로그는 제공되지 않았어요' : '실행 시각과 상세 로그가 미보고 상태예요. 실행 여부를 확인할 수 없어요.'}</p>}
             </div>
+          </Sec>
+          {(sf.notes.length > 0 || sf.unmappedReference.length > 0) && (
+            <Sec title="메모" testid="sf-notes">
+              {sf.notes.length > 0 && <ul className="sf-list">{sf.notes.map((n, i) => <li key={i}><VideoText text={n} /></li>)}</ul>}
+              {sf.unmappedReference.length > 0 && (
+                <div className="sf-ref">
+                  <p className="sf-rule">참고 관측 · 채널 미지정 (채널이 정해지면 채널 추이에 합쳐진다)</p>
+                  <ul className="sf-list">{sf.unmappedReference.map((r) => <li key={`${r.videoId}-${r.at}`}><b>참고 영상</b> {r.views === null ? '조회 미기록' : `${int(r.views)}회`} · {videoTime(r.at, now)}</li>)}</ul>
+                </div>
+              )}
+            </Sec>
           )}
-        </Sec>
-      )}
+        </div>
+      </details>
+
+      <OwnerLine q={sf.ownerQueue} unavailable={fb === null || !!fb?.error || !!todo?.error} />
     </div>
   );
 }

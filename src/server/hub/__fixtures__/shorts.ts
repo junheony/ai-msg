@@ -43,6 +43,58 @@ export const HISTORY = [
   '{"at":"2026-11-01T19:00:00+09:00","channel_id":"UC', // cut line
   JSON.stringify({ at: '2026-11-01T19:00:00+09:00', channel_id: CH2, source: 'somewhere-else', videos: [] }),
 ].join('\n');
+/** Eight days of 4-hourly-ish collector rows for CH1 (two videos, one new on 11-01) and CH2 (subscribers public), as the live file looks; plus the usual broken lines. */
+export const HISTORY_8D = [
+  JSON.stringify({ at: '2026-10-25T20:00:00+09:00', channel_id: CH1, source: 'collector', subscribers: null, total_views: null, videos: [{ id: 'h1yhOEI46fg', views: 1000 }] }),
+  JSON.stringify({ at: '2026-10-25T20:00:00+09:00', channel_id: CH2, source: 'collector', subscribers: 1000, total_views: null, videos: [{ id: 'lp8Vay4jaoo', views: 500 }] }),
+  JSON.stringify({ at: '2026-10-28T20:00:00+09:00', channel_id: CH1, source: 'collector', subscribers: null, total_views: null, videos: [{ id: 'h1yhOEI46fg', views: 1800 }] }),
+  JSON.stringify({ at: '2026-10-28T20:00:00+09:00', channel_id: CH2, source: 'collector', subscribers: 1100, total_views: null, videos: [{ id: 'lp8Vay4jaoo', views: 900 }] }),
+  JSON.stringify({ at: '2026-10-31T20:00:00+09:00', channel_id: CH1, source: 'collector', subscribers: null, total_views: null, videos: [{ id: 'h1yhOEI46fg', views: 2100 }] }),
+  JSON.stringify({ at: '2026-10-31T20:00:00+09:00', channel_id: CH2, source: 'collector', subscribers: 1150, total_views: null, videos: [{ id: 'lp8Vay4jaoo', views: 1100 }] }),
+  JSON.stringify({ at: '2026-11-01T19:40:05+09:00', channel_id: CH1, source: 'collector', subscribers: null, total_views: null, videos: [{ id: 'zCpK0B_jnnw', views: 545 }, { id: 'h1yhOEI46fg', views: 2300 }] }),
+  JSON.stringify({ at: '2026-11-01T19:40:10+09:00', channel_id: CH2, source: 'collector', subscribers: 1200, total_views: null, videos: [{ id: 'lp8Vay4jaoo', views: 1157 }] }),
+  JSON.stringify({ at: '2026-11-01T19:00:00+09:00', channel_id: null, source: 'user_reference', videos: [{ id: 'VFfjBXHu6Oo', views: 431 }], mapping: 'unmapped' }),
+  '{"at":"2026-11-01T19:00:00+09:00","channel_id":"UC', // cut line
+].join('\n');
+/** status.json `hits_top` as collect_youtube.py writes it (our top videos; the collector's own numbers). */
+export const HITS_TOP = [
+  { channel_id: CH1, channel: '궁금한 1분', video_id: 'h1yhOEI46fg', title: '그 전', views: 2300, url: 'https://www.youtube.com/shorts/h1yhOEI46fg', thumbnail_url: 'https://i.ytimg.com/vi/h1yhOEI46fg/hqdefault.jpg', uploaded_at: null },
+  { channel_id: CH2, channel: 'Curious Minute', video_id: 'lp8Vay4jaoo', title: 'kept', views: 1157, url: 'https://www.youtube.com/shorts/lp8Vay4jaoo', thumbnail_url: 'https://i.ytimg.com/vi/lp8Vay4jaoo/hqdefault.jpg', uploaded_at: null },
+  { channel_id: CH1, channel: '궁금한 1분', video_id: 'zCpK0B_jnnw', title: '최신', views: 545, url: 'https://www.youtube.com/shorts/zCpK0B_jnnw', thumbnail_url: 'https://i.ytimg.com/vi/zCpK0B_jnnw/hqdefault.jpg', uploaded_at: null },
+  { channel_id: CH1, channel: '궁금한 1분', video_id: 'bad id!', title: 'dropped', views: 9 },
+];
+/** status.json `viral_loop` (the loop's status.json mirrored): one honest run with zero breakouts of ours. */
+export const VIRAL_LOOP = {
+  updated_at: '2026-11-01T06:30:01+09:00', status: 'ok',
+  summary_ko: '성숙 영상 34편 기준 우리 돌파 0 · 폭망 3 · 경쟁 30만+ 120편. 규칙 40개(훅 20) → 훅 가중치 4건 변경, 백로그 2줄 재정렬, 탐색 20%. 실험 평가 2편: 승 0 · 패 0.',
+  learnings_version: '20261101', next_explore_pct: 0.2,
+  counts: { scored: 40, mature: 34, breakouts: 0, flops: 3, competitor_breakouts: 120, rules: 40, hypotheses: 60, tagged_videos: 2 },
+  latest_breakouts: [
+    { video_id: '0BZ1C83I2R4', channel: 'Zack D. Films', title: 'How Electrical Outlets Work', views: 72343066, ratio_vs_median: null, url: 'https://www.youtube.com/shorts/0BZ1C83I2R4' },
+    { video_id: 'o6Q4bKvZwqU', channel: 'Zack D. Films', title: 'Why Planes Dump Fuel', views: 60355326, ratio_vs_median: 2.4, url: 'https://www.youtube.com/shorts/o6Q4bKvZwqU' },
+  ],
+  top_rules: [
+    { id: 'R-hook_shape-all_en-statement', action: 'boost', weight_delta: 0.4, rationale: "all_en 훅 모양 'statement': 채널 중앙값 대비 1.8x (n=18, 돌파 0 · 폭망 2, 축소 보정 후)" },
+    { id: 'R-hook_shape-all_ko-question', action: 'demote', weight_delta: -0.299, rationale: 'all_ko 훅 모양 question: 중앙값 대비 0.6x (n=12)' },
+    { id: 'R-topic-animal-odd', action: 'boost', weight_delta: 0.1, rationale: 'status_json 참고' },
+  ],
+  winning_experiments: [], losing_experiments: [], testing: 2, errors: [],
+};
+/** The loop's changelog.jsonl tail: an older dry run plus the last run's four applies. */
+export const LOOP_CHANGELOG = [
+  JSON.stringify({ at: '2026-10-31T06:30:00+09:00', step: 'apply', what: 'hook_weights.json: 9 weight changes', why: 'learnings 20261031', dry_run: true, changes: [] }),
+  JSON.stringify({ at: '2026-11-01T06:30:01+09:00', step: 'apply', what: 'hook_weights.json: 4 weight changes', why: 'learnings 20261101', dry_run: false, changes: ['gunggeum:claim_q 0.669->0.755', 'curious:claim_q 0.656->0.67', 'animal:but_not 1.0->1.1', 'history:fate_of 0.9->1.0'] }),
+  JSON.stringify({ at: '2026-11-01T06:30:01+09:00', step: 'apply', what: 'topic_backlog.json: 2 rows moved, 8 exploration slots', why: 'hook weights + pattern rules', dry_run: false }),
+  JSON.stringify({ at: '2026-11-01T06:30:01+09:00', step: 'apply', what: 'hypotheses.json: 60 hypotheses', why: 'one per (family_lang, pool shape)', dry_run: false }),
+  JSON.stringify({ at: '2026-11-01T06:30:01+09:00', step: 'apply', what: 'gate_override.json: VF_BREAKOUT_MIN=55 apply=False', why: '점수-조회수 근거 부족(채점된 성숙 영상 <8) — 기존 게이트 KR 55 / EN 45 유지', dry_run: false }),
+  'not json',
+].join('\n');
+/** The loop's daily snapshot: every video it has observed, with a title (channels.json keeps only the latest five). */
+export const LOOP_SNAPSHOT = { schema: 1, day: '2026-11-01', generated_at: '2026-11-01T06:30:00+09:00', sources: {}, videos: [
+  { id: 'h1yhOEI46fg', channel: 'gunggeum', lang: 'ko', title: '물이 펄펄 끓는데 라면이 안 익는다? #shorts', url: 'https://www.youtube.com/shorts/h1yhOEI46fg', views: 2300 },
+  { id: 'lp8Vay4jaoo', channel: 'curious', lang: 'en', title: 'kept (snapshot)', views: 1157 },
+  { id: 'bad id!', title: 'nope' }, { id: 'zCpK0B_jnnw', title: '' }, 'not an object',
+], competitors: [] };
 export const PROBES_OK = { disk: parseDf('Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/nvme1n1p2 1920641288 1648242724 174761600 91% /\n'), claude: parseClaudePick('claude-pick: 제외 a: 보호 계정\nclaude-pick: 후보 b: 주간 31% · 리셋 52h · 점수 0.41\nclaude-pick: 후보 c: 주간 70% · 리셋 12h · 점수 0.83 · stale\nb\nclaude-pick-exit=0\n'), codex: parseCodex('codex-cli 0.159.2\n') };
 export const NO_PROBES = { disk: { usedPct: null, note: '측정 불가 · exec 없음' }, claude: { state: 'unknown' as const, summary: '확인 불가 · exec 없음', picked: null, accounts: [] }, codex: { available: null, version: null, note: '확인 불가 · exec 없음' } };
 /** reference_ledger.json: statuses with an en dash and with a plain hyphen, one unknown status, one non-http url, one entry without a title (skipped). */

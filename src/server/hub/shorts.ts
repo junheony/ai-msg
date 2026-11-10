@@ -6,7 +6,7 @@
  * Honesty rules: a missing or malformed file is said so; a null count stays null (미공개/미수집), never 0; the bootstrap
  * status.json (placeholder) is never healthy. Nothing here writes, uploads or downloads.
  */
-import type { HubAlert, HubKpi, HubState, SfBlocker, SfCrosspostCard, SfCrosspostGroup, SfCrosspostItem, SfCrosspostOp, SfCrosspostTodo, SfLongform, SfLongformItem, SfRoutineRow, SfCalendar, SfCalendarDay, SfCalendarItem, SfChannel, SfClaudeAccount, SfDistCell, SfDistChannel, SfDistShort, SfDistUpload, SfDistribution, SfFactoryBlockers, SfFactoryCard, SfFactoryItem, SfTrendRef, SfTrendRefs, SfUploadFlow, SfViewsPlan, SfViewsPlanChange, SfViewsPlanState, SfUploadState, SfFile, SfFileState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPipeline, SfPlatformId, SfPlatformStatus, SfRoutineStatus, SfVideo, ShortsFactoryView } from '../../shared/hub-types';
+import type { HubAlert, HubKpi, HubState, SfBestVideo, SfBlocker, SfBreakout, SfBreakouts, SfGoal, SfGoalDelta, SfLoopRule, SfOwnerItem, SfOwnerQueue, SfViralLoop, SfCrosspostCard, SfCrosspostGroup, SfCrosspostItem, SfCrosspostOp, SfCrosspostTodo, SfLongform, SfLongformItem, SfRoutineRow, SfCalendar, SfCalendarDay, SfCalendarItem, SfChannel, SfClaudeAccount, SfDistCell, SfDistChannel, SfDistShort, SfDistUpload, SfDistribution, SfFactoryBlockers, SfFactoryCard, SfFactoryItem, SfTrendRef, SfTrendRefs, SfUploadFlow, SfViewsPlan, SfViewsPlanChange, SfViewsPlanState, SfUploadState, SfFile, SfFileState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPipeline, SfPlatformId, SfPlatformStatus, SfRoutineStatus, SfVideo, ShortsFactoryView } from '../../shared/hub-types';
 import { SF_ACCOUNT_STATES, SF_CROSSPOST_GROUPS, SF_CROSSPOST_OP_OF, SF_LEDGER_STATUSES, SF_PLATFORMS, SF_UPLOAD_STATES, SF_VIEWS_PLAN_STATES } from '../../shared/hub-types';
 import { DAY_MS, HOUR_MS, HUB_TIMEOUTS, agoFrom, arr, fmtClock, fmtDate, fmtInt, isObj, kpi, num, objs, scrub, slowCache, sortAlerts, str, toIso, type HubDeps, type SlowResult } from './shared';
 
@@ -14,7 +14,11 @@ export const SF_DIR = 'shorts_status';
 export const SF_PLANNED_TOTAL = 20;
 /** status.json older than 6 h and channels.json older than 8 h (two missed 4-hourly runs) are 오래됨; a `running` routine older than 6 h is stuck. */
 export const SF_STALE_MS = { status: 6 * HOUR_MS, channels: 8 * HOUR_MS, running: 6 * HOUR_MS } as const;
-export const SF_LIMITS = { distPlatforms: 12, distShorts: 200, videos: 10, logLines: 40, lineChars: 200, historyBytes: 512 * 1024, days: 14, sparkPoints: 40, items: 400, channelAlerts: 20 } as const;
+export const SF_LIMITS = { distPlatforms: 12, distShorts: 200, videos: 10, logLines: 40, lineChars: 200, historyBytes: 2 * 1024 * 1024, changelogBytes: 64 * 1024, snapshotBytes: 2 * 1024 * 1024, days: 14, sparkPoints: 40, items: 400, channelAlerts: 20, top: 5, rules: 8 } as const;
+/** The 90-day goal the home page measures against (views across every channel's shorts). */
+export const SF_GOAL = { target: 10_000_000, windowDays: 90 } as const;
+/** The viral loop's own files (golf-shorts-automation): status.json is mirrored into shorts_status/status.json `viral_loop`; the changelog is read for the last run's changes. */
+export const SF_LOOP_DIR = 'golf-shorts-automation/data/viral/loop';
 /** Host probes once a minute; the first hub answer waits this long for them before saying 확인 중. */
 export const SF_PROBE_MS = 60_000;
 export const SF_PROBE_WAIT_MS = 2_500;
@@ -41,9 +45,12 @@ interface StatusRaw {
   /** undefined = no factory_blockers / trend_refs key. */
   factoryBlockers: SfFactoryBlockers | null | undefined;
   trendRefs: SfTrendRefs | null | undefined;
+  /** status.json `hits_top` (the collector's top videos) and `viral_loop`; undefined = key absent. */
+  hitsTop: SfBreakout[] | undefined;
+  viralLoop: SfViralLoop | null | undefined;
 }
 interface ChannelsRaw { generatedAt: string | null; plannedTotal: number; channels: SfChannel[] }
-interface HistRow { at: string; atMs: number; channelId: string | null; source: 'collector' | 'user_reference'; videos: { id: string; views: number | null }[]; mapping: string | null }
+export interface HistRow { at: string; atMs: number; channelId: string | null; source: 'collector' | 'user_reference'; videos: { id: string; views: number | null }[]; mapping: string | null; /** The channel's public counts at that observation (null = hidden). */ subscribers: number | null; totalViews: number | null }
 
 const ROUTINE_STATUS: readonly SfRoutineStatus[] = ['ok', 'failed', 'running', 'unknown'];
 const PLATFORM_STATUS: readonly SfPlatformStatus[] = ['live', 'none', 'unknown'];
@@ -149,6 +156,8 @@ export function parseStatus(text: string | null, nowMs: number): { raw: StatusRa
     crosspostTodo: 'crosspost_todo' in obj ? parseCrosspostTodo(obj.crosspost_todo) : undefined,
     factoryBlockers: 'factory_blockers' in obj ? parseFactoryBlockers(obj.factory_blockers) : undefined,
     trendRefs: 'trend_refs' in obj ? parseTrendRefs(obj.trend_refs) : undefined,
+    hitsTop: 'hits_top' in obj ? parseHitsTop(obj.hits_top) : undefined,
+    viralLoop: 'viral_loop' in obj ? parseViralLoop(obj.viral_loop) : undefined,
   };
   let f = withAge(file, SF_STALE_MS.status, nowMs);
   if (raw.placeholder && f.state !== 'malformed') f = { ...f, state: 'placeholder', note: f.state === 'stale' ? `자리표시자 · ${f.note}` : '자리표시자 · 루틴이 아직 쓰지 않음' };
@@ -565,8 +574,10 @@ export function parseChannels(text: string | null, nowMs: number): { raw: Channe
     const videos = videosOf(c.videos);
     const lastSuccessAt = toIso(c.last_success_at); const okMs = validMs(lastSuccessAt);
     const publish = str(c.publish_kst, 5);
+    const name = line(c.name) ?? id;
     channels.push({
-      id, name: line(c.name) ?? id, publishKst: publish && /^\d{2}:\d{2}$/.test(publish) ? publish : null, platforms: platformsOf(c.platforms),
+      id, name, publishKst: publish && /^\d{2}:\d{2}$/.test(publish) ? publish : null, platforms: platformsOf(c.platforms),
+      lang: str(c.lang, 8), accountEmail: accountOf(id, name),
       subscribers: count(c.subscribers), totalViews: count(c.total_views), videoCount: count(c.video_count), videos,
       latestViews: videos[0]?.views ?? null, spark: null,
       collection: { lastAttemptAt: toIso(c.last_attempt_at), lastSuccessAt, error: line(c.error), stale: okMs === null || nowMs - okMs > SF_STALE_MS.channels },
@@ -588,7 +599,7 @@ export function parseHistory(text: string | null): { rows: HistRow[]; skipped: n
     const at = toIso(v.at); const atMs = validMs(at); const source = str(v.source, 20);
     if (!at || atMs === null || (source !== 'collector' && source !== 'user_reference')) { skipped++; continue; }
     const videos = objs(v.videos).slice(0, SF_LIMITS.videos).map((x) => ({ id: str(x.id, 64) ?? '', views: count(x.views) })).filter((x) => x.id);
-    rows.push({ at, atMs, channelId: str(v.channel_id, 64), source, videos, mapping: str(v.mapping, 20) });
+    rows.push({ at, atMs, channelId: str(v.channel_id, 64), source, videos, mapping: str(v.mapping, 20), subscribers: count(v.subscribers), totalViews: count(v.total_views) });
   }
   rows.sort((a, b) => a.atMs - b.atMs);
   return { rows, skipped };
@@ -647,6 +658,282 @@ export function parseLedger(text: string | null): SfLedger {
   const total = items.length;
   const f: SfFile = !Array.isArray(obj.items) ? { ...file, state: 'malformed', note: 'items 배열 없음' } : file;
   return { file: f, items: items.slice(0, SF_LIMITS.items), counts, total, truncated: Math.max(0, total - SF_LIMITS.items), skipped };
+}
+
+/* ───────── Google accounts (owner's map, 2026-11-10; login emails only — never a password, token or vault) ───────── */
+
+/**
+ * Which Google login each live channel is under. Keyed by YouTube channel id, with the channel name as a fallback for files
+ * that carry another id. platform_accounts.json's google_account column is not trusted (it files two channels wrong).
+ */
+export const SF_ACCOUNT_OF: Readonly<Record<string, string>> = {
+  UC3rtb2M3lZoKIkIZWR4saYQ: 'max190927@gmail.com', // 궁금한 1분
+  UC6OpOfe_e7tS665qqZgmc8g: 'max190927@gmail.com', // Curious Minute
+  UCWVedICiqdbRhLVt6avZmQQ: 'hwangmc88@gmail.com', // 썰 한 스푼
+  UCpbGhmV6u0bdeyN4ATY6f6A: 'maxstand4444@gmail.com', // 동물 의외사전
+  UCn2AmigSiQjID0z89Xe8vZQ: 'maxstand4444@gmail.com', // Animal Oddities
+  UClRd6FJNY6CiGdq42Xjapdg: 'maxstandx89@gmail.com', // 역사 반전
+  UCnwAUca9CUTxnWapE_R8D0A: 'maxstandx89@gmail.com', // History Flipped
+  'UCP-RfVPSpQKIC5goJwKFwkw': 'cbmax1909@gmail.com', // 알바 반전극장
+  'UCHyuReVpPt3G3ugDaPe-bHA': 'cbmax1909@gmail.com', // 건축 뜯어보기
+  UCrIBdUosKJbsk38Rm0vTedg: 'miixxx467@gmail.com', // 중고거래 썰방
+};
+const ACCOUNT_BY_NAME: Readonly<Record<string, string>> = {
+  '궁금한 1분': 'max190927@gmail.com', 'Curious Minute': 'max190927@gmail.com', '썰 한 스푼': 'hwangmc88@gmail.com',
+  '동물 의외사전': 'maxstand4444@gmail.com', 'Animal Oddities': 'maxstand4444@gmail.com', '역사 반전': 'maxstandx89@gmail.com', 'History Flipped': 'maxstandx89@gmail.com',
+  '알바 반전극장': 'cbmax1909@gmail.com', '건축 뜯어보기': 'cbmax1909@gmail.com', '중고거래 썰방': 'miixxx467@gmail.com',
+};
+export const accountOf = (id: string, name: string): string | null => SF_ACCOUNT_OF[id] ?? ACCOUNT_BY_NAME[name.trim()] ?? null;
+
+/* ───────── 목표 진행: latest views per video and growth since a cutoff, from history.jsonl ───────── */
+
+export interface VideoObs { channelId: string; views: number; atMs: number }
+const VIDEO_ID_RE = /^[A-Za-z0-9_-]{6,64}$/;
+export const shortsUrl = (id: string): string => `https://www.youtube.com/shorts/${id}`;
+export const thumbUrl = (id: string): string => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+
+/**
+ * The newest observed views of every video tied to a channel: history rows (already sorted by time) overwrite in order, and
+ * channels.json's own videos fill in what the history never saw. Observations without a channel stay out (참고 관측 미지정).
+ */
+export function latestViewsByVideo(rows: HistRow[], channels: SfChannel[]): Map<string, VideoObs> {
+  const out = new Map<string, VideoObs>();
+  for (const r of rows) {
+    if (r.channelId === null) continue;
+    for (const v of r.videos) if (v.views !== null && VIDEO_ID_RE.test(v.id)) { const cur = out.get(v.id); if (!cur || cur.atMs <= r.atMs) out.set(v.id, { channelId: r.channelId, views: v.views, atMs: r.atMs }); }
+  }
+  for (const c of channels) {
+    const atMs = validMs(c.collection.lastSuccessAt) ?? 0;
+    for (const v of c.videos) if (v.views !== null && VIDEO_ID_RE.test(v.id) && !out.has(v.id)) out.set(v.id, { channelId: c.id, views: v.views, atMs });
+  }
+  return out;
+}
+
+/**
+ * Views gained since `cutoffMs`: for each video, its latest views minus the last observation at or before the cutoff; a video
+ * first seen after the cutoff counts from 0 (it is new). When the whole history starts after the cutoff the delta is from
+ * the first observation and flagged partial. null = nothing observed at all (never 0).
+ */
+export function viewsSince(rows: HistRow[], latest: Map<string, VideoObs>, cutoffMs: number, channelId?: string): { views: number | null; since: string | null; partial: boolean } {
+  const first = rows.find((r) => r.channelId !== null);
+  // no time series at all: a delta would be a from-zero count dressed as growth
+  if (!latest.size || !first) return { views: null, since: null, partial: false };
+  const partial = !first || first.atMs > cutoffMs;
+  const since = partial && first ? first.at : new Date(cutoffMs).toISOString();
+  const base = new Map<string, number>();
+  for (const r of rows) {
+    if (r.atMs > cutoffMs || r.channelId === null) continue;
+    for (const v of r.videos) if (v.views !== null) base.set(v.id, v.views);
+  }
+  let sum = 0; let n = 0;
+  for (const [id, o] of latest) {
+    if (channelId !== undefined && o.channelId !== channelId) continue;
+    n++; sum += o.views - (base.get(id) ?? 0);
+  }
+  return { views: n ? Math.max(0, sum) : null, since: first ? since : null, partial: partial && !!first };
+}
+
+/** Subscribers gained since `cutoffMs`, summed over channels that have a count both now and at the cutoff; null when none does. */
+export function subscribersSince(rows: HistRow[], channels: SfChannel[], cutoffMs: number): number | null {
+  let sum = 0; let n = 0;
+  for (const c of channels) {
+    const mine = rows.filter((r) => r.channelId === c.id && r.subscribers !== null);
+    const now = mine.at(-1)?.subscribers ?? c.subscribers;
+    const base = mine.filter((r) => r.atMs <= cutoffMs).at(-1)?.subscribers ?? null;
+    if (now === null || base === null) continue;
+    n++; sum += now - base;
+  }
+  return n ? sum : null;
+}
+
+const median = (xs: number[]): number | null => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2; };
+/** Per channel: the collected-views sum, the best video and the median (for breakout ratios). */
+export function channelViewStats(ch: SfChannel, latest: Map<string, VideoObs>, titles: Map<string, string | null>): { collectedViews: number | null; collectedVideos: number; bestVideo: SfBestVideo | null; median: number | null } {
+  const mine = [...latest].filter(([, o]) => o.channelId === ch.id);
+  if (!mine.length) return { collectedViews: null, collectedVideos: 0, bestVideo: null, median: null };
+  const views = mine.map(([, o]) => o.views);
+  const [bestId, best] = mine.reduce((a, b) => (b[1].views > a[1].views ? b : a));
+  return { collectedViews: views.reduce((a, b) => a + b, 0), collectedVideos: mine.length, bestVideo: { id: bestId, title: titles.get(bestId) ?? ch.videos.find((v) => v.id === bestId)?.title ?? null, views: best.views, url: shortsUrl(bestId), thumbnailUrl: thumbUrl(bestId) }, median: median(views) };
+}
+
+/** KST midnight of the day `nowMs` falls in. */
+export const kstMidnight = (nowMs: number): number => dateMs(kstDate(nowMs)) - 9 * HOUR_MS;
+
+/** The 90-day goal from what was observed: never a hidden channel total, never a made-up 0. */
+export function buildGoal(rows: HistRow[], channels: SfChannel[], latest: Map<string, VideoObs>, nowMs: number): SfGoal {
+  const all = [...latest.values()];
+  const collectedViews = all.length ? all.reduce((a, o) => a + o.views, 0) : null;
+  const first = rows.find((r) => r.source === 'collector' && r.channelId !== null) ?? rows.find((r) => r.channelId !== null) ?? null;
+  const elapsedMs = first ? Math.max(0, nowMs - first.atMs) : null;
+  const daysElapsed = elapsedMs === null ? null : Math.floor(elapsedMs / DAY_MS) + 1;
+  const daysLeft = first === null ? null : Math.max(0, Math.ceil((first.atMs + SF_GOAL.windowDays * DAY_MS - nowMs) / DAY_MS));
+  const exactDays = elapsedMs === null ? null : elapsedMs / DAY_MS;
+  const projected = collectedViews !== null && exactDays !== null && exactDays >= 1 && exactDays < SF_GOAL.windowDays ? Math.round((collectedViews / exactDays) * SF_GOAL.windowDays) : null;
+  const delta = (cutoffMs: number): SfGoalDelta => { const v = viewsSince(rows, latest, cutoffMs); return { views: v.views, subscribers: subscribersSince(rows, channels, cutoffMs), since: v.since, partial: v.partial }; };
+  const subs = sumOf(channels.map((c) => c.subscribers));
+  const totals = sumOf(channels.map((c) => c.totalViews));
+  const observed = new Set(all.map((o) => o.channelId));
+  const note = !channels.length ? 'channels.json 없음 · 채널 기록이 없어요' : collectedViews === null ? '아직 관측된 조회가 없어요 · 수집기가 돌면 채워져요' : totals.sum === null ? '유튜브가 채널 총조회를 숨겨 수집된 영상의 최신 조회를 더했어요' : null;
+  return {
+    target: SF_GOAL.target, windowDays: SF_GOAL.windowDays, label: '수집된 쇼츠 조회',
+    collectedViews, collectedVideos: all.length, channelsObserved: channels.filter((c) => observed.has(c.id)).length, channelsTotal: channels.length,
+    channelTotalViews: totals.sum, subscribers: subs.sum, subscribersPublic: subs.n,
+    startAt: first?.at ?? null, daysElapsed, daysLeft,
+    pct: collectedViews === null ? null : Math.round((collectedViews / SF_GOAL.target) * 10_000) / 100,
+    remaining: collectedViews === null ? null : Math.max(0, SF_GOAL.target - collectedViews),
+    projected,
+    today: delta(kstMidnight(nowMs)), week: delta(nowMs - 7 * DAY_MS),
+    note,
+  };
+}
+
+/* ───────── video titles: the loop's daily snapshot (viral/loop/snapshots/YYYYMMDD.json) names every video we ever observed ───────── */
+/** `videos[].id → title` from a loop snapshot; empty on anything unparseable. channels.json only keeps the latest five titles. */
+export function parseSnapshotTitles(text: string | null): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!text) return out;
+  let v: unknown; try { v = JSON.parse(text); } catch { return out; }
+  if (!isObj(v)) return out;
+  for (const x of objs(v.videos).slice(0, 2000)) { const id = str(x.id, 64); const t = line(x.title); if (id && t && VIDEO_ID_RE.test(id)) out.set(id, t); }
+  return out;
+}
+/** The newest `YYYYMMDD.json` among snapshot file names; null when the folder has none. */
+export function newestSnapshot(names: string[] | null): string | null {
+  return (names ?? []).filter((n) => /^\d{8}\.json$/.test(n)).sort().at(-1) ?? null;
+}
+
+/* ───────── 돌파: status.json hits_top (ours) and viral_loop.latest_breakouts (competitors) ───────── */
+
+function breakoutOf(x: Record<string, unknown>, channelId: string | null): SfBreakout | null {
+  const videoId = str(x.video_id ?? x.id, 64); const views = viewsInt(x.views);
+  if (!videoId || !VIDEO_ID_RE.test(videoId) || views === null) return null;
+  const ratio = num(x.ratio_vs_median ?? x.ratio);
+  return { videoId, channel: line(x.channel ?? x.channel_title) ?? '—', channelId, title: line(x.title), views, ratio: ratio !== null && ratio > 0 ? Math.round(ratio * 10) / 10 : null, url: httpOrNull(x.url) ?? shortsUrl(videoId), thumbnailUrl: httpOrNull(x.thumbnail_url) ?? thumbUrl(videoId) };
+}
+/** status.json `hits_top`: the collector's top videos, views descending (ratios are filled from history later). */
+export function parseHitsTop(v: unknown): SfBreakout[] {
+  const out: SfBreakout[] = [];
+  for (const x of objs(v).slice(0, 40)) { const b = breakoutOf(x, str(x.channel_id, 64)); if (b && !out.some((o) => o.videoId === b.videoId)) out.push(b); }
+  return out.sort((a, b) => b.views - a.views);
+}
+
+/** Our top videos (hits_top, else the history's best) with views ÷ channel median, and the competitors' breakouts. */
+export function buildBreakouts(hits: SfBreakout[] | undefined, loop: SfViralLoop | null | undefined, competitors: SfBreakout[], channels: SfChannel[], latest: Map<string, VideoObs>, medians: Map<string, number | null>, known?: Map<string, string | null>): SfBreakouts {
+  const names = new Map(channels.map((c) => [c.id, c.name]));
+  const titles = known ?? new Map(channels.flatMap((c) => c.videos.map((v) => [v.id, v.title] as const)));
+  const fromHistory = [...latest].map(([videoId, o]): SfBreakout => ({ videoId, channel: names.get(o.channelId) ?? o.channelId, channelId: o.channelId, title: titles.get(videoId) ?? null, views: o.views, ratio: null, url: shortsUrl(videoId), thumbnailUrl: thumbUrl(videoId) })).sort((a, b) => b.views - a.views);
+  const base = hits?.length ? hits : fromHistory;
+  const ours = base.slice(0, SF_LIMITS.top).map((b) => {
+    const cid = b.channelId ?? channels.find((c) => c.name === b.channel)?.id ?? latest.get(b.videoId)?.channelId ?? null;
+    const m = cid ? medians.get(cid) ?? null : null;
+    const views = latest.get(b.videoId)?.views ?? b.views;
+    return { ...b, channelId: cid, channel: (cid && names.get(cid)) || b.channel, views, ratio: b.ratio ?? (m ? Math.round((views / m) * 10) / 10 : null) };
+  });
+  const ourBreakoutCount = loop?.counts.breakouts ?? null;
+  const note = !ours.length ? '아직 관측된 우리 영상이 없어요' : ourBreakoutCount === 0 ? `우리 돌파 0 · 성숙 영상 ${loop?.counts.mature ?? '—'}편 중` : ourBreakoutCount === null ? '루프가 돌파를 아직 세지 않았어요' : null;
+  return { ours, ourBreakoutCount, competitors: competitors.slice(0, SF_LIMITS.top), note };
+}
+
+/* ───────── 바이럴 루프: viral_loop status (mirrored into status.json) + the loop's changelog ───────── */
+
+const LOOP_COUNT_KEYS = { scored: 'scored', mature: 'mature', breakouts: 'breakouts', flops: 'flops', competitorBreakouts: 'competitor_breakouts', rules: 'rules', hypotheses: 'hypotheses', tagged: 'tagged_videos' } as const;
+export const SF_LOOP_WINDOWS = { h72: 72 * HOUR_MS, d7: 7 * DAY_MS } as const;
+
+/** `viral_loop` as the loop writes it; null when not an object. A failed run keeps its errors (plain Korean), never a blank card. */
+export function parseViralLoop(v: unknown): SfViralLoop | null {
+  if (!isObj(v)) return null;
+  const updatedAt = toIso(v.updated_at);
+  const c = isObj(v.counts) ? v.counts : {};
+  const counts = Object.fromEntries(Object.entries(LOOP_COUNT_KEYS).map(([k, raw]) => [k, viewsInt(c[raw])])) as SfViralLoop['counts'];
+  const topRules: SfLoopRule[] = objs(v.top_rules).slice(0, 20).flatMap((r) => {
+    const id = str(r.id, 80); if (!id) return [];
+    const action: SfLoopRule['action'] = r.action === 'boost' || r.action === 'demote' ? r.action : 'other';
+    const d = num(r.weight_delta);
+    return [{ id, action, weightDelta: d === null ? null : Math.round(d * 100) / 100, rationale: plainLine(r.rationale) }];
+  }).sort((a, b) => Math.abs(b.weightDelta ?? 0) - Math.abs(a.weightDelta ?? 0)).slice(0, SF_LIMITS.rules);
+  const names = (x: unknown): string[] => objs(x).map((e) => line(e.hypothesis_id ?? e.id ?? e.name)).filter((s): s is string => s !== null).slice(0, 10);
+  const errors = lines(v.errors, 5);
+  const status = str(v.status, 20);
+  const ms = validMs(updatedAt);
+  const testing = viewsInt(v.testing);
+  return {
+    updatedAt, status, summary: plainLine(v.summary_ko ?? v.summary), counts,
+    explorePct: (() => { const p = num(v.next_explore_pct); return p === null ? null : Math.round(p * 100); })(),
+    topRules, changes: [],
+    experiments: { testing, winning: names(v.winning_experiments), losing: names(v.losing_experiments), nextScore72h: ms === null ? null : new Date(ms + SF_LOOP_WINDOWS.h72).toISOString(), nextScore7d: ms === null ? null : new Date(ms + SF_LOOP_WINDOWS.d7).toISOString() },
+    errors,
+    error: status !== null && status !== 'ok' && !errors.length ? `루프 상태 ${scrub(status, 20)}` : null,
+  };
+}
+/** The loop's latest_breakouts: competitors' hits (never shown as ours). */
+export function parseCompetitorBreakouts(v: unknown): SfBreakout[] {
+  if (!isObj(v)) return [];
+  const out: SfBreakout[] = [];
+  for (const x of objs(v.latest_breakouts).slice(0, 20)) { const b = breakoutOf(x, null); if (b && !out.some((o) => o.videoId === b.videoId)) out.push(b); }
+  return out.sort((a, b) => b.views - a.views);
+}
+const fmtW = (s: string): string => s.replace(/(\d+\.\d{3,})/g, (m) => String(Math.round(Number(m) * 100) / 100));
+/** changelog.jsonl tail → the last run's changes in plain Korean (file names and English step words are translated, not shown). */
+export function parseLoopChangelog(text: string | null): { at: string | null; changes: string[] } {
+  if (text === null) return { at: null, changes: [] };
+  const rows: { atMs: number; at: string; what: string; why: string | null; changes: string[] }[] = [];
+  for (const l of text.split('\n')) {
+    if (!l.trim()) continue;
+    let v: unknown; try { v = JSON.parse(l); } catch { continue; }
+    if (!isObj(v) || v.dry_run === true) continue;
+    const at = toIso(v.at); const atMs = validMs(at); const what = str(v.what, 200);
+    if (!at || atMs === null || !what) continue;
+    rows.push({ atMs, at, what, why: line(v.why), changes: arr(v.changes).map((c) => str(c, 80)).filter((c): c is string => c !== null) });
+  }
+  if (!rows.length) return { at: null, changes: [] };
+  const lastMs = Math.max(...rows.map((r) => r.atMs));
+  const last = rows.filter((r) => r.atMs === lastMs);
+  const changes = last.map((r) => {
+    let m: RegExpExecArray | null;
+    if ((m = /^hook_weights\.json: (\d+) weight changes?/.exec(r.what))) { const ex = r.changes.slice(0, 3).map((c) => fmtW(c.replace(':', ' ').replace('->', '→'))); return `훅 가중치 ${m[1]}건 변경${ex.length ? ` (${ex.join(', ')}${r.changes.length > 3 ? ' …' : ''})` : ''}`; }
+    if ((m = /^topic_backlog\.json: (\d+) rows? moved, (\d+) exploration slots?/.exec(r.what))) return `주제 백로그 ${m[1]}줄 재정렬 · 탐색 슬롯 ${m[2]}`;
+    if ((m = /^hypotheses\.json: (\d+) hypotheses/.exec(r.what))) return `가설 ${m[1]}개 갱신`;
+    if ((m = /^gate_override\.json: VF_BREAKOUT_MIN=(\d+) apply=(True|False)/i.exec(r.what))) return m[2]!.toLowerCase() === 'true' ? `돌파 게이트 ${m[1]} 적용` : `돌파 게이트 ${m[1]} 보류${r.why ? ` · ${plainKo(r.why)}` : ''}`;
+    const p = plainKo(scrub(redact(r.what), 120)); return p || null;
+  }).filter((s): s is string => s !== null);
+  return { at: last[0]?.at ?? null, changes: [...new Set(changes)].slice(0, 8) };
+}
+
+/* ───────── 확인할 일: what only the owner can do ───────── */
+
+/** Factory owner items that are the agents' own chores (pushing, repo wiring, listing setup work): never the owner's count. */
+export const SF_OWNER_INTERNAL: ReadonlySet<string> = new Set(['unpushed-commits', 'github-cloud-agents', 'crosspost-setup', 'mystery-test-review']);
+/** Crosspost patterns paused with crossposting itself (IG/TikTok profile chores). */
+export const SF_OWNER_PAUSED: ReadonlySet<string> = new Set(['ig-youtube-link', 'tiktok-name-save', 'tiktok-name-lock']);
+
+/**
+ * Owner-only tasks (keys, deploys, phone verification) are the headline count; unanswered decisions sit second-tier; agent chores,
+ * paused crosspost chores and answered decisions are set aside (counted in `excluded`). Blockers only add what no list already carries.
+ */
+export function ownerQueueOf(factory: SfFactoryBlockers | null | undefined, todo: SfCrosspostTodo | null | undefined, blockers: SfBlocker[]): SfOwnerQueue {
+  const items: SfOwnerItem[] = []; const decisions: SfOwnerItem[] = []; let excluded = 0;
+  const covered = new Set<string>();
+  for (const it of factory?.items ?? []) {
+    covered.add(it.id); covered.add(it.mergeKey);
+    if (it.group === 'bot') continue;
+    if (it.group === 'decision') { if (it.choice !== null || it.deferred) { excluded++; continue; } decisions.push({ id: it.id, title: it.title, detail: it.why, source: 'factory', kind: 'decision', channel: null, url: null, since: it.since }); continue; }
+    if (SF_OWNER_INTERNAL.has(it.id) || SF_OWNER_INTERNAL.has(it.mergeKey) || it.targetKey !== null || it.reviewReady === false) { excluded++; continue; }
+    items.push({ id: it.id, title: it.title, detail: it.nextStep ?? it.why, source: 'factory', kind: 'task', channel: null, url: null, since: it.since });
+  }
+  for (const it of todo?.items ?? []) {
+    covered.add(it.id); covered.add(it.pattern); covered.add(it.mergeKey);
+    if (it.group === 'bot') continue;
+    if (it.group === 'decision') { if (it.choice !== null || it.deferred) { excluded++; continue; } decisions.push({ id: it.id, title: it.title, detail: it.channels.length ? it.channels.join(', ') : it.channel, source: 'crosspost', kind: 'decision', channel: it.channel, url: it.youtubeUrl, since: null }); continue; }
+    if (SF_OWNER_PAUSED.has(it.pattern) || SF_OWNER_PAUSED.has(it.mergeKey) || (it.platform !== null && it.platform !== 'youtube')) { excluded++; continue; }
+    items.push({ id: it.id, title: it.channel ? `${it.channel} · ${it.title}` : it.title, detail: it.how, source: 'crosspost', kind: 'task', channel: it.channel, url: it.youtubeUrl, since: null });
+  }
+  for (const b of blockers) {
+    if (b.owner !== 'user' || covered.has(b.id)) continue;
+    if (SF_OWNER_PAUSED.has(b.id)) { excluded++; continue; }
+    items.push({ id: b.id, title: b.text, detail: b.scope, source: 'blocker', kind: 'task', channel: null, url: null, since: b.since });
+  }
+  const broken = [factory?.error ? '막힌 작업' : null, todo?.error ? '크로스포스팅 할 일' : null].filter((s): s is string => s !== null);
+  return { items, decisions, excluded, note: broken.length ? `${broken.join(' · ')} 목록을 읽지 못해 빠졌을 수 있어요` : null };
 }
 
 /* ───────── KST calendar ───────── */
@@ -754,15 +1041,40 @@ const fileAlert = (f: SfFile, what: string): HubAlert | null => {
 const sumOf = (vs: (number | null)[]): { sum: number | null; n: number } => { const k = vs.filter((v): v is number => v !== null); return { sum: k.length ? k.reduce((a, b) => a + b, 0) : null, n: k.length }; };
 
 /** Builds the view from already-read inputs (pure; the tests drive this directly). */
-export function buildShortsView(input: { status: string | null; channels: string | null; history: string | null; /** reference_ledger.json; undefined (older callers) reads as missing. */ ledger?: string | null; probes: Probes; probeNote: string | null }, nowMs: number): ShortsFactoryView {
+export function buildShortsView(input: { status: string | null; channels: string | null; history: string | null; /** reference_ledger.json; undefined (older callers) reads as missing. */ ledger?: string | null; /** The viral loop's own status.json (fallback when status.json has no viral_loop) and changelog tail. */ loopStatus?: string | null; loopChangelog?: string | null; /** The loop's newest daily snapshot (titles for videos older than channels.json's latest five). */ loopSnapshot?: string | null; probes: Probes; probeNote: string | null }, nowMs: number): ShortsFactoryView {
   const st = parseStatus(input.status, nowMs);
   const ledger = parseLedger(input.ledger ?? null);
   const ch = parseChannels(input.channels, nowMs);
   const hist = parseHistory(input.history);
-  const channels = (ch.raw?.channels ?? []).map((c) => ({ ...c, spark: sparkOf(c, hist.rows) }));
+  const calendarBase = buildCalendar(st.raw, st.file, ch.raw?.channels ?? [], nowMs);
+  const tomorrow = kstTomorrow(nowMs); const tmLabel = tomorrow.slice(5);
+  const bookedBy = new Map<string, number>();
+  if (!calendarBase.unavailable) for (const r of st.raw?.scheduled ?? []) if (kstDate(r.atMs) === tomorrow) bookedBy.set(r.channelId, (bookedBy.get(r.channelId) ?? 0) + 1);
+  const obs = latestViewsByVideo(hist.rows, ch.raw?.channels ?? []);
+  // titles: the loop snapshot knows every video; channels.json (latest five) and hits_top are fresher where they overlap
+  const titles: Map<string, string | null> = parseSnapshotTitles(input.loopSnapshot ?? null);
+  for (const c of ch.raw?.channels ?? []) for (const v of c.videos) if (v.title) titles.set(v.id, v.title);
+  for (const h of st.raw?.hitsTop ?? []) if (h.title) titles.set(h.videoId, h.title);
+  const ownerQueue = ownerQueueOf(st.raw?.factoryBlockers, st.raw?.crosspostTodo, st.raw?.blockers ?? []);
+  const medians = new Map<string, number | null>();
+  const channels = (ch.raw?.channels ?? []).map((c): SfChannel => {
+    const stats = channelViewStats(c, obs, titles);
+    medians.set(c.id, stats.median);
+    const tomorrowScheduled = calendarBase.unavailable ? null : bookedBy.get(c.id) ?? 0;
+    const auth = ownerQueue.items.find((it) => it.channel === c.name && /인증|로그인|비밀번호/.test(it.title));
+    const reason = c.collection.error ? '수집 실패 · 이전 값 유지' : auth ? auth.title.replace(`${c.name} · `, '') : tomorrowScheduled === 0 ? `내일(${tmLabel}) 예약 없음` : c.collection.stale ? '수집 오래됨' : null;
+    return { ...c, spark: sparkOf(c, hist.rows), collectedViews: stats.collectedViews, collectedVideos: stats.collectedVideos, views7d: viewsSince(hist.rows, obs, nowMs - 7 * DAY_MS, c.id).views, bestVideo: stats.bestVideo, tomorrowScheduled, status: { level: reason ? 'warn' : 'ok', reason } };
+  });
   const plannedTotal = ch.raw?.plannedTotal ?? SF_PLANNED_TOTAL;
   const liveCount = channels.filter((c) => c.platforms.youtube === 'live').length;
-  const calendar = buildCalendar(st.raw, st.file, channels, nowMs);
+  const calendar = calendarBase;
+  const goal = buildGoal(hist.rows, channels, obs, nowMs);
+  const loopFile = st.raw?.viralLoop === undefined && input.loopStatus ? (() => { try { return parseViralLoop(JSON.parse(input.loopStatus)); } catch { return null; } })() : undefined;
+  const loopBase = st.raw?.viralLoop !== undefined ? st.raw.viralLoop : loopFile;
+  const changelog = parseLoopChangelog(input.loopChangelog ?? null);
+  const viralLoop: SfViralLoop | null | undefined = loopBase ? { ...loopBase, changes: changelog.at && loopBase.updatedAt && Math.abs((validMs(changelog.at) ?? 0) - (validMs(loopBase.updatedAt) ?? 0)) <= HOUR_MS ? changelog.changes : loopBase.changes } : loopBase;
+  const competitors = (() => { try { return parseCompetitorBreakouts(st.raw?.viralLoop !== undefined ? JSON.parse(input.status ?? 'null')?.viral_loop : input.loopStatus ? JSON.parse(input.loopStatus) : null); } catch { return []; } })();
+  const breakouts = buildBreakouts(st.raw?.hitsTop, viralLoop, competitors, channels, obs, medians, titles);
   const { disk, claude, codex } = input.probes;
   const routine = st.raw?.routine ?? { lastRunAt: null, status: 'unknown' as const, logTail: [] };
   const pipeline: SfPipeline = { routine, lastRender: st.raw?.lastRender ?? { file: null, at: null }, gateFailures: st.raw && st.file.state !== 'placeholder' ? st.raw.gateFailures : null, queueDepth: st.raw?.queueDepth ?? null, disk, claude, codex };
@@ -790,14 +1102,12 @@ export function buildShortsView(input: { status: string | null; channels: string
   // the last run's rejects in a run that still made videos are the normal reject rate, not a fault
   else if (pipeline.gateFailures.length) alerts.push({ level: routine.status === 'ok' ? 'info' : 'warn', text: `게이트 실패 ${pipeline.gateFailures.length}건 · 마지막 실행`, hint: pipeline.gateFailures[0] });
   for (const c of channels.filter((c) => c.collection.error).slice(0, SF_LIMITS.channelAlerts)) alerts.push({ level: 'warn', text: `${c.name} 수집 실패 · 이전 값 유지`, at: c.collection.lastAttemptAt ?? undefined, hint: c.collection.error ?? undefined });
-  const tomorrow = kstTomorrow(nowMs); const tmLabel = tomorrow.slice(5);
   let tomorrowOk = 0;
   if (channels.length) {
     if (calendar.unavailable) alerts.push({ level: 'warn', text: `내일(${tmLabel}) 예약 확인 불가 · ${calendar.unavailable}` });
     else {
-      const booked = new Set((st.raw?.scheduled ?? []).filter((r) => kstDate(r.atMs) === tomorrow).map((r) => r.channelId));
       for (const c of channels) {
-        if (booked.has(c.id)) { tomorrowOk++; continue; }
+        if (bookedBy.has(c.id)) { tomorrowOk++; continue; }
         if (alerts.length < 60) alerts.push({ level: 'warn', text: `${c.name} 내일(${tmLabel}) 예약 없음`, hint: c.publishKst ? `계획 ${c.publishKst} KST` : undefined });
       }
     }
@@ -822,7 +1132,8 @@ export function buildShortsView(input: { status: string | null; channels: string
   const kpis: HubKpi[] = [
     kpi('개설 채널', n === 0 ? '—' : String(liveCount), { unit: `/${plannedTotal}`, status: n === 0 ? 'warn' : liveCount === 0 ? 'warn' : ch.file.state === 'fresh' ? 'ok' : 'warn', hint: ch.file.state === 'fresh' ? `${n}개 기록 · ${agoFrom(ch.file.at, nowMs)} 수집` : `channels.json ${ch.file.state === 'missing' ? '없음' : ch.file.state === 'stale' ? '오래됨' : '형식 오류'}` }),
     kpi('구독자 합', subs.sum === null ? '미공개' : fmtInt(subs.sum), { status: subs.sum === null ? 'info' : undefined, hint: pub(subs, '공개 수집 응답에 없음') }),
-    kpi('총 조회 합', views.sum === null ? '미공개' : fmtInt(views.sum), { status: views.sum === null ? 'info' : undefined, hint: pub(views, '공개 수집 응답에 없음 · 부분 합산 안 함') }),
+    // YouTube hides the channel totals, so the honest number is the sum of each collected video's latest observed views.
+    kpi(goal.label, goal.collectedViews === null ? '미수집' : fmtInt(goal.collectedViews), { status: goal.collectedViews === null ? 'info' : undefined, hint: n === 0 ? 'channels.json 없음' : goal.collectedViews === null ? '관측된 영상 조회 없음' : `영상 ${goal.collectedVideos}편 최신 관측 합 · ${goal.channelsObserved}/${n} 채널${views.sum === null ? ' · 채널 총조회는 미공개' : ''}` }),
     kpi('최신 영상 조회 합', latest.sum === null ? '미수집' : fmtInt(latest.sum), { status: latest.sum === null ? 'info' : undefined, hint: n === 0 ? 'channels.json 없음' : `${latest.n}/${n} 채널 · 채널당 최신 1편` }),
     kpi('루틴', ROUTINE_KO[routine.status], { status: routine.status === 'ok' ? 'ok' : routine.status === 'failed' ? 'bad' : 'warn', hint: routine.lastRunAt ? `${agoFrom(routine.lastRunAt, nowMs)} 실행` : '실행 기록 없음' }),
     ...(st.raw?.longform ? [kpi('롱폼 오늘', st.raw.longform.doneToday === null ? '미보고' : String(st.raw.longform.doneToday), { unit: st.raw.longform.targetPerDay ? `/${st.raw.longform.targetPerDay}` : undefined, status: st.raw.longform.doneToday !== null && st.raw.longform.targetPerDay !== null && st.raw.longform.doneToday >= st.raw.longform.targetPerDay ? 'ok' : 'info', hint: `게시 ${st.raw.longform.published.length} · 대기 ${st.raw.longform.pending.length}` })] : []),
@@ -839,15 +1150,25 @@ export function buildShortsView(input: { status: string | null; channels: string
   return {
     state, headline, decision, kpis, alerts: sorted,
     files: { status: st.file, channels: ch.file, history: { name: 'history.jsonl', state: input.history === null ? 'missing' : 'fresh', at: hist.rows.at(-1)?.at ?? null, note: input.history === null ? '파일 없음' : null, rows: hist.rows.length, skipped: hist.skipped } },
-    plannedTotal, liveCount, channels, calendar, uploadFlow: st.raw && st.file.state !== 'placeholder' ? st.raw.uploadFlow : null, pipeline, notes: st.raw?.notes ?? [], unmappedReference, ledger, distribution: withYoutubeViews(st.raw?.distribution ?? null, channels), routines, longform: st.raw?.longform ?? null, blockers, ...(todo !== undefined ? { crosspostTodo: todo } : {}), ...(st.raw?.factoryBlockers !== undefined ? { factoryBlockers: st.raw.factoryBlockers } : {}), ...(st.raw?.trendRefs !== undefined ? { trendRefs: st.raw.trendRefs } : {}), generatedAt: new Date(nowMs).toISOString(),
+    plannedTotal, liveCount, channels, calendar, uploadFlow: st.raw && st.file.state !== 'placeholder' ? st.raw.uploadFlow : null, pipeline, notes: st.raw?.notes ?? [], unmappedReference, ledger, distribution: withYoutubeViews(st.raw?.distribution ?? null, channels), routines, longform: st.raw?.longform ?? null, blockers, ...(todo !== undefined ? { crosspostTodo: todo } : {}), ...(st.raw?.factoryBlockers !== undefined ? { factoryBlockers: st.raw.factoryBlockers } : {}), ...(st.raw?.trendRefs !== undefined ? { trendRefs: st.raw.trendRefs } : {}),
+    goal, breakouts, ...(viralLoop !== undefined ? { viralLoop } : {}), ownerQueue, generatedAt: new Date(nowMs).toISOString(),
   };
 }
 
 export async function collectShorts(deps: HubDeps): Promise<ShortsFactoryView> {
   const dir = `${deps.home}/${SF_DIR}`;
-  const [status, channels, history, ledger, probes] = await Promise.all([
-    deps.readText(`${dir}/status.json`), deps.readText(`${dir}/channels.json`), deps.readTail(`${dir}/history.jsonl`, SF_LIMITS.historyBytes), deps.readText(`${dir}/reference_ledger.json`), probesCached(deps),
+  const loop = `${deps.home}/${SF_LOOP_DIR}`;
+  const snapDir = `${loop}/snapshots`;
+  // the newest daily snapshot, skipped when oversized; any failure here only costs titles
+  const snapshot = deps.listDir(snapDir).then(async (names) => {
+    const n = newestSnapshot(names); if (!n) return null;
+    const size = deps.fileSize ? await deps.fileSize(`${snapDir}/${n}`) : null;
+    return size !== null && size > SF_LIMITS.snapshotBytes ? null : deps.readText(`${snapDir}/${n}`);
+  }).catch(() => null);
+  const [status, channels, history, ledger, loopStatus, loopChangelog, loopSnapshot, probes] = await Promise.all([
+    deps.readText(`${dir}/status.json`), deps.readText(`${dir}/channels.json`), deps.readTail(`${dir}/history.jsonl`, SF_LIMITS.historyBytes), deps.readText(`${dir}/reference_ledger.json`),
+    deps.readText(`${loop}/status.json`), deps.readTail(`${loop}/changelog.jsonl`, SF_LIMITS.changelogBytes), snapshot, probesCached(deps),
   ]);
   const probeNote = probes.pending ? '호스트 점검(df · claude-pick · codex) 진행 중' : probes.error ? `호스트 점검 오류 · ${scrub(probes.error, 80)}` : probes.stale ? '호스트 점검 값은 이전 측정' : null;
-  return buildShortsView({ status, channels, history, ledger, probes: probes.value ?? PENDING, probeNote }, deps.now());
+  return buildShortsView({ status, channels, history, ledger, loopStatus, loopChangelog, loopSnapshot, probes: probes.value ?? PENDING, probeNote }, deps.now());
 }

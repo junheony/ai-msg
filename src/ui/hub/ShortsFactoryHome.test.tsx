@@ -4,11 +4,11 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { HubMode } from '../../shared/hub-types';
-import { CH1, CH2, CH3, CHANNELS, DIST, HISTORY, HOME, LEDGER, NOW, NO_PROBES, PLACEHOLDER, PROBES_OK, STATUS } from '../../server/hub/__fixtures__/shorts';
+import { CH1, CH2, CH3, CHANNELS, CROSSPOST, DIST, FACTORY, HISTORY, HISTORY_8D, HITS_TOP, HOME, LEDGER, LOOP_CHANGELOG, NOW, NO_PROBES, PLACEHOLDER, PROBES_OK, STATUS, VIRAL_LOOP, XP_BLOCKERS } from '../../server/hub/__fixtures__/shorts';
 import { buildShortsView } from '../../server/hub/shorts';
 import { hubStatusFixture } from './__fixtures__/status';
 import { HubPage } from './HubPage';
-import { kst, ShortsFactoryHome, stuckCell, VIDEO_PROJECT_KEY } from './ShortsFactoryHome';
+import { groupByAccount, kst, ShortsFactoryHome, stuckCell, VIDEO_PROJECT_KEY } from './ShortsFactoryHome';
 import { PLAN_BRIEF } from './ScheduleGrid';
 import { CtlProvider } from './controls/context';
 import type { CtlApi } from './controls/api';
@@ -22,6 +22,8 @@ const FULL = buildShortsView({ status: j(STATUS), channels: j(CHANNELS), history
 const EMPTY = buildShortsView({ status: null, channels: null, history: null, probes: NO_PROBES, probeNote: '호스트 점검(df · claude-pick · codex) 진행 중' }, NOW);
 const LEDGERED = buildShortsView({ status: j(STATUS), channels: j(CHANNELS), history: HISTORY, ledger: j(LEDGER), probes: PROBES_OK, probeNote: null }, NOW);
 const BOOT = buildShortsView({ status: j(PLACEHOLDER), channels: j(CHANNELS), history: null, probes: PROBES_OK, probeNote: null }, NOW);
+/** Everything the redesigned home reads: eight days of history, hits_top, the loop block and its changelog, the owner lists. */
+const RICH = buildShortsView({ status: j({ ...STATUS, hits_top: HITS_TOP, viral_loop: VIRAL_LOOP, crosspost_todo: CROSSPOST, factory_blockers: FACTORY, blockers: XP_BLOCKERS }), channels: j(CHANNELS), history: HISTORY_8D, loopStatus: null, loopChangelog: LOOP_CHANGELOG, probes: PROBES_OK, probeNote: null }, NOW);
 const video = (shorts?: HubMode['shorts']): HubMode => ({ ...hubStatusFixture(NOW).modes.find((m) => m.id === 'video')!, ...(shorts ? { shorts } : {}) });
 const page = (mode: HubMode) => render(<HubPage modeKey="video" mode={mode} now={NOW} error={null} loading={false} onRefresh={() => {}} generatedAt={new Date(NOW).toISOString()} />);
 const txt = (el: Element | null): string => el?.textContent ?? '';
@@ -97,34 +99,144 @@ describe('영상 project tabs', () => {
 });
 
 describe('ShortsFactoryHome', () => {
-  it('renders the lead, three performance KPIs and a read-only calendar expansion', () => {
-    const { container } = render(<ShortsFactoryHome sf={FULL} now={NOW} />);
-    expect(txt(screen.getByTestId('hub-lead'))).toContain('영상 제작 현황을 확인해 주세요');
-    expect(txt(screen.getByTestId('hub-lead'))).toContain('다음 결정');
-    expect(screen.getByTestId('sf-kpis').querySelectorAll('.kpi')).toHaveLength(3);
-    expect(txt(screen.getByTestId('sf-kpis'))).toContain('미공개');
-    expect(txt(screen.getByTestId('sf-kpis'))).toContain('/20');
-    expect(txt(screen.getByTestId('sf-reservation'))).toBe('내일 예약 없는 채널 1개 · 아래 예약표의 빈 칸'); // one number; the channel is the empty cell below
+  it('opens on the 90-day goal, then the channel table, 돌파, the loop, the folded operations, and ends with the one owner line', () => {
+    const { container } = render(<ShortsFactoryHome sf={RICH} now={NOW} />);
+    expect(screen.queryByTestId('hub-lead')).toBeNull();
+    expect(screen.queryByTestId('sf-kpis')).toBeNull();
+    const ids = Array.from(screen.getByTestId('sf-root').children).map((el) => el.getAttribute('data-testid'));
+    expect(ids).toEqual(['sf-goal', 'sf-channels', 'sf-breakouts', 'sf-loop', 'sf-ops', 'sf-work', 'sf-plan', 'sf-detail', 'sf-owner-queue']);
+    for (const id of ['sf-ops', 'sf-work', 'sf-plan', 'sf-detail', 'sf-owner-queue']) expect((screen.getByTestId(id) as HTMLDetailsElement).open).toBe(false);
+    expect(txt(screen.getByTestId('sf-reservation'))).toBe('내일 예약 없는 채널 1개 · 위 채널 표의 예약 칸'); // one number; the channel row above carries it
     expect(txt(screen.getByTestId('sf-alerts'))).not.toContain('썰 한 스푼 내일(11-02) 예약 없음');
     expect(screen.getByRole('button', { name: '2주 보기' })).toBeTruthy();
     expect(container.textContent).not.toContain(HOME);
+    expect(container.textContent).not.toMatch(/creditscend|한강/);
+    expect(container.innerHTML).not.toMatch(/creditscend|한강/);
   });
-  it('channel table: leader first with a bar, 미공개 for hidden counts, sparkline from history, failure keeps the previous data', () => {
-    render(<ShortsFactoryHome sf={FULL} now={NOW} />);
+  it('목표 진행: the collected sum leads, the bar carries the pace ghost and the target, days and deltas are honest', () => {
+    render(<ShortsFactoryHome sf={RICH} now={NOW} />);
+    const g = screen.getByTestId('sf-goal');
+    expect(txt(screen.getByTestId('sf-goal-n'))).toBe('4,002');
+    expect(txt(g)).toContain('90일 안에 10,000,000 조회');
+    expect(txt(g)).toContain('수집된 쇼츠 조회 · 0.04%');
+    expect(txt(g)).toContain('10-25 수집 시작 · 8일째 · 83일 남음');
+    expect(txt(g)).toContain('남은 조회9,995,998');
+    expect(txt(screen.getByTestId('sf-goal-today'))).toBe('오늘+802 조회구독 +50');
+    expect(txt(screen.getByTestId('sf-goal-week'))).toBe('최근 7일+2,502 조회구독 +200');
+    expect(txt(g)).toContain('구독자 합1,200공개 1/3 채널');
+    expect(txt(g)).toContain('총조회를 숨겨');
+    expect(txt(g)).not.toContain('미공개 조회');
+    const bar = screen.getByTestId('sf-goal-bar');
+    expect(bar.getAttribute('aria-valuenow')).toBe('0.04');
+    expect((bar.querySelector('.sf-goal-fill') as HTMLElement).style.width).toBe('0.4%'); // a hairline, so the bar is visibly a bar at 0.04%
+    expect(txt(bar.querySelector('.sf-goal-mark'))).toBe(`이 속도면 ${Math.round((4002 / 7) * 90).toLocaleString('en-US')}`);
+    expect(txt(bar.querySelector('.sf-goal-tick'))).toBe('10,000,000');
+    cleanup();
+    // nothing observed at all: the word, no zero, no bar fill, no pace
+    render(<ShortsFactoryHome sf={EMPTY} now={NOW} />);
+    expect(txt(screen.getByTestId('sf-goal-n'))).toBe('미수집');
+    expect((screen.getByTestId('sf-goal-bar').querySelector('.sf-goal-fill') as HTMLElement).style.width).toBe('0%');
+    expect(screen.getByTestId('sf-goal-bar').querySelector('.sf-goal-mark')).toBeNull();
+    expect(txt(screen.getByTestId('sf-goal-today'))).toBe('오늘미수집');
+    expect(txt(screen.getByTestId('sf-goal'))).toContain('수집 시작 전');
+  });
+  it('채널 표: one group per Google login with the e-mail as its header, KR/EN badge, collected views, 7-day views, best video with a link, tomorrow count and one status', () => {
+    render(<ShortsFactoryHome sf={RICH} now={NOW} />);
     const t = screen.getByTestId('sf-channels');
-    const rows = within(t).getAllByRole('row').slice(1);
-    expect(rows.map((r) => txt(r.querySelector('.sf-name b')))).toEqual(['Curious Minute', '궁금한 1분', '썰 한 스푼']); // 1,157 > 545 > 미수집
-    expect(rows[0]!.className).toContain('sf-top');
-    expect(rows[0]!.querySelector('.sf-bar')).toBeTruthy();
-    expect(rows[2]!.querySelector('.sf-bar')).toBeNull(); // nothing collected → no bar, no zero
-    expect(txt(rows[2]!)).toContain('미수집');
-    expect(txt(rows[1]!)).toContain('미공개');
-    expect(txt(rows[0]!)).toContain('1,200');
-    expect(t.querySelectorAll('.hs-spark svg')).toHaveLength(1); // only 궁금한 1분 has ≥2 history points
-    expect(txt(rows[0]!)).toContain('실패 · 이전 값 유지');
-    expect(txt(rows[0]!)).toContain('yt-dlp timeout');
-    expect(txt(rows[1]!)).toContain('11-01 19:40'); // last success, KST
-    expect(txt(t)).toContain('개설 2/20');
+    expect(txt(t.querySelector('.sh'))).toContain('3개 · 계정 2 · 경고 2');
+    expect(within(t).getAllByRole('columnheader').slice(0, 7).map((h) => h.textContent)).toEqual(['채널', '구독자', '수집 조회', '7일 조회', '베스트 영상', '11-02 예약', '상태']);
+    const groups = Array.from(t.querySelectorAll('tbody')).map((b) => b.getAttribute('data-testid'));
+    expect(groups).toEqual(['sf-acct-max190927@gmail.com', 'sf-acct-hwangmc88@gmail.com']);
+    expect(txt(t.querySelector('tr.sf-acct'))).toBe('max190927@gmail.com채널 2');
+    const rows = Array.from(t.querySelectorAll('tr[data-testid^="sf-ch-"]'));
+    expect(rows.map((r) => txt(r.querySelector('.sf-name')))).toEqual(['궁금한 1분KR', 'Curious MinuteEN', '썰 한 스푼']); // CH3 has no lang in channels.json → no badge invented
+    const cells = (r: Element) => Array.from(r.querySelectorAll('td')).map((c) => c.textContent);
+    expect(cells(rows[0]!)).toEqual(['궁금한 1분KR', '미공개', '2,845', '+1,845', '그 전2,300', '1', '정상']);
+    expect(cells(rows[1]!)).toEqual(['Curious MinuteEN', '1,200', '1,157', '+657', 'kept1,157', '1', '수집 실패 · 이전 값 유지10-30 19:41 KST · 2일 전 값']);
+    expect(cells(rows[2]!)).toEqual(['썰 한 스푼', '미공개', '미수집', '이력 없음', '미수집', '0', '내일(11-02) 예약 없음']);
+    expect(rows[2]!.querySelector('.sf-zero')).toBeTruthy();
+    expect(rows[1]!.getAttribute('data-status')).toBe('warn');
+    const best = rows[0]!.querySelector('a.sf-best-a')!;
+    expect(best.getAttribute('href')).toBe('https://www.youtube.com/shorts/h1yhOEI46fg');
+    expect(best.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(best.querySelector('img')!.getAttribute('src')).toBe('https://i.ytimg.com/vi/h1yhOEI46fg/hqdefault.jpg');
+    expect(txt(t)).not.toContain('총 조회');
+    expect(txt(t)).not.toMatch(/password|token|비밀번호/);
+    // the placeholder status cannot say what tomorrow holds
+    cleanup();
+    render(<ShortsFactoryHome sf={BOOT} now={NOW} />);
+    expect(cells(screen.getByTestId(`sf-ch-${CH3}`)).slice(5)).toEqual(['확인 불가', '수집 오래됨']); // never collected → the status says so
+  });
+  it('groupByAccount keeps channels.json order inside and between logins and puts unmapped channels last', () => {
+    const c = (id: string, accountEmail: string | null) => ({ id, accountEmail } as never);
+    expect(groupByAccount([c('a', null), c('b', 'x@gmail.com'), c('c', 'y@gmail.com'), c('d', 'x@gmail.com')]).map((g) => [g.email, g.rows.map((r: { id: string }) => r.id)])).toEqual([['x@gmail.com', ['b', 'd']], ['y@gmail.com', ['c']], [null, ['a']]]);
+  });
+  it('돌파: our top videos with the median ratio next to the competitors the loop found, and an honest 돌파 0 note', () => {
+    render(<ShortsFactoryHome sf={RICH} now={NOW} />);
+    const b = screen.getByTestId('sf-breakouts');
+    expect(txt(b.querySelector('.sh'))).toContain('우리 돌파 0 · 성숙 영상 34편 중');
+    const ours = within(screen.getByTestId('sf-bo-ours')).getAllByRole('listitem');
+    expect(ours.map((li) => txt(li.querySelector('.sf-bo-t')))).toEqual(['그 전', 'kept', '최신']);
+    expect(ours.map((li) => txt(li.querySelector('.sf-bo-n')))).toEqual(['2,300×1.6', '1,157×1', '545×0.4']);
+    expect(ours[0]!.querySelector('a')!.getAttribute('href')).toBe('https://www.youtube.com/shorts/h1yhOEI46fg');
+    const rivals = within(screen.getByTestId('sf-bo-rivals')).getAllByRole('listitem');
+    expect(rivals.map((li) => txt(li.querySelector('.sf-bo-ch')))).toEqual(['Zack D. Films', 'Zack D. Films']);
+    expect(txt(rivals[0]!.querySelector('.sf-bo-n'))).toBe('72,343,066'); // no ratio reported → none invented
+    expect(txt(rivals[1]!.querySelector('.sf-bo-n'))).toBe('60,355,326×2.4');
+    cleanup();
+    render(<ShortsFactoryHome sf={FULL} now={NOW} />);
+    expect(txt(screen.getByTestId('sf-breakouts').querySelector('.sh'))).toContain('루프가 돌파를 아직 세지 않았어요');
+    expect(txt(screen.getByTestId('sf-bo-rivals'))).toContain('아직 기록하지 않았어요');
+  });
+  it('바이럴 루프: last run in KST, what changed, the top rules with their direction, experiments with the next scoring dates; missing and failed states stay readable', () => {
+    render(<ShortsFactoryHome sf={RICH} now={NOW} />);
+    const l = screen.getByTestId('sf-loop');
+    expect(txt(l.querySelector('.sh'))).toContain('마지막 실행 11-01 06:30 KST');
+    expect(within(screen.getByTestId('sf-loop-changes')).getAllByRole('listitem').map((x) => x.textContent)).toEqual(['훅 가중치 4건 변경 (gunggeum claim_q 0.67→0.76, curious claim_q 0.66→0.67, animal but_not 1.0→1.1 …)', '주제 백로그 2줄 재정렬 · 탐색 슬롯 8', '가설 60개 갱신', '돌파 게이트 55 보류 · 점수-조회수 근거 부족(채점된 성숙 영상 <8) — 기존 게이트 KR 55 / EN 45 유지']);
+    const rules = within(screen.getByTestId('sf-loop-rules')).getAllByRole('listitem');
+    expect(rules.map((r) => txt(r.querySelector('.sf-badge')))).toEqual(['올림 +0.4', '내림 −0.3', '올림 +0.1']);
+    expect(txt(rules[0]!)).toContain("훅 모양 'statement': 채널 중앙값 대비 1.8x");
+    expect(txt(screen.getByTestId('sf-loop-x'))).toBe('평가 중2편72시간 평가11-04 06:307일 평가11-08 06:30');
+    expect(txt(screen.getByTestId('sf-loop-counts'))).toBe('채점 40 · 성숙 34 · 돌파 0 · 폭망 3 · 경쟁 돌파 120 · 규칙 40 · 가설 60 · 탐색 20%');
+    cleanup();
+    render(<ShortsFactoryHome sf={FULL} now={NOW} />);
+    expect(txt(screen.getByTestId('sf-loop'))).toContain('상태 파일 없음');
+    cleanup();
+    render(<ShortsFactoryHome sf={{ ...RICH, viralLoop: { ...RICH.viralLoop!, status: 'failed', error: '루프 상태 failed', errors: ['score step crashed'] } }} now={NOW} />);
+    expect(txt(screen.getByTestId('sf-loop'))).toContain('루프 상태 failed');
+    expect(txt(screen.getByTestId('sf-loop'))).toContain('score step crashed');
+    expect(screen.queryByTestId('sf-loop-rules')).toBeNull();
+  });
+  it('확인할 일: the bottom line counts only owner-only tasks, lists open decisions second-tier, and says what it set aside', () => {
+    render(<ShortsFactoryHome sf={RICH} now={NOW} />);
+    const o = screen.getByTestId('sf-owner-queue') as HTMLDetailsElement;
+    expect(o.open).toBe(false);
+    expect(txt(o.querySelector('summary'))).toBe('확인할 일 2결정 대기 4›');
+    const items = within(screen.getByTestId('sf-owner-items')).getAllByRole('listitem');
+    expect(items.map((i) => txt(i.querySelector('b')))).toEqual(['건축 뜯어보기 · 유튜브 휴대폰 인증', '음원 라이선스 확인 필요']);
+    expect(items[0]!.querySelector('a')!.getAttribute('href')).toBe('https://www.youtube.com/@archi.ddeudeo');
+    expect(txt(screen.getByTestId('sf-owner-decisions'))).toContain('결정 대기 4');
+    expect(within(screen.getByTestId('sf-owner-decisions')).getAllByRole('listitem').map((i) => txt(i.querySelector('b')))).toEqual(['유료 영상 생성 도구 써도 될까요?', '3D 장면은 어떤 방식으로 만들까요?', '움직임 테스트 영상 합격인가요?', 'EN 채널 틱톡·인스타용 구글 계정 결정']);
+    expect(txt(o)).toContain('제외 10건');
+    expect(txt(o)).not.toContain('ig-youtube-link');
+    expect(txt(o)).not.toContain('unpushed');
+    cleanup();
+    render(<ShortsFactoryHome sf={FULL} now={NOW} />);
+    expect(txt(screen.getByTestId('sf-owner-queue').querySelector('summary'))).toBe('확인할 일 0›');
+    expect(txt(screen.getByTestId('sf-owner-queue'))).toContain('지금 오너만 할 수 있는 일은 없어요');
+  });
+  it('the longest real names and titles wrap or clip inside their cells: no nowrap without an overflow rule in the new blocks', () => {
+    const css = readFileSync(path.join(__dirname, 'shorts.css'), 'utf8');
+    expect(css).toMatch(/\.sf-best-t \{[^}]*overflow: hidden; text-overflow: ellipsis; white-space: nowrap/);
+    expect(css).toMatch(/\.sf-bo-t \{[^}]*overflow: hidden; text-overflow: ellipsis; white-space: nowrap/);
+    expect(css).toMatch(/\.sf-ct td\.sf-st \{[^}]*white-space: normal/);
+    expect(css).toMatch(/\.sf-ct tr\.sf-acct th \{[^}]*white-space: normal/);
+    expect(css).toMatch(/\.sf-acct-mail \{ overflow-wrap: anywhere; \}/);
+    expect(css).toMatch(/@media \(max-width: 720px\) \{[^@]*\.sf-ct tr\.sf-acct th \{ position: sticky; left: 0/);
+    expect(css).toMatch(/\.sf \.sf-scroll-hint \{ display: none/);
+    expect(css).toMatch(/table\.sf-ct\[data-cards\] :is\(td\.sf-best, tr\.sf-acct th\) \{ grid-column: 1 \/ -1/);
+    expect(css).toMatch(/@media \(max-width: 720px\) \{ \.sf \.sf-scroll-hint \{ display: block; \} \.sf \.twrap:has\(> table\[data-cards\]\) > \.sf-scroll-hint \{ display: none; \} \}/);
+    expect(css).toMatch(/prefers-reduced-motion: reduce/);
   });
   it('platforms: YouTube 개설, the rest 미개설; a channel without a platforms block is 미확인 everywhere', () => {
     render(<ShortsFactoryHome sf={FULL} now={NOW} />);
@@ -241,7 +353,8 @@ describe('ShortsFactoryHome', () => {
     expect(band).toContain('채널 수집을 한 번 돌리면 채워진다');
     expect(band).toContain('조회 이력 없음');
     expect(band).not.toMatch(/\.py|SCHEMA|\.json/);
-    expect(screen.getByTestId('sf-kpis').querySelectorAll('.kpi.ok')).toHaveLength(0);
+    expect(screen.queryByTestId('sf-kpis')).toBeNull();
+    expect(txt(screen.getByTestId('sf-goal'))).toContain('채널 기록이 없어요');
     expect(txt(screen.getByTestId('sf-channels'))).toContain('채널 데이터 없음');
     expect(txt(screen.getByTestId('sf-platforms'))).toContain('채널 데이터 없음');
     expect(txt(screen.getByTestId('sf-calendar'))).toContain('제작 상태 없음 · 예정·게시를 그릴 수 없다');
@@ -426,6 +539,7 @@ describe('video audit meaning regressions', () => {
     expect(txt(screen.getByTestId('sf-band'))).not.toContain('자료 수집 최신');
     expect(txt(screen.getByTestId('sf-owner-queue'))).toContain('일부 자료 확인 불가');
     expect(txt(screen.getByTestId('sf-owner-queue'))).not.toContain('0건');
+    expect(txt(screen.getByTestId('sf-owner-queue').querySelector('summary'))).toContain('수가 모자랄 수 있어요');
   });
   it('names Shorts success without concealing malformed and unreported routines', () => {
     render(<ShortsFactoryHome sf={{ ...FULL, routines: [

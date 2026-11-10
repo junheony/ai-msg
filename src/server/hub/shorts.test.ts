@@ -59,7 +59,9 @@ describe('Shorts 공장 · files', () => {
     expect(v.channels[1]!.collection.error).toBe('yt-dlp timeout after 60s (…)');
     expect(kpiOf(v, '개설 채널')).toMatchObject({ value: '2', unit: '/20', status: 'ok' });
     expect(kpiOf(v, '구독자 합')).toMatchObject({ value: '1,200', hint: '1/3 채널 공개' });
-    expect(kpiOf(v, '총 조회 합')).toMatchObject({ value: '미공개', status: 'info' });
+    // YouTube hides channel totals: the KPI is the honest sum of each collected video's latest observed views (545 + 2,300 + 1,157), never 미공개 or 0
+    expect(v.kpis.some((k) => k.label === '총 조회 합')).toBe(false);
+    expect(kpiOf(v, '수집된 쇼츠 조회')).toMatchObject({ value: '4,002', hint: '영상 3편 최신 관측 합 · 2/3 채널 · 채널 총조회는 미공개' });
     expect(kpiOf(v, '최신 영상 조회 합')).toMatchObject({ value: '1,702', hint: '2/3 채널 · 채널당 최신 1편' });
     expect(kpiOf(v, '루틴')).toMatchObject({ value: '정상', status: 'ok', hint: '10분 전 실행' });
     expect(kpiOf(v, '대기열')).toMatchObject({ value: '3' });
@@ -205,13 +207,14 @@ describe('Shorts 공장 · host probes', () => {
     expect(parseCodex(null)).toMatchObject({ available: false, version: null });
     expect(parseCodex('')).toMatchObject({ available: true, version: null });
   });
-  it('collectShorts reads the three files under ~/shorts_status, runs the probes with fixed argv once a minute, and ships no home path', async () => {
+  it('collectShorts reads the files under ~/shorts_status (and the loop files), runs the probes with fixed argv once a minute, and ships no home path', async () => {
     const calls: string[][] = []; let clock = NOW;
-    const files: Record<string, string> = { 'shorts_status/status.json': j(STATUS), 'shorts_status/channels.json': j(CHANNELS), 'shorts_status/history.jsonl': HISTORY, 'shorts_status/reference_ledger.json': j(LEDGER) };
+    const files: Record<string, string> = { 'shorts_status/status.json': j(STATUS), 'shorts_status/channels.json': j(CHANNELS), 'shorts_status/history.jsonl': HISTORY, 'shorts_status/reference_ledger.json': j(LEDGER), 'golf-shorts-automation/data/viral/loop/snapshots/20261101.json': j(LOOP_SNAPSHOT) };
+    const reads: string[] = [];
     const rel = (p: string) => (p.startsWith(HOME + '/') ? p.slice(HOME.length + 1) : p);
     const deps: HubDeps = {
       fetchJson: async () => { throw new Error('offline'); }, latestRender: async () => null, countEntries: async () => null, gitLastCommit: async () => null,
-      readText: async (f) => files[rel(f)] ?? null, readTail: async (f, max) => { expect(max).toBe(512 * 1024); return files[rel(f)] ?? null; }, listDir: async () => null, fileMtime: async () => null, systemdShow: async () => null,
+      readText: async (f) => { reads.push(rel(f)); return files[rel(f)] ?? null; }, readTail: async (f, max) => { expect(max).toBe(f.endsWith('changelog.jsonl') ? 64 * 1024 : 2 * 1024 * 1024); return files[rel(f)] ?? null; }, listDir: async (d) => (rel(d) === 'golf-shorts-automation/data/viral/loop/snapshots' ? ['20261031.json', 'README.md', '20261101.json'] : null), fileMtime: async () => null, systemdShow: async () => null,
       exec: async (cmd, args) => { calls.push([cmd, ...args]); return cmd === 'df' ? '/dev/x 1 1 1 91% /\n' : cmd === 'bash' ? 'claude-pick: 후보 b: 주간 31% · 리셋 52h · 점수 0.41\nb\nclaude-pick-exit=0\n' : 'codex-cli 0.159.2\n'; },
       now: () => clock, self: () => ({ uptimeMs: 1000, sessions: 0, activeTurns: 0 }), host: 'h', home: HOME,
     };
@@ -221,6 +224,8 @@ describe('Shorts 공장 · host probes', () => {
     expect(v.pipeline.claude.picked).toBe('b');
     expect(v.pipeline.codex.version).toBe('codex-cli 0.159.2');
     expect(v.channels).toHaveLength(3);
+    expect(reads).toContain('golf-shorts-automation/data/viral/loop/snapshots/20261101.json'); // the newest snapshot only
+    expect(reads).not.toContain('golf-shorts-automation/data/viral/loop/snapshots/20261031.json');
     expect(v.ledger.file.state).toBe('fresh');
     expect(v.ledger.total).toBe(6);
     expect(v.alerts.some((a) => a.text.includes('호스트 점검'))).toBe(false);
@@ -556,5 +561,164 @@ describe('Shorts 공장 · 예약표 data (2026-11-10)', () => {
     expect(parseUploadFlow(null, null)).toBeNull();
     expect(view({ status: { ...STATUS, pipeline_summary: { generated_today: 2 } }, channels: CHANNELS }).uploadFlow).toMatchObject({ generatedToday: 2, autoReady: null });
     expect(view({ status: PLACEHOLDER, channels: CHANNELS }).uploadFlow).toBeNull();
+  });
+});
+
+/* ───────── 홈 개편: goal · channel table · breakouts · loop · owner queue ───────── */
+import { accountOf, buildGoal, kstMidnight, latestViewsByVideo, newestSnapshot, ownerQueueOf, parseHitsTop, parseLoopChangelog, parseSnapshotTitles, parseViralLoop, subscribersSince, viewsSince, SF_ACCOUNT_OF } from './shorts';
+import { HISTORY_8D, HITS_TOP, LOOP_CHANGELOG, LOOP_SNAPSHOT, VIRAL_LOOP } from './__fixtures__/shorts';
+
+const full = (extra: Record<string, unknown> = {}, o: { history?: string; loopStatus?: string | null; loopChangelog?: string | null; loopSnapshot?: string | null; channels?: unknown; now?: number } = {}) =>
+  buildShortsView({ status: j({ ...STATUS, ...extra }), channels: j(o.channels ?? CHANNELS), history: o.history ?? HISTORY_8D, loopStatus: o.loopStatus ?? null, loopChangelog: o.loopChangelog ?? null, loopSnapshot: o.loopSnapshot ?? null, probes: PROBES_OK, probeNote: null }, o.now ?? NOW);
+
+describe('홈 개편 · history helpers (pure)', () => {
+  const rows = parseHistory(HISTORY_8D).rows;
+  const chans = parseChannels(j(CHANNELS), NOW).raw!.channels;
+  it('latestViewsByVideo keeps the newest observation per video, fills from channels.json, and ignores channel-less reference rows', () => {
+    const m = latestViewsByVideo(rows, chans);
+    expect([...m.entries()].map(([id, o]) => [id, o.channelId, o.views])).toEqual([['h1yhOEI46fg', CH1, 2300], ['lp8Vay4jaoo', CH2, 1157], ['zCpK0B_jnnw', CH1, 545]]);
+    expect(m.has('VFfjBXHu6Oo')).toBe(false);
+    // no history at all: channels.json's own videos are the observations
+    const only = latestViewsByVideo([], chans);
+    expect([...only.values()].map((o) => o.views)).toEqual([545, 2300, 1157]);
+    expect(latestViewsByVideo([], []).size).toBe(0);
+  });
+  it('viewsSince: latest minus the last observation at or before the cutoff; a video first seen after the cutoff counts from 0; partial when the history starts later', () => {
+    const m = latestViewsByVideo(rows, chans);
+    // 7 days before NOW (10-25 20:00 KST): baselines 1000 + 500, zCpK0B_jnnw is new → (2300-1000) + (1157-500) + 545
+    expect(viewsSince(rows, m, NOW - 7 * 86_400_000)).toEqual({ views: 1300 + 657 + 545, since: '2026-10-25T11:00:00.000Z', partial: false });
+    // today (KST midnight 11-01): baselines are the 10-31 rows → (2300-2100) + (1157-1100) + 545
+    expect(viewsSince(rows, m, kstMidnight(NOW))).toMatchObject({ views: 200 + 57 + 545, partial: false });
+    expect(viewsSince(rows, m, NOW - 7 * 86_400_000, CH2)).toMatchObject({ views: 657 });
+    // the history starts after the cutoff: the delta runs from the first observation and says so
+    expect(viewsSince(rows, m, Date.parse('2026-10-01T00:00:00Z'))).toMatchObject({ views: 2300 + 1157 + 545, since: '2026-10-25T11:00:00.000Z', partial: true });
+    expect(viewsSince([], new Map(), 0)).toEqual({ views: null, since: null, partial: false });
+  });
+  it('subscribersSince sums only channels with a count now and at the cutoff (hidden counts never become 0)', () => {
+    expect(subscribersSince(rows, chans, NOW - 7 * 86_400_000)).toBe(200); // CH2 1000 → 1200; CH1 hidden
+    expect(subscribersSince(rows, chans, kstMidnight(NOW))).toBe(50);
+    expect(subscribersSince([], chans, NOW)).toBeNull();
+  });
+  it('buildGoal: 90-day target from collected views, days from the first collector row, projection at this pace, no fake zero', () => {
+    const g = buildGoal(rows, chans, latestViewsByVideo(rows, chans), NOW);
+    expect(g).toMatchObject({ target: 10_000_000, windowDays: 90, label: '수집된 쇼츠 조회', collectedViews: 4002, collectedVideos: 3, channelsObserved: 2, channelsTotal: 3, channelTotalViews: null, subscribers: 1200, subscribersPublic: 1, startAt: '2026-10-25T11:00:00.000Z', daysElapsed: 8, daysLeft: 83, pct: 0.04, remaining: 9_995_998 });
+    expect(g.projected).toBe(Math.round((4002 / 7) * 90));
+    expect(g.today).toEqual({ views: 802, subscribers: 50, since: '2026-10-31T15:00:00.000Z', partial: false });
+    expect(g.week.views).toBe(2502);
+    expect(g.note).toContain('총조회를 숨겨');
+    const empty = buildGoal([], [], new Map(), NOW);
+    expect(empty).toMatchObject({ collectedViews: null, collectedVideos: 0, pct: null, remaining: null, projected: null, daysElapsed: null, daysLeft: null, today: { views: null, subscribers: null } });
+    expect(empty.note).toContain('channels.json 없음');
+  });
+  it('accountOf: the owner map by channel id, by name as a fallback, never a guess; only the six logins appear', () => {
+    expect(accountOf(CH1, '궁금한 1분')).toBe('max190927@gmail.com');
+    expect(accountOf('UCunknown', '썰 한 스푼')).toBe('hwangmc88@gmail.com');
+    expect(accountOf('UCunknown', '모르는 채널')).toBeNull();
+    const emails = new Set(Object.values(SF_ACCOUNT_OF));
+    expect([...emails].sort()).toEqual(['cbmax1909@gmail.com', 'hwangmc88@gmail.com', 'max190927@gmail.com', 'maxstand4444@gmail.com', 'maxstandx89@gmail.com', 'miixxx467@gmail.com']);
+    expect(JSON.stringify(SF_ACCOUNT_OF)).not.toMatch(/creditscend/);
+  });
+});
+
+describe('홈 개편 · the view', () => {
+  it('each channel carries its login, collected views, 7-day views, best video, tomorrow count and one honest status', () => {
+    const v = full({ hits_top: HITS_TOP, viral_loop: VIRAL_LOOP }, { loopChangelog: LOOP_CHANGELOG });
+    const [c1, c2, c3] = v.channels;
+    expect(c1).toMatchObject({ name: '궁금한 1분', lang: 'ko', accountEmail: 'max190927@gmail.com', collectedViews: 2845, collectedVideos: 2, views7d: 1845, tomorrowScheduled: 1, status: { level: 'ok', reason: null } });
+    expect(c1!.bestVideo).toEqual({ id: 'h1yhOEI46fg', title: '그 전', views: 2300, url: 'https://www.youtube.com/shorts/h1yhOEI46fg', thumbnailUrl: 'https://i.ytimg.com/vi/h1yhOEI46fg/hqdefault.jpg' });
+    expect(c2).toMatchObject({ accountEmail: 'max190927@gmail.com', collectedViews: 1157, views7d: 657, tomorrowScheduled: 1, status: { level: 'warn', reason: '수집 실패 · 이전 값 유지' } });
+    expect(c3).toMatchObject({ accountEmail: 'hwangmc88@gmail.com', collectedViews: null, collectedVideos: 0, views7d: null, bestVideo: null, tomorrowScheduled: 0, status: { level: 'warn', reason: '내일(11-02) 예약 없음' } });
+    // the placeholder status cannot say what tomorrow holds: null, not 0
+    const p = buildShortsView({ status: j(PLACEHOLDER), channels: j(CHANNELS), history: HISTORY_8D, probes: PROBES_OK, probeNote: null }, NOW);
+    expect(p.channels.map((c) => c.tomorrowScheduled)).toEqual([null, null, null]);
+    expect(p.channels[0]!.status).toEqual({ level: 'ok', reason: null });
+    expect(stripSecrets(v)).toEqual(v);
+    expect(JSON.stringify(v)).not.toContain(HOME);
+  });
+  it('goal and the KPI agree; the goal survives an empty history by falling back to channels.json videos', () => {
+    const v = full();
+    expect(v.goal).toMatchObject({ collectedViews: 4002, daysElapsed: 8 });
+    expect(kpiOf(v, '수집된 쇼츠 조회').value).toBe('4,002');
+    const noHist = buildShortsView({ status: j(STATUS), channels: j(CHANNELS), history: null, probes: PROBES_OK, probeNote: null }, NOW);
+    expect(noHist.goal).toMatchObject({ collectedViews: 4002, startAt: null, daysElapsed: null, projected: null, today: { views: null, partial: false } });
+    expect(noHist.channels[0]!.collectedViews).toBe(2845);
+  });
+  it('breakouts: ours from hits_top with views ÷ channel median, competitors from the loop, and an honest 돌파 0 note', () => {
+    const v = full({ hits_top: HITS_TOP, viral_loop: VIRAL_LOOP });
+    expect(v.breakouts!.ours.map((b) => [b.videoId, b.channel, b.views, b.ratio])).toEqual([['h1yhOEI46fg', '궁금한 1분', 2300, 1.6], ['lp8Vay4jaoo', 'Curious Minute', 1157, 1], ['zCpK0B_jnnw', '궁금한 1분', 545, 0.4]]);
+    expect(v.breakouts!.ours[0]!.thumbnailUrl).toBe('https://i.ytimg.com/vi/h1yhOEI46fg/hqdefault.jpg');
+    expect(v.breakouts!.ourBreakoutCount).toBe(0);
+    expect(v.breakouts!.note).toBe('우리 돌파 0 · 성숙 영상 34편 중');
+    expect(v.breakouts!.competitors.map((b) => [b.channel, b.views, b.ratio])).toEqual([['Zack D. Films', 72343066, null], ['Zack D. Films', 60355326, 2.4]]);
+    expect(v.breakouts!.competitors.every((b) => b.channelId === null)).toBe(true);
+    // without hits_top the history's best stand in; without a loop block the count is unknown, not 0
+    const h = full();
+    expect(h.breakouts!.ours.map((b) => b.videoId)).toEqual(['h1yhOEI46fg', 'lp8Vay4jaoo', 'zCpK0B_jnnw']);
+    expect(h.breakouts).toMatchObject({ ourBreakoutCount: null, competitors: [], note: '루프가 돌파를 아직 세지 않았어요' });
+    expect(parseHitsTop(HITS_TOP).map((b) => b.videoId)).toEqual(['h1yhOEI46fg', 'lp8Vay4jaoo', 'zCpK0B_jnnw']);
+    expect(parseHitsTop('nope')).toEqual([]);
+  });
+  it('viral loop: counts, rules by weight, next scoring 72 h / 7 d after the run, the changelog of the same run; a missing block is absent, a failed one keeps its errors', () => {
+    const v = full({ viral_loop: VIRAL_LOOP }, { loopChangelog: LOOP_CHANGELOG });
+    const l = v.viralLoop!;
+    expect(l).toMatchObject({ updatedAt: '2026-10-31T21:30:01.000Z', status: 'ok', explorePct: 20, counts: { scored: 40, mature: 34, breakouts: 0, flops: 3, competitorBreakouts: 120, rules: 40, hypotheses: 60, tagged: 2 }, errors: [], error: null });
+    expect(l.summary).toContain('우리 돌파 0');
+    expect(l.topRules.map((r) => [r.id, r.action, r.weightDelta])).toEqual([['R-hook_shape-all_en-statement', 'boost', 0.4], ['R-hook_shape-all_ko-question', 'demote', -0.3], ['R-topic-animal-odd', 'boost', 0.1]]);
+    expect(l.topRules[2]!.rationale).toBe('상태 기록 참고');
+    expect(l.experiments).toEqual({ testing: 2, winning: [], losing: [], nextScore72h: '2026-11-03T21:30:01.000Z', nextScore7d: '2026-11-07T21:30:01.000Z' });
+    expect(l.changes).toEqual(['훅 가중치 4건 변경 (gunggeum claim_q 0.67→0.76, curious claim_q 0.66→0.67, animal but_not 1.0→1.1 …)', '주제 백로그 2줄 재정렬 · 탐색 슬롯 8', '가설 60개 갱신', '돌파 게이트 55 보류 · 점수-조회수 근거 부족(채점된 성숙 영상 <8) — 기존 게이트 KR 55 / EN 45 유지']);
+    expect(full().viralLoop).toBeUndefined();
+    expect(full({ viral_loop: 'x' }).viralLoop).toBeNull();
+    // status.json without the block but the loop's own file present: read from there; a changelog from another run is not attached
+    const fb = full({}, { loopStatus: j(VIRAL_LOOP), loopChangelog: LOOP_CHANGELOG.replace(/2026-11-01T06:30:01/g, '2026-10-30T06:30:01') });
+    expect(fb.viralLoop).toMatchObject({ counts: { breakouts: 0 }, changes: [] });
+    expect(fb.breakouts!.competitors).toHaveLength(2);
+    const failed = parseViralLoop({ ...VIRAL_LOOP, status: 'failed', errors: ['score step crashed: token=sk-EXAMPLE12345678'] })!;
+    expect(failed.errors).toEqual(['score step crashed: token=…']);
+    expect(parseViralLoop({ ...VIRAL_LOOP, status: 'failed', errors: [] })!.error).toBe('루프 상태 failed');
+    expect(parseLoopChangelog(null)).toEqual({ at: null, changes: [] });
+    expect(parseLoopChangelog('garbage\n')).toEqual({ at: null, changes: [] });
+  });
+  it('owner queue: only owner-only tasks count; paused IG chores, agent chores and answered decisions are set aside; open decisions sit second-tier', () => {
+    const q = ownerQueueOf(parseFactoryBlockers(FACTORY), parseCrosspostTodo(CROSSPOST), parseBlockers(XP_BLOCKERS));
+    expect(q.items.map((i) => [i.id, i.source])).toEqual([['archi-thumb-verify:archi-ddeudeo', 'crosspost'], ['music-license', 'blocker']]);
+    expect(q.items[0]).toMatchObject({ title: '건축 뜯어보기 · 유튜브 휴대폰 인증', kind: 'task', channel: '건축 뜯어보기', url: 'https://www.youtube.com/@archi.ddeudeo' });
+    expect(q.decisions.map((i) => i.id)).toEqual(['paid-gen', 'blender-vs-higgsfield', 'motion-test', 'en-google-account']);
+    // set aside: unpushed-commits · mystery-test-review · crosspost-setup, six ig-youtube-link rows, x-fb-accounts (answered 보류); the ig-youtube-link blocker is the same chore already counted
+    expect(q.excluded).toBe(3 + 6 + 1);
+    expect(q.note).toBeNull();
+    const v = full({ crosspost_todo: CROSSPOST, factory_blockers: FACTORY, blockers: XP_BLOCKERS });
+    expect(v.ownerQueue!.items).toHaveLength(2);
+    expect(v.channels.find((c) => c.name === '건축 뜯어보기')).toBeUndefined(); // fixture has no such channel row; the auth reason is tested below
+    const withArchi = buildShortsView({ status: j({ ...STATUS, crosspost_todo: CROSSPOST }), channels: j({ ...CHANNELS, channels: [{ ...CHANNELS.channels[0], id: 'UCarchi00000000000000000', name: '건축 뜯어보기' }] }), history: null, probes: PROBES_OK, probeNote: null }, NOW);
+    expect(withArchi.channels[0]!.status).toEqual({ level: 'warn', reason: '유튜브 휴대폰 인증' });
+    const broken = ownerQueueOf(parseFactoryBlockers(FACTORY_FAILED), null, []);
+    expect(broken).toMatchObject({ items: [], decisions: [], note: '막힌 작업 목록을 읽지 못해 빠졌을 수 있어요' });
+    expect(ownerQueueOf(undefined, undefined, [])).toEqual({ items: [], decisions: [], excluded: 0, note: null });
+  });
+});
+
+describe('홈 개편 · video titles from the loop snapshot', () => {
+  const untitled = { ...CHANNELS, channels: CHANNELS.channels.map((c) => ('videos' in c ? { ...c, videos: (c.videos as { id: string }[]).map((v) => ({ id: v.id })) } : c)) };
+  it('parseSnapshotTitles keeps id → title for well-formed video ids only; newestSnapshot picks the latest day file', () => {
+    expect([...parseSnapshotTitles(j(LOOP_SNAPSHOT))]).toEqual([['h1yhOEI46fg', '물이 펄펄 끓는데 라면이 안 익는다? #shorts'], ['lp8Vay4jaoo', 'kept (snapshot)']]);
+    expect(parseSnapshotTitles(null).size).toBe(0);
+    expect(parseSnapshotTitles('{').size).toBe(0);
+    expect(parseSnapshotTitles('[]').size).toBe(0);
+    expect(newestSnapshot(['20261031.json', 'README.md', '20261101.json', '2026110.json'])).toBe('20261101.json');
+    expect(newestSnapshot([])).toBeNull();
+    expect(newestSnapshot(null)).toBeNull();
+  });
+  it('a best video older than channels.json keeps gets its title from the snapshot; channels.json and hits_top win where they overlap; nothing known → null, never the id', () => {
+    const bare = full({}, { channels: untitled });
+    expect(bare.channels[0]!.bestVideo).toMatchObject({ id: 'h1yhOEI46fg', title: null, views: 2300 });
+    const snap = full({}, { channels: untitled, loopSnapshot: j(LOOP_SNAPSHOT) });
+    expect(snap.channels[0]!.bestVideo).toMatchObject({ id: 'h1yhOEI46fg', title: '물이 펄펄 끓는데 라면이 안 익는다? #shorts' });
+    expect(snap.breakouts!.ours.map((b) => b.title)).toEqual(['물이 펄펄 끓는데 라면이 안 익는다? #shorts', 'kept (snapshot)', null]);
+    const both = full({}, { loopSnapshot: j(LOOP_SNAPSHOT) });
+    expect(both.channels[0]!.bestVideo!.title).toBe('그 전');
+    expect(both.channels[1]!.bestVideo!.title).toBe('kept');
+    const hits = full({ hits_top: HITS_TOP }, { channels: untitled, loopSnapshot: j(LOOP_SNAPSHOT) });
+    expect(hits.channels[0]!.bestVideo!.title).toBe(HITS_TOP[0]!.title);
   });
 });

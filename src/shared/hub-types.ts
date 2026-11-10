@@ -658,6 +658,86 @@ export interface SfChannel {
   /** From history.jsonl: the newest video's views over time when ≥2 points, else per-run sum of the latest videos. */
   spark: { label: string; values: number[] } | null;
   collection: { lastAttemptAt: string | null; lastSuccessAt: string | null; error: string | null; /** Last success older than the channels.json stale limit, or never. */ stale: boolean };
+  /** `ko` / `en` from channels.json (null when the file does not say). */
+  lang?: string | null;
+  /** The Google login this channel lives under (owner's map; never a password or token). null = not mapped. */
+  accountEmail?: string | null;
+  /** Sum of the latest observed views per collected video (history.jsonl, then channels.json); null = nothing observed. */
+  collectedViews?: number | null;
+  collectedVideos?: number;
+  /** Views gained over the last 7 days across collected videos; null when the history has no earlier point. */
+  views7d?: number | null;
+  /** The collected video with the most views. */
+  bestVideo?: SfBestVideo | null;
+  /** Uploads scheduled for tomorrow (KST); null when status.json cannot say. */
+  tomorrowScheduled?: number | null;
+  /** ok, or warn with one Korean reason (collection failed, nothing tomorrow, sign-in needed). */
+  status?: { level: 'ok' | 'warn'; reason: string | null };
+}
+export interface SfBestVideo { id: string; title: string | null; views: number; url: string; thumbnailUrl: string }
+/** The 90-day 10,000,000-view goal. Every number is from observed data; null = not observable yet (never 0). */
+export interface SfGoal {
+  target: number;
+  windowDays: number;
+  /** Honest label for `collectedViews` (수집된 쇼츠 조회). */
+  label: string;
+  collectedViews: number | null;
+  collectedVideos: number;
+  /** Channels with ≥1 observed video / all channels. */
+  channelsObserved: number;
+  channelsTotal: number;
+  /** channels.json total_views sum when YouTube shows it (it usually does not). */
+  channelTotalViews: number | null;
+  subscribers: number | null;
+  subscribersPublic: number;
+  /** First collector observation (KST date in the UI) and the days since; null without history. */
+  startAt: string | null;
+  daysElapsed: number | null;
+  daysLeft: number | null;
+  pct: number | null;
+  remaining: number | null;
+  /** collected ÷ elapsed days × 90 while the window is shorter than 90 days. */
+  projected: number | null;
+  today: SfGoalDelta;
+  week: SfGoalDelta;
+  note: string | null;
+}
+/** Views (and subscribers) gained since a KST cutoff; `since` is the cutoff actually used (first observation when the history is shorter). */
+export interface SfGoalDelta { views: number | null; subscribers: number | null; since: string | null; partial: boolean }
+export interface SfBreakout { videoId: string; channel: string; channelId: string | null; title: string | null; views: number; /** views ÷ the channel's median collected views; null when the median is unknown or 0. */ ratio: number | null; url: string; thumbnailUrl: string | null }
+export interface SfBreakouts {
+  /** Our top videos (status.json hits_top, ratio from history). */
+  ours: SfBreakout[];
+  /** The loop's own breakout count for our mature videos (null when the loop did not report). */
+  ourBreakoutCount: number | null;
+  competitors: SfBreakout[];
+  note: string | null;
+}
+export interface SfLoopRule { id: string; action: 'boost' | 'demote' | 'other'; weightDelta: number | null; rationale: string | null }
+export interface SfViralLoop {
+  updatedAt: string | null;
+  status: string | null;
+  summary: string | null;
+  counts: { scored: number | null; mature: number | null; breakouts: number | null; flops: number | null; competitorBreakouts: number | null; rules: number | null; hypotheses: number | null; tagged: number | null };
+  explorePct: number | null;
+  /** Hook-weight changes (boost/demote), top first. */
+  topRules: SfLoopRule[];
+  changes: string[];
+  experiments: { testing: number | null; winning: string[]; losing: string[]; /** Next scoring: 72 h and 7 d after the last run. */ nextScore72h: string | null; nextScore7d: string | null };
+  errors: string[];
+  /** Plain Korean when the block is unusable; the card then shows this instead of numbers. */
+  error: string | null;
+}
+export interface SfOwnerItem { id: string; title: string; detail: string | null; source: 'factory' | 'crosspost' | 'blocker'; kind: 'task' | 'decision'; channel: string | null; url: string | null; since: string | null }
+export interface SfOwnerQueue {
+  /** Owner-only tasks (keys, deploys, phone verification): the headline number. */
+  items: SfOwnerItem[];
+  /** Unanswered decisions: shown second-tier, not counted. */
+  decisions: SfOwnerItem[];
+  /** How many rows the filter set aside (agent chores, paused crosspost tasks, answered decisions). */
+  excluded: number;
+  /** Plain Korean when a source block could not be read (count may then be short). */
+  note: string | null;
 }
 export interface SfCalendarItem {
   /** `published`: in status.json's published list, or a scheduled one whose video the channel collector already saw public (`confirmed: 'channel'`). `failed`: status.json's `failed` list. */
@@ -881,5 +961,13 @@ export interface ShortsFactoryView {
   factoryBlockers?: SfFactoryBlockers | null;
   /** Absent when status.json carries no trend_refs block. */
   trendRefs?: SfTrendRefs | null;
+  /** 90-day views goal, from history.jsonl's latest observation per video (never the channel's hidden total). */
+  goal?: SfGoal;
+  /** Our top videos next to the competitors' breakouts the viral loop found. */
+  breakouts?: SfBreakouts;
+  /** status.json `viral_loop` (the loop's own status file, mirrored); absent when the block is missing. */
+  viralLoop?: SfViralLoop | null;
+  /** What only the owner can do, counted honestly (agent chores, paused crosspost tasks and answered decisions excluded). */
+  ownerQueue?: SfOwnerQueue;
   generatedAt: string;
 }
