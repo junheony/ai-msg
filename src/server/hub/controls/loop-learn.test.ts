@@ -18,6 +18,16 @@ describe('loop-learn helpers', () => {
     expect(parseTests('## 요약\n화면만 고침\nSTATUS: DONE')).toBeNull();
     expect(parseTests(null)).toBeNull();
   });
+  it('reads only the 테스트: line of a report that has one', () => {
+    // #67: an older log quoted in a proposal paragraph must not win over the stated run
+    expect(parseTests('테스트: npx vitest run → Tests 33 passed (33)\n## 다음 단계\n지난 로그 `Tests 1 failed | 32 passed (33)` 처럼 읽혔다')).toMatchObject({ passed: 33, failed: 0 });
+    // #69: a tally line with pass=35 is not a count
+    expect(parseTests('테스트: npm test → Tests 69 passed (69)\n집계 verdict 번호 pass=35 fail=34 이전 보고서')).toMatchObject({ passed: 69, failed: 0 });
+    expect(parseTests('테스트: 안 돌림 — 읽기 전용 잡\n지난번 4 passed, 19 failed')).toBeNull();
+    expect(parseTests('## 요약\n12 passed, 1 failed\nSTATUS: DONE')).toMatchObject({ passed: 12, failed: 1 });
+    // #73: a real failure stated on the 테스트 line stays a failure
+    expect(parseTests('- 테스트: npx vitest run → Tests 3 failed | 40 passed (43)')).toMatchObject({ passed: 40, failed: 3 });
+  });
   it('writes the newest lessons first, at most max, and nothing without lessons', () => {
     expect(lessonsSection([])).toBe('');
     const ls = [1, 2, 3].map((i) => ({ ts: `2026-11-0${i}T00:00:00Z`, kind: 'rejected' as const, ref: `a${i}`, title: `초안 ${i}`, note: i === 3 ? '배포는 아직' : '' }));
