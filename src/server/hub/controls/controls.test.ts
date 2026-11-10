@@ -261,25 +261,25 @@ describe('jobs: launch, list, stop, rerun', () => {
     expect(spawned[0]!.env.CLAUDE_CONFIG_DIR).toBe(path.join(home, '.claude-c'));
     expect(spawned[0]!.env.GITHUB_TOKEN).toBeUndefined();
     expect(spawned[0]!.env.DECK_TOKEN_FILE).toBeUndefined();
-    // no model asked → Fable 5.2 by its exact id (the CLI alias `fable` is still 5.1)
-    expect(spawned[0]!.argv.slice(-3)).toEqual(['--dangerously-skip-permissions', '--model', 'claude-fable-5-2']);
+    // no model asked and none in the brief → Sonnet (owner, 2026-11-10 21:35)
+    expect(spawned[0]!.argv.slice(-3)).toEqual(['--dangerously-skip-permissions', '--model', 'sonnet']);
     expect(run).toMatchObject({ engine: 'claude', account: 'c', launchedByMsg: true, alive: true });
     expect(run.pids[0]).toMatchObject({ pid: 4000, source: 'msg', stoppable: true });
     expect(await fs.readFile(path.join(dir, 'pid.txt'), 'utf8')).toBe('4000\n');
     const meta = await fs.readFile(path.join(dir, 'msg-job.json'), 'utf8');
     expect(meta).not.toContain(TOKEN);
-    expect(JSON.parse(meta)).toMatchObject({ model: 'fable' });
+    expect(JSON.parse(meta)).toMatchObject({ model: 'sonnet' });
   });
 
   it('a seat whose Fable week is spent runs Opus on that same seat (not another seat), and says why', async () => {
     const jobs = mk(100);
-    await jobs.create({ mode: 'msg', engine: 'claude', brief: 'Fix the README typo', title: 'README typo' });
+    await jobs.create({ mode: 'msg', engine: 'claude', brief: 'Fix the README typo\n-m fable', title: 'README typo' });
     expect(spawned[0]!.env.CLAUDE_CONFIG_DIR).toBe(path.join(home, '.claude-c'));
     expect(spawned[0]!.argv.slice(-2)).toEqual(['--model', 'opus']);
     const meta = JSON.parse(await fs.readFile(path.join(home, 'jobs', '20261102-readme-typo', 'msg-job.json'), 'utf8'));
     expect(meta).toMatchObject({ account: 'c', model: 'opus', modelNote: 'Fable 100% 사용 → Opus' });
     // under the 80 % line Fable stays; a model asked for (Sonnet) is never changed
-    await mk(79).create({ mode: 'msg', engine: 'claude', brief: 'Fix the README typo', title: 'README typo' });
+    await mk(79).create({ mode: 'msg', engine: 'claude', brief: 'Fix the README typo\n-m fable', title: 'README typo' });
     expect(spawned[1]!.argv.slice(-1)[0]).toBe('claude-fable-5-2');
     await mk(100).create({ mode: 'msg', engine: 'claude', model: 'sonnet', brief: 'Fix the README typo', title: 'README typo' });
     expect(spawned[2]!.argv.slice(-1)[0]).toBe('sonnet');

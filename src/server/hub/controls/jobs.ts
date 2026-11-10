@@ -13,7 +13,7 @@ import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readMarks } from './autopilot-marks';
-import { DEFAULT_HUB_MODEL, engineArgv, isClaudeAccount, LIMIT_RE, readFablePct, seatModel, type ClaudeAccount, type ClaudeModel, type EngineId, CLAUDE_ACCOUNTS } from './engines';
+import { DEFAULT_HUB_MODEL, engineArgv, explicitModel, isClaudeAccount, LIMIT_RE, readFablePct, seatModel, type ClaudeAccount, type ClaudeModel, type EngineId, CLAUDE_ACCOUNTS } from './engines';
 import type { RouteInput, RouteVerdict } from './router';
 import { mergeActivity, readActivity } from './activity';
 import { draftNext, type NextDraft } from './next';
@@ -69,7 +69,7 @@ export interface MsgJobMeta {
   procStart: string | null;
   startedAt: string;
   rerunOf?: string;
-  /** The Claude model the run got: the one asked for (the router's engine) or Fable, Opus when the seat's Fable is spent. */
+  /** The Claude model the run got: the one asked for (the router's engine), the brief's `-m`, or Sonnet; Opus when a named Fable is spent. */
   model?: ClaudeModel;
   /** Why the model is not the one asked for (`Fable 100% 사용 → Opus`). */
   modelNote?: string;
@@ -472,8 +472,9 @@ export function createJobs(deps: JobsDeps) {
       const acct: ClaudeAccount = isClaudeAccount(a) ? a : 'b';
       account = acct;
       env.CLAUDE_CONFIG_DIR = path.join(home, CLAUDE_ACCOUNTS[acct]);
-      // Fable 5.2 unless asked otherwise; this seat's Fable spent → Opus on the same seat (engines.seatModel)
-      ({ model, note: modelNote } = seatModel(o.model ?? DEFAULT_HUB_MODEL, await fablePct(acct).catch(() => null)));
+      // the model asked for, else the one the brief names (`-m fable`), else Sonnet; a named Fable on a seat whose Fable
+      // is spent → Opus on the same seat (engines.seatModel)
+      ({ model, note: modelNote } = seatModel(o.model ?? explicitModel(o.brief) ?? DEFAULT_HUB_MODEL, await fablePct(acct).catch(() => null)));
     }
     await fs.writeFile(path.join(jobDir, 'account.txt'), account + '\n');
     const pid = await spawnDetached(engineArgv(home, o.engine, agentPrompt(jobDir, cwd), model), { cwd, env, logFile: path.join(jobDir, 'run.log') });

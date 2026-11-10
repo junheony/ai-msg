@@ -1,6 +1,6 @@
 /**
  * 검증 (the loop's grader): when a job the loop continues has ended, a different seat grades it before anything ships
- * or a next brief is drafted. The grader is another Claude account than the worker's, on Fable 5.2 (Opus when that seat's Fable is spent; or hermes/gpt when no
+ * or a next brief is drafted. The grader is another Claude account than the worker's, on Sonnet (MODEL_TIER.grade; hermes/gpt when no
  * other Claude seat answers), and reads the facts gathered here, not the worker's say-so:
  *   - the BRIEF (what was asked) and the REPORT (what it says it did, its STATUS line, its test line),
  *   - the branch's commits and diff against main when it worked in a git worktree,
@@ -11,12 +11,17 @@
  * (~/msg-org/memory/grades.jsonl, the file the 개요's 검증 and 학습 cells already read), so the overview counts real
  * gradings. Its issues and cause rules become lessons (loop-learn.ts, kind `graded`): the newest go into every next
  * brief, and the boss promotes one that repeats across jobs into CLAUDE.md / AGENTS.md.
+ * Fewer gradings (owner, 2026-11-10: 83 a day was too many): the same result (brief + report + commits + diff, sha256) is
+ * never graded twice — the earlier model verdict is reused (`cache:<grader>`); a small change (DONE, committed, at most
+ * SMALL_DIFF_LINES lines changed) is graded by the rules alone (`rules:small`); and the loop stops model gradings at its
+ * daily cap (loop.ts GRADE_DAILY_CAP), loop runs first.
  * Read-only on the job and its repo (`git log`/`git diff`); nothing is merged, deleted or restarted here.
  */
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { claudeOnce, isClaudeAccount } from './engines';
+import { claudeOnce, isClaudeAccount, MODEL_TIER } from './engines';
 import { hasSecret, redact } from './guard';
 import type { RunItem } from './jobs';
 import { parseTests, type TestCount } from './loop-learn';
@@ -24,6 +29,8 @@ import { parseTests, type TestCount } from './loop-learn';
 export const PASS_SCORE = 70;
 /** A job sent back this many times is not sent back again: its chain stops with the grader's reason. */
 export const MAX_FIXES = 2;
+/** A DONE run with commits and at most this many changed lines (diff --stat) is graded by the rules, no model call. */
+export const SMALL_DIFF_LINES = 30;
 
 export interface VerifyFacts {
   status: RunItem['statusKind'];
@@ -61,8 +68,13 @@ export interface Verdict {
   path: string;
   score: number;
   pass: boolean;
-  /** Who graded: `fable@b`, `opus@b` when b's Fable is spent (`sonnet@b` before 2026-11-10), `gpt@hermes`, or `rules` when no model answered. */
+  /**
+   * Who graded: `sonnet@b` (fable@/opus@ on 2026-11-10), `gpt@hermes`, `rules` when no model answered, `rules:small` for a
+   * small change, `cache:<grader>` when the same result was graded before.
+   */
   grader: string;
+  /** sha256 of what was graded (resultHash); the next run with the same hash reuses this verdict. */
+  hash?: string;
   /** The worker's account, so the grader is never the same seat. */
   worker: string | null;
   issues: string[];
@@ -257,15 +269,12 @@ export const EVIDENCE_TAIL_LINES = 3;
 
 export function verifyPaths(dir: string) { return { verdicts: path.join(dir, 'verdicts.jsonl') }; }
 
-/**
- * The live judges: Fable 5.2 on another Claude seat than the worker's (Opus on that seat when its Fable is spent —
- * engines.claudeOnce), then hermes (gpt). `claude -p` without tools or a saved session.
- */
+/** The live judges: Sonnet (MODEL_TIER.grade) on another Claude seat than the worker's, then hermes (gpt). `claude -p` without tools or a saved session. */
 export const liveJudges = (home: string, timeoutMs = 180_000) => (worker: string | null): { by: string; run: Judge }[] => {
   const acct = otherAccount(worker);
-  // the label names the model that answered: `opus@b` when that seat's Fable is spent
-  const seat = { by: `fable@${acct}`, run: (async (prompt) => {
-    const r = await claudeOnce({ home, prompt, account: acct, timeoutMs, maxBuffer: 512 * 1024 });
+  // the label names the model that answered
+  const seat = { by: `${MODEL_TIER.grade}@${acct}`, run: (async (prompt) => {
+    const r = await claudeOnce({ home, prompt, model: MODEL_TIER.grade, account: acct, timeoutMs, maxBuffer: 512 * 1024 });
     seat.by = `${r.model}@${acct}`;
     return r.text;
   }) as Judge };
@@ -274,6 +283,27 @@ export const liveJudges = (home: string, timeoutMs = 180_000) => (worker: string
   });
   return [seat, { by: 'gpt@hermes', run: hermes }];
 };
+
+/** What a grade is about, as one sha256: the brief, the report and the branch's commits and diff. Same hash → same grade. */
+export function resultHash(o: { brief: string | null; report: string | null; facts: Pick<VerifyFacts, 'commits' | 'diff'> }): string {
+  return createHash('sha256').update([o.brief ?? '', o.report ?? '', (o.facts.commits ?? []).join('\n'), o.facts.diff ?? ''].join('\0')).digest('hex');
+}
+
+/** Lines changed per `git diff --stat`'s last line (insertions + deletions); null when there is no stat. */
+export function changedLines(diffStat: string | null): number | null {
+  const last = (diffStat ?? '').trim().split('\n').pop() ?? '';
+  if (!/files? changed/.test(last)) return null;
+  return Number(/(\d+) insertions?/.exec(last)?.[1] ?? 0) + Number(/(\d+) deletions?/.exec(last)?.[1] ?? 0);
+}
+
+/** A small change: DONE, at least one commit, a diff of at most SMALL_DIFF_LINES lines. The rules grade it alone. */
+export function isSmall(f: Pick<VerifyFacts, 'status' | 'commits' | 'diffStat'>): boolean {
+  const n = changedLines(f.diffStat);
+  return f.status === 'done' && (f.commits?.length ?? 0) > 0 && n !== null && n <= SMALL_DIFF_LINES;
+}
+
+/** True for a verdict a model gave (not the rules, not a cache hit): what the daily grade cap counts. */
+export const byModel = (v: Pick<Verdict, 'grader'>): boolean => !/^(?:rules|cache)/.test(v.grader);
 
 export function createVerify(d: VerifyDeps) {
   const now = d.now ?? Date.now;
@@ -440,35 +470,57 @@ export function createVerify(d: VerifyDeps) {
   return {
     paths: p,
     verdicts,
-    /** Grade one ended run (attempt 0 = first run, n = its n-th fix run). Appends the verdict and the org row. */
-    async grade(r: RunItem, attempt = 0): Promise<Verdict> {
+    /**
+     * Grade one ended run (attempt 0 = first run, n = its n-th fix run). Appends the verdict and the org row.
+     * `o.noModel` (the daily cap is reached): only a cache hit or a small change is graded; anything else → null, nothing written.
+     */
+    async grade(r: RunItem, attempt = 0, o: { noModel?: boolean } = {}): Promise<Verdict | null> {
       const dir = abs(r.path);
       const [report, brief] = await Promise.all([read(path.join(dir, 'REPORT.md'), 64 * 1024), read(path.join(dir, 'BRIEF.md'), 32 * 1024)]);
       const f = await facts(r, report);
-      // a 64-hex is a tx hash or a sha256 as often as a key: it never leaves the machine, but the grader is told what it was
-      const prompt = redact(gradePrompt({ brief: (brief ?? '(브리프 없음)').replace(BARE_HEX, HEX_MASK), report: (report ?? '(보고서 없음)').replace(BARE_HEX, HEX_MASK), facts: f, attempt }), d.secrets ?? []);
-      let graded: ReturnType<typeof parseGrade> = null;
-      let by = 'rules';
-      if (!f.secret) {
-        for (const j of judges(r.account)) {
-          const out = await j.run(prompt).catch(() => null);
-          graded = out ? parseGrade(out) : null;
-          if (graded) { by = j.by; break; }
-        }
-      }
-      const v = decide({ run: r, facts: f, graded, grader: by, attempt, now: new Date(now()).toISOString() });
+      const hash = resultHash({ brief, report, facts: f });
+      const hit = await cached(hash, r, attempt);
+      if (!hit && o.noModel && !isSmall(f)) return null;
+      const v = hit ?? await judged(r, attempt, f, brief, report);
+      v.hash = hash;
       await fs.mkdir(d.dir, { recursive: true, mode: 0o700 });
       await fs.appendFile(p.verdicts, JSON.stringify(v) + '\n', { mode: 0o600 });
       if (orgGrades) await fs.mkdir(path.dirname(orgGrades), { recursive: true }).then(() => fs.appendFile(orgGrades, JSON.stringify(orgRow(v)) + '\n')).catch(() => {});
       return v;
     },
-    /** Today's (KST) count: graded, passed, sent back. */
-    async today(): Promise<{ graded: number; passed: number; sentBack: number }> {
+    /** Today's (KST) count: graded, passed, sent back, and how many of them took a model call (the daily cap). */
+    async today(): Promise<{ graded: number; passed: number; sentBack: number; byModel: number }> {
       const day = (ms: number) => new Date(ms + 9 * 3600_000).toISOString().slice(0, 10);
       const vs = (await verdicts()).filter((v) => day(Date.parse(v.ts)) === day(now()));
-      return { graded: vs.length, passed: vs.filter((v) => v.pass).length, sentBack: vs.filter((v) => !v.pass).length };
+      return { graded: vs.length, passed: vs.filter((v) => v.pass).length, sentBack: vs.filter((v) => !v.pass).length, byModel: vs.filter(byModel).length };
     },
   };
+
+  /** The earlier model verdict on the same result, as this run's (`cache:<grader>`); null when there is none. */
+  async function cached(hash: string, r: RunItem, attempt: number): Promise<Verdict | null> {
+    const hit = (await verdicts()).filter((v) => v.hash === hash && !v.grader.startsWith('rules')).pop();
+    if (!hit) return null;
+    return { ...hit, ts: new Date(now()).toISOString(), run: r.id, job: r.name, path: r.path, worker: r.account, attempt, grader: hit.grader.startsWith('cache:') ? hit.grader : `cache:${hit.grader}` };
+  }
+
+  /** The rules alone for a small change; otherwise the judges in turn (another seat, then hermes). */
+  async function judged(r: RunItem, attempt: number, f: VerifyFacts, brief: string | null, report: string | null): Promise<Verdict> {
+    // a 64-hex is a tx hash or a sha256 as often as a key: it never leaves the machine, but the grader is told what it was
+    const prompt = redact(gradePrompt({ brief: (brief ?? '(브리프 없음)').replace(BARE_HEX, HEX_MASK), report: (report ?? '(보고서 없음)').replace(BARE_HEX, HEX_MASK), facts: f, attempt }), d.secrets ?? []);
+    let graded: ReturnType<typeof parseGrade> = null;
+    let by = 'rules';
+    const small = isSmall(f);
+    if (!f.secret && !small) {
+      for (const j of judges(r.account)) {
+        const out = await j.run(prompt).catch(() => null);
+        graded = out ? parseGrade(out) : null;
+        if (graded) { by = j.by; break; }
+      }
+    }
+    const v = decide({ run: r, facts: f, graded, grader: by, attempt, now: new Date(now()).toISOString() });
+    if (small && !f.secret) return { ...v, grader: 'rules:small', issues: v.issues.filter((x) => !x.startsWith('채점 모델 응답 없음')) };
+    return v;
+  }
 }
 
 export type VerifyService = ReturnType<typeof createVerify>;

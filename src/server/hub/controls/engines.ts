@@ -21,11 +21,24 @@ export type ClaudeAccount = keyof typeof CLAUDE_ACCOUNTS;
 export const isClaudeAccount = (v: string): v is ClaudeAccount => v === 'a' || v === 'b' || v === 'c';
 
 /**
- * Fable 5.2 is every hub launch's default (owner, 2026-11-10). `--model` gets the exact id: the CLI alias `fable` still
- * resolves to claude-fable-5-1 (CLI 2.1.312, 2026-11-10).
+ * Model tiers (owner, 2026-11-10 21:35: "쓸데없는 작업은 페이블 시키지마"). Every hub launch is Sonnet unless the brief or
+ * the owner names a model (`explicitModel`); Fable 5.2 only for the owner's own core product/code work (`-m fable`).
+ * `--model` gets the exact id for Fable: the CLI alias `fable` still resolves to claude-fable-5-1 (CLI 2.1.312).
  */
-export const DEFAULT_HUB_MODEL: ClaudeModel = 'fable';
-export const cliModel = (m: ClaudeModel): string => (m === 'fable' ? MODEL_ARG.fable : m);
+export const DEFAULT_HUB_MODEL: ClaudeModel = 'sonnet';
+/** A one-shot answer's model (claudeOnce): the hub's three plus Haiku, which needs no tools here. */
+export type OnceModel = ClaudeModel | 'haiku';
+/** The tier of each automatic Claude call: grading on Sonnet, plain words and routing on Haiku. */
+export const MODEL_TIER = { grade: 'sonnet', human: 'haiku', route: 'haiku' } as const satisfies Record<string, OnceModel>;
+export const cliModel = (m: OnceModel): string => (m === 'fable' ? MODEL_ARG.fable : m === 'haiku' ? 'claude-haiku-5-5' : m);
+/**
+ * The model a brief names on a line of its own — `-m fable`, `--model opus`, `model: sonnet`, `모델: fable` (a `- ` bullet
+ * allowed). A mention inside a sentence ("브리프에 -m fable 명시") is not a pick. Null = none named.
+ */
+export function explicitModel(text: string): ClaudeModel | null {
+  const m = /^[ \t]*(?:[-*][ \t]+)?(?:-m|--model|model|모델)[ \t]*[:=]?[ \t]*(fable|opus|sonnet)\b/im.exec(text);
+  return m ? (m[1]!.toLowerCase() as ClaudeModel) : null;
+}
 /** A Claude turn refused because the account's Fable week is spent (`claude -p` result / stdout). */
 export const FABLE_LIMIT_RE = /reached your Fable limit/i;
 
@@ -58,18 +71,19 @@ export function seatModel(wanted: ClaudeModel, fableUsedPct: number | null): { m
 }
 
 /**
- * One `claude -p` answer with no tools and no saved session (the router's and the grader's judges): Fable 5.2 unless the
- * seat's Fable is spent, and once more on Opus when the Fable turn is refused for the limit.
+ * One `claude -p` answer with no tools and no saved session (the router's and the grader's judges, the plain words):
+ * `o.model` (MODEL_TIER). Fable only when asked — then Opus when the seat's Fable is spent or the turn is refused for it.
  */
-export function claudeOnce(o: { home: string; prompt: string; account?: ClaudeAccount; timeoutMs: number; maxBuffer: number }): Promise<{ text: string; model: ClaudeModel }> {
+export function claudeOnce(o: { home: string; prompt: string; model: OnceModel; account?: ClaudeAccount; timeoutMs: number; maxBuffer: number }): Promise<{ text: string; model: OnceModel }> {
   const env = { ...process.env, ...(o.account ? { CLAUDE_CONFIG_DIR: path.join(o.home, CLAUDE_ACCOUNTS[o.account]) } : {}) };
-  const run = (m: ClaudeModel) => new Promise<{ text: string; model: ClaudeModel }>((resolve, reject) => {
+  const run = (m: OnceModel) => new Promise<{ text: string; model: OnceModel }>((resolve, reject) => {
     execFile(path.join(o.home, '.local', 'bin', 'claude'), ['-p', o.prompt, '--model', cliModel(m), '--tools', '', '--no-session-persistence', '--output-format', 'text'],
       { timeout: o.timeoutMs, env, maxBuffer: o.maxBuffer }, (err, stdout, stderr) => {
         if (!err) return resolve({ text: String(stdout), model: m });
         reject(Object.assign(err, { fableLimit: m === 'fable' && FABLE_LIMIT_RE.test(`${stdout}\n${stderr}`) }));
       });
   });
+  if (o.model !== 'fable') return run(o.model);
   return readFablePct(o.home).then((pct) => {
     const first = seatModel('fable', pct[o.account ?? 'a']).model;
     return run(first).catch((err: Error & { fableLimit?: boolean }) => (err.fableLimit ? run('opus') : Promise.reject(err)));

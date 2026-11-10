@@ -29,7 +29,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { forbiddenDir } from './guard';
-import type { EngineId } from './engines';
+import { DEFAULT_HUB_MODEL, explicitModel, type EngineId } from './engines';
 import type { RunItem, RunLoop } from './jobs';
 import type { LearnService, LoopHooks, LoopMetric } from './loop-learn';
 import { failureKey, ownerRisks, risksOf, RISK_LABEL, type NextDraft, type Risk } from './next';
@@ -55,9 +55,13 @@ export interface LoopConfig {
   maxClaude: number;
   /** Only runs that ended within this many hours are graded (an old backlog is not graded all at once). */
   verifyWindowH: number;
+  /** Model gradings a KST day (cache hits and small changes by the rules do not count); past it only those are graded. */
+  gradeDailyCap: number;
+  /** Tabs (run mode) graded before other non-loop runs; loop runs and their fixes always come first. */
+  gradeTabs: string[];
 }
 
-export const LOOP_DEFAULTS: LoopConfig = { enabled: false, enabledAt: null, dailyCap: 12, dailyCapMax: 24, chainCap: 3, codexAtWeeklyPct: 85, everyMin: 10, maxClaude: 4, verifyWindowH: 24 };
+export const LOOP_DEFAULTS: LoopConfig = { enabled: false, enabledAt: null, dailyCap: 12, dailyCapMax: 24, chainCap: 3, codexAtWeeklyPct: 85, everyMin: 10, maxClaude: 4, verifyWindowH: 24, gradeDailyCap: 30, gradeTabs: ['msg', 'nexus', 'trading', 'quant'] };
 /** Grading takes a model call; at most this many per tick. */
 export const GRADES_PER_TICK = 2;
 /** Read-only runs (evidence only, nothing changed) a KST day: counted apart from the launches that change things. */
@@ -104,6 +108,10 @@ interface LoopState {
   goals: Record<string, { day: string; job: string; title: string; at: string }>;
   /** The last tick's execCap (status shows it without calling claude-pick). */
   cap?: { day: string; n: number };
+  /** run → the KST day it was left ungraded at the daily grade cap (graded again from the next day). */
+  gradeSkip?: Record<string, string>;
+  /** The KST day the grade cap was last noted in decisions.jsonl. */
+  gradeCapNoted?: string;
 }
 
 const QUIET = new Set<LoopAct>(['idle', 'busy', 'daily-cap', 'killed', 'no-engine', 'waiting']);
@@ -236,6 +244,8 @@ export function parseConfig(raw: unknown): LoopConfig {
     everyMin: int(o.everyMin, 1, 1440, LOOP_DEFAULTS.everyMin),
     maxClaude: int(o.maxClaude, 1, 8, LOOP_DEFAULTS.maxClaude),
     verifyWindowH: int(o.verifyWindowH, 1, 24 * 14, LOOP_DEFAULTS.verifyWindowH),
+    gradeDailyCap: int(o.gradeDailyCap, 0, 200, LOOP_DEFAULTS.gradeDailyCap),
+    gradeTabs: Array.isArray(o.gradeTabs) && o.gradeTabs.every((t) => typeof t === 'string') ? (o.gradeTabs as string[]).slice(0, 20) : [...LOOP_DEFAULTS.gradeTabs],
   };
 }
 
@@ -332,20 +342,40 @@ export function createLoop(deps: LoopDeps) {
     } catch { return null; }
   }
 
-  /** Grades up to GRADES_PER_TICK finished runs (verify.ts), files their lessons, and lets the boss promote repeats. */
+  /**
+   * Grades up to GRADES_PER_TICK finished runs (verify.ts), files their lessons, and lets the boss promote repeats.
+   * Order: loop fix runs, loop runs, the gradeTabs, the rest (oldest first within each). Past gradeDailyCap model gradings
+   * today only cache hits and small changes are graded; the others wait (a loop run's chain waits with it) for tomorrow's
+   * room or age out of verifyWindowH. The cap is noted once a day.
+   */
   async function verifyStep(verify: VerifyService, st: LoopState, runs: RunItem[], cfg: LoopConfig, since: number, done: (d: Omit<LoopDecision, 'ts'>) => Promise<void>): Promise<void> {
     const from = Math.max(since, now() - cfg.verifyWindowH * 3600_000);
-    const todo = runs.filter((r) => (r.root === 'jobs' || r.root === 'wt') && r.hasReport && !r.locked && !r.alive && !r.working && !st.verified[r.id] && !st.handled[r.id] &&
-      r.endedAt !== null && Date.parse(r.endedAt) >= from && (r.statusKind === 'done' || r.statusKind === 'partial'))
-      .sort((a, b) => a.endedAt!.localeCompare(b.endedAt!)).slice(0, GRADES_PER_TICK);
+    for (const [id, day] of Object.entries(st.gradeSkip ?? {})) if (day !== kstDay(now())) delete st.gradeSkip![id];
+    const rank = (r: RunItem) => (r.loop?.fix ? 0 : r.loop ? 1 : r.mode && cfg.gradeTabs.includes(r.mode) ? 2 : 3);
+    const all = runs.filter((r) => (r.root === 'jobs' || r.root === 'wt') && r.hasReport && !r.locked && !r.alive && !r.working && !st.verified[r.id] && !st.handled[r.id] &&
+      r.endedAt !== null && Date.parse(r.endedAt) >= from && (r.statusKind === 'done' || r.statusKind === 'partial') && st.gradeSkip?.[r.id] !== kstDay(now()))
+      .sort((a, b) => rank(a) - rank(b) || a.endedAt!.localeCompare(b.endedAt!));
+    let modelLeft = cfg.gradeDailyCap - ((await verify.today().catch(() => null))?.byModel ?? 0);
     let learned = 0;
-    for (const r of todo) {
-      const v = await verify.grade(r, r.loop?.fix ?? 0).catch(() => null);
-      if (!v) continue;
+    let graded = 0;
+    for (const r of all) {
+      if (graded >= GRADES_PER_TICK) break;
+      const v = await verify.grade(r, r.loop?.fix ?? 0, { noModel: modelLeft <= 0 }).catch(() => null);
+      if (!v) {
+        // over the cap: a run the rules cannot grade waits; remembered for the day so the next ticks do not re-read it
+        if (modelLeft <= 0) (st.gradeSkip ??= {})[r.id] = kstDay(now());
+        continue;
+      }
+      graded++;
+      if (!/^(?:rules|cache)/.test(v.grader)) modelLeft--;
       st.verified[r.id] = { at: v.ts, score: v.score, pass: v.pass, attempt: v.attempt, grader: v.grader, next: v.next };
       const ls = deps.learn ? await deps.learn.addGraded(v).catch(() => []) : [];
       learned += ls.length;
       await done({ act: 'graded', run: r.id, score: v.score, learned: ls.length, why: `${v.grader} ${v.score}점 ${v.pass ? '통과' : '미달'}${v.issues[0] ? ` — ${v.issues[0]}` : ''}${ls.length ? ` · 교훈 ${ls.length}건` : ''}` });
+    }
+    if (modelLeft <= 0 && st.gradeCapNoted !== kstDay(now())) {
+      st.gradeCapNoted = kstDay(now());
+      await done({ act: 'daily-cap', why: `오늘 채점 ${cfg.gradeDailyCap}회 다 씀 — 남은 건 같은 결과·작은 변경만 규칙으로, 나머지는 내일` });
     }
     if (learned && deps.boss) await deps.boss.scan().catch(() => null);
   }
@@ -476,15 +506,15 @@ export function createLoop(deps: LoopDeps) {
         const eng = seatFull ? await overflow(seatFull, o.cwd) : await chooseEngine(cfg, picked);
         if (!eng.engine) { await done({ act: seatFull ? 'busy' : 'no-engine', run: o.r.id, why: eng.why }); return out; }
         // the seat check wins (a full Claude week → Codex); otherwise the router's engine: Codex, or Claude with its model.
-        // Fable 5.2 by default, a run with no folder (ops, research, 목표 점검) too; a seat whose Fable is spent runs Opus (jobs.launch).
+        // Sonnet by default, a run with no folder (ops, research, 목표 점검) too; Fable only when the brief says `-m fable` (jobs.launch).
         let engine: EngineId = eng.engine;
-        let model: 'sonnet' | 'opus' | 'fable' | undefined = engine === 'claude' ? 'fable' : undefined;
+        let model: 'sonnet' | 'opus' | 'fable' | undefined = engine === 'claude' ? explicitModel(o.brief) ?? DEFAULT_HUB_MODEL : undefined;
         let why = eng.why;
         const route = o.route ?? (deps.router ? await deps.router.route({ title: o.title, text: o.brief.slice(0, 2000), cwd: o.cwd, statusKind: o.r.statusKind }, { ref: o.r.id }).catch(() => null) : null);
         if (route && eng.engine === 'claude') {
           const l = launchFor(route.engine);
           if (l.engine === 'codex' && !(await deps.openAiLimited().catch(() => true))) engine = 'codex';
-          model = engine === 'claude' ? (l.model ?? 'fable') : undefined;
+          model = engine === 'claude' ? l.model : undefined;
           why = `${eng.why} · 라우터 ${ENGINE_LABEL[route.engine]}${engine === 'claude' && route.engine === 'codex' ? '(Codex 한도 → Claude)' : ''}`;
         }
         try {

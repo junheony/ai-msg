@@ -24,7 +24,7 @@ import path from 'node:path';
 import type { ApprovalItem, ApprovalsService } from './approvals';
 import { readMarks, writeMarks, type AutopilotMarks } from './autopilot-marks';
 import { gitMergeFact, workTreeOf } from './boss';
-import { scanOpenAiLimit, type ClaudeModel, type EngineId } from './engines';
+import { DEFAULT_HUB_MODEL, explicitModel, scanOpenAiLimit, type ClaudeModel, type EngineId } from './engines';
 import { createSeatQueue, liveSeats, overflowEngine, SEAT_PRIO_LABEL, seatPrio, type SeatPrio, type SeatQueue } from './seats';
 import { forbiddenProcess, forbiddenReason, hasSecret, isLockedMode, PROTECTED_PORTS, redact } from './guard';
 import { procInfo, type JobsService, type ProcInfo, type RunItem } from './jobs';
@@ -281,13 +281,13 @@ export function createAutopilot(d: AutopilotDeps) {
     await fs.rename(`${p.state}.tmp`, p.state);
   }
 
-  /** The engine and model for a launch: the router's pick (Fable 5.2 unless Fable is spent), Fable otherwise. */
+  /** The engine and model for a launch: the router's pick, else the model the brief names, else Sonnet. */
   async function pick(title: string, text: string, cwd: string | null): Promise<{ engine: 'claude' | 'codex'; model?: ClaudeModel; why: string }> {
     const v = d.route ? await d.route({ title, text, cwd }).catch(() => null) : null;
-    const l = v ? launchFor(v.engine) : { engine: 'claude' as const, model: 'fable' as const };
-    // fix and resume work too: Fable 5.2 (owner, 2026-11-10); a seat whose Fable is spent runs Opus (jobs.launch)
-    const model = l.engine === 'claude' ? l.model ?? 'fable' : undefined;
-    return { engine: l.engine, ...(model ? { model } : {}), why: v ? `${v.kind}·${v.engine}` : '기본 fable' };
+    const l = v ? launchFor(v.engine) : { engine: 'claude' as const, model: explicitModel(text) ?? DEFAULT_HUB_MODEL };
+    // fix and resume work: Sonnet (owner, 2026-11-10 21:35); Fable only when the brief says `-m fable`
+    const model = l.engine === 'claude' ? l.model : undefined;
+    return { engine: l.engine, ...(model ? { model } : {}), why: v ? `${v.kind}·${v.engine}` : `기본 ${l.model}` };
   }
 
   return {

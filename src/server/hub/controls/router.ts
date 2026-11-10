@@ -12,7 +12,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { claudeOnce, type ClaudeAccount } from './engines';
+import { claudeOnce, explicitModel, MODEL_TIER, type ClaudeAccount } from './engines';
 import { RISK_LABEL, risksOf, type Risk } from './next';
 
 export const ROUTE_KINDS = ['code', 'research', 'design', 'ops'] as const;
@@ -35,7 +35,7 @@ export interface RouteVerdict {
   risk: { needsApproval: boolean; reasons: Risk[] };
   /** One line: why this verdict. */
   why: string;
-  by: 'rules' | 'fable' | 'sonnet' | 'hermes';
+  by: 'rules' | 'haiku' | 'fable' | 'sonnet' | 'hermes';
   /** 0..1, how sure the rules were (a model's answer keeps the rules' number). */
   confidence: number;
 }
@@ -156,8 +156,13 @@ export function routeRules(input: RouteInput, registry: RegistryRow[], quota: Ro
   let engWhy: string;
   if (WANT_CODEX.test(input.title) && !quota.codexLimited) { engine = 'codex'; engWhy = '제목이 Codex 지정'; }
   else if ((quota.claudeWeeklyMinPct ?? 0) >= 85 && !quota.codexLimited) { engine = 'codex'; engWhy = `Claude 주간 최소 ${quota.claudeWeeklyMinPct}%`; }
-  // every kind on Fable 5.2 (owner, 2026-11-10: "전부다"); a seat whose Fable is spent runs Opus at launch (jobs.launch)
-  else { engine = quota.fableFull ? 'opus' : 'fable'; engWhy = quota.fableFull ? `${KIND_LABEL[kind]}, Fable 한도 → Opus` : `${KIND_LABEL[kind]} → Fable`; }
+  // Sonnet unless the brief names a model on a line of its own (owner, 2026-11-10 21:35: Fable only for `-m fable`);
+  // a named Fable on a seat whose Fable is spent runs Opus at launch (jobs.launch)
+  else {
+    const named = explicitModel(`${input.title}\n${input.text}`);
+    engine = named === 'fable' && quota.fableFull ? 'opus' : named ?? 'sonnet';
+    engWhy = named ? `${KIND_LABEL[kind]}, 브리프가 ${ENGINE_LABEL[named]} 지정${engine !== named ? ' (Fable 한도 → Opus)' : ''}` : `${KIND_LABEL[kind]} → Sonnet (기본)`;
+  }
 
   const reasons = risksOf(`${input.title}\n${input.text}`);
   // a close runner-up (two projects both named) makes the project a guess
@@ -179,7 +184,7 @@ export function judgePrompt(input: RouteInput, registry: RegistryRow[]): string 
   return [
     '너는 작업 라우터다. 아래 작업을 읽고 JSON 한 줄만 출력한다. 설명·코드펜스 금지.',
     '형식: {"project": 아래 목록의 이름 그대로 또는 null, "urgency": 1|2|3, "kind": "code"|"research"|"design"|"ops", "engine": "sonnet"|"opus"|"fable"|"codex", "risks": ["merge"|"deploy"|"push"|"delete"|"restart"|"key"|"trading"...], "why": "한국어 한 줄"}',
-    '기준: 긴급 3=장애·막힘·돈 손실, 2=보통 작업, 1=리서치·정리. 엔진: 기본 fable(모든 종류), Fable 한도일 때 opus, Claude 한도일 때만 codex. grok 금지.',
+    '기준: 긴급 3=장애·막힘·돈 손실, 2=보통 작업, 1=리서치·정리. 엔진: 기본 sonnet(모든 종류). fable·opus 는 작업 내용에 `-m fable`/`-m opus` 줄이 있을 때만. Claude 한도일 때만 codex. grok 금지.',
     `프로젝트 목록: ${registry.map((r) => r.project).join(' / ')}`,
     `작업 제목: ${input.title.slice(0, 200)}`,
     `작업 폴더: ${input.cwd ?? '모름'}`,
@@ -205,7 +210,7 @@ export function parseJudge(reply: string, registry: RegistryRow[]): Partial<Pick
 }
 
 /** Rules first; below the threshold, the model's fields on top. Risks only ever grow. */
-export function mergeJudge(base: RouteVerdict, j: ReturnType<typeof parseJudge>, registry: RegistryRow[], by: 'fable' | 'sonnet' | 'hermes'): RouteVerdict {
+export function mergeJudge(base: RouteVerdict, j: ReturnType<typeof parseJudge>, registry: RegistryRow[], by: 'haiku' | 'fable' | 'sonnet' | 'hermes'): RouteVerdict {
   if (!Object.keys(j).length) return base;
   const row = j.project ? registry.find((r) => r.project === j.project) : null;
   const reasons = [...new Set([...base.risk.reasons, ...(j.risks ?? [])])];
@@ -214,7 +219,9 @@ export function mergeJudge(base: RouteVerdict, j: ReturnType<typeof parseJudge>,
   return {
     ...base,
     ...(row ? { project: row.project, bot: row.bot, session: row.session } : {}),
-    urgency: j.urgency ?? base.urgency, kind: j.kind ?? base.kind, engine: j.engine ?? base.engine,
+    urgency: j.urgency ?? base.urgency, kind: j.kind ?? base.kind,
+    // the model never raises the tier (Fable/Opus come only from the brief's own `-m`): it may move the work to Codex
+    engine: j.engine === 'codex' ? 'codex' : base.engine,
     risk: { needsApproval: reasons.length > 0, reasons },
     why: `${by}: ${j.why ?? '판정'} (규칙: ${base.why})`.slice(0, 300), by,
   };
@@ -222,9 +229,9 @@ export function mergeJudge(base: RouteVerdict, j: ReturnType<typeof parseJudge>,
 
 export type Judge = (prompt: string) => Promise<string>;
 
-/** `claude -p` on Fable 5.2 (Opus when the seat's Fable is spent) with no tools, one answer, no saved session. Rejects on timeout. */
-export const fableJudge = (o: { home: string; account?: ClaudeAccount; timeoutMs?: number }): Judge => async (prompt) =>
-  (await claudeOnce({ home: o.home, prompt, ...(o.account ? { account: o.account } : {}), timeoutMs: o.timeoutMs ?? 60_000, maxBuffer: 256 * 1024 })).text;
+/** `claude -p` on Haiku (MODEL_TIER.route) with no tools, one answer, no saved session. Rejects on timeout. */
+export const cheapJudge = (o: { home: string; account?: ClaudeAccount; timeoutMs?: number }): Judge => async (prompt) =>
+  (await claudeOnce({ home: o.home, prompt, model: MODEL_TIER.route, ...(o.account ? { account: o.account } : {}), timeoutMs: o.timeoutMs ?? 60_000, maxBuffer: 256 * 1024 })).text;
 
 /** hermes -z (gpt via the Codex login — shares Codex's quota). */
 export const hermesJudge = (o: { home: string; timeoutMs?: number }): Judge => (prompt) => new Promise((resolve, reject) => {
@@ -239,7 +246,7 @@ export interface RouterDeps {
   registry?: () => Promise<string | null>;
   quota?: () => Promise<RouteQuota>;
   /** The cheap model; none = rules only. */
-  judge?: { by: 'fable' | 'sonnet' | 'hermes'; run: Judge } | null;
+  judge?: { by: 'haiku' | 'fable' | 'sonnet' | 'hermes'; run: Judge } | null;
   now?: () => number;
 }
 

@@ -141,7 +141,8 @@ describe('autopilot tick', () => {
     expect(s.killed).toEqual([70]);
     expect(s.reruns).toHaveLength(1);
     expect(s.reruns[0]!.note).toMatch(/RESUME/);
-    expect(s.reruns[0]!.model).toBe('fable');
+    // no router here: the brief names no model → Sonnet
+    expect(s.reruns[0]!.model).toBe('sonnet');
     expect(acts.find((a) => a.cls === 'stalled')!.ok).toBe(true);
     // the resumed run stalls the same way: BLOCKED with the reason, no third run
     const state = JSON.parse(await fs.readFile(path.join(s.root, 'autopilot', 'state.json'), 'utf8'));
