@@ -362,3 +362,18 @@ describe('list preview — the last reply', () => {
     expect(await readTailPreview(f)).toBe('fresh reply');
   });
 });
+
+describe('parseTranscript: the CLI\'s interrupt marker', () => {
+  it('is a thin system row, not a user bubble, and does not count as a user message', () => {
+    const line = (o: object) => JSON.stringify(o);
+    const msgs = parseTranscript([
+      line({ type: 'user', uuid: 'u1', message: { role: 'user', content: '작업해' }, timestamp: '2026-11-11T01:00:00Z' }),
+      line({ type: 'user', uuid: 'u2', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] }, timestamp: '2026-11-11T01:26:00Z' }),
+      line({ type: 'user', uuid: 'u3', message: { role: 'user', content: '[Request interrupted by user for tool use]' }, timestamp: '2026-11-11T01:27:00Z' }),
+      line({ type: 'user', uuid: 'u4', message: { role: 'user', content: '다음' }, timestamp: '2026-11-11T01:28:00Z' }),
+    ].join('\n'));
+    expect(msgs.filter((m) => m.kind === 'user').map((m) => (m as { text: string }).text)).toEqual(['작업해', '다음']);
+    expect(msgs.filter((m) => m.kind === 'system')).toHaveLength(2);
+    expect(msgs.filter((m) => m.kind === 'system')[0]).toMatchObject({ source: 'interrupt', label: '서버 재시작으로 잠깐 끊김 — 이어서 진행' });
+  });
+});

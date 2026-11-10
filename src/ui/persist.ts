@@ -1,3 +1,4 @@
+import { stripInterruptPrefix } from '../shared/harnessLines';
 import { ACCOUNT_ID_RE, RESERVED_ACCOUNT_IDS, type Account } from '../shared/accounts';
 import { CODEX_SANDBOXES, DEFAULT_EFFORT, isClaudeModel, isCodexModel, isEffort, isGeminiModel, isGrokModel, type CodexSandbox, type Effort, type EngineChoice, type EngineKind, type ModelChoice } from '../shared/models';
 import { ATTACHMENT_ID, MAX_ATTACHMENTS_PER_TURN } from '../shared/protocol';
@@ -198,9 +199,10 @@ function queueItem(x: unknown): PersistedQueueItem | null {
     if (!isObj(a) || !shortStr(a.id, 64) || !ATTACHMENT_ID.test(a.id) || !shortStr(a.name, 300)) return [];
     return [{ id: a.id, name: a.name, size: typeof a.size === 'number' && a.size >= 0 ? a.size : 0, isImage: a.isImage === true }];
   });
-  if (!x.text && !attachments.length) return null;
+  const text = stripInterruptPrefix(x.text);
+  if (!text && !attachments.length) return null;
   return {
-    text: x.text, attachments,
+    text, attachments,
     ...(x.restart === true ? { restart: true as const } : {}),
     ...(Number.isInteger(x.maybeSent) && (x.maybeSent as number) >= 0 ? { maybeSent: x.maybeSent as number } : {}),
     ...(shortStr(x.lostSteer, 64) && x.lostSteer ? { lostSteer: x.lostSteer } : {}),

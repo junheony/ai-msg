@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApprovals } from '../src/server/hub/controls/approvals';
 import { createAutopilot } from '../src/server/hub/controls/autopilot';
+import { liveDeployQueue } from '../src/server/hub/controls/deployQueue';
 import { createJobs } from '../src/server/hub/controls/jobs';
 import { createLearnLive, createRouterLive, livePickVerbose } from '../src/server/hub/controls/loop-live';
 
@@ -20,7 +21,7 @@ const learn = createLearnLive({ home, root, approvals });
 // rules only (no Sonnet judge call per launch): the timer must stay cheap
 const router = createRouterLive({ home, root, judge: false });
 const jobs = createJobs({ home, lessons: () => learn.lessonLines(), route: (i) => router.quick(i) });
-const ap = createAutopilot({ home, root, jobs, approvals, route: (i) => router.quick(i), pick: livePickVerbose(home) });
+const ap = createAutopilot({ home, root, jobs, approvals, route: (i) => router.quick(i), pick: livePickVerbose(home), deploy: liveDeployQueue(root) });
 
 const cmd = process.argv[2] ?? 'status';
 if (cmd === 'run' || cmd === 'dry') {

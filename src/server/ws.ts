@@ -1,3 +1,4 @@
+import { stripInterruptPrefix } from '../shared/harnessLines';
 import { randomUUID } from 'node:crypto';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
@@ -1445,10 +1446,14 @@ export function attachWebSocket(servers: http.Server[], deps: WsDeps): WsHandle 
       }
       const msg = r.data;
       switch (msg.type) {
-        case 'send':
+        case 'send': {
+          // The CLI's own "[Request interrupted by user]" marker is not something a person sends: never carried into a prompt.
+          const clean = stripInterruptPrefix(msg.text);
+          if (clean !== msg.text && !clean.trim() && !msg.attachments?.length) break;
           if (msg.sessionId) userSent(msg.sessionId);
-          startTurn(ws, msg);
+          startTurn(ws, clean === msg.text ? msg : { ...msg, text: clean });
           break;
+        }
         case 'permission_response': {
           const sid = broker.pending().find((m) => m.requestId === msg.requestId)?.sessionId ?? null;
           if (!broker.resolve(msg.requestId, msg.decision)) send(ws, { type: 'error', turnId: null, message: '이미 처리된 권한 요청입니다', requestId: msg.requestId });
@@ -1465,6 +1470,7 @@ export function attachWebSocket(servers: http.Server[], deps: WsDeps): WsHandle 
           turns.get(msg.turnId)?.watchers.add(ws);
           break;
         case 'steer': {
+          if (stripInterruptPrefix(msg.text) !== msg.text) msg.text = stripInterruptPrefix(msg.text);
           // Into the running Claude turn's process; refused (the device sends it after the turn) when there is none.
           const turn = turns.get(baseOf(msg.turnId));
           const reject = (message: string, code?: RefusalCode) => send(ws, { type: 'steer_rejected', turnId: msg.turnId, sessionId: turn?.sessionId ?? null, cwd: turn?.cwd ?? '', steerId: msg.steerId, message, ...(code ? { code } : {}) });

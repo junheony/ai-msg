@@ -1,3 +1,4 @@
+import { INTERRUPT_LABEL, isInterruptLine } from '../../shared/harnessLines';
 import { promptTitle } from './promptTitle';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -95,6 +96,7 @@ export function systemRow(r: Rec, text: string): SystemRow | 'hide' | null {
     const body = [tag(text, 'summary'), tag(text, 'result'), event].filter(Boolean).join('\n\n');
     return row('task', TASK_LABEL[status] ?? (event && !tag(text, 'task-type') ? '모니터 이벤트' : '백그라운드 작업 알림'), body || text);
   }
+  if (isInterruptLine(text)) return row('interrupt', INTERRUPT_LABEL, text);
   if (r.isMeta !== true && r.isSynthetic !== true) return null;
   if (r.turnCompanion === true || HIDDEN_META_RE.test(text) || (text.startsWith('<command-message>') && text.includes('<skill-format>true'))) return 'hide';
   const hook = hookMessage(text);

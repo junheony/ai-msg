@@ -87,6 +87,7 @@ import { UsageIndex } from './usage/UsageIndex';
 import { UsageService } from './usage/UsageService';
 import { attachWebSocket, type ServerSend } from './ws';
 import { recordAudit } from './audit';
+import { RESUME_TEXT, RestartResume } from './restartResume';
 import { Commander } from './commander/Commander';
 import { judge } from './commander/Judge';
 import { isOtherEngineState } from './turn/SessionState';
@@ -352,6 +353,8 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     const events = new EventLog(path.join(cfg.configDir, 'events.jsonl'), { titleOf });
     // 병목 알림: unanswered cards and failed turns pushed again later; 대안 계정 없음 retries fired through the socket layer's send path.
     let submitRetry: (r: RetryRequest) => void = () => {};
+    // 재시작으로 끊긴 턴: 다음 서버가 뜬 뒤 그 세션에 "이어서 진행" 을 한 번 보낸다(오너가 다시 말하지 않아도).
+    const resume = new RestartResume(path.join(cfg.configDir, 'resume.json'));
     const watch = new BottleneckWatch({
       sendPush: (payload) => { void push.sendAll(payload); },
       titleOf,
@@ -472,7 +475,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       widgetToken: new WidgetTokenStore(path.join(cfg.configDir, 'widget-token')),
     };
     const realHandler = createRequestHandler({ hub, research: createResearchService(researchDir(cfg.home)), blog: createBlogService(blogPaths(cfg.home)), artist: createArtistService(artistDir(cfg.home)), stable: createStableService(stablePaths(cfg.home)), org: createOrgService(orgDir(cfg.home)), orgAct: { run: liveOrgActRunner({ root: orgDir(cfg.home) }), log: orgActLog(path.join(cfg.home, '.msg', 'msg-actions.log')) }, mini, token, uiDir: cfg.uiDir, build: () => liveBuildId(cfg.uiDir), version: packageVersion(), usage, refreshUsage: async () => { await codexUsage.pollOnce(); await usage.pollOnce(); }, index, devOrigins: cfg.devOrigins, extraHosts, extraSessions: () => store.codexEntries(), attachments, home: cfg.home, onIndexChanged: () => notifyIndex(), pins, sessionIcons, memory, meta, search, files, commands, push: { notifier: push, store: pushSubs }, forks: runner, trash: runner, usageHistory, highlights: events, serverUpdate, setup, authLogin });
-    const ws = attachWebSocket(servers, { holders, grokHomes: cfg.grokBin ? cfg.grokHomes : null, build: () => liveBuildId(cfg.uiDir), token, devOrigins: cfg.devOrigins, runner, index, usage, store, extraHosts, codexAvailable: codex !== null, hermesAvailable: hermes !== null, accounts, geminiStatus, grokStatus, grokUnlock: () => grokEngineLock.unlock(), cwdRoots: cfg.cwdRoots, pins, sessionIcons, settings, notify: (m) => { push.notify(m); events.record(m); watch.observe(m); commander.observe(m); miniTracker.observe(m); }, onUserSend: (sessionId) => { watch.userSent(sessionId); commander.userIntervened(sessionId); }, commander, retryDue: (sessionId) => watch.retryDue(sessionId), attachments, meta, acceptedRefs: new AcceptedRefs(path.join(cfg.configDir, 'accepted-refs.json')), activityFile: path.join(cfg.configDir, 'activity.json'), tasks, pushTask: (p) => { void push.sendAll(p); }, setup: { needed: () => setupStore.needed() }, hub: hub.status });
+    const ws = attachWebSocket(servers, { holders, grokHomes: cfg.grokBin ? cfg.grokHomes : null, build: () => liveBuildId(cfg.uiDir), token, devOrigins: cfg.devOrigins, runner, index, usage, store, extraHosts, codexAvailable: codex !== null, hermesAvailable: hermes !== null, accounts, geminiStatus, grokStatus, grokUnlock: () => grokEngineLock.unlock(), cwdRoots: cfg.cwdRoots, pins, sessionIcons, settings, notify: (m) => { push.notify(m); events.record(m); resume.observe(m); watch.observe(m); commander.observe(m); miniTracker.observe(m); }, onUserSend: (sessionId) => { watch.userSent(sessionId); commander.userIntervened(sessionId); }, commander, retryDue: (sessionId) => watch.retryDue(sessionId), attachments, meta, acceptedRefs: new AcceptedRefs(path.join(cfg.configDir, 'accepted-refs.json')), activityFile: path.join(cfg.configDir, 'activity.json'), tasks, pushTask: (p) => { void push.sendAll(p); }, setup: { needed: () => setupStore.needed() }, hub: hub.status });
     cleanup.push(() => ws.close());
     notifyIndex = () => ws.broadcastIndex();
     submitRetry = (r) => ws.submitRetry(r);
@@ -482,6 +485,14 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     // 재시작 전 활성이던 사령탑은 재전송 없이 사람에게(§6) — 재시도 예약을 다시 걸기 전에.
     commander.restore(store.list());
     watch.rearm(store.list());
+    const resumeTimer = setTimeout(() => {
+      for (const e of resume.take()) {
+        const ok = serverSend({ kind: 'retry', sessionId: e.sessionId, cwd: e.cwd, text: RESUME_TEXT, hop: 1 });
+        console.log(`deck: 재시작으로 끊긴 세션 ${e.sessionId.slice(0, 8)} 이어서 진행 ${ok ? '시작' : '건너뜀(실행 중이거나 열 수 없음)'}`);
+      }
+    }, 15_000);
+    resumeTimer.unref();
+    cleanup.push(() => clearTimeout(resumeTimer));
     index.onChange = () => notifyIndex();
     notifyPermissionMode = (sessionId, mode) => ws.broadcast({ type: 'permission_mode', sessionId, mode });
     // §14.9-3: a tripped (or unlocked) Grok engine is shown in settings at once.

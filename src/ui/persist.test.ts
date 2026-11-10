@@ -421,3 +421,11 @@ describe('persist: floating cards', () => {
     expect(all.panes.map((x) => !!x.float)).toEqual([false, true]);
   });
 });
+
+describe('queue restore: the CLI interrupt marker', () => {
+  it('is stripped from a queued text and an item that was only the marker is dropped', () => {
+    const q = (text: string) => ({ text, attachments: [] });
+    const parsed = parseQueues({ v: 1, queues: [{ pane: 0, sessionId: 's1', cwd: '/w', queue: [q('[Request interrupted by user] 이건 왜자꾸 뜨지…'), q('[Request interrupted by user]')] }] });
+    expect(parsed?.queues[0]?.queue.map((i) => i.text)).toEqual(['이건 왜자꾸 뜨지…']);
+  });
+});

@@ -1,3 +1,4 @@
+import { stripInterruptPrefix } from '../../shared/harnessLines';
 import { loadDraft, saveDraft } from '../autoReload';
 import { Fragment, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { timeDividers, timeLabel } from '../dateGroups';
@@ -306,7 +307,7 @@ export function Chat(p: ChatProps) {
   const [draftId, setDraftId] = useState(p.sessionId);
   if (draftId !== p.sessionId) {
     setDraftId(p.sessionId);
-    if (draftId) setText(loadDraft(draftKey));
+    if (draftId) setText(stripInterruptPrefix(loadDraft(draftKey)));
   }
   useEffect(() => { saveDraft(draftKey, text); }, [draftKey, text]);
   // The session has its id now: its draft lives under the id; the id-less one is spent.
@@ -427,7 +428,7 @@ export function Chat(p: ChatProps) {
       scroll.attach();
       return;
     }
-    const msg = text.trim() || ATTACHMENT_ONLY_TEXT;
+    const msg = stripInterruptPrefix(text).trim() || ATTACHMENT_ONLY_TEXT;
     if (p.busy) p.onQueue?.(msg);
     else p.onSend(msg);
     setText('');
@@ -523,8 +524,8 @@ export function Chat(p: ChatProps) {
       // Recall: the last queued message comes back for editing; otherwise the last sent one.
       const queued = p.queue?.at(-1);
       const sent = [...p.items].reverse().find((it) => it.kind === 'user') as Extract<ChatItem, { kind: 'user' }> | undefined;
-      const recall = queued?.text ?? sent?.text;
-      if (!recall) return;
+      const recall = stripInterruptPrefix(queued?.text ?? sent?.text ?? '');
+      if (!recall.trim()) return;
       e.preventDefault();
       if (queued) p.onQueueRemove?.(queued.id);
       setText(recall);
