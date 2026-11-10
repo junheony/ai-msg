@@ -459,7 +459,7 @@ describe('QUANT current research', () => {
   });
 
   it('shows IOC jobs with process, research step and report status apart; a BLOCKED report is not a failure of G1', async () => {
-    const jobs = cards((await collectQuant(rdeps())).page!.sections, /^IOC 연구/);
+    const jobs = cards((await collectQuant(rdeps())).page!.sections, /^IOC 진단 작업/);
     expect(jobs.map((j) => [j.title, row(j, /프로세스/)!.value, row(j, /연구 단계/)!.value])).toEqual([
       ['수신시각 인과성 · 독립자료 감사', '보관 종료', '막힘'],
       ['후속 점검 (22:18)', '확인 불가', '진행 중 · 미판정'],
@@ -496,7 +496,7 @@ describe('QUANT current research', () => {
     const m = await collectQuant(rdeps({ files: { '.local/state/quant_agent_cards.json': JSON.stringify(feed) } }));
     const titles = m.page!.sections.map((x) => x.title);
     const at = titles.indexOf('에이전트별 작업 현황');
-    expect(titles[at - 1]).toBe('IOC 연구');
+    expect(titles[at - 1]).toBe('IOC 진단 작업 — 11/08 묶음');
     expect(titles.slice(at + 1, at + 3)).toEqual(['Claude', 'HS_N4 저장 결과 — HOLD 3일']);
     expect(m.page!.sections[at + 1]!.note).toBe('진행중 1 · 완료 0 · 실패 0');
     expect(m.sources!.find((x) => x.name === 'quant_agent_cards.json')!.ok).toBe(true);
@@ -505,6 +505,24 @@ describe('QUANT current research', () => {
     expect(section(none.page!.sections, /^에이전트별 작업 현황$/)!.kind).toBe('text');
     expect(none.sources!.find((x) => x.name === 'quant_agent_cards.json')).toMatchObject({ ok: false, error: '파일 없음' });
     expect(none.state).toBe((await collectQuant(rdeps({ files: { '.local/state/quant_agent_cards.json': JSON.stringify(feed) } }))).state); // a missing feed is not a QUANT incident
+  });
+
+  // 2026-11-11: the tab-top recommendation read `G1: 7/7일` as 통과 and `IOC 연구: —` as 시작 전 (only the 11/08 job list fed it).
+  it('gives the facts the verdict and the IOC study from the job feed: G1 불통과 with why, IOC 찾음 with its scores and what runs now', async () => {
+    const report = '# 친구 빗썸 IOC(테이커) 발사 규칙 — ioc-trigger-20261110\n\n## 1. 요약\n\n- **결론: 사전 기준으로는 FOUND입니다.**\n- **규칙의 모양:** 괴리가 100ms 안에 X bp 이상 뛰면 IOC를 쏩니다.\n  - **매도** `PS_ALL_ASK`: P **.185** (발사 11,926 중 적중 2,203), R **.310** (IOC 11,919 중 잡힘 3,700) → FOUND.\n  - **매수** `PS_ANY_BID`: P **.186** (10,273 중 1,913), R **.333** (11,323 중 3,767) → FOUND.\n';
+    const item = (o: Record<string, unknown>) => ({ agent: 'Claude Code', account: 'b', start_kst: '2026-11-10 15:00', stream: '인접 연구', what: '한 일', ...o });
+    const feed = { as_of: new Date(NOW_END - 60_000).toISOString(), groups: [{ key: 'claude', title: 'Claude', note: '', items: [
+      item({ id: 'home-max-jobs-ioc-trigger-20261110', name: 'ioc-trigger-20261110', status: '완료', end_kst: '2026-11-10 15:59', status_basis: 'STATUS: DONE', result: 'REPORT 첫 문장 인용 — 결론: 사전 기준으로는 FOUND입니다.', evidence: '~/jobs/ioc-trigger-20261110/REPORT.md' }),
+      item({ id: 'home-max-jobs-ioc-trigger-bt-20261111', name: 'ioc-trigger-bt-20261111', status: '진행중', start_kst: '2026-11-11 00:26', result: '진행 중 · 결과 미정', evidence: '~/jobs/ioc-trigger-bt-20261111' }),
+    ] }] };
+    const m = await collectQuant(rdeps({ now: NOW_END, files: { [`${G1}/out/G1_verdict.json`]: finalFile(), '.local/state/quant_agent_cards.json': JSON.stringify(feed), 'jobs/ioc-trigger-20261110/REPORT.md': report } }));
+    expect(m.metrics['G1']).toBe('최종 불통과 — 7번 미달: 시간초과 청산 17.0% (기준 15% 이하) · 기간 7/7일 끝남');
+    expect(m.metrics['IOC 연구']).toBe('11/10 빗썸 IOC 발사 규칙 찾음 (매도: P .185, R .310 → 찾음. / 매수: P .186, R .333 → 찾음.) · 지금 진행 중: 빗썸 IOC 발사 규칙 백테스트, 발화 규칙 진단 (23:45)');
+    expect(m.page!.kpis.find((k) => k.label === 'IOC 연구')).toMatchObject({ value: '2건 진행', hint: '최근 결론: 11/10 빗썸 IOC 발사 규칙 찾음' });
+    const [found] = cards(m.page!.sections, /^Claude$/).filter((c) => c.title === '빗썸 IOC 발사 규칙');
+    expect(found).toMatchObject({ badge: '찾음', badgeTone: 'ok' });
+    expect(row(found!, /핵심 숫자/)!.value).toBe('매도: P .185, R .310 → 찾음.\n매수: P .186, R .333 → 찾음.\n규칙의 모양: 괴리가 100ms 안에 X bp 이상 뛰면 IOC를 쏩니다.');
+    expect(JSON.stringify(m.page!.sections.filter((x) => x.kind === 'cards').map((x) => (x as { items: { title: string }[] }).items.map((c) => c.title)))).not.toMatch(/\d{8}/);
   });
 
   it('never sums friend accounts into our paper numbers', async () => {

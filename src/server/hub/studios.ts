@@ -551,7 +551,7 @@ export async function collectGame(deps: HubDeps): Promise<HubMode> {
     for (const s of g.shots.slice(0, 6)) images.push({ src: hubFileUrl('game', `${g.slug}/${s.rel}`), label: `${g.slug} · ${s.rel.slice(5)}${s.at ? ` · ${fmtKst(s.at)}` : ''}`, href: hubFileUrl('game', `${g.slug}/${s.rel}`), kind: 'image' });
   }
   const sections: HubSection[] = [
-    sec.cards('게임', cards, { open: true, cols: games.length >= 3 ? 3 : 2, note: 'git 저장소 아님 — 백업·빌드·DEPLOYMENT.md·매니페스트 파일 시각 기준' }),
+    sec.cards('게임', cards, { open: true, cols: games.length >= 3 ? 3 : 2, note: 'git 저장소 아님 — 백업·빌드·배포 메모·매니페스트 파일 시각 기준' }),
     sec.list('진행 중', inProgress.length ? inProgress : [{ text: '기록 없음', level: 'info' as const }], { open: inProgress.some((i) => i.level === 'warn'), note: inProgress.some((i) => i.level === 'warn') ? `주의 ${inProgress.filter((i) => i.level === 'warn').length}건 · 최근 수정 소스` : '검증 후 변경 없음 · 최근 수정 소스' }),
     sec.table('작업 이력', ['시각', '게임', '무엇', '파일'], history.map((e) => [fmtKst(e.at), e.who, e.what, e.hint ?? '']), { open: history.length > 0, wrap: [2], note: history.length ? `백업·빌드·배포·검증·캡처 이벤트 ${history.length}건 (파일 시각)` : '기록 없음' }),
     sec.kvgrid('빌드·테스트 기록', record.length ? record : [{ label: '기록 없음', value: '—' }]),

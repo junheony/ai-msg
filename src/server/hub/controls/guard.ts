@@ -12,6 +12,14 @@ export const LOCKED_LABEL = 'QUANT/해당 채팅에서만 승인';
 /** Modes whose controls live in their own chats only (no approve, no launch, no bot task, no shortcut). */
 export const LOCKED_MODES: readonly string[] = ['trading', 'quant'];
 
+/**
+ * Locked modes whose tab may still start a read-only research job (분석·백테스트·리서치) from a card button
+ * (owner 2026-11-11: "채팅 승인은 실주문·키·삭제·배포만"). The brief still goes through forbiddenAsk and the risk words —
+ * a real order, a key, a delete or a deploy is filed to 정하실 일, never started. Trading stays locked whole.
+ */
+export const RESEARCH_MODES: readonly string[] = ['quant'];
+export const isResearchMode = (mode: string | null | undefined): boolean => !!mode && RESEARCH_MODES.includes(mode);
+
 /** Services the hub never stops, restarts or reloads (the trading stack and its dashboards). */
 export const PROTECTED_PORTS: readonly number[] = [8771, 8783, 8792, 8793, 8830];
 

@@ -32,6 +32,10 @@
 .hs-rows dd.warn { color: var(--hub-warn); }
 .hs-rows dd.bad { color: var(--hub-bad); }
 .hs-rows dd.info { color: var(--hub-info); }
+.hs-card-run { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.hs-card-detail { font-size: var(--fs-2xs); color: var(--faint); }
+.hs-card-detail summary { cursor: pointer; width: fit-content; }
+.hs-card-detail pre { margin: 4px 0 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-all; }
 .hs-card-note { margin: 0; font-size: var(--fs-2xs); color: var(--faint); line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; }
 .hs-card-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 4px; }
 

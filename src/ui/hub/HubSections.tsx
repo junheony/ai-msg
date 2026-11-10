@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { HubCardItem, HubChartSeries, HubImage, HubSection, HubStep } from '../../shared/hub-types';
+import { TabRunButton } from './controls/TabButtons';
 import { ExternalIcon } from './HubIcons';
 import { STATE_LABEL, stateClass } from './modes';
 import './hub-sections.css';
@@ -120,6 +121,8 @@ function Card({ c }: { c: HubCardItem }) {
       )}
       {c.spark && <Spark values={c.spark.values} {...(c.spark.unit ? { unit: c.spark.unit } : {})} {...(c.spark.label ? { label: c.spark.label } : {})} />}
       {c.note && <p className="hs-card-note">{c.note}</p>}
+      {c.run && <div className="hs-card-run"><TabRunButton mode={c.run.mode} itemKey={c.run.key} title={c.run.title} brief={c.run.brief} {...(c.run.why ? { why: c.run.why } : {})} {...(c.run.label ? { label: c.run.label } : {})} what="읽기 전용 분석·백테스트를 새 작업으로 시작해요. 끝나면 이 탭에 결과 카드가 생겨요." /></div>}
+      {c.detail && <details className="hs-card-detail"><summary>근거</summary><pre>{c.detail}</pre></details>}
       {c.links && c.links.length > 0 && (
         <div className="hs-card-links">
           {c.links.map((l) => <a key={l.href} className="hub-open" href={l.href} target="_blank" rel="noopener noreferrer">{l.label} <ExternalIcon /></a>)}

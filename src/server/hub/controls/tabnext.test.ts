@@ -115,10 +115,16 @@ describe('탭 다음 할 일', () => {
     expect((await tabs.view('nexus')).decisions['net-profit']).toMatchObject({ choice: '추가한다', runId: 'jobs:tab-1' });
   });
 
-  it('never starts jobs on the locked QUANT tab and rejects unknown tabs', async () => {
-    const { tabs } = make();
-    expect((await tabs.view('quant')).locked).toBe(true);
-    await expect(tabs.run('quant', { key: 'g2', title: 'G2 페이퍼', brief: '- x' })).rejects.toMatchObject({ status: 403 });
+  it('starts read-only QUANT research from a button; live orders, keys and deploys still wait for the owner; unknown tabs fail', async () => {
+    const { tabs, calls, approvals } = make();
+    expect((await tabs.view('quant')).locked).toBe(false);
+    const out = await tabs.run('quant', { key: 'quant:job:ioc-bt', title: 'IOC 발사 규칙 백테스트', brief: '- 저장된 자료로 백테스트만 한다' });
+    expect(out.run?.id).toBe('jobs:tab-1');
+    expect(calls[0]).toMatchObject({ mode: 'quant', research: true });
+    expect(String(calls[0]!.brief)).toContain('읽기 전용');
+    await tabs.run('quant', { key: 'quant:live', title: 'G2 실거래 시작', brief: '- 실주문을 낸다' });
+    expect(calls).toHaveLength(1);
+    expect(JSON.stringify((await approvals.list()).pending)).toContain('G2 실거래');
     await expect(tabs.view('nope')).rejects.toMatchObject({ status: 400 });
   });
 

@@ -15,7 +15,8 @@
  *   - tab/decide — a 정하실 일 answered with a button (NEXUS 선택지, 스테이블 브랜드명): kept in ~/.msg/hub-tabs.json and,
  *     when the tab says what the choice changes (`apply`), a job that makes that change.
  * A brief that asks for a merge, a deploy, a push, a delete, a restart, a key or a trade is not started: it is filed to
- * 정하실 일 (the same rule as 다음 작업). Trading and QUANT never start a job from here (guard.ts locked modes).
+ * 정하실 일 (the same rule as 다음 작업). Trading never starts a job from here; QUANT starts read-only research only
+ * (분석·백테스트·리서치, guard.ts RESEARCH_MODES) — a real order, a key, a delete or a deploy still goes to 정하실 일.
  */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -23,7 +24,7 @@ import path from 'node:path';
 import type { ApprovalsService } from './approvals';
 import { pickEngine } from './cardacts';
 import type { EngineState } from './engines';
-import { isLockedMode, LOCKED_LABEL } from './guard';
+import { isLockedMode, isResearchMode, LOCKED_LABEL } from './guard';
 import { JobError, type JobsService, type RunItem } from './jobs';
 import { RISK_LABEL, risksOf, type Risk } from './next';
 
@@ -86,6 +87,8 @@ const clip = (v: unknown, n: number): string => (typeof v === 'string' ? v.repla
 const sha = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 12);
 
 const FENCE = '금지: 실거래·트레이딩 제어·키 사용, 원장 수정, 비밀값 출력. 머지·배포·push·삭제·서비스 재시작은 직접 하지 않고 `msg-approve request` 로 승인함에 올린다. 사람이 보는 화면 글은 쉬운 한국어(작업 id·브랜치·타이머 이름 금지).';
+/** A research tab's (QUANT) job is read-only whatever its brief says. */
+const RESEARCH_FENCE = '읽기 전용 연구: 저장된 자료로 분석·백테스트·리서치만 한다. 주문(모의 주문 엔진 포함)·수집기·타이머를 켜거나 끄지 않고, 다른 작업 폴더와 원장 파일은 읽기만 한다. 결론은 찾음/못 찾음/통과/실패 중 하나와 단위 붙은 숫자로 쓴다(평균·중앙값 표기 금지).';
 
 /** The brief a tab's 실행 starts: the tab, what to do, why, the fence. */
 export function tabBrief(mode: string, title: string, why: string, body: string): string {
@@ -103,6 +106,7 @@ export function tabBrief(mode: string, title: string, why: string, body: string)
     '- REPORT.md 첫 줄: 무엇을 했고 무엇이 바뀌었는지 한 문장(쉬운 한국어). 실제로 돌린 명령과 끝줄 숫자를 남긴다.',
     '',
     FENCE,
+    ...(isResearchMode(mode) ? [RESEARCH_FENCE] : []),
   ].join('\n');
 }
 
@@ -155,6 +159,8 @@ export function recPrompt(mode: string, goal: string, facts: TabFacts | null, ru
   return [
     `너는 MSG 허브 '${tabName(mode)}' 탭의 다음 할 일을 고른다. 아래 목표와 지금 상태를 보고 가장 효과가 큰 일 1~3개를 고른다.`,
     '규칙: 쉬운 한국어. 작업 id·브랜치·타이머 이름·파일 경로를 제목/이유에 쓰지 않는다. 실거래·키·입금·삭제·배포는 lane "owner". 나머지는 lane "go".',
+    '판정(통과·불통과·찾음·못 찾음·시작 전·진행 중)은 지금 상태에 그 말이 적힌 것만 쓴다. "7/7일" 같은 진행 숫자는 판정이 아니다 — 추측해서 통과·시작 전이라고 쓰지 않는다.',
+    ...(isResearchMode(mode) ? ['이 탭에서 읽기 전용 분석·백테스트·리서치는 lane "go"(버튼으로 바로 실행). 실주문·키·삭제·배포만 "owner".'] : []),
     '후보 id 를 고르면 그 id 를 그대로 쓰고, 새로 제안하면 id 는 "new:<짧은영문>".',
     '출력은 JSON 배열 하나만: [{"id":"…","title":"…(40자 이내)","why":"…(한 줄)","eta":"20분|40분|1시간|2시간","lane":"go|owner","todo":"에이전트가 할 일 2~4줄"}]',
     '',
@@ -164,7 +170,8 @@ export function recPrompt(mode: string, goal: string, facts: TabFacts | null, ru
   ].join('\n');
 }
 
-export function parseRecs(text: string, rules: TabRec[]): TabRec[] {
+/** `byRisk`: the lane comes from the risk words alone (a research tab: the model's "owner" on a backtest is not kept). */
+export function parseRecs(text: string, rules: TabRec[], byRisk = false): TabRec[] {
   const m = /\[[\s\S]*\]/.exec(text);
   if (!m) return [];
   let arr: unknown;
@@ -177,7 +184,7 @@ export function parseRecs(text: string, rules: TabRec[]): TabRec[] {
     const title = clip(o.title, 90);
     if (!title || /\b(?:jobs?:|feat\/|fix\/|\.timer|\.service)\b|20\d{6}-/.test(title)) continue;
     const base = rules.find((r) => r.id === o.id);
-    const lane = o.lane === 'owner' || base?.lane === 'owner' || risksOf(`${title}\n${clip(o.todo, 800)}`).length ? 'owner' : 'go';
+    const lane = (!byRisk && (o.lane === 'owner' || base?.lane === 'owner')) || risksOf(`${title}\n${clip(o.todo, 800)}`).length ? 'owner' : 'go';
     out.push({
       id: base?.id ?? `model:${sha(title)}`, title, why: clip(o.why, 160) || base?.why || '', eta: clip(o.eta, 12) || base?.eta || '40분', lane,
       brief: clip(o.todo, 1200) ? String(o.todo).slice(0, 1200) : base?.brief ?? `- ${title}`, from: base ? base.from : 'model',
@@ -284,7 +291,7 @@ export function createTabNext(deps: TabNextDeps) {
     return mode;
   };
   const jobMode = (mode: string): string => {
-    if (isLockedMode(mode)) throw new JobError(403, `${LOCKED_LABEL} · 이 탭은 해당 채팅에서 정합니다`);
+    if (isLockedMode(mode) && !isResearchMode(mode)) throw new JobError(403, `${LOCKED_LABEL} · 이 탭은 해당 채팅에서 정합니다`);
     return deps.modes.includes(mode) ? mode : 'msg';
   };
 
@@ -309,7 +316,7 @@ export function createTabNext(deps: TabNextDeps) {
       return { act, queued, risks, say: `${words} 이(가) 들어 있어 바로 시작하지 않고 정하실 일로 올렸어요` };
     }
     const engine = pickEngine(await deps.engines());
-    const out = await deps.jobs.create({ mode: jm, engine, brief, title: `${tabName(mode)}: ${title}`.slice(0, 120), cwd: '' });
+    const out = await deps.jobs.create({ mode: jm, engine, brief, title: `${tabName(mode)}: ${title}`.slice(0, 120), cwd: '', ...(isResearchMode(mode) ? { research: true } : {}) });
     act.runId = out.run.id;
     s.acts.push(act);
     return { act, run: out.run, jobDir: out.jobDir, say: '작업을 시작했어요' };
@@ -320,7 +327,8 @@ export function createTabNext(deps: TabNextDeps) {
     const todos = goalTodos(goal);
     const rules = ruleRecs(mode, facts, todos);
     // counts in alert text move every pass (유닛 실패 4 → 5): the model is asked again only when the kind of problem changes
-    const sig = sha(`${goal}\n${JSON.stringify((facts?.alerts ?? []).map((x) => `${x.level}:${x.text.replace(/\d+/g, '#')}`))}`);
+    // a verdict that changes the tab's metric words (진행 → 불통과, 진행 없음 → 찾음) asks again too
+    const sig = sha(`${goal}\n${JSON.stringify((facts?.alerts ?? []).map((x) => `${x.level}:${x.text.replace(/\d+/g, '#')}`))}\n${JSON.stringify(Object.entries(facts?.metrics ?? {}).map(([k, v]) => `${k}:${v.replace(/\d+/g, '#')}`))}`);
     let hit = recCache.get(mode);
     if (!hit || hit.sig !== sig || now() - hit.at > REC_CACHE_MS) {
       hit = { at: now(), sig, recs: rules, by: 'rule' };
@@ -329,7 +337,7 @@ export function createTabNext(deps: TabNextDeps) {
         writing.add(mode);
         const model = deps.model;
         void model(recPrompt(mode, goal, facts, rules)).then((txt) => {
-          const got = parseRecs(txt, rules);
+          const got = parseRecs(txt, rules, isResearchMode(mode));
           if (got.length) recCache.set(mode, { at: now(), sig, recs: got, by: 'model' });
         }).catch((e: unknown) => deps.log?.(`tabnext ${mode}: model failed ${e instanceof Error ? e.message.slice(0, 120) : e}`)).finally(() => writing.delete(mode));
       }
@@ -371,7 +379,7 @@ export function createTabNext(deps: TabNextDeps) {
         acts: s.acts.filter((a) => a.mode === mode && t - Date.parse(a.at) < TIMELINE_MS),
         decisions: s.decisions[mode] ?? {},
         held: Object.entries(s.held).filter(([, u]) => Date.parse(u) > t).map(([k]) => k),
-        by, locked: isLockedMode(mode),
+        by, locked: isLockedMode(mode) && !isResearchMode(mode),
       };
     },
 

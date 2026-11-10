@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HubCardItem, HubSection } from '../../shared/hub-types';
-import { AGENT_CARDS_FILE, agentSections, agentSource, jobCard, parseAgentFeed, readAgentCards } from './quantAgents';
+import { AGENT_CARDS_FILE, agentSections, agentSource, jobCard, parseAgentFeed, readAgentCards, useTitleStore } from './quantAgents';
 import type { HubDeps } from './shared';
 
 const NOW = Date.parse('2026-11-09T07:00:00Z'); // 11-09 16:00 KST
@@ -10,14 +10,14 @@ const FEED = {
   schema: 1, as_of: '2026-11-09T06:55:00Z',
   groups: [
     { key: 'claude', title: 'Claude', note: 'Claude Code 워커', items: [
-      job({ name: '진행 작업', status: '진행중', end_kst: null, status_basis: '프로세스 살아 있음 (PID 1)', evidence: '~/jobs/a-20261109' }),
-      job({ name: '막힌 작업', status: '실패', status_basis: 'STATUS: BLOCKED: no data', start_kst: '2026-11-08 21:22', end_kst: '2026-11-08 21:44' }),
-      job({ name: '방금 끝난 작업' }),
-      job({ name: '오래된 작업', start_kst: '2026-11-02 01:35', end_kst: '2026-11-02 02:23', what: '/home/max/secret 를 읽음' }),
-      job({ name: '상태 이상', status: 'RUNNING' }),
+      job({ id: 'id-진행 작업', name: '진행 작업', status: '진행중', end_kst: null, status_basis: '프로세스 살아 있음 (PID 1)', evidence: '~/jobs/a-20261109' }),
+      job({ id: 'id-막힌 작업', name: '막힌 작업', status: '실패', status_basis: 'STATUS: BLOCKED: no data', start_kst: '2026-11-08 21:22', end_kst: '2026-11-08 21:44' }),
+      job({ id: 'id-방금 끝난 작업', name: '방금 끝난 작업' }),
+      job({ id: 'id-오래된 작업', name: '오래된 작업', start_kst: '2026-11-02 01:35', end_kst: '2026-11-02 02:23', what: '/home/max/secret 를 읽음' }),
+      job({ id: 'id-상태 이상', name: '상태 이상', status: 'RUNNING' }),
     ] },
-    { key: 'gpt', title: 'GPT · Codex · Hermes', note: '', items: [job({ name: '옛 Codex 작업', agent: 'Codex', account: 'codex', start_kst: '2026-11-01 20:51', end_kst: '2026-11-01 23:30' })] },
-    { key: 'quant', title: 'QUANT (Grok 봇)', note: '', items: [job({ name: '기록 없는 작업', agent: '미확인', account: '미확인', account_basis: '워커 기록 없음', start_kst: '미확인', end_kst: '2026-11-08 23:44' })] },
+    { key: 'gpt', title: 'GPT · Codex · Hermes', note: '', items: [job({ id: 'id-옛 Codex 작업', name: '옛 Codex 작업', agent: 'Codex', account: 'codex', start_kst: '2026-11-01 20:51', end_kst: '2026-11-01 23:30' })] },
+    { key: 'quant', title: 'QUANT (Grok 봇)', note: '', items: [job({ id: 'id-기록 없는 작업', name: '기록 없는 작업', agent: '미확인', account: '미확인', account_basis: '워커 기록 없음', start_kst: '미확인', end_kst: '2026-11-08 23:44' })] },
   ],
 };
 function deps(files: Record<string, string>, spy: { reads: number } = { reads: 0 }): HubDeps {
@@ -31,6 +31,8 @@ function deps(files: Record<string, string>, spy: { reads: number } = { reads: 0
   };
 }
 const cardsOf = (s: HubSection | undefined): HubCardItem[] => (s as { items: HubCardItem[] }).items;
+const saved: Record<string, string> = {};
+useTitleStore(HOME, { load: async () => saved, keep: (id, t) => { saved[id] ??= t; }, flush: async () => {} });
 
 describe('QUANT agent work cards', () => {
   it('reads the feed into a count table and per-agent card groups with status badges', async () => {
@@ -45,7 +47,8 @@ describe('QUANT agent work cards', () => {
     const claude = secs.find((s) => s.title === 'Claude')!;
     expect(claude.note).toBe('진행중 1 · 완료 2 · 실패 1'); // counts beside the title: a title never wraps on a phone
     expect(claude.open).toBe(true);
-    expect(cardsOf(claude).map((x) => [x.title, x.badge, x.badgeTone])).toEqual([['진행 작업', '진행중', 'info'], ['막힌 작업', '실패', 'bad'], ['방금 끝난 작업', '완료', 'ok']]);
+    // the badge is the conclusion in plain words (진행 중 · 막힘 · 완료 when the result names no verdict)
+    expect(cardsOf(claude).map((x) => [x.title, x.badge, x.badgeTone])).toEqual([['진행 작업', '진행 중', 'info'], ['막힌 작업', '막힘', 'bad'], ['방금 끝난 작업', '완료', 'info']]);
     expect(cardsOf(claude).every((x) => x.state === undefined && x.stack === true)).toBe(true); // no 정상/장애 pill on a job
     const old = secs.find((s) => s.title === 'Claude 이전 완료')!;
     expect(old.open).toBe(false);
@@ -53,18 +56,40 @@ describe('QUANT agent work cards', () => {
     expect(secs.filter((s) => s.note === '진행중 0 · 완료 1 · 실패 0').map((s) => s.title)).toEqual(['GPT · Codex · Hermes', 'QUANT (Grok 봇)']);
   });
 
-  it('a card says who, when (KST), what, the result and where the evidence is — never a home path', () => {
+  it('a card says who and when, then what was checked, the conclusion and what next; ids, paths and status basis fold into 근거', () => {
     const feed = parseAgentFeed(FEED)!;
     const [run, blocked, , oldJob] = feed.groups[0]!.items.map(jobCard);
     expect(run!.sub).toBe('Claude Code · 계정 b · 11-09 14:46 → 진행 중 KST');
-    expect(run!.rows.map((r) => r.label)).toEqual(['무엇을 했나', '결과', '근거']);
-    expect(run!.rows[2]!.value).toBe('jobs/a-20261109');
+    expect(run!.rows.map((r) => r.label)).toEqual(['무엇을 확인했나', '결론', '다음 할 일']); // no strategy named → no 어느 전략 row
+    expect(run!.rows.find((r) => r.label === '결론')!.value).toBe('진행 중 — 결과 숫자');
+    expect(run!.detail).toContain('보고서: jobs/a-20261109');
     expect(blocked!.sub).toBe('Claude Code · 계정 b · 11-08 21:22 → 21:44 KST');
-    expect(blocked!.note).toBe('IOC 연구 · 상태 근거: STATUS: BLOCKED: no data · 계정 근거: account.txt');
-    expect(oldJob!.rows[0]!.value).toBe('… 를 읽음');
+    expect(blocked!.note).toBeUndefined(); // no 「IOC 연구 · 상태 근거: STATUS: …」 line on the face of the card
+    expect(blocked!.detail).toBe('원래 이름: 막힌 작업\n보고서: /mnt/data/re_live_ioc/x/REPORT.md\n상태 근거: STATUS: BLOCKED: no data\n계정 근거: account.txt\n분류: IOC 연구');
+    expect(oldJob!.rows[0]!.value).not.toMatch(/home\/max|secret/); // a path in 「what」 never reaches the card face
     const unknown = jobCard(feed.groups[2]!.items[0]!);
-    expect(unknown.sub).toBe('에이전트·계정 미확인 · 미확인 → 11-08 23:44 KST');
+    expect(unknown.sub).toBe('에이전트 미확인 · 미확인 → 11-08 23:44 KST');
     expect(JSON.stringify(feed)).not.toMatch(/\/home\/|~\//);
+  });
+
+  it('names a job from its id by rule, reads the REPORT for numbers and next step, and offers a read-only run only for research', async () => {
+    const report = '# 원가 분석\n\n## 요약\n\n- 결론: NOT FOUND — 평단 규칙이 아닙니다.\n- 홀드아웃 P .029, R .089 로 기준 미달입니다.\n- 평균 손익 +3.1bp (보이면 안 됨)\n\n## 다음 할 일\n\n- 기존 FIFO 코드와 `walk_fifo.py` 를 같은 체결표로 돌려 차이를 계정별로 분해합니다.\n';
+    const live = '# 실거래\n\n## 다음\n\n- 소액 실거래 시작은 오너 승인 후에 합니다.\n';
+    const feed = { ...FEED, groups: [{ key: 'claude', title: 'Claude', note: '', items: [
+      job({ id: 'home-max-jobs-20261110-1-2-ioc-cost-basis-analysis-quant', name: '20261110-1-2-ioc-cost-basis-analysis-quant', what: 'IOC cost-basis analysis (QUANT)', result: 'REPORT 첫 문장 인용 — 평단 규칙이 아닙니다.', evidence: '~/jobs/cb/REPORT.md', stream: '인접 연구' }),
+      job({ id: 'g2', name: 'G2 준비', evidence: '~/jobs/g2/REPORT.md' }),
+    ] }] };
+    const c = await readAgentCards(deps({ [AGENT_CARDS_FILE]: JSON.stringify(feed), 'jobs/cb/REPORT.md': report, 'jobs/g2/REPORT.md': live }));
+    const [cb, g2] = c.feed!.groups[0]!.items.map(jobCard);
+    expect(cb).toMatchObject({ title: '빗썸 IOC 원가 분석', badge: '못 찾음', badgeTone: 'warn' });
+    expect(cb!.rows.find((r) => r.label === '핵심 숫자')!.value).toBe('홀드아웃 P .029, R .089 로 기준 미달입니다.');
+    expect(JSON.stringify(cb!.rows)).not.toMatch(/평균|walk_fifo|REPORT 첫 문장|\d{8}/);
+    expect(cb!.rows.find((r) => r.label === '어느 전략')!.value).toBe('빗썸 IOC');
+    expect(cb!.run).toMatchObject({ mode: 'quant', key: 'quant:job:home-max-jobs-20261110-1-2-ioc-cost-basis-analysis-quant', label: '다음 단계 실행' });
+    expect(cb!.run!.brief).toContain('분석·백테스트만');
+    expect(saved['home-max-jobs-20261110-1-2-ioc-cost-basis-analysis-quant']).toBe('빗썸 IOC 원가 분석'); // kept: the title never changes once made
+    expect(g2!.run).toBeUndefined(); // a live-money next step stays the owner's, in the QUANT chat
+    expect(g2!.rows.find((r) => r.label === '다음 할 일')!.value).toMatch(/오너 승인 필요 \(QUANT 채팅\)$/);
   });
 
   it('fails closed: a missing, malformed or oversized feed is a reason, never zero counts; a late feed says so', async () => {

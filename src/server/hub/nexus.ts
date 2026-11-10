@@ -15,6 +15,7 @@ import { routeKo } from '../../shared/nexus-words';
 import { readNexusWeek } from './nexusWeek';
 import { nexusLook } from './nexusLook';
 import { HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, STALE_LIMIT_MS, agoFrom, arr, bool, downMode, fmtClock, fmtInt, fmtKst, fmtNum, fmtUsd, isObj, kpi, latestIso, num, objs, page, probe, scrub, sec, slowCache, sortAlerts, str, toIso, type HubDeps, type SlowResult } from './shared';
+import { sayOrNull } from '../../shared/human-text';
 
 /** The engine writes `last_scan` as UTC with no zone mark; read as server time (KST) every strategy looked 9 hours stuck. */
 const engineIso = (v: unknown): string | null => toIso(typeof v === 'string' && /T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v) ? `${v}Z` : v);
@@ -661,7 +662,7 @@ export async function collectNexus(deps: HubDeps): Promise<HubMode> {
   ];
   const state: HubState = !E ? (eng.pending ? 'unknown' : 'down') : E.state === 'down' ? 'down' : alerts.some((a) => a.level !== 'info') ? 'warn' : 'ok';
   const headline = E ? `${E.headline}${nexus ? ` · 할 일 ${nexus.actions.length}` : ''}` : `${eng.pending ? '엔진 불러오는 중…' : '엔진 응답 없음'} · 할 일 ${nexus!.actions.length} · 국내갭 최고 ${nexus!.kr.best_net !== null ? pctBp(nexus!.kr.best_net) : '—'}`;
-  const decision = !E ? (eng.pending ? '첫 응답이 느립니다 — 다음 갱신에 반영' : '엔진 응답 없음 — 서비스 가동 여부 확인') : E.running && H && H.nBad ? `할 일 고장·알람 ${H.nBad}건 확인 — ${H.firstBad}` : E.decision;
+  const decision = !E ? (eng.pending ? '첫 응답이 느립니다 — 다음 갱신에 반영' : '엔진 응답 없음 — 서비스 가동 여부 확인') : E.running && H && H.nBad ? `할 일 고장·알람 ${H.nBad}건 확인${sayOrNull(H.firstBad) ? ` — ${sayOrNull(H.firstBad)}` : ''}` : E.decision;
   // With the home shown (NexusHome), the KPI row stays short: the home's two, then the engine's four that the home does not say.
   const pick = (labels: string[]): HubKpi[] => labels.map((l) => E?.kpis.find((k) => k.label === l)).filter((k): k is HubKpi => !!k);
   const kpis: HubKpi[] = H ? [...H.kpis, ...pick(['전략 실행', '신호 / 체결', '일간 손익', '열린 포지션'])] : (E?.kpis.slice(0, 6) ?? []);

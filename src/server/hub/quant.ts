@@ -6,9 +6,10 @@
  */
 import path from 'node:path';
 import type { HubAlert, HubCardItem, HubChartSeries, HubKpi, HubLevel, HubMetricValue, HubMode, HubSection, HubSource, HubState } from '../../shared/hub-types';
-import { agentSections, agentSource, readAgentCards } from './quantAgents';
+import { agentSections, agentSource, iocStanding, readAgentCards } from './quantAgents';
 import { DATA_KO, IOC_JOBS, PROCESS_KO, RESEARCH_KO, readG1, readHs, readIocJob, readStopEvidence, type G1Reading } from './quantResearch';
 import { DAY_MS, HOUR_MS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, UNIT_STATE_KO, agoFrom, arr, downMode, fmtDate, fmtInt, fmtKrw, fmtKst, fmtNum, isObj, kpi, latestIso, num, objs, page, scrub, sec, showUnit, slowCache, sortAlerts, str, toIso, unitInfo, type HubDeps, type UnitInfo } from './shared';
+import { isAgentText, say } from '../../shared/human-text';
 
 /* ───────── qa_dash snapshot (:8810) ───────── */
 
@@ -380,7 +381,8 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
       title: f.label, badge, state: f.hasData === false ? 'unknown' : tiles.some((t) => t.value != null) ? 'ok' : 'unknown',
       sub: f.hasData === false ? '데이터 없음' : `스냅샷 기준 ${fmtKst(f.sections.find((s) => s.asof)?.asof ?? null)}`,
       rows: tiles.length ? tiles.slice(0, f.hasData === false ? 7 : 18).map((t) => ({ label: t.label, value: tileText(t), ...(t.value == null ? { status: 'info' as const } : ['ok', 'warn', 'bad'].includes(t.status) ? { status: t.status as 'ok' | 'warn' | 'bad' } : {}) })) : [{ label: '7일 순익', value: '—', status: 'info' }, { label: '현재 자본', value: '—', status: 'info' }],
-      note: f.hasData === false || !tiles.length || tiles.some((t) => t.value == null) ? reason : undefined,
+      // the collector's own words name its unit and log; the card says the readable part, the rest folds under 근거
+      ...(f.hasData === false || !tiles.length || tiles.some((t) => t.value == null) ? { note: say(reason, 'QUANT'), ...(isAgentText(reason) ? { detail: reason } : {}) } : {}),
     };
     const first = a.equity[0], last = a.equity[a.equity.length - 1];
     const y = yRow(a);
@@ -564,6 +566,18 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
 
   /* ── page ── */
   const activeJobs = iocJobs.filter((j) => j.process === 'active');
+  // Where IOC stands comes from the job feed (every ~/jobs IOC run, with its REPORT's conclusion), not only the 11/08
+  // job list above — that list alone once told the tab-top recommendation 「IOC 연구 시작 전」 while a trigger was FOUND.
+  const ioc = iocStanding(agentCards);
+  const iocRunning = [...(ioc?.running ?? []).map((j) => j.plain?.title ?? j.name), ...activeJobs.map((j) => j.title)];
+  const iocLatest = ioc?.latest ?? null;
+  const iocDone = iocLatest?.plain ? `${iocLatest.end?.slice(5, 10).replace('-', '/') ?? ''} ${iocLatest.plain.title} ${iocLatest.plain.conclusion}`.trim() : null;
+  const iocFact = [
+    iocDone ? `${iocDone}${iocLatest!.plain!.numbers.length ? ` (${iocLatest!.plain!.numbers.slice(0, 2).join(' / ')})` : iocLatest!.plain!.line ? ` — ${iocLatest!.plain!.line}` : ''}` : '',
+    iocRunning.length ? `지금 진행 중: ${iocRunning.slice(0, 3).join(', ')}` : '진행 중인 작업 없음',
+  ].filter(Boolean).join(' · ');
+  const g1Fact = outcome ? `최종 ${outcome.chip}${outcome.pass === false ? ` — ${outcome.reasons[1] ?? outcome.reasons[0]}` : ''} · 기간 ${g1.daysDone ?? '?'}/${g1.daysNeeded}일 끝남`
+    : g1.daysDone === null ? '—' : `${g1.daysDone}/${g1.daysNeeded}일 진행 중 · 아직 판정 전`;
   // One fact: where G1 stands against its 7-day clock. mid, IOC and friends each have their own tile right below.
   const headline = outcome ? `G1 PAPER 최종 ${outcome.chip}${outcome.pass === false ? ` — ${outcome.reasons[1] ?? outcome.reasons[0]}` : outcome.pass ? ' — 8개 기준 모두 충족' : ' — 결과 파일 확인 필요'}`
     : g1.daysDone === null ? `G1 PAPER 자료 없음 — 최종 판정 ${finalAt}`
@@ -572,15 +586,15 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   if (g1.process === 'inactive' && endMs !== null && now < endMs) decisions.push('G1 PAPER 프로세스 멈춤 확인');
   if (hsBad.length) decisions.push('HS_N4 저장 결과 해시 확인');
   const decision = decisions.length ? decisions.join(' · ')
-    : outcome ? '정하실 일 없음 — 다음 모의 거래·실거래 시작은 QUANT 채팅에서 승인'
+    : outcome ? '정하실 일 없음 — 분석·백테스트는 카드 버튼으로 바로 실행, 실거래·새 모의 거래 시작만 QUANT 채팅에서 승인'
     : `정하실 일 없음 — G1 은 ${finalAt} 최종 결과 파일로 판정`;
   const kpis: HubKpi[] = [
-    kpi('G1 진행', g1.daysDone === null ? '—' : `${g1.daysDone}/${g1.daysNeeded}일`, { status: g1.data === 'fresh' ? 'ok' : g1.data === 'stale' ? 'warn' : 'info', hint: outcome ? '기간 끝남' : g1.latestDay ? `${g1.latestDay.slice(5)}까지 · 판정 ${finalAt}` : '일일 보고 없음' }),
+    kpi('G1 진행', g1.daysDone === null ? '—' : `${g1.daysDone}/${g1.daysNeeded}일`, { status: g1.data === 'fresh' ? 'ok' : g1.data === 'stale' ? 'warn' : 'info', hint: outcome ? `기간 끝남 · 최종 ${outcome.chip}` : g1.latestDay ? `${g1.latestDay.slice(5)}까지 · 판정 ${finalAt}` : '일일 보고 없음' }),
     kpi('G1 mid 누적', mid?.mean === null || mid?.mean === undefined ? '—' : fmtBp(mid.mean), { status: signStatus(mid?.mean ?? null), hint: mid?.n !== null && mid?.n !== undefined ? `${fmtInt(mid.n)}건 · 시뮬레이션` : '시뮬레이션' }),
     kpi('G1 비관 누적', pess?.mean === null || pess?.mean === undefined ? '—' : fmtBp(pess.mean), { status: signStatus(pess?.mean ?? null), hint: pess?.n !== null && pess?.n !== undefined ? `${fmtInt(pess.n)}건 · 시뮬레이션` : '시뮬레이션' }),
     kpi('G1 기준 충족', g1.criteria.length ? `${passN}/${g1.criteria.length}` : '—', outcome?.pass != null ? { status: outcome.pass ? 'ok' : 'bad', hint: `최종 · ${outcome.chip}` } : { status: 'info', hint: '중간 현황 · 판정 아님' }),
     kpi('G1 프로세스', PROCESS_KO[g1.process], { status: g1.process === 'active' ? 'ok' : g1.process === 'retired' ? 'info' : 'warn', hint: g1.heartbeatAt ? `심장박동 ${agoFrom(g1.heartbeatAt, now)}` : '' }),
-    kpi('IOC 연구', activeJobs.length ? `${activeJobs.length}건 진행` : '진행 없음', { status: 'info', hint: iocJobs.filter((j) => j.research === 'blocked').length ? `막힘 ${iocJobs.filter((j) => j.research === 'blocked').length} · 진단 전용` : '진단 전용' }),
+    kpi('IOC 연구', iocRunning.length ? `${iocRunning.length}건 진행` : iocLatest?.plain ? iocLatest.plain.conclusion : '진행 없음', { status: 'info', hint: iocDone ? `최근 결론: ${iocDone}` : '연구 전용' }),
     kpi('친구 계정 7일', sumNet7 === null ? '—' : fmtWon(sumNet7), { status: 'info', hint: `실계좌 관측 ${accounts.length}개 · 별도` }),
   ];
   const sections: HubSection[] = [];
@@ -592,12 +606,13 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
       { label: '이유', value: outcome.reasons.join('\n'), status: outcome.pass === true ? 'ok' : outcome.pass === false ? 'bad' : 'warn' },
       { label: '다음에 할 일', value: outcome.next },
     ],
-    note: '기준별 실제값·기준값은 아래 8개 기준 · 실거래·새 모의 거래 시작은 QUANT 채팅에서 승인',
+    note: '기준별 실제값·기준값은 아래 8개 기준 · 실거래·새 모의 거래 시작만 QUANT 채팅에서 승인',
   }], { cols: 2, open: true }));
   if (g1Steps.length) sections.push(sec.steps(`G1 PAPER 7일 — ${g1.latestDay ? `${g1.latestDay.slice(5).replace('-', '/')}까지 완료` : '진행 미상'}`, g1Steps, { open: true, note: `최종 판정 ${finalAt}` }));
   sections.push(sec.cards('지금 검증 중', [g1Card, modelCard], { cols: 2, open: true, note: 'PAPER 전용 · 실주문 없음' }));
   if (g1.criteria.length) sections.push(sec.list(outcome ? '8개 기준 — 최종 · 실제값 / 기준값' : '8개 기준 — 중간 현황 · G0b V4 페이퍼(G1)', g1CriteriaItems(g1), { open: !!outcome, note: `전략 G0b V4 · 페이퍼 런 G1 · 실주문 없음 · 체결 모형 중간(mid), 8번만 비관(pess) · 단위: 평균·구간 bp(수수료 8bp 뺀 뒤, 1bp=0.01%) · 낙폭 원(KRW) · ${outcome ? '최종 판정 기준 · 사전에 고정한 기준 그대로' : '판정 아님 · 규칙 변경 근거로 쓰지 않음'} · 출처 G1_PREREG §4` }));
-  sections.push(sec.cards('IOC 연구', iocCards, { cols: 3, open: true, note: '연구 전용 · 실주문·수집기 제어 없음' }));
+  // The 11/08 diagnosis jobs (all ended) fold away; every IOC run with its conclusion is in the agent cards right below.
+  sections.push(sec.cards('IOC 진단 작업 — 11/08 묶음', iocCards, { cols: 3, open: false, note: '끝난 진단 작업 · 지금 IOC 연구는 아래 에이전트별 작업 카드' }));
   sections.push(...agentSections(agentCards, now));
   sections.push(sec.table('HS_N4 저장 결과 — HOLD 3일', ['구간 (KST)', '회차', '결과', 'NONBN_COMB P / R / n', 'COMB P / R / n', '위약 P', '해시'], hsRows, { open: true, num: [], note: 'FOUND 는 정해 둔 재현 기준일 뿐 — 거래소 시각 기준 · 다른 팩에 노출된 날 · 독립성 미검증 · 실거래 허가나 수익 인증이 아님' }));
   if (accounts.length) sections.push(sec.cards(`친구 계정 관측 (${accounts.length})`, cards, { cols: 3, open: true, note: friendNote }));
@@ -608,9 +623,9 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   sections.push(sec.table('아카이브 — 옛 PAPER 실험 9개', ['유닛', '역할', '지금', '정지 확인 (11-08 21:22)'], legacyRows, { open: false, note: '10월 실험 · 의도된 정지 · 실패 이력은 보존 (v9pp-ex) · 지금 장애 목록에서는 제외' }));
   if (sgTable) sections.push(tableSection(sgTable, { title: '아카이브 — 10월 A/B 24h 스코어', open: false, note: '창 10-09 11:52 ~ 10-10 11:52 KST' }));
   sections.push(sec.list('원본 대시보드의 붉은 타일 — 이유별', redItems, { open: groups.other.length > 0, note: snap ? `${redN}개 · 지금 장애 ${groups.other.length}` : '원본 대시보드 응답 없음' }));
-  sections.push(sec.raw('원본 보기 (qa_dash)', '/hub/p/quant/', { embed: true, note: '읽기 전용 · RE 아카이브·최O용 헷지·업비트 탭은 여기서' }));
+  sections.push(sec.raw('원본 보기 (QUANT 대시보드)', '/hub/p/quant/', { embed: true, note: '읽기 전용 · RE 아카이브·최O용 헷지·업비트 탭은 여기서' }));
 
-  const metrics: Record<string, HubMetricValue> = { 'G1': g1.daysDone === null ? '—' : `${g1.daysDone}/${g1.daysNeeded}일`, 'mid': mid?.mean === null || mid?.mean === undefined ? '—' : fmtBp(mid.mean), 'IOC 연구': activeJobs.length ? `${activeJobs.length}건 진행` : '—', '친구 계정': accounts.length };
+  const metrics: Record<string, HubMetricValue> = { 'G1': g1Fact, 'mid': mid?.mean === null || mid?.mean === undefined ? '—' : fmtBp(mid.mean), 'IOC 연구': iocFact, '친구 계정': accounts.length };
   if (lastActivity) metrics['생성'] = agoFrom(lastActivity, now);
   const researchSrc: HubSource = { name: 'G1 · IOC 연구 파일', ok: g1.reasons.length === 0, ms: Math.max(0, deps.now() - t0), ...(g1.reasons.length ? { error: g1.reasons.slice(0, 2).join(' · ') } : {}) };
   return { id: 'quant', name: 'QUANT', state, lastActivity, metrics, alerts: sortAlerts(alerts), links, sources: [source, friendsSrc, researchSrc, agentSrc], tag: 'PAPER', page: page(headline, decision, kpis, sections) };

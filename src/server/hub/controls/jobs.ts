@@ -17,7 +17,7 @@ import { DEFAULT_HUB_MODEL, engineArgv, explicitModel, isClaudeAccount, LIMIT_RE
 import type { RouteInput, RouteVerdict } from './router';
 import { mergeActivity, readActivity } from './activity';
 import { draftNext, type NextDraft } from './next';
-import { forbiddenAsk, forbiddenDir, forbiddenProcess, forbiddenReason, hasSecret, isLockedMode, LOCKED_LABEL, redact } from './guard';
+import { forbiddenAsk, forbiddenDir, forbiddenProcess, forbiddenReason, hasSecret, isLockedMode, isResearchMode, LOCKED_LABEL, redact } from './guard';
 
 export class JobError extends Error { constructor(readonly status: number, message: string) { super(message); } }
 
@@ -486,8 +486,8 @@ export function createJobs(deps: JobsDeps) {
     return { run: run!, jobDir };
   }
 
-  function checkBrief(mode: string, title: string, brief: string): void {
-    if (isLockedMode(mode)) throw new JobError(403, `${LOCKED_LABEL} · mode ${mode}`);
+  function checkBrief(mode: string, title: string, brief: string, research = false): void {
+    if (isLockedMode(mode) && !(research && isResearchMode(mode))) throw new JobError(403, `${LOCKED_LABEL} · mode ${mode}`);
     // only a clause that asks for a trading control refuses the brief; one that forbids it is kept as a constraint
     const why = forbiddenAsk(title, brief);
     if (why) throw new JobError(403, `${LOCKED_LABEL} · 트레이딩 제어로 보이는 내용 (${why})`);
@@ -532,12 +532,13 @@ export function createJobs(deps: JobsDeps) {
       if (t === null) throw new JobError(404, `${what === 'report' ? 'REPORT.md' : 'BRIEF.md'} 가 없습니다`);
       return { text: redact(t, secrets), truncated: t.length >= 256 * 1024 };
     },
-    async create(o: { mode: string; engine: EngineId; model?: ClaudeModel; brief: string; title?: string; cwd?: string; nextOf?: string; loop?: RunLoop }): Promise<{ run: RunItem; jobDir: string }> {
+    /** `research`: a read-only research job a locked tab may start (guard.ts RESEARCH_MODES); trading words still refuse it. */
+    async create(o: { mode: string; engine: EngineId; model?: ClaudeModel; brief: string; title?: string; cwd?: string; nextOf?: string; loop?: RunLoop; research?: boolean }): Promise<{ run: RunItem; jobDir: string }> {
       const brief = o.brief.trim();
       if (!brief) throw new JobError(400, '할 일을 적어 주세요');
       if (brief.length > MAX_BRIEF) throw new JobError(413, '브리프가 너무 깁니다');
       const title = (o.title?.trim() || brief.split('\n').find((l) => l.trim())!.replace(/^#+\s*/, '')).slice(0, 120);
-      checkBrief(o.mode, title, brief);
+      checkBrief(o.mode, title, brief, o.research === true);
       const cwd = resolveCwd(o.mode, o.cwd);
       if (cwd) { const st = await fs.stat(cwd).catch(() => null); if (!st?.isDirectory()) throw new JobError(400, '작업 폴더가 없습니다'); }
       const res = await launch({ mode: o.mode, engine: o.engine, ...(o.model ? { model: o.model } : {}), brief, title, cwd, ...(o.nextOf ? { nextOf: o.nextOf } : {}), ...(o.loop ? { loop: o.loop } : {}) });

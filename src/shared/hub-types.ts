@@ -67,6 +67,10 @@ export interface HubCardItem {
   links?: HubLink[];
   /** A short note at the bottom (why it is in this state, what to do). */
   note?: string;
+  /** Where it came from (paths, ids, status basis): folded under 근거, never on the face of the card. */
+  detail?: string;
+  /** A read-only next step the tab starts from the card (tabnext run: a job, with progress beside the button). */
+  run?: { mode: string; key: string; title: string; why?: string; brief: string; label?: string };
 }
 
 /** A time series the `chart` section draws: x labels (oldest first) and one or more series of the same length. */
