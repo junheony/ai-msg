@@ -34,6 +34,21 @@ export const ROW_PRESS_MS = 350;
 export { AVATAR_COLORS, avatarIndex } from './SessionIcon';
 /** The head's + menu: 지금 프로젝트 plus this many other recently used folders. */
 export const RECENT_FOLDERS = 3;
+
+/** A job folder name (`20261110-2-2-watch-all-tokens-20261109`): a date and counters around a slug. */
+const JOB_DIR = /^\d{8}-|-\d{8}$/;
+
+/**
+ * The + menu's name for a folder. A job folder's id means nothing to a reader: it shows its newest session's title
+ * (the brief's headline, `#` dropped) or else the slug without dates and counters ("watch all tokens").
+ */
+export function folderLabel(p: Pick<ProjectEntry, 'name' | 'sessions'>): string {
+  if (!JOB_DIR.test(p.name)) return p.name;
+  const title = p.sessions.find((s) => s.title?.trim())?.title.replace(/^#+\s*/, '').split('\n')[0]!.trim();
+  if (title) return title;
+  const slug = p.name.replace(/^\d{8}-(\d+-)*/, '').replace(/-\d{8}$/, '').replace(/[-_]+/g, ' ').trim();
+  return slug || p.name;
+}
 /** Injected by vite.config.ts (package.json version); absent under vitest. */
 declare const __DECK_VERSION__: string | undefined;
 /** The avatar menu's last line (spec §3.2/§3.6: 정보 → "deck v…"), an information row that does nothing. */
@@ -553,8 +568,8 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
   /** A + menu item that leaves the focus with + (an item opening its own screen takes it from there). */
   const plusItem = (run: () => void) => () => { setNewMenu(false); plusBtn.current?.focus(); run(); };
   const folderItem = (p: ProjectEntry, here: boolean) => (
-    <button key={p.cwd} type="button" role="menuitem" aria-label={`${p.name} 새 세션${here ? ' (지금 프로젝트)' : ''}`} title={p.cwd} onClick={plusItem(() => onNew(p.cwd, p.name))}>
-      <span>{p.name}</span>{here && <span className="menu-tag">지금</span>}
+    <button key={p.cwd} type="button" role="menuitem" aria-label={`${folderLabel(p)} 새 세션${here ? ' (지금 프로젝트)' : ''}`} title={p.cwd} onClick={plusItem(() => onNew(p.cwd, p.name))}>
+      <span>{folderLabel(p)}</span>{here && <span className="menu-tag">지금</span>}
     </button>
   );
   return (
