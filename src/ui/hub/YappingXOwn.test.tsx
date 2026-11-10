@@ -55,9 +55,9 @@ describe('YappingXOwn', () => {
     expect(root.textContent).not.toMatch(DEV_TEXT);
   });
   it('no summary at all: the reason once, every figure 미수집, no zero', () => {
-    render(<YappingXOwn xOwn={buildXOwn({ raw: null, reason: '야핑봇 요약 API 대기 중', now: AT_SUMMARY })} now={AT_SUMMARY} />);
+    render(<YappingXOwn xOwn={buildXOwn({ raw: null, reason: '채널 성장 요약 API 대기 중', now: AT_SUMMARY })} now={AT_SUMMARY} />);
     const root = screen.getByTestId('yapping-xown');
-    expect(root.textContent).toContain('야핑봇 요약 API 대기 중 · 모든 수치 미수집');
+    expect(root.textContent).toContain('채널 성장 요약 API 대기 중 · 모든 수치 미수집');
     expect(figures(root)).toEqual(['미수집', '미수집', '미수집', '미수집']);
     expect(root.textContent).not.toMatch(/\b0(건|회)/);
   });

@@ -51,7 +51,7 @@ export function hubStatusFixture(nowMs: number): HubStatus {
       },
     },
     // An older-server shape: no page → the template falls back to metrics + alerts.
-    { id: 'yapping', name: '야핑봇', state: 'unknown', lastActivity: null, metrics: { '서비스': '확인 불가', '답글(24h)': null }, alerts: [{ level: 'info', text: '상태 파일 없음' }], links: [], sources: [{ name: 'systemd', ok: false, ms: 10, error: '권한 없음' }] },
+    { id: 'yapping', name: '채널 성장', state: 'unknown', lastActivity: null, metrics: { '서비스': '확인 불가', '답글(24h)': null }, alerts: [{ level: 'info', text: '상태 파일 없음' }], links: [], sources: [{ name: 'systemd', ok: false, ms: 10, error: '권한 없음' }] },
   ];
   return { host: 'deck-host', generated_at: new Date(nowMs).toISOString(), modes };
 }

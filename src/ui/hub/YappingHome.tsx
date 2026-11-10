@@ -63,19 +63,24 @@ function Recent({ sections, now }: { sections: Extract<HubSection, { kind: 'tabl
 export function YappingHome({ mode, now }: { mode: HubMode; now: number }) {
   const page = mode.page;
   if (!page) return null;
-  const growth = ['팔로워 변화', '조회수 변화'].map(label => page.kpis.find(k => k.label === label) ?? { label, value: '데이터 없음', hint: '비교 관측값 없음' });
-  const noGrowth = growth.every(g => g.value === '데이터 없음');
+  const pick = (label: string, title: string) => { const k = page.kpis.find(x => x.label === label); return { key: label, title, value: k?.value ?? '데이터 없음', hint: k?.hint ?? '비교 관측값 없음' }; };
+  // The bot reports no Telegram subscriber count yet; an unknown stays 데이터 없음, never 0.
+  const growth = [
+    { ...pick('팔로워 변화', 'X 팔로워 변화'), metric: 'followers' },
+    { key: '구독자 변화', title: '텔레그램 구독자 변화', value: '데이터 없음', hint: '구독자 수를 아직 수집하지 않아요 · 수집되면 여기에 보여요', metric: 'subscribers' },
+    { ...pick('조회수 변화', 'X 조회수 변화'), metric: 'views' },
+  ];
   const latest = page.sections.filter((s): s is Extract<HubSection, { kind: 'table' }> => s.kind === 'table' && ['X 최근 게시', 'Telegram 미러'].includes(s.title));
   const qt = mode.summary?.posts.ok ? mode.summary.posts.data.qt : null;
   const replies = mode.summary?.replies.ok ? mode.summary.replies.data : null;
   const remaining = replies?.dailyCap != null && replies.doneToday !== null ? Math.max(0, replies.dailyCap - replies.doneToday) : null;
   const failedSources = mode.sources.filter(s => !s.ok).length;
   return <div className="yp-home" data-testid="yapping-home">
-    <header className="yp-heading"><div><h2><a href="https://x.com/cblabx" target="_blank" rel="noopener noreferrer">@cblabx</a> 자동 성장</h2><p>요약 {yappingTime(mode.summary?.generatedAt, now)} 집계 · 읽기 전용</p></div></header>
+    <header className="yp-heading"><div><h2>채널 성장</h2><p className="yp-channels">X <a href="https://x.com/cblabx" target="_blank" rel="noopener noreferrer">@cblabx</a> · 텔레그램 <a href="https://t.me/cblaboratory" target="_blank" rel="noopener noreferrer">@cblaboratory</a> · <a href="https://t.me/blockschool" target="_blank" rel="noopener noreferrer">@blockschool</a></p><p>요약 {yappingTime(mode.summary?.generatedAt, now)} 집계 · 읽기 전용</p></div></header>
     <div className="yp-status"><p>{qt?.nextAt ? <>다음 게시 <time dateTime={qt.nextAt}>{yappingTime(qt.nextAt, now)}</time></> : qt?.due === true ? '지금 인용 게시 차례예요' : qt?.due === false ? '다음 예약이 없어요' : '다음 게시 시각 미확인'}<span>답글 잔여 {remaining === null ? '미보고' : `${count(remaining)}회`}</span></p>{qt && qt.slots.length > 0 && <a href="#yapping-schedule">예약 보기</a>}</div>
     {mode.alerts.length > 0 && <ul className="att yp-alerts" aria-label="주의">{mode.alerts.map((a, i) => <YappingAlert key={i} level={a.level} text={a.text} />)}</ul>}
     <DailyBudget summary={mode.summary} kpis={page.kpis} />
-    {noGrowth ? <p className="yp-empty yp-growth-empty" role="status">팔로워·조회수 변화는 비교할 이전 기록이 쌓이면 보여요.</p> : <section className="yp-growth" aria-label="성장 변화">{growth.map(item => <div data-metric={item.label === '팔로워 변화' ? 'followers' : 'views'} className={`yp-growth-item${item.value === '데이터 없음' ? ' yp-missing' : ''}${item.hint?.startsWith('마지막 정상') ? ' yp-stale' : ''}`} key={item.label}><span className="yp-label">{item.label}</span><strong>{item.value}</strong><p>{item.hint}</p></div>)}</section>}
+    <section className="yp-growth" aria-label="성장 변화">{growth.map(item => <div data-metric={item.metric} className={`yp-growth-item${item.value === '데이터 없음' ? ' yp-missing' : ''}${item.hint?.startsWith('마지막 정상') ? ' yp-stale' : ''}`} key={item.key}><span className="yp-label">{item.title}</span><strong>{item.value}</strong><p>{item.hint}</p></div>)}</section>
     <YappingDailyChart daily={mode.daily} now={now} />
     <YappingTelegram telegram={mode.telegram} now={now} />
     <YappingXOwn xOwn={mode.xOwn} now={now} />

@@ -26,18 +26,18 @@ const clock = (v: unknown): string | null => typeof v === 'string' && /^\d{1,2}:
 
 /** Owner-facing reason for a whole-endpoint failure; HTTP 404 means the bot has not been reloaded with the endpoint yet. */
 export function summaryReason(error: string): string {
-  if (error === 'HTTP 404') return '야핑봇 요약 API 대기 중';
-  if (error === '시간 초과') return '야핑봇 요약 API 응답 느림';
-  if (error === '연결 실패') return '야핑봇에 연결할 수 없음';
+  if (error === 'HTTP 404') return '채널 성장 요약 API 대기 중';
+  if (error === '시간 초과') return '채널 성장 요약 API 응답 느림';
+  if (error === '연결 실패') return '채널 성장에 연결할 수 없음';
   if (error === '응답 형식 오류') return '요약 응답을 읽을 수 없음';
-  return '야핑봇 요약 API 확인 필요';
+  return '채널 성장 요약 API 확인 필요';
 }
 
 function part<T>(raw: unknown, parse: (o: Record<string, unknown>) => T): YappingPart<T> {
   if (raw === undefined || raw === null) return { ok: false, reason: '아직 연결 안 됨 · 요약에 이 항목 없음' };
   // The bot reports a failed section as {error: "..."}; its text is a Python exception, so it never reaches the page.
   if (!isObj(raw)) return { ok: false, reason: '데이터 없음 · 형식 오류' };
-  if ('error' in raw) return { ok: false, reason: '데이터 없음 · 야핑봇이 이 항목을 계산하지 못함' };
+  if ('error' in raw) return { ok: false, reason: '데이터 없음 · 채널 성장이 이 항목을 계산하지 못함' };
   try { return { ok: true, data: parse(raw) }; } catch { return { ok: false, reason: '데이터 없음 · 형식 오류' }; }
 }
 

@@ -48,7 +48,7 @@ describe('humanize', () => {
 
 describe('에이전트가 한 일', () => {
   it('tags each finished run by its own words, keeps the window, lists what is under way and what cleared', () => {
-    expect(verbOf({ title: '야핑봇 수집 오류 원인 찾기', status: 'DONE' })).toBe('배움');
+    expect(verbOf({ title: '채널 성장 수집 오류 원인 찾기', status: 'DONE' })).toBe('배움');
     expect(verbOf({ title: '개요 다시 짜기', status: 'VALIDATED' })).toBe('검증');
     expect(verbOf({ title: '5화 썸네일 두 안 만들기', status: 'DONE' })).toBe('보완');
     const d = didOf([

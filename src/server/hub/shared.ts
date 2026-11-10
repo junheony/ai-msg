@@ -11,7 +11,7 @@ export const HUB_CACHE_MS = 15_000;
 export const HUB_TIMEOUTS = {
   /** Everything here runs behind the hub's cached answer, so a generous budget costs the page nothing; 3 s read 시간 초과 on healthy services whenever the box was busy. */
   default: 8_000, ops: 12_000, ssh: 8_000, psql: 8_000, py: 8_000,
-  /** 야핑봇 /api/hub_summary is a 20 s cached read on the bot; a short budget keeps a missing endpoint from holding the tab. */
+  /** 채널 성장 /api/hub_summary is a 20 s cached read on the bot; a short budget keeps a missing endpoint from holding the tab. */
   yappingSummary: 4_000,
   /** The NEXUS engine (:8080) is a busy arbitrage process: a plain GET takes 0.4–2.4 s on a quiet box and more while it scans, so 3 s read 시간 초과 on every other pass; under a loaded box a first answer has taken 5 s+. The probe runs behind the hub's answer (slowCache + firstWait), so a long budget costs the page nothing. */
   nexus: 15_000,

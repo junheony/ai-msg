@@ -133,7 +133,7 @@ describe('MSG hub shell', () => {
     await boot();
     fireEvent.click(switcher());
     const items = screen.getAllByRole('menuitemradio');
-    expect(items.map((i) => i.textContent?.replace(/⌘\d|Ctrl\+\d/g, '').trim())).toEqual(['개요', 'MSG 터미널', 'NEXUS', 'Trading Room', '영상 스튜디오', '게임 스튜디오', 'OPS · 펍덱', 'UPDOWN', 'QUANT', '야핑봇', '블로그 자동화', 'AI 아티스트 (Suno 작곡)', '스테이블 후원', '리서치']);
+    expect(items.map((i) => i.textContent?.replace(/⌘\d|Ctrl\+\d/g, '').trim())).toEqual(['개요', 'MSG 터미널', 'NEXUS', 'Trading Room', '영상 스튜디오', '게임 스튜디오', 'OPS · 펍덱', 'UPDOWN', 'QUANT', '채널 성장', '블로그 자동화', 'AI 아티스트 (Suno 작곡)', '스테이블 후원', '리서치']);
     expect(items[1]!.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(items[0]!);
     const overview = await screen.findByTestId('hub-overview');

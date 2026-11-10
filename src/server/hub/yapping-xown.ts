@@ -1,5 +1,5 @@
 /**
- * English X own content (@cblabx originals, not replies or quotes) for the 야핑봇 tab — pure, read-only.
+ * English X own content (@cblabx originals, not replies or quotes) for the 채널 성장 tab — pure, read-only.
  *
  * Input is the already-fetched /api/hub_summary payload; no extra call.
  *   1. hub_summary.x_own (planned; `HubSummaryXOwn` below) — preferred field by field whenever it is present.
@@ -101,7 +101,7 @@ export function buildXOwn(input: { raw: unknown; reason?: string | null; now: nu
     ? { day: typeof x.plan.day === 'string' && DAY.test(x.plan.day) ? x.plan.day : null, slots: slots(x.plan.slots) }
     : jobPlan(sum?.health);
   const none = !sum;
-  const why = (s: string) => none ? summaryReason ?? '야핑봇 요약을 받지 못함' : s;
+  const why = (s: string) => none ? summaryReason ?? '채널 성장 요약을 받지 못함' : s;
   // Counts come from x_own.today only; a missing key, null or no x_own reads 미수집 with no fallback.
   const today = (k: 'posted' | 'cap' | 'prepared' | 'failed', s: string) => value(xToday?.[k], why(s));
   const recent: YappingXOwnPost[] | null = x && Array.isArray(x.recent) ? objs(x.recent).slice(0, 5).map((p) => ({
@@ -113,7 +113,7 @@ export function buildXOwn(input: { raw: unknown; reason?: string | null; now: nu
   }) : null;
   return {
     origin: x ? 'summary' : sum ? 'derived' : 'none',
-    reason: none ? summaryReason ?? '야핑봇 요약을 받지 못함' : null,
+    reason: none ? summaryReason ?? '채널 성장 요약을 받지 못함' : null,
     asOf: (x && toIso(x.as_of)) ?? (sum ? toIso(sum.generated_at) : null),
     stage: x && 'stage' in x ? xStage(x.stage) : null,
     stageNote: x ? clean(x.stage_note, 120) || null : null,

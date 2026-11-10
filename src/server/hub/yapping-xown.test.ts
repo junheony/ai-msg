@@ -58,10 +58,10 @@ describe('X own content · from what hub_summary carries today', () => {
     expect(x.plan).toBeNull();
   });
   it('no summary at all: every figure carries the summary’s reason', () => {
-    const x = buildXOwn({ raw: null, reason: '야핑봇 요약 API 대기 중', now: AT_SUMMARY });
+    const x = buildXOwn({ raw: null, reason: '채널 성장 요약 API 대기 중', now: AT_SUMMARY });
     expect(x.origin).toBe('none');
-    expect(x.reason).toBe('야핑봇 요약 API 대기 중');
-    expect(values(x).every((v) => v.value === null && v.reason === '야핑봇 요약 API 대기 중')).toBe(true);
+    expect(x.reason).toBe('채널 성장 요약 API 대기 중');
+    expect(values(x).every((v) => v.value === null && v.reason === '채널 성장 요약 API 대기 중')).toBe(true);
     expect(JSON.stringify(x)).not.toMatch(/"value":0/);
   });
 });

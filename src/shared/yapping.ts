@@ -1,7 +1,7 @@
 import type { HubSource, YappingDailyRow } from './hub-types';
 
 /** The tab's display name (rail, mode card, page); renaming the tab is this one line. Ids, routes and test ids stay `yapping`. */
-export const YAPPING_TAB_LABEL = '야핑봇';
+export const YAPPING_TAB_LABEL = '채널 성장';
 
 const DAY_MS = 86_400_000;
 export const yappingDateKst = (now: number): string => new Date(now + 9 * 3_600_000).toISOString().slice(0, 10);
@@ -37,9 +37,9 @@ export function risingPostUrl(value: unknown): string | null {
 /** One summary in the collapsed source panel, including old-server API failures; the hub summary is named when it is the gap. */
 /** Owner-facing names for the 소스 상태 panel; the server keeps its own names for logs and the summary line. */
 const SOURCE_LABEL: Record<string, string> = {
-  '/api/hub_summary': '야핑봇 요약', '/api/tg_status': '텔레그램 발송 상태', '/api/rising': 'Rising 피드', '/api/metrics/daily': '일별 지표', systemd: '야핑봇 서비스',
+  '/api/hub_summary': '채널 성장 요약', '/api/tg_status': '텔레그램 발송 상태', '/api/rising': 'Rising 피드', '/api/metrics/daily': '일별 지표', systemd: '채널 성장 서비스',
 };
-export const yappingSourceLabel = (name: string): string => SOURCE_LABEL[name] ?? (name.startsWith('/') ? '야핑봇 데이터' : name);
+export const yappingSourceLabel = (name: string): string => SOURCE_LABEL[name] ?? (name.startsWith('/') ? '채널 성장 데이터' : name);
 /** A source error without transport codes (HTTP 404, …); the plain reason already says what it means. */
 export const yappingSourceError = (error: string | undefined): string => (error ?? '').replace(/\s*·\s*HTTP \d{3}$/, '').replace(/^HTTP \d{3}$/, '응답 오류').trim() || '확인 필요';
 
@@ -47,15 +47,15 @@ export function yappingSourceSummary(sources: HubSource[]): string {
   const summary = sources.find((s) => s.name === '/api/hub_summary' && !s.ok);
   const rest = sources.filter((s) => s !== summary && !s.ok);
   if (summary) {
-    const head = /시간 초과|응답 느림/.test(summary.error ?? '') ? '야핑봇 요약 API 응답 느림' : /404|대기 중/.test(summary.error ?? '') ? '야핑봇 요약 API 대기 중' : '야핑봇 요약 API 확인 필요';
+    const head = /시간 초과|응답 느림/.test(summary.error ?? '') ? '채널 성장 요약 API 응답 느림' : /404|대기 중/.test(summary.error ?? '') ? '채널 성장 요약 API 대기 중' : '채널 성장 요약 API 확인 필요';
     return rest.length ? `${head} · 그 외 소스 확인 필요 (${rest.length}/${sources.length - 1})` : `${head} · 나머지 소스 연결됨`;
   }
   const api = sources.filter((s) => s.name.startsWith('/api/'));
   const slow = api.filter((s) => !s.ok && /시간 초과|timeout/i.test(s.error ?? ''));
-  if (slow.length) return `야핑봇 API 응답 느림 (${slow.length}/${api.length})`;
+  if (slow.length) return `채널 성장 API 응답 느림 (${slow.length}/${api.length})`;
   const failed = sources.filter((s) => !s.ok);
   if (failed.length) return `소스 확인 필요 (${failed.length}/${sources.length})`;
-  return sources.some((s) => s.name === '/api/hub_summary') ? '야핑봇 요약 API · 로컬 운영 기록 연결됨' : '로컬 운영 기록 연결됨';
+  return sources.some((s) => s.name === '/api/hub_summary') ? '채널 성장 요약 API · 로컬 운영 기록 연결됨' : '로컬 운영 기록 연결됨';
 }
 
 const WORDS: Record<string, string> = {

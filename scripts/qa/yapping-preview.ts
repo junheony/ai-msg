@@ -1,5 +1,5 @@
 /**
- * BRIEF_YAPPING: fixture-driven 야핑봇 tab for screenshots. Builds the yapping mode with the real collector, where
+ * BRIEF_YAPPING: fixture-driven 채널 성장 tab for screenshots. Builds the yapping mode with the real collector, where
  * /api/hub_summary answers from tests/fixtures/yapping-hub-summary.json (or HTTP 404 with SUMMARY=404), daily/Rising
  * come from their test fixtures and the local projection is synthetic. Nothing live is read or called; no bot, no
  * systemd. The page is then served by brief9-preview.ts (read-only host) on BRIEF9_PORT (default 9393, never 9320).

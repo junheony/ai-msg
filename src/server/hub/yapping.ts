@@ -71,7 +71,7 @@ export async function collectYapping(deps: HubDeps): Promise<HubMode> {
   const breaking = summary.posts.ok ? summary.posts.data.breaking : null;
   const replies = summary.replies.ok ? summary.replies.data : null;
   const kpis: HubKpi[] = [
-    (breaking && fromSummary('속보', breaking.today, breaking.cap, breaking.lastAt ? `마지막 속보 ${fmtKst(breaking.lastAt)}` : '야핑봇 요약 기준 · 오늘 속보 없음')) ?? known('속보', planCurrent ? nonnegative(plan.breaking) : null, nonnegative(caps.breaking), laneHint),
+    (breaking && fromSummary('속보', breaking.today, breaking.cap, breaking.lastAt ? `마지막 속보 ${fmtKst(breaking.lastAt)}` : '채널 성장 요약 기준 · 오늘 속보 없음')) ?? known('속보', planCurrent ? nonnegative(plan.breaking) : null, nonnegative(caps.breaking), laneHint),
     known('리포트', planCurrent ? nonnegative(plan.report) : null, nonnegative(caps.report), laneHint),
     known('전체 게시', total, nonnegative(caps.total), planCurrent ? `완료 ${plan.posted} · 예약 ${plan.reserved} (일반 QT 포함)` : laneHint),
     (replies && fromSummary('답글', replies.doneToday, replies.dailyCap, `오늘 ${dateKst(now)} · 자정 기준`)) ?? known('답글', at !== null && dateKst(Date.parse(at)) === dateKst(now) ? nonnegative(data.replies) : null, nonnegative(caps.replies), `오늘 ${dateKst(now)} · 자정 기준`),
@@ -87,9 +87,9 @@ export async function collectYapping(deps: HubDeps): Promise<HubMode> {
   const sections: HubSection[] = [
     { kind: 'table', title: 'X 최근 게시', open: true, columns: ['시각', '게시물', '링크'], rows: posts.map((p) => [toIso(p.posted_at) ?? '', clean(p.text, 180), `https://x.com/cblabx/status/${p.tweet_id}`]), note: posts.length ? '@cblabx 최근 3건' : '데이터 없음 · 게시 완료 기록을 읽을 수 없음' },
     { kind: 'table', title: 'Telegram 미러', open: true, columns: ['시각', '게시물', '링크'], rows: channel ? mirrors.map((p) => [toIso(p.tg_posted_at) ?? '', clean(p.headline, 180), `https://t.me/${channel}/${p.tg_message_id}`]) : [], note: channel && mirrors.length ? `@${channel} 최근 3건` : '데이터 없음 · 공개 채널 또는 미러 게시 기록 없음' },
-    { kind: 'kv', title: '소스 상태', open: false, rows: [['수집 방식', '로컬 운영 기록 · 읽기 전용'], ['기록 조회', at ? fmtKst(at) : '데이터 없음'], ['게시 운영일', `${day} (03:00 KST 초기화)`], ['답글 운영일', `${dateKst(now)} (00:00 KST 초기화)`], ['야핑봇 요약', summary.generatedAt ? `${fmtKst(summary.generatedAt)} 집계` : summary.reason ?? '데이터 없음'], ['갱신 주기', '요약 20초 · Rising 30초 · 텔레그램 30초 · 일별 지표 60초 · 게시 기록은 이 서버에서 직접 읽음'], ['일별 지표', 'KST 날짜별 원글 조회수·게시 수 (답글·리포스트 제외) · 팔로워 기록은 14일치']] },
+    { kind: 'kv', title: '소스 상태', open: false, rows: [['수집 방식', '로컬 운영 기록 · 읽기 전용'], ['기록 조회', at ? fmtKst(at) : '데이터 없음'], ['게시 운영일', `${day} (03:00 KST 초기화)`], ['답글 운영일', `${dateKst(now)} (00:00 KST 초기화)`], ['채널 성장 요약', summary.generatedAt ? `${fmtKst(summary.generatedAt)} 집계` : summary.reason ?? '데이터 없음'], ['갱신 주기', '요약 20초 · Rising 30초 · 텔레그램 30초 · 일별 지표 60초 · 게시 기록은 이 서버에서 직접 읽음'], ['일별 지표', 'KST 날짜별 원글 조회수·게시 수 (답글·리포스트 제외) · 팔로워 기록은 14일치']] },
   ];
-  const alerts: HubAlert[] = service.active !== 'active' && service.active !== 'missing' ? [{ level: 'bad', text: '야핑봇 서비스 정지' }] : [];
+  const alerts: HubAlert[] = service.active !== 'active' && service.active !== 'missing' ? [{ level: 'bad', text: '채널 성장 서비스 정지' }] : [];
   if (total !== null && nonnegative(caps.total) !== null && total > Number(caps.total)) alerts.push({ level: 'bad', text: `전체 게시 ${total}건 · 현재 한도 ${caps.total}건 초과` });
   if (summary.health.ok && summary.health.data.llm === false) alerts.push({ level: 'warn', text: '글쓰기 엔진 연결 끊김 · 새 게시·답글 작성이 멈출 수 있음' });
   const state = service.active !== 'active' && service.active !== 'missing' ? 'down' : !at ? 'unknown' : stale || errors.length || !planCurrent || alerts.length ? 'warn' : 'ok';

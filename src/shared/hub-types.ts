@@ -141,17 +141,17 @@ export interface HubMode {
   shorts?: ShortsFactoryView;
   /** 영상 only: engineering-shorts' own header while Shorts 공장 speaks for the card (state, activity, 주의, metrics). */
   videoOwn?: { state: HubState; lastActivity: string | null; alerts: HubAlert[]; metrics: Record<string, HubMetricValue> };
-  /** 야핑봇 only: independently cached public Rising feed. */
+  /** 채널 성장 only: independently cached public Rising feed. */
   rising?: YappingRising;
-  /** 야핑봇 only: KST calendar-day metrics, independently cached for 60 seconds. */
+  /** 채널 성장 only: KST calendar-day metrics, independently cached for 60 seconds. */
   daily?: YappingDaily;
-  /** 야핑봇 only: the bot's one-call /api/hub_summary, parsed per section (absent from an older server). */
+  /** 채널 성장 only: the bot's one-call /api/hub_summary, parsed per section (absent from an older server). */
   summary?: YappingSummary;
-  /** 야핑봇 only: Telegram ops & quality (hub_summary.telegram when present, else derived from /api/tg_status). */
+  /** 채널 성장 only: Telegram ops & quality (hub_summary.telegram when present, else derived from /api/tg_status). */
   telegram?: YappingTelegram;
-  /** 야핑봇 only: daily self-improvement loop (watchdog.json self_improve; absent until the bot writes it). */
+  /** 채널 성장 only: daily self-improvement loop (watchdog.json self_improve; absent until the bot writes it). */
   selfImprove?: YappingSelfImprove;
-  /** 야핑봇 only: English X own-content status (hub_summary.x_own; counts 미수집 without it). */
+  /** 채널 성장 only: English X own-content status (hub_summary.x_own; counts 미수집 without it). */
   xOwn?: YappingXOwn;
 }
 
@@ -277,7 +277,7 @@ export type YappingXStage = 'off' | 'prepared' | 'testing' | 'live' | 'unknown';
 /** One planned English original: planned (no draft yet) → prepared (draft ready) → posted; skipped = the bot let the slot go. */
 export interface YappingXSlot { at: string; state: 'planned' | 'prepared' | 'posted' | 'skipped' | 'failed'; headline: string | null; url: string | null }
 export interface YappingXOwnPost { url: string | null; at: string | null; text: string; impressions: number | null; likes: number | null }
-/** 야핑봇 only: @cblabx's own English X posts (not replies or quotes). Every unknown is null + reason, never 0. */
+/** 채널 성장 only: @cblabx's own English X posts (not replies or quotes). Every unknown is null + reason, never 0. */
 export interface YappingXOwn {
   /** summary = hub_summary.x_own; derived = no x_own (counts 미수집, schedule from the last scheduler plan); none = no summary at all. */
   origin: 'summary' | 'derived' | 'none';

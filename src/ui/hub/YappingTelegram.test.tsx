@@ -60,7 +60,7 @@ describe('YappingTelegram', () => {
   it('review log is labelled as a fallback; a mixed list marks which entries are the owner\u2019s', () => {
     render(<YappingTelegram telegram={buildTelegram({ status: tgStatusFixture(), now: TG_NOW })} now={TG_NOW} />);
     const root = screen.getByTestId('yapping-telegram');
-    expect(root.querySelector('.tg-issues .tg-subhead')!.textContent).toContain('운영자 검수 · 11월 7일 · 야핑봇 기록이 오면 대체돼요');
+    expect(root.querySelector('.tg-issues .tg-subhead')!.textContent).toContain('운영자 검수 · 11월 7일 · 채널 성장 기록이 오면 대체돼요');
     expect(root.querySelector('.tg-issues .tg-recent-title')!.textContent).toMatch(/^Introducing Voice/);
     cleanup();
     const s = tgSummaryFixture();
@@ -68,6 +68,6 @@ describe('YappingTelegram', () => {
     render(<YappingTelegram telegram={buildTelegram({ summary: s, now: TG_NOW })} now={TG_NOW} />);
     const items = [...screen.getByTestId('yapping-telegram').querySelectorAll('.tg-issues > ul > li')];
     expect(items.map((li) => [li.querySelector('a')!.textContent, li.querySelector('.tg-fix-label')!.textContent, !!li.querySelector('.tg-partial')])).toEqual([['t.me/cblaboratory/796', '테스트', false], ['t.me/cblaboratory/795', '미적용', true]]);
-    expect(screen.getByTestId('yapping-telegram').querySelector('.tg-issues .tg-subhead')!.textContent).toContain('야핑봇 기록 + 운영자 검수');
+    expect(screen.getByTestId('yapping-telegram').querySelector('.tg-issues .tg-subhead')!.textContent).toContain('채널 성장 기록 + 운영자 검수');
   });
 });

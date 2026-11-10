@@ -8,7 +8,7 @@ import { YAPPING_TAB_LABEL } from '../../shared/yapping';
  */
 export type HubModeKey = 'home' | 'blog' | 'artist' | 'stable' | 'research' | HubModeId;
 export type LegacyHubModeKey = 'lab';
-export type HubIconName = 'grid' | 'terminal' | 'nodes' | 'candles' | 'clapper' | 'gamepad' | 'wrench' | 'updown' | 'bars' | 'bird' | 'book' | 'flask' | 'pen' | 'note' | 'coin';
+export type HubIconName = 'grid' | 'terminal' | 'nodes' | 'candles' | 'clapper' | 'gamepad' | 'wrench' | 'updown' | 'bars' | 'bird' | 'growth' | 'book' | 'flask' | 'pen' | 'note' | 'coin';
 
 export interface HubModeDef { id: HubModeKey; label: string; short: string; icon: HubIconName }
 
@@ -22,7 +22,7 @@ export const HUB_MODES: readonly HubModeDef[] = [
   { id: 'ops', label: 'OPS · 펍덱', short: 'OPS', icon: 'wrench' },
   { id: 'updown', label: 'UPDOWN', short: 'UPDOWN', icon: 'updown' },
   { id: 'quant', label: 'QUANT', short: 'QUANT', icon: 'bars' },
-  { id: 'yapping', label: YAPPING_TAB_LABEL, short: YAPPING_TAB_LABEL, icon: 'bird' },
+  { id: 'yapping', label: YAPPING_TAB_LABEL, short: YAPPING_TAB_LABEL, icon: 'growth' },
   { id: 'blog', label: '블로그 자동화', short: '블로그', icon: 'pen' },
   { id: 'artist', label: 'AI 아티스트 (Suno 작곡)', short: 'AI 아티스트', icon: 'note' },
   { id: 'stable', label: '스테이블 후원', short: '스테이블', icon: 'coin' },
@@ -48,7 +48,7 @@ export function isHubModeKey(v: unknown): v is HubModeKey {
 export function modeDef(id: HubModeKey): HubModeDef {
   return HUB_MODES.find((m) => m.id === id) ?? HUB_MODES[1]!;
 }
-/** ⌘1 … ⌘9 → the first nine entries; ⌘0 → the tenth (야핑봇). */
+/** ⌘1 … ⌘9 → the first nine entries; ⌘0 → the tenth (채널 성장). */
 export function modeAt(digit: number): HubModeKey | null {
   return HUB_MODES[digit === 0 ? 9 : digit - 1]?.id ?? null;
 }

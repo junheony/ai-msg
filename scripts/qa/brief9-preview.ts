@@ -55,7 +55,7 @@ const ctlState = {
   approvals: { pending: [appr({ id: 'a1', mode: 'video', title: '5화 업로드', detail: '썸네일 두 장 중 B안으로 올릴까요?', createdAt: ago(12) }), appr({ id: 'q1', mode: 'quant', from: 'quant-bot', title: '포트폴리오 재조정', createdAt: ago(40), locked: 'mode quant', lockedLabel: 'QUANT/해당 채팅에서만 승인' })], decided: [] },
 };
 const run = (i: number, title: string, mode: string, alive: boolean, statusKind: string, min: number) => ({ id: `jobs:2026110${i}-x`, root: 'jobs', name: `2026110${i}-x`, path: `~/jobs/2026110${i}-x`, title, mode, engine: 'claude', account: 'b', launchedByMsg: true, pids: alive ? [{ pid: 4000 + i, alive: true, source: 'msg', file: 'msg-job.json', stoppable: true, why: null }] : [], alive, startedAt: ago(min + 30), endedAt: alive ? null : ago(min), elapsedMs: 30 * 60_000, status: statusKind === 'done' ? 'DONE' : statusKind === 'blocked' ? 'BLOCKED: 한도' : null, statusKind, limitHit: false, hasReport: !alive, hasLog: true, locked: null, cwd: null, updatedAt: ago(min) });
-const ctlRuns = [run(4, '개요에서 실행 관리 치우기', 'msg', true, 'none', 0), run(3, '5화 썸네일 두 안 만들기', 'video', false, 'done', 90), run(2, '야핑봇 수집 오류 원인 찾기', 'yapping', false, 'blocked', 300), run(1, '게임 레벨 3 밸런스', 'game', false, 'done', 1500)];
+const ctlRuns = [run(4, '개요에서 실행 관리 치우기', 'msg', true, 'none', 0), run(3, '5화 썸네일 두 안 만들기', 'video', false, 'done', 90), run(2, '채널 성장 수집 오류 원인 찾기', 'yapping', false, 'blocked', 300), run(1, '게임 레벨 3 밸런스', 'game', false, 'done', 1500)];
 if (wire === 'brief21') {
   // BRIEF21 shots: two more finished runs (one 배움, one 검증) and a SYNTHETIC HubGame — the demo snapshot carries none.
   // The `open` start times, the resolved items and the NEXUS flap count are made up for the preview; the alert texts are

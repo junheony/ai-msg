@@ -93,7 +93,7 @@ describe('hub_summary parse', () => {
   it('a section-level {error} becomes a Korean missing note; the other sections stay', () => {
     const raw = summaryFixture(); raw.sourcing = { error: "KeyError('last_batch') at /home/max/yapping-bot/app/main.py" }; delete raw.actions;
     const { summary } = parseSummary(raw);
-    expect(summary.sourcing).toEqual({ ok: false, reason: '데이터 없음 · 야핑봇이 이 항목을 계산하지 못함' });
+    expect(summary.sourcing).toEqual({ ok: false, reason: '데이터 없음 · 채널 성장이 이 항목을 계산하지 못함' });
     expect(summary.actions).toMatchObject({ ok: false, reason: expect.stringContaining('아직 연결 안 됨') });
     expect(summary.replies.ok).toBe(true);
     expect(JSON.stringify(summary)).not.toMatch(/KeyError|\/home\//);
@@ -125,16 +125,16 @@ describe('hub_summary collector', () => {
     const { d, fetchJson, advance } = deps(async () => { throw new Error('HTTP 404'); });
     const r = await collectSummary(d);
     expect(fetchJson).toHaveBeenCalledWith(HUB_URLS.yappingHubSummary, HUB_TIMEOUTS.yappingSummary);
-    expect(r.source).toMatchObject({ name: '/api/hub_summary', ok: false, error: '야핑봇 요약 API 대기 중 · HTTP 404' });
-    expect(r.summary.reason).toBe('야핑봇 요약 API 대기 중');
-    expect(r.summary.replies).toEqual({ ok: false, reason: '야핑봇 요약 API 대기 중' });
+    expect(r.source).toMatchObject({ name: '/api/hub_summary', ok: false, error: '채널 성장 요약 API 대기 중 · HTTP 404' });
+    expect(r.summary.reason).toBe('채널 성장 요약 API 대기 중');
+    expect(r.summary.replies).toEqual({ ok: false, reason: '채널 성장 요약 API 대기 중' });
     expect(r.rising).toBeNull();
     await collectSummary(d); expect(fetchJson).toHaveBeenCalledTimes(1);
     advance(21_000); await collectSummary(d); expect(fetchJson).toHaveBeenCalledTimes(2);
   });
   it('timeout and garbage read as slow / unreadable, not as zeros', async () => {
     const slow = await collectSummary(deps(async () => { throw new DOMException('x', 'TimeoutError'); }).d);
-    expect(slow.summary.reason).toBe('야핑봇 요약 API 응답 느림');
+    expect(slow.summary.reason).toBe('채널 성장 요약 API 응답 느림');
     const junk = await collectSummary(deps(async () => 'oops').d);
     expect(junk.summary.reason).toBe('요약 응답을 읽을 수 없음');
   });
