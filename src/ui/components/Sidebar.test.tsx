@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { AVATAR_COLORS, DECK_VERSION_LINE, META_TICK_MS, ROW_PRESS_MS, Sidebar, avatarIndex } from './Sidebar';
+import { AVATAR_COLORS, DECK_VERSION_LINE, META_TICK_MS, ROW_PRESS_MS, Sidebar, avatarIndex, folderLabel } from './Sidebar';
 
 const noop = () => {};
 /** The head's search icon opens the 세션 검색 box (it is not on screen until then). */
@@ -881,6 +881,14 @@ describe('Sidebar rows: list rows (avatar, title + time, meta, ⋯ on demand)', 
     expect(screen.queryByLabelText('세션 검색')).toBeNull();
     expect(document.activeElement).toBe(searchBtn);
     expect(screen.getByText('first')).toBeTruthy(); // the filter went with it
+  });
+
+  it('+ menu names a job folder by its newest session title (or its slug), not the job id; plain folders keep their name', () => {
+    const job = (name: string, titles: string[]) => ({ name, sessions: titles.map((t, i) => s(`${name}${i}`, `/j/${name}`, t)) });
+    expect(folderLabel(job('20261110-2-2-watch-all-tokens-20261109', ['# MSG 터미널: 메뉴 잘림\n둘째 줄', 'old']))).toBe('MSG 터미널: 메뉴 잘림');
+    expect(folderLabel(job('20261110-2-2-watch-all-tokens-20261109', []))).toBe('watch all tokens');
+    expect(folderLabel(job('msg-terminal-menu-typing-20261110', [' ']))).toBe('msg terminal menu typing');
+    expect(folderLabel(job('agentic-harness', ['whatever']))).toBe('agentic-harness');
   });
 
   it('+ menu: 새 세션 ⌘N · 폴더 열기… | 지금 프로젝트 + 최근 폴더 3 (each a new session there) | 세션 목록 다시 읽기; focus back on +', () => {
