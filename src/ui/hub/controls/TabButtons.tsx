@@ -24,7 +24,7 @@ export function loadTab(api: CtlApi, mode: string): Promise<void> {
   const e = entry(mode);
   if (!api.tab) return Promise.resolve();
   if (e.inflight) return e.inflight;
-  e.inflight = api.tab(mode).then((v) => { e.view = v; e.error = null; }, (err: unknown) => { e.error = err instanceof Error ? err.message : '불러오지 못했어요'; })
+  e.inflight = api.tab(mode).then((v) => { if (!v || !Array.isArray(v.recs) || !Array.isArray(v.timeline)) throw new Error('다음 할 일을 읽지 못했어요'); e.view = { ...v, acts: v.acts ?? [], decisions: v.decisions ?? {}, auto: v.auto ?? [], held: v.held ?? [] }; e.error = null; }).catch((err: unknown) => { e.error = err instanceof Error ? err.message : '불러오지 못했어요'; })
     .finally(() => { e.at = Date.now(); e.inflight = null; e.subs.forEach((f) => f()); });
   return e.inflight;
 }
