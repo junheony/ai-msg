@@ -28,7 +28,7 @@
 .nxr .obs .nxm-chg.up { color: var(--hub-ok); }
 .nxr .obs .nxm-chg.down { color: var(--hub-bad); }
 .nxr .obs .nxm-chg sup { color: var(--muted); margin-left: 1px; }
-.nxr .obs .nxm-detail td { padding: 4px 14px 16px; font-size: 15px; line-height: 1.6; }
+.nxr .obs .nxm-detail td { padding: 4px 14px 16px; font-size: 15px; line-height: 1.6; text-align: left; white-space: normal; }
 .nxr .obs .nxm-detail dl { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 16px; margin: 0; }
 .nxr .obs .nxm-detail dt { color: var(--muted); }
 .nxr .obs .nxm-detail dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
