@@ -649,6 +649,10 @@ export function createLoop(deps: LoopDeps) {
             if (last?.day === day || (last?.job && runs.some((r) => sameJob(r, last.job) && (r.alive || r.working)))) continue;
             const { title, brief, actions } = goalBrief(g, tilde);
             const root = `goal:${g.tab}:${day}`;
+            // a check that failed to start is tried twice like a chain, not every tick (2026-11-11: goal:nexus failed 7
+            // times in a row on the go-live guard and, ending each tick, kept the other tabs' checks from starting)
+            const h = st.handled[root];
+            if (h?.act === 'failed' && ((h.tries ?? 1) >= 2 || now() - Date.parse(h.at) < RETRY_FAILED_MS)) continue;
             const risks = ownerRisks(risksOf(actions), false);
             if (risks.length) {
               const words = risks.map((k) => RISK_LABEL[k]).join('·');

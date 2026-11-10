@@ -229,6 +229,23 @@ describe('self-improvement loop', () => {
     expect(st.today).toBe(0);
   });
 
+  it('a 목표 점검 that fails to start is tried twice, not every tick, and does not keep the next tab from starting', async () => {
+    const real = mkJobs();
+    const jobs = { ...real, create: async (b: Parameters<typeof real.create>[0]) => { if (/nexus/i.test(JSON.stringify(b))) throw new Error('트레이딩 제어로 보이는 내용 (go live)'); return real.create(b); } } as typeof real;
+    await fs.mkdir(path.join(root, 'loop'), { recursive: true });
+    const gap = (tab: string) => ({ tab, goals: [`${tab} 목표`], source: 's', where: null, file: path.join(home, 'wiki', 'goals', `${tab}.md`), alerts: [] });
+    const loop = createLoop({ root, home, now: () => t, jobs, approvals: createApprovals({ root, now: () => new Date(t) }), pick: async () => pick, openAiLimited: async () => openAi,
+      goals: async () => [gap('nexus'), gap('msg')] });
+    await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 1 }));
+    t += 60_000;
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'failed', run: expect.stringMatching(/^goal:nexus:/) });
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', goal: 'msg' });
+    t += 21 * 60_000;
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'failed', run: expect.stringMatching(/^goal:nexus:/) });
+    t += 21 * 60_000;
+    expect((await loop.tick()).map((d) => d.act)).not.toContain('failed');
+  });
+
   it('at the daily cap a chain waits but the day\'s 목표 점검 still starts', async () => {
     const jobs = mkJobs();
     await fs.mkdir(path.join(root, 'loop'), { recursive: true });
