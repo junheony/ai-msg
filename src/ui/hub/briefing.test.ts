@@ -272,16 +272,19 @@ describe('개요 정리 (owner, 2026-11-11)', () => {
     expect(headlineOf({ decide: t.open, leaks, ...t })).toBe(`정하실 일 ${t.open}건만 보시면 돼요`);
   });
 
-  it('오늘 루프가 고친 일: MSG-launched runs done today (KST), not ending on a wait, newest first, three at most', () => {
+  it('오늘 루프가 고친 일: MSG-launched runs done today (KST) that say they went in, newest first, three at most', () => {
     const at = (h: number) => iso(T - h * 60 * MIN);
+    const went = '고쳐서 반영했어요';
     const runs = [
-      run({ id: 'a', title: '깜빡임 고치기', endedAt: at(1) }),
-      run({ id: 'b', title: '합치기 대기', endedAt: at(2), humanSummary: '끝났지만 승인을 기다려요' }),
-      run({ id: 'c', title: '손으로 한 일', endedAt: at(3), launchedByMsg: false }),
-      run({ id: 'd', title: '테스트 고치기', endedAt: at(4) }),
-      run({ id: 'e', title: '어제 일', endedAt: at(20) }),
-      run({ id: 'f', title: '막힘', endedAt: at(1), statusKind: 'blocked', status: 'BLOCKED: x' }),
-      run({ id: 'g', title: '깜빡임 고치기', endedAt: at(5) }),
+      run({ id: 'a', title: '깜빡임 고치기', endedAt: at(1), humanSummary: went }),
+      run({ id: 'b', title: '합치기 대기', endedAt: at(2), humanSummary: '고쳤지만 머지 승인을 기다려요' }),
+      run({ id: 'b2', title: '머지 준비', endedAt: at(2), humanSummary: '머지 준비를 마쳤고, 머지와 배포는 자동 운영이 맡아요' }),
+      run({ id: 'b3', title: '고쳐 둠', endedAt: at(2), humanSummary: '고치고 커밋했어요' }),
+      run({ id: 'c', title: '손으로 한 일', endedAt: at(3), launchedByMsg: false, humanSummary: went }),
+      run({ id: 'd', title: '테스트 고치기', endedAt: at(4), humanSummary: 'main 에 머지했고 재시작까지 마쳤어요' }),
+      run({ id: 'e', title: '어제 일', endedAt: at(20), humanSummary: went }),
+      run({ id: 'f', title: '막힘', endedAt: at(1), statusKind: 'blocked', status: 'BLOCKED: x', humanSummary: went }),
+      run({ id: 'g', title: '깜빡임 고치기', endedAt: at(5), humanSummary: went }),
     ];
     expect(loopFixesOf(runs, T).map((f) => f.runId)).toEqual(['a', 'd']);
     expect(loopFixesOf(null, T)).toEqual([]);

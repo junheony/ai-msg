@@ -382,17 +382,20 @@ export function nowLine(o: { modes: HubMode[]; leaks: Leak[]; decide: number | n
 }
 
 const kstDay = (t: number): string => new Date(t + 9 * HOUR_MS).toISOString().slice(0, 10);
-// a report that ends waiting (승인 대기, 합치기 대기) or half done is not something the loop fixed and shipped
-const NOT_SHIPPED = /승인(?:을|하면|\s*대기|\s*기다)|기다리|기다려|대기|아직|일부|못\s|금지/;
+// only a run whose own summary says it went in (머지·반영·배포·재시작 했다) counts; one that ends waiting (승인 대기,
+// 머지 준비) or half done does not — the owner asked for "고쳐서 머지한 것", not "고쳐 둔 것"
+const SHIPPED = /머지(?:했|함|하고|까지|를 마쳤)|합쳤|합치고|반영했|반영하고|배포(?:했|하고|까지)|재시작(?:했|하고|까지)|main ?에 (?:넣|올)/;
+const NOT_SHIPPED = /승인(?:을|하면|\s*대기|\s*기다)|기다리|기다려|대기|아직|일부|못\s|금지|준비/;
 
-/** 오늘 루프가 한 일: runs MSG launched itself that finished today (KST) and did not end waiting — newest first, one line each. */
+/** 오늘 루프가 한 일: runs MSG launched itself that finished today (KST) and say they went in — newest first, one line each. */
 export function loopFixesOf(runs: RunItem[] | null, now: number, max = 3): { key: string; who: string; text: string; at: string; runId: string }[] {
   const today = kstDay(now);
   const seen = new Set<string>();
   const out: { key: string; who: string; text: string; at: string; runId: string }[] = [];
   for (const r of [...(runs ?? [])].sort((a, b) => endOf(b) - endOf(a))) {
     if (!r.launchedByMsg || r.statusKind !== 'done' || isLive(r) || !endOf(r) || kstDay(endOf(r)) !== today) continue;
-    if (NOT_SHIPPED.test(`${r.humanSummary ?? ''} ${r.status ?? ''}`)) continue;
+    const said = `${r.humanSummary ?? ''} ${r.status ?? ''}`;
+    if (!SHIPPED.test(said) || NOT_SHIPPED.test(said)) continue;
     const text = runText(r);
     if (seen.has(text)) continue;
     seen.add(text);
