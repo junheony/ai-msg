@@ -100,16 +100,28 @@ export function authTarget(seat: string, accounts: AuthAccounts, bins: AuthBins,
   };
 }
 
-/** One line the person pastes (the code), or a bare Enter. Control characters and extra lines are refused. */
-export function authInputLine(body: { text?: unknown; enter?: unknown }): { line: string } | { error: string } {
-  if (body.enter === true && (body.text === undefined || body.text === '')) return { line: '\n' };
+/** Arrow keys the window may send, for a login menu (agy's "Select login method"). */
+export const AUTH_KEYS = { up: '\u001b[A', down: '\u001b[B' } as const;
+
+/**
+ * One line the person pastes (the code), a bare Enter, or one arrow key. Control characters and extra lines are
+ * refused. Enter is CR, not LF: agy (and claude) read the pty in raw mode, where only CR is Enter and LF is Ctrl+J.
+ * A cooked-mode program still sees CR as a newline (ICRNL), so CR works for every login command.
+ */
+export function authInputLine(body: { text?: unknown; enter?: unknown; key?: unknown }): { line: string } | { error: string } {
+  if (body.key !== undefined) {
+    if (body.text !== undefined || body.enter !== undefined) return { error: '잘못된 요청입니다' };
+    if (body.key === 'up' || body.key === 'down') return { line: AUTH_KEYS[body.key] };
+    return { error: '보낼 수 없는 키입니다' };
+  }
+  if (body.enter === true && (body.text === undefined || body.text === '')) return { line: '\r' };
   if (typeof body.text !== 'string') return { error: '코드를 붙여 넣으세요' };
-  const text = body.text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n$/, '');
+  const text = body.text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n$/, '').trim();
   if (!text) return { error: '코드를 붙여 넣으세요' };
   if (text.length > 4000) return { error: '코드가 너무 깁니다' };
   if (text.includes('\n')) return { error: '코드는 한 줄만 보낼 수 있습니다' };
   if (/[\u0000-\u001f\u007f]/.test(text)) return { error: '코드에 넣을 수 없는 문자가 있습니다' };
-  return { line: `${text}\n` };
+  return { line: `${text}\r` };
 }
 
 /** Single-quote for `script -c` on Linux. Null when the string contains a quote or a newline — those never come from our argv. */
@@ -146,6 +158,26 @@ function joinWrappedUrls(text: string): string {
     else out.push(line);
   }
   return out.join('\n');
+}
+
+/**
+ * The http(s) targets of OSC 8 terminal hyperlinks in raw pty output. agy prints its Google sign-in address only as
+ * such a link ("Click here to authenticate", and the wrapped URL lines are each their own link), so stripping escapes
+ * loses it; the link target is the whole address in one piece.
+ */
+export function osc8Links(raw: string): string[] {
+  const out: string[] = [];
+  for (const m of raw.matchAll(/\u001b\]8;[^;\u0007\u001b]*;([^\u0007\u001b]*)(?:\u0007|\u001b\\)/g)) {
+    const url = m[1]!;
+    if (/^https:\/\/[^\s<>"']+$/.test(url) && !out.includes(url)) out.push(url);
+  }
+  return out;
+}
+
+/** The Google sign-in address among a login's terminal links (the longest, if agy ever links more than one). */
+export function loginLink(raw: string): string | null {
+  const links = osc8Links(raw).filter((u) => /^https:\/\/accounts\.google\.com\//.test(u));
+  return links.sort((a, b) => b.length - a.length)[0] ?? null;
 }
 
 /** Drop ANSI and carriage returns so the window is readable text, including the login URL. */
