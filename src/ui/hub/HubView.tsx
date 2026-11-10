@@ -18,6 +18,8 @@ const HubPage = lazyNamed(() => import('./HubPage').then((m) => m.HubPage));
 const BlogPage = lazyNamed(() => import('./BlogPanel').then((m) => m.BlogPage));
 const ArtistPage = lazyNamed(() => import('./ArtistPanel').then((m) => m.ArtistPage));
 const StablePage = lazyNamed(() => import('./StablePanel').then((m) => m.StablePage));
+const PaybackPage = lazyNamed(() => import('./products/ProductPanel').then((m) => m.PaybackPage));
+const StockPage = lazyNamed(() => import('./products/ProductPanel').then((m) => m.StockPage));
 const ResearchPage = lazyNamed(() => import('./research/ResearchPanel').then((m) => m.ResearchPage));
 
 /**
@@ -47,6 +49,8 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
   const page = mode === 'blog' ? <BlogPage />
     : mode === 'artist' ? <ArtistPage />
       : mode === 'stable' ? <StablePage />
+        : mode === 'payback' ? <PaybackPage />
+          : mode === 'stock' ? <StockPage />
         : mode === 'research' ? <ResearchPage />
           : mode === 'home'
             ? <HubOverview status={feed.status} error={feed.error} loading={feed.loading} fetchedAt={feed.fetchedAt} now={now} pushOn={pushOn} onOpenMode={onChangeMode} onRefresh={feed.refresh} />
