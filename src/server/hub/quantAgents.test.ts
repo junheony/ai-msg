@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HubCardItem, HubSection } from '../../shared/hub-types';
+import { nextOf, plainJob } from './quantCardText';
 import { AGENT_CARDS_FILE, agentSections, agentSource, jobCard, parseAgentFeed, readAgentCards, useTitleStore } from './quantAgents';
 import type { HubDeps } from './shared';
 
@@ -90,6 +91,12 @@ describe('QUANT agent work cards', () => {
     expect(saved['home-max-jobs-20261110-1-2-ioc-cost-basis-analysis-quant']).toBe('빗썸 IOC 원가 분석'); // kept: the title never changes once made
     expect(g2!.run).toBeUndefined(); // a live-money next step stays the owner's, in the QUANT chat
     expect(g2!.rows.find((r) => r.label === '다음 할 일')!.value).toMatch(/오너 승인 필요 \(QUANT 채팅\)$/);
+  });
+
+  it('keeps hashes, STATUS stamps and English-only lines off the card face', () => {
+    expect(nextOf('## 다음\n\n- 완료/DONE. REPORT sha256 fc134d2df6546d2717a1e0eb91 REVIEW 693c81c934419917e671…\n- Collector health completeness: `PROCS` omits bybit, so health.json is ignored.\n- 타이머 설치는 오너 승인 후에 합니다.\n')).toBe('타이머 설치는 오너 승인 후에 합니다.');
+    expect(plainJob({ id: 'x', name: '탭 스펙', what: '요구사항 정리', result: 'STATUS: 스펙 문서만 작성', status: '완료', statusBasis: 'STATUS: DONE' }, null).line).toBe('스펙 문서만 작성');
+    expect(plainJob({ id: 'x', name: '탭 스펙', what: '요구사항 정리', result: '진행 중·결과 미정', status: '진행중', statusBasis: 'PID 1' }, null).line).toMatch(/^아직 끝나지 않음/);
   });
 
   it('fails closed: a missing, malformed or oversized feed is a reason, never zero counts; a late feed says so', async () => {

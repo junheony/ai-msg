@@ -440,7 +440,7 @@ describe('QUANT current research', () => {
     expect(crit.title).toContain('G0b V4');
     expect(crit.note).toContain('bp');
     expect(crit.items).toHaveLength(8);
-    expect(crit.items[0]).toMatchObject({ level: 'warn', text: expect.stringContaining('현재 1,072건 · 5일 / 목표 1,000건 이상 · 7일 이상'), hint: '미달 · N>=1000 & days>=7' });
+    expect(crit.items[0]).toMatchObject({ level: 'warn', text: expect.stringContaining('현재 1,072건 · 5일 / 목표 1,000건 이상 · 7일 이상'), hint: '미달' });
     expect(crit.items[1]).toMatchObject({ level: 'ok', text: expect.stringContaining('현재 +26.89bp / 목표 +3bp 초과'), hint: expect.stringMatching(/^통과/) });
     expect(crit.items[6]!.text).toContain('최대낙폭 −11,904원');
     expect(JSON.stringify(m)).not.toMatch(/최종 PASS|"PASS"/);

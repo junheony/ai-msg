@@ -301,7 +301,7 @@ export function g1CriteriaItems(g1: G1Reading): { text: string; level: 'ok' | 'w
     return {
       text: `${r.n}. ${r.q} — 현재 ${r.now} / 목표 ${r.goal}`,
       level: pass === true ? 'ok' as const : pass === false ? 'warn' as const : 'info' as const,
-      hint: `${pass === true ? '통과' : pass === false ? '미달' : '값 없음'} · ${r.code}`,
+      hint: pass === true ? '통과' : pass === false ? '미달' : '값 없음', // r.code (N>=1000 …) is the runner's own rule, not for the screen
     };
   });
 }

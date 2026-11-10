@@ -54,7 +54,7 @@ export function headingTitle(report: string | null): string | null {
 /** `REPORT 첫 문장 인용 — …`, `결론:`, markdown → the sentence alone. */
 const unquote = (s: string): string => s.replace(/^REPORT 첫 문장 인용\s*[—–-]\s*/, '').replace(/\*\*|`/g, '').replace(/^\s*(?:결론|요약|판정)\s*[:：]\s*/, '').trim();
 /** Identifiers a person does not read: `PS_ALL_ASK`, `causal_hs_n4_v3`, backticked code. */
-const dropIds = (s: string): string => s.replace(/`[^`]*\.(?:py|json|txt|md|csv|parquet|pkl|npz|log|sh|ts)`|[\w./~{},-]*\.(?:py|json|txt|md|csv|parquet|pkl|npz|log|sh|ts)\b/g, '파일').replace(/`[^`]*`/g, '').replace(/\b[A-Za-z]+[A-Za-z0-9]*(?:_[A-Za-z0-9]+){1,}\b/g, '').replace(/\s{2,}/g, ' ').trim();
+const dropIds = (s: string): string => s.replace(/`[^`]*\.(?:py|json|txt|md|csv|parquet|pkl|npz|log|sh|ts)`|[\w./~{},-]*\.(?:py|json|txt|md|csv|parquet|pkl|npz|log|sh|ts)\b/g, '파일').replace(/`[^`]*`/g, '').replace(/\b[A-Za-z]+[A-Za-z0-9]*(?:_[A-Za-z0-9]+){1,}\b/g, '').replace(/\b(?:sha256\s*)?[0-9a-f]{12,}\b…?/gi, '').replace(/\bSTATUS:\s*(?:DONE|BLOCKED|FAILED)?\s*/g, '').replace(/\s{2,}/g, ' ').trim();
 /** The first sentence: ends at . ! ? followed by a space (not the dot of 2.13%), or a Korean sentence ending; a cut that leaves a stub keeps the line. */
 const firstSentence = (s: string, max = 150): string => {
   const m = /^(.+?(?:[!?。]|\.(?=\s|$))|.+?(?:니다|어요|아요|습니다)(?=[\s.,]|$))/.exec(s);
@@ -147,7 +147,7 @@ export function nextOf(report: string | null): string | null {
   for (const l of lines.slice(at + 1, at + 15)) {
     if (/^#{1,4}\s/.test(l)) break;
     const t = plain(l.replace(/^\s*(?:[-*]|\d+\.)\s+/, ''));
-    if (t && t.length >= 8) return firstSentence(t, 140);
+    if (t && t.length >= 8 && hangul(t) >= 6 && !/^(?:완료|DONE)\b/i.test(t)) return firstSentence(t, 140); // an English line with a word or two of Korean, or a 'done' stamp is not a next step the owner can read
   }
   return null;
 }
@@ -170,7 +170,7 @@ export function plainJob(j: PlainInput, report: string | null, saved?: string | 
   let said = plain(j.result);
   // a result line that is only ids once they are dropped (`승인 대기: Z-…`) → the REPORT's first summary line
   if (said && hangul(said) < 6) said = plain(summaryLines(report).find((l) => hangul(l) >= 6) ?? '') || said;
-  const line = said && !/^(?:REPORT 없이 종료|요약 미작성)/.test(said) ? firstSentence(said) : conclusion === '진행 중' ? '아직 끝나지 않음 — 끝나면 보고서에서 결론을 읽어 옵니다' : said;
+  const line = said && !/^(?:REPORT 없이 종료|요약 미작성)/.test(said) && !(conclusion === '진행 중' && /^진행\s?중/.test(said)) ? firstSentence(said) : conclusion === '진행 중' ? '아직 끝나지 않음 — 끝나면 보고서에서 결론을 읽어 옵니다' : said;
   return { title: title.slice(0, 60), checked: firstSentence(checked, 120), conclusion, line, numbers: conclusion === '진행 중' ? [] : keyNumbers(report, j.result), strategy: strategyOf(j.name, j.what, j.result, report?.slice(0, 1500) ?? ''), next: conclusion === '진행 중' ? null : nextOf(report) };
 }
 
