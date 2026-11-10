@@ -372,6 +372,31 @@ export function createApprovals(deps: ApprovalsDeps) {
       await log({ ts: now().toISOString(), id, action: 'appended', from: item.from, title: next.title });
       return true;
     },
+    /**
+     * 치우기 from the 개요: the owner puts a pending card away. It moves to superseded/ like an expired one (nothing is
+     * decided, the file is kept) and `unshelve` moves it back. False when it is not pending.
+     */
+    async shelve(id: string, reason: string): Promise<boolean> {
+      if (!ID_RE.test(id)) return false;
+      return expire(id, reason);
+    },
+    /** 되돌리기: a card put away (or expired) back to pending/, without its `expired` mark. False when there is none. */
+    async unshelve(id: string): Promise<boolean> {
+      if (!ID_RE.test(id)) return false;
+      const src = path.join(p.superseded, `${id}.json`);
+      const claim = path.join(p.superseded, `.${id}.claim`);
+      try { await fs.rename(src, claim); } catch { return false; }
+      let raw: Record<string, unknown> = {};
+      try { raw = JSON.parse(await fs.readFile(claim, 'utf8')) as Record<string, unknown>; } catch { /* moved back as it was */ }
+      const rest = Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'expired'));
+      await fs.writeFile(claim, JSON.stringify(rest, null, 2) + '\n', { mode: 0o600 });
+      await fs.mkdir(p.pending, { recursive: true, mode: 0o700 });
+      await fs.rename(claim, path.join(p.pending, `${id}.json`));
+      // the sweep must not put it straight back for the same reason before the owner looks again
+      lastSweep = now().getTime();
+      await log({ ts: now().toISOString(), id, action: 'restored', from: rest.from, title: rest.title });
+      return true;
+    },
     /** Approve or reject one pending request. 404 gone, 403 locked, 409 decided meanwhile. */
     async decide(id: string, status: 'approved' | 'rejected', note: string, by: string): Promise<ApprovalItem> {
       if (!ID_RE.test(id)) throw new ApprovalError(400, '잘못된 요청 id');

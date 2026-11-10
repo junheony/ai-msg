@@ -12,6 +12,7 @@ import fs from 'node:fs/promises';
 import type http from 'node:http';
 import path from 'node:path';
 import { ApprovalError, type ApprovalItem, type ApprovalsService } from './approvals';
+import { createCardActs, isCardAction, parseCard } from './cardacts';
 import { runCrosspost, type CrosspostDeps } from './crosspost';
 import { runFactory, type FactoryDeps } from './factory';
 import { engineStates, isClaudeModel, isEngine, scanOpenAiLimit, suggestEngine, type EngineState, type SeatUsage } from './engines';
@@ -107,6 +108,9 @@ export function createControls(deps: ControlsDeps) {
     return states;
   };
 
+  // 개요 카드 버튼 (cardacts.ts): 조사·수리·다시 시도·지시·알림 끄기·치우기 — the same engines and gates as 새 작업
+  const cards = createCardActs({ root: deps.root, jobs: deps.jobs, approvals: deps.approvals, engines, modes: deps.modes, now });
+
   const human = deps.human ?? createRuleHumanizer();
   const humanRuns = async (runs: RunItem[]): Promise<RunItem[]> => {
     await human.ready();
@@ -128,8 +132,9 @@ export function createControls(deps: ControlsDeps) {
 
   async function state() {
     const [approvals, eng, bots, loop, weekly] = await Promise.all([deps.approvals.list().then(humanCards), engines(), deps.tasks.bots(), deps.loop ? deps.loop.status().catch(() => null) : null, deps.weekly ? deps.weekly().catch(() => null) : null]);
+    const cardView = await cards.view().catch(() => null);
     const modes = Object.fromEntries(deps.modes.map((m) => [m, { locked: isLockedMode(m), cwd: deps.jobs.defaultCwd(m), bot: MODE_BOT[m] ?? null, pending: approvals.pending.filter((a) => a.mode === m).length }]));
-    return { csrf, home: deps.home, lockedLabel: LOCKED_LABEL, lockedModes: LOCKED_MODES, approvals, engines: eng, suggested: suggestEngine(eng), modes, bots, loop, weekly };
+    return { csrf, home: deps.home, lockedLabel: LOCKED_LABEL, lockedModes: LOCKED_MODES, approvals, engines: eng, suggested: suggestEngine(eng), modes, bots, loop, weekly, cards: cardView };
   }
 
   /** Mutations: csrf + confirm + JSON, then the action. Errors keep their status; everything is logged. */
@@ -170,6 +175,19 @@ export function createControls(deps: ControlsDeps) {
         if (!decision) throw new JobError(400, 'decision 은 approve 또는 reject');
         const item = await deps.approvals.decide(id, decision, s(b.note, 1000), 'owner(hub)');
         return { body: { item }, log: { id, decision, kind: item.kind, mode: item.mode } };
+      });
+    }
+    if (rest === 'cards/act') {
+      if (!post) return json(res, 405, { error: 'method not allowed' });
+      // 개요 카드의 버튼: a job (201), a card filed to 정하실 일 because the owner's line asks for something weighty (202),
+      // or a quiet change — muted, tidied, restored (200). Locked modes and trading asks are refused by jobs.create.
+      return mutate(req, res, 'card.act', async (b) => {
+        if (!isCardAction(b.action)) throw new JobError(400, '알 수 없는 버튼');
+        const card = parseCard(b.card);
+        const note = s(b.note, 2000);
+        const out = await cards.act(b.action, card, { note, span: b.span === 'week' ? 'week' : 'day' });
+        const status = out.run ? 201 : out.queued ? 202 : 200;
+        return { status, body: out, log: { card: card.key, cardAction: b.action, run: out.run?.id ?? null, job: out.jobDir ?? null, queued: out.queued ?? null, engine: out.record.engine ?? null, noteLen: note.length, noteSha: note ? sha(note) : null } };
       });
     }
     if (rest === 'jobs') {

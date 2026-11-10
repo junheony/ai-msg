@@ -30,7 +30,7 @@ const FORBIDDEN: { re: RegExp; why: string }[] = [
   { re: /\b(?:api|secret|private|signing|exchange|wallet)[\s_-]*keys?\b|\bkeys?[\s_-]*(?:rotat\w*|swap|change|file)\b|\.env\b|\bmnemonic\b|\bseed[\s_-]*phrase\b/i, why: 'keys' },
   { re: /(?:API|비밀|개인|거래소|지갑)\s*키|키\s*(?:교체|변경|수정|설정|파일)/, why: 'keys' },
   { re: /nexus[\s_-]*engine/i, why: 'nexus-engine' },
-  { re: /cblabx[\w.-]*/i, why: 'cblabx-* unit' },
+  { re: /cblabx-[\w.-]*|cblabx\s*(?:재시작|restart|reload|unit|유닛|서비스|service)/i, why: 'cblabx-* unit' },
   { re: new RegExp(`(?<!\\d)(?:${PROTECTED_PORTS.join('|')})(?!\\d)`), why: 'protected port' },
   { re: /\b(?:ledger|anchors)\.jsonl\b|\bledger\b|원장/i, why: 'ledger' },
   { re: /\btrading\b|\bquant\b|트레이딩|퀀트/i, why: 'trading' },
@@ -49,7 +49,7 @@ export function forbiddenReason(...texts: (string | null | undefined)[]): string
  * A clause that forbids or defers an act ("트레이딩 금지", "키 출력 금지", "push 하지 말 것", "without merging") is a
  * constraint the brief carries, not an ask. next.ts uses the same words to keep such clauses out of a draft's risks.
  */
-export const NEGATED = /금지|하지\s*(?:말|않|마)|말\s*것|않는다|않음|없이|안\s*함|제외|보류|건드리지|손대지|승인\s*(?:후|받|요청|함)|정하실\s*일|오너\s*(?:결정|승인|OK)|(?:배포|머지|merge|deploy)\s*OK\s*후|조회만|읽기\s*전용|read[\s-]*only|\bnever\b|\bwithout\b|\bdo\s+not\b|\bdon'?t\b|\bno\s+(?:[\w.-]+\s+)?(?:push|merge|deploy|restart|keys?|orders?|writes?|trading|live|delet\w*|[\w-]*\.env)\b|\bafter\s+(?:owner|approval)\b|msg-approve/i;
+export const NEGATED = /금지|하지\s*(?:말|않|마)|말\s*것|않는다|않음|없이|안\s*함|제외|보류|건드리지|손대지|승인\s*(?:후|받|요청|함)|무관|상관\s*없|정하실\s*일|오너\s*(?:결정|승인|OK)|(?:배포|머지|merge|deploy)\s*OK\s*후|조회만|읽기\s*전용|read[\s-]*only|\bnever\b|\bwithout\b|\bdo\s+not\b|\bdon'?t\b|\bno\s+(?:[\w.-]+\s+)?(?:push|merge|deploy|restart|keys?|orders?|writes?|trading|live|delet\w*|[\w-]*\.env)\b|\bafter\s+(?:owner|approval)\b|msg-approve/i;
 
 /** A line headed "금지:" / "Do not:" forbids everything it lists. */
 export const FENCE_HEAD = /^\s*(?:[-*]\s*)?(?:\*\*)?(?:금지|하지\s*말\s*것|절대\s*금지|금지\s*사항|제약|forbidden|never|do\s+not|don'?t)(?:\*\*)?\s*[:：]/i;
@@ -136,10 +136,22 @@ export function forbiddenProcess(p: { pid: number; cmdline: string; cgroup: stri
   return why ? `트레이딩 프로세스 (${why})` : null;
 }
 
-/** An approval request is locked when its kind, mode or any of its text names a trading control. */
+/** File paths in a text (`~/cblabx-x/REPORT.md`, `/home/u/quant_a/b.py`): a folder name read is not an ask. */
+const PATH_RE = /(?:~|\.{1,2})\/[^\s`'")\]]+|(?<![\w가-힣])\/(?:home|tmp|mnt|srv|opt|var)\/[^\s`'")\]]+|[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+/g;
+
+/**
+ * An approval request is locked (decided only in its own chat) when it belongs to a trading mode, or its kind, title or
+ * text ASKS for a trading control: arming, FSD, going live, keys, nexus-engine, a cblabx unit, the protected ports, the
+ * ledger. The bare words trading/quant name a topic, and a clause that forbids the act ("실거래 금지", "nexus-engine
+ * 무관") is a constraint — neither locks a card any more (owner 2026-11-10: 9 cards could not be pressed for that alone).
+ * A merge, a deploy or a delete stays pressable in the hub, always through its confirm.
+ */
 export function approvalLock(req: { kind?: string; mode?: string; title?: string; detail?: string; from?: string; links?: { label: string; href: string }[] }): string | null {
   if (isLockedMode(req.mode)) return `mode ${req.mode}`;
-  return forbiddenReason(req.kind, req.mode, req.title, req.detail, req.from, ...(req.links ?? []).flatMap((l) => [l.label, l.href]));
+  const unpathed = (t: string | undefined) => (t ? t.replace(PATH_RE, ' ') : t);
+  const named = forbiddenReason(req.kind);
+  if (named && named !== 'trading') return named;
+  return forbiddenAsk(req.title, unpathed(req.detail), ...(req.links ?? []).map((l) => l.label));
 }
 
 /**
