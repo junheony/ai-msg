@@ -80,6 +80,18 @@ describe('탭 다음 할 일', () => {
     expect(tl.items[0]!.delta).toBe(15);
   });
 
+  it('builds the status line and the cards from one read of the facts', async () => {
+    let n = 0;
+    const approvals = createApprovals({ root, now: () => new Date(t) });
+    const { jobs } = fakeJobs();
+    const down = { state: 'down', stateLabel: null, lastActivity: null, alerts: [{ level: 'bad', text: '앱 DB 연결 끊김' }], metrics: {} };
+    const up = { state: 'ok', stateLabel: null, lastActivity: null, alerts: [], metrics: {} };
+    const tabs = createTabNext({ root, home, jobs, approvals, engines: async () => eng(), modes: ['msg', 'video', 'quant', 'nexus', 'updown'], facts: async () => (n++ % 2 === 0 ? down : up), model: null, now: () => t });
+    const v = await tabs.view('updown');
+    expect(v.now).toContain('장애');
+    expect(v.recs.map((r) => r.title).join()).toContain('앱 DB 연결 끊김');
+  });
+
   it('writes card titles in plain words: no file names, slugs or unit names', () => {
     const r = ruleRecs('game', { alerts: [{ level: 'warn', text: 'neon-apex-phone-check · 검증 후 소스 16개 변경 — 재검증 필요' }, { level: 'warn', text: 'kimchi_premium.timer 스캔 정체' }] } as never,
       [{ text: '발행 주소가 있는 곡의 조회수를 round.json 에 하루 한 번 모은다', owner: false }]);

@@ -341,8 +341,9 @@ export function createTabNext(deps: TabNextDeps) {
     return { act, run: out.run, jobDir: out.jobDir, say: '작업을 시작했어요' };
   }
 
-  async function recsFor(mode: string, s: TabStore): Promise<{ recs: TabRec[]; auto: TabRec[]; by: 'model' | 'rule'; open: number }> {
-    const [goal, facts] = await Promise.all([goalText(mode), deps.facts ? deps.facts(mode).catch(() => null) : null]);
+  /** `known`: the facts the caller already read — the 지금 상태 line and the cards must come from the same read (a flapping alert made UPDOWN say 장애 and offer no card). */
+  async function recsFor(mode: string, s: TabStore, known?: TabFacts | null): Promise<{ recs: TabRec[]; auto: TabRec[]; by: 'model' | 'rule'; open: number }> {
+    const [goal, facts] = await Promise.all([goalText(mode), known !== undefined ? known : deps.facts ? deps.facts(mode).catch(() => null) : null]);
     const todos = goalTodos(goal);
     const rules = ruleRecs(mode, facts, todos);
     // counts in alert text move every pass (유닛 실패 4 → 5): the model is asked again only when the kind of problem changes
@@ -391,7 +392,7 @@ export function createTabNext(deps: TabNextDeps) {
         readJsonl(path.join(deps.root, 'autopilot', 'ticks.jsonl')),
         readPipe(mode, deps.home, now()).catch(() => null),
       ]);
-      const { recs, auto, by, open } = await recsFor(mode, s);
+      const { recs, auto, by, open } = await recsFor(mode, s, facts);
       const tl = buildTimeline(mode, { decisions, verdicts, ticks }, runs, now());
       const t = now();
       return {
