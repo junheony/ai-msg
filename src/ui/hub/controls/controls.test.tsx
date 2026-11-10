@@ -172,6 +172,22 @@ describe('hub controls on the 개요', () => {
     expect(within(screen.getByTestId('approval-nx1')).getByTestId('approval-locked')).toBeTruthy();
   });
 
+  it('approve-inbox-collapse: the 개요 inbox with nothing hub-decidable folds to the idle chip, and opens on a press', async () => {
+    const s = state();
+    s.approvals.pending = [appr({ id: 'nx1', mode: 'video', kind: 'deploy', title: 'NEXUS callJson timeout', locked: 'nexus-engine', lockedLabel: LOCK })];
+    s.approvals.decided = [];
+    const { api } = fakeApi(s);
+    view(api, 'home');
+    const inbox = await screen.findByTestId('approval-inbox') as HTMLDetailsElement;
+    expect(inbox.tagName.toLowerCase()).toBe('details');
+    expect(inbox.hasAttribute('data-idle')).toBe(true);
+    expect(inbox.open).toBe(false);
+    expect(within(inbox).getByText(/승인함 0 · 다른 곳 1건/)).toBeTruthy();
+    fireEvent.click(inbox.querySelector('summary')!);
+    expect(inbox.open).toBe(true);
+    expect(await screen.findByTestId('approval-nx1')).toBeTruthy();
+  });
+
   it('NEXUS draws no 승인함 at the page top — its home folds it into the one `승인 N건` line (2026-11-11)', async () => {
     const s = state();
     s.approvals.pending = [appr({ id: 'nx1', mode: 'nexus', kind: 'deploy', title: 'NEXUS callJson timeout', locked: 'nexus-engine', lockedLabel: LOCK })];

@@ -277,16 +277,22 @@ export function leaksOf(modes: HubMode[], game: HubGame | null, ctl: ControlsSta
     out.push({ key: `limit:${l.id}`, kind: 'limit', tone: l.weekly >= 95 ? 'bad' : 'warn', mode: null, who: l.label, text: `이번 주 한도 ${Math.min(100, Math.round(l.weekly))}% 사용`, more: 0, since: null });
   }
 
-  const flapsBy = new Map<string, { who: string; mode: string; count: number; text: string }>();
+  // One card per mode: the alert that flapped most names it, the rest are "외 N종" (summing every alert under the
+  // latest one's name read as "국내갭 자료 낡음 1386번" when 94% of it was 스캔 정체).
+  const flapsBy = new Map<string, { who: string; mode: string; count: number; kinds: Map<string, number> }>();
   const paused = new Set(modes.filter((m) => m.paused).map((m) => m.id));
   for (const f of game?.flaps ?? []) {
     if (paused.has(f.mode)) continue;
-    const g = flapsBy.get(f.mode);
-    if (g) g.count += f.count; else flapsBy.set(f.mode, { who: f.modeName, mode: f.mode, count: f.count, text: alertText(f.text, f.modeName) });
+    const g = flapsBy.get(f.mode) ?? { who: f.modeName, mode: f.mode, count: 0, kinds: new Map<string, number>() };
+    flapsBy.set(f.mode, g);
+    g.count += f.count;
+    const name = alertText(f.text, f.modeName).replace(/\s*·.*$/, '');
+    g.kinds.set(name, (g.kinds.get(name) ?? 0) + f.count);
   }
   for (const g of flapsBy.values()) {
     if (g.count < FLAP_LEAK) continue;
-    out.push({ key: `flap:${g.mode}`, kind: 'flap', tone: 'warn', mode: g.mode, who: g.who, text: `${g.text.replace(/\s*·.*$/, '')} 알림이 이번 주 ${g.count}번 떴다가 몇 분 만에 사라짐`, more: 0, since: null });
+    const [[top], ...rest] = [...g.kinds.entries()].sort((a, b) => b[1] - a[1]);
+    out.push({ key: `flap:${g.mode}`, kind: 'flap', tone: 'warn', mode: g.mode, who: g.who, text: `${top}${rest.length ? ` 외 ${rest.length}종` : ''} 알림이 이번 주 ${g.count}번 떴다가 몇 분 만에 사라짐`, more: 0, since: null });
   }
   const standing = (l: Leak) => (l.since ? now - Date.parse(l.since) : -1);
   // an agent stopped mid-run is the costliest leak after the engines: it is work already paid for, waiting

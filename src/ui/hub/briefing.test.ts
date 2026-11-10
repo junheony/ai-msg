@@ -109,6 +109,15 @@ describe('시간이 새는 곳', () => {
 });
 
 describe('BRIEF22: a paused mode and real names', () => {
+  it('a flapping mode is one card named by its most frequent alert, "외 N종" for the rest', () => {
+    const f = (text: string, count: number) => ({ mode: 'nexus', modeName: 'NEXUS', text, count, lastAt: iso(T) });
+    const g = game({ flaps: [f('donato_watcher 스캔 정체', 542), f('NEXUS 유닛 실패', 72), f('국내갭 자료 낡음', 6)] });
+    const leak = leaksOf([mode({ id: 'nexus', name: 'NEXUS' })], g, ctl(), [], T).find((l) => l.key === 'flap:nexus')!;
+    expect(leak.text).toContain('외 2종');
+    expect(leak.text).toContain('620번');
+    expect(leak.text).not.toContain('국내갭');
+  });
+
   it('a mode the owner paused is no leak and never the headline, even with its old 주의 and flaps on record', () => {
     const ops = mode({ id: 'ops', name: 'OPS · 펍덱', state: 'idle', stateLabel: '멈춤', paused: { since: iso(T - 22 * 3600_000), signal: '메인 유닛 꺼 둠' }, alerts: [{ level: 'info', text: '메인(서버) 멈춤 · 유닛 꺼 둠 (disabled)' }] });
     const stuck = { ...ops, alerts: [{ level: 'bad' as const, text: '메인(서버) 정지' }] };
