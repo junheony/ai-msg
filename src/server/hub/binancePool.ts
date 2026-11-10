@@ -286,7 +286,7 @@ export function createBinancePool(deps: PoolDeps): BinancePool {
       const t = now();
       return hosts.map((h) => ({
         id: h.cfg.id, label: HOST_KO[h.cfg.id], via: h.cfg.socks ? 'socks' as const : 'direct' as const,
-        state: h.backoffUntil > t ? (h.down ? 'down' as const : 'backoff' as const) : h.lastOkAt === null && h.requests === 0 ? 'idle' as const : 'ok' as const,
+        state: h.down ? 'down' as const : h.backoffUntil > t ? 'backoff' as const : h.lastOkAt === null && h.requests === 0 ? 'idle' as const : 'ok' as const,
         used: h.usedMinute === Math.floor(t / MINUTE) ? h.used : null, cap: capOf(h),
         backoffUntil: h.backoffUntil > t ? h.backoffUntil : null, lastError: h.lastError, lastOkAt: h.lastOkAt, requests: h.requests,
       }));

@@ -79,6 +79,7 @@ describe('dispatch', () => {
     expect(pool.status()[0]).toMatchObject({ state: 'down', lastError: 'socks: ECONNREFUSED' });
     expect(pool.backoffOf('aws')).toBe(0); // down is not a ban
     clock.t += 31_000; dead = false;
+    expect(pool.status()[0]).toMatchObject({ state: 'down', backoffUntil: null }); // still down until a retry answers
     await pool.getJson(KL);
     expect(calls.at(-1)!.host).toBe('aws');
     expect(pool.status()[0]).toMatchObject({ state: 'ok', lastError: null });
