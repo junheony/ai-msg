@@ -341,7 +341,11 @@ export interface StudioGame {
   play: HubLink | null; previews: HubLink[]; repos: { label: string; branch: string | null; remote: string | null; readonly: boolean }[];
   tests: { label: string; at: string | null; found: boolean }[]; jobs: string[]; artifacts: StudioArtifact[]; lastAt: string | null;
   facts: { verifiedAt: string | null; deployUrl: string | null; tests: string | null } | null;
+  /** The rule-made next step with its [실행] / [출시 승인 요청] brief (gameNext.ts); absent on an older server. */
+  next?: StudioNext | null;
 }
+/** run: an agent can start it now · approval: filed to 정하실 일 (출시·머지 승인) · working: an agent is on it. */
+export interface StudioNext { kind: 'run' | 'approval' | 'working'; step: string; why: string; done: string; title: string; brief: string; release: boolean }
 export interface StudioEvent { at: string; game: string | null; job: string | null; kind: 'stage' | 'loot' | 'agent' | 'report' | 'approval'; text: string; level?: 'ok' | 'warn' | 'bad' | 'info' }
 export interface GameStudio {
   games: StudioGame[]; agents: StudioAgent[]; others: { count: number; working: number; names: string[] }; loot: StudioArtifact[]; feed: StudioEvent[];

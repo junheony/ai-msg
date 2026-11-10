@@ -45,6 +45,9 @@
 .gs .gs-badge { color: var(--muted); font-size: 14px; }
 .gs .gs-next { line-height: 1.55; overflow-wrap: anywhere; }
 .gs-next b { font-size: 14px; color: var(--gs-acc); margin-right: 6px; }
+.gs-nextstep { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin-top: 2px; }
+.gs .gs-done { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.gs-nextstep .cb { align-self: flex-start; max-width: 100%; }
 .gs .gs-more > summary { color: var(--gs-acc); font-size: 15px; }
 .gs .gs-cart-expanded { display: flex; flex-direction: column; gap: 14px; padding: 16px; background: var(--panel, #28201d); border-radius: 16px; }
 .gs-cart-art { width: min(100%, 560px); }

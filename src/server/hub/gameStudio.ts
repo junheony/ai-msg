@@ -14,6 +14,7 @@ import type { GameStudio, HubLink, StudioAgent, StudioAgentState, StudioArtifact
 import { STUDIO_STAGE_IDS } from '../../shared/hub-types';
 import { GAME_PIPELINE_PATH, hubFileUrl, type HubFileRootPolicy } from './files';
 import { SLOW_CACHE_MS, fmtNum, isObj, scrub, slowCache, str, toIso, type HubDeps, type SlowResult } from './shared';
+import { gameNext } from './gameNext';
 import { loadGame, statBudget, type Game } from './studios';
 
 /* ───────── constants ───────── */
@@ -308,10 +309,13 @@ interface Manifest {
   stages: { id: StudioStageId; evidence: string[] }[]; artifacts: Record<'screenshots' | 'concept' | 'builds' | 'video', string[]>;
   tests: { label: string; path: string }[]; preview: HubLink[]; jobs: string[];
   approvals: { what: string; state: 'pending' | 'approved' | 'rejected'; at: string | null }[]; nextAction: { text: string; owner: boolean } | null;
+  /** The manifest's file name (set by the collector). */ file?: string;
+  /** Queue tasks a manifest lists as `{ id: "<queue>/<task>" }`: their folders (`~/jobs/<queue>/tasks/<task>/`), whose report the run reads first. */ taskReports: string[];
 }
 const STATUSES = new Set(['live', 'candidate', 'building', 'concept', 'paused']);
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const JOB_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
+const TASK_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\/[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
 
 /** A manifest file's JSON → the fields the studio uses; null when it is not a usable v1 manifest. */
 export function parseManifest(text: string | null): Manifest | null {
@@ -335,6 +339,7 @@ export function parseManifest(text: string | null): Manifest | null {
     jobs: strs(j.jobs, 20).filter((x) => JOB_RE.test(x)),
     approvals: (Array.isArray(j.approvals) ? j.approvals.filter(isObj) : []).slice(0, 10).map((a) => ({ what: scrubLine(a.what, 120), state: (a.state === 'approved' || a.state === 'rejected' ? a.state : 'pending') as 'pending' | 'approved' | 'rejected', at: toIso(a.at) })).filter((a) => a.what),
     nextAction: next && typeof next.text === 'string' ? { text: scrubLine(next.text, 120), owner: next.owner === true } : null,
+    taskReports: (Array.isArray(j.jobs) ? j.jobs.filter(isObj) : []).map((o) => str(o.id, 120)).filter((x): x is string => !!x && TASK_RE.test(x)).slice(0, 6).map((x) => { const [q, t] = x.split('/'); return `~/jobs/${q}/tasks/${t}/`; }).reverse(),
   };
 }
 
@@ -437,12 +442,15 @@ async function loadStudioGame(ctx: Ctx, m: Manifest, agentsByJob: Map<string, St
     : m.nextAction ? { text: m.nextAction.text, owner: approvalCall }
     : approvalCall ? { text: `${pendingApproval!.what} — 오너 결정`, owner: true }
     : active ? { text: active.state === 'blocked' ? `${active.label}: ${active.note ?? '막힘'}` : `${active.label} 단계 진행`, owner: false } : null;
+  const reports = [...m.taskReports, ...agents.filter((a) => a.reportAt && a.state !== 'superseded').sort((a, b) => (b.reportAt ?? '').localeCompare(a.reportAt ?? '')).map((a) => `~/jobs/${a.job}/`)];
+  const play = playUrl ? { label: '플레이', href: playUrl } : null;
+  const next = gameNext({ game: { id: m.id, title: m.title, status: m.status, stages, approvals: m.approvals, nextAction, play }, file: m.file ?? `${m.id}.json`, repos: m.repos, agents, reports });
   return {
     id: m.id, title: m.title, titleKo: m.titleKo, genre: m.genre, engine: m.engine, status: m.status, reference: m.reference, referenceTitle: null,
     version: old?.version ?? null, cover, stages, nextAction, approvals: m.approvals,
-    play: playUrl ? { label: '플레이', href: playUrl } : null, previews,
+    play, previews,
     repos: m.repos.map((r) => ({ label: r.label, branch: r.branch ? scrubLine(r.branch, 80) : null, remote: r.remote ? scrubLine(r.remote, 120) : null, readonly: r.readonly })),
-    tests, jobs: m.jobs, artifacts: loot, lastAt, facts, _events: events,
+    tests, jobs: m.jobs, artifacts: loot, lastAt, facts, next, _events: events,
   };
 }
 
@@ -476,7 +484,7 @@ export async function collectGameStudio(deps: HubDeps, opts: GameStudioOpts): Pr
   const jobsDir = path.join(home, 'jobs');
   const [names, jobNames, docMs, templateMs] = await Promise.all([listOpt(deps, gamesDir), listOpt(deps, jobsDir), stat(path.join(repoDir, 'docs', 'GAME_PIPELINE.md')), stat(path.join(repoDir, 'templates', 'game'))]);
   const files = (names ?? []).filter((n) => /\.json$/i.test(n)).slice(0, MAX_GAMES);
-  const manifests = (await Promise.all(files.map(async (f) => parseManifest(await readOpt(deps, path.join(gamesDir, f)))))).filter((m): m is Manifest => !!m);
+  const manifests = (await Promise.all(files.map(async (f) => { const m = parseManifest(await readOpt(deps, path.join(gamesDir, f))); if (m) m.file = f; return m; }))).filter((m): m is Manifest => !!m);
   // Agents: every job dir (bounded); linked ones show their task, the rest only as names.
   const jobs = await pickJobs(deps, jobsDir, jobNames, manifests);
   // A follow-up (`name-2`, `name-cx`) belongs to the game of the job it continues, listed yet or not.
