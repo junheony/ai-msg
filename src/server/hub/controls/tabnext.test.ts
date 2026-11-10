@@ -1,0 +1,132 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createApprovals } from './approvals';
+import type { EngineState } from './engines';
+import type { JobsService, RunItem } from './jobs';
+import { buildTimeline, createTabNext, goalTodos, parseRecs, ruleRecs } from './tabnext';
+
+const eng = (): EngineState[] => [{ id: 'claude', label: 'Claude', available: true } as EngineState];
+
+function fakeJobs(runs: RunItem[] = []) {
+  const calls: Record<string, unknown>[] = [];
+  const jobs = {
+    create: async (o: Record<string, unknown>) => { calls.push(o); return { run: { id: `jobs:tab-${calls.length}`, title: 't', mode: o.mode } as unknown as RunItem, jobDir: '/tmp/x' }; },
+    list: async () => runs,
+  } as unknown as JobsService;
+  return { jobs, calls };
+}
+
+describe('탭 다음 할 일', () => {
+  let root: string;
+  let home: string;
+  let t = Date.parse('2026-11-10T14:00:00Z');
+  beforeEach(async () => {
+    t = Date.parse('2026-11-10T14:00:00Z');
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'tabnext-'));
+    home = await fs.mkdtemp(path.join(os.tmpdir(), 'tabnext-home-'));
+    await fs.mkdir(path.join(home, 'wiki', 'goals'), { recursive: true });
+    await fs.writeFile(path.join(home, 'wiki', 'goals', 'stable.md'), '# stable\n## 체크리스트\n- [x] 끝난 일\n- [ ] 법률 질문지 초안 쓰기\n- [ ] 브랜드 이름 오너가 정하기\n');
+  });
+  afterEach(async () => { await fs.rm(root, { recursive: true, force: true }); await fs.rm(home, { recursive: true, force: true }); });
+
+  const make = (model: ((p: string) => Promise<string>) | null = null) => {
+    const approvals = createApprovals({ root, now: () => new Date(t) });
+    const { jobs, calls } = fakeJobs();
+    const tabs = createTabNext({ root, home, jobs, approvals, engines: async () => eng(), modes: ['msg', 'video', 'quant', 'nexus'], model, now: () => t });
+    return { tabs, calls, approvals };
+  };
+
+  it('reads open checklist items and marks owner ones', () => {
+    const got = goalTodos('## 할 일\n- [ ] 코인 비교\n- [x] 끝\n- 회사 국가 오너 결정\n## 메모\n- 그냥 메모');
+    expect(got).toEqual([{ text: '코인 비교', owner: false }, { text: '회사 국가 오너 결정', owner: true }]);
+  });
+
+  it('puts alerts before goal items', () => {
+    const r = ruleRecs('video', { alerts: [{ level: 'warn', text: '3시간 갱신 없음' }] } as never, [{ text: '썸네일 개선', owner: false }]);
+    expect(r.map((x) => x.from)).toEqual(['alert', 'goal']);
+    expect(r[0]!.title).toContain('3시간 갱신 없음');
+  });
+
+  it('parses model picks, drops ids in titles, forces owner lane on risky work', () => {
+    const got = parseRecs('ok [{"id":"new:a","title":"jobs:abc 고치기","why":"x"},{"id":"new:b","title":"메인넷 배포하기","why":"y","todo":"- 배포"},{"id":"new:c","title":"G2 페이퍼 준비","why":"z"}]', []);
+    expect(got.map((x) => x.title)).toEqual(['메인넷 배포하기', 'G2 페이퍼 준비']);
+    expect(got[0]!.lane).toBe('owner');
+    expect(got[1]!.lane).toBe('go');
+  });
+
+  it('builds a 7-day timeline with score changes and no ids', () => {
+    const tl = buildTimeline('video', {
+      decisions: [
+        { ts: '2026-11-01T00:00:00Z', act: 'graded', goal: 'video', score: 10, why: 'old' },
+        { ts: '2026-11-09T00:00:00Z', act: 'graded', goal: 'video', score: 60, why: '작업 채점 — 60점 통과 — 썸네일 좋아짐 jobs:abc' },
+        { ts: '2026-11-10T00:00:00Z', act: 'graded', goal: 'video', score: 75, why: '자막 맞춤' },
+        { ts: '2026-11-10T01:00:00Z', act: 'graded', goal: 'nexus', score: 99, why: '다른 탭' },
+      ], verdicts: [], ticks: [],
+    }, [], t);
+    expect(tl.items).toHaveLength(2);
+    expect(tl.score).toEqual({ last: 75, delta: 15, runs: 2 });
+    expect(tl.items[1]!.text).not.toMatch(/jobs:|60점/);
+    expect(tl.items[0]!.delta).toBe(15);
+  });
+
+  it('shows rule recs for a page tab and runs one as an MSG job', async () => {
+    const { tabs, calls } = make();
+    const v = await tabs.view('stable');
+    expect(v.recs.map((r) => r.title)).toEqual(['법률 질문지 초안 쓰기', '브랜드 이름 오너가 정하기']);
+    const go = v.recs[0]!;
+    const out = await tabs.act('stable', go.id, 'run');
+    expect('run' in out && out.run?.id).toBe('jobs:tab-1');
+    expect(calls[0]).toMatchObject({ mode: 'msg', engine: 'claude' });
+    expect(String(calls[0]!.brief)).toContain('법률 질문지');
+    expect((await tabs.view('stable')).acts.at(-1)).toMatchObject({ key: go.id, runId: 'jobs:tab-1' });
+  });
+
+  it('files owner recs and risky runs to 정하실 일 instead of starting', async () => {
+    const { tabs, calls, approvals } = make();
+    const v = await tabs.view('stable');
+    const owner = v.recs.find((r) => r.lane === 'owner')!;
+    const q = await tabs.act('stable', owner.id, 'run');
+    expect('queued' in q && q.queued).toBeTruthy();
+    t += 2000;
+    const r = await tabs.run('video', { key: 'deploy', title: '프로덕션 배포', brief: '- 배포한다' });
+    expect(r.queued).toBeTruthy();
+    expect(calls).toHaveLength(0);
+    expect((await approvals.list()).pending).toHaveLength(2);
+  });
+
+  it('holds and skips recs', async () => {
+    const { tabs } = make();
+    const [a, b] = (await tabs.view('stable')).recs;
+    await tabs.act('stable', a!.id, 'hold');
+    await tabs.act('stable', b!.id, 'other');
+    expect((await tabs.view('stable')).recs).toHaveLength(0);
+  });
+
+  it('records a decision and starts the apply job', async () => {
+    const { tabs, calls } = make();
+    await tabs.decide('nexus', { key: 'net-profit', question: '순수익>0 추가?', choice: '그대로 둔다' });
+    expect(calls).toHaveLength(0);
+    const out = await tabs.decide('nexus', { key: 'net-profit', question: '순수익>0 추가?', choice: '추가한다', apply: '- 합격 기준에 순수익>0 을 넣는다' });
+    expect(out.decision.runId).toBe('jobs:tab-1');
+    expect(calls[0]).toMatchObject({ mode: 'nexus' });
+    expect((await tabs.view('nexus')).decisions['net-profit']).toMatchObject({ choice: '추가한다', runId: 'jobs:tab-1' });
+  });
+
+  it('never starts jobs on the locked QUANT tab and rejects unknown tabs', async () => {
+    const { tabs } = make();
+    expect((await tabs.view('quant')).locked).toBe(true);
+    await expect(tabs.run('quant', { key: 'g2', title: 'G2 페이퍼', brief: '- x' })).rejects.toMatchObject({ status: 403 });
+    await expect(tabs.view('nope')).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('uses the model picks once they arrive', async () => {
+    const { tabs } = make(async () => '[{"id":"new:x","title":"새 추천","why":"이유","eta":"20분","lane":"go","todo":"- 하기"}]');
+    expect((await tabs.view('stable')).by).toBe('rule');
+    await new Promise((r) => setTimeout(r, 10));
+    const v = await tabs.view('stable');
+    expect(v.by).toBe('model');
+    expect(v.recs[0]!.title).toBe('새 추천');
+  });
+});

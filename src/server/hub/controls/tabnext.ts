@@ -232,7 +232,7 @@ export function buildTimeline(mode: string, lines: { decisions: Record<string, u
       const score = typeof o.score === 'number' ? o.score : null;
       const prev = scores.length ? scores[scores.length - 1]! : null;
       if (score !== null) scores.push(score);
-      const why = humanWhy(clip(o.why, 240)).replace(/^\S+@\S+\s*/, '');
+      const why = humanWhy(clip(o.why, 240)).replace(/^\S+@\S+\s*/, '').replace(/^(?:작업\s*채점\s*[—-]\s*)?\d+\s*점\s*(?:통과|미달|실패)?\s*[—·-]?\s*/, '');
       items.push({ at, kind: 'graded', score, delta: score !== null && prev !== null ? score - prev : null, pass: score !== null ? score >= 70 : null, text: `${name} 채점 — ${why.slice(0, 140)}`, runId: run });
     } else if (o.act === 'sent-back') items.push({ at, kind: 'sent-back', text: `${name} 돌려보냄 — ${humanWhy(clip(o.why, 160))}`, runId: run });
     else if (o.act === 'repair' || o.act === 'repaired') items.push({ at, kind: 'repair', text: `${name} 수리 — ${humanWhy(clip(o.why, 160))}`, runId: run });
