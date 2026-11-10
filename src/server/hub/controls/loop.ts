@@ -398,9 +398,10 @@ export function createLoop(deps: LoopDeps) {
    * A 검증 미달 stall after the owner's repair: the repair run ended 완료, passed its own grade and waits on no approval
    * → the stalled run is graded once more (the grader may have been what was wrong). A pass opens the stall (the card
    * leaves the 개요); a miss keeps it with the new reason. One re-grade per repair run, at most one a tick. The opened
-   * run is not continued on its own: its next step is whatever its REPORT already filed.
+   * run is not continued on its own: its next step is whatever its REPORT already filed. The earlier verdict on the same
+   * result is not reused (it is the one in question); at the daily grade cap the re-grade waits for tomorrow's room.
    */
-  async function unstallStep(verify: VerifyService, st: LoopState, runs: RunItem[], done: (d: Omit<LoopDecision, 'ts'>) => Promise<void>): Promise<void> {
+  async function unstallStep(verify: VerifyService, st: LoopState, runs: RunItem[], cfg: LoopConfig, done: (d: Omit<LoopDecision, 'ts'>) => Promise<void>): Promise<void> {
     if (!deps.repairs || !st.stalled.some((s) => s.reason.startsWith(GRADE_STALL))) return;
     const pending = deps.pendingApprovals ? await deps.pendingApprovals().catch(() => null) : null;
     const runOf = async (id: string) => runs.find((r) => r.id === id) ?? (deps.jobs.get ? await deps.jobs.get(id).catch(() => null) : null);
@@ -419,8 +420,9 @@ export function createLoop(deps: LoopDeps) {
         break;
       }
       if (!fix) continue;
-      const v = await verify.grade(target, st.verified[target.id]?.attempt ?? MAX_FIXES).catch(() => null);
-      if (!v) return; // no grader this tick: the next one tries again
+      const noModel = cfg.gradeDailyCap - ((await verify.today().catch(() => null))?.byModel ?? 0) <= 0;
+      const v = await verify.grade(target, st.verified[target.id]?.attempt ?? MAX_FIXES, { fresh: true, noModel }).catch(() => null);
+      if (!v) return; // no grader, or today's gradings are used up: a later tick tries again
       (s.regraded ??= []).push(fix.id);
       st.verified[target.id] = { at: v.ts, score: v.score, pass: v.pass, attempt: v.attempt, grader: v.grader, next: v.next };
       const top = v.issues[0]?.replace(/\s+/g, ' ').slice(0, 140);
@@ -596,7 +598,7 @@ export function createLoop(deps: LoopDeps) {
         // 검증: grade what ended (another seat, verify.ts) before anything is continued or sent back
         if (deps.verify) await verifyStep(deps.verify, st, runs, cfg, since, done);
         // a stalled chain the owner had repaired is graded again; a pass opens it
-        if (deps.verify) await unstallStep(deps.verify, st, runs, done);
+        if (deps.verify) await unstallStep(deps.verify, st, runs, cfg, done);
         st.goals ??= {};
         // the cap follows the accounts' room (claude-pick, once a tick; the same pick chooses the engine below)
         picked = await deps.pick().catch((): Pick => ({ account: null, weeklyPct: null, ok: false }));

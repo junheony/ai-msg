@@ -384,6 +384,23 @@ describe('the closed loop', () => {
     expect(spawned).toHaveLength(2);
   });
 
+  it('a re-grade waits at the daily grade cap and happens the next day', async () => {
+    const { loop } = mk();
+    await loop.setEnabled(true);
+    // 3 gradings of the chain + the repair's own = 4 model gradings today
+    await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ ...JSON.parse(await fs.readFile(path.join(root, 'loop', 'config.json'), 'utf8')), gradeDailyCap: 4 }));
+    const stall = await stallThenRepair(loop);
+    const n = prompts.length;
+    await loop.tick();
+    expect(prompts).toHaveLength(n);
+    expect((await loop.status()).stalled[0]).toMatchObject({ run: stall.run });
+    expect((await loop.status()).stalled[0]!.regraded).toBeUndefined();
+    t += 24 * 3600_000;
+    answers.push('{"score":82,"issues":[],"fixes":[],"rules":[],"next":[]}');
+    expect((await loop.tick())[0]).toMatchObject({ act: 'graded', run: stall.run, score: 82 });
+    expect((await loop.status()).stalled).toEqual([]);
+  });
+
   it('reads the repair runs of a stall card from hub-cards.json', async () => {
     const f = path.join(home, 'hub-cards.json');
     await fs.writeFile(f, JSON.stringify({ acts: [
