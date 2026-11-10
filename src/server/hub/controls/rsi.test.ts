@@ -173,6 +173,7 @@ describe('the closed loop', () => {
   let spawnFail: boolean;
   let repairs: Record<string, string[]>;
   let pend: Set<string>;
+  let pendFail = false;
   let hidden: Set<string>;
   const pick: Pick = { account: 'c', weeklyPct: 40, ok: true };
 
@@ -194,7 +195,7 @@ describe('the closed loop', () => {
     const loop = createLoop({
       root, home, now: () => t, jobs: { ...jobs, list: async () => (await jobs.list()).filter((r) => !hidden.has(r.id)), brief: async (id: string) => briefOnly((await jobs.read(id, 'brief')).text ?? '') || null }, approvals, learn, verify, log, pick: async () => pick, openAiLimited: async () => false,
       boss: { scan: async () => { scans++; return {}; } },
-      repairs: async (r) => repairs[r] ?? [], pendingApprovals: async () => pend,
+      repairs: async (r) => repairs[r] ?? [], pendingApprovals: async () => { if (pendFail) throw new Error('approvals down'); return pend; },
       report: (r) => fs.readFile(path.join(home, r.path.slice(2), 'REPORT.md'), 'utf8').catch(() => null),
     });
     return { loop, jobs, verify, learn };
@@ -312,12 +313,12 @@ describe('the closed loop', () => {
 
   // the dex-sell-watch stall (2026-11-10): 고쳐서 다시 fixed the grader, but nothing ever looked at the stalled run again,
   // so the card stayed and the owner pressed the same button twice
-  const stallThenRepair = async (loop: ReturnType<typeof mk>['loop']) => {
+  const stallThenRepair = async (loop: ReturnType<typeof mk>['loop'], brief = '# a\n작업 폴더: `~/ai-msg-wt`\n') => {
     await loop.setEnabled(true);
     t += 60_000;
     const d = path.join(home, 'jobs', 'a');
     await fs.mkdir(d, { recursive: true });
-    await fs.writeFile(path.join(d, 'BRIEF.md'), '# a\n작업 폴더: `~/ai-msg-wt`\n');
+    await fs.writeFile(path.join(d, 'BRIEF.md'), brief);
     await fs.writeFile(path.join(d, 'REPORT.md'), 'STATUS: DONE');
     await touch(d);
     t += 60_000;
@@ -382,6 +383,249 @@ describe('the closed loop', () => {
     await loop.tick();
     expect(prompts).toHaveLength(n);
     expect(spawned).toHaveLength(2);
+  });
+
+  // the dex-sell-watch chain (2026-11-11): two repairs were both re-graded and still missed (52, 60); the stall stayed for good
+  const REPAIR_MISS = '{"score":52,"issues":["원인 미확정"],"fixes":["코드를 읽고 원인을 확정"],"rules":[],"next":[]}';
+  const secondRepair = async (id: string) => {
+    const r = path.join(home, 'jobs', id);
+    await fs.mkdir(r, { recursive: true });
+    await fs.writeFile(path.join(r, 'BRIEF.md'), '# 고쳐서 다시\n');
+    await fs.writeFile(path.join(r, 'REPORT.md'), '조사함.\nSTATUS: DONE');
+    await touch(r);
+    t += 60_000;
+  };
+
+  it('gives a read-only chain one more fix after a repair\'s re-grade still misses, once per chain', async () => {
+    const { loop } = mk();
+    const stall = await stallThenRepair(loop, '# a\nunit 상태를 읽기만 한다\n');
+    answers.push(REPAIR_MISS);
+    expect((await loop.tick())[0]).toMatchObject({ act: 'graded', run: stall.run, score: 52 });
+    expect(spawned).toHaveLength(2);
+    // next tick: the stall opens and the sent-back step (read-only brief) takes the run
+    const ds = await loop.tick();
+    expect(ds.map((d) => d.act)).toEqual(['graded', 'sent-back']);
+    expect(ds[0]!.why).toContain('읽기 전용 수정 1회를 더');
+    expect(ds[1]!.why).toContain('(읽기 전용)');
+    expect(spawned).toHaveLength(3);
+    expect(await fs.readFile(path.join(home, 'jobs', (await fs.readdir(path.join(home, 'jobs'))).filter((n) => n.startsWith('20261109-')).sort().at(-1)!, 'BRIEF.md'), 'utf8')).toContain('읽기 전용 수정');
+    expect((await loop.status()).stalled).toEqual([]);
+    // the extra fix misses too: the chain stops again, and a second repair is re-graded but earns no third fix
+    await finish('STATUS: DONE');
+    answers.push(REPAIR_MISS);
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'stalled' });
+    expect(spawned).toHaveLength(3);
+    repairs = { 'jobs:a': ['jobs:r1', 'jobs:r2'] };
+    await secondRepair('r2');
+    answers.push('{"score":84,"issues":[],"fixes":[],"rules":[],"next":[]}'); // r2's own grade
+    answers.push(REPAIR_MISS); // the re-grade
+    for (let i = 0; i < 4; i++) await loop.tick();
+    expect((await loop.status()).stalled).toHaveLength(1);
+    expect((await loop.status()).stalled[0]!.reason).toContain('수리 뒤 다시 채점도 52점');
+    expect(spawned).toHaveLength(3);
+  });
+
+  it('the extra fix reaches a run outside the listed runs, and stays owed until it really starts', async () => {
+    const { loop } = mk();
+    const stall = await stallThenRepair(loop, '# a\nunit 상태를 읽기만 한다\n');
+    answers.push(REPAIR_MISS);
+    await loop.tick();
+    hidden.add(stall.run); // pushed out of the latest list
+    const f = path.join(root, 'loop', 'state.json');
+    spawnFail = true; // the launch does not happen this tick (a seat or cap wait looks the same to the state)
+    const ds = await loop.tick();
+    expect(ds.map((d) => d.act)).toEqual(['graded', 'failed']);
+    expect(spawned).toHaveLength(2);
+    expect(JSON.parse(await fs.readFile(f, 'utf8')).extraFix['jobs:a'].pending).toBe(true);
+    // a later tick starts the owed fix although the run is not in the list, once
+    spawnFail = false;
+    t += 86_400_000;
+    expect((await loop.tick()).map((d) => d.act)).toContain('sent-back');
+    expect(spawned).toHaveLength(3);
+    expect(JSON.parse(await fs.readFile(f, 'utf8')).extraFix['jobs:a'].pending).toBeUndefined();
+    await loop.tick();
+    expect(spawned).toHaveLength(3);
+  });
+
+  it('an unreadable approval list gives no extra fix (fail closed)', async () => {
+    const { loop } = mk();
+    const stall = await stallThenRepair(loop, '# a\nunit 상태를 읽기만 한다\n');
+    pendFail = true;
+    answers.push(REPAIR_MISS);
+    await loop.tick();
+    for (let i = 0; i < 3; i++) await loop.tick();
+    expect(spawned).toHaveLength(2);
+    expect((await loop.status()).stalled).toHaveLength(1);
+    expect(stall.run).toBeTruthy();
+    pendFail = false;
+  });
+
+  // an owed extra fix (run outside the list) that could not start: the state keeps it, a later tick decides again
+  const owedExtra = async () => {
+    const { loop } = mk();
+    const stall = await stallThenRepair(loop, '# a\nunit 상태를 읽기만 한다\n');
+    answers.push(REPAIR_MISS);
+    await loop.tick();
+    hidden.add(stall.run);
+    spawnFail = true;
+    expect((await loop.tick()).map((d) => d.act)).toEqual(['graded', 'failed']);
+    spawnFail = false;
+    t += 86_400_000;
+    const owed = JSON.parse(await fs.readFile(path.join(root, 'loop', 'state.json'), 'utf8')).extraFix['jobs:a'].run as string;
+    return { loop, stall, reportFile: path.join(home, 'jobs', owed.replace(/^jobs:/, ''), 'REPORT.md') };
+  };
+  const pendingOf = async () => JSON.parse(await fs.readFile(path.join(root, 'loop', 'state.json'), 'utf8')).extraFix['jobs:a'].pending;
+
+  it('an owed extra fix waits while the approval list is unreadable, and starts once after it recovers', async () => {
+    const { loop } = await owedExtra();
+    const n = spawned.length;
+    pendFail = true;
+    try { for (let i = 0; i < 2; i++) await loop.tick(); } finally { pendFail = false; }
+    expect(spawned).toHaveLength(n);
+    expect(await pendingOf()).toBe(true);
+    expect((await loop.tick()).map((d) => d.act)).toContain('sent-back');
+    expect(spawned).toHaveLength(n + 1);
+    await loop.tick();
+    expect(spawned).toHaveLength(n + 1);
+  });
+
+  it('an owed extra fix waits on a current 승인 대기 in the REPORT even when the run is done', async () => {
+    const { loop, reportFile } = await owedExtra();
+    const n = spawned.length;
+    await fs.writeFile(reportFile, '승인 대기: appr-1\nSTATUS: DONE');
+    pend = new Set(['appr-1']);
+    for (let i = 0; i < 2; i++) await loop.tick();
+    expect(spawned).toHaveLength(n);
+    expect(await pendingOf()).toBe(true);
+    pend = new Set();
+    expect((await loop.tick()).map((d) => d.act)).toContain('sent-back');
+    expect(spawned).toHaveLength(n + 1);
+  });
+
+  it('an owed extra fix waits while its REPORT is unreadable, and starts once after it is back', async () => {
+    const { loop, reportFile } = await owedExtra();
+    const n = spawned.length;
+    await fs.rename(reportFile, `${reportFile}.off`);
+    await loop.tick();
+    expect(spawned).toHaveLength(n);
+    expect(await pendingOf()).toBe(true);
+    await fs.rename(`${reportFile}.off`, reportFile);
+    expect((await loop.tick()).map((d) => d.act)).toContain('sent-back');
+    expect(spawned).toHaveLength(n + 1);
+  });
+
+  it('an owed extra fix waits while the full verdict is absent (no read-only instructions to give), then starts once', async () => {
+    const { loop } = await owedExtra();
+    const n = spawned.length;
+    const vf = path.join(root, 'loop', 'verdicts.jsonl');
+    await fs.rename(vf, `${vf}.off`);
+    await loop.tick();
+    expect(spawned).toHaveLength(n);
+    expect(await pendingOf()).toBe(true);
+    await fs.rename(`${vf}.off`, vf);
+    expect((await loop.tick()).map((d) => d.act)).toContain('sent-back');
+    expect(spawned).toHaveLength(n + 1);
+    expect(await fs.readFile(path.join(home, 'jobs', (await fs.readdir(path.join(home, 'jobs'))).filter((n2) => n2.startsWith('20261109-')).sort().at(-1)!, 'BRIEF.md'), 'utf8')).toContain('읽기 전용 수정');
+  });
+
+  it('an owed extra fix stopped by the read-only cap launches once on the next KST day', async () => {
+    const { loop } = await owedExtra();
+    const f = path.join(root, 'loop', 'state.json');
+    const st = JSON.parse(await fs.readFile(f, 'utf8'));
+    t -= 86_400_000; // the cap day is today: fill it with read-only launches
+    const at = new Date(t).toISOString();
+    for (let i = 0; i < 24; i++) st.launches.push({ at, run: `jobs:x${i}`, job: `~/jobs/x${i}`, engine: 'claude', depth: 0, title: 'x', ro: true });
+    await fs.writeFile(f, JSON.stringify(st));
+    const n = spawned.length;
+    await loop.tick();
+    expect(spawned).toHaveLength(n);
+    expect(await pendingOf()).toBe(true);
+    t += 86_400_000;
+    expect((await loop.tick()).map((d) => d.act)).toContain('sent-back');
+    expect(spawned).toHaveLength(n + 1);
+    await loop.tick();
+    expect(spawned).toHaveLength(n + 1);
+  });
+
+  it('gives no extra fix to a chain that can write, nor while a repair runs, nor when the fix asks for a push', async () => {
+    const w = mk();
+    await stallThenRepair(w.loop); // ~/ai-msg-wt: writes
+    answers.push(REPAIR_MISS);
+    await w.loop.tick();
+    for (let i = 0; i < 3; i++) await w.loop.tick();
+    expect(spawned).toHaveLength(2);
+    expect((await w.loop.status()).stalled).toHaveLength(1);
+  });
+
+  it('a read-only chain whose fix asks for a push stays stopped for the owner', async () => {
+    const { loop } = mk();
+    await stallThenRepair(loop, '# a\nunit 상태를 읽기만 한다\n');
+    answers.push('{"score":52,"issues":["x"],"fixes":["git push origin main"],"rules":[],"next":[]}');
+    await loop.tick();
+    for (let i = 0; i < 3; i++) await loop.tick();
+    expect(spawned).toHaveLength(2);
+    expect((await loop.status()).stalled).toHaveLength(1);
+  });
+
+  // 같은 실패 2회 (BLOCKED) stalls open on a verified repair, too
+  const blockedStall = async (loop: ReturnType<typeof mk>['loop']) => {
+    await loop.setEnabled(true);
+    t += 60_000;
+    const f = path.join(root, 'loop', 'state.json');
+    const st = JSON.parse(await fs.readFile(f, 'utf8'));
+    st.stalled = [{ root: 'jobs:b', run: 'jobs:b2', reason: '서비스 시작 실패', at: new Date(t).toISOString() }];
+    st.failures = { 'jobs:b': ['서비스 시작 실패', '서비스 시작 실패'] };
+    st.handled = { 'jobs:b2': { at: new Date(t).toISOString(), act: 'stalled' } };
+    await fs.writeFile(f, JSON.stringify(st));
+    t += 60_000;
+  };
+  const readState = async () => JSON.parse(await fs.readFile(path.join(root, 'loop', 'state.json'), 'utf8')) as { stalled: { root: string }[]; failures: Record<string, string[]>; repaired?: Record<string, string[]> };
+
+  it('opens a 같은 실패 2회 stall once the repair passed its grade, resets the count, and uses each repair once', async () => {
+    const { loop } = mk();
+    await blockedStall(loop);
+    repairs = { 'jobs:b': ['jobs:r1'] };
+    // the repair is still running: nothing opens
+    await secondRepair('r1');
+    for (const p of procs.values()) p.alive = true;
+    pend = new Set();
+    answers.push('{"score":84,"issues":[],"fixes":[],"rules":[],"next":[]}');
+    const ds = await loop.tick();
+    expect((await readState()).stalled).toHaveLength(0);
+    expect(ds.some((d) => d.act === 'graded' && /같은 실패 멈춤 풀림/.test(d.why))).toBe(true);
+    expect((await readState()).failures['jobs:b']).toBeUndefined();
+    expect((await readState()).repaired).toEqual({ 'jobs:b': ['jobs:r1'] });
+    // it stalls again later for a new reason: the same repair does not open it a second time
+    const f = path.join(root, 'loop', 'state.json');
+    const st = await readState();
+    await fs.writeFile(f, JSON.stringify({ ...st, stalled: [{ root: 'jobs:b', run: 'jobs:b3', reason: '또 실패', at: new Date(t - 3600_000).toISOString() }] }));
+    await loop.tick();
+    expect((await readState()).stalled).toHaveLength(1);
+  });
+
+  it('does not open a 같은 실패 2회 stall for a repair that is blocked, ungraded, or whose merge waits in 승인함', async () => {
+    const { loop } = mk();
+    await blockedStall(loop);
+    repairs = { 'jobs:b': ['jobs:r1', 'jobs:r2', 'jobs:r3'] };
+    const mkRepair = async (id: string, report: string) => {
+      const r = path.join(home, 'jobs', id);
+      await fs.mkdir(r, { recursive: true });
+      await fs.writeFile(path.join(r, 'BRIEF.md'), '# 고쳐서 다시\n');
+      await fs.writeFile(path.join(r, 'REPORT.md'), report);
+      await touch(r);
+      t += 60_000;
+    };
+    await mkRepair('r1', '못 고침\nSTATUS: BLOCKED: 한도');
+    await mkRepair('r2', '고침\n승인 대기: 20261111T000000Z-merge-y\nSTATUS: DONE');
+    pend = new Set(['20261111T000000Z-merge-y']);
+    answers.push('{"score":84,"issues":[],"fixes":[],"rules":[],"next":[]}');
+    await loop.tick();
+    expect((await readState()).stalled).toHaveLength(1);
+    // the merge is decided: r2 opens it
+    pend = new Set();
+    await loop.tick();
+    expect((await readState()).stalled).toHaveLength(0);
+    expect((await readState()).repaired).toEqual({ 'jobs:b': ['jobs:r2'] });
   });
 
   it('a re-grade waits at the daily grade cap and happens the next day', async () => {

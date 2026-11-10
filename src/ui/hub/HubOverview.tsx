@@ -24,6 +24,7 @@ import { LoopPanel, loopLine } from './controls/Loop';
 import { GoalList, goalsLine } from './controls/Goals';
 import { NextTask } from './controls/NextTask';
 import { CardButtons, isHidden } from './controls/CardButtons';
+import { StallRegrade } from './controls/StallRegrade';
 import type { ApprovalItem, CardAction, CardBody, ControlsState } from './controls/types';
 import type { HoldWait } from '../../server/hub/hold';
 
@@ -235,6 +236,7 @@ function LeakBlock({ leaks, paused, waits, now, act, onNext, st }: { leaks: Leak
         <span className="t">
           {(l.src ?? l.who) && <b className={`hub-who${l.src ? ' src' : ''}`}>{l.src ?? l.who}</b>}
           <span className="what">{l.text}{l.more > 0 && <span className="hint" title={`같은 곳 알림 ${l.more}건 더`}> +{l.more}</span>}</span>
+          {l.kind === 'stall' && <StallRegrade root={l.key.slice('stall:'.length)} />}
         </span>
         <span className={`ov-stand${stand ? '' : ' none'}`}>{stand ?? (l.kind === 'alert' ? '시작 기록 없음' : '')}</span>
         <span className="ov-acts">

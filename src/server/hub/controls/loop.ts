@@ -118,6 +118,10 @@ interface LoopState {
   cap?: { day: string; n: number };
   /** run → the KST day it was left ungraded at the daily grade cap (graded again from the next day). */
   gradeSkip?: Record<string, string>;
+  /** chain root → the owner's repair runs already used to open a stall of it (any stall of the chain): one open per repair. */
+  repaired?: Record<string, string[]>;
+  /** chain root → the one extra read-only fix a 수리-뒤-미달 stall was given (never a second). */
+  extraFix?: Record<string, { at: string; run: string; pending?: boolean }>;
   /** The KST day the grade cap was last noted in decisions.jsonl. */
   gradeCapNoted?: string;
   /** chain root → when an owner's re-grade of its stalled run began (a claim: no second click and no tick grades it meanwhile). */
@@ -179,7 +183,7 @@ export interface LoopStatus {
   /** What it has learned: lessons on file, the last metrics line, and the stage-2 hook switches. Absent without a learn service. */
   learn?: { lessons: number; lastMetric: LoopMetric | null; hooks: LoopHooks };
   /** Today's (KST) gradings, when a verifier is wired. */
-  verify?: { graded: number; passed: number; sentBack: number };
+  verify?: { graded: number; passed: number; sentBack: number; byModel?: number; cap?: number };
   /** 탭별 목표: the goal, open alerts, and the last 목표 점검 job's `현재:`/`다음:`. Absent without a goals source. */
   goals?: GoalProgress[];
 }
@@ -439,14 +443,39 @@ export function createLoop(deps: LoopDeps) {
     else s.reason = `${GRADE_STALL} — ${by} 다시 채점도 ${v.score}점${top ? ` — ${top}` : ''}`;
     return top;
   }
+  /** The repair runs of this chain already used to open a stall (this stall's list and every earlier stall of the chain). */
+  const usedRepairs = (st: LoopState, s: LoopStall) => new Set([...(s.regraded ?? []), ...(st.repaired?.[s.root] ?? [])]);
+  const useRepair = (st: LoopState, s: LoopStall, id: string) => {
+    (s.regraded ??= []).push(id);
+    const l = ((st.repaired ??= {})[s.root] ??= []);
+    l.push(id);
+    st.repaired[s.root] = l.slice(-20);
+  };
 
   /**
-   * A 검증 미달 stall after the owner's repair: the repair run ended 완료, passed its own grade and waits on no approval
-   * → the stalled run is graded once more (the grader may have been what was wrong). A pass opens the stall (the card
-   * leaves the 개요); a miss keeps it with the new reason. One re-grade per repair run, at most one a tick. The opened
-   * run is not continued on its own: its next step is whatever its REPORT already filed. The earlier verdict on the same
-   * result is not reused (it is the one in question); at the daily grade cap the re-grade waits for tomorrow's room.
+   * The owner's repair run that can act on this stall: ended 완료 after the stall, passed its own grade, not used before,
+   * and its merge (the fix itself) does not wait in 승인함. `waiting` = one is still running or not yet graded.
    */
+  async function readyRepair(st: LoopState, s: LoopStall, runOf: (id: string) => Promise<RunItem | null>, pending: Set<string> | null): Promise<{ fix?: RunItem; waiting: boolean }> {
+    const used = usedRepairs(st, s);
+    let waiting = false;
+    for (const id of await deps.repairs!(s.root).catch((): string[] => [])) {
+      const r = await runOf(id);
+      if (!r || used.has(id)) continue;
+      if (r.alive || r.working) { waiting = true; continue; }
+      if (r.statusKind !== 'done' || (r.endedAt && Date.parse(r.endedAt) < Date.parse(s.at))) continue;
+      if (!st.verified[id]?.pass) { waiting = true; continue; }
+      // an unreadable approval list or REPORT is "don't know": wait, never open
+      if (deps.pendingApprovals && !pending) { waiting = true; continue; }
+      const rep = deps.report ? await deps.report(r).catch(() => null) : '';
+      if (rep === null) { waiting = true; continue; }
+      const own = pending ? approvalWaitOf(rep) : null;
+      if (own && pending!.has(own)) { waiting = true; continue; }
+      return { fix: r, waiting };
+    }
+    return { waiting };
+  }
+
   /**
    * A stall whose run waits on an approval (its REPORT's `승인 대기:` line) that is no longer pending — decided,
    * superseded or expired — opens: the owner's answer is in, so the chain is not stuck on anything the loop can see.
@@ -467,30 +496,75 @@ export function createLoop(deps: LoopDeps) {
     }
   }
 
+  /**
+   * A stall after the owner's repair ('고쳐서 다시'): the repair run ended 완료, passed its own grade and waits on no approval.
+   *   - 검증 미달: the stalled run is graded once more (the grader may have been what was wrong). A pass opens the stall
+   *     (the card leaves the 개요); a miss keeps it with the new reason. The earlier verdict on the same result is not
+   *     reused (it is the one in question); at the daily grade cap the re-grade waits for tomorrow's room.
+   *   - 같은 실패 2회 (BLOCKED): nothing to grade; the verified repair opens the stall and the chain's failure count starts
+   *     over, so the same two old failures do not stall it again at once.
+   * One opening per repair run (st.repaired, across the chain's stalls), at most one a tick. An opened run is not
+   * continued on its own: its next step is whatever its REPORT already filed.
+   */
   async function unstallStep(verify: VerifyService, st: LoopState, runs: RunItem[], cfg: LoopConfig, done: (d: Omit<LoopDecision, 'ts'>) => Promise<void>): Promise<void> {
-    if (!deps.repairs || !st.stalled.some((s) => s.reason.startsWith(GRADE_STALL))) return;
+    if (!deps.repairs || !st.stalled.length) return;
     const pending = deps.pendingApprovals ? await deps.pendingApprovals().catch(() => null) : null;
     const runOf = async (id: string) => runs.find((r) => r.id === id) ?? (deps.jobs.get ? await deps.jobs.get(id).catch(() => null) : null);
+    for (const s of [...st.stalled]) {
+      if (s.reason.startsWith(GRADE_STALL)) continue;
+      const { fix } = await readyRepair(st, s, runOf, pending);
+      if (!fix) continue;
+      useRepair(st, s, fix.id);
+      st.stalled = st.stalled.filter((x) => x !== s);
+      delete st.failures[s.root];
+      await done({ act: 'graded', run: s.run, why: `수리(${fix.id}) 검증 통과 — 같은 실패 멈춤 풀림, 실패 횟수는 처음부터` });
+      return;
+    }
     for (const s of st.stalled) {
       if (!s.reason.startsWith(GRADE_STALL) || claimed(st, s.root)) continue;
       const target = await runOf(s.run);
       if (!target || !target.hasReport || target.alive || target.working) continue;
-      let fix: RunItem | undefined;
-      for (const id of await deps.repairs(s.root).catch((): string[] => [])) {
-        const r = await runOf(id);
-        if (!r || s.regraded?.includes(id) || r.alive || r.working || r.statusKind !== 'done' || !st.verified[id]?.pass) continue;
-        // its merge still waits in 승인함: the fix is not in yet
-        const own = pending && deps.report ? approvalWaitOf((await deps.report(r).catch(() => null)) ?? '') : null;
-        if (own && pending!.has(own)) continue;
-        fix = r;
-        break;
-      }
+      const { fix } = await readyRepair(st, s, runOf, pending);
       if (!fix) continue;
       const v = await regradeOnce(verify, st, target, cfg);
       if (!v) return; // no grader, today's gradings are used up, or the grader gave no answer: a later tick tries again
-      (s.regraded ??= []).push(fix.id);
+      useRepair(st, s, fix.id);
       const top = settleRegrade(st, s, v, '수리 뒤');
       await done({ act: 'graded', run: target.id, score: v.score, why: `수리(${fix.id}) 뒤 다시 채점: ${v.grader} ${v.score}점 ${v.pass ? '통과 — 멈춤 풀림' : `미달 — 계속 멈춤${top ? ` · ${top}` : ''}`}` });
+      return;
+    }
+    await extraFixStep(verify, st, runOf, pending, done);
+  }
+
+  /**
+   * 수리 뒤 다시 채점도 미달인 읽기 전용 연쇄(ai-msg 밖의 운영 작업)에 수정 1회를 더 준다. 멈춤을 풀고 그 실행의 시도 횟수를
+   * MAX_FIXES-1 로 돌려, 같은 틱의 돌려보냄 단계(읽기 전용 수정 브리프, 위험·승인 검사 그대로)가 이어받게 한다. 연쇄당 한 번뿐:
+   * 그 수정도 미달이면 다시 멈추고 st.extraFix 때문에 더 주지 않는다. 쓰기가 되는 연쇄(ai-msg), 수리가 아직 돌거나
+   * 채점 전인 연쇄, 승인 대기·열쇠/트레이딩/push 지시가 있는 연쇄는 건드리지 않는다.
+   */
+  async function extraFixStep(verify: VerifyService, st: LoopState, runOf: (id: string) => Promise<RunItem | null>, pending: Set<string> | null, done: (d: Omit<LoopDecision, 'ts'>) => Promise<void>): Promise<void> {
+    for (const s of st.stalled) {
+      if (!s.reason.startsWith(GRADE_STALL) || !s.reason.includes('수리 뒤 다시 채점') || st.extraFix?.[s.root]) continue;
+      const target = await runOf(s.run);
+      const v = target ? st.verified[target.id] : undefined;
+      if (!target || !v || v.pass || !target.hasReport || target.alive || target.working) continue;
+      if (isAiMsg(target.root === 'wt' ? target.path : target.cwd)) continue; // a write-capable chain gets no extra try
+      const { fix, waiting } = await readyRepair(st, s, runOf, pending);
+      if (fix || waiting) continue;
+      if (deps.pendingApprovals && !pending) continue; // approvals unreadable: do not give another try
+      const trep = deps.report ? await deps.report(target).catch(() => null) : '';
+      if (trep === null) continue;
+      if (pending) {
+        const own = approvalWaitOf(trep);
+        if ((own && pending.has(own)) || st.asked.some((a) => a.root === s.root && pending.has(a.id))) continue;
+      }
+      const full = (await verify.verdicts().catch((): Verdict[] => [])).filter((x) => x.run === target.id).pop();
+      if (risksOf((full?.fixes ?? []).join('\n')).some((k) => k === 'key' || k === 'trading' || k === 'push')) continue;
+      (st.extraFix ??= {})[s.root] = { at: iso(), run: target.id, pending: true };
+      st.stalled = st.stalled.filter((x) => x !== s);
+      st.verified[target.id] = { ...v, attempt: MAX_FIXES - 1 };
+      delete st.handled[target.id];
+      await done({ act: 'graded', run: target.id, score: v.score, why: `수리 뒤에도 ${v.score}점 미달 — 읽기 전용 수정 1회를 더 보냄 (연쇄당 한 번, 쓰기 작업 아님)` });
       return;
     }
   }
@@ -691,7 +765,7 @@ export function createLoop(deps: LoopDeps) {
       const quiet = cfg.enabled && !k && (last === null ? !!cfg.enabledAt && now() - Date.parse(cfg.enabledAt) > 3 * every : now() - last > 3 * every);
       const running = runs?.find((r) => r.loop && (r.alive || r.working))?.id ?? null;
       const learn = deps.learn ? await learnStatus(deps.learn).catch(() => undefined) : undefined;
-      const verify = deps.verify ? await deps.verify.today().catch(() => undefined) : undefined;
+      const verify = deps.verify ? await deps.verify.today().then((t) => ({ ...t, cap: cfg.gradeDailyCap })).catch(() => undefined) : undefined;
       const goals = deps.goals ? await goalProgress(st, runs ?? []).catch(() => undefined) : undefined;
       return {
         enabled: cfg.enabled, killed: k, dailyCap: capOf(st, cfg), chainCap: cfg.chainCap, today: todayCount(st),
@@ -775,6 +849,7 @@ export function createLoop(deps: LoopDeps) {
           const pre: { r: Awaited<ReturnType<PrecheckService['capture']>> } = { r: null };
           const beforeStart: BeforeStart | undefined = deps.precheck ? async (jobDir) => { pre.r = await deps.precheck!.capture({ brief: o.brief, cwd: o.cwd, jobDir, fix: !!o.loop.fix }); } : undefined;
           const res = await deps.jobs.create({ mode: o.cwd ? 'msg' : 'ops', engine, ...(model ? { model } : {}), brief: o.brief, title: o.title, ...(o.cwd ? { cwd: o.cwd } : {}), ...(o.goal ? {} : { nextOf: o.r.id }), loop: o.loop, ...(beforeStart ? { beforeStart } : {}) });
+          if (o.loop.fix && st.extraFix?.[o.loop.root]?.run === o.r.id) delete st.extraFix[o.loop.root]!.pending;
           st.launches.push({ at: iso(), run: o.r.id, job: res.jobDir, engine, depth: o.loop.depth, title: o.title, ...(o.goal ? { goal: o.goal } : {}), ...(o.ro ? { ro: true } : {}) });
           if (o.goal) st.goals[o.goal] = { day: kstDay(now()), job: res.jobDir, title: o.title, at: iso() };
           await done({ act: o.act, run: o.r.id, job: res.jobDir, engine, ...(model ? { model } : {}), depth: o.loop.depth, why: `${o.note ? `${o.note} · ` : ''}${why}${pre.r ? ` · ${pre.r.note}` : ''}`.replace(/^ · /, ''), ...(route ? { route: routeLine(route) } : {}), ...(o.goal ? { goal: o.goal } : {}) });
@@ -796,6 +871,7 @@ export function createLoop(deps: LoopDeps) {
         const inherited = new Set<string>();
         if (deps.ownReport) for (const r of all) if (r.root === 'wt' && r.hasReport && !(await deps.ownReport(r).catch(() => true))) inherited.add(r.id);
         const runs = all.filter((r) => !inherited.has(r.id));
+        const extraIds = new Set<string>();
         const hooks = deps.learn ? await learnStep(deps.learn, st, runs) : null;
         const since = cfg.enabledAt ? Date.parse(cfg.enabledAt) : now();
         // 검증: grade what ended (another seat, verify.ts) before anything is continued or sent back
@@ -804,6 +880,15 @@ export function createLoop(deps: LoopDeps) {
         if (deps.verify) await unstallStep(deps.verify, st, runs, cfg, done);
         // a stall whose run waited on an approval that is no longer pending has nothing left to wait on
         await settleStep(st, runs, done);
+        // the extra read-only fix owed to a run outside the listed runs (or ended before the loop was turned on) stays owed
+        // until it really starts: seat / cap waits carry it to the next tick
+        for (const e of Object.values(st.extraFix ?? {})) {
+          if (!e.pending) continue;
+          extraIds.add(e.run);
+          if (runs.some((r) => r.id === e.run)) continue;
+          const t = deps.jobs.get ? await deps.jobs.get(e.run).catch(() => null) : null;
+          if (t) runs.push(t); else extraIds.delete(e.run);
+        }
         st.goals ??= {};
         // the cap follows the accounts' room (claude-pick, once a tick; the same pick chooses the engine below)
         picked = await deps.pick().catch((): Pick => ({ account: null, weeklyPct: null, ok: false }));
@@ -859,7 +944,7 @@ export function createLoop(deps: LoopDeps) {
         const open = (id: string) => { const h = st.handled[id]; return !h || (h.act === 'failed' && (h.tries ?? 1) < 2 && now() - Date.parse(h.at) >= RETRY_FAILED_MS); };
         const cands = runs.filter((r) =>
           (r.root === 'jobs' || r.root === 'wt') && r.hasReport && !r.locked && !r.alive && !r.working && open(r.id) &&
-          r.endedAt !== null && Date.parse(r.endedAt) >= since &&
+          r.endedAt !== null && (Date.parse(r.endedAt) >= since || extraIds.has(r.id)) &&
           (r.statusKind === 'done' || ((r.statusKind === 'blocked' || r.statusKind === 'partial') && !!r.loop)) &&
           // with a grader, a finished run goes on only once it is graded
           (!deps.verify || r.statusKind === 'blocked' || !!st.verified[r.id]) &&
@@ -881,6 +966,14 @@ export function createLoop(deps: LoopDeps) {
           const root = r.loop?.root ?? r.id;
           const v = st.verified[r.id];
           if (stalledRoots.has(root)) { await done({ act: 'stalled', run: r.id, why: '이 연쇄는 같은 실패로 멈춰 있음' }); continue; }
+          // the owed read-only fix fails closed at the moment it would really start: an unreadable approval list or REPORT, or a
+          // current 승인 대기 (whatever the status), keeps the record and waits for a later tick
+          if (extraIds.has(r.id)) {
+            const rep = deps.report ? await deps.report(r).catch(() => null) : '';
+            const own = rep === null ? null : approvalWaitOf(rep);
+            const why = !pending ? '승인함 조회 불가' : rep === null ? 'REPORT 읽기 불가' : own && pending.has(own) ? own : null;
+            if (why) { waits.push(why); continue; }
+          }
           // a run (or its chain) that waits on an owner decision waits: no next draft, no failure counted, until it is decided
           if (pending) {
             const own = r.statusKind !== 'done' && deps.report ? approvalWaitOf((await deps.report(r).catch(() => null)) ?? '') : null;
@@ -897,6 +990,8 @@ export function createLoop(deps: LoopDeps) {
               continue;
             }
             const full = deps.verify ? (await deps.verify.verdicts().catch((): Verdict[] => [])).filter((x) => x.run === r.id).pop() : undefined;
+            // the owed fix is a read-only one: without the full verdict it would lack its instructions, so it waits
+            if (extraIds.has(r.id) && !full) { waits.push('채점 기록 읽기 불가'); continue; }
             const original = deps.jobs.brief ? await deps.jobs.brief(r.id).catch(() => null) : null;
             const title = `수정 ${v.attempt + 1}/${MAX_FIXES} — ${r.title.replace(/^수정 \d\/\d — /, '')}`.slice(0, 110);
             const aiMsgRun = isAiMsg(r.root === 'wt' ? r.path : r.cwd);

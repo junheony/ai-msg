@@ -10,6 +10,7 @@
 .cb-btn:disabled { opacity: .5; cursor: default; }
 .cb-state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; font-size: var(--fs-2xs, 12px); font-weight: 600; overflow-wrap: anywhere; }
 .cb-state .ov-pulse { margin-right: 0; }
+.ov-regr { display: block; margin-top: 3px; font-size: var(--fs-2xs, 12px); line-height: 1.45; font-weight: 400; color: var(--muted); word-break: keep-all; overflow-wrap: anywhere; }
 .cb-state.go { color: var(--accent, #2f6fdf); }
 .cb-state.ok { color: var(--hub-ok, #2e8b57); }
 .cb-state.bad { color: var(--hub-bad, #c0392b); }
