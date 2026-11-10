@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HubGame, HubMode } from '../../shared/hub-types';
 import type { ApprovalItem, ControlsState, RunItem } from './controls/types';
-import { DAY_MS, decisionsOf, didOf, headlineOf, humanize, leaksOf, markSeen, modeLabel, runMode, sinceLabel, sinceOf, standText, verbOf, VISIT_GAP_MS } from './briefing';
+import { DAY_MS, decideTally, decisionsOf, didOf, headlineOf, humanize, leaksOf, markSeen, modeLabel, runMode, sinceLabel, sinceOf, standText, verbOf, VISIT_GAP_MS } from './briefing';
 
 const T = Date.parse('2026-11-06T09:00:00Z');
 const MIN = 60_000;
@@ -226,5 +226,32 @@ describe('msg-autopilot marks', () => {
     const ap = (id: string, o: Partial<ApprovalItem> = {}): ApprovalItem => ({ id, from: 'boss', mode: 'msg', kind: 'generic', title: id, detail: '', links: [], createdAt: iso(T), locked: null, hook: false, ...o } as ApprovalItem);
     const d = decisionsOf(ctl({ approvals: { pending: [ap('owner'), ap('merge', { autopilot: '자동 머지' })], decided: [] } }), {}, T);
     expect(d!.items.map((i) => i.item.id)).toEqual(['owner']);
+  });
+});
+
+describe('헤드라인 숫자 = 정하실 일 칸 (boss:count-mismatch)', () => {
+  it('pending 14 with nothing open: the sentence never says "정하실 일은 없고" without naming what is still waiting', () => {
+    const pending = [
+      ...Array.from({ length: 6 }, (_, i) => appr({ id: `old${i}`, createdAt: iso(T - (30 + i) * 60 * MIN) })),
+      ...Array.from({ length: 4 }, (_, i) => appr({ id: `held${i}`, createdAt: iso(T - (10 + i) * MIN) })),
+      appr({ id: 'q1', mode: 'quant', locked: 'mode quant' }), appr({ id: 'q2', mode: 'quant', locked: 'mode quant' }),
+      appr({ id: 'ap1', autopilot: '자동 머지' }), appr({ id: 'ap2', autopilot: '자동 머지' }),
+    ];
+    const d = decisionsOf(ctl({ approvals: { pending, decided: [] } }), { held0: true, held1: true, held2: true, held3: true }, T)!;
+    const t = decideTally(d)!;
+    expect(t).toEqual({ open: 0, old: 6, held: 4, locked: 2 });
+    // every pending request is in exactly one place: the card's lists or the bot's own (autopilot)
+    expect(t.open + t.old + t.held + t.locked + 2).toBe(pending.length);
+    const line = headlineOf({ decide: t.open, leaks: [], ...t });
+    expect(line).not.toBe('정하실 일도, 막힌 곳도 없어요');
+    expect(line).toBe('새로 정하실 일은 없고, 24시간 넘은 요청 6건 · 보류한 일 4건 · 다른 곳에서 정하는 일 2건이 승인함에 따로 있어요');
+  });
+
+  it('the number in the sentence is the number of cards in the list', () => {
+    const c = ctl({ approvals: { decided: [], pending: [appr({ id: 'a' }), appr({ id: 'b' }), appr({ id: 'c' })] } });
+    const d = decisionsOf(c, { b: true }, T)!;
+    const t = decideTally(d)!;
+    expect(headlineOf({ decide: t.open, leaks: [], ...t })).toBe(`정하실 일 ${d.items.length}건만 보시면 돼요`);
+    expect(decideTally(null)).toBeNull();
   });
 });

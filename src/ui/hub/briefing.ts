@@ -354,10 +354,17 @@ export function decisionsOf(ctl: ControlsState | null, held: DecideHeld, now = D
 
 /* ───────── the sentence on top ───────── */
 
-export function headlineOf(o: { decide: number | null; leaks: Leak[]; old?: number }): string {
+/** The numbers the sentence on top and the 정하실 일 card both read, so they cannot disagree. */
+export function decideTally(d: ReturnType<typeof decisionsOf>): { open: number; old: number; held: number; locked: number } | null {
+  return d ? { open: d.items.length, old: d.old.length, held: d.held.length, locked: d.locked.length } : null;
+}
+
+export function headlineOf(o: { decide: number | null; leaks: Leak[]; old?: number; held?: number; locked?: number }): string {
   const bad = o.leaks.filter((l) => l.tone === 'bad');
   if (o.decide) return `정하실 일 ${o.decide}건만 보시면 돼요`;
-  if (o.old && !bad.length) return `새로 정하실 일은 없고, 24시간 넘은 요청 ${o.old}건이 승인함에 접혀 있어요`;
+  if (o.old && !o.held && !o.locked && !bad.length) return `새로 정하실 일은 없고, 24시간 넘은 요청 ${o.old}건이 승인함에 접혀 있어요`;
+  const rest = [o.old ? `24시간 넘은 요청 ${o.old}건` : '', o.held ? `보류한 일 ${o.held}건` : '', o.locked ? `다른 곳에서 정하는 일 ${o.locked}건` : ''].filter(Boolean);
+  if (rest.length && !bad.length) return `새로 정하실 일은 없고, ${rest.join(' · ')}이 승인함에 따로 있어요`;
   if (bad.length) return bad[0]!.who ? `${bad[0]!.who}에서 시간이 가장 많이 새고 있어요` : `${bad[0]!.text}, 여기서 시간이 가장 많이 새고 있어요`;
   if (o.leaks.length) return `정하실 일은 없고, 새는 곳 ${o.leaks.length}곳을 에이전트가 맡을 수 있어요`;
   return '정하실 일도, 막힌 곳도 없어요';

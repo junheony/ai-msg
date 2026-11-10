@@ -2,6 +2,7 @@ import '@fontsource-variable/hahmlet/wght.css';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RESEARCH_CATEGORIES, type ResearchArticle, type ResearchCategory, type ResearchResponse, type ResearchSource } from '../../../shared/research-types';
 import { ExternalIcon, HubIcon, ReloadIcon } from '../HubIcons';
+import { loadErrorText } from '../plain';
 import { liveResearchApi, type ResearchApi } from './api';
 import './research.css';
 
@@ -141,7 +142,7 @@ export function ResearchBody({ api = liveResearchApi }: { api?: ResearchApi }) {
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(async () => {
     try { setData(await api.get()); setError(null); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    catch (e) { setError(loadErrorText(e)); }
   }, [api]);
   useEffect(() => {
     void load();

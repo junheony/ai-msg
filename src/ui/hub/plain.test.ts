@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isTechnical, plain, plainLine } from './plain';
+import { isTechnical, loadErrorText, plain, plainLine } from './plain';
 
 describe('plain', () => {
   it('puts units, files, config keys, ports and English enums into words', () => {
@@ -47,5 +47,15 @@ describe('plain: ports and CLI asides', () => {
   it('drops a bare port after 대시보드 and a parenthesised CLI aside', () => {
     expect(plain('프린터 상태 불러오는 중 (대시보드 8765 응답 10초+)')).toBe('프린터 상태 불러오는 중 (대시보드 응답 10초+)');
     expect(plain('터미널 모드 상단 칩 → Gemini → 다시 로그인 (agy TUI, 끝나면 q)')).toBe('터미널 모드 상단 칩 → Gemini → 다시 로그인');
+  });
+});
+
+describe('loadErrorText', () => {
+  it('a browser timeout is said in plain Korean; the panel\'s own sentence stays', () => {
+    const t = new DOMException('signal timed out', 'TimeoutError');
+    expect(loadErrorText(t)).toBe('상태를 늦게 받아 다시 시도해요. 잠시 뒤 새로고침해 보세요.');
+    expect(loadErrorText(new Error('signal timed out'))).not.toMatch(/signal|timed/);
+    expect(loadErrorText(new TypeError('Failed to fetch'))).toBe('서버에 연결하지 못했어요. 잠시 뒤 다시 불러와 보세요.');
+    expect(loadErrorText(new Error('서버가 응답하지 않았어요 (503). 잠시 뒤 다시 불러와 보세요.'))).toBe('서버가 응답하지 않았어요 (503). 잠시 뒤 다시 불러와 보세요.');
   });
 });

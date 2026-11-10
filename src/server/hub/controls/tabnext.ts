@@ -135,6 +135,18 @@ export function goalTodos(md: string): { text: string; owner: boolean }[] {
 const ETA_BY_WORD: [RegExp, string][] = [[/조사|확인|점검|비교|읽/, '20분'], [/초안|질문지|정리|문서/, '30분'], [/구현|만들|재설계|고치|수정|테스트넷|컨트랙트/, '1~2시간']];
 export const etaOf = (t: string): string => ETA_BY_WORD.find(([re]) => re.test(t))?.[1] ?? '40분';
 
+/** One card per problem: the same title once the numbers (미확인 3분 → 4분) and quotes are set aside, or one wholly inside the other. */
+const recKey = (t: string): string => t.replace(/\d+/g, '#').replace(/[\s'"`·.,:()]/g, '');
+export function dedupeRecs(recs: TabRec[]): TabRec[] {
+  const out: TabRec[] = [];
+  for (const r of recs) {
+    const k = recKey(r.title);
+    if (out.some((x) => { const o = recKey(x.title); return x.id === r.id || o === k || (Math.min(o.length, k.length) >= 8 && (o.includes(k) || k.includes(o))); })) continue;
+    out.push(r);
+  }
+  return out;
+}
+
 /** Cards by rule: the worst alerts first (fix), then the goal file's open items. */
 export function ruleRecs(mode: string, facts: TabFacts | null, todos: { text: string; owner: boolean }[]): TabRec[] {
   const out: TabRec[] = [];
@@ -152,7 +164,7 @@ export function ruleRecs(mode: string, facts: TabFacts | null, todos: { text: st
       brief: `- 목표 항목 "${t.text}" 를 진행한다. 오너 결정이 필요한 부분은 하지 않고 선택지 2~3개와 추천안을 REPORT 에 적는다.`,
     });
   }
-  return out;
+  return dedupeRecs(out);
 }
 
 /** The model's prompt: goal + facts + rule cards → 1~3 picks, JSON only. */
@@ -346,7 +358,7 @@ export function createTabNext(deps: TabNextDeps) {
     const t = now();
     const live = (r: TabRec) => !(s.held[r.id] && Date.parse(s.held[r.id]!) > t) && !s.skipped[r.id];
     // what the loop runs by itself (goal items without an owner word) is shown as "루프가 알아서", not as a button
-    const pool = [...hit.recs, ...rules.filter((r) => !hit!.recs.some((x) => x.id === r.id))].filter(live);
+    const pool = dedupeRecs([...hit.recs, ...rules.filter((r) => !hit!.recs.some((x) => x.id === r.id))]).filter(live);
     const recs = pool.slice(0, 3);
     const auto = rules.filter((r) => r.from === 'goal' && r.lane === 'go' && !recs.some((x) => x.id === r.id)).slice(0, 5).map((r) => ({ ...r, auto: true }));
     return { recs, auto, by: hit.by, open: todos.length };

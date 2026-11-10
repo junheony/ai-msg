@@ -64,3 +64,13 @@
 .ctl-more.agent-detail > summary { font-size: var(--fs-2xs, 12px); color: var(--faint); }
 .ctl-more.agent-detail .ctl-from { margin: 4px 0 0; font-size: var(--fs-2xs, 12px); color: var(--muted); }
 .ctl-more.agent-detail .ctl-branch { display: inline-block; margin-top: 4px; font-size: var(--fs-2xs, 12px); }
+
+/* 정하실 일 sits right under the sentence on top, alone and full width; 한 일 and 새는 곳 share the row below it */
+.ov-three.ov-top, .ov-three.ov-top:has(.ov-decide-list) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "decide"; margin-top: 0; }
+.ov-three.ov-top .ov-ask, .ov-three.ov-top:has(.ov-decide-list) .ov-ask { grid-template-columns: minmax(0, 1fr); }
+@container page (min-width: 640px) {
+  .ov-three.ov-top:has(.ov-decide-list) .ov-ask { grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; align-items: center; }
+  .ov-three.ov-top:has(.ov-decide-list) .ov-ask > :not(.ov-ask-btns) { grid-column: 1; }
+  .ov-three.ov-top:has(.ov-decide-list) .ov-ask-btns { grid-column: 2; grid-row: 1 / span 3; padding-top: 0; }
+  .ov-three.ov-rest, .ov-three.ov-rest:has(.ov-decide-list) { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "did leak"; gap: 0; }
+}

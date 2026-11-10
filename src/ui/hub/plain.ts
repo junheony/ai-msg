@@ -88,3 +88,12 @@ export function saidError(err: string | null | undefined): string {
   const p = plain(err);
   return /[가-힯]/.test(p) && !isTechnical(p) && !/[:/{}[\]]/.test(p) ? p : '응답 없음';
 }
+
+/** A failed panel load in the owner's words: the panel's own Korean sentence stays, the browser's ("signal timed out", "Failed to fetch") does not. */
+export function loadErrorText(e: unknown): string {
+  const msg = e instanceof Error ? e.message : String(e);
+  const name = e instanceof Error ? e.name : '';
+  if (name === 'TimeoutError' || name === 'AbortError' || /time ?out|timed out|abort/i.test(msg)) return '상태를 늦게 받아 다시 시도해요. 잠시 뒤 새로고침해 보세요.';
+  if (/[가-힯]/.test(msg)) return msg;
+  return '서버에 연결하지 못했어요. 잠시 뒤 다시 불러와 보세요.';
+}

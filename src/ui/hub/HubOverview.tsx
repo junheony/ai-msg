@@ -10,7 +10,7 @@ import { useOrgFeed } from './orgApi';
 import { opsMapOf, retitleRuns, type OpsAct } from './opsmap';
 import { relTime, spanText, untilTime } from './time';
 import {
-  approvalText, DECIDE_MAX, decisionsOf, didOf, headlineOf, modeLabel, isLive, LEAK_SHOWN, leaksOf, markSeen, readDecideHeld, readSeen, sinceLabel, sinceOf, standText,
+  approvalText, DECIDE_MAX, decideTally, decisionsOf, didOf, headlineOf, modeLabel, isLive, LEAK_SHOWN, leaksOf, markSeen, readDecideHeld, readSeen, sinceLabel, sinceOf, standText,
   writeDecideHeld, writeSeen, type Decide, type DecideHeld, type Did, type Leak, type Verb,
 } from './briefing';
 import { ApprovalInbox } from './controls/Approvals';
@@ -381,6 +381,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   // muted and tidied cards leave the lists (Hidden lists them with a way back)
   const leaks = useMemo(() => leaksOf(modes, game, st, runs, now).filter((l) => !isHidden(st, l.key, now)), [modes, game, st, runs, now]);
   const decide = useMemo(() => decisionsOf(st, held, now), [st, held, now]);
+  const tally = useMemo(() => decideTally(decide), [decide]);
   const recs = useMemo(() => (st ? recommend({ modes, ctl: st, runs, now }) : null), [modes, st, runs, now]);
   const recIds = useMemo(() => new Set((recs ?? []).map((r) => r.id)), [recs]);
   const map = useMemo(() => opsMapOf({ modes, game, ctl: st, runs, recs, since: window_.since, now, org }), [modes, game, st, runs, recs, window_.since, now, org]);
@@ -466,7 +467,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
       {status && (
         <>
           <header className={`ov-lead ${tone}`} data-testid="hub-lead">
-            <h1 className="ov-say">{headlineOf({ decide: decide ? decide.items.length : null, leaks, old: decide?.old.length })}</h1>
+            <h1 className="ov-say">{headlineOf({ decide: tally ? tally.open : null, leaks, old: tally?.old, held: tally?.held, locked: tally?.locked })}</h1>
             <p className="ov-sub">{sub}</p>
             {weekly.length > 0 && (
               <p className="ov-weekly" data-testid="ov-weekly">
@@ -474,11 +475,13 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
               </p>
             )}
           </header>
+          <div className="ov-three ov-top" data-testid="ov-top">
+            <DecideBlock data={decide} drafts={map.ownerCards} now={now} lockedLabel={st?.lockedLabel ?? ''} onApprove={(d) => { if (busy !== d.item.id) void approve(d); }} onHold={hold} onUnhold={unhold} onReject={setNo} onOpenMode={onOpenMode} st={st} />
+          </div>
           <OpsMap map={map} modes={modes} now={now} fetched={fetched} onOpenMode={onOpenMode} orgLoading={orgRead === undefined} actions={opsActions} onDecide={toDecide} />
-          <div className="ov-three">
+          <div className="ov-three ov-rest">
             <DidBlock did={did} label={label} runs={runs !== null} now={now} onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} onDecide={() => toDecide()} />
             <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} now={now} act={leakAct} onNext={onNext} st={st} />
-            <DecideBlock data={decide} drafts={map.ownerCards} now={now} lockedLabel={st?.lockedLabel ?? ''} onApprove={(d) => { if (busy !== d.item.id) void approve(d); }} onHold={hold} onUnhold={unhold} onReject={setNo} onOpenMode={onOpenMode} st={st} />
           </div>
           {fail && <p className="hub-notice" role="alert">{fail}</p>}
           <div className="ov-folds">

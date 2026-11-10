@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createApprovals } from './approvals';
 import type { EngineState } from './engines';
 import type { JobsService, RunItem } from './jobs';
-import { buildTimeline, createTabNext, goalTodos, parseRecs, ruleRecs } from './tabnext';
+import { buildTimeline, createTabNext, dedupeRecs, goalTodos, parseRecs, ruleRecs } from './tabnext';
 
 const eng = (): EngineState[] => [{ id: 'claude', label: 'Claude', available: true } as EngineState];
 
@@ -41,6 +41,14 @@ describe('탭 다음 할 일', () => {
   it('reads open checklist items and marks owner ones', () => {
     const got = goalTodos('## 할 일\n- [ ] 코인 비교\n- [x] 끝\n- 회사 국가 오너 결정\n## 메모\n- 그냥 메모');
     expect(got).toEqual([{ text: '코인 비교', owner: false }, { text: '회사 국가 오너 결정', owner: true }]);
+  });
+
+  it('the same problem is one card, even when the numbers or the wording around it differ (NEXUS 김치프리미엄 스캔 멈춤)', () => {
+    const r = ruleRecs('nexus', { alerts: [{ level: 'warn', text: '김치프리미엄 스캔 멈춤 · 5분 전' }, { level: 'warn', text: '김치프리미엄 스캔 멈춤 · 6분 전' }] } as never, []);
+    expect(r).toHaveLength(1);
+    const model = { id: 'model:x', title: "김치프리미엄 스캔 멈춤 · 5분 전 원인 찾아 고치기", why: '', eta: '40분', lane: 'go', from: 'model', brief: '- x' } as const;
+    expect(dedupeRecs([model, ...r]).map((x) => x.id)).toEqual(['model:x']);
+    expect(dedupeRecs([...r, { ...model, id: 'model:y', title: '전혀 다른 일 하나' }])).toHaveLength(2);
   });
 
   it('puts alerts before goal items', () => {

@@ -8,6 +8,7 @@ import {
   type ArtistResponse, type ArtistRound, type ArtistStage, type ArtistTrack,
 } from '../../shared/artist-types';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
+import { loadErrorText } from './plain';
 import './artist.css';
 
 export interface ArtistApi { get(round?: string | null): Promise<ArtistResponse> }
@@ -316,7 +317,7 @@ export function ArtistPage({ api = liveArtistApi }: { api?: ArtistApi }) {
   const [asked, setAsked] = useState<string | null>(null);
   const load = useCallback(async () => {
     try { setData(await api.get(asked)); setError(null); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    catch (e) { setError(loadErrorText(e)); }
   }, [api, asked]);
   useEffect(() => { void load(); const t = setInterval(() => { void load(); }, REFRESH_MS); return () => clearInterval(t); }, [load]);
   const round = data?.round ?? null;
