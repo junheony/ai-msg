@@ -15,6 +15,7 @@ import { useTableLabels } from './tableCards';
 // first screen — waits only on its own code.
 const HubPage = lazyNamed(() => import('./HubPage').then((m) => m.HubPage));
 const BlogPage = lazyNamed(() => import('./BlogPanel').then((m) => m.BlogPage));
+const ArtistPage = lazyNamed(() => import('./ArtistPanel').then((m) => m.ArtistPage));
 const ResearchPage = lazyNamed(() => import('./research/ResearchPanel').then((m) => m.ResearchPage));
 
 /**
@@ -39,6 +40,7 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
   useEffect(() => whenIdle(() => { void HubPage.preload(); }), []);
   if (mode === 'msg') return null;
   if (mode === 'blog') return <div className="hub-main" data-mode={mode} ref={tables}><BlogPage /></div>;
+  if (mode === 'artist') return <div className="hub-main" data-mode={mode} ref={tables}><ArtistPage /></div>;
   if (mode === 'research') return <div className="hub-main" data-mode={mode} ref={tables}><ResearchPage /></div>;
   return (
     <CtlProvider value={ctl}>

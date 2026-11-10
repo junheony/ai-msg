@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { ArtistResponse, ArtistRound } from '../../shared/artist-types';
+import { ArtistPage, chapters, decisionLine, normalizeResponse, roundLabel, trackRows, whenText } from './ArtistPanel';
+
+afterEach(cleanup);
+
+const round = (over: Partial<ArtistRound> = {}): ArtistRound => ({
+  id: 'round1', title: 'Suno 작곡 1라운드', startedAt: '2026-11-10T16:39:00+09:00', updatedAt: '2026-11-10T16:46:00+09:00', stage: 'concept',
+  references: [{ artist: '머무르', track: '꿈꾸던 어른이 되었나요?', url: 'https://www.khan.co.kr/article/1', notes: '록 발라드' }],
+  concepts: [{ name: '남겨진 사람', summary: '골목에 남은 사람', chosen: false }, { name: '식은 밥을 데우며', summary: '어른의 밤', chosen: false }],
+  prompts: [{ concept: '남겨진 사람', stylePrompt: 'Midtempo Korean traditional-fusion hip-hop', lyricsDoc: 'lyrics-a.md' }],
+  tracks: [], metrics: [], lessons: [],
+  docs: [{ name: 'round1.md', title: '1라운드 정리', markdown: '# 1라운드 정리\n\n본문 [기사](https://example.com) <script>x</script>' }, { name: 'lyrics-a.md', title: '남겨진 사람', markdown: '# 남겨진 사람\n\n[Verse]\n골목 끝에 등잔만 남고' }],
+  skipped: 0, ...over,
+});
+const response = (over: Partial<ArtistResponse> = {}): ArtistResponse => ({
+  rounds: [{ id: 'round1', title: 'Suno 작곡 1라운드' }], round: round(), roundState: 'ok',
+  playbook: { state: 'ok', markdown: '# 플레이북\n\n## 1. 핵심 교훈 요약\n\n## 2. Suno 프롬프트 플레이북\n' }, updatedAt: null, ...over,
+});
+const page = async (r: ArtistResponse = response()) => { render(<ArtistPage api={{ get: async () => r }} />); return screen.findByTestId('artist-stages'); };
+
+describe('artist helpers', () => {
+  it('names rounds by number and never shows an id that is not one', () => {
+    expect([roundLabel('round1'), roundLabel('round12'), roundLabel('pilot')]).toEqual(['1라운드', '12라운드', '이번 라운드']);
+  });
+  it('asks for a concept only while none is chosen', () => {
+    expect(decisionLine(round())).toMatch(/^컨셉 2안 중 하나를 골라/);
+    expect(decisionLine(round({ concepts: [{ name: 'a', summary: null, chosen: true }] }))).toBeNull();
+    expect(decisionLine(round({ stage: 'generate' }))).toBeNull();
+  });
+  it('puts a metric with no track on its own row', () => {
+    const rows = trackRows([{ title: 'A', status: '생성됨', sunoUrl: null, publishedUrl: null }], [{ title: 'A', plays: 1, likes: null, comments: null, asOf: null }, { title: 'B', plays: 2, likes: null, comments: null, asOf: null }]);
+    expect(rows.map((r) => [r.title, r.metric?.plays ?? null, r.track !== null])).toEqual([['A', 1, true], ['B', 2, false]]);
+  });
+  it('lists the playbook chapters without their numbers', () => {
+    expect(chapters('# T\n## 1. 핵심 교훈 요약\n### 1.1 x\n## 2. 플레이북\n')).toEqual(['핵심 교훈 요약', '플레이북']);
+  });
+  it('shows KST', () => { expect(whenText('2026-11-10T07:46:00Z')).toBe('2026.11.10 16:46'); });
+  it('fills a half-written response instead of failing', () => {
+    const r = normalizeResponse({ round: { id: 'round1', stage: 'weird', concepts: 'x' } });
+    expect(r.round).toMatchObject({ stage: null, concepts: [], tracks: [], docs: [] });
+    expect(r.playbook).toEqual({ state: 'missing', markdown: null });
+    expect(() => normalizeResponse(null)).toThrow();
+  });
+});
+
+describe('ArtistPage', () => {
+  it('leads with the stage and the decision, then the six steps with 컨셉 in progress', async () => {
+    const steps = await page();
+    expect(screen.getByTestId('artist-headline').textContent).toBe('1라운드, 컨셉을 고르는 중이에요');
+    // the decision sits right under the headline
+    expect(screen.getByTestId('artist-headline').nextElementSibling).toBe(screen.getByTestId('artist-decision'));
+    const items = within(steps).getAllByRole('listitem');
+    expect(items.map((li) => li.dataset.state)).toEqual(['done', 'now', 'next', 'next', 'next', 'next']);
+    expect(items[1]!.getAttribute('aria-current')).toBe('step');
+  });
+
+  it('shows 미수집 for tracks, reactions and lessons that do not exist yet', async () => {
+    await page();
+    expect(screen.getByTestId('artist-tracks').textContent).toContain('아직 만든 트랙 없음');
+    expect(within(screen.getByTestId('artist-tracks')).getAllByText('미수집').length).toBeGreaterThanOrEqual(5);
+    expect(screen.getByTestId('artist-lessons').textContent).toContain('미수집');
+  });
+
+  it('puts each prompt and its lyrics under its concept, and does not list the lyrics again with the documents', async () => {
+    await page();
+    const concepts = screen.getByTestId('artist-concepts');
+    expect(concepts.textContent).toContain('Midtempo Korean traditional-fusion hip-hop');
+    expect(concepts.textContent).toContain('골목 끝에 등잔만 남고');
+    // the second concept has no prompt yet
+    expect(within(concepts).getAllByRole('listitem')[1]!.textContent).toContain('미수집');
+    const docs = screen.getByTestId('artist-docs');
+    expect(docs.textContent).toContain('1라운드 정리');
+    expect(docs.textContent).not.toContain('골목 끝에');
+    expect(within(docs).queryAllByRole('tab')).toHaveLength(0);
+  });
+
+  it('renders markdown without raw HTML, and links open outside', async () => {
+    await page();
+    const doc = screen.getByTestId('artist-doc-reader');
+    expect(doc.querySelector('script')).toBeNull();
+    const link = within(doc).getByRole('link', { name: '기사' });
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(screen.getByTestId('artist-playbook').textContent).toContain('핵심 교훈 요약, Suno 프롬프트 플레이북');
+  });
+
+  it('is read-only: the only buttons reload or unfold, and no developer words reach the page', async () => {
+    const long = '# 긴 문서\n\n' + '문단입니다. '.repeat(600);
+    await page(response({ playbook: { state: 'ok', markdown: long } }));
+    const labels = screen.getAllByRole('button').map((b) => b.textContent);
+    expect(labels.every((l) => ['다시 불러오기', '끝까지 읽기', '접기'].includes(l ?? ''))).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '끝까지 읽기' }));
+    expect(screen.getByRole('button', { name: '접기' }).getAttribute('aria-expanded')).toBe('true');
+    const text = document.body.textContent ?? '';
+    for (const word of ['round1', 'round.json', '.md', '~/', '/api/', 'lyrics_file', 'style_prompt', 'undefined', 'null']) expect(text).not.toContain(word);
+  });
+
+  it('says so when there is no round yet, and still shows the playbook', async () => {
+    render(<ArtistPage api={{ get: async () => response({ rounds: [], round: null, roundState: 'missing' }) }} />);
+    expect((await screen.findByTestId('artist-headline')).textContent).toBe('아직 시작한 라운드가 없어요.');
+    expect(screen.getByTestId('artist-playbook')).toBeTruthy();
+  });
+
+  it('says what failed when the first load fails', async () => {
+    render(<ArtistPage api={{ get: async () => { throw new Error('서버가 응답하지 않았어요 (500).'); } }} />);
+    expect(await screen.findByText(/서버가 응답하지 않았어요/)).toBeTruthy();
+  });
+});

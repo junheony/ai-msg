@@ -36,6 +36,7 @@ import type { AuthLoginHub } from './authLogin/hub';
 import type { HubStatusService } from './hub/status';
 import { HUB_PROXY_PREFIX, HUB_PROXY_TARGETS, proxyHubRequest, type ProxyTarget } from './hub/proxy';
 import { BLOG_PREFIX, serveBlog, type BlogService } from './hub/blog';
+import { ARTIST_PREFIX, serveArtist, type ArtistService } from './hub/artist';
 import { RESEARCH_PREFIX, serveResearch, type ResearchService } from './hub/research';
 import { ORG_ACT_PATH, ORG_PREFIX, serveOrg, serveOrgAct, type OrgActDeps, type OrgService } from './hub/org';
 import { GAME_PIPELINE_PATH, HUB_FILE_PREFIX, serveHubFile, serveTextDoc, type HubFileRoots } from './hub/files';
@@ -101,6 +102,8 @@ export type HttpDeps = {
   research?: ResearchService;
   /** 블로그 자동화: `GET /api/hub/blog`, read from the post folders on every request. Absent = 404. */
   blog?: BlogService;
+  /** AI 아티스트 (Suno 작곡): `GET /api/hub/artist[?round=<id>]`, read from ~/artist on every request. Absent = 404. */
+  artist?: ArtistService;
   /** 개요 운영 고리: `GET /api/hub/org`, the org loop's own state files (read-only). Absent = 404. */
   org?: OrgService;
   /**
@@ -928,6 +931,11 @@ export function createRequestHandler(deps: HttpDeps) {
         if (url.pathname === BLOG_PREFIX) {
           if (!deps.blog) { json(res, 404, { error: 'not found' }); return; }
           await serveBlog(deps.blog, req.method, res);
+          return;
+        }
+        if (url.pathname === ARTIST_PREFIX) {
+          if (!deps.artist) { json(res, 404, { error: 'not found' }); return; }
+          await serveArtist(deps.artist, url, req.method, res);
           return;
         }
         if (url.pathname === RESEARCH_PREFIX) {
