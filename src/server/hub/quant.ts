@@ -284,14 +284,14 @@ export function g1Outcome(g1: G1Reading): { pass: boolean | null; chip: string; 
   const known = rows.filter((r) => r.pass !== null).length;
   const pass = g1.verdict.pass;
   if (pass === null) return { pass, chip: '판정 값 없음', reasons: ['결과 파일은 있지만 통과 여부 값이 비어 있음 — 퀀트 채팅에서 결과 파일 확인 필요'], next: '퀀트 채팅에서 결과 파일이 왜 비었는지 먼저 확인합니다.' };
-  if (pass) return { pass, chip: '통과', reasons: [`8개 기준 ${known}개 모두 충족 (실주문 없는 7일 모의 거래 기준)`], next: '8개 기준을 모두 넘었습니다. 다음 단계인 소액 실거래 시험(G2)은 오너 승인이 있어야 시작되며, QUANT 채팅에서 승인합니다.' };
+  if (pass) return { pass, chip: '통과', reasons: [`8개 기준 ${known}개 모두 충족 (실주문 없는 7일 모의 거래 기준)`], next: '8개 기준을 모두 넘었습니다. 다음 단계인 소액 실거래 시험(G2)은 오너 승인이 있어야 시작됩니다.' };
   const n7only = failed.length === 1 && failed[0]!.n === 7;
   return {
     pass, chip: '불통과',
     reasons: known === 0 ? ['결과 파일에 기준별 값이 없음'] : [`8개 기준 중 ${known - failed.length}개 충족 · ${failed.length}개 미달`, ...failed.slice(0, 3).map((r) => `${r.n}번 미달: ${r.why}`)],
     next: n7only
-      ? '수익 기준은 넘었지만 시간초과 청산이 많아 불통과입니다. 정해 둔 기준은 바꾸지 않으므로 이번 결과로 실거래는 하지 않습니다. 다음은 시간초과를 줄이는 조건(오래 안 팔리는 종목 빼기, 보유 시간 조정)을 연구하고, 새 기준을 미리 정한 뒤 7일 모의 거래를 다시 돌리는 것입니다. 시작은 QUANT 채팅에서 정합니다.'
-      : '미달한 기준을 고치는 연구를 먼저 하고, 새 기준을 미리 정한 뒤 7일 모의 거래를 다시 돌립니다. 이번 결과로 실거래는 하지 않습니다. 시작은 QUANT 채팅에서 정합니다.',
+      ? '수익 기준은 넘었지만 시간초과 청산이 많아 불통과입니다. 정해 둔 기준은 바꾸지 않으므로 이번 결과로 실거래는 하지 않습니다. 다음은 시간초과를 줄이는 조건(오래 안 팔리는 종목 빼기, 보유 시간 조정)을 연구하고, 새 기준을 미리 정한 뒤 7일 모의 거래를 다시 돌리는 것입니다.'
+      : '미달한 기준을 고치는 연구를 먼저 하고, 새 기준을 미리 정한 뒤 7일 모의 거래를 다시 돌립니다. 이번 결과로 실거래는 하지 않습니다.',
   };
 }
 export function g1CriteriaItems(g1: G1Reading): { text: string; level: 'ok' | 'warn' | 'info'; hint: string }[] {

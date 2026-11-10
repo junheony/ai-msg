@@ -398,7 +398,7 @@ describe('QUANT current research', () => {
     const [v] = cards(m.page!.sections, /^G1 최종 판정/);
     expect(v).toMatchObject({ badge: '불통과', badgeTone: 'bad', stack: true, note: expect.stringContaining('QUANT 채팅에서 승인') });
     expect(row(v!, /이유/)!.value).toBe('8개 기준 중 7개 충족 · 1개 미달\n7번 미달: 시간초과 청산 17.0% (기준 15% 이하)');
-    expect(row(v!, /다음에 할 일/)!.value).toMatch(/시간초과를 줄이는 조건.*7일 모의 거래를 다시.*QUANT 채팅/);
+    expect(row(v!, /다음에 할 일/)!.value).toMatch(/시간초과를 줄이는 조건.*7일 모의 거래를 다시/);
     // shown once: the run card and the model card no longer repeat the verdict / the interim tally
     const [g1, model] = cards(m.page!.sections, /^지금 검증 중/);
     expect(row(g1!, /최종 판정/)).toBeUndefined();
@@ -413,8 +413,8 @@ describe('QUANT current research', () => {
     const m = await collectQuant(rdeps({ now: NOW_END, files: { [`${G1}/out/G1_verdict.json`]: finalFile({ PASS: true, criteria: { ...FINAL_CRIT, '7 timeout<=15% & DD>=-50만': true } }) } }));
     expect(m.page!.headline).toBe('G1 PAPER 최종 통과 — 8개 기준 모두 충족');
     const [v] = cards(m.page!.sections, /^G1 최종 판정/);
-    expect(v).toMatchObject({ badge: '통과', badgeTone: 'ok' });
-    expect(row(v!, /다음에 할 일/)!.value).toMatch(/오너 승인.*QUANT 채팅/);
+    expect(v).toMatchObject({ badge: '통과', badgeTone: 'ok', note: expect.stringContaining('QUANT 채팅에서 승인') });
+    expect(row(v!, /다음에 할 일/)!.value).toMatch(/오너 승인이 있어야/);
   });
   it('a smoke-run or non-final file is not a verdict', async () => {
     for (const over of [{ smoke: true }, { final: false }]) {
