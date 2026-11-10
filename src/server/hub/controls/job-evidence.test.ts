@@ -10,6 +10,9 @@ it('copies nested evidence without exposing symlinks or mutating originals, pres
   const dest = path.join(root, 'dest');
   await fs.mkdir(path.join(source, 'evidence/nested'), { recursive: true });
   await fs.mkdir(dest);
+  await fs.mkdir(path.join(source, 'logs/nested'), { recursive: true });
+  await fs.writeFile(path.join(source, 'logs/nested/gate-full-tests.log'), 'Tests 7 passed\n');
+  await fs.symlink(path.join(root, 'private'), path.join(source, 'logs/private-link'));
   await fs.writeFile(path.join(source, 'evidence/nested/test.txt'), 'Tests 2 passed\n');
   await fs.writeFile(path.join(root, 'private'), 'outside');
   await fs.symlink(path.join(root, 'private'), path.join(source, 'evidence/link'));
@@ -18,6 +21,13 @@ it('copies nested evidence without exposing symlinks or mutating originals, pres
   await fs.writeFile(path.join(source, 'run.log'), 'old run');
   await fs.writeFile(path.join(source, 'previous-run.log'), 'older run');
   await importJobEvidence(source, dest);
+  expect(await fs.readFile(path.join(dest, 'logs/nested/gate-full-tests.log'), 'utf8')).toBe('Tests 7 passed\n');
+  expect(await fs.lstat(path.join(dest, 'logs/private-link')).catch(() => null)).toBeNull();
+  expect(JSON.parse(await fs.readFile(path.join(dest, 'evidence-import.json'), 'utf8'))).toMatchObject({
+    source, copied: expect.arrayContaining(['logs/nested/gate-full-tests.log']),
+  });
+  await fs.writeFile(path.join(dest, 'logs/nested/gate-full-tests.log'), 'changed log');
+  expect(await fs.readFile(path.join(source, 'logs/nested/gate-full-tests.log'), 'utf8')).toBe('Tests 7 passed\n');
   expect(await fs.readFile(path.join(dest, 'evidence/nested/test.txt'), 'utf8')).toBe('Tests 2 passed\n');
   expect(await fs.lstat(path.join(dest, 'evidence/link')).catch(() => null)).toBeNull();
   expect((await fs.stat(path.join(dest, 'shot.png'))).mtimeMs).toBe(1000);

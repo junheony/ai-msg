@@ -24,7 +24,7 @@ export async function importJobEvidence(source: string, destination: string): Pr
       copied.push(relative);
     }
   }
-  for (const dir of ['evidence', 'shots', 'screenshots']) await copy(dir);
+  for (const dir of ['evidence', 'logs', 'shots', 'screenshots']) await copy(dir);
   for (const name of (await fs.readdir(source)).sort()) {
     if (/\.(?:png|log|txt)$/i.test(name) && !['pid.txt', 'account.txt', 'run.log', 'previous-run.log'].includes(name)) await copy(name);
   }
