@@ -80,6 +80,15 @@ describe('탭 다음 할 일', () => {
     expect(tl.items[0]!.delta).toBe(15);
   });
 
+  it('keeps job-folder ids and repo paths out of the loop timeline', () => {
+    const tl = buildTimeline('video', {
+      decisions: [], verdicts: [],
+      ticks: [{ ts: '2026-11-10T01:00:00Z', acts: [{ ok: true, item: 'jobs:x', act: '오너 몫 (승인함에 이미 있음)', result: '20261110T155527Z-golf-shorts-timeout-60-120-hydrate 를 기다림 · 자동 수리 안 보냄' }, { ok: true, item: 'jobs:x', act: '시작', result: 'BRIEF: 조회수 연구 (repo ~/golf-shorts-automation) 시작' }] }],
+    }, [{ id: 'jobs:x', mode: 'video', title: 't' } as never], t);
+    expect(tl.items.length).toBe(2);
+    for (const it of tl.items) expect(it.text).not.toMatch(/\d{8}T\d{6}|golf-shorts|~\//);
+  });
+
   it('shows rule recs for a page tab and runs one as an MSG job', async () => {
     const { tabs, calls } = make();
     const v = await tabs.view('stable');

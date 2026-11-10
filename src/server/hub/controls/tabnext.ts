@@ -232,7 +232,9 @@ export function lineMode(o: Record<string, unknown>, runModes: Map<string, strin
   return m ? m[1]! : null;
 }
 
-const humanWhy = (s: string) => s.replace(/\b(?:jobs?|wt|design):[\w.-]+/g, '').replace(/\b(?:feat|fix)\/[\w.-]+/g, '').replace(/~\/[\w./-]+/g, '').replace(/·\s*Claude [a-c][^·]*/g, '').replace(/·\s*라우터[^·]*/g, '').replace(/\s{2,}/g, ' ').trim();
+/** Job folders / stamped ids and "(repo ~/x)" asides are for agents: the timeline never shows them (owner 2026-11-10 "너네끼리 써"). */
+const stripAgentIds = (s: string) => s.replace(/\s*\((?:repo|cwd)\s[^)]*\)/g, '').replace(/\b\d{8}T\d{6}Z?-[\w-]+/g, '').replace(/\s+(?:를|을)\s+기다림/g, ' 답을 기다려요').replace(/\s{2,}/g, ' ').trim();
+const humanWhy = (s: string) => stripAgentIds(s).replace(/\b(?:jobs?|wt|design):[\w.-]+/g, '').replace(/\b(?:feat|fix)\/[\w.-]+/g, '').replace(/~\/[\w./-]+/g, '').replace(/·\s*Claude [a-c][^·]*/g, '').replace(/·\s*라우터[^·]*/g, '').replace(/\s{2,}/g, ' ').trim();
 
 /** The loop's last 7 days for one mode: launched, graded (score + change), sent back, autopilot repairs. */
 export function buildTimeline(mode: string, lines: { decisions: Record<string, unknown>[]; verdicts: Record<string, unknown>[]; ticks: Record<string, unknown>[] }, runs: RunItem[], now: number): { items: TabTimelineItem[]; score: TabView['score'] } {
