@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { authChildEnv, authInputLine, authTarget, plainTerminal, scriptInvocation, type AuthAccounts } from './spec';
+import { authChildEnv, authInputLine, authTarget, loginLink, osc8Links, plainTerminal, scriptInvocation, type AuthAccounts } from './spec';
 
 const accounts = (over: Partial<AuthAccounts> = {}): AuthAccounts => ({
   has: (id) => id === 'a' || id === 'b',
@@ -51,13 +51,13 @@ describe('authTarget', () => {
 });
 
 describe('authInputLine', () => {
-  it('a code is one line plus a newline; Enter alone is a newline; a second line or a control character is refused', () => {
-    expect(authInputLine({ text: 'AB-CD' })).toEqual({ line: 'AB-CD\n' });
-    expect(authInputLine({ text: 'AB-CD\n' })).toEqual({ line: 'AB-CD\n' });
-    expect(authInputLine({ enter: true })).toEqual({ line: '\n' });
+  it('a code is one line plus CR; Enter alone is CR (agy reads raw mode, where LF is not Enter); a second line or a control character is refused', () => {
+    expect(authInputLine({ text: 'AB-CD' })).toEqual({ line: 'AB-CD\r' });
+    expect(authInputLine({ text: ' AB-CD\n' })).toEqual({ line: 'AB-CD\r' });
+    expect(authInputLine({ enter: true })).toEqual({ line: '\r' });
     expect(authInputLine({ text: 'rm -rf /\nls' })).toMatchObject({ error: expect.stringContaining('한 줄') });
     expect(authInputLine({ text: 'a\u0001b' })).toMatchObject({ error: expect.stringContaining('문자') });
-    expect(authInputLine({ text: 'x'.repeat(4000) })).toEqual({ line: `${'x'.repeat(4000)}\n` });
+    expect(authInputLine({ text: 'x'.repeat(4000) })).toEqual({ line: `${'x'.repeat(4000)}\r` });
     expect(authInputLine({ text: 'x'.repeat(4001) })).toMatchObject({ error: expect.stringContaining('깁') });
     expect(authInputLine({ text: '' })).toMatchObject({ error: expect.any(String) });
     expect(authInputLine({})).toMatchObject({ error: expect.any(String) });
@@ -83,6 +83,32 @@ describe('scriptInvocation', () => {
     });
     const wideDarwin = scriptInvocation('darwin', '/h/.local/bin/agy', [], { cols: 500 });
     expect('argv' in wideDarwin ? wideDarwin.argv.join(' ') : '').not.toContain('stty');
+  });
+});
+
+describe('arrow keys', () => {
+  it('only up and down, as the ESC [ A / B a terminal sends; nothing mixed with a code', () => {
+    expect(authInputLine({ key: 'up' })).toEqual({ line: '\u001b[A' });
+    expect(authInputLine({ key: 'down' })).toEqual({ line: '\u001b[B' });
+    expect(authInputLine({ key: 'left' })).toMatchObject({ error: expect.any(String) });
+    expect(authInputLine({ key: 'up', text: 'x' })).toMatchObject({ error: expect.any(String) });
+  });
+});
+
+describe('osc8Links and loginLink', () => {
+  // agy's sign-in screen, trimmed: the address only exists as OSC 8 link targets (the visible text is wrapped or a label).
+  const URL = 'https://accounts.google.com/o/oauth2/auth?client_id=c&state=s&scope=a+b';
+  const screen = `Open the URL below:\r\n \u001b]8;;${URL}\u0007https://accounts.google.com/o/oau\u001b]8;;\u0007\r\n`
+    + ` \u001b]8;id=1;${URL}\u001b\\th2/auth?client_id=c\u001b]8;;\u001b\\\r\n \u001b]8;;${URL}\u0007→ Click here to authenticate\u001b]8;;\u0007\r\n`;
+  it('finds the whole address once, with either string terminator', () => {
+    expect(osc8Links(screen)).toEqual([URL]);
+    expect(loginLink(screen)).toBe(URL);
+  });
+  it('ignores non-https and non-Google targets, and a link whose terminator has not arrived yet', () => {
+    expect(loginLink('\u001b]8;;http://accounts.google.com/x\u0007a\u001b]8;;\u0007')).toBeNull();
+    expect(loginLink('\u001b]8;;https://evil.test/accounts.google.com\u0007a\u001b]8;;\u0007')).toBeNull();
+    expect(loginLink(`\u001b]8;;${URL.slice(0, 30)}`)).toBeNull();
+    expect(osc8Links('\u001b]8;;https://x.test/a b\u0007')).toEqual([]);
   });
 });
 

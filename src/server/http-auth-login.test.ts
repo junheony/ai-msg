@@ -74,6 +74,7 @@ describe('/api/auth-login', () => {
     expect((await post('/api/auth-login', { seat: 'a' })).status).toBe(409);
 
     pty!.push('open https://claude.ai/login?code=1\n');
+    pty!.push('\u001b]8;;https://accounts.google.com/o/oauth2/auth?x=1\u0007Click here\u001b]8;;\u0007\n');
     const stream = await fetch(`${base}/api/auth-login/${body.id}/stream`, { headers: { cookie } });
     expect(stream.status).toBe(200);
     expect(stream.headers.get('content-type')).toContain('text/event-stream');
@@ -91,9 +92,12 @@ describe('/api/auth-login', () => {
     };
     await readSome();
     expect(text).toContain('https://claude.ai/login');
+    expect(text).toContain('event: link\ndata: {"url":"https://accounts.google.com/o/oauth2/auth?x=1"}');
 
+    expect((await post(`/api/auth-login/${body.id}/input`, { key: 'down' })).status).toBe(200);
+    expect((await post(`/api/auth-login/${body.id}/input`, { key: 'tab' })).status).toBe(400);
     expect((await post(`/api/auth-login/${body.id}/input`, { text: 'OK-CODE' })).status).toBe(200);
-    expect(pty!.written).toBe('OK-CODE\n');
+    expect(pty!.written).toBe('\u001b[BOK-CODE\r');
     const deadline = Date.now() + 2000;
     while (!text.includes('event: exit') && Date.now() < deadline) await readSome();
     expect(text).toContain('event: exit');

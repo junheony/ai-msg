@@ -51,18 +51,20 @@ describe('AuthTerminal', () => {
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/cancel'))).toBe(true));
   });
 
-  it('sends Enter once when agy prints its login menu', async () => {
+  it('agy: shows the sign-in link with a copy button, folds the raw screen, and sends arrows and the code', async () => {
+    const URL = 'https://accounts.google.com/o/oauth2/auth?client_id=c&state=s';
     const calls: string[] = [];
     const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
       if (typeof init?.body === 'string') calls.push(init.body);
       if (url === '/api/auth-login' && init?.method === 'POST') {
-        return new Response(JSON.stringify({ id: '22222222-2222-4222-8222-222222222222', label: 'agy', seat: 'g1' }), { status: 200 });
+        return new Response(JSON.stringify({ id: '22222222-2222-4222-8222-222222222222', label: 'HOME=~/.agy-g2 agy', seat: 'g2' }), { status: 200 });
       }
       if (String(url).endsWith('/stream')) {
         const enc = new TextEncoder();
         return new Response(new ReadableStream({
           start(controller) {
-            controller.enqueue(enc.encode('event: out\ndata: {"text":"Select login method:\\n1. Google OAuth\\n"}\n\n'));
+            controller.enqueue(enc.encode('event: out\ndata: {"text":"Select login method:\\n> 1. Google OAuth\\n"}\n\n'));
+            controller.enqueue(enc.encode(`event: link\ndata: ${JSON.stringify({ url: URL })}\n\n`));
           },
         }), { status: 200 });
       }
@@ -70,8 +72,36 @@ describe('AuthTerminal', () => {
       if (String(url).endsWith('/cancel')) return new Response(JSON.stringify({ ok: true }), { status: 200 });
       return new Response('no', { status: 404 });
     });
-    const { unmount } = render(<AuthTerminal seat="g1" title="Gemini" onClose={() => {}} fetchFn={fetchFn as unknown as typeof fetch} />);
-    await waitFor(() => expect(calls.filter((b) => b === '{"enter":true}')).toHaveLength(1));
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const { unmount } = render(<AuthTerminal seat="g2" title="Gemini 2" onClose={() => {}} fetchFn={fetchFn as unknown as typeof fetch} />);
+    const open = await screen.findByRole('link', { name: 'Google 로그인 열기' });
+    expect(open.getAttribute('href')).toBe(URL);
+    expect(open.getAttribute('target')).toBe('_blank');
+    expect(screen.getByTestId('auth-out').closest('details')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '주소 복사' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(URL));
+    expect(await screen.findByRole('button', { name: '복사됨' })).toBeTruthy();
+    // The server picks the menu item; the window itself sends nothing until the owner does.
+    expect(calls.filter((b) => b.includes('enter') || b.includes('key'))).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: '아래' }));
+    await waitFor(() => expect(calls).toContain('{"key":"down"}'));
+    fireEvent.change(screen.getByTestId('auth-code'), { target: { value: '4/abc' } });
+    fireEvent.click(screen.getByRole('button', { name: '보내기' }));
+    await waitFor(() => expect(calls).toContain('{"text":"4/abc"}'));
+    expect(await screen.findByText(/확인 중/)).toBeTruthy();
+    unmount();
+  });
+
+  it('a Claude seat has no arrow keys', async () => {
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/auth-login' && init?.method === 'POST') return new Response(JSON.stringify({ id: '33333333-3333-4333-8333-333333333333', label: 'claude auth login', seat: 'a' }), { status: 200 });
+      if (String(url).endsWith('/stream')) return new Response(new ReadableStream({ start() {} }), { status: 200 });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+    const { unmount } = render(<AuthTerminal seat="a" title="A" onClose={() => {}} fetchFn={fetchFn as unknown as typeof fetch} />);
+    expect(await screen.findByRole('button', { name: 'Enter' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '아래' })).toBeNull();
     unmount();
   });
 });

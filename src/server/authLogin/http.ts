@@ -11,7 +11,7 @@ function sse(res: http.ServerResponse, event: string, data: unknown): void {
 
 /**
  * POST /api/auth-login {seat} starts the allowlisted login. GET …/:id/stream is the terminal text (SSE).
- * POST …/:id/input writes one line (the code) or a bare Enter. POST …/:id/cancel stops it.
+ * POST …/:id/input writes one line (the code), a bare Enter, or an arrow key. POST …/:id/cancel stops it.
  * Returns true when the path belonged to this feature.
  */
 export async function handleAuthLogin(
@@ -50,6 +50,7 @@ export async function handleAuthLogin(
     res.write(':\n\n');
     const sub = hub.subscribe(id, (ev) => {
       if (ev.type === 'out') sse(res, 'out', { text: ev.text });
+      else if (ev.type === 'link') sse(res, 'link', { url: ev.url });
       else if (ev.type === 'error') sse(res, 'error', { message: ev.message });
       else { sse(res, 'exit', { code: ev.code }); if (!res.writableEnded) res.end(); }
     });
@@ -58,7 +59,7 @@ export async function handleAuthLogin(
     return true;
   }
   if (action === 'input' && req.method === 'POST') {
-    let body: { text?: unknown; enter?: unknown } = {};
+    let body: { text?: unknown; enter?: unknown; key?: unknown } = {};
     try { body = JSON.parse(await readBody(req, 8192)) as typeof body; } catch { json(res, 400, { error: '잘못된 요청입니다' }); return true; }
     const line = authInputLine(body);
     if ('error' in line) { json(res, 400, { error: line.error }); return true; }

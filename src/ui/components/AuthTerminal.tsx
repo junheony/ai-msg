@@ -25,7 +25,8 @@ export function linkify(text: string): ReactNode[] {
 
 /**
  * A small window that runs one allowlisted login (`claude auth login`, `codex login`, `grok login --device-auth`,
- * or `agy` for one Gemini seat). The only thing that can be sent is a pasted code or Enter. There is no shell.
+ * or `agy` for one Gemini seat). The only things that can be sent are a pasted code, Enter, and ↑/↓. There is no shell.
+ * The server picks agy's "Google OAuth" menu item itself and sends the sign-in address as its own `link` event.
  */
 export function AuthTerminal({ seat, title, onClose, onLoggedIn, fetchFn = fetch }: {
   seat: string;
@@ -41,6 +42,9 @@ export function AuthTerminal({ seat, title, onClose, onLoggedIn, fetchFn = fetch
   const [error, setError] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [sending, setSending] = useState(false);
+  const [link, setLink] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [codeSent, setCodeSent] = useState(false);
   const idRef = useRef<string | null>(null);
   const outRef = useRef<HTMLPreElement>(null);
   const onCloseRef = useRef(onClose);
@@ -81,6 +85,9 @@ export function AuthTerminal({ seat, title, onClose, onLoggedIn, fetchFn = fetch
             if (ev.event === 'out') {
               const text = (JSON.parse(ev.data) as { text?: string }).text ?? '';
               setOut((prev) => (prev + text).slice(-16_000));
+            } else if (ev.event === 'link') {
+              const url = (JSON.parse(ev.data) as { url?: string }).url ?? '';
+              if (/^https:\/\//.test(url)) setLink(url);
             } else if (ev.event === 'error') {
               setError((JSON.parse(ev.data) as { message?: string }).message ?? '로그인 창이 닫혔습니다');
             } else if (ev.event === 'exit') {
@@ -99,23 +106,19 @@ export function AuthTerminal({ seat, title, onClose, onLoggedIn, fetchFn = fetch
 
   useEffect(() => { if (outRef.current) outRef.current.scrollTop = outRef.current.scrollHeight; }, [out]);
 
-  const menuSent = useRef(false);
-  useEffect(() => {
-    if (menuSent.current || phase !== 'open' || !idRef.current) return;
-    if (!/Select login method/.test(out)) return;
-    menuSent.current = true;
-    void fetchFn(`/api/auth-login/${idRef.current}/input`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enter: true }),
-    }).catch(() => {});
-  }, [out, phase, fetchFn]);
-
-  const note = seat === 'g1' || seat === 'g2'
-    ? '이 창은 그 자리의 agy 만 실행합니다. Enter 가 Google 로그인을 고릅니다. 한 줄로 나온 주소를 열어 로그인하고, 브라우저가 준 코드를 붙여 넣으세요.'
+  const agy = seat === 'g1' || seat === 'g2';
+  const note = agy
+    ? '이 창은 그 자리의 agy 만 실행합니다. Google 로그인은 자동으로 골라집니다. 아래 버튼으로 로그인한 뒤 브라우저가 준 코드를 붙여 넣으세요.'
     : seat === 'x1' || seat === 'x2'
       ? '이 창은 grok login --device-auth 만 실행합니다. 나온 주소와 코드를 다른 기기에서 입력하고, 이 창은 로그인이 끝날 때까지 열어 두세요.'
       : '이 창은 로그인 명령만 실행합니다. 다른 명령은 입력할 수 없습니다. 주소가 나오면 눌러 로그인하고, 받은 코드를 아래에 붙여 넣으세요.';
 
-  const send = async (body: { text?: string; enter?: boolean }) => {
+  const copy = async () => {
+    if (!link) return;
+    try { await navigator.clipboard.writeText(link); setCopied(true); } catch { setError('복사하지 못했습니다 — 버튼을 길게 눌러 주소를 복사하세요'); }
+  };
+
+  const send = async (body: { text?: string; enter?: boolean; key?: 'up' | 'down' }) => {
     const id = idRef.current;
     if (!id || sending || phase !== 'open') return;
     setSending(true);
@@ -124,7 +127,7 @@ export function AuthTerminal({ seat, title, onClose, onLoggedIn, fetchFn = fetch
       if (!r.ok) {
         const j = await r.json().catch(() => ({})) as { error?: string };
         setError(j.error ?? '보내지 못했습니다');
-      } else if (body.text) setCode('');
+      } else if (body.text) { setCode(''); setCodeSent(true); setError(null); }
     } catch { setError('보내지 못했습니다'); }
     finally { setSending(false); }
   };
@@ -135,7 +138,21 @@ export function AuthTerminal({ seat, title, onClose, onLoggedIn, fetchFn = fetch
         <SheetHead title={`${title} 다시 로그인`} onClose={onClose} autoFocus={false} />
         <p className="auth-note">{note}</p>
         {label && <p className="auth-note"><code>{label}</code></p>}
-        <pre ref={outRef} className="auth-term-out" role="log" aria-live="polite" data-testid="auth-out">{out ? linkify(out) : (phase === 'starting' ? '여는 중…' : '')}</pre>
+        {link && phase !== 'done' && (
+          <div className="auth-link" data-testid="auth-link">
+            <a className="btn primary" href={link} target="_blank" rel="noreferrer">Google 로그인 열기</a>
+            <button type="button" className="btn" onClick={() => void copy()}>{copied ? '복사됨' : '주소 복사'}</button>
+          </div>
+        )}
+        {link && phase === 'open' && <p className="auth-note">{codeSent ? '확인 중… 로그인이 확인되면 이 창이 저절로 끝납니다. 오류가 보이면 Enter 를 누르고 다시 시도하세요.' : '로그인을 마치면 브라우저에 코드가 나옵니다. 복사해서 아래에 붙여 넣으세요.'}</p>}
+        {link ? (
+          <details className="auth-term-more">
+            <summary>agy 화면 보기</summary>
+            <pre ref={outRef} className="auth-term-out" role="log" data-testid="auth-out">{linkify(out)}</pre>
+          </details>
+        ) : (
+          <pre ref={outRef} className="auth-term-out" role="log" aria-live="polite" data-testid="auth-out">{out ? linkify(out) : (phase === 'starting' ? '여는 중…' : '')}</pre>
+        )}
         {error && <p className="auth-note update-error" role="alert">{error}</p>}
         {phase === 'done' && <p className="auth-note" role="status">로그인됐습니다.</p>}
         {phase === 'open' && (
@@ -143,6 +160,10 @@ export function AuthTerminal({ seat, title, onClose, onLoggedIn, fetchFn = fetch
             <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="코드 붙여넣기" aria-label="로그인 코드" data-testid="auth-code" />
             <button type="submit" className="btn primary" disabled={sending || !code.trim()}>보내기</button>
             <button type="button" className="btn ghost" disabled={sending} onClick={() => void send({ enter: true })}>Enter</button>
+            {agy && <>
+              <button type="button" className="btn ghost" disabled={sending} aria-label="위" onClick={() => void send({ key: 'up' })}>↑</button>
+              <button type="button" className="btn ghost" disabled={sending} aria-label="아래" onClick={() => void send({ key: 'down' })}>↓</button>
+            </>}
           </form>
         )}
         {phase !== 'open' && phase !== 'starting' && <button type="button" className="btn" onClick={onClose}>닫기</button>}
