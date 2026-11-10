@@ -57,6 +57,12 @@ describe('deploy queue', () => {
     await s.q.request('a', '1');
     expect(await s.q.flush()).toMatchObject({ action: 'wait' });
   });
+  it('an activity file from an earlier process says nothing about this one', async () => {
+    const s = await setup();
+    s.setAct({ pid: 99, draining: true, running: 3 });
+    await s.q.request('a', '1');
+    expect(await s.q.flush()).toMatchObject({ action: 'signaled' });
+  });
   it('the same request twice is one; an empty queue is idle', async () => {
     const s = await setup();
     expect(await s.q.flush()).toEqual({ action: 'idle' });

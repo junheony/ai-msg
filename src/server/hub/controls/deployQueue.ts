@@ -28,7 +28,7 @@ export interface DeployQueueDeps {
   now?: () => number;
   /** The service's main pid, null when it is not running. */
   mainPid: () => Promise<number | null>;
-  /** What the server's activity file says (null: unreadable — treated as unknown, not as idle). */
+  /** What the server's activity file says (null: unreadable — unknown, not idle; no file: the server is idle, it writes one only when its activity changes). */
   activity: () => Promise<ServerActivity>;
   /** Sends SIGUSR2 (graceful drain) to `pid`. */
   drainSignal: (pid: number) => Promise<void>;
@@ -72,7 +72,9 @@ export function createDeployQueue(d: DeployQueueDeps) {
       if (pid === null) return { action: 'wait', why: 'ai-msg.service 가 실행 중이 아님 (systemd 가 알아서 올림)', pending: list.length };
       // A new process (pid changed) means the last signal did its job: the queued requests were served by it.
       if (st.signalPid !== null && st.signalPid !== pid) { await write(pendingFile, list.filter((r) => r.at > st.lastSignalAt)); await write(stateFile, { ...st, signalPid: null }); await log({ ev: 'served', pid }); return this.flush(); }
-      const act = await d.activity();
+      let act = await d.activity();
+      // the file belongs to an earlier process: this one has had no activity since it started
+      if (act && act.pid !== null && act.pid !== pid) act = { pid, draining: false, running: 0 };
       if (act?.draining || st.signalPid === pid) return { action: 'wait', why: '이미 재시작 대기(drain) 중 — 신호를 다시 보내지 않음', pending: list.length };
       const sinceLast = now() - st.lastSignalAt;
       if (sinceLast < MIN_GAP_MS) return { action: 'wait', why: `마지막 재시작 신호 후 ${Math.ceil((MIN_GAP_MS - sinceLast) / 60_000)}분 더 모음`, pending: list.length };
@@ -105,7 +107,9 @@ export function liveDeployQueue(root: string, configDir: string = process.env.DE
         const a = JSON.parse(await fs.readFile(path.join(configDir, 'activity.json'), 'utf8')) as { pid?: number; draining?: boolean; sessions?: { running?: boolean; bg?: number }[] };
         if (!Array.isArray(a.sessions)) return null;
         return { pid: typeof a.pid === 'number' ? a.pid : null, draining: a.draining === true, running: a.sessions.filter((x) => x.running || (x.bg ?? 0) > 0).length };
-      } catch { return null; }
+      } catch (err) {
+        return (err as NodeJS.ErrnoException).code === 'ENOENT' ? { pid: null, draining: false, running: 0 } : null;
+      }
     },
     // --kill-whom=main + SIGUSR2 = drain (running turns finish). Never SIGTERM twice, never SIGKILL.
     drainSignal: async () => { await run('systemctl', ['--user', 'kill', '--kill-whom=main', '--signal=SIGUSR2', UNIT]); },
