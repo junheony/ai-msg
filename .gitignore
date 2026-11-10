@@ -23,3 +23,7 @@ Thumbs.db
 # local agent/tool state
 .omc/
 .claude/
+
+# python bytecode (pytest writes these; tracked copies made every test run dirty the tree)
+__pycache__/
+*.pyc
