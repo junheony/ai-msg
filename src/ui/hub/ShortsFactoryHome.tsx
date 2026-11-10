@@ -3,7 +3,7 @@
  * Read-only except 공장 막힌 작업 (FactoryBlockers.tsx) and 크로스포스팅 할 일 (CrosspostTodo.tsx), whose buttons go through the hub controls' confirm step. Every unknown is a word (미공개 · 미수집 · 측정 불가), never a 0 or a bar.
  */
 import { useState } from 'react';
-import type { HubState, SfBlocker, SfLongform, SfLongformItem, SfRoutineRow, SfAccountState, SfCalendar, SfCalendarDay, SfChannel, SfDistribution, SfFile, SfUploadState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPlatformId, ShortsFactoryView } from '../../shared/hub-types';
+import type { HubState, SfBlocker, SfLongform, SfLongformItem, SfRoutineRow, SfAccountState, SfChannel, SfDistribution, SfFile, SfUploadState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPlatformId, ShortsFactoryView } from '../../shared/hub-types';
 import { SF_LEDGER_STATUSES, SF_PLATFORMS } from '../../shared/hub-types';
 import { Kpi, Lead } from './HubPage';
 import { useCtl } from './controls/context';
@@ -11,6 +11,8 @@ import { CrosspostTodo, VideoText, videoTime, type CrosspostApi } from './Crossp
 import { FactoryBlockers, TrendRefs, type FactoryApi } from './FactoryBlockers';
 import { Spark } from './HubSections';
 import { relTime } from './time';
+import { ScheduleGrid } from './ScheduleGrid';
+import { CardButtons } from './controls/CardButtons';
 import './shorts.css';
 
 export type VideoProject = 'studio' | 'factory';
@@ -114,37 +116,6 @@ function Channels({ sf, now }: { sf: ShortsFactoryView; now: number }) {
   );
 }
 
-function Calendar({ cal, channels: known }: { cal: SfCalendar; channels: SfChannel[] }) {
-  const [expanded, setExpanded] = useState(false);
-  const channels = known.length; const ids = new Set(known.map((c) => c.id));
-  // Coverage counts distinct known channels with a booking, so two videos on one channel never hide a channel with none.
-  const booked = (d: SfCalendarDay | undefined) => (d ? new Set(d.items.filter((i) => i.kind === 'scheduled' && ids.has(i.channelId)).map((i) => i.channelId)).size : 0);
-  const scheduledTomorrow = booked(cal.days.find((d) => d.tomorrow));
-  const note = cal.unavailable ? `${fileWords(cal.unavailable)} · 예정·게시를 그릴 수 없다` : `${cal.days[0]?.date.slice(5)} – ${cal.days.at(-1)?.date.slice(5)} · 내일 예정 ${scheduledTomorrow}/${channels}`;
-  return (
-    <Sec title="캘린더 KST" note={note} testid="sf-calendar" className={cal.unavailable ? 'sf-cal-off' : ''}>
-      <button type="button" className="sf-chip" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '오늘·내일만 보기' : '2주 보기'}</button>
-      {expanded && <div className="sf-cal-head" aria-hidden="true">{['월', '화', '수', '목', '금', '토', '일'].map((d) => <span key={d}>{d}</span>)}</div>}
-      <ol className={`sf-cal${expanded ? '' : ' sf-cal-near'}`} aria-label={expanded ? '2주 캘린더' : '오늘과 내일 캘린더'}>
-        {cal.days.filter((d) => expanded || d.today || d.tomorrow).map((d) => {
-          const sched = booked(d);
-          const gap = d.tomorrow && !cal.unavailable && channels > 0 && sched < channels;
-          return (
-            <li key={d.date} className={`sf-day${d.today ? ' today' : ''}${d.tomorrow ? ' tomorrow' : ''}${gap ? ' gap' : ''}`} data-testid={`sf-day-${d.date}`}>
-              <span className="sf-dn"><b>{d.date.slice(5)}</b> <span className="sf-dow">{d.dow}</span>{d.today && <em>오늘</em>}{d.tomorrow && <em>내일</em>}</span>
-              {d.items.length ? (
-                <ul>{d.items.map((it, k) => <li key={k} className={`sf-it ${it.kind}`} title={it.title ?? undefined}><i className={`hub-dot ${it.kind === 'published' ? 'ok' : 'info'}`} /><span className="sf-tm">{it.time}</span><span className="sf-ch">{it.channelName}</span>{it.title && <details className="sf-cal-title"><summary>영상 제목 보기</summary>{it.title}</details>}</li>)}</ul>
-              ) : <span className="sf-none">{cal.unavailable ? '' : '—'}</span>}
-              {gap && <span className="sf-gap">예정 {sched}/{channels}</span>}
-            </li>
-          );
-        })}
-      </ol>
-      <p className="sf-rule"><i className="hub-dot info" /> 예정 · <i className="hub-dot ok" /> 게시 · 채널의 계획 시각은 예정으로 치지 않는다.</p>
-    </Sec>
-  );
-}
-
 function Platforms({ channels }: { channels: SfChannel[] }) {
   const KO: Record<string, { text: string; cls: string }> = { live: { text: '개설', cls: 'ok' }, none: { text: '미개설', cls: 'na' }, unknown: { text: '미확인', cls: 'warn' } };
   return (
@@ -181,9 +152,23 @@ function SetupChip({ setup, fields, note }: { setup: Record<string, boolean>; fi
   return <span className={`sf-setup ${done === keys.length ? 'ok' : 'warn'}`} title={title} data-testid="sf-setup">설정 {done}/{keys.length}</span>;
 }
 
+/** A 계정 없음 (on a platform that is not just planned) or 막힘 cell: what the 해결 buttons get. null = nothing to fix there. */
+export function stuckCell(d: SfDistribution, channelId: string, platformId: string): { channelId: string; platformId: string; channel: string; platform: string; state: string; why: string } | null {
+  const c = d.channels.find((x) => x.id === channelId); const p = d.platforms.find((x) => x.id === platformId);
+  const cell = c?.cells[platformId];
+  if (!c || !p || !cell) return null;
+  const none = cell.accountState === 'none' && p.status !== 'planned';
+  if (!none && !cell.blockers.length) return null;
+  const state = [none ? '계정 없음' : null, cell.blockers.length ? `막힘 ${cell.blockers.length}` : null].filter(Boolean).join(' · ');
+  const why = cell.blockers.length ? cell.blockers.join(' / ') : `${p.name} 계정이 아직 없어 이 채널 영상이 ${p.name}에 올라가지 않아요`;
+  return { channelId: c.id, platformId: p.id, channel: c.name, platform: p.name, state, why };
+}
+
 function DistMatrix({ d }: { d: SfDistribution }) {
   const [focus, setFocus] = useState<string>('all');
+  const [pick, setPick] = useState<{ ch: string; pf: string } | null>(null);
   const nameOf = new Map(d.channels.map((c) => [c.id, c.name]));
+  const picked = pick ? stuckCell(d, pick.ch, pick.pf) : null;
   const shorts = (focus === 'all' ? d.shorts : d.shorts.filter((s) => s.channel === focus)).slice(0, 40);
   const ready = (pid: string) => d.channels.filter((c) => c.cells[pid]?.accountState === 'ready').length;
   return (
@@ -208,6 +193,7 @@ function DistMatrix({ d }: { d: SfDistribution }) {
                       {cell.views !== null && <span className="sf-dim">조회 {int(cell.views)}</span>}
                       {cell.setup && <SetupChip setup={cell.setup} fields={d.setupFields ?? []} note={cell.setupNote ?? null} />}
                       {cell.blockers.length > 0 && <span className="sf-blk" title={cell.blockers.join('\n')}>막힘 {cell.blockers.length}</span>}
+                      {stuckCell(d, c.id, p.id) && <button type="button" className={`sf-fix${pick?.ch === c.id && pick.pf === p.id ? ' on' : ''}`} aria-pressed={pick?.ch === c.id && pick.pf === p.id} data-testid={`sf-fix-${c.id}-${p.id}`} onClick={() => setPick(pick?.ch === c.id && pick.pf === p.id ? null : { ch: c.id, pf: p.id })}>해결</button>}
                     </td>
                   );
                 })}
@@ -217,6 +203,12 @@ function DistMatrix({ d }: { d: SfDistribution }) {
           <tfoot><tr><td>합계</td>{d.platforms.map((p) => { const t = d.totals[p.id]; return <td key={p.id} className="sf-cnts">{t && COUNT_ORDER.some((k) => t[k]) ? COUNT_ORDER.filter((k) => t[k]).map((k) => <span key={k} className={`sf-cnt ${UPLOAD_KO[k].cls}`}>{UPLOAD_KO[k].text} {t[k]}</span>) : <NA text="—" />}</td>; })}</tr></tfoot>
         </table>
       </div>
+      {picked && (
+        <div className="sf-fix-panel" data-testid="sf-fix-panel">
+          <p><b>{picked.channel} · {picked.platform}</b> · {picked.state}</p>
+          <CardButtons main={['investigate', 'repair']} card={{ key: `video:platform:${picked.channelId}:${picked.platformId}`, mode: 'video', who: '영상 스튜디오', text: `${picked.channel} ${picked.platform} ${picked.state}`, why: picked.why }} />
+        </div>
+      )}
       {d.blockers.length > 0 && (
         <ul className="sf-list warn" data-testid="sf-dist-blockers">
           {d.blockers.filter((b) => !b.text.endsWith('계정 없음')).map((b, i) => <li key={i}><b>{b.channel}</b> · {d.platforms.find((p) => p.id === b.platform)?.name ?? b.platform} · {b.text}</li>)}
@@ -244,7 +236,7 @@ function DistMatrix({ d }: { d: SfDistribution }) {
           </table>
         </div>
       </details>
-      <p className="sf-rule">계정: 준비됨 · 이름 대기 · 개설됨 · 계정 없음. 업로드: 대기 · 예약 · 게시 · 실패 (* = 예약 시각이 지나 게시로 간주). 채널명을 누르면 아래 목록이 그 채널만 보인다.</p>
+      <p className="sf-rule">계정: 준비됨 · 이름 대기 · 개설됨 · 계정 없음. '해결'을 누르면 아래에 원인 조사·수리 버튼이 나와요. 업로드: 대기 · 예약 · 게시 · 실패 (* = 예약 시각이 지나 게시로 간주). 채널명을 누르면 아래 목록이 그 채널만 보인다.</p>
     </Sec>
   );
 }
@@ -462,7 +454,8 @@ export function ShortsFactoryHome({ sf, now, crosspostApi, factoryApi, onRefresh
       <section className="sec open-static" aria-label="Shorts 공장 주의" data-testid="sf-alerts">
         <div className="sh"><span className="sec-title">주의</span>{warn < sf.alerts.length && <span className="n">참고 {sf.alerts.length - warn}</span>}<span className="cnt">{sf.alerts.length}</span></div>
         <ul className="sf-list">{sf.alerts.filter((a) => !a.text.includes('예약 없음')).map((a, index) => <li key={index}><VideoText text={a.text} fallback="운영 상태 확인이 필요해요" />{a.hint && <VideoText text={a.hint} fallback="상세 내용을 확인한 뒤 조치해 주세요." />}</li>)}</ul>
-        {sf.alerts.some((a) => a.text.includes('예약 없음')) && <details className="sf-reservation"><summary>내일 예약 없는 채널 {sf.alerts.filter((a) => a.text.includes('예약 없음')).length}개</summary><ul className="sf-list">{sf.alerts.filter((a) => a.text.includes('예약 없음')).map((a, index) => <li key={index}><VideoText text={a.text} /><VideoText text={a.hint} /></li>)}</ul></details>}
+        {/* the channels themselves are the empty 내일 cells of 예약표 below: one number here, not a second list */}
+        {sf.alerts.some((a) => a.text.includes('예약 없음')) && <p className="sf-reservation" data-testid="sf-reservation">내일 예약 없는 채널 {sf.alerts.filter((a) => a.text.includes('예약 없음')).length}개 · 아래 예약표의 빈 칸</p>}
       </section>
       {fb !== undefined && (fb ? <FactoryBlockers fb={fb} now={now} api={fbApi} onChanged={onRefresh} />
         : <section className="sec open-static sf-sec" data-testid="sf-factory" aria-label="공장 막힌 작업"><div className="sh"><span className="sec-title">공장 막힌 작업</span></div><div className="b"><div className="sec-empty" data-testid="sf-fb-error">막힌 작업을 불러오지 못했어요</div></div></section>)}
@@ -471,7 +464,7 @@ export function ShortsFactoryHome({ sf, now, crosspostApi, factoryApi, onRefresh
       {sf.routines && sf.routines.length > 0 && <Routines rows={sf.routines} now={now} />}
       <Channels sf={sf} now={now} />
       {sf.longform ? <Longform lf={sf.longform} now={now} /> : null}
-      <Calendar cal={sf.calendar} channels={sf.channels} />
+      <ScheduleGrid cal={sf.calendar} channels={sf.channels} flow={sf.uploadFlow} now={now} />
       {sf.distribution ? <DistMatrix d={sf.distribution} /> : null}
       <details className="sf-operations"><summary>운영 상세</summary><div className="sf-grid">
         {!sf.distribution && <Platforms channels={sf.channels} />}

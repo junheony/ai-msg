@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCalendar, buildShortsView, collectShorts, kstTomorrow, ledgerStatusOf, normalizeLedgerStatusLabel, parseChannels, parseClaudePick, parseCodex, parseDf, parseDistribution, parseHistory, parseLedger, parseStatus, redact, parseBlockers, parseCrosspostTodo, crosspostErrorKo, parseFactoryBlockers, parseViewsPlan, parseTrendRefs, plainKo, trendErrorKo } from './shorts';
+import { buildCalendar, buildShortsView, collectShorts, kstTomorrow, ledgerStatusOf, normalizeLedgerStatusLabel, parseChannels, parseClaudePick, parseCodex, parseDf, parseDistribution, parseHistory, parseLedger, parseStatus, redact, parseBlockers, parseCrosspostTodo, crosspostErrorKo, parseFactoryBlockers, parseViewsPlan, parseTrendRefs, parseUploadFlow, thumbPath, plainKo, trendErrorKo } from './shorts';
 import { stripSecrets, type HubDeps } from './shared';
 import { CH1, CH2, CH3, CHANNELS, CROSSPOST, DIST, FACTORY, FACTORY_FAILED, TREND_FAILED, TREND_OK, HISTORY, HOME, LEDGER, NOW, NO_PROBES, PLACEHOLDER, PROBES_OK, STATUS, XP_BLOCKERS } from './__fixtures__/shorts';
 
@@ -528,5 +528,33 @@ describe('trend_refs (status.json, reference only)', () => {
     expect(t.refs.map((r) => r.id)).toEqual(['abcDEF12345']);
     expect(t.withheld).toBe(1);
     expect(parseTrendRefs([])).toBeNull();
+  });
+});
+
+describe('Shorts 공장 · 예약표 data (2026-11-10)', () => {
+  it('a booking whose time passed and whose video the channel collector lists is 게시됨 (confirmed by channel); a future one stays 예약', () => {
+    const st = { ...STATUS, scheduled: [...STATUS.scheduled, { channel_id: CH1, video_id: 'h1yhOEI46fg', title: '지난 예약', publish_at: '2026-11-01T18:00:00+09:00' }, { channel_id: CH2, video_id: 'not-public', title: '아직', publish_at: '2026-11-01T09:00:00+09:00' }] };
+    const today = view({ status: st, channels: CHANNELS }).calendar.days.find((d) => d.today)!;
+    const seen = today.items.find((i) => i.videoId === 'h1yhOEI46fg')!;
+    expect(seen.kind).toBe('published');
+    expect(seen.confirmed).toBe('channel');
+    expect(today.items.find((i) => i.videoId === 'not-public')!.kind).toBe('scheduled');
+    expect(view({ status: STATUS, channels: CHANNELS }).calendar.days.find((d) => d.tomorrow)!.items.every((i) => i.kind === 'scheduled' && !i.confirmed)).toBe(true);
+  });
+  it('failed rows become 실패 items; thumbnails only as same-origin paths', () => {
+    const st = { ...STATUS, failed: [{ channel_id: CH3, video_id: 'f1', title: '실패한 것', publish_at: '2026-11-02T20:00:00+09:00', thumb: '/shorts/thumbs/f1.jpg' }],
+      scheduled: [{ ...STATUS.scheduled[0], thumb: 'https://evil.example/x.jpg' }] };
+    const tm = view({ status: st, channels: CHANNELS }).calendar.days.find((d) => d.tomorrow)!;
+    const f = tm.items.find((i) => i.kind === 'failed')!;
+    expect(f.channelId).toBe(CH3);
+    expect(f.thumb).toBe('/shorts/thumbs/f1.jpg');
+    expect(tm.items.find((i) => i.videoId === 'ep-042')!.thumb).toBeUndefined();
+    expect([thumbPath('/a/b.png'), thumbPath('//evil/x'), thumbPath('/a/../b'), thumbPath('javascript:x'), thumbPath(3)]).toEqual(['/a/b.png', null, null, null, null]);
+  });
+  it('upload flow: made today, waiting, and how many channels the server can upload by itself', () => {
+    expect(parseUploadFlow({ generated_today: 25, upload_waiting: 80 }, { channels: { a: { token: false }, b: { token: true }, c: { token: 'yes' } } })).toMatchObject({ generatedToday: 25, uploadWaiting: 80, autoReady: 1, channels: 3 });
+    expect(parseUploadFlow(null, null)).toBeNull();
+    expect(view({ status: { ...STATUS, pipeline_summary: { generated_today: 2 } }, channels: CHANNELS }).uploadFlow).toMatchObject({ generatedToday: 2, autoReady: null });
+    expect(view({ status: PLACEHOLDER, channels: CHANNELS }).uploadFlow).toBeNull();
   });
 });
