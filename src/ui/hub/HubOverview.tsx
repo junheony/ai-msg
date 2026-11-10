@@ -430,8 +430,9 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
     if (!l.mode) return { label: '' };
     if (runs?.some((r) => isLive(r) && r.mode === l.mode)) return { label: '조사 중' };
     const locked = st?.modes[l.mode]?.locked;
-    if (l.kind === 'alert' && st && !locked && recIds.has(`mode:${l.mode}`)) return { label: '원인 조사 맡기기', run: () => { setRecOpen(true); setFocus({ id: `mode:${l.mode}`, n: Date.now() }); } };
-    return { label: '보기', run: () => onOpenMode(l.mode as HubModeKey) };
+    // with card buttons the row's own 원인 조사 맡기기 is the button; this link is only the way to the details
+    if (l.kind === 'alert' && st && !locked && !ctl?.feed.api.cardAct && recIds.has(`mode:${l.mode}`)) return { label: '원인 조사 맡기기', run: () => { setRecOpen(true); setFocus({ id: `mode:${l.mode}`, n: Date.now() }); } };
+    return { label: ctl?.feed.api.cardAct ? '자세히' : '보기', run: () => onOpenMode(l.mode as HubModeKey) };
   };
   // 일지·한 일 → the request's card in 정하실 일 (opened if folded), never a second copy of it
   const toDecide = (id?: string) => {

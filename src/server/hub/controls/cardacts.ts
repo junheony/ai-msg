@@ -199,7 +199,7 @@ export function createCardActs(deps: CardActsDeps) {
     const out = await deps.jobs.create({ mode, engine, brief, title, cwd: '' });
     Object.assign(rec, { runId: out.run.id, engine });
     s.acts.push(rec);
-    return { record: rec, run: out.run, jobDir: out.jobDir, say: `${action === 'investigate' ? '원인 조사' : action === 'repair' ? '수리 작업' : '지시한 작업'}을 시작했어요` };
+    return { record: rec, run: out.run, jobDir: out.jobDir, say: `${action === 'investigate' ? '원인 조사를' : action === 'repair' ? '수리 작업을' : '지시한 작업을'} 시작했어요` };
   }
 
   return {
