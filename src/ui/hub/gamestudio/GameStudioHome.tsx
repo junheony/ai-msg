@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { GameStudio, StudioAgent, StudioArtifact, StudioEvent, StudioGame, StudioStage } from '../../../shared/hub-types';
+import { TabRunButton } from '../controls/TabButtons';
 import { ExternalIcon } from '../HubIcons';
 import { relTime } from '../time';
 import { AgentAvatar, agentStateText } from './AgentAvatar';
@@ -94,6 +95,17 @@ function Preview({ a, onOpen, viewer = false }: { a: StudioArtifact; onOpen?: (a
   const media = a.kind === 'video' ? <video src={a.src} controls={viewer} preload="metadata" muted playsInline onError={() => setFailed(true)} /> : <img src={a.src} alt={viewer ? `${a.gameTitle} ${GROUP_LABEL[a.group]}` : ''} loading="lazy" onError={() => setFailed(true)} />;
   return onOpen ? <button type="button" className="gs-thumb" onClick={() => onOpen(a)} aria-label={`${a.gameTitle} ${GROUP_LABEL[a.group]} 크게 보기`}>{media}</button> : media;
 }
+/** The server's rule-made next step: what, done-when, and the button (a run, or 출시·머지 승인 요청 filed to 정하실 일). */
+function NextStep({ g, next }: { g: StudioGame; next: NonNullable<StudioGame['next']> }) {
+  const approval = next.kind === 'approval';
+  return <div className="gs-nextstep" data-testid="gs-next" data-next-kind={next.kind}>
+    <p className="gs-next"><b>{approval ? (next.release ? '출시 승인' : '승인 요청') : next.kind === 'working' ? '작업 중' : '다음 단계'}</b> {next.step}</p>
+    {next.kind !== 'working' && <p className="gs-done">끝나면: {next.done}</p>}
+    {next.kind !== 'working' && next.brief && <TabRunButton mode="game" itemKey={`game:${g.id}`} title={next.title} why={next.why} brief={next.brief}
+      label={approval ? (next.release ? '출시 승인 요청' : '승인 요청') : '실행'}
+      what={approval ? '바로 진행하지 않고 오너의 정하실 일로 올려요. 승인하면 그때 진행돼요.' : undefined} solid={!approval} />}
+  </div>;
+}
 function Cartridge({ g, now, onOpen, first }: { g: StudioGame; now: number; onOpen: (a: StudioArtifact) => void; first: boolean }) {
   const ownerCall = !!g.nextAction?.owner;
   return <article className="gs-cart" data-testid="gs-cart">
@@ -101,7 +113,8 @@ function Cartridge({ g, now, onOpen, first }: { g: StudioGame; now: number; onOp
       <div className="gs-cart-thumb">{g.cover ? <Preview a={g.cover} onOpen={onOpen} /> : <span aria-hidden="true">{g.title.slice(0, 1)}</span>}</div>
       <div className="gs-cart-body"><h3>{g.title}</h3><span className="gs-badge">{STATUS_LABEL[g.status]}</span>
         <p className="gs-meta">마지막 활동 <Stamp at={g.lastAt} now={now} /></p>
-        {g.nextAction && <p className="gs-next" data-testid="gs-next"><b>{ownerCall ? '오너 확인' : g.stages.some((s) => s.state === 'blocked') ? '막힘 해결' : '다음 행동'}</b> {nextStep(g)}</p>}
+        {g.next && (!ownerCall || g.next.kind === 'approval') ? <NextStep g={g} next={g.next} />
+          : g.nextAction && <p className="gs-next" data-testid="gs-next"><b>{ownerCall ? '오너 확인' : g.stages.some((s) => s.state === 'blocked') ? '막힘 해결' : '다음 행동'}</b> {nextStep(g)}</p>}
       </div>
       {g.play && <a className="gs-btn play" href={g.play.href} target="_blank" rel="noopener noreferrer">플레이</a>}
     </div>
@@ -161,12 +174,14 @@ export function GameStudioHome({ studio, now }: { studio: GameStudio; now: numbe
   const [open, setOpen] = useState<StudioArtifact | null>(null);
   const [filter, setFilter] = useState<Filter>('진행 중');
   const approvals = studio.games.filter((g) => g.nextAction?.owner);
+  const releaseAsks = studio.games.filter((g) => !g.nextAction?.owner && g.next?.kind === 'approval').length;
+  const runnable = studio.games.filter((g) => !g.nextAction?.owner && g.next?.kind === 'run').length;
   const games = studio.games.filter((g) => matches(g, filter));
   const firstCandidate = games.find((g) => g.status === 'candidate')?.id;
   return <div className="gs" data-testid="game-studio">
     <div className="gs-top">
       {studio.error && <div className="hub-notice" role="status"><p>게임 자료를 불러오지 못했어요. 현재 상태는 확인 불가입니다.</p>{studio.games.length > 0 && <p>아래는 마지막으로 받은 자료입니다.</p>}<Original text={studio.error} /></div>}
-      <h2 className="gs-lead">{studio.error ? '게임 진행 상태 확인 불가' : approvals.length ? `진행 전 확인할 게임 ${approvals.length}개` : '현재 오너 확인 요청이 없어요'}</h2>
+      <h2 className="gs-lead">{studio.error ? '게임 진행 상태 확인 불가' : approvals.length ? `진행 전 확인할 게임 ${approvals.length}개` : releaseAsks ? `승인 요청할 게임 ${releaseAsks}개 · 바로 실행할 다음 단계 ${runnable}개` : runnable ? `바로 실행할 다음 단계 ${runnable}개 · 게임마다 [실행]` : '현재 오너 확인 요청이 없어요'}</h2>
       <p className="gs-meta">{studio.error ? '마지막 자료 기준' : '자료 연결됨 · 수집 시각'} <Stamp at={studio.generatedAt} now={now} /></p>
       {approvals.length > 0 && <ul className="gs-approval" aria-label="오너 확인 목록">{approvals.map((g) => <li key={g.id}><h3>{g.title}</h3><p>{nextStep(g)}</p><p className="gs-meta">마지막 활동 <Stamp at={g.lastAt} now={now} /></p>{g.play && <a className="gs-btn" href={g.play.href} target="_blank" rel="noopener noreferrer">플레이 확인</a>}<Original text={g.nextAction?.text} /></li>)}</ul>}
       <p className="gs-summary" data-testid="gs-lobby">{studio.error ? '작업 수 · 승인 요청 · 출시 수 확인 불가' : `작업 중 ${studio.summary.working} · 오너 확인 ${studio.summary.owner} · 막힘 ${studio.summary.blocked} · 출시 ${studio.summary.released} · 게임 ${studio.summary.games}`}</p>

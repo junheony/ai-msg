@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { GameStudio, HubMode, StudioAgent, StudioGame, StudioStage } from '../../../shared/hub-types';
+import { CtlProvider, type CtlContext } from '../controls/context';
 import { HubPage } from '../HubPage';
 import { GameStudioHome, kst } from './GameStudioHome';
 
@@ -39,6 +40,39 @@ const STUDIO: GameStudio = {
 };
 
 afterEach(cleanup);
+
+describe('GameStudioHome · 다음 단계 버튼', () => {
+  const next = (kind: 'run' | 'approval', release = false) => ({ kind, step: kind === 'run' ? '휴대폰 점검 준비: 설치 파일, 5분 점검표, 자동 성능 측정' : '출시 준비 끝 — 오너에게 출시(배포) 승인을 요청해요', why: '이유', done: '점검표 1장이 보고서에 있음', title: kind === 'run' ? 'Neon 2 · 휴대폰 점검 준비' : 'Bored Brawl 출시(배포) 승인 요청', brief: '- 다음 단계: x', release });
+  const studio: GameStudio = { ...STUDIO, games: [
+    game({ nextAction: { text: 'x', owner: false }, next: next('approval', true) }),
+    game({ id: 'neon-2', title: 'Neon 2', status: 'building', play: null, approvals: [], nextAction: { text: '에뮬 회귀 통과 · 오너 실기기 QA', owner: false }, next: next('run') }),
+  ] };
+  const ctl = () => {
+    const tabRun = vi.fn(async () => ({ say: '정하실 일로 올렸어요', queued: 'q1' }));
+    const value = { feed: { api: { tab: async () => ({ mode: 'game', now: '', recs: [], auto: [], timeline: [], score: null, acts: [], decisions: {}, held: [], by: 'rule', locked: false }), tabRun }, runs: [], refresh: () => {} }, compose: () => {} } as unknown as CtlContext;
+    return { value, tabRun };
+  };
+
+  it('shows a concrete step per game instead of the "확인해 주세요" filler, with 실행 / 출시 승인 요청', () => {
+    const { value } = ctl();
+    render(<CtlProvider value={value}><GameStudioHome studio={studio} now={T} /></CtlProvider>);
+    expect(screen.getByRole('heading', { name: '승인 요청할 게임 1개 · 바로 실행할 다음 단계 1개' })).toBeTruthy();
+    expect(document.body.textContent).not.toContain('다음 작업 내용을 확인해 주세요');
+    const [cand, build] = screen.getAllByTestId('gs-cart');
+    expect(within(cand!).getByRole('button', { name: '출시 승인 요청' })).toBeTruthy();
+    expect(within(build!).getByText(/휴대폰 점검 준비/)).toBeTruthy();
+    expect(within(build!).getByText(/끝나면: 점검표 1장/)).toBeTruthy();
+    expect(within(build!).getByRole('button', { name: '실행' }).getAttribute('data-tab-run')).toBe('game:neon-2');
+  });
+
+  it('출시 승인 요청 sends the release ask through tab/run under game:<slug>', async () => {
+    const { value, tabRun } = ctl();
+    render(<CtlProvider value={value}><GameStudioHome studio={studio} now={T} /></CtlProvider>);
+    fireEvent.click(screen.getByRole('button', { name: '출시 승인 요청' }));
+    fireEvent.click(await screen.findByRole('button', { name: '시작' }));
+    await waitFor(() => expect(tabRun).toHaveBeenCalledWith(expect.objectContaining({ mode: 'game', key: 'game:brawl', title: 'Bored Brawl 출시(배포) 승인 요청' })));
+  });
+});
 
 describe('GameStudioHome', () => {
   it('puts the owner queue before work, and expands only the first candidate', () => {
