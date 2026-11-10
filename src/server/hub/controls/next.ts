@@ -27,7 +27,8 @@ export const RISK_LABEL: Record<Risk, string> = { merge: '머지', deploy: '배�
 
 const RISKS: { k: Risk; re: RegExp }[] = [
   { k: 'merge', re: /\bmerg(?:e|es|ed|ing)\b|머지|병합|\bPR\s*(?:올리|생성|열|open|create)|\bpull\s+request\b|\bgh\s+pr\b/i },
-  { k: 'deploy', re: /\bdeploy\w*|배포|\bpublish\w*|출시|\bship(?:ping)?\b|\brelease\s+to\b|스토어\s*(?:업로드|제출)|\bvercel\s+--prod\b/i },
+  // a testnet deploy moves no real money (스테이블 후원 컨트랙트 테스트), and the 출시 체크리스트 is a file, not a release
+  { k: 'deploy', re: /(?<!testnet\s+)\bdeploy\w*|(?<!테스트넷(?:에|으로)?\s*)배포|\bpublish\w*|출시(?!\s*(?:체크리스트|점검표))|\bship(?:ping)?\b|\brelease\s+to\b|스토어\s*(?:업로드|제출)|\bvercel\s+--prod\b/i },
   { k: 'push', re: /\bgit\s+push\b|\bpush(?:es|ed|ing)?\b|푸시/i },
   { k: 'delete', re: /\brm\s+-\w|\bdelet\w*|\bremov(?:e|al)\s+(?:the\s+)?(?:file|folder|dir|branch|data)|\bprune\b|\bpurge\b|\bdrop\s+(?:table|database)\b|삭제|지우|제거|정리\s*삭제/i },
   { k: 'key', re: /\bapi[\s_-]*key|\bprivate\s+key|\bsecret\s*key|\bseed\s+phrase|니모닉|시크릿|비밀\s*키|개인\s*키|(?:api|API)\s*키|키\s*(?:발급|교체|회전|등록|재발급|넣|바꾸)|토큰\s*(?:발급|교체|재발급)|\bcredential|자격\s*증명|\.env\b|\brotate\s+(?:the\s+)?(?:key|token)/i },

@@ -3,7 +3,7 @@
  * loop report needs no restart; nothing here writes. Sources: the product note (~/wiki/projects/stable-donation.md,
  * `키: 값` lines), the tab goal and its 출시 체크리스트 (~/wiki/goals/stable.md, stable-launch.md), the loop's state
  * (~/.msg/loop/state.json → the last goal job's REPORT `현재:` / `다음:`), and, once the note names one, the code's git
- * history (count and last time only). Lenient: a missing file or line is null (the page says 미수집). No path, id or
+ * history (count and last time only). The 정하실 일 come with their candidate answers (`브랜드 후보:` …) for the tab's buttons. Lenient: a missing file or line is null (the page says 미수집). No path, id or
  * commit subject leaves the server; credential shapes are masked.
  */
 import { execFile } from 'node:child_process';
@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { parseLaunch } from '../../shared/launch-checklist';
-import { STABLE_STAGES, type StableEvent, type StableResponse, type StableSimilar, type StableStage } from '../../shared/stable-types';
+import { STABLE_STAGES, type StableChoiceKey, type StableEvent, type StableOption, type StableResponse, type StableSimilar, type StableStage } from '../../shared/stable-types';
 import { redact } from './artist';
 import { goalReportLines } from './controls/goals';
 
@@ -66,6 +66,24 @@ export function similarOf(v: string): StableSimilar {
   return { name: name || '이름 미수집', url: httpUrl(url), note: note.join(' | ') || null };
 }
 
+/** The note's candidate line per 정하실 일 (`브랜드 후보: 바로도네 | 근거 | 추천`). */
+export const CHOICE_LINE: Record<StableChoiceKey, string> = { brand: '브랜드 후보', entity: '법인 후보', fee: '수수료 후보', start: '시작 시점 후보' };
+export function optionOf(v: string): StableOption {
+  const parts = v.split('|').map((x) => x.trim());
+  const recommended = parts.length > 1 && /^추천$/.test(parts[parts.length - 1]!);
+  if (recommended) parts.pop();
+  const [label, ...hint] = parts;
+  return { label: (label || '이름 미수집').slice(0, 80), hint: hint.join(' | ').slice(0, 240) || null, recommended };
+}
+export function choicesOf(text: string): Record<StableChoiceKey, StableOption[]> {
+  const out = {} as Record<StableChoiceKey, StableOption[]>;
+  for (const [k, line] of Object.entries(CHOICE_LINE) as [StableChoiceKey, string][]) {
+    const seen = new Set<string>();
+    out[k] = lines(text, line).map(optionOf).filter((o) => !seen.has(o.label) && (seen.add(o.label), true)).slice(0, 5);
+  }
+  return out;
+}
+
 async function codeOf(repo: string | null, home: string): Promise<StableResponse['code']> {
   if (!repo) return null;
   const dir = repo.startsWith('~/') ? path.join(home, repo.slice(2)) : repo;
@@ -106,6 +124,7 @@ export function createStableService(p: StablePaths): StableService {
         recent: lines(n, '최근').map(eventOf).sort((a, b) => (b.when ?? '').localeCompare(a.when ?? '')),
         blocked: lines(n, '막힘'),
         decisions: lines(n, '정하실 일'),
+        choices: choicesOf(n),
         similar: lines(n, '비슷한 서비스').map(similarOf),
         code: await codeOf(one(n, '저장소'), p.home),
         goals: goal === null ? [] : lines(goal, '목표').map((g) => g.replace(/\s+—\s+[^—]*$/, '')),
