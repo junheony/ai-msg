@@ -6,8 +6,9 @@ import type { LoopDecision, LoopStatus } from '../../../server/hub/controls/loop
 import type { NextDraft, Risk } from '../../../server/hub/controls/next';
 import type { RouteEngine, RouteKind, RouteVerdict } from '../../../server/hub/controls/router';
 import type { WeeklyHeadlines } from '../../../server/hub/controls/boss';
+import type { CardAction, CardActRecord, CardsView } from '../../../server/hub/controls/cardacts';
 
-export type { ApprovalItem, EngineId, EngineState, LoopDecision, LoopStatus, NextDraft, Risk, RouteVerdict, RunItem, RunPid, WeeklyHeadlines };
+export type { ApprovalItem, CardAction, CardActRecord, CardsView, EngineId, EngineState, LoopDecision, LoopStatus, NextDraft, Risk, RouteVerdict, RunItem, RunPid, WeeklyHeadlines };
 
 /** next.ts RISK_LABEL, repeated so the bundle does not pull in the server module. */
 export const RISK_LABEL: Record<Risk, string> = { merge: '머지', deploy: '배포', push: 'push', delete: '삭제', restart: '서비스 재시작', key: '키·시크릿', trading: '트레이딩 제어' };
@@ -39,7 +40,14 @@ export interface ControlsState {
   loop?: LoopStatus | null;
   /** 보스·사용량 감사의 주간 한 줄; absent/null on an older server or before the first Friday. */
   weekly?: WeeklyHeadlines | null;
+  /** 개요 카드 버튼: recent presses, muted alerts, tidied cards; absent/null on an older server. */
+  cards?: CardsView | null;
 }
+
+/** A card as the 개요 sends it with a button press (cardacts.ts CardRef, every field optional but the key). */
+export interface CardBody { key: string; mode?: string | null; who?: string; text?: string; why?: string | null; runId?: string | null; approvalId?: string | null }
+/** 201 = a job started (`run`), 202 = filed to 정하실 일 (`queued`), 200 = muted, tidied or restored. `say`: the card's sentence. */
+export interface CardActResult { record: CardActRecord; run?: RunItem; jobDir?: string; queued?: string; risks?: Risk[]; say: string }
 
 /** `model`: Claude's model (the router's suggestion unless the owner changed the engine). */
 export interface NextBody { of: string; engine: EngineId; title: string; brief: string; cwd?: string; model?: 'sonnet' | 'opus' | 'fable' }

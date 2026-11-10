@@ -54,6 +54,12 @@ function fakeApi(s = state(), runs: RunItem[] = [run({})]) {
     rerun: vi.fn(async (id: string, e) => { calls.push(`rerun ${id} ${e}`); return { run: run({}), jobDir: '~/jobs/r' }; }),
     crosspost: vi.fn(async (b) => { calls.push(`crosspost ${b.id} ${b.op}`); return { ok: true as const, id: b.id, op: b.op, result: 'ok' as const }; }),
     factory: vi.fn(async (b) => { calls.push(`factory ${b.id} ${b.op}`); return { ok: true as const, id: b.id, op: b.op, result: 'ok' as const }; }),
+    cardAct: vi.fn(async (b) => {
+      calls.push(`card ${b.action} ${b.card.key}${b.note ? ` "${b.note}"` : ''}`);
+      const record = { id: `r${calls.length}`, card: b.card.key, action: b.action, at: new Date().toISOString(), ...(b.action === 'mute' || b.action === 'tidy' ? {} : { runId: 'jobs:card-run', engine: 'claude' as const }) };
+      s.cards = { acts: [...(s.cards?.acts ?? []), record], mutes: b.action === 'mute' ? { ...(s.cards?.mutes ?? {}), [b.card.key]: new Date(Date.now() + 86_400_000).toISOString() } : (s.cards?.mutes ?? {}), tidied: s.cards?.tidied ?? {} };
+      return { record, say: '시작했어요' };
+    }),
   };
   return { api, calls };
 }
@@ -69,7 +75,7 @@ describe('hub controls on the 개요', () => {
     const { api, calls } = fakeApi();
     view(api, 'home');
     const block = await screen.findByTestId('ov-decide');
-    const rows = await waitFor(() => { const r = block.querySelectorAll('[data-decide]'); if (r.length !== 2) throw new Error('rows'); return r; });
+    const rows = await waitFor(() => { const r = block.querySelectorAll('.ov-ask[data-decide]'); if (r.length !== 2) throw new Error('rows'); return r; });
     expect([...rows].map((r) => r.getAttribute('data-decide'))).toEqual(['a1', 'pr1']);
     expect(block.textContent).toContain('영상');
     expect(block.textContent).not.toContain('shorts-bot');
@@ -88,6 +94,25 @@ describe('hub controls on the 개요', () => {
     expect(block.querySelector('[data-decide="a1"]')).toBeNull();
     expect(block.textContent).toContain('보류한 일 1건');
     expect(calls.filter((c) => c.startsWith('decide'))).toEqual(['decide a1 approve', 'decide pr1 approve']);
+    localStorage.clear();
+  });
+
+  it('개요 카드 버튼: 승인 카드가 누르면 무슨 일이 생기는지 말하고, 거절은 확인을 거치고, 원인 조사는 확인 뒤 작업을 띄워 카드가 진행 중으로 바뀜', async () => {
+    localStorage.clear();
+    const { api, calls } = fakeApi(state(), [run({}), run({ id: 'jobs:card-run', live: true, alive: true, title: 'card run' })]);
+    view(api, 'home');
+    const block = await screen.findByTestId('ov-decide');
+    const a1 = await waitFor(() => { const r = block.querySelector('.ov-ask[data-decide="a1"]'); if (!r) throw new Error('row'); return r as HTMLElement; });
+    expect(a1.textContent).toContain('승인하면 결정이 기록되고');
+    fireEvent.click(within(a1).getByRole('button', { name: '거절' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '거절' }));
+    await waitFor(() => expect(calls).toContain('decide a1 reject'));
+    fireEvent.click(within(a1).getByRole('button', { name: '더' }));
+    fireEvent.click(within(a1).getByRole('button', { name: '원인 조사 맡기기' }));
+    expect(calls.some((c) => c.startsWith('card'))).toBe(false);
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '시작' }));
+    await waitFor(() => expect(calls).toContain('card investigate a:a1'));
+    await waitFor(() => expect(block.querySelector('[data-decide="a1"] [data-card-state]')?.textContent).toContain('진행 중'));
     localStorage.clear();
   });
 
@@ -110,9 +135,11 @@ describe('hub controls on the 개요', () => {
     const { api, calls } = fakeApi(s);
     view(api, 'home');
     const block = await screen.findByTestId('ov-decide');
-    await waitFor(() => expect(block.querySelectorAll('[data-decide]')).toHaveLength(1));
-    expect(block.querySelector('[data-decide="o1"]')).toBeNull();
-    expect(within(block).getByTestId('ov-decide-old').textContent).toContain('24시간 넘은 요청 1건');
+    await waitFor(() => expect(block.querySelectorAll('.ov-decide > .ov-decide-list > [data-decide]')).toHaveLength(1));
+    // the old one is folded under its own line, still with its buttons (치우기 up front)
+    const oldFold = within(block).getByTestId('ov-decide-old');
+    expect(oldFold.querySelector('summary')!.textContent).toContain('24시간 넘은 요청 1건');
+    expect(oldFold.querySelector('[data-decide="o1"] [data-card-act="tidy"]')).toBeTruthy();
     const inbox = await screen.findByTestId('approval-inbox');
     expect(inbox.textContent).toContain('결정할 것 1건 · 오래됨 2건');
     const fold = within(inbox).getByTestId('approval-old-fold') as HTMLDetailsElement;

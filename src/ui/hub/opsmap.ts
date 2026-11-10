@@ -70,6 +70,8 @@ export interface LogGroup {
   count: number;
   /** A verdict, a failure or a warning: shown louder than the routine starts and hand-offs. */
   loud: boolean;
+  /** The pending request this row is about (its card is in 정하실 일). */
+  approvalId?: string;
 }
 
 /**
@@ -403,7 +405,8 @@ export function groupLog(log: LogEntry[]): LogGroup[] {
       if (p && p.verb === w) { p.n += 1; p.tone = e.tone; } else steps.push({ verb: w, tone: e.tone, n: 1 });
     }
     const who = xs.find((e) => e.stage === 'work' || e.stage === 'field')?.who ?? last.who;
-    return { key, at: last.at, stage: last.stage, who, subject: last.subject, verb: last.verb, tone: last.tone, steps, count: xs.length, loud: last.tone === 'bad' || last.tone === 'warn' || last.stage === 'grade' };
+    const ask = xs.find((e) => e.key.startsWith('a:'));
+    return { key, at: last.at, stage: last.stage, who, subject: last.subject, verb: last.verb, tone: last.tone, steps, count: xs.length, loud: last.tone === 'bad' || last.tone === 'warn' || last.stage === 'grade', ...(ask ? { approvalId: ask.key.slice(2) } : {}) };
   });
 }
 

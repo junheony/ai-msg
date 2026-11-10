@@ -7,6 +7,9 @@ import { STATE_LABEL, stateClass, type HubModeKey } from './modes';
 import { relTime, spanText } from './time';
 import { groupLog, stripOf, type LogEntry, type LogGroup, type Moving, type OpsAct, type OpsMap as Map_, type StripCell, type Worker } from './opsmap';
 import { CtlConfirm } from './controls/Confirm';
+import { CardButtons, isHidden } from './controls/CardButtons';
+import { useCtl } from './controls/context';
+import type { CardBody } from './controls/types';
 
 const STAGE: Record<LogEntry['stage'], string> = { plan: '계획', route: '배분', work: '실행', grade: '검증', learn: '학습', field: '현장' };
 const CLOCK = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -89,12 +92,18 @@ function Todo({ items, acts }: { items: Moving[]; acts: Acts }) {
             <span className="om-todo-t">{m.title}</span>
             <span className="om-todo-w">{[m.who, m.stalled].filter(Boolean).join(', ')}</span>
             <ActRow k={m.key} title={m.title} list={m.acts} acts={acts} />
+            <CardButtons card={movingCard(m)} main={['repair']} more={['investigate', 'tidy']} />
           </li>
         ))}
       </ul>
     </section>
   );
 }
+
+/** A card on the loop as the 개요 buttons send it: org jobs have no hub run, so 다시 시도 sends a repair. */
+const movingCard = (m: Moving): CardBody => ({ key: m.key, who: m.who, text: m.title, why: m.stalled ?? m.verdict ?? null });
+/** 다시 하기·멈춤·떨어짐 cards (and the stalled ones) are the ones to act on; a card still moving keeps its own taps. */
+const needsHand = (m: Moving): boolean => !!m.stalled || m.tone === 'bad' || m.tone === 'warn';
 
 const RANK: Record<string, number> = { bad: 1, warn: 2, unknown: 3, idle: 4, ok: 5 };
 const loud = (m: HubMode) => (m.paused ? [] : m.alerts.filter((a) => a.level === 'bad' || a.level === 'warn'));
@@ -201,6 +210,7 @@ function MovingWork({ items, now, acts }: { items: Moving[]; now: number; acts: 
                 </ol>
                 {m.verdict && <span className={`om-card-v ${m.tone}`}>{m.verdict}</span>}
                 <ActRow k={m.key} title={m.title} list={m.acts} acts={acts} />
+                {needsHand(m) && <CardButtons card={movingCard(m)} main={['retry', 'investigate']} more={['repair', 'tidy']} />}
               </li>
             );
           })}
@@ -213,7 +223,7 @@ function MovingWork({ items, now, acts }: { items: Moving[]; now: number; acts: 
 
 export const LOG_GROUPS = 6;
 
-function Log({ log, now }: { log: LogEntry[]; now: number }) {
+function Log({ log, now, onDecide }: { log: LogEntry[]; now: number; onDecide?: (approvalId: string) => void }) {
   const groups = groupLog(log);
   const row = (g: LogGroup) => (
     <li key={g.key} className={`om-log-row ${g.tone}${g.loud ? ' loud' : ''}`} data-stage={g.stage}>
@@ -225,6 +235,7 @@ function Log({ log, now }: { log: LogEntry[]; now: number }) {
           {g.steps.slice(-3).map((s, i, xs) => <span key={i} className={`om-step ${s.tone}${i === xs.length - 1 ? ' last' : ''}`}>{s.verb}{s.n > 1 && <small>×{s.n}</small>}</span>)}
         </span>
       </span>
+      {g.approvalId && onDecide && <button type="button" className="om-act go om-log-go" onClick={() => onDecide(g.approvalId!)} aria-label={`${g.subject} 정하실 일에서 정하기`}>정하기</button>}
     </li>
   );
   return (
@@ -246,17 +257,20 @@ function Log({ log, now }: { log: LogEntry[]; now: number }) {
  * strip of numbers, each saying what it counts; the quiet fields, each with when it last moved and its one labelled
  * figure. Under it, the work on the loop now and the log. Every figure comes from the feeds; nothing moves on its own.
  */
-export function OpsMap({ map, modes, now, fetched, onOpenMode, orgLoading = false, actions }: {
+export function OpsMap({ map, modes, now, fetched, onOpenMode, orgLoading = false, actions, onDecide }: {
   map: Map_; modes: HubMode[]; now: number; fetched: string; onOpenMode: (m: HubModeKey) => void; orgLoading?: boolean;
+  /** 작업 일지's 승인 요청 → its card in 정하실 일. */ onDecide?: (approvalId: string) => void;
   /** Absent = read-only: no buttons. */ actions?: OpsActions;
 }) {
   const acts = useOpsActs(actions);
+  const st = useCtl()?.feed.state ?? null;
   const ask = acts.ask;
   const copy = ask ? askCopy(ask.a, ask.title) : null;
   // stalled work with a tap the owner can make goes up top; the rest stays on the loop below, each card in one place
-  const todo = map.moving.filter((m) => m.stalled && (m.acts ?? []).some(acts.usable));
+  const kept = map.moving.filter((m) => !isHidden(st, m.key, now));
+  const todo = kept.filter((m) => m.stalled && (m.acts ?? []).some(acts.usable));
   const todoKeys = new Set(todo.map((m) => m.key));
-  const moving = map.moving.filter((m) => !todoKeys.has(m.key));
+  const moving = kept.filter((m) => !todoKeys.has(m.key));
   const cells = stripOf(map);
   // the answer to a tap whose card has since left the screen (dropped, stopped) still gets said once, up top
   // (a strip cell keeps its own answer: the cell stays when its button goes)
@@ -292,7 +306,7 @@ export function OpsMap({ map, modes, now, fetched, onOpenMode, orgLoading = fals
       )}
       <div className="om-foot">
         <MovingWork items={moving} now={now} acts={acts} />
-        <Log log={map.log} now={now} />
+        <Log log={map.log} now={now} onDecide={onDecide} />
       </div>
       {ask && copy && (
         <CtlConfirm title={copy.title} confirmLabel={copy.label} tone="danger" onClose={() => acts.setAsk(null)} onConfirm={() => acts.exec(ask.key, ask.a)}>

@@ -327,21 +327,23 @@ export const approvalText = (a: Pick<ApprovalItem, 'title' | 'mode' | 'humanTitl
   a.humanTitle ? say(a.humanTitle, modeLabel(a.mode)) : say(humanize(a.title) ?? a.title, modeLabel(a.mode));
 
 /** `old`: open requests waiting over 24 hours — left out of the three (승인함 folds them under 오래됨), counted only. */
-export function decisionsOf(ctl: ControlsState | null, held: DecideHeld, now = Date.now()): { items: Decide[]; held: ApprovalItem[]; locked: ApprovalItem[]; old: ApprovalItem[] } | null {
+export function decisionsOf(ctl: ControlsState | null, held: DecideHeld, now = Date.now()): { items: Decide[]; held: ApprovalItem[]; locked: ApprovalItem[]; old: ApprovalItem[]; oldItems: Decide[] } | null {
   if (!ctl) return null;
-  const pending = [...ctl.approvals.pending].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  // newest first (owner, 2026-11-10: the 20:08 requests were cut off behind older ones); every open one is listed, the
+  // first DECIDE_MAX up front and the rest folded with the same buttons
+  const pending = [...ctl.approvals.pending].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   // a merge msg-autopilot ships under the owner's standing MSG approval is not the owner's to decide
   const waiting = pending.filter((a) => !a.locked && !a.autopilot);
   const old = waiting.filter((a) => isOldApproval(a, now));
   const open = waiting.filter((a) => !isOldApproval(a, now));
-  const items = open.filter((a) => !held[a.id]).slice(0, DECIDE_MAX).map((a) => ({
+  const one = (a: ApprovalItem): Decide => ({
     item: a,
     who: modeLabel(a.mode) || '요청',
     text: approvalText(a),
     detail: sayOrNull(a.humanSummary) ?? (a.detail && !isTechnical(a.detail) ? sayOrNull(humanize(a.detail.replace(/\s+/g, ' '))) : null),
     weighty: a.hook || a.kind === 'pr-merge' || a.kind === 'deploy',
-  }));
-  return { items, held: open.filter((a) => held[a.id]), locked: pending.filter((a) => a.locked), old };
+  });
+  return { items: open.filter((a) => !held[a.id]).map(one), held: open.filter((a) => held[a.id]), locked: pending.filter((a) => a.locked), old, oldItems: old.map(one) };
 }
 
 /* ───────── the sentence on top ───────── */

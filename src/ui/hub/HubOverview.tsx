@@ -10,7 +10,7 @@ import { useOrgFeed } from './orgApi';
 import { opsMapOf, retitleRuns, type OpsAct } from './opsmap';
 import { relTime, spanText, untilTime } from './time';
 import {
-  decisionsOf, didOf, headlineOf, isLive, LEAK_SHOWN, leaksOf, markSeen, readDecideHeld, readSeen, sinceLabel, sinceOf, standText,
+  approvalText, DECIDE_MAX, decisionsOf, didOf, headlineOf, modeLabel, isLive, LEAK_SHOWN, leaksOf, markSeen, readDecideHeld, readSeen, sinceLabel, sinceOf, standText,
   writeDecideHeld, writeSeen, type Decide, type DecideHeld, type Did, type Leak, type Verb,
 } from './briefing';
 import { ApprovalInbox } from './controls/Approvals';
@@ -23,6 +23,8 @@ import { RunViewer } from './controls/Runs';
 import { LoopPanel, loopLine } from './controls/Loop';
 import { GoalList, goalsLine } from './controls/Goals';
 import { NextTask } from './controls/NextTask';
+import { CardButtons, isHidden } from './controls/CardButtons';
+import type { ApprovalItem, CardAction, CardBody, ControlsState } from './controls/types';
 
 const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
 const weekdayOf = (day: string) => WEEKDAY[new Date(`${day}T00:00:00Z`).getUTCDay()] ?? '';
@@ -131,8 +133,10 @@ export function Clamp({ text, className }: { text: string; className: string }) 
 const CLAMP_AT = 46;
 
 /** 1. 에이전트가 한 일: how many finished, by tag, the finished runs newest first (a re-run folded in), what is under way. */
-function DidBlock({ did, label, runs, now, onReport, onNext }: { did: Did; label: string; runs: boolean; now: number; onReport: (runId: string) => void; onNext: ((runId: string) => void) | null }) {
+function DidBlock({ did, label, runs, now, onReport, onNext, onDecide }: { did: Did; label: string; runs: boolean; now: number; onReport: (runId: string) => void; onNext: ((runId: string) => void) | null; onDecide: () => void }) {
   const done = foldDone(did.done);
+  // a run that ended waiting on the owner (승인 기다림) or half done gets its buttons on the row
+  const waiting = (d: (typeof done)[number]) => d.partial || /승인/.test(d.sub ?? '');
   const row = (d: (typeof done)[number]) => (
     <li key={d.key} className="ov-did-row" data-verb={d.verb}>
       <span className="ov-verb">{d.verb}</span>
@@ -140,6 +144,11 @@ function DidBlock({ did, label, runs, now, onReport, onNext }: { did: Did; label
       {onNext && d.canNext ? <button type="button" className="ov-next" onClick={() => onNext(d.runId)} aria-label={`${d.text} 다음 작업`}>다음 작업</button> : <span />}
       <span className="ov-at">{relTime(d.at, now)}</span>
       {d.sub && <Clamp className="ov-sub2" text={d.sub} />}
+      {waiting(d) && (
+        <CardButtons card={{ key: `did:${d.runId}`, mode: null, who: d.src ?? d.who, text: d.text, why: d.sub ?? null, runId: d.runId }}
+          main={/승인/.test(d.sub ?? '') ? [] : ['retry']} more={['investigate', 'repair']}
+          lead={/승인/.test(d.sub ?? '') ? <button type="button" className="cb-btn solid" onClick={onDecide}>정하실 일 보기</button> : undefined} onDetail={() => onReport(d.runId)} />
+      )}
     </li>
   );
   return (
@@ -181,10 +190,44 @@ function topic(name: string): string {
 }
 
 /** 2. 시간이 새는 곳: worst first, then the longest standing; a way in on each row. */
-function LeakBlock({ leaks, paused, now, act, onNext }: { leaks: Leak[]; paused: HubMode[]; now: number; act: (l: Leak) => { label: string; run?: () => void }; onNext: ((runId: string) => void) | null }) {
+/** A leak's buttons by what it is: an alert is looked into or muted, a stopped run retried or repaired. */
+function leakButtons(l: Leak, locked: boolean): { main: CardAction[]; more: CardAction[] } {
+  if (locked) return { main: ['mute'], more: [] };
+  if (l.kind === 'blocked') return { main: ['retry', 'investigate'], more: ['repair', 'tidy'] };
+  if (l.kind === 'stall') return { main: ['repair', 'investigate'], more: ['retry', 'tidy'] };
+  if (l.kind === 'limit' || l.kind === 'engines') return { main: ['mute'], more: [] };
+  return { main: ['investigate', 'mute'], more: ['repair', 'tidy'] };
+}
+export const leakCard = (l: Leak): CardBody => ({ key: l.key, mode: l.mode, who: l.src ?? l.who, text: l.text, why: l.sub ?? null, runId: l.runId ?? null });
+
+/** Cards the owner muted or tidied, one line with a way back (nothing is gone for good). */
+function Hidden({ st, now }: { st: ControlsState | null; now: number }) {
+  const c = st?.cards;
+  if (!c) return null;
+  const muted = Object.keys(c.mutes).filter((k) => Date.parse(c.mutes[k]!) > now);
+  const tidied = Object.entries(c.tidied);
+  if (!muted.length && !tidied.length) return null;
+  return (
+    <details className="ov-more ov-hidden" data-testid="ov-hidden">
+      <summary>숨긴 {muted.length + tidied.length}건 · 다시 보기</summary>
+      <ul className="ov-hidden-list">
+        {muted.map((k) => <li key={k}><span className="t">{hiddenName(k)} <span className="hint">알림 끔{untilTime(c.mutes[k]!, now) ? `, ${untilTime(c.mutes[k]!, now)} 다시 켜짐` : ''}</span></span><CardButtons card={{ key: k, text: hiddenName(k) }} main={['unmute']} /></li>)}
+        {tidied.map(([k, t]) => <li key={k}><span className="t">{t.text ?? hiddenName(k)} <span className="hint">치움, {relTime(t.at, now)}</span></span><CardButtons card={{ key: k, text: t.text ?? hiddenName(k), approvalId: t.approvalId ?? null }} main={['untidy']} /></li>)}
+      </ul>
+    </details>
+  );
+}
+const hiddenName = (key: string): string => {
+  const [kind, rest = ''] = key.split(/:(.*)/s);
+  const what = kind === 'alert' ? '알림' : kind === 'flap' ? '깜빡이는 알림' : kind === 'blocked' || kind === 'stall' ? '멈춘 작업' : kind === 'a' ? '승인 요청' : '카드';
+  return `${modeLabel(rest) || ''} ${what}`.trim();
+};
+
+function LeakBlock({ leaks, paused, now, act, onNext, st }: { leaks: Leak[]; paused: HubMode[]; now: number; act: (l: Leak) => { label: string; run?: () => void }; onNext: ((runId: string) => void) | null; st: ControlsState | null }) {
   const row = (l: Leak) => {
     const stand = standText(l.since, now);
     const a = act(l);
+    const b = leakButtons(l, !!(l.mode && st?.modes[l.mode]?.locked));
     return (
       <li key={l.key} className={`ov-leak-row ${l.tone}`} data-leak={l.key}>
         <i className={`hub-dot ${l.tone}`} aria-hidden="true" />
@@ -198,6 +241,7 @@ function LeakBlock({ leaks, paused, now, act, onNext }: { leaks: Leak[]; paused:
           {a.run ? <button type="button" className="ov-go" onClick={a.run}>{a.label} <ChevronRightIcon /></button> : <span className="ov-go idle">{a.label}</span>}
         </span>
         {l.sub && <Clamp className="ov-sub2" text={l.sub} />}
+        <CardButtons card={leakCard(l)} main={b.main} more={b.more} />
       </li>
     );
   };
@@ -210,6 +254,7 @@ function LeakBlock({ leaks, paused, now, act, onNext }: { leaks: Leak[]; paused:
       {leaks.length > LEAK_SHOWN && (
         <details className="ov-more"><summary>나머지 {leaks.length - LEAK_SHOWN}곳</summary><ol className="ov-leak-list">{leaks.slice(LEAK_SHOWN).map(row)}</ol></details>
       )}
+      <Hidden st={st} now={now} />
       {paused.length > 0 && (
         <p className="ov-paused" data-testid="ov-paused" title={paused.map((m) => `${m.name}: ${m.paused!.signal}`).join('\n')}>
           {topic(paused.map((m) => m.name).join(', '))} 일부러 멈춰 둔 상태라 새는 곳으로 세지 않았어요{paused[0]!.paused!.since ? ` · ${relTime(paused[0]!.paused!.since, now)}부터` : ''}.
@@ -219,35 +264,73 @@ function LeakBlock({ leaks, paused, now, act, onNext }: { leaks: Leak[]; paused:
   );
 }
 
-/** 3. 정하실 일: at most three, each one press to 승인 or 보류; a merge, deploy or anything that runs goes through the confirm. */
-function DecideBlock({ data, drafts, now, onApprove, onHold, onUnhold, lockedLabel }: {
-  data: ReturnType<typeof decisionsOf>; drafts: { title: string; why: string }[]; now: number; lockedLabel: string;
-  onApprove: (d: Decide) => void; onHold: (id: string) => void; onUnhold: () => void;
+/** What pressing 승인 does, in one sentence on the card (owner, 2026-11-10). */
+export function approveWhat(d: Decide): string {
+  if (d.item.hook) return '승인하면 요청한 쪽이 바로 실행을 시작해요.';
+  if (d.item.kind === 'pr-merge') return '승인하면 이 변경을 main 에 합쳐도 된다는 결정이 남고, 요청한 작업이 이어서 합쳐요.';
+  if (d.item.kind === 'deploy') return '승인하면 배포해도 된다는 결정이 남고, 요청한 작업이 이어서 배포해요.';
+  return '승인하면 결정이 기록되고, 기다리던 작업이 그 결정대로 이어서 진행해요.';
+}
+
+/** Where a request the hub does not decide is decided: its mode's page, or the chat it came from. */
+function lockedWhere(a: ApprovalItem, st: ControlsState | null): { label: string; mode: HubModeKey | null } {
+  const m = a.mode && st?.modes[a.mode];
+  const name = modeLabel(a.mode);
+  if (m && name) return { label: `${name} 화면에서 보기`, mode: a.mode as HubModeKey };
+  return { label: m && m.bot ? `${m.bot} 채팅에서 정해요` : '요청한 채팅에서 정해요', mode: null };
+}
+
+/**
+ * 3. 정하실 일: every open request, newest first — three up front, the rest folded with the same buttons. Each card says
+ * what 승인 does; 승인 (a merge, deploy or anything that runs goes through the confirm), 보류, and under 더 거절, 원인
+ * 조사, 치우기, 이렇게 해 줘. Requests the hub must not decide (real trading, keys) say where they are decided.
+ */
+function DecideBlock({ data, drafts, now, onApprove, onHold, onUnhold, onReject, onOpenMode, lockedLabel, st }: {
+  data: ReturnType<typeof decisionsOf>; drafts: { title: string; why: string }[]; now: number; lockedLabel: string; st: ControlsState | null;
+  onApprove: (d: Decide) => void; onHold: (id: string) => void; onUnhold: () => void; onReject: (d: Decide) => void; onOpenMode: (m: HubModeKey) => void;
 }) {
+  const card = (d: Decide, old = false) => (
+    <li key={d.item.id} className={`ov-ask${old ? ' old' : ''}`} data-decide={d.item.id}>
+      <span className="ov-ask-who"><b className="hub-who">{d.who}</b><span className="at">{relTime(d.item.createdAt, now)} 요청</span></span>
+      <p className="ov-ask-t">{d.text}</p>
+      {d.detail && <Clamp className="ov-ask-d" text={d.detail} />}
+      <p className="ov-ask-what">{approveWhat(d)}</p>
+      <CardButtons
+        card={{ key: `a:${d.item.id}`, mode: d.item.mode ?? null, who: d.who, text: d.text, why: d.detail, approvalId: d.item.id }}
+        main={old ? ['tidy'] : []} more={old ? ['investigate'] : ['investigate', 'tidy']}
+        lead={<>
+          {!old && <button type="button" className="cb-btn" onClick={() => onHold(d.item.id)}>보류</button>}
+          <button type="button" className="cb-btn solid" data-decide-act="approve" onClick={() => onApprove(d)}>{d.weighty ? '확인하고 승인' : '승인'}</button>
+          <button type="button" className="cb-btn" data-decide-act="reject" onClick={() => onReject(d)}>거절</button>
+        </>}
+      />
+    </li>
+  );
   return (
     <section className="ov-q ov-decide" aria-labelledby="ov-q-decide" data-testid="ov-decide">
-      <header className="ov-qh"><h2 id="ov-q-decide">정하실 일</h2>{data && <QFig n={data.items.length} unit="건" none="없음" />}<span className="n">사장님만 정할 수 있는 것</span></header>
+      <header className="ov-qh"><h2 id="ov-q-decide">정하실 일</h2>{data && <QFig n={data.items.length} unit="건" none="없음" />}<span className="n">사장님만 정할 수 있는 것, 새것부터</span></header>
       {!data ? <p className="ov-none">승인 요청을 읽지 못했어요. 이 서버는 승인함을 보내지 않아요.</p> : (
         <>
           {data.items.length === 0
             ? <p className="ov-none">지금 정하실 일 없음{drafts.length ? '. 참모장 초안만 아래에 있어요.' : ''}</p>
-            : (
-              <ul className="ov-decide-list">
-                {data.items.map((d) => (
-                  <li key={d.item.id} className="ov-ask" data-decide={d.item.id}>
-                    <span className="ov-ask-who"><b className="hub-who">{d.who}</b><span className="at">{relTime(d.item.createdAt, now)} 요청</span></span>
-                    <p className="ov-ask-t">{d.text}</p>
-                    {d.detail && <Clamp className="ov-ask-d" text={d.detail} />}
-                    <span className="ov-ask-btns">
-                      <button type="button" className="ctl-btn ghost sm" onClick={() => onHold(d.item.id)}>보류</button>
-                      <button type="button" className="ctl-btn solid sm" onClick={() => onApprove(d)}>{d.weighty ? '확인하고 승인' : '승인'}</button>
-                    </span>
-                  </li>
-                ))}
+            : <ul className="ov-decide-list">{data.items.slice(0, DECIDE_MAX).map((d) => card(d))}</ul>}
+          {data.items.length > DECIDE_MAX && (
+            <details className="ov-more" data-testid="ov-decide-rest"><summary>나머지 {data.items.length - DECIDE_MAX}건</summary><ul className="ov-decide-list">{data.items.slice(DECIDE_MAX).map((d) => card(d))}</ul></details>
+          )}
+          {data.oldItems.length > 0 && (
+            <details className="ov-more" data-testid="ov-decide-old"><summary>24시간 넘은 요청 {data.oldItems.length}건 · 치우거나 정하기</summary><ul className="ov-decide-list">{data.oldItems.map((d) => card(d, true))}</ul></details>
+          )}
+          {data.locked.length > 0 && (
+            <details className="ov-more ov-locked" data-testid="ov-decide-locked">
+              <summary>{[...new Set(data.locked.map((a) => a.lockedLabel ?? lockedLabel))].join(', ')} {data.locked.length}건은 여기서 정하지 않아요 · 어디서 정하는지</summary>
+              <ul className="ov-hidden-list">
+                {data.locked.map((a) => { const w = lockedWhere(a, st); return (
+                  <li key={a.id} data-decide={a.id}><span className="t">{approvalText(a)} <span className="hint">실거래·키와 닿아 있어 허브 버튼이 없어요</span></span>
+                    {w.mode ? <button type="button" className="ov-link" onClick={() => onOpenMode(w.mode!)}>{w.label}</button> : <span className="hint">{w.label}</span>}</li>
+                ); })}
               </ul>
-            )}
-          {data.locked.length > 0 && <p className="ov-locked">{[...new Set(data.locked.map((a) => a.lockedLabel ?? lockedLabel))].join(', ')} {data.locked.length}건은 여기서 정하지 않아요</p>}
-          {data.old.length > 0 && <p className="ov-locked" data-testid="ov-decide-old">24시간 넘은 요청 {data.old.length}건은 승인함 ‘오래됨’에 접어 뒀어요</p>}
+            </details>
+          )}
           {data.held.length > 0 && <p className="ov-held">보류한 일 {data.held.length}건 <button type="button" className="ov-link" onClick={onUnhold}>다시 꺼내기</button></p>}
         </>
       )}
@@ -288,13 +371,15 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   const [recOpen, setRecOpen] = useState(false);
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
   const [ask, setAsk] = useState<Decide | null>(null);
+  const [no, setNo] = useState<Decide | null>(null);
   const [report, setReport] = useState<RunItem | null>(null);
   const [nextOf, setNextOf] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [fail, setFail] = useState<string | null>(null);
 
   const did = useMemo(() => didOf(runs, game, window_.since, now), [runs, game, window_.since, now]);
-  const leaks = useMemo(() => leaksOf(modes, game, st, runs, now), [modes, game, st, runs, now]);
+  // muted and tidied cards leave the lists (Hidden lists them with a way back)
+  const leaks = useMemo(() => leaksOf(modes, game, st, runs, now).filter((l) => !isHidden(st, l.key, now)), [modes, game, st, runs, now]);
   const decide = useMemo(() => decisionsOf(st, held, now), [st, held, now]);
   const recs = useMemo(() => (st ? recommend({ modes, ctl: st, runs, now }) : null), [modes, st, runs, now]);
   const recIds = useMemo(() => new Set((recs ?? []).map((r) => r.id)), [recs]);
@@ -348,6 +433,13 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
     if (l.kind === 'alert' && st && !locked && recIds.has(`mode:${l.mode}`)) return { label: '원인 조사 맡기기', run: () => { setRecOpen(true); setFocus({ id: `mode:${l.mode}`, n: Date.now() }); } };
     return { label: '보기', run: () => onOpenMode(l.mode as HubModeKey) };
   };
+  // 일지·한 일 → the request's card in 정하실 일 (opened if folded), never a second copy of it
+  const toDecide = (id?: string) => {
+    const el = (id && document.querySelector(`[data-decide="${CSS.escape(id)}"]`)) || document.getElementById('ov-q-decide');
+    const fold = el?.closest('details');
+    if (fold) fold.open = true;
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
   const openFold = (id: string) => {
     const el = document.getElementById(id);
     if (el instanceof HTMLDetailsElement) el.open = true;
@@ -381,11 +473,11 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
               </p>
             )}
           </header>
-          <OpsMap map={map} modes={modes} now={now} fetched={fetched} onOpenMode={onOpenMode} orgLoading={orgRead === undefined} actions={opsActions} />
+          <OpsMap map={map} modes={modes} now={now} fetched={fetched} onOpenMode={onOpenMode} orgLoading={orgRead === undefined} actions={opsActions} onDecide={toDecide} />
           <div className="ov-three">
-            <DidBlock did={did} label={label} runs={runs !== null} now={now} onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} />
-            <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} now={now} act={leakAct} onNext={onNext} />
-            <DecideBlock data={decide} drafts={map.ownerCards} now={now} lockedLabel={st?.lockedLabel ?? ''} onApprove={(d) => { if (busy !== d.item.id) void approve(d); }} onHold={hold} onUnhold={unhold} />
+            <DidBlock did={did} label={label} runs={runs !== null} now={now} onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} onDecide={() => toDecide()} />
+            <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} now={now} act={leakAct} onNext={onNext} st={st} />
+            <DecideBlock data={decide} drafts={map.ownerCards} now={now} lockedLabel={st?.lockedLabel ?? ''} onApprove={(d) => { if (busy !== d.item.id) void approve(d); }} onHold={hold} onUnhold={unhold} onReject={setNo} onOpenMode={onOpenMode} st={st} />
           </div>
           {fail && <p className="hub-notice" role="alert">{fail}</p>}
           <div className="ov-folds">
@@ -454,7 +546,19 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
         >
           <p><b>{ask.text}</b></p>
           <p className="ctl-muted">{ask.who} 요청</p>
-          <p className="ctl-muted">{ask.item.hook ? '승인하면 요청한 쪽의 실행이 시작돼요.' : '결정은 기록으로만 남아요.'}</p>
+          <p className="ctl-muted">{approveWhat(ask)}</p>
+        </CtlConfirm>
+      )}
+      {no && ctl && (
+        <CtlConfirm
+          title="이 요청을 거절할까요?"
+          confirmLabel="거절"
+          tone="danger"
+          onClose={() => setNo(null)}
+          onConfirm={async () => { await ctl.feed.api.decide(no.item.id, 'reject', ''); ctl.feed.refresh(); }}
+        >
+          <p><b>{no.text}</b></p>
+          <p className="ctl-muted">거절하면 요청한 작업은 이 일을 하지 않고, 결정은 승인함 기록에 남아요.</p>
         </CtlConfirm>
       )}
       {nextOf && ctl && <NextTask feed={ctl.feed} runId={nextOf} onClose={() => setNextOf(null)} onShowRuns={ctl.openRuns} />}

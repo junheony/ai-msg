@@ -1,0 +1,38 @@
+/* 개요 카드 버튼 (CardButtons.tsx): small, wrapping, the same on the light 개요 and the dark 운영 고리 (currentColor) */
+.cb { display: grid; gap: 6px; grid-column: 1 / -1; min-width: 0; }
+.cb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.cb-btn { height: 28px; padding: 0 10px; border: 0; border-radius: 999px; font: inherit; font-size: var(--fs-2xs, 12px); font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer;
+  color: inherit; background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent); }
+.cb-btn:hover:not(:disabled) { background: color-mix(in srgb, currentColor 8%, transparent); }
+.cb-btn.solid { color: var(--accent-fg, #fff); background: var(--accent, #2f6fdf); box-shadow: none; }
+.om .cb-btn.solid { color: var(--tray); background: var(--pearl); }
+.cb-btn.more { padding: 0 9px; opacity: .8; }
+.cb-btn:disabled { opacity: .5; cursor: default; }
+.cb-state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; font-size: var(--fs-2xs, 12px); font-weight: 600; overflow-wrap: anywhere; }
+.cb-state .ov-pulse { margin-right: 0; }
+.cb-state.go { color: var(--accent, #2f6fdf); }
+.cb-state.ok { color: var(--hub-ok, #2e8b57); }
+.cb-state.bad { color: var(--hub-bad, #c0392b); }
+.cb-state.info { opacity: .8; }
+.cb-state .ov-link { min-height: 0; }
+.om .cb-state.go, .om .cb-state.ok { color: var(--pearl); }
+.om .cb-state.bad { color: var(--cinnabar); }
+.cb-said { font-size: var(--fs-2xs, 12px); line-height: 1.45; opacity: .85; word-break: keep-all; overflow-wrap: anywhere; }
+.cb-said.bad { color: var(--hub-bad, #c0392b); opacity: 1; }
+.om .cb-said.bad { color: var(--cinnabar); }
+.cb-more { display: grid; gap: 6px; }
+.cb-say { display: flex; gap: 6px; min-width: 0; }
+.cb-say input { flex: 1 1 auto; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 8px; font: inherit; font-size: var(--fs-xs, 13px); color: inherit; background: transparent; }
+.ov-ask-what { margin: 0; font-size: var(--fs-xs, 13px); color: var(--muted); word-break: keep-all; overflow-wrap: anywhere; }
+.ov-ask.old { opacity: .9; }
+.ov-hidden-list { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.ov-hidden-list > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; font-size: var(--fs-xs, 13px); }
+.ov-hidden-list > li > .t { min-width: 0; overflow-wrap: anywhere; word-break: keep-all; }
+.ov-hidden-list > li > .cb { grid-column: auto; }
+details.ov-locked > summary { cursor: pointer; }
+.ov-leak-row > .cb { grid-column: 2 / -1; }
+.ov-did-row > .cb { grid-column: 1 / -1; }
+.om-log-go { height: 26px; padding: 0 10px; align-self: center; }
+.om-card > .cb, .om-todo-row > .cb { grid-column: 1 / -1; }
+.om-log-row:has(.om-log-go) { grid-template-columns: minmax(3.4em, max-content) minmax(0, 1fr) auto; }
+@container (max-width: 520px) { .om-log-row:has(.om-log-go) { grid-template-columns: 3.2em minmax(0, 1fr) auto; } }

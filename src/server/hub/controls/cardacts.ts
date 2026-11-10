@@ -59,7 +59,7 @@ export interface CardStore {
   /** card key → muted until (ISO). */
   mutes: Record<string, string>;
   /** card key → when it was put away, and the request card moved with it. */
-  tidied: Record<string, { at: string; approvalId?: string }>;
+  tidied: Record<string, { at: string; text?: string; approvalId?: string }>;
 }
 
 /** What GET /state hands the 개요: the presses of the last three days, live mutes, hidden cards. */
@@ -248,7 +248,7 @@ export function createCardActs(deps: CardActsDeps) {
               const moved = await deps.approvals.shelve(c.approvalId, '오너가 개요에서 치움 (되돌리기 가능)');
               if (!moved) throw new JobError(404, '대기 중인 요청이 아닙니다');
             }
-            s.tidied[c.key] = { at, ...(c.approvalId ? { approvalId: c.approvalId } : {}) };
+            s.tidied[c.key] = { at, text: c.text, ...(c.approvalId ? { approvalId: c.approvalId } : {}) };
             s.acts.push(rec);
             return { record: rec, say: c.approvalId ? '요청을 치웠어요. 승인함 기록에 남아 있고 되돌릴 수 있어요' : '개요에서 치웠어요. 되돌릴 수 있어요' };
           }

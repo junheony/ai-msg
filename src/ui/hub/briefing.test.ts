@@ -140,13 +140,13 @@ describe('BRIEF22: a paused mode and real names', () => {
 });
 
 describe('정하실 일', () => {
-  it('oldest first, three at most, held and locked set apart; a merge or a hook is weighty', () => {
+  it('newest first, every open one listed, held and locked set apart; a merge or a hook is weighty', () => {
     const c = ctl({ approvals: { decided: [], pending: [
       appr({ id: 'a1', createdAt: iso(T - 50 * MIN) }), appr({ id: 'a2', kind: 'pr-merge', createdAt: iso(T - 40 * MIN) }), appr({ id: 'a3', hook: true, createdAt: iso(T - 30 * MIN) }),
       appr({ id: 'a4', createdAt: iso(T - 20 * MIN) }), appr({ id: 'a5', createdAt: iso(T - 10 * MIN) }), appr({ id: 'q', mode: 'quant', locked: 'mode quant' }),
     ] } });
     const d = decisionsOf(c, { a1: true }, T)!;
-    expect(d.items.map((x) => [x.item.id, x.weighty, x.who])).toEqual([['a2', true, '영상 스튜디오'], ['a3', true, '영상 스튜디오'], ['a4', false, '영상 스튜디오']]);
+    expect(d.items.map((x) => [x.item.id, x.weighty, x.who])).toEqual([['a5', false, '영상 스튜디오'], ['a4', false, '영상 스튜디오'], ['a3', true, '영상 스튜디오'], ['a2', true, '영상 스튜디오']]);
     expect(d.held.map((x) => x.id)).toEqual(['a1']);
     expect(d.locked.map((x) => x.id)).toEqual(['q']);
     expect(d.old).toEqual([]);
@@ -158,6 +158,7 @@ describe('정하실 일', () => {
     const d = decisionsOf(c, {}, T)!;
     expect(d.items.map((x) => x.item.id)).toEqual(['day']);
     expect(d.old.map((x) => x.id)).toEqual(['stale']);
+    expect(d.oldItems.map((x) => x.item.id)).toEqual(['stale']);
     expect(decisionsOf(c, {}, T + 2 * 60 * MIN)!.items).toEqual([]);
     expect(headlineOf({ decide: 0, leaks: [], old: 2 })).toBe('새로 정하실 일은 없고, 24시간 넘은 요청 2건이 승인함에 접혀 있어요');
     expect(headlineOf({ decide: 1, leaks: [], old: 2 })).toBe('정하실 일 1건만 보시면 돼요');

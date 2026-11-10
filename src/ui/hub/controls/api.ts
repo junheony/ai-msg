@@ -1,5 +1,5 @@
 import type { OrgActBody, OrgActResult } from '../../../shared/org-types';
-import type { ControlsState, CrosspostBody, CrosspostResult, EngineId, FactoryBody, FactoryResult, LaunchBody, LaunchResult, LoopStatus, NextBody, NextDraft, NextResult, RunItem } from './types';
+import type { CardAction, CardActResult, CardBody, ControlsState, CrosspostBody, CrosspostResult, EngineId, FactoryBody, FactoryResult, LaunchBody, LaunchResult, LoopStatus, NextBody, NextDraft, NextResult, RunItem } from './types';
 
 /**
  * The hub controls' client. Reads are plain GETs; every write carries the CSRF value the last `state()` handed out and
@@ -26,6 +26,8 @@ export interface CtlApi {
   loop?(enabled: boolean): Promise<LoopStatus>;
   /** 즉시 정지: KILL file + SIGTERM to running loop jobs. */
   loopKill?(): Promise<{ stopped: string[] }>;
+  /** 개요 카드 버튼 (POST cards/act). Optional: an older client/stub has none. */
+  cardAct?(body: { action: CardAction; card: CardBody; note?: string; span?: 'day' | 'week' }): Promise<CardActResult>;
   /** 운영 고리's buttons: the org loop's act.sh (POST /api/hub/org/act), same CSRF + confirm as every write here. */
   orgAct?(body: OrgActBody): Promise<OrgActResult>;
 }
@@ -69,6 +71,7 @@ export function createCtlApi(fetchFn: typeof fetch = (...a) => fetch(...a)): Ctl
     async loop(enabled) { return (await post<{ status: LoopStatus }>('loop', { enabled })).status; },
     loopKill: () => post('loop/kill', {}),
     orgAct: (b) => post('/api/hub/org/act', b),
+    cardAct: (b) => post('cards/act', b),
   };
   return api;
 }

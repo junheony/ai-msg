@@ -1,0 +1,126 @@
+import { useState, type ReactNode } from 'react';
+import { CtlConfirm } from './Confirm';
+import { useCtl } from './context';
+import { RunViewer } from './Runs';
+import type { CardAction, CardActRecord, CardBody, ControlsState, RunItem } from './types';
+
+/**
+ * 개요 카드 버튼 (owner, 2026-11-10: "누를 게 없잖아"): every problem or waiting card gets its own buttons, and the card
+ * itself says how the last press is going — 진행 중, 끝남 with the report, 막힘. A button that starts work (조사, 수리, 다시
+ * 시도, 이렇게 해 줘) goes through the confirm with one sentence of what happens; hiding (알림 끄기, 치우기) is one press
+ * and can be undone in place.
+ */
+export const CARD_LABEL: Record<CardAction, string> = {
+  investigate: '원인 조사 맡기기', repair: '고쳐서 다시', retry: '다시 시도', custom: '이렇게 해 줘',
+  mute: '알림 끄기', unmute: '알림 다시 켜기', tidy: '치우기', untidy: '되돌리기',
+};
+/** What a press does, in the owner's words: the confirm's sentence and the button's tooltip. */
+export const CARD_WHAT: Record<CardAction, string> = {
+  investigate: '에이전트가 이 문제를 읽기만 하며 원인을 찾고, 고칠 방법을 보고서로 남겨요. 아무것도 바꾸지 않아요.',
+  repair: '에이전트가 따로 떼어 낸 작업 폴더에서 고치고 시험해요. 합치기·배포·재시작은 다시 승인을 받아요.',
+  retry: '같은 지시로 작업을 한 번 더 돌려요. 이전 기록은 그대로 남아요.',
+  custom: '적은 한 줄을 지시서에 붙여 새 작업을 시작해요. 합치기·배포·삭제가 들어 있으면 시작하지 않고 정하실 일로 올려요.',
+  mute: '하루 동안 이 알림을 개요에서 빼요. 언제든 다시 켤 수 있어요.',
+  unmute: '숨긴 알림을 다시 보여요.',
+  tidy: '개요에서 치워요. 승인 요청이면 승인함 기록으로 옮기고, 언제든 되돌릴 수 있어요.',
+  untidy: '치운 카드를 다시 꺼내요.',
+};
+const STARTS: ReadonlySet<CardAction> = new Set(['investigate', 'repair', 'retry', 'custom']);
+
+/** The newest press on a card. */
+export function lastAct(st: ControlsState | null, key: string): CardActRecord | null {
+  const acts = st?.cards?.acts ?? [];
+  for (let i = acts.length - 1; i >= 0; i--) if (acts[i]!.card === key) return acts[i]!;
+  return null;
+}
+
+/** How the job a press started is going, in a word: 진행 중 → 끝남 / 막힘. */
+export function actState(a: CardActRecord | null, runs: RunItem[] | null): { word: string; tone: 'go' | 'ok' | 'bad' | 'info'; run: RunItem | null } | null {
+  if (!a) return null;
+  if (a.queued) return { word: '정하실 일에 올림', tone: 'info', run: null };
+  if (!a.runId) return null;
+  const r = runs?.find((x) => x.id === a.runId) ?? null;
+  if (!r) return { word: '시작함', tone: 'go', run: null };
+  if (r.live ?? r.alive) return { word: '진행 중', tone: 'go', run: r };
+  if (r.statusKind === 'done') return { word: '끝남', tone: 'ok', run: r };
+  if (r.statusKind === 'blocked') return { word: '막힘', tone: 'bad', run: r };
+  if (r.statusKind === 'partial') return { word: '일부만 끝남', tone: 'bad', run: r };
+  return { word: r.hasReport ? '끝남' : '멈춤', tone: r.hasReport ? 'ok' : 'bad', run: r };
+}
+
+/** Hidden from the 개요: muted (until a time) or tidied. */
+export const isHidden = (st: ControlsState | null, key: string, now: number): boolean => {
+  const until = st?.cards?.mutes[key];
+  return (!!until && Date.parse(until) > now) || !!st?.cards?.tidied[key];
+};
+
+const errText = (err: unknown): string => (err instanceof Error && /[가-힣]/.test(err.message) ? err.message : '보내지 못했어요');
+
+/**
+ * One card's buttons: `main` up front (one or two), the rest and the 이렇게 해 줘 line under 더. `lead` comes first (a
+ * 정하실 일 card's 승인·보류). Renders nothing without controls (read-only hub).
+ */
+export function CardButtons({ card, main, more = [], lead, onDetail }: {
+  card: CardBody; main: CardAction[]; more?: CardAction[]; lead?: ReactNode; onDetail?: () => void;
+}) {
+  const ctl = useCtl();
+  const [ask, setAsk] = useState<CardAction | null>(null);
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState('');
+  const [said, setSaid] = useState<{ text: string; tone: 'ok' | 'bad' } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [report, setReport] = useState<RunItem | null>(null);
+  const api = ctl?.feed.api;
+  if (!ctl || !api?.cardAct) return lead ? <span className="cb">{lead}</span> : null;
+  const st = ctl.feed.state;
+  const last = lastAct(st, card.key);
+  const state = actState(last, ctl.feed.runs);
+  const send = async (action: CardAction) => {
+    setBusy(true);
+    try {
+      const out = await api.cardAct!({ action, card, ...(action === 'custom' || (STARTS.has(action) && note.trim()) ? { note: note.trim() } : {}) });
+      setSaid({ text: out.say, tone: 'ok' });
+      if (action === 'custom') { setNote(''); setOpen(false); }
+      ctl.feed.refresh();
+    } catch (err) { setSaid({ text: errText(err), tone: 'bad' }); throw err; } finally { setBusy(false); }
+  };
+  const press = (a: CardAction) => { if (busy) return; if (STARTS.has(a)) setAsk(a); else void send(a).catch(() => undefined); };
+  const btn = (a: CardAction, solid = false) => (
+    <button key={a} type="button" className={`cb-btn${solid ? ' solid' : ''}`} data-card-act={a} disabled={busy} title={CARD_WHAT[a]} onClick={() => press(a)}>{CARD_LABEL[a]}</button>
+  );
+  const rest = [...more.filter((a) => a !== 'custom')];
+  return (
+    <span className="cb" data-card={card.key}>
+      <span className="cb-row">
+        {lead}
+        {main.map((a, i) => btn(a, i === 0 && !lead))}
+        <button type="button" className="cb-btn more" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? '접기' : '더'}</button>
+        {state && (
+          <span className={`cb-state ${state.tone}`} role="status" data-card-state={state.word}>
+            {state.tone === 'go' && <i className="ov-pulse" aria-hidden="true" />}{CARD_LABEL[last!.action]} · {state.word}
+            {state.run?.hasReport && <button type="button" className="ov-link" onClick={() => setReport(state.run)}>보고서</button>}
+          </span>
+        )}
+      </span>
+      {said && !state && <span className={`cb-said ${said.tone}`} role="status">{said.text}</span>}
+      {said?.tone === 'bad' && state && <span className="cb-said bad" role="status">{said.text}</span>}
+      {open && (
+        <span className="cb-more">
+          {(rest.length > 0 || onDetail) && <span className="cb-row">{rest.map((a) => btn(a))}{onDetail && <button type="button" className="cb-btn" onClick={onDetail}>자세히</button>}</span>}
+          <form className="cb-say" onSubmit={(e) => { e.preventDefault(); if (note.trim()) setAsk('custom'); }}>
+            <input type="text" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="이렇게 해 줘: 한 줄로 지시" aria-label={`${card.text ?? card.key} 지시`} />
+            <button type="submit" className="cb-btn solid" disabled={!note.trim() || busy} data-card-act="custom">보내기</button>
+          </form>
+        </span>
+      )}
+      {ask && (
+        <CtlConfirm title={`${CARD_LABEL[ask]}: ${card.text ?? ''}`.slice(0, 90)} confirmLabel={ask === 'custom' ? '이대로 시작' : '시작'} onClose={() => setAsk(null)} onConfirm={() => send(ask)}>
+          <p>{CARD_WHAT[ask]}</p>
+          {note.trim() && <p className="ctl-muted">덧붙일 지시: {note.trim()}</p>}
+          <p className="ctl-muted">Claude(Fable, 한도가 차면 Opus)로 시작하고, 쓸 수 없으면 Codex·Hermes 로 넘겨요.</p>
+        </CtlConfirm>
+      )}
+      {report && <RunViewer run={report} what="report" onClose={() => setReport(null)} />}
+    </span>
+  );
+}
