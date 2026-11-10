@@ -365,3 +365,26 @@
   .nxr .nx-ov .nx-market { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
   .nxr .nx-ov .nx-market .nx-mk { min-width: 0; overflow-wrap: anywhere; }
 }
+
+/* ── 오늘 볼 것 3개 (TodayLook): 넓으면 세 칸, 폰(≤720)은 한 열. 긴 글은 줄바꿈(nowrap 금지). ── */
+.nxr .nx-ov .nxl .nxl-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; padding-bottom: 14px; }
+.nxr .nx-ov .nxl-c { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--hub-info); border-radius: var(--r2); background: var(--panel); overflow-wrap: anywhere; }
+.nxr .nx-ov .nxl-c.go, .nxr .nx-ov .nxl-c.ok { border-left-color: var(--hub-ok); }
+.nxr .nx-ov .nxl-c.warn { border-left-color: var(--hub-warn); }
+.nxr .nx-ov .nxl-c.bad { border-left-color: var(--hub-bad); }
+.nxr .nx-ov .nxl-k { color: var(--muted); font-size: var(--fs-xs); font-weight: 650; }
+.nxr .nx-ov .nxl-v { font-size: var(--fs-base); font-weight: 650; color: var(--tx); line-height: 1.35; }
+.nxr .nx-ov .nxl-s { font-size: var(--fs-sm); color: var(--tx); line-height: 1.45; }
+.nxr .nx-ov .nxl-a { margin-top: auto; }
+.nxr .nx-ov .nxl-bar { display: block; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.nxr .nx-ov .nxl-bar > i { display: block; height: 100%; background: var(--hub-ok); border-radius: 4px; }
+.nxr .nx-ov .nxl-risks { list-style: none; margin: 0; padding: 0; }
+.nxr .nx-ov .nxl-risks li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); line-height: 1.45; }
+.nxr .nx-ov .nxl-risks li:last-child { border-bottom: 0; }
+.nxr .nx-ov .nxl-rt { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.nxr .nx-ov .nxl-why > summary { cursor: pointer; color: var(--accent); font-size: var(--fs-xs); font-weight: 600; width: max-content; }
+.nxr .nx-ov .nxl-why p { margin: 4px 0 0; font-size: var(--fs-xs); color: var(--muted); }
+.nxr .nx-ov .nxo-att-raw { margin: 0; padding: 8px 0 12px; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .nxr .nx-ov .nxl .nxl-grid { grid-template-columns: minmax(0, 1fr); }
+}

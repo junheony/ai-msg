@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import type { SessionEntry } from '../../shared/session-types';
 
 /** A Grok Bot app conversation: `source`, or (an index written before `source` existed) its `grokbot-` id. */
@@ -42,6 +42,45 @@ export function menuStep(current: number, key: string, count: number): number | 
 
 const ITEMS = '[role="menuitem"]';
 
+/** Gap a lifted menu keeps from the window's edges. */
+const EDGE = 8;
+
+/**
+ * Lifts an open menu out of the boxes that clip it: it stays where its CSS puts it (under or over its button), but as
+ * `position: fixed`, moved back inside the window when it would cross an edge. Without this a menu in the session
+ * column (overflow: auto) was cut where the column ends — a long folder name in the + menu reached under the left
+ * nav. Re-placed on resize, on a scroll outside the menu, and when its size changes.
+ */
+function useViewportPlacement(ref: { current: HTMLElement | null }, on: boolean): void {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!on || !el) return;
+    const place = () => {
+      for (const k of ['position', 'left', 'top', 'right', 'bottom'] as const) el.style[k] = '';
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) return; // not laid out (jsdom, display: none)
+      const left = Math.max(EDGE, Math.min(r.left, window.innerWidth - r.width - EDGE));
+      const top = Math.max(EDGE, Math.min(r.top, window.innerHeight - r.height - EDGE));
+      Object.assign(el.style, { position: 'fixed', right: 'auto', bottom: 'auto', left: '0px', top: '0px' });
+      // A transformed / contained ancestor moves the fixed origin: measure where 0,0 landed and offset by it.
+      const o = el.getBoundingClientRect();
+      el.style.left = `${left - o.left}px`;
+      el.style.top = `${top - o.top}px`;
+    };
+    place();
+    const onScroll = (e: Event) => { if (!(e.target instanceof Node && el.contains(e.target))) place(); };
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', onScroll, true);
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => place());
+    ro?.observe(el);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', onScroll, true);
+      ro?.disconnect();
+    };
+  }, [on]);
+}
+
 /**
  * A row / title menu (the sidebar ⋯, the chat title ⌄): the first item takes focus, ↑/↓ (Home/End) move it, Enter
  * activates (a button), Esc or Tab closes and Esc puts focus back on the button that opened it (the sibling with
@@ -53,6 +92,8 @@ export function MenuList({ className = 'session-menu', label, onClose, opener, m
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const trigger = () => (opener ? opener() : ref.current?.parentElement?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ?? null);
+  // The phone's bottom sheet (modal) is placed by its own dialog.
+  useViewportPlacement(ref, !modal);
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>(ITEMS)?.focus({ preventScroll: true });
     const outside = (e: PointerEvent) => {

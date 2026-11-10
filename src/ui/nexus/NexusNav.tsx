@@ -168,7 +168,7 @@ export function NexusNav() {
                 ))}
                 {arch.length ? (
                   <details className="nxn-arch">
-                    <summary>보관 {arch.length}개 — 쓸모 없어 뺀 화면(주소는 그대로)</summary>
+                    <summary>안 쓰는 옛 화면 {arch.length}개 — 메뉴에서 뺐고, 옛 주소로 열면 그대로 열림</summary>
                     {arch.map((u) => <Link carry={false} sec={sec.key} key={u.href} href={u.href} className="nxn-it" title={u.href} onClick={closeMore}>{u.label}</Link>)}
                   </details>
                 ) : null}

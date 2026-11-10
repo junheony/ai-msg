@@ -24,6 +24,7 @@ import { Empty, Go, Sec, dashPath } from '../hub/nexusParts';
 import { RsiLoopSec } from './RsiLoopSec';
 import { TabChoice } from '../hub/controls/TabButtons';
 import { DESK_CHOICES, MODE as DESK_MODE, deskIdOfAction, deskKey, deskOptions } from './desk/deskChoices';
+import { TodayLook } from './TodayLook';
 import './nexus-overview.css';
 
 /* ───────── formatting (908fad9 그대로) ───────── */
@@ -144,7 +145,7 @@ function OvAttention({ alerts, now }: { alerts: HubAlert[]; now: number }) {
   );
 }
 
-/** 주의 — 고장 항목(유닛 실패·고장·알람 건수)은 '주의 원문'으로 접는다(서버 잡/점검 실패는 홈에 펼치지 않음, 2026-11-10). 다른 항목만 펼쳐 둔다. */
+/** 주의 — 고장 항목(유닛 실패·고장·알람 건수)은 홈에 펼치지 않는다(2026-11-10 오너 원칙): 이름 있는 한 줄 + 시스템 탭 버튼. 다른 항목만 펼쳐 둔다. */
 function OvAttSec({ mode, now }: { mode: HubMode; now: number }) {
   const covered = mode.nexus ? mode.alerts.filter(coveredAlert) : [];
   const fresh = mode.alerts.filter((a) => !covered.includes(a));
@@ -157,10 +158,9 @@ function OvAttSec({ mode, now }: { mode: HubMode; now: number }) {
         </>
       ) : null}
       {covered.length > 0 && (
-        <details className="nx-fold nxo-att-raw">
-          <summary><b>주의 원문 {covered.length}</b> <span className="nx-dim">유닛 고장·깨진 알람 — 자세히는 시스템 탭</span></summary>
-          <OvAttention alerts={covered} now={now} />
-        </details>
+        <p className="nxo-att-raw" data-testid="nx-att-sys">
+          <b>서버 고장 {covered.length}줄</b> <span className="nx-dim">{covered.map((a) => plainLine(a.text, a.hint).text).join(' · ')}</span> <Go href="/sys">시스템 탭에서 고치기</Go>
+        </p>
       )}
     </section>
   );
@@ -439,7 +439,9 @@ function SummaryStrip({ home }: { home: NexusHomeData }) {
     { k: '대기', n: p.crimeWaiting.length, cls: 'wait' },
     { k: '우리 신호 먼저', n: p.signalFirst.length, cls: 'sig' },
   ] : [];
-  const estN = est.reduce((a, b) => a + b.n, 0);
+  // 같은 코인이 대기·신호 먼저 둘 다에 있으면 한 번만 센다(코인 관측과 같은 정의: 고유 종목).
+  const estN = p ? new Set([...p.crimeDriving, ...p.crimeWaiting, ...p.signalFirst].map((c) => c.sym)).size : 0;
+  const estSum = est.reduce((a, b) => a + b.n, 0);
   const cell = (k: string, v: ReactNode, h: string, cls = '') => (
     <div className="nx-sum-c">
       <span className="nx-sum-k">{k}</span><span className={`nx-sum-v${cls}`}>{v}</span>
@@ -451,14 +453,14 @@ function SummaryStrip({ home }: { home: NexusHomeData }) {
       <div className="nx-sum">
         <div className="nx-sum-g g-ok">
           <div className="nx-sum-gh"><i />확인<span className="nx-dim">검증 파일·엔진 응답</span></div>
-          {cell('검증된 기회', `${verified}건`, p?.oppsAsof ? `${p.oppsAsof} 채점 · 지금 통과 ${home.funnel.pass ?? '미측정'}` : '검증 파일 기준', verified ? ' pos' : '')}
+          {cell('검증된 신호', `${verified}개`, `${p?.oppsAsof ? `${p.oppsAsof} 채점 · ` : ''}지난 7일 성적 · 국내갭 지금 통과 ${home.funnel.pass ?? '미측정'}`, verified ? ' pos' : '')}
           {cell('엔진', p ? `${p.engineMode} · ${p.engineNote}` : '응답 없음', '엔진 /api/status', p ? '' : ' neg')}
         </div>
         <div className="nx-sum-g g-est">
           <div className="nx-sum-gh"><i />추정<span className="nx-dim">원시 판독 · 매매 지시 아님</span></div>
           {p ? (
             <div className="nx-sum-c">
-              <span className="nx-sum-k">코인 판독 {estN}건</span>
+              <span className="nx-sum-k">코인 판독 {estN}종{estSum > estN ? <span className="nx-dim"> (겹침 {estSum - estN} 뺌)</span> : null}</span>
               <span className="nx-stack" role="img" aria-label={est.map((e) => `${e.k} ${e.n}`).join(' · ')}>
                 {est.filter((e) => e.n > 0).map((e) => <i key={e.k} className={e.cls} style={{ flexGrow: e.n }} title={`${e.k} ${e.n}`} />)}
               </span>
@@ -471,7 +473,7 @@ function SummaryStrip({ home }: { home: NexusHomeData }) {
           <div className="nx-sum-gh"><i />기록<span className="nx-dim">알림·지갑·모의 매매</span></div>
           {cell('오늘 알림', s.alerts_important == null ? '미측정' : `${s.alerts_important}건`, '중요 알림 · 알림 탭', s.alerts_important == null ? ' miss' : '')}
           {cell('지갑 움직임', home.flows.ok === false ? '못 읽음' : home.flows.persons24 != null ? `24시간 ${home.flows.persons24}명` : `${home.flows.feed.length}건`, 'KOL·팀 지갑 감시', home.flows.ok === false ? ' neg' : '')}
-          {cell('따리 실현/미실현', ddariMain, '모의 · 실거래 없음', toneOf(s.ddari_realized_usd ?? s.ddari_pnl_usd))}
+          {cell('따리 실현/미실현', ddariMain, `오늘 00:00부터 · 모의${s.ddari_ledger_usd != null ? ` · 원장 ${usd(s.ddari_ledger_usd)}(안 판 잔량 0원 처리 — 위험 알림 참고)` : ' · 실거래 없음'}`, toneOf(s.ddari_realized_usd ?? s.ddari_pnl_usd))}
         </div>
       </div>
     </Sec>
@@ -486,10 +488,10 @@ function OppSec({ home }: { home: NexusHomeData }) {
   const cap = Math.max(0.01, ...rows.map((r) => Math.abs(r.med_usd_1k ?? 0)));
   const neg = rows.some((r) => (r.med_usd_1k ?? 0) < 0);
   return (
-    <Sec title="갭 기회" testid="nx-opps" note={<>{p?.oppsAsof ? `${p.oppsAsof} 채점 · 검증된 가족만` : '검증된 가족만'}{pass !== null ? ` · 지금 깔때기 통과 ${pass}` : ''}</>} right={<Go href="/arb">갭 전체</Go>}>
-      {pass === 0 && <div className="nx-callout nx-callout-warn">검증된 가족은 지난 성적이다. 지금 깔때기를 통과한 갭은 0 — 당장 실행할 수 있는 수익은 없다.</div>}
-      {rows.length === 0 ? <Empty text="검증된 기회 없음" /> : (
-        <div className={`nx-obar${neg ? ' has-neg' : ''}`} role="list" aria-label="검증된 갭 가족 · 순익 중앙">
+    <Sec title="검증된 신호" testid="nx-opps" note={<>{p?.oppsAsof ? `${p.oppsAsof} 채점 · 지난 7일 '검증됨'만` : "지난 7일 '검증됨'만"}{pass !== null ? ` · 국내갭 지금 통과 ${pass}${home.funnel.total !== null ? `/${home.funnel.total}` : ''}` : ''}</>} right={<Go href="/arb">갭 전체</Go>}>
+      {pass === 0 && <div className="nx-callout nx-callout-warn">아래는 지난 7일 성적이다(갭이 아닌 신호도 포함). 국내갭 깔때기를 지금 통과한 건 0 — 당장 실행할 갭 수익은 없다.</div>}
+      {rows.length === 0 ? <Empty text="검증된 신호 없음" /> : (
+        <div className={`nx-obar${neg ? ' has-neg' : ''}`} role="list" aria-label="검증된 신호 가족 · 순익 중앙">
           <div className="nx-obar-h nx-dim"><span>가족</span><span>순익 중앙 (1천 달러당)</span><span className="num">맞음 · 채점</span></div>
           {rows.map((r) => {
             const v = r.med_usd_1k;
@@ -505,7 +507,7 @@ function OppSec({ home }: { home: NexusHomeData }) {
               </div>
             );
           })}
-          <div className="nx-dim nx-src">모두 '검증됨' 가족 · 지난 7일 성적 · 실행 가능 여부는 위 깔때기</div>
+          <div className="nx-dim nx-src">모두 '검증됨' 가족 · 지난 7일 모의 성적 · 출처 config/gap_verify_grades.json</div>
         </div>
       )}
     </Sec>
@@ -688,6 +690,7 @@ export function NexusOverview({ mode, now }: { mode: HubMode; now: number }) {
   return (
     <div className="nx-ov" data-testid="nexus-overview">
       <OvLead mode={mode} now={now} />
+      {home?.look && <TodayLook look={home.look} now={now} />}
       {kpis.length > 0 && <div className="nxo-kpis" data-testid="nx-ov-kpis">{kpis.map((k, i) => <OvKpi key={i} k={k} />)}</div>}
       {home && <DashLinks />}
       <OvAttSec mode={mode} now={now} />

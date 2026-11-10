@@ -384,6 +384,10 @@ export interface NexusSummary {
   ddari_unrealized_usd: number | null;
   /** 예: 실현 $-9.3 · 미실현 진행 3건 */
   ddari_label: string | null;
+  /** 원장(listing_hedged net_usd) 합 그대로 — 위 실현은 안 판 잔량을 시가로 보정한 값. 보정이 없으면 생략. */
+  ddari_ledger_usd?: number | null;
+  /** 보정 사유 한 줄(예: 'bithumb HYPE 안 판 66.4개를 원장이 0원으로 침'). */
+  ddari_note?: string | null;
   alerts_important: number | null;
   system_issues: number | null;
 }
@@ -415,6 +419,18 @@ export interface NexusHome {
   activity: NexusFeedItem[];
   /** Extra first-screen cards (crime / smallcap / verified gaps / lab / strategies). Optional so older fixtures still type-check. */
   panel?: NexusPanel;
+  /** 오늘 볼 것 3개 (돈 될 기회 · 위험 알림 · 라이브 준비) — the home's first block. Optional for older fixtures. */
+  look?: NexusLook;
+}
+
+/** One 위험 알림: what, why (원인 보기), where the evidence is. `id` names the card for 수리 맡기기 (never 'key': stripSecrets). */
+export interface NexusRisk { id: string; level: 'bad' | 'warn'; text: string; cause: string; source: string; at: string | null }
+export interface NexusLook {
+  /** 돈 될 기회: verified signals (past performance) and what passes right now. */
+  opp: { text: string; sub: string; level: 'go' | 'warn' | 'info' };
+  risks: NexusRisk[];
+  /** 라이브 준비 checklist (~/wiki/goals/nexus-live-ready.md); null = no file. */
+  live: { done: number; total: number; owner: number; next: { group: string; text: string; note: string | null } | null; file: string; asof: string | null } | null;
 }
 
 export interface NexusPanelCoin {

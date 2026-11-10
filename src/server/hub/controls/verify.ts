@@ -473,13 +473,14 @@ export function createVerify(d: VerifyDeps) {
     /**
      * Grade one ended run (attempt 0 = first run, n = its n-th fix run). Appends the verdict and the org row.
      * `o.noModel` (the daily cap is reached): only a cache hit or a small change is graded; anything else → null, nothing written.
+     * `o.fresh` (a re-grade after the grader itself was repaired): the earlier verdict on the same result is not reused.
      */
-    async grade(r: RunItem, attempt = 0, o: { noModel?: boolean } = {}): Promise<Verdict | null> {
+    async grade(r: RunItem, attempt = 0, o: { noModel?: boolean; fresh?: boolean } = {}): Promise<Verdict | null> {
       const dir = abs(r.path);
       const [report, brief] = await Promise.all([read(path.join(dir, 'REPORT.md'), 64 * 1024), read(path.join(dir, 'BRIEF.md'), 32 * 1024)]);
       const f = await facts(r, report);
       const hash = resultHash({ brief, report, facts: f });
-      const hit = await cached(hash, r, attempt);
+      const hit = o.fresh ? null : await cached(hash, r, attempt);
       if (!hit && o.noModel && !isSmall(f)) return null;
       const v = hit ?? await judged(r, attempt, f, brief, report);
       v.hash = hash;

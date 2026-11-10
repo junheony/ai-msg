@@ -158,9 +158,14 @@ export function CoinsSec({ home, now }: { home: NexusHomeData; now: number }) {
   const matched = rows.filter((r) => matches(r, filter));
   const shown = all ? matched : matched.slice(0, COINS_FIRST);
   const asof = p.asof;
-  const fresh = asof ? `${[asof.board ?? asof.signalFirst ? `신호판 ${kstDay(asof.board ?? asof.signalFirst, now)}` : '신호판 시각 없음', asof.small ? `소형주 ${kstDay(asof.small, now)}` : '', asof.book ? `기록장 ${kstDay(asof.book, now)} (${ageOf(asof.book, now)} · 수동)` : ''].filter(Boolean).join(' · ')} KST` : '출처 시각 없음';
+  // 1시간 넘게 안 바뀐 출처는 '낡음' — 바이낸스 차단 등으로 수집이 멈추면 숫자가 그 시각에 멈춰 있다.
+  const old = (iso: string | null | undefined) => (iso && now - Date.parse(iso) > 3600_000 ? ' 낡음' : '');
+  const board = asof?.board ?? asof?.signalFirst ?? null;
+  const fresh = asof ? `${[board ? `신호판 ${kstDay(board, now)}${old(board)}` : '신호판 시각 없음', asof.small ? `소형주 ${kstDay(asof.small, now)}${old(asof.small)}` : '', asof.book ? `기록장 ${kstDay(asof.book, now)} (${ageOf(asof.book, now)} · 수동 · 갱신 안 함)` : ''].filter(Boolean).join(' · ')} KST` : '출처 시각 없음';
+  // 머리 숫자는 겹치지 않게 나눈다: 활성 + 대기만 + 기록장만 = 전체. 아래 칩은 출처별이라 한 코인이 여러 칩에 들 수 있다.
+  const waitOnly = Math.max(0, rows.length - counts.active - counts.book);
   return (
-    <Sec title="코인 관측" testid="nx-coins" note={`${rows.length}종 · 크라임 추정 · 우리 신호 · 소형주 한 줄로 합침 · ${fresh}`} right={<><Ext href="/crime">크라임 전체</Ext> <Ext href="/smallcap">소형주 전체</Ext></>}>
+    <Sec title="코인 관측" testid="nx-coins" note={`${rows.length}종 = 활성 ${counts.active} + 대기만 ${waitOnly} + 기록장만 ${counts.book} · 칩은 출처별(겹침 있음) · ${fresh}`} right={<><Ext href="/crime">크라임 전체</Ext> <Ext href="/smallcap">소형주 전체</Ext></>}>
       <div className="nx-cv-filters" role="group" aria-label="코인 관측 필터">
         {FILTERS.map((f) => <button key={f.id} type="button" className={`nx-cv-f${filter === f.id ? ' on' : ''}`} aria-pressed={filter === f.id} onClick={() => { setFilter(f.id); setAll(false); }} data-testid={`nx-cv-f-${f.id}`}>{f.label}<b>{counts[f.id]}</b></button>)}
       </div>

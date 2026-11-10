@@ -170,6 +170,13 @@ describe('collectNexus', () => {
     expect(secs.some((s) => s.kind === 'raw')).toBe(false);
     expect(m.links).toEqual([{ label: '대시보드', href: 'http://dash.example:3005/', embed: true }]);
     expect(m.alerts.some((a) => a.text.includes('유닛 실패 2'))).toBe(true);
+    // '전체 N'(다른 서버 유닛)은 숫자 옆이 아니라 설명으로; 유닛 실패는 '고장·알람' 건수에 다시 세지 않는다
+    expect(m.alerts.find((a) => a.text.includes('유닛 실패'))!.text).not.toContain('전체');
+    const failedOps = m.nexus!.actions.filter((a) => a.tone === 'bad' && a.source === 'ops' && /실패/.test(a.title)).length;
+    const badAll = m.nexus!.actions.filter((a) => a.tone === 'bad').length;
+    const broken = m.alerts.find((a) => a.text.startsWith('할 일 고장·알람'));
+    if (badAll - failedOps > 0) expect(broken!.text).toBe(`할 일 고장·알람 ${badAll - failedOps}건`); else expect(broken).toBeUndefined();
+    expect(m.nexus!.look).toBeDefined();
     expect(m.page!.kpis.map((k) => k.label)).toContain('할 일');
     expect(m.metrics['할 일']).toBe(20);
     const stripped = stripSecrets(m);

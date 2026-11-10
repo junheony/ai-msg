@@ -98,6 +98,14 @@ export const dailyBatch = (approvals: Pick2<ApprovalsService, 'list' | 'request'
   };
 type Pick2<T, K extends keyof T> = { [P in K]: T[P] };
 
+/** The jobs the owner started from a stalled chain's 개요 card (cardacts.ts keeps the presses in hub-cards.json), oldest first. */
+export async function cardRepairs(file: string, root: string): Promise<string[]> {
+  try {
+    const acts = (JSON.parse(await fs.readFile(file, 'utf8')) as { acts?: { card?: unknown; action?: unknown; runId?: unknown }[] }).acts;
+    return (Array.isArray(acts) ? acts : []).flatMap((a) => (a.card === `stall:${root}` && (a.action === 'repair' || a.action === 'custom') && typeof a.runId === 'string' ? [a.runId] : []));
+  } catch { return []; }
+}
+
 export function createLoopLive(o: { home: string; root: string; jobs: JobsService; approvals: ApprovalsService; router?: ReturnType<typeof createRouterLive>; boss?: { scan(): Promise<unknown> }; secrets?: string[] }) {
   const dir = loopPaths(o.root).dir;
   return createLoop({
@@ -124,5 +132,6 @@ export function createLoopLive(o: { home: string; root: string; jobs: JobsServic
     report: (r) => fs.readFile(path.join(r.path.startsWith('~/') ? path.join(o.home, r.path.slice(2)) : r.path, 'REPORT.md'), 'utf8').then((t) => t.slice(0, 64 * 1024), () => null),
     pendingApprovals: async () => new Set((await o.approvals.list()).pending.map((a) => a.id)),
     seatsAhead: () => createSeatQueue({ root: o.root }).ahead(3),
+    repairs: (root) => cardRepairs(path.join(o.root, 'hub-cards.json'), root),
   });
 }
