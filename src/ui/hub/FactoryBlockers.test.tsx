@@ -159,14 +159,14 @@ describe('참고 트렌드', () => {
 });
 
 describe('video audit owner priority', () => {
-  it('places a combined source-labelled queue before performance and folds the plan', () => {
+  it('ends the page with the owner queue (items, then decisions) after the channel progress and folds the plan', () => {
     render(<ShortsFactoryHome sf={SF} now={NOW} factoryApi={fakeApi()} crosspostApi={null} />);
     const queue = screen.getByTestId('sf-owner-queue');
-    expect(txt(queue)).toContain('공장');
-    fireEvent.click(within(queue).getByRole('button', { name: /전체 보기/ }));
-    expect(txt(queue)).toContain('교차 게시');
-    expect(queue.querySelectorAll('details.sf-owner-item[open]')).toHaveLength(1);
-    expect(queue.compareDocumentPosition(screen.getByTestId('sf-kpis')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(queue.tagName).toBe('DETAILS');
+    expect(txt(queue)).toMatch(/확인할 일 \d+/);
+    expect(within(queue).getByTestId('sf-owner-items').children.length).toBeGreaterThan(0);
+    expect(within(queue).getByTestId('sf-owner-decisions')).toBeTruthy();
+    expect(queue.compareDocumentPosition(screen.getByTestId('sf-ypp')) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     expect(screen.getByTestId('sf-views-plan').closest('details')?.open).toBe(false);
   });
   it('moves an answered decision out of pending work into the recorded fold', async () => {
