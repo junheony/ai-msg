@@ -1,6 +1,6 @@
 # Hourly SR refresh for the trading room (owner-approved 2026-11-10). Public Binance klines only, no keys, no orders.
 # Writes ~/trading-status/snapshot/sr/sr_ranges_vpvr_mtf_<YYYYMMDD>h.json; :8830 serves the newest file by mtime.
-# Install: cp scripts/sr/systemd/msg-sr-refresh.* ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now msg-sr-refresh.timer
+# Install: mkdir -p ~/.local/state/ai-msg ~/.cache/ai-msg; cp scripts/sr/systemd/msg-sr-refresh.* ~/.config/systemd/user/; systemctl --user daemon-reload && systemctl --user enable --now msg-sr-refresh.timer
 [Unit]
 Description=MSG SR refresh (public Binance klines -> trading-status SR snapshot)
 After=network-online.target
@@ -9,9 +9,7 @@ After=network-online.target
 Type=oneshot
 WorkingDirectory=%h/.cache/ai-msg
 ExecStartPre=/usr/bin/mkdir -p %h/.local/state/ai-msg %h/.cache/ai-msg
-ExecStart=/usr/bin/python3 %h/ai-msg/scripts/sr/sr_refresh_hourly.py
-StandardOutput=append:%h/.local/state/ai-msg/sr-refresh.log
-StandardError=append:%h/.local/state/ai-msg/sr-refresh.log
+ExecStart=/bin/bash -lc "/usr/bin/python3 %h/ai-msg/scripts/sr/sr_refresh_hourly.py >>%h/.local/state/ai-msg/sr-refresh.log 2>&1"
 Environment=PYTHONDONTWRITEBYTECODE=1
 Nice=10
 TimeoutStartSec=40min
