@@ -79,7 +79,7 @@ export function execCap(p: Pick | null, lo: number, hi: number): number {
   return lo;
 }
 
-export type LoopAct = 'killed' | 'off' | 'daily-cap' | 'busy' | 'idle' | 'chain-cap' | 'stalled' | 'nothing-next' | 'to-approval' | 'not-worktree' | 'no-engine' | 'launched' | 'failed' | 'graded' | 'sent-back' | 'same-task' | 'waiting';
+export type LoopAct = 'killed' | 'off' | 'daily-cap' | 'busy' | 'idle' | 'chain-cap' | 'stalled' | 'nothing-next' | 'to-approval' | 'not-worktree' | 'no-engine' | 'launched' | 'failed' | 'graded' | 'sent-back' | 'same-task' | 'waiting' | 'unstalled';
 
 export interface LoopDecision { ts: string; act: LoopAct; run?: string; why: string; job?: string; engine?: EngineId; model?: string; approval?: string; depth?: number; route?: string; score?: number; learned?: number; goal?: string }
 
@@ -125,7 +125,7 @@ const QUIET = new Set<LoopAct>(['idle', 'busy', 'daily-cap', 'killed', 'no-engin
 /** The cycle log's verb for each decision worth a line (rsi-log.ts); the waiting ones are not logged. */
 const STEP: Partial<Record<LoopAct, string>> = {
   graded: '검증', 'sent-back': '돌려보냄', launched: '다음 작업 시작', stalled: '멈춤', 'chain-cap': '연쇄 한도', 'same-task': '같은 작업 반복 멈춤',
-  'to-approval': '정하실 일', 'nothing-next': '다음 단계 없음', 'not-worktree': '건너뜀', failed: '시작 실패', killed: '정지', 'daily-cap': '오늘 한도',
+  unstalled: '멈춤 풀림', 'to-approval': '정하실 일', 'nothing-next': '다음 단계 없음', 'not-worktree': '건너뜀', failed: '시작 실패', killed: '정지', 'daily-cap': '오늘 한도',
 };
 
 /** `~/ai-msg` or one of its `~/ai-msg-*` worktrees. */
@@ -401,6 +401,26 @@ export function createLoop(deps: LoopDeps) {
    * run is not continued on its own: its next step is whatever its REPORT already filed. The earlier verdict on the same
    * result is not reused (it is the one in question); at the daily grade cap the re-grade waits for tomorrow's room.
    */
+  /**
+   * A stall whose run waits on an approval (its REPORT's `승인 대기:` line) that is no longer pending — decided,
+   * superseded or expired — opens: the owner's answer is in, so the chain is not stuck on anything the loop can see.
+   * (owner, 2026-11-11: a 22-hour 검증 미달 stall stayed after its fix was approved and the unit ran clean seven times,
+   * and a 승인 필요 stall stayed after its card was closed.) A stall with no such line keeps waiting for a repair.
+   */
+  async function settleStep(st: LoopState, runs: RunItem[], done: (d: Omit<LoopDecision, 'ts'>) => Promise<void>): Promise<void> {
+    if (!st.stalled.length || !deps.pendingApprovals || !deps.report) return;
+    const pending = await deps.pendingApprovals().catch(() => null);
+    if (!pending) return;
+    for (const s of [...st.stalled]) {
+      const r = runs.find((x) => x.id === s.run) ?? (deps.jobs.get ? await deps.jobs.get(s.run).catch(() => null) : null);
+      if (!r || !r.hasReport || r.alive || r.working) continue;
+      const own = approvalWaitOf((await deps.report(r).catch(() => null)) ?? '');
+      if (!own || pending.has(own)) continue;
+      st.stalled = st.stalled.filter((x) => x !== s);
+      await done({ act: 'unstalled', run: r.id, why: `기다리던 승인(${own})이 처리돼 멈춤을 닫음` });
+    }
+  }
+
   async function unstallStep(verify: VerifyService, st: LoopState, runs: RunItem[], cfg: LoopConfig, done: (d: Omit<LoopDecision, 'ts'>) => Promise<void>): Promise<void> {
     if (!deps.repairs || !st.stalled.some((s) => s.reason.startsWith(GRADE_STALL))) return;
     const pending = deps.pendingApprovals ? await deps.pendingApprovals().catch(() => null) : null;
@@ -599,6 +619,8 @@ export function createLoop(deps: LoopDeps) {
         if (deps.verify) await verifyStep(deps.verify, st, runs, cfg, since, done);
         // a stalled chain the owner had repaired is graded again; a pass opens it
         if (deps.verify) await unstallStep(deps.verify, st, runs, cfg, done);
+        // a stall whose run waited on an approval that is no longer pending has nothing left to wait on
+        await settleStep(st, runs, done);
         st.goals ??= {};
         // the cap follows the accounts' room (claude-pick, once a tick; the same pick chooses the engine below)
         picked = await deps.pick().catch((): Pick => ({ account: null, weeklyPct: null, ok: false }));
@@ -787,7 +809,7 @@ export function decisionText(d: LoopDecision): string {
   const what: Record<LoopAct, string> = {
     killed: '정지됨', off: '꺼짐', 'daily-cap': '오늘 한도', busy: '대기', idle: '대기', 'chain-cap': '연쇄 한도', stalled: '같은 실패로 멈춤',
     'nothing-next': '다음 단계 없음', 'to-approval': '정하실 일로', 'not-worktree': '건너뜀', 'no-engine': '엔진 없음', launched: '시작', failed: '시작 실패',
-    graded: '검증', 'sent-back': '돌려보냄', 'same-task': '같은 작업 반복', waiting: '승인 대기',
+    graded: '검증', 'sent-back': '돌려보냄', 'same-task': '같은 작업 반복', waiting: '승인 대기', unstalled: '멈춤 풀림',
   };
   return `${what[d.act]} · ${d.why}`;
 }

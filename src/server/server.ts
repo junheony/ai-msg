@@ -49,6 +49,7 @@ import { createResearchService, researchDir } from './hub/research';
 import { createOrgService, liveOrgActRunner, orgActLog, orgDir } from './hub/org';
 import { studioFileRoots } from './hub/gameStudio';
 import { createHubStatus, fetchJsonWithTimeout, liveHubDeps } from './hub/status';
+import { readHold } from './hub/hold';
 import { createHubHistory } from './hub/history';
 import { AuthLoginHub } from './authLogin/hub';
 import { createHubControlsLive } from './hub/controls/live';
@@ -439,7 +440,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     });
     entryPlan.start();
     const entryCycle = createCycleService({ stateDir: entryStateDir, fetchJson: (url) => poolFetchJson(egress, fetchEntryJson)(url, 20_000) });
-    const hubStatus = createHubStatus(liveHubDeps({ home: cfg.home, host: os.hostname(), configDir: cfg.configDir, ...(gameStudioDir ? { studioDir: gameStudioDir } : {}), self: hubSelf }), { history: hubHistory });
+    const hubStatus = createHubStatus(liveHubDeps({ home: cfg.home, host: os.hostname(), configDir: cfg.configDir, ...(gameStudioDir ? { studioDir: gameStudioDir } : {}), self: hubSelf }), { history: hubHistory, hold: () => readHold(path.join(cfg.home, '.msg')) });
     const hub = {
       status: hubStatus,
       // Read-only media the hub pages show (영상 renders, 게임 builds); see hub/files.ts for the allowlist.

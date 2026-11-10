@@ -5,6 +5,7 @@ import type { RunItem, RunPid } from '../../../server/hub/controls/jobs';
 import type { LoopDecision, LoopStatus } from '../../../server/hub/controls/loop';
 import type { NextDraft, Risk } from '../../../server/hub/controls/next';
 import type { RouteEngine, RouteKind, RouteVerdict } from '../../../server/hub/controls/router';
+import type { HoldWait } from '../../../server/hub/hold';
 import type { WeeklyHeadlines } from '../../../server/hub/controls/boss';
 import type { CardAction, CardActRecord, CardsView } from '../../../server/hub/controls/cardacts';
 
@@ -42,6 +43,8 @@ export interface ControlsState {
   weekly?: WeeklyHeadlines | null;
   /** 개요 카드 버튼: recent presses, muted alerts, tidied cards; absent/null on an older server. */
   cards?: CardsView | null;
+  /** 새는 곳 rows waiting on an open owner decision or a set time (hold.ts); absent on an older server. */
+  waits?: HoldWait[];
 }
 
 /** A card as the 개요 sends it with a button press (cardacts.ts CardRef, every field optional but the key). */

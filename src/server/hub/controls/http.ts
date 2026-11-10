@@ -16,6 +16,7 @@ import { createCardActs, isCardAction, parseCard } from './cardacts';
 import { createTabNext, type RecModel, type TabFacts } from './tabnext';
 import { runCrosspost, type CrosspostDeps } from './crosspost';
 import { runFactory, type FactoryDeps } from './factory';
+import { openWaits, readHold } from '../hold';
 import { engineStates, isClaudeModel, isEngine, scanOpenAiLimit, suggestEngine, type EngineState, type SeatUsage } from './engines';
 import { isLockedMode, LOCKED_LABEL, LOCKED_MODES } from './guard';
 import { createHumanizer, tabLabel, type HumanInput, type Humanizer } from './human';
@@ -140,8 +141,10 @@ export function createControls(deps: ControlsDeps) {
   async function state() {
     const [approvals, eng, bots, loop, weekly] = await Promise.all([deps.approvals.list().then(humanCards), engines(), deps.tasks.bots(), deps.loop ? deps.loop.status().catch(() => null) : null, deps.weekly ? deps.weekly().catch(() => null) : null]);
     const cardView = await cards.view().catch(() => null);
+    // 새는 곳 rows that only wait on an open owner decision or a set time (hold.ts), dropped once that is settled
+    const waits = openWaits(await readHold(deps.root), new Set(approvals.pending.map((a) => a.id)), now());
     const modes = Object.fromEntries(deps.modes.map((m) => [m, { locked: isLockedMode(m), cwd: deps.jobs.defaultCwd(m), bot: MODE_BOT[m] ?? null, pending: approvals.pending.filter((a) => a.mode === m).length }]));
-    return { csrf, home: deps.home, lockedLabel: LOCKED_LABEL, lockedModes: LOCKED_MODES, approvals, engines: eng, suggested: suggestEngine(eng), modes, bots, loop, weekly, cards: cardView };
+    return { csrf, home: deps.home, lockedLabel: LOCKED_LABEL, lockedModes: LOCKED_MODES, approvals, engines: eng, suggested: suggestEngine(eng), modes, bots, loop, weekly, cards: cardView, waits };
   }
 
   /** Mutations: csrf + confirm + JSON, then the action. Errors keep their status; everything is logged. */

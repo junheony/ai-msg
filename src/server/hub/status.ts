@@ -23,6 +23,7 @@ import { collectStudioCached } from './studios';
 import { collectShorts } from './shorts';
 import { collectYapping } from './yapping';
 import type { HubHistory } from './history';
+import { applyHold, type HubHold } from './hold';
 
 export { DEFAULT_LINKS, HUB_CACHE_MS, HUB_TIMEOUTS, HUB_URLS, SECRET_FIELD_RE, errorText, fmtDuration, stripSecrets, toIso } from './shared';
 export type { HubDeps, HubSelf, HubSelfSeat, HubSelfSession } from './shared';
@@ -159,14 +160,16 @@ export interface HubStatusService { status(): Promise<HubStatus> }
  * `status()` answers from the last pass for `cacheMs`; after that one refresh runs (shared by concurrent callers) while
  * the previous answer is still handed out, so a slow source never holds the page. The first call waits.
  */
-export function createHubStatus(deps: HubDeps, { cacheMs = HUB_CACHE_MS, history }: { cacheMs?: number; history?: HubHistory } = {}): HubStatusService {
+export function createHubStatus(deps: HubDeps, { cacheMs = HUB_CACHE_MS, history, hold }: { cacheMs?: number; history?: HubHistory; hold?: () => Promise<HubHold> } = {}): HubStatusService {
   let cached: HubStatus | null = null;
   let cachedAt = 0;
   let inflight: Promise<HubStatus> | null = null;
   // The 개요's streak / 해결 / 업적 ride on the pass; a recorder failure only leaves `game` out.
   const withGame = (s: HubStatus): Promise<HubStatus> => (history ? history.record(s).then((game) => ({ ...s, game }), (err: unknown) => { console.error('[hub] history', errorText(err)); return s; }) : Promise.resolve(s));
   const refresh = (): Promise<HubStatus> => {
-    inflight ??= collectHubStatus(deps).then(withGame).then((s) => { cached = s; cachedAt = deps.now(); return s; }).finally(() => { inflight = null; });
+    // the owner's 보류 is applied before history records the pass, so a held mode's 주의 is neither open nor 해결
+    const held = (st: HubStatus): Promise<HubStatus> => (hold ? hold().then((h) => applyHold(st, h), () => st) : Promise.resolve(st));
+    inflight ??= collectHubStatus(deps).then(held).then(withGame).then((s) => { cached = s; cachedAt = deps.now(); return s; }).finally(() => { inflight = null; });
     return inflight;
   };
   return {

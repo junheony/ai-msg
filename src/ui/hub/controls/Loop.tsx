@@ -8,7 +8,7 @@ import type { LoopDecision, LoopStatus } from './types';
 const ACT: Record<LoopDecision['act'], string> = {
   killed: '정지됨', off: '꺼짐', 'daily-cap': '오늘 한도', busy: '대기', idle: '대기', 'chain-cap': '연쇄 한도', stalled: '같은 실패로 멈춤',
   'nothing-next': '다음 단계 없음', 'to-approval': '정하실 일로', 'not-worktree': '건너뜀', 'no-engine': '엔진 없음', launched: '시작', failed: '시작 실패',
-  graded: '검증', 'sent-back': '돌려보냄', 'same-task': '같은 작업 반복', waiting: '승인 대기',
+  graded: '검증', 'sent-back': '돌려보냄', 'same-task': '같은 작업 반복', waiting: '승인 대기', unstalled: '멈춤 풀림',
 };
 
 /** The fold's one line: 켜짐 / 꺼짐 / 정지, today's count against the cap, the next tick. */
