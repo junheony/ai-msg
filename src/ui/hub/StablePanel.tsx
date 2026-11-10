@@ -1,8 +1,10 @@
 import '@fontsource-variable/hahmlet/wght.css';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { LaunchItem } from '../../shared/launch-checklist';
-import { STABLE_STAGES, type StableResponse, type StableStage } from '../../shared/stable-types';
+import { nextOpen, type LaunchItem } from '../../shared/launch-checklist';
+import { STABLE_CHOICE_KEYS, STABLE_STAGES, type StableChoiceKey, type StableOption, type StableResponse, type StableStage } from '../../shared/stable-types';
 import { whenText } from './ArtistPanel';
+import { useCtl } from './controls/context';
+import { TabChoice, TabRunButton, TabRunState, useTab, type ChoiceOpt } from './controls/TabButtons';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
 import './stable.css';
 
@@ -10,6 +12,16 @@ export interface StableApi { get(): Promise<StableResponse> }
 
 const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? v as T[] : []);
 const strOrNull = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null);
+
+function choicesOf(v: unknown): Record<StableChoiceKey, StableOption[]> {
+  const o = v && typeof v === 'object' ? v as Record<string, unknown> : {};
+  const out = {} as Record<StableChoiceKey, StableOption[]>;
+  for (const k of STABLE_CHOICE_KEYS) {
+    out[k] = arr<StableOption>(o[k]).filter((x) => x && typeof x.label === 'string' && x.label.trim())
+      .map((x) => ({ label: x.label, hint: strOrNull(x.hint), recommended: x.recommended === true }));
+  }
+  return out;
+}
 
 /** The page never trusts the shape: a server from another build, or a half-written note, still renders, gaps as 미수집. */
 export function normalizeStable(body: unknown): StableResponse {
@@ -20,7 +32,7 @@ export function normalizeStable(body: unknown): StableResponse {
     name: strOrNull(b.name), oneLine: strOrNull(b.oneLine), status: strOrNull(b.status),
     stage: (STABLE_STAGES as readonly string[]).includes(b.stage as string) ? b.stage as StableStage : null,
     design: arr<string>(b.design), recent: arr<StableResponse['recent'][number]>(b.recent).filter((e) => e && typeof e.text === 'string'),
-    blocked: arr<string>(b.blocked), decisions: arr<string>(b.decisions),
+    blocked: arr<string>(b.blocked), decisions: arr<string>(b.decisions), choices: choicesOf(b.choices),
     similar: arr<StableResponse['similar'][number]>(b.similar).filter((s) => s && typeof s.name === 'string'),
     code: b.code && typeof b.code === 'object' ? { commits: Number(b.code.commits) || 0, lastAt: strOrNull(b.code.lastAt) } : null,
     goals: arr<string>(b.goals),
@@ -54,6 +66,147 @@ export function codeLine(code: StableResponse['code']): string {
 export function eventWhen(v: string): string {
   const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})$/.exec(v.trim());
   return whenText(m ? `${m[1]}T${m[2]}:00+09:00` : v.trim());
+}
+
+
+/* ───────── 정하실 일과 체크리스트의 버튼 (tab API: 실행 = 잡 시작, 정하기 = 답 기록 + 반영 잡) ───────── */
+
+const MODE = 'stable';
+const NOTE = '~/wiki/projects/stable-donation.md';
+const LAUNCH = '~/wiki/goals/stable-launch.md';
+const READ_FIRST = `- 먼저 읽기: ~/wiki/goals/stable.md, ${LAUNCH}, ${NOTE} (구조·막힌 것·정하실 일 후보·결정 줄).`;
+/** What every stable job keeps to (no money, no outside contact; a testnet uses only test coins and a fresh test wallet). */
+const STABLE_FENCE = '- 실제 돈·메인넷·외부 공개·결제·유료 의뢰·법인 설립, 변호사나 업체에 연락하는 일은 하지 않는다. 테스트넷은 테스트넷 코인과 이번에 새로 만든 테스트 전용 지갑만 쓰고, 그 지갑 정보는 화면·REPORT 에 적지 않는다.';
+
+/** Which candidate list a `정하실 일:` line is about (null = a plain line). */
+export function decisionKind(q: string): StableChoiceKey | null {
+  if (/브랜드/.test(q)) return 'brand';
+  if (/법인|나라/.test(q)) return 'entity';
+  if (/수수료|체인/.test(q)) return 'fee';
+  if (/시작 시점|메인넷|파일럿/.test(q)) return 'start';
+  return null;
+}
+export const choiceKey = (k: StableChoiceKey | 'legal'): string => `stable:${k}`;
+export const itemKey = (it: LaunchItem): string => `launch:${it.text}`.replace(/[^A-Za-z0-9가-힣:._@/ -]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+
+const SHORT_Q: Record<StableChoiceKey | 'legal', string> = { brand: '브랜드 이름', entity: '법인 국가', fee: '수수료·코인·체인', start: '실제 돈 시작 시점', legal: '변호사 의견서' };
+/** The checklist's `[오너]` line a decision closes (none for the start date, which gates several). */
+const OWNER_LINE: Partial<Record<StableChoiceKey | 'legal', string>> = { brand: '브랜드 이름과 도메인 고르기', fee: '수수료율과 코인·체인 고르기' };
+
+/** What choosing an answer changes: a `결정:` line in the note (the loop's jobs read it), the owner line closed, the follow-up. */
+export function applyBrief(k: StableChoiceKey | 'legal', choice: string): string {
+  const out = [
+    `- 상품 메모 ${NOTE} 에 \`결정: ${SHORT_Q[k]} = ${choice} (오너, MSG 허브 버튼)\` 한 줄과 \`최근:\` 한 줄을 더한다. 같은 항목의 결정 줄이 이미 있으면 새 답으로 바꾼다.`,
+  ];
+  if (OWNER_LINE[k]) out.push(`- ${LAUNCH} 의 \`[오너] ${OWNER_LINE[k]}\` 줄을 \`- [x]\` 로 바꾼다.`);
+  if (k === 'entity' || k === 'legal') out.push(`- 법인 국가와 변호사 의견서 결정 줄이 둘 다 있으면 ${LAUNCH} 의 \`[오너] 법인 국가 고르기와 변호사 의견서 의뢰 여부\` 줄을 \`- [x]\` 로 바꾼다.`);
+  if (k === 'brand') out.push(`- 상품 메모의 \`이름:\` 줄을 '${choice}' 로 바꾼다("(가칭)" 없이). 도메인 .com·.io·.gg 가 비어 있는지 조회만 해서 결정 줄 뒤에 적는다(사지는 않음).`);
+  if (k === 'fee') out.push('- 분배 컨트랙트 초안이 이미 있으면 기본 비율·토큰을 이 답에 맞추고 테스트를 다시 돌린다.');
+  out.push(STABLE_FENCE);
+  return out.join('\n');
+}
+
+/** The brief for one checklist item: the item and its done-condition, assumptions marked, the line closed when done. */
+export function itemBrief(it: LaunchItem): string {
+  return [
+    // the group is left out: a heading like 배포·보안·모니터링 would read as a deploy ask and file a staging job to 정하실 일
+    `- 체크리스트 항목 하나를 끝낸다: "${it.text}"`,
+    `- 완료 조건: ${it.note ?? it.text}`,
+    READ_FIRST,
+    '- 아직 안 정한 값(브랜드·법인 국가·수수료·코인·체인)은 상품 메모의 추천안(`| 추천` 붙은 후보)을 가정으로 쓰고, 결과물에 "가정"이라고 적는다.',
+    '- 결과물: 문서는 ~/wiki/projects/stable-<짧은 영문 이름>.md, 코드는 ~/stable-donation 폴더(없으면 새 git 저장소, 로컬 커밋만). 웹에서 확인한 자료는 원문 링크와 확인 날짜를 붙인다.',
+    `- 끝나면 ${LAUNCH} 의 그 줄을 \`- [x]\` 로 바꾸고, ${NOTE} 에 \`최근: YYYY-MM-DD HH:MM | 한 줄\` 을 더한다(코드를 시작했으면 \`저장소:\` 줄도).`,
+    STABLE_FENCE,
+  ].join('\n');
+}
+
+/** 법인 국가 후보 비교 (읽기·조사만): the table, then `법인 후보:` lines so the tab grows its 고르기 buttons. */
+export const ENTITY_TITLE = '법인 국가 후보 비교';
+export function entityBrief(): string {
+  return [
+    '- 법인 국가 후보 비교표를 쓴다(읽기·웹 조사만): 싱가포르, 아랍에미리트(두바이·아부다비), 홍콩, 미국(델라웨어·와이오밍) 중 3~4곳, 더 나은 곳이 보이면 한 곳 더.',
+    '- 나라마다: 설립 비용·기간, 법인세와 코인으로 받는 수수료 수익의 과세, 스테이블코인 정산·가상자산 사업 규제(돈을 맡지 않는 분배 컨트랙트가 라이선스 대상인지), 은행 계좌 열기 난이도, 한국 사용자 대상 영업 때 걸리는 점. 칸마다 공식 자료 원문 링크와 확인 날짜.',
+    READ_FIRST,
+    '- 결과: ~/wiki/projects/stable-entity-compare.md (비교표 + 나라별 한 단락 + "정식 법률·세무 의견 아님").',
+    `- ${NOTE} 의 정하실 일 후보 줄 아래에 \`법인 후보: 나라 | 한 줄 근거\` 를 2~4줄 더하고, 가장 나은 한 곳 줄 끝에만 \`| 추천\` 을 붙인다(탭에 고르기 버튼이 생긴다).`,
+    `- ${LAUNCH} 의 "${ENTITY_TITLE}" 줄을 \`- [x]\` 로 바꾸고 \`최근:\` 한 줄을 더한다.`,
+    STABLE_FENCE,
+  ].join('\n');
+}
+
+const LEGAL_OPTS: ChoiceOpt[] = [
+  { label: '질문지가 나오면 견적만 받아 보기', hint: '법률 질문지가 끝나면 변호사 2~3곳 견적을 정하실 일로 올려요. 비용은 그때 정해요.', recommended: true },
+  { label: '지금은 받지 않기', hint: '공개 자료 조사로만 진행하고, 실제 돈을 열기 전에 다시 여쭤요.' },
+  { label: '바로 의뢰하기', hint: '비용이 들어요. 의뢰 자체는 정하실 일에서 한 번 더 확인해요.' },
+];
+
+const toOpts = (k: StableChoiceKey | 'legal', opts: StableOption[] | ChoiceOpt[]): ChoiceOpt[] =>
+  opts.map((o) => ({ label: o.label, ...(o.hint ? { hint: o.hint } : {}), ...(o.recommended ? { recommended: true } : {}), apply: applyBrief(k, o.label) }));
+
+/** The recommended answer's reason, visible (a button's title is not). */
+function Why({ opts }: { opts: ChoiceOpt[] }) {
+  const r = opts.find((o) => o.recommended && o.hint);
+  return r ? <small className="st-why">추천 이유 · {r.hint}</small> : null;
+}
+
+/** A name of the owner's own (브랜드): typed, then recorded like a button answer. Hidden once decided. */
+function OwnInput({ question }: { question: string }) {
+  const ctl = useCtl();
+  const { view, refresh } = useTab(MODE);
+  const [v, setV] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const api = ctl?.feed.api;
+  if (!ctl || !api?.tabDecide || view?.decisions[choiceKey('brand')]) return null;
+  const name = v.trim();
+  return (
+    <form className="st-own" onSubmit={(e) => {
+      e.preventDefault();
+      if (!name || busy) return;
+      setBusy(true);
+      void api.tabDecide!({ mode: MODE, key: choiceKey('brand'), question, choice: name.slice(0, 60), note: '직접 입력', apply: applyBrief('brand', name.slice(0, 60)) })
+        .then(() => { setV(''); setErr(null); refresh(); ctl.feed.refresh(); }, (e2: unknown) => setErr(e2 instanceof Error && /[가-힣]/.test(e2.message) ? e2.message : '보내지 못했어요'))
+        .finally(() => setBusy(false));
+    }}>
+      <input type="text" value={v} maxLength={60} onChange={(e) => setV(e.target.value)} placeholder="직접 입력" aria-label="브랜드 이름 직접 입력" />
+      <button type="submit" className="cb-btn" disabled={!name || busy}>이 이름으로 정하기</button>
+      {err && <span className="cb-said bad" role="status">{err}</span>}
+    </form>
+  );
+}
+
+/** One 정하실 일: the question, then its buttons (candidates, a comparison to run, a name to type). */
+function Decision({ q, choices }: { q: string; choices: StableResponse['choices'] }) {
+  const ctl = useCtl();
+  const k = decisionKind(q);
+  // without controls (read-only hub) the line stays a line
+  if (k === null || !ctl?.feed.api.tabDecide) return <li><span className="st-q">{q}</span></li>;
+  const opts = toOpts(k, choices[k]);
+  return (
+    <li data-decision={k}>
+      <span className="st-q">{q}</span>
+      <div className="st-act">
+        {k === 'entity' && (
+          <>
+            <TabRunButton mode={MODE} itemKey={itemKey({ group: '법·구조', text: ENTITY_TITLE, note: null, done: false })} title={ENTITY_TITLE} label={opts.length ? '후보 다시 비교' : '후보 비교 실행'} solid={!opts.length}
+              why="나라를 고르려면 세금·규제·스테이블코인 정산을 나란히 봐야 해요" brief={entityBrief()}
+              what="에이전트가 후보 나라들의 세금·규제·스테이블코인 정산을 조사해 비교표를 쓰고, 끝나면 여기에 고르기 버튼이 생겨요. 읽기·조사만 해요." />
+            {opts.length > 0 && <TabChoice mode={MODE} itemKey={choiceKey('entity')} question="법인을 둘 나라" options={opts} />}
+            <span className="st-sub">변호사 의견서</span>
+            <TabChoice mode={MODE} itemKey={choiceKey('legal')} question="변호사 의견서를 받을까요" options={toOpts('legal', LEGAL_OPTS)} />
+            <Why opts={LEGAL_OPTS} />
+          </>
+        )}
+        {k !== 'entity' && opts.length > 0 && (
+          <>
+            <TabChoice mode={MODE} itemKey={choiceKey(k)} question={SHORT_Q[k]} options={opts} />
+            {k === 'brand' && <OwnInput question={SHORT_Q.brand} />}
+            <Why opts={opts} />
+          </>
+        )}
+      </div>
+    </li>
+  );
 }
 
 function Nil({ children = '미수집' }: { children?: ReactNode }) {
@@ -93,23 +246,28 @@ function Launch({ launch }: { launch: StableResponse['launch'] }) {
     return [...m.entries()];
   }, [launch]);
   if (launch === null) return <Section id="launch" title="출시 체크리스트"><p className="st-empty"><Nil /></p></Section>;
-  const next = launch.items.find((i) => !i.done) ?? null;
+  const next = nextOpen(launch.items);
   return (
     <Section id="launch" title="출시 체크리스트" aside={<span className="st-aside">{launch.done} / {launch.total} 완료</span>}>
       <div className="st-bar" role="progressbar" aria-label="출시 체크리스트 진행" aria-valuemin={0} aria-valuemax={launch.total} aria-valuenow={launch.done}>
         <span style={{ width: `${launch.total ? (launch.done / launch.total) * 100 : 0}%` }} />
       </div>
+      <p className="st-legend">표시 없는 일은 루프가 순서대로 알아서 하고, <b>오너가 정함</b>만 위 정하실 일에서 답하시면 돼요. [지금 실행]을 누르면 기다리지 않고 바로 시작해요.</p>
       <div className="st-groups">
         {groups.map(([g, items]) => (
           <div key={g} className="st-group">
             <h3>{g}<span>{items.filter((i) => i.done).length}/{items.length}</span></h3>
             <ul>
               {items.map((it) => (
-                <li key={it.text} data-done={it.done || undefined} data-next={it === next || undefined}>
+                <li key={it.text} data-done={it.done || undefined} data-next={it === next || undefined} data-lane={it.done ? undefined : it.owner ? 'owner' : 'auto'}>
                   <span className="st-box" aria-label={it.done ? '완료' : '남음'} />
                   <span className="st-item">
-                    <span>{it.text}{it === next && <em className="st-next">루프가 다음에 집을 항목</em>}</span>
+                    <span>{it.text}{!it.done && <em className="st-next" data-tone={it === next ? 'next' : it.owner ? 'owner' : 'auto'}>{it === next ? '루프가 다음에 집을 항목' : it.owner ? '오너가 정함' : '루프가 알아서 진행'}</em>}</span>
                     {it.note && <small>{it.note}</small>}
+                    {!it.done && !it.owner && (it.text === ENTITY_TITLE
+                      ? <span className="st-run"><TabRunState mode={MODE} itemKey={itemKey(it)} /></span>
+                      : <span className="st-run"><TabRunButton mode={MODE} itemKey={itemKey(it)} title={it.text} label="지금 실행" solid={it === next}
+                        why={it === next ? '루프가 다음에 집을 항목이에요 — 기다리지 않고 지금 시작해요' : '루프가 순서대로 집을 항목이에요 — 먼저 시작해요'} brief={itemBrief(it)} /></span>)}
                   </span>
                 </li>
               ))}
@@ -143,6 +301,7 @@ function List({ id, title, items, empty }: { id: string; title: string; items: s
 }
 
 export function StablePage({ api = liveStableApi }: { api?: StableApi }) {
+  const ctl = useCtl();
   const [data, setData] = useState<StableResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(async () => {
@@ -158,7 +317,7 @@ export function StablePage({ api = liveStableApi }: { api?: StableApi }) {
       <header className="ph">
         <span className="mode-ico"><HubIcon name="coin" size={18} /></span>
         <h1>{data?.name ?? '스테이블 후원'}</h1>
-        <span className="ph-end"><span className="pill">읽기 전용</span><button type="button" className="st-reload" onClick={() => { void load(); }}><ReloadIcon />다시 불러오기</button></span>
+        <span className="ph-end">{ctl === null && <span className="pill">읽기 전용</span>}<button type="button" className="st-reload" onClick={() => { void load(); }}><ReloadIcon />다시 불러오기</button></span>
       </header>
       <div className="st" data-testid="stable-page">
         <div className="st-hero">
@@ -167,7 +326,7 @@ export function StablePage({ api = liveStableApi }: { api?: StableApi }) {
           {data !== null && data.decisions.length > 0 && (
             <div className="st-decide" data-testid="stable-decision">
               <b>정하실 일</b>
-              <ol>{data.decisions.map((d) => <li key={d}>{d}</li>)}</ol>
+              <ol>{data.decisions.map((d) => <Decision key={d} q={d} choices={data.choices} />)}</ol>
             </div>
           )}
           {data !== null && (
