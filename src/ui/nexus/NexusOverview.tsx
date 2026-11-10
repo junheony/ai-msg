@@ -22,6 +22,8 @@ import { HHMM, ms, kst, kstDay, ageOf, secAgo, sgn, toneOf, usd } from '../hub/n
 import { CoinsSec } from '../hub/NexusCoins';
 import { Empty, Go, Sec, dashPath } from '../hub/nexusParts';
 import { RsiLoopSec } from './RsiLoopSec';
+import { TabChoice } from '../hub/controls/TabButtons';
+import { DESK_CHOICES, MODE as DESK_MODE, deskIdOfAction, deskKey, deskOptions } from './desk/deskChoices';
 import './nexus-overview.css';
 
 /* ───────── formatting (908fad9 그대로) ───────── */
@@ -72,7 +74,7 @@ function OvLead({ mode, now }: { mode: HubMode; now: number }) {
   const decideList = decide.length > 0 && (
     <div className="nxo-decide" data-testid="nx-decide">
       {v?.next.href !== '/notify' && <span className="nxo-dk">정하실 일 {decide.length}</span>}
-      <ul>{decide.map((a) => <li key={a.id}><b>{a.title}</b>{a.href && <Go href={a.href}>열기</Go>}</li>)}</ul>
+      <ul>{decide.map((a) => <li key={a.id}><b>{a.title}</b>{a.href && <Go href={a.href}>열기</Go>}<DeskActionChoice a={a} /></li>)}</ul>
     </div>
   );
   if (v.quiet) {
@@ -235,6 +237,15 @@ function Market({ home, stale = false }: { home: NexusHomeData; stale?: boolean 
   );
 }
 
+/** 책상 결정(`ops:desk:<id>`)이면 그 선택지를 버튼으로 — 책상(/desk) 화면과 같은 키라 어디서 눌러도 같은 답. 모르는 결정은 열기 링크만. */
+function DeskActionChoice({ a }: { a: NexusAction }) {
+  const id = deskIdOfAction(a.id);
+  const known = id ? DESK_CHOICES[id] : undefined;
+  if (!id || !known) return null;
+  const q = a.title.replace(/^승인 · /, '');
+  return <TabChoice mode={DESK_MODE} itemKey={deskKey(id)} question={q} options={deskOptions({ id, q, options: Object.keys(known) })} />;
+}
+
 function Card({ a }: { a: NexusAction }) {
   return (
     <article className={`nx-card t-${a.tone}`} data-testid="nx-card">
@@ -244,7 +255,7 @@ function Card({ a }: { a: NexusAction }) {
         <span className="nx-dim">{SRC_KO[a.source] ?? a.source}</span>
         {a.href && <Go href={a.href} className="nx-ext nx-open">열기</Go>}
       </div>
-      {a.action && <div className="nx-act">→ {a.action}</div>}
+      {a.action && <div className="nx-act">→ {deskIdOfAction(a.id) && DESK_CHOICES[deskIdOfAction(a.id)!] ? "맨 위 '정하실 일'에서 버튼으로 골라요." : a.action}</div>}
       {a.nums.length > 0 && <div className="nx-nums">{a.nums.map((n, i) => <span key={i}>{n}</span>)}</div>}
       {a.detail && <div className="nx-detail">{a.detail}</div>}
     </article>

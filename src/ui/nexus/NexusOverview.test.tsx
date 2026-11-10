@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 /** 홈 > 지금 요약(NexusOverview) — 908fad9 NexusHome.test 의 이식. 링크는 네이티브(`/?hub=nexus&nx=…`), 멈춤·낡음·검증 0건 문구 그대로. */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { HubMode, NexusHome } from '../../shared/hub-types';
+import { CtlProvider, type CtlContext } from '../hub/controls/context';
+import type { CtlApi } from '../hub/controls/api';
 import { NexusOverview, ageOf, dashPath, kstDay, secAgo, usd } from './NexusOverview';
 
 const T = Date.parse('2026-10-30T13:00:00Z'); // 22:00 KST
@@ -248,6 +250,19 @@ describe('NexusOverview — 2026-11-10 다듬기', () => {
     expect(lead.textContent).not.toMatch(/고장|실패/);
     expect(screen.getByTestId('nx-decide').textContent).toContain('빗썸 키 점검');
     expect(lead.textContent!.match(/정하실 일/g)).toHaveLength(1);
+  });
+
+  it('정하실 일이 책상 결정(ops:desk:<id>)이면 그 자리에서 버튼으로 — 책상과 같은 키, 할 일 카드는 버튼 쪽을 가리킨다', () => {
+    const desk = { id: 'ops:desk:kr_bottom_rule_fix', kind: 'ops', source: 'ops', verdict: '결정 필요', tone: 'warn', title: "승인 · 덤핑·점화 채점기 통과 기준에 '비용 뒤 순수익>0'을 추가할까", action: '아래 선택지 중 하나를 누르면 그 답으로 기록된다.', href: '/desk', nums: [], detail: '2026-09-29부터 42일 대기', fold: null };
+    const tabDecide = vi.fn(async () => ({ say: 'ok' }));
+    const api = { tab: vi.fn(async () => ({ mode: 'nexus', now: '', recs: [], auto: [], timeline: [], score: null, acts: [], decisions: {}, held: [], by: 'rule', locked: false })), tabDecide } as unknown as CtlApi;
+    const ctl: CtlContext = { feed: { api, state: null, runs: [], error: null, refresh: () => {} }, compose: () => {} };
+    const h = home();
+    render(<CtlProvider value={ctl}><NexusOverview mode={mode(home({ actions: [...h.actions, desk] }))} now={T} /></CtlProvider>);
+    const box = screen.getByTestId('nx-decide');
+    expect(box.querySelector('[data-tab-choice="nexus:desk:kr_bottom_rule_fix"]')).toBeTruthy();
+    expect([...box.querySelectorAll('button[data-choice]')].map((b) => b.getAttribute('data-choice'))).toEqual(['추가한다', '표시만 따로 단다', '그대로 둔다']);
+    expect(document.body.textContent).not.toContain('아래 선택지 중 하나를 누르면');
   });
 
   it('홈 스냅샷이 30분 넘게 늙으면 멈춤 판정(주황 배너 한 곳) + 나머지는 작은 지연 배지 + 시장 흐림 — 빨강 없음', () => {
