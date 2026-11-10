@@ -6,11 +6,15 @@
 //                       [--pr-url URL --pr-base main --pr-head feat/x --files 3 --additions 120 --deletions 8]
 //                       [--deploy-target name --deploy-version v1.2] [--id custom-id]
 //                       [--key same-work-key] [--supersedes id[,id]] [--repo ~/path --branch feat/x [--base main]]
+//                       [--human-title "결제 화면 머지" --human-summary "결제 화면을 고쳤어요. 승인하면 바로 머지돼요."]
 //       → prints the request id. The file lands in ~/.msg/approvals/pending/<id>.json.
 //       Expiry (the hub sweeps pending/): a newer card with the same --key replaces the older one, --supersedes ids
 //       are replaced, and once --branch is in --base of --repo the card expires. Expired cards move to
 //       approvals/superseded/ — not decided; moving the file back to pending/ restores it.
 //       A pr-merge with --repo uses --pr-head/--pr-base as the branch.
+//       --human-title/--human-summary are what the owner reads (Korean 해요체: what it is, why it waits, what 승인 does);
+//       --title, --from, branches and ids stay for agents under 자세히(에이전트용). Without them the hub has a model write
+//       them; a human line with a job folder, unit name, id, hash, version or English command is refused.
 //   msg-approve status <id>     → pending | approved | rejected | superseded | missing  (exit 0 / 0 / 0 / 0 / 1); --json prints the file
 //   msg-approve wait <id> [--timeout 3600]  → blocks until decided; exit 0 approved, 2 rejected, 3 timeout, 4 superseded
 //   msg-approve list            → pending ids, newest first
@@ -34,6 +38,8 @@ const setAside = (id) => {
 };
 const REF = /^[A-Za-z0-9][A-Za-z0-9._\/@-]{0,119}$/;
 const KINDS = ['generic', 'pr-merge', 'deploy'];
+// The owner's floor and the agent tokens (src/shared/human-text.ts SCREEN_BAN / AGENT_TOKENS, kept short here: no deps).
+const AGENT_TEXT = /\.(timer|service|socket)\b|\d{8}T?\d{0,6}Z?\b|[a-z]+-[a-z]+-\d{8}|「|\b[a-z][a-z0-9]*(?:[-_][a-z0-9]+)+\b|\bv?\d+\.\d+\.\d+\b|\b(?:feat|fix|release|chore|hotfix)\/|\b(?:gh|git|npm|npx|systemctl|sudo|python3?|bash|node|curl|ssh)\s+[a-z-]/;
 
 function die(msg, code = 2) { process.stderr.write(`msg-approve: ${msg}\n`); process.exit(code); }
 
@@ -66,6 +72,13 @@ function request(o) {
   const req = { id, from: o.from || process.env.USER || 'script', mode: o.mode || 'msg', kind, title: o.title, detail: detail.slice(0, 4000), links, createdAt };
   if (kind === 'pr-merge') req.pr = Object.fromEntries(Object.entries({ url: o['pr-url'], base: o['pr-base'], head: o['pr-head'], files: num(o.files), additions: num(o.additions), deletions: num(o.deletions) }).filter(([, v]) => v !== undefined));
   if (o.key) req.key = String(o.key).slice(0, 120);
+  for (const [k, n] of [['human-title', 80], ['human-summary', 200]]) {
+    if (o[k] === undefined) continue;
+    const v = String(o[k]).replace(/\s+/g, ' ').trim();
+    if (AGENT_TEXT.test(v) || !/[가-힯]/.test(v)) die(`--${k} 는 사람이 읽는 한국어로 (폴더·유닛·id·해시·버전·명령어 없이): ${v}`);
+    req[k === 'human-title' ? 'humanTitle' : 'humanSummary'] = v.slice(0, n);
+  }
+  if (!req.humanTitle && AGENT_TEXT.test(o.title)) process.stderr.write('msg-approve: --title 이 에이전트용 문구예요. --human-title/--human-summary 로 사장님이 읽을 말을 주세요 (없으면 허브가 모델로 씁니다).\n');
   if (o.supersedes) req.supersedes = String(o.supersedes).split(',').map((x) => x.trim()).filter(Boolean);
   const head = o.branch || (kind === 'pr-merge' ? o['pr-head'] : undefined);
   const base = o.base || (kind === 'pr-merge' ? o['pr-base'] : undefined) || 'main';

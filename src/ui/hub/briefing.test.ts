@@ -80,7 +80,7 @@ describe('시간이 새는 곳', () => {
     expect(leaks.map((l) => l.key)).toEqual(['alert:quant', 'blocked:b', 'alert:nexus', 'alert:ops', 'flap:nexus']);
     const nexus = leaks.find((l) => l.key === 'alert:nexus')!;
     expect([nexus.text, nexus.more, standText(nexus.since, T)]).toEqual(['할 일 6건', 1, '4일째']);
-    expect(leaks.find((l) => l.key === 'blocked:b')!.text).toBe('긴 작업 — 막혀서 멈춤');
+    expect(leaks.find((l) => l.key === 'blocked:b')).toMatchObject({ text: '긴 작업', sub: '막혀서 멈췄어요' });
     expect(leaks.find((l) => l.key === 'alert:quant')!.since).toBeNull();
   });
 
@@ -185,7 +185,7 @@ describe('humanize — job brief titles', () => {
 });
 
 describe('그록봇 jobs and the loop on the overview', () => {
-  it('a grok job folder reads 그록봇 · <folder>; a fresh log without REPORT is under way; BLOCKED says why; a loop stall is a leak', () => {
+  it('a grok job reads 그록봇 (its folder is agent text); a fresh log without REPORT is under way; BLOCKED says why; a loop stall is a leak', () => {
     const g = game({});
     const runs = [
       run({ id: 'jobs:g1', name: '20261106-nexus', source: 'grok', launchedByMsg: false, title: 'NEXUS 조사' }),
@@ -195,15 +195,14 @@ describe('그록봇 jobs and the loop on the overview', () => {
     ];
     const d = didOf(runs, g, T - DAY_MS, T);
     const g1 = d.done.find((x) => x.runId === 'jobs:g1')!;
-    expect(g1.src).toBe('그록봇 · 20261106-nexus');
+    expect(g1.src).toBe('그록봇');
     expect(g1.canNext).toBe(true);
-    expect(d.done.find((x) => x.runId === 'act:grok:x')).toMatchObject({ src: 'grok-nexus', canNext: false });
-    expect(d.working.map((w) => w.src)).toEqual(['그록봇 · 20261106-wip']);
+    expect(d.done.find((x) => x.runId === 'act:grok:x')).toMatchObject({ src: 'grok nexus', canNext: false });
+    expect(d.working.map((w) => w.src)).toEqual(['그록봇']);
     const c = ctl({ loop: { enabled: true, killed: false, dailyCap: 6, chainCap: 3, today: 2, lastTickAt: iso(T - 5 * MIN), nextAt: iso(T + 5 * MIN), timerQuiet: false, last: null, running: null, stalled: [{ root: 'jobs:r', run: 'jobs:g3', reason: 'timeout after 31s', at: iso(T - 10 * MIN) }] } });
     const leaks = leaksOf([], g, c, runs, T);
     const blk = leaks.find((l) => l.key === 'blocked:jobs:g3')!;
-    expect(blk.text).toContain('막힘: 키 권한 없음');
-    expect(blk).toMatchObject({ src: '그록봇 · 20261106-blk', canNext: true });
+    expect(blk).toMatchObject({ text: '배포 준비', sub: '막힌 이유: 키 권한 없음', src: '그록봇', canNext: true });
     const stall = leaks.find((l) => l.kind === 'stall')!;
     expect(stall.who).toBe('자가 개선 루프');
     expect(stall.text).toContain('같은 실패가 두 번');

@@ -2,6 +2,7 @@ import { alertKey, LIMIT_TICK } from '../../shared/hub-game';
 import type { HubGame, HubMode } from '../../shared/hub-types';
 import { HUB_MODES } from './modes';
 import { isTechnical, plain, slugName } from './plain';
+import { say, sayOrNull } from '../../shared/human-text';
 import { isOldApproval, type ApprovalItem, type ControlsState, type RunItem } from './controls/types';
 
 /**
@@ -116,11 +117,16 @@ export function humanize(text: string, modeName?: string): string | null {
   return /^오래됨/.test(out) ? `자료가 ${out}` : out;
 }
 
+/** An alert line for the screen: humanize()'s words, with anything still agent-only taken out. */
+export const alertText = (text: string, modeName?: string): string => say(humanize(text, modeName) ?? plain(text), modeName);
+
 /* ───────── 1. 한 일 ───────── */
 
 export type Verb = '배움' | '보완' | '검증';
 export interface DoneItem {
   key: string; verb: Verb; who: string; text: string; at: string; partial: boolean; runId: string;
+  /** The server's one-sentence summary (human.ts), when it has one. */
+  sub: string | null;
   /** Where the record came from when no hub launch wrote it: "그록봇 · <job folder>", or the bot of an activity line. */
   src: string | null;
   /** A REPORT.md to continue from (다음 작업). */
@@ -129,10 +135,10 @@ export interface DoneItem {
 export interface Cleared { key: string; who: string; text: string; at: string; tookMs: number }
 export interface Did { done: DoneItem[]; working: { key: string; who: string; text: string; src: string | null }[]; cleared: Cleared[]; tally: Record<Verb, number> }
 
-/** The source tag of a run nobody launched from the hub: a bot's job folder or a bot's activity line. */
+/** The source tag of a run nobody launched from the hub: the bot that did it (its job folder is for 자세히, not the row). */
 export function srcOf(r: Pick<RunItem, 'source' | 'name' | 'bot'>): string | null {
-  if (r.source === 'grok') return `${r.bot ?? '그록봇'} · ${r.name}`;
-  if (r.source === 'activity') return r.bot ?? r.name;
+  if (r.source === 'grok') return sayOrNull(r.bot) ?? '그록봇';
+  if (r.source === 'activity') return sayOrNull(r.bot) ?? sayOrNull(slugName(r.bot ?? '')) ?? sayOrNull(slugName(r.name)) ?? '봇';
   return null;
 }
 /** A run 다음 작업 can continue: a job folder with a report (an activity line has none). */
@@ -163,7 +169,12 @@ export function briefTitle(title: string): string | null {
   if (t.replace(/[^가-힯A-Za-z0-9]/g, '').length < 3 || /^[a-z0-9]+(?:[-_][a-z0-9]+)+$/i.test(t)) return null;
   return t.length > 48 ? `${t.slice(0, 47).trimEnd()}…` : t;
 }
-const runText = (r: RunItem): string => {
+/** A run's line: the server's words (human.ts) when it has them, else its own title with the agent tokens taken out. */
+export const runText = (r: RunItem): string => {
+  if (r.humanTitle) return say(r.humanTitle, modeLabel(runMode(r)));
+  return say(rawRunText(r), modeLabel(runMode(r)));
+};
+const rawRunText = (r: RunItem): string => {
   let t = r.title;
   // a mode id said as a word (not inside a job slug like updown-analysis)
   for (const d of HUB_MODES) t = t.replace(new RegExp(`(?<![\\w-])${d.id}(?![\\w-])`, 'gi'), d.label);
@@ -184,11 +195,11 @@ export function didOf(runs: RunItem[] | null, game: HubGame | null, since: numbe
     if (r.statusKind !== 'done' && r.statusKind !== 'partial') continue;
     const t = endOf(r);
     if (t < since || t > now + 60_000) continue;
-    done.push({ key: r.id, verb: verbOf(r), who: modeLabel(runMode(r)), text: runText(r), at: new Date(t).toISOString(), partial: r.statusKind === 'partial', runId: r.id, src: srcOf(r), canNext: canNextOf(r) });
+    done.push({ key: r.id, verb: verbOf(r), who: modeLabel(runMode(r)), text: runText(r), sub: sayOrNull(r.humanSummary), at: new Date(t).toISOString(), partial: r.statusKind === 'partial', runId: r.id, src: srcOf(r), canNext: canNextOf(r) });
   }
   done.sort((a, b) => b.at.localeCompare(a.at));
   const cleared = (game?.resolved ?? []).filter((x) => { const t = Date.parse(x.resolvedAt); return t >= since && t <= now + 60_000; })
-    .map((x) => ({ key: `${x.mode}-${x.resolvedAt}-${x.text}`, who: x.modeName, text: humanize(x.text, x.modeName) ?? plain(x.text), at: x.resolvedAt, tookMs: x.tookMs }));
+    .map((x) => ({ key: `${x.mode}-${x.resolvedAt}-${x.text}`, who: x.modeName, text: alertText(x.text, x.modeName), at: x.resolvedAt, tookMs: x.tookMs }));
   const tally: Record<Verb, number> = { 배움: 0, 보완: 0, 검증: 0 };
   for (const d of done) tally[d.verb]++;
   return { done, working, cleared, tally };
@@ -205,6 +216,8 @@ export interface Leak {
   mode: string | null;
   who: string;
   text: string;
+  /** A second line: why it stopped, in a sentence (the server's summary, or the report's reason). */
+  sub?: string | null;
   /** More of the same mode's alerts folded into this row. */
   more: number;
   /** Since when it has stood, when the record knows; null = not recorded (shown as such, never guessed). */
@@ -230,7 +243,7 @@ export function leaksOf(modes: HubMode[], game: HubGame | null, ctl: ControlsSta
     const top = items[0]!;
     out.push({
       key: `alert:${m.id}`, kind: 'alert', tone: top.a.level === 'bad' || m.state === 'down' ? 'bad' : 'warn', mode: m.id, who: m.name,
-      text: humanize(top.a.text, m.name) ?? plain(top.a.text), more: items.length - 1, since: top.since,
+      text: alertText(top.a.text, m.name), more: items.length - 1, since: top.since,
     });
   }
   const rs = runs ?? [];
@@ -244,17 +257,17 @@ export function leaksOf(modes: HubMode[], game: HubGame | null, ctl: ControlsSta
     if (now - t > BLOCKED_FRESH_MS) continue;
     if (rs.some((x) => x !== r && x.title === r.title && x.mode === r.mode && (isLive(x) || endOf(x) > t))) continue;
     // the reason the report (or the bot's line) gives, in plain words when it has any
-    const why = r.reason ? (humanize(r.reason) ?? (isTechnical(r.reason) ? null : r.reason.slice(0, 120))) : null;
+    const why = r.reason ? sayOrNull(humanize(r.reason) ?? (isTechnical(r.reason) ? null : r.reason.slice(0, 120))) : null;
     out.push({
       key: `blocked:${r.id}`, kind: 'blocked', tone: 'warn', mode: runMode(r), who: modeLabel(runMode(r)),
-      text: `${runText(r)} — ${why ? `막힘: ${why}` : '막혀서 멈춤'}`, more: 0, since: new Date(t).toISOString(), runId: r.id,
+      text: runText(r), sub: sayOrNull(r.humanSummary) ?? (why ? `막힌 이유: ${why}` : '막혀서 멈췄어요'), more: 0, since: new Date(t).toISOString(), runId: r.id,
       src: srcOf(r), canNext: canNextOf(r) || (r.root !== 'act' && !r.locked),
     });
   }
   // the self-improvement loop stopped a chain: the same failure twice (loop.ts)
   for (const x of ctl?.loop?.stalled ?? []) {
     if (now - Date.parse(x.at) > BLOCKED_FRESH_MS) continue;
-    const why = humanize(x.reason) ?? (isTechnical(x.reason) ? null : x.reason.slice(0, 120));
+    const why = sayOrNull(humanize(x.reason) ?? (isTechnical(x.reason) ? null : x.reason.slice(0, 120)));
     out.push({ key: `stall:${x.root}`, kind: 'stall', tone: 'warn', mode: null, who: '자가 개선 루프', text: `같은 실패가 두 번 나서 멈춤${why ? `: ${why}` : ''}`, more: 0, since: x.at, runId: x.run, canNext: false });
   }
   // Exhausted weekly seats (100%) and "every engine limited" stay on the limits chip/popover
@@ -269,7 +282,7 @@ export function leaksOf(modes: HubMode[], game: HubGame | null, ctl: ControlsSta
   for (const f of game?.flaps ?? []) {
     if (paused.has(f.mode)) continue;
     const g = flapsBy.get(f.mode);
-    if (g) g.count += f.count; else flapsBy.set(f.mode, { who: f.modeName, mode: f.mode, count: f.count, text: humanize(f.text, f.modeName) ?? plain(f.text) });
+    if (g) g.count += f.count; else flapsBy.set(f.mode, { who: f.modeName, mode: f.mode, count: f.count, text: alertText(f.text, f.modeName) });
   }
   for (const g of flapsBy.values()) {
     if (g.count < FLAP_LEAK) continue;
@@ -309,6 +322,10 @@ export interface Decide {
   weighty: boolean;
 }
 
+/** A card's line: the server's words (human.ts), else its own title with the agent tokens taken out. */
+export const approvalText = (a: Pick<ApprovalItem, 'title' | 'mode' | 'humanTitle'>): string =>
+  a.humanTitle ? say(a.humanTitle, modeLabel(a.mode)) : say(humanize(a.title) ?? a.title, modeLabel(a.mode));
+
 /** `old`: open requests waiting over 24 hours — left out of the three (승인함 folds them under 오래됨), counted only. */
 export function decisionsOf(ctl: ControlsState | null, held: DecideHeld, now = Date.now()): { items: Decide[]; held: ApprovalItem[]; locked: ApprovalItem[]; old: ApprovalItem[] } | null {
   if (!ctl) return null;
@@ -319,9 +336,9 @@ export function decisionsOf(ctl: ControlsState | null, held: DecideHeld, now = D
   const open = waiting.filter((a) => !isOldApproval(a, now));
   const items = open.filter((a) => !held[a.id]).slice(0, DECIDE_MAX).map((a) => ({
     item: a,
-    who: modeLabel(a.mode) || a.mode,
-    text: humanize(a.title) ?? a.title,
-    detail: a.detail && !isTechnical(a.detail) ? (humanize(a.detail.replace(/\s+/g, ' ')) ?? null) : null,
+    who: modeLabel(a.mode) || '요청',
+    text: approvalText(a),
+    detail: sayOrNull(a.humanSummary) ?? (a.detail && !isTechnical(a.detail) ? sayOrNull(humanize(a.detail.replace(/\s+/g, ' '))) : null),
     weighty: a.hook || a.kind === 'pr-merge' || a.kind === 'deploy',
   }));
   return { items, held: open.filter((a) => held[a.id]), locked: pending.filter((a) => a.locked), old };

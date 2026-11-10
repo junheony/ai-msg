@@ -134,6 +134,10 @@ export interface RunItem {
   loop?: RunLoop | null;
   /** What msg-autopilot did about it (autopilot-marks.ts); `hide` keeps it off 새는 곳. */
   autopilot?: { note: string; hide: boolean } | null;
+  /** human.ts: the owner's words for it — the raw title/name/reason stay for 자세히(에이전트용). */
+  humanTitle?: string;
+  humanSummary?: string | null;
+  humanBy?: 'model' | 'rule';
 }
 
 /** A job with no final STATUS whose log moved this recently is still being worked on. */

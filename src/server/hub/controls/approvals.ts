@@ -48,6 +48,9 @@ export interface ApprovalRequest {
   supersedes?: string[];
   /** The branch it waits on; merged → expired. */
   git?: ApprovalGit;
+  /** The owner's words, when the filer wrote them (msg-approve --human): used as is when no agent token is in them. */
+  humanTitle?: string;
+  humanSummary?: string | null;
 }
 
 /** A file's `route` as a verdict, or undefined when any field is off (a hand-written request needs none). */
@@ -78,6 +81,8 @@ export interface ApprovalItem extends ApprovalRequest {
   hook: boolean;
   /** msg-autopilot is shipping it under the owner's standing MSG merge approval: not a 정하실 일 (autopilot-marks.ts). */
   autopilot?: string;
+  /** human.ts: what the owner reads (the raw title/detail/from/pr stay for 자세히(에이전트용)). */
+  humanBy?: 'model' | 'rule';
 }
 
 export const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
@@ -112,6 +117,9 @@ export function parseRequest(raw: unknown, fileId: string): ApprovalRequest | nu
     createdAt: typeof o.createdAt === 'string' && !Number.isNaN(Date.parse(o.createdAt)) ? o.createdAt : new Date(0).toISOString(),
   };
   if (kind !== rawKind) req.rawKind = rawKind;
+  const ht = str(o.humanTitle, 80).trim(), hs = str(o.humanSummary, 200).trim();
+  if (ht) req.humanTitle = ht;
+  if (hs) req.humanSummary = hs;
   const route = parseRoute(o.route);
   if (route) req.route = route;
   const key = str(o.key, 120).trim();

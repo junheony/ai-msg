@@ -1,4 +1,5 @@
 import type { HubMode } from '../../../shared/hub-types';
+import { say, sayOrNull } from '../../../shared/human-text';
 import { plain } from '../plain';
 import { STATE_LABEL } from '../modes';
 import { relTime } from '../time';
@@ -44,20 +45,23 @@ const STALE_RUN_MS = 3 * 86_400_000;
 const DONE_FRESH_MS = 86_400_000;
 
 const KIND_TITLE: Record<ApprovalItem['kind'], string> = { 'pr-merge': 'PR 머지 결정', deploy: '배포 결정', generic: '요청 결정' };
+/** A run's line for a card: the server's words (human.ts), else its title with the agent tokens taken out. */
+const runTitle = (r: RunItem, mode: string) => say(r.humanTitle ?? r.title, modeName(mode));
 const clip = (t: string, n = 140) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 const ts = (iso: string | null | undefined) => (iso ? Date.parse(iso) : NaN);
 const runTime = (r: RunItem) => { const t = ts(r.endedAt ?? r.updatedAt ?? r.startedAt); return Number.isFinite(t) ? t : 0; };
 
 function approvalRec(a: ApprovalItem, now: number): Rec {
-  const why = [`${a.from} 요청 · ${relTime(a.createdAt, now)}`];
+  // who filed it, branches, targets and versions are for agents (승인함's 자세히(에이전트용)); the card says when and how big
+  const why = [`${relTime(a.createdAt, now)} 요청`];
   if (a.pr) {
-    const parts = [a.pr.base || a.pr.head ? `${a.pr.base ?? '?'} ← ${a.pr.head ?? '?'}` : null, a.pr.files !== undefined ? `파일 ${a.pr.files}` : null, a.pr.additions !== undefined ? `+${a.pr.additions}` : null, a.pr.deletions !== undefined ? `−${a.pr.deletions}` : null].filter(Boolean);
+    const parts = [a.pr.files !== undefined ? `파일 ${a.pr.files}` : null, a.pr.additions !== undefined ? `+${a.pr.additions}` : null, a.pr.deletions !== undefined ? `−${a.pr.deletions}` : null].filter(Boolean);
     if (parts.length) why.push(parts.join(' · '));
   }
-  if (a.deploy && (a.deploy.target || a.deploy.version)) why.push(`대상 ${a.deploy.target ?? '?'}${a.deploy.version ? ` · 버전 ${a.deploy.version}` : ''}`);
-  if (a.detail) why.push(clip(a.detail.replace(/\s+/g, ' ').trim()));
+  const said = sayOrNull(a.humanSummary) ?? (a.detail ? sayOrNull(clip(a.detail.replace(/\s+/g, ' ').trim())) : null);
+  if (said) why.push(said);
   return {
-    id: `appr:${a.id}`, sig: a.id, lane: 'ask', tone: a.kind === 'generic' ? 'warn' : 'bad', mode: a.mode, who: modeName(a.mode), title: `${KIND_TITLE[a.kind]} · ${a.title}`, why,
+    id: `appr:${a.id}`, sig: a.id, lane: 'ask', tone: a.kind === 'generic' ? 'warn' : 'bad', mode: a.mode, who: modeName(a.mode), title: `${KIND_TITLE[a.kind]} · ${say(a.humanTitle ?? a.title, modeName(a.mode))}`, why,
     plan: ['승인함에서 한 번 더 확인한 뒤에만 실행', a.hook ? `승인하면 ${a.kind === 'deploy' ? '배포' : '머지'}가 시작돼요` : '결정은 기록으로 남아요'],
     action: { kind: 'approval', approvalId: a.id },
   };
@@ -100,8 +104,8 @@ export function recommend({ modes, ctl, runs, now }: RecInput): Rec[] {
     const top = alerts.slice(0, 3);
     out.push({
       id: `mode:${m.id}`, sig: top.map((a) => a.text).join('|'), lane: 'go', tone: m.state === 'down' ? 'bad' : 'warn', mode: m.id, who: m.name,
-      title: `${plain(top[0]!.text)} — 원인 조사`,
-      why: [`${STATE_LABEL[m.state]} · 마지막 활동 ${relTime(m.lastActivity, now)}`, ...top.map((a) => `${plain(a.text)}${a.at ? ` · ${relTime(a.at, now)}` : ''}`)],
+      title: `${say(plain(top[0]!.text), m.name)} — 원인 조사`,
+      why: [`${STATE_LABEL[m.state]} · 마지막 활동 ${relTime(m.lastActivity, now)}`, ...top.map((a) => `${say(plain(a.text), m.name)}${a.at ? ` · ${relTime(a.at, now)}` : ''}`)],
       plan: ['읽기만 해서 원인 정리', '고칠 안은 초안으로', '재시작·배포는 승인함으로'],
       action: { kind: 'launch', mode: m.id, title: `${m.id} 점검`, brief: investigateBrief(m, top, now) },
     });
@@ -118,21 +122,21 @@ export function recommend({ modes, ctl, runs, now }: RecInput): Rec[] {
     if (r.limitHit && r.launchedByMsg) {
       const quota = ctl.engines.find((e) => e.id === r.engine)?.quota ?? null;
       out.push({
-        id: `rerun:${r.id}`, sig: r.updatedAt, lane: 'go', tone: 'warn', mode, who: modeName(mode), title: `${r.title} — 이어서 하기`,
+        id: `rerun:${r.id}`, sig: r.updatedAt, lane: 'go', tone: 'warn', mode, who: modeName(mode), title: `${runTitle(r, mode)} — 이어서 하기`,
         why: [`사용 한도에 걸려 ${ended}`, ...(r.status ? [r.status] : [])],
         plan: ['같은 일을 다른 계정으로 다시 시작', '결과는 보고서로'],
         action: { kind: 'rerun', runId: r.id, avoid: quota },
       });
     } else if (r.statusKind === 'blocked' && r.hasReport) {
       out.push({
-        id: `report:${r.id}`, sig: r.updatedAt, lane: 'go', tone: 'warn', mode, who: modeName(mode), title: `${r.title} — 막힌 이유 읽기`,
+        id: `report:${r.id}`, sig: r.updatedAt, lane: 'go', tone: 'warn', mode, who: modeName(mode), title: `${runTitle(r, mode)} — 막힌 이유 읽기`,
         why: [r.status ?? 'BLOCKED', ended],
         plan: ['보고서에서 막힌 곳 확인'],
         action: { kind: 'report', runId: r.id },
       });
     } else if (r.statusKind === 'done' && r.hasReport && age < DONE_FRESH_MS) {
       out.push({
-        id: `report:${r.id}`, sig: r.updatedAt, lane: 'go', tone: 'info', mode, who: modeName(mode), title: `${r.title} — 결과 확인`,
+        id: `report:${r.id}`, sig: r.updatedAt, lane: 'go', tone: 'info', mode, who: modeName(mode), title: `${runTitle(r, mode)} — 결과 확인`,
         why: [`끝남 · ${relTime(r.endedAt ?? r.updatedAt, now)}`],
         plan: ['보고서에서 결과 확인'],
         action: { kind: 'report', runId: r.id },

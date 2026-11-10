@@ -1,8 +1,8 @@
 import type { HubGame, HubMode } from '../../shared/hub-types';
 import { ORG_JOB_RE, type OrgJob, type OrgSnapshot, type OrgVerdict } from '../../shared/org-types';
-import { briefTitle, humanize, isLive, modeLabel, runMode, verbOf } from './briefing';
+import { alertText, approvalText, isLive, modeLabel, runMode, runText, verbOf } from './briefing';
+import { say } from '../../shared/human-text';
 import { spanText } from './time';
-import { plain, slugName } from './plain';
 import type { Rec } from './controls/recommend';
 import type { ControlsState, RunItem } from './controls/types';
 
@@ -122,10 +122,6 @@ export const engineName = (id: string | null | undefined, ctl: ControlsState | n
 const t = (iso: string | null | undefined): number => { const v = Date.parse(iso ?? ''); return Number.isFinite(v) ? v : NaN; };
 const endOf = (r: RunItem): number => t(r.endedAt ?? r.updatedAt);
 const quotaStop = (r: RunItem): boolean => r.limitHit || /limit|한도/i.test(r.status ?? '');
-const runText = (r: RunItem): string => {
-  const h = humanize(r.title);
-  return h ? h.replace(/^「([^」]+)」$/, '$1') : briefTitle(r.title) ?? (slugName(r.name) || r.title);
-};
 /** A queued org job nobody started for this long is stuck at 배분, not on its way. */
 export const ROUTE_STALE_MS = 3 * 3_600_000;
 /** A running org job with no live worker behind it for this long has stopped. */
@@ -167,7 +163,8 @@ export const goalTitle = (goal: string): string => {
   for (let i = 0; i < 3 && /\([^()]*\)/.test(src); i++) src = src.replace(/\s*\([^()]*\)/g, '');
   src = src.replace(/(^|\s)[/~][^\s]*?(?:와|과|에서|의|을|를|은|는|에)?(?=\s|$)/g, '$1').replace(/\s{2,}/g, ' ').trim();
   const g = src.split(/(?<=[.。])\s|,\s/)[0]!.replace(/[.。]$/, '').trim();
-  return g.length > 34 ? `${g.slice(0, 33).trimEnd()}…` : g || '작업';
+  const h = g ? say(g) : '작업';
+  return h.length > 34 ? `${h.slice(0, 33).trimEnd()}…` : h;
 };
 const firstSentence = (s: string) => s.split(/(?<=[.。])\s/)[0]!.trim();
 
@@ -330,15 +327,15 @@ export function opsMapOf({ modes, game, ctl, runs, recs, since, now, org = null 
       add(`e:${r.id}`, new Date(endOf(r)).toISOString(), 'grade', who, runText(r), word, r.statusKind === 'done' ? 'ok' : r.statusKind === 'partial' || quotaStop(r) ? 'warn' : 'bad');
     }
   }
-  for (const a of ctl?.approvals.pending ?? []) add(`a:${a.id}`, a.createdAt, 'plan', modeLabel(a.mode), humanize(a.title) ?? a.title, '승인 요청', 'warn');
-  for (const a of ctl?.approvals.decided ?? []) if (a.decision) add(`d:${a.id}`, a.decision.at, 'route', modeLabel(a.mode), humanize(a.title) ?? a.title, a.decision.status === 'approved' ? '승인됨' : '반려됨', 'info');
-  for (const x of game?.resolved ?? []) add(`r:${x.mode}-${x.resolvedAt}-${x.text}`, x.resolvedAt, 'learn', x.modeName, humanize(x.text, x.modeName) ?? plain(x.text), '풀림', 'ok');
-  for (const a of game?.open ?? []) add(`o:${a.mode}-${a.text}`, a.since, 'field', a.modeName, humanize(a.text, a.modeName) ?? plain(a.text), '주의 시작', a.level === 'bad' ? 'bad' : 'warn');
+  for (const a of ctl?.approvals.pending ?? []) add(`a:${a.id}`, a.createdAt, 'plan', modeLabel(a.mode), approvalText(a), '승인 요청', 'warn');
+  for (const a of ctl?.approvals.decided ?? []) if (a.decision) add(`d:${a.id}`, a.decision.at, 'route', modeLabel(a.mode), approvalText(a), a.decision.status === 'approved' ? '승인됨' : '반려됨', 'info');
+  for (const x of game?.resolved ?? []) add(`r:${x.mode}-${x.resolvedAt}-${x.text}`, x.resolvedAt, 'learn', x.modeName, alertText(x.text, x.modeName), '풀림', 'ok');
+  for (const a of game?.open ?? []) add(`o:${a.mode}-${a.text}`, a.since, 'field', a.modeName, alertText(a.text, a.modeName), '주의 시작', a.level === 'bad' ? 'bad' : 'warn');
   if (plan?.at) add(`p:${plan.date}`, plan.at, 'plan', '참모장', `오늘 계획 ${plan.items.length}건`, '작성', 'info');
   for (const j of o?.jobs ?? []) if (j.queuedAt) add(`q:${j.id}`, j.queuedAt, 'route', 'PM', goalTitle(j.goal), `배정${j.engine ? `, ${engineName(j.engine, ctl) || j.engine}` : ''}`, 'info');
   for (const g of o?.grades ?? []) {
     const v = VERDICT[g.verdict];
-    add(`g:${g.job}-${g.at}`, g.at, 'grade', '채점자', jobGoal.get(g.job) ?? g.job, `${v.word}${g.score !== null ? ` ${g.score}점` : ''}${g.lessons.length ? `, 교훈 ${g.lessons.length}건` : ''}`, v.tone);
+    add(`g:${g.job}-${g.at}`, g.at, 'grade', '채점자', jobGoal.get(g.job) ?? '작업', `${v.word}${g.score !== null ? ` ${g.score}점` : ''}${g.lessons.length ? `, 교훈 ${g.lessons.length}건` : ''}`, v.tone);
   }
   const sorted = log.filter((e) => Number.isFinite(t(e.at)) && t(e.at) <= now + 60_000).sort((a, b) => t(b.at) - t(a.at));
 

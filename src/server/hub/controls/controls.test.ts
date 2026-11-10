@@ -12,7 +12,8 @@ import { HUB_MODE_IDS } from '../../../shared/hub-types';
 import { createApprovals, gitMerged, gitOf, keyOf, parseRequest } from './approvals';
 import { engineArgv, engineStates, parseLimitReset, scanOpenAiLimit, suggestEngine } from './engines';
 import { approvalLock, forbiddenDir, forbiddenProcess, forbiddenReason, hasSecret, LOCKED_LABEL, redact } from './guard';
-import { createControls, csrfFor } from './http';
+import { approvalInput, createControls, csrfFor } from './http';
+import { createHumanizer } from './human';
 import { countsOf, crosspostArgv, liveCrosspostRunner, resultOf, type CrosspostAction } from './crosspost';
 import { CROSSPOST, FACTORY, FACTORY_FAILED, STATUS } from '../__fixtures__/shorts';
 import { factoryArgv, factoryResultOf, liveFactoryRunner, type FactoryAction } from './factory';
@@ -575,6 +576,21 @@ describe('scripts/msg-approve', () => {
     expect(execFileSync(process.execPath, [cli, 'status', a], { env, encoding: 'utf8' }).trim()).toBe(`superseded\t대체됨: 새 카드 ${b}`);
     expect(spawnSync(process.execPath, [cli, 'wait', a, '--timeout', '5'], { env }).status).toBe(4);
     expect(() => execFileSync(process.execPath, [cli, 'request', '--title', 'x', '--repo', '~/r'], { env, stdio: 'pipe' })).toThrow();
+  });
+
+  it("files the owner's words with --human-title/--human-summary, refuses agent text in them, and the hub shows them", async () => {
+    const { execFileSync, spawnSync } = await import('node:child_process');
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ctl-cli-'));
+    const cli = path.resolve('scripts/msg-approve.mjs');
+    const env = { ...process.env, MSG_HOME: root };
+    const id = execFileSync(process.execPath, [cli, 'request', '--title', 'watch-any-token.timer 사후 승인', '--mode', 'ops', '--human-title', '토큰 감시 켜기', '--human-summary', '토큰이 바뀌면 알려 주는 감시를 켰어요. 승인하면 계속 켜 둬요.'], { env, encoding: 'utf8' }).trim();
+    const [item] = (await createApprovals({ root }).list()).pending;
+    expect(item).toMatchObject({ id, humanTitle: '토큰 감시 켜기', humanSummary: '토큰이 바뀌면 알려 주는 감시를 켰어요. 승인하면 계속 켜 둬요.' });
+    const human = createHumanizer({ file: path.join(root, 'h.json'), model: null });
+    expect(human.text(approvalInput(item!))).toMatchObject({ humanTitle: '토큰 감시 켜기', humanBy: 'model' });
+    for (const bad of ['watch-any-token.timer 켜기', 'gh auth login 하기', 'SDK 2.3.5 배포', 'english only']) {
+      expect(spawnSync(process.execPath, [cli, 'request', '--title', 'x', '--human-title', bad], { env }).status, bad).toBe(2);
+    }
   });
 });
 

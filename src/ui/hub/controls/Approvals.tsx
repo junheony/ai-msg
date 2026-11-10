@@ -5,8 +5,10 @@ import { relTime } from '../time';
 import { CtlConfirm } from './Confirm';
 import { useCtl } from './context';
 import { isOldApproval, routeText, type ApprovalItem } from './types';
+import { say, sayOrNull } from '../../../shared/human-text';
 
 const KIND_LABEL: Record<ApprovalItem['kind'], string> = { generic: '일반', 'pr-merge': 'PR 머지', deploy: '배포' };
+const APPROVE_RUNS: Record<ApprovalItem['kind'], string> = { generic: '승인하면 요청한 작업이 바로 시작돼요.', 'pr-merge': '승인하면 머지가 바로 시작돼요.', deploy: '승인하면 배포가 바로 시작돼요.' };
 export const modeName = (m: string): string => HUB_MODES.find((d) => d.id === m)?.label ?? m;
 
 /** Unit/engine names a person reads in words. */
@@ -17,21 +19,24 @@ const SHORT_MAX = 40;
  * The slip's head in a person's words: the request before its reason (` — `), no (parentheses), no `.service`,
  * known unit names in Korean, and `승인` once at the end while it is waiting. The filed title stays under 자세히.
  */
-export function shortTitle(item: Pick<ApprovalItem, 'title' | 'decision'>): string {
+export function shortTitle(item: Pick<ApprovalItem, 'title' | 'decision'> & Partial<Pick<ApprovalItem, 'humanTitle' | 'mode'>>): string {
+  // the server's words (human.ts) when it has them; else the filed title, with anything agent-only taken out
+  if (item.humanTitle && sayOrNull(item.humanTitle)) return item.humanTitle;
   let t = item.title.split(/\s+[—–]\s+|\s+-\s+|:\s+/)[0] ?? item.title;
   t = t.replace(/\s*\([^)]*\)/g, '');
   for (const [re, plain] of PLAIN_NAME) t = t.replace(re, plain);
   t = t.replace(/(\S+)\.service\b/g, '$1').replace(/\s+/g, ' ').trim() || item.title;
+  t = say(t, item.mode ? modeName(item.mode) : null);
   if (t.length > SHORT_MAX) t = `${t.slice(0, SHORT_MAX - 1).trimEnd()}…`;
-  return !item.decision && !/승인/.test(t) ? `${t} 승인` : t;
+  return !item.decision && !/승인|정리 중$/.test(t) ? `${t} 승인` : t;
 }
 
-/** A PR request's facts as filed: base ← head, the diff stat, the link. */
+/** A PR request's facts a person reads: the diff stat and the link (base ← head is under 자세히(에이전트용)). */
 function PrFacts({ pr }: { pr: NonNullable<ApprovalItem['pr']> }) {
   const stat = pr.files !== undefined || pr.additions !== undefined || pr.deletions !== undefined;
+  if (!stat && !pr.url) return null;
   return (
     <div className="ctl-pr">
-      {(pr.base || pr.head) && <span className="ctl-branch"><code>{pr.base ?? '?'}</code> ← <code>{pr.head ?? '?'}</code></span>}
       {stat && (
         <span className="ctl-diff" aria-label="변경 규모">
           {pr.files !== undefined && <span>파일 {pr.files}</span>}
@@ -54,28 +59,30 @@ export function ApprovalSlip({ item, lockedLabel, now, onDecide }: { item: Appro
   const recordsOnly = (item.kind === 'pr-merge' || item.kind === 'deploy') && !item.hook;
   const short = shortTitle(item);
   const target = item.deploy && (item.deploy.target || item.deploy.version);
+  const summary = sayOrNull(item.humanSummary) ?? (item.detail ? sayOrNull(item.detail.replace(/\s+/g, ' ').slice(0, 160)) : null);
   return (
     <article className={`ctl-slip${item.locked ? ' locked' : ''}${decided ? ` decided ${decided.status}` : ''}`} data-mode={item.mode} data-testid={`approval-${item.id}`} aria-label={short}>
       <div className="ctl-slip-head">
         <span className="ctl-kind">{KIND_LABEL[item.kind]}</span>
-        <h4 title={item.title}>{short}</h4>
-        <span className="ctl-meta">{item.from} 요청 · {modeName(item.mode)} · {relTime(item.createdAt, now)}</span>
+        <h4>{short}</h4>
+        <span className="ctl-meta">{modeName(item.mode)} · {relTime(item.createdAt, now)}</span>
       </div>
-      {(item.detail || item.route || target || short !== item.title) && (
-        <details className="ctl-more" data-testid="approval-more">
-          <summary>자세히</summary>
-          {short !== item.title && <p className="ctl-full-title">{item.title}</p>}
-          {item.detail && <p className="ctl-detail">{item.detail}</p>}
-          {item.route && <span className="ctl-route-chip" data-testid="approval-route" title={item.route.why}>라우터: {routeText(item.route)}</span>}
-          {target && <div className="ctl-pr"><span>대상 <b>{item.deploy!.target ?? '?'}</b></span>{item.deploy!.version && <span>버전 <b>{item.deploy!.version}</b></span>}</div>}
-        </details>
-      )}
+      {summary && <p className="ctl-sum">{summary}</p>}
+      <details className="ctl-more agent-detail" data-testid="approval-more">
+        <summary>자세히(에이전트용)</summary>
+        <p className="ctl-full-title">{item.title}</p>
+        <p className="ctl-from">요청한 곳: {item.from}</p>
+        {item.detail && <p className="ctl-detail">{item.detail}</p>}
+        {item.route && <span className="ctl-route-chip" data-testid="approval-route" title={item.route.why}>라우터: {routeText(item.route)}</span>}
+        {item.pr && (item.pr.base || item.pr.head) && <span className="ctl-branch"><code>{item.pr.base ?? '?'}</code> ← <code>{item.pr.head ?? '?'}</code></span>}
+        {target && <div className="ctl-pr"><span>대상 <b>{item.deploy!.target ?? '?'}</b></span>{item.deploy!.version && <span>버전 <b>{item.deploy!.version}</b></span>}</div>}
+      </details>
       {item.pr && <PrFacts pr={item.pr} />}
       {item.links.length > 0 && <div className="ctl-links">{item.links.map((l) => <a key={l.href} className="ctl-link" href={l.href} target="_blank" rel="noopener noreferrer">{l.label} <ExternalIcon /></a>)}</div>}
       {decided ? (
         <div className="ctl-verdict">
           <b>{decided.status === 'approved' ? '승인됨' : '거절됨'}</b>
-          <span>{decided.by} · {relTime(decided.at, now)}{decided.hook === 'launched' ? ' · 실행 훅 시작' : decided.hook === 'failed' ? ' · 실행 훅 실패' : ''}</span>
+          <span>{decided.by} · {relTime(decided.at, now)}{decided.hook === 'launched' ? ' · 실행 시작됨' : decided.hook === 'failed' ? ' · 실행 실패' : ''}</span>
           {decided.note && <q>{decided.note}</q>}
         </div>
       ) : item.locked ? (
@@ -86,7 +93,7 @@ export function ApprovalSlip({ item, lockedLabel, now, onDecide }: { item: Appro
       ) : onDecide ? (
         <div className="ctl-decide">
           <input className="ctl-input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="메모 (선택)" aria-label={`${short} 메모`} maxLength={1000} />
-          {recordsOnly && <span className="ctl-hint">실행 훅 없음 · 결정만 기록합니다</span>}
+          {recordsOnly && <span className="ctl-hint">승인해도 바로 실행되지 않고 기록만 남아요</span>}
           <span className="ctl-decide-btns">
             <button type="button" className="ctl-btn ghost danger-text" onClick={() => onDecide(item, 'reject', note)}>거절</button>
             <button type="button" className="ctl-btn solid" onClick={() => onDecide(item, 'approve', note)}>승인</button>
@@ -128,9 +135,9 @@ export function ApprovalInbox({ mode, now }: { mode?: string; now: number }) {
       onConfirm={async () => { await ctl.feed.api.decide(ask.item.id, ask.d, ask.note); ctl.feed.refresh(); }}
     >
       <p><b>{shortTitle(ask.item)}</b></p>
-      <p className="ctl-muted">{ask.item.from} 요청 · {KIND_LABEL[ask.item.kind]}</p>
+      <p className="ctl-muted">{modeName(ask.item.mode)} · {KIND_LABEL[ask.item.kind]}</p>
       {ask.note && <p>메모: {ask.note}</p>}
-      <p className="ctl-muted">{ask.d === 'approve' && ask.item.hook ? `승인하면 ${ask.item.kind} 실행 훅이 시작됩니다.` : '결정은 기록으로 남고, 요청은 최근 결정으로 옮겨집니다.'}</p>
+      <p className="ctl-muted">{ask.d === 'approve' && ask.item.hook ? APPROVE_RUNS[ask.item.kind] : '결정은 기록으로 남고, 요청은 최근 결정으로 옮겨져요.'}</p>
     </CtlConfirm>
   );
 

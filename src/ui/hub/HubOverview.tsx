@@ -3,6 +3,7 @@ import { LIMIT_TICK } from '../../shared/hub-game';
 import type { HubAchievement, HubGame, HubGameLimit, HubMode, HubResolved, HubStatus } from '../../shared/hub-types';
 import { ChevronRightIcon, GameIcon, ReloadIcon } from './HubIcons';
 import { isTechnical, plain } from './plain';
+import { say, sayOrNull } from '../../shared/human-text';
 import { STATE_LABEL, type HubModeKey } from './modes';
 import { OpsMap, type OpsActions } from './OpsMap';
 import { useOrgFeed } from './orgApi';
@@ -116,6 +117,19 @@ function QFig({ n, unit, none }: { n: number | null; unit: string; none: string 
   return <span className={`ov-q-fig${n ? '' : ' zero'}`}>{n ? <><b>{n}</b>{unit}</> : none}</span>;
 }
 
+/** A long line kept to two lines, with 펼치기 to read the rest (owner, 2026-11-10: cards smaller, nothing cut off for good). */
+export function Clamp({ text, className }: { text: string; className: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > CLAMP_AT;
+  return (
+    <p className={`${className} ov-clamp${open ? ' open' : ''}`}>
+      <span className="ov-clamp-t">{text}</span>
+      {long && <button type="button" className="ov-clamp-more" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? '접기' : '펼치기'}</button>}
+    </p>
+  );
+}
+const CLAMP_AT = 46;
+
 /** 1. 에이전트가 한 일: how many finished, by tag, the finished runs newest first (a re-run folded in), what is under way. */
 function DidBlock({ did, label, runs, now, onReport, onNext }: { did: Did; label: string; runs: boolean; now: number; onReport: (runId: string) => void; onNext: ((runId: string) => void) | null }) {
   const done = foldDone(did.done);
@@ -125,6 +139,7 @@ function DidBlock({ did, label, runs, now, onReport, onNext }: { did: Did; label
       <span className="t">{(d.src ?? d.who) && <b className={`hub-who${d.src ? ' src' : ''}`}>{d.src ?? d.who}</b>}<button type="button" className="what ov-what" onClick={() => onReport(d.runId)} aria-label={`${d.text} 보고서 보기`}>{d.text}{d.n > 1 && <span className="ov-times"> ×{d.n}</span>}{d.partial && <span className="hint"> 일부만 끝남</span>}</button></span>
       {onNext && d.canNext ? <button type="button" className="ov-next" onClick={() => onNext(d.runId)} aria-label={`${d.text} 다음 작업`}>다음 작업</button> : <span />}
       <span className="ov-at">{relTime(d.at, now)}</span>
+      {d.sub && <Clamp className="ov-sub2" text={d.sub} />}
     </li>
   );
   return (
@@ -182,6 +197,7 @@ function LeakBlock({ leaks, paused, now, act, onNext }: { leaks: Leak[]; paused:
           {onNext && l.canNext && l.runId && <button type="button" className="ov-next" onClick={() => onNext(l.runId!)} aria-label={`${l.src ?? l.who ?? l.text} 다음 작업`}>다음 작업</button>}
           {a.run ? <button type="button" className="ov-go" onClick={a.run}>{a.label} <ChevronRightIcon /></button> : <span className="ov-go idle">{a.label}</span>}
         </span>
+        {l.sub && <Clamp className="ov-sub2" text={l.sub} />}
       </li>
     );
   };
@@ -221,7 +237,7 @@ function DecideBlock({ data, drafts, now, onApprove, onHold, onUnhold, lockedLab
                   <li key={d.item.id} className="ov-ask" data-decide={d.item.id}>
                     <span className="ov-ask-who"><b className="hub-who">{d.who}</b><span className="at">{relTime(d.item.createdAt, now)} 요청</span></span>
                     <p className="ov-ask-t">{d.text}</p>
-                    {d.detail && <p className="ov-ask-d">{d.detail}</p>}
+                    {d.detail && <Clamp className="ov-ask-d" text={d.detail} />}
                     <span className="ov-ask-btns">
                       <button type="button" className="ctl-btn ghost sm" onClick={() => onHold(d.item.id)}>보류</button>
                       <button type="button" className="ctl-btn solid sm" onClick={() => onApprove(d)}>{d.weighty ? '확인하고 승인' : '승인'}</button>
@@ -240,7 +256,7 @@ function DecideBlock({ data, drafts, now, onApprove, onHold, onUnhold, lockedLab
           <p className="ov-drafts-h">참모장이 올린 초안, 승인함에는 아직 없음</p>
           <ul className="ov-decide-list">
             {drafts.slice(0, 3 - (data?.items.length ?? 0)).map((c) => (
-              <li key={c.title} className="ov-ask draft"><p className="ov-ask-t">{c.title}</p>{c.why && <p className="ov-ask-d">{c.why}</p>}</li>
+              <li key={c.title} className="ov-ask draft"><p className="ov-ask-t">{say(c.title)}</p>{sayOrNull(c.why) && <Clamp className="ov-ask-d" text={sayOrNull(c.why)!} />}</li>
             ))}
           </ul>
         </div>

@@ -95,7 +95,7 @@ describe('opsMapOf', () => {
     expect(m.grade).toMatchObject({ source: 'org', done: 1, blocked: 1, total: 2, held: 1 });
     expect(m.stations.learn.figure).toBe(2);
     expect(m.ownerCards).toHaveLength(1);
-    expect(m.log.filter((e) => e.stage === 'grade').map((e) => e.text)).toContain('a 다시 하기 20점, 교훈 2건');
+    expect(m.log.filter((e) => e.stage === 'grade').map((e) => e.text)).toContain('작업 다시 하기 20점, 교훈 2건');
   });
 
   it('keeps 연결 안 됨 when the org is not linked', () => {
@@ -208,13 +208,15 @@ describe('the work on the loop: running means a live worker', () => {
 describe('the taps each card offers', () => {
   const pid = (n: number, o: { alive?: boolean; stoppable?: boolean } = {}) => ({ pid: n, alive: o.alive ?? true, source: 'pidfile' as const, file: 'pid.txt', stoppable: o.stoppable ?? true, why: null });
   const org = (o: Partial<OrgSnapshot>): OrgSnapshot => ({ linked: true, updatedAt: iso(T), plan: null, queue: { ready: 1, running: 0, done: 0, waitingQuota: 0 }, budgets: null, jobs: [], grades: [], lessons: [], ...o });
-  const job = (id: string, state: 'ready' | 'running' | 'done' | 'waiting_quota', agoMin = 4 * 60) => ({ id, goal: `${id} 일을 한다.`, engine: 'claude', state, queuedAt: iso(T - agoMin * MIN), startedAt: state === 'running' ? iso(T - agoMin * MIN) : null, finishedAt: null, grade: null });
-  const actsOf = (m: ReturnType<typeof opsMapOf>, title: string) => m.moving.find((x) => x.title.startsWith(title))?.acts ?? [];
+  // a goal in words (an id in a goal is agent text and would not reach the screen)
+  const name = (id: string) => id.replace(/^\d+-/, '').replace(/-/g, ' ');
+  const job = (id: string, state: 'ready' | 'running' | 'done' | 'waiting_quota', agoMin = 4 * 60) => ({ id, goal: `${name(id)} 일을 한다.`, engine: 'claude', state, queuedAt: iso(T - agoMin * MIN), startedAt: state === 'running' ? iso(T - agoMin * MIN) : null, finishedAt: null, grade: null });
+  const actsOf = (m: ReturnType<typeof opsMapOf>, title: string) => m.moving.find((x) => x.title.startsWith(name(title)))?.acts ?? [];
 
   it('a queued org job (ready or waiting on quota): 지금 시작 and 버리기, stalled or not; a non-org id: none', () => {
     const m = opsMapOf({ ...base, org: org({ jobs: [job('20261106-org-old', 'ready'), job('20261106-org-new', 'ready', 10), job('20261106-org-quota', 'waiting_quota'), job('20261106-hand', 'ready')] }) });
     expect(actsOf(m, '20261106-org-old')).toEqual([{ kind: 'start', job: '20261106-org-old' }, { kind: 'drop', job: '20261106-org-old' }]);
-    expect(m.moving.find((x) => x.title.startsWith('20261106-org-old'))!.stalled).toMatch(/시작 안 됨/);
+    expect(m.moving.find((x) => x.title.startsWith(name('20261106-org-old')))!.stalled).toMatch(/시작 안 됨/);
     expect(actsOf(m, '20261106-org-new')).toEqual([{ kind: 'start', job: '20261106-org-new' }, { kind: 'drop', job: '20261106-org-new' }]);
     expect(actsOf(m, '20261106-org-quota')).toEqual([{ kind: 'start', job: '20261106-org-quota' }, { kind: 'drop', job: '20261106-org-quota' }]);
     expect(actsOf(m, '20261106-hand')).toEqual([]);

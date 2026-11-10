@@ -193,9 +193,11 @@ describe('hub controls on the 개요', () => {
     const { api } = fakeApi();
     view(api);
     const slip = await screen.findByTestId('approval-pr1');
-    expect(slip.textContent).toContain('main ← feat/hub-controls');
+    // branches are for agents: only inside the folded 자세히(에이전트용)
+    expect(slip.querySelector('.agent-detail')!.textContent).toContain('main ← feat/hub-controls');
+    expect(slip.querySelector('.agent-detail')!.hasAttribute('open')).toBe(false);
     expect(slip.textContent).toContain('+840');
-    expect(slip.textContent).toContain('실행 훅 없음');
+    expect(slip.textContent).toContain('기록만 남아요');
     expect(within(slip).getByRole('link', { name: /PR 열기/ }).getAttribute('href')).toBe('https://github.com/x/y/pull/9');
   });
 
@@ -454,7 +456,9 @@ describe('추천 다음 작업', () => {
     expect(within(lane('ask')).getAllByRole('article').map((a) => a.getAttribute('data-rec'))).toEqual(['appr:pr1', 'appr:a1']);
     // numbered as one queue, 승인 필요 first
     expect(Array.from(document.querySelectorAll('[data-rec] .rec-n')).slice(0, 3).map((n) => n.textContent)).toEqual(['1', '2', '3']);
-    expect(openRec('appr:pr1').textContent).toContain('main ← feat/hub-controls · 파일 12 · +840 · −30');
+    // the branches are agent text (승인함's 자세히(에이전트용)); the card says how big
+    expect(openRec('appr:pr1').textContent).toContain('파일 12 · +840 · −30');
+    expect(openRec('appr:pr1').textContent).not.toContain('feat/hub-controls');
     expect(card('appr:tr1')).toBeNull();
     for (const a of document.querySelectorAll('[data-rec]')) expect(a.getAttribute('data-rec')).not.toMatch(/trading|quant/);
     // no engine, folder or rule text on the default screen
@@ -580,7 +584,7 @@ describe('다음 작업', () => {
     api.next = vi.fn(async (b) => { calls.push(`next ${b.of} ${b.engine}`); return { run: run({ id: 'jobs:n' }), jobDir: '~/jobs/n' }; });
     view(api, 'home');
     const did = await screen.findByTestId('ov-did');
-    await waitFor(() => expect(did.textContent).toContain('그록봇 · 20261102-g'));
+    await waitFor(() => expect(did.textContent).toContain('그록봇'));
     fireEvent.click(within(did).getByRole('button', { name: '쇼츠 점검 다음 작업' }));
     const dlg = await screen.findByTestId('next-task');
     await waitFor(() => expect((within(dlg).getByRole('textbox', { name: '브리프' }) as HTMLTextAreaElement).value).toContain('테스트 보강'));

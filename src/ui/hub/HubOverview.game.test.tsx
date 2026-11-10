@@ -79,8 +79,9 @@ describe('HubOverview (BRIEF21: three answers)', () => {
     expect(leaks.querySelector('[data-leak="limit:b"]')!.className).toContain('bad');
     expect(leaks.textContent).toContain('이번 주 한도 97% 사용');
     expect(leaks.querySelector('[data-leak="flap:nexus"]')!.textContent).toContain('23번');
-    // the id is the name of what failed (BRIEF22 §8: no stand-in like 작업 하나); files, paths and services still never show
-    expect(leaks.textContent).toContain('「v9pp-ex」 실패');
+    // a job id is agent text (owner 2026-11-10): with no words left the row says the tab and 작업 정리 중; files, paths and services never show
+    expect(leaks.textContent).not.toMatch(/v9pp|「/);
+    expect(leaks.textContent).toContain('QUANT 작업 정리 중');
     expect(screen.getByTestId('hub-overview').textContent).not.toMatch(/renders|\.mp4|systemctl|restart/);
     expect(screen.getByTestId('hub-overview').textContent).not.toMatch(/기타|이름 없는 작업|해당 항목|작업 하나|알림 하나/);
   });

@@ -28,6 +28,8 @@ import './hub/terminal-chrome.css';
 import './hub/terminal-bubbles.css';
 // ANTI-SLOP pass (2026-11-09): removals and the one-thing-first weights, last of all (see the file's header).
 import './hub/antislop.css';
+// 개요 세 칸 촘촘하게 + 두 줄 말줄임 (2026-11-10), after the anti-slop pass.
+import './hub/compact3.css';
 import { applyPrefs, loadPrefs } from './prefs';
 import { pinShell, relaxViewport, watchShell } from './shellFit';
 import { watchShortScreen } from './shortScreen';

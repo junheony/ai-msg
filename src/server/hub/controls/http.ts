@@ -11,16 +11,20 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
 import type http from 'node:http';
 import path from 'node:path';
-import { ApprovalError, type ApprovalsService } from './approvals';
+import { ApprovalError, type ApprovalItem, type ApprovalsService } from './approvals';
 import { runCrosspost, type CrosspostDeps } from './crosspost';
 import { runFactory, type FactoryDeps } from './factory';
 import { engineStates, isClaudeModel, isEngine, scanOpenAiLimit, suggestEngine, type EngineState, type SeatUsage } from './engines';
 import { isLockedMode, LOCKED_LABEL, LOCKED_MODES } from './guard';
-import { JobError, MODE_BOT, type createBotTasks, type JobsService } from './jobs';
+import { createHumanizer, tabLabel, type HumanInput, type Humanizer } from './human';
+import { JobError, MODE_BOT, type createBotTasks, type JobsService, type RunItem } from './jobs';
 import type { LoopService } from './loop';
 import { launchFor, routeLine, type RouterService } from './router';
 import type { WeeklyHeadlines } from './boss';
 import { RISK_LABEL, risksOf } from './next';
+
+/** No model, no file: every line from rules (tests, and a server built without the humanizer). */
+const createRuleHumanizer = () => createHumanizer({ file: '/dev/null', model: null });
 
 export const CTL_PREFIX = '/api/hub/ctl/';
 
@@ -46,7 +50,22 @@ export interface ControlsDeps {
   router?: Pick<RouterService, 'quick'>;
   /** 보스·사용량 감사: the newest weekly lines for the overview (boss.ts). Absent = null. */
   weekly?: () => Promise<WeeklyHeadlines | null>;
+  /** human.ts: the owner's words on every run and card. Absent = the raw titles' agent tokens are still taken out (rules). */
+  human?: Humanizer;
 }
+
+/** Runs the owner may still see on the 개요 (live, or moved in the last three days): only these go to the model. */
+const HUMAN_FRESH_MS = 3 * 86_400_000;
+
+export const runInput = (r: RunItem): HumanInput => ({
+  kind: 'run', tab: tabLabel(r.mode), title: r.title || r.name, state: r.live || r.working ? 'working' : r.statusKind,
+  reason: r.reason ?? null, detail: r.summary ?? null,
+});
+export const approvalInput = (a: ApprovalItem): HumanInput => ({
+  kind: 'approval', tab: tabLabel(a.mode), title: a.title,
+  state: `${a.kind}${a.hook ? ' · 승인하면 바로 실행됨' : ' · 승인은 기록만 됨'}${a.locked ? ' · 허브에서 못 정함' : ''}`,
+  detail: a.detail || null, given: { title: a.humanTitle ?? null, summary: a.humanSummary ?? null },
+});
 
 export const csrfFor = (token: string): string => createHmac('sha256', token).update('msg-hub-ctl').digest('hex');
 
@@ -88,8 +107,27 @@ export function createControls(deps: ControlsDeps) {
     return states;
   };
 
+  const human = deps.human ?? createRuleHumanizer();
+  const humanRuns = async (runs: RunItem[]): Promise<RunItem[]> => {
+    await human.ready();
+    const t = now();
+    const out = runs.map((r) => {
+      const fresh = r.live || r.working || t - (Date.parse(r.endedAt ?? r.updatedAt) || 0) < HUMAN_FRESH_MS;
+      return { ...r, ...human.text(runInput(r), fresh) };
+    });
+    human.kick();
+    return out;
+  };
+  const humanCards = async (list: { pending: ApprovalItem[]; decided: ApprovalItem[] }) => {
+    await human.ready();
+    const one = (a: ApprovalItem): ApprovalItem => ({ ...a, ...human.text(approvalInput(a)) });
+    const out = { pending: list.pending.map(one), decided: list.decided.map(one) };
+    human.kick();
+    return out;
+  };
+
   async function state() {
-    const [approvals, eng, bots, loop, weekly] = await Promise.all([deps.approvals.list(), engines(), deps.tasks.bots(), deps.loop ? deps.loop.status().catch(() => null) : null, deps.weekly ? deps.weekly().catch(() => null) : null]);
+    const [approvals, eng, bots, loop, weekly] = await Promise.all([deps.approvals.list().then(humanCards), engines(), deps.tasks.bots(), deps.loop ? deps.loop.status().catch(() => null) : null, deps.weekly ? deps.weekly().catch(() => null) : null]);
     const modes = Object.fromEntries(deps.modes.map((m) => [m, { locked: isLockedMode(m), cwd: deps.jobs.defaultCwd(m), bot: MODE_BOT[m] ?? null, pending: approvals.pending.filter((a) => a.mode === m).length }]));
     return { csrf, home: deps.home, lockedLabel: LOCKED_LABEL, lockedModes: LOCKED_MODES, approvals, engines: eng, suggested: suggestEngine(eng), modes, bots, loop, weekly };
   }
@@ -121,7 +159,7 @@ export function createControls(deps: ControlsDeps) {
     const get = method === 'GET';
     const post = method === 'POST';
     if (rest === 'state') { if (!get) return json(res, 405, { error: 'method not allowed' }); return json(res, 200, await state()); }
-    if (rest === 'runs') { if (!get) return json(res, 405, { error: 'method not allowed' }); return json(res, 200, { runs: await deps.jobs.list() }); }
+    if (rest === 'runs') { if (!get) return json(res, 405, { error: 'method not allowed' }); return json(res, 200, { runs: await humanRuns(await deps.jobs.list()) }); }
 
     let m = /^approvals\/([A-Za-z0-9._-]{1,80})\/decide$/.exec(rest);
     if (m) {

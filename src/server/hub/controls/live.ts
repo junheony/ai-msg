@@ -6,7 +6,8 @@ import type { UsageSnapshot } from '../../../shared/usage-types';
 import { createApprovals } from './approvals';
 import { liveCrosspostRunner } from './crosspost';
 import { liveFactoryRunner } from './factory';
-import type { SeatUsage } from './engines';
+import { claudeOnce, type SeatUsage } from './engines';
+import { createHumanizer } from './human';
 import { createControls } from './http';
 import { createBotTasks, createJobs } from './jobs';
 import { createBossLive, createLearnLive, createLoopLive, createRouterLive, weeklyLive } from './loop-live';
@@ -27,9 +28,15 @@ export function createHubControlsLive(o: { home: string; token: string; usage: (
   const lessons = async () => [await learn.lessonLines(), boss ? await boss.checksSection().catch(() => '') : ''].filter(Boolean).join('\n\n');
   const jobs = createJobs({ home: o.home, secrets: [o.token], lessons, route: (i) => router.quick(i) });
   boss = createBossLive({ home: o.home, root, jobs, approvals });
+  // the owner's words for every run and card: Fable (Opus when Fable is spent), a batch at a time, cached by content
+  const human = createHumanizer({
+    file: path.join(root, 'human-text.json'),
+    model: async (prompt) => (await claudeOnce({ home: o.home, prompt, timeoutMs: 180_000, maxBuffer: 512 * 1024 })).text,
+    log: (m) => console.error(`deck: ${m}`),
+  });
   return createControls({
     root, home: o.home, token: o.token, modes: HUB_MODE_IDS,
-    approvals, jobs, router,
+    approvals, jobs, router, human,
     weekly: weeklyLive({ home: o.home, root, jobs, approvals }),
     // the hub only flips the switch, writes KILL and shows the state; the ticks come from the systemd timer
     loop: createLoopLive({ home: o.home, root, jobs, approvals }),
