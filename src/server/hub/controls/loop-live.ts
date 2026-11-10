@@ -20,7 +20,9 @@ export function parsePick(stdout: string, stderr: string, code: number): Pick {
   const a = stdout.trim().split(/\s+/)[0] ?? '';
   const account = isClaudeAccount(a) ? a : null;
   const line = account ? new RegExp(`후보 ${account}:[^\\n]*?주간\\s*(\\d+(?:\\.\\d+)?)%`).exec(stderr) : null;
-  return { account, weeklyPct: line ? Number(line[1]) : null, ok: code === 0 && account !== null };
+  // the room for the day's cap: the lowest weekly use among the candidates, the protected (last-resort) one aside
+  const free = [...stderr.matchAll(/후보 [a-z]:[^\n]*?주간\s*(\d+(?:\.\d+)?)%[^\n]*/g)].filter((m) => !/보호/.test(m[0])).map((m) => Number(m[1]));
+  return { account, weeklyPct: line ? Number(line[1]) : null, ok: code === 0 && account !== null, freeWeeklyPct: free.length ? Math.min(...free) : null };
 }
 
 export const livePickVerbose = (home: string) => (): Promise<Pick> => new Promise((resolve) => {

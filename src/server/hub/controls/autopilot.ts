@@ -8,10 +8,15 @@
 //                ff-merge main → build + build:server → restart ai-msg.service (the owner's standing MSG merge
 //                approval). Any other repo: one approval request, never a merge.
 //   4. blocked   read why; what an agent can fix (build, test, env, timer, conflict) gets one fix job through the
-//                router; money, keys, live trading, deletion, public release and the owner's calls stay with the owner
+//                router; money, keys, live trading, deletion, public release and the owner's calls stay with the owner.
+//                Fixes are counted by the original job (its root: the loop's chain root, or the run the first fix was
+//                for): at most AP_MAX_TRIES (the loop's own 수정 runs count too), then one 정하실 일 card for the root and
+//                no more fix jobs. A run that waits on a pending approval, or says the owner must decide, goes to the
+//                owner at once (no fix job). Older blocked runs of one root fold into the newest (hidden from 새는 곳).
 //   5. marks     replaced/fixed runs leave 새는 곳, merges it is shipping leave 정하실 일 (autopilot-marks.ts)
 //
-// Caps: 12 launches a day, 4 of its own jobs alive at once. Kill switch: ~/.msg-autopilot.stop (checked first).
+// Caps: 12–24 launches a day (execCap: more when the Claude accounts have room), 4 of its own jobs alive at once.
+// Kill switch: ~/.msg-autopilot.stop (checked first).
 // Never: push, rm, keys, ledgers, a trading/locked job (guard.ts decides), service units, the protected ports.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -23,12 +28,14 @@ import { scanOpenAiLimit, type ClaudeModel, type EngineId } from './engines';
 import { createSeatQueue, liveSeats, overflowEngine, SEAT_PRIO_LABEL, seatPrio, type SeatPrio, type SeatQueue } from './seats';
 import { forbiddenProcess, forbiddenReason, hasSecret, isLockedMode, PROTECTED_PORTS, redact } from './guard';
 import { procInfo, type JobsService, type ProcInfo, type RunItem } from './jobs';
-import { kstDay } from './loop';
+import { execCap, kstDay, type Pick } from './loop';
 import { failureKey } from './next';
 import { launchFor, type RouteInput, type RouteVerdict } from './router';
 import { shipHold } from './verify';
 
+/** Launches a day when the Claude accounts are tight; AP_DAILY_MAX when they have room (execCap). */
 export const AP_DAILY_CAP = 12;
+export const AP_DAILY_MAX = 24;
 export const AP_ALIVE_CAP = 4;
 /** No launch while this many headless Claude workers already run on the box (seats are shared with everyone). */
 export const AP_BOX_CAP = 10;
@@ -70,6 +77,8 @@ export interface ApState {
   filed: Record<string, string>;
   /** `<run id>:<pid>` → when it was stopped */
   killed: Record<string, string>;
+  /** Today's launch cap (execCap at the last tick). */
+  cap?: number;
 }
 
 const emptyState = (day: string): ApState => ({ day, dispatches: 0, chains: {}, resumeOf: {}, fixes: {}, ship: {}, filed: {}, killed: {} });
@@ -110,6 +119,35 @@ export function triage(text: string): 'owner' | 'agent' | 'unclear' {
   if (OWNER_RE.test(text)) return 'owner';
   if (AGENT_RE.test(text)) return 'agent';
   return 'unclear';
+}
+
+/** A REPORT that says the owner must decide, in the words the fix brief asks for (`오너: …`) or an approval it waits on. */
+const OWNER_WAIT_RE = /(?:^|[\s(—-])오너\s*[:：]|오너\s*(?:결정|확인|승인|판단|몫)|승인\s*(?:대기|필요|요청)|사후\s*승인/;
+
+/** A blocked run waits on the owner: its REPORT names a pending approval, or says so in words. */
+export function ownerWait(text: string, pendingIds: string[]): { ids: string[]; owner: boolean } {
+  const ids = pendingIds.filter((id) => id && text.includes(id));
+  return { ids, owner: ids.length > 0 || OWNER_WAIT_RE.test(text) || triage(text) === 'owner' };
+}
+
+/** A run's title without the prefixes each fix adds (`자동 수리: `, `수정 2/2 — `), for the owner's card. */
+export const plainTitle = (t: string) => t.replace(/^(?:\s*(?:자동 수리:|수정 \d+\/\d+ —|다음 작업 —)\s*)+/, '').trim() || t;
+
+/**
+ * The original job each run belongs to: a fix run → the subject it was sent for (st.fixes), followed back to the first;
+ * that run's loop chain root if it has one; a branch fix → `branch:<name>` (every head of the branch is one root).
+ */
+export function fixRoots(fixes: ApState['fixes'], runs: RunItem[]): (id: string) => string {
+  const parent = new Map<string, string>();
+  for (const [subject, f] of Object.entries(fixes)) if (f.run !== subject) parent.set(f.run, subject);
+  const byId = new Map(runs.map((r) => [r.id, r]));
+  return (id: string) => {
+    let cur = id;
+    const seen = new Set<string>();
+    while (parent.has(cur) && !seen.has(cur)) { seen.add(cur); cur = parent.get(cur)!; }
+    if (cur.startsWith('branch:')) return cur.replace(/@[0-9a-f]+$/i, '');
+    return byId.get(cur)?.loop?.root ?? byId.get(id)?.loop?.root ?? cur;
+  };
 }
 
 /** The pid file proves the job started that process: the file sits in the job folder and was written when it started. */
@@ -164,6 +202,8 @@ export interface AutopilotDeps {
   stopFile?: string;
   /** The unit restarted after a merge. */
   unit?: string;
+  /** claude-pick's view of the accounts (loop-live.ts livePickVerbose): the day's cap grows with their room. */
+  pick?: () => Promise<Pick>;
 }
 
 /** The kill switch: `~/.msg-autopilot.stop` exists (the 자가 개선 루프 treats it as a second KILL). */
@@ -255,7 +295,7 @@ export function createAutopilot(d: AutopilotDeps) {
     async status() {
       const s = await loadState();
       const stop = await fs.access(stopFile).then(() => true, () => false);
-      return { stop, stopFile, day: s.day, dispatches: s.dispatches, dailyCap: AP_DAILY_CAP, aliveCap: AP_ALIVE_CAP, chains: s.chains, ship: s.ship, fixes: s.fixes, filed: s.filed };
+      return { stop, stopFile, day: s.day, dispatches: s.dispatches, dailyCap: s.cap ?? AP_DAILY_CAP, aliveCap: AP_ALIVE_CAP, chains: s.chains, ship: s.ship, fixes: s.fixes, filed: s.filed };
     },
 
     /** One pass. `dry`: decide and report, change nothing (no kill, no launch, no git write, no file). */
@@ -275,9 +315,12 @@ export function createAutopilot(d: AutopilotDeps) {
       const box = await claudeCount().catch(() => 0);
       let launched = 0;
       let launchedClaude = 0;
+      // the day's cap follows the Claude accounts' room (12 when tight or unknown, up to 24)
+      const dailyCap = execCap(d.pick ? await d.pick().catch(() => null) : null, AP_DAILY_CAP, AP_DAILY_MAX);
+      st.cap = dailyCap;
       /** null = may launch; else why not (autopilot's own caps; the box's Claude seats are seatFor's). */
       const capWhy = (): string | null => {
-        if (st.dispatches >= AP_DAILY_CAP) return `하루 한도 ${AP_DAILY_CAP}회 다 씀`;
+        if (st.dispatches >= dailyCap) return `하루 한도 ${dailyCap}회 다 씀`;
         const own = runs.filter((r) => mine.has(r.id) && r.alive).length + launched;
         if (own >= AP_ALIVE_CAP) return `autopilot 작업 ${own}개 실행 중 (최대 ${AP_ALIVE_CAP})`;
         return null;
@@ -407,6 +450,8 @@ export function createAutopilot(d: AutopilotDeps) {
       const aiMsgDirs = new Set([aiMsg, ...wts.map((w) => w.dir)]);
       const mentions = (a: ApprovalItem, branch: string, dir: string) => `${a.title}\n${a.detail}`.includes(branch) || `${a.title}\n${a.detail}`.includes(tilde(dir));
       let shipped = false;
+      /** ai-msg branches main already has: a blocked fix for one of them is done with. */
+      const onMain = new Set<string>();
       const shipBlocked: { branch: string; dir: string; head: string; why: string; run: RunItem }[] = [];
       for (const w of wts) {
         const run = doneByDir.get(w.dir);
@@ -414,6 +459,7 @@ export function createAutopilot(d: AutopilotDeps) {
         const ahead = (await git(w.dir, ['rev-list', '--count', `main..${w.branch}`])).out.trim();
         const related = pending.filter((a) => !a.locked && mentions(a, w.branch, w.dir));
         if (ahead === '0') {
+          onMain.add(w.branch);
           // already on main: the merge requests for it are done with
           for (const a of related) {
             if (dry) { acts.push({ item: a.id, cls: 'approval', act: '정리 예정', result: `${w.branch} 는 이미 main 에 있음`, ok: true }); continue; }
@@ -481,10 +527,34 @@ export function createAutopilot(d: AutopilotDeps) {
 
       /* 4. blocked: who can fix it */
       const handled = new Set<string>();
+      const rootOf = fixRoots(st.fixes, runs);
+      /** Fix runs already spent on a root: autopilot's own, and the loop's 수정 runs of the same chain. */
+      const fixesFor = (root: string) => Object.keys(st.fixes).filter((sj) => rootOf(sj) === root).length
+        + Math.max(0, ...runs.filter((x) => x.loop?.root === root).map((x) => x.loop?.fix ?? 0));
+      const pendingIds = pending.map((a) => a.id);
+      let cards = 0;
+      /** The one 정하실 일 card a root gets (never a second one), then the run leaves 새는 곳. */
+      const toOwner = async (r: RunItem, root: string, why: string, detail: string): Promise<void> => {
+        const key = `owner:${root}`;
+        const have = st.filed[key];
+        const shown = priorMarks.runs[r.id]?.hide && /정하실 일/.test(priorMarks.runs[r.id]?.note ?? '');
+        if (!have && !dry && cards < 3) {
+          const title = `정하실 일: ${plainTitle(r.title)}`.slice(0, 200);
+          const id = await d.approvals.request({ title, detail: `${detail}\n\n원래 작업: ${r.path}\n자동 수리는 더 보내지 않습니다. 정하시면 그대로 이어집니다.`.slice(0, 4000), from: 'msg-autopilot', mode: r.mode ?? 'msg', kind: 'generic', key: `msg-autopilot:owner:${root}`.slice(0, 120) }).catch(() => null);
+          if (id) { st.filed[key] = id; cards++; }
+        }
+        const id = st.filed[key];
+        if (id) marks.runs[r.id] = { note: `msg-autopilot: 정하실 일로 보냄 (${id}) — ${why}`, hide: true, at };
+        if (!shown || !id) acts.push({ item: r.id, cls: 'blocked', act: '오너 몫으로 보냄', result: id ? `정하실 일 1건 · ${why}` : dry ? `예정 · ${why}` : `다음 주기에 정하실 일로 · ${why}`, ok: !!id || dry });
+      };
       for (const b of shipBlocked) {
         handled.add(b.run.id);
         const subject = `branch:${b.branch}@${b.head.slice(0, 12)}`;
         const fx = st.fixes[subject];
+        if (!fx && fixesFor(`branch:${b.branch}`) >= AP_MAX_TRIES) {
+          await toOwner(b.run, `branch:${b.branch}`, `자동 수리 ${AP_MAX_TRIES}번으로도 main 에 못 올림`, `${b.branch} 를 main 에 올리려다 막혔습니다: ${b.why.replace(/:.*$/, '')}. 자동 수리 ${AP_MAX_TRIES}번으로도 풀리지 않았습니다.`);
+          continue;
+        }
         if (fx) {
           const f = runs.find((x) => x.id === fx.run);
           if (f && (f.alive || f.working)) marks.runs[b.run.id] = { note: `msg-autopilot: 수리 작업 ${f.path} 진행 중`, hide: true, at };
@@ -522,24 +592,53 @@ export function createAutopilot(d: AutopilotDeps) {
       }
       // 오너 체감 장애 first (seats.ts), then oldest-listed order as before
       const repairPrio = (r: RunItem) => seatPrio({ kind: 'repair', text: [r.title, r.status, r.reason].filter(Boolean).join('\n') });
+      const isBlocked = (r: RunItem) => !handled.has(r.id) && !r.alive && !r.working && (r.statusKind === 'blocked' || r.statusKind === 'partial')
+        && (r.root === 'jobs' || r.root === 'wt') && now() - endMs(r) <= BLOCKED_DAYS * 86400_000;
+      // one root, one entry: the newest blocked run speaks for its chain, the older ones fold into it
+      const newest = new Map<string, RunItem>();
+      for (const r of runs) if (isBlocked(r)) { const k = rootOf(r.id); const n = newest.get(k); if (!n || endMs(r) > endMs(n)) newest.set(k, r); }
       for (const r of [...runs].sort((a, b) => repairPrio(a) - repairPrio(b))) {
-        if (handled.has(r.id) || r.alive || r.working || (r.statusKind !== 'blocked' && r.statusKind !== 'partial')) continue;
-        if (r.root !== 'jobs' && r.root !== 'wt') continue;
-        if (now() - endMs(r) > BLOCKED_DAYS * 86400_000) continue;
+        if (!isBlocked(r)) continue;
+        const root = rootOf(r.id);
+        const head = newest.get(root)!;
+        if (head !== r) {
+          marks.runs[r.id] = { note: `msg-autopilot: 같은 원래 작업의 앞선 실행 — 최신 ${head.path} 하나로 봄`, hide: true, at };
+          if (!priorMarks.runs[r.id]?.hide) acts.push({ item: r.id, cls: 'blocked', act: '같은 작업으로 합침', result: `최신 ${head.id} 하나만 남김`, ok: true });
+          continue;
+        }
+        const branch = root.startsWith('branch:') ? root.slice(7) : null;
+        if (branch && onMain.has(branch)) {
+          marks.runs[r.id] = { note: `msg-autopilot: ${branch} 는 이미 main 에 있음 — 지난 막힘`, hide: true, at };
+          if (!priorMarks.runs[r.id]?.hide) acts.push({ item: r.id, cls: 'blocked', act: '새는 곳에서 뺌', result: `${branch} 가 이미 main 에 있음`, ok: true });
+          continue;
+        }
         const by = supersededBy(r, runs);
         if (by) { marks.runs[r.id] = { note: `msg-autopilot: 나중 실행 ${by.path} 가 끝내서 지난 막힘`, hide: true, at }; if (!priorMarks.runs[r.id]?.hide) acts.push({ item: r.id, cls: 'blocked', act: '새는 곳에서 뺌', result: `${by.id} 가 DONE 으로 대신함`, ok: true }); continue; }
         if (r.limitHit) { acts.push({ item: r.id, cls: 'blocked', act: '분류만', result: '한도 걸림 — 리셋 후 다시', ok: false }); continue; }
         if (r.locked) { acts.push({ item: r.id, cls: 'locked', act: '분류만 (잠김)', result: `${r.locked} — 해당 채팅 몫`, ok: false }); continue; }
         const text = [r.status, r.reason, r.summary].filter(Boolean).join('\n');
-        const who = triage(text);
-        if (who !== 'agent') { acts.push({ item: r.id, cls: 'blocked', act: who === 'owner' ? '오너 몫으로 분류' : '분류만 (이유가 불분명)', result: (r.reason ?? r.status ?? '').slice(0, 140), ok: false }); continue; }
+        const report = (await d.jobs.read(r.id, 'report').catch(() => ({ text: '' }))).text.slice(0, 64 * 1024);
+        // waits on the owner (a pending card it names, or `오너: …`): theirs at once, no fix job
+        const ow = ownerWait(`${text}\n${report.split('\n').slice(0, 40).join('\n')}`, pendingIds);
+        const why = (r.reason ?? r.status ?? '').replace(/^STATUS:\s*BLOCKED\s*[:—-]?\s*/i, '').slice(0, 140);
+        if (ow.ids.length) {
+          marks.runs[r.id] = { note: `msg-autopilot: 승인함 카드 ${ow.ids.join(', ')} 를 기다림 — 정해지면 이어감`, hide: true, at };
+          if (!priorMarks.runs[r.id]?.hide) acts.push({ item: r.id, cls: 'blocked', act: '오너 몫 (승인함에 이미 있음)', result: `${ow.ids.join(', ')} 를 기다림 · 자동 수리 안 보냄`, ok: true });
+          continue;
+        }
+        if (ow.owner) { await toOwner(r, root, why || '오너 결정 필요', `막힌 이유 (보고 그대로): ${redact(why)}`); continue; }
+        if (triage(text) === 'unclear') { acts.push({ item: r.id, cls: 'blocked', act: '분류만 (이유가 불분명)', result: why, ok: false }); continue; }
         const fx = st.fixes[r.id];
         if (fx) {
           const f = runs.find((x) => x.id === fx.run);
           if (f && (f.alive || f.working)) marks.runs[r.id] = { note: `msg-autopilot: 수리 작업 ${f.path} 진행 중`, hide: true, at };
-          acts.push({ item: r.id, cls: 'blocked', act: '수리 작업 (이미 보냄)', result: `${fx.run}${f ? ` · ${f.alive || f.working ? '실행 중' : f.statusKind}` : ''}`, ok: true });
+          else if (f?.statusKind === 'done') marks.runs[r.id] = { note: `msg-autopilot: 수리 작업 ${f.path} 가 끝냄`, hide: true, at };
+          if (!marks.runs[r.id] || !priorMarks.runs[r.id]?.hide) acts.push({ item: r.id, cls: 'blocked', act: '수리 작업 (이미 보냄)', result: `${fx.run}${f ? ` · ${f.alive || f.working ? '실행 중' : f.statusKind}` : ''}`, ok: true });
           continue;
         }
+        // the root's fixes are spent: one card for the owner, no third fix job
+        const used = fixesFor(root);
+        if (used >= AP_MAX_TRIES) { await toOwner(r, root, `자동 수리 ${used}번으로도 안 풀림`, `막힌 이유 (보고 그대로): ${redact(why)}\n같은 원래 작업에 수리를 ${used}번 보냈는데도 풀리지 않았습니다.`); continue; }
         const cap = capWhy();
         if (cap) { acts.push({ item: r.id, cls: 'blocked', act: '수리 작업 보내기', result: `미룸 — ${cap}`, ok: false }); continue; }
         const cwd = r.root === 'wt' ? r.path : r.cwd && expand(r.cwd) !== aiMsg ? r.cwd : r.path;

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { ApprovalItem, ApprovalsService } from './approvals';
 import { readMarks } from './autopilot-marks';
-import { AP_DAILY_CAP, chainBase, classify, createAutopilot, pidfileOwns, supersededBy, triage, type Sh } from './autopilot';
+import { AP_DAILY_CAP, chainBase, classify, createAutopilot, fixRoots, ownerWait, pidfileOwns, plainTitle, supersededBy, triage, type Sh } from './autopilot';
 import { createJobs, type JobsService, type ProcInfo, type RunItem } from './jobs';
 
 const NOW = Date.parse('2026-11-10T03:00:00Z');
@@ -43,6 +43,20 @@ describe('autopilot rules', () => {
     expect(triage('nexus-native 가 진행 중이라 탭을 남김')).toBe('agent');
     expect(triage('그냥 멈춤')).toBe('unclear');
   });
+  it('hears the owner in a REPORT: `오너: …`, a waiting approval, or the approval card it names', () => {
+    expect(ownerWait('STATUS: BLOCKED — 오너: 타이머 사후 승인', []).owner).toBe(true);
+    expect(ownerWait('승인 대기: 20261109T170048Z-x', ['20261109T170048Z-x'])).toEqual({ ids: ['20261109T170048Z-x'], owner: true });
+    expect(ownerWait('vitest 3개 실패, 2 pending', []).owner).toBe(false);
+    expect(plainTitle('자동 수리: 수정 2/2 — 토큰 감시')).toBe('토큰 감시');
+  });
+  it('follows a fix of a fix back to the original job, and a loop run to its chain root', () => {
+    const fixes = { 'jobs:a': { run: 'jobs:fix-1', at: '' }, 'jobs:fix-1': { run: 'jobs:fix-2', at: '' }, 'branch:feat/x@abc123': { run: 'jobs:fix-3', at: '' } };
+    const rootOf = fixRoots(fixes, [run({ id: 'jobs:l-2', loop: { root: 'jobs:l', fix: 1 } as RunItem['loop'] })]);
+    expect(rootOf('jobs:fix-2')).toBe('jobs:a');
+    expect(rootOf('jobs:fix-3')).toBe('branch:feat/x');
+    expect(rootOf('jobs:l-2')).toBe('jobs:l');
+    expect(rootOf('jobs:z')).toBe('jobs:z');
+  });
   it('trusts a pid file only when its process started when the file was written', () => {
     const f = NOW - 24 * 60 * MIN;
     expect(pidfileOwns({ fileMtimeMs: f, procStartMs: f - 2000 })).toBe(true);
@@ -53,7 +67,7 @@ describe('autopilot rules', () => {
 
 /* ───────── one tick against fakes ───────── */
 
-async function setup(runs: RunItem[], o: { pending?: Partial<ApprovalItem>[]; sh?: (argv: string[]) => Sh; proc?: (pid: number) => ProcInfo | null; ports?: Map<number, number[]>; startMs?: number } = {}) {
+async function setup(runs: RunItem[], o: { pending?: Partial<ApprovalItem>[]; sh?: (argv: string[]) => Sh; proc?: (pid: number) => ProcInfo | null; ports?: Map<number, number[]>; startMs?: number; reports?: Record<string, string>; state?: object; free?: number | null } = {}) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'ap-'));
   const root = path.join(home, '.msg');
   for (const r of runs) if (r.root === 'jobs') await fs.mkdir(path.join(home, 'jobs', r.name), { recursive: true });
@@ -64,7 +78,7 @@ async function setup(runs: RunItem[], o: { pending?: Partial<ApprovalItem>[]; sh
   const requested: string[] = [];
   const jobs = {
     list: async () => runs,
-    read: async (_id: string, what: string) => ({ text: what === 'brief' ? '# 작업\n할 일' : '', truncated: false }),
+    read: async (id: string, what: string) => ({ text: what === 'brief' ? '# 작업\n할 일' : o.reports?.[id] ?? '', truncated: false }),
     rerun: async (id: string, _e: string, x: { note?: string; model?: string } = {}) => { reruns.push({ id, ...x }); return { run: run({ id: `jobs:${id.slice(5)}-r`, alive: true }), jobDir: `~/jobs/${id.slice(5)}-r` }; },
     create: async (x: { brief: string; cwd?: string; title?: string }) => { created.push(x); return { run: run({ id: `jobs:fix-${created.length}`, alive: true }), jobDir: `~/jobs/fix-${created.length}` }; },
   } as unknown as JobsService;
@@ -79,7 +93,9 @@ async function setup(runs: RunItem[], o: { pending?: Partial<ApprovalItem>[]; sh
     listening: async () => o.ports ?? new Map(), kill: (pid) => { killed.push(pid); },
     sh: async (argv) => (o.sh ? o.sh(argv) : { code: 1, out: '' }), claudeCount: async () => 2,
     mergeFact: async () => null, selfPid: 1, parentPid: 1, wikiDir: path.join(home, 'wiki'),
+    ...(o.free !== undefined ? { pick: async () => ({ account: 'c', weeklyPct: 75, ok: true, freeWeeklyPct: o.free }) } : {}),
   });
+  if (o.state) { await fs.mkdir(path.join(root, 'autopilot'), { recursive: true }); await fs.writeFile(path.join(root, 'autopilot', 'state.json'), JSON.stringify(o.state)); }
   return { home, root, ap, killed, created, reruns, decided, requested };
 }
 
@@ -154,14 +170,62 @@ describe('autopilot tick', () => {
     const m = await readMarks(s.root);
     expect(m.runs['jobs:brawl-1109']!.hide).toBe(true);
     expect(m.runs['jobs:b']!.hide).toBe(true);
-    expect(m.runs['jobs:o']).toBeUndefined();
-    // the next tick does not send it again
+    // owner work: no fix job, one 정하실 일 card, off 새는 곳
+    expect(s.requested).toEqual(['정하실 일: 키']);
+    expect(m.runs['jobs:o']!.hide).toBe(true);
+    // the next tick does not send either again
     await s.ap.tick();
     expect(s.created).toHaveLength(1);
+    expect(s.requested).toHaveLength(1);
     const log = await fs.readFile(path.join(s.home, 'wiki', '2026-11-10.md'), 'utf8');
     expect(log).toMatch(/수리 작업 보냄/);
     // a replaced run is logged once, not on every 10-minute tick
     expect(log.match(/새는 곳에서 뺌/g)).toHaveLength(1);
+  });
+
+  it('a root whose two fixes both stayed blocked: one 정하실 일 card, the chain folded into it, no third fix', async () => {
+    const blocked = (id: string, end: number, o: Partial<RunItem> = {}) => run({ id: `jobs:${id}`, name: id, path: `~/jobs/${id}`, title: id === 'w' ? '토큰 감시' : `자동 수리: 토큰 감시`, statusKind: 'blocked', status: 'BLOCKED: vitest 실패', reason: 'vitest 실패', endedAt: iso(NOW - end * MIN), ...o });
+    const runs = [blocked('w', 300), blocked('fix-1', 200), blocked('fix-2', 100)];
+    const state = { day: '2026-11-10', dispatches: 2, fixes: { 'jobs:w': { run: 'jobs:fix-1', at: iso(NOW - 250 * MIN) }, 'jobs:fix-1': { run: 'jobs:fix-2', at: iso(NOW - 150 * MIN) } } };
+    const s = await setup(runs, { state });
+    await s.ap.tick();
+    expect(s.created).toHaveLength(0);
+    expect(s.requested).toEqual(['정하실 일: 토큰 감시']);
+    const m = await readMarks(s.root);
+    for (const id of ['jobs:w', 'jobs:fix-1', 'jobs:fix-2']) expect(m.runs[id]!.hide).toBe(true);
+    expect(m.runs['jobs:fix-1']!.note).toMatch(/하나로 봄/);
+    await s.ap.tick();
+    expect(s.created).toHaveLength(0);
+    expect(s.requested).toHaveLength(1);
+  });
+
+  it('the loop already spent two fixes on a chain: the autopilot does not send a third', async () => {
+    const r = run({ id: 'jobs:n-3', name: 'n-3', path: '~/jobs/n-3', title: '수정 2/2 — 넥서스', statusKind: 'blocked', status: 'BLOCKED: 테스트 실패', reason: '테스트 실패', loop: { root: 'jobs:n', fix: 2 } as RunItem['loop'] });
+    const s = await setup([r]);
+    await s.ap.tick();
+    expect(s.created).toHaveLength(0);
+    expect(s.requested).toEqual(['정하실 일: 넥서스']);
+  });
+
+  it('a REPORT that names a waiting approval: off 새는 곳, no fix job, no second card', async () => {
+    const r = run({ id: 'jobs:t', name: 't', path: '~/jobs/t', title: '타이머', statusKind: 'blocked', status: 'BLOCKED: 타이머 켜기', reason: '타이머 켜기' });
+    const s = await setup([r], { pending: [{ id: 'p-77', title: '타이머 켜기' }], reports: { 'jobs:t': 'STATUS: BLOCKED\n승인 대기: p-77\n' } });
+    const acts = await s.ap.tick();
+    expect(s.created).toHaveLength(0);
+    expect(s.requested).toHaveLength(0);
+    expect((await readMarks(s.root)).runs['jobs:t']!.note).toMatch(/p-77/);
+    expect(acts.find((a) => a.item === 'jobs:t')!.act).toMatch(/오너 몫/);
+  });
+
+  it('room on the accounts raises the day\'s cap: 12 sent already, still sends', async () => {
+    const r = () => [run({ id: 'jobs:b', name: 'b', path: '~/jobs/b', statusKind: 'blocked', status: 'BLOCKED: test 실패', reason: 'test 실패' })];
+    const roomy = await setup(r(), { free: 30, state: { day: '2026-11-10', dispatches: AP_DAILY_CAP } });
+    await roomy.ap.tick();
+    expect(roomy.created).toHaveLength(1);
+    expect((await roomy.ap.status()).dailyCap).toBe(24);
+    const tight = await setup(r(), { free: 85, state: { day: '2026-11-10', dispatches: AP_DAILY_CAP } });
+    await tight.ap.tick();
+    expect(tight.created).toHaveLength(0);
   });
 
   it('stops launching at the daily cap', async () => {

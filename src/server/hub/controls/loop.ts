@@ -7,7 +7,10 @@
  *   KILL file (`~/.msg/loop/KILL`)  → nothing starts, and every running loop job gets SIGTERM. Removing the file by hand
  *                                     is the only way back (the hub never deletes it).
  *   switch off                       → nothing starts (the default; the switch is config.json `enabled`).
- *   daily cap                        → at most this many launches per KST day (stalls, waits and asks are still decided; 목표 점검 jobs are outside it).
+ *   daily cap                        → at most this many launches that change things per KST day: `dailyCap` when the Claude
+ *                                     accounts are tight, up to `dailyCapMax` when they have room (execCap). Read-only runs
+ *                                     (a fix run that only gathers evidence) count apart, up to READ_ONLY_CAP; 목표 점검 jobs
+ *                                     are outside both. Stalls, waits and asks are still decided at the cap.
  *   seats                            → Claude full, or better-class work waiting (seats.ts) → Codex (code) / Hermes (ops).
  *   approval wait                    → a run whose REPORT says `승인 대기: <id>` (still pending) waits; no next draft.
  *   goals                            → idle: one read-only 목표 점검 job per tab per KST day (goals.ts, ~/wiki/goals).
@@ -39,7 +42,10 @@ export interface LoopConfig {
   enabled: boolean;
   /** When the switch was last turned on; only jobs that ended after it are continued. */
   enabledAt: string | null;
+  /** Launches a KST day when the Claude accounts are tight (the floor of execCap). */
   dailyCap: number;
+  /** Launches a KST day when they have room (the ceiling of execCap). */
+  dailyCapMax: number;
   chainCap: number;
   /** Claude's weekly use (of the account claude-pick chooses) at or above this → Codex. */
   codexAtWeeklyPct: number;
@@ -51,9 +57,23 @@ export interface LoopConfig {
   verifyWindowH: number;
 }
 
-export const LOOP_DEFAULTS: LoopConfig = { enabled: false, enabledAt: null, dailyCap: 12, chainCap: 3, codexAtWeeklyPct: 85, everyMin: 10, maxClaude: 4, verifyWindowH: 24 };
+export const LOOP_DEFAULTS: LoopConfig = { enabled: false, enabledAt: null, dailyCap: 12, dailyCapMax: 24, chainCap: 3, codexAtWeeklyPct: 85, everyMin: 10, maxClaude: 4, verifyWindowH: 24 };
 /** Grading takes a model call; at most this many per tick. */
 export const GRADES_PER_TICK = 2;
+/** Read-only runs (evidence only, nothing changed) a KST day: counted apart from the launches that change things. */
+export const READ_ONLY_CAP = 24;
+
+/**
+ * The day's cap on launches that change things, from the Claude accounts' room: the lowest weekly use among the
+ * accounts claude-pick may use (the protected one aside). ≤50% → `hi`, ≤70% → halfway, above or unknown → `lo`.
+ */
+export function execCap(p: Pick | null, lo: number, hi: number): number {
+  const pct = p ? p.freeWeeklyPct ?? p.weeklyPct : null;
+  if (pct === null || pct === undefined || !Number.isFinite(pct) || hi <= lo) return lo;
+  if (pct <= 50) return hi;
+  if (pct <= 70) return Math.round((lo + hi) / 2);
+  return lo;
+}
 
 export type LoopAct = 'killed' | 'off' | 'daily-cap' | 'busy' | 'idle' | 'chain-cap' | 'stalled' | 'nothing-next' | 'to-approval' | 'not-worktree' | 'no-engine' | 'launched' | 'failed' | 'graded' | 'sent-back' | 'same-task' | 'waiting';
 
@@ -66,7 +86,7 @@ export interface LoopStall { root: string; run: string; reason: string; at: stri
 
 interface LoopState {
   handled: Record<string, { at: string; act: LoopAct; tries?: number }>;
-  launches: { at: string; run: string; job: string; engine: EngineId; depth: number; title?: string; goal?: string }[];
+  launches: { at: string; run: string; job: string; engine: EngineId; depth: number; title?: string; goal?: string; ro?: boolean }[];
   /** chain root → failure keys of its BLOCKED runs, oldest first. */
   failures: Record<string, string[]>;
   stalled: LoopStall[];
@@ -82,6 +102,8 @@ interface LoopState {
   summarized: string[];
   /** tab → its last 목표 점검 job (one per tab per KST day). */
   goals: Record<string, { day: string; job: string; title: string; at: string }>;
+  /** The last tick's execCap (status shows it without calling claude-pick). */
+  cap?: { day: string; n: number };
 }
 
 const QUIET = new Set<LoopAct>(['idle', 'busy', 'daily-cap', 'killed', 'no-engine', 'waiting']);
@@ -108,9 +130,12 @@ export interface GoalProgress { tab: string; goal: string; source: string; alert
 export interface LoopStatus {
   enabled: boolean;
   killed: boolean;
+  /** Today's cap on launches that change things (execCap, from the accounts' room at the last tick). */
   dailyCap: number;
   chainCap: number;
   today: number;
+  /** Read-only runs today and their own cap (apart from `today`). */
+  readOnly?: { today: number; cap: number };
   lastTickAt: string | null;
   /** The next timer tick, when the timer has been ticking; null when off, killed, or no tick seen yet. */
   nextAt: string | null;
@@ -128,7 +153,11 @@ export interface LoopStatus {
   goals?: GoalProgress[];
 }
 
-export interface Pick { account: string | null; weeklyPct: number | null; ok: boolean }
+export interface Pick {
+  account: string | null; weeklyPct: number | null; ok: boolean;
+  /** The lowest weekly use among the accounts claude-pick may use (the protected one aside). */
+  freeWeeklyPct?: number | null;
+}
 
 export interface LoopDeps {
   /** `~/.msg` */
@@ -201,6 +230,7 @@ export function parseConfig(raw: unknown): LoopConfig {
     enabled: o.enabled === true,
     enabledAt: typeof o.enabledAt === 'string' && !Number.isNaN(Date.parse(o.enabledAt)) ? o.enabledAt : null,
     dailyCap: int(o.dailyCap, 0, 24, LOOP_DEFAULTS.dailyCap),
+    dailyCapMax: Math.max(int(o.dailyCap, 0, 24, LOOP_DEFAULTS.dailyCap), int(o.dailyCapMax, 0, 48, LOOP_DEFAULTS.dailyCapMax)),
     chainCap: int(o.chainCap, 1, 10, LOOP_DEFAULTS.chainCap),
     codexAtWeeklyPct: int(o.codexAtWeeklyPct, 1, 100, LOOP_DEFAULTS.codexAtWeeklyPct),
     everyMin: int(o.everyMin, 1, 1440, LOOP_DEFAULTS.everyMin),
@@ -257,14 +287,17 @@ export function createLoop(deps: LoopDeps) {
     }
     return full;
   };
-  // 목표 점검 jobs are not counted: they are bounded on their own (one per tab a day, read-only)
-  const todayCount = (st: LoopState) => st.launches.filter((l) => !l.goal && kstDay(Date.parse(l.at)) === kstDay(now())).length;
+  // 목표 점검 jobs are not counted: they are bounded on their own (one per tab a day, read-only). Read-only runs count apart.
+  const todays = (st: LoopState) => st.launches.filter((l) => !l.goal && kstDay(Date.parse(l.at)) === kstDay(now()));
+  const todayCount = (st: LoopState) => todays(st).filter((l) => !l.ro).length;
+  const readOnlyCount = (st: LoopState) => todays(st).filter((l) => l.ro).length;
+  const capOf = (st: LoopState, cfg: LoopConfig) => (st.cap?.day === kstDay(now()) ? st.cap.n : cfg.dailyCap);
   const save = async (st: LoopState) => {
     // keep the state small: the last 500 handled runs, 60 launches, 20 stalls
     const h = Object.entries(st.handled).sort((a, b) => b[1].at.localeCompare(a[1].at)).slice(0, 500);
     const m = Object.entries(st.measured).sort((a, b) => b[1].localeCompare(a[1])).slice(0, 500);
     const v = Object.entries(st.verified).sort((a, b) => b[1].at.localeCompare(a[1].at)).slice(0, 500);
-    await writeJson(p.state, { ...st, handled: Object.fromEntries(h), launches: st.launches.slice(-60), stalled: st.stalled.slice(-20), measured: Object.fromEntries(m), asked: st.asked.slice(-200), verified: Object.fromEntries(v), summarized: st.summarized.slice(-30) });
+    await writeJson(p.state, { ...st, handled: Object.fromEntries(h), launches: st.launches.slice(-150), stalled: st.stalled.slice(-20), measured: Object.fromEntries(m), asked: st.asked.slice(-200), verified: Object.fromEntries(v), summarized: st.summarized.slice(-30) });
   };
 
   /** Every loop job still running gets SIGTERM (stoppable PIDs only; guard.ts still decides). */
@@ -277,8 +310,8 @@ export function createLoop(deps: LoopDeps) {
     return out;
   }
 
-  async function chooseEngine(cfg: LoopConfig): Promise<{ engine: EngineId | null; why: string }> {
-    const pk = await deps.pick().catch((): Pick => ({ account: null, weeklyPct: null, ok: false }));
+  async function chooseEngine(cfg: LoopConfig, picked?: Pick): Promise<{ engine: EngineId | null; why: string }> {
+    const pk = picked ?? await deps.pick().catch((): Pick => ({ account: null, weeklyPct: null, ok: false }));
     if (pk.ok && (pk.weeklyPct ?? 0) < cfg.codexAtWeeklyPct) return { engine: 'claude', why: `Claude ${pk.account ?? ''} 주간 ${pk.weeklyPct ?? '—'}%` };
     const claudeWhy = pk.ok ? `Claude 주간 ${pk.weeklyPct}% ≥ ${cfg.codexAtWeeklyPct}%` : 'Claude 쓸 계정 없음';
     if (await deps.openAiLimited().catch(() => true)) return { engine: null, why: `${claudeWhy}, Codex 한도 도달` };
@@ -389,7 +422,8 @@ export function createLoop(deps: LoopDeps) {
       const verify = deps.verify ? await deps.verify.today().catch(() => undefined) : undefined;
       const goals = deps.goals ? await goalProgress(st, runs ?? []).catch(() => undefined) : undefined;
       return {
-        enabled: cfg.enabled, killed: k, dailyCap: cfg.dailyCap, chainCap: cfg.chainCap, today: todayCount(st),
+        enabled: cfg.enabled, killed: k, dailyCap: capOf(st, cfg), chainCap: cfg.chainCap, today: todayCount(st),
+        readOnly: { today: readOnlyCount(st), cap: READ_ONLY_CAP },
         lastTickAt: st.lastTickAt,
         nextAt: cfg.enabled && !k && last !== null && !quiet ? new Date(Math.max(now(), last + every)).toISOString() : null,
         timerQuiet: quiet, last: st.last, stalled: st.stalled.slice(-5).reverse(), running,
@@ -431,12 +465,15 @@ export function createLoop(deps: LoopDeps) {
       /** One launch (a next run or a fix run): the seat check, then the router's engine and model. Ends the tick. */
       // set once the tick knows them: the caps gate a launch, not the bookkeeping (a chain still stops, waits or asks)
       let capped: string | null = null;
+      let roCapped: string | null = null;
+      let picked: Pick | undefined;
       let seatFull: string | null = null;
       let goalTurn = async (): Promise<boolean> => false;
-      const launchStep = async (o: { r: { id: string; statusKind: RunItem['statusKind'] }; title: string; brief: string; cwd: string | null; loop: RunLoop; route?: RouteVerdict | null; act: 'launched' | 'sent-back'; note: string; goal?: string }): Promise<LoopDecision[]> => {
-        // at the cap a chain cannot start; a 목표 점검 (outside the cap) takes the tick instead
-        if (capped && !o.goal) { if (!(await goalTurn())) await done({ act: 'daily-cap', why: capped }); return out; }
-        const eng = seatFull ? await overflow(seatFull, o.cwd) : await chooseEngine(cfg);
+      const launchStep = async (o: { r: { id: string; statusKind: RunItem['statusKind'] }; title: string; brief: string; cwd: string | null; loop: RunLoop; route?: RouteVerdict | null; act: 'launched' | 'sent-back'; note: string; goal?: string; ro?: boolean }): Promise<LoopDecision[]> => {
+        // at the cap a chain cannot start; a 목표 점검 (outside the cap) takes the tick instead. A read-only run has its own cap.
+        const cap = o.goal ? null : o.ro ? roCapped : capped;
+        if (cap) { if (!(await goalTurn())) await done({ act: 'daily-cap', why: cap }); return out; }
+        const eng = seatFull ? await overflow(seatFull, o.cwd) : await chooseEngine(cfg, picked);
         if (!eng.engine) { await done({ act: seatFull ? 'busy' : 'no-engine', run: o.r.id, why: eng.why }); return out; }
         // the seat check wins (a full Claude week → Codex); otherwise the router's engine: Codex, or Claude with its model.
         // Fable 5.2 by default, a run with no folder (ops, research, 목표 점검) too; a seat whose Fable is spent runs Opus (jobs.launch).
@@ -452,7 +489,7 @@ export function createLoop(deps: LoopDeps) {
         }
         try {
           const res = await deps.jobs.create({ mode: o.cwd ? 'msg' : 'ops', engine, ...(model ? { model } : {}), brief: o.brief, title: o.title, ...(o.cwd ? { cwd: o.cwd } : {}), ...(o.goal ? {} : { nextOf: o.r.id }), loop: o.loop });
-          st.launches.push({ at: iso(), run: o.r.id, job: res.jobDir, engine, depth: o.loop.depth, title: o.title, ...(o.goal ? { goal: o.goal } : {}) });
+          st.launches.push({ at: iso(), run: o.r.id, job: res.jobDir, engine, depth: o.loop.depth, title: o.title, ...(o.goal ? { goal: o.goal } : {}), ...(o.ro ? { ro: true } : {}) });
           if (o.goal) st.goals[o.goal] = { day: kstDay(now()), job: res.jobDir, title: o.title, at: iso() };
           await done({ act: o.act, run: o.r.id, job: res.jobDir, engine, ...(model ? { model } : {}), depth: o.loop.depth, why: `${o.note ? `${o.note} · ` : ''}${why}`.replace(/^ · /, ''), ...(route ? { route: routeLine(route) } : {}), ...(o.goal ? { goal: o.goal } : {}) });
         } catch (err) {
@@ -478,7 +515,12 @@ export function createLoop(deps: LoopDeps) {
         // 검증: grade what ended (another seat, verify.ts) before anything is continued or sent back
         if (deps.verify) await verifyStep(deps.verify, st, runs, cfg, since, done);
         st.goals ??= {};
-        capped = todayCount(st) >= cfg.dailyCap ? `오늘 ${todayCount(st)}/${cfg.dailyCap}회` : null;
+        // the cap follows the accounts' room (claude-pick, once a tick; the same pick chooses the engine below)
+        picked = await deps.pick().catch((): Pick => ({ account: null, weeklyPct: null, ok: false }));
+        const capN = execCap(picked, cfg.dailyCap, cfg.dailyCapMax);
+        st.cap = { day: kstDay(now()), n: capN };
+        capped = todayCount(st) >= capN ? `오늘 ${todayCount(st)}/${capN}회` : null;
+        roCapped = readOnlyCount(st) >= READ_ONLY_CAP ? `읽기 전용 오늘 ${readOnlyCount(st)}/${READ_ONLY_CAP}회` : null;
         // the cap counts workers really on it (a PID whose log still moves); a PID left behind for days does not hold a seat.
         // Better-class work waiting for a seat (장애·출하·수리, seats.ts) goes first: the loop's new work overflows instead.
         const claudeAlive = runs.filter((r) => r.engine === 'claude' && (r.live !== undefined ? r.live || !!r.working : r.alive || !!r.working)).length;
@@ -584,7 +626,7 @@ export function createLoop(deps: LoopDeps) {
             let fixCwd = r.root === 'wt' ? r.path : r.cwd ?? (await deps.jobs.nextDraft(r.id).catch(() => null))?.cwd ?? null;
             const fixAbs = fixCwd ? (fixCwd.startsWith('~/') ? path.join(deps.home, fixCwd.slice(2)) : fixCwd) : null;
             if (fixAbs && (forbiddenDir(deps.home, fixAbs) || !(await isLinkedWorktree(fixAbs)))) fixCwd = null;
-            return await launchStep({ r, title, brief, cwd: fixCwd, loop: { root, depth, from: r.id, fix: v.attempt + 1 }, act: 'sent-back', note: `검증 ${v.score}점 → 돌려보냄 ${v.attempt + 1}/${MAX_FIXES}${readOnly ? ' (읽기 전용)' : ''}` });
+            return await launchStep({ r, title, brief, cwd: fixCwd, loop: { root, depth, from: r.id, fix: v.attempt + 1 }, act: 'sent-back', note: `검증 ${v.score}점 → 돌려보냄 ${v.attempt + 1}/${MAX_FIXES}${readOnly ? ' (읽기 전용)' : ''}`, ro: readOnly });
           }
           if (r.statusKind !== 'done') {
             const key = failureKey(r.reason ?? r.status);

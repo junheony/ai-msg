@@ -5,7 +5,7 @@ import path from 'node:path';
 import { jobNameOf, mergeActivity, parseActivity, readActivity } from './activity';
 import { createApprovals } from './approvals';
 import { createJobs, reportStatus, reportSummary, statusReason, type ProcInfo, type RunItem } from './jobs';
-import { createLoop, kstDay, parseConfig, type Pick } from './loop';
+import { createLoop, execCap, kstDay, parseConfig, type Pick } from './loop';
 import { parsePick } from './loop-live';
 import { createRouter } from './router';
 import { briefWorkDir, draftNext, failureKey, nextItems, risksOf } from './next';
@@ -232,7 +232,7 @@ describe('self-improvement loop', () => {
   it('at the daily cap a chain waits but the day\'s 목표 점검 still starts', async () => {
     const jobs = mkJobs();
     await fs.mkdir(path.join(root, 'loop'), { recursive: true });
-    await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 1 }));
+    await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 1, dailyCapMax: 1 }));
     let goals: { tab: string; goals: string[]; source: string; where: null; file: string; alerts: never[] }[] = [];
     const loop = createLoop({ root, home, now: () => t, jobs, approvals: createApprovals({ root, now: () => new Date(t) }), pick: async () => pick, openAiLimited: async () => openAi, goals: async () => goals });
     t += 60_000;
@@ -382,7 +382,7 @@ describe('self-improvement loop', () => {
   it('honours the daily cap', async () => {
     const { loop } = mk();
     await fs.mkdir(path.join(root, 'loop'), { recursive: true });
-    await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 1 }));
+    await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 1, dailyCapMax: 1 }));
     t += 60_000;
     await job('a', '## 다음 단계\n- 테스트 보강\nSTATUS: DONE');
     await job('b', '## 다음 단계\n- 문서 보강\nSTATUS: DONE');
@@ -391,6 +391,24 @@ describe('self-improvement loop', () => {
     await finish('STATUS: DONE');
     expect((await loop.tick()).at(-1)).toMatchObject({ act: 'daily-cap' });
     expect((await loop.status()).today).toBe(1);
+  });
+
+  it('the daily cap grows when the accounts have room, and the overview shows the day\'s number', async () => {
+    const { loop } = mk();
+    await fs.mkdir(path.join(root, 'loop'), { recursive: true });
+    await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 1, dailyCapMax: 2 }));
+    pick = { account: 'c', weeklyPct: 75, ok: true, freeWeeklyPct: 30 };
+    t += 60_000;
+    await job('a', '## 다음 단계\n- 테스트 보강\nSTATUS: DONE');
+    await job('b', '## 다음 단계\n- 문서 보강\nSTATUS: DONE');
+    t += 60_000;
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched' });
+    await finish('## 다음 단계\n- 로그 정리\nSTATUS: DONE');
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched' });
+    await finish('## 다음 단계\n- 화면 정리\nSTATUS: DONE');
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'daily-cap', why: '오늘 2/2회' });
+    const st = await loop.status();
+    expect(st).toMatchObject({ today: 2, dailyCap: 2, readOnly: { today: 0, cap: 24 } });
   });
 
   it('KILL stops the running loop job and every later tick', async () => {
@@ -414,9 +432,23 @@ describe('self-improvement loop', () => {
 describe('loop helpers', () => {
   it('parses claude-pick --verbose', () => {
     const err = 'claude-pick: 후보 a: 주간 10% · 리셋 50h\nclaude-pick: 후보 c: 주간 45% · 리셋 108h\n';
-    expect(parsePick('c\n', err, 0)).toEqual({ account: 'c', weeklyPct: 45, ok: true });
+    expect(parsePick('c\n', err, 0)).toEqual({ account: 'c', weeklyPct: 45, ok: true, freeWeeklyPct: 10 });
     expect(parsePick('b\n', err, 3)).toMatchObject({ ok: false });
-    expect(parsePick('', '', 4)).toEqual({ account: null, weeklyPct: null, ok: false });
+    expect(parsePick('', '', 4)).toEqual({ account: null, weeklyPct: null, ok: false, freeWeeklyPct: null });
+    // the protected (last-resort) account's room is not the day's room
+    const live = 'claude-pick: 후보 a: 주간 40% · 리셋 14h · 점수 4.33 · 보호(최후)\nclaude-pick: 후보 b: 주간 59% · 리셋 120h\nclaude-pick: 후보 c: 주간 75% · 리셋 72h\n';
+    expect(parsePick('c\n', live, 0)).toMatchObject({ weeklyPct: 75, freeWeeklyPct: 59 });
+  });
+  it('the day\'s cap grows with the accounts\' room: 24 with room, 18 halfway, 12 tight or unknown', () => {
+    const p = (free: number | null, weeklyPct: number | null = 80): Pick => ({ account: 'c', weeklyPct, ok: true, freeWeeklyPct: free });
+    expect(execCap(p(30), 12, 24)).toBe(24);
+    expect(execCap(p(59), 12, 24)).toBe(18);
+    expect(execCap(p(85), 12, 24)).toBe(12);
+    expect(execCap(p(null, null), 12, 24)).toBe(12);
+    expect(execCap(null, 12, 24)).toBe(12);
+    expect(execCap(p(10), 5, 5)).toBe(5);
+    expect(parseConfig({ dailyCap: 12 })).toMatchObject({ dailyCap: 12, dailyCapMax: 24 });
+    expect(parseConfig({ dailyCap: 20, dailyCapMax: 8 })).toMatchObject({ dailyCap: 20, dailyCapMax: 20 });
   });
   it('clamps the config and counts days in KST', () => {
     expect(parseConfig({ enabled: 'yes', dailyCap: 999, chainCap: 0 })).toMatchObject({ enabled: false, dailyCap: 12, chainCap: 3 });
