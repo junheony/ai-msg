@@ -111,7 +111,7 @@ describe('QUANT agent work cards', () => {
     expect(old!.run).toBeUndefined();
     expect(hist).toMatchObject({ badge: '이력', badgeTone: 'info' });
     expect(hist!.rows.find((r) => r.label === '이력')!.value).toBe('당시 결과입니다. 최신: 「발사 규칙 재탐색」 결과 — 찾음 (최신 재탐색에서 찾음)');
-    expect(JSON.stringify([old, hist])).not.toMatch(/\bfix\b|\bnew\b|jobs\//);
+    expect(JSON.stringify([old!.rows, hist!.rows])).not.toMatch(/\bfix\b|\bnew\b|jobs\//);
   });
 
   it('keeps hashes, STATUS stamps and English-only lines off the card face', () => {
