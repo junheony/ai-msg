@@ -13,6 +13,7 @@ import type http from 'node:http';
 import path from 'node:path';
 import { ApprovalError, type ApprovalItem, type ApprovalsService } from './approvals';
 import { createCardActs, isCardAction, parseCard } from './cardacts';
+import { createTabNext, type RecModel, type TabFacts } from './tabnext';
 import { runCrosspost, type CrosspostDeps } from './crosspost';
 import { runFactory, type FactoryDeps } from './factory';
 import { engineStates, isClaudeModel, isEngine, scanOpenAiLimit, suggestEngine, type EngineState, type SeatUsage } from './engines';
@@ -53,6 +54,9 @@ export interface ControlsDeps {
   weekly?: () => Promise<WeeklyHeadlines | null>;
   /** human.ts: the owner's words on every run and card. Absent = the raw titles' agent tokens are still taken out (rules). */
   human?: Humanizer;
+  /** 탭 다음 할 일 (tabnext.ts): a tab's status facts, and the cheap model that ranks its cards (Haiku/Sonnet, never Fable). */
+  tabFacts?: (mode: string) => Promise<TabFacts | null>;
+  recModel?: RecModel | null;
 }
 
 /** Runs the owner may still see on the 개요 (live, or moved in the last three days): only these go to the model. */
@@ -110,6 +114,9 @@ export function createControls(deps: ControlsDeps) {
 
   // 개요 카드 버튼 (cardacts.ts): 조사·수리·다시 시도·지시·알림 끄기·치우기 — the same engines and gates as 새 작업
   const cards = createCardActs({ root: deps.root, jobs: deps.jobs, approvals: deps.approvals, engines, modes: deps.modes, now });
+
+  // 탭마다 다음 할 일 (tabnext.ts): 지금 상태 · 추천 카드 [실행·다른 걸로·보류] · 루프가 최근 한 일 · 탭의 [실행]·결정 버튼
+  const tabs = createTabNext({ root: deps.root, home: deps.home, jobs: deps.jobs, approvals: deps.approvals, engines, modes: deps.modes, ...(deps.tabFacts ? { facts: deps.tabFacts } : {}), model: deps.recModel ?? null, now, log: (m) => console.error(`deck: ${m}`) });
 
   const human = deps.human ?? createRuleHumanizer();
   const humanRuns = async (runs: RunItem[]): Promise<RunItem[]> => {
@@ -188,6 +195,26 @@ export function createControls(deps: ControlsDeps) {
         const out = await cards.act(b.action, card, { note, span: b.span === 'week' ? 'week' : 'day' });
         const status = out.run ? 201 : out.queued ? 202 : 200;
         return { status, body: out, log: { card: card.key, cardAction: b.action, run: out.run?.id ?? null, job: out.jobDir ?? null, queued: out.queued ?? null, engine: out.record.engine ?? null, noteLen: note.length, noteSha: note ? sha(note) : null } };
+      });
+    }
+    m = /^tab\/([a-z]{2,20})$/.exec(rest);
+    if (m) {
+      if (!get) return json(res, 405, { error: 'method not allowed' });
+      try { return json(res, 200, await tabs.view(m[1]!)); } catch (err) { if (err instanceof JobError) return json(res, err.status, { error: err.message }); throw err; }
+    }
+    if (rest === 'tab/act' || rest === 'tab/run' || rest === 'tab/decide') {
+      if (!post) return json(res, 405, { error: 'method not allowed' });
+      const op = rest.slice(4);
+      // 201 = a job started, 202 = filed to 정하실 일, 200 = held / skipped / recorded
+      return mutate(req, res, `tab.${op}`, async (b) => {
+        const mode = s(b.mode, 20);
+        const out: { run?: RunItem; jobDir?: string; queued?: string } & Record<string, unknown> = op === 'act'
+          ? await tabs.act(mode, s(b.id, 200), b.action === 'hold' ? 'hold' : b.action === 'other' ? 'other' : 'run')
+          : op === 'run'
+            ? await tabs.run(mode, { key: s(b.key, 200), title: s(b.title, 160), why: s(b.why, 400), brief: s(b.brief, 8000) })
+            : await tabs.decide(mode, { key: s(b.key, 200), question: s(b.question, 300), choice: s(b.choice, 200), note: s(b.note, 500), apply: s(b.apply, 6000) });
+        const status = out.run ? 201 : out.queued ? 202 : 200;
+        return { status, body: out, log: { mode, key: s(b.key ?? b.id, 200), op: s(b.action, 10) || op, run: out.run?.id ?? null, job: out.jobDir ?? null, queued: out.queued ?? null } };
       });
     }
     if (rest === 'jobs') {

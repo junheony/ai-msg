@@ -7,6 +7,7 @@ import { liveCtlApi, type CtlApi } from './controls/api';
 import { Composer } from './controls/Composer';
 import { CtlProvider, type CtlContext } from './controls/context';
 import { RunsDrawer } from './controls/Runs';
+import { TabNext } from './controls/TabNext';
 import { useControls } from './controls/useControls';
 import './controls/controls.css';
 import { useTableLabels } from './tableCards';
@@ -40,16 +41,20 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
   // BRIEF25: once the first screen is up, fetch the mode page so the first switch to a tab renders at once
   useEffect(() => whenIdle(() => { void HubPage.preload(); }), []);
   if (mode === 'msg') return null;
-  if (mode === 'blog') return <div className="hub-main" data-mode={mode} ref={tables}><BlogPage /></div>;
-  if (mode === 'artist') return <div className="hub-main" data-mode={mode} ref={tables}><ArtistPage /></div>;
-  if (mode === 'stable') return <div className="hub-main" data-mode={mode} ref={tables}><StablePage /></div>;
-  if (mode === 'research') return <div className="hub-main" data-mode={mode} ref={tables}><ResearchPage /></div>;
+  // 탭마다 맨 위에 지금 상태 · 다음 할 일 · 루프가 최근 한 일 (TabNext); 개요·리서치는 제외
+  const top = ctl && mode !== 'home' && mode !== 'research' ? <TabNext mode={mode} now={now} /> : null;
+  const page = mode === 'blog' ? <BlogPage />
+    : mode === 'artist' ? <ArtistPage />
+      : mode === 'stable' ? <StablePage />
+        : mode === 'research' ? <ResearchPage />
+          : mode === 'home'
+            ? <HubOverview status={feed.status} error={feed.error} loading={feed.loading} fetchedAt={feed.fetchedAt} now={now} pushOn={pushOn} onOpenMode={onChangeMode} onRefresh={feed.refresh} />
+            : <HubPage key={mode} modeKey={mode} mode={feed.status?.modes.find((m) => m.id === mode)} now={now} error={feed.error} loading={feed.loading} onRefresh={feed.refresh} generatedAt={feed.status?.generated_at ?? null} nexusPanel={feed.status?.modes.find((m) => m.id === 'nexus')?.nexus?.panel ?? null} />;
   return (
     <CtlProvider value={ctl}>
       <div className="hub-main" data-mode={mode} ref={tables}>
-        {mode === 'home'
-          ? <HubOverview status={feed.status} error={feed.error} loading={feed.loading} fetchedAt={feed.fetchedAt} now={now} pushOn={pushOn} onOpenMode={onChangeMode} onRefresh={feed.refresh} />
-          : <HubPage key={mode} modeKey={mode} mode={feed.status?.modes.find((m) => m.id === mode)} now={now} error={feed.error} loading={feed.loading} onRefresh={feed.refresh} generatedAt={feed.status?.generated_at ?? null} nexusPanel={feed.status?.modes.find((m) => m.id === 'nexus')?.nexus?.panel ?? null} />}
+        {top}
+        {page}
         {ctl && composeFor && <Composer feed={ctlFeed} mode={composeFor} onClose={() => setComposeFor(null)} onShowRuns={() => setRunsOpen(true)} />}
         {ctl && runsOpen && <RunsDrawer now={now} onClose={() => setRunsOpen(false)} />}
       </div>

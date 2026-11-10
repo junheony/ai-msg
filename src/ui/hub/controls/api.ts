@@ -1,4 +1,5 @@
 import type { OrgActBody, OrgActResult } from '../../../shared/org-types';
+import type { TabActResult, TabView } from '../../../server/hub/controls/tabnext.types';
 import type { CardAction, CardActResult, CardBody, ControlsState, CrosspostBody, CrosspostResult, EngineId, FactoryBody, FactoryResult, LaunchBody, LaunchResult, LoopStatus, NextBody, NextDraft, NextResult, RunItem } from './types';
 
 /**
@@ -28,6 +29,14 @@ export interface CtlApi {
   loopKill?(): Promise<{ stopped: string[] }>;
   /** 개요 카드 버튼 (POST cards/act). Optional: an older client/stub has none. */
   cardAct?(body: { action: CardAction; card: CardBody; note?: string; span?: 'day' | 'week' }): Promise<CardActResult>;
+  /** 탭 다음 할 일 (GET tab/<mode>): 지금 상태 · 추천 카드 · 루프가 최근 한 일 · 이 탭의 결정과 누른 기록. */
+  tab?(mode: string): Promise<TabView>;
+  /** 추천 카드의 [실행] [다른 걸로] [보류]. */
+  tabAct?(body: { mode: string; id: string; action: 'run' | 'other' | 'hold' }): Promise<TabActResult>;
+  /** 탭 안의 [실행] (게임 다음 단계, 체크리스트 항목): the tab writes the brief, the server starts it (or files it to 정하실 일). */
+  tabRun?(body: { mode: string; key: string; title: string; why?: string; brief: string }): Promise<TabActResult>;
+  /** 정하실 일에 버튼으로 답하기. `apply`: what the choice changes, started as a job; absent = only recorded. */
+  tabDecide?(body: { mode: string; key: string; question?: string; choice: string; note?: string; apply?: string }): Promise<TabActResult>;
   /** 운영 고리's buttons: the org loop's act.sh (POST /api/hub/org/act), same CSRF + confirm as every write here. */
   orgAct?(body: OrgActBody): Promise<OrgActResult>;
 }
@@ -72,6 +81,10 @@ export function createCtlApi(fetchFn: typeof fetch = (...a) => fetch(...a)): Ctl
     loopKill: () => post('loop/kill', {}),
     orgAct: (b) => post('/api/hub/org/act', b),
     cardAct: (b) => post('cards/act', b),
+    tab: (mode) => get(`tab/${encodeURIComponent(mode)}`),
+    tabAct: (b) => post('tab/act', b),
+    tabRun: (b) => post('tab/run', b),
+    tabDecide: (b) => post('tab/decide', b),
   };
   return api;
 }
