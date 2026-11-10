@@ -335,8 +335,10 @@ export const approvalText = (a: Pick<ApprovalItem, 'title' | 'mode' | 'humanTitl
   a.humanTitle ? say(a.humanTitle, modeLabel(a.mode)) : say(humanize(a.title) ?? a.title, modeLabel(a.mode));
 
 /** A merge or deploy request: the agent that asked ships it after review, it is not the owner's to decide (owner, 2026-11-11). */
-export const isMergeAsk = (a: Pick<ApprovalItem, 'id' | 'kind' | 'title' | 'humanTitle'>): boolean =>
-  a.kind === 'pr-merge' || a.kind === 'deploy' || /(?:^|-)merge-|머지|합치기/i.test(`${a.id} ${a.humanTitle ?? a.title}`);
+export const isMergeAsk = (a: Pick<ApprovalItem, 'id' | 'kind' | 'title' | 'humanTitle' | 'detail'>): boolean =>
+  a.kind === 'pr-merge' || a.kind === 'deploy' || /-main$/.test(a.id) || /(?:^|-)merge-|머지|합치기|병합/i.test(`${a.id} ${a.humanTitle ?? a.title}`)
+  // a stopped job's card: its report's own reason says it only waits on 병합·배포
+  || /^막힌 이유[^\n]*(?:병합|머지|배포) 승인/.test(a.detail ?? '');
 
 /**
  * 정하실 일 is the owner's own work only (owner, 2026-11-11: sudo, logins, delete lists): merges and deploys are counted

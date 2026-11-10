@@ -166,11 +166,14 @@ describe('정하실 일', () => {
     const c = ctl({ approvals: { decided: [], pending: [
       appr({ id: 'gh-login', createdAt: iso(T - 49 * 60 * MIN) }), appr({ id: 'day', createdAt: iso(T - 23 * 60 * MIN) }),
       appr({ id: '20261109-merge-feat-sdk', createdAt: iso(T - 30 * MIN) }), appr({ id: 'tabs', title: '상품 탭 작업 합치기 대기', createdAt: iso(T - 20 * MIN) }),
+      appr({ id: 'x-feat-approved-resume-main', title: '자동 재개 반영', createdAt: iso(T - 15 * MIN) }),
+      appr({ id: 'stuck', title: '터미널 끊김', detail: '막힌 이유 (보고 그대로): 병합·배포 승인 대기; 나머지는 미완료', createdAt: iso(T - 12 * MIN) }),
+      appr({ id: 'sdk-login', title: 'SDK 배포용 깃허브 로그인', detail: '배포 승인과 무관한 로그인', createdAt: iso(T - 11 * MIN) }),
     ] } });
     const d = decisionsOf(c, {}, T)!;
-    expect(d.items.map((x) => x.item.id)).toEqual(['day', 'gh-login']);
-    expect(d.merges.map((x) => x.id)).toEqual(['tabs', '20261109-merge-feat-sdk']);
-    expect(decisionsOf(c, {}, T + 2 * 60 * MIN)!.items.map((x) => x.item.id)).toEqual(['day', 'gh-login']);
+    expect(d.items.map((x) => x.item.id)).toEqual(['sdk-login', 'day', 'gh-login']);
+    expect(d.merges.map((x) => x.id)).toEqual(['stuck', 'x-feat-approved-resume-main', 'tabs', '20261109-merge-feat-sdk']);
+    expect(decisionsOf(c, {}, T + 2 * 60 * MIN)!.items.map((x) => x.item.id)).toEqual(['sdk-login', 'day', 'gh-login']);
   });
 
   it('the sentence on top follows the priority', () => {
