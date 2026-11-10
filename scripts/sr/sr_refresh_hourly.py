@@ -18,7 +18,13 @@ symbol at a time and publishes an SRRangesFile_v1 snapshot into the room's produ
     `--budget-min` (a full pass of ~330 symbols does not fit one hour; the next run carries on where this one stopped).
     A symbol not refreshed this hour keeps its zones, with their own older `created_at`, from the newest previous file,
     so the file covers everything scanned so far and MSG can show each symbol's age;
-  - a rate-limit answer (418 / 429 / -1003) stops the run at once: the shared IP must not be pushed into a ban.
+  - a rate-limit answer (418 / 429 / -1003) stops the run at once: the shared IP must not be pushed into a ban. The
+    writer's own `_get` sleeps through 418/429 and retries (6 tries, 30s+ each, Retry-After honoured — a 418 ban can
+    say minutes), which kept the IP banned and hung the run past its 40-minute unit timeout (11-10: 12 timeouts, and
+    binance-fut-listing / drive-strength on the same IP failing with 418). So `polite_get` replaces it here: no retry
+    on 418/429, the ban end goes to ~/.local/state/ai-msg/sr-ban-until.json and later runs skip until then (exit 0 —
+    backing off is the job working, not failing); the X-MBX-USED-WEIGHT-1M header is kept under half the 2400 limit;
+    and no request starts after budget + 5 min, so the run always ends inside TimeoutStartSec.
 
   python3 scripts/sr/sr_refresh_hourly.py [--symbols BTC,ETH] [--out DIR] [--sleep 4] [--with-1m] [--budget-min 30] [--dry-run]
 """
@@ -38,6 +44,10 @@ PROD_DIR = HOME / "trading-status" / "snapshot" / "sr"
 CACHE_DIR = HOME / ".cache" / "ai-msg" / "sr-cache"
 UNIVERSE_FILE = HOME / ".local" / "state" / "ai-msg" / "entry-universe.json"
 CURSOR_FILE = HOME / ".local" / "state" / "ai-msg" / "sr-tail-cursor.json"
+BAN_FILE = HOME / ".local" / "state" / "ai-msg" / "sr-ban-until.json"
+WEIGHT_SOFT_CAP = 1200  # of Binance's 2400/min per IP: leave the other half to the other jobs on this IP
+BAN_DEFAULT_S = 600  # a 418/429 without Retry-After: stay away this long
+DEADLINE_GRACE_S = 300  # budget + this: no new request (unit TimeoutStartSec is 40 min, budget 30)
 KST = timezone(timedelta(hours=9))
 
 # Fallback universe only (before MSG has written entry-universe.json): the last production snapshot's symbols plus the
@@ -81,9 +91,81 @@ def load_universe(fallback: list[str], universe: Path = UNIVERSE_FILE) -> list[s
 RATE_LIMIT_MARKS = ("418", "429", "-1003", "Too many requests", "banned")
 
 
+class RateLimited(RuntimeError):
+    """Binance answered 418/429: stop, do not retry."""
+
+    def __init__(self, code: int, retry_after_s: int):
+        super().__init__(f"HTTP {code} rate limited, retry after {retry_after_s}s")
+        self.code = code
+        self.retry_after_s = retry_after_s
+
+
+class DeadlineReached(RuntimeError):
+    """No new request after budget + grace: the run must end inside the unit timeout."""
+
+
 def rate_limited(err: BaseException) -> bool:
+    if isinstance(err, RateLimited):
+        return True
     msg = f"{type(err).__name__} {err}"
     return any(m in msg for m in RATE_LIMIT_MARKS)
+
+
+def read_ban_until(path: Path | None = None) -> float:
+    try:
+        return float(json.loads((path or BAN_FILE).read_text(encoding="utf-8"))["until"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0.0
+
+
+def write_ban_until(until: float, code: int, path: Path | None = None) -> None:
+    path = path or BAN_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"until": until, "code": code,
+                                "until_kst": datetime.fromtimestamp(until, KST).isoformat(timespec="seconds")}),
+                    encoding="utf-8")
+
+
+def make_polite_get(deadline: float, ua: dict, *, urlopen=None, sleep=time.sleep, clock=time.time):
+    """A fail-fast replacement for the writer's `_get`: raises RateLimited on 418/429 (never sleeps through a ban),
+    DeadlineReached after `deadline`, pauses to the next minute when the IP's used weight passes WEIGHT_SOFT_CAP,
+    and retries plain network errors twice with a short delay."""
+    import urllib.error
+    import urllib.request
+    opener = urlopen or urllib.request.urlopen
+
+    def polite_get(url: str):
+        delay = 2.0
+        for attempt in range(3):
+            if clock() > deadline:
+                raise DeadlineReached(f"deadline passed before {url.split('?')[0]}")
+            try:
+                req = urllib.request.Request(url, headers=ua)
+                with opener(req, timeout=20) as r:
+                    w = r.headers.get("X-MBX-USED-WEIGHT-1M")
+                    body = r.read()
+                if w and int(w) > WEIGHT_SOFT_CAP:
+                    sleep(61 - (clock() % 60))
+                return json.loads(body.decode())
+            except urllib.error.HTTPError as e:
+                if e.code in (418, 429):
+                    try:
+                        ra = int((e.headers or {}).get("Retry-After") or BAN_DEFAULT_S)
+                    except (TypeError, ValueError):
+                        ra = BAN_DEFAULT_S
+                    raise RateLimited(e.code, ra) from None
+                if e.code == 400 or attempt == 2:
+                    raise
+            except (DeadlineReached, RateLimited):
+                raise
+            except Exception:  # noqa: BLE001
+                if attempt == 2:
+                    raise
+            sleep(delay)
+            delay *= 2
+        raise RuntimeError(f"fetch failed: {url}")
+
+    return polite_get
 
 
 def rotate(tail: list[str], cursor: int) -> list[str]:
@@ -163,6 +245,10 @@ def main() -> int:
     if a.dry_run:
         log("dry-run · nothing fetched")
         return 0
+    ban_until = read_ban_until()
+    if ban_until > time.time():
+        log(f"rate-limit backoff until {datetime.fromtimestamp(ban_until, KST).strftime('%H:%M:%S')} · skipped, nothing fetched")
+        return 0
 
     sys.path.insert(0, str(WRITER_DIR))
     import vpvr_sr_mtf as m  # noqa: E402  (the owner's writer; imported, not modified)
@@ -171,10 +257,17 @@ def main() -> int:
     m.contact_sheet = lambda *args, **kw: None
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     m.CACHE = CACHE_DIR
+    m._get = make_polite_get(started + a.budget_min * 60 + DEADLINE_GRACE_S, m.base.UA)
     use_relay(m)
 
     ordered = rotate(universe, cursor) if rotating else universe
-    metas, unresolved = m.resolve(ordered)
+    try:
+        metas, unresolved = m.resolve(ordered)
+    except (RateLimited, DeadlineReached) as e:
+        if isinstance(e, RateLimited):
+            write_ban_until(time.time() + e.retry_after_s, e.code)
+        log(f"resolve stopped · {e} · nothing fetched, previous snapshot kept")
+        return 0
     log(f"resolved {len(metas)} unresolved {unresolved}")
     now_kst = datetime.now(KST).isoformat()
     now_utc = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
@@ -199,16 +292,25 @@ def main() -> int:
         except Exception as e:  # noqa: BLE001
             failed.append(meta["symbol"])
             log(f"  {meta['symbol']} FAIL {type(e).__name__}: {str(e)[:160]}")
-            if rate_limited(e):
-                # the banned symbol is retried next run: it does not count as tried for the cursor
+            if rate_limited(e) or isinstance(e, DeadlineReached):
+                # the stopped symbol is retried next run: it does not count as tried for the cursor
                 tried -= 1
+                failed.pop()
+                if isinstance(e, DeadlineReached):
+                    log("deadline reached · run stopped")
+                    break
                 banned = True
+                if isinstance(e, RateLimited):
+                    write_ban_until(time.time() + e.retry_after_s, e.code)
                 log("rate limited · run stopped")
                 break
 
     if rotating and universe:
         # a tried symbol moves the cursor whether or not it worked: one bad coin must not hold the rotation
         write_cursor((cursor + tried) % len(universe))
+    if not ok and not tried:
+        log("stopped before any symbol · previous snapshot kept, nothing written")
+        return 0
     if not ok or len(ok) < max(1, (tried + banned) // 2):
         log(f"only {len(ok)}/{tried} symbols ok · previous snapshot kept, nothing written")
         return 4
