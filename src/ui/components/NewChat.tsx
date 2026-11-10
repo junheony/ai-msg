@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { DEFAULT_SANDBOX, type CodexSandbox, type Effort, type EngineChoice, type ModelChoice } from '../../shared/models';
 import type { PermMode } from '../../shared/permission';
 import type { GeminiStatus, GrokStatus } from '../../shared/protocol';
-import type { ProjectEntry } from '../../shared/session-types';
+import type { ProjectEntry, SessionEntry } from '../../shared/session-types';
 import type { UploadedAttachment } from '../state';
 import { ATTACHMENT_ONLY_TEXT, filesFrom, replaceAttachment, uploadFile, usePasteUploads, type UploadFn } from '../upload';
 import { AttachmentBar } from './AttachmentBar';
@@ -44,6 +44,9 @@ function ago(ms: number, now = Date.now()): string {
 }
 
 /** The engine and sandbox the new session opens with (D3: the engine is fixed once it exists; a GPT sandbox can change later). */
+/** A stable empty default, so the memoized cards are not rebuilt on every render without pins. */
+const NO_PINS: string[] = [];
+
 export type NewChatOptions = { engine: EngineChoice; sandbox: CodexSandbox };
 
 /**
@@ -51,7 +54,7 @@ export type NewChatOptions = { engine: EngineChoice; sandbox: CodexSandbox };
  * above the auto-growing text; [+] · mic · ↑ in its bottom row), the pinned sessions (pin order) and the latest others as compact cards. Everything is reachable here, so the phone does not need
  * the drawer to start or resume. Attachments upload as soon as they are picked and ride the first message.
  */
-export function NewChat({ projects, pins = [], sessionIcons = {}, defaultCwd, onStart, onStartSplit, onOpenSession, now, uploadFn, models, model = 'auto', effort = null, onModel, onEffort, draftKey = 'new', engine: engineProp = 'claude', sandbox: sandboxProp = DEFAULT_SANDBOX, codexAvailable = false, hermesAvailable = false, gemini = null, grok = null, onEngine, onSandbox, defaultPerm = null }: {
+export function NewChat({ projects, pins = NO_PINS, sessionIcons = {}, defaultCwd, onStart, onStartSplit, onOpenSession, now, uploadFn, models, model = 'auto', effort = null, onModel, onEffort, draftKey = 'new', engine: engineProp = 'claude', sandbox: sandboxProp = DEFAULT_SANDBOX, codexAvailable = false, hermesAvailable = false, gemini = null, grok = null, onEngine, onSandbox, defaultPerm = null }: {
   projects: ProjectEntry[];
   /** The server's default permission mode for a new session (the chip's read-only tail; null = unknown, no tail). */
   defaultPerm?: PermMode | null;
@@ -105,12 +108,18 @@ export function NewChat({ projects, pins = [], sessionIcons = {}, defaultCwd, on
   const project = projects.find((p) => p.cwd === cwd) ?? null;
   const pinned = projects.filter((p) => p.pinned);
   const others = projects.filter((p) => !p.pinned);
-  const live = projects.flatMap((p) => p.sessions.map((s) => ({ s, name: p.name }))).filter(({ s }) => !s.archived)
-    .sort((a, b) => b.s.lastModified - a.s.lastModified)
-    .filter((r, i, all) => all.findIndex((x) => x.s.sessionId === r.s.sessionId) === i);
-  const pinnedCards = [...new Set(pins)].flatMap((id) => live.find((r) => r.s.sessionId === id) ?? []);
-  const pinSet = new Set(pins);
-  const recent = live.filter((r) => !pinSet.has(r.s.sessionId) && !isAutomatedSession(r.s)).slice(0, RECENT_CARDS);
+  // The cards depend only on the session list and the pins, not on the text: computed once per list, not per key
+  // (with thousands of sessions the old per-render findIndex dedupe cost ~90 ms a keystroke).
+  const { pinnedCards, recent } = useMemo(() => {
+    const byId = new Map<string, { s: SessionEntry; name: string }>();
+    for (const r of projects.flatMap((p) => p.sessions.map((s) => ({ s, name: p.name }))).filter(({ s }) => !s.archived)
+      .sort((a, b) => b.s.lastModified - a.s.lastModified)) if (!byId.has(r.s.sessionId)) byId.set(r.s.sessionId, r);
+    const pinSet = new Set(pins);
+    return {
+      pinnedCards: [...pinSet].flatMap((id) => byId.get(id) ?? []),
+      recent: [...byId.values()].filter((r) => !pinSet.has(r.s.sessionId) && !isAutomatedSession(r.s)).slice(0, RECENT_CARDS),
+    };
+  }, [projects, pins]);
   const t = now ?? Date.now();
 
   // Auto-grow: the card follows the text up to the CSS max-height, then the textarea scrolls.
@@ -159,7 +168,7 @@ export function NewChat({ projects, pins = [], sessionIcons = {}, defaultCwd, on
   const replace = (old: UploadedAttachment, f: File) =>
     replaceAttachment(old, f, uploadOne, () => unsent.current, (a) => setAttachments((all) => all.map((x) => (x.id === old.id ? a : x))));
   const option = (p: ProjectEntry) => <option key={p.cwd} value={p.cwd}>{p.name}</option>;
-  const card = ({ s, name }: (typeof live)[number], open: NonNullable<typeof onOpenSession>, pin: boolean) => {
+  const card = ({ s, name }: (typeof recent)[number], open: NonNullable<typeof onOpenSession>, pin: boolean) => {
     const color = avatarIndex(name);
     const preview = cardPreview(s.preview);
     return (
