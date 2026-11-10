@@ -166,7 +166,7 @@ describe('ShortsFactoryHome', () => {
     expect(slot.dataset.state).toBe('published');
     expect(txt(slot)).toContain('18:00');
     expect(slot.querySelector('.sf-slot-title')!.getAttribute('title')).toBe('오늘 올라간 것');
-    expect(slot.querySelector('.sf-thumb.ph')).toBeTruthy(); // no thumbnail path → placeholder
+    expect(slot.querySelector('.sf-thumb.sf-thumb-ph')).toBeTruthy(); // no thumbnail path → placeholder
     expect(txt(slot.querySelector('.sf-slot-chip'))).toBe('게시됨');
     const tm = screen.getByTestId(`sf-tl-${CH1}-2026-11-02`);
     expect(within(tm).getByTestId('sf-slot').dataset.state).toBe('scheduled');
@@ -204,11 +204,13 @@ describe('ShortsFactoryHome', () => {
     expect(title.textContent).toBe(LONG);
     expect(within(screen.getByTestId(`sf-tl-${CH3}-2026-11-03`)).getByTestId('sf-slot').querySelector('.sf-slot-title')!.getAttribute('title')).toBe(REAL);
     // structure the CSS clips: the title is the only shrinking track (minmax(0, 1fr)) between fixed thumb/time and the chip
-    expect(Array.from(slot.children).map((c) => c.className)).toEqual(['sf-thumb ph', 'sf-slot-tm', 'sf-slot-title', 'sf-badge info sf-slot-chip']);
+    expect(Array.from(slot.children).map((c) => c.className)).toEqual(['sf-thumb sf-thumb-ph', 'sf-slot-tm', 'sf-slot-title', 'sf-badge info sf-slot-chip']);
     const css = readFileSync(path.join(__dirname, 'shorts.css'), 'utf8');
     expect(css).toMatch(/\.sf-slot \{[^}]*grid-template-columns: 28px auto minmax\(0, 1fr\) auto/);
     expect(css).toMatch(/\.sf-slot-title \{[^}]*overflow: hidden; text-overflow: ellipsis; white-space: nowrap/);
     expect(css).toMatch(/@media \(max-width: 640px\) \{[^@]*\.sf-tl \{ display: block; \}/); // 390: rows fold into per-channel blocks
+    expect(css).toMatch(/\.sf-slot \{[^}]*grid-template-columns: 28px minmax\(0, 1fr\) auto; grid-template-areas: "th ti ti" "th tm ch"/); // wide: the title owns line 1
+    expect(css).not.toMatch(/\.sf-thumb\.ph\b/); // .ph is the page header (sticky); the placeholder must not reuse it
   });
   it('pipeline and log: routine, render, gates, queue, disk, Claude verdicts (sanitized) and Codex; the log tail is a pre', () => {
     render(<ShortsFactoryHome sf={FULL} now={NOW} />);

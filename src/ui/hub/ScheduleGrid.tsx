@@ -41,7 +41,7 @@ function Slot({ it, date, now }: { it: SfCalendarItem; date: string; now: number
   const hint = it.confirmed === 'channel' ? '예약 시각이 지나 채널에 공개된 것을 확인했어요' : k.hint;
   return (
     <li className={`sf-slot ${st}`} data-testid="sf-slot" data-state={st}>
-      {it.thumb ? <img className="sf-thumb" src={it.thumb} alt="" loading="lazy" /> : <span className="sf-thumb ph" aria-hidden="true">▶</span>}
+      {it.thumb ? <img className="sf-thumb" src={it.thumb} alt="" loading="lazy" /> : <span className="sf-thumb sf-thumb-ph" aria-hidden="true">▶</span>}
       <span className="sf-slot-tm">{it.time}</span>
       <span className="sf-slot-title" title={title}>{title}</span>
       <span className={`sf-badge ${k.cls} sf-slot-chip`} title={hint}>{k.text}</span>

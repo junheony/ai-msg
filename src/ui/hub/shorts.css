@@ -90,15 +90,25 @@
 .sf-tl-cday { display: none; }
 .sf-slot { display: grid; grid-template-columns: 28px auto minmax(0, 1fr) auto; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-xs); line-height: 1.35; }
 .sf-thumb { width: 28px; height: 28px; border-radius: 5px; object-fit: cover; }
-.sf-thumb.ph { display: inline-grid; place-items: center; background: color-mix(in srgb, var(--mode-ink) 12%, var(--glass)); color: var(--mode-ink); font-size: 11px; }
+.sf-thumb-ph { display: inline-grid; place-items: center; background: color-mix(in srgb, var(--mode-ink) 12%, var(--glass)); color: var(--mode-ink); font-size: 11px; }
 .sf-slot-tm { font-family: var(--hub-font); font-weight: 500; color: var(--fg-strong); font-variant-numeric: tabular-nums; }
 .sf-slot-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
 .sf-slot-chip { justify-self: end; }
 .sf-slot.published .sf-slot-tm { color: var(--hub-ok); }
 .sf-cal-off .sf-tl { opacity: .55; }
+/* In the wide grid a day column is ~15rem: the title gets the whole first line, time and chip share the second. */
+@media (min-width: 641px) {
+  .sf-slot { grid-template-columns: 28px minmax(0, 1fr) auto; grid-template-areas: "th ti ti" "th tm ch"; row-gap: 1px; padding: 2px 0; }
+  .sf-slot > .sf-thumb { grid-area: th; align-self: center; }
+  .sf-slot > .sf-slot-title { grid-area: ti; }
+  .sf-slot > .sf-slot-tm { grid-area: tm; }
+  .sf-slot > .sf-slot-chip { grid-area: ch; }
+}
 .sf-fix { appearance: none; display: inline-block; margin-left: 4px; padding: 1px 8px; border: 1px solid color-mix(in srgb, var(--hub-warn) 45%, var(--line)); border-radius: var(--r-full); background: transparent; color: var(--hub-warn); font-size: var(--fs-2xs); font-weight: 600; cursor: pointer; }
 .sf-fix.on, .sf-fix:hover { background: var(--hub-warn-soft); color: var(--fg-strong); }
 .sf-fix:focus-visible { outline: 2px solid var(--mode-ink); outline-offset: 1px; }
+/* 해결 sits inside a table cell: a pill, not a 44px disc, where the pointer is fine (touch keeps the 44px target). */
+@media (pointer: fine) { .sf .sf-fix { min-height: 26px; min-width: 0; } }
 .sf-fix-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0; padding: 8px 12px; border: 1px solid var(--glass-line); border-radius: 10px; background: var(--glass); }
 .sf-fix-panel p { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
 .sf-reservation { margin: 6px 0 0; font-size: 15px; color: var(--hub-warn); }
