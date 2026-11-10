@@ -494,7 +494,8 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
       {entryView && <EntryView api={entryApi} srApi={srApi} nexus={nexusPanel} now={now} hash={hash} />}
       {labSeg === null && !entryView && error && <div className="hub-notice" role="alert">상태를 불러오지 못했어요 · {error}</div>}
       {labSeg === null && !entryView && !mode && !error && <div className="hub-notice muted hub-loading" role="status">상태를 불러오는 중…</div>}
-      {acts && <ApprovalInbox mode={modeKey} now={now} />}
+      {/* NEXUS 는 승인함을 홈 판정 바로 아래 '승인 N건' 한 줄(정하실 일 · 할 일과 합친 것)로 그린다 — 여기서 또 그리지 않음 */}
+      {acts && !nexus && <ApprovalInbox mode={modeKey} now={now} />}
       {factory && mode && (mode.shorts ? <ShortsFactoryHome sf={mode.shorts} now={now} onRefresh={onRefresh} /> : <div className="hub-notice muted" data-testid="sf-absent">Shorts 공장 기록이 아직 이 서버에 없어요. 서버가 업데이트되면 여기에 보여요.</div>)}
       {studio && <GameStudioHome studio={studio} now={now} />}
       {yapping && mode ? <YappingHome mode={mode} now={now} /> : studio ? (

@@ -8,6 +8,7 @@ import SysPage from '@nexus-dash/components/v2/SysPage';
 import { useNexusRouter } from '../router';
 import ViewStrip from './ViewStrip';
 import SysOverview from './SysOverview';
+import SysLoopFold from './SysLoopFold';
 import './aws-health.css';
 
 export default function SysNative() {
@@ -19,6 +20,7 @@ export default function SysNative() {
     <>
       <ViewStrip view="한눈에" path="/sys" items={[]} note="시스템 · 수집기·AWS 노드·감시기·화면 건강 요약 → 각 뷰로" />
       <SysOverview />
+      <SysLoopFold />
       <SysPage />
     </>
   );

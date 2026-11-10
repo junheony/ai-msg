@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ExternalIcon } from '../HubIcons';
 import { HUB_MODES } from '../modes';
 import { relTime } from '../time';
@@ -108,14 +108,33 @@ export function ApprovalSlip({ item, lockedLabel, now, onDecide }: { item: Appro
  *  than 24 hours folds under 오래됨 (still decidable there) and is not counted as 결정할 것 — each request is in one list.
  *  On a mode page it is always a folded one-line strip (`승인 N건 ›`) — the slips open on a press, so a request never
  *  pushes the mode home down. The 개요 inbox (no mode) keeps hub-decidable slips open; with nothing to decide it folds too. */
-export function ApprovalInbox({ mode, now }: { mode?: string; now: number }) {
+/** A mode's own decisions shown in the same one line (NEXUS 정하실 일 · 할 일, 2026-11-11 오너 "세 군데 반복 → 한 줄"):
+ *  `count` adds to the strip's number, `note` goes beside it, `body` opens first under the strip. */
+export interface ApprovalExtra { count: number; note: string; body: ReactNode }
+
+function Strip({ n, note, open, bare, children }: { n: number; note: string; open: number; bare?: boolean; children: ReactNode }) {
+  // bare: NEXUS 홈 안에 들어갈 때 — 허브 공용 .sec 는 대시보드 CSS 와 부딪혀 뺀다
+  return (
+    <details className={`${bare ? '' : 'sec '}ctl-inbox ctl-inbox-strip`} aria-label="승인함" data-testid="approval-inbox" data-open-count={open}>
+      <summary className="ctl-strip" data-testid="approval-strip">
+        <b>{n ? `승인 ${n}건` : '승인함'}</b>
+        {note && <span className="n">{note}</span>}
+        <span className="chev" aria-hidden="true">›</span>
+      </summary>
+      {children}
+    </details>
+  );
+}
+
+export function ApprovalInbox({ mode, now, extra }: { mode?: string; now: number; extra?: ApprovalExtra }) {
   const ctl = useCtl();
   const [ask, setAsk] = useState<{ item: ApprovalItem; d: 'approve' | 'reject'; note: string } | null>(null);
   const st = ctl?.feed.state;
-  if (!ctl || !st) return null;
+  // 제어가 없는 허브(읽기 전용)에서도 모드 자기 결정은 같은 한 줄로 보인다.
+  if (!ctl || !st) return mode && extra ? <Strip n={extra.count} note={extra.note} open={0} bare><div className="b">{extra.body}</div></Strip> : null;
   const pending = st.approvals.pending.filter((a) => !mode || a.mode === mode);
   const decided = st.approvals.decided.filter((a) => !mode || a.mode === mode).slice(0, 6);
-  if (mode && pending.length === 0 && decided.length === 0) return null;
+  if (mode && pending.length === 0 && decided.length === 0 && !extra) return null;
   const old = pending.filter((a) => isOldApproval(a, now));
   const fresh = pending.filter((a) => !isOldApproval(a, now));
   const openable = fresh.filter((a) => !a.locked);
@@ -124,7 +143,7 @@ export function ApprovalInbox({ mode, now }: { mode?: string; now: number }) {
   const idle = open === 0;
   const headNote = open ? `결정할 것 ${open}건${old.length ? ` · 오래됨 ${old.length}건` : ''}` : pending.length ? `허브에서 새로 결정할 것 없음${old.length ? ` · 오래됨 ${old.length}건` : ''}` : '대기 중인 요청 없음';
   const chipNote = `승인함 ${open}${locked.length ? ` · 다른 곳 ${locked.length}건` : ''}${old.length ? ` · 오래됨 ${old.length}건` : ''}${decided.length ? ` · 최근 결정 ${decided.length}건` : ''}`;
-  const stripNote = [locked.length ? `다른 곳 ${locked.length}건` : '', old.length ? `오래됨 ${old.length}건` : '', decided.length ? `최근 결정 ${decided.length}건` : ''].filter(Boolean).join(' · ');
+  const stripNote = [extra?.note ?? '', locked.length ? `다른 곳 ${locked.length}건` : '', old.length ? `오래됨 ${old.length}건` : '', decided.length ? `최근 결정 ${decided.length}건` : ''].filter(Boolean).join(' · ');
 
   const confirm = ask && (
     <CtlConfirm
@@ -143,6 +162,7 @@ export function ApprovalInbox({ mode, now }: { mode?: string; now: number }) {
 
   const body = (
     <div className="b">
+      {extra?.body}
       {openable.length > 0 && (
         <div className="ctl-slips">{openable.map((a) => <ApprovalSlip key={a.id} item={a} lockedLabel={st.lockedLabel} now={now} onDecide={(item, d, note) => setAsk({ item, d, note })} />)}</div>
       )}
@@ -162,7 +182,7 @@ export function ApprovalInbox({ mode, now }: { mode?: string; now: number }) {
           <div className="ctl-slips">{old.map((a) => <ApprovalSlip key={a.id} item={a} lockedLabel={st.lockedLabel} now={now} onDecide={(item, d, note) => setAsk({ item, d, note })} />)}</div>
         </details>
       )}
-      {pending.length === 0 && <p className="ctl-empty">지금 결정할 요청이 없어요. 봇이 승인을 요청하면 여기에 올라와요.</p>}
+      {pending.length === 0 && !extra && <p className="ctl-empty">지금 결정할 요청이 없어요. 봇이 승인을 요청하면 여기에 올라와요.</p>}
       {decided.length > 0 && (
         <details className="ctl-history">
           <summary>최근 결정 {decided.length}건</summary>
@@ -174,15 +194,10 @@ export function ApprovalInbox({ mode, now }: { mode?: string; now: number }) {
 
   if (mode) {
     return (
-      <details className="sec ctl-inbox ctl-inbox-strip" aria-label="승인함" data-testid="approval-inbox" data-open-count={open}>
-        <summary className="ctl-strip" data-testid="approval-strip">
-          <b>{open ? `승인 ${open}건` : '승인함'}</b>
-          {stripNote && <span className="n">{stripNote}</span>}
-          <span className="chev" aria-hidden="true">›</span>
-        </summary>
+      <Strip n={open + (extra?.count ?? 0)} note={stripNote} open={open} bare={!!extra}>
         {body}
         {confirm}
-      </details>
+      </Strip>
     );
   }
 

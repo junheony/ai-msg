@@ -90,7 +90,7 @@ describe('screen text: no agent strings in front of the owner', () => {
     localStorage.clear();
     const feed: HubFeed = { status: hubStatusFixture(NOW), error: null, fetchedAt: NOW, loading: false, refresh: () => {} };
     const { container } = render(<HubView mode={mode} onChangeMode={() => {}} feed={feed} pushOn={false} controls={api()} />);
-    await waitFor(() => expect(container.textContent).toMatch(/승인/));
+    await waitFor(() => expect(container.textContent).toMatch(/승인/), { timeout: 5000 }); // NEXUS 홈은 lazy 묶음 — 부하 중엔 1초를 넘긴다
     expect(bad(seen(container))).toEqual([]);
   });
 

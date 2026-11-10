@@ -41,8 +41,9 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
   // BRIEF25: once the first screen is up, fetch the mode page so the first switch to a tab renders at once
   useEffect(() => whenIdle(() => { void HubPage.preload(); }), []);
   if (mode === 'msg') return null;
-  // 탭마다 머리줄 바로 아래 지금 상태 · 다음 할 일 · 루프가 최근 한 일 (each page renders <TabTop/>); 개요·리서치·트레이딩 제외
-  const top = ctl && mode !== 'home' && mode !== 'research' && mode !== 'trading' ? { mode, now } : null;
+  // 탭마다 머리줄 바로 아래 지금 상태 · 다음 할 일 · 루프가 최근 한 일 (each page renders <TabTop/>); 개요·리서치·트레이딩 제외.
+  // NEXUS 도 제외(2026-11-11 오너 "홈 맨 위가 수리 목록·점수 표") — 같은 TabNext 가 시스템 탭의 접힌 '자기수리 · 루프' 안에 있다.
+  const top = ctl && mode !== 'home' && mode !== 'research' && mode !== 'trading' && mode !== 'nexus' ? { mode, now } : null;
   const page = mode === 'blog' ? <BlogPage />
     : mode === 'artist' ? <ArtistPage />
       : mode === 'stable' ? <StablePage />

@@ -157,10 +157,10 @@ describe('hub controls on the 개요', () => {
 
   it('collapses to a strip when nothing is hub-decidable on a mode page', async () => {
     const s = state();
-    s.approvals.pending = [appr({ id: 'nx1', mode: 'nexus', kind: 'deploy', title: 'NEXUS callJson timeout', locked: 'nexus-engine', lockedLabel: LOCK })];
-    s.approvals.decided = [appr({ id: 'nx0', mode: 'nexus', kind: 'deploy', title: 'NEXUS makeSwr', locked: null, decision: { status: 'approved', by: 'owner', at: '2026-11-09T17:01:24.000Z', note: 'done', hook: 'none' } })];
+    s.approvals.pending = [appr({ id: 'nx1', mode: 'video', kind: 'deploy', title: 'NEXUS callJson timeout', locked: 'nexus-engine', lockedLabel: LOCK })];
+    s.approvals.decided = [appr({ id: 'nx0', mode: 'video', kind: 'deploy', title: 'NEXUS makeSwr', locked: null, decision: { status: 'approved', by: 'owner', at: '2026-11-09T17:01:24.000Z', note: 'done', hook: 'none' } })];
     const { api } = fakeApi(s);
-    view(api, 'nexus');
+    view(api, 'video');
     const inbox = await screen.findByTestId('approval-inbox');
     expect(inbox.tagName.toLowerCase()).toBe('details');
     expect((inbox as HTMLDetailsElement).open).toBe(false);
@@ -172,16 +172,26 @@ describe('hub controls on the 개요', () => {
     expect(within(screen.getByTestId('approval-nx1')).getByTestId('approval-locked')).toBeTruthy();
   });
 
+  it('NEXUS draws no 승인함 at the page top — its home folds it into the one `승인 N건` line (2026-11-11)', async () => {
+    const s = state();
+    s.approvals.pending = [appr({ id: 'nx1', mode: 'nexus', kind: 'deploy', title: 'NEXUS callJson timeout', locked: 'nexus-engine', lockedLabel: LOCK })];
+    const { api } = fakeApi(s);
+    view(api, 'nexus');
+    await screen.findByTestId('hub-mode-nexus', {}, { timeout: 5000 });
+    expect(screen.queryByTestId('approval-inbox')).toBeNull();
+    expect(screen.queryByTestId('tab-next')).toBeNull();
+  });
+
   it('a mode page folds even a decidable request into `승인 N건 ›`: short title, the filed one and its paths under 자세히, buttons when opened', async () => {
     const s = state();
     const long = 'stock-arb-engine 재시작 — 10-02 레이트 가드 미적용으로 바이낸스 IP 418 차단, NEXUS 유닛 5개 동반 실패';
     s.approvals.pending = [
-      appr({ id: 'sa1', mode: 'nexus', kind: 'deploy', title: long, detail: 'stock-arb-engine(/etc/systemd/system/stock-arb-engine.service, PID 5067) 재시작', deploy: { target: 'stock-arb-engine.service' } }),
-      appr({ id: 'nx1', mode: 'nexus', kind: 'deploy', title: 'NEXUS callJson timeout', locked: 'nexus-engine', lockedLabel: LOCK }),
+      appr({ id: 'sa1', mode: 'video', kind: 'deploy', title: long, detail: 'stock-arb-engine(/etc/systemd/system/stock-arb-engine.service, PID 5067) 재시작', deploy: { target: 'stock-arb-engine.service' } }),
+      appr({ id: 'nx1', mode: 'video', kind: 'deploy', title: 'NEXUS callJson timeout', locked: 'nexus-engine', lockedLabel: LOCK }),
     ];
     s.approvals.decided = [];
     const { api, calls } = fakeApi(s);
-    view(api, 'nexus');
+    view(api, 'video');
     const inbox = await screen.findByTestId('approval-inbox') as HTMLDetailsElement;
     expect(inbox.open).toBe(false);
     const strip = within(inbox).getByTestId('approval-strip');
@@ -696,7 +706,7 @@ describe('탭 맨 위 다음 할 일', () => {
     api.tab = vi.fn(async (m: string) => tabView(m));
     const { CtlError } = await import('./api');
     api.tabAct = vi.fn(async () => { throw new CtlError(405, 'method not allowed'); });
-    view(api, 'nexus');
+    view(api, 'video');
     const box = await screen.findByTestId('tab-next');
     fireEvent.click(await within(box).findByRole('button', { name: '실행' }));
     fireEvent.click(await screen.findByRole('button', { name: '시작' }));

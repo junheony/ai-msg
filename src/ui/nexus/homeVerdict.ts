@@ -1,6 +1,6 @@
 /**
  * 홈 > 지금 의 "지금 볼 것" 한 줄 — 숫자 벽(서버 헤드라인) 대신 판정 하나와 다음 행동 하나. 순수 함수(테스트: homeVerdict.test.ts).
- * 순서: KILL·엔진 응답 없음 → 대시보드 홈 계산 멈춤(30분+) → 지금 실행 가능한 갭 → 정하실 일 → 특이사항 없음(조용한 한 줄, quiet).
+ * 순서: KILL·엔진 응답 없음 → 대시보드 홈 계산 멈춤(30분+) → 지금 실행 가능한 갭 → 지켜보는 날(quiet). 정하실 일은 판정이 아니라 바로 아래 '승인 N건' 한 줄.
  * 유닛 고장·깨진 알람(서버 잡/점검 실패)은 판정 후보가 아니다 — 시스템 탭 접힌 줄에서만 보인다(2026-11-10 오너 원칙, 두 번째 지적).
  * 빨강(bad)은 진짜 장애(KILL·엔진 응답 없음)에만. 데이터 지연은 주황 — 이 판정 한 곳이 지연 배너이고 나머지 칸은 작은 '지연' 배지만(2026-11-10 오너 "왜 죄다 빨간색").
  * 고장 주의 항목(유닛 실패·고장·알람 건수)은 화면이 '주의 원문'으로 접는다(coveredAlert).
@@ -59,13 +59,11 @@ export const coveredAlert = (a: HubAlert): boolean => /유닛 실패|고장·알
 export function verdictOf(mode: HubMode, now: number): Verdict | null {
   const home = mode.nexus;
   if (!home) return null;
-  const { decide, open } = splitActions(home.actions); // 정하실 일 목록은 판정 바로 아래에 따로 보인다 — 판정은 건수만
+  // 정하실 일 · 할 일 건수는 판정이 아니다 — 판정 바로 아래 '승인 N건' 한 줄이 맡는다(2026-11-11 오너 "세 군데 반복").
   const age = homeAgeMs(home, now);
   const stale = age !== null && age > HOME_STALE_MS;
   const pass = home.funnel.pass ?? 0;
-  const also: string[] = [];
-  if (open.length) also.push(`할 일 ${open.length}`);
-  const pick = (v: Omit<Verdict, 'also'>): Verdict => ({ ...v, also: also.slice(0, 2) });
+  const pick = (v: Omit<Verdict, 'also'>): Verdict => ({ ...v, also: [] });
 
   if (home.head.kill === true) return pick({ level: 'bad', text: 'KILL 스위치가 켜져 있다 — 엔진 자동 실행 멈춤', why: '엔진 상태 · 리스크·킬스위치', next: { label: '시스템에서 확인', href: '/sys' } });
   if (!home.panel) return pick({ level: 'bad', text: '엔진이 응답하지 않는다', why: '엔진 /api/status 응답 없음', next: { label: '시스템에서 확인', href: '/sys' } });
@@ -78,8 +76,8 @@ export function verdictOf(mode: HubMode, now: number): Verdict | null {
     });
   }
   if (pass > 0) return pick({ level: 'ok', text: `지금 실행 가능한 갭 ${pass}건`, why: '국내갭 깔때기 통과 (수수료·깊이 뒤)', next: { label: '갭 보기', href: '/arb' } });
-  if (decide.length) return pick({ level: 'ok', text: `정하실 일 ${decide.length}건`, why: '승인·결정이 필요한 카드 — 바로 아래 목록', next: { label: '할 일 보기', href: '/notify' } });
-  return pick({ level: 'ok', quiet: true, text: '특이사항 없음', why: `국내갭 통과 0 · ${mode.nexus?.panel?.engineMode ?? '엔진'}`, next: { label: '코인 작업대', href: '/coins' } });
+  const total = home.funnel.total;
+  return pick({ level: 'ok', quiet: true, text: '지켜보는 날 — 지금 바로 실행할 갭은 없어요', why: `국내갭 통과 0${total != null ? `/${total}` : ''} · ${mode.nexus?.panel?.engineMode ?? '엔진'}`, next: { label: '코인 작업대', href: '/coins' } });
 }
 
 /** 빈 값은 '미측정' — `—`·빈칸·`null` 을 0 이나 줄표로 보이지 않는다. */

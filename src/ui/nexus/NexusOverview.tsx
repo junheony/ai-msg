@@ -21,10 +21,11 @@ import { relTime } from '../hub/time';
 import { HHMM, ms, kst, kstDay, ageOf, secAgo, sgn, toneOf, usd } from '../hub/nexusFmt';
 import { CoinsSec } from '../hub/NexusCoins';
 import { Empty, Go, Sec, dashPath } from '../hub/nexusParts';
-import { RsiLoopSec } from './RsiLoopSec';
 import { TabChoice } from '../hub/controls/TabButtons';
 import { DESK_CHOICES, MODE as DESK_MODE, deskIdOfAction, deskKey, deskOptions } from './desk/deskChoices';
-import { TodayLook } from './TodayLook';
+import { LiveReady, RiskFold } from './TodayLook';
+import { HomeHero, Inflows, WeekPnl, WeekSignals } from './HomeHero';
+import { ApprovalInbox, type ApprovalExtra } from '../hub/controls/Approvals';
 import './nexus-overview.css';
 
 /* ───────── formatting (908fad9 그대로) ───────── */
@@ -50,12 +51,11 @@ export { dashPath };
 
 /* ───────── 허브 리드 · KPI · 주의 (HubPage 의 Lead/Kpi/Attention 과 같은 글·논리, 이름만 nxo-) ───────── */
 
-/** "지금 볼 것" — 판정 한 줄 + 다음 행동 하나. 정하실 일(결정 필요)은 바로 아래. 서버 헤드라인(숫자 줄)은 '원문'에 접어 둔다. */
+/** 맨 위 — 판정 한 줄 + 숫자 세 칸(HomeHero). 서버 헤드라인(숫자 줄)은 '원문'에 접어 둔다. 홈 자료가 없으면 서버 헤드라인 그대로. */
 function OvLead({ mode, now }: { mode: HubMode; now: number }) {
   const headline = plain(headlineOf(mode));
   const decision = decisionOf(mode);
   const v = verdictOf(mode, now);
-  const decide = mode.nexus ? splitActions(mode.nexus.actions).decide : [];
   const raw = (
     <details className="nx-raw nxo-rawline">
       <summary>원문</summary>
@@ -71,34 +71,28 @@ function OvLead({ mode, now }: { mode: HubMode; now: number }) {
       </div>
     );
   }
-  // 판정 자체가 '정하실 일 N건'이면 목록 머리표를 또 달지 않는다(같은 말 두 번 금지).
-  const decideList = decide.length > 0 && (
-    <div className="nxo-decide" data-testid="nx-decide">
-      {v?.next.href !== '/notify' && <span className="nxo-dk">정하실 일 {decide.length}</span>}
-      <ul>{decide.map((a) => <li key={a.id}><b>{a.title}</b>{a.href && <Go href={a.href}>열기</Go>}<DeskActionChoice a={a} /></li>)}</ul>
-    </div>
-  );
-  if (v.quiet) {
-    return (
-      <div className="nxo-lead nxo-verdict nxo-quiet" data-testid="nx-ov-lead">
-        <p className="nxo-qline"><span className="nxo-eyebrow">지금</span> <b data-testid="nx-verdict">{v.text}</b> <span className="nx-dim">{v.why}{v.also.length > 0 ? ` · ${v.also.join(' · ')}` : ''}</span> <Go href={v.next.href}>{v.next.label}</Go> {raw}</p>
-        {decideList}
+  return mode.nexus ? <HomeHero v={v} home={mode.nexus} raw={raw} /> : null;
+}
+
+/**
+ * 승인 한 줄(오너 2026-11-11 "승인함 · 다음 할 일 · 정하실 일 · 할 일 보기가 세 군데 반복"): 허브 승인함 + NEXUS 정하실 일 + 할 일을
+ * 같은 `승인 N건 ›` 한 줄로. 펼치면 정하실 일(책상 결정은 버튼) → 할 일 전체 링크 → 허브 승인 쪽지 순서.
+ */
+function ApproveLine({ home, now }: { home: NexusHomeData | undefined; now: number }) {
+  // 홈 자료가 없어도(NEXUS 응답 없음) 승인함 줄은 그린다 — 승인 요청이 사라져 보이면 안 됨
+  if (!home) return <div className="nxh-approve" data-testid="nx-approve"><ApprovalInbox mode="nexus" now={now} extra={{ count: 0, note: '', body: null }} /></div>;
+  const { decide, open } = splitActions(home.actions);
+  const extra: ApprovalExtra = {
+    count: decide.length,
+    note: [decide.length ? `정하실 일 ${decide.length}` : '', open.length ? `할 일 ${open.length}` : ''].filter(Boolean).join(' · '),
+    body: (
+      <div className="nxo-decide" data-testid="nx-decide">
+        {decide.length > 0 && <ul>{decide.map((a) => <li key={a.id}><b>{a.title}</b>{a.href && <Go href={a.href}>열기</Go>}<DeskActionChoice a={a} /></li>)}</ul>}
+        <p className="nx-dim">{open.length ? `열린 할 일 ${open.length}건` : '열린 할 일 없음'} · <Go href="/notify">할 일 전체 보기</Go></p>
       </div>
-    );
-  }
-  return (
-    <div className={`nxo-lead nxo-verdict ${v.level}`} data-testid="nx-ov-lead">
-      <span className="nxo-eyebrow">지금 볼 것</span>
-      <p className={`nxo-h${v.text.length > 40 ? ' long' : ''}`} data-testid="nx-verdict">{v.text}</p>
-      <p className="nxo-d">{v.why}</p>
-      <div className="nxo-next">
-        <Go href={v.next.href} className={`nxo-cta ${v.level}`}>{v.next.label}</Go>
-        {v.also.length > 0 && <span className="nxo-also"><span className="nx-dim">그 다음</span> {v.also.join(' · ')}</span>}
-        {raw}
-      </div>
-      {decideList}
-    </div>
-  );
+    ),
+  };
+  return <div className="nxh-approve" data-testid="nx-approve"><ApprovalInbox mode="nexus" now={now} extra={extra} /></div>;
 }
 
 function OvKpi({ k }: { k: HomeKpi }) {
@@ -146,7 +140,7 @@ function OvAttention({ alerts, now }: { alerts: HubAlert[]; now: number }) {
 }
 
 /** 주의 — 고장 항목(유닛 실패·고장·알람 건수)은 홈에 펼치지 않는다(2026-11-10 오너 원칙): 이름 있는 한 줄 + 시스템 탭 버튼. 다른 항목만 펼쳐 둔다. */
-function OvAttSec({ mode, now }: { mode: HubMode; now: number }) {
+export function OvAttSec({ mode, now }: { mode: HubMode; now: number }) {
   const covered = mode.nexus ? mode.alerts.filter(coveredAlert) : [];
   const fresh = mode.alerts.filter((a) => !covered.includes(a));
   return (
@@ -683,17 +677,31 @@ function InboxFold() {
 
 export function NexusOverview({ mode, now }: { mode: HubMode; now: number }) {
   const home = mode.nexus;
-  const kpis = home ? homeKpis(kpisOf(mode), home, home.panel?.engineMode ?? null, now) : kpisOf(mode);
+  // 할 일 칸은 '승인 N건' 한 줄의 '할 일 K' 와 같은 숫자라 홈에서는 뺀다(같은 것 두 번 금지).
+  const kpis = home ? homeKpis(kpisOf(mode), home, home.panel?.engineMode ?? null, now).filter((k) => k.label !== '할 일') : kpisOf(mode);
   const sections = mode.page?.sections ?? [];
   const full = typeof location !== 'undefined' && new URLSearchParams(location.search).get('full') === '1';
   const stale = home ? homeStale(home, now) : false;
   return (
     <div className="nx-ov" data-testid="nexus-overview">
       <OvLead mode={mode} now={now} />
-      {home?.look && <TodayLook look={home.look} now={now} />}
+      <ApproveLine home={home} now={now} />
+      {home && (
+        <div className="nxh-charts" data-testid="nx-charts">
+          {home.week && <WeekSignals w={home.week} />}
+          {home.week && <WeekPnl w={home.week} />}
+          <Inflows home={home} />
+        </div>
+      )}
+      {home && (
+        <div className="nxh-row">
+          <RiskFold look={home.look} alerts={mode.alerts.filter((a) => !coveredAlert(a))} now={now} />
+          <LiveReady live={home.look?.live} />
+        </div>
+      )}
+      {!home && <OvAttSec mode={mode} now={now} />}
       {kpis.length > 0 && <div className="nxo-kpis" data-testid="nx-ov-kpis">{kpis.map((k, i) => <OvKpi key={i} k={k} />)}</div>}
       {home && <DashLinks />}
-      <OvAttSec mode={mode} now={now} />
       {home ? (
         <>
           <Fresh home={home} now={now} />
@@ -704,7 +712,6 @@ export function NexusOverview({ mode, now }: { mode: HubMode; now: number }) {
           <WalletSec home={home} now={now} />
           <LabSec home={home} />
           <StratSec home={home} />
-          <RsiLoopSec now={now} />
           <ActivityFeed home={home} now={now} />
         </>
       ) : (

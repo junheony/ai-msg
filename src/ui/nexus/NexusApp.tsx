@@ -33,6 +33,7 @@ import { NexusNav } from './NexusNav';
 import Link from './shims/link';
 import type { HubMode } from '../../shared/hub-types';
 import { NexusOverview } from './NexusOverview';
+import { NexusModeCtx } from './nexusModeCtx';
 import { isChunkLoadError, withChunkRetry } from '../chunkReload';
 
 /** 허브가 넘기는 요약 자료(mode.nexus·page·alerts) 와 시각 — 홈 `/` 에서만 쓴다. */
@@ -235,9 +236,12 @@ function Body({ mode, now }: NexusAppProps) {
 }
 
 export function NexusApp({ mode, now }: NexusAppProps) {
+  const ctx = useMemo(() => ({ mode, now }), [mode, now]);
   return (
     <NexusRouterProvider>
-      <Body mode={mode} now={now} />
+      <NexusModeCtx.Provider value={ctx}>
+        <Body mode={mode} now={now} />
+      </NexusModeCtx.Provider>
     </NexusRouterProvider>
   );
 }

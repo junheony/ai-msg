@@ -391,3 +391,99 @@
 @media (max-width: 720px) {
   .nxr .nx-ov .nxl .nxl-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ── 2026-11-11 홈 첫 화면 (HomeHero.tsx): 판정 한 줄 + 숫자 세 칸 → 승인 한 줄 → 차트 세 장 → 위험 한 줄 · 라이브 준비.
+   글은 적게, 숫자와 막대가 먼저. 색은 허브 의미색만, 근거 배지(확인·추정·미확인)는 늘 글자와 같이. ── */
+.nxr .nx-ov .nxh-hero { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); box-shadow: var(--shadow-1); border-left: 4px solid var(--hub-ok); }
+.nxr .nx-ov .nxh-hero.warn { border-left-color: var(--hub-warn); }
+.nxr .nx-ov .nxh-hero.bad { border-left-color: var(--hub-bad); }
+.nxr .nx-ov .nxh-verdict { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; line-height: 1.35; overflow-wrap: anywhere; }
+.nxr .nx-ov .nxh-verdict > b { font-size: var(--fs-lg); font-weight: 700; color: var(--tx); letter-spacing: -.2px; }
+.nxr .nx-ov .nxh-why { color: var(--muted); font-size: var(--fs-sm); }
+.nxr .nx-ov .nxh-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border-top: 1px solid var(--line); padding-top: 14px; }
+.nxr .nx-ov .nxh-stat { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0 16px; border-left: 1px solid var(--line); }
+.nxr .nx-ov .nxh-stat:first-child { padding-left: 0; border-left: 0; }
+.nxr .nx-ov .nxh-k { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-xs); font-weight: 650; }
+.nxr .nx-ov .nxh-v { font-size: var(--fs-xl); font-weight: 700; color: var(--tx); font-variant-numeric: tabular-nums; line-height: 1.2; overflow-wrap: anywhere; }
+.nxr .nx-ov .nxh-stat[data-testid="nx-look-opp"] .nxh-v { font-size: var(--fs-md); padding-top: 3px; }
+.nxr .nx-ov .nxh-s { color: var(--muted); font-size: var(--fs-xs); line-height: 1.45; overflow-wrap: anywhere; }
+.nxr .nx-ov .nxh-a { margin-top: 2px; }
+.nxr .nx-ov .nxh-ev { display: inline-block; padding: 0 6px; border-radius: var(--r-full); font-size: var(--fs-2xs); font-weight: 650; line-height: 1.6; white-space: nowrap; border: 1px solid transparent; }
+.nxr .nx-ov .nxh-ev.ev-ok { background: var(--hub-ok-soft); color: var(--hub-ok); border-color: color-mix(in srgb, var(--hub-ok) 35%, transparent); }
+.nxr .nx-ov .nxh-ev.ev-est { background: var(--hub-warn-soft); color: var(--hub-warn); border-color: color-mix(in srgb, var(--hub-warn) 35%, transparent); }
+.nxr .nx-ov .nxh-ev.ev-un { background: transparent; color: var(--faint); border-color: var(--line2); border-style: dashed; }
+/* 승인 한 줄: 허브 승인함 띠 모양 그대로, 홈 폭에 맞춰 */
+.nxr .nx-ov .nxh-approve > .ctl-inbox { margin: 0; border: 1px solid var(--line); border-radius: var(--r2); background: var(--panel); }
+.nxr .nx-ov .nxh-approve summary.ctl-strip { display: flex; align-items: center; gap: 10px; padding: 9px 14px; cursor: pointer; list-style: none; font-size: var(--fs-sm); }
+.nxr .nx-ov .nxh-approve summary.ctl-strip::-webkit-details-marker { display: none; }
+.nxr .nx-ov .nxh-approve summary.ctl-strip .n { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nxr .nx-ov .nxh-approve summary.ctl-strip .chev { margin-left: auto; color: var(--muted); }
+.nxr .nx-ov .nxh-approve > details[open] > summary .chev { transform: rotate(90deg); }
+.nxr .nx-ov .nxh-approve > details > .b { padding: 4px 14px 12px; }
+.nxr .nx-ov .nxh-approve .nxo-decide { margin-top: 0; padding-top: 8px; border-top: 1px dashed var(--line2); flex-direction: column; align-items: stretch; }
+.nxr .nx-ov .nxh-approve .nxo-decide p { margin: 0; }
+/* 차트 세 장 */
+.nxr .nx-ov .nxh-charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.nxr .nx-ov .nxh-chart { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r2); background: var(--panel); }
+.nxr .nx-ov .nxh-chart figcaption { font-size: var(--fs-sm); line-height: 1.35; overflow-wrap: anywhere; }
+.nxr .nx-ov .nxh-chart figcaption b { font-weight: 650; }
+.nxr .nx-ov .nxh-legend { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--muted); font-size: var(--fs-xs); }
+.nxr .nx-ov .nxh-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.nxr .nx-ov .nxh-legend b { color: var(--tx); font-weight: 650; font-variant-numeric: tabular-nums; }
+.nxr .nx-ov .nxh-sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.nxr .nx-ov .nxh-sw.hit { background: var(--hub-ok); }
+.nxr .nx-ov .nxh-sw.miss { background: color-mix(in srgb, var(--muted) 55%, transparent); }
+.nxr .nx-ov .nxh-sw.wait { background: repeating-linear-gradient(45deg, var(--muted) 0 1.5px, transparent 1.5px 4px); outline: 1px solid var(--line2); }
+.nxr .nx-ov .nxh-sw.sig { background: var(--accent); }
+.nxr .nx-ov .nxh-sw.dd { background: repeating-linear-gradient(45deg, var(--hub-warn) 0 2px, transparent 2px 4px); outline: 1px solid var(--hub-warn); }
+.nxr .nx-ov .nxh-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.nxr .nx-ov .nxh-svg .nxh-grid { stroke: var(--line); stroke-width: 1; }
+.nxr .nx-ov .nxh-svg .nxh-base { stroke: var(--line2); stroke-width: 1; }
+.nxr .nx-ov .nxh-svg .nxh-ax { fill: var(--faint); font-size: 9px; font-family: var(--sans); font-variant-numeric: tabular-nums; }
+.nxr .nx-ov .nxh-svg rect.hit { fill: var(--hub-ok); }
+.nxr .nx-ov .nxh-svg rect.miss { fill: color-mix(in srgb, var(--muted) 55%, transparent); }
+.nxr .nx-ov .nxh-svg rect.wait { fill: url(#nxh-hatch); stroke: var(--line2); stroke-width: 1; }
+.nxr .nx-ov .nxh-svg .nxh-hatch-l { stroke: var(--muted); stroke-width: 1.5; }
+.nxr .nx-ov .nxh-svg rect.sig { fill: var(--accent); }
+.nxr .nx-ov .nxh-svg rect.dd { fill: url(#nxh-hatch2); stroke: var(--hub-warn); stroke-width: 1; }
+.nxr .nx-ov .nxh-svg .nxh-hatch-d { stroke: var(--hub-warn); stroke-width: 2; }
+.nxr .nx-ov .nxh-svg .nxh-hit-area { fill: transparent; }
+.nxr .nx-ov .nxh-svg .nxh-day:hover .nxh-hit-area { fill: color-mix(in srgb, var(--tx) 6%, transparent); }
+.nxr .nx-ov .nxh-table > summary { cursor: pointer; color: var(--faint); font-size: var(--fs-2xs); width: max-content; }
+.nxr .nx-ov .nxh-table .nxo-table { margin-top: 6px; font-size: var(--fs-xs); }
+.nxr .nx-ov .nxh-bars { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.nxr .nx-ov .nxh-bars li { display: grid; grid-template-columns: minmax(44px, auto) minmax(40px, 1fr); grid-template-areas: "k t" "k v"; gap: 1px 10px; align-items: center; min-width: 0; }
+.nxr .nx-ov .nxh-bar-k { grid-area: k; font-size: var(--fs-sm); font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 90px; }
+.nxr .nx-ov .nxh-bar-t { grid-area: t; display: block; height: 8px; }
+.nxr .nx-ov .nxh-bar-t > i { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--accent); }
+.nxr .nx-ov .nxh-bar-v { grid-area: v; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.nxr .nx-ov .nxh-foot { margin: auto 0 0; padding-top: 4px; }
+.nxr .nx-ov .nxh-empty { margin: 8px 0; }
+/* 위험 한 줄 · 라이브 준비 */
+.nxr .nx-ov .nxh-row { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.nxr .nx-ov .nxh-card { min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-left: 3px solid var(--hub-info); border-radius: var(--r2); background: var(--panel); overflow-wrap: anywhere; }
+.nxr .nx-ov .nxh-card.ok { border-left-color: var(--hub-ok); }
+.nxr .nx-ov .nxh-card.warn { border-left-color: var(--hub-warn); }
+.nxr .nx-ov .nxh-card.bad { border-left-color: var(--hub-bad); }
+.nxr .nx-ov .nxh-risk > summary { display: flex; align-items: baseline; gap: 10px; cursor: pointer; list-style: none; font-size: var(--fs-sm); min-width: 0; }
+.nxr .nx-ov .nxh-risk > summary::-webkit-details-marker { display: none; }
+.nxr .nx-ov .nxh-risk-1 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx); }
+.nxr .nx-ov .nxh-more { color: var(--accent); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
+.nxr .nx-ov .nxh-risk[open] .nxh-more { visibility: hidden; }
+.nxr .nx-ov .nxh-risk .nxl-risks { margin-top: 8px; border-top: 1px solid var(--line); }
+.nxr .nx-ov .nxh-live { display: flex; flex-direction: column; gap: 6px; }
+.nxr .nx-ov .nxh-live-v b { font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+@media (max-width: 1100px) {
+  .nxr .nx-ov .nxh-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nxr .nx-ov .nxh-inflow { grid-column: 1 / -1; }
+}
+@media (max-width: 720px) {
+  .nxr .nx-ov .nxh-hero { padding: 14px 14px 14px 16px; }
+  .nxr .nx-ov .nxh-stats { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .nxr .nx-ov .nxh-stat { padding: 0; border-left: 0; }
+  .nxr .nx-ov .nxh-stat + .nxh-stat { padding-top: 12px; border-top: 1px solid var(--line); }
+  .nxr .nx-ov .nxh-charts, .nxr .nx-ov .nxh-row { grid-template-columns: minmax(0, 1fr); }
+}
+/* 시스템 탭의 접힌 '자기수리 · 루프' — 홈 요약 CSS 를 그대로 쓰되 바깥 여백만 시스템 화면에 맞춤 */
+.nxr .nx-ov.nxs-loop { display: block; margin: 12px var(--gut, 24px); padding: 0; }
+.nxr .nx-ov.nxs-loop > .nxo-body { display: flex; flex-direction: column; gap: 14px; padding-top: 10px; }
