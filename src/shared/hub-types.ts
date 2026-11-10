@@ -421,6 +421,21 @@ export interface NexusHome {
   panel?: NexusPanel;
   /** 오늘 볼 것 3개 (돈 될 기회 · 위험 알림 · 라이브 준비) — the home's first block. Optional for older fixtures. */
   look?: NexusLook;
+  /** 7일 차트: 검증된 신호 채점 · 따리 모의 손익(정정 반영). Optional: older servers / fixtures. */
+  week?: NexusWeek | null;
+}
+
+/** One KST day of the home's 7-day chart. sigUsd: verified signals, $1K per card (paper). ddariUsd: listing paper P&L settled that day (corrected). */
+export interface NexusWeekDay { d: string; hit: number; miss: number; wait: number; sigUsd: number | null; ddariUsd: number | null; ddariN: number; ddariFixed: number }
+export interface NexusWeek {
+  days: NexusWeekDay[];
+  /** Names of the '검증됨' families counted (gap_verify_grades.json). */
+  families: string[];
+  sig7: number | null;
+  ddari7: number | null;
+  /** The latest day with settled listing plays: corrected total, ledger total, how many were corrected (mark-to-market). */
+  ddari: { day: string; usd: number; n: number; ledgerUsd: number; fixed: number; rule: string | null } | null;
+  asof: string;
 }
 
 /** One 위험 알림: what, why (원인 보기), where the evidence is. `id` names the card for 수리 맡기기 (never 'key': stripSecrets). */

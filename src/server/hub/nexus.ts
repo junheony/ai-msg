@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import type { HubAlert, HubKpi, HubLink, HubMetricValue, HubMode, HubSection, HubSource, HubState, NexusAction, NexusBin, NexusFeedItem, NexusHome, NexusListing, NexusOp, NexusPanel, NexusPanelAsof, NexusPanelBookCoin, NexusScoreRow, NexusSummary, NexusWalletRow } from '../../shared/hub-types';
 import { pctBp, signedPctToBp, usd1kBp } from '../../shared/bp';
 import { routeKo } from '../../shared/nexus-words';
+import { readNexusWeek } from './nexusWeek';
 import { nexusLook } from './nexusLook';
 import { HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, STALE_LIMIT_MS, agoFrom, arr, bool, downMode, fmtClock, fmtInt, fmtKst, fmtNum, fmtUsd, isObj, kpi, latestIso, num, objs, page, probe, scrub, sec, slowCache, sortAlerts, str, toIso, type HubDeps, type SlowResult } from './shared';
 
@@ -638,6 +639,8 @@ export async function collectNexus(deps: HubDeps): Promise<HubMode> {
   const [eng, home] = await Promise.all([cachedProbe(deps, 'engine'), cachedProbe(deps, 'home')]);
   const sources: HubSource[] = [eng.source, home.source];
   const nexus = isObj(home.data) ? withLook(attachNexusPanel(mapNexusHome(home.data, dash), isObj(eng.data) ? eng.data : null, deps.now()), deps.now()) : undefined;
+  // 홈 7일 차트(검증된 신호 채점 · 따리 모의 손익, 정정 반영) — 원장 둘을 읽기만, 1분 캐시. 실패해도 홈은 그대로.
+  if (nexus) nexus.week = await readNexusWeek(deps.now(), readJsonFile(join(homedir(), 'arbitrage-nexus/config/gap_verify_grades.json'))).catch(() => null);
   if (!isObj(eng.data) && !nexus) {
     if (eng.pending || home.pending) {
       const m = downMode('nexus', 'NEXUS', { ...eng.source, error: '불러오는 중' }, links);

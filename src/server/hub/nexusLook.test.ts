@@ -48,10 +48,13 @@ describe('nexusLook — 오늘 볼 것 3개', () => {
     const ban = { code: 418, host: 'fapi.binance.com', until: NOW / 1000 + 3600 };
     const l = nexusLook(base(), { now: NOW, ban, checklist: null, checklistFile: 'f' });
     expect(l.risks.map((r) => r.id)).toEqual(['nexus:binance-ban', 'nexus:board-stale', 'nexus:ddari-settle']);
-    expect(l.risks[0]!.text).toContain('00:40까지');
+    expect(l.risks[0]!.text).toContain('00:40에 다시');
+    expect(l.risks[0]!.text).not.toMatch(/IP 차단/);
+    expect(l.risks[0]!.cause).toContain('IP');
     expect(l.risks[1]!.text).toContain('5시간 낡음 (마지막 18:16)');
     expect(l.risks[1]!.cause).toContain('바이낸스 차단');
-    expect(l.risks[2]!.text).toContain('원장 −$5,089, 시가로 보면 −$110');
+    expect(l.risks[2]!.text).toContain('시가로 바로잡은 값 −$110');
+    expect(JSON.stringify(l.risks[2])).not.toContain('5,089');
     expect(l.risks.every((r) => r.cause && r.source)).toBe(true);
     expect(JSON.stringify(l.risks)).not.toMatch(/smallcap-universe|7일 진짜/);
   });

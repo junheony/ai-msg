@@ -53,8 +53,8 @@ export function nexusLook(home: NexusHome, o: { now: number; ban: unknown; check
   if (ban) {
     risks.push({
       id: 'nexus:binance-ban', level: 'bad',
-      text: `바이낸스 선물 IP 차단 — ${hhmm(ban.until)}까지 시세 수집 멈춤`,
-      cause: `서버의 수집기 여러 개가 ${ban.host} 를 너무 자주 불러 HTTP ${ban.code}(IP 차단)를 받았어요. 차단 중에 계속 부르면 차단이 길어져요. 소형주 수집기는 이제 차단이 풀릴 때까지 쉬지만, 다른 수집기는 아직 계속 불러요.`,
+      text: `바이낸스 시세 잠시 쉼 — ${hhmm(ban.until)}에 다시 받아요`,
+      cause: `바이낸스 선물이 이 서버 IP를 잠시 막았어요. 서버의 수집기 여러 개가 ${ban.host} 를 너무 자주 불러 HTTP ${ban.code}(IP 차단)를 받았어요. 차단 중에 계속 부르면 차단이 길어져요. 소형주 수집기는 이제 차단이 풀릴 때까지 쉬지만, 다른 수집기는 아직 계속 불러요.`,
       source: '~/.local/state/smallcap_watch/ban.json', at: null,
     });
   }
@@ -72,8 +72,9 @@ export function nexusLook(home: NexusHome, o: { now: number; ban: unknown; check
   if (s?.ddari_note && s.ddari_ledger_usd !== null && s.ddari_ledger_usd !== undefined) {
     risks.push({
       id: 'nexus:ddari-settle', level: 'warn',
-      text: `따리 모의 정산 오류 — 원장 ${usd(s.ddari_ledger_usd)}, 시가로 보면 ${usd(s.ddari_realized_usd ?? 0)}`,
-      cause: `${s.ddari_note}. 원장은 그대로 두고 홈 숫자만 시가로 보정해 보여요. 정산 코드(listing_hedged)를 고쳐야 다음 판부터 맞아요.`,
+      // 원장 숫자(낡은 0원 정산 합)는 홈에 다시 띄우지 않는다(2026-11-11 오너) — 시가로 바로잡은 값만.
+      text: `따리 모의 손익은 시가로 바로잡은 값 ${usd(s.ddari_realized_usd ?? 0)}`,
+      cause: `${s.ddari_note}. 원장은 그대로 두고 화면 숫자만 시가로 바로잡아요(listing_hedged plays_correction).`,
       source: '~/.local/state/listing_hedged.db (읽기만)', at: null,
     });
   }
