@@ -39,6 +39,20 @@ describe('NewChat', () => {
     expect(onOpenSession).toHaveBeenCalledWith('s5', '/w', 't-s5');
   });
 
+  it('a session listed under two projects shows once (its newest copy); typing does not rebuild the cards', () => {
+    const projs = [
+      { cwd: '/w', name: 'w', pinned: true, sessions: [sess('a', 5, { title: 'a-old' }), sess('b', 4)] },
+      { cwd: '/v', name: 'v', pinned: false, sessions: [sess('a', 9, { title: 'a-new' })] },
+    ] as unknown as ProjectEntry[];
+    const spy = vi.spyOn(Array.prototype, 'sort');
+    render(<NewChat projects={projs} pins={[]} onStart={vi.fn()} onOpenSession={vi.fn()} now={1000} />);
+    expect(titles('최근 대화')).toEqual(['a-new', 't-b']);
+    const sorts = spy.mock.calls.length;
+    fireEvent.change(screen.getByLabelText('첫 메시지'), { target: { value: '한 글자씩' } });
+    expect(spy.mock.calls.length).toBe(sorts);
+    spy.mockRestore();
+  });
+
   it('최근 대화 leaves out Codex exec and Grok autoRun; a pinned automated session stays in 고정됨', () => {
     const sessions = [
       sess('live', 50),
