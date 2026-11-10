@@ -86,7 +86,13 @@ export interface LoopDecision { ts: string; act: LoopAct; run?: string; why: str
 /** What the loop keeps of a verdict (verify.ts) to decide on the run. */
 export interface LoopVerdict { at: string; score: number; pass: boolean; attempt: number; grader: string; next: string[] }
 
-export interface LoopStall { root: string; run: string; reason: string; at: string }
+export interface LoopStall {
+  root: string; run: string; reason: string; at: string;
+  /** The owner's repair runs (개요 '고쳐서 다시') this stall was already graded again after: one re-grade per repair. */
+  regraded?: string[];
+}
+/** How a stall the grader caused starts its reason (the only kind a re-grade can open). */
+export const GRADE_STALL = '검증 미달';
 
 interface LoopState {
   handled: Record<string, { at: string; act: LoopAct; tries?: number }>;
@@ -174,6 +180,8 @@ export interface LoopDeps {
   now?: () => number;
   jobs: {
     list(): Promise<RunItem[]>;
+    /** One run by id, however old (list() is the newest 80; a stalled run may be older). */
+    get?(id: string): Promise<RunItem>;
     nextDraft(id: string): Promise<NextDraft>;
     create(o: { mode: string; engine: EngineId; model?: 'sonnet' | 'opus' | 'fable'; brief: string; title?: string; cwd?: string; nextOf?: string; loop?: RunLoop }): Promise<{ run: RunItem; jobDir: string }>;
     stop(id: string, pid: number): Promise<unknown>;
@@ -221,6 +229,12 @@ export interface LoopDeps {
   pendingApprovals?: () => Promise<Set<string>>;
   /** Better-class work (장애·출하·수리) waiting for a Claude seat (seats.ts): while any waits, a loop launch does not take Claude. */
   seatsAhead?: () => Promise<{ title: string }[]>;
+  /**
+   * The runs the owner started from a stalled chain's 개요 card (고쳐서 다시 · 이렇게 해 줘), by chain root. With it a
+   * 검증 미달 stall is graded again once such a run ended 완료 and passed, and the stall opens when that grade passes.
+   * Without it a stall stays until someone edits state.json.
+   */
+  repairs?: (root: string) => Promise<string[]>;
 }
 
 export const kstDay = (ms: number) => new Date(ms + 9 * 3600_000).toISOString().slice(0, 10);
@@ -378,6 +392,43 @@ export function createLoop(deps: LoopDeps) {
       await done({ act: 'daily-cap', why: `오늘 채점 ${cfg.gradeDailyCap}회 다 씀 — 남은 건 같은 결과·작은 변경만 규칙으로, 나머지는 내일` });
     }
     if (learned && deps.boss) await deps.boss.scan().catch(() => null);
+  }
+
+  /**
+   * A 검증 미달 stall after the owner's repair: the repair run ended 완료, passed its own grade and waits on no approval
+   * → the stalled run is graded once more (the grader may have been what was wrong). A pass opens the stall (the card
+   * leaves the 개요); a miss keeps it with the new reason. One re-grade per repair run, at most one a tick. The opened
+   * run is not continued on its own: its next step is whatever its REPORT already filed.
+   */
+  async function unstallStep(verify: VerifyService, st: LoopState, runs: RunItem[], done: (d: Omit<LoopDecision, 'ts'>) => Promise<void>): Promise<void> {
+    if (!deps.repairs || !st.stalled.some((s) => s.reason.startsWith(GRADE_STALL))) return;
+    const pending = deps.pendingApprovals ? await deps.pendingApprovals().catch(() => null) : null;
+    const runOf = async (id: string) => runs.find((r) => r.id === id) ?? (deps.jobs.get ? await deps.jobs.get(id).catch(() => null) : null);
+    for (const s of st.stalled) {
+      if (!s.reason.startsWith(GRADE_STALL)) continue;
+      const target = await runOf(s.run);
+      if (!target || !target.hasReport || target.alive || target.working) continue;
+      let fix: RunItem | undefined;
+      for (const id of await deps.repairs(s.root).catch((): string[] => [])) {
+        const r = await runOf(id);
+        if (!r || s.regraded?.includes(id) || r.alive || r.working || r.statusKind !== 'done' || !st.verified[id]?.pass) continue;
+        // its merge still waits in 승인함: the fix is not in yet
+        const own = pending && deps.report ? approvalWaitOf((await deps.report(r).catch(() => null)) ?? '') : null;
+        if (own && pending!.has(own)) continue;
+        fix = r;
+        break;
+      }
+      if (!fix) continue;
+      const v = await verify.grade(target, st.verified[target.id]?.attempt ?? MAX_FIXES).catch(() => null);
+      if (!v) return; // no grader this tick: the next one tries again
+      (s.regraded ??= []).push(fix.id);
+      st.verified[target.id] = { at: v.ts, score: v.score, pass: v.pass, attempt: v.attempt, grader: v.grader, next: v.next };
+      const top = v.issues[0]?.replace(/\s+/g, ' ').slice(0, 140);
+      if (v.pass) st.stalled = st.stalled.filter((x) => x !== s);
+      else s.reason = `${GRADE_STALL} — 수리 뒤 다시 채점도 ${v.score}점${top ? ` — ${top}` : ''}`;
+      await done({ act: 'graded', run: target.id, score: v.score, why: `수리(${fix.id}) 뒤 다시 채점: ${v.grader} ${v.score}점 ${v.pass ? '통과 — 멈춤 풀림' : `미달 — 계속 멈춤${top ? ` · ${top}` : ''}`}` });
+      return;
+    }
   }
 
   /** The day's numbers from decisions.jsonl, the lessons and the rule files (rsi-log.ts writes them). */
@@ -544,6 +595,8 @@ export function createLoop(deps: LoopDeps) {
         const since = cfg.enabledAt ? Date.parse(cfg.enabledAt) : now();
         // 검증: grade what ended (another seat, verify.ts) before anything is continued or sent back
         if (deps.verify) await verifyStep(deps.verify, st, runs, cfg, since, done);
+        // a stalled chain the owner had repaired is graded again; a pass opens it
+        if (deps.verify) await unstallStep(deps.verify, st, runs, done);
         st.goals ??= {};
         // the cap follows the accounts' room (claude-pick, once a tick; the same pick chooses the engine below)
         picked = await deps.pick().catch((): Pick => ({ account: null, weeklyPct: null, ok: false }));
@@ -628,7 +681,7 @@ export function createLoop(deps: LoopDeps) {
             if (v.attempt >= MAX_FIXES) {
               // the grader's own top issue is the one-line reason (a long study below the bar stops here, with why)
               const top = deps.verify ? (await deps.verify.verdicts().catch((): Verdict[] => [])).filter((x) => x.run === r.id).pop()?.issues[0]?.replace(/\s+/g, ' ').slice(0, 140) : undefined;
-              st.stalled.push({ root, run: r.id, reason: `검증 미달 ${v.attempt + 1}회 (마지막 ${v.score}점)${top ? ` — ${top}` : ''}`, at: iso() });
+              st.stalled.push({ root, run: r.id, reason: `${GRADE_STALL} ${v.attempt + 1}회 (마지막 ${v.score}점)${top ? ` — ${top}` : ''}`, at: iso() });
               await done({ act: 'stalled', run: r.id, score: v.score, why: `검증 미달 ${v.attempt + 1}회 — 수정 ${MAX_FIXES}번으로도 기준 미달, 여기서 멈춤${top ? ` · 이유: ${top}` : ''}` });
               continue;
             }

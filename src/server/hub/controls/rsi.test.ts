@@ -6,6 +6,7 @@ import { createApprovals } from './approvals';
 import { constraintsOf, forbiddenAsk, forbiddenReason, hasSecret } from './guard';
 import { briefOnly, createJobs, type ProcInfo } from './jobs';
 import { createLoop, isAiMsg, type Pick } from './loop';
+import { cardRepairs } from './loop-live';
 import { createLearn, parseTests } from './loop-learn';
 import { draftNext, ownerRisks, risksOf } from './next';
 import { createRsiLog, summaryMarkdown, withSummary } from './rsi-log';
@@ -170,6 +171,9 @@ describe('the closed loop', () => {
   let prompts: string[];
   let scans: number;
   let spawnFail: boolean;
+  let repairs: Record<string, string[]>;
+  let pend: Set<string>;
+  let hidden: Set<string>;
   const pick: Pick = { account: 'c', weeklyPct: 40, ok: true };
 
   const mk = () => {
@@ -188,8 +192,10 @@ describe('the closed loop', () => {
     });
     const log = createRsiLog({ home, root });
     const loop = createLoop({
-      root, home, now: () => t, jobs: { ...jobs, brief: async (id: string) => briefOnly((await jobs.read(id, 'brief')).text ?? '') || null }, approvals, learn, verify, log, pick: async () => pick, openAiLimited: async () => false,
+      root, home, now: () => t, jobs: { ...jobs, list: async () => (await jobs.list()).filter((r) => !hidden.has(r.id)), brief: async (id: string) => briefOnly((await jobs.read(id, 'brief')).text ?? '') || null }, approvals, learn, verify, log, pick: async () => pick, openAiLimited: async () => false,
       boss: { scan: async () => { scans++; return {}; } },
+      repairs: async (r) => repairs[r] ?? [], pendingApprovals: async () => pend,
+      report: (r) => fs.readFile(path.join(home, r.path.slice(2), 'REPORT.md'), 'utf8').catch(() => null),
     });
     return { loop, jobs, verify, learn };
   };
@@ -210,7 +216,7 @@ describe('the closed loop', () => {
     await fs.mkdir(path.join(home, 'ai-msg-wt'), { recursive: true });
     await fs.writeFile(path.join(home, 'ai-msg-wt', '.git'), `gitdir: ${home}/ai-msg/.git/worktrees/ai-msg-wt\n`);
     await fs.mkdir(path.join(home, 'ai-msg', '.git'), { recursive: true });
-    t = NOW; procs = new Map(); spawned = []; nextPid = 5000; answers = []; prompts = []; scans = 0; spawnFail = false;
+    t = NOW; procs = new Map(); spawned = []; nextPid = 5000; answers = []; prompts = []; scans = 0; spawnFail = false; repairs = {}; pend = new Set(); hidden = new Set();
   });
 
   it('grades on another seat, sends a weak run back with the fixes, then continues the passed fix with its lessons', async () => {
@@ -302,6 +308,91 @@ describe('the closed loop', () => {
     expect((await loop.tick()).at(-1)).toMatchObject({ act: 'stalled' });
     expect(spawned).toHaveLength(2);
     expect((await loop.status()).stalled[0]!.reason).toContain('검증 미달 3회');
+  });
+
+  // the dex-sell-watch stall (2026-11-10): 고쳐서 다시 fixed the grader, but nothing ever looked at the stalled run again,
+  // so the card stayed and the owner pressed the same button twice
+  const stallThenRepair = async (loop: ReturnType<typeof mk>['loop']) => {
+    await loop.setEnabled(true);
+    t += 60_000;
+    const d = path.join(home, 'jobs', 'a');
+    await fs.mkdir(d, { recursive: true });
+    await fs.writeFile(path.join(d, 'BRIEF.md'), '# a\n작업 폴더: `~/ai-msg-wt`\n');
+    await fs.writeFile(path.join(d, 'REPORT.md'), 'STATUS: DONE');
+    await touch(d);
+    t += 60_000;
+    const weak = '{"score":30,"issues":["안 함"],"fixes":["하기"],"rules":[],"next":[]}';
+    for (const want of ['sent-back', 'sent-back', 'stalled']) {
+      answers.push(weak);
+      expect((await loop.tick()).at(-1)).toMatchObject({ act: want });
+      if (want !== 'stalled') await finish('STATUS: DONE');
+    }
+    const stall = (await loop.status()).stalled[0]!;
+    expect(stall.root).toBe('jobs:a');
+    // no repair yet: the stalled run is not graded again
+    const before = prompts.length;
+    await loop.tick();
+    expect(prompts).toHaveLength(before);
+    // the owner's 고쳐서 다시 job ends 완료 with its merge still waiting in 승인함
+    const r = path.join(home, 'jobs', 'r1');
+    await fs.mkdir(r, { recursive: true });
+    await fs.writeFile(path.join(r, 'BRIEF.md'), '# 고쳐서 다시\n');
+    await fs.writeFile(path.join(r, 'REPORT.md'), '채점자를 고침.\n승인 대기: 20261110T123634Z-merge-x\nSTATUS: DONE');
+    await touch(r);
+    t += 60_000;
+    repairs = { 'jobs:a': ['jobs:r1'] };
+    pend = new Set(['20261110T123634Z-merge-x']);
+    answers.push('{"score":84,"issues":[],"fixes":[],"rules":[],"next":[]}');
+    const ds = await loop.tick();
+    expect(ds.filter((x) => x.act === 'graded').map((x) => x.run)).toEqual(['jobs:r1']);
+    expect((await loop.status()).stalled).toHaveLength(1);
+    pend = new Set();
+    return stall;
+  };
+
+  it('opens a 검증 미달 stall when the stalled run passes a re-grade after the owner\'s repair landed', async () => {
+    const { loop } = mk();
+    const stall = await stallThenRepair(loop);
+    // a stalled run is usually older than the newest 80 the list holds
+    hidden.add(stall.run);
+    answers.push('{"score":82,"issues":["전 값 미기록"],"fixes":[],"rules":[],"next":[]}');
+    const ds = await loop.tick();
+    expect(ds[0]).toMatchObject({ act: 'graded', run: stall.run, score: 82 });
+    expect(ds[0]!.why).toContain('수리(jobs:r1) 뒤 다시 채점');
+    expect(ds[0]!.why).toContain('멈춤 풀림');
+    expect((await loop.status()).stalled).toEqual([]);
+    // opened, not restarted: no new job, and the next tick grades nothing more
+    expect(spawned).toHaveLength(2);
+    const n = prompts.length;
+    await loop.tick();
+    expect(prompts).toHaveLength(n);
+  });
+
+  it('keeps the stall with the new reason when the re-grade misses, and grades once per repair', async () => {
+    const { loop } = mk();
+    const stall = await stallThenRepair(loop);
+    answers.push('{"score":50,"issues":["여전히 원인 미확정"],"fixes":["하기"],"rules":[],"next":[]}');
+    const ds = await loop.tick();
+    expect(ds[0]).toMatchObject({ act: 'graded', run: stall.run, score: 50 });
+    const st = (await loop.status()).stalled;
+    expect(st).toHaveLength(1);
+    expect(st[0]!.reason).toBe('검증 미달 — 수리 뒤 다시 채점도 50점 — 여전히 원인 미확정');
+    expect(st[0]!.regraded).toEqual(['jobs:r1']);
+    const n = prompts.length;
+    await loop.tick();
+    expect(prompts).toHaveLength(n);
+    expect(spawned).toHaveLength(2);
+  });
+
+  it('reads the repair runs of a stall card from hub-cards.json', async () => {
+    const f = path.join(home, 'hub-cards.json');
+    await fs.writeFile(f, JSON.stringify({ acts: [
+      { card: 'stall:jobs:a', action: 'repair', runId: 'jobs:r1' }, { card: 'stall:jobs:a', action: 'mute' },
+      { card: 'stall:jobs:b', action: 'repair', runId: 'jobs:r2' }, { card: 'stall:jobs:a', action: 'custom', runId: 'jobs:r3' },
+      { card: 'stall:jobs:a', action: 'investigate', runId: 'jobs:r4' },
+    ] }));
+    expect(await cardRepairs(f, 'jobs:a')).toEqual(['jobs:r1', 'jobs:r3']);
+    expect(await cardRepairs(path.join(home, 'none.json'), 'jobs:a')).toEqual([]);
   });
 
   it('a restart in the grader\'s words does not stop a fix; a push does; a job outside ai-msg is fixed read-only', async () => {
