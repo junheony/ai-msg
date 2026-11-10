@@ -169,6 +169,15 @@ describe('defaultExec', () => {
   let dir = '';
   afterEach(() => { if (dir) fs.rmSync(dir, { recursive: true, force: true }); });
   const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  /** True once the process is gone (a zombie waiting to be reaped counts as gone) within 2 s. */
+  const dead = async (pid: number) => {
+    for (let i = 0; i < 400; i++) {
+      if (!alive(pid)) return true;
+      try { if (/^\d+ \(.*\) Z/.test(fs.readFileSync(`/proc/${pid}/stat`, 'utf8'))) return true; } catch { return true; }
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    return false;
+  };
 
   it('caps output, kills the group on timeout and waits for exit', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deck-probe-'));
@@ -181,7 +190,9 @@ describe('defaultExec', () => {
     expect(r.stdout.length).toBeLessThanOrEqual(64 * 1024);
     const ids = fs.readFileSync(pids, 'utf8').trim().split('\n').map(Number);
     expect(ids).toHaveLength(2);
-    for (const id of ids) expect(alive(id), `pid ${id}`).toBe(false);
+    // 'close' fires when the last pipe holder's fds are closed, a few ms before the kernel has finished tearing that process
+    // down and init has reaped it (measured 0–7 ms, state R/Z, on an idle machine): wait for it instead of checking at once.
+    for (const id of ids) expect(await dead(id), `pid ${id}`).toBe(true);
   }, 10_000);
 
   it('a grandchild that left the group and holds the pipe does not hang the result', async () => {
