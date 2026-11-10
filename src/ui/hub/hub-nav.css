@@ -5,6 +5,10 @@
    becomes the display line, the same hierarchy as the 개요's sentence. Loaded after hub-brand.css. */
 
 .rail-group { display: none; }
+/* a mode the owner put on hold (hub-hold.json): dim, its 보류 word only where the rail has labels */
+.rail-btn.held { opacity: .45; }
+.rail-btn.held.on { opacity: .8; }
+.rail-held { display: none; }
 
 @media (min-width: 1280px) {
   .rail { width: 212px; gap: 1px; padding: 16px 12px; }
@@ -15,6 +19,7 @@
   .rail-btn .rail-ico { flex: none; }
   .rail-label { text-align: left; }
   .rail-btn.on .rail-label { color: var(--fg-strong); }
+  .rail-held { display: inline; margin-left: 6px; font-size: var(--fs-2xs); color: var(--faint); }
 }
 
 /* mode pages: label-size title, display-size sentence */

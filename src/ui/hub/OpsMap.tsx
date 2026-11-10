@@ -133,7 +133,7 @@ function Problem({ m, workers, now, onOpen }: { m: HubMode; workers: Worker[]; n
         <span className="om-bot-n">{m.name}{m.tag === 'PAPER' && <span className="om-bot-tag">모의</span>}</span>
         <span className="om-bot-why">
           <span className="om-bot-w1">{lines[0]}</span>
-          {(lines[1] || alerts.length > 2) && <span className="om-bot-w2">{lines[1]}{alerts.length > 2 && <span className="more">{lines[1] ? ', ' : ''}외 {alerts.length - 2}건</span>}</span>}
+          {(lines[1] || alerts.length > 2) && <span className="om-bot-w2">{lines[1]}{alerts.length > 2 && <span className="more">{lines[1] ? ' ' : ''}+{alerts.length - 2}</span>}</span>}
           {w && <span className="om-bot-w2 busy">워커가 {w.text} 하는 중</span>}
         </span>
         <span className="om-bot-age">{alerts.length > 0 && <span className="om-bot-k">주의 {alerts.length}건{alerts.some((x) => x.level === 'bad') ? `, 장애 ${alerts.filter((x) => x.level === 'bad').length}` : ''}</span>}{ago(m.lastActivity, now)}</span>
@@ -214,7 +214,7 @@ function MovingWork({ items, now, acts }: { items: Moving[]; now: number; acts: 
               </li>
             );
           })}
-          {items.length > MOVE_SHOWN && <li className="om-cards-more">외 {items.length - MOVE_SHOWN}건</li>}
+          {items.length > MOVE_SHOWN && <li className="om-cards-more">+{items.length - MOVE_SHOWN}</li>}
         </ul>
       )}
     </section>
@@ -231,7 +231,7 @@ function Log({ log, now, onDecide }: { log: LogEntry[]; now: number; onDecide?: 
       <span className="om-log-t">
         <span className="om-log-s">{g.who && <b>{g.who}</b>}{g.subject}</span>
         <span className="om-log-trail" aria-label={`${STAGE[g.stage]}: ${g.steps.map((s) => `${s.verb}${s.n > 1 ? ` ${s.n}번` : ''}`).join(', ')}`}>
-          {g.steps.length > 3 && <span className="om-step-more" aria-hidden="true">앞서 {g.steps.slice(0, -3).reduce((n, s) => n + s.n, 0)}건</span>}
+          {g.steps.length > 3 && <span className="om-step-more" aria-hidden="true">+{g.steps.slice(0, -3).reduce((n, s) => n + s.n, 0)}</span>}
           {g.steps.slice(-3).map((s, i, xs) => <span key={i} className={`om-step ${s.tone}${i === xs.length - 1 ? ' last' : ''}`}>{s.verb}{s.n > 1 && <small>×{s.n}</small>}</span>)}
         </span>
       </span>
@@ -244,7 +244,7 @@ function Log({ log, now, onDecide }: { log: LogEntry[]; now: number; onDecide?: 
       {groups.length === 0 ? <p className="om-none">아직 남은 기록이 없어요. 작업이 시작되면 여기에 쌓여요.</p> : (
         <>
           <ol className="om-log-list">{groups.slice(0, LOG_GROUPS).map(row)}</ol>
-          {groups.length > LOG_GROUPS && <details className="ov-more"><summary>이전 기록 {groups.length - LOG_GROUPS}건</summary><ol className="om-log-list">{groups.slice(LOG_GROUPS, 40).map(row)}</ol></details>}
+          {groups.length > LOG_GROUPS && <details className="ov-more quiet"><summary>+{groups.length - LOG_GROUPS}</summary><ol className="om-log-list">{groups.slice(LOG_GROUPS, 40).map(row)}</ol></details>}
         </>
       )}
     </section>

@@ -45,15 +45,18 @@ export function HubRail({ mode, status, onChange, mac }: { mode: HubModeKey; sta
     <nav ref={nav} className="rail" aria-label="모드" data-testid="hub-rail">
       {HUB_MODES.map((m, i) => {
         const on = m.id === mode;
-        const st = m.id === 'home' || m.id === 'research' ? null : status?.modes.find((x) => x.id === m.id)?.state ?? null;
+        const sm = m.id === 'home' || m.id === 'research' ? null : status?.modes.find((x) => x.id === m.id) ?? null;
+        const st = sm?.state ?? null;
+        // a mode the owner put on hold (보류) reads dim, no state dot (owner, 2026-11-11)
+        const held = !!sm?.paused;
         const digit = modeDigit(i);
         return (
           <Fragment key={m.id}>
           {GROUP[m.id] && <span className="rail-group" aria-hidden="true">{GROUP[m.id]}</span>}
-          <button type="button" className={`rail-btn${on ? ' on' : ''}`} aria-current={on ? 'page' : undefined} data-mode={m.id}
-            aria-label={st ? `${m.label} · ${STATE_LABEL[st]}` : m.label} title={digit === null ? m.label : `${m.label} (${mac ? '⌘' : 'Ctrl+'}${digit})`} onClick={() => onChange(m.id)}>
-            <span className="rail-ico"><HubIcon name={m.icon} size={18} />{st && <i className={`hub-dot ${stateClass(st)}`} />}</span>
-            <span className="rail-label">{m.short}</span>
+          <button type="button" className={`rail-btn${on ? ' on' : ''}${held ? ' held' : ''}`} aria-current={on ? 'page' : undefined} data-mode={m.id}
+            aria-label={held ? `${m.label} · 보류` : st ? `${m.label} · ${STATE_LABEL[st]}` : m.label} title={digit === null ? m.label : `${m.label} (${mac ? '⌘' : 'Ctrl+'}${digit})`} onClick={() => onChange(m.id)}>
+            <span className="rail-ico"><HubIcon name={m.icon} size={18} />{st && !held && <i className={`hub-dot ${stateClass(st)}`} />}</span>
+            <span className="rail-label">{m.short}{held && <span className="rail-held">보류</span>}</span>
           </button>
           </Fragment>
         );

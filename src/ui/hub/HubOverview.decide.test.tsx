@@ -33,18 +33,21 @@ async function home(pending: ApprovalItem[]) {
 afterEach(cleanup);
 
 describe('개요: 헤드라인 숫자와 정하실 일 칸', () => {
-  it('3 open requests: the sentence says 3 and the card lists the same 3, right under the sentence', async () => {
-    const { headline, decide } = await home([appr('a'), appr('b'), appr('c'), appr('o1', { createdAt: ago(30 * 60) }), appr('q', { mode: 'quant', locked: 'mode quant' })]);
+  it('3 open owner requests: the sentence says 3, the card lists the same 3 right under it, and 지금 상태 says 3 too', async () => {
+    const { headline, decide } = await home([appr('a'), appr('b'), appr('o1', { createdAt: ago(30 * 60) }), appr('m', { kind: 'pr-merge' }), appr('q', { mode: 'quant', locked: 'mode quant' })]);
     expect(headline).toBe('정하실 일 3건만 보시면 돼요');
     expect(decide.querySelector('.ov-decide-list')!.children.length).toBe(3);
+    expect(screen.getByTestId('ov-now').textContent).toContain('정하실 일 3건');
+    // a merge is the asking job's, counted on one quiet line, never a card
+    expect(decide.querySelector('[data-decide="m"]')).toBeNull();
+    expect(screen.getByTestId('ov-decide-merges').textContent).toContain('합치기 요청 1건');
     expect(screen.getByTestId('hub-lead').nextElementSibling).toBe(screen.getByTestId('ov-top'));
     expect(screen.getByTestId('ov-top').contains(decide)).toBe(true);
   });
 
   it('nothing open but requests waiting elsewhere: the sentence names them instead of "정하실 일은 없고"', async () => {
-    const { headline, decide } = await home([appr('o1', { createdAt: ago(30 * 60) }), appr('o2', { createdAt: ago(31 * 60) }), appr('q', { mode: 'quant', locked: 'mode quant' })]);
-    expect(headline).toBe('새로 정하실 일은 없고, 24시간 넘은 요청 2건 · 다른 곳에서 정하는 일 1건이 승인함에 따로 있어요');
-    expect(decide.textContent).toContain('24시간 넘은 요청 2건');
+    const { headline, decide } = await home([appr('m1', { kind: 'pr-merge' }), appr('q', { mode: 'quant', locked: 'mode quant' })]);
+    expect(headline).toBe('새로 정하실 일은 없고, 다른 곳에서 정하는 일 1건이 승인함에 따로 있어요');
     expect(decide.querySelectorAll('[data-testid="ov-decide-locked"] [data-decide]').length).toBe(1);
   });
 });

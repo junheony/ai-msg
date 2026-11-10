@@ -222,3 +222,17 @@
 .ov-goal-next .at { color: var(--faint); }
 .ov-goal-foot { margin: 14px 0 0; font-size: var(--fs-xs); color: var(--faint); word-break: keep-all; }
 @media (max-width: 560px) { .ov-goals li { grid-template-columns: minmax(0, 1fr); } .ov-goals li > :not(.ov-goal-tab) { grid-column: 1; } .ov-goal-tab { grid-row: auto; } }
+
+/* owner, 2026-11-11: 지금 상태 + 오늘 루프가 고친 일 under the headline, one-line 정하실 일 cards, quiet "+N" folds */
+.ov-now { margin: 6px 0 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.ov-now b { margin-right: 6px; color: var(--fg-strong); font-weight: 600; }
+.ov-fixes { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; font-size: var(--fs-xs); }
+.ov-fixes li { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: baseline; gap: 8px; min-width: 0; }
+.ov-fixes .ov-verb { font-size: var(--fs-2xs); color: var(--ok, var(--muted)); }
+.ov-fixes .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+.ov-fixes .ov-at { color: var(--faint); font-size: var(--fs-2xs); }
+.ov-ask.one { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 0; }
+.ov-ask.one .ov-ask-t { flex: 1 1 240px; min-width: 0; font-size: var(--fs-sm); font-weight: 500; }
+.ov-ask.one .ov-ask-t .hub-who { margin-right: 6px; }
+.ov-ask.one .ov-ask-t .at { color: var(--faint); font-weight: 400; font-size: var(--fs-2xs); }
+.ov-more.quiet > summary { color: var(--faint); font-size: var(--fs-2xs); }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HubGame, HubMode } from '../../shared/hub-types';
 import type { ApprovalItem, ControlsState, RunItem } from './controls/types';
-import { DAY_MS, decideTally, decisionsOf, didOf, headlineOf, humanize, leaksOf, markSeen, modeLabel, runMode, sinceLabel, sinceOf, standText, verbOf, VISIT_GAP_MS } from './briefing';
+import { DAY_MS, decideTally, decisionsOf, didOf, headlineOf, humanize, leaksOf, loopFixesOf, nowLine, markSeen, modeLabel, runMode, sinceLabel, sinceOf, standText, verbOf, VISIT_GAP_MS } from './briefing';
 
 const T = Date.parse('2026-11-06T09:00:00Z');
 const MIN = 60_000;
@@ -149,28 +149,28 @@ describe('BRIEF22: a paused mode and real names', () => {
 });
 
 describe('정하실 일', () => {
-  it('newest first, every open one listed, held and locked set apart; a merge or a hook is weighty', () => {
+  it('newest first, every open owner request listed, held, locked and merges set apart; a hook is weighty', () => {
     const c = ctl({ approvals: { decided: [], pending: [
       appr({ id: 'a1', createdAt: iso(T - 50 * MIN) }), appr({ id: 'a2', kind: 'pr-merge', createdAt: iso(T - 40 * MIN) }), appr({ id: 'a3', hook: true, createdAt: iso(T - 30 * MIN) }),
       appr({ id: 'a4', createdAt: iso(T - 20 * MIN) }), appr({ id: 'a5', createdAt: iso(T - 10 * MIN) }), appr({ id: 'q', mode: 'quant', locked: 'mode quant' }),
     ] } });
     const d = decisionsOf(c, { a1: true }, T)!;
-    expect(d.items.map((x) => [x.item.id, x.weighty, x.who])).toEqual([['a5', false, '영상 스튜디오'], ['a4', false, '영상 스튜디오'], ['a3', true, '영상 스튜디오'], ['a2', true, '영상 스튜디오']]);
+    expect(d.items.map((x) => [x.item.id, x.weighty, x.who])).toEqual([['a5', false, '영상 스튜디오'], ['a4', false, '영상 스튜디오'], ['a3', true, '영상 스튜디오']]);
+    expect(d.merges.map((x) => x.id)).toEqual(['a2']);
     expect(d.held.map((x) => x.id)).toEqual(['a1']);
     expect(d.locked.map((x) => x.id)).toEqual(['q']);
-    expect(d.old).toEqual([]);
     expect(decisionsOf(null, {})).toBeNull();
   });
 
-  it('a request waiting over 24 hours leaves the three and is only counted; the sentence says so', () => {
-    const c = ctl({ approvals: { decided: [], pending: [appr({ id: 'stale', createdAt: iso(T - 25 * 60 * MIN) }), appr({ id: 'day', createdAt: iso(T - 23 * 60 * MIN) })] } });
+  it('an owner request stays listed whatever its age; a merge asked as 합치기 or merge- is not the owner\'s (owner, 2026-11-11)', () => {
+    const c = ctl({ approvals: { decided: [], pending: [
+      appr({ id: 'gh-login', createdAt: iso(T - 49 * 60 * MIN) }), appr({ id: 'day', createdAt: iso(T - 23 * 60 * MIN) }),
+      appr({ id: '20261109-merge-feat-sdk', createdAt: iso(T - 30 * MIN) }), appr({ id: 'tabs', title: '상품 탭 작업 합치기 대기', createdAt: iso(T - 20 * MIN) }),
+    ] } });
     const d = decisionsOf(c, {}, T)!;
-    expect(d.items.map((x) => x.item.id)).toEqual(['day']);
-    expect(d.old.map((x) => x.id)).toEqual(['stale']);
-    expect(d.oldItems.map((x) => x.item.id)).toEqual(['stale']);
-    expect(decisionsOf(c, {}, T + 2 * 60 * MIN)!.items).toEqual([]);
-    expect(headlineOf({ decide: 0, leaks: [], old: 2 })).toBe('새로 정하실 일은 없고, 24시간 넘은 요청 2건이 승인함에 접혀 있어요');
-    expect(headlineOf({ decide: 1, leaks: [], old: 2 })).toBe('정하실 일 1건만 보시면 돼요');
+    expect(d.items.map((x) => x.item.id)).toEqual(['day', 'gh-login']);
+    expect(d.merges.map((x) => x.id)).toEqual(['tabs', '20261109-merge-feat-sdk']);
+    expect(decisionsOf(c, {}, T + 2 * 60 * MIN)!.items.map((x) => x.item.id)).toEqual(['day', 'gh-login']);
   });
 
   it('the sentence on top follows the priority', () => {
@@ -232,19 +232,19 @@ describe('msg-autopilot marks', () => {
 describe('헤드라인 숫자 = 정하실 일 칸 (boss:count-mismatch)', () => {
   it('pending 14 with nothing open: the sentence never says "정하실 일은 없고" without naming what is still waiting', () => {
     const pending = [
-      ...Array.from({ length: 6 }, (_, i) => appr({ id: `old${i}`, createdAt: iso(T - (30 + i) * 60 * MIN) })),
+      ...Array.from({ length: 6 }, (_, i) => appr({ id: `old${i}`, kind: 'pr-merge', createdAt: iso(T - (30 + i) * 60 * MIN) })),
       ...Array.from({ length: 4 }, (_, i) => appr({ id: `held${i}`, createdAt: iso(T - (10 + i) * MIN) })),
       appr({ id: 'q1', mode: 'quant', locked: 'mode quant' }), appr({ id: 'q2', mode: 'quant', locked: 'mode quant' }),
       appr({ id: 'ap1', autopilot: '자동 머지' }), appr({ id: 'ap2', autopilot: '자동 머지' }),
     ];
     const d = decisionsOf(ctl({ approvals: { pending, decided: [] } }), { held0: true, held1: true, held2: true, held3: true }, T)!;
     const t = decideTally(d)!;
-    expect(t).toEqual({ open: 0, old: 6, held: 4, locked: 2 });
+    expect(t).toEqual({ open: 0, merges: 6, held: 4, locked: 2 });
     // every pending request is in exactly one place: the card's lists or the bot's own (autopilot)
-    expect(t.open + t.old + t.held + t.locked + 2).toBe(pending.length);
+    expect(t.open + t.merges + t.held + t.locked + 2).toBe(pending.length);
     const line = headlineOf({ decide: t.open, leaks: [], ...t });
     expect(line).not.toBe('정하실 일도, 막힌 곳도 없어요');
-    expect(line).toBe('새로 정하실 일은 없고, 24시간 넘은 요청 6건 · 보류한 일 4건 · 다른 곳에서 정하는 일 2건이 승인함에 따로 있어요');
+    expect(line).toBe('새로 정하실 일은 없고, 보류한 일 4건 · 다른 곳에서 정하는 일 2건이 승인함에 따로 있어요');
   });
 
   it('the number in the sentence is the number of cards in the list', () => {
@@ -253,5 +253,34 @@ describe('헤드라인 숫자 = 정하실 일 칸 (boss:count-mismatch)', () => 
     const t = decideTally(d)!;
     expect(headlineOf({ decide: t.open, leaks: [], ...t })).toBe(`정하실 일 ${d.items.length}건만 보시면 돼요`);
     expect(decideTally(null)).toBeNull();
+  });
+});
+
+describe('개요 정리 (owner, 2026-11-11)', () => {
+  it('a 새는 곳 row waiting on an open owner decision leaves the list; 지금 상태 reads the same leaks and the same count', () => {
+    const modes = [mode({ id: 'video', name: '영상 스튜디오', alerts: [{ level: 'warn', text: '내일 예약 없음' }] }), mode({ id: 'nexus', name: 'NEXUS', alerts: [{ level: 'bad', text: '유닛 실패 6' }] }),
+      mode({ id: 'updown', name: 'UPDOWN', state: 'idle', paused: { since: null, signal: '오너 보류' } })];
+    const c = ctl({ waits: [{ key: 'alert:video', why: '유튜브 로그인 대기', approval: 'yt' }], approvals: { decided: [], pending: [appr({ id: 'yt' }), appr({ id: 'm', kind: 'pr-merge' })] } });
+    const leaks = leaksOf(modes, null, c, [], T);
+    expect(leaks.map((l) => l.key)).toEqual(['alert:nexus']);
+    const t = decideTally(decisionsOf(c, {}, T))!;
+    const line = nowLine({ modes, leaks, decide: t.open });
+    expect(line).toBe(`2곳 정상 · 보류 1곳 · 새는 곳 ${leaks.length}곳 · 정하실 일 ${t.open}건`);
+    expect(headlineOf({ decide: t.open, leaks, ...t })).toBe(`정하실 일 ${t.open}건만 보시면 돼요`);
+  });
+
+  it('오늘 루프가 고친 일: MSG-launched runs done today (KST), not ending on a wait, newest first, three at most', () => {
+    const at = (h: number) => iso(T - h * 60 * MIN);
+    const runs = [
+      run({ id: 'a', title: '깜빡임 고치기', endedAt: at(1) }),
+      run({ id: 'b', title: '합치기 대기', endedAt: at(2), humanSummary: '끝났지만 승인을 기다려요' }),
+      run({ id: 'c', title: '손으로 한 일', endedAt: at(3), launchedByMsg: false }),
+      run({ id: 'd', title: '테스트 고치기', endedAt: at(4) }),
+      run({ id: 'e', title: '어제 일', endedAt: at(20) }),
+      run({ id: 'f', title: '막힘', endedAt: at(1), statusKind: 'blocked', status: 'BLOCKED: x' }),
+      run({ id: 'g', title: '깜빡임 고치기', endedAt: at(5) }),
+    ];
+    expect(loopFixesOf(runs, T).map((f) => f.runId)).toEqual(['a', 'd']);
+    expect(loopFixesOf(null, T)).toEqual([]);
   });
 });

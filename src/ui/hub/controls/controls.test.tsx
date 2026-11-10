@@ -70,43 +70,37 @@ const view = (api: CtlApi, mode: Parameters<typeof HubView>[0]['mode'] = 'home',
 afterEach(cleanup);
 
 describe('hub controls on the 개요', () => {
-  it('정하실 일: the open approvals by the asking mode, a locked one only as a line; 승인 is one press for a recorded-only request, a merge goes through the confirm, 보류 stays local', async () => {
+  it('정하실 일: the owner\'s open approvals by the asking mode, a locked one only as a line, a merge only counted; 승인 is one press for a recorded-only request, 보류 stays local', async () => {
     localStorage.clear();
     const { api, calls } = fakeApi();
     view(api, 'home');
     const block = await screen.findByTestId('ov-decide');
-    const rows = await waitFor(() => { const r = block.querySelectorAll('.ov-ask[data-decide]'); if (r.length !== 2) throw new Error('rows'); return r; });
-    expect([...rows].map((r) => r.getAttribute('data-decide'))).toEqual(['a1', 'pr1']);
+    const rows = await waitFor(() => { const r = block.querySelectorAll('.ov-ask[data-decide]'); if (r.length !== 1) throw new Error('rows'); return r; });
+    expect([...rows].map((r) => r.getAttribute('data-decide'))).toEqual(['a1']);
+    // a merge is the asking job's (owner, 2026-11-11): one quiet line, decided in 승인함 전체
+    expect(within(block).getByTestId('ov-decide-merges').textContent).toContain('합치기 요청 1건');
     expect(block.textContent).toContain('영상');
     expect(block.textContent).not.toContain('shorts-bot');
     expect(block.textContent).toContain(`${LOCK} 1건은 여기서 정하지 않아요`);
     // generic, no hook: one press records it
     fireEvent.click(within(rows[0] as HTMLElement).getByRole('button', { name: '승인' }));
     await waitFor(() => expect(calls).toContain('decide a1 approve'));
-    // a PR merge asks first
-    fireEvent.click(within(rows[1] as HTMLElement).getByRole('button', { name: '확인하고 승인' }));
-    expect(calls).not.toContain('decide pr1 approve');
-    const dlg = await screen.findByRole('alertdialog');
-    fireEvent.click(within(dlg).getByRole('button', { name: '승인' }));
-    await waitFor(() => expect(calls).toContain('decide pr1 approve'));
     // 보류 is the owner's note to self: nothing is sent
     fireEvent.click(within(block.querySelector('[data-decide="a1"]') as HTMLElement).getByRole('button', { name: '보류' }));
     expect(block.querySelector('[data-decide="a1"]')).toBeNull();
     expect(block.textContent).toContain('보류한 일 1건');
-    expect(calls.filter((c) => c.startsWith('decide'))).toEqual(['decide a1 approve', 'decide pr1 approve']);
+    expect(calls.filter((c) => c.startsWith('decide'))).toEqual(['decide a1 approve']);
     localStorage.clear();
   });
 
-  it('개요 카드 버튼: 승인 카드가 누르면 무슨 일이 생기는지 말하고, 거절은 확인을 거치고, 원인 조사는 확인 뒤 작업을 띄워 카드가 진행 중으로 바뀜', async () => {
+  it('개요 카드 버튼: 한 줄 카드에 [승인][보류], 승인하면 무슨 일이 생기는지는 툴팁에, 원인 조사는 확인 뒤 작업을 띄워 카드가 진행 중으로 바뀜', async () => {
     localStorage.clear();
     const { api, calls } = fakeApi(state(), [run({}), run({ id: 'jobs:card-run', live: true, alive: true, title: 'card run' })]);
     view(api, 'home');
     const block = await screen.findByTestId('ov-decide');
     const a1 = await waitFor(() => { const r = block.querySelector('.ov-ask[data-decide="a1"]'); if (!r) throw new Error('row'); return r as HTMLElement; });
-    expect(a1.textContent).toContain('승인하면 결정이 기록되고');
-    fireEvent.click(within(a1).getByRole('button', { name: '거절' }));
-    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '거절' }));
-    await waitFor(() => expect(calls).toContain('decide a1 reject'));
+    expect(a1.getAttribute('title')).toContain('승인하면 결정이 기록되고');
+    expect([...a1.querySelectorAll('[data-decide-act]')].map((b) => b.textContent)).toEqual(['승인', '보류']);
     fireEvent.click(within(a1).getByRole('button', { name: '더' }));
     fireEvent.click(within(a1).getByRole('button', { name: '원인 조사 맡기기' }));
     expect(calls.some((c) => c.startsWith('card'))).toBe(false);
@@ -127,7 +121,7 @@ describe('hub controls on the 개요', () => {
     expect(screen.queryByTestId('ctl-acts-trading')).toBeNull();
   });
 
-  it('a request waiting over 24 hours folds under 오래됨 — once, still decidable — and leaves 결정할 것 and 정하실 일', async () => {
+  it('an owner request waiting over 24 hours stays in 정하실 일 (owner, 2026-11-11); 승인함 folds it under 오래됨 — once, still decidable', async () => {
     localStorage.clear();
     const s = state();
     const old = new Date(Date.now() - 30 * 3600_000).toISOString();
@@ -135,11 +129,8 @@ describe('hub controls on the 개요', () => {
     const { api, calls } = fakeApi(s);
     view(api, 'home');
     const block = await screen.findByTestId('ov-decide');
-    await waitFor(() => expect(block.querySelectorAll('.ov-decide > .ov-decide-list > [data-decide]')).toHaveLength(1));
-    // the old one is folded under its own line, still with its buttons (치우기 up front)
-    const oldFold = within(block).getByTestId('ov-decide-old');
-    expect(oldFold.querySelector('summary')!.textContent).toContain('24시간 넘은 요청 1건');
-    expect(oldFold.querySelector('[data-decide="o1"] [data-card-act="tidy"]')).toBeTruthy();
+    await waitFor(() => expect([...block.querySelectorAll('.ov-decide > .ov-decide-list > [data-decide]')].map((r) => r.getAttribute('data-decide'))).toEqual(['a1', 'o1']));
+    expect(within(block).queryByTestId('ov-decide-old')).toBeNull();
     const inbox = await screen.findByTestId('approval-inbox');
     expect(inbox.textContent).toContain('결정할 것 1건 · 오래됨 2건');
     const fold = within(inbox).getByTestId('approval-old-fold') as HTMLDetailsElement;

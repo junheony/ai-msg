@@ -339,6 +339,33 @@ describe('self-improvement loop', () => {
     expect(spawned).toHaveLength(2);
   });
 
+  it('a stall waiting on an approval closes by itself once that approval is decided (owner, 2026-11-11: 22시간째 멈춤)', async () => {
+    const jobs = mkJobs();
+    const approvals = createApprovals({ root, now: () => new Date(t) });
+    const loop = createLoop({ root, home, now: () => t, jobs, approvals, pick: async () => pick, openAiLimited: async () => openAi,
+      report: (r) => fs.readFile(path.join(r.path.startsWith('~/') ? path.join(home, r.path.slice(2)) : r.path, 'REPORT.md'), 'utf8').catch(() => null),
+      pendingApprovals: async () => new Set((await approvals.list()).pending.map((a) => a.id)) });
+    await loop.setEnabled(true);
+    t += 60_000;
+    await job('a', '## 다음 단계\n- 고치기\nSTATUS: DONE');
+    t += 60_000;
+    await loop.tick();
+    await finish('STATUS: BLOCKED: npm ci 실패 after 31s');
+    await loop.tick();
+    await finish('STATUS: BLOCKED: npm ci 실패 after 47s');
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'stalled' });
+    // the stalled run's report names an approval; while it is pending the stall stays
+    const id = await approvals.request({ title: 'unit 재시작', detail: 'd', from: 'job' });
+    const d = await finish(`STATUS: BLOCKED: npm ci 실패 after 47s\n승인 대기: ${id}`);
+    await fs.utimes(path.join(d, 'REPORT.md'), (t - 60_000) / 1000, (t - 60_000) / 1000);
+    await loop.tick();
+    expect((await loop.status()).stalled).toHaveLength(1);
+    await approvals.decide(id, 'approved', '', 'owner');
+    const ds = await loop.tick();
+    expect(ds.find((x) => x.act === 'unstalled')?.why).toContain(id);
+    expect((await loop.status()).stalled).toEqual([]);
+  });
+
   it('sends risky drafts to 정하실 일 and never runs them', async () => {
     const { loop } = mk();
     await loop.setEnabled(true);

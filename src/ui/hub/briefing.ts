@@ -3,7 +3,7 @@ import type { HubGame, HubMode } from '../../shared/hub-types';
 import { HUB_MODES } from './modes';
 import { isTechnical, plain, slugName } from './plain';
 import { say, sayOrNull } from '../../shared/human-text';
-import { isOldApproval, type ApprovalItem, type ControlsState, type RunItem } from './controls/types';
+import { type ApprovalItem, type ControlsState, type RunItem } from './controls/types';
 
 /**
  * BRIEF21: the 개요 as three answers, derived from feeds the hub already reads — nothing estimated, nothing invented.
@@ -294,10 +294,12 @@ export function leaksOf(modes: HubMode[], game: HubGame | null, ctl: ControlsSta
     const [[top], ...rest] = [...g.kinds.entries()].sort((a, b) => b[1] - a[1]);
     out.push({ key: `flap:${g.mode}`, kind: 'flap', tone: 'warn', mode: g.mode, who: g.who, text: `${top}${rest.length ? ` 외 ${rest.length}종` : ''} 알림이 이번 주 ${g.count}번 떴다가 몇 분 만에 사라짐`, more: 0, since: null });
   }
+  // a row only waiting on an open owner decision (hub-hold.json waits) is counted under 정하실 일, not here
+  const waits = new Set((ctl?.waits ?? []).map((w) => w.key));
   const standing = (l: Leak) => (l.since ? now - Date.parse(l.since) : -1);
   // an agent stopped mid-run is the costliest leak after the engines: it is work already paid for, waiting
   const kindRank: Record<LeakKind, number> = { engines: 0, blocked: 1, stall: 1, alert: 2, limit: 3, flap: 3 };
-  return out.sort((a, b) => RANK[a.tone] - RANK[b.tone] || kindRank[a.kind] - kindRank[b.kind] || standing(b) - standing(a));
+  return out.filter((l) => !waits.has(l.key)).sort((a, b) => RANK[a.tone] - RANK[b.tone] || kindRank[a.kind] - kindRank[b.kind] || standing(b) - standing(a));
 }
 
 /** "17일째" / "5시간째" / "40분째" for a standing leak. */
@@ -332,16 +334,21 @@ export interface Decide {
 export const approvalText = (a: Pick<ApprovalItem, 'title' | 'mode' | 'humanTitle'>): string =>
   a.humanTitle ? say(a.humanTitle, modeLabel(a.mode)) : say(humanize(a.title) ?? a.title, modeLabel(a.mode));
 
-/** `old`: open requests waiting over 24 hours — left out of the three (승인함 folds them under 오래됨), counted only. */
-export function decisionsOf(ctl: ControlsState | null, held: DecideHeld, now = Date.now()): { items: Decide[]; held: ApprovalItem[]; locked: ApprovalItem[]; old: ApprovalItem[]; oldItems: Decide[] } | null {
+/** A merge or deploy request: the agent that asked ships it after review, it is not the owner's to decide (owner, 2026-11-11). */
+export const isMergeAsk = (a: Pick<ApprovalItem, 'id' | 'kind' | 'title' | 'humanTitle'>): boolean =>
+  a.kind === 'pr-merge' || a.kind === 'deploy' || /(?:^|-)merge-|머지|합치기/i.test(`${a.id} ${a.humanTitle ?? a.title}`);
+
+/**
+ * 정하실 일 is the owner's own work only (owner, 2026-11-11: sudo, logins, delete lists): merges and deploys are counted
+ * apart in `merges`, and an owner request stays listed whatever its age — a login asked two days ago is still the owner's.
+ */
+export function decisionsOf(ctl: ControlsState | null, held: DecideHeld, _now = Date.now()): { items: Decide[]; held: ApprovalItem[]; locked: ApprovalItem[]; merges: ApprovalItem[] } | null {
   if (!ctl) return null;
   // newest first (owner, 2026-11-10: the 20:08 requests were cut off behind older ones); every open one is listed, the
   // first DECIDE_MAX up front and the rest folded with the same buttons
   const pending = [...ctl.approvals.pending].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   // a merge msg-autopilot ships under the owner's standing MSG approval is not the owner's to decide
-  const waiting = pending.filter((a) => !a.locked && !a.autopilot);
-  const old = waiting.filter((a) => isOldApproval(a, now));
-  const open = waiting.filter((a) => !isOldApproval(a, now));
+  const open = pending.filter((a) => !a.locked && !a.autopilot && !isMergeAsk(a));
   const one = (a: ApprovalItem): Decide => ({
     item: a,
     who: modeLabel(a.mode) || '요청',
@@ -349,14 +356,48 @@ export function decisionsOf(ctl: ControlsState | null, held: DecideHeld, now = D
     detail: sayOrNull(a.humanSummary) ?? (a.detail && !isTechnical(a.detail) ? sayOrNull(humanize(a.detail.replace(/\s+/g, ' '))) : null),
     weighty: a.hook || a.kind === 'pr-merge' || a.kind === 'deploy',
   });
-  return { items: open.filter((a) => !held[a.id]).map(one), held: open.filter((a) => held[a.id]), locked: pending.filter((a) => a.locked), old, oldItems: old.map(one) };
+  return { items: open.filter((a) => !held[a.id]).map(one), held: open.filter((a) => held[a.id]), locked: pending.filter((a) => a.locked), merges: pending.filter((a) => !a.locked && !a.autopilot && isMergeAsk(a)) };
 }
 
 /* ───────── the sentence on top ───────── */
 
 /** The numbers the sentence on top and the 정하실 일 card both read, so they cannot disagree. */
-export function decideTally(d: ReturnType<typeof decisionsOf>): { open: number; old: number; held: number; locked: number } | null {
-  return d ? { open: d.items.length, old: d.old.length, held: d.held.length, locked: d.locked.length } : null;
+export function decideTally(d: ReturnType<typeof decisionsOf>): { open: number; held: number; locked: number; merges: number } | null {
+  return d ? { open: d.items.length, held: d.held.length, locked: d.locked.length, merges: d.merges.length } : null;
+}
+
+/** '지금 상태' on top: the same leaks and the same 정하실 일 count the cards below read, so the line cannot disagree with them. */
+export function nowLine(o: { modes: HubMode[]; leaks: Leak[]; decide: number | null }): string {
+  const live = o.modes.filter((m) => !m.paused);
+  const down = live.filter((m) => m.state === 'down').length;
+  const held = o.modes.length - live.length;
+  return [
+    down ? `장애 ${down}곳` : `${live.length}곳 정상`,
+    held ? `보류 ${held}곳` : '',
+    `새는 곳 ${o.leaks.length}곳`,
+    o.decide === null ? '' : `정하실 일 ${o.decide}건`,
+  ].filter(Boolean).join(' · ');
+}
+
+const kstDay = (t: number): string => new Date(t + 9 * HOUR_MS).toISOString().slice(0, 10);
+// a report that ends waiting (승인 대기, 합치기 대기) or half done is not something the loop fixed and shipped
+const NOT_SHIPPED = /승인(?:을|하면|\s*대기|\s*기다)|기다리|기다려|대기|아직|일부|못\s|금지/;
+
+/** 오늘 루프가 한 일: runs MSG launched itself that finished today (KST) and did not end waiting — newest first, one line each. */
+export function loopFixesOf(runs: RunItem[] | null, now: number, max = 3): { key: string; who: string; text: string; at: string; runId: string }[] {
+  const today = kstDay(now);
+  const seen = new Set<string>();
+  const out: { key: string; who: string; text: string; at: string; runId: string }[] = [];
+  for (const r of [...(runs ?? [])].sort((a, b) => endOf(b) - endOf(a))) {
+    if (!r.launchedByMsg || r.statusKind !== 'done' || isLive(r) || !endOf(r) || kstDay(endOf(r)) !== today) continue;
+    if (NOT_SHIPPED.test(`${r.humanSummary ?? ''} ${r.status ?? ''}`)) continue;
+    const text = runText(r);
+    if (seen.has(text)) continue;
+    seen.add(text);
+    out.push({ key: r.id, who: srcOf(r) ?? modeLabel(runMode(r)), text, at: new Date(endOf(r)).toISOString(), runId: r.id });
+    if (out.length >= max) break;
+  }
+  return out;
 }
 
 export function headlineOf(o: { decide: number | null; leaks: Leak[]; old?: number; held?: number; locked?: number }): string {
