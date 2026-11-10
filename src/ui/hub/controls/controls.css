@@ -112,7 +112,7 @@ details.ctl-inbox-strip > summary.ctl-strip {
 details.ctl-inbox-strip > summary.ctl-strip::before { content: none; }
 .ctl-inbox-strip > summary.ctl-strip::-webkit-details-marker { display: none; }
 .ctl-inbox-strip > summary.ctl-strip b { flex-shrink: 0; font-weight: 650; color: var(--fg-strong); }
-details.ctl-inbox-strip > summary.ctl-strip .n { min-width: 0; padding-left: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+details.ctl-inbox-strip > summary.ctl-strip .n { order: 0; flex: 0 1 auto; min-width: 0; padding-left: 0; line-height: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .ctl-inbox-strip > summary.ctl-strip .chev { flex-shrink: 0; }
 .ctl-inbox-strip > summary.ctl-strip .chev { color: var(--muted); transition: transform .15s; }
 .ctl-inbox-strip > summary.ctl-strip:hover .chev, .ctl-inbox-strip > summary.ctl-strip:hover .n { color: var(--fg); }
@@ -125,6 +125,7 @@ details.ctl-inbox-strip > summary.ctl-strip .n { min-width: 0; padding-left: 0; 
 .ctl-more > summary:hover { color: var(--fg); }
 .ctl-more[open] { display: flex; flex-direction: column; gap: 8px; }
 .ctl-more[open] > summary { margin-bottom: 2px; }
+.ctl-more > :not(summary) { font-weight: 400; }
 .ctl-full-title { margin: 0; font-size: var(--fs-sm); color: var(--fg); font-weight: 600; overflow-wrap: anywhere; }
 
 .ctl-history { margin-top: 14px; }
