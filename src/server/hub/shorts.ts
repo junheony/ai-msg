@@ -6,7 +6,7 @@
  * Honesty rules: a missing or malformed file is said so; a null count stays null (미공개/미수집), never 0; the bootstrap
  * status.json (placeholder) is never healthy. Nothing here writes, uploads or downloads.
  */
-import type { HubAlert, HubKpi, HubState, SfBlocker, SfCrosspostCard, SfCrosspostGroup, SfCrosspostItem, SfCrosspostOp, SfCrosspostTodo, SfLongform, SfLongformItem, SfRoutineRow, SfCalendar, SfCalendarDay, SfCalendarItem, SfChannel, SfClaudeAccount, SfDistCell, SfDistChannel, SfDistShort, SfDistUpload, SfDistribution, SfFactoryBlockers, SfFactoryCard, SfFactoryItem, SfTrendRef, SfTrendRefs, SfViewsPlan, SfViewsPlanChange, SfViewsPlanState, SfUploadState, SfFile, SfFileState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPipeline, SfPlatformId, SfPlatformStatus, SfRoutineStatus, SfVideo, ShortsFactoryView } from '../../shared/hub-types';
+import type { HubAlert, HubKpi, HubState, SfBlocker, SfCrosspostCard, SfCrosspostGroup, SfCrosspostItem, SfCrosspostOp, SfCrosspostTodo, SfLongform, SfLongformItem, SfRoutineRow, SfCalendar, SfCalendarDay, SfCalendarItem, SfChannel, SfClaudeAccount, SfDistCell, SfDistChannel, SfDistShort, SfDistUpload, SfDistribution, SfFactoryBlockers, SfFactoryCard, SfFactoryItem, SfTrendRef, SfTrendRefs, SfUploadFlow, SfViewsPlan, SfViewsPlanChange, SfViewsPlanState, SfUploadState, SfFile, SfFileState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPipeline, SfPlatformId, SfPlatformStatus, SfRoutineStatus, SfVideo, ShortsFactoryView } from '../../shared/hub-types';
 import { SF_ACCOUNT_STATES, SF_CROSSPOST_GROUPS, SF_CROSSPOST_OP_OF, SF_LEDGER_STATUSES, SF_PLATFORMS, SF_UPLOAD_STATES, SF_VIEWS_PLAN_STATES } from '../../shared/hub-types';
 import { DAY_MS, HOUR_MS, HUB_TIMEOUTS, agoFrom, arr, fmtClock, fmtDate, fmtInt, isObj, kpi, num, objs, scrub, slowCache, sortAlerts, str, toIso, type HubDeps, type SlowResult } from './shared';
 
@@ -23,7 +23,7 @@ const CLAUDE_PICK_ARGV = ['-c', 'claude-pick --verbose 2>&1; echo "claude-pick-e
 
 /* ───────── raw file shapes (after parsing, before the view) ───────── */
 
-interface SchedRow { channelId: string; videoId: string | null; title: string | null; at: string; atMs: number }
+interface SchedRow { channelId: string; videoId: string | null; title: string | null; at: string; atMs: number; thumb: string | null }
 interface StatusRaw {
   generatedAt: string | null; placeholder: boolean;
   routine: { lastRunAt: string | null; status: SfRoutineStatus; logTail: string[] };
@@ -32,7 +32,8 @@ interface StatusRaw {
   gateFailures: string[] | null;
   /** Entries the file still carries but that are older than 24 h or than the last run (its ring buffer never empties). */
   gateCleared: number;
-  queueDepth: number | null; scheduled: SchedRow[]; published: SchedRow[]; notes: string[];
+  queueDepth: number | null; scheduled: SchedRow[]; published: SchedRow[]; failed: SchedRow[]; notes: string[];
+  uploadFlow: SfUploadFlow | null;
   distribution: SfDistribution | null;
   routines: SfRoutineRow[]; longform: SfLongform | null; blockers: SfBlocker[];
   /** undefined = the file has no crosspost_todo key. */
@@ -74,12 +75,18 @@ function withAge(file: SfFile, staleMs: number, nowMs: number): SfFile {
   return file;
 }
 
+/** A thumbnail the hub can load itself (CSP img-src 'self'): an absolute same-origin path, nothing else. */
+export function thumbPath(v: unknown): string | null {
+  const s = str(v, 300);
+  return s && /^\/(?!\/)[\w\-./%]+$/.test(s) && !s.includes('..') ? s : null;
+}
+
 function schedRows(v: unknown): SchedRow[] {
   const out: SchedRow[] = [];
   for (const r of objs(v).slice(0, SF_LIMITS.items)) {
     const channelId = str(r.channel_id, 64); const at = toIso(r.publish_at ?? r.published_at ?? r.at); const atMs = validMs(at);
     if (!channelId || !at || atMs === null) continue;
-    out.push({ channelId, videoId: str(r.video_id, 64), title: line(r.title), at, atMs });
+    out.push({ channelId, videoId: str(r.video_id, 64), title: line(r.title), at, atMs, thumb: thumbPath(r.thumb ?? r.thumbnail) });
   }
   return out;
 }
@@ -104,6 +111,18 @@ export function gateFailuresOf(v: unknown, lastRunAt: string | null, nowMs: numb
   return { gateFailures: keep.slice(0, 20).map((r) => r.text!), gateCleared: rows.length - keep.length };
 }
 
+/** pipeline_summary (dashboard.py) + server_factory.channels[*].token: how far today's videos got toward YouTube. */
+export function parseUploadFlow(summary: unknown, factory: unknown): SfUploadFlow | null {
+  const chans = isObj(factory) && isObj(factory.channels) ? Object.values(factory.channels).filter(isObj) : [];
+  if (!isObj(summary) && !chans.length) return null;
+  const sm = isObj(summary) ? summary : {};
+  return {
+    generatedToday: count(sm.generated_today), uploadWaiting: count(sm.upload_waiting),
+    autoReady: chans.length ? chans.filter((c) => c.token === true).length : null, channels: chans.length || null,
+    at: toIso(sm.source_status_at),
+  };
+}
+
 export function parseStatus(text: string | null, nowMs: number): { raw: StatusRaw | null; file: SfFile } {
   const { obj, file } = parseJsonFile('status.json', text);
   if (!obj) return { raw: null, file };
@@ -120,6 +139,8 @@ export function parseStatus(text: string | null, nowMs: number): { raw: StatusRa
     queueDepth: count(obj.queue_depth),
     scheduled: schedRows(obj.scheduled),
     published: schedRows(obj.published),
+    failed: schedRows(obj.failed),
+    uploadFlow: parseUploadFlow(obj.pipeline_summary, obj.server_factory),
     notes: lines(obj.notes, 20),
     distribution: parseDistribution(obj.distribution),
     routines: parseRoutines(obj.routines),
@@ -643,6 +664,7 @@ export function buildCalendar(status: StatusRaw | null, statusFile: SfFile, chan
   const today = kstDate(nowMs); const tomorrow = addDays(today, 1);
   const start = addDays(today, -((new Date(dateMs(today)).getUTCDay() + 6) % 7));
   const names = new Map(channels.map((c) => [c.id, c.name]));
+  const publicIds = new Set(channels.flatMap((c) => c.videos.map((v) => v.id)));
   const days: SfCalendarDay[] = Array.from({ length: SF_LIMITS.days }, (_, i) => { const date = addDays(start, i); return { date, dow: dowOf(date), today: date === today, tomorrow: date === tomorrow, items: [] }; });
   const byDate = new Map(days.map((d) => [d.date, d]));
   const unavailable = !status ? `status.json ${statusFile.state === 'missing' ? '없음' : '형식 오류'}` : statusFile.state === 'placeholder' ? '자리표시자 · 예약 정보 없음' : null;
@@ -650,10 +672,14 @@ export function buildCalendar(status: StatusRaw | null, statusFile: SfFile, chan
     const put = (kind: SfCalendarItem['kind'], rows: SchedRow[]) => {
       for (const r of rows) {
         const day = byDate.get(kstDate(r.atMs));
-        if (day) day.items.push({ kind, channelId: r.channelId, channelName: names.get(r.channelId) ?? r.channelId, time: fmtClock(r.at), title: r.title, videoId: r.videoId });
+        if (!day) continue;
+        // status.json is written once a day (end of the produce run); the channel collector runs every 4 h. A booked video
+        // the collector already lists on its channel has gone public, whatever the older status.json still says.
+        const seen = kind === 'scheduled' && r.videoId !== null && r.atMs <= nowMs && publicIds.has(r.videoId);
+        day.items.push({ kind: seen ? 'published' : kind, channelId: r.channelId, channelName: names.get(r.channelId) ?? r.channelId, time: fmtClock(r.at), title: r.title, videoId: r.videoId, ...(seen ? { confirmed: 'channel' as const } : {}), ...(r.thumb ? { thumb: r.thumb } : {}) });
       }
     };
-    put('scheduled', status.scheduled); put('published', status.published);
+    put('scheduled', status.scheduled); put('published', status.published); put('failed', status.failed ?? []);
     for (const d of days) d.items.sort((a, b) => a.time.localeCompare(b.time) || a.channelName.localeCompare(b.channelName));
   }
   return { days, unavailable };
@@ -813,7 +839,7 @@ export function buildShortsView(input: { status: string | null; channels: string
   return {
     state, headline, decision, kpis, alerts: sorted,
     files: { status: st.file, channels: ch.file, history: { name: 'history.jsonl', state: input.history === null ? 'missing' : 'fresh', at: hist.rows.at(-1)?.at ?? null, note: input.history === null ? '파일 없음' : null, rows: hist.rows.length, skipped: hist.skipped } },
-    plannedTotal, liveCount, channels, calendar, pipeline, notes: st.raw?.notes ?? [], unmappedReference, ledger, distribution: withYoutubeViews(st.raw?.distribution ?? null, channels), routines, longform: st.raw?.longform ?? null, blockers, ...(todo !== undefined ? { crosspostTodo: todo } : {}), ...(st.raw?.factoryBlockers !== undefined ? { factoryBlockers: st.raw.factoryBlockers } : {}), ...(st.raw?.trendRefs !== undefined ? { trendRefs: st.raw.trendRefs } : {}), generatedAt: new Date(nowMs).toISOString(),
+    plannedTotal, liveCount, channels, calendar, uploadFlow: st.raw && st.file.state !== 'placeholder' ? st.raw.uploadFlow : null, pipeline, notes: st.raw?.notes ?? [], unmappedReference, ledger, distribution: withYoutubeViews(st.raw?.distribution ?? null, channels), routines, longform: st.raw?.longform ?? null, blockers, ...(todo !== undefined ? { crosspostTodo: todo } : {}), ...(st.raw?.factoryBlockers !== undefined ? { factoryBlockers: st.raw.factoryBlockers } : {}), ...(st.raw?.trendRefs !== undefined ? { trendRefs: st.raw.trendRefs } : {}), generatedAt: new Date(nowMs).toISOString(),
   };
 }
 

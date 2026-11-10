@@ -643,9 +643,17 @@ export interface SfChannel {
   spark: { label: string; values: number[] } | null;
   collection: { lastAttemptAt: string | null; lastSuccessAt: string | null; error: string | null; /** Last success older than the channels.json stale limit, or never. */ stale: boolean };
 }
-export interface SfCalendarItem { kind: 'scheduled' | 'published'; channelId: string; channelName: string; /** `HH:MM` KST */ time: string; title: string | null; videoId: string | null }
+export interface SfCalendarItem {
+  /** `published`: in status.json's published list, or a scheduled one whose video the channel collector already saw public (`confirmed: 'channel'`). `failed`: status.json's `failed` list. */
+  kind: 'scheduled' | 'published' | 'failed'; channelId: string; channelName: string; /** `HH:MM` KST */ time: string; title: string | null; videoId: string | null;
+  /** A scheduled row the newer channel collection shows as public (status.json is written once a day, after the produce run). */
+  confirmed?: 'channel';
+  /** Same-origin thumbnail path when status.json carries one; absent = the UI draws a placeholder. */
+  thumb?: string | null;
+}
 export interface SfCalendarDay { /** `YYYY-MM-DD` KST */ date: string; /** 월…일 */ dow: string; today: boolean; tomorrow: boolean; items: SfCalendarItem[] }
 export interface SfCalendar { days: SfCalendarDay[]; /** `scheduled`/`published` lists could not be read (status.json missing, malformed or placeholder). */ unavailable: string | null }
+export interface SfUploadFlow { generatedToday: number | null; uploadWaiting: number | null; /** Channels whose server uploader is ready (has its sign-in), of `channels`. */ autoReady: number | null; channels: number | null; at: string | null }
 export type SfRoutineStatus = 'ok' | 'failed' | 'running' | 'unknown' | 'invalid';
 export interface SfClaudeAccount { id: string; verdict: 'candidate' | 'excluded'; /** The sanitized verdict text claude-pick printed (weekly %, reset hours, score / exclusion reason). */ detail: string }
 export interface SfPipeline {
@@ -837,6 +845,8 @@ export interface ShortsFactoryView {
   liveCount: number;
   channels: SfChannel[];
   calendar: SfCalendar;
+  /** status.json `pipeline_summary` + `server_factory`: made today, waiting to be put on YouTube, channels with automatic upload ready. null = not reported. */
+  uploadFlow?: SfUploadFlow | null;
   pipeline: SfPipeline;
   notes: string[];
   /** user_reference history points that could not be tied to a channel yet. */

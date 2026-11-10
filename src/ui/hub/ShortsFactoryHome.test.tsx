@@ -1,12 +1,18 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { HubMode } from '../../shared/hub-types';
-import { CH1, CHANNELS, DIST, HISTORY, HOME, LEDGER, NOW, NO_PROBES, PLACEHOLDER, PROBES_OK, STATUS } from '../../server/hub/__fixtures__/shorts';
+import { CH1, CH2, CH3, CHANNELS, DIST, HISTORY, HOME, LEDGER, NOW, NO_PROBES, PLACEHOLDER, PROBES_OK, STATUS } from '../../server/hub/__fixtures__/shorts';
 import { buildShortsView } from '../../server/hub/shorts';
 import { hubStatusFixture } from './__fixtures__/status';
 import { HubPage } from './HubPage';
-import { kst, ShortsFactoryHome, VIDEO_PROJECT_KEY } from './ShortsFactoryHome';
+import { kst, ShortsFactoryHome, stuckCell, VIDEO_PROJECT_KEY } from './ShortsFactoryHome';
+import { PLAN_BRIEF } from './ScheduleGrid';
+import { CtlProvider } from './controls/context';
+import type { CtlApi } from './controls/api';
+import { risksOf } from '../../server/hub/controls/next';
 
 vi.mock('./sr/SrPanel', () => ({ SrPanel: () => <section data-testid="sr-panel" /> }));
 
@@ -98,8 +104,8 @@ describe('ShortsFactoryHome', () => {
     expect(screen.getByTestId('sf-kpis').querySelectorAll('.kpi')).toHaveLength(3);
     expect(txt(screen.getByTestId('sf-kpis'))).toContain('미공개');
     expect(txt(screen.getByTestId('sf-kpis'))).toContain('/20');
-    expect(txt(screen.getByTestId('sf-alerts'))).toContain('썰 한 스푼 내일(11-02) 예약 없음');
-    expect(txt(screen.getByTestId('sf-alerts'))).toContain('계획 20:00 KST');
+    expect(txt(screen.getByTestId('sf-reservation'))).toBe('내일 예약 없는 채널 1개 · 아래 예약표의 빈 칸'); // one number; the channel is the empty cell below
+    expect(txt(screen.getByTestId('sf-alerts'))).not.toContain('썰 한 스푼 내일(11-02) 예약 없음');
     expect(screen.getByRole('button', { name: '2주 보기' })).toBeTruthy();
     expect(container.textContent).not.toContain(HOME);
   });
@@ -132,8 +138,9 @@ describe('ShortsFactoryHome', () => {
   it('calendar coverage counts distinct known channels: two bookings on one channel do not hide a channel with none', () => {
     const doubled = buildShortsView({ status: j({ ...STATUS, scheduled: [...STATUS.scheduled.filter((r) => !r.publish_at.startsWith('2026-11-02')), { channel_id: CH1, video_id: 'a', title: 'a', publish_at: '2026-11-02T18:00:00+09:00' }, { channel_id: CH1, video_id: 'b', title: 'b', publish_at: '2026-11-02T19:00:00+09:00' }, { channel_id: 'UCstranger', video_id: 'c', title: 'c', publish_at: '2026-11-02T20:00:00+09:00' }] }), channels: j(CHANNELS), history: HISTORY, probes: PROBES_OK, probeNote: null }, NOW);
     render(<ShortsFactoryHome sf={doubled} now={NOW} />);
-    expect(txt(screen.getByTestId('sf-day-2026-11-02'))).toContain('예정 1/3');
-    expect(txt(screen.getByTestId('sf-calendar'))).toContain('내일 예정 1/3');
+    expect(txt(screen.getByTestId('sf-calendar').querySelector('.sh'))).toContain('내일 예약 1/3');
+    expect(txt(screen.getByTestId('sf-tl-sum'))).toContain('내일 빈 채널 2');
+    expect(screen.getByTestId('sf-tl-UCstranger')).toBeTruthy(); // a booking on an unknown channel still gets its own row
   });
 
   it('pipeline says 미보고 for gate failures when status.json carries no array, 없음 only for an empty one', () => {
@@ -146,27 +153,64 @@ describe('ShortsFactoryHome', () => {
     expect(txt(screen.getByTestId('sf-pipeline'))).toContain('게이트 실패없음');
   });
 
-  it('calendar: two KST weeks from Monday, today and tomorrow marked, scheduled and published listed, a short tomorrow flagged', () => {
+  it('예약표: channel rows × day columns, today..+3 by default, 2주 on demand; one slot = thumb placeholder, time, one-line title, status chip', () => {
     render(<ShortsFactoryHome sf={FULL} now={NOW} />);
     const cal = screen.getByTestId('sf-calendar');
-    expect(cal.querySelectorAll('.sf-day')).toHaveLength(2);
+    expect(cal.querySelector('details')).toBeNull(); // no "영상 제목 보기" toggles any more
+    expect(txt(cal)).not.toContain('영상 제목 보기');
+    const heads = within(cal).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(heads).toEqual(['채널', '11-01 일오늘', '11-02 월내일', '11-03 화', '11-04 수']);
+    expect(within(cal).getAllByRole('row').slice(1)).toHaveLength(3); // the three known channels
+    const today = screen.getByTestId(`sf-tl-${CH1}-2026-11-01`);
+    const slot = within(today).getByTestId('sf-slot');
+    expect(slot.dataset.state).toBe('published');
+    expect(txt(slot)).toContain('18:00');
+    expect(slot.querySelector('.sf-slot-title')!.getAttribute('title')).toBe('오늘 올라간 것');
+    expect(slot.querySelector('.sf-thumb.sf-thumb-ph')).toBeTruthy(); // no thumbnail path → placeholder
+    expect(txt(slot.querySelector('.sf-slot-chip'))).toBe('게시됨');
+    const tm = screen.getByTestId(`sf-tl-${CH1}-2026-11-02`);
+    expect(within(tm).getByTestId('sf-slot').dataset.state).toBe('scheduled');
+    expect(txt(tm)).toContain('예약됨');
+    const gap = screen.getByTestId(`sf-tl-${CH3}-2026-11-02`);
+    expect(gap.className).toContain('gap');
+    expect(txt(gap)).toContain('예약 없음');
+    expect(txt(screen.getByTestId('sf-tl-sum'))).toContain('오늘 예약 1');
+    expect(txt(screen.getByTestId('sf-tl-sum'))).toContain('게시 확인 1');
+    expect(txt(cal.querySelector('.sh'))).toContain('내일 예약 2/3');
     fireEvent.click(within(cal).getByRole('button', { name: '2주 보기' }));
-    const days = within(cal).getAllByRole('listitem').filter((li) => li.className.includes('sf-day'));
-    expect(days).toHaveLength(14);
-    expect(days[0]!.getAttribute('data-testid')).toBe('sf-day-2026-10-26');
-    const today = screen.getByTestId('sf-day-2026-11-01');
-    expect(today.className).toContain('today');
-    expect(txt(today)).toContain('오늘');
-    expect(txt(today)).toContain('18:00궁금한 1분');
-    expect(today.querySelector('.sf-it.published')).toBeTruthy();
-    const tomorrow = screen.getByTestId('sf-day-2026-11-02');
-    expect(tomorrow.className).toContain('tomorrow');
-    expect(tomorrow.className).toContain('gap'); // 2 of 3 channels booked
-    expect(txt(tomorrow)).toContain('예정 2/3');
-    expect(tomorrow.querySelectorAll('.sf-it.scheduled')).toHaveLength(2);
-    expect(txt(screen.getByTestId('sf-day-2026-11-05'))).toContain('18:00궁금한 1분');
-    expect(txt(screen.getByTestId('sf-day-2026-11-08'))).toContain('—');
-    expect(txt(cal)).toContain('내일 예정 2/3');
+    expect(within(cal).getAllByRole('columnheader')).toHaveLength(15);
+    expect(within(screen.getByTestId(`sf-tl-${CH1}-2026-11-05`)).getByTestId('sf-slot').dataset.state).toBe('scheduled');
+    expect(txt(screen.getByTestId(`sf-tl-${CH1}-2026-11-08`))).toContain('—');
+  });
+  it('예약표: a booking whose time passed is 시각 지남 until the channel collector sees it public, then 게시됨', () => {
+    const later = NOW + 26 * 3600_000; // 11-02 22:00 KST: both 11-02 bookings are past
+    const sf = buildShortsView({ status: j(STATUS), channels: j({ ...CHANNELS, channels: CHANNELS.channels.map((c) => c.id === CH2 ? { ...c, videos: [{ id: 'ep-043', title: 'tomorrow 9am', views: 1 }, ...(c.videos ?? [])] } : c) }), history: HISTORY, probes: PROBES_OK, probeNote: null }, later);
+    render(<ShortsFactoryHome sf={sf} now={later} />);
+    const seen = within(screen.getByTestId(`sf-tl-${CH2}-2026-11-02`)).getByTestId('sf-slot');
+    expect(seen.dataset.state).toBe('published');
+    expect(seen.querySelector('.sf-slot-chip')!.getAttribute('title')).toContain('공개된 것을 확인');
+    const late = within(screen.getByTestId(`sf-tl-${CH1}-2026-11-02`)).getByTestId('sf-slot');
+    expect(late.dataset.state).toBe('late');
+    expect(txt(late)).toContain('시각 지남');
+  });
+  it('예약표: the longest real title stays one clipped line (ellipsis, full text in the tooltip), never wrapping into the next cell', () => {
+    const REAL = "Everyone says hotter pans dry water faster. It's the opposite 🍳 #shorts"; // longest title in the live status.json (2026-11-10)
+    const LONG = '매일 아침 편의점 알바생이 폐기 직전 삼각김밥을 경비 아저씨께 몰래 드렸더니 일주일 뒤 벌어진 믿기 힘든 반전 이야기 끝까지 보세요 #shorts';
+    const sf = buildShortsView({ status: j({ ...STATUS, scheduled: [{ channel_id: CH3, video_id: 'long', title: LONG, publish_at: '2026-11-02T20:00:00+09:00' }, { channel_id: CH3, video_id: 'real', title: REAL, publish_at: '2026-11-03T20:00:00+09:00' }, ...STATUS.scheduled] }), channels: j(CHANNELS), history: HISTORY, probes: PROBES_OK, probeNote: null }, NOW);
+    render(<ShortsFactoryHome sf={sf} now={NOW} />);
+    const slot = within(screen.getByTestId(`sf-tl-${CH3}-2026-11-02`)).getByTestId('sf-slot');
+    const title = slot.querySelector('.sf-slot-title')!;
+    expect(title.getAttribute('title')).toBe(LONG);
+    expect(title.textContent).toBe(LONG);
+    expect(within(screen.getByTestId(`sf-tl-${CH3}-2026-11-03`)).getByTestId('sf-slot').querySelector('.sf-slot-title')!.getAttribute('title')).toBe(REAL);
+    // structure the CSS clips: the title is the only shrinking track (minmax(0, 1fr)) between fixed thumb/time and the chip
+    expect(Array.from(slot.children).map((c) => c.className)).toEqual(['sf-thumb sf-thumb-ph', 'sf-slot-tm', 'sf-slot-title', 'sf-badge info sf-slot-chip']);
+    const css = readFileSync(path.join(__dirname, 'shorts.css'), 'utf8');
+    expect(css).toMatch(/\.sf-slot \{[^}]*grid-template-columns: 28px auto minmax\(0, 1fr\) auto/);
+    expect(css).toMatch(/\.sf-slot-title \{[^}]*overflow: hidden; text-overflow: ellipsis; white-space: nowrap/);
+    expect(css).toMatch(/@media \(max-width: 640px\) \{[^@]*\.sf-tl \{ display: block; \}/); // 390: rows fold into per-channel blocks
+    expect(css).toMatch(/\.sf-slot \{[^}]*grid-template-columns: 28px minmax\(0, 1fr\) auto; grid-template-areas: "th ti ti" "th tm ch"/); // wide: the title owns line 1
+    expect(css).not.toMatch(/\.sf-thumb\.ph\b/); // .ph is the page header (sticky); the placeholder must not reuse it
   });
   it('pipeline and log: routine, render, gates, queue, disk, Claude verdicts (sanitized) and Codex; the log tail is a pre', () => {
     render(<ShortsFactoryHome sf={FULL} now={NOW} />);
@@ -201,7 +245,7 @@ describe('ShortsFactoryHome', () => {
     expect(txt(screen.getByTestId('sf-channels'))).toContain('채널 데이터 없음');
     expect(txt(screen.getByTestId('sf-platforms'))).toContain('채널 데이터 없음');
     expect(txt(screen.getByTestId('sf-calendar'))).toContain('제작 상태 없음 · 예정·게시를 그릴 수 없다');
-    expect(screen.getByTestId('sf-calendar').querySelectorAll('.sf-day.gap')).toHaveLength(0); // no channels → nothing to flag
+    expect(screen.getByTestId('sf-calendar').querySelectorAll('.sf-tl-cell.gap')).toHaveLength(0); // no channels → nothing to flag
     const p = txt(screen.getByTestId('sf-pipeline'));
     expect(p).toContain('미보고');
     expect(p).toContain('측정 불가');
@@ -216,7 +260,8 @@ describe('ShortsFactoryHome', () => {
     expect(screen.getByTestId('sf-calendar').className).toContain('sf-cal-off');
     expect(txt(screen.getByTestId('sf-calendar'))).toContain('자리표시자 · 예약 정보 없음');
     expect(txt(screen.getByTestId('sf-alerts'))).toContain('내일(11-02) 예약 확인 불가');
-    expect(txt(screen.getByTestId('sf-day-2026-11-02'))).not.toContain('예정 0/3');
+    expect(screen.getByTestId('sf-calendar').querySelectorAll('.sf-tl-cell.gap')).toHaveLength(0);
+    expect(screen.queryByTestId('sf-tl-sum')).toBeNull();
   });
   it('적용 현황: chips count every status plus 미분류, the table is newest first with links, type words, badges and clipped cells; a chip filters', () => {
     render(<ShortsFactoryHome sf={LEDGERED} now={NOW} />);
@@ -271,6 +316,17 @@ describe('ShortsFactoryHome', () => {
     render(<ShortsFactoryHome sf={buildShortsView({ status: j(STATUS), channels: j(CHANNELS), history: null, ledger: '{"generated_at":"2026-11-01T19:30:00+09:00","items":[]}', probes: PROBES_OK, probeNote: null }, NOW)} now={NOW} />);
     expect(txt(screen.getByTestId('sf-ledger'))).toContain('항목 없음');
   });
+  it('예약표: empty tomorrow slots offer one 빈 칸 예약안 만들기 run, whose brief has no risk word (it starts, not filed to 정하실 일)', () => {
+    const api = { tabRun: vi.fn(async () => ({ say: '시작했어요' })) } as unknown as CtlApi;
+    render(<CtlProvider value={{ feed: { api, state: null, runs: null, error: null, refresh() {} }, compose() {} }}><ShortsFactoryHome sf={FULL} now={NOW} /></CtlProvider>);
+    const why = screen.getByTestId('sf-tl-why');
+    expect(why.querySelectorAll('[data-tab-run]')).toHaveLength(1);
+    expect(why.querySelector('[data-tab-run]')!.getAttribute('data-tab-run')).toBe('video:schedule:fill-tomorrow');
+    expect(document.querySelectorAll('[data-tab-run]')).toHaveLength(1);
+    const brief = PLAN_BRIEF(['궁금한 1분', '썰 한 스푼'], { generatedToday: 25, uploadWaiting: 80, autoReady: 0, channels: 10, at: null });
+    expect(risksOf(`빈 칸 예약안 만들기\n${brief}`)).toEqual([]);
+    expect(brief).toContain('금지:');
+  });
   it('formats Seoul time', () => {
     expect(kst('2026-11-01T10:54:00.000Z')).toBe('11-01 19:54');
     expect(kst('2026-11-01T15:30:00Z')).toBe('11-02 00:30');
@@ -296,6 +352,29 @@ describe('플랫폼 배포 매트릭스', () => {
     expect(txt(screen.getByTestId('sf-dist-blockers'))).toContain('닉네임 변경 잠금');
     expect(txt(screen.getByTestId('sf-dist-blockers'))).not.toContain('계정 없음');
     expect(txt(screen.getByTestId('sf-ds-boil'))).toContain('게시*');
+  });
+  it('계정 없음 · 막힘 cells get one 해결 button; it opens 원인 조사 / 고쳐서 다시 for that cell (video:platform:<채널>:<플랫폼>)', async () => {
+    expect(stuckCell(DISTED.distribution!, 'gunggeum-1min', 'youtube')).toBeNull();
+    const tk = stuckCell(DISTED.distribution!, 'gunggeum-1min', 'tiktok')!;
+    expect(tk.why).toContain('닉네임 변경 잠금');
+    expect(tk.why).not.toContain('abc123secret');
+    const calls: string[] = [];
+    const api = {
+      cardAct: vi.fn(async (b: { action: string; card: { key: string; mode?: string; who?: string } }) => { calls.push(`${b.action} ${b.card.key} ${b.card.mode} ${b.card.who}`); return { record: { id: 'r1', card: b.card.key, action: b.action, at: new Date(NOW).toISOString() }, say: '시작했어요' }; }),
+    } as unknown as CtlApi;
+    render(<CtlProvider value={{ feed: { api, state: null, runs: null, error: null, refresh() {} }, compose() {} }}><ShortsFactoryHome sf={DISTED} now={NOW} /></CtlProvider>);
+    expect(screen.queryByTestId('sf-fix-gunggeum-1min-youtube')).toBeNull();
+    expect(screen.queryByTestId('sf-fix-panel')).toBeNull();
+    fireEvent.click(screen.getByTestId('sf-fix-gunggeum-1min-tiktok'));
+    const panel = screen.getByTestId('sf-fix-panel');
+    expect(panel.querySelector('[data-card]')!.getAttribute('data-card')).toBe('video:platform:gunggeum-1min:tiktok');
+    expect([...panel.querySelectorAll('[data-card-act]')].map((b) => b.getAttribute('data-card-act'))).toEqual(['investigate', 'repair']);
+    fireEvent.click(panel.querySelector('[data-card-act="investigate"]')!);
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getAllByRole('button').at(-1)!);
+    await waitFor(() => expect(calls).toEqual(['investigate video:platform:gunggeum-1min:tiktok video 영상 스튜디오']));
+    // a second press on the same 해결 closes it
+    fireEvent.click(screen.getByTestId('sf-fix-gunggeum-1min-tiktok'));
+    expect(screen.queryByTestId('sf-fix-panel')).toBeNull();
   });
   it('falls back to the channels.json platform table without a distribution block', () => {
     render(<ShortsFactoryHome sf={FULL} now={NOW} />);
