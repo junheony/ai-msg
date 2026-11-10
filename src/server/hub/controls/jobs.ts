@@ -245,7 +245,23 @@ export async function procInfo(pid: number): Promise<ProcInfo | null> {
   } catch { return null; }
 }
 
-const liveSpawn = (argv: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; logFile: string }): Promise<number> => new Promise((resolve, reject) => {
+/**
+ * Under systemd (the hub's ai-msg.service, the autopilot/loop oneshots) a detached child still sits in the parent unit's
+ * cgroup: the oneshot logs "Unit process … remains running after unit stopped" for every job it started, and the hub's
+ * KillMode=mixed would end hub-started jobs on a restart. `systemd-run --user --scope` moves the job into its own
+ * msg-job-<folder>-<time>.scope (same PID: the scope execs the command), so it outlives and is not counted in its
+ * starter. Outside systemd (no INVOCATION_ID), with MSG_JOB_SCOPE=0, or without systemd-run the argv is unchanged.
+ */
+export function scopedArgv(argv: string[], o: { cwd: string; env: NodeJS.ProcessEnv; nowMs: number; systemdRun: string | null }): string[] {
+  if (!o.systemdRun || !o.env.INVOCATION_ID || !o.env.XDG_RUNTIME_DIR || o.env.MSG_JOB_SCOPE === '0') return argv;
+  const folder = path.basename(o.cwd).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'job';
+  return [o.systemdRun, '--user', '--scope', '--quiet', '--collect', `--unit=msg-job-${folder}-${o.nowMs.toString(36)}`, '--', ...argv];
+}
+
+const SYSTEMD_RUN = ['/usr/bin/systemd-run', '/bin/systemd-run'].find((f) => fsSync.existsSync(f)) ?? null;
+
+const liveSpawn = (argv0: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; logFile: string }): Promise<number> => new Promise((resolve, reject) => {
+  const argv = scopedArgv(argv0, { cwd: opts.cwd, env: { ...process.env, ...opts.env }, nowMs: Date.now(), systemdRun: SYSTEMD_RUN });
   const fd = fsSync.openSync(opts.logFile, 'a', 0o600);
   try {
     const child = spawn(argv[0]!, argv.slice(1), { cwd: opts.cwd, env: opts.env, detached: true, stdio: ['ignore', fd, fd] });
