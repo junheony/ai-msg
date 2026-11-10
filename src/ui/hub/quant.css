@@ -6,3 +6,5 @@
 .hub-page[data-mode="quant"] .hs-rows dd { margin-left: auto; max-width: 100%; }
 /* 에이전트별 작업 카드: stacked rows start at the left edge (the rule above right-aligns figures). */
 .hub-page[data-mode="quant"] .hs-rows.stack dd { margin-left: 0; }
+/* G1 최종 판정 카드: 이유가 여러 줄(미달 기준마다 한 줄)로 온다 — 줄바꿈을 지키고 왼쪽 정렬. */
+.hub-page[data-mode="quant"] .hs-rows.stack dd { text-align: left; white-space: pre-line; }

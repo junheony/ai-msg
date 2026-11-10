@@ -383,7 +383,45 @@ function rdeps(over: { files?: Record<string, string | undefined>; size?: Record
 describe('QUANT current research', () => {
   it('a verdict file leads even when the daily tallies are gone (verdict is checked before 자료 없음)', async () => {
     const m = await collectQuant(deps({ ...FULL, files: { ...FULL.files, [`${G1}/out/G1_verdict.json`]: JSON.stringify({ verdict: 'FAIL' }) } }));
-    expect(m.page!.headline).toBe('G1 PAPER 판정 FAIL');
+    expect(m.page!.headline).toBe('G1 PAPER 최종 불통과 — 결과 파일에 기준별 값이 없음');
+  });
+  // The real runner file (g1_runner.py write_summary): `final: true` + boolean `PASS`, no verdict/status string.
+  const FINAL_CRIT = { ...CRITERIA, '1 N>=1000 & days>=7': true, '7 timeout<=15% & DD>=-50만': false };
+  const finalFile = (over: Record<string, unknown> = {}) => JSON.stringify({ day: '2026-11-09', criteria: FINAL_CRIT, v4_mid: { ...v4(1458, 24.9), days: 7, timeout: 0.1701, symday_pos: 0.744, h1: 35.3, h2: 14.0 }, v4_pess: v4(1758, 11.19), worst_dd_krw: -11903.8, smoke: false, final: true, PASS: false, ...over });
+  const NOW_END = Date.parse('2026-11-10T03:00:00Z'); // 11-10 12:00 KST, after the 7-day window
+  it('reads the runner\'s boolean PASS: 불통과 with the missed criterion as numbers, never "판정 값 없음"', async () => {
+    const m = await collectQuant(rdeps({ now: NOW_END, files: { [`${G1}/out/G1_verdict.json`]: finalFile() } }));
+    expect(m.page!.headline).toBe('G1 PAPER 최종 불통과 — 7번 미달: 시간초과 청산 17.0% (기준 15% 이하)');
+    expect(JSON.stringify(m)).not.toMatch(/판정 판정|판정 값 없음/);
+    expect(m.page!.decision).not.toMatch(/판정/); // fixture HS hash item only; the verdict asks nothing of the owner here
+    expect(m.page!.sections[0]).toMatchObject({ kind: 'cards', title: 'G1 최종 판정' });
+    const [v] = cards(m.page!.sections, /^G1 최종 판정/);
+    expect(v).toMatchObject({ badge: '불통과', badgeTone: 'bad', stack: true, note: expect.stringContaining('QUANT 채팅에서 승인') });
+    expect(row(v!, /이유/)!.value).toBe('8개 기준 중 7개 충족 · 1개 미달\n7번 미달: 시간초과 청산 17.0% (기준 15% 이하)');
+    expect(row(v!, /다음에 할 일/)!.value).toMatch(/시간초과를 줄이는 조건.*7일 모의 거래를 다시.*QUANT 채팅/);
+    // shown once: the run card and the model card no longer repeat the verdict / the interim tally
+    const [g1, model] = cards(m.page!.sections, /^지금 검증 중/);
+    expect(row(g1!, /최종 판정/)).toBeUndefined();
+    expect(row(model!, /8개 기준/)).toBeUndefined();
+    const crit = section(m.page!.sections, /^8개 기준/) as { title: string; open: boolean; items: { text: string; level: string }[] };
+    expect(crit).toMatchObject({ title: '8개 기준 — 최종 · 실제값 / 기준값', open: true });
+    expect(crit.items[0]).toMatchObject({ level: 'ok', text: expect.stringContaining('현재 1,458건 · 7일') });
+    expect(crit.items[6]).toMatchObject({ level: 'warn', text: expect.stringContaining('시간초과 17%') });
+    expect(m.page!.kpis.find((k) => k.label === 'G1 기준 충족')).toMatchObject({ value: '7/8', status: 'bad', hint: '최종 · 불통과' });
+  });
+  it('PASS: true → 통과, and the next step still waits for the QUANT chat (no automatic live)', async () => {
+    const m = await collectQuant(rdeps({ now: NOW_END, files: { [`${G1}/out/G1_verdict.json`]: finalFile({ PASS: true, criteria: { ...FINAL_CRIT, '7 timeout<=15% & DD>=-50만': true } }) } }));
+    expect(m.page!.headline).toBe('G1 PAPER 최종 통과 — 8개 기준 모두 충족');
+    const [v] = cards(m.page!.sections, /^G1 최종 판정/);
+    expect(v).toMatchObject({ badge: '통과', badgeTone: 'ok' });
+    expect(row(v!, /다음에 할 일/)!.value).toMatch(/오너 승인.*QUANT 채팅/);
+  });
+  it('a smoke-run or non-final file is not a verdict', async () => {
+    for (const over of [{ smoke: true }, { final: false }]) {
+      const m = await collectQuant(rdeps({ files: { [`${G1}/out/G1_verdict.json`]: finalFile(over) } }));
+      expect(m.page!.headline).toBe('G1 PAPER 5/7일 — 최종 판정 11/10 00:45 이후');
+      expect(section(m.page!.sections, /^G1 최종 판정/)).toBeUndefined();
+    }
   });
   it('leads with G1 PAPER 5/7 as pending — a verdict needs its own file, never an automatic PASS', async () => {
     const m = await collectQuant(rdeps());

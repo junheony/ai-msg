@@ -250,7 +250,8 @@ export const fmtWon = (v: number): string => {
 const fmtBp = (v: number): string => `${v >= 0 ? '+' : ''}${fmtNum(v, 2)}bp`;
 const signStatus = (v: number | null): 'ok' | 'bad' | 'info' => (v === null ? 'info' : v >= 0 ? 'ok' : 'bad');
 /** G1 8개 기준 → 쉬운 말 한 줄씩. 정의는 G1_PREREG §4 · g1_runner.py criteria() 그대로(전부 mid 기준, #8만 pess). 단위: 평균·구간 = bp(수수료 차감 후), 낙폭 = 원(KRW). */
-export function g1CriteriaItems(g1: G1Reading): { text: string; level: 'ok' | 'warn' | 'info'; hint: string }[] {
+interface G1Row { n: number; q: string; now: string; goal: string; code: string; pass: boolean | null; why: string }
+function g1Rows(g1: G1Reading): G1Row[] {
   const mid = g1.models.find((m) => m.key === 'mid') ?? null;
   const pess = g1.models.find((m) => m.key === 'pess') ?? null;
   const bp = (v: number | null | undefined): string => (v === null || v === undefined ? '값 없음' : fmtBp(v));
@@ -266,8 +267,36 @@ export function g1CriteriaItems(g1: G1Reading): { text: string; level: 'ok' | 'w
     { n: 7, q: '시간초과 청산이 적고 최대낙폭이 −50만원 안쪽인가', now: `시간초과 ${mid?.timeout == null ? '값 없음' : `${fmtNum(mid.timeout * 100, 1)}%`} · 최대낙폭 ${g1.worstDd === null ? '값 없음' : `${g1.worstDd < 0 ? '−' : '+'}${fmtInt(Math.abs(g1.worstDd))}원`}`, goal: '시간초과 15% 이하 · 낙폭 −50만원 이내', code: 'timeout<=15% & DD>=-50만' },
     { n: 8, q: '비용을 비관적으로 잡아도 평균이 플러스인가', now: bp(pess?.mean), goal: '0bp 초과 (비관 모형)', code: 'pess mean>0' },
   ];
-  return rows.map((r) => {
-    const pass = find(r.n);
+  // #7 has two parts: say which one missed, with the number against its bar.
+  const why7 = (): string => {
+    const parts: string[] = [];
+    if (mid?.timeout != null && mid.timeout > 0.15) parts.push(`시간초과 청산 ${(mid.timeout * 100).toFixed(1)}% (기준 15% 이하)`);
+    if (g1.worstDd !== null && g1.worstDd < -500_000) parts.push(`최대낙폭 −${fmtInt(Math.abs(g1.worstDd))}원 (기준 −50만원 이내)`);
+    return parts.join(' · ');
+  };
+  return rows.map((r) => ({ ...r, pass: find(r.n), why: (r.n === 7 ? why7() : '') || `${r.now} (기준 ${r.goal})` }));
+}
+/** The final result in words: chip, one or two reason lines (failed criteria with actual vs bar), what to do next. Null before the verdict file. */
+export function g1Outcome(g1: G1Reading): { pass: boolean | null; chip: string; reasons: string[]; next: string } | null {
+  if (!g1.verdict) return null;
+  const rows = g1Rows(g1);
+  const failed = rows.filter((r) => r.pass === false);
+  const known = rows.filter((r) => r.pass !== null).length;
+  const pass = g1.verdict.pass;
+  if (pass === null) return { pass, chip: '판정 값 없음', reasons: ['결과 파일은 있지만 통과 여부 값이 비어 있음 — 퀀트 채팅에서 결과 파일 확인 필요'], next: '퀀트 채팅에서 결과 파일이 왜 비었는지 먼저 확인합니다.' };
+  if (pass) return { pass, chip: '통과', reasons: [`8개 기준 ${known}개 모두 충족 (실주문 없는 7일 모의 거래 기준)`], next: '8개 기준을 모두 넘었습니다. 다음 단계인 소액 실거래 시험(G2)은 오너 승인이 있어야 시작되며, QUANT 채팅에서 승인합니다.' };
+  const n7only = failed.length === 1 && failed[0]!.n === 7;
+  return {
+    pass, chip: '불통과',
+    reasons: known === 0 ? ['결과 파일에 기준별 값이 없음'] : [`8개 기준 중 ${known - failed.length}개 충족 · ${failed.length}개 미달`, ...failed.slice(0, 3).map((r) => `${r.n}번 미달: ${r.why}`)],
+    next: n7only
+      ? '수익 기준은 넘었지만 시간초과 청산이 많아 불통과입니다. 정해 둔 기준은 바꾸지 않으므로 이번 결과로 실거래는 하지 않습니다. 다음은 시간초과를 줄이는 조건(오래 안 팔리는 종목 빼기, 보유 시간 조정)을 연구하고, 새 기준을 미리 정한 뒤 7일 모의 거래를 다시 돌리는 것입니다. 시작은 QUANT 채팅에서 정합니다.'
+      : '미달한 기준을 고치는 연구를 먼저 하고, 새 기준을 미리 정한 뒤 7일 모의 거래를 다시 돌립니다. 이번 결과로 실거래는 하지 않습니다. 시작은 QUANT 채팅에서 정합니다.',
+  };
+}
+export function g1CriteriaItems(g1: G1Reading): { text: string; level: 'ok' | 'warn' | 'info'; hint: string }[] {
+  return g1Rows(g1).map((r) => {
+    const pass = r.pass;
     return {
       text: `${r.n}. ${r.q} — 현재 ${r.now} / 목표 ${r.goal}`,
       level: pass === true ? 'ok' as const : pass === false ? 'warn' as const : 'info' as const,
@@ -406,6 +435,7 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const passN = g1.criteria.filter((c) => c.pass === true).length;
   const failC = g1.criteria.filter((c) => c.pass === false);
   const finalAt = g1.periodTo ? `${g1.periodTo.slice(5).replace('-', '/')} 00:45 이후` : '미상';
+  const outcome = g1Outcome(g1);
   const MODEL_KO: Record<string, string> = { mid: '중간 (mid)', pess: '비관 (pess)', opt: '낙관 (opt) · 참고' };
   const g1Card: HubCardItem = {
     title: 'G0b V4 · G1 PAPER', badge: 'PAPER ONLY',
@@ -413,7 +443,7 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
     sub: `7일 전진검증 · ${g1.periodFrom ? `${g1.periodFrom.slice(5).replace('-', '/')}–${g1.periodTo?.slice(5).replace('-', '/') ?? '?'}` : '기간 미상'} · 실주문 없음`,
     rows: [
       { label: '진행', value: g1.daysDone === null ? '—' : `${g1.daysDone}/${g1.daysNeeded}일 완료${g1.latestDay ? ` (${g1.latestDay.slice(5).replace('-', '/')}까지)` : ''}`, status: g1.data === 'fresh' ? 'ok' : g1.data === 'stale' ? 'warn' : 'info' },
-      { label: '최종 판정', value: g1.verdict ? `${g1.verdict.text} · ${fmtKst(g1.verdict.at)}` : `아직 없음 · ${finalAt} 결과 파일로`, status: g1.research === 'final-pass' ? 'ok' : g1.research === 'fail' ? 'bad' : 'info' },
+      ...(outcome ? [] : [{ label: '최종 판정', value: `아직 없음 · ${finalAt} 결과 파일로`, status: 'info' as const }]),
       { label: '프로세스', value: `${PROCESS_KO[g1.process]}${g1.alive === true ? ' (PID 확인)' : g1.alive === false ? ' (PID 없음)' : ''}`, status: g1.process === 'active' ? 'ok' : g1.process === 'retired' ? 'info' : 'warn' },
       { label: '심장박동', value: g1.heartbeatAt ? `${fmtKst(g1.heartbeatAt)} · ${agoFrom(g1.heartbeatAt, now)}` : '기록 없음', status: g1.heartbeatAt ? 'info' : 'warn' },
       { label: '일일 보고', value: g1.latestAt ? `${DATA_KO[g1.data]} · ${fmtKst(g1.latestAt)} 작성` : DATA_KO[g1.data], status: g1.data === 'fresh' ? 'ok' : g1.data === 'stale' || g1.data === 'missing' ? 'warn' : 'info' },
@@ -427,9 +457,9 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
     rows: [
       ...g1.models.map((m) => ({ label: MODEL_KO[m.key] ?? m.key, value: m.mean === null ? '—' : `${fmtBp(m.mean)}${m.ciLo !== null && m.ciHi !== null ? ` · 95% ${fmtNum(m.ciLo, 1)}~${fmtNum(m.ciHi, 1)}` : ''}${m.n !== null ? ` · ${fmtInt(m.n)}건` : ''}`, status: m.key === 'opt' ? 'info' as const : signStatus(m.mean) })),
       { label: '최악 낙폭 (mid)', value: g1.worstDd === null ? '—' : fmtWon(g1.worstDd) },
-      { label: '8개 기준 중간 현황', value: g1.criteria.length ? `${passN}/${g1.criteria.length} 충족${failC.length ? ` · 미충족: ${failC.map((c) => `${c.label.match(/^\d+/)?.[0] ?? ''}번`).join(', ')} (아래 8개 기준 참고)` : ''}` : '—', status: 'info' },
+      ...(outcome ? [] : [{ label: '8개 기준 중간 현황', value: g1.criteria.length ? `${passN}/${g1.criteria.length} 충족${failC.length ? ` · 미충족: ${failC.map((c) => `${c.label.match(/^\d+/)?.[0] ?? ''}번`).join(', ')} (아래 8개 기준 참고)` : ''}` : '—', status: 'info' as const }]),
     ],
-    note: '중간 현황은 판정이 아님 · 친구 계정 수익과 합산하지 않음',
+    note: outcome ? '친구 계정 수익과 합산하지 않음' : '중간 현황은 판정이 아님 · 친구 계정 수익과 합산하지 않음',
   };
 
   /* ── 현재: IOC 연구 ── */
@@ -535,26 +565,38 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   /* ── page ── */
   const activeJobs = iocJobs.filter((j) => j.process === 'active');
   // One fact: where G1 stands against its 7-day clock. mid, IOC and friends each have their own tile right below.
-  const headline = g1.verdict ? `G1 PAPER 판정 ${g1.verdict.text}`
+  const headline = outcome ? `G1 PAPER 최종 ${outcome.chip}${outcome.pass === false ? ` — ${outcome.reasons[1] ?? outcome.reasons[0]}` : outcome.pass ? ' — 8개 기준 모두 충족' : ' — 결과 파일 확인 필요'}`
     : g1.daysDone === null ? `G1 PAPER 자료 없음 — 최종 판정 ${finalAt}`
     : `G1 PAPER ${g1.daysDone}/${g1.daysNeeded}일 — 최종 판정 ${finalAt}`;
   const decisions: string[] = [];
   if (g1.process === 'inactive' && endMs !== null && now < endMs) decisions.push('G1 PAPER 프로세스 멈춤 확인');
   if (hsBad.length) decisions.push('HS_N4 저장 결과 해시 확인');
-  const decision = decisions.length ? decisions.join(' · ') : `정하실 일 없음 — G1 은 ${finalAt} 최종 결과 파일로 판정`;
+  const decision = decisions.length ? decisions.join(' · ')
+    : outcome ? '정하실 일 없음 — 다음 모의 거래·실거래 시작은 QUANT 채팅에서 승인'
+    : `정하실 일 없음 — G1 은 ${finalAt} 최종 결과 파일로 판정`;
   const kpis: HubKpi[] = [
-    kpi('G1 진행', g1.daysDone === null ? '—' : `${g1.daysDone}/${g1.daysNeeded}일`, { status: g1.data === 'fresh' ? 'ok' : g1.data === 'stale' ? 'warn' : 'info', hint: g1.latestDay ? `${g1.latestDay.slice(5)}까지 · 판정 ${finalAt}` : '일일 보고 없음' }),
+    kpi('G1 진행', g1.daysDone === null ? '—' : `${g1.daysDone}/${g1.daysNeeded}일`, { status: g1.data === 'fresh' ? 'ok' : g1.data === 'stale' ? 'warn' : 'info', hint: outcome ? '기간 끝남' : g1.latestDay ? `${g1.latestDay.slice(5)}까지 · 판정 ${finalAt}` : '일일 보고 없음' }),
     kpi('G1 mid 누적', mid?.mean === null || mid?.mean === undefined ? '—' : fmtBp(mid.mean), { status: signStatus(mid?.mean ?? null), hint: mid?.n !== null && mid?.n !== undefined ? `${fmtInt(mid.n)}건 · 시뮬레이션` : '시뮬레이션' }),
     kpi('G1 비관 누적', pess?.mean === null || pess?.mean === undefined ? '—' : fmtBp(pess.mean), { status: signStatus(pess?.mean ?? null), hint: pess?.n !== null && pess?.n !== undefined ? `${fmtInt(pess.n)}건 · 시뮬레이션` : '시뮬레이션' }),
-    kpi('G1 기준 충족', g1.criteria.length ? `${passN}/${g1.criteria.length}` : '—', { status: 'info', hint: '중간 현황 · 판정 아님' }),
+    kpi('G1 기준 충족', g1.criteria.length ? `${passN}/${g1.criteria.length}` : '—', outcome?.pass != null ? { status: outcome.pass ? 'ok' : 'bad', hint: `최종 · ${outcome.chip}` } : { status: 'info', hint: '중간 현황 · 판정 아님' }),
     kpi('G1 프로세스', PROCESS_KO[g1.process], { status: g1.process === 'active' ? 'ok' : g1.process === 'retired' ? 'info' : 'warn', hint: g1.heartbeatAt ? `심장박동 ${agoFrom(g1.heartbeatAt, now)}` : '' }),
     kpi('IOC 연구', activeJobs.length ? `${activeJobs.length}건 진행` : '진행 없음', { status: 'info', hint: iocJobs.filter((j) => j.research === 'blocked').length ? `막힘 ${iocJobs.filter((j) => j.research === 'blocked').length} · 진단 전용` : '진단 전용' }),
     kpi('친구 계정 7일', sumNet7 === null ? '—' : fmtWon(sumNet7), { status: 'info', hint: `실계좌 관측 ${accounts.length}개 · 별도` }),
   ];
   const sections: HubSection[] = [];
+  // The final result sits first, right under the headline: chip + why + what next. Trading stays in the QUANT chat.
+  if (outcome) sections.push(sec.cards('G1 최종 판정', [{
+    title: 'G0b V4 · 7일 모의 거래 결과', badge: outcome.chip, badgeTone: outcome.pass === true ? 'ok' : outcome.pass === false ? 'bad' : 'warn', stack: true,
+    sub: `${g1.periodFrom ? `${g1.periodFrom.slice(5).replace('-', '/')}–${g1.periodTo?.slice(5).replace('-', '/') ?? '?'}` : '기간 미상'} · 실주문 없음 · 결과 ${fmtKst(g1.verdict!.at)}`,
+    rows: [
+      { label: '이유', value: outcome.reasons.join('\n'), status: outcome.pass === true ? 'ok' : outcome.pass === false ? 'bad' : 'warn' },
+      { label: '다음에 할 일', value: outcome.next },
+    ],
+    note: '기준별 실제값·기준값은 아래 8개 기준 · 실거래·새 모의 거래 시작은 QUANT 채팅에서 승인',
+  }], { cols: 2, open: true }));
   if (g1Steps.length) sections.push(sec.steps(`G1 PAPER 7일 — ${g1.latestDay ? `${g1.latestDay.slice(5).replace('-', '/')}까지 완료` : '진행 미상'}`, g1Steps, { open: true, note: `최종 판정 ${finalAt}` }));
   sections.push(sec.cards('지금 검증 중', [g1Card, modelCard], { cols: 2, open: true, note: 'PAPER 전용 · 실주문 없음' }));
-  if (g1.criteria.length) sections.push(sec.list('8개 기준 — 중간 현황 · G0b V4 페이퍼(G1)', g1CriteriaItems(g1), { open: false, note: '전략 G0b V4 · 페이퍼 런 G1 · 실주문 없음 · 체결 모형 중간(mid), 8번만 비관(pess) · 단위: 평균·구간 bp(수수료 8bp 뺀 뒤, 1bp=0.01%) · 낙폭 원(KRW) · 판정 아님 · 규칙 변경 근거로 쓰지 않음 · 출처 G1_PREREG §4' }));
+  if (g1.criteria.length) sections.push(sec.list(outcome ? '8개 기준 — 최종 · 실제값 / 기준값' : '8개 기준 — 중간 현황 · G0b V4 페이퍼(G1)', g1CriteriaItems(g1), { open: !!outcome, note: `전략 G0b V4 · 페이퍼 런 G1 · 실주문 없음 · 체결 모형 중간(mid), 8번만 비관(pess) · 단위: 평균·구간 bp(수수료 8bp 뺀 뒤, 1bp=0.01%) · 낙폭 원(KRW) · ${outcome ? '최종 판정 기준 · 사전에 고정한 기준 그대로' : '판정 아님 · 규칙 변경 근거로 쓰지 않음'} · 출처 G1_PREREG §4` }));
   sections.push(sec.cards('IOC 연구', iocCards, { cols: 3, open: true, note: '연구 전용 · 실주문·수집기 제어 없음' }));
   sections.push(...agentSections(agentCards, now));
   sections.push(sec.table('HS_N4 저장 결과 — HOLD 3일', ['구간 (KST)', '회차', '결과', 'NONBN_COMB P / R / n', 'COMB P / R / n', '위약 P', '해시'], hsRows, { open: true, num: [], note: 'FOUND 는 정해 둔 재현 기준일 뿐 — 거래소 시각 기준 · 다른 팩에 노출된 날 · 독립성 미검증 · 실거래 허가나 수익 인증이 아님' }));
