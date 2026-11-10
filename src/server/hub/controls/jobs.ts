@@ -13,6 +13,7 @@ import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readMarks } from './autopilot-marks';
+import { importJobEvidence } from './job-evidence';
 import { DEFAULT_HUB_MODEL, engineArgv, explicitModel, isClaudeAccount, LIMIT_RE, readFablePct, seatModel, type ClaudeAccount, type ClaudeModel, type EngineId, CLAUDE_ACCOUNTS } from './engines';
 import type { RouteInput, RouteVerdict } from './router';
 import { mergeActivity, readActivity } from './activity';
@@ -461,6 +462,8 @@ export function createJobs(deps: JobsDeps) {
     }
     if (!jobDir) throw new JobError(409, '작업 폴더 이름을 정하지 못했습니다');
     const cwd = o.cwd || jobDir;
+    const evidenceSource = o.loop?.fix ? o.loop.from : o.rerunOf;
+    if (evidenceSource) await importJobEvidence(resolveRun(evidenceSource).dir, jobDir);
     const heading = /^#\s/m.test(o.brief) ? '' : `# ${o.title}\n\n`;
     await fs.writeFile(path.join(jobDir, 'BRIEF.md'), heading + o.brief.trim() + '\n' + rulesFooter(jobDir, cwd, home), { mode: 0o644 });
     let account: string = o.engine;
