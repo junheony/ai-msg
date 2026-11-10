@@ -19,6 +19,10 @@ export const ENGINE_LABEL: Record<RouteEngine, string> = { sonnet: 'Sonnet', opu
 /** The router's verdict in one line: "MSG 허브 · 디자인 · 긴급 2 · Fable". */
 export const routeText = (v: RouteVerdict) => [v.project ?? '프로젝트 미정', KIND_LABEL[v.kind], `긴급 ${v.urgency}`, ENGINE_LABEL[v.engine]].join(' · ');
 
+/** A pending request this old folds under 오래됨 (승인함) and leaves 정하실 일: it is still there, just not up front. */
+export const APPROVAL_OLD_MS = 24 * 3600_000;
+export const isOldApproval = (a: Pick<ApprovalItem, 'createdAt'>, now: number): boolean => now - Date.parse(a.createdAt) > APPROVAL_OLD_MS;
+
 export interface ModeControls { locked: boolean; cwd: string | null; bot: string | null; pending: number }
 
 export interface ControlsState {

@@ -17,7 +17,7 @@ const T = Date.parse('2026-11-02T03:00:00Z');
 const feed: HubFeed = { status: hubStatusFixture(T), error: null, fetchedAt: T, loading: false, refresh: () => {} };
 const LOCK = 'QUANT/해당 채팅에서만 승인';
 
-const appr = (o: Partial<ApprovalItem>): ApprovalItem => ({ id: 'a1', from: 'shorts-bot', mode: 'video', kind: 'generic', title: 'Upload ep 5', detail: '', links: [], createdAt: '2026-11-02T02:50:00Z', locked: null, hook: false, ...o });
+const appr = (o: Partial<ApprovalItem>): ApprovalItem => ({ id: 'a1', from: 'shorts-bot', mode: 'video', kind: 'generic', title: 'Upload ep 5', detail: '', links: [], createdAt: new Date(Date.now() - 10 * 60_000).toISOString(), locked: null, hook: false, ...o });
 const run = (o: Partial<RunItem>): RunItem => ({ id: 'jobs:20261102-x', root: 'jobs', name: '20261102-x', path: '~/jobs/20261102-x', title: 'Polish copy', mode: 'msg', engine: 'claude', account: 'b', launchedByMsg: true, pids: [{ pid: 4242, alive: true, source: 'msg', file: 'msg-job.json', stoppable: true, why: null }], alive: true, startedAt: '2026-11-02T02:30:00Z', endedAt: null, elapsedMs: 1_800_000, status: null, statusKind: 'none', limitHit: false, hasReport: false, hasLog: true, locked: null, cwd: '~/ai-msg', updatedAt: '2026-11-02T02:59:00Z', ...o });
 
 function state(o: Partial<ControlsState> = {}): ControlsState {
@@ -100,6 +100,32 @@ describe('hub controls on the 개요', () => {
     view(fakeApi().api, 'trading', () => {});
     await screen.findByTestId('hub-mode-trading');
     expect(screen.queryByTestId('ctl-acts-trading')).toBeNull();
+  });
+
+  it('a request waiting over 24 hours folds under 오래됨 — once, still decidable — and leaves 결정할 것 and 정하실 일', async () => {
+    localStorage.clear();
+    const s = state();
+    const old = new Date(Date.now() - 30 * 3600_000).toISOString();
+    s.approvals.pending = [appr({ id: 'a1' }), appr({ id: 'o1', title: 'Old merge', createdAt: old }), appr({ id: 'o2', mode: 'trading', title: 'Old trading', createdAt: old, locked: 'mode trading', lockedLabel: LOCK })];
+    const { api, calls } = fakeApi(s);
+    view(api, 'home');
+    const block = await screen.findByTestId('ov-decide');
+    await waitFor(() => expect(block.querySelectorAll('[data-decide]')).toHaveLength(1));
+    expect(block.querySelector('[data-decide="o1"]')).toBeNull();
+    expect(within(block).getByTestId('ov-decide-old').textContent).toContain('24시간 넘은 요청 1건');
+    const inbox = await screen.findByTestId('approval-inbox');
+    expect(inbox.textContent).toContain('결정할 것 1건 · 오래됨 2건');
+    const fold = within(inbox).getByTestId('approval-old-fold') as HTMLDetailsElement;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector('summary')!.textContent).toBe('오래됨 2건 · 24시간 넘게 대기');
+    // each request in one list only
+    expect(inbox.querySelectorAll('[data-testid="approval-o1"]')).toHaveLength(1);
+    expect(inbox.querySelectorAll('[data-testid="approval-o2"]')).toHaveLength(1);
+    expect(within(inbox).queryByTestId('approval-locked-fold')).toBeNull();
+    fireEvent.click(within(within(fold).getByTestId('approval-o1')).getByRole('button', { name: '승인' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '승인' }));
+    await waitFor(() => expect(calls).toContain('decide o1 approve'));
+    expect(within(within(fold).getByTestId('approval-o2')).getByTestId('approval-locked')).toBeTruthy();
   });
 
   it('collapses to a strip when nothing is hub-decidable on a mode page', async () => {

@@ -320,7 +320,7 @@ export interface UsageAuditDeps {
   root: string;
   now?: () => number;
   runs: () => Promise<RunItem[]>;
-  approvals: { request(o: { title: string; detail: string; from: string; mode?: string }): Promise<string> };
+  approvals: { request(o: { title: string; detail: string; from: string; mode?: string; key?: string }): Promise<string> };
   /** The facts; default = the live collectors. Tests pass their own. */
   facts?: (runs: RunItem[], now: number) => Promise<AuditFacts>;
 }
@@ -353,7 +353,7 @@ export function createUsageAudit(d: UsageAuditDeps) {
       const rel = file.startsWith(d.home + '/') ? `~/${file.slice(d.home.length + 1)}` : file;
       const top = items.filter((i) => i.verdict !== '유지').slice(0, 12).map((i) => `- [${i.verdict}] ${i.area} ${i.name} — ${i.why} (절감: ${i.saving})`);
       const approval = await d.approvals.request({
-        title: `사용량 감사 ${day}: 정지 ${n('정지')} · 삭제 ${n('삭제')} · 축소 ${n('축소')}`, from: 'msg-usage-audit', mode: 'msg',
+        title: `사용량 감사 ${day}: 정지 ${n('정지')} · 삭제 ${n('삭제')} · 축소 ${n('축소')}`, from: 'msg-usage-audit', mode: 'msg', key: 'msg-usage-audit', // today's audit replaces yesterday's card
         detail: [`감사는 제안만 합니다 — 아무것도 멈추거나 지우지 않았습니다. 전체 목록: ${rel}`, '', ...top, items.length > top.length ? `…외 ${items.length - top.length}건 (위키 참고)` : ''].join('\n').trim(),
       }).catch(() => null);
       await fs.mkdir(p.dir, { recursive: true, mode: 0o700 });

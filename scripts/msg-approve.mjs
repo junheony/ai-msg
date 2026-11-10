@@ -5,9 +5,14 @@
 //                       [--detail "…" | --detail-file path] [--link "label=https://…"]…
 //                       [--pr-url URL --pr-base main --pr-head feat/x --files 3 --additions 120 --deletions 8]
 //                       [--deploy-target name --deploy-version v1.2] [--id custom-id]
+//                       [--key same-work-key] [--supersedes id[,id]] [--repo ~/path --branch feat/x [--base main]]
 //       → prints the request id. The file lands in ~/.msg/approvals/pending/<id>.json.
-//   msg-approve status <id>     → pending | approved | rejected | missing  (exit 0 / 0 / 0 / 1); --json prints the file
-//   msg-approve wait <id> [--timeout 3600]  → blocks until decided; exit 0 approved, 2 rejected, 3 timeout
+//       Expiry (the hub sweeps pending/): a newer card with the same --key replaces the older one, --supersedes ids
+//       are replaced, and once --branch is in --base of --repo the card expires. Expired cards move to
+//       approvals/superseded/ — not decided; moving the file back to pending/ restores it.
+//       A pr-merge with --repo uses --pr-head/--pr-base as the branch.
+//   msg-approve status <id>     → pending | approved | rejected | superseded | missing  (exit 0 / 0 / 0 / 0 / 1); --json prints the file
+//   msg-approve wait <id> [--timeout 3600]  → blocks until decided; exit 0 approved, 2 rejected, 3 timeout, 4 superseded
 //   msg-approve list            → pending ids, newest first
 //
 // Approving in the hub only records the decision (unless ~/.msg/approvals/hooks/<kind> exists and is executable,
@@ -20,6 +25,14 @@ import path from 'node:path';
 const ROOT = process.env.MSG_HOME || path.join(os.homedir(), '.msg');
 const PENDING = path.join(ROOT, 'approvals', 'pending');
 const DECIDED = path.join(ROOT, 'approvals', 'decided');
+const SUPERSEDED = path.join(ROOT, 'approvals', 'superseded');
+/** Where a card that is no longer pending or decided may sit: superseded/ (hub sweep) and stale-<date>/ (hand triage). */
+const setAside = (id) => {
+  const dirs = [SUPERSEDED];
+  try { for (const n of fs.readdirSync(path.join(ROOT, 'approvals'))) if (n.startsWith('stale-')) dirs.push(path.join(ROOT, 'approvals', n)); } catch { /* none */ }
+  return dirs.map((d) => path.join(d, `${id}.json`)).find((f) => fs.existsSync(f)) ?? null;
+};
+const REF = /^[A-Za-z0-9][A-Za-z0-9._\/@-]{0,119}$/;
 const KINDS = ['generic', 'pr-merge', 'deploy'];
 
 function die(msg, code = 2) { process.stderr.write(`msg-approve: ${msg}\n`); process.exit(code); }
@@ -52,6 +65,14 @@ function request(o) {
   const links = o.link.map((l) => { const i = l.indexOf('='); const href = i > 0 ? l.slice(i + 1) : l; if (!/^https?:\/\//.test(href)) die(`링크는 http(s) 만: ${l}`); return { label: i > 0 ? l.slice(0, i) : href, href }; });
   const req = { id, from: o.from || process.env.USER || 'script', mode: o.mode || 'msg', kind, title: o.title, detail: detail.slice(0, 4000), links, createdAt };
   if (kind === 'pr-merge') req.pr = Object.fromEntries(Object.entries({ url: o['pr-url'], base: o['pr-base'], head: o['pr-head'], files: num(o.files), additions: num(o.additions), deletions: num(o.deletions) }).filter(([, v]) => v !== undefined));
+  if (o.key) req.key = String(o.key).slice(0, 120);
+  if (o.supersedes) req.supersedes = String(o.supersedes).split(',').map((x) => x.trim()).filter(Boolean);
+  const head = o.branch || (kind === 'pr-merge' ? o['pr-head'] : undefined);
+  const base = o.base || (kind === 'pr-merge' ? o['pr-base'] : undefined) || 'main';
+  if (o.repo) {
+    if (!head || !REF.test(head) || !REF.test(base)) die('--repo 에는 --branch (또는 pr-merge 의 --pr-head) 가 필요합니다');
+    req.git = { repo: o.repo, head, base };
+  }
   if (kind === 'deploy') req.deploy = Object.fromEntries(Object.entries({ target: o['deploy-target'], version: o['deploy-version'] }).filter(([, v]) => v !== undefined));
   fs.mkdirSync(PENDING, { recursive: true, mode: 0o700 });
   const file = path.join(PENDING, `${id}.json`);
@@ -71,6 +92,13 @@ function status(id, asJson) {
     else process.stdout.write((o.decision?.status ?? fallback ?? 'pending') + (o.decision?.note ? `\t${o.decision.note}` : '') + '\n');
     return o.decision?.status ?? 'pending';
   }
+  const aside = setAside(id);
+  if (aside) {
+    const o = JSON.parse(fs.readFileSync(aside, 'utf8'));
+    if (asJson) process.stdout.write(JSON.stringify(o, null, 2) + '\n');
+    else process.stdout.write('superseded' + ((o.expired ?? o.triage)?.reason ? `\t${(o.expired ?? o.triage).reason}` : '') + '\n');
+    return 'superseded';
+  }
   process.stdout.write('missing\n');
   process.exit(1);
 }
@@ -86,6 +114,7 @@ switch (cmd) {
     const tick = () => {
       const f = path.join(DECIDED, `${o._[0]}.json`);
       if (fs.existsSync(f)) { const d = JSON.parse(fs.readFileSync(f, 'utf8')).decision; process.stdout.write(`${d?.status}\n`); process.exit(d?.status === 'approved' ? 0 : 2); }
+      if (!fs.existsSync(path.join(PENDING, `${o._[0]}.json`)) && setAside(o._[0])) { process.stdout.write('superseded\n'); process.exit(4); }
       if (Date.now() > until) { process.stdout.write('timeout\n'); process.exit(3); }
       setTimeout(tick, 3000);
     };

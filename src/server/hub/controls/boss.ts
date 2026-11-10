@@ -310,7 +310,7 @@ export interface BossDeps {
   now?: () => number;
   runs: () => Promise<RunItem[]>;
   lessons: () => Promise<Lesson[]>;
-  approvals: { list(): Promise<{ pending: ApprovalItem[]; decided: ApprovalItem[] }>; request(o: { title: string; detail: string; from: string; mode?: string }): Promise<string> };
+  approvals: { list(): Promise<{ pending: ApprovalItem[]; decided: ApprovalItem[] }>; request(o: { title: string; detail: string; from: string; mode?: string; key?: string; git?: { repo: string; head: string; base: string } }): Promise<string> };
   /** Hours a DONE branch may wait for main (rule a). */
   hours?: number;
   /** Days of reports to read. */
@@ -462,6 +462,8 @@ export function createBoss(d: BossDeps) {
           const waitH = ((now() - Date.parse(f.doneAt)) / 3600_000).toFixed(1);
           const id = await d.approvals.request({
             title: `머지 대기 ${waitH}시간: ${f.branch}`, from: 'msg-boss', mode: 'msg',
+            // merged → the card expires; a newer 머지 대기 for the branch replaces it (approvals.ts sweep)
+            key: `msg-boss:merge:${f.branch}`, git: { repo: f.worktree, head: f.branch, base: 'main' },
             detail: `보스(규칙 a): ${f.path} 가 ${kstTime(f.doneAt)} 에 STATUS: DONE 으로 끝났는데 ${f.branch} 가 아직 main 에 없습니다.\n워크트리: ${f.worktree}\n승인하시면 머지·재시작은 직접 하거나 다음 작업으로 맡기세요 (보스는 머지하지 않습니다).`,
           }).catch(() => null);
           if (id) { st.filed[f.run] = id; approvals.push(id); }

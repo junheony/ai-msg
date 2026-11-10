@@ -4,7 +4,7 @@ import { HUB_MODES } from '../modes';
 import { relTime } from '../time';
 import { CtlConfirm } from './Confirm';
 import { useCtl } from './context';
-import { routeText, type ApprovalItem } from './types';
+import { isOldApproval, routeText, type ApprovalItem } from './types';
 
 const KIND_LABEL: Record<ApprovalItem['kind'], string> = { generic: '일반', 'pr-merge': 'PR 머지', deploy: '배포' };
 export const modeName = (m: string): string => HUB_MODES.find((d) => d.id === m)?.label ?? m;
@@ -97,7 +97,8 @@ export function ApprovalSlip({ item, lockedLabel, now, onDecide }: { item: Appro
   );
 }
 
-/** 승인함: pending requests (all, or one mode's), and the last few decisions folded under them.
+/** 승인함: pending requests (all, or one mode's), and the last few decisions folded under them. A request waiting more
+ *  than 24 hours folds under 오래됨 (still decidable there) and is not counted as 결정할 것 — each request is in one list.
  *  On a mode page it is always a folded one-line strip (`승인 N건 ›`) — the slips open on a press, so a request never
  *  pushes the mode home down. The 개요 inbox (no mode) keeps hub-decidable slips open; with nothing to decide it folds too. */
 export function ApprovalInbox({ mode, now }: { mode?: string; now: number }) {
@@ -108,13 +109,15 @@ export function ApprovalInbox({ mode, now }: { mode?: string; now: number }) {
   const pending = st.approvals.pending.filter((a) => !mode || a.mode === mode);
   const decided = st.approvals.decided.filter((a) => !mode || a.mode === mode).slice(0, 6);
   if (mode && pending.length === 0 && decided.length === 0) return null;
-  const openable = pending.filter((a) => !a.locked);
-  const locked = pending.filter((a) => !!a.locked);
+  const old = pending.filter((a) => isOldApproval(a, now));
+  const fresh = pending.filter((a) => !isOldApproval(a, now));
+  const openable = fresh.filter((a) => !a.locked);
+  const locked = fresh.filter((a) => !!a.locked);
   const open = openable.length;
   const idle = open === 0;
-  const headNote = open ? `결정할 것 ${open}건` : pending.length ? '허브에서 결정할 것 없음' : '대기 중인 요청 없음';
-  const chipNote = `승인함 ${open}${locked.length ? ` · 다른 곳 ${locked.length}건` : ''}${decided.length ? ` · 최근 결정 ${decided.length}건` : ''}`;
-  const stripNote = [locked.length ? `다른 곳 ${locked.length}건` : '', decided.length ? `최근 결정 ${decided.length}건` : ''].filter(Boolean).join(' · ');
+  const headNote = open ? `결정할 것 ${open}건${old.length ? ` · 오래됨 ${old.length}건` : ''}` : pending.length ? `허브에서 새로 결정할 것 없음${old.length ? ` · 오래됨 ${old.length}건` : ''}` : '대기 중인 요청 없음';
+  const chipNote = `승인함 ${open}${locked.length ? ` · 다른 곳 ${locked.length}건` : ''}${old.length ? ` · 오래됨 ${old.length}건` : ''}${decided.length ? ` · 최근 결정 ${decided.length}건` : ''}`;
+  const stripNote = [locked.length ? `다른 곳 ${locked.length}건` : '', old.length ? `오래됨 ${old.length}건` : '', decided.length ? `최근 결정 ${decided.length}건` : ''].filter(Boolean).join(' · ');
 
   const confirm = ask && (
     <CtlConfirm
@@ -145,6 +148,12 @@ export function ApprovalInbox({ mode, now }: { mode?: string; now: number }) {
             <div className="ctl-slips">{locked.map((a) => <ApprovalSlip key={a.id} item={a} lockedLabel={st.lockedLabel} now={now} />)}</div>
           </details>
         )
+      )}
+      {old.length > 0 && (
+        <details className="ctl-history" data-testid="approval-old-fold">
+          <summary>오래됨 {old.length}건 · 24시간 넘게 대기</summary>
+          <div className="ctl-slips">{old.map((a) => <ApprovalSlip key={a.id} item={a} lockedLabel={st.lockedLabel} now={now} onDecide={(item, d, note) => setAsk({ item, d, note })} />)}</div>
+        </details>
       )}
       {pending.length === 0 && <p className="ctl-empty">지금 결정할 요청이 없어요. 봇이 승인을 요청하면 여기에 올라와요.</p>}
       {decided.length > 0 && (

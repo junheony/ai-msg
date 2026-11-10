@@ -9,7 +9,7 @@ import { SessionIndex } from '../../sessions/SessionIndex';
 import { UsageService } from '../../usage/UsageService';
 import { rootsOf, testRegistry } from '../../../shared/accounts.testkit';
 import { HUB_MODE_IDS } from '../../../shared/hub-types';
-import { createApprovals, parseRequest } from './approvals';
+import { createApprovals, gitMerged, gitOf, keyOf, parseRequest } from './approvals';
 import { engineArgv, engineStates, parseLimitReset, scanOpenAiLimit, suggestEngine } from './engines';
 import { approvalLock, forbiddenDir, forbiddenProcess, forbiddenReason, hasSecret, LOCKED_LABEL, redact } from './guard';
 import { createControls, csrfFor } from './http';
@@ -161,6 +161,65 @@ describe('approvals queue', () => {
     await fs.writeFile(path.join(root, 'approvals', 'hooks', 'deploy'), '#!/bin/sh\n', { mode: 0o755 });
     expect((await ap.decide('d2', 'approved', '', 'owner(hub)')).decision!.hook).toBe('launched');
     expect(ran).toEqual(['deploy:d2.json']);
+  });
+
+  it('expires cards no longer the owner\'s into superseded/ — newer same key, supersedes, merged branch — and logs it', async () => {
+    await put({ id: 'k-old', key: 'audit', createdAt: '2026-11-01T00:00:00Z' });
+    await put({ id: 'k-new', key: 'audit', createdAt: '2026-11-02T00:00:00Z' });
+    await put({ id: 'rc1', title: 'deploy rc1' });
+    await put({ id: 'rc2', title: 'deploy rc2', supersedes: ['rc1', 'gone'] });
+    await put({ id: 'm1', git: { repo: '/r', head: 'feat/done', base: 'main' } });
+    await put({ id: 'm2', git: { repo: '/r', head: 'feat/open', base: 'main' } });
+    await put({ id: 'lk', title: 'arm live trading', mode: 'quant', git: { repo: '/r', head: 'feat/done', base: 'main' } });
+    const asked: string[] = [];
+    const ap = createApprovals({ root, now: () => new Date('2026-11-02T01:00:00Z'), merged: async (g) => { asked.push(g.head); return g.head === 'feat/done'; } });
+    expect((await ap.list()).pending.map((x) => x.id).sort()).toEqual(['k-new', 'm2', 'rc2']);
+    expect(asked.sort()).toEqual(['feat/done', 'feat/open']); // one git answer per branch (cached); locked or not, merged is merged
+    const sup = path.join(root, 'approvals', 'superseded');
+    expect((await fs.readdir(sup)).sort()).toEqual(['k-old.json', 'lk.json', 'm1.json', 'rc1.json']);
+    const m1 = JSON.parse(await fs.readFile(path.join(sup, 'm1.json'), 'utf8')) as { expired: { reason: string; by: string }; decision?: unknown };
+    expect(m1.expired).toMatchObject({ reason: '머지됨: feat/done → main', by: 'msg-approvals' });
+    expect(m1.decision).toBeUndefined(); // expiry is not a decision
+    expect(JSON.parse(await fs.readFile(path.join(sup, 'k-old.json'), 'utf8')).expired.reason).toBe('대체됨: 같은 작업의 새 카드 k-new');
+    expect(JSON.parse(await fs.readFile(path.join(sup, 'rc1.json'), 'utf8')).expired.reason).toBe('대체됨: 새 카드 rc2');
+    const log = (await fs.readFile(path.join(root, 'msg-approvals.log'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l) as { action: string });
+    expect(log.map((l) => l.action)).toEqual(['expired', 'expired', 'expired', 'expired']);
+    expect((await ap.list()).decided).toEqual([]);
+    // the sweep runs at most once a minute: a new duplicate stays until the next one
+    await put({ id: 'k-newer', key: 'audit', createdAt: '2026-11-02T00:30:00Z' });
+    expect((await ap.list()).pending.map((x) => x.id)).toContain('k-new');
+    expect((await ap.sweep()).map((x) => x.id)).toEqual(['k-new']);
+  });
+
+  it('reads an older msg-boss 머지 대기 card as its branch and key', () => {
+    const r = { from: 'msg-boss', title: '머지 대기 31.2시간: feat/x-1', detail: '보스(규칙 a): …\n워크트리: /home/u/ai-msg-x\n승인하시면 …' };
+    expect(gitOf(r)).toEqual({ repo: '/home/u/ai-msg-x', head: 'feat/x-1', base: 'main' });
+    expect(keyOf(r)).toBe('msg-boss:merge:feat/x-1');
+    expect(gitOf({ ...r, from: 'bot' })).toBeNull();
+    expect(keyOf({ ...r, from: 'bot' })).toBeNull();
+    expect(parseRequest(req({ id: 'g', git: { repo: '/r', head: '--upload-pack=x', base: 'main' } }), 'g')!.git).toBeUndefined();
+  });
+
+  it('gitMerged: an ancestor or every patch in base is merged; an open, missing or unknown branch is not', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'ctl-git-'));
+    const g = (...a: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { stdio: 'pipe' });
+    g('init', '-q', '-b', 'main');
+    await fs.writeFile(path.join(repo, 'a'), '1'); g('add', 'a'); g('commit', '-qm', 'a');
+    g('branch', 'done'); g('checkout', '-qb', 'picked');
+    await fs.writeFile(path.join(repo, 'b'), '1'); g('add', 'b'); g('commit', '-qm', 'b');
+    g('checkout', '-qb', 'open', 'main');
+    await fs.writeFile(path.join(repo, 'c'), '1'); g('add', 'c'); g('commit', '-qm', 'c');
+    g('checkout', '-q', 'main');
+    await fs.writeFile(path.join(repo, 'z'), '1'); g('add', 'z'); g('commit', '-qm', 'z');
+    g('cherry-pick', 'picked');
+    const merged = gitMerged(os.homedir());
+    expect(await merged({ repo, head: 'done', base: 'main' })).toBe(true);
+    expect(await merged({ repo, head: 'picked', base: 'main' })).toBe(true);
+    expect(await merged({ repo, head: 'open', base: 'main' })).toBe(false);
+    expect(await merged({ repo, head: 'nope', base: 'main' })).toBe(false);
+    expect(await merged({ repo: path.join(repo, 'missing'), head: 'done', base: 'main' })).toBe(false);
+    expect(await merged({ repo: 'relative', head: 'done', base: 'main' })).toBe(false);
   });
 });
 
@@ -499,6 +558,23 @@ describe('scripts/msg-approve', () => {
     await ap.decide(id, 'rejected', 'not yet', 'owner(hub)');
     expect(execFileSync(process.execPath, [cli, 'status', id], { env, encoding: 'utf8' }).trim()).toBe('rejected\tnot yet');
     expect(() => execFileSync(process.execPath, [cli, 'request', '--title', 'x', '--link', 'javascript:alert(1)'], { env, stdio: 'pipe' })).toThrow();
+  });
+
+  it('files key/git/supersedes, and reports an expired card as superseded (wait exits 4)', async () => {
+    const { execFileSync, spawnSync } = await import('node:child_process');
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ctl-cli-'));
+    const cli = path.resolve('scripts/msg-approve.mjs');
+    const env = { ...process.env, MSG_HOME: root };
+    const a = execFileSync(process.execPath, [cli, 'request', '--title', 'Merge feat/y', '--kind', 'pr-merge', '--pr-head', 'feat/y', '--repo', '~/r', '--key', 'y'], { env, encoding: 'utf8' }).trim();
+    const b = execFileSync(process.execPath, [cli, 'request', '--title', 'Deploy', '--id', 'b2', '--supersedes', a], { env, encoding: 'utf8' }).trim();
+    const ap = createApprovals({ root, merged: async () => false });
+    const items = (await ap.list()).pending;
+    expect(items.map((x) => x.id)).toEqual([b]);
+    const fileA = JSON.parse(await fs.readFile(path.join(root, 'approvals', 'superseded', `${a}.json`), 'utf8')) as Record<string, unknown>;
+    expect(fileA).toMatchObject({ key: 'y', git: { repo: '~/r', head: 'feat/y', base: 'main' } });
+    expect(execFileSync(process.execPath, [cli, 'status', a], { env, encoding: 'utf8' }).trim()).toBe(`superseded\t대체됨: 새 카드 ${b}`);
+    expect(spawnSync(process.execPath, [cli, 'wait', a, '--timeout', '5'], { env }).status).toBe(4);
+    expect(() => execFileSync(process.execPath, [cli, 'request', '--title', 'x', '--repo', '~/r'], { env, stdio: 'pipe' })).toThrow();
   });
 });
 

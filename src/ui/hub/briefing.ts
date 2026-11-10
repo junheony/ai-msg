@@ -2,7 +2,7 @@ import { alertKey, LIMIT_TICK } from '../../shared/hub-game';
 import type { HubGame, HubMode } from '../../shared/hub-types';
 import { HUB_MODES } from './modes';
 import { isTechnical, plain, slugName } from './plain';
-import type { ApprovalItem, ControlsState, RunItem } from './controls/types';
+import { isOldApproval, type ApprovalItem, type ControlsState, type RunItem } from './controls/types';
 
 /**
  * BRIEF21: the 개요 as three answers, derived from feeds the hub already reads — nothing estimated, nothing invented.
@@ -309,11 +309,14 @@ export interface Decide {
   weighty: boolean;
 }
 
-export function decisionsOf(ctl: ControlsState | null, held: DecideHeld): { items: Decide[]; held: ApprovalItem[]; locked: ApprovalItem[] } | null {
+/** `old`: open requests waiting over 24 hours — left out of the three (승인함 folds them under 오래됨), counted only. */
+export function decisionsOf(ctl: ControlsState | null, held: DecideHeld, now = Date.now()): { items: Decide[]; held: ApprovalItem[]; locked: ApprovalItem[]; old: ApprovalItem[] } | null {
   if (!ctl) return null;
   const pending = [...ctl.approvals.pending].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   // a merge msg-autopilot ships under the owner's standing MSG approval is not the owner's to decide
-  const open = pending.filter((a) => !a.locked && !a.autopilot);
+  const waiting = pending.filter((a) => !a.locked && !a.autopilot);
+  const old = waiting.filter((a) => isOldApproval(a, now));
+  const open = waiting.filter((a) => !isOldApproval(a, now));
   const items = open.filter((a) => !held[a.id]).slice(0, DECIDE_MAX).map((a) => ({
     item: a,
     who: modeLabel(a.mode) || a.mode,
@@ -321,14 +324,15 @@ export function decisionsOf(ctl: ControlsState | null, held: DecideHeld): { item
     detail: a.detail && !isTechnical(a.detail) ? (humanize(a.detail.replace(/\s+/g, ' ')) ?? null) : null,
     weighty: a.hook || a.kind === 'pr-merge' || a.kind === 'deploy',
   }));
-  return { items, held: open.filter((a) => held[a.id]), locked: pending.filter((a) => a.locked) };
+  return { items, held: open.filter((a) => held[a.id]), locked: pending.filter((a) => a.locked), old };
 }
 
 /* ───────── the sentence on top ───────── */
 
-export function headlineOf(o: { decide: number | null; leaks: Leak[] }): string {
+export function headlineOf(o: { decide: number | null; leaks: Leak[]; old?: number }): string {
   const bad = o.leaks.filter((l) => l.tone === 'bad');
   if (o.decide) return `정하실 일 ${o.decide}건만 보시면 돼요`;
+  if (o.old && !bad.length) return `새로 정하실 일은 없고, 24시간 넘은 요청 ${o.old}건이 승인함에 접혀 있어요`;
   if (bad.length) return bad[0]!.who ? `${bad[0]!.who}에서 시간이 가장 많이 새고 있어요` : `${bad[0]!.text}, 여기서 시간이 가장 많이 새고 있어요`;
   if (o.leaks.length) return `정하실 일은 없고, 새는 곳 ${o.leaks.length}곳을 에이전트가 맡을 수 있어요`;
   return '정하실 일도, 막힌 곳도 없어요';

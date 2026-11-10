@@ -231,6 +231,7 @@ function DecideBlock({ data, drafts, now, onApprove, onHold, onUnhold, lockedLab
               </ul>
             )}
           {data.locked.length > 0 && <p className="ov-locked">{[...new Set(data.locked.map((a) => a.lockedLabel ?? lockedLabel))].join(', ')} {data.locked.length}건은 여기서 정하지 않아요</p>}
+          {data.old.length > 0 && <p className="ov-locked" data-testid="ov-decide-old">24시간 넘은 요청 {data.old.length}건은 승인함 ‘오래됨’에 접어 뒀어요</p>}
           {data.held.length > 0 && <p className="ov-held">보류한 일 {data.held.length}건 <button type="button" className="ov-link" onClick={onUnhold}>다시 꺼내기</button></p>}
         </>
       )}
@@ -278,7 +279,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
 
   const did = useMemo(() => didOf(runs, game, window_.since, now), [runs, game, window_.since, now]);
   const leaks = useMemo(() => leaksOf(modes, game, st, runs, now), [modes, game, st, runs, now]);
-  const decide = useMemo(() => decisionsOf(st, held), [st, held]);
+  const decide = useMemo(() => decisionsOf(st, held, now), [st, held, now]);
   const recs = useMemo(() => (st ? recommend({ modes, ctl: st, runs, now }) : null), [modes, st, runs, now]);
   const recIds = useMemo(() => new Set((recs ?? []).map((r) => r.id)), [recs]);
   const map = useMemo(() => opsMapOf({ modes, game, ctl: st, runs, recs, since: window_.since, now, org }), [modes, game, st, runs, recs, window_.since, now, org]);
@@ -356,7 +357,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
       {status && (
         <>
           <header className={`ov-lead ${tone}`} data-testid="hub-lead">
-            <h1 className="ov-say">{headlineOf({ decide: decide ? decide.items.length : null, leaks })}</h1>
+            <h1 className="ov-say">{headlineOf({ decide: decide ? decide.items.length : null, leaks, old: decide?.old.length })}</h1>
             <p className="ov-sub">{sub}</p>
             {weekly.length > 0 && (
               <p className="ov-weekly" data-testid="ov-weekly">

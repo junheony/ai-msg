@@ -4,9 +4,13 @@
  * moves to `decided/<id>.json` with who/when/note, and one line goes to the append-only `~/.msg/msg-approvals.log`
  * (never a trading ledger). Deciding only records the decision — unless an executor hook is configured for the
  * kind (`~/.msg/approvals/hooks/<kind>`), nothing is merged or deployed. Locked requests (guard.ts) cannot be decided.
+ * A request that is no longer the owner's — its branch is already in its base, or a newer card for the same work
+ * (`key`, `supersedes`) came in — moves to `superseded/<id>.json` with `expired: {reason, at}` (sweep below). That is
+ * not a decision: nothing is approved, the file is kept, and moving it back to pending/ restores it.
  */
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { readMarks } from './autopilot-marks';
 import { approvalLock, LOCKED_LABEL } from './guard';
@@ -17,6 +21,9 @@ export const APPROVAL_KINDS = ['generic', 'pr-merge', 'deploy'] as const;
 export type ApprovalKind = (typeof APPROVAL_KINDS)[number];
 
 export interface ApprovalLink { label: string; href: string }
+
+/** The branch a request waits on: once `head` is in `base` (ancestor, or every patch already there) it expires. */
+export interface ApprovalGit { repo: string; head: string; base: string }
 
 export interface ApprovalRequest {
   id: string;
@@ -35,6 +42,12 @@ export interface ApprovalRequest {
   deploy?: { target?: string; version?: string };
   /** The router's verdict on the draft (router.ts), when a router judged it. */
   route?: RouteVerdict;
+  /** Same work, same key: a newer pending card replaces the older ones (msg-boss `msg-boss:merge:<branch>`…). */
+  key?: string;
+  /** Pending ids this card replaces (a rebuilt RC re-filing its deploy). */
+  supersedes?: string[];
+  /** The branch it waits on; merged → expired. */
+  git?: ApprovalGit;
 }
 
 /** A file's `route` as a verdict, or undefined when any field is off (a hand-written request needs none). */
@@ -68,6 +81,8 @@ export interface ApprovalItem extends ApprovalRequest {
 }
 
 export const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+/** A branch or commit as git takes it — never an option (`-…`) or a range. */
+const REF_RE = /^[A-Za-z0-9][A-Za-z0-9._/@-]{0,119}$/;
 const MAX_TEXT = 4000;
 
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '');
@@ -99,6 +114,15 @@ export function parseRequest(raw: unknown, fileId: string): ApprovalRequest | nu
   if (kind !== rawKind) req.rawKind = rawKind;
   const route = parseRoute(o.route);
   if (route) req.route = route;
+  const key = str(o.key, 120).trim();
+  if (key) req.key = key;
+  const sup = Array.isArray(o.supersedes) ? o.supersedes.filter((x): x is string => typeof x === 'string' && ID_RE.test(x) && x !== id).slice(0, 10) : [];
+  if (sup.length) req.supersedes = sup;
+  if (o.git && typeof o.git === 'object') {
+    const g = o.git as Record<string, unknown>;
+    const repo = str(g.repo, 300).trim(), head = str(g.head, 120).trim(), base = str(g.base, 120).trim() || 'main';
+    if (repo && head && REF_RE.test(head) && REF_RE.test(base)) req.git = { repo, head, base };
+  }
   if (o.pr && typeof o.pr === 'object') {
     const p = o.pr as Record<string, unknown>;
     req.pr = Object.fromEntries(Object.entries({ url: httpUrl(p.url), base: str(p.base, 120) || undefined, head: str(p.head, 120) || undefined, files: int(p.files), additions: int(p.additions), deletions: int(p.deletions) }).filter(([, v]) => v !== undefined));
@@ -110,19 +134,89 @@ export function parseRequest(raw: unknown, fileId: string): ApprovalRequest | nu
   return req;
 }
 
+/** msg-boss's 머지 대기 card filed before it carried `git`/`key`: the branch and worktree are in its title and detail. */
+const BOSS_MERGE_RE = /^머지 대기 [\d.]+시간: (\S+)$/;
+const WORKTREE_RE = /^워크트리: (\S+)$/m;
+
+/** The branch a request waits on: its own `git`, else what an older msg-boss 머지 대기 card says. */
+export function gitOf(r: Pick<ApprovalRequest, 'git' | 'from' | 'title' | 'detail'>): ApprovalGit | null {
+  if (r.git) return r.git;
+  const b = r.from === 'msg-boss' ? BOSS_MERGE_RE.exec(r.title)?.[1] : undefined;
+  const w = b ? WORKTREE_RE.exec(r.detail)?.[1] : undefined;
+  return b && w && REF_RE.test(b) ? { repo: w, head: b, base: 'main' } : null;
+}
+
+/** Which cards are the same work: its own `key`, else one per branch for msg-boss 머지 대기. */
+export function keyOf(r: Pick<ApprovalRequest, 'key' | 'git' | 'from' | 'title' | 'detail'>): string | null {
+  if (r.key) return r.key;
+  const g = r.from === 'msg-boss' ? gitOf(r) : null;
+  return g ? `msg-boss:merge:${g.head}` : null;
+}
+
+/**
+ * Pending cards that are no longer the owner's, with the one-line reason: those another pending card lists in
+ * `supersedes`, the older ones of a `key` (the newest stays), and those whose branch `merged` says is in. Pure but
+ * for `merged`, which is only asked about cards nothing else expired.
+ */
+export async function expiredOf(reqs: ApprovalRequest[], merged: (g: ApprovalGit) => Promise<boolean>): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const ids = new Set(reqs.map((r) => r.id));
+  const newestFirst = [...reqs].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+  for (const r of newestFirst) for (const s of r.supersedes ?? []) if (ids.has(s) && !out.has(s) && !out.has(r.id)) out.set(s, `대체됨: 새 카드 ${r.id}`);
+  const seen = new Map<string, string>();
+  for (const r of newestFirst) {
+    const k = keyOf(r);
+    if (!k || out.has(r.id)) continue;
+    const newer = seen.get(k);
+    if (newer) out.set(r.id, `대체됨: 같은 작업의 새 카드 ${newer}`); else seen.set(k, r.id);
+  }
+  for (const r of reqs) {
+    const g = out.has(r.id) ? null : gitOf(r);
+    if (g && (await merged(g).catch(() => false))) out.set(r.id, `머지됨: ${g.head} → ${g.base}`);
+  }
+  return out;
+}
+
+const git = (cwd: string, args: string[]): Promise<{ code: number; out: string }> => new Promise((resolve) => {
+  execFile('git', ['-C', cwd, ...args], { timeout: 5000, maxBuffer: 1 << 20 }, (err, stdout) => {
+    const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : -1) : 0;
+    resolve({ code, out: String(stdout) });
+  });
+});
+
+/**
+ * `head` is in `base`: an ancestor, or every one of its patches is already there (a rebase or cherry-pick merge —
+ * `git cherry` shows no `+`). A repo or branch that is gone counts as not merged: the card stays, the 24h fold shows it.
+ */
+export function gitMerged(home: string): (g: ApprovalGit) => Promise<boolean> {
+  return async (g) => {
+    const repo = g.repo.startsWith('~/') ? path.join(home, g.repo.slice(2)) : g.repo;
+    if (!path.isAbsolute(repo)) return false;
+    const anc = await git(repo, ['merge-base', '--is-ancestor', `refs/heads/${g.head}`, `refs/heads/${g.base}`]);
+    if (anc.code === 0) return true;
+    if (anc.code !== 1) return false;
+    const ch = await git(repo, ['cherry', `refs/heads/${g.base}`, `refs/heads/${g.head}`]);
+    return ch.code === 0 && ch.out.trim() !== '' && !/^\+/m.test(ch.out);
+  };
+}
+
 export interface ApprovalsDeps {
   /** `~/.msg` */
   root: string;
   now?: () => Date;
   /** Runs an executor hook (detached); injectable for tests. Default: spawn the file with the decided JSON path. */
   runHook?: (file: string, decidedFile: string) => Promise<void>;
+  /** Is a card's branch in its base (expiry). Default: git in the card's repo (gitMerged). */
+  merged?: (g: ApprovalGit) => Promise<boolean>;
+  /** list() sweeps expired cards at most this often (ms). Default 60 s; 0 = every list. */
+  sweepEveryMs?: number;
 }
 
 export class ApprovalError extends Error { constructor(readonly status: number, message: string) { super(message); } }
 
 export function approvalPaths(root: string) {
   const base = path.join(root, 'approvals');
-  return { pending: path.join(base, 'pending'), decided: path.join(base, 'decided'), hooks: path.join(base, 'hooks'), log: path.join(root, 'msg-approvals.log') };
+  return { pending: path.join(base, 'pending'), decided: path.join(base, 'decided'), superseded: path.join(base, 'superseded'), hooks: path.join(base, 'hooks'), log: path.join(root, 'msg-approvals.log') };
 }
 
 const defaultRunHook = (file: string, decided: string): Promise<void> => new Promise((resolve, reject) => {
@@ -172,9 +266,56 @@ export function createApprovals(deps: ApprovalsDeps) {
     await fs.appendFile(p.log, JSON.stringify(line) + '\n', { mode: 0o600, flag: 'a' });
   };
 
+  const merged = deps.merged ?? gitMerged(os.homedir());
+  // a branch's answer is asked at most every 5 minutes (git runs in other repos; list() is polled)
+  const mergedCache = new Map<string, { at: number; v: boolean }>();
+  const mergedCached = async (g: ApprovalGit): Promise<boolean> => {
+    const k = `${g.repo}\0${g.head}\0${g.base}`;
+    const hit = mergedCache.get(k);
+    if (hit && now().getTime() - hit.at < 5 * 60_000) return hit.v;
+    const v = await merged(g);
+    mergedCache.set(k, { at: now().getTime(), v });
+    return v;
+  };
+  const sweepEvery = deps.sweepEveryMs ?? 60_000;
+  let lastSweep = -Infinity;
+  let sweeping: Promise<unknown> | null = null;
+
+  /** Moves one pending card to superseded/ with why (rename first, so a decide racing it finds it gone). */
+  const expire = async (id: string, reason: string): Promise<boolean> => {
+    const src = path.join(p.pending, `${id}.json`);
+    await fs.mkdir(p.superseded, { recursive: true, mode: 0o700 });
+    const claim = path.join(p.superseded, `.${id}.claim`);
+    try { await fs.rename(src, claim); } catch { return false; }
+    let raw: Record<string, unknown> = {};
+    try { raw = JSON.parse(await fs.readFile(claim, 'utf8')) as Record<string, unknown>; } catch { /* kept as it was */ }
+    const at = now().toISOString();
+    await fs.writeFile(claim, JSON.stringify({ ...raw, expired: { reason, at, by: 'msg-approvals' } }, null, 2) + '\n', { mode: 0o600 });
+    await fs.rename(claim, path.join(p.superseded, `${id}.json`));
+    await log({ ts: at, id, action: 'expired', from: raw.from, title: raw.title, reason });
+    return true;
+  };
+
+  const sweep = async (): Promise<{ id: string; reason: string }[]> => {
+    const reqs = (await readDir(p.pending, 500)).flatMap((x) => {
+      const r = parseRequest(x.raw, x.id);
+      return r && !(x.raw as { decision?: unknown }).decision ? [r] : [];
+    });
+    const out: { id: string; reason: string }[] = [];
+    for (const [id, reason] of await expiredOf(reqs, mergedCached)) if (await expire(id, reason)) out.push({ id, reason });
+    return out;
+  };
+
   return {
     paths: p,
+    /** Moves every pending card that is no longer the owner's to superseded/ (see expiredOf). Returns what moved. */
+    sweep,
     async list(): Promise<{ pending: ApprovalItem[]; decided: ApprovalItem[] }> {
+      if (!sweeping && now().getTime() - lastSweep >= sweepEvery) {
+        lastSweep = now().getTime();
+        sweeping = sweep().catch(() => []).finally(() => { sweeping = null; });
+        await sweeping;
+      }
       const [pend, dec] = await Promise.all([readDir(p.pending, 200), readDir(p.decided, 30)]);
       const pending = (await Promise.all(pend.map((x) => toItem(x.raw, x.id)))).filter((x): x is ApprovalItem => !!x && !x.decision);
       pending.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -188,11 +329,11 @@ export function createApprovals(deps: ApprovalsDeps) {
      * File a request the way scripts/msg-approve.mjs does (same id shape, same fields, .tmp then rename), for things
      * the hub itself must not do: a 다음 작업 draft that asks for a merge, a deploy, a push, a delete or a restart.
      */
-    async request(o: { title: string; detail: string; from: string; mode?: string; kind?: ApprovalKind; links?: ApprovalLink[]; route?: RouteVerdict }): Promise<string> {
+    async request(o: { title: string; detail: string; from: string; mode?: string; kind?: ApprovalKind; links?: ApprovalLink[]; route?: RouteVerdict; key?: string; git?: ApprovalGit }): Promise<string> {
       const createdAt = now().toISOString();
       const slug = o.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'req';
       const id = `${createdAt.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}-${slug}`.slice(0, 80);
-      const req = { id, from: o.from, mode: o.mode ?? 'msg', kind: o.kind ?? 'generic', title: o.title.slice(0, 200), detail: o.detail.slice(0, 4000), links: o.links ?? [], createdAt, ...(o.route ? { route: o.route } : {}) };
+      const req = { id, from: o.from, mode: o.mode ?? 'msg', kind: o.kind ?? 'generic', title: o.title.slice(0, 200), detail: o.detail.slice(0, 4000), links: o.links ?? [], createdAt, ...(o.route ? { route: o.route } : {}), ...(o.key ? { key: o.key } : {}), ...(o.git ? { git: o.git } : {}) };
       await fs.mkdir(p.pending, { recursive: true, mode: 0o700 });
       const file = path.join(p.pending, `${id}.json`);
       try { await fs.access(file); throw new ApprovalError(409, '같은 요청이 방금 올라갔습니다'); } catch (e) { if (e instanceof ApprovalError) throw e; }

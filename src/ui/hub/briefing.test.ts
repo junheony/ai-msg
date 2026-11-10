@@ -145,11 +145,22 @@ describe('정하실 일', () => {
       appr({ id: 'a1', createdAt: iso(T - 50 * MIN) }), appr({ id: 'a2', kind: 'pr-merge', createdAt: iso(T - 40 * MIN) }), appr({ id: 'a3', hook: true, createdAt: iso(T - 30 * MIN) }),
       appr({ id: 'a4', createdAt: iso(T - 20 * MIN) }), appr({ id: 'a5', createdAt: iso(T - 10 * MIN) }), appr({ id: 'q', mode: 'quant', locked: 'mode quant' }),
     ] } });
-    const d = decisionsOf(c, { a1: true })!;
+    const d = decisionsOf(c, { a1: true }, T)!;
     expect(d.items.map((x) => [x.item.id, x.weighty, x.who])).toEqual([['a2', true, '영상 스튜디오'], ['a3', true, '영상 스튜디오'], ['a4', false, '영상 스튜디오']]);
     expect(d.held.map((x) => x.id)).toEqual(['a1']);
     expect(d.locked.map((x) => x.id)).toEqual(['q']);
+    expect(d.old).toEqual([]);
     expect(decisionsOf(null, {})).toBeNull();
+  });
+
+  it('a request waiting over 24 hours leaves the three and is only counted; the sentence says so', () => {
+    const c = ctl({ approvals: { decided: [], pending: [appr({ id: 'stale', createdAt: iso(T - 25 * 60 * MIN) }), appr({ id: 'day', createdAt: iso(T - 23 * 60 * MIN) })] } });
+    const d = decisionsOf(c, {}, T)!;
+    expect(d.items.map((x) => x.item.id)).toEqual(['day']);
+    expect(d.old.map((x) => x.id)).toEqual(['stale']);
+    expect(decisionsOf(c, {}, T + 2 * 60 * MIN)!.items).toEqual([]);
+    expect(headlineOf({ decide: 0, leaks: [], old: 2 })).toBe('새로 정하실 일은 없고, 24시간 넘은 요청 2건이 승인함에 접혀 있어요');
+    expect(headlineOf({ decide: 1, leaks: [], old: 2 })).toBe('정하실 일 1건만 보시면 돼요');
   });
 
   it('the sentence on top follows the priority', () => {
@@ -204,7 +215,7 @@ describe('msg-autopilot marks', () => {
     const leaks = leaksOf([], null, null, [run({ id: 'a', statusKind: 'blocked', status: 'BLOCKED: x', title: '가', autopilot: { note: '대신함', hide: true } }), run({ id: 'b', statusKind: 'blocked', status: 'BLOCKED: y', title: '나' })], T);
     expect(leaks.map((l) => l.runId)).toEqual(['b']);
     const ap = (id: string, o: Partial<ApprovalItem> = {}): ApprovalItem => ({ id, from: 'boss', mode: 'msg', kind: 'generic', title: id, detail: '', links: [], createdAt: iso(T), locked: null, hook: false, ...o } as ApprovalItem);
-    const d = decisionsOf(ctl({ approvals: { pending: [ap('owner'), ap('merge', { autopilot: '자동 머지' })], decided: [] } }), {});
+    const d = decisionsOf(ctl({ approvals: { pending: [ap('owner'), ap('merge', { autopilot: '자동 머지' })], decided: [] } }), {}, T);
     expect(d!.items.map((i) => i.item.id)).toEqual(['owner']);
   });
 });
