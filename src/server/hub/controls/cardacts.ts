@@ -4,6 +4,8 @@
  *   - 원인 조사 맡기기 / 고쳐서 다시 / 이렇게 해 줘 → a job (jobs.create: Claude on Fable, Opus when Fable is spent;
  *     Codex, then Hermes, when every Claude seat is near its limit). The owner's one line goes into the brief.
  *   - 다시 시도 → the same brief again (jobs.rerun), or a fix job when the card has no run of its own.
+ *   - 새 코드로 다시 채점 → the loop grades a 검증 미달 stall's run once more (loop.ts `regrade`: it checks the stall in its own
+ *     state, not from the card) and opens the stall only when that grade passes. No job is started.
  *   - 알림 끄기 → the card leaves the 개요 for a day (or a week); 다시 보기 brings it back.
  *   - 치우기 → a request card moves to approvals/superseded/ (never deleted; 되돌리기 moves it back), anything else is
  *     hidden from the 개요 the same way.
@@ -21,7 +23,7 @@ import { isLockedMode, LOCKED_LABEL } from './guard';
 import { JobError, type JobsService, type RunItem } from './jobs';
 import { RISK_LABEL, risksOf, type Risk } from './next';
 
-export const CARD_ACTIONS = ['investigate', 'repair', 'retry', 'custom', 'mute', 'unmute', 'tidy', 'untidy'] as const;
+export const CARD_ACTIONS = ['investigate', 'repair', 'retry', 'custom', 'mute', 'unmute', 'tidy', 'untidy', 'regrade'] as const;
 export type CardAction = (typeof CARD_ACTIONS)[number];
 export const isCardAction = (v: unknown): v is CardAction => typeof v === 'string' && (CARD_ACTIONS as readonly string[]).includes(v);
 
@@ -139,6 +141,8 @@ export interface CardActsDeps {
   /** Mode ids the hub knows: a card of another mode starts its job as MSG's. */
   modes: readonly string[];
   now?: () => number;
+  /** The loop's re-grade of a stalled chain (loop.ts regrade). Without it the 'regrade' button answers 503. */
+  regrade?: (card: { key: string; runId: string | null }) => Promise<{ say: string; pass: boolean; score: number }>;
 }
 
 export interface CardActResult {
@@ -216,6 +220,18 @@ export function createCardActs(deps: CardActsDeps) {
     async act(action: CardAction, c: CardRef, o: { note?: string; span?: 'day' | 'week' } = {}): Promise<CardActResult> {
       const note = clip(o.note, 500);
       if (action === 'custom' && !note) throw new JobError(400, '어떻게 할지 한 줄 적어 주세요');
+      if (action === 'regrade') {
+        // outside update(): a grading takes minutes and must not hold up other presses (loop.regrade claims the chain itself,
+        // so a second click is refused there). Only a finished grading is written down; a refusal or an error throws.
+        if (!deps.regrade) throw new JobError(503, '다시 채점은 이 서버에서 쓸 수 없어요');
+        const out = await deps.regrade({ key: c.key, runId: c.runId });
+        return update(async (s) => {
+          const at = new Date(now()).toISOString();
+          const rec: CardActRecord = { id: `${at.replace(/[-:.]/g, '')}-${s.acts.length}`, card: c.key, action, at };
+          s.acts.push(rec);
+          return { record: rec, say: out.say };
+        });
+      }
       return update(async (s) => {
         const at = new Date(now()).toISOString();
         const rec: CardActRecord = { id: `${at.replace(/[-:.]/g, '')}-${s.acts.length}`, card: c.key, action, at, ...(note ? { note } : {}) };

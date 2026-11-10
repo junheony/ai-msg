@@ -412,6 +412,19 @@ describe('the closed loop', () => {
     expect(await cardRepairs(path.join(home, 'none.json'), 'jobs:a')).toEqual([]);
   });
 
+  it('cardRepairs: a missing file is [], a file that cannot be read or parsed throws (so the re-grade refuses)', async () => {
+    const bad = path.join(home, 'bad-cards.json');
+    await fs.writeFile(bad, '{ not json');
+    await expect(cardRepairs(bad, 'jobs:a')).rejects.toThrow();
+    const odd = path.join(home, 'odd-cards.json');
+    await fs.writeFile(odd, JSON.stringify({ acts: 'x' }));
+    await expect(cardRepairs(odd, 'jobs:a')).rejects.toThrow();
+    await fs.writeFile(odd, JSON.stringify({}));
+    expect(await cardRepairs(odd, 'jobs:a')).toEqual([]);
+    // a directory where the file should be: EISDIR, not "no file"
+    await expect(cardRepairs(home, 'jobs:a')).rejects.toThrow();
+  });
+
   it('a restart in the grader\'s words does not stop a fix; a push does; a job outside ai-msg is fixed read-only', async () => {
     const { loop } = mk();
     await loop.setEnabled(true);

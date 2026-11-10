@@ -195,7 +195,7 @@ function topic(name: string): string {
 function leakButtons(l: Leak, locked: boolean): { main: CardAction[]; more: CardAction[] } {
   if (locked) return { main: ['mute'], more: [] };
   if (l.kind === 'blocked') return { main: ['retry', 'investigate'], more: ['repair', 'tidy'] };
-  if (l.kind === 'stall') return { main: ['repair', 'investigate'], more: ['retry', 'tidy'] };
+  if (l.kind === 'stall') return { main: ['repair', 'investigate'], more: l.regrade ? ['retry', 'regrade', 'tidy'] : ['retry', 'tidy'] };
   if (l.kind === 'limit' || l.kind === 'engines') return { main: ['mute'], more: [] };
   return { main: ['investigate', 'mute'], more: ['repair', 'tidy'] };
 }

@@ -963,3 +963,32 @@ describe('liveFactoryRunner (a stand-in script in a temp repo, never the real on
     expect((await run({ id: 'code-3', op: 'retry', by: 'msg:owner' })).code).toBe(3);
   });
 });
+
+describe('/api/hub/ctl/cards/act regrade routing', () => {
+  it('sends the regrade button to the loop with the card key and run, answers 200 with the loop\'s words, and 503 without a loop', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'ctl-regrade-'));
+    const csrf = csrfFor(TOKEN);
+    const cookie = `deck_session=${cookieValueFor(TOKEN)}`;
+    const seen: unknown[] = [];
+    const make = async (loop: unknown) => {
+      const root = path.join(home, '.msg');
+      await fs.mkdir(path.join(root, 'approvals', 'pending'), { recursive: true });
+      const controls = createControls({ root, home, token: TOKEN, modes: HUB_MODE_IDS, seats: () => [], approvals: createApprovals({ root }), tasks: createBotTasks({ root }), jobs: createJobs({ home, secrets: [TOKEN], pickClaude: async () => 'b', proc: async () => null, kill: () => undefined, spawnDetached: async () => { throw new Error('a regrade starts no job'); } }), ...(loop ? { loop: loop as never } : {}) });
+      const index = new SessionIndex({ roots: rootsOf({ a: path.join(home, 'a'), b: path.join(home, 'b'), c: path.join(home, 'c') }), pinnedFile: path.join(home, 'p.json') });
+      const usage = new UsageService({ accounts: testRegistry(), deckUrl: 'http://x', fetchFn: async () => ({ ok: true, json: async () => ({ cards: [] }) }) });
+      const server = http.createServer(createRequestHandler({ token: TOKEN, uiDir: home, usage, index, hub: { status: { status: async () => ({ host: 'h', generated_at: 'x', modes: [] }) }, controls } }));
+      await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+      return { server, base: `http://127.0.0.1:${(server.address() as { port: number }).port}` };
+    };
+    const press = (base: string) => fetch(`${base}/api/hub/ctl/cards/act`, { method: 'POST', headers: { cookie, origin: base, 'content-type': 'application/json', 'x-msg-csrf': csrf, 'x-msg-confirm': 'yes' }, body: JSON.stringify({ action: 'regrade', card: { key: 'stall:jobs:a', runId: 'jobs:a' } }) });
+    const a = await make({ regrade: async (c: unknown) => { seen.push(c); return { pass: true, score: 80, grader: 'sonnet', say: '새 코드로 다시 채점: 80점 통과' }; } });
+    try {
+      const res = await press(a.base);
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { say: string }).say).toContain('80점');
+      expect(seen).toEqual([{ key: 'stall:jobs:a', runId: 'jobs:a' }]);
+    } finally { a.server.close(); }
+    const b = await make(null);
+    try { expect((await press(b.base)).status).toBe(503); } finally { b.server.close(); await fs.rm(home, { recursive: true, force: true }); }
+  });
+});

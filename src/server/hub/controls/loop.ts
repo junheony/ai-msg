@@ -26,11 +26,13 @@
  * that has ended, and files new lessons (owner rejections in 승인함, revert commits in loop worktrees); the newest
  * lessons go into every next brief. A learning error never stops or changes a decision.
  */
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { forbiddenDir } from './guard';
 import { DEFAULT_HUB_MODEL, explicitModel, type EngineId } from './engines';
-import type { RunItem, RunLoop } from './jobs';
+import { JobError, type BeforeStart, type RunItem, type RunLoop } from './jobs';
+import type { PrecheckService } from './precheck';
 import type { LearnService, LoopHooks, LoopMetric } from './loop-learn';
 import { failureKey, ownerRisks, risksOf, RISK_LABEL, type NextDraft, type Risk } from './next';
 import type { RsiLog } from './rsi-log';
@@ -118,7 +120,22 @@ interface LoopState {
   gradeSkip?: Record<string, string>;
   /** The KST day the grade cap was last noted in decisions.jsonl. */
   gradeCapNoted?: string;
+  /** chain root → when an owner's re-grade of its stalled run began (a claim: no second click and no tick grades it meanwhile). */
+  regrading?: Record<string, string>;
 }
+
+/** What the 'regrade' button hands back: the new grade and the sentence the card shows. */
+export interface RegradeResult { pass: boolean; score: number; grader: string; say: string }
+
+/** How long a re-grade claim holds (a model grading takes minutes; a crashed one frees itself). */
+const CLAIM_MS = 20 * 60_000;
+/** A tick waits this long for state.lock, then skips itself. */
+const TICK_LOCK_WAIT_MS = 3_000;
+/** Linux start time of a process (field 22 of /proc/<pid>/stat), '0' when unreadable: tells a reused pid from the holder. */
+const procStart = async (pid: number): Promise<string> => {
+  const t = await fs.readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '');
+  return t.slice(t.lastIndexOf(')') + 2).split(' ')[19] ?? '0';
+};
 
 const QUIET = new Set<LoopAct>(['idle', 'busy', 'daily-cap', 'killed', 'no-engine', 'waiting']);
 
@@ -183,7 +200,7 @@ export interface LoopDeps {
     /** One run by id, however old (list() is the newest 80; a stalled run may be older). */
     get?(id: string): Promise<RunItem>;
     nextDraft(id: string): Promise<NextDraft>;
-    create(o: { mode: string; engine: EngineId; model?: 'sonnet' | 'opus' | 'fable'; brief: string; title?: string; cwd?: string; nextOf?: string; loop?: RunLoop }): Promise<{ run: RunItem; jobDir: string }>;
+    create(o: { mode: string; engine: EngineId; model?: 'sonnet' | 'opus' | 'fable'; brief: string; title?: string; cwd?: string; nextOf?: string; loop?: RunLoop; beforeStart?: BeforeStart }): Promise<{ run: RunItem; jobDir: string }>;
     stop(id: string, pid: number): Promise<unknown>;
     /** The run's own brief (what a fix run repeats). Optional: without it a fix run carries only the grader's fixes. */
     brief?(id: string): Promise<string | null>;
@@ -235,6 +252,13 @@ export interface LoopDeps {
    * Without it a stall stays until someone edits state.json.
    */
   repairs?: (root: string) => Promise<string[]>;
+  /**
+   * 작업 전 검사 (precheck.ts): a new job whose brief compares a value before and after gets that value saved to
+   * evidence/before.txt before its worker starts. Without it a launch is exactly as before.
+   */
+  precheck?: PrecheckService;
+  /** Test seam: how long anything waits for state.lock (default: tick 3 s, re-grade 15 s to claim and 2 min to file). */
+  lockWaitMs?: number;
 }
 
 export const kstDay = (ms: number) => new Date(ms + 9 * 3600_000).toISOString().slice(0, 10);
@@ -394,6 +418,28 @@ export function createLoop(deps: LoopDeps) {
     if (learned && deps.boss) await deps.boss.scan().catch(() => null);
   }
 
+  /** An owner's re-grade of this chain is in flight (button, `regrade` below): the tick leaves its stall alone. */
+  const claimed = (st: LoopState, root: string) => { const at = st.regrading?.[root]?.split(' ')[0]; return !!at && now() - Date.parse(at) < CLAIM_MS; };
+
+  /** The grader had no model answer (every judge failed): the rules alone scored it, which says nothing about the run. */
+  const noAnswer = (v: Verdict) => v.grader === 'rules' && v.issues.some((x) => x.startsWith('채점 모델 응답 없음'));
+
+  /** The stalled run graded once more, the earlier verdict on the same result not reused. Null: no grader answer or no room today. */
+  async function regradeOnce(verify: VerifyService, st: LoopState, target: RunItem, cfg: LoopConfig): Promise<Verdict | null> {
+    const noModel = cfg.gradeDailyCap - ((await verify.today().catch(() => null))?.byModel ?? 0) <= 0;
+    const v = await verify.grade(target, st.verified[target.id]?.attempt ?? MAX_FIXES, { fresh: true, noModel }).catch(() => null);
+    return v && !noAnswer(v) ? v : null;
+  }
+
+  /** Files a re-grade: the verdict replaces the run's grade; a pass opens the stall, a miss keeps it with the new reason. Returns the top issue. */
+  function settleRegrade(st: LoopState, s: LoopStall, v: Verdict, by: string): string | undefined {
+    st.verified[s.run] = { at: v.ts, score: v.score, pass: v.pass, attempt: v.attempt, grader: v.grader, next: v.next };
+    const top = v.issues[0]?.replace(/\s+/g, ' ').slice(0, 140);
+    if (v.pass) st.stalled = st.stalled.filter((x) => x !== s);
+    else s.reason = `${GRADE_STALL} — ${by} 다시 채점도 ${v.score}점${top ? ` — ${top}` : ''}`;
+    return top;
+  }
+
   /**
    * A 검증 미달 stall after the owner's repair: the repair run ended 완료, passed its own grade and waits on no approval
    * → the stalled run is graded once more (the grader may have been what was wrong). A pass opens the stall (the card
@@ -426,7 +472,7 @@ export function createLoop(deps: LoopDeps) {
     const pending = deps.pendingApprovals ? await deps.pendingApprovals().catch(() => null) : null;
     const runOf = async (id: string) => runs.find((r) => r.id === id) ?? (deps.jobs.get ? await deps.jobs.get(id).catch(() => null) : null);
     for (const s of st.stalled) {
-      if (!s.reason.startsWith(GRADE_STALL)) continue;
+      if (!s.reason.startsWith(GRADE_STALL) || claimed(st, s.root)) continue;
       const target = await runOf(s.run);
       if (!target || !target.hasReport || target.alive || target.working) continue;
       let fix: RunItem | undefined;
@@ -440,14 +486,10 @@ export function createLoop(deps: LoopDeps) {
         break;
       }
       if (!fix) continue;
-      const noModel = cfg.gradeDailyCap - ((await verify.today().catch(() => null))?.byModel ?? 0) <= 0;
-      const v = await verify.grade(target, st.verified[target.id]?.attempt ?? MAX_FIXES, { fresh: true, noModel }).catch(() => null);
-      if (!v) return; // no grader, or today's gradings are used up: a later tick tries again
+      const v = await regradeOnce(verify, st, target, cfg);
+      if (!v) return; // no grader, today's gradings are used up, or the grader gave no answer: a later tick tries again
       (s.regraded ??= []).push(fix.id);
-      st.verified[target.id] = { at: v.ts, score: v.score, pass: v.pass, attempt: v.attempt, grader: v.grader, next: v.next };
-      const top = v.issues[0]?.replace(/\s+/g, ' ').slice(0, 140);
-      if (v.pass) st.stalled = st.stalled.filter((x) => x !== s);
-      else s.reason = `${GRADE_STALL} — 수리 뒤 다시 채점도 ${v.score}점${top ? ` — ${top}` : ''}`;
+      const top = settleRegrade(st, s, v, '수리 뒤');
       await done({ act: 'graded', run: target.id, score: v.score, why: `수리(${fix.id}) 뒤 다시 채점: ${v.grader} ${v.score}점 ${v.pass ? '통과 — 멈춤 풀림' : `미달 — 계속 멈춤${top ? ` · ${top}` : ''}`}` });
       return;
     }
@@ -509,10 +551,137 @@ export function createLoop(deps: LoopDeps) {
     return cwd ? { engine: 'codex', why: `${full} → Codex` } : { engine: 'hermes', why: `${full} → Hermes` };
   }
 
-  return {
+  /**
+   * state.json has two writers in two processes (the timer's tick, the hub's re-grade button). `state.lock` (created
+   * exclusively, holder's pid inside) makes them take turns: a tick holds it from its read to its save; a re-grade holds it
+   * only to claim and to file. Null = still held after `waitMs`. A dead holder's lock is taken over; a live holder's never is, however long it holds.
+   */
+  async function lockState(waitMs: number): Promise<(() => Promise<void>) | null> {
+    const file = path.join(p.dir, 'state.lock');
+    const guard = `${file}.reclaim`;
+    await fs.mkdir(p.dir, { recursive: true, mode: 0o700 });
+    const token = `${process.pid} ${await procStart(process.pid)} ${randomUUID()}`;
+    const until = Date.now() + waitMs;
+    // a holder is dead when its pid is gone or the pid now belongs to another process (start time differs)
+    const dead = async (held: string): Promise<boolean> => {
+      const [pidS, start] = held.split(' ');
+      const pid = Number(pidS);
+      if (!Number.isInteger(pid) || pid <= 0) return false;
+      try { process.kill(pid, 0); } catch (e) { return (e as NodeJS.ErrnoException).code !== 'EPERM'; }
+      const now0 = await procStart(pid);
+      return !!start && start !== '0' && now0 !== '0' && start !== now0;
+    };
+    for (;;) {
+      try {
+        const fh = await fs.open(file, 'wx', 0o600);
+        try { await fh.writeFile(token); } finally { await fh.close(); }
+        return async () => { if ((await fs.readFile(file, 'utf8').catch(() => '')) === token) await fs.rm(file, { force: true }); };
+      } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err; }
+      const [held, st] = await Promise.all([fs.readFile(file, 'utf8').catch(() => ''), fs.stat(file).catch(() => null)]);
+      if (!st) continue; // released between our open and our read
+      // Never taken by age alone: only a dead holder's lock (or one whose writer died before writing its token) is cleared,
+      // under a short-lived guard so two waiters cannot both clear the same lock and the second delete the first one's new lock.
+      const orphan = !held && Date.now() - st.mtimeMs > 10_000;
+      if (orphan || (held && (await dead(held)))) {
+        let g = false;
+        try { const fh = await fs.open(guard, 'wx', 0o600); await fh.close(); g = true; } catch {
+          if (Date.now() - ((await fs.stat(guard).catch(() => null))?.mtimeMs ?? Date.now()) > 10_000) await fs.rm(guard, { force: true }); // a crashed reclaimer (the guard is held for microseconds)
+        }
+        if (g) {
+          try { if ((await fs.readFile(file, 'utf8').catch(() => null)) === held) await fs.rm(file, { force: true }); } finally { await fs.rm(guard, { force: true }); }
+          continue;
+        }
+      }
+      if (Date.now() >= until) return null;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+
+  /**
+   * The 'regrade' button on a stall card (cardacts.ts): the chain's stalled run is graded once more with the code running
+   * now (fresh: the earlier verdict is not reused), and the stall opens only if that grade passes. Everything about the stall
+   * comes from state.json, never from the card: the card names the chain (`stall:<root>`), the stalled run is the one the
+   * state says. Refused (the stall stays): no such stall, not a 검증 미달 one, a stale card, the run still going, the repair
+   * still running or its merge still in 승인함, KILL, the loop busy. A grading that fails, gets no model answer or has no
+   * room today leaves the stall exactly as it was. Phases: claim under state.lock → grade without it (minutes) → file under it.
+   */
+  async function regrade(card: { key: string; runId?: string | null }): Promise<RegradeResult> {
+    const verify = deps.verify;
+    if (!verify) throw new JobError(503, '채점기가 연결돼 있지 않아요');
+    const root = /^stall:(.{1,200})$/.exec(card.key)?.[1];
+    if (!root) throw new JobError(400, '멈춘 연쇄 카드가 아니에요');
+    if (await killed()) throw new JobError(409, '루프가 정지돼 있어요 — 정지를 푼 뒤에 눌러 주세요');
+    const cfg = await config();
+    const busy = new JobError(409, '루프가 지금 일하는 중이에요 — 잠시 뒤에 다시 눌러 주세요');
+    const runById = async (id: string) => (deps.jobs.get ? await deps.jobs.get(id).catch(() => null) : (await deps.jobs.list()).find((r) => r.id === id) ?? null);
+    // 1) look and claim
+    const rel1 = await lockState(deps.lockWaitMs ?? 15_000);
+    if (!rel1) throw busy;
+    let target: RunItem;
+    let stall: LoopStall;
+    let before: LoopState;
+    let claim = '';
+    try {
+      before = await readState();
+      const s = before.stalled.find((x) => x.root === root);
+      if (!s) throw new JobError(404, '이미 풀렸거나 없는 멈춤이에요 — 화면을 새로 고쳐 주세요');
+      if (card.runId && card.runId !== s.run) throw new JobError(409, '카드가 오래됐어요 — 화면을 새로 고쳐 주세요');
+      if (!s.reason.startsWith(GRADE_STALL)) throw new JobError(409, '채점 때문에 멈춘 게 아니라서 다시 채점으로는 풀리지 않아요');
+      if (claimed(before, root)) throw new JobError(409, '이미 다시 채점하는 중이에요');
+      const t = await runById(s.run);
+      if (!t) throw new JobError(404, '멈춘 작업 기록을 찾지 못했어요');
+      if (!t.hasReport) throw new JobError(409, '멈춘 작업에 보고서가 없어서 채점할 수 없어요');
+      if (t.alive || t.working) throw new JobError(409, '멈춘 작업이 아직 실행 중이에요');
+      // the newest repair: still running, or its merge still waits in 승인함 → the new code is not in yet
+      // a repair is recorded but cannot be read → whether its merge waits is unknown: stop (503), do not guess
+      const repairs = deps.repairs ? await deps.repairs(root).catch((): null => null) : [];
+      if (!repairs) throw new JobError(503, '수리 기록을 읽지 못해서 머지 대기를 확인할 수 없어요');
+      const fixRun = repairs.length ? await runById(repairs[repairs.length - 1]!) : null;
+      if (repairs.length && !fixRun) throw new JobError(503, '수리 작업 기록을 읽지 못해서 머지 대기를 확인할 수 없어요');
+      if (fixRun && (fixRun.alive || fixRun.working)) throw new JobError(409, '수리 작업이 아직 실행 중이에요 — 끝난 뒤에 눌러 주세요');
+      if (fixRun && deps.pendingApprovals) {
+        const pending = await deps.pendingApprovals().catch(() => null);
+        if (!pending) throw new JobError(503, '승인함을 읽지 못해서 머지 대기를 확인할 수 없어요');
+        const rep = deps.report ? await deps.report(fixRun).catch((): null => null) : '';
+        if (rep === null) throw new JobError(503, '수리 보고서를 읽지 못해서 머지 대기를 확인할 수 없어요');
+        const own = approvalWaitOf(rep);
+        if (own && pending.has(own)) throw new JobError(409, `수리의 머지 승인이 아직 대기 중이에요 (${own}) — 합치고 재시작한 뒤에 눌러 주세요`);
+      }
+      (before.regrading ??= {})[root] = `${iso()} ${randomUUID()}`;
+      claim = before.regrading[root]!;
+      await save(before);
+      target = t; stall = s;
+    } finally { await rel1(); }
+    // 2) grade (no lock: a model call takes minutes)
+    let v: Verdict | null = null;
+    let failed = '';
+    try { v = await regradeOnce(verify, before, target, cfg); } catch (err) { failed = (err as Error).message.slice(0, 120); }
+    // 3) file, or just release the claim
+    const rel2 = await lockState(deps.lockWaitMs ?? 120_000);
+    if (!rel2) throw new JobError(409, '루프가 오래 일하고 있어서 결과를 저장하지 못했어요 — 멈춤은 그대로예요. 잠시 뒤에 다시 눌러 주세요');
+    try {
+      const st = await readState();
+      // our claim expired and a newer click took the stall over: that grading owns the stall and the claim, ours changes nothing
+      if (st.regrading?.[root] !== claim) throw new JobError(409, '그 사이 다른 다시 채점이 시작돼서 이 결과는 버렸어요 — 화면을 새로 고쳐 주세요');
+      delete st.regrading[root]; if (!Object.keys(st.regrading).length) delete st.regrading;
+      const s = st.stalled.find((x) => x.root === root && x.run === stall.run);
+      if (!v) {
+        await save(st);
+        throw new JobError(502, failed ? `채점이 오류로 끝났어요 (${failed}) — 멈춤은 그대로예요` : '채점 결과를 받지 못했어요(모델 응답 없음 또는 오늘 채점 한도) — 멈춤은 그대로예요');
+      }
+      if (!s) { await save(st); return { pass: v.pass, score: v.score, grader: v.grader, say: '그 사이 이 멈춤이 이미 바뀌었어요 — 화면을 새로 고쳐 주세요' }; }
+      const top = settleRegrade(st, s, v, '새 코드로');
+      await record(st, { act: 'graded', run: s.run, score: v.score, why: `오너가 새 코드로 다시 채점: ${v.grader} ${v.score}점 ${v.pass ? '통과 — 멈춤 풀림' : `미달 — 계속 멈춤${top ? ` · ${top}` : ''}`}` });
+      await save(st);
+      return { pass: v.pass, score: v.score, grader: v.grader, say: v.pass ? `새 코드로 다시 채점: ${v.score}점 통과 — 멈춤을 풀었어요` : `새 코드로 다시 채점해도 ${v.score}점이라 멈춤은 그대로예요${top ? ` (${top.slice(0, 60)})` : ''}` };
+    } finally { await rel2(); }
+  }
+
+  const service = {
     paths: p,
     config,
     daySummary,
+    regrade,
     /** Writes the day's 하루 요약 now (the CLI's `summary`). */
     async writeSummary(day = kstDay(now())): Promise<string | null> { return deps.log ? deps.log.summary(await daySummary(day)) : null; },
     async status(runs?: RunItem[]): Promise<LoopStatus> {
@@ -537,22 +706,33 @@ export function createLoop(deps: LoopDeps) {
     },
     /** The 켜기/끄기 switch. Turning it on starts the clock: only jobs that end from now on are continued. */
     async setEnabled(on: boolean): Promise<LoopConfig> {
-      const cfg = await config();
-      const next: LoopConfig = { ...cfg, enabled: on, enabledAt: on ? (cfg.enabled ? cfg.enabledAt : iso()) : cfg.enabledAt };
-      await writeJson(p.config, next);
-      const st = await readState();
-      await record(st, { act: on ? 'idle' : 'off', why: on ? '루프 켬 (오너)' : '루프 끔 (오너)' });
-      await save(st);
-      return next;
+      // state.json is read-modified-saved under state.lock like the tick's and the re-grade's; no lock → nothing changed (not even config)
+      const rel = await lockState(deps.lockWaitMs ?? 15_000);
+      if (!rel) throw new JobError(409, '루프가 지금 일하는 중이라 스위치를 바꾸지 못했어요 — 잠시 뒤에 다시 눌러 주세요');
+      try {
+        const cfg = await config();
+        const next: LoopConfig = { ...cfg, enabled: on, enabledAt: on ? (cfg.enabled ? cfg.enabledAt : iso()) : cfg.enabledAt };
+        await writeJson(p.config, next);
+        const st = await readState();
+        await record(st, { act: on ? 'idle' : 'off', why: on ? '루프 켬 (오너)' : '루프 끔 (오너)' });
+        await save(st);
+        return next;
+      } finally { await rel(); }
     },
-    /** 즉시 정지: writes KILL (the hub never removes it) and SIGTERMs the running loop jobs. */
+    /** 즉시 정지: writes KILL (the hub never removes it) and SIGTERMs the running loop jobs. The stop is immediate; only the log line waits for state.lock. */
     async kill(runs: RunItem[]): Promise<{ stopped: string[] }> {
       await fs.mkdir(p.dir, { recursive: true, mode: 0o700 });
       await fs.writeFile(p.kill, `${iso()} owner(hub)\n`, { mode: 0o600 });
       const stopped = await stopAll(runs);
-      const st = await readState();
-      await record(st, { act: 'killed', why: `KILL 파일 생성 · 멈춘 PID ${stopped.length}개` });
-      await save(st);
+      // the stop has happened either way; a lock that stays held only costs the state line (KILL itself is what every tick checks)
+      const rel = await lockState(deps.lockWaitMs ?? 15_000);
+      if (rel) {
+        try {
+          const st = await readState();
+          await record(st, { act: 'killed', why: `KILL 파일 생성 · 멈춘 PID ${stopped.length}개` });
+          await save(st);
+        } finally { await rel(); }
+      }
       return { stopped };
     },
     /** One tick. Returns the decisions it made (each also appended to decisions.jsonl). */
@@ -591,10 +771,13 @@ export function createLoop(deps: LoopDeps) {
           why = `${eng.why} · 라우터 ${ENGINE_LABEL[route.engine]}${engine === 'claude' && route.engine === 'codex' ? '(Codex 한도 → Claude)' : ''}`;
         }
         try {
-          const res = await deps.jobs.create({ mode: o.cwd ? 'msg' : 'ops', engine, ...(model ? { model } : {}), brief: o.brief, title: o.title, ...(o.cwd ? { cwd: o.cwd } : {}), ...(o.goal ? {} : { nextOf: o.r.id }), loop: o.loop });
+          // 작업 전 검사: the brief's before-checks are run and saved by jobs.create after the folder exists and before the worker starts
+          const pre: { r: Awaited<ReturnType<PrecheckService['capture']>> } = { r: null };
+          const beforeStart: BeforeStart | undefined = deps.precheck ? async (jobDir) => { pre.r = await deps.precheck!.capture({ brief: o.brief, cwd: o.cwd, jobDir, fix: !!o.loop.fix }); } : undefined;
+          const res = await deps.jobs.create({ mode: o.cwd ? 'msg' : 'ops', engine, ...(model ? { model } : {}), brief: o.brief, title: o.title, ...(o.cwd ? { cwd: o.cwd } : {}), ...(o.goal ? {} : { nextOf: o.r.id }), loop: o.loop, ...(beforeStart ? { beforeStart } : {}) });
           st.launches.push({ at: iso(), run: o.r.id, job: res.jobDir, engine, depth: o.loop.depth, title: o.title, ...(o.goal ? { goal: o.goal } : {}), ...(o.ro ? { ro: true } : {}) });
           if (o.goal) st.goals[o.goal] = { day: kstDay(now()), job: res.jobDir, title: o.title, at: iso() };
-          await done({ act: o.act, run: o.r.id, job: res.jobDir, engine, ...(model ? { model } : {}), depth: o.loop.depth, why: `${o.note ? `${o.note} · ` : ''}${why}`.replace(/^ · /, ''), ...(route ? { route: routeLine(route) } : {}), ...(o.goal ? { goal: o.goal } : {}) });
+          await done({ act: o.act, run: o.r.id, job: res.jobDir, engine, ...(model ? { model } : {}), depth: o.loop.depth, why: `${o.note ? `${o.note} · ` : ''}${why}${pre.r ? ` · ${pre.r.note}` : ''}`.replace(/^ · /, ''), ...(route ? { route: routeLine(route) } : {}), ...(o.goal ? { goal: o.goal } : {}) });
         } catch (err) {
           await done({ act: 'failed', run: o.r.id, why: `시작 실패: ${(err as Error).message.slice(0, 160)}` });
         }
@@ -794,6 +977,19 @@ export function createLoop(deps: LoopDeps) {
         await summaryStep(st).catch(() => {});
         await save(st);
       }
+    },
+  };
+  const tickOnce = service.tick;
+  return {
+    ...service,
+    /** Ticks (this process's, the timer's) run one at a time, and an owner's re-grade files its result between them (state.lock). */
+    async tick(): Promise<LoopDecision[]> {
+      // never switched on: no folder yet, and nothing to lock (an off tick touches nothing)
+      if (!(await fs.access(p.dir).then(() => true, () => false))) return tickOnce();
+      const release = await lockState(deps.lockWaitMs ?? TICK_LOCK_WAIT_MS);
+      // another tick, or a re-grade filing its result, holds the state: this one is skipped and touches nothing
+      if (!release) return [];
+      try { return await tickOnce(); } finally { await release(); }
     },
   };
 }

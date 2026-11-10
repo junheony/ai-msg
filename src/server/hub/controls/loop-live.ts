@@ -11,6 +11,7 @@ import { createSeatQueue } from './seats';
 import { createLearn } from './loop-learn';
 import { createBoss, type WeeklyHeadlines } from './boss';
 import { createRouter, cheapJudge, quotaFromDeck } from './router';
+import { createPrecheck } from './precheck';
 import { createRsiLog } from './rsi-log';
 import { createUsageAudit } from './usageAudit';
 import { createVerify } from './verify';
@@ -100,10 +101,13 @@ type Pick2<T, K extends keyof T> = { [P in K]: T[P] };
 
 /** The jobs the owner started from a stalled chain's 개요 card (cardacts.ts keeps the presses in hub-cards.json), oldest first. */
 export async function cardRepairs(file: string, root: string): Promise<string[]> {
-  try {
-    const acts = (JSON.parse(await fs.readFile(file, 'utf8')) as { acts?: { card?: unknown; action?: unknown; runId?: unknown }[] }).acts;
-    return (Array.isArray(acts) ? acts : []).flatMap((a) => (a.card === `stall:${root}` && (a.action === 'repair' || a.action === 'custom') && typeof a.runId === 'string' ? [a.runId] : []));
-  } catch { return []; }
+  // no file = no presses yet; a file that cannot be read or parsed throws (loop.regrade then refuses instead of guessing)
+  const text = await fs.readFile(file, 'utf8').catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
+  if (text === null) return [];
+  const acts = (JSON.parse(text) as { acts?: { card?: unknown; action?: unknown; runId?: unknown }[] } | null)?.acts;
+  if (acts === undefined) return [];
+  if (!Array.isArray(acts)) throw new Error('hub-cards.json: acts is not a list');
+  return acts.flatMap((a) => (a?.card === `stall:${root}` && (a.action === 'repair' || a.action === 'custom') && typeof a.runId === 'string' ? [a.runId] : []));
 }
 
 export function createLoopLive(o: { home: string; root: string; jobs: JobsService; approvals: ApprovalsService; router?: ReturnType<typeof createRouterLive>; boss?: { scan(): Promise<unknown> }; secrets?: string[] }) {
@@ -133,5 +137,6 @@ export function createLoopLive(o: { home: string; root: string; jobs: JobsServic
     pendingApprovals: async () => new Set((await o.approvals.list()).pending.map((a) => a.id)),
     seatsAhead: () => createSeatQueue({ root: o.root }).ahead(3),
     repairs: (root) => cardRepairs(path.join(o.root, 'hub-cards.json'), root),
+    precheck: createPrecheck({ home: o.home, secrets: o.secrets ?? [] }),
   });
 }

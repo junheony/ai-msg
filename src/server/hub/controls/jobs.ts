@@ -26,6 +26,9 @@ export class JobError extends Error { constructor(readonly status: number, messa
 export const RULES_MARKER = '<!-- msg:rules -->';
 export const MAX_BRIEF = 20_000;
 
+/** Runs after the job folder and BRIEF.md exist and before the worker starts; gets the absolute job folder. */
+export type BeforeStart = (jobDir: string) => Promise<void>;
+
 /** Default working dir per mode (relative to home); absent = the job folder itself. */
 export const MODE_CWD: Record<string, string> = { msg: 'ai-msg', video: 'engineering-shorts', game: 'games', yapping: 'yapping-bot' };
 /** Default bot queue per mode for 봇에게. */
@@ -468,7 +471,7 @@ export function createJobs(deps: JobsDeps) {
     return out;
   }
 
-  async function launch(o: { mode: string; engine: EngineId; model?: ClaudeModel; brief: string; title: string; cwd: string; rerunOf?: string; nextOf?: string; loop?: RunLoop }): Promise<{ run: RunItem; jobDir: string }> {
+  async function launch(o: { mode: string; engine: EngineId; model?: ClaudeModel; brief: string; title: string; cwd: string; rerunOf?: string; nextOf?: string; loop?: RunLoop; beforeStart?: BeforeStart }): Promise<{ run: RunItem; jobDir: string }> {
     const date = kstDate(now());
     const slug = slugify(o.title);
     await fs.mkdir(jobsDir, { recursive: true });
@@ -495,6 +498,9 @@ export function createJobs(deps: JobsDeps) {
       ({ model, note: modelNote } = seatModel(o.model ?? explicitModel(o.brief) ?? DEFAULT_HUB_MODEL, await fablePct(acct).catch(() => null)));
     }
     await fs.writeFile(path.join(jobDir, 'account.txt'), account + '\n');
+    // the caller's last word before the worker exists (the loop's 작업 전 검사). Awaited, so it ends before the worker starts;
+    // it may not stop the launch.
+    if (o.beforeStart) await o.beforeStart(jobDir).catch(() => undefined);
     const pid = await spawnDetached(engineArgv(home, o.engine, agentPrompt(jobDir, cwd), model), { cwd, env, logFile: path.join(jobDir, 'run.log') });
     const info = await proc(pid);
     const meta: MsgJobMeta = { launchedBy: 'msg', engine: o.engine, account, mode: o.mode, title: o.title, cwd, brief: o.brief.trim(), pid, procStart: info?.startTime ?? null, startedAt: new Date(now()).toISOString(), ...(model ? { model } : {}), ...(modelNote ? { modelNote } : {}), ...(o.rerunOf ? { rerunOf: o.rerunOf } : {}), ...(o.nextOf ? { nextOf: o.nextOf } : {}), ...(o.loop ? { loop: o.loop } : {}) };
@@ -551,7 +557,7 @@ export function createJobs(deps: JobsDeps) {
       return { text: redact(t, secrets), truncated: t.length >= 256 * 1024 };
     },
     /** `research`: a read-only research job a locked tab may start (guard.ts RESEARCH_MODES); trading words still refuse it. */
-    async create(o: { mode: string; engine: EngineId; model?: ClaudeModel; brief: string; title?: string; cwd?: string; nextOf?: string; loop?: RunLoop; research?: boolean; /** pre-flight: refuse (409) a job that would work in the ~/ai-msg main checkout; without it the brief only carries a warning */ worktreeOnly?: boolean }): Promise<{ run: RunItem; jobDir: string }> {
+    async create(o: { mode: string; engine: EngineId; model?: ClaudeModel; brief: string; title?: string; cwd?: string; nextOf?: string; loop?: RunLoop; research?: boolean; /** pre-flight: refuse (409) a job that would work in the ~/ai-msg main checkout; without it the brief only carries a warning */ worktreeOnly?: boolean; beforeStart?: BeforeStart }): Promise<{ run: RunItem; jobDir: string }> {
       const brief = o.brief.trim();
       if (!brief) throw new JobError(400, '할 일을 적어 주세요');
       if (brief.length > MAX_BRIEF) throw new JobError(413, '브리프가 너무 깁니다');
@@ -560,7 +566,7 @@ export function createJobs(deps: JobsDeps) {
       const cwd = resolveCwd(o.mode, o.cwd);
       if (o.worktreeOnly && isMainCheckout(cwd, home)) throw new JobError(409, '작업 폴더가 ~/ai-msg 메인 체크아웃입니다 — 새 git worktree 를 만들어 그 폴더로 보내세요');
       if (cwd) { const st = await fs.stat(cwd).catch(() => null); if (!st?.isDirectory()) throw new JobError(400, '작업 폴더가 없습니다'); }
-      const res = await launch({ mode: o.mode, engine: o.engine, ...(o.model ? { model: o.model } : {}), brief, title, cwd, ...(o.nextOf ? { nextOf: o.nextOf } : {}), ...(o.loop ? { loop: o.loop } : {}) });
+      const res = await launch({ mode: o.mode, engine: o.engine, ...(o.model ? { model: o.model } : {}), brief, title, cwd, ...(o.nextOf ? { nextOf: o.nextOf } : {}), ...(o.loop ? { loop: o.loop } : {}), ...(o.beforeStart ? { beforeStart: o.beforeStart } : {}) });
       return { ...res, jobDir: tilde(home, res.jobDir) };
     },
     /** 다음 작업: the next brief drafted from the run's REPORT.md (next.ts). Its folder: where the run worked, unless that was its own job folder. */

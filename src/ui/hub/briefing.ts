@@ -226,6 +226,8 @@ export interface Leak {
   src?: string | null;
   /** 다음 작업 can start from this row's report. */
   canNext?: boolean;
+  /** A stall the grader caused (검증 미달): 'regrade' can open it. */
+  regrade?: boolean;
 }
 
 const RANK = { bad: 0, warn: 1 } as const;
@@ -268,7 +270,7 @@ export function leaksOf(modes: HubMode[], game: HubGame | null, ctl: ControlsSta
   for (const x of ctl?.loop?.stalled ?? []) {
     if (now - Date.parse(x.at) > BLOCKED_FRESH_MS) continue;
     const why = sayOrNull(humanize(x.reason) ?? (isTechnical(x.reason) ? null : x.reason.slice(0, 120)));
-    out.push({ key: `stall:${x.root}`, kind: 'stall', tone: 'warn', mode: null, who: '자가 개선 루프', text: `같은 실패가 두 번 나서 멈춤${why ? `: ${why}` : ''}`, more: 0, since: x.at, runId: x.run, canNext: false });
+    out.push({ key: `stall:${x.root}`, kind: 'stall', tone: 'warn', mode: null, who: '자가 개선 루프', text: `같은 실패가 두 번 나서 멈춤${why ? `: ${why}` : ''}`, more: 0, since: x.at, runId: x.run, canNext: false, ...(x.reason.startsWith('검증 미달') ? { regrade: true } : {}) });
   }
   // Exhausted weekly seats (100%) and "every engine limited" stay on the limits chip/popover
   // (with reset time) only — not 시간이 새는 곳, not the headline. A used-up quota is not actionable.

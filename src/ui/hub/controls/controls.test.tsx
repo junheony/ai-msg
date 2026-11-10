@@ -112,6 +112,25 @@ describe('hub controls on the 개요', () => {
     localStorage.clear();
   });
 
+  it('멈춤 카드: 검증 미달 멈춤만 "새 코드로 다시 채점"이 있고, 확인 창을 거쳐 카드 키와 run 을 보내며 메모는 안 보낸다', async () => {
+    localStorage.clear();
+    const s = state();
+    const loop = { enabled: true, killed: false, dailyCap: 6, chainCap: 3, today: 0, lastTickAt: null, nextAt: null, timerQuiet: false, last: null, running: null, stalled: [{ root: 'jobs:g', run: 'jobs:g', reason: '검증 미달 — 점수 30', at: new Date().toISOString() }, { root: 'jobs:h', run: 'jobs:h', reason: 'timeout after 31s', at: new Date().toISOString() }] };
+    (s as { loop: unknown }).loop = loop;
+    const { api, calls } = fakeApi(s, [run({})]);
+    view(api, 'home');
+    const block = await screen.findByTestId('ov-leaks');
+    const g = await waitFor(() => { const r = block.querySelector('[data-leak="stall:jobs:g"]'); if (!r) throw new Error('row'); return r as HTMLElement; });
+    const h = block.querySelector('[data-leak="stall:jobs:h"]') as HTMLElement | null;
+    if (h) { fireEvent.click(within(h).getByRole('button', { name: '더' })); expect(within(h).queryByRole('button', { name: '새 코드로 다시 채점' })).toBeNull(); }
+    fireEvent.click(within(g).getByRole('button', { name: '더' }));
+    fireEvent.click(within(g).getByRole('button', { name: '새 코드로 다시 채점' }));
+    expect(calls.some((c) => c.startsWith('card'))).toBe(false);
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '다시 채점' }));
+    await waitFor(() => expect(calls).toContain('card regrade stall:jobs:g'));
+    localStorage.clear();
+  });
+
   it('a mode page shows its waiting approvals as a badge; Trading gets no buttons', async () => {
     const { api } = fakeApi();
     view(api, 'video', () => {});
