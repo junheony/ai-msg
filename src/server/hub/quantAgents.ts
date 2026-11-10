@@ -26,7 +26,9 @@ export const JOB_STATUSES = ['진행중', '완료', '실패'] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 const TONE: Record<JobStatus, 'info' | 'ok' | 'bad'> = { 진행중: 'info', 완료: 'ok', 실패: 'bad' };
 
-export interface AgentJob { id: string; name: string; stream: string; agent: string; account: string; accountBasis: string; start: string; end: string | null; status: JobStatus; statusBasis: string; what: string; result: string; evidence: string; /** The owner's words (quantCardText.ts); absent until read. */ plain?: PlainJob }
+/** A correcting job marks an older one: `discarded` (its numbers were wrong) or `history` (still true then, a newer result exists). byTitle / byConclusion are filled from the feed once read. */
+export interface Superseded { by: string; kind: 'discarded' | 'history'; reason: string; discarded: string; byTitle: string | null; byConclusion: string | null }
+export interface AgentJob { id: string; name: string; stream: string; agent: string; account: string; accountBasis: string; start: string; end: string | null; status: JobStatus; statusBasis: string; what: string; result: string; evidence: string; /** The owner's words (quantCardText.ts); absent until read. */ plain?: PlainJob; superseded?: Superseded }
 export interface AgentGroup { key: string; title: string; note: string; items: AgentJob[] }
 export interface AgentFeed { asOf: string | null; groups: AgentGroup[]; /** Items the feed carried that had no name or no known status. */ dropped: number }
 export interface AgentCards { feed: AgentFeed | null; reason: string | null }
@@ -41,6 +43,13 @@ const streamOf = (o: Record<string, unknown>): string => {
   return st === '인접 연구' && /(?:^|[-_\s/])ioc|IOC/i.test(`${str(o.name, 120) ?? ''} ${str(o.evidence, 240) ?? ''}`) && !/msg-/.test(str(o.name, 120) ?? '') ? 'IOC 연구' : st;
 };
 
+function parseSuperseded(o: Record<string, unknown>): Superseded | undefined {
+  const s = o.superseded;
+  if (!isObj(s) || (s.kind !== 'discarded' && s.kind !== 'history')) return undefined;
+  const by = str(s.by, 120);
+  return by ? { by, kind: s.kind, reason: scrub(s.reason, 80), discarded: s.kind === 'discarded' ? scrub(o.result_discarded, 360) : '', byTitle: null, byConclusion: null } : undefined;
+}
+
 function parseJob(o: Record<string, unknown>): AgentJob | null {
   const name = str(o.name, 120);
   if (!name || !isStatus(o.status)) return null;
@@ -49,6 +58,7 @@ function parseJob(o: Record<string, unknown>): AgentJob | null {
     agent: scrub(o.agent, 40) || '미확인', account: scrub(o.account, 60) || '미확인', accountBasis: scrub(o.account_basis, 80),
     start: scrub(o.start_kst, 16) || '미확인', end: o.status === '진행중' ? null : scrub(o.end_kst, 16) || '미확인',
     statusBasis: scrub(o.status_basis, 120), what: scrub(o.what, 240) || '요약 미작성', result: scrub(o.result, 360) || '요약 미작성', evidence: evidenceOf(o.evidence),
+    ...(parseSuperseded(o) ? { superseded: parseSuperseded(o)! } : {}),
   };
 }
 
@@ -120,7 +130,24 @@ async function plainAll(deps: HubDeps, feed: AgentFeed): Promise<void> {
     j.plain = plainJob(j, report, saved[j.id] ?? null);
     store!.keep(j.id, j.plain.title);
   }));
+  markSuperseded(jobs);
   await store.flush();
+}
+
+/**
+ * Jobs a correcting job has marked: the discarded one drops its conclusion, its REPORT numbers and its next step (they
+ * stand on the error), keeping only what the feed says still holds; a `history` one keeps its verdict but points at the newer card.
+ */
+export function markSuperseded(jobs: AgentJob[]): void {
+  const byId = new Map(jobs.map((j) => [j.id, j]));
+  for (const j of jobs) {
+    const s = j.superseded;
+    if (!s) continue;
+    const by = byId.get(s.by);
+    s.byTitle = by?.plain?.title ?? null;
+    s.byConclusion = by?.plain?.conclusion ?? null;
+    if (s.kind === 'discarded' && j.plain) j.plain = { ...j.plain, conclusion: '폐기됨', numbers: [], next: null };
+  }
 }
 
 /** Where the IOC study stands, from the feed: running jobs, and the newest finished one with its conclusion. */
@@ -159,17 +186,22 @@ export function jobCard(j: AgentJob): HubCardItem {
   // `codex · gpt-6-astra`: the model slug stays in 근거
   const account = j.account.split(/\s*·\s*/).filter((w) => !isAgentText(w)).join(' · ') || '미확인';
   const who = j.agent === '미확인' && account === '미확인' ? '에이전트 미확인' : `${j.agent}${account !== '미확인' ? ` · 계정 ${account}` : ''}`;
+  const sup = j.superseded;
+  const ref = sup ? (sup.byTitle ? `「${sup.byTitle}」 결과` : '정정 보고서') : '';
   const rows: HubCardItem['rows'] = [
     { label: '무엇을 확인했나', value: p.checked },
-    { label: '결론', value: p.line ? `${p.conclusion} — ${p.line}` : p.conclusion, status: CONCLUSION_TONE[p.conclusion] },
+    ...(sup?.kind === 'discarded'
+      ? [{ label: '결론', value: `폐기됨: ${sup.reason || '정정됨'} — ${ref} 참고`, status: CONCLUSION_TONE['폐기됨'] }, ...(p.line ? [{ label: '아직 유효한 것', value: p.line }] : [])]
+      : [{ label: '결론', value: p.line ? `${p.conclusion} — ${p.line}` : p.conclusion, status: CONCLUSION_TONE[p.conclusion] },
+        ...(sup ? [{ label: '이력', value: `당시 결과입니다. 최신: ${ref}${sup.byConclusion ? ` — ${sup.byConclusion}` : ''}${sup.reason ? ` (${sup.reason})` : ''}` }] : [])]),
     ...(p.numbers.length ? [{ label: '핵심 숫자', value: p.numbers.join('\n') }] : []),
     ...(p.strategy ? [{ label: '어느 전략', value: p.strategy }] : []),
-    { label: '다음 할 일', value: p.next ? (owner ? `${p.next} — 오너 승인 필요 (QUANT 채팅)` : p.next) : p.conclusion === '진행 중' ? '끝나면 결과를 보고 정합니다' : '보고서에 다음 할 일이 적혀 있지 않음' },
+    { label: '다음 할 일', value: sup ? `${ref}를 따릅니다` : p.next ? (owner ? `${p.next} — 오너 승인 필요 (QUANT 채팅)` : p.next) : p.conclusion === '진행 중' ? '끝나면 결과를 보고 정합니다' : '보고서에 다음 할 일이 적혀 있지 않음' },
   ];
-  const detail = [`원래 이름: ${j.name}`, ...(account !== j.account ? [`계정: ${j.account}`] : []), `보고서: ${j.evidence}`, j.statusBasis ? `상태 근거: ${j.statusBasis}` : '', j.accountBasis ? `계정 근거: ${j.accountBasis}` : '', j.stream ? `분류: ${j.stream}` : ''].filter(Boolean).join('\n');
+  const detail = [`원래 이름: ${j.name}`, ...(sup?.discarded ? [`폐기된 예전 결론: ${sup.discarded}`] : []), ...(account !== j.account ? [`계정: ${j.account}`] : []), `보고서: ${j.evidence}`, j.statusBasis ? `상태 근거: ${j.statusBasis}` : '', j.accountBasis ? `계정 근거: ${j.accountBasis}` : '', j.stream ? `분류: ${j.stream}` : ''].filter(Boolean).join('\n');
   return {
-    title: p.title, badge: p.conclusion, badgeTone: CONCLUSION_TONE[p.conclusion], sub: `${who} · ${span(j)} KST`, stack: true, rows, detail,
-    ...(p.next && !owner && j.status === '완료' ? { run: { mode: 'quant', key: `quant:job:${j.id.replace(/[^A-Za-z0-9가-힣:._@/ -]/g, '-')}`.slice(0, 200), title: `${p.title} — 다음 단계`, why: p.next, brief: nextBrief(j, p.next), label: '다음 단계 실행' } } : {}),
+    title: p.title, badge: sup?.kind === 'history' ? '이력' : p.conclusion, badgeTone: sup?.kind === 'history' ? 'info' : CONCLUSION_TONE[p.conclusion], sub: `${who} · ${span(j)} KST`, stack: true, rows, detail,
+    ...(p.next && !owner && !sup && j.status === '완료' ? { run: { mode: 'quant', key: `quant:job:${j.id.replace(/[^A-Za-z0-9가-힣:._@/ -]/g, '-')}`.slice(0, 200), title: `${p.title} — 다음 단계`, why: p.next, brief: nextBrief(j, p.next), label: '다음 단계 실행' } } : {}),
   };
 }
 

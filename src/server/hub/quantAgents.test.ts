@@ -93,6 +93,27 @@ describe('QUANT agent work cards', () => {
     expect(g2!.rows.find((r) => r.label === '다음 할 일')!.value).toMatch(/오너 승인 필요 \(QUANT 채팅\)$/);
   });
 
+  it('a correcting job marks the older card discarded (FIFO numbers off the conclusion) or history (newest result linked)', async () => {
+    const sup = (by: string, kind: string) => ({ by, kind, reason: kind === 'history' ? '최신 재탐색에서 찾음' : 'FIFO 짝짓기 오류' });
+    const feed = { ...FEED, groups: [{ key: 'claude', title: 'Claude', note: '', items: [
+      job({ id: 'fix', name: '재고 상태와 보유 시간', evidence: '~/jobs/fix/REPORT.md', result: '재고 상태를 직접 셈' }),
+      job({ id: 'new', name: '발사 규칙 재탐색', evidence: '~/jobs/new/REPORT.md', result: 'FOUND — 매도 P .185' }),
+      job({ id: 'old', name: '재고 상한 모방', result: '발화 규칙 NOT FOUND (짝 손익 숫자는 폐기)', result_discarded: '242,153쌍 순 +3,881만원, 보유 486초', superseded: sup('fix', 'discarded'), evidence: '~/jobs/old/REPORT.md' }),
+      job({ id: 'hist', name: '옛 재탐색', result: 'NOT FOUND', superseded: sup('new', 'history'), evidence: '~/jobs/hist/REPORT.md' }),
+    ] }] };
+    const c = await readAgentCards(deps({ [AGENT_CARDS_FILE]: JSON.stringify(feed), 'jobs/old/REPORT.md': '# 모방\n\n## 요약\n\n- 242,153쌍 순 +3,881만원, 보유 486초\n\n## 다음\n\n- 보유 시간별로 다시 나눈다.\n' }));
+    const [, , old, hist] = c.feed!.groups[0]!.items.map(jobCard);
+    expect(old).toMatchObject({ badge: '폐기됨', badgeTone: 'bad' });
+    expect(old!.rows.find((r) => r.label === '결론')!.value).toBe('폐기됨: FIFO 짝짓기 오류 — 「재고 상태와 보유 시간」 결과 참고');
+    expect(old!.rows.map((r) => r.label)).not.toContain('핵심 숫자');
+    expect(JSON.stringify(old!.rows)).not.toMatch(/3,881|486/);
+    expect(old!.detail).toContain('3,881만원'); // the discarded text stays in the folded 근거
+    expect(old!.run).toBeUndefined();
+    expect(hist).toMatchObject({ badge: '이력', badgeTone: 'info' });
+    expect(hist!.rows.find((r) => r.label === '이력')!.value).toBe('당시 결과입니다. 최신: 「발사 규칙 재탐색」 결과 — 찾음 (최신 재탐색에서 찾음)');
+    expect(JSON.stringify([old, hist])).not.toMatch(/\bfix\b|\bnew\b|jobs\//);
+  });
+
   it('keeps hashes, STATUS stamps and English-only lines off the card face', () => {
     expect(nextOf('## 다음\n\n- 완료/DONE. REPORT sha256 fc134d2df6546d2717a1e0eb91 REVIEW 693c81c934419917e671…\n- Collector health completeness: `PROCS` omits bybit, so health.json is ignored.\n- 타이머 설치는 오너 승인 후에 합니다.\n')).toBe('타이머 설치는 오너 승인 후에 합니다.');
     expect(plainJob({ id: 'x', name: '탭 스펙', what: '요구사항 정리', result: 'STATUS: 스펙 문서만 작성', status: '완료', statusBasis: 'STATUS: DONE' }, null).line).toBe('스펙 문서만 작성');

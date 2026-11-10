@@ -11,8 +11,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isAgentText, scrubAgent } from '../../shared/human-text';
 
-export type Conclusion = '찾음' | '못 찾음' | '통과' | '실패' | '일부만' | '막힘' | '진행 중' | '완료';
-export const CONCLUSION_TONE: Record<Conclusion, 'ok' | 'warn' | 'bad' | 'info'> = { 찾음: 'ok', 통과: 'ok', '못 찾음': 'warn', 일부만: 'warn', 실패: 'bad', 막힘: 'bad', '진행 중': 'info', 완료: 'info' };
+export type Conclusion = '찾음' | '못 찾음' | '통과' | '실패' | '일부만' | '막힘' | '진행 중' | '완료' | '폐기됨';
+export const CONCLUSION_TONE: Record<Conclusion, 'ok' | 'warn' | 'bad' | 'info'> = { 찾음: 'ok', 통과: 'ok', '못 찾음': 'warn', 일부만: 'warn', 실패: 'bad', 막힘: 'bad', '진행 중': 'info', 완료: 'info', 폐기됨: 'bad' };
 
 export interface PlainInput { id: string; name: string; status: '진행중' | '완료' | '실패'; statusBasis: string; what: string; result: string }
 export interface PlainJob { title: string; checked: string; conclusion: Conclusion; line: string | null; numbers: string[]; strategy: string | null; next: string | null }
