@@ -105,13 +105,15 @@ select.ctl-input { appearance: auto; }
 .ctl-inbox-idle:not([open]) > .b { display: none; }
 
 /* Mode-page 승인함: always a folded one-line strip — `승인 N건 ›`; the slips open on a press. */
-.ctl-inbox-strip > summary.ctl-strip {
-  list-style: none; cursor: pointer; display: inline-flex; align-items: baseline; gap: 10px;
-  min-height: 36px; padding: 8px 2px; font-size: var(--fs-sm); color: var(--fg);
+details.ctl-inbox-strip > summary.ctl-strip {
+  list-style: none; cursor: pointer; display: flex; flex-wrap: nowrap; align-items: baseline; gap: 10px;
+  min-height: 40px; padding: 8px 2px; font-size: var(--fs-sm); font-weight: 400; color: var(--fg);
 }
+details.ctl-inbox-strip > summary.ctl-strip::before { content: none; }
 .ctl-inbox-strip > summary.ctl-strip::-webkit-details-marker { display: none; }
-.ctl-inbox-strip > summary.ctl-strip b { font-weight: 650; color: var(--fg-strong); }
-.ctl-inbox-strip > summary.ctl-strip .n { color: var(--muted); }
+.ctl-inbox-strip > summary.ctl-strip b { flex-shrink: 0; font-weight: 650; color: var(--fg-strong); }
+details.ctl-inbox-strip > summary.ctl-strip .n { min-width: 0; padding-left: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.ctl-inbox-strip > summary.ctl-strip .chev { flex-shrink: 0; }
 .ctl-inbox-strip > summary.ctl-strip .chev { color: var(--muted); transition: transform .15s; }
 .ctl-inbox-strip > summary.ctl-strip:hover .chev, .ctl-inbox-strip > summary.ctl-strip:hover .n { color: var(--fg); }
 .ctl-inbox-strip[open] > summary.ctl-strip .chev { transform: rotate(90deg); }
