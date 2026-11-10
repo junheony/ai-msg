@@ -231,3 +231,5 @@
 .nxr .cv-sc-na { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; color: var(--ev-un, var(--muted)); background: color-mix(in srgb, var(--ev-un, var(--muted)) 12%, transparent); border: 1px solid color-mix(in srgb, var(--ev-un, var(--muted)) 35%, transparent); }
 .nxr .cv-px { display: flex; flex-direction: column; align-items: flex-end; text-align: right; font-variant-numeric: tabular-nums; }
 .nxr .cv-px small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.nxr .cv-recs .cv-rec.six { grid-template-columns: minmax(110px, .8fr) minmax(96px, .5fr) minmax(110px, .7fr) minmax(170px, 1.5fr) minmax(160px, .8fr) minmax(80px, .6fr); }
+@media (max-width: 899px) { .nxr .cv-recs .cv-rec.six { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }

@@ -58,7 +58,8 @@ const ACLS: Record<ActCode, string> = { surge_up: 'a-up', surge_dn: 'a-dn', buy_
 const TFS: { tf: string; sec: number; limit: number; label: string }[] = [{ tf: '15m', sec: 900, limit: 160, label: '15분·40h' }, { tf: '1h', sec: 3600, limit: 168, label: '1시간·7일' }, { tf: '4h', sec: 14400, limit: 180, label: '4시간·30일' }];
 const PAGE = 60;
 const fmtUsd = (v: number | null | undefined) => !isNum(v) ? '—' : v >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `$${(v / 1e3).toFixed(0)}K` : `$${v.toFixed(0)}`;
-const fmtPct = (v: number | null | undefined, d = 1) => !isNum(v) ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(d)}%`;
+/* 반올림해 0 이 되는 값은 부호 없이 0 — "-0.0%" 를 빨갛게 그리지 않는다. */
+const fmtPct = (v: number | null | undefined, d = 1) => !isNum(v) ? '—' : Number(v.toFixed(d)) === 0 ? `${(0).toFixed(d)}%` : `${v > 0 ? '+' : ''}${v.toFixed(d)}%`;
 const fmtPx = (v: number | null | undefined) => !isNum(v) ? '—' : v >= 100 ? v.toFixed(1) : v >= 1 ? v.toFixed(3) : v >= 0.01 ? v.toFixed(4) : v.toPrecision(3);
 const tone = (v: number | null | undefined) => (!isNum(v) || v === 0 ? '' : v > 0 ? 'up' : 'dn');
 const mtimeKst = (v: unknown) => { const s = toSec(v); return s == null ? '시각 모름' : `${kst(s, true)} KST`; };
@@ -310,7 +311,7 @@ function Records({ d, sel, pickSym, scoreOf }: { d: Radar; sel: string | null; p
                   <span><ScoreCell s={s} /></span>
                   <span>{c.first_on_kst || '모름'}</span>
                   <span>{(c.kind_labels || []).join(' · ') || '—'}{s.score != null ? <small className="cv-dim cv-line1" title={c.reasons?.length ? `켜질 때 사유: ${c.reasons.join(' · ')}` : undefined}>{s.reason}</small> : null}</span>
-                  <span className="cv-px"><b className={tone(c.chg_since_pct)}>{fmtPct(c.chg_since_pct)}</b>{isNum(c.px_at_on) ? <small className="cv-dim">{fmtPx(c.px_at_on)} → {fmtPx(c.px_now)}</small> : null}</span>
+                  <span className="cv-px"><b className={isNum(c.chg_since_pct) && Number(c.chg_since_pct.toFixed(1)) !== 0 ? tone(c.chg_since_pct) : ''}>{fmtPct(c.chg_since_pct)}</b>{isNum(c.px_at_on) ? <small className="cv-dim">{fmtPx(c.px_at_on)} → {fmtPx(c.px_now)}</small> : null}</span>
                   <span>{c.channel_mentioned ? (c.channel_url ? <a href={c.channel_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{c.channel_kst || '있음'}</a> : c.channel_kst || '있음') : '없음'}</span>
                 </li>
               ); })}
