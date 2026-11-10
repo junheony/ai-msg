@@ -82,3 +82,12 @@ describe('시스템 탭 > 자기수리 · 루프 (홈에서 옮겨 옴)', () => 
     expect(screen.getByTestId('nx-ov-att').textContent).toContain('서버 고장');
   });
 });
+
+describe('축 눈금', () => {
+  it('0 말고 하나는 더 — 실데이터(−$131 ~ +$73)에서 0 하나만 나오던 것', async () => {
+    const { ticks } = await import('./HomeHero');
+    expect(ticks(-130.9, 73.13)).toEqual([-100, 0]);
+    expect(ticks(0, 6)).toEqual([0, 2, 4, 6]);
+    expect(ticks(-5, 0).length).toBeGreaterThan(1);
+  });
+});

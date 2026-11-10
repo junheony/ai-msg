@@ -36,7 +36,7 @@ export function HomeHero({ v, home, raw }: { v: Verdict; home: NexusHome; raw: R
       <p className="nxh-verdict"><b data-testid="nx-verdict">{v.text}</b> <span className="nxh-why">{v.why}</span> {v.level !== 'ok' && <Go href={v.next.href} className="nxo-cta">{v.next.label}</Go>} {raw}</p>
       <div className="nxh-stats">
         <Stat testid="nx-hero-ddari" k={dd ? `따리 모의 손익 · ${md(dd.day)}` : '따리 모의 손익'} ev={ddariEvidence(w)} v={dd ? usd(dd.usd) : '미측정'} tone={tone(dd?.usd)}
-          sub={dd ? <>정산 {dd.n}판{dd.fixed ? ` · ${dd.fixed}판은 안 판 코인을 시가로 쳐서 바로잡음` : ''} · 7일 {usd(w?.ddari7)}</> : '7일 안에 정산된 판 없음'} />
+          sub={dd ? <>정산 {dd.n}판{dd.fixed ? ` · ${dd.fixed}판은 안 판 코인을 시가로 쳐서 바로잡음` : ''} · 7일 <span className="nxh-n">{usd(w?.ddari7)}</span></> : '7일 안에 정산된 판 없음'} />
         <Stat testid="nx-hero-sig" k="검증된 신호 7일" ev={c && c.hit + c.miss > 0 ? '확인' : '미확인'} v={w?.sig7 == null ? '미측정' : usd(w.sig7)} tone={tone(w?.sig7)}
           sub={c ? <>신호마다 1천 달러 모의 · 진짜 {c.hit} · 허수 {c.miss}{c.wait ? ` · 채점 대기 ${c.wait}` : ''}</> : '7일 자료 없음'} />
         <Stat testid="nx-look-opp" k="돈 될 기회" ev={opp?.level === 'go' ? '확인' : '미확인'} v={opp?.text ?? '미측정'} sub={opp?.sub ?? '검증 파일 없음'}>
@@ -49,10 +49,10 @@ export function HomeHero({ v, home, raw }: { v: Verdict; home: NexusHome; raw: R
 
 const W = 320, H = 132, PADL = 30, PADB = 18, PADT = 8;
 
-/** 축 눈금 3개(0 포함), 보기 좋은 값으로. */
-function ticks(lo: number, hi: number): number[] {
+/** 축 눈금 2~4개(0 포함), 보기 좋은 값으로 — 범위 안에 0 말고 눈금이 하나는 더 있게(−131~+73 이면 −100 · 0). */
+export function ticks(lo: number, hi: number): number[] {
   const span = hi - lo || 1;
-  const raw = span / 2;
+  const raw = span / 3;
   const mag = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
   const out: number[] = [];

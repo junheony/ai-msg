@@ -487,3 +487,4 @@
 /* 시스템 탭의 접힌 '자기수리 · 루프' — 홈 요약 CSS 를 그대로 쓰되 바깥 여백만 시스템 화면에 맞춤 */
 .nxr .nx-ov.nxs-loop { display: block; margin: 12px var(--gut, 24px); padding: 0; }
 .nxr .nx-ov.nxs-loop > .nxo-body { display: flex; flex-direction: column; gap: 14px; padding-top: 10px; }
+.nxr .nx-ov .nxh-n { white-space: nowrap; }
