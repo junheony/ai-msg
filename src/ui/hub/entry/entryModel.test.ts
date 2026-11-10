@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ENTRY_ROWS, fcvFixture, LYN, wvpFixture } from '../../../test/entryFixture';
-import { baseSymbolOf, bestNetR, buildEntryHash, DEFAULT_LAYERS, ema, entryCards, entryCounts, entryScanState, grossR, isEntryHash, LAYER_KO, mergeBands, nearestVpZones, netR, noSetupReason, passesMinR, parseEntryHash, pickEntrySymbol, resolveLabels, riskPct, rowStaleNote, srSymbolOf, withLayer, wvBandsInRange, type PriceBand } from './entryModel';
+import { baseSymbolOf, bestNetR, buildEntryHash, DEFAULT_LAYERS, egressHostLine, ema, entryCards, entryCounts, entryScanState, grossR, isEntryHash, LAYER_KO, mergeBands, nearestVpZones, netR, noSetupReason, passesMinR, parseEntryHash, pickEntrySymbol, resolveLabels, riskPct, rowStaleNote, srSymbolOf, withLayer, wvBandsInRange, type PriceBand } from './entryModel';
 
 describe('R and the cost model', () => {
   it('gross R is target distance over stop distance; net R subtracts the lab page\'s own fee + slippage drag (no funding)', () => {
@@ -139,6 +139,18 @@ describe('scan state (2026-11-10 empty list)', () => {
   it('a ban says so with the cache age and the retry time instead of spinning', () => {
     const s = entryScanState({ ...base, scanned: 0, lastError: '연구소 스캔: HTTP 418 -1003 banned until 1', cacheAt: NOW - 30 * 60_000, backoffUntil: Date.UTC(2026, 10, 10, 1, 58) }, NOW);
     expect(s.down).toBe(true); expect(s.empty).toBe('시세 일시 차단 (요청 과다) · 마지막 캐시 30분 전 · 10:58 재시도');
+  });
+  it('egress hosts: 정상 with the minute weight, 백오프/연결 안 됨 with the retry time (KST)', () => {
+    const h = { id: 'aws', label: 'AWS', via: 'socks' as const, state: 'ok' as const, used: 120, cap: 1500, backoffUntil: null, lastError: null, lastOkAt: NOW, requests: 4 };
+    expect(egressHostLine(h)).toEqual({ text: 'AWS 정상 · 120/1500', bad: false });
+    expect(egressHostLine({ ...h, id: 'linux', label: '리눅스', state: 'backoff', backoffUntil: Date.UTC(2026, 10, 10, 1, 58) })).toEqual({ text: '리눅스 백오프 · 10:58 재시도', bad: true });
+    expect(egressHostLine({ ...h, id: 'macmini', label: '맥미니', state: 'down', backoffUntil: Date.UTC(2026, 10, 10, 1, 51) })).toEqual({ text: '맥미니 연결 안 됨 · 10:51 재시도', bad: true });
+    expect(egressHostLine({ ...h, state: 'idle', used: 0 }).text).toBe('AWS 대기');
+  });
+  it('scan progress names the priority queue only when there is one', () => {
+    const pass = { cursor: 20, total: 328, perTick: 10, tickMs: 60_000 };
+    expect(entryScanState({ ...base, scanned: 40, pass, prio: { positions: 2, setups: 3, lastTick: [], lastRotation: 5, lastAt: NOW } }, NOW).line).toBe('스캔 40/328 · 분당 10종목 순환 · 우선 포지션 2 · 자리 3');
+    expect(entryScanState({ ...base, scanned: 40, pass, prio: { positions: 0, setups: 0, lastTick: [], lastRotation: 10, lastAt: NOW } }, NOW).line).toBe('스캔 40/328 · 분당 10종목 순환');
   });
   it('cards say when their row is old or frozen-only', () => {
     expect(rowStaleNote({ scannedAt: NOW - 5 * 60_000 }, NOW)).toBeNull();

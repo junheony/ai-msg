@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PassThrough } from 'node:stream';
 import type { ServerResponse } from 'node:http';
-import { BINANCE_CACHE_MS, BINANCE_PATHS, PERMS_RECHECK_MS, binanceCredsLocation, binanceFetch, checkRestrictions, createBinanceAccount, fallbackCredsFs, liveCredsFs, loadCreds, n, normFutures, normOrder, normPosition, normSpot, parseCredsFile, redact, serveBinance, sign, signedQuery, type BinanceHttp, type CredsFs } from './binanceAccount';
+import { BINANCE_CACHE_MS, BINANCE_PATHS, type AccountSaved, type AccountStore, PERMS_RECHECK_MS, binanceCredsLocation, binanceFetch, checkRestrictions, createBinanceAccount, fallbackCredsFs, liveCredsFs, loadCreds, n, normFutures, normOrder, normPosition, normSpot, parseCredsFile, redact, serveBinance, sign, signedQuery, type BinanceHttp, type CredsFs } from './binanceAccount';
 import { BN_NOW, CREDS_PATH, CREDS_TEXT, FAKE_KEY, FAKE_SECRET, bnStates, bnView, credsFs, fAccount, fPositions, fakeHttp, restrictionsReadOnly, sAccount, type FakeCall } from '../../test/binanceFixture';
 
 const service = (o: { routes?: Parameters<typeof fakeHttp>[0]; mode?: number; text?: string | null; clock?: { t: number } } = {}) => {
@@ -312,5 +312,82 @@ describe('NEXUS read key fallback', () => {
       expect(await liveCredsFs.read(f)).toBeNull();
       expect(await liveCredsFs.read(dir)).toBeNull();
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe('last good values across restarts, linux IP shared with the public pool', () => {
+  const memStore = () => { let saved: AccountSaved | null = null; const store: AccountStore = { load: async () => saved, save: async (x) => { saved = JSON.parse(JSON.stringify(x)) as AccountSaved; } }; return { store, peek: () => saved }; };
+  const mk = (o: { routes?: Parameters<typeof fakeHttp>[0]; clock: { t: number }; store: AccountStore; ip?: { noteLinux: (...a: unknown[]) => void; backoffOf: () => number }; later?: (fn: () => void, ms: number) => void }) => {
+    const { http, calls } = fakeHttp(o.routes);
+    const svc = createBinanceAccount({ http, creds: credsFs(), credsFile: '/x/binance-readonly.env', credsPath: CREDS_PATH, now: () => o.clock.t, store: o.store, ...(o.ip ? { ip: o.ip as never } : {}), later: o.later ?? (() => undefined) });
+    return { svc, calls };
+  };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  it('a restart during a ban shows the saved values with their time and makes no request until the ban ends', async () => {
+    const clock = { t: BN_NOW };
+    const mem = memStore();
+    let ban = false;
+    const routes = { '/fapi/v3/account': () => (ban ? { status: 418, headers: { 'Retry-After': '7200' }, body: { code: -1003 } } : { body: fAccount }) };
+    const a = mk({ routes, clock, store: mem.store });
+    const ok = await a.svc.get(); await flush();
+    expect(mem.peek()?.data?.summary.totalUsdt).toBe(ok.data?.summary.totalUsdt);
+    expect(JSON.stringify(mem.peek())).not.toContain(FAKE_KEY); expect(JSON.stringify(mem.peek())).not.toContain(FAKE_SECRET);
+    ban = true; clock.t += BINANCE_CACHE_MS + 1;
+    expect((await a.svc.get()).state).toBe('backoff'); await flush();
+    // the server restarts: a fresh service, same store
+    clock.t += 60_000;
+    const b = mk({ routes, clock, store: mem.store });
+    const v = await b.svc.get();
+    expect(v.state).toBe('backoff'); expect(v.stale).toBe(true);
+    expect(v.data?.summary.totalUsdt).toBe(ok.data?.summary.totalUsdt);
+    expect(v.fetchedAt).toBe(ok.fetchedAt);
+    expect(b.calls).toEqual([]);
+  });
+  it('another key never shows the saved values', async () => {
+    const clock = { t: BN_NOW };
+    const mem = memStore();
+    await mk({ clock, store: mem.store }).svc.get(); await flush();
+    mem.peek()!.kid = 'someoneelse0000';
+    const { http } = fakeHttp({ '/fapi/v3/account': { status: 418, body: { code: -1003 } } });
+    const svc = createBinanceAccount({ http, creds: credsFs(), credsFile: '/x', credsPath: CREDS_PATH, now: () => clock.t, store: mem.store, later: () => undefined });
+    const v = await svc.get();
+    expect(v.data).toBeNull();
+  });
+  it('the moment the ban ends one round runs by itself (Binance\'s "banned until" wins over Retry-After)', async () => {
+    const clock = { t: BN_NOW };
+    const mem = memStore();
+    const timers: { fn: () => void; ms: number }[] = [];
+    let ban = true;
+    const until = BN_NOW + 2 * 3_600_000;
+    const routes = { '/fapi/v3/account': () => (ban ? { status: 418, headers: { 'Retry-After': '60' }, body: { code: -1003, msg: `Way too many requests; IP(9.9.9.9) banned until ${until}.` } } : { body: fAccount }) };
+    const { svc, calls } = mk({ routes, clock, store: mem.store, later: (fn, ms) => timers.push({ fn, ms }) });
+    const v = await svc.get();
+    expect(v.state).toBe('backoff');
+    expect(Date.parse(v.retryAt!)).toBe(until + 5_000);
+    expect(JSON.stringify(v)).not.toContain('9.9.9.9');
+    expect(timers).toHaveLength(1);
+    expect(timers[0]!.ms).toBe(until + 5_000 - clock.t + 2_000);
+    ban = false; clock.t = until + 7_000;
+    const n0 = calls.length;
+    timers[0]!.fn(); await flush(); await flush(); await flush();
+    expect(calls.length).toBeGreaterThan(n0);
+    expect(svc.peek?.()?.state).toBe('ok');
+  });
+  it('fapi weights and limits are reported to the pool; a linux limit the pool saw holds the reads', async () => {
+    const clock = { t: BN_NOW };
+    const noted: unknown[][] = [];
+    let poolBan = 0;
+    const ip = { noteLinux: (...a: unknown[]) => { noted.push(a); }, backoffOf: () => poolBan };
+    const { svc, calls } = mk({ clock, store: memStore().store, ip });
+    await svc.get();
+    expect(noted.some((a) => a[1] === 560)).toBe(true);
+    expect(noted.every((a) => a[0] === 200)).toBe(true);
+    poolBan = clock.t + 10 * 60_000; clock.t += BINANCE_CACHE_MS + 1;
+    const n0 = calls.length;
+    const v = await svc.get();
+    expect(v.state).toBe('backoff'); expect(v.stale).toBe(true);
+    expect(Date.parse(v.retryAt!)).toBe(poolBan);
+    expect(calls.length).toBe(n0);
   });
 });

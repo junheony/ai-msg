@@ -32,7 +32,12 @@ export interface EntriesResponse {
   ts_kst: string; paper_only: boolean; note: string; cfg: Record<string, number | string>; data: EntryRow[]; universe?: EntryUniverseCounts | null; scanned?: number;
   lastError?: string | null; lastErrorAt?: number | null; cacheAt?: number | null; oldestAt?: number | null; backoffUntil?: number | null; frozenOnly?: number;
   pass?: { cursor: number; total: number; perTick: number; tickMs: number };
+  /** Priority before the rotation: my open positions, then setups (frozen or condition met). */
+  prio?: { positions: number; setups: number; lastTick: string[]; lastRotation: number; lastAt: number | null };
+  /** Public Binance egress hosts (the scan leaves from AWS / Mac mini first, linux last). */
+  egress?: EgressHost[];
 }
+export interface EgressHost { id: string; label: string; via: 'direct' | 'socks'; state: 'ok' | 'backoff' | 'down' | 'idle'; used: number | null; cap: number; backoffUntil: number | null; lastError: string | null; lastOkAt: number | null; requests: number }
 
 /** `[t, o, h, l, c, v]` (ms, chart TF); the last bar is forming when `forming` is true. */
 export type FcvBar = [number, number, number, number, number, number];
@@ -268,11 +273,21 @@ export function rowStaleNote(r: Pick<EntryCoin, 'scannedAt' | 'frozenOnly'>, now
  * The list's status line and its empty-list text. "첫 스캔 중…" only on a genuine first boot (no rows, no cache, no
  * error); a failure says what failed and how old the cache is instead of spinning forever (2026-11-10 418 ban).
  */
+/** One host: "AWS 정상 · 120/1500", "맥미니 연결 안 됨 · 10:58 재시도", "리눅스 백오프 · 10:58 재시도", "맥미니 대기". */
+export function egressHostLine(h: EgressHost): { text: string; bad: boolean } {
+  const retry = h.backoffUntil ? ` · ${hhmm(h.backoffUntil)} 재시도` : '';
+  if (h.state === 'backoff') return { text: `${h.label} 백오프${retry}`, bad: true };
+  if (h.state === 'down') return { text: `${h.label} 연결 안 됨${retry}`, bad: true };
+  if (h.state === 'idle') return { text: `${h.label} 대기`, bad: false };
+  return { text: `${h.label} 정상${h.used !== null ? ` · ${h.used}/${h.cap}` : ''}`, bad: false };
+}
+
 export function entryScanState(d: EntriesResponse, now: number): { line: string; down: boolean; empty: string } {
   const scanned = d.scanned ?? d.data.length, total = d.pass?.total ?? d.universe?.total ?? null;
   const cache = d.cacheAt ? `마지막 캐시 ${ago(now - d.cacheAt)}` : '캐시 없음';
   const frozen = d.frozenOnly ? ` · 고정 자리만 ${d.frozenOnly}` : '';
-  const progress = `스캔 ${scanned}${total ? `/${total}` : ''}${d.pass ? ` · 분당 ${d.pass.perTick}종목 순환` : ''}`;
+  const prio = d.prio && (d.prio.positions || d.prio.setups) ? ` · 우선 포지션 ${d.prio.positions} · 자리 ${d.prio.setups}` : '';
+  const progress = `스캔 ${scanned}${total ? `/${total}` : ''}${d.pass ? ` · 분당 ${d.pass.perTick}종목 순환` : ''}${prio}`;
   if (d.lastError) {
     const why = /418|429|-1003|banned|too many/i.test(d.lastError) ? '시세 일시 차단 (요청 과다)' : /502|시세를 받지/.test(d.lastError) ? '연구소 시세 실패' : '스캔 실패';
     const retry = d.backoffUntil ? ` · ${hhmm(d.backoffUntil)} 재시도` : '';

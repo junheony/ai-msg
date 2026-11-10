@@ -25,7 +25,7 @@ import { fmtKstFull } from '../time';
 import { liveEntryApi, ENTRY_POLL_MS, type EntryApi } from './api';
 import { EntryChart, type ChartLine, type PlanLine } from './EntryChart';
 import {
-  baseSymbolOf, bestNetR, buildEntryHash, COST_NOTE, ema, entryCards, entryCounts, entryScanState, ENTRY_DEFAULTS, ENTRY_LAYERS, isEntryError, LAYER_KO, liveNetR, nearestVpZones, netR, noSetupReason, DEFAULT_MIN_R, parseEntryHash,
+  baseSymbolOf, bestNetR, buildEntryHash, COST_NOTE, egressHostLine, ema, entryCards, entryCounts, entryScanState, ENTRY_DEFAULTS, ENTRY_LAYERS, isEntryError, LAYER_KO, liveNetR, nearestVpZones, netR, noSetupReason, DEFAULT_MIN_R, parseEntryHash,
   mergeBands, pickEntrySymbol, riskPct, rowStaleNote, splitCards, srSymbolOf, withLayer, wvBandsInRange, type ChartBand, type EntryCoin, type EntryFilter, type EntryHashState, type EntryRow, type EntryScenario, type EntryTf, type PriceBand,
 } from './entryModel';
 import { FLOW_KO, fixFcv, type FcvFlowFeed } from './fcvFlow';
@@ -248,6 +248,9 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
         <div className="en-state" data-testid="en-state">
           {list.data ? <><span>계산 {list.data.ts_kst}</span><span>· 60초마다 갱신</span>{scan && <span className={scan.down ? 'tr-down' : 'tr-dim'} data-testid="en-scan">· {scan.line}</span>}</> : list.error ? <span className="tr-down">타점 자료 응답 없음 · {saidError(list.error)}</span> : <span>타점 자료 읽는 중…</span>}
         </div>
+        {!!list.data?.egress?.length && <div className="en-state en-egress" data-testid="en-egress" aria-label="바이낸스 공개 요청 경로">
+          <span>바이낸스 경로</span>{list.data.egress.map((h) => { const l = egressHostLine(h); return <span key={h.id} className={l.bad ? 'tr-down' : 'tr-dim'} title={h.lastError ?? undefined}>· {l.text}</span>; })}
+        </div>}
         <div className="en-bar">
           <nav className="en-filters" aria-label="타점 필터">
             {FILTERS.map((f) => <a key={f.f} href={link({ filter: f.f })} className={`en-chip-link${st.filter === f.f ? ' on' : ''}`} aria-current={st.filter === f.f ? 'true' : undefined}>{f.label} <small>{counts[f.f]}</small></a>)}

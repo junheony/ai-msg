@@ -1,0 +1,203 @@
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import fs from 'node:fs';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  LINUX_PUBLIC_CAP, PoolBusyError, checkPublicUrl, createBinancePool, hostsFromEnv, limitBackoff, poolFetchJson, poolFetchLike, relayHandler, socksConnect, weightOf,
+  type HostCfg, type RawGet, type RawResponse,
+} from './binancePool';
+
+const T0 = Date.UTC(2026, 10, 10, 14, 0, 0);
+const HOSTS: HostCfg[] = [{ id: 'aws', socks: { host: '127.0.0.1', port: 18081 } }, { id: 'macmini', socks: { host: '127.0.0.1', port: 18082 } }, { id: 'linux', socks: null }];
+const via = (s: HostCfg['socks']) => (s === null ? 'linux' : s.port === 18081 ? 'aws' : 'macmini');
+type Plan = Record<string, (u: URL) => Partial<RawResponse> & { status?: number; text?: string; headers?: Record<string, string>; throws?: string }>;
+function fake(plan: Plan) {
+  const calls: { host: string; url: string }[] = [];
+  const get: RawGet = async (u, socks) => {
+    const host = via(socks); calls.push({ host, url: u.toString() });
+    const r = plan[host]?.(u) ?? {};
+    if (r.throws) throw new Error(r.throws);
+    const h = r.headers ?? {};
+    return { status: r.status ?? 200, text: r.text ?? '[]', header: (n) => h[n.toLowerCase()] ?? null };
+  };
+  return { get, calls };
+}
+const KL = 'https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=4h&limit=12';
+
+describe('allowlist', () => {
+  it('takes public fapi paths only, never a signed query or another host', () => {
+    expect(checkPublicUrl(KL).pathname).toBe('/fapi/v1/klines');
+    expect(() => checkPublicUrl('https://fapi.binance.com/fapi/v3/account')).toThrow(/public path/);
+    expect(() => checkPublicUrl('https://fapi.binance.com/fapi/v1/klines?symbol=X&timestamp=1&signature=ab')).toThrow(/signed/);
+    expect(() => checkPublicUrl('https://api.binance.com/fapi/v1/klines')).toThrow(/allowlisted/);
+    expect(() => checkPublicUrl('http://fapi.binance.com/fapi/v1/klines')).toThrow(/allowlisted/);
+    expect(() => checkPublicUrl('https://fapi.binance.com/fapi/v1/order?symbol=X')).toThrow();
+  });
+  it('weights follow Binance (klines by limit, tickers without a symbol)', () => {
+    expect(weightOf(new URL(KL))).toBe(1);
+    expect(weightOf(new URL('https://fapi.binance.com/fapi/v1/klines?limit=301'))).toBe(2);
+    expect(weightOf(new URL('https://fapi.binance.com/fapi/v1/klines?limit=1500'))).toBe(10);
+    expect(weightOf(new URL('https://fapi.binance.com/fapi/v1/ticker/24hr'))).toBe(40);
+    expect(weightOf(new URL('https://fapi.binance.com/fapi/v2/ticker/price'))).toBe(2);
+  });
+  it('hosts from env: loopback SOCKS only, linux always last; off = linux alone', () => {
+    expect(hostsFromEnv(undefined).map((h) => h.id)).toEqual(['aws', 'macmini', 'linux']);
+    expect(hostsFromEnv('off')).toEqual([{ id: 'linux', socks: null }]);
+    expect(hostsFromEnv('aws=10.0.0.5:1080,macmini=127.0.0.1:19000').map((h) => [h.id, h.socks?.port ?? null])).toEqual([['macmini', 19000], ['linux', null]]);
+  });
+});
+
+describe('dispatch', () => {
+  it('remote hosts first, least used; linux untouched while they are fine', async () => {
+    const { get, calls } = fake({ aws: () => ({ headers: { 'x-mbx-used-weight-1m': '300' } }), macmini: () => ({ headers: { 'x-mbx-used-weight-1m': '20' } }) });
+    const pool = createBinancePool({ hosts: HOSTS, get, now: () => T0 });
+    await pool.getJson(KL); await pool.getJson(KL); await pool.getJson(KL);
+    expect(calls.map((c) => c.host)).toEqual(['aws', 'macmini', 'macmini']);
+    expect(pool.status().find((h) => h.id === 'linux')).toMatchObject({ state: 'idle', requests: 0 });
+  });
+  it('418 on one host → that host backs off until Binance\'s ban end, the same call fails over', async () => {
+    const ban = T0 + 3_600_000;
+    const { get, calls } = fake({ aws: () => ({ status: 418, text: `{"code":-1003,"msg":"Way too many requests; IP(1.2.3.4) banned until ${ban}."}` }) });
+    const pool = createBinancePool({ hosts: HOSTS, get, now: () => T0 });
+    await expect(pool.getJson(KL)).resolves.toEqual([]);
+    expect(calls.map((c) => c.host)).toEqual(['aws', 'macmini']);
+    const aws = pool.status().find((h) => h.id === 'aws')!;
+    expect(aws).toMatchObject({ state: 'backoff', backoffUntil: ban + 5_000, lastError: 'HTTP 418 -1003' });
+    expect(JSON.stringify(pool.status())).not.toContain('1.2.3.4');
+    await pool.getJson(KL);
+    expect(calls.at(-1)!.host).toBe('macmini');
+  });
+  it('a dead tunnel is "down" for 30 s, then tried again', async () => {
+    const clock = { t: T0 };
+    let dead = true;
+    const { get, calls } = fake({ aws: () => (dead ? { throws: 'socks: ECONNREFUSED' } : {}) });
+    const pool = createBinancePool({ hosts: HOSTS, get, now: () => clock.t });
+    await pool.getJson(KL);
+    expect(calls.map((c) => c.host)).toEqual(['aws', 'macmini']);
+    expect(pool.status()[0]).toMatchObject({ state: 'down', lastError: 'socks: ECONNREFUSED' });
+    expect(pool.backoffOf('aws')).toBe(0); // down is not a ban
+    clock.t += 31_000; dead = false;
+    await pool.getJson(KL);
+    expect(calls.at(-1)!.host).toBe('aws');
+    expect(pool.status()[0]).toMatchObject({ state: 'ok', lastError: null });
+  });
+  it('linux only as the last resort and only under its cap (the account keeps the rest of the IP minute)', async () => {
+    const { get, calls } = fake({ aws: () => ({ throws: 'socks: ECONNREFUSED' }), macmini: () => ({ throws: 'socks: ECONNREFUSED' }), linux: () => ({ headers: { 'x-mbx-used-weight-1m': '120' } }) });
+    const pool = createBinancePool({ hosts: HOSTS, get, now: () => T0 });
+    await pool.getJson(KL);
+    expect(calls.map((c) => c.host)).toEqual(['aws', 'macmini', 'linux']);
+    // the account's own answers report the IP's weight: over the cap, no public call goes out on linux
+    pool.noteLinux(200, LINUX_PUBLIC_CAP + 1);
+    const before = calls.length;
+    await expect(pool.getJson(KL)).rejects.toBeInstanceOf(PoolBusyError);
+    expect(calls.length).toBe(before);
+    expect(pool.nextFree()).toBe(Math.min(T0 + 60_000, pool.status()[0]!.backoffUntil!));
+  });
+  it('an account 418 on linux backs linux off for public calls too (one IP, one ban)', async () => {
+    const { get, calls } = fake({ aws: () => ({ throws: 'x' }), macmini: () => ({ throws: 'x' }) });
+    const pool = createBinancePool({ hosts: HOSTS, get, now: () => T0 });
+    pool.noteLinux(418, 2500, '"code":-1003 banned until 1794330000000', 7200);
+    expect(pool.backoffOf('linux')).toBe(1794330000000 + 5_000);
+    await expect(pool.getJson(KL)).rejects.toThrow(/banned until \d+/);
+    expect(calls.filter((c) => c.host === 'linux')).toEqual([]);
+  });
+  it('every host limited → PoolBusyError naming the earliest end (the scanner parses "banned until")', async () => {
+    const { get } = fake({ aws: () => ({ status: 429, headers: { 'retry-after': '120' } }), macmini: () => ({ status: 429, headers: { 'retry-after': '600' } }), linux: () => ({ status: 418 }) });
+    const pool = createBinancePool({ hosts: HOSTS, get, now: () => T0 });
+    const err = await pool.getJson(KL).catch((e: unknown) => e) as PoolBusyError;
+    expect(err).toBeInstanceOf(PoolBusyError);
+    expect(err.until).toBe(T0 + 120_000);
+    expect(err.message).toContain(`banned until ${T0 + 120_000}`);
+  });
+  it('backoffs survive a restart', async () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pool-')), 'egress.json');
+    const { get } = fake({ aws: () => ({ status: 418 }) });
+    const a = createBinancePool({ hosts: HOSTS, get, now: () => T0, stateFile: file });
+    await a.getJson(KL);
+    await new Promise((r) => setTimeout(r, 30));
+    expect((fs.statSync(file).mode & 0o777).toString(8)).toBe('600');
+    const { get: get2, calls } = fake({});
+    const b = createBinancePool({ hosts: HOSTS, get: get2, now: () => T0 + 1000, stateFile: file });
+    await b.getJson(KL);
+    expect(calls.map((c) => c.host)).toEqual(['macmini']);
+  });
+  it('limitBackoff: ban end > Retry-After > 2^n minutes, at least 2 min', () => {
+    expect(limitBackoff(T0, 1, '', null)).toBe(T0 + 120_000);
+    expect(limitBackoff(T0, 3, '', null)).toBe(T0 + 480_000);
+    expect(limitBackoff(T0, 9, '', null)).toBe(T0 + 1_800_000);
+    expect(limitBackoff(T0, 1, '', 30)).toBe(T0 + 120_000);
+    expect(limitBackoff(T0, 1, '', 900)).toBe(T0 + 900_000);
+    expect(limitBackoff(T0, 1, `banned until ${T0 + 7_200_000}`, 30)).toBe(T0 + 7_205_000);
+  });
+});
+
+describe('adapters', () => {
+  it('poolFetchJson: fapi through the pool, the lab untouched', async () => {
+    const { get, calls } = fake({});
+    const pool = createBinancePool({ hosts: HOSTS, get, now: () => T0 });
+    const other: string[] = [];
+    const f = poolFetchJson(pool, async (u) => { other.push(u); return { lab: true }; });
+    await f(KL, 1000); await f('http://127.0.0.1:8792/lab/api/entries?symbols=BTC', 1000);
+    expect(calls.length).toBe(1); expect(other).toEqual(['http://127.0.0.1:8792/lab/api/entries?symbols=BTC']);
+  });
+  it('poolFetchLike: a busy pool answers 429 (the replay service then falls back to Bybit)', async () => {
+    const { get } = fake({ aws: () => ({ status: 418 }), macmini: () => ({ status: 418 }), linux: () => ({ status: 418 }) });
+    const pool = createBinancePool({ hosts: HOSTS, get, now: () => T0 });
+    const r = await poolFetchLike(pool)(KL, { signal: new AbortController().signal, headers: {} });
+    expect(r).toMatchObject({ ok: false, status: 429 });
+  });
+});
+
+describe('relay', () => {
+  let srv: http.Server | null = null;
+  afterEach(() => { srv?.close(); srv = null; });
+  const listen = async (h: http.RequestListener) => { srv = http.createServer(h); await new Promise<void>((r) => srv!.listen(0, '127.0.0.1', r)); return (srv.address() as net.AddressInfo).port; };
+  it('passes public GETs through and names the egress; refuses anything else', async () => {
+    const { get, calls } = fake({ aws: () => ({ text: '{"serverTime":1}', headers: { 'x-mbx-used-weight-1m': '7' } }) });
+    const port = await listen(relayHandler(createBinancePool({ hosts: HOSTS, get, now: () => Date.now() })));
+    const ok = await fetch(`http://127.0.0.1:${port}/fapi/v1/time`);
+    expect(ok.status).toBe(200); expect(ok.headers.get('x-msg-egress')).toBe('aws'); expect(await ok.json()).toEqual({ serverTime: 1 });
+    expect((await fetch(`http://127.0.0.1:${port}/fapi/v3/account`)).status).toBe(403);
+    expect((await fetch(`http://127.0.0.1:${port}/fapi/v1/klines?symbol=X&signature=a`)).status).toBe(403);
+    expect((await fetch(`http://127.0.0.1:${port}/fapi/v1/time`, { method: 'POST' })).status).toBe(405);
+    expect(calls.length).toBe(1);
+  });
+  it('every host limited → 429 with Retry-After and a -1003 body', async () => {
+    const { get } = fake({ aws: () => ({ status: 418 }), macmini: () => ({ status: 418 }), linux: () => ({ status: 418 }) });
+    const port = await listen(relayHandler(createBinancePool({ hosts: HOSTS, get })));
+    const r = await fetch(`http://127.0.0.1:${port}/fapi/v1/time`);
+    expect(r.status).toBe(429); expect(Number(r.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect(((await r.json()) as { code: number }).code).toBe(-1003);
+  });
+});
+
+describe('socks5', () => {
+  let srv: net.Server | null = null;
+  afterEach(() => { srv?.close(); srv = null; });
+  it('CONNECT by host name, then the stream is the target\'s', async () => {
+    let asked = '';
+    srv = net.createServer((c) => {
+      let stage = 0;
+      c.on('data', (b: Buffer) => {
+        if (stage === 0) { expect([...b]).toEqual([5, 1, 0]); c.write(Buffer.from([5, 0])); stage = 1; return; }
+        if (stage === 1) {
+          const len = b[4]!; asked = `${b.subarray(5, 5 + len).toString()}:${b.readUInt16BE(5 + len)}`;
+          c.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]));
+          c.write('hello'); stage = 2;
+        }
+      });
+    });
+    await new Promise<void>((r) => srv!.listen(0, '127.0.0.1', r));
+    const s = await socksConnect({ host: '127.0.0.1', port: (srv.address() as net.AddressInfo).port }, 'fapi.binance.com', 443, 2000);
+    const got = await new Promise<string>((r) => s.once('data', (b: Buffer) => r(b.toString())));
+    s.destroy();
+    expect(asked).toBe('fapi.binance.com:443'); expect(got).toBe('hello');
+  });
+  it('a refused proxy rejects (the pool marks the host down)', async () => {
+    srv = net.createServer(); await new Promise<void>((r) => srv!.listen(0, '127.0.0.1', r));
+    const port = (srv.address() as net.AddressInfo).port; srv.close(); srv = null;
+    await expect(socksConnect({ host: '127.0.0.1', port }, 'fapi.binance.com', 443, 2000)).rejects.toThrow(/socks: ECONNREFUSED/);
+  });
+});

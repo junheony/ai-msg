@@ -39,6 +39,7 @@ import { createEntryPlanService, fetchEntryJson } from './hub/entryPlan';
 import { DEFAULT_AWS_HEALTH_FILE, createAwsHealthService } from './hub/awsHealth';
 import { createSrPreviewReader } from './hub/srPreview';
 import { createBinanceAccountLive } from './hub/binanceAccount';
+import { createBinancePool, hostsFromEnv, poolFetchJson, poolFetchLike, RELAY_PORT_DEFAULT, startRelay } from './hub/binancePool';
 import { createBinanceCoachLive } from './hub/binanceCoachLive';
 import { createLabService, fetchLabJson } from './hub/lab';
 import { blogPaths, createBlogService } from './hub/blog';
@@ -421,10 +422,20 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     const tradingSr = createSrService({ fetchJson: fetchSrJson, preview: createSrPreviewReader({ home: cfg.home }) });
     // 타점: frozen setups + the crime-watch universe rotation (public data only), and the 4h prior-cycle profiles; both keep state beside SR's.
     const entryStateDir = path.join(cfg.home, '.local', 'state', 'ai-msg');
-    const entryPlan = createEntryPlanService({ stateDir: entryStateDir, fetchJson: fetchEntryJson });
+    // 공개 시세 IP 분산: public fapi GETs leave through AWS / Mac mini SOCKS tunnels first, this box last and capped (the
+    // signed account reads keep this IP's minute); MSG_BINANCE_EGRESS=off → this box alone. The loopback relay lets the
+    // lab's finder and the SR writer use the same hosts (MSG_BINANCE_RELAY_PORT, 0 = off).
+    const linuxCap = Number(process.env.MSG_BINANCE_LINUX_CAP ?? NaN);
+    const egress = createBinancePool({ hosts: hostsFromEnv(process.env.MSG_BINANCE_EGRESS), stateFile: path.join(entryStateDir, 'binance-egress.json'), ...(linuxCap >= 0 ? { linuxCap } : {}) });
+    const relayPort = Number(process.env.MSG_BINANCE_RELAY_PORT ?? RELAY_PORT_DEFAULT);
+    if (relayPort > 0) { const relay = startRelay(egress, relayPort); cleanup.push(() => relay.close()); }
+    const binanceAccount = createBinanceAccountLive({ configDir: cfg.configDir, home: cfg.home, stateDir: entryStateDir, ip: egress });
+    const entryPlan = createEntryPlanService({
+      stateDir: entryStateDir, fetchJson: poolFetchJson(egress, fetchEntryJson), egress: () => egress.status(),
+      positions: () => binanceAccount.peek?.()?.data?.positions.map((p) => p.symbol.replace(/USDT$/, '')) ?? [],
+    });
     entryPlan.start();
-    const entryCycle = createCycleService({ stateDir: entryStateDir, fetchJson: (url) => fetchEntryJson(url, 20_000) });
-    const binanceAccount = createBinanceAccountLive({ configDir: cfg.configDir, home: cfg.home });
+    const entryCycle = createCycleService({ stateDir: entryStateDir, fetchJson: (url) => poolFetchJson(egress, fetchEntryJson)(url, 20_000) });
     const hubStatus = createHubStatus(liveHubDeps({ home: cfg.home, host: os.hostname(), configDir: cfg.configDir, ...(gameStudioDir ? { studioDir: gameStudioDir } : {}), self: hubSelf }), { history: hubHistory });
     const hub = {
       status: hubStatus,
@@ -438,7 +449,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       // 내 바이낸스: read-only key from <configDir>/binance-readonly.env; nothing is read until the Trading room asks.
       binance: binanceAccount,
       // 포지션 코칭: the same cached account view + public FDV (CoinGecko, allowlist) + public closed 4h candles + the SR snapshot.
-      binanceCoach: await createBinanceCoachLive({ account: binanceAccount, sr: tradingSr, configDir: cfg.configDir }),
+      binanceCoach: await createBinanceCoachLive({ account: binanceAccount, sr: tradingSr, configDir: cfg.configDir, marketFetch: poolFetchLike(egress) }),
       lab: createLabService({ fetchJson: fetchLabJson }),
       // NEXUS 시스템 · AWS 수집기/노드: the manual producer's local sanitized snapshot (DECK_AWS_HEALTH_SNAPSHOT overrides the file); read-only, no SSH/S3.
       awsHealth: createAwsHealthService({ file: process.env.DECK_AWS_HEALTH_SNAPSHOT || DEFAULT_AWS_HEALTH_FILE(cfg.home) }),

@@ -1,0 +1,16 @@
+# MSG 바이낸스 공개 요청 경로: 리눅스 127.0.0.1:18081 SOCKS5 → 맥북(macbook-m4) → AWS ob-collector (54.180.188.82).
+# AWS 에는 아무것도 설치하지 않음 (ssh -D 만). 스테이징 2026-11-10, 설치는 오너 승인 후.
+# 설치: cp ~/ai-msg/scripts/binance-relay/systemd/msg-egress-aws.service ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now msg-egress-aws
+# 롤백: systemctl --user disable --now msg-egress-aws && rm ~/.config/systemd/user/msg-egress-aws.service && systemctl --user daemon-reload
+[Unit]
+Description=MSG Binance egress tunnel (SOCKS5 127.0.0.1:18081 -> AWS via macbook-m4)
+After=network-online.target
+
+[Service]
+ExecStart=%h/ai-msg/scripts/binance-relay/aws-tunnel.sh
+Restart=always
+RestartSec=20
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

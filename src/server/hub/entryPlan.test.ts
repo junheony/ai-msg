@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { advanceSetup, backoffUntil, BACKOFF_BASE_MS, bannedUntil, createEntryPlanService, FINDER_CHUNK, isRateLimited, decorateRow, FOUR_H_MS, freezeScenario, gradeRow, lastClosedBarClose, liveTouch, mergeUniverse, triggerTypeOf, zoneGone, type Bar, type FinderRow, type FinderScenario } from './entryPlan';
+import { advanceSetup, backoffUntil, BACKOFF_BASE_MS, bannedUntil, createEntryPlanService, FINDER_CHUNK, isRateLimited, decorateRow, FOUR_H_MS, freezeScenario, gradeRow, lastClosedBarClose, liveTouch, mergeUniverse, pickBatch, PRIORITY_FRESH_MS, PRIORITY_SLOTS, ROTATION_PER_TICK, triggerTypeOf, zoneGone, type Bar, type FinderRow, type FinderScenario } from './entryPlan';
 
 const T0 = lastClosedBarClose(Date.UTC(2026, 10, 9, 13)) + 600_000;
 const LONG: FinderScenario = { dir: 'LONG', entry: 0.1, sl: 0.09, t1: 0.13, t2: 0.15, R1: 3, R2: 5, warn: [], Rbest: 5, ok: true };
@@ -189,5 +189,67 @@ describe('service', () => {
     expect(backoffUntil(0, 3, 'HTTP 429')).toBe(4 * BACKOFF_BASE_MS);
     expect(backoffUntil(0, 99, 'HTTP 429')).toBe(30 * 60_000);
     expect(backoffUntil(0, 1, 'banned until 1794275871432')).toBe(1794275871432 + 5_000);
+  });
+});
+
+describe('priority (owner 2026-11-10: positions → setups → equal rotation)', () => {
+  const U = Array.from({ length: 40 }, (_, i) => `C${String(i).padStart(2, '0')}`);
+  const never = () => undefined;
+  it('due positions first, then due setups (oldest scan first), at most PRIORITY_SLOTS; the rotation fills the rest', () => {
+    const scanned: Record<string, number> = { S1: T0 - 60 * 60_000, S2: T0 - 20 * 60_000, S3: T0 - 1_000 };
+    const p = pickBatch({ universe: U, cursor: 0, perTick: 10, positions: ['BTCUSDT', 'eth'], setups: ['S2', 'S1', 'S3', 'BTC'], scannedAt: (s) => scanned[s], now: T0 });
+    expect(p.prio).toEqual(['BTC', 'ETH', 'S1', 'S2']); // S3 is fresh; BTC once
+    expect(p.rotation).toEqual(U.slice(0, 6));
+    expect(p.take).toHaveLength(10); expect(p.consumed).toBe(6);
+  });
+  it('priority never takes the whole tick: the rotation always moves', () => {
+    const many = Array.from({ length: 30 }, (_, i) => `P${i}`);
+    const p = pickBatch({ universe: U, cursor: 35, perTick: ROTATION_PER_TICK, positions: many, setups: many, scannedAt: never, now: T0 });
+    expect(p.prio).toHaveLength(PRIORITY_SLOTS);
+    expect(p.rotation).toEqual(['C35', 'C36', 'C37', 'C38', 'C39']);
+    expect(pickBatch({ universe: U, cursor: 38, perTick: 10, positions: [], setups: [], scannedAt: never, now: T0 }).rotation).toEqual(['C38', 'C39']); // the pass ends; no wrap inside a tick
+  });
+  it('the rotation is one flat list: a priority coin met at the cursor is passed (scanned anyway), nobody else is skipped', () => {
+    const p = pickBatch({ universe: U, cursor: 2, perTick: 4, positions: ['C03'], setups: [], scannedAt: never, now: T0 });
+    expect(p.prio).toEqual(['C03']);
+    expect(p.rotation).toEqual(['C02', 'C04', 'C05']); expect(p.consumed).toBe(4);
+  });
+  it('a position scanned within 5 min is not due; a setup within 15 min is not due', () => {
+    const p = pickBatch({ universe: U, cursor: 0, perTick: 10, positions: ['A1'], setups: ['B1'], scannedAt: (s) => (s === 'A1' ? T0 - PRIORITY_FRESH_MS.position + 1 : T0 - PRIORITY_FRESH_MS.setup + 1), now: T0 });
+    expect(p.prio).toEqual([]); expect(p.rotation).toHaveLength(10);
+  });
+
+  it('service: my open position coin goes out in the first chunk, setups next, the rotation keeps moving; the snapshot says so', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'plan-')); 
+    try {
+      const crime = Array.from({ length: 60 }, (_, i) => `Z${String(i).padStart(2, '0')}`);
+      const asked: string[][] = [];
+      const fetchJson = async (url: string): Promise<unknown> => {
+        if (url.includes('/lab/api/entries')) {
+          const syms = new URL(url).searchParams.get('symbols')!.split(','); asked.push(syms);
+          return { ts_kst: 'x', cfg: {}, data: syms.map((sym) => (sym === 'Z50' ? row({ sym }) : { sym, price: 1, atr: 0.1, sup: [], res: [], scenarios: [], best: null, no_setup: true })) };
+        }
+        if (url.includes('exchangeInfo')) return { symbols: crime.map((c) => ({ symbol: `${c}USDT`, contractType: 'PERPETUAL', status: 'TRADING', quoteAsset: 'USDT' })) };
+        if (url.includes('radar')) return { rows: crime.map((sym) => ({ sym })) };
+        return [];
+      };
+      let t = T0;
+      const egress = [{ id: 'aws', label: 'AWS', via: 'socks' as const, state: 'ok' as const, used: 40, cap: 1500, backoffUntil: null, lastError: null, lastOkAt: T0, requests: 3 }];
+      const svc = createEntryPlanService({ stateDir: dir, fetchJson, now: () => t, positions: () => ['Z59'], egress: () => egress });
+      await svc.tick();
+      expect(asked[0]![0]).toBe('Z59');
+      expect(asked[0]).toHaveLength(ROTATION_PER_TICK);
+      // the rotation reaches Z50, which has a setup: from then on it is a priority coin, re-scanned when due
+      for (let i = 0; i < 20 && !asked.flat().includes('Z50'); i++) { t += 60_000; await svc.tick(); }
+      const snap = await svc.snapshot(null);
+      expect(snap.prio.positions).toBe(1); expect(snap.prio.setups).toBeGreaterThanOrEqual(1);
+      expect(snap.egress).toEqual(egress);
+      const cursorBefore = snap.pass.cursor;
+      t += PRIORITY_FRESH_MS.setup; await svc.tick();
+      expect(asked.at(-1)!.slice(0, 2)).toEqual(['Z59', 'Z50']);
+      const after = await svc.snapshot(null);
+      expect(after.prio.lastTick).toEqual(['Z59', 'Z50']);
+      expect(after.pass.cursor).not.toBe(cursorBefore);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

@@ -8,6 +8,11 @@
  * A rate-limit answer backs the whole scanner off; every good chunk is persisted (entry-rows-cache.json), so a restart
  * or a ban shows the last good rows and the frozen setups instead of an empty list. GET only, public data, no orders;
  * the lab's paper engine and ledger are never touched.
+ *
+ * Order inside a tick (owner, 2026-11-10): 1) coins of my open positions, 2) coins with an active frozen setup or a row
+ * that meets the condition, 3) the rest of the universe, one equal rotation (no tier). 1 and 2 take at most
+ * PRIORITY_SLOTS of the tick and only when their last scan is older than PRIORITY_FRESH_MS, so the rotation always moves.
+ * The Binance calls themselves go out through the egress pool (hub/binancePool.ts); the snapshot carries its hosts.
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
@@ -39,6 +44,10 @@ export const ADVANCE_PER_TICK = 15;
 export const BACKOFF_BASE_MS = 2 * 60_000;
 export const BACKOFF_MAX_MS = 30 * 60_000;
 const UNIVERSE_MS = 10 * 60_000;
+/** Most of a tick the priority coins may take; the rest always goes to the rotation. */
+export const PRIORITY_SLOTS = 5;
+/** A priority coin is due again after this long (positions sooner than setups). */
+export const PRIORITY_FRESH_MS = { position: 5 * 60_000, setup: 15 * 60_000 } as const;
 const COIN_RE = /^[A-Z0-9]{2,20}$/;
 /** The finder's own default list. Only a fallback universe before the crime board has been read — never scanned first. */
 export const FINDER_CORE = 'LYN ARIA ELSA YGG SWARMS TAKE MASK AIN BULLA XAN IDOL FLOCK STAR ESPORTS AKE SIREN PROM'.split(' ');
@@ -156,6 +165,34 @@ export function mergeUniverse(crime: readonly string[], perps: ReadonlySet<strin
   return { symbols, counts: { total: symbols.length, crime: crimeUniq.length, crimeEligible: eligible.length, base: base.length, scanned: 0 } };
 }
 
+/* ───────── priority ───────── */
+
+export interface PickIn {
+  universe: readonly string[]; cursor: number; perTick: number;
+  /** Open position coins, setup coins (frozen active or condition met) — base symbols. */ positions: readonly string[]; setups: readonly string[];
+  scannedAt: (sym: string) => number | undefined; now: number;
+}
+export interface PickOut { take: string[]; prio: string[]; rotation: string[]; /** Universe steps the rotation used (cursor advance when the tick's scan succeeds). */ consumed: number }
+
+/** One tick's symbols: due positions, then due setups (oldest scan first, at most PRIORITY_SLOTS), then the rotation from `cursor`. */
+export function pickBatch(o: PickIn): PickOut {
+  const due = (syms: readonly string[], fresh: number) => [...new Set(syms.map(baseSym))].filter((s) => COIN_RE.test(s) && o.now - (o.scannedAt(s) ?? -Infinity) >= fresh);
+  const byAge = (a: string, b: string) => (o.scannedAt(a) ?? -Infinity) - (o.scannedAt(b) ?? -Infinity) || a.localeCompare(b);
+  const pos = due(o.positions, PRIORITY_FRESH_MS.position).sort(byAge);
+  const set = due(o.setups, PRIORITY_FRESH_MS.setup).filter((s) => !pos.includes(s)).sort(byAge);
+  const prio = [...pos, ...set].slice(0, Math.min(PRIORITY_SLOTS, o.perTick));
+  const rotation: string[] = [];
+  let consumed = 0;
+  const n = o.universe.length, start = o.cursor >= n ? 0 : o.cursor;
+  // the pass ends at the end of the universe (a short last chunk); the next tick starts over from 0
+  while (rotation.length < o.perTick - prio.length && start + consumed < n) {
+    const s = o.universe[start + consumed]!;
+    consumed += 1;
+    if (!prio.includes(s)) rotation.push(s);
+  }
+  return { take: [...prio, ...rotation], prio, rotation, consumed };
+}
+
 /* ───────── rate limit ───────── */
 
 /** Whether a failure says "slow down": Binance 418/429/-1003, or the lab's 502 (its Binance fetch failed). */
@@ -184,7 +221,13 @@ export interface EntryPlanDeps {
   /** GET a fixed loopback or public Binance URL; throws on failure. */
   fetchJson: (url: string, timeoutMs: number) => Promise<unknown>;
   now?: () => number;
+  /** Base symbols of my open positions (the account's last read; never triggers a read). */
+  positions?: () => string[];
+  /** The egress hosts' state, shown with the scan line. */
+  egress?: () => EgressHost[];
 }
+/** hub/binancePool.ts HostStatus, as the page gets it. */
+export interface EgressHost { id: string; label: string; via: 'direct' | 'socks'; state: 'ok' | 'backoff' | 'down' | 'idle'; used: number | null; cap: number; backoffUntil: number | null; lastError: string | null; lastOkAt: number | null; requests: number }
 export interface EntryPlanSnapshot {
   ts_kst: string; paper_only: true; note: string; cfg: Record<string, number | string>; data: FinderRow[]; universe: EntryUniverseCounts | null;
   /** Symbols with a finder row (live this process or restored from the cache). */ scanned: number;
@@ -193,6 +236,9 @@ export interface EntryPlanSnapshot {
   /** Scanning paused until (ms) after a rate limit; null when not backing off. */ backoffUntil: number | null;
   /** Cards shown only from entry-frozen.json (no finder row yet). */ frozenOnly: number;
   /** The rotation: next index, universe size, symbols per tick, tick length. */ pass: { cursor: number; total: number; perTick: number; tickMs: number };
+  /** Priority coins now (positions / setups) and what the last tick scanned ahead of the rotation. */
+  prio: { positions: number; setups: number; lastTick: string[]; lastRotation: number; lastAt: number | null };
+  /** Egress hosts for the public calls (empty when the pool is not wired). */ egress: EgressHost[];
 }
 export interface EntryPlanService { start(): void; stop(): void; tick(): Promise<void>; snapshot(symbols: readonly string[] | null): Promise<EntryPlanSnapshot> }
 
@@ -212,6 +258,10 @@ export function createEntryPlanService(deps: EntryPlanDeps): EntryPlanService {
   let universe: string[] = [...new Set([...FINDER_CORE, ...SR_BASE])].sort(), counts: EntryUniverseCounts | null = null, universeAt = 0;
   let cursor = 0, cfg: Record<string, number | string> = {}, ts = '', timer: ReturnType<typeof setInterval> | null = null, busy = false;
   let lastError: string | null = null, lastErrorAt: number | null = null, fails = 0, pausedUntil = 0;
+  let lastPick: { prio: string[]; rotation: number; at: number } | null = null;
+  /** Setup coins: an active frozen setup, or a row whose graded best passes. */
+  const setupSyms = () => [...new Set([...active.map((f) => baseSym(f.sym)), ...[...rows.values()].filter((r) => !r.error && r.best?.ok).map((r) => baseSym(r.sym))])];
+  const positionSyms = () => { try { return (deps.positions?.() ?? []).map(baseSym); } catch { return []; } };
 
   const atomicWrite = async (target: string, body: string) => {
     await mkdir(deps.stateDir, { recursive: true });
@@ -320,10 +370,10 @@ export function createEntryPlanService(deps: EntryPlanDeps): EntryPlanService {
       await refreshUniverse().catch((e: unknown) => { fail('universe: ', e); });
       if (paused()) return;
       if (cursor >= universe.length) cursor = 0;
-      const take = universe.slice(cursor, cursor + ROTATION_PER_TICK);
-      const done = await scan(take);
+      const pick = pickBatch({ universe, cursor, perTick: ROTATION_PER_TICK, positions: positionSyms(), setups: setupSyms(), scannedAt: (s) => rows.get(s)?.scannedAt, now: now() });
+      const done = await scan(pick.take);
       // the cursor moves past what was scanned only: a paused chunk is retried next time, nobody is skipped
-      if (done) { cursor = cursor + done >= universe.length ? 0 : cursor + done; await saveRows(); }
+      if (done >= pick.take.length) { cursor = cursor + pick.consumed >= universe.length ? 0 : cursor + pick.consumed; lastPick = { prio: pick.prio, rotation: pick.rotation.length, at: now() }; await saveRows(); }
       if (paused()) return;
       try {
         const tickers = await deps.fetchJson(`${FAPI}/fapi/v2/ticker/price`, 15_000) as { symbol: string; price: string }[];
@@ -366,6 +416,8 @@ export function createEntryPlanService(deps: EntryPlanDeps): EntryPlanService {
         lastError, lastErrorAt, cacheAt: times.length ? Math.max(...times) : null, oldestAt: times.length ? Math.min(...times) : null,
         backoffUntil: paused() ? pausedUntil : null, frozenOnly: data.filter((r) => r.frozenOnly).length,
         pass: { cursor, total: universe.length, perTick: ROTATION_PER_TICK, tickMs: TICK_MS },
+        prio: { positions: positionSyms().length, setups: setupSyms().length, lastTick: lastPick?.prio ?? [], lastRotation: lastPick?.rotation ?? 0, lastAt: lastPick?.at ?? null },
+        egress: (() => { try { return deps.egress?.() ?? []; } catch { return []; } })(),
       };
     },
   };

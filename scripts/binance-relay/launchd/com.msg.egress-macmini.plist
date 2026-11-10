@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 맥미니에서: 리눅스 127.0.0.1:18082 에 SOCKS5 를 열어 MSG 의 공개 바이낸스 요청이 맥미니 IP 로 나가게 함 (ssh -R, 설치는 ssh 키뿐).
+     전제: 맥미니 → 리눅스 ssh 키 로그인 (Host linux), 리눅스 sshd 가 -R 허용 (기본값).
+     설치: scp 리눅스:~/ai-msg/scripts/binance-relay/{macmini-reverse.sh,launchd/com.msg.egress-macmini.plist} ~/Library/LaunchAgents/ 후
+           chmod +x ~/Library/LaunchAgents/macmini-reverse.sh && launchctl load -w ~/Library/LaunchAgents/com.msg.egress-macmini.plist
+     롤백: launchctl unload -w ~/Library/LaunchAgents/com.msg.egress-macmini.plist && rm ~/Library/LaunchAgents/com.msg.egress-macmini.plist ~/Library/LaunchAgents/macmini-reverse.sh -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.msg.egress-macmini</string>
+  <key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>exec "$HOME/Library/LaunchAgents/macmini-reverse.sh"</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>20</integer>
+  <key>StandardErrorPath</key><string>/tmp/msg-egress-macmini.log</string>
+</dict>
+</plist>

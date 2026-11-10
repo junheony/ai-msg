@@ -15,12 +15,20 @@
  * by every caller, one in flight), runs only when someone asks (the Trading room is open — never on the hub's overview
  * pass), skips the next round when `x-mbx-used-weight-1m` passed 1800, and after a 418/429 waits `Retry-After` (else
  * 5 minutes), showing the last values meanwhile.
+ *
+ * IP split (2026-11-10): these signed reads are the only Binance calls that must leave from this box, so they always
+ * do, and the public scan moved to other IPs (hub/binancePool.ts). The pool is told every weight and limit this box
+ * sees here, and a limit it saw on its own linux calls holds these reads too (one IP, one ban). The last good values
+ * and the backoff end are kept on disk (`binance-account-last.json`, 0600, no key material): a restart during a ban shows
+ * the last values with their time and does not walk back into the ban, and the first moment the ban ends one round runs
+ * by itself, without waiting for someone to open the page.
  */
 import { createHash, createHmac } from 'node:crypto';
 import fs from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { BinanceAccountView, BinanceCoin, BinanceData, BinanceFill, BinanceFutures, BinanceOrder, BinancePosition, BinanceSpot, BinanceState, BinanceSummary } from '../../shared/binance-types';
+import { bannedUntilOf } from './binancePool';
 import { HOUR_MS, HUB_TIMEOUTS, errorText, isObj, loopBudgetSignal, objs, scrub, str, stripSecrets, toIso } from './shared';
 
 export const BINANCE_PREFIX = '/api/hub/binance';
@@ -323,9 +331,35 @@ export interface BinanceDeps {
   credsPath: string;
   now?: () => number;
   timeoutMs?: number;
+  /** Last good values + backoff end across restarts; none = memory only. */
+  store?: AccountStore;
+  /** The public-data pool's view of this box's IP: weights and limits from here go in, a linux limit from there holds these reads. */
+  ip?: { noteLinux: (status: number, usedWeight: number | null, body?: string, retryAfterS?: number | null) => void; backoffOf: (id: 'linux') => number };
+  /** Runs `fn` after `ms` (unref'd in production); the one-shot read right after a ban ends. */
+  later?: (fn: () => void, ms: number) => void;
 }
 
-export interface BinanceAccountService { get(): Promise<BinanceAccountView> }
+/** What survives a restart. `kid` is a short hash of the key pair, so another key's values are never shown. */
+export interface AccountSaved { v: 1; kid: string; fetchedAt: number | null; data: BinanceData | null; backoffUntil: number }
+export interface AccountStore { load: () => Promise<AccountSaved | null>; save: (s: AccountSaved) => Promise<void> }
+
+export function fileAccountStore(file: string): AccountStore {
+  return {
+    load: async () => { try { const p = JSON.parse(await fs.readFile(file, 'utf8')) as AccountSaved; return p?.v === 1 ? p : null; } catch { return null; } },
+    save: async (x) => {
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      const tmp = `${file}.${process.pid}.tmp`;
+      await fs.writeFile(tmp, JSON.stringify(x), { mode: 0o600 });
+      await fs.rename(tmp, file);
+    },
+  };
+}
+
+export interface BinanceAccountService {
+  get(): Promise<BinanceAccountView>;
+  /** The last view without a round (null before the first one) — the 타점 scanner reads the open positions from it. */
+  peek?(): BinanceAccountView | null;
+}
 
 interface Perms { fp: string; at: number; r: Restrictions }
 interface Round { synced: Promise<void> | null; weight: { futures: number | null; spot: number | null } }
@@ -345,6 +379,25 @@ export function createBinanceAccount(deps: BinanceDeps): BinanceAccountService {
   let data: BinanceData | null = null;
   let fetchedAt: number | null = null;
   let weight: BinanceAccountView['usedWeight'] = { futures: null, spot: null };
+  let kid: string | null = null, restored: Promise<void> | null = null, wake = 0;
+  const later = deps.later ?? ((fn: () => void, ms: number) => { setTimeout(fn, ms).unref?.(); });
+
+  /** Once, before the first round: the saved values (same key only) and a backoff still running. */
+  const restore = (c: Creds) => (restored ??= (async () => {
+    kid = fingerprint(c).slice(0, 16);
+    const s = await deps.store?.load().catch(() => null);
+    if (!s || s.kid !== kid) return;
+    if (s.data) { data = s.data; fetchedAt = s.fetchedAt; }
+    if (s.backoffUntil > now()) { backoffUntil = s.backoffUntil; armWake(); }
+  })());
+  const persist = (): void => { if (deps.store && kid) void deps.store.save({ v: 1, kid, fetchedAt, data, backoffUntil }).catch(() => undefined); };
+  /** One round as soon as the backoff ends (+2 s), page open or not. */
+  const armWake = (): void => {
+    if (backoffUntil <= now() || wake === backoffUntil) return;
+    wake = backoffUntil;
+    const at = backoffUntil;
+    later(() => { if (wake === at) { lastRoundAt = -Infinity; void service.get(); } }, Math.max(0, at - now()) + 2_000);
+  };
 
   const view = (state: BinanceState, reason: string | null, extra: Partial<BinanceAccountView> = {}): BinanceAccountView => ({
     // every reason is built from fixed labels; `redact` is the last guard all the same
@@ -381,10 +434,15 @@ export function createBinanceAccount(deps: BinanceDeps): BinanceAccountService {
       const res = await deps.http(`${base}${p}?${q}&signature=${sign(q, c.apiSecret)}`, { 'X-MBX-APIKEY': c.apiKey }, timeoutMs);
       noteWeight(round, base, res);
       const code = isObj(res.body) ? n(res.body.code) : null;
+      // Binance's msg can quote the IP: read here for the ban end only, never kept or shown
+      const msg = isObj(res.body) && typeof res.body.msg === 'string' ? res.body.msg : '';
+      const ra = Number(res.header('retry-after') ?? NaN);
+      if (base === FAPI_BASE) deps.ip?.noteLinux(res.status, Number(res.header('x-mbx-used-weight-1m') ?? NaN), code === -1003 ? `"code":-1003 ${msg}` : '', Number.isFinite(ra) ? ra : null);
       if (res.status === 200) return res.body;
-      if (res.status === 418 || res.status === 429) {
-        const ra = Number(res.header('retry-after') ?? NaN);
-        throw new BinanceHttpError(res.status, code, Number.isFinite(ra) && ra > 0 ? ra * 1000 : null, `HTTP ${res.status}`);
+      if (res.status === 418 || res.status === 429 || code === -1003) {
+        const ban = bannedUntilOf(msg);
+        const wait = Math.max(Number.isFinite(ra) && ra > 0 ? ra * 1000 : 0, ban !== null ? ban - now() + 5_000 : 0);
+        throw new BinanceHttpError(res.status === 200 ? 418 : res.status, code, wait > 0 ? wait : null, `HTTP ${res.status}`);
       }
       if (code === -1021 && attempt === 0) { await syncTime(round); continue; }
       throw new BinanceHttpError(res.status, code, null, httpReason(res.status, code));
@@ -392,9 +450,10 @@ export function createBinanceAccount(deps: BinanceDeps): BinanceAccountService {
   };
 
   const reasonOf = (err: unknown): string => (err instanceof BinanceHttpError ? err.message : errorText(err));
-  const limited = (err: unknown): err is BinanceHttpError => err instanceof BinanceHttpError && (err.status === 418 || err.status === 429);
+  const limited = (err: unknown): err is BinanceHttpError => err instanceof BinanceHttpError && (err.status === 418 || err.status === 429 || err.code === -1003);
   const backoff = (err: BinanceHttpError): BinanceAccountView => {
     backoffUntil = now() + (err.retryAfterMs ?? BACKOFF_DEFAULT_MS);
+    persist(); armWake();
     const mins = Math.max(1, Math.ceil((backoffUntil - now()) / 60_000));
     return staleView('backoff', `바이낸스 요청 제한 (HTTP ${err.status}) — ${mins}분 쉬고 다시 읽음`);
   };
@@ -406,7 +465,11 @@ export function createBinanceAccount(deps: BinanceDeps): BinanceAccountService {
     if (!cl.ok) { perms = null; forget(); return view(cl.state, cl.reason); }
     const c = cl.creds;
     const fp = fingerprint(c);
+    await restore(c);
     if (perms && perms.fp !== fp) { perms = null; forget(); }
+    // a limit the public pool saw on this box's IP is this IP's limit too
+    const ipBan = deps.ip?.backoffOf('linux') ?? 0;
+    if (ipBan > backoffUntil) { backoffUntil = ipBan; persist(); armWake(); }
     if (backoffUntil > t) {
       const mins = Math.max(1, Math.ceil((backoffUntil - t) / 60_000));
       return staleView('backoff', `바이낸스 요청 제한 — ${mins}분 뒤 다시 읽음`);
@@ -466,18 +529,20 @@ export function createBinanceAccount(deps: BinanceDeps): BinanceAccountService {
       const got = await Promise.all(symbols.map((s) => settle(signedGet(c, r, FAPI_BASE, BINANCE_PATHS.fTrades, { symbol: s, limit: TRADES_LIMIT }))));
       weight = r.weight;
       const lim = got.find((x): x is { ok: false; err: BinanceHttpError } => !x.ok && limited(x.err));
-      if (lim) backoffUntil = now() + (lim.err.retryAfterMs ?? BACKOFF_DEFAULT_MS);
+      if (lim) { backoffUntil = now() + (lim.err.retryAfterMs ?? BACKOFF_DEFAULT_MS); armWake(); }
       got.forEach((x, i) => { if (x.ok) fills.push(...objs(x.v).map(normFill).filter((f): f is BinanceFill => f !== null)); else partial.push(`최근 체결 ${symbols[i]} · ${reasonOf(x.err)}`); });
       fills = fills.sort((a, b) => (b.at ?? '').localeCompare(a.at ?? '')).slice(0, FILLS_MAX);
     } else if (symbols.length) partial.push('최근 체결 · 가중치가 높아 이번엔 건너뜀');
 
     data = { futures, spot, positions, orders, fills, summary: summarize(futures, spot, positions, orders), partial };
     fetchedAt = now();
+    persist();
     if (Math.max(r.weight.futures ?? 0, r.weight.spot ?? 0) > WEIGHT_CEILING) skipNext = true;
     return view('ok', null);
   }
 
-  return {
+  const service: BinanceAccountService = {
+    peek: () => last,
     get(): Promise<BinanceAccountView> {
       if (inflight) return inflight;
       if (last && now() - lastRoundAt < BINANCE_CACHE_MS) return Promise.resolve(last);
@@ -488,6 +553,7 @@ export function createBinanceAccount(deps: BinanceDeps): BinanceAccountService {
       return inflight;
     },
   };
+  return service;
 }
 
 /** `<configDir>/binance-readonly.env`, plus how the page names it (home-relative, never an absolute home path). */
@@ -509,10 +575,13 @@ export function fallbackCredsFs(base: CredsFs, own: string, nexus: string): Cred
   };
 }
 
-export function createBinanceAccountLive(o: { configDir: string; home: string }): BinanceAccountService {
+export function createBinanceAccountLive(o: { configDir: string; home: string; stateDir?: string; ip?: BinanceDeps['ip'] }): BinanceAccountService {
   const loc = binanceCredsLocation(o.configDir, o.home);
   const creds = fallbackCredsFs(liveCredsFs, loc.file, path.join(o.home, NEXUS_ENV));
-  return createBinanceAccount({ http: binanceFetch, creds, credsFile: loc.file, credsPath: `${loc.shown} 또는 ~/${NEXUS_ENV}` });
+  return createBinanceAccount({
+    http: binanceFetch, creds, credsFile: loc.file, credsPath: `${loc.shown} 또는 ~/${NEXUS_ENV}`,
+    ...(o.stateDir ? { store: fileAccountStore(path.join(o.stateDir, 'binance-account-last.json')) } : {}), ...(o.ip ? { ip: o.ip } : {}),
+  });
 }
 
 /* ───────── route ───────── */

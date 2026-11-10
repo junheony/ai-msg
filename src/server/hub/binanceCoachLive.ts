@@ -6,7 +6,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { DEFAULT_COIN_ALLOWLIST, parseCoinAllowlist, type CoinAllowlist } from '../../shared/binance-coin-ids';
-import { createMarketService } from '../replay/market';
+import { createMarketService, type FetchLike } from '../replay/market';
 import type { BinanceAccountService } from './binanceAccount';
 import { createBinanceCoach, type BinanceCoachService } from './binanceCoach';
 import { coinMetaFetch, coinMetaFileStore, createCoinMetaService } from './coinMeta';
@@ -26,7 +26,7 @@ export async function loadCoinAllowlist(configDir: string, log: (line: string) =
   } catch { log(`deck: ${COACH_COINS_FILE} JSON 오류 · 기본 코인 목록 사용`); return DEFAULT_COIN_ALLOWLIST; }
 }
 
-export async function createBinanceCoachLive(o: { account: BinanceAccountService; sr: SrService | null; configDir: string }): Promise<BinanceCoachService> {
+export async function createBinanceCoachLive(o: { account: BinanceAccountService; sr: SrService | null; configDir: string; marketFetch?: FetchLike }): Promise<BinanceCoachService> {
   const allowlist = await loadCoinAllowlist(o.configDir);
-  return createBinanceCoach({ account: o.account, sr: o.sr, coins: createCoinMetaService({ http: coinMetaFetch, allowlist, store: coinMetaFileStore() }), candles: createMarketService() });
+  return createBinanceCoach({ account: o.account, sr: o.sr, coins: createCoinMetaService({ http: coinMetaFetch, allowlist, store: coinMetaFileStore() }), candles: createMarketService(o.marketFetch) });
 }

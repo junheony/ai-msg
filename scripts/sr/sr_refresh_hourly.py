@@ -117,6 +117,26 @@ def retained_ranges(out: Path, refreshed: set[str], keep: set[str]) -> list[dict
     return [r for r in old if r.get("symbol") not in refreshed and r.get("symbol") in keep]
 
 
+def use_relay(m) -> None:
+    """MSG_FAPI_RELAY=http://127.0.0.1:9329 sends the writer's public fapi calls through MSG's egress pool (AWS / Mac mini
+    first, linux last) instead of this machine's IP. The relay is checked once; if it does not answer the writer stays direct."""
+    relay = os.environ.get("MSG_FAPI_RELAY", "").strip().rstrip("/")
+    if not relay:
+        return
+    if not relay.startswith(("http://127.0.0.1:", "http://localhost:")):
+        log(f"MSG_FAPI_RELAY ignored (loopback only): {relay}")
+        return
+    try:
+        import urllib.request
+        with urllib.request.urlopen(f"{relay}/health", timeout=3) as r:
+            r.read()
+    except Exception as e:  # noqa: BLE001
+        log(f"relay {relay} not answering ({type(e).__name__}) · direct")
+        return
+    m.FAPI = f"{relay}/fapi/v1"
+    log(f"fapi via relay {relay}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--symbols", default=None, help="exact list; no tail rotation")
@@ -151,6 +171,7 @@ def main() -> int:
     m.contact_sheet = lambda *args, **kw: None
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     m.CACHE = CACHE_DIR
+    use_relay(m)
 
     ordered = rotate(universe, cursor) if rotating else universe
     metas, unresolved = m.resolve(ordered)
