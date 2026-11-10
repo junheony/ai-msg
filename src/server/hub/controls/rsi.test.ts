@@ -9,7 +9,7 @@ import { createLoop, isAiMsg, type Pick } from './loop';
 import { createLearn, parseTests } from './loop-learn';
 import { draftNext, ownerRisks, risksOf } from './next';
 import { createRsiLog, summaryMarkdown, withSummary } from './rsi-log';
-import { createVerify, decide, floorOf, orgRow, otherAccount, BARE_HEX, parseGrade, secretText, shipHold, type VerifyFacts } from './verify';
+import { citedApprovals, createVerify, decide, floorOf, orgRow, otherAccount, BARE_HEX, parseGrade, secretText, shipHold, type VerifyFacts } from './verify';
 
 const NOW = Date.parse('2026-11-09T03:00:00Z');
 
@@ -94,6 +94,35 @@ describe('verify helpers', () => {
     expect(otherAccount(null)).toBe('b');
     const v = decide({ run, facts: facts(), graded: { score: 50, issues: ['증거 부족'], fixes: [], rules: ['규칙'], next: [] }, grader: 'sonnet@a', attempt: 1, now: '2026-11-09T15:30:00.000Z' });
     expect(orgRow(v)).toMatchObject({ ts: '2026-11-10T00:30:00+09:00', job: 'a', verdict: 'fail', score: 50, lessons: ['규칙', '증거 부족'], next: 'rework', by: 'msg-loop' });
+  });
+  it('shows the grader the 승인함 entry and the job-folder artifacts a REPORT names (the dex-sell-watch stall)', async () => {
+    // the stalled chain: a real pending id (UTC in its name, during the run in KST) read as "unverifiable, dated before the run",
+    // and checks.md/graph.md/progress.md read as "only named, not shown" — the grader had no way to see either
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'vfacts-'));
+    const dir = path.join(home, '.msg', 'loop');
+    const job = path.join(home, 'jobs', 'j');
+    await fs.mkdir(path.join(home, '.msg', 'approvals', 'pending'), { recursive: true });
+    await fs.mkdir(job, { recursive: true });
+    const id = '20261109T171451Z-dex-sell-watch-py-331';
+    await fs.writeFile(path.join(home, '.msg', 'approvals', 'pending', `${id}.json`), JSON.stringify({ id, title: 'dex_sell_watch.py 331행 언팩 버그 수정', createdAt: '2026-11-09T17:14:51.154Z' }));
+    await fs.writeFile(path.join(job, 'BRIEF.md'), '# b');
+    await fs.writeFile(path.join(job, 'REPORT.md'), `# r\n승인 대기: ${id}\n없는 것: 20261101T000000Z-gone\n산출물: checks.md, graph.md\nSTATUS: DONE`);
+    await fs.writeFile(path.join(job, 'checks.md'), `| node | requirement | verdict | evidence |\n|---|---|---|---|\n| status | ActiveState | PASS | tx 0x${'cd'.repeat(32)} |`);
+    await fs.writeFile(path.join(job, 'progress.md'), 'not named in the report');
+    expect(citedApprovals(`승인 대기: ${id}.\n${id}`)).toEqual([id]);
+    const prompts: string[] = [];
+    const verify = createVerify({ home, dir, orgGrades: null, now: () => NOW, git: async () => null, judges: () => [{ by: 'x@a', run: async (p) => { prompts.push(p); return '{"score":80}'; } }] });
+    await verify.grade({ id: 'jobs:j', name: 'j', path: '~/jobs/j', account: 'c', statusKind: 'done', startedAt: '2026-11-09T17:14:38.519Z', cwd: null } as never);
+    const p = prompts[0]!;
+    expect(p).toContain('이 실행 시작: 2026-11-10 02:14 KST');
+    expect(p).toContain(`${id} — 승인함 대기 중 · 올린 시각 2026-11-10 02:14 KST (이 실행 중) · dex_sell_watch.py 331행 언팩 버그 수정`);
+    expect(p).toContain('20261101T000000Z-gone — 승인함에 없음');
+    expect(p).toMatch(/잡 폴더 파일: \nBRIEF\.md 3B \d\d-\d\d \d\d:\d\d KST/);
+    expect(p).toContain('\nprogress.md 23B ');
+    expect(p).toContain('### checks.md\n| node | requirement | verdict | evidence |');
+    expect(p).toContain('tx «64자hex»');
+    expect(p).not.toContain('cdcdcdcd');
+    expect(p).not.toContain('### progress.md');
   });
   it('holds a failed or a not-yet-graded loop run from shipping, never a run the loop does not grade', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hold-'));

@@ -43,6 +43,14 @@ export interface VerifyFacts {
   cited?: string[];
   /** `sha256sum -c` over the job folder's SHA256SUMS / *.sha256 files. */
   sums?: { ok: number; total: number } | null;
+  /** When this run started, in KST (the grader compares it with approval ids and report times, which are often UTC). */
+  startedKst?: string | null;
+  /** Approval ids the REPORT names, looked up in the 승인함: `id — 대기 중 · 올린 시각 … KST (이 실행 중)` or `승인함에 없음`. */
+  approvals?: string[];
+  /** The job folder's top-level files: `name 1234B 11-10 02:15 KST (이 실행 중)`. */
+  files?: string[];
+  /** The head of each `.md` file in the job folder the REPORT names (checks.md, graph.md …), so a cited artifact is seen. */
+  artifacts?: string[];
 }
 
 export interface Verdict {
@@ -141,6 +149,10 @@ export function gradePrompt(o: { brief: string; report: string; facts: VerifyFac
     ...(f.sums ? [`sha256 대조(sha256sum -c): ${f.sums.ok}/${f.sums.total} 일치`] : []),
     `스크린샷(시작 이후 새로 생긴 png): ${f.shots.length ? f.shots.slice(0, 10).join(', ') : '없음'}`,
     `잡 폴더 증거 로그 끝줄: ${f.evidence?.length ? `\n${f.evidence.join('\n')}` : '없음'}`,
+    ...(f.startedKst ? [`이 실행 시작: ${f.startedKst} (승인 id 의 \`…T…Z\` 는 UTC, KST = UTC+9)`] : []),
+    `보고서가 적은 승인 id (승인함에서 확인): ${f.approvals?.length ? `\n${f.approvals.join('\n')}` : '없음'}`,
+    `잡 폴더 파일: ${f.files?.length ? `\n${f.files.join('\n')}` : '없음'}`,
+    ...(f.artifacts?.length ? [`보고서가 이름으로 든 산출 파일 (앞부분):\n${f.artifacts.join('\n\n')}`] : []),
   ].join('\n');
   const head = [
     '너는 MSG 자가 개선 루프의 채점자다. 다른 모델이 한 작업을 아래 사실만으로 채점한다. 도구는 없다.',
@@ -223,7 +235,20 @@ export interface VerifyDeps {
   /** `sha256sum -c <file>` in `dir`, its stdout. */
   sha256Check?: (dir: string, file: string) => Promise<string>;
   secrets?: string[];
+  /** The root holding `approvals/{pending,decided,superseded}`. Default: the parent of `dir` (~/.msg). */
+  approvalsRoot?: string;
 }
+
+/** Approval ids a report names: `20261109T171451Z-slug` (msg-approve's shape), at most 6. */
+export function citedApprovals(report: string | null): string[] {
+  const out = new Set<string>();
+  for (const m of (report ?? '').matchAll(/\b(\d{8}T\d{6}Z-[A-Za-z0-9._-]{1,80})/g)) { out.add(m[1]!.replace(/[._-]+$/, '')); if (out.size >= 6) break; }
+  return [...out];
+}
+
+/** `2026-11-10 02:14 KST` */
+export const kstOf = (ms: number): string => new Date(ms + 9 * 3600_000).toISOString().slice(0, 16).replace('T', ' ') + ' KST';
+export const ARTIFACT_HEAD = 1500;
 
 /** Files in a job folder whose last lines are evidence: `evidence/**` (2 deep), and top-level `*.log` / `*.txt` but run.log. */
 const EVIDENCE_FILE = /\.(?:log|txt|out)$/i;
@@ -257,6 +282,7 @@ export function createVerify(d: VerifyDeps) {
   const git = d.git ?? ((cwd: string, args: string[]) => run('git', ['-C', cwd, ...args]));
   const judges = d.judges ?? liveJudges(d.home);
   const sha256Check = d.sha256Check ?? ((dir: string, file: string) => runAll('sha256sum', ['-c', file], dir));
+  const approvalsRoot = d.approvalsRoot ?? path.dirname(d.dir);
   const abs = (t: string) => (t.startsWith('~/') ? path.join(d.home, t.slice(2)) : t);
   const read = (f: string, n: number) => fs.readFile(f, 'utf8').then((t) => t.slice(-n), () => null);
 
@@ -298,7 +324,50 @@ export function createVerify(d: VerifyDeps) {
       status: r.statusKind, statusLine: statusLineOf(report), tests: fromReport ?? fromLogs, testsFrom: fromReport ? 'report' : fromLogs ? 'evidence' : null,
       commits, diffStat, diff, shots, secret: !!report && hasSecret(secretText(report)),
       evidence: ev.lines, cited: await citedCommits(report, [cwd, ...citedDirs(report).map(abs), path.join(d.home, 'ai-msg')]), sums: await sumsOf(jobDir, ev.sumFiles),
+      startedKst: since ? kstOf(since) : null, approvals: await approvalsOf(report, since), ...(await filesOf(jobDir, report, since)),
     };
+  }
+
+  /** Each approval id the report names, as the 승인함 has it (the grader cannot open the inbox itself). */
+  async function approvalsOf(report: string | null, since: number): Promise<string[]> {
+    const base = path.join(approvalsRoot, 'approvals');
+    const out: string[] = [];
+    for (const id of citedApprovals(report)) {
+      let found: string | null = null;
+      for (const [dir, label] of [['pending', '대기 중'], ['decided', '결정됨'], ['superseded', '치워짐']] as const) {
+        const t = await fs.readFile(path.join(base, dir, `${id}.json`), 'utf8').catch(() => null);
+        if (t === null) continue;
+        let o: { createdAt?: string; title?: string; decision?: string } = {};
+        try { o = JSON.parse(t) as typeof o; } catch { /* torn file: still there */ }
+        const at = o.createdAt ? Date.parse(o.createdAt) : NaN;
+        const when = Number.isFinite(at) ? ` · 올린 시각 ${kstOf(at)}${since ? (at >= since ? ' (이 실행 중)' : ' (이 실행 전)') : ''}` : '';
+        found = `${id} — 승인함 ${label}${o.decision ? `(${o.decision})` : ''}${when}${o.title ? ` · ${o.title.replace(/\s+/g, ' ').slice(0, 80)}` : ''}`;
+        break;
+      }
+      out.push(found ?? `${id} — 승인함에 없음`);
+    }
+    return out;
+  }
+
+  /** The job folder's top-level files, and the head of each .md the report names (BRIEF/REPORT aside). */
+  async function filesOf(jobDir: string, report: string | null, since: number): Promise<{ files: string[]; artifacts: string[] }> {
+    let es: import('node:fs').Dirent[] = [];
+    try { es = await fs.readdir(jobDir, { withFileTypes: true }); } catch { return { files: [], artifacts: [] }; }
+    const files: string[] = [];
+    const artifacts: string[] = [];
+    for (const e of es.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (files.length >= 30) break;
+      const f = path.join(jobDir, e.name);
+      const st = await fs.stat(f).catch(() => null);
+      if (!st) continue;
+      if (e.isDirectory()) { files.push(`${e.name}/`); continue; }
+      files.push(`${e.name} ${st.size}B ${kstOf(st.mtimeMs).slice(5)}${since && st.mtimeMs >= since ? ' (이 실행 중)' : ''}`);
+      if (/\.md$/i.test(e.name) && !/^(?:BRIEF|REPORT)\.md$/i.test(e.name) && (report ?? '').includes(e.name) && artifacts.length < 4) {
+        const t = await fs.readFile(f, 'utf8').then((x) => x.slice(0, ARTIFACT_HEAD), () => null);
+        if (t?.trim()) artifacts.push(`### ${e.name}\n${t.trim().replace(BARE_HEX, HEX_MASK)}${st.size > ARTIFACT_HEAD ? '\n…(잘림)' : ''}`);
+      }
+    }
+    return { files, artifacts };
   }
 
   /** The newest evidence files' last lines (secrets masked later with the whole prompt), and the checksum files. */
