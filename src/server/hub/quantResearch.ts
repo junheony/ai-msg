@@ -83,7 +83,9 @@ export interface G1Reading {
   worstDd: number | null;
   heartbeatAt: string | null; pid: number | null; alive: boolean | null;
   prereg: boolean;
-  verdict: { text: string; at: string | null } | null;
+  /** The final verdict file (`out/G1_verdict.json`). `pass` = the runner's own `PASS` boolean (all 8 criteria);
+   *  null when the file has no usable value. A smoke-run file is never a verdict. */
+  verdict: { text: string; at: string | null; pass: boolean | null } | null;
   process: ProcessState; data: DataState; research: ResearchState;
   latestMd5: string | null;
   reasons: string[];
@@ -142,16 +144,27 @@ export async function readG1(deps: HubDeps, now: number): Promise<G1Reading> {
       mid = model('mid', j.data.v4_mid); pess = model('pess', j.data.v4_pess); worstDd = num(j.data.worst_dd_krw);
     }
   }
+  // A verdict exists only as its own file; its existence alone is never a PASS. g1_runner.py write_summary() writes
+  // `final: true` and a boolean `PASS` (all 8 criteria) — no `verdict`/`status` string; those older names stay readable.
+  const vj = parseJson(verdictR);
+  const vd = vj.data && vj.data.smoke !== true && vj.data.final !== false ? vj.data : null;
+  const vStr = vd ? (str(vd.verdict, 40) ?? str(vd.status, 40)) : null;
+  const vPass = vd ? (typeof vd.PASS === 'boolean' ? vd.PASS : vStr?.toUpperCase() === 'PASS' ? true : vStr?.toUpperCase() === 'FAIL' ? false : null) : null;
+  const vText = vStr ? scrub(vStr, 40) : vPass === true ? 'PASS' : vPass === false ? 'FAIL' : null;
+  const verdict = vd ? { text: vText ?? '값 없음', at: isoOf(verdictR.mtime), pass: vPass } : null;
+  if (verdictR.text !== null && !vj.data) reasons.push(`판정 파일: ${vj.reason}`);
+  // The verdict file carries the final criteria and models: they win over the last daily report.
+  if (vd && isObj(vd.criteria) && !('note' in vd.criteria)) {
+    criteria = Object.entries(vd.criteria).slice(0, 12).map(([label, v]) => ({ label: scrub(label, 60), pass: typeof v === 'boolean' ? v : null }));
+    const vm = model('mid', vd.v4_mid), vp = model('pess', vd.v4_pess), vdd = num(vd.worst_dd_krw);
+    if (vm) mid = vm;
+    if (vp) pess = vp;
+    if (vdd !== null) worstDd = vdd;
+  }
   const opt = md ? latestModel(md, 'opt') : null;
   mid ??= md ? latestModel(md, 'mid') : null;
   pess ??= md ? latestModel(md, 'pess') : null;
   const models = [mid, pess, opt].filter((m): m is FillModel => m !== null);
-
-  // A verdict exists only as its own file; its existence alone is never a PASS.
-  const vj = parseJson(verdictR);
-  const vText = vj.data ? (str(vj.data.verdict, 40) ?? str(vj.data.status, 40)) : null;
-  const verdict = vj.data ? { text: vText ? scrub(vText, 40) : '판정 값 없음', at: isoOf(verdictR.mtime) } : null;
-  if (verdictR.text !== null && !vj.data) reasons.push(`판정 파일: ${vj.reason}`);
 
   const ended = endMs !== null && now >= endMs;
   const hbAge = heartbeatAt ? now - Date.parse(heartbeatAt) : null;
@@ -162,8 +175,7 @@ export async function readG1(deps: HubDeps, now: number): Promise<G1Reading> {
   const lastDay = periodTo ? addDays(periodTo, -1) : null;
   const want = lastDay && expectDay > lastDay ? lastDay : expectDay;
   const data: DataState = !latestDay ? 'missing' : periodFrom && want < periodFrom ? 'fresh' : latestDay >= want ? (criteria.length ? 'fresh' : 'partial') : 'stale';
-  const vUp = vText?.toUpperCase() ?? '';
-  const research: ResearchState = verdict ? (vUp === 'PASS' ? 'final-pass' : vUp === 'FAIL' ? 'fail' : 'pending') : 'pending';
+  const research: ResearchState = verdict?.pass === true ? 'final-pass' : verdict?.pass === false ? 'fail' : 'pending';
   const latestMd5 = md ? createHash('md5').update(md).digest('hex') : null;
   return {
     id: 'g0b-v4-g1-paper', periodFrom, periodTo, latestDay, latestAt, daysDone: mid?.days ?? null, daysNeeded: 7, criteria, models, worstDd,
