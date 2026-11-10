@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { presentTranscript, replyStatus, sessionPreview, type AssistantItem } from './terminalPresentation';
+import { isFiller, presentTranscript, replyRuns, replyStatus, sessionPreview, type AssistantItem } from './terminalPresentation';
+import type { ChatItem } from './state';
 
 const a = (text = '', extra: Partial<AssistantItem> = {}): AssistantItem => ({ kind: 'assistant', turnId: null, text, toolCalls: [], badge: null, streaming: false, error: null, notes: [], attempts: [], model: 'opus', ...extra });
 const tool = (id: string) => ({ toolUseId: id, name: 'Bash', input: { command: id }, result: 'ok', isError: false });
@@ -86,5 +87,48 @@ describe('report markers and session previews', () => {
   it('strips markdown while retaining meaningful preview words and extracting status separately', () => {
     expect(sessionPreview('**BLOCKED:** **영상** [링크](https://example.test) 확인\n- 다음 단계')).toEqual({ status: 'BLOCKED', text: '영상 링크 확인 다음 단계' });
     expect(sessionPreview('```css\nbody{}\n```\n`source.css` **수정** 완료')).toEqual({ status: null, text: '수정 완료' });
+  });
+});
+
+describe('one flow: wakes stay in the run, idle wakes fold (2026-11-11)', () => {
+  const wake = (label = '모니터 이벤트', at?: number): ChatItem => ({ kind: 'system', source: 'task', label, text: 'event', ...(at ? { at } : {}) });
+  const user = (text: string, at?: number): ChatItem => ({ kind: 'user', text, ...(at ? { at } : {}) });
+  it('knows a waiting line from an answer', () => {
+    for (const t of ['Waiting for the next event.', 'Turn ended to wait for flash events.', 'No response requested.', 'Waiting on the full pytest run.', '대기 중입니다.', '']) expect(isFiller(a(t))).toBe(true);
+    for (const t of ['기다리는 동안 인수인계 문서를 작성하겠습니다.', 'Precheck passed; writing in progress.', 'Waiting for the build.\n\n결과: 통과']) expect(isFiller(a(t))).toBe(false);
+    expect(isFiller(a('Waiting for the next event.', { toolCalls: [tool('x')] }))).toBe(false);
+    expect(isFiller(a('', { streaming: true }))).toBe(false);
+    expect(isFiller(a('', { thinking: thought }))).toBe(false);
+  });
+  it('one card per run: a wake between replies is a divider in it, the head only on the first row', () => {
+    const rows = presentTranscript([user('해줘', 1000), a('시작', { ctx: { at: 2000 } as never }), wake('모니터 이벤트', 3000), a('Precheck passed; writing in progress.'), wake('백그라운드 작업 완료', 5000), a('끝')]);
+    const runs = replyRuns(rows);
+    expect(runs.map((r) => r && [r.lead, r.end])).toEqual([undefined, [true, false], [false, false], [false, false], [false, false], [false, true]]);
+    expect(runs[2]!.at).toBe(3000);
+    expect(runs.filter((r) => r?.lead)).toHaveLength(1);
+  });
+  it('folds idle wakes and their waiting lines into one row that keeps them all, in order', () => {
+    const w1 = wake('모니터 이벤트', 3000);
+    const f1 = a('Waiting for the next event.');
+    const w2 = wake('모니터 이벤트', 4000);
+    const f2 = a('Turn ended to wait for flash events.');
+    const rows = presentTranscript([user('해줘'), a('시작'), w1, f1, w2, f2, wake('백그라운드 작업 완료'), a('결과입니다')]);
+    expect(rows.map((r) => (r.wait ? 'wait' : r.item.kind))).toEqual(['user', 'assistant', 'wait', 'system', 'assistant']);
+    expect(rows[2]!.wait).toEqual([w1, f1, w2, f2]);
+    expect(rows[2]!.item).toBe(f1);
+  });
+  it('the run state is its last real answer, none while it streams; a trailing wake ends the card', () => {
+    const done = presentTranscript([user('해줘'), a('SUCCESS — 됐어요'), wake(), a('Waiting for the next event.'), wake('백그라운드 작업 중단됨')]);
+    const runs = replyRuns(done);
+    expect(runs[1]).toMatchObject({ lead: true, status: 'SUCCESS' });
+    expect(runs.at(-1)).toMatchObject({ end: true });
+    const live = replyRuns(presentTranscript([user('해줘'), a('SUCCESS — 됐어요'), wake(), a('다시', { streaming: true })], true));
+    expect(live[1]).toMatchObject({ lead: true, status: null, live: true });
+  });
+  it("the owner's message still starts a new card; a wake right after it stays a row of its own", () => {
+    const rows = presentTranscript([user('하나'), a('답1'), user('둘'), wake(), a('답2')]);
+    const runs = replyRuns(rows);
+    expect(runs.map((r) => r?.lead ?? null)).toEqual([null, true, null, null, true]);
+    expect(rows.some((r) => r.wait)).toBe(false);
   });
 });

@@ -23,13 +23,13 @@ import { CopyIcon, EditIcon, RetryIcon } from './icons';
 import { Lightbox, attachmentUrl } from './Lightbox';
 import { RoleBadge } from './RoleBadge';
 import { ToolCalls } from './ToolCallView';
-import { REPLY_STATUS_KO, answerStatus, replyStatus, type AssistantItem, type ReplyRun, type ReplyStatus } from '../terminalPresentation';
+import { REPLY_STATUS_KO, answerStatus, isFillerText, replyStatus, type AssistantItem, type ReplyRun, type ReplyStatus } from '../terminalPresentation';
 import { TurnBadge, isAbortError, isFailedTurn, isStoppedTurn } from './TurnBadge';
 import { HeadAvatar } from './SessionChipHead';
 import { timeLabel } from '../dateGroups';
 
 const sameRun = (a: ReplyRun | undefined, b: ReplyRun | undefined) => a === b || (!!a && !!b && a.lead === b.lead && a.end === b.end
-  && a.at === b.at && a.model === b.model && a.status === b.status && a.ms === b.ms);
+  && a.at === b.at && a.model === b.model && a.status === b.status && a.ms === b.ms && a.live === b.live);
 
 /** Plain text of a rendered markdown subtree (code blocks arrive as nested elements). */
 function textOf(node: ReactNode): string {
@@ -260,9 +260,24 @@ function SystemNotice({ n }: { n: InjectedNotice }) {
 const SYSTEM_ICON: Record<string, string> = { peer: '✉', scheduled: '⏰', goal: '◎', task: '✓', auto: '·' };
 
 /** A message the harness injected as a user line (hook feedback, another session's message, a task notification…): one muted row, its text collapsed. */
-function SystemRow({ item }: { item: Extract<ChatItem, { kind: 'system' }> }) {
+function SystemRow({ item, run }: { item: Extract<ChatItem, { kind: 'system' }>; run?: ReplyRun | undefined }) {
   // "Stop hook feedback:\n…": the header line is the label already; the feedback itself is the body.
   const body = item.text.replace(/^[^\n]*?hook (?:feedback|blocking error)[^:\n]*:\s*/, '').trim() || item.text;
+  // Inside a reply run the wake is a thin divider in the card ("· 모니터 이벤트 12:16"), not a row of its own.
+  if (run) {
+    return (
+      <div className={`msg system in-run wake${run.end ? ' run-end' : ''}`} data-testid="wake-line" data-source={item.source}>
+        <details className="wake-line">
+          <summary>
+            <span className="wake-mark" aria-hidden="true">·</span>
+            <span className="wake-label">{item.label}</span>
+            {run.at != null && <time dateTime={new Date(run.at).toISOString()}>{timeLabel(run.at)}</time>}
+          </summary>
+          <div className="sys-detail"><pre className="sys-body">{body}</pre></div>
+        </details>
+      </div>
+    );
+  }
   return (
     <div className="msg system" data-testid="system-row" data-source={item.source}>
       <details className="sys-notice injected">
@@ -272,6 +287,43 @@ function SystemRow({ item }: { item: Extract<ChatItem, { kind: 'system' }> }) {
           <span className="tool-caret" aria-hidden="true">›</span>
         </summary>
         <div className="sys-detail"><pre className="sys-body">{body}</pre></div>
+      </details>
+    </div>
+  );
+}
+
+/** What a wake inside a folded "대기 중" row was called: the system row's label, or the injected user turn's first notice. */
+function wakeLabel(it: ChatItem): string {
+  if (it.kind === 'system') return it.label;
+  if (it.kind === 'user') return parseUserText(it.text).notices[0]?.label ?? '알림';
+  return '';
+}
+
+/**
+ * Idle wakes folded into one line: "대기 중 · 알림 3번 · 12:16–12:40". Opening it lists each wake and what the agent
+ * said (the "Waiting for…" line), in order — nothing is dropped, it is only out of the way.
+ */
+function WaitRow({ wait, run }: { wait: ChatItem[]; run: ReplyRun | undefined }) {
+  const wakes = wait.filter((it) => it.kind !== 'assistant');
+  const times = wait.map((it) => (it.kind === 'assistant' ? it.ctx?.at : it.at)).filter((t): t is number => t != null);
+  const from = times.length ? Math.min(...times) : null;
+  const to = times.length ? Math.max(...times) : null;
+  const span = from === null ? null : to !== null && timeLabel(to) !== timeLabel(from) ? `${timeLabel(from)}–${timeLabel(to)}` : timeLabel(from);
+  return (
+    <div className={`msg assistant wait-row${run ? ` in-run${run.lead ? ' run-lead' : ''}${run.end ? ' run-end' : ''}` : ''}`} data-testid="wait-row">
+      {run?.lead && <ReplyHead run={run} />}
+      <details className="wake-line wait">
+        <summary>
+          <span className="wake-mark" aria-hidden="true">·</span>
+          <span className="wake-label">대기 중</span>
+          {wakes.length > 0 && <span className="wake-count">알림 {wakes.length}번</span>}
+          {span && <time>{span}</time>}
+        </summary>
+        <ol className="wait-list">
+          {wait.map((it, i) => it.kind === 'assistant'
+            ? <li key={i} className="wait-said">{it.text.trim() || '(빈 응답)'}</li>
+            : <li key={i} className="wait-wake">{wakeLabel(it)}{it.kind === 'system' && it.at != null && <time> {timeLabel(it.at)}</time>}</li>)}
+        </ol>
       </details>
     </div>
   );
@@ -337,6 +389,7 @@ function ReplyHead({ run }: { run: ReplyRun }) {
         {run.at != null && <time dateTime={new Date(run.at).toISOString()}>{timeLabel(run.at)}</time>}
       </span>
       {run.status && <StatusPill status={run.status} />}
+      {!run.status && run.live && <span className="reply-status live" data-status="LIVE" aria-label="작업 상태: 진행 중">진행 중</span>}
     </div>
   );
 }
@@ -617,7 +670,7 @@ function ChoiceCards({ choices, onPick }: { choices: DeckChoices; onPick: ((text
  * markdown of) the whole transcript. Items are immutable (the reducer replaces what changes), so identity is enough.
  * `last`: the conversation's last message (its actions stay visible and it offers 재시도).
  */
-export const MessageView = memo(function MessageView({ item, cwd, last = false, steps, quietModel = false, statusOverride, run }: { item: ChatItem; /** Session folder: diff card paths are shown relative to it. */ cwd?: string; last?: boolean; steps?: AssistantItem[]; quietModel?: boolean; statusOverride?: 'PARTIAL' | 'BLOCKED' | 'SUCCESS'; /** Its place in the reply card (absent: drawn alone, no head). */ run?: ReplyRun }) {
+export const MessageView = memo(function MessageView({ item, cwd, last = false, steps, quietModel = false, statusOverride, run, wait }: { item: ChatItem; /** A folded stretch of idle wakes (terminalPresentation's PresentedItem.wait): drawn as one "대기 중" line. */ wait?: ChatItem[] | undefined; /** Session folder: diff card paths are shown relative to it. */ cwd?: string; last?: boolean; steps?: AssistantItem[]; quietModel?: boolean; statusOverride?: 'PARTIAL' | 'BLOCKED' | 'SUCCESS'; /** Its place in the reply card (absent: drawn alone, no head). */ run?: ReplyRun }) {
   const actions = useContext(MessageActionsContext);
   const regen = useContext(RegenerateContext);
   const [prefs] = usePrefs();
@@ -648,6 +701,7 @@ export const MessageView = memo(function MessageView({ item, cwd, last = false, 
   // icon alone is easy to miss, so the row's copy toasts too.
   const feedback = useFileActions();
   const copied = actions.coarse ? (ok: boolean) => feedback.toast(ok ? '복사했어요' : '복사하지 못했어요', ok ? 'info' : 'error') : undefined;
+  if (wait) return <WaitRow wait={wait} run={run} />;
   if (item.kind === 'user') {
     if (item.text === HANDOFF_PROMPT) return <div className="msg user handoff-req" title={HANDOFF_PROMPT}><pre>인계 메모 요청 (새 세션으로 이어가기)</pre></div>;
     const { text, notices } = parseUserText(item.text);
@@ -692,7 +746,7 @@ export const MessageView = memo(function MessageView({ item, cwd, last = false, 
       </>
     );
   }
-  if (item.kind === 'system') return <SystemRow item={item} />;
+  if (item.kind === 'system') return <SystemRow item={item} run={run} />;
   const stopped = !!item.badge && !item.streaming && isStoppedTurn({ badge: item.badge, error: item.error, text: item.text, interrupted: !!item.interrupted });
   const retry = last && !item.streaming ? actions.onRetry : undefined;
   // 다시 생성: the last reply keeps 재시도 (same session); an earlier one runs its prompt again as a new branch (편집, text unchanged).
@@ -703,7 +757,9 @@ export const MessageView = memo(function MessageView({ item, cwd, last = false, 
   const pickable = regen && regen.models.some((m) => m !== regen.current);
   const pick = !pickable || item.streaming ? undefined : turn && branchFrom ? (m: ModelChoice) => branchFrom(turn, m) : retry ? regen.retryWith : undefined;
   // deck-choices (GPT, Gemini, Grok): the block becomes option cards; only the last reply's cards can be clicked.
-  const { text: shownText, choices } = splitDeckChoices(item.text, item.streaming);
+  const { text: deckText, choices } = splitDeckChoices(item.text, item.streaming);
+  // A row that did work and then only says it waits ("Turn ended to wait…"): the work chip stays, the line goes.
+  const shownText = !item.streaming && (item.toolCalls.length > 0 || !!steps?.length) && isFillerText(deckText) ? '' : deckText;
   // deck-choices are cut from the live stretch only (textAt counts the raw text).
   const split = liveCuts ? { lead: liveLead, live: splitDeckChoices(item.text.slice(liveCut), true).text } : null;
   const reply = last && !item.streaming ? actions.onReply : undefined;
@@ -762,5 +818,6 @@ export const MessageView = memo(function MessageView({ item, cwd, last = false, 
     </FileRootContext.Provider>
   );
 }, (before, after) => before.item === after.item && before.cwd === after.cwd && before.last === after.last
+  && (before.wait === after.wait || (!!before.wait && !!after.wait && before.wait.length === after.wait.length && before.wait.every((it, i) => it === after.wait![i])))
   && before.quietModel === after.quietModel && before.statusOverride === after.statusOverride && sameRun(before.run, after.run) && (before.steps === after.steps || (!!before.steps && !!after.steps
     && before.steps.length === after.steps.length && before.steps.every((step, i) => step === after.steps![i]))));
