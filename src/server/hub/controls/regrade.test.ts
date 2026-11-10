@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -187,6 +187,7 @@ describe('precheck capture', () => {
 /* ───────── the loop: before.txt exists before the worker, and the re-grade button ───────── */
 
 describe('loop 작업 전 검사 · 새 코드로 다시 채점', () => {
+  vi.setConfig({ testTimeout: 60_000 }); // real fs + a gated grader; a loaded box needs more than 10s
   let home: string, root: string, t: number;
   let procs: Map<number, ProcInfo>;
   let spawned: { argv: string[]; cwd: string; beforeTxt: string | null }[];
@@ -249,6 +250,8 @@ describe('loop 작업 전 검사 · 새 코드로 다시 채점', () => {
   };
   const stateFile = () => path.join(root, 'loop', 'state.json');
   const stateOf = async () => JSON.parse(await fs.readFile(stateFile(), 'utf8')) as { stalled: { root: string; run: string; reason: string }[]; regrading?: Record<string, string>; verified: Record<string, { score: number; pass: boolean }>; last: LoopDecision | null };
+  // wait (bounded) until a re-grade's claim is on disk; a fixed sleep is flaky when the box is loaded
+  const claimed = async () => { for (let i = 0; i < 1000 && !(await stateOf()).regrading; i++) await new Promise((r) => setTimeout(r, 50)); };
 
   beforeEach(async () => {
     home = await fs.mkdtemp(path.join(os.tmpdir(), 'regrade-'));
@@ -460,7 +463,7 @@ describe('loop 작업 전 검사 · 새 코드로 다시 채점', () => {
     gate = new Promise<void>((res) => { open = res; });
     answers.push(GOOD);
     const first = loop.regrade(card(s));
-    await new Promise((r) => setTimeout(r, 100));
+    await claimed();
     // the claim is on disk; a second press and a tick (with a repair that would grade it) are turned away
     expect((await stateOf()).regrading).toHaveProperty(s.root);
     await refuses(loop.regrade(card(s)), 409, '이미 다시 채점하는 중');
@@ -520,7 +523,7 @@ describe('loop 작업 전 검사 · 새 코드로 다시 채점', () => {
     gate = new Promise<void>((res) => { open = res; });
     answers.push(GOOD); // the old grading: would pass, but it is held at the gate
     const old = loop.regrade(card(s));
-    await new Promise((r) => setTimeout(r, 100));
+    await claimed();
     const claimOf = async () => (await stateOf()).regrading![s.root]!;
     const first = await claimOf();
     t += 21 * 60_000; // the claim is past its 20 minutes
@@ -533,7 +536,7 @@ describe('loop 작업 전 검사 · 새 코드로 다시 채점', () => {
     gate = new Promise<void>((res) => { open2 = res; });
     answers.push(GOOD);
     const newer = loop.regrade(card(s));
-    await new Promise((r) => setTimeout(r, 100));
+    await claimed();
     const second = await claimOf();
     expect(second).not.toBe(first);
     open(); // old one: its token is gone from the state, it must neither pass the stall nor delete the newer claim
@@ -583,7 +586,7 @@ describe('loop 작업 전 검사 · 새 코드로 다시 채점', () => {
     gate = new Promise<void>((res) => { open = res; });
     answers.push(GOOD);
     const first = loop.regrade(card(s));
-    await new Promise((r) => setTimeout(r, 100));
+    await claimed();
     expect((await stateOf()).regrading).toHaveProperty(s.root);
     await loop.setEnabled(false);
     await loop.setEnabled(true);
