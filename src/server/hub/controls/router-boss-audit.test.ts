@@ -33,21 +33,25 @@ describe('router: registry', () => {
 });
 
 describe('router: rules', () => {
-  it('the folder it runs in picks the project; design goes to Fable, or Opus when Fable is full', () => {
+  it('the folder it runs in picks the project; design goes to Sonnet, a brief that names Fable to Fable (Opus when Fable is full)', () => {
     const v = routeRules({ title: '개요 화면 레이아웃 재디자인', text: '390 모바일 화면에서 카드 겹침', cwd: '~/ai-msg-ring' }, REGISTRY);
-    expect(v).toMatchObject({ project: 'MSG 허브 / Agentic Harness', bot: 'Ai-MSG', kind: 'design', engine: 'fable', by: 'rules' });
-    expect(routeRules({ title: '개요 화면 레이아웃 재디자인', text: '', cwd: '~/ai-msg-ring' }, REGISTRY, { fableFull: true }).engine).toBe('opus');
+    expect(v).toMatchObject({ project: 'MSG 허브 / Agentic Harness', bot: 'Ai-MSG', kind: 'design', engine: 'sonnet', by: 'rules' });
+    expect(routeRules({ title: '개요 화면 레이아웃 재디자인', text: '-m fable', cwd: '~/ai-msg-ring' }, REGISTRY).engine).toBe('fable');
+    expect(routeRules({ title: '개요 화면 레이아웃 재디자인', text: '-m fable', cwd: '~/ai-msg-ring' }, REGISTRY, { fableFull: true }).engine).toBe('opus');
   });
-  it('research is urgency 1 on Fable; an outage is 3; a blocked run is 3', () => {
+  it('research is urgency 1 on Sonnet; an outage is 3; a blocked run is 3', () => {
     const r = routeRules({ title: 'NEXUS 지갑 비율 출처 조사', text: '읽기 전용 감사. 카드 숫자를 재계산해 맞는지 비교' }, REGISTRY);
-    expect(r).toMatchObject({ project: '아비트라지 NEXUS', kind: 'research', urgency: 1, engine: 'fable' });
+    expect(r).toMatchObject({ project: '아비트라지 NEXUS', kind: 'research', urgency: 1, engine: 'sonnet' });
     expect(routeRules({ title: '허브 장애: 500 에러', text: '' }, REGISTRY).urgency).toBe(3);
     expect(routeRules({ title: '로그 정리', text: '', statusKind: 'blocked' }, REGISTRY).urgency).toBe(3);
   });
-  it('every kind goes to Fable (Opus when Fable is full); a full Claude week or a Codex title goes to Codex; never Grok', () => {
-    expect(routeRules({ title: 'jobs.ts 리팩터 (여러 파일)', text: '구현과 테스트' }, REGISTRY).engine).toBe('fable');
-    expect(routeRules({ title: '로그 정리', text: '운영 점검' }, REGISTRY).engine).toBe('fable');
-    expect(routeRules({ title: 'jobs.ts 리팩터 (여러 파일)', text: '구현과 테스트' }, REGISTRY, { fableFull: true }).engine).toBe('opus');
+  it('every kind goes to Sonnet unless the brief names a model on its own line; a full Claude week or a Codex title goes to Codex; never Grok', () => {
+    expect(routeRules({ title: 'jobs.ts 리팩터 (여러 파일)', text: '구현과 테스트' }, REGISTRY).engine).toBe('sonnet');
+    expect(routeRules({ title: '로그 정리', text: '운영 점검' }, REGISTRY).engine).toBe('sonnet');
+    expect(routeRules({ title: 'jobs.ts 리팩터 (여러 파일)', text: '구현과 테스트' }, REGISTRY, { fableFull: true }).engine).toBe('sonnet');
+    expect(routeRules({ title: 'jobs.ts 리팩터', text: '구현과 테스트\n- 모델: opus' }, REGISTRY).engine).toBe('opus');
+    // a mention inside a sentence is not a pick
+    expect(routeRules({ title: '모델 등급', text: 'Fable 은 브리프에 -m fable 명시한 것만' }, REGISTRY).engine).toBe('sonnet');
     expect(routeRules({ title: '버그 수정', text: '' }, REGISTRY, { claudeWeeklyMinPct: 90 }).engine).toBe('codex');
     expect(routeRules({ title: 'Codex 로 교차 리뷰', text: '' }, REGISTRY).engine).toBe('codex');
     expect(routeRules({ title: 'Codex 로 교차 리뷰', text: '' }, REGISTRY, { codexLimited: true }).engine).not.toBe('codex');

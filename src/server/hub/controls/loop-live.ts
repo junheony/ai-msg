@@ -10,7 +10,7 @@ import { createLoop, kstDay, loopPaths, type Pick } from './loop';
 import { createSeatQueue } from './seats';
 import { createLearn } from './loop-learn';
 import { createBoss, type WeeklyHeadlines } from './boss';
-import { createRouter, fableJudge, quotaFromDeck } from './router';
+import { createRouter, cheapJudge, quotaFromDeck } from './router';
 import { createRsiLog } from './rsi-log';
 import { createUsageAudit } from './usageAudit';
 import { createVerify } from './verify';
@@ -45,7 +45,7 @@ export function createRouterLive(o: { home: string; root: string; judge?: boolea
   return createRouter({
     home: o.home, root: o.root,
     quota: async () => quotaFromDeck(JSON.parse(await fs.readFile(path.join(o.home, '.local', 'state', 'usage-deck', 'state.json'), 'utf8'))),
-    judge: o.judge === false ? null : { by: 'fable', run: fableJudge({ home: o.home, timeoutMs: 60_000 }) },
+    judge: o.judge === false ? null : { by: 'haiku', run: cheapJudge({ home: o.home, timeoutMs: 60_000 }) },
   });
 }
 

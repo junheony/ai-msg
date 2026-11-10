@@ -9,7 +9,9 @@ import { createLoop, isAiMsg, type Pick } from './loop';
 import { createLearn, parseTests } from './loop-learn';
 import { draftNext, ownerRisks, risksOf } from './next';
 import { createRsiLog, summaryMarkdown, withSummary } from './rsi-log';
-import { citedApprovals, createVerify, decide, floorOf, orgRow, otherAccount, BARE_HEX, parseGrade, secretText, shipHold, type VerifyFacts } from './verify';
+import { changedLines, citedApprovals, createVerify, decide, floorOf, isSmall, orgRow, otherAccount, BARE_HEX, parseGrade, secretText, shipHold, type VerifyFacts } from './verify';
+import type { RunItem } from './jobs';
+import { explicitModel } from './engines';
 
 const NOW = Date.parse('2026-11-09T03:00:00Z');
 
@@ -257,6 +259,28 @@ describe('the closed loop', () => {
     expect(st.verify).toMatchObject({ graded: 2 });
   });
 
+  it('model gradings stop at gradeDailyCap a day: the rest wait, the cap is noted once', async () => {
+    const { loop, verify } = mk();
+    await loop.setEnabled(true);
+    await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ ...JSON.parse(await fs.readFile(path.join(root, 'loop', 'config.json'), 'utf8')), gradeDailyCap: 1 }));
+    t += 60_000;
+    for (const n of ['a', 'b']) {
+      const d = path.join(home, 'jobs', n);
+      await fs.mkdir(d, { recursive: true });
+      await fs.writeFile(path.join(d, 'BRIEF.md'), `# ${n}\n`);
+      await fs.writeFile(path.join(d, 'REPORT.md'), `## 요약\n${n} 조사. Tests 3 passed\nSTATUS: DONE`);
+      await touch(d);
+      t += 1000;
+    }
+    t += 60_000;
+    answers.push('{"score":85,"issues":[],"fixes":[],"rules":[],"next":[]}', '{"score":85,"issues":[],"fixes":[],"rules":[],"next":[]}');
+    const ds = [...(await loop.tick()), ...(await loop.tick())];
+    expect(prompts).toHaveLength(1);
+    expect(ds.filter((d) => d.act === 'graded').map((d) => d.run)).toEqual(['jobs:a']);
+    expect(ds.filter((d) => d.act === 'daily-cap')).toHaveLength(1);
+    expect(await verify.today()).toMatchObject({ graded: 1, byModel: 1 });
+  });
+
   it('stops a chain after MAX_FIXES fix runs with the grader\'s reason', async () => {
     const { loop } = mk();
     await loop.setEnabled(true);
@@ -347,5 +371,72 @@ describe('the closed loop', () => {
     expect(md).toContain('## 하루 요약');
     expect(md).toContain('1건 채점 → 통과 1');
     expect(md).toContain('UI 를 바꾸면 1440 샷을 찍는다');
+  });
+});
+
+describe('fewer gradings: same result, small change, the cap', () => {
+  let home: string, calls: number;
+  const run = (name: string, o: Partial<RunItem> = {}) => ({ id: `jobs:${name}`, name, path: `~/jobs/${name}`, account: 'a', statusKind: 'done', startedAt: null, cwd: null, ...o }) as unknown as RunItem;
+  const job = async (name: string, report: string) => {
+    const d = path.join(home, 'jobs', name);
+    await fs.mkdir(d, { recursive: true });
+    await fs.writeFile(path.join(d, 'BRIEF.md'), '# 같은 일\n');
+    await fs.writeFile(path.join(d, 'REPORT.md'), report);
+  };
+  const mkVerify = (git: (cwd: string, args: string[]) => Promise<string | null> = async () => null) => createVerify({
+    home, dir: path.join(home, '.msg', 'loop'), orgGrades: null, now: () => NOW, git,
+    judges: () => [{ by: 'sonnet@b', run: async () => { calls++; return '{"score":80,"issues":[],"fixes":[],"rules":[],"next":[]}'; } }],
+  });
+  beforeEach(async () => { home = await fs.mkdtemp(path.join(os.tmpdir(), 'grade-less-')); calls = 0; });
+
+  it('the same brief + report is graded once; the second run reuses the verdict as cache:<grader>', async () => {
+    const v = mkVerify();
+    await job('x1', '고침. Tests 4 passed\nSTATUS: DONE');
+    await job('x2', '고침. Tests 4 passed\nSTATUS: DONE');
+    const a = await v.grade(run('x1'));
+    const b = await v.grade(run('x2'));
+    expect(calls).toBe(1);
+    expect(a).toMatchObject({ grader: 'sonnet@b', score: 80 });
+    expect(b).toMatchObject({ grader: 'cache:sonnet@b', score: 80, run: 'jobs:x2', job: 'x2' });
+    expect(b!.hash).toBe(a!.hash);
+    expect(await v.today()).toMatchObject({ graded: 2, byModel: 1 });
+  });
+
+  it('noModel (cap reached): a new result is not graded and nothing is written', async () => {
+    const v = mkVerify();
+    await job('y1', '다른 결과\nSTATUS: DONE');
+    expect(await v.grade(run('y1'), 0, { noModel: true })).toBeNull();
+    expect(calls).toBe(0);
+    expect(await v.verdicts()).toHaveLength(0);
+  });
+
+  it('a small committed change is graded by the rules alone', async () => {
+    const wt = path.join(home, 'wt');
+    await fs.mkdir(wt, { recursive: true });
+    const git = async (_cwd: string, args: string[]) => args[0] === 'rev-parse' ? 'true\n' : args[0] === 'log' ? 'abc1234 오타 고침\n' : args[0] === 'diff' && args[1] === '--stat' ? ' a.ts | 4 ++--\n 1 file changed, 2 insertions(+), 2 deletions(-)\n' : args[0] === 'diff' ? '-x\n+y\n' : null;
+    const v = mkVerify(git);
+    await job('z1', '오타 고침 abc1234. Tests 9 passed\nSTATUS: DONE');
+    const out = await v.grade(run('z1', { cwd: '~/wt' }), 0, { noModel: true });
+    expect(calls).toBe(0);
+    expect(out).toMatchObject({ grader: 'rules:small', pass: true });
+    expect(out!.issues.join(' ')).not.toContain('채점 모델 응답 없음');
+  });
+
+  it('changedLines / isSmall read diff --stat', () => {
+    expect(changedLines(' 2 files changed, 10 insertions(+), 3 deletions(-)')).toBe(13);
+    expect(changedLines(' 1 file changed, 1 deletion(-)')).toBe(1);
+    expect(changedLines(null)).toBeNull();
+    expect(isSmall({ status: 'done', commits: ['a x'], diffStat: ' 1 file changed, 30 insertions(+)' })).toBe(true);
+    expect(isSmall({ status: 'done', commits: ['a x'], diffStat: ' 1 file changed, 31 insertions(+)' })).toBe(false);
+    expect(isSmall({ status: 'done', commits: [], diffStat: null })).toBe(false);
+    expect(isSmall({ status: 'partial', commits: ['a x'], diffStat: ' 1 file changed, 1 insertion(+)' })).toBe(false);
+  });
+
+  it('explicitModel: only a model named on a line of its own', () => {
+    expect(explicitModel('# 일\n-m fable\n')).toBe('fable');
+    expect(explicitModel('- 모델: opus')).toBe('opus');
+    expect(explicitModel('--model=sonnet')).toBe('sonnet');
+    expect(explicitModel('Fable 은 브리프에 -m fable 명시한 것만')).toBeNull();
+    expect(explicitModel('그냥 일')).toBeNull();
   });
 });
