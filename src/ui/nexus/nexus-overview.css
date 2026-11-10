@@ -384,6 +384,9 @@
 .nxr .nx-ov .nxl-rt { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .nxr .nx-ov .nxl-why > summary { cursor: pointer; color: var(--accent); font-size: var(--fs-xs); font-weight: 600; width: max-content; }
 .nxr .nx-ov .nxl-why p { margin: 4px 0 0; font-size: var(--fs-xs); color: var(--muted); }
+/* 전역 button{padding:0} 가 NEXUS 묶음에서 cardbuttons.css 뒤에 와서 알약 글자가 잘림 — 이 구역만 되돌림 */
+.nxr .nx-ov .nxl .cb-btn { padding: 0 10px; font-size: var(--fs-2xs, 12px); }
+.nxr .nx-ov .nxl .cb-btn.more { padding: 0 9px; }
 .nxr .nx-ov .nxo-att-raw { margin: 0; padding: 8px 0 12px; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 @media (max-width: 720px) {
   .nxr .nx-ov .nxl .nxl-grid { grid-template-columns: minmax(0, 1fr); }
