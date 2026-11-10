@@ -53,7 +53,7 @@ export interface Verdict {
   path: string;
   score: number;
   pass: boolean;
-  /** Who graded: `fable@b` (`sonnet@b` before 2026-11-10), `gpt@hermes`, or `rules` when no model answered. */
+  /** Who graded: `fable@b`, `opus@b` when b's Fable is spent (`sonnet@b` before 2026-11-10), `gpt@hermes`, or `rules` when no model answered. */
   grader: string;
   /** The worker's account, so the grader is never the same seat. */
   worker: string | null;
@@ -238,11 +238,16 @@ export function verifyPaths(dir: string) { return { verdicts: path.join(dir, 've
  */
 export const liveJudges = (home: string, timeoutMs = 180_000) => (worker: string | null): { by: string; run: Judge }[] => {
   const acct = otherAccount(worker);
-  const claude: Judge = async (prompt) => (await claudeOnce({ home, prompt, account: acct, timeoutMs, maxBuffer: 512 * 1024 })).text;
+  // the label names the model that answered: `opus@b` when that seat's Fable is spent
+  const seat = { by: `fable@${acct}`, run: (async (prompt) => {
+    const r = await claudeOnce({ home, prompt, account: acct, timeoutMs, maxBuffer: 512 * 1024 });
+    seat.by = `${r.model}@${acct}`;
+    return r.text;
+  }) as Judge };
   const hermes: Judge = (prompt) => new Promise((resolve, reject) => {
     execFile(path.join(home, '.local', 'bin', 'hermes'), ['-z', prompt], { timeout: timeoutMs, maxBuffer: 512 * 1024 }, (err, stdout) => (err ? reject(err) : resolve(String(stdout))));
   });
-  return [{ by: `fable@${acct}`, run: claude }, { by: 'gpt@hermes', run: hermes }];
+  return [seat, { by: 'gpt@hermes', run: hermes }];
 };
 
 export function createVerify(d: VerifyDeps) {
