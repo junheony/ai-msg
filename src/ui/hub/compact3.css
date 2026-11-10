@@ -66,7 +66,7 @@
 .ctl-more.agent-detail .ctl-branch { display: inline-block; margin-top: 4px; font-size: var(--fs-2xs, 12px); }
 
 /* 정하실 일 sits right under the sentence on top, alone and full width; 한 일 and 새는 곳 share the row below it */
-.ov-three.ov-top, .ov-three.ov-top:has(.ov-decide-list) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "decide"; margin-top: 0; }
+.ov-three.ov-top, .ov-three.ov-top:has(.ov-decide-list) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "decide"; margin-top: 18px; }
 .ov-three.ov-top .ov-ask, .ov-three.ov-top:has(.ov-decide-list) .ov-ask { grid-template-columns: minmax(0, 1fr); }
 @container page (min-width: 640px) {
   .ov-three.ov-top:has(.ov-decide-list) .ov-ask { grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; align-items: center; }
