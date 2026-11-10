@@ -525,6 +525,19 @@ describe('QUANT current research', () => {
     expect(JSON.stringify(m.page!.sections.filter((x) => x.kind === 'cards').map((x) => (x as { items: { title: string }[] }).items.map((c) => c.title)))).not.toMatch(/\d{8}/);
   });
 
+  it('once the backtest ends, the IOC fact shows both steps: the trigger found, then its backtest verdict', async () => {
+    const found = '# 발사 규칙\n\n## 요약\n\n- **결론: 사전 기준으로는 FOUND입니다.**\n';
+    const bt = '# REPORT — 백테스트\n\n## 요약\n\n- **결론: 하지 말 것(no-go).**\n  - **Q 포함(U8): −251,723원**(비관 마크 −254,575원).\n';
+    const item = (o: Record<string, unknown>) => ({ agent: 'Claude Code', account: 'b', stream: '인접 연구', what: '한 일', status: '완료', status_basis: 'STATUS: DONE', ...o });
+    const feed = { as_of: new Date(NOW_END - 60_000).toISOString(), groups: [{ key: 'claude', title: 'Claude', note: '', items: [
+      item({ id: 'home-max-jobs-ioc-trigger-20261110', name: 'ioc-trigger-20261110', start_kst: '2026-11-10 15:00', end_kst: '2026-11-10 15:59', result: '결론: FOUND', evidence: '~/jobs/t/REPORT.md' }),
+      item({ id: 'home-max-jobs-ioc-trigger-bt-20261111', name: 'ioc-trigger-bt-20261111', start_kst: '2026-11-11 00:26', end_kst: '2026-11-11 00:58', result: '결론: 하지 말 것(no-go).', evidence: '~/jobs/bt/REPORT.md' }),
+    ] }] };
+    const m = await collectQuant(rdeps({ now: NOW_END, files: { '.local/state/quant_agent_cards.json': JSON.stringify(feed), 'jobs/t/REPORT.md': found, 'jobs/bt/REPORT.md': bt } }));
+    expect(m.page!.kpis.find((k) => k.label === 'IOC 연구')!.hint).toBe('최근 결론: 11/10 빗썸 IOC 발사 규칙 찾음 → 11/11 빗썸 IOC 발사 규칙 백테스트 실패');
+    expect(String(m.metrics['IOC 연구'])).toMatch(/^11\/10 빗썸 IOC 발사 규칙 찾음 → 11\/11 빗썸 IOC 발사 규칙 백테스트 실패/);
+  });
+
   it('never sums friend accounts into our paper numbers', async () => {
     const m = await collectQuant(rdeps());
     const g1Kpis = m.page!.kpis.filter((k) => k.label.startsWith('G1'));

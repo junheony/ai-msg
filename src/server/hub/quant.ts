@@ -6,7 +6,7 @@
  */
 import path from 'node:path';
 import type { HubAlert, HubCardItem, HubChartSeries, HubKpi, HubLevel, HubMetricValue, HubMode, HubSection, HubSource, HubState } from '../../shared/hub-types';
-import { agentSections, agentSource, iocStanding, readAgentCards } from './quantAgents';
+import { type AgentJob, agentSections, agentSource, iocStanding, readAgentCards } from './quantAgents';
 import { DATA_KO, IOC_JOBS, PROCESS_KO, RESEARCH_KO, readG1, readHs, readIocJob, readStopEvidence, type G1Reading } from './quantResearch';
 import { DAY_MS, HOUR_MS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, UNIT_STATE_KO, agoFrom, arr, downMode, fmtDate, fmtInt, fmtKrw, fmtKst, fmtNum, isObj, kpi, latestIso, num, objs, page, scrub, sec, showUnit, slowCache, sortAlerts, str, toIso, unitInfo, type HubDeps, type UnitInfo } from './shared';
 import { isAgentText, say } from '../../shared/human-text';
@@ -571,7 +571,9 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const ioc = iocStanding(agentCards);
   const iocRunning = [...(ioc?.running ?? []).map((j) => j.plain?.title ?? j.name), ...activeJobs.map((j) => j.title)];
   const iocLatest = ioc?.latest ?? null;
-  const iocDone = iocLatest?.plain ? `${iocLatest.end?.slice(5, 10).replace('-', '/') ?? ''} ${iocLatest.plain.title} ${iocLatest.plain.conclusion}`.trim() : null;
+  const iocSaid = (j: AgentJob): string => `${j.end?.slice(5, 10).replace('-', '/') ?? ''} ${j.plain!.title} ${j.plain!.conclusion}`.trim();
+  // oldest first: 11/10 발사 규칙 찾음 → 11/11 그 규칙의 백테스트 실패
+  const iocDone = ioc?.recent.length ? [...ioc.recent].reverse().map(iocSaid).join(' → ') : null;
   const iocFact = [
     iocDone ? `${iocDone}${iocLatest!.plain!.numbers.length ? ` (${iocLatest!.plain!.numbers.slice(0, 2).join(' / ')})` : iocLatest!.plain!.line ? ` — ${iocLatest!.plain!.line}` : ''}` : '',
     iocRunning.length ? `지금 진행 중: ${iocRunning.slice(0, 3).join(', ')}` : '진행 중인 작업 없음',

@@ -124,11 +124,12 @@ async function plainAll(deps: HubDeps, feed: AgentFeed): Promise<void> {
 }
 
 /** Where the IOC study stands, from the feed: running jobs, and the newest finished one with its conclusion. */
-export function iocStanding(c: AgentCards): { running: AgentJob[]; latest: AgentJob | null } | null {
+/** IOC study jobs now running, and the last two that reached a verdict (newest first) — a 찾음 then its backtest. */
+export function iocStanding(c: AgentCards): { running: AgentJob[]; latest: AgentJob | null; recent: AgentJob[] } | null {
   if (!c.feed) return null;
   const ioc = c.feed.groups.flatMap((g) => g.items).filter((j) => j.stream === 'IOC 연구');
   const done = ioc.filter((j) => j.status === '완료' && j.plain && ['찾음', '못 찾음', '통과', '실패', '일부만'].includes(j.plain.conclusion)).sort((a, b) => (b.end ?? '').localeCompare(a.end ?? ''));
-  return { running: ioc.filter((j) => j.status === '진행중'), latest: done[0] ?? null };
+  return { running: ioc.filter((j) => j.status === '진행중'), latest: done[0] ?? null, recent: done.slice(0, 2) };
 }
 
 const isLate = (feed: AgentFeed, now: number): boolean => feed.asOf === null || now - Date.parse(feed.asOf) > STALE_MS;
