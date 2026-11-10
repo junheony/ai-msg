@@ -186,8 +186,8 @@ describe('NexusOverview — 홈 > 지금 요약', () => {
     expect(full.textContent).toContain('할 일');
     expect(full.textContent).toContain('운영 메모');
     expect((screen.getByTestId('nx-ov-inbox') as HTMLDetailsElement).open).toBe(false);
-    // 고장 카드는 '고칠 것' 접힘 안, 장애 활동은 접힘 안
-    expect(screen.getByTestId('nx-todo').textContent).toContain('고칠 것 1');
+    // 고장 카드(고칠 것)는 홈 할 일에서 빠진다 — 시스템 탭 접힌 줄로. 장애 활동은 접힘 안
+    expect(screen.getByTestId('nx-todo').textContent).not.toContain('고칠 것');
     expect(screen.getByTestId('nx-activity').textContent).toContain('장애 1건, 펼치기');
     expect(screen.getByTestId('nx-activity').textContent).toContain('미확정');
   });
@@ -224,15 +224,30 @@ describe('NexusOverview — 홈 > 지금 요약', () => {
 });
 
 describe('NexusOverview — 2026-11-10 다듬기', () => {
-  it('지금 볼 것: 고장 유닛 판정 한 줄 + 다음 행동 하나, 서버 헤드라인은 원문에; 판정이 말한 주의는 접힘', () => {
+  it('지금 볼 것: 유닛 고장은 판정 후보가 아니다 — 다른 후보가 없으면 조용한 \'특이사항 없음\' 한 줄; 고장 주의는 원문 접힘 안', () => {
     render(<NexusOverview mode={mode()} now={T} />);
-    expect(screen.getByTestId('nx-verdict').textContent).toBe('NEXUS 유닛 4개 고장 (서버 전체 14)');
+    expect(screen.getByTestId('nx-verdict').textContent).toBe('특이사항 없음');
     const lead = screen.getByTestId('nx-ov-lead');
-    expect(lead.querySelector('.nxo-cta')?.getAttribute('data-nx-href')).toBe('/sys');
-    expect(lead.querySelectorAll('.nxo-cta')).toHaveLength(1);
+    expect(lead.className).toContain('nxo-quiet');
+    const shown = (el: Element) => { const c = el.cloneNode(true) as Element; c.querySelectorAll('details').forEach((d) => d.remove()); return c.textContent ?? ''; }; // 접힌 '원문'(서버 문구)은 빼고
+    expect(shown(lead)).not.toMatch(/고장|실패/);
+    expect(lead.querySelectorAll('.nxo-cta')).toHaveLength(0);
     expect(lead.querySelector('details.nxo-rawline')?.textContent).toContain('모의 실행 · 전략 29개 중 실행 1');
     const att = screen.getByTestId('nx-ov-att');
     expect(att.querySelector('details.nxo-att-raw')?.textContent).toContain('주의 원문 1');
+    expect((att.querySelector('details.nxo-att-raw') as HTMLDetailsElement).open).toBe(false);
+  });
+
+  it('지금 볼 것: 정하실 일이 있으면 그것이 판정(건수 한 번만), 목록은 바로 아래 — 고장 유닛이 있어도', () => {
+    const decide = { id: 'd1', kind: 'ops', source: 'ops', verdict: '결정 필요', tone: 'warn', title: '빗썸 키 점검', action: '', href: '/notify', nums: [], detail: '', fold: null };
+    const h = home();
+    render(<NexusOverview mode={mode(home({ actions: [...h.actions, decide] }))} now={T} />);
+    expect(screen.getByTestId('nx-verdict').textContent).toBe('정하실 일 1건');
+    const lead = screen.getByTestId('nx-ov-lead').cloneNode(true) as Element;
+    lead.querySelectorAll('details').forEach((d) => d.remove()); // 접힌 '원문'(서버 문구)은 빼고
+    expect(lead.textContent).not.toMatch(/고장|실패/);
+    expect(screen.getByTestId('nx-decide').textContent).toContain('빗썸 키 점검');
+    expect(lead.textContent!.match(/정하실 일/g)).toHaveLength(1);
   });
 
   it('홈 스냅샷이 30분 넘게 늙으면 멈춤 판정(주황 배너 한 곳) + 나머지는 작은 지연 배지 + 시장 흐림 — 빨강 없음', () => {
@@ -275,7 +290,8 @@ describe('NexusOverview — 2026-11-10 다듬기', () => {
     expect(t).toContain('신호 / 모의 체결모의');
     expect(t).toContain('실전 계좌모의거래 없음');
     expect(t).toContain('일간 손익 $0.00 · 열린 포지션 0');
-    expect(t).toContain('고칠 것 1 (유닛 0 · 알람 1)');
+    expect(t).toContain('열린 1 · 정하실 일 0');
+    expect(t).not.toContain('고칠 것');
   });
 
   it('오늘 요약은 확인 · 추정 · 기록 세 묶음, 추정은 쌓은 막대', () => {

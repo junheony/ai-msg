@@ -110,7 +110,13 @@ describe('HubPage template', () => {
     expect(document.querySelectorAll('.ph').length).toBe(1);
     expect(screen.getByTestId('hub-sources').textContent).toContain('nexus시간 초과');
     const head = screen.getByTestId('nexus-head').textContent!;
-    expect(head).toContain('고장 3 (전체 13)');
+    // 고장 3 (전체 13) → 빨간 알약 없음, 끝에 회색 작은 '시스템' 링크(제목에 수, 2026-11-10 오너)
+    expect(head).not.toContain('고장');
+    expect(screen.getByTestId('nexus-head').querySelector('.nx-hd.bad')).toBeNull();
+    const sys = screen.getByTestId('nexus-head-sys');
+    expect(sys.textContent).toBe('시스템');
+    expect(sys.getAttribute('href')).toBe('/?hub=nexus&nx=/sys');
+    expect(sys.getAttribute('title')).toContain('NEXUS 유닛 고장 3 · 서버 전체 13');
     expect(head).toContain('정상 · 수집 28초 전 · KILL 꺼짐 · 무장 0');
     expect(head).toContain('수집 28초 전');
     expect(head).toContain('KILL 꺼짐');

@@ -1,0 +1,27 @@
+/**
+ * NEXUS 허브만: 서버 잡·유닛 고장과 깨진 알람은 '주의'로 띄우지 않는다(2026-11-10 오너 원칙 — 실패한 서버 잡/점검은 배너·히어로·빨간 칩 금지,
+ * 시스템 탭 접힌 줄에서만). 서버(src/server/hub/nexus.ts)는 그대로 두고 화면에서 고친다 — 허브 재시작 없이 번들 교체로 반영.
+ * - 그 주의 항목(유닛 실패 N · 할 일 고장·알람 N)은 지우지 않고 level 을 'info' 로 낮춘다 → 홈 '주의 원문' 접힘 안에 그대로 있다.
+ * - 남은 warn/bad 가 없으면 NEXUS 상태 warn → ok (상단 '정상/주의/장애' 수 · 허브 머리 상태 알약 · 왼쪽 점).
+ * 다른 허브는 손대지 않는다. 순수 함수(테스트: nexusCalm.test.ts).
+ */
+import type { HubAlert, HubMode, HubStatus } from '../../shared/hub-types';
+
+/** 서버가 만드는 고장 주의 문구: `NEXUS 유닛 실패 7 (전체 19)` · `할 일 고장·알람 8건`. */
+export const isFailAlert = (a: HubAlert): boolean => /^NEXUS 유닛 실패 \d|^할 일 고장·알람 \d/.test(a.text);
+
+export function calmNexusMode(m: HubMode): HubMode {
+  if (m.id !== 'nexus') return m;
+  // '할 일 고장·알람' 은 tone=bad 카드 수 — 그 카드가 전부 고칠 것(fold=fix: 유닛·깨진 알람)일 때만 낮춘다. 다른 bad 카드(기회 등)가 섞이면 그대로.
+  const badOpen = (m.nexus?.actions ?? []).some((a) => a.tone === 'bad' && a.fold !== 'fix');
+  const quiet = (a: HubAlert) => a.level !== 'info' && isFailAlert(a) && !(badOpen && /^할 일 /.test(a.text));
+  if (!m.alerts.some(quiet)) return m;
+  const alerts = m.alerts.map((a) => (quiet(a) ? { ...a, level: 'info' as const } : a));
+  const state = m.state === 'warn' && !alerts.some((a) => a.level !== 'info') ? 'ok' : m.state;
+  return { ...m, alerts, state };
+}
+
+export function calmNexus(s: HubStatus): HubStatus {
+  if (!s.modes.some((m) => m.id === 'nexus')) return s;
+  return { ...s, modes: s.modes.map(calmNexusMode) };
+}

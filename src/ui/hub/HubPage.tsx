@@ -79,7 +79,8 @@ export function NexusHeadPills({ head, ts, now }: { head: NexusHomeT['head']; ts
   const ageMs = now !== undefined && Number.isFinite(t) ? now - t : null;
   const stale = ageMs !== null && ageMs > 30 * 60_000;
   const pills: { cls: string; text: string; title: string }[] = [
-    { cls: fail == null ? '' : fail > 0 ? 'bad' : 'ok', text: fail == null ? '고장 ?' : fail > 0 ? `고장 ${fail}${head.failed_all != null && head.failed_all !== fail ? ` (전체 ${head.failed_all})` : ''}` : '고장 0', title: 'NEXUS 유닛 고장 수 (서버 전체 고장 수)' },
+    // 고장 0 은 '정상' 알약에 섞고, 고장이 있으면 빨간 알약 대신 끝에 회색 작은 '시스템' 링크만(2026-11-10 오너 — 실패한 서버 잡은 크게 안 보임).
+    ...(fail === 0 ? [{ cls: 'ok', text: '고장 0', title: 'NEXUS 유닛 고장 수' }] : []),
     { cls: stale ? '' : gapCls, text: stale ? '수집 미측정' : gapTxt, title: stale ? '홈 스냅샷이 멈춰 수집 나이를 모름' : '갭 수집기의 마지막 측정' },
     { cls: head.kill == null ? '' : head.kill ? 'bad' : 'ok', text: head.kill == null ? 'KILL ?' : head.kill ? 'KILL 켜짐' : 'KILL 꺼짐', title: '엔진 kill 스위치' },
     { cls: head.armed_n == null ? '' : head.armed_n > 0 ? 'warn' : 'ok', text: head.armed_n == null ? '무장 ?' : `무장 ${head.armed_n}`, title: '무장(ARMED) 전략 수' },
@@ -91,6 +92,10 @@ export function NexusHeadPills({ head, ts, now }: { head: NexusHomeT['head']; ts
       {stale && <span className="nx-lag" title={`대시보드 홈 계산이 멈춤 — 머리 값은 ${ts} 기준`}>지연 {Math.round(ageMs! / 3_600_000)}시간</span>}
       {odd.map((p) => <span key={p.title} className={`nx-hd ${p.cls}`} title={p.title}><i />{p.text}</span>)}
       {fine.length > 0 && <span className="nx-hd ok" title={fine.map((p) => p.title).join(' · ')}><i />정상 · {fine.map((p) => p.text).join(' · ')}</span>}
+      {fail !== 0 && (
+        <a className="nx-hd nx-sys" href="/?hub=nexus&nx=/sys" data-testid="nexus-head-sys" title={fail == null ? 'NEXUS 유닛 고장 수 모름 — 시스템 탭' : `NEXUS 유닛 고장 ${fail}${head.failed_all != null ? ` · 서버 전체 ${head.failed_all}` : ''} — 시스템 탭 접힌 줄`}
+          onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); history.pushState(null, '', e.currentTarget.href); }}>시스템</a>
+      )}
     </span>
   );
 }

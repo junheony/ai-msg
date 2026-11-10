@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HubStatus } from '../../shared/hub-types';
+import { calmNexus } from './nexusCalm';
 
 /** Polling cadence (no push, or the push went quiet). */
 export const HUB_POLL_MS = 15_000;
@@ -24,7 +25,7 @@ export async function fetchHubStatus(signal?: AbortSignal): Promise<HubStatus> {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const body = (await res.json()) as HubStatus;
   if (!body || !Array.isArray(body.modes)) throw new Error('응답 형식 오류');
-  return body;
+  return calmNexus(body);
 }
 
 /**
@@ -45,7 +46,7 @@ export function useHubStatus(enabled: boolean, push: HubPush | null, pushOn: boo
   useEffect(() => {
     if (!push || !enabled) return;
     lastAt.current = push.at;
-    setStatus(push.status); setError(null); setFetchedAt(push.at); setLoading(false);
+    setStatus(calmNexus(push.status)); setError(null); setFetchedAt(push.at); setLoading(false);
   }, [push, enabled]);
   useEffect(() => {
     if (!enabled) return;

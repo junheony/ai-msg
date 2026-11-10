@@ -67,6 +67,21 @@ function OvLead({ mode, now }: { mode: HubMode; now: number }) {
       </div>
     );
   }
+  // 판정 자체가 '정하실 일 N건'이면 목록 머리표를 또 달지 않는다(같은 말 두 번 금지).
+  const decideList = decide.length > 0 && (
+    <div className="nxo-decide" data-testid="nx-decide">
+      {v?.next.href !== '/notify' && <span className="nxo-dk">정하실 일 {decide.length}</span>}
+      <ul>{decide.map((a) => <li key={a.id}><b>{a.title}</b>{a.href && <Go href={a.href}>열기</Go>}</li>)}</ul>
+    </div>
+  );
+  if (v.quiet) {
+    return (
+      <div className="nxo-lead nxo-verdict nxo-quiet" data-testid="nx-ov-lead">
+        <p className="nxo-qline"><span className="nxo-eyebrow">지금</span> <b data-testid="nx-verdict">{v.text}</b> <span className="nx-dim">{v.why}{v.also.length > 0 ? ` · ${v.also.join(' · ')}` : ''}</span> <Go href={v.next.href}>{v.next.label}</Go> {raw}</p>
+        {decideList}
+      </div>
+    );
+  }
   return (
     <div className={`nxo-lead nxo-verdict ${v.level}`} data-testid="nx-ov-lead">
       <span className="nxo-eyebrow">지금 볼 것</span>
@@ -77,12 +92,7 @@ function OvLead({ mode, now }: { mode: HubMode; now: number }) {
         {v.also.length > 0 && <span className="nxo-also"><span className="nx-dim">그 다음</span> {v.also.join(' · ')}</span>}
         {raw}
       </div>
-      {decide.length > 0 && (
-        <div className="nxo-decide" data-testid="nx-decide">
-          <span className="nxo-dk">정하실 일 {decide.length}</span>
-          <ul>{decide.map((a) => <li key={a.id}><b>{a.title}</b>{a.href && <Go href={a.href}>열기</Go>}</li>)}</ul>
-        </div>
-      )}
+      {decideList}
     </div>
   );
 }
@@ -131,7 +141,7 @@ function OvAttention({ alerts, now }: { alerts: HubAlert[]; now: number }) {
   );
 }
 
-/** 주의 — 판정이 이미 말한 항목(유닛 실패·고장·알람 건수)은 '주의 원문'으로 접는다(같은 것을 두 번 안 보임). 새 항목만 펼쳐 둔다. */
+/** 주의 — 고장 항목(유닛 실패·고장·알람 건수)은 '주의 원문'으로 접는다(서버 잡/점검 실패는 홈에 펼치지 않음, 2026-11-10). 다른 항목만 펼쳐 둔다. */
 function OvAttSec({ mode, now }: { mode: HubMode; now: number }) {
   const covered = mode.nexus ? mode.alerts.filter(coveredAlert) : [];
   const fresh = mode.alerts.filter((a) => !covered.includes(a));
@@ -145,7 +155,7 @@ function OvAttSec({ mode, now }: { mode: HubMode; now: number }) {
       ) : null}
       {covered.length > 0 && (
         <details className="nx-fold nxo-att-raw">
-          <summary><b>주의 원문 {covered.length}</b> <span className="nx-dim">위 판정·할 일 칸에 이미 반영 — 서버 문구 그대로</span></summary>
+          <summary><b>주의 원문 {covered.length}</b> <span className="nx-dim">유닛 고장·깨진 알람 — 자세히는 시스템 탭</span></summary>
           <OvAttention alerts={covered} now={now} />
         </details>
       )}
@@ -243,22 +253,16 @@ function Card({ a }: { a: NexusAction }) {
 function Todo({ home }: { home: NexusHomeData }) {
   const f = home.funnel;
   const open = home.actions.filter((a) => a.fold !== 'fix').sort((a, b) => (TONE_RANK[a.tone] ?? 9) - (TONE_RANK[b.tone] ?? 9));
-  const fix = home.actions.filter((a) => a.fold === 'fix');
+  // 고칠 것(fold=fix: 유닛 고장·깨진 알람)은 여기서 안 센다·안 보인다 — 시스템 탭 '고장 N' 접힌 줄과 그 안의 '할 일 고칠 것'(2026-11-10 오너 원칙).
   const steps: [string, number | null][] = [['전체', f.total], ['경로', f.route], ['식별', f.ident], ['깊이', f.depth], ['순익', f.net], ['통과', f.pass]];
   return (
-    <Sec title="할 일" testid="nx-todo" note={<>{open.length ? `카드 ${open.length}` : '카드 없음'}{fix.length ? ` · 고칠 것 ${fix.length}` : ''}{home.near.length ? ` · 근접 ${home.near.length}` : ''}</>} right={<Go href="/arb">갭 전체</Go>}>
+    <Sec title="할 일" testid="nx-todo" note={<>{open.length ? `카드 ${open.length}` : '카드 없음'}{home.near.length ? ` · 근접 ${home.near.length}` : ''}</>} right={<Go href="/arb">갭 전체</Go>}>
       <div className="nx-funnel" title="국내갭 깔때기: 전체 → 경로 → 식별 → 깊이 → 순익 → 통과">
         {steps.map(([k, v], i) => <span key={k} className="nx-fs">{i > 0 && <i>→</i>}<span className="k">{k}</span><b>{v ?? '—'}</b></span>)}
         {f.pass === 0 && <span className="nx-dim nx-funnel-note">통과 0 — 지금 실행 가능한 갭은 없다</span>}
       </div>
-      {open.length === 0 && fix.length === 0 ? <Empty text="남은 할 일 없음 — 전부 처리했거나 조용함" /> : null}
+      {open.length === 0 ? <Empty text="남은 할 일 없음 — 전부 처리했거나 조용함" /> : null}
       <div className="nx-cards">{open.map((a) => <Card key={a.id} a={a} />)}</div>
-      {fix.length > 0 && (
-        <details className="nx-fold">
-          <summary><b>고칠 것 {fix.length}</b> <span className="nx-dim">고장·허수 알람</span></summary>
-          <div className="nx-cards">{fix.map((a) => <Card key={a.id} a={a} />)}</div>
-        </details>
-      )}
       {home.near.length > 0 && (
         <details className="nx-fold">
           <summary><b>근접 {home.near.length}</b> <span className="nx-dim">문턱 아래·경로 막힘 — 카드 아님</span></summary>
