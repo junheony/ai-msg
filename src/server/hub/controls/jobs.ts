@@ -17,6 +17,7 @@ import { DEFAULT_HUB_MODEL, engineArgv, explicitModel, isClaudeAccount, LIMIT_RE
 import type { RouteInput, RouteVerdict } from './router';
 import { mergeActivity, readActivity } from './activity';
 import { draftNext, type NextDraft } from './next';
+import { isMainCheckout, MAIN_CHECKOUT_WARNING } from './approved-resume';
 import { forbiddenAsk, forbiddenDir, forbiddenProcess, forbiddenReason, hasSecret, isLockedMode, isResearchMode, LOCKED_LABEL, redact } from './guard';
 
 export class JobError extends Error { constructor(readonly status: number, message: string) { super(message); } }
@@ -160,6 +161,7 @@ export function rulesFooter(jobDir: string, cwd: string, home: string): string {
     RULES_MARKER,
     '## 작업 규칙 (MSG 다음 작업이 붙임)',
     `- 작업 폴더: \`${tilde(home, cwd)}\``,
+    ...(isMainCheckout(cwd, home) ? [`- ${MAIN_CHECKOUT_WARNING}`] : []),
     `- 끝나면 \`${tilde(home, jobDir)}/REPORT.md\` 를 쓴다. 맨 위에 짧은 한국어 요약, 마지막 줄은 \`STATUS: DONE\` 또는 \`STATUS: BLOCKED: <이유>\`.`,
     '- 트레이딩 제어는 하지 않는다: 무장/해제, 라이브 전환, 키, 보호 서비스 재시작, 원장 쓰기 모두 금지.',
     '- push·merge·배포·서비스 재시작·파일이나 브랜치 삭제가 필요하면 하지 말고 `msg-approve request` 로 승인함에 올린다. 커밋은 작업 폴더의 로컬 브랜치에만.',
@@ -549,13 +551,14 @@ export function createJobs(deps: JobsDeps) {
       return { text: redact(t, secrets), truncated: t.length >= 256 * 1024 };
     },
     /** `research`: a read-only research job a locked tab may start (guard.ts RESEARCH_MODES); trading words still refuse it. */
-    async create(o: { mode: string; engine: EngineId; model?: ClaudeModel; brief: string; title?: string; cwd?: string; nextOf?: string; loop?: RunLoop; research?: boolean }): Promise<{ run: RunItem; jobDir: string }> {
+    async create(o: { mode: string; engine: EngineId; model?: ClaudeModel; brief: string; title?: string; cwd?: string; nextOf?: string; loop?: RunLoop; research?: boolean; /** pre-flight: refuse (409) a job that would work in the ~/ai-msg main checkout; without it the brief only carries a warning */ worktreeOnly?: boolean }): Promise<{ run: RunItem; jobDir: string }> {
       const brief = o.brief.trim();
       if (!brief) throw new JobError(400, '할 일을 적어 주세요');
       if (brief.length > MAX_BRIEF) throw new JobError(413, '브리프가 너무 깁니다');
       const title = (o.title?.trim() || brief.split('\n').find((l) => l.trim())!.replace(/^#+\s*/, '')).slice(0, 120);
       checkBrief(o.mode, title, brief, o.research === true);
       const cwd = resolveCwd(o.mode, o.cwd);
+      if (o.worktreeOnly && isMainCheckout(cwd, home)) throw new JobError(409, '작업 폴더가 ~/ai-msg 메인 체크아웃입니다 — 새 git worktree 를 만들어 그 폴더로 보내세요');
       if (cwd) { const st = await fs.stat(cwd).catch(() => null); if (!st?.isDirectory()) throw new JobError(400, '작업 폴더가 없습니다'); }
       const res = await launch({ mode: o.mode, engine: o.engine, ...(o.model ? { model: o.model } : {}), brief, title, cwd, ...(o.nextOf ? { nextOf: o.nextOf } : {}), ...(o.loop ? { loop: o.loop } : {}) });
       return { ...res, jobDir: tilde(home, res.jobDir) };

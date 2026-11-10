@@ -6,6 +6,7 @@ import type { ApprovalItem, ApprovalsService } from './approvals';
 import { readMarks } from './autopilot-marks';
 import { AP_DAILY_CAP, chainBase, classify, createAutopilot, fixRoots, ownerWait, pidfileOwns, plainTitle, supersededBy, triage, type Sh } from './autopilot';
 import { createJobs, type JobsService, type ProcInfo, type RunItem } from './jobs';
+import { kstDay } from './loop';
 
 const NOW = Date.parse('2026-11-10T03:00:00Z');
 const MIN = 60_000;
@@ -67,7 +68,7 @@ describe('autopilot rules', () => {
 
 /* ───────── one tick against fakes ───────── */
 
-async function setup(runs: RunItem[], o: { pending?: Partial<ApprovalItem>[]; sh?: (argv: string[]) => Sh; proc?: (pid: number) => ProcInfo | null; ports?: Map<number, number[]>; startMs?: number; reports?: Record<string, string>; state?: object; free?: number | null } = {}) {
+async function setup(runs: RunItem[], o: { pending?: Partial<ApprovalItem>[]; decided?: Partial<ApprovalItem>[]; sh?: (argv: string[]) => Sh; proc?: (pid: number) => ProcInfo | null; ports?: Map<number, number[]>; startMs?: number; reports?: Record<string, string>; state?: object; free?: number | null } = {}) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'ap-'));
   const root = path.join(home, '.msg');
   for (const r of runs) if (r.root === 'jobs') await fs.mkdir(path.join(home, 'jobs', r.name), { recursive: true });
@@ -83,7 +84,7 @@ async function setup(runs: RunItem[], o: { pending?: Partial<ApprovalItem>[]; sh
     create: async (x: { brief: string; cwd?: string; title?: string }) => { created.push(x); return { run: run({ id: `jobs:fix-${created.length}`, alive: true }), jobDir: `~/jobs/fix-${created.length}` }; },
   } as unknown as JobsService;
   const approvals = {
-    list: async () => ({ pending: (o.pending ?? []).map((a) => ({ id: 'a1', from: 'boss', mode: 'msg', kind: 'generic', title: '', detail: '', links: [], createdAt: iso(NOW), locked: null, hook: false, ...a })), decided: [] }),
+    list: async () => ({ pending: (o.pending ?? []).map((a) => ({ id: 'a1', from: 'boss', mode: 'msg', kind: 'generic', title: '', detail: '', links: [], createdAt: iso(NOW), locked: null, hook: false, ...a })), decided: (o.decided ?? []).map((a) => ({ id: 'd1', from: 'boss', mode: 'msg', kind: 'generic', title: '', detail: '', links: [], createdAt: iso(NOW), locked: null, hook: false, ...a })) }),
     decide: async (id: string) => { decided.push(id); return {}; },
     request: async (x: { title: string }) => { requested.push(x.title); return 'req-1'; },
   } as unknown as ApprovalsService;
@@ -218,6 +219,44 @@ describe('autopilot tick', () => {
     expect(s.requested).toHaveLength(0);
     expect((await readMarks(s.root)).runs['jobs:t']!.note).toMatch(/p-77/);
     expect(acts.find((a) => a.item === 'jobs:t')!.act).toMatch(/오너 몫/);
+  });
+
+  describe('승인 대기 → 승인되면 이어서 정확히 1번', () => {
+    const blockedRun = () => run({ id: 'jobs:t', name: 't', path: '~/jobs/t', title: '타이머', statusKind: 'blocked', status: 'BLOCKED: 승인 대기', reason: '승인 대기' });
+    const reports = { 'jobs:t': 'STATUS: BLOCKED\n승인 대기: p-77\n' };
+    const card = (status: 'approved' | 'rejected') => ({ id: 'p-77', title: '타이머 켜기', decision: { status, by: 'owner', at: iso(NOW), note: '좋아요', hook: 'none' as const } });
+
+    it('pending 이면 새 잡 0건, 결정되면 1건, 다음 틱 중복 0건', async () => {
+      const o: { pending: Partial<ApprovalItem>[]; decided: Partial<ApprovalItem>[]; reports: Record<string, string> } = { pending: [{ id: 'p-77', title: '타이머 켜기' }], decided: [], reports };
+      const s = await setup([blockedRun()], o);
+      await s.ap.tick(); await s.ap.tick();
+      expect(s.created).toHaveLength(0);
+      o.pending = []; o.decided = [card('approved')];
+      const acts = await s.ap.tick();
+      expect(s.created).toHaveLength(1);
+      expect(s.created[0]!.title).toMatch(/^이어서:/);
+      expect(s.created[0]!.brief).toMatch(/p-77: 승인/);
+      expect(acts.find((a) => a.item === 'jobs:t')!.act).toMatch(/이어서 보냄/);
+      await s.ap.tick(); await s.ap.tick();
+      expect(s.created).toHaveLength(1);
+      expect(s.requested).toHaveLength(0);
+      expect((await s.ap.status()).dispatches).toBe(1);
+    });
+
+    it('거절이면 잡 0건, 교훈만 남기고 다음 틱에도 0건', async () => {
+      const s = await setup([blockedRun()], { decided: [card('rejected')], reports });
+      const acts = await s.ap.tick(); await s.ap.tick();
+      expect(s.created).toHaveLength(0);
+      expect(acts.find((a) => a.item === 'jobs:t')!.act).toMatch(/거절됨/);
+      expect((await readMarks(s.root)).runs['jobs:t']!.note).toMatch(/거절/);
+    });
+
+    it('한도로 미루면 기록하지 않아 다음 틱에 다시 시도 (1건만)', async () => {
+      const s = await setup([blockedRun()], { decided: [card('approved')], reports, state: { day: kstDay(NOW), dispatches: 99 } });
+      await s.ap.tick();
+      expect(s.created).toHaveLength(0);
+      expect((await s.ap.status()).dispatches).toBe(99);
+    });
   });
 
   it('room on the accounts raises the day\'s cap: 12 sent already, still sends', async () => {

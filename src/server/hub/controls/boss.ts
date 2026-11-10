@@ -16,7 +16,8 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { ApprovalItem } from './approvals';
+import { unmergedApprovals, type UnmergedApproval } from './approved-resume';
+import { gitMerged, type ApprovalItem } from './approvals';
 import type { RunItem } from './jobs';
 import type { Lesson } from './loop-learn';
 import { briefWorkDir, failureKey } from './next';
@@ -237,6 +238,8 @@ export interface BossScan {
   checks: BossCheck[];
   overdue: MergeFact[];
   approvals: string[];
+  /** 보스 경고: 오너가 승인했는데 그 카드의 브랜치가 아직 main(base)에 없음 */
+  unmerged: UnmergedApproval[];
 }
 
 export interface WeeklyHeadline { at: string; line: string; path: string }
@@ -262,6 +265,9 @@ export function weeklyMarkdown(s: BossScan, day: string, weekFrom: string): stri
     '',
     '## 방치된 DONE (머지·재시작 대기)',
     ...(s.overdue.length ? s.overdue.map((f) => `- ${f.branch} (${f.path}) — DONE ${kstTime(f.doneAt)}${f.mergedAt ? `, 머지 ${kstTime(f.mergedAt)} (${((Date.parse(f.mergedAt) - Date.parse(f.doneAt)) / 3600_000).toFixed(1)}시간 뒤)` : ', 아직 머지 안 됨'}`) : ['- 없음']),
+    '',
+    '## 승인됐는데 main 에 없는 브랜치 (보스 경고)',
+    ...(s.unmerged.length ? s.unmerged.map((u) => `- ${u.id} ${u.branch} (${u.repo}, ${u.base} 에 없음) — 승인 ${kstTime(u.approvedAt)}`) : ['- 없음']),
     '',
     '## 다음 주에 할 일',
     ...(s.checks.filter((c) => c.status === 'recurred').map((c) => `- 재발한 \`${c.id}\`: 규칙만으로 안 고쳐짐 → 테스트나 훅으로 막는 작업을 브리프로 만든다.`)),
@@ -319,6 +325,8 @@ export interface BossDeps {
   ruleFiles?: string[];
   mergeFact?: (dir: string) => Promise<{ branch: string; mergedAt: string | null; repo: string } | null>;
   startedAt?: (unit: string) => Promise<string | null>;
+  /** Is a card's branch in its base; default: git in the card's repo (approvals.ts gitMerged). */
+  merged?: (g: { repo: string; head: string; base: string }) => Promise<boolean>;
   readText?: (file: string) => Promise<string | null>;
 }
 
@@ -341,6 +349,16 @@ export function workTreeOf(text: string | null): string | null {
   const m = /워크트리\s*[:：]?\s*`?(~\/[\w.-]+)`?/.exec(text ?? '');
   return m ? m[1]! : briefWorkDir(text);
 }
+
+/** gitMerged, but a branch that no longer exists counts as landed (it was merged and deleted; nothing to warn about). */
+const branchMerged = (home: string) => {
+  const inBase = gitMerged(home);
+  return async (g: { repo: string; head: string; base: string }): Promise<boolean> => {
+    const repo = g.repo.startsWith('~/') ? path.join(home, g.repo.slice(2)) : g.repo;
+    if (!path.isAbsolute(repo) || (await git(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${g.head}`])) === null) return true;
+    return inBase(g);
+  };
+};
 
 export function createBoss(d: BossDeps) {
   const p = bossPaths(d.root);
@@ -456,6 +474,7 @@ export function createBoss(d: BossDeps) {
       st.checks = st.checks.map((c) => (c.createdAt === nowIso ? c : c.status === 'fixed' ? c : judgeCheck(c, ev, later, nowIso)));
       const overdue = facts.filter((f) => mergeEvidence(f, now(), hours));
       const approvals: string[] = [];
+      const unmerged = await unmergedApprovals((await d.approvals.list().catch(() => ({ decided: [] as ApprovalItem[] }))).decided, d.merged ?? branchMerged(d.home));
       if (!o.dry) {
         for (const f of overdue) {
           if (f.mergedAt || st.filed[f.run]) continue;
@@ -474,7 +493,7 @@ export function createBoss(d: BossDeps) {
         st.lastScanAt = nowIso;
         await writeJson(p.state, st);
       }
-      return { at: nowIso, evidence: ev, repeats: reps, rulesAdded, checks: st.checks, overdue, approvals };
+      return { at: nowIso, evidence: ev, repeats: reps, rulesAdded, checks: st.checks, overdue, approvals, unmerged };
     },
     /** The Friday summary: ~/wiki/log/boss/<day>.md and the overview's one line (latest.json). Returns the page path. */
     async weekly(s: BossScan, o: { wikiDir?: string } = {}): Promise<{ file: string; line: string }> {

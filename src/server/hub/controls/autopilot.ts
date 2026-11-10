@@ -28,7 +28,8 @@ import { gitMergeFact, workTreeOf } from './boss';
 import { DEFAULT_HUB_MODEL, explicitModel, scanOpenAiLimit, type ClaudeModel, type EngineId } from './engines';
 import { createSeatQueue, liveSeats, overflowEngine, SEAT_PRIO_LABEL, seatPrio, type SeatPrio, type SeatQueue } from './seats';
 import { forbiddenProcess, forbiddenReason, hasSecret, isLockedMode, PROTECTED_PORTS, redact } from './guard';
-import { procInfo, type JobsService, type ProcInfo, type RunItem } from './jobs';
+import { resumeBrief, resumeVerdict, restoreBrief } from './approved-resume';
+import { procInfo, rulesFooter, type JobsService, type ProcInfo, type RunItem } from './jobs';
 import { execCap, kstDay, type Pick } from './loop';
 import { failureKey } from './next';
 import { launchFor, type RouteInput, type RouteVerdict } from './router';
@@ -76,13 +77,15 @@ export interface ApState {
   ship: Record<string, { head: string; main: string; result: 'merged' | 'blocked'; why: string; at: string }>;
   /** `<repo>:<branch>` → approval id filed for it */
   filed: Record<string, string>;
+  /** blocked run id → the 승인 대기 card(s) it waited on and what became of them: the 이어서 job (once) or the lesson of a no */
+  resumed: Record<string, { cards: string[]; status: 'approved' | 'rejected'; run?: string; at: string }>;
   /** `<run id>:<pid>` → when it was stopped */
   killed: Record<string, string>;
   /** Today's launch cap (execCap at the last tick). */
   cap?: number;
 }
 
-const emptyState = (day: string): ApState => ({ day, dispatches: 0, chains: {}, resumeOf: {}, fixes: {}, ship: {}, filed: {}, killed: {} });
+const emptyState = (day: string): ApState => ({ day, dispatches: 0, chains: {}, resumeOf: {}, fixes: {}, ship: {}, filed: {}, resumed: {}, killed: {} });
 
 /* ───────── pure rules (tested) ───────── */
 
@@ -432,7 +435,14 @@ export function createAutopilot(d: AutopilotDeps) {
       }
 
       /* 3. ship: DONE work main does not have */
-      const pending = (await d.approvals.list().catch(() => ({ pending: [] as ApprovalItem[] }))).pending;
+      const cards = await d.approvals.list().catch(() => ({ pending: [] as ApprovalItem[], decided: [] as ApprovalItem[] }));
+      const pending = cards.pending;
+      const decidedCards = cards.decided ?? [];
+      // a finished job folder that lost its BRIEF.md gets it back from msg-job.json
+      if (!dry) for (const r of runs) {
+        if (r.root !== 'jobs' || r.alive || r.working || !r.hasReport) continue;
+        if (await restoreBrief(expand(r.path), (cwd) => rulesFooter(expand(r.path), cwd, d.home)).catch(() => false)) acts.push({ item: r.id, cls: 'other', act: 'BRIEF.md 복원', result: 'msg-job.json 의 brief 로 되살림', ok: true });
+      }
       const doneByDir = new Map<string, RunItem>();
       const busyDirs = new Set<string>();
       for (const r of runs) {
@@ -538,16 +548,16 @@ export function createAutopilot(d: AutopilotDeps) {
       const fixesFor = (root: string) => Object.keys(st.fixes).filter((sj) => rootOf(sj) === root).length
         + Math.max(0, ...runs.filter((x) => x.loop?.root === root).map((x) => x.loop?.fix ?? 0));
       const pendingIds = pending.map((a) => a.id);
-      let cards = 0;
+      let cardsFiled = 0;
       /** The one 정하실 일 card a root gets (never a second one), then the run leaves 새는 곳. */
       const toOwner = async (r: RunItem, root: string, why: string, detail: string): Promise<void> => {
         const key = `owner:${root}`;
         const have = st.filed[key];
         const shown = priorMarks.runs[r.id]?.hide && /정하실 일/.test(priorMarks.runs[r.id]?.note ?? '');
-        if (!have && !dry && cards < 3) {
+        if (!have && !dry && cardsFiled < 3) {
           const title = `정하실 일: ${plainTitle(r.title)}`.slice(0, 200);
           const id = await d.approvals.request({ title, detail: `${detail}\n\n원래 작업: ${r.path}\n자동 수리는 더 보내지 않습니다. 정하시면 그대로 이어집니다.`.slice(0, 4000), from: 'msg-autopilot', mode: r.mode ?? 'msg', kind: 'generic', key: `msg-autopilot:owner:${root}`.slice(0, 120) }).catch(() => null);
-          if (id) { st.filed[key] = id; cards++; }
+          if (id) { st.filed[key] = id; cardsFiled++; }
         }
         const id = st.filed[key];
         if (id) marks.runs[r.id] = { note: `msg-autopilot: 정하실 일로 보냄 (${id}) — ${why}`, hide: true, at };
@@ -625,6 +635,40 @@ export function createAutopilot(d: AutopilotDeps) {
         const text = [r.status, r.reason, r.summary].filter(Boolean).join('\n');
         const report = (await d.jobs.read(r.id, 'report').catch(() => ({ text: '' }))).text.slice(0, 64 * 1024);
         // waits on the owner (a pending card it names, or `오너: …`): theirs at once, no fix job
+        // the card it waited on was decided: continue once (approved) or keep the lesson (rejected); never twice
+        const rv = resumeVerdict(report, pending, decidedCards);
+        const done = st.resumed[r.id];
+        if (done) {
+          marks.runs[r.id] = { note: `msg-autopilot: 승인함 ${done.cards.join(', ')} ${done.status === 'approved' ? `승인 → 이어서 ${done.run ?? ''}` : '거절 — 이어가지 않음'}`.trim(), hide: true, at };
+          continue;
+        }
+        if (rv.kind === 'rejected') {
+          st.resumed[r.id] = { cards: rv.ids, status: 'rejected', at };
+          marks.runs[r.id] = { note: `msg-autopilot: 승인함 ${rv.ids.join(', ')} 거절 — 이어가지 않음`, hide: true, at };
+          acts.push({ item: r.id, cls: 'blocked', act: '거절됨 — 교훈만 남김', result: rv.notes.join(' · ').slice(0, 300), ok: true });
+          continue;
+        }
+        if (rv.kind === 'approved') {
+          const cap = capWhy();
+          if (cap) { acts.push({ item: r.id, cls: 'blocked', act: '승인 후 이어서 보내기', result: `미룸 — ${cap}`, ok: false }); continue; }
+          const cwd = r.root === 'wt' ? r.path : r.cwd && expand(r.cwd) !== aiMsg ? r.cwd : r.path;
+          const title = `이어서: ${plainTitle(r.title)}`.slice(0, 120);
+          const brief = resumeBrief({ title: plainTitle(r.title), path: r.path, cwd: r.cwd ? tilde(expand(r.cwd)) : null, notes: rv.notes, why: redact((r.reason ?? r.status ?? '').slice(0, 300)) });
+          if (forbiddenReason(title, brief) || hasSecret(brief)) { acts.push({ item: r.id, cls: 'locked', act: '분류만', result: '브리프가 가드에 걸림 — 오너/해당 채팅 몫', ok: false }); continue; }
+          const seat = await seatFor({ key: `resume:${r.id}`, prio: repairPrio(r), title, code: r.root === 'wt' || !!r.cwd });
+          if (!seat.engine) { acts.push({ item: r.id, cls: 'blocked', act: '승인 후 이어서 보내기', result: `미룸 — ${seat.why}`, ok: false }); continue; }
+          if (dry) { acts.push({ item: r.id, cls: 'blocked', act: '승인 후 이어서 보내기', result: `예정 · ${rv.ids.join(', ')}`, ok: true }); continue; }
+          const pk = onSeat(await pick(title, brief, cwd), seat);
+          try {
+            const res = await d.jobs.create({ mode: r.mode ?? 'msg', engine: pk.engine, ...(pk.model ? { model: pk.model } : {}), brief, title, cwd, worktreeOnly: true });
+            st.resumed[r.id] = { cards: rv.ids, status: 'approved', run: res.run.id, at }; counted(res.run.id, pk.engine);
+            marks.runs[r.id] = { note: `msg-autopilot: 승인함 ${rv.ids.join(', ')} 승인 → 이어서 ${res.jobDir}`, hide: true, at };
+            acts.push({ item: r.id, cls: 'blocked', act: `승인 후 이어서 보냄 (${pk.engine}${pk.model ? ` ${pk.model}` : ''})`, result: res.jobDir, ok: true });
+          } catch (e) {
+            acts.push({ item: r.id, cls: 'blocked', act: '승인 후 이어서 보내기', result: `거절: ${(e as Error).message.slice(0, 160)}`, ok: false });
+          }
+          continue;
+        }
         const ow = ownerWait(`${text}\n${report.split('\n').slice(0, 40).join('\n')}`, pendingIds);
         const why = (r.reason ?? r.status ?? '').replace(/^STATUS:\s*BLOCKED\s*[:—-]?\s*/i, '').slice(0, 140);
         if (ow.ids.length) {
