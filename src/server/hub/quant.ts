@@ -592,8 +592,8 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
     : `정하실 일 없음 — G1 은 ${finalAt} 최종 결과 파일로 판정`;
   const kpis: HubKpi[] = [
     kpi('G1 진행', g1.daysDone === null ? '—' : `${g1.daysDone}/${g1.daysNeeded}일`, { status: g1.data === 'fresh' ? 'ok' : g1.data === 'stale' ? 'warn' : 'info', hint: outcome ? `기간 끝남 · 최종 ${outcome.chip}` : g1.latestDay ? `${g1.latestDay.slice(5)}까지 · 판정 ${finalAt}` : '일일 보고 없음' }),
-    kpi('G1 mid 누적', mid?.mean === null || mid?.mean === undefined ? '—' : fmtBp(mid.mean), { status: signStatus(mid?.mean ?? null), hint: mid?.n !== null && mid?.n !== undefined ? `${fmtInt(mid.n)}건 · 시뮬레이션` : '시뮬레이션' }),
-    kpi('G1 비관 누적', pess?.mean === null || pess?.mean === undefined ? '—' : fmtBp(pess.mean), { status: signStatus(pess?.mean ?? null), hint: pess?.n !== null && pess?.n !== undefined ? `${fmtInt(pess.n)}건 · 시뮬레이션` : '시뮬레이션' }),
+    kpi('G1 mid 누적', mid?.mean === null || mid?.mean === undefined ? '—' : fmtBp(mid.mean), { status: signStatus(mid?.mean ?? null), hint: mid?.n !== null && mid?.n !== undefined ? `${fmtInt(mid.n)}건 · 시뮬레이션${outcome?.pass === false ? ' · 최종은 불통과' : ''}` : '시뮬레이션' }),
+    kpi('G1 비관 누적', pess?.mean === null || pess?.mean === undefined ? '—' : fmtBp(pess.mean), { status: signStatus(pess?.mean ?? null), hint: pess?.n !== null && pess?.n !== undefined ? `${fmtInt(pess.n)}건 · 시뮬레이션${outcome?.pass === false ? ' · 최종은 불통과' : ''}` : '시뮬레이션' }),
     kpi('G1 기준 충족', g1.criteria.length ? `${passN}/${g1.criteria.length}` : '—', outcome?.pass != null ? { status: outcome.pass ? 'ok' : 'bad', hint: `최종 · ${outcome.chip}` } : { status: 'info', hint: '중간 현황 · 판정 아님' }),
     kpi('G1 프로세스', PROCESS_KO[g1.process], { status: g1.process === 'active' ? 'ok' : g1.process === 'retired' ? 'info' : 'warn', hint: g1.heartbeatAt ? `심장박동 ${agoFrom(g1.heartbeatAt, now)}` : '' }),
     kpi('IOC 연구', iocRunning.length ? `${iocRunning.length}건 진행` : iocLatest?.plain ? iocLatest.plain.conclusion : '진행 없음', { status: 'info', hint: iocDone ? `최근 결론: ${iocDone}` : '연구 전용' }),
