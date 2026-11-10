@@ -2,6 +2,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { HUB_MODE_IDS } from '../../../shared/hub-types';
+import type { HubStatus } from '../../../shared/hub-types';
 import type { UsageSnapshot } from '../../../shared/usage-types';
 import { createApprovals } from './approvals';
 import { liveCrosspostRunner } from './crosspost';
@@ -17,7 +18,18 @@ export function seatsOf(snap: UsageSnapshot | null): SeatUsage[] {
   return Object.entries(snap.accounts ?? {}).map(([id, u]) => ({ id, status: u.status, fiveHourPct: u.fiveHour?.usedPct ?? null, weeklyPct: u.weekly?.usedPct ?? null }));
 }
 
-export function createHubControlsLive(o: { home: string; token: string; usage: () => UsageSnapshot | null }) {
+/** A tab's facts for 지금 상태 and its rec cards: state, alerts, metrics as text (the hub status pass, cached there). */
+export function tabFactsOf(st: HubStatus | null, mode: string) {
+  const m = st?.modes.find((x) => x.id === mode);
+  if (!m) return null;
+  return {
+    state: m.state, stateLabel: m.stateLabel ?? null, lastActivity: m.lastActivity,
+    alerts: m.alerts.slice(0, 8).map((a) => ({ level: a.level, text: a.text })),
+    metrics: Object.fromEntries(Object.entries(m.metrics).slice(0, 16).map(([k, v]) => [k, String(v)])),
+  };
+}
+
+export function createHubControlsLive(o: { home: string; token: string; usage: () => UsageSnapshot | null; hubStatus?: () => Promise<HubStatus> }) {
   const root = path.join(o.home, '.msg');
   const approvals = createApprovals({ root });
   // every 다음 작업 draft carries the owner's past rejections and reverts (loop-learn.ts)
@@ -36,6 +48,9 @@ export function createHubControlsLive(o: { home: string; token: string; usage: (
   });
   return createControls({
     root, home: o.home, token: o.token, modes: HUB_MODE_IDS,
+    // 탭 다음 할 일: the tab's facts from the hub status pass; cards ranked by Haiku (MODEL_TIER.human — never Fable)
+    ...(o.hubStatus ? { tabFacts: async (mode: string) => tabFactsOf(await o.hubStatus!(), mode) } : {}),
+    recModel: async (prompt) => (await claudeOnce({ home: o.home, prompt, model: MODEL_TIER.human, timeoutMs: 120_000, maxBuffer: 256 * 1024 })).text,
     approvals, jobs, router, human,
     weekly: weeklyLive({ home: o.home, root, jobs, approvals }),
     // the hub only flips the switch, writes KILL and shows the state; the ticks come from the systemd timer

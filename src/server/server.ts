@@ -425,8 +425,9 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     entryPlan.start();
     const entryCycle = createCycleService({ stateDir: entryStateDir, fetchJson: (url) => fetchEntryJson(url, 20_000) });
     const binanceAccount = createBinanceAccountLive({ configDir: cfg.configDir, home: cfg.home });
+    const hubStatus = createHubStatus(liveHubDeps({ home: cfg.home, host: os.hostname(), configDir: cfg.configDir, ...(gameStudioDir ? { studioDir: gameStudioDir } : {}), self: hubSelf }), { history: hubHistory });
     const hub = {
-      status: createHubStatus(liveHubDeps({ home: cfg.home, host: os.hostname(), configDir: cfg.configDir, ...(gameStudioDir ? { studioDir: gameStudioDir } : {}), self: hubSelf }), { history: hubHistory }),
+      status: hubStatus,
       // Read-only media the hub pages show (영상 renders, 게임 builds); see hub/files.ts for the allowlist.
       fileRoots: { video: path.join(cfg.home, 'engineering-shorts'), game: path.join(cfg.home, 'games'), ...(gameStudioDir ? studioFileRoots(cfg.home) : {}) },
       ...(gameStudioDir ? { pipelineDoc: path.join(cfg.repoRoot, 'docs', 'GAME_PIPELINE.md') } : {}),
@@ -442,7 +443,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       // NEXUS 시스템 · AWS 수집기/노드: the manual producer's local sanitized snapshot (DECK_AWS_HEALTH_SNAPSHOT overrides the file); read-only, no SSH/S3.
       awsHealth: createAwsHealthService({ file: process.env.DECK_AWS_HEALTH_SNAPSHOT || DEFAULT_AWS_HEALTH_FILE(cfg.home) }),
       // 승인함 · 다음 작업 · 실행 관리 (~/.msg queues, ~/jobs); DECK_HUB_CONTROLS=0 leaves the hub read-only.
-      ...(process.env.DECK_HUB_CONTROLS === '0' ? {} : { controls: createHubControlsLive({ home: cfg.home, token, usage: () => usage.snapshot() }) }),
+      ...(process.env.DECK_HUB_CONTROLS === '0' ? {} : { controls: createHubControlsLive({ home: cfg.home, token, usage: () => usage.snapshot(), hubStatus: () => hubStatus.status() }) }),
     };
     // The 개요 record must not depend on someone watching: a pass every 5 minutes keeps an unwatched day (and a 장애 that
     // came and went at night) in hub-history.json. It is the shared cached pass, so an open hub adds no extra work.

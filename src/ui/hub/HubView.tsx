@@ -7,7 +7,7 @@ import { liveCtlApi, type CtlApi } from './controls/api';
 import { Composer } from './controls/Composer';
 import { CtlProvider, type CtlContext } from './controls/context';
 import { RunsDrawer } from './controls/Runs';
-import { TabNext } from './controls/TabNext';
+import { TabTopProvider } from './controls/TabNext';
 import { useControls } from './controls/useControls';
 import './controls/controls.css';
 import { useTableLabels } from './tableCards';
@@ -41,8 +41,8 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
   // BRIEF25: once the first screen is up, fetch the mode page so the first switch to a tab renders at once
   useEffect(() => whenIdle(() => { void HubPage.preload(); }), []);
   if (mode === 'msg') return null;
-  // 탭마다 맨 위에 지금 상태 · 다음 할 일 · 루프가 최근 한 일 (TabNext); 개요·리서치는 제외
-  const top = ctl && mode !== 'home' && mode !== 'research' ? <TabNext mode={mode} now={now} /> : null;
+  // 탭마다 머리줄 바로 아래 지금 상태 · 다음 할 일 · 루프가 최근 한 일 (each page renders <TabTop/>); 개요·리서치·트레이딩 제외
+  const top = ctl && mode !== 'home' && mode !== 'research' && mode !== 'trading' ? { mode, now } : null;
   const page = mode === 'blog' ? <BlogPage />
     : mode === 'artist' ? <ArtistPage />
       : mode === 'stable' ? <StablePage />
@@ -52,12 +52,13 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
             : <HubPage key={mode} modeKey={mode} mode={feed.status?.modes.find((m) => m.id === mode)} now={now} error={feed.error} loading={feed.loading} onRefresh={feed.refresh} generatedAt={feed.status?.generated_at ?? null} nexusPanel={feed.status?.modes.find((m) => m.id === 'nexus')?.nexus?.panel ?? null} />;
   return (
     <CtlProvider value={ctl}>
+      <TabTopProvider value={top}>
       <div className="hub-main" data-mode={mode} ref={tables}>
-        {top}
         {page}
         {ctl && composeFor && <Composer feed={ctlFeed} mode={composeFor} onClose={() => setComposeFor(null)} onShowRuns={() => setRunsOpen(true)} />}
         {ctl && runsOpen && <RunsDrawer now={now} onClose={() => setRunsOpen(false)} />}
       </div>
+      </TabTopProvider>
     </CtlProvider>
   );
 });

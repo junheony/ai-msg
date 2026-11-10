@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { TabTop } from './controls/TabNext';
 import type { HubAlert, HubKpi, HubMode, HubModeId, HubSection, HubState, NexusHome as NexusHomeT, NexusPanel } from '../../shared/hub-types';
 import type { LabState } from '../../shared/lab-types';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
@@ -488,6 +489,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
           })}
         </nav>
       )}
+      <TabTop />
       {labSeg !== null && <div className="tr-lab-view" data-testid="trading-lab-view" data-seg={labSeg}><LabEmbed chrome="inset" path={labPathOf(labSeg)} onPath={onLabPath} /></div>}
       {entryView && <EntryView api={entryApi} srApi={srApi} nexus={nexusPanel} now={now} hash={hash} />}
       {labSeg === null && !entryView && error && <div className="hub-notice" role="alert">상태를 불러오지 못했어요 · {error}</div>}

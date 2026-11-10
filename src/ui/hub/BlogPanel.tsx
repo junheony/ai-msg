@@ -1,4 +1,5 @@
 import '@fontsource-variable/hahmlet/wght.css';
+import { TabTop } from './controls/TabNext';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BLOG_STATES, type BlogNaverStats, type BlogOwner, type BlogPost, type BlogResponse, type BlogState } from '../../shared/blog-types';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
@@ -216,6 +217,7 @@ export function BlogPage({ api = liveBlogApi }: { api?: BlogApi }) {
         <h1>블로그 자동화</h1>
         <span className="ph-end"><span className="pill">읽기 전용</span><button type="button" className="bl-reload" onClick={() => { void load(); }}><ReloadIcon />다시 불러오기</button></span>
       </header>
+      <TabTop />
     <article className="bl" data-testid="blog-page">
       <p className="bl-voice">{data === null ? (error ?? '글 목록을 불러오는 중이에요.') : summaryLine(data.posts)}</p>
       {data !== null && nextLine(data.posts, now) !== null && <p className="bl-next" data-testid="blog-next">{nextLine(data.posts, now)}</p>}

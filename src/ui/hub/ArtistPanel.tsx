@@ -1,4 +1,5 @@
 import '@fontsource-variable/hahmlet/wght.css';
+import { TabTop } from './controls/TabNext';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -332,6 +333,7 @@ export function ArtistPage({ api = liveArtistApi }: { api?: ArtistApi }) {
         <h1>AI 아티스트 (Suno 작곡)</h1>
         <span className="ph-end"><span className="pill">읽기 전용</span><button type="button" className="ar-reload" onClick={() => { void load(); }}><ReloadIcon />다시 불러오기</button></span>
       </header>
+      <TabTop />
       <div className="ar" data-testid="artist-page">
         <div className="ar-hero">
           <p className="ar-voice" data-testid="artist-headline">{headline}</p>

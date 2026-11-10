@@ -67,6 +67,8 @@ export interface TabNextDeps {
 }
 
 const DAY = 86_400_000;
+/** Hub pages that are not status modes but still have a goal file and buttons (their jobs run as MSG's). */
+const PAGE_TABS = ['stable', 'blog', 'artist'];
 const KEEP_ACTS = 400;
 const KEY_RE = /^[A-Za-z0-9가-힣:._@/ -]{1,200}$/;
 const HOLD_MS = 3 * DAY;
@@ -79,6 +81,7 @@ export const GOAL_FILE: Record<string, string> = { nexus: 'nexus', video: 'video
 const TAB_NAME: Record<string, string> = { nexus: 'NEXUS', video: '영상', game: '게임', quant: 'QUANT', stable: '스테이블 후원', trading: '트레이딩', ops: 'OPS', updown: 'UPDOWN', yapping: '채널 성장', blog: '블로그', artist: 'AI 아티스트', msg: 'MSG', research: '리서치' };
 export const tabName = (m: string) => TAB_NAME[m] ?? m;
 
+const agoText = (ms: number): string | null => (!Number.isFinite(ms) || ms < 0 ? null : ms < 60_000 ? '방금' : ms < 3600_000 ? `${Math.round(ms / 60_000)}분 전` : ms < DAY ? `${Math.round(ms / 3600_000)}시간 전` : `${Math.round(ms / DAY)}일 전`);
 const clip = (v: unknown, n: number): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '');
 const sha = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 12);
 
@@ -277,7 +280,7 @@ export function createTabNext(deps: TabNextDeps) {
   };
 
   const checkMode = (mode: string): string => {
-    if (!deps.modes.includes(mode) && mode !== 'stable') throw new JobError(400, '알 수 없는 탭');
+    if (!deps.modes.includes(mode) && !PAGE_TABS.includes(mode)) throw new JobError(400, '알 수 없는 탭');
     return mode;
   };
   const jobMode = (mode: string): string => {
@@ -312,7 +315,7 @@ export function createTabNext(deps: TabNextDeps) {
     return { act, run: out.run, jobDir: out.jobDir, say: '작업을 시작했어요' };
   }
 
-  async function recsFor(mode: string, s: TabStore): Promise<{ recs: TabRec[]; auto: TabRec[]; by: 'model' | 'rule' }> {
+  async function recsFor(mode: string, s: TabStore): Promise<{ recs: TabRec[]; auto: TabRec[]; by: 'model' | 'rule'; open: number }> {
     const [goal, facts] = await Promise.all([goalText(mode), deps.facts ? deps.facts(mode).catch(() => null) : null]);
     const todos = goalTodos(goal);
     const rules = ruleRecs(mode, facts, todos);
@@ -336,14 +339,16 @@ export function createTabNext(deps: TabNextDeps) {
     const pool = [...hit.recs, ...rules.filter((r) => !hit!.recs.some((x) => x.id === r.id))].filter(live);
     const recs = pool.slice(0, 3);
     const auto = rules.filter((r) => r.from === 'goal' && r.lane === 'go' && !recs.some((x) => x.id === r.id)).slice(0, 5).map((r) => ({ ...r, auto: true }));
-    return { recs, auto, by: hit.by };
+    return { recs, auto, by: hit.by, open: todos.length };
   }
 
-  function nowLine(mode: string, facts: TabFacts | null): string {
-    if (!facts) return `${tabName(mode)} 상태를 아직 읽지 못했어요`;
+  /** 지금 상태: the state word, how many problems, when it last moved — the alerts themselves stay in the page's 주의. */
+  function nowLine(mode: string, facts: TabFacts | null, open: number): string {
+    if (!facts) return open ? `목표 항목 ${open}개가 아직 열려 있어요` : `${tabName(mode)} 상태를 아직 읽지 못했어요`;
     const word = facts.stateLabel ?? ({ ok: '정상', warn: '주의', down: '장애', idle: '대기', unknown: '미확인' } as Record<string, string>)[facts.state ?? 'unknown'] ?? '미확인';
-    const worst = facts.alerts.find((a) => a.level === 'bad') ?? facts.alerts.find((a) => a.level === 'warn');
-    return [word, worst ? clip(worst.text, 90) : facts.alerts.length ? null : '걸린 문제 없음'].filter(Boolean).join(' · ');
+    const bad = facts.alerts.filter((a) => a.level === 'bad').length, warn = facts.alerts.filter((a) => a.level === 'warn').length;
+    const ago = facts.lastActivity ? agoText(now() - Date.parse(facts.lastActivity)) : null;
+    return [word, bad + warn ? `걸린 문제 ${bad + warn}건${bad ? `(급함 ${bad})` : ''}` : '걸린 문제 없음', ago ? `마지막 움직임 ${ago}` : null, open ? `목표 항목 ${open}개 열림` : null].filter(Boolean).join(' · ');
   }
 
   return {
@@ -357,11 +362,11 @@ export function createTabNext(deps: TabNextDeps) {
         readJsonl(path.join(deps.root, 'loop', 'verdicts.jsonl')),
         readJsonl(path.join(deps.root, 'autopilot', 'ticks.jsonl')),
       ]);
-      const { recs, auto, by } = await recsFor(mode, s);
+      const { recs, auto, by, open } = await recsFor(mode, s);
       const tl = buildTimeline(mode, { decisions, verdicts, ticks }, runs, now());
       const t = now();
       return {
-        mode, now: nowLine(mode, facts), recs, auto, timeline: tl.items, score: tl.score,
+        mode, now: nowLine(mode, facts, open), recs, auto, timeline: tl.items, score: tl.score,
         acts: s.acts.filter((a) => a.mode === mode && t - Date.parse(a.at) < TIMELINE_MS),
         decisions: s.decisions[mode] ?? {},
         held: Object.entries(s.held).filter(([, u]) => Date.parse(u) > t).map(([k]) => k),

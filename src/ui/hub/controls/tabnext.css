@@ -1,0 +1,44 @@
+/* 탭 맨 위 다음 할 일 (TabNext.tsx): 지금 상태 · 추천 카드 · 루프 기록. Wraps, never nowrap on text; 390 stacks. */
+.tn { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px 20px; margin: 16px 32px 4px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-raised); container-type: inline-size; }
+.tn-now { grid-column: 1 / -1; margin: 0; font-size: var(--fs-sm, 14px); line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
+.tn-now > b { margin-right: 8px; padding: 1px 7px; border-radius: 6px; font-size: var(--fs-2xs, 12px); font-weight: 600; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.tn-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 0 8px; font-size: var(--fs-xs, 13px); font-weight: 700; }
+.tn-sub { font-weight: 500; color: var(--muted); }
+.tn-recs, .tn-tl { min-width: 0; }
+.tn-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.tn-rec { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.tn-rec[data-lane="owner"] { border-style: dashed; }
+.tn-n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 12px; font-weight: 700; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.tn-body { display: grid; gap: 6px; min-width: 0; }
+.tn-title { margin: 0; font-size: var(--fs-sm, 14px); font-weight: 650; line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; }
+.tn-why { margin: 0; font-size: var(--fs-xs, 13px); line-height: 1.45; color: var(--muted); word-break: keep-all; overflow-wrap: anywhere; }
+.tn-eta { white-space: nowrap; }
+.tn-own { color: var(--hub-warn, #b7791f); }
+.tn-lock { font-size: var(--fs-2xs, 12px); font-weight: 600; color: var(--muted); }
+.tn-empty { margin: 0; font-size: var(--fs-xs, 13px); color: var(--muted); }
+.tn-auto { margin-top: 8px; font-size: var(--fs-xs, 13px); }
+.tn-auto > summary { cursor: pointer; color: var(--muted); }
+.tn-auto ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.tn-auto li { overflow-wrap: anywhere; word-break: keep-all; }
+.tn-score { margin-left: auto; font-size: var(--fs-xs, 13px); font-weight: 700; }
+.tn-score b.up { color: var(--hub-ok, #2e8b57); }
+.tn-score b.down { color: var(--hub-bad, #c0392b); }
+.tn-tl-list { display: grid; gap: 0; margin: 0 0 6px; padding: 0; list-style: none; }
+.tn-tl-row { display: grid; grid-template-columns: 6.6em 3.6em minmax(0, 1fr) auto; gap: 2px 8px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--line); font-size: var(--fs-xs, 13px); line-height: 1.45; }
+.tn-tl-row:first-child { border-top: 0; }
+.tn-when { color: var(--muted); font-variant-numeric: tabular-nums; }
+.tn-kind { font-weight: 600; color: var(--muted); }
+.tn-tl-row.k-graded .tn-kind { color: var(--accent); }
+.tn-tl-row.k-sent-back .tn-kind { color: var(--hub-warn, #b7791f); }
+.tn-text { min-width: 0; overflow-wrap: anywhere; word-break: keep-all; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tn-end { display: inline-flex; gap: 6px; align-items: baseline; }
+.tn-pt { font-weight: 700; font-variant-numeric: tabular-nums; }
+.tn-pt.ok { color: var(--hub-ok, #2e8b57); }
+.tn-pt.bad { color: var(--hub-bad, #c0392b); }
+/* tab buttons inside pages (TabButtons.tsx) */
+.tb { grid-column: auto; display: inline-grid; }
+.tc { display: grid; gap: 6px; min-width: 0; }
+.tc-chip { padding: 2px 8px; border-radius: 6px; font-size: var(--fs-2xs, 12px); font-weight: 600; color: var(--hub-ok, #2e8b57); box-shadow: inset 0 0 0 1px currentColor; overflow-wrap: anywhere; }
+.tc-note { width: 100%; height: 32px; margin-top: 8px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; font: inherit; color: inherit; background: transparent; }
+@container (max-width: 760px) { .tn-tl-row { grid-template-columns: 5.6em minmax(0, 1fr) auto; } .tn-kind { display: none; } }
+@media (max-width: 900px) { .tn { grid-template-columns: minmax(0, 1fr); margin: 12px 12px 4px; padding: 12px; } }
