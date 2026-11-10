@@ -691,6 +691,20 @@ describe('탭 맨 위 다음 할 일', () => {
     await waitFor(() => expect(calls).toContain('tab video alert:abc run'));
   });
 
+  it('실행 refused by the server: the confirm says one plain line, never the server\'s technical words', async () => {
+    const { api } = fakeApi();
+    api.tab = vi.fn(async (m: string) => tabView(m));
+    const { CtlError } = await import('./api');
+    api.tabAct = vi.fn(async () => { throw new CtlError(405, 'method not allowed'); });
+    view(api, 'nexus');
+    const box = await screen.findByTestId('tab-next');
+    fireEvent.click(await within(box).findByRole('button', { name: '실행' }));
+    fireEvent.click(await screen.findByRole('button', { name: '시작' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe('시작하지 못했어요. 잠시 뒤 다시 눌러 주세요.');
+    expect(document.body.textContent).not.toContain('method not allowed');
+  });
+
   it('QUANT: no 실행 button, only the chat line', async () => {
     const { api } = fakeApi();
     api.tab = vi.fn(async (m: string) => tabView(m, true));

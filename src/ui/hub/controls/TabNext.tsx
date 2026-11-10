@@ -29,7 +29,7 @@ export const kst = (iso: string): string => {
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
 };
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
-const errText = (e: unknown) => (e instanceof Error && /[가-힣]/.test(e.message) ? e.message : '보내지 못했어요');
+const errText = (e: unknown, plain = '보내지 못했어요') => (e instanceof Error && /[가-힣]/.test(e.message) ? e.message : plain);
 
 function RecCard({ mode, rec, n, locked, onDone }: { mode: string; rec: TabRec; n: number; locked: boolean; onDone: () => void }) {
   const ctl = useCtl()!;
@@ -60,7 +60,8 @@ function RecCard({ mode, rec, n, locked, onDone }: { mode: string; rec: TabRec; 
       </div>
       {ask && (
         <CtlConfirm title={`${owner ? '정하실 일로 올리기' : '실행'}: ${rec.title}`.slice(0, 90)} confirmLabel={owner ? '올리기' : '시작'} onClose={() => setAsk(false)} onConfirm={async () => {
-          try { const out = await api.tabAct!({ mode, id: rec.id, action: 'run' }); setSaid({ text: out.say, tone: 'ok' }); onDone(); ctl.feed.refresh(); } catch (e) { setSaid({ text: errText(e), tone: 'bad' }); throw e; }
+          // 실패는 확인 창 안 한 줄로만 (서버의 영어 기술 문구는 보이지 않게, 카드에 같은 말을 또 띄우지 않음)
+          try { const out = await api.tabAct!({ mode, id: rec.id, action: 'run' }); setSaid({ text: out.say, tone: 'ok' }); onDone(); ctl.feed.refresh(); } catch (e) { throw new Error(errText(e, '시작하지 못했어요. 잠시 뒤 다시 눌러 주세요.')); }
         }}>
           <p>{owner ? '오너가 정해야 하는 일이라 승인함에 올려요. 승인하면 그때 작업이 시작돼요.' : '지시서를 자동으로 써서 에이전트가 바로 시작해요. 끝나면 이 카드에서 결과를 볼 수 있어요.'}</p>
           <p className="ctl-muted">왜: {rec.why}</p>
