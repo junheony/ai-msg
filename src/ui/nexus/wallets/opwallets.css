@@ -1,0 +1,35 @@
+/* 허브판 /opwallets 지갑 표 — 글자 크게 · 줄 간격 넉넉히 · 열 6개 · 둘째 줄은 흐리게 말줄임(겹침 없음). */
+.nxr .obs .nxw-tb { font-size: 17px; line-height: 1.55; table-layout: auto; width: 100%; }
+.nxr .obs .nxw-tb thead th { font-size: 15px; padding: 10px 14px; }
+.nxr .obs .nxw-tb tbody td { padding: 12px 14px; vertical-align: middle; height: auto; }
+.nxr .obs .nxw-tb td.r, .nxr .obs .nxw-tb th.r { text-align: right; }
+.nxr .obs .nxw-tb .num { font-variant-numeric: tabular-nums; }
+.nxr .obs .nxw-row { cursor: pointer; }
+.nxr .obs .nxw-row:hover td { background: color-mix(in srgb, var(--tx) 4%, transparent); }
+.nxr .obs .nxw-row.open td { background: color-mix(in srgb, var(--tx) 6%, transparent); border-bottom-color: transparent; }
+.nxr .obs .nxw-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nxr .obs .nxw-k { font-weight: 700; }
+.nxr .obs .nxw-who { max-width: 420px; min-width: 180px; }
+.nxr .obs .nxw-name { display: block; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nxr .obs .nxw-name.down { color: var(--hub-bad); }
+.nxr .obs .nxw-name.warn { color: var(--hub-warn); }
+.nxr .obs .nxw-name.un { color: var(--ev-un); }
+.nxr .obs .nxw-sub { display: block; color: var(--muted); font-size: 14px; font-weight: 400; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.nxr .obs .nxw-bar { display: inline-flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.nxr .obs .nxw-bar .aw-trk { width: 72px; }
+.nxr .obs .nxw-bar .num { min-width: 52px; text-align: right; }
+.nxr .obs .nxw-score { display: inline-block; width: 110px; height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--tx) 9%, transparent); overflow: hidden; vertical-align: middle; }
+.nxr .obs .nxw-score > i { display: block; height: 100%; border-radius: 5px; background: var(--hub-info); }
+.nxr .obs .nxw-mv { display: inline-flex; flex-direction: column; align-items: flex-end; }
+.nxr .obs .nxw-mv b { color: var(--hub-warn); }
+.nxr .obs .nxw-detail td { padding: 4px 14px 16px; font-size: 15px; line-height: 1.6; }
+.nxr .obs .nxw-detail dl { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 16px; margin: 0; }
+.nxr .obs .nxw-detail dt { color: var(--muted); }
+.nxr .obs .nxw-detail dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.nxr .obs .nxw-detail .addr { font-family: var(--mono, monospace); }
+.nxr .obs .nxw-pat { font-size: 14px; margin-top: 2px; }
+@media (max-width: 899px) {
+  .nxr .obs .nxw-tb { font-size: 16px; }
+  .nxr .obs .nxw-who { min-width: 140px; max-width: 220px; }
+  .nxr .obs .nxw-detail dl { grid-template-columns: 1fr; }
+}

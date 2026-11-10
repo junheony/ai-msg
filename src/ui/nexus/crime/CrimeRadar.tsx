@@ -303,14 +303,14 @@ function Records({ d, sel, pickSym, scoreOf }: { d: Radar; sel: string | null; p
           <>
             <div className="cv-cand-h"><b>지금 볼 것 {candTop}</b> <span className="cr-sub">활동 점수순(지금 레이더 행 값, 승률 아님) · 신뢰 낮음·점수 없음은 뒤로{candCollapsed ? ` · 나머지 ${cands.length - candTop}개 접힘` : ''}</span></div>
             <ul className="cv-reclist">
-              <li className="cv-rec six head"><span>심볼</span><span>점수</span><span>처음 켜진 시각(KST)</span><span>켜진 신호 · 지금 근거</span><span>그 뒤 가격</span><span>채널 언급</span></li>
+              <li className="cv-rec six head"><span>심볼</span><span>점수</span><span>처음 켜진 시각(KST)</span><span>켜진 신호 · 지금 근거</span><span className="cv-px">그 뒤 가격</span><span>채널 언급</span></li>
               {candShown.map((c) => { const s = scoreOf(c.sym); return (
                 <li key={c.sym} className={`${cls(c.sym)} six`} tabIndex={0} onClick={() => pickSym(c.sym)} onKeyDown={(e) => { if (e.key === 'Enter') pickSym(c.sym); }}>
                   <span><b className="sym">{c.sym}</b>{c.act_label ? <span className="cr-act a-rise">{c.act_label}</span> : null}{labN(c.lab)}</span>
                   <span><ScoreCell s={s} /></span>
                   <span>{c.first_on_kst || '모름'}</span>
-                  <span>{(c.kind_labels || []).join(' · ') || '—'}<small className="cv-dim cv-line1" title={c.reasons?.length ? `켜질 때 사유: ${c.reasons.join(' · ')}` : undefined}> · {s.reason}</small></span>
-                  <span className={tone(c.chg_since_pct)}>{fmtPct(c.chg_since_pct)}{isNum(c.px_at_on) ? <small className="cv-dim"> ({fmtPx(c.px_at_on)}→{fmtPx(c.px_now)})</small> : null}</span>
+                  <span>{(c.kind_labels || []).join(' · ') || '—'}{s.score != null ? <small className="cv-dim cv-line1" title={c.reasons?.length ? `켜질 때 사유: ${c.reasons.join(' · ')}` : undefined}>{s.reason}</small> : null}</span>
+                  <span className="cv-px"><b className={tone(c.chg_since_pct)}>{fmtPct(c.chg_since_pct)}</b>{isNum(c.px_at_on) ? <small className="cv-dim">{fmtPx(c.px_at_on)} → {fmtPx(c.px_now)}</small> : null}</span>
                   <span>{c.channel_mentioned ? (c.channel_url ? <a href={c.channel_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{c.channel_kst || '있음'}</a> : c.channel_kst || '있음') : '없음'}</span>
                 </li>
               ); })}
@@ -445,6 +445,7 @@ function SymPanel({ sym, row, d, dtab, setDtab, boardAge, stale, score }: { sym:
 const CONF_SHORT: Record<Score['conf'], string> = { high: '높음', mid: '보통', low: '낮음', none: '—' };
 /** 점수 칸: 숫자 + 요소별 기여 막대(합 = 점수) + 신뢰. line = 한 줄 근거까지. 점수 없음은 '—' 와 사유(0 아님). */
 function ScoreCell({ s, line }: { s: Score; line?: boolean }) {
+  if (s.score == null && !line) return <span className="cv-sc-na" title={s.reason}>{/오래됨/.test(s.unscorable || '') ? '판독 안 함' : '점수 없음'}</span>;
   if (s.score == null) return <span className="cv-score none" title={s.reason}><b className="cv-sc-n">—</b><small className="cv-sc-line">{s.unscorable || '점수 없음'}</small></span>;
   const parts = s.comps.filter((c) => c.measured && isNum(c.contrib) && c.contrib > 0);
   return (

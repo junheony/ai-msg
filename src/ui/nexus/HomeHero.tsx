@@ -9,6 +9,7 @@ import { usd } from '../hub/nexusFmt';
 import { Go } from '../hub/nexusParts';
 import { EV_CLS, dayPnl, ddariEvidence, inflowTop, md, weekCounts, type Evidence } from './homeHero';
 import type { Verdict } from './homeVerdict';
+import './ev-chip.css';
 
 export const Ev = ({ e }: { e: Evidence }) => <span className={`nxh-ev ${EV_CLS[e]}`}>{e}</span>;
 const VKO: Record<string, string> = { bithumb: '빗썸', upbit: '업비트', coinone: '코인원', korbit: '코빗', binance: '바이낸스', bybit: '바이빗', okx: 'OKX' };
@@ -47,7 +48,9 @@ export function HomeHero({ v, home, raw }: { v: Verdict; home: NexusHome; raw: R
   );
 }
 
-const W = 320, H = 132, PADL = 30, PADB = 18, PADT = 8;
+const W = 320, H = 132, PADL = 34, PADB = 18, PADT = 8;
+/** 달러 축 눈금 — 0 은 그냥 "0"("0.00" 아님), 나머지는 $ 뺀 금액. */
+export const axUsd = (t: number) => (t === 0 ? '0' : usd(t).replace('$', ''));
 
 /** 축 눈금 2~4개(0 포함), 보기 좋은 값으로 — 범위 안에 0 말고 눈금이 하나는 더 있게(−131~+73 이면 −100 · 0). */
 export function ticks(lo: number, hi: number): number[] {
@@ -135,7 +138,7 @@ export function WeekPnl({ w }: { w: NexusWeek }) {
       table={<table className="nxo-table"><thead><tr><th>날</th><th className="num">검증된 신호</th><th className="num">따리</th><th className="num">합</th></tr></thead><tbody>{w.days.map((d) => <tr key={d.d}><td>{md(d.d)}</td><td className="num">{usd(d.sigUsd)}</td><td className="num">{d.ddariUsd === null ? '—' : `${usd(d.ddariUsd)} (${d.ddariN}판${d.ddariFixed ? `, ${d.ddariFixed}판 시가 평가` : ''})`}</td><td className="num">{usd(dayPnl(d))}</td></tr>)}</tbody></table>}>
       <svg className="nxh-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`7일 모의 손익: 검증된 신호 ${usd(w.sig7)}, 따리 ${usd(w.ddari7)}`}>
         <defs><pattern id="nxh-hatch2" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="4" className="nxh-hatch-d" /></pattern></defs>
-        {ts.map((t) => <g key={t}><line className={t === 0 ? 'nxh-base' : 'nxh-grid'} x1={PADL} x2={W - 4} y1={y(t)} y2={y(t)} /><text className="nxh-ax" x={PADL - 6} y={y(t) + 3} textAnchor="end">{usd(t).replace('$', '')}</text></g>)}
+        {ts.map((t) => <g key={t}><line className={t === 0 ? 'nxh-base' : 'nxh-grid'} x1={PADL} x2={W - 4} y1={y(t)} y2={y(t)} /><text className="nxh-ax" x={PADL - 6} y={y(t) + 3} textAnchor="end">{axUsd(t)}</text></g>)}
         {w.days.map((d, i) => {
           const x = PADL + slot * i + slot / 2;
           return (

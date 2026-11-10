@@ -91,6 +91,8 @@ const OVERRIDES: Record<string, string> = {
   'app/health/page.tsx': path.join(HERE, 'src/ui/nexus/sys/HealthNative.tsx'),
   // 책상: 원본 그대로 + 맨 위 '정하실 일'을 허브 버튼(TabChoice)으로. 원본의 눌리지 않는 결정 표·'결정됨' 칩은 가린다(2026-11-10).
   'app/desk/page.tsx': path.join(HERE, 'src/ui/nexus/desk/DeskNative.tsx'),
+  // 운전 지갑(오너 2026-11-11 가독성): 지갑 표를 열 6개 + 줄 펼침 상세로, 확신은 한국어 칩 하나. 위 숫자 칸은 원본 그대로 옮겨 옴(/opwallets · /drive 탭).
+  'components/obs/screens/opwallets.tsx': path.join(HERE, 'src/ui/nexus/wallets/OpWalletsNative.tsx'),
 };
 /** 대체 화면이 원본에서 빌려 쓰는, 원본이 export 하지 않은 부품 — 변환 단계에서 named export 를 덧붙인다. */
 const EXPOSE: Record<string, string[]> = {
@@ -163,6 +165,17 @@ export function nexusNativePlugin(): Plugin {
           if (!new RegExp(`^function ${n}\\(`, 'm').test(out)) throw new Error(`nexus-native: ${path.relative(dash, file)} 에 ${n} 함수가 없다 — 허브 대체 화면이 빌려 쓰는 부품`);
         }
         out += `\nexport { ${expose.join(', ')} };\n`;
+      }
+      if (file === path.join(dash, 'app/crime/page.tsx')) {
+        // 크라임 매트릭스(?legacy=1 "종목 × 라벨", 열 13개)를 허브판 6열 표 + 줄 펼침 상세로 바꿔 끼운다(오너 2026-11-11 가독성).
+        // 원본 표 블록을 못 찾으면 조용히 원본을 그리지 않고 빌드를 멈춘다 — 원본이 바뀌면 이 자리부터 다시 맞춘다.
+        const a = out.indexOf('<Tb>\n          <table className="obs-tb e2-tb cr-mx">');
+        const b = a < 0 ? -1 : out.indexOf('</Tb>', a);
+        if (a < 0 || b < 0) throw new Error('nexus-native: app/crime/page.tsx 에 "종목 × 라벨" 표(cr-mx) 블록이 없다 — 허브 크라임 매트릭스 패치 자리');
+        out = out.slice(0, a)
+          + '<__HubCrimeMx rows={allRows ? mShown : mShown.slice(0, M_LIMIT)} labels={LABELS} def={def} tierKo={TIER_KO} action={matrixAction} th={tm} now={now} detN={d.detHealth?.n} />'
+          + out.slice(b + '</Tb>'.length);
+        out = `import { HubCrimeMx as __HubCrimeMx } from ${JSON.stringify(path.join(HERE, 'src/ui/nexus/crime/CrimeMx.tsx'))};\n` + out;
       }
       if (file === path.join(dash, 'lib/api.ts')) {
         // ws://<허브 호스트>:8080 은 허브 원점에서 닿지 않는다 — 연결 자체를 하지 않는다(화면은 폴링으로 산다).

@@ -225,3 +225,9 @@
 .nxr .cv-sc-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
 .nxr .cv-scp-sum { margin-top: 6px; line-height: 1.5; } .nxr .cv-scp-sum b { color: var(--tx); font-family: var(--mono); }
 .nxr .cv-scp-f { margin-top: 6px; font-size: var(--cv-f); } .nxr .cv-scp-f summary { cursor: pointer; color: var(--muted); } .nxr .cv-scp-f p { margin: 6px 0 0; line-height: 1.55; }
+/* 우리 쪽 기록 가독성(2026-11-11): 글자 키우고, 점수 없음은 회색 칩 하나(사유는 title), 가격은 오른쪽 정렬 · 소수 한 자리 · 원가격은 흐린 둘째 줄. */
+.nxr .cv-recs .cv-rec { font-size: 16px; line-height: 1.55; padding: 9px 10px; }
+.nxr .cv-recs .cv-rec.head { font-size: 14px; color: var(--muted); }
+.nxr .cv-sc-na { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; color: var(--ev-un, var(--muted)); background: color-mix(in srgb, var(--ev-un, var(--muted)) 12%, transparent); border: 1px solid color-mix(in srgb, var(--ev-un, var(--muted)) 35%, transparent); }
+.nxr .cv-px { display: flex; flex-direction: column; align-items: flex-end; text-align: right; font-variant-numeric: tabular-nums; }
+.nxr .cv-px small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }

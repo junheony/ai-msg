@@ -1,0 +1,43 @@
+/* 크라임 매트릭스 허브판 — 글자 크게 · 줄 간격 넉넉히 · 둘째 줄 흐리게 말줄임. 라벨 색(--lc)은 원본 crime-top.css 의 cr-l0~5 를 그대로 쓴다. */
+.nxr .nxm-wrap { overflow-x: auto; }
+.nxr .obs .nxm-tb { width: 100%; font-size: 17px; line-height: 1.55; }
+.nxr .obs .nxm-tb thead th { font-size: 15px; padding: 10px 14px; }
+.nxr .obs .nxm-tb tbody td { padding: 12px 14px; vertical-align: middle; }
+.nxr .obs .nxm-tb th.r, .nxr .obs .nxm-tb td.r { text-align: right; }
+.nxr .obs .nxm-tb th.l, .nxr .obs .nxm-tb td.l { text-align: left; }
+.nxr .obs .nxm-tb .num { font-variant-numeric: tabular-nums; }
+.nxr .obs .nxm-row { cursor: pointer; }
+.nxr .obs .nxm-row:hover td { background: color-mix(in srgb, var(--tx) 4%, transparent); }
+.nxr .obs .nxm-row.open td { background: color-mix(in srgb, var(--tx) 6%, transparent); }
+.nxr .obs .nxm-row.hi td:first-child { box-shadow: inset 3px 0 0 var(--hub-warn); }
+.nxr .obs .nxm-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nxr .obs .nxm-sym { display: block; font-weight: 700; }
+.nxr .obs .nxm-sub { display: block; color: var(--muted); font-size: 14px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.nxr .obs .nxm-act { display: block; font-weight: 650; max-width: 300px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nxr .obs .nxm-labs { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.nxr .obs .nxm-lab { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 14px; font-weight: 650; white-space: nowrap;
+  color: var(--lc, var(--tx)); background: color-mix(in srgb, var(--lc, var(--tx)) 14%, transparent); border: 1px solid color-mix(in srgb, var(--lc, var(--tx)) 40%, transparent); }
+.nxr .obs .nxm-more { color: var(--muted); font-size: 14px; align-self: center; }
+.nxr .obs .nxm-none { color: var(--faint); }
+.nxr .obs .nxm-cov { display: inline-flex; align-items: center; gap: 10px; justify-content: flex-end; }
+.nxr .obs .nxm-cov .num { min-width: 44px; text-align: right; }
+.nxr .obs .nxm-trk { display: inline-block; width: 90px; height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--tx) 9%, transparent); overflow: hidden; }
+.nxr .obs .nxm-trk > i { display: block; height: 100%; background: var(--muted); border-radius: 5px; }
+.nxr .obs .nxm-trk.ok > i { background: var(--hub-info); }
+.nxr .obs .nxm-chg { font-weight: 650; }
+.nxr .obs .nxm-chg.up { color: var(--hub-ok); }
+.nxr .obs .nxm-chg.down { color: var(--hub-bad); }
+.nxr .obs .nxm-chg sup { color: var(--muted); margin-left: 1px; }
+.nxr .obs .nxm-detail td { padding: 4px 14px 16px; font-size: 15px; line-height: 1.6; }
+.nxr .obs .nxm-detail dl { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 16px; margin: 0; }
+.nxr .obs .nxm-detail dt { color: var(--muted); }
+.nxr .obs .nxm-detail dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.nxr .obs .nxm-detail ul { margin: 0; padding-left: 18px; }
+.nxr .obs .nxm-dots { display: flex; flex-wrap: wrap; gap: 6px; }
+.nxr .obs .nxm-dot { padding: 0 8px; border-radius: 999px; font-size: 14px; color: var(--faint); border: 1px dashed var(--line); }
+.nxr .obs .nxm-dot.on { color: var(--lc); border: 1px solid color-mix(in srgb, var(--lc) 45%, transparent); background: color-mix(in srgb, var(--lc) 12%, transparent); font-weight: 650; }
+@media (max-width: 899px) {
+  .nxr .obs .nxm-tb { font-size: 16px; }
+  .nxr .obs .nxm-act, .nxr .obs .nxm-sub { max-width: 160px; }
+  .nxr .obs .nxm-detail dl { grid-template-columns: 1fr; }
+}
