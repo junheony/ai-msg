@@ -172,10 +172,11 @@ describe('jobs: launch, list, stop, rerun', () => {
   let spawned: { argv: string[]; cwd: string; env: NodeJS.ProcessEnv }[];
   let killed: number[];
   let nextPid: number;
-  const mk = () => createJobs({
+  const mk = (fablePct: number | null = null) => createJobs({
     home, now: () => Date.parse('2026-11-02T03:00:00Z'), selfPid: 10, parentPid: 9, secrets: [TOKEN],
     env: { PATH: '/bin', GITHUB_TOKEN: 'x', DECK_TOKEN_FILE: 'y', HOME: home },
     pickClaude: async () => 'c',
+    fablePct: async () => fablePct,
     spawnDetached: async (argv, o) => { const pid = nextPid++; spawned.push({ argv, cwd: o.cwd, env: o.env }); procs.set(pid, { pid, alive: true, startTime: `st${pid}`, cwd: o.cwd, cmdline: argv.join('\0'), cgroup: '0::/user.slice/x.scope' }); await fs.writeFile(o.logFile, 'started\n'); return pid; },
     proc: async (pid) => procs.get(pid) ?? null,
     kill: (pid) => { killed.push(pid); const p = procs.get(pid); if (p) p.alive = false; },
@@ -200,12 +201,28 @@ describe('jobs: launch, list, stop, rerun', () => {
     expect(spawned[0]!.env.CLAUDE_CONFIG_DIR).toBe(path.join(home, '.claude-c'));
     expect(spawned[0]!.env.GITHUB_TOKEN).toBeUndefined();
     expect(spawned[0]!.env.DECK_TOKEN_FILE).toBeUndefined();
-    expect(spawned[0]!.argv.slice(-1)[0]).toBe('--dangerously-skip-permissions');
+    // no model asked → Fable 5.2 by its exact id (the CLI alias `fable` is still 5.1)
+    expect(spawned[0]!.argv.slice(-3)).toEqual(['--dangerously-skip-permissions', '--model', 'claude-fable-5-2']);
     expect(run).toMatchObject({ engine: 'claude', account: 'c', launchedByMsg: true, alive: true });
     expect(run.pids[0]).toMatchObject({ pid: 4000, source: 'msg', stoppable: true });
     expect(await fs.readFile(path.join(dir, 'pid.txt'), 'utf8')).toBe('4000\n');
     const meta = await fs.readFile(path.join(dir, 'msg-job.json'), 'utf8');
     expect(meta).not.toContain(TOKEN);
+    expect(JSON.parse(meta)).toMatchObject({ model: 'fable' });
+  });
+
+  it('a seat whose Fable week is spent runs Opus on that same seat (not another seat), and says why', async () => {
+    const jobs = mk(100);
+    await jobs.create({ mode: 'msg', engine: 'claude', brief: 'Fix the README typo', title: 'README typo' });
+    expect(spawned[0]!.env.CLAUDE_CONFIG_DIR).toBe(path.join(home, '.claude-c'));
+    expect(spawned[0]!.argv.slice(-2)).toEqual(['--model', 'opus']);
+    const meta = JSON.parse(await fs.readFile(path.join(home, 'jobs', '20261102-readme-typo', 'msg-job.json'), 'utf8'));
+    expect(meta).toMatchObject({ account: 'c', model: 'opus', modelNote: 'Fable 100% 사용 → Opus' });
+    // under the 80 % line Fable stays; a model asked for (Sonnet) is never changed
+    await mk(79).create({ mode: 'msg', engine: 'claude', brief: 'Fix the README typo', title: 'README typo' });
+    expect(spawned[1]!.argv.slice(-1)[0]).toBe('claude-fable-5-2');
+    await mk(100).create({ mode: 'msg', engine: 'claude', model: 'sonnet', brief: 'Fix the README typo', title: 'README typo' });
+    expect(spawned[2]!.argv.slice(-1)[0]).toBe('sonnet');
   });
 
   it('refuses trading briefs, trading modes, trading dirs and secrets', async () => {

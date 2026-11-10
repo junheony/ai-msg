@@ -5,7 +5,7 @@ import {
 } from '../../shared/models';
 import { leftPct, parseIsoUtc, usageOf, type UsageSnapshot } from '../../shared/usage-types';
 import { FABLE_MAX_PCT, WEEKLY_SWITCH_PCT, isLax, noFableWhy, rankCandidates } from './AccountRouter';
-import { LONG_PROMPT, classifyPrompt } from './AutoModel';
+import { AUTO_START_MODEL, LONG_PROMPT, classifyPrompt } from './AutoModel';
 import { GPT_MARGIN_PCT } from './EngineChoice';
 
 /**
@@ -180,11 +180,11 @@ const claudeBase = (l: ClaudeLimits, nowMs: number) =>
   ({ current: null, usage: l.usage, nowMs, lastTurnAtMs: null, justCompacted: false, cooldownUntilMs: l.cooldownUntilMs, protectedAccount: l.protectedAccount, accounts: l.accounts });
 
 /**
- * Claude with model 자동 — exactly chooseAutoModel's steps from the difficulty: Fable / Opus / Sonnet; no Fable-eligible
- * account → Opus (unless a lax install simply does not know); best weekly ≥ WEEKLY_SWITCH_PCT → one step down.
+ * Claude with model 자동 — exactly chooseAutoModel's steps: every difficulty starts on Fable (AUTO_START_MODEL); no
+ * Fable-eligible account → Opus (unless a lax install simply does not know); best weekly ≥ WEEKLY_SWITCH_PCT → one step down.
  */
-export function claudeAutoModel(difficulty: TaskDifficulty, l: ClaudeLimits, nowMs: number): { model: ClaudeModel; notes: string[] } {
-  let model: ClaudeModel = difficulty === 'hard' ? 'fable' : difficulty === 'medium' ? 'opus' : 'sonnet';
+export function claudeAutoModel(_difficulty: TaskDifficulty, l: ClaudeLimits, nowMs: number): { model: ClaudeModel; notes: string[] } {
+  let model: ClaudeModel = AUTO_START_MODEL;
   const notes: string[] = [];
   const base = claudeBase(l, nowMs);
   const fable = model === 'fable' ? rankCandidates({ ...base, needFable: true }) : null;
@@ -347,12 +347,10 @@ function cellOf(task: Task, grok: GrokModel, claude: { model: ClaudeModel; notes
     return [...pair, ...(task.kind === 'explain' ? [{ engine: 'gemini', model: 'gemini-pro', note: '읽기 전용 분석' } as Cand] : [])];
   }
   const easy = task.difficulty === 'easy';
-  // Chat / explain / easy lookups stay on fast models (Sonnet · Flash · Sol). Only build/design·hard keep Opus/Fable/Astra.
-  // claudeAutoModel may still classify a long explain as medium→Opus; for explain we pin Claude to Sonnet so the
-  // pane feels like a concise assistant (docs: feat/concise-mode). Capability / limit filters still apply below.
+  // Explain / easy lookups: Claude on claudeAutoModel's model like every other kind — Fable 5.2 (owner, 2026-11-10:
+  // "전부다"; the Sonnet pin of feat/concise-mode is gone), then the fast models (Flash · Sol). Filters still apply below.
   if (task.kind === 'explain') {
-    const Cfast: Cand = { engine: 'claude', model: 'sonnet', ...note };
-    return [Cfast, { engine: 'gemini', model: easy ? 'gemini-flash' : 'gemini-pro' }, { engine: 'codex', model: 'gpt-6-sol' }, G];
+    return [C, { engine: 'gemini', model: easy ? 'gemini-flash' : 'gemini-pro' }, { engine: 'codex', model: 'gpt-6-sol' }, G];
   }
   return [C, { engine: 'codex', model: 'gpt-6-sol' }, G];
 }
@@ -360,7 +358,7 @@ function cellOf(task: Task, grok: GrokModel, claude: { model: ClaudeModel; notes
 /** An engine picked with model 자동 whose engine the cell does not list (Gemini on build, Grok on hard): its own default by difficulty. */
 function engineDefault(engine: EngineKind, d: TaskDifficulty, grok: GrokModel): AnyModel {
   switch (engine) {
-    case 'claude': return d === 'hard' ? 'fable' : d === 'medium' ? 'opus' : 'sonnet';
+    case 'claude': return AUTO_START_MODEL;
     case 'codex': return d === 'hard' ? 'gpt-6-astra' : 'gpt-6-sol';
     case 'gemini': return d === 'easy' ? 'gemini-flash' : 'gemini-pro';
     case 'grok': return grok;

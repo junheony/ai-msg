@@ -10,7 +10,7 @@ import { createLoop, kstDay, loopPaths, type Pick } from './loop';
 import { createSeatQueue } from './seats';
 import { createLearn } from './loop-learn';
 import { createBoss, type WeeklyHeadlines } from './boss';
-import { createRouter, quotaFromDeck, sonnetJudge } from './router';
+import { createRouter, fableJudge, quotaFromDeck } from './router';
 import { createRsiLog } from './rsi-log';
 import { createUsageAudit } from './usageAudit';
 import { createVerify } from './verify';
@@ -38,12 +38,12 @@ export function createLearnLive(o: { home: string; root: string; approvals: Appr
   });
 }
 
-/** The router: rules, and Sonnet (no tools, no saved session) only when the rules are unsure. Quota from usage-deck. */
+/** The router: rules, and Fable 5.2 (no tools, no saved session) only when the rules are unsure. Quota from usage-deck. */
 export function createRouterLive(o: { home: string; root: string; judge?: boolean }) {
   return createRouter({
     home: o.home, root: o.root,
     quota: async () => quotaFromDeck(JSON.parse(await fs.readFile(path.join(o.home, '.local', 'state', 'usage-deck', 'state.json'), 'utf8'))),
-    judge: o.judge === false ? null : { by: 'sonnet', run: sonnetJudge({ home: o.home, timeoutMs: 60_000 }) },
+    judge: o.judge === false ? null : { by: 'fable', run: fableJudge({ home: o.home, timeoutMs: 60_000 }) },
   });
 }
 
@@ -102,7 +102,7 @@ export function createLoopLive(o: { home: string; root: string; jobs: JobsServic
     root: o.root, home: o.home, jobs: { ...o.jobs, brief: async (id: string) => briefOnly((await o.jobs.read(id, 'brief')).text ?? '') || null }, approvals: o.approvals,
     learn: createLearnLive(o),
     router: o.router ?? createRouterLive(o),
-    // 검증 on another seat (Sonnet, then hermes); every verdict also lands in the org grades log the 개요 counts
+    // 검증 on another seat (Fable 5.2 or Opus, then hermes); every verdict also lands in the org grades log the 개요 counts
     verify: createVerify({ home: o.home, dir, secrets: o.secrets ?? [] }),
     log: createRsiLog({ home: o.home, root: o.root, secrets: o.secrets ?? [] }),
     worktree: loopWorktree(o.home),

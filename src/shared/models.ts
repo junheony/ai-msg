@@ -75,12 +75,12 @@ export function modelLabelOf(model: string): string {
 /**
  * Picker rows: exact versions. Claude names/ids from the SDK's `supportedModels()` (agent-sdk 0.3.285, account B,
  * 2026-10-01): opus → claude-opus-5-5 "Opus 5.5", sonnet → claude-sonnet-5-5 "Sonnet 5.5", claude-fable-5-1
- * "Fable 5.1". GPT names from codex-cli 0.159.2's ~/.codex/models_cache.json (display_name).
+ * "Fable 5.1" (Fable is claude-fable-5-2 "Fable 5.2" since 2026-11-10, ModelPolicy.MODEL_ARG). GPT names from codex-cli 0.159.2's ~/.codex/models_cache.json (display_name).
  */
 export const MODEL_INFO: Record<AnyModel, { name: string; description: string }> = {
   opus: { name: 'Opus 5.5', description: '복잡한 작업과 일상 작업 모두에 · Fable 여유가 없을 때 대신 실행' },
   sonnet: { name: 'Sonnet 5.5', description: '간단한 작업에 가장 효율적' },
-  fable: { name: 'Fable 5.1', description: '기본 모델 · 가장 뛰어난 추론 · Fable 주간 80% 넘으면 Opus 로' },
+  fable: { name: 'Fable 5.2', description: '기본 모델 · 가장 뛰어난 추론 · Fable 주간 80% 넘으면 Opus 로' },
   'gpt-6-sol': { name: 'GPT-6.1-Sol', description: '코딩과 일상 작업의 주력 모델' },
   'gpt-6-astra': { name: 'GPT-6-Astra', description: '가장 까다로운 작업용 최상위 모델' },
   'gemini-pro': { name: 'Gemini 4 Argon', description: 'agy(Antigravity CLI) 의 gemini-4-argon · 가장 뛰어난 Gemini' },

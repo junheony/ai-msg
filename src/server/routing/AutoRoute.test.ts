@@ -283,10 +283,11 @@ describe('engineState', () => {
 
 describe('chooseRoute — table (§4 + §10)', () => {
   it.each<[string, string, string]>([
-    ['explain · easy', P.explainEasy, 'claude/sonnet/medium'],
-    ['explain · medium', P.explainMedium, 'claude/sonnet/medium'],
-    ['build · easy', P.buildEasy, 'claude/sonnet/medium'],
-    ['build · medium', P.buildMedium, 'claude/opus/high'],
+    // every difficulty starts on Fable 5.2 (owner, 2026-11-10)
+    ['explain · easy', P.explainEasy, 'claude/fable/high'],
+    ['explain · medium', P.explainMedium, 'claude/fable/high'],
+    ['build · easy', P.buildEasy, 'claude/fable/high'],
+    ['build · medium', P.buildMedium, 'claude/fable/high'],
     ['design · hard', P.designHard, 'claude/fable/high'],
     ['explain · hard', P.explainHard, 'claude/fable/high'],
     ['build · hard', P.buildHard, 'claude/fable/high'],
@@ -344,7 +345,7 @@ describe('chooseRoute — table (§4 + §10)', () => {
 
   it('build never goes to Gemini (no shell)', () => {
     const d = route(P.buildMedium, {}, { claude: CLAUDE_BLOCKED, gpt: GPT_BLOCKED, grok: GROK_BLOCKED });
-    expect(d).toEqual({ kind: 'no_route', reasons: { claude: CB, codex: 'GPT 주간 10% 남음', gemini: '셸 필요', grok: 'Grok 쿨다운 중' } });
+    expect(d).toEqual({ kind: 'no_route', reasons: { claude: `Fable 잔여량 모름(usage-deck 값 없음) · ${CB}`, codex: 'GPT 주간 10% 남음', gemini: '셸 필요', grok: 'Grok 쿨다운 중' } });
     // a question with a shell cue is build too: Gemini is left out
     expect(picked(route('테스트 왜 실패해?', {}, { claude: CLAUDE_BLOCKED }))).toBe('codex/gpt-6-sol/low');
   });
@@ -354,13 +355,13 @@ describe('chooseRoute — table (§4 + §10)', () => {
     expect(picked(route(P.explainEasy, {}, lim))).toBe('grok/grok-4.7/low');
     const d = route(P.explainEasy, { images: 1 }, lim);
     expect(d).toMatchObject({ kind: 'no_route', reasons: { grok: '이미지 입력 불가' } });
-    expect(route('이 스크린샷 뭐야?', { images: 1 })).toMatchObject({ kind: 'route', engine: 'claude', reason: '자동 · 설명 · 이미지 첨부 → Claude Sonnet' });
+    expect(route('이 스크린샷 뭐야?', { images: 1 })).toMatchObject({ kind: 'route', engine: 'claude', reason: '자동 · 설명 · 이미지 첨부 → Claude Fable' });
   });
 
   it('badge: Claude 88 % → GPT by the balance; Claude kept → its step-down is named', () => {
     expect(route(P.buildMedium, {}, { claude: { weekly: 88 } })).toMatchObject({ kind: 'route', reason: '자동 · 구현 · Claude 12% 남음 · GPT 60% 남음 → GPT Sol' });
-    expect(route(P.buildMedium, {}, { claude: { weekly: 88 }, gpt: { weeklyUsedPct: 80 } })).toMatchObject({ engine: 'claude', model: 'sonnet', effort: 'medium', reason: '자동 · 구현 · Claude 주간 12% 남음 → Claude Sonnet' });
-    expect(route(P.buildMedium)).toMatchObject({ reason: '자동 · 구현 → Claude Opus' });
+    expect(route(P.buildMedium, {}, { claude: { weekly: 88 }, gpt: { weeklyUsedPct: 80 } })).toMatchObject({ engine: 'claude', model: 'opus', effort: 'high', reason: '자동 · 구현 · Claude 주간 12% 남음 → Claude Opus' });
+    expect(route(P.buildMedium)).toMatchObject({ reason: '자동 · 구현 → Claude Fable' });
   });
 
   it('hard: Fable out → GPT Astra before a lower Claude (the one exception), with the cause in the badge', () => {
@@ -385,7 +386,7 @@ describe('chooseRoute — table (§4 + §10)', () => {
 
   it('capability: not installed / not logged in is a filter, before the limit state', () => {
     const lim: LimitOpts = { claude: CLAUDE_BLOCKED, gemini: { loggedIn: false }, gpt: { installed: false }, grok: { installed: false } };
-    expect(route(P.explainEasy, {}, lim)).toEqual({ kind: 'no_route', reasons: { claude: CB, codex: 'codex CLI 없음', gemini: 'Gemini 로그인 없음', grok: 'grok CLI 없음' } });
+    expect(route(P.explainEasy, {}, lim)).toEqual({ kind: 'no_route', reasons: { claude: `Fable 잔여량 모름(usage-deck 값 없음) · ${CB}`, codex: 'codex CLI 없음', gemini: 'Gemini 로그인 없음', grok: 'grok CLI 없음' } });
   });
 
   it('cwd outside HOME: a plain question still may go to Gemini', () => {
@@ -399,7 +400,7 @@ describe('chooseRoute — unknown (§10-6)', () => {
   });
   it('no ok candidate: the first candidate when unknown (no 한도 불명 note)', () => {
     const d = route(P.buildMedium, {}, { claude: { status: 'down' }, gpt: GPT_BLOCKED, grok: GROK_BLOCKED });
-    expect(d).toMatchObject({ kind: 'route', engine: 'claude', model: 'opus', reason: '자동 · 구현 → Claude Opus' });
+    expect(d).toMatchObject({ kind: 'route', engine: 'claude', model: 'opus', reason: '자동 · 구현 · Fable 잔여량 모름(usage-deck 값 없음) → Claude Opus' });
   });
   it('then the other unknowns, with 한도 불명', () => {
     const d = route(P.buildMedium, {}, { claude: CLAUDE_BLOCKED, gpt: { weeklyUsedPct: null }, grok: GROK_BLOCKED });
@@ -415,7 +416,7 @@ describe('chooseRoute — unknown (§10-6)', () => {
 describe('chooseRoute — Grok is the very last resort', () => {
   it('every unknown comes before an ok Grok', () => {
     // the cell's first (Claude) unknown → Claude, no note
-    expect(route(P.buildMedium, {}, { claude: { status: 'down' }, gpt: GPT_BLOCKED })).toMatchObject({ engine: 'claude', model: 'opus', reason: '자동 · 구현 → Claude Opus' });
+    expect(route(P.buildMedium, {}, { claude: { status: 'down' }, gpt: GPT_BLOCKED })).toMatchObject({ engine: 'claude', model: 'opus', reason: '자동 · 구현 · Fable 잔여량 모름(usage-deck 값 없음) → Claude Opus' });
     // the other unknowns → 한도 불명
     expect(route(P.buildMedium, {}, { claude: CLAUDE_BLOCKED, gpt: { weeklyUsedPct: null } })).toMatchObject({ engine: 'codex', reason: '자동 · 구현 · 한도 불명 → GPT Sol' });
     expect(route(P.explainEasy, {}, { claude: CLAUDE_BLOCKED, gemini: { observedAtMs: null }, gpt: GPT_BLOCKED })).toMatchObject({ engine: 'gemini', reason: '자동 · 설명 · 한도 불명 → Gemini Flash' });
@@ -431,11 +432,11 @@ describe('chooseRoute — Claude↔GPT balance (§10-7, the existing chooseEngin
   it.each<[number, number, string]>([
     [75, 40, 'codex/gpt-6-sol/medium'], // Claude 25 % left, GPT 60 ≥ 25 + 10
     [71, 61, 'codex/gpt-6-sol/medium'], // 29 left, GPT 39 = 29 + 10: exactly the margin
-    [71, 62, 'claude/opus/high'], // GPT 38 < 39
+    [71, 62, 'claude/fable/high'], // GPT 38 < 39
     [40, 30, 'codex/gpt-6-sol/medium'], // no low-water line (the existing chooseEngine rule): 60 left vs GPT 70
-    [40, 31, 'claude/opus/high'], // GPT 69 < 70
+    [40, 31, 'claude/fable/high'], // GPT 69 < 70
     [88, 77, 'codex/gpt-6-sol/medium'], // Claude 12 left (Sonnet), GPT 23 ≥ 22
-    [88, 79, 'claude/sonnet/medium'], // GPT 21 < 22: Claude, one step down (chooseAutoModel)
+    [88, 79, 'claude/opus/high'], // GPT 21 < 22: Claude, one step down (chooseAutoModel: Fable → Opus)
     [94, 84, 'codex/gpt-6-sol/medium'], // 6 left, GPT 16 ≥ 16
   ])('build · medium: Claude weekly %d, GPT %d → %s', (cw, gw, want) => {
     expect(picked(route(P.buildMedium, {}, { claude: { weekly: cw }, gpt: { weeklyUsedPct: gw } }))).toBe(want);
@@ -443,7 +444,7 @@ describe('chooseRoute — Claude↔GPT balance (§10-7, the existing chooseEngin
 
   it('lax Claude (no usage-deck): Claude, no balance against GPT', () => {
     const lax: UsageSnapshot = { ...claudeUsage({ status: 'down' }), usageSource: 'none' };
-    expect(picked(route(P.buildMedium, {}, { claudeUsage: lax, gpt: { weeklyUsedPct: 0 } }))).toBe('claude/opus/high');
+    expect(picked(route(P.buildMedium, {}, { claudeUsage: lax, gpt: { weeklyUsedPct: 0 } }))).toBe('claude/fable/high');
     expect(picked(route(P.designHard, {}, { claudeUsage: lax }))).toBe('claude/fable/high');
   });
 
@@ -530,7 +531,7 @@ describe('chooseRoute — engine and model, direct or 자동 (§7, §10-11)', ()
     ['gemini', P.explainHard, 'gemini/gemini-pro/high'],
     ['codex', P.buildEasy, 'codex/gpt-6-sol/low'],
     ['codex', P.designHard, 'codex/gpt-6-astra/high'],
-    ['claude', P.explainEasy, 'claude/sonnet/medium'],
+    ['claude', P.explainEasy, 'claude/fable/high'],
     ['claude', P.designHard, 'claude/fable/high'],
   ])('engine %s + model 자동: that engine\'s column (%s) → %s', (engine, text, want) => {
     expect(picked(route(text, { engine }))).toBe(want);
@@ -555,9 +556,9 @@ describe('chooseRoute — engine and model, direct or 자동 (§7, §10-11)', ()
     ['hard · 88', P.designHard, { weekly: 88 }, 'opus'],
     ['hard · 88 · Fable 85', P.designHard, { weekly: 88, fable: 85 }, 'sonnet'],
     ['hard · Fable 85', P.designHard, { fable: 85 }, 'opus'],
-    ['medium · 88', P.buildMedium, { weekly: 88 }, 'sonnet'],
-    ['medium · 94', P.buildMedium, { weekly: 94 }, 'sonnet'],
-    ['easy · 88', P.buildEasy, { weekly: 88 }, 'sonnet'],
+    ['medium · 88', P.buildMedium, { weekly: 88 }, 'opus'],
+    ['medium · 94', P.buildMedium, { weekly: 94 }, 'opus'],
+    ['easy · 88', P.buildEasy, { weekly: 88 }, 'opus'],
     ['medium · 95 (no account)', P.buildMedium, { weekly: 95 }, 'opus'],
     ['hard · Fable unknown (deck)', P.designHard, { fable: null }, 'opus'],
   ])('engine Claude + model 자동 = chooseAutoModel: %s → %s', (_n, text, claude, model) => {
@@ -598,21 +599,21 @@ describe('chooseRoute — engine and model, direct or 자동 (§7, §10-11)', ()
 
 describe('chooseRoute — commander (§1, §10-10)', () => {
   it('Claude only, whatever the limits elsewhere', () => {
-    expect(picked(route(P.buildMedium, { commander: true }, { claude: { weekly: 75 }, gpt: { weeklyUsedPct: 0 } }))).toBe('claude/opus/high');
-    expect(picked(route(P.buildMedium, { commander: true, autoEngines: ['codex'] }))).toBe('claude/opus/high');
+    expect(picked(route(P.buildMedium, { commander: true }, { claude: { weekly: 75 }, gpt: { weeklyUsedPct: 0 } }))).toBe('claude/fable/high');
+    expect(picked(route(P.buildMedium, { commander: true, autoEngines: ['codex'] }))).toBe('claude/fable/high');
     expect(picked(route(P.designHard, { commander: true }, { claude: { fable: 85 } }))).toBe('claude/opus/high');
-    expect(picked(route(P.buildMedium, { commander: true, engine: 'codex' }))).toBe('claude/opus/high');
-    expect(picked(route(P.buildMedium, { commander: true, excludeEngines: ['claude'] }))).toBe('claude/opus/high');
+    expect(picked(route(P.buildMedium, { commander: true, engine: 'codex' }))).toBe('claude/fable/high');
+    expect(picked(route(P.buildMedium, { commander: true, excludeEngines: ['claude'] }))).toBe('claude/fable/high');
   });
   it('Claude 85–94 %: not blocked — the model steps down (chooseAutoModel)', () => {
-    expect(route(P.buildMedium, { commander: true }, { claude: { weekly: 88 } })).toMatchObject({ engine: 'claude', model: 'sonnet', effort: 'medium', reason: '자동 · 구현 · 총사령탑 · Claude 주간 12% 남음 → Claude Sonnet' });
+    expect(route(P.buildMedium, { commander: true }, { claude: { weekly: 88 } })).toMatchObject({ engine: 'claude', model: 'opus', effort: 'high', reason: '자동 · 구현 · 총사령탑 · Claude 주간 12% 남음 → Claude Opus' });
     expect(picked(route(P.designHard, { commander: true }, { claude: { weekly: 88 } }))).toBe('claude/opus/high');
   });
   it('a non-Claude model picked is ignored (said in why) and Claude goes 자동; a Claude model is kept', () => {
     const d = route(P.buildMedium, { commander: true, engine: 'codex', model: 'gpt-6-astra' });
-    expect(picked(d)).toBe('claude/opus/high');
+    expect(picked(d)).toBe('claude/fable/high');
     expect(d.kind === 'route' && d.why.join('\n')).toContain('GPT Astra 지정 무시: 총사령탑 턴은 Claude 만');
-    expect(picked(route(P.buildMedium, { commander: true, model: 'gemini-pro' }, { claude: { weekly: 88 } }))).toBe('claude/sonnet/medium');
+    expect(picked(route(P.buildMedium, { commander: true, model: 'gemini-pro' }, { claude: { weekly: 88 } }))).toBe('claude/opus/high');
     expect(picked(route(P.buildMedium, { commander: true, model: 'fable' }))).toBe('claude/fable/high');
     expect(picked(route(P.buildMedium, { commander: true, model: 'opus', effort: 'low' }))).toBe('claude/opus/low');
     expect('fit' in route(P.buildMedium, { commander: true, model: 'opus' })).toBe(false);
@@ -655,7 +656,7 @@ describe('chooseRoute — determinism and no_route', () => {
 
   it('everything blocked → no_route with a reason per engine', () => {
     const d = route(P.explainEasy, {}, { claude: CLAUDE_BLOCKED, gpt: GPT_BLOCKED, gemini: GEMINI_BLOCKED, grok: GROK_BLOCKED });
-    expect(d).toEqual({ kind: 'no_route', reasons: { claude: CB, codex: 'GPT 주간 10% 남음', gemini: 'Gemini Flash 5% 남음', grok: 'Grok 쿨다운 중' } });
+    expect(d).toEqual({ kind: 'no_route', reasons: { claude: `Fable 잔여량 모름(usage-deck 값 없음) · ${CB}`, codex: 'GPT 주간 10% 남음', gemini: 'Gemini Flash 5% 남음', grok: 'Grok 쿨다운 중' } });
   });
 
   it('hard: Claude reasons name both Fable and Opus causes', () => {

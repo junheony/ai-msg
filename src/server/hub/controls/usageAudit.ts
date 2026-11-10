@@ -55,14 +55,12 @@ export function auditItems(f: AuditFacts): AuditItem[] {
   const out: AuditItem[] = [];
   const add = (i: AuditItem) => out.push(i);
 
-  // Claude seats: a seat near its week shifts work away; Opus/Fable output that the router would give Sonnet is the saving
+  // Claude seats: a seat near its week shifts work away. Fable 5.2 is the default model (owner, 2026-11-10), so a big
+  // Opus/Fable share is the policy, not a finding; a seat whose Fable is spent runs Opus at launch (jobs.launch).
   for (const s of f.seats) {
     const total = Object.values(s.out).reduce((a, b) => a + b, 0);
-    const big = (s.out.opus ?? 0) + (s.out.fable ?? 0);
-    const share = total ? big / total : 0;
     if ((s.weeklyPct ?? 0) >= 80) add({ area: 'Claude', name: `계정 ${s.id}`, verdict: '축소', why: `주간 ${s.weeklyPct}% — 이 좌석으로 가는 루프·잡을 다른 좌석으로 (claude-pick 가 고르는 기준에 맡기고 고정 배정 빼기)`, saving: `한도 도달 전 ${Math.max(0, 100 - (s.weeklyPct ?? 0))}% 여유 확보`, weight: 50 });
-    if ((s.fablePct ?? 0) >= 95) add({ area: 'Claude', name: `계정 ${s.id} Fable`, verdict: '축소', why: `Fable 주간 ${s.fablePct}% (한도) — Fable 은 디자인 작업만(라우터 규칙), 나머지는 Opus/Sonnet`, saving: 'Fable 한도 초과로 인한 실패·대기 없앰', weight: 40 });
-    if (total > 0 && share >= 0.6) add({ area: 'Claude', name: `계정 ${s.id} 모델 배분`, verdict: '축소', why: `7일 출력 ${fmtTok(total)} 중 Opus·Fable ${Math.round(share * 100)}% — 코드 소규모·운영·리서치는 라우터가 Sonnet 으로 보냄`, saving: `Opus·Fable 출력 ${fmtTok(big)} 중 일부(운영·리서치 몫)를 Sonnet 으로 (추정)`, weight: 30 + Math.round(share * 10) });
+    if ((s.fablePct ?? 0) >= 95) add({ area: 'Claude', name: `계정 ${s.id} Fable`, verdict: '축소', why: `Fable 주간 ${s.fablePct}% (한도) — 이 좌석의 잡·채점은 리셋까지 Opus 로 자동 대체(다른 좌석의 Fable 로 몰지 않음)`, saving: 'Fable 한도 초과로 인한 실패·대기 없앰', weight: 40 });
     if ((s.weeklyPct ?? 100) < 30 && total > 0) add({ area: 'Claude', name: `계정 ${s.id}`, verdict: '유지', why: `주간 ${s.weeklyPct}%로 여유 — 다른 좌석이 차면 여기로`, saving: '—', weight: 1 });
   }
   if (f.codexWeeklyPct !== null) {

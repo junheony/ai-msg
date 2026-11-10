@@ -48,7 +48,7 @@ describe('claude argv / env', () => {
     const { s } = await turn({ account: 'b', model: 'fable', resumeSessionId: SID }, { baseEnv: { PATH: '/bin', ANTHROPIC_API_KEY: 'k' } });
     expect(s.cwd).toBe('/w');
     expect(s.env).toEqual({ PATH: '/bin', CLAUDE_CONFIG_DIR: '/h/.claude-b', MCP_TOOL_TIMEOUT: String(MCP_TOOL_TIMEOUT_MS) });
-    expect(argValue(s.args, '--model')).toBe('claude-fable-5-1');
+    expect(argValue(s.args, '--model')).toBe('claude-fable-5-2');
     expect(s.args).not.toContain('--effort');
     expect(argValue(s.args, '--resume')).toBe(SID);
     expect(argValue(s.args, '--permission-mode')).toBe('default');

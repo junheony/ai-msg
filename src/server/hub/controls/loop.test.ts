@@ -216,7 +216,7 @@ describe('self-improvement loop', () => {
       goals: async () => [{ ...gap('quant', [{ level: 'down', text: 'x', since: '' }]), goals: ['Annual return on deployed capital +30%', 'PASS여도 G2(소액 라이브)는 사용자 승인'] }, gap('msg')] });
     await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 1 }));
     t += 60_000;
-    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', goal: 'quant', engine: 'claude', model: 'sonnet' });
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', goal: 'quant', engine: 'claude', model: 'fable' });
     expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', goal: 'msg' });
     expect(spawned).toHaveLength(2);
     expect((await loop.tick()).at(-1)!.act).not.toBe('launched');
@@ -298,9 +298,9 @@ describe('self-improvement loop', () => {
     await job('a', '## 다음 단계\n- jobs.ts 리팩터 (여러 파일) 구현과 테스트\nSTATUS: DONE');
     t += 60_000;
     const d = (await loop.tick()).at(-1)!;
-    expect(d).toMatchObject({ act: 'launched', engine: 'claude', model: 'opus' });
-    expect(d.route).toContain('Opus');
-    expect(spawned[0]!.argv.join(' ')).toContain('--model opus');
+    expect(d).toMatchObject({ act: 'launched', engine: 'claude', model: 'fable' });
+    expect(d.route).toContain('Fable');
+    expect(spawned[0]!.argv.join(' ')).toContain('--model claude-fable-5-2');
     expect((await fs.readFile(router.paths.verdicts, 'utf8')).trim().split('\n')).toHaveLength(1);
     // a full Claude week: the seat check sends it to Codex whatever the router said
     await finish('## 다음 단계\n- 또 리팩터 (여러 파일)\nSTATUS: DONE');
@@ -352,7 +352,7 @@ describe('self-improvement loop', () => {
     expect(JSON.parse(await fs.readFile(path.join(root, 'approvals', 'pending', pend[0]!), 'utf8'))).toMatchObject({ from: 'msg-loop' });
   });
 
-  it('skips the main checkout (no worktree maker); a run with no folder goes on in its job folder on Sonnet', async () => {
+  it('skips the main checkout (no worktree maker); a run with no folder goes on in its job folder on Fable', async () => {
     const { loop } = mk();
     await loop.setEnabled(true);
     t += 60_000;
@@ -361,7 +361,7 @@ describe('self-improvement loop', () => {
     t += 60_000;
     const ds = [...(await loop.tick()), ...(await loop.tick())];
     expect(ds.map((d) => d.act).filter((a) => a !== 'busy').sort()).toEqual(['launched', 'not-worktree']);
-    expect(ds.find((d) => d.act === 'launched')).toMatchObject({ run: 'jobs:b', engine: 'claude', model: 'sonnet' });
+    expect(ds.find((d) => d.act === 'launched')).toMatchObject({ run: 'jobs:b', engine: 'claude', model: 'fable' });
     expect(ds.find((d) => d.act === 'not-worktree')).toMatchObject({ run: 'jobs:a' });
     expect(spawned).toHaveLength(1);
   });

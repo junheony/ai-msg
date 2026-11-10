@@ -3,8 +3,10 @@
  * quota: when a recent job log says "hit your usage limit … try again at <time>", both are greyed out until then and
  * Claude is suggested. Claude's state comes from the deck usage snapshot (per seat: 5h / weekly).
  */
+import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { FABLE_MAX_PCT, MODEL_ARG } from '../../routing/ModelPolicy';
 
 export const ENGINES = ['claude', 'codex', 'hermes'] as const;
 export type EngineId = (typeof ENGINES)[number];
@@ -17,6 +19,62 @@ export const isEngine = (v: unknown): v is EngineId => typeof v === 'string' && 
 export const CLAUDE_ACCOUNTS: Record<'a' | 'b' | 'c', string> = { a: '.claude', b: '.claude-b', c: '.claude-c' };
 export type ClaudeAccount = keyof typeof CLAUDE_ACCOUNTS;
 export const isClaudeAccount = (v: string): v is ClaudeAccount => v === 'a' || v === 'b' || v === 'c';
+
+/**
+ * Fable 5.2 is every hub launch's default (owner, 2026-11-10). `--model` gets the exact id: the CLI alias `fable` still
+ * resolves to claude-fable-5-1 (CLI 2.1.312, 2026-11-10).
+ */
+export const DEFAULT_HUB_MODEL: ClaudeModel = 'fable';
+export const cliModel = (m: ClaudeModel): string => (m === 'fable' ? MODEL_ARG.fable : m);
+/** A Claude turn refused because the account's Fable week is spent (`claude -p` result / stdout). */
+export const FABLE_LIMIT_RE = /reached your Fable limit/i;
+
+const DECK_CARD: Record<ClaudeAccount, string> = { a: 'claude:main', b: 'claude:second', c: 'claude:third' };
+
+/** Fable (7d) used % per account from usage-deck's state.json (`Fable (7d)` row of claude:main/second/third); null = unknown. */
+export function fablePctFromDeck(raw: unknown): Record<ClaudeAccount, number | null> {
+  const cards = (raw as { providers?: { claude?: { cards?: { id?: string; status?: string; rows?: { label?: string; used?: number; cap?: number }[] }[] } } })?.providers?.claude?.cards ?? [];
+  const out: Record<ClaudeAccount, number | null> = { a: null, b: null, c: null };
+  for (const a of ['a', 'b', 'c'] as const) {
+    const c = cards.find((x) => x.id === DECK_CARD[a]);
+    const r = c?.status === 'ok' ? c.rows?.find((x) => /^fable/i.test(x.label ?? '')) : undefined;
+    out[a] = r && typeof r.used === 'number' && r.cap ? (r.used / r.cap) * 100 : null;
+  }
+  return out;
+}
+
+export async function readFablePct(home: string): Promise<Record<ClaudeAccount, number | null>> {
+  try { return fablePctFromDeck(JSON.parse(await fs.readFile(path.join(home, '.local', 'state', 'usage-deck', 'state.json'), 'utf8'))); } catch { return { a: null, b: null, c: null }; }
+}
+
+/**
+ * The model one account runs: Fable while that account's Fable week is under FABLE_MAX_PCT (as chat's resolveModel),
+ * else Opus on the same account — the work stays spread over the seats claude-pick chose, never piled onto the one
+ * seat that still has Fable. Unknown (no deck value) keeps Fable; a refused turn is retried on Opus (claudeOnce).
+ */
+export function seatModel(wanted: ClaudeModel, fableUsedPct: number | null): { model: ClaudeModel; note: string | null } {
+  if (wanted !== 'fable' || fableUsedPct === null || fableUsedPct < FABLE_MAX_PCT) return { model: wanted, note: null };
+  return { model: 'opus', note: `Fable ${Math.round(fableUsedPct)}% 사용 → Opus` };
+}
+
+/**
+ * One `claude -p` answer with no tools and no saved session (the router's and the grader's judges): Fable 5.2 unless the
+ * seat's Fable is spent, and once more on Opus when the Fable turn is refused for the limit.
+ */
+export function claudeOnce(o: { home: string; prompt: string; account?: ClaudeAccount; timeoutMs: number; maxBuffer: number }): Promise<{ text: string; model: ClaudeModel }> {
+  const env = { ...process.env, ...(o.account ? { CLAUDE_CONFIG_DIR: path.join(o.home, CLAUDE_ACCOUNTS[o.account]) } : {}) };
+  const run = (m: ClaudeModel) => new Promise<{ text: string; model: ClaudeModel }>((resolve, reject) => {
+    execFile(path.join(o.home, '.local', 'bin', 'claude'), ['-p', o.prompt, '--model', cliModel(m), '--tools', '', '--no-session-persistence', '--output-format', 'text'],
+      { timeout: o.timeoutMs, env, maxBuffer: o.maxBuffer }, (err, stdout, stderr) => {
+        if (!err) return resolve({ text: String(stdout), model: m });
+        reject(Object.assign(err, { fableLimit: m === 'fable' && FABLE_LIMIT_RE.test(`${stdout}\n${stderr}`) }));
+      });
+  });
+  return readFablePct(o.home).then((pct) => {
+    const first = seatModel('fable', pct[o.account ?? 'a']).model;
+    return run(first).catch((err: Error & { fableLimit?: boolean }) => (err.fableLimit ? run('opus') : Promise.reject(err)));
+  });
+}
 
 export interface EngineState {
   id: EngineId;
@@ -119,11 +177,11 @@ export function suggestEngine(states: EngineState[], wanted?: EngineId): EngineI
   return 'claude';
 }
 
-/** argv for an engine. `prompt` is the one-line instruction that points the agent at BRIEF.md. */
+/** argv for an engine. `prompt` is the one-line instruction that points the agent at BRIEF.md. Claude's model as cliModel. */
 export function engineArgv(home: string, engine: EngineId, prompt: string, model?: ClaudeModel): string[] {
   const bin = (n: string) => path.join(home, '.local', 'bin', n);
   switch (engine) {
-    case 'claude': return [bin('claude'), '-p', prompt, '--dangerously-skip-permissions', ...(model ? ['--model', model] : [])];
+    case 'claude': return [bin('claude'), '-p', prompt, '--dangerously-skip-permissions', ...(model ? ['--model', cliModel(model)] : [])];
     case 'codex': return [bin('codex'), 'exec', '--dangerously-bypass-approvals-and-sandbox', prompt];
     case 'hermes': return [bin('hermes'), '-z', prompt];
   }

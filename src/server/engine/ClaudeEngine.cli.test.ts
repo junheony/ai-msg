@@ -242,7 +242,7 @@ describe('ClaudeEngine — ⚡ 빠르게 (fast mode)', () => {
     a.f.push(cli.init('s1'), cli.result('a', 's1'));
     await drain(a.engine.runTurn(req({ model: 'fable' })));
     const s = a.f.spawns[0]!;
-    expect(argValue(s.args, '--model')).toBe('claude-fable-5-1');
+    expect(argValue(s.args, '--model')).toBe('claude-fable-5-2');
     expect((s.files.settings as { fastMode?: boolean }).fastMode).toBeUndefined();
     expect(JSON.stringify(s.files.settings)).not.toContain('fastMode');
   });

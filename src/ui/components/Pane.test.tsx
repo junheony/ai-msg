@@ -117,10 +117,10 @@ describe('Pane (D6)', () => {
     ];
     fireEvent.click(p0.getByTestId('session-chip'));
     fireEvent.change(effortOf(p0), { target: { value: 'xhigh' } });
-    expect(checked(p0)).toEqual(['Fable 5.1', '엑스트라']);
+    expect(checked(p0)).toEqual(['Fable 5.2', '엑스트라']);
     // The other pane keeps the default.
     fireEvent.click(p1.getByTestId('session-chip'));
-    expect(checked(p1)).toEqual(['Fable 5.1', '높음']);
+    expect(checked(p1)).toEqual(['Fable 5.2', '높음']);
     // GPT has its own effort (default 중간); switching back to Claude restores 엑스트라.
     fireEvent.change(p0.getByTestId('engine-select'), { target: { value: 'codex' } });
     expect(checked(p0)).toEqual(['GPT-6.1-Sol', '중간']);

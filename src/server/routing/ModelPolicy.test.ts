@@ -8,7 +8,7 @@ describe('models', () => {
     expect(DEFAULT_MODEL).toBe('fable');
     expect(isClaudeModel('haiku')).toBe(false);
     expect(isClaudeModel('fable')).toBe(true);
-    expect(MODEL_ARG).toEqual({ sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5', fable: 'claude-fable-5-1' });
+    expect(MODEL_ARG).toEqual({ sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5', fable: 'claude-fable-5-2' });
   });
 });
 

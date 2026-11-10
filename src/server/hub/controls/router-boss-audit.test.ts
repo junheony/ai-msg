@@ -38,14 +38,16 @@ describe('router: rules', () => {
     expect(v).toMatchObject({ project: 'MSG 허브 / Agentic Harness', bot: 'Ai-MSG', kind: 'design', engine: 'fable', by: 'rules' });
     expect(routeRules({ title: '개요 화면 레이아웃 재디자인', text: '', cwd: '~/ai-msg-ring' }, REGISTRY, { fableFull: true }).engine).toBe('opus');
   });
-  it('research is urgency 1 on Sonnet; an outage is 3; a blocked run is 3', () => {
+  it('research is urgency 1 on Fable; an outage is 3; a blocked run is 3', () => {
     const r = routeRules({ title: 'NEXUS 지갑 비율 출처 조사', text: '읽기 전용 감사. 카드 숫자를 재계산해 맞는지 비교' }, REGISTRY);
-    expect(r).toMatchObject({ project: '아비트라지 NEXUS', kind: 'research', urgency: 1, engine: 'sonnet' });
+    expect(r).toMatchObject({ project: '아비트라지 NEXUS', kind: 'research', urgency: 1, engine: 'fable' });
     expect(routeRules({ title: '허브 장애: 500 에러', text: '' }, REGISTRY).urgency).toBe(3);
     expect(routeRules({ title: '로그 정리', text: '', statusKind: 'blocked' }, REGISTRY).urgency).toBe(3);
   });
-  it('a big refactor goes to Opus; a full Claude week or a Codex title goes to Codex; never Grok', () => {
-    expect(routeRules({ title: 'jobs.ts 리팩터 (여러 파일)', text: '구현과 테스트' }, REGISTRY).engine).toBe('opus');
+  it('every kind goes to Fable (Opus when Fable is full); a full Claude week or a Codex title goes to Codex; never Grok', () => {
+    expect(routeRules({ title: 'jobs.ts 리팩터 (여러 파일)', text: '구현과 테스트' }, REGISTRY).engine).toBe('fable');
+    expect(routeRules({ title: '로그 정리', text: '운영 점검' }, REGISTRY).engine).toBe('fable');
+    expect(routeRules({ title: 'jobs.ts 리팩터 (여러 파일)', text: '구현과 테스트' }, REGISTRY, { fableFull: true }).engine).toBe('opus');
     expect(routeRules({ title: '버그 수정', text: '' }, REGISTRY, { claudeWeeklyMinPct: 90 }).engine).toBe('codex');
     expect(routeRules({ title: 'Codex 로 교차 리뷰', text: '' }, REGISTRY).engine).toBe('codex');
     expect(routeRules({ title: 'Codex 로 교차 리뷰', text: '' }, REGISTRY, { codexLimited: true }).engine).not.toBe('codex');
@@ -308,9 +310,10 @@ describe('usage audit', () => {
     expect(items.find((i) => i.name === 'ai-msg-x')?.verdict).toBe('유지');
     expect(items.find((i) => i.name === 'ai-msg-y')).toMatchObject({ verdict: '삭제', saving: '디스크 600MB' });
   });
-  it('seats: a full Fable week and an Opus-heavy mix are shrink proposals with the tokens', () => {
+  it('seats: a full Fable week is a shrink proposal (Opus on that seat); an Opus/Fable-heavy mix is the policy, not a finding', () => {
     const items = auditItems(facts({ seats: [{ id: 'b', weeklyPct: 53, fablePct: 100, out: { opus: 9e6, sonnet: 1e6 }, msgs: 10 }] }));
-    expect(items.map((i) => i.name)).toEqual(expect.arrayContaining(['계정 b Fable', '계정 b 모델 배분']));
-    expect(items.find((i) => i.name === '계정 b 모델 배분')?.why).toContain('10.0M');
+    expect(items.map((i) => i.name)).toContain('계정 b Fable');
+    expect(items.find((i) => i.name === '계정 b Fable')?.why).toContain('Opus 로 자동 대체');
+    expect(items.map((i) => i.name)).not.toContain('계정 b 모델 배분');
   });
 });

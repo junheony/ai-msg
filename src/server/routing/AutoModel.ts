@@ -76,13 +76,16 @@ export type AutoModelInput = {
 export type AutoModelDecision = { model: ClaudeModel; effort: Effort; reason: string };
 
 /**
- * Classifier + limits: Fable only when some account is Fable-eligible (Fable 7d < 80%, else Opus); when even the best
- * Claude account is at or above the weekly switch line (85%), step one tier down (Fable → Opus, Opus → Sonnet).
+ * Every difficulty starts on Fable (owner, 2026-11-10: "Fable 5.2 위주로 — 전부다", easy work too); the classifier's
+ * reason stays in the note. Limits: Fable only when some account is Fable-eligible (Fable 7d < 80%, else Opus); when
+ * even the best Claude account is at or above the weekly switch line (85%), step one tier down (Fable → Opus).
  * Unknown usage never steps down — the router has its own fallbacks.
  */
+export const AUTO_START_MODEL: ClaudeModel = 'fable';
+
 export function chooseAutoModel(i: AutoModelInput): AutoModelDecision {
   const c = classifyPrompt(i.text, i.attachmentCount);
-  let model = c.model;
+  let model: ClaudeModel = AUTO_START_MODEL;
   const notes = [c.why];
   const base = { current: null, usage: i.usage, nowMs: i.nowMs, lastTurnAtMs: null, justCompacted: false, cooldownUntilMs: i.cooldownUntilMs, protectedAccount: i.protectedAccount, accounts: i.accounts };
   const forFable = model === 'fable' ? rankCandidates({ ...base, needFable: true }) : null;

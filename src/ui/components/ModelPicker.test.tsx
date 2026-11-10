@@ -24,7 +24,7 @@ describe('ModelMenu (the session sheet\'s model section)', () => {
     const { onModel, onEffort } = setup();
     const menu = within(screen.getByTestId('model-menu'));
     const models = within(menu.getByRole('group', { name: 'Claude' })).getAllByRole('menuitemradio');
-    expect(models.map((b) => b.querySelector('.mp-name')?.textContent)).toEqual(['Sonnet 5.5', 'Opus 5.5', 'Fable 5.1']);
+    expect(models.map((b) => b.querySelector('.mp-name')?.textContent)).toEqual(['Sonnet 5.5', 'Opus 5.5', 'Fable 5.2']);
     expect(models.every((b) => (b.querySelector('.mp-desc')?.textContent ?? '').length > 0)).toBe(true);
     expect(models.map((b) => b.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false']);
     // A single engine: no section header for it, but the effort section is headed.
@@ -34,7 +34,7 @@ describe('ModelMenu (the session sheet\'s model section)', () => {
     const effort = screen.getByRole('combobox', { name: '추론 수준' }) as HTMLSelectElement;
     expect(Array.from(effort.options).map((o) => o.textContent)).toEqual(['낮음', '중간', '높음', '엑스트라']);
     expect(effort.value).toBe('high');
-    fireEvent.click(menu.getByText('Fable 5.1'));
+    fireEvent.click(menu.getByText('Fable 5.2'));
     expect(onModel).toHaveBeenCalledWith('fable');
     fireEvent.change(effort, { target: { value: 'xhigh' } });
     expect(onEffort).toHaveBeenCalledWith('xhigh');
@@ -51,7 +51,7 @@ describe('ModelMenu (the session sheet\'s model section)', () => {
     const { onModel, onEffort } = setup({ models: ['auto', ...CLAUDE_MODELS], model: 'auto', effort: null });
     const menu = within(screen.getByTestId('model-menu'));
     const models = within(menu.getByRole('group', { name: 'Claude' })).getAllByRole('menuitemradio');
-    expect(models.map((b) => b.querySelector('.mp-name')?.textContent)).toEqual(['자동', 'Sonnet 5.5', 'Opus 5.5', 'Fable 5.1']);
+    expect(models.map((b) => b.querySelector('.mp-name')?.textContent)).toEqual(['자동', 'Sonnet 5.5', 'Opus 5.5', 'Fable 5.2']);
     const effort = screen.getByRole('combobox', { name: '추론 수준' }) as HTMLSelectElement;
     expect(Array.from(effort.options).map((o) => o.textContent)).toEqual(['자동', '낮음', '중간', '높음', '엑스트라']);
     expect(effort.value).toBe('');

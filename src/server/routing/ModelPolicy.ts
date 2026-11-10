@@ -4,9 +4,11 @@ import { leftPct } from '../../shared/usage-types';
 /**
  * Values for Options.model: exact versions, so the picker's "Opus 5.5" is what runs. Verified 2026-10-01 with the SDK's
  * supportedModels() (agent-sdk 0.3.285): alias opus → resolvedModel claude-opus-5-5, sonnet → claude-sonnet-5-5,
- * and the Fable row's value is claude-fable-5-1.
+ * and the Fable row's value was claude-fable-5-1. Fable is claude-fable-5-2 since 2026-11-10 (owner: Fable 5.2 everywhere;
+ * `claude -p --model claude-fable-5-2` answered on account a, modelUsage claude-fable-5-2). The CLI alias `fable` still
+ * resolves to claude-fable-5-1 (CLI 2.1.312), so the exact id is passed.
  */
-export const MODEL_ARG: Record<ClaudeModel, string> = { sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5', fable: 'claude-fable-5-1' };
+export const MODEL_ARG: Record<ClaudeModel, string> = { sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5', fable: 'claude-fable-5-2' };
 
 export { FABLE_MAX_PCT };
 

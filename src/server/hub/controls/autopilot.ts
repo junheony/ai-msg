@@ -241,13 +241,13 @@ export function createAutopilot(d: AutopilotDeps) {
     await fs.rename(`${p.state}.tmp`, p.state);
   }
 
-  /** The engine and model for a launch: the router's pick (it avoids Fable when Fable is spent), Sonnet otherwise. */
+  /** The engine and model for a launch: the router's pick (Fable 5.2 unless Fable is spent), Fable otherwise. */
   async function pick(title: string, text: string, cwd: string | null): Promise<{ engine: 'claude' | 'codex'; model?: ClaudeModel; why: string }> {
     const v = d.route ? await d.route({ title, text, cwd }).catch(() => null) : null;
-    const l = v ? launchFor(v.engine) : { engine: 'claude' as const, model: 'sonnet' as const };
-    // ops and fix work: Sonnet first; Opus only when the router asked for it
-    const model = l.engine === 'claude' ? (l.model === 'fable' && v?.kind === 'ops' ? 'sonnet' : l.model ?? 'sonnet') : undefined;
-    return { engine: l.engine, ...(model ? { model } : {}), why: v ? `${v.kind}·${v.engine}` : '기본 sonnet' };
+    const l = v ? launchFor(v.engine) : { engine: 'claude' as const, model: 'fable' as const };
+    // fix and resume work too: Fable 5.2 (owner, 2026-11-10); a seat whose Fable is spent runs Opus (jobs.launch)
+    const model = l.engine === 'claude' ? l.model ?? 'fable' : undefined;
+    return { engine: l.engine, ...(model ? { model } : {}), why: v ? `${v.kind}·${v.engine}` : '기본 fable' };
   }
 
   return {

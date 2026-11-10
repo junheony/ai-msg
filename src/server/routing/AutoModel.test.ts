@@ -66,9 +66,9 @@ describe('classifyPrompt', () => {
 });
 
 describe('chooseAutoModel', () => {
-  it('reason reads "자동 → <model> · <why>" with the auto effort', () => {
-    expect(auto('이 함수 이름 뭐야?')).toEqual({ model: 'sonnet', effort: 'medium', reason: '자동 → Sonnet 5.5 · 짧은 조회' });
-    expect(auto('버그 고쳐줘')).toEqual({ model: 'opus', effort: 'high', reason: '자동 → Opus 5.5 · 구현·버그' });
+  it('every difficulty starts on Fable 5.2; the reason reads "자동 → <model> · <why>" with the auto effort', () => {
+    expect(auto('이 함수 이름 뭐야?')).toEqual({ model: 'fable', effort: 'high', reason: '자동 → Fable 5.2 · 짧은 조회' });
+    expect(auto('버그 고쳐줘')).toEqual({ model: 'fable', effort: 'high', reason: '자동 → Fable 5.2 · 구현·버그' });
     expect(auto('보안 취약점 검토해줘')).toMatchObject({ model: 'fable', effort: 'high' });
   });
 
@@ -82,12 +82,12 @@ describe('chooseAutoModel', () => {
 
   it('steps one tier down when even the best account is at the weekly switch line', () => {
     const high = usage(acct(90));
-    expect(auto('버그 고쳐줘', high)).toMatchObject({ model: 'sonnet', effort: 'medium' });
+    expect(auto('버그 고쳐줘', high)).toMatchObject({ model: 'opus', effort: 'high' });
     expect(auto('버그 고쳐줘', high).reason).toContain('주간 10% 남음');
     expect(auto('보안 취약점 검토해줘', high).model).toBe('opus');
-    expect(auto('이 함수 이름 뭐야?', high).model).toBe('sonnet');
+    expect(auto('이 함수 이름 뭐야?', high).model).toBe('opus');
     // One roomy account keeps the tier.
-    expect(auto('버그 고쳐줘', usage(acct(90), acct(40))).model).toBe('opus');
+    expect(auto('버그 고쳐줘', usage(acct(90), acct(40))).model).toBe('fable');
   });
 
   it('unknown usage never steps down (Fable falls back to Opus, the router decides the rest)', () => {
@@ -108,7 +108,7 @@ describe("chooseAutoModel — usage-deck 을 본 적 없는 설치 (usageSource:
     expect(r.reason).not.toContain('Opus');
     // Known weekly from a turn, no Fable row: still Fable.
     expect(auto('보안 취약점 검토해줘', lax(usage(acct(30, null)))).model).toBe('fable');
-    expect(auto('버그 고쳐줘', lax(usage(down))).model).toBe('opus');
+    expect(auto('버그 고쳐줘', lax(usage(down))).model).toBe('fable');
   });
 
   it('a known Fable ≥ 80% everywhere still falls back to Opus', () => {

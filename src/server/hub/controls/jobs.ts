@@ -13,7 +13,7 @@ import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readMarks } from './autopilot-marks';
-import { engineArgv, isClaudeAccount, LIMIT_RE, type ClaudeModel, type EngineId, CLAUDE_ACCOUNTS } from './engines';
+import { DEFAULT_HUB_MODEL, engineArgv, isClaudeAccount, LIMIT_RE, readFablePct, seatModel, type ClaudeAccount, type ClaudeModel, type EngineId, CLAUDE_ACCOUNTS } from './engines';
 import type { RouteInput, RouteVerdict } from './router';
 import { mergeActivity, readActivity } from './activity';
 import { draftNext, type NextDraft } from './next';
@@ -40,6 +40,8 @@ export interface JobsDeps {
   spawnDetached?: (argv: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; logFile: string }) => Promise<number>;
   /** `claude-pick --allow-protected-last` → a|b|c. */
   pickClaude?: () => Promise<string>;
+  /** Fable (7d) used % of an account (usage-deck); null = unknown. Default: ~/.local/state/usage-deck/state.json. */
+  fablePct?: (account: ClaudeAccount) => Promise<number | null>;
   proc?: (pid: number) => Promise<ProcInfo | null>;
   kill?: (pid: number, sig: 'SIGTERM') => void;
   selfPid?: number;
@@ -67,8 +69,10 @@ export interface MsgJobMeta {
   procStart: string | null;
   startedAt: string;
   rerunOf?: string;
-  /** The Claude model asked for (the router's engine), when not the account default. */
+  /** The Claude model the run got: the one asked for (the router's engine) or Fable, Opus when the seat's Fable is spent. */
   model?: ClaudeModel;
+  /** Why the model is not the one asked for (`Fable 100% 사용 → Opus`). */
+  modelNote?: string;
   /** 다음 작업: the finished run this one continues. */
   nextOf?: string;
   /** 자기개선 루프: the chain this run belongs to (the first run's id) and how many loop steps deep it is. */
@@ -270,6 +274,7 @@ export function createJobs(deps: JobsDeps) {
   const now = deps.now ?? Date.now;
   const spawnDetached = deps.spawnDetached ?? liveSpawn;
   const pickClaude = deps.pickClaude ?? livePick(home);
+  const fablePct = deps.fablePct ?? (async (a: ClaudeAccount) => (await readFablePct(home))[a]);
   const proc = deps.proc ?? procInfo;
   const kill = deps.kill ?? ((pid: number, sig: 'SIGTERM') => { process.kill(pid, sig); });
   const selfPid = deps.selfPid ?? process.pid;
@@ -455,16 +460,21 @@ export function createJobs(deps: JobsDeps) {
     const heading = /^#\s/m.test(o.brief) ? '' : `# ${o.title}\n\n`;
     await fs.writeFile(path.join(jobDir, 'BRIEF.md'), heading + o.brief.trim() + '\n' + rulesFooter(jobDir, cwd, home), { mode: 0o644 });
     let account: string = o.engine;
+    let model: ClaudeModel | undefined;
+    let modelNote: string | null = null;
     const env = jobEnv(deps.env ?? process.env);
     if (o.engine === 'claude') {
       const a = await pickClaude();
-      account = isClaudeAccount(a) ? a : 'b';
-      env.CLAUDE_CONFIG_DIR = path.join(home, CLAUDE_ACCOUNTS[account as 'a' | 'b' | 'c']);
+      const acct: ClaudeAccount = isClaudeAccount(a) ? a : 'b';
+      account = acct;
+      env.CLAUDE_CONFIG_DIR = path.join(home, CLAUDE_ACCOUNTS[acct]);
+      // Fable 5.2 unless asked otherwise; this seat's Fable spent → Opus on the same seat (engines.seatModel)
+      ({ model, note: modelNote } = seatModel(o.model ?? DEFAULT_HUB_MODEL, await fablePct(acct).catch(() => null)));
     }
     await fs.writeFile(path.join(jobDir, 'account.txt'), account + '\n');
-    const pid = await spawnDetached(engineArgv(home, o.engine, agentPrompt(jobDir, cwd), o.engine === 'claude' ? o.model : undefined), { cwd, env, logFile: path.join(jobDir, 'run.log') });
+    const pid = await spawnDetached(engineArgv(home, o.engine, agentPrompt(jobDir, cwd), model), { cwd, env, logFile: path.join(jobDir, 'run.log') });
     const info = await proc(pid);
-    const meta: MsgJobMeta = { launchedBy: 'msg', engine: o.engine, account, mode: o.mode, title: o.title, cwd, brief: o.brief.trim(), pid, procStart: info?.startTime ?? null, startedAt: new Date(now()).toISOString(), ...(o.engine === 'claude' && o.model ? { model: o.model } : {}), ...(o.rerunOf ? { rerunOf: o.rerunOf } : {}), ...(o.nextOf ? { nextOf: o.nextOf } : {}), ...(o.loop ? { loop: o.loop } : {}) };
+    const meta: MsgJobMeta = { launchedBy: 'msg', engine: o.engine, account, mode: o.mode, title: o.title, cwd, brief: o.brief.trim(), pid, procStart: info?.startTime ?? null, startedAt: new Date(now()).toISOString(), ...(model ? { model } : {}), ...(modelNote ? { modelNote } : {}), ...(o.rerunOf ? { rerunOf: o.rerunOf } : {}), ...(o.nextOf ? { nextOf: o.nextOf } : {}), ...(o.loop ? { loop: o.loop } : {}) };
     await fs.writeFile(path.join(jobDir, 'msg-job.json'), JSON.stringify(meta, null, 2) + '\n', { mode: 0o600 });
     await fs.writeFile(path.join(jobDir, 'pid.txt'), `${pid}\n`);
     const run = await runItem('jobs', path.basename(jobDir), jobDir);

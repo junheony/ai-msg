@@ -28,7 +28,7 @@ describe('context size', () => {
     expect(contextLabel(ctx(2_000, 300_000, 10_000))).toBe('컨텍스트 312k / 1M · 캐시 적중 96%');
   });
   it('window: 1M for current Claude models and [1m], 200k for Haiku, old models and unknowns', () => {
-    for (const m of ['opus', 'sonnet', 'fable', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-1', 'claude-sonnet-4-5[1m]']) expect(contextWindowOf(m)).toBe(1_000_000);
+    for (const m of ['opus', 'sonnet', 'fable', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-1', 'claude-fable-5-2', 'claude-sonnet-4-5[1m]']) expect(contextWindowOf(m)).toBe(1_000_000);
     for (const m of ['claude-haiku-4-5', 'claude-sonnet-4-5', 'gpt-6-sol', null, '<synthetic>']) expect(contextWindowOf(m)).toBe(200_000);
   });
   it('contextInfoFromTurn keeps categories and the last call, and hides a fill when the engine has none', () => {

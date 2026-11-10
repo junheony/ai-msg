@@ -439,15 +439,15 @@ export function createLoop(deps: LoopDeps) {
         const eng = seatFull ? await overflow(seatFull, o.cwd) : await chooseEngine(cfg);
         if (!eng.engine) { await done({ act: seatFull ? 'busy' : 'no-engine', run: o.r.id, why: eng.why }); return out; }
         // the seat check wins (a full Claude week → Codex); otherwise the router's engine: Codex, or Claude with its model.
-        // Fable full → the router already says Opus; a run with no folder (ops, research) runs on Sonnet in its job folder.
+        // Fable 5.2 by default, a run with no folder (ops, research, 목표 점검) too; a seat whose Fable is spent runs Opus (jobs.launch).
         let engine: EngineId = eng.engine;
-        let model: 'sonnet' | 'opus' | 'fable' | undefined = !o.cwd && engine === 'claude' ? 'sonnet' : undefined;
+        let model: 'sonnet' | 'opus' | 'fable' | undefined = engine === 'claude' ? 'fable' : undefined;
         let why = eng.why;
         const route = o.route ?? (deps.router ? await deps.router.route({ title: o.title, text: o.brief.slice(0, 2000), cwd: o.cwd, statusKind: o.r.statusKind }, { ref: o.r.id }).catch(() => null) : null);
         if (route && eng.engine === 'claude') {
           const l = launchFor(route.engine);
           if (l.engine === 'codex' && !(await deps.openAiLimited().catch(() => true))) engine = 'codex';
-          model = engine === 'claude' ? (o.cwd ? l.model : 'sonnet') : undefined;
+          model = engine === 'claude' ? (l.model ?? 'fable') : undefined;
           why = `${eng.why} · 라우터 ${ENGINE_LABEL[route.engine]}${engine === 'claude' && route.engine === 'codex' ? '(Codex 한도 → Claude)' : ''}`;
         }
         try {

@@ -1,6 +1,6 @@
 /**
  * 검증 (the loop's grader): when a job the loop continues has ended, a different seat grades it before anything ships
- * or a next brief is drafted. The grader is another Claude account than the worker's, on Sonnet (or hermes/gpt when no
+ * or a next brief is drafted. The grader is another Claude account than the worker's, on Fable 5.2 (Opus when that seat's Fable is spent; or hermes/gpt when no
  * other Claude seat answers), and reads the facts gathered here, not the worker's say-so:
  *   - the BRIEF (what was asked) and the REPORT (what it says it did, its STATUS line, its test line),
  *   - the branch's commits and diff against main when it worked in a git worktree,
@@ -16,7 +16,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { CLAUDE_ACCOUNTS, isClaudeAccount } from './engines';
+import { claudeOnce, isClaudeAccount } from './engines';
 import { hasSecret, redact } from './guard';
 import type { RunItem } from './jobs';
 import { parseTests, type TestCount } from './loop-learn';
@@ -53,7 +53,7 @@ export interface Verdict {
   path: string;
   score: number;
   pass: boolean;
-  /** Who graded: `sonnet@b`, `gpt@hermes`, or `rules` when no model answered. */
+  /** Who graded: `fable@b` (`sonnet@b` before 2026-11-10), `gpt@hermes`, or `rules` when no model answered. */
   grader: string;
   /** The worker's account, so the grader is never the same seat. */
   worker: string | null;
@@ -217,7 +217,7 @@ export interface VerifyDeps {
   /** The org grades log; null = do not write it. Default ~/msg-org/memory/grades.jsonl. */
   orgGrades?: string | null;
   now?: () => number;
-  /** A judge for a seat: `sonnet@<acct>` for Claude, `gpt@hermes` as the fallback. */
+  /** A judge for a seat: `fable@<acct>` for Claude, `gpt@hermes` as the fallback. */
   judges?: (worker: string | null) => { by: string; run: Judge }[];
   git?: (cwd: string, args: string[]) => Promise<string | null>;
   /** `sha256sum -c <file>` in `dir`, its stdout. */
@@ -232,17 +232,17 @@ export const EVIDENCE_TAIL_LINES = 3;
 
 export function verifyPaths(dir: string) { return { verdicts: path.join(dir, 'verdicts.jsonl') }; }
 
-/** The live judges: Sonnet on another Claude seat, then hermes (gpt). `claude -p` without tools or a saved session. */
+/**
+ * The live judges: Fable 5.2 on another Claude seat than the worker's (Opus on that seat when its Fable is spent —
+ * engines.claudeOnce), then hermes (gpt). `claude -p` without tools or a saved session.
+ */
 export const liveJudges = (home: string, timeoutMs = 180_000) => (worker: string | null): { by: string; run: Judge }[] => {
   const acct = otherAccount(worker);
-  const claude: Judge = (prompt) => new Promise((resolve, reject) => {
-    execFile(path.join(home, '.local', 'bin', 'claude'), ['-p', prompt, '--model', 'sonnet', '--tools', '', '--no-session-persistence', '--output-format', 'text'],
-      { timeout: timeoutMs, env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, CLAUDE_ACCOUNTS[acct]) }, maxBuffer: 512 * 1024 }, (err, stdout) => (err ? reject(err) : resolve(String(stdout))));
-  });
+  const claude: Judge = async (prompt) => (await claudeOnce({ home, prompt, account: acct, timeoutMs, maxBuffer: 512 * 1024 })).text;
   const hermes: Judge = (prompt) => new Promise((resolve, reject) => {
     execFile(path.join(home, '.local', 'bin', 'hermes'), ['-z', prompt], { timeout: timeoutMs, maxBuffer: 512 * 1024 }, (err, stdout) => (err ? reject(err) : resolve(String(stdout))));
   });
-  return [{ by: `sonnet@${acct}`, run: claude }, { by: 'gpt@hermes', run: hermes }];
+  return [{ by: `fable@${acct}`, run: claude }, { by: 'gpt@hermes', run: hermes }];
 };
 
 export function createVerify(d: VerifyDeps) {
