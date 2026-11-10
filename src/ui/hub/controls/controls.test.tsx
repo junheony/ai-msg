@@ -17,7 +17,9 @@ const T = Date.parse('2026-11-02T03:00:00Z');
 const feed: HubFeed = { status: hubStatusFixture(T), error: null, fetchedAt: T, loading: false, refresh: () => {} };
 const LOCK = 'QUANT/해당 채팅에서만 승인';
 
-const appr = (o: Partial<ApprovalItem>): ApprovalItem => ({ id: 'a1', from: 'shorts-bot', mode: 'video', kind: 'generic', title: 'Upload ep 5', detail: '', links: [], createdAt: new Date(Date.now() - 10 * 60_000).toISOString(), locked: null, hook: false, ...o });
+// One timestamp for every fixture: with per-call Date.now() the two rows differ by a millisecond on a slow run and the order flips.
+const APPR_AT = new Date(Date.now() - 10 * 60_000).toISOString();
+const appr = (o: Partial<ApprovalItem>): ApprovalItem => ({ id: 'a1', from: 'shorts-bot', mode: 'video', kind: 'generic', title: 'Upload ep 5', detail: '', links: [], createdAt: APPR_AT, locked: null, hook: false, ...o });
 const run = (o: Partial<RunItem>): RunItem => ({ id: 'jobs:20261102-x', root: 'jobs', name: '20261102-x', path: '~/jobs/20261102-x', title: 'Polish copy', mode: 'msg', engine: 'claude', account: 'b', launchedByMsg: true, pids: [{ pid: 4242, alive: true, source: 'msg', file: 'msg-job.json', stoppable: true, why: null }], alive: true, startedAt: '2026-11-02T02:30:00Z', endedAt: null, elapsedMs: 1_800_000, status: null, statusKind: 'none', limitHit: false, hasReport: false, hasLog: true, locked: null, cwd: '~/ai-msg', updatedAt: '2026-11-02T02:59:00Z', ...o });
 
 function state(o: Partial<ControlsState> = {}): ControlsState {
