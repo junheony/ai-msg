@@ -22,6 +22,9 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    // 여러 동시 잡이 공유하는 호스트에서 과도한 병렬도는 UI 1초 대기(waitFor)를 실패시킨다 — 기본은 1 worker.
+    // 개발자는 CLI `--maxWorkers=N` 으로 바꿀 수 있다.
+    maxWorkers: 1,
     include: e2e ? ['tests/e2e/**/*.e2e.test.ts'] : ['src/**/*.test.{ts,tsx}'],
     setupFiles: e2e ? [] : ['src/test/setup.ts'],
     testTimeout: e2e ? 180_000 : 10_000,
