@@ -11,6 +11,7 @@ import { isObj, num, scrub } from './shared';
 /** A data source older than this is called 낡음 on the home (the collectors cycle in minutes). */
 export const LOOK_STALE_MS = 60 * 60_000;
 
+const usd = (v: number): string => `${v < 0 ? '−' : ''}$${Math.round(Math.abs(v)).toLocaleString('en-US')}`;
 const hhmm = (iso: string): string => new Date(Date.parse(iso) + 9 * 3600_000).toISOString().slice(11, 16);
 const hoursAgo = (iso: string, now: number): string => {
   const h = (now - Date.parse(iso)) / 3600_000;
@@ -71,7 +72,7 @@ export function nexusLook(home: NexusHome, o: { now: number; ban: unknown; check
   if (s?.ddari_note && s.ddari_ledger_usd !== null && s.ddari_ledger_usd !== undefined) {
     risks.push({
       id: 'nexus:ddari-settle', level: 'warn',
-      text: `따리 모의 정산 오류 — 원장 $${s.ddari_ledger_usd.toFixed(0)}, 시가로 보면 $${(s.ddari_realized_usd ?? 0).toFixed(0)}`,
+      text: `따리 모의 정산 오류 — 원장 ${usd(s.ddari_ledger_usd)}, 시가로 보면 ${usd(s.ddari_realized_usd ?? 0)}`,
       cause: `${s.ddari_note}. 원장은 그대로 두고 홈 숫자만 시가로 보정해 보여요. 정산 코드(listing_hedged)를 고쳐야 다음 판부터 맞아요.`,
       source: '~/.local/state/listing_hedged.db (읽기만)', at: null,
     });

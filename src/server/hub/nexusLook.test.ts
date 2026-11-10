@@ -51,7 +51,7 @@ describe('nexusLook — 오늘 볼 것 3개', () => {
     expect(l.risks[0]!.text).toContain('00:40까지');
     expect(l.risks[1]!.text).toContain('5시간 낡음 (마지막 18:16)');
     expect(l.risks[1]!.cause).toContain('바이낸스 차단');
-    expect(l.risks[2]!.text).toContain('원장 $-5089');
+    expect(l.risks[2]!.text).toContain('원장 −$5,089, 시가로 보면 −$110');
     expect(l.risks.every((r) => r.cause && r.source)).toBe(true);
     expect(JSON.stringify(l.risks)).not.toMatch(/smallcap-universe|7일 진짜/);
   });
