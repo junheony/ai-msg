@@ -24,7 +24,7 @@ const VIEW: AwsHealthView = {
       'weird.key': M('x'),
     },
   },
-  producer: { mode: 'manual', scheduled: false, note: '수동' }, file: { name: 'snapshot.json', dir: 'jobs/nexus-aws-health-20261109', mtime_utc: '2026-11-08T21:35:17Z', bytes: 75657 },
+  producer: { mode: 'scheduled', scheduled: true, note: '자동' }, file: { name: 'snapshot.json', dir: 'jobs/nexus-aws-health-20261109', mtime_utc: '2026-11-08T21:35:17Z', bytes: 75657 },
   cache: { at_utc: '2026-11-08T21:40:00Z', ttl_s: 60, stale: false, error: null }, counts: { metrics: 19, errored: 1, dropped: 0 }, error: null, server_now_utc: '2026-11-08T21:40:17Z',
 };
 const res = (status: number, body: unknown) => ({ status, ok: status >= 200 && status < 300, json: async () => body }) as unknown as Response;
@@ -36,7 +36,7 @@ describe('AwsHealth 화면', () => {
     const f = vi.fn(async () => res(200, VIEW));
     render(<AwsHealth pollMs={0} fetchFn={f as unknown as typeof fetch} />);
     await waitFor(() => expect(screen.getByTestId('aws-envelope').getAttribute('data-freshness')).toBe('fresh'));
-    expect(screen.getByTestId('aws-envelope').textContent).toMatch(/관측 5분 전 · 관측 11-09 06:35:17 KST · 수동 수집\(collect\.sh, 예약 없음\)/);
+    expect(screen.getByTestId('aws-envelope').textContent).toMatch(/관측 5분 전 · 관측 11-09 06:35:17 KST · 자동 수집\(collect\.sh, 5분마다\)/);
     expect(screen.getByTestId('aws-collector').textContent).toMatch(/6개 가동 · 2개 정지/);
     expect(screen.getByTestId('aws-node-eth-node').getAttribute('data-status')).toBe('live');
     expect(screen.getByTestId('aws-node-base-node').getAttribute('data-status')).toBe('unknown');

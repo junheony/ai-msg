@@ -87,7 +87,7 @@ describe('aws-health 어댑터 · 캐시·오류', () => {
     expect(v.generated_age_s).toBe(120); expect(v.freshness).toBe('fresh');
     expect(v.file).toEqual({ name: 'snapshot.json', dir: 'jobs/nexus-aws-health-20261109', mtime_utc: new Date(T0 - 1000).toISOString(), bytes: Buffer.byteLength(SNAP_TEXT) });
     expect(v.counts).toEqual({ metrics: 9, errored: 1, dropped: 3 });
-    expect(v.producer).toMatchObject({ mode: 'manual', scheduled: false });
+    expect(v.producer).toMatchObject({ mode: 'scheduled', scheduled: true });
     expect(v.cache.ttl_s).toBe(AWS_HEALTH_CACHE_MS / 1000);
     now.t += 30_000; await service.get(); await service.get();
     expect(readFile).toHaveBeenCalledTimes(1);
