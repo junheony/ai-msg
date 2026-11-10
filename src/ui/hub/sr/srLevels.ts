@@ -28,6 +28,16 @@ export function srAgeHours(ageHours: number | null | undefined, snapshotAt: stri
 }
 
 /**
+ * Age in hours of one symbol's zones: the newest `createdAt` among them. The hourly writer rotates the universe and
+ * keeps a symbol's older zones when its turn has not come, so a fresh file can carry zones that are hours old; the
+ * file's own age is only the fallback.
+ */
+export function srRangesAgeHours(ranges: readonly { createdAt: string | null }[], fallback: number | null, now: number): number | null {
+  const ts = ranges.map((r) => (r.createdAt ? Date.parse(r.createdAt) : NaN)).filter(Number.isFinite);
+  return ts.length ? Math.max(0, (now - Math.max(...ts)) / 3_600_000) : fallback;
+}
+
+/**
  * Overlapping (or touching) zones of the same side become one: the union of their price spans, the stronger tier and
  * score, the strongest hit per timeframe, every note. Ids are joined with `+` so the chart band and the table row agree.
  * Zones of different sides never merge, whatever their prices.

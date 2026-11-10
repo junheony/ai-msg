@@ -9,7 +9,7 @@ import type { LabGateFamily, LabGateStep, TradingMerged, Ver2Book, Ver2LedgerSta
 import { BOT_NOW, LEDGER_HEALTH, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY, PAPER_EQUITY, PAPER_EVENTS, PAPER_STATE, PAPER_TRADES, STATUS_8830 } from '../../server/hub/__fixtures__/trading-bots';
 import { buildLedger, buildPaper, parseEquity } from '../../server/hub/cblabx';
 import { buildRoom } from '../../server/hub/tradingRoom';
-import { bookStatus, engineVerdict, shortlist, TradingSummary, ver2Totals, FORBIDDEN_STATUS_WORDS, SHORTLIST } from './TradingSummary';
+import { ageWords, bookStatus, engineVerdict, ResearchFresh, shortlist, TradingSummary, ver2Totals, FORBIDDEN_STATUS_WORDS, SHORTLIST } from './TradingSummary';
 
 const book = (id: string, o: Partial<Ver2Book> = {}): Ver2Book => ({ id, label: id, strategy: id, tf: '1h', symbols: ['BTCUSDT'], cashStart: 60_000, equity: 60_000, realized: 0, unrealized: 0, nTrades: 0, wins: 0, netPnl: 0, avgR: null, maxDdPct: 0, openN: 0, lastBarKst: null, signalsSeen: null, spark: [], ...o });
 const stat = (book: string, progress: string | null): Ver2LedgerStat => ({ book, signals: null, signalsCert: null, exits: null, exitsCert: null, rCertSum: null, latencyMedianS: null, progress });
@@ -106,5 +106,32 @@ describe('TradingSummary', () => {
     expect(screen.getByTestId('tr-shortlist').textContent).toContain('전략 목록 없음');
     expect(screen.getByTestId('tr-rs-lab').textContent).toContain('시간 초과');
     expect(screen.getByTestId('tr-rs-ledger').textContent).toContain('검증');
+  });
+});
+
+describe('ResearchFresh', () => {
+  const now = Date.parse('2026-11-10T02:00:00Z');
+  const at = (h: number) => new Date(now - h * 3_600_000).toISOString();
+  it('shows each source with its KST time and age, flags stale ones with the threshold, documents the thresholds', () => {
+    render(<ResearchFresh now={now} rows={[
+      { id: 'entry', label: 'entry_finder_v1 OOS', verdict: '검증 실패.', at: at(8), ageH: 8, staleAfterH: 168, stale: false },
+      { id: 'oi', label: 'OI 급감', verdict: '근거 없음', at: at(9 * 24), ageH: 216, staleAfterH: 168, stale: true },
+      { id: 'tune', label: '페이퍼 튜닝', verdict: null, at: null, ageH: null, staleAfterH: 168, stale: true },
+    ]} />);
+    const box = screen.getByTestId('tr-research-fresh');
+    expect(box.textContent).toContain('오래됨 2');
+    expect(screen.getByTestId('tr-rf-entry').textContent).toContain('2026-11-10');
+    expect(screen.getByTestId('tr-rf-entry').textContent).toContain('8시간 전');
+    expect(screen.getByTestId('tr-rf-entry').textContent).not.toContain('오래됨');
+    expect(screen.getByTestId('tr-rf-oi').textContent).toContain('9일 전');
+    expect(screen.getByTestId('tr-rf-oi').textContent).toContain('오래됨 (7일 넘음)');
+    expect(screen.getByTestId('tr-rf-tune').textContent).toContain('파일 없음');
+    expect(box.textContent).toContain('게이트·좋은자리 피드 24시간 · 연구 보고서·시도 기록 7일');
+    expect(box.textContent).toContain('fail-closed');
+  });
+  it('renders nothing from an older server and words ages', () => {
+    const { container } = render(<ResearchFresh now={now} rows={null} />);
+    expect(container.textContent).toBe('');
+    expect(ageWords(null)).toBe('시각 없음'); expect(ageWords(0.5)).toBe('1시간 안'); expect(ageWords(47.9)).toBe('47시간 전'); expect(ageWords(72)).toBe('3일 전');
   });
 });

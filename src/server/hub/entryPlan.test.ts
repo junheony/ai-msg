@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { advanceSetup, createEntryPlanService, decorateRow, FOUR_H_MS, freezeScenario, gradeRow, lastClosedBarClose, liveTouch, mergeUniverse, triggerTypeOf, zoneGone, type Bar, type FinderRow, type FinderScenario } from './entryPlan';
+import { advanceSetup, backoffUntil, BACKOFF_BASE_MS, bannedUntil, createEntryPlanService, FINDER_CHUNK, isRateLimited, decorateRow, FOUR_H_MS, freezeScenario, gradeRow, lastClosedBarClose, liveTouch, mergeUniverse, triggerTypeOf, zoneGone, type Bar, type FinderRow, type FinderScenario } from './entryPlan';
 
 const T0 = lastClosedBarClose(Date.UTC(2026, 10, 9, 13)) + 600_000;
 const LONG: FinderScenario = { dir: 'LONG', entry: 0.1, sl: 0.09, t1: 0.13, t2: 0.15, R1: 3, R2: 5, warn: [], Rbest: 5, ok: true };
@@ -119,5 +119,75 @@ describe('service', () => {
     await svc.tick();
     const r = (await svc.snapshot(['ARIA'])).data[0]!;
     expect(r.best).toBeNull(); expect(r.no_setup).toBe(true); expect(r.scenarios![0]!.frozen).toBeUndefined();
+  });
+
+  it('rotates over the whole universe in small equal chunks, no core list first, and every symbol gets its turn', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'plan-')); dirs.push(dir);
+    const crime = Array.from({ length: 70 }, (_, i) => `Z${String(i).padStart(2, '0')}`);
+    const asked: string[][] = [];
+    const fetchJson = async (url: string): Promise<unknown> => {
+      if (url.includes('/lab/api/entries')) { const syms = new URL(url).searchParams.get('symbols')!.split(','); asked.push(syms); return { ts_kst: 'x', cfg: {}, data: syms.map((sym) => ({ sym, price: 1, atr: 0.1, sup: [], res: [], scenarios: [], best: null, no_setup: true })) }; }
+      if (url.includes('exchangeInfo')) return { symbols: crime.map((c) => ({ symbol: `${c}USDT`, contractType: 'PERPETUAL', status: 'TRADING', quoteAsset: 'USDT' })) };
+      if (url.includes('radar')) return { rows: crime.map((sym) => ({ sym })) };
+      if (url.includes('ticker/price')) return [];
+      return [];
+    };
+    const svc = createEntryPlanService({ stateDir: dir, fetchJson, now: () => T0 });
+    await svc.tick();
+    const total = (await svc.snapshot(null)).pass.total;
+    expect(total).toBeGreaterThan(100); // 70 crime + the base lists, one flat list
+    expect(asked[0]).toHaveLength(FINDER_CHUNK);
+    expect(asked[0]![0]).toBe([...asked[0]!].sort()[0]); // sorted, not LYN ARIA ELSA… first
+    for (let i = 1; i * FINDER_CHUNK < total; i++) await svc.tick();
+    expect(asked.every((c) => c.length <= FINDER_CHUNK)).toBe(true);
+    const seen = asked.flat();
+    expect(new Set(seen).size).toBe(total); expect(seen).toHaveLength(total); // each once per pass
+    expect((await svc.snapshot(null)).scanned).toBe(total);
+  });
+  it('a 418 ban pauses every Binance-bound call, keeps the cached rows and says why; a restart serves the cache', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'plan-')); dirs.push(dir);
+    let t = T0, banned = false, calls = 0;
+    const until = T0 + 20 * 60_000;
+    const fetchJson = async (url: string): Promise<unknown> => {
+      calls++;
+      if (banned && !url.includes('radar')) throw new Error(`HTTP 418 {"code":-1003,"msg":"Way too many requests; IP(1.2.3.4) banned until ${until}."}`);
+      if (url.includes('/lab/api/entries')) return { ts_kst: 'x', cfg: {}, data: [row()] };
+      if (url.includes('exchangeInfo')) return { symbols: [] };
+      if (url.includes('radar')) return { rows: [] };
+      if (url.includes('ticker/price')) return [{ symbol: 'ARIAUSDT', price: '0.11' }];
+      return [];
+    };
+    const svc = createEntryPlanService({ stateDir: dir, fetchJson, now: () => t });
+    await svc.tick();
+    expect((await svc.snapshot(null)).scanned).toBeGreaterThan(0);
+    banned = true; t += 11 * 60_000; // universe due again
+    await svc.tick();
+    const s = await svc.snapshot(null);
+    expect(s.lastError).toMatch(/418/); expect(s.backoffUntil).toBeGreaterThanOrEqual(until);
+    expect(s.data.some((r) => r.sym === 'ARIA' && r.best)).toBe(true);
+    calls = 0; t += 60_000;
+    await svc.tick(); await svc.snapshot(['NEWCOIN']);
+    expect(calls).toBe(0); // paused: nothing goes out, not even the on-demand coin
+    const fresh = createEntryPlanService({ stateDir: dir, fetchJson, now: () => t });
+    const r = await fresh.snapshot(null);
+    expect(r.scanned).toBeGreaterThan(0); expect(r.cacheAt).toBe(T0); expect(r.data.find((x) => x.sym === 'ARIA')?.best?.frozen).toBeDefined();
+  });
+  it('with no cache and no scan, active frozen setups still show as cards', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'plan-')); dirs.push(dir);
+    const f = freezeScenario(row({ sym: 'IDOLUSDT' }), LONG, T0, 0.11);
+    writeFileSync(path.join(dir, 'entry-frozen.json'), JSON.stringify({ active: [f], history: [] }));
+    const svc = createEntryPlanService({ stateDir: dir, fetchJson: async () => { throw new Error('HTTP 502 {"error":"시세를 받지 못했습니다"}'); }, now: () => T0 });
+    await svc.tick();
+    const s = await svc.snapshot(null);
+    expect(s.scanned).toBe(0); expect(s.frozenOnly).toBe(1); expect(s.lastError).toMatch(/502/);
+    expect(s.data[0]).toMatchObject({ sym: 'IDOL', frozenOnly: true }); expect(s.data[0]!.best?.frozen?.status).toBe('pending');
+  });
+  it('rate-limit parsing and backoff', () => {
+    expect(isRateLimited('HTTP 429 x')).toBe(true); expect(isRateLimited('HTTP 404')).toBe(false); expect(isRateLimited('{"code":-1003}')).toBe(true);
+    expect(bannedUntil('IP(1.2.3.4) banned until 1794275871432.')).toBe(1794275871432);
+    expect(backoffUntil(0, 1, 'HTTP 429')).toBe(BACKOFF_BASE_MS);
+    expect(backoffUntil(0, 3, 'HTTP 429')).toBe(4 * BACKOFF_BASE_MS);
+    expect(backoffUntil(0, 99, 'HTTP 429')).toBe(30 * 60_000);
+    expect(backoffUntil(0, 1, 'banned until 1794275871432')).toBe(1794275871432 + 5_000);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ENTRY_ROWS, fcvFixture, LYN, wvpFixture } from '../../../test/entryFixture';
-import { baseSymbolOf, bestNetR, buildEntryHash, DEFAULT_LAYERS, ema, entryCards, entryCounts, grossR, isEntryHash, LAYER_KO, mergeBands, nearestVpZones, netR, noSetupReason, passesMinR, parseEntryHash, pickEntrySymbol, resolveLabels, riskPct, srSymbolOf, withLayer, wvBandsInRange, type PriceBand } from './entryModel';
+import { baseSymbolOf, bestNetR, buildEntryHash, DEFAULT_LAYERS, ema, entryCards, entryCounts, entryScanState, grossR, isEntryHash, LAYER_KO, mergeBands, nearestVpZones, netR, noSetupReason, passesMinR, parseEntryHash, pickEntrySymbol, resolveLabels, riskPct, rowStaleNote, srSymbolOf, withLayer, wvBandsInRange, type PriceBand } from './entryModel';
 
 describe('R and the cost model', () => {
   it('gross R is target distance over stop distance; net R subtracts the lab page\'s own fee + slippage drag (no funding)', () => {
@@ -127,5 +127,22 @@ describe('honest gate and no-setup reasons (audit X3/X4/X9)', () => {
   });
   it('the MA layer names what is drawn: client EMA50 + the feed\'s 4H SMA200', () => {
     expect(LAYER_KO.ema).toBe('EMA50 · SMA200(4H)');
+  });
+});
+
+describe('scan state (2026-11-10 empty list)', () => {
+  const base = { ts_kst: 'x', paper_only: true, note: '', cfg: {}, data: [] };
+  const NOW = Date.UTC(2026, 10, 10, 1, 50);
+  it('"첫 스캔 중…" only on a true first boot', () => {
+    expect(entryScanState({ ...base, scanned: 0 }, NOW).empty).toBe('첫 스캔 중…');
+  });
+  it('a ban says so with the cache age and the retry time instead of spinning', () => {
+    const s = entryScanState({ ...base, scanned: 0, lastError: '연구소 스캔: HTTP 418 -1003 banned until 1', cacheAt: NOW - 30 * 60_000, backoffUntil: Date.UTC(2026, 10, 10, 1, 58) }, NOW);
+    expect(s.down).toBe(true); expect(s.empty).toBe('시세 일시 차단 (요청 과다) · 마지막 캐시 30분 전 · 10:58 재시도');
+  });
+  it('cards say when their row is old or frozen-only', () => {
+    expect(rowStaleNote({ scannedAt: NOW - 5 * 60_000 }, NOW)).toBeNull();
+    expect(rowStaleNote({ scannedAt: NOW - 2 * 3_600_000 }, NOW)).toBe('스캔 2.0시간 전');
+    expect(rowStaleNote({ frozenOnly: true }, NOW)).toBe('고정 자리만 · 스캔 대기');
   });
 });

@@ -8,7 +8,7 @@
  * KPI tiles, room/engine detail) live once in the 전체 보기 fold below, and the 연구소 tabs (장부 · 페이퍼 · 검증) are linked.
  * Read-only; nothing here sums books from different engines.
  */
-import type { LabGateFamily, TradingMerged, Ver2Book, Ver2LedgerStat } from '../../shared/hub-types';
+import type { LabGateFamily, ResearchFreshRow, TradingMerged, Ver2Book, Ver2LedgerStat } from '../../shared/hub-types';
 import type { LabState } from '../../shared/lab-types';
 import type { LabFeed } from './lab/useLabFeed';
 import { bookKind } from './TradingLab';
@@ -94,7 +94,43 @@ export function ResearchStatus({ t, lab }: { t: TradingMerged; lab: LabFeed | nu
         <div><dt>원장</dt><dd className={!l.ok ? 'bad' : verify?.ok === false ? 'bad' : verify?.ok === true ? 'ok' : ''} data-testid="tr-rs-ledger">{l.ok ? <>{ok(l.records) ? `${l.records.toLocaleString('en-US')}건` : '건수 없음'} · 검증 {verify === null ? '없음' : verify.ok === true ? '통과' : verify.ok === false ? '실패' : '미정'}</> : saidError(l.error)}</dd></div>
         {lab && <div><dt>연구 증빙</dt><dd className={labTone} data-testid="tr-rs-lab">{labState}{lab.response?.snapshot?.generated_at ? ` · ${fmtKstFull(lab.response.snapshot.generated_at)}` : ''}</dd></div>}
       </dl>
+      <ResearchFresh rows={t.lab?.fresh ?? null} now={Date.now()} />
       <p className="tr-rule">ver2 페이퍼 북끼리만 합산 · 트레이딩룸 워크스트림·다른 봇은 합산 안 함 · 실현과 평가는 따로 · 읽기 전용</p>
+    </div>
+  );
+}
+
+/** Age words for a research row: "N시간 전" under two days, else "N일 전". */
+export function ageWords(h: number | null): string {
+  if (h === null) return '시각 없음';
+  if (h < 1) return '1시간 안';
+  return h < 48 ? `${Math.floor(h)}시간 전` : `${Math.floor(h / 24)}일 전`;
+}
+
+/** 연구 상태 freshness: each research source's own verdict, when it was written (KST), and a stale flag past its threshold.
+ *  Read-only; the recommendation gate stays fail-closed whatever these rows say. */
+export function ResearchFresh({ rows, now }: { rows: readonly ResearchFreshRow[] | null; now: number }) {
+  if (!rows) return null;
+  const stale = rows.filter((r) => r.stale).length;
+  return (
+    <div className="tr-rf" data-testid="tr-research-fresh">
+      <p className="tr-sl-h"><b>연구 출처 {rows.length}개</b><span className={stale ? 'warn' : 'tr-dim'}> · 오래됨 {stale}</span></p>
+      <dl className="tr-rs-rows">
+        {rows.map((r) => {
+          const age = r.at ? (now - Date.parse(r.at)) / 3_600_000 : r.ageH;
+          return (
+            <div key={r.id} data-testid={`tr-rf-${r.id}`} data-stale={r.stale ? '1' : '0'}>
+              <dt>{r.label}</dt>
+              <dd>
+                {r.verdict ?? <span className="bad">파일 없음</span>}
+                <span className="tr-dim"> · {r.at ? fmtKstFull(r.at) : '시각 없음'} ({ageWords(age)})</span>
+                {r.stale && r.at && <span className="warn"> · 오래됨 ({r.staleAfterH >= 48 ? `${r.staleAfterH / 24}일` : `${r.staleAfterH}시간`} 넘음)</span>}
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+      <p className="tr-rule">오래됨 기준: 게이트·좋은자리 피드 24시간 · 연구 보고서·시도 기록 7일 · OI 12h −15% 변형은 연구 기록에만 있고(FAIL) 화면 규칙 아님 · 추천은 증거 게이트가 막는 한 0 (fail-closed)</p>
     </div>
   );
 }

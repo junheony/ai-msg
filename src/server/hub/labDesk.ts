@@ -11,8 +11,9 @@
  *  - A paper book joins 1:1 only as `hyp_<folder>`. kpb_/fcv_/zoo3_ books are legacy and are never mapped.
  */
 import path from 'node:path';
-import type { EntryZone, EntryZones, LabBacktest, LabDesk, LabGate, LabGateFamily, LabGateStep, Ver2Book } from '../../shared/hub-types';
+import type { EntryZone, EntryZones, LabBacktest, LabDesk, LabGate, LabGateFamily, LabGateStep, ResearchFreshRow, Ver2Book } from '../../shared/hub-types';
 import { SLOW_CACHE_MS, isObj, num, objs, scrub, slowCache, str, toIso, type HubDeps } from './shared';
+import { feedRow, readResearchFresh } from './researchFresh';
 import { readEvidenceRegistry, splitZones, type EvidenceRegistry } from './strategyEvidence';
 
 export const HYP_DIR = 'cblabx-lab/hypotheses';
@@ -200,12 +201,21 @@ export async function readZones(deps: HubDeps): Promise<EntryZones> {
 /* ───────── collector ───────── */
 
 const gateByDeps = new WeakMap<HubDeps, () => Promise<{ value: LabGate | null }>>();
+const freshByDeps = new WeakMap<HubDeps, () => Promise<{ value: ResearchFreshRow[] | null }>>();
 const EMPTY_GATE: LabGate = { ok: false, families: [], pass: 0, variants: 0, at: null };
 
 /** The gate files change a few times a day: read them once a minute. Zones expire by the hour: read every poll. */
 export async function collectLabDesk(deps: HubDeps, books: Ver2Book[]): Promise<LabDesk> {
   let g = gateByDeps.get(deps);
   if (!g) { g = slowCache(SLOW_CACHE_MS.ver2, () => readGate(deps), deps.now); gateByDeps.set(deps, g); }
-  const [gate, zones] = await Promise.all([g().then((r) => r.value ?? EMPTY_GATE, () => EMPTY_GATE), readZones(deps)]);
-  return { gate: joinBooks(gate, books), zones };
+  let f = freshByDeps.get(deps);
+  if (!f) { f = slowCache(SLOW_CACHE_MS.ver2, () => readResearchFresh(deps), deps.now); freshByDeps.set(deps, f); }
+  const [gate, zones, reports] = await Promise.all([g().then((r) => r.value ?? EMPTY_GATE, () => EMPTY_GATE), readZones(deps), f().then((r) => r.value ?? [], () => [])]);
+  const now = deps.now();
+  const fresh = [
+    feedRow('gate', '가설 게이트 H1–H3', `백테스트 통과 ${gate.pass}/${gate.variants}`, gate.at, now),
+    feedRow('zones', '좋은자리 후보 피드', `유효 ${zones.valid} · 추천 ${zones.recommended.length} (증거 없으면 0)`, zones.at, now),
+    ...reports,
+  ];
+  return { gate: joinBooks(gate, books), zones, fresh };
 }

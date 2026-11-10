@@ -29,6 +29,11 @@ describe('ver2 mapping', () => {
     expect(p).toMatchObject({ ok: false, error: '연결 실패', live: null, books: [], open: [], trades: [], events: [], equity: null });
     expect(parseTrades(null)).toEqual([]);
     expect(parseEvents('x')).toEqual([]);
+    // the live engine answers newest-first (audit X5): the newest 30 stay, newest on top, the oldest drop
+    const live = Array.from({ length: 40 }, (_, i) => ({ kst: `2026-11-10 ${String(23 - Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '00' : '30'}`, kind: 'entry', msg: `e${i}` }));
+    const got = parseEvents({ events: live });
+    expect(got).toHaveLength(30); expect(got[0]!.msg).toBe('e0'); expect(got[29]!.msg).toBe('e29');
+    expect(parseEvents({ events: [...live].reverse() }).map((e) => e.msg)).toEqual(got.map((e) => e.msg));
   });
   it('equityChart puts every book on one axis of at most EQUITY_POINTS ticks, stepping each book forward from its last value', () => {
     const rows = parseEquity(PAPER_EQUITY);

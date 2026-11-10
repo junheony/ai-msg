@@ -21,12 +21,18 @@ export interface EntryCoin {
   sym: string; price: number; ch24: number | null; atr: number; atr_pct: number | null; rsi4h: number | null; rsi1h: number | null; trend: string;
   poc: number | null; val: number | null; vah: number | null; sup: number[]; res: number[]; funding: number | null; oi_chg_24h: number | null;
   scenarios: EntryScenario[]; best: EntryScenario | null; no_setup: boolean; hot: boolean;
+  /** When the finder returned this row (ms); older rows come from MSG's last-good cache. */ scannedAt?: number;
+  /** No finder row yet: the card is the frozen setup alone (hub/entryPlan.ts frozenOnlyRow). */ frozenOnly?: boolean;
 }
 export interface EntryCoinError { sym: string; error: string }
 export type EntryRow = EntryCoin | EntryCoinError;
 export const isEntryError = (r: EntryRow): r is EntryCoinError => 'error' in r && typeof (r as EntryCoinError).error === 'string';
 /** `GET /lab/api/entries[?symbols=A,B]` — the finder's own envelope (paper_only, its note, its config). */
-export interface EntriesResponse { ts_kst: string; paper_only: boolean; note: string; cfg: Record<string, number | string>; data: EntryRow[]; universe?: EntryUniverseCounts | null; scanned?: number; lastError?: string | null }
+export interface EntriesResponse {
+  ts_kst: string; paper_only: boolean; note: string; cfg: Record<string, number | string>; data: EntryRow[]; universe?: EntryUniverseCounts | null; scanned?: number;
+  lastError?: string | null; lastErrorAt?: number | null; cacheAt?: number | null; oldestAt?: number | null; backoffUntil?: number | null; frozenOnly?: number;
+  pass?: { cursor: number; total: number; perTick: number; tickMs: number };
+}
 
 /** `[t, o, h, l, c, v]` (ms, chart TF); the last bar is forming when `forming` is true. */
 export type FcvBar = [number, number, number, number, number, number];
@@ -244,3 +250,33 @@ export function buildEntryHash(st: EntryHashState): string {
 }
 
 export const withLayer = (st: EntryHashState, layer: EntryLayer): EntryHashState => ({ ...st, layers: st.layers.includes(layer) ? st.layers.filter((l) => l !== layer) : [...st.layers, layer] });
+
+/* ───────── scan state ───────── */
+
+/** A finder row older than this is marked stale on its card (a full rotation of ~330 symbols at 10 a minute is ~33 min). */
+export const ENTRY_ROW_STALE_MS = 60 * 60_000;
+const ago = (ms: number): string => (ms < 60_000 ? '방금' : ms < 3_600_000 ? `${Math.round(ms / 60_000)}분 전` : `${(ms / 3_600_000).toFixed(1)}시간 전`);
+const hhmm = (ms: number): string => new Date(ms + 9 * 3_600_000).toISOString().slice(11, 16);
+
+/** How old a row is, said on its card; null when fresh or unknown. */
+export function rowStaleNote(r: Pick<EntryCoin, 'scannedAt' | 'frozenOnly'>, now: number): string | null {
+  if (r.frozenOnly) return '고정 자리만 · 스캔 대기';
+  return r.scannedAt !== undefined && now - r.scannedAt > ENTRY_ROW_STALE_MS ? `스캔 ${ago(now - r.scannedAt)}` : null;
+}
+
+/**
+ * The list's status line and its empty-list text. "첫 스캔 중…" only on a genuine first boot (no rows, no cache, no
+ * error); a failure says what failed and how old the cache is instead of spinning forever (2026-11-10 418 ban).
+ */
+export function entryScanState(d: EntriesResponse, now: number): { line: string; down: boolean; empty: string } {
+  const scanned = d.scanned ?? d.data.length, total = d.pass?.total ?? d.universe?.total ?? null;
+  const cache = d.cacheAt ? `마지막 캐시 ${ago(now - d.cacheAt)}` : '캐시 없음';
+  const frozen = d.frozenOnly ? ` · 고정 자리만 ${d.frozenOnly}` : '';
+  const progress = `스캔 ${scanned}${total ? `/${total}` : ''}${d.pass ? ` · 분당 ${d.pass.perTick}종목 순환` : ''}`;
+  if (d.lastError) {
+    const why = /418|429|-1003|banned|too many/i.test(d.lastError) ? '시세 일시 차단 (요청 과다)' : /502|시세를 받지/.test(d.lastError) ? '연구소 시세 실패' : '스캔 실패';
+    const retry = d.backoffUntil ? ` · ${hhmm(d.backoffUntil)} 재시도` : '';
+    return { line: `${why} · ${cache}${frozen}${retry} · ${progress}`, down: true, empty: scanned === 0 && !d.frozenOnly ? `${why} · ${cache}${retry}` : '이 필터에 해당하는 자리 없음' };
+  }
+  return { line: `${progress}${d.cacheAt ? ` · ${cache}` : ''}${frozen}`, down: false, empty: scanned === 0 && !d.data.length ? '첫 스캔 중…' : '이 필터에 해당하는 자리 없음' };
+}

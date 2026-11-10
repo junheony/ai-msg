@@ -566,7 +566,9 @@ export interface EntryZones {
   /** Raw zones unexpired now, before the MAX_ZONES cap on `raw`. */ valid: number; /** Earliest valid_until over every unexpired raw zone (not only the capped list). */ soonest: string | null;
   /** Rows read before filtering. */ read: number; expired: number; dupes: number; /** Rows dropped because they were not mode=paper or were malformed. */ dropped: number; at: string | null;
 }
-export interface LabDesk { gate: LabGate; zones: EntryZones }
+/** One research source in the 연구 상태 panel: its own verdict line, when it was written, and whether it is past `staleAfterH` (server/hub/researchFresh.ts). */
+export interface ResearchFreshRow { id: string; label: string; verdict: string | null; /** ISO; null = file missing. */ at: string | null; ageH: number | null; staleAfterH: number; stale: boolean }
+export interface LabDesk { gate: LabGate; zones: EntryZones; /** 연구 상태 freshness rows; absent on an older server. */ fresh?: ResearchFreshRow[] }
 
 export interface HubStatus {
   modes: HubMode[];

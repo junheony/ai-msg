@@ -68,7 +68,12 @@ export function parseBooks(state: Record<string, unknown> | null, spark: Record<
 }
 
 export const parseTrades = (raw: unknown): Ver2Trade[] => objs(isObj(raw) ? raw.trades : raw).map((t): Ver2Trade => ({ book: scrub(t.book, 30) || '?', sym: scrub(t.sym, 12) || '?', side: scrub(t.side, 8), entryKst: kst(t.entry_kst), exitKst: kst(t.exit_kst), entry: num(t.entry), exit: num(t.exit), reason: scrub(t.reason, 20), pnl: num(t.pnl), r: num(t.r) })).sort((a, b) => (b.exitKst ?? '').localeCompare(a.exitKst ?? '')).slice(0, MAX_TRADES);
-export const parseEvents = (raw: unknown): Ver2Event[] => objs(isObj(raw) ? raw.events : raw).map((e): Ver2Event => ({ kst: kst(e.kst), kind: scrub(e.kind, 12), msg: scrub(e.msg, 160) })).reverse().slice(0, MAX_EVENTS);
+/**
+ * Newest MAX_EVENTS first. The paper engine's `/api/paper/events` is newest-first (126 rows on 2026-11-10, [0] = 02:44
+ * start); the old `.reverse().slice()` kept the 30 oldest (audit X5). Sorted by time so either upstream order works;
+ * the sort is stable, so same-minute rows keep the upstream order.
+ */
+export const parseEvents = (raw: unknown): Ver2Event[] => objs(isObj(raw) ? raw.events : raw).map((e): Ver2Event => ({ kst: kst(e.kst), kind: scrub(e.kind, 12), msg: scrub(e.msg, 160) })).sort((a, b) => (b.kst ?? '').localeCompare(a.kst ?? '')).slice(0, MAX_EVENTS);
 
 export function buildPaper(state: Record<string, unknown> | null, error: string | null, trades: unknown, equity: EquityRow[] | null, events: unknown): Ver2Paper {
   const bookOrder = objs(state?.books).map((b) => str(b.id, 30) ?? '?');

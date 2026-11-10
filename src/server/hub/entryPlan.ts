@@ -2,9 +2,12 @@
  * 타점 freeze store + universe scanner. The lab's entry_finder picks entry/stop/targets from the live price on every call,
  * so a poll can hand back a different level and a different R (a level inside ±0.3 ATR of the price drops out, the next
  * one becomes the "entry"). This module freezes each setup the first time the finder emits it (symbol + direction + zone)
- * and only a trigger, an invalidation or the expiry ever changes it. The scan runs here, in rotation over the 크라임 감시
- * universe, because the finder takes 30 symbols a call and asks Binance four times per symbol. GET only, public data,
- * no orders; the lab's paper engine and ledger are never touched.
+ * and only a trigger, an invalidation or the expiry ever changes it. The scan runs here, in one rotation over the whole
+ * 크라임 감시 universe — every symbol equal, no core list first (owner t182u, 2026-11-10) — a small chunk per tick, because
+ * the finder asks Binance four times per symbol and 30+30 a minute got the IP banned (418 / -1003, 2026-11-10 10:36).
+ * A rate-limit answer backs the whole scanner off; every good chunk is persisted (entry-rows-cache.json), so a restart
+ * or a ban shows the last good rows and the frozen setups instead of an empty list. GET only, public data, no orders;
+ * the lab's paper engine and ledger are never touched.
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
@@ -24,12 +27,20 @@ export const ZONE_MATCH_ATR = 0.25;
 /** The finder drops levels within this many ATR of the price; a frozen level missing inside it says nothing about the zone. */
 const NEAR_EXCL_ATR = 0.35;
 const HISTORY_MAX = 200;
-export const FINDER_CHUNK = 30;
-export const ROTATION_PER_TICK = 30;
+/** Symbols per finder call (≈4 Binance GETs, weight ≈6 each) and per tick: ~60 weight a minute, a full pass of ~330 in ~33 min. */
+export const FINDER_CHUNK = 10;
+export const ROTATION_PER_TICK = 10;
 export const TICK_MS = 60_000;
+/** The most symbols the API takes in one `?symbols=` (scanned in FINDER_CHUNK pieces). */
+export const QUERY_MAX = 30;
+/** Symbols whose closed 4h bars are fetched per tick (one klines GET each); the rest wait for the next tick. */
+export const ADVANCE_PER_TICK = 15;
+/** After a rate-limit / upstream failure: 2 min, doubling to 30 min; a Binance "banned until" wins when later. */
+export const BACKOFF_BASE_MS = 2 * 60_000;
+export const BACKOFF_MAX_MS = 30 * 60_000;
 const UNIVERSE_MS = 10 * 60_000;
 const COIN_RE = /^[A-Z0-9]{2,20}$/;
-/** The finder's own default list: scanned every tick, the rest of the universe rotates. */
+/** The finder's own default list. Only a fallback universe before the crime board has been read — never scanned first. */
 export const FINDER_CORE = 'LYN ARIA ELSA YGG SWARMS TAKE MASK AIN BULLA XAN IDOL FLOCK STAR ESPORTS AKE SIREN PROM'.split(' ');
 /** scripts/sr/sr_refresh_hourly.py DEFAULT_SYMBOLS — kept on the universe whatever the crime board says. */
 export const SR_BASE = 'BTC,ETH,HYPE,FET,ARIA,AIN,AIO,AKE,BABY,BANK,BICO,BILL,BREV,BTW,BULLA,DEXE,ELSA,ENSO,ESPORTS,EVAA,FF,HOME,KGEN,LAB,MASK,NAORIS,PROM,RIVER,SIREN,SPACE,TAC,TRIA,TRUST,UB,VELVET,XAN,YGG,LYN,SWARMS,TAKE,IDOL,FLOCK,STAR'.split(',');
@@ -37,7 +48,7 @@ export const SR_BASE = 'BTC,ETH,HYPE,FET,ARIA,AIN,AIO,AKE,BABY,BANK,BICO,BILL,BR
 /* ───────── pure: freeze ───────── */
 
 export interface FinderScenario { dir: FrozenDir; entry: number; sl: number; t1: number; t2: number | null; R1: number; R2: number | null; warn: string[]; Rbest: number; ok: boolean; frozen?: FrozenMeta }
-export interface FinderRow { sym: string; error?: string; price?: number; atr?: number; sup?: number[]; res?: number[]; poc?: number | null; val?: number | null; vah?: number | null; scenarios?: FinderScenario[]; best?: FinderScenario | null; no_setup?: boolean; [k: string]: unknown }
+export interface FinderRow { sym: string; error?: string; /** Epoch ms this row came back from the finder. */ scannedAt?: number; /** No row yet: shown only because a frozen setup is active. */ frozenOnly?: boolean; price?: number; atr?: number; sup?: number[]; res?: number[]; poc?: number | null; val?: number | null; vah?: number | null; scenarios?: FinderScenario[]; best?: FinderScenario | null; no_setup?: boolean; [k: string]: unknown }
 /** `[openMs, open, high, low, close]`, closed bars only, oldest first. */
 export type Bar = [number, number, number, number, number];
 
@@ -140,8 +151,30 @@ export function mergeUniverse(crime: readonly string[], perps: ReadonlySet<strin
   const base = [...new Set([...FINDER_CORE, ...SR_BASE].map(baseSym))];
   const crimeUniq = [...new Set(crime.map(baseSym))].filter((s) => COIN_RE.test(s));
   const eligible = crimeUniq.filter((s) => perps.has(`${s}USDT`));
-  const symbols = [...new Set([...base, ...eligible])];
+  // one flat, sorted list: the base lists keep their symbols on the universe but get no place at the front of the rotation
+  const symbols = [...new Set([...base, ...eligible])].sort();
   return { symbols, counts: { total: symbols.length, crime: crimeUniq.length, crimeEligible: eligible.length, base: base.length, scanned: 0 } };
+}
+
+/* ───────── rate limit ───────── */
+
+/** Whether a failure says "slow down": Binance 418/429/-1003, or the lab's 502 (its Binance fetch failed). */
+export const isRateLimited = (msg: string): boolean => /HTTP (418|429|502|503)\b|-1003|banned|Too many requests/i.test(msg);
+/** The ban end Binance names in a -1003 body ("banned until 1794275871432"), if any. */
+export function bannedUntil(msg: string): number | null {
+  const m = /banned until (\d{12,14})/.exec(msg);
+  return m ? Number(m[1]) : null;
+}
+/** Next allowed scan time after `fails` consecutive failures (1 → base). */
+export function backoffUntil(now: number, fails: number, msg: string): number {
+  const exp = Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** Math.max(0, fails - 1));
+  return Math.max(now + exp, (bannedUntil(msg) ?? 0) + 5_000);
+}
+
+/** A card for a symbol that only has frozen setups (no live or cached row): the levels it was frozen with, the last known price. */
+export function frozenOnlyRow(sym: string, active: readonly FrozenSetup[], price: number | undefined): FinderRow {
+  const f = active[0]!;
+  return { sym, frozenOnly: true, price: price ?? f.entry, ch24: null, atr: f.atr, atr_pct: null, rsi4h: null, rsi1h: null, trend: '', poc: null, val: null, vah: null, sup: [], res: [], funding: null, oi_chg_24h: null, scenarios: [], best: null, no_setup: true, hot: false };
 }
 
 /* ───────── service ───────── */
@@ -152,10 +185,19 @@ export interface EntryPlanDeps {
   fetchJson: (url: string, timeoutMs: number) => Promise<unknown>;
   now?: () => number;
 }
-export interface EntryPlanSnapshot { ts_kst: string; paper_only: true; note: string; cfg: Record<string, number | string>; data: FinderRow[]; universe: EntryUniverseCounts | null; scanned: number; lastError: string | null }
+export interface EntryPlanSnapshot {
+  ts_kst: string; paper_only: true; note: string; cfg: Record<string, number | string>; data: FinderRow[]; universe: EntryUniverseCounts | null;
+  /** Symbols with a finder row (live this process or restored from the cache). */ scanned: number;
+  lastError: string | null; lastErrorAt: number | null;
+  /** Newest / oldest finder row time (ms); null with no rows. */ cacheAt: number | null; oldestAt: number | null;
+  /** Scanning paused until (ms) after a rate limit; null when not backing off. */ backoffUntil: number | null;
+  /** Cards shown only from entry-frozen.json (no finder row yet). */ frozenOnly: number;
+  /** The rotation: next index, universe size, symbols per tick, tick length. */ pass: { cursor: number; total: number; perTick: number; tickMs: number };
+}
 export interface EntryPlanService { start(): void; stop(): void; tick(): Promise<void>; snapshot(symbols: readonly string[] | null): Promise<EntryPlanSnapshot> }
 
 interface Persisted { active: FrozenSetup[]; history: FrozenSetup[] }
+interface RowsCache { v: 1; savedAt: number; cursor: number; ts: string; cfg: Record<string, number | string>; rows: FinderRow[]; prices: Record<string, number> }
 const LAB = 'http://127.0.0.1:8792/lab/api/entries';
 const FAPI = 'https://fapi.binance.com';
 const RADAR = 'http://127.0.0.1:3005/api/crime/radar';
@@ -164,24 +206,45 @@ const kstNow = (ms: number): string => `${new Date(ms + 9 * 3_600_000).toISOStri
 
 export function createEntryPlanService(deps: EntryPlanDeps): EntryPlanService {
   const now = deps.now ?? Date.now;
-  const file = path.join(deps.stateDir, 'entry-frozen.json'), uniFile = path.join(deps.stateDir, 'entry-universe.json');
-  let active: FrozenSetup[] = [], history: FrozenSetup[] = [], loaded = false;
+  const file = path.join(deps.stateDir, 'entry-frozen.json'), uniFile = path.join(deps.stateDir, 'entry-universe.json'), rowsFile = path.join(deps.stateDir, 'entry-rows-cache.json');
+  let active: FrozenSetup[] = [], history: FrozenSetup[] = [], loaded: Promise<void> | null = null;
   const rows = new Map<string, FinderRow>(), prices = new Map<string, number>(), lastBar = new Map<string, number>();
-  let universe: string[] = [...new Set([...FINDER_CORE, ...SR_BASE])], counts: EntryUniverseCounts | null = null, universeAt = 0;
-  let cursor = 0, cfg: Record<string, number | string> = {}, ts = '', lastError: string | null = null, timer: ReturnType<typeof setInterval> | null = null, busy = false;
+  let universe: string[] = [...new Set([...FINDER_CORE, ...SR_BASE])].sort(), counts: EntryUniverseCounts | null = null, universeAt = 0;
+  let cursor = 0, cfg: Record<string, number | string> = {}, ts = '', timer: ReturnType<typeof setInterval> | null = null, busy = false;
+  let lastError: string | null = null, lastErrorAt: number | null = null, fails = 0, pausedUntil = 0;
 
-  const load = async () => {
-    if (loaded) return;
-    loaded = true;
-    const p = await readFile(file, 'utf8').then((t) => JSON.parse(t) as Persisted).catch(() => null);
-    if (p) { active = p.active ?? []; history = p.history ?? []; }
-  };
-  const save = async () => {
+  const atomicWrite = async (target: string, body: string) => {
     await mkdir(deps.stateDir, { recursive: true });
-    const tmp = `${file}.${process.pid}.tmp`;
-    await writeFile(tmp, JSON.stringify({ active, history } satisfies Persisted));
-    await rename(tmp, file);
+    const tmp = `${target}.${process.pid}.tmp`;
+    await writeFile(tmp, body);
+    await rename(tmp, target);
   };
+  const readJson = <T>(f: string): Promise<T | null> => readFile(f, 'utf8').then((t) => JSON.parse(t) as T).catch(() => null);
+  const load = () => (loaded ??= (async () => {
+    const p = await readJson<Persisted>(file);
+    if (p) { active = p.active ?? []; history = p.history ?? []; }
+    const c = await readJson<RowsCache>(rowsFile);
+    if (c?.v === 1) {
+      for (const r of c.rows ?? []) if (r && typeof r.sym === 'string') rows.set(baseSym(r.sym), r);
+      for (const [k, v] of Object.entries(c.prices ?? {})) if (typeof v === 'number') prices.set(k, v);
+      cursor = Number.isInteger(c.cursor) ? c.cursor : 0; ts = c.ts ?? ''; cfg = c.cfg ?? {};
+    }
+    const u = await readJson<{ at?: number; symbols?: unknown[]; counts?: EntryUniverseCounts }>(uniFile);
+    const syms = (u?.symbols ?? []).filter((x): x is string => typeof x === 'string' && COIN_RE.test(x));
+    if (syms.length) { universe = [...new Set(syms)].sort(); counts = u?.counts ?? null; }
+  })());
+  const save = () => atomicWrite(file, JSON.stringify({ active, history } satisfies Persisted));
+  const saveRows = () => atomicWrite(rowsFile, JSON.stringify({ v: 1, savedAt: now(), cursor, ts, cfg, rows: [...rows.values()], prices: Object.fromEntries(prices) } satisfies RowsCache));
+  const paused = () => now() < pausedUntil;
+  /** Record a failure; a rate-limit one pauses every Binance-bound call. Returns whether it was one. */
+  const fail = (where: string, e: unknown): boolean => {
+    const msg = e instanceof Error ? e.message : String(e);
+    lastError = `${where}${msg}`; lastErrorAt = now();
+    if (!isRateLimited(msg)) return false;
+    fails += 1; pausedUntil = backoffUntil(now(), fails, msg);
+    return true;
+  };
+  const ok = () => { fails = 0; pausedUntil = 0; lastError = null; lastErrorAt = null; };
   const retire = (f: FrozenSetup) => { active = active.filter((x) => x !== f); history = [f, ...history].slice(0, HISTORY_MAX); };
   const barsOf = async (sym: string): Promise<Bar[]> => {
     const q = await deps.fetchJson(`${FAPI}/fapi/v1/klines?symbol=${sym}USDT&interval=4h&limit=12`, 15_000);
@@ -191,20 +254,21 @@ export function createEntryPlanService(deps: EntryPlanDeps): EntryPlanService {
   // advance every symbol that holds a setup once per closed 4h bar: the only place a close can trigger, invalidate or expire one
   const advanceClosed = async () => {
     const barClose = lastClosedBarClose(now());
-    for (const sym of new Set(active.map((f) => baseSym(f.sym)))) {
-      if (lastBar.get(sym) === barClose) continue;
+    const due = [...new Set(active.map((f) => baseSym(f.sym)))].filter((s) => lastBar.get(s) !== barClose).slice(0, ADVANCE_PER_TICK);
+    for (const sym of due) {
+      if (paused()) return;
       try {
         const bars = await barsOf(sym);
         for (const f of active.filter((x) => baseSym(x.sym) === sym)) { advanceSetup(f, bars, now()); if (f.status !== 'pending' && f.status !== 'triggered') retire(f); }
         lastBar.set(sym, barClose);
-      } catch (e) { lastError = `${sym}: ${e instanceof Error ? e.message : String(e)}`; }
+      } catch (e) { if (fail(`${sym}: `, e)) return; }
     }
   };
   const absorb = async (fresh: readonly FinderRow[]) => {
     const t = now();
     const minR = minROf(cfg);
     for (const raw of fresh) {
-      const row = gradeRow(raw, minR);
+      const row = { ...gradeRow(raw, minR), scannedAt: t };
       rows.set(baseSym(row.sym), row);
       if (row.error) continue;
       for (const f of active.filter((x) => baseSym(x.sym) === baseSym(row.sym))) if (f.status === 'pending' && t >= f.signalBarClose + FOUR_H_MS && zoneGone(f, row)) { f.status = 'zone_gone'; f.statusAt = t; retire(f); }
@@ -213,18 +277,27 @@ export function createEntryPlanService(deps: EntryPlanDeps): EntryPlanService {
         // one setup per direction per signal bar: an expired or stopped one does not re-freeze on the same data
         if (history.some((f) => baseSym(f.sym) === baseSym(row.sym) && f.dir === s.dir && f.signalBarClose === lastClosedBarClose(t))) continue;
         let lastClose: number | null = null;
-        try { const bars = await barsOf(baseSym(row.sym)); lastClose = bars[bars.length - 1]?.[4] ?? null; } catch { /* no bar: a plain zone touch */ }
+        if (!paused()) try { const bars = await barsOf(baseSym(row.sym)); lastClose = bars[bars.length - 1]?.[4] ?? null; } catch (e) { fail(`${row.sym}: `, e); /* no bar: a plain zone touch */ }
         active.push(freezeScenario(row, s, t, lastClose));
       }
     }
   };
-  const scan = async (syms: readonly string[]) => {
+  /** Chunk by chunk; each good chunk lands in `rows` and the cache at once. Stops at the first failure (a rate limit pauses). Returns symbols done. */
+  const scan = async (syms: readonly string[]): Promise<number> => {
+    let done = 0;
     for (let i = 0; i < syms.length; i += FINDER_CHUNK) {
-      const res = await deps.fetchJson(`${LAB}?symbols=${syms.slice(i, i + FINDER_CHUNK).join(',')}`, 60_000) as { ts_kst?: string; cfg?: Record<string, number | string>; data?: FinderRow[] };
+      if (paused()) break;
+      const chunk = syms.slice(i, i + FINDER_CHUNK);
+      let res: { ts_kst?: string; cfg?: Record<string, number | string>; data?: FinderRow[] };
+      try { res = await deps.fetchJson(`${LAB}?symbols=${chunk.join(',')}`, 60_000) as typeof res; } catch (e) { fail('연구소 스캔: ', e); break; }
       if (res.cfg) cfg = res.cfg;
       if (res.ts_kst) ts = res.ts_kst;
       await absorb(res.data ?? []);
+      ok();
+      done += chunk.length;
+      await saveRows();
     }
+    return done;
   };
   const refreshUniverse = async () => {
     if (universeAt && now() - universeAt < UNIVERSE_MS) return;
@@ -234,8 +307,7 @@ export function createEntryPlanService(deps: EntryPlanDeps): EntryPlanService {
     const crime = (radar.rows ?? []).map((r) => (typeof r.sym === 'string' ? r.sym.toUpperCase() : '')).filter(Boolean);
     const merged = mergeUniverse(crime, perps);
     universe = merged.symbols; counts = merged.counts; universeAt = now();
-    await mkdir(deps.stateDir, { recursive: true });
-    await writeFile(uniFile, JSON.stringify({ at: universeAt, symbols: universe, counts }));
+    await atomicWrite(uniFile, JSON.stringify({ at: universeAt, symbols: universe, counts }));
   };
 
   const tick = async () => {
@@ -243,14 +315,20 @@ export function createEntryPlanService(deps: EntryPlanDeps): EntryPlanService {
     busy = true;
     try {
       await load();
-      lastError = null;
-      await refreshUniverse().catch((e: unknown) => { lastError = `universe: ${e instanceof Error ? e.message : String(e)}`; });
-      const core = new Set(FINDER_CORE), tail = universe.filter((s) => !core.has(s));
-      const take = tail.slice(cursor, cursor + ROTATION_PER_TICK);
-      cursor = cursor + ROTATION_PER_TICK >= tail.length ? 0 : cursor + ROTATION_PER_TICK;
-      await scan([...FINDER_CORE, ...take]);
-      const tickers = await deps.fetchJson(`${FAPI}/fapi/v2/ticker/price`, 15_000) as { symbol: string; price: string }[];
-      for (const x of tickers) if (x.symbol.endsWith('USDT')) prices.set(x.symbol.slice(0, -4), Number(x.price));
+      // a rate limit pauses everything Binance-bound (the lab's finder, klines, tickers, exchangeInfo share the one IP)
+      if (paused()) return;
+      await refreshUniverse().catch((e: unknown) => { fail('universe: ', e); });
+      if (paused()) return;
+      if (cursor >= universe.length) cursor = 0;
+      const take = universe.slice(cursor, cursor + ROTATION_PER_TICK);
+      const done = await scan(take);
+      // the cursor moves past what was scanned only: a paused chunk is retried next time, nobody is skipped
+      if (done) { cursor = cursor + done >= universe.length ? 0 : cursor + done; await saveRows(); }
+      if (paused()) return;
+      try {
+        const tickers = await deps.fetchJson(`${FAPI}/fapi/v2/ticker/price`, 15_000) as { symbol: string; price: string }[];
+        for (const x of tickers) if (x.symbol.endsWith('USDT')) prices.set(x.symbol.slice(0, -4), Number(x.price));
+      } catch (e) { if (fail('시세: ', e)) return; }
       await advanceClosed();
       const t = now();
       for (const f of [...active]) {
@@ -259,16 +337,18 @@ export function createEntryPlanService(deps: EntryPlanDeps): EntryPlanService {
         if (f.status === 'pending' && t >= f.expiresAt) { f.status = 'expired'; f.statusAt = f.expiresAt; retire(f); }
       }
       await save();
-    } catch (e) { lastError = e instanceof Error ? e.message : String(e); }
+    } catch (e) { fail('', e); }
     finally { busy = false; }
   };
 
   const present = (syms: readonly string[] | null): FinderRow[] => {
-    const keys = syms ?? [...rows.keys()];
-    return keys.map((k) => rows.get(baseSym(k))).filter((r): r is FinderRow => !!r).map((row) => {
-      const b = baseSym(row.sym), price = prices.get(b);
-      return decorateRow(price === undefined || row.error ? row : { ...row, price }, active.filter((f) => baseSym(f.sym) === b), minROf(cfg));
-    });
+    // with no live or cached row, a symbol holding an active frozen setup still gets its card (from entry-frozen.json)
+    const keys = syms ? syms.map(baseSym) : [...new Set([...rows.keys(), ...active.map((f) => baseSym(f.sym))])];
+    return keys.map((b): FinderRow | null => {
+      const mine = active.filter((f) => baseSym(f.sym) === b), price = prices.get(b), row = rows.get(b);
+      if (!row) return mine.length ? decorateRow(frozenOnlyRow(b, mine, price), mine, minROf(cfg)) : null;
+      return decorateRow(price === undefined || row.error ? row : { ...row, price }, mine, minROf(cfg));
+    }).filter((r): r is FinderRow => !!r);
   };
   return {
     start() { if (timer) return; void tick(); timer = setInterval(() => void tick(), TICK_MS); timer.unref?.(); },
@@ -277,9 +357,16 @@ export function createEntryPlanService(deps: EntryPlanDeps): EntryPlanService {
     async snapshot(symbols) {
       await load();
       const missing = (symbols ?? []).filter((s) => !rows.has(baseSym(s)));
-      if (missing.length) { await scan(missing); await save(); }
+      // a failed or paused scan is not a failed answer: what is cached and frozen still goes out, with the error
+      if (missing.length && !paused() && await scan(missing)) await save();
       const data = present(symbols);
-      return { ts_kst: ts || kstNow(now()), paper_only: true, note: '제안일 뿐 주문 기능 없음', cfg, data, universe: counts ? { ...counts, scanned: rows.size } : null, scanned: rows.size, lastError };
+      const times = [...rows.values()].map((r) => r.scannedAt).filter((x): x is number => typeof x === 'number');
+      return {
+        ts_kst: ts || kstNow(now()), paper_only: true, note: '제안일 뿐 주문 기능 없음', cfg, data, universe: counts ? { ...counts, scanned: rows.size } : null, scanned: rows.size,
+        lastError, lastErrorAt, cacheAt: times.length ? Math.max(...times) : null, oldestAt: times.length ? Math.min(...times) : null,
+        backoffUntil: paused() ? pausedUntil : null, frozenOnly: data.filter((r) => r.frozenOnly).length,
+        pass: { cursor, total: universe.length, perTick: ROTATION_PER_TICK, tickMs: TICK_MS },
+      };
     },
   };
 }
@@ -290,7 +377,7 @@ export async function serveEntryPlan(svc: EntryPlanService, url: URL, method: st
   if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
   const raw = url.searchParams.get('symbols');
   const list = raw ? raw.toUpperCase().split(',').filter(Boolean) : null;
-  if (list && (list.length > FINDER_CHUNK || list.some((s) => !COIN_RE.test(s)))) return send(res, 400, { error: '심볼 형식 오류' });
+  if (list && (list.length > QUERY_MAX || list.some((s) => !COIN_RE.test(s)))) return send(res, 400, { error: '심볼 형식 오류' });
   try { send(res, 200, await svc.snapshot(list)); } catch (e) { send(res, 502, { error: e instanceof Error ? e.message : '타점 자료 실패' }); }
 }
 export async function serveEntryCycle(svc: CycleService, url: URL, method: string | undefined, res: ServerResponse): Promise<void> {
@@ -307,6 +394,10 @@ export async function fetchEntryJson(url: string, timeoutMs: number): Promise<un
   const allowed = (u.hostname === 'fapi.binance.com' && u.protocol === 'https:') || (u.hostname === '127.0.0.1' && (u.port === '8792' || u.port === '3005'));
   if (!allowed) throw new Error('허용되지 않은 주소');
   const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(timeoutMs), headers: { accept: 'application/json' } });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) {
+    // keep Binance's code and ban end (-1003 "banned until …") or the lab's error so the backoff can read them
+    const body = (await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 240);
+    throw new Error(`HTTP ${res.status}${body ? ` ${body}` : ''}`);
+  }
   return res.json() as Promise<unknown>;
 }

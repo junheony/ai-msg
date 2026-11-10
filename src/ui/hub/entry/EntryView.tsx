@@ -19,14 +19,14 @@ import { saidError } from '../plain';
 import { readReplayPrefs } from '../replay/history';
 import { precisionOf } from '../replay/ReplayChart';
 import { liveSrApi, type SrApi } from '../sr/api';
-import { mergeSameSide, nearestMaterial, srAgeHours, srStale, srStaleLabel } from '../sr/srLevels';
+import { mergeSameSide, nearestMaterial, srAgeHours, srRangesAgeHours, srStale, srStaleLabel } from '../sr/srLevels';
 import { NO_REC } from '../TradingLab';
 import { fmtKstFull } from '../time';
 import { liveEntryApi, ENTRY_POLL_MS, type EntryApi } from './api';
 import { EntryChart, type ChartLine, type PlanLine } from './EntryChart';
 import {
-  baseSymbolOf, bestNetR, buildEntryHash, COST_NOTE, ema, entryCards, entryCounts, ENTRY_DEFAULTS, ENTRY_LAYERS, isEntryError, LAYER_KO, liveNetR, nearestVpZones, netR, noSetupReason, DEFAULT_MIN_R, parseEntryHash,
-  mergeBands, pickEntrySymbol, riskPct, splitCards, srSymbolOf, withLayer, wvBandsInRange, type ChartBand, type EntryCoin, type EntryFilter, type EntryHashState, type EntryRow, type EntryScenario, type EntryTf, type PriceBand,
+  baseSymbolOf, bestNetR, buildEntryHash, COST_NOTE, ema, entryCards, entryCounts, entryScanState, ENTRY_DEFAULTS, ENTRY_LAYERS, isEntryError, LAYER_KO, liveNetR, nearestVpZones, netR, noSetupReason, DEFAULT_MIN_R, parseEntryHash,
+  mergeBands, pickEntrySymbol, riskPct, rowStaleNote, splitCards, srSymbolOf, withLayer, wvBandsInRange, type ChartBand, type EntryCoin, type EntryFilter, type EntryHashState, type EntryRow, type EntryScenario, type EntryTf, type PriceBand,
 } from './entryModel';
 import { FLOW_KO, fixFcv, type FcvFlowFeed } from './fcvFlow';
 import { usePolled } from './usePolled';
@@ -47,15 +47,17 @@ const r = (v: number | null): string => (v === null ? '—' : `${v >= 0 ? '' : '
 const pct = (v: number | null | undefined, d = 2): string => (v === null || v === undefined ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}%`);
 const kst = (ms: number): string => { const t = new Date(ms + 9 * 3_600_000).toISOString(); return `${t.slice(5, 7)}/${t.slice(8, 10)} ${t.slice(11, 16)}`; };
 const TRIGGER_KO: Record<FrozenTrigger, string> = { zone_touch: '구간 터치 지정가', close_reclaim: '4H 종가 회복', close_rejection: '4H 종가 이탈' };
+/** The SR writer rotates ~330 symbols; a symbol's zones older than this are flagged (still used until SR_STALE_HOURS). */
+const SR_ROTATION_FRESH_H = 6;
 const STATUS_KO: Record<FrozenMeta['status'], string> = { pending: '대기', triggered: '진입됨', invalidated: '무효', expired: '만료', stopped: '손절', target: '목표 도달', zone_gone: '구간 소멸' };
 
 /* ───────── pieces ───────── */
 
-function Card({ row, on, href, gate }: { row: EntryRow; on: boolean; href: string; gate: Gate }) {
+function Card({ row, on, href, gate, now }: { row: EntryRow; on: boolean; href: string; gate: Gate; now: number }) {
   const { minR, entryMaxAtr } = gate;
   if (isEntryError(row)) return <li className="en-card err" data-testid={`en-card-${row.sym}`}><a href={href} className={on ? 'on' : ''} aria-current={on ? 'true' : undefined}><b className="en-sym">{row.sym}</b> <span className="en-note">오류 · {saidError(row.error)}</span></a></li>;
   const b = row.best;
-  const net = bestNetR(row);
+  const net = bestNetR(row), stale = rowStaleNote(row, now);
   return (
     <li className={`en-card${b ? (b.ok ? ' ok' : ' weak') : ' none'}`} data-testid={`en-card-${row.sym}`}>
       <a href={href} className={on ? 'on' : ''} aria-current={on ? 'true' : undefined}>
@@ -72,6 +74,7 @@ function Card({ row, on, href, gate }: { row: EntryRow; on: boolean; href: strin
         )}
         <div className="en-card-meta">
           <span>ATR {pct(row.atr_pct, 1)}</span><span>RSI 4h {row.rsi4h?.toFixed(0) ?? '—'}</span>
+          {stale && <span className="en-chip weak" data-testid="en-stale">{stale}</span>}
           {b && !b.ok && <span className="en-chip weak">1차 순 {r(net)} · 조건 미충족</span>}
           {b?.warn.map((w) => <span key={w} className="en-chip warn">{w}</span>)}
         </div>
@@ -167,6 +170,7 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
   const cards = useMemo(() => entryCards(allRows, st.filter), [allRows, st.filter]);
   const { setups, rest } = useMemo(() => splitCards(cards), [cards]);
   const counts = entryCounts(allRows);
+  const scan = list.data ? entryScanState(list.data, now) : null;
 
   const loadFcv = useMemo(() => (sym ? () => api.fcv(sym, st.tf) : null), [api, sym, st.tf]);
   const fcv = usePolled(loadFcv, ENTRY_POLL_MS);
@@ -190,7 +194,7 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
     if (st.layers.includes('vwma')) out.push({ id: 'vwma', values: fcv.data.vwma });
     return out;
   }, [fcv.data, st.layers]);
-  const srAgeH = sr.data ? srAgeHours(sr.data.ageHours, sr.data.snapshotAt, now) : null;
+  const srAgeH = sr.data ? srRangesAgeHours(sr.data.ranges, srAgeHours(sr.data.ageHours, sr.data.snapshotAt, now), now) : null;
   const srFresh = !!sr.data && !srStale(srAgeH);
   const srNear = useMemo(() => (sr.data && srFresh ? nearestMaterial(mergeSameSide(sr.data.ranges), lastClose) : null), [sr.data, srFresh, lastClose]);
   const vpNear = useMemo(() => (fcv.data && lastClose !== null ? nearestVpZones(fcv.data.zones, lastClose) : null), [fcv.data, lastClose]);
@@ -231,7 +235,7 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
   const srLine = !sym ? null : sr.error ? `SR 핵심: ${/구간 없음/.test(sr.error) ? `${srSymbolOf(sym)} 구간 없음 (스냅샷에 이 심볼 없음)` : saidError(sr.error)}`
     : !sr.data ? 'SR 핵심: 읽는 중…'
     : !srFresh ? `SR 핵심: 스냅샷 ${srAgeH !== null ? srStaleLabel(srAgeH) : '시각 미상'} · 오래됨 → 차트·레벨에서 제외`
-    : `SR 핵심: 지지 ${srNear?.support.length ?? 0} · 저항 ${srNear?.resistance.length ?? 0} (변 당 최대 2) · 스냅샷 ${fmtKstFull(sr.data.snapshotAt)}`;
+    : `SR 핵심: 지지 ${srNear?.support.length ?? 0} · 저항 ${srNear?.resistance.length ?? 0} (변 당 최대 2) · 이 심볼 구간 ${srAgeH === null ? '시각 미상' : srAgeH < 1 ? '1시간 안' : `${Math.round(srAgeH)}시간 전`}${srAgeH !== null && srAgeH > SR_ROTATION_FRESH_H ? ' (순환 대기)' : ''} · 스냅샷 ${fmtKstFull(sr.data.snapshotAt)}`;
 
   return (
     <section id="hub-entry" className="sec open-static tr-sec en-sec" aria-label="타점" data-testid="hub-entry" data-m={st.mobile}>
@@ -242,7 +246,7 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
       </div>
       <div className="b en-b">
         <div className="en-state" data-testid="en-state">
-          {list.data ? <><span>계산 {list.data.ts_kst}</span><span>· 60초마다 갱신</span></> : list.error ? <span className="tr-down">타점 자료 응답 없음 · {saidError(list.error)}</span> : <span>타점 자료 읽는 중…</span>}
+          {list.data ? <><span>계산 {list.data.ts_kst}</span><span>· 60초마다 갱신</span>{scan && <span className={scan.down ? 'tr-down' : 'tr-dim'} data-testid="en-scan">· {scan.line}</span>}</> : list.error ? <span className="tr-down">타점 자료 응답 없음 · {saidError(list.error)}</span> : <span>타점 자료 읽는 중…</span>}
         </div>
         <div className="en-bar">
           <nav className="en-filters" aria-label="타점 필터">
@@ -256,14 +260,14 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
         <div className="en-grid">
           <div className="en-list" data-testid="en-list">
             <ol className="en-cards">
-              {setups.map((row) => <Card key={row.sym} row={row} on={row.sym === sym} href={link({ sym: row.sym })} gate={gate} />)}
-              {list.data && setups.length === 0 && <li className="en-empty">{list.data.scanned === 0 ? '첫 스캔 중…' : '이 필터에 해당하는 자리 없음'}</li>}
+              {setups.map((row) => <Card key={row.sym} row={row} on={row.sym === sym} href={link({ sym: row.sym })} gate={gate} now={now} />)}
+              {list.data && setups.length === 0 && <li className="en-empty">{scan?.empty}</li>}
               {!list.data && !list.error && <li className="en-empty">읽는 중…</li>}
             </ol>
             {rest.length > 0 && (
               <details className="sr-fold en-fold" data-testid="en-fold" open={rest.some((row) => row.sym === sym)}>
                 <summary><span className="sr-fold-title">계획 없음·오류 {rest.length}</span></summary>
-                <ol className="en-cards">{rest.map((row) => <Card key={row.sym} row={row} on={row.sym === sym} href={link({ sym: row.sym })} gate={gate} />)}</ol>
+                <ol className="en-cards">{rest.map((row) => <Card key={row.sym} row={row} on={row.sym === sym} href={link({ sym: row.sym })} gate={gate} now={now} />)}</ol>
               </details>
             )}
           </div>

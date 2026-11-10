@@ -151,7 +151,9 @@ const RULES: [RegExp, string | ((...m: string[]) => string)][] = [
   [/^상태 ok$/, '상태 정상'],
   [/, 원문: .*$/, ''],
   [/^pump \+ OI surge \+ negative funding$/, '가격 급등, OI 급증, 펀딩 음수'],
-  [/^rebound watch$/, '반등 관찰'],
+  // P2 is OI 4h ≤ −15% on USD notional (oi_scanner.py OI_DROP_4H_PCT, sumOpenInterestValue), not "12h" (audit X6)
+  [/^rebound watch$/, '반등 관찰 (OI 4h ≤ −15%, 달러 OI)'],
+  [/^OI 4h ≤ (-?\d+(?:\.\d+)?)%$/, (_, v) => `OI 4h ≤ ${v.replace('-', '−')}% (달러 OI · 관찰만, 매매 신호 아님)`],
   [/^volatility signal only$/, '변동성 신호 (방향 없음)'],
 ];
 

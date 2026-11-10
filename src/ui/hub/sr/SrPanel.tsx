@@ -22,7 +22,7 @@ import { fmtKstFull, relTime } from '../time';
 import { hashSymbol, useHash } from '../useHash';
 import { liveSrApi, type SrApi } from './api';
 import { SrChart } from './SrChart';
-import { hashSrRaw, mergeSameSide, nearestMaterial, srAgeHours, srBands, srStale, srStaleLabel } from './srLevels';
+import { hashSrRaw, mergeSameSide, nearestMaterial, srAgeHours, srBands, srRangesAgeHours, srStale, srStaleLabel } from './srLevels';
 import { EMPTY_SR_FEED, useSrFeed, type SrFeed } from './useSrFeed';
 import './sr.css';
 
@@ -187,6 +187,8 @@ export function SrPanel({ api = liveSrApi, now = Date.now(), feed }: SrPanelProp
   const snapshotAt = meta?.snapshotAt ?? room?.srSnapshot?.mtime ?? null;
   const ageH = srAgeHours(meta?.ageHours, snapshotAt, now);
   const stale = srStale(ageH);
+  // the writer rotates the universe: this symbol's own zones can be older than the file (2026-11-10 equal rotation)
+  const symAgeH = srRangesAgeHours(cur?.ranges ?? NO_RANGES, null, now);
   const merged = useMemo(() => mergeSameSide(cur?.ranges ?? NO_RANGES), [cur]);
   const near = useMemo(() => nearestMaterial(merged, last?.c ?? null), [merged, last]);
   const focus = useMemo(() => {
@@ -287,7 +289,7 @@ export function SrPanel({ api = liveSrApi, now = Date.now(), feed }: SrPanelProp
               {curError && cur && <div className="tr-band warn" role="status" data-testid="sr-zones-stale"><b>{symbol} 구간 갱신 실패 · 이전 값 표시 중</b><span className="tr-dim"> · {curError}</span></div>}
               {cur && rows.length === 0 && !busy && <p className="sec-empty">{symbol}: 스냅샷에 구간이 없어요.</p>}
               {!stale && rows.length > 0 && (
-                <p className="sr-fresh" data-testid="sr-fresh">현재 레벨 · 스냅샷 <b>{fmtKstFull(snapshotAt)}</b>{ageH !== null ? <span className="tr-dim"> ({ageText(ageH)})</span> : null}<span className="tr-dim">{last ? ` · 거리는 현재가 ${price(last.c, p)} 기준` : ' · 거리 계산용 가격 없음'}</span></p>
+                <p className="sr-fresh" data-testid="sr-fresh">현재 레벨 · 스냅샷 <b>{fmtKstFull(snapshotAt)}</b>{ageH !== null ? <span className="tr-dim"> ({ageText(ageH)})</span> : null}{symAgeH !== null && symAgeH > 6 ? <span className="sr-stale-sym" data-testid="sr-sym-age"> · 이 심볼 구간 {ageText(symAgeH)} · 순환 대기</span> : null}<span className="tr-dim">{last ? ` · 거리는 현재가 ${price(last.c, p)} 기준` : ' · 거리 계산용 가격 없음'}</span></p>
               )}
               {!stale && rows.length > 0 && (bands.defend || bands.recover) && (
                 <dl className="sr-lv" data-testid="sr-levels" aria-label="방어·이탈 / 회복·돌파">

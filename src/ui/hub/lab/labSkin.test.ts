@@ -20,6 +20,8 @@ describe('plainLab', () => {
     ['Bybit 응답 200', 'Bybit 응답 정상'],
     ['상태 ok', '상태 정상'],
     ['반등 관찰, 원문: rebound watch', '반등 관찰'],
+    ['rebound watch', '반등 관찰 (OI 4h ≤ −15%, 달러 OI)'],
+    ['OI 4h ≤ -15%', 'OI 4h ≤ −15% (달러 OI · 관찰만, 매매 신호 아님)'],
     ['v4 페이퍼 엔진의 실시간 상태입니다.', '모의 거래 엔진의 실시간 상태입니다.'],
   ];
   it.each(cases)('%s', (from, to) => { expect(plainLab(from)).toBe(to); });
