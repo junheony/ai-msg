@@ -28,6 +28,7 @@ import { isLockedMode, isResearchMode, LOCKED_LABEL } from './guard';
 import { JobError, type JobsService, type RunItem } from './jobs';
 import { RISK_LABEL, risksOf, type Risk } from './next';
 import { readPipe } from './pipeline';
+import { isAgentText, scrubAgent } from '../../../shared/human-text';
 
 import type { PipeView, TabAct, TabDecision, TabRec, TabTimelineItem, TabView } from './tabnext.types';
 export type { PipeView, TabAct, TabDecision, TabRec, TabTimelineItem, TabView };
@@ -147,20 +148,23 @@ export function dedupeRecs(recs: TabRec[]): TabRec[] {
   return out;
 }
 
+/** A card title the owner reads: unit names, file names and slugs go (they stay in the brief the agent gets). */
+const plainTitle = (text: string, fallback: string): string => (isAgentText(text) ? scrubAgent(text) ?? fallback : text);
+
 /** Cards by rule: the worst alerts first (fix), then the goal file's open items. */
 export function ruleRecs(mode: string, facts: TabFacts | null, todos: { text: string; owner: boolean }[]): TabRec[] {
   const out: TabRec[] = [];
   for (const a of (facts?.alerts ?? []).filter((x) => x.level === 'bad' || x.level === 'warn').slice(0, 2)) {
     const t = clip(a.text, 120);
     out.push({
-      id: `alert:${sha(`${mode}:${t}`)}`, title: `'${t}' 원인 찾아 고치기`, why: `${tabName(mode)} 탭에 ${a.level === 'bad' ? '장애' : '주의'}로 떠 있어요`, eta: '40분', lane: 'go', from: 'alert',
+      id: `alert:${sha(`${mode}:${t}`)}`, title: `'${plainTitle(t, `${tabName(mode)} 경보`)}' 원인 찾아 고치기`, why: `${tabName(mode)} 탭에 ${a.level === 'bad' ? '장애' : '주의'}로 떠 있어요`, eta: '40분', lane: 'go', from: 'alert',
       brief: `- 탭 경보 '${t}' 의 원인을 찾는다(로그·상태 파일·타이머 기록).\n- 고칠 수 있으면 git worktree 브랜치에서 고치고 같은 증상이 사라졌는지 다시 확인한다.\n- 고치지 못하면 원인과 오너가 할 일을 한 줄로 남긴다.`,
     });
   }
   for (const t of todos) {
     if (out.length >= 6) break;
     out.push({
-      id: `goal:${sha(`${mode}:${t.text}`)}`, title: t.text.split(/\s+[—–]\s+/)[0]!.replace(/`/g, '').slice(0, 90), why: '탭 목표 파일에 아직 열려 있는 항목이에요', eta: etaOf(t.text), lane: t.owner ? 'owner' : 'go', from: 'goal',
+      id: `goal:${sha(`${mode}:${t.text}`)}`, title: plainTitle(t.text.split(/\s+[—–]\s+/)[0]!.replace(/`/g, ''), `${tabName(mode)} 목표 항목`).slice(0, 90), why: '탭 목표 파일에 아직 열려 있는 항목이에요', eta: etaOf(t.text), lane: t.owner ? 'owner' : 'go', from: 'goal',
       brief: `- 목표 항목 "${t.text}" 를 진행한다. 오너 결정이 필요한 부분은 하지 않고 선택지 2~3개와 추천안을 REPORT 에 적는다.`,
     });
   }
@@ -368,7 +372,7 @@ export function createTabNext(deps: TabNextDeps) {
 
   /** 지금 상태: the state word, how many problems, when it last moved — the alerts themselves stay in the page's 주의. */
   function nowLine(mode: string, facts: TabFacts | null, open: number): string {
-    if (!facts) return open ? `목표 항목 ${open}개가 아직 열려 있어요` : `${tabName(mode)} 상태를 아직 읽지 못했어요`;
+    if (!facts) return open ? `목표 항목 ${open}개가 아직 열려 있어요` : `${tabName(mode)} 탭에는 상태 한 줄이 없어요 · 아래 화면이 지금 상태예요`;
     const word = facts.stateLabel ?? ({ ok: '정상', warn: '주의', down: '장애', idle: '대기', unknown: '미확인' } as Record<string, string>)[facts.state ?? 'unknown'] ?? '미확인';
     const bad = facts.alerts.filter((a) => a.level === 'bad').length, warn = facts.alerts.filter((a) => a.level === 'warn').length;
     const ago = facts.lastActivity ? agoText(now() - Date.parse(facts.lastActivity)) : null;

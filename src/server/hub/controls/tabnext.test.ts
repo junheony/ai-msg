@@ -80,6 +80,15 @@ describe('탭 다음 할 일', () => {
     expect(tl.items[0]!.delta).toBe(15);
   });
 
+  it('writes card titles in plain words: no file names, slugs or unit names', () => {
+    const r = ruleRecs('game', { alerts: [{ level: 'warn', text: 'neon-apex-phone-check · 검증 후 소스 16개 변경 — 재검증 필요' }, { level: 'warn', text: 'kimchi_premium.timer 스캔 정체' }] } as never,
+      [{ text: '발행 주소가 있는 곡의 조회수를 round.json 에 하루 한 번 모은다', owner: false }]);
+    expect(r).toHaveLength(3);
+    for (const x of r) expect(x.title).not.toMatch(/neon-apex|kimchi_premium|\.timer|round\.json/);
+    expect(r[0]!.title).toContain('재검증 필요');
+    expect(r[0]!.brief).toContain('neon-apex-phone-check');
+  });
+
   it('keeps job-folder ids and repo paths out of the loop timeline', () => {
     const tl = buildTimeline('video', {
       decisions: [], verdicts: [],
