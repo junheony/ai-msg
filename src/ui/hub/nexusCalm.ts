@@ -5,15 +5,18 @@
  * - 남은 warn/bad 가 없으면 NEXUS 상태 warn → ok (상단 '정상/주의/장애' 수 · 허브 머리 상태 알약 · 왼쪽 점).
  * 다른 허브는 손대지 않는다. 순수 함수(테스트: nexusCalm.test.ts).
  */
-import type { HubAlert, HubMode, HubStatus } from '../../shared/hub-types';
+import type { HubAlert, HubMode, HubStatus, NexusAction } from '../../shared/hub-types';
+
+/** 고칠 것(서버 잡/점검 실패) 카드인가: 대시보드가 fold=fix 로 접은 것 + 접지 않았어도 유닛 고장 카드(verdict '고장', 예: binance-fut-listing). */
+export const isFixAction = (a: NexusAction): boolean => a.fold === 'fix' || a.verdict === '고장' || /^고장 · /.test(a.title);
 
 /** 서버가 만드는 고장 주의 문구: `NEXUS 유닛 실패 7 (전체 19)` · `할 일 고장·알람 8건`. */
 export const isFailAlert = (a: HubAlert): boolean => /^NEXUS 유닛 실패 \d|^할 일 고장·알람 \d/.test(a.text);
 
 export function calmNexusMode(m: HubMode): HubMode {
   if (m.id !== 'nexus') return m;
-  // '할 일 고장·알람' 은 tone=bad 카드 수 — 그 카드가 전부 고칠 것(fold=fix: 유닛·깨진 알람)일 때만 낮춘다. 다른 bad 카드(기회 등)가 섞이면 그대로.
-  const badOpen = (m.nexus?.actions ?? []).some((a) => a.tone === 'bad' && a.fold !== 'fix');
+  // '할 일 고장·알람' 은 tone=bad 카드 수 — 그 카드가 전부 고칠 것(유닛·깨진 알람)일 때만 낮춘다. 다른 bad 카드(기회 등)가 섞이면 그대로.
+  const badOpen = (m.nexus?.actions ?? []).some((a) => a.tone === 'bad' && !isFixAction(a));
   const quiet = (a: HubAlert) => a.level !== 'info' && isFailAlert(a) && !(badOpen && /^할 일 /.test(a.text));
   if (!m.alerts.some(quiet)) return m;
   const alerts = m.alerts.map((a) => (quiet(a) ? { ...a, level: 'info' as const } : a));

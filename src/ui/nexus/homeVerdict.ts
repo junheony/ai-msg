@@ -7,6 +7,7 @@
  */
 import type { HubAlert, HubKpi, HubMode, NexusAction, NexusHome } from '../../shared/hub-types';
 import { ageOf, kstDay, ms } from '../hub/nexusFmt';
+import { isFixAction } from '../hub/nexusCalm';
 
 export type VerdictLevel = 'bad' | 'warn' | 'ok';
 export interface Verdict {
@@ -36,10 +37,10 @@ export const homeStale = (home: NexusHome | undefined, now: number): boolean => 
 
 /** 할 일 나누기: 열린 카드 / 정하실 일(결정 필요) / 고칠 것(고장 유닛 · 깨진 알람 — 홈 숫자에는 안 넣고 시스템 탭 접힌 줄로). */
 export function splitActions(actions: NexusAction[]) {
-  const fix = actions.filter((a) => a.fold === 'fix');
+  const fix = actions.filter(isFixAction);
   const units = fix.filter((a) => a.source !== 'alert_broken');
   const alarms = fix.filter((a) => a.source === 'alert_broken');
-  const rest = actions.filter((a) => a.fold !== 'fix');
+  const rest = actions.filter((a) => !isFixAction(a));
   const decide = rest.filter((a) => /결정/.test(a.verdict));
   const open = rest.filter((a) => !decide.includes(a));
   return { fix, units, alarms, decide, open };

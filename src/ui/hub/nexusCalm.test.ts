@@ -26,9 +26,13 @@ describe('calmNexus — NEXUS 고장은 주의 색을 띄우지 않는다(2026-1
     expect(calmNexusMode(nx([UNIT], undefined, 'down')).state).toBe('down');
   });
   it('고칠 것 아닌 bad 카드가 섞이면 \'할 일 고장·알람\' 은 낮추지 않는다', () => {
-    const m = calmNexusMode(nx([UNIT, TODO], [act({}), act({ id: 'b', fold: null })]));
+    const m = calmNexusMode(nx([UNIT, TODO], [act({}), act({ id: 'b', fold: null, verdict: '숏 검토', title: 'ELSA 팀·MM → CEX' })]));
     expect(m.alerts[1]!.level).toBe('warn');
     expect(m.state).toBe('warn');
+  });
+  it('대시보드가 접지 않은(fold=null) 유닛 고장 카드도 고칠 것으로 본다', () => {
+    const m = calmNexusMode(nx([UNIT, TODO], [act({}), act({ id: 'b', fold: null, verdict: '고장', title: '고장 · binance-fut-listing.service 실패' })]));
+    expect(m.state).toBe('ok');
   });
   it('다른 허브는 그대로(같은 문구라도)', () => {
     const ops: HubMode = { ...nx([UNIT]), id: 'ops', name: 'OPS' };

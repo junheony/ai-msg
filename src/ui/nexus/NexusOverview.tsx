@@ -13,6 +13,7 @@ import type { HubAlert, HubKpi, HubMode, HubSection, NexusAction, NexusFeedItem,
 import { pctBp, usd1kBp } from '../../shared/bp';
 import { routeKo } from '../../shared/nexus-words';
 import { decisionOf, headlineOf, kpisOf } from '../hub/modeFacts';
+import { isFixAction } from '../hub/nexusCalm';
 import { coveredAlert, homeKpis, homeStale, splitActions, verdictOf, type HomeKpi } from './homeVerdict';
 import { stateClass } from '../hub/modes';
 import { isTechnical, plain, plainLine } from '../hub/plain';
@@ -252,8 +253,8 @@ function Card({ a }: { a: NexusAction }) {
 
 function Todo({ home }: { home: NexusHomeData }) {
   const f = home.funnel;
-  const open = home.actions.filter((a) => a.fold !== 'fix').sort((a, b) => (TONE_RANK[a.tone] ?? 9) - (TONE_RANK[b.tone] ?? 9));
-  // 고칠 것(fold=fix: 유닛 고장·깨진 알람)은 여기서 안 센다·안 보인다 — 시스템 탭 '고장 N' 접힌 줄과 그 안의 '할 일 고칠 것'(2026-11-10 오너 원칙).
+  const open = home.actions.filter((a) => !isFixAction(a)).sort((a, b) => (TONE_RANK[a.tone] ?? 9) - (TONE_RANK[b.tone] ?? 9));
+  // 고칠 것(유닛 고장·깨진 알람 — isFixAction)은 여기서 안 센다·안 보인다 — 시스템 탭 '고장 N' 접힌 줄과 그 안의 '할 일 고칠 것'(2026-11-10 오너 원칙).
   const steps: [string, number | null][] = [['전체', f.total], ['경로', f.route], ['식별', f.ident], ['깊이', f.depth], ['순익', f.net], ['통과', f.pass]];
   return (
     <Sec title="할 일" testid="nx-todo" note={<>{open.length ? `카드 ${open.length}` : '카드 없음'}{home.near.length ? ` · 근접 ${home.near.length}` : ''}</>} right={<Go href="/arb">갭 전체</Go>}>
