@@ -1,7 +1,7 @@
 import '@fontsource-variable/hahmlet/wght.css';
 import { TabTop } from './controls/TabNext';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BLOG_STATES, type BlogNaverStats, type BlogOwner, type BlogPost, type BlogResponse, type BlogState } from '../../shared/blog-types';
+import { BLOG_STATES, type BlogNaverStats, type BlogPost, type BlogResponse, type BlogState } from '../../shared/blog-types';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
 import './blog.css';
 
@@ -22,11 +22,12 @@ const NEW_TAB = { target: '_blank', rel: 'noopener noreferrer' } as const;
 /** The pipeline's folder names, in the page's language (the code stays in the tooltip). */
 const STATE_LABEL: Record<BlogState, string> = { DRAFT: '초안', APPROVED: '승인됨', READY: '발행 대기', DONE: '발행됨' };
 
-const OWNERS: { id: BlogOwner; label: string }[] = [{ id: 'naver-bot', label: '네이버 블로그 자동 운영봇' }, { id: 'blog-auto', label: '블로그자동화' }];
+/** One bot runs the whole blog since 2026-11-11 (owner: Grok 블로그 봇들을 '네이버 블로그 자동 운영봇' 하나로, ~/wiki/blog-handoff-merged-20261111.md). */
+const BOT_LABEL = '네이버 블로그 자동 운영봇';
 const CHANNEL_LABEL: Record<string, string> = { naver: '네이버', wordpress: '워드프레스', tistory: '티스토리', medium: '미디엄' };
 const channelLabel = (c: string): string => CHANNEL_LABEL[c] ?? c;
 /** The lanes a board always shows, so an idle channel reads as idle rather than as gone. */
-const OWNER_CHANNELS: Record<BlogOwner, string[]> = { 'naver-bot': ['naver'], 'blog-auto': ['wordpress', 'tistory', 'medium'] };
+const BOT_CHANNELS = ['naver'];
 
 const parts = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 /** KST; a date written without a time stays a date, so no hour is made up. */
@@ -46,11 +47,9 @@ export function publishedPosts(posts: BlogPost[]): BlogPost[] {
 }
 
 function Board({ posts }: { posts: BlogPost[] }) {
-  const lanes = OWNERS.map((owner) => {
-    const own = posts.filter((p) => p.owner === owner.id);
-    const channels = [...new Set([...OWNER_CHANNELS[owner.id], ...own.map((p) => p.channel)])];
-    return { ...owner, channels: channels.map((channel) => ({ channel, posts: own.filter((p) => p.channel === channel) })) };
-  });
+  // other channels (워드프레스·티스토리·미디엄) show as their own row only when they have posts
+  const channels = [...new Set([...BOT_CHANNELS, ...posts.map((p) => p.channel)])];
+  const lanes = [{ id: 'naver-bot', label: BOT_LABEL, channels: channels.map((channel) => ({ channel, posts: posts.filter((p) => p.channel === channel) })) }];
   const countOf = (s: BlogState) => posts.filter((p) => p.state === s).length;
   return (
     <section className="bl-board" aria-label="글 상태 보드">

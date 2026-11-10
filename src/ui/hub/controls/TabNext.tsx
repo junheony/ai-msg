@@ -1,9 +1,9 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import type { TabRec, TabTimelineItem } from '../../../server/hub/controls/tabnext.types';
+import type { PipeView, TabRec, TabTimelineItem } from '../../../server/hub/controls/tabnext.types';
 import { CtlConfirm } from './Confirm';
 import { useCtl } from './context';
 import { RunViewer } from './Runs';
-import { TabRunState, useTab } from './TabButtons';
+import { TabRunButton, TabRunState, useTab } from './TabButtons';
 import type { RunItem } from './types';
 import './tabnext.css';
 
@@ -110,6 +110,47 @@ function Timeline({ items, score }: { items: TabTimelineItem[]; score: { last: n
   );
 }
 
+const STAGE_TONE: Record<PipeView['stages'][number]['status'], string> = { 자동: 'ok', 반자동: 'semi', 수동: 'manual', 멈춤: 'bad' };
+
+/**
+ * 콘텐츠 탭 자동화율 (owner 2026-11-11 02:02 "완전 자동화로 벌써 다 가능한거 아냐?"): one line under 지금 상태 —
+ * 자동화율 N% · 막힌 단계 · 다음 할 일 [실행] — and the stage table folded under it (단계 · 자동/반자동/수동/멈춤 ·
+ * 마지막 성공 · 사람 손이 남은 이유). Stages come from ~/wiki/pipelines.json (pipeline.ts).
+ */
+export function PipeLine({ mode, pipe }: { mode: string; pipe: PipeView }) {
+  const auto = pipe.stages.filter((s) => s.status === '자동').length;
+  return (
+    <div className="tn-pipe" data-testid="tab-pipe" data-rate={pipe.rate}>
+      <p className="tn-pipe-line">
+        <b className="tn-rate" data-tone={pipe.rate >= 80 ? 'ok' : pipe.rate >= 50 ? 'semi' : 'bad'}>자동화율 {pipe.rate}%</b>
+        <span className="tn-sub">{pipe.stages.length}단계 중 자동 {auto}</span>
+        {pipe.blocked
+          ? <span>막힌 단계 <b className={`tn-st ${STAGE_TONE[pipe.blocked.status]}`}>{pipe.blocked.label} · {pipe.blocked.status}</b></span>
+          : <span>막힌 단계 없음</span>}
+        {pipe.next && (
+          <span className="tn-pipe-next">
+            다음 할 일: {pipe.next.title}{pipe.next.owner && <span className="tn-own"> · 오너 로그인·계정이 걸리면 정하실 일로 올려요</span>}
+            <TabRunButton mode={mode} itemKey={pipe.next.key} title={pipe.next.title} why={pipe.next.why} brief={pipe.next.brief} />
+          </span>
+        )}
+      </p>
+      <details className="tn-stages">
+        <summary>단계표 보기{pipe.note ? <span className="tn-sub"> · {pipe.note}</span> : null}</summary>
+        <ol>
+          {pipe.stages.map((st) => (
+            <li key={st.key} className="tn-stage" data-status={st.status}>
+              <span className="tn-stage-name">{st.label}</span>
+              <b className={`tn-st ${STAGE_TONE[st.status]}`}>{st.status}</b>
+              <span className="tn-when">{st.last ? `마지막 성공 ${kst(st.last)}` : '기록 없음'}</span>
+              <span className="tn-stage-why">{st.status === '자동' ? (st.trigger ?? '') : (st.human ?? st.trigger ?? '')}</span>
+            </li>
+          ))}
+        </ol>
+      </details>
+    </div>
+  );
+}
+
 export function TabNext({ mode }: { mode: string; now: number }) {
   const ctl = useCtl();
   const { view, error, refresh } = useTab(mode);
@@ -118,6 +159,7 @@ export function TabNext({ mode }: { mode: string; now: number }) {
   return (
     <section className="tn" data-testid="tab-next" data-mode={mode} aria-label="다음 할 일">
       <p className="tn-now"><b>지금 상태</b>{view.now}</p>
+      {view.pipe && <PipeLine mode={mode} pipe={view.pipe} />}
       <div className="tn-recs">
         <p className="tn-h">다음 할 일 <span className="tn-sub">{view.by === 'model' ? '목표와 지금 상태로 고름' : '목표 파일과 경보에서 고름'}</span></p>
         {view.recs.length === 0
