@@ -19,6 +19,7 @@ describe('human-text', () => {
     expect(scrubAgent('자동 수리 — 막힘: 오너: watch-any-token.timer 사후 승인(id 20261109T170048Z-watch-any-token-enable) 승인 또는 거절')).toBe('자동 수리 막힘: 오너: 사후 승인 승인 또는 거절');
     expect(scrubAgent('watch-any-token.timer')).toBeNull();
     expect(scrubAgent('2.3.6 2.3.5')).toBeNull();
+    expect(scrubAgent('failed-units-fix-20261109 는 BSC 공용 노드가 느려서 멈췄어요')).toBe('BSC 공용 노드가 느려서 멈췄어요');
   });
 
   it('say(): never returns a banned line; with nothing left, the tab and 작업 정리 중', () => {

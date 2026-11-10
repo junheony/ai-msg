@@ -25,6 +25,9 @@ export const AGENT_TOKENS: [string, RegExp][] = [
   ['english', /\b[a-z]{2,}\s+[a-z]{2,}\s+[a-z]{2,}\s+[a-z]{2,}\b/],
 ];
 
+const SCRUB_KINDS = ['unit', 'file', 'path', 'branch', 'slug', 'banned', 'stamp', 'hash', 'version', 'command', 'id', 'english'];
+const SCRUB_ORDER = SCRUB_KINDS.map((k) => AGENT_TOKENS.find(([n]) => n === k)!);
+
 /** The kinds of agent token in a line ([] = a line a person can read). */
 export function agentTokens(text: string | null | undefined): string[] {
   if (!text) return [];
@@ -43,9 +46,12 @@ export function scrubAgent(text: string | null | undefined): string | null {
   let t = text.replace(/[「」]/g, '');
   // an aside that carries a token goes whole: "사후 승인(id 2026…)" → "사후 승인"
   t = t.replace(/\s*\([^()]*\)/g, (m) => (isAgentText(m) ? '' : m));
-  for (const [, re] of AGENT_TOKENS) t = t.replace(new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`), ' ');
+  // whole names first (a unit, a file, a path, a branch, a slug), so no half of one is left: "failed-units-fix-2026…"
+  for (const [, re] of SCRUB_ORDER) t = t.replace(new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`), ' ');
   t = t.replace(/\(\s*\)/g, '').replace(/\s+([,.·)])/g, '$1').replace(/([(·])\s+/g, '$1')
-    .replace(/(?:^|\s)[·:—–-](?=\s|$)/g, ' ').replace(/\s{2,}/g, ' ').replace(/^[\s·,:—–-]+|[\s·,:—–-]+$/g, '').trim();
+    .replace(/(?:^|\s)[·:—–-](?=\s|$)/g, ' ').replace(/\s{2,}/g, ' ').replace(/^[\s·,:—–-]+|[\s·,:—–-]+$/g, '').trim()
+    // a particle left at the start once the name before it went: "는 BSC 공용 …" → "BSC 공용 …"
+    .replace(/^(?:은|는|이|가|을|를|의|에|에서|로|으로|와|과)\s+/, '');
   if ((t.match(HANGUL) ?? []).length < 4 || isAgentText(t)) return null;
   return t;
 }
