@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import type { HubAlert, HubKpi, HubLink, HubMetricValue, HubMode, HubSection, HubSource, HubState, NexusAction, NexusBin, NexusFeedItem, NexusHome, NexusListing, NexusOp, NexusPanel, NexusPanelAsof, NexusPanelBookCoin, NexusScoreRow, NexusSummary, NexusWalletRow } from '../../shared/hub-types';
 import { pctBp, signedPctToBp, usd1kBp } from '../../shared/bp';
 import { routeKo } from '../../shared/nexus-words';
+import { nexusLook } from './nexusLook';
 import { HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, STALE_LIMIT_MS, agoFrom, arr, bool, downMode, fmtClock, fmtInt, fmtKst, fmtNum, fmtUsd, isObj, kpi, latestIso, num, objs, page, probe, scrub, sec, slowCache, sortAlerts, str, toIso, type HubDeps, type SlowResult } from './shared';
 
 /** The engine writes `last_scan` as UTC with no zone mark; read as server time (KST) every strategy looked 9 hours stuck. */
@@ -208,15 +209,19 @@ function buildActivity(h: Omit<NexusHome, "summary" | "activity">, dash: string)
   let ddari_realized_usd: number | null = null;
   let ddari_unrealized_usd: number | null = null;
   let ddari_label: string | null = null;
+  let ddari_ledger_usd: number | null = null;
+  let ddari_note: string | null = null;
   try {
     const ds = h.today.day_start ? Date.parse(h.today.day_start) / 1000 : 0;
     const script = join(homedir(), "ai-msg/scripts/ddari_today_dry.py");
     const out = execFileSync("/usr/bin/python3", [script, String(ds || 0)], { timeout: 3000, encoding: "utf-8" });
-    const j = JSON.parse(out || "{}") as { realized?: number; unrealized?: number | null; total?: number; label?: string };
+    const j = JSON.parse(out || "{}") as { realized?: number; ledger_realized?: number; note?: string | null; unrealized?: number | null; total?: number; label?: string };
     ddari_realized_usd = typeof j.realized === "number" ? j.realized : null;
     ddari_unrealized_usd = typeof j.unrealized === "number" ? j.unrealized : null;
     ddari_pnl_usd = typeof j.total === "number" ? j.total : ddari_realized_usd;
     ddari_label = typeof j.label === "string" ? j.label : null;
+    ddari_note = typeof j.note === "string" && j.note ? scrub(j.note, 200) : null;
+    ddari_ledger_usd = ddari_note && typeof j.ledger_realized === "number" ? j.ledger_realized : null;
   } catch {
     ddari_label = "따리 DRY 집계 실패";
   }
@@ -226,6 +231,7 @@ function buildActivity(h: Omit<NexusHome, "summary" | "activity">, dash: string)
     ddari_realized_usd,
     ddari_unrealized_usd,
     ddari_label,
+    ...(ddari_note ? { ddari_ledger_usd, ddari_note } : {}),
     alerts_important: important,
     system_issues: (h.head.failed_nexus ?? 0) + (h.late ? 1 : 0) + (h.kr.fresh === false ? 1 : 0),
   };
@@ -591,10 +597,12 @@ function homeView(h: NexusHome, now: number): { alerts: HubAlert[]; rows: [strin
   const fix = h.actions.filter((a) => a.fold === 'fix');
   if (h.late) alerts.push({ level: 'warn', text: `대시보드 자료 지연${h.late_what?.length ? ` · ${h.late_what.join(', ')}` : ''}` });
   if (h.head.kill === true) alerts.push({ level: 'bad', text: 'KILL 스위치 활성' });
-  if (h.head.failed_nexus !== null && h.head.failed_nexus > 0) alerts.push({ level: 'warn', text: `NEXUS 유닛 실패 ${h.head.failed_nexus}${h.head.failed_all !== null ? ` (전체 ${h.head.failed_all})` : ''}`, hint: '대시보드 운영 메모 확인' });
+  if (h.head.failed_nexus !== null && h.head.failed_nexus > 0) alerts.push({ level: 'warn', text: `NEXUS 유닛 실패 ${h.head.failed_nexus}`, hint: h.head.failed_all !== null ? `서버 전체 실패 ${h.head.failed_all}개 중 NEXUS 것만 셈 — 나머지는 지난 빌드·데스크톱 유닛` : '대시보드 운영 메모 확인' });
   if (h.kr.ok === false) alerts.push({ level: 'warn', text: '국내갭 자료 못 읽음' });
   else if (h.kr.fresh === false) alerts.push({ level: 'warn', text: `국내갭 자료 낡음${h.kr.age_s !== null ? ` · ${Math.round(h.kr.age_s / 60)}분 전` : ''}` });
-  if (bad.length) alerts.push({ level: 'warn', text: `할 일 고장·알람 ${bad.length}건`, hint: bad[0]!.title });
+  // 유닛 실패는 바로 위 줄이 이미 센다 — 여기서는 그 밖의 고장(깨진 알람 등)만.
+  const badOther = bad.filter((a) => !(a.source === 'ops' && /실패/.test(a.title)));
+  if (badOther.length) alerts.push({ level: 'warn', text: `할 일 고장·알람 ${badOther.length}건`, hint: badOther[0]!.title });
   if (h.flows.ok === false) alerts.push({ level: 'warn', text: '지갑 원천 못 읽음' });
   if (h.score.ok === false) alerts.push({ level: 'warn', text: '신호 성적표 못 읽음' });
   const best = h.kr.best_net !== null ? `${pctBp(h.kr.best_net)}${h.kr.best_sym ? ` ${h.kr.best_sym}` : ''}` : '—';
@@ -614,13 +622,22 @@ function homeView(h: NexusHome, now: number): { alerts: HubAlert[]; rows: [strin
   return { alerts, rows, kpis, nBad: bad.length, firstBad: bad[0]?.title ?? null };
 }
 
+/** 오늘 볼 것 3개: the ban marker and the 라이브 준비 checklist are read here (small local files, read-only). */
+const LIVE_READY = join(homedir(), 'wiki', 'goals', 'nexus-live-ready.md');
+function withLook(h: NexusHome, now: number): NexusHome {
+  let checklist: string | null = null;
+  try { checklist = readFileSync(LIVE_READY, 'utf8'); } catch { checklist = null; }
+  const look = nexusLook(h, { now, ban: readJsonFile(join(homedir(), '.local/state/smallcap_watch/ban.json')), checklist, checklistFile: '~/wiki/goals/nexus-live-ready.md' });
+  return { ...h, look };
+}
+
 export async function collectNexus(deps: HubDeps): Promise<HubMode> {
   // Links point at the dashboard screens living natively inside the NEXUS mode (`/?hub=nexus&nx=…`); `deps.links.nexus` keeps an origin override for tests.
   const dash = deps.links?.nexus ? deps.links.nexus.replace(/\/+$/, '') : NEXUS_NATIVE;
   const links: HubLink[] = [{ label: '대시보드', href: link(dash, '/'), embed: true }];
   const [eng, home] = await Promise.all([cachedProbe(deps, 'engine'), cachedProbe(deps, 'home')]);
   const sources: HubSource[] = [eng.source, home.source];
-  const nexus = isObj(home.data) ? attachNexusPanel(mapNexusHome(home.data, dash), isObj(eng.data) ? eng.data : null, deps.now()) : undefined;
+  const nexus = isObj(home.data) ? withLook(attachNexusPanel(mapNexusHome(home.data, dash), isObj(eng.data) ? eng.data : null, deps.now()), deps.now()) : undefined;
   if (!isObj(eng.data) && !nexus) {
     if (eng.pending || home.pending) {
       const m = downMode('nexus', 'NEXUS', { ...eng.source, error: '불러오는 중' }, links);

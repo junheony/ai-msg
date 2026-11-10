@@ -60,9 +60,12 @@ const errText = (err: unknown): string => (err instanceof Error && /[가-힣]/.t
  * One card's buttons: `main` up front (one or two), the rest and the 이렇게 해 줘 line under 더. `lead` comes first (a
  * 정하실 일 card's 승인·보류). Renders nothing without controls (read-only hub).
  */
-export function CardButtons({ card, main, more = [], lead, onDetail }: {
+export function CardButtons({ card, main, more = [], lead, onDetail, labels }: {
   card: CardBody; main: CardAction[]; more?: CardAction[]; lead?: ReactNode; onDetail?: () => void;
+  /** A screen's own word for a button (NEXUS 홈: repair → '수리 맡기기'); the action and its confirm text stay the same. */
+  labels?: Partial<Record<CardAction, string>>;
 }) {
+  const label = (a: CardAction) => labels?.[a] ?? CARD_LABEL[a];
   const ctl = useCtl();
   const [ask, setAsk] = useState<CardAction | null>(null);
   const [open, setOpen] = useState(false);
@@ -86,7 +89,7 @@ export function CardButtons({ card, main, more = [], lead, onDetail }: {
   };
   const press = (a: CardAction) => { if (busy) return; if (STARTS.has(a)) setAsk(a); else void send(a).catch(() => undefined); };
   const btn = (a: CardAction, solid = false) => (
-    <button key={a} type="button" className={`cb-btn${solid ? ' solid' : ''}`} data-card-act={a} disabled={busy} title={CARD_WHAT[a]} onClick={() => press(a)}>{CARD_LABEL[a]}</button>
+    <button key={a} type="button" className={`cb-btn${solid ? ' solid' : ''}`} data-card-act={a} disabled={busy} title={CARD_WHAT[a]} onClick={() => press(a)}>{label(a)}</button>
   );
   const rest = [...more.filter((a) => a !== 'custom')];
   return (
@@ -97,7 +100,7 @@ export function CardButtons({ card, main, more = [], lead, onDetail }: {
         <button type="button" className="cb-btn more" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? '접기' : '더'}</button>
         {state && (
           <span className={`cb-state ${state.tone}`} role="status" data-card-state={state.word}>
-            {state.tone === 'go' && <i className="ov-pulse" aria-hidden="true" />}{CARD_LABEL[last!.action]} · {state.word}
+            {state.tone === 'go' && <i className="ov-pulse" aria-hidden="true" />}{label(last!.action)} · {state.word}
             {state.run?.hasReport && <button type="button" className="ov-link" onClick={() => setReport(state.run)}>보고서</button>}
           </span>
         )}
@@ -114,7 +117,7 @@ export function CardButtons({ card, main, more = [], lead, onDetail }: {
         </span>
       )}
       {ask && (
-        <CtlConfirm title={`${CARD_LABEL[ask]}: ${card.text ?? ''}`.slice(0, 90)} confirmLabel={ask === 'custom' ? '이대로 시작' : '시작'} onClose={() => setAsk(null)} onConfirm={() => send(ask)}>
+        <CtlConfirm title={`${label(ask)}: ${card.text ?? ''}`.slice(0, 90)} confirmLabel={ask === 'custom' ? '이대로 시작' : '시작'} onClose={() => setAsk(null)} onConfirm={() => send(ask)}>
           <p>{CARD_WHAT[ask]}</p>
           {note.trim() && <p className="ctl-muted">덧붙일 지시: {note.trim()}</p>}
           <p className="ctl-muted">Claude(Fable, 한도가 차면 Opus)로 시작하고, 쓸 수 없으면 Codex·Hermes 로 넘겨요.</p>
