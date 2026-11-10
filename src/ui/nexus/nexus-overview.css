@@ -266,7 +266,7 @@
 .nxr .nx-ov .nxo-decide .nxo-dk { background: var(--hub-warn-soft); color: var(--hub-warn); }
 .nxr .nx-ov .nxo-decide ul { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; min-width: 0; flex: 1; }
 .nxr .nx-ov .nxo-decide li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.nxr .nx-ov .nxo-decide li > .tc { flex-basis: 100%; }
+.nxr .nx-ov .nxo-decide li > .tbc { flex-basis: 100%; }
 .nxr .nx-ov .nxo-decide li .cb-row { flex-wrap: wrap; }
 .nxr .nx-ov .nxo-decide b { font-weight: 600; }
 .nxr .nx-ov .nxo-quiet { padding: 8px 14px; box-shadow: none; }

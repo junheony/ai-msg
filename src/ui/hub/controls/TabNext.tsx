@@ -122,7 +122,8 @@ export function TabNext({ mode }: { mode: string; now: number }) {
         {view.recs.length === 0
           ? <p className="tn-empty">지금 추천할 일이 없어요. 목표 파일의 열린 항목이 다 끝났거나 보류했어요.</p>
           : <ol className="tn-list">{view.recs.map((r, i) => <RecCard key={r.id} mode={mode} rec={r} n={i + 1} locked={view.locked} onDone={refresh} />)}</ol>}
-        {view.auto.length > 0 && (
+        {/* 스테이블은 체크리스트가 같은 항목을 '루프가 알아서 진행'으로 보여 준다 — 두 번 금지 */}
+        {view.auto.length > 0 && mode !== 'stable' && (
           <details className="tn-auto">
             <summary>루프가 알아서 할 일 {view.auto.length}개</summary>
             <ul>{view.auto.map((r) => <li key={r.id}>{r.title} <span className="tn-sub">· 예상 {r.eta}</span></li>)}</ul>

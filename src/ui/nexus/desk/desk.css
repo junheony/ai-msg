@@ -15,9 +15,6 @@
 .nxr .nx-desk-row.done .nx-desk-q { font-size: var(--fs-sm, 13px); }
 /* 원본의 결정 대기 칸(표 + '결정됨' 칩)은 위 허브판이 대신한다 — 같은 결정 두 번 금지. */
 .nxr .nx-desk-native .obs [id="desk-dec"]:not(.nx-desk-dec) { display: none; }
-/* 팀 물량 화면 CSS(.nxr .tc = 세로 묶음·15px)가 같은 이름의 결정 버튼(.tc)에 번지지 않게 — 그 화면을 연 뒤에도 버튼 줄 모양 그대로. */
-.nxr .nx-desk-dec .tc, .nxr .nxo-decide .tc { display: inline-flex; flex-direction: column; gap: 4px; font-size: inherit; color: inherit; }
-.nxr .nx-desk-dec .tc-chip, .nxr .nxo-decide .tc-chip { white-space: normal; }
 /* 대시보드 CSS 가 .nxr 안 button 여백을 지운다 → 결정 버튼 여백·높이를 되돌리고, 긴 선택지는 줄바꿈. */
 .nxr .nx-desk-dec .cb-btn, .nxr .nxo-decide .cb-btn { padding: 4px 12px; height: auto; min-height: 30px; line-height: 1.25; white-space: normal; text-align: center; }
 .nxr .nx-desk-dec .cb-row, .nxr .nxo-decide .cb-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

@@ -141,9 +141,9 @@ export function TabChoice({ mode, itemKey, question, options, fallback }: { mode
   const d = view?.decisions[itemKey];
   if (d && !change) {
     return (
-      <span className="tc tc-done" data-tab-choice={itemKey} data-decided={d.choice}>
+      <span className="tbc tbc-done" data-tab-choice={itemKey} data-decided={d.choice}>
         <span className="cb-row">
-          <span className="tc-chip">정함 · {d.choice}</span>
+          <span className="tbc-chip">정함 · {d.choice}</span>
           <TabRunState mode={mode} itemKey={itemKey} />
           <button type="button" className="cb-btn more" onClick={() => setChange(true)}>바꾸기</button>
         </span>
@@ -151,7 +151,7 @@ export function TabChoice({ mode, itemKey, question, options, fallback }: { mode
     );
   }
   return (
-    <span className="tc" data-tab-choice={itemKey}>
+    <span className="tbc" data-tab-choice={itemKey}>
       <span className="cb-row" role="group" aria-label={question}>
         {options.map((o) => (
           <button key={o.label} type="button" className={`cb-btn${o.recommended ? ' solid' : ''}`} data-choice={o.label} title={o.hint ?? ''} onClick={() => setPick(o)}>
@@ -168,7 +168,7 @@ export function TabChoice({ mode, itemKey, question, options, fallback }: { mode
           <p>고른 답: <b>{pick.label}</b></p>
           {pick.hint && <p className="ctl-muted">{pick.hint}</p>}
           <p className="ctl-muted">{pick.apply ? '정하면 에이전트가 이 결정을 설정·문서에 반영하는 작업을 시작해요.' : '정한 답을 기록하고, 루프가 다음 작업에서 이 답을 따라요.'}</p>
-          <input type="text" className="tc-note" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="덧붙일 말 (선택)" aria-label="덧붙일 말" />
+          <input type="text" className="tbc-note" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="덧붙일 말 (선택)" aria-label="덧붙일 말" />
         </CtlConfirm>
       )}
     </span>

@@ -4,6 +4,7 @@ import { nextOpen, type LaunchItem } from '../../shared/launch-checklist';
 import { STABLE_CHOICE_KEYS, STABLE_STAGES, type StableChoiceKey, type StableOption, type StableResponse, type StableStage } from '../../shared/stable-types';
 import { whenText } from './ArtistPanel';
 import { useCtl } from './controls/context';
+import { TabTop } from './controls/TabNext';
 import { TabChoice, TabRunButton, TabRunState, useTab, type ChoiceOpt } from './controls/TabButtons';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
 import './stable.css';
@@ -337,6 +338,7 @@ export function StablePage({ api = liveStableApi }: { api?: StableApi }) {
           )}
           {data !== null && error !== null && <p className="st-error" role="status">{error} 마지막으로 받은 내용을 보여 주고 있어요.</p>}
         </div>
+        <TabTop />
         {data !== null && (
           <>
             <StageTrack stage={data.stage} />
