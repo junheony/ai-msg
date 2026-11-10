@@ -626,7 +626,7 @@ export function Chat(p: ChatProps) {
                 return (
                   <Fragment key={keys[i]}>
                     {at != null && <div className="msg-time" data-testid="msg-time"><time dateTime={new Date(at).toISOString()}>{timeLabel(at)}</time></div>}
-                    <MessageView item={it} cwd={p.cwd} last={i === shown.length - 1} steps={presented[i]!.steps} quietModel={presented[i]!.quietModel} statusOverride={presented[i]!.statusOverride} run={runs[i]} />
+                    <MessageView item={it} cwd={p.cwd} last={i === shown.length - 1} steps={presented[i]!.steps} quietModel={presented[i]!.quietModel} statusOverride={presented[i]!.statusOverride} run={runs[i]} wait={presented[i]!.wait} />
                   </Fragment>
                 );
               })}

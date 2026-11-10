@@ -810,7 +810,7 @@ describe('panes (D6)', () => {
       const items = pane(s).items;
       expect(items.map((it) => it.kind)).toEqual(['user', 'assistant', 'system', 'assistant']);
       expect(items[1]).toMatchObject({ text: '끝났어요', streaming: false });
-      expect(items[2]).toEqual({ kind: 'system', source: 'Stop', label: 'Stop 훅이 이어서 진행시킴', text: 'Stop hook feedback:\n테스트 실패' });
+      expect(items[2]).toEqual({ kind: 'system', source: 'Stop', label: 'Stop 훅이 이어서 진행시킴', text: 'Stop hook feedback:\n테스트 실패', at: expect.any(Number) });
       expect(items[3]).toMatchObject({ turnId: 't1', text: '다시 고칩니다', streaming: true });
       expect(nextUserN(items, pane(s).session)).toBe(1);
       expect(play([{ type: 'turn_system', turnId: 'tx', sessionId: 'other', cwd: '/w', source: 'peer', label: '다른 세션의 메시지', text: 'x' }], s).panes[0]!.items).toBe(items);

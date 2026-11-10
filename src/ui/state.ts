@@ -19,7 +19,7 @@ export type ToolCallItem = { toolUseId: string; name: string; input: unknown; re
 export type ChatItem =
   | { kind: 'user'; text: string; /** sent attachments (display: name tile, or a thumbnail for images) */ attachments?: SentFile[]; /** 메시지 편집 갈래: the message's ordinal among the session's user messages (TranscriptMessage.n); absent = unknown. */ n?: number; /** When it was sent (ms): the transcript's time, or this device's clock for one sent here; absent = unknown. */ at?: number }
   /** A hook's message to the model (e.g. a Stop hook made it keep going): a muted row, collapsed. Never counted as a user message. */
-  | { kind: 'system'; source: string; label: string; text: string }
+  | { kind: 'system'; source: string; label: string; text: string; /** When it arrived (ms): the transcript's time, or this device's clock live; absent = unknown. */ at?: number }
   | { kind: 'assistant'; turnId: string | null; text: string; toolCalls: ToolCallItem[]; badge: TurnBadge | null; streaming: boolean; error: string | null; notes: string[]; attempts: string[]; /** Claude thinking: text so far, an encrypted block seen, when it began and how long it took (ms; absent = unknown / still going). */ thinking?: ThinkingInfo; /** The context after this turn (gauge). */ ctx?: ContextInfo; /** Badge tooltip when the turn rewrote the prompt cache (e.g. "캐시 새로 씀 · 계정 전환"). */ cacheNote?: string | null; /** This client sent an interrupt for this turn (중단, 지금 전송): its error is the stop, not a failure. */ interrupted?: true; /** The model that answered (the server's per-turn model, or the transcript's); absent = unknown. */ model?: string; /** The failed turn's turn_result.errorCode (e.g. 'thread_locked': deck 에서 새 GPT 세션으로 이어가기 is offered; 'fast_refused': 표준으로 다시 보내기). */ errorCode?: 'thread_locked' | 'fast_refused' };
 
 /** A subagent's own tool call, shown in its Agent card (nested subagents' calls are flattened into the top card). */
@@ -530,7 +530,10 @@ export function fromTranscript(messages: TranscriptMessage[]): ChatItem[] {
       const at = m.ts ? Date.parse(m.ts) : NaN;
       items.push({ kind: 'user', text: m.text, ...(m.n !== undefined ? { n: m.n } : {}), ...(Number.isNaN(at) ? {} : { at }) });
     }
-    else if (m.kind === 'system') items.push({ kind: 'system', source: m.source, label: m.label, text: m.text });
+    else if (m.kind === 'system') {
+      const at = m.ts ? Date.parse(m.ts) : NaN;
+      items.push({ kind: 'system', source: m.source, label: m.label, text: m.text, ...(Number.isNaN(at) ? {} : { at }) });
+    }
     else if (m.kind === 'assistant') {
       const at = m.ts ? Date.parse(m.ts) : NaN;
       const ctx: ContextInfo | null = m.usage ? { usage: m.usage, window: contextWindowOf(m.model), at: Number.isNaN(at) ? null : at, model: m.model, account: null } : null;
@@ -922,7 +925,7 @@ function paneOnServer(pane: PaneState, msg: ServerMessage, claim: boolean, accou
     case 'turn_system':
       if (!belongs(pane, msg)) return pane;
       // Where the turn's answer stands now: what streamed so far closes, the rest streams after the row.
-      return { ...pane, items: withSteerBubble(pane.items, msg.turnId, { kind: 'system', source: msg.source, label: msg.label, text: msg.text }) };
+      return { ...pane, items: withSteerBubble(pane.items, msg.turnId, { kind: 'system', source: msg.source, label: msg.label, text: msg.text, at: Date.now() }) };
     case 'turn_result': {
       const mine = pane.myTurns.includes(msg.turnId);
       const myTurns = mine ? pane.myTurns.filter((t) => t !== msg.turnId) : pane.myTurns;

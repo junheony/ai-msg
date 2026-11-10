@@ -75,3 +75,36 @@ describe('terminal activity disclosures', () => {
     expect(screen.getByText('SUCCESS is a variable')).toBeTruthy();
   });
 });
+
+describe('one flow in the chat (2026-11-11)', () => {
+  it('wakes become thin lines in one card, idle waits fold to "대기 중", one head and one state for the run', () => {
+    const at = Date.UTC(2026, 10, 10, 3, 16);
+    const items = [
+      { kind: 'user' as const, text: '패드 확인해 줘', n: 1 },
+      a('확인할게요', { toolCalls: [{ ...call, result: 'ok' }] }),
+      { kind: 'system' as const, source: 'task', label: '모니터 이벤트', text: 'e1', at },
+      a('Waiting for the next event.', { turnId: 't2' }),
+      { kind: 'system' as const, source: 'task', label: '모니터 이벤트', text: 'e2', at: at + 60_000 },
+      a('Turn ended to wait for flash events.', { turnId: 't3' }),
+      { kind: 'system' as const, source: 'task', label: '백그라운드 작업 완료', text: 'done', at: at + 120_000 },
+      a('SUCCESS — 기록 끝났어요', { turnId: 't4' }),
+    ];
+    const { container } = render(<Chat {...props({ items })} />);
+    expect(screen.getAllByTestId('reply-head')).toHaveLength(1);
+    const wait = screen.getByTestId('wait-row');
+    expect(wait.querySelector('summary')!.textContent).toContain('대기 중');
+    expect(wait.querySelector('summary')!.textContent).toContain('알림 2번');
+    expect(wait.textContent).toContain('Waiting for the next event.');
+    const wakes = screen.getAllByTestId('wake-line');
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]!.textContent).toContain('백그라운드 작업 완료');
+    expect(container.querySelectorAll('.chat-body > .msg.in-run.run-end')).toHaveLength(1);
+    expect(screen.getByTestId('reply-head').textContent).toContain('완료');
+    expect(screen.queryByTestId('system-row')).toBeNull();
+  });
+  it('a row that worked and then only says it waits keeps its work chip, not the waiting line', () => {
+    render(<Chat {...props({ items: [{ kind: 'user', text: '확인', n: 1 }, a('Turn ended to wait for flash events.', { toolCalls: [{ ...call, result: 'ok' }] })] })} />);
+    expect(screen.getByTestId('activity-steps')).toBeTruthy();
+    expect(screen.queryByText('Turn ended to wait for flash events.')).toBeNull();
+  });
+});

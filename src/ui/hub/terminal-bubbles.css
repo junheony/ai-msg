@@ -30,6 +30,38 @@
 .app .chat .msg.assistant.in-run:not(.run-end) { padding-bottom: 6px; border-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .app .chat .msg.assistant.in-run:not(.run-lead) { margin-top: -22px; padding-top: 6px; border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
 
+/* 2026-11-11 one flow: the agent's wakes (task done, monitor event, hook…) stay inside the run's card as a thin line —
+   "· 모니터 이벤트 12:16" — and idle wakes fold into one "대기 중" line. A row that continues a card only fades in. */
+.app .chat .msg.system.in-run {
+  display: block; margin-top: -22px; padding: 2px 20px; border: 1px solid var(--card-edge); border-top: 0; border-bottom: 0;
+  border-radius: 0; background: var(--card-bg);
+}
+.app .chat .msg.system.in-run.run-end { padding-bottom: 12px; border-bottom: 1px solid var(--card-edge); border-radius: 0 0 16px 16px; }
+.app .chat .msg.assistant.wait-row.in-run:not(.run-lead) { padding-top: 2px; }
+.app .chat .msg.assistant.wait-row.in-run:not(.run-end) { padding-bottom: 2px; }
+.app .chat .chat-body > .msg.in-run:not(.run-lead) { animation: msg-fade .16s ease-out both; }
+@keyframes msg-fade { from { opacity: 0; } }
+
+.wake-line { min-width: 0; font-size: var(--fs-xs); color: var(--muted); }
+.wake-line > summary {
+  list-style: none; display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 24px;
+  cursor: pointer; user-select: none; transition: color .15s ease;
+}
+.wake-line > summary::-webkit-details-marker { display: none; }
+.wake-line > summary::after { content: ""; flex: 1 1 24px; min-width: 24px; height: 1px; margin-left: 4px; background: var(--line); }
+.wake-line > summary:hover, .wake-line[open] > summary { color: var(--fg); }
+.wake-mark { flex: none; color: var(--faint); }
+.wake-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.wake-line :is(time, .wake-count) { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wake-line.wait > summary > :is(time, .wake-count)::before { content: "·"; margin-right: 6px; }
+.wake-line > .sys-detail { margin-top: 4px; }
+.wait-list {
+  display: flex; flex-direction: column; gap: 4px; margin: 4px 0 4px 2px; padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--line-strong); list-style: none; overflow-wrap: anywhere;
+}
+.wait-list .wait-wake { color: var(--faint); }
+.wait-list .wait-said { color: var(--muted); }
+
 /* the head: avatar · name · model · time, the state at the end */
 .reply-head { display: flex; align-items: center; gap: 10px; min-height: 28px; margin-bottom: 2px; }
 .reply-head .head-avatar { --head-av: 28px; }
@@ -48,6 +80,9 @@
 .app .chat .reply-status.blocked { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--fg-strong); }
 .app .chat .reply-status.partial::before { background: var(--warn); }
 .app .chat .reply-status.blocked::before { background: var(--danger); }
+/* a run still being written: its state is "진행 중" until the last answer lands */
+.app .chat .reply-status.live { margin-left: auto; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--fg); }
+.app .chat .reply-status.live::before { background: var(--accent); }
 
 /* the answer: 15 / 1.65, a reading measure; headings close to what they head */
 .app .chat .msg.assistant > .markdown { font-size: var(--chat-fs); line-height: 1.65; color: var(--fg); }
@@ -86,7 +121,7 @@
 @media (max-width: 720px) {
   .app .chat .chat-body { gap: 18px; padding: 16px 12px 22px; }
   :root .app .chat .msg.user pre { max-width: 86%; }
-  .app .chat .msg.assistant.in-run:not(.run-lead) { margin-top: -18px; }
+  .app .chat .msg.assistant.in-run:not(.run-lead), .app .chat .msg.system.in-run { margin-top: -18px; }
 }
 
 /* a narrow pane (a split, the 760 px window): the same as a phone, by the pane's own width */
@@ -96,5 +131,7 @@
   .app .chat .msg.assistant.in-run.run-lead { border-top-left-radius: 6px; }
   .app .chat .msg.assistant.in-run:not(.run-lead) { padding-top: 4px; }
   .app .chat .msg.assistant.in-run:not(.run-end) { padding-bottom: 4px; }
+  .app .chat .msg.system.in-run { padding-left: 14px; padding-right: 14px; }
+  .app .chat .msg.system.in-run.run-end { border-radius: 0 0 14px 14px; }
   .reply-head { gap: 8px; }
 }

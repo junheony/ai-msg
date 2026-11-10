@@ -1,4 +1,5 @@
 import type { ChatItem } from './state';
+import { parseUserText } from './injected';
 
 export type AssistantItem = Extract<ChatItem, { kind: 'assistant' }>;
 export type ReplyStatus = 'SUCCESS' | 'PARTIAL' | 'BLOCKED';
@@ -30,7 +31,35 @@ export const hasActivity = (it: AssistantItem) => !!it.thinking || it.toolCalls.
 const activityOnly = (it: ChatItem): it is AssistantItem => it.kind === 'assistant' && hasActivity(it)
   && !it.text && !it.error && !it.badge && !it.notes.length && !it.attempts.length;
 const sameRun = (a: AssistantItem, b: AssistantItem) => a.turnId === b.turnId && a.model === b.model;
-export type PresentedItem = { item: ChatItem; steps: AssistantItem[]; quietModel: boolean; statusOverride?: ReplyStatus };
+/**
+ * `wait`: this row stands for a stretch of idle wakes folded into one "대기 중" line — the wake rows (system) and the
+ * filler replies ("Waiting for the next event.", "No response requested.", an empty answer), in order. `item` is the
+ * stretch's first filler reply.
+ */
+export type PresentedItem = { item: ChatItem; steps: AssistantItem[]; quietModel: boolean; statusOverride?: ReplyStatus; wait?: ChatItem[] };
+
+/** A reply that only says it is waiting: one short English or Korean line the agent writes before it ends the turn to wait. */
+const FILLER_RE = /^(?:(?:still |now )?waiting\b[^\n]{0,160}|turn ended\b[^\n]{0,160}|ending (?:the |this |my )?turn\b[^\n]{0,160}|no response (?:requested|needed)\.?|nothing (?:else )?to do[^\n]{0,120}|(?:계속 )?(?:대기|기다리는) 중(?:입니다|이에요)?\.?|다음 [^\n]{1,30}(?:을|를) 기다립니다\.?)$/i;
+
+/** Only a waiting line ("Waiting for the next event.", "No response requested."…). */
+export const isFillerText = (text: string) => FILLER_RE.test(text.trim());
+
+/** An answer row with nothing but a waiting line (or nothing at all): no tool calls, notes, retries or error. */
+export function isFiller(it: ChatItem): it is AssistantItem {
+  if (it.kind !== 'assistant' || it.error || it.notes.length || it.attempts.length || it.toolCalls.length || it.interrupted) return false;
+  const t = it.text.trim();
+  // An empty row still streaming is the reply about to start (its cursor shows the agent is on it); one with thinking
+  // keeps its 작업 과정 chip.
+  return t ? FILLER_RE.test(t) : !it.streaming && !it.thinking;
+}
+
+/** A row the harness wrote, not the owner: a wake (task done, monitor event, hook, schedule) or an injected-only user turn. */
+export function isWake(it: ChatItem): boolean {
+  if (it.kind === 'system') return true;
+  if (it.kind !== 'user' || it.attachments?.length) return false;
+  const parsed = parseUserText(it.text);
+  return parsed.notices.length > 0 && !parsed.text;
+}
 
 /** Lossless display grouping: keep each original record, its thinking, tools and provenance in order. */
 export function presentTranscript(items: ChatItem[], busy = false, activeTurnId: string | null = null): PresentedItem[] {
@@ -45,6 +74,7 @@ export function presentTranscript(items: ChatItem[], busy = false, activeTurnId:
       out.push({ item, steps: item.kind === 'assistant' && hasActivity(item) ? [item] : [], quietModel: false });
     }
   }
+  foldWaits(out);
   // An error belongs to the whole turn, even when commentary or model changes split its visible groups.
   // History has null IDs: user boundaries separate those turns. Explicit ID changes also start a fresh turn.
   let run: AssistantItem[] = [];
@@ -77,6 +107,32 @@ export function presentTranscript(items: ChatItem[], busy = false, activeTurnId:
   return out;
 }
 
+/**
+ * Idle wakes fold into one "대기 중" row: a filler reply takes the wake rows right before it (when they follow a reply,
+ * i.e. sit inside a reply run) and joins the "대기 중" row just before those. Nothing is dropped: the row lists them all.
+ */
+function foldWaits(out: PresentedItem[]): void {
+  let w = 0;
+  for (let r = 0; r < out.length; r++) {
+    const row = out[r]!;
+    if (!isFiller(row.item) || row.steps.some((st) => st.toolCalls.length > 0)) { out[w++] = row; continue; }
+    let s = w;
+    while (s > 0 && isWake(out[s - 1]!.item)) s--;
+    const before = out[s - 1];
+    // Wakes right after the owner's message (or at the top) stay where they are: they open the run, not continue it.
+    const inRun = !!before && before.item.kind === 'assistant';
+    const wakes = inRun ? out.slice(s, w).map((p) => p.item) : [];
+    if (inRun && before.wait) {
+      before.wait = [...before.wait, ...wakes, row.item];
+      w = s;
+    } else {
+      if (inRun) w = s;
+      out[w++] = { ...row, wait: [...wakes, row.item] };
+    }
+  }
+  out.length = w;
+}
+
 /** An answer's state: its lead marker, the turn's error-aware override unless the reply itself says BLOCKED. */
 export function answerStatus(text: string, statusOverride?: ReplyStatus): ReplyStatus | null {
   const parsed = replyStatus(text).status;
@@ -84,34 +140,46 @@ export function answerStatus(text: string, statusOverride?: ReplyStatus): ReplyS
 }
 
 /**
- * Where an assistant row sits in its reply run — the assistant rows between two other rows, drawn as one card. The
- * first carries the head: the model, the reply's time (the run's last known call, else when the owner sent) and the
- * state of the run's last answer. `ms`: how long this row's steps took (from the owner's message or the row before it
- * to this row's last call), null when either end is unknown.
+ * Where a row sits in its reply run — the replies between two of the owner's messages, and the wakes (task done,
+ * monitor event, hook…) between and after them, drawn as one card. A wake inside the run is a thin divider, not a new
+ * card. The first row carries the head: the model, the reply's time (the run's last known call, else when the owner
+ * sent) and the run's state — its last answer's, none while a row still streams (`live`). `ms`: how long this row's
+ * steps took (from the owner's message, the wake or the row before it to this row's last call), null when either end
+ * is unknown. A wake row's `at` is when it arrived.
  */
-export type ReplyRun = { lead: boolean; end: boolean; at: number | null; model: string | null; status: ReplyStatus | null; ms: number | null };
+export type ReplyRun = { lead: boolean; end: boolean; at: number | null; model: string | null; status: ReplyStatus | null; ms: number | null; live?: boolean };
 
-export function replyRuns(rows: readonly Pick<PresentedItem, 'item' | 'statusOverride'>[]): (ReplyRun | undefined)[] {
+export function replyRuns(rows: readonly Pick<PresentedItem, 'item' | 'statusOverride' | 'wait'>[]): (ReplyRun | undefined)[] {
   const out: (ReplyRun | undefined)[] = rows.map(() => undefined);
   let sentAt: number | null = null;
   for (let i = 0; i < rows.length;) {
     const it = rows[i]!.item;
-    if (it.kind !== 'assistant') { if (it.kind === 'user') sentAt = it.at ?? null; i++; continue; }
+    if (it.kind !== 'assistant') { if (it.kind === 'user' && !isWake(it)) sentAt = it.at ?? null; i++; continue; }
     let j = i;
-    while (j < rows.length && rows[j]!.item.kind === 'assistant') j++;
-    const run = rows.slice(i, j).map((r) => ({ it: r.item as AssistantItem, override: r.statusOverride }));
-    const lastAt = run.reduce<number | null>((t, r) => r.it.ctx?.at ?? t, null);
-    const final = run.at(-1)!;
+    while (j < rows.length && (rows[j]!.item.kind === 'assistant' || isWake(rows[j]!.item))) j++;
+    const run = rows.slice(i, j);
+    const replies = run.filter((r): r is typeof r & { item: AssistantItem } => r.item.kind === 'assistant');
+    const lastAt = replies.reduce<number | null>((t, r) => r.item.ctx?.at ?? t, null);
+    const live = replies.some((r) => r.item.streaming || !!r.wait?.some((w) => w.kind === 'assistant' && w.streaming));
+    // The run's state is its last real answer's: a folded "대기 중" row says nothing about how the work stands.
+    const final = replies.filter((r) => !r.wait).at(-1);
     const head = {
       at: lastAt ?? sentAt,
-      model: run.map((r) => r.it.model ?? r.it.badge?.model).find(Boolean) ?? null,
-      status: final.it.streaming ? null : answerStatus(final.it.text, final.override),
+      model: replies.map((r) => r.item.model ?? r.item.badge?.model).find(Boolean) ?? null,
+      status: live || !final ? null : answerStatus(final.item.text, final.statusOverride),
     };
     let from = sentAt;
     run.forEach((r, k) => {
-      const to = r.it.ctx?.at ?? null;
+      const end = k === run.length - 1;
+      if (r.item.kind !== 'assistant') {
+        const at = r.item.at ?? null;
+        out[i + k] = { lead: false, end, at, model: head.model, status: null, ms: null };
+        if (at !== null) from = at;
+        return;
+      }
+      const to = r.item.ctx?.at ?? null;
       const ms = from !== null && to !== null && to > from ? to - from : null;
-      out[i + k] = { lead: k === 0, end: k === run.length - 1, ...(k === 0 ? head : { at: null, model: head.model, status: null }), ms };
+      out[i + k] = { lead: k === 0, end, ...(k === 0 ? { ...head, ...(live ? { live } : {}) } : { at: null, model: head.model, status: null }), ms };
       if (to !== null) from = to;
     });
     i = j;
