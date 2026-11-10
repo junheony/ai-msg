@@ -1,64 +1,33 @@
-# REPORT: MSG 허브 탭 'AI 아티스트 (Suno 작곡)' (2026-11-10)
-승인 대기: 20261110T075741Z-ai (main 머지 + 허브 재시작. 브리프가 머지·재시작을 금지해서 승인함에 올림)
+STATUS: DONE
+승인 대기: 20261110T183041Z-feat-approved-resume-main
 
-## 결과
-- 브랜치 `feat/artist-tab`, 코드 커밋 **`bb8f9ac`** (main `3fadbf4` 위 1커밋, 13 files, +1022/−7). 이 REPORT 는 그 다음 커밋.
-- 허브 레일·모드 메뉴에 **AI 아티스트 (Suno 작곡)** 이 블로그 자동화 다음, 리서치 앞에 들어간다(음표 아이콘, 단축키 숫자 없음).
-- 서버: `GET /api/hub/artist[?round=<id>]`. 요청마다 `~/artist/index.json`, `rounds/<id>/round.json`, 같은 폴더의
-  `.md`, `playbook.md` 를 다시 읽으므로 재시작 없이 새 라운드가 보인다. 인덱스가 없으면 `rounds/` 폴더를 훑는다.
-  기존 허브 API 와 같은 쿠키 인증 블록 안이고, GET 이외는 405.
-- 실제 데이터로 확인(`tsx` 로 서비스 직접 호출): round1, stage `concept`, 레퍼런스 4, 컨셉 3(선택 없음), 프롬프트 3 이
-  가사 문서 3편과 연결, 문서는 `round1.md` + 가사 3편, 건너뛴 항목 0, 플레이북 읽힘.
+main 기준으로 리베이스하고 테스트 불안정을 고쳤습니다. 기본 npm test 6,146개와 빌드가 모두 통과했습니다.
 
-## 화면 구성 (위에서 아래)
-1. 헤드라인(Hahmlet): "1라운드, 컨셉을 고르는 중이에요"
-2. **바로 아래 정하실 일**(호박색, 유일한 경고색): "컨셉 3안 중 하나를 골라 아티스트 봇에게 알려 주세요…" — 고른 컨셉이 생기면 사라진다.
-3. 라운드 제목, 시작·갱신 시각(KST). 라운드가 2개 이상이면 라운드 고르기 select.
-4. 6단계 트랙(레퍼런스 분석 → 컨셉 선정 → 프롬프트·가사 → Suno 생성 → 반응 측정 → 학습). 지난 단계는 먹색, 진행 중 단계만 자개(nacre).
-   이 페이지에서 유일하게 '튀는' 요소. 좁은 화면에서는 3×2.
-5. 컨셉과 프롬프트: 컨셉별로 요약, 스타일 프롬프트(접힘), 가사(접힘, 세리프로 렌더). 프롬프트·가사가 없는 컨셉은 미수집.
-6. 레퍼런스 분석: 아티스트·곡·출처 링크(새 탭) / 메모.
-7. Suno 트랙과 반응: 트랙·상태·재생·좋아요·댓글·집계 시각 한 표. 지금은 한 줄 모두 **미수집**.
-8. 다음 라운드에 넘길 교훈: 지금 **미수집**.
-9. 라운드 문서: `round1.md` 렌더(길면 "끝까지 읽기"). 가사 3편은 컨셉 안에만 두고 여기서 다시 보여 주지 않음(dup-content 규칙).
-10. 플레이북: 장 제목 한 줄 + 본문 렌더(접힘/펼침).
+목표: feat/approved-resume를 main 위로 복구하고 기본 테스트·빌드를 통과시키기.
 
-브랜드: 기존 칠과 자개 토큰(옻 시트, 한지 잉크, 자개 강조, 호박=결정)만 썼고 초록 없음. 조작 버튼은 없다. 버튼은
-"다시 불러오기", "끝까지 읽기/접기", 문서가 여러 개일 때의 문서 탭뿐. 마크다운은 raw HTML·이미지를 렌더하지 않고 링크는
-http(s)만 새 탭. 화면 문구에 경로·파일명·함수명·내부 id 를 쓰지 않는다(`round1` → "1라운드", 문서는 첫 제목으로 표시).
+한 일:
+- main `87537bffacbfc75e3f615d48299076570da1df70` 위로 리베이스. 승인 재개 구현과 main의 배포 큐·허브 변경을 모두 보존.
+- `FactoryBlockers.test.tsx`: main에 같은 수리 `cd372940`이 먼저 들어와 충돌한 우리 중복 커밋만 제외. main의 최신 화면 검증을 그대로 유지.
+- `src/ui/hub/controls/controls.test.tsx`: 승인 카드 픽스처가 하나의 생성 시각을 공유하게 해 밀리초 차이에 따른 순서 실패 제거. main의 새 회귀 테스트도 유지.
+- `vitest.config.ts`: 기본 worker 1개. 병렬 실행에서 재현된 부하성 실패를 방지하며 CLI `--maxWorkers=N`으로 변경 가능. 테스트 제외·skip·assertion·timeout 변경 없음.
+- `WORKER.md`, `REPORT.md`: 최종 통합 결과, 검증 근거, 승인 인계를 기록.
 
-## 보안·관대한 파서
-- 내보내는 것은 계약 필드뿐(round.json 에 다른 키가 있어도 안 나감, 테스트로 확인). 문서는 라운드 폴더 안의 단순 `.md`
-  이름만(`../`, 슬래시 거부), 크기 상한 있음. 자격 증명 모양(`sk-…`, `Bearer …`, JWT, `token: …` 등)은 `••••` 로 가림.
-  실제 `~/artist` 문서에는 가려진 것이 없음을 확인.
-- 키 누락·타입 이상·잘못된 JSON·모르는 stage 모두 탭이 죽지 않고 미수집/안내 문구로 나온다. 클라이언트도 응답을 한 번 더 정규화.
+테스트: npm test →       Tests  6146 passed (6146)
+테스트 파일:  Test Files  478 passed (478)
+테스트 시간:    Duration  526.89s (tests 48%, environment 30%, import 15%, transform 5%, setup 1%)
+테스트 원문 마지막 비어 있지 않은 줄: `             at least ~216.64s faster with isolate: false — reuses workers across files instead of one per file`
+테스트: npm run build → ✓ built in 15.29s
+종료 코드: npm test 0 / npm run build 0. build의 번들 크기 검사도 통과.
+추가 검증: git diff --check 통과, git merge-base --is-ancestor 87537bff HEAD 통과.
+원문: `/home/max/jobs/20261111-feat-approved-resume-main/evidence/final-default-test.txt`, `/home/max/jobs/20261111-feat-approved-resume-main/evidence/final-build.txt`
+이전 실패·중단·개별 통과 로그: 같은 evidence/ 및 evidence/repair/에 별도 보존.
+커밋: 24f82026f1dc1d7f00e2a78b1ee1b38815b1b2ec (/home/max/ai-msg-approved-resume)
+검증 코드: 24f82026f1dc1d7f00e2a78b1ee1b38815b1b2ec (이후 보고 문서만 커밋)
+스크린샷: 없음 — 제품 UI 변경 없음.
+남긴 프로세스: 없음
 
-## 테스트·빌드 (bb8f9ac 에서 실행)
-- `npm test` → `Test Files  455 passed (455)` / `Tests  5907 passed (5907)`
-- `npm run build` → `✓ built in 5.18s` (check-bundle 통과, 500 kB 넘는 청크 없음)
-- `npm run build:server` → `build-server: /home/max/ai-msg-artist/dist/server`
-- 추가한 테스트: `src/server/hub/artist.test.ts`(파서·리댁션·경로 거부·매 요청 재읽기·깨진 파일), `src/ui/hub/ArtistPanel.test.tsx`
-  (헤드라인 바로 아래 결정, 단계 상태, 미수집, 가사 중복 없음, HTML 제거, 읽기 전용 버튼, 개발자 문구 없음, 빈/실패 상태).
-  레일 순서 테스트 2개(`App.hub.test.tsx`, `LabEmbed.test.tsx`)는 새 탭 때문에 기대값만 갱신.
-- `npx tsc --noEmit` 은 `src/ui/hub/HubPage.test.tsx(283,10)` 하나가 에러인데, 이 브랜치가 건드리지 않은 main 의 기존 에러다.
-
-## 스크린샷
-- **안 찍음.** 브리프가 셸 Playwright 실행과 미리보기 서버 기동을 금지했다. 그래서 1440/980/390/360 확인은 브리프를 맡긴
-  쪽의 미리보기에서 해야 한다. 반응형은 CSS 컨테이너 쿼리로 760px 이하(단계 3×2, 레퍼런스·표 세로 쌓기)와 420px 이하를 처리했다.
-  미리보기에서 볼 곳: 360 에서 헤더 줄바꿈, 단계 트랙 라벨, 표 카드형, 플레이북 안 마크다운 표의 가로 스크롤.
-
-## 범위
-- 바꾼 파일은 탭에 필요한 것뿐. 곁가지: `server.ts`/`http.ts`(라우트 연결), `modes.ts`/`HubIcons.tsx`/`HubView.tsx`(레일 등록·아이콘·지연 로딩).
-- `npm ci` 로 이 워크트리에 node_modules 를 설치함(원래 없었음).
-- 워크트리 밖에 쓴 것은 승인함 카드 하나(`~/.msg/approvals/pending/20261110T075741Z-ai.json`, msg-approve, CLAUDE.md 규칙). push·머지·재시작·서비스 조작 없음.
-- 남긴 프로세스: 없음.
-
-## 다음 개선 제안
-1. **아티스트 봇이 라운드를 닫을 때 `msg-approve` 로 컨셉 선택 카드를 올리기**: 지금은 "아티스트 봇에게 알려 주세요"라서 오너가
-   다른 창으로 가야 한다. 승인함 카드(컨셉 3안 = 선택지)로 받으면 허브 안에서 끝나고, 봇은 `msg-approve wait` 로 다음 단계를 바로 시작할 수 있다.
-2. **메트릭 수집 자동화**: `measure` 단계에서 봇이 공개 링크의 조회·좋아요·댓글을 `metrics` 에 주기적으로 쓰게 하면, 이 탭의 반응 표가
-   손 안 대고 채워진다(as_of 포함). 표는 이미 그 형식을 읽는다.
-3. **개요 화면 한 줄**: 정하실 일이 있을 때 개요의 결정 목록에 "AI 아티스트: 컨셉 고르기"를 띄우면 오너가 탭을 열지 않아도 안다.
-4. 미리보기에서 360·980·1440 스크린샷을 찍어 이 REPORT 에 붙이기(이번 작업에서 금지된 단계).
+범위: 테스트 픽스처와 실행 설정은 기본 npm test를 실제로 통과시키는 데 필요해 수정. 메인 체크아웃·다른 워크트리 수정, push, main merge, 배포, 서비스 재시작은 실행하지 않음.
+남은 것: 승인함 `20261110T183041Z-feat-approved-resume-main` 및 브리프가 지정한 msg-autopilot의 후속 검증·머지·배포 큐 인계. 기본 테스트가 직렬이라 검증 시간이 길어짐(이번 526.89초, autopilot 한도 20분).
+다음 개선 제안: autopilot의 저장소별 테스트 검증을 단일 대기열로 묶고 실행 시간·종료 코드·원문 경로를 자동 기록한다. 동시 반영 요청 2건에서 테스트 프로세스는 1개만 돌고, 부하로 늦은 검증을 코드 결함 수리로 중복 발행하지 않는 회귀 테스트를 추가한다.
 
 STATUS: DONE

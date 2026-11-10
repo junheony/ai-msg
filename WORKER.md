@@ -1,10 +1,9 @@
+# 수리 작업 기록
 
-## 집중 수리 (2026-11-11)
-- 원인 1: FactoryBlockers "video audit owner priority" 첫 테스트가 옛 UI(공장 라벨, 전체 보기 버튼, sf-kpis, sf-views-plan)를 가정. 현재 main UI는 접힌 `<details>` 확인할 일 큐 하나(소스 라벨 "건축 뜯어보기 · 유튜브", 결정 대기 한 번만)이고 sf-kpis·sf-views-plan 은 제품에 없음. 제품 변경 없이 테스트 기대값만 현재 동작으로 수정.
-- 원인 2: controls.test.tsx "정하실 일" 은 픽스처마다 Date.now() 를 따로 불러 createdAt 이 1ms 어긋나면 행 순서가 뒤집힘(부하 시 재현). 공유 타임스탬프로 고정.
-- 나머지 실패(서버 9파일, UI hub·components·App 계열)는 단독/작은 묶음 maxWorkers=1 에서 모두 통과 → 고부하 timeout 으로 판단, 변경 없음.
-- 변경 파일: src/ui/hub/FactoryBlockers.test.tsx, src/ui/hub/controls/controls.test.tsx
-- 검증(maxWorkers=1): FactoryBlockers 14 passed (evidence/repair-factoryblockers.txt); controls 41 passed (repair-controls.txt); 서버 9파일 180 passed (repair-server-group.txt); UI hub 등 51파일 중 1 실패였다가 위 수정 후 통과 (repair-ui-hub-group.txt); App/components 8파일 209 passed (repair-ui-app-group.txt)
-- 해시: 9587514d (이전 f7a1bd5c)
-- 남긴 프로세스: 없음
-- 남은 위험: 전체 병렬 실행에서는 고부하 timeout 이 다시 날 수 있음(오케스트레이터 전체 테스트·빌드 미실행). 확인할 일 큐가 운영 접힘 아래(맨 아래)에 있어 "결정 항목은 헤드라인 아래" 규칙과 어긋남 — 제품 UI라 건드리지 않음.
+- 최초 전체 병렬 실행에서 오래된 공장 화면 기대값과 고부하 시간 제한 실패를 확인했다.
+- `FactoryBlockers.test.tsx` 기대값을 실제 화면에 맞춰 수정했으나, 최종 리베이스 시 main의 `cd372940`이 같은 문제를 고친 것을 확인했다. 중복된 우리 커밋만 제외하고 main의 최신 회귀 테스트를 그대로 보존했다.
+- `controls.test.tsx` 승인 카드 픽스처는 호출마다 `Date.now()`를 쓰면 생성 시각이 달라져 정렬 순서가 흔들렸다. 모든 카드가 같은 시각을 쓰도록 고정했다. main에 새로 추가된 승인함 접힘 테스트도 보존했다.
+- `vitest.config.ts`는 기본 worker 수를 1로 제한했다. 공유 호스트에서 16개 병렬 worker로 기본 `npm test`를 실행하면 UI 대기와 엔진 기동 제한 실패가 재현됐다. assertion, 테스트 선택, skip, timeout은 바꾸지 않았다. CLI `--maxWorkers=N`으로 변경 가능하다.
+- 개별 검증: 관련 서버 65개, 실패 서버 묶음 180개, 공장 화면 14개, 승인함 41개, 앱 묶음 209개 통과. 묶음 원문은 `/home/max/jobs/20261111-feat-approved-resume-main/evidence/repair/`에 보관했다.
+- `main 39feed57` 기준 옵션 없는 `npm test`: 477파일·6138테스트 통과(512.02초), 빌드 통과(9.46초). 이후 `main 87537bff`로 재리베이스한 최종 검증 결과와 현재 커밋은 REPORT.md를 따른다.
+- 제품 UI 변경은 없다. 기본 테스트의 직렬 실행으로 검증 시간이 늘어난다. dev/preview/watch 서버는 시작하지 않았다.
