@@ -120,7 +120,9 @@ describe('autopilot tick', () => {
     for (const f of ['dev.pid', 'preview.pid', 'svc.pid']) await fs.writeFile(path.join(s.home, 'jobs', 'rot', f), '1');
     const st = await fs.stat(path.join(s.home, 'jobs', 'rot', 'dev.pid'));
     // the processes started when the files were written
-    const s2 = await setup(runs, { ports: new Map([[51, [8771]]]), startMs: st.mtimeMs, proc: (pid) => alive(pid, pid === 52 ? { cgroup: '0::/user.slice/user@1000.service/app.slice/x.service' } : {}) });
+    // 50 sits where a real job does: its own scope under the user manager (user@1000.service is not a unit)
+    const cg: Record<number, string> = { 50: '0::/user.slice/user-1000.slice/user@1000.service/app.slice/msg-job-rot-m1.scope', 52: '0::/user.slice/user@1000.service/app.slice/x.service' };
+    const s2 = await setup(runs, { ports: new Map([[51, [8771]]]), startMs: st.mtimeMs, proc: (pid) => alive(pid, cg[pid] ? { cgroup: cg[pid] } : {}) });
     await fs.rm(path.join(s2.home, 'jobs'), { recursive: true });
     await fs.symlink(path.join(s.home, 'jobs'), path.join(s2.home, 'jobs'));
     const acts = await s2.ap.tick();
