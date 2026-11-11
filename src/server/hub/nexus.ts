@@ -4,7 +4,6 @@
  * The home JSON is picked field by field (bounded arrays, scrubbed strings, hrefs rewritten onto the outside
  * dashboard); the dashboard's act/yes/no/cmd knobs never leave this file.
  */
-import { execFileSync } from 'node:child_process';
 import { nexusNativeHref } from '../../shared/nexus-native';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -150,7 +149,7 @@ const count = (v: unknown): number | null => (Array.isArray(v) ? v.length : num(
 /** The home JSON → `NexusHome`: explicit picks only, every string scrubbed, every array bounded, hrefs on the dashboard. */
 
 /** Build the MSG NEXUS first-screen summary + 24h activity feed from the mapped home (read-only). */
-function buildActivity(h: Omit<NexusHome, "summary" | "activity">, dash: string): { summary: NexusSummary; activity: NexusFeedItem[] } {
+function buildActivity(h: Omit<NexusHome, "summary" | "activity">, dash: string, ddari?: DdariDry | null): { summary: NexusSummary; activity: NexusFeedItem[] } {
   const items: NexusFeedItem[] = [];
   const push = (it: NexusFeedItem) => { if (it.title) items.push(it); };
   for (const L of h.listing.recent) {
@@ -207,40 +206,55 @@ function buildActivity(h: Omit<NexusHome, "summary" | "activity">, dash: string)
   // 오늘 요약: 누적 n_seen이 아니라 upcoming+pending+recent만.
   const listingN = (h.listing.upcoming ?? 0) + (h.listing.pending ?? 0) + h.listing.recent.length;
   // 따리 DRY = 상장따리 페이퍼(listing_hedged + listing_ddari_engine). today.real(kr_gap 채점 net1k) 쓰지 않음.
-  let ddari_pnl_usd: number | null = null;
-  let ddari_realized_usd: number | null = null;
-  let ddari_unrealized_usd: number | null = null;
-  let ddari_label: string | null = null;
-  let ddari_ledger_usd: number | null = null;
-  let ddari_note: string | null = null;
-  try {
-    const ds = h.today.day_start ? Date.parse(h.today.day_start) / 1000 : 0;
-    const script = join(homedir(), "ai-msg/scripts/ddari_today_dry.py");
-    const out = execFileSync("/usr/bin/python3", [script, String(ds || 0)], { timeout: 3000, encoding: "utf-8" });
-    const j = JSON.parse(out || "{}") as { realized?: number; ledger_realized?: number; note?: string | null; unrealized?: number | null; total?: number; label?: string };
-    ddari_realized_usd = typeof j.realized === "number" ? j.realized : null;
-    ddari_unrealized_usd = typeof j.unrealized === "number" ? j.unrealized : null;
-    ddari_pnl_usd = typeof j.total === "number" ? j.total : ddari_realized_usd;
-    ddari_label = typeof j.label === "string" ? j.label : null;
-    ddari_note = typeof j.note === "string" && j.note ? scrub(j.note, 200) : null;
-    ddari_ledger_usd = ddari_note && typeof j.ledger_realized === "number" ? j.ledger_realized : null;
-  } catch {
-    ddari_label = "따리 DRY 집계 실패";
-  }
   const summary: NexusSummary = {
     listings: listingN,
-    ddari_pnl_usd,
-    ddari_realized_usd,
-    ddari_unrealized_usd,
-    ddari_label,
-    ...(ddari_note ? { ddari_ledger_usd, ddari_note } : {}),
+    ...ddariSummary(ddari),
     alerts_important: important,
     system_issues: (h.head.failed_nexus ?? 0) + (h.late ? 1 : 0) + (h.kr.fresh === false ? 1 : 0),
   };
   return { summary, activity };
 }
 
-export function mapNexusHome(d: Record<string, unknown>, dash: string): NexusHome {
+/** What scripts/ddari_today_dry.py prints (the 따리 DRY paper book since the day start). */
+export interface DdariDry { realized?: number; ledger_realized?: number; note?: string | null; unrealized?: number | null; total?: number; label?: string }
+type DdariFields = Pick<NexusSummary, 'ddari_pnl_usd' | 'ddari_realized_usd' | 'ddari_unrealized_usd' | 'ddari_label' | 'ddari_ledger_usd' | 'ddari_note'>;
+const DDARI_KEYS = ['ddari_pnl_usd', 'ddari_realized_usd', 'ddari_unrealized_usd', 'ddari_label', 'ddari_ledger_usd', 'ddari_note'] as const;
+
+/** 따리 DRY = 상장따리 페이퍼(listing_hedged + listing_ddari_engine). today.real(kr_gap 채점 net1k) 쓰지 않음. `undefined` = not read (pure mapping), `null` = the read failed. */
+export function ddariSummary(j: DdariDry | null | undefined): Partial<DdariFields> & Pick<DdariFields, 'ddari_pnl_usd' | 'ddari_realized_usd' | 'ddari_unrealized_usd' | 'ddari_label'> {
+  if (!j) return { ddari_pnl_usd: null, ddari_realized_usd: null, ddari_unrealized_usd: null, ddari_label: j === null ? '따리 DRY 집계 실패' : null };
+  const realized = typeof j.realized === 'number' ? j.realized : null;
+  const note = typeof j.note === 'string' && j.note ? scrub(j.note, 200) : null;
+  return {
+    ddari_pnl_usd: typeof j.total === 'number' ? j.total : realized,
+    ddari_realized_usd: realized,
+    ddari_unrealized_usd: typeof j.unrealized === 'number' ? j.unrealized : null,
+    ddari_label: typeof j.label === 'string' ? j.label : null,
+    ...(note ? { ddari_ledger_usd: typeof j.ledger_realized === 'number' ? j.ledger_realized : null, ddari_note: note } : {}),
+  };
+}
+
+/** The python read runs behind the hub's answer (E1: it was a synchronous execFileSync in the request path), cached a minute per day start. */
+const ddariCaches = new WeakMap<HubDeps, { ds: number; get: () => Promise<SlowResult<DdariDry>> }>();
+async function readDdari(deps: HubDeps, dayStart: string | null): Promise<DdariDry | null | undefined> {
+  if (!deps.exec) return undefined;
+  const ds = dayStart ? Date.parse(dayStart) / 1000 : 0;
+  let c = ddariCaches.get(deps);
+  if (!c || c.ds !== ds) {
+    const exec = deps.exec;
+    const script = join(homedir(), 'ai-msg/scripts/ddari_today_dry.py');
+    c = { ds, get: slowCache<DdariDry>(SLOW_CACHE_MS.ops, async () => {
+      const out = await exec('/usr/bin/python3', [script, String(ds || 0)], { timeoutMs: 3000 });
+      if (out === null) throw new Error('따리 DRY 집계 실패');
+      return JSON.parse(out || '{}') as DdariDry;
+    }, deps.now, { waitMs: 500 }) };
+    ddariCaches.set(deps, c);
+  }
+  const r = await c.get();
+  return r.value ?? (r.pending ? undefined : null);
+}
+
+export function mapNexusHome(d: Record<string, unknown>, dash: string, ddari?: DdariDry | null): NexusHome {
   const inbox = isObj(d.inbox) ? d.inbox : {};
   const head = isObj(inbox.head) ? inbox.head : {};
   const funnel = isObj(inbox.funnel) ? inbox.funnel : {};
@@ -282,7 +296,7 @@ export function mapNexusHome(d: Record<string, unknown>, dash: string): NexusHom
     band: { t0: toIso(B.t0), t1: toIso(B.t1), now: toIso(B.now), bin_s: num(B.bin_s), bins: take(B.bins, NEXUS_LIMITS.bins, binOf), bins_age_s: num(B.bins_age_s) },
     tabs: TAB_PATHS.map(([label, path]) => ({ label, href: link(dash, path) })),
   };
-  const built = buildActivity(out, dash);
+  const built = buildActivity(out, dash, ddari);
   return { ...out, summary: built.summary, activity: built.activity };
 }
 
@@ -640,6 +654,13 @@ export async function collectNexus(deps: HubDeps): Promise<HubMode> {
   const [eng, home] = await Promise.all([cachedProbe(deps, 'engine'), cachedProbe(deps, 'home')]);
   const sources: HubSource[] = [eng.source, home.source];
   const nexus = isObj(home.data) ? withLook(attachNexusPanel(mapNexusHome(home.data, dash), isObj(eng.data) ? eng.data : null, deps.now()), deps.now()) : undefined;
+  if (nexus) {
+    const ddari = await readDdari(deps, nexus.today.day_start);
+    if (ddari !== undefined) {
+      const rest = Object.fromEntries(Object.entries(nexus.summary).filter(([k]) => !(DDARI_KEYS as readonly string[]).includes(k)));
+      nexus.summary = { ...(rest as unknown as NexusSummary), ...ddariSummary(ddari) };
+    }
+  }
   // 홈 7일 차트(검증된 신호 채점 · 따리 모의 손익, 정정 반영) — 원장 둘을 읽기만, 1분 캐시. 실패해도 홈은 그대로.
   if (nexus) nexus.week = await readNexusWeek(deps.now(), readJsonFile(join(homedir(), 'arbitrage-nexus/config/gap_verify_grades.json'))).catch(() => null);
   if (!isObj(eng.data) && !nexus) {

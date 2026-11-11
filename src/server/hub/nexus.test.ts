@@ -151,6 +151,21 @@ describe('mapNexusHome', () => {
 
 describe('collectNexus', () => {
   afterEach(() => { vi.useRealTimers(); });
+  it('E1: the 따리 DRY python read goes through deps.exec (async, cached a minute), not a synchronous child process', async () => {
+    const calls: string[][] = [];
+    const d = { ...deps({ nexus: ENGINE, nexusHome: home() }), exec: async (cmd: string, args: string[]) => { calls.push([cmd, ...args]); return JSON.stringify({ realized: 3.5, unrealized: -1, total: 2.5, label: '따리 DRY' }); } };
+    const m1 = await collectNexus(d);
+    const m2 = await collectNexus(d);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![0]).toBe('/usr/bin/python3');
+    expect(m1.nexus!.summary).toMatchObject({ ddari_pnl_usd: 2.5, ddari_realized_usd: 3.5, ddari_unrealized_usd: -1, ddari_label: '따리 DRY' });
+    expect(m2.nexus!.summary.ddari_pnl_usd).toBe(2.5);
+    const failed = await collectNexus({ ...deps({ nexus: ENGINE, nexusHome: home() }), exec: async () => null });
+    expect(failed.nexus!.summary.ddari_label).toBe('따리 DRY 집계 실패');
+    // without exec (pure mapping) nothing is run at all
+    expect(mapNexusHome(home(), DASH).summary.ddari_label).toBeNull();
+  });
+
   it('puts the home on mode.nexus with both sources, no 요약 kv (the home says it) and the engine sections collapsed', async () => {
     const m = await collectNexus(deps({ nexus: ENGINE, nexusHome: home() }, { nexus: 'http://dash.example:3005/' }));
     expect(m.state).toBe('warn');
