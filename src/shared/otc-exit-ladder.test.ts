@@ -10,21 +10,21 @@ describe('buildExitLadder', () => {
   const plan = buildExitLadder({ ...base, holdingQty: 100000, bookAsks: book });
   it('4단계: 라운드 → 벽 → 고점 → 연장, 오름차순', () => {
     expect(plan.steps.map((s) => s.basis)).toEqual(['round_level', 'liquidity_wall', 'recent_high', 'extension']);
-    expect(plan.steps.map((s) => s.targetPx)).toEqual([0.13, 0.135, 0.16, 0.184].map((x, i) => (i === 3 ? plan.steps[3].targetPx : x)));
-    expect(plan.steps[3].targetPx).toBeCloseTo(0.184, 10);
+    expect(plan.steps.map((s) => s.targetPx)).toEqual([0.13, 0.135, 0.16, 0.184].map((x, i) => (i === 3 ? plan.steps[3]!.targetPx : x)));
+    expect(plan.steps[3]!.targetPx).toBeCloseTo(0.184, 10);
     expect(plan.steps.map((s) => s.n)).toEqual([1, 2, 3, 4]);
   });
   it('수량·금액·제안 라벨', () => {
     expect(plan.steps.every((s) => s.label === '제안' && s.qty === 25000)).toBe(true);
-    expect(plan.steps[0].usd).toBeCloseTo(3250, 6);
-    expect(plan.steps[0].pctFromPrice).toBeCloseTo(5.69, 2);
-    expect(plan.steps[0].basisLabel).toContain('추정(정책 기본안)');
+    expect(plan.steps[0]!.usd).toBeCloseTo(3250, 6);
+    expect(plan.steps[0]!.pctFromPrice).toBeCloseTo(5.69, 2);
+    expect(plan.steps[0]!.basisLabel).toContain('추정(정책 기본안)');
   });
   it('소화 비용: 책을 걸어 계산, 부족하면 null', () => {
     // 1단계 $3,250 은 0.124 레벨($5,000) 안에서 소화 → +8bp
-    expect(plan.steps[0].scrapeCostBps).toBe(Math.round((0.124 - 0.123) / 0.123 * 1e4));
+    expect(plan.steps[0]!.scrapeCostBps).toBe(Math.round((0.124 - 0.123) / 0.123 * 1e4));
     // 4단계 $4,600 (0.184 이하 호가 합 $85,000 이상) — 소화 가능
-    expect(plan.steps[3].scrapeCostBps).not.toBeNull();
+    expect(plan.steps[3]!.scrapeCostBps).not.toBeNull();
   });
   it('합계·가중평균', () => {
     const usd = plan.steps.reduce((s, x) => s + (x.usd as number), 0);
@@ -68,13 +68,13 @@ describe('buildExitLadder', () => {
   });
   it('확정 라벨 / 사용자 비율', () => {
     const p = buildExitLadder({ ...base, holdingQty: 1000, bookAsks: book, proposedQtyPct: [50, 30, 10, 10], confirmed: true });
-    expect(p.steps[0].qty).toBe(500);
-    expect(p.steps[0].label).toBe('확정');
+    expect(p.steps[0]!.qty).toBe(500);
+    expect(p.steps[0]!.label).toBe('확정');
   });
   it('roundStep / defaultRoundStep', () => {
     expect(defaultRoundStep(0.123)).toBeCloseTo(0.01, 12);
     const p = buildExitLadder({ ...base, holdingQty: 1, roundStep: 0.005 });
-    expect(p.steps[0].targetPx).toBeCloseTo(0.125, 10);
+    expect(p.steps[0]!.targetPx).toBeCloseTo(0.125, 10);
   });
 });
 

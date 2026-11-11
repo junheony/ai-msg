@@ -23,6 +23,8 @@ import { liveBinanceApi, useBinanceFeed, type BinanceApi } from './binance/api';
 import { BinancePanel } from './binance/BinancePanel';
 import { liveRiskApi, useRiskFeed, type RiskApi } from './risk/api';
 import { RiskBar } from './risk/RiskBar';
+import { liveEdgeVcApi, useEdgeVcFeed, type EdgeVcApi } from './vc/api';
+import { CoreExitCard } from './vc/CoreExitCard';
 import { liveBinanceCoachApi, useBinanceCoachFeed, type BinanceCoachApi } from './binance/coachApi';
 import { lazyNamed } from '../lazyNamed';
 import { useHash } from './useHash';
@@ -356,9 +358,9 @@ export function SourceStrip({ lab }: { lab: LabFeed }) {
  * One mode, on the common template: header (name, state, tag, activity, sources) → lead (headline, decision) → KPIs →
  * 주의 → drill-down sections (the first ones open, 원본 보기 last) → footer. Everything is read-only.
  */
-export interface HubPageProps { modeKey: HubModeId; mode: HubMode | undefined; now: number; error: string | null; loading: boolean; onRefresh: () => void; generatedAt: string | null; /** Trading room reads, injectable for tests. */ labApi?: LabApi; srApi?: SrApi; binanceApi?: BinanceApi; riskApi?: RiskApi; coachApi?: BinanceCoachApi; entryApi?: EntryApi; flowApi?: FlowApi; pumpApi?: PumpApi; /** The NEXUS first-screen panel (from the same hub status), for the 타점 view's per-coin context. */ nexusPanel?: NexusPanel | null }
+export interface HubPageProps { modeKey: HubModeId; mode: HubMode | undefined; now: number; error: string | null; loading: boolean; onRefresh: () => void; generatedAt: string | null; /** Trading room reads, injectable for tests. */ labApi?: LabApi; srApi?: SrApi; binanceApi?: BinanceApi; riskApi?: RiskApi; edgeVcApi?: EdgeVcApi; coachApi?: BinanceCoachApi; entryApi?: EntryApi; flowApi?: FlowApi; pumpApi?: PumpApi; /** The NEXUS first-screen panel (from the same hub status), for the 타점 view's per-coin context. */ nexusPanel?: NexusPanel | null }
 
-export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh, generatedAt, labApi = liveLabApi, srApi = liveSrApi, binanceApi = liveBinanceApi, riskApi = liveRiskApi, coachApi = liveBinanceCoachApi, entryApi = liveEntryApi, flowApi = liveFlowApi, pumpApi = livePumpApi, nexusPanel = null }: HubPageProps) {
+export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh, generatedAt, labApi = liveLabApi, srApi = liveSrApi, binanceApi = liveBinanceApi, riskApi = liveRiskApi, edgeVcApi = liveEdgeVcApi, coachApi = liveBinanceCoachApi, entryApi = liveEntryApi, flowApi = liveFlowApi, pumpApi = livePumpApi, nexusPanel = null }: HubPageProps) {
   const def = modeDef(modeKey);
   const trading = modeKey === 'trading';
   // Hub controls: none at all in the Trading room; QUANT shows its requests read-only and nothing else.
@@ -388,6 +390,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
   const binance = useBinanceFeed(binanceApi, summary);
   // 리스크 바: same gate (요약 only, tab visible). Display only — no order path.
   const risk = useRiskFeed(riskApi, summary);
+  const edgeVc = useEdgeVcFeed(edgeVcApi, summary);
   // 코칭 cards: same gate as the account read (요약 only, paused in 연구소 views) and only once that read shows at least
   // one open position — no public FDV / candle reads otherwise.
   const coach = useBinanceCoachFeed(coachApi, summary && (binance.view?.data?.positions.length ?? 0) > 0);
@@ -437,6 +440,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
       {/* 내 바이낸스 leads the Trading room: the owner's own account first, right under the header, before the bots' answers */}
       <BinancePanel feed={binance} now={now} coach={coach} />
       <RiskBar feed={risk} />
+      <CoreExitCard feed={edgeVc} />
       {mode?.id === 'trading' && mode.trading?.lab && <ZoneBoard zones={mode.trading.lab.zones} now={now} />}
       {mode?.id === 'trading' && mode.trading && <TradingSummary t={mode.trading} lab={lab} />}
       {/* 주의 only when there is something to say: an empty zero-panel is not shown on the 요약 */}

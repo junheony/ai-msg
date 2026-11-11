@@ -104,10 +104,10 @@ export function wallLifetimes(snapshots: BookSnap[], minUsd: number): Wall[] {
       } else {
         o.w.vanished = true;
         const prev = snaps[i - 1];
-        const near = Math.abs(prev.mid - o.w.px) / o.w.px * 100 <= WALL_APPROACH_PCT;
+        const near = prev != null && Math.abs(prev.mid - o.w.px) / o.w.px * 100 <= WALL_APPROACH_PCT;
         let crossed = false;
         for (let j = o.startIdx; j <= i; j++) {
-          const m = snaps[j].mid;
+          const m = snaps[j]?.mid ?? NaN;
           if (o.w.side === 'bid' ? m <= o.w.px : m >= o.w.px) crossed = true;
         }
         o.w.pulledOnApproach = near && !crossed;
@@ -152,11 +152,12 @@ export function depthImbalance(bids: Level[], asks: Level[], mid: number, bandPc
 export function imbalanceVelocity(series: { t: number; skew: number }[], windowMs: number): number | null {
   if (series.length === 0) return null;
   const s = [...series].sort((a, b) => a.t - b.t);
-  const end = s[s.length - 1].t;
+  const end = s[s.length - 1]!.t;
   const w = s.filter(p => p.t >= end - windowMs);
-  if (w.length < 2) return null;
-  const dt = w[w.length - 1].t - w[0].t;
-  return dt > 0 ? (w[w.length - 1].skew - w[0].skew) / (dt / 60_000) : null;
+  const first = w[0], last = w[w.length - 1];
+  if (w.length < 2 || !first || !last) return null;
+  const dt = last.t - first.t;
+  return dt > 0 ? (last.skew - first.skew) / (dt / 60_000) : null;
 }
 
 /** |skew|<0.15 면 null(화면에 숨김). */

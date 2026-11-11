@@ -49,7 +49,7 @@ describe('언락', () => {
   it('너그럽게 파싱하고 불량 행은 버린다', () => {
     expect(ev.map((e) => e.symbol)).toEqual(['ARIA', 'YGG', 'ELSA']);
     expect(ev[0]).toMatchObject({ amountTokens: 1_000_000, pctOfCirculating: 3.5, kind: '팀', source: 'fixture' });
-    expect(ev[1].atMs).toBe(NOW + 5 * DAY);
+    expect(ev[1]!.atMs).toBe(NOW + 5 * DAY);
     expect(parseWhen('abc')).toBeUndefined();
   });
   it('upcoming: 기간 필터·정렬·big 표시', () => {
@@ -57,12 +57,12 @@ describe('언락', () => {
     expect(up.map((e) => e.symbol)).toEqual(['YGG', 'ARIA']);
     expect(up[0]).toMatchObject({ daysLeft: 5, big: false });
     expect(up[1]).toMatchObject({ daysLeft: 9, big: true });
-    expect(up[1].label).toContain('큰 물량');
+    expect(up[1]!.label).toContain('큰 물량');
   });
   it('usd >= 1M 도 big', () => {
     const e = normalizeUnlockRows([{ symbol: 'A', date: NOW + DAY, usd: 2_500_000 }], 's');
-    expect(upcomingUnlocks(e, NOW)[0].big).toBe(true);
-    expect(upcomingUnlocks(e, NOW)[0].label).toContain('$2.5M');
+    expect(upcomingUnlocks(e, NOW)[0]!.big).toBe(true);
+    expect(upcomingUnlocks(e, NOW)[0]!.label).toContain('$2.5M');
   });
   it('이벤트 없는 심볼은 [] / null', () => {
     expect(upcomingUnlocks([], NOW)).toEqual([]);

@@ -6,17 +6,17 @@ describe('markout', () => {
   const prices = [{ t: 0, px: 100 }, { t: 59_000, px: 100.2 }, { t: 61_000, px: 90 }, { t: 299_000, px: 100.3 }];
   it('1m/5m 마지막 가격 사용', () => {
     const [a, b] = markout(buy, prices, 400_000);
-    expect(a.state).toBe('done'); expect(a.retPct).toBeCloseTo(0.2, 6);
-    expect(b.retPct).toBeCloseTo(0.3, 6);
+    expect(a!.state).toBe('done'); expect(a!.retPct).toBeCloseTo(0.2, 6);
+    expect(b!.retPct).toBeCloseTo(0.3, 6);
   });
   it('매도는 부호 반전', () => {
     const [a] = markout({ ...buy, side: 'sell' }, prices, 400_000);
-    expect(a.retPct).toBeCloseTo(-0.2, 6); expect(a.rawPct).toBeCloseTo(0.2, 6);
+    expect(a!.retPct).toBeCloseTo(-0.2, 6); expect(a!.rawPct).toBeCloseTo(0.2, 6);
   });
   it('아직 안 지난 창은 pending', () => {
     const [a, b] = markout(buy, prices, 120_000);
-    expect(a.state).toBe('done'); expect(b.state).toBe('pending'); expect(b.retPct).toBeNull();
-    expect(classifyFlow([a, b])).toBe('pending'); expect(flowLabel('pending')).toBe('집계 중');
+    expect(a!.state).toBe('done'); expect(b!.state).toBe('pending'); expect(b!.retPct).toBeNull();
+    expect(classifyFlow([a!, b!])).toBe('pending'); expect(flowLabel('pending')).toBe('집계 중');
   });
 });
 describe('classifyFlow', () => {
@@ -33,23 +33,23 @@ describe('wallLifetimes', () => {
     const w = wallLifetimes([snap(0, 100, [[95, 1e6]]), snap(60_000, 100, [[95, 8e5]]), snap(120_000, 100, [[95, 9e5]])], 5e5);
     expect(w).toHaveLength(1);
     expect(w[0]).toMatchObject({ side: 'bid', px: 95, lifeS: 120, peakUsd: 1e6, vanished: false, pulledOnApproach: false });
-    expect(fakeWallFilter(w[0]).fake).toBe(false);
+    expect(fakeWallFilter(w[0]!).fake).toBe(false);
   });
   it('접근 중 빠지면 pulledOnApproach, 가짜', () => {
     const w = wallLifetimes([snap(0, 97, [[95, 1e6]]), snap(60_000, 95.2, [[95, 1e6]]), snap(120_000, 95.3, [[95, 1e5]])], 5e5);
-    expect(w[0].vanished).toBe(true); expect(w[0].pulledOnApproach).toBe(true);
-    expect(w[0].lifeS).toBe(60);
-    expect(fakeWallFilter(w[0])).toEqual({ fake: true, reason: '가격이 다가오자 빠진 벽' });
+    expect(w[0]!.vanished).toBe(true); expect(w[0]!.pulledOnApproach).toBe(true);
+    expect(w[0]!.lifeS).toBe(60);
+    expect(fakeWallFilter(w[0]!)).toEqual({ fake: true, reason: '가격이 다가오자 빠진 벽' });
   });
   it('멀리서 사라지면 접근 아님, 가격이 뚫었으면 접근 아님', () => {
     const far = wallLifetimes([snap(0, 100, [[95, 1e6]]), snap(60_000, 100, [])], 5e5);
-    expect(far[0].pulledOnApproach).toBe(false); expect(far[0].vanished).toBe(true);
+    expect(far[0]!.pulledOnApproach).toBe(false); expect(far[0]!.vanished).toBe(true);
     const thru = wallLifetimes([snap(0, 95.1, [[95, 1e6]]), snap(60_000, 94.9, [[95, 1e6]]), snap(120_000, 94.8, [])], 5e5);
-    expect(thru[0].pulledOnApproach).toBe(false);
+    expect(thru[0]!.pulledOnApproach).toBe(false);
   });
   it('30초 미만 후 사라지면 가짜', () => {
     const w = wallLifetimes([snap(0, 100, [[95, 1e6]]), snap(10_000, 100, [[95, 1e6]]), snap(20_000, 100, [])], 5e5);
-    expect(w[0].lifeS).toBe(10); expect(fakeWallFilter(w[0]).fake).toBe(true);
+    expect(w[0]!.lifeS).toBe(10); expect(fakeWallFilter(w[0]!).fake).toBe(true);
   });
   it('매도 벽: 위에서 접근 후 철회', () => {
     const w = wallLifetimes([snap(0, 99, [], [[101, 1e6]]), snap(30_000, 100.8, [], [[101, 1e6]]), snap(60_000, 100.8, [], [])], 5e5);

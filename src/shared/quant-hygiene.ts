@@ -59,12 +59,13 @@ export function btcRegime(closes: number[], opts: { n?: number; erMin?: number; 
   const n = opts.n ?? REGIME_N, erMin = opts.erMin ?? REGIME_ER_MIN, mv = opts.moveMinPct ?? REGIME_MOVE_MIN_PCT;
   if (closes.length < n + 1) return 'unknown';
   const w = closes.slice(-(n + 1));
-  if (!(w[0] > 0)) return 'unknown';
+  const w0 = w[0]!, wn = w[n]!;
+  if (!(w0 > 0)) return 'unknown';
   let path = 0;
-  for (let i = 1; i < w.length; i++) path += Math.abs(w[i] - w[i - 1]);
-  const net = w[n] - w[0];
+  for (let i = 1; i < w.length; i++) path += Math.abs(w[i]! - w[i - 1]!);
+  const net = wn - w0;
   const er = path > 0 ? Math.abs(net) / path : 0;
-  return er >= erMin && Math.abs(net / w[0]) * 100 >= mv ? 'trend' : 'range';
+  return er >= erMin && Math.abs(net / w0) * 100 >= mv ? 'trend' : 'range';
 }
 
 export interface RTrade { t: number; r: number }
@@ -143,11 +144,11 @@ export function bootstrapCI(xs: number[], seed = BOOT_SEED, resamples = BOOT_RES
   const rnd = mulberry32(seed), means: number[] = [];
   for (let b = 0; b < resamples; b++) {
     let s = 0;
-    for (let i = 0; i < n; i++) s += xs[Math.floor(rnd() * n)];
+    for (let i = 0; i < n; i++) s += xs[Math.floor(rnd() * n)]!;
     means.push(s / n);
   }
   means.sort((a, b) => a - b);
-  return { lo: means[Math.floor(0.025 * resamples)], hi: means[Math.min(resamples - 1, Math.floor(0.975 * resamples))] };
+  return { lo: means[Math.floor(0.025 * resamples)]!, hi: means[Math.min(resamples - 1, Math.floor(0.975 * resamples))]! };
 }
 
 export interface GateInput {
