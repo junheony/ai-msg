@@ -1,0 +1,23 @@
+/* 리스크 바 (RiskBar.tsx): hub tokens only. L1 verdict line, L2 meters, L3 folded sizes. Lists scroll inside, never the page. */
+.rk { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.rk-l1 { margin: 0; font-size: var(--fs-lg, 1.05rem); font-weight: 600; color: var(--fg-strong); overflow-wrap: anywhere; line-height: 1.35; }
+.rk-warn .rk-l1 { color: var(--hub-warn); }
+.rk-bad .rk-l1 { color: var(--hub-bad); }
+.rk-off .rk-l1 { color: var(--muted); }
+.rk-l2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 8px; }
+.rk-m { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--line, rgba(127,127,127,.25)); border-radius: 8px; min-width: 0; }
+.rk-m .k { font-size: var(--fs-2xs); color: var(--muted); overflow-wrap: anywhere; }
+.rk-m .k em { font-style: normal; color: var(--faint); margin-left: 4px; }
+.rk-m b { font-size: var(--fs-md, 1rem); color: var(--fg-strong); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.rk-m small { font-size: var(--fs-2xs); color: var(--faint); line-height: 1.35; overflow-wrap: anywhere; }
+.rk-bar { display: block; height: 4px; border-radius: 2px; background: rgba(127,127,127,.2); overflow: hidden; }
+.rk-bar i { display: block; height: 100%; background: var(--hub-ok); }
+.rk-m.rk-warn { border-color: var(--hub-warn); } .rk-m.rk-warn .rk-bar i { background: var(--hub-warn); } .rk-m.rk-warn b { color: var(--hub-warn); }
+.rk-m.rk-bad { border-color: var(--hub-bad); } .rk-m.rk-bad .rk-bar i { background: var(--hub-bad); } .rk-m.rk-bad b { color: var(--hub-bad); }
+.rk-m.rk-off b { color: var(--faint); font-weight: 500; }
+.rk-l3 > summary { cursor: pointer; font-size: var(--fs-sm); color: var(--fg-strong); }
+.rk-l3 > summary .tr-dim { margin-left: 6px; font-size: var(--fs-2xs); }
+.rk-tw { max-height: 150px; overflow: auto; margin-top: 6px; }
+.rk-tw td, .rk-tw th { white-space: normal; overflow-wrap: anywhere; }
+.rk-why { color: var(--hub-warn); }
+.rk-note { margin: 6px 0 0; font-size: var(--fs-2xs); color: var(--faint); overflow-wrap: anywhere; }
