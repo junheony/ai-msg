@@ -909,6 +909,12 @@ export function createRequestHandler(deps: HttpDeps) {
           return;
         }
         // 실시간 플로우 감시: per-symbol live price / taker flow / OI / funding / depth from public streams (hub/flowWatch.ts).
+        if (url.pathname === `${FLOW_PATH}/universe`) {
+          if (!deps.hub?.flow) { json(res, 404, { error: 'not found' }); return; }
+          if (req.method !== 'GET') { json(res, 405, { error: 'method not allowed' }); return; }
+          json(res, 200, await deps.hub.flow.universe());
+          return;
+        }
         if (url.pathname === FLOW_PATH) {
           if (!deps.hub?.flow) { json(res, 404, { error: 'not found' }); return; }
           await serveFlow(deps.hub.flow, csrfFor(deps.token), req, res);

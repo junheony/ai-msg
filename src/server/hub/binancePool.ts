@@ -24,6 +24,9 @@ import tls from 'node:tls';
 import { WebSocket } from 'ws';
 
 export const FAPI_HOST = 'fapi.binance.com';
+/** Binance spot REST. Public, unsigned klines only (the flow watch's spot-vs-futures panel); its own 6000/min weight, so it never counts against the fapi budget below. */
+export const SPOT_HOST = 'api.binance.com';
+export const SPOT_PATHS: readonly string[] = ['/api/v3/klines'];
 /** Public USDⓈ-M market streams (wss, no key, no account stream). Only through the remote hosts' SOCKS tunnels, never this box. */
 export const FSTREAM_HOST = 'fstream.binance.com';
 /** The only stream names `openStream` will subscribe to: aggTrade, markPrice, diff depth. A `listenKey` stream cannot match. */
@@ -73,11 +76,11 @@ export function weightOf(u: URL): number {
   return 5;
 }
 
-/** Throws unless `url` is https://fapi.binance.com + an allowlisted public path with no signing parameter. */
+/** Throws unless `url` is https://fapi.binance.com (or the spot host) + an allowlisted public path with no signing parameter. */
 export function checkPublicUrl(url: string): URL {
   const u = new URL(url);
-  if (u.protocol !== 'https:' || u.hostname !== FAPI_HOST || u.port !== '' || u.username || u.password) throw new Error('binance pool: not allowlisted');
-  if (!PUBLIC_PATHS.includes(u.pathname)) throw new Error('binance pool: not a public path');
+  if (u.protocol !== 'https:' || (u.hostname !== FAPI_HOST && u.hostname !== SPOT_HOST) || u.port !== '' || u.username || u.password) throw new Error('binance pool: not allowlisted');
+  if (!(u.hostname === SPOT_HOST ? SPOT_PATHS : PUBLIC_PATHS).includes(u.pathname)) throw new Error('binance pool: not a public path');
   for (const k of u.searchParams.keys()) if (/^(signature|timestamp|recvwindow|apikey)$/i.test(k)) throw new Error('binance pool: signed request refused');
   return u;
 }
@@ -283,13 +286,16 @@ export function createBinancePool(deps: PoolDeps): BinancePool {
     async get(url, timeoutMs = timeout) {
       const u = checkPublicUrl(url);
       await load();
-      const w = weightOf(u);
+      // spot has its own weight budget (6000/min): it neither counts against nor is read into the fapi minute
+      const spot = u.hostname === SPOT_HOST;
+      const w = spot ? 0 : weightOf(u);
       const tried = new Set<HostId>();
       for (;;) {
-        const h = order(w).find((x) => !tried.has(x.cfg.id));
+        const h = order(w).find((x) => !tried.has(x.cfg.id) && !(spot && x.cfg.id === 'linux')); // spot never leaves from this box's own IP
         if (!h) throw new PoolBusyError(pool.nextFree());
         tried.add(h.cfg.id);
-        addUsed(h, w, false); h.requests += 1;
+        if (!spot) addUsed(h, w, false);
+        h.requests += 1;
         let res: RawResponse;
         try { res = await get(u, h.cfg.socks, timeoutMs); }
         catch (e) {
@@ -300,7 +306,7 @@ export function createBinancePool(deps: PoolDeps): BinancePool {
           continue;
         }
         const used = Number(res.header('x-mbx-used-weight-1m') ?? NaN);
-        if (Number.isFinite(used)) addUsed(h, used, true);
+        if (Number.isFinite(used) && !spot) addUsed(h, used, true);
         if (isLimitAnswer(res.status, res.text)) {
           const ra = Number(res.header('retry-after') ?? NaN);
           limit(h, res.text, Number.isFinite(ra) ? ra : null, res.status);

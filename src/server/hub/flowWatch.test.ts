@@ -43,8 +43,8 @@ describe('flow watch service', () => {
     expect(r.opened.map((o) => o.streams)).toEqual([['ariausdt@aggTrade', 'ariausdt@markPrice@1s'], ['ariausdt@depth@500ms']]);
     await new Promise((x) => setTimeout(x, 5));
     const paths = r.urls.map((u) => new URL(u).pathname).sort();
-    expect(paths).toEqual(['/fapi/v1/klines', '/fapi/v1/openInterest', '/futures/data/openInterestHist']);
-    expect(r.urls.every((u) => u.startsWith('https://fapi.binance.com/') && !/signature|timestamp|apikey/i.test(u))).toBe(true);
+    expect(paths).toEqual(['/api/v3/klines', '/fapi/v1/klines', '/fapi/v1/klines', '/fapi/v1/klines', '/fapi/v1/openInterest', '/futures/data/openInterestHist']);
+    expect(r.urls.every((u) => /^https:\/\/(fapi|api)\.binance\.com\//.test(u) && !/signature|timestamp|apikey/i.test(u))).toBe(true);
     expect(snap.csrf).toBe('c'); expect(snap.egress).toBe('AWS');
     svc.stop();
   });
@@ -214,5 +214,107 @@ describe('GET/POST /api/hub/flow', () => {
   it('other verbs are 405; a body over 16 KB is 413', async () => {
     expect((await fetch(base, { method: 'DELETE' })).status).toBe(405);
     expect((await post(JSON.stringify({ symbols: [], pad: 'x'.repeat(20_000) }))).status).toBe(413);
+  });
+});
+
+describe('flow watch v2 (운전 흔적 · 목표가)', () => {
+  const kl = (open: number, quote: number, taker: number) => [open, '1', '1', '1', '1', '1', open + 59_999, String(quote), 1, '1', String(taker), '0'];
+  const flush = () => new Promise((x) => setTimeout(x, 15));
+  const mk = (rest: (p: string, q: URLSearchParams, host: string) => unknown, file?: string) => {
+    const r = rig();
+    const calls: string[] = [];
+    const pool = {
+      ...r.pool,
+      async getJson(url: string) { const u = new URL(url); calls.push(`${u.hostname}${u.pathname}?${u.searchParams.get('symbol') ?? ''}`); const x = rest(u.pathname, u.searchParams, u.hostname); if (x instanceof Error) throw x; return x; },
+    } as unknown as BinancePool;
+    return { r, calls, pool, file };
+  };
+
+  it('spot taker flow uses the same net formula; a spot market that does not exist is n/a (and Alpha is always n/a)', async () => {
+    const now = T0 + 30_000;
+    const m = mk((p, q, host) => {
+      if (host === 'api.binance.com') return q.get('symbol') === 'ARIAUSDT' ? [kl(T0, 1000, 800)] : new Error('HTTP 400 {"code":-1121}');
+      return {};
+    });
+    const svc = createFlowWatch({ pool: m.pool, file: path.join(dir, 'f.json'), csrf: 'c', now: () => now });
+    await svc.snapshot(); await flush();
+    const v = (await svc.snapshot()).symbols[0]!;
+    expect(v.spotFlow.state).toBe('ok');
+    expect(v.spotFlow.spotSymbol).toBe('ARIAUSDT');
+    expect(v.spotFlow.spot!.m5.net).toBeCloseTo(2 * 800 - 1000, 6); // 2·takerBuyQuote − quote, spread over the elapsed buckets
+    expect(v.spotFlow.alpha).toBe('n/a');
+    svc.stop();
+
+    const none = mk((_p, _q, host) => (host === 'api.binance.com' ? new Error('HTTP 400 {"code":-1121,"msg":"Invalid symbol."}') : {}));
+    const svc2 = createFlowWatch({ pool: none.pool, file: path.join(dir, 'g.json'), csrf: 'c', now: () => now });
+    await svc2.snapshot(); await flush();
+    const s2 = (await svc2.snapshot()).symbols[0]!.spotFlow;
+    expect(s2).toMatchObject({ state: 'none', spot: null, flag: 'n/a' });
+    expect(none.calls.filter((c) => c.startsWith('api.binance.com')).length).toBe(1); // one name, one read, then it stops asking
+    svc2.stop();
+  });
+
+  it('tries the unprefixed spot name for a 1000× futures symbol', async () => {
+    fs.writeFileSync(path.join(dir, 'f.json'), JSON.stringify({ v: 1, symbols: [{ symbol: '1000PEPEUSDT', up: [], down: [], flowThreshold: 1 }] }));
+    const m = mk((_p, q, host) => (host === 'api.binance.com' ? (q.get('symbol') === 'PEPEUSDT' ? [kl(T0, 10, 7)] : new Error('HTTP 400')) : {}));
+    const svc = createFlowWatch({ pool: m.pool, file: path.join(dir, 'f.json'), csrf: 'c', now: () => T0 + 30_000 });
+    await svc.snapshot(); await flush();
+    const v = (await svc.snapshot()).symbols[0]!;
+    expect(v.spotFlow).toMatchObject({ state: 'ok', spotSymbol: 'PEPEUSDT' });
+    expect(m.calls.filter((c) => c.startsWith('api.binance.com'))).toEqual(['api.binance.com/api/v3/klines?1000PEPEUSDT', 'api.binance.com/api/v3/klines?PEPEUSDT']);
+    svc.stop();
+  });
+
+  it('reports OI-vs-price classes, funding crowding, adaptive large trades and targets from the same feeds, for any symbol', async () => {
+    fs.writeFileSync(path.join(dir, 'f.json'), JSON.stringify({ v: 1, symbols: [{ symbol: 'ZZZUSDT', up: [], down: [], flowThreshold: 1, entry: 1.0, stop: 0.9 }] }));
+    let now = T0 + 20 * 60_000;
+    const hours = Array.from({ length: 60 }, (_, i) => [T0 - (60 - i) * 3_600_000, '1', String(1.1 + (i % 7) * 0.02), '0.95', '1.05', '1', 0, '5000', 1, '1', '2500', '0']);
+    const m = mk((p, q) => {
+      if (p === '/fapi/v1/klines') return q.get('interval') === '1h' || q.get('interval') === '1d' ? hours : [];
+      if (p === '/futures/data/openInterestHist') return [{ timestamp: now - 25 * 60_000, sumOpenInterestValue: '1000' }, { timestamp: now - 10 * 60_000, sumOpenInterestValue: '1000' }];
+      if (p === '/fapi/v1/openInterest') return { openInterest: '900' };
+      return new Error('HTTP 400');
+    });
+    const svc = createFlowWatch({ pool: m.pool, file: path.join(dir, 'f.json'), csrf: 'c', now: () => now });
+    await svc.snapshot(); await flush();
+    for (let i = 0; i < 200; i++) m.r.send(trade(1.0, 100 + i, now - 120_000 + i * 100, i % 3 === 0));
+    m.r.send({ e: 'trade-big' }); m.r.send(trade(1.0, 50_000, now - 1000, true));
+    m.r.send({ e: 'markPriceUpdate', p: '1.0', i: '0.998', r: '0.0005', T: now + 3_600_000 });
+    now += 6_000; // past the 5 s threshold cache
+    const v = (await svc.snapshot()).symbols[0]!;
+    expect(v.oiPrice.map((r) => r.window)).toEqual(['5m', '15m', '1h']);
+    expect(v.fundingView).toMatchObject({ side: 'long' }); expect(v.fundingView.premium).toBeCloseTo(0.002);
+    expect(v.large.threshold).not.toBeNull(); expect(v.large.m5.sell).toBeGreaterThanOrEqual(50_000);
+    expect(v.targets.plan).toMatchObject({ dir: 'long' }); expect(v.targets.plan!.risk).toBeCloseTo(0.1, 9); expect(v.targets.plan!.r.map((x) => x.price)).toEqual([1.15, 1.2, 1.3].map((x) => expect.closeTo(x, 9)));
+    expect(v.targets.candles.length).toBe(60); expect(v.targets.levels.some((l) => l.kind === 'r')).toBe(true);
+    expect(v.targets.weakness.dir).toBe('long');
+    expect(JSON.stringify(v)).not.toMatch(/token|secret|signature/i);
+    svc.stop();
+  });
+
+  it('universe: every scanned symbol equal and alphabetical, with 24h turnover as a hint only', async () => {
+    const uni = path.join(dir, 'entry-universe.json');
+    fs.writeFileSync(uni, JSON.stringify({ at: T0, symbols: ['ARIA', 'BTC', '1000SATS'], counts: {} }));
+    const m = mk((p) => (p === '/fapi/v1/ticker/24hr' ? [{ symbol: 'BTCUSDT', quoteVolume: '9000000000' }, { symbol: 'ARIAUSDT', quoteVolume: '12000000' }] : {}));
+    const svc = createFlowWatch({ pool: m.pool, file: path.join(dir, 'f.json'), universeFile: uni, csrf: 'c', now: () => T0 });
+    const u = await svc.universe();
+    expect(u.symbols).toEqual([{ symbol: '1000SATSUSDT', vol24: null }, { symbol: 'ARIAUSDT', vol24: 12_000_000 }, { symbol: 'BTCUSDT', vol24: 9_000_000_000 }]);
+    await svc.universe();
+    expect(m.calls.filter((c) => c.includes('ticker/24hr')).length).toBe(1); // cached, not re-polled
+    expect(m.calls.some((c) => c.includes('/klines'))).toBe(false); // looking at the list opens no streams and reads no klines
+    expect(m.r.opened.length).toBe(0);
+    expect(await createFlowWatch({ pool: m.pool, file: path.join(dir, 'x.json'), csrf: 'c' }).universe()).toEqual({ at: null, symbols: [] });
+  });
+
+  it('keeps at most MAX_FLOW_SYMBOLS live and validates a typed entry / stop', async () => {
+    const m = mk(() => ({}));
+    const svc = createFlowWatch({ pool: m.pool, file: path.join(dir, 'f.json'), csrf: 'c', now: () => T0 });
+    const seven = Array.from({ length: 7 }, (_, i) => ({ symbol: `A${i}USDT`, up: [], down: [], flowThreshold: 1 }));
+    await expect(svc.setConfig({ v: 1, symbols: seven })).rejects.toThrow(/6개/);
+    await expect(svc.setConfig({ v: 1, symbols: [{ symbol: 'AAAUSDT', up: [], down: [], flowThreshold: 1, entry: 1, stop: 1 }] })).rejects.toThrow(/같아요/);
+    await expect(svc.setConfig({ v: 1, symbols: [{ symbol: 'AAAUSDT', up: [], down: [], flowThreshold: 1, entry: -1 }] })).rejects.toThrow(/진입가/);
+    const ok = await svc.setConfig({ v: 1, symbols: [{ symbol: 'AAAUSDT', up: [], down: [], flowThreshold: 1, entry: '1.5', stop: 1.2 }] });
+    expect(ok.symbols[0]).toMatchObject({ entry: 1.5, stop: 1.2 });
+    svc.stop();
   });
 });

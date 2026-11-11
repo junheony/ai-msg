@@ -8,7 +8,11 @@ export interface FlowSymbolCfg {
   down: number[];
   /** |5분 순매수| at or above this raises a flow event. */
   flowThreshold: number;
+  /** Optional trade plan the owner typed in: 1.5R / 2R / 3R targets are measured from these. Long when entry > stop, short when entry < stop. */
+  entry?: number; stop?: number;
 }
+/** Symbols streamed live at once (two sockets each). The picker searches the whole universe; going past this swaps out the least recently viewed one. */
+export const FLOW_MAX_SYMBOLS = 6;
 export interface FlowConfig { v: 1; symbols: FlowSymbolCfg[] }
 
 export interface FlowWindowView { buy: number; sell: number; net: number }
@@ -27,6 +31,58 @@ export interface FlowEvent {
 export interface FlowHeat { key: 'oi' | 'funding' | 'depth'; label: string }
 export type FlowFeed = 'ws' | 'poll' | 'connecting' | 'down';
 
+/* ───────── v2: 운전 흔적 · 목표가 ───────── */
+export type OiPriceKind = 'short-cover' | 'new-long' | 'new-short' | 'long-liq' | 'flat';
+export interface FlowOiPriceRow {
+  window: '5m' | '15m' | '1h';
+  /** Minutes actually spanned (the OI history is 5-minute grained, so it can be a little longer than the label). */ spanMin: number | null;
+  price: number | null; oi: number | null; kind: OiPriceKind | null;
+}
+export type SpotFlag = 'spot-led' | 'futures-only' | 'both' | 'quiet' | 'n/a';
+export interface FlowSpotView {
+  /** `ok` = spot klines read; `none` = Binance has no spot market for it; `loading` / `error` = not read yet / failing. */
+  state: 'ok' | 'none' | 'loading' | 'error';
+  spotSymbol: string | null;
+  fut: { m5: FlowWindowView; m15: FlowWindowView };
+  spot: { m5: FlowWindowView; m15: FlowWindowView } | null;
+  flag: SpotFlag;
+  /** Binance Alpha has no keyless public path through the egress pool, so it is always n/a. */ alpha: 'n/a';
+}
+export interface FlowWall {
+  side: 'bid' | 'ask'; price: number; notional: number;
+  /** Signed fraction from the current price (bids negative, asks positive). */ dist: number;
+  ageMs: number; refills: number; state: 'new' | 'steady' | 'refilled';
+}
+export type FlowWallEventKind = 'appear' | 'pull' | 'refill' | 'eaten';
+export interface FlowWallEvent {
+  at: number; kind: FlowWallEventKind; side: 'bid' | 'ask'; price: number; notional: number;
+  /** pull only: gone within 90 s of showing up and the price never reached it. */ spoof: boolean;
+  /** refill only: how many times this price has come back. */ refills: number;
+}
+export interface FlowLargeTrade { at: number; price: number; quote: number; side: 'buy' | 'sell'; nearHigh: boolean; nearLow: boolean }
+export interface FlowLargeWindow { buy: number; sell: number; buyCount: number; sellCount: number; sellNearHigh: number; buyNearLow: number }
+export interface FlowLargeView {
+  /** Adaptive size cut (USDT): the 99th percentile of the symbol's own recent trades; null while the sample is thin. */ threshold: number | null;
+  sample: number; m5: FlowLargeWindow; m15: FlowLargeWindow; recent: FlowLargeTrade[];
+}
+export interface FlowFundingView {
+  rate: number | null; /** (mark − index) / index */ premium: number | null;
+  side: 'long' | 'short' | null; stalled: boolean; priceChg1h: number | null;
+}
+export interface FlowTargetLevel {
+  id: string; price: number; lo: number; hi: number; kind: 'swing' | 'hvn' | 'r'; side: 'up' | 'down'; label: string;
+}
+export interface FlowWeakSignal { key: 'net' | 'oi' | 'large'; label: string; on: boolean }
+export interface FlowTargetsView {
+  /** Last ≤96 hourly candles [t, o, h, l, c]. */ candles: [number, number, number, number, number][];
+  levels: FlowTargetLevel[];
+  plan: { dir: 'long' | 'short'; entry: number; stop: number; risk: number; r: { mult: number; price: number }[] } | null;
+  weakness: { dir: 'long' | 'short'; score: number; active: boolean; signals: FlowWeakSignal[] };
+  /** Partial-profit zone suggested while the flow is weakening. */ zone: { lo: number; hi: number } | null;
+  asOf: number | null;
+}
+export interface FlowUniverseView { at: number | null; symbols: { symbol: string; vol24: number | null }[] }
+
 export interface FlowSymbolView {
   symbol: string; cfg: FlowSymbolCfg;
   price: number | null; priceAt: number | null; mark: number | null;
@@ -40,6 +96,12 @@ export interface FlowSymbolView {
   heat: FlowHeat[];
   events: FlowEvent[];
   feed: FlowFeed; feedNote: string | null;
+  oiPrice: FlowOiPriceRow[];
+  spotFlow: FlowSpotView;
+  walls: FlowWall[]; wallEvents: FlowWallEvent[];
+  large: FlowLargeView;
+  fundingView: FlowFundingView;
+  targets: FlowTargetsView;
 }
 export interface FlowSnapshot {
   at: number;

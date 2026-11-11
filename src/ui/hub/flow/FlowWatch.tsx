@@ -4,10 +4,12 @@
  * MSG's own server (`/api/hub/flow`, public Binance streams through the egress pool); this page only draws them. The one
  * thing it can change is the watch list: symbols, levels and the 5분 순매수 threshold (saved server-side, POST + CSRF).
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FlowConfig, FlowSnapshot, FlowSymbolCfg, FlowSymbolView } from '../../../shared/flow-types';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FLOW_MAX_SYMBOLS, type FlowConfig, type FlowSnapshot, type FlowSymbolCfg, type FlowSymbolView } from '../../../shared/flow-types';
+import { readReplayPrefs } from '../replay/history';
 import { FLOW_POLL_MS, liveFlowApi, type FlowApi } from './api';
-import { buyShare, clock, depthScale, EVENT_LABEL, eventText, eventTone, levelRows, levelsText, parseAmount, parseLevels, pct, price, sparkPath, tone, until, usdt } from './flowModel';
+import { age, buyShare, clock, depthScale, EVENT_LABEL, eventText, eventTone, evictCandidate, fundingNote, imbalance, levelRows, levelsText, OI_KIND_LABEL, OI_KIND_TONE, parseAmount, parseLevels, pct, price, searchUniverse, sparkPath, SPOT_FLAG_LABEL, SPOT_FLAG_TONE, tone, until, usdt, WALL_STATE_LABEL, wallEventText, wallSideLabel } from './flowModel';
+import { TargetChart } from './TargetChart';
 import './flow.css';
 
 const FEED_LABEL: Record<FlowSymbolView['feed'], string> = { ws: '실시간', poll: '폴링', connecting: '연결 중', down: '끊김' };
@@ -75,6 +77,7 @@ function Depth({ v }: { v: FlowSymbolView }) {
 
 function Settings({ cfg, onSave, onClose }: { cfg: FlowSymbolCfg; onSave: (c: FlowSymbolCfg) => Promise<void>; onClose: () => void }) {
   const [up, setUp] = useState(levelsText(cfg.up)), [down, setDown] = useState(levelsText(cfg.down)), [th, setTh] = useState(String(cfg.flowThreshold));
+  const [entry, setEntry] = useState(cfg.entry === undefined ? '' : String(cfg.entry)), [stop, setStop] = useState(cfg.stop === undefined ? '' : String(cfg.stop));
   const [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,8 +85,14 @@ function Settings({ cfg, onSave, onClose }: { cfg: FlowSymbolCfg; onSave: (c: Fl
     if (!u) return setErr('위 레벨은 숫자를 쉼표로 나눠 적어 주세요');
     if (!d) return setErr('아래 레벨은 숫자를 쉼표로 나눠 적어 주세요');
     if (t === null) return setErr('알림 기준은 숫자예요 (예: 1000000 또는 1m)');
+    const en = entry.trim() === '' ? null : parseAmount(entry), st = stop.trim() === '' ? null : parseAmount(stop);
+    if (entry.trim() !== '' && en === null) return setErr('진입가는 숫자예요');
+    if (stop.trim() !== '' && st === null) return setErr('손절가는 숫자예요');
+    if ((en === null) !== (st === null)) return setErr('진입가와 손절가는 같이 적어 주세요 (비우면 R 목표를 안 그려요)');
+    if (en !== null && en === st) return setErr('진입가와 손절가가 같아요');
     setBusy(true); setErr(null);
-    try { await onSave({ ...cfg, up: u, down: d, flowThreshold: t }); onClose(); }
+    const { entry: _e, stop: _s, ...base } = cfg; void _e; void _s;
+    try { await onSave({ ...base, up: u, down: d, flowThreshold: t, ...(en !== null && st !== null ? { entry: en, stop: st } : {}) }); onClose(); }
     catch (x: unknown) { setErr(x instanceof Error ? x.message : String(x)); }
     finally { setBusy(false); }
   };
@@ -92,12 +101,113 @@ function Settings({ cfg, onSave, onClose }: { cfg: FlowSymbolCfg; onSave: (c: Fl
       <label><span>위 레벨 (돌파)</span><input value={up} onChange={(e) => setUp(e.target.value)} inputMode="decimal" autoComplete="off" spellCheck={false} /></label>
       <label><span>아래 레벨 (이탈)</span><input value={down} onChange={(e) => setDown(e.target.value)} inputMode="decimal" autoComplete="off" spellCheck={false} /></label>
       <label><span>플로우 알림 · |5분 순매수| ≥ (USDT)</span><input value={th} onChange={(e) => setTh(e.target.value)} inputMode="decimal" autoComplete="off" spellCheck={false} /></label>
+      <label><span>진입가 (R 목표용 · 선택)</span><input value={entry} onChange={(e) => setEntry(e.target.value)} inputMode="decimal" autoComplete="off" spellCheck={false} /></label>
+      <label><span>손절가 (R 목표용 · 선택)</span><input value={stop} onChange={(e) => setStop(e.target.value)} inputMode="decimal" autoComplete="off" spellCheck={false} /></label>
       <div className="act"><button type="submit" disabled={busy}>{busy ? '저장 중…' : '저장'}</button><button type="button" className="ghost" onClick={onClose}>닫기</button>{err && <span className="err" role="alert">{err}</span>}</div>
     </form>
   );
 }
 
-function Panel({ v, now, onSave, onRemove, canRemove }: { v: FlowSymbolView; now: number; onSave: (c: FlowSymbolCfg) => Promise<void>; onRemove: () => void; canRemove: boolean }) {
+
+function OiPriceBlock({ v }: { v: FlowSymbolView }) {
+  return (
+    <section className="fw-blk" aria-label="OI와 가격"><h4>OI × 가격 <small>구간별 네 가지 해석</small></h4>
+      <div className="fw-tbl" role="table" aria-label="OI와 가격 구간별 해석" data-testid="fw-oiprice">
+        <div className="row head" role="row"><span role="columnheader">구간</span><span role="columnheader">가격</span><span role="columnheader">OI</span><span role="columnheader">해석</span></div>
+        {v.oiPrice.map((r) => (
+          <div className="row" role="row" key={r.window} data-testid={`fw-oiprice-${r.window}`}>
+            <span role="cell">{r.window}</span>
+            <span role="cell" className={tone(r.price)}>{pct(r.price, 2)}</span>
+            <span role="cell" className={tone(r.oi)}>{pct(r.oi, 2)}</span>
+            <span role="cell" className={`kind ${r.kind ? OI_KIND_TONE[r.kind] : ''}`}>{r.kind ? OI_KIND_LABEL[r.kind] : '모으는 중'}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function SpotBlock({ v }: { v: FlowSymbolView }) {
+  const sp = v.spotFlow;
+  const stateNote = sp.state === 'none' ? '현물 마켓 없음 (n/a)' : sp.state === 'loading' ? '현물 데이터를 불러오는 중' : sp.state === 'error' ? '현물 데이터를 못 받고 있어요' : null;
+  const rows: [string, typeof sp.fut.m5, typeof sp.fut.m5 | null][] = [['5분', sp.fut.m5, sp.spot?.m5 ?? null], ['15분', sp.fut.m15, sp.spot?.m15 ?? null]];
+  return (
+    <section className="fw-blk" aria-label="현물 대 선물"><h4>현물 vs 선물 <small>테이커 순매수 (분봉 기준)</small></h4>
+      <div className="fw-tbl spot" role="table" aria-label="현물 선물 테이커 흐름" data-testid="fw-spot">
+        <div className="row head" role="row"><span role="columnheader">구간</span><span role="columnheader">선물 순매수</span><span role="columnheader">현물 순매수</span></div>
+        {rows.map(([k, f, s]) => (
+          <div className="row" role="row" key={k}>
+            <span role="cell">{k}</span>
+            <span role="cell" className={tone(f.net)}>{usdt(f.net, true)} <small>({pct(imbalance(f), 0)})</small></span>
+            <span role="cell" className={s ? tone(s.net) : ''}>{s ? <>{usdt(s.net, true)} <small>({pct(imbalance(s), 0)})</small></> : 'n/a'}</span>
+          </div>
+        ))}
+      </div>
+      <div className="fw-note"><b className={`flag ${SPOT_FLAG_TONE[sp.flag]}`} data-testid="fw-spot-flag">{SPOT_FLAG_LABEL[sp.flag]}</b>{stateNote && <span>{stateNote}</span>}{sp.spotSymbol && sp.state === 'ok' && <span>{sp.spotSymbol}</span>}<span>Alpha n/a · 공개·키 없는 경로가 없어요</span></div>
+    </section>
+  );
+}
+
+function WallsBlock({ v }: { v: FlowSymbolView }) {
+  return (
+    <section className="fw-blk" aria-label="호가 벽"><h4>호가 벽 <small>30초 스냅샷 + 실시간 호가 · 사라짐은 가격이 닿았는지로 구분</small></h4>
+      {v.walls.length === 0 ? <div className="fw-none">눈에 띄는 벽이 없어요</div> : (
+        <ul className="fw-walls" data-testid="fw-walls">
+          {v.walls.map((w) => (
+            <li key={`${w.side}${w.price}`}><b className={w.side === 'bid' ? 'pos' : 'neg'}>{wallSideLabel(w.side)}</b><span>{price(w.price)} <small>{pct(w.dist, 2)}</small></span><span>{usdt(w.notional)}</span><em>{WALL_STATE_LABEL[w.state]} · {age(w.ageMs)}{w.refills > 0 ? ` · 재충전 ${w.refills}` : ''}</em></li>
+          ))}
+        </ul>
+      )}
+      {v.wallEvents.length > 0 && (
+        <ul className="fw-events walls" data-testid="fw-wall-events">
+          {v.wallEvents.slice(0, 8).map((e) => { const t = wallEventText(e); return <li key={`${e.at}${e.kind}${e.side}${e.price}`}><time>{clock(e.at)}</time><b className={t.tone}>{t.label}</b><span>{t.text}</span></li>; })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function LargeBlock({ v }: { v: FlowSymbolView }) {
+  const L = v.large;
+  return (
+    <section className="fw-blk" aria-label="큰 체결"><h4>큰 체결 <small>{L.threshold === null ? '기준 모으는 중' : `이 코인의 상위 1% 기준 ≥ ${usdt(L.threshold)}`}</small></h4>
+      <div className="fw-tbl" role="table" aria-label="큰 체결 구간 합계" data-testid="fw-large">
+        <div className="row head" role="row"><span role="columnheader">구간</span><span role="columnheader">큰 매수</span><span role="columnheader">큰 매도</span><span role="columnheader">고점 부근 매도</span></div>
+        {([['5분', L.m5], ['15분', L.m15]] as const).map(([k, w]) => (
+          <div className="row" role="row" key={k}>
+            <span role="cell">{k}</span>
+            <span role="cell" className="pos">{usdt(w.buy)} <small>{w.buyCount}건</small></span>
+            <span role="cell" className="neg">{usdt(w.sell)} <small>{w.sellCount}건</small></span>
+            <span role="cell" className={w.sellNearHigh > 0 ? 'neg strong' : ''}>{w.sellNearHigh > 0 ? usdt(w.sellNearHigh) : '—'}</span>
+          </div>
+        ))}
+      </div>
+      {L.recent.length > 0 && (
+        <ul className="fw-events walls" data-testid="fw-large-recent">
+          {L.recent.map((t) => <li key={`${t.at}${t.price}${t.quote}`}><time>{clock(t.at)}</time><b className={t.side === 'buy' ? 'pos' : 'neg'}>{t.side === 'buy' ? '큰 매수' : '큰 매도'}</b><span>{usdt(t.quote)} @ {price(t.price)}{t.side === 'sell' && t.nearHigh ? <em className="chip neg">고점 부근</em> : null}{t.side === 'buy' && t.nearLow ? <em className="chip pos">저점 부근</em> : null}</span></li>)}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function TargetsBlock({ v, candleColors }: { v: FlowSymbolView; candleColors: ReturnType<typeof readReplayPrefs>['candleColors'] }) {
+  const t = v.targets, w = t.weakness;
+  return (
+    <section className="fw-blk wide" aria-label="목표가 후보"><h4>목표가 후보 <small>1시간봉 · 이전 고저점 · 매물대 · 진입/손절 기준 R · 띠에 마우스를 올리면 설명</small></h4>
+      <div className={`fw-weak ${w.active ? 'on' : ''}`} data-testid="fw-weak">
+        <b>{w.active ? '플로우 약화' : '플로우 유지'}</b>
+        <span>{w.dir === 'long' ? '롱' : '숏'} 기준 {w.score}/3</span>
+        {w.signals.map((s) => <em key={s.key} className={s.on ? 'on' : ''}>{s.label}</em>)}
+        {t.zone && <span className="zone" data-testid="fw-zone">부분 익절 구간 {price(t.zone.lo)}–{price(t.zone.hi)}</span>}
+      </div>
+      {t.candles.length === 0 ? <div className="fw-none">캔들을 불러오는 중</div> : <TargetChart targets={t} candleColors={candleColors} />}
+      {!t.plan && <div className="fw-note"><span>진입가·손절가를 '레벨 · 알림 설정'에 적으면 1.5R · 2R · 3R 목표를 그려요</span></div>}
+    </section>
+  );
+}
+
+function Panel({ v, now, onSave, onRemove, canRemove, candleColors }: { v: FlowSymbolView; now: number; onSave: (c: FlowSymbolCfg) => Promise<void>; onRemove: () => void; canRemove: boolean; candleColors: ReturnType<typeof readReplayPrefs>['candleColors'] }) {
   const [editing, setEditing] = useState(false);
   const prev = useRef<number | null>(null), dir = useRef<'' | 'up' | 'down'>('');
   if (v.price !== null && prev.current !== null && v.price !== prev.current) dir.current = v.price > prev.current ? 'up' : 'down';
@@ -129,7 +239,7 @@ function Panel({ v, now, onSave, onRemove, canRemove }: { v: FlowSymbolView; now
         <div className="fw-card" data-testid="fw-funding">
           <span className="k">펀딩비</span>
           <b className={`big ${tone(v.funding.rate)}`}>{pct(v.funding.rate, 4)}</b>
-          <span className="sub"><em>다음 정산 {until(v.funding.nextAt, now)}</em></span>
+          <span className="sub"><em>다음 정산 {until(v.funding.nextAt, now)}</em>{fundingNote(v.fundingView) && <em className={v.fundingView.stalled ? 'warn' : ''} data-testid="fw-crowd">{fundingNote(v.fundingView)}</em>}</span>
         </div>
       </div>
 
@@ -155,6 +265,16 @@ function Panel({ v, now, onSave, onRemove, canRemove }: { v: FlowSymbolView; now
       </div>
 
       <div className="fw-cols">
+        <OiPriceBlock v={v} />
+        <SpotBlock v={v} />
+      </div>
+      <div className="fw-cols">
+        <WallsBlock v={v} />
+        <LargeBlock v={v} />
+      </div>
+      <TargetsBlock v={v} candleColors={candleColors} />
+
+      <div className="fw-cols">
         <section className="fw-blk" aria-label="가격 흐름"><h4>최근 1시간 <small>1분 종가</small></h4><Spark points={v.spark} /></section>
         <section className="fw-blk" aria-label="이벤트 피드">
           <h4>이벤트 <small>레벨 돌파·이탈, 5분 순매수 기준 초과</small></h4>
@@ -171,8 +291,16 @@ function Panel({ v, now, onSave, onRemove, canRemove }: { v: FlowSymbolView; now
 
 export function FlowWatch({ api = liveFlowApi }: { api?: FlowApi }) {
   const { snap, error, refresh } = useFlow(api);
-  const [sym, setSym] = useState(''), [addErr, setAddErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const [sym, setSym] = useState(''), [addErr, setAddErr] = useState<string | null>(null), [busy, setBusy] = useState(false), [notice, setNotice] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null), [seen, setSeen] = useState<string[]>([]);
+  const [universe, setUniverse] = useState<{ symbol: string; vol24: number | null }[]>([]);
+  const candleColors = useMemo(() => readReplayPrefs().candleColors, []);
   const now = snap?.at ?? Date.now();
+  useEffect(() => {
+    let alive = true;
+    api.universe?.().then((u) => { if (alive) setUniverse(u.symbols); }, () => undefined);
+    return () => { alive = false; };
+  }, [api]);
 
   const save = async (config: FlowConfig): Promise<void> => {
     if (!snap) throw new Error('아직 불러오는 중이에요');
@@ -180,14 +308,28 @@ export function FlowWatch({ api = liveFlowApi }: { api?: FlowApi }) {
     refresh();
   };
   const cfgs = snap?.config.symbols ?? [];
+  const selected = snap && (snap.symbols.find((x) => x.symbol === picked) ?? snap.symbols[0]) || null;
+  const choose = (s: string) => { setPicked(s); setSeen((o) => [...o.filter((x) => x !== s), s]); };
+  const hints = useMemo(() => searchUniverse(universe, sym), [universe, sym]);
+
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
     const s = sym.trim().toUpperCase();
     if (!s) return;
     const full = s.endsWith('USDT') ? s : `${s}USDT`;
-    if (cfgs.some((c) => c.symbol === full)) { setAddErr('이미 보고 있는 심볼이에요'); return; }
-    setBusy(true); setAddErr(null);
-    try { await save({ v: 1, symbols: [...cfgs, { symbol: full, up: [], down: [], flowThreshold: 1_000_000 }] }); setSym(''); }
+    if (cfgs.some((c) => c.symbol === full)) { choose(full); setAddErr(null); setSym(''); return; }
+    // the live streams are capped: when the list is full the least recently viewed symbol makes room (never the one on screen)
+    let base = cfgs, dropped: string | null = null;
+    if (cfgs.length >= FLOW_MAX_SYMBOLS) {
+      dropped = evictCandidate(cfgs.map((c) => c.symbol), seen, selected?.symbol ?? null);
+      base = cfgs.filter((c) => c.symbol !== dropped);
+    }
+    setBusy(true); setAddErr(null); setNotice(null);
+    try {
+      await save({ v: 1, symbols: [...base, { symbol: full, up: [], down: [], flowThreshold: 1_000_000 }] });
+      setSym(''); choose(full);
+      if (dropped) setNotice(`실시간 연결은 최대 ${FLOW_MAX_SYMBOLS}개라서 가장 오래 안 본 ${dropped}를 뺐어요`);
+    }
     catch (x: unknown) { setAddErr(x instanceof Error ? x.message : String(x)); }
     finally { setBusy(false); }
   };
@@ -196,21 +338,32 @@ export function FlowWatch({ api = liveFlowApi }: { api?: FlowApi }) {
     <section className="sec open-static tr-sec fw" data-testid="flow-watch" aria-label="실시간 플로우 감시">
       <div className="sh">
         <span className="sec-title">실시간 플로우 감시</span>
-        <span className="n tr-note">{snap ? `${snap.egress ? `${snap.egress} 경유 · ` : ''}${FLOW_POLL_MS / 1000}초마다 갱신` : '불러오는 중…'}</span>
+        <span className="n tr-note">{snap ? `${snap.egress ? `${snap.egress} 경유 · ` : ''}${FLOW_POLL_MS / 1000}초마다 갱신 · 실시간 최대 ${FLOW_MAX_SYMBOLS}개` : '불러오는 중…'}</span>
         <form className="fw-add" onSubmit={(e) => { void add(e); }}>
-          <input value={sym} onChange={(e) => setSym(e.target.value)} placeholder="심볼 추가 (예: BTC)" aria-label="추가할 심볼" autoComplete="off" spellCheck={false} maxLength={24} />
+          <input value={sym} onChange={(e) => setSym(e.target.value)} placeholder="감시 universe 검색 (예: BTC)" aria-label="추가할 심볼" list="fw-universe" autoComplete="off" spellCheck={false} maxLength={24} />
+          <datalist id="fw-universe">{hints.map((h) => <option key={h} value={h.replace(/USDT$/, '')} label={h} />)}</datalist>
           <button type="submit" disabled={busy || !sym.trim() || !snap}>{busy ? '확인 중…' : '추가'}</button>
         </form>
       </div>
       <div className="b fw-body">
         {addErr && <div className="fw-msg" role="alert">{addErr}</div>}
+        {notice && <div className="fw-msg info" role="status">{notice}</div>}
         {error && <div className="fw-msg" role="alert">{snap ? '새 값을 못 받고 있어요 · 마지막 값을 보여 줘요' : '불러오지 못했어요'} · {error}</div>}
         {!snap && !error && <div className="fw-none" role="status">불러오는 중…</div>}
-        {snap?.symbols.map((v) => (
-          <Panel key={v.symbol} v={v} now={now} canRemove={cfgs.length > 1}
+        {snap && snap.symbols.length > 0 && (
+          <div className="fw-chips" role="tablist" aria-label="보고 있는 심볼">
+            {snap.symbols.map((x) => (
+              <button key={x.symbol} type="button" role="tab" aria-selected={x.symbol === selected?.symbol} className={x.symbol === selected?.symbol ? 'on' : ''} onClick={() => choose(x.symbol)} data-testid={`fw-chip-${x.symbol}`}>
+                <b>{x.symbol.replace(/USDT$/, '')}</b><span className={tone(x.windows?.m5.net)}>{usdt(x.windows?.m5.net, true)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {selected && (
+          <Panel key={selected.symbol} v={selected} now={now} canRemove={cfgs.length > 1} candleColors={candleColors}
             onSave={(c) => save({ v: 1, symbols: cfgs.map((x) => (x.symbol === c.symbol ? c : x)) })}
-            onRemove={() => { void save({ v: 1, symbols: cfgs.filter((x) => x.symbol !== v.symbol) }).catch((x: unknown) => setAddErr(x instanceof Error ? x.message : String(x))); }} />
-        ))}
+            onRemove={() => { void save({ v: 1, symbols: cfgs.filter((x) => x.symbol !== selected.symbol) }).catch((x: unknown) => setAddErr(x instanceof Error ? x.message : String(x))); }} />
+        )}
       </div>
     </section>
   );

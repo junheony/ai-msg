@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buyShare, depthScale, eventText, isFlowHash, levelRows, levelsText, parseAmount, parseLevels, pct, price, sparkPath, tone, until, usdt } from './flowModel';
+import { buyShare, depthScale, eventText, evictCandidate, fundingNote, searchUniverse, isFlowHash, levelRows, levelsText, parseAmount, parseLevels, pct, price, sparkPath, tone, until, usdt } from './flowModel';
 
 describe('flowModel', () => {
   it('formats USDT amounts', () => {
@@ -56,5 +56,23 @@ describe('flowModel', () => {
     const b = (bid: number, ask: number) => ({ pct: 0.01, bid, ask, bidQty: 0, askQty: 0, truncated: false });
     expect(depthScale([b(5, 9), b(20, 1)])).toBe(20);
     expect(depthScale([])).toBe(1);
+  });
+});
+
+describe('flow v2 helpers', () => {
+  it('searchUniverse ranks prefix matches first and caps the list', () => {
+    const u = ['BTCUSDT', 'WBTCUSDT', 'BTCDOMUSDT', 'ETHUSDT'].map((symbol) => ({ symbol }));
+    expect(searchUniverse(u, 'btc')).toEqual(['BTCDOMUSDT', 'BTCUSDT', 'WBTCUSDT']);
+    expect(searchUniverse(u, '')).toEqual([]);
+    expect(searchUniverse(u, 'usdt', 2)).toHaveLength(2);
+  });
+  it('evictCandidate drops the least recently viewed, never the current one', () => {
+    expect(evictCandidate(['A', 'B', 'C'], ['B', 'A'], 'A')).toBe('C');
+    expect(evictCandidate(['A', 'B', 'C'], ['C', 'B', 'A'], 'A')).toBe('C');
+    expect(evictCandidate(['A'], [], 'A')).toBeNull();
+  });
+  it('fundingNote joins crowding facts and mentions the stall only when crowded', () => {
+    expect(fundingNote({ rate: 0.0004, premium: 0.0004, side: 'long', stalled: true, priceChg1h: 0.001 })).toContain('가격 정체');
+    expect(fundingNote({ rate: 0, premium: null, side: null, stalled: true, priceChg1h: 0 })).toBe('');
   });
 });

@@ -1,5 +1,5 @@
 /** 실시간 플로우 감시 — formatting and small derivations for the page (pure, tested in flowModel.test.ts). */
-import type { FlowDepthBand, FlowEvent, FlowSymbolCfg } from '../../../shared/flow-types';
+import type { FlowDepthBand, FlowEvent, FlowFundingView, FlowSymbolCfg, FlowWall, FlowWallEvent, FlowWindowView, OiPriceKind, SpotFlag } from '../../../shared/flow-types';
 
 export const FLOW_HASH = '#flow';
 export const isFlowHash = (hash: string): boolean => hash === FLOW_HASH;
@@ -80,4 +80,59 @@ export function sparkPath(points: readonly number[], w: number, h: number): { d:
 /** The bigger side of a depth band is the 100 % bar; both sides scale to the widest band so the three rows compare. */
 export function depthScale(bands: readonly FlowDepthBand[]): number {
   return Math.max(1, ...bands.flatMap((b) => [b.bid, b.ask]));
+}
+
+/* ───────── v2: 운전 흔적 · 목표가 ───────── */
+
+export const OI_KIND_LABEL: Record<OiPriceKind, string> = { 'short-cover': '숏 커버', 'new-long': '신규 롱', 'new-short': '신규 숏', 'long-liq': '롱 청산', flat: '변화 작음' };
+export const OI_KIND_TONE: Record<OiPriceKind, 'pos' | 'neg' | 'warn' | ''> = { 'short-cover': 'warn', 'new-long': 'pos', 'new-short': 'neg', 'long-liq': 'warn', flat: '' };
+export const SPOT_FLAG_LABEL: Record<SpotFlag, string> = { 'spot-led': '현물 선행', 'futures-only': '선물만 움직임', both: '현물·선물 동행', quiet: '조용함', 'n/a': 'n/a' };
+export const SPOT_FLAG_TONE: Record<SpotFlag, 'pos' | 'neg' | 'warn' | ''> = { 'spot-led': 'pos', 'futures-only': 'warn', both: '', quiet: '', 'n/a': '' };
+
+/** Net as a share of the window's traded taker volume, −1…1 (0 when nothing traded). */
+export const imbalance = (w: Pick<FlowWindowView, 'buy' | 'sell' | 'net'>): number => (w.buy + w.sell > 0 ? w.net / (w.buy + w.sell) : 0);
+
+/** `12초` / `3분` / `1시간 5분` since a wall appeared. */
+export function age(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 60 ? `${s}초` : s < 3600 ? `${Math.floor(s / 60)}분` : `${Math.floor(s / 3600)}시간 ${Math.floor((s % 3600) / 60)}분`;
+}
+export const wallSideLabel = (side: 'bid' | 'ask'): string => (side === 'bid' ? '매수벽' : '매도벽');
+export const WALL_STATE_LABEL: Record<FlowWall['state'], string> = { new: '방금 등장', steady: '유지 중', refilled: '재충전' };
+
+/** The wall-event line: what happened and what it usually means (a pull before the price arrives vs a wall the trades ate). */
+export function wallEventText(e: FlowWallEvent): { label: string; tone: 'pos' | 'neg' | 'warn' | ''; text: string } {
+  const where = `${wallSideLabel(e.side)} ${price(e.price)} · ${usdt(e.notional)}`;
+  if (e.kind === 'appear') return { label: '등장', tone: '', text: where };
+  if (e.kind === 'refill') return { label: '재충전', tone: 'warn', text: `${where} · 철회한 자리에 ${e.refills}번째 다시 쌓음` };
+  if (e.kind === 'eaten') return { label: '소진', tone: e.side === 'ask' ? 'pos' : 'neg', text: `${where} · 가격이 닿아 체결로 먹힘 (실제 물량)` };
+  return { label: '취소', tone: 'warn', text: `${where} · ${e.spoof ? '등장 90초 안에 가격이 닿기 전 철회 — 스푸핑 의심' : '가격이 닿기 전에 철회'}` };
+}
+
+/** One line under the funding card: crowded side, premium, and whether the price has stalled. */
+export function fundingNote(f: FlowFundingView): string {
+  const parts: string[] = [];
+  if (f.premium !== null) parts.push(`프리미엄 ${pct(f.premium, 3)}`);
+  if (f.side) parts.push(f.side === 'long' ? '롱 쏠림' : '숏 쏠림');
+  if (f.side && f.stalled) parts.push(`가격 정체 (1시간 ${pct(f.priceChg1h, 2)})`);
+  return parts.join(' · ');
+}
+
+/** A hover/legend line for a target level. */
+export const levelHover = (l: { label: string; kind: string; lo: number; hi: number; price: number }): string =>
+  `${l.label} · ${l.kind === 'hvn' ? `${price(l.lo)}–${price(l.hi)}` : price(l.price)}`;
+
+/** Whole-universe search: case-insensitive, matches the coin or the pair; capped so a one-letter query stays a short list. */
+export function searchUniverse(list: readonly { symbol: string }[], q: string, max = 12): string[] {
+  const s = q.trim().toUpperCase();
+  if (!s) return [];
+  const hit = list.filter((x) => x.symbol.includes(s)).map((x) => x.symbol);
+  return hit.sort((a, b) => Number(b.startsWith(s)) - Number(a.startsWith(s)) || a.localeCompare(b)).slice(0, max);
+}
+
+/** Which watched symbol to swap out for a new one when the live limit is full: the least recently viewed (never the one on screen). */
+export function evictCandidate(watched: readonly string[], viewOrder: readonly string[], current: string | null): string | null {
+  const rank = (s: string) => viewOrder.lastIndexOf(s);
+  const pool = watched.filter((s) => s !== current);
+  return pool.length ? [...pool].sort((a, b) => rank(a) - rank(b))[0]! : null;
 }

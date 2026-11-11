@@ -172,3 +172,21 @@ describe('parseFlowConfig', () => {
 });
 
 it('bucket size is 10 s', () => { expect(BUCKET_MS).toBe(10_000); });
+
+describe('Spark.at', () => {
+  it('returns the close of the minute, carries a quiet minute, and null before data', () => {
+    const s = new Spark();
+    s.set(T0, 5); s.set(T0 + 3 * 60_000, 7);
+    expect(s.at(T0 + 30_000)).toBe(5);
+    expect(s.at(T0 + 2 * 60_000 + 10)).toBe(5);
+    expect(s.at(T0 + 3 * 60_000)).toBe(7);
+    expect(s.at(T0 - 60_000)).toBeNull();
+    expect(s.at(T0 + 40 * 60_000)).toBeNull(); // too long without a close to guess
+  });
+  it('keeps over two hours of closes for the 1h OI-vs-price window', () => {
+    const s = new Spark();
+    for (let i = 0; i < 125; i++) s.set(T0 + i * 60_000, i);
+    s.points(T0 + 124 * 60_000);
+    expect(s.at(T0 + 64 * 60_000)).toBe(64);
+  });
+});

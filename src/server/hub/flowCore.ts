@@ -3,6 +3,7 @@
  * crossings, the 5분 net-flow alert, the symbol-list config and the "heat" chips. hub/flowWatch.ts feeds it from the
  * public streams; everything here is unit-tested without a network.
  */
+import { FLOW_MAX_SYMBOLS } from '../../shared/flow-types';
 import type { FlowConfig, FlowDepthBand, FlowEventKind, FlowHeat, FlowSymbolCfg, FlowWindowView } from '../../shared/flow-types';
 
 export const BUCKET_MS = 10_000;
@@ -60,6 +61,8 @@ export class FlowAgg {
 
 /* ───────── sparkline ───────── */
 
+/** Minutes of closes kept (the 1h OI-vs-price window reaches back over an hour plus the 5-minute grain of the OI history). */
+const SPARK_KEEP_MIN = 130;
 /** One close per minute; the minutes without a trade repeat the last close. */
 export class Spark {
   private closes = new Map<number, number>();
@@ -70,8 +73,15 @@ export class Spark {
     let carry: number | null = null;
     for (const k of [...this.closes.keys()].filter((k) => k < last - n).sort((a, b) => a - b)) carry = this.closes.get(k)!;
     for (let k = last - n + 1; k <= last; k++) { const v = this.closes.get(k); if (v !== undefined) carry = v; if (carry !== null) out.push(carry); }
-    for (const k of this.closes.keys()) if (k < last - n - 5) this.closes.delete(k);
+    for (const k of this.closes.keys()) if (k < last - Math.max(n, SPARK_KEEP_MIN) - 5) this.closes.delete(k);
     return out;
+  }
+  /** The close of the minute containing `t` (the last known one before it when that minute had no trade); null before the first. */
+  at(t: number): number | null {
+    const k = Math.floor(t / MINUTE);
+    let best: number | null = null, bk = -Infinity;
+    for (const [m, v] of this.closes) if (m <= k && m > bk) { bk = m; best = v; }
+    return best !== null && k - bk <= 15 ? best : null;
   }
 }
 
@@ -182,7 +192,7 @@ export const DEFAULT_FLOW_CONFIG: FlowConfig = {
   v: 1,
   symbols: [{ symbol: 'ARIAUSDT', up: [0.29, 0.3, 0.3125, 0.33], down: [0.27, 0.255, 0.245], flowThreshold: 1_000_000 }],
 };
-export const MAX_FLOW_SYMBOLS = 6;
+export const MAX_FLOW_SYMBOLS = FLOW_MAX_SYMBOLS;
 const MAX_LEVELS = 12;
 export class FlowConfigError extends Error {}
 const SYMBOL_RE = /^[A-Z0-9]{2,20}USDT$/;
@@ -210,7 +220,15 @@ export function parseFlowConfig(body: unknown): FlowConfig {
     seen.add(symbol);
     const th = typeof r.flowThreshold === 'string' ? Number(r.flowThreshold) : r.flowThreshold;
     if (typeof th !== 'number' || !Number.isFinite(th) || th < 0 || th > 1e12) throw new FlowConfigError('플로우 알림 기준은 0 이상의 숫자예요');
-    symbols.push({ symbol, up: levelsOf(r.up, '위'), down: levelsOf(r.down, '아래'), flowThreshold: th });
+    const px = (v: unknown, what: string): number | undefined => {
+      if (v === undefined || v === null || v === '') return undefined;
+      const n = typeof v === 'string' ? Number(v) : v;
+      if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0 || n >= 1e9) throw new FlowConfigError(`${what}은 0보다 큰 숫자여야 해요`);
+      return n;
+    };
+    const entry = px(r.entry, '진입가'), stop = px(r.stop, '손절가');
+    if (entry !== undefined && stop !== undefined && entry === stop) throw new FlowConfigError('진입가와 손절가가 같아요');
+    symbols.push({ symbol, up: levelsOf(r.up, '위'), down: levelsOf(r.down, '아래'), flowThreshold: th, ...(entry !== undefined ? { entry } : {}), ...(stop !== undefined ? { stop } : {}) });
   }
   return { v: 1, symbols };
 }

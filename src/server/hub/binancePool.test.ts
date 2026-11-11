@@ -32,7 +32,8 @@ describe('allowlist', () => {
     expect(checkPublicUrl(KL).pathname).toBe('/fapi/v1/klines');
     expect(() => checkPublicUrl('https://fapi.binance.com/fapi/v3/account')).toThrow(/public path/);
     expect(() => checkPublicUrl('https://fapi.binance.com/fapi/v1/klines?symbol=X&timestamp=1&signature=ab')).toThrow(/signed/);
-    expect(() => checkPublicUrl('https://api.binance.com/fapi/v1/klines')).toThrow(/allowlisted/);
+    expect(() => checkPublicUrl('https://api.binance.com/fapi/v1/klines')).toThrow(/public path/);
+    expect(() => checkPublicUrl('https://evil.example.com/api/v3/klines')).toThrow(/allowlisted/);
     expect(() => checkPublicUrl('http://fapi.binance.com/fapi/v1/klines')).toThrow(/allowlisted/);
     expect(() => checkPublicUrl('https://fapi.binance.com/fapi/v1/order?symbol=X')).toThrow();
   });
@@ -47,6 +48,33 @@ describe('allowlist', () => {
     expect(hostsFromEnv(undefined).map((h) => h.id)).toEqual(['aws', 'macmini', 'linux']);
     expect(hostsFromEnv('off')).toEqual([{ id: 'linux', socks: null }]);
     expect(hostsFromEnv('aws=10.0.0.5:1080,macmini=127.0.0.1:19000').map((h) => [h.id, h.socks?.port ?? null])).toEqual([['macmini', 19000], ['linux', null]]);
+  });
+});
+
+const SPOT = 'https://api.binance.com/api/v3/klines?symbol=ARIAUSDT&interval=1m&limit=20';
+describe('spot klines', () => {
+  it('allows only the public spot klines path: no account, order or signed spot call', () => {
+    expect(checkPublicUrl(SPOT).pathname).toBe('/api/v3/klines');
+    for (const bad of ['https://api.binance.com/api/v3/account', 'https://api.binance.com/api/v3/order?symbol=X', 'https://api.binance.com/sapi/v1/capital/config/getall', 'https://api.binance.com/api/v3/userDataStream'])
+      expect(() => checkPublicUrl(bad)).toThrow(/public path/);
+    expect(() => checkPublicUrl(`${SPOT}&timestamp=1&signature=ab`)).toThrow(/signed/);
+    expect(() => checkPublicUrl('https://api.binance.com/api/v3/klines?symbol=X&apiKey=k')).toThrow(/signed/);
+    expect(() => checkPublicUrl('https://fapi.binance.com/api/v3/klines')).toThrow(/public path/);
+  });
+  it('never leaves from the linux IP, and does not touch the fapi weight counters', async () => {
+    const { get, calls } = fake({ aws: () => ({ headers: { 'x-mbx-used-weight-1m': '5000' } }), macmini: () => ({ throws: 'socks: ECONNREFUSED' }) });
+    const pool = createBinancePool({ hosts: HOSTS, get, now: () => T0 });
+    await pool.getJson(SPOT);
+    expect(calls.map((c) => c.host)).toEqual(['aws']);
+    expect(pool.status().find((h) => h.id === 'aws')!.used).toBeNull();
+    await expect(createBinancePool({ hosts: [{ id: 'linux', socks: null }], get, now: () => T0 }).getJson(SPOT)).rejects.toBeInstanceOf(PoolBusyError);
+    expect(calls.every((c) => c.host !== 'linux')).toBe(true);
+  });
+  it('a 400 (no such spot market) passes through as an HTTP 400 error, not a host backoff', async () => {
+    const { get } = fake({ aws: () => ({ status: 400, text: '{"code":-1121,"msg":"Invalid symbol."}' }) });
+    const pool = createBinancePool({ hosts: HOSTS, get, now: () => T0 });
+    await expect(pool.getJson(SPOT)).rejects.toThrow(/HTTP 400/);
+    expect(pool.status().find((h) => h.id === 'aws')!.state).toBe('ok');
   });
 });
 
