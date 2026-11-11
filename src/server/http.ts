@@ -195,8 +195,9 @@ function json(res: http.ServerResponse, status: number, body: unknown, headers: 
 function readBody(req: http.IncomingMessage, limit = 64 * 1024): Promise<string> {
   return new Promise((resolve, reject) => {
     let data = '';
-    req.on('data', (chunk: Buffer) => {
-      data += chunk.toString('utf8');
+    req.setEncoding('utf8'); // a multi-byte character split across two chunks must not be decoded per chunk
+    req.on('data', (chunk: string) => {
+      data += chunk;
       if (data.length > limit) { reject(new Error('body too large')); req.destroy(); }
     });
     req.on('end', () => resolve(data));

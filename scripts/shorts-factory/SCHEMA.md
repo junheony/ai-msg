@@ -104,7 +104,7 @@ MSG Hub 의 `영상 › Shorts 공장` 탭이 읽는 세 파일. 모두 UTF-8, �
 | `videos[]` | `{id, views}`. 스파크라인 재료: 채널의 **최신 영상** 조회 추이(2점 이상일 때), 아니면 회차별 최신 N편 합. |
 | `mapping` | user_reference 전용. `"live_lookup"`(영상→채널을 공개 조회로 확인) \| `"collected"`(수집 목록에서 발견) \| `"unmapped"`(아직 모름). unmapped 줄은 매핑이 밝혀지면 **그 줄만 제자리에서 갱신**된다(같은 source+video id+at 은 한 줄). |
 
-서버는 파일 꼬리 **512 KB** 까지만 읽고(약 2천 줄), 깨진 줄은 센 뒤 건너뛴다.
+서버는 파일 꼬리 **2 MB** 까지만 읽고(약 8천 줄), 깨진 줄은 센 뒤 건너뛴다.
 
 ## 상태 판정 요약
 - `오래됨`: status.json 6h, channels.json 8h.

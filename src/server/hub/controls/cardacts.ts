@@ -1,7 +1,7 @@
 /**
  * 개요 카드 버튼 (owner 2026-11-10 20:14: "누를 게 없잖아"): every problem or waiting item on the 개요 gets its own
  * buttons, and pressing one does the work from the hub instead of a message to a bot.
- *   - 원인 조사 맡기기 / 고쳐서 다시 / 이렇게 해 줘 → a job (jobs.create: Claude on Fable, Opus when Fable is spent;
+ *   - 원인 조사 맡기기 / 고쳐서 다시 / 이렇게 해 줘 → a job (jobs.create: Claude on the hub default model, engines.ts DEFAULT_HUB_MODEL;
  *     Codex, then Hermes, when every Claude seat is near its limit). The owner's one line goes into the brief.
  *   - 다시 시도 → the same brief again (jobs.rerun), or a fix job when the card has no run of its own.
  *   - 새 코드로 다시 채점 → the loop grades a 검증 미달 stall's run once more (loop.ts `regrade`: it checks the stall in its own

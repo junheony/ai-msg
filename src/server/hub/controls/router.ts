@@ -4,7 +4,7 @@
  * (Sonnet/Opus/Fable/Codex — never Grok) and whether it needs the owner (merge·deploy·push·delete·restart·key·trading).
  *
  * Cheap first: the rules below decide alone when they are sure. Only a low-confidence verdict asks a small model
- * (Sonnet via `claude -p`, or hermes) — and that answer can fill in project/kind/urgency/engine and ADD risks, never
+ * (Haiku via `claude -p` — engines.ts MODEL_TIER.route — or hermes) — and that answer can fill in project/kind/urgency/engine and ADD risks, never
  * remove one the rules found. Every verdict carries a one-line reason (`why`). The verdict is attached to the draft
  * (next.ts), used by the loop (engine, urgency order, approval) and shown with 승인함 requests.
  */

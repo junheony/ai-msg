@@ -705,4 +705,17 @@ describe('/api/memory (deck 메모)', () => {
     expect((await big.json() as { error: string }).error).toContain('4096');
     expect(memory.get()).toBe('답은 한국어로');
   });
+
+  it('a Korean character split across two body chunks arrives whole', async () => {
+    const bytes = Buffer.from(JSON.stringify({ text: '한글 메모' }));
+    const cut = bytes.indexOf(Buffer.from('글')) + 1; // inside the 3-byte character
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = http.request(`${base}/api/memory`, { method: 'PUT', headers: { cookie: cookie(), origin: base, 'content-length': bytes.length } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode ?? 0)); });
+      req.on('error', reject);
+      req.write(bytes.subarray(0, cut));
+      setTimeout(() => req.end(bytes.subarray(cut)), 40);
+    });
+    expect(status).toBe(200);
+    expect(memory.get()).toBe('한글 메모');
+  });
 });

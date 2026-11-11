@@ -11,13 +11,12 @@
 import path from 'node:path';
 import type { HubAlert, HubCardItem, HubImage, HubKpi, HubLink, HubMetricValue, HubMode, HubSection, HubSource, HubState, HubStep } from '../../shared/hub-types';
 import { hubFileUrl } from './files';
-import { DAY_MS, IDLE_DAYS, SLOW_CACHE_MS, agoFrom, fmtAgo, fmtDate, fmtKst, fmtNum, isObj, kpi, latestIso, num, page, scrub, sec, slowCache, sortAlerts, str, toIso, type HubDeps, type SlowResult } from './shared';
+import { DAY_MS, IDLE_DAYS, SLOW_CACHE_MS, agoFrom, fmtAgo, fmtDate, fmtKst, fmtNum, isObj, isoMs, kpi, latestIso, num, page, scrub, sec, slowCache, sortAlerts, str, toIso, type HubDeps, type SlowResult } from './shared';
 
 /* ───────── helpers (studio-local; `fmtBytes` and `statBudget` would belong in shared.ts) ───────── */
 
 const parseJson = (text: string | null): Record<string, unknown> | null => { if (!text) return null; try { const v: unknown = JSON.parse(text); return isObj(v) ? v : null; } catch { return null; } };
 const msIso = (ms: number | null): string | null => (ms !== null && Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null);
-const isoMs = (iso: string | null): number | null => (iso ? Date.parse(iso) : null);
 /** `17.6 MB` / `540 KB` / `934 B`. */
 export const fmtBytes = (b: number): string => (b >= 1048576 ? `${fmtNum(b / 1048576, 1)} MB` : b >= 1024 ? `${fmtNum(b / 1024, 0)} KB` : `${fmtNum(b, 0)} B`);
 

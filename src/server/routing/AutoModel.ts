@@ -1,7 +1,7 @@
 import type { Account, AccountNames } from '../../shared/accounts';
 import { AUTO_EFFORT, MODEL_INFO, type ClaudeModel, type Effort } from '../../shared/models';
 import { leftPct, usageOf, type UsageSnapshot } from '../../shared/usage-types';
-import { WEEKLY_SWITCH_PCT, isLax, noFableWhy, rankCandidates } from './AccountRouter';
+import { FABLE_MAX_PCT, WEEKLY_SWITCH_PCT, isLax, noFableWhy, rankCandidates } from './AccountRouter';
 
 /**
  * 자동 모델: a cheap, deterministic difficulty guess for the FIRST turn of a new Claude session (never mid-session —
@@ -100,7 +100,7 @@ export function chooseAutoModel(i: AutoModelInput): AutoModelDecision {
       if (fableUnknown) notes.push('Fable 잔여량 모름');
     } else {
       model = 'opus';
-      notes.push(why === 'Fable 여유 계정 없음' ? 'Fable 20% 이하 남음 → Opus' : fableUnknown ? `${why} → Opus` : 'Fable 로 쓸 수 있는 계정 없음 → Opus');
+      notes.push(why === 'Fable 여유 계정 없음' ? `Fable ${100 - FABLE_MAX_PCT}% 이하 남음 → Opus` : fableUnknown ? `${why} → Opus` : 'Fable 로 쓸 수 있는 계정 없음 → Opus');
     }
   }
   const { candidates } = rankCandidates({ ...base, needFable: false });

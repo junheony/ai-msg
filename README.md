@@ -261,8 +261,8 @@ All settings are environment variables. None is required.
 | `DECK_LOOPBACK_ONLY` | unset | `1` = listen on `127.0.0.1` only, even when Tailscale is up. |
 | `DECK_EXTRA_HOSTS` | empty | Comma-separated extra names accepted in the `Host` header. |
 | `DECK_STEER` | on | `0` = messages sent during a turn are queued for after it instead of injected. |
-| `DECK_DRAIN_MAX_MIN` | `15` | On graceful restart, minutes to wait for running turns and live background work (subagents, Monitor); work still running then is cut, announced in its session, and told to the model on the next turn (a note added to its first prompt by a hook). |
-| `DECK_BG_MAX_MIN` | `360` | Minutes a CLI process may stay open for background tasks after its turn. When the limit cuts work, deck records it and sends the session on by itself (at most twice in a row). |
+| `DECK_DRAIN_MAX_MIN` | unset (no limit; `ai-msg service install` writes `25`) | On graceful restart, minutes to wait for running turns and live background work (subagents, Monitor); unset or `0` waits until they end. With a limit, work still running then is cut, announced in its session, and told to the model on the next turn (a note added to its first prompt by a hook). |
+| `DECK_BG_MAX_MIN` | unset (no limit) | Minutes a CLI process may stay open for background tasks after its turn; unset or `0` holds it until the work ends. When a limit cuts work, deck records it and sends the session on by itself (at most twice in a row). |
 | `DECK_BACKUP_RETENTION_DAYS` | `30` | Age at which fork backups and trashed sessions are deleted. |
 | `DECK_USAGE_SOURCE` | `cli` | Where Claude usage comes from: `cli` (the official CLI's own per-turn output) or `usage-deck` (an external dashboard at `DECK_URL`). Unset: `usage-deck` only when the dashboard address is set (`DECK_URL` or the `deck_url` file), otherwise `cli`. See [Usage data](#usage-data). |
 | `DECK_USAGE_STRICT` | unset | `1` = unknown quota means Opus / engine switch, `0` = never. Unset: decided by `usage-source.json`. |
@@ -271,7 +271,7 @@ All settings are environment variables. None is required.
 | `CLAUDE_PICK_COOLDOWN_DIR` | `$XDG_CACHE_HOME/offload/cooldown` (`~/.cache/...`) | Directory of per-account cooldown files. |
 | `DECK_CODEX_BIN` | search `PATH`, `~/.local/bin`, `~/.nvm` | Path to `codex`. An explicit path skips the version check. |
 | `CODEX_HOME` | `~/.codex` | Where Codex session rollouts are read from. |
-| `DECK_GEMINI_BIN` | search `PATH`, `~/.local/bin` | Path to `gemini`. |
+| `DECK_GEMINI_BIN` | search `PATH`, `~/.local/bin` | Path to `agy` (the Antigravity CLI that runs Gemini). |
 | `DECK_GROK_BIN` | search `PATH`, `~/.grok/bin` | Path to `grok`. Grok always uses `~/.grok` as its home (a `GROK_HOME` in the shell is ignored). |
 | `DECK_DESKTOP_SESSIONS_DIR` | macOS: `~/Library/Application Support/Claude/claude-code-sessions`. Linux: none unless set. | Claude Desktop session records (read-only). |
 | `DECK_VAPID_SUBJECT` | derived | `https:` or `mailto:` subject for Web Push. |

@@ -1,8 +1,8 @@
 /**
  * The owner's words for every job and card the hub shows (owner, 2026-11-10: "사람이 보는걸 인지해서 자연어로 써").
  * Each run and approval card gets `humanTitle` (one short Korean line: what it is) and `humanSummary` (one 해요체
- * sentence: what it does, why it waits, what a press does). A model writes them — Fable, Opus when Fable is spent
- * (claudeOnce) — in the background, a batch at a time, cached in `~/.msg/human-text.json` by what the card says. Until
+ * sentence: what it does, why it waits, what a press does). A model writes them — Haiku (engines.ts MODEL_TIER.human,
+ * via claudeOnce) — in the background, a batch at a time, cached in `~/.msg/human-text.json` by what the card says. Until
  * the model has answered, or when it fails, the card's own title is used with its agent tokens taken out, and when
  * nothing readable is left, "<탭> 작업 정리 중". A model answer that still carries an agent token is thrown away.
  * The request never waits on a model; the raw fields stay as they were (자세히(에이전트용) shows them).

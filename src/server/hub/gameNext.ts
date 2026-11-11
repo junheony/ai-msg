@@ -120,8 +120,8 @@ export function gameNext(i: GameNextInput): StudioNext | null {
   const release = pending.length > 0 && !releaseDone && (g.status === 'candidate' || pending.some((a) => RELEASE_RE.test(a.what)));
   const merge = pending.some((a) => MERGE_RE.test(a.what));
   if ((release || merge) && (g.status === 'candidate' || approvalStage?.state === 'active' || approvalStage?.state === 'blocked')) {
-    const word = release ? '출시(배포) 승인 요청' : merge ? '합치기(머지) 승인 요청' : '승인 요청';
-    const step = release ? '출시 준비 끝 — 오너에게 출시(배포) 승인을 요청해요' : merge ? '고친 내용을 본 게임에 합칠지 오너 승인을 요청해요' : '오너 승인을 요청해요';
+    const word = release ? '출시(배포) 승인 요청' : '합치기(머지) 승인 요청';
+    const step = release ? '출시 준비 끝 — 오너에게 출시(배포) 승인을 요청해요' : '고친 내용을 본 게임에 합칠지 오너 승인을 요청해요';
     const brief = [
       `- ${g.title} ${word}. 승인 전에는 아무것도 바꾸지 않는다.`,
       release ? `- 요청 내용: ${g.title} 공개 빌드를 출시(배포)한다` : '- 요청 내용: 고친 브랜치를 본 게임 브랜치에 머지한다',

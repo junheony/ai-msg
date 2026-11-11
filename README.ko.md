@@ -245,8 +245,8 @@ CLAUDE_CONFIG_DIR=~/.claude-c claude     # 셋째 계정 -> ~/.claude-c  (계정
 | `DECK_LOOPBACK_ONLY` | 미설정 | `1` 이면 Tailscale 이 떠 있어도 `127.0.0.1` 에서만 듣는다. |
 | `DECK_EXTRA_HOSTS` | 없음 | `Host` 헤더로 추가 허용할 이름(콤마 구분). |
 | `DECK_STEER` | 켜짐 | `0` 이면 턴 도중 보낸 메시지를 끼워 넣지 않고 턴 뒤로 미룬다. |
-| `DECK_DRAIN_MAX_MIN` | `15` | 재시작할 때 돌고 있는 턴을 기다리는 최대 분. |
-| `DECK_BG_MAX_MIN` | `120` | 턴이 끝난 뒤 백그라운드 작업 때문에 CLI 프로세스를 열어 두는 최대 분. |
+| `DECK_DRAIN_MAX_MIN` | 미설정(무제한, `ai-msg service install` 은 `25` 를 써 넣음) | 재시작할 때 돌고 있는 턴을 기다리는 최대 분. 안 정하거나 `0` 이면 끝날 때까지 기다린다. |
+| `DECK_BG_MAX_MIN` | 미설정(무제한) | 턴이 끝난 뒤 백그라운드 작업 때문에 CLI 프로세스를 열어 두는 최대 분. 안 정하거나 `0` 이면 작업이 끝날 때까지 둔다. |
 | `DECK_BACKUP_RETENTION_DAYS` | `30` | 분기 백업과 삭제한 세션을 지우는 기준 일수. |
 | `DECK_USAGE_SOURCE` | `cli` | Claude 사용량을 어디서 얻는가: `cli`(공식 CLI 가 턴마다 내는 출력) 또는 `usage-deck`(`DECK_URL` 의 외부 대시보드). 미설정이면 대시보드 주소를 설정했을 때(`DECK_URL` 또는 `deck_url` 파일)만 `usage-deck`, 아니면 `cli`. [사용량 자료](#사용량-자료) 참고. |
 | `DECK_USAGE_STRICT` | 미설정 | `1` = 잔여량 모름 → Opus·엔진 전환, `0` = 전환 안 함. 미설정이면 `usage-source.json` 으로 정한다. |
@@ -255,7 +255,7 @@ CLAUDE_CONFIG_DIR=~/.claude-c claude     # 셋째 계정 -> ~/.claude-c  (계정
 | `CLAUDE_PICK_COOLDOWN_DIR` | `$XDG_CACHE_HOME/offload/cooldown` (`~/.cache/...`) | 계정별 쿨다운 파일이 있는 디렉터리. |
 | `DECK_CODEX_BIN` | `PATH`, `~/.local/bin`, `~/.nvm` 순으로 탐색 | `codex` 경로. 직접 지정하면 버전 검사를 건너뛴다. |
 | `CODEX_HOME` | `~/.codex` | Codex 세션 롤아웃을 읽는 위치. |
-| `DECK_GEMINI_BIN` | `PATH`, `~/.local/bin` 순으로 탐색 | `gemini` 경로. |
+| `DECK_GEMINI_BIN` | `PATH`, `~/.local/bin` 순으로 탐색 | `agy`(Gemini 를 돌리는 Antigravity CLI) 경로. |
 | `DECK_DESKTOP_SESSIONS_DIR` | macOS: `~/Library/Application Support/Claude/claude-code-sessions`. Linux: 지정하지 않으면 없음. | Claude Desktop 세션 기록(읽기 전용). |
 | `DECK_VAPID_SUBJECT` | 자동 | Web Push 의 `https:` 또는 `mailto:` subject. |
 | `DECK_UI_DIR` | `dist/ui` | 빌드된 UI 디렉터리. |

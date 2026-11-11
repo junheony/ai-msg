@@ -40,7 +40,7 @@ export function menuStep(current: number, key: string, count: number): number | 
   return null;
 }
 
-const ITEMS = '[role="menuitem"]';
+const ITEMS = '[role^="menuitem"]'; // menuitemcheckbox / menuitemradio rows too
 
 /** Gap a lifted menu keeps from the window's edges. */
 const EDGE = 8;

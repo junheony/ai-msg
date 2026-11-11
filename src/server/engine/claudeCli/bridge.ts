@@ -111,6 +111,7 @@ export class PermissionBridge {
     const token = req.headers['x-deck-token'];
     if (typeof token !== 'string' || !/^[0-9a-f]{48}$/.test(token)) return send(401, { error: 'unauthorized' });
     let raw = '';
+    req.setEncoding('utf8'); // else each Buffer chunk is decoded alone and a split multi-byte character turns into U+FFFD
     try {
       for await (const chunk of req) { raw += chunk; if (raw.length > MAX_BODY) return send(413, { error: 'too large' }); }
     } catch { return; }

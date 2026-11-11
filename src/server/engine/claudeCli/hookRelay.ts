@@ -56,6 +56,7 @@ async function main(): Promise<void> {
     setTimeout(denyAndExit, deadlineMs);
   }
   let raw = '';
+  process.stdin.setEncoding('utf8');
   for await (const c of process.stdin) raw += c;
   let status: number | null = null;
   let body = '';

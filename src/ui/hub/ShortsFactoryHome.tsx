@@ -105,7 +105,7 @@ function Ypp({ list }: { list: SfChannelYpp[] }) {
         <h2>채널별 수익화 진행</h2>
         <p className="sf-goal-when">채널 하나가 구독자 1,000명 + 쇼츠 90일 1,000만 조회 또는 롱폼 365일 4,000시간을 채워야 해요</p>
       </div>
-      {!list.length ? <p className="sf-goal-note" data-testid="sf-ypp-empty">채널 기록이 없어요 · channels.json이 채워지면 보여요</p> : (
+      {!list.length ? <p className="sf-goal-note" data-testid="sf-ypp-empty">채널 기록이 없어요 · 채널 데이터가 채워지면 보여요</p> : (
         <ol className="sf-ypp-list">
           {list.map((y) => {
             const partial = y.shorts.partial;
@@ -621,7 +621,7 @@ export function ShortsFactoryHome({ sf, now, crosspostApi, factoryApi, onRefresh
           <div className="sf-run-state" data-testid="sf-run-state"><b>Shorts 제작 마지막 실행 {ROUTINE_KO[routine.status]}</b><span>{videoTime(routine.lastRunAt, now)}</span>{broken.map((r) => <span key={r.id}>{r.name} {r.status === 'unknown' ? '미보고' : '확인 필요'}</span>)}</div>
           <FileBands files={sf.files} now={now} />
           <section className="sec open-static" aria-label="Shorts 공장 주의" data-testid="sf-alerts">
-            <div className="sh"><span className="sec-title">주의</span>{warn < sf.alerts.length && <span className="n">참고 {sf.alerts.length - warn}</span>}<span className="cnt">{sf.alerts.length}</span></div>
+            <div className="sh"><span className="sec-title">주의</span>{warn < sf.alerts.length && <span className="n">참고 {sf.alerts.length - warn}</span>}<span className="cnt">{sf.alerts.filter((a) => !a.text.includes('예약 없음')).length}</span></div>
             {/* the channels themselves carry 내일 예약 in the table above: no second list of them here */}
             <ul className="sf-list">{sf.alerts.filter((a) => !a.text.includes('예약 없음')).map((a, index) => <li key={index}><VideoText text={a.text} fallback="운영 상태 확인이 필요해요" />{a.hint && <VideoText text={a.hint} fallback="상세 내용을 확인한 뒤 조치해 주세요." />}</li>)}</ul>
             {sf.alerts.some((a) => a.text.includes('예약 없음')) && <p className="sf-reservation" data-testid="sf-reservation">내일 예약 없는 채널 {sf.alerts.filter((a) => a.text.includes('예약 없음')).length}개 · 위 채널 표의 예약 칸</p>}

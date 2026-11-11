@@ -280,7 +280,7 @@ it('keeps yapping source failures inside the collapsed source panel and only cou
   expect(visible(panel)).toContain('채널 성장 데이터시간 초과');
   expect(visible(panel)).not.toContain('/api/');
   // main's `기록 N` numbering and the 원문 보기 fold stay; the raw endpoint lives only inside the fold.
-  expect(panel.querySelectorAll('li')[0].textContent).toContain('기록 1');
+  expect(panel.querySelectorAll('li')[0]!.textContent).toContain('기록 1');
   expect(panel.querySelector('.yp-raw summary')?.textContent).toBe('원문 보기');
   expect(panel.querySelector('.yp-raw pre')?.textContent).toContain('/api/0');
 });

@@ -13,7 +13,7 @@ it('feeds all claims to the existing verifier and floors mismatches, even with a
   await fs.writeFile(path.join(job, 'REPORT.md'), '테스트: first (evidence/a.txt) → Tests 5 passed\n테스트: second → Tests 1 passed\nSTATUS: DONE');
   const verify = createVerify({ home, dir: path.join(home, '.msg/loop'), orgGrades: null, git: async () => null, judges: () => [] });
   const verdict = await verify.grade({ id: 'jobs:j', name: 'j', path: '~/jobs/j', statusKind: 'done', cwd: null } as never);
-  expect(verdict.floor).toContain('끝줄 불일치');
+  expect(verdict!.floor).toContain('끝줄 불일치');
 });
 
 it('retains every test line including uncounted claims and compares only the cited final line', async () => {

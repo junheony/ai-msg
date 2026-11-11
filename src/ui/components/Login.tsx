@@ -7,9 +7,13 @@ export function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const res = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) });
-    if (res.ok) onLoggedIn();
-    else setErr('토큰이 올바르지 않습니다');
+    try {
+      const res = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) });
+      if (res.ok) onLoggedIn();
+      else setErr('토큰이 올바르지 않습니다');
+    } catch {
+      setErr('서버에 닿지 않습니다');
+    }
   };
   return (
     <form className="login" onSubmit={submit}>

@@ -15,7 +15,7 @@ import { collectQuant } from './quant';
 import { collectTrading } from './trading';
 import { collectUpdown } from './updown';
 import {
-  DAY_MS, DEFAULT_LINKS, HOUR_MS, IDLE_DAYS, HUB_CACHE_MS, HUB_TIMEOUTS, HUB_URLS, LAST_GOOD_MS, SECRET_FIELD_RE, STALLED_S, SYSTEMD_PROPS, agoFrom, bool, downMode, errorText, fmtAgo, fmtClock, fmtDuration, fmtInt, fmtKst, fmtNum, fmtUsd,
+  DAY_MS, DEFAULT_LINKS, IDLE_DAYS, HUB_CACHE_MS, HUB_TIMEOUTS, HUB_URLS, LAST_GOOD_MS, SECRET_FIELD_RE, STALLED_S, SYSTEMD_PROPS, agoFrom, bool, downMode, errorText, fmtAgo, fmtClock, fmtDuration, fmtInt, fmtKst, fmtNum, fmtUsd,
   isObj, kpi, latestIso, loopBudgetSignal, num, objs, page, probe, scrub, sec, sortAlerts, str, stripSecrets, toIso, withLastGood, type HubDeps, type HubSelf, type HubSelfSeat,
 } from './shared';
 import { collectGameStudioCached } from './gameStudio';
@@ -374,6 +374,3 @@ export function liveHubDeps(opts: { home: string; host: string; self: () => HubS
     ...(opts.configDir ? { configDir: opts.configDir } : {}),
   };
 }
-
-// Re-exported for collectors' tests that want the same clock helpers without importing shared directly.
-export { DAY_MS, HOUR_MS };

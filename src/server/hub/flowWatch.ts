@@ -168,7 +168,8 @@ class Runner {
     const wait = this.snapAt + SNAP_GAP_MS - this.now();
     this.snapBusy = true;
     try {
-      if (wait > 0) await new Promise((r) => this.timers.push(setTimeout(r, wait)));
+      // not in this.timers: stop() must not cancel it, or this promise never settles and snapBusy stays true for good
+      if (wait > 0) await new Promise((r) => { setTimeout(r, wait).unref?.(); });
       if (this.stopped) return;
       this.snapAt = this.now();
       const j = await this.pool.getJson(api('/fapi/v1/depth', { symbol: this.cfg.symbol, limit: 500 })) as { lastUpdateId?: number; bids?: [string, string][]; asks?: [string, string][] };

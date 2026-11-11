@@ -29,9 +29,10 @@ export function spanText(ms: number): string {
   return `${Math.floor(m / 1440)}일`;
 }
 
+const KST_HMS = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+/** `12:00:05` in KST, like every other hub time. */
 export function hhmmss(ms: number): string {
-  const d = new Date(ms);
-  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
+  return KST_HMS.format(new Date(ms));
 }
 
 const KST_FULL = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });

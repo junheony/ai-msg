@@ -372,7 +372,7 @@ function Detail({ sym, chain, row, bCoin, teamCoin, teamTs, teamMeta, watchRow, 
           </div>
           <div className="bb-side">
             <LiveCard lv={lv} />
-            <div className={'bb-verdict v-' + ({ 분배: 'bad', 운전: 'drive', 매집: 'ok' } as any)[d.verdict] || 'mut'}>
+            <div className={'bb-verdict v-' + (({ 분배: 'bad', 운전: 'drive', 매집: 'ok' } as any)[d.verdict] || 'mut')}>
               <div className="bb-v1"><b>{d.sym} {d.verdict}</b>{d.prev?.big && d.prev.big !== d.verdict ? <span className="bb-prev"> (이전 {d.prev.big})</span> : null}</div>
               <div className="bb-v2">{d.reasons?.[0] || '특이 이동 없음'}</div>
               {d.reasons?.length > 1 ? <div className="bb-v3">{d.reasons.slice(1, 3).join(' · ')}</div> : null}

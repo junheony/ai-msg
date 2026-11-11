@@ -1768,10 +1768,14 @@ export class TurnRunner {
       for await (const ev of deps.hermes.runTurn({ cwd, resumeSessionId: state?.sessionId ?? null, attachments, prompt: context ? `${systemReminder(context)}\n\n${prompt}` : prompt, signal: sink.signal, permissionMode: modeRef.mode, autoApprove: () => modeRef.mode === 'bypassPermissions', editAuto: () => modeRef.mode === 'acceptEdits',
         onPermission: async (pr) => {
           const decision = await sink.askPermission({ ...pr, ...scope() });
-          await appendAudit(deps.auditFile, { ts: new Date(this.now()).toISOString(), turnId: p.turnId, sessionId, toolName: pr.toolName, decision, source: 'user', inputSha256: hashInput(pr.input) });
+          try { await appendAudit(deps.auditFile, { ts: new Date(this.now()).toISOString(), turnId: p.turnId, sessionId, toolName: pr.toolName, decision, source: 'user', inputSha256: hashInput(pr.input) }); }
+          catch (e) { console.error('deck: audit log write failed', e); }
           return decision;
         },
-        onAutoApproved: async (pr) => { await appendAudit(deps.auditFile, { ts: new Date(this.now()).toISOString(), turnId: p.turnId, sessionId, toolName: pr.toolName, decision: 'auto', source: 'auto', inputSha256: hashInput(pr.input) }); },
+        onAutoApproved: async (pr) => {
+          try { await appendAudit(deps.auditFile, { ts: new Date(this.now()).toISOString(), turnId: p.turnId, sessionId, toolName: pr.toolName, decision: 'auto', source: 'auto', inputSha256: hashInput(pr.input) }); }
+          catch (e) { console.error('deck: audit log write failed', e); }
+        },
         onSessionId: async (id) => { if (id !== sessionId) sink.sessionKnown?.(id); sessionId = id; messages.push({ kind: 'user', text: p.text, ts: new Date(this.now()).toISOString() }); await record(false); },
       })) {
         switch (ev.kind) {

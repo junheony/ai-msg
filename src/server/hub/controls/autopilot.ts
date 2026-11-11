@@ -537,7 +537,7 @@ export function createAutopilot(d: AutopilotDeps) {
           detail: `msg-autopilot: ${run.path} 가 STATUS: DONE 으로 끝났는데 ${fact.branch} 가 ${tilde(fact.repo)} 의 main 에 없습니다. 워크트리: ${tilde(dir)}\nai-msg 밖 레포라 autopilot 은 머지·배포하지 않습니다. 보고 요약: ${run.summary ?? run.status ?? ''}`.slice(0, 4000),
           from: 'msg-autopilot', mode: run.mode ?? 'msg', kind: 'pr-merge',
         }).catch((e: Error) => `실패: ${e.message}`);
-        st.filed[key] = id;
+        if (!id.startsWith('실패')) st.filed[key] = id; // a failed request is tried again next tick
         acts.push({ item: key, cls: 'done-unshipped', act: '승인함 1건 (머지 안 함)', result: id, ok: !id.startsWith('실패') });
       }
 

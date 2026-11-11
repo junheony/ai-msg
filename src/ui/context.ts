@@ -117,7 +117,7 @@ export function latestContext(items: readonly { kind: string; ctx?: ContextInfo 
 
 /** 850 · 12k · 312k · 1M · 1.2M */
 export function fmtTokens(n: number): string {
-  if (n >= 1_000_000) return `${+(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 999_500) return `${+(n / 1_000_000).toFixed(1)}M`; // 999,500+ would round to "1000k" below
   if (n >= 1000) return `${Math.round(n / 1000)}k`;
   return String(n);
 }

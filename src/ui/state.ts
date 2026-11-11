@@ -1671,12 +1671,6 @@ export function cardsForPane<T extends { turnId: string; sessionId: string | nul
   return cards.filter((c) => pane.myTurns.includes(c.turnId) || c.turnId === pane.activeTurnId || (c.sessionId !== null && c.sessionId === pane.session?.sessionId));
 }
 
-/** Cards no open pane claims (another device's session): shown in the app-level strip. */
-export function orphanCards<T extends { turnId: string; sessionId: string | null }>(panes: PaneState[], cards: T[]): T[] {
-  const shown = new Set(panes.flatMap((p) => cardsForPane(p, cards)));
-  return cards.filter((c) => !shown.has(c));
-}
-
 /**
  * Sessions some pane viewed in `prev` that no pane views in `next` (pane closed or switched to another
  * session). The app sends `close_session` for each so the server's per-socket view set shrinks too.

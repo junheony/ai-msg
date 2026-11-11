@@ -2,7 +2,7 @@
 // running `systemctl restart` / `npm run restart` themselves: a second SIGTERM/SIGUSR2 during a drain is the "force" signal
 // (lifecycle.ts) and cuts running turns, which is what wrote "[Request interrupted by user]" into the owners' sessions.
 //
-//   request  → a line in ~/.msg/deploy-queue/pending.jsonl (a build already on disk in ~/ai-msg/dist waits there)
+//   request  → a line in ~/.msg/deploy-queue/pending.json (a build already on disk in ~/ai-msg/dist waits there)
 //   flush    → at most ONE graceful drain signal (SIGUSR2 to the unit's main pid, never a kill) per MIN_GAP_MS, sent when no
 //              session is running — or once the oldest request has waited MAX_WAIT_BUSY_MS (the drain then waits for the turns)
 //              — and never while the server is already draining.

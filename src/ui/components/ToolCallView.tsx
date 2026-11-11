@@ -119,7 +119,6 @@ export function ToolCalls({ calls, live = false, cwd, concise = false }: { calls
   }
   if (segments.length > 1) return <>{segments.map((s) => <ToolCalls key={s.calls[0]!.toolUseId} calls={s.calls} live={live} cwd={cwd} />)}</>;
   if (isAgentCall(calls[0]!)) return <AgentCard call={calls[0]!} live={live} />;
-  if (segments[0]!.solo) return <ToolCallView call={calls[0]!} live={live} cwd={cwd} />;
   if (calls.length === 1) return <ToolCallView call={calls[0]!} live={live} cwd={cwd} />;
   const running = live && calls.some((c) => c.result === null);
   const errors = calls.filter((c) => c.isError).length;
