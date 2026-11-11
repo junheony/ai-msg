@@ -67,9 +67,9 @@
 .fw-spark.pos { color: var(--hub-ok); } .fw-spark.neg { color: var(--hub-bad); }
 
 .fw-events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 220px; overflow: auto; }
-.fw-events li { display: grid; grid-template-columns: 62px 74px minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--glass-line); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.fw-events li { display: grid; grid-template-columns: 72px 82px minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--glass-line); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .fw-events li:last-child { border-bottom: 0; }
-.fw-events time { color: var(--faint); font-size: var(--fs-xs); }
+.fw-events time { color: var(--faint); font-size: var(--fs-xs); white-space: nowrap; }
 .fw-events b { font-weight: 700; } .fw-events b.pos { color: var(--hub-ok); } .fw-events b.neg { color: var(--hub-bad); }
 .fw-events span { color: var(--fg); overflow-wrap: anywhere; }
 
@@ -87,5 +87,5 @@
   .fw-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fw-cols, .fw-set { grid-template-columns: minmax(0, 1fr); }
   .fw-add { margin-left: 0; width: 100%; } .fw-add input { flex: 1; width: auto; }
-  .fw-events li { grid-template-columns: 58px 66px minmax(0, 1fr); }
+  .fw-events li { grid-template-columns: 68px 74px minmax(0, 1fr); }
 }
