@@ -139,7 +139,7 @@ export function createControls(deps: ControlsDeps) {
   };
 
   async function state() {
-    const [approvals, eng, bots, loop, weekly] = await Promise.all([deps.approvals.list().then(humanCards), engines(), deps.tasks.bots(), deps.loop ? deps.loop.status().catch(() => null) : null, deps.weekly ? deps.weekly().catch(() => null) : null]);
+    const [approvals, eng, bots, loop, weekly] = await Promise.all([deps.approvals.list().then(humanCards), engines(), deps.tasks.bots(), deps.loop ? deps.jobs.list().catch(() => undefined).then((runs) => deps.loop!.status(runs)).catch(() => null) : null, deps.weekly ? deps.weekly().catch(() => null) : null]);
     const cardView = await cards.view().catch(() => null);
     // 새는 곳 rows that only wait on an open owner decision or a set time (hold.ts), dropped once that is settled
     const waits = openWaits(await readHold(deps.root), new Set(approvals.pending.map((a) => a.id)), now());
