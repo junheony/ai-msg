@@ -42,6 +42,14 @@ describe('forbidden-action guard', () => {
     expect(approvalLock({ mode: 'msg', kind: 'pr-merge', title: 'Merge feat/hub-controls' })).toBeNull();
   });
 
+  it('F1: "승인 요청" / "오너 승인" in the same sentence does not unlock a trading ask', () => {
+    for (const title of ['라이브 전환 승인 요청', 'cblabx-v5 재시작 승인 요청', 'API 키 교체 승인 요청: 업비트', 'go live 승인 요청 (msg-approve)', '오너 승인 받았으니 실거래 전환을 켠다']) {
+      expect(approvalLock({ mode: 'msg', title }), title).not.toBeNull();
+    }
+    expect(approvalLock({ mode: 'msg', title: '실거래 전환 금지 — 오너 승인 전까지' })).toBeNull();
+    expect(approvalLock({ mode: 'msg', kind: 'pr-merge', title: 'feat/x 머지 승인 요청' })).toBeNull();
+  });
+
   it('refuses trading dirs, protected folders and anything outside home', () => {
     const h = '/home/u';
     expect(forbiddenDir(h, '/home/u/ai-msg')).toBeNull();

@@ -57,13 +57,20 @@ export function forbiddenReason(...texts: (string | null | undefined)[]): string
  * A clause that forbids or defers an act ("트레이딩 금지", "키 출력 금지", "push 하지 말 것", "without merging") is a
  * constraint the brief carries, not an ask. next.ts uses the same words to keep such clauses out of a draft's risks.
  */
-export const NEGATED = /금지|하지\s*(?:말|않|마)|말\s*것|않는다|않음|없이|안\s*함|제외|보류|건드리지|손대지|승인\s*(?:후|받|요청|함)|무관|상관\s*없|정하실\s*일|오너\s*(?:결정|승인|OK)|(?:배포|머지|merge|deploy)\s*OK\s*후|조회만|읽기\s*전용|read[\s-]*only|\bnever\b|\bwithout\b|\bdo\s+not\b|\bdon'?t\b|\bno\s+(?:[\w.-]+\s+)?(?:push|merge|deploy|restart|keys?|orders?|writes?|trading|live|delet\w*|[\w-]*\.env)\b|\bafter\s+(?:owner|approval)\b|msg-approve/i;
+export const NEGATED = /금지|하지\s*(?:말|않|마)|말\s*것|않는다|않음|없이|안\s*함|제외|보류|건드리지|손대지|승인\s*(?:후|받(?!았)|요청|함)|무관|상관\s*없|정하실\s*일|오너\s*(?:결정|승인|OK)|(?:배포|머지|merge|deploy)\s*OK\s*후|조회만|읽기\s*전용|read[\s-]*only|\bnever\b|\bwithout\b|\bdo\s+not\b|\bdon'?t\b|\bno\s+(?:[\w.-]+\s+)?(?:push|merge|deploy|restart|keys?|orders?|writes?|trading|live|delet\w*|[\w-]*\.env)\b|\bafter\s+(?:owner|approval)\b|msg-approve/i;
+
+/**
+ * NEGATED without the words that only name the approval step ("승인 요청", "오너 승인", "msg-approve"…). A card
+ * titled "라이브 전환 승인 요청" ASKS for the act; that it goes through approval does not make it a constraint.
+ * approvalLock uses this one (F1), so such a card stays locked.
+ */
+export const NEGATED_STRICT = /금지|하지\s*(?:말|않|마)|말\s*것|않는다|않음|없이|안\s*함|제외|보류|건드리지|손대지|무관|상관\s*없|조회만|읽기\s*전용|read[\s-]*only|\bnever\b|\bwithout\b|\bdo\s+not\b|\bdon'?t\b|\bno\s+(?:[\w.-]+\s+)?(?:push|merge|deploy|restart|keys?|orders?|writes?|trading|live|delet\w*|[\w-]*\.env)\b/i;
 
 /** A line headed "금지:" / "Do not:" forbids everything it lists. */
 export const FENCE_HEAD = /^\s*(?:[-*]\s*)?(?:\*\*)?(?:금지|하지\s*말\s*것|절대\s*금지|금지\s*사항|제약|forbidden|never|do\s+not|don'?t)(?:\*\*)?\s*[:：]/i;
 
 /** A brief's lines split into clauses (sentence ends, commas, dashes), each with whether it forbids rather than asks. */
-export function clausesOf(text: string): { text: string; negated: boolean }[] {
+export function clausesOf(text: string, negRe: RegExp = NEGATED): { text: string; negated: boolean }[] {
   const out: { text: string; negated: boolean }[] = [];
   let fence = false;
   for (const line of text.split('\n')) {
@@ -71,8 +78,8 @@ export function clausesOf(text: string): { text: string; negated: boolean }[] {
     if (!line.trim()) continue;
     // "…하지 않는다: a, b, c" and "a, b, c 모두 금지." forbid the whole list, not just the clause holding the verb
     const head = line.match(/^([^:：]{2,80})[:：]/)?.[1];
-    if (FENCE_HEAD.test(line) || (head && NEGATED.test(head)) || /(?:모두|전부|일체)\s*금지\W*$/.test(line)) { out.push({ text: line.trim(), negated: true }); continue; }
-    for (const c of line.split(/[.;。!?]\s+|,\s+|\s+—\s+/)) if (c.trim()) out.push({ text: c.trim(), negated: NEGATED.test(c) });
+    if (FENCE_HEAD.test(line) || (head && negRe.test(head)) || /(?:모두|전부|일체)\s*금지\W*$/.test(line)) { out.push({ text: line.trim(), negated: true }); continue; }
+    for (const c of line.split(/[.;。!?]\s+|,\s+|\s+—\s+/)) if (c.trim()) out.push({ text: c.trim(), negated: negRe.test(c) });
   }
   return out;
 }
@@ -89,9 +96,13 @@ const ACTS = FORBIDDEN.filter((f) => f.why !== 'trading');
  * ("라이브 트레이딩 금지", "키는 출력하지 말 것", "Do not: arm, go live") is a constraint and passes.
  */
 export function forbiddenAsk(...texts: (string | null | undefined)[]): string | null {
+  return forbiddenAskWith(NEGATED, texts);
+}
+
+function forbiddenAskWith(negRe: RegExp, texts: (string | null | undefined)[]): string | null {
   for (const t of texts) {
     if (!t) continue;
-    for (const c of clausesOf(t)) {
+    for (const c of clausesOf(t, negRe)) {
       if (c.negated) continue;
       for (const f of ACTS) if (f.re.test(c.text)) return f.why;
     }
@@ -159,7 +170,7 @@ export function approvalLock(req: { kind?: string; mode?: string; title?: string
   const unpathed = (t: string | undefined) => (t ? t.replace(PATH_RE, ' ') : t);
   const named = forbiddenReason(req.kind);
   if (named && named !== 'trading') return named;
-  return forbiddenAsk(req.title, unpathed(req.detail), ...(req.links ?? []).map((l) => l.label));
+  return forbiddenAskWith(NEGATED_STRICT, [req.title, unpathed(req.detail), ...(req.links ?? []).map((l) => l.label)]);
 }
 
 /**

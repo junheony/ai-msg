@@ -146,6 +146,8 @@ type ArgSpec = {
   dashdash?: 'rest' | ArgSpec;
   /** 위치 인자(옵션이 아닌 단어)는 cwd 상대만. */
   cwdPaths: boolean;
+  /** git 의 위치 인자(리비전·경로·`rev:path`)는 cwd 밖·비밀 파일을 가리키면 안 된다(B1). */
+  gitPaths?: boolean;
 };
 
 const spec = (flags: string[], patterns: RegExp[] = [], next: [string, RegExp][] = [], rest: Partial<Pick<ArgSpec, 'dashdash' | 'cwdPaths'>> = {}): ArgSpec =>
@@ -157,7 +159,7 @@ const GIT_COLOR = /^--color=(?:always|never|auto)$/;
 const GIT_DIFF_OUT = ['--stat', '--shortstat', '--numstat', '--name-only', '--name-status', '-p', '--patch', '--no-patch', '--color', '--no-color', '-w', '--ignore-all-space', '--ignore-space-change', '--word-diff', '--summary', '--raw', '--minimal', '--patience', '--histogram', '--no-renames'];
 const GIT_DIFF_PAT = [GIT_COLOR, /^-U\d+$/, /^--unified=\d+$/, /^--stat=\d+(?:,\d+)*$/, /^--word-diff=(?:color|plain|porcelain|none)$/];
 const GIT_FORMAT = /^--(?:pretty|format)=.*$/s;
-const gitSpec = (flags: string[], patterns: RegExp[] = [], next: [string, RegExp][] = []) => spec(flags, patterns, next, { dashdash: 'rest', cwdPaths: false });
+const gitSpec = (flags: string[], patterns: RegExp[] = [], next: [string, RegExp][] = []) => spec(flags, patterns, next, { dashdash: 'rest', cwdPaths: false, gitPaths: true });
 
 /** git status/diff/log/show 의 허용 옵션. 위치 인자(리비전·경로)는 그대로(`main..HEAD` 가 흔하다). */
 const GIT_READ: ReadonlyMap<string, ArgSpec> = new Map([
@@ -202,10 +204,16 @@ function testRunner(w: readonly string[]): { spec: ArgSpec; at: number } | null 
   return null;
 }
 
+/** git 위치 인자 하나: `.env` 꼴 파일(`HEAD:.env`·`:.env`·`-- sub/.env.local`)이거나 cwd 밖(`/etc/x`·`HEAD:../x`)이면 false. */
+function gitPositionalOk(a: string): boolean {
+  const parts = a.split(':');
+  return parts.every((x) => !SECRET_FILE_RE.test(x.split('/').pop() ?? '') && !OUTSIDE_CWD.test(x) || x === '');
+}
+
 function argsAllowed(args: readonly string[], s: ArgSpec): boolean {
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
-    if (a === '--') return s.dashdash === 'rest' ? true : s.dashdash ? argsAllowed(args.slice(i + 1), s.dashdash) : false;
+    if (a === '--') return s.dashdash === 'rest' ? !s.gitPaths || args.slice(i + 1).every(gitPositionalOk) : s.dashdash ? argsAllowed(args.slice(i + 1), s.dashdash) : false;
     if (a.startsWith('-')) {
       if (s.flags.has(a) || s.patterns.some((r) => r.test(a))) continue;
       const v = s.next.get(a);
@@ -214,6 +222,7 @@ function argsAllowed(args: readonly string[], s: ArgSpec): boolean {
       continue;
     }
     if (s.cwdPaths && OUTSIDE_CWD.test(a)) return false;
+    if (s.gitPaths && !gitPositionalOk(a)) return false;
   }
   return true;
 }

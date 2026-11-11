@@ -76,6 +76,7 @@ async function setup(runs: RunItem[], o: { pending?: Partial<ApprovalItem>[]; de
   const created: { brief: string; cwd?: string; title?: string }[] = [];
   const reruns: { id: string; note?: string; model?: string }[] = [];
   const decided: string[] = [];
+  const closed: string[] = [];
   const requested: string[] = [];
   const jobs = {
     list: async () => runs,
@@ -86,6 +87,7 @@ async function setup(runs: RunItem[], o: { pending?: Partial<ApprovalItem>[]; de
   const approvals = {
     list: async () => ({ pending: (o.pending ?? []).map((a) => ({ id: 'a1', from: 'boss', mode: 'msg', kind: 'generic', title: '', detail: '', links: [], createdAt: iso(NOW), locked: null, hook: false, ...a })), decided: (o.decided ?? []).map((a) => ({ id: 'd1', from: 'boss', mode: 'msg', kind: 'generic', title: '', detail: '', links: [], createdAt: iso(NOW), locked: null, hook: false, ...a })) }),
     decide: async (id: string) => { decided.push(id); return {}; },
+    close: async (id: string) => { closed.push(id); return true; },
     request: async (x: { title: string }) => { requested.push(x.title); return 'req-1'; },
   } as unknown as ApprovalsService;
   const ap = createAutopilot({
@@ -97,7 +99,7 @@ async function setup(runs: RunItem[], o: { pending?: Partial<ApprovalItem>[]; de
     ...(o.free !== undefined ? { pick: async () => ({ account: 'c', weeklyPct: 75, ok: true, freeWeeklyPct: o.free }) } : {}),
   });
   if (o.state) { await fs.mkdir(path.join(root, 'autopilot'), { recursive: true }); await fs.writeFile(path.join(root, 'autopilot', 'state.json'), JSON.stringify(o.state)); }
-  return { home, root, ap, killed, created, reruns, decided, requested };
+  return { home, root, ap, killed, created, reruns, decided, closed, requested };
 }
 
 const alive = (pid: number, extra: Partial<ProcInfo> = {}): ProcInfo => ({ pid, alive: true, startTime: '1', cwd: '/x', cmdline: 'node vite', cgroup: '0::/user.slice/session-1.scope', ...extra });
@@ -319,8 +321,8 @@ describe('autopilot tick', () => {
       if (c.startsWith('rev-parse')) return { code: 0, out: 'fff000aaa111\n' };
       return { code: 0, out: '' };
     };
-    const s = await setup([run({ id: 'wt:ai-msg-y', root: 'wt', name: 'ai-msg-y', path: '/w/ai-msg-y' })], { sh, pending: [{ id: 'm2', title: '머지 대기: feat/y' }] });
-    const ap = createAutopilot({ home: s.home, root: s.root, jobs: { list: async () => [run({ id: 'wt:ai-msg-y', root: 'wt', name: 'ai-msg-y', path: '/w/ai-msg-y' })], read: async () => ({ text: '' }) } as unknown as JobsService, approvals: { list: async () => ({ pending: [{ id: 'm2', title: '머지 대기: feat/y', detail: '', locked: null, hook: false }], decided: [] }), decide: async (id: string) => { s.decided.push(id); return {}; } } as unknown as ApprovalsService, now: () => NOW, sleep: async () => {}, sh: async (a) => sh(a), claudeCount: async () => 0, mergeFact: async () => null, aiMsg: '/w/ai-msg', wikiDir: path.join(s.home, 'wiki') });
+    const s = await setup([run({ id: 'wt:ai-msg-y', root: 'wt', name: 'ai-msg-y', path: '/w/ai-msg-y' })], { sh, pending: [{ id: 'm2', kind: 'pr-merge', title: '머지 대기: feat/y', git: { repo: '/w/ai-msg-y', head: 'feat/y', base: 'main' } }] });
+    const ap = createAutopilot({ home: s.home, root: s.root, jobs: { list: async () => [run({ id: 'wt:ai-msg-y', root: 'wt', name: 'ai-msg-y', path: '/w/ai-msg-y' })], read: async () => ({ text: '' }) } as unknown as JobsService, approvals: { list: async () => ({ pending: [{ id: 'm2', kind: 'pr-merge', title: '머지 대기: feat/y', detail: '', git: { repo: '/w/ai-msg-y', head: 'feat/y', base: 'main' }, locked: null, hook: false }], decided: [] }), decide: async (id: string) => { s.decided.push(id); return {}; }, close: async (id: string) => { s.closed.push(id); return true; } } as unknown as ApprovalsService, now: () => NOW, sleep: async () => {}, sh: async (a) => sh(a), claudeCount: async () => 0, mergeFact: async () => null, aiMsg: '/w/ai-msg', wikiDir: path.join(s.home, 'wiki') });
     const acts = await ap.tick();
     expect(calls).toContain('git -C /w/ai-msg-y rebase main');
     expect(calls).toContain('npm test --silent -- --retry=2');
@@ -330,7 +332,28 @@ describe('autopilot tick', () => {
     expect((await (await import('./deployQueue')).createDeployQueue({ dir: path.join(s.root, 'deploy-queue'), mainPid: async () => null, activity: async () => null, drainSignal: async () => {} }).pending())).toHaveLength(1);
     expect(calls.some((c) => / push/.test(c))).toBe(false);
     expect(acts.find((a) => a.cls === 'done-unshipped')!.ok).toBe(true);
-    expect(s.decided).toEqual(['m2']);
+    expect(s.closed).toEqual(['m2']);
+    expect(s.decided).toEqual([]); // closed, never approved
+  });
+
+  it('F2: a branch name in the text never closes or approves a card; only a pr-merge for exactly that branch is closed', async () => {
+    const sh = (argv: string[]): Sh => {
+      const c = argv.slice(3).join(' ');
+      if (c === 'worktree list --porcelain') return { code: 0, out: `worktree /w/ai-msg\nbranch refs/heads/main\n\nworktree /w/ai-msg-y\nbranch refs/heads/feat/y\n` };
+      if (c.startsWith('rev-list --count')) return { code: 0, out: '0\n' }; // feat/y is already on main
+      return { code: 0, out: '' };
+    };
+    const w = run({ id: 'wt:ai-msg-y', root: 'wt', name: 'ai-msg-y', path: '/w/ai-msg-y' });
+    const s = await setup([w], { sh, pending: [
+      { id: 'del', kind: 'delete', title: 'feat/y 브랜치 삭제', detail: 'feat/y 는 main 에 머지됨' },
+      { id: 'push', kind: 'push', title: 'push feat/y', detail: '' },
+      { id: 'other', kind: 'pr-merge', title: '머지 대기: feat/y-followup', git: { repo: '/w/ai-msg-y', head: 'feat/y-followup', base: 'main' } },
+      { id: 'text', kind: 'pr-merge', title: '머지 대기: feat/y 이후 작업', detail: 'feat/y 가 먼저 들어간 뒤' },
+      { id: 'exact', kind: 'pr-merge', title: '머지 대기: feat/y', git: { repo: '/w/ai-msg-y', head: 'feat/y', base: 'main' } },
+    ] });
+    await s.ap.tick();
+    expect(s.closed).toEqual(['exact']);
+    expect(s.decided).toEqual([]);
   });
 });
 

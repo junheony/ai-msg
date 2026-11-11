@@ -61,7 +61,7 @@ describe('gateTool — 허용 목록', () => {
 describe('gateTool — 옵션 화이트리스트(보안 리뷰 #6)', () => {
   it.each([
     'git status -s', 'git status --porcelain=v1', 'git status -uno', 'git diff --cached --name-only', 'git diff -U3 HEAD~1', 'git diff -- src/a.ts',
-    'git log -5', 'git log -n5', 'git log --max-count=3 --format=%h', 'git log --since=yesterday main..HEAD', 'git show --stat HEAD~2',
+    'git log -5', 'git log -n5', 'git log --max-count=3 --format=%h', 'git log --since=yesterday main..HEAD', 'git show --stat HEAD~2', 'git show HEAD:src/a.ts', 'git diff main..HEAD -- src/a.ts', 'git log --since=yesterday -- src',
     'npx vitest run --reporter=dot', 'vitest run -t "my test"', 'jest --runInBand --maxWorkers=2', 'pytest -x -k "foo and not bar"', 'pytest --tb=short',
     'go test -run TestX -count=1 ./...', 'go test -v -race ./pkg/...', 'cargo test --release my_filter', 'cargo test -- --nocapture --test-threads=1',
     'npm test', 'pnpm test --silent',
@@ -72,6 +72,9 @@ describe('gateTool — 옵션 화이트리스트(보안 리뷰 #6)', () => {
     // 장옵션 축약(git 은 고유 접두를 받는다)
     'git diff --out=/tmp/x', 'git log --ext', 'git show --textc HEAD', 'git diff --no-index a b', 'git log --output x', 'git status --unknown-flag',
     'git diff --color-moved-ws=x --bogus', 'git log -L1,2:a.ts',
+    // B1: 커밋된 비밀 파일·cwd 밖 파일은 git 으로도 못 읽는다
+    'git show HEAD:.env', 'git show main:config/.env.production', 'git show :.env', 'git show HEAD~2:sub/.ENV', 'git diff -- .env', 'git log -p -- .env.local',
+    'git diff /etc/hostname /dev/null', 'git diff -- /etc/hostname /dev/null', 'git show HEAD:../x', 'git diff ../other/a.ts',
     // 러너의 임의 실행·설정 옵션
     'go test -toolexec ./evil ./...', 'go test -exec=./evil', 'go test -o /tmp/x', 'vitest --root /tmp', 'vitest run --config x.ts', 'npx vitest --reporter=./evil.js',
     'jest --globalSetup ./evil.js', 'jest --config=x', 'cargo test --manifest-path /tmp/Cargo.toml', 'cargo test -Z unstable', 'cargo test -p other',

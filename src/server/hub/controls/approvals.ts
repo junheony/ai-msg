@@ -290,7 +290,7 @@ export function createApprovals(deps: ApprovalsDeps) {
   let sweeping: Promise<unknown> | null = null;
 
   /** Moves one pending card to superseded/ with why (rename first, so a decide racing it finds it gone). */
-  const expire = async (id: string, reason: string): Promise<boolean> => {
+  const expire = async (id: string, reason: string, action: 'expired' | 'closed' = 'expired', by = 'msg-approvals'): Promise<boolean> => {
     const src = path.join(p.pending, `${id}.json`);
     await fs.mkdir(p.superseded, { recursive: true, mode: 0o700 });
     const claim = path.join(p.superseded, `.${id}.claim`);
@@ -298,9 +298,9 @@ export function createApprovals(deps: ApprovalsDeps) {
     let raw: Record<string, unknown> = {};
     try { raw = JSON.parse(await fs.readFile(claim, 'utf8')) as Record<string, unknown>; } catch { /* kept as it was */ }
     const at = now().toISOString();
-    await fs.writeFile(claim, JSON.stringify({ ...raw, expired: { reason, at, by: 'msg-approvals' } }, null, 2) + '\n', { mode: 0o600 });
+    await fs.writeFile(claim, JSON.stringify({ ...raw, expired: { reason, at, by } }, null, 2) + '\n', { mode: 0o600 });
     await fs.rename(claim, path.join(p.superseded, `${id}.json`));
-    await log({ ts: at, id, action: 'expired', from: raw.from, title: raw.title, reason });
+    await log({ ts: at, id, action, from: raw.from, title: raw.title, reason, ...(action === 'closed' ? { by } : {}) });
     return true;
   };
 
@@ -397,6 +397,11 @@ export function createApprovals(deps: ApprovalsDeps) {
       await log({ ts: now().toISOString(), id, action: 'restored', from: rest.from, title: rest.title });
       return true;
     },
+    /**
+     * Closes one pending card whose work is already done (its branch is merged), as "closed" in the log and moved to
+     * superseded/ — never as approved: nobody approved it, and no hook or resume may run for it.
+     */
+    close: (id: string, reason: string, by: string): Promise<boolean> => (ID_RE.test(id) ? expire(id, reason, 'closed', by) : Promise.resolve(false)),
     /** Approve or reject one pending request. 404 gone, 403 locked, 409 decided meanwhile. */
     async decide(id: string, status: 'approved' | 'rejected', note: string, by: string): Promise<ApprovalItem> {
       if (!ID_RE.test(id)) throw new ApprovalError(400, '잘못된 요청 id');

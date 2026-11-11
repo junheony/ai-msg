@@ -22,7 +22,7 @@ import { createDeployQueue, type DeployQueue } from './deployQueue';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { ApprovalItem, ApprovalsService } from './approvals';
+import { gitOf, keyOf, type ApprovalItem, type ApprovalsService } from './approvals';
 import { readMarks, writeMarks, type AutopilotMarks } from './autopilot-marks';
 import { gitMergeFact, workTreeOf } from './boss';
 import { DEFAULT_HUB_MODEL, explicitModel, scanOpenAiLimit, type ClaudeModel, type EngineId } from './engines';
@@ -466,6 +466,8 @@ export function createAutopilot(d: AutopilotDeps) {
       const aiMsgDirs = new Set([aiMsg, ...wts.map((w) => w.dir)]);
       const mentions = (a: ApprovalItem, branch: string, dir: string) => `${a.title}\n${a.detail}`.includes(branch) || `${a.title}\n${a.detail}`.includes(tilde(dir));
       let shipped = false;
+      /** F2: a card is closed only if it is a pr-merge for exactly this branch (its own git.head or key) — a mention in the text is not enough. */
+      const closesFor = (a: ApprovalItem, branch: string) => a.kind === 'pr-merge' && (gitOf(a)?.head === branch || keyOf(a) === `msg-boss:merge:${branch}`);
       /** ai-msg branches main already has: a blocked fix for one of them is done with. */
       const onMain = new Set<string>();
       const shipBlocked: { branch: string; dir: string; head: string; why: string; run: RunItem }[] = [];
@@ -478,9 +480,10 @@ export function createAutopilot(d: AutopilotDeps) {
           onMain.add(w.branch);
           // already on main: the merge requests for it are done with
           for (const a of related) {
+            if (!closesFor(a, w.branch)) continue;
             if (dry) { acts.push({ item: a.id, cls: 'approval', act: '정리 예정', result: `${w.branch} 는 이미 main 에 있음`, ok: true }); continue; }
             if (a.hook) continue;
-            await d.approvals.decide(a.id, 'approved', `msg-autopilot: ${w.branch} 가 이미 main 에 들어가 있어 정리 (오너 상시 MSG 머지 승인)`, 'msg-autopilot').catch(() => null);
+            await d.approvals.close(a.id, `msg-autopilot: ${w.branch} 가 이미 main 에 들어가 있어 닫음 (승인 아님)`, 'msg-autopilot').catch(() => false);
             acts.push({ item: a.id, cls: 'approval', act: '승인함 정리', result: `${w.branch} 는 이미 main 에 있음`, ok: true });
           }
           continue;
@@ -509,8 +512,8 @@ export function createAutopilot(d: AutopilotDeps) {
         acts.push({ item: w.branch, cls: 'done-unshipped', act: 'rebase → test → build → 머지 → 재시작', result: res.why, ok: res.ok });
         if (res.ok) {
           for (const a of related) {
-            if (a.hook) continue;
-            await d.approvals.decide(a.id, 'approved', `msg-autopilot: ${w.branch} 를 테스트·빌드 후 main 에 머지하고 ${unit} 재시작 (오너 상시 MSG 머지 승인)`, 'msg-autopilot').catch(() => null);
+            if (a.hook || !closesFor(a, w.branch)) continue;
+            await d.approvals.close(a.id, `msg-autopilot: ${w.branch} 를 테스트·빌드 후 main 에 머지하고 ${unit} 재시작 (승인 아님)`, 'msg-autopilot').catch(() => false);
             acts.push({ item: a.id, cls: 'approval', act: '승인함 정리', result: `${w.branch} 머지됨`, ok: true });
           }
         } else if (res.retry) {
