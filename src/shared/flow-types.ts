@@ -81,6 +81,37 @@ export interface FlowTargetsView {
   /** Partial-profit zone suggested while the flow is weakening. */ zone: { lo: number; hi: number } | null;
   asOf: number | null;
 }
+/* ───────── v3: 운전 뷰 — 전부 「추정」 ───────── */
+/** Every number in the driver view is an estimate from what the book / OI / tape show; this label travels with it. */
+export const DRIVER_LABEL = '추정' as const;
+export interface FlowSweepStep {
+  key: 'p2' | 'p5' | 'level';
+  /** `+2%` · `+5%` · `저항 0.2843` */ label: string; price: number; /** Signed fraction from the current price. */ dist: number;
+  /** USDT of market orders needed to take the visible book to `price`; a floor when `truncated`. */ cost: number | null; truncated: boolean;
+  /** Minutes to get there at the last 5분 / 15분 taker pace in this direction; null = no pressure that way (or no cost). */
+  minutes: { m5: number | null; m15: number | null };
+}
+export interface FlowSweepSide {
+  side: 'buy' | 'sell';
+  /** USDT per minute of taker net in this direction over the last 5분 / 15분 (0 when the flow runs the other way). */
+  pace: { m5: number; m15: number };
+  steps: FlowSweepStep[];
+}
+export interface FlowLiqCluster { side: 'short' | 'long'; price: number; lo: number; hi: number; dist: number; notional: number }
+export interface FlowLiqView { shorts: FlowLiqCluster[]; longs: FlowLiqCluster[]; basis: string }
+export type DistributionLevel = 'low' | 'watch' | 'high' | 'unknown';
+export interface FlowDistributionView {
+  /** 0–100; null while neither input is readable. */ score: number | null; level: DistributionLevel;
+  /** 0–1 each: large sells near the local high (share of large flow) and OI drop from its recent peak. */
+  parts: { largeSell: number | null; oiDrop: number | null };
+}
+export interface FlowDriverView {
+  label: typeof DRIVER_LABEL;
+  sweep: { up: FlowSweepSide; down: FlowSweepSide } | null;
+  liq: FlowLiqView | null;
+  distribution: FlowDistributionView;
+}
+
 export interface FlowUniverseView { at: number | null; symbols: { symbol: string; vol24: number | null }[] }
 
 export interface FlowSymbolView {
@@ -102,6 +133,7 @@ export interface FlowSymbolView {
   large: FlowLargeView;
   fundingView: FlowFundingView;
   targets: FlowTargetsView;
+  driver: FlowDriverView;
 }
 export interface FlowSnapshot {
   at: number;

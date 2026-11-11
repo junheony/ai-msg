@@ -5,10 +5,10 @@
  * thing it can change is the watch list: symbols, levels and the 5분 순매수 threshold (saved server-side, POST + CSRF).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FLOW_MAX_SYMBOLS, type FlowConfig, type FlowSnapshot, type FlowSymbolCfg, type FlowSymbolView } from '../../../shared/flow-types';
+import { FLOW_MAX_SYMBOLS, type FlowConfig, type FlowSnapshot, type FlowSweepSide, type FlowSymbolCfg, type FlowSymbolView } from '../../../shared/flow-types';
 import { readReplayPrefs } from '../replay/history';
 import { FLOW_POLL_MS, liveFlowApi, type FlowApi } from './api';
-import { age, buyShare, clock, depthScale, EVENT_LABEL, eventText, eventTone, evictCandidate, fundingNote, imbalance, levelRows, levelsText, OI_KIND_LABEL, OI_KIND_TONE, parseAmount, parseLevels, pct, price, qty, searchUniverse, sparkPath, SPOT_FLAG_LABEL, SPOT_FLAG_TONE, tone, until, usd, usdt, WALL_STATE_LABEL, wallEventText, wallSideLabel } from './flowModel';
+import { age, buyShare, clock, depthScale, DISTRIBUTION_LABEL, DISTRIBUTION_TONE, EVENT_LABEL, eventText, eventTone, evictCandidate, fundingNote, imbalance, levelRows, minutesText, partText, sweepCostText, levelsText, OI_KIND_LABEL, OI_KIND_TONE, parseAmount, parseLevels, pct, price, qty, searchUniverse, sparkPath, SPOT_FLAG_LABEL, SPOT_FLAG_TONE, tone, until, usd, usdt, WALL_STATE_LABEL, wallEventText, wallSideLabel } from './flowModel';
 import { TargetChart } from './TargetChart';
 import './flow.css';
 
@@ -191,6 +191,63 @@ function LargeBlock({ v }: { v: FlowSymbolView }) {
   );
 }
 
+function SweepTable({ side, title }: { side: FlowSweepSide; title: string }) {
+  return (
+    <div className="fw-tbl fw-sweep" role="table" aria-label={title} data-testid={`fw-sweep-${side.side}`}>
+      <div className="row head" role="row"><span role="columnheader">{title}</span><span role="columnheader">필요 금액</span><span role="columnheader">5분 속도</span><span role="columnheader">15분 속도</span></div>
+      {side.steps.map((st) => (
+        <div className="row" role="row" key={st.key}>
+          <span role="cell">{st.label} <small>{pct(st.dist, 1)}</small></span>
+          <span role="cell" className="strong">{sweepCostText(st)}</span>
+          <span role="cell">{minutesText(st.minutes.m5)}</span>
+          <span role="cell">{minutesText(st.minutes.m15)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function DriverBlock({ v }: { v: FlowSymbolView }) {
+  const d = v.driver, dist = d.distribution;
+  return (
+    <section className="fw-blk a-driver" aria-label="운전 뷰 (추정)" data-testid="fw-driver"><h4>운전 뷰 <em className="fw-est" data-testid="fw-driver-label">{d.label}</em> <small>보이는 호가 · OI · 체결로 어림한 값 — 확정 아님</small></h4>
+      <div className="fw-driver">
+        <div className="fw-dcol">
+          <h5>스윕 비용 <em className="fw-est">{d.label}</em></h5>
+          {d.sweep ? (
+            <>
+              <SweepTable side={d.sweep.up} title="매수 스윕 ↑" />
+              <SweepTable side={d.sweep.down} title="매도 스윕 ↓" />
+              <div className="fw-note"><span>속도 = 최근 테이커 순흐름이 그 방향일 때의 분당 금액 · 반대로 흐르면 —</span></div>
+            </>
+          ) : <div className="fw-none">호가창을 불러오는 중</div>}
+        </div>
+        <div className="fw-dcol" data-testid="fw-liq">
+          <h5>청산 밀집 <em className="fw-est">{d.label}</em></h5>
+          {d.liq ? (
+            <div className="fw-tbl" role="table" aria-label="청산 밀집 추정">
+              <div className="row head" role="row"><span role="columnheader">쪽</span><span role="columnheader">가격대</span><span role="columnheader">규모</span></div>
+              {[...d.liq.shorts, ...d.liq.longs].map((c) => (
+                <div className="row" role="row" key={`${c.side}${c.lo}`}>
+                  <span role="cell" className={`kind ${c.side === 'short' ? 'pos' : 'neg'}`}>{c.side === 'short' ? '숏 청산' : '롱 청산'}</span>
+                  <span role="cell">{price(c.lo)}–{price(c.hi)} <small>{pct(c.dist, 1)}</small></span>
+                  <span role="cell">{usd(c.notional)}</span>
+                </div>
+              ))}
+              <div className="fw-note"><span title={d.liq.basis}>{d.liq.basis}</span></div>
+            </div>
+          ) : <div className="fw-none">OI·시간봉을 모으는 중</div>}
+        </div>
+        <div className="fw-dcol" data-testid="fw-dist">
+          <h5>분산 점수 <em className="fw-est">{d.label}</em></h5>
+          <div className="fw-dscore"><b className={`big ${DISTRIBUTION_TONE[dist.level]}`}>{dist.score === null ? '—' : dist.score}</b><span className={`kind ${DISTRIBUTION_TONE[dist.level]}`}>{DISTRIBUTION_LABEL[dist.level]}</span></div>
+          <div className="fw-note"><span>고점 부근 큰 매도 비중 {partText(dist.parts.largeSell)}</span><span>고점 대비 OI 감소 {partText(dist.parts.oiDrop)}</span></div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function TargetsBlock({ v, candleColors }: { v: FlowSymbolView; candleColors: ReturnType<typeof readReplayPrefs>['candleColors'] }) {
   const t = v.targets, w = t.weakness;
   return (
@@ -273,6 +330,7 @@ function Panel({ v, now, onSave, onRemove, canRemove, candleColors }: { v: FlowS
         <LargeBlock v={v} />
       </div>
       <TargetsBlock v={v} candleColors={candleColors} />
+      <DriverBlock v={v} />
 
       <div className="fw-cols">
         <section className="fw-blk a-spark" aria-label="가격 흐름"><h4>최근 1시간 <small>1분 종가</small></h4><Spark points={v.spark} /></section>

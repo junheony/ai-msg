@@ -41,6 +41,7 @@ import { createSrPreviewReader } from './hub/srPreview';
 import { createBinanceAccountLive } from './hub/binanceAccount';
 import { createBinancePool, hostsFromEnv, poolFetchJson, poolFetchLike, RELAY_PORT_DEFAULT, startRelay } from './hub/binancePool';
 import { createFlowWatch } from './hub/flowWatch';
+import { createPumpCase } from './hub/pumpCase';
 import { csrfFor } from './hub/controls/http';
 import { createBinanceCoachLive } from './hub/binanceCoachLive';
 import { createLabService, fetchLabJson } from './hub/lab';
@@ -457,6 +458,8 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       entryCycle,
       // 실시간 플로우 감시: public streams through the same egress pool; the symbol list + levels live in <configDir>/flow-watch.json.
       flow: flowWatch,
+      // 운전 역분해: ~/job-pump-casestudy read in place (never copied into config/state, never written).
+      pump: createPumpCase({ root: path.join(cfg.home, 'job-pump-casestudy') }),
       // 내 바이낸스: read-only key from <configDir>/binance-readonly.env; nothing is read until the Trading room asks.
       binance: binanceAccount,
       // 포지션 코칭: the same cached account view + public FDV (CoinGecko, allowlist) + public closed 4h candles + the SR snapshot.

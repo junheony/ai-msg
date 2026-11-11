@@ -12,6 +12,7 @@ import { timingSafeEqual } from 'node:crypto';
 import type { FlowConfig, FlowEvent, FlowFeed, FlowSnapshot, FlowSpotView, FlowSymbolCfg, FlowSymbolView, FlowTargetsView, FlowUniverseView } from '../../shared/flow-types';
 import { FAPI_HOST, HOST_KO, SPOT_HOST, PoolBusyError, type BinancePool, type StreamEvent, type StreamHandle } from './binancePool';
 import { Book, changeOver, crossingKind, DEFAULT_FLOW_CONFIG, depthBands, FlowAgg, flowAlertStep, FlowConfigError, type FlowAlertState, heatChips, levelCrossings, parseFlowConfig, Spark, WINDOW_MS } from './flowCore';
+import { buildDriver } from './flowDriver';
 import { buildLevels, type Candle, flowWeakness, fundingCrowding, LargeTrades, oiPriceRows, profitZone, rTargets, spotCandidates, spotFlag, WallTracker } from './flowTrace';
 
 export const FLOW_PATH = '/api/hub/flow';
@@ -271,6 +272,7 @@ class Runner {
     const last24 = this.hourly.slice(-24), hi24 = last24.length ? Math.max(...last24.map((c) => c.h)) : null, lo24 = last24.length ? Math.min(...last24.map((c) => c.l)) : null;
     const large = this.large.summary(now, hi24 === null ? px : Math.max(hi24, px ?? 0), lo24 === null ? px : Math.min(lo24, px ?? Infinity));
     const p1h = px !== null ? this.spark.at(now - HOUR) : null;
+    const targets = this.targetsView(now, px, rows.find((r) => r.window === '15m')?.oi ?? null, large.threshold === null ? null : large.m15);
     return {
       symbol: this.cfg.symbol, cfg: this.cfg, price: this.price, priceAt: this.priceAt, mark: this.mark,
       windows: live ? { m1: this.agg.window(now, WINDOW_MS.m1), m5: this.agg.window(now, WINDOW_MS.m5), h1: this.agg.window(now, WINDOW_MS.h1) } : null,
@@ -284,7 +286,8 @@ class Runner {
       walls: px !== null ? this.walls.walls(px, now) : [], wallEvents: this.walls.events.slice(0, 12),
       large: { threshold: large.threshold, sample: large.sample, m5: large.m5, m15: large.m15, recent: large.recent },
       fundingView: fundingCrowding(this.fundingRate, this.mark, this.index, px !== null && p1h !== null && p1h > 0 ? px / p1h - 1 : null),
-      targets: this.targetsView(now, px, rows.find((r) => r.window === '15m')?.oi ?? null, large.threshold === null ? null : large.m15),
+      targets,
+      driver: buildDriver({ price: px, bids: this.book.ready ? this.book.bids : new Map(), asks: this.book.ready ? this.book.asks : new Map(), levels: targets.levels, m5: live ? this.agg.window(now, WINDOW_MS.m5) : null, m15: live ? this.agg.window(now, 15 * 60_000) : null, hist: this.oiHist, hourly: this.hourly, oiNow, large15: large.threshold === null ? null : large.m15 }),
     };
   }
   prune(): void { this.agg.prune(this.now()); this.spotAgg.prune(this.now()); this.large.prune(this.now()); }

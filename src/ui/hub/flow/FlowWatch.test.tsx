@@ -40,6 +40,19 @@ const view = (over: Partial<FlowSymbolView> = {}): FlowSymbolView => ({
     weakness: { dir: 'long', score: 2, active: true, signals: [{ key: 'net', label: '순매수 감소', on: true }, { key: 'oi', label: 'OI 감소', on: false }, { key: 'large', label: '고점 부근 큰 매도', on: true }] },
     zone: { lo: 0.289, hi: 0.292 }, asOf: T,
   },
+  driver: {
+    label: '추정',
+    sweep: {
+      up: { side: 'buy', pace: { m5: 400_000, m15: 100_000 }, steps: [
+        { key: 'p2', label: '+2%', price: 0.29, dist: 0.02, cost: 800_000, truncated: false, minutes: { m5: 2, m15: 8 } },
+        { key: 'level', label: '저항 0.2895', price: 0.2895, dist: 0.0183, cost: 700_000, truncated: false, minutes: { m5: 1.75, m15: 7 } },
+        { key: 'p5', label: '+5%', price: 0.2985, dist: 0.05, cost: 2_500_000, truncated: true, minutes: { m5: 6.25, m15: 25 } },
+      ] },
+      down: { side: 'sell', pace: { m5: 0, m15: 0 }, steps: [{ key: 'p2', label: '-2%', price: 0.2786, dist: -0.02, cost: 600_000, truncated: false, minutes: { m5: null, m15: null } }] },
+    },
+    liq: { shorts: [{ side: 'short', price: 0.3, lo: 0.2985, hi: 0.3015, dist: 0.055, notional: 1_200_000 }], longs: [{ side: 'long', price: 0.26, lo: 0.2585, hi: 0.2615, dist: -0.085, notional: 900_000 }], basis: '추정 근거' },
+    distribution: { score: 72, level: 'high', parts: { largeSell: 0.9, oiDrop: 0.5 } },
+  },
   ...over,
 });
 const snap = (symbols: FlowSymbolView[]): FlowSnapshot => ({ at: T, csrf: 'tok', config: { v: 1, symbols: symbols.map((s) => s.cfg) }, symbols, egress: 'AWS' });
@@ -64,6 +77,21 @@ describe('FlowWatch', () => {
     expect(within(p).getByTestId('fw-depth-1').textContent).not.toContain('≥');
     expect(within(p).getByText('펀딩 높음')).toBeTruthy();
     expect(within(p).getByTestId('fw-events-ARIAUSDT').textContent).toContain('0.2800 돌파');
+  });
+
+  it('driver view: every figure is labelled 추정, sweep cost + minutes, liquidation clusters and the distribution score', async () => {
+    render(<FlowWatch api={apiOf(snap([view()]))} />);
+    const p = await screen.findByTestId('fw-panel-ARIAUSDT');
+    const d = within(p).getByTestId('fw-driver');
+    expect(within(d).getByTestId('fw-driver-label').textContent).toBe('추정');
+    expect(d.querySelectorAll('.fw-est').length).toBeGreaterThanOrEqual(4); // block + 3 column headings
+    const buy = within(d).getByTestId('fw-sweep-buy').textContent!;
+    expect(buy).toContain('+2%'); expect(buy).toContain('$800.0K'); expect(buy).toContain('2분'); expect(buy).toContain('8분'); expect(buy).toContain('≥ $2.50M');
+    expect(within(d).getByTestId('fw-sweep-sell').textContent).toContain('—'); // flow not selling: no minutes
+    expect(within(d).getByTestId('fw-liq').textContent).toMatch(/\$1\.20M/);
+    const dist = within(d).getByTestId('fw-dist').textContent!;
+    expect(dist).toContain('72'); expect(dist).toContain('90%');
+    expect(d.textContent).not.toMatch(/RSI|이동평균|MA\s?크로스/);
   });
 
   it('lists each event once and shows an empty state', async () => {

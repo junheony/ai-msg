@@ -1,5 +1,5 @@
 /** 실시간 플로우 감시 — formatting and small derivations for the page (pure, tested in flowModel.test.ts). */
-import type { FlowDepthBand, FlowEvent, FlowFundingView, FlowSymbolCfg, FlowWall, FlowWallEvent, FlowWindowView, OiPriceKind, SpotFlag } from '../../../shared/flow-types';
+import type { DistributionLevel, FlowDepthBand, FlowEvent, FlowFundingView, FlowSweepStep, FlowSymbolCfg, FlowWall, FlowWallEvent, FlowWindowView, OiPriceKind, SpotFlag } from '../../../shared/flow-types';
 
 export const FLOW_HASH = '#flow';
 export const isFlowHash = (hash: string): boolean => hash === FLOW_HASH;
@@ -146,3 +146,20 @@ export function evictCandidate(watched: readonly string[], viewOrder: readonly s
   const pool = watched.filter((s) => s !== current);
   return pool.length ? [...pool].sort((a, b) => rank(a) - rank(b))[0]! : null;
 }
+
+/* ───────── v3: 운전 뷰 — every figure is an estimate (추정) ───────── */
+
+export const DISTRIBUTION_LABEL: Record<DistributionLevel, string> = { low: '낮음', watch: '주의', high: '높음', unknown: '모으는 중' };
+export const DISTRIBUTION_TONE: Record<DistributionLevel, 'pos' | 'neg' | 'warn' | ''> = { low: '', watch: 'warn', high: 'neg', unknown: '' };
+/** Minutes to sweep at the taker pace: `—` when the flow is not pushing that way, `<1분`, `12분`, `1시간 5분`, `10시간+`. */
+export function minutesText(m: number | null): string {
+  if (m === null || !Number.isFinite(m)) return '—';
+  if (m < 1) return '<1분';
+  if (m >= 600) return '10시간+';
+  const r = Math.round(m);
+  return r >= 60 ? `${Math.floor(r / 60)}시간 ${r % 60}분` : `${r}분`;
+}
+/** `$1.23M`, or `≥ $1.23M` when the book we hold ends before the target (a floor). */
+export const sweepCostText = (s: Pick<FlowSweepStep, 'cost' | 'truncated'>): string => (s.cost === null ? '—' : `${s.truncated ? '≥ ' : ''}${usd(s.cost)}`);
+/** `0–1` part → `90%`; null while unreadable. */
+export const partText = (v: number | null): string => (v === null ? '—' : `${Math.round(v * 100)}%`);
