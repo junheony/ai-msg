@@ -5,7 +5,7 @@ import path from 'node:path';
 import { jobNameOf, mergeActivity, parseActivity, readActivity } from './activity';
 import { createApprovals } from './approvals';
 import { createJobs, reportStatus, reportSummary, statusReason, type ProcInfo, type RunItem } from './jobs';
-import { createLoop, execCap, kstDay, parseConfig, type Pick } from './loop';
+import { createLoop, execCap, kstDay, parseConfig, type LoopDecision, type Pick } from './loop';
 import { parsePick } from './loop-live';
 import { createRouter } from './router';
 import { briefWorkDir, draftNext, failureKey, nextItems, risksOf } from './next';
