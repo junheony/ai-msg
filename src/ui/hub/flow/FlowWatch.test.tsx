@@ -147,6 +147,10 @@ describe('FlowWatch', () => {
     expect(within(p).getByTestId('fw-walls').textContent).toContain('매도벽');
     expect(within(p).getByTestId('fw-wall-events').textContent).toContain('스푸핑 의심');
     expect(within(p).getByTestId('fw-large-recent').textContent).toContain('고점 부근');
+    expect(within(p).getByTestId('fw-large-recent').textContent).toContain('$80.0K');
+    expect(within(p).getByTestId('fw-large-recent').textContent).toContain('281K개 @ 0.2843');
+    expect(within(p).getByTestId('fw-large').textContent).toContain('$700.0K');
+    expect(p.textContent).toContain('기준 ≥ $25.0K');
     expect(within(p).getByTestId('fw-weak').textContent).toContain('플로우 약화');
     expect(within(p).getByTestId('fw-zone').textContent).toContain('0.2890–0.2920');
     expect(within(p).getByTestId('fw-crowd').textContent).toContain('롱 쏠림');

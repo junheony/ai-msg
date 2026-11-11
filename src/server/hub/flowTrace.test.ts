@@ -150,24 +150,45 @@ describe('LargeTrades', () => {
     const lt = new LargeTrades(); fill(lt, 50);
     expect(lt.summary(T, 11, 9)).toMatchObject({ threshold: null, sample: 50 });
   });
-  it('sets the cut at the symbol\'s own top percentile, so a tiny tape gets a tiny cut', () => {
+  it('sets the cut at the symbol\'s own top percentile, but never below the $20,000 floor', () => {
     const small = new LargeTrades(), big = new LargeTrades();
     fill(small, 300); for (let i = 0; i < 300; i++) big.add(T - 20 * MIN + i * 1000, 10, 1_000_000 + i * 1000, i % 2 === 0);
-    expect(small.threshold(T).value!).toBeLessThan(200);
+    expect(small.threshold(T).value!).toBe(20_000);
     expect(big.threshold(T).value!).toBeGreaterThan(1_000_000);
   });
   it('sums large buys and sells per window and breaks out sells near the high', () => {
-    const lt = new LargeTrades(); fill(lt, 300, [{ q: 5000, m: false, p: 10 }, { q: 8000, m: true, p: 10.9 }, { q: 7000, m: true, p: 9 }]);
+    const lt = new LargeTrades(); fill(lt, 300, [{ q: 25_000, m: false, p: 10 }, { q: 28_000, m: true, p: 10.9 }, { q: 27_000, m: true, p: 9 }]);
     const s = lt.summary(T, 11, 8.5);
     expect(s.threshold).not.toBeNull();
-    expect(s.m5.buy).toBe(5000); expect(s.m5.sell).toBe(15000);
-    expect(s.m5.sellNearHigh).toBe(8000); expect(s.m5.buyCount).toBe(1); expect(s.m5.sellCount).toBe(2);
-    expect(s.recent[0]).toMatchObject({ side: 'sell', quote: 7000, nearHigh: false });
-    expect(s.recent.find((r) => r.quote === 8000)!.nearHigh).toBe(true);
+    expect(s.m5.buy).toBe(25_000); expect(s.m5.sell).toBe(55_000);
+    expect(s.m5.sellNearHigh).toBe(28_000); expect(s.m5.buyCount).toBe(1); expect(s.m5.sellCount).toBe(2);
+    expect(s.recent[0]).toMatchObject({ side: 'sell', quote: 27_000, nearHigh: false });
+    expect(s.recent.find((r) => r.quote === 28_000)!.nearHigh).toBe(true);
+  });
+  it('never calls a print under the $20,000 floor large, even when it is the tape\'s top 1 %', () => {
+    const lt = new LargeTrades(); fill(lt, 300, [{ q: 1700, m: false }, { q: 19_999, m: true }, { q: 20_000, m: true }]);
+    expect(lt.threshold(T).value).toBe(20_000);
+    const s = lt.summary(T, 11, 9);
+    expect(s.m5.buyCount).toBe(0); expect(s.m5.sell).toBe(20_000); expect(s.recent).toHaveLength(1);
+  });
+  it('uses the tape\'s own top 1 % once that is above the floor', () => {
+    const lt = new LargeTrades(); for (let i = 0; i < 300; i++) lt.add(T - 20 * MIN + i * 1000, 10, 100_000 + i * 100, i % 2 === 0);
+    expect(lt.threshold(T).value!).toBeGreaterThan(120_000);
+  });
+  it('sums same-millisecond same-taker-side aggTrades before comparing, but not opposite sides or other ms', () => {
+    const lt = new LargeTrades(); fill(lt, 300);
+    const t = T - 30_000;
+    lt.add(t, 0.29, 9000, false); lt.add(t, 0.29, 7000, false); lt.add(t, 0.29, 5000, true); lt.add(t + 1, 0.29, 9000, false);
+    const s = lt.summary(T, 11, 9);
+    expect(s.m5.buy).toBe(0); expect(s.m5.buyCount).toBe(0);
+    const u = new LargeTrades(); fill(u, 300);
+    u.add(t, 0.29, 9000, false); u.add(t, 0.29, 5000, true); u.add(t, 0.29, 7000, false); u.add(t, 0.29, 6000, false); // 22,000 buy in one ms → large
+    const s2 = u.summary(T, 11, 9);
+    expect(s2.m5.buy).toBe(22_000); expect(s2.m5.buyCount).toBe(1); expect(s2.m5.sellCount).toBe(0);
   });
   it('keeps a window boundary: a large trade 10 minutes ago is in the 15m sum only', () => {
-    const lt = new LargeTrades(); fill(lt, 300); lt.add(T - 10 * MIN, 10, 9000, false);
-    const s = lt.summary(T, 11, 8); expect(s.m5.buy).toBe(0); expect(s.m15.buy).toBe(9000);
+    const lt = new LargeTrades(); fill(lt, 300); lt.add(T - 10 * MIN, 10, 29_000, false);
+    const s = lt.summary(T, 11, 8); expect(s.m5.buy).toBe(0); expect(s.m15.buy).toBe(29_000);
   });
 });
 

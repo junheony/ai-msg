@@ -16,6 +16,16 @@ export function usdt(v: number | null | undefined, signed = false): string {
   if (a >= 1e3) return `${sign}${nf(a / 1e3, 1)}K`;
   return `${sign}${nf(a, 0)}`;
 }
+/** USDT notional with a unit: `$20.5K`. */
+export function usd(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '—';
+  const a = Math.abs(v);
+  return a >= 1e3 && a < 1e6 ? `${v < 0 ? '-' : ''}$${nf(a / 1e3, 1)}K` : `${v < 0 ? '-' : ''}$${usdt(a)}`;
+}
+/** Base-asset quantity (notional / price) for the small side note: `70.5K`. */
+export function qty(notional: number, px: number): string {
+  return px > 0 && Number.isFinite(notional) ? usdt(notional / px) : '—';
+}
 /** A price with the decimals its size needs (BTC 77,257.6 · ARIA 0.2843 · tiny 0.00001234). */
 export function price(v: number | null | undefined): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return '—';

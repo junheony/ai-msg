@@ -146,3 +146,64 @@
   .fw-walls li em { grid-column: 1 / -1; }
   .fw-tbl .row { grid-template-columns: 44px repeat(auto-fit, minmax(0, 1fr)); gap: 4px; }
 }
+
+/* 한 화면 — 노트북(≥1100×680)에서는 페이지가 스크롤되지 않고, 차트 · 플로우 · OI/펀딩 · 호가 · 벽 · 큰 체결 · 목표가가 한꺼번에 보인다.
+   스크롤은 각 블록 안의 목록만. 더 작은 화면은 위의 세로 스택 그대로. */
+@media (min-width: 1100px) and (min-height: 680px) {
+  .hub-main:has(> .hub-page.fw-fit) { overflow: hidden; }
+  .hub-page.fw-fit { height: 100%; min-height: 0; padding: 0 20px 10px; overflow: hidden; }
+  .hub-page.fw-fit { gap: 0; }
+  .hub-page.fw-fit > .ph { margin: 0 -20px; padding: 6px 24px 0; }
+  .hub-page.fw-fit > .tr-tabs { margin: 0; }
+  .hub-page.fw-fit > .foot { display: none; }
+  .hub-page.fw-fit > .ph h1 { font-size: 18px; }
+  .hub-page.fw-fit .fw { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .hub-page.fw-fit .fw > .sh { padding: 4px 2px; }
+  .hub-page.fw-fit .fw-body { flex: 1; min-height: 0; gap: 6px; padding-top: 0; padding-bottom: 0; }
+  .hub-page.fw-fit .fw-chips button { height: 28px; }
+  .fw-fit .fw-panel { flex: 1; min-height: 0; padding: 8px 10px; gap: 6px; overflow: hidden; display: grid; grid-template-columns: 1fr 1fr 1.05fr 1.05fr; grid-template-rows: auto auto auto repeat(12, minmax(0, 1fr)); column-gap: 10px; row-gap: 4px; }
+  .fw-fit .fw-panel > .fw-head, .fw-fit .fw-panel > .fw-heat, .fw-fit .fw-panel > .fw-cards, .fw-fit .fw-panel > .fw-set { grid-column: 1 / -1; }
+  .fw-fit .fw-panel > .fw-head { grid-row: 1; }
+  .fw-fit .fw-panel > .fw-heat { grid-row: 2; }
+  .fw-fit .fw-panel > .fw-cards { grid-row: 3; }
+  .fw-fit .fw-panel > .fw-set { grid-row: 4 / span 12; z-index: 2; background: var(--bg); overflow: auto; }
+  .fw-fit .fw-panel > .fw-cols { display: contents; }
+  .fw-fit .fw-blk { min-height: 0; overflow: auto; gap: 4px; }
+  .fw-fit .a-chart { grid-column: 1 / 3; grid-row: 4 / span 8; overflow: hidden; }
+  .fw-fit .a-events { grid-column: 1; grid-row: 12 / span 4; }
+  .fw-fit .a-levels { grid-column: 2; grid-row: 12 / span 4; }
+  .fw-fit .a-depth { grid-column: 3; grid-row: 4 / span 4; }
+  .fw-fit .a-oi { grid-column: 3; grid-row: 8 / span 4; }
+  .fw-fit .a-spot { grid-column: 3; grid-row: 12 / span 4; }
+  .fw-fit .a-walls { grid-column: 4; grid-row: 4 / span 6; }
+  .fw-fit .a-large { grid-column: 4; grid-row: 10 / span 6; }
+  .fw-fit .a-spark { display: none; }
+  .fw-fit .fw-panel > .fw-set ~ .a-chart, .fw-fit .fw-panel > .fw-set ~ * { z-index: auto; }
+  .fw-fit .a-chart .fw-chart { flex: 1 1 0; height: auto !important; min-height: 0; }
+  .fw-fit .fw-blk h4 { font-size: var(--fs-xs); }
+  .fw-fit .fw-blk h4 small { display: inline-block; }
+  .fw-fit .fw-head { align-items: center; gap: 4px 16px; }
+  .fw-fit .fw-id { flex-direction: row; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .fw-fit .fw-id h3 { font-size: var(--fs-md); }
+  .fw-fit .fw-price { flex-direction: row; align-items: baseline; gap: 10px; }
+  .fw-fit .fw-price b { font-size: 28px; }
+  .fw-fit .fw-price small { margin: 0; }
+  .fw-fit .fw-heat li { padding: 0 6px; }
+  .fw-fit .fw-cards { gap: 8px; }
+  .fw-fit .fw-card { padding: 6px 10px; gap: 2px; }
+  .fw-fit .fw-card .big { font-size: 20px; }
+  .fw-fit .fw-card .sub { gap: 0 8px; }
+  .fw-fit .fw-depth .side { height: 18px; }
+  .fw-fit .fw-depth .row { padding: 1px 0; }
+  .fw-fit .fw-tbl .row { padding: 2px 0; }
+  .fw-fit .fw-walls li { padding: 2px 0; }
+  .fw-fit .fw-events { max-height: none; flex: 1 1 0; min-height: 0; overflow: auto; margin-top: 0; }
+  .fw-fit .fw-events li { padding: 2px 0; }
+  .fw-fit .fw-levels li { padding: 1px 2px; }
+}
+@media (min-width: 1100px) and (min-height: 680px) {
+  .fw-fit .fw-card { overflow: hidden; }
+  .fw-fit .fw-card .sub { flex-wrap: nowrap; }
+  .fw-fit .fw-card .sub em { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .fw-fit .fw-card .sub em:only-child, .fw-fit .fw-card .sub em:last-child { flex: 0 1 auto; }
+}

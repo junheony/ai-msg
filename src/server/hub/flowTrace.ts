@@ -150,11 +150,12 @@ export class WallTracker {
 
 /* ───────── large trades ───────── */
 
-export const LARGE = { quantile: 0.99, sampleMs: 30 * MIN, minSample: 100, keepMs: 60 * MIN, cap: 40_000, nearPct: 0.015, recent: 8, cacheMs: 5_000 } as const;
+export const LARGE = { quantile: 0.99, sampleMs: 30 * MIN, minSample: 100, floorUsdt: 20_000, keepMs: 60 * MIN, cap: 40_000, nearPct: 0.015, recent: 8, cacheMs: 5_000 } as const;
 interface Trade { t: number; p: number; q: number; m: boolean }
 /**
- * Large = in the top 1 % of this symbol's own trade sizes over the last 30 minutes (needs ≥ 100 trades first), so a small
- * cap and a major are judged against their own tape. Sums buy vs sell per window; large sells printed within 1.5 % of the
+ * Large = notional ≥ max(top 1 % of this symbol's own trade sizes over the last 30 minutes, $20,000 floor); the percentile
+ * needs ≥ 100 trades first (until then no threshold). The floor keeps a tape of small prints from calling a few hundred USDT
+ * "large". aggTrades of the same millisecond and the same taker side are one market order and are summed before comparing. Sums buy vs sell per window; large sells printed within 1.5 % of the
  * recent high (and large buys within 1.5 % of the recent low) are broken out.
  */
 export class LargeTrades {
@@ -162,6 +163,13 @@ export class LargeTrades {
   private cut: { at: number; value: number | null; n: number } = { at: 0, value: null, n: 0 };
   add(t: number, price: number, quote: number, buyerMaker: boolean): void {
     if (!(quote > 0)) return;
+    for (let i = this.trades.length - 1; i >= 0 && this.trades[i]!.t === t; i--) {
+      const last = this.trades[i]!;
+      if (last.m !== buyerMaker) continue;
+      const n = last.q + quote;
+      last.p = (last.p * last.q + price * quote) / n; last.q = n; this.cut.at = 0;
+      return;
+    }
     this.trades.push({ t, p: price, q: quote, m: buyerMaker });
     if (this.trades.length > LARGE.cap) this.trades.splice(0, this.trades.length - LARGE.cap);
   }
@@ -175,7 +183,8 @@ export class LargeTrades {
     if (now - this.cut.at < LARGE.cacheMs && this.cut.at) return this.cut;
     const from = now - LARGE.sampleMs;
     const q = this.trades.filter((x) => x.t >= from).map((x) => x.q).sort((a, b) => a - b);
-    const value = q.length >= LARGE.minSample ? q[Math.min(q.length - 1, Math.floor(q.length * LARGE.quantile))]! : null;
+    const pct = q.length >= LARGE.minSample ? q[Math.min(q.length - 1, Math.floor(q.length * LARGE.quantile))]! : null;
+    const value = pct === null ? null : Math.max(pct, LARGE.floorUsdt);
     this.cut = { at: now, value, n: q.length };
     return this.cut;
   }

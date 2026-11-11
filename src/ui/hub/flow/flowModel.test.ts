@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buyShare, depthScale, eventText, evictCandidate, fundingNote, searchUniverse, isFlowHash, levelRows, levelsText, parseAmount, parseLevels, pct, price, sparkPath, tone, until, usdt } from './flowModel';
+import { buyShare, depthScale, eventText, evictCandidate, fundingNote, searchUniverse, isFlowHash, levelRows, levelsText, parseAmount, parseLevels, pct, price, sparkPath, tone, until, usd, usdt, qty } from './flowModel';
 
 describe('flowModel', () => {
   it('formats USDT amounts', () => {
@@ -9,6 +9,8 @@ describe('flowModel', () => {
     expect(usdt(45_600)).toBe('46K');
     expect(usdt(789)).toBe('789');
     expect(usdt(null)).toBe('—');
+    expect(usd(20_500)).toBe('$20.5K'); expect(usd(1_234_567)).toBe('$1.23M'); expect(usd(825)).toBe('$825'); expect(usd(null)).toBe('—');
+    expect(qty(825, 0.2908)).toBe('2.8K'); expect(qty(5, 0)).toBe('—');
   });
   it('formats prices and percentages', () => {
     expect(price(77257.6)).toBe('77,257.6');

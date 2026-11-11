@@ -459,7 +459,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
     </>
   );
   return (
-    <div className="hub-page" data-testid={`hub-mode-${modeKey}`} data-mode={modeKey}>
+    <div className={flowView ? 'hub-page fw-fit' : 'hub-page'} data-testid={`hub-mode-${modeKey}`} data-mode={modeKey}>
       <header className="ph">
         <span className="mode-ico"><HubIcon name={def.icon} size={18} /></span>
         <h1>{mode?.name ?? def.label}</h1>

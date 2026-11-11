@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FLOW_MAX_SYMBOLS, type FlowConfig, type FlowSnapshot, type FlowSymbolCfg, type FlowSymbolView } from '../../../shared/flow-types';
 import { readReplayPrefs } from '../replay/history';
 import { FLOW_POLL_MS, liveFlowApi, type FlowApi } from './api';
-import { age, buyShare, clock, depthScale, EVENT_LABEL, eventText, eventTone, evictCandidate, fundingNote, imbalance, levelRows, levelsText, OI_KIND_LABEL, OI_KIND_TONE, parseAmount, parseLevels, pct, price, searchUniverse, sparkPath, SPOT_FLAG_LABEL, SPOT_FLAG_TONE, tone, until, usdt, WALL_STATE_LABEL, wallEventText, wallSideLabel } from './flowModel';
+import { age, buyShare, clock, depthScale, EVENT_LABEL, eventText, eventTone, evictCandidate, fundingNote, imbalance, levelRows, levelsText, OI_KIND_LABEL, OI_KIND_TONE, parseAmount, parseLevels, pct, price, qty, searchUniverse, sparkPath, SPOT_FLAG_LABEL, SPOT_FLAG_TONE, tone, until, usd, usdt, WALL_STATE_LABEL, wallEventText, wallSideLabel } from './flowModel';
 import { TargetChart } from './TargetChart';
 import './flow.css';
 
@@ -111,7 +111,7 @@ function Settings({ cfg, onSave, onClose }: { cfg: FlowSymbolCfg; onSave: (c: Fl
 
 function OiPriceBlock({ v }: { v: FlowSymbolView }) {
   return (
-    <section className="fw-blk" aria-label="OI와 가격"><h4>OI × 가격 <small>구간별 네 가지 해석</small></h4>
+    <section className="fw-blk a-oi" aria-label="OI와 가격"><h4>OI × 가격 <small>구간별 네 가지 해석</small></h4>
       <div className="fw-tbl" role="table" aria-label="OI와 가격 구간별 해석" data-testid="fw-oiprice">
         <div className="row head" role="row"><span role="columnheader">구간</span><span role="columnheader">가격</span><span role="columnheader">OI</span><span role="columnheader">해석</span></div>
         {v.oiPrice.map((r) => (
@@ -132,7 +132,7 @@ function SpotBlock({ v }: { v: FlowSymbolView }) {
   const stateNote = sp.state === 'none' ? '현물 마켓 없음 (n/a)' : sp.state === 'loading' ? '현물 데이터를 불러오는 중' : sp.state === 'error' ? '현물 데이터를 못 받고 있어요' : null;
   const rows: [string, typeof sp.fut.m5, typeof sp.fut.m5 | null][] = [['5분', sp.fut.m5, sp.spot?.m5 ?? null], ['15분', sp.fut.m15, sp.spot?.m15 ?? null]];
   return (
-    <section className="fw-blk" aria-label="현물 대 선물"><h4>현물 vs 선물 <small>테이커 순매수 (분봉 기준)</small></h4>
+    <section className="fw-blk a-spot" aria-label="현물 대 선물"><h4>현물 vs 선물 <small>테이커 순매수 (분봉 기준)</small></h4>
       <div className="fw-tbl spot" role="table" aria-label="현물 선물 테이커 흐름" data-testid="fw-spot">
         <div className="row head" role="row"><span role="columnheader">구간</span><span role="columnheader">선물 순매수</span><span role="columnheader">현물 순매수</span></div>
         {rows.map(([k, f, s]) => (
@@ -150,7 +150,7 @@ function SpotBlock({ v }: { v: FlowSymbolView }) {
 
 function WallsBlock({ v }: { v: FlowSymbolView }) {
   return (
-    <section className="fw-blk" aria-label="호가 벽"><h4>호가 벽 <small>30초 스냅샷 + 실시간 호가 · 사라짐은 가격이 닿았는지로 구분</small></h4>
+    <section className="fw-blk a-walls" aria-label="호가 벽"><h4>호가 벽 <small>30초 스냅샷 + 실시간 호가 · 사라짐은 가격이 닿았는지로 구분</small></h4>
       {v.walls.length === 0 ? <div className="fw-none">눈에 띄는 벽이 없어요</div> : (
         <ul className="fw-walls" data-testid="fw-walls">
           {v.walls.map((w) => (
@@ -170,21 +170,21 @@ function WallsBlock({ v }: { v: FlowSymbolView }) {
 function LargeBlock({ v }: { v: FlowSymbolView }) {
   const L = v.large;
   return (
-    <section className="fw-blk" aria-label="큰 체결"><h4>큰 체결 <small>{L.threshold === null ? '기준 모으는 중' : `이 코인의 상위 1% 기준 ≥ ${usdt(L.threshold)}`}</small></h4>
+    <section className="fw-blk a-large" aria-label="큰 체결"><h4>큰 체결 <small>{L.threshold === null ? '기준 모으는 중' : `기준 ≥ ${usd(L.threshold)} (상위 1% · 최소 $20K)`}</small></h4>
       <div className="fw-tbl" role="table" aria-label="큰 체결 구간 합계" data-testid="fw-large">
         <div className="row head" role="row"><span role="columnheader">구간</span><span role="columnheader">큰 매수</span><span role="columnheader">큰 매도</span><span role="columnheader">고점 부근 매도</span></div>
         {([['5분', L.m5], ['15분', L.m15]] as const).map(([k, w]) => (
           <div className="row" role="row" key={k}>
             <span role="cell">{k}</span>
-            <span role="cell" className="pos">{usdt(w.buy)} <small>{w.buyCount}건</small></span>
-            <span role="cell" className="neg">{usdt(w.sell)} <small>{w.sellCount}건</small></span>
-            <span role="cell" className={w.sellNearHigh > 0 ? 'neg strong' : ''}>{w.sellNearHigh > 0 ? usdt(w.sellNearHigh) : '—'}</span>
+            <span role="cell" className="pos">{usd(w.buy)} <small>{w.buyCount}건</small></span>
+            <span role="cell" className="neg">{usd(w.sell)} <small>{w.sellCount}건</small></span>
+            <span role="cell" className={w.sellNearHigh > 0 ? 'neg strong' : ''}>{w.sellNearHigh > 0 ? usd(w.sellNearHigh) : '—'}</span>
           </div>
         ))}
       </div>
       {L.recent.length > 0 && (
         <ul className="fw-events walls" data-testid="fw-large-recent">
-          {L.recent.map((t) => <li key={`${t.at}${t.price}${t.quote}`}><time>{clock(t.at)}</time><b className={t.side === 'buy' ? 'pos' : 'neg'}>{t.side === 'buy' ? '큰 매수' : '큰 매도'}</b><span>{usdt(t.quote)} @ {price(t.price)}{t.side === 'sell' && t.nearHigh ? <em className="chip neg">고점 부근</em> : null}{t.side === 'buy' && t.nearLow ? <em className="chip pos">저점 부근</em> : null}</span></li>)}
+          {L.recent.map((t) => <li key={`${t.at}${t.price}${t.quote}`}><time>{clock(t.at)}</time><b className={t.side === 'buy' ? 'pos' : 'neg'}>{t.side === 'buy' ? '큰 매수' : '큰 매도'}</b><span>{usd(t.quote)} <small>{qty(t.quote, t.price)}개 @ {price(t.price)}</small>{t.side === 'sell' && t.nearHigh ? <em className="chip neg">고점 부근</em> : null}{t.side === 'buy' && t.nearLow ? <em className="chip pos">저점 부근</em> : null}</span></li>)}
         </ul>
       )}
     </section>
@@ -194,7 +194,7 @@ function LargeBlock({ v }: { v: FlowSymbolView }) {
 function TargetsBlock({ v, candleColors }: { v: FlowSymbolView; candleColors: ReturnType<typeof readReplayPrefs>['candleColors'] }) {
   const t = v.targets, w = t.weakness;
   return (
-    <section className="fw-blk wide" aria-label="목표가 후보"><h4>목표가 후보 <small>1시간봉 · 이전 고저점 · 매물대 · 진입/손절 기준 R · 띠에 마우스를 올리면 설명</small></h4>
+    <section className="fw-blk wide a-chart" aria-label="목표가 후보"><h4>목표가 후보 <small>1시간봉 · 이전 고저점 · 매물대 · 진입/손절 기준 R · 띠에 마우스를 올리면 설명</small></h4>
       <div className={`fw-weak ${w.active ? 'on' : ''}`} data-testid="fw-weak">
         <b>{w.active ? '플로우 약화' : '플로우 유지'}</b>
         <span>{w.dir === 'long' ? '롱' : '숏'} 기준 {w.score}/3</span>
@@ -244,8 +244,8 @@ function Panel({ v, now, onSave, onRemove, canRemove, candleColors }: { v: FlowS
       </div>
 
       <div className="fw-cols">
-        <section className="fw-blk" aria-label="호가창 깊이"><h4>호가창 깊이 <small>현재가 기준 · 한쪽 물량</small></h4><Depth v={v} /></section>
-        <section className="fw-blk" aria-label="알림 레벨">
+        <section className="fw-blk a-depth" aria-label="호가창 깊이"><h4>호가창 깊이 <small>현재가 기준 · 한쪽 물량</small></h4><Depth v={v} /></section>
+        <section className="fw-blk a-levels" aria-label="알림 레벨">
           <h4>알림 레벨 <small>플로우 ≥ {usdt(v.cfg.flowThreshold)}</small></h4>
           {levels.length === 0 ? <div className="fw-none">레벨이 없어요</div> : (
             <ul className="fw-levels">
@@ -275,8 +275,8 @@ function Panel({ v, now, onSave, onRemove, canRemove, candleColors }: { v: FlowS
       <TargetsBlock v={v} candleColors={candleColors} />
 
       <div className="fw-cols">
-        <section className="fw-blk" aria-label="가격 흐름"><h4>최근 1시간 <small>1분 종가</small></h4><Spark points={v.spark} /></section>
-        <section className="fw-blk" aria-label="이벤트 피드">
+        <section className="fw-blk a-spark" aria-label="가격 흐름"><h4>최근 1시간 <small>1분 종가</small></h4><Spark points={v.spark} /></section>
+        <section className="fw-blk a-events" aria-label="이벤트 피드">
           <h4>이벤트 <small>레벨 돌파·이탈, 5분 순매수 기준 초과</small></h4>
           {v.events.length === 0 ? <div className="fw-none">아직 없어요 · 화면을 열어 둔 동안 기록돼요</div> : (
             <ul className="fw-events" data-testid={`fw-events-${v.symbol}`}>
