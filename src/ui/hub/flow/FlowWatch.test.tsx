@@ -151,6 +151,10 @@ describe('FlowWatch', () => {
     expect(t('fw-rb-wall-ask')).toContain('0.29'); expect(t('fw-rb-wall-ask')).toContain('450K'); expect(t('fw-rb-wall-bid')).toBe('매수———');
     expect(t('fw-rb-sweep-p2')).toBe('±2%$800.0K$600.0K'); expect(t('fw-rb-sweep-p5')).toBe('±5%≥ $2.50M—');
     expect(t('fw-rb-large-5m')).toBe('5m300K700K'); expect(t('fw-rb-large-15m')).toBe('15m900K1.10M');
+    // 핵심 5개는 접는 칸 밖, 나머지(1분·OI 15m·깊이·스윕 ±5%·큰 체결·분산)는 접는 칸 안
+    const core = within(p).getByTestId('fw-rail-core'), more = within(p).getByTestId('fw-rail-more');
+    for (const id of ['fw-rb-net-5m', 'fw-rb-net-1h', 'fw-rb-oi-5m', 'fw-rb-oi-1h', 'fw-rb-sweep-p2', 'fw-rb-wall-ask', 'fw-rb-wall-bid', 'fw-rb-funding']) expect(within(core).getByTestId(id)).toBeTruthy();
+    for (const id of ['fw-rb-net-1m', 'fw-rb-oi-15m', 'fw-rb-depth-2', 'fw-rb-sweep-p5', 'fw-rb-large-5m', 'fw-rb-dist']) { expect(within(more).getByTestId(id)).toBeTruthy(); expect(within(core).queryByTestId(id)).toBeNull(); }
     expect(t('fw-rb-dist')).toContain('72 · 높음');
     expect(within(rail).getAllByTestId('fw-rb-event').length).toBeLessThanOrEqual(5);
     expect(within(rail).getAllByTestId('fw-rb-event').map((x) => x.textContent).join('|')).toContain('0.2800 돌파');
