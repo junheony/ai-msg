@@ -28,8 +28,6 @@ export const HUB_MODES: readonly HubModeDef[] = [
   { id: 'stable', label: '스테이블 후원', short: '스테이블', icon: 'coin' },
   { id: 'payback', label: 'Payback', short: 'Payback', icon: 'coin' },
   { id: 'stock', label: 'Stock Terminal', short: 'Stock', icon: 'chart' },
-  { id: 'payback', label: 'Payback', short: 'Payback', icon: 'coin' },
-  { id: 'stock', label: 'Stock Terminal', short: 'Stock', icon: 'chart' },
   { id: 'research', label: '리서치', short: '리서치', icon: 'book' },
 ];
 
