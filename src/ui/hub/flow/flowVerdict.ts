@@ -71,16 +71,13 @@ function nearCandles(t: FlowSymbolView['targets']): { bars: readonly Bar[]; k: n
   return null;
 }
 
-/** The box that price is trading in right now, from the last 1–3 hours only: the 1 h swing range when it is at least 1 % wide, else the 3 h one. Older swings and volume nodes are ignored on purpose. */
+/** The box that price is trading in right now, from the last 1–3 hours only: the 1 h high–low range when it is at least 1 % wide, else the 3 h one. Older swings and volume nodes are ignored on purpose. */
 export function nearBox(v: FlowSymbolView): NearBox | null {
   const src = nearCandles(v.targets);
   if (!src) return null;
   const last = src.bars[src.bars.length - 1]!, px = v.price ?? last[4], end = last[0];
   const in3 = src.bars.filter((b) => b[0] >= end - 3 * HOUR_MS), in1 = in3.filter((b) => b[0] >= end - HOUR_MS);
-  const range = (bars: readonly Bar[]) => {
-    const s = swings(bars, src.k);
-    return { hi: s.highs.length ? Math.max(...s.highs) : Math.max(...bars.map((b) => b[2])), lo: s.lows.length ? Math.min(...s.lows) : Math.min(...bars.map((b) => b[3])) };
-  };
+  const range = (bars: readonly Bar[]) => ({ hi: Math.max(...bars.map((b) => b[2])), lo: Math.min(...bars.map((b) => b[3])) }); // raw extremes: a swing needs bars after it, the newest high / low would be missed
   const r1 = in1.length >= 6 ? range(in1) : null, r3 = range(in3);
   const box = r1 && (r1.hi - r1.lo) / px >= 0.01 ? r1 : r3;
   if (!(box.hi > box.lo)) return null;

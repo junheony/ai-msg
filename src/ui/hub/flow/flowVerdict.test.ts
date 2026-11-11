@@ -64,6 +64,10 @@ describe('buildVerdict — 근처 1–3시간 박스만', () => {
     const v = buildVerdict(aria(0.2705, { candles5: [...old, ...zig(ARIA_TURNS, 3)] }));
     expect(v.sentence).toBe('박스권 0.255~0.28 · 중립 · 0.27 지키는지 확인');
   });
+  it('the newest low (no bars after it yet, so not a swing) still bounds the box', () => {
+    const v = buildVerdict(aria(0.2515, { candles5: zig([...ARIA_TURNS, 0.2508], 3) }));
+    expect(v.box?.lo).toBe(0.2508); expect(v.sentence).toMatch(/^박스권 0\.2508~0\.2705 · 하단 부근/);
+  });
   it('price near the top / under the pivot / outside the box changes the stance and the verb', () => {
     expect(buildVerdict(aria(0.2795)).sentence).toBe('박스권 0.255~0.28 · 상단 부근 · 0.27 지키는지 확인');
     expect(buildVerdict(aria(0.2795)).action).toContain('0.28 거부 확인 후 숏');
