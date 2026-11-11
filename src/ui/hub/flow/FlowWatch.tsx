@@ -5,10 +5,11 @@
  * thing it can change is the watch list: symbols, levels and the 5분 순매수 threshold (saved server-side, POST + CSRF).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FLOW_MAX_SYMBOLS, type FlowConfig, type FlowSnapshot, type FlowSweepSide, type FlowSymbolCfg, type FlowSymbolView } from '../../../shared/flow-types';
+import { DRIVER_LABEL, FLOW_MAX_SYMBOLS, type FlowConfig, type FlowSnapshot, type FlowSweepSide, type FlowSymbolCfg, type FlowSymbolView } from '../../../shared/flow-types';
 import { readReplayPrefs } from '../replay/history';
 import { FLOW_POLL_MS, liveFlowApi, type FlowApi } from './api';
-import { age, buyShare, clock, depthScale, DISTRIBUTION_LABEL, DISTRIBUTION_TONE, EVENT_LABEL, eventText, eventTone, evictCandidate, fundingNote, imbalance, levelRows, minutesText, partText, sweepCostText, levelsText, OI_KIND_LABEL, OI_KIND_TONE, parseAmount, parseLevels, pct, price, qty, searchUniverse, sparkPath, SPOT_FLAG_LABEL, SPOT_FLAG_TONE, tone, until, usd, usdt, WALL_STATE_LABEL, wallEventText, wallSideLabel } from './flowModel';
+import { age, buyShare, clock, depthScale, DISTRIBUTION_LABEL, DISTRIBUTION_TONE, EVENT_LABEL, eventText, eventTone, evictCandidate, fundingNote, imbalance, levelRows, minutesText, partText, sweepCostText, levelsText, OI_KIND_LABEL, OI_KIND_TONE, parseAmount, parseLevels, pct, price, qty, searchUniverse, SPOT_FLAG_LABEL, SPOT_FLAG_TONE, tone, until, usd, usdt, WALL_STATE_LABEL, wallEventText, wallSideLabel } from './flowModel';
+import { buildVerdict, edgeItems, freshKeys, type EdgeItem, type LevelRef } from './flowVerdict';
 import { TargetChart } from './TargetChart';
 import './flow.css';
 
@@ -32,18 +33,6 @@ function useFlow(api: FlowApi): { snap: FlowSnapshot | null; error: string | nul
     return () => { alive = false; clearTimeout(timer); };
   }, [api]);
   return { snap, error, refresh: useCallback(() => kick.current(), []) };
-}
-
-function Spark({ points }: { points: number[] }) {
-  const { d, last } = sparkPath(points, 240, 48);
-  if (!d) return <div className="fw-spark none" aria-label="1시간 가격 흐름">모으는 중</div>;
-  const up = points[points.length - 1]! >= points[0]!;
-  return (
-    <svg className={`fw-spark ${up ? 'pos' : 'neg'}`} viewBox="0 0 240 48" preserveAspectRatio="none" role="img" aria-label={`1시간 가격 흐름 ${up ? '상승' : '하락'}`}>
-      <path d={d} fill="none" strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
-      {last && <circle cx={last[0]} cy={last[1]} r="2.4" />}
-    </svg>
-  );
 }
 
 function FlowCard({ label, w }: { label: string; w: { buy: number; sell: number; net: number } | null }) {
@@ -129,34 +118,27 @@ function OiPriceBlock({ v }: { v: FlowSymbolView }) {
 
 function SpotBlock({ v }: { v: FlowSymbolView }) {
   const sp = v.spotFlow;
-  const stateNote = sp.state === 'none' ? '현물 마켓 없음 (n/a)' : sp.state === 'loading' ? '현물 데이터를 불러오는 중' : sp.state === 'error' ? '현물 데이터를 못 받고 있어요' : null;
-  const rows: [string, typeof sp.fut.m5, typeof sp.fut.m5 | null][] = [['5분', sp.fut.m5, sp.spot?.m5 ?? null], ['15분', sp.fut.m15, sp.spot?.m15 ?? null]];
-  if (!sp.spot) {
-    return (
-      <section className="fw-blk a-spot fw-fold" aria-label="현물 대 선물" data-testid="fw-spot-fold"><h4>현물 vs 선물 <small>{stateNote ?? '현물 데이터 없음'} · 선물 5분 {usdt(sp.fut.m5.net, true)}</small><b className={`flag ${SPOT_FLAG_TONE[sp.flag]}`} data-testid="fw-spot-flag">{SPOT_FLAG_LABEL[sp.flag]}</b></h4></section>
-    );
-  }
+  if (!sp.spot) return null;
+  const rows: [string, typeof sp.fut.m5, typeof sp.fut.m5][] = [['5분', sp.fut.m5, sp.spot.m5], ['15분', sp.fut.m15, sp.spot.m15]];
   return (
     <section className="fw-blk a-spot" aria-label="현물 대 선물"><h4>현물 vs 선물 <small>테이커 순매수 (분봉 기준)</small></h4>
       <div className="fw-tbl spot" role="table" aria-label="현물 선물 테이커 흐름" data-testid="fw-spot">
         <div className="row head" role="row"><span role="columnheader">구간</span><span role="columnheader">선물 순매수</span><span role="columnheader">현물 순매수</span></div>
-        {rows.map(([k, f, s]) => (
+        {rows.map(([k, f, x]) => (
           <div className="row" role="row" key={k}>
             <span role="cell">{k}</span>
             <span role="cell" className={tone(f.net)}>{usdt(f.net, true)} <small>({pct(imbalance(f), 0)})</small></span>
-            <span role="cell" className={s ? tone(s.net) : ''}>{s ? <>{usdt(s.net, true)} <small>({pct(imbalance(s), 0)})</small></> : 'n/a'}</span>
+            <span role="cell" className={tone(x.net)}>{usdt(x.net, true)} <small>({pct(imbalance(x), 0)})</small></span>
           </div>
         ))}
       </div>
-      <div className="fw-note"><b className={`flag ${SPOT_FLAG_TONE[sp.flag]}`} data-testid="fw-spot-flag">{SPOT_FLAG_LABEL[sp.flag]}</b>{stateNote && <span>{stateNote}</span>}{sp.spotSymbol && sp.state === 'ok' && <span>{sp.spotSymbol}</span>}<span>Alpha n/a · 공개·키 없는 경로가 없어요</span></div>
+      <div className="fw-note"><b className={`flag ${SPOT_FLAG_TONE[sp.flag]}`} data-testid="fw-spot-flag">{SPOT_FLAG_LABEL[sp.flag]}</b>{sp.spotSymbol && <span>{sp.spotSymbol}</span>}</div>
     </section>
   );
 }
 
 function WallsBlock({ v }: { v: FlowSymbolView }) {
-  if (v.walls.length === 0 && v.wallEvents.length === 0) {
-    return <section className="fw-blk a-walls fw-fold" aria-label="호가 벽" data-testid="fw-walls-fold"><h4>호가 벽 <small>눈에 띄는 벽 없음</small></h4></section>;
-  }
+  if (v.walls.length === 0 && v.wallEvents.length === 0) return null;
   return (
     <section className="fw-blk a-walls" aria-label="호가 벽"><h4>호가 벽 <small>30초 스냅샷 + 실시간 호가 · 사라짐은 가격이 닿았는지로 구분</small></h4>
       {v.walls.length === 0 ? null : (
@@ -175,11 +157,12 @@ function WallsBlock({ v }: { v: FlowSymbolView }) {
   );
 }
 
+/** Big trades worth a block: any in the last 15 minutes (a $0 table is not shown). */
+const hasLarge = (v: FlowSymbolView): boolean => v.large.m5.buyCount + v.large.m5.sellCount + v.large.m15.buyCount + v.large.m15.sellCount + v.large.recent.length > 0;
+
 function LargeBlock({ v }: { v: FlowSymbolView }) {
   const L = v.large;
-  if (L.m5.buyCount + L.m5.sellCount + L.m15.buyCount + L.m15.sellCount === 0 && L.recent.length === 0) {
-    return <section className="fw-blk a-large fw-fold" aria-label="큰 체결" data-testid="fw-large-fold"><h4>큰 체결 <small>{L.threshold === null ? '기준 모으는 중' : `15분 안에 ≥ ${usd(L.threshold)} 없음`}</small></h4></section>;
-  }
+  if (!hasLarge(v)) return null;
   return (
     <section className="fw-blk a-large" aria-label="큰 체결"><h4>큰 체결 <small>{L.threshold === null ? '기준 모으는 중' : `기준 ≥ ${usd(L.threshold)} (상위 1% · 최소 $20K)`}</small></h4>
       <div className="fw-tbl" role="table" aria-label="큰 체결 구간 합계" data-testid="fw-large">
@@ -217,22 +200,26 @@ function SweepTable({ side, title }: { side: FlowSweepSide; title: string }) {
   );
 }
 
+/** Does the driver view have anything to show? (sweep tables, a liquidation guess, or a readable distribution score.) */
+const hasDriver = (v: FlowSymbolView): boolean => v.driver.sweep !== null || v.driver.liq !== null || v.driver.distribution.score !== null;
+
 function DriverBlock({ v }: { v: FlowSymbolView }) {
   const d = v.driver, dist = d.distribution;
+  if (!hasDriver(v)) return null;
   return (
     <section className="fw-blk a-driver" aria-label="운전 뷰 (추정)" data-testid="fw-driver"><h4>운전 뷰 <em className="fw-est" data-testid="fw-driver-label">{d.label}</em> <small>보이는 호가 · OI · 체결로 어림한 값 — 확정 아님</small></h4>
       <div className="fw-driver">
-        {d.sweep ? (
+        {d.sweep && (
           <>
             <div className="fw-dcol"><h5>스윕 비용 ↑ <em className="fw-est">{d.label}</em></h5><SweepTable side={d.sweep.up} title="매수 스윕 ↑" /></div>
             <div className="fw-dcol"><h5>스윕 비용 ↓ <em className="fw-est">{d.label}</em></h5><SweepTable side={d.sweep.down} title="매도 스윕 ↓" /></div>
           </>
-        ) : <div className="fw-dcol sweep-wait"><h5>스윕 비용 <em className="fw-est">{d.label}</em></h5><div className="fw-none">호가창을 불러오는 중</div></div>}
-        <div className="fw-dcol" data-testid="fw-liq">
-          <h5>청산 밀집 <em className="fw-est">{d.label}</em></h5>
-          {d.liq ? (
+        )}
+        {d.liq && (
+          <div className="fw-dcol" data-testid="fw-liq">
+            <h5>청산 밀집 <em className="fw-est">{d.label}</em></h5>
             <div className="fw-tbl fw-liqtbl" role="table" aria-label="청산 밀집 추정">
-              {([['short', d.liq.shorts], ['long', d.liq.longs]] as const).map(([sd, list]) => (
+              {([['short', d.liq.shorts], ['long', d.liq.longs]] as const).filter(([, list]) => list.length > 0).map(([sd, list]) => (
                 <div className="fw-liqcol" key={sd}>
                   <div className="row head" role="row"><span role="columnheader">{sd === 'short' ? '숏 청산 · 가격 · 규모' : '롱 청산 · 가격 · 규모'}</span></div>
                   {list.map((c) => (
@@ -245,48 +232,98 @@ function DriverBlock({ v }: { v: FlowSymbolView }) {
                 </div>
               ))}
             </div>
-          ) : <div className="fw-none">OI·시간봉을 모으는 중</div>}
-        </div>
-        <div className="fw-dcol" data-testid="fw-dist">
-          <h5>분산 점수 <em className="fw-est">{d.label}</em></h5>
-          <div className="fw-dscore"><b className={`big ${DISTRIBUTION_TONE[dist.level]}`}>{dist.score === null ? '—' : dist.score}</b><span className={`kind ${DISTRIBUTION_TONE[dist.level]}`}>{DISTRIBUTION_LABEL[dist.level]}</span></div>
-          <div className="fw-note"><span>고점 부근 큰 매도 비중 {partText(dist.parts.largeSell)}</span><span>고점 대비 OI 감소 {partText(dist.parts.oiDrop)}</span></div>
-        </div>
+          </div>
+        )}
+        {dist.score !== null && (
+          <div className="fw-dcol" data-testid="fw-dist">
+            <h5>분산 점수 <em className="fw-est">{d.label}</em></h5>
+            <div className="fw-dscore"><b className={`big ${DISTRIBUTION_TONE[dist.level]}`}>{dist.score}</b><span className={`kind ${DISTRIBUTION_TONE[dist.level]}`}>{DISTRIBUTION_LABEL[dist.level]}</span></div>
+            <div className="fw-note"><span>고점 부근 큰 매도 비중 {partText(dist.parts.largeSell)}</span><span>고점 대비 OI 감소 {partText(dist.parts.oiDrop)}</span></div>
+          </div>
+        )}
         <div className="fw-note fw-dnote">{d.sweep && <span>걸리는 시간 = 최근 테이커 순흐름이 그 방향일 때의 분당 금액 기준 · 반대로 흐르면 —</span>}{d.liq && <span>{d.liq.basis}</span>}</div>
       </div>
     </section>
   );
 }
 
-function TargetsBlock({ v, candleColors }: { v: FlowSymbolView; candleColors: ReturnType<typeof readReplayPrefs>['candleColors'] }) {
-  const t = v.targets, w = t.weakness;
-  if (t.candles.length === 0 && !(t.candles15 && t.candles15.length)) {
-    return <section className="fw-blk wide a-chart fw-fold" aria-label="목표가 후보"><h4>목표가 후보 <small>캔들을 불러오는 중</small></h4></section>;
-  }
+/** `저항 0.2895 +1.8% · 스윕 $700K · 현재 플로우로 7분` — the cost / minutes parts only when there is something to say. */
+function LevelChip({ r, testid }: { r: LevelRef; testid: string }) {
+  const name = r.side === 'up' ? '저항' : '지지', pace = r.minutes === null ? null : minutesText(r.minutes);
+  const tail = [r.cost === null ? null : `스윕 ${r.truncated ? '≥ ' : ''}${usd(r.cost)}`, pace ? `현재 플로우로 ${pace}` : null].filter(Boolean).join(' · ');
+  const full = `${name} ${price(r.price)} ${pct(r.dist, 1)}${tail ? ` · ${tail}` : ''} (추정)`;
+  return <span className="fw-lvl" data-testid={testid} title={full}><i>{name}</i><b>{price(r.price)}</b><small className={r.side === 'up' ? 'pos' : 'neg'}>{pct(r.dist, 1)}</small>{tail && <em>{tail}</em>}</span>;
+}
+
+/** L1 — the conclusion in one thin strip: badge, one sentence, nearest resistance / support with the sweep cost, one action line. */
+function Hero({ v }: { v: FlowSymbolView }) {
+  const k = buildVerdict(v);
   return (
-    <section className="fw-blk wide a-chart" aria-label="목표가 후보"><h4 title={`이전 고저점·매물대를 띠로 그려요 · 띠에 마우스를 올리면 설명${t.plan ? '' : " · 진입가·손절가를 '레벨 · 알림 설정'에 적으면 1.5R · 2R · 3R 목표도 그려요"}`}>목표가 후보 <small>15분봉 · 최근 12시간</small></h4>
-      <div className={`fw-weak ${w.active ? 'on' : ''}`} data-testid="fw-weak">
-        <b>{w.active ? '플로우 약화' : '플로우 유지'}</b>
-        <span>{w.dir === 'long' ? '롱' : '숏'} 기준 {w.score}/3</span>
-        {w.signals.map((s) => <em key={s.key} className={s.on ? 'on' : ''}>{s.label}</em>)}
-        {t.zone && <span className="zone" data-testid="fw-zone">부분 익절 구간 {price(t.zone.lo)}–{price(t.zone.hi)}</span>}
+    <section className="fw-hero" aria-label="한 줄 판정 (추정)" data-testid="fw-hero">
+      <div className="fw-hero-main">
+        <b className={`fw-bias ${k.tone}`} data-testid="fw-bias">{k.badge}</b>
+        <span className="fw-verdict" data-testid="fw-verdict" title={k.sentence}>{k.sentence}</span>
+        <em className="fw-est" data-testid="fw-hero-label" title="보이는 호가 · OI · 체결로 어림한 값 — 확정 아님">{DRIVER_LABEL}</em>
       </div>
-      <TargetChart targets={t} candleColors={candleColors} />
+      <div className="fw-hero-sub">
+        {k.resistance && <LevelChip r={k.resistance} testid="fw-res" />}
+        {k.support && <LevelChip r={k.support} testid="fw-sup" />}
+        <span className="fw-act" data-testid="fw-action" title={k.action}><i>행동</i>{k.action}</span>
+      </div>
     </section>
   );
 }
 
+/** L2 side column: only what differs from a quiet tape. No items → no column at all. */
+function EdgeColumn({ items, fresh }: { items: EdgeItem[]; fresh: Set<string> }) {
+  if (items.length === 0) return null;
+  return (
+    <aside className="fw-edge" aria-label="엣지 — 평소와 다른 신호" data-testid="fw-edge">
+      <h4>엣지 <small>평소와 다른 것만</small></h4>
+      <ul>
+        {items.map((e) => (
+          <li key={e.key} className={`${e.tone} ${fresh.has(e.key) ? 'fresh' : ''}`} data-testid="fw-edge-item" title={`${e.label} · ${e.text}`}>
+            <b>{e.label}</b><span>{e.text}</span>
+          </li>
+        ))}
+      </ul>
+    </aside>
+  );
+}
+
+type TabKey = 'driver' | 'depth' | 'flow' | 'oi' | 'large' | 'levels' | 'events';
+
 function Panel({ v, now, onSave, onRemove, canRemove, candleColors }: { v: FlowSymbolView; now: number; onSave: (c: FlowSymbolCfg) => Promise<void>; onRemove: () => void; canRemove: boolean; candleColors: ReturnType<typeof readReplayPrefs>['candleColors'] }) {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(false), [tab, setTab] = useState<TabKey | null>(null);
   const prev = useRef<number | null>(null), dir = useRef<'' | 'up' | 'down'>('');
   if (v.price !== null && prev.current !== null && v.price !== prev.current) dir.current = v.price > prev.current ? 'up' : 'down';
   prev.current = v.price;
   const levels = levelRows(v.cfg, v.price);
   const coin = v.symbol.replace(/USDT$/, '');
+
+  const edge = useMemo(() => edgeItems(v, now), [v, now]);
+  const seen = useRef<Map<string, string> | null>(null);
+  const fresh = freshKeys(edge, seen.current);
+  useEffect(() => { seen.current = new Map(edge.map((e) => [e.key, e.sig])); }, [edge]);
+
+  const hasOi = v.oiPrice.some((r) => r.kind !== null) || v.spotFlow.spot !== null;
+  // L3: only the tabs that have something to show; n/a and empty blocks never get one
+  const tabs = ([
+    hasDriver(v) && ['driver', '운전 (추정)'],
+    (v.depth !== null || v.walls.length > 0 || v.wallEvents.length > 0) && ['depth', '호가'],
+    v.windows !== null && ['flow', '플로우 · OI · 펀딩'],
+    hasOi && ['oi', 'OI 해석 · 현물'],
+    hasLarge(v) && ['large', '큰 체결'],
+    levels.length > 0 && ['levels', '알림 레벨'],
+    v.events.length > 0 && ['events', '이벤트'],
+  ].filter(Boolean) as [TabKey, string][]);
+  const active = tab && tabs.some(([k]) => k === tab) ? tab : null;
+  const t = v.targets, candles = t.candles.length > 0 || (t.candles15?.length ?? 0) > 0;
+
   return (
     <article className="fw-panel" data-testid={`fw-panel-${v.symbol}`} aria-label={`${v.symbol} 실시간 플로우`}>
       <header className="fw-head">
-        <div className="fw-id"><h3>{coin}<small>/USDT 무기한</small></h3><span className={`fw-feed ${v.feed}`}><i />{FEED_LABEL[v.feed]}{v.feedNote && v.feed !== 'ws' ? ` · ${v.feedNote}` : ''}</span>{v.heat.length > 0 && <ul className="fw-heat" aria-label="맥락">{v.heat.map((h) => <li key={h.key}>{h.label}</li>)}</ul>}</div>
+        <div className="fw-id"><h3>{coin}<small>/USDT 무기한</small></h3><span className={`fw-feed ${v.feed}`}><i />{FEED_LABEL[v.feed]}{v.feedNote && v.feed !== 'ws' ? ` · ${v.feedNote}` : ''}</span></div>
         <div className={`fw-price ${dir.current}`} data-testid={`fw-price-${v.symbol}`}><b>{price(v.price)}</b><small>마크 {price(v.mark)}</small></div>
         <div className="fw-tools">
           <button type="button" onClick={() => setEditing((x) => !x)} aria-expanded={editing}>레벨 · 알림 설정</button>
@@ -295,63 +332,66 @@ function Panel({ v, now, onSave, onRemove, canRemove, candleColors }: { v: FlowS
       </header>
       {editing && <Settings cfg={v.cfg} onSave={onSave} onClose={() => setEditing(false)} />}
 
-      <div className="fw-cards">
-        <FlowCard label="1분" w={v.windows?.m1 ?? null} />
-        <FlowCard label="5분" w={v.windows?.m5 ?? null} />
-        <FlowCard label="1시간" w={v.windows?.h1 ?? null} />
-        <div className="fw-card" data-testid="fw-oi">
-          <span className="k">미결제약정</span>
-          <b className="big">{v.oi.value === null ? '—' : `$${usdt(v.oi.value)}`}</b>
-          <span className="sub"><em className={tone(v.oi.change1h)}>1시간 {pct(v.oi.change1h)}</em><em className={tone(v.oi.change24h)}>24시간 {pct(v.oi.change24h)}</em></span>
-        </div>
-        <div className="fw-card" data-testid="fw-funding">
-          <span className="k">펀딩비</span>
-          <b className={`big ${tone(v.funding.rate)}`}>{pct(v.funding.rate, 4)}</b>
-          <span className="sub"><em>다음 정산 {until(v.funding.nextAt, now)}</em>{fundingNote(v.fundingView) && <em className={v.fundingView.stalled ? 'warn' : ''} data-testid="fw-crowd">{fundingNote(v.fundingView)}</em>}</span>
-        </div>
+      <Hero v={v} />
+
+      <div className={`fw-l2 ${edge.length > 0 ? 'with-edge' : ''}`}>
+        <section className="fw-blk a-chart" aria-label="목표가 후보 차트">
+          <h4 title={`이전 고저점·매물대를 띠로 그려요 · 띠에 마우스를 올리면 설명${t.plan ? '' : " · 진입가·손절가를 '레벨 · 알림 설정'에 적으면 1.5R · 2R · 3R 목표도 그려요"}`}>목표가 후보 <small>15분봉 · 최근 12시간 · 휠로 확대·축소</small></h4>
+          {candles ? <TargetChart targets={t} candleColors={candleColors} /> : <div className="fw-none">캔들을 불러오는 중</div>}
+        </section>
+        <EdgeColumn items={edge} fresh={fresh} />
       </div>
 
-      <div className="fw-grid">
-        <div className="fw-main">
-          <TargetsBlock v={v} candleColors={candleColors} />
-          <section className="fw-blk a-levels" aria-label="알림 레벨">
-          <h4>알림 레벨 <small>플로우 ≥ {usdt(v.cfg.flowThreshold)}</small></h4>
-          {levels.length === 0 ? <div className="fw-none">레벨이 없어요</div> : (
-            <ul className="fw-levels">
-              {levels.map((l, i) => {
-                const crossedHere = v.price !== null && i > 0 && levels[i - 1]!.price > v.price && l.price <= v.price;
-                return (
-                  <li key={`${l.side}${l.price}`}>
-                    {crossedHere && <div className="now" aria-label="현재가"><span>현재 {price(v.price)}</span></div>}
-                    <span className="p">{price(l.price)}</span><span className={`d ${tone(l.dist)}`}>{pct(l.dist, 1)}</span>
-                  </li>
-                );
-              })}
-              {v.price !== null && levels.every((l) => l.price > v.price!) && <li className="now-end"><div className="now"><span>현재 {price(v.price)}</span></div></li>}
-            </ul>
-          )}
-        </section>
-        </div>
-        <DriverBlock v={v} />
-        <div className="fw-side">
-          <section className="fw-blk a-depth" aria-label="호가창 깊이"><h4>호가창 깊이 <small>현재가 기준 · 한쪽 물량</small></h4><Depth v={v} /></section>
-          <OiPriceBlock v={v} />
-          <SpotBlock v={v} />
-          <div className="fw-feeds">
-          <WallsBlock v={v} />
-          <LargeBlock v={v} />
-          <section className="fw-blk a-spark" aria-label="가격 흐름"><h4>최근 1시간 <small>1분 종가</small></h4><Spark points={v.spark} /></section>
-        <section className="fw-blk a-events" aria-label="이벤트 피드">
-          <h4>이벤트 <small>레벨 돌파·이탈 · 5분 순매수 초과</small></h4>
-          {v.events.length === 0 ? <div className="fw-none">아직 없어요 · 화면을 열어 둔 동안 기록돼요</div> : (
-            <ul className="fw-events" data-testid={`fw-events-${v.symbol}`}>
-              {v.events.slice(0, 12).map((e) => <li key={`${e.at}${e.kind}${e.level}`}><time>{clock(e.at)}</time><b className={eventTone(e.kind)}>{EVENT_LABEL[e.kind]}</b><span title={eventText(e)}>{eventText(e)}</span></li>)}
-            </ul>
-          )}
-        </section>
+      {tabs.length > 0 && (
+        <div className="fw-l3" data-testid="fw-l3">
+          <div className="fw-l3-bar" role="tablist" aria-label="상세 (기본 접힘)">
+            <span className="fw-l3-k">상세</span>
+            {tabs.map(([k, label]) => (
+              <button key={k} type="button" role="tab" aria-selected={active === k} aria-expanded={active === k} className={active === k ? 'on' : ''} onClick={() => setTab(active === k ? null : k)} data-testid={`fw-tab-${k}`}>{label}</button>
+            ))}
           </div>
+          {active && (
+            <div className="fw-l3-body" role="tabpanel" data-testid={`fw-tabpanel-${active}`}>
+              {active === 'driver' && <DriverBlock v={v} />}
+              {active === 'depth' && <>{v.depth && <section className="fw-blk a-depth" aria-label="호가창 깊이"><h4>호가창 깊이 <small>현재가 기준 · 한쪽 물량</small></h4><Depth v={v} /></section>}<WallsBlock v={v} /></>}
+              {active === 'flow' && v.windows && (
+                <div className="fw-cards">
+                  <FlowCard label="1분" w={v.windows.m1} /><FlowCard label="5분" w={v.windows.m5} /><FlowCard label="1시간" w={v.windows.h1} />
+                  <div className="fw-card" data-testid="fw-oi">
+                    <span className="k">미결제약정</span>
+                    <b className="big">{v.oi.value === null ? '—' : `$${usdt(v.oi.value)}`}</b>
+                    <span className="sub"><em className={tone(v.oi.change1h)}>1시간 {pct(v.oi.change1h)}</em><em className={tone(v.oi.change24h)}>24시간 {pct(v.oi.change24h)}</em></span>
+                  </div>
+                  <div className="fw-card" data-testid="fw-funding">
+                    <span className="k">펀딩비</span>
+                    <b className={`big ${tone(v.funding.rate)}`}>{pct(v.funding.rate, 4)}</b>
+                    <span className="sub"><em>다음 정산 {until(v.funding.nextAt, now)}</em>{fundingNote(v.fundingView) && <em className={v.fundingView.stalled ? 'warn' : ''} data-testid="fw-crowd">{fundingNote(v.fundingView)}</em>}</span>
+                  </div>
+                  {v.heat.length > 0 && <ul className="fw-heat" aria-label="맥락">{v.heat.map((h) => <li key={h.key}>{h.label}</li>)}</ul>}
+                </div>
+              )}
+              {active === 'oi' && <>{v.oiPrice.some((r) => r.kind !== null) && <OiPriceBlock v={v} />}<SpotBlock v={v} /></>}
+              {active === 'large' && <LargeBlock v={v} />}
+              {active === 'levels' && (
+                <section className="fw-blk a-levels" aria-label="알림 레벨">
+                  <h4>알림 레벨 <small>플로우 ≥ {usdt(v.cfg.flowThreshold)}</small></h4>
+                  <ul className="fw-levels">
+                    {levels.map((l) => <li key={`${l.side}${l.price}`}><span className="p">{price(l.price)}</span><span className={`d ${tone(l.dist)}`}>{pct(l.dist, 1)}</span></li>)}
+                  </ul>
+                </section>
+              )}
+              {active === 'events' && (
+                <section className="fw-blk a-events" aria-label="이벤트 피드">
+                  <h4>이벤트 <small>레벨 돌파·이탈 · 5분 순매수 초과</small></h4>
+                  <ul className="fw-events" data-testid={`fw-events-${v.symbol}`}>
+                    {v.events.slice(0, 12).map((e) => <li key={`${e.at}${e.kind}${e.level}`}><time>{clock(e.at)}</time><b className={eventTone(e.kind)}>{EVENT_LABEL[e.kind]}</b><span title={eventText(e)}>{eventText(e)}</span></li>)}
+                  </ul>
+                </section>
+              )}
+            </div>
+          )}
         </div>
-      </div>
+      )}
     </article>
   );
 }

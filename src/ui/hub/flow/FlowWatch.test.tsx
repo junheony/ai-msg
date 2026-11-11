@@ -60,29 +60,70 @@ const apiOf = (s: FlowSnapshot): FlowApi & { save: ReturnType<typeof vi.fn> } =>
 
 afterEach(cleanup);
 
+/** L3 is closed by default: open one tab (the panel shows one at a time). */
+const openTab = (p: HTMLElement, key: string) => { fireEvent.click(within(p).getByTestId(`fw-tab-${key}`)); return within(p).getByTestId(`fw-tabpanel-${key}`); };
+
 describe('FlowWatch', () => {
-  it('draws price, flow cards, OI, funding, depth, levels and events from one snapshot', async () => {
+  it('draws price and, in the closed-by-default details, flow cards, OI, funding, depth and events from one snapshot', async () => {
     render(<FlowWatch api={apiOf(snap([view()]))} />);
     const p = await screen.findByTestId('fw-panel-ARIAUSDT');
     expect(within(p).getByTestId('fw-price-ARIAUSDT').textContent).toContain('0.2843');
+    // L3 is closed: none of the detail blocks is in the page yet
+    for (const id of ['fw-net-5분', 'fw-oi', 'fw-funding', 'fw-depth-5', 'fw-events-ARIAUSDT', 'fw-driver']) expect(within(p).queryByTestId(id)).toBeNull();
+    const flow = openTab(p, 'flow');
     // headline net == buy - sell shown next to it
-    const m5 = within(p).getByTestId('fw-net-5분');
+    const m5 = within(flow).getByTestId('fw-net-5분');
     expect(m5.textContent).toContain('+1.50M');
     expect(m5.textContent).toContain('매수 2.00M');
     expect(m5.textContent).toContain('매도 500K');
-    expect(within(p).getByTestId('fw-net-1분').textContent).toContain('+100K');
-    expect(within(p).getByTestId('fw-oi').textContent).toMatch(/\$12\.30M.*1시간 \+6\.0%.*24시간 -10\.0%/);
-    expect(within(p).getByTestId('fw-funding').textContent).toContain('+0.0600%');
-    expect(within(p).getByTestId('fw-depth-5').textContent).toContain('≥ 700K');
-    expect(within(p).getByTestId('fw-depth-1').textContent).not.toContain('≥');
-    expect(within(p).getByText('펀딩 높음')).toBeTruthy();
-    expect(within(p).getByTestId('fw-events-ARIAUSDT').textContent).toContain('0.2800 돌파');
+    expect(within(flow).getByTestId('fw-net-1분').textContent).toContain('+100K');
+    expect(within(flow).getByTestId('fw-oi').textContent).toMatch(/\$12\.30M.*1시간 \+6\.0%.*24시간 -10\.0%/);
+    expect(within(flow).getByTestId('fw-funding').textContent).toContain('+0.0600%');
+    expect(within(flow).getByText('펀딩 높음')).toBeTruthy();
+    const depth = openTab(p, 'depth');
+    expect(within(depth).getByTestId('fw-depth-5').textContent).toContain('≥ 700K');
+    expect(within(depth).getByTestId('fw-depth-1').textContent).not.toContain('≥');
+    expect(within(openTab(p, 'events')).getByTestId('fw-events-ARIAUSDT').textContent).toContain('0.2800 돌파');
+    expect(within(p).queryByTestId('fw-depth-5')).toBeNull(); // one tab at a time
+  });
+
+  it('L1 hero: sentence, bias badge, nearest resistance / support with sweep cost and minutes, one action line — all labelled 추정', async () => {
+    const base = view();
+    render(<FlowWatch api={apiOf(snap([view({ driver: { ...base.driver, distribution: { score: 10, level: 'low', parts: { largeSell: 0, oiDrop: 0 } } }, oiPrice: [{ window: '15m', spanMin: 15, price: 0.01, oi: 0.02, kind: 'new-long' }] })]))} />);
+    const p = await screen.findByTestId('fw-panel-ARIAUSDT');
+    const h = within(p).getByTestId('fw-hero');
+    expect(within(h).getByTestId('fw-hero-label').textContent).toBe('추정');
+    expect(within(h).getByTestId('fw-bias').textContent).toBe('롱 우세');
+    expect(within(h).getByTestId('fw-verdict').textContent).toContain('0.2786 지지 지키면 0.2895 재터치 · 신규 롱이 밀어올림');
+    const res = within(h).getByTestId('fw-res').textContent!;
+    expect(res).toContain('저항'); expect(res).toContain('0.2895'); expect(res).toContain('스윕 $700.0K'); expect(res).toContain('현재 플로우로 2분');
+    expect(within(h).getByTestId('fw-sup').textContent).toContain('0.2786');
+    expect(within(h).getByTestId('fw-action').textContent).toContain('행동');
+  });
+
+  it('L2 edge column lists only what differs and highlights nothing on the first look; nothing differs → no column', async () => {
+    render(<FlowWatch api={apiOf(snap([view()]))} />);
+    const p = await screen.findByTestId('fw-panel-ARIAUSDT');
+    const e = within(p).getByTestId('fw-edge');
+    const labels = within(e).getAllByTestId('fw-edge-item').map((x) => x.querySelector('b')!.textContent);
+    expect(labels).toEqual(expect.arrayContaining(['벽 취소', 'OI 15m', '큰 체결', '분산 점수', '플로우 약화']));
+    expect(e.querySelector('.fresh')).toBeNull();
+    cleanup();
+    const quietView = view({
+      wallEvents: [], walls: [], oiPrice: [{ window: '15m', spanMin: 15, price: 0, oi: 0, kind: 'flat' }],
+      large: { threshold: 20_000, sample: 10, m5: { buy: 0, sell: 0, buyCount: 0, sellCount: 0, sellNearHigh: 0, buyNearLow: 0 }, m15: { buy: 0, sell: 0, buyCount: 0, sellCount: 0, sellNearHigh: 0, buyNearLow: 0 }, recent: [] },
+    });
+    quietView.driver.distribution = { score: 10, level: 'low', parts: { largeSell: 0, oiDrop: 0 } };
+    quietView.targets = { ...quietView.targets, weakness: { dir: 'long', score: 0, active: false, signals: [] } };
+    render(<FlowWatch api={apiOf(snap([quietView]))} />);
+    await screen.findByTestId('fw-panel-ARIAUSDT');
+    expect(screen.queryByTestId('fw-edge')).toBeNull();
   });
 
   it('driver view: every figure is labelled 추정, sweep cost + minutes, liquidation clusters and the distribution score', async () => {
     render(<FlowWatch api={apiOf(snap([view()]))} />);
     const p = await screen.findByTestId('fw-panel-ARIAUSDT');
-    const d = within(p).getByTestId('fw-driver');
+    const d = within(openTab(p, 'driver')).getByTestId('fw-driver');
     expect(within(d).getByTestId('fw-driver-label').textContent).toBe('추정');
     expect(d.querySelectorAll('.fw-est').length).toBeGreaterThanOrEqual(4); // block + 3 column headings
     const buy = within(d).getByTestId('fw-sweep-buy').textContent!;
@@ -94,11 +135,11 @@ describe('FlowWatch', () => {
     expect(d.textContent).not.toMatch(/RSI|이동평균|MA\s?크로스/);
   });
 
-  it('lists each event once and shows an empty state', async () => {
+  it('no events → no events tab and no empty-state text', async () => {
     render(<FlowWatch api={apiOf(snap([view({ events: [] })]))} />);
-    await screen.findByTestId('fw-panel-ARIAUSDT');
-    expect(screen.queryByTestId('fw-events-ARIAUSDT')).toBeNull();
-    expect(screen.getByText(/아직 없어요/)).toBeTruthy();
+    const p = await screen.findByTestId('fw-panel-ARIAUSDT');
+    expect(within(p).queryByTestId('fw-tab-events')).toBeNull();
+    expect(screen.queryByText(/아직 없어요/)).toBeNull();
   });
 
   it('adds a symbol (suffix + csrf); a symbol already watched is only selected, nothing is saved', async () => {
@@ -163,25 +204,27 @@ describe('FlowWatch', () => {
     expect((api.save.mock.calls[0] as [string, FlowConfig])[1].symbols[0]).toEqual({ symbol: 'ARIAUSDT', up: [0.29, 0.31], down: [0.25], flowThreshold: 2_000_000 });
   });
 
-  it('shows the v2 sections from the same snapshot', async () => {
+  it('shows the v2 sections from the same snapshot, each in its own closed-by-default tab', async () => {
     render(<FlowWatch api={apiOf(snap([view()]))} />);
     const p = await screen.findByTestId('fw-panel-ARIAUSDT');
-    expect(within(p).getByTestId('fw-oiprice-5m').textContent).toContain('신규 롱');
-    expect(within(p).getByTestId('fw-oiprice-15m').textContent).toContain('롱 청산');
-    expect(within(p).getByTestId('fw-oiprice-1h').textContent).toContain('모으는 중');
-    expect(within(p).getByTestId('fw-spot-flag').textContent).toBe('현물 선행');
-    expect(within(p).getByTestId('fw-spot').textContent).toContain('+800K');
-    expect(p.textContent).toContain('Alpha n/a');
-    expect(within(p).getByTestId('fw-walls').textContent).toContain('매도벽');
-    expect(within(p).getByTestId('fw-wall-events').textContent).toContain('스푸핑 의심');
-    expect(within(p).getByTestId('fw-large-recent').textContent).toContain('고점 부근');
-    expect(within(p).getByTestId('fw-large-recent').textContent).toContain('$80.0K');
-    expect(within(p).getByTestId('fw-large-recent').textContent).toContain('281K개 @ 0.2843');
-    expect(within(p).getByTestId('fw-large').textContent).toContain('$700.0K');
-    expect(p.textContent).toContain('기준 ≥ $25.0K');
-    expect(within(p).getByTestId('fw-weak').textContent).toContain('플로우 약화');
-    expect(within(p).getByTestId('fw-zone').textContent).toContain('0.2890–0.2920');
-    expect(within(p).getByTestId('fw-crowd').textContent).toContain('롱 쏠림');
+    const oi = openTab(p, 'oi');
+    expect(within(oi).getByTestId('fw-oiprice-5m').textContent).toContain('신규 롱');
+    expect(within(oi).getByTestId('fw-oiprice-15m').textContent).toContain('롱 청산');
+    expect(within(oi).getByTestId('fw-oiprice-1h').textContent).toContain('모으는 중');
+    expect(within(oi).getByTestId('fw-spot-flag').textContent).toBe('현물 선행');
+    expect(within(oi).getByTestId('fw-spot').textContent).toContain('+800K');
+    expect(p.textContent).not.toContain('Alpha');
+    const depth = openTab(p, 'depth');
+    expect(within(depth).getByTestId('fw-walls').textContent).toContain('매도벽');
+    expect(within(depth).getByTestId('fw-wall-events').textContent).toContain('스푸핑 의심');
+    const large = openTab(p, 'large');
+    expect(within(large).getByTestId('fw-large-recent').textContent).toContain('고점 부근');
+    expect(within(large).getByTestId('fw-large-recent').textContent).toContain('$80.0K');
+    expect(within(large).getByTestId('fw-large-recent').textContent).toContain('281K개 @ 0.2843');
+    expect(within(large).getByTestId('fw-large').textContent).toContain('$700.0K');
+    expect(large.textContent).toContain('기준 ≥ $25.0K');
+    expect(within(p).getByTestId('fw-edge').textContent).toContain('부분 익절 0.2890–0.2920');
+    expect(within(openTab(p, 'flow')).getByTestId('fw-crowd').textContent).toContain('롱 쏠림');
   });
 
   it('headline taker net equals buy minus sell in the cards and the spot table', async () => {
@@ -190,37 +233,31 @@ describe('FlowWatch', () => {
     const p = await screen.findByTestId('fw-panel-ARIAUSDT');
     const m5 = v.windows!.m5;
     expect(m5.net).toBe(m5.buy - m5.sell);
-    expect(within(p).getByTestId('fw-net-5분').textContent).toContain('+1.50M');
+    expect(within(openTab(p, 'flow')).getByTestId('fw-net-5분').textContent).toContain('+1.50M');
     // the futures 5m row of the spot table is the same window
     expect(v.spotFlow.fut.m5.net).toBe(m5.net);
-    expect(within(p).getByTestId('fw-spot').textContent).toContain('+1.50M');
+    expect(within(openTab(p, 'oi')).getByTestId('fw-spot').textContent).toContain('+1.50M');
   });
 
-  it('shows n/a for a coin with no spot market', async () => {
-    render(<FlowWatch api={apiOf(snap([view({ spotFlow: { state: 'none', spotSymbol: null, fut: { m5: win(1, 1), m15: win(1, 1) }, spot: null, flag: 'n/a', alpha: 'n/a' } })]))} />);
-    const p = await screen.findByTestId('fw-panel-ARIAUSDT');
-    expect(within(p).getByTestId('fw-spot-flag').textContent).toBe('n/a');
-    expect(p.textContent).toContain('현물 마켓 없음');
-  });
-
-  it('empty blocks fold into one line: no walls, $0 large trades, no spot market', async () => {
+  it('hides what is n/a or empty: no spot block, no wall / large / events tab, no "n/a" or "$0" anywhere', async () => {
     const zero = { buy: 0, sell: 0, buyCount: 0, sellCount: 0, sellNearHigh: 0, buyNearLow: 0 };
-    render(<FlowWatch api={apiOf(snap([view({ walls: [], wallEvents: [], large: { threshold: 20_000, sample: 10, m5: zero, m15: zero, recent: [] }, spotFlow: { state: 'none', spotSymbol: null, fut: { m5: win(1, 1), m15: win(1, 1) }, spot: null, flag: 'n/a', alpha: 'n/a' } })]))} />);
+    render(<FlowWatch api={apiOf(snap([view({ walls: [], wallEvents: [], events: [], depth: null, large: { threshold: 20_000, sample: 10, m5: zero, m15: zero, recent: [] }, spotFlow: { state: 'none', spotSymbol: null, fut: { m5: win(1, 1), m15: win(1, 1) }, spot: null, flag: 'n/a', alpha: 'n/a' } })]))} />);
     const p = await screen.findByTestId('fw-panel-ARIAUSDT');
-    expect(within(p).getByTestId('fw-walls-fold').textContent).toContain('눈에 띄는 벽 없음');
-    expect(within(p).getByTestId('fw-large-fold').textContent).toContain('없음');
-    expect(within(p).getByTestId('fw-spot-fold').textContent).toContain('n/a');
-    expect(within(p).queryByTestId('fw-walls')).toBeNull();
-    expect(within(p).queryByTestId('fw-large')).toBeNull();
-    expect(within(p).queryByTestId('fw-spot')).toBeNull();
+    for (const k of ['depth', 'large', 'events']) expect(within(p).queryByTestId(`fw-tab-${k}`)).toBeNull();
+    expect(within(openTab(p, 'oi')).queryByTestId('fw-spot')).toBeNull();
+    expect(p.textContent).not.toMatch(/n\/a|눈에 띄는 벽|\$0\b|불러오는 중/);
   });
-  it('blocks with content stay open', async () => {
+  it('L3 is closed by default, opens one tab at a time and closes again', async () => {
     render(<FlowWatch api={apiOf(snap([view()]))} />);
     const p = await screen.findByTestId('fw-panel-ARIAUSDT');
-    expect(within(p).queryByTestId('fw-walls-fold')).toBeNull();
-    expect(within(p).queryByTestId('fw-large-fold')).toBeNull();
-    expect(within(p).queryByTestId('fw-spot-fold')).toBeNull();
-    expect(within(p).getByTestId('fw-spot')).toBeTruthy();
+    expect(within(p).queryByRole('tabpanel')).toBeNull();
+    openTab(p, 'depth');
+    expect(within(p).getAllByRole('tabpanel')).toHaveLength(1);
+    openTab(p, 'large');
+    expect(within(p).getAllByRole('tabpanel')).toHaveLength(1);
+    expect(within(p).queryByTestId('fw-tabpanel-depth')).toBeNull();
+    fireEvent.click(within(p).getByTestId('fw-tab-large'));
+    expect(within(p).queryByRole('tabpanel')).toBeNull();
   });
   it('shows one panel at a time and switches with the chips', async () => {
     const eth = view({ symbol: 'ETHUSDT', cfg: { ...CFG, symbol: 'ETHUSDT' } });
