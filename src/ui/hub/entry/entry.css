@@ -113,3 +113,39 @@
   .en-sec > .sh .tr-right { flex-wrap: wrap; justify-content: flex-start; row-gap: 4px; max-width: 100%; }
   .en-sec > .sh .hs-badge { white-space: normal; }
 }
+
+/* 실시간 제안 + 개선 기록 */
+.ep { margin: 0 0 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ep-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.ep-head h3 { margin: 0; font-size: var(--fs-base); color: var(--fg-strong); }
+.ep-count { font-size: var(--fs-xs); color: var(--fg); font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
+.ep-note { margin: 0; font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.ep-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
+.ep-card { padding: 8px 10px; border-radius: 12px; border: 1px solid var(--glass-line); background: var(--glass); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ep-card.long { border-left: 3px solid var(--hub-ok); } .ep-card.short { border-left: 3px solid var(--hub-bad); }
+.ep-card.s-target, .ep-card.s-stopped, .ep-card.s-expired, .ep-card.s-invalidated { opacity: .82; }
+.ep-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.ep-kind { font-size: var(--fs-xs); color: var(--muted); }
+.ep-st { font-size: var(--fs-xs); padding: 0 6px; border-radius: 4px; border: 1px solid var(--glass-line); color: var(--fg-strong); }
+.ep-st.st-triggered { color: var(--hub-warn); } .ep-st.st-target { color: var(--hub-ok); } .ep-st.st-stopped { color: var(--hub-bad); }
+.ep-est { margin-left: auto; }
+.ep-cond { margin: 0; font-size: var(--fs-xs); color: var(--fg); overflow-wrap: anywhere; }
+.ep-nums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
+.ep-n { display: flex; flex-direction: column; min-width: 0; }
+.ep-k { font-size: var(--fs-2xs); color: var(--muted); }
+.ep-v { font-family: var(--hub-font); font-size: var(--fs-lg); font-weight: 700; color: var(--fg-strong); font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1.15; }
+.ep-n.sl .ep-v { color: var(--hub-bad); } .ep-n.t .ep-v { color: var(--hub-ok); }
+.ep-n small { font-size: var(--fs-2xs); color: var(--muted); overflow-wrap: anywhere; }
+.ep-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: var(--fs-2xs); color: var(--muted); }
+.ep-why p { margin: 4px 0 0; font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.ep-imp { padding: 8px 10px; border-radius: 12px; border: 1px solid var(--glass-line); background: var(--glass); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ep-imp h4 { margin: 0; font-size: var(--fs-sm); color: var(--fg-strong); }
+.ep-imp-head { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: var(--fs-xs); min-width: 0; overflow-wrap: anywhere; }
+.ep-tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.ep-tbl th, .ep-tbl td { padding: 2px 6px; text-align: right; border-bottom: 1px solid var(--glass-line); } .ep-tbl th[scope="row"], .ep-tbl thead th:first-child { text-align: left; }
+.ep-tbl tr.on { color: var(--fg-strong); font-weight: 600; }
+.ep-fails { margin: 0; font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.ep-trials ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-xs); }
+.ep-trials li { overflow-wrap: anywhere; }
+.ep-dec.d-adopt { color: var(--hub-ok); } .ep-dec.d-reject { color: var(--hub-bad); }
+@media (max-width: 720px) { .ep-cards { grid-template-columns: 1fr; } .ep-est { margin-left: 0; } }

@@ -36,6 +36,7 @@ import { hubSelfOf } from './hub/self';
 import { createSrService, fetchSrJson } from './hub/sr';
 import { createCycleService } from './hub/entryCycle';
 import { createEntryPlanService, fetchEntryJson } from './hub/entryPlan';
+import { createProposalService } from './hub/proposals/service';
 import { DEFAULT_AWS_HEALTH_FILE, createAwsHealthService } from './hub/awsHealth';
 import { createSrPreviewReader } from './hub/srPreview';
 import { createEdgeVc } from './hub/edgeVc';
@@ -447,6 +448,10 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       positions: () => binanceAccount.peek?.()?.data?.positions.map((p) => p.symbol.replace(/USDT$/, '')) ?? [],
     });
     entryPlan.start();
+    // 타점 실시간 제안: 5m conditional proposals over the same universe (public GETs through the same pool; logs under <stateDir>/entry-proposals, 0600).
+    const proposals = createProposalService({ stateDir: entryStateDir, fetchJson: poolFetchJson(egress, fetchEntryJson) });
+    proposals.start();
+    cleanup.push(() => proposals.stop());
     const entryCycle = createCycleService({ stateDir: entryStateDir, fetchJson: (url) => poolFetchJson(egress, fetchEntryJson)(url, 20_000) });
     const hubStatus = createHubStatus(liveHubDeps({ home: cfg.home, host: os.hostname(), configDir: cfg.configDir, ...(gameStudioDir ? { studioDir: gameStudioDir } : {}), self: hubSelf }), { history: hubHistory, hold: () => readHold(path.join(cfg.home, '.msg')) });
     const flowWatch = createFlowWatch({ pool: egress, file: path.join(cfg.configDir, 'flow-watch.json'), proposalsFile: path.join(cfg.configDir, 'predictions.jsonl'), universeFile: path.join(entryStateDir, 'entry-universe.json'), csrf: csrfFor(token) });
@@ -459,6 +464,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       // Trading room SR zones (:8830 /api/sr), read once a minute, filtered per symbol server-side.
       sr: tradingSr,
       entryPlan,
+      proposals,
       entryCycle,
       // 실시간 플로우 감시: public streams through the same egress pool; the symbol list + levels live in <configDir>/flow-watch.json.
       flow: flowWatch,
