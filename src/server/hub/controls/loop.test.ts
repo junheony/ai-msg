@@ -546,6 +546,23 @@ describe('self-improvement loop', () => {
     expect((await loop.status()).today).toBe(1);
   });
 
+  it('F3: the worktree for a main-checkout draft is made only when the launch really starts, never at the daily cap', async () => {
+    const made: string[] = [];
+    const worktree = async (title: string) => { made.push(title); const d = path.join(home, `ai-msg-loop-${made.length}`); await fs.mkdir(d, { recursive: true }); await fs.writeFile(path.join(d, '.git'), `gitdir: ${home}/ai-msg/.git/worktrees/x${made.length}\n`); return d; };
+    const loop = createLoop({ root, home, now: () => t, jobs: mkJobs(), approvals: createApprovals({ root, now: () => new Date(t) }), pick: async () => pick, openAiLimited: async () => openAi, worktree });
+    await fs.mkdir(path.join(root, 'loop'), { recursive: true });
+    await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 1, dailyCapMax: 1 }));
+    t += 60_000;
+    await job('a', '## 다음 단계\n- 테스트 보강\nSTATUS: DONE', '# a\n작업 폴더: `~/ai-msg`\n');
+    await job('b', '## 다음 단계\n- 문서 보강\nSTATUS: DONE', '# b\n작업 폴더: `~/ai-msg`\n');
+    t += 60_000;
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched' });
+    expect(made).toHaveLength(1);
+    await finish('STATUS: DONE');
+    for (let i = 0; i < 3; i++) expect((await loop.tick()).at(-1)).toMatchObject({ act: 'daily-cap' });
+    expect(made).toHaveLength(1); // the three capped ticks made no folder
+  });
+
   it('the daily cap grows when the accounts have room, and the overview shows the day\'s number', async () => {
     const { loop } = mk();
     await fs.mkdir(path.join(root, 'loop'), { recursive: true });
