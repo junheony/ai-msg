@@ -345,8 +345,8 @@ describe('autopilot tick', () => {
     };
     const w = run({ id: 'wt:ai-msg-y', root: 'wt', name: 'ai-msg-y', path: '/w/ai-msg-y' });
     const s = await setup([w], { sh, pending: [
-      { id: 'del', kind: 'delete', title: 'feat/y 브랜치 삭제', detail: 'feat/y 는 main 에 머지됨' },
-      { id: 'push', kind: 'push', title: 'push feat/y', detail: '' },
+      { id: 'del', kind: 'generic', title: 'feat/y 브랜치 삭제', detail: 'feat/y 는 main 에 머지됨' },
+      { id: 'push', kind: 'generic', title: 'push feat/y', detail: '' },
       { id: 'other', kind: 'pr-merge', title: '머지 대기: feat/y-followup', git: { repo: '/w/ai-msg-y', head: 'feat/y-followup', base: 'main' } },
       { id: 'text', kind: 'pr-merge', title: '머지 대기: feat/y 이후 작업', detail: 'feat/y 가 먼저 들어간 뒤' },
       { id: 'exact', kind: 'pr-merge', title: '머지 대기: feat/y', git: { repo: '/w/ai-msg-y', head: 'feat/y', base: 'main' } },

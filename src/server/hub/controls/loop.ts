@@ -894,7 +894,7 @@ export function createLoop(deps: LoopDeps) {
       let picked: Pick | undefined;
       let seatFull: string | null = null;
       let goalTurn = async (): Promise<boolean> => false;
-      const launchStep = async (o: { r: { id: string; statusKind: RunItem['statusKind'] }; title: string; brief: string; cwd: string | null; loop: RunLoop; route?: RouteVerdict | null; act: 'launched' | 'sent-back'; note: string; goal?: string; ro?: boolean; assign?: AssignItem; goalItem?: { item: string | null; same: number } }): Promise<LoopDecision[]> => {
+      const launchStep = async (o: { r: { id: string; statusKind: RunItem['statusKind'] }; title: string; brief: string; cwd: string | null; loop: RunLoop; route?: RouteVerdict | null; act: 'launched' | 'sent-back'; note: string; goal?: string; ro?: boolean; assign?: AssignItem; goalItem?: { item: string | null; same: number }; prepare?: () => Promise<string | null> }): Promise<LoopDecision[]> => {
         // at the cap a chain cannot start; a 목표 점검 and a 담당 점검 (outside the cap) take the tick instead. A read-only run has its own cap.
         const cap = o.goal || o.assign ? null : o.ro ? roCapped : capped;
         if (cap) { if (!(await goalTurn())) await done({ act: 'daily-cap', why: cap }); return out; }
@@ -915,11 +915,14 @@ export function createLoop(deps: LoopDeps) {
           model = engine === 'claude' ? l.model : undefined;
           why = `${eng.why} · 라우터 ${ENGINE_LABEL[route.engine]}${engine === 'claude' && route.engine === 'codex' ? '(Codex 한도 → Claude)' : ''}`;
         }
+        // F3: the new worktree is made only now, after the cap, seat and engine checks (a launch that cannot start leaves no folder)
+        let cwd = o.cwd;
+        if (o.prepare) { cwd = await o.prepare(); if (!cwd) return out; }
         try {
           // 작업 전 검사: the brief's before-checks are run and saved by jobs.create after the folder exists and before the worker starts
           const pre: { r: Awaited<ReturnType<PrecheckService['capture']>> } = { r: null };
-          const beforeStart: BeforeStart | undefined = deps.precheck ? async (jobDir) => { pre.r = await deps.precheck!.capture({ brief: o.brief, cwd: o.cwd, jobDir, fix: !!o.loop.fix }); } : undefined;
-          const res = await deps.jobs.create({ mode: o.cwd ? 'msg' : 'ops', engine, ...(model ? { model } : {}), brief: o.brief, title: o.title, ...(o.cwd ? { cwd: o.cwd } : {}), ...(o.goal || o.assign ? {} : { nextOf: o.r.id }), loop: o.loop, ...(beforeStart ? { beforeStart } : {}) });
+          const beforeStart: BeforeStart | undefined = deps.precheck ? async (jobDir) => { pre.r = await deps.precheck!.capture({ brief: o.brief, cwd, jobDir, fix: !!o.loop.fix }); } : undefined;
+          const res = await deps.jobs.create({ mode: cwd ? 'msg' : 'ops', engine, ...(model ? { model } : {}), brief: o.brief, title: o.title, ...(cwd ? { cwd } : {}), ...(o.goal || o.assign ? {} : { nextOf: o.r.id }), loop: o.loop, ...(beforeStart ? { beforeStart } : {}) });
           if (o.loop.fix && st.extraFix?.[o.loop.root]?.run === o.r.id) delete st.extraFix[o.loop.root]!.pending;
           st.launches.push({ at: iso(), run: o.r.id, job: res.jobDir, engine, depth: o.loop.depth, title: o.title, ...(o.goal ? { goal: o.goal } : o.assign ? { goal: `assign:${o.assign.mode}` } : {}), ...(o.ro ? { ro: true } : {}) });
           if (o.goal) st.goals[o.goal] = { day: kstDay(now()), job: res.jobDir, title: o.title, at: iso(), ...(o.goalItem?.item ? { item: o.goalItem.item, same: o.goalItem.same } : {}) };
@@ -1172,19 +1175,25 @@ export function createLoop(deps: LoopDeps) {
           let cwd = draft.cwd;
           let abs = cwd ? (cwd.startsWith('~/') ? path.join(deps.home, cwd.slice(2)) : cwd) : null;
           // the main checkout is never worked in: a fresh worktree of it instead
-          if (abs && deps.worktree && path.resolve(abs) === path.join(deps.home, 'ai-msg')) {
-            try { abs = await deps.worktree(draft.title); cwd = abs.startsWith(deps.home + path.sep) ? `~/${path.relative(deps.home, abs)}` : abs; } catch (err) { await done({ act: 'not-worktree', run: r.id, why: `워크트리를 만들지 못함: ${(err as Error).message.slice(0, 120)}` }); continue; }
-          }
-          if (abs && (forbiddenDir(deps.home, abs) || !(await isLinkedWorktree(abs)))) {
+          const wantsWorktree = !!abs && !!deps.worktree && path.resolve(abs) === path.join(deps.home, 'ai-msg');
+          if (!wantsWorktree && abs && (forbiddenDir(deps.home, abs) || !(await isLinkedWorktree(abs)))) {
             await done({ act: 'not-worktree', run: r.id, why: `${cwd} 는 로컬 워크트리가 아님` });
             continue;
           }
+          // created inside launchStep, once the caps and seats allow the launch (F3)
+          const prepare = wantsWorktree ? async (): Promise<string | null> => {
+            let made: string;
+            try { made = await deps.worktree!(draft!.title); } catch (err) { await done({ act: 'not-worktree', run: r.id, why: `워크트리를 만들지 못함: ${(err as Error).message.slice(0, 120)}` }); return null; }
+            const rel = made.startsWith(deps.home + path.sep) ? `~/${path.relative(deps.home, made)}` : made;
+            if (forbiddenDir(deps.home, made) || !(await isLinkedWorktree(made))) { await done({ act: 'not-worktree', run: r.id, why: `${rel} 는 로컬 워크트리가 아님` }); return null; }
+            return rel;
+          } : undefined;
           // 같은 작업 연속 3회: the same title launched three times in a row stops here
           const norm = (t: string | undefined) => (t ?? '').replace(/^(?:다음 작업|수정 \d\/\d)\s*—\s*/g, '').trim();
           const lastN = st.launches.slice(-3);
           if (lastN.length === 3 && lastN.every((l) => norm(l.title) === norm(draft!.title))) { await done({ act: 'same-task', run: r.id, why: `같은 작업 3회 연속 — ${norm(draft.title).slice(0, 80)}` }); continue; }
           const merge = all.length > risks.length ? ' · 머지·재시작은 검증 통과 후 autopilot' : '';
-          return await launchStep({ r, title: draft.title, brief: draft.brief, cwd, loop: { root, depth: depth + 1, from: r.id }, route, act: 'launched', note: merge });
+          return await launchStep({ r, title: draft.title, brief: draft.brief, cwd, loop: { root, depth: depth + 1, from: r.id }, route, act: 'launched', note: merge, ...(prepare ? { prepare } : {}) });
         }
         if (await goalStep()) return out;
         if (waits.length) await done({ act: 'waiting', why: `승인 대기 ${waits.length}건 (${waits[0]}) — 정해지면 이어감` });

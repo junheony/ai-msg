@@ -150,7 +150,7 @@ type ArgSpec = {
   gitPaths?: boolean;
 };
 
-const spec = (flags: string[], patterns: RegExp[] = [], next: [string, RegExp][] = [], rest: Partial<Pick<ArgSpec, 'dashdash' | 'cwdPaths'>> = {}): ArgSpec =>
+const spec = (flags: string[], patterns: RegExp[] = [], next: [string, RegExp][] = [], rest: Partial<Pick<ArgSpec, 'dashdash' | 'cwdPaths' | 'gitPaths'>> = {}): ArgSpec =>
   ({ flags: new Set(flags), patterns, next: new Map(next), cwdPaths: true, ...rest });
 
 const ANY = /^.+$/s;
