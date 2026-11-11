@@ -39,18 +39,20 @@ describe('CrimeDriver', () => {
     const cards = within(await screen.findByTestId('crime-pred-cards')).getAllByRole('article');
     expect(cards.map((c) => c.getAttribute('aria-label'))).toEqual(['점화', 'OI 선적립', '고점 소진', '타점 제안']);
     const t = (k: string) => screen.getByTestId(`crime-pred-${k}`).textContent ?? '';
-    expect(t('ignite')).toContain('1건'); expect(t('ignite')).toContain('11-12 00:10 KST');   // today = 11-12 only (OLD/EXP are 11-11)
-    expect(t('oi')).toContain('1건'); expect(t('exhaust')).toContain('0건'); expect(t('entry')).toContain('0건'); expect(t('entry')).toContain('아직 없음');
+    expect(t('ignite')).toContain('1건'); expect(t('ignite')).toContain('11-12 00:10');   // today = 11-12 only (OLD/EXP are 11-11)
+    expect(t('oi')).toContain('1건'); expect(t('exhaust')).toContain('0건'); expect(t('entry')).toContain('0건'); expect(t('entry')).not.toContain('갱신');
     expect(cards.map((c) => c.textContent).join('')).not.toMatch(/qv_|oi_chg|leg_72h|_x_/);
   });
   it('예측 기록 table: columns, date picker, type tabs, and the four status labels (no 성공)', async () => {
     render(<CrimeDriver api={apiOf(view())} />);
     const tbl = await screen.findByTestId('crime-pred-table');
-    expect(within(tbl).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['코인', '신호가', '고점 대비', '7일', '거래량배수', '점수', '현재가', '수익(비용 후)', '상태']);
+    expect(within(tbl).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['코인', '신호가', '거래량', '상태']);   // 값이 하나도 없는 열(고점 대비·7일·점수·현재가·수익)은 빠진다
+    expect(tbl.textContent).not.toContain('—');
     expect(tbl.querySelectorAll('tbody tr')).toHaveLength(2);                       // 오늘: I-AGT, W-APR
     expect(screen.getByRole('tab', { name: '전체 2' })).toBeTruthy(); expect(screen.getByRole('tab', { name: '점화 1' })).toBeTruthy();
-    expect(screen.getByTestId('crime-pred-row-I-AGT').textContent).toMatch(/12\.3배.*채점 대기/s);
+    expect(screen.getByTestId('crime-pred-row-I-AGT').textContent).toContain('12.3배');
     fireEvent.change(screen.getByTestId('crime-pred-day'), { target: { value: '2026-11-11' } });
+    expect(within(tbl).getAllByRole('columnheader').map((h) => h.textContent)).toContain('수익(비용 후)');
     expect(tbl.querySelectorAll('tbody tr')).toHaveLength(3);
     const st = [...tbl.querySelectorAll('tbody tr')].map((r) => r.querySelector('.cr-badge')!.textContent).sort();
     expect(st).toEqual(['만료', '실패', '적중']);
@@ -66,6 +68,15 @@ describe('CrimeDriver', () => {
       const n = Number(/(\d+)건/.exec(screen.getByTestId(`crime-pred-${k}`).textContent ?? '')![1]);
       expect(n).toBe(BOARD.rows.filter((r) => r.kind === k && r.day === BOARD.todayKst).length);
     }
+  });
+  it('한 줄 결론은 카드 합계와 같은 숫자를 쓰고, 설명 문단은 접혀 있다', async () => {
+    const { container } = render(<CrimeDriver api={apiOf(view())} />);
+    const v = (await screen.findByTestId('crime-verdict')).textContent ?? '';
+    const sum = ['ignite', 'oi', 'exhaust', 'entry'].reduce((n, k) => n + Number(/(\d+)건/.exec(screen.getByTestId(`crime-pred-${k}`).textContent ?? '')![1]), 0);
+    expect(v).toContain(`오늘 신호 ${sum}건`); expect(v).toContain('아직 없어요');
+    expect((container.querySelector('[data-testid="crime-intro"]') as HTMLDetailsElement).open).toBe(false);
+    expect((container.querySelector('.cr-list') as HTMLDetailsElement).open).toBe(false);   // 긴 사건표만 접힘
+    expect(screen.getByTestId('crime-kinds').textContent).toMatch(/1지속 펌핑.*1단발 스파이크.*1급락/);
   });
   it('tab counts equal the rows shown; old cases are opt-in', async () => {
     render(<CrimeDriver api={apiOf(view())} />);

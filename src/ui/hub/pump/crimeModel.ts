@@ -47,7 +47,7 @@ export interface PredCardView { kind: CrimePredKind; label: string; plain: strin
 export function predCards(b: CrimeBoard): PredCardView[] {
   return PRED_KINDS.map((k) => {
     const upd = k.kind === 'entry' ? (b.entryState === 'ready' ? b.entryUpdatedKst : null) : b.updatedKst;
-    return { ...k, today: b.rows.filter((r) => r.kind === k.kind && r.day === b.todayKst).length, updated: upd ? `${kstShort(upd)} KST` : k.kind === 'entry' ? '아직 없음' : '—' };
+    return { ...k, today: b.rows.filter((r) => r.kind === k.kind && r.day === b.todayKst).length, updated: upd ? kstShort(upd) : '' };
   });
 }
 /** Dates that have rows (newest first); today is always offered. */
@@ -59,3 +59,25 @@ export const priceText = (v: number | null): string => (v === null ? '—' : v >
 export const kindLabel = (k: CrimePredKind): string => PRED_KINDS.find((x) => x.kind === k)!.label;
 /** 현재가·수익 stay 「채점 대기」 until the 24h score lands; a watch-only 「OI 선적립」 has no profit at all. */
 export const waitText = (r: CrimePredRow, v: string | null): string => (v !== null ? v : r.status === '진행 중' || r.status === '만료' ? '채점 대기' : '—');
+
+/** 한 줄 결론: 오늘 신호 수(카드와 같은 집합)와 검증을 통과한 규칙 수만으로 만든다. */
+export function verdictText(b: CrimeBoard, rules: readonly { badge: string }[]): string {
+  const today = predCards(b).reduce((n, c) => n + c.today, 0), pass = rules.filter((r) => r.badge === '통과').length;
+  const head = today === 0 ? '오늘 새 신호는 아직 없어요' : `오늘 신호 ${today}건`;
+  if (rules.length === 0) return `${head} · 규칙 검증은 진행 중이에요`;
+  return pass === 0 ? `${head} · 따라 사도 된다고 검증된 규칙은 아직 없어요` : `${head} · 검증을 통과한 규칙은 ${rules.length}개 중 ${pass}개예요`;
+}
+export interface PredCol { key: string; head: string; cell: (r: CrimePredRow) => string | null; tone?: (r: CrimePredRow) => 'pos' | 'neg' | ''; strong?: boolean }
+const pctOrNull = (v: number | null): string | null => (v === null ? null : signedPct(v));
+const toneOf = (v: number | null): 'pos' | 'neg' | '' => (v === null ? '' : v < 0 ? 'neg' : 'pos');
+/** 예측 표의 열: 보여 줄 값이 하나도 없는 열은 통째로 뺀다(‘—’ 칸을 만들지 않는다). */
+export const PRED_COLS: PredCol[] = [
+  { key: 'signal', head: '신호가', cell: (r) => (r.signalPrice === null ? null : priceText(r.signalPrice)) },
+  { key: 'high', head: '고점 대비', cell: (r) => pctOrNull(r.fromHighPct) },
+  { key: 'week', head: '7일', cell: (r) => pctOrNull(r.weekPct) },
+  { key: 'vol', head: '거래량', cell: (r) => (r.volX === null ? null : `${r.volX.toFixed(1)}배`) },
+  { key: 'score', head: '점수', cell: (r) => (r.score === null ? null : r.score.toFixed(0)) },
+  { key: 'now', head: '현재가', cell: (r) => (r.nowPrice === null ? null : priceText(r.nowPrice)) },
+  { key: 'net', head: '수익(비용 후)', strong: true, cell: (r) => (r.kind === 'oi' ? null : pctOrNull(r.netPct)), tone: (r) => toneOf(r.netPct) },
+];
+export const visiblePredCols = (rows: readonly CrimePredRow[]): PredCol[] => PRED_COLS.filter((c) => rows.some((r) => c.cell(r) !== null));
