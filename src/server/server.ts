@@ -38,6 +38,7 @@ import { createCycleService } from './hub/entryCycle';
 import { createEntryPlanService, fetchEntryJson } from './hub/entryPlan';
 import { DEFAULT_AWS_HEALTH_FILE, createAwsHealthService } from './hub/awsHealth';
 import { createSrPreviewReader } from './hub/srPreview';
+import { createRiskService } from './hub/riskView';
 import { createBinanceAccountLive } from './hub/binanceAccount';
 import { createBinancePool, hostsFromEnv, poolFetchJson, poolFetchLike, RELAY_PORT_DEFAULT, startRelay } from './hub/binancePool';
 import { createFlowWatch } from './hub/flowWatch';
@@ -462,6 +463,8 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       pump: createPumpCase({ root: path.join(cfg.home, 'job-pump-casestudy') }),
       // 내 바이낸스: read-only key from <configDir>/binance-readonly.env; nothing is read until the Trading room asks.
       binance: binanceAccount,
+      // 리스크 바 · 권장 크기: 같은 계정 캐시 + 자산 시계열(risk-equity.json). 표시 전용.
+      risk: createRiskService({ account: binanceAccount, entry: entryPlan, stateDir: entryStateDir }),
       // 포지션 코칭: the same cached account view + public FDV (CoinGecko, allowlist) + public closed 4h candles + the SR snapshot.
       binanceCoach: await createBinanceCoachLive({ account: binanceAccount, sr: tradingSr, configDir: cfg.configDir, marketFetch: poolFetchLike(egress) }),
       lab: createLabService({ fetchJson: fetchLabJson }),

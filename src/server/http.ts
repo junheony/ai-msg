@@ -49,6 +49,7 @@ import type { CycleService } from './hub/entryCycle';
 import { ENTRY_CYCLE_PREFIX, ENTRY_PLAN_PREFIX, serveEntryCycle, serveEntryPlan, type EntryPlanService } from './hub/entryPlan';
 import { AWS_HEALTH_PREFIX, serveAwsHealth, type AwsHealthService } from './hub/awsHealth';
 import { BINANCE_PREFIX, serveBinance, type BinanceAccountService } from './hub/binanceAccount';
+import { RISK_PREFIX, serveRisk, type RiskService } from './hub/riskView';
 import { BINANCE_COACH_PREFIX, serveBinanceCoach, type BinanceCoachService } from './hub/binanceCoach';
 import { LAB_PREFIX, serveLab, type LabService } from './hub/lab';
 import { CTL_PREFIX, csrfFor, type ControlsService } from './hub/controls/http';
@@ -98,7 +99,7 @@ export type HttpDeps = {
   /** In-app login window (allowlisted `claude auth login` and the same for Codex / Grok). Absent = no /api/auth-login. */
   authLogin?: AuthLoginHub;
   /** MSG Hub: `GET /api/hub/status` (the overview) and the `/hub/p/<id>/` embed proxy. Absent = 404 for both. */
-  hub?: { entryPlan?: EntryPlanService; entryCycle?: CycleService; status: HubStatusService; proxyTargets?: Record<string, ProxyTarget>; /** Named folders `/api/hub/file/<name>/…` may serve (read-only media, build outputs). */ fileRoots?: HubFileRoots; /** 게임 스튜디오's pipeline doc (docs/GAME_PIPELINE.md), served as text at GET /api/hub/game-pipeline. */ pipelineDoc?: string; /** Trading room `GET /api/hub/sr[?symbol=]` (the bot's support/resistance snapshot). Absent = 404. */ sr?: SrService; /** Trading room 내 바이낸스 `GET /api/hub/binance` (the owner's account, read-only key). Absent = 404. */ binance?: BinanceAccountService; /** 내 바이낸스 · 포지션 코칭 `GET /api/hub/binance/coach` (same auth, read-only). Absent = 404. */ binanceCoach?: BinanceCoachService; /** Trading room 실시간 플로우 감시 `GET|POST /api/hub/flow` (public streams through the egress pool; POST = the symbol list, CSRF). Absent = 404. */ flow?: FlowService; /** Trading room 운전 역분해 `GET /api/hub/pump` (+ `/chart/<name>.png`): a read-only view of ~/job-pump-casestudy. Absent = 404. */ pump?: PumpService; /** Read-only lab gateway summary. */ lab?: LabService; /** NEXUS 시스템 · AWS 수집기/노드 상태 `GET /api/hub/aws-health` (local sanitized snapshot re-read only). Absent = 404. */ awsHealth?: AwsHealthService; /** Hub controls (승인함, 다음 작업, 실행 관리) under /api/hub/ctl/. Absent = 404. */ controls?: ControlsService; labEmbedPort?: number };
+  hub?: { entryPlan?: EntryPlanService; entryCycle?: CycleService; status: HubStatusService; proxyTargets?: Record<string, ProxyTarget>; /** Named folders `/api/hub/file/<name>/…` may serve (read-only media, build outputs). */ fileRoots?: HubFileRoots; /** 게임 스튜디오's pipeline doc (docs/GAME_PIPELINE.md), served as text at GET /api/hub/game-pipeline. */ pipelineDoc?: string; /** Trading room `GET /api/hub/sr[?symbol=]` (the bot's support/resistance snapshot). Absent = 404. */ sr?: SrService; /** Trading room 내 바이낸스 `GET /api/hub/binance` (the owner's account, read-only key). Absent = 404. */ binance?: BinanceAccountService; /** 내 바이낸스 · 포지션 코칭 `GET /api/hub/binance/coach` (same auth, read-only). Absent = 404. */ binanceCoach?: BinanceCoachService; /** Trading room 리스크 바 `GET /api/hub/risk` (표시 전용). Absent = 404. */ risk?: RiskService; /** Trading room 실시간 플로우 감시 `GET|POST /api/hub/flow` (public streams through the egress pool; POST = the symbol list, CSRF). Absent = 404. */ flow?: FlowService; /** Trading room 운전 역분해 `GET /api/hub/pump` (+ `/chart/<name>.png`): a read-only view of ~/job-pump-casestudy. Absent = 404. */ pump?: PumpService; /** Read-only lab gateway summary. */ lab?: LabService; /** NEXUS 시스템 · AWS 수집기/노드 상태 `GET /api/hub/aws-health` (local sanitized snapshot re-read only). Absent = 404. */ awsHealth?: AwsHealthService; /** Hub controls (승인함, 다음 작업, 실행 관리) under /api/hub/ctl/. Absent = 404. */ controls?: ControlsService; labEmbedPort?: number };
   /** Trading room chart replay: `GET /api/replay/*` public market data fetched server-side (no keys). Default = live exchanges. */
   replay?: MarketService;
   /** 리서치: `GET /api/hub/research`, the articles and sources in ~/.msg/research. Absent = 404. */
@@ -948,6 +949,12 @@ export function createRequestHandler(deps: HttpDeps) {
         if (url.pathname === BINANCE_COACH_PREFIX) {
           if (!deps.hub?.binanceCoach) { json(res, 404, { error: 'not found' }); return; }
           await serveBinanceCoach(deps.hub.binanceCoach, req.method, res);
+          return;
+        }
+        // Trading room 리스크 바 · 권장 크기: the cached account view + a local equity series; GET only, display only (hub/riskView.ts).
+        if (url.pathname === RISK_PREFIX) {
+          if (!deps.hub?.risk) { json(res, 404, { error: 'not found' }); return; }
+          await serveRisk(deps.hub.risk, req.method, res);
           return;
         }
         // Trading room 내 바이낸스: signed GETs with a read-only key, read only while someone asks (hub/binanceAccount.ts).
