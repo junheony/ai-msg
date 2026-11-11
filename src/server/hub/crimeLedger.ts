@@ -28,7 +28,7 @@ const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 /** The two class definitions the page opens with — the real screen criteria (selection.md), no variable names. */
 export const DEFINITIONS = {
   sustained: '지속 펌핑 = 72시간 안에 저점에서 고가까지 +50% 이상 오르고, 오른 폭의 절반 이상을 지킨 1시간 봉이 3개 이상. 한두 봉짜리 급등은 뺍니다.',
-  spike: '단발 스파이크 = 그 기준을 못 채운 급등. 예) 24시간 안에 +30~50% 올랐다가 8시간 뒤 대부분 되돌린 경우, 또는 DOS처럼 +219% 라도 한 봉 윅이 거의 전부라 가격이 머물지 않은 경우. 「실패」가 아니라 「머물지 못한 급등」입니다.',
+  spike: '단발 스파이크 = 그 기준을 못 채운 급등. 예) 24시간 안에 +30~50% 올랐다가 8시간 뒤 대부분 되돌린 경우, 또는 DOS처럼 +219% 라도 한 봉 윅이 거의 전부라 가격이 머물지 않은 경우. 오른 폭이 커도 가격이 머물지 못했으면 이 분류예요.',
 } as const;
 const DISPLAY: Record<string, CrimeDisplayKind> = { '지속 펌핑': '지속 펌핑', '단발 스파이크': '단발 스파이크', 급락: '급락' };
 const PHASES: CrimePhaseKey[] = ['setup', 'ignition', 'markup', 'distribution', 'unwind'];

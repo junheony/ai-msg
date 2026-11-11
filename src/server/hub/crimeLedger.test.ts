@@ -36,7 +36,7 @@ describe('labels', () => {
   it('defines both classes in plain Korean, the spike one covering the DOS wick, with no 성공/실패 class words and no code names', () => {
     expect(DEFINITIONS.sustained).toMatch(/^지속 펌핑 =/); expect(DEFINITIONS.spike).toMatch(/^단발 스파이크 =/);
     expect(DEFINITIONS.spike).toContain('DOS'); expect(DEFINITIONS.spike).toContain('+219%');
-    for (const t of Object.values(DEFINITIONS)) { expect(t).not.toMatch(/성공 |failed_pump|bars_above|[a-z]+_[a-z]+|\*\*|\.json|\//); }
+    for (const t of Object.values(DEFINITIONS)) { expect(t).not.toMatch(/성공|실패|failed_pump|bars_above|[a-z]+_[a-z]+|\*\*|\.json|\//); }
   });
   it('id and chart name patterns reject traversal', () => {
     expect(CASE_ID_RE.test('DOS_fail')).toBe(true); expect(CASE_ID_RE.test('../x_y')).toBe(false); expect(CASE_ID_RE.test('a/b_c')).toBe(false);
