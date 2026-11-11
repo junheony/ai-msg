@@ -45,6 +45,7 @@ import { createMarketService, REPLAY_PREFIX, serveReplay, type MarketService } f
 import { SR_PREFIX, serveSr, type SrService } from './hub/sr';
 import { FLOW_PATH, serveFlow, type FlowService } from './hub/flowWatch';
 import { PUMP_CHART_PREFIX, PUMP_PATH, type PumpService } from './hub/pumpCase';
+import { CRIME_CASE_PREFIX, CRIME_CHART_PREFIX, CRIME_PATH, type CrimeService } from './hub/crimeLedger';
 import type { CycleService } from './hub/entryCycle';
 import { ENTRY_CYCLE_PREFIX, ENTRY_PLAN_PREFIX, serveEntryCycle, serveEntryPlan, type EntryPlanService } from './hub/entryPlan';
 import { AWS_HEALTH_PREFIX, serveAwsHealth, type AwsHealthService } from './hub/awsHealth';
@@ -98,7 +99,7 @@ export type HttpDeps = {
   /** In-app login window (allowlisted `claude auth login` and the same for Codex / Grok). Absent = no /api/auth-login. */
   authLogin?: AuthLoginHub;
   /** MSG Hub: `GET /api/hub/status` (the overview) and the `/hub/p/<id>/` embed proxy. Absent = 404 for both. */
-  hub?: { entryPlan?: EntryPlanService; entryCycle?: CycleService; status: HubStatusService; proxyTargets?: Record<string, ProxyTarget>; /** Named folders `/api/hub/file/<name>/…` may serve (read-only media, build outputs). */ fileRoots?: HubFileRoots; /** 게임 스튜디오's pipeline doc (docs/GAME_PIPELINE.md), served as text at GET /api/hub/game-pipeline. */ pipelineDoc?: string; /** Trading room `GET /api/hub/sr[?symbol=]` (the bot's support/resistance snapshot). Absent = 404. */ sr?: SrService; /** Trading room 내 바이낸스 `GET /api/hub/binance` (the owner's account, read-only key). Absent = 404. */ binance?: BinanceAccountService; /** 내 바이낸스 · 포지션 코칭 `GET /api/hub/binance/coach` (same auth, read-only). Absent = 404. */ binanceCoach?: BinanceCoachService; /** Trading room 실시간 플로우 감시 `GET|POST /api/hub/flow` (public streams through the egress pool; POST = the symbol list, CSRF). Absent = 404. */ flow?: FlowService; /** Trading room 운전 역분해 `GET /api/hub/pump` (+ `/chart/<name>.png`): a read-only view of ~/job-pump-casestudy. Absent = 404. */ pump?: PumpService; /** Read-only lab gateway summary. */ lab?: LabService; /** NEXUS 시스템 · AWS 수집기/노드 상태 `GET /api/hub/aws-health` (local sanitized snapshot re-read only). Absent = 404. */ awsHealth?: AwsHealthService; /** Hub controls (승인함, 다음 작업, 실행 관리) under /api/hub/ctl/. Absent = 404. */ controls?: ControlsService; labEmbedPort?: number };
+  hub?: { entryPlan?: EntryPlanService; entryCycle?: CycleService; status: HubStatusService; proxyTargets?: Record<string, ProxyTarget>; /** Named folders `/api/hub/file/<name>/…` may serve (read-only media, build outputs). */ fileRoots?: HubFileRoots; /** 게임 스튜디오's pipeline doc (docs/GAME_PIPELINE.md), served as text at GET /api/hub/game-pipeline. */ pipelineDoc?: string; /** Trading room `GET /api/hub/sr[?symbol=]` (the bot's support/resistance snapshot). Absent = 404. */ sr?: SrService; /** Trading room 내 바이낸스 `GET /api/hub/binance` (the owner's account, read-only key). Absent = 404. */ binance?: BinanceAccountService; /** 내 바이낸스 · 포지션 코칭 `GET /api/hub/binance/coach` (same auth, read-only). Absent = 404. */ binanceCoach?: BinanceCoachService; /** Trading room 실시간 플로우 감시 `GET|POST /api/hub/flow` (public streams through the egress pool; POST = the symbol list, CSRF). Absent = 404. */ flow?: FlowService; /** Trading room 운전 역분해 `GET /api/hub/pump` (+ `/chart/<name>.png`): a read-only view of ~/job-pump-casestudy. Absent = 404. */ pump?: PumpService; /** 운전 역분해 크라임 원장 `GET /api/hub/crime-ledger` (+ `/case/<id>`, `/chart/<name>.png`): a read-only view of ~/job-crime-driver-ledger. Absent = 404. */ crime?: CrimeService; /** Read-only lab gateway summary. */ lab?: LabService; /** NEXUS 시스템 · AWS 수집기/노드 상태 `GET /api/hub/aws-health` (local sanitized snapshot re-read only). Absent = 404. */ awsHealth?: AwsHealthService; /** Hub controls (승인함, 다음 작업, 실행 관리) under /api/hub/ctl/. Absent = 404. */ controls?: ControlsService; labEmbedPort?: number };
   /** Trading room chart replay: `GET /api/replay/*` public market data fetched server-side (no keys). Default = live exchanges. */
   replay?: MarketService;
   /** 리서치: `GET /api/hub/research`, the articles and sources in ~/.msg/research. Absent = 404. */
@@ -914,6 +915,24 @@ export function createRequestHandler(deps: HttpDeps) {
           if (!deps.hub?.flow) { json(res, 404, { error: 'not found' }); return; }
           if (req.method !== 'GET') { json(res, 405, { error: 'method not allowed' }); return; }
           json(res, 200, await deps.hub.flow.universe());
+          return;
+        }
+        // 운전 역분해 크라임 원장: the ledger job's files, read-only and locked to its folder (hub/crimeLedger.ts).
+        if (url.pathname === CRIME_PATH || url.pathname.startsWith(CRIME_CASE_PREFIX) || url.pathname.startsWith(CRIME_CHART_PREFIX)) {
+          if (!deps.hub?.crime) { json(res, 404, { error: 'not found' }); return; }
+          if (req.method !== 'GET') { json(res, 405, { error: 'method not allowed' }); return; }
+          if (url.pathname === CRIME_PATH) { json(res, 200, await deps.hub.crime.view()); return; }
+          if (url.pathname.startsWith(CRIME_CASE_PREFIX)) {
+            let id = ''; try { id = decodeURIComponent(url.pathname.slice(CRIME_CASE_PREFIX.length)); } catch { /* bad escape → 404 */ }
+            const d = await deps.hub.crime.detail(id);
+            if (!d) { json(res, 404, { error: 'not found' }); return; }
+            json(res, 200, d); return;
+          }
+          let nm = ''; try { nm = decodeURIComponent(url.pathname.slice(CRIME_CHART_PREFIX.length)); } catch { /* bad escape → 404 */ }
+          const img = await deps.hub.crime.chart(nm);
+          if (!img) { json(res, 404, { error: 'not found' }); return; }
+          res.writeHead(200, { 'content-type': 'image/png', 'content-length': img.length, 'cache-control': 'private, max-age=300', 'x-content-type-options': 'nosniff' });
+          res.end(img);
           return;
         }
         // 운전 역분해: the pump case study's files, read-only and locked to its folder (hub/pumpCase.ts).
