@@ -9,7 +9,7 @@ import { precisionOf } from '../replay/ReplayChart';
 
 export const PROPOSAL_ESTIMATE = '추정';
 export const PROPOSAL_NOT_PASSED = '백테스트 미통과 · 연구용';
-const SHOWN = 8;
+const SHOWN = 6;
 const DIR_KO = { LONG: '롱', SHORT: '숏' } as const;
 const KIND_KO: Record<Proposal['kind'], string> = { breakout: '돌파', sweep_reclaim: '스윕 회복', retest_reject: '재테스트 실패', zone_touch: '구간 터치' };
 export const PSTATUS_KO: Record<PropStatus, string> = { pending: '대기', triggered: '발동', target: '익절', stopped: '손절', expired: '만료', invalidated: '무효' };
