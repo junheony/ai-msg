@@ -129,3 +129,34 @@ export function goalBrief(g: GoalGap, tilde: (p: string) => string): { title: st
   ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
   return { title, brief, actions: GOAL_ACTIONS.join('\n') };
 }
+
+/** The same open checklist item at 2+ goal runs in a row: the check keeps proposing it and nothing ever does it, so the job does it. */
+export const GOAL_EXEC_AFTER = 2;
+export const goalItemKey = (g: GoalGap): string | null => (g.launch?.next ? `${g.launch.next.group} · ${g.launch.next.text}`.slice(0, 200) : null);
+
+/**
+ * The job that really does the open item (not read-only): web research and writing the item's document under ~/wiki, then
+ * ticking only that item. Sonnet, no router. Its `actions` carry the same fixed prohibitions as the check, so the risk check is the same.
+ */
+export function goalExecBrief(g: GoalGap, tilde: (p: string) => string, same: number): { title: string; brief: string; actions: string } {
+  const item = g.launch!.next!;
+  const title = `목표 실행: ${g.tab} — ${item.text}`.slice(0, 110);
+  const actions = [
+    '## 할 일',
+    `1. 항목 "${item.text}" 를 완료 조건대로 끝낸다 (공개 웹 조사·문서 작성·초안까지. 조사 근거는 링크로 남긴다).`,
+    `2. 만든 문서는 ~/wiki 아래(보통 research/)에 쓰고, ${tilde(g.launch!.file)} 에서 이 항목 한 줄만 \`- [x]\` 로 바꾼다. 다른 항목은 건드리지 않는다.`,
+    '3. 끝낸 뒤 바로 다음 열린 항목을 구체적으로 제안한다 (`## 다음 단계`).', '',
+    '## REPORT 형식 (이 줄들을 그대로 쓴다)',
+    '- `현재: <이 항목의 결과 한 줄>`', '- `다음: <다음 작업 제목 한 줄>`', '',
+    '금지: 실거래·주문·포지션 변경, 키·토큰 출력, ledger 수정, 파일 삭제, 서비스 재시작, 유료 생성, 공개 배포, push.',
+  ];
+  const brief = [
+    `# ${title}`, '',
+    `자가 개선 루프가 만든 작업입니다. 목표 점검이 같은 항목을 ${same}회 연속 제안하고도 아무도 하지 않아, 이번엔 읽기만 하지 않고 직접 합니다.`, '',
+    `## 목표 (오너 문서 그대로, ${tilde(g.file)})`, ...g.goals.map((x) => `- ${x}`), '',
+    `## 이번 항목 (${tilde(g.launch!.file)}, ${g.launch!.done}/${g.launch!.total} 완료)`,
+    `**${item.group} · ${item.text}**${item.note ? ` — ${item.note}` : ''}`, '',
+    ...actions,
+  ].join('\n');
+  return { title, brief, actions: actions.join('\n') };
+}

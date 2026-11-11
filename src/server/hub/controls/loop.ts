@@ -13,7 +13,7 @@
  *                                     are outside both. Stalls, waits and asks are still decided at the cap.
  *   seats                            → Claude full, or better-class work waiting (seats.ts) → Codex (code) / Hermes (ops).
  *   approval wait                    → a run whose REPORT says `승인 대기: <id>` (still pending) waits; no next draft.
- *   goals                            → idle: one read-only 목표 점검 job per tab per KST day (goals.ts, ~/wiki/goals).
+ *   goals                            → idle: one read-only 목표 점검 job per tab per KST day (goals.ts, ~/wiki/goals); the same open checklist item twice → a 목표 실행 job that does it.
  *   chain cap (3)                    → a chain of loop jobs grown from one job stops at this depth.
  *   same failure twice               → a chain whose runs end BLOCKED twice for the same reason stops, shown in 시간이 새는 곳.
  *   risky draft                      → merge / deploy / push / delete / restart / trading → 정하실 일 (승인함), never run.
@@ -36,7 +36,7 @@ import type { PrecheckService } from './precheck';
 import type { LearnService, LoopHooks, LoopMetric } from './loop-learn';
 import { failureKey, ownerRisks, risksOf, RISK_LABEL, type NextDraft, type Risk } from './next';
 import type { RsiLog } from './rsi-log';
-import { goalBrief, goalReportLines, type GoalGap } from './goals';
+import { GOAL_EXEC_AFTER, goalBrief, goalExecBrief, goalItemKey, goalReportLines, type GoalGap } from './goals';
 import { assignBrief, assignLine, assignSkip, assignState, FAILS_TO_CARD, MAX_ALIVE, ruleFor, type AssignItem, type AssignRecord, type AssignView } from './assign';
 import { fixBrief, MAX_FIXES, type Verdict, type VerifyService } from './verify';
 import { ENGINE_LABEL, launchFor, routeLine, routeRules, type RouteInput, type RouteVerdict } from './router';
@@ -114,7 +114,7 @@ interface LoopState {
   /** KST days whose 하루 요약 is written. */
   summarized: string[];
   /** tab → its last 목표 점검 job (one per tab per KST day). */
-  goals: Record<string, { day: string; job: string; title: string; at: string }>;
+  goals: Record<string, { day: string; job: string; title: string; at: string; item?: string; same?: number }>;
   /** The last tick's execCap (status shows it without calling claude-pick). */
   cap?: { day: string; n: number };
   /** run → the KST day it was left ungraded at the daily grade cap (graded again from the next day). */
@@ -894,7 +894,7 @@ export function createLoop(deps: LoopDeps) {
       let picked: Pick | undefined;
       let seatFull: string | null = null;
       let goalTurn = async (): Promise<boolean> => false;
-      const launchStep = async (o: { r: { id: string; statusKind: RunItem['statusKind'] }; title: string; brief: string; cwd: string | null; loop: RunLoop; route?: RouteVerdict | null; act: 'launched' | 'sent-back'; note: string; goal?: string; ro?: boolean; assign?: AssignItem }): Promise<LoopDecision[]> => {
+      const launchStep = async (o: { r: { id: string; statusKind: RunItem['statusKind'] }; title: string; brief: string; cwd: string | null; loop: RunLoop; route?: RouteVerdict | null; act: 'launched' | 'sent-back'; note: string; goal?: string; ro?: boolean; assign?: AssignItem; goalItem?: { item: string | null; same: number } }): Promise<LoopDecision[]> => {
         // at the cap a chain cannot start; a 목표 점검 and a 담당 점검 (outside the cap) take the tick instead. A read-only run has its own cap.
         const cap = o.goal || o.assign ? null : o.ro ? roCapped : capped;
         if (cap) { if (!(await goalTurn())) await done({ act: 'daily-cap', why: cap }); return out; }
@@ -908,7 +908,7 @@ export function createLoop(deps: LoopDeps) {
         let engine: EngineId = eng.engine;
         let model: 'sonnet' | 'opus' | 'fable' | undefined = engine === 'claude' ? explicitModel(o.brief) ?? DEFAULT_HUB_MODEL : undefined;
         let why = eng.why;
-        const route = o.assign ? null : o.route ?? (deps.router ? await deps.router.route({ title: o.title, text: o.brief.slice(0, 2000), cwd: o.cwd, statusKind: o.r.statusKind }, { ref: o.r.id }).catch(() => null) : null);
+        const route = o.assign || (o.goalItem?.item && o.goalItem.same >= GOAL_EXEC_AFTER) ? null : o.route ?? (deps.router ? await deps.router.route({ title: o.title, text: o.brief.slice(0, 2000), cwd: o.cwd, statusKind: o.r.statusKind }, { ref: o.r.id }).catch(() => null) : null);
         if (route && eng.engine === 'claude') {
           const l = launchFor(route.engine);
           if (l.engine === 'codex' && !(await deps.openAiLimited().catch(() => true))) engine = 'codex';
@@ -922,7 +922,7 @@ export function createLoop(deps: LoopDeps) {
           const res = await deps.jobs.create({ mode: o.cwd ? 'msg' : 'ops', engine, ...(model ? { model } : {}), brief: o.brief, title: o.title, ...(o.cwd ? { cwd: o.cwd } : {}), ...(o.goal || o.assign ? {} : { nextOf: o.r.id }), loop: o.loop, ...(beforeStart ? { beforeStart } : {}) });
           if (o.loop.fix && st.extraFix?.[o.loop.root]?.run === o.r.id) delete st.extraFix[o.loop.root]!.pending;
           st.launches.push({ at: iso(), run: o.r.id, job: res.jobDir, engine, depth: o.loop.depth, title: o.title, ...(o.goal ? { goal: o.goal } : o.assign ? { goal: `assign:${o.assign.mode}` } : {}), ...(o.ro ? { ro: true } : {}) });
-          if (o.goal) st.goals[o.goal] = { day: kstDay(now()), job: res.jobDir, title: o.title, at: iso() };
+          if (o.goal) st.goals[o.goal] = { day: kstDay(now()), job: res.jobDir, title: o.title, at: iso(), ...(o.goalItem?.item ? { item: o.goalItem.item, same: o.goalItem.same } : {}) };
           if (o.assign) noteAssign(st, o.assign, res.jobDir);
           await done({ act: o.act, run: o.r.id, job: res.jobDir, engine, ...(model ? { model } : {}), depth: o.loop.depth, why: `${o.note ? `${o.note} · ` : ''}${why}${pre.r ? ` · ${pre.r.note}` : ''}`.replace(/^ · /, ''), ...(route ? { route: routeLine(route) } : {}), ...(o.goal ? { goal: o.goal } : {}) });
         } catch (err) {
@@ -989,7 +989,11 @@ export function createLoop(deps: LoopDeps) {
           for (const g of await deps.goals().catch((): GoalGap[] => [])) {
             const last = st.goals[g.tab];
             if (last?.day === day || (last?.job && runs.some((r) => sameJob(r, last.job) && (r.alive || r.working)))) continue;
-            const { title, brief, actions } = goalBrief(g, tilde);
+            // the same open checklist item at GOAL_EXEC_AFTER runs in a row: the job does it (Sonnet, no router) instead of checking again
+            const item = goalItemKey(g);
+            const same = item && last?.item === item ? (last.same ?? 1) + 1 : 1;
+            const exec = !!item && same >= GOAL_EXEC_AFTER;
+            const { title, brief, actions } = exec ? goalExecBrief(g, tilde, same) : goalBrief(g, tilde);
             const root = `goal:${g.tab}:${day}`;
             // a check that failed to start is tried twice like a chain, not every tick (2026-11-11: goal:nexus failed 7
             // times in a row on the go-live guard and, ending each tick, kept the other tabs' checks from starting)
@@ -1005,7 +1009,7 @@ export function createLoop(deps: LoopDeps) {
               return true;
             }
             const alerts = g.alerts.filter((a) => a.level !== 'info').length;
-            await launchStep({ r: { id: root, statusKind: 'none' }, title, brief, cwd: null, loop: { root, depth: 0, from: root }, act: 'launched', note: `목표 점검 ${g.tab}${alerts ? ` · 열린 알림 ${alerts}건` : ''}`, goal: g.tab });
+            await launchStep({ r: { id: root, statusKind: 'none' }, title, brief, cwd: null, loop: { root, depth: 0, from: root }, act: 'launched', note: `${exec ? `목표 실행 ${g.tab} (같은 항목 ${same}회째)` : `목표 점검 ${g.tab}`}${alerts ? ` · 열린 알림 ${alerts}건` : ''}`, goal: g.tab, goalItem: { item, same } });
             return true;
           }
           return false;

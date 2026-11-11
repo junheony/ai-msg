@@ -183,7 +183,7 @@ describe('self-improvement loop', () => {
     const d = path.join(home, 'jobs', names.sort().at(-1)!);
     await fs.writeFile(path.join(d, 'REPORT.md'), report);
     await touch(d);
-    for (const p of procs.values()) p.alive = false;
+    procs.clear();
     t += 60_000;
     return d;
   };
@@ -227,6 +227,41 @@ describe('self-improvement loop', () => {
     expect(await fs.readdir(path.join(root, 'approvals', 'pending')).catch(() => [])).toEqual([]);
     // outside the daily cap: they neither count toward it nor stop at it
     expect(st.today).toBe(0);
+  });
+
+  it('목표 실행: the same open checklist item at the 2nd goal run becomes a job that does it, not another read-only check', async () => {
+    const jobs = mkJobs();
+    await fs.mkdir(path.join(root, 'loop'), { recursive: true });
+    const next = { group: '법·구조', text: '한국 영업 법률 검토 질문지', note: '질문 목록', done: false };
+    let item = next;
+    const gap = () => ({ tab: 'stable', goals: ['stable 목표'], source: 's', where: null, file: path.join(home, 'wiki', 'goals', 'stable.md'), alerts: [], launch: { next: item, done: 2, total: 27, file: path.join(home, 'wiki', 'goals', 'stable-launch.md') } });
+    const loop = createLoop({ root, home, now: () => t, jobs, approvals: createApprovals({ root, now: () => new Date(t) }), pick: async () => pick, openAiLimited: async () => openAi, goals: async () => [gap()] });
+    await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 1 }));
+    const briefOf = async (d: LoopDecision) => fs.readFile(path.join(home, d.job!.replace(/^~\//, ''), 'BRIEF.md'), 'utf8');
+    t += 60_000;
+    const d1 = (await loop.tick()).at(-1)!;
+    expect(d1).toMatchObject({ act: 'launched', goal: 'stable' });
+    expect(await briefOf(d1)).toContain('읽기 전용');
+    await finish('STATUS: DONE\n현재: x\n');
+    t += 24 * 3600_000;
+    const d2 = (await loop.tick()).at(-1)!;
+    expect(d2).toMatchObject({ act: 'launched', goal: 'stable', model: 'sonnet' });
+    expect(d2.why).toContain('목표 실행 stable (같은 항목 2회째)');
+    const b2 = await briefOf(d2);
+    expect(b2).toContain('목표 실행: stable — 한국 영업 법률 검토 질문지');
+    expect(b2).not.toContain('읽기 전용으로');
+    expect(await fs.readdir(path.join(root, 'approvals', 'pending')).catch(() => [])).toEqual([]);
+    // another item resets the count: back to a check
+    const dir2 = path.join(home, d2.job!.replace(/^~\//, ''));
+    await fs.writeFile(path.join(dir2, 'REPORT.md'), 'STATUS: DONE\n현재: y\n');
+    procs.clear();
+    t += 24 * 3600_000;
+    await touch(dir2);
+    item = { ...next, text: '법인 국가 후보 비교' };
+    t += 60_000;
+    const d3 = (await loop.tick()).at(-1)!;
+    expect(d3.why).not.toContain('목표 실행');
+    expect(await briefOf(d3)).toContain('읽기 전용');
   });
 
   describe('운영 고리 자동 할당', () => {
