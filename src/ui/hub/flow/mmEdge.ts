@@ -56,7 +56,7 @@ export function mmEdgeItems(v: FlowSymbolView, now: number, skewHistory: readonl
       key: 'mm-markout', sig: done === 0 ? 'wait' : `${m.informed}/${m.liquidation}`,
       tone: done === 0 ? '' : m.informed > m.liquidation ? 'pos' : m.liquidation > 0 ? 'warn' : '',
       label: '체결 뒤',
-      text: done === 0 ? '집계 중 (1분·5분 뒤 가격을 기다리는 중)' : `큰 체결 ${m.total}건 중 방향 이어짐 ${m.informed} · 되돌림(청산성) ${m.liquidation}${m.pending > 0 ? ` · 집계 중 ${m.pending}` : ''} (추정)`,
+      text: done === 0 ? '집계 중 (1분·5분 뒤 가격을 기다리는 중)' : `${m.total}건 이어짐 ${m.informed} · 되돌림 ${m.liquidation}${m.pending > 0 ? ` · 집계 중 ${m.pending}` : ''} (추정)`,
     });
   }
   const skew = skewOf(v);

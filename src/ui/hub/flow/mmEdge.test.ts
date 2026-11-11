@@ -20,7 +20,7 @@ describe('mmEdge', () => {
     const old = view({ spark, large: { recent: [trade(15 * 60_000, 'buy', 100)] } });
     const m = markoutSummary(old, NOW)!;
     expect(m).toMatchObject({ total: 1, informed: 1, pending: 0 });
-    expect(mmEdgeItems(old, NOW)[0]!.text).toContain('방향 이어짐 1');
+    expect(mmEdgeItems(old, NOW)[0]!.text).toContain('이어짐 1');
     expect(mmEdgeItems(old, NOW)[0]!.text).toContain('추정');
   });
   it('호가 쏠림은 15% 이상일 때만, 변화율은 기록이 있을 때만', () => {
