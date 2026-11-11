@@ -384,14 +384,15 @@ export function createTabNext(deps: TabNextDeps) {
     async view(modeRaw: string): Promise<TabView> {
       const mode = checkMode(modeRaw);
       const s = await read();
-      const [facts, runs, decisions, verdicts, ticks, pipe] = await Promise.all([
+      const [facts, runs, decisions, ticks, pipe] = await Promise.all([
         deps.facts ? deps.facts(mode).catch(() => null) : null,
         deps.jobs.list().catch(() => [] as RunItem[]),
         readJsonl(path.join(deps.root, 'loop', 'decisions.jsonl')),
-        readJsonl(path.join(deps.root, 'loop', 'verdicts.jsonl')),
         readJsonl(path.join(deps.root, 'autopilot', 'ticks.jsonl')),
         readPipe(mode, deps.home, now()).catch(() => null),
       ]);
+      // buildTimeline reads decisions and ticks only; the grades it shows are the `graded` decision lines
+      const verdicts: Record<string, unknown>[] = [];
       const { recs, auto, by, open } = await recsFor(mode, s, facts);
       const tl = buildTimeline(mode, { decisions, verdicts, ticks }, runs, now());
       const t = now();

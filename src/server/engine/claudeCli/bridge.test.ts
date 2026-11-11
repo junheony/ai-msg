@@ -1,5 +1,6 @@
 // src/server/engine/claudeCli/bridge.test.ts
 import fs from 'node:fs';
+import http from 'node:http';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { CLOSED_HOOK_WAIT_MS, PermissionBridge, type BridgeHandlers } from './bridge';
 import { HOOK_TIMEOUT_S } from './args';
@@ -27,6 +28,22 @@ describe('PermissionBridge', () => {
     expect(JSON.parse(ok.body)).toEqual({ behavior: 'allow', updatedInput: { command: 'ls' } });
     expect((await postBridge(reg.socketPath, 'wrong', '/v1/permission', call)).status).toBe(401);
     expect((await postBridge(reg.socketPath, reg.token, '/v1/nope', call)).status).toBe(404);
+  });
+
+  it('a Korean character split across two body chunks reaches the handler whole', async () => {
+    bridge = await PermissionBridge.open();
+    const reg = bridge.register(allowAll);
+    const bytes = Buffer.from(JSON.stringify({ tool_name: 'Write', input: { content: '한글 내용' }, tool_use_id: 't2' }));
+    const cut = bytes.indexOf(Buffer.from('글')) + 1; // inside the 3-byte character
+    const body = await new Promise<string>((resolve, reject) => {
+      const req = http.request({ socketPath: reg.socketPath, path: '/v1/permission', method: 'POST', headers: { 'content-type': 'application/json', 'content-length': bytes.length, 'x-deck-token': reg.token } }, (res) => {
+        let out = ''; res.setEncoding('utf8'); res.on('data', (c) => { out += c; }); res.on('end', () => resolve(out));
+      });
+      req.on('error', reject);
+      req.write(bytes.subarray(0, cut));
+      setTimeout(() => req.end(bytes.subarray(cut)), 40);
+    });
+    expect(JSON.parse(body)).toEqual({ behavior: 'allow', updatedInput: { content: '한글 내용' } });
   });
 
   it('400 on a malformed body, 410 after dispose', async () => {

@@ -763,11 +763,13 @@ export function findBranchPoint(lines: Iterable<string>, n: number, expect?: str
 /** `findBranchPoint` over a transcript file, streamed (sessions reach hundreds of MB). */
 export async function readBranchPoint(file: string, n: number, expect?: string): Promise<BranchPoint | null> {
   const scan = branchScanner(n, expect);
-  const rl = readline.createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
+  const stream = createReadStream(file, { encoding: 'utf8' });
+  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
   try {
     for await (const line of rl) if (scan.feed(line)) break;
   } finally {
     rl.close();
+    stream.destroy(); // rl.close() leaves the file open after an early break
   }
   return scan.result();
 }

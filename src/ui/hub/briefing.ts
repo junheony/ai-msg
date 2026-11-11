@@ -293,7 +293,8 @@ export function leaksOf(modes: HubMode[], game: HubGame | null, ctl: ControlsSta
   }
   for (const g of flapsBy.values()) {
     if (g.count < FLAP_LEAK) continue;
-    const [[top], ...rest] = [...g.kinds.entries()].sort((a, b) => b[1] - a[1]);
+    const [first, ...rest] = [...g.kinds.entries()].sort((a, b) => b[1] - a[1]);
+    const top = first?.[0] ?? '';
     out.push({ key: `flap:${g.mode}`, kind: 'flap', tone: 'warn', mode: g.mode, who: g.who, text: `${top}${rest.length ? ` 외 ${rest.length}종` : ''} 알림이 이번 주 ${g.count}번 떴다가 몇 분 만에 사라짐`, more: 0, since: null });
   }
   // a row only waiting on an open owner decision (hub-hold.json waits) is counted under 정하실 일, not here

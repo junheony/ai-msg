@@ -190,7 +190,7 @@ export function CoinsSec({ home, now }: { home: NexusHomeData; now: number }) {
         </div>
       )}
       {matched.length > COINS_FIRST && <button type="button" className="nx-more" aria-expanded={all} onClick={() => setAll((x) => !x)} data-testid="nx-cv-more">{all ? '접기' : `${matched.length - COINS_FIRST}종 더 보기`}</button>}
-      {filter === 'active' && rows.length > matched.length && <p className="nx-cv-hidden">대기 {counts.wait} · 기록장만 {counts.book} 은 필터로 봄 · 모두 미검증 관측</p>}
+      {filter === 'active' && rows.length > matched.length && <p className="nx-cv-hidden">대기만 {waitOnly} · 기록장만 {counts.book} 은 필터로 봄 · 모두 미검증 관측</p>}
     </Sec>
   );
 }

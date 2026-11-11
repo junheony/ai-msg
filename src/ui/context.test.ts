@@ -25,6 +25,7 @@ describe('context size', () => {
   });
   it('formats tokens and the tooltip', () => {
     expect([fmtTokens(850), fmtTokens(12_400), fmtTokens(312_000), fmtTokens(1_000_000), fmtTokens(1_200_000)]).toEqual(['850', '12k', '312k', '1M', '1.2M']);
+    expect([fmtTokens(999_499), fmtTokens(999_500), fmtTokens(999_999)]).toEqual(['999k', '1M', '1M']); // never "1000k"
     expect(contextLabel(ctx(2_000, 300_000, 10_000))).toBe('컨텍스트 312k / 1M · 캐시 적중 96%');
   });
   it('window: 1M for current Claude models and [1m], 200k for Haiku, old models and unknowns', () => {

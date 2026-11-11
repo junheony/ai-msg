@@ -110,9 +110,9 @@ describe('시간이 새는 곳', () => {
 
 describe('BRIEF22: a paused mode and real names', () => {
   it('a flapping mode is one card named by its most frequent alert, "외 N종" for the rest', () => {
-    const f = (text: string, count: number) => ({ mode: 'nexus', modeName: 'NEXUS', text, count, lastAt: iso(T) });
+    const f = (text: string, count: number) => ({ mode: 'nexus' as const, modeName: 'NEXUS', text, count, lastAt: iso(T) });
     const g = game({ flaps: [f('donato_watcher 스캔 정체', 542), f('NEXUS 유닛 실패', 72), f('국내갭 자료 낡음', 6)] });
-    const leak = leaksOf([mode({ id: 'nexus', name: 'NEXUS' })], g, ctl(), [], T).find((l) => l.key === 'flap:nexus')!;
+    const leak = leaksOf([mode({ id: 'nexus', name: 'NEXUS' })], g, ctl({}), [], T).find((l) => l.key === 'flap:nexus')!;
     expect(leak.text).toContain('외 2종');
     expect(leak.text).toContain('620번');
     expect(leak.text).not.toContain('국내갭');

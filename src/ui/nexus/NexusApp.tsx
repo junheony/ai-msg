@@ -181,14 +181,15 @@ function RouteView({ mode, now }: NexusAppProps) {
 function ReadOnlyBanner() {
   const [hit, setHit] = useState<{ url: string; method: string } | null>(null);
   useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | null = null;
     const on = (e: Event) => {
       const d = (e as CustomEvent<{ url: string; method: string }>).detail;
       setHit(d);
-      const t = setTimeout(() => setHit(null), 8000);
-      return () => clearTimeout(t);
+      if (t) clearTimeout(t);
+      t = setTimeout(() => setHit(null), 8000);
     };
     window.addEventListener(READONLY_EVENT, on);
-    return () => window.removeEventListener(READONLY_EVENT, on);
+    return () => { window.removeEventListener(READONLY_EVENT, on); if (t) clearTimeout(t); };
   }, []);
   if (!hit) return null;
   return (

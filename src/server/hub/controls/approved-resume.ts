@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ApprovalItem } from './approvals';
 
-/** The card ids a REPORT waits on: every id after `승인 대기:` (comma / space separated), first 40 lines. */
+/** The card ids a REPORT waits on: every id after `승인 대기:` (comma / space separated), first 60 lines. */
 export function waitIds(report: string): string[] {
   const ids = new Set<string>();
   for (const line of report.split('\n').slice(0, 60)) {

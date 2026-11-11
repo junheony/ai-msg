@@ -7,6 +7,7 @@ import { useCtl } from './controls/context';
 import { TabTop } from './controls/TabNext';
 import { TabChoice, TabRunButton, TabRunState, useTab, type ChoiceOpt } from './controls/TabButtons';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
+import { loadErrorText } from './plain';
 import './stable.css';
 
 export interface StableApi { get(): Promise<StableResponse> }
@@ -307,7 +308,7 @@ export function StablePage({ api = liveStableApi }: { api?: StableApi }) {
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(async () => {
     try { setData(await api.get()); setError(null); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    catch (e) { setError(loadErrorText(e)); }
   }, [api]);
   useEffect(() => { void load(); const t = setInterval(() => { void load(); }, REFRESH_MS); return () => clearInterval(t); }, [load]);
   const headline = data === null ? error ?? '제품 상태를 불러오는 중이에요.'

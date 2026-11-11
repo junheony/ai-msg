@@ -716,9 +716,10 @@ export function App() {
   // A phone has tabs instead of a grid: a floating card means nothing there, so any float is parked (a tab at the end,
   // its box remembered) and the tabs are the panes in array order; a wide screen again floats the parked ones back.
   // (Hooks: before the early returns below.)
+  const needPark = phone ? state.panes.some((p) => p.float) : state.panes.some((p) => p.parkedFloat);
   useEffect(() => {
-    dispatch({ type: phone ? 'park_floats' : 'unpark_floats' });
-  }, [phone, state.panes]);
+    if (needPark) dispatch({ type: phone ? 'park_floats' : 'unpark_floats' });
+  }, [phone, needPark]);
   const bodyRef = useRef<HTMLDivElement>(null);
   const panesRef = useRef<HTMLDivElement>(null);
   // Screen-reader narration of the card work (drag, keyboard moves): one polite live region, written directly so a

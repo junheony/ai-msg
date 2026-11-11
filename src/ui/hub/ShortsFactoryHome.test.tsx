@@ -108,6 +108,8 @@ describe('ShortsFactoryHome', () => {
     for (const id of ['sf-ops', 'sf-work', 'sf-plan', 'sf-detail', 'sf-owner-queue']) expect((screen.getByTestId(id) as HTMLDetailsElement).open).toBe(false);
     expect(txt(screen.getByTestId('sf-reservation'))).toBe('내일 예약 없는 채널 1개 · 위 채널 표의 예약 칸'); // one number; the channel row above carries it
     expect(txt(screen.getByTestId('sf-alerts'))).not.toContain('썰 한 스푼 내일(11-02) 예약 없음');
+    // the 주의 count is the number of rows under it (the 예약 없음 alerts are folded into the one line below)
+    expect(screen.getByTestId('sf-alerts').querySelector('.sh .cnt')!.textContent).toBe(String(screen.getByTestId('sf-alerts').querySelectorAll('.sf-list > li').length));
     expect(screen.getByRole('button', { name: '2주 보기' })).toBeTruthy();
     expect(container.textContent).not.toContain(HOME);
     expect(container.textContent).not.toMatch(/creditscend|한강/);

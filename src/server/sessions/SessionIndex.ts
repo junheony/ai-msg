@@ -363,12 +363,14 @@ export class SessionIndex {
     // The same id in several profiles/dirs: the copy containing the others wins; truly diverged → latest conversation timestamp.
     const byId = new Map<string, SessionEntry[]>();
     for (const e of all) byId.set(e.sessionId, [...(byId.get(e.sessionId) ?? []), e]);
-    this.byId = new Map();
+    // Built aside and swapped in whole: `resolveCopies` awaits, and a lookup in between must not see a half-filled map.
+    const best = new Map<string, SessionEntry>();
     for (const [id, list] of byId) {
-      if (list.length === 1) { this.byId.set(id, list[0]!); continue; }
+      if (list.length === 1) { best.set(id, list[0]!); continue; }
       const stamped = list.sort((x, y) => y.lastModified - x.lastModified).map((e) => ({ e, file: e.file, size: e.sizeBytes, mtimeMs: e.lastModified, account: e.account }));
-      this.byId.set(id, (await resolveCopies(stamped, this.cachedPrefix, { home: this.opts.home }))!.best.e);
+      best.set(id, (await resolveCopies(stamped, this.cachedPrefix, { home: this.opts.home }))!.best.e);
     }
+    this.byId = best;
     this.pinned = await readPinned(this.opts.pinnedFile);
     if (this.opts.recentFile) this.recentFolders = await readRecent(this.opts.recentFile);
     this.grouped = this.group(all);

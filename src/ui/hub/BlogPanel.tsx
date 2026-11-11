@@ -3,6 +3,7 @@ import { TabTop } from './controls/TabNext';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BLOG_STATES, type BlogNaverStats, type BlogPost, type BlogResponse, type BlogState } from '../../shared/blog-types';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
+import { loadErrorText } from './plain';
 import './blog.css';
 
 export interface BlogApi { get(): Promise<BlogResponse> }
@@ -201,7 +202,7 @@ export function BlogPage({ api = liveBlogApi }: { api?: BlogApi }) {
   const [now, setNow] = useState(() => Date.now());
   const load = useCallback(async () => {
     try { setData(await api.get()); setError(null); setNow(Date.now()); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    catch (e) { setError(loadErrorText(e)); }
   }, [api]);
   useEffect(() => { void load(); const t = setInterval(() => { void load(); }, REFRESH_MS); return () => clearInterval(t); }, [load]);
   const notes = data === null ? [] : [
