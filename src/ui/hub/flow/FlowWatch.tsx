@@ -194,7 +194,7 @@ function LargeBlock({ v }: { v: FlowSymbolView }) {
 function SweepTable({ side, title }: { side: FlowSweepSide; title: string }) {
   return (
     <div className="fw-tbl fw-sweep" role="table" aria-label={title} data-testid={`fw-sweep-${side.side}`}>
-      <div className="row head" role="row"><span role="columnheader">{title}</span><span role="columnheader">필요 금액</span><span role="columnheader" title="최근 5분 · 15분 테이커 순흐름 속도로 걸리는 시간">걸리는 시간 5분·15분</span></div>
+      <div className="row head" role="row"><span role="columnheader">{title}</span><span role="columnheader">필요 금액</span><span role="columnheader" title="최근 5분 · 15분 테이커 순흐름 속도로 걸리는 시간">시간 5·15분</span></div>
       {side.steps.map((st) => (
         <div className="row" role="row" key={st.key}>
           <span role="cell" title={`${st.label} ${pct(st.dist, 1)}`}>{st.label} <small>{pct(st.dist, 1)}</small></span>
@@ -228,7 +228,7 @@ function DriverBlock({ v }: { v: FlowSymbolView }) {
               <div className="row head" role="row"><span role="columnheader">쪽</span><span role="columnheader">가격대</span><span role="columnheader">규모</span></div>
               {[...d.liq.shorts, ...d.liq.longs].map((c) => (
                 <div className="row" role="row" key={`${c.side}${c.lo}`}>
-                  <span role="cell" className={`kind ${c.side === 'short' ? 'pos' : 'neg'}`}>{c.side === 'short' ? '숏 청산' : '롱 청산'}</span>
+                  <span role="cell" className={`kind ${c.side === 'short' ? 'pos' : 'neg'}`} title={c.side === 'short' ? '숏 청산 구간' : '롱 청산 구간'}>{c.side === 'short' ? '숏' : '롱'}</span>
                   <span role="cell" title={`${price(c.lo)}–${price(c.hi)}`}>{price(c.price)} <small>{pct(c.dist, 1)}</small></span>
                   <span role="cell">{usd(c.notional)}</span>
                 </div>

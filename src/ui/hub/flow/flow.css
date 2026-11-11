@@ -214,7 +214,7 @@
 .fw-driver { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1.25fr) minmax(0, .7fr); gap: 8px 12px; min-width: 0; }
 .fw-dcol { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .fw-dcol h5 { margin: 0; font-size: var(--fs-xs); font-weight: 700; color: var(--fg-strong); }
-.fw-dcol .fw-tbl .row { grid-template-columns: minmax(0, .8fr) minmax(0, 1.5fr) minmax(0, .9fr); gap: 6px; }
+.fw-dcol .fw-tbl .row { grid-template-columns: 26px minmax(0, 1.7fr) minmax(0, .9fr); gap: 6px; }
 .fw-dcol .fw-tbl .row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
 .fw-dcol .fw-tbl.fw-sweep .row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.1fr); }
 .fw-dscore { display: flex; align-items: baseline; gap: 10px; }
