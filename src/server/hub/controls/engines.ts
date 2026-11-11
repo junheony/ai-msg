@@ -28,8 +28,8 @@ export const isClaudeAccount = (v: string): v is ClaudeAccount => v === 'a' || v
 export const DEFAULT_HUB_MODEL: ClaudeModel = 'sonnet';
 /** A one-shot answer's model (claudeOnce): the hub's three plus Haiku, which needs no tools here. */
 export type OnceModel = ClaudeModel | 'haiku';
-/** The tier of each automatic Claude call: grading on Sonnet, plain words and routing on Haiku. */
-export const MODEL_TIER = { grade: 'sonnet', human: 'haiku', route: 'haiku' } as const satisfies Record<string, OnceModel>;
+/** The tier of each automatic Claude call: grading, plain words and routing all on Haiku (grading on Fable only when the graded brief names `-m fable`, verify.ts). */
+export const MODEL_TIER = { grade: 'haiku', human: 'haiku', route: 'haiku' } as const satisfies Record<string, OnceModel>;
 export const cliModel = (m: OnceModel): string => (m === 'fable' ? MODEL_ARG.fable : m === 'haiku' ? 'claude-haiku-5-5' : m);
 /**
  * The model a brief names on a line of its own — `-m fable`, `--model opus`, `model: sonnet`, `모델: fable` (a `- ` bullet

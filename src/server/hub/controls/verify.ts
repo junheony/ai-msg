@@ -1,6 +1,6 @@
 /**
  * 검증 (the loop's grader): when a job the loop continues has ended, a different seat grades it before anything ships
- * or a next brief is drafted. The grader is another Claude account than the worker's, on Sonnet (MODEL_TIER.grade; hermes/gpt when no
+ * or a next brief is drafted. The grader is another Claude account than the worker's, on Haiku (MODEL_TIER.grade; Fable only when the brief names `-m fable`; hermes/gpt when no
  * other Claude seat answers), and reads the facts gathered here, not the worker's say-so:
  *   - the BRIEF (what was asked) and the REPORT (what it says it did, its STATUS line, its test line),
  *   - the branch's commits and diff against main when it worked in a git worktree,
@@ -21,7 +21,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { claudeOnce, isClaudeAccount, MODEL_TIER } from './engines';
+import { claudeOnce, explicitModel, isClaudeAccount, MODEL_TIER, type OnceModel } from './engines';
 import { hasSecret, redact } from './guard';
 import type { RunItem } from './jobs';
 import { parseTests, type TestCount } from './loop-learn';
@@ -71,7 +71,7 @@ export interface Verdict {
   score: number;
   pass: boolean;
   /**
-   * Who graded: `sonnet@b` (fable@/opus@ on 2026-11-10), `gpt@hermes`, `rules` when no model answered, `rules:small` for a
+   * Who graded: `haiku@b` (sonnet@/fable@/opus@ earlier), `gpt@hermes`, `rules` when no model answered, `rules:small` for a
    * small change, `cache:<grader>` when the same result was graded before.
    */
   grader: string;
@@ -248,7 +248,7 @@ export interface VerifyDeps {
   orgGrades?: string | null;
   now?: () => number;
   /** A judge for a seat: `fable@<acct>` for Claude, `gpt@hermes` as the fallback. */
-  judges?: (worker: string | null) => { by: string; run: Judge }[];
+  judges?: (worker: string | null, model?: OnceModel) => { by: string; run: Judge }[];
   git?: (cwd: string, args: string[]) => Promise<string | null>;
   /** `sha256sum -c <file>` in `dir`, its stdout. */
   sha256Check?: (dir: string, file: string) => Promise<string>;
@@ -275,12 +275,12 @@ export const EVIDENCE_TAIL_LINES = 3;
 
 export function verifyPaths(dir: string) { return { verdicts: path.join(dir, 'verdicts.jsonl') }; }
 
-/** The live judges: Sonnet (MODEL_TIER.grade) on another Claude seat than the worker's, then hermes (gpt). `claude -p` without tools or a saved session. */
-export const liveJudges = (home: string, timeoutMs = 180_000) => (worker: string | null): { by: string; run: Judge }[] => {
+/** The live judges: Haiku (MODEL_TIER.grade; `model` overrides it, e.g. an explicit `-m fable`) on another Claude seat than the worker's, then hermes (gpt). `claude -p` without tools or a saved session. */
+export const liveJudges = (home: string, timeoutMs = 180_000) => (worker: string | null, model: OnceModel = MODEL_TIER.grade): { by: string; run: Judge }[] => {
   const acct = otherAccount(worker);
   // the label names the model that answered
-  const seat = { by: `${MODEL_TIER.grade}@${acct}`, run: (async (prompt) => {
-    const r = await claudeOnce({ home, prompt, model: MODEL_TIER.grade, account: acct, timeoutMs, maxBuffer: 512 * 1024 });
+  const seat = { by: `${model}@${acct}`, run: (async (prompt) => {
+    const r = await claudeOnce({ home, prompt, model, account: acct, timeoutMs, maxBuffer: 512 * 1024 });
     seat.by = `${r.model}@${acct}`;
     return r.text;
   }) as Judge };
@@ -524,7 +524,9 @@ export function createVerify(d: VerifyDeps) {
     let by = 'rules';
     const small = isSmall(f);
     if (!f.secret && !small) {
-      for (const j of judges(r.account)) {
+      // default Haiku; only a brief that names `-m fable` on a line of its own is graded on Fable
+      const named = brief && explicitModel(brief) === 'fable' ? 'fable' : undefined;
+      for (const j of judges(r.account, named)) {
         const out = await j.run(prompt).catch(() => null);
         graded = out ? parseGrade(out) : null;
         if (graded) { by = j.by; break; }

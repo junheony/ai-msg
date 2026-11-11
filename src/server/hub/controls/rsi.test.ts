@@ -12,7 +12,7 @@ import { draftNext, ownerRisks, risksOf } from './next';
 import { createRsiLog, summaryMarkdown, withSummary } from './rsi-log';
 import { changedLines, citedApprovals, createVerify, decide, floorOf, isSmall, orgRow, otherAccount, BARE_HEX, parseGrade, secretText, shipHold, type VerifyFacts } from './verify';
 import type { RunItem } from './jobs';
-import { explicitModel } from './engines';
+import { explicitModel, MODEL_TIER } from './engines';
 
 const NOW = Date.parse('2026-11-09T03:00:00Z');
 
@@ -771,6 +771,23 @@ describe('fewer gradings: same result, small change, the cap', () => {
     expect(b).toMatchObject({ grader: 'cache:sonnet@b', score: 80, run: 'jobs:x2', job: 'x2' });
     expect(b!.hash).toBe(a!.hash);
     expect(await v.today()).toMatchObject({ graded: 2, byModel: 1 });
+  });
+
+  it('the grader is Haiku by default; only a brief that names -m fable on its own line is graded on Fable', async () => {
+    expect(MODEL_TIER.grade).toBe('haiku');
+    const asked: (string | undefined)[] = [];
+    const v = createVerify({
+      home, dir: path.join(home, '.msg', 'loop'), orgGrades: null, now: () => NOW, git: async () => null,
+      judges: (_w, model) => { asked.push(model); return [{ by: `${model ?? 'haiku'}@b`, run: async () => '{"score":80,"issues":[],"fixes":[],"rules":[],"next":[]}' }]; },
+    });
+    await job('h1', '고침. Tests 4 passed\nSTATUS: DONE');
+    await job('h2', '다른 보고. Tests 5 passed\nSTATUS: DONE');
+    await fs.writeFile(path.join(home, 'jobs', 'h2', 'BRIEF.md'), '# 핵심 제품\n-m fable\n');
+    const a = await v.grade(run('h1'));
+    const b = await v.grade(run('h2'));
+    expect(asked).toEqual([undefined, 'fable']);
+    expect(a).toMatchObject({ grader: 'haiku@b' });
+    expect(b).toMatchObject({ grader: 'fable@b' });
   });
 
   it('noModel (cap reached): a new result is not graded and nothing is written', async () => {
