@@ -154,7 +154,7 @@
 .fw-lvl i, .fw-act i { font-style: normal; color: var(--faint); }
 .fw-lvl b { font-family: var(--hub-font); font-size: var(--fs-sm); color: var(--fg-strong); }
 .fw-lvl em { font-style: normal; color: var(--muted); }
-.fw-act { flex: 1 1 260px; min-width: 0; color: var(--fg); } .fw-act i { margin-right: 6px; }
+.fw-act { min-width: 0; font-size: var(--fs-sm); color: var(--fg); } .fw-act i { margin-right: 8px; font-size: var(--fs-xs); }
 
 .fw-l2 { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .fw-l2 .a-chart { min-width: 0; }
@@ -214,9 +214,8 @@
   /* 패널: 머리 한 줄 · 히어로 얇게 · 차트(남는 높이 전부) · 상세 막대. 상세를 열면 차트가 줄고 상세 안에서만 스크롤. */
   .fw-fit .fw-panel > * { flex: none; }
   .fw-fit .fw-hero { padding: 6px 12px; gap: 3px; }
-  .fw-fit .fw-verdict, .fw-fit .fw-act { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .fw-fit .fw-verdict { font-size: 18px; }
-  .fw-fit .fw-hero-sub { flex-wrap: nowrap; gap: 0 18px; }
+  .fw-fit .fw-verdict { font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fw-fit .fw-hero-sub { gap: 0 18px; }
   .fw-fit .fw-lvl em { white-space: nowrap; }
   .fw-fit .fw-panel > .fw-l2 { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .fw-fit .fw-l2.with-edge { grid-template-columns: minmax(0, 1fr) 280px; }

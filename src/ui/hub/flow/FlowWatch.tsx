@@ -265,10 +265,10 @@ function Hero({ v }: { v: FlowSymbolView }) {
         <span className="fw-verdict" data-testid="fw-verdict" title={k.sentence}>{k.sentence}</span>
         <em className="fw-est" data-testid="fw-hero-label" title="보이는 호가 · OI · 체결로 어림한 값 — 확정 아님">{DRIVER_LABEL}</em>
       </div>
+      <div className="fw-act" data-testid="fw-action" title={k.action}><i>행동</i>{k.action}</div>
       <div className="fw-hero-sub">
         {k.resistance && <LevelChip r={k.resistance} testid="fw-res" />}
         {k.support && <LevelChip r={k.support} testid="fw-sup" />}
-        <span className="fw-act" data-testid="fw-action" title={k.action}><i>행동</i>{k.action}</span>
       </div>
     </section>
   );
