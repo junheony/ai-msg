@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# PATH entry for msg-deploy (audit M2): ~/.local/bin/msg-deploy is a symlink to this file; the real code is msg-deploy.ts.
+here="$(dirname "$(readlink -f "$0")")"
+exec "$here/../node_modules/.bin/tsx" "$here/msg-deploy.ts" "$@"

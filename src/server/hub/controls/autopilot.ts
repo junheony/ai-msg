@@ -4,7 +4,7 @@
 //   1. leftover  a job that reported but still has processes: SIGTERM the ones its own pid file proves it started
 //   2. stalled   alive, no REPORT, nothing written for 60+ min: stop it and run the same brief again with a RESUME note
 //                (at most 2 tries per chain; the same failure twice → BLOCKED with the reason written down)
-//   3. ship      an ai-msg worktree branch whose job said DONE and main lacks: rebase → npm test → npm run build →
+//   3. ship      an ai-msg worktree branch whose job said DONE and main lacks: rebase → npm test → npm run typecheck → npm run build →
 //                ff-merge main → build + build:server → restart ai-msg.service (the owner's standing MSG merge
 //                approval). Any other repo: one approval request, never a merge.
 //   4. blocked   read why; what an agent can fix (build, test, env, timer, conflict) gets one fix job through the
@@ -591,7 +591,7 @@ export function createAutopilot(d: AutopilotDeps) {
           `이 작업의 보고: ${b.run.path}/REPORT.md`, '',
           '## 할 일',
           `1. \`${tilde(b.dir)}\` 에서 \`git rebase main\` — 충돌은 양쪽 의도를 모두 살려 해결 (main 쪽 최근 변경을 지우지 말 것).`,
-          '2. `npm test` 와 `npm run build` 가 둘 다 통과할 때까지 고치고 커밋.',
+          '2. `npm test`, `npm run typecheck`, `npm run build` 가 모두 통과할 때까지 고치고 커밋.',
           '3. REPORT.md 첫 줄 `STATUS: DONE` (또는 `STATUS: BLOCKED — 이유`). 머지·재시작은 msg-autopilot 이 다음 주기에 테스트 후 합니다.', '',
           '## 규칙',
           '- push 금지. main 에 머지 금지. ~/ai-msg 메인 체크아웃과 다른 워크트리는 수정 금지.',
@@ -800,6 +800,9 @@ export function createAutopilot(d: AutopilotDeps) {
       if ((await git(dir, ['rev-list', '--count', `main..${branch}`])).out.trim() === '0') return { ok: true, noop: true, why: '이미 main 에 같은 변경이 있음 (rebase 뒤 남은 커밋 0) — 재시작 안 함', head, main: mainHead };
       const test = await sh(['npm', 'test', '--silent', '--', '--retry=2'], { cwd: dir, timeoutMs: 20 * 60_000 });
       if (test.code !== 0) return { ok: false, why: `테스트 실패: ${tail(test.out, 200)}`, head, main: mainHead };
+      // vitest does not type-check: main sat broken under tsc for a day with every job green (audit M-typecheck)
+      const types = await sh(['npm', 'run', 'typecheck', '--silent'], { cwd: dir, timeoutMs: 10 * 60_000 });
+      if (types.code !== 0) return { ok: false, why: `타입 검사 실패: ${tail(types.out, 200)}`, head, main: mainHead };
       const build = await sh(['npm', 'run', 'build', '--silent'], { cwd: dir, timeoutMs: 15 * 60_000 });
       if (build.code !== 0) return { ok: false, why: `빌드 실패: ${tail(build.out, 200)}`, head, main: mainHead };
       const merge = await git(aiMsg, ['merge', '--ff-only', branch]);

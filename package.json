@@ -31,6 +31,7 @@
     "dev:ui": "vite",
     "build": "vite build && node scripts/check-bundle.mjs",
     "typecheck": "tsc --noEmit",
+    "ci:locked": "bash scripts/npm-ci-locked",
     "gen:nexus": "node scripts/gen-nexus-routes.mjs",
     "test": "vitest run",
     "test:watch": "vitest",

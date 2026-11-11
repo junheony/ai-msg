@@ -26,6 +26,7 @@ export default defineConfig({
     // 개발자는 CLI `--maxWorkers=N` 으로 바꿀 수 있다.
     maxWorkers: 1,
     include: e2e ? ['tests/e2e/**/*.e2e.test.ts'] : ['src/**/*.test.{ts,tsx}'],
+    globalSetup: e2e ? [] : ['src/test/waitForInstall.ts'],
     setupFiles: e2e ? [] : ['src/test/setup.ts'],
     testTimeout: e2e ? 180_000 : 10_000,
     hookTimeout: e2e ? 180_000 : 10_000,

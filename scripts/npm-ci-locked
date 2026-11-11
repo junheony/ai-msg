@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# `npm ci` behind one machine-wide lock (audit M9). Every worktree shares ~/ai-msg/node_modules, so two installs at once
+# (or an install while another job tests) delete the modules under running tests. Anything that installs goes through this;
+# vitest's global setup (src/test/waitForInstall.ts) waits on the same lock before it starts.
+#   scripts/npm-ci-locked [npm ci args]      (npm run ci:locked)
+set -euo pipefail
+LOCK="${MSG_INSTALL_LOCK:-$HOME/.msg/locks/npm-ci.lock}"
+mkdir -p "$(dirname "$LOCK")"
+exec flock -x -w "${MSG_INSTALL_LOCK_WAIT:-1800}" "$LOCK" npm ci "$@"

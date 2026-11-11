@@ -326,6 +326,8 @@ describe('autopilot tick', () => {
     const acts = await ap.tick();
     expect(calls).toContain('git -C /w/ai-msg-y rebase main');
     expect(calls).toContain('npm test --silent -- --retry=2');
+    expect(calls).toContain('npm run typecheck --silent');
+    expect(calls.indexOf('npm run typecheck --silent')).toBeLessThan(calls.indexOf('git -C /w/ai-msg merge --ff-only feat/y'));
     expect(calls).toContain('git -C /w/ai-msg merge --ff-only feat/y');
     expect(calls).toContain('npm run build:server --silent');
     expect(calls.some((c) => /systemctl/.test(c))).toBe(false); // the restart goes through the deploy queue, never directly
