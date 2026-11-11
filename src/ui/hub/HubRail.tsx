@@ -46,7 +46,7 @@ export function HubRail({ mode, status, onChange, mac, only }: { mode: HubModeKe
       {HUB_MODES.map((m, i) => {
         if (only && !only.includes(m.id)) return null;
         const on = m.id === mode;
-        const sm = m.id === 'home' || m.id === 'research' ? null : status?.modes.find((x) => x.id === m.id) ?? null;
+        const sm = m.id === 'home' || m.id === 'research' || m.id === 'design' ? null : status?.modes.find((x) => x.id === m.id) ?? null;
         const st = sm?.state ?? null;
         // a mode the owner put on hold (보류) reads dim, no state dot (owner, 2026-11-11)
         const held = !!sm?.paused;

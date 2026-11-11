@@ -18,6 +18,7 @@ const HubPage = lazyNamed(() => import('./HubPage').then((m) => m.HubPage));
 const BlogPage = lazyNamed(() => import('./BlogPanel').then((m) => m.BlogPage));
 const ArtistPage = lazyNamed(() => import('./ArtistPanel').then((m) => m.ArtistPage));
 const StablePage = lazyNamed(() => import('./StablePanel').then((m) => m.StablePage));
+const DesignPage = lazyNamed(() => import('./design/DesignGallery').then((m) => m.DesignPage));
 const ResearchPage = lazyNamed(() => import('./research/ResearchPanel').then((m) => m.ResearchPage));
 
 /**
@@ -43,11 +44,12 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
   if (mode === 'msg') return null;
   // 탭마다 머리줄 바로 아래 지금 상태 · 다음 할 일 · 루프가 최근 한 일 (each page renders <TabTop/>); 개요·리서치·트레이딩 제외.
   // NEXUS 도 제외(2026-11-11 오너 "홈 맨 위가 수리 목록·점수 표") — 같은 TabNext 가 시스템 탭의 접힌 '자기수리 · 루프' 안에 있다.
-  const top = ctl && mode !== 'home' && mode !== 'research' && mode !== 'trading' && mode !== 'nexus' ? { mode, now } : null;
+  const top = ctl && mode !== 'home' && mode !== 'research' && mode !== 'design' && mode !== 'trading' && mode !== 'nexus' ? { mode, now } : null;
   const page = mode === 'blog' ? <BlogPage />
     : mode === 'artist' ? <ArtistPage />
       : mode === 'stable' ? <StablePage />
         : mode === 'research' ? <ResearchPage />
+          : mode === 'design' ? <DesignPage />
           : mode === 'home'
             ? <HubOverview status={feed.status} error={feed.error} loading={feed.loading} fetchedAt={feed.fetchedAt} now={now} pushOn={pushOn} onOpenMode={onChangeMode} onRefresh={feed.refresh} />
             : <HubPage key={mode} modeKey={mode} mode={feed.status?.modes.find((m) => m.id === mode)} now={now} error={feed.error} loading={feed.loading} onRefresh={feed.refresh} generatedAt={feed.status?.generated_at ?? null} nexusPanel={feed.status?.modes.find((m) => m.id === 'nexus')?.nexus?.panel ?? null} />;

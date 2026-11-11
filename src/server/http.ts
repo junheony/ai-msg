@@ -39,6 +39,7 @@ import { HUB_PROXY_PREFIX, HUB_PROXY_TARGETS, proxyHubRequest, type ProxyTarget 
 import { BLOG_PREFIX, serveBlog, type BlogService } from './hub/blog';
 import { ARTIST_PREFIX, serveArtist, type ArtistService } from './hub/artist';
 import { STABLE_PREFIX, serveStable, type StableService } from './hub/stable';
+import { DESIGN_REFS_PREFIX, serveDesignRefs, type DesignRefsService } from './hub/designRefs';
 import { RESEARCH_PREFIX, serveResearch, type ResearchService } from './hub/research';
 import { ORG_ACT_PATH, ORG_PREFIX, serveOrg, serveOrgAct, type OrgActDeps, type OrgService } from './hub/org';
 import { GAME_PIPELINE_PATH, HUB_FILE_PREFIX, serveHubFile, serveTextDoc, type HubFileRoots } from './hub/files';
@@ -108,6 +109,8 @@ export type HttpDeps = {
   replay?: MarketService;
   /** 리서치: `GET /api/hub/research`, the articles and sources in ~/.msg/research. Absent = 404. */
   research?: ResearchService;
+  /** 디자인 갤러리: `GET /api/hub/design-refs`, the reference list in the wiki. Absent = 404. */
+  designRefs?: DesignRefsService;
   /** 블로그 자동화: `GET /api/hub/blog`, read from the post folders on every request. Absent = 404. */
   blog?: BlogService;
   /** AI 아티스트 (Suno 작곡): `GET /api/hub/artist[?round=<id>]`, read from ~/artist on every request. Absent = 404. */
@@ -1024,6 +1027,11 @@ export function createRequestHandler(deps: HttpDeps) {
         if (url.pathname === RESEARCH_PREFIX) {
           if (!deps.research) { json(res, 404, { error: 'not found' }); return; }
           await serveResearch(deps.research, req.method, res);
+          return;
+        }
+        if (url.pathname === DESIGN_REFS_PREFIX) {
+          if (!deps.designRefs) { json(res, 404, { error: 'not found' }); return; }
+          await serveDesignRefs(deps.designRefs, req.method, res);
           return;
         }
         // 운영 고리's buttons: the session cookie and same origin were checked above; CSRF + confirm + JSON in hub/org.ts.
