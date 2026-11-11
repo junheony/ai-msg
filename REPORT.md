@@ -1,30 +1,9 @@
-STATUS: DONE
+STATUS: DONE (머지 완료, 배포는 큐 대기 — 직접 재시작 안 함)
+커밋: 7b302c66 (fix/decomp-readable-20261112, main 위로 rebase)
+머지: main 에 fast-forward · 배포 큐 id/ETA 는 아래 `deploy:request` 결과 줄 참고
+바뀐 것: 운전 역분해 화면만. ①한 줄 결론(18–20px) ②오늘 신호 4종 큰 숫자 카드 ③예측 성적표(날짜 선택·유형 탭) 순서. 설명 2문단+3줄은 "이 화면 읽는 법"으로 접힘, 120행 사건표만 접히고 종류별 건수(32/58/30)는 항상 보임. 값이 하나도 없는 열은 숨김, 빈 칸은 '—' 대신 비움. 규칙 카드는 큰 숫자만 보이고 조건 글은 "조건 보기"로 접힘. 글자 본문·표 13–14px↑, 라벨 12px↑, 핵심 숫자 16–28px 굵게. 원인: 카드가 어두운 색을 직접 박아 밝은 패널에서 글씨가 안 보였음 → 타점(edge) 패널과 같은 --glass/--fs 토큰으로 교체.
+스크린샷(라이브 데이터, 9320 오너 화면 API + 이 커밋 빌드): out/before-1440.png out/after-1440.png out/before-390.png out/after-390.png (둘 다 가로 스크롤 0)
+남은 것: 사건표(펼침) 390 화면은 눈으로 안 봄 · 곁가지 변경: CrimeDriver.test.tsx 를 새 화면에 맞게 고침 · 남긴 프로세스: 없음
 
-main 리베이스 확인 후 전체 테스트 6,490개와 빌드가 통과했습니다. 실패는 재현되지 않아 소스 수정 없이 검증을 완료하고, 다른 작업을 가리키던 REPORT를 바로잡았습니다.
-
-목표: fix/fable-audit-20261111의 main 통합 준비와 테스트·빌드 검증.
-
-한 일:
-- `git rebase main` 실행: 이미 최신 상태, 충돌 없음. 시작 기준 main `97a97a30927e6d4664f91af637a61e5e35b4513d`를 보존.
-- 기존 감사 커밋 `c3dc6d9ebff7d43460e8f87c2590869298c4a131`의 소스·테스트를 수정 없이 검증. 실패를 재현하지 못했으므로 과거 실패의 원인은 확정하지 않음.
-- 레포 `REPORT.md`: approved-resume 작업의 잘못된 보고를 이번 브랜치 결과로 교체.
-- 작업 폴더 `evidence/test-1.txt`, `evidence/build-1.txt`: 실제 테스트·빌드 출력 원문 보존.
-
-테스트: npm test →              at least ~314.18s faster with isolate: false — reuses workers across files instead of one per file
-테스트 집계: ` Test Files  500 passed (500)` / `      Tests  6490 passed (6490)`
-테스트 시간: `   Duration  898.77s (tests 53%, environment 25%, import 15%, transform 5%, setup 1%)`
-테스트: npm run build → ✓ built in 13.27s
-종료 코드: npm test 0 / npm run build 0. 번들 크기 검사(check-bundle)도 통과.
-추가 검증: git diff --check 통과, 시작 main이 검증 HEAD의 조상임을 확인.
-검증 원문: `/home/max/jobs/20261112-fix-fable-audit-20261111-main/evidence/test-1.txt`, `/home/max/jobs/20261112-fix-fable-audit-20261111-main/evidence/build-1.txt`
-커밋: c3dc6d9ebff7d43460e8f87c2590869298c4a131 (/home/max/ai-msg-fable-audit)
-커밋 설명: 실제 테스트·빌드를 수행한 기존 감사 커밋. 이번 추가 커밋은 REPORT 문서만 변경.
-스크린샷: 없음 — 이번 수리 작업에서 UI/소스 변경 없음.
-남긴 프로세스: 없음
-
-외부 상태 변화: 검증 중 main reflog에 00:46:37 `merge fix/fable-audit-20261111: Fast-forward`가 기록되어 감사 커밋은 이미 main에 포함됨. 이후 00:59:08 다른 작업의 통합으로 main은 `a2406f8a`로 이동함. 이 작업은 main/다른 워크트리 수정, push, merge, 배포, 서비스 재시작을 실행하지 않았음. 검증 결과는 위 c3dc6d9e에 한정하며 이후 main 변경 전체의 재검증 결과로 주장하지 않음.
-인계: 브리프가 정한 대로 후속 테스트·머지·재시작 판단은 msg-autopilot 담당. 별도 승인 요청이나 재시작을 발행하지 않음.
-남은 것: 요청된 코드 수리·검증 없음. 후속 보고 문서 반영은 msg-autopilot에 인계.
-다음 개선 제안: autopilot이 REPORT의 브랜치·레포·검증 커밋을 대상 HEAD와 대조하게 한다. 다른 워크트리의 REPORT 또는 검증 후 코드가 바뀐 경우 재검증 대상으로 분류하고, 테스트 종료 코드·소요 시간·원문 경로를 함께 저장한다. 회귀 검증은 잘못된 작업 REPORT와 오래된 검증 커밋이 완료 근거로 채택되지 않는지 확인한다.
-
-STATUS: DONE
+검증: tsc 에러 0 · `npx vitest run` 전체 Tests 6704 passed, 2 failed (loop.test 1건=rebase 후 단독 재실행 통과, CrimeDriver 1건=고쳐서 통과) · 수정 후 `vitest run src/ui/hub/pump` Tests 14 passed (14) · `npm run build` 성공 · 전체 vitest 를 최종 커밋으로 다시 돌리진 않음.
+다음 개선 제안: 오늘 신호가 사건표/성적표와 어떻게 이어지는지(신호→24h 채점 결과)를 카드 클릭으로 바로 필터하게 하고, 이 화면의 스크린샷+가독성 점검(글자 크기·겹침)을 자동 잡으로 돌려 사람이 확인하지 않게 하기.
