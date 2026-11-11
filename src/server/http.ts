@@ -7,7 +7,8 @@ import { compressedFile, isCompressibleFile, isHashedAsset, MIN_COMPRESS_BYTES, 
 import type { SessionEntry } from '../shared/session-types';
 import { AttachmentTooLarge, IMAGE_TYPES, MAX_ATTACHMENT_BYTES, isAttachmentId, type AttachmentStore } from './attachments/AttachmentStore';
 import { DirError, listDirs, resolveUnderHome } from './dirs';
-import { isAllowedHost, isAllowedOrigin, isAuthed, loginCookieHeader, logoutCookieHeader, tokenMatches } from './auth';
+import { isAllowedHost, isAllowedOrigin, loginCookieHeader, logoutCookieHeader, tokenMatches } from './auth';
+import { filterHubStatusForGuest, guestLoginCookieHeader, guestMayRequest, roleOf, type GuestScope } from './guest';
 import type { SlashCommandCache } from './engine/slashCommands';
 import { errnoOf, withFileRetry } from './fsRetry';
 import { FileReadError, type FileLister } from './files';
@@ -125,6 +126,8 @@ export type HttpDeps = {
    * settings sheet copies / rotates. Absent = 404 for all three.
    */
   mini?: { status: MiniStatusService; widgetToken: WidgetTokenStore };
+  /** 손님 권한 (guest.ts): 손님 토큰·허용 탭 설정. Absent = 손님 로그인 꺼짐. */
+  guest?: { token: () => string | null; scope: () => GuestScope };
   /** package.json version for GET /api/health and GET /api/version. Absent answers "0.0.0". */
   version?: string;
 };
@@ -471,7 +474,10 @@ export function createRequestHandler(deps: HttpDeps) {
     // equal its own Origin and pass the check below.
     if (!isAllowedHost(req.headers.host, extraHosts)) { json(res, 421, { error: `host ${req.headers.host ?? ''} not allowed` }); return; }
     const url = new URL(req.url ?? '/', 'http://localhost');
-    const authed = isAuthed(req.headers.cookie, deps.token);
+    const guestScope = deps.guest?.scope() ?? { tabs: [], owners: [] };
+    const role = roleOf({ cookie: req.headers.cookie, tsLogin: deps.guest ? req.headers['tailscale-user-login'] : undefined, remoteAddress: req.socket?.remoteAddress }, deps.token, deps.guest?.token() ?? null, guestScope);
+    const authed = role !== null;
+    const guest = role === 'guest';
     // PWA: behind `tailscale serve` (TLS terminated by tailscaled, proxied to 127.0.0.1) the cookie is marked Secure.
     const secure = req.headers['x-forwarded-proto'] === 'https';
     if (url.pathname.startsWith('/api/') && MUTATING_METHODS.has(req.method ?? '') && !stateChangingOriginOk(req, devOrigins)) {
@@ -482,6 +488,8 @@ export function createRequestHandler(deps: HttpDeps) {
       if (url.pathname === '/api/login' && req.method === 'POST') {
         let token = '';
         try { token = String((JSON.parse(await readBody(req)) as { token?: unknown }).token ?? ''); } catch { /* fallthrough */ }
+        const gt = deps.guest?.token() ?? null;
+        if (token && gt && tokenMatches(token, gt) && !tokenMatches(token, deps.token)) { json(res, 200, { ok: true, role: 'guest' }, { 'set-cookie': guestLoginCookieHeader(gt, secure) }); return; }
         if (!token || !tokenMatches(token, deps.token)) { json(res, 401, { error: '토큰이 올바르지 않습니다' }); return; }
         json(res, 200, { ok: true }, { 'set-cookie': loginCookieHeader(deps.token, secure) });
         return;
@@ -498,12 +506,13 @@ export function createRequestHandler(deps: HttpDeps) {
         // Every other route below still asks for the cookie: a bearer is looked at here and nowhere else.
         if (deps.mini && url.pathname === '/api/mini/status') {
           if (req.method !== 'GET') { json(res, 405, { error: 'method not allowed' }); return; }
-          if (!authed && !(await deps.mini.widgetToken.matches(bearerOf(req.headers.authorization)))) { json(res, 401, { error: '로그인이 필요합니다' }); return; }
+          if (role !== 'owner' && !(await deps.mini.widgetToken.matches(bearerOf(req.headers.authorization)))) { json(res, 401, { error: '로그인이 필요합니다' }); return; }
           json(res, 200, await deps.mini.status.status());
           return;
         }
         if (!authed) { json(res, 401, { error: '로그인이 필요합니다' }); return; }
-        if (url.pathname === '/api/me') { json(res, 200, { ok: true }); return; }
+        if (guest && !guestMayRequest(req.method ?? 'GET', url.pathname, guestScope)) { json(res, 403, { error: '손님 권한으로는 볼 수 없습니다' }); return; }
+        if (url.pathname === '/api/me') { json(res, 200, guest ? { ok: true, role: 'guest', tabs: guestScope.tabs } : { ok: true, role: 'owner' }); return; }
         // 위젯 토큰 (settings → 계정): read for the copy button, rotate = a new random token (the only write of the mini feature).
         if (deps.mini && url.pathname === '/api/mini/widget-token') {
           if (req.method !== 'GET') { json(res, 405, { error: 'method not allowed' }); return; }
@@ -889,7 +898,8 @@ export function createRequestHandler(deps: HttpDeps) {
         if (url.pathname === '/api/hub/status') {
           if (req.method !== 'GET') { json(res, 405, { error: 'method not allowed' }); return; }
           if (!deps.hub) { json(res, 404, { error: 'not found' }); return; }
-          await sendJson(req, res, 200, await deps.hub.status.status());
+          const st = await deps.hub.status.status();
+          await sendJson(req, res, 200, guest ? filterHubStatusForGuest(st, guestScope) : st);
           return;
         }
         // Hub controls: cookie + same-origin (above) + CSRF header + confirm header, checked in hub/controls/http.ts.
@@ -1039,6 +1049,7 @@ export function createRequestHandler(deps: HttpDeps) {
       if (url.pathname.startsWith(HUB_PROXY_PREFIX)) {
         if (req.method !== 'GET' && req.method !== 'HEAD') { json(res, 405, { error: 'method not allowed' }); return; }
         if (!authed) { json(res, 401, { error: '로그인이 필요합니다' }); return; }
+        if (guest && !guestMayRequest(req.method, url.pathname, guestScope)) { json(res, 403, { error: '손님 권한으로는 볼 수 없습니다' }); return; }
         if (!deps.hub) { json(res, 404, { error: 'not found' }); return; }
         await proxyHubRequest(req, res, url, deps.hub.proxyTargets ?? HUB_PROXY_TARGETS);
         return;
@@ -1047,6 +1058,7 @@ export function createRequestHandler(deps: HttpDeps) {
       if (isLabEmbedPath(url.pathname)) {
         if (req.method !== 'GET') { json(res, 405, { error: 'method not allowed' }, { allow: 'GET' }); return; }
         if (!authed) { json(res, 401, { error: '로그인이 필요합니다' }); return; }
+        if (guest && !guestMayRequest(req.method, url.pathname, guestScope)) { json(res, 403, { error: '손님 권한으로는 볼 수 없습니다' }); return; }
         if (!deps.hub) { json(res, 404, { error: 'not found' }); return; }
         await relayLabRequest(req, res, url, deps.hub.labEmbedPort);
         return;

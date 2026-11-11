@@ -22,7 +22,7 @@ export function markRailEdges(el: HTMLElement): void {
  */
 const GROUP: Partial<Record<HubModeKey, string>> = { home: '작업 공간', nexus: '운영과 제작', research: '읽을거리' };
 
-export function HubRail({ mode, status, onChange, mac }: { mode: HubModeKey; status: HubStatus | null; onChange: (m: HubModeKey) => void; mac: boolean }) {
+export function HubRail({ mode, status, onChange, mac, only }: { mode: HubModeKey; status: HubStatus | null; onChange: (m: HubModeKey) => void; mac: boolean; /** 손님: show these tabs only (the server enforces the same list). */ only?: readonly string[] }) {
   const nav = useRef<HTMLElement>(null);
   // The phone tab bar scrolls sideways: keep the current mode's tab in view when the mode changes (⌘n, the switcher).
   // After the new tab's first frame: called during the commit, it forced the whole new page's layout before paint.
@@ -44,6 +44,7 @@ export function HubRail({ mode, status, onChange, mac }: { mode: HubModeKey; sta
   return (
     <nav ref={nav} className="rail" aria-label="모드" data-testid="hub-rail">
       {HUB_MODES.map((m, i) => {
+        if (only && !only.includes(m.id)) return null;
         const on = m.id === mode;
         const sm = m.id === 'home' || m.id === 'research' ? null : status?.modes.find((x) => x.id === m.id) ?? null;
         const st = sm?.state ?? null;

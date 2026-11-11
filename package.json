@@ -36,6 +36,7 @@
     "test:watch": "vitest",
     "test:e2e": "DECK_E2E=1 vitest run tests/e2e",
     "restart": "bash scripts/restart.sh",
+    "guest:token": "tsx scripts/guest-token.ts",
     "deploy:request": "tsx scripts/msg-deploy.ts request",
     "deploy:status": "tsx scripts/msg-deploy.ts status",
     "studio:preview": "tsx scripts/studio-preview.ts",

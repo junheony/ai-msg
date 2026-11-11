@@ -38,6 +38,7 @@ import { HubSummary, ModeSwitcher } from './hub/ModeSwitcher';
 import { modeAt, modeDef, readHubMode, resolveHubMode, writeHubMode, type HubModeKey } from './hub/modes';
 import { useHubStatus, type HubPush } from './hub/useHubStatus';
 import { HubRail } from './hub/HubRail';
+import { GuestShell } from './GuestShell';
 import { useTouchTooltip } from './useTouchTooltip';
 import { FIND_EVENT } from './components/FindBar';
 
@@ -149,7 +150,10 @@ function useTabTitle(running: boolean, chat: string | null) {
 }
 
 export function App() {
-  const [authed, setAuthed] = useState<boolean | null>(null);
+  const [authedRaw, setAuthed] = useState<boolean | null>(null);
+  /** 손님 로그인(/api/me 의 role): 터미널·소켓 없이 허용 탭만 보여 준다 (GuestShell). */
+  const [guestTabs, setGuestTabs] = useState<string[] | null>(null);
+  const authed = guestTabs ? false : authedRaw;
   // ux-state: panes, pickers, folded sidebar groups and the drawer come back after a reload (persist.ts).
   const saved = useMemo(() => loadUi(), []);
   const [state, dispatch] = useReducer(reducer, saved, (ui) => {
@@ -388,8 +392,13 @@ export function App() {
       // a restart must not drop a PWA with a valid cookie onto the token screen.
       fetch('/api/me').then((r) => {
         if (cancelled) return;
-        if (r.ok) setAuthed(true);
-        else if (r.status === 401 || r.status === 403) setAuthed(false);
+        if (r.ok) {
+          void Promise.resolve().then(() => r.json()).then((b: { role?: string; tabs?: unknown } | null) => {
+            if (cancelled) return;
+            if (b?.role === 'guest' && Array.isArray(b.tabs)) setGuestTabs(b.tabs.filter((t): t is string => typeof t === 'string'));
+            setAuthed(true);
+          }, () => { if (!cancelled) setAuthed(true); });
+        } else if (r.status === 401 || r.status === 403) setAuthed(false);
         else retry();
       }, retry);
     };
@@ -789,6 +798,7 @@ export function App() {
     getSetup().then((s) => { if (live) setReauth(reauthSeats(s)); }, () => { if (live) setReauth([]); });
     return () => { live = false; };
   }, [authReady, authEpoch]);
+  if (guestTabs) return <GuestShell tabs={guestTabs} />;
   if (authed === null) {
     if (bootFails < BOOT_NOTICE_FAILS) return <div className="center">확인 중…</div>;
     return (
@@ -799,7 +809,14 @@ export function App() {
       </div>
     );
   }
-  if (!authed) return <Login onLoggedIn={() => setAuthed(true)} />;
+  // A guest token logs in through the same screen: /api/me says which shell to show.
+  const afterLogin = () => {
+    void fetch('/api/me').then((r) => r.json()).then((b: { role?: string; tabs?: unknown } | null) => {
+      if (b?.role === 'guest' && Array.isArray(b.tabs)) setGuestTabs(b.tabs.filter((t): t is string => typeof t === 'string'));
+      setAuthed(true);
+    }, () => setAuthed(true));
+  };
+  if (!authed) return <Login onLoggedIn={afterLogin} />;
 
   // No socket yet counts as not connected; otherwise the socket's own answer (`false` = not connected).
   // 간결 모드: every send carries `concise` so the server appends the results-first style note (Claude turns).

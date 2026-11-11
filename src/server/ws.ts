@@ -12,6 +12,7 @@ import { CLIENT_REF_MAX, ClientMessageSchema, FEATURES, accountInfos, type Clien
 import type { SessionEntry } from '../shared/session-types';
 import type { PermissionDecision, QuestionAnswers } from '../shared/turn-types';
 import { checkUpgrade } from './auth';
+import { roleOf, type GuestScope } from './guest';
 import { clientFileError } from './clientError';
 import { withFileRetry } from './fsRetry';
 import type { AcceptedRefs } from './sessions/AcceptedRefs';
@@ -151,6 +152,8 @@ export type WsDeps = {
   usage: UsageService;
   store: SessionStateStore;
   extraHosts?: string[];
+  /** 손님 권한 (guest.ts): a guest never gets a socket (the terminal). */
+  guest?: { token: () => string | null; scope: () => GuestScope };
   /** UI build id (see buildId.ts); rides hello so open tabs notice a new build. A function is read per hello (live). */
   build?: string | null | (() => string | null);
   /** D11: false hides the GPT engine in the UI and makes 'auto' mean Claude. */
@@ -690,6 +693,11 @@ export function attachWebSocket(servers: http.Server[], deps: WsDeps): WsHandle 
     server.on('upgrade', (req, socket, head) => {
       const url = new URL(req.url ?? '/', 'http://localhost');
       if (url.pathname !== '/ws') { socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n'); socket.destroy(); return; }
+      if (deps.guest && roleOf({ cookie: req.headers.cookie, tsLogin: req.headers['tailscale-user-login'], remoteAddress: req.socket.remoteAddress }, deps.token, deps.guest.token(), deps.guest.scope()) === 'guest') {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
       const chk = checkUpgrade({ headers: { cookie: req.headers.cookie, origin: req.headers.origin, host: req.headers.host } }, deps.token, deps.devOrigins, deps.extraHosts ?? []);
       if (!chk.ok) {
         const status = chk.reason === 'unauthenticated' ? '401 Unauthorized' : chk.reason.startsWith('host ') ? '421 Misdirected Request' : '403 Forbidden';
