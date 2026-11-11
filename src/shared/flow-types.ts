@@ -75,6 +75,7 @@ export interface FlowTargetLevel {
 export interface FlowWeakSignal { key: 'net' | 'oi' | 'large'; label: string; on: boolean }
 export interface FlowTargetsView {
   /** Last ≤96 hourly candles [t, o, h, l, c]. */ candles: [number, number, number, number, number][];
+  /** Last ≤192 (2 days) 15-minute candles, same shape: the chart's default view is the last 12 h of these. Absent = hourly only. */ candles15?: [number, number, number, number, number][];
   levels: FlowTargetLevel[];
   plan: { dir: 'long' | 'short'; entry: number; stop: number; risk: number; r: { mult: number; price: number }[] } | null;
   weakness: { dir: 'long' | 'short'; score: number; active: boolean; signals: FlowWeakSignal[] };

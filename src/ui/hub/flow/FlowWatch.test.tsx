@@ -203,6 +203,25 @@ describe('FlowWatch', () => {
     expect(p.textContent).toContain('현물 마켓 없음');
   });
 
+  it('empty blocks fold into one line: no walls, $0 large trades, no spot market', async () => {
+    const zero = { buy: 0, sell: 0, buyCount: 0, sellCount: 0, sellNearHigh: 0, buyNearLow: 0 };
+    render(<FlowWatch api={apiOf(snap([view({ walls: [], wallEvents: [], large: { threshold: 20_000, sample: 10, m5: zero, m15: zero, recent: [] }, spotFlow: { state: 'none', spotSymbol: null, fut: { m5: win(1, 1), m15: win(1, 1) }, spot: null, flag: 'n/a', alpha: 'n/a' } })]))} />);
+    const p = await screen.findByTestId('fw-panel-ARIAUSDT');
+    expect(within(p).getByTestId('fw-walls-fold').textContent).toContain('눈에 띄는 벽 없음');
+    expect(within(p).getByTestId('fw-large-fold').textContent).toContain('없음');
+    expect(within(p).getByTestId('fw-spot-fold').textContent).toContain('n/a');
+    expect(within(p).queryByTestId('fw-walls')).toBeNull();
+    expect(within(p).queryByTestId('fw-large')).toBeNull();
+    expect(within(p).queryByTestId('fw-spot')).toBeNull();
+  });
+  it('blocks with content stay open', async () => {
+    render(<FlowWatch api={apiOf(snap([view()]))} />);
+    const p = await screen.findByTestId('fw-panel-ARIAUSDT');
+    expect(within(p).queryByTestId('fw-walls-fold')).toBeNull();
+    expect(within(p).queryByTestId('fw-large-fold')).toBeNull();
+    expect(within(p).queryByTestId('fw-spot-fold')).toBeNull();
+    expect(within(p).getByTestId('fw-spot')).toBeTruthy();
+  });
   it('shows one panel at a time and switches with the chips', async () => {
     const eth = view({ symbol: 'ETHUSDT', cfg: { ...CFG, symbol: 'ETHUSDT' } });
     render(<FlowWatch api={apiOf(snap([view(), eth]))} />);
