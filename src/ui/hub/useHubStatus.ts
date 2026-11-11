@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HubStatus } from '../../shared/hub-types';
 import { calmNexus } from './nexusCalm';
+import { loadErrorText } from './plain';
 
 /** Polling cadence (no push, or the push went quiet). */
 export const HUB_POLL_MS = 15_000;
@@ -12,7 +13,7 @@ export interface HubPush { status: HubStatus; at: number }
 
 export interface HubFeed {
   status: HubStatus | null;
-  /** Why the last fetch failed, null after a good one (or a push). */
+  /** Why the last fetch failed, in plain Korean (never `HTTP 502` or `Failed to fetch`); null after a good one (or a push). */
   error: string | null;
   fetchedAt: number | null;
   loading: boolean;
@@ -22,7 +23,7 @@ export interface HubFeed {
 export async function fetchHubStatus(signal?: AbortSignal): Promise<HubStatus> {
   const res = await fetch('/api/hub/status', { cache: 'no-store', ...(signal ? { signal } : {}) });
   if (res.status === 401) throw new Error('로그인이 필요합니다');
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw new Error('서버가 잠시 응답하지 않아요. 잠시 뒤 다시 불러와 보세요.');
   const body = (await res.json()) as HubStatus;
   if (!body || !Array.isArray(body.modes)) throw new Error('응답 형식 오류');
   return calmNexus(body);
@@ -60,7 +61,7 @@ export function useHubStatus(enabled: boolean, push: HubPush | null, pushOn: boo
       setLoading(true);
       fetchHubStatus(ac.signal).then(
         (s) => { if (gone || ac.signal.aborted) return; lastAt.current = Date.now(); setStatus(s); setError(null); setFetchedAt(lastAt.current); setLoading(false); },
-        (err: unknown) => { if (gone || ac.signal.aborted) return; setError(err instanceof Error ? err.message : '오류'); setLoading(false); },
+        (err: unknown) => { if (gone || ac.signal.aborted) return; setError(loadErrorText(err)); setLoading(false); },
       );
     };
     // A push server sends the current status as soon as the watch is on: no fetch of our own unless asked or nothing comes.
