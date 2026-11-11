@@ -114,9 +114,9 @@ export const WALL_STATE_LABEL: Record<FlowWall['state'], string> = { new: '방�
 export function wallEventText(e: FlowWallEvent): { label: string; tone: 'pos' | 'neg' | 'warn' | ''; text: string } {
   const where = `${wallSideLabel(e.side)} ${price(e.price)} · ${usdt(e.notional)}`;
   if (e.kind === 'appear') return { label: '등장', tone: '', text: where };
-  if (e.kind === 'refill') return { label: '재충전', tone: 'warn', text: `${where} · 철회한 자리에 ${e.refills}번째 다시 쌓음` };
-  if (e.kind === 'eaten') return { label: '소진', tone: e.side === 'ask' ? 'pos' : 'neg', text: `${where} · 가격이 닿아 체결로 먹힘 (실제 물량)` };
-  return { label: '취소', tone: 'warn', text: `${where} · ${e.spoof ? '등장 90초 안에 가격이 닿기 전 철회 — 스푸핑 의심' : '가격이 닿기 전에 철회'}` };
+  if (e.kind === 'refill') return { label: '재충전', tone: 'warn', text: `${where} · 철회 자리에 ${e.refills}번째 재충전` };
+  if (e.kind === 'eaten') return { label: '소진', tone: e.side === 'ask' ? 'pos' : 'neg', text: `${where} · 체결로 소진 (실물량)` };
+  return { label: '취소', tone: 'warn', text: `${where} · ${e.spoof ? '90초 안 철회 · 스푸핑 의심' : '닿기 전 철회'}` };
 }
 
 /** One line under the funding card: crowded side, premium, and whether the price has stalled. */

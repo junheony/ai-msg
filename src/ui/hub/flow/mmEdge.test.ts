@@ -32,7 +32,7 @@ describe('mmEdge', () => {
     const solo = mmEdgeItems(v, NOW)[0]!;
     expect(solo.text).toContain('아래 호가가 두꺼움'); expect(solo.text).not.toContain('두꺼워지는 중');
     const hist = [{ t: NOW - 240_000, skew: 0.1 }, { t: NOW, skew: 0.5 }];
-    expect(mmEdgeItems(v, NOW, hist)[0]!.text).toContain('아래가 더 두꺼워지는 중');
+    expect(mmEdgeItems(v, NOW, hist)[0]!.text).toContain('아래 두꺼워지는 중');
   });
   it('쏠림 기록은 10분 넘으면 버리고 같은 시각은 한 번만', () => {
     const v = view({ depth: [{ pct: 0.01, bid: 3, ask: 1, bidQty: 0, askQty: 0, truncated: false }] });

@@ -56,14 +56,14 @@ export function mmEdgeItems(v: FlowSymbolView, now: number, skewHistory: readonl
       key: 'mm-markout', sig: done === 0 ? 'wait' : `${m.informed}/${m.liquidation}`,
       tone: done === 0 ? '' : m.informed > m.liquidation ? 'pos' : m.liquidation > 0 ? 'warn' : '',
       label: '체결 뒤',
-      text: done === 0 ? '집계 중 (1분·5분 뒤 가격을 기다리는 중)' : `${m.total}건 이어짐 ${m.informed} · 되돌림 ${m.liquidation}${m.pending > 0 ? ` · 집계 중 ${m.pending}` : ''} (추정)`,
+      text: done === 0 ? '집계 중 (1분·5분 뒤 가격 대기)' : `${m.total}건 이어짐 ${m.informed} · 되돌림 ${m.liquidation}${m.pending > 0 ? ` · 집계 중 ${m.pending}` : ''} (추정)`,
     });
   }
   const skew = skewOf(v);
   const tilt = skew === null ? null : tiltLabel(skew);
   if (skew !== null && tilt) {
     const vel = imbalanceVelocity([...skewHistory], SKEW_VELOCITY_WINDOW_MS);
-    const velText = vel !== null && Math.abs(vel) >= SKEW_VELOCITY_MIN ? ` · ${vel > 0 ? '아래가 더 두꺼워지는 중' : '위가 더 두꺼워지는 중'}` : '';
+    const velText = vel !== null && Math.abs(vel) >= SKEW_VELOCITY_MIN ? ` · ${vel > 0 ? '아래 두꺼워지는 중' : '위 두꺼워지는 중'}` : '';
     out.push({ key: 'mm-skew', sig: skew > 0 ? 'bid' : 'ask', tone: skew > 0 ? 'pos' : 'neg', label: '호가', text: `${tilt} (1% 안 ${skew > 0 ? '+' : '−'}${Math.round(Math.abs(skew) * 100)}%)${velText} (실측)` });
   }
   const f = v.fundingView;

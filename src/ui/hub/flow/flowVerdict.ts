@@ -130,10 +130,13 @@ export const EDGE_WALL_MS = 15 * 60_000;
 /** Only what differs from a quiet tape: wall pulls / refills / eaten walls, a non-flat OI reading, big sells near the high, a raised distribution score, weakening flow. Nothing for plain values. */
 export function edgeItems(v: FlowSymbolView, now: number): EdgeItem[] {
   const out: EdgeItem[] = [];
-  for (const e of v.wallEvents) {
-    if (e.kind === 'appear' || now - e.at > EDGE_WALL_MS) continue;
-    const t = wallEventText(e);
-    out.push({ key: `wall${e.at}${e.kind}${e.side}${e.price}`, sig: '1', tone: t.tone, label: `벽 ${t.label}`, text: t.text });
+  // wall events of one kind collapse into one row (the latest + 「외 N건」): four pulled walls are one signal, not four rows
+  const walls = v.wallEvents.filter((e) => e.kind !== 'appear' && now - e.at <= EDGE_WALL_MS).sort((a, b) => b.at - a.at);
+  for (const kind of ['pull', 'refill', 'eaten'] as const) {
+    const g = walls.filter((e) => e.kind === kind);
+    if (g.length === 0) continue;
+    const e0 = g[0]!, t = wallEventText(e0);
+    out.push({ key: `wall${e0.at}${kind}${e0.side}${e0.price}`, sig: String(g.length), tone: t.tone, label: `벽 ${t.label}`, text: g.length > 1 ? `${t.text} 외 ${g.length - 1}건` : t.text });
   }
   const oi = oiKind(v);
   if (oi && oi.kind !== 'flat') {
