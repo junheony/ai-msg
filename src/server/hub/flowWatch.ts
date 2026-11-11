@@ -1,0 +1,291 @@
+/**
+ * 실시간 플로우 감시 service: for each watched symbol one public WebSocket (aggTrade + markPrice@1s + depth@500ms) through
+ * the binance-ip-split pool's remote hosts (AWS → 맥미니; never this box), topped up by a few cheap REST reads through
+ * the same pool (1m klines for the taker-flow backfill, open interest + its 5m history, one depth snapshot). When no
+ * stream is open the symbol falls back to a 5 s poll of premiumIndex + klines. Streams run only while someone asks
+ * (`snapshot()` touches them) and close after IDLE_MS of nobody — there is no background job. Read-only: no key, no order.
+ */
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import path from 'node:path';
+import { timingSafeEqual } from 'node:crypto';
+import type { FlowConfig, FlowEvent, FlowFeed, FlowSnapshot, FlowSymbolCfg, FlowSymbolView } from '../../shared/flow-types';
+import { FAPI_HOST, HOST_KO, PoolBusyError, type BinancePool, type StreamEvent, type StreamHandle } from './binancePool';
+import { Book, changeOver, crossingKind, DEFAULT_FLOW_CONFIG, depthBands, FlowAgg, flowAlertStep, FlowConfigError, type FlowAlertState, heatChips, levelCrossings, parseFlowConfig, Spark, WINDOW_MS } from './flowCore';
+
+export const FLOW_PATH = '/api/hub/flow';
+export const IDLE_MS = 5 * 60_000;
+const EVENTS_KEEP = 40;
+const POLL_MS = 5_000, OI_MS = 30_000, HIST_MS = 5 * 60_000, KLINE_MS = 5 * 60_000, SNAP_GAP_MS = 30_000, POLL_AFTER_MS = 15_000;
+const HOUR = 3_600_000;
+const api = (p: string, q: Record<string, string | number>): string => `https://${FAPI_HOST}${p}?${Object.entries(q).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&')}`;
+const num = (v: unknown): number | null => { const n = typeof v === 'string' || typeof v === 'number' ? Number(v) : NaN; return Number.isFinite(n) ? n : null; };
+
+export class FlowBusyError extends Error {}
+
+export interface FlowService {
+  snapshot(): Promise<FlowSnapshot>;
+  config(): Promise<FlowConfig>;
+  setConfig(body: unknown): Promise<FlowConfig>;
+  stop(): void;
+}
+export interface FlowDeps {
+  pool: BinancePool; /** Where the symbol list and levels live (JSON). */ file: string; csrf: string;
+  now?: () => number; idleMs?: number;
+}
+
+/** One symbol's live state and its feeds. */
+class Runner {
+  agg = new FlowAgg(); spark = new Spark(); book = new Book();
+  price: number | null = null; priceAt: number | null = null; mark: number | null = null;
+  fundingRate: number | null = null; fundingNext: number | null = null;
+  oiValue: number | null = null; oiHist: { t: number; v: number }[] = [];
+  depthAt: number | null = null;
+  events: FlowEvent[] = [];
+  private alert: FlowAlertState = { over: 0, firedAt: 0 };
+  private firedAt = new Map<string, number>();
+  private stream: StreamHandle | null = null;
+  private streamState: StreamEvent = { state: 'connecting', host: null, error: null };
+  private timers: ReturnType<typeof setTimeout>[] = [];
+  private since = 0; private streamBadSince = 0;
+  private snapAt = 0; private snapBusy = false; private pending: unknown[] = [];
+  private stopped = true;
+
+  constructor(public cfg: FlowSymbolCfg, private pool: BinancePool, private now: () => number) {}
+
+  get host(): string | null { return this.streamState.state === 'open' && this.streamState.host ? HOST_KO[this.streamState.host] : null; }
+  get feed(): FlowFeed {
+    if (this.stopped) return 'connecting';
+    if (this.streamState.state === 'open') return 'ws';
+    return this.price !== null && this.now() - (this.priceAt ?? 0) < 20_000 ? 'poll' : this.streamBadSince && this.now() - this.streamBadSince > POLL_AFTER_MS ? 'down' : 'connecting';
+  }
+  get feedNote(): string | null { return this.streamState.state === 'open' ? null : this.streamState.error; }
+
+  start(): void {
+    if (!this.stopped) return;
+    this.stopped = false; this.since = this.now(); this.streamBadSince = 0;
+    this.agg = new FlowAgg(); this.book = new Book(); this.pending = []; this.snapAt = 0;
+    const s = this.cfg.symbol.toLowerCase();
+    this.stream = this.pool.openStream([`${s}@aggTrade`, `${s}@markPrice@1s`, `${s}@depth@500ms`], (m) => this.onMessage(m), (e) => this.onState(e));
+    for (const f of [() => this.klines(), () => this.oi(), () => this.oiHistory()]) void f().catch(() => undefined); // a failed first read is retried by its timer
+    this.every(OI_MS, () => this.oi()); this.every(HIST_MS, () => this.oiHistory()); this.every(KLINE_MS, () => this.klines());
+    this.every(POLL_MS, () => this.poll());
+  }
+  stop(): void {
+    this.stopped = true; this.stream?.close(); this.stream = null;
+    for (const t of this.timers) clearTimeout(t);
+    this.timers = [];
+  }
+  private every(ms: number, fn: () => Promise<void>): void {
+    const tick = () => { if (this.stopped) return; void fn().catch(() => undefined).finally(() => { if (!this.stopped) this.timers.push(setTimeout(tick, ms)); }); };
+    this.timers.push(setTimeout(tick, ms));
+  }
+  private onState(e: StreamEvent): void {
+    this.streamState = e;
+    if (e.state === 'open') { this.streamBadSince = 0; this.book = new Book(); this.pending = []; this.snapAt = 0; } else this.streamBadSince ||= this.now();
+  }
+
+  /* ── stream frames ── */
+  private onMessage(m: unknown): void {
+    const d = (m as { data?: Record<string, unknown> } | null)?.data;
+    if (!d) return;
+    if (d.e === 'aggTrade') {
+      const p = num(d.p), q = num(d.q), t = num(d.T);
+      if (p === null || q === null || t === null) return;
+      this.agg.addTrade(t, p * q, d.m === true);
+      this.setPrice(p, t);
+    } else if (d.e === 'markPrice') {
+      this.mark = num(d.p) ?? this.mark; this.fundingRate = num(d.r) ?? this.fundingRate; this.fundingNext = num(d.T) ?? this.fundingNext;
+      if (this.price === null) this.setPrice(this.mark, this.now());
+    } else if (d.e === 'depthUpdate') this.onDepth(d);
+  }
+  private setPrice(p: number | null, t: number): void {
+    if (p === null || !(p > 0)) return;
+    const prev = this.price;
+    this.price = p; this.priceAt = this.now(); this.spark.tick(t, p);
+    if (prev !== null) for (const c of levelCrossings(prev, p, [...this.cfg.up, ...this.cfg.down])) {
+      const key = `${c.dir}:${c.level}`, last = this.firedAt.get(key) ?? 0;
+      if (this.now() - last < 30_000) continue; // a price chattering on a level is one event, not twenty
+      this.firedAt.set(key, this.now());
+      this.push({ at: this.now(), kind: crossingKind(c.dir), symbol: this.cfg.symbol, level: c.level, price: p, net: null });
+    }
+    const net5 = this.agg.window(this.now(), WINDOW_MS.m5).net;
+    const a = flowAlertStep(this.alert, net5, this.cfg.flowThreshold, this.now());
+    this.alert = a.state;
+    if (a.fire) this.push({ at: this.now(), kind: a.fire, symbol: this.cfg.symbol, level: this.cfg.flowThreshold, price: p, net: net5 });
+  }
+  private push(e: FlowEvent): void { this.events.unshift(e); if (this.events.length > EVENTS_KEEP) this.events.length = EVENTS_KEEP; }
+
+  private onDepth(d: Record<string, unknown>): void {
+    const diff = { U: Number(d.U), u: Number(d.u), pu: Number(d.pu), b: (d.b ?? []) as [string, string][], a: (d.a ?? []) as [string, string][] };
+    if (!Number.isFinite(diff.U) || !Number.isFinite(diff.u)) return;
+    if (this.snapBusy || !this.book.ready) {
+      if (this.pending.length < 400) this.pending.push(diff);
+      if (!this.snapBusy) void this.snapshotBook();
+      return;
+    }
+    if (this.book.applyDiff(diff) === 'gap') { this.pending = [diff]; void this.snapshotBook(); } else this.depthAt = this.now();
+  }
+  /** One REST depth snapshot (weight 10), then the diffs that arrived meanwhile are replayed; at most one per 30 s. */
+  private async snapshotBook(): Promise<void> {
+    if (this.snapBusy || this.stopped) return;
+    const wait = this.snapAt + SNAP_GAP_MS - this.now();
+    this.snapBusy = true;
+    try {
+      if (wait > 0) await new Promise((r) => this.timers.push(setTimeout(r, wait)));
+      if (this.stopped) return;
+      this.snapAt = this.now();
+      const j = await this.pool.getJson(api('/fapi/v1/depth', { symbol: this.cfg.symbol, limit: 500 })) as { lastUpdateId?: number; bids?: [string, string][]; asks?: [string, string][] };
+      if (typeof j?.lastUpdateId !== 'number' || !j.bids || !j.asks) return;
+      this.book.applySnapshot({ lastUpdateId: j.lastUpdateId, bids: j.bids, asks: j.asks });
+      const queued = this.pending as Parameters<Book['applyDiff']>[0][]; this.pending = [];
+      for (const q of queued) if (this.book.applyDiff(q) === 'gap') { this.book = new Book(); break; }
+      this.depthAt = this.now();
+    } catch { /* the next diff asks again */ }
+    finally { this.snapBusy = false; }
+  }
+
+  /* ── REST ── */
+  private async klines(): Promise<void> {
+    const rows = await this.pool.getJson(api('/fapi/v1/klines', { symbol: this.cfg.symbol, interval: '1m', limit: 61 })) as unknown[][];
+    if (!Array.isArray(rows)) return;
+    const asOf = this.now();
+    for (const r of rows) {
+      const open = num(r[0]), close = num(r[4]), quote = num(r[7]), taker = num(r[10]);
+      if (open === null || close === null) continue;
+      this.spark.set(open, close);
+      if (quote !== null && taker !== null) this.agg.setKline(open, quote, taker, asOf);
+    }
+    const last = rows[rows.length - 1];
+    if (this.price === null && last) this.setPrice(num(last[4]), asOf);
+  }
+  private async oi(): Promise<void> {
+    const j = await this.pool.getJson(api('/fapi/v1/openInterest', { symbol: this.cfg.symbol })) as { openInterest?: string };
+    const q = num(j?.openInterest), px = this.mark ?? this.price;
+    if (q !== null && px !== null) this.oiValue = q * px;
+  }
+  private async oiHistory(): Promise<void> {
+    const rows = await this.pool.getJson(api('/futures/data/openInterestHist', { symbol: this.cfg.symbol, period: '5m', limit: 300 })) as { sumOpenInterestValue?: string; timestamp?: number }[];
+    if (!Array.isArray(rows)) return;
+    const h = rows.flatMap((r) => { const v = num(r.sumOpenInterestValue), t = num(r.timestamp); return v !== null && t !== null ? [{ t, v }] : []; }).sort((a, b) => a.t - b.t);
+    if (h.length) this.oiHist = h;
+    if (this.oiValue === null && h.length) this.oiValue = h[h.length - 1]!.v;
+  }
+  /** No stream for a while → the price, mark, funding and flow come from two cheap reads every 5 s (and the book from a snapshot every 30 s). */
+  private async poll(): Promise<void> {
+    if (this.streamState.state === 'open' || !this.streamBadSince || this.now() - this.streamBadSince < POLL_AFTER_MS) return;
+    const [pi] = await Promise.all([
+      this.pool.getJson(api('/fapi/v1/premiumIndex', { symbol: this.cfg.symbol })) as Promise<{ markPrice?: string; lastFundingRate?: string; nextFundingTime?: number }>,
+      this.klines(),
+    ]);
+    this.mark = num(pi?.markPrice) ?? this.mark; this.fundingRate = num(pi?.lastFundingRate) ?? this.fundingRate; this.fundingNext = num(pi?.nextFundingTime) ?? this.fundingNext;
+    if (this.now() - this.snapAt >= SNAP_GAP_MS && !this.snapBusy) { this.book = new Book(); void this.snapshotBook(); }
+  }
+
+  view(): FlowSymbolView {
+    const now = this.now(), px = this.price ?? this.mark;
+    const live = !this.stopped && this.price !== null;
+    const bands = px !== null && this.book.ready ? depthBands(this.book, px) : null;
+    const oiNow = this.oiValue;
+    const c1 = oiNow === null ? null : changeOver(this.oiHist, oiNow, now, HOUR), c24 = oiNow === null ? null : changeOver(this.oiHist, oiNow, now, 24 * HOUR);
+    return {
+      symbol: this.cfg.symbol, cfg: this.cfg, price: this.price, priceAt: this.priceAt, mark: this.mark,
+      windows: live ? { m1: this.agg.window(now, WINDOW_MS.m1), m5: this.agg.window(now, WINDOW_MS.m5), h1: this.agg.window(now, WINDOW_MS.h1) } : null,
+      liveSince: this.agg.liveSince,
+      oi: { value: oiNow, change1h: c1, change24h: c24 },
+      funding: { rate: this.fundingRate, nextAt: this.fundingNext },
+      depth: bands, depthAt: bands ? this.depthAt : null,
+      spark: this.spark.points(now), heat: heatChips({ oi1h: c1, oi24h: c24, funding: this.fundingRate, depth1: bands ? bands[0]! : null }),
+      events: [...this.events], feed: this.feed, feedNote: this.feedNote,
+    };
+  }
+  prune(): void { this.agg.prune(this.now()); }
+  get started(): number { return this.since; }
+}
+
+export function createFlowWatch(deps: FlowDeps): FlowService {
+  const now = deps.now ?? Date.now;
+  const idleMs = deps.idleMs ?? IDLE_MS;
+  const runners = new Map<string, Runner>();
+  let cfg: FlowConfig | null = null, lastTouch = 0, sweep: ReturnType<typeof setInterval> | null = null;
+
+  const load = async (): Promise<FlowConfig> => {
+    if (cfg) return cfg;
+    try { cfg = parseFlowConfig(JSON.parse(await readFile(deps.file, 'utf8'))); }
+    catch { cfg = parseFlowConfig(DEFAULT_FLOW_CONFIG); }
+    return cfg;
+  };
+  const stopAll = () => { for (const r of runners.values()) r.stop(); if (sweep) clearInterval(sweep); sweep = null; };
+  const ensure = (c: FlowConfig) => {
+    const want = new Set(c.symbols.map((s) => s.symbol));
+    for (const [k, r] of runners) if (!want.has(k)) { r.stop(); runners.delete(k); }
+    for (const s of c.symbols) {
+      let r = runners.get(s.symbol);
+      if (!r) { r = new Runner(s, deps.pool, now); runners.set(s.symbol, r); } else r.cfg = s;
+      r.start();
+    }
+    sweep ??= setInterval(() => {
+      for (const r of runners.values()) r.prune();
+      if (now() - lastTouch > idleMs) stopAll();
+    }, 30_000);
+    sweep.unref?.();
+  };
+
+  return {
+    async snapshot() {
+      const c = await load();
+      lastTouch = now();
+      ensure(c);
+      const views = c.symbols.map((s) => runners.get(s.symbol)!.view());
+      const host = [...runners.values()].map((r) => r.host).find((h) => h !== null) ?? null;
+      return { at: now(), csrf: deps.csrf, config: c, symbols: views, egress: host };
+    },
+    config: load,
+    async setConfig(body) {
+      const next = parseFlowConfig(body);
+      const have = new Set((await load()).symbols.map((s) => s.symbol));
+      for (const s of next.symbols) {
+        if (have.has(s.symbol)) continue;
+        try { await deps.pool.getJson(api('/fapi/v1/ticker/price', { symbol: s.symbol })); }
+        catch (e) {
+          if (e instanceof PoolBusyError) throw new FlowBusyError('바이낸스 조회가 잠시 막혀 있어요. 잠시 뒤에 다시 추가해 주세요');
+          if (/HTTP 400/.test(e instanceof Error ? e.message : '')) throw new FlowConfigError(`바이낸스 선물에 없는 심볼이에요: ${s.symbol}`);
+          throw new FlowBusyError('심볼을 확인하지 못했어요. 잠시 뒤에 다시 시도해 주세요');
+        }
+      }
+      await mkdir(path.dirname(deps.file), { recursive: true });
+      const tmp = `${deps.file}.${process.pid}.tmp`;
+      await writeFile(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
+      await rename(tmp, deps.file);
+      cfg = next;
+      if (runners.size) ensure(next);
+      return next;
+    },
+    stop: stopAll,
+  };
+}
+
+/* ───────── HTTP ───────── */
+
+const sameStr = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
+
+/** `GET /api/hub/flow` → the snapshot (session cookie checked by the caller); `POST` → replace the symbol list (CSRF + JSON). */
+export async function serveFlow(service: FlowService, csrf: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const send = (status: number, body: unknown, extra: Record<string, string> = {}) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra }); res.end(JSON.stringify(body)); };
+  try {
+    if (req.method === 'GET') { send(200, await service.snapshot()); return; }
+    if (req.method !== 'POST') { send(405, { error: 'method not allowed' }, { allow: 'GET, POST' }); return; }
+    const tok = req.headers['x-msg-csrf'];
+    if (typeof tok !== 'string' || !tok || !sameStr(tok.slice(0, 128), csrf)) { send(403, { error: 'CSRF 확인 실패 — 페이지를 새로고침하세요' }); return; }
+    if (!/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) { send(415, { error: 'JSON 으로 보내세요' }); return; }
+    const chunks: Buffer[] = []; let n = 0;
+    for await (const c of req) { n += (c as Buffer).length; if (n > 16_384) { send(413, { error: '요청이 너무 커요' }); return; } chunks.push(c as Buffer); }
+    let body: unknown;
+    try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { send(400, { error: 'JSON 형식이 아니에요' }); return; }
+    send(200, { config: await service.setConfig(body) });
+  } catch (e) {
+    if (e instanceof FlowConfigError) send(400, { error: e.message });
+    else if (e instanceof FlowBusyError) send(503, { error: e.message });
+    else { console.error('deck hub flow:', e instanceof Error ? e.message : e); send(500, { error: '플로우 감시를 처리하지 못했어요' }); }
+  }
+}

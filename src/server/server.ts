@@ -40,6 +40,8 @@ import { DEFAULT_AWS_HEALTH_FILE, createAwsHealthService } from './hub/awsHealth
 import { createSrPreviewReader } from './hub/srPreview';
 import { createBinanceAccountLive } from './hub/binanceAccount';
 import { createBinancePool, hostsFromEnv, poolFetchJson, poolFetchLike, RELAY_PORT_DEFAULT, startRelay } from './hub/binancePool';
+import { createFlowWatch } from './hub/flowWatch';
+import { csrfFor } from './hub/controls/http';
 import { createBinanceCoachLive } from './hub/binanceCoachLive';
 import { createLabService, fetchLabJson } from './hub/lab';
 import { blogPaths, createBlogService } from './hub/blog';
@@ -425,7 +427,8 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     // hand) — 미검증 fold material only; the room's production file is never read from or written to by this.
     const tradingSr = createSrService({ fetchJson: fetchSrJson, preview: createSrPreviewReader({ home: cfg.home }) });
     // 타점: frozen setups + the crime-watch universe rotation (public data only), and the 4h prior-cycle profiles; both keep state beside SR's.
-    const entryStateDir = path.join(cfg.home, '.local', 'state', 'ai-msg');
+    // MSG_ENTRY_STATE_DIR moves every one of these files (a preview instance keeps its own and never touches the production state).
+    const entryStateDir = process.env.MSG_ENTRY_STATE_DIR || path.join(cfg.home, '.local', 'state', 'ai-msg');
     // 공개 시세 IP 분산: public fapi GETs leave through AWS / Mac mini SOCKS tunnels first, this box last and capped (the
     // signed account reads keep this IP's minute); MSG_BINANCE_EGRESS=off → this box alone. The loopback relay lets the
     // lab's finder and the SR writer use the same hosts (MSG_BINANCE_RELAY_PORT, 0 = off).
@@ -441,6 +444,8 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     entryPlan.start();
     const entryCycle = createCycleService({ stateDir: entryStateDir, fetchJson: (url) => poolFetchJson(egress, fetchEntryJson)(url, 20_000) });
     const hubStatus = createHubStatus(liveHubDeps({ home: cfg.home, host: os.hostname(), configDir: cfg.configDir, ...(gameStudioDir ? { studioDir: gameStudioDir } : {}), self: hubSelf }), { history: hubHistory, hold: () => readHold(path.join(cfg.home, '.msg')) });
+    const flowWatch = createFlowWatch({ pool: egress, file: path.join(cfg.configDir, 'flow-watch.json'), csrf: csrfFor(token) });
+    cleanup.push(() => flowWatch.stop());
     const hub = {
       status: hubStatus,
       // Read-only media the hub pages show (영상 renders, 게임 builds); see hub/files.ts for the allowlist.
@@ -450,6 +455,8 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       sr: tradingSr,
       entryPlan,
       entryCycle,
+      // 실시간 플로우 감시: public streams through the same egress pool; the symbol list + levels live in <configDir>/flow-watch.json.
+      flow: flowWatch,
       // 내 바이낸스: read-only key from <configDir>/binance-readonly.env; nothing is read until the Trading room asks.
       binance: binanceAccount,
       // 포지션 코칭: the same cached account view + public FDV (CoinGecko, allowlist) + public closed 4h candles + the SR snapshot.

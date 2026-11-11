@@ -21,8 +21,13 @@ import https from 'node:https';
 import net from 'node:net';
 import path from 'node:path';
 import tls from 'node:tls';
+import { WebSocket } from 'ws';
 
 export const FAPI_HOST = 'fapi.binance.com';
+/** Public USDⓈ-M market streams (wss, no key, no account stream). Only through the remote hosts' SOCKS tunnels, never this box. */
+export const FSTREAM_HOST = 'fstream.binance.com';
+/** The only stream names `openStream` will subscribe to: aggTrade, markPrice, diff depth. A `listenKey` stream cannot match. */
+const STREAM_RE = /^[a-z0-9]{3,30}@(aggTrade|markPrice(@1s)?|depth(@(100|250|500)ms)?)$/;
 /** The only paths the pool (and the relay) will fetch — public market data, no account, no order endpoint. */
 export const PUBLIC_PATHS: readonly string[] = [
   '/fapi/v1/klines', '/fapi/v1/continuousKlines', '/fapi/v1/markPriceKlines', '/fapi/v1/exchangeInfo', '/fapi/v1/time', '/fapi/v1/ping',
@@ -169,10 +174,42 @@ export interface PoolDeps {
   /** Where host backoffs survive a restart (a restart must not walk straight back into a ban); none = memory only. */
   stateFile?: string;
   timeoutMs?: number;
+  /** WebSocket transport for `openStream` (tests). */
+  ws?: WsConnect;
   /** Overrides LINUX_PUBLIC_CAP / REMOTE_CAP. */
   linuxCap?: number;
   remoteCap?: number;
 }
+/** The slice of a WebSocket the pool uses (the `ws` client in production, a fake in tests). */
+export interface WsLike {
+  on(ev: 'open', f: () => void): unknown;
+  on(ev: 'message', f: (data: { toString(): string }) => void): unknown;
+  on(ev: 'close' | 'error', f: (e?: unknown) => void): unknown;
+  on(ev: 'unexpected-response', f: (req: unknown, res: IncomingMessage) => void): unknown;
+  terminate(): void;
+}
+/** Opens `wss://fstream…<path>` through `socks`; the production one is `rawWs`. */
+export type WsConnect = (path: string, socks: NonNullable<HostCfg['socks']>, timeoutMs: number) => Promise<WsLike>;
+
+/** The production stream transport: SOCKS5 CONNECT → TLS → the `ws` client over that socket. Only the user-agent is sent. */
+export const rawWs: WsConnect = async (p, socks, timeoutMs) => {
+  const sock = await socksConnect(socks, FSTREAM_HOST, 443, timeoutMs);
+  const ws = new WebSocket(`wss://${FSTREAM_HOST}${p}`, { handshakeTimeout: timeoutMs, headers: { 'user-agent': 'msg-pool/1' }, createConnection: () => tls.connect({ socket: sock, servername: FSTREAM_HOST }) as net.Socket });
+  ws.on('close', () => sock.destroy());
+  return ws as unknown as WsLike;
+};
+
+export type StreamState = 'connecting' | 'open' | 'backoff' | 'unavailable';
+export interface StreamEvent { state: StreamState; host: HostId | null; error: string | null }
+export interface StreamHandle { close(): void; state(): StreamEvent }
+
+/** Throws unless every stream is an allowlisted public market stream; returns the combined-stream path. */
+export function checkPublicStreams(streams: readonly string[]): string {
+  if (streams.length === 0 || streams.length > 8) throw new Error('binance pool: bad stream count');
+  for (const s of streams) if (!STREAM_RE.test(s)) throw new Error('binance pool: not a public stream');
+  return `/stream?streams=${streams.join('/')}`;
+}
+
 export class PoolBusyError extends Error {
   constructor(public until: number) { super(`binance pool: every host limited · banned until ${until}`); this.name = 'PoolBusyError'; }
 }
@@ -181,6 +218,12 @@ export interface BinancePool {
   getJson(url: string, timeoutMs?: number): Promise<unknown>;
   /** The raw answer (status + body text), for the relay. */
   get(url: string, timeoutMs?: number): Promise<RawResponse & { host: HostId }>;
+  /**
+   * One combined public market-data WebSocket (`streams` like `ariausdt@aggTrade`), kept open: reconnects with backoff, moves
+   * to the next remote host after a 418 / 429 / dead tunnel, and is `unavailable` when no remote tunnel is configured —
+   * the stream never leaves from this box's own IP. Frames reach `onMessage` as parsed JSON (`{stream, data}`).
+   */
+  openStream(streams: readonly string[], onMessage: (msg: unknown) => void, onState?: (e: StreamEvent) => void): StreamHandle;
   /** The linux IP's own answers to the signed account reads: weight and limits count for the shared IP. */
   noteLinux(status: number, usedWeight: number | null, body?: string, retryAfterS?: number | null): void;
   /** Earliest time any host can be used again (now when one is usable). */
@@ -193,6 +236,7 @@ export interface BinancePool {
 export function createBinancePool(deps: PoolDeps): BinancePool {
   const now = deps.now ?? Date.now;
   const get = deps.get ?? rawGet;
+  const wsConnect = deps.ws ?? rawWs;
   const timeout = deps.timeoutMs ?? 20_000;
   const hosts: HostState[] = deps.hosts.map((cfg) => ({ cfg, used: 0, usedMinute: 0, backoffUntil: 0, fails: 0, lastError: null, lastOkAt: null, requests: 0, down: false }));
   const byId = (id: HostId) => hosts.find((h) => h.cfg.id === id);
@@ -268,6 +312,60 @@ export function createBinancePool(deps: PoolDeps): BinancePool {
       const r = await pool.get(url, timeoutMs);
       if (r.status !== 200) throw new Error(`HTTP ${r.status} ${r.text.replace(/\s+/g, ' ').slice(0, 240)}`);
       return JSON.parse(r.text) as unknown;
+    },
+    openStream(streams, onMessage, onState) {
+      const path = checkPublicStreams(streams);
+      const STALE_MS = 30_000, RETRY_MIN = 3_000, RETRY_MAX = 60_000;
+      let closed = false, ws: WsLike | null = null, retry: ReturnType<typeof setTimeout> | undefined, stale: ReturnType<typeof setInterval> | undefined;
+      let cur: StreamEvent = { state: 'connecting', host: null, error: null }, attempts = 0, lastMsg = 0;
+      const set = (e: StreamEvent) => { cur = e; onState?.(e); };
+      const later = (ms: number) => { if (!closed) retry = setTimeout(() => { void connect(); }, ms); };
+      /** A connection ended: back the host off (limit answer → Binance's ban end; else a short "down"), retry later. */
+      const lost = (h: HostState, err: string, limited: { body: string; status: number; retryAfterS: number | null } | null, opened: boolean) => {
+        ws = null; clearInterval(stale);
+        if (closed) return;
+        h.fails += 1; attempts += 1;
+        if (limited) limit(h, limited.body, limited.retryAfterS, limited.status);
+        else if (!opened) { h.down = true; h.backoffUntil = Math.max(h.backoffUntil, now() + Math.min(DOWN_MAX_MS, DOWN_BASE_MS * 2 ** Math.max(0, h.fails - 1))); h.lastError = err.slice(0, 120); persist(); }
+        set({ state: 'backoff', host: h.cfg.id, error: err.slice(0, 120) });
+        later(Math.min(RETRY_MAX, RETRY_MIN * 2 ** Math.min(attempts, 5)));
+      };
+      const connect = async (): Promise<void> => {
+        if (closed) return;
+        await load();
+        const t = now();
+        const cands = hosts.filter((x) => x.cfg.id !== 'linux' && x.cfg.socks);
+        if (cands.length === 0) { set({ state: 'unavailable', host: null, error: 'no remote egress host' }); return; }
+        const h = cands.filter((x) => x.backoffUntil <= t).sort((a, b) => usedNow(a) - usedNow(b))[0];
+        if (!h) { set({ state: 'backoff', host: null, error: 'every remote host limited' }); later(Math.max(RETRY_MIN, Math.min(RETRY_MAX, Math.min(...cands.map((x) => x.backoffUntil)) - t))); return; }
+        set({ state: 'connecting', host: h.cfg.id, error: null });
+        let sock: WsLike;
+        try { sock = await wsConnect(path, h.cfg.socks!, timeout); }
+        catch (e) { return lost(h, e instanceof Error ? e.message : 'network', null, false); }
+        if (closed) { sock.terminate(); return; }
+        ws = sock;
+        let opened = false, over = false;
+        const end = (err: string, limited: Parameters<typeof lost>[2] = null) => { if (over) return; over = true; lost(h, err, limited, opened); };
+        sock.on('open', () => {
+          opened = true; attempts = 0; lastMsg = now(); h.requests += 1; h.lastOkAt = now();
+          if (h.fails || h.down || h.lastError) { h.fails = 0; h.down = false; h.lastError = null; h.backoffUntil = 0; persist(); }
+          set({ state: 'open', host: h.cfg.id, error: null });
+          stale = setInterval(() => { if (now() - lastMsg > STALE_MS) sock.terminate(); }, 5_000);
+        });
+        sock.on('message', (d) => { lastMsg = now(); try { onMessage(JSON.parse(d.toString())); } catch { /* a bad frame is dropped */ } });
+        sock.on('unexpected-response', (_req, res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => { if (chunks.length < 8) chunks.push(c); });
+          res.on('end', () => { const body = Buffer.concat(chunks).toString('utf8'); const ra = Number(res.headers['retry-after'] ?? NaN); end(`HTTP ${res.statusCode ?? 0}`, isLimitAnswer(res.statusCode ?? 0, body) ? { body, status: res.statusCode ?? 0, retryAfterS: Number.isFinite(ra) ? ra : null } : null); });
+        });
+        sock.on('error', (e) => end(e instanceof Error ? e.message : 'network'));
+        sock.on('close', () => end('closed'));
+      };
+      void connect();
+      return {
+        close() { closed = true; clearTimeout(retry); clearInterval(stale); ws?.terminate(); ws = null; },
+        state: () => cur,
+      };
     },
     noteLinux(status, usedWeight, body = '', retryAfterS = null) {
       const h = byId('linux');

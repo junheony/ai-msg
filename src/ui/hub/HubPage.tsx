@@ -26,6 +26,9 @@ import { lazyNamed } from '../lazyNamed';
 import { useHash } from './useHash';
 import { ENTRY_HASH, labHash, labPathOf, labSegFromHash, labSegOfPath, SUMMARY_HASH, TRADING_LAB_TABS } from './tradingViews';
 import { liveEntryApi, type EntryApi } from './entry/api';
+import { liveFlowApi, type FlowApi } from './flow/api';
+import { FlowWatch } from './flow/FlowWatch';
+import { FLOW_HASH, isFlowHash } from './flow/flowModel';
 import { isEntryHash } from './entry/entryModel';
 
 // The Trading room's 연구소 views: the lab gateway's page in a frame through the protected `/lab` relay. Loaded when a
@@ -345,9 +348,9 @@ export function SourceStrip({ lab }: { lab: LabFeed }) {
  * One mode, on the common template: header (name, state, tag, activity, sources) → lead (headline, decision) → KPIs →
  * 주의 → drill-down sections (the first ones open, 원본 보기 last) → footer. Everything is read-only.
  */
-export interface HubPageProps { modeKey: HubModeId; mode: HubMode | undefined; now: number; error: string | null; loading: boolean; onRefresh: () => void; generatedAt: string | null; /** Trading room reads, injectable for tests. */ labApi?: LabApi; srApi?: SrApi; binanceApi?: BinanceApi; coachApi?: BinanceCoachApi; entryApi?: EntryApi; /** The NEXUS first-screen panel (from the same hub status), for the 타점 view's per-coin context. */ nexusPanel?: NexusPanel | null }
+export interface HubPageProps { modeKey: HubModeId; mode: HubMode | undefined; now: number; error: string | null; loading: boolean; onRefresh: () => void; generatedAt: string | null; /** Trading room reads, injectable for tests. */ labApi?: LabApi; srApi?: SrApi; binanceApi?: BinanceApi; coachApi?: BinanceCoachApi; entryApi?: EntryApi; flowApi?: FlowApi; /** The NEXUS first-screen panel (from the same hub status), for the 타점 view's per-coin context. */ nexusPanel?: NexusPanel | null }
 
-export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh, generatedAt, labApi = liveLabApi, srApi = liveSrApi, binanceApi = liveBinanceApi, coachApi = liveBinanceCoachApi, entryApi = liveEntryApi, nexusPanel = null }: HubPageProps) {
+export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh, generatedAt, labApi = liveLabApi, srApi = liveSrApi, binanceApi = liveBinanceApi, coachApi = liveBinanceCoachApi, entryApi = liveEntryApi, flowApi = liveFlowApi, nexusPanel = null }: HubPageProps) {
   const def = modeDef(modeKey);
   const trading = modeKey === 'trading';
   // Hub controls: none at all in the Trading room; QUANT shows its requests read-only and nothing else.
@@ -358,7 +361,10 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
   const labSeg = trading ? labSegFromHash(hash) : null;
   // 타점 (`#entry[=SYM&…]`): the room's own merged entry workspace — a third view beside the 요약 and the 연구소 frames.
   const entryView = trading && labSeg === null && isEntryHash(hash);
-  const summary = trading && labSeg === null && !entryView;
+  // 실시간 플로우 감시 (`#flow`): live price / taker flow / OI / funding / depth per watched symbol.
+  const flowView = trading && labSeg === null && !entryView && isFlowHash(hash);
+  const sub = entryView || flowView;
+  const summary = trading && labSeg === null && !sub;
   // The frame went to another lab page by itself: the hash and the tab row follow it (replaced, so 뒤로 is one step).
   const onLabPath = useCallback((p: string) => {
     const seg = labSegOfPath(p);
@@ -476,6 +482,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
         <nav className="sf-tabs tr-tabs" aria-label="트레이딩 보기" data-testid="hub-trading-tabs">
           <a className="sf-tab" href={SUMMARY_HASH} aria-current={summary ? 'page' : undefined} data-view="summary" title="내 바이낸스 · 게이트 · 페이퍼 북 · 좋은자리 · 원장">요약</a>
           <a className="sf-tab" href={ENTRY_HASH} aria-current={entryView ? 'page' : undefined} data-view="entry" title="타점 — 진입 후보 카드 + 선택 코인 차트 · SR 핵심 · NEXUS 맥락 · 미검증 연구용">타점</a>
+          <a className="sf-tab" href={FLOW_HASH} aria-current={flowView ? 'page' : undefined} data-view="flow" title="실시간 플로우 감시 — 가격 · 테이커 매수/매도 · OI · 펀딩 · 호가 깊이 · 알림 레벨">실시간 플로우 감시</a>
           <span className="tr-tabs-group" aria-hidden="true"><HubIcon name="flask" size={13} /> 연구소</span>
           {TRADING_LAB_TABS.map((t) => <a key={t.seg} className="sf-tab" href={labHash(t.seg)} aria-current={labSeg === t.seg ? 'page' : undefined} data-view={t.seg} title={t.hint}>{t.label}</a>)}
         </nav>
@@ -491,9 +498,10 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
       )}
       <TabTop />
       {labSeg !== null && <div className="tr-lab-view" data-testid="trading-lab-view" data-seg={labSeg}><LabEmbed chrome="inset" path={labPathOf(labSeg)} onPath={onLabPath} /></div>}
+      {flowView && <FlowWatch api={flowApi} />}
       {entryView && <EntryView api={entryApi} srApi={srApi} nexus={nexusPanel} now={now} hash={hash} />}
-      {labSeg === null && !entryView && error && <div className="hub-notice" role="alert">상태를 불러오지 못했어요 · {error}</div>}
-      {labSeg === null && !entryView && !mode && !error && <div className="hub-notice muted hub-loading" role="status">상태를 불러오는 중…</div>}
+      {labSeg === null && !sub && error && <div className="hub-notice" role="alert">상태를 불러오지 못했어요 · {error}</div>}
+      {labSeg === null && !sub && !mode && !error && <div className="hub-notice muted hub-loading" role="status">상태를 불러오는 중…</div>}
       {/* NEXUS 는 승인함을 홈 판정 바로 아래 '승인 N건' 한 줄(정하실 일 · 할 일과 합친 것)로 그린다 — 여기서 또 그리지 않음 */}
       {acts && !nexus && <ApprovalInbox mode={modeKey} now={now} />}
       {factory && mode && (mode.shorts ? <ShortsFactoryHome sf={mode.shorts} now={now} onRefresh={onRefresh} /> : <div className="hub-notice muted" data-testid="sf-absent">Shorts 공장 기록이 아직 이 서버에 없어요. 서버가 업데이트되면 여기에 보여요.</div>)}
@@ -503,7 +511,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
           <summary>상세 기록</summary>
           <div className="gs-detail-in">{ops}</div>
         </details>
-      ) : nexus ? <NexusApp mode={mode} now={now} /> : own && labSeg === null && !entryView && ops}
+      ) : nexus ? <NexusApp mode={mode} now={now} /> : own && labSeg === null && !sub && ops}
       {mode && (
         <footer className="foot">
           {yapping && <span>소스 {mode.sources.filter((s) => s.ok).length}/{mode.sources.length}</span>}

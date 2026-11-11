@@ -1,0 +1,91 @@
+/* 실시간 플로우 감시 — big number cards, quiet chrome; hub tokens only. */
+.fw-add { margin-left: auto; display: inline-flex; gap: 6px; }
+.fw-add input, .fw-set input { height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--glass-line); background: var(--bg); color: var(--fg-strong); font-family: var(--hub-font); font-size: var(--fs-sm); min-width: 0; }
+.fw-add input { width: 170px; }
+.fw-add button, .fw-tools button, .fw-set button { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--glass-line); background: var(--glass); color: var(--fg-strong); font-family: var(--hub-font); font-size: var(--fs-xs); font-weight: 600; cursor: pointer; white-space: nowrap; }
+.fw-add button:hover:not(:disabled), .fw-tools button:hover:not(:disabled), .fw-set button:hover:not(:disabled) { border-color: var(--line-strong); }
+.fw-add button:disabled, .fw-tools button:disabled, .fw-set button:disabled { opacity: .5; cursor: default; }
+.fw-tools .ghost, .fw-set .ghost { background: transparent; color: var(--muted); }
+.fw-body { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.fw-msg { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--glass-line); background: var(--glass); color: var(--hub-warn); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.fw-none { color: var(--faint); font-size: var(--fs-sm); padding: 6px 0; }
+.fw .pos { color: var(--hub-ok); } .fw .neg { color: var(--hub-bad); }
+
+.fw-panel { display: flex; flex-direction: column; gap: 14px; padding: 16px; border: 1px solid var(--glass-line); border-radius: 14px; background: var(--glass); min-width: 0; }
+.fw-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 8px 20px; }
+.fw-id { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fw-id h3 { margin: 0; font-family: var(--hub-font); font-size: var(--fs-lg); font-weight: 700; color: var(--fg-strong); }
+.fw-id h3 small { margin-left: 4px; font-size: var(--fs-xs); font-weight: 500; color: var(--faint); }
+.fw-feed { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--muted); overflow-wrap: anywhere; }
+.fw-feed i { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
+.fw-feed.ws i { background: var(--hub-ok); } .fw-feed.poll i, .fw-feed.connecting i { background: var(--hub-warn); } .fw-feed.down i { background: var(--hub-bad); }
+.fw-price { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.05; }
+.fw-price b { font-family: var(--hub-font); font-size: clamp(34px, 5vw, 52px); font-weight: 700; letter-spacing: -.5px; color: var(--fg-strong); font-variant-numeric: tabular-nums; }
+.fw-price.up b { color: var(--hub-ok); } .fw-price.down b { color: var(--hub-bad); }
+.fw-price small { margin-top: 4px; font-size: var(--fs-xs); color: var(--faint); font-variant-numeric: tabular-nums; }
+.fw-tools { display: flex; gap: 6px; align-items: center; }
+.fw-heat { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.fw-heat li { padding: 2px 8px; border-radius: 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--hub-warn); background: var(--hub-warn-soft, color-mix(in srgb, var(--hub-warn) 14%, transparent)); }
+
+.fw-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.fw-card { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--glass-line); border-radius: 12px; background: var(--bg); min-width: 0; }
+.fw-card .k { font-size: var(--fs-xs); color: var(--muted); }
+.fw-card .big { font-family: var(--hub-font); font-size: clamp(22px, 2.6vw, 32px); font-weight: 700; line-height: 1.1; color: var(--fg-strong); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.fw-card .big.pos { color: var(--hub-ok); } .fw-card .big.neg { color: var(--hub-bad); }
+.fw-card .sub { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.fw-card .sub em { font-style: normal; overflow-wrap: anywhere; }
+.fw-bar { display: block; height: 4px; border-radius: 2px; background: var(--hub-bad); opacity: .85; overflow: hidden; }
+.fw-bar i { display: block; height: 100%; background: var(--hub-ok); }
+
+.fw-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.fw-blk { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.fw-blk h4 { margin: 0; font-size: var(--fs-sm); font-weight: 700; color: var(--fg-strong); }
+.fw-blk h4 small { margin-left: 6px; font-weight: 500; color: var(--faint); font-size: var(--fs-2xs); }
+
+.fw-depth .row { display: grid; grid-template-columns: minmax(0, 1fr) 54px minmax(0, 1fr); align-items: center; gap: 8px; padding: 3px 0; font-variant-numeric: tabular-nums; font-size: var(--fs-sm); }
+.fw-depth .head { font-size: var(--fs-2xs); color: var(--faint); }
+.fw-depth .head span:first-child { text-align: right; } .fw-depth .head span:nth-child(2) { text-align: center; }
+.fw-depth .band { text-align: center; color: var(--muted); font-size: var(--fs-xs); }
+.fw-depth .side { position: relative; display: flex; align-items: center; height: 26px; min-width: 0; }
+.fw-depth .side i { position: absolute; top: 3px; bottom: 3px; border-radius: 3px; opacity: .22; }
+.fw-depth .bid { justify-content: flex-end; } .fw-depth .bid i { right: 0; background: var(--hub-ok); }
+.fw-depth .ask i { left: 0; background: var(--hub-bad); }
+.fw-depth .side b { position: relative; padding: 0 6px; font-family: var(--hub-font); font-weight: 600; color: var(--fg-strong); }
+
+.fw-levels { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
+.fw-levels li { display: flex; justify-content: space-between; align-items: baseline; padding: 3px 2px; font-size: var(--fs-sm); position: relative; flex-wrap: wrap; }
+.fw-levels .p { font-family: var(--hub-font); font-weight: 600; color: var(--fg-strong); }
+.fw-levels .d { color: var(--muted); }
+.fw-levels .d.pos { color: var(--hub-ok); } .fw-levels .d.neg { color: var(--hub-bad); }
+.fw-levels .now { flex: 0 0 100%; display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: var(--fs-xs); font-weight: 600; color: var(--mode-ink); }
+.fw-levels .now::before, .fw-levels .now::after { content: ""; flex: 1; height: 1px; background: var(--mode-ink); opacity: .5; }
+.fw-levels .now-end { padding: 0; }
+
+.fw-spark { width: 100%; height: 64px; display: block; overflow: visible; }
+.fw-spark.none { display: flex; align-items: center; color: var(--faint); font-size: var(--fs-sm); }
+.fw-spark path { stroke: currentColor; } .fw-spark circle { fill: currentColor; }
+.fw-spark.pos { color: var(--hub-ok); } .fw-spark.neg { color: var(--hub-bad); }
+
+.fw-events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 220px; overflow: auto; }
+.fw-events li { display: grid; grid-template-columns: 62px 74px minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--glass-line); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.fw-events li:last-child { border-bottom: 0; }
+.fw-events time { color: var(--faint); font-size: var(--fs-xs); }
+.fw-events b { font-weight: 700; } .fw-events b.pos { color: var(--hub-ok); } .fw-events b.neg { color: var(--hub-bad); }
+.fw-events span { color: var(--fg); overflow-wrap: anywhere; }
+
+.fw-set { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 12px; border: 1px dashed var(--glass-line); border-radius: 10px; }
+.fw-set label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-xs); color: var(--muted); min-width: 0; }
+.fw-set input { width: 100%; box-sizing: border-box; }
+.fw-set .act { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fw-set .err { color: var(--hub-bad); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+
+@media (max-width: 1100px) { .fw-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) {
+  .fw-panel { padding: 12px; }
+  .fw-head { grid-template-columns: minmax(0, 1fr) auto; }
+  .fw-tools { grid-column: 1 / -1; }
+  .fw-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fw-cols, .fw-set { grid-template-columns: minmax(0, 1fr); }
+  .fw-add { margin-left: 0; width: 100%; } .fw-add input { flex: 1; width: auto; }
+  .fw-events li { grid-template-columns: 58px 66px minmax(0, 1fr); }
+}

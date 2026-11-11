@@ -71,7 +71,7 @@ describe('unified Trading room', () => {
     expect(links.length).toBeGreaterThan(5);
     for (const a of links) {
       const href = a.getAttribute('href')!;
-      if (href.startsWith('#')) { expect(href).toMatch(/^#(hub-lab|lab=[a-z]+|entry(=[A-Z0-9]+)?(&[a-z]=[^&#]*)*)?$/); continue; }
+      if (href.startsWith('#')) { expect(href).toMatch(/^#(hub-lab|lab=[a-z]+|flow|entry(=[A-Z0-9]+)?(&[a-z]=[^&#]*)*)?$/); continue; }
       expect(href).toMatch(/^https?:\/\//);
       expect(a.getAttribute('target')).toBe('_blank');
       expect(a.getAttribute('rel')).toContain('noopener');
@@ -265,8 +265,8 @@ describe('연구소 inside the Trading room', () => {
     room();
     const tabs = screen.getByTestId('hub-trading-tabs');
     const links = [...tabs.querySelectorAll('a')];
-    expect(links.map((a) => a.textContent)).toEqual(['요약', '타점', '홈', '차트', 'OI 스캔', '장부', '페이퍼', '검증', '포지션 코치', '내 포지션']);
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(['#', '#entry', '#lab=home', '#lab=chart', '#lab=oi', '#lab=ledger', '#lab=live', '#lab=verify', '#lab=coach', '#lab=positions']);
+    expect(links.map((a) => a.textContent)).toEqual(['요약', '타점', '실시간 플로우 감시', '홈', '차트', 'OI 스캔', '장부', '페이퍼', '검증', '포지션 코치', '내 포지션']);
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['#', '#entry', '#flow', '#lab=home', '#lab=chart', '#lab=oi', '#lab=ledger', '#lab=live', '#lab=verify', '#lab=coach', '#lab=positions']);
     expect(links[0]!.getAttribute('aria-current')).toBe('page');
     expect(tabs.querySelectorAll('button, [role="tab"]').length).toBe(0);
     await waitFor(() => expect(screen.getByTestId('bn-panel').dataset.state).toBe('ok'));

@@ -3,10 +3,11 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
-import { afterEach, describe, expect, it } from 'vitest';
+import { EventEmitter } from 'node:events';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  LINUX_PUBLIC_CAP, PoolBusyError, checkPublicUrl, createBinancePool, hostsFromEnv, limitBackoff, poolFetchJson, poolFetchLike, relayHandler, socksConnect, weightOf,
-  type HostCfg, type RawGet, type RawResponse,
+  LINUX_PUBLIC_CAP, PoolBusyError, checkPublicStreams, checkPublicUrl, createBinancePool, hostsFromEnv, limitBackoff, poolFetchJson, poolFetchLike, relayHandler, socksConnect, weightOf,
+  type HostCfg, type RawGet, type RawResponse, type WsConnect, type WsLike,
 } from './binancePool';
 
 const T0 = Date.UTC(2026, 10, 10, 14, 0, 0);
@@ -200,5 +201,94 @@ describe('socks5', () => {
     srv = net.createServer(); await new Promise<void>((r) => srv!.listen(0, '127.0.0.1', r));
     const port = (srv.address() as net.AddressInfo).port; srv.close(); srv = null;
     await expect(socksConnect({ host: '127.0.0.1', port }, 'fapi.binance.com', 443, 2000)).rejects.toThrow(/socks: ECONNREFUSED/);
+  });
+});
+
+describe('public streams', () => {
+  it('only aggTrade / markPrice / diff-depth market streams; no listenKey, no odd names, no flood', () => {
+    expect(checkPublicStreams(['ariausdt@aggTrade', 'ariausdt@markPrice@1s', 'ariausdt@depth@500ms'])).toBe('/stream?streams=ariausdt@aggTrade/ariausdt@markPrice@1s/ariausdt@depth@500ms');
+    for (const bad of ['0123456789abcdef0123456789abcdef0123456789abcdef', 'ariausdt@account', 'ariausdt@bookTicker', '!ticker@arr', 'a/b@aggTrade', 'ariausdt@depth@5ms', 'ARIAUSDT@aggTrade']) expect(() => checkPublicStreams([bad])).toThrow(/public stream/);
+    expect(() => checkPublicStreams([])).toThrow(); expect(() => checkPublicStreams(Array(9).fill('ariausdt@aggTrade'))).toThrow();
+  });
+
+  class FakeWs extends EventEmitter implements WsLike {
+    terminated = false;
+    terminate() { this.terminated = true; this.emit('close'); }
+  }
+  const wsRig = (script: (n: number, socks: number) => FakeWs | Error) => {
+    const tries: { socks: number; path: string }[] = [], socks: FakeWs[] = [];
+    const ws: WsConnect = async (p, s) => { tries.push({ socks: s.port, path: p }); const r = script(tries.length, s.port); if (r instanceof Error) throw r; socks.push(r); return r; };
+    return { ws, tries, socks };
+  };
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+
+  it('connects through the first remote host, hands over parsed frames, and never touches linux', async () => {
+    const rig = wsRig(() => new FakeWs());
+    const pool = createBinancePool({ hosts: HOSTS, ws: rig.ws, now: () => T0 });
+    const got: unknown[] = [], states: string[] = [];
+    const h = pool.openStream(['ariausdt@aggTrade'], (m) => got.push(m), (e) => states.push(`${e.state}:${e.host}`));
+    await flush();
+    rig.socks[0]!.emit('open'); rig.socks[0]!.emit('message', Buffer.from('{"stream":"x","data":{"p":"1"}}')); rig.socks[0]!.emit('message', Buffer.from('not json'));
+    expect(rig.tries).toEqual([{ socks: 18081, path: '/stream?streams=ariausdt@aggTrade' }]);
+    expect(got).toEqual([{ stream: 'x', data: { p: '1' } }]);
+    expect(states).toEqual(['connecting:aws', 'open:aws']);
+    expect(h.state()).toMatchObject({ state: 'open', host: 'aws' });
+    h.close();
+    expect(rig.socks[0]!.terminated).toBe(true);
+  });
+
+  it('a 429 on the upgrade backs that host off and the retry goes to the next remote host', async () => {
+    vi.useFakeTimers({ now: T0 });
+    try {
+      const rig = wsRig(() => new FakeWs());
+      const pool = createBinancePool({ hosts: HOSTS, ws: rig.ws });
+      const h = pool.openStream(['ariausdt@aggTrade'], () => undefined);
+      await vi.advanceTimersByTimeAsync(0);
+      const res = Object.assign(new EventEmitter(), { statusCode: 429, headers: { 'retry-after': '120' } });
+      rig.socks[0]!.emit('unexpected-response', {}, res);
+      res.emit('data', Buffer.from('{"code":-1003}')); res.emit('end');
+      expect(pool.status().find((x) => x.id === 'aws')!.state).toBe('backoff');
+      expect(h.state()).toMatchObject({ state: 'backoff', host: 'aws', error: 'HTTP 429' });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(rig.tries.map((t) => t.socks)).toEqual([18081, 18082]);
+      h.close();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('a dead tunnel marks the host down and fails over; with no remote host the stream is unavailable (linux is never used)', async () => {
+    vi.useFakeTimers({ now: T0 });
+    try {
+      const rig = wsRig((n) => (n === 1 ? new Error('socks: ECONNREFUSED') : new FakeWs()));
+      const pool = createBinancePool({ hosts: HOSTS, ws: rig.ws });
+      const h = pool.openStream(['ariausdt@aggTrade'], () => undefined);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(pool.status().find((x) => x.id === 'aws')).toMatchObject({ state: 'down', lastError: 'socks: ECONNREFUSED' });
+      expect(rig.tries.map((t) => t.socks)).toEqual([18081, 18082]);
+      h.close();
+
+      const solo = wsRig(() => new FakeWs());
+      const p2 = createBinancePool({ hosts: hostsFromEnv('off'), ws: solo.ws });
+      const h2 = p2.openStream(['ariausdt@aggTrade'], () => undefined);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h2.state()).toMatchObject({ state: 'unavailable' });
+      expect(solo.tries).toEqual([]);
+      h2.close();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('an open stream that closes reconnects; a stream that goes silent is torn down', async () => {
+    vi.useFakeTimers({ now: T0 });
+    try {
+      const rig = wsRig(() => new FakeWs());
+      const pool = createBinancePool({ hosts: HOSTS, ws: rig.ws });
+      const h = pool.openStream(['ariausdt@aggTrade'], () => undefined);
+      await vi.advanceTimersByTimeAsync(0);
+      rig.socks[0]!.emit('open');
+      await vi.advanceTimersByTimeAsync(36_000); // no frame for > 30 s
+      expect(rig.socks[0]!.terminated).toBe(true);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(rig.tries.length).toBe(2);
+      h.close();
+    } finally { vi.useRealTimers(); }
   });
 });
