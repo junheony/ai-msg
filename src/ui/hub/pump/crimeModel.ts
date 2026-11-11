@@ -13,7 +13,7 @@ export function hoursText(h: number | null): string {
   if (h === null) return '—';
   return h >= 48 ? `${(h / 24).toFixed(1)}일` : `${Math.round(h * 10) / 10}시간`;
 }
-export const retraceText = (pct: number | null): string => (pct === null ? '—' : `${Math.round(pct)}% 반납`);
+export const retraceText = (pct: number | null): string => (pct === null ? '—' : pct >= 100 ? '전부 반납' : `${Math.round(pct)}% 반납`);
 /** `11-08 13:15` out of an ISO KST stamp. */
 export const kstShort = (iso: string | null): string => { const m = iso ? /^\d{4}-(\d\d-\d\d)T(\d\d:\d\d)/.exec(iso) : null; return m ? `${m[1]} ${m[2]}` : '—'; };
 export const kstDay = (iso: string | null): string => { const m = iso ? /^\d{4}-(\d\d-\d\d)/.exec(iso) : null; return m ? m[1]! : '—'; };

@@ -10,7 +10,7 @@ describe('crime model', () => {
   });
   it('formats numbers in Korean units', () => {
     expect(gainText(219.4)).toBe('+219%'); expect(gainText(-31.2)).toBe('-31%'); expect(gainText(null)).toBe('—');
-    expect(hoursText(15.84)).toBe('15.8시간'); expect(hoursText(72)).toBe('3.0일'); expect(retraceText(90.4)).toBe('90% 반납');
+    expect(hoursText(15.84)).toBe('15.8시간'); expect(hoursText(72)).toBe('3.0일'); expect(retraceText(90.4)).toBe('90% 반납'); expect(retraceText(112)).toBe('전부 반납');
     expect(kstShort('2026-11-08T13:15:00+09:00')).toBe('11-08 13:15'); expect(signedPct(-0.0213)).toBe('-2.1%');
   });
   it('the three class labels never use 성공/실패', () => { expect(Object.keys(KIND_CLASS).join()).not.toMatch(/성공|실패/); });
