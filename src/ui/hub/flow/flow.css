@@ -120,7 +120,7 @@
 .fw-walls small { color: var(--faint); font-size: var(--fs-2xs); }
 .fw-walls em { font-style: normal; color: var(--muted); font-size: var(--fs-xs); }
 .fw-walls b.pos { color: var(--hub-ok); } .fw-walls b.neg { color: var(--hub-bad); }
-.fw-events.walls { max-height: 160px; margin-top: 4px; }
+.fw-events.walls { max-height: none; margin-top: 4px; }
 .fw-events b.warn { color: var(--hub-warn); }
 .fw-events .chip { margin-left: 6px; padding: 0 6px; border-radius: 5px; font-style: normal; font-size: var(--fs-2xs); font-weight: 700; background: color-mix(in srgb, currentColor 14%, transparent); }
 
