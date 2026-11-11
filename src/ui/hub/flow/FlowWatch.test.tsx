@@ -167,6 +167,17 @@ describe('FlowWatch', () => {
     expect(within(r2).getByTestId('fw-rb-dist').textContent).toBe('분산—');
   });
 
+  it('MM 신호: 펀딩 쏠림·호가 쏠림이 엣지 칸에 오고 변수명은 없다', async () => {
+    const v = view({ wallEvents: [], depth: [{ pct: 0.01, bid: 300_000, ask: 100_000, bidQty: 1, askQty: 1, truncated: false }] });
+    render(<FlowWatch api={apiOf(snap([v]))} />);
+    await screen.findByTestId('fw-panel-ARIAUSDT');
+    const txt = screen.getAllByTestId('fw-rb-mm').map((e) => e.textContent).join(' ');
+    expect(txt).toContain('롱 쏠림 — 아래쪽(하락) 압력');
+    expect(txt).toContain('아래 호가가 두꺼움');
+    expect(txt).toContain('체결 뒤');
+    expect(txt).not.toMatch(/markout|skew|informed/i);
+  });
+
   it('L2 edge column lists only what differs and highlights nothing on the first look; nothing differs → no column', async () => {
     render(<FlowWatch api={apiOf(snap([view()]))} />);
     const p = await screen.findByTestId('fw-panel-ARIAUSDT');
@@ -179,6 +190,7 @@ describe('FlowWatch', () => {
       wallEvents: [], walls: [], oiPrice: [{ window: '15m', spanMin: 15, price: 0, oi: 0, kind: 'flat' }],
       large: { threshold: 20_000, sample: 10, m5: { buy: 0, sell: 0, buyCount: 0, sellCount: 0, sellNearHigh: 0, buyNearLow: 0 }, m15: { buy: 0, sell: 0, buyCount: 0, sellCount: 0, sellNearHigh: 0, buyNearLow: 0 }, recent: [] },
     });
+    quietView.fundingView = { ...quietView.fundingView, rate: 0.0001 }; // 펀딩 쏠림(MM 엣지)도 조용하게
     quietView.driver.distribution = { score: 10, level: 'low', parts: { largeSell: 0, oiDrop: 0 } };
     quietView.targets = { ...quietView.targets, weakness: { dir: 'long', score: 0, active: false, signals: [] } };
     render(<FlowWatch api={apiOf(snap([quietView]))} />);

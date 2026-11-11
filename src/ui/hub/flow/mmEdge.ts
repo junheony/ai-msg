@@ -55,7 +55,7 @@ export function mmEdgeItems(v: FlowSymbolView, now: number, skewHistory: readonl
     out.push({
       key: 'mm-markout', sig: done === 0 ? 'wait' : `${m.informed}/${m.liquidation}`,
       tone: done === 0 ? '' : m.informed > m.liquidation ? 'pos' : m.liquidation > 0 ? 'warn' : '',
-      label: '큰 체결 그 뒤',
+      label: '체결 뒤',
       text: done === 0 ? '집계 중 (1분·5분 뒤 가격을 기다리는 중)' : `큰 체결 ${m.total}건 중 방향 이어짐 ${m.informed} · 되돌림(청산성) ${m.liquidation}${m.pending > 0 ? ` · 집계 중 ${m.pending}` : ''} (추정)`,
     });
   }
@@ -64,12 +64,12 @@ export function mmEdgeItems(v: FlowSymbolView, now: number, skewHistory: readonl
   if (skew !== null && tilt) {
     const vel = imbalanceVelocity([...skewHistory], SKEW_VELOCITY_WINDOW_MS);
     const velText = vel !== null && Math.abs(vel) >= SKEW_VELOCITY_MIN ? ` · ${vel > 0 ? '아래가 더 두꺼워지는 중' : '위가 더 두꺼워지는 중'}` : '';
-    out.push({ key: 'mm-skew', sig: skew > 0 ? 'bid' : 'ask', tone: skew > 0 ? 'pos' : 'neg', label: '호가 쏠림', text: `${tilt} (1% 안 ${skew > 0 ? '+' : '−'}${Math.round(Math.abs(skew) * 100)}%)${velText} (실측)` });
+    out.push({ key: 'mm-skew', sig: skew > 0 ? 'bid' : 'ask', tone: skew > 0 ? 'pos' : 'neg', label: '호가', text: `${tilt} (1% 안 ${skew > 0 ? '+' : '−'}${Math.round(Math.abs(skew) * 100)}%)${velText} (실측)` });
   }
   const f = v.fundingView;
   if (f.rate !== null) {
     const p = fundingPressure({ fundingRate: f.rate, premiumPct: f.premium === null ? null : f.premium * 100, oiChangePct: v.oi.change1h });
-    if (p.label) out.push({ key: 'mm-funding', sig: p.dir, tone: 'warn', label: '펀딩 쏠림', text: `${p.label} · 세기 ${Math.round(p.strength * 100)}% (추정)` });
+    if (p.label) out.push({ key: 'mm-funding', sig: p.dir, tone: 'warn', label: '펀딩', text: `${p.label} · 세기 ${Math.round(p.strength * 100)}% (추정)` });
   }
   return out;
 }

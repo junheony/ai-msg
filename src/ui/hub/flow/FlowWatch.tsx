@@ -9,6 +9,7 @@ import { DRIVER_LABEL, FLOW_MAX_SYMBOLS, type FlowConfig, type FlowSnapshot, typ
 import { readReplayPrefs } from '../replay/history';
 import { FLOW_POLL_MS, liveFlowApi, type FlowApi } from './api';
 import { age, buyShare, clock, depthScale, DISTRIBUTION_LABEL, DISTRIBUTION_TONE, EVENT_LABEL, eventText, eventTone, evictCandidate, fundingNote, imbalance, levelRows, minutesText, partText, sweepCostText, levelsText, OI_KIND_LABEL, OI_KIND_TONE, parseAmount, parseLevels, pct, price, qty, searchUniverse, SPOT_FLAG_LABEL, SPOT_FLAG_TONE, tone, until, usd, usdt, WALL_STATE_LABEL, wallEventText, wallSideLabel } from './flowModel';
+import { mmEdgeItems, pushSkew, type SkewPoint } from './mmEdge';
 import { buildVerdict, edgeItems, freshKeys, type EdgeItem, type LevelRef } from './flowVerdict';
 import { FlowRail } from './FlowRail';
 import { ProposalCards } from './ProposalCards';
@@ -304,7 +305,11 @@ function Panel({ v, now, proposals, onSave, onRemove, canRemove, candleColors }:
   const levels = levelRows(v.cfg, v.price);
   const coin = v.symbol.replace(/USDT$/, '');
 
+  // MM 신호 (큰 체결 이후 가격 · 호가 쏠림 · 펀딩 압력): 호가 쏠림 변화율은 화면이 열려 있는 동안만 쌓은 기록으로 낸다.
+  const skewHist = useRef<SkewPoint[]>([]);
+  skewHist.current = pushSkew(skewHist.current, v, now);
   const edge = useMemo(() => edgeItems(v, now), [v, now]);
+  const mm = useMemo(() => mmEdgeItems(v, now, skewHist.current), [v, now]);
   const seen = useRef<Map<string, string> | null>(null);
   const fresh = freshKeys(edge, seen.current);
   useEffect(() => { seen.current = new Map(edge.map((e) => [e.key, e.sig])); }, [edge]);
@@ -345,7 +350,7 @@ function Panel({ v, now, proposals, onSave, onRemove, canRemove, candleColors }:
             <span className="fw-tfs" role="group" aria-label="차트 주기" data-testid="fw-tfs">{TFS.map((x) => <button key={x} type="button" className={tf === x ? 'on' : ''} aria-pressed={tf === x} onClick={() => pickTf(x)} data-testid={`fw-tf-${x}`}>{x}</button>)}</span></h4>
           {candles ? <TargetChart targets={t} candleColors={candleColors} tf={tf} /> : <div className="fw-none">캔들을 불러오는 중</div>}
         </section>
-        <FlowRail v={v} />
+        <FlowRail v={v} mm={mm} />
       </div>
 
       {tabs.length > 0 && (

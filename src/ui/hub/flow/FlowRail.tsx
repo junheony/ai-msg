@@ -4,6 +4,7 @@
  * One line per figure, no wrapping, fixed-width number columns; what is not readable yet is `—`. Full book, liquidation clusters,
  * the whole event list and the case study stay in the folded 상세 bar.
  */
+import type { MmEdgeItem } from './mmEdge';
 import type { FlowSymbolView, FlowSweepStep } from '../../../shared/flow-types';
 import { clock, DISTRIBUTION_LABEL, DISTRIBUTION_TONE, EVENT_LABEL, eventText, eventTone, fundingNote, OI_KIND_LABEL, OI_KIND_TONE, pct, price, sweepCostText, tone, usdt, wallEventText, wallSideLabel } from './flowModel';
 
@@ -22,7 +23,7 @@ const Block = ({ id, title, cols, head, children }: { id: string; title: string;
 const step = (v: FlowSymbolView, side: 'up' | 'down', key: FlowSweepStep['key']): FlowSweepStep | null => v.driver.sweep?.[side].steps.find((s) => s.key === key) ?? null;
 const cost = (s: FlowSweepStep | null): string => (s ? sweepCostText(s) : '—');
 
-export function FlowRail({ v }: { v: FlowSymbolView }) {
+export function FlowRail({ v, mm = [] }: { v: FlowSymbolView; mm?: readonly MmEdgeItem[] }) {
   const w = v.windows, f = v.fundingView, d = v.driver.distribution, wk = v.targets.weakness;
   const oiRow = (win: '5m' | '15m' | '1h') => v.oiPrice.find((r) => r.window === win) ?? null;
   const nearest = (side: 'ask' | 'bid') => v.walls.filter((x) => x.side === side).sort((a, b) => Math.abs(a.dist) - Math.abs(b.dist))[0] ?? null;
@@ -83,6 +84,11 @@ export function FlowRail({ v }: { v: FlowSymbolView }) {
           ))}
         </Block>
       </div>
+      {mm.length > 0 && (
+        <Block id="mm" title="MM 신호 (추정 · 실측 표시)" cols="46px 1fr">
+          {mm.map((e) => <div className="r" key={e.key} data-testid="fw-rb-mm" title={`${e.label} · ${e.text}`}><span>{e.label}</span><Cell t={e.tone}>{e.text}</Cell></div>)}
+        </Block>
+      )}
       <Block id="events" title="최근 이벤트" cols="58px 62px 1fr">
         {events.length === 0 && <div className="r"><span>—</span></div>}
         {events.map((e) => <div className="r" key={`${e.at}${e.label}${e.text}`} data-testid="fw-rb-event" title={`${clock(e.at)} ${e.label} · ${e.text}`}><span>{clock(e.at).slice(0, 5)}</span><Cell t={e.t}>{e.label}</Cell><span>{e.text}</span></div>)}
