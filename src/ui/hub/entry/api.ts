@@ -4,6 +4,7 @@
  * every path), and the SR snapshot through the SR panel's own api. Nothing is posted anywhere.
  */
 import type { CycleResponse } from '../../../shared/entry-plan';
+import type { ProposalsResponse } from '../../../shared/proposal-types';
 import type { EntriesResponse, EntryTf, FcvResponse, WvpResponse } from './entryModel';
 
 export interface EntryApi {
@@ -15,6 +16,8 @@ export interface EntryApi {
   wvp(symbol: string): Promise<WvpResponse>;
   /** The coin's prior pump-and-top cycle profile on 4h (cached a day server-side). */
   cycle(symbol: string): Promise<CycleResponse>;
+  /** 실시간 제안 (hub/proposals): conditional, frozen-at-creation, auto-scored. Optional so a view without it still renders. */
+  proposals?(): Promise<ProposalsResponse>;
 }
 
 export const ENTRY_POLL_MS = 60_000;
@@ -34,4 +37,5 @@ export const liveEntryApi: EntryApi = {
   fcv: (symbol, tf) => getJson<FcvResponse>(`/lab/api/fcv?symbol=${sym(symbol)}&tf=${tf}`),
   wvp: (symbol) => getJson<WvpResponse>(`/lab/api/wvp?symbol=${sym(symbol)}`),
   cycle: (symbol) => getJson<CycleResponse>(`/api/hub/entry/cycle?symbol=${sym(symbol)}`),
+  proposals: () => getJson<ProposalsResponse>('/api/hub/entry/proposals'),
 };
