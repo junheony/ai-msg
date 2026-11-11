@@ -101,7 +101,9 @@ describe('FlowWatch', () => {
     const h = within(p).getByTestId('fw-hero');
     expect(within(h).getByTestId('fw-hero-label').textContent).toBe('추정');
     expect(within(h).getByTestId('fw-bias').textContent).toBe('중립');
-    expect(within(h).getByTestId('fw-verdict').textContent).toBe('박스권 0.255~0.28 · 중립 · 0.27 지키는지 확인');
+    expect(within(h).getByTestId('fw-verdict').textContent).toBe('0.27 지키는지 확인');
+    expect(within(h).getByTestId('fw-box').textContent).toBe('박스0.255~0.28');
+    expect(h.querySelectorAll('.fw-chip')).toHaveLength(3); expect(within(h).getByTestId('fw-why').hasAttribute('open')).toBe(false);
     expect(h.textContent).not.toMatch(/0\.1783|0\.3543|롱 우세/);
     expect(within(h).getByTestId('fw-res').textContent).toContain('0.28'); expect(within(h).getByTestId('fw-sup').textContent).toContain('0.255');
     expect(within(h).getByTestId('fw-action').textContent).toContain('행동');

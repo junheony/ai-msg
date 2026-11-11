@@ -253,15 +253,19 @@ function DriverBlock({ v }: { v: FlowSymbolView }) {
   );
 }
 
-/** `저항 0.2895 +1.8% · 스윕 $700K · 현재 플로우로 7분` — the cost / minutes parts only when there is something to say. */
+/** Chip `저항 0.2895 +1.8%` — the sweep cost / pace tail is only in the title and the folded 근거. */
 function LevelChip({ r, testid }: { r: LevelRef; testid: string }) {
+  const name = r.side === 'up' ? '저항' : '지지';
+  return <span className="fw-chip fw-lvl" data-testid={testid} title={`${levelDetail(r)} (추정)`}><i>{name}</i><b>{price(r.price)}</b><small className={r.side === 'up' ? 'pos' : 'neg'}>{pct(r.dist, 1)}</small></span>;
+}
+/** `저항 0.2895 +1.8% · 스윕 $700K · 현재 플로우로 7분` — the cost / minutes parts only when there is something to say. */
+function levelDetail(r: LevelRef): string {
   const name = r.side === 'up' ? '저항' : '지지', pace = r.minutes === null ? null : minutesText(r.minutes);
   const tail = [r.cost === null ? null : `스윕 ${r.truncated ? '≥ ' : ''}${usd(r.cost)}`, pace ? `현재 플로우로 ${pace}` : null].filter(Boolean).join(' · ');
-  const full = `${name} ${price(r.price)} ${pct(r.dist, 1)}${tail ? ` · ${tail}` : ''} (추정)`;
-  return <span className="fw-lvl" data-testid={testid} title={full}><i>{name}</i><b>{price(r.price)}</b><small className={r.side === 'up' ? 'pos' : 'neg'}>{pct(r.dist, 1)}</small>{tail && <em>{tail}</em>}</span>;
+  return `${name} ${price(r.price)} ${pct(r.dist, 1)}${tail ? ` · ${tail}` : ''}`;
 }
 
-/** L1 — the conclusion in one thin strip: badge, one sentence, nearest resistance / support with the sweep cost, one action line. */
+/** L1 — one short conclusion (16px bold) + 3 chips (box · resistance · support); the action line and sweep costs fold under 근거. */
 function Hero({ v }: { v: FlowSymbolView }) {
   const k = buildVerdict(v);
   return (
@@ -271,10 +275,15 @@ function Hero({ v }: { v: FlowSymbolView }) {
         <span className="fw-verdict" data-testid="fw-verdict" title={k.sentence}>{k.sentence}</span>
         <em className="fw-est" data-testid="fw-hero-label" title="보이는 호가 · OI · 체결로 어림한 값 — 확정 아님">{DRIVER_LABEL}</em>
       </div>
-      <div className="fw-act" data-testid="fw-action" title={k.action}><i>행동</i>{k.action}</div>
       <div className="fw-hero-sub">
+        {k.boxText && <span className="fw-chip" data-testid="fw-box"><i>박스</i><b>{k.boxText}</b></span>}
         {k.resistance && <LevelChip r={k.resistance} testid="fw-res" />}
         {k.support && <LevelChip r={k.support} testid="fw-sup" />}
+        <details className="fw-why" data-testid="fw-why">
+          <summary>근거 펼치기</summary>
+          <div className="fw-act" data-testid="fw-action" title={k.action}><i>행동</i>{k.action}</div>
+          {[k.resistance, k.support].map((r) => r && <div className="fw-act" key={r.side}>{levelDetail(r)}</div>)}
+        </details>
       </div>
     </section>
   );
@@ -344,7 +353,7 @@ function Panel({ v, now, proposals, onSave, onRemove, canRemove, candleColors }:
       {editing && <Settings cfg={v.cfg} onSave={onSave} onClose={() => setEditing(false)} />}
 
       <Hero v={v} />
-      <ProposalCards list={proposals ?? []} symbol={v.symbol} now={now} />
+      <ProposalCards list={proposals ?? []} symbol={v.symbol} now={now} px={v.price} />
 
       <EdgeStrip items={[...edge, ...mm]} fresh={fresh} />
 

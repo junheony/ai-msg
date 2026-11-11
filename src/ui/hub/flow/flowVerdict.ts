@@ -17,7 +17,7 @@ export interface LevelRef {
   /** Notional of the nearest resting wall on that side, when there is one. */
   wall: { price: number; notional: number } | null;
 }
-export interface Verdict { badge: string; tone: Tone; sentence: string; action: string; resistance: LevelRef | null; support: LevelRef | null; box: NearBox | null }
+export interface Verdict { badge: string; tone: Tone; sentence: string; /** `0.255~0.28` */ boxText: string | null; action: string; resistance: LevelRef | null; support: LevelRef | null; box: NearBox | null }
 
 /** Nearest resistance (`up`) or support (`down`): the engine's level step, else the nearest wall, else the ±2 % step. */
 export function nearestLevel(v: FlowSymbolView, side: 'up' | 'down'): LevelRef | null {
@@ -99,13 +99,13 @@ const levelAt = (v: FlowSymbolView, side: 'up' | 'down', p: number, px: number):
   return { side, kind: 'level', price: p, dist: (p - px) / px, cost: null, truncated: false, minutes: null, wall: w ? { price: w.price, notional: w.notional } : null };
 };
 
-/** L1: the nearby box, where price stands in it, and the one level to watch — never a far swing or volume node. Sentence format is fixed: `박스권 0.255~0.28 · 중립 · 0.27 지키는지 확인`. */
+/** L1: the nearby box, where price stands in it, and the one level to watch — never a far swing or volume node. The sentence is just the watch line (`0.27 지키는지 확인`); the box goes to `boxText`, the stance to `badge`. */
 export function buildVerdict(v: FlowSymbolView): Verdict {
   const b = nearBox(v);
-  if (!b) return { badge: '모으는 중', tone: '', sentence: '데이터를 모으는 중', action: '판단 보류', resistance: null, support: null, box: null };
+  if (!b) return { badge: '모으는 중', tone: '', sentence: '데이터를 모으는 중', boxText: null, action: '판단 보류', resistance: null, support: null, box: null };
   const hi = levelText(b.hi), lo = levelText(b.lo), pv = levelText(b.pivot);
   const watch = b.px >= b.pivot ? `${pv} 지키는지 확인` : `${pv} 회복하는지 확인`;
-  const sentence = `박스권 ${lo}~${hi} · ${b.stance} · ${watch}`;
+  const sentence = watch;
   const dist = v.driver.distribution.level === 'high' || v.driver.distribution.level === 'watch' ? ' · 분산 주의' : '';
   const action = ({
     '중립': `박스 안 · ${hi} 거부 시 숏, ${lo} 지지 시 롱 — 가운데는 관망`,
@@ -115,7 +115,7 @@ export function buildVerdict(v: FlowSymbolView): Verdict {
     '하단 이탈': `${lo} 아래 안착 확인 · 박스로 되돌아오면 롱`,
   } as const)[b.stance] + dist;
   const tone: Tone = b.stance === '상단 돌파' ? 'pos' : b.stance === '하단 이탈' ? 'neg' : '';
-  return { badge: b.stance, tone, sentence, action, resistance: levelAt(v, 'up', b.hi, b.px), support: levelAt(v, 'down', b.lo, b.px), box: b };
+  return { badge: b.stance, tone, sentence, boxText: `${lo}~${hi}`, action, resistance: levelAt(v, 'up', b.hi, b.px), support: levelAt(v, 'down', b.lo, b.px), box: b };
 }
 
 /* ───────── L2 엣지 칼럼: 평소와 다른 신호만 ───────── */
