@@ -220,7 +220,9 @@ describe('FlowWatch', () => {
     expect(d.querySelectorAll('.fw-est').length).toBeGreaterThanOrEqual(4); // block + 3 column headings
     const buy = within(d).getByTestId('fw-sweep-buy').textContent!;
     expect(buy).toContain('+2%'); expect(buy).toContain('$800.0K'); expect(buy).toContain('2분'); expect(buy).toContain('8분'); expect(buy).toContain('≥ $2.50M');
-    expect(within(d).getByTestId('fw-sweep-sell').textContent).toContain('—'); // flow not selling: no minutes
+    const sell = within(d).getByTestId('fw-sweep-sell'); // flow not selling: no pace at all → the time column is not drawn
+    expect(sell.textContent).not.toContain('시간 5·15분'); expect(sell.textContent).not.toContain('— · —'); expect(sell.classList.contains('no-time')).toBe(true);
+    expect(buy).toContain('시간 5·15분');
     expect(within(d).getByTestId('fw-liq').textContent).toMatch(/\$1\.20M/);
     const dist = within(d).getByTestId('fw-dist').textContent!;
     expect(dist).toContain('72'); expect(dist).toContain('90%');

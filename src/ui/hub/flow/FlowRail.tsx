@@ -7,7 +7,7 @@
  */
 import { EDGE_WALL_MS, type EdgeItem } from './flowVerdict';
 import type { FlowSymbolView, FlowSweepStep } from '../../../shared/flow-types';
-import { clock, DISTRIBUTION_LABEL, DISTRIBUTION_TONE, EVENT_LABEL, eventText, eventTone, fundingNote, OI_KIND_LABEL, OI_KIND_TONE, pct, price, sweepCostText, tone, usdt, wallEventText, wallSideLabel } from './flowModel';
+import { clock, dedupRepeats, eventKey, DISTRIBUTION_LABEL, DISTRIBUTION_TONE, EVENT_LABEL, eventText, eventTone, fundingNote, OI_KIND_LABEL, OI_KIND_TONE, pct, price, sweepCostText, tone, usdt, wallEventText, wallSideLabel } from './flowModel';
 
 type Tn = 'pos' | 'neg' | 'warn' | '';
 /** Short forms for the narrow OI column (the full word is the cell's tooltip). */
@@ -22,10 +22,10 @@ export function FlowRail({ v, edge = [], now = Date.now() }: { v: FlowSymbolView
   const w = v.windows, f = v.fundingView, d = v.driver.distribution, wk = v.targets.weakness;
   const oiRow = (win: '5m' | '15m' | '1h') => v.oiPrice.find((r) => r.window === win) ?? null;
   const nearest = (side: 'ask' | 'bid') => v.walls.filter((x) => x.side === side).sort((a, b) => Math.abs(a.dist) - Math.abs(b.dist))[0] ?? null;
-  const events = [
-    ...v.events.map((e) => ({ at: e.at, label: EVENT_LABEL[e.kind], t: eventTone(e.kind) as Tn, text: eventText(e) })),
-    ...v.wallEvents.filter((e) => e.kind !== 'appear' && now - e.at > EDGE_WALL_MS).map((e) => { const x = wallEventText(e); return { at: e.at, label: `벽 ${x.label}`, t: x.tone as Tn, text: x.text }; }),
-  ].sort((a, b) => b.at - a.at).slice(0, 5);
+  const events = dedupRepeats([
+    ...v.events.map((e) => ({ at: e.at, label: EVENT_LABEL[e.kind], key: eventKey(e), t: eventTone(e.kind) as Tn, text: eventText(e) })),
+    ...v.wallEvents.filter((e) => e.kind !== 'appear' && now - e.at > EDGE_WALL_MS).map((e) => { const x = wallEventText(e); return { at: e.at, label: `벽 ${x.label}`, key: x.text, t: x.tone as Tn, text: x.text }; }),
+  ].sort((a, b) => b.at - a.at)).slice(0, 5);
   const oi5 = oiRow('5m'), oi1 = oiRow('1h');
   const oiPart = (k: string, r: ReturnType<typeof oiRow>) => `${k} ${r ? pct(r.oi, 2) : '—'}`;
   const oiTitle = [oi5, oi1].map((r) => (r ? `${r.window} OI ${pct(r.oi, 2)} · 가격 ${pct(r.price, 2)}${r.kind ? ` · ${OI_KIND_LABEL[r.kind]}` : ''}` : '')).filter(Boolean).concat(v.oi.value === null ? [] : [`OI $${usdt(v.oi.value)}`]).join('\n');
@@ -50,7 +50,7 @@ export function FlowRail({ v, edge = [], now = Date.now() }: { v: FlowSymbolView
       {events.length > 0 && <section className="fw-rb" data-testid="fw-rb-events" aria-label="최근 이벤트">
         <h5>최근 이벤트</h5>
         <ul>
-          {events.map((e) => <li className={`fw-er ${e.t}`} key={`${e.at}${e.label}${e.text}`} data-testid="fw-rb-event" title={`${clock(e.at)} ${e.label} · ${e.text}`}><b>{clock(e.at).slice(0, 5)}</b><span>{e.label} · {e.text}</span></li>)}
+          {events.map((e) => <li className={`fw-er ${e.t}`} key={`${e.at}${e.label}${e.text}`} data-testid="fw-rb-event" title={`${clock(e.at)} ${e.label} · ${e.text}${e.count > 1 ? ` · ${e.count}회` : ''}`}><b>{clock(e.at).slice(0, 5)}</b><span>{e.label} · {e.text}{e.count > 1 && <em className="fw-x"> ×{e.count}</em>}</span></li>)}
         </ul>
       </section>}
     </aside>

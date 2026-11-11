@@ -21,16 +21,22 @@ export function proposalText(p: FlowProposal, now: number): string {
   return [...parts, p.status, p.validUntil === null ? null : `유효 ${validText(p.validUntil, now)}`].filter(Boolean).join(' · ');
 }
 
+/** A live-status card with no `valid_until` that was frozen long ago is a leftover, not a proposal to act on. */
+export const STALE_MS = 12 * 3_600_000;
+export const isStaleProposal = (p: FlowProposal, now: number): boolean => p.validUntil === null && p.created !== null && now - p.created > STALE_MS;
+
 export function ProposalCards({ list, symbol, now }: { list: readonly FlowProposal[]; symbol: string; now: number }) {
-  const cards = activeProposals(list, symbol, now);
-  if (cards.length === 0) return null;
+  const all = activeProposals(list, symbol, now), cards = all.filter((p) => !isStaleProposal(p, now)), stale = all.filter((p) => isStaleProposal(p, now));
+  if (all.length === 0) return null;
+  const card = (p: FlowProposal, old: boolean) => (
+    <div key={p.id} className={`fw-prop ${p.side} ${p.status === '발동' ? 'on' : ''} ${old ? 'old' : ''}`.trim().replace(/ +/g, ' ')} data-testid={old ? 'fw-prop-old' : 'fw-prop'} title={`${p.id} · ${p.type} · 동결 — 다시 계산하지 않아요 (추정)`}>
+      <i>{old ? '오래됨' : '동결'}</i><span>{proposalText(p, now)}</span>
+    </div>
+  );
   return (
     <section className="fw-props" aria-label="동결 제안 (추정)" data-testid="fw-props">
-      {cards.map((p) => (
-        <div key={p.id} className={`fw-prop ${p.side} ${p.status === '발동' ? 'on' : ''}`} data-testid="fw-prop" title={`${p.id} · ${p.type} · 동결 — 다시 계산하지 않아요 (추정)`}>
-          <i>동결</i><span>{proposalText(p, now)}</span>
-        </div>
-      ))}
+      {cards.map((p) => card(p, false))}
+      {stale.length > 0 && <details className="fw-stale" data-testid="fw-stale"><summary>오래된 고정 {stale.length}개</summary><div className="fw-props">{stale.map((p) => card(p, true))}</div></details>}
     </section>
   );
 }

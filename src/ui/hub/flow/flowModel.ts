@@ -53,6 +53,17 @@ export function eventText(e: FlowEvent): string {
   if (e.kind === 'breakdown') return `${price(e.level)} 이탈 · 현재 ${price(e.price)}`;
   return `5분 순매수 ${usdt(e.net, true)} · 기준 ${usdt(e.level)}`;
 }
+/** Collapse repeats of the same signal (same label and same text apart from the live price) into the newest one plus a count: `0.27 이탈 ×4`. Input newest first. */
+export function dedupRepeats<T extends { label: string; key: string }>(list: readonly T[]): (T & { count: number })[] {
+  const out: (T & { count: number })[] = [], at = new Map<string, number>();
+  for (const x of list) {
+    const k = `${x.label}|${x.key}`, i = at.get(k);
+    if (i === undefined) { at.set(k, out.length); out.push({ ...x, count: 1 }); } else out[i]!.count += 1;
+  }
+  return out;
+}
+/** What identifies a crossing event for de-duplication: the kind and the level, not the moment's price. */
+export const eventKey = (e: FlowEvent): string => (e.kind === 'flow-buy' || e.kind === 'flow-sell' ? e.kind : `${e.kind}${e.level}`);
 export const EVENT_LABEL: Record<FlowEvent['kind'], string> = { breakout: '돌파', breakdown: '이탈', 'flow-buy': '매수 쏠림', 'flow-sell': '매도 쏠림' };
 export const eventTone = (k: FlowEvent['kind']): 'pos' | 'neg' => (k === 'breakout' || k === 'flow-buy' ? 'pos' : 'neg');
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buyShare, depthScale, eventText, evictCandidate, fundingNote, searchUniverse, isFlowHash, levelRows, levelsText, parseAmount, parseLevels, pct, price, sparkPath, tone, until, usd, usdt, qty } from './flowModel';
+import { buyShare, dedupRepeats, eventKey, depthScale, eventText, evictCandidate, fundingNote, searchUniverse, isFlowHash, levelRows, levelsText, parseAmount, parseLevels, pct, price, sparkPath, tone, until, usd, usdt, qty } from './flowModel';
+import type { FlowEvent } from '../../../shared/flow-types';
 
 describe('flowModel', () => {
   it('formats USDT amounts', () => {
@@ -76,5 +77,14 @@ describe('flow v2 helpers', () => {
   it('fundingNote joins crowding facts and mentions the stall only when crowded', () => {
     expect(fundingNote({ rate: 0.0004, premium: 0.0004, side: 'long', stalled: true, priceChg1h: 0.001 })).toContain('가격 정체');
     expect(fundingNote({ rate: 0, premium: null, side: null, stalled: true, priceChg1h: 0 })).toBe('');
+  });
+});
+
+describe('dedupRepeats / eventKey', () => {
+  const ev = (at: number, level: number, px: number): FlowEvent => ({ at, kind: 'breakdown', symbol: 'ARIAUSDT', level, price: px, net: null });
+  it('same level repeated → one row with the count, newest first; another level stays separate', () => {
+    const list = [ev(5, 0.27, 0.2699), ev(4, 0.27, 0.2695), ev(3, 0.255, 0.254), ev(2, 0.27, 0.2698)].map((e) => ({ e, label: e.kind, key: eventKey(e) }));
+    const r = dedupRepeats(list);
+    expect(r.map((x) => [x.e.at, x.count])).toEqual([[5, 3], [3, 1]]);
   });
 });

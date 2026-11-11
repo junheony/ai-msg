@@ -5,10 +5,10 @@
  * thing it can change is the watch list: symbols, levels and the 5분 순매수 threshold (saved server-side, POST + CSRF).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DRIVER_LABEL, FLOW_MAX_SYMBOLS, type FlowConfig, type FlowSnapshot, type FlowSweepSide, type FlowSymbolCfg, type FlowSymbolView } from '../../../shared/flow-types';
+import { DRIVER_LABEL, FLOW_MAX_SYMBOLS, type FlowConfig, type FlowSnapshot, type FlowSweepSide, type FlowSweepStep, type FlowSymbolCfg, type FlowSymbolView } from '../../../shared/flow-types';
 import { readReplayPrefs } from '../replay/history';
 import { FLOW_POLL_MS, liveFlowApi, type FlowApi } from './api';
-import { age, buyShare, clock, depthScale, DISTRIBUTION_LABEL, DISTRIBUTION_TONE, EVENT_LABEL, eventText, eventTone, evictCandidate, fundingNote, imbalance, levelRows, minutesText, partText, sweepCostText, levelsText, OI_KIND_LABEL, OI_KIND_TONE, parseAmount, parseLevels, pct, price, qty, searchUniverse, SPOT_FLAG_LABEL, SPOT_FLAG_TONE, tone, until, usd, usdt, WALL_STATE_LABEL, wallEventText, wallSideLabel } from './flowModel';
+import { age, buyShare, dedupRepeats, eventKey, clock, depthScale, DISTRIBUTION_LABEL, DISTRIBUTION_TONE, EVENT_LABEL, eventText, eventTone, evictCandidate, fundingNote, imbalance, levelRows, minutesText, partText, sweepCostText, levelsText, OI_KIND_LABEL, OI_KIND_TONE, parseAmount, parseLevels, pct, price, qty, searchUniverse, SPOT_FLAG_LABEL, SPOT_FLAG_TONE, tone, until, usd, usdt, WALL_STATE_LABEL, wallEventText, wallSideLabel } from './flowModel';
 import { mmEdgeItems, pushSkew, type MmEdgeItem, type SkewPoint } from './mmEdge';
 import { buildVerdict, edgeItems, freshKeys, type EdgeItem, type LevelRef } from './flowVerdict';
 import { FlowRail } from './FlowRail';
@@ -188,15 +188,18 @@ function LargeBlock({ v }: { v: FlowSymbolView }) {
   );
 }
 
+/** A step with no pace at all (`— · —`) has no time to show; when no step has one the whole column is left out. */
+const hasPace = (st: FlowSweepStep): boolean => st.minutes.m5 !== null || st.minutes.m15 !== null;
 function SweepTable({ side, title }: { side: FlowSweepSide; title: string }) {
+  const timed = side.steps.some(hasPace);
   return (
-    <div className="fw-tbl fw-sweep" role="table" aria-label={title} data-testid={`fw-sweep-${side.side}`}>
-      <div className="row head" role="row"><span role="columnheader" title={title}>구간</span><span role="columnheader">필요 금액</span><span role="columnheader" title="최근 5분 · 15분 테이커 순흐름 속도로 걸리는 시간">시간 5·15분</span></div>
+    <div className={`fw-tbl fw-sweep${timed ? '' : ' no-time'}`} role="table" aria-label={title} data-testid={`fw-sweep-${side.side}`}>
+      <div className="row head" role="row"><span role="columnheader" title={title}>구간</span><span role="columnheader">필요 금액</span>{timed && <span role="columnheader" title="최근 5분 · 15분 테이커 순흐름 속도로 걸리는 시간">시간 5·15분</span>}</div>
       {side.steps.map((st) => (
         <div className="row" role="row" key={st.key}>
           <span role="cell" title={`${st.label} ${pct(st.dist, 1)}`}>{st.label} <small>{pct(st.dist, 1)}</small></span>
           <span role="cell" className="strong">{sweepCostText(st)}</span>
-          <span role="cell">{minutesText(st.minutes.m5)} · {minutesText(st.minutes.m15)}</span>
+          {timed && (hasPace(st) ? <span role="cell">{minutesText(st.minutes.m5)} · {minutesText(st.minutes.m15)}</span> : <span role="cell" aria-hidden="true" />)}
         </div>
       ))}
     </div>
@@ -397,7 +400,7 @@ function Panel({ v, now, proposals, onSave, onRemove, canRemove, candleColors }:
                 <section className="fw-blk a-events" aria-label="이벤트 피드">
                   <h4>이벤트 <small>레벨 돌파·이탈 · 5분 순매수 초과</small></h4>
                   <ul className="fw-events" data-testid={`fw-events-${v.symbol}`}>
-                    {v.events.slice(0, 12).map((e) => <li key={`${e.at}${e.kind}${e.level}`}><time>{clock(e.at)}</time><b className={eventTone(e.kind)}>{EVENT_LABEL[e.kind]}</b><span title={eventText(e)}>{eventText(e)}</span></li>)}
+                    {dedupRepeats(v.events.map((e) => ({ e, label: e.kind, key: eventKey(e) }))).slice(0, 12).map(({ e, count }) => <li key={`${e.at}${e.kind}${e.level}`}><time>{clock(e.at)}</time><b className={eventTone(e.kind)}>{EVENT_LABEL[e.kind]}</b><span title={eventText(e)}>{eventText(e)}{count > 1 && <em className="fw-x"> ×{count}</em>}</span></li>)}
                   </ul>
                 </section>
               )}
