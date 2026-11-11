@@ -3,7 +3,7 @@ import { TabTop } from './controls/TabNext';
 import type { HubAlert, HubKpi, HubMode, HubModeId, HubSection, HubState, NexusHome as NexusHomeT, NexusPanel } from '../../shared/hub-types';
 import type { LabState } from '../../shared/lab-types';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
-import { Cards, Chart, Images, KvGrid, Steps } from './HubSections';
+import { Board, Cards, Chart, Images, KvGrid, Log, Steps } from './HubSections';
 import { YappingHome } from './YappingHome';
 import './quant.css';
 import { LedgerPart, TradingScoreboard, TradingHome } from './TradingHome';
@@ -252,6 +252,7 @@ function Raw({ s, name, open, linkOnly = false }: { s: Extract<HubSection, { kin
 export function sectionCount(s: HubSection): string | null {
   switch (s.kind) {
     case 'table': case 'kv': case 'kvgrid': return String(s.rows.length);
+    case 'board': case 'log': return String(s.rows.length);
     case 'list': case 'bars': case 'cards': case 'images': return String(s.items.length);
     case 'steps': return `${s.items.filter((x) => x.state === 'done').length}/${s.items.length}`;
     default: return null;
@@ -298,6 +299,8 @@ export function SectionView({ s, name, static: isStatic = false }: { s: HubSecti
         {s.kind === 'steps' && <Steps s={s} />}
         {s.kind === 'images' && (open ? <Images s={s} /> : null)}
         {s.kind === 'kvgrid' && <KvGrid s={s} />}
+        {s.kind === 'board' && <Board s={s} />}
+        {s.kind === 'log' && <Log s={s} />}
         {s.kind === 'text' && <pre className="text">{s.body}</pre>}
         {s.kind === 'raw' && <Raw s={s} name={name} open={open} linkOnly={isStatic} />}
         {aboutNote && <details className="hub-raw sec-about"><summary>집계 기준</summary><pre>{s.note}</pre></details>}

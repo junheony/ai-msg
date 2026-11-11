@@ -6,7 +6,8 @@
  */
 import path from 'node:path';
 import type { HubAlert, HubCardItem, HubChartSeries, HubKpi, HubLevel, HubMetricValue, HubMode, HubSection, HubSource, HubState } from '../../shared/hub-types';
-import { type AgentJob, agentSections, agentSource, iocStanding, readAgentCards } from './quantAgents';
+import { type AgentJob, agentSource, iocStanding, readAgentCards } from './quantAgents';
+import { boardSection, logSections, ownerDecisions } from './quantBoard';
 import { DATA_KO, IOC_JOBS, PROCESS_KO, RESEARCH_KO, readG1, readHs, readIocJob, readStopEvidence, type G1Reading } from './quantResearch';
 import { DAY_MS, HOUR_MS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, UNIT_STATE_KO, agoFrom, arr, downMode, fmtDate, fmtInt, fmtKrw, fmtKst, fmtNum, isObj, kpi, latestIso, num, objs, page, scrub, sec, showUnit, slowCache, sortAlerts, str, toIso, unitInfo, type HubDeps, type UnitInfo } from './shared';
 import { isAgentText, say } from '../../shared/human-text';
@@ -464,21 +465,6 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
     note: outcome ? '친구 계정 수익과 합산하지 않음' : '중간 현황은 판정이 아님 · 친구 계정 수익과 합산하지 않음',
   };
 
-  /* ── 현재: IOC 연구 ── */
-  const RS_STATUS: Partial<Record<string, 'ok' | 'warn' | 'bad' | 'info'>> = { blocked: 'warn', fail: 'bad' };
-  const iocCards: HubCardItem[] = iocJobs.map((j) => ({
-    title: j.title, badge: '연구 전용', state: j.process === 'active' ? 'ok' : j.research === 'blocked' ? 'warn' : 'idle',
-    sub: `${j.launchedAt ? `시작 ${fmtKst(j.launchedAt)}` : '시작 기록 없음'}${j.account ? ` · 계정 ${j.account}` : ''}${j.window ? ` · ${j.window}` : ''}`,
-    rows: ([
-      { label: '프로세스', value: `${PROCESS_KO[j.process]}${j.alive === true ? ' (PID 확인)' : ''}`, status: j.process === 'active' ? 'ok' : 'info' },
-      { label: '연구 단계', value: RESEARCH_KO[j.research], status: RS_STATUS[j.research] ?? 'info' },
-      { label: '체크리스트', value: j.checks ? `${j.checks.done} 완료 · ${j.checks.todo} 남음` : '—' },
-      { label: '마지막 진행 기록', value: j.progressAt ? `${fmtKst(j.progressAt)} · ${agoFrom(j.progressAt, now)}` : '—' },
-      { label: '보고서', value: j.report ? `${fmtKst(j.report.at)} 작성` : '아직 없음' },
-    ] as HubCardItem['rows']),
-    note: j.report ? plainStatus(j.report.status) : j.process === 'active' ? '진행 중 — 계획된 단계와 완료된 단계를 구분해 체크리스트로 셈' : j.reasons[0],
-  }));
-
   /* ── IOC 연구: HS_N4 저장 결과 ── */
   const pr = (v: number | null): string => (v === null ? '—' : v.toFixed(4).replace(/^0/, ''));
   const kstWindow = (utcDay: string | null): string => (utcDay ? `${utcDay.slice(5).replace('-', '/')} 09:00 – ${addDay(utcDay, 1).slice(5).replace('-', '/')} 09:00` : '—');
@@ -587,6 +573,10 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const decisions: string[] = [];
   if (g1.process === 'inactive' && endMs !== null && now < endMs) decisions.push('G1 PAPER 프로세스 멈춤 확인');
   if (hsBad.length) decisions.push('HS_N4 저장 결과 해시 확인');
+  // 전략 현황판 + 진행 기록 표 (카드 격자 대신). 섀도 가동 여부는 보고서의 다음 할 일 문구 기준 — 프로세스를 직접 보지 않는다.
+  const shadowAlive = ioc?.recent.some((j) => /가동 중/.test(j.plain?.next ?? '') && now - Date.parse(j.end ?? '') < 3 * DAY_MS) || null;
+  const board = boardSection({ cards: agentCards, g1: outcome ? { ...outcome, at: g1.verdict?.at ?? null } : null, shadowAlive, now });
+  decisions.push(...ownerDecisions(board));
   const decision = decisions.length ? decisions.join(' · ')
     : outcome ? '정하실 일 없음 — 분석·백테스트는 카드 버튼으로 바로 실행, 실거래·새 모의 거래 시작만 QUANT 채팅에서 승인'
     : `정하실 일 없음 — G1 은 ${finalAt} 최종 결과 파일로 판정`;
@@ -600,6 +590,7 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
     kpi('친구 계정 7일', sumNet7 === null ? '—' : fmtWon(sumNet7), { status: 'info', hint: `실계좌 관측 ${accounts.length}개 · 별도` }),
   ];
   const sections: HubSection[] = [];
+  sections.push(board, ...logSections(agentCards, now));
   // The final result sits first, right under the headline: chip + why + what next. Trading stays in the QUANT chat.
   if (outcome) sections.push(sec.cards('G1 최종 판정', [{
     title: 'G0b V4 · 7일 모의 거래 결과', badge: outcome.chip, badgeTone: outcome.pass === true ? 'ok' : outcome.pass === false ? 'bad' : 'warn', stack: true,
@@ -614,8 +605,6 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   sections.push(sec.cards('지금 검증 중', [g1Card, modelCard], { cols: 2, open: true, note: 'PAPER 전용 · 실주문 없음' }));
   if (g1.criteria.length) sections.push(sec.list(outcome ? '8개 기준 — 최종 · 실제값 / 기준값' : '8개 기준 — 중간 현황 · G0b V4 페이퍼(G1)', g1CriteriaItems(g1), { open: !!outcome, note: `전략 G0b V4 · 페이퍼 런 G1 · 실주문 없음 · 체결 모형 중간(mid), 8번만 비관(pess) · 단위: 평균·구간 bp(수수료 8bp 뺀 뒤, 1bp=0.01%) · 낙폭 원(KRW) · ${outcome ? '최종 판정 기준 · 사전에 고정한 기준 그대로' : '판정 아님 · 규칙 변경 근거로 쓰지 않음'} · 출처 G1_PREREG §4` }));
   // The 11/08 diagnosis jobs (all ended) fold away; every IOC run with its conclusion is in the agent cards right below.
-  sections.push(sec.cards('IOC 진단 작업 — 11/08 묶음', iocCards, { cols: 3, open: false, note: '끝난 진단 작업 · 지금 IOC 연구는 아래 에이전트별 작업 카드' }));
-  sections.push(...agentSections(agentCards, now));
   sections.push(sec.table('HS_N4 저장 결과 — HOLD 3일', ['구간 (KST)', '회차', '결과', 'NONBN_COMB P / R / n', 'COMB P / R / n', '위약 P', '해시'], hsRows, { open: true, num: [], note: 'FOUND 는 정해 둔 재현 기준일 뿐 — 거래소 시각 기준 · 다른 팩에 노출된 날 · 독립성 미검증 · 실거래 허가나 수익 인증이 아님' }));
   if (accounts.length) sections.push(sec.cards(`친구 계정 관측 (${accounts.length})`, cards, { cols: 3, open: true, note: friendNote }));
   else sections.push(sec.text('친구 계정 관측 (0)', `등록된 계정 정보 없음${fr.error ? ` (${plainErr(fr.error)})` : ''}. 30분 타이머와 상태 폴더를 확인.`, { open: true }));

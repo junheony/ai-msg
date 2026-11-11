@@ -8,7 +8,7 @@
  */
 import path from 'node:path';
 import type { HubCardItem, HubSection, HubSource } from '../../shared/hub-types';
-import { CONCLUSION_TONE, OWNER_STEP, createTitleStore, plainJob, type PlainJob } from './quantCardText';
+import { CONCLUSION_TONE, OWNER_STEP, createTitleStore, plainJob, type Curated, type PlainJob } from './quantCardText';
 import { isAgentText } from '../../shared/human-text';
 import { boundedRead, kstStamp } from './quantResearch';
 import { DAY_MS, SLOW_CACHE_MS, agoFrom, fmtKst, isObj, objs, scrub, sec, slowCache, str, type HubDeps } from './shared';
@@ -28,7 +28,7 @@ const TONE: Record<JobStatus, 'info' | 'ok' | 'bad'> = { 진행중: 'info', 완�
 
 /** A correcting job marks an older one: `discarded` (its numbers were wrong) or `history` (still true then, a newer result exists). byTitle / byConclusion are filled from the feed once read. */
 export interface Superseded { by: string; kind: 'discarded' | 'history'; reason: string; discarded: string; byTitle: string | null; byConclusion: string | null }
-export interface AgentJob { id: string; name: string; stream: string; agent: string; account: string; accountBasis: string; start: string; end: string | null; status: JobStatus; statusBasis: string; what: string; result: string; evidence: string; /** The owner's words (quantCardText.ts); absent until read. */ plain?: PlainJob; superseded?: Superseded }
+export interface AgentJob { id: string; name: string; stream: string; agent: string; account: string; accountBasis: string; start: string; end: string | null; status: JobStatus; statusBasis: string; what: string; result: string; evidence: string; /** The owner's words (quantCardText.ts); absent until read. */ plain?: PlainJob; superseded?: Superseded; /** The registry's own hand-written title, numbers, next step, owner decision. */ curated?: Curated }
 export interface AgentGroup { key: string; title: string; note: string; items: AgentJob[] }
 export interface AgentFeed { asOf: string | null; groups: AgentGroup[]; /** Items the feed carried that had no name or no known status. */ dropped: number }
 export interface AgentCards { feed: AgentFeed | null; reason: string | null }
@@ -50,6 +50,12 @@ function parseSuperseded(o: Record<string, unknown>): Superseded | undefined {
   return by ? { by, kind: s.kind, reason: scrub(s.reason, 80), discarded: s.kind === 'discarded' ? scrub(o.result_discarded, 360) : '', byTitle: null, byConclusion: null } : undefined;
 }
 
+function parseCurated(o: Record<string, unknown>): Curated | undefined {
+  const title = scrub(o.title, 60), next = scrub(o.next, 200), decide = scrub(o.decide, 200), strategy = scrub(o.strategy, 40);
+  const numbers = Array.isArray(o.numbers) ? o.numbers.slice(0, 4).map((n) => scrub(n, 120)).filter(Boolean) : [];
+  return title || next || decide || strategy || numbers.length ? { ...(title ? { title } : {}), ...(numbers.length ? { numbers } : {}), ...(next ? { next } : {}), ...(decide ? { decide } : {}), ...(strategy ? { strategy } : {}) } : undefined;
+}
+
 function parseJob(o: Record<string, unknown>): AgentJob | null {
   const name = str(o.name, 120);
   if (!name || !isStatus(o.status)) return null;
@@ -57,8 +63,8 @@ function parseJob(o: Record<string, unknown>): AgentJob | null {
     id: scrub(o.id, 120) || scrub(name, 120), name: scrub(name, 120), stream: streamOf(o), status: o.status,
     agent: scrub(o.agent, 40) || '미확인', account: scrub(o.account, 60) || '미확인', accountBasis: scrub(o.account_basis, 80),
     start: scrub(o.start_kst, 16) || '미확인', end: o.status === '진행중' ? null : scrub(o.end_kst, 16) || '미확인',
-    statusBasis: scrub(o.status_basis, 120), what: scrub(o.what, 240) || '요약 미작성', result: scrub(o.result, 360) || '요약 미작성', evidence: evidenceOf(o.evidence),
-    ...(parseSuperseded(o) ? { superseded: parseSuperseded(o)! } : {}),
+    statusBasis: scrub(o.status_basis, 120), what: scrub(o.what, 240) || '요약 미작성', result: scrub(o.result, 720) || '요약 미작성', evidence: evidenceOf(o.evidence),
+    ...(parseSuperseded(o) ? { superseded: parseSuperseded(o)! } : {}), ...(parseCurated(o) ? { curated: parseCurated(o)! } : {}),
   };
 }
 

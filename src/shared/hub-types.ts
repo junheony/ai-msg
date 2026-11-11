@@ -100,6 +100,10 @@ export type HubSection =
   | { kind: 'bars'; title: string; note?: string; open?: boolean; items: { label: string; value: number; text?: string }[] }
   | { kind: 'text'; title: string; note?: string; open?: boolean; body: string }
   /** 원본 보기: the GET-only proxy in a sandboxed frame (same origin) or an outside link in a new tab. */
+  /** QUANT 전략 현황판: one line per strategy (단계, 최신 결론, 핵심 숫자, 다음 할 일, 오너가 정할 것). A number older than a day carries `stale`. */
+  | { kind: 'board'; title: string; note?: string; open?: boolean; rows: { name: string; stage: string; tone: 'ok' | 'warn' | 'bad' | 'info'; conclusion: string; numbers: { text: string; stale?: string }[]; next: string; decide: string }[] }
+  /** 진행 기록 표: one line per task, newest first; `running` rows form their own group on top; each row unfolds to its details. */
+  | { kind: 'log'; title: string; note?: string; open?: boolean; rows: { at: string; title: string; result: string; tone: 'ok' | 'warn' | 'bad' | 'info'; numbers: string[]; running?: boolean; detail: { label: string; value: string }[] }[] }
   | { kind: 'raw'; title: string; note?: string; open?: boolean; href: string; embed?: boolean };
 
 /** What a mode page says, in the order the template shows it: state line, decision line, KPIs, then drill-down. */

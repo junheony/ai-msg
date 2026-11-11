@@ -295,3 +295,51 @@ export function KvGrid({ s }: { s: Extract<HubSection, { kind: 'kvgrid' }> }) {
     </div>
   );
 }
+
+type BoardSec = Extract<HubSection, { kind: 'board' }>;
+type LogSec = Extract<HubSection, { kind: 'log' }>;
+
+/** 전략 현황판: one block per strategy; every line wraps, none is cut. */
+export function Board({ s }: { s: BoardSec }) {
+  return (
+    <div className="bd-list">
+      {s.rows.map((r) => (
+        <div key={r.name} className={`bd-row ${r.tone}`} data-testid="board-row">
+          <div className="bd-head"><b className="bd-name">{r.name}</b><span className={`bd-stage ${r.tone}`}>{r.stage}</span></div>
+          <div className="bd-line bd-concl">{r.conclusion}</div>
+          {r.numbers.length > 0 && <div className="bd-nums">{r.numbers.map((n) => <span key={n.text} className="bd-num">{n.text}{n.stale && <em className="bd-stale">{n.stale}</em>}</span>)}</div>}
+          <dl className="bd-kv">
+            <dt>다음 할 일</dt><dd>{r.next}</dd>
+            <dt>정하실 일</dt><dd className={r.decide === '없음' ? 'none' : 'need'}>{r.decide}</dd>
+          </dl>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 진행 기록: one line per task — click to unfold what was checked and the evidence. Running ones first. */
+export function Log({ s }: { s: LogSec }) {
+  const running = s.rows.filter((r) => r.running);
+  const done = s.rows.filter((r) => !r.running);
+  const rowsOf = (rows: LogSec['rows']) => rows.map((r, i) => (
+    <details key={`${r.at}-${r.title}-${i}`} className={`lg-row ${r.tone}`} data-testid="log-row">
+      <summary>
+        <span className="lg-at">{r.at}</span>
+        <span className="lg-title">{r.title}</span>
+        <span className={`lg-result ${r.tone}`}>{r.result}</span>
+        <span className="lg-nums">{r.numbers.join(' · ')}</span>
+      </summary>
+      <dl className="lg-detail">{r.detail.map((d) => <div key={d.label}><dt>{d.label}</dt><dd>{d.value}</dd></div>)}</dl>
+    </details>
+  ));
+  return (
+    <div className="lg-list">
+      <div className="lg-colhead"><span>날짜·시각</span><span>무엇을 확인했나</span><span>결과</span><span>핵심 숫자</span></div>
+      {running.length > 0 && <div className="lg-group">진행 중 ({running.length})</div>}
+      {rowsOf(running)}
+      {running.length > 0 && done.length > 0 && <div className="lg-group">끝난 작업 ({done.length}) · 최신순</div>}
+      {rowsOf(done)}
+    </div>
+  );
+}

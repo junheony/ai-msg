@@ -14,8 +14,10 @@ import { isAgentText, scrubAgent } from '../../shared/human-text';
 export type Conclusion = '찾음' | '못 찾음' | '통과' | '실패' | '일부만' | '막힘' | '진행 중' | '완료' | '폐기됨';
 export const CONCLUSION_TONE: Record<Conclusion, 'ok' | 'warn' | 'bad' | 'info'> = { 찾음: 'ok', 통과: 'ok', '못 찾음': 'warn', 일부만: 'warn', 실패: 'bad', 막힘: 'bad', '진행 중': 'info', 완료: 'info', 폐기됨: 'bad' };
 
-export interface PlainInput { id: string; name: string; status: '진행중' | '완료' | '실패'; statusBasis: string; what: string; result: string }
-export interface PlainJob { title: string; checked: string; conclusion: Conclusion; line: string | null; numbers: string[]; strategy: string | null; next: string | null }
+/** `curated` = what the registry's own hand-written line says (title, numbers, next step, owner decision, strategy): it wins over anything read out of a REPORT. */
+export interface Curated { title?: string; numbers?: string[]; next?: string; decide?: string; strategy?: string }
+export interface PlainInput { id: string; name: string; status: '진행중' | '완료' | '실패'; statusBasis: string; what: string; result: string; curated?: Curated }
+export interface PlainJob { title: string; checked: string; conclusion: Conclusion; line: string | null; numbers: string[]; strategy: string | null; next: string | null; decide: string | null }
 
 /** A name a person cannot read as a title: a job id, a folder slug, a date stamp, English. */
 export const isIdLike = (name: string): boolean => /\d{8}/.test(name) || /^[\w.-]+$/.test(name.trim()) || isAgentText(name);
@@ -70,13 +72,20 @@ const hangul = (s: string): number => (s.match(/[가-힣]/g) ?? []).length;
 /** The conclusion word: the feed's status first (running, failed), then the words of the result and the REPORT. */
 const VERDICTS: [RegExp, Conclusion][] = [
   [/NOT[\s_-]*FOUND|못\s*찾|FOUND\s*실패/i, '못 찾음'], [/\bFOUND|찾음/, '찾음'], [/\bPARTIAL\b|일부만/i, '일부만'], [/\bBLOCKED\b/i, '막힘'],
-  [/\bFAIL(?:ED)?\b|불통과|NO-GO|\bDROP\b|손실입니다/i, '실패'], [/\bPASS(?:ED)?\b|통과/i, '통과'],
+  [/\bFAIL(?:ED)?\b|실패|불통과|NO-GO|\bDROP\b|손실입니다/i, '실패'], [/\bPASS(?:ED)?\b|통과/i, '통과'],
 ];
 /** The verdict said first in a text (`파동 NOT FOUND · 제외 예측 FOUND` → 못 찾음); null when it says none. */
-function firstVerdict(t: string): Conclusion | null {
+/** `BLOCKED 아님`, `실패 없음`, `막힘이 아닙니다`: a verdict word the text denies is not the verdict. */
+const NEGATED = /(?:NOT[\s_-]*FOUND|BLOCKED|FAIL(?:ED)?|PASS(?:ED)?|FOUND|막힘|실패|불통과|통과|못\s*찾음|찾음)\s*(?:\*\*|`|")?\s*(?:이|은|는|가)?\s*(?:아님|아닙니다|아니다|아니며|아니고|없음|없습니다|없었|아니었)/gi;
+function firstVerdict(t0: string, reportLine = false): Conclusion | null {
+  const t = t0.replace(NEGATED, ' ');
+  if (reportLine && !/못\s*(?:찾|발견)|발견하지|발견되지/.test(t)) { const f = /발견/.exec(t); const w = firstVerdictWords(t); if (f && (!w || f.index < w.at)) return '찾음'; return w?.c ?? null; }
+  return firstVerdictWords(t)?.c ?? null;
+}
+function firstVerdictWords(t: string): { at: number; c: Conclusion } | null {
   let best: { at: number; c: Conclusion } | null = null;
   for (const [re, c] of VERDICTS) { const m = re.exec(t); if (m && (!best || m.index < best.at)) best = { at: m.index, c }; }
-  return best?.c ?? null;
+  return best;
 }
 /** The conclusion word: the feed's status (running, failed), then the result line, then the REPORT's own 판정/결론/STATUS lines. */
 export function conclusionOf(j: PlainInput, report: string | null): Conclusion {
@@ -84,8 +93,10 @@ export function conclusionOf(j: PlainInput, report: string | null): Conclusion {
   if (j.status === '실패') return /BLOCKED|막힘/i.test(`${j.statusBasis}\n${j.result}`) ? '막힘' : '실패';
   const said = firstVerdict(unquote(j.result));
   if (said) return said;
+  // the 판정 line is the verdict; a 결론 line may only be a remark (`결론: BLOCKED 아님`), so it comes second
   const lines = (report ?? '').slice(0, 6000).split('\n').filter((l) => /^[\s>*-]*\**\s*(?:판정|결론|verdict|STATUS|최종)\s*\**\s*[:：]/i.test(l) && !/STATUS:\s*DONE\s*$/i.test(l));
-  for (const l of lines) { const v = firstVerdict(l.replace(/STATUS:\s*DONE/i, '')); if (v) return v; }
+  lines.sort((a, b) => Number(/판정|verdict/i.test(b.slice(0, 20))) - Number(/판정|verdict/i.test(a.slice(0, 20))));
+  for (const l of lines) { const v = firstVerdict(l.replace(/STATUS:\s*DONE/i, ''), true); if (v) return v; }
   return '완료';
 }
 
@@ -118,6 +129,7 @@ export function keyNumbers(report: string | null, result: string): string[] {
     if (BANNED_STAT.test(raw)) continue;
     const t = firstSentence(tidy(dropIds(raw.replace(/\*\*/g, '')).replace(/\s*\([^()]*\)/g, '').replace(/\s*→\s*/g, ' → ').replace(/^[:·,\s]+/, '')), 200);
     if (/^결론|^오너용/.test(t)) continue;
+    if (/(?:면|로|서|은|는|을|를|와|과|도)$/.test(t)) continue; // a clause that stops before its point (`… 비교하면`)
     if (!NUM.test(t) || /\d{4}-\d{2}-\d{2}/.test(t) && !/[PR]\s*\.\d/.test(t)) continue;
     // a score line is short on words (`매도: P .185, R .310 → 찾음`): kept as is when it carries no agent token
     const clean = (isAgentText(t) ? scrubAgent(t) : t)?.replace(/\bNOT[\s_-]*FOUND\b/g, '못 찾음').replace(/\bFOUND\b/g, '찾음') ?? null;
@@ -161,17 +173,42 @@ function cleanTitle(name: string): string | null {
 /** Next steps that are the owner's call (live orders, keys, deploys, installs): shown, never started from a button. */
 export const OWNER_STEP = /승인|실거래|실주문|라이브|배포|머지|merge|키\b|API\s*키|삭제|설치|타이머|원장/i;
 
+/** A lead-in label (`결론 한 줄.`, `무엇이 좋아졌나.`) is not part of the sentence; a real first sentence (ends 다/요) stays. */
+const stripLabel = (s: string): string => s.replace(/^[^.!?:]{2,14}[.:]\s+(?=\S)/, (m) => (/(?:다|요)[.:]\s*$/.test(m) ? m : ''));
+/** The verdict word the registry's line starts with (`찾음 — …`) comes off the sentence: the badge already says it. */
+const unverdict = (s: string): string => s.replace(/^(?:찾음|못 찾음|통과|실패|일부만|막힘|완료)\s*[—–-]\s*/, '');
+/** The REPORT's own `정하실 일:` line (none / the owner's call) — 없음 when it says 없음. */
+export function decideOf(report: string | null): string | null {
+  const l = (report ?? '').slice(0, 6000).split('\n').find((x) => /^[\s>*-]*\**\s*정하실 일\s*[:：]?\s*\**\s*[:：]?/.test(x) && /정하실 일/.test(x));
+  if (!l) return null;
+  const t = plain(l.replace(/^[\s>*-]*\**\s*정하실 일\s*[:：]?\s*\**\s*[:：]?\s*/, '').replace(/\*\*/g, '')) ?? '';
+  if (!t) return null;
+  return /^없음/.test(t) ? '없음' : firstSentence(t, 400);
+}
+
+/** No title anywhere: the first words of what the job did, so cards do not all read 「QUANT 연구 작업」. */
+const shortWhat = (what: string): string | null => { const t = plain(what); if (!t || t === '요약 미작성' || hangul(t) < 4) return null; return t.length > 36 ? `${t.slice(0, 35).trimEnd()}…` : t; };
+
 /** One job in the owner's words. `report`: the job's REPORT text (bounded), null when there is none. */
 export function plainJob(j: PlainInput, report: string | null, saved?: string | null): PlainJob {
+  const c = j.curated ?? {};
   const named = !isIdLike(j.name) ? cleanTitle(j.name) : null;
-  const title = saved || named || ruleTitle(j.name) || cleanTitle(headingTitle(report) ?? '') || cleanTitle(j.name) || 'QUANT 연구 작업';
+  const title = c.title || saved || named || ruleTitle(j.name) || cleanTitle(headingTitle(report) ?? '') || cleanTitle(j.name) || shortWhat(j.what) || 'QUANT 연구 작업';
   const checked = plain(j.what) ?? headingTitle(report) ?? title;
   const conclusion = conclusionOf(j, report);
-  let said = plain(j.result);
+  // a cut result (the feed keeps a limited length and ends it with …) is replaced by the REPORT's own first summary line
+  const cut = /…$/.test(j.result.trim());
+  let said = plain(cut ? summaryLines(report).map((l) => plain(stripLabel(l.replace(/\*\*/g, '')))).find((l) => !!l && hangul(l) >= 6) ?? j.result : unverdict(unquote(j.result)));
   // a result line that is only ids once they are dropped (`승인 대기: Z-…`) → the REPORT's first summary line
   if (said && hangul(said) < 6) said = plain(summaryLines(report).find((l) => hangul(l) >= 6) ?? '') || said;
-  const line = said && !/^(?:REPORT 없이 종료|요약 미작성)/.test(said) && !(conclusion === '진행 중' && /^진행\s?중/.test(said)) ? firstSentence(said) : conclusion === '진행 중' ? '아직 끝나지 않음 — 끝나면 보고서에서 결론을 읽어 옵니다' : said;
-  return { title: title.slice(0, 60), checked: firstSentence(checked, 120), conclusion, line, numbers: conclusion === '진행 중' ? [] : keyNumbers(report, j.result), strategy: strategyOf(j.name, j.what, j.result, report?.slice(0, 1500) ?? ''), next: conclusion === '진행 중' ? null : nextOf(report) };
+  if (said) said = stripLabel(said);
+  const line = said && !/^(?:REPORT 없이 종료|요약 미작성)/.test(said) && !(conclusion === '진행 중' && /^진행\s?중/.test(said)) ? (said.length <= 300 && !/…$/.test(said) ? said : firstSentence(said, 600)) : conclusion === '진행 중' ? '아직 끝나지 않음 — 끝나면 보고서에서 결론을 읽어 옵니다' : said;
+  return {
+    title: title.slice(0, 60), checked: firstSentence(checked, 160), conclusion, line,
+    numbers: conclusion === '진행 중' ? [] : c.numbers?.length ? c.numbers : keyNumbers(report, j.result),
+    strategy: c.strategy ?? strategyOf(j.name, j.what, j.result, report?.slice(0, 1500) ?? ''),
+    next: conclusion === '진행 중' ? null : c.next ?? nextOf(report), decide: c.decide ?? decideOf(report),
+  };
 }
 
 /* ───────── saved titles ───────── */
