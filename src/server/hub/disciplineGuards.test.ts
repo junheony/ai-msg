@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  EXAMPLE_LIMITS, PRE_ENTRY_CHECKLIST, averagingDownNote, isAveragingDown, looksLikeRevenge, missingChecks, recoveryNeeded, restNote, ruleCompliance,
+  DEFAULT_LIMITS, PRE_ENTRY_CHECKLIST, averagingDownNote, isAveragingDown, looksLikeRevenge, missingChecks, recoveryNeeded, restNote, ruleCompliance,
   sizeFromRisk, stopMovedAgainst,
 } from './disciplineGuards';
 
@@ -65,12 +65,17 @@ describe('revenge / rest', () => {
     expect(looksLikeRevenge({ ...prev, pnl: 20 }, { at: 1_000_001, qty: 5 }, 600_000)).toBe(false);
     expect(looksLikeRevenge(null, { at: 1, qty: 1 }, 1)).toBe(false);
   });
-  it('rest note by daily loss, then by streak; none otherwise (caller supplies limits)', () => {
-    const lim = { dailyLossPct: EXAMPLE_LIMITS.dailyLossPct, consecutiveLossesStop: EXAMPLE_LIMITS.consecutiveLossesStop };
+  it('owner-approved defaults: 1% per trade, 3% daily loss ends the day, 3-loss streak ends the day', () => {
+    expect(DEFAULT_LIMITS).toEqual({ maxRiskPerTradePct: 1, dailyLossLimitPct: 3, consecutiveLossStop: 3 });
+  });
+  it('rest note by daily loss, then by streak; none otherwise (defaults are owner-approved limits)', () => {
+    const lim = { dailyLossLimitPct: DEFAULT_LIMITS.dailyLossLimitPct, consecutiveLossStop: DEFAULT_LIMITS.consecutiveLossStop };
     expect(restNote(-35, 1000, 0, lim)?.id).toBe('daily_loss');
     expect(restNote(-5, 1000, 3, lim)?.id).toBe('streak');
     expect(restNote(-5, 1000, 1, lim)).toBeNull();
     expect(restNote(40, 1000, 0, lim)).toBeNull();
+    expect(restNote(-35, 1000, 0)?.id).toBe('daily_loss');
+    expect(restNote(-5, 1000, 3)?.id).toBe('streak');
   });
 });
 

@@ -2,15 +2,16 @@
  * 송차드 「배운 대로 못 하는 이유」·「매매 심리」 규율 가드 — 순수 함수, 표시 전용.
  *
  * 주문을 내거나 막지 않는다. 입력은 호출자가 넘긴 포지션/체결 요약이고 출력은 경고 문구와 계산값이다.
- * 한도 숫자(1회 1~2%, 하루 3%, 연속 3패 휴식, 만회 대기 시간)는 교육자료의 '예시' 값이라 기본값을 두지 않고
- * 호출자(오너 승인 후)가 넘긴다 — 여기서는 예시값을 `EXAMPLE_LIMITS`로만 노출한다. 가설: 이 가드가 오너의
+ * 한도 숫자(1회 최대 위험 1%, 하루 최대 손실 3%면 그날 종료, 3연패면 그날 종료)는 오너 승인 기본값이며
+ * `DEFAULT_LIMITS`로 노출한다. 만회 대기 시간은 호출자가 넘긴다. 가설: 이 가드가 오너의
  * 규칙 위반(물타기 15건 중 14건)이나 순손익을 실제로 줄이는지는 검증된 적 없다.
  */
 
 export type Side = 'LONG' | 'SHORT';
 
 export const HYPOTHESIS_TAG = '가설 · 미검증';
-export const EXAMPLE_LIMITS = { perTradeRiskPct: 1, dailyLossPct: 3, consecutiveLossesStop: 3 } as const;
+/** 오너 승인 기본값: 1회 최대 위험 1%, 하루 손실 3%면 그날 종료, 3연패면 그날 종료. */
+export const DEFAULT_LIMITS = { maxRiskPerTradePct: 1, dailyLossLimitPct: 3, consecutiveLossStop: 3 } as const;
 
 /** 손실률(0.3 = -30%)을 본전까지 필요한 수익률(0.4286)로. */
 export function recoveryNeeded(lossFrac: number): number | null {
@@ -66,13 +67,13 @@ export function looksLikeRevenge(prev: ClosedTradeLite | null, entry: { at: numb
   return entry.at - prev.closedAt < waitMs || entry.qty > prev.qty;
 }
 
-export interface DayLimits { dailyLossPct: number; consecutiveLossesStop: number }
-/** 오늘 손익(USDT, 음수=손실)과 연속 손실 횟수로 '오늘은 쉬기' 문구를 낸다. 한도는 호출자가 정한다. */
-export function restNote(todayPnl: number, equity: number, losingStreak: number, lim: DayLimits): GuardNote | null {
-  if (equity > 0 && todayPnl < 0 && (Math.abs(todayPnl) / equity) * 100 >= lim.dailyLossPct) {
-    return { id: 'daily_loss', tone: 'neg', text: `오늘 손실이 계좌의 ${lim.dailyLossPct}%에 닿았습니다. 오늘은 쉬는 것도 매매입니다.` };
+export interface DayLimits { dailyLossLimitPct: number; consecutiveLossStop: number }
+/** 오늘 손익(USDT, 음수=손실)과 연속 손실 횟수로 '오늘은 쉬기' 문구를 낸다. 한도 기본값은 오너 승인값이다. */
+export function restNote(todayPnl: number, equity: number, losingStreak: number, lim: DayLimits = DEFAULT_LIMITS): GuardNote | null {
+  if (equity > 0 && todayPnl < 0 && (Math.abs(todayPnl) / equity) * 100 >= lim.dailyLossLimitPct) {
+    return { id: 'daily_loss', tone: 'neg', text: `오늘 손실이 계좌의 ${lim.dailyLossLimitPct}%에 닿았습니다. 오늘은 쉬는 것도 매매입니다.` };
   }
-  if (losingStreak >= lim.consecutiveLossesStop) {
+  if (losingStreak >= lim.consecutiveLossStop) {
     return { id: 'streak', tone: 'warn', text: `${losingStreak}연속 손실입니다. 규칙을 바꾸기 전에 기록부터 확인하고, 오늘은 쉽니다.` };
   }
   return null;
