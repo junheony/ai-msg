@@ -3,7 +3,7 @@
  * L2: one row per event (click = 준비 → 점화 → 끌어올리기 → 분산 → 마무리, each fact tagged 실측/추정). L3: the full report, folded.
  * Read-only; a past analysis and frozen forecasts, never an order.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CrimeCaseDetail, CrimeCaseRow, CrimePredictionCard, CrimeRuleCard, CrimeView } from '../../../shared/crime-types';
 import { CRIME_POLL_MS, liveCrimeApi, type CrimeApi } from './crimeApi';
 import { KIND_CLASS, bigPct, chartKindLabel, chartUrl, countsOf, filterCases, gainText, hoursText, kstDay, kstShort, pumpHashCase, retraceText, signedPct, sparkPoints, type CaseFilter } from './crimeModel';
@@ -87,6 +87,9 @@ export function CrimeDriver({ api = liveCrimeApi, hash = '' }: { api?: CrimeApi;
   const counts = useMemo(() => countsOf(shown), [shown]);
   const list = useMemo(() => filterCases(shown, filter, false), [shown, filter]);
   const nOld = cases.filter((c) => !c.inPeriod).length;
+  const openRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => { if (picked && cases.find((c) => c.id === picked)?.inPeriod === false) setShowOld(true); }, [picked, cases]);   // 링크로 들어온 참고 사례도 보이게
+  useEffect(() => { openRef.current?.scrollIntoView?.({ block: 'nearest' }); }, [picked, showOld, cases.length]);
   return (
     <section className="sec open-static tr-sec cr" data-testid="pump-teardown" aria-label="운전 역분해">
       {error && <div className="cr-msg" role="alert">{view ? '새 값을 못 받고 있어요 · 마지막 값을 보여 줘요' : '불러오지 못했어요'} · {error}</div>}
@@ -108,7 +111,7 @@ export function CrimeDriver({ api = liveCrimeApi, hash = '' }: { api?: CrimeApi;
             <div className="cr-row head" role="row"><span role="columnheader">종목</span><span role="columnheader">날짜(KST)</span><span role="columnheader">분류</span><span role="columnheader">전략 유형</span><span role="columnheader" className="r">고점</span><span role="columnheader" className="r">고점까지</span><span role="columnheader" className="r">되돌림</span><span role="columnheader">흐름</span></div>
             <div className="cr-rows">
               {list.map((c) => (
-                <div key={c.id} className={`cr-item${picked === c.id ? ' open' : ''}${c.inPeriod ? '' : ' old'}`} data-testid={`crime-case-${c.id}`}>
+                <div key={c.id} ref={picked === c.id ? openRef : undefined} className={`cr-item${picked === c.id ? ' open' : ''}${c.inPeriod ? '' : ' old'}`} data-testid={`crime-case-${c.id}`}>
                   <button type="button" className="cr-row" role="row" aria-expanded={picked === c.id} onClick={() => setPicked(picked === c.id ? null : c.id)}>
                     <span role="cell" className="coin"><b>{c.coin}</b>{!c.inPeriod && <i title="수집 시작 이전 사례(참고)">참고</i>}</span>
                     <span role="cell">{kstDay(c.peakKst)}</span>
