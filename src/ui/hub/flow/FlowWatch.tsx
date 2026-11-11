@@ -10,6 +10,7 @@ import { readReplayPrefs } from '../replay/history';
 import { FLOW_POLL_MS, liveFlowApi, type FlowApi } from './api';
 import { age, buyShare, clock, depthScale, DISTRIBUTION_LABEL, DISTRIBUTION_TONE, EVENT_LABEL, eventText, eventTone, evictCandidate, fundingNote, imbalance, levelRows, minutesText, partText, sweepCostText, levelsText, OI_KIND_LABEL, OI_KIND_TONE, parseAmount, parseLevels, pct, price, qty, searchUniverse, SPOT_FLAG_LABEL, SPOT_FLAG_TONE, tone, until, usd, usdt, WALL_STATE_LABEL, wallEventText, wallSideLabel } from './flowModel';
 import { buildVerdict, edgeItems, freshKeys, type EdgeItem, type LevelRef } from './flowVerdict';
+import { FlowRail } from './FlowRail';
 import { ProposalCards } from './ProposalCards';
 import { readTf, saveTf, TargetChart, TFS, type Tf } from './TargetChart';
 import './flow.css';
@@ -292,7 +293,7 @@ function EdgeColumn({ items, fresh }: { items: EdgeItem[]; fresh: Set<string> })
   );
 }
 
-type TabKey = 'driver' | 'depth' | 'flow' | 'oi' | 'large' | 'levels' | 'events';
+type TabKey = 'edge' | 'driver' | 'depth' | 'flow' | 'oi' | 'large' | 'levels' | 'events';
 
 function Panel({ v, now, proposals, onSave, onRemove, canRemove, candleColors }: { v: FlowSymbolView; now: number; proposals: FlowSnapshot['proposals']; onSave: (c: FlowSymbolCfg) => Promise<void>; onRemove: () => void; canRemove: boolean; candleColors: ReturnType<typeof readReplayPrefs>['candleColors'] }) {
   const [editing, setEditing] = useState(false), [tab, setTab] = useState<TabKey | null>(null), [tf, setTf] = useState<Tf>(() => readTf(v.symbol));
@@ -311,7 +312,8 @@ function Panel({ v, now, proposals, onSave, onRemove, canRemove, candleColors }:
   const hasOi = v.oiPrice.some((r) => r.kind !== null) || v.spotFlow.spot !== null;
   // L3: only the tabs that have something to show; n/a and empty blocks never get one
   const tabs = ([
-    hasDriver(v) && ['driver', '운전 (추정)'],
+    edge.length > 0 && ['edge', '엣지'],
+    hasDriver(v) && ['driver', '청산 클러스터 (추정)'],
     (v.depth !== null || v.walls.length > 0 || v.wallEvents.length > 0) && ['depth', '호가'],
     v.windows !== null && ['flow', '플로우 · OI · 펀딩'],
     hasOi && ['oi', 'OI 해석 · 현물'],
@@ -337,13 +339,13 @@ function Panel({ v, now, proposals, onSave, onRemove, canRemove, candleColors }:
       <Hero v={v} />
       <ProposalCards list={proposals ?? []} symbol={v.symbol} now={now} />
 
-      <div className={`fw-l2 ${edge.length > 0 ? 'with-edge' : ''}`}>
+      <div className="fw-l2">
         <section className="fw-blk a-chart" aria-label="목표가 후보 차트">
           <h4 title={`이전 고저점·매물대를 띠로 그려요 · 띠에 마우스를 올리면 설명${t.plan ? '' : " · 진입가·손절가를 '레벨 · 알림 설정'에 적으면 1.5R · 2R · 3R 목표도 그려요"}`}>목표가 후보 <small>{tf} · 휠로 확대·축소</small>
             <span className="fw-tfs" role="group" aria-label="차트 주기" data-testid="fw-tfs">{TFS.map((x) => <button key={x} type="button" className={tf === x ? 'on' : ''} aria-pressed={tf === x} onClick={() => pickTf(x)} data-testid={`fw-tf-${x}`}>{x}</button>)}</span></h4>
           {candles ? <TargetChart targets={t} candleColors={candleColors} tf={tf} /> : <div className="fw-none">캔들을 불러오는 중</div>}
         </section>
-        <EdgeColumn items={edge} fresh={fresh} />
+        <FlowRail v={v} />
       </div>
 
       {tabs.length > 0 && (
@@ -353,9 +355,11 @@ function Panel({ v, now, proposals, onSave, onRemove, canRemove, candleColors }:
             {tabs.map(([k, label]) => (
               <button key={k} type="button" role="tab" aria-selected={active === k} aria-expanded={active === k} className={active === k ? 'on' : ''} onClick={() => setTab(active === k ? null : k)} data-testid={`fw-tab-${k}`}>{label}</button>
             ))}
+            <a className="fw-l3-link" href="#teardown" title="운전 역분해 — 최근 펌프 사례 연구 (읽기 전용)" data-testid="fw-casestudy">케이스 스터디</a>
           </div>
           {active && (
             <div className="fw-l3-body" role="tabpanel" data-testid={`fw-tabpanel-${active}`}>
+              {active === 'edge' && <EdgeColumn items={edge} fresh={fresh} />}
               {active === 'driver' && <DriverBlock v={v} />}
               {active === 'depth' && <>{v.depth && <section className="fw-blk a-depth" aria-label="호가창 깊이"><h4>호가창 깊이 <small>현재가 기준 · 한쪽 물량</small></h4><Depth v={v} /></section>}<WallsBlock v={v} /></>}
               {active === 'flow' && v.windows && (

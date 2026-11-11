@@ -186,6 +186,17 @@
 
 /* ───────── Trading room views: 요약 and the 연구소 tabs (one row under the header; links only, the hash names the view) ───────── */
 .tr-tabs { flex-wrap: wrap; overflow: visible; row-gap: 2px; margin-bottom: 4px; }
+/* 1200px and up: the whole room row (요약 · 타점 · 플로우 · 운전 · 연구소 + its tabs) is one line, labels whole. At 1280 the content column is ~960px, so the
+   padding and gaps tighten a little (font and height stay); from 1400px the normal 12px fits. */
+@media (min-width: 1200px) {
+  .tr-tabs { flex-wrap: nowrap; }
+  .tr-tabs .sf-tab { flex: none; }
+}
+@media (min-width: 1200px) and (max-width: 1399px) {
+  .tr-tabs { gap: 0; }
+  .tr-tabs .sf-tab { padding: 0 7px; }
+  .tr-tabs-group { margin-left: 8px; padding-left: 8px; }
+}
 a.sf-tab { text-decoration: none; color: var(--muted); }
 a.sf-tab:hover { color: var(--fg-strong); }
 a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: var(--mode-ink); }

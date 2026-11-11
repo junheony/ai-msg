@@ -12,12 +12,12 @@ export function validText(until: number, now: number): string {
 }
 
 const SIDE = { short: '숏 추천', long: '롱 추천', range: '박스권 콜' } as const;
-/** `0.28 숏 추천 · 진입 0.28 · 손절 0.2885 · 목표 0.27/0.255 · 대기 · 유효 02:40` — a range call: `P1 박스권 콜 · 박스 0.255~0.28 · 피벗 0.27 · 대기`. */
+/** `0.28 숏 추천 · 조건 충족 0.28 · 손절 0.2885 · 목표 0.27/0.255 · 대기 · 유효 02:40` — a range call: `P1 박스권 콜 · 박스 0.255~0.28 · 피벗 0.27 · 대기`. */
 export function proposalText(p: FlowProposal, now: number): string {
   const lv = (n: number | null) => (n === null ? null : levelText(n));
   const parts: (string | null)[] = p.side === 'range' && p.box
     ? [`${p.id} ${SIDE.range}`, `박스 ${levelText(p.box.lo)}~${levelText(p.box.hi)}`, p.box.pivot === null ? null : `피벗 ${levelText(p.box.pivot)}`]
-    : [`${lv(p.entry) ?? p.id} ${SIDE[p.side]}`, lv(p.entry) === null ? null : `진입 ${lv(p.entry)}`, lv(p.stop) === null ? null : `손절 ${lv(p.stop)}`, p.t1 === null && p.t2 === null ? null : `목표 ${[p.t1, p.t2].filter((x): x is number => x !== null).map(levelText).join('/')}`];
+    : [`${lv(p.entry) ?? p.id} ${SIDE[p.side]}`, lv(p.entry) === null ? null : `조건 충족 ${lv(p.entry)}`, lv(p.stop) === null ? null : `손절 ${lv(p.stop)}`, p.t1 === null && p.t2 === null ? null : `목표 ${[p.t1, p.t2].filter((x): x is number => x !== null).map(levelText).join('/')}`];
   return [...parts, p.status, p.validUntil === null ? null : `유효 ${validText(p.validUntil, now)}`].filter(Boolean).join(' · ');
 }
 
