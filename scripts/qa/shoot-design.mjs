@@ -16,7 +16,10 @@ const cookie = createHash('sha256').update(`deck-cookie:${token}`).digest('hex')
 fs.mkdirSync(outDir, { recursive: true });
 const suffix = theme === 'dark' ? '' : `-${theme}`;
 
-const browser = await chromium.launch();
+// The newest headless shell already on disk (nothing is downloaded).
+const cache = path.join(process.env.HOME ?? '', '.cache/ms-playwright');
+const shell = fs.readdirSync(cache).filter((n) => /^chromium_headless_shell-\d+$/.test(n)).sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]))[0];
+const browser = await chromium.launch(shell ? { executablePath: path.join(cache, shell, 'chrome-headless-shell-linux64/chrome-headless-shell') } : {});
 const problems = [];
 for (const [size, width, height, mobile] of [['desktop', 1440, 900, false], ['mobile', 390, 844, true]]) {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: mobile ? 2 : 1, isMobile: mobile, hasTouch: mobile, colorScheme: theme === 'light' ? 'light' : 'dark' });
