@@ -117,8 +117,8 @@ export function depthBands(book: Pick<Book, 'bids' | 'asks'>, price: number): Fl
   return DEPTH_PCTS.map((pct) => {
     const lo = price * (1 - pct), hi = price * (1 + pct);
     let bid = 0, ask = 0, bidQty = 0, askQty = 0;
-    for (const [p, q] of book.bids) if (p >= lo && p <= price) { bid += p * q; bidQty += q; }
-    for (const [p, q] of book.asks) if (p <= hi && p >= price) { ask += p * q; askQty += q; }
+    for (const [p, q] of book.bids) if (p >= lo) { bid += p * q; bidQty += q; }
+    for (const [p, q] of book.asks) if (p <= hi) { ask += p * q; askQty += q; }
     return { pct, bid, ask, bidQty, askQty, truncated: minBid > lo || maxAsk < hi };
   });
 }

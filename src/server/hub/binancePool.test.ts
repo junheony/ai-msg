@@ -206,7 +206,9 @@ describe('socks5', () => {
 
 describe('public streams', () => {
   it('only aggTrade / markPrice / diff-depth market streams; no listenKey, no odd names, no flood', () => {
-    expect(checkPublicStreams(['ariausdt@aggTrade', 'ariausdt@markPrice@1s', 'ariausdt@depth@500ms'])).toBe('/stream?streams=ariausdt@aggTrade/ariausdt@markPrice@1s/ariausdt@depth@500ms');
+    expect(checkPublicStreams(['ariausdt@aggTrade', 'ariausdt@markPrice@1s'])).toBe('/market/stream?streams=ariausdt@aggTrade/ariausdt@markPrice@1s');
+    expect(checkPublicStreams(['ariausdt@depth@500ms'])).toBe('/public/stream?streams=ariausdt@depth@500ms');
+    expect(() => checkPublicStreams(['ariausdt@aggTrade', 'ariausdt@depth@500ms'])).toThrow(/separate/);
     for (const bad of ['0123456789abcdef0123456789abcdef0123456789abcdef', 'ariausdt@account', 'ariausdt@bookTicker', '!ticker@arr', 'a/b@aggTrade', 'ariausdt@depth@5ms', 'ARIAUSDT@aggTrade']) expect(() => checkPublicStreams([bad])).toThrow(/public stream/);
     expect(() => checkPublicStreams([])).toThrow(); expect(() => checkPublicStreams(Array(9).fill('ariausdt@aggTrade'))).toThrow();
   });
@@ -229,7 +231,7 @@ describe('public streams', () => {
     const h = pool.openStream(['ariausdt@aggTrade'], (m) => got.push(m), (e) => states.push(`${e.state}:${e.host}`));
     await flush();
     rig.socks[0]!.emit('open'); rig.socks[0]!.emit('message', Buffer.from('{"stream":"x","data":{"p":"1"}}')); rig.socks[0]!.emit('message', Buffer.from('not json'));
-    expect(rig.tries).toEqual([{ socks: 18081, path: '/stream?streams=ariausdt@aggTrade' }]);
+    expect(rig.tries).toEqual([{ socks: 18081, path: '/market/stream?streams=ariausdt@aggTrade' }]);
     expect(got).toEqual([{ stream: 'x', data: { p: '1' } }]);
     expect(states).toEqual(['connecting:aws', 'open:aws']);
     expect(h.state()).toMatchObject({ state: 'open', host: 'aws' });

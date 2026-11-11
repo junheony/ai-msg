@@ -207,7 +207,10 @@ export interface StreamHandle { close(): void; state(): StreamEvent }
 export function checkPublicStreams(streams: readonly string[]): string {
   if (streams.length === 0 || streams.length > 8) throw new Error('binance pool: bad stream count');
   for (const s of streams) if (!STREAM_RE.test(s)) throw new Error('binance pool: not a public stream');
-  return `/stream?streams=${streams.join('/')}`;
+  // Binance serves depth on /public and trades / mark price on /market; a connection carries only one kind.
+  const depth = streams.filter((s) => s.includes('@depth')).length;
+  if (depth !== 0 && depth !== streams.length) throw new Error('binance pool: depth and trade streams need separate connections');
+  return `/${depth ? 'public' : 'market'}/stream?streams=${streams.join('/')}`;
 }
 
 export class PoolBusyError extends Error {

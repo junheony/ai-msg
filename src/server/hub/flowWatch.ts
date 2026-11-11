@@ -44,7 +44,7 @@ class Runner {
   events: FlowEvent[] = [];
   private alert: FlowAlertState = { over: 0, firedAt: 0 };
   private firedAt = new Map<string, number>();
-  private stream: StreamHandle | null = null;
+  private streams: StreamHandle[] = [];
   private streamState: StreamEvent = { state: 'connecting', host: null, error: null };
   private timers: ReturnType<typeof setTimeout>[] = [];
   private since = 0; private streamBadSince = 0;
@@ -66,13 +66,18 @@ class Runner {
     this.stopped = false; this.since = this.now(); this.streamBadSince = 0;
     this.agg = new FlowAgg(); this.book = new Book(); this.pending = []; this.snapAt = 0;
     const s = this.cfg.symbol.toLowerCase();
-    this.stream = this.pool.openStream([`${s}@aggTrade`, `${s}@markPrice@1s`, `${s}@depth@500ms`], (m) => this.onMessage(m), (e) => this.onState(e));
+    // Binance wants trades / mark price on /market and the diff book on /public: two sockets per symbol.
+    this.streams = [
+      this.pool.openStream([`${s}@aggTrade`, `${s}@markPrice@1s`], (m) => this.onMessage(m), (e) => this.onState(e)),
+      this.pool.openStream([`${s}@depth@500ms`], (m) => this.onMessage(m), (e) => this.onBookState(e)),
+    ];
     for (const f of [() => this.klines(), () => this.oi(), () => this.oiHistory()]) void f().catch(() => undefined); // a failed first read is retried by its timer
     this.every(OI_MS, () => this.oi()); this.every(HIST_MS, () => this.oiHistory()); this.every(KLINE_MS, () => this.klines());
     this.every(POLL_MS, () => this.poll());
   }
   stop(): void {
-    this.stopped = true; this.stream?.close(); this.stream = null;
+    this.stopped = true; for (const h of this.streams) h.close();
+    this.streams = [];
     for (const t of this.timers) clearTimeout(t);
     this.timers = [];
   }
@@ -82,7 +87,11 @@ class Runner {
   }
   private onState(e: StreamEvent): void {
     this.streamState = e;
-    if (e.state === 'open') { this.streamBadSince = 0; this.book = new Book(); this.pending = []; this.snapAt = 0; } else this.streamBadSince ||= this.now();
+    if (e.state === 'open') this.streamBadSince = 0; else this.streamBadSince ||= this.now();
+  }
+  /** A new book socket starts a new diff sequence: forget the book and re-sync from a snapshot. */
+  private onBookState(e: StreamEvent): void {
+    if (e.state === 'open') { this.book = new Book(); this.pending = []; this.snapAt = 0; }
   }
 
   /* ── stream frames ── */
@@ -94,7 +103,7 @@ class Runner {
       if (p === null || q === null || t === null) return;
       this.agg.addTrade(t, p * q, d.m === true);
       this.setPrice(p, t);
-    } else if (d.e === 'markPrice') {
+    } else if (d.e === 'markPriceUpdate') {
       this.mark = num(d.p) ?? this.mark; this.fundingRate = num(d.r) ?? this.fundingRate; this.fundingNext = num(d.T) ?? this.fundingNext;
       if (this.price === null) this.setPrice(this.mark, this.now());
     } else if (d.e === 'depthUpdate') this.onDepth(d);

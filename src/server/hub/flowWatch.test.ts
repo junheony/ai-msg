@@ -15,32 +15,32 @@ afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 /** A pool whose REST answers come from `rest(path, query)` and whose stream the test drives by hand. */
 function rig(rest: (p: string, q: URLSearchParams) => unknown = () => ({})) {
   const urls: string[] = [];
-  const bus = new EventEmitter();
+  const bus = new EventEmitter(); // 'msg' = trades / mark price socket, 'book' = depth socket
   const opened: { streams: readonly string[]; closed: boolean }[] = [];
   let onState: ((e: StreamEvent) => void) | undefined;
   const pool = {
     async getJson(url: string) { urls.push(url); const u = new URL(url); const r = rest(u.pathname, u.searchParams); if (r instanceof Error) throw r; return r; },
     openStream(streams: readonly string[], onMessage: (m: unknown) => void, st?: (e: StreamEvent) => void) {
-      const rec = { streams, closed: false }; opened.push(rec); onState = st;
-      bus.on('msg', onMessage);
+      const rec = { streams, closed: false }; opened.push(rec); if (!streams.some((x) => x.includes('@depth'))) onState = st;
+      const ch = streams.some((x) => x.includes('@depth')) ? 'book' : 'msg';
+      bus.on(ch, onMessage);
       st?.({ state: 'open', host: 'aws', error: null });
-      return { close: () => { rec.closed = true; bus.off('msg', onMessage); }, state: () => ({ state: 'open' as const, host: 'aws' as const, error: null }) };
+      return { close: () => { rec.closed = true; bus.off(ch, onMessage); }, state: () => ({ state: 'open' as const, host: 'aws' as const, error: null }) };
     },
   } as unknown as BinancePool;
-  const send = (data: Record<string, unknown>) => bus.emit('msg', { stream: 'x', data });
+  const send = (data: Record<string, unknown>) => bus.emit(data.e === 'depthUpdate' ? 'book' : 'msg', { stream: 'x', data });
   return { pool, urls, send, opened, state: (e: StreamEvent) => onState?.(e) };
 }
 const trade = (p: number, q: number, t: number, buyerMaker = false) => ({ e: 'aggTrade', p: String(p), q: String(q), T: t, m: buyerMaker });
 
 describe('flow watch service', () => {
-  it('starts with ARIAUSDT and the owner’s levels when nothing is saved, one combined stream per symbol, public REST only', async () => {
+  it('starts with ARIAUSDT and the owner’s levels when nothing is saved, two sockets per symbol (market + public), public REST only', async () => {
     const r = rig();
     let now = T0;
     const svc = createFlowWatch({ pool: r.pool, file: path.join(dir, 'f.json'), csrf: 'c', now: () => now });
     const snap = await svc.snapshot();
     expect(snap.config.symbols.map((s) => [s.symbol, s.up, s.down, s.flowThreshold])).toEqual([['ARIAUSDT', [0.29, 0.3, 0.3125, 0.33], [0.245, 0.255, 0.27], 1_000_000]]);
-    expect(r.opened).toHaveLength(1);
-    expect(r.opened[0]!.streams).toEqual(['ariausdt@aggTrade', 'ariausdt@markPrice@1s', 'ariausdt@depth@500ms']);
+    expect(r.opened.map((o) => o.streams)).toEqual([['ariausdt@aggTrade', 'ariausdt@markPrice@1s'], ['ariausdt@depth@500ms']]);
     await new Promise((x) => setTimeout(x, 5));
     const paths = r.urls.map((u) => new URL(u).pathname).sort();
     expect(paths).toEqual(['/fapi/v1/klines', '/fapi/v1/openInterest', '/futures/data/openInterestHist']);
@@ -56,7 +56,7 @@ describe('flow watch service', () => {
     await svc.snapshot();
     now = T0 + 10_000; r.send(trade(0.28, 1000, now)); // 280 buy
     now += 1000; r.send(trade(0.28, 500, now, true));   // 140 sell
-    r.send({ e: 'markPrice', p: '0.2801', r: '0.00031', T: T0 + 3600_000 });
+    r.send({ e: 'markPriceUpdate', p: '0.2801', r: '0.00031', T: T0 + 3600_000 });
     const v = (await svc.snapshot()).symbols[0]!;
     expect(v.price).toBe(0.28); expect(v.mark).toBe(0.2801);
     expect(v.windows!.m1).toEqual({ buy: 280, sell: 140, net: 140 });
@@ -163,9 +163,9 @@ describe('symbol list', () => {
     await svc.setConfig({ symbols: [aria, { symbol: 'btc', up: [100000], down: [], flowThreshold: 5e6 }] });
     expect(JSON.parse(fs.readFileSync(file, 'utf8')).symbols.map((s: { symbol: string }) => s.symbol)).toEqual(['ARIAUSDT', 'BTCUSDT']);
     expect((await svc.snapshot()).symbols.map((s) => s.symbol)).toEqual(['ARIAUSDT', 'BTCUSDT']);
-    expect(r.opened.map((o) => o.streams[0])).toEqual(['ariausdt@aggTrade', 'btcusdt@aggTrade']);
+    expect(r.opened.map((o) => o.streams[0])).toEqual(['ariausdt@aggTrade', 'ariausdt@depth@500ms', 'btcusdt@aggTrade', 'btcusdt@depth@500ms']);
     await svc.setConfig({ symbols: [{ ...aria, flowThreshold: 2e6 }] });
-    expect(r.opened[1]!.closed).toBe(true); expect(r.opened[0]!.closed).toBe(false);
+    expect(r.opened.map((o) => o.closed)).toEqual([false, false, true, true]);
     expect((await svc.snapshot()).symbols[0]!.cfg.flowThreshold).toBe(2e6);
     expect(fs.statSync(file).mode & 0o777).toBe(0o600);
     // a fresh service reads the saved list
