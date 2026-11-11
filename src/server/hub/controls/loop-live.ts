@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { ApprovalsService } from './approvals';
 import { isClaudeAccount, scanOpenAiLimit } from './engines';
 import { briefOnly, type JobsService } from './jobs';
+import { assignItems } from './assign';
 import { goalGaps } from './goals';
 import { createLoop, kstDay, loopPaths, type Pick } from './loop';
 import { createSeatQueue } from './seats';
@@ -99,6 +100,26 @@ export const dailyBatch = (approvals: Pick2<ApprovalsService, 'list' | 'request'
   };
 type Pick2<T, K extends keyof T> = { [P in K]: T[P] };
 
+/**
+ * 운영 고리 자동 할당's source: the open alerts (hub-history.json), the fields the owner paused or put on hold (hub-hold.json:
+ * `modes`, and `waits` still in the future) and the cards the owner muted/tidied (hub-cards.json). A file that cannot be read
+ * counts as empty, never as a reason to assign everything twice (the per-item limits still hold).
+ */
+export const assignSourceLive = (o: { home: string; root: string; now?: () => number }) => async () => {
+  const json = (f: string) => fs.readFile(f, 'utf8').then((t) => JSON.parse(t) as Record<string, unknown>, () => ({} as Record<string, unknown>));
+  const now = (o.now ?? Date.now)();
+  const [hist, hold, cards] = await Promise.all([json(path.join(o.home, '.config', 'deck', 'hub-history.json')), json(path.join(o.root, 'hub-hold.json')), json(path.join(o.root, 'hub-cards.json'))]);
+  const waits = (Array.isArray(hold.waits) ? hold.waits : []) as { key?: unknown; until?: unknown }[];
+  const mutes = (cards.mutes && typeof cards.mutes === 'object' ? cards.mutes : {}) as Record<string, string>;
+  const tidied = (cards.tidied && typeof cards.tidied === 'object' ? cards.tidied : {}) as Record<string, unknown>;
+  return {
+    items: assignItems(hist),
+    paused: Object.keys((hold.modes && typeof hold.modes === 'object' ? hold.modes : {}) as object),
+    waits: waits.filter((w) => typeof w.key === 'string' && (typeof w.until !== 'string' || Date.parse(w.until) > now)).map((w) => w.key as string),
+    hidden: [...Object.keys(mutes).filter((k) => Date.parse(mutes[k]!) > now), ...Object.keys(tidied)],
+  };
+};
+
 /** The jobs the owner started from a stalled chain's 개요 card (cardacts.ts keeps the presses in hub-cards.json), oldest first. */
 export async function cardRepairs(file: string, root: string): Promise<string[]> {
   // no file = no presses yet; a file that cannot be read or parsed throws (loop.regrade then refuses instead of guessing)
@@ -132,6 +153,7 @@ export function createLoopLive(o: { home: string; root: string; jobs: JobsServic
     pick: livePickVerbose(o.home),
     openAiLimited: async () => (await scanOpenAiLimit({ home: o.home, now: Date.now })) !== null,
     stage2: { batch: dailyBatch(o.approvals) },
+    assignSource: assignSourceLive({ home: o.home, root: o.root }),
     goals: () => goalGaps({ goalsDir: path.join(o.home, 'wiki', 'goals'), historyFile: path.join(o.home, '.config', 'deck', 'hub-history.json') }),
     report: (r) => fs.readFile(path.join(r.path.startsWith('~/') ? path.join(o.home, r.path.slice(2)) : r.path, 'REPORT.md'), 'utf8').then((t) => t.slice(0, 64 * 1024), () => null),
     pendingApprovals: async () => new Set((await o.approvals.list()).pending.map((a) => a.id)),

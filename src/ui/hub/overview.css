@@ -236,3 +236,5 @@
 .ov-ask.one .ov-ask-t .hub-who { margin-right: 6px; }
 .ov-ask.one .ov-ask-t .at { color: var(--faint); font-weight: 400; font-size: var(--fs-2xs); }
 .ov-more.quiet > summary { color: var(--faint); font-size: var(--fs-2xs); }
+.ov-weekly > span.old { opacity: .55; }
+.ov-weekly .ov-old { font-style: normal; font-weight: 600; }

@@ -456,7 +456,9 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   const onNext = ctl?.feed.api.nextDraft && ctl.feed.api.next ? setNextOf : null;
   const loop = st?.loop ?? null;
   // the boss's weekly summary and the usage audit, one line each, newest file in the title
-  const weekly = [st?.weekly?.boss, st?.weekly?.audit].flatMap((w, i) => (w?.line ? [{ key: i ? 'audit' : 'boss', line: w.line, path: w.path ?? '' }] : []));
+  // a line from an earlier KST day is shown dimmed as 지난 기록 (no newer value exists to replace it)
+  const kst = (t: number) => new Date(t + 9 * 3600_000).toISOString().slice(0, 10);
+  const weekly = [st?.weekly?.boss, st?.weekly?.audit].flatMap((w, i) => (w?.line ? [{ key: i ? 'audit' : 'boss', line: w.line, path: w.path ?? '', old: !w.at || kst(Date.parse(w.at)) !== kst(now) }] : []));
 
   return (
     <div className="hub-page ov" data-testid="hub-overview">
@@ -480,7 +482,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
             <p className="ov-sub">{sub}</p>
             {weekly.length > 0 && (
               <p className="ov-weekly" data-testid="ov-weekly">
-                {weekly.map((w) => <span key={w.key} title={w.path}>{w.line}</span>)}
+                {weekly.map((w) => <span key={w.key} title={w.path} className={w.old ? 'old' : undefined} data-old={w.old ? '1' : undefined}>{w.old && <em className="ov-old">지난 기록 · </em>}{w.line}</span>)}
               </p>
             )}
           </header>

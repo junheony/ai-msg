@@ -23,7 +23,7 @@ import { isLockedMode, LOCKED_LABEL } from './guard';
 import { JobError, type JobsService, type RunItem } from './jobs';
 import { RISK_LABEL, risksOf, type Risk } from './next';
 
-export const CARD_ACTIONS = ['investigate', 'repair', 'retry', 'custom', 'mute', 'unmute', 'tidy', 'untidy', 'regrade'] as const;
+export const CARD_ACTIONS = ['investigate', 'repair', 'retry', 'custom', 'mute', 'unmute', 'tidy', 'untidy', 'regrade', 'assign'] as const;
 export type CardAction = (typeof CARD_ACTIONS)[number];
 export const isCardAction = (v: unknown): v is CardAction => typeof v === 'string' && (CARD_ACTIONS as readonly string[]).includes(v);
 
@@ -143,6 +143,8 @@ export interface CardActsDeps {
   now?: () => number;
   /** The loop's re-grade of a stalled chain (loop.ts regrade). Without it the 'regrade' button answers 503. */
   regrade?: (card: { key: string; runId: string | null }) => Promise<{ say: string; pass: boolean; score: number }>;
+  /** 담당에게 맡기기: the loop notes the field's open alert for its worker (loop.ts askAssign). Without it the button answers 503. */
+  assign?: (mode: string) => Promise<{ say: string }>;
 }
 
 export interface CardActResult {
@@ -225,6 +227,17 @@ export function createCardActs(deps: CardActsDeps) {
         // so a second click is refused there). Only a finished grading is written down; a refusal or an error throws.
         if (!deps.regrade) throw new JobError(503, '다시 채점은 이 서버에서 쓸 수 없어요');
         const out = await deps.regrade({ key: c.key, runId: c.runId });
+        return update(async (s) => {
+          const at = new Date(now()).toISOString();
+          const rec: CardActRecord = { id: `${at.replace(/[-:.]/g, '')}-${s.acts.length}`, card: c.key, action, at };
+          s.acts.push(rec);
+          return { record: rec, say: out.say };
+        });
+      }
+      if (action === 'assign') {
+        if (!deps.assign) throw new JobError(503, '자동 할당은 이 서버에서 쓸 수 없어요');
+        if (!c.mode) throw new JobError(400, '맡길 현장을 알 수 없어요');
+        const out = await deps.assign(c.mode);
         return update(async (s) => {
           const at = new Date(now()).toISOString();
           const rec: CardActRecord = { id: `${at.replace(/[-:.]/g, '')}-${s.acts.length}`, card: c.key, action, at };
