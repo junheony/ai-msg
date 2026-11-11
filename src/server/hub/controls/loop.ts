@@ -37,6 +37,7 @@ import type { LearnService, LoopHooks, LoopMetric } from './loop-learn';
 import { failureKey, ownerRisks, risksOf, RISK_LABEL, type NextDraft, type Risk } from './next';
 import type { RsiLog } from './rsi-log';
 import { goalBrief, goalReportLines, type GoalGap } from './goals';
+import { assignBrief, assignLine, assignSkip, assignState, FAILS_TO_CARD, MAX_ALIVE, ruleFor, type AssignItem, type AssignRecord, type AssignView } from './assign';
 import { fixBrief, MAX_FIXES, type Verdict, type VerifyService } from './verify';
 import { ENGINE_LABEL, launchFor, routeLine, routeRules, type RouteInput, type RouteVerdict } from './router';
 
@@ -126,6 +127,10 @@ interface LoopState {
   gradeCapNoted?: string;
   /** chain root → when an owner's re-grade of its stalled run began (a claim: no second click and no tick grades it meanwhile). */
   regrading?: Record<string, string>;
+  /** 운영 고리 자동 할당 (assign.ts): alert key → what was handed to its worker. */
+  assigns?: Record<string, AssignRecord>;
+  /** mode → when the owner pressed 담당에게 맡기기 (the next tick starts it, before anything else). */
+  assignAsk?: Record<string, string>;
 }
 
 /** What the 'regrade' button hands back: the new grade and the sentence the card shows. */
@@ -186,6 +191,8 @@ export interface LoopStatus {
   verify?: { graded: number; passed: number; sentBack: number; byModel?: number; cap?: number };
   /** 탭별 목표: the goal, open alerts, and the last 목표 점검 job's `현재:`/`다음:`. Absent without a goals source. */
   goals?: GoalProgress[];
+  /** 운영 고리 자동 할당: one entry per alert handed to a worker (or asked for), newest first. */
+  assigns?: (AssignView & { line: string; asked?: boolean })[];
 }
 
 export interface Pick {
@@ -244,6 +251,11 @@ export interface LoopDeps {
   stage2?: { batch?: (req: { title: string; detail: string; root: string; run: string }) => Promise<string | null>; preview?: (run: RunItem) => Promise<void> };
   /** 탭별 목표와 그 차이 (goals.ts), worst first. With it an idle loop starts one read-only 목표 점검 job per tab per KST day. */
   goals?: () => Promise<GoalGap[]>;
+  /**
+   * 운영 고리 자동 할당 (assign.ts): the open alerts, and which fields are paused / waiting on the owner / hidden. With it an
+   * idle loop hands each open alert to the field's own worker (one launch a tick), and the 개요 button can ask for one.
+   */
+  assignSource?: () => Promise<{ items: AssignItem[]; paused: string[]; waits: string[]; hidden: string[] }>;
   /** A run's REPORT.md (its `승인 대기: <id>`, a goal job's `현재:`/`다음:`). */
   report?: (r: RunItem) => Promise<string | null>;
   /** Ids pending in 승인함. With it a chain that waits on one of them waits, instead of drafting the next job. */
@@ -343,6 +355,14 @@ export function createLoop(deps: LoopDeps) {
   const todays = (st: LoopState) => st.launches.filter((l) => !l.goal && kstDay(Date.parse(l.at)) === kstDay(now()));
   const todayCount = (st: LoopState) => todays(st).filter((l) => !l.ro).length;
   const readOnlyCount = (st: LoopState) => todays(st).filter((l) => l.ro).length;
+  /** Remember an assignment: today's tries, the job, who has it. */
+  const noteAssign = (st: LoopState, it: AssignItem, job: string) => {
+    st.assigns ??= {};
+    const day = kstDay(now());
+    const old = st.assigns[it.key];
+    st.assigns[it.key] = { ...(old ?? { fails: 0, counted: [] }), day, tries: old?.day === day ? old.tries + 1 : 1, at: iso(), job, owner: ruleFor(it.mode)?.owner ?? it.mode, text: it.text, mode: it.mode };
+    if (st.assignAsk) delete st.assignAsk[it.mode];
+  };
   const capOf = (st: LoopState, cfg: LoopConfig) => (st.cap?.day === kstDay(now()) ? st.cap.n : cfg.dailyCap);
   const save = async (st: LoopState) => {
     // keep the state small: the last 500 handled runs, 60 launches, 20 stalls
@@ -604,6 +624,33 @@ export function createLoop(deps: LoopDeps) {
 
   const tilde = (f: string) => (f.startsWith(deps.home + path.sep) ? `~/${path.relative(deps.home, f)}` : f);
   const sameJob = (r: RunItem, job: string) => r.root === 'jobs' && path.basename(r.path) === path.basename(job);
+  /** 운영 고리 자동 할당 on the overview: every handed-over alert with its worker's state; an asked-for one not yet started shows too. */
+  const assignViews = (st: LoopState, runs: RunItem[]): NonNullable<LoopStatus['assigns']> => {
+    const out: NonNullable<LoopStatus['assigns']> = [];
+    for (const [key, a] of Object.entries(st.assigns ?? {})) {
+      const run = runs.find((r) => sameJob(r, a.job));
+      const view: AssignView = { key, mode: a.mode, owner: a.owner, at: a.at, state: assignState(run ?? null), tries: a.tries, stopped: a.fails >= FAILS_TO_CARD, ...(a.card ? { card: a.card } : {}) };
+      out.push({ ...view, line: assignLine(view, now()) });
+    }
+    for (const [mode, at] of Object.entries(st.assignAsk ?? {})) {
+      if (out.some((v) => v.mode === mode && Date.parse(v.at) >= Date.parse(at))) continue;
+      const view: AssignView = { key: `ask:${mode}`, mode, owner: ruleFor(mode)?.owner ?? mode, at, state: 'running', tries: 0, stopped: false };
+      out.push({ ...view, line: `담당: ${view.owner} · 맡기는 중 (다음 점검에 시작)`, asked: true });
+    }
+    return out.sort((x, y) => y.at.localeCompare(x.at));
+  };
+  /** An assignment's job ended BLOCKED/PARTIAL (or died without a report): one failure, counted once. A closed alert clears its record after a day. */
+  const settleAssigns = (st: LoopState, runs: RunItem[], openKeys: Set<string> | null) => {
+    for (const [key, a] of Object.entries(st.assigns ?? {})) {
+      const run = runs.find((r) => sameJob(r, a.job));
+      if (run && !run.alive && !run.working && !a.counted.includes(a.job)) {
+        const dead = run.statusKind === 'none' && run.endedAt !== null && now() - Date.parse(run.endedAt) > 60 * 60_000;
+        if (run.statusKind === 'blocked' || run.statusKind === 'partial' || dead) { a.fails += 1; a.counted.push(a.job); } else if (run.statusKind === 'done') a.counted.push(a.job);
+      }
+      // the alert closed and the fix is a day old: the next time it opens it is a new item
+      if (openKeys && !openKeys.has(key) && now() - Date.parse(a.at) > 24 * 3600_000) delete st.assigns![key];
+    }
+  };
 
   /** 탭별 목표 for the overview: the goal, its open alerts, and the last 목표 점검 job's 현재/다음 (from its REPORT). */
   async function goalProgress(st: LoopState, runs: RunItem[]): Promise<GoalProgress[]> {
@@ -767,6 +814,7 @@ export function createLoop(deps: LoopDeps) {
       const learn = deps.learn ? await learnStatus(deps.learn).catch(() => undefined) : undefined;
       const verify = deps.verify ? await deps.verify.today().then((t) => ({ ...t, cap: cfg.gradeDailyCap })).catch(() => undefined) : undefined;
       const goals = deps.goals ? await goalProgress(st, runs ?? []).catch(() => undefined) : undefined;
+      const assigns = deps.assignSource ? assignViews(st, runs ?? []) : undefined;
       return {
         enabled: cfg.enabled, killed: k, dailyCap: capOf(st, cfg), chainCap: cfg.chainCap, today: todayCount(st),
         readOnly: { today: readOnlyCount(st), cap: READ_ONLY_CAP },
@@ -776,7 +824,27 @@ export function createLoop(deps: LoopDeps) {
         ...(learn ? { learn } : {}),
         ...(verify ? { verify } : {}),
         ...(goals ? { goals } : {}),
+        ...(assigns ? { assigns } : {}),
       };
+    },
+    /**
+     * 담당에게 맡기기 (the overview's button): note that the owner wants this field's open alert handed to its worker. The next
+     * tick (≤ everyMin) starts it ahead of other work; the same limits apply (2 a day per item, 3 at once, owner-only acts stay cards).
+     */
+    async askAssign(mode: string): Promise<{ say: string }> {
+      const rule = ruleFor(mode);
+      if (!rule) throw new JobError(400, '이 현장은 담당에게 맡기는 길이 아직 없어요');
+      if (!deps.assignSource) throw new JobError(503, '자동 할당은 이 서버에서 쓸 수 없어요');
+      const src = await deps.assignSource();
+      if (!src.items.some((i) => i.mode === mode)) throw new JobError(409, '지금 열린 알림이 없어요');
+      const rel = await lockState(deps.lockWaitMs ?? 15_000);
+      if (!rel) throw new JobError(409, '루프가 지금 일하는 중이라 잠시 뒤에 다시 눌러 주세요');
+      try {
+        const st = await readState();
+        (st.assignAsk ??= {})[mode] = iso();
+        await save(st);
+      } finally { await rel(); }
+      return { say: `${rule.owner}에게 맡겼어요. 다음 점검(최대 ${Math.round((await config()).everyMin)}분 안)에 시작해요` };
     },
     /** The 켜기/끄기 switch. Turning it on starts the clock: only jobs that end from now on are continued. */
     async setEnabled(on: boolean): Promise<LoopConfig> {
@@ -826,18 +894,21 @@ export function createLoop(deps: LoopDeps) {
       let picked: Pick | undefined;
       let seatFull: string | null = null;
       let goalTurn = async (): Promise<boolean> => false;
-      const launchStep = async (o: { r: { id: string; statusKind: RunItem['statusKind'] }; title: string; brief: string; cwd: string | null; loop: RunLoop; route?: RouteVerdict | null; act: 'launched' | 'sent-back'; note: string; goal?: string; ro?: boolean }): Promise<LoopDecision[]> => {
-        // at the cap a chain cannot start; a 목표 점검 (outside the cap) takes the tick instead. A read-only run has its own cap.
-        const cap = o.goal ? null : o.ro ? roCapped : capped;
+      const launchStep = async (o: { r: { id: string; statusKind: RunItem['statusKind'] }; title: string; brief: string; cwd: string | null; loop: RunLoop; route?: RouteVerdict | null; act: 'launched' | 'sent-back'; note: string; goal?: string; ro?: boolean; assign?: AssignItem }): Promise<LoopDecision[]> => {
+        // at the cap a chain cannot start; a 목표 점검 and a 담당 점검 (outside the cap) take the tick instead. A read-only run has its own cap.
+        const cap = o.goal || o.assign ? null : o.ro ? roCapped : capped;
         if (cap) { if (!(await goalTurn())) await done({ act: 'daily-cap', why: cap }); return out; }
+        // a 담당 점검 is Sonnet on a free Claude seat (claude-pick) or it waits: never Codex, never the router's bigger model
+        if (o.assign && seatFull) { await done({ act: 'busy', run: o.r.id, why: seatFull }); return out; }
         const eng = seatFull ? await overflow(seatFull, o.cwd) : await chooseEngine(cfg, picked);
+        if (o.assign && eng.engine && eng.engine !== 'claude') { await done({ act: 'busy', run: o.r.id, why: `Claude 자리가 없어 기다림 (${eng.why})` }); return out; }
         if (!eng.engine) { await done({ act: seatFull ? 'busy' : 'no-engine', run: o.r.id, why: eng.why }); return out; }
         // the seat check wins (a full Claude week → Codex); otherwise the router's engine: Codex, or Claude with its model.
         // Sonnet by default, a run with no folder (ops, research, 목표 점검) too; Fable only when the brief says `-m fable` (jobs.launch).
         let engine: EngineId = eng.engine;
         let model: 'sonnet' | 'opus' | 'fable' | undefined = engine === 'claude' ? explicitModel(o.brief) ?? DEFAULT_HUB_MODEL : undefined;
         let why = eng.why;
-        const route = o.route ?? (deps.router ? await deps.router.route({ title: o.title, text: o.brief.slice(0, 2000), cwd: o.cwd, statusKind: o.r.statusKind }, { ref: o.r.id }).catch(() => null) : null);
+        const route = o.assign ? null : o.route ?? (deps.router ? await deps.router.route({ title: o.title, text: o.brief.slice(0, 2000), cwd: o.cwd, statusKind: o.r.statusKind }, { ref: o.r.id }).catch(() => null) : null);
         if (route && eng.engine === 'claude') {
           const l = launchFor(route.engine);
           if (l.engine === 'codex' && !(await deps.openAiLimited().catch(() => true))) engine = 'codex';
@@ -848,10 +919,11 @@ export function createLoop(deps: LoopDeps) {
           // 작업 전 검사: the brief's before-checks are run and saved by jobs.create after the folder exists and before the worker starts
           const pre: { r: Awaited<ReturnType<PrecheckService['capture']>> } = { r: null };
           const beforeStart: BeforeStart | undefined = deps.precheck ? async (jobDir) => { pre.r = await deps.precheck!.capture({ brief: o.brief, cwd: o.cwd, jobDir, fix: !!o.loop.fix }); } : undefined;
-          const res = await deps.jobs.create({ mode: o.cwd ? 'msg' : 'ops', engine, ...(model ? { model } : {}), brief: o.brief, title: o.title, ...(o.cwd ? { cwd: o.cwd } : {}), ...(o.goal ? {} : { nextOf: o.r.id }), loop: o.loop, ...(beforeStart ? { beforeStart } : {}) });
+          const res = await deps.jobs.create({ mode: o.cwd ? 'msg' : 'ops', engine, ...(model ? { model } : {}), brief: o.brief, title: o.title, ...(o.cwd ? { cwd: o.cwd } : {}), ...(o.goal || o.assign ? {} : { nextOf: o.r.id }), loop: o.loop, ...(beforeStart ? { beforeStart } : {}) });
           if (o.loop.fix && st.extraFix?.[o.loop.root]?.run === o.r.id) delete st.extraFix[o.loop.root]!.pending;
-          st.launches.push({ at: iso(), run: o.r.id, job: res.jobDir, engine, depth: o.loop.depth, title: o.title, ...(o.goal ? { goal: o.goal } : {}), ...(o.ro ? { ro: true } : {}) });
+          st.launches.push({ at: iso(), run: o.r.id, job: res.jobDir, engine, depth: o.loop.depth, title: o.title, ...(o.goal ? { goal: o.goal } : o.assign ? { goal: `assign:${o.assign.mode}` } : {}), ...(o.ro ? { ro: true } : {}) });
           if (o.goal) st.goals[o.goal] = { day: kstDay(now()), job: res.jobDir, title: o.title, at: iso() };
+          if (o.assign) noteAssign(st, o.assign, res.jobDir);
           await done({ act: o.act, run: o.r.id, job: res.jobDir, engine, ...(model ? { model } : {}), depth: o.loop.depth, why: `${o.note ? `${o.note} · ` : ''}${why}${pre.r ? ` · ${pre.r.note}` : ''}`.replace(/^ · /, ''), ...(route ? { route: routeLine(route) } : {}), ...(o.goal ? { goal: o.goal } : {}) });
         } catch (err) {
           await done({ act: 'failed', run: o.r.id, why: `시작 실패: ${(err as Error).message.slice(0, 160)}` });
@@ -880,6 +952,8 @@ export function createLoop(deps: LoopDeps) {
         if (deps.verify) await unstallStep(deps.verify, st, runs, cfg, done);
         // a stall whose run waited on an approval that is no longer pending has nothing left to wait on
         await settleStep(st, runs, done);
+        const src = deps.assignSource ? await deps.assignSource().catch(() => null) : null;
+        settleAssigns(st, runs, src ? new Set(src.items.map((i) => i.key)) : null);
         // the extra read-only fix owed to a run outside the listed runs (or ended before the loop was turned on) stays owed
         // until it really starts: seat / cap waits carry it to the next tick
         for (const e of Object.values(st.extraFix ?? {})) {
@@ -937,6 +1011,45 @@ export function createLoop(deps: LoopDeps) {
           return false;
         };
         goalTurn = goalStep;
+        /**
+         * 운영 고리 자동 할당 (assign.ts): the worst open alert nobody holds goes to its field's worker. `asked` = only fields the
+         * owner pressed 담당에게 맡기기 on (any time); else every field (when idle). One launch or one card a tick; True when it decided.
+         */
+        const assignStep = async (asked: boolean): Promise<boolean> => {
+          if (!src) return false;
+          st.assigns ??= {};
+          const day = kstDay(now());
+          const running = new Set(Object.values(st.assigns).filter((a) => runs.some((r) => sameJob(r, a.job) && (r.alive || r.working))).map((a) => a.job));
+          const o = { day, paused: new Set(src.paused), waits: new Set(src.waits), hidden: new Set(src.hidden), running };
+          for (const it of src.items) {
+            if (asked && !st.assignAsk?.[it.mode]) continue;
+            const rule = ruleFor(it.mode);
+            if (!rule) continue;
+            const rec = st.assigns[it.key];
+            const skip = assignSkip(it, rec, o);
+            if (skip === 'stopped' && rec && !rec.card) {
+              // two failed jobs on one item: stop and ask the owner once, in the day's one combined card
+              const a = await ask({ title: `담당 점검이 두 번 막힘: ${rule.owner} — ${it.text.slice(0, 60)}`, detail: `${rule.owner}에게 맡긴 '${it.text}' 점검이 두 번 막혀 더 보내지 않습니다.\n마지막 작업: ${rec.job}\n오너가 원인을 정하면 그대로 이어서 맡깁니다.` }, `assign:${it.key}`, rec.job);
+              rec.card = a.id;
+              st.asked.push({ id: a.id, root: `assign:${it.key}`, run: rec.job });
+              await done({ act: 'to-approval', approval: a.id, why: `담당 점검 ${it.mode}: 두 번 막힘 → 정하실 일${a.batched ? ' (묶음)' : ''}` });
+              return true;
+            }
+            if (skip) continue;
+            if (running.size >= MAX_ALIVE) { await done({ act: 'busy', why: `담당 점검 ${running.size}/${MAX_ALIVE}개 실행 중` }); return true; }
+            // a start that failed is retried after RETRY_FAILED_MS, twice at most (not every tick)
+            const root = `assign:${it.key}:${day}:${(rec?.day === day ? rec.tries : 0) + 1}`;
+            const h = st.handled[root];
+            if (h?.act === 'failed' && ((h.tries ?? 1) >= 2 || now() - Date.parse(h.at) < RETRY_FAILED_MS)) continue;
+            const { title, brief, actions } = assignBrief(it, rule, (rec?.day === day ? rec.tries : 0) + 1);
+            const risks = ownerRisks(risksOf(actions), false);
+            if (risks.length) continue; // the fixed text above never asks; a rule edited into one would not run silently
+            await launchStep({ r: { id: root, statusKind: 'none' }, title, brief, cwd: null, loop: { root, depth: 0, from: root }, act: 'launched', note: `담당 점검 ${rule.owner}${rule.readOnly ? ' (읽기 전용)' : ''} · ${it.text.slice(0, 50)}`, assign: it, ro: rule.readOnly });
+            if (out.some((d) => d.act === 'failed')) st.handled[root] = { at: iso(), act: 'failed', tries: (h?.tries ?? 0) + 1 };
+            return true;
+          }
+          return false;
+        };
         // a chain with a run still working waits for it (another chain may go)
         const aliveRoots = new Set(runs.filter((r) => r.loop && (r.alive || r.working)).map((r) => r.loop!.root));
         const stalledRoots = new Set(st.stalled.map((s) => s.root));
@@ -948,14 +1061,18 @@ export function createLoop(deps: LoopDeps) {
           (r.statusKind === 'done' || ((r.statusKind === 'blocked' || r.statusKind === 'partial') && !!r.loop)) &&
           // with a grader, a finished run goes on only once it is graded
           (!deps.verify || r.statusKind === 'blocked' || !!st.verified[r.id]) &&
-          !aliveRoots.has(r.loop?.root ?? r.id),
+          // an assignment's own result is settled by settleAssigns (2 a day, 2 failures → a card), not continued as a chain
+          !r.loop?.root.startsWith('assign:') && !aliveRoots.has(r.loop?.root ?? r.id),
         ).sort((a, b) => a.endedAt!.localeCompare(b.endedAt!));
         // the router's urgency first (rules only, no model call), oldest first within the same urgency
         if (deps.router) {
           const urg = (r: RunItem) => routeRules({ title: r.title, text: `${r.reason ?? ''}\n${r.summary ?? ''}`, cwd: r.cwd, statusKind: r.statusKind }, []).urgency;
           cands.sort((a, b) => urg(b) - urg(a));
         }
+        // fields the owner pressed 담당에게 맡기기 on go first, even while other work waits
+        if (Object.keys(st.assignAsk ?? {}).length && (await assignStep(true))) return out;
         if (!cands.length) {
+          if (await assignStep(false)) return out;
           if (await goalStep()) return out;
           const busy = runs.find((r) => r.loop && (r.alive || r.working));
           await done(busy ? { act: 'busy', run: busy.id, why: '루프 작업이 아직 실행 중' } : { act: 'idle', why: '이어갈 완료 작업 없음' });
