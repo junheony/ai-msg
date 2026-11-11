@@ -573,9 +573,8 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const decisions: string[] = [];
   if (g1.process === 'inactive' && endMs !== null && now < endMs) decisions.push('G1 PAPER 프로세스 멈춤 확인');
   if (hsBad.length) decisions.push('HS_N4 저장 결과 해시 확인');
-  // 전략 현황판 + 진행 기록 표 (카드 격자 대신). 섀도 가동 여부는 보고서의 다음 할 일 문구 기준 — 프로세스를 직접 보지 않는다.
-  const shadowAlive = ioc?.recent.some((j) => /가동 중/.test(j.plain?.next ?? '') && now - Date.parse(j.end ?? '') < 3 * DAY_MS) || null;
-  const board = boardSection({ cards: agentCards, g1: outcome ? { ...outcome, at: g1.verdict?.at ?? null } : null, shadowAlive, now });
+  // 전략 현황판 + 진행 기록 표 (카드 격자 대신)
+  const board = boardSection({ cards: agentCards, g1: outcome ? { ...outcome, at: g1.verdict?.at ?? null } : null, now });
   decisions.push(...ownerDecisions(board));
   const decision = decisions.length ? decisions.join(' · ')
     : outcome ? '정하실 일 없음 — 분석·백테스트는 카드 버튼으로 바로 실행, 실거래·새 모의 거래 시작만 QUANT 채팅에서 승인'

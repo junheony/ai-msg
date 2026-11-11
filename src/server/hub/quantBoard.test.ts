@@ -41,19 +41,19 @@ describe('전략 현황판 · 진행 기록', () => {
   const cards = cardsOf(items);
 
   it('has the four strategies, in order, each with a decision field', () => {
-    const b = boardSection({ cards, g1, shadowAlive: true, now: NOW });
+    const b = boardSection({ cards, g1, now: NOW });
     expect(b.kind === 'board' && b.rows.map((r) => r.name)).toEqual(['빗썸 IOC', 'G1 · G2 페이퍼', 'OKX 메이킹', '퍼프 아비트라지']);
     expect(b.kind === 'board' && b.rows.every((r) => r.conclusion && r.next && r.decide)).toBe(true);
   });
   it('says so honestly when a strategy has no job on record, and asks the owner nothing then', () => {
-    const b = boardSection({ cards, g1, shadowAlive: null, now: NOW });
+    const b = boardSection({ cards, g1, now: NOW });
     const perp = b.kind === 'board' ? b.rows[3]! : null;
     expect(perp).toMatchObject({ stage: '기록 없음', decide: '없음', numbers: [] });
     expect(ownerDecisions(b).some((d) => d.startsWith('퍼프'))).toBe(false);
   });
   it('marks a number older than a day as 지난 값 and a fresh one not', () => {
-    const old = boardSection({ cards, g1, shadowAlive: null, now: NOW + 3 * 86_400_000 });
-    const fresh = boardSection({ cards, g1: { ...g1, at: '2026-11-11T10:00:00Z' }, shadowAlive: null, now: NOW });
+    const old = boardSection({ cards, g1, now: NOW + 3 * 86_400_000 });
+    const fresh = boardSection({ cards, g1: { ...g1, at: '2026-11-11T10:00:00Z' }, now: NOW });
     const g = (s: typeof old) => (s.kind === 'board' ? s.rows[1]!.numbers[0] : undefined);
     expect(g(old)?.stale).toMatch(/^지난 값/);
     expect(g(fresh)?.stale).toBeUndefined();
@@ -66,7 +66,7 @@ describe('전략 현황판 · 진행 기록', () => {
     expect(rows).toHaveLength(items.length); // the same set the feed holds
   });
   it('shows no job id, path or file name on the screen text, details included', () => {
-    const text = JSON.stringify([boardSection({ cards, g1, shadowAlive: true, now: NOW }), ...logSections(cards, NOW)]);
+    const text = JSON.stringify([boardSection({ cards, g1, now: NOW }), ...logSections(cards, NOW)]);
     expect(text).not.toMatch(/\d{8}|~\/|\/home\/|REPORT\.md|STATUS:|\.json/);
   });
   it('without a feed the log says so', () => {

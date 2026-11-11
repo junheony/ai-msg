@@ -8,7 +8,7 @@
  */
 import path from 'node:path';
 import type { HubCardItem, HubSection, HubSource } from '../../shared/hub-types';
-import { CONCLUSION_TONE, OWNER_STEP, createTitleStore, plainJob, type Curated, type PlainJob } from './quantCardText';
+import { CONCLUSION_TONE, GENERIC_TITLE, OWNER_STEP, createTitleStore, plainJob, type Curated, type PlainJob } from './quantCardText';
 import { isAgentText } from '../../shared/human-text';
 import { boundedRead, kstStamp } from './quantResearch';
 import { DAY_MS, SLOW_CACHE_MS, agoFrom, fmtKst, isObj, objs, scrub, sec, slowCache, str, type HubDeps } from './shared';
@@ -134,7 +134,7 @@ async function plainAll(deps: HubDeps, feed: AgentFeed): Promise<void> {
     const file = reportPath(deps.home, j.evidence);
     const report = file ? await reportHead(deps, file) : null;
     j.plain = plainJob(j, report, saved[j.id] ?? null);
-    store!.keep(j.id, j.plain.title);
+    if (j.plain.title !== GENERIC_TITLE) store!.keep(j.id, j.plain.title);
   }));
   markSuperseded(jobs);
   await store.flush();

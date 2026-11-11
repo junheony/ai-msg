@@ -34,14 +34,18 @@ const live = (j: AgentJob): boolean => !j.superseded || j.superseded.kind !== 'd
 /** First text without a trailing dot, so `A — B` lines read evenly. */
 const noDot = (s: string): string => s.replace(/[.。]+$/, '');
 
-export interface BoardInputs { cards: AgentCards; g1: G1Facts | null; shadowAlive: boolean | null; now: number }
+export interface BoardInputs { cards: AgentCards; g1: G1Facts | null; now: number }
 
-function iocRow({ cards, shadowAlive, now }: BoardInputs): BoardRow {
+/** The paper shadow runs when a job of the last 3 days says so in its next step (the report is the source; no process is probed). */
+export const shadowRunning = (c: AgentCards, now: number): boolean => jobs(c).some((j) => live(j) && j.status === '완료' && /가동 중/.test(j.plain?.next ?? '') && now - endMs(j) < 3 * DAY_MS);
+
+function iocRow({ cards, now }: BoardInputs): BoardRow {
+  const shadowAlive = shadowRunning(cards, now);
   const ioc = jobs(cards).filter((j) => j.plain?.strategy?.includes('빗썸 IOC') && j.stream === 'IOC 연구' && live(j));
   const running = ioc.filter((j) => j.status === '진행중');
   const done = ioc.filter((j) => j.status === '완료' && j.plain && DECISIVE.includes(j.plain.conclusion)).sort(newestFirst);
   const [a, b] = done;
-  const stage = shadowAlive ? '종이 섀도 가동 중 — 실시간 검증 단계 (주문 없음)' : running.length ? `연구 진행 중 (${running.length}건)` : a ? '분석 끝 — 다음 단계 대기' : '기록 없음';
+  const stage = shadowAlive ? '종이 섀도 가동 중 — 실시간 검증 단계 (주문 없음, 보고서 기준)' : running.length ? `연구 진행 중 (${running.length}건)` : a ? '분석 끝 — 다음 단계 대기' : '기록 없음';
   const tone: Tone = shadowAlive ? 'info' : a ? CONCLUSION_TONE[a.plain!.conclusion] : 'info';
   const said = (j: AgentJob): string => `${j.plain!.title} — ${noDot(j.plain!.line ?? j.plain!.conclusion)}.`;
   const numbers = [a, b].flatMap((j) => (j?.plain?.numbers[0] ? [{ text: j.plain.numbers[0], ...(stale(endIso(j), now) ? { stale: stale(endIso(j), now)! } : {}) }] : []));
@@ -147,8 +151,12 @@ export function logSections(c: AgentCards, now: number): HubSection[] {
   const all = jobs(c).filter((j) => j.plain);
   const running = all.filter((j) => j.status === '진행중').sort(newestFirst);
   const finished = all.filter((j) => j.status !== '진행중').sort(newestFirst);
-  const top = [...running, ...finished.slice(0, LOG_RECENT)].map((j) => logRow(j, now));
-  const rest = finished.slice(LOG_RECENT).map((j) => logRow(j, now));
+  const seen = new Map<string, number>();
+  for (const j of [...running, ...finished]) seen.set(j.plain!.title, (seen.get(j.plain!.title) ?? 0) + 1);
+  // a title that two tasks share gets its time, so every row reads as its own task
+  const row = (j: AgentJob): LogRow => { const r = logRow(j, now); return seen.get(r.title)! > 1 ? { ...r, title: `${r.title} (${r.at})` } : r; };
+  const top = [...running, ...finished.slice(0, LOG_RECENT)].map(row);
+  const rest = finished.slice(LOG_RECENT).map(row);
   const out: HubSection[] = [{ kind: 'log', title: '진행 기록', open: true, rows: top, note: `지금 돌고 있는 ${running.length}건이 맨 위 · 줄을 누르면 상세 · 최신순` }];
   if (rest.length) out.push({ kind: 'log', title: '이전 기록', open: false, rows: rest, note: `${LOG_RECENT}건보다 오래된 작업 · 최신순` });
   return out;

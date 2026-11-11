@@ -187,13 +187,19 @@ export function decideOf(report: string | null): string | null {
 }
 
 /** No title anywhere: the first words of what the job did, so cards do not all read 「QUANT 연구 작업」. */
-const shortWhat = (what: string): string | null => { const t = plain(what); if (!t || t === '요약 미작성' || hangul(t) < 4) return null; return t.length > 36 ? `${t.slice(0, 35).trimEnd()}…` : t; };
+const shortWhat = (what: string): string | null => { const t = plain(what.replace(/^[^:：]{0,60}\)\s*[:：]\s*/, '')); if (!t || t === '요약 미작성' || hangul(t) < 4) return null; return t.length > 36 ? `${t.slice(0, 35).trimEnd()}…` : t; };
+
+/** A title from the REPORT's first summary line: its first clause, short. */
+const fromSummary = (report: string | null): string | null => { const l = summaryLines(report).map((x) => plain(stripLabel(x.replace(/\*\*/g, '')))).find((x) => !!x && hangul(x) >= 6); return l ? shortWhat(l.split(/[.,;—]|\s-\s/)[0]!) : null; };
 
 /** One job in the owner's words. `report`: the job's REPORT text (bounded), null when there is none. */
+export const GENERIC_TITLE = 'QUANT 연구 작업';
+
 export function plainJob(j: PlainInput, report: string | null, saved?: string | null): PlainJob {
   const c = j.curated ?? {};
+  if (saved === GENERIC_TITLE) saved = null; // the fallback was once saved for a job whose real title the rules can now find
   const named = !isIdLike(j.name) ? cleanTitle(j.name) : null;
-  const title = c.title || saved || named || ruleTitle(j.name) || cleanTitle(headingTitle(report) ?? '') || cleanTitle(j.name) || shortWhat(j.what) || 'QUANT 연구 작업';
+  const title = c.title || saved || named || ruleTitle(j.name) || cleanTitle(headingTitle(report) ?? '') || cleanTitle(j.name) || shortWhat(j.what) || fromSummary(report) || GENERIC_TITLE;
   const checked = plain(j.what) ?? headingTitle(report) ?? title;
   const conclusion = conclusionOf(j, report);
   // a cut result (the feed keeps a limited length and ends it with …) is replaced by the REPORT's own first summary line
@@ -204,7 +210,7 @@ export function plainJob(j: PlainInput, report: string | null, saved?: string | 
   if (said) said = stripLabel(said);
   const line = said && !/^(?:REPORT 없이 종료|요약 미작성)/.test(said) && !(conclusion === '진행 중' && /^진행\s?중/.test(said)) ? (said.length <= 300 && !/…$/.test(said) ? said : firstSentence(said, 600)) : conclusion === '진행 중' ? '아직 끝나지 않음 — 끝나면 보고서에서 결론을 읽어 옵니다' : said;
   return {
-    title: title.slice(0, 60), checked: firstSentence(checked, 160), conclusion, line,
+    title: title.replace(/^QUANT\s*[|:·]\s*(?:QUANT\s*)?/, '').slice(0, 60), checked: firstSentence(checked, 160), conclusion, line,
     numbers: conclusion === '진행 중' ? [] : c.numbers?.length ? c.numbers : keyNumbers(report, j.result),
     strategy: c.strategy ?? strategyOf(j.name, j.what, j.result, report?.slice(0, 1500) ?? ''),
     next: conclusion === '진행 중' ? null : c.next ?? nextOf(report), decide: c.decide ?? decideOf(report),
