@@ -59,9 +59,18 @@ export function parseHooks(raw: unknown): LoopHooks {
 /**
  * The test count a REPORT states, newest form first: vitest's `Tests  2 failed | 5293 passed (5295)`,
  * `5295 passed`, `12 passed, 1 failed`, `통과 40/42`. The last such line in the report wins (the final run). Null = none stated.
+ * When the report has `테스트:` lines, only the text after `→` of the last such line with a readable count counts (key=value
+ * pairs like `pass=35` ignored); `테스트:` lines but no count (안 돌림 …) → null. Without `테스트:` lines the whole body is read.
  */
 export function parseTests(report: string | null): TestCount | null {
   if (!report) return null;
+  const testLines = report.split('\n').filter((l) => /^\s*[-*]?\s*`?테스트:/.test(l));
+  if (!testLines.length) return countTests(report);
+  const counts = testLines.filter((l) => l.includes('→')).map((l) => countTests(l.split('→').slice(1).join('→').replace(/\b\w+=\S+/g, ''))).filter((c): c is TestCount => !!c);
+  return counts.at(-1) ?? null;
+}
+
+function countTests(report: string): TestCount | null {
   let best: { passed: number; failed: number } | null = null;
   for (const line of report.split('\n')) {
     const passed = /(\d[\d,]*)\s*(?:passed|pass(?:ing)?|통과)\b/i.exec(line);

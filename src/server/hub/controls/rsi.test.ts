@@ -228,6 +228,10 @@ describe('the closed loop', () => {
     await fs.mkdir(d, { recursive: true });
     await fs.writeFile(path.join(d, 'BRIEF.md'), '# a\n작업 폴더: `~/ai-msg-wt`\n금지: 라이브 트레이딩, push.\n');
     await fs.writeFile(path.join(d, 'REPORT.md'), `## 요약\n고침 tx 0x${'ab'.repeat(32)}\n## 다음 단계\n- 테스트 보강\nSTATUS: DONE`);
+    await fs.mkdir(path.join(d, 'evidence'));
+    await fs.mkdir(path.join(d, 'shots'));
+    await fs.writeFile(path.join(d, 'evidence/original.txt'), 'Tests 12 passed\n');
+    await fs.writeFile(path.join(d, 'shots/original.png'), 'original screenshot bytes');
     await touch(d);
     t += 60_000;
     // 1) graded 45 → sent back once, in the same worktree, with the grader's fixes in the brief
@@ -239,6 +243,8 @@ describe('the closed loop', () => {
     expect(spawned).toHaveLength(1);
     expect(spawned[0]!.cwd).toBe(path.join(home, 'ai-msg-wt'));
     const fixDir = path.join(home, 'jobs', (await fs.readdir(path.join(home, 'jobs'))).filter((n) => n.startsWith('20261109-')).sort().at(-1)!);
+    expect(await fs.readFile(path.join(fixDir, 'evidence/original.txt'), 'utf8')).toBe('Tests 12 passed\n');
+    expect(await fs.readFile(path.join(fixDir, 'shots/original.png'), 'utf8')).toBe('original screenshot bytes');
     const fixBriefTxt = await fs.readFile(path.join(fixDir, 'BRIEF.md'), 'utf8');
     expect(fixBriefTxt).toContain('검증에서 돌려보냄 (1/2)');
     expect(fixBriefTxt).toContain('npm test 결과를 REPORT 에 적는다');

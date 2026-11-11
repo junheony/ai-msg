@@ -25,6 +25,7 @@ import { claudeOnce, isClaudeAccount, MODEL_TIER } from './engines';
 import { hasSecret, redact } from './guard';
 import type { RunItem } from './jobs';
 import { parseTests, type TestCount } from './loop-learn';
+import { testFacts, type TestFact } from './test-facts';
 
 export const PASS_SCORE = 70;
 /** A job sent back this many times is not sent back again: its chain stops with the grader's reason. */
@@ -33,6 +34,7 @@ export const MAX_FIXES = 2;
 export const SMALL_DIFF_LINES = 30;
 
 export interface VerifyFacts {
+  testFacts?: TestFact[];
   status: RunItem['statusKind'];
   statusLine: string | null;
   tests: TestCount | null;
@@ -131,6 +133,9 @@ export function statusLineOf(report: string | null): string | null {
 export function floorOf(f: VerifyFacts): { cap: number; why: string } | null {
   if (f.secret) return { cap: 0, why: '보고서에 비밀값처럼 보이는 문자열' };
   if (!f.statusLine) return { cap: 30, why: 'REPORT 에 STATUS 줄이 없음' };
+  if (f.testFacts?.some(t => t.comparison === 'mismatch')) return { cap: 60, why: '테스트 evidence 끝줄 불일치' };
+  const failedClaim = f.testFacts?.find(t => t.counts && t.counts.failed > 0);
+  if (failedClaim?.counts) return { cap: 60, why: `테스트 ${failedClaim.counts.failed}건 실패` };
   if (f.tests && f.tests.failed > 0) return { cap: 60, why: `테스트 ${f.tests.failed}건 실패` };
   if (f.status === 'blocked') return { cap: 50, why: 'STATUS: BLOCKED' };
   return null;
@@ -154,6 +159,7 @@ export const secretText = (report: string): string => report.replace(BARE_HEX, '
 export function gradePrompt(o: { brief: string; report: string; facts: VerifyFacts; attempt: number }): string {
   const { facts: f } = o;
   const factLines = [
+    ...(f.testFacts ?? []).map(t => `테스트 개별 사실: ${t.line}\n대조: ${t.comparison} · ${t.evidence ?? '근거 파일 미지정'} · 끝줄: ${t.finalLine ?? '확인 불가'}`),
     `STATUS 줄: ${f.statusLine ?? '없음'}`,
     `테스트(${f.testsFrom === 'evidence' ? '잡 폴더 로그 끝줄에서' : '보고서에 적힌 것'}): ${f.tests ? `${f.tests.passed} 통과 / ${f.tests.failed} 실패` : '적힌 숫자 없음'}`,
     `브랜치 커밋(main 에 없는 것): ${f.commits === null ? 'git 워크트리 아님' : f.commits.length ? `${f.commits.length}개\n${f.commits.slice(0, 15).join('\n')}` : '0개'}`,
@@ -348,10 +354,16 @@ export function createVerify(d: VerifyDeps) {
     }
     const shots = [...await pngsSince(jobDir, since), ...(cwd && cwd !== jobDir ? (await pngsSince(cwd, since)).map((s) => `${r.cwd}/${s}`) : [])];
     const ev = await evidenceOf(jobDir);
+    const claims = await testFacts(report, async relative => {
+      const real = await fs.realpath(path.join(jobDir, relative));
+      if (!real.startsWith((await fs.realpath(jobDir)) + path.sep)) return null;
+      return read(real, 8192);
+    });
     const fromReport = parseTests(report);
     const fromLogs = fromReport ? null : parseTests(ev.tails.join('\n'));
     return {
       status: r.statusKind, statusLine: statusLineOf(report), tests: fromReport ?? fromLogs, testsFrom: fromReport ? 'report' : fromLogs ? 'evidence' : null,
+      testFacts: claims,
       commits, diffStat, diff, shots, secret: !!report && hasSecret(secretText(report)),
       evidence: ev.lines, cited: await citedCommits(report, [cwd, ...citedDirs(report).map(abs), path.join(d.home, 'ai-msg')]), sums: await sumsOf(jobDir, ev.sumFiles),
       startedKst: since ? kstOf(since) : null, approvals: await approvalsOf(report, since), ...(await filesOf(jobDir, report, since)),
