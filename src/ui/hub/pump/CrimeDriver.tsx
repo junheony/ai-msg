@@ -89,7 +89,7 @@ export function CrimeDriver({ api = liveCrimeApi, hash = '' }: { api?: CrimeApi;
   const nOld = cases.filter((c) => !c.inPeriod).length;
   const openRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => { if (picked && cases.find((c) => c.id === picked)?.inPeriod === false) setShowOld(true); }, [picked, cases]);   // 링크로 들어온 참고 사례도 보이게
-  useEffect(() => { openRef.current?.scrollIntoView?.({ block: 'nearest' }); }, [picked, showOld, cases.length]);
+  useEffect(() => { openRef.current?.scrollIntoView?.({ block: 'start' }); }, [picked, showOld, cases.length]);
   return (
     <section className="sec open-static tr-sec cr" data-testid="pump-teardown" aria-label="운전 역분해">
       {error && <div className="cr-msg" role="alert">{view ? '새 값을 못 받고 있어요 · 마지막 값을 보여 줘요' : '불러오지 못했어요'} · {error}</div>}
