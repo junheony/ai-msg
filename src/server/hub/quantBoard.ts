@@ -73,7 +73,7 @@ function g1g2Row({ cards, g1, now }: BoardInputs): BoardRow {
   const when = g2Line ? /판정은 ([\d/]+ [\d:]+) KST/.exec(g2Line)?.[1] : null;
   return {
     name: 'G1 · G2 페이퍼', stage, tone: g1?.pass === false ? 'warn' : g1?.pass ? 'ok' : 'info',
-    conclusion: [g1 ? `G1: ${noDot(g1.reasons[1] ?? g1.reasons[0] ?? g1.chip)} — ${g1.chip}.` : '', g2On && g2Line ? `G2: ${noDot(g2Line)}.` : ''].filter(Boolean).join('\n') || '결과 자료 없음',
+    conclusion: [g1 ? `G1 7일 모의 거래: ${noDot(g1.reasons[0] ?? g1.chip)} — ${g1.chip}.` : '', g2On && g2Line ? `G2: ${noDot(g2Line)}.` : ''].filter(Boolean).join('\n') || '결과 자료 없음',
     numbers: numbers.slice(0, 2), next: g2On ? `${when ? `${when} KST 이후 ` : ''}G2 최종 판정 (한 번만)` : g1?.next ?? '정해진 것 없음', decide: '없음',
   };
 }
@@ -114,7 +114,7 @@ export function boardSection(i: BoardInputs): HubSection {
 /** What the owner has to decide, for the line under the headline. */
 export const ownerDecisions = (b: HubSection): string[] => (b.kind === 'board' ? b.rows.filter((r) => r.decide !== '없음').map((r) => `${r.name}: ${r.decide}`) : []);
 
-const RESULT_LABEL: Partial<Record<Conclusion, string>> = { 완료: '완료 (결론 없음)' };
+const RESULT_LABEL: Partial<Record<Conclusion, string>> = {};
 
 function logRow(j: AgentJob, now: number): LogRow {
   const p = j.plain!;

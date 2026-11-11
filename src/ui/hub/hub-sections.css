@@ -159,7 +159,7 @@
 .bd-kv dt { color: var(--faint); } .bd-kv dd { margin: 0; color: var(--fg-strong); min-width: 0; }
 .bd-kv dd.need { color: var(--hub-warn); font-weight: 600; } .bd-kv dd.none { color: var(--muted); }
 .lg-list { display: flex; flex-direction: column; font-size: var(--fs-sm); }
-.lg-colhead, .lg-row > summary { display: grid; grid-template-columns: 84px minmax(0, 3fr) 80px minmax(0, 2fr); gap: 4px 12px; padding: 6px 4px; align-items: start; }
+.lg-colhead, .lg-row > summary { display: grid; grid-template-columns: 84px minmax(0, 3fr) 64px minmax(0, 2fr); gap: 4px 12px; padding: 6px 4px; align-items: start; }
 .lg-colhead { font-size: var(--fs-xs); color: var(--faint); border-bottom: 1px solid var(--line-strong); }
 .lg-group { margin: 10px 0 2px; font-size: var(--fs-xs); font-weight: 700; color: var(--muted); }
 .lg-row { border-bottom: 1px solid var(--line); }
