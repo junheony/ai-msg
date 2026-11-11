@@ -51,7 +51,7 @@ class Runner {
   agg = new FlowAgg(); spark = new Spark(); book = new Book();
   large = new LargeTrades(); walls = new WallTracker(); spotAgg = new FlowAgg();
   price: number | null = null; priceAt: number | null = null; mark: number | null = null; index: number | null = null;
-  hourly: Candle[] = []; daily: Candle[] = []; targetsAt: number | null = null;
+  hourly: Candle[] = []; m15: Candle[] = []; daily: Candle[] = []; targetsAt: number | null = null;
   spotState: FlowSpotView['state'] = 'loading'; spotSymbol: string | null = null; private spotTry = 0; private wallAt = 0;
   fundingRate: number | null = null; fundingNext: number | null = null;
   oiValue: number | null = null; oiHist: { t: number; v: number }[] = [];
@@ -206,9 +206,10 @@ class Runner {
     if (h.length) this.oiHist = h;
     if (this.oiValue === null && h.length) this.oiValue = h[h.length - 1]!.v;
   }
-  /** 1h candles (swings, the chart; every 5 min) and 1d candles (swings + volume profile across past cycles; hourly). Weight 2 each. */
+  /** 1h candles (swings; every 5 min), 15m candles (the chart's default view) and 1d candles (swings + volume profile across past cycles; hourly). Weight 2 each. */
   private async targetKlines(withDaily: boolean): Promise<void> {
-    const reads: Promise<void>[] = [this.pool.getJson(api('/fapi/v1/klines', { symbol: this.cfg.symbol, interval: '1h', limit: 499 })).then((r) => { const c = candlesOf(r); if (c.length) this.hourly = c; })];
+    const reads: Promise<void>[] = [this.pool.getJson(api('/fapi/v1/klines', { symbol: this.cfg.symbol, interval: '1h', limit: 499 })).then((r) => { const c = candlesOf(r); if (c.length) this.hourly = c; }),
+      this.pool.getJson(api('/fapi/v1/klines', { symbol: this.cfg.symbol, interval: '15m', limit: 192 })).then((r) => { const c = candlesOf(r); if (c.length) this.m15 = c; })];
     if (withDaily || this.daily.length === 0) reads.push(this.pool.getJson(api('/fapi/v1/klines', { symbol: this.cfg.symbol, interval: '1d', limit: 499 })).then((r) => { const c = candlesOf(r); if (c.length) this.daily = c; }));
     await Promise.all(reads);
     this.targetsAt = this.now();
@@ -258,6 +259,7 @@ class Runner {
     const w = flowWeakness(dir, { net5: this.agg.window(now, WINDOW_MS.m5).net, net1h: this.agg.window(now, WINDOW_MS.h1).net, oi15, large15 });
     return {
       candles: this.hourly.slice(-96).map((c) => [c.t, c.o, c.h, c.l, c.c]),
+      candles15: this.m15.slice(-192).map((c) => [c.t, c.o, c.h, c.l, c.c]),
       levels, plan, weakness: { dir, ...w }, zone: profitZone(dir, px, levels, w.active), asOf: this.targetsAt,
     };
   }

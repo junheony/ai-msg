@@ -29,13 +29,24 @@ export function bandsOf(t: FlowTargetsView): BandSpec[] {
   return out;
 }
 
+/** The candles the chart draws: 15 m when the server sent them (a 12 h view needs finer bars than 1 h), else hourly. */
+export function chartCandles(t: FlowTargetsView): FlowTargetsView['candles'] { return t.candles15 && t.candles15.length >= 8 ? t.candles15 : t.candles; }
+
+/** Default zoom: the last `hours` of bars (plus a little room on the right) — never `fitContent()`, which squeezes days of bars into the box. */
+export function recentRange(candles: FlowTargetsView['candles'], hours = 12): { from: number; to: number } {
+  const n = candles.length;
+  if (n < 2) return { from: 0, to: Math.max(0, n - 1) };
+  const step = Math.max(1, (candles[n - 1]![0] - candles[0]![0]) / (n - 1)), bars = Math.max(8, Math.round((hours * 3_600_000) / step));
+  return { from: Math.max(0, n - 1 - bars), to: n - 1 + 5 };
+}
+
 export function TargetChart({ targets, candleColors, height = 340 }: { targets: FlowTargetsView; candleColors: CandleColors; height?: number }) {
   const el = useRef<HTMLDivElement | null>(null), layer = useRef<HTMLDivElement | null>(null), tip = useRef<HTMLDivElement | null>(null);
   const [lwc, setLwc] = useState<LWC | null>(null), [loadError, setLoadError] = useState<string | null>(null);
   const themeTick = useThemeTick();
   // the snapshot is re-read every few seconds: only redraw when what is drawn changed
-  const last = targets.candles[targets.candles.length - 1];
-  const sig = useMemo(() => JSON.stringify([targets.candles.length, last, bandsOf(targets).map((b) => [b.id, b.lo, b.hi])]), [targets, last]);
+  const shown = chartCandles(targets), last = shown[shown.length - 1];
+  const sig = useMemo(() => JSON.stringify([shown.length, last, bandsOf(targets).map((b) => [b.id, b.lo, b.hi])]), [targets, shown, last]);
   const latest = useRef(targets); latest.current = targets;
 
   useEffect(() => {
@@ -46,16 +57,16 @@ export function TargetChart({ targets, candleColors, height = 340 }: { targets: 
 
   useEffect(() => {
     const host = el.current, lay = layer.current, tipEl = tip.current, t = latest.current;
-    if (!lwc || !host || !lay || !tipEl || t.candles.length === 0) return;
+    if (!lwc || !host || !lay || !tipEl || chartCandles(t).length === 0) return;
     const theme = readChartTheme(host, candleColors);
     const { createChart, CandlestickSeries, ColorType, CrosshairMode, LineStyle } = lwc;
-    const precision = precisionOf(t.candles[t.candles.length - 1]![4]);
+    const cs = chartCandles(t), precision = precisionOf(cs[cs.length - 1]![4]);
     const chart = createChart(host, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: theme.bg }, textColor: theme.muted, ...chartText(theme), attributionLogo: false },
       grid: { vertLines: { color: theme.grid }, horzLines: { color: theme.grid } },
-      rightPriceScale: { borderColor: theme.border, scaleMargins: { top: 0.1, bottom: 0.1 } },
-      timeScale: { borderColor: theme.border, timeVisible: true, secondsVisible: false, rightOffset: 6, barSpacing: 7, minBarSpacing: 2 },
+      rightPriceScale: { borderColor: theme.border, scaleMargins: { top: 0.08, bottom: 0.08 }, minimumWidth: 64 },
+      timeScale: { borderColor: theme.border, timeVisible: true, secondsVisible: false, rightOffset: 5, minBarSpacing: 1 },
       localization: { locale: 'ko-KR' },
       crosshair: { mode: CrosshairMode.Normal },
       handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: { time: true, price: true } },
@@ -65,8 +76,8 @@ export function TargetChart({ targets, candleColors, height = 340 }: { targets: 
       upColor: theme.up, downColor: theme.down, borderVisible: false, wickUpColor: theme.up, wickDownColor: theme.down,
       priceLineVisible: true, lastValueVisible: true, priceFormat: { type: 'price', precision, minMove: Math.pow(10, -precision) },
     });
-    candle.setData(t.candles.map(([ms, o, h, l, c]) => ({ time: Math.floor(ms / 1000) as Time, open: o, high: h, low: l, close: c })));
-    chart.timeScale().fitContent();
+    candle.setData(cs.map(([ms, o, h, l, c]) => ({ time: Math.floor(ms / 1000) as Time, open: o, high: h, low: l, close: c })));
+    chart.timeScale().setVisibleLogicalRange(recentRange(cs));
 
     const specs = bandsOf(t);
     // right-axis labels: only the levels worth reading off the axis (R targets, entry, stop, the nearest swing each way)
