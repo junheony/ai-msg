@@ -1,3 +1,4 @@
+import { ABORTED_TEXT } from './claudeCli/texts';
 import fs from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -136,9 +137,9 @@ export class HermesEngine {
     };
     try {
       if (req.permissionMode === 'plan') throw new Error(HERMES_PLAN_REFUSED);
-      if (req.signal.aborted) throw new Error('중단됨');
+      if (req.signal.aborted) throw new Error(ABORTED_TEXT);
       if (!(await (this.deps.checkPolicy ?? checkHermesPolicy)(this.deps.bin, hermesEnv(this.deps.baseEnv ?? process.env)))) throw new Error('Hermes 승인 정책을 안전하게 적용하지 못했습니다. MSG 어댑터는 Hermes 0.18.2의 manual 승인 API를 지원합니다.');
-      if (req.signal.aborted) throw new Error('중단됨');
+      if (req.signal.aborted) throw new Error(ABORTED_TEXT);
       child = (this.deps.spawnFn ?? spawn)(this.deps.spawnFn ? this.deps.bin : await hermesInterpreter(this.deps.bin), this.deps.spawnFn ? [...HERMES_ARGS] : ['-I', HERMES_BOOTSTRAP], { cwd: req.cwd, env: hermesEnv(this.deps.baseEnv ?? process.env), detached: process.platform !== 'win32', stdio: 'pipe' }) as ChildProcessWithoutNullStreams;
       conn = new AcpConnection(child.stdout, child.stdin);
       // Never relay raw CLI diagnostics: the provider may include credentials in stderr.
@@ -209,10 +210,10 @@ export class HermesEngine {
       const ok = reply.stopReason === 'end_turn' && !req.signal.aborted;
       const usage = rec(reply.usage);
       const n = (key: string) => typeof usage[key] === 'number' && Number.isFinite(usage[key]) ? Math.max(0, usage[key] as number) : 0;
-      push({ kind: 'result', sessionId, ok, text, usage: { inputTokens: n('inputTokens'), outputTokens: n('outputTokens'), cacheReadTokens: n('cachedReadTokens'), cacheCreationTokens: n('cachedWriteTokens') }, errorText: ok ? null : req.signal.aborted || reply.stopReason === 'cancelled' ? '중단됨' : `Hermes 종료: ${str(reply.stopReason) || '결과 없음'}`, stderr: null, errorKind: null, terminalReason: str(reply.stopReason) || null });
+      push({ kind: 'result', sessionId, ok, text, usage: { inputTokens: n('inputTokens'), outputTokens: n('outputTokens'), cacheReadTokens: n('cachedReadTokens'), cacheCreationTokens: n('cachedWriteTokens') }, errorText: ok ? null : req.signal.aborted || reply.stopReason === 'cancelled' ? ABORTED_TEXT : `Hermes 종료: ${str(reply.stopReason) || '결과 없음'}`, stderr: null, errorKind: null, terminalReason: str(reply.stopReason) || null });
     } catch (err) {
       flush();
-      push({ kind: 'result', sessionId, ok: false, text, usage: ZERO_USAGE, errorText: req.signal.aborted ? '중단됨' : redactSecrets(err instanceof Error ? err.message : 'Hermes 실행 실패'), stderr: null, errorKind: null, terminalReason: null });
+      push({ kind: 'result', sessionId, ok: false, text, usage: ZERO_USAGE, errorText: req.signal.aborted ? ABORTED_TEXT : redactSecrets(err instanceof Error ? err.message : 'Hermes 실행 실패'), stderr: null, errorKind: null, terminalReason: null });
     } finally {
       promptActive = false;
       permissions.abort();

@@ -1,3 +1,4 @@
+import { ABORTED_TEXT } from './claudeCli/texts';
 import { spawn as nodeSpawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -218,7 +219,7 @@ export class GeminiEngine {
   async *runTurn(req: GeminiTurnRequest): AsyncIterable<EngineEvent> {
     const mapper = new GeminiEventMapper(GEMINI_CLI_ALIAS[req.model], req.resumeSessionId);
     if (req.signal.aborted) {
-      yield { ...mapper.result(false, ZERO_USAGE, '중단됨'), terminalReason: 'aborted' };
+      yield { ...mapper.result(false, ZERO_USAGE, ABORTED_TEXT), terminalReason: 'aborted' };
       return;
     }
     if (req.resumeSessionId !== null && !CONVERSATION_ID_RE.test(req.resumeSessionId)) {
@@ -288,7 +289,7 @@ export class GeminiEngine {
       } else if (pending) yield failed(pending);
       else if (!mapper.sawResult) {
         const aborted = req.signal.aborted;
-        const r = mapper.result(false, ZERO_USAGE, aborted ? '중단됨' : spawnError !== null ? `agy 실행 실패: ${spawnError}` : `agy 종료 코드 ${code ?? '?'}`);
+        const r = mapper.result(false, ZERO_USAGE, aborted ? ABORTED_TEXT : spawnError !== null ? `agy 실행 실패: ${spawnError}` : `agy 종료 코드 ${code ?? '?'}`);
         yield { ...failed(r), terminalReason: aborted ? 'aborted' : null };
       }
     } finally {

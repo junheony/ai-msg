@@ -1,3 +1,4 @@
+import { ABORTED_TEXT } from './claudeCli/texts';
 import { randomUUID } from 'node:crypto';
 import { execFile, spawn as nodeSpawn } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -69,7 +70,7 @@ export const GROK_TEXT = {
   noResult: '(결과 없음)',
   subagent: '하위 에이전트',
   effortUnsupported: '이 Grok 모델은 effort 설정을 받지 않음',
-  aborted: '중단됨',
+  aborted: ABORTED_TEXT,
   leftoverProcesses: 'Grok 이 띄운 프로세스 일부가 남아 있음',
 } as const;
 

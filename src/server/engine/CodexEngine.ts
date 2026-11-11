@@ -1,3 +1,4 @@
+import { ABORTED_TEXT } from './claudeCli/texts';
 import { execFileSync, spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -215,7 +216,7 @@ export class CodexEngine {
   async *runTurn(req: CodexTurnRequest): AsyncIterable<EngineEvent> {
     const mapper = new CodexEventMapper(req.model, req.resumeThreadId);
     if (req.signal.aborted) {
-      yield { ...mapper.result(false, ZERO_USAGE, '중단됨'), terminalReason: 'aborted' };
+      yield { ...mapper.result(false, ZERO_USAGE, ABORTED_TEXT), terminalReason: 'aborted' };
       return;
     }
     // Review finding 2: `resumeThreadId` lands as a bare positional in `codex exec resume <id>`
@@ -283,7 +284,7 @@ export class CodexEngine {
           await Promise.race([stderrEnded, new Promise<void>((r) => { stderrTimer = setTimeout(r, STDERR_DRAIN_MS); stderrTimer.unref?.(); })]);
           clearTimeout(stderrTimer);
         }
-        const r = mapper.result(false, ZERO_USAGE, aborted ? '중단됨' : spawnError !== null ? `codex 실행 실패: ${spawnError}` : `codex 종료 코드 ${code ?? '?'}`);
+        const r = mapper.result(false, ZERO_USAGE, aborted ? ABORTED_TEXT : spawnError !== null ? `codex 실행 실패: ${spawnError}` : `codex 종료 코드 ${code ?? '?'}`);
         yield aborted ? { ...r, stderr: stderrTail || null, terminalReason: 'aborted' } : failed(r);
       }
     } finally {
