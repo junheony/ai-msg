@@ -26,16 +26,16 @@
 .om-sub-h.hot b { margin-left: 2px; font-weight: 620; color: var(--amber); font-variant-numeric: tabular-nums; }
 .om-problems, .om-quiet { display: grid; margin: 0; padding: 0; list-style: none; }
 .om-bot { min-width: 0; }
-.om-bot button {
+.om-bot > button {
   display: grid; align-items: baseline; width: 100%; min-width: 0; margin: 0; border: 0; font: inherit; text-align: left; color: inherit; cursor: pointer; background: transparent;
 }
-.om-bot button:hover { background: var(--plaque); }
+.om-bot > button:hover { background: var(--plaque); }
 .om-problems { border-radius: 12px; background: var(--plaque); overflow: hidden; }
-.om-bot.problem button { grid-template-columns: minmax(8em, 11em) minmax(0, 1fr) auto auto; gap: 4px 22px; padding: 15px 18px 15px 18px; box-shadow: inset 3px 0 0 var(--faint-ink); }
-.om-bot.problem + .om-bot.problem button { border-top: 1px solid var(--groove); }
-.om-bot.problem button:hover { background: var(--plaque-hi); }
-.om-bot.problem.warn button { box-shadow: inset 3px 0 0 var(--amber); }
-.om-bot.problem.bad button { box-shadow: inset 3px 0 0 var(--cinnabar); }
+.om-bot.problem > button { grid-template-columns: minmax(8em, 11em) minmax(0, 1fr) auto auto; gap: 4px 22px; padding: 15px 18px 15px 18px; box-shadow: inset 3px 0 0 var(--faint-ink); }
+.om-bot.problem + .om-bot.problem > button { border-top: 1px solid var(--groove); }
+.om-bot.problem > button:hover { background: var(--plaque-hi); }
+.om-bot.problem.warn > button { box-shadow: inset 3px 0 0 var(--amber); }
+.om-bot.problem.bad > button { box-shadow: inset 3px 0 0 var(--cinnabar); }
 .om-bot-n { display: flex; align-items: baseline; gap: 7px; min-width: 0; font-size: var(--fs-base); font-weight: 620; letter-spacing: -.01em; line-height: 1.3; color: var(--ink); }
 .om-bot-tag { flex: none; font-size: var(--fs-2xs); font-weight: 500; color: var(--muted-ink); }
 .om-bot-why { display: grid; gap: 3px; min-width: 0; }
@@ -49,7 +49,7 @@
 .om-bot-age .om-bot-k { margin-right: 12px; font-weight: 600; color: var(--amber); }
 .om-bot.bad .om-bot-age .om-bot-k { color: var(--cinnabar); }
 .om-bot-open { font-size: var(--fs-sm); font-weight: 600; color: var(--nacre); white-space: nowrap; }
-.om-bot button:hover .om-bot-open { text-decoration: underline; text-underline-offset: 3px; }
+.om-bot > button:hover .om-bot-open { text-decoration: underline; text-underline-offset: 3px; }
 
 /* ── the loop as one strip: six steps read left to right, a number each with what it counts under it (ref: The
    Seeker 결제 컴플라이언스 대시보드 KPI 스트립). Hairlines between cells, no tiles; a role with no agent yet reads dashed. ── */
@@ -78,7 +78,7 @@
 
 /* ── the quiet fields: a dense three-column list, name · the page's own figure with its label · last activity ── */
 .om-quiet { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); column-gap: 32px; }
-.om-bot.quiet button { grid-template-columns: minmax(6.5em, auto) minmax(0, 1fr) auto; gap: 12px; padding: 9px 4px; border-bottom: 1px solid var(--groove); border-radius: 0; }
+.om-bot.quiet > button { grid-template-columns: minmax(6.5em, auto) minmax(0, 1fr) auto; gap: 12px; padding: 9px 4px; border-bottom: 1px solid var(--groove); border-radius: 0; }
 .om-bot.quiet .om-bot-n { font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); }
 .om-q-f { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: var(--fs-sm); color: var(--muted-ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .om-q-f .l { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -170,7 +170,7 @@
   .om-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .om-cell:nth-child(3n + 1) { padding-left: 2px; box-shadow: none; }
   .om-cell:nth-child(n + 4) { border-top: 1px solid var(--groove); }
-  .om-bot.problem button { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "n open" "why why" "age age"; gap: 4px 12px; }
+  .om-bot.problem > button { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "n open" "why why" "age age"; gap: 4px 12px; }
   .om-todo-list .om-todo-row { grid-template-columns: minmax(0, 1fr); grid-template-areas: "t" "w" "acts" "msg"; }
   .om-todo-row .om-acts { justify-content: flex-start; margin-top: 8px; }
   .om-bot.problem .om-bot-n { grid-area: n; } .om-bot.problem .om-bot-why { grid-area: why; } .om-bot.problem .om-bot-age { grid-area: age; } .om-bot.problem .om-bot-open { grid-area: open; }
@@ -234,3 +234,13 @@
   .ov-three .ov-q, .ov-three .ov-decide:has(.ov-decide-list) { padding: 20px 18px 14px; }
   .ov-q-fig b { font-size: calc(40px * var(--font-scale, 1)); }
 }
+
+/* 운영 고리 자동 할당: who holds the field's problem, under its row */
+.om-assign { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 0 18px 12px 21px; min-width: 0; }
+.om-bot.problem .om-assign { box-shadow: inset 3px 0 0 var(--faint-ink); }
+.om-bot.problem.warn .om-assign { box-shadow: inset 3px 0 0 var(--amber); }
+.om-assign-l { font-size: var(--fs-sm, 0.85em); color: var(--ink-2, inherit); overflow-wrap: anywhere; min-width: 0; }
+.om-assign-l.running { color: var(--amber); }
+.om-assign-l.fixed { color: var(--ok, var(--faint-ink)); }
+.om-assign-l.blocked, .om-assign-l.bad { color: var(--bad, var(--amber)); }
+.om-bot.problem.bad .om-assign { box-shadow: inset 3px 0 0 var(--cinnabar); }

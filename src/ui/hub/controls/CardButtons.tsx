@@ -12,7 +12,7 @@ import type { CardAction, CardActRecord, CardBody, ControlsState, RunItem } from
  */
 export const CARD_LABEL: Record<CardAction, string> = {
   investigate: '원인 조사 맡기기', repair: '고쳐서 다시', retry: '다시 시도', custom: '이렇게 해 줘',
-  mute: '알림 끄기', unmute: '알림 다시 켜기', tidy: '치우기', untidy: '되돌리기', regrade: '새 코드로 다시 채점',
+  mute: '알림 끄기', unmute: '알림 다시 켜기', tidy: '치우기', untidy: '되돌리기', regrade: '새 코드로 다시 채점', assign: '담당에게 맡기기',
 };
 /** What a press does, in the owner's words: the confirm's sentence and the button's tooltip. */
 export const CARD_WHAT: Record<CardAction, string> = {
@@ -25,8 +25,9 @@ export const CARD_WHAT: Record<CardAction, string> = {
   tidy: '개요에서 치워요. 승인 요청이면 승인함 기록으로 옮기고, 언제든 되돌릴 수 있어요.',
   untidy: '치운 카드를 다시 꺼내요.',
   regrade: '수리가 합쳐진 뒤, 멈춘 작업을 지금 돌고 있는 채점 코드로 한 번 더 채점해요. 통과하면 멈춤이 풀리고, 못 하거나 미달이면 그대로 둬요. 작업은 새로 시작하지 않아요.',
+  assign: '이 현장의 열린 알림을 담당 에이전트에게 맡겨요. 다음 점검(최대 10분)에 시작하고, 조사하고 고칠 수 있는 것만 고쳐요. 같은 알림은 하루 두 번까지, 두 번 막히면 멈추고 정하실 일로 올려요. 합치기·배포·재시작·삭제·실거래는 하지 않아요.',
 };
-const STARTS: ReadonlySet<CardAction> = new Set(['investigate', 'repair', 'retry', 'custom', 'regrade']);
+const STARTS: ReadonlySet<CardAction> = new Set(['investigate', 'repair', 'retry', 'custom', 'regrade', 'assign']);
 
 /** The newest press on a card. */
 export function lastAct(st: ControlsState | null, key: string): CardActRecord | null {
@@ -82,7 +83,7 @@ export function CardButtons({ card, main, more = [], lead, onDetail, labels }: {
   const send = async (action: CardAction) => {
     setBusy(true);
     try {
-      const out = await api.cardAct!({ action, card, ...(action === 'custom' || (action !== 'regrade' && STARTS.has(action) && note.trim()) ? { note: note.trim() } : {}) });
+      const out = await api.cardAct!({ action, card, ...(action === 'custom' || (action !== 'regrade' && action !== 'assign' && STARTS.has(action) && note.trim()) ? { note: note.trim() } : {}) });
       setSaid({ text: out.say, tone: 'ok' });
       if (action === 'custom') { setNote(''); setOpen(false); }
       ctl.feed.refresh();
@@ -118,11 +119,13 @@ export function CardButtons({ card, main, more = [], lead, onDetail, labels }: {
         </span>
       )}
       {ask && (
-        <CtlConfirm title={`${label(ask)}: ${card.text ?? ''}`.slice(0, 90)} confirmLabel={ask === 'custom' ? '이대로 시작' : ask === 'regrade' ? '다시 채점' : '시작'} onClose={() => setAsk(null)} onConfirm={() => send(ask)}>
+        <CtlConfirm title={`${label(ask)}: ${card.text ?? ''}`.slice(0, 90)} confirmLabel={ask === 'custom' ? '이대로 시작' : ask === 'regrade' ? '다시 채점' : ask === 'assign' ? '맡기기' : '시작'} onClose={() => setAsk(null)} onConfirm={() => send(ask)}>
           <p>{CARD_WHAT[ask]}</p>
           {ask === 'regrade'
             ? <p className="ctl-muted">채점은 다른 계정의 모델을 한 번 써요. 수리의 합치기·재시작이 끝나기 전에 누르면 같은 점수가 나올 수 있어요.</p>
-            : <>{note.trim() && <p className="ctl-muted">덧붙일 지시: {note.trim()}</p>}<p className="ctl-muted">Claude(Fable, 한도가 차면 Opus)로 시작하고, 쓸 수 없으면 Codex·Hermes 로 넘겨요.</p></>}
+            : ask === 'assign'
+              ? <p className="ctl-muted">Claude Sonnet 으로 시작하고, 자리가 없으면 기다려요.</p>
+              : <>{note.trim() && <p className="ctl-muted">덧붙일 지시: {note.trim()}</p>}<p className="ctl-muted">Claude(Fable, 한도가 차면 Opus)로 시작하고, 쓸 수 없으면 Codex·Hermes 로 넘겨요.</p></>}
         </CtlConfirm>
       )}
       {report && <RunViewer run={report} what="report" onClose={() => setReport(null)} />}

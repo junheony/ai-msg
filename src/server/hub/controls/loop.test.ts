@@ -229,6 +229,80 @@ describe('self-improvement loop', () => {
     expect(st.today).toBe(0);
   });
 
+  describe('운영 고리 자동 할당', () => {
+    const al = (mode: string, text: string, level: 'warn' | 'down' = 'warn') => ({ key: `${mode} ${text}`, mode, level, text, since: '2026-11-09T00:00:00Z' });
+    let jobsOf: ReturnType<typeof mkJobs>;
+    const setup = async (src: { items: ReturnType<typeof al>[]; paused: string[]; waits: string[]; hidden: string[] }) => {
+      const jobs = (jobsOf = mkJobs());
+      await fs.mkdir(path.join(root, 'loop'), { recursive: true });
+      await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 1, maxClaude: 9 }));
+      const loop = createLoop({ root, home, now: () => t, jobs, approvals: createApprovals({ root, now: () => new Date(t) }), pick: async () => pick, openAiLimited: async () => openAi, assignSource: async () => src });
+      t += 60_000;
+      return loop;
+    };
+    const none = { paused: [] as string[], waits: [] as string[], hidden: [] as string[] };
+    /** ticks until one decides `act` (a finished job is first handled as a chain: grade / nothing-next), at most 4 */
+    const until = async (loop: ReturnType<typeof createLoop>, act: string) => {
+      for (let i = 0; i < 4; i++) { const d = (await loop.tick()).at(-1)!; t += 60_000; if (d.act === act) return d; }
+      return null;
+    };
+
+    it('an idle loop hands each open alert to its field\'s worker, one per tick, Sonnet, outside the daily cap', async () => {
+      const loop = await setup({ ...none, items: [al('video', 'status.json 오래됨'), al('ops', '서브1 정지'), al('quant', '자료 낡음')] });
+      expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', engine: 'claude', model: 'sonnet', why: expect.stringContaining('영상 자동화') });
+      expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', why: expect.stringContaining('OPS 담당') });
+      expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', why: expect.stringContaining('QUANT 담당') });
+      const st = await loop.status(await jobsOf.list());
+      expect(st.today).toBe(0);
+      expect(st.assigns?.map((a) => a.mode).sort()).toEqual(expect.arrayContaining(['ops', 'video']));
+      expect(st.assigns?.find((a) => a.mode === 'video')).toMatchObject({ state: 'running', owner: '영상 자동화' });
+      expect(st.assigns?.find((a) => a.mode === 'video')!.line).toMatch(/^담당: 영상 자동화 · 맡김 .+ · 진행 중$/);
+    });
+
+    it('skips a paused field, an owner wait and a hidden card; trading fields get a read-only brief', async () => {
+      const loop = await setup({ items: [al('game', 'x'), al('ops', 'y'), al('blog', 'z'), al('quant', '자료 낡음')], paused: ['game'], waits: ['alert:ops'], hidden: ['alert:blog'] });
+      expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', why: expect.stringContaining('QUANT 담당 (읽기 전용)') });
+      expect((await loop.tick()).at(-1)!.act).not.toBe('launched');
+      const briefs = (await Promise.all((await fs.readdir(path.join(home, 'jobs'))).map((n) => fs.readFile(path.join(home, 'jobs', n, 'BRIEF.md'), 'utf8').catch(() => '')))).join('\n');
+      expect(briefs).toContain('아무것도 바꾸지 않는다');
+    });
+
+    it('the same item twice a day at most; two failed jobs stop it and file ONE card', async () => {
+      const loop = await setup({ ...none, items: [al('video', 'status.json 오래됨')] });
+      expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched' });
+      await finish('원인 못 찾음\nSTATUS: BLOCKED: 로그 없음');
+      expect(await until(loop, 'launched')).not.toBeNull();
+      await finish('또 못 찾음\nSTATUS: BLOCKED: 로그 없음');
+      const d = await until(loop, 'to-approval');
+      expect(d).toMatchObject({ why: expect.stringContaining('두 번 막힘') });
+      const n = spawned.length;
+      t += 24 * 3600_000;
+      expect((await loop.tick()).at(-1)!.act).not.toBe('launched');
+      expect(spawned).toHaveLength(n);
+      expect((await loop.status(await jobsOf.list())).assigns?.[0]).toMatchObject({ stopped: true, state: 'blocked' });
+    });
+
+    it('이미 하루 두 번 맡긴 항목은 오늘 더 맡기지 않는다', async () => {
+      const loop = await setup({ ...none, items: [al('blog', 'a')] });
+      expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched' });
+      await finish('고침\nSTATUS: DONE');
+      expect(await until(loop, 'launched')).not.toBeNull();
+      await finish('고침\nSTATUS: DONE');
+      const n = spawned.length;
+      expect(await until(loop, 'launched')).toBeNull();
+      expect(spawned).toHaveLength(n);
+    });
+
+    it('담당에게 맡기기: the owner\'s press is noted and the next tick starts it', async () => {
+      const loop = await setup({ ...none, items: [al('game', 'neon 재검증')] });
+      expect((await loop.askAssign('game')).say).toContain('게임 스튜디오');
+      expect((await loop.status()).assigns?.[0]).toMatchObject({ asked: true, mode: 'game' });
+      await expect(loop.askAssign('home')).rejects.toThrow();
+      expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', why: expect.stringContaining('게임 스튜디오') });
+      expect((await loop.status()).assigns?.filter((a) => a.asked)).toHaveLength(0);
+    });
+  });
+
   it('a 목표 점검 that fails to start is tried twice, not every tick, and does not keep the next tab from starting', async () => {
     const real = mkJobs();
     const jobs = { ...real, create: async (b: Parameters<typeof real.create>[0]) => { if (/nexus/i.test(JSON.stringify(b))) throw new Error('트레이딩 제어로 보이는 내용 (go live)'); return real.create(b); } } as typeof real;

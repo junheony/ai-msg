@@ -114,7 +114,7 @@ export function createControls(deps: ControlsDeps) {
   };
 
   // 개요 카드 버튼 (cardacts.ts): 조사·수리·다시 시도·지시·알림 끄기·치우기 — the same engines and gates as 새 작업
-  const cards = createCardActs({ root: deps.root, jobs: deps.jobs, approvals: deps.approvals, engines, modes: deps.modes, now, ...(deps.loop ? { regrade: (c) => deps.loop!.regrade(c) } : {}) });
+  const cards = createCardActs({ root: deps.root, jobs: deps.jobs, approvals: deps.approvals, engines, modes: deps.modes, now, ...(deps.loop ? { regrade: (c) => deps.loop!.regrade(c), assign: (m) => deps.loop!.askAssign(m) } : {}) });
 
   // 탭마다 다음 할 일 (tabnext.ts): 지금 상태 · 추천 카드 [실행·다른 걸로·보류] · 루프가 최근 한 일 · 탭의 [실행]·결정 버튼
   const tabs = createTabNext({ root: deps.root, home: deps.home, jobs: deps.jobs, approvals: deps.approvals, engines, modes: deps.modes, ...(deps.tabFacts ? { facts: deps.tabFacts } : {}), model: deps.recModel ?? null, now, log: (m) => console.error(`deck: ${m}`) });

@@ -1,3 +1,4 @@
+import { AssignLine } from './controls/AssignLine';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HubMode } from '../../shared/hub-types';
 import { humanize } from './briefing';
@@ -139,6 +140,7 @@ function Problem({ m, workers, now, onOpen }: { m: HubMode; workers: Worker[]; n
         <span className="om-bot-age">{alerts.length > 0 && <span className="om-bot-k">주의 {alerts.length}건{alerts.some((x) => x.level === 'bad') ? `, 장애 ${alerts.filter((x) => x.level === 'bad').length}` : ''}</span>}{ago(m.lastActivity, now)}</span>
         <span className="om-bot-open">열기</span>
       </button>
+      <AssignLine mode={m.id} name={m.name} />
     </li>
   );
 }

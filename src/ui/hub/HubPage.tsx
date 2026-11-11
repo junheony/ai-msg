@@ -33,9 +33,9 @@ import { liveEntryApi, type EntryApi } from './entry/api';
 import { liveFlowApi, type FlowApi } from './flow/api';
 import { FlowWatch } from './flow/FlowWatch';
 import { FLOW_HASH, isFlowHash } from './flow/flowModel';
-import { livePumpApi, type PumpApi } from './pump/api';
-import { PumpTeardown } from './pump/PumpTeardown';
-import { isPumpHash, PUMP_HASH } from './pump/pumpModel';
+import { liveCrimeApi, type CrimeApi } from './pump/crimeApi';
+import { CrimeDriver } from './pump/CrimeDriver';
+import { isPumpHash, PUMP_HASH } from './pump/crimeModel';
 import { isEntryHash } from './entry/entryModel';
 
 // The Trading room's 연구소 views: the lab gateway's page in a frame through the protected `/lab` relay. Loaded when a
@@ -358,9 +358,9 @@ export function SourceStrip({ lab }: { lab: LabFeed }) {
  * One mode, on the common template: header (name, state, tag, activity, sources) → lead (headline, decision) → KPIs →
  * 주의 → drill-down sections (the first ones open, 원본 보기 last) → footer. Everything is read-only.
  */
-export interface HubPageProps { modeKey: HubModeId; mode: HubMode | undefined; now: number; error: string | null; loading: boolean; onRefresh: () => void; generatedAt: string | null; /** Trading room reads, injectable for tests. */ labApi?: LabApi; srApi?: SrApi; binanceApi?: BinanceApi; riskApi?: RiskApi; edgeVcApi?: EdgeVcApi; coachApi?: BinanceCoachApi; entryApi?: EntryApi; flowApi?: FlowApi; pumpApi?: PumpApi; /** The NEXUS first-screen panel (from the same hub status), for the 타점 view's per-coin context. */ nexusPanel?: NexusPanel | null }
+export interface HubPageProps { modeKey: HubModeId; mode: HubMode | undefined; now: number; error: string | null; loading: boolean; onRefresh: () => void; generatedAt: string | null; /** Trading room reads, injectable for tests. */ labApi?: LabApi; srApi?: SrApi; binanceApi?: BinanceApi; riskApi?: RiskApi; edgeVcApi?: EdgeVcApi; coachApi?: BinanceCoachApi; entryApi?: EntryApi; flowApi?: FlowApi; crimeApi?: CrimeApi; /** The NEXUS first-screen panel (from the same hub status), for the 타점 view's per-coin context. */ nexusPanel?: NexusPanel | null }
 
-export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh, generatedAt, labApi = liveLabApi, srApi = liveSrApi, binanceApi = liveBinanceApi, riskApi = liveRiskApi, edgeVcApi = liveEdgeVcApi, coachApi = liveBinanceCoachApi, entryApi = liveEntryApi, flowApi = liveFlowApi, pumpApi = livePumpApi, nexusPanel = null }: HubPageProps) {
+export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh, generatedAt, labApi = liveLabApi, srApi = liveSrApi, binanceApi = liveBinanceApi, riskApi = liveRiskApi, edgeVcApi = liveEdgeVcApi, coachApi = liveBinanceCoachApi, entryApi = liveEntryApi, flowApi = liveFlowApi, crimeApi = liveCrimeApi, nexusPanel = null }: HubPageProps) {
   const def = modeDef(modeKey);
   const trading = modeKey === 'trading';
   // Hub controls: none at all in the Trading room; QUANT shows its requests read-only and nothing else.
@@ -500,7 +500,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
           <a className="sf-tab" href={SUMMARY_HASH} aria-current={summary ? 'page' : undefined} data-view="summary" title="내 바이낸스 · 게이트 · 페이퍼 북 · 좋은자리 · 원장">요약</a>
           <a className="sf-tab" href={ENTRY_HASH} aria-current={entryView ? 'page' : undefined} data-view="entry" title="타점 — 진입 후보 카드 + 선택 코인 차트 · SR 핵심 · NEXUS 맥락 · 미검증 연구용">타점</a>
           <a className="sf-tab" href={FLOW_HASH} aria-current={flowView ? 'page' : undefined} data-view="flow" title="실시간 플로우 감시 — 가격 · 테이커 매수/매도 · OI · 펀딩 · 호가 깊이 · 알림 레벨 · 운전 뷰(추정)">실시간 플로우 감시</a>
-          <a className="sf-tab" href={PUMP_HASH} aria-current={pumpView ? 'page' : undefined} data-view="teardown" title="운전 역분해 — 최근 펌프 사례 연구: 국면 · 차트 · 교훈 · 소견 · 제안 규칙 (읽기 전용)">운전 역분해</a>
+          <a className="sf-tab" href={PUMP_HASH} aria-current={pumpView ? 'page' : undefined} data-view="teardown" title="운전 역분해 — 크라임 전종목 펌프·급락 원장: 국면 · 전략 유형 · 검증 배지 · 예측 기록 (읽기 전용)">운전 역분해</a>
           <span className="tr-tabs-group" aria-hidden="true"><HubIcon name="flask" size={13} /> 연구소</span>
           {TRADING_LAB_TABS.map((t) => <a key={t.seg} className="sf-tab" href={labHash(t.seg)} aria-current={labSeg === t.seg ? 'page' : undefined} data-view={t.seg} title={t.hint}>{t.label}</a>)}
         </nav>
@@ -517,7 +517,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
       <TabTop />
       {labSeg !== null && <div className="tr-lab-view" data-testid="trading-lab-view" data-seg={labSeg}><LabEmbed chrome="inset" path={labPathOf(labSeg)} onPath={onLabPath} /></div>}
       {flowView && <FlowWatch api={flowApi} />}
-      {pumpView && <PumpTeardown api={pumpApi} hash={hash} />}
+      {pumpView && <CrimeDriver api={crimeApi} hash={hash} />}
       {entryView && <EntryView api={entryApi} srApi={srApi} nexus={nexusPanel} now={now} hash={hash} />}
       {labSeg === null && !sub && error && <div className="hub-notice" role="alert">상태를 불러오지 못했어요 · {error}</div>}
       {labSeg === null && !sub && !mode && !error && <div className="hub-notice muted hub-loading" role="status">상태를 불러오는 중…</div>}

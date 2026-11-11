@@ -1,7 +1,11 @@
 /* 타점 — the merged entry workspace: cards left, the chosen coin right (chart + plan + evidence). Links only. */
 .en-sec .en-b { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.en-state { display: flex; flex-wrap: wrap; gap: 2px 6px; font-size: var(--fs-xs); color: var(--muted); }
-.en-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.en-state { display: flex; flex-wrap: nowrap; align-items: center; gap: 0 6px; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; font-size: var(--fs-xs); line-height: 1.5; color: var(--muted); }
+.en-state > span { flex: none; white-space: nowrap; }
+/* .tr-down is the room's block banner (padding 10px 14px); as one item of a status line it is only a tint, so it can never grow over the next line */
+.en-state .tr-down { padding: 0 8px; border-left-width: 2px; border-radius: 4px; font-size: inherit; line-height: inherit; }
+.en-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-width: 0; }
+@media (min-width: 1200px) { .en-bar, .en-filters { flex-wrap: nowrap; } .en-chip-link { flex: none; } }
 .en-filters, .en-mtabs, .en-tf, .en-layers { display: flex; flex-wrap: wrap; gap: 6px; }
 .en-mtabs { display: none; }
 .en-chip-link { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: var(--r-full); border: 1px solid var(--glass-line); background: var(--glass); color: var(--muted); font-family: var(--hub-font); font-size: var(--fs-xs); font-weight: 600; text-decoration: none; white-space: nowrap; }

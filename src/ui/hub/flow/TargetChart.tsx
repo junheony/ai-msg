@@ -29,8 +29,38 @@ export function bandsOf(t: FlowTargetsView): BandSpec[] {
   return out;
 }
 
-/** The candles the chart draws: 15 m when the server sent them (a 12 h view needs finer bars than 1 h), else hourly. */
-export function chartCandles(t: FlowTargetsView): FlowTargetsView['candles'] { return t.candles15 && t.candles15.length >= 8 ? t.candles15 : t.candles; }
+/** The chart's 주기 switch. */
+export type Tf = '1m' | '5m' | '15m' | '1h' | '4h';
+export const TFS: readonly Tf[] = ['1m', '5m', '15m', '1h', '4h'];
+export const DEFAULT_TF: Tf = '5m';
+/** Default zoom per period: the recent stretch a person reads, in hours (never `fitContent()` over days of bars). */
+export const TF_HOURS: Record<Tf, number> = { '1m': 3, '5m': 8, '15m': 12, '1h': 72, '4h': 96 };
+const TF_MS: Record<Tf, number> = { '1m': 60_000, '5m': 300_000, '15m': 900_000, '1h': 3_600_000, '4h': 14_400_000 };
+
+/** 4 h bars built from the hourly ones (UTC-aligned buckets, like the exchange's 4 h bars). */
+export function aggregate4h(hourly: FlowTargetsView['candles']): FlowTargetsView['candles'] {
+  const out: FlowTargetsView['candles'] = [];
+  for (const [t, o, h, l, c] of hourly) {
+    const b = Math.floor(t / TF_MS['4h']) * TF_MS['4h'], last = out[out.length - 1];
+    if (last && last[0] === b) { last[2] = Math.max(last[2], h); last[3] = Math.min(last[3], l); last[4] = c; } else out.push([b, o, h, l, c]);
+  }
+  return out;
+}
+
+/** The candles for period `tf`: its own series when the server sent enough bars, else the nearest one that exists (15 m, then hourly). */
+export function chartCandles(t: FlowTargetsView, tf: Tf = '15m'): FlowTargetsView['candles'] {
+  const own = tf === '1m' ? t.candles1 : tf === '5m' ? t.candles5 : tf === '15m' ? t.candles15 : tf === '1h' ? t.candles : aggregate4h(t.candles);
+  if (own && own.length >= 8) return own;
+  return t.candles15 && t.candles15.length >= 8 ? t.candles15 : t.candles;
+}
+
+/** Remembered period per symbol (this browser only). */
+export function readTf(symbol: string, store: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): Tf {
+  try { const v = store?.getItem(`flow.tf.${symbol}`); return TFS.includes(v as Tf) ? (v as Tf) : DEFAULT_TF; } catch { return DEFAULT_TF; }
+}
+export function saveTf(symbol: string, tf: Tf, store: Pick<Storage, 'setItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): void {
+  try { store?.setItem(`flow.tf.${symbol}`, tf); } catch { /* private mode: the choice just isn't remembered */ }
+}
 
 /** Default zoom: the last `hours` of bars (plus a little room on the right) — never `fitContent()`, which squeezes days of bars into the box. */
 export function recentRange(candles: FlowTargetsView['candles'], hours = 12): { from: number; to: number } {
@@ -40,14 +70,17 @@ export function recentRange(candles: FlowTargetsView['candles'], hours = 12): { 
   return { from: Math.max(0, n - 1 - bars), to: n - 1 + 5 };
 }
 
-export function TargetChart({ targets, candleColors, height = 340 }: { targets: FlowTargetsView; candleColors: CandleColors; height?: number }) {
+export function TargetChart({ targets, candleColors, tf = DEFAULT_TF, height = 340 }: { targets: FlowTargetsView; candleColors: CandleColors; tf?: Tf; height?: number }) {
   const el = useRef<HTMLDivElement | null>(null), layer = useRef<HTMLDivElement | null>(null), tip = useRef<HTMLDivElement | null>(null);
   const [lwc, setLwc] = useState<LWC | null>(null), [loadError, setLoadError] = useState<string | null>(null);
   const themeTick = useThemeTick();
   // the snapshot is re-read every few seconds: only redraw when what is drawn changed
-  const shown = chartCandles(targets), last = shown[shown.length - 1];
-  const sig = useMemo(() => JSON.stringify([shown.length, last, bandsOf(targets).map((b) => [b.id, b.lo, b.hi])]), [targets, shown, last]);
+  // The chart is rebuilt only when its frame changes (period, bands, theme); new bars go in through `setData` so a zoom the user made survives the 3 s polls.
+  const shown = chartCandles(targets, tf), last = shown[shown.length - 1];
+  const sig = useMemo(() => JSON.stringify([tf, shown.length > 0, bandsOf(targets).map((b) => [b.id, b.lo, b.hi])]), [targets, tf, shown.length]);
+  const dataSig = useMemo(() => JSON.stringify([tf, shown.length, last]), [tf, shown.length, last]);
   const latest = useRef(targets); latest.current = targets;
+  const live = useRef<{ setData: () => void; place: () => void } | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -57,10 +90,10 @@ export function TargetChart({ targets, candleColors, height = 340 }: { targets: 
 
   useEffect(() => {
     const host = el.current, lay = layer.current, tipEl = tip.current, t = latest.current;
-    if (!lwc || !host || !lay || !tipEl || chartCandles(t).length === 0) return;
+    if (!lwc || !host || !lay || !tipEl || chartCandles(t, tf).length === 0) return;
     const theme = readChartTheme(host, candleColors);
     const { createChart, CandlestickSeries, ColorType, CrosshairMode, LineStyle } = lwc;
-    const cs = chartCandles(t), precision = precisionOf(cs[cs.length - 1]![4]);
+    const cs0 = chartCandles(t, tf), precision = precisionOf(cs0[cs0.length - 1]![4]);
     const chart = createChart(host, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: theme.bg }, textColor: theme.muted, ...chartText(theme), attributionLogo: false },
@@ -76,8 +109,9 @@ export function TargetChart({ targets, candleColors, height = 340 }: { targets: 
       upColor: theme.up, downColor: theme.down, borderVisible: false, wickUpColor: theme.up, wickDownColor: theme.down,
       priceLineVisible: true, lastValueVisible: true, priceFormat: { type: 'price', precision, minMove: Math.pow(10, -precision) },
     });
-    candle.setData(cs.map(([ms, o, h, l, c]) => ({ time: Math.floor(ms / 1000) as Time, open: o, high: h, low: l, close: c })));
-    chart.timeScale().setVisibleLogicalRange(recentRange(cs));
+    const setData = () => { const cs = chartCandles(latest.current, tf); candle.setData(cs.map(([ms, o, h, l, c]) => ({ time: Math.floor(ms / 1000) as Time, open: o, high: h, low: l, close: c }))); };
+    setData();
+    chart.timeScale().setVisibleLogicalRange(recentRange(cs0, TF_HOURS[tf]));
 
     const specs = bandsOf(t);
     // right-axis labels: only the levels worth reading off the axis (R targets, entry, stop, the nearest swing each way)
@@ -107,6 +141,7 @@ export function TargetChart({ targets, candleColors, height = 340 }: { targets: 
       }
     };
     place();
+    live.current = { setData, place };
     const raf = requestAnimationFrame(place);
     let moveRaf = 0;
     const onMove = () => { place(); cancelAnimationFrame(moveRaf); moveRaf = requestAnimationFrame(place); };
@@ -123,12 +158,14 @@ export function TargetChart({ targets, candleColors, height = 340 }: { targets: 
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { cancelAnimationFrame(moveRaf); moveRaf = requestAnimationFrame(place); }) : null;
     ro?.observe(host);
     return () => {
-      alive = false; cancelAnimationFrame(raf); cancelAnimationFrame(moveRaf); ro?.disconnect();
+      alive = false; live.current = null; cancelAnimationFrame(raf); cancelAnimationFrame(moveRaf); ro?.disconnect();
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(onMove);
       for (const { d } of nodes) d.remove();
       chart.remove();
     };
-  }, [lwc, sig, candleColors, themeTick]);
+  }, [lwc, sig, tf, candleColors, themeTick]);
+
+  useEffect(() => { live.current?.setData(); live.current?.place(); }, [dataSig]);
 
   return (
     <div className="sr-chart fw-chart" style={{ height }} data-testid="fw-target-chart">

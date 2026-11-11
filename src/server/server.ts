@@ -45,6 +45,7 @@ import { createBinanceAccountLive } from './hub/binanceAccount';
 import { createBinancePool, hostsFromEnv, poolFetchJson, poolFetchLike, RELAY_PORT_DEFAULT, startRelay } from './hub/binancePool';
 import { createFlowWatch } from './hub/flowWatch';
 import { createPumpCase } from './hub/pumpCase';
+import { createCrimeLedger } from './hub/crimeLedger';
 import { csrfFor } from './hub/controls/http';
 import { createBinanceCoachLive } from './hub/binanceCoachLive';
 import { createLabService, fetchLabJson } from './hub/lab';
@@ -448,7 +449,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     entryPlan.start();
     const entryCycle = createCycleService({ stateDir: entryStateDir, fetchJson: (url) => poolFetchJson(egress, fetchEntryJson)(url, 20_000) });
     const hubStatus = createHubStatus(liveHubDeps({ home: cfg.home, host: os.hostname(), configDir: cfg.configDir, ...(gameStudioDir ? { studioDir: gameStudioDir } : {}), self: hubSelf }), { history: hubHistory, hold: () => readHold(path.join(cfg.home, '.msg')) });
-    const flowWatch = createFlowWatch({ pool: egress, file: path.join(cfg.configDir, 'flow-watch.json'), universeFile: path.join(entryStateDir, 'entry-universe.json'), csrf: csrfFor(token) });
+    const flowWatch = createFlowWatch({ pool: egress, file: path.join(cfg.configDir, 'flow-watch.json'), proposalsFile: path.join(cfg.configDir, 'predictions.jsonl'), universeFile: path.join(entryStateDir, 'entry-universe.json'), csrf: csrfFor(token) });
     cleanup.push(() => flowWatch.stop());
     const hub = {
       status: hubStatus,
@@ -463,6 +464,8 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       flow: flowWatch,
       // 운전 역분해: ~/job-pump-casestudy read in place (never copied into config/state, never written).
       pump: createPumpCase({ root: path.join(cfg.home, 'job-pump-casestudy') }),
+      // 운전 역분해 크라임 원장: ~/job-crime-driver-ledger read in place (never copied, never written).
+      crime: createCrimeLedger({ root: path.join(cfg.home, 'job-crime-driver-ledger'), proposalsRoot: path.join(cfg.home, 'job-entry-live-proposals') }),
       // 내 바이낸스: read-only key from <configDir>/binance-readonly.env; nothing is read until the Trading room asks.
       binance: binanceAccount,
       // 리스크 바 · 권장 크기: 같은 계정 캐시 + 자산 시계열(risk-equity.json). 표시 전용.
