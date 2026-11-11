@@ -1,0 +1,26 @@
+--- a/scripts/gate_lint.py	2026-11-12 00:11:13.344744611 +0900
++++ b/scripts/gate_lint.py	2026-11-12 00:11:13.353423313 +0900
+@@ -2,11 +2,12 @@
+ """품질 게이트의 기계 검사 항목을 확인한다 (checklists/post-quality.md 의 [자동] 항목).
+ 사용: python3 scripts/gate_lint.py <글 폴더> [--yaml] [--naver-style]
+ 종료 코드 0 = 자동 항목 전부 PASS, 1 = FAIL 있음. --yaml 은 meta.yaml quality_gate.items 에 붙일 결과를 출력.
+---naver-style 은 네이버 스타일·사람 냄새 검사(N1~N9)를 WARN/OK 로만 추가 출력하며 RESULT·종료 코드에 영향을 주지 않는다
++--naver-style 은 네이버 스타일·사람 냄새 검사(N1~N12)를 WARN/OK 로만 추가 출력하며 RESULT·종료 코드에 영향을 주지 않는다
+ (근거: ~/jobs/naver-growth-20261109/style/STYLE_GUIDE.md §7-2·§7-3, 2026-11-10)."""
+ import csv, re, statistics, sys
+ from pathlib import Path
+ import yaml
++from naver_rules import title_hook, question_headings, closing_opinion  # 규칙 1~2 (scripts/blog/naver_rules.py 를 이 폴더에 함께 둔다)
+ 
+ ROOT = Path(__file__).resolve().parent.parent
+ CONFIG = yaml.safe_load(open(ROOT / "config/blogs.yaml", encoding="utf-8"))
+@@ -189,6 +190,9 @@
+     short = sum(1 for x in sents if len(x) <= 14)
+     put("N8", short >= 5, f"14자 이하 짧은 문장 {short}개")
+     tnum = bool(re.search(r"\d", title)); tloss = [w for w in LOSS_WORDS if w in title]
++    put("N10", *title_hook(title))
++    put("N11", *question_headings(text))
++    put("N12", *closing_opinion(text))
+     put("N9", tnum or tloss, f"제목 숫자 {'있음' if tnum else '없음'}, 손실 단어 {','.join(tloss) if tloss else '없음'}")
+ 
+ 
