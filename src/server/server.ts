@@ -462,7 +462,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       // 운전 역분해: ~/job-pump-casestudy read in place (never copied into config/state, never written).
       pump: createPumpCase({ root: path.join(cfg.home, 'job-pump-casestudy') }),
       // 운전 역분해 크라임 원장: ~/job-crime-driver-ledger read in place (never copied, never written).
-      crime: createCrimeLedger({ root: path.join(cfg.home, 'job-crime-driver-ledger') }),
+      crime: createCrimeLedger({ root: path.join(cfg.home, 'job-crime-driver-ledger'), proposalsRoot: path.join(cfg.home, 'job-entry-live-proposals') }),
       // 내 바이낸스: read-only key from <configDir>/binance-readonly.env; nothing is read until the Trading room asks.
       binance: binanceAccount,
       // 포지션 코칭: the same cached account view + public FDV (CoinGecko, allowlist) + public closed 4h candles + the SR snapshot.

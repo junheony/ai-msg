@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cookieValueFor } from '../auth';
 import { createRequestHandler } from '../http';
-import { CASE_ID_RE, CRIME_CHART_RE, DEFINITIONS, conclusionLines, createCrimeLedger, normalizePhases, predictionCard, ruleCards } from './crimeLedger';
+import { CASE_ID_RE, CRIME_CHART_RE, DEFINITIONS, conclusionLines, createCrimeLedger, boardOf, normalizePhases, predStatus, predictionCard, ruleCards } from './crimeLedger';
 
 let dir = '';
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crime-')); });
@@ -68,6 +68,29 @@ describe('prediction card', () => {
     const p = predictionCard(preds, scores);
     expect(p).toMatchObject({ state: 'running', total: 3, open: 2, latestKst: '2026-11-11T03:00:00+09:00' });
     expect(p.hit24).toEqual({ n: 2, hits: 1, pct: 0.5 }); expect(p.hit72).toEqual({ n: 1, hits: 1, pct: 1 });
+  });
+});
+
+describe('예측 기록 보드', () => {
+  const H = 3600_000, close = Date.parse('2026-11-11T15:00:00Z');
+  it('status: 적중 / 진행 중 / 실패 / 만료', () => {
+    expect(predStatus(close, [{ w: 24, hit: true }], close + 25 * H)).toBe('적중');
+    expect(predStatus(close, [{ w: 24, hit: false }], close + 30 * H)).toBe('진행 중');
+    expect(predStatus(close, [{ w: 24, hit: false }, { w: 72, hit: false }], close + 80 * H)).toBe('실패');
+    expect(predStatus(close, [], close + 79 * H)).toBe('만료');
+    expect(predStatus(close, [], close + 10 * H)).toBe('진행 중');
+  });
+  it('joins predictions with scores; 오늘 is the KST day; watch-only has no profit; no proposals = 아직 없음', () => {
+    const p = (id: string, rule: string) => ({ id, rule, symbol: 'AGTUSDT', frozen_kst: '2026-11-12T00:00:02+09:00', entry_price: 0.04, signal_close_ms: close, features: { qv_x_median168: 7.5 } });
+    const b = boardOf([p('I-1', 'I'), p('W-1', 'W'), p('Q-1', 'Q')], [{ id: 'I-1', window: 24, hit: true, ret_close: 0.1, net_ev: 0.0532 }], [], close + 8 * H, '2026-11-12T00:10:01+09:00', null);
+    expect(b.todayKst).toBe('2026-11-12'); expect(b.entryState).toBe('none'); expect(b.rows.map((r) => r.id).sort()).toEqual(['I-1', 'W-1']);
+    const i = b.rows.find((r) => r.id === 'I-1')!;
+    expect(i).toMatchObject({ kind: 'ignite', coin: 'AGT', day: '2026-11-12', status: '적중', netPct: 0.0532, volX: 7.5 }); expect(i.nowPrice).toBeCloseTo(0.044);
+    expect(b.rows.find((r) => r.id === 'W-1')).toMatchObject({ kind: 'oi', status: '진행 중', netPct: null, nowPrice: null });
+  });
+  it('reads proposals when present', () => {
+    const b = boardOf([], [], [{ id: 'E-1', symbol: 'ARIAUSDT', created_kst: '2026-11-12T01:00:00+09:00', entry: 0.28 }], close, null, '2026-11-12T01:00:00+09:00');
+    expect(b).toMatchObject({ entryState: 'ready', rows: [{ kind: 'entry', coin: 'ARIA', signalPrice: 0.28 }] });
   });
 });
 

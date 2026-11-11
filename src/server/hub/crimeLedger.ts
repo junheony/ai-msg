@@ -7,7 +7,7 @@
  */
 import { open, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
-import type { CrimeBadge, CrimeCaseDetail, CrimeCaseRow, CrimeDisplayKind, CrimeFact, CrimePhase, CrimePhaseKey, CrimePredictionCard, CrimeRuleCard, CrimeSideMetric, CrimeView } from '../../shared/crime-types';
+import type { CrimeBoard, CrimeBadge, CrimePredKind, CrimePredRow, CrimePredStatus, CrimeCaseDetail, CrimeCaseRow, CrimeDisplayKind, CrimeFact, CrimePhase, CrimePhaseKey, CrimePredictionCard, CrimeRuleCard, CrimeSideMetric, CrimeView } from '../../shared/crime-types';
 
 export const CRIME_PATH = '/api/hub/crime-ledger';
 export const CRIME_CASE_PREFIX = `${CRIME_PATH}/case/`;
@@ -154,6 +154,41 @@ export function predictionCard(preds: Rec[], scores: Rec[]): CrimePredictionCard
   };
 }
 
+const KST_MS = 9 * 3600_000;
+export const kstIso = (ms: number): string => `${new Date(ms + KST_MS).toISOString().slice(0, 19)}+09:00`;
+const KIND_OF: Record<string, CrimePredKind> = { I: 'ignite', W: 'oi', X: 'exhaust' };
+/** 적중 = any scored window hit; 실패 = 72h scored, none hit; 만료 = 72h passed (+6h) with no 72h score; else 진행 중. */
+export function predStatus(closeMs: number | null, wins: { w: number; hit: boolean }[], nowMs: number): CrimePredStatus {
+  if (wins.some((x) => x.hit)) return '적중';
+  if (wins.some((x) => x.w === 72)) return '실패';
+  return closeMs !== null && nowMs > closeMs + 78 * 3600_000 ? '만료' : '진행 중';
+}
+/** The 예측 기록 table: frozen predictions joined with their scores. 7일·고점 대비·점수 are not recorded by the frozen cron → null (shown 「—」). */
+export function boardOf(preds: Rec[], scores: Rec[], proposals: Rec[], nowMs: number, cronT: string | null, entryT: string | null): CrimeBoard {
+  const sc = new Map<string, Rec[]>();
+  for (const s of scores) if (typeof s.id === 'string') sc.set(s.id, [...(sc.get(s.id) ?? []), s]);
+  const rows: CrimePredRow[] = [];
+  for (const p of preds) {
+    const id = str(p.id, 80), kind = KIND_OF[str(p.rule, 2) ?? ''], frozen = str(p.frozen_kst, 40), symbol = str(p.symbol, 24);
+    if (!id || !kind || !frozen || !symbol) continue;
+    const mine = sc.get(id) ?? [], f = rec(p.features), entry = num(p.entry_price), close = num(p.signal_close_ms);
+    const last = [...mine].sort((a, b) => (num(b.window) ?? 0) - (num(a.window) ?? 0))[0];
+    const ret = last ? num(last.ret_close) : null;
+    rows.push({
+      id, kind, coin: symbol.replace(/USDT$/, ''), day: frozen.slice(0, 10), frozenKst: frozen, signalPrice: entry, fromHighPct: null, weekPct: null, volX: num(f?.qv_x_median168), score: null,
+      nowPrice: entry !== null && ret !== null ? entry * (1 + ret) : null, netPct: kind === 'oi' ? null : num(last?.net_ev),
+      status: predStatus(close, mine.flatMap((s) => (typeof s.hit === 'boolean' && num(s.window) !== null ? [{ w: num(s.window)!, hit: s.hit }] : [])), nowMs),
+    });
+  }
+  for (const p of proposals) {
+    const id = str(p.id, 80) ?? `E-${rows.length}`, symbol = str(p.symbol, 24), frozen = str(p.created_kst, 40) ?? str(p.frozen_kst, 40);
+    if (!symbol || !frozen) continue;
+    rows.push({ id, kind: 'entry', coin: symbol.replace(/USDT$/, ''), day: frozen.slice(0, 10), frozenKst: frozen, signalPrice: num(p.entry), fromHighPct: null, weekPct: null, volX: null, score: null, nowPrice: null, netPct: null, status: '진행 중' });
+  }
+  rows.sort((a, b) => b.frozenKst.localeCompare(a.frozenKst));
+  return { todayKst: kstIso(nowMs).slice(0, 10), updatedKst: cronT, entryUpdatedKst: entryT, entryState: proposals.length ? 'ready' : 'none', rows };
+}
+
 function reportSections(md: string): { title: string; body: string }[] {
   const out: { title: string; body: string }[] = [];
   let cur: { title: string; lines: string[] } | null = null;
@@ -180,17 +215,18 @@ async function insideFile(dir: string, name: string): Promise<string | null> {
   } catch { return null; }
 }
 
-export function createCrimeLedger(deps: { root: string }): CrimeService {
-  const root = path.resolve(deps.root);
+export function createCrimeLedger(deps: { root: string; proposalsRoot?: string; now?: () => number }): CrimeService {
+  const root = path.resolve(deps.root), propRoot = deps.proposalsRoot ? path.resolve(deps.proposalsRoot) : null, nowMs = deps.now ?? Date.now;
   const empty = (state: 'missing' | 'pending', note: string): CrimeView => ({
     state, note, generatedKst: null, periodText: '', universeText: '', definitions: { ...DEFINITIONS }, conclusion: [], rules: ruleCards(null),
-    predictions: predictionCard([], []), counts: { total: 0, inPeriod: 0, sustained: 0, spike: 0, dump: 0, byStrategy: [] }, cases: [], report: [],
+    predictions: predictionCard([], []), board: boardOf([], [], [], nowMs(), null, null), counts: { total: 0, inPeriod: 0, sustained: 0, spike: 0, dump: 0, byStrategy: [] }, cases: [], report: [],
   });
   return {
     async view() {
-      const [lj, wf, rep, pl, sl] = await Promise.all([
+      const [lj, wf, rep, pl, sl, cl, el] = await Promise.all([
         readJson(path.join(root, 'cases_ledger.json')), readJson(path.join(root, 'walkforward.json')), readText(path.join(root, 'REPORT.md'), MAX_REPORT),
         readTailLines(path.join(root, 'predictions', 'predictions.jsonl')), readTailLines(path.join(root, 'predictions', 'scores.jsonl')),
+        readTailLines(path.join(root, 'predictions', 'cron.log')), propRoot ? readTailLines(path.join(propRoot, 'predictions', 'predictions.jsonl')) : Promise.resolve(null),
       ]);
       if (!lj) return empty('missing', '분석 진행 중 — 아직 원장 파일이 없어요');
       const cases = arr(lj.cases).flatMap((c) => { const o = rowOf(c); return o ? [o] : []; });
@@ -210,7 +246,8 @@ export function createCrimeLedger(deps: { root: string }): CrimeService {
         state: cases.length ? 'ready' : 'pending', note: cases.length ? null : '원장이 비어 있어요', generatedKst: str(lj.generated_kst, 40), periodText,
         universeText: `크라임 레이더 선물 ${num(uni?.n_perp_snapshot) ?? '—'}종목 스냅샷(${str(uni?.snapshot, 20) ?? '—'}) + 별도 상장 종목 · 데이터 있는 ${num(uni?.n_symbols_with_data) ?? '—'}종목, 소형주 포함 전부 동일 규칙`,
         definitions: { ...DEFINITIONS }, conclusion: conclusionLines(counts, cards, periodText), rules: cards,
-        predictions: predictionCard(jsonLines(pl), jsonLines(sl)), counts, cases, report: rep ? reportSections(rep) : [],
+        predictions: predictionCard(jsonLines(pl), jsonLines(sl)), counts,
+        board: boardOf(jsonLines(pl), jsonLines(sl), jsonLines(el), nowMs(), str(jsonLines(cl).pop()?.t, 40), str(jsonLines(el).pop()?.frozen_kst, 40)), cases, report: rep ? reportSections(rep) : [],
       };
     },
     async detail(id) {

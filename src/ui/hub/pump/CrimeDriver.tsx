@@ -4,9 +4,9 @@
  * Read-only; a past analysis and frozen forecasts, never an order.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CrimeCaseDetail, CrimeCaseRow, CrimePredictionCard, CrimeRuleCard, CrimeView } from '../../../shared/crime-types';
+import type { CrimeBoard, CrimeCaseDetail, CrimeCaseRow, CrimeRuleCard, CrimeView } from '../../../shared/crime-types';
 import { CRIME_POLL_MS, liveCrimeApi, type CrimeApi } from './crimeApi';
-import { KIND_CLASS, bigPct, chartKindLabel, chartUrl, countsOf, filterCases, gainText, hoursText, kstDay, kstShort, pumpHashCase, retraceText, signedPct, sparkPoints, type CaseFilter } from './crimeModel';
+import { KIND_CLASS, PRED_KINDS, bigPct, kindLabel, predCards, predDays, predRows, predTabCount, priceText, waitText, type PredTab, chartKindLabel, chartUrl, countsOf, filterCases, gainText, hoursText, kstDay, kstShort, pumpHashCase, retraceText, signedPct, sparkPoints, type CaseFilter } from './crimeModel';
 import './crime.css';
 
 function useCrime(api: CrimeApi): { view: CrimeView | null; error: string | null } {
@@ -34,19 +34,49 @@ function RuleCard({ r }: { r: CrimeRuleCard }) {
     </article>
   );
 }
-function PredCard({ p }: { p: CrimePredictionCard }) {
-  const rate = (h: { n: number; hits: number; pct: number | null }) => (h.pct === null ? '채점 전' : `${bigPct(h.pct, 0)} (${h.hits}/${h.n})`);
+const STATUS_CLASS: Record<string, string> = { 적중: 'ok', '진행 중': 'wait', 실패: 'bad', 만료: 'old' };
+function PredBoard({ board }: { board: CrimeBoard }) {
+  const days = predDays(board), [day, setDay] = useState(board.todayKst), [tab, setTab] = useState<PredTab>('all');
+  const rows = predRows(board, day, tab);
+  const pct = (v: number | null) => (v === null ? '—' : signedPct(v));
   return (
-    <article className="cr-card cr-pred" data-testid="crime-pred" aria-label="Crime 예측 기록">
-      <header><h3>Crime 예측 기록</h3><span className={`cr-badge ${p.state === 'running' ? 'b-ok' : 'b-wait'}`}>{p.state === 'running' ? '기록 중' : '아직 비어 있음'}</span></header>
-      <div className="cr-pgrid">
-        <div><small>열린 예측</small><b>{p.open}</b></div>
-        <div><small>24시간 적중</small><b>{rate(p.hit24)}</b></div>
-        <div><small>72시간 적중</small><b>{rate(p.hit72)}</b></div>
+    <section className="cr-pred" data-testid="crime-pred" aria-label="Crime 예측 기록">
+      <h3>Crime 예측 기록</h3>
+      <div className="cr-kcards" data-testid="crime-pred-cards">
+        {predCards(board).map((c) => (
+          <article key={c.kind} className="cr-kcard" data-testid={`crime-pred-${c.kind}`} aria-label={c.label}>
+            <header><h4>{c.label}</h4><small>오늘</small></header>
+            <b className="cr-kbig">{c.today}<i>건</i></b>
+            <p className="cr-kdef">{c.plain}</p>
+            <p className="cr-kupd faint">마지막 갱신 {c.updated}</p>
+          </article>
+        ))}
       </div>
-      <p className="cr-cap">최근 동결 {p.latestKst ? `${kstShort(p.latestKst)} KST` : '없음'} · 누적 {p.total}건</p>
-      <p className="cr-cap faint">{p.note}</p>
-    </article>
+      <div className="cr-bar">
+        <label className="cr-day">보고 날짜 <select value={day} onChange={(e) => setDay(e.target.value)} data-testid="crime-pred-day">{days.map((d) => <option key={d} value={d}>{d}{d === board.todayKst ? ' (오늘)' : ''}</option>)}</select></label>
+        <div className="cr-filter" role="tablist" aria-label="유형">
+          {([['all', '전체'], ...PRED_KINDS.map((k) => [k.kind, k.label])] as [PredTab, string][]).map(([t, l]) => <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{l} {predTabCount(board, day, t)}</button>)}
+        </div>
+      </div>
+      <div className="cr-ptable" data-testid="crime-pred-table">
+        <table>
+          <thead><tr>{['코인', '신호가', '고점 대비', '7일', '거래량배수', '점수', '현재가', '수익(비용 후)', '상태'].map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} data-testid={`crime-pred-row-${r.id}`}>
+                <th scope="row"><b>{r.coin}</b><small>{kindLabel(r.kind)} · {kstShort(r.frozenKst).slice(6)}</small></th>
+                <td className="num">{priceText(r.signalPrice)}</td><td className="num">{pct(r.fromHighPct)}</td><td className="num">{pct(r.weekPct)}</td>
+                <td className="num">{r.volX === null ? '—' : `${r.volX.toFixed(1)}배`}</td><td className="num">{r.score === null ? '—' : r.score.toFixed(0)}</td>
+                <td className="num">{waitText(r, r.nowPrice === null ? null : priceText(r.nowPrice))}</td>
+                <td className={`num ${r.netPct !== null && r.netPct < 0 ? 'neg' : r.netPct !== null ? 'pos' : ''}`}>{r.kind === 'oi' ? '—' : waitText(r, r.netPct === null ? null : pct(r.netPct))}</td>
+                <td><span className={`cr-badge b-${STATUS_CLASS[r.status]}`}>{r.status}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {rows.length === 0 && <div className="faint cr-none" data-testid="crime-pred-none">{tab === 'entry' ? '타점 제안은 아직 없어요' : '이 날짜·유형의 기록이 없어요'}</div>}
+      </div>
+    </section>
   );
 }
 function Spark({ vals }: { vals: number[] }) {
@@ -99,7 +129,8 @@ export function CrimeDriver({ api = liveCrimeApi, hash = '' }: { api?: CrimeApi;
         <>
           <div className="cr-defs" data-testid="crime-defs"><p>{view.definitions.sustained}</p><p>{view.definitions.spike}</p></div>
           <ol className="cr-concl" data-testid="crime-conclusion">{view.conclusion.map((l) => <li key={l}>{l}</li>)}</ol>
-          <div className="cr-cards" data-testid="crime-cards">{view.rules.map((r) => <RuleCard key={r.id} r={r} />)}<PredCard p={view.predictions} /></div>
+          <PredBoard board={view.board} />
+          <div className="cr-cards" data-testid="crime-cards">{view.rules.map((r) => <RuleCard key={r.id} r={r} />)}</div>
           <div className="cr-bar">
             <div className="cr-filter" role="tablist" aria-label="분류">
               {(['all', '지속 펌핑', '단발 스파이크', '급락'] as const).map((f) => <button key={f} type="button" role="tab" aria-selected={filter === f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>{f === 'all' ? '전체' : f} {counts[f]}</button>)}

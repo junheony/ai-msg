@@ -23,10 +23,18 @@ export interface CrimePredictionCard {
   hit24: { n: number; hits: number; pct: number | null }; hit72: { n: number; hits: number; pct: number | null };
   latestKst: string | null; byRule: { rule: string; total: number }[];
 }
+/** 예측 기록 보드: one row per frozen signal (점화 / OI 선적립 / 고점 소진 / 타점 제안). */
+export type CrimePredKind = 'ignite' | 'oi' | 'exhaust' | 'entry';
+export type CrimePredStatus = '적중' | '진행 중' | '실패' | '만료';
+export interface CrimePredRow {
+  id: string; kind: CrimePredKind; coin: string; day: string; frozenKst: string; signalPrice: number | null;
+  fromHighPct: number | null; weekPct: number | null; volX: number | null; score: number | null; nowPrice: number | null; netPct: number | null; status: CrimePredStatus;
+}
+export interface CrimeBoard { todayKst: string; updatedKst: string | null; entryUpdatedKst: string | null; entryState: 'none' | 'ready'; rows: CrimePredRow[] }
 export interface CrimeView {
   state: CrimeState; note: string | null; generatedKst: string | null; periodText: string; universeText: string;
   definitions: { sustained: string; spike: string };
   conclusion: string[]; rules: CrimeRuleCard[]; predictions: CrimePredictionCard;
   counts: { total: number; inPeriod: number; sustained: number; spike: number; dump: number; byStrategy: { label: string; n: number }[] };
-  cases: CrimeCaseRow[]; report: { title: string; body: string }[];
+  board: CrimeBoard; cases: CrimeCaseRow[]; report: { title: string; body: string }[];
 }
