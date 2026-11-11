@@ -1,7 +1,7 @@
 /* 실시간 플로우 감시 — big number cards, quiet chrome; hub tokens only. */
 .fw-add { margin-left: auto; display: inline-flex; gap: 6px; }
 .fw-add input, .fw-set input { height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--glass-line); background: var(--bg); color: var(--fg-strong); font-family: var(--hub-font); font-size: var(--fs-sm); min-width: 0; }
-.fw-add input { width: 170px; }
+.fw-add input { width: 200px; }
 .fw-add button, .fw-tools button, .fw-set button { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--glass-line); background: var(--glass); color: var(--fg-strong); font-family: var(--hub-font); font-size: var(--fs-xs); font-weight: 600; cursor: pointer; white-space: nowrap; }
 .fw-add button:hover:not(:disabled), .fw-tools button:hover:not(:disabled), .fw-set button:hover:not(:disabled) { border-color: var(--line-strong); }
 .fw-add button:disabled, .fw-tools button:disabled, .fw-set button:disabled { opacity: .5; cursor: default; }

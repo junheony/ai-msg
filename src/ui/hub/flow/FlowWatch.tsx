@@ -340,7 +340,7 @@ export function FlowWatch({ api = liveFlowApi }: { api?: FlowApi }) {
         <span className="sec-title">실시간 플로우 감시</span>
         <span className="n tr-note">{snap ? `${snap.egress ? `${snap.egress} 경유 · ` : ''}${FLOW_POLL_MS / 1000}초마다 갱신 · 실시간 최대 ${FLOW_MAX_SYMBOLS}개` : '불러오는 중…'}</span>
         <form className="fw-add" onSubmit={(e) => { void add(e); }}>
-          <input value={sym} onChange={(e) => setSym(e.target.value)} placeholder="감시 universe 검색 (예: BTC)" aria-label="추가할 심볼" list="fw-universe" autoComplete="off" spellCheck={false} maxLength={24} />
+          <input value={sym} onChange={(e) => setSym(e.target.value)} placeholder="종목 검색 (예: BTC)" aria-label="추가할 심볼" list="fw-universe" autoComplete="off" spellCheck={false} maxLength={24} />
           <datalist id="fw-universe">{hints.map((h) => <option key={h} value={h.replace(/USDT$/, '')} label={h} />)}</datalist>
           <button type="submit" disabled={busy || !sym.trim() || !snap}>{busy ? '확인 중…' : '추가'}</button>
         </form>
