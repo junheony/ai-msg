@@ -56,7 +56,8 @@ class Runner {
   hourly: Candle[] = []; m15: Candle[] = []; m5: Candle[] = []; m1: Candle[] = []; daily: Candle[] = []; targetsAt: number | null = null;
   spotState: FlowSpotView['state'] = 'loading'; spotSymbol: string | null = null; private spotTry = 0; private wallAt = 0;
   fundingRate: number | null = null; fundingNext: number | null = null;
-  oiValue: number | null = null; oiHist: { t: number; v: number }[] = [];
+  /** OI in USDT (shown) and in contracts (coins) — changes and ratios use the coins, so a price move alone is not an OI move (D3). */
+  oiValue: number | null = null; oiQty: number | null = null; oiHist: { t: number; v: number }[] = []; oiHistQty: { t: number; v: number }[] = [];
   depthAt: number | null = null;
   events: FlowEvent[] = [];
   private alert: FlowAlertState = { over: 0, firedAt: 0 };
@@ -200,13 +201,16 @@ class Runner {
   private async oi(): Promise<void> {
     const j = await this.pool.getJson(api('/fapi/v1/openInterest', { symbol: this.cfg.symbol })) as { openInterest?: string };
     const q = num(j?.openInterest), px = this.mark ?? this.price;
+    if (q !== null) this.oiQty = q;
     if (q !== null && px !== null) this.oiValue = q * px;
   }
   private async oiHistory(): Promise<void> {
-    const rows = await this.pool.getJson(api('/futures/data/openInterestHist', { symbol: this.cfg.symbol, period: '5m', limit: 300 })) as { sumOpenInterestValue?: string; timestamp?: number }[];
+    const rows = await this.pool.getJson(api('/futures/data/openInterestHist', { symbol: this.cfg.symbol, period: '5m', limit: 300 })) as { sumOpenInterest?: string; sumOpenInterestValue?: string; timestamp?: number }[];
     if (!Array.isArray(rows)) return;
     const h = rows.flatMap((r) => { const v = num(r.sumOpenInterestValue), t = num(r.timestamp); return v !== null && t !== null ? [{ t, v }] : []; }).sort((a, b) => a.t - b.t);
-    if (h.length) this.oiHist = h;
+    const hq = rows.flatMap((r) => { const v = num(r.sumOpenInterest), t = num(r.timestamp); return v !== null && t !== null ? [{ t, v }] : []; }).sort((a, b) => a.t - b.t);
+    if (h.length) { this.oiHist = h; this.oiHistQty = hq; }
+    if (this.oiQty === null && hq.length) this.oiQty = hq[hq.length - 1]!.v;
     if (this.oiValue === null && h.length) this.oiValue = h[h.length - 1]!.v;
   }
   /** 1h candles (swings; every 5 min), 15m candles (the chart's default view) and 1d candles (swings + volume profile across past cycles; hourly). Weight 2 each. */
@@ -280,9 +284,9 @@ class Runner {
     const now = this.now(), px = this.price ?? this.mark;
     const live = !this.stopped && this.price !== null;
     const bands = px !== null && this.book.ready ? depthBands(this.book, px) : null;
-    const oiNow = this.oiValue;
-    const c1 = oiNow === null ? null : changeOver(this.oiHist, oiNow, now, HOUR), c24 = oiNow === null ? null : changeOver(this.oiHist, oiNow, now, 24 * HOUR);
-    const rows = oiPriceRows(this.oiHist, oiNow, px, (t) => this.spark.at(t), now);
+    const oiNow = this.oiValue, oiQ = this.oiQty;
+    const c1 = oiQ === null ? null : changeOver(this.oiHistQty, oiQ, now, HOUR), c24 = oiQ === null ? null : changeOver(this.oiHistQty, oiQ, now, 24 * HOUR);
+    const rows = oiPriceRows(this.oiHistQty, oiQ, px, (t) => this.spark.at(t), now);
     const last24 = this.hourly.slice(-24), hi24 = last24.length ? Math.max(...last24.map((c) => c.h)) : null, lo24 = last24.length ? Math.min(...last24.map((c) => c.l)) : null;
     const large = this.large.summary(now, hi24 === null ? px : Math.max(hi24, px ?? 0), lo24 === null ? px : Math.min(lo24, px ?? Infinity));
     const p1h = px !== null ? this.spark.at(now - HOUR) : null;
@@ -301,7 +305,7 @@ class Runner {
       large: { threshold: large.threshold, sample: large.sample, m5: large.m5, m15: large.m15, recent: large.recent },
       fundingView: fundingCrowding(this.fundingRate, this.mark, this.index, px !== null && p1h !== null && p1h > 0 ? px / p1h - 1 : null),
       targets,
-      driver: buildDriver({ price: px, bids: this.book.ready ? this.book.bids : new Map(), asks: this.book.ready ? this.book.asks : new Map(), levels: targets.levels, m5: live ? this.agg.window(now, WINDOW_MS.m5) : null, m15: live ? this.agg.window(now, 15 * 60_000) : null, hist: this.oiHist, hourly: this.hourly, oiNow, large15: large.threshold === null ? null : large.m15 }),
+      driver: buildDriver({ price: px, bids: this.book.ready ? this.book.bids : new Map(), asks: this.book.ready ? this.book.asks : new Map(), levels: targets.levels, m5: live ? this.agg.window(now, WINDOW_MS.m5) : null, m15: live ? this.agg.window(now, 15 * 60_000) : null, hist: this.oiHistQty, hourly: this.hourly, oiNow: oiQ, large15: large.threshold === null ? null : large.m15 }),
     };
   }
   prune(): void { this.agg.prune(this.now()); this.spotAgg.prune(this.now()); this.large.prune(this.now()); }

@@ -26,12 +26,20 @@ describe('FlowAgg', () => {
     const asOf = T0 + 60_000;
     a.setKline(T0, 1000, 700, asOf); // 700 buy / 300 sell over the minute
     expect(a.window(asOf - 1, WINDOW_MS.m1)).toMatchObject({ buy: 700, sell: 300 });
-    // live trades that overlap the same buckets do not add on top: the larger source wins per bucket
+    // live trades that overlap the same minute do not add on top: the larger source wins per minute
     a.addTrade(T0 + 1_000, 50, false);
     expect(a.window(asOf - 1, WINDOW_MS.m1).buy).toBe(700);
-    // a bucket the live stream saw more of than the kline spread takes the live value
-    a.addTrade(T0 + 2_000, 500, false);
-    expect(a.window(asOf - 1, WINDOW_MS.m1).buy).toBeCloseTo(700 - 700 / 6 + 550, 6);
+    // a minute the live stream saw more of than the kline takes the live values only
+    a.addTrade(T0 + 2_000, 1500, false);
+    expect(a.window(asOf - 1, WINDOW_MS.m1)).toMatchObject({ buy: 1550, sell: 0 });
+  });
+  it('D2: one big trade in the first 10 s of a minute is counted once, not once live and again in the kline spread', () => {
+    const a = new FlowAgg();
+    const asOf = T0 + 60_000;
+    a.addTrade(T0 + 1_000, 600_000, false);
+    a.setKline(T0, 600_000, 600_000, asOf);
+    expect(a.window(asOf - 1, WINDOW_MS.m1)).toMatchObject({ buy: 600_000, sell: 0, net: 600_000 });
+    expect(a.window(asOf - 1, WINDOW_MS.m5).buy).toBe(600_000);
   });
   it('a still-open minute is spread only over the part elapsed', () => {
     const a = new FlowAgg();

@@ -91,7 +91,7 @@ describe('flow watch service', () => {
     const r = rig((p) => {
       if (p === '/fapi/v1/klines') return Array.from({ length: 61 }, (_, i) => [minute - (60 - i) * 60_000, '0', '0', '0', String(0.2 + i / 1000), '0', 0, '1000', 0, '0', '600', '0']);
       if (p === '/fapi/v1/openInterest') return { openInterest: '1000000' };
-      if (p === '/futures/data/openInterestHist') return Array.from({ length: 300 }, (_, i) => ({ timestamp: T0 - (299 - i) * 300_000, sumOpenInterestValue: String(i < 288 ? 200_000 : 250_000) }));
+      if (p === '/futures/data/openInterestHist') return Array.from({ length: 300 }, (_, i) => ({ timestamp: T0 - (299 - i) * 300_000, sumOpenInterestValue: String(i < 288 ? 200_000 : 250_000), sumOpenInterest: String(i < 288 ? 750_000 : 900_000) }));
       return {};
     });
     const now = T0 + 59_999; // the last second of a minute: the 1 h window is exactly 60 whole minutes
@@ -102,10 +102,11 @@ describe('flow watch service', () => {
     expect(v.windows!.h1.buy).toBeCloseTo(60 * 600, 3); expect(v.windows!.h1.sell).toBeCloseTo(60 * 400, 3);
     expect(v.spark.length).toBe(60); expect(v.spark[v.spark.length - 1]).toBeCloseTo(0.26, 9);
     expect(v.price).toBeCloseTo(0.26, 9); // before the first trade, the last kline close
-    // current OI = qty · price (no mark yet → price 0.26); against the 5m history: 1h ago 200k, 24h ago 200k
+    // shown OI = qty · price (no mark yet → price 0.26); the change is in contracts (D3): 1h and 24h ago 750k coins → 1M now.
+    // (In dollars the same history, 200k → 260k, would read +30 %: that part is the price, not new positions.)
     expect(v.oi.value).toBeCloseTo(260_000, 6);
-    expect(v.oi.change1h).toBeCloseTo(0.3, 6);
-    expect(v.oi.change24h).toBeCloseTo(0.3, 6);
+    expect(v.oi.change1h).toBeCloseTo(1_000_000 / 750_000 - 1, 6);
+    expect(v.oi.change24h).toBeCloseTo(1_000_000 / 750_000 - 1, 6);
     expect(v.heat.some((h) => h.key === 'oi')).toBe(true);
     svc.stop();
   });

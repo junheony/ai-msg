@@ -16,8 +16,8 @@ const KEEP_MS = WINDOW_MS.h1 + 2 * MINUTE;
 interface Bucket { b: number; s: number }
 /**
  * Taker buy / sell USDT in 10 s buckets from two sources: live aggTrades (exact, but only since the stream opened) and 1m
- * klines (taker-buy quote volume, spread over the minute — covers before the stream and heals gaps). A bucket takes the
- * larger of the two, so the same trade is never counted twice and a late-joining stream is topped up by the klines.
+ * klines (taker-buy quote volume, spread over the minute — covers before the stream and heals gaps). A minute takes the
+ * larger of the two PER MINUTE, so the same trade is never counted twice and a late-joining stream is topped up by the klines.
  */
 export class FlowAgg {
   private live = new Map<number, Bucket>();
@@ -45,10 +45,27 @@ export class FlowAgg {
   }
   window(now: number, ms: number): FlowWindowView {
     const last = Math.floor(now / BUCKET_MS), first = last - Math.round(ms / BUCKET_MS) + 1;
+    const per = MINUTE / BUCKET_MS;
+    // the source is chosen per MINUTE, not per bucket: a trade seen in one 10 s bucket of the live stream sits in all six
+    // buckets of the kline spread, so a per-bucket max counted it twice (D2)
+    const liveWins = new Map<number, boolean>();
+    const useLive = (m: number): boolean => {
+      let w = liveWins.get(m);
+      if (w === undefined) {
+        let lv = 0, kv = 0;
+        for (let i = 0; i < per; i++) {
+          const a = this.live.get(m * per + i), c = this.kl.get(m * per + i);
+          if (a) lv += a.b + a.s;
+          if (c) kv += c.b + c.s;
+        }
+        w = lv >= kv;
+        liveWins.set(m, w);
+      }
+      return w;
+    };
     let buy = 0, sell = 0;
     for (let k = first; k <= last; k++) {
-      const a = this.live.get(k), c = this.kl.get(k);
-      const x = a && c ? (a.b + a.s >= c.b + c.s ? a : c) : a ?? c;
+      const x = (useLive(Math.floor(k / per)) ? this.live : this.kl).get(k);
       if (x) { buy += x.b; sell += x.s; }
     }
     return { buy, sell, net: buy - sell };
