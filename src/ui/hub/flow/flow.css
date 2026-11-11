@@ -224,7 +224,8 @@
   .fw-fit .fw-blk h4 { font-size: var(--fs-xs); }
   .fw-fit .fw-l2 .fw-chart { flex: 1 1 0; height: auto !important; min-height: 0; }
   .fw-fit .fw-edge { overflow: hidden; }
-  .fw-fit .fw-l3-body { max-height: 34vh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .fw-fit .fw-panel > .fw-l2 { min-height: 190px; }
+  .fw-fit .fw-l3-body { max-height: 26vh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
   .fw-fit .fw-l3-body .fw-card { display: flex; flex-direction: column; padding: 6px 10px; }
   .fw-fit .fw-l3-body .fw-tbl .row { padding: 1px 0; }
   .fw-fit .fw-l3-body .fw-events { max-height: none; }
@@ -236,7 +237,7 @@
 
 /* 운전 뷰 — 전부 추정. 세 칸(스윕 비용 · 청산 밀집 · 분산 점수), 칸 안에서만 스크롤. */
 .fw-est { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 5px; font-style: normal; font-size: var(--fs-2xs); font-weight: 700; color: var(--hub-warn); background: color-mix(in srgb, var(--hub-warn) 14%, transparent); vertical-align: 1px; }
-.fw-driver { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.25fr) minmax(0, 1.45fr) minmax(0, 1fr); gap: 4px 10px; min-width: 0; }
+.fw-driver { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 8px 14px; min-width: 0; }
 .fw-driver .fw-dnote { grid-column: 1 / -1; font-size: var(--fs-2xs); gap: 0 14px; }
 .fw-driver .fw-dnote:empty { display: none; }
 .fw-dcol { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -247,10 +248,9 @@
 @media (min-width: 900px) and (min-height: 680px) { .fw-dcol .fw-liqcol .row { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; } .fw-dcol .fw-liqcol .row > .kind { display: none; } }
 .fw-dcol .fw-liqcol .row.head { grid-template-columns: minmax(0, 1fr); }
 .fw-dcol .fw-tbl .row > span { overflow-wrap: anywhere; }
-.fw-dcol .fw-tbl.fw-sweep .row { grid-template-columns: minmax(0, 1.5fr) minmax(0, .85fr) minmax(0, 1fr); gap: 4px; }
+.fw-dcol .fw-tbl.fw-sweep .row { grid-template-columns: minmax(0, 1fr) max-content max-content; gap: 4px 10px; }
+.fw-dcol .fw-tbl.fw-sweep .row > span:nth-child(n+2) { white-space: nowrap; overflow-wrap: normal; text-align: right; }
 .fw-dscore { display: flex; align-items: baseline; gap: 10px; }
 .fw-dscore .big { font-family: var(--hub-font); font-size: 32px; font-weight: 700; line-height: 1; color: var(--fg-strong); font-variant-numeric: tabular-nums; }
 .fw-dscore .big.warn, .fw-dscore .kind.warn { color: var(--hub-warn); } .fw-dscore .big.neg, .fw-dscore .kind.neg { color: var(--hub-bad); }
 .fw-dscore .kind { font-weight: 700; }
-@media (max-width: 900px) { .fw-driver { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
-@media (max-width: 560px) { .fw-driver { grid-template-columns: minmax(0, 1fr); } }
