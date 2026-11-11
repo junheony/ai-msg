@@ -10,7 +10,8 @@ import { readReplayPrefs } from '../replay/history';
 import { FLOW_POLL_MS, liveFlowApi, type FlowApi } from './api';
 import { age, buyShare, clock, depthScale, DISTRIBUTION_LABEL, DISTRIBUTION_TONE, EVENT_LABEL, eventText, eventTone, evictCandidate, fundingNote, imbalance, levelRows, minutesText, partText, sweepCostText, levelsText, OI_KIND_LABEL, OI_KIND_TONE, parseAmount, parseLevels, pct, price, qty, searchUniverse, SPOT_FLAG_LABEL, SPOT_FLAG_TONE, tone, until, usd, usdt, WALL_STATE_LABEL, wallEventText, wallSideLabel } from './flowModel';
 import { buildVerdict, edgeItems, freshKeys, type EdgeItem, type LevelRef } from './flowVerdict';
-import { TargetChart } from './TargetChart';
+import { ProposalCards } from './ProposalCards';
+import { readTf, saveTf, TargetChart, TFS, type Tf } from './TargetChart';
 import './flow.css';
 
 const FEED_LABEL: Record<FlowSymbolView['feed'], string> = { ws: '실시간', poll: '폴링', connecting: '연결 중', down: '끊김' };
@@ -293,8 +294,9 @@ function EdgeColumn({ items, fresh }: { items: EdgeItem[]; fresh: Set<string> })
 
 type TabKey = 'driver' | 'depth' | 'flow' | 'oi' | 'large' | 'levels' | 'events';
 
-function Panel({ v, now, onSave, onRemove, canRemove, candleColors }: { v: FlowSymbolView; now: number; onSave: (c: FlowSymbolCfg) => Promise<void>; onRemove: () => void; canRemove: boolean; candleColors: ReturnType<typeof readReplayPrefs>['candleColors'] }) {
-  const [editing, setEditing] = useState(false), [tab, setTab] = useState<TabKey | null>(null);
+function Panel({ v, now, proposals, onSave, onRemove, canRemove, candleColors }: { v: FlowSymbolView; now: number; proposals: FlowSnapshot['proposals']; onSave: (c: FlowSymbolCfg) => Promise<void>; onRemove: () => void; canRemove: boolean; candleColors: ReturnType<typeof readReplayPrefs>['candleColors'] }) {
+  const [editing, setEditing] = useState(false), [tab, setTab] = useState<TabKey | null>(null), [tf, setTf] = useState<Tf>(() => readTf(v.symbol));
+  const pickTf = (x: Tf) => { setTf(x); saveTf(v.symbol, x); };
   const prev = useRef<number | null>(null), dir = useRef<'' | 'up' | 'down'>('');
   if (v.price !== null && prev.current !== null && v.price !== prev.current) dir.current = v.price > prev.current ? 'up' : 'down';
   prev.current = v.price;
@@ -333,11 +335,13 @@ function Panel({ v, now, onSave, onRemove, canRemove, candleColors }: { v: FlowS
       {editing && <Settings cfg={v.cfg} onSave={onSave} onClose={() => setEditing(false)} />}
 
       <Hero v={v} />
+      <ProposalCards list={proposals ?? []} symbol={v.symbol} now={now} />
 
       <div className={`fw-l2 ${edge.length > 0 ? 'with-edge' : ''}`}>
         <section className="fw-blk a-chart" aria-label="목표가 후보 차트">
-          <h4 title={`이전 고저점·매물대를 띠로 그려요 · 띠에 마우스를 올리면 설명${t.plan ? '' : " · 진입가·손절가를 '레벨 · 알림 설정'에 적으면 1.5R · 2R · 3R 목표도 그려요"}`}>목표가 후보 <small>15분봉 · 최근 12시간 · 휠로 확대·축소</small></h4>
-          {candles ? <TargetChart targets={t} candleColors={candleColors} /> : <div className="fw-none">캔들을 불러오는 중</div>}
+          <h4 title={`이전 고저점·매물대를 띠로 그려요 · 띠에 마우스를 올리면 설명${t.plan ? '' : " · 진입가·손절가를 '레벨 · 알림 설정'에 적으면 1.5R · 2R · 3R 목표도 그려요"}`}>목표가 후보 <small>{tf} · 휠로 확대·축소</small>
+            <span className="fw-tfs" role="group" aria-label="차트 주기" data-testid="fw-tfs">{TFS.map((x) => <button key={x} type="button" className={tf === x ? 'on' : ''} aria-pressed={tf === x} onClick={() => pickTf(x)} data-testid={`fw-tf-${x}`}>{x}</button>)}</span></h4>
+          {candles ? <TargetChart targets={t} candleColors={candleColors} tf={tf} /> : <div className="fw-none">캔들을 불러오는 중</div>}
         </section>
         <EdgeColumn items={edge} fresh={fresh} />
       </div>
@@ -467,7 +471,7 @@ export function FlowWatch({ api = liveFlowApi }: { api?: FlowApi }) {
           </div>
         )}
         {selected && (
-          <Panel key={selected.symbol} v={selected} now={now} canRemove={cfgs.length > 1} candleColors={candleColors}
+          <Panel key={selected.symbol} v={selected} now={now} proposals={snap?.proposals} canRemove={cfgs.length > 1} candleColors={candleColors}
             onSave={(c) => save({ v: 1, symbols: cfgs.map((x) => (x.symbol === c.symbol ? c : x)) })}
             onRemove={() => { void save({ v: 1, symbols: cfgs.filter((x) => x.symbol !== selected.symbol) }).catch((x: unknown) => setAddErr(x instanceof Error ? x.message : String(x))); }} />
         )}

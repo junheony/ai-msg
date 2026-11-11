@@ -29,36 +29,60 @@ const bearish = (): FlowSymbolView => quiet({
   },
 });
 
-describe('buildVerdict', () => {
-  it('bear: wall that must hold → retouch of the support, with the OI reason, badge and action', () => {
-    const v = buildVerdict(bearish());
-    expect(v.bias).toBe('bear'); expect(v.badge).toBe('숏 우세'); expect(v.tone).toBe('neg');
-    expect(v.sentence).toBe('0.2560 매도벽 20K 못 뚫으면 0.2500 재터치 · 숏 밀어내림');
-    expect(v.action).toBe('0.2605 위 안착 전엔 롱 보류 · 숏은 거부 확인 후');
-    expect(v.support).toMatchObject({ price: 0.25, cost: 60_000, minutes: 0.5 });
-    expect(v.resistance).toMatchObject({ price: 0.2605, cost: 120_000, minutes: null });
+/** 5-minute bars (3 h back from `T`) that zig-zag through `turns`, `per` bars between turns: high/low are the bar's own open/close. */
+const zig = (turns: number[], per: number, end = T): FlowSymbolView['targets']['candles'] => {
+  const closes: number[] = [];
+  for (let i = 1; i < turns.length; i++) for (let j = 1; j <= per; j++) closes.push(turns[i - 1]! + ((turns[i]! - turns[i - 1]!) * j) / per);
+  const t0 = end - (closes.length - 1) * 300_000;
+  return closes.map((c, i) => { const o = i === 0 ? turns[0]! : closes[i - 1]!; return [t0 + i * 300_000, o, Math.max(o, c), Math.min(o, c), c]; });
+};
+/** ARIA's last 3 h: low 0.255, high 0.28, price kept turning at 0.27, last hour tight around 0.27. */
+const ARIA_TURNS = [0.262, 0.255, 0.27, 0.262, 0.27, 0.26, 0.28, 0.27, 0.2706, 0.2694, 0.2704, 0.2696, 0.2705];
+const aria = (price: number | null, over: Partial<FlowSymbolView['targets']> = {}): FlowSymbolView => {
+  const q = quiet();
+  return { ...q, price, targets: { ...q.targets, candles5: zig(ARIA_TURNS, 3), ...over } };
+};
+
+describe('buildVerdict — 근처 1–3시간 박스만', () => {
+  it('ARIA: 박스 0.255~0.28 · 중립 · 0.27 지키는지 확인 (문장 형식 고정)', () => {
+    const v = buildVerdict(aria(0.2705));
+    expect(v.sentence).toBe('박스권 0.255~0.28 · 중립 · 0.27 지키는지 확인');
+    expect(v.badge).toBe('중립'); expect(v.tone).toBe('');
+    expect(v.box).toMatchObject({ lo: 0.255, hi: 0.28, pivot: 0.27 });
+    expect(v.resistance).toMatchObject({ side: 'up', price: 0.28 }); expect(v.support).toMatchObject({ side: 'down', price: 0.255 });
   });
-  it('bull: a bid wall that holds → retouch of the resistance', () => {
+  it('far swings, volume nodes and sweep levels never reach the sentence (0.1783 / 0.3543)', () => {
     const b = bearish();
-    const v = buildVerdict({ ...b, windows: { m1: win(1, 1), m5: win(900_000, 100_000), h1: win(1, 1) }, oiPrice: [{ window: '5m', spanMin: 5, price: 0.01, oi: 0.02, kind: 'new-long' }, { window: '15m', spanMin: 15, price: 0.02, oi: 0.03, kind: 'new-long' }, { window: '1h', spanMin: 60, price: null, oi: null, kind: null }] });
-    expect(v.bias).toBe('bull'); expect(v.badge).toBe('롱 우세'); expect(v.tone).toBe('pos');
-    expect(v.sentence).toBe('0.2500 매수벽 80K 지키면 0.2605 재터치 · 신규 롱이 밀어올림');
-    expect(v.action).toContain('스윕 $120.0K 감안');
+    const far: FlowSymbolView['targets']['candles'] = [[T - 70 * 3_600_000, 0.3, 0.3543, 0.29, 0.3], [T - 60 * 3_600_000, 0.29, 0.3, 0.1783, 0.2]];
+    const v = buildVerdict({ ...aria(0.2705, { candles: far, levels: [{ id: 'hvn', kind: 'hvn', side: 'down', lo: 0.1783, hi: 0.18, price: 0.1783, label: '매물대' } as never] }), driver: b.driver, walls: b.walls });
+    expect(v.sentence).toBe('박스권 0.255~0.28 · 중립 · 0.27 지키는지 확인');
+    expect(`${v.sentence} ${v.action}`).not.toMatch(/0\.1783|0\.3543|0\.2605/);
+    expect(v.resistance?.price).toBe(0.28);
   });
-  it('mixed signals → 중립, range between support and resistance, wait', () => {
-    const v = buildVerdict({ ...bearish(), walls: [], windows: { m1: win(1, 1), m5: win(100_000, 100_000), h1: win(1, 1) }, oiPrice: [{ window: '15m', spanMin: 15, price: 0, oi: 0, kind: 'flat' }] });
-    expect(v.bias).toBe('neutral'); expect(v.badge).toBe('중립'); expect(v.tone).toBe('');
-    expect(v.sentence).toBe('0.2500–0.2605 사이 횡보'); expect(v.action).toBe('신호 엇갈림 · 관망');
+  it('a swing older than 3 h is ignored: only the last 3 h of 5-minute bars count', () => {
+    const old = zig([0.2, 0.35, 0.2], 4, T - 4 * 3_600_000);
+    const v = buildVerdict(aria(0.2705, { candles5: [...old, ...zig(ARIA_TURNS, 3)] }));
+    expect(v.sentence).toBe('박스권 0.255~0.28 · 중립 · 0.27 지키는지 확인');
   });
-  it('a high distribution score tips a flat tape bearish and is named in the action', () => {
-    const q = quiet({ driver: { label: '추정', sweep: null, liq: null, distribution: { score: 80, level: 'high', parts: { largeSell: 1, oiDrop: 1 } } } });
-    const v = buildVerdict(q);
-    expect(v.bias).toBe('bear'); expect(v.action).toContain('분산 주의');
+  it('price near the top / under the pivot / outside the box changes the stance and the verb', () => {
+    expect(buildVerdict(aria(0.2795)).sentence).toBe('박스권 0.255~0.28 · 상단 부근 · 0.27 지키는지 확인');
+    expect(buildVerdict(aria(0.2795)).action).toContain('0.28 거부 확인 후 숏');
+    expect(buildVerdict(aria(0.2565)).sentence).toBe('박스권 0.255~0.28 · 하단 부근 · 0.27 회복하는지 확인');
+    expect(buildVerdict(aria(0.285)).badge).toBe('상단 돌파'); expect(buildVerdict(aria(0.285)).tone).toBe('pos');
+    expect(buildVerdict(aria(0.25)).badge).toBe('하단 이탈'); expect(buildVerdict(aria(0.25)).tone).toBe('neg');
   });
-  it('without a book or any reading it says it is still gathering', () => {
-    const v = buildVerdict(quiet({ windows: null, oiPrice: [] }));
-    expect(v).toMatchObject({ bias: 'unknown', badge: '모으는 중', sentence: '데이터를 모으는 중', action: '판단 보류', resistance: null, support: null });
+  it('without 5 m bars it falls back to 15 m; with too few bars it says it is still gathering', () => {
+    const m15 = zig(ARIA_TURNS, 1).map((c, i, a) => [T - (a.length - 1 - i) * 900_000, c[1], c[2], c[3], c[4]] as FlowSymbolView['targets']['candles'][number]);
+    expect(buildVerdict(aria(0.2705, { candles5: undefined, candles15: m15 })).sentence).toMatch(/^박스권 0\.\d+~0\.\d+ · /);
+    expect(buildVerdict(aria(0.2705, { candles5: undefined }))).toMatchObject({ badge: '모으는 중', sentence: '데이터를 모으는 중', action: '판단 보류', resistance: null, support: null, box: null });
   });
+  it('a raised distribution score is named in the action', () => {
+    const q = aria(0.2705);
+    expect(buildVerdict({ ...q, driver: { ...q.driver, distribution: { score: 80, level: 'high', parts: { largeSell: 1, oiDrop: 1 } } } }).action).toContain('분산 주의');
+  });
+});
+
+describe('edge + level helpers', () => {
   it('nearestLevel: engine level first, then the nearest wall, then the ±2 % step', () => {
     expect(nearestLevel(bearish(), 'up')?.kind).toBe('level');
     expect(nearestLevel(quiet({ walls: [{ side: 'ask', price: 0.27, notional: 1, dist: 0.05, ageMs: 1, refills: 0, state: 'new' }] }), 'up')).toMatchObject({ kind: 'wall', cost: null });

@@ -3,9 +3,8 @@
  * visible book, OI, the taker tape and the liquidation guess, never off anything the exchange confirmed.
  */
 import type { FlowSymbolView, OiPriceKind } from '../../../shared/flow-types';
-import { DISTRIBUTION_LABEL, imbalance, OI_KIND_LABEL, pct, price, usd, usdt, wallEventText } from './flowModel';
+import { DISTRIBUTION_LABEL, OI_KIND_LABEL, pct, price, usd, wallEventText } from './flowModel';
 
-export type Bias = 'bull' | 'bear' | 'neutral' | 'unknown';
 export type Tone = 'pos' | 'neg' | 'warn' | '';
 
 /** The nearest level in one direction: where it is, what it costs to take, how long the current taker pace needs. */
@@ -18,9 +17,7 @@ export interface LevelRef {
   /** Notional of the nearest resting wall on that side, when there is one. */
   wall: { price: number; notional: number } | null;
 }
-export interface Verdict { bias: Bias; badge: string; tone: Tone; sentence: string; action: string; resistance: LevelRef | null; support: LevelRef | null }
-
-const FLOW_TILT = 0.15;
+export interface Verdict { badge: string; tone: Tone; sentence: string; action: string; resistance: LevelRef | null; support: LevelRef | null; box: NearBox | null }
 
 /** Nearest resistance (`up`) or support (`down`): the engine's level step, else the nearest wall, else the ±2 % step. */
 export function nearestLevel(v: FlowSymbolView, side: 'up' | 'down'): LevelRef | null {
@@ -43,43 +40,85 @@ export function oiKind(v: Pick<FlowSymbolView, 'oiPrice'>): { kind: OiPriceKind;
   return null;
 }
 
-const OI_SCORE: Record<OiPriceKind, number> = { 'new-long': 1, 'short-cover': 0.5, 'new-short': -1, 'long-liq': -0.5, flat: 0 };
-const OI_REASON: Record<OiPriceKind, string> = { 'new-long': '신규 롱이 밀어올림', 'short-cover': '숏 커버로 오름 (힘 약함)', 'new-short': '숏 밀어내림', 'long-liq': '롱 청산이 밀어내림', flat: '' };
-
-function score(v: FlowSymbolView): number | null {
-  const tk = v.windows ? imbalance(v.windows.m5) : null, oi = oiKind(v), d = v.driver.distribution;
-  if (tk === null && !oi) return null;
-  let s = 0;
-  if (tk !== null) s += tk >= FLOW_TILT ? 1 : tk <= -FLOW_TILT ? -1 : 0;
-  if (oi) s += OI_SCORE[oi.kind];
-  if (d.level === 'high') s -= 1; else if (d.level === 'watch') s -= 0.5;
-  return s;
+/** `0.2550` → `0.255`, `0.2800` → `0.28`: the decimals a person would write, at least two. */
+export function levelText(v: number): string {
+  const t = price(v);
+  return t.includes('.') ? t.replace(/(\.\d\d\d*?)0+$/, '$1') : t;
 }
 
-/** Input → one sentence, the bias badge and the one-line action. */
+type Bar = FlowSymbolView['targets']['candles'][number];
+const HOUR_MS = 3_600_000;
+
+export interface NearBox { lo: number; hi: number; pivot: number; stance: '중립' | '상단 부근' | '하단 부근' | '상단 돌파' | '하단 이탈'; px: number }
+
+/** Fractal swing points: a bar whose high (low) is the highest (lowest) of `k` bars on each side (a tie still counts). */
+function swings(bars: readonly Bar[], k: number): { highs: number[]; lows: number[] } {
+  const highs: number[] = [], lows: number[] = [];
+  for (let i = k; i < bars.length - k; i++) {
+    const h = bars[i]![2], l = bars[i]![3];
+    let isH = true, isL = true;
+    for (let j = i - k; j <= i + k; j++) { if (j === i) continue; if (bars[j]![2] > h) isH = false; if (bars[j]![3] < l) isL = false; }
+    if (isH) highs.push(h);
+    if (isL) lows.push(l);
+  }
+  return { highs, lows };
+}
+
+/** Finest candles the server sent (5 m, else 15 m); null = too few to read a box. */
+function nearCandles(t: FlowSymbolView['targets']): { bars: readonly Bar[]; k: number } | null {
+  if (t.candles5 && t.candles5.length >= 12) return { bars: t.candles5, k: 2 };
+  if (t.candles15 && t.candles15.length >= 6) return { bars: t.candles15, k: 1 };
+  return null;
+}
+
+/** The box that price is trading in right now, from the last 1–3 hours only: the 1 h swing range when it is at least 1 % wide, else the 3 h one. Older swings and volume nodes are ignored on purpose. */
+export function nearBox(v: FlowSymbolView): NearBox | null {
+  const src = nearCandles(v.targets);
+  if (!src) return null;
+  const last = src.bars[src.bars.length - 1]!, px = v.price ?? last[4], end = last[0];
+  const in3 = src.bars.filter((b) => b[0] >= end - 3 * HOUR_MS), in1 = in3.filter((b) => b[0] >= end - HOUR_MS);
+  const range = (bars: readonly Bar[]) => {
+    const s = swings(bars, src.k);
+    return { hi: s.highs.length ? Math.max(...s.highs) : Math.max(...bars.map((b) => b[2])), lo: s.lows.length ? Math.min(...s.lows) : Math.min(...bars.map((b) => b[3])) };
+  };
+  const r1 = in1.length >= 6 ? range(in1) : null, r3 = range(in3);
+  const box = r1 && (r1.hi - r1.lo) / px >= 0.01 ? r1 : r3;
+  if (!(box.hi > box.lo)) return null;
+  // pivot: the interior level price reacted to most often (swing points within 0.3 % of each other), else the middle of the box
+  const sw = swings(in3, src.k), inner = [...sw.highs, ...sw.lows].filter((x) => x > box.lo && x < box.hi).sort((a, b) => a - b);
+  const mid = (box.hi + box.lo) / 2;
+  let pivot = mid, best = 0;
+  for (let i = 0; i < inner.length; i++) {
+    const grp = inner.filter((x) => Math.abs(x - inner[i]!) / inner[i]! <= 0.003), c = grp.reduce((a, x) => a + x, 0) / grp.length;
+    if (grp.length > best || (grp.length === best && Math.abs(c - mid) < Math.abs(pivot - mid))) { best = grp.length; pivot = c; }
+  }
+  const pos = (px - box.lo) / (box.hi - box.lo);
+  const stance = px > box.hi ? '상단 돌파' : px < box.lo ? '하단 이탈' : pos >= 0.8 ? '상단 부근' : pos <= 0.2 ? '하단 부근' : '중립';
+  return { lo: box.lo, hi: box.hi, pivot: Number(levelText(pivot)), stance, px };
+}
+
+const levelAt = (v: FlowSymbolView, side: 'up' | 'down', p: number, px: number): LevelRef => {
+  const w = v.walls.filter((x) => x.side === (side === 'up' ? 'ask' : 'bid')).sort((a, b) => Math.abs(a.dist) - Math.abs(b.dist))[0];
+  return { side, kind: 'level', price: p, dist: (p - px) / px, cost: null, truncated: false, minutes: null, wall: w ? { price: w.price, notional: w.notional } : null };
+};
+
+/** L1: the nearby box, where price stands in it, and the one level to watch — never a far swing or volume node. Sentence format is fixed: `박스권 0.255~0.28 · 중립 · 0.27 지키는지 확인`. */
 export function buildVerdict(v: FlowSymbolView): Verdict {
-  const res = nearestLevel(v, 'up'), sup = nearestLevel(v, 'down'), s = score(v);
-  const bias: Bias = s === null ? 'unknown' : s >= 1 ? 'bull' : s <= -1 ? 'bear' : 'neutral';
-  const badge = { bull: '롱 우세', bear: '숏 우세', neutral: '중립', unknown: '모으는 중' }[bias];
-  const tone: Tone = bias === 'bull' ? 'pos' : bias === 'bear' ? 'neg' : '';
-  const oi = oiKind(v), tk = v.windows ? imbalance(v.windows.m5) : 0;
-  const reason = (oi && OI_REASON[oi.kind]) || (tk >= FLOW_TILT ? '매수 체결 우세' : tk <= -FLOW_TILT ? '매도 체결 우세' : '');
-  const resWall = res?.wall, supWall = sup?.wall;
-  const ceiling = resWall ? `${price(resWall.price)} 매도벽 ${usdt(resWall.notional)}` : res ? `${price(res.price)} 저항` : null;
-  const floor = supWall ? `${price(supWall.price)} 매수벽 ${usdt(supWall.notional)}` : sup ? `${price(sup.price)} 지지` : null;
-  let head: string;
-  if (bias === 'unknown') head = '데이터를 모으는 중';
-  else if (bias === 'bear' && ceiling) head = `${ceiling} 못 뚫으면 ${sup ? `${price(sup.price)} 재터치` : '하락 이어짐'}`;
-  else if (bias === 'bull' && floor) head = `${floor} 지키면 ${res ? `${price(res.price)} 재터치` : '상승 이어짐'}`;
-  else if (bias === 'bear') head = sup ? `${price(sup.price)} 지지 이탈 쪽` : '하락 쏠림';
-  else if (bias === 'bull') head = res ? `${price(res.price)} 저항 시험 쪽` : '상승 쏠림';
-  else head = sup && res ? `${price(sup.price)}–${price(res.price)} 사이 횡보` : '방향 불분명';
-  const sentence = reason ? `${head} · ${reason}` : head;
+  const b = nearBox(v);
+  if (!b) return { badge: '모으는 중', tone: '', sentence: '데이터를 모으는 중', action: '판단 보류', resistance: null, support: null, box: null };
+  const hi = levelText(b.hi), lo = levelText(b.lo), pv = levelText(b.pivot);
+  const watch = b.px >= b.pivot ? `${pv} 지키는지 확인` : `${pv} 회복하는지 확인`;
+  const sentence = `박스권 ${lo}~${hi} · ${b.stance} · ${watch}`;
   const dist = v.driver.distribution.level === 'high' || v.driver.distribution.level === 'watch' ? ' · 분산 주의' : '';
-  const action = bias === 'bear' ? `${res ? `${price(res.price)} 위 안착 전엔 롱 보류` : '롱 보류'} · 숏은 거부 확인 후${dist}`
-    : bias === 'bull' ? `${sup ? `${price(sup.price)} 위 눌림 확인` : '눌림 확인'} 후 · 추격은 ${res?.cost != null ? `스윕 ${res.truncated ? '≥ ' : ''}${usd(res.cost)} 감안` : '물량 확인'}${dist}`
-    : bias === 'neutral' ? `신호 엇갈림 · 관망${dist}` : '판단 보류';
-  return { bias, badge, tone, sentence, action, resistance: res, support: sup };
+  const action = ({
+    '중립': `박스 안 · ${hi} 거부 시 숏, ${lo} 지지 시 롱 — 가운데는 관망`,
+    '상단 부근': `${hi} 거부 확인 후 숏 · 위 안착 전엔 롱 보류`,
+    '하단 부근': `${lo} 지지 확인 후 롱 · 아래 이탈 전엔 숏 보류`,
+    '상단 돌파': `${hi} 위 안착 확인 · 박스로 되돌아오면 숏`,
+    '하단 이탈': `${lo} 아래 안착 확인 · 박스로 되돌아오면 롱`,
+  } as const)[b.stance] + dist;
+  const tone: Tone = b.stance === '상단 돌파' ? 'pos' : b.stance === '하단 이탈' ? 'neg' : '';
+  return { badge: b.stance, tone, sentence, action, resistance: levelAt(v, 'up', b.hi, b.px), support: levelAt(v, 'down', b.lo, b.px), box: b };
 }
 
 /* ───────── L2 엣지 칼럼: 평소와 다른 신호만 ───────── */

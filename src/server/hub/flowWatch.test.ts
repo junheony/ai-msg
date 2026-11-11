@@ -43,7 +43,7 @@ describe('flow watch service', () => {
     expect(r.opened.map((o) => o.streams)).toEqual([['ariausdt@aggTrade', 'ariausdt@markPrice@1s'], ['ariausdt@depth@500ms']]);
     await new Promise((x) => setTimeout(x, 5));
     const paths = r.urls.map((u) => new URL(u).pathname).sort();
-    expect(paths).toEqual(['/api/v3/klines', '/fapi/v1/klines', '/fapi/v1/klines', '/fapi/v1/klines', '/fapi/v1/klines', '/fapi/v1/openInterest', '/futures/data/openInterestHist']);
+    expect(paths).toEqual(['/api/v3/klines', '/fapi/v1/klines', '/fapi/v1/klines', '/fapi/v1/klines', '/fapi/v1/klines', '/fapi/v1/klines', '/fapi/v1/klines', '/fapi/v1/openInterest', '/futures/data/openInterestHist']);
     expect(r.urls.every((u) => /^https:\/\/(fapi|api)\.binance\.com\//.test(u) && !/signature|timestamp|apikey/i.test(u))).toBe(true);
     expect(snap.csrf).toBe('c'); expect(snap.egress).toBe('AWS');
     svc.stop();

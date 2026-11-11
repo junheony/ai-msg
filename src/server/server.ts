@@ -445,7 +445,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     entryPlan.start();
     const entryCycle = createCycleService({ stateDir: entryStateDir, fetchJson: (url) => poolFetchJson(egress, fetchEntryJson)(url, 20_000) });
     const hubStatus = createHubStatus(liveHubDeps({ home: cfg.home, host: os.hostname(), configDir: cfg.configDir, ...(gameStudioDir ? { studioDir: gameStudioDir } : {}), self: hubSelf }), { history: hubHistory, hold: () => readHold(path.join(cfg.home, '.msg')) });
-    const flowWatch = createFlowWatch({ pool: egress, file: path.join(cfg.configDir, 'flow-watch.json'), universeFile: path.join(entryStateDir, 'entry-universe.json'), csrf: csrfFor(token) });
+    const flowWatch = createFlowWatch({ pool: egress, file: path.join(cfg.configDir, 'flow-watch.json'), proposalsFile: path.join(cfg.configDir, 'predictions.jsonl'), universeFile: path.join(entryStateDir, 'entry-universe.json'), csrf: csrfFor(token) });
     cleanup.push(() => flowWatch.stop());
     const hub = {
       status: hubStatus,

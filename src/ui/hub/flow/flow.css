@@ -190,8 +190,8 @@
   .hub-page.fw-fit { height: 100%; min-height: 0; padding: 0 20px 10px; overflow: hidden; gap: 0; }
   .hub-page.fw-fit > .ph { margin: 0 -20px; padding: 6px 24px 0; }
   .hub-page.fw-fit > .tr-tabs { margin: 0; flex-wrap: nowrap; overflow: hidden; }
-  .hub-page.fw-fit > .tr-tabs .sf-tab { height: 30px; padding: 0 7px; font-size: 13px; }
-  .hub-page.fw-fit > .tr-tabs .tr-tabs-group { margin-left: 6px; padding-left: 6px; }
+  .hub-page.fw-fit > .tr-tabs .sf-tab { height: 32px; padding: 0 8px; font-size: 14.5px; }
+  .hub-page.fw-fit > .tr-tabs .tr-tabs-group { margin-left: 6px; padding-left: 6px; font-size: 14px; }
   .hub-page.fw-fit > .foot { display: none; }
   .hub-page.fw-fit > .ph h1 { font-size: 18px; }
   .hub-page.fw-fit .fw { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
@@ -254,3 +254,19 @@
 .fw-dscore .big { font-family: var(--hub-font); font-size: 32px; font-weight: 700; line-height: 1; color: var(--fg-strong); font-variant-numeric: tabular-nums; }
 .fw-dscore .big.warn, .fw-dscore .kind.warn { color: var(--hub-warn); } .fw-dscore .big.neg, .fw-dscore .kind.neg { color: var(--hub-bad); }
 .fw-dscore .kind { font-weight: 700; }
+
+/* 동결 제안 카드 (L1) — 한 줄씩, 길면 줄바꿈 */
+.fw-props { display: flex; flex-wrap: wrap; gap: 6px 10px; min-width: 0; }
+.fw-prop { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 5px 12px; border: 1px solid var(--glass-line); border-left: 3px solid var(--muted); border-radius: 9px; background: var(--bg); font-size: var(--fs-sm); color: var(--fg); font-variant-numeric: tabular-nums; }
+.fw-prop i { flex: none; font-style: normal; font-size: var(--fs-2xs); color: var(--faint); }
+.fw-prop span { min-width: 0; overflow-wrap: anywhere; }
+.fw-prop.short { border-left-color: var(--hub-bad); } .fw-prop.long { border-left-color: var(--hub-ok); }
+.fw-prop.on { background: color-mix(in srgb, var(--hub-warn) 10%, var(--bg)); }
+@media (min-width: 900px) and (min-height: 680px) { .fw-fit .fw-prop { padding: 3px 10px; } }
+
+/* 차트 주기 스위치 */
+.fw-blk h4 { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+.fw-tfs { margin-left: auto; display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--glass-line); border-radius: 8px; }
+.fw-tfs button { appearance: none; min-width: 38px; height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-xs); font-weight: 700; cursor: pointer; }
+.fw-tfs button:hover { color: var(--fg-strong); }
+.fw-tfs button.on { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--fg-strong); }

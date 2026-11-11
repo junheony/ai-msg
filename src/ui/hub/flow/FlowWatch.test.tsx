@@ -87,18 +87,51 @@ describe('FlowWatch', () => {
     expect(within(p).queryByTestId('fw-depth-5')).toBeNull(); // one tab at a time
   });
 
-  it('L1 hero: sentence, bias badge, nearest resistance / support with sweep cost and minutes, one action line — all labelled 추정', async () => {
-    const base = view();
-    render(<FlowWatch api={apiOf(snap([view({ driver: { ...base.driver, distribution: { score: 10, level: 'low', parts: { largeSell: 0, oiDrop: 0 } } }, oiPrice: [{ window: '15m', spanMin: 15, price: 0.01, oi: 0.02, kind: 'new-long' }] })]))} />);
+  /** Five-minute bars for a box 0.255~0.28 around a 0.27 pivot (last 3 h before T). */
+  const box5 = (): FlowSymbolView['targets']['candles'] => {
+    const turns = [0.262, 0.255, 0.27, 0.262, 0.27, 0.26, 0.28, 0.27, 0.2706, 0.2694, 0.2704, 0.2696, 0.2705], closes: number[] = [];
+    for (let i = 1; i < turns.length; i++) for (let j = 1; j <= 3; j++) closes.push(turns[i - 1]! + ((turns[i]! - turns[i - 1]!) * j) / 3);
+    return closes.map((c, i) => { const o = i === 0 ? turns[0]! : closes[i - 1]!; return [T - (closes.length - 1 - i) * 300_000, o, Math.max(o, c), Math.min(o, c), c]; });
+  };
+  const nearView = (over: Partial<FlowSymbolView> = {}) => { const b = view(); return view({ price: 0.2705, targets: { ...b.targets, candles5: box5() }, ...over }); };
+
+  it('L1 hero: nearby box sentence (no far levels), badge, box edges, one action line — all labelled 추정', async () => {
+    render(<FlowWatch api={apiOf(snap([nearView()]))} />);
     const p = await screen.findByTestId('fw-panel-ARIAUSDT');
     const h = within(p).getByTestId('fw-hero');
     expect(within(h).getByTestId('fw-hero-label').textContent).toBe('추정');
-    expect(within(h).getByTestId('fw-bias').textContent).toBe('롱 우세');
-    expect(within(h).getByTestId('fw-verdict').textContent).toContain('0.2786 지지 지키면 0.2895 재터치 · 신규 롱이 밀어올림');
-    const res = within(h).getByTestId('fw-res').textContent!;
-    expect(res).toContain('저항'); expect(res).toContain('0.2895'); expect(res).toContain('스윕 $700.0K'); expect(res).toContain('현재 플로우로 2분');
-    expect(within(h).getByTestId('fw-sup').textContent).toContain('0.2786');
+    expect(within(h).getByTestId('fw-bias').textContent).toBe('중립');
+    expect(within(h).getByTestId('fw-verdict').textContent).toBe('박스권 0.255~0.28 · 중립 · 0.27 지키는지 확인');
+    expect(h.textContent).not.toMatch(/0\.1783|0\.3543|롱 우세/);
+    expect(within(h).getByTestId('fw-res').textContent).toContain('0.28'); expect(within(h).getByTestId('fw-sup').textContent).toContain('0.255');
     expect(within(h).getByTestId('fw-action').textContent).toContain('행동');
+  });
+
+  it('L1 proposal cards: active frozen ones only; an expired one is gone', async () => {
+    const P = (id: string, over: Partial<NonNullable<FlowSnapshot['proposals']>[number]>) => ({ id, symbol: 'ARIAUSDT', side: 'short' as const, type: 'reject', entry: 0.28, stop: 0.2885, t1: 0.27, t2: 0.255, box: null, validUntil: T + 3 * 3_600_000, status: '대기', created: null, ...over });
+    const s = snap([nearView()]);
+    s.at = T; s.proposals = [P('P2', {}), P('P1', { side: 'range', type: 'range', entry: null, stop: null, t1: null, t2: null, validUntil: null, box: { lo: 0.255, hi: 0.28, pivot: 0.27 } }), P('P9', { validUntil: T - 1 })];
+    render(<FlowWatch api={apiOf(s)} />);
+    const cards = await screen.findAllByTestId('fw-prop');
+    expect(cards.map((c) => c.querySelector('span')!.textContent)).toEqual([
+      '0.28 숏 추천 · 진입 0.28 · 손절 0.2885 · 목표 0.27/0.255 · 대기 · 유효 10:13',
+      'P1 박스권 콜 · 박스 0.255~0.28 · 피벗 0.27 · 대기',
+    ]);
+  });
+
+  it('차트 주기 스위치: 1m 5m 15m 1h 4h, 기본 5m, 선택은 심볼별로 기억', async () => {
+    localStorage.clear();
+    render(<FlowWatch api={apiOf(snap([nearView()]))} />);
+    const sw = await screen.findByTestId('fw-tfs');
+    expect([...sw.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['1m', '5m', '15m', '1h', '4h']);
+    expect(within(sw).getByTestId('fw-tf-5m').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(within(sw).getByTestId('fw-tf-1h'));
+    expect(within(sw).getByTestId('fw-tf-1h').getAttribute('aria-pressed')).toBe('true');
+    expect(localStorage.getItem('flow.tf.ARIAUSDT')).toBe('1h');
+    cleanup();
+    render(<FlowWatch api={apiOf(snap([nearView()]))} />);
+    expect((await screen.findByTestId('fw-tf-1h')).getAttribute('aria-pressed')).toBe('true');
+    localStorage.clear();
   });
 
   it('L2 edge column lists only what differs and highlights nothing on the first look; nothing differs → no column', async () => {

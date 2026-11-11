@@ -76,6 +76,7 @@ export interface FlowWeakSignal { key: 'net' | 'oi' | 'large'; label: string; on
 export interface FlowTargetsView {
   /** Last ≤96 hourly candles [t, o, h, l, c]. */ candles: [number, number, number, number, number][];
   /** Last ≤192 (2 days) 15-minute candles, same shape: the chart's default view is the last 12 h of these. Absent = hourly only. */ candles15?: [number, number, number, number, number][];
+  /** Last ≤288 5-minute and ≤300 1-minute candles, same shape (the chart's 5m / 1m views). Absent = not read yet. */ candles5?: [number, number, number, number, number][]; candles1?: [number, number, number, number, number][];
   levels: FlowTargetLevel[];
   plan: { dir: 'long' | 'short'; entry: number; stop: number; risk: number; r: { mult: number; price: number }[] } | null;
   weakness: { dir: 'long' | 'short'; score: number; active: boolean; signals: FlowWeakSignal[] };
@@ -142,4 +143,13 @@ export interface FlowSnapshot {
   config: FlowConfig;
   symbols: FlowSymbolView[];
   /** Which egress host carries the streams, e.g. `AWS`. */ egress: string | null;
+  /** Frozen proposals from `predictions.jsonl` (absent on an older server). Expired ones are filtered by the page. */ proposals?: FlowProposal[];
+}
+
+/** One frozen proposal line of `predictions.jsonl` (the owner's fields; `entry`/`stop`/`t1`/`t2` are absent for a range call). */
+export interface FlowProposal {
+  id: string; symbol: string; side: 'long' | 'short' | 'range'; type: string;
+  entry: number | null; stop: number | null; t1: number | null; t2: number | null;
+  /** Range call: the box and its pivot. */ box: { lo: number; hi: number; pivot: number | null } | null;
+  /** ms epoch; null = no expiry given. */ validUntil: number | null; status: string; created: number | null;
 }

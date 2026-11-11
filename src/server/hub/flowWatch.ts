@@ -9,6 +9,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
+import { readProposals } from './proposals';
 import type { FlowConfig, FlowEvent, FlowFeed, FlowSnapshot, FlowSpotView, FlowSymbolCfg, FlowSymbolView, FlowTargetsView, FlowUniverseView } from '../../shared/flow-types';
 import { FAPI_HOST, HOST_KO, SPOT_HOST, PoolBusyError, type BinancePool, type StreamEvent, type StreamHandle } from './binancePool';
 import { Book, changeOver, crossingKind, DEFAULT_FLOW_CONFIG, depthBands, FlowAgg, flowAlertStep, FlowConfigError, type FlowAlertState, heatChips, levelCrossings, parseFlowConfig, Spark, WINDOW_MS } from './flowCore';
@@ -19,7 +20,7 @@ export const FLOW_PATH = '/api/hub/flow';
 export const IDLE_MS = 5 * 60_000;
 const EVENTS_KEEP = 40;
 const POLL_MS = 5_000, OI_MS = 30_000, HIST_MS = 5 * 60_000, KLINE_MS = 5 * 60_000, SNAP_GAP_MS = 30_000, POLL_AFTER_MS = 15_000;
-const SPOT_MS = 60_000, HOURLY_MS = 5 * 60_000, DAILY_MS = 60 * 60_000, WALL_MS = 1_000, UNIVERSE_MS = 10 * 60_000;
+const FAST_MS = 20_000, SPOT_MS = 60_000, HOURLY_MS = 5 * 60_000, DAILY_MS = 60 * 60_000, WALL_MS = 1_000, UNIVERSE_MS = 10 * 60_000;
 const HOUR = 3_600_000;
 const spotApi = (p: string, q: Record<string, string | number>): string => `https://${SPOT_HOST}${p}?${Object.entries(q).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&')}`;
 /** Binance kline rows → candles (quote volume = field 7). */
@@ -42,6 +43,7 @@ export interface FlowService {
 }
 export interface FlowDeps {
   pool: BinancePool; /** Where the symbol list and levels live (JSON). */ file: string; csrf: string;
+  /** `predictions.jsonl` (append-only, read-only here): the frozen proposals the 플로우 탭 shows as cards. */ proposalsFile?: string;
   /** The universe scanner's `entry-universe.json` (read-only); none = the picker has no list. */ universeFile?: string;
   now?: () => number; idleMs?: number;
 }
@@ -51,7 +53,7 @@ class Runner {
   agg = new FlowAgg(); spark = new Spark(); book = new Book();
   large = new LargeTrades(); walls = new WallTracker(); spotAgg = new FlowAgg();
   price: number | null = null; priceAt: number | null = null; mark: number | null = null; index: number | null = null;
-  hourly: Candle[] = []; m15: Candle[] = []; daily: Candle[] = []; targetsAt: number | null = null;
+  hourly: Candle[] = []; m15: Candle[] = []; m5: Candle[] = []; m1: Candle[] = []; daily: Candle[] = []; targetsAt: number | null = null;
   spotState: FlowSpotView['state'] = 'loading'; spotSymbol: string | null = null; private spotTry = 0; private wallAt = 0;
   fundingRate: number | null = null; fundingNext: number | null = null;
   oiValue: number | null = null; oiHist: { t: number; v: number }[] = [];
@@ -87,9 +89,9 @@ class Runner {
       this.pool.openStream([`${s}@aggTrade`, `${s}@markPrice@1s`], (m) => this.onMessage(m), (e) => this.onState(e)),
       this.pool.openStream([`${s}@depth@500ms`], (m) => this.onMessage(m), (e) => this.onBookState(e)),
     ];
-    for (const f of [() => this.klines(), () => this.oi(), () => this.oiHistory(), () => this.targetKlines(true), () => this.spotKlines()]) void f().catch(() => undefined); // a failed first read is retried by its timer
+    for (const f of [() => this.klines(), () => this.oi(), () => this.oiHistory(), () => this.targetKlines(true), () => this.fastKlines(), () => this.spotKlines()]) void f().catch(() => undefined); // a failed first read is retried by its timer
     this.every(OI_MS, () => this.oi()); this.every(HIST_MS, () => this.oiHistory()); this.every(KLINE_MS, () => this.klines());
-    this.every(HOURLY_MS, () => this.targetKlines(false)); this.every(DAILY_MS, () => this.targetKlines(true)); this.every(SPOT_MS, () => this.spotKlines());
+    this.every(HOURLY_MS, () => this.targetKlines(false)); this.every(DAILY_MS, () => this.targetKlines(true)); this.every(SPOT_MS, () => this.spotKlines()); this.every(FAST_MS, () => this.fastKlines());
     this.every(POLL_MS, () => this.poll());
   }
   stop(): void {
@@ -214,6 +216,13 @@ class Runner {
     await Promise.all(reads);
     this.targetsAt = this.now();
   }
+  /** 1m (5 h) and 5m (24 h) candles for the chart's 주기 switch, every 20 s so the last bar moves. Weight 2 each. */
+  private async fastKlines(): Promise<void> {
+    await Promise.all([
+      this.pool.getJson(api('/fapi/v1/klines', { symbol: this.cfg.symbol, interval: '1m', limit: 300 })).then((r) => { const c = candlesOf(r); if (c.length) this.m1 = c; }),
+      this.pool.getJson(api('/fapi/v1/klines', { symbol: this.cfg.symbol, interval: '5m', limit: 288 })).then((r) => { const c = candlesOf(r); if (c.length) this.m5 = c; }),
+    ]);
+  }
   /** Spot 1m klines through the pool's remote hosts (one read a minute): the same taker-buy formula. A 400 means no such spot market → next name, then n/a. */
   private async spotKlines(): Promise<void> {
     if (this.spotState === 'none') return;
@@ -260,6 +269,8 @@ class Runner {
     return {
       candles: this.hourly.slice(-96).map((c) => [c.t, c.o, c.h, c.l, c.c]),
       candles15: this.m15.slice(-192).map((c) => [c.t, c.o, c.h, c.l, c.c]),
+      candles5: this.m5.map((c) => [c.t, c.o, c.h, c.l, c.c]),
+      candles1: this.m1.map((c) => [c.t, c.o, c.h, c.l, c.c]),
       levels, plan, weakness: { dir, ...w }, zone: profitZone(dir, px, levels, w.active), asOf: this.targetsAt,
     };
   }
@@ -349,7 +360,7 @@ export function createFlowWatch(deps: FlowDeps): FlowService {
       ensure(c);
       const views = c.symbols.map((s) => runners.get(s.symbol)!.view());
       const host = [...runners.values()].map((r) => r.host).find((h) => h !== null) ?? null;
-      return { at: now(), csrf: deps.csrf, config: c, symbols: views, egress: host };
+      return { at: now(), csrf: deps.csrf, config: c, symbols: views, egress: host, proposals: deps.proposalsFile ? await readProposals(deps.proposalsFile) : [] };
     },
     config: load,
     async setConfig(body) {
