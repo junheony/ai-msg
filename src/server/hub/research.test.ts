@@ -113,3 +113,15 @@ describe('scripts/msg-research-add', () => {
     await expect(run('--title', 't', '--date', '2026-11-01', '--url', 'javascript:alert(1)')).rejects.toThrow(/http/);
   });
 });
+
+describe('pre-IPO perp 복기 카드 (2026-11-12)', () => {
+  const card = { id: 'pre-ipo-perp-arb', title: 'Anthropic Pre-IPO Perp 차익 복기 검증 (HL 롱/바이낸스 숏)', date: '2026-11-12', summary: '분모(주수) 차익 논리는 맞았고, 갭은 10/26 약 28%에서 11/10 공모가 밴드 공시 뒤 1–2%로 수렴했어요.', tags: ['pre-IPO-perp-arb'], url: 'https://cursor.com/canvas/store-86eba8f1-2966-4a4c-aad5-3157d89efc0c/d2fdcd9e-d881-48e6-bd01-88b6bad0eadd', source: 'AI-Crypto 리서치', pinned: false };
+  it('passes the schema and shows up first, newest', async () => {
+    expect(articleSchema.safeParse(card).success).toBe(true);
+    await write('articles.json', [article({ id: 'old', date: '2026-11-02' }), card, article({ id: 'daily', updatedDaily: true, summary: '본문 Pearl 계열사 보유량·락업 섹션 추가됨 (2026-11-12).' })]);
+    const r = await createResearchService(dir).get();
+    expect(r.articles.map((a) => a.id)).toEqual(['pre-ipo-perp-arb', 'old', 'daily']);
+    expect(r.articles[2]!.summary).toContain('Pearl 계열사 보유량·락업 섹션 추가됨 (2026-11-12)');
+    expect(r.skipped.articles).toBe(0);
+  });
+});

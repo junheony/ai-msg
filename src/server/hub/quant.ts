@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { HubAlert, HubCardItem, HubChartSeries, HubKpi, HubLevel, HubMetricValue, HubMode, HubSection, HubSource, HubState } from '../../shared/hub-types';
 import { type AgentJob, agentSource, iocStanding, readAgentCards } from './quantAgents';
 import { boardSection, logSections, ownerDecisions } from './quantBoard';
+import { readVolmax } from './quantVolmax';
 import { DATA_KO, IOC_JOBS, PROCESS_KO, RESEARCH_KO, readG1, readHs, readIocJob, readStopEvidence, type G1Reading } from './quantResearch';
 import { DAY_MS, HOUR_MS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, UNIT_STATE_KO, agoFrom, arr, downMode, fmtDate, fmtInt, fmtKrw, fmtKst, fmtNum, isObj, kpi, latestIso, num, objs, page, scrub, sec, showUnit, slowCache, sortAlerts, str, toIso, unitInfo, type HubDeps, type UnitInfo } from './shared';
 import { isAgentText, say } from '../../shared/human-text';
@@ -576,6 +577,8 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   // 전략 현황판 + 진행 기록 표 (카드 격자 대신)
   const board = boardSection({ cards: agentCards, g1: outcome ? { ...outcome, at: g1.verdict?.at ?? null } : null, now });
   decisions.push(...ownerDecisions(board));
+  const volmax = await readVolmax(deps, now);
+  if (volmax.decision) decisions.push(volmax.decision);
   const decision = decisions.length ? decisions.join(' · ')
     : outcome ? '정하실 일 없음 — 분석·백테스트는 카드 버튼으로 바로 실행, 실거래·새 모의 거래 시작만 QUANT 채팅에서 승인'
     : `정하실 일 없음 — G1 은 ${finalAt} 최종 결과 파일로 판정`;
@@ -589,7 +592,7 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
     kpi('친구 계정 7일', sumNet7 === null ? '—' : fmtWon(sumNet7), { status: 'info', hint: `실계좌 관측 ${accounts.length}개 · 별도` }),
   ];
   const sections: HubSection[] = [];
-  sections.push(board, ...logSections(agentCards, now));
+  sections.push(board, ...volmax.sections, ...logSections(agentCards, now));
   // The final result sits first, right under the headline: chip + why + what next. Trading stays in the QUANT chat.
   if (outcome) sections.push(sec.cards('G1 최종 판정', [{
     title: 'G0b V4 · 7일 모의 거래 결과', badge: outcome.chip, badgeTone: outcome.pass === true ? 'ok' : outcome.pass === false ? 'bad' : 'warn', stack: true,

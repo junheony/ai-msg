@@ -463,8 +463,17 @@ describe('QUANT current research', () => {
     const feed = { as_of: new Date(NOW_G1 - 60_000).toISOString(), groups: [{ key: 'claude', title: 'Claude', note: '', items: [{ name: '작업', status: '진행중', agent: 'Claude Code', account: 'b', start_kst: '2026-11-08 23:00', what: '한 일', result: '진행 중', evidence: '~/jobs/x' }] }] };
     const m = await collectQuant(rdeps({ files: { '.local/state/quant_agent_cards.json': JSON.stringify(feed) } }));
     expect(m.page!.sections.map((x) => x.title)).not.toContain('IOC 진단 작업 — 11/08 묶음');
-    expect(m.page!.sections.slice(0, 2).map((x) => x.kind)).toEqual(['board', 'log']);
-    expect(JSON.stringify(m.page!.sections.slice(0, 2))).not.toMatch(/independent tape missing|worker\.pid|\/mnt\/|\/home\/|\d{8}/);
+    expect(m.page!.sections.slice(0, 3).map((x) => x.kind)).toEqual(['board', 'text', 'log']); // 'text' = 빗썸 수수료 이벤트 데이터 준비 중
+    expect(JSON.stringify(m.page!.sections.slice(0, 3))).not.toMatch(/independent tape missing|worker\.pid|\/mnt\/|\/home\/|\d{8}/);
+  });
+
+  it('puts the 빗썸 수수료 이벤트 board, table and folded log right under the board, and its owner decision in the page decision', async () => {
+    const dash = { generated_at: new Date(NOW_G1 - 30_000).toISOString(), strategy: { stage: '모의 운용', headline: '진행 중', key_numbers: [], next_step: '점검', owner_decisions: ['계정 추가 여부'] }, accounts: [{ name: '계정 1', week_volume_krw: 1e9, status: '정상' }, { name: '계정 2', week_volume_krw: 2e9, status: '정상' }], log: [{ ts: new Date(NOW_G1 - 60_000).toISOString(), text: '시작' }] };
+    const m = await collectQuant(rdeps({ files: { 'jobs/bithumb-volmax-20261112/out/dashboard.json': JSON.stringify(dash) } }));
+    expect(m.page!.sections.slice(0, 4).map((x) => x.kind)).toEqual(['board', 'board', 'table', 'log']);
+    expect((m.page!.sections[2] as { rows: string[][] }).rows).toHaveLength(2);
+    expect(m.page!.decision).toContain('빗썸 수수료 이벤트: 계정 추가 여부');
+    noHome(m.page);
   });
 
   it('shows HS_N4 as stored FOUND with KST windows, and a hash mismatch as pending verification, never re-scored', async () => {
@@ -492,8 +501,8 @@ describe('QUANT current research', () => {
     const feed = { as_of: new Date(NOW_G1 - 60_000).toISOString(), groups: [{ key: 'claude', title: 'Claude', note: '', items: [{ name: '작업', status: '진행중', agent: 'Claude Code', account: 'b', start_kst: '2026-11-08 23:00', what: '한 일', result: '진행 중', evidence: '~/jobs/x' }] }] };
     const m = await collectQuant(rdeps({ files: { '.local/state/quant_agent_cards.json': JSON.stringify(feed) } }));
     const titles = m.page!.sections.map((x) => x.title);
-    expect(titles.slice(0, 2)).toEqual(['전략 현황판', '진행 기록']);
-    const log = m.page!.sections[1] as Extract<HubSection, { kind: 'log' }>;
+    expect(titles.slice(0, 3)).toEqual(['전략 현황판', '빗썸 메이저 수수료 이벤트', '진행 기록']);
+    const log = m.page!.sections[2] as Extract<HubSection, { kind: 'log' }>;
     expect(log.rows).toHaveLength(1);
     expect(log.rows[0]).toMatchObject({ running: true, result: '진행 중' });
     expect(m.sources!.find((x) => x.name === 'quant_agent_cards.json')!.ok).toBe(true);

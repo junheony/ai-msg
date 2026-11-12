@@ -156,7 +156,7 @@
 .bd-num { font-size: var(--fs-sm); font-weight: 600; color: var(--fg-strong); }
 .bd-stale { margin-left: 6px; font-style: normal; font-weight: 400; font-size: var(--fs-xs); color: var(--hub-warn); }
 .bd-kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0; font-size: var(--fs-sm); }
-.bd-kv dt { color: var(--faint); } .bd-kv dd { margin: 0; color: var(--fg-strong); min-width: 0; }
+.bd-kv dt { color: var(--faint); } .bd-kv dd { margin: 0; color: var(--fg-strong); min-width: 0; white-space: pre-line; }
 .bd-kv dd.need { color: var(--hub-warn); font-weight: 600; } .bd-kv dd.none { color: var(--muted); }
 .lg-list { display: flex; flex-direction: column; font-size: var(--fs-sm); }
 .lg-colhead, .lg-row > summary { display: grid; grid-template-columns: 84px minmax(0, 3fr) 64px minmax(0, 2fr); gap: 4px 12px; padding: 6px 4px; align-items: start; }
