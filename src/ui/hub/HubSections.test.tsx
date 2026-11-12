@@ -194,3 +194,19 @@ describe('kvgrid and wrapped tables', () => {
     expect(t.querySelectorAll('td')[0]!.className).toBe('');
   });
 });
+
+describe('board decideFirst', () => {
+  const row = { name: '전략', stage: '단계', tone: 'info' as const, conclusion: '결론 문장', numbers: [{ text: '숫자 1' }], next: '다음 일', decide: '첫째\n둘째' };
+  const order = () => [...screen.getByTestId('board-row').children].map((c) => c.textContent ?? '');
+  it('정하실 일이 결론 바로 아래, 비어 있으면 줄이 없다', () => {
+    sec({ kind: 'board', title: 't', open: true, decideFirst: true, rows: [row] });
+    expect(order().map((t) => t.slice(0, 4))).toEqual(['전략단계', '결론 문', '정하실 ', '숫자 1', '다음 할']);
+    cleanup();
+    sec({ kind: 'board', title: 't', open: true, decideFirst: true, rows: [{ ...row, decide: '' }] });
+    expect(screen.queryByText('정하실 일')).toBeNull();
+  });
+  it('옵션이 없으면 예전처럼 맨 아래', () => {
+    sec({ kind: 'board', title: 't', open: true, rows: [row] });
+    expect(screen.getByText('정하실 일').closest('dl')!.textContent).toContain('다음 할 일');
+  });
+});

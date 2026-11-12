@@ -85,7 +85,7 @@ export interface HubImage { src: string; label: string; /** Opens this (the vide
 /** A drill-down block. `open` = shown expanded; everything else starts collapsed. */
 export type HubSection =
   | { kind: 'kv'; title: string; note?: string; open?: boolean; rows: [string, string][] }
-  | { kind: 'table'; title: string; note?: string; open?: boolean; columns: string[]; rows: string[][]; /** Right-aligned (numeric) column indexes. */ num?: number[]; /** Columns whose text may wrap (long reasons). */ wrap?: number[] }
+  | { kind: 'table'; title: string; note?: string; open?: boolean; /** One summary line right above the table (e.g. totals). */ lead?: string; columns: string[]; rows: string[][]; /** Right-aligned (numeric) column indexes. */ num?: number[]; /** Columns whose text may wrap (long reasons). */ wrap?: number[] }
   /** Per-entity cards (계정, 프린터, 에피소드, 게임, 유닛). */
   | { kind: 'cards'; title: string; note?: string; open?: boolean; items: HubCardItem[]; /** Preferred columns on a wide screen (2 or 3). */ cols?: 2 | 3 }
   /** A time-series chart (pure SVG): x labels and series; `unit` goes on the axis/tooltip; `zero` draws the zero line. */
@@ -101,7 +101,7 @@ export type HubSection =
   | { kind: 'text'; title: string; note?: string; open?: boolean; body: string }
   /** 원본 보기: the GET-only proxy in a sandboxed frame (same origin) or an outside link in a new tab. */
   /** QUANT 전략 현황판: one line per strategy (단계, 최신 결론, 핵심 숫자, 다음 할 일, 오너가 정할 것). A number older than a day carries `stale`. */
-  | { kind: 'board'; title: string; note?: string; open?: boolean; rows: { name: string; stage: string; tone: 'ok' | 'warn' | 'bad' | 'info'; conclusion: string; numbers: { text: string; stale?: string }[]; next: string; decide: string }[] }
+  | { kind: 'board'; title: string; note?: string; open?: boolean; /** 정하실 일 right under the conclusion (and hidden when empty) instead of last. */ decideFirst?: boolean; rows: { name: string; stage: string; tone: 'ok' | 'warn' | 'bad' | 'info'; conclusion: string; numbers: { text: string; stale?: string }[]; next: string; decide: string }[] }
   /** 진행 기록 표: one line per task, newest first; `running` rows form their own group on top; each row unfolds to its details. */
   | { kind: 'log'; title: string; note?: string; open?: boolean; rows: { at: string; title: string; result: string; tone: 'ok' | 'warn' | 'bad' | 'info'; numbers: string[]; running?: boolean; detail: { label: string; value: string }[] }[] }
   | { kind: 'raw'; title: string; note?: string; open?: boolean; href: string; embed?: boolean };

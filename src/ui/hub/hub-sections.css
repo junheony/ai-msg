@@ -180,3 +180,4 @@
   .lg-title { grid-column: 1 / -1; } .lg-nums { grid-column: 1 / -1; }
   .lg-detail { padding-left: 4px; } .lg-detail div { grid-template-columns: 1fr; gap: 0; }
 }
+.t-lead { margin: 0 0 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--fg-strong); overflow-wrap: anywhere; }

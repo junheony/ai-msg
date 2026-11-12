@@ -205,6 +205,7 @@ function Table({ s }: { s: Extract<HubSection, { kind: 'table' }> }) {
   const cls = (text: string, j: number) => [cellClass(text, num.has(j)), wrap.has(j) ? 'w' : ''].filter(Boolean).join(' ');
   return (
     <div className="twrap">
+      {s.lead && <p className="t-lead">{s.lead}</p>}
       <table className="t">
         <thead><tr>{s.columns.map((c, i) => <th key={i} className={[num.has(i) ? 'n' : '', wrap.has(i) ? 'w' : ''].filter(Boolean).join(' ')}>{c}</th>)}</tr></thead>
         <tbody>{s.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={cls(c, j)}>{wrap.has(j) ? <span className="wtxt">{c}</span> : c}</td>)}</tr>)}</tbody>

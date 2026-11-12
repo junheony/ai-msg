@@ -307,10 +307,11 @@ export function Board({ s }: { s: BoardSec }) {
         <div key={r.name} className={`bd-row ${r.tone}`} data-testid="board-row">
           <div className="bd-head"><b className="bd-name">{r.name}</b><span className={`bd-stage ${r.tone}`}>{r.stage}</span></div>
           <div className="bd-line bd-concl">{r.conclusion}</div>
+          {s.decideFirst && r.decide && <dl className="bd-kv"><dt>정하실 일</dt><dd className="need">{r.decide}</dd></dl>}
           {r.numbers.length > 0 && <div className="bd-nums">{r.numbers.map((n) => <span key={n.text} className="bd-num">{n.text}{n.stale && <em className="bd-stale">{n.stale}</em>}</span>)}</div>}
           <dl className="bd-kv">
             <dt>다음 할 일</dt><dd>{r.next}</dd>
-            <dt>정하실 일</dt><dd className={r.decide === '없음' ? 'none' : 'need'}>{r.decide}</dd>
+            {!s.decideFirst && <><dt>정하실 일</dt><dd className={r.decide === '없음' ? 'none' : 'need'}>{r.decide}</dd></>}
           </dl>
         </div>
       ))}

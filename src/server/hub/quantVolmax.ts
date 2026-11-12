@@ -58,15 +58,15 @@ export function volmaxSections(data: unknown, now: number): VolmaxRead {
     if (typeof x === 'string') return [text(x, 160)];
     if (!isObj(x)) return [];
     const l = label(x.label), v = text(x.value, 100);
-    return l || v ? [l && v ? `${l}: ${v}` : l || v] : [];
+    return l || v ? [l && v ? `${l} ${v}` : l || v] : [];
   }).filter(Boolean).slice(0, 16);
   const decisions = arr(st.owner_decisions).map((x) => text(x, 300)).filter(Boolean);
-  const decide = decisions.length ? decisions.map((d, i) => (decisions.length > 1 ? `${i + 1}. ${d}` : d)).join('\n') : '없음';
+  const decide = decisions.join('\n');
   const board: HubSection = {
     kind: 'board', title: '빗썸 메이저 수수료 이벤트 — 전략 상태판', open: true,
-    note: `${PAPER_NOTE} · 읽기 전용${asof ? ` · 갱신 ${kst(asof)}` : ''}${old ? ' (오래된 값)' : ''}`,
+    note: `${PAPER_NOTE} · 읽기 전용${old ? ' · 오래된 값' : ''}`, decideFirst: true,
     rows: [{
-      name: text(st.name, 80) || '수수료 무료 거래량 전략', stage: text(st.stage, 200) || '단계 정보 없음', tone: old ? 'warn' : 'info',
+      name: text(st.name, 80) || '수수료 무료 거래량 전략', stage: `${text(st.stage, 200) || '단계 정보 없음'}${asof ? ` · 갱신 ${kst(asof)}` : ''}`, tone: old ? 'warn' : 'info',
       conclusion: text(st.headline, 600) || '아직 결론이 올라오지 않았습니다.',
       numbers: numbers.map((t) => ({ text: t, ...(old ? { stale: `지난 값 (${kst(asof)})` } : {}) })),
       next: text(st.next_step, 400) || '정해진 것 없음', decide,
@@ -87,24 +87,28 @@ export function volmaxSections(data: unknown, now: number): VolmaxRead {
     const reason = text(a.status_reason, 200);
     const share = toNum(a.maker_share);
     return {
-      vol, pnl, inv: invTotal, stopped: status === '정지',
+      vol, pnl, inv: invTotal, stopped: status === '정지', waiting: status === '대기', resting: status === '쉼',
       row: [
         text(a.name, 60) || `계정 ${i + 1}`,
+        '—', // 갈래: the data has no such field yet (DASHBOARD_SPEC schema_version 1) — column held, value empty
         reason ? `${status} — ${reason}` : status,
         vol === null ? '—' : `${krw(vol)} / ${krw(goal)}${goal > 0 ? ` (${pct(vol / goal)})` : ''}`,
         month === null ? '—' : krw(month),
-        `퍼플 ${tier(left(g.to_purple_krw, PURPLE))} · 오렌지 ${tier(left(g.to_orange_krw, ORANGE))}`,
-        `${pnl === null ? '—' : signed(pnl)} · ${wpnl === null ? '—' : signed(wpnl)}`,
+        tier(left(g.to_purple_krw, PURPLE)),
+        tier(left(g.to_orange_krw, ORANGE)),
+        pnl === null ? '—' : signed(pnl),
+        wpnl === null ? '—' : signed(wpnl),
         inv ? (objs(inv).flatMap((x) => { const k = toNum(x.krw); return k === null || k === 0 ? [] : [`${scrub(x.symbol, 12)} ${signed(k)}`]; }).join(' · ') || '변동 없음') : inventoryText(a.inventory_krw_total),
         share === null ? '—' : pct(share),
       ],
     };
   });
-  const total = { vol: sum(accts.map((a) => a.vol)), pnl: sum(accts.map((a) => a.pnl)), inv: sum(accts.map((a) => a.inv)), stopped: accts.filter((a) => a.stopped).length };
+  const total = { vol: sum(accts.map((a) => a.vol)), pnl: sum(accts.map((a) => a.pnl)), inv: sum(accts.map((a) => a.inv)), stopped: accts.filter((a) => a.stopped).length, waiting: accts.filter((a) => a.waiting).length, resting: accts.filter((a) => a.resting).length };
   const table = accts.length
-    ? sec.table(`계정별 현황 (${accts.length}개)`, ['계정', '상태', '이번 주 거래량 / 목표', '이번 달 거래량', '퍼플 · 오렌지까지', '손익 (오늘 · 이번 주)', '재고 (기준 대비 변화)', '메이커 비중'], accts.map((a) => a.row), {
-      open: true, num: [], wrap: [0, 1, 4, 5, 6],
-      note: `${PAPER_NOTE} · 합계: 이번 주 거래량 ${krw(total.vol)} · 오늘 손익 ${signed(total.pnl)} · 재고 변화 ${krw(total.inv)} · 정지 ${total.stopped}개 · 계정이 늘면 줄이 늘어납니다`,
+    ? sec.table(`계정별 현황 (${accts.length}개)`, ['계정', '갈래', '상태', '이번 주 거래대금 / 목표(50억)', '이번 달 거래대금', '퍼플까지', '오렌지까지', '오늘 손익', '이번 주 손익', '재고 (코인별, 원화)', '메이커 비중'], accts.map((a) => a.row), {
+      open: true, num: [], wrap: [0, 1, 2, 9],
+      note: PAPER_NOTE,
+      lead: `합계: 계정 ${accts.length}개 · 이번 주 거래대금 ${krw(total.vol)} · 오늘 손익 ${signed(total.pnl)} · 재고 ${signed(total.inv)} · 정지 ${total.stopped} · 대기 ${total.waiting} · 쉼 ${total.resting}`,
     })
     : sec.text('계정별 현황', '아직 올라온 계정이 없습니다.', { open: true, note: PAPER_NOTE });
   const logs = objs(data.log).slice(0, MAX_LOG).map((l) => {

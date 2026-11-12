@@ -32,9 +32,11 @@ describe('빗썸 메이저 수수료 이벤트 섹션', () => {
     expect(r.sections.some((s) => s.kind === 'cards')).toBe(false);
     const [b, t, l, h] = r.sections as [HubSection, HubSection, HubSection, HubSection];
     expect(b.kind === 'board' && b.note).toContain('모의 운용 · 실제 주문 없음');
-    expect(b.kind === 'board' && b.rows[0]).toMatchObject({ stage: '페이퍼 운영 (실주문 없음)', next: '1주 동안 페이퍼만 돌립니다.', decide: '1. 빗썸에 서면 확인\n2. 실거래 승인: 계정 수' });
-    expect(b.kind === 'board' && b.rows[0]!.numbers.map((x) => x.text)).toEqual(['솔라나 하루 거래대금: 10.0억원', '맞체결 막은 횟수: 0회']);
-    expect(tableOf(t).rows[0]).toEqual(['페이퍼 1 (솔라나)', '정상', '15억 / 50억 (30%)', '15억', '퍼플 달성 · 오렌지 85억 남음', '−1만원 · +5,000원', 'SOL +300만원', '90%']);
+    expect(b.kind === 'board' && b.rows[0]).toMatchObject({ stage: '페이퍼 운영 (실주문 없음) · 갱신 11-12 15:59', next: '1주 동안 페이퍼만 돌립니다.', decide: '빗썸에 서면 확인\n실거래 승인: 계정 수' });
+    expect(b.kind === 'board' && b.decideFirst).toBe(true);
+    expect(b.kind === 'board' && b.rows[0]!.numbers.map((x) => x.text)).toEqual(['솔라나 하루 거래대금 10.0억원', '맞체결 막은 횟수 0회']);
+    expect(tableOf(t).columns).toEqual(['계정', '갈래', '상태', '이번 주 거래대금 / 목표(50억)', '이번 달 거래대금', '퍼플까지', '오렌지까지', '오늘 손익', '이번 주 손익', '재고 (코인별, 원화)', '메이커 비중']);
+    expect(tableOf(t).rows[0]).toEqual(['페이퍼 1 (솔라나)', '—', '정상', '15억 / 50억 (30%)', '15억', '달성', '85억 남음', '−1만원', '+5,000원', 'SOL +300만원', '90%']);
     expect(l.open).toBe(false);
     expect(h.open).toBe(false);
     expect(l.kind === 'log' && l.rows.map((x) => x.title)).toEqual(['손실 한도 점검 통과 …', '엔진 시작']);
@@ -45,8 +47,8 @@ describe('빗썸 메이저 수수료 이벤트 섹션', () => {
     const r = volmaxSections(data([1, 2, 3, 4, 5].map((n) => acct(n, n * 1e8))), NOW);
     const t = tableOf(r.sections[1]);
     expect(t.rows).toHaveLength(5);
-    expect(t.note).toContain("이번 주 거래량 15억"); // n × 1억, n=1..5
-    expect(t.note).toContain('오늘 손익 −18만원'); // −(12+24+36+48+60) 천원
+    expect(t.lead).toContain('이번 주 거래대금 15억'); // n × 1억, n=1..5
+    expect(t.lead).toContain('오늘 손익 −18만원'); // −(12+24+36+48+60) 천원
     expect(r.accounts).toBe(5);
     const j = JSON.stringify(r.sections);
     expect(j).not.toMatch(/"P\d"|\bP[1-5]\b/);
@@ -56,8 +58,8 @@ describe('빗썸 메이저 수수료 이벤트 섹션', () => {
   it('정지 계정은 이유를 같이 보여 주고 정지 개수를 합계에 센다', () => {
     const r = volmaxSections(data([acct(1, 1e8, { status: '정지', status_reason: '하루 손실 한도에 닿았습니다' }), acct(2, 1e8)]), NOW);
     const t = tableOf(r.sections[1]);
-    expect(t.rows[0]![1]).toBe('정지 — 하루 손실 한도에 닿았습니다');
-    expect(t.note).toContain('정지 1개');
+    expect(t.rows[0]![2]).toBe('정지 — 하루 손실 한도에 닿았습니다');
+    expect(t.lead).toContain('정지 1 · 대기 0 · 쉼 0');
   });
 
   it('상태 정보는 쉬운 말로 — 코인 이름은 한글, 주문 횟수는 모의라고 밝힌다', () => {
@@ -65,6 +67,15 @@ describe('빗썸 메이저 수수료 이벤트 섹션', () => {
     expect(h.kind === 'kv' && h.rows).toContainEqual(['빗썸 호가 마지막 수신', '솔라나 0.2초']);
     expect(h.kind === 'kv' && h.rows).toContainEqual(['맞체결 막은 횟수', '2회']);
     expect(h.note).toContain('실제 주문이 아닙니다');
+  });
+
+  it('정하실 일이 없으면 줄을 숨기고, 대기·쉼 개수도 합계에 센다', () => {
+    const d = data([acct(1, 1e8, { status: '대기' }), acct(2, 1e8, { status: '쉼' })]);
+    d.strategy.owner_decisions = [];
+    const r = volmaxSections(d, NOW);
+    expect(r.sections[0]!.kind === 'board' && r.sections[0]!.rows[0]!.decide).toBe('');
+    expect(r.decision).toBeNull();
+    expect(tableOf(r.sections[1]).lead).toContain('정지 0 · 대기 1 · 쉼 1');
   });
 
   it('10분 넘게 갱신 안 되면 지난 값으로 표시', () => {
