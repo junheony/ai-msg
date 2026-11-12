@@ -153,7 +153,7 @@ const AREAS = ['답글 성과', '게시', '활동', '글 수집', '건강'];
 export function YappingSummaryAreas({ summary, now }: { summary?: Summary; now: number }) {
   // The whole endpoint is missing (HTTP 404 before the bot reload, an older hub server): one notice, not five empty cards.
   if (!summary || summary.reason !== null) {
-    return <section className="yp-card yp-summary-pending" aria-label="채널 성장 요약" data-testid="yapping-summary" role="status">
+    return <section className="yp-card yp-summary-pending" aria-label="SNS 성과 요약" data-testid="yapping-summary" role="status">
       <div className="yp-section-head"><h3>요약 정보를 아직 받지 못했어요</h3><span className="yp-card-meta">받은 기록은 아래에서 계속 확인할 수 있어요</span></div>
       <div className="yp-card-body"><ul className="yp-pending-areas">{AREAS.map((a) => <li key={a}>{a}</li>)}</ul><p className="yp-quiet">{PENDING_NOTE}</p><RawNote text={summary?.reason} /></div>
     </section>;

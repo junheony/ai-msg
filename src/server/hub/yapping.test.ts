@@ -48,11 +48,8 @@ describe('auto-growth yapping collector', () => {
     expect(kpi(m, '리포트').value).toBe('1 / 2');
     expect(kpi(m, '전체 게시')).toMatchObject({ value: '7 / 7', hint: '완료 6 · 예약 1 (일반 QT 포함)' });
     expect(kpi(m, '답글').value).toBe('11 / 40');
-    expect(kpi(m, '팔로워 변화')).toMatchObject({ value: '+5' });
-    expect(kpi(m, '팔로워 변화').hint).toContain('7일 전 대비 +29');
-    expect(kpi(m, '조회수 변화')).toMatchObject({ value: '+892' });
-    expect(kpi(m, '조회수 변화').hint).toContain('7일 전 대비 +262');
-    expect(kpi(m, '조회수 변화').hint).toContain('날짜별 원글 조회수 차이');
+    // The old 조회수 변화 / 팔로워 변화 KPIs compared a partial day with a full one (the −46 bug); the 활동 요약 now owns those numbers.
+    expect(m.page!.kpis.map((k) => k.label)).toEqual(['속보', '리포트', '전체 게시', '답글']);
     expect(m.daily?.rows).toHaveLength(30);
     const [x, tg] = m.page!.sections;
     if (x?.kind !== 'table' || tg?.kind !== 'table') throw Error('missing feeds');
@@ -79,7 +76,6 @@ describe('auto-growth yapping collector', () => {
     const { d } = deps(null); const m = await collectYapping(d);
     expect(m.state).toBe('unknown');
     expect(m.page!.kpis.slice(0, 4).every((k) => k.value === '데이터 없음')).toBe(true);
-    expect(kpi(m, '팔로워 변화').value).toBe('+5');
     expect(JSON.stringify(m)).not.toContain('—/—');
     expect(m.alerts).toEqual([]);
     expect(m.sources[0]!.ok).toBe(false);
@@ -87,7 +83,9 @@ describe('auto-growth yapping collector', () => {
   it('caches for30s and keeps timestamped muted last-good values when transport fails', async () => {
     const { d, exec, advance } = deps();
     await collectYapping(d); await collectYapping(d);
-    expect(exec).toHaveBeenCalledTimes(1);
+    // The SNS 성과 reader and the subscriber refresh also use exec; this guard is about the plan/caps projection.
+    const projectionReads = () => (exec.mock.calls as unknown[][]).filter((c) => (c[1] as string[] | undefined)?.includes(YAPPING_READ_SCRIPT)).length;
+    expect(projectionReads()).toBe(1);
     advance(31_000); exec.mockResolvedValueOnce(null);
     const m = await collectYapping(d);
     expect(kpi(m, '속보')).toMatchObject({ value: '5 / 5', status: 'info' });
@@ -107,17 +105,12 @@ describe('auto-growth yapping collector', () => {
     const rows = dailyFixture(); rows[29]!.followers = rows[28]!.followers; rows[29]!.views = 0;
     fetchJson.mockImplementation(async url => { if (url === HUB_URLS.yappingHubSummary) throw new Error('HTTP 404'); return url === HUB_URLS.yappingDaily ? rows : risingFixture(); });
     const m = await collectYapping(d);
-    expect(kpi(m, '팔로워 변화').value).toBe('0');
-    expect(kpi(m, '조회수 변화').value).toBe('0');
-    expect(kpi(m, '팔로워 변화').hint).toContain('오늘 − 어제');
   });
   it('null daily followers never become zero while independent views remain available', async () => {
     const { d, fetchJson } = deps();
     const rows = dailyFixture(); rows[29]!.followers = null;
     fetchJson.mockImplementation(async url => { if (url === HUB_URLS.yappingHubSummary) throw new Error('HTTP 404'); return url === HUB_URLS.yappingDaily ? rows : risingFixture(); });
     const m = await collectYapping(d);
-    expect(kpi(m, '팔로워 변화').value).toBe('데이터 없음');
-    expect(kpi(m, '조회수 변화').value).toBe('+892');
   });
   it('daily timeout leaves local counters, Rising and mode health independent', async () => {
     const { d, fetchJson } = deps();
@@ -129,8 +122,6 @@ describe('auto-growth yapping collector', () => {
     const m = await collectYapping(d);
     expect(m.state).toBe('ok');
     expect(kpi(m, '전체 게시').value).toBe('7 / 7');
-    expect(kpi(m, '팔로워 변화').value).toBe('데이터 없음');
-    expect(kpi(m, '조회수 변화').value).toBe('데이터 없음');
     expect(m.rising?.items).toHaveLength(10);
     expect(m.daily).toEqual({ rows: [], reason: '시간 초과' });
     expect(m.sources.find(source => source.name === '/api/metrics/daily')).toMatchObject({ ok: false, error: '시간 초과' });
@@ -167,10 +158,10 @@ describe('hub_summary in the collector', () => {
     expect(m.state).toBe('ok');
     expect(kpi(m, '답글').value).toBe('11 / 40');
     expect(m.rising?.items[0]?.author).toBe('@fixture_1');
-    expect(m.summary?.reason).toBe('채널 성장 요약 API 대기 중');
-    expect(m.summary?.actions).toEqual({ ok: false, reason: '채널 성장 요약 API 대기 중' });
-    expect(m.sources.find((s) => s.name === '/api/hub_summary')).toMatchObject({ ok: false, error: '채널 성장 요약 API 대기 중 · HTTP 404' });
-    expect(yappingSourceSummary(m.sources)).toBe('채널 성장 요약 API 대기 중 · 나머지 소스 연결됨');
+    expect(m.summary?.reason).toBe('SNS 성과 요약 API 대기 중');
+    expect(m.summary?.actions).toEqual({ ok: false, reason: 'SNS 성과 요약 API 대기 중' });
+    expect(m.sources.find((s) => s.name === '/api/hub_summary')).toMatchObject({ ok: false, error: 'SNS 성과 요약 API 대기 중 · HTTP 404' });
+    expect(yappingSourceSummary(m.sources)).toBe('SNS 성과 요약 API 대기 중 · 나머지 소스 연결됨');
     expect(JSON.stringify(m.summary)).not.toMatch(/: 0[,}]/);
   });
   it('happy path: summary numbers win for 속보/답글, its Rising list replaces /api/rising, local lanes stay', async () => {
@@ -188,7 +179,7 @@ describe('hub_summary in the collector', () => {
   it('a broken section stays scoped and falls back to the local counter for that cap', async () => {
     const raw = summaryFixture(); raw.replies = { error: 'Traceback (most recent call last)' };
     const m = await collectYapping(withSummary(raw).d);
-    expect(m.summary?.replies).toEqual({ ok: false, reason: '데이터 없음 · 채널 성장이 이 항목을 계산하지 못함' });
+    expect(m.summary?.replies).toEqual({ ok: false, reason: '데이터 없음 · SNS 성과이 이 항목을 계산하지 못함' });
     expect(kpi(m, '답글').value).toBe('11 / 40');
     expect(m.summary?.posts.ok).toBe(true);
     expect(JSON.stringify(m)).not.toContain('Traceback');
@@ -226,7 +217,7 @@ describe('Telegram and X own content in the collector', () => {
     const m = await collectYapping(d);
     expect(m.telegram?.origin).toBe('derived');
     expect(m.xOwn?.origin).toBe('none');
-    expect(m.xOwn?.reason).toBe('채널 성장 요약 API 대기 중');
+    expect(m.xOwn?.reason).toBe('SNS 성과 요약 API 대기 중');
     expect(m.xOwn?.today.posted.value).toBeNull();
   });
   it('X own content never reads /api/tg_status: summary down + Telegram up leaves every X figure 미수집', async () => {
@@ -251,13 +242,13 @@ describe('Telegram and X own content in the collector', () => {
 describe('collapsed source summary', () => {
   it('groups6/7 API timeouts once and keeps genuine data sources separate', () => {
     const sources = Array.from({ length: 7 }, (_, i) => ({ name: `/api/${i}`, ok: i === 6, ms: 3000, ...(i === 6 ? {} : { error: '시간 초과' }) }));
-    expect(yappingSourceSummary([...sources, { name: 'systemd', ok: true, ms: 0 }])).toBe('채널 성장 API 응답 느림 (6/7)');
+    expect(yappingSourceSummary([...sources, { name: 'systemd', ok: true, ms: 0 }])).toBe('SNS 성과 API 응답 느림 (6/7)');
     expect(yappingSourceSummary([{ name: '기록', ok: false, ms: 0, error: '없음' }])).toBe('소스 확인 필요 (1/1)');
   });
   it('names the hub summary when it is the missing or slow piece', () => {
     const ok = { name: '/api/rising', ok: true, ms: 1 };
-    expect(yappingSourceSummary([{ name: '/api/hub_summary', ok: false, ms: 4000, error: '채널 성장 요약 API 응답 느림 · 시간 초과' }, ok])).toBe('채널 성장 요약 API 응답 느림 · 나머지 소스 연결됨');
-    expect(yappingSourceSummary([{ name: '/api/hub_summary', ok: false, ms: 0, error: '채널 성장 요약 API 대기 중 · HTTP 404' }, { name: 'systemd', ok: false, ms: 0, error: '서비스 정지' }, ok])).toBe('채널 성장 요약 API 대기 중 · 그 외 소스 확인 필요 (1/2)');
-    expect(yappingSourceSummary([{ name: '/api/hub_summary', ok: true, ms: 3 }, ok])).toBe('채널 성장 요약 API · 로컬 운영 기록 연결됨');
+    expect(yappingSourceSummary([{ name: '/api/hub_summary', ok: false, ms: 4000, error: 'SNS 성과 요약 API 응답 느림 · 시간 초과' }, ok])).toBe('SNS 성과 요약 API 응답 느림 · 나머지 소스 연결됨');
+    expect(yappingSourceSummary([{ name: '/api/hub_summary', ok: false, ms: 0, error: 'SNS 성과 요약 API 대기 중 · HTTP 404' }, { name: 'systemd', ok: false, ms: 0, error: '서비스 정지' }, ok])).toBe('SNS 성과 요약 API 대기 중 · 그 외 소스 확인 필요 (1/2)');
+    expect(yappingSourceSummary([{ name: '/api/hub_summary', ok: true, ms: 3 }, ok])).toBe('SNS 성과 요약 API · 로컬 운영 기록 연결됨');
   });
 });

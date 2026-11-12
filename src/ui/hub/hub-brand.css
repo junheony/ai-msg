@@ -86,7 +86,7 @@
 .tr-loading, .hub-loading { background-image: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--accent) 10%, transparent) 50%, transparent 70%); background-size: 220% 100%; animation: brand-sheen 2.4s linear infinite; }
 @keyframes brand-sheen { from { background-position: 120% 0; } to { background-position: -120% 0; } }
 
-/* ── 채널 성장: its page heading and its panels join the rest (yapping.css loads later, hence the doubled class) ── */
+/* ── SNS 성과: its page heading and its panels join the rest (yapping.css loads later, hence the doubled class) ── */
 .yp-heading.yp-heading h2 { font-family: var(--display); font-weight: 750; letter-spacing: -.035em; }
 .yp-budget.yp-budget { border-color: var(--line); border-radius: var(--r-panel); background: var(--surface); box-shadow: var(--depth); }
 

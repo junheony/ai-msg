@@ -149,18 +149,54 @@ export interface HubMode {
   shorts?: ShortsFactoryView;
   /** 영상 only: engineering-shorts' own header while Shorts 공장 speaks for the card (state, activity, 주의, metrics). */
   videoOwn?: { state: HubState; lastActivity: string | null; alerts: HubAlert[]; metrics: Record<string, HubMetricValue> };
-  /** 채널 성장 only: independently cached public Rising feed. */
+  /** SNS 성과 only: independently cached public Rising feed. */
   rising?: YappingRising;
-  /** 채널 성장 only: KST calendar-day metrics, independently cached for 60 seconds. */
+  /** SNS 성과 only: KST calendar-day metrics, independently cached for 60 seconds. */
   daily?: YappingDaily;
-  /** 채널 성장 only: the bot's one-call /api/hub_summary, parsed per section (absent from an older server). */
+  /** SNS 성과 only: the bot's one-call /api/hub_summary, parsed per section (absent from an older server). */
   summary?: YappingSummary;
-  /** 채널 성장 only: Telegram ops & quality (hub_summary.telegram when present, else derived from /api/tg_status). */
+  /** SNS 성과 only: Telegram ops & quality (hub_summary.telegram when present, else derived from /api/tg_status). */
   telegram?: YappingTelegram;
-  /** 채널 성장 only: daily self-improvement loop (watchdog.json self_improve; absent until the bot writes it). */
+  /** SNS 성과 only: daily self-improvement loop (watchdog.json self_improve; absent until the bot writes it). */
   selfImprove?: YappingSelfImprove;
-  /** 채널 성장 only: English X own-content status (hub_summary.x_own; counts 미수집 without it). */
+  /** SNS 성과 only: English X own-content status (hub_summary.x_own; counts 미수집 without it). */
   xOwn?: YappingXOwn;
+  /** SNS 성과(SNS 성과) only: the activity summary (posts made, follower and reaction changes) built from the bot's own records. */
+  sns?: SnsPerformance;
+}
+
+/* ───────── SNS 성과: activity summary ───────── */
+export type SnsPeriod = 'today' | '7d' | '30d';
+export type SnsKind = 'post' | 'breaking' | 'report' | 'reply';
+export type SnsChannelId = 'x' | 'tg-lab' | 'tg-school';
+/**
+ * One number of a card. `value` null says why through `empty`: pending = the channel gives no such figure yet (수집 전),
+ * none = nothing was posted in the period (게시 없음), error = the source failed (확인 필요). A real 0 or a real decline is a value.
+ * `prev` = the same figure for the equal span right before (null = no comparison possible).
+ */
+export interface SnsStat { value: number | null; prev: number | null; empty: 'pending' | 'none' | 'error' | null; /** The window starts before the first record, so the figure counts from there. */ partial?: boolean }
+export interface SnsChannelPeriod {
+  /** Posts per kind in the period; null = the source failed. */
+  counts: Record<SnsKind, number | null>;
+  total: SnsStat;
+  /** Followers (X) / subscribers (Telegram): change over the period. */
+  audience: SnsStat;
+  views: SnsStat; likes: SnsStat; reposts: SnsStat;
+}
+export interface SnsChannel { id: SnsChannelId; name: string; handle: string; href: string; audienceLabel: string; /** Current follower / subscriber count, null = not collected. */ audienceNow: number | null; periods: Record<SnsPeriod, SnsChannelPeriod> }
+export interface SnsPost { id: string; at: string; channel: SnsChannelId; kind: Exclude<SnsKind, 'reply'>; title: string; href: string; /** likes + reposts + replies; null = the channel does not report reactions. */ reactions: number | null; views: number | null; likes: number | null; reposts: number | null }
+export interface SnsTrendPoint { date: string; followers: number | null; views: number | null; posts: number | null }
+export interface SnsPerformance {
+  /** null = the records could not be read at all. */
+  ok: boolean;
+  reason: string | null;
+  asOf: string;
+  channels: SnsChannel[];
+  /** Newest first, originals only (replies are counted, not listed). */
+  timeline: SnsPost[];
+  /** Best reactions of the last 30 days. */
+  top: SnsPost[];
+  trend: SnsTrendPoint[];
 }
 
 /** One hub_summary section: parsed data, or why it is missing (never a made-up zero). */
@@ -285,7 +321,7 @@ export type YappingXStage = 'off' | 'prepared' | 'testing' | 'live' | 'unknown';
 /** One planned English original: planned (no draft yet) → prepared (draft ready) → posted; skipped = the bot let the slot go. */
 export interface YappingXSlot { at: string; state: 'planned' | 'prepared' | 'posted' | 'skipped' | 'failed'; headline: string | null; url: string | null }
 export interface YappingXOwnPost { url: string | null; at: string | null; text: string; impressions: number | null; likes: number | null }
-/** 채널 성장 only: @cblabx's own English X posts (not replies or quotes). Every unknown is null + reason, never 0. */
+/** SNS 성과 only: @cblabx's own English X posts (not replies or quotes). Every unknown is null + reason, never 0. */
 export interface YappingXOwn {
   /** summary = hub_summary.x_own; derived = no x_own (counts 미수집, schedule from the last scheduler plan); none = no summary at all. */
   origin: 'summary' | 'derived' | 'none';

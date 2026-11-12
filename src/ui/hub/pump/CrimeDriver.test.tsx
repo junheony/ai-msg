@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { CrimeBoard, CrimeCaseDetail, CrimeCaseRow, CrimeView } from '../../../shared/crime-types';
-import { CrimeDriver } from './CrimeDriver';
+import { CrimeDriver, plainReport } from './CrimeDriver';
 
 const row = (id: string, coin: string, k: CrimeCaseRow['displayKind'], inPeriod = true): CrimeCaseRow => ({ id, symbol: `${coin}USDT`, coin, displayKind: k, strategyLabel: k === '급락' ? '급락(펌프 없음)' : '윅 스파이크', strategyWhy: '이유', lowKst: '2026-11-08T05:00:00+09:00', ignitionKst: null, peakKst: '2026-11-08T13:15:00+09:00', peakGainPct: 219, hoursToPeak: 15.8, retracePct: 90, spark: [1, 3, 2, 5], source: 'detector', inPeriod, chartNames: [] });
 const CASES = [row('DOS_fail', 'DOS', '단발 스파이크'), row('AGT_main', 'AGT', '지속 펌핑'), row('LUNA_x', 'LUNA', '급락'), row('OLD_one', 'OLD', '지속 펌핑', false)];
@@ -76,7 +76,7 @@ describe('CrimeDriver', () => {
     expect(v).toContain(`오늘 신호 ${sum}건`); expect(v).toContain('아직 없어요');
     expect((container.querySelector('[data-testid="crime-intro"]') as HTMLDetailsElement).open).toBe(false);
     expect((container.querySelector('.cr-list') as HTMLDetailsElement).open).toBe(false);   // 긴 사건표만 접힘
-    expect(screen.getByTestId('crime-kinds').textContent).toMatch(/1지속 펌핑.*1단발 스파이크.*1급락/);
+    expect(screen.getByTestId('crime-kinds').textContent).toMatch(/지속 펌핑1.*단발 스파이크1.*급락1/);
   });
   it('tab counts equal the rows shown; old cases are opt-in', async () => {
     render(<CrimeDriver api={apiOf(view())} />);
@@ -94,6 +94,9 @@ describe('CrimeDriver', () => {
     expect(within(ph).getAllByRole('heading', { level: 4 }).map((h) => h.textContent?.slice(0, 2))).toEqual(['준비', '끌어']);
     expect(ph.textContent).toContain('실측'); expect(ph.textContent).toContain('추정');
     expect(screen.getByTestId('crime-side').textContent).toContain('국면이 아니라');
+  });
+  it('the folded report reads as plain text, not raw markdown', () => {
+    expect(plainReport('## 1. 요약\n본문 **굵게** `code`\n| a | b |\n|---|---|\n| 1 | 2 |')).toBe('1. 요약\n본문 굵게 code\na  ·  b\n\n1  ·  2');
   });
   it('shows no 성공/실패 class words, no code names, and no raw markdown outside the folded report', async () => {
     const { container } = render(<CrimeDriver api={apiOf(view())} />);

@@ -49,7 +49,7 @@ export function isHubModeKey(v: unknown): v is HubModeKey {
 export function modeDef(id: HubModeKey): HubModeDef {
   return HUB_MODES.find((m) => m.id === id) ?? HUB_MODES[1]!;
 }
-/** ⌘1 … ⌘9 → the first nine entries; ⌘0 → the tenth (채널 성장). */
+/** ⌘1 … ⌘9 → the first nine entries; ⌘0 → the tenth (SNS 성과). */
 export function modeAt(digit: number): HubModeKey | null {
   return HUB_MODES[digit === 0 ? 9 : digit - 1]?.id ?? null;
 }
