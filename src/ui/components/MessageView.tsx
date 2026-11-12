@@ -173,16 +173,23 @@ export const Markdown = memo(function Markdown({ text, className = 'markdown' }:
   );
 });
 
+/** First sentence of the thinking, plain text, for the folded one-line summary (empty when there is none). */
+export function thinkingGist(body: string, max = 80): string {
+  const first = body.replace(/[#*_`>\-]+/g, ' ').replace(/\s+/g, ' ').trim().split(/(?<=[.!?。])\s/)[0] ?? '';
+  return first.length > max ? `${first.slice(0, max - 1)}…` : first;
+}
+
 /** Claude's thinking as a collapsed disclosure above the reply (Desktop: "N초 동안 생각함"). Concise: label only while streaming. */
 function Thinking({ t, streaming, concise = false }: { t: NonNullable<Extract<ChatItem, { kind: 'assistant' }>['thinking']>; streaming: boolean; concise?: boolean }) {
   const secs = t.ms === null ? null : Math.max(1, Math.round(t.ms / 1000));
   const label = t.ms === null && streaming ? '생각하는 중…' : secs === null ? '생각 과정' : `${secs}초 동안 생각함`;
   const body = t.text.trim();
+  const gist = thinkingGist(body);
   if (concise && streaming) return <div className="thinking-line concise" data-testid="thinking">{label}</div>;
   if (!body && !t.redacted) return <div className="thinking-line" data-testid="thinking">{label}</div>;
   return (
     <details className="thinking" data-testid="thinking">
-      <summary>{label}</summary>
+      <summary>{label}{gist && <span className="thinking-gist" style={{ opacity: 0.7, marginLeft: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block', maxWidth: '60%', verticalAlign: 'bottom' }}> {gist}</span>}</summary>
       {body ? <Markdown text={body} className="markdown thinking-body" /> : <div className="thinking-body muted">(암호화된 생각)</div>}
     </details>
   );
