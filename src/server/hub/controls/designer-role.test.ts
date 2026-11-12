@@ -25,7 +25,8 @@ describe('디자이너 역할 (화면 작업 기본 규칙)', () => {
     expect(f).toMatch(/후 샷/);
     expect(f).toMatch(/~\/jobs\/j\/shots/);
     expect(f).toMatch(/디자이너 점검:/);
-    expect(designerFooter('/h/jobs/j', '/h').join('\n')).toBe(f.slice(f.indexOf('## 디자이너 역할')).replace(/\n$/, ''));
+    // the steps footer (level11) follows the designer block, so the designer block is the start of the tail, not all of it
+    expect(f.slice(f.indexOf('## 디자이너 역할'))).toContain(designerFooter('/h/jobs/j', '/h').join('\n'));
   });
   it('a restored UI brief gets the designer block too', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dr-'));
