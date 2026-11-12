@@ -11,6 +11,7 @@ import { Sheet, SheetHead } from './Dialogs';
 import { TASK_SOFT_CAP_MAX, TASK_SOFT_CAP_MIN } from '../../shared/tasks';
 import { MemoryEditor } from './MemoryEditor';
 import { SETUP_TEXTS } from '../setupTexts';
+import { AllowlistEditor } from './AllowlistEditor';
 import { WidgetTokenRow } from './WidgetTokenRow';
 import { setLocale, tr, useEdition, useLocale, type Locale } from '../locale';
 
@@ -65,7 +66,7 @@ export const SETTINGS_GROUPS = [['screen', '화면'], ['input', '입력'], ['per
 const groupName = (name: string): string => tr(name);
 type GroupId = (typeof SETTINGS_GROUPS)[number][0];
 
-export function SettingsView({ build, defaultPermMode = null, onDefaultPermMode, routingPolicy = null, onRoutingPolicy, sameVendorRotation = null, onSameVendorRotation, commanderEnabled = null, onCommanderEnabled, autoRoute = null, onAutoRoute, claudeAccounts = 0, grokLocked = null, onGrokUnlock, taskCap = null, onTaskCap, onSetup, onClose }: {
+export function SettingsView({ build, defaultPermMode = null, onDefaultPermMode, routingPolicy = null, onRoutingPolicy, sameVendorRotation = null, onSameVendorRotation, commanderEnabled = null, onCommanderEnabled, commandAllowlist = null, onCommandAllowlist, autoRoute = null, onAutoRoute, claudeAccounts = 0, grokLocked = null, onGrokUnlock, taskCap = null, onTaskCap, onSetup, onClose }: {
   build: string | null;
   /** The mode new sessions start in (null = not known yet); per-session modes live in the composer (Shift+Tab). */
   defaultPermMode?: PermMode | null;
@@ -78,6 +79,8 @@ export function SettingsView({ build, defaultPermMode = null, onDefaultPermMode,
   onSameVendorRotation?: (on: boolean) => void;
   /** 총사령탑 (server setting; null = not known yet / a server without it). */
   commanderEnabled?: boolean | null;
+  commandAllowlist?: readonly string[] | null;
+  onCommandAllowlist?: (next: string[]) => void;
   onCommanderEnabled?: (on: boolean) => void;
   /** 자동 분배: engines 자동 may pick, the consented ones, Grok's fast model (server settings; null = not known yet). */
   autoRoute?: AutoRouteView | null;
@@ -164,6 +167,7 @@ export function SettingsView({ build, defaultPermMode = null, onDefaultPermMode,
               </label>
             ) : <Hint short="서버 연결 후 표시됩니다." />}
             <Hint short="세션별 모드는 입력창의 권한 선택(Shift+Tab)으로 바꿉니다." />
+            {onCommandAllowlist && commandAllowlist !== null && <AllowlistEditor list={commandAllowlist} onChange={onCommandAllowlist} />}
             {onAutoRoute && autoRoute && (
               <>
                 <div className="settings-row auto-engines">
