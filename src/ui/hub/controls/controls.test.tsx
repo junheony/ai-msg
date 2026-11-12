@@ -132,19 +132,22 @@ describe('hub controls on the 개요', () => {
   });
 
   it('a mode page shows its waiting approvals as a badge; Trading gets no buttons', async () => {
+    // No timeout is the contract here: render inside an async act and await the api's own answer, then assert with getBy.
+    const mounted = async (api: CtlApi, mode: Parameters<typeof HubView>[0]['mode']): Promise<void> => {
+      await import('../HubPage'); // HubView lazy-loads its page: the cold module load is the one slow async step, so settle it first
+      await act(async () => { view(api, mode, () => {}); });
+      await act(async () => { await vi.mocked(api.state).mock.results[0]!.value; });
+    };
     const { api } = fakeApi();
-    view(api, 'video', () => {});
-    // The first HubView render is a large synchronous jsdom pass; on a starved host it alone can exceed the 1 s/5 s defaults.
-    const video = within(await screen.findByTestId('ctl-acts-video', {}, { timeout: 25_000 }));
+    await mounted(api, 'video');
+    const video = within(screen.getByTestId('ctl-acts-video'));
     expect(video.getByLabelText('승인 대기 1건')).toBeTruthy();
     cleanup();
     const trading = fakeApi();
-    view(trading.api, 'trading', () => {});
-    await screen.findByTestId('hub-mode-trading', {}, { timeout: 25_000 });
-    await waitFor(() => expect(trading.api.state).toHaveBeenCalled(), { timeout: 25_000 });
-    await act(async () => { await vi.mocked(trading.api.state).mock.results[0]!.value; }); // state has landed: only then is "no buttons" a real claim
-    expect(screen.queryByTestId('ctl-acts-trading')).toBeNull();
-  }, 60_000);
+    await mounted(trading.api, 'trading');
+    screen.getByTestId('hub-mode-trading');
+    expect(screen.queryByTestId('ctl-acts-trading')).toBeNull(); // state has landed: only then is "no buttons" a real claim
+  });
 
   it('an owner request waiting over 24 hours stays in 정하실 일 (owner, 2026-11-11); 승인함 folds it under 오래됨 — once, still decidable', async () => {
     localStorage.clear();

@@ -146,7 +146,8 @@ describe('dispatch', () => {
     const { get } = fake({ aws: () => ({ status: 418 }) });
     const a = createBinancePool({ hosts: HOSTS, get, now: () => T0, stateFile: file });
     await a.getJson(KL);
-    await new Promise((r) => setTimeout(r, 30));
+    // persist() is a queued mkdir -> writeFile(tmp) -> rename; wait for the rename (the file appearing) instead of guessing a delay
+    await vi.waitFor(() => { expect(fs.existsSync(file)).toBe(true); }, { timeout: 30_000, interval: 5 });
     expect((fs.statSync(file).mode & 0o777).toString(8)).toBe('600');
     const { get: get2, calls } = fake({});
     const b = createBinancePool({ hosts: HOSTS, get: get2, now: () => T0 + 1000, stateFile: file });

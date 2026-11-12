@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { errorText, withLastGood } from './shared';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { errorText, loopBudgetSignal, withLastGood } from './shared';
 import { createSpawnGate, createSystemdShow, fetchJsonWithTimeout, parseSystemdBlocks } from './status';
 
 /* The hub's false 시간 초과: a pass starts dozens of children, and each spawn blocks the event loop. A stall longer than a
@@ -10,7 +10,6 @@ const SERVER = `
   const http = require('node:http');
   http.createServer((req, res) => {
     if (req.url === '/silent') return;
-    console.log('got ' + req.url);
     setTimeout(() => { res.setHeader('content-type', 'application/json'); res.end('{"ok":true}'); }, 150);
   }).listen(0, '127.0.0.1', function () { console.log(this.address().port); });
 `;
@@ -26,32 +25,46 @@ describe('probes on a stalled event loop', () => {
   });
   afterAll(() => { child.kill(); });
 
-  it('a healthy server answers during a stall longer than the budget: AbortSignal.timeout reports 시간 초과, the hub transport reads the answer', async () => {
-    // Stall the moment the server has both requests: its answers (150 ms later) land in the socket buffer during the stall.
-    // On a starved host a request can miss its 600 ms budget before it ever reaches the server; that attempt proves nothing
-    // (the premise "the server had it" is false), so it is discarded and retried instead of waiting for a line that never comes.
-    let premiseHeld = false;
-    for (let attempt = 0; attempt < 8 && !premiseHeld; attempt++) {
-      const tag = `/ok?a=${attempt}`;
-      let seen = 0;
-      let onData: (d: Buffer) => void = () => {};
-      const bothSeen = new Promise<void>((resolve) => {
-        onData = (d: Buffer): void => { for (const m of d.toString().matchAll(/got (\S+)/g)) if (m[1] === tag) seen++; if (seen >= 2) resolve(); };
-        child.stdout!.on('data', onData);
-      });
-      const old = fetch(`${base}${tag}`, { signal: AbortSignal.timeout(600) }).then((r) => r.json() as Promise<unknown>).then((v) => ({ v }), (err: unknown) => ({ err }));
-      const now = fetchJsonWithTimeout(`${base}${tag}`, 600).then((v) => ({ v }), (err: unknown) => ({ err }));
-      const gone = Promise.all([old, now]).then(() => 'settled' as const);
-      const first = await Promise.race([bothSeen.then(() => 'seen' as const), gone]);
-      child.stdout!.off('data', onData);
-      if (first === 'settled') { await sleep(300); continue; } // a request ended before the server had both: retry
-      block(1_500);
-      const before = await old;
-      expect('err' in before && errorText(before.err)).toBe('시간 초과'); // the bug, kept visible: the answer was in the socket buffer
-      expect(await now).toEqual({ v: { ok: true } });
-      premiseHeld = true;
-    }
-    expect(premiseHeld, 'the host never let both requests reach the server inside the budget in 8 attempts').toBe(true);
+  it('a stall longer than the budget costs the budget at most two ticks: the answer already in hand is read, not aborted (fake clock, controlled fetch)', async () => {
+    // Deterministic: no server, no wall clock. A stub fetch stands in for "the answer is in the socket buffer" and the fake
+    // clock jumps 1.5 s inside one loop turn, i.e. the stall. AbortSignal.timeout(600) would be spent by that jump.
+    vi.useFakeTimers();
+    try {
+      const realFetch = globalThis.fetch;
+      let answer: (r: Response) => void = () => {};
+      let signal: AbortSignal | null | undefined;
+      globalThis.fetch = ((_url: unknown, init?: RequestInit) => {
+        signal = init?.signal;
+        return new Promise<Response>((resolve, reject) => { answer = resolve; init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)); });
+      }) as typeof fetch;
+      try {
+        const pending = fetchJsonWithTimeout('http://hub.test/ok', 600).then((v) => ({ v }), (err: unknown) => ({ err }));
+        vi.setSystemTime(Date.now() + 1_500); // the stall: the clock jumps, no timer ran in between
+        await vi.advanceTimersByTimeAsync(100); // the first tick after the stall is charged at most two ticks (200 ms) of the 600
+        expect(signal!.aborted).toBe(false);
+        answer(new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } }));
+        expect(await pending).toEqual({ v: { ok: true } });
+      } finally { globalThis.fetch = realFetch; }
+    } finally { vi.useRealTimers(); }
+  });
+  it('loopBudgetSignal: a stall is charged two ticks, ordinary time is charged in full, and three budgets of wall time end it regardless (fake clock)', async () => {
+    vi.useFakeTimers();
+    try {
+      let now = 0;
+      const b = loopBudgetSignal(600, () => now);
+      now = 1_500; await vi.advanceTimersByTimeAsync(100); // one stalled tick: 600 - 200 = 400 left, hard stop is 1800
+      expect(b.signal.aborted).toBe(false);
+      now = 1_700; await vi.advanceTimersByTimeAsync(100); // 200 more -> 200 left
+      expect(b.signal.aborted).toBe(false);
+      now = 1_900; await vi.advanceTimersByTimeAsync(100); // 200 more -> spent (and past the hard stop)
+      expect(b.signal.aborted).toBe(true);
+      expect(errorText(b.signal.reason)).toBe('시간 초과');
+      b.clear();
+      let t2 = 0;
+      const c = loopBudgetSignal(600, () => t2);
+      for (let i = 0; i < 6; i++) { t2 += 100; await vi.advanceTimersByTimeAsync(100); } // unstalled: 6 x 100 ms = 600 ms ends it
+      expect(c.signal.aborted).toBe(true);
+    } finally { vi.useRealTimers(); }
   });
   it('still times out on a server that really stays silent', async () => {
     const started = Date.now();
