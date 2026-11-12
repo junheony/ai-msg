@@ -195,6 +195,32 @@ describe('kvgrid and wrapped tables', () => {
   });
 });
 
+describe('foldable table (phone row expand)', () => {
+  const fold = () => sec({ kind: 'table', title: '계정', open: true, columns: ['계정', '갈래', '상태', '손익'], fold: [0, 2, 3], rows: [['A1', '신규 API', '정상', '+1만원'], ['A2', '—', '정지', '−2만원']] });
+  it('fold 가 있으면 숨길 열은 fold-h, 행마다 상세 줄이 있고 누르면 열림', () => {
+    fold();
+    const t = screen.getByTestId('hub-sec-table');
+    expect(t.querySelectorAll('th.fold-h').length).toBe(1);
+    expect(t.querySelectorAll('tr.fold-more').length).toBe(2);
+    expect(t.querySelector('tr.fold-more dt')!.textContent).toBe('갈래');
+    expect(t.querySelector('tr.fold-more dd')!.textContent).toBe('신규 API');
+    const btn = t.querySelectorAll('button.fold-btn');
+    expect(btn[0]!.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(btn[0]!);
+    expect(t.querySelectorAll('tbody')[0]!.className).toContain('fold-open');
+    expect(t.querySelectorAll('tbody')[1]!.className).not.toContain('fold-open');
+    expect(btn[0]!.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(btn[0]!);
+    expect(t.querySelectorAll('tbody')[0]!.className).not.toContain('fold-open');
+  });
+  it('fold 가 없으면 예전 표 그대로 (접힘 요소 없음)', () => {
+    sec({ kind: 'table', title: '레인', open: true, columns: ['마켓', '이유'], rows: [['XAU', 'x']] });
+    const t = screen.getByTestId('hub-sec-table');
+    expect(t.querySelector('.fold-h, .fold-more, .fold-btn, table.foldable')).toBeNull();
+    expect(t.querySelectorAll('tbody').length).toBe(1);
+  });
+});
+
 describe('board decideFirst', () => {
   const row = { name: '전략', stage: '단계', tone: 'info' as const, conclusion: '결론 문장', numbers: [{ text: '숫자 1' }], next: '다음 일', decide: '첫째\n둘째' };
   const order = () => [...screen.getByTestId('board-row').children].map((c) => c.textContent ?? '');

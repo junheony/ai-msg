@@ -102,4 +102,17 @@ describe('빗썸 메이저 수수료 이벤트 섹션', () => {
     raw = JSON.stringify(data([acct(1, 1e8), acct(2, 2e8)]));
     expect((await readVolmax(d, NOW)).accounts).toBe(2);
   });
+
+  it('갈래 열: track 필드를 화면 문구로, 없거나 모르는 값은 —', () => {
+    const r = volmaxSections(data([
+      acct(1, 1e8, { track: 'major_event' }), acct(2, 1e8, { track: 'newuser_api' }), acct(3, 1e8, { track: 'own_hft' }),
+      acct(4, 1e8), acct(5, 1e8, { track: 'major_return' }), acct(6, 1e8, { track: 7 }), acct(7, 1e8, { track: 'toString' }),
+    ]), NOW);
+    expect(tableOf(r.sections[1]).rows.map((x) => x[1])).toEqual(['복귀 메이저', '신규 API', '본인 HFT', '—', '—', '—', '—']);
+  });
+
+  it('폰 접힘: 계정·상태·진행·오늘 손익만 남기도록 표시', () => {
+    const t = tableOf(volmaxSections(data([acct(1, 1e8)]), NOW).sections[1]);
+    expect(t.fold!.map((i) => t.columns[i])).toEqual(['계정', '상태', '이번 주 거래대금 / 목표(50억)', '오늘 손익']);
+  });
 });

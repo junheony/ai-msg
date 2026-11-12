@@ -16,6 +16,9 @@ const PURPLE = 1_000_000_000;
 const ORANGE = 10_000_000_000;
 const PAPER_NOTE = '모의 운용 · 실제 주문 없음';
 const STALE_MS = 10 * 60_000;
+/** Engine `track` (machine name) → screen wording. Missing or unknown → '—'. */
+const TRACK_LABEL: Record<string, string> = { major_event: '복귀 메이저', newuser_api: '신규 API', own_hft: '본인 HFT' };
+export const trackLabel = (v: unknown): string => (typeof v === 'string' && Object.hasOwn(TRACK_LABEL, v) ? (TRACK_LABEL[v] ?? '—') : '—');
 
 const pick = (o: Record<string, unknown>, ...keys: string[]): unknown => { for (const k of keys) if (o[k] !== undefined && o[k] !== null && o[k] !== '') return o[k]; return undefined; };
 const text = (v: unknown, max = 300): string => (typeof v === 'string' ? scrub(v, max).trim() : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
@@ -90,7 +93,7 @@ export function volmaxSections(data: unknown, now: number): VolmaxRead {
       vol, pnl, inv: invTotal, stopped: status === '정지', waiting: status === '대기', resting: status === '쉼',
       row: [
         text(a.name, 60) || `계정 ${i + 1}`,
-        '—', // 갈래: the data has no such field yet (DASHBOARD_SPEC schema_version 1) — column held, value empty
+        trackLabel(a.track),
         reason ? `${status} — ${reason}` : status,
         vol === null ? '—' : `${krw(vol)} / ${krw(goal)}${goal > 0 ? ` (${pct(vol / goal)})` : ''}`,
         month === null ? '—' : krw(month),
@@ -106,7 +109,7 @@ export function volmaxSections(data: unknown, now: number): VolmaxRead {
   const total = { vol: sum(accts.map((a) => a.vol)), pnl: sum(accts.map((a) => a.pnl)), inv: sum(accts.map((a) => a.inv)), stopped: accts.filter((a) => a.stopped).length, waiting: accts.filter((a) => a.waiting).length, resting: accts.filter((a) => a.resting).length };
   const table = accts.length
     ? sec.table(`계정별 현황 (${accts.length}개)`, ['계정', '갈래', '상태', '이번 주 거래대금 / 목표(50억)', '이번 달 거래대금', '퍼플까지', '오렌지까지', '오늘 손익', '이번 주 손익', '재고 (코인별, 원화)', '메이커 비중'], accts.map((a) => a.row), {
-      open: true, num: [], wrap: [0, 1, 2, 9],
+      open: true, num: [], wrap: [0, 1, 2, 9], fold: [0, 2, 3, 7], // phone: 계정 · 상태 · 진행 · 오늘 손익, the rest opens on tap
       note: PAPER_NOTE,
       lead: `합계: 계정 ${accts.length}개 · 이번 주 거래대금 ${krw(total.vol)} · 오늘 손익 ${signed(total.pnl)} · 재고 ${signed(total.inv)} · 정지 ${total.stopped} · 대기 ${total.waiting} · 쉼 ${total.resting}`,
     })

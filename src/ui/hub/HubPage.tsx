@@ -202,13 +202,31 @@ function cellClass(text: string, num: boolean): string {
 function Table({ s }: { s: Extract<HubSection, { kind: 'table' }> }) {
   const num = new Set(s.num ?? []);
   const wrap = new Set(s.wrap ?? []);
-  const cls = (text: string, j: number) => [cellClass(text, num.has(j)), wrap.has(j) ? 'w' : ''].filter(Boolean).join(' ');
+  const keep = s.fold ? new Set(s.fold) : null;
+  const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
+  const toggle = (i: number) => setOpen((o) => { const n = new Set(o); if (!n.delete(i)) n.add(i); return n; });
+  const cls = (text: string, j: number) => [cellClass(text, num.has(j)), wrap.has(j) ? 'w' : '', keep && !keep.has(j) ? 'fold-h' : ''].filter(Boolean).join(' ');
+  const hidden = keep ? s.columns.map((c, j) => ({ c, j })).filter(({ j }) => !keep.has(j)) : [];
   return (
     <div className="twrap">
       {s.lead && <p className="t-lead">{s.lead}</p>}
-      <table className="t">
-        <thead><tr>{s.columns.map((c, i) => <th key={i} className={[num.has(i) ? 'n' : '', wrap.has(i) ? 'w' : ''].filter(Boolean).join(' ')}>{c}</th>)}</tr></thead>
-        <tbody>{s.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={cls(c, j)}>{wrap.has(j) ? <span className="wtxt">{c}</span> : c}</td>)}</tr>)}</tbody>
+      <table className={`t${keep ? ' foldable' : ''}`}>
+        <thead><tr>{s.columns.map((c, i) => <th key={i} className={[num.has(i) ? 'n' : '', wrap.has(i) ? 'w' : '', keep && !keep.has(i) ? 'fold-h' : ''].filter(Boolean).join(' ')}>{c}</th>)}</tr></thead>
+        {keep
+          ? s.rows.map((r, i) => (
+            <tbody key={i} className={open.has(i) ? 'fold-open' : ''}>
+              <tr className="fold-row" onClick={() => toggle(i)}>
+                {r.map((c, j) => (
+                  <td key={j} className={cls(c, j)}>
+                    {j === 0 ? <button type="button" className="fold-btn" aria-expanded={open.has(i)} onClick={(e) => { e.stopPropagation(); toggle(i); }}>{c}</button> : null}
+                    {j === 0 ? null : wrap.has(j) ? <span className="wtxt">{c}</span> : c}
+                  </td>
+                ))}
+              </tr>
+              <tr className="fold-more"><td colSpan={Math.max(1, r.length)}><dl>{hidden.map(({ c, j }) => <div key={j}><dt>{c}</dt><dd>{r[j] ?? '—'}</dd></div>)}</dl></td></tr>
+            </tbody>
+          ))
+          : <tbody>{s.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={cls(c, j)}>{wrap.has(j) ? <span className="wtxt">{c}</span> : c}</td>)}</tr>)}</tbody>}
       </table>
       {s.rows.length === 0 && <div className="sec-empty">자료 없음</div>}
     </div>
