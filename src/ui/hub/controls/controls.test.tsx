@@ -515,7 +515,7 @@ describe('추천 다음 작업', () => {
     expect(nexus.querySelector('.rec-top')!.getAttribute('aria-expanded')).toBe('false');
     expect(within(openRec('mode:nexus')).getByRole('list', { name: '근거' }).textContent).toContain('연결 실패');
     expect(card('mode:ops')!.textContent).toContain('sub1 하트비트 정지');
-    // 채널 성장 is 미확인 with only an info line: not a reason to start anything
+    // SNS 성과 is 미확인 with only an info line: not a reason to start anything
     expect(card('mode:yapping')).toBeNull();
     // the two open requests ask; the trading one is not the hub's
     expect(within(lane('ask')).getAllByRole('article').map((a) => a.getAttribute('data-rec'))).toEqual(['appr:pr1', 'appr:a1']);

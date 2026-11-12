@@ -44,7 +44,7 @@ const KEEP = 3000;
 /** Tab names as the rail says them (ui/hub/modes.ts), for the prompt and the pending line. */
 export const TAB_LABEL: Record<string, string> = {
   msg: 'MSG 터미널', nexus: 'NEXUS', trading: 'Trading Room', video: '영상 스튜디오', game: '게임 스튜디오', ops: 'OPS · 펍덱',
-  updown: 'UPDOWN', quant: 'QUANT', yapping: '채널 성장', blog: '블로그 자동화', research: '리서치',
+  updown: 'UPDOWN', quant: 'QUANT', yapping: 'SNS 성과', blog: '블로그 자동화', research: '리서치',
 };
 export const tabLabel = (mode: string | null | undefined): string | null => (mode ? TAB_LABEL[mode] ?? null : null);
 

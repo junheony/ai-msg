@@ -1,4 +1,4 @@
-/** BRIEF_YAPPING capture: node scripts/qa/yapping-capture.mjs <outDir>  — full-page 채널 성장 tab at 1440/980/390, against yapping-preview.ts only. SCHEME=light for the light theme.
+/** BRIEF_YAPPING capture: node scripts/qa/yapping-capture.mjs <outDir>  — full-page SNS 성과 tab at 1440/980/390, against yapping-preview.ts only. SCHEME=light for the light theme.
  *  Hides fixed/sticky headers before every cut, opens the 기록 연결 상태 panel, and exits 1 unless both a 1440 and a 390 cut were taken and verified (PNG size, no fixed header left, no overflow). */
 import fs from 'node:fs/promises';
 import path from 'node:path';

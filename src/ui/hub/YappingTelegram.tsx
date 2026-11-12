@@ -84,7 +84,7 @@ function Sourcing({ t }: { t: Telegram }) {
 
 const ISSUE_ORIGIN = (issues: Telegram['issues']) => {
   const review = issues.reviewedOn ? `운영자 검수 · ${dayText(issues.reviewedOn)}` : '운영자 검수';
-  return issues.origin === 'review' ? `${review} · 채널 성장 기록이 오면 대체돼요` : issues.origin === 'mixed' ? `채널 성장 기록 + ${review}` : issues.origin === 'summary' ? '채널 성장 기록' : '';
+  return issues.origin === 'review' ? `${review} · SNS 성과 기록이 오면 대체돼요` : issues.origin === 'mixed' ? `SNS 성과 기록 + ${review}` : issues.origin === 'summary' ? 'SNS 성과 기록' : '';
 };
 function Issues({ issues }: { issues: Telegram['issues'] }) {
   const open = issues.items.filter((i) => i.fix !== 'live').length;

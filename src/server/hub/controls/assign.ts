@@ -74,7 +74,7 @@ export const ASSIGN_RULES: AssignRule[] = [
   { mode: 'ops', owner: 'OPS 담당', readOnly: false, read: ['~/wiki/infra/services.md', '~/wiki/bots/index.md'], scope: '펍덱·서브 서버의 상태 조사, 지켜보는 스크립트와 문서 수리', forbid: ['cblabx-*, trading-status, go-live-status, hermes-* 와 포트 8771·8783·8792·8793·8830 서비스는 재시작하지 않는다', '서버 정지·재부팅은 하지 않고 원인과 필요한 오너 결정만 적는다'] },
   { mode: 'blog', owner: '네이버 블로그 자동 운영봇', readOnly: false, read: ['~/wiki/bots/naver-blog.md', '~/wiki/bots/blog-automation.md'], scope: '블로그 자동 운영 잡·예약 큐 점검과 수리', forbid: ['새 글을 공개 발행하지 않는다'] },
   { mode: 'msg', owner: 'MSG 허브 담당', readOnly: false, read: ['~/wiki/bots/ai-msg.md'], scope: '허브 화면·서버 코드는 새 worktree 브랜치에서만', forbid: ['~/ai-msg 메인 폴더를 직접 고치지 않는다', '~/ai-msg 서비스를 재시작하지 않는다 (배포 큐 요청만)'] },
-  { mode: 'yapping', owner: '채널 성장 담당', readOnly: false, read: ['~/wiki/bots/marketing.md'], scope: '채널 성장 기록 점검', forbid: ['외부로 글·메시지를 보내지 않는다'] },
+  { mode: 'yapping', owner: 'SNS 성과 담당', readOnly: false, read: ['~/wiki/bots/marketing.md'], scope: 'SNS 성과 기록 점검', forbid: ['외부로 글·메시지를 보내지 않는다'] },
   { mode: 'home', owner: 'MSG 허브 담당', readOnly: true, read: ['~/wiki/bots/ai-msg.md'], scope: '읽기만', forbid: [] },
   { mode: 'artist', owner: 'AI 아티스트 담당', readOnly: true, read: ['~/wiki/bots/artist.md'], scope: '읽기만', forbid: ['Suno 계정·유통 결정은 오너 몫'] },
   { mode: 'research', owner: '리서치 담당', readOnly: true, read: ['~/wiki/bots/ai-crypto-research.md'], scope: '읽기만', forbid: [] },

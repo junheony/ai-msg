@@ -31,7 +31,7 @@ describe('연구소 is a view of the Trading room, not a rail entry', () => {
     render(<HubRail mode="msg" status={null} onChange={vi.fn()} mac />);
     expect(screen.queryByRole('button', { name: '연구소' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Trading Room' }).getAttribute('title')).toBe('Trading Room (⌘4)');
-    expect(screen.getByRole('button', { name: '채널 성장' }).getAttribute('title')).toBe('채널 성장 (⌘0)');
+    expect(screen.getByRole('button', { name: 'SNS 성과' }).getAttribute('title')).toBe('SNS 성과 (⌘0)');
   });
 });
 

@@ -23,7 +23,7 @@
   .ov-three > .ov-q + .ov-q { box-shadow: inset 0 1px 0 var(--line); }
 }
 
-/* 채널 성장: the 3-second answer is when the next post goes out, not the account name. The name becomes a title-size
+/* SNS 성과: the 3-second answer is when the next post goes out, not the account name. The name becomes a title-size
    line; the next post time is the largest text on the page, its label above it. */
 .yp-home .yp-heading.yp-heading h2 { font-size: calc(22px * var(--font-scale, 1)); }
 .yp-home.yp-home .yp-status p { font-family: var(--font); font-size: var(--fs-base); line-height: 1.5; letter-spacing: normal; color: var(--muted); }
