@@ -36,8 +36,11 @@ function oldServer(port) {
 }
 
 const old = process.env.DECK_BOOT_ADOPT === '0' ? '' : oldServer(envPort());
-const child = spawn('/bin/sh', old ? [relaunch, old] : [relaunch], { stdio: 'inherit' });
 // launchd stops the job with SIGTERM: pass it on so the loop ends (the server it started keeps running).
-for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => child.kill(sig));
+// Install handlers before spawn: the child can run while this process is still inside spawn.
+// Signal callbacks run on the event loop after spawn returns and child has been assigned.
+let child;
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => child?.kill(sig));
+child = spawn('/bin/sh', old ? [relaunch, old] : [relaunch], { stdio: 'inherit' });
 child.on('exit', (code, signal) => process.exit(code ?? (signal ? 0 : 1)));
 child.on('error', (e) => { console.error(`deck: boot — relaunch 실행 실패: ${e.message}`); process.exit(1); });
