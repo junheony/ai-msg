@@ -1,6 +1,6 @@
 import type { OrgActBody, OrgActResult } from '../../../shared/org-types';
 import type { TabActResult, TabView } from '../../../server/hub/controls/tabnext.types';
-import type { CardAction, CardActResult, CardBody, ControlsState, CrosspostBody, CrosspostResult, EngineId, FactoryBody, FactoryResult, LaunchBody, LaunchResult, LoopStatus, NextBody, NextDraft, NextResult, RunItem } from './types';
+import type { CardAction, CardActResult, CardBody, ControlsState, CrosspostBody, CrosspostResult, EngineId, FactoryBody, FactoryResult, LaunchBody, LaunchResult, LoopStatus, NextBody, NextDraft, NextResult, RunItem, RunStepsView } from './types';
 
 /**
  * The hub controls' client. Reads are plain GETs; every write carries the CSRF value the last `state()` handed out and
@@ -19,6 +19,10 @@ export interface CtlApi {
   crosspost(body: CrosspostBody): Promise<CrosspostResult>;
   /** Shorts 공장 막힌 작업: 완료 표시 · 재시도 요청 · 결정 기록. */
   factory(body: FactoryBody): Promise<FactoryResult>;
+  /** 진행 단계: the job's plan checklist + its commits. Optional: an older server/stub has none. */
+  steps?(runId: string): Promise<RunStepsView>;
+  /** 이 단계로 되돌리기 (owner only): one new revert commit on the job's own branch, queued for deploy. */
+  revertStep?(runId: string, step: number): Promise<{ label: string; undone: number; queued: boolean }>;
   /** 다음 작업: the next brief drafted from a run's REPORT.md. Optional: an older client/stub has none. */
   nextDraft?(runId: string): Promise<NextDraft>;
   /** Start the (edited) draft, or — when it asks for a merge/deploy/push/delete/restart — file it to 정하실 일. */
@@ -75,6 +79,8 @@ export function createCtlApi(fetchFn: typeof fetch = (...a) => fetch(...a)): Ctl
     rerun: (id, engine) => post(`runs/${encodeURIComponent(id)}/rerun`, { engine }),
     crosspost: (b) => post('shorts/crosspost', b.op === 'decide' ? { id: b.id, op: b.op, choice: b.choice } : { id: b.id, op: b.op }),
     factory: (b) => post('shorts/factory', b.op === 'decide' ? { id: b.id, op: b.op, choice: b.choice } : { id: b.id, op: b.op }),
+    steps: (id) => get(`runs/${encodeURIComponent(id)}/steps`),
+    revertStep: (id, step) => post(`runs/${encodeURIComponent(id)}/revert`, { step }),
     nextDraft: (id) => get(`runs/${encodeURIComponent(id)}/next`),
     next: (b) => post('next', b),
     async loop(enabled) { return (await post<{ status: LoopStatus }>('loop', { enabled })).status; },

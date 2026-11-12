@@ -1,0 +1,155 @@
+/**
+ * 화면 자가검증 루프. A job that touched a screen captures it at 1440 and 390 (real data) before it ends and checks three
+ * things: nothing sticks out sideways, no text sits on top of other text, no console errors. A failed check is fixed in the
+ * same job — at most twice — and the result file (`shots/screen-check.json`) is what the grader reads.
+ *
+ *   collector (COLLECT_PAGE, runs inside the page) → PageSnapshot → judgeSnapshot() → issues in plain Korean
+ *   scripts/screen-verify.ts drives the browser, writes the shots + the result file
+ */
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+export const VIEWPORTS = [{ name: '1440', width: 1440, height: 900 }, { name: '390', width: 390, height: 844 }] as const;
+/** The first run plus two fix rounds. */
+export const MAX_FIX_ROUNDS = 2;
+export const RESULT_FILE = 'screen-check.json';
+
+export interface PageSnapshot {
+  innerWidth: number;
+  scrollWidth: number;
+  /** Visible elements whose right edge is past the window and that are not inside a scroller of their own. */
+  sticksOut: { what: string; right: number }[];
+  /** Pairs of visible text boxes that cover each other (neither inside the other). */
+  overlaps: { a: string; b: string; area: number }[];
+  /** Characters of visible text on the page. */
+  textLength: number;
+  /** console.error / uncaught page errors / failed same-origin requests while the page loaded. */
+  errors: string[];
+}
+
+export type IssueKind = 'sideways' | 'overlap' | 'console' | 'empty';
+export interface Issue { kind: IssueKind; text: string }
+
+/**
+ * The collector, as a function body the browser runs (`page.evaluate`). Plain JS on purpose: it is stringified. A "what" is a
+ * short readable label (tag + class + the first words of its text), never an id or a path.
+ */
+export const COLLECT_PAGE = `(() => {
+  const vw = window.innerWidth;
+  const label = (el) => {
+    const t = (el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 24);
+    const c = typeof el.className === 'string' ? el.className.trim().split(/\\s+/)[0] : '';
+    return el.tagName.toLowerCase() + (c ? '.' + c : '') + (t ? ' "' + t + '"' : '');
+  };
+  const visible = (el) => {
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 1 && r.height > 1;
+  };
+  const inScroller = (el) => {
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (/(auto|scroll|hidden|clip)/.test(cs.overflowX) && p.getBoundingClientRect().right <= vw + 1) return true;
+    }
+    return false;
+  };
+  const all = Array.from(document.body.querySelectorAll('*')).filter((el) => !/^(SCRIPT|STYLE|NOSCRIPT|SVG|PATH|BR)$/i.test(el.tagName) && !el.closest('svg') && visible(el));
+  const sticksOut = [];
+  for (const el of all) {
+    const r = el.getBoundingClientRect();
+    if (r.right > vw + 1 && !inScroller(el) && getComputedStyle(el).position !== 'fixed') sticksOut.push({ what: label(el), right: Math.round(r.right) });
+    if (sticksOut.length >= 8) break;
+  }
+  // text boxes: elements that own a non-empty text node
+  const boxes = [];
+  for (const el of all) {
+    const own = Array.from(el.childNodes).filter((n) => n.nodeType === 3 && n.textContent.trim()).map((n) => n.textContent.trim()).join(' ');
+    if (!own) continue;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const rects = Array.from(range.getClientRects()).filter((q) => q.width > 1 && q.height > 1);
+    if (!rects.length) continue;
+    boxes.push({ el, rects });
+  }
+  const overlaps = [];
+  const inter = (p, q) => Math.max(0, Math.min(p.right, q.right) - Math.max(p.left, q.left)) * Math.max(0, Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top));
+  outer: for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i], b = boxes[j];
+      if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      for (const p of a.rects) for (const q of b.rects) {
+        const area = inter(p, q);
+        const small = Math.min(p.width * p.height, q.width * q.height);
+        // 4px of slack in both directions: line boxes of stacked lines touch by a pixel or two
+        const w = Math.min(p.right, q.right) - Math.max(p.left, q.left), h = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top);
+        if (w > 4 && h > 4 && area > small * 0.2) { overlaps.push({ a: label(a.el), b: label(b.el), area: Math.round(area) }); continue outer; }
+      }
+      if (overlaps.length >= 8) break outer;
+    }
+  }
+  return { innerWidth: vw, scrollWidth: document.documentElement.scrollWidth, sticksOut, overlaps, textLength: (document.body.innerText || '').trim().length };
+})()`;
+
+/** One page at one width → what is wrong, in words the owner could read. */
+export function judgeSnapshot(s: PageSnapshot, viewport: string): Issue[] {
+  const out: Issue[] = [];
+  if (s.textLength < 20) out.push({ kind: 'empty', text: `${viewport}: 화면에 글자가 거의 없어요(빈 화면이거나 불러오지 못함)` });
+  if (s.scrollWidth > s.innerWidth + 1) out.push({ kind: 'sideways', text: `${viewport}: 옆으로 ${s.scrollWidth - s.innerWidth}px 넘쳐서 가로 스크롤이 생겨요` });
+  for (const x of s.sticksOut.slice(0, 3)) out.push({ kind: 'sideways', text: `${viewport}: ${x.what} 이(가) 화면 오른쪽 밖으로 ${x.right - s.innerWidth}px 나가요` });
+  for (const o of s.overlaps.slice(0, 4)) out.push({ kind: 'overlap', text: `${viewport}: ${o.a} 와(과) ${o.b} 글자가 겹쳐요` });
+  for (const e of s.errors.slice(0, 3)) out.push({ kind: 'console', text: `${viewport}: 콘솔 오류 — ${e.slice(0, 120)}` });
+  return out;
+}
+
+export interface ScreenCheck {
+  /** Which run of the check this is: 1 = first, 2–3 = after a fix. */
+  round: number;
+  at: string;
+  pass: boolean;
+  /** Failed on the last allowed round: the job stops fixing and says so in its REPORT (STATUS: PARTIAL / BLOCKED). */
+  exhausted: boolean;
+  pages: { page: string; viewport: string; shot: string; issues: Issue[] }[];
+  /** All issues, one plain line each. */
+  failed: string[];
+}
+
+/** The result of one round from its pages. `round` > MAX_FIX_ROUNDS + 1 is not possible: the last one is `exhausted`. */
+export function summarize(pages: ScreenCheck['pages'], round: number, at: string): ScreenCheck {
+  const failed = pages.flatMap((p) => p.issues.map((i) => (pages.length > 1 && p.page ? `${p.page} · ${i.text}` : i.text)));
+  const pass = failed.length === 0;
+  return { round, at, pass, exhausted: !pass && round >= MAX_FIX_ROUNDS + 1, pages, failed };
+}
+
+/** The round the next run is: one more than the last stored result while that one failed, else 1. */
+export async function nextRound(dir: string): Promise<number> {
+  try {
+    const last = JSON.parse(await fs.readFile(path.join(dir, RESULT_FILE), 'utf8')) as Partial<ScreenCheck>;
+    return last.pass === false && typeof last.round === 'number' ? Math.min(last.round + 1, MAX_FIX_ROUNDS + 1) : 1;
+  } catch { return 1; }
+}
+
+/** What the grader is told about a job's stored result (null = none was kept). */
+export function screenFact(raw: string | null): { pass: boolean; round: number; exhausted: boolean; failed: string[]; shots: number } | null {
+  if (!raw) return null;
+  try {
+    const j = JSON.parse(raw) as Partial<ScreenCheck>;
+    if (typeof j.pass !== 'boolean') return null;
+    return { pass: j.pass, round: typeof j.round === 'number' ? j.round : 1, exhausted: j.exhausted === true, failed: (Array.isArray(j.failed) ? j.failed : []).filter((x): x is string => typeof x === 'string').slice(0, 6), shots: Array.isArray(j.pages) ? j.pages.length : 0 };
+  } catch { return null; }
+}
+
+/** A brief that changes a screen: UI words, a UI path or a viewport size (the rules footer itself is not part of `brief`). */
+export const SCREEN_WORK_RE = /\bUI\b|\bUX\b|화면|스크린샷|리디자인|재디자인|redesign|레이아웃|반응형|\.css\b|src\/ui\/|studio\/[\w./-]*\.html|\b1440\b|\b390\b|프론트엔드|frontend/i;
+export const touchesScreen = (brief: string): boolean => SCREEN_WORK_RE.test(brief);
+
+/** The rules a screen job gets in its BRIEF.md footer. */
+export function screenFooter(jobDir: string, home: string): string[] {
+  const j = jobDir.startsWith(home + path.sep) ? `~/${jobDir.slice(home.length + 1)}` : jobDir;
+  return [
+    '- 화면 자가검증 (화면을 바꾸는 작업이라 자동으로 붙음): 끝내기 전에 마지막 커밋을 빌드해 실데이터로 띄운 뒤',
+    `  \`npm run screen:verify -- --url <화면 주소> [--url …] --out ${j}/shots --tag <커밋 해시 앞 7자리>\` 를 돌린다. 1440·390 으로 찍어 가로 넘침·글자 겹침·콘솔 오류를 본다.`,
+    `  실패(종료 코드 1)면 같은 작업에서 고치고 다시 돌린다 — 고치는 기회는 최대 2번. 3번째에도 실패하면 고치지 말고 \`${j}/shots/screen-check.json\` 의 실패 줄을 REPORT 에 그대로 적고 \`STATUS: PARTIAL: 화면 검증 실패\` 로 닫는다.`,
+    '  REPORT 에 `화면 검증: 통과|실패 (<n>번째 실행)` 줄과 샷 경로를 적는다. 채점자가 `screen-check.json` 과 샷을 직접 확인한다. 디자이너 역할 점검표가 있으면 그 "겹침 없음" 항목은 이 결과로 채운다.',
+  ];
+}

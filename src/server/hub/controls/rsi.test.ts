@@ -60,6 +60,11 @@ describe('verify helpers', () => {
     expect(floorOf(facts({ statusLine: null }))!.cap).toBe(30);
     expect(floorOf(facts({ tests: { passed: 9, failed: 1, total: 10, passRate: 0.9 } }))!.cap).toBe(60);
     expect(floorOf(facts())).toBeNull();
+    // 화면 자가검증: a stored failing result caps the score; a pass or no file does not
+    const screen = (pass: boolean) => ({ pass, round: 2, exhausted: false, failed: pass ? [] : ['390: 옆으로 110px 넘쳐서 가로 스크롤이 생겨요'], shots: 2 });
+    expect(floorOf(facts({ screen: screen(false) }))).toMatchObject({ cap: 60, why: '화면 자가검증 실패(2번째 실행)' });
+    expect(floorOf(facts({ screen: screen(true) }))).toBeNull();
+    expect(floorOf(facts({ screen: null }))).toBeNull();
     const v = decide({ run, facts: facts({ tests: { passed: 9, failed: 1, total: 10, passRate: 0.9 } }), graded: { score: 95, issues: [], fixes: [], rules: [], next: [] }, grader: 'sonnet@a', attempt: 0, now: 'x' });
     expect(v).toMatchObject({ score: 60, pass: false, floor: '테스트 1건 실패' });
     expect(v.fixes[0]).toContain('테스트 1건 실패');
