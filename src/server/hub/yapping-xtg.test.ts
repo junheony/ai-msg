@@ -39,6 +39,10 @@ describe('parseXtg', () => {
     expect(x.forwardOn).toBe(false);
     expect(x.lastForwardAt).toBeNull();
   });
+  it('never doubles the @ of a source', () => {
+    const t = parseXtg({ tg: [{ id: 'z', at: '2026-11-13T01:00:00+09:00', lane: 'ai_news', source: '@@bot', title: 't', href: 'https://x.com/bot/status/1', ours: [], topic: 'ai' }] }, NOW)!;
+    expect(t.tg[0]!.source).toBe('@bot');
+  });
   it('is null for something that is not a record, and survives empty tables', () => {
     expect(parseXtg('x', NOW)).toBeNull();
     expect(parseXtg({}, NOW)).toMatchObject({ ok: true, news: [], watch: [], tg: [], forwardOn: null });

@@ -19,11 +19,11 @@
 .xtg-why { margin: 0; font-size: var(--fs-sm); line-height: 1.6; color: var(--fg); word-break: keep-all; overflow-wrap: anywhere; }
 .xtg-why span { margin-right: 8px; color: var(--muted); font-size: var(--fs-xs); }
 .xtg-work { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--r-md); }
-.xtg-work li { display: grid; grid-template-columns: 120px minmax(0, 1fr) 110px; align-items: baseline; gap: 4px 16px; padding: 12px 20px; font-size: var(--fs-sm); }
+.xtg-work li { display: grid; grid-template-columns: 120px minmax(0, 1fr) 170px; align-items: baseline; gap: 4px 16px; padding: 12px 20px; font-size: var(--fs-sm); }
 .xtg-work li + li { border-top: 1px solid var(--line); }
 .xtg-work-label { color: var(--muted); font-size: var(--fs-xs); }
 .xtg-work-state { min-width: 0; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
-.xtg-work-at { text-align: right; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.xtg-work-at { min-width: 0; overflow-wrap: anywhere; text-align: right; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .xtg-chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .xtg-chips button { min-height: 36px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .xtg-chips button[aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: var(--bg); font-weight: 600; }

@@ -139,7 +139,7 @@ export function parseXtg(value: unknown, now: number): XtgData | null {
   const tg = foldTg(list(value.tg).flatMap((r) => {
     if (!str(r.id) || !str(r.at) || !str(r.title) || !Number.isFinite(Date.parse(r.at)) || now - Date.parse(r.at) > DAYS * DAY + DAY) return [];
     const ours = list(r.ours).flatMap((o) => str(o.channel) && /^@[A-Za-z][A-Za-z0-9_]{3,}$/.test(o.channel) && str(o.id) && /^\d+$/.test(o.id) ? [{ channel: o.channel, href: `https://t.me/${o.channel.slice(1)}/${o.id}` }] : []);
-    return [{ id: r.id, at: r.at, lane: str(r.lane) ? r.lane : 'hot', source: str(r.source) ? r.source : '출처 미확인', title: r.title, href: httpUrl(r.href), ours, topic: topicOf(r.topic), forwarded: r.forwarded === true } satisfies XtgTgRaw];
+    return [{ id: r.id, at: r.at, lane: str(r.lane) ? r.lane : 'hot', source: str(r.source) ? r.source.replace(/^@+/, '@') : '출처 미확인', title: r.title, href: httpUrl(r.href), ours, topic: topicOf(r.topic), forwarded: r.forwarded === true } satisfies XtgTgRaw];
   }));
   const lastForward = tg.filter((i) => i.forwarded).map((i) => i.at).sort().at(-1) ?? null;
   return {
