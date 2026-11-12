@@ -14,7 +14,8 @@ const VIEW: AwsHealthView = {
     metrics: {
       'collector.reachable': M(true), 'collector.disk.data': M({ used_pct: 22.2, used_gib: 443.4, size_gib: 1999 }), 'collector.units.active_collectors': M(['a', 'b', 'c', 'd', 'e', 'f']), 'collector.units.inactive_collectors': M(['g', 'h']),
       'collector.exchanges.coverage': M({ binance_spot: { service: 'active', health_age_s: 9.3, quiet_streams_n: 0, stuck_streams: [], msgs_per_s: 1858 } }),
-      'collector.channels': M([{ name: 'upbit/orderbook', file_lag_s: 4.8, stream_max_last_age_s: 556.2, stream_reconnects: 1987 }, { name: 'okx_spot/trades', file_lag_s: 4.5, stream_max_last_age_s: 0.4 }]),
+      'collector.channels': M([{ name: 'upbit/orderbook', file_lag_s: 4.8, stream_max_last_age_s: 556.2, stream_reconnects: 1987 }, { name: 'okx_spot/trades', file_lag_s: 4.5, stream_max_last_age_s: 0.4 }, { name: 'binance_spot/_events', file_lag_s: 1792.8, stream_max_last_age_s: null, in_progress: false }, { name: 'gate_spot/trades', file_lag_s: 280, stream_max_last_age_s: 10 }]),
+      'collector.known_gaps': M({ quiet_streams: { upbit: ['usdt-orderbook#27', 'usdt-orderbook#27', 'btc-trade#11'] } }),
       'eth-node.reachable': M(true), 'eth-node.rpc.self_rpc_working': M(true), 'eth-node.syncing': M(false), 'eth-node.head_age_s': M(7, { unit: 's' }), 'eth-node.head_block': M(26372859),
       'base-node.rpc.self_rpc_working': M(true, { error: 'ssh: connect timed out' }),
       'bsc-node.rpc.self_rpc_working': M(true), 'bsc-node.syncing': M({ syncing: true, stages: { Headers: 130739567 } }), 'bsc-node.head_age_s': M(3266979), 'bsc-node.disk.data2': M({ used_pct: 82.7, used_gib: 1600, size_gib: 1935 }),
@@ -46,11 +47,17 @@ describe('AwsHealth 화면', () => {
     expect(screen.getByTestId('aws-nexus').textContent).toMatch(/PROVEN/); expect(screen.getByTestId('aws-nexus').textContent).toMatch(/PATH UP/);
     expect(screen.getByTestId('aws-nexus').textContent).toMatch(/own 미설정\(env NEXUS_RPC_BSC\)/);
     expect(screen.getByTestId('aws-health').textContent).toMatch(/구획 밖 키 1개: weird\.key/);
-    expect(screen.getByTestId('aws-health').textContent).toMatch(/실시간 1 · 지연 1 · 멈춤 0/);
-    // 채널: 주의(지연) 행만 바로 보이고, 실시간 행은 접힌 표 안
-    const att = screen.getByTestId('aws-channels-attention'); expect(att.textContent).toMatch(/upbit\/orderbook/); expect(att.textContent).not.toMatch(/okx_spot/);
-    const live = screen.getByTestId('aws-channels-live'); expect(live.textContent).toMatch(/okx_spot\/trades/); expect(live.closest('details')!.open).toBe(false);
-    expect(live.closest('details')!.querySelector('summary')!.textContent).toMatch(/실시간 채널 1개 펼치기/);
+    expect(screen.getByTestId('aws-health').textContent).toMatch(/실시간 1 · 대기 1 · 일부 심볼 조용 1 · 지연 1/);
+    // 채널: 살펴볼 행(지연·일부 심볼 조용)만 바로 보이고, 실시간·이벤트 대기 행은 접힌 표 안
+    const att = screen.getByTestId('aws-channels-attention');
+    const st = (t: HTMLElement) => Object.fromEntries([...t.querySelectorAll('tr[data-channel]')].map((r) => [r.getAttribute('data-channel'), r.getAttribute('data-status')]));
+    expect(st(att)).toEqual({ 'gate_spot/trades': 'lagging', 'upbit/orderbook': 'quiet' });
+    expect(att.textContent).toMatch(/업비트 · 호가일부 심볼 조용조용한 묶음 1개: USDT 마켓 27번 묶음/);
+    const live = screen.getByTestId('aws-channels-live'); expect(st(live)).toEqual({ 'binance_spot/_events': 'idle', 'okx_spot/trades': 'live' }); expect(live.closest('details')!.open).toBe(false);
+    expect(live.textContent).toMatch(/바이낸스 현물 · 이벤트\(상장·공지\)대기/);
+    expect(live.closest('details')!.querySelector('summary')!.textContent).toMatch(/정상 채널 2개 펼치기 \(실시간 1 · 이벤트 대기 1\)/);
+    // 채널 표에 영어 키·변수명을 그대로 내보내지 않는다(이름 원문은 title 속성에만)
+    for (const t of [att, live]) expect(t.textContent).not.toMatch(/_events|upbit\/|okx_spot|in_progress|stream_|file_lag/);
     const calls = f.mock.calls as unknown as [string, RequestInit][];
     expect(f).toHaveBeenCalledTimes(1); expect(calls[0]![0]).toBe(AWS_HEALTH_URL);
     expect(calls[0]![1].credentials).toBe('same-origin');

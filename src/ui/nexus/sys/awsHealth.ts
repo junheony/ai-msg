@@ -1,6 +1,7 @@
 /**
  * AWS 수집기·노드 상태 — `/api/hub/aws-health` 응답을 화면 셀로 바꾸는 순수 함수들(React 없음, 시험 대상).
- * 규칙은 METRICS-CONTRACT.md 의 것만 쓴다: 노드 live = RPC 응답 ∧ 동기화 아님 ∧ 머리 나이 < 60s · 채널 live = 파일 지연 < 60s ∧ 스트림 최대 나이 ≤ 300s ·
+ * 규칙은 METRICS-CONTRACT.md 의 것만 쓴다: 노드 live = RPC 응답 ∧ 동기화 아님 ∧ 머리 나이 < 60s · 채널 live = 파일 지연 < 60s ∧ 스트림 최대 나이 ≤ 300s(파일은 신선한데 스트림만 낡으면 '일부 심볼 조용') ·
+ * 이벤트(_events) 채널은 드문 규칙: ≤12h 대기 · ≤24h 주의 · >24h 멈춤 ·
  * 디스크 ≥ 80% 경고(≥ 90% 위험) · 건강 집계 > 180s 멈춤 · 거래소 health 파일 > 600s 오래됨. 값이 없으면 '없음', metric.error 가 있으면 값은 믿지 않고 '오류'.
  * "HTTP 200" 이나 "공개 RPC 가 닿음" 을 건강으로 세지 않는다 — 셀마다 출처(source)·관측 시각(as_of)·오류를 그대로 붙인다.
  */
@@ -215,18 +216,65 @@ export function envelope(v: AwsHealthView): Envelope {
 
 /* ───────── collector ───────── */
 export interface ExRow { name: string; service: string; tone: Tone; msgsPerS: number | null; healthAgeS: number | null; quiet: number; stuck: number; symbols: string; why: string }
-export interface ChRow { name: string; status: 'live' | 'lagging' | 'stopped' | 'unknown'; tone: Tone; fileLagS: number | null; streamAgeS: number | null; reconnects: number | null; gaps: number | null; inProgress: boolean | null; error: string | null }
-export interface CollectorView { tiles: Cell[]; storage: Cell[]; exchanges: ExRow[]; exAsOf: string | null; channels: ChRow[]; chAsOf: string | null; channelCounts: Record<ChRow['status'], number>; gaps: { highReconnects: { name: string; reconnects: number }[]; streamOld: { name: string; ageS: number }[]; stoppedExchanges: string[] }; evidence: Cell[] }
+export type ChKind = 'price' | 'events';
+export type ChStatus = 'live' | 'quiet' | 'idle' | 'caution' | 'lagging' | 'stopped' | 'unknown';
+export interface ChRow { name: string; title: string; kind: ChKind; status: ChStatus; tone: Tone; fileLagS: number | null; streamAgeS: number | null; reconnects: number | null; gaps: number | null; inProgress: boolean | null; error: string | null; quiet: string[] }
+export interface CollectorView { tiles: Cell[]; storage: Cell[]; exchanges: ExRow[]; exAsOf: string | null; channels: ChRow[]; chAsOf: string | null; channelCounts: Record<ChStatus, number>; gaps: { highReconnects: { name: string; reconnects: number }[]; streamOld: { name: string; ageS: number }[]; stoppedExchanges: string[] }; evidence: Cell[] }
 
-export function channelStatus(fileLagS: number | null, streamAgeS: number | null, error: string | null): ChRow['status'] {
+/** 이벤트 채널(상장·공지 등)은 일이 있을 때만 파일을 쓴다 — 시세 문턱(60초/1시간)으로 재면 늘 '멈춤'처럼 보인다. */
+export const EVENTS_IDLE_S = 12 * 3600;
+export const EVENTS_STOPPED_S = 24 * 3600;
+export const channelKind = (name: string): ChKind => (/\/_events$/.test(name) ? 'events' : 'price');
+
+/**
+ * 시세: 파일 ≥1시간 멈춤 · 파일 <60초 ∧ 스트림 ≤300초 실시간 · 파일 <60초인데 스트림만 낡음 → 일부 심볼 조용(채널은 쓰고 있다) · 그 밖 지연.
+ * 이벤트: 파일 ≤12시간 대기 · ≤24시간 주의 · 그 넘으면 멈춤. 쓰는 중(in_progress)이 아닌 것은 멈춤 근거가 아니다 — 이벤트가 없을 뿐.
+ */
+export function channelStatus(fileLagS: number | null, streamAgeS: number | null, error: string | null, kind: ChKind = 'price'): ChStatus {
   if (error) return 'unknown';
   if (fileLagS === null) return 'unknown';
+  if (kind === 'events') return fileLagS <= EVENTS_IDLE_S ? 'idle' : fileLagS <= EVENTS_STOPPED_S ? 'caution' : 'stopped';
   if (fileLagS >= CHANNEL_STOPPED_S) return 'stopped';
-  if (fileLagS < CHANNEL_FILE_LIVE_S && (streamAgeS === null || streamAgeS <= CHANNEL_STREAM_LIVE_S)) return 'live';
+  if (fileLagS < CHANNEL_FILE_LIVE_S) return streamAgeS === null || streamAgeS <= CHANNEL_STREAM_LIVE_S ? 'live' : 'quiet';
   return 'lagging';
 }
-const CH_TONE: Record<ChRow['status'], Tone> = { live: 'ok', lagging: 'warn', stopped: 'bad', unknown: 'dim' };
-export const CH_KO: Record<ChRow['status'], string> = { live: '실시간', lagging: '지연', stopped: '멈춤', unknown: '알 수 없음' };
+const CH_TONE: Record<ChStatus, Tone> = { live: 'ok', idle: 'ok', quiet: 'warn', caution: 'warn', lagging: 'warn', stopped: 'bad', unknown: 'dim' };
+export const CH_KO: Record<ChStatus, string> = { live: '실시간', idle: '대기', quiet: '일부 심볼 조용', caution: '주의', lagging: '지연', stopped: '멈춤', unknown: '알 수 없음' };
+/** 주의가 필요한 순서 — 표 정렬과 요약 글자 순서가 같다. */
+export const CH_ORDER: ChStatus[] = ['stopped', 'unknown', 'lagging', 'caution', 'quiet', 'idle', 'live'];
+/** 바로 보일 표(주의 필요)와 접는 표(정상: 실시간·대기)를 나누는 기준. */
+export const chNeedsLook = (s: ChStatus): boolean => s !== 'live' && s !== 'idle';
+/** 헤드라인 요약 — 화면 구획 알약과 시스템 개요 카드가 같은 글자를 쓴다(0 인 상태는 뺀다, 실시간은 늘 보인다). */
+export function channelSummary(k: Record<ChStatus, number>): string {
+  return [...CH_ORDER].reverse().filter((s) => s === 'live' || k[s] > 0).map((s) => `${CH_KO[s]} ${k[s]}`).join(' · ');
+}
+export const channelsTone = (k: Record<ChStatus, number>, total: number): Tone => (k.stopped ? 'bad' : k.lagging || k.unknown || k.caution || k.quiet ? 'warn' : total ? 'ok' : 'dim');
+
+const EX_KO: Record<string, string> = { binance_spot: '바이낸스 현물', binance_usdm: '바이낸스 선물', bitget_spot: '비트겟 현물', bitget_usdt_futures: '비트겟 선물', bithumb: '빗썸', bybit_linear: '바이비트 선물', bybit_spot: '바이비트 현물', gate_spot: '게이트 현물', gate_usdt_futures: '게이트 선물', okx_spot: 'OKX 현물', okx_swap: 'OKX 선물', upbit: '업비트' };
+const STREAM_KO: Record<string, string> = {
+  _events: '이벤트(상장·공지)', trade: '체결', trades: '체결', publicTrade: '체결', transaction: '체결 내역', aggTrade: '체결(묶음)', 'trades-all': '체결(전체)',
+  orderbook: '호가', books: '호가', orderbook50: '호가 50단', depth: '호가 변화', order_book_update: '호가 변화', orderbookdepth: '호가 깊이', bookTicker: '최우선 호가', 'bbo-tbt': '최우선 호가',
+  depth_snapshot: '호가 스냅샷', orderbook_snapshot: '호가 스냅샷', ticker: '현재가', markPrice: '표시 가격', 'mark-price': '표시 가격', 'funding-rate': '펀딩비', openInterest: '미결제약정', 'open-interest': '미결제약정', forceOrder: '청산', 'liquidation-orders': '청산',
+};
+/** 채널 이름(`upbit/trade`) → 사람 글자("업비트 · 체결"). 모르는 이름은 그대로. */
+export function channelTitle(name: string): string {
+  const i = name.indexOf('/'); if (i < 0) return name;
+  const ex = name.slice(0, i), st = name.slice(i + 1);
+  return `${EX_KO[ex] ?? ex} · ${STREAM_KO[st] ?? st}`;
+}
+/** 수집기가 주는 조용한 묶음 id(`usdt-trade#28` = USDT 마켓 체결 28번 묶음) 중 이 채널 것만, 사람 글자로. 심볼 이름 자체는 스냅샷에 없다. */
+export function quietFor(name: string, quiet: Record<string, unknown>): string[] {
+  const i = name.indexOf('/'); if (i < 0) return [];
+  const ex = name.slice(0, i), st = name.slice(i + 1);
+  const list = quiet[ex] ?? quiet[ex.split('_')[0]!];
+  if (!Array.isArray(list)) return [];
+  const out = new Set<string>();
+  for (const x of list) {
+    const mt = typeof x === 'string' ? /^([a-z0-9]+)-([A-Za-z0-9_-]+)#(\d+)$/.exec(x) : null;
+    if (mt && mt[2] === st) out.add(`${mt[1]!.toUpperCase()} 마켓 ${mt[3]}번 묶음`);
+  }
+  return [...out];
+}
 
 export function collectorView(m: Metrics): CollectorView {
   const units = m['collector.units'];
@@ -276,23 +324,26 @@ export function collectorView(m: Metrics): CollectorView {
       exchanges.push({ name, service, tone, msgsPerS: num(x.msgs_per_s), healthAgeS, quiet, stuck, symbols, why });
     }
   }
+  const kg = m['collector.known_gaps'];
+  const gv = kg && !kg.error && isObj(kg.value) ? kg.value : {};
+  // 조용한 묶음: known_gaps 의 전체 목록이 먼저, 없으면 거래소 coverage 의 (12개로 자른) 목록
+  const quietSrc: Record<string, unknown> = isObj(gv.quiet_streams) ? { ...gv.quiet_streams } : {};
+  if (cov && !cov.error && isObj(cov.value)) for (const [ex, x] of Object.entries(cov.value)) if (!(ex in quietSrc) && isObj(x) && Array.isArray(x.quiet_streams)) quietSrc[ex] = x.quiet_streams;
   const chm = m['collector.channels'];
   const channels: ChRow[] = [];
   if (chm && !chm.error && Array.isArray(chm.value)) {
     for (const r of chm.value) {
       if (!isObj(r)) continue;
       const name = str(r.name) ?? '?';
+      const kind = channelKind(name);
       const fileLagS = num(r.file_lag_s); const streamAgeS = num(r.stream_max_last_age_s); const error = str(r.error);
-      const status = channelStatus(fileLagS, streamAgeS, error);
-      channels.push({ name, status, tone: CH_TONE[status], fileLagS, streamAgeS, reconnects: num(r.stream_reconnects), gaps: num(r.stream_gaps), inProgress: typeof r.in_progress === 'boolean' ? r.in_progress : null, error });
+      const status = channelStatus(fileLagS, streamAgeS, error, kind);
+      channels.push({ name, title: channelTitle(name), kind, status, tone: CH_TONE[status], fileLagS, streamAgeS, reconnects: num(r.stream_reconnects), gaps: num(r.stream_gaps), inProgress: typeof r.in_progress === 'boolean' ? r.in_progress : null, error, quiet: status === 'quiet' ? quietFor(name, quietSrc) : [] });
     }
   }
-  const order: Record<ChRow['status'], number> = { stopped: 0, unknown: 1, lagging: 2, live: 3 };
-  channels.sort((a, b) => order[a.status] - order[b.status] || (b.fileLagS ?? 0) - (a.fileLagS ?? 0) || a.name.localeCompare(b.name));
-  const channelCounts: Record<ChRow['status'], number> = { live: 0, lagging: 0, stopped: 0, unknown: 0 };
+  channels.sort((a, b) => CH_ORDER.indexOf(a.status) - CH_ORDER.indexOf(b.status) || (b.fileLagS ?? 0) - (a.fileLagS ?? 0) || a.name.localeCompare(b.name));
+  const channelCounts = Object.fromEntries(CH_ORDER.map((s) => [s, 0])) as Record<ChStatus, number>;
   for (const c of channels) channelCounts[c.status]++;
-  const kg = m['collector.known_gaps'];
-  const gv = kg && !kg.error && isObj(kg.value) ? kg.value : {};
   const highReconnects = (Array.isArray(gv.high_reconnects) ? gv.high_reconnects : []).filter(isObj).map((x) => ({ name: str(x.name) ?? '?', reconnects: num(x.reconnects) ?? 0 }));
   const streamOld = (Array.isArray(gv.stream_max_last_age_gt_300s) ? gv.stream_max_last_age_gt_300s : []).filter(isObj).map((x) => ({ name: str(x.name) ?? '?', ageS: num(x.age_s) ?? 0 }));
   const so = m['collector.exchanges.stale_or_stopped'];

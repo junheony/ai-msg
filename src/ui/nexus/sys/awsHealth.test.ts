@@ -1,7 +1,7 @@
 /** AWS 수집기·노드 셀 규칙 — ★예시★ 고정값(라이브 스냅샷은 읽지 않는다). 규칙은 METRICS-CONTRACT.md 의 문턱 그대로. */
 import { describe, expect, it } from 'vitest';
 import type { AwsHealthView, AwsMetric } from '../../../shared/aws-health-types';
-import { cell, channelStatus, collectorView, diskFmt, envelope, fmtAge, nexusView, nodeRows, nodeStatus, syncingOf, unclaimedKeys, verdictOf , clockFmt, systemFmt, uploadTimerFmt, retentionFmt, dailyFmt, latencyFmt, servicesFmt, unitsFmt, tunnelRpcFmt, meterFmt, sampleFmt, envFmt, haltSourcesFmt } from './awsHealth';
+import { cell, channelKind, channelStatus, channelSummary, channelTitle, channelsTone, collectorView, quietFor, diskFmt, envelope, fmtAge, nexusView, nodeRows, nodeStatus, syncingOf, unclaimedKeys, verdictOf , clockFmt, systemFmt, uploadTimerFmt, retentionFmt, dailyFmt, latencyFmt, servicesFmt, unitsFmt, tunnelRpcFmt, meterFmt, sampleFmt, envFmt, haltSourcesFmt } from './awsHealth';
 
 const M = (value: unknown, o: Partial<AwsMetric> = {}): AwsMetric => ({ value, unit: null, as_of_utc: '2026-11-08T21:34:52Z', as_of_kst: '2026-11-09T06:34:52+09:00', source: '★예시★ source', error: null, ...o });
 
@@ -18,14 +18,62 @@ describe('셀 규칙', () => {
     expect(diskFmt({ used_pct: 82.7 }).tone).toBe('warn'); expect(diskFmt({ used_pct: 91 }).tone).toBe('bad'); expect(diskFmt('x').tone).toBe('dim');
     expect(fmtAge(7)).toBe('7초'); expect(fmtAge(688.7)).toBe('11분'); expect(fmtAge(3266979)).toBe('37.8일'); expect(fmtAge(5400)).toBe('1시간 30분'); expect(fmtAge(null)).toBe('—');
   });
-  it('채널: 파일 지연 <60 ∧ 스트림 ≤300 → 실시간 · ≥3600 멈춤 · 그 외 지연 · 오류/없음 모름', () => {
-    expect(channelStatus(4.8, 556.2, null)).toBe('lagging');
+  it('시세 채널: 파일 <60 ∧ 스트림 ≤300 → 실시간 · 파일 <60 인데 스트림만 낡음 → 일부 심볼 조용 · ≥3600 멈춤 · 그 외 지연 · 오류/없음 모름', () => {
+    expect(channelStatus(4.8, 556.2, null)).toBe('quiet');
+    expect(channelStatus(3.1, 211013.7, null)).toBe('quiet'); // upbit/trade 2026-11-13 실관측 모양: 파일은 3초 전, 일부 심볼만 2일 조용
+    expect(channelStatus(120, 556.2, null)).toBe('lagging'); // 파일 자체가 늦으면 조용이 아니라 지연
+    expect(channelStatus(4000, 556.2, null)).toBe('stopped');
     expect(channelStatus(37.2, null, null)).toBe('live');
     expect(channelStatus(4.5, 0.4, null)).toBe('live');
     expect(channelStatus(280, 10, null)).toBe('lagging');
     expect(channelStatus(4000, null, null)).toBe('stopped');
     expect(channelStatus(null, null, null)).toBe('unknown');
     expect(channelStatus(1, 1, 'boom')).toBe('unknown');
+  });
+  it('이벤트 채널(_events): ≤12h 대기 · ≤24h 주의 · >24h 멈춤 — 시세 문턱(60초/1시간)을 쓰지 않는다', () => {
+    expect(channelKind('binance_spot/_events')).toBe('events'); expect(channelKind('upbit/trade')).toBe('price');
+    expect(channelStatus(1792.8, null, null, 'events')).toBe('idle'); // 2026-11-12 저녁 '지연'으로 보이던 모양
+    expect(channelStatus(22487.6, null, null, 'events')).toBe('idle'); // 6.2시간 — 이전 규칙으론 '멈춤'
+    expect(channelStatus(12 * 3600, null, null, 'events')).toBe('idle');
+    expect(channelStatus(12 * 3600 + 1, null, null, 'events')).toBe('caution');
+    expect(channelStatus(24 * 3600, null, null, 'events')).toBe('caution');
+    expect(channelStatus(24 * 3600 + 1, null, null, 'events')).toBe('stopped');
+    expect(channelStatus(null, null, null, 'events')).toBe('unknown');
+    expect(channelStatus(5, null, 'boom', 'events')).toBe('unknown');
+  });
+  it('이벤트 채널은 in_progress=false 여도 멈춤이 아니다 · 조용한 묶음 목록 · 요약 글자 = 표 행 수', () => {
+    const m = {
+      'collector.channels': M([
+        { name: 'gate_usdt_futures/_events', file_lag_s: 22487.6, in_progress: false },
+        { name: 'okx_swap/_events', file_lag_s: 50000, in_progress: true },
+        { name: 'bithumb/_events', file_lag_s: 90000, in_progress: false },
+        { name: 'upbit/trade', file_lag_s: 2.6, stream_max_last_age_s: 210713.6, in_progress: true },
+        { name: 'okx_spot/trades', file_lag_s: 3.3, stream_max_last_age_s: 531.3, in_progress: true },
+        { name: 'okx_spot/books', file_lag_s: 0.4, stream_max_last_age_s: 2.1, in_progress: true },
+      ]),
+      'collector.known_gaps': M({ quiet_streams: { upbit: ['usdt-trade#28', 'usdt-trade#28', 'btc-ticker#36', 'btc-trade#11'] } }),
+    };
+    const c = collectorView(m);
+    const by = Object.fromEntries(c.channels.map((r) => [r.name, r]));
+    expect(by['gate_usdt_futures/_events']!).toMatchObject({ status: 'idle', tone: 'ok', kind: 'events', title: '게이트 선물 · 이벤트(상장·공지)' });
+    expect(by['okx_swap/_events']!.status).toBe('caution');
+    expect(by['bithumb/_events']!.status).toBe('stopped');
+    expect(by['upbit/trade']!).toMatchObject({ status: 'quiet', tone: 'warn', quiet: ['USDT 마켓 28번 묶음', 'BTC 마켓 11번 묶음'] });
+    expect(by['okx_spot/trades']!).toMatchObject({ status: 'quiet', quiet: [] }); // 목록이 없는 거래소 — 지어내지 않는다
+    expect(by['okx_spot/books']!.status).toBe('live');
+    expect(c.channels.map((r) => r.status)).toEqual(['stopped', 'caution', 'quiet', 'quiet', 'idle', 'live']);
+    expect(c.channelCounts).toEqual({ stopped: 1, unknown: 0, lagging: 0, caution: 1, quiet: 2, idle: 1, live: 1 });
+    expect(channelSummary(c.channelCounts)).toBe('실시간 1 · 대기 1 · 일부 심볼 조용 2 · 주의 1 · 멈춤 1');
+    // 헤드라인 숫자 = 표 행: 요약의 각 숫자가 그 상태 행 수와 같다
+    for (const [s, n] of Object.entries(c.channelCounts)) expect(c.channels.filter((r) => r.status === s).length).toBe(n);
+    expect(Object.values(c.channelCounts).reduce((a, b) => a + b, 0)).toBe(c.channels.length);
+    expect(channelsTone(c.channelCounts, c.channels.length)).toBe('bad');
+    expect(channelsTone({ ...c.channelCounts, stopped: 0, caution: 0, quiet: 0 }, 2)).toBe('ok');
+  });
+  it('채널 이름 → 사람 글자 · 조용한 묶음 매칭은 같은 스트림만', () => {
+    expect(channelTitle('upbit/orderbook')).toBe('업비트 · 호가'); expect(channelTitle('okx_swap/trades-all')).toBe('OKX 선물 · 체결(전체)'); expect(channelTitle('new_ex/foo')).toBe('new_ex · foo');
+    expect(quietFor('upbit/ticker', { upbit: ['btc-ticker#36', 'usdt-trade#28', 'junk', 5] })).toEqual(['BTC 마켓 36번 묶음']);
+    expect(quietFor('okx_spot/trades', { okx: ['usdt-trades#1'] })).toEqual(['USDT 마켓 1번 묶음']);
   });
 });
 
@@ -69,8 +117,8 @@ describe('수집기 · NEXUS · 봉투', () => {
     const c = collectorView(m);
     expect(c.exchanges.map((e) => [e.name, e.tone])).toEqual([['binance_spot', 'ok'], ['upbit', 'warn'], ['gate', 'bad'], ['bybit', 'warn']]);
     expect(c.exchanges[3]!.why).toMatch(/health 파일 11분 전/);
-    expect(c.channels.map((r) => r.status)).toEqual(['stopped', 'lagging', 'live']);
-    expect(c.channelCounts).toEqual({ live: 1, lagging: 1, stopped: 1, unknown: 0 });
+    expect(c.channels.map((r) => r.status)).toEqual(['stopped', 'quiet', 'live']);
+    expect(c.channelCounts).toEqual({ live: 1, lagging: 0, stopped: 1, unknown: 0, idle: 0, caution: 0, quiet: 1 });
     expect(c.gaps.stoppedExchanges).toEqual(['gate_spot', 'gate_usdt_futures']);
     expect(c.gaps.highReconnects[0]).toEqual({ name: 'upbit/orderbook', reconnects: 1987 });
     expect(c.tiles.find((t) => t.key === 'collector.units.active_collectors')).toMatchObject({ text: '2개 가동 · 1개 정지', tone: 'warn' });
