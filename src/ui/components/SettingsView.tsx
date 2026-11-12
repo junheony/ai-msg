@@ -12,6 +12,7 @@ import { TASK_SOFT_CAP_MAX, TASK_SOFT_CAP_MIN } from '../../shared/tasks';
 import { MemoryEditor } from './MemoryEditor';
 import { SETUP_TEXTS } from '../setupTexts';
 import { WidgetTokenRow } from './WidgetTokenRow';
+import { setLocale, tr, useEdition, useLocale, type Locale } from '../locale';
 
 /** What turning 같은 벤더 계정 자동 순환 on asks the user to agree to (spec: paid design §3 rule 3). */
 export const ROTATION_CONSENT = '본인이 결제하는 본인 계정에만 씁니다. 계정 공유·재판매·한도 회피 목적의 계정 생성은 각 제공자 약관 위반입니다.';
@@ -61,6 +62,7 @@ function Hint({ short, children }: { short: string; children?: ReactNode }) {
 
 /** 화면 · 입력 · 권한·알림 · 계정: the sheet's four groups, in order (the desktop's left list jumps to each). */
 export const SETTINGS_GROUPS = [['screen', '화면'], ['input', '입력'], ['perm', '권한·알림'], ['account', '계정']] as const;
+const groupName = (name: string): string => tr(name);
 type GroupId = (typeof SETTINGS_GROUPS)[number][0];
 
 export function SettingsView({ build, defaultPermMode = null, onDefaultPermMode, routingPolicy = null, onRoutingPolicy, sameVendorRotation = null, onSameVendorRotation, commanderEnabled = null, onCommanderEnabled, autoRoute = null, onAutoRoute, claudeAccounts = 0, grokLocked = null, onGrokUnlock, taskCap = null, onTaskCap, onSetup, onClose }: {
@@ -93,6 +95,8 @@ export function SettingsView({ build, defaultPermMode = null, onDefaultPermMode,
   onClose: () => void;
 }) {
   const [prefs, dispatch] = usePrefs();
+  const edition = useEdition();
+  const locale = useLocale();
   const [codeWrap, setCodeWrap] = useCodeWrap();
   const set = <K extends keyof Prefs>(key: K, value: Prefs[K]) => dispatch({ type: 'set', key, value });
   const [askConsent, setAskConsent] = useState(false);
@@ -101,7 +105,7 @@ export function SettingsView({ build, defaultPermMode = null, onDefaultPermMode,
   const groupRefs = useRef<Partial<Record<GroupId, HTMLElement | null>>>({});
   const [current, setCurrent] = useState<GroupId>(SETTINGS_GROUPS[0][0]);
   const section = (id: GroupId) => ({ ref: (el: HTMLElement | null) => { groupRefs.current[id] = el; }, 'aria-labelledby': `settings-${id}`, className: 'settings-group' });
-  const heading = (id: GroupId) => <h3 id={`settings-${id}`} tabIndex={-1}>{SETTINGS_GROUPS.find(([g]) => g === id)![1]}</h3>;
+  const heading = (id: GroupId) => <h3 id={`settings-${id}`} tabIndex={-1}>{groupName(SETTINGS_GROUPS.find(([g]) => g === id)![1])}</h3>;
   // The version lives in the avatar menu (deck v…); this line is for bug reports.
   const foot = `빌드 ${build ?? '개발 모드'} · ${describeShell()}`;
   // The left list marks the group at the top of the sheet's scroll (the last one whose top has reached it).
@@ -126,21 +130,22 @@ export function SettingsView({ build, defaultPermMode = null, onDefaultPermMode,
   };
 
   return (
-    <Sheet className="settings" label="설정" onClose={onClose}>
-      <SheetHead title="설정" onClose={onClose} />
+    <Sheet className="settings" label={tr('설정')} onClose={onClose}>
+      <SheetHead title={tr('설정')} onClose={onClose} />
       <div className="settings-body">
-        <nav className="settings-nav" aria-label="설정 그룹">
-          {SETTINGS_GROUPS.map(([id, name]) => <button type="button" key={id} aria-current={current === id ? 'true' : undefined} onClick={() => jump(id)}>{name}</button>)}
+        <nav className="settings-nav" aria-label={tr('설정 그룹')}>
+          {SETTINGS_GROUPS.map(([id, name]) => <button type="button" key={id} aria-current={current === id ? 'true' : undefined} onClick={() => jump(id)}>{groupName(name)}</button>)}
         </nav>
         <div className="settings-groups">
           <section {...section('screen')}>
             {heading('screen')}
-            <Seg<Theme> label="테마" value={prefs.theme} onPick={(v) => set('theme', v)} options={[['system', '시스템'], ['light', '라이트'], ['dark', '다크']]} />
-            <Seg<HubTheme> label="허브 테마" value={prefs.hubTheme} onPick={(v) => set('hubTheme', v)} options={[['glass', '글래스'], ['arcade', '아케이드'], ['pastel', '파스텔'], ['classic', '클래식']]} />
-            <Seg<FontSize> label="글자 크기" value={prefs.fontSize} onPick={(v) => set('fontSize', v)} options={[['small', '작게'], ['normal', '보통'], ['large', '크게'], ['xlarge', '아주 크게']]} />
-            <Seg<ChatWidth> label="채팅 폭" value={prefs.chatWidth} onPick={(v) => set('chatWidth', v)} options={[['narrow', '좁게'], ['wide', '넓게']]} />
-            <Seg<'off' | 'on'> label="코드 줄바꿈" value={codeWrap ? 'on' : 'off'} onPick={(v) => setCodeWrap(v === 'on')} options={[['off', '가로 스크롤'], ['on', '줄바꿈']]} />
-            <Seg<'off' | 'on'> label="간결 모드" value={prefs.conciseMode ? 'on' : 'off'} onPick={(v) => set('conciseMode', v === 'on')} options={[['on', '켜기'], ['off', '끄기']]} />
+            {edition === 'sale' && <Seg<Locale> label={tr('언어')} value={locale} onPick={setLocale} options={[['en', 'English'], ['ko', '한국어']]} />}
+            <Seg<Theme> label={tr('테마')} value={prefs.theme} onPick={(v) => set('theme', v)} options={[['system', tr('시스템')], ['light', tr('라이트')], ['dark', tr('다크')]]} />
+            <Seg<HubTheme> label={tr('허브 테마')} value={prefs.hubTheme} onPick={(v) => set('hubTheme', v)} options={[['glass', '글래스'], ['arcade', '아케이드'], ['pastel', '파스텔'], ['classic', '클래식']]} />
+            <Seg<FontSize> label={tr('글자 크기')} value={prefs.fontSize} onPick={(v) => set('fontSize', v)} options={[['small', tr('작게')], ['normal', tr('보통')], ['large', tr('크게')], ['xlarge', tr('아주 크게')]]} />
+            <Seg<ChatWidth> label={tr('채팅 폭')} value={prefs.chatWidth} onPick={(v) => set('chatWidth', v)} options={[['narrow', tr('좁게')], ['wide', tr('넓게')]]} />
+            <Seg<'off' | 'on'> label={tr('코드 줄바꿈')} value={codeWrap ? 'on' : 'off'} onPick={(v) => setCodeWrap(v === 'on')} options={[['off', tr('가로 스크롤')], ['on', tr('줄바꿈')]]} />
+            <Seg<'off' | 'on'> label={tr('간결 모드')} value={prefs.conciseMode ? 'on' : 'off'} onPick={(v) => set('conciseMode', v === 'on')} options={[['on', tr('켜기')], ['off', tr('끄기')]]} />
             <Hint short="짧은 확인 뒤 결과만 보여 줍니다 · 이 기기에만 저장">간결 모드(기본 켜짐): 짧은 확인 뒤 결과만 보여 주고, 생각·도구 본문은 접어둡니다. 끄면 답이 스트리밍으로 보이고 도구 호출도 하나씩 보입니다. 경로 이유·토큰은 어느 쪽이든 답장 끝 모델 알약을 눌러야 보입니다. 이 기기에만 저장됩니다 (폰과 맥이 따로).</Hint>
           </section>
           <section {...section('input')}>

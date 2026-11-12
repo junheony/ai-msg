@@ -1,0 +1,43 @@
+/** English for the Korean source strings of the shell (rail, tabs, switcher, language toggle). Key = the Korean text. */
+export const EN: Record<string, string> = {
+  '작업 공간': 'Workspace',
+  '운영과 제작': 'Operations & making',
+  '읽을거리': 'Reading',
+  '모드': 'Modes',
+  '개요': 'Overview',
+  '터미널': 'Terminal',
+  'MSG 터미널': 'MSG Terminal',
+  '영상 스튜디오': 'Video Studio',
+  '영상': 'Video',
+  '게임 스튜디오': 'Game Studio',
+  '게임': 'Game',
+  'OPS · 펍덱': 'OPS · Pub deck',
+  '블로그 자동화': 'Blog automation',
+  '블로그': 'Blog',
+  'AI 아티스트 (Suno 작곡)': 'AI Artist (Suno)',
+  'AI 아티스트': 'AI Artist',
+  '스테이블 후원': 'Stable support',
+  '스테이블': 'Stable',
+  '리서치': 'Research',
+  '디자인 갤러리': 'Design gallery',
+  '디자인': 'Design',
+  '보류': 'On hold',
+  '정상': 'OK',
+  '주의': 'Attention',
+  '장애': 'Down',
+  '대기': 'Idle',
+  '미확인': 'Unknown',
+  '언어': 'Language',
+  '한국어': '한국어',
+  'English': 'English',
+};
+Object.assign(EN, {
+  '모드 전환': 'Switch mode',
+  '로 전환 (메뉴가 열린 동안, 터미널 밖에서) · 왼쪽 레일로도 이동': 'to switch (while the menu is open, outside the terminal) · or use the left rail',
+});
+Object.assign(EN, {
+  '설정': 'Settings', '설정 그룹': 'Settings groups', '화면': 'Display', '입력': 'Input', '권한·알림': 'Permissions & alerts', '계정': 'Accounts',
+  '테마': 'Theme', '허브 테마': 'Hub theme', '글자 크기': 'Text size', '채팅 폭': 'Chat width', '코드 줄바꿈': 'Code wrapping', '간결 모드': 'Concise mode',
+  '시스템': 'System', '라이트': 'Light', '다크': 'Dark', '작게': 'Small', '보통': 'Normal', '크게': 'Large', '아주 크게': 'Extra large',
+  '좁게': 'Narrow', '넓게': 'Wide', '가로 스크롤': 'Scroll sideways', '줄바꿈': 'Wrap lines', '켜기': 'On', '끄기': 'Off',
+});

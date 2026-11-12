@@ -35,7 +35,9 @@ import { arrangeFloats, clampFloat, dockSlot, EDGE_PX, FLOAT_MIN_H, FLOAT_MIN_W,
 import { isMacPlatform, isPinMod, isTypingTarget, matchPaneShortcut, matchPinShortcut, matchShortcut, type ShortcutId } from './shortcuts';
 import { useIsPhone } from './useIsPhone';
 import { HubSummary, ModeSwitcher } from './hub/ModeSwitcher';
-import { modeAt, modeDef, readHubMode, resolveHubMode, writeHubMode, type HubModeKey } from './hub/modes';
+import { isModeVisible, modeAt, modeDef, modeName, readHubMode, resolveHubMode, writeHubMode, type HubModeKey } from './hub/modes';
+import { setEdition, useLocale } from './locale';
+import { parseEdition } from '../shared/edition';
 import { useHubStatus, type HubPush } from './hub/useHubStatus';
 import { HubRail } from './hub/HubRail';
 import { GuestShell } from './GuestShell';
@@ -150,6 +152,7 @@ function useTabTitle(running: boolean, chat: string | null) {
 }
 
 export function App() {
+  useLocale(); // the sale edition's language switch repaints the shell
   const [authedRaw, setAuthed] = useState<boolean | null>(null);
   /** 손님 로그인(/api/me 의 role): 터미널·소켓 없이 허용 탭만 보여 준다 (GuestShell). */
   const [guestTabs, setGuestTabs] = useState<string[] | null>(null);
@@ -201,7 +204,7 @@ export function App() {
   const hubModeRef = useRef(hubMode);
   hubModeRef.current = hubMode;
   const hubMenuOpen = useRef(false);
-  const setHubMode = useCallback((m: HubModeKey) => { const to = resolveHubMode(m)?.mode ?? m; setHubModeState(to); writeHubMode(to); }, []);
+  const setHubMode = useCallback((m: HubModeKey) => { const to = resolveHubMode(m)?.mode ?? m; if (!isModeVisible(to)) return; setHubModeState(to); writeHubMode(to); }, []);
   const [hubPush, setHubPush] = useState<HubPush | null>(null);
   const hubPushOn = has('hub');
   const hubShown = hubMode !== 'msg';
@@ -393,8 +396,9 @@ export function App() {
       fetch('/api/me').then((r) => {
         if (cancelled) return;
         if (r.ok) {
-          void Promise.resolve().then(() => r.json()).then((b: { role?: string; tabs?: unknown } | null) => {
+          void Promise.resolve().then(() => r.json()).then((b: { role?: string; tabs?: unknown; edition?: unknown } | null) => {
             if (cancelled) return;
+            if (b?.edition !== undefined) { setEdition(parseEdition(b.edition)); if (!isModeVisible(hubModeRef.current)) setHubModeState('msg'); }
             if (b?.role === 'guest' && Array.isArray(b.tabs)) setGuestTabs(b.tabs.filter((t): t is string => typeof t === 'string'));
             setAuthed(true);
           }, () => { if (!cancelled) setAuthed(true); });
@@ -1426,8 +1430,8 @@ export function App() {
         {/* In a hub mode the head names the mode (the session chip stays with its pane, hidden under the overlay). */}
         {/* On a desktop the terminal's bar is the hub's (BRIEF 2026-11-09 §1): the session chip sits in the pane's own head. */}
         {hubShown
-          ? <div className="topbar-head hub-head" data-testid="hub-head"><span className="hub-head-title">{modeDef(hubMode).label}</span></div>
-          : phone ? <div className="topbar-head" ref={setHeadSlot} /> : <div className="topbar-head hub-head"><span className="hub-head-title">{modeDef(hubMode).label}</span></div>}
+          ? <div className="topbar-head hub-head" data-testid="hub-head"><span className="hub-head-title">{modeName(modeDef(hubMode))}</span></div>
+          : phone ? <div className="topbar-head" ref={setHeadSlot} /> : <div className="topbar-head hub-head"><span className="hub-head-title">{modeName(modeDef(hubMode))}</span></div>}
         {/* Every seat's usage, collapsed to the tightest remaining amount. The list of seats opens under the pill. */}
         <UsageStrip onRefresh={refreshUsage} usage={state.usage} current={active.session?.account ?? null} next={preview} grok={state.grok ?? null} phone={phone} rowSlot={stripRow} open={usageOpen !== null} onToggle={() => setUsageOpen((v) => (v ? null : 'limits'))} reauth={loginSeats} onReauth={has('authLogin') ? setAuthSeat : undefined} />
         <div className="topbar-end">
