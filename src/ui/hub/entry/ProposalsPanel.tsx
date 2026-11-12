@@ -54,7 +54,6 @@ function Prop({ p }: { p: Proposal }) {
         <span className={`en-dir ${p.dir.toLowerCase()}`}>{DIR_KO[p.dir]}</span>
         <span className="ep-kind">{KIND_KO[p.kind]} · {p.tf}</span>
         <span className={`ep-st st-${p.status}`}>{PSTATUS_KO[p.status]}</span>
-        <span className="hs-badge ep-est" title="모든 값은 규칙 기반 추정입니다. 주문·전송 없음.">{PROPOSAL_ESTIMATE}</span>
       </div>
       <Nums p={p} />
       <div className="ep-meta">

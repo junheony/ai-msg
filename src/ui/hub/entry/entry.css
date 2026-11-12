@@ -165,3 +165,7 @@
 .en-ops { margin: 0 0 var(--td-s3); }
 .en-ops > summary .tr-down { background: none; padding: 0; }
 .en-sec summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--td-r-out); }
+/* 카드 안 「근거」 는 상자 없이 한 줄 링크처럼 — 카드 안에 또 카드를 두지 않는다 */
+.ep-card .ep-why.sr-fold { border: 0; background: none; border-radius: 0; border-top: 1px solid var(--td-line); padding-top: var(--td-s1); }
+.ep-card .ep-why.sr-fold > summary { padding: var(--td-s1) 0; font-size: var(--td-fs-label); }
+.ep-card .ep-why.sr-fold[open] > :not(summary) { margin: 0 0 var(--td-s2); }
