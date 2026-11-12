@@ -85,7 +85,7 @@ export interface HubImage { src: string; label: string; /** Opens this (the vide
 /** A drill-down block. `open` = shown expanded; everything else starts collapsed. */
 export type HubSection =
   | { kind: 'kv'; title: string; note?: string; open?: boolean; rows: [string, string][] }
-  | { kind: 'table'; title: string; note?: string; open?: boolean; /** One summary line right above the table (e.g. totals). */ lead?: string; columns: string[]; rows: string[][]; /** Right-aligned (numeric) column indexes. */ num?: number[]; /** Columns whose text may wrap (long reasons). */ wrap?: number[]; /** Phone width only: these columns stay, the rest fold under the row and open on tap. Unset = plain table. */ fold?: number[]; /** Row indexes that are 합계 rows: bold, never folded. */ sum?: number[] }
+  | { kind: 'table'; title: string; note?: string; open?: boolean; /** One summary line right above the table (e.g. totals). */ lead?: string; columns: string[]; rows: string[][]; /** Right-aligned (numeric) column indexes. */ num?: number[]; /** Columns whose text may wrap (long reasons). */ wrap?: number[]; /** Phone width only: these columns stay, the rest fold under the row and open on tap. Unset = plain table. */ fold?: number[]; /** Row indexes that are 합계 rows: bold, never folded. */ sum?: number[]; /** Key-number columns: larger bold figures. */ strong?: number[] }
   /** Per-entity cards (계정, 프린터, 에피소드, 게임, 유닛). */
   | { kind: 'cards'; title: string; note?: string; open?: boolean; items: HubCardItem[]; /** Preferred columns on a wide screen (2 or 3). */ cols?: 2 | 3 }
   /** A time-series chart (pure SVG): x labels and series; `unit` goes on the axis/tooltip; `zero` draws the zero line. */

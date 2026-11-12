@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { Fragment, useCallback, useState } from 'react';
 import { TabTop } from './controls/TabNext';
 import type { HubAlert, HubKpi, HubMode, HubModeId, HubSection, HubState, NexusHome as NexusHomeT, NexusPanel } from '../../shared/hub-types';
 import type { LabState } from '../../shared/lab-types';
@@ -132,9 +132,11 @@ export function SourceStatus({ sources, note }: { sources: SourceRow[]; note?: s
 export { decisionOf, headlineOf, kpisOf };
 
 /** The two lines every mode leads with: what is going on, and what to decide next. */
-export function Lead({ state, headline, decision }: { state: HubState; headline: string; decision: string }) {
+export function Lead({ state, headline, decision, compact }: { state: HubState; headline: string; decision: string; compact?: boolean }) {
+  // compact (QUANT): a one-sentence conclusion at reading size; the decision turns orange only while one is open
+  const deciding = !!compact && !/^정하실 일 없음/.test(decision);
   return (
-    <div className={`lead ${stateClass(state)}`} data-testid="hub-lead">
+    <div className={`lead ${stateClass(state)}${compact ? ' compact' : ''}${deciding ? ' deciding' : ''}`} data-testid="hub-lead">
       <p className={`h${plain(headline).length > 56 ? ' long' : ''}`}>{plain(headline)}</p>
       <p className="d"><span className="d-k">다음 결정</span> {isTechnical(decision) ? <>아래 주의 항목 확인 <Detail text={decision} /></> : plain(decision)}</p>
     </div>
@@ -204,9 +206,10 @@ function Table({ s }: { s: Extract<HubSection, { kind: 'table' }> }) {
   const wrap = new Set(s.wrap ?? []);
   const keep = s.fold ? new Set(s.fold) : null;
   const sums = new Set(s.sum ?? []);
+  const strong = new Set(s.strong ?? []);
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
   const toggle = (i: number) => setOpen((o) => { const n = new Set(o); if (!n.delete(i)) n.add(i); return n; });
-  const cls = (text: string, j: number) => [cellClass(text, num.has(j)), wrap.has(j) ? 'w' : '', keep && !keep.has(j) ? 'fold-h' : ''].filter(Boolean).join(' ');
+  const cls = (text: string, j: number) => [cellClass(text, num.has(j)), wrap.has(j) ? 'w' : '', strong.has(j) ? 'k' : '', keep && !keep.has(j) ? 'fold-h' : ''].filter(Boolean).join(' ');
   const hidden = keep ? s.columns.map((c, j) => ({ c, j })).filter(({ j }) => !keep.has(j)) : [];
   return (
     <div className="twrap">
@@ -459,6 +462,13 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
       </div>
     </details>
   );
+  const quantAlertsLate = mode?.id === 'quant';
+  const attention = (m: NonNullable<typeof mode>) => (
+    <section className="sec open-static" aria-label="주의">
+      <div className="sh"><span className="sec-title">주의</span><span className="cnt">{m.alerts.length}</span></div>
+      <Attention alerts={m.alerts} now={now} />
+    </section>
+  );
   const ops = trading ? (
     <>
       {/* 내 바이낸스 leads the Trading room: the owner's own account first, right under the header, before the bots' answers */}
@@ -487,15 +497,11 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
     </>
   ) : (
     <>
-      {mode && <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} />}
+      {mode && <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} compact={mode.id === 'quant'} />}
       {kpis.length > 0 && <div className="kpis" data-testid="hub-kpis">{kpis.map((k, i) => <Kpi key={i} k={k} />)}</div>}
-      {mode && (
-        <section className="sec open-static" aria-label="주의">
-          <div className="sh"><span className="sec-title">주의</span><span className="cnt">{mode.alerts.length}</span></div>
-          <Attention alerts={mode.alerts} now={now} />
-        </section>
-      )}
-      {mode && sections.map((s, i) => <SectionView key={sectionKeys[i]} s={s} name={mode.name} static={false} />)}
+      {/* QUANT: the fee event and the friend bots lead; 주의 comes after them and only when there is something to flag */}
+      {mode && !quantAlertsLate && attention(mode)}
+      {mode && sections.map((s, i) => <Fragment key={sectionKeys[i]}><SectionView s={s} name={mode.name} static={false} />{quantAlertsLate && i === 1 && mode.alerts.length > 0 && attention(mode)}</Fragment>)}
       {mode && !mode.page && Object.keys(mode.metrics).length > 0 && <SectionView s={{ kind: 'kv', title: '지표', open: true, rows: Object.entries(mode.metrics).map(([k, v]) => [k, metricText(v)]) }} name={mode.name} static={false} />}
       {mode && !mode.page && mode.links.filter((l) => !l.embed).map((l) => <SectionView key={l.href} s={{ kind: 'raw', title: l.label, href: l.href }} name={mode.name} static={false} />)}
     </>

@@ -20,6 +20,22 @@ const page = (id: string, extra: Partial<Parameters<typeof HubPage>[0]> = {}) =>
 afterEach(cleanup);
 
 describe('HubPage template', () => {
+  it('QUANT: 결론은 compact, 정할 일이 있으면 deciding(주황), 없으면 아님; 주의는 앞 두 블록 뒤에 있고 없으면 숨김', () => {
+    const base = mode('ops');
+    const sections = [0, 1, 2].map((i) => ({ kind: 'text' as const, title: `블록${i}`, body: 'x', open: true }));
+    const q = (decision: string, alerts: typeof base.alerts) => ({ ...base, id: 'quant' as const, alerts, page: { headline: '결론 한 문장', decision, kpis: [], sections } });
+    const { unmount } = render(<HubPage modeKey={'quant' as never} mode={q('실거래 시작', [{ level: 'warn', text: '확인할 것' }])} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} {...quiet} />);
+    const lead = screen.getByTestId('hub-lead');
+    expect(lead.className).toContain('compact');
+    expect(lead.className).toContain('deciding');
+    const text = document.body.textContent ?? '';
+    expect(text.indexOf('블록1')).toBeLessThan(text.indexOf('확인할 것'));
+    expect(text.indexOf('확인할 것')).toBeLessThan(text.indexOf('블록2')); // after block 0 and 1, before the rest
+    unmount();
+    render(<HubPage modeKey={'quant' as never} mode={q('정하실 일 없음', [])} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} {...quiet} />);
+    expect(screen.getByTestId('hub-lead').className).not.toContain('deciding');
+    expect(document.querySelector('section[aria-label="주의"]')).toBeNull();
+  });
   it('leads with the headline and the decision, then the KPIs and 주의', () => {
     page('ops');
     const lead = screen.getByTestId('hub-lead');

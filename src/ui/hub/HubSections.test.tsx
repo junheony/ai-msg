@@ -229,6 +229,13 @@ describe('foldable table (phone row expand)', () => {
     fireEvent.click(t.querySelectorAll('tr.fold-row')[0]!); // tapping the row (not only the name) opens it too
     expect(bodies[0]!.className).toContain('fold-open');
   });
+  it('strong 열은 핵심 숫자 클래스(k)를 받고 접힌 상세 줄에서도 값이 남는다', () => {
+    sec({ kind: 'table', title: '계정', open: true, columns: ['계정', '갈래', '거래대금'], fold: [0, 2], strong: [2], num: [2], rows: [['A1', '신규 API', '1억']] });
+    const t = screen.getByTestId('hub-sec-table');
+    expect(t.querySelectorAll('td.k').length).toBe(1);
+    expect(t.querySelector('td.k')!.textContent).toBe('1억');
+    expect(t.querySelector('th.k')).toBeNull();
+  });
   it('fold 가 없으면 예전 표 그대로 (접힘 요소 없음)', () => {
     sec({ kind: 'table', title: '레인', open: true, columns: ['마켓', '이유'], rows: [['XAU', 'x']] });
     const t = screen.getByTestId('hub-sec-table');

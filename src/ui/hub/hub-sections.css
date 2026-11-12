@@ -207,3 +207,15 @@
   .t .fold-more dt { color: var(--faint); flex: none; max-width: 45%; }
   .t .fold-more dd { margin: 0; text-align: right; color: var(--fg); overflow-wrap: anywhere; }
 }
+
+/* QUANT readability: a one-sentence conclusion at 18–20px, key figures bold at 16–18px, orange only while an owner decision is open */
+.lead.compact .h, .lead.compact .h.long { font-size: clamp(calc(18px * var(--font-scale, 1)), 1.5vw, calc(20px * var(--font-scale, 1))); font-weight: 650; line-height: 1.4; letter-spacing: -.01em; max-width: 60ch; }
+.lead.compact .d { font-size: var(--fs-sm); }
+.lead.compact.deciding .d { color: var(--warn); }
+.lead.compact.deciding .d-k { color: var(--warn); border-color: var(--warn); }
+.t td.k { font-size: clamp(calc(16px * var(--font-scale, 1)), 1.3vw, calc(18px * var(--font-scale, 1))); font-weight: 700; color: var(--fg-strong); }
+.t .sum-row td { font-weight: 700; }
+@media (max-width: 720px) {
+  .lead.compact .h, .lead.compact .h.long { font-size: calc(18px * var(--font-scale, 1)); }
+  .t td.k { font-size: calc(16px * var(--font-scale, 1)); }
+}
