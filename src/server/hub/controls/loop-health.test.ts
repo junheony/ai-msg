@@ -69,10 +69,12 @@ describe('채점이 하루 종일 멈춘 일 (2026-11-12)', () => {
     it('a job folder with no BRIEF.md is a format miss, not a model call', async () => {
       const calls: string[] = [];
       const dir = await make('b-no-brief', '요약\n\nSTATUS: DONE', null);
-      const v = await verify(calls).grade(run(dir));
+      const v = await verify(calls).grade({ ...run(dir), loop: { fix: 0 } } as unknown as RunItem);
       expect(v).toMatchObject({ grader: 'rules:format', kind: 'format', pass: false });
       expect(v!.issues[0]).toMatch(/BRIEF\.md 없음/);
       expect(calls).toHaveLength(0);
+      // made outside the loop: not graded at all
+      expect(await verify(calls).grade(run(dir))).toBeNull();
     });
 
     it('a well-shaped report still goes to the model, and waits (null) when no model is left', async () => {
@@ -127,5 +129,15 @@ describe('같은 운영 문제는 한 묶음 (2026-11-12)', () => {
     const ro = assignBrief(item('할 일 고장', 'nexus'), ruleFor('nexus')!, 1, { launches: PROMOTE_AFTER, prev });
     expect(ro.actions).toContain('아무것도 바꾸지 않는다');
     expect(ro.actions).not.toContain('msg-approve');
+  });
+});
+
+describe('외부 잡 집계 제외', () => {
+  it('루프가 만들지 않았고 BRIEF.md 없으면 외부 잡', async () => {
+    const { isExternal } = await import('./verify');
+    expect(isExternal({ loop: undefined }, null)).toBe(true);
+    expect(isExternal({ loop: undefined }, '  ')).toBe(true);
+    expect(isExternal({ loop: undefined }, '브리프')).toBe(false);
+    expect(isExternal({ loop: { fix: 0 } } as never, null)).toBe(false);
   });
 });

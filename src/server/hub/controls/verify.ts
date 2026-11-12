@@ -164,6 +164,11 @@ export function formatProblems(f: Pick<VerifyFacts, 'statusLine'>, brief: string
   ];
 }
 
+/** A run the loop did not make and that has no BRIEF.md: left out of grading and of the day's counts. Pure. */
+export function isExternal(r: Pick<RunItem, 'loop'>, brief: string | null): boolean {
+  return !r.loop && !brief?.trim();
+}
+
 /** The verdict for a report whose shape alone fails it (formatProblems); the work itself is not judged. Pure. */
 export function formatVerdict(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'account'>; facts: VerifyFacts; problems: string[]; attempt: number; now: string }): Verdict {
   const fl = floorOf(o.facts);
@@ -528,6 +533,8 @@ export function createVerify(d: VerifyDeps) {
     async grade(r: RunItem, attempt = 0, o: { noModel?: boolean; fresh?: boolean } = {}): Promise<Verdict | null> {
       const dir = abs(r.path);
       const [report, brief] = await Promise.all([read(path.join(dir, 'REPORT.md'), 64 * 1024), read(path.join(dir, 'BRIEF.md'), 32 * 1024)]);
+      // made outside the loop and no BRIEF.md (e.g. codex-ioc): nothing to compare with, so not graded and not counted
+      if (isExternal(r, brief)) return null;
       const f = await facts(r, report);
       const hash = resultHash({ brief, report, facts: f });
       const hit = o.fresh ? null : await cached(hash, r, attempt);
