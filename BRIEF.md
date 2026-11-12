@@ -1,10 +1,10 @@
-# 자동 수리: loop/202611120009 main 위로 다시 올리기
+# 자동 수리: feat/x-telegram-tabs-20261113 main 위로 다시 올리기
 
-msg-autopilot 이 `~/ai-msg-loop-202611120009` (브랜치 `loop/202611120009`) 를 main 에 머지하려다 막혔습니다: 테스트 실패.
-이 작업의 보고: ~/ai-msg-loop-202611120009/REPORT.md
+msg-autopilot 이 `~/ai-msg-xtg` (브랜치 `feat/x-telegram-tabs-20261113`) 를 main 에 머지하려다 막혔습니다: 테스트 실패.
+이 작업의 보고: ~/ai-msg-xtg/REPORT.md
 
 ## 할 일
-1. `~/ai-msg-loop-202611120009` 에서 `git rebase main` — 충돌은 양쪽 의도를 모두 살려 해결 (main 쪽 최근 변경을 지우지 말 것).
+1. `~/ai-msg-xtg` 에서 `git rebase main` — 충돌은 양쪽 의도를 모두 살려 해결 (main 쪽 최근 변경을 지우지 말 것).
 2. `npm test`, `npm run typecheck`, `npm run build` 가 모두 통과할 때까지 고치고 커밋.
 3. REPORT.md 첫 줄 `STATUS: DONE` (또는 `STATUS: BLOCKED — 이유`). 머지·재시작은 msg-autopilot 이 다음 주기에 테스트 후 합니다.
 
@@ -15,8 +15,8 @@ msg-autopilot 이 `~/ai-msg-loop-202611120009` (브랜치 `loop/202611120009`) �
 
 <!-- msg:rules -->
 ## 작업 규칙 (MSG 다음 작업이 붙임)
-- 작업 폴더: `~/ai-msg-loop-202611120009`
-- 끝나면 `~/jobs/20261113-loop-202611120009-main-2/REPORT.md` 를 쓴다. 맨 위에 짧은 한국어 요약, 마지막 줄은 `STATUS: DONE` 또는 `STATUS: BLOCKED: <이유>`.
+- 작업 폴더: `~/ai-msg-xtg`
+- 끝나면 `~/jobs/20261113-feat-x-telegram-tabs-20261113-main/REPORT.md` 를 쓴다. 맨 위에 짧은 한국어 요약, 마지막 줄은 `STATUS: DONE` 또는 `STATUS: BLOCKED: <이유>`.
 - 트레이딩 제어는 하지 않는다: 무장/해제, 라이브 전환, 키, 보호 서비스 재시작, 원장 쓰기 모두 금지.
 - push·merge·배포·서비스 재시작·파일이나 브랜치 삭제가 필요하면 하지 말고 `msg-approve request` 로 승인함에 올린다. 커밋은 작업 폴더의 로컬 브랜치에만.
 - 토큰·키 같은 비밀값을 파일·로그·리포트에 쓰지 않는다.
@@ -27,4 +27,4 @@ msg-autopilot 이 `~/ai-msg-loop-202611120009` (브랜치 `loop/202611120009`) �
   - `커밋: <해시> (<레포 경로>)` 또는 `커밋: 없음`
   - `스크린샷: <경로>` (UI 를 바꿨으면 마지막 커밋을 빌드한 뒤) 또는 `스크린샷: 없음`
   - `남긴 프로세스: 없음` 또는 PID·이유. 승인함에 올렸으면 `승인 대기: <id>`
-- 테스트·빌드 출력 원문은 `~/jobs/20261113-loop-202611120009-main-2/evidence/<이름>.txt` 로 저장한다 (채점자가 끝줄을 직접 읽는다).
+- 테스트·빌드 출력 원문은 `~/jobs/20261113-feat-x-telegram-tabs-20261113-main/evidence/<이름>.txt` 로 저장한다 (채점자가 끝줄을 직접 읽는다).

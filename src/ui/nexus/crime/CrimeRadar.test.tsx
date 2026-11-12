@@ -7,7 +7,7 @@
  *  - 사건 표식 → 초점 설명(KST·출처·봉값)
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import CrimeRadar from './CrimeRadar';
 import { _resetSparkCache } from './Spark';
 
@@ -145,7 +145,8 @@ describe('크라임 레이더 — 선택·딥링크·탭', () => {
   it('공개 봉이 없는 종목: 봉 없음 사유 + 대체 링크, 사건 목록은 남는다, 측정불가는 0이 아니다', async () => {
     routes['api/smallcap/MPLX'] = { ok: true, sym: 'MPLX', detail: { t0: T0, step: 300, series: { px: [1] }, events: [{ ts: T0 + 60, src: 'x', stage: '주의', names: ['taker'] }] }, markers: [] };
     window.history.replaceState(null, '', '/?hub=nexus&nx=%2Fcrime&sym=MPLX');
-    render(<CrimeRadar />);
+    // Flush the board response and the selected symbol's dependent requests before querying.
+    await act(async () => { render(<CrimeRadar />); });
     await screen.findByText(/공개 봉 없음 — 선물 상장 없음\(예시\)/);
     expect(within(document.querySelector('.cv-nochart') as HTMLElement).getByRole('link', { name: '업비트' }).getAttribute('href')).toContain('upbit.com/예시');
     await screen.findByText('사건 1건');

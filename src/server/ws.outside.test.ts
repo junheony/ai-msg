@@ -224,7 +224,8 @@ describe('ws: the sidebar times stay current', () => {
     await fs.utimes(fileOf(cwd, S), later, later);
     // Compare the filesystem's stored precision, not the requested Date milliseconds.
     const actualMtime = (await fs.stat(fileOf(cwd, S))).mtimeMs;
-    expect(lastOf(await a.next('index', (m) => (lastOf(m, S) ?? 0) > before), S)).toBe(actualMtime);
+    // A poll between appendFile and utimes may publish the intermediate mtime first.
+    expect(lastOf(await a.next('index', (m) => lastOf(m, S) === actualMtime), S)).toBe(actualMtime);
     a.close();
   });
 

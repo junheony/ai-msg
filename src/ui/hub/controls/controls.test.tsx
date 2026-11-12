@@ -2,6 +2,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { HubView } from '../HubView';
+// Preload the real lazy mode page: approval assertions should not time Vite's cold transform.
+import '../HubPage';
 import { hubStatusFixture } from '../__fixtures__/status';
 import type { HubFeed } from '../useHubStatus';
 import { shortTitle } from './Approvals';
