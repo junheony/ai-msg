@@ -14,6 +14,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readMarks } from './autopilot-marks';
 import { importJobEvidence } from './job-evidence';
+import { createJobWorktree, hasMainRepo, type JobWorktree } from './job-worktree';
+import { screenFooter, touchesScreen } from './screen-check';
+import { readSteps, revertToStep, StepsError, type RunSteps } from './job-steps';
 import { DEFAULT_HUB_MODEL, engineArgv, explicitModel, isClaudeAccount, LIMIT_RE, readFablePct, seatModel, type ClaudeAccount, type ClaudeModel, type EngineId, CLAUDE_ACCOUNTS } from './engines';
 import type { RouteInput, RouteVerdict } from './router';
 import { mergeActivity, readActivity } from './activity';
@@ -58,6 +61,8 @@ export interface JobsDeps {
   /** The router's quick (rules-only) verdict for a draft (router.ts); none when absent. */
   route?: (input: RouteInput) => Promise<RouteVerdict>;
   env?: NodeJS.ProcessEnv;
+  /** Makes the job's own worktree when its folder is the ~/ai-msg main checkout (job-worktree.ts). Default: real git; none when <home>/ai-msg is not a checkout. */
+  makeWorktree?: (o: { jobDir: string }) => Promise<JobWorktree | null>;
   /** `~/.msg` (bot activity lines under activity/); default `<home>/.msg`. */
   msgRoot?: string;
 }
@@ -82,6 +87,8 @@ export interface MsgJobMeta {
   nextOf?: string;
   /** 자기개선 루프: the chain this run belongs to (the first run's id) and how many loop steps deep it is. */
   loop?: RunLoop;
+  /** The job's own git worktree + branch (job-worktree.ts): its commits are the 단계 checkpoints. */
+  worktree?: JobWorktree;
 }
 
 /** `fix`: this run is the n-th fix run the grader sent back (verify.ts); same depth as the run it fixes. */
@@ -159,13 +166,24 @@ export function slugify(text: string): string {
 
 export const kstDate = (ms: number): string => new Date(ms + 9 * 3600_000).toISOString().slice(0, 10).replace(/-/g, '');
 
-export function rulesFooter(jobDir: string, cwd: string, home: string): string {
+/** 작업마다 독립 worktree + 단계 체크포인트: the rules every code job gets (the folder is its own worktree when it sits in the job folder). */
+export function stepsFooter(jobDir: string, cwd: string, home: string): string[] {
+  const own = path.resolve(cwd) === path.join(jobDir, 'wt');
+  if (!own) return [];
+  return [
+    '- 이 폴더는 이 작업 전용 git worktree(전용 브랜치)입니다. `~/ai-msg` 메인 체크아웃과 다른 작업의 worktree 는 읽기만 하고 고치지 않는다. 메인에 직접 합치지 않는다 — 마지막 커밋 해시를 REPORT 에 적고 `msg-approve request` 로 머지 큐에 올린다.',
+    `- 단계 체크포인트: 계획을 \`${tilde(home, jobDir)}/PROGRESS.md\` 에 \`- [ ] 쉬운 한국어 항목\` 체크리스트로 먼저 적는다. 항목 하나가 끝날 때마다 \`[x]\` 로 바꾸고 그 항목만 따로 커밋한다(커밋 제목도 쉬운 한국어). 이 커밋 하나하나가 오너가 MSG 에서 누르는 "이 단계로 되돌리기" 지점이다. 여러 항목을 한 커밋에 뭉치지 않는다.`,
+  ];
+}
+
+export function rulesFooter(jobDir: string, cwd: string, home: string, brief = ''): string {
   return [
     '',
     RULES_MARKER,
     '## 작업 규칙 (MSG 다음 작업이 붙임)',
     `- 작업 폴더: \`${tilde(home, cwd)}\``,
     ...(isMainCheckout(cwd, home) ? [`- ${MAIN_CHECKOUT_WARNING}`] : []),
+    ...stepsFooter(jobDir, cwd, home),
     `- 끝나면 \`${tilde(home, jobDir)}/REPORT.md\` 를 쓴다. 맨 위에 짧은 한국어 요약, 마지막 줄은 \`STATUS: DONE\` 또는 \`STATUS: BLOCKED: <이유>\`.`,
     '- 트레이딩 제어는 하지 않는다: 무장/해제, 라이브 전환, 키, 보호 서비스 재시작, 원장 쓰기 모두 금지.',
     '- push·merge·배포·서비스 재시작·파일이나 브랜치 삭제가 필요하면 하지 말고 `msg-approve request` 로 승인함에 올린다. 커밋은 작업 폴더의 로컬 브랜치에만.',
@@ -176,6 +194,7 @@ export function rulesFooter(jobDir: string, cwd: string, home: string): string {
     '  - `스크린샷: <경로>` (UI 를 바꿨으면 마지막 커밋을 빌드한 뒤) 또는 `스크린샷: 없음`',
     '  - `남긴 프로세스: 없음` 또는 PID·이유. 승인함에 올렸으면 `승인 대기: <id>`',
     `- 테스트·빌드 출력 원문은 \`${tilde(home, jobDir)}/evidence/<이름>.txt\` 로 저장한다 (채점자가 끝줄을 직접 읽는다).`,
+    ...(touchesScreen(briefOnly(brief)) ? screenFooter(jobDir, home) : []),
     '',
   ].join('\n');
 }
@@ -482,11 +501,18 @@ export function createJobs(deps: JobsDeps) {
       try { await fs.mkdir(cand); jobDir = cand; break; } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err; }
     }
     if (!jobDir) throw new JobError(409, '작업 폴더 이름을 정하지 못했습니다');
-    const cwd = o.cwd || jobDir;
+    let cwd = o.cwd || jobDir;
+    let worktree: JobWorktree | undefined;
+    // a code job never works in the ~/ai-msg main checkout: it gets its own worktree + branch cut from main
+    if (isMainCheckout(cwd, home)) {
+      try { worktree = (deps.makeWorktree ? await deps.makeWorktree({ jobDir }) : (await hasMainRepo(home)) ? await createJobWorktree({ home, jobDir }) : null) ?? undefined; }
+      catch (err) { throw new JobError(409, `작업 전용 폴더(git worktree)를 만들지 못했습니다 — 메인 체크아웃에서는 시작하지 않아요 (${(err as Error).message.split('\n')[0]!.slice(0, 120)})`); }
+      if (worktree) cwd = worktree.path;
+    }
     const evidenceSource = o.loop?.fix ? o.loop.from : o.rerunOf;
     if (evidenceSource) await importJobEvidence(resolveRun(evidenceSource).dir, jobDir);
     const heading = /^#\s/m.test(o.brief) ? '' : `# ${o.title}\n\n`;
-    await fs.writeFile(path.join(jobDir, 'BRIEF.md'), heading + o.brief.trim() + '\n' + rulesFooter(jobDir, cwd, home), { mode: 0o644 });
+    await fs.writeFile(path.join(jobDir, 'BRIEF.md'), heading + o.brief.trim() + '\n' + rulesFooter(jobDir, cwd, home, o.brief), { mode: 0o644 });
     let account: string = o.engine;
     let model: ClaudeModel | undefined;
     let modelNote: string | null = null;
@@ -506,7 +532,7 @@ export function createJobs(deps: JobsDeps) {
     if (o.beforeStart) await o.beforeStart(jobDir).catch(() => undefined);
     const pid = await spawnDetached(engineArgv(home, o.engine, agentPrompt(jobDir, cwd), model), { cwd, env, logFile: path.join(jobDir, 'run.log') });
     const info = await proc(pid);
-    const meta: MsgJobMeta = { launchedBy: 'msg', engine: o.engine, account, mode: o.mode, title: o.title, cwd, brief: o.brief.trim(), pid, procStart: info?.startTime ?? null, startedAt: new Date(now()).toISOString(), ...(model ? { model } : {}), ...(modelNote ? { modelNote } : {}), ...(o.rerunOf ? { rerunOf: o.rerunOf } : {}), ...(o.nextOf ? { nextOf: o.nextOf } : {}), ...(o.loop ? { loop: o.loop } : {}) };
+    const meta: MsgJobMeta = { launchedBy: 'msg', engine: o.engine, account, mode: o.mode, title: o.title, cwd, brief: o.brief.trim(), pid, procStart: info?.startTime ?? null, startedAt: new Date(now()).toISOString(), ...(model ? { model } : {}), ...(modelNote ? { modelNote } : {}), ...(o.rerunOf ? { rerunOf: o.rerunOf } : {}), ...(o.nextOf ? { nextOf: o.nextOf } : {}), ...(o.loop ? { loop: o.loop } : {}), ...(worktree ? { worktree } : {}) };
     await fs.writeFile(path.join(jobDir, 'msg-job.json'), JSON.stringify(meta, null, 2) + '\n', { mode: 0o600 });
     await fs.writeFile(path.join(jobDir, 'pid.txt'), `${pid}\n`);
     const run = await runItem('jobs', path.basename(jobDir), jobDir);
@@ -545,6 +571,29 @@ export function createJobs(deps: JobsDeps) {
       const it = await runItem(r.root, r.name, r.dir);
       if (!it) throw new JobError(404, '실행을 찾을 수 없습니다');
       return it;
+    },
+    /** 진행 단계: the plan checklist and the job's own commits (nothing for a job without a branch of its own). */
+    async steps(id: string): Promise<RunSteps> {
+      const r = resolveRun(id);
+      const it = await this.get(id);
+      if (it.locked) throw new JobError(403, `${LOCKED_LABEL} · ${it.locked}`);
+      const meta = await readMeta(r.dir);
+      const brief = meta?.brief ?? briefOnly((await readText(path.join(r.dir, 'BRIEF.md'), 64 * 1024)) ?? '');
+      return readSteps({ worktree: meta?.worktree ?? null, jobDir: r.dir, brief, finished: !it.alive && it.statusKind === 'done' });
+    },
+    /** 이 단계로 되돌리기: one new revert commit on the job's own branch (job-steps.ts). Never while the worker runs. */
+    async revertTo(id: string, step: number): Promise<{ head: string; undone: number; label: string }> {
+      const r = resolveRun(id);
+      const it = await this.get(id);
+      if (it.locked) throw new JobError(403, `${LOCKED_LABEL} · ${it.locked}`);
+      if (it.alive) throw new JobError(409, '작업이 아직 돌고 있어요 — 끝난 뒤에 되돌릴 수 있어요');
+      const meta = await readMeta(r.dir);
+      if (!meta?.worktree) throw new JobError(404, '이 작업은 단계별 기록이 없어요');
+      const cp = (await readSteps({ worktree: meta.worktree, jobDir: r.dir, brief: '', finished: true })).checkpoints.find((c) => c.n === step);
+      if (!cp) throw new JobError(404, '이 작업에 없는 단계예요');
+      const label = `${cp.n}단계 ${cp.subject}`;
+      try { return { ...(await revertToStep({ worktree: meta.worktree, sha: cp.sha, label })), label }; }
+      catch (err) { if (err instanceof StepsError) throw new JobError(err.status, err.message); throw err; }
     },
     /** run.log's last `bytes`, or REPORT.md — both with secrets masked. */
     async read(id: string, what: 'log' | 'report' | 'brief'): Promise<{ text: string; truncated: boolean }> {
@@ -605,7 +654,8 @@ export function createJobs(deps: JobsDeps) {
       if (!raw.trim()) throw new JobError(404, 'BRIEF.md 가 없습니다');
       const mode = meta?.mode ?? 'msg';
       checkBrief(mode, it.title, raw);
-      const cwd = meta ? meta.cwd : r.dir;
+      // a job that had its own worktree reruns in a new one (cut from main), never inside the old branch
+      const cwd = meta?.worktree ? path.join(home, 'ai-msg') : meta ? meta.cwd : r.dir;
       if (forbiddenDir(home, cwd)) throw new JobError(403, '이 폴더에서는 다시 실행할 수 없습니다');
       const note = o.note?.trim() ?? '';
       if (note) checkBrief(mode, it.title, note);

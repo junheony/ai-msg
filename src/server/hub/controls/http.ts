@@ -38,6 +38,8 @@ export interface ControlsDeps {
   token: string;
   approvals: ApprovalsService;
   jobs: JobsService;
+  /** 배포 큐 (deployQueue.ts): a revert asks it for a graceful restart, never restarts anything itself. */
+  deploy?: { request(by: string, ref: string): Promise<unknown> };
   tasks: ReturnType<typeof createBotTasks>;
   seats: () => SeatUsage[];
   now?: () => number;
@@ -289,7 +291,7 @@ export function createControls(deps: ControlsDeps) {
       return mutate(req, res, 'shorts.factory', (b) => runFactory(deps.factory, b));
     }
     // The client encodes the id (`jobs%3A<name>`): decode the one segment, then validate the decoded id.
-    m = /^runs\/([^/]{1,200})\/(log|report|brief|next|stop|rerun)$/.exec(rest);
+    m = /^runs\/([^/]{1,200})\/(log|report|brief|next|stop|rerun|steps|revert)$/.exec(rest);
     const runId = m ? (() => { try { return decodeURIComponent(m[1]!); } catch { return ''; } })() : '';
     if (m && /^(?:jobs|wt|design):[A-Za-z0-9._-]{1,120}$/.test(runId)) {
       const id = runId, op = m[2]!;
@@ -297,11 +299,30 @@ export function createControls(deps: ControlsDeps) {
         if (!get) return json(res, 405, { error: 'method not allowed' });
         try { return json(res, 200, await deps.jobs.nextDraft(id)); } catch (err) { if (err instanceof JobError) return json(res, err.status, { error: err.message }); throw err; }
       }
+      if (op === 'steps') {
+        if (!get) return json(res, 405, { error: 'method not allowed' });
+        try {
+          const st = await deps.jobs.steps(id);
+          // the hash stays on the server: the screen names a step by its number
+          return json(res, 200, { ...st, checkpoints: st.checkpoints.map(({ sha: _sha, ...c }) => c) });
+        } catch (err) { if (err instanceof JobError) return json(res, err.status, { error: err.message }); throw err; }
+      }
       if (op === 'log' || op === 'report' || op === 'brief') {
         if (!get) return json(res, 405, { error: 'method not allowed' });
         try { return json(res, 200, await deps.jobs.read(id, op)); } catch (err) { if (err instanceof JobError) return json(res, err.status, { error: err.message }); throw err; }
       }
       if (!post) return json(res, 405, { error: 'method not allowed' });
+      if (op === 'revert') {
+        // owner only: the global handler already refuses a guest (guest.ts is GET-only) and mutate() needs the owner's CSRF value + confirm
+        return mutate(req, res, 'run.revert', async (b) => {
+          const step = typeof b.step === 'number' && Number.isInteger(b.step) ? b.step : NaN;
+          if (!(step >= 1)) throw new JobError(400, '되돌릴 단계를 고르세요');
+          const out = await deps.jobs.revertTo(id, step);
+          // 재시작은 배포 큐가 모아서 한 번만 (강제 재시작 없음). No queue wired = the commit is made and nothing is queued.
+          const queued = deps.deploy ? await deps.deploy.request('ai-msg-bot', out.head).then(() => true, () => false) : false;
+          return { status: 201, body: { ok: true, label: out.label, undone: out.undone, queued }, log: { run: id, step, undone: out.undone, head: out.head, queued } };
+        });
+      }
       if (op === 'stop') {
         return mutate(req, res, 'run.stop', async (b) => {
           const pid = typeof b.pid === 'number' ? b.pid : NaN;

@@ -17,6 +17,7 @@
  * daily cap (loop.ts GRADE_DAILY_CAP), loop runs first.
  * Read-only on the job and its repo (`git log`/`git diff`); nothing is merged, deleted or restarted here.
  */
+import { RESULT_FILE, screenFact } from './screen-check';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -43,6 +44,8 @@ export interface VerifyFacts {
   diffStat: string | null;
   diff: string | null;
   shots: string[];
+  /** 화면 자가검증 (screen-check.ts): the job's stored `shots/screen-check.json`, null = none kept. */
+  screen?: { pass: boolean; round: number; exhausted: boolean; failed: string[]; shots: number } | null;
   secret: boolean;
   /** Where `tests` came from: the REPORT's own line, or the last lines of a log in the job folder. */
   testsFrom?: 'report' | 'evidence' | null;
@@ -137,6 +140,7 @@ export function floorOf(f: VerifyFacts): { cap: number; why: string } | null {
   const failedClaim = f.testFacts?.find(t => t.counts && t.counts.failed > 0);
   if (failedClaim?.counts) return { cap: 60, why: `테스트 ${failedClaim.counts.failed}건 실패` };
   if (f.tests && f.tests.failed > 0) return { cap: 60, why: `테스트 ${f.tests.failed}건 실패` };
+  if (f.screen && !f.screen.pass) return { cap: 60, why: `화면 자가검증 실패(${f.screen.round}번째 실행)` };
   if (f.status === 'blocked') return { cap: 50, why: 'STATUS: BLOCKED' };
   return null;
 }
@@ -166,6 +170,7 @@ export function gradePrompt(o: { brief: string; report: string; facts: VerifyFac
     `보고서가 인용한 커밋(git 에서 확인됨): ${f.cited?.length ? `${f.cited.length}개\n${f.cited.join('\n')}` : '없음'}`,
     ...(f.sums ? [`sha256 대조(sha256sum -c): ${f.sums.ok}/${f.sums.total} 일치`] : []),
     `스크린샷(시작 이후 새로 생긴 png): ${f.shots.length ? f.shots.slice(0, 10).join(', ') : '없음'}`,
+    `화면 자가검증(shots/screen-check.json): ${f.screen ? `${f.screen.pass ? '통과' : '실패'} · ${f.screen.round}번째 실행 · 샷 ${f.screen.shots}장${f.screen.failed.length ? `\n${f.screen.failed.join('\n')}` : ''}` : '결과 파일 없음 (화면을 바꾼 작업이면 샷 경로와 이 결과가 보고서와 맞는지 본다)'}`,
     `잡 폴더 증거 로그 끝줄: ${f.evidence?.length ? `\n${f.evidence.join('\n')}` : '없음'}`,
     ...(f.startedKst ? [`이 실행 시작: ${f.startedKst} (승인 id 의 \`…T…Z\` 는 UTC, KST = UTC+9)`] : []),
     `보고서가 적은 승인 id (승인함에서 확인): ${f.approvals?.length ? `\n${f.approvals.join('\n')}` : '없음'}`,
@@ -364,7 +369,7 @@ export function createVerify(d: VerifyDeps) {
     return {
       status: r.statusKind, statusLine: statusLineOf(report), tests: fromReport ?? fromLogs, testsFrom: fromReport ? 'report' : fromLogs ? 'evidence' : null,
       testFacts: claims,
-      commits, diffStat, diff, shots, secret: !!report && hasSecret(secretText(report)),
+      commits, diffStat, diff, shots, screen: screenFact(await read(path.join(jobDir, 'shots', RESULT_FILE), 16 * 1024)), secret: !!report && hasSecret(secretText(report)),
       evidence: ev.lines, cited: await citedCommits(report, [cwd, ...citedDirs(report).map(abs), path.join(d.home, 'ai-msg')]), sums: await sumsOf(jobDir, ev.sumFiles),
       startedKst: since ? kstOf(since) : null, approvals: await approvalsOf(report, since), ...(await filesOf(jobDir, report, since)),
     };

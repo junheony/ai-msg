@@ -2,6 +2,7 @@
 import type { ApprovalItem } from '../../../server/hub/controls/approvals';
 import type { EngineId, EngineState } from '../../../server/hub/controls/engines';
 import type { RunItem, RunPid } from '../../../server/hub/controls/jobs';
+import type { Checkpoint, PlanItem, RunSteps } from '../../../server/hub/controls/job-steps';
 import type { LoopDecision, LoopStatus } from '../../../server/hub/controls/loop';
 import type { NextDraft, Risk } from '../../../server/hub/controls/next';
 import type { RouteEngine, RouteKind, RouteVerdict } from '../../../server/hub/controls/router';
@@ -9,6 +10,10 @@ import type { HoldWait } from '../../../server/hub/hold';
 import type { WeeklyHeadlines } from '../../../server/hub/controls/boss';
 import type { CardAction, CardActRecord, CardsView } from '../../../server/hub/controls/cardacts';
 
+/** The checkpoint as the screen gets it: no hash. */
+export type StepCheckpoint = Omit<Checkpoint, 'sha'>;
+export type RunStepsView = Omit<RunSteps, 'checkpoints'> & { checkpoints: StepCheckpoint[] };
+export type { PlanItem };
 export type { ApprovalItem, CardAction, CardActRecord, CardsView, EngineId, EngineState, LoopDecision, LoopStatus, NextDraft, Risk, RouteVerdict, RunItem, RunPid, WeeklyHeadlines };
 
 /** next.ts RISK_LABEL, repeated so the bundle does not pull in the server module. */

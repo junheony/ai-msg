@@ -7,7 +7,7 @@ import { modeName } from './Approvals';
 import { EnginePicker } from './Composer';
 import { CtlConfirm, CtlLayer } from './Confirm';
 import { absCwd, useCtl } from './context';
-import type { EngineId, RunItem, RunPid } from './types';
+import type { EngineId, RunItem, RunPid, RunStepsView } from './types';
 
 const ENGINE_LABEL: Record<string, string> = { claude: 'Claude', codex: 'Codex', hermes: 'Hermes' };
 /** Three words a person needs: still going, finished, or it stopped without finishing (blocked, out of quota, no report). */
@@ -62,6 +62,74 @@ export function RunViewer({ run, what, onClose }: { run: RunItem; what: 'log' | 
   );
 }
 
+
+/** Plain time of a checkpoint: "오늘 14:05" / "11월 12일 14:05" (browser time zone). */
+const stepTime = (iso: string, now: number): string => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return new Date(now).toDateString() === d.toDateString() ? `오늘 ${hm}` : `${d.getMonth() + 1}월 ${d.getDate()}일 ${hm}`;
+};
+
+/**
+ * 진행 단계: the job's plan as a checklist, and the commits it made as steps. "이 단계로 되돌리기" (owner only, behind a
+ * confirm) makes one new revert commit on the job's own branch and queues it for deploy — history is never rewritten, no
+ * restart is forced. Not offered while the worker still runs.
+ */
+export function RunSteps({ run, now }: { run: RunItem; now: number }) {
+  const ctl = useCtl()!;
+  const api = ctl.feed.api;
+  const [steps, setSteps] = useState<RunStepsView | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [ask, setAsk] = useState<number | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const load = () => { api.steps?.(run.id).then((s) => { setSteps(s); setErr(null); }, (e: unknown) => setErr(e instanceof Error ? e.message : '단계를 읽지 못했어요')); };
+  useEffect(load, [run.id, run.alive]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!api.steps) return null;
+  if (err) return <p className="ctl-err ctl-steps-note">{err}</p>;
+  if (!steps) return <p className="ctl-muted ctl-steps-note">단계를 읽는 중…</p>;
+  if (!steps.plan.length && !steps.checkpoints.length) return null;
+  const last = steps.checkpoints[steps.checkpoints.length - 1]?.n ?? 0;
+  const canRevert = !!api.revertStep && !run.alive && !run.locked;
+  const done = steps.plan.filter((p) => p.done).length;
+  return (
+    <section className="ctl-steps" aria-label="진행 단계" data-testid="run-steps">
+      {steps.plan.length > 0 && <>
+        <h4 className="ctl-steps-h">계획 <span className="ctl-muted">{done}/{steps.plan.length} 끝남</span></h4>
+        <ul className="ctl-plan">
+          {steps.plan.map((p, i) => <li key={i} className={p.done ? 'done' : ''}><span className="ctl-tick" aria-hidden="true" /><span className="ctl-plan-t">{p.text}</span><span className="ctl-sr">{p.done ? ' (끝남)' : ' (남음)'}</span></li>)}
+        </ul>
+      </>}
+      {steps.checkpoints.length > 0 && <>
+        <h4 className="ctl-steps-h">저장된 단계 <span className="ctl-muted">{steps.checkpoints.length}개</span></h4>
+        <ol className="ctl-cps">
+          {steps.checkpoints.map((c) => (
+            <li key={c.n} data-step={c.n}>
+              <span className="ctl-cp-n">{c.n}단계</span>
+              <span className="ctl-cp-t">{c.subject}</span>
+              <span className="ctl-cp-at ctl-muted">{stepTime(c.at, now)}</span>
+              {canRevert && !c.latest && <button type="button" className="ctl-btn ghost sm" onClick={() => setAsk(c.n)}>이 단계로 되돌리기</button>}
+              {c.latest && <span className="ctl-muted ctl-cp-now">지금 여기</span>}
+            </li>
+          ))}
+        </ol>
+      </>}
+      {said && <p className="ctl-steps-note" role="status">{said}</p>}
+      {ask !== null && (
+        <CtlConfirm title={`${ask}단계로 되돌릴까요?`} confirmLabel="되돌리기" tone="danger" onClose={() => setAsk(null)}
+          onConfirm={async () => {
+            const out = await api.revertStep!(run.id, ask);
+            setSaid(`${ask}단계 이후 변경 ${out.undone}개를 취소하는 기록을 남겼어요.${out.queued ? ' 배포 대기열에 올렸어요.' : ''}`);
+            load(); ctl.feed.refresh();
+          }}>
+          <p>{ask}단계 뒤에 쌓인 변경 {last - ask}개를 취소하는 <b>새 기록 한 개</b>를 만들어요.</p>
+          <p className="ctl-muted">지난 기록은 지우지 않아요. 서버를 억지로 다시 켜지 않고, 배포 대기열에 올려 순서가 되면 한 번만 반영해요.</p>
+        </CtlConfirm>
+      )}
+    </section>
+  );
+}
+
 type Ask = { kind: 'stop'; run: RunItem; pid: RunPid } | { kind: 'rerun'; run: RunItem };
 
 /**
@@ -70,6 +138,7 @@ type Ask = { kind: 'stop'; run: RunItem; pid: RunPid } | { kind: 'rerun'; run: R
  */
 function RunRow({ run, now, onView, onAsk }: { run: RunItem; now: number; onView: (w: 'log' | 'report') => void; onAsk: (a: Ask) => void }) {
   const ctl = useCtl()!;
+  const [opened, setOpened] = useState(false);
   const home = ctl.feed.state?.home ?? '';
   const phase = phaseOf(run);
   const elapsed = run.alive && run.startedAt ? now - Date.parse(run.startedAt) : run.elapsedMs;
@@ -83,7 +152,7 @@ function RunRow({ run, now, onView, onAsk }: { run: RunItem; now: number; onView
         <span className={`ctl-phase ${phase}`}>{PHASE_LABEL[phase]}</span>
       </div>
       <div className="ctl-run-when">{run.mode ? `${modeName(run.mode)} · ` : ''}{when}</div>
-      <details className="ctl-run-more">
+      <details className="ctl-run-more" onToggle={(e) => setOpened(e.currentTarget.open)}>
         <summary>자세히</summary>
         <dl className="ctl-dl">
           <div><dt>작업 폴더</dt><dd><code>{run.path}</code></dd></div>
@@ -92,6 +161,7 @@ function RunRow({ run, now, onView, onAsk }: { run: RunItem; now: number; onView
           <div><dt>보고</dt><dd>{run.status ?? (run.alive ? '아직 없음' : '보고 없음')}{run.limitHit ? ' · 한도 도달' : ''}</dd></div>
           <div><dt>ID</dt><dd><code>{run.id}</code>{run.pids.length > 0 && <> · PID {run.pids.map((p) => p.pid).join(', ')}</>}{run.launchedByMsg ? ' · MSG 가 시작' : ''}</dd></div>
         </dl>
+        {opened && <RunSteps run={run} now={now} />}
         <div className="ctl-run-acts">
           {run.hasLog && <button type="button" className="ctl-btn ghost sm" onClick={() => onView('log')}>로그</button>}
           {run.hasReport && <button type="button" className="ctl-btn ghost sm" onClick={() => onView('report')}>보고서</button>}
