@@ -441,7 +441,7 @@ export function createAutopilot(d: AutopilotDeps) {
       // a finished job folder that lost its BRIEF.md gets it back from msg-job.json
       if (!dry) for (const r of runs) {
         if (r.root !== 'jobs' || r.alive || r.working || !r.hasReport) continue;
-        if (await restoreBrief(expand(r.path), (cwd) => rulesFooter(expand(r.path), cwd, d.home)).catch(() => false)) acts.push({ item: r.id, cls: 'other', act: 'BRIEF.md 복원', result: 'msg-job.json 의 brief 로 되살림', ok: true });
+        if (await restoreBrief(expand(r.path), (cwd, brief) => rulesFooter(expand(r.path), cwd, d.home, brief)).catch(() => false)) acts.push({ item: r.id, cls: 'other', act: 'BRIEF.md 복원', result: 'msg-job.json 의 brief 로 되살림', ok: true });
       }
       const doneByDir = new Map<string, RunItem>();
       const busyDirs = new Set<string>();
