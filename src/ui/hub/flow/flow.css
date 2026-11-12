@@ -165,7 +165,7 @@
 .fw-edge ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; min-width: 0; }
 @media (max-width: 760px) { .fw-edge ul { grid-template-columns: minmax(0, 1fr); } }
 .fw-er.fresh { animation: fw-edge-flash 4s ease-out; }
-@keyframes fw-edge-flash { from { background: color-mix(in srgb, var(--hub-warn) 38%, transparent); } to { background: color-mix(in srgb, var(--muted) 7%, transparent); } }
+@keyframes fw-edge-flash { from { background: color-mix(in srgb, var(--hub-warn) 30%, transparent); } to { background: transparent; } }
 @media (prefers-reduced-motion: reduce) { .fw-er.fresh { animation: none; background: color-mix(in srgb, var(--hub-warn) 24%, transparent); } }
 
 .fw-l3 { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -342,3 +342,20 @@
   .fw-fit .fw-why { flex: 0 1 auto; } .fw-fit .fw-why[open] { flex: 1 1 100%; }
   .fw-fit .fw-why .fw-act { white-space: normal; overflow: visible; }
 }
+
+/* 디자인 검수 2026-11-13 — 공통 토큰(trading-tokens.css)으로 판단 카드·레일·엣지·제안 행을 한 모양으로.
+   판단 결론 19px/700 · 근거 행은 색 배경 없이 2px 막대 + 12px 라벨 · 칩은 테두리 없는 면 · 탭 알약은 8px 안쪽 모서리 · 전환 160ms. */
+.fw-hero { border-color: var(--td-line); border-radius: var(--td-r-out); }
+.fw-verdict, .fw-fit .fw-verdict { font-size: var(--td-fs-verdict); line-height: 1.35; }
+.fw-bias { font-size: var(--td-fs-body); padding: 2px var(--td-s2); border-radius: var(--td-r-in); }
+.fw-chip { border: 0; border-radius: var(--td-r-in); background: var(--td-surface); padding: 2px var(--td-s2); }
+.fw-chip i { font-size: var(--td-fs-label); color: var(--td-label); }
+.fw-er, .fw-prop { background: transparent; border-left-width: 2px; border-radius: 0; padding-left: var(--td-s2); }
+.fw-er b { font-size: var(--td-fs-label); font-weight: 600; color: var(--td-label); }
+.fw-er span { color: var(--fg-strong); }
+.fw-prop.on { background: color-mix(in srgb, var(--hub-warn) 8%, transparent); }
+.fw-edge, .fw-rail, .fw-l3-body { border-color: var(--td-line); border-radius: var(--td-r-out); }
+.fw-l3-bar button { border-radius: var(--td-r-in); transition: border-color var(--td-t) var(--ease), color var(--td-t) var(--ease), background-color var(--td-t) var(--ease); }
+.fw-tfs button { transition: background-color var(--td-t) var(--ease), color var(--td-t) var(--ease); }
+.fw button:focus-visible, .fw summary:focus-visible, .fw a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fw-why summary, .fw-stale summary { transition: color var(--td-t) var(--ease); } .fw-why summary:hover, .fw-stale summary:hover { color: var(--fg-strong); }
