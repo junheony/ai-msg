@@ -359,9 +359,9 @@ export function SourceStrip({ lab }: { lab: LabFeed }) {
  * One mode, on the common template: header (name, state, tag, activity, sources) → lead (headline, decision) → KPIs →
  * 주의 → drill-down sections (the first ones open, 원본 보기 last) → footer. Everything is read-only.
  */
-export interface HubPageProps { modeKey: HubModeId; mode: HubMode | undefined; now: number; error: string | null; loading: boolean; onRefresh: () => void; generatedAt: string | null; /** Trading room reads, injectable for tests. */ labApi?: LabApi; srApi?: SrApi; binanceApi?: BinanceApi; riskApi?: RiskApi; edgeVcApi?: EdgeVcApi; coachApi?: BinanceCoachApi; entryApi?: EntryApi; flowApi?: FlowApi; crimeApi?: CrimeApi; /** The NEXUS first-screen panel (from the same hub status), for the 타점 view's per-coin context. */ nexusPanel?: NexusPanel | null }
+export interface HubPageProps { modeKey: HubModeId; mode: HubMode | undefined; now: number; error: string | null; loading: boolean; onRefresh: () => void; generatedAt: string | null; /** Trading room reads, injectable for tests. */ labApi?: LabApi; srApi?: SrApi; binanceApi?: BinanceApi; riskApi?: RiskApi; edgeVcApi?: EdgeVcApi; coachApi?: BinanceCoachApi; entryApi?: EntryApi; flowApi?: FlowApi; crimeApi?: CrimeApi; /** The NEXUS first-screen panel (from the same hub status), for the 타점 view's per-coin context. */ nexusPanel?: NexusPanel | null; /** 손님(보기 전용) 화면: 오너 계좌 카드를 그리지 않는다. */ readOnlyGuest?: boolean }
 
-export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh, generatedAt, labApi = liveLabApi, srApi = liveSrApi, binanceApi = liveBinanceApi, riskApi = liveRiskApi, edgeVcApi = liveEdgeVcApi, coachApi = liveBinanceCoachApi, entryApi = liveEntryApi, flowApi = liveFlowApi, crimeApi = liveCrimeApi, nexusPanel = null }: HubPageProps) {
+export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh, generatedAt, labApi = liveLabApi, srApi = liveSrApi, binanceApi = liveBinanceApi, riskApi = liveRiskApi, edgeVcApi = liveEdgeVcApi, coachApi = liveBinanceCoachApi, entryApi = liveEntryApi, flowApi = liveFlowApi, crimeApi = liveCrimeApi, nexusPanel = null, readOnlyGuest = false }: HubPageProps) {
   const def = modeDef(modeKey);
   const trading = modeKey === 'trading';
   // Hub controls: none at all in the Trading room; QUANT shows its requests read-only and nothing else.
@@ -388,7 +388,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
   // page shows, the frame is the one thing talking to the lab. SR is read by the 타점 view only (its chart bands).
   const lab = useLabFeed(labApi, summary);
   // 내 바이낸스: read only while the Trading room's 요약 is open (and the tab visible) — never on the overview pass.
-  const binance = useBinanceFeed(binanceApi, summary);
+  const binance = useBinanceFeed(binanceApi, summary && !readOnlyGuest);
   // 리스크 바: same gate (요약 only, tab visible). Display only — no order path.
   const risk = useRiskFeed(riskApi, summary);
   const edgeVc = useEdgeVcFeed(edgeVcApi, summary);
@@ -439,7 +439,8 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
   const ops = trading ? (
     <>
       {/* 내 바이낸스 leads the Trading room: the owner's own account first, right under the header, before the bots' answers */}
-      <BinancePanel feed={binance} now={now} coach={coach} />
+      {/* 손님(보기 전용)에게는 오너의 계좌 카드 자체를 보이지 않는다 — 서버가 403 으로 막아 '응답 없음' 오류 카드만 남기 때문 */}
+      {!readOnlyGuest && <BinancePanel feed={binance} now={now} coach={coach} />}
       <RiskBar feed={risk} />
       <CoreExitCard feed={edgeVc} />
       {mode?.id === 'trading' && mode.trading?.lab && <ZoneBoard zones={mode.trading.lab.zones} now={now} />}
