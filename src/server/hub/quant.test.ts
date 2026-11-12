@@ -469,9 +469,9 @@ describe('QUANT current research', () => {
 
   it('puts the 빗썸 수수료 이벤트 board, table and folded log right under the board, and its owner decision in the page decision', async () => {
     const dash = { generated_at: new Date(NOW_G1 - 30_000).toISOString(), strategy: { stage: '모의 운용', headline: '진행 중', key_numbers: [], next_step: '점검', owner_decisions: ['계정 추가 여부'] }, accounts: [{ name: '계정 1', week_volume_krw: 1e9, status: '정상' }, { name: '계정 2', week_volume_krw: 2e9, status: '정상' }], log: [{ ts: new Date(NOW_G1 - 60_000).toISOString(), text: '시작' }] };
-    const m = await collectQuant(rdeps({ files: { 'jobs/bithumb-volmax-20261112/out/dashboard.json': JSON.stringify(dash) } }));
-    expect(m.page!.sections.slice(0, 4).map((x) => x.kind)).toEqual(['board', 'board', 'table', 'log']);
-    expect((m.page!.sections[2] as { rows: string[][] }).rows).toHaveLength(2);
+    const m = await collectQuant(rdeps({ files: { 'jobs/bithumb-volmax-20261112/out/dashboard_v2.json': JSON.stringify({ ...dash, schema_version: 2 }) } }));
+    expect(m.page!.sections.slice(0, 5).map((x) => x.kind)).toEqual(['board', 'board', 'table', 'table', 'log']);
+    expect((m.page!.sections[2] as { rows: string[][] }).rows).toHaveLength(2 + 2); // 2 accounts + 갈래 없음 합계 + 전체 합계
     expect(m.page!.decision).toContain('빗썸 수수료 이벤트: 계정 추가 여부');
     noHome(m.page);
   });

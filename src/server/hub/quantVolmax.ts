@@ -1,30 +1,34 @@
 /**
  * QUANT 탭 '빗썸 메이저 수수료 이벤트' (owner 2026-11-12): the paper multi-account volume run, read live from the job's
- * dashboard file on every request (no cache, no restart). Three parts in the owner's layout — 전략 상태판 (one board row),
- * 계정별 표 (one row per account in the data, however many), 진행 로그 (folded, newest first). Read-only; a missing or
- * broken file gives one "데이터 준비 중" text section. Keys follow DASHBOARD_SPEC (schema_version 1); paths and ids never reach the screen.
+ * dashboard file (2nd edition; the 1st only as a fallback) on every request (no cache, no restart). Three parts in the owner's layout — 전략 상태판 (one board row),
+ * 표 두 장 (손익 · 주 거래대금), 갈래별로 묶고 합계 줄 포함, 진행 로그 (folded, newest first). Read-only; a missing or
+ * broken file gives one "데이터 준비 중" text section. Keys follow DASHBOARD_SPEC (schema_version 2); paths and ids never reach the screen.
  */
 import path from 'node:path';
 import type { HubSection } from '../../shared/hub-types';
 import { arr, fmtKrw, isObj, num, objs, scrub, sec, toIso, type HubDeps } from './shared';
 
-export const VOLMAX_FILE = 'jobs/bithumb-volmax-20261112/out/dashboard.json';
+export const VOLMAX_FILE = 'jobs/bithumb-volmax-20261112/out/dashboard_v2.json';
+/** The 1st-edition file: read only when the 2nd is missing or broken, and then shown as 옛 자료. */
+export const VOLMAX_FILE_V1 = 'jobs/bithumb-volmax-20261112/out/dashboard.json';
 const MAX_ROWS = 60;
 const MAX_LOG = 200;
-const WEEK_GOAL = 5_000_000_000;
-const PURPLE = 1_000_000_000;
-const ORANGE = 10_000_000_000;
 const PAPER_NOTE = '모의 운용 · 실제 주문 없음';
 const STALE_MS = 10 * 60_000;
-/** Engine `track` (machine name) → screen wording. Missing or unknown → '—'. */
-const TRACK_LABEL: Record<string, string> = { major_event: '복귀 메이저', newuser_api: '신규 API', own_hft: '본인 HFT' };
-export const trackLabel = (v: unknown): string => (typeof v === 'string' && Object.hasOwn(TRACK_LABEL, v) ? (TRACK_LABEL[v] ?? '—') : '—');
+/** Engine `track` (machine name) → screen wording; the file's own `track_label` wins. Missing or unknown → '—'. */
+const TRACK_LABEL: Record<string, string> = { major_return: '복귀 메이저', new_api: '신규 API', owner_hft: '본인 HFT' };
+const TRACK_ORDER = Object.keys(TRACK_LABEL);
+export const trackLabel = (v: unknown, given?: unknown): string => {
+  const g = typeof given === 'string' ? scrub(given, 40).trim() : '';
+  if (g) return g;
+  return typeof v === 'string' && Object.hasOwn(TRACK_LABEL, v) ? (TRACK_LABEL[v] ?? '—') : '—';
+};
 
 const pick = (o: Record<string, unknown>, ...keys: string[]): unknown => { for (const k of keys) if (o[k] !== undefined && o[k] !== null && o[k] !== '') return o[k]; return undefined; };
 const text = (v: unknown, max = 300): string => (typeof v === 'string' ? scrub(v, max).trim() : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
 const toNum = (v: unknown): number | null => { const n = num(v); if (n !== null) return n; if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v); return null; };
-/** 억 / 만 원 — shared fmtKrw has no 만, and 20,000,000원 reads worse than 2,000만원. */
-const krw = (n: number): string => (Math.abs(n) >= 1e4 && Math.abs(n) < 1e8 ? `${Math.round(n / 1e4).toLocaleString('en-US')}만원` : fmtKrw(n));
+/** Whole won with thousands commas (owner rule: never 억/만 shorthand in the tables). */
+const krw = (n: number): string => `${Math.round(n).toLocaleString('en-US')}원`;
 const signed = (n: number): string => `${n > 0 ? '+' : n < 0 ? '−' : ''}${krw(Math.abs(n))}`;
 const kst = (iso: string | null): string => (iso ? new Date(Date.parse(iso) + 9 * 3_600_000).toISOString().slice(5, 16).replace('T', ' ') : '시각 미상');
 
@@ -48,15 +52,63 @@ function empty(reason: string): VolmaxRead {
 }
 
 const label = (v: unknown): string => text(v, 100);
+const pct1 = (v: number): string => `${(Math.min(999, v * 100)).toFixed(1)}%`;
 const pct = (v: number): string => `${Math.min(999, Math.round(v * 100))}%`;
 const sum = (xs: (number | null)[]): number => xs.reduce<number>((a, x) => a + (x ?? 0), 0);
 
-/** Pure: the dashboard JSON (DASHBOARD_SPEC schema_version 1) → the sections. Totals are summed from the shown rows, so headline and table agree. */
-export function volmaxSections(data: unknown, now: number): VolmaxRead {
+interface Acct {
+  key: string; track: string; name: string; status: string; reason: string; symbols: string[];
+  vol: number | null; target: number | null; progress: number | null; month: number | null;
+  toPurple: string; toOrange: string; pnl: number | null; wpnl: number | null; invTotal: number | null; invText: string;
+  maker: number | null; overlap: number | null; overlapShare: number | null;
+}
+
+function readAcct(a: Record<string, unknown>, i: number): Acct {
+  const g = isObj(a.grade) ? a.grade : {};
+  const vol = toNum(a.week_volume_krw);
+  const target = toNum(a.week_target_krw);
+  const inv = Array.isArray(a.inventory) ? a.inventory : null;
+  const tier = (v: unknown): string => { const r = toNum(v); return r === null ? (text(g.current, 20) || '—') : r === 0 ? '달성' : `${krw(r)} 남음`; };
+  const track = trackLabel(a.track, a.track_label);
+  return {
+    key: track === '—' ? '—' : typeof a.track === 'string' && Object.hasOwn(TRACK_LABEL, a.track) ? a.track : track, track,
+    name: text(a.name, 60) || `계정 ${i + 1}`, status: text(a.status, 20) || '확인 필요', reason: text(a.status_reason, 200),
+    symbols: arr(a.symbols).flatMap((x) => (typeof x === 'string' && x.trim() ? [symKo(x.trim())] : [])).slice(0, 8),
+    vol, target, progress: toNum(a.week_progress) ?? (vol !== null && target !== null && target > 0 ? vol / target : null), month: toNum(a.month_volume_krw),
+    toPurple: tier(g.to_purple_krw), toOrange: tier(g.to_orange_krw),
+    pnl: toNum(a.today_pnl_krw), wpnl: toNum(a.week_pnl_krw),
+    invTotal: toNum(a.inventory_krw_total) ?? (inv ? sum(objs(inv).map((x) => toNum(x.krw))) : null),
+    invText: inv ? (objs(inv).flatMap((x) => { const k = toNum(x.krw); return k === null || k === 0 ? [] : [`${symKo(scrub(x.symbol, 12))} ${signed(k)}`]; }).join(' · ') || '변동 없음') : inventoryText(a.inventory_krw_total),
+    maker: toNum(a.maker_share), overlap: toNum(a.friend_overlap_krw), overlapShare: toNum(a.friend_overlap_share),
+  };
+}
+
+const money = (n: number | null): string => (n === null ? '—' : krw(n));
+const smoney = (n: number | null): string => (n === null ? '—' : signed(n));
+const SUM_TARGET = (xs: Acct[]): number | null => (xs.length && xs.every((x) => x.target !== null) ? sum(xs.map((x) => x.target)) : null);
+
+/** Rows grouped by 갈래 (known ones first, in the owner's order); each group is followed by its 합계 row, the last row is 전체 합계. `sums` = the sum rows' indexes. */
+function grouped(accts: Acct[], rowOf: (a: Acct) => string[], sumOf: (label: string, xs: Acct[]) => string[]): { rows: string[][]; sums: number[] } {
+  const keys = [...new Set(accts.map((a) => a.key))].sort((x, y) => { const ix = TRACK_ORDER.indexOf(x), iy = TRACK_ORDER.indexOf(y); return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy); });
+  const rows: string[][] = [], sums: number[] = [];
+  for (const k of keys) {
+    const xs = accts.filter((a) => a.key === k);
+    rows.push(...xs.map(rowOf));
+    sums.push(rows.length);
+    rows.push(sumOf(`${k === '—' ? '갈래 없음' : xs[0]!.track} 합계`, xs));
+  }
+  sums.push(rows.length);
+  rows.push(sumOf('전체 합계', accts));
+  return { rows, sums };
+}
+
+/** Pure: the dashboard JSON (DASHBOARD_SPEC schema_version 2; a 1st-edition file reads the same way, shown as 옛 자료) → the sections. Every total is summed from the shown rows, so headline and table agree. */
+export function volmaxSections(data: unknown, now: number, legacy = false): VolmaxRead {
   if (!isObj(data)) return empty('화면에 쓸 자료가 아직 올라오지 않았습니다.');
   const st = isObj(data.strategy) ? data.strategy : {};
   const asof = toIso(pick(data, 'generated_at', 'updated_at', 'asof'));
   const old = asof !== null && now - Date.parse(asof) > STALE_MS;
+  const flags = `${old ? ' · 갱신 안 됨' : ''}${legacy ? ' · 옛 자료' : ''}`;
   const numbers = arr(st.key_numbers).flatMap((x) => {
     if (typeof x === 'string') return [text(x, 160)];
     if (!isObj(x)) return [];
@@ -65,55 +117,38 @@ export function volmaxSections(data: unknown, now: number): VolmaxRead {
   }).filter(Boolean).slice(0, 16);
   const decisions = arr(st.owner_decisions).map((x) => text(x, 300)).filter(Boolean);
   const decide = decisions.join('\n');
+  const stale = old || legacy;
   const board: HubSection = {
     kind: 'board', title: '빗썸 메이저 수수료 이벤트 — 전략 상태판', open: true,
-    note: `${PAPER_NOTE} · 읽기 전용${old ? ' · 오래된 값' : ''}`, decideFirst: true,
+    note: `${PAPER_NOTE} · 읽기 전용${flags}`, decideFirst: true,
     rows: [{
-      name: text(st.name, 80) || '수수료 무료 거래량 전략', stage: `${text(st.stage, 200) || '단계 정보 없음'}${asof ? ` · 갱신 ${kst(asof)}` : ''}`, tone: old ? 'warn' : 'info',
+      name: text(st.name, 80) || '수수료 무료 거래량 전략', stage: `${text(st.stage, 200) || '단계 정보 없음'}${asof ? ` · 갱신 ${kst(asof)}` : ''}${flags}`, tone: stale ? 'warn' : 'info',
       conclusion: text(st.headline, 600) || '아직 결론이 올라오지 않았습니다.',
-      numbers: numbers.map((t) => ({ text: t, ...(old ? { stale: `지난 값 (${kst(asof)})` } : {}) })),
+      numbers: numbers.map((t) => ({ text: t, ...(stale ? { stale: `${legacy ? '옛 자료' : '지난 값'} (${kst(asof)})` } : {}) })),
       next: text(st.next_step, 400) || '정해진 것 없음', decide,
     }],
   };
-  const accts = objs(data.accounts).slice(0, MAX_ROWS).map((a, i) => {
-    const g = isObj(a.grade) ? a.grade : {};
-    const vol = toNum(a.week_volume_krw);
-    const goal = toNum(a.week_target_krw) ?? WEEK_GOAL;
-    const month = toNum(a.month_volume_krw);
-    const left = (v: unknown, tier: number): number | null => toNum(v) ?? (month === null ? null : Math.max(0, tier - month));
-    const tier = (r: number | null): string => (r === null ? '—' : r === 0 ? '달성' : `${krw(r)} 남음`);
-    const pnl = toNum(a.today_pnl_krw);
-    const wpnl = toNum(a.week_pnl_krw);
-    const inv = Array.isArray(a.inventory) ? a.inventory : null;
-    const invTotal = toNum(a.inventory_krw_total) ?? (inv ? sum(objs(inv).map((x) => toNum(x.krw))) : null);
-    const status = text(a.status, 20) || '확인 필요';
-    const reason = text(a.status_reason, 200);
-    const share = toNum(a.maker_share);
-    return {
-      vol, pnl, inv: invTotal, stopped: status === '정지', waiting: status === '대기', resting: status === '쉼',
-      row: [
-        text(a.name, 60) || `계정 ${i + 1}`,
-        trackLabel(a.track),
-        reason ? `${status} — ${reason}` : status,
-        vol === null ? '—' : `${krw(vol)} / ${krw(goal)}${goal > 0 ? ` (${pct(vol / goal)})` : ''}`,
-        month === null ? '—' : krw(month),
-        tier(left(g.to_purple_krw, PURPLE)),
-        tier(left(g.to_orange_krw, ORANGE)),
-        pnl === null ? '—' : signed(pnl),
-        wpnl === null ? '—' : signed(wpnl),
-        inv ? (objs(inv).flatMap((x) => { const k = toNum(x.krw); return k === null || k === 0 ? [] : [`${scrub(x.symbol, 12)} ${signed(k)}`]; }).join(' · ') || '변동 없음') : inventoryText(a.inventory_krw_total),
-        share === null ? '—' : pct(share),
-      ],
-    };
-  });
-  const total = { vol: sum(accts.map((a) => a.vol)), pnl: sum(accts.map((a) => a.pnl)), inv: sum(accts.map((a) => a.inv)), stopped: accts.filter((a) => a.stopped).length, waiting: accts.filter((a) => a.waiting).length, resting: accts.filter((a) => a.resting).length };
-  const table = accts.length
-    ? sec.table(`계정별 현황 (${accts.length}개)`, ['계정', '갈래', '상태', '이번 주 거래대금 / 목표(50억)', '이번 달 거래대금', '퍼플까지', '오렌지까지', '오늘 손익', '이번 주 손익', '재고 (코인별, 원화)', '메이커 비중'], accts.map((a) => a.row), {
-      open: true, num: [], wrap: [0, 1, 2, 9], fold: [0, 2, 3, 7], // phone: 계정 · 상태 · 진행 · 오늘 손익, the rest opens on tap
-      note: PAPER_NOTE,
-      lead: `합계: 계정 ${accts.length}개 · 이번 주 거래대금 ${krw(total.vol)} · 오늘 손익 ${signed(total.pnl)} · 재고 ${signed(total.inv)} · 정지 ${total.stopped} · 대기 ${total.waiting} · 쉼 ${total.resting}`,
-    })
-    : sec.text('계정별 현황', '아직 올라온 계정이 없습니다.', { open: true, note: PAPER_NOTE });
+  const accts = objs(data.accounts).slice(0, MAX_ROWS).map(readAcct);
+  const count = (xs: Acct[], word: string): number => xs.filter((a) => a.status === word).length;
+  const state = (xs: Acct[]): string => `정지 ${count(xs, '정지')} · 대기 ${count(xs, '대기')} · 쉼 ${count(xs, '쉼')}`;
+  const total = { vol: sum(accts.map((a) => a.vol)), pnl: sum(accts.map((a) => a.pnl)), inv: sum(accts.map((a) => a.invTotal)) };
+  const note = `${PAPER_NOTE}${flags}`;
+  const pnlTab = grouped(accts, (a) => [a.name, a.track, a.reason ? `${a.status} — ${a.reason}` : a.status, smoney(a.pnl), smoney(a.wpnl), a.symbols.join(' · ') || '—', a.invText, a.maker === null ? '—' : pct(a.maker), money(a.overlap), a.overlapShare === null ? '—' : pct1(a.overlapShare)],
+    (l, xs) => [l, '', `계정 ${xs.length}개${[['정지', count(xs, '정지')], ['대기', count(xs, '대기')], ['쉼', count(xs, '쉼')]].filter(([, n]) => n).map(([w, n]) => ` · ${w} ${n}`).join('')}`, signed(sum(xs.map((a) => a.pnl))), signed(sum(xs.map((a) => a.wpnl))), '', signed(sum(xs.map((a) => a.invTotal))), '', krw(sum(xs.map((a) => a.overlap))), '']);
+  const volTab = grouped(accts, (a) => [a.name, a.track, money(a.vol), a.target === null ? '목표 없음' : krw(a.target), a.progress === null ? '—' : pct1(a.progress), money(a.month), a.toPurple, a.toOrange],
+    (l, xs) => { const t = SUM_TARGET(xs); const v = sum(xs.map((a) => a.vol)); return [l, '', krw(v), t === null ? '—' : krw(t), t && t > 0 ? pct1(v / t) : '—', krw(sum(xs.map((a) => a.month))), '', '']; });
+  const tables: HubSection[] = accts.length
+    ? [
+      sec.table(`손익 · 갈래별 (계정 ${accts.length}개)`, ['계정', '갈래', '상태', '오늘 손익', '이번 주 손익', '종목', '재고 (코인별, 원화)', '메이커 비중', '친구와 겹친 거래대금', '친구와 겹친 비율'], pnlTab.rows, {
+        open: true, num: [3, 4, 8, 9], wrap: [0, 1, 2, 5, 6], fold: [0, 2, 3], sum: pnlTab.sums, note,
+        lead: `합계: 계정 ${accts.length}개 · 오늘 손익 ${signed(total.pnl)} · 재고 ${signed(total.inv)} · ${state(accts)}`,
+      }),
+      sec.table('주 거래대금 · 갈래별', ['계정', '갈래', '이번 주 거래대금', '이번 주 목표', '진행', '이번 달 거래대금', '퍼플까지', '오렌지까지'], volTab.rows, {
+        open: true, num: [2, 3, 4, 5], wrap: [0, 1], fold: [0, 2, 4], sum: volTab.sums, note,
+        lead: `합계: 이번 주 거래대금 ${krw(total.vol)}`,
+      }),
+    ]
+    : [sec.text('계정별 현황', '아직 올라온 계정이 없습니다.', { open: true, note })];
   const logs = objs(data.log).slice(0, MAX_LOG).map((l) => {
     const at = toIso(pick(l, 'ts', 'at', 'time'));
     return { at: at ? kst(at) : '시각 미상', ms: at ? Date.parse(at) : 0, text: text(pick(l, 'text', 'title', 'event'), 300) || '기록' };
@@ -123,7 +158,7 @@ export function volmaxSections(data: unknown, now: number): VolmaxRead {
     rows: logs.map((l) => ({ at: l.at, title: l.text, result: '기록', tone: 'info' as const, numbers: [], detail: [] })),
   };
   const h = isObj(data.health) ? data.health : null;
-  const sections: HubSection[] = [board, table, ...(logs.length ? [log] : [])];
+  const sections: HubSection[] = [board, ...tables, ...(logs.length ? [log] : [])];
   if (h) sections.push(healthSection(h));
   return { sections, decision: decisions.length ? `빗썸 수수료 이벤트: ${decisions[0]}${decisions.length > 1 ? ` 외 ${decisions.length - 1}건` : ''}` : null, accounts: accts.length };
 }
@@ -148,12 +183,23 @@ function healthSection(h: Record<string, unknown>): HubSection {
   ], { open: false, note: `${PAPER_NOTE} · 모의 주문 횟수는 실제 주문이 아닙니다` });
 }
 
-/** Reads the file fresh each call; any failure is the empty state, never a throw. */
+/** Parsed JSON object from a file under home, or null (missing, too big, broken). */
+async function loadJson(deps: HubDeps, file: string): Promise<Record<string, unknown> | null> {
+  try {
+    const raw = await deps.readText(path.join(deps.home, file));
+    if (raw === null || raw.length > 2_000_000) return null;
+    const v = JSON.parse(raw) as unknown;
+    return isObj(v) ? v : null;
+  } catch { return null; }
+}
+
+/** Reads the 2nd-edition file fresh each call; only when that is missing or broken does it read the 1st-edition file (shown as 옛 자료). Any failure is the empty state, never a throw. */
 export async function readVolmax(deps: HubDeps, now: number): Promise<VolmaxRead> {
   try {
-    const raw = await deps.readText(path.join(deps.home, VOLMAX_FILE));
-    if (raw === null) return empty('자료 파일이 아직 만들어지지 않았습니다.');
-    if (raw.length > 2_000_000) return empty('자료가 너무 커서 읽지 않았습니다.');
-    return volmaxSections(JSON.parse(raw) as unknown, now);
+    const v2 = await loadJson(deps, VOLMAX_FILE);
+    if (v2 && v2.schema_version === 2) return volmaxSections(v2, now);
+    const v1 = await loadJson(deps, VOLMAX_FILE_V1);
+    if (v1) return volmaxSections(v1, now, true);
+    return empty('자료 파일이 아직 없거나 읽지 못했습니다. 잠시 뒤 다시 확인합니다.');
   } catch { return empty('자료를 읽지 못했습니다. 잠시 뒤 다시 확인합니다.'); }
 }

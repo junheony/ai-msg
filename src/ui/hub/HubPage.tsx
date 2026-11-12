@@ -203,6 +203,7 @@ function Table({ s }: { s: Extract<HubSection, { kind: 'table' }> }) {
   const num = new Set(s.num ?? []);
   const wrap = new Set(s.wrap ?? []);
   const keep = s.fold ? new Set(s.fold) : null;
+  const sums = new Set(s.sum ?? []);
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
   const toggle = (i: number) => setOpen((o) => { const n = new Set(o); if (!n.delete(i)) n.add(i); return n; });
   const cls = (text: string, j: number) => [cellClass(text, num.has(j)), wrap.has(j) ? 'w' : '', keep && !keep.has(j) ? 'fold-h' : ''].filter(Boolean).join(' ');
@@ -213,7 +214,11 @@ function Table({ s }: { s: Extract<HubSection, { kind: 'table' }> }) {
       <table className={`t${keep ? ' foldable' : ''}`}>
         <thead><tr>{s.columns.map((c, i) => <th key={i} className={[num.has(i) ? 'n' : '', wrap.has(i) ? 'w' : '', keep && !keep.has(i) ? 'fold-h' : ''].filter(Boolean).join(' ')}>{c}</th>)}</tr></thead>
         {keep
-          ? s.rows.map((r, i) => (
+          ? s.rows.map((r, i) => sums.has(i) ? (
+            <tbody key={i} className="fold-sum">
+              <tr className="sum-row">{r.map((c, j) => <td key={j} className={cls(c, j)}>{c}</td>)}</tr>
+            </tbody>
+          ) : (
             <tbody key={i} className={open.has(i) ? 'fold-open' : ''}>
               <tr className="fold-row" onClick={() => toggle(i)}>
                 {r.map((c, j) => (
@@ -226,7 +231,7 @@ function Table({ s }: { s: Extract<HubSection, { kind: 'table' }> }) {
               <tr className="fold-more"><td colSpan={Math.max(1, keep.size)}><dl>{hidden.map(({ c, j }) => <div key={j}><dt>{c}</dt><dd>{r[j] ?? '—'}</dd></div>)}</dl></td></tr>
             </tbody>
           ))
-          : <tbody>{s.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={cls(c, j)}>{wrap.has(j) ? <span className="wtxt">{c}</span> : c}</td>)}</tr>)}</tbody>}
+          : <tbody>{s.rows.map((r, i) => <tr key={i} className={sums.has(i) ? 'sum-row' : undefined}>{r.map((c, j) => <td key={j} className={cls(c, j)}>{wrap.has(j) ? <span className="wtxt">{c}</span> : c}</td>)}</tr>)}</tbody>}
       </table>
       {s.rows.length === 0 && <div className="sec-empty">자료 없음</div>}
     </div>

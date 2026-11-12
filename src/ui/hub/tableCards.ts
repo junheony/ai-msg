@@ -22,7 +22,8 @@ export function labelTable(table: HTMLTableElement, heads?: string[]): void {
     }
   }
   // two or three columns still read as a table at 300px; four or more become cards
-  if (labels.length >= CARD_COLUMNS) { if (table.dataset.cards !== '1') table.dataset.cards = '1'; }
+  // a foldable table (hub-sections.css `fold`) is its own phone layout — tap a row to open it — so it never becomes cards
+  if (labels.length >= CARD_COLUMNS && !table.classList.contains('foldable')) { if (table.dataset.cards !== '1') table.dataset.cards = '1'; }
   else if (table.dataset.cards !== undefined) delete table.dataset.cards;
 }
 

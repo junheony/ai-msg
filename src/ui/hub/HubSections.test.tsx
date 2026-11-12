@@ -213,6 +213,22 @@ describe('foldable table (phone row expand)', () => {
     fireEvent.click(btn[0]!);
     expect(t.querySelectorAll('tbody')[0]!.className).not.toContain('fold-open');
   });
+  it('합계 줄(sum)은 접힘 없이 그대로, 펼침은 그 앞뒤 계정 행에서만 동작', () => {
+    sec({ kind: 'table', title: '계정', open: true, columns: ['계정', '갈래', '상태', '손익'], fold: [0, 2, 3], sum: [1, 3], rows: [['A1', '신규 API', '정상', '+1만원'], ['신규 API 합계', '', '계정 1개', '+1만원'], ['A2', '본인 HFT', '정지', '−2만원'], ['전체 합계', '', '계정 2개', '−1만원']] });
+    const t = screen.getByTestId('hub-sec-table');
+    expect(t.querySelectorAll('tbody').length).toBe(4);
+    expect(t.querySelectorAll('tr.sum-row').length).toBe(2);
+    expect(t.querySelectorAll('tr.fold-more').length).toBe(2); // only the two account rows
+    expect(t.querySelectorAll('button.fold-btn').length).toBe(2);
+    const btn = t.querySelectorAll('button.fold-btn');
+    fireEvent.click(btn[1]!); // 2nd account row, which sits after a 합계 row
+    const bodies = t.querySelectorAll('tbody');
+    expect(bodies[2]!.className).toContain('fold-open');
+    expect(bodies[0]!.className).not.toContain('fold-open');
+    expect(bodies[2]!.querySelector('tr.fold-more dd')!.textContent).toBe('본인 HFT');
+    fireEvent.click(t.querySelectorAll('tr.fold-row')[0]!); // tapping the row (not only the name) opens it too
+    expect(bodies[0]!.className).toContain('fold-open');
+  });
   it('fold 가 없으면 예전 표 그대로 (접힘 요소 없음)', () => {
     sec({ kind: 'table', title: '레인', open: true, columns: ['마켓', '이유'], rows: [['XAU', 'x']] });
     const t = screen.getByTestId('hub-sec-table');

@@ -15,6 +15,13 @@ describe('tableCards', () => {
     expect(t.dataset.cards).toBe('1');
   });
 
+  it('a foldable table (phone row expand) is labelled but never becomes cards', () => {
+    const t = html('<table class="t foldable"><thead><tr><th>계정</th><th>갈래</th><th>상태</th><th>손익</th></tr></thead><tbody><tr><td>a</td><td>b</td><td>c</td><td>d</td></tr></tbody></table>').querySelector('table')!;
+    t.dataset.cards = '1'; // stale mark from an earlier pass
+    labelTable(t);
+    expect(t.dataset.cards).toBeUndefined();
+  });
+
   it('counts colspan and gives a whole-row note no label', () => {
     const d = html('<table class="t"><thead><tr><th>a</th><th colspan="2">b</th><th>c</th></tr></thead><tbody><tr><td>1</td><td colspan="2">2</td><td>3</td></tr><tr><td colspan="4">없음</td></tr></tbody></table>');
     const t = d.querySelector('table')!;
