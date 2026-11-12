@@ -188,10 +188,10 @@
 .t.foldable tbody:last-child tr.fold-row td { border-bottom: 0; }
 @media (max-width: 720px) {
   .twrap:has(> table.foldable) { overflow-x: visible; -webkit-mask-image: none; mask-image: none; animation: none; }
-  table.t.foldable { width: 100%; table-layout: fixed; }
+  table.t.foldable { width: 100%; }
   table.t.foldable .fold-h { display: none; }
-  table.t.foldable td, table.t.foldable th { white-space: normal; overflow-wrap: anywhere; vertical-align: top; padding-top: 8px; padding-bottom: 8px; height: auto; }
-  table.t.foldable td.w { min-width: 0; max-width: none; }
+  table.t.foldable td, table.t.foldable th { white-space: normal; word-break: keep-all; overflow-wrap: break-word; vertical-align: top; padding-top: 8px; padding-bottom: 8px; height: auto; }
+  table.t.foldable td.w { min-width: 3.4em; max-width: none; }
   table.t.foldable td.w .wtxt { display: block; -webkit-line-clamp: unset; overflow: visible; }
   table.t.foldable tbody { border-bottom: 1px solid var(--line); }
   table.t.foldable tr.fold-row { cursor: pointer; }

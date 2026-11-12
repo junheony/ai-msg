@@ -223,7 +223,7 @@ function Table({ s }: { s: Extract<HubSection, { kind: 'table' }> }) {
                   </td>
                 ))}
               </tr>
-              <tr className="fold-more"><td colSpan={Math.max(1, r.length)}><dl>{hidden.map(({ c, j }) => <div key={j}><dt>{c}</dt><dd>{r[j] ?? '—'}</dd></div>)}</dl></td></tr>
+              <tr className="fold-more"><td colSpan={Math.max(1, keep.size)}><dl>{hidden.map(({ c, j }) => <div key={j}><dt>{c}</dt><dd>{r[j] ?? '—'}</dd></div>)}</dl></td></tr>
             </tbody>
           ))
           : <tbody>{s.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={cls(c, j)}>{wrap.has(j) ? <span className="wtxt">{c}</span> : c}</td>)}</tr>)}</tbody>}
