@@ -134,13 +134,17 @@ describe('hub controls on the 개요', () => {
   it('a mode page shows its waiting approvals as a badge; Trading gets no buttons', async () => {
     const { api } = fakeApi();
     view(api, 'video', () => {});
-    const video = within(await screen.findByTestId('ctl-acts-video', {}, { timeout: 5000 }));
+    // The first HubView render is a large synchronous jsdom pass; on a starved host it alone can exceed the 1 s/5 s defaults.
+    const video = within(await screen.findByTestId('ctl-acts-video', {}, { timeout: 25_000 }));
     expect(video.getByLabelText('승인 대기 1건')).toBeTruthy();
     cleanup();
-    view(fakeApi().api, 'trading', () => {});
-    await screen.findByTestId('hub-mode-trading');
+    const trading = fakeApi();
+    view(trading.api, 'trading', () => {});
+    await screen.findByTestId('hub-mode-trading', {}, { timeout: 25_000 });
+    await waitFor(() => expect(trading.api.state).toHaveBeenCalled(), { timeout: 25_000 });
+    await act(async () => { await vi.mocked(trading.api.state).mock.results[0]!.value; }); // state has landed: only then is "no buttons" a real claim
     expect(screen.queryByTestId('ctl-acts-trading')).toBeNull();
-  });
+  }, 60_000);
 
   it('an owner request waiting over 24 hours stays in 정하실 일 (owner, 2026-11-11); 승인함 folds it under 오래됨 — once, still decidable', async () => {
     localStorage.clear();

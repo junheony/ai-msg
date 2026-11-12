@@ -10,7 +10,7 @@ const SERVER = `
   const http = require('node:http');
   http.createServer((req, res) => {
     if (req.url === '/silent') return;
-    console.log('got');
+    console.log('got ' + req.url);
     setTimeout(() => { res.setHeader('content-type', 'application/json'); res.end('{"ok":true}'); }, 150);
   }).listen(0, '127.0.0.1', function () { console.log(this.address().port); });
 `;
@@ -28,18 +28,30 @@ describe('probes on a stalled event loop', () => {
 
   it('a healthy server answers during a stall longer than the budget: AbortSignal.timeout reports 시간 초과, the hub transport reads the answer', async () => {
     // Stall the moment the server has both requests: its answers (150 ms later) land in the socket buffer during the stall.
-    const bothSeen = new Promise<void>((resolve) => {
+    // On a starved host a request can miss its 600 ms budget before it ever reaches the server; that attempt proves nothing
+    // (the premise "the server had it" is false), so it is discarded and retried instead of waiting for a line that never comes.
+    let premiseHeld = false;
+    for (let attempt = 0; attempt < 8 && !premiseHeld; attempt++) {
+      const tag = `/ok?a=${attempt}`;
       let seen = 0;
-      const onData = (d: Buffer): void => { seen += d.toString().split('got').length - 1; if (seen >= 2) { child.stdout!.off('data', onData); resolve(); } };
-      child.stdout!.on('data', onData);
-    });
-    const old = fetch(`${base}/ok`, { signal: AbortSignal.timeout(600) }).then((r) => r.json() as Promise<unknown>).then((v) => ({ v }), (err: unknown) => ({ err }));
-    const now = fetchJsonWithTimeout(`${base}/ok`, 600);
-    await bothSeen;
-    block(1_500);
-    const before = await old;
-    expect('err' in before && errorText(before.err)).toBe('시간 초과'); // the bug, kept visible: the answer was in the socket buffer
-    await expect(now).resolves.toEqual({ ok: true });
+      let onData: (d: Buffer) => void = () => {};
+      const bothSeen = new Promise<void>((resolve) => {
+        onData = (d: Buffer): void => { for (const m of d.toString().matchAll(/got (\S+)/g)) if (m[1] === tag) seen++; if (seen >= 2) resolve(); };
+        child.stdout!.on('data', onData);
+      });
+      const old = fetch(`${base}${tag}`, { signal: AbortSignal.timeout(600) }).then((r) => r.json() as Promise<unknown>).then((v) => ({ v }), (err: unknown) => ({ err }));
+      const now = fetchJsonWithTimeout(`${base}${tag}`, 600).then((v) => ({ v }), (err: unknown) => ({ err }));
+      const gone = Promise.all([old, now]).then(() => 'settled' as const);
+      const first = await Promise.race([bothSeen.then(() => 'seen' as const), gone]);
+      child.stdout!.off('data', onData);
+      if (first === 'settled') { await sleep(300); continue; } // a request ended before the server had both: retry
+      block(1_500);
+      const before = await old;
+      expect('err' in before && errorText(before.err)).toBe('시간 초과'); // the bug, kept visible: the answer was in the socket buffer
+      expect(await now).toEqual({ v: { ok: true } });
+      premiseHeld = true;
+    }
+    expect(premiseHeld, 'the host never let both requests reach the server inside the budget in 8 attempts').toBe(true);
   });
   it('still times out on a server that really stays silent', async () => {
     const started = Date.now();
