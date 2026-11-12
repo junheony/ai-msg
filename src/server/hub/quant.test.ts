@@ -179,7 +179,7 @@ describe('QUANT collector (work environment)', () => {
     // a failed or stopped legacy unit is history, not a 장애
     expect(m.alerts.some((a) => /v9pp|v9flws|페이퍼 A\/B/.test(a.text))).toBe(false);
     expect(m.page!.decision).not.toMatch(/v9pp|v9flws/);
-    expect(m.alerts.filter((a) => a.level === 'info').map((a) => a.text)).toEqual(expect.arrayContaining(['친구 계정 범수3 어제 순익 -25만원']));
+    expect(m.alerts.map((a) => a.text).join('|')).not.toContain('어제 순익'); // 표가 이미 보여 준다 (같은 항목 두 번 안 보임)
     expect(section(m.page!.sections, /10월 A\/B 24h/)).toMatchObject({ kind: 'table', open: false, columns: ['창', '유닛', '체결N', '체결대금'], rows: [['1h', 'wf', '53', '2,068,042원'], ['24h', 'sh', '2,524', '2.77억']] });
     const last = m.page!.sections[m.page!.sections.length - 1] as { kind: 'table'; title: string; open: boolean; rows: string[][] };
     expect(last).toMatchObject({ kind: 'table', title: '보관 — 지난 실험', open: false });
@@ -278,7 +278,7 @@ describe('dynamic QUANT accounts', () => {
     expect(accounts[1]!.rows.every((r) => r.value === '—' && r.status === 'info')).toBe(true);
     expect(m.metrics).toMatchObject({ '친구 계정': 2 });
     expect((section(m.page!.sections, /^친구 봇 현황/) as { rows: string[][] }).rows.at(-1)).toEqual(['합계', '1개', '—', '+900원', '', '']);
-    expect(section(m.page!.sections, /^친구 계정 관측/)!.title).toBe('친구 계정 관측 (2)');
+    expect(section(m.page!.sections, /^친구 계정 관측/)!.title).toBe('친구 계정 관측 상세');
   });
 
   it('keeps the last valid snapshot through timeouts, coalesces refresh and exposes stale freshness', async () => {
@@ -415,7 +415,7 @@ describe('QUANT current research', () => {
     expect(row(g1!, /최종 판정/)).toBeUndefined();
     expect(row(model!, /8개 기준/)).toBeUndefined();
     const crit = section(m.page!.sections, /^8개 기준/) as { title: string; open: boolean; items: { text: string; level: string }[] };
-    expect(crit).toMatchObject({ title: '8개 기준 — 최종 · 실제값 / 기준값', open: true });
+    expect(crit).toMatchObject({ title: '8개 기준 — 최종 · 실제값 / 기준값', open: false });
     expect(crit.items[0]).toMatchObject({ level: 'ok', text: expect.stringContaining('현재 1,458건 · 7일') });
     expect(crit.items[6]).toMatchObject({ level: 'warn', text: expect.stringContaining('시간초과 17%') });
     expect(m.page!.kpis).toEqual([]);
