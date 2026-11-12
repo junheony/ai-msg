@@ -123,6 +123,8 @@ export interface RunItem {
   /** Why stop/rerun are off (a trading job), or null. */
   locked: string | null;
   cwd: string | null;
+  /** The deck session that holds this run's conversation (same id the terminal and chat open), when one is known. */
+  sessionId?: string | null;
   updatedAt: string;
   /* Optional so an older server's list (and a test's fixture) still reads. */
   source?: RunSource;

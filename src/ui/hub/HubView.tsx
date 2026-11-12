@@ -28,7 +28,7 @@ const ResearchPage = lazyNamed(() => import('./research/ResearchPanel').then((m)
  * The controls (추천 다음 작업, 승인함, 직접 입력, 터미널 바로가기) ride along in a context; `controls={null}` turns them
  * off. 실행 관리 is on no page: it opens as a sheet from a card's "진행 상황 보기" or 직접 입력's "실행 관리 보기".
  */
-export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn, controls = liveCtlApi, onOpenTerminal }: { mode: HubModeKey; onChangeMode: (m: HubModeKey) => void; feed: HubFeed; pushOn: boolean; controls?: CtlApi | null; onOpenTerminal?: (cwd: string) => void }) {
+export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn, controls = liveCtlApi, onOpenTerminal, onOpenSession }: { mode: HubModeKey; onChangeMode: (m: HubModeKey) => void; feed: HubFeed; pushOn: boolean; controls?: CtlApi | null; onOpenTerminal?: (cwd: string) => void; onOpenSession?: (sessionId: string) => void }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
   useEffect(() => { setNow(Date.now()); }, [feed.fetchedAt]);
@@ -37,7 +37,7 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
   const [runsOpen, setRunsOpen] = useState(false);
   const compose = useCallback((m: string) => setComposeFor(m), []);
   const openRuns = useCallback(() => setRunsOpen(true), []);
-  const ctl = useMemo<CtlContext | null>(() => (controls ? { feed: ctlFeed, compose, openRuns, ...(onOpenTerminal ? { openTerminal: onOpenTerminal } : {}) } : null), [controls, ctlFeed, compose, openRuns, onOpenTerminal]);
+  const ctl = useMemo<CtlContext | null>(() => (controls ? { feed: ctlFeed, compose, openRuns, ...(onOpenTerminal ? { openTerminal: onOpenTerminal } : {}), ...(onOpenSession ? { openSession: onOpenSession } : {}) } : null), [controls, ctlFeed, compose, openRuns, onOpenTerminal, onOpenSession]);
   // BRIEF13: every hub table carries its column names on its cells, for the one-card-per-row layout on a narrow page
   const tables = useTableLabels();
   // BRIEF25: once the first screen is up, fetch the mode page so the first switch to a tab renders at once

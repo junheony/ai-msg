@@ -488,7 +488,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       // NEXUS 시스템 · AWS 수집기/노드: the manual producer's local sanitized snapshot (DECK_AWS_HEALTH_SNAPSHOT overrides the file); read-only, no SSH/S3.
       awsHealth: createAwsHealthService({ file: process.env.DECK_AWS_HEALTH_SNAPSHOT || DEFAULT_AWS_HEALTH_FILE(cfg.home) }),
       // 승인함 · 다음 작업 · 실행 관리 (~/.msg queues, ~/jobs); DECK_HUB_CONTROLS=0 leaves the hub read-only.
-      ...(process.env.DECK_HUB_CONTROLS === '0' ? {} : { controls: createHubControlsLive({ home: cfg.home, token, usage: () => usage.snapshot(), hubStatus: () => hubStatus.status() }) }),
+      ...(process.env.DECK_HUB_CONTROLS === '0' ? {} : { controls: createHubControlsLive({ home: cfg.home, token, usage: () => usage.snapshot(), hubStatus: () => hubStatus.status(), sessionOf: (cwd) => index.sessions().filter((s) => s.cwd === cwd && !s.archived).sort((a, b) => b.lastModified - a.lastModified)[0]?.sessionId ?? null }) }),
     };
     // The 개요 record must not depend on someone watching: a pass every 5 minutes keeps an unwatched day (and a 장애 that
     // came and went at night) in hub-history.json. It is the shared cached pass, so an open hub adds no extra work.

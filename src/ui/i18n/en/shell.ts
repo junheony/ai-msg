@@ -41,5 +41,5 @@ Object.assign(EN, {
   '시스템': 'System', '라이트': 'Light', '다크': 'Dark', '작게': 'Small', '보통': 'Normal', '크게': 'Large', '아주 크게': 'Extra large',
   '좁게': 'Narrow', '넓게': 'Wide', '가로 스크롤': 'Scroll sideways', '줄바꿈': 'Wrap lines', '켜기': 'On', '끄기': 'Off',
   '승인 없이 실행할 명령': 'Commands that run without approval', '아직 없습니다. 목록 밖 명령은 승인 카드가 뜹니다.': 'None yet. Commands outside the list ask for approval.',
-  '삭제': 'Remove', '허용할 명령 추가': 'Add an allowed command', '추가': 'Add',
+  '삭제': 'Remove', '허용할 명령 추가': 'Add an allowed command', '추가': 'Add', '이어서 보기': 'Continue in terminal',
 });

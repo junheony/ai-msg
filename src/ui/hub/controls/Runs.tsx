@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { tr } from '../../locale';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { trapTab } from '../../components/Dialogs';
@@ -165,6 +166,7 @@ function RunRow({ run, now, onView, onAsk }: { run: RunItem; now: number; onView
         <div className="ctl-run-acts">
           {run.hasLog && <button type="button" className="ctl-btn ghost sm" onClick={() => onView('log')}>로그</button>}
           {run.hasReport && <button type="button" className="ctl-btn ghost sm" onClick={() => onView('report')}>보고서</button>}
+          {ctl.openSession && run.sessionId && !run.locked && <button type="button" className="ctl-btn ghost sm" onClick={() => ctl.openSession!(run.sessionId!)} data-testid="run-continue">{tr('이어서 보기')}</button>}
           {ctl.openTerminal && !run.locked && <button type="button" className="ctl-btn ghost sm" onClick={() => ctl.openTerminal!(absCwd(home, cwd))}>터미널</button>}
           {run.locked ? <span className="ctl-lock-tag" title={run.locked}>{ctl.feed.state?.lockedLabel}</span> : <>
             {stoppable.map((p) => <button key={p.pid} type="button" className="ctl-btn ghost sm danger-text" onClick={() => onAsk({ kind: 'stop', run, pid: p })}>중지{stoppable.length > 1 ? ` ${p.pid}` : ''}</button>)}

@@ -12,6 +12,8 @@ export interface CtlContext {
   openRuns?: () => void;
   /** `~/x` or absolute; the shell opens that folder's latest session, or a new chat there. */
   openTerminal?: (cwd: string) => void;
+  /** Continue the very session a run used (same session id) in the terminal. */
+  openSession?: (sessionId: string) => void;
 }
 
 const Ctx = createContext<CtlContext | null>(null);

@@ -32,6 +32,8 @@ const createRuleHumanizer = () => createHumanizer({ file: '/dev/null', model: nu
 export const CTL_PREFIX = '/api/hub/ctl/';
 
 export interface ControlsDeps {
+  /** The newest deck session in a run's folder (absolute path), for the run card's 이어서 보기. */
+  sessionOf?: (cwd: string) => string | null;
   /** `~/.msg` */
   root: string;
   home: string;
@@ -127,7 +129,8 @@ export function createControls(deps: ControlsDeps) {
     const t = now();
     const out = runs.map((r) => {
       const fresh = r.live || r.working || t - (Date.parse(r.endedAt ?? r.updatedAt) || 0) < HUMAN_FRESH_MS;
-      return { ...r, ...human.text(runInput(r), fresh) };
+      const sessionId = deps.sessionOf && r.cwd ? deps.sessionOf(r.cwd.startsWith('~') ? deps.home + r.cwd.slice(1) : r.cwd) : null;
+      return { ...r, ...(sessionId ? { sessionId } : {}), ...human.text(runInput(r), fresh) };
     });
     human.kick();
     return out;

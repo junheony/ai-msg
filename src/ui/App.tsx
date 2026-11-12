@@ -544,6 +544,8 @@ export function App() {
   const openById = useRef<(sessionId: string) => boolean>(() => false);
   const openTerminalRef = useRef<(cwd: string) => void>(() => {});
   const openTerminal = useCallback((cwd: string) => openTerminalRef.current(cwd), []);
+  const openSessionRef = useRef<(id: string) => void>(() => {});
+  const openSession = useCallback((id: string) => openSessionRef.current(id), []);
   useEffect(() => {
     const sw = navigator.serviceWorker;
     if (!sw) return;
@@ -1242,6 +1244,7 @@ export function App() {
     dispatch({ type: 'focus_pane', paneId: active.id });
     requestFocus(active.id);
   };
+  openSessionRef.current = (id: string) => { setHubMode('msg'); setOpenReq(id); };
   const recent = recentSessions(state.projects);
   /** ⌘N / 새 대화: the focused pane goes back to the new-chat screen, its project preselected. */
   const newChat = (paneId = active.id) => {
@@ -1624,7 +1627,7 @@ export function App() {
         {hubShown && (
           // Over the terminal, which stays mounted (its panes, drafts and scroll positions survive a switch) but inert.
           <div className="hub-overlay" data-testid="hub-overlay">
-            <HubView mode={hubMode} onChangeMode={setHubMode} feed={hubFeed} pushOn={hubPushOn} onOpenTerminal={openTerminal} />
+            <HubView mode={hubMode} onChangeMode={setHubMode} feed={hubFeed} pushOn={hubPushOn} onOpenTerminal={openTerminal} onOpenSession={openSession} />
           </div>
         )}
         </div>
