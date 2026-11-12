@@ -114,38 +114,54 @@
   .en-sec > .sh .hs-badge { white-space: normal; }
 }
 
-/* 실시간 제안 + 개선 기록 */
-.ep { margin: 0 0 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.ep-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
-.ep-head h3 { margin: 0; font-size: var(--fs-base); color: var(--fg-strong); }
-.ep-count { font-size: var(--fs-xs); color: var(--fg); font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
-.ep-note { margin: 0; font-size: var(--fs-xs); overflow-wrap: anywhere; }
-.ep-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
-.ep-card { padding: 8px 10px; border-radius: 12px; border: 1px solid var(--glass-line); background: var(--glass); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.ep-card.long { border-left: 3px solid var(--hub-ok); } .ep-card.short { border-left: 3px solid var(--hub-bad); }
+/* 실시간 제안 + 개선 기록 — 공통 토큰(trading-tokens.css): 결론 19px · 핵심 숫자 17px · 본문 14px · 라벨 12px · 바깥 12 / 안쪽 8 */
+.ep { margin: 0 0 var(--td-s4); display: flex; flex-direction: column; gap: var(--td-s2); min-width: 0; }
+.ep-verdict { margin: 0; font-size: var(--td-fs-verdict); line-height: 1.35; font-weight: 700; color: var(--fg-strong); text-wrap: balance; overflow-wrap: anywhere; }
+.ep-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--td-s2) var(--td-s3); }
+.ep-head .hs-badge { margin-left: auto; }
+.ep-count { display: flex; flex-wrap: wrap; gap: var(--td-s1) var(--td-s4); font-size: var(--td-fs-body); color: var(--td-label); font-variant-numeric: tabular-nums; min-width: 0; }
+.ep-count b { margin-left: 2px; font-family: var(--hub-font); font-size: var(--td-fs-key); font-weight: 700; color: var(--fg-strong); }
+.ep-count b.neg { color: var(--hub-bad); }
+.ep-count small { font-size: var(--td-fs-label); }
+.ep-note { margin: 0; font-size: var(--td-fs-label); overflow-wrap: anywhere; }
+.ep-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--td-s2); }
+.ep-card { position: relative; padding: var(--td-s3) var(--td-s3) var(--td-s2); border-radius: var(--td-r-out); border: 1px solid var(--td-line); background: var(--panel, var(--bg)); display: flex; flex-direction: column; gap: var(--td-s2); min-width: 0; transition: border-color var(--td-t) var(--ease); }
+.ep-card:hover { border-color: var(--line-strong); }
+.ep-card::before { content: ""; position: absolute; left: 0; top: var(--td-s3); bottom: var(--td-s3); width: 2px; border-radius: 0 2px 2px 0; background: var(--faint); }
+.ep-card.long::before { background: var(--hub-ok); } .ep-card.short::before { background: var(--hub-bad); }
 .ep-card.s-target, .ep-card.s-stopped, .ep-card.s-expired, .ep-card.s-invalidated { opacity: .82; }
-.ep-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
-.ep-kind { font-size: var(--fs-xs); color: var(--muted); }
-.ep-st { font-size: var(--fs-xs); padding: 0 6px; border-radius: 4px; border: 1px solid var(--glass-line); color: var(--fg-strong); }
-.ep-st.st-triggered { color: var(--hub-warn); } .ep-st.st-target { color: var(--hub-ok); } .ep-st.st-stopped { color: var(--hub-bad); }
+.ep-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--td-s1) var(--td-s2); min-width: 0; }
+.ep-top .en-sym { font-size: var(--td-fs-head); }
+.ep-kind { font-size: var(--td-fs-label); color: var(--td-label); }
+.ep-st { font-size: var(--td-fs-label); font-weight: 700; padding: 1px var(--td-s2); border-radius: var(--td-r-in); background: var(--td-surface); color: var(--fg-strong); }
+.ep-st.st-triggered { color: var(--hub-warn); background: color-mix(in srgb, var(--hub-warn) 12%, transparent); } .ep-st.st-target { color: var(--hub-ok); } .ep-st.st-stopped { color: var(--hub-bad); }
 .ep-est { margin-left: auto; }
-.ep-cond { margin: 0; font-size: var(--fs-xs); color: var(--fg); overflow-wrap: anywhere; }
-.ep-nums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
+.ep-cond { margin: 0; color: var(--fg); overflow-wrap: anywhere; }
+.ep-nums { display: flex; flex-direction: column; gap: var(--td-s2); }
+.ep-sub { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--td-s2); padding: var(--td-s2) var(--td-s3); border-radius: var(--td-r-in); background: var(--td-surface); }
 .ep-n { display: flex; flex-direction: column; min-width: 0; }
-.ep-k { font-size: var(--fs-2xs); color: var(--muted); }
-.ep-v { font-family: var(--hub-font); font-size: var(--fs-lg); font-weight: 700; color: var(--fg-strong); font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1.15; }
+.ep-n.main { flex-direction: row; align-items: baseline; flex-wrap: wrap; gap: 0 var(--td-s2); }
+.ep-k { font-size: var(--td-fs-label); color: var(--td-label); }
+.ep-v { font-family: var(--hub-font); font-size: var(--td-fs-body); font-weight: 700; color: var(--fg-strong); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+.ep-n.main .ep-v { font-size: var(--td-fs-key); }
 .ep-n.sl .ep-v { color: var(--hub-bad); } .ep-n.t .ep-v { color: var(--hub-ok); }
-.ep-n small { font-size: var(--fs-2xs); color: var(--muted); overflow-wrap: anywhere; }
-.ep-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: var(--fs-2xs); color: var(--muted); }
-.ep-why p { margin: 4px 0 0; font-size: var(--fs-xs); overflow-wrap: anywhere; }
-.ep-imp { padding: 8px 10px; border-radius: 12px; border: 1px solid var(--glass-line); background: var(--glass); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.ep-imp h4 { margin: 0; font-size: var(--fs-sm); color: var(--fg-strong); }
-.ep-imp-head { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: var(--fs-xs); min-width: 0; overflow-wrap: anywhere; }
-.ep-tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-.ep-tbl th, .ep-tbl td { padding: 2px 6px; text-align: right; border-bottom: 1px solid var(--glass-line); } .ep-tbl th[scope="row"], .ep-tbl thead th:first-child { text-align: left; }
+.ep-n small { font-size: var(--td-fs-label); color: var(--td-label); overflow-wrap: anywhere; }
+.ep-meta { display: flex; flex-wrap: wrap; gap: 2px var(--td-s3); font-size: var(--td-fs-label); color: var(--td-label); }
+.ep-why p { margin: var(--td-s1) 0 0; font-size: var(--td-fs-body); line-height: var(--td-lh-body); overflow-wrap: anywhere; }
+.ep-imp { min-width: 0; }
+.ep-imp[open] > :not(summary) + :not(summary) { margin-top: var(--td-s2); }
+.ep-imp-head { display: flex; flex-wrap: wrap; gap: 2px var(--td-s3); font-size: var(--td-fs-body); min-width: 0; overflow-wrap: anywhere; }
+.ep-tbl { width: 100%; border-collapse: collapse; font-size: var(--td-fs-body); font-variant-numeric: tabular-nums; }
+.ep-tbl th, .ep-tbl td { padding: var(--td-s1) var(--td-s2); text-align: right; border-bottom: 1px solid var(--td-line); } .ep-tbl th[scope="row"], .ep-tbl thead th:first-child { text-align: left; }
+.ep-tbl thead th { font-size: var(--td-fs-label); font-weight: 600; color: var(--td-label); }
 .ep-tbl tr.on { color: var(--fg-strong); font-weight: 600; }
-.ep-fails { margin: 0; font-size: var(--fs-xs); overflow-wrap: anywhere; }
-.ep-trials ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-xs); }
+.ep-fails { margin: 0; font-size: var(--td-fs-body); overflow-wrap: anywhere; }
+.ep-trials ul { list-style: none; margin: var(--td-s2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--td-s1); font-size: var(--td-fs-body); }
 .ep-trials li { overflow-wrap: anywhere; }
 .ep-dec.d-adopt { color: var(--hub-ok); } .ep-dec.d-reject { color: var(--hub-bad); }
-@media (max-width: 720px) { .ep-cards { grid-template-columns: 1fr; } .ep-est { margin-left: 0; } }
+@media (max-width: 720px) { .ep-cards { grid-template-columns: 1fr; } .ep-est, .ep-head .hs-badge { margin-left: 0; } }
+
+/* 계산·갱신 상태 — 운영 줄(스캔·경로)은 접어 두고, 이상이 있을 때만 펼쳐 보인다 */
+.en-ops { margin: 0 0 var(--td-s3); }
+.en-ops > summary .tr-down { background: none; padding: 0; }
+.en-sec summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--td-r-out); }

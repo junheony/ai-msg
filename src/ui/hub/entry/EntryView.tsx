@@ -31,6 +31,7 @@ import {
 import { FLOW_KO, fixFcv, type FcvFlowFeed } from './fcvFlow';
 import { ProposalsPanel } from './ProposalsPanel';
 import { usePolled } from './usePolled';
+import '../trading-tokens.css';
 import './entry.css';
 
 export interface EntryViewProps { api?: EntryApi; srApi?: SrApi; /** The NEXUS first-screen panel when the hub status carries it; null = NEXUS down or old server. */ nexus?: NexusPanel | null; now: number; hash: string }
@@ -240,21 +241,26 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
     : !srFresh ? `SR 핵심: 스냅샷 ${srAgeH !== null ? srStaleLabel(srAgeH) : '시각 미상'} · 오래됨 → 차트·레벨에서 제외`
     : `SR 핵심: 지지 ${srNear?.support.length ?? 0} · 저항 ${srNear?.resistance.length ?? 0} (변 당 최대 2) · 이 심볼 구간 ${srAgeH === null ? '시각 미상' : srAgeH < 1 ? '1시간 안' : `${Math.round(srAgeH)}시간 전`}${srAgeH !== null && srAgeH > SR_ROTATION_FRESH_H ? ' (순환 대기)' : ''} · 스냅샷 ${fmtKstFull(sr.data.snapshotAt)}`;
 
+  const opsBad = !list.data || !!scan?.down || !!list.data.egress?.some((h) => egressHostLine(h).bad);
+
   return (
     <section id="hub-entry" className="sec open-static tr-sec en-sec" aria-label="타점" data-testid="hub-entry" data-m={st.mobile}>
       <div className="sh">
         <span className="sec-title">타점</span>
-        <span className="n tr-note">4h 매물대·스윙 레벨 · 자리가 나면 값 고정 · 주문 없음{list.data?.universe ? ` · 감시 ${list.data.universe.total}종목` : ''}</span>
-        <span className="tr-right"><span className="hs-badge en-rec0" data-testid="en-rec0" title={NO_REC}>추천 0 · 증거 등록부에 수락된 전략 없음</span><span className="hs-badge" data-testid="en-research">{RESEARCH_WORD}</span></span>
+        <span className="n tr-note">자리가 나면 값을 고정합니다 · 주문 없음{list.data?.universe ? ` · ${list.data.universe.total}종목 감시` : ''}</span>
+        <span className="tr-right"><span className="hs-badge en-rec0" data-testid="en-rec0" title={NO_REC}>추천 0 · 검증을 통과한 전략 없음</span><span className="hs-badge" data-testid="en-research">{RESEARCH_WORD}</span></span>
       </div>
       <div className="b en-b">
+        {loadProps && <ProposalsPanel data={props.data} error={props.error} />}
+        <details className="sr-fold en-ops" open={opsBad || undefined} data-testid="en-ops">
+          <summary><span className="sr-fold-title">계산·갱신 상태</span>{opsBad ? <span className="sr-fold-note tr-down">확인 필요</span> : <span className="sr-fold-note">정상{list.data ? ` · ${list.data.ts_kst}` : ''}</span>}</summary>
         <div className="en-state" data-testid="en-state">
           {list.data ? <><span>계산 {list.data.ts_kst}</span><span>· 60초마다 갱신</span>{scan && <span className={scan.down ? 'tr-down' : 'tr-dim'} data-testid="en-scan">· {scan.line}</span>}</> : list.error ? <span className="tr-down">타점 자료 응답 없음 · {saidError(list.error)}</span> : <span>타점 자료 읽는 중…</span>}
         </div>
         {!!list.data?.egress?.length && <div className="en-state en-egress" data-testid="en-egress" aria-label="바이낸스 공개 요청 경로">
           <span>바이낸스 경로</span>{list.data.egress.map((h) => { const l = egressHostLine(h); return <span key={h.id} className={l.bad ? 'tr-down' : 'tr-dim'} title={h.lastError ?? undefined}>· {l.text}</span>; })}
         </div>}
-        {loadProps && <ProposalsPanel data={props.data} error={props.error} />}
+        </details>
         <div className="en-bar">
           <nav className="en-filters" aria-label="타점 필터">
             {FILTERS.map((f) => <a key={f.f} href={link({ filter: f.f })} className={`en-chip-link${st.filter === f.f ? ' on' : ''}`} aria-current={st.filter === f.f ? 'true' : undefined}>{f.label} <small>{counts[f.f]}</small></a>)}
@@ -319,7 +325,7 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
                 <h4>NEXUS 맥락</h4>
                 <Nexus row={nexusRow} nexus={nexus} now={now} />
                 <details className="sr-fold en-notes" data-testid="en-notes">
-                  <summary><span className="sr-fold-title">연구 노트 · 계산 규칙 · 증거 공백</span><span className="sr-fold-note">entry_finder 규칙 + 값 고정</span></summary>
+                  <summary><span className="sr-fold-title">연구 노트 · 계산 규칙 · 증거 공백</span><span className="sr-fold-note">계산 규칙과 값 고정 방식</span></summary>
                   <div>
                     <ul className="en-rules">
                       <li>레벨: 4h 완성봉 {String(cfg.bars ?? 300)}개 매물대({String(cfg.rows ?? 40)}행) 의 HVN(≥{String(cfg.hvn_min ?? 0.2)}×POC)·POC·VAH·VAL + 스윙 고저(±{String(cfg.swing_k ?? 6)}봉) → 현재가 ±{String(cfg.near_excl_atr ?? 0.3)} ATR 안 제외, 변 당 2개(간격 ≥{String(cfg.min_gap_atr ?? 0.7)} ATR).</li>
@@ -328,12 +334,12 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
                       <li>선행 정보: 4h 는 진행 중 봉을 뺀다(선행 없음). 단, 현재가·RSI 1h 는 진행 중 1h 봉을 포함하고, 스윙 확인은 {String(cfg.swing_k ?? 6)}봉 늦다. 캐시 {String(cfg.cache_sec ?? 60)}초.</li>
                       <li>비용: 화면의 R = {COST_NOTE}.</li>
                       <li>고정: 자리가 처음 조건을 넘긴 순간 심볼·방향·구간별로 값을 고정한다(4H 기준, 신호봉 뒤 6봉 유효). 값은 진입·무효·만료 때만 바뀐다. 현재가 기준 R은 참고용이고 계획 R과 다르다.</li>
-                      <li>증거: 연구소 자체 백테스트 우위 미입증(17코인 −0.08R · 신규 20종목 −0.17R, 원본 페이지 설명) · 전진 기록(entry_fwd) 요약 파일은 2026-11-05 13:01 KST에서 멈춤(종결 1건 −1.01R), 원시 기록은 2026-11-09 05:01 KST까지 종결 25건 평균 −0.45R(사전등록 최소 100건 미달 · 펀딩 미반영). 표본·독립 OOS·비용 모델이 증거 등록부에 없어 추천 0.</li>
-                      <li>다음 단계: 실거래 체결·연구 신호·페이퍼를 한 모양의 결정 이벤트로 기록하고 시점 고정 피처·비용 후 전방 결과로 평가하는 루프(docs/trading-loop-spec.md). 이 화면에는 아직 그 데이터가 없다.</li>
+                      <li>증거: 연구소 자체 백테스트 우위 미입증(17코인 −0.08R · 신규 20종목 −0.17R, 원본 페이지 설명) · 전진 기록 요약 파일은 2026-11-05 13:01 KST에서 멈춤(종결 1건 −1.01R), 원시 기록은 2026-11-09 05:01 KST까지 종결 25건 평균 −0.45R(사전등록 최소 100건 미달 · 펀딩 미반영). 표본·독립 OOS·비용 모델이 증거 등록부에 없어 추천 0.</li>
+                      <li>다음 단계: 실거래 체결·연구 신호·페이퍼를 한 모양의 결정 이벤트로 기록하고 시점 고정 피처·비용 후 전방 결과로 평가하는 루프. 이 화면에는 아직 그 데이터가 없다.</li>
                       <li>이전 사이클 매물대 = 4h 공개 klines 로 찾은 직전 펌프-고점 구간의 프로필(POC·VAH·VAL·HVN) · 표시 전용 · 하루 캐시.</li>
-                      <li>SR 핵심 = MSG SR 스냅샷(트레이딩룸 봇 VPVR MTF) · 24h 넘으면 제외. 매물대 = 연구소 fcv(차트 TF 300봉). 주봉 매물대 = 일봉 730개 프로필(선택 레이어).</li>
+                      <li>SR 핵심 = MSG SR 스냅샷(트레이딩룸 봇 VPVR MTF) · 24h 넘으면 제외. 매물대 = 연구소 매물대(차트 주기 300봉). 주봉 매물대 = 일봉 730개 프로필(선택 레이어).</li>
                     </ul>
-                    <p className="tr-dim">원본: <a href={`/lab/entry?sym=${encodeURIComponent(coin.sym)}`} target="_blank" rel="noopener noreferrer">연구소 타점 페이지 ↗</a> · <a href="#lab=entry">연구소 화면으로 보기</a> · 연구소 보고서 본문(entry_score REPORT 등)은 이 화면에 싣지 않음.</p>
+                    <p className="tr-dim">원본: <a href={`/lab/entry?sym=${encodeURIComponent(coin.sym)}`} target="_blank" rel="noopener noreferrer">연구소 타점 페이지 ↗</a> · <a href="#lab=entry">연구소 화면으로 보기</a> · 연구소 보고서 본문은 이 화면에 싣지 않음.</p>
                   </div>
                 </details>
               </div>

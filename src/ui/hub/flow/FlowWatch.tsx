@@ -14,6 +14,7 @@ import { buildVerdict, edgeItems, freshKeys, type EdgeItem, type LevelRef } from
 import { FlowRail } from './FlowRail';
 import { ProposalCards } from './ProposalCards';
 import { readTf, saveTf, TargetChart, TFS, type Tf } from './TargetChart';
+import '../trading-tokens.css';
 import './flow.css';
 
 const FEED_LABEL: Record<FlowSymbolView['feed'], string> = { ws: '실시간', poll: '폴링', connecting: '연결 중', down: '끊김' };

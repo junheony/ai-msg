@@ -7,7 +7,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CrimeBoard, CrimeCaseDetail, CrimeCaseRow, CrimeRuleCard, CrimeView } from '../../../shared/crime-types';
 import { CRIME_POLL_MS, liveCrimeApi, type CrimeApi } from './crimeApi';
 import { KIND_CLASS, PRED_KINDS, bigPct, kindLabel, predCards, predDays, predRows, predTabCount, waitText, type PredTab, chartKindLabel, chartUrl, countsOf, filterCases, gainText, hoursText, kstDay, kstShort, pumpHashCase, retraceText, signedPct, sparkPoints, verdictText, visiblePredCols, type CaseFilter } from './crimeModel';
+import '../trading-tokens.css';
 import './crime.css';
+
+/** The report is markdown from the analysis job; on screen it is plain text (no #, **, backticks or table rules). */
+export const plainReport = (md: string): string => md.replace(/^#{1,6}[ \t]*/gm, '').replace(/\*\*|__|`/g, '').replace(/^[ \t]*\|?[ \t]*:?-{3,}.*$/gm, '').replace(/^[ \t]*\|[ \t]*|[ \t]*\|[ \t]*$/gm, '').replace(/[ \t]*\|[ \t]*/g, '  ·  ').replace(/\n{3,}/g, '\n\n');
 
 function useCrime(api: CrimeApi): { view: CrimeView | null; error: string | null } {
   const [view, setView] = useState<CrimeView | null>(null), [error, setError] = useState<string | null>(null);
@@ -45,7 +49,7 @@ function PredBoard({ board }: { board: CrimeBoard }) {
           <article key={c.kind} className="cr-kcard" data-testid={`crime-pred-${c.kind}`} aria-label={c.label} title={c.plain}>
             <h4>{c.label}</h4>
             <b className="cr-kbig">{c.today}<i>건</i></b>
-            {c.updated && <p className="cr-kupd">갱신 {c.updated}</p>}
+            {c.updated && c.today > 0 && <p className="cr-kupd">마지막 {c.updated}</p>}
           </article>
         ))}
       </div>
@@ -138,7 +142,7 @@ export function CrimeDriver({ api = liveCrimeApi, hash = '' }: { api?: CrimeApi;
           <div className="cr-cards" data-testid="crime-cards">{view.rules.map((r) => <RuleCard key={r.id} r={r} />)}</div>
           <h3 className="cr-h">지난 사건 {counts.all}건</h3>
           <div className="cr-kinds" data-testid="crime-kinds">
-            {(['지속 펌핑', '단발 스파이크', '급락'] as const).map((k) => <div key={k} className="cr-kind-n"><b>{counts[k]}</b><span>{k}</span></div>)}
+            {(['지속 펌핑', '단발 스파이크', '급락'] as const).map((k) => <div key={k} className="cr-kind-n"><span>{k}</span><b>{counts[k]}</b></div>)}
           </div>
           <details className="cr-list" open={listOpen} onToggle={(e) => setListOpen(e.currentTarget.open)}>
             <summary>사건 목록 {counts.all}건 펼치기</summary>
@@ -172,7 +176,7 @@ export function CrimeDriver({ api = liveCrimeApi, hash = '' }: { api?: CrimeApi;
             </div>
           </details>
           <details className="cr-l3" data-testid="crime-report"><summary>전체 리포트 · 원표 펼치기</summary>
-            {view.report.map((s) => <details key={s.title}><summary>{s.title}</summary><pre>{s.body}</pre></details>)}
+            {view.report.map((s) => <details key={s.title}><summary>{plainReport(s.title)}</summary><div className="cr-rep">{plainReport(s.body)}</div></details>)}
           </details>
         </>
       )}
