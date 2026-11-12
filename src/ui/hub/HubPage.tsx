@@ -215,7 +215,7 @@ function Table({ s }: { s: Extract<HubSection, { kind: 'table' }> }) {
     <div className="twrap">
       {s.lead && <p className="t-lead">{s.lead}</p>}
       <table className={`t${keep ? ' foldable' : ''}`}>
-        <thead><tr>{s.columns.map((c, i) => <th key={i} className={[num.has(i) ? 'n' : '', wrap.has(i) ? 'w' : '', keep && !keep.has(i) ? 'fold-h' : ''].filter(Boolean).join(' ')}>{c}</th>)}</tr></thead>
+        <thead><tr>{s.columns.map((c, i) => <th key={i} title={s.tips?.[i]} className={[num.has(i) ? 'n' : '', wrap.has(i) ? 'w' : '', keep && !keep.has(i) ? 'fold-h' : ''].filter(Boolean).join(' ')}>{c}</th>)}</tr></thead>
         {keep
           ? s.rows.map((r, i) => sums.has(i) ? (
             <tbody key={i} className="fold-sum">

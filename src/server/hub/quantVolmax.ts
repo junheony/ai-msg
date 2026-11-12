@@ -68,6 +68,17 @@ interface Acct {
   maker: number | null; overlap: number | null; overlapShare: number | null;
   /** Optional engine fields: today's volume, and the day the orange tier is expected (ISO date). */
   todayVol: number | null; orangeEta: string | null;
+  /** Optional engine field `week_volume_by_symbol` ({BTC: 원} or [{symbol, volume_krw}]): the week's volume per coin. null = the engine has not switched to the 4-coin sum yet ("전환 중"). */
+  bySymbol: Map<string, number> | null;
+}
+
+/** `week_volume_by_symbol` in either shape → coin code → won; null when absent or empty. */
+function bySymbolOf(v: unknown): Map<string, number> | null {
+  const out = new Map<string, number>();
+  const put = (k: unknown, n: unknown): void => { const x = toNum(n); if (typeof k === 'string' && k.trim() && x !== null) out.set(k.trim().toUpperCase(), (out.get(k.trim().toUpperCase()) ?? 0) + x); };
+  if (Array.isArray(v)) for (const o of objs(v)) put(o.symbol, pick(o, 'volume_krw', 'week_volume_krw', 'krw'));
+  else if (isObj(v)) for (const [k, n] of Object.entries(v)) put(k, n);
+  return out.size ? out : null;
 }
 
 function readAcct(a: Record<string, unknown>, i: number): Acct {
@@ -88,6 +99,7 @@ function readAcct(a: Record<string, unknown>, i: number): Acct {
     invText: inv ? (objs(inv).flatMap((x) => { const k = toNum(x.krw); return k === null || k === 0 ? [] : [`${symKo(scrub(x.symbol, 12))} ${signed(k)}`]; }).join(' · ') || '변동 없음') : inventoryText(a.inventory_krw_total),
     maker: toNum(a.maker_share), overlap: toNum(a.friend_overlap_krw), overlapShare: toNum(a.friend_overlap_share),
     todayVol: toNum(a.today_volume_krw), orangeEta: dateOf(a.orange_eta),
+    bySymbol: bySymbolOf(a.week_volume_by_symbol),
   };
 }
 
@@ -182,17 +194,27 @@ export function volmaxSections(data: unknown, now: number, legacy = false): Volm
   /* 접힌 상세: 이전 작업의 두 표(재고·메이커 비중·친구 겹침 등)는 그대로 둔다. */
   const pnlTab = grouped(accts, (a) => [a.name, a.track, a.reason ? `${a.status} — ${a.reason}` : a.status, smoney(a.pnl), smoney(a.wpnl), a.symbols.join(' · ') || '—', a.invText, a.maker === null ? '—' : pct(a.maker), money(a.overlap), a.overlapShare === null ? '—' : pct1(a.overlapShare)],
     (l, xs) => [l, '', `계정 ${xs.length}개${[['정지', count(xs, '정지')], ['대기', count(xs, '대기')], ['쉼', count(xs, '쉼')]].filter(([, n]) => n).map(([w, n]) => ` · ${w} ${n}`).join('')}`, signed(sum(xs.map((a) => a.pnl))), signed(sum(xs.map((a) => a.wpnl))), '', signed(sum(xs.map((a) => a.invTotal))), '', krw(sum(xs.map((a) => a.overlap))), '']);
-  const volTab = grouped(accts, (a) => [a.name, a.track, money(a.vol), a.target === null ? '목표 없음' : krw(a.target), a.progress === null ? '—' : pct1(a.progress), money(a.month), a.toPurple, a.toOrange],
-    (l, xs) => { const t = SUM_TARGET(xs); const v = sum(xs.map((a) => a.vol)); return [l, '', krw(v), t === null ? '—' : krw(t), t && t > 0 ? pct1(v / t) : '—', krw(sum(xs.map((a) => a.month))), '', '']; });
+  /* 목표는 계정마다 같은 오렌지 기준(첫 주 계정당 100억, 4종목 합산). 자료의 계정별 week_target_krw 는 옛 50억 값이라 쓰지 않는다. */
+  const symList = [...new Set([...EVENT_SYMBOLS, ...accts.flatMap((a) => [...(a.bySymbol?.keys() ?? [])])])];
+  const SWITCHING = '전환 중';
+  const symCell = (m: Map<string, number> | null): string => (m ? symList.map((k) => `${symKo(k)} ${m.has(k) ? krw(m.get(k)!) : '없음'}`).join(' · ') : SWITCHING);
+  const symSum = (xs: Acct[]): string => (xs.length && xs.every((a) => a.bySymbol) ? symCell(new Map(symList.map((k) => [k, sum(xs.map((a) => a.bySymbol!.get(k) ?? 0))]))) : SWITCHING);
+  const ofGoal = (v: number | null, n: number): string => (v === null ? '—' : `${krw(v)} / ${krw(goal * n)}`);
+  // 이번 달 = 이번 주와 모든 계정에서 같으면(첫 주라 아직 달 기준이 따로 없음) 칸을 숨긴다.
+  const monthSame = accts.length > 0 && accts.every((a) => a.month === a.vol);
+  const volCols = ['계정', '갈래', `이번 주 거래대금 / 목표(${Math.round(goal / 1e8)}억)`, '진행', ...(monthSame ? [] : ['이번 달 거래대금']), '퍼플까지', '오렌지까지', '종목별 거래대금 (이번 주)'];
+  const volTab = grouped(accts, (a) => [a.name, a.track, ofGoal(a.vol, 1), a.vol === null || goal <= 0 ? '—' : pct1(a.vol / goal), ...(monthSame ? [] : [money(a.month)]), a.toPurple, a.toOrange, symCell(a.bySymbol)],
+    (l, xs) => { const v = sum(xs.map((a) => a.vol)); return [l, '', ofGoal(v, xs.length), goal > 0 ? pct1(v / (goal * xs.length)) : '—', ...(monthSame ? [] : [krw(sum(xs.map((a) => a.month)))]), '', '', symSum(xs)]; });
+  const vi = (i: number): number => (monthSame && i > 3 ? i - 1 : i);
   const details: HubSection[] = accts.length
     ? [
-      sec.table(`계정별 상세 · 손익 (계정 ${accts.length}개)`, ['계정', '갈래', '상태', '오늘 손익', '이번 주 손익', '종목', '재고 (코인별, 원화)', '메이커 비중', '친구와 겹친 거래대금', '친구와 겹친 비율'], pnlTab.rows, {
-        open: false, num: [3, 4, 8, 9], wrap: [0, 1, 2, 5, 6], fold: [0, 2, 3], sum: pnlTab.sums, note,
-        lead: `합계: 계정 ${accts.length}개 · 오늘 손익 ${signed(total.pnl)} · 재고 ${signed(total.inv)} · ${state(accts)}`,
+      sec.table(`계정별 상세 · 손익 (계정 ${accts.length}개)`, ['계정', '갈래', '상태', '오늘 손익', '이번 주 손익', '종목', '순포지션 (코인별, 원화)', '메이커 비중', '친구와 겹친 거래대금', '친구와 겹친 비율'], pnlTab.rows, {
+        open: false, num: [3, 4, 8, 9], wrap: [0, 1, 2, 5, 6], fold: [0, 2, 3], sum: pnlTab.sums, tips: { 6: INV_TIP }, note,
+        lead: `합계: 계정 ${accts.length}개 · 오늘 손익 ${signed(total.pnl)} · 순포지션 ${signed(total.inv)} · ${state(accts)} — ${INV_TIP}`,
       }),
-      sec.table('계정별 상세 · 주 거래대금', ['계정', '갈래', '이번 주 거래대금', '이번 주 목표', '진행', '이번 달 거래대금', '퍼플까지', '오렌지까지'], volTab.rows, {
-        open: false, num: [2, 3, 4, 5], wrap: [0, 1], fold: [0, 2, 4], sum: volTab.sums, note,
-        lead: `합계: 이번 주 거래대금 ${krw(total.vol)}`,
+      sec.table('계정별 상세 · 주 거래대금', volCols, volTab.rows, {
+        open: false, num: [2, 3, ...(monthSame ? [] : [4])], wrap: [0, 1, vi(7)], fold: [0, 2, 3], strong: [2, 3], sum: volTab.sums, note,
+        lead: `합계: 이번 주 거래대금 ${krw(total.vol)} / 목표 ${krw(goal * accts.length)} (계정 ${accts.length}개 × ${krw(goal)}, ${symList.map(symKo).join('·')} 합산)${monthSame ? ' · 이번 달 거래대금은 이번 주와 같아 숨김 (12월 적용 기준)' : ''}`,
       }),
     ]
     : [];
@@ -210,6 +232,8 @@ export function volmaxSections(data: unknown, now: number, legacy = false): Volm
   return { top: [event], rest, headline: headlineOf(accts, flags), decision: decisionText(), accounts: accts.length };
 }
 
+/** '순포지션' (예전 '재고'): engine `inv` = coin held now − coin held at the start, × mark price; + = bought more than sold, − = sold more. Not the value of all coins held. */
+const INV_TIP = '순포지션 = 시작할 때 들고 있던 코인 대비 늘거나 줄어든 양을 원화로 바꾼 값(+ 더 샀음, − 더 팔았음). 보유 코인 전체 평가액이 아님';
 const SYMS_KO: Record<string, string> = { BTC: '비트코인', ETH: '이더리움', XRP: '리플', SOL: '솔라나' };
 const symKo = (k: string): string => SYMS_KO[k] ?? scrub(k, 12);
 

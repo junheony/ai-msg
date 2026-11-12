@@ -157,9 +157,9 @@ describe('빗썸 수수료 이벤트 섹션', () => {
     expect(p.sum).toEqual([2, 4, 6, 7]);
     expect(p.rows[7]![3]).toBe('−120,000원');
     expect(tableOf(r.top[0]).rows.at(-1)![5]).toBe(p.rows[7]![3]);
-    expect(v.rows[2]).toEqual(['복귀 메이저 합계', '', '300,000,000원', '—', '—', '300,000,000원', '', '']);
-    expect(v.rows[7]![2]).toBe('1,100,000,000원');
-    expect(tableOf(r.top[0]).rows.at(-1)![3]).toBe(v.rows[7]![2]);
+    expect(v.rows[2]).toEqual(['복귀 메이저 합계', '', '300,000,000원 / 20,000,000,000원', '1.5%', '', '', '전환 중']);
+    expect(v.rows[7]![2]).toBe('1,100,000,000원 / 40,000,000,000원');
+    expect(tableOf(r.top[0]).rows.at(-1)![3]).toBe(v.rows[7]![2]!.split(' / ')[0]);
   });
 
   it('종목은 계정의 symbols 그대로 (상세 표) — 비트코인·이더리움·리플·솔라나 전부, 없으면 —', () => {
@@ -189,5 +189,65 @@ describe('빗썸 수수료 이벤트 섹션', () => {
       expect(r.headline).toContain('옛 자료');
       expect(tableOf(r.rest[0]).rows[0]![1]).toBe('—');
     }
+  });
+
+  it('주 거래대금 표: 목표는 계정마다 100억(자료의 옛 50억 week_target_krw 는 안 씀), 열 이름·진행·합계 목표', () => {
+    const r = volmaxSections(data([acct(1, 1e9), acct(2, 2e9, { week_target_krw: 5e9 })]), NOW);
+    const v = tableOf(r.rest[1]);
+    expect(v.columns[2]).toBe('이번 주 거래대금 / 목표(100억)');
+    expect(v.rows[0]![2]).toBe('1,000,000,000원 / 10,000,000,000원');
+    expect(v.rows[1]![2]).toBe('2,000,000,000원 / 10,000,000,000원');
+    expect(v.rows[1]![3]).toBe('20.0%');
+    expect(v.rows.at(-1)![2]).toBe('3,000,000,000원 / 20,000,000,000원');
+    expect(v.lead).toContain('목표 20,000,000,000원');
+  });
+
+  it('strategy.orange_goal_krw 가 있으면 그 값이 목표', () => {
+    const d = data([acct(1, 1e9)]);
+    (d.strategy as Record<string, unknown>).orange_goal_krw = 2e10;
+    expect(tableOf(volmaxSections(d, NOW).rest[1]).rows[0]![2]).toBe('1,000,000,000원 / 20,000,000,000원');
+  });
+
+  it('종목별 거래대금: week_volume_by_symbol(객체·배열 둘 다)이 있으면 4종목 분해, 없으면 「전환 중」', () => {
+    const r = volmaxSections(data([
+      acct(1, 1e9, { week_volume_by_symbol: { BTC: 4e8, ETH: 3e8, SOL: 3e8 } }),
+      acct(2, 1e9, { week_volume_by_symbol: [{ symbol: 'XRP', volume_krw: 1e9 }] }), acct(3, 1e9),
+    ]), NOW);
+    const v = tableOf(r.rest[1]);
+    const last = v.columns.length - 1;
+    expect(v.columns[last]).toBe('종목별 거래대금 (이번 주)');
+    expect(v.rows[0]![last]).toBe('비트코인 400,000,000원 · 이더리움 300,000,000원 · 리플 없음 · 솔라나 300,000,000원');
+    expect(v.rows[1]![last]).toBe('비트코인 없음 · 이더리움 없음 · 리플 1,000,000,000원 · 솔라나 없음');
+    expect(v.rows[2]![last]).toBe('전환 중');
+    expect(v.rows.at(-1)![last]).toBe('전환 중');
+    const all = tableOf(volmaxSections(data([acct(1, 1e9, { week_volume_by_symbol: { BTC: 1e9 } }), acct(2, 1e9, { week_volume_by_symbol: { BTC: 5e8, SOL: 5e8 } })]), NOW).rest[1]);
+    expect(all.rows.at(-1)![all.columns.length - 1]).toBe('비트코인 1,500,000,000원 · 이더리움 없음 · 리플 없음 · 솔라나 500,000,000원');
+  });
+
+  it('이번 달 거래대금: 모든 계정에서 이번 주와 같으면 열을 숨기고 「12월 적용 기준」, 다르면 보인다', () => {
+    const same = tableOf(volmaxSections(data([acct(1, 1e9)]), NOW).rest[1]);
+    expect(same.columns).not.toContain('이번 달 거래대금');
+    expect(same.lead).toContain('12월 적용 기준');
+    const diff = tableOf(volmaxSections(data([acct(1, 1e9, { month_volume_krw: 4e9 })]), NOW).rest[1]);
+    expect(diff.columns).toContain('이번 달 거래대금');
+    expect(diff.rows[0]![4]).toBe('4,000,000,000원');
+    expect(diff.lead).not.toContain('12월');
+  });
+
+  it('재고 → 순포지션: 라벨과 한 줄 설명(시작 보유 대비 증감, 보유 전체 평가액 아님), 합계는 표와 같은 값', () => {
+    const r = volmaxSections(data([acct(1, 1e9, { inventory_krw_total: -7_090_000, inventory: [{ symbol: 'SOL', krw: -7_090_000 }] })]), NOW);
+    const p = tableOf(r.rest[0]);
+    expect(p.columns[6]).toBe('순포지션 (코인별, 원화)');
+    expect(p.tips?.[6]).toContain('보유 코인 전체 평가액이 아님');
+    expect(p.lead).toContain('순포지션 −7,090,000원');
+    expect(p.rows.at(-1)![6]).toBe('−7,090,000원');
+    expect(JSON.stringify(r.rest)).not.toContain('재고');
+  });
+
+  it('갈래: 실제 2판 필드(track + track_label)가 오면 모든 행의 갈래 칸이 채워진다', () => {
+    const r = volmaxSections(data([
+      acct(1, 1e8, { track: 'major_return', track_label: '1 복귀 메이저' }), acct(2, 1e8, { track: 'new_api', track_label: '2 신규 API' }), acct(3, 1e8, { track: 'owner_hft', track_label: '3 본인 블랙' }),
+    ]), NOW);
+    for (const t of [tableOf(r.rest[0]), tableOf(r.rest[1])]) expect(t.rows.filter((x) => !x[0]!.endsWith('합계')).map((x) => x[1])).toEqual(['복귀 메이저', '신규 API', '본인 HFT']);
   });
 });
