@@ -1,4 +1,4 @@
-import { spawn as nodeSpawn } from 'node:child_process';
+import { ChildProcess, spawn as nodeSpawn } from 'node:child_process';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -963,13 +963,20 @@ describe('runGrokTurn: abort and process group (§14.9-9)', () => {
   it('an agent that ignores SIGTERM is SIGKILLed', async () => {
     const cap = rootCapture();
     const agent = fakeAgent(tmp, String.raw`process.on('SIGTERM', () => log({ sigterm: true })); onEnd = () => {}; setInterval(() => {}, 1000);`, 'stubborn');
-    const t0 = Date.now();
-    const { result, events } = await turn('', { deps: { spawnFn: cap.wrap(agent.spawnFn), timeouts: { ...FAST, closeMs: 100, termMs: 200, killMs: 1000 } } });
+    const exits: Array<{ code: number | null; signal: NodeJS.Signals | null }> = [];
+    const watch = (spawnFn: SpawnFn): SpawnFn => (b, a, o) => {
+      const c = spawnFn(b, a, o);
+      // SpawnFn's ChildLike only exposes `code`; fakeAgent returns a real nodeSpawn ChildProcess, so narrow to read `signal`.
+      if (!(c instanceof ChildProcess)) throw new Error('fakeAgent spawnFn must return a real ChildProcess');
+      c.once('exit', (code, signal) => { exits.push({ code, signal }); });
+      return c;
+    };
+    const { result, events } = await turn('', { deps: { spawnFn: watch(cap.wrap(agent.spawnFn)), timeouts: { ...FAST, closeMs: 100, termMs: 200, killMs: 1000 } } });
     expect(result.ok).toBe(true);
     expect(agentLog(agent.logFile).some((m) => m.sigterm)).toBe(true);
     expect(isAlive(cap.pid()!)).toBe(false);
     expect(of(events, 'notice')).toEqual([]);
-    expect(Date.now() - t0).toBeLessThan(1500 + 100 + 200 + 1000);
+    expect(exits.map((e) => e.signal)).toEqual(['SIGKILL']);
   });
 
   it('kill(-pid) failing (no own group) falls back to the child itself', async () => {
