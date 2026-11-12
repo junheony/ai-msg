@@ -37,7 +37,7 @@ import type { LearnService, LoopHooks, LoopMetric } from './loop-learn';
 import { failureKey, ownerRisks, risksOf, RISK_LABEL, type NextDraft, type Risk } from './next';
 import type { RsiLog } from './rsi-log';
 import { GOAL_EXEC_AFTER, goalBrief, goalExecBrief, goalItemKey, goalReportLines, type GoalGap } from './goals';
-import { assignBrief, assignLine, assignSkip, assignState, FAILS_TO_CARD, MAX_ALIVE, ruleFor, type AssignItem, type AssignRecord, type AssignView } from './assign';
+import { assignBrief, assignLine, assignSkip, assignState, familyOf, FAILS_TO_CARD, MAX_ALIVE, PROMOTE_AFTER, ruleFor, type AssignFamily, type AssignItem, type AssignPrev, type AssignRecord, type AssignView } from './assign';
 import { fixBrief, MAX_FIXES, type Verdict, type VerifyService } from './verify';
 import { ENGINE_LABEL, launchFor, routeLine, routeRules, type RouteInput, type RouteVerdict } from './router';
 
@@ -67,6 +67,18 @@ export interface LoopConfig {
 export const LOOP_DEFAULTS: LoopConfig = { enabled: false, enabledAt: null, dailyCap: 12, dailyCapMax: 24, chainCap: 3, codexAtWeeklyPct: 85, everyMin: 10, maxClaude: 4, verifyWindowH: 24, gradeDailyCap: 30, gradeTabs: ['msg', 'nexus', 'trading', 'quant'] };
 /** Grading takes a model call; at most this many per tick. */
 export const GRADES_PER_TICK = 2;
+/** The day's model gradings are released over the day: this many hours' worth are open at 00:00 KST, one more each hour. */
+export const GRADE_HEAD_START_H = 6;
+
+/**
+ * Model gradings still allowed now: the cap minus what was used, but no more than the share of the day gone by (plus a head
+ * start). Without the pacing a backlog at midnight used all 30 in the first hour and nothing was graded for the next 17.
+ */
+export function gradeRoom(o: { cap: number; used: number; nowMs: number }): number {
+  const kstHour = new Date(o.nowMs + 9 * 3600_000).getUTCHours();
+  const open = Math.min(o.cap, Math.ceil((o.cap * (kstHour + GRADE_HEAD_START_H + 1)) / 24));
+  return Math.max(0, open - o.used);
+}
 /** Read-only runs (evidence only, nothing changed) a KST day: counted apart from the launches that change things. */
 export const READ_ONLY_CAP = 24;
 
@@ -129,6 +141,8 @@ interface LoopState {
   regrading?: Record<string, string>;
   /** 운영 고리 자동 할당 (assign.ts): alert key → what was handed to its worker. */
   assigns?: Record<string, AssignRecord>;
+  /** 같은 문제 묶음 (assign.ts familyOf): launches shared by every wording of one problem. */
+  families?: Record<string, AssignFamily>;
   /** mode → when the owner pressed 담당에게 맡기기 (the next tick starts it, before anything else). */
   assignAsk?: Record<string, string>;
 }
@@ -361,6 +375,10 @@ export function createLoop(deps: LoopDeps) {
     const day = kstDay(now());
     const old = st.assigns[it.key];
     st.assigns[it.key] = { ...(old ?? { fails: 0, counted: [] }), day, tries: old?.day === day ? old.tries + 1 : 1, at: iso(), job, owner: ruleFor(it.mode)?.owner ?? it.mode, text: it.text, mode: it.mode };
+    st.families ??= {};
+    const fk = familyOf(it);
+    const fam = st.families[fk];
+    st.families[fk] = { ...(fam ?? { launches: 0 }), mode: it.mode, launches: (fam?.launches ?? 0) + 1, day, today: fam?.day === day ? fam.today + 1 : 1, job, at: iso(), ...((fam?.launches ?? 0) >= PROMOTE_AFTER ? { promoted: true } : {}) };
     if (st.assignAsk) delete st.assignAsk[it.mode];
   };
   const capOf = (st: LoopState, cfg: LoopConfig) => (st.cap?.day === kstDay(now()) ? st.cap.n : cfg.dailyCap);
@@ -412,12 +430,20 @@ export function createLoop(deps: LoopDeps) {
    */
   async function verifyStep(verify: VerifyService, st: LoopState, runs: RunItem[], cfg: LoopConfig, since: number, done: (d: Omit<LoopDecision, 'ts'>) => Promise<void>): Promise<void> {
     const from = Math.max(since, now() - cfg.verifyWindowH * 3600_000);
-    for (const [id, day] of Object.entries(st.gradeSkip ?? {})) if (day !== kstDay(now())) delete st.gradeSkip![id];
+    // a skip lasts the rest of the day when the cap is used up, only the current hour when the pacing was what held it back
+    const hour = new Date(now() + 9 * 3600_000).toISOString().slice(0, 13);
+    // (before 2026-11-12 the value was the bare day for both; those are dropped once so the shape-only verdicts get their turn)
+    const capKey = `cap:${kstDay(now())}`;
+    const skipped = (id: string) => st.gradeSkip?.[id] === capKey || st.gradeSkip?.[id] === hour;
+    for (const [id, at] of Object.entries(st.gradeSkip ?? {})) if (at !== capKey && at !== hour) delete st.gradeSkip![id];
     const rank = (r: RunItem) => (r.loop?.fix ? 0 : r.loop ? 1 : r.mode && cfg.gradeTabs.includes(r.mode) ? 2 : 3);
     const all = runs.filter((r) => (r.root === 'jobs' || r.root === 'wt') && r.hasReport && !r.locked && !r.alive && !r.working && !st.verified[r.id] && !st.handled[r.id] &&
-      r.endedAt !== null && Date.parse(r.endedAt) >= from && (r.statusKind === 'done' || r.statusKind === 'partial') && st.gradeSkip?.[r.id] !== kstDay(now()))
+      r.endedAt !== null && Date.parse(r.endedAt) >= from && (r.statusKind === 'done' || r.statusKind === 'partial') && !skipped(r.id))
       .sort((a, b) => rank(a) - rank(b) || a.endedAt!.localeCompare(b.endedAt!));
-    let modelLeft = cfg.gradeDailyCap - ((await verify.today().catch(() => null))?.byModel ?? 0);
+    const byModelToday = (await verify.today().catch(() => null))?.byModel ?? 0;
+    let modelLeft = gradeRoom({ cap: cfg.gradeDailyCap, used: byModelToday, nowMs: now() });
+    // the cap is noted only when the whole day's cap is used; a pause for pacing is not the cap
+    const capUsed = cfg.gradeDailyCap - byModelToday <= 0;
     let learned = 0;
     let graded = 0;
     for (const r of all) {
@@ -425,7 +451,7 @@ export function createLoop(deps: LoopDeps) {
       const v = await verify.grade(r, r.loop?.fix ?? 0, { noModel: modelLeft <= 0 }).catch(() => null);
       if (!v) {
         // over the cap: a run the rules cannot grade waits; remembered for the day so the next ticks do not re-read it
-        if (modelLeft <= 0) (st.gradeSkip ??= {})[r.id] = kstDay(now());
+        if (modelLeft <= 0) (st.gradeSkip ??= {})[r.id] = capUsed ? capKey : hour;
         continue;
       }
       graded++;
@@ -435,7 +461,7 @@ export function createLoop(deps: LoopDeps) {
       learned += ls.length;
       await done({ act: 'graded', run: r.id, score: v.score, learned: ls.length, why: `${v.grader} ${v.score}점 ${v.pass ? '통과' : '미달'}${v.issues[0] ? ` — ${v.issues[0]}` : ''}${ls.length ? ` · 교훈 ${ls.length}건` : ''}` });
     }
-    if (modelLeft <= 0 && st.gradeCapNoted !== kstDay(now())) {
+    if (capUsed && st.gradeCapNoted !== kstDay(now())) {
       st.gradeCapNoted = kstDay(now());
       await done({ act: 'daily-cap', why: `오늘 채점 ${cfg.gradeDailyCap}회 다 씀 — 남은 건 같은 결과·작은 변경만 규칙으로, 나머지는 내일` });
     }
@@ -450,7 +476,7 @@ export function createLoop(deps: LoopDeps) {
 
   /** The stalled run graded once more, the earlier verdict on the same result not reused. Null: no grader answer or no room today. */
   async function regradeOnce(verify: VerifyService, st: LoopState, target: RunItem, cfg: LoopConfig): Promise<Verdict | null> {
-    const noModel = cfg.gradeDailyCap - ((await verify.today().catch(() => null))?.byModel ?? 0) <= 0;
+    const noModel = cfg.gradeDailyCap - ((await verify.today().catch(() => null))?.byModel ?? 0) <= 0; // a re-grade the owner asked for ignores the pacing, not the cap
     const v = await verify.grade(target, st.verified[target.id]?.attempt ?? MAX_FIXES, { fresh: true, noModel }).catch(() => null);
     return v && !noAnswer(v) ? v : null;
   }
@@ -640,7 +666,9 @@ export function createLoop(deps: LoopDeps) {
     return out.sort((x, y) => y.at.localeCompare(x.at));
   };
   /** An assignment's job ended BLOCKED/PARTIAL (or died without a report): one failure, counted once. A closed alert clears its record after a day. */
-  const settleAssigns = (st: LoopState, runs: RunItem[], openKeys: Set<string> | null) => {
+  const settleAssigns = (st: LoopState, runs: RunItem[], openKeys: Set<string> | null, openFamilies: Set<string> | null = null) => {
+    // a problem no alert names any more and whose last job is a day old starts from one again next time
+    for (const [fk, f] of Object.entries(st.families ?? {})) if (openFamilies && !openFamilies.has(fk) && now() - Date.parse(f.at) > 24 * 3600_000) delete st.families![fk];
     for (const [key, a] of Object.entries(st.assigns ?? {})) {
       const run = runs.find((r) => sameJob(r, a.job));
       if (run && !run.alive && !run.working && !a.counted.includes(a.job)) {
@@ -956,7 +984,7 @@ export function createLoop(deps: LoopDeps) {
         // a stall whose run waited on an approval that is no longer pending has nothing left to wait on
         await settleStep(st, runs, done);
         const src = deps.assignSource ? await deps.assignSource().catch(() => null) : null;
-        settleAssigns(st, runs, src ? new Set(src.items.map((i) => i.key)) : null);
+        settleAssigns(st, runs, src ? new Set(src.items.map((i) => i.key)) : null, src ? new Set(src.items.map(familyOf)) : null);
         // the extra read-only fix owed to a run outside the listed runs (or ended before the loop was turned on) stays owed
         // until it really starts: seat / cap waits carry it to the next tick
         for (const e of Object.values(st.extraFix ?? {})) {
@@ -1022,6 +1050,14 @@ export function createLoop(deps: LoopDeps) {
          * 운영 고리 자동 할당 (assign.ts): the worst open alert nobody holds goes to its field's worker. `asked` = only fields the
          * owner pressed 담당에게 맡기기 on (any time); else every field (when idle). One launch or one card a tick; True when it decided.
          */
+        /** The earlier job's 원인·고친 것·남은 일 lines (its REPORT), for the next job of the same problem to continue from. */
+        const previousResult = async (job: string): Promise<AssignPrev | null> => {
+          const dir = job.startsWith('~/') ? path.join(deps.home, job.slice(2)) : job;
+          const t = await fs.readFile(path.join(dir, 'REPORT.md'), 'utf8').catch(() => null);
+          if (t === null) return { job, lines: [] };
+          const lines = t.split('\n').map((l) => l.trim().replace(/^[-*>\s]+/, '')).filter((l) => /^(?:원인|고친 것|남은 일|정하실 일)\s*[:：]/.test(l)).map((l) => l.slice(0, 240)).slice(0, 6);
+          return { job, lines };
+        };
         const assignStep = async (asked: boolean): Promise<boolean> => {
           if (!src) return false;
           st.assigns ??= {};
@@ -1033,7 +1069,17 @@ export function createLoop(deps: LoopDeps) {
             const rule = ruleFor(it.mode);
             if (!rule) continue;
             const rec = st.assigns[it.key];
-            const skip = assignSkip(it, rec, o);
+            const fk = familyOf(it);
+            const fam = st.families?.[fk];
+            const skip = assignSkip(it, rec, o, fam);
+            if (skip === 'family-stopped' && fam && !fam.card) {
+              // the root-cause repair did not hold either: one 정하실 일 card for the whole family
+              const a = await ask({ title: `같은 문제가 원인 수리 뒤에도 되풀이됨: ${rule.owner} — ${it.text.slice(0, 60)}`, detail: `${rule.owner}에게 '${fk.split('|')[1]}' 문제를 ${fam.launches}번 맡겼지만(원인 수리 포함) 계속 다시 생겨 더 보내지 않습니다.\n마지막 작업: ${fam.job}\n오너가 원인(또는 그대로 두기)을 정하면 그대로 이어서 맡깁니다.` }, `assign:${fk}`, fam.job);
+              fam.card = a.id;
+              st.asked.push({ id: a.id, root: `assign:${fk}`, run: fam.job });
+              await done({ act: 'to-approval', approval: a.id, why: `담당 점검 ${it.mode}: 같은 문제 ${fam.launches}번째 → 정하실 일${a.batched ? ' (묶음)' : ''}` });
+              return true;
+            }
             if (skip === 'stopped' && rec && !rec.card) {
               // two failed jobs on one item: stop and ask the owner once, in the day's one combined card
               const a = await ask({ title: `담당 점검이 두 번 막힘: ${rule.owner} — ${it.text.slice(0, 60)}`, detail: `${rule.owner}에게 맡긴 '${it.text}' 점검이 두 번 막혀 더 보내지 않습니다.\n마지막 작업: ${rec.job}\n오너가 원인을 정하면 그대로 이어서 맡깁니다.` }, `assign:${it.key}`, rec.job);
@@ -1048,7 +1094,8 @@ export function createLoop(deps: LoopDeps) {
             const root = `assign:${it.key}:${day}:${(rec?.day === day ? rec.tries : 0) + 1}`;
             const h = st.handled[root];
             if (h?.act === 'failed' && ((h.tries ?? 1) >= 2 || now() - Date.parse(h.at) < RETRY_FAILED_MS)) continue;
-            const { title, brief, actions } = assignBrief(it, rule, (rec?.day === day ? rec.tries : 0) + 1);
+            const prev = fam ? await previousResult(fam.job) : null;
+            const { title, brief, actions } = assignBrief(it, rule, (rec?.day === day ? rec.tries : 0) + 1, fam ? { launches: fam.launches, prev } : undefined);
             const risks = ownerRisks(risksOf(actions), false);
             if (risks.length) continue; // the fixed text above never asks; a rule edited into one would not run silently
             await launchStep({ r: { id: root, statusKind: 'none' }, title, brief, cwd: null, loop: { root, depth: 0, from: root }, act: 'launched', note: `담당 점검 ${rule.owner}${rule.readOnly ? ' (읽기 전용)' : ''} · ${it.text.slice(0, 50)}`, assign: it, ro: rule.readOnly });

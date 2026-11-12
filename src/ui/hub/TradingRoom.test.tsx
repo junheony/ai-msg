@@ -219,6 +219,14 @@ describe('내 바이낸스 in the Trading room', () => {
     expect(screen.queryByTestId('bn-panel')).toBeNull();
   });
 
+  it('read-only guest: the owner account card is not drawn and Binance is never read', async () => {
+    const api = binanceApi();
+    render(<HubPage modeKey="trading" mode={trading} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} labApi={labApi()} srApi={srApi()} binanceApi={api} readOnlyGuest />);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(api.account).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('bn-panel')).toBeNull();
+  });
+
   it('leads the room: the first content block right under the header, before the lead, the gates and every other section', async () => {
     room();
     await waitFor(() => expect(screen.getByTestId('bn-panel').dataset.state).toBe('ok'));
