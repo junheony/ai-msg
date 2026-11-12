@@ -486,7 +486,7 @@ describe('QUANT current research', () => {
     expect(secs[2]).toMatchObject({ kind: 'text', title: '빗썸 IOC', open: true });
     expect(m.page!.decision).toContain('판돈 입금 후 이벤트가 적용되면 실거래 시작');
     expect(m.page!.decision).not.toContain('계정 추가 여부'); // the data file's own owner_decisions no longer drive the screen
-    expect(m.page!.headline).toMatch(/이번 주 모의 수익/);
+    expect(m.page!.headline).toMatch(/오늘 모의/);
     expect(JSON.stringify(secs.at(-1))).toContain('G1 페이퍼');
     noHome(m.page);
   });

@@ -18,7 +18,7 @@ export const LIVE_ACCOUNT_CHECK = { label: 'bithumb-han 잔고 조회', at: '11/
 /** 빗썸 IOC 한 줄 결론 (오너 확정 문구). */
 export const IOC_CONCLUSION = '친구 IOC 트리거 역설계는 중단. 종목별 8~20bp 신호는 타이밍은 맞지만 따라 들어가면 손해.';
 
-/** 지난 항목 보관 표: 오너가 정리해 준 결과. `g1` 은 판정 이유에서 숫자를 가져온다. */
+/** 지난 항목 보관 표: 오너가 정리해 준 결과. */
 export const ARCHIVE_ITEMS: { name: string; result: string; when: string }[] = [
   { name: 'G1 페이퍼', result: '불통과 확정', when: '11/10' },
   { name: 'G2', result: '멈춤', when: '11/04 이후' },

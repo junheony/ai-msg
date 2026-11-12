@@ -131,10 +131,11 @@ function orangeFromNumbers(st: Record<string, unknown>): Map<string, string> {
 /** The sentence over the page: which 갈래 earn this week and which lose, summed from the shown accounts. */
 function headlineOf(accts: Acct[], flags: string): string {
   if (!accts.length) return `빗썸 수수료 이벤트: 올라온 계정이 아직 없습니다${flags}`;
-  const names = (xs: Acct[]): string => [...new Set(xs.map((a) => a.track))].join('·');
-  const gain = accts.filter((a) => (a.wpnl ?? 0) >= 0), loss = accts.filter((a) => (a.wpnl ?? 0) < 0);
-  const part = (xs: Acct[], word: string): string => `${names(xs)}는 ${word}(${signed(sum(xs.map((a) => a.wpnl)))})`;
-  const body = [gain.length ? part(gain, '이번 주 모의 수익') : '', loss.length ? part(loss, '손실') : ''].filter(Boolean).join(', ');
+  // 맨 위 표의 '오늘 손익' 과 같은 값(갈래별 합)으로 말한다.
+  const tracks = [...new Set(accts.map((a) => a.track))].map((t) => ({ t, n: sum(accts.filter((a) => a.track === t).map((a) => a.pnl)) }));
+  const gain = tracks.filter((x) => x.n >= 0), loss = tracks.filter((x) => x.n < 0);
+  const part = (xs: typeof tracks, word: string): string => `${xs.map((x) => x.t).join('·')}는 ${word}(${xs.map((x) => signed(x.n)).join(', ')})`;
+  const body = [gain.length ? part(gain, '오늘 모의 수익') : '', loss.length ? part(loss, '오늘 모의 손실') : ''].filter(Boolean).join(', ');
   return `${body}입니다${flags}`;
 }
 

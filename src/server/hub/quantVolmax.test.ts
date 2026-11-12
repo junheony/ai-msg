@@ -71,13 +71,14 @@ describe('빗썸 수수료 이벤트 섹션', () => {
     expect(JSON.stringify(volmaxSections(d, NOW))).not.toContain('솔라나 하루 거래대금'); // the number wall is gone
   });
 
-  it('헤드라인은 표와 같은 계정들에서: 수익 갈래·손실 갈래의 이번 주 손익 합', () => {
+  it('헤드라인은 표와 같은 값에서: 수익 갈래·손실 갈래의 오늘 손익이 표의 오늘 손익 칸과 같다', () => {
     const accounts = [
-      acct(1, 7e8, { track: 'major_return', week_pnl_krw: 20_000 }), acct(2, 4e8, { track: 'new_api', week_pnl_krw: 10_000 }), acct(3, 2e9, { track: 'owner_hft', week_pnl_krw: -50_000 }),
+      acct(1, 7e8, { track: 'major_return', today_pnl_krw: 20_000 }), acct(2, 4e8, { track: 'new_api', today_pnl_krw: 10_000 }), acct(3, 2e9, { track: 'owner_hft', today_pnl_krw: -50_000 }),
     ];
     const r = volmaxSections(data(accounts), NOW);
-    expect(r.headline).toBe('복귀 메이저·신규 API는 이번 주 모의 수익(+30,000원), 본인 HFT는 손실(−50,000원)입니다');
+    expect(r.headline).toBe('복귀 메이저·신규 API는 오늘 모의 수익(+20,000원, +10,000원), 본인 HFT는 오늘 모의 손실(−50,000원)입니다');
     const t = tableOf(r.top[0]);
+    for (const row of t.rows.slice(0, 3)) expect(r.headline).toContain(row[5]!); // 헤드라인 숫자 = 표 칸
     expect(t.rows.at(-1)![3]).toBe('3,100,000,000원'); // headline-side set and table total are the same accounts
     expect(r.accounts).toBe(3);
   });
