@@ -9,6 +9,7 @@ import { liveCrosspostRunner } from './crosspost';
 import { liveFactoryRunner } from './factory';
 import { claudeOnce, MODEL_TIER, type SeatUsage } from './engines';
 import { createHumanizer } from './human';
+import { liveDeployQueue } from './deployQueue';
 import { createControls } from './http';
 import { createBotTasks, createJobs } from './jobs';
 import { createBossLive, createLearnLive, createLoopLive, createRouterLive, weeklyLive } from './loop-live';
@@ -29,7 +30,7 @@ export function tabFactsOf(st: HubStatus | null, mode: string) {
   };
 }
 
-export function createHubControlsLive(o: { home: string; token: string; usage: () => UsageSnapshot | null; hubStatus?: () => Promise<HubStatus> }) {
+export function createHubControlsLive(o: { home: string; token: string; usage: () => UsageSnapshot | null; hubStatus?: () => Promise<HubStatus>; sessionOf?: (cwd: string) => string | null }) {
   const root = path.join(o.home, '.msg');
   const approvals = createApprovals({ root });
   // every 다음 작업 draft carries the owner's past rejections and reverts (loop-learn.ts)
@@ -52,6 +53,8 @@ export function createHubControlsLive(o: { home: string; token: string; usage: (
     ...(o.hubStatus ? { tabFacts: async (mode: string) => tabFactsOf(await o.hubStatus!(), mode) } : {}),
     recModel: async (prompt) => (await claudeOnce({ home: o.home, prompt, model: MODEL_TIER.human, timeoutMs: 120_000, maxBuffer: 256 * 1024 })).text,
     approvals, jobs, router, human,
+    ...(o.sessionOf ? { sessionOf: o.sessionOf } : {}),
+    deploy: liveDeployQueue(root),
     weekly: weeklyLive({ home: o.home, root, jobs, approvals }),
     // the hub only flips the switch, writes KILL and shows the state; the ticks come from the systemd timer
     loop: createLoopLive({ home: o.home, root, jobs, approvals }),

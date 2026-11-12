@@ -1,4 +1,6 @@
+import { isModeShown } from '../../shared/edition';
 import type { HubModeId, HubState } from '../../shared/hub-types';
+import { getEdition, tr } from '../locale';
 
 /**
  * The rail's entries: the 개요, the nine modes, 리서치 and 디자인 갤러리 (reading pages, no status). `msg` is the terminal (the existing
@@ -53,9 +55,15 @@ export function modeDef(id: HubModeKey): HubModeDef {
 export const serverModeId = (id: string): string => (id === 'x' || id === 'telegram' ? 'yapping' : id);
 /** A tab or server key as a person reads it (the retired `yapping` key reads as both new tabs). */
 export const modeLabel = (id: string): string => (id === 'yapping' ? 'X · Telegram' : HUB_MODES.find((m) => m.id === id)?.label ?? id);
+/** The entries this edition shows (the sale edition leaves out the Korean-exchange trading tabs). */
+export const shownModes = (): readonly HubModeDef[] => (getEdition() === 'owner' ? HUB_MODES : HUB_MODES.filter((m) => isModeShown(getEdition(), m.id)));
+export const isModeVisible = (id: string): boolean => isModeShown(getEdition(), id);
+/** A mode's name as the current language reads it. */
+export const modeName = (m: Pick<HubModeDef, 'label'>): string => tr(m.label);
+export const modeShort = (m: Pick<HubModeDef, 'short'>): string => tr(m.short);
 /** ⌘1 … ⌘9 → the first nine entries; ⌘0 → the tenth (X). */
 export function modeAt(digit: number): HubModeKey | null {
-  return HUB_MODES[digit === 0 ? 9 : digit - 1]?.id ?? null;
+  return shownModes()[digit === 0 ? 9 : digit - 1]?.id ?? null;
 }
 /** The digit shown next to the nth entry (index 9 is ⌘0); the digits run out after the tenth. */
 export function modeDigit(index: number): number | null {
@@ -66,13 +74,16 @@ export function modeDigit(index: number): number | null {
 export function readHubMode(): HubModeKey {
   try {
     const v = localStorage.getItem(HUB_MODE_KEY);
-    return resolveHubMode(v)?.mode ?? DEFAULT_HUB_MODE;
+    const m = resolveHubMode(v)?.mode ?? DEFAULT_HUB_MODE;
+    return isModeVisible(m) ? m : DEFAULT_HUB_MODE;
   } catch { return DEFAULT_HUB_MODE; }
 }
 export function writeHubMode(mode: HubModeKey): void {
   try { localStorage.setItem(HUB_MODE_KEY, mode); } catch { /* storage unavailable: not kept */ }
 }
 
-export const STATE_LABEL: Record<HubState, string> = { ok: '정상', warn: '주의', down: '장애', idle: '대기', unknown: '미확인' };
+const STATE_KO: Record<HubState, string> = { ok: '정상', warn: '주의', down: '장애', idle: '대기', unknown: '미확인' };
+/** State words in the current language (read on use, so a language switch shows at once). */
+export const STATE_LABEL = new Proxy(STATE_KO, { get: (t, k) => (typeof k === 'string' && k in t ? tr(t[k as HubState]) : undefined) });
 /** The CSS class behind a state (down → bad, like alert levels). */
 export const stateClass = (s: HubState): string => (s === 'down' ? 'bad' : s);

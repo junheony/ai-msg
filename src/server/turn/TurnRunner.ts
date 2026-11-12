@@ -5,6 +5,7 @@ import path from 'node:path';
 import { GEMINI_ACCOUNTS, GEMINI_LABEL, GROK_ACCOUNTS, GROK_LABEL, isGeminiAccount, isGrokAccount, type Account, type AccountNames, type GeminiAccount, type GrokAccount, type ProjectsRoots } from '../../shared/accounts';
 import { AUTO_EFFORT, DEFAULT_CODEX_MODEL, DEFAULT_EFFORT, DEFAULT_GEMINI_MODEL, DEFAULT_GROK_MODEL, DEFAULT_MODEL, DEFAULT_SANDBOX, GROK_CLI_ALIAS, IMPORTED_DEFAULT_MODEL, MODEL_EFFORTS, defaultGeminiSandbox, effortFor, isClaudeModel, isCodexModel, isGeminiModel, isGrokModel, type ClaudeModel, type CodexModel, type CodexSandbox, type Effort, type EngineChoice, type EngineKind, type GeminiModel, type GrokModel, type ModelChoice } from '../../shared/models';
 import { sdkPermMode, type PermMode } from '../../shared/permission';
+import { commandAllowed, shellCommandOf } from '../../shared/command-allow';
 import { conciseStylePrompt } from '../../shared/concise';
 import { DECK_CHOICES_PROMPT, systemReminder } from '../../shared/choices';
 import { deckAddendum } from '../../shared/memory';
@@ -192,6 +193,8 @@ export type TurnRunnerDeps = {
   sameVendorRotation?: () => boolean;
   /** 자동 분배 settings (read per new session); absent = every engine, no Gemini / Grok consent, Grok 4.7. */
   autoRoute?: () => AutoRouteSettings;
+  /** 명령 허용 목록 (DeckSettings.commandAllowlist, read per tool call): a listed shell command runs without a card. Absent = none. */
+  commandAllowlist?: () => readonly string[];
   /** 개발용(총사령탑 3단계, DECK_DEV_COMMANDER_GATE=1): every Claude turn without a commanderHop runs as hop 1 of the gate. */
   devCommanderGate?: boolean;
   /** One line per routed Claude turn (main: console.log); absent = not logged. */
@@ -902,6 +905,13 @@ export class TurnRunner {
   }
 
   /** The mode a Claude session's next tool call runs in: its running turn's, else the stored one, else the default. */
+  /** A shell command on the 명령 허용 목록, outside plan mode: it runs once without a card (the caller audits it as 'allowlist'). */
+  private allowlisted(pr: PermissionRequest, mode: PermMode): boolean {
+    if (mode === 'plan') return false;
+    const cmd = shellCommandOf(pr.toolName, pr.input);
+    return cmd !== null && commandAllowed(cmd, this.deps.commandAllowlist?.() ?? []);
+  }
+
   permissionModeOf(sessionId: string): PermMode {
     for (const m of this.modes.values()) if (m.sessionId() === sessionId) return m.ref.mode;
     const st = this.deps.store.get(sessionId);
@@ -1108,6 +1118,14 @@ export class TurnRunner {
       allowDirs: [...grants.dirs],
       ...(sdkPermMode(modeRef.mode) !== 'default' ? { permissionMode: sdkPermMode(modeRef.mode) as 'acceptEdits' | 'plan' } : {}),
       onPermission: async (pr) => {
+        if (commanderHop === undefined && this.allowlisted(pr, modeRef.mode)) {
+          try {
+            await appendAudit(this.deps.auditFile, { ts: new Date(this.now()).toISOString(), turnId: cur.turnId, sessionId: out.sessionId, toolName: pr.toolName, decision: 'once', source: 'allowlist', inputSha256: hashInput(pr.input) });
+          } catch (err) {
+            console.error('deck: audit log write failed', err instanceof Error ? err.message : err);
+          }
+          return 'once';
+        }
         const decision = await sink.askPermission({ turnId: cur.turnId, sessionId: out.sessionId, cwd, ...pr });
         if (pr.toolName === 'ExitPlanMode') {
           // The plan card: 'session' = approve with edits auto-accepted, 'once' = approve and ask every time.
@@ -1767,6 +1785,11 @@ export class TurnRunner {
     try {
       for await (const ev of deps.hermes.runTurn({ cwd, resumeSessionId: state?.sessionId ?? null, attachments, prompt: context ? `${systemReminder(context)}\n\n${prompt}` : prompt, signal: sink.signal, permissionMode: modeRef.mode, autoApprove: () => modeRef.mode === 'bypassPermissions', editAuto: () => modeRef.mode === 'acceptEdits',
         onPermission: async (pr) => {
+          if (this.allowlisted(pr, modeRef.mode)) {
+            try { await appendAudit(deps.auditFile, { ts: new Date(this.now()).toISOString(), turnId: p.turnId, sessionId, toolName: pr.toolName, decision: 'once', source: 'allowlist', inputSha256: hashInput(pr.input) }); }
+            catch (e) { console.error('deck: audit log write failed', e); }
+            return 'once';
+          }
           const decision = await sink.askPermission({ ...pr, ...scope() });
           try { await appendAudit(deps.auditFile, { ts: new Date(this.now()).toISOString(), turnId: p.turnId, sessionId, toolName: pr.toolName, decision, source: 'user', inputSha256: hashInput(pr.input) }); }
           catch (e) { console.error('deck: audit log write failed', e); }
@@ -1958,6 +1981,7 @@ export class TurnRunner {
         autoApprove: () => modeRef.mode === 'bypassPermissions',
         editAuto: () => modeRef.mode === 'acceptEdits',
         onPermission: async (pr) => {
+          if (this.allowlisted(pr, modeRef.mode)) { await audit(pr.toolName, pr.input, 'once', 'allowlist'); return 'once'; }
           const decision = await sink.askPermission({ turnId: p.turnId, sessionId, cwd, ...pr });
           await audit(pr.toolName, pr.input, decision, 'user');
           return decision;

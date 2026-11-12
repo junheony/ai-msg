@@ -10,6 +10,7 @@ import type { ServerMessage } from '../shared/protocol';
 import type { PermissionDecision } from '../shared/turn-types';
 import { AttachmentStore } from './attachments/AttachmentStore';
 import { cookieValueFor } from './auth';
+import { guestCookieValueFor, parseGuestScope } from './guest';
 import { StubEngine, okResult } from './engine/StubEngine';
 import { createRequestHandler } from './http';
 import { PinStore } from './sessions/PinStore';
@@ -654,23 +655,23 @@ describe('ws', () => {
     const pa = collect(a.ws, (m) => m.type === 'settings');
     const pb = collect(b.ws, (m) => m.type === 'settings');
     a.ws.send(JSON.stringify({ type: 'set_settings', autoApprove: true }));
-    expect((await pa).at(-1)).toEqual({ type: 'settings', settings: { autoApprove: true, defaultPermissionMode: 'bypassPermissions', routingPolicy: 'balance', sameVendorRotation: false, commanderEnabled: false, commanderMaxTurns: 20, commanderTokenCap: 2_000_000, autoEngines: ['claude', 'codex', 'gemini', 'grok'], autoConsent: [], grokFast: false, taskSoftCap: 3 } });
-    expect((await pb).at(-1)).toEqual({ type: 'settings', settings: { autoApprove: true, defaultPermissionMode: 'bypassPermissions', routingPolicy: 'balance', sameVendorRotation: false, commanderEnabled: false, commanderMaxTurns: 20, commanderTokenCap: 2_000_000, autoEngines: ['claude', 'codex', 'gemini', 'grok'], autoConsent: [], grokFast: false, taskSoftCap: 3 } });
-    expect(JSON.parse(await fs.readFile(path.join(base, 'settings.json'), 'utf8'))).toEqual({ autoApprove: true, defaultPermissionMode: 'bypassPermissions', routingPolicy: 'balance', sameVendorRotation: false, commanderEnabled: false, commanderMaxTurns: 20, commanderTokenCap: 2_000_000, autoEngines: ['claude', 'codex', 'gemini', 'grok'], autoConsent: [], grokFast: false, taskSoftCap: 3 });
+    expect((await pa).at(-1)).toEqual({ type: 'settings', settings: { autoApprove: true, defaultPermissionMode: 'bypassPermissions', routingPolicy: 'balance', commandAllowlist: [], sameVendorRotation: false, commanderEnabled: false, commanderMaxTurns: 20, commanderTokenCap: 2_000_000, autoEngines: ['claude', 'codex', 'gemini', 'grok'], autoConsent: [], grokFast: false, taskSoftCap: 3 } });
+    expect((await pb).at(-1)).toEqual({ type: 'settings', settings: { autoApprove: true, defaultPermissionMode: 'bypassPermissions', routingPolicy: 'balance', commandAllowlist: [], sameVendorRotation: false, commanderEnabled: false, commanderMaxTurns: 20, commanderTokenCap: 2_000_000, autoEngines: ['claude', 'codex', 'gemini', 'grok'], autoConsent: [], grokFast: false, taskSoftCap: 3 } });
+    expect(JSON.parse(await fs.readFile(path.join(base, 'settings.json'), 'utf8'))).toEqual({ autoApprove: true, defaultPermissionMode: 'bypassPermissions', routingPolicy: 'balance', commandAllowlist: [], sameVendorRotation: false, commanderEnabled: false, commanderMaxTurns: 20, commanderTokenCap: 2_000_000, autoEngines: ['claude', 'codex', 'gemini', 'grok'], autoConsent: [], grokFast: false, taskSoftCap: 3 });
     const pc = collect(a.ws, (m) => m.type === 'settings');
     a.ws.send(JSON.stringify({ type: 'set_settings', autoApprove: false }));
-    expect((await pc).at(-1)).toMatchObject({ settings: { autoApprove: false, defaultPermissionMode: 'default', routingPolicy: 'balance', sameVendorRotation: false, commanderEnabled: false, commanderMaxTurns: 20, commanderTokenCap: 2_000_000, autoEngines: ['claude', 'codex', 'gemini', 'grok'], autoConsent: [], grokFast: false, taskSoftCap: 3 } });
+    expect((await pc).at(-1)).toMatchObject({ settings: { autoApprove: false, defaultPermissionMode: 'default', routingPolicy: 'balance', commandAllowlist: [], sameVendorRotation: false, commanderEnabled: false, commanderMaxTurns: 20, commanderTokenCap: 2_000_000, autoEngines: ['claude', 'codex', 'gemini', 'grok'], autoConsent: [], grokFast: false, taskSoftCap: 3 } });
     const pd = collect(a.ws, (m) => m.type === 'settings');
     a.ws.send(JSON.stringify({ type: 'set_settings', defaultPermissionMode: 'plan' }));
-    expect((await pd).at(-1)).toEqual({ type: 'settings', settings: { autoApprove: false, defaultPermissionMode: 'plan', routingPolicy: 'balance', sameVendorRotation: false, commanderEnabled: false, commanderMaxTurns: 20, commanderTokenCap: 2_000_000, autoEngines: ['claude', 'codex', 'gemini', 'grok'], autoConsent: [], grokFast: false, taskSoftCap: 3 } });
+    expect((await pd).at(-1)).toEqual({ type: 'settings', settings: { autoApprove: false, defaultPermissionMode: 'plan', routingPolicy: 'balance', commandAllowlist: [], sameVendorRotation: false, commanderEnabled: false, commanderMaxTurns: 20, commanderTokenCap: 2_000_000, autoEngines: ['claude', 'codex', 'gemini', 'grok'], autoConsent: [], grokFast: false, taskSoftCap: 3 } });
     const pe = collect(a.ws, (m) => m.type === 'settings');
     a.ws.send(JSON.stringify({ type: 'set_settings', routingPolicy: 'drain' }));
-    expect((await pe).at(-1)).toEqual({ type: 'settings', settings: { autoApprove: false, defaultPermissionMode: 'plan', routingPolicy: 'drain', sameVendorRotation: false, commanderEnabled: false, commanderMaxTurns: 20, commanderTokenCap: 2_000_000, autoEngines: ['claude', 'codex', 'gemini', 'grok'], autoConsent: [], grokFast: false, taskSoftCap: 3 } });
+    expect((await pe).at(-1)).toEqual({ type: 'settings', settings: { autoApprove: false, defaultPermissionMode: 'plan', routingPolicy: 'drain', commandAllowlist: [], sameVendorRotation: false, commanderEnabled: false, commanderMaxTurns: 20, commanderTokenCap: 2_000_000, autoEngines: ['claude', 'codex', 'gemini', 'grok'], autoConsent: [], grokFast: false, taskSoftCap: 3 } });
     expect(JSON.parse(await fs.readFile(path.join(base, 'settings.json'), 'utf8')).routingPolicy).toBe('drain');
     const pf = collect(b.ws, (m) => m.type === 'settings');
-    a.ws.send(JSON.stringify({ type: 'set_settings', sameVendorRotation: true, commanderEnabled: false, commanderMaxTurns: 20, commanderTokenCap: 2_000_000 }));
+    a.ws.send(JSON.stringify({ type: 'set_settings', sameVendorRotation: true, commanderEnabled: false, commandAllowlist: [], commanderMaxTurns: 20, commanderTokenCap: 2_000_000 }));
     // A commanderEnabled patch (총사령탑 토글) sends the feature list again: no 'commander' while it is off.
-    expect((await pf).at(-1)).toEqual({ type: 'settings', settings: { autoApprove: false, defaultPermissionMode: 'plan', routingPolicy: 'drain', sameVendorRotation: true, commanderEnabled: false, commanderMaxTurns: 20, commanderTokenCap: 2_000_000, autoEngines: ['claude', 'codex', 'gemini', 'grok'], autoConsent: [], grokFast: false, taskSoftCap: 3 }, features: expect.not.arrayContaining(['commander']) });
+    expect((await pf).at(-1)).toEqual({ type: 'settings', settings: { autoApprove: false, defaultPermissionMode: 'plan', routingPolicy: 'drain', sameVendorRotation: true, commanderEnabled: false, commandAllowlist: [], commanderMaxTurns: 20, commanderTokenCap: 2_000_000, autoEngines: ['claude', 'codex', 'gemini', 'grok'], autoConsent: [], grokFast: false, taskSoftCap: 3 }, features: expect.not.arrayContaining(['commander']) });
     expect(JSON.parse(await fs.readFile(path.join(base, 'settings.json'), 'utf8')).sameVendorRotation).toBe(true);
     a.ws.close(); b.ws.close();
   });
@@ -797,6 +798,28 @@ describe('ws', () => {
       api.close();
       srv.close();
     }
+  });
+
+  it('refuses a guest socket with 403 and still admits the owner', async () => {
+    const GTOKEN = 'g'.repeat(64);
+    const srv = http.createServer();
+    const api = attachWebSocket([srv], { ...wsDeps, guest: { token: () => GTOKEN, scope: () => parseGuestScope(null) } });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    const { port } = srv.address() as { port: number };
+    const url = `ws://127.0.0.1:${port}/ws`;
+    const Origin = `http://127.0.0.1:${port}`;
+    const status = await new Promise<number>((resolve) => {
+      const g = new WebSocket(url, { headers: { Origin, Cookie: `deck_session=${guestCookieValueFor(GTOKEN)}` } });
+      g.on('unexpected-response', (_q, res) => resolve(res.statusCode ?? 0));
+      g.on('open', () => { g.close(); resolve(200); });
+      g.on('error', () => {});
+    });
+    expect(status).toBe(403);
+    const owner = new WebSocket(url, { headers: { Origin, Cookie: COOKIE } });
+    await new Promise<void>((r, j) => { owner.once('open', () => r()); owner.once('error', j); });
+    owner.close();
+    api.close();
+    srv.close();
   });
 
   it('hello carries setup.needed and the setup feature', async () => {

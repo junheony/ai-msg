@@ -20,9 +20,10 @@ export type ToolAuditEntry = {
   /**
    * Who decided: 'user' = a card the user answered, 'auto' = 모두 자동 승인, 'cli' = the CLI without asking (an allow
    * rule, the permission mode, or a tool that needs no permission), 'rule' = a deny rule (older lines: any no-prompt
-   * call), 'deck' = deck refused it itself (malformed question, handoff note turn).
+   * call), 'deck' = deck refused it itself (malformed question, handoff note turn), 'allowlist' = a shell command on
+   * the owner's 명령 허용 목록 (allowed once, without a card).
    */
-  source?: 'user' | 'auto' | 'cli' | 'rule' | 'deck';
+  source?: 'user' | 'auto' | 'cli' | 'rule' | 'deck' | 'allowlist';
   /** sha256 of the JSON input — lets you correlate without storing secrets (spec §6). */
   inputSha256: string;
 };

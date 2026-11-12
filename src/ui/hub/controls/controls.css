@@ -303,3 +303,23 @@ details.ctl-inbox-strip > summary.ctl-strip .n { order: 0; flex: 0 1 auto; min-w
 .ctl-route-h { font-weight: 600; color: var(--fg); }
 .ctl-route-why { flex-basis: 100%; color: var(--fg); font-size: var(--fs-xs); }
 .ctl-route-chip { display: inline-block; margin-top: 4px; font-size: var(--fs-xs); color: var(--fg); word-break: keep-all; }
+
+/* 진행 단계: 계획 체크리스트 + 저장된 단계(되돌리기) */
+.ctl-steps { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 4px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ctl-steps-h { margin: 0; font-size: var(--fs-xs); font-weight: 600; color: var(--fg); }
+.ctl-steps-h .ctl-muted { font-weight: 400; margin-left: 6px; }
+.ctl-steps-note { margin: 0; font-size: var(--fs-sm); }
+.ctl-plan, .ctl-cps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ctl-plan li { display: flex; align-items: flex-start; gap: 10px; padding: 4px 0; font-size: var(--fs-sm); color: var(--muted); }
+.ctl-plan li.done { color: var(--fg); }
+.ctl-plan-t { min-width: 0; overflow-wrap: anywhere; }
+.ctl-tick { flex: none; width: 14px; height: 14px; margin-top: 2px; border: 1.5px solid var(--line-strong); border-radius: 3px; box-sizing: border-box; position: relative; }
+.ctl-plan li.done .ctl-tick { background: var(--hub-ok); border-color: var(--hub-ok); }
+.ctl-plan li.done .ctl-tick::after { content: ""; position: absolute; left: 3px; top: 0; width: 4px; height: 8px; border: solid var(--bg, #fff); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.ctl-cps li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; row-gap: 4px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); font-size: var(--fs-sm); }
+.ctl-cps li:first-child { border-top: 0; }
+.ctl-cp-n { font-weight: 600; color: var(--fg-strong); white-space: nowrap; }
+.ctl-cp-t { min-width: 0; overflow-wrap: anywhere; }
+.ctl-cp-at { white-space: nowrap; }
+.ctl-cps li > .ctl-btn, .ctl-cps li > .ctl-cp-now { grid-column: 2 / -1; justify-self: start; }
+.ctl-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

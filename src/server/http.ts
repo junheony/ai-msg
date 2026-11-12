@@ -8,6 +8,7 @@ import type { SessionEntry } from '../shared/session-types';
 import { AttachmentTooLarge, IMAGE_TYPES, MAX_ATTACHMENT_BYTES, isAttachmentId, type AttachmentStore } from './attachments/AttachmentStore';
 import { DirError, listDirs, resolveUnderHome } from './dirs';
 import { isAllowedHost, isAllowedOrigin, loginCookieHeader, logoutCookieHeader, tokenMatches } from './auth';
+import { filterStatusForEdition, isSaleHiddenApi, type Edition } from '../shared/edition';
 import { filterHubStatusForGuest, guestLoginCookieHeader, guestMayRequest, roleOf, type GuestScope } from './guest';
 import type { SlashCommandCache } from './engine/slashCommands';
 import { errnoOf, withFileRetry } from './fsRetry';
@@ -131,6 +132,8 @@ export type HttpDeps = {
   mini?: { status: MiniStatusService; widgetToken: WidgetTokenStore };
   /** 손님 권한 (guest.ts): 손님 토큰·허용 탭 설정. Absent = 손님 로그인 꺼짐. */
   guest?: { token: () => string | null; scope: () => GuestScope };
+  /** MSG_EDITION (shared/edition.ts): `sale` hides the Korean-exchange trading tabs and answers 404 on their API. Absent = owner. */
+  edition?: Edition;
   /** package.json version for GET /api/health and GET /api/version. Absent answers "0.0.0". */
   version?: string;
 };
@@ -515,7 +518,9 @@ export function createRequestHandler(deps: HttpDeps) {
         }
         if (!authed) { json(res, 401, { error: '로그인이 필요합니다' }); return; }
         if (guest && !guestMayRequest(req.method ?? 'GET', url.pathname, guestScope)) { json(res, 403, { error: '손님 권한으로는 볼 수 없습니다' }); return; }
-        if (url.pathname === '/api/me') { json(res, 200, guest ? { ok: true, role: 'guest', tabs: guestScope.tabs } : { ok: true, role: 'owner' }); return; }
+        const edition: Edition = deps.edition ?? 'owner';
+        if (url.pathname === '/api/me') { json(res, 200, guest ? { ok: true, role: 'guest', tabs: guestScope.tabs, edition } : { ok: true, role: 'owner', edition }); return; }
+        if (edition === 'sale' && isSaleHiddenApi(url.pathname)) { json(res, 404, { error: 'not found' }); return; }
         // 위젯 토큰 (settings → 계정): read for the copy button, rotate = a new random token (the only write of the mini feature).
         if (deps.mini && url.pathname === '/api/mini/widget-token') {
           if (req.method !== 'GET') { json(res, 405, { error: 'method not allowed' }); return; }
@@ -902,7 +907,7 @@ export function createRequestHandler(deps: HttpDeps) {
           if (req.method !== 'GET') { json(res, 405, { error: 'method not allowed' }); return; }
           if (!deps.hub) { json(res, 404, { error: 'not found' }); return; }
           const st = await deps.hub.status.status();
-          await sendJson(req, res, 200, guest ? filterHubStatusForGuest(st, guestScope) : st);
+          await sendJson(req, res, 200, filterStatusForEdition(guest ? filterHubStatusForGuest(st, guestScope) : st, edition));
           return;
         }
         // Hub controls: cookie + same-origin (above) + CSRF header + confirm header, checked in hub/controls/http.ts.

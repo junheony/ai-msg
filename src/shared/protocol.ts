@@ -121,7 +121,7 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('grok_unlock') }),
   z.object({ type: z.literal('set_settings'), autoApprove: z.boolean().optional(), defaultPermissionMode: z.enum(PERM_MODES).optional(), routingPolicy: z.enum(['balance', 'drain']).optional(), sameVendorRotation: z.boolean().optional(), /** 총사령탑 켜기·끄기 (설정 화면 토글). */ commanderEnabled: z.boolean().optional(),
     /** 자동 분배: engines 자동 may use, engines whose external-transfer card was accepted, Grok fast model. */
-    autoEngines: z.array(z.enum(['claude', 'codex', 'gemini', 'grok', 'hermes'])).max(5).optional(), autoConsent: z.array(z.enum(['claude', 'codex', 'gemini', 'grok', 'hermes'])).max(5).optional(), grokFast: z.boolean().optional(), taskSoftCap: z.number().int().min(1).max(10).optional() }),
+    autoEngines: z.array(z.enum(['claude', 'codex', 'gemini', 'grok', 'hermes'])).max(5).optional(), autoConsent: z.array(z.enum(['claude', 'codex', 'gemini', 'grok', 'hermes'])).max(5).optional(), grokFast: z.boolean().optional(), taskSoftCap: z.number().int().min(1).max(10).optional(), /** 명령 허용 목록 (owner only; the server drops invalid entries). */ commandAllowlist: z.array(z.string().max(400)).max(200).optional() }),
   /**
    * 'routePreview' servers: which account the next Claude turn of this session (null with a `cwd` = a new session there)
    * would run on if sent now with `model` (absent = the session's own default; '자동' on a new session has no preview),
@@ -165,7 +165,7 @@ export type ClientMessage = z.infer<typeof ClientMessageSchema>;
  * Server-wide settings. defaultPermissionMode: the mode new Claude sessions (and sessions deck has no mode for) start in.
  * autoApprove mirrors `defaultPermissionMode === 'bypassPermissions'` (legacy 자동 승인; new GPT sessions default to workspace-write).
  */
-export type DeckSettings = { autoApprove: boolean; defaultPermissionMode: PermMode; /** Absent from older servers (= 'balance'). */ routingPolicy?: RoutingPolicy;
+export type DeckSettings = { autoApprove: boolean; defaultPermissionMode: PermMode; /** 명령 허용 목록 (shared/command-allow.ts): shell commands that run without an approval card. Absent from older servers (= none). */ commandAllowlist?: string[]; /** Absent from older servers (= 'balance'). */ routingPolicy?: RoutingPolicy;
   /**
    * 같은 벤더 계정 자동 순환: true = the router may move a session between Claude accounts by itself (limits, Fable cap,
    * cold cache, failover). false (the default) = a session stays on its account (new ones on the home account) unless the

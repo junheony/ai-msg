@@ -383,6 +383,44 @@ describe('실행 관리', () => {
     expect(screen.queryByTestId('runs-drawer')).toBeNull();
   });
 
+  it('진행 단계: 계획 체크리스트와 저장된 단계가 자세히 안에 열리고, 이 단계로 되돌리기는 확인 뒤에만 가며 끝난 작업에만 나온다', async () => {
+    const steps = { tracked: true, planFrom: 'progress' as const, plan: [{ text: '화면 고치기', done: true }, { text: '테스트 쓰기', done: false }], checkpoints: [{ n: 1, subject: '화면 고침', at: '2026-11-02T01:00:00Z', latest: false }, { n: 2, subject: '테스트 추가', at: '2026-11-02T02:00:00Z', latest: true }] };
+    const { api, calls } = fakeApi(state(), [run({}), run({ id: 'jobs:ok', title: 'Done job', alive: false, pids: [], status: 'DONE', statusKind: 'done' })]);
+    api.steps = vi.fn(async () => steps);
+    api.revertStep = vi.fn(async (id: string, n: number) => { calls.push(`revert ${id} ${n}`); return { label: '1단계 화면 고침', undone: 1, queued: true }; });
+    view(api);
+    const drawer = await openRuns();
+    const ok = within(drawer).getByTestId('run-jobs:ok');
+    expect(within(ok).queryByTestId('run-steps')).toBeNull();
+    const more = ok.querySelector('details.ctl-run-more') as HTMLDetailsElement;
+    more.open = true;
+    fireEvent(more, new Event('toggle'));
+    const box = await within(ok).findByTestId('run-steps');
+    expect(box.textContent).toContain('1/2 끝남');
+    expect(box.textContent).toContain('화면 고치기');
+    expect(box.querySelectorAll('.ctl-plan li.done')).toHaveLength(1);
+    expect(box.textContent).toContain('1단계');
+    expect(box.textContent).toContain('지금 여기');
+    // the newest step has no button; the older one has it, and a hash/path never shows
+    expect(within(box).getAllByRole('button', { name: '이 단계로 되돌리기' })).toHaveLength(1);
+    expect(box.textContent).not.toMatch(/[0-9a-f]{12}|~\/|\/home/);
+    fireEvent.click(within(box).getByRole('button', { name: '이 단계로 되돌리기' }));
+    expect(calls.some((c) => c.startsWith('revert'))).toBe(false);
+    const dlg = screen.getByRole('alertdialog');
+    expect(dlg.textContent).toContain('새 기록 한 개');
+    expect(dlg.textContent).toContain('억지로 다시 켜지 않고');
+    await act(async () => { fireEvent.click(within(dlg).getByRole('button', { name: '되돌리기' })); });
+    expect(calls).toContain('revert jobs:ok 1');
+    expect((await within(ok).findByRole('status')).textContent).toContain('배포 대기열에 올렸어요');
+    // a job that still runs offers no revert
+    const live = within(drawer).getByTestId('run-jobs:20261102-x');
+    const lm = live.querySelector('details.ctl-run-more') as HTMLDetailsElement;
+    lm.open = true;
+    fireEvent(lm, new Event('toggle'));
+    const lbox = await within(live).findByTestId('run-steps');
+    expect(within(lbox).queryByRole('button', { name: '이 단계로 되돌리기' })).toBeNull();
+  });
+
   it('stop needs a confirm and sends the PID', async () => {
     const { api, calls } = fakeApi(state(), [run({}), run({ id: 'jobs:old', title: 'Old job', alive: false, pids: [], status: 'BLOCKED: limit', statusKind: 'blocked', limitHit: true, hasReport: true, engine: 'codex', account: 'codex' })]);
     view(api);

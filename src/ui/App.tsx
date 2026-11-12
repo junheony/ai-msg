@@ -35,7 +35,9 @@ import { arrangeFloats, clampFloat, dockSlot, EDGE_PX, FLOAT_MIN_H, FLOAT_MIN_W,
 import { isMacPlatform, isPinMod, isTypingTarget, matchPaneShortcut, matchPinShortcut, matchShortcut, type ShortcutId } from './shortcuts';
 import { useIsPhone } from './useIsPhone';
 import { HubSummary, ModeSwitcher } from './hub/ModeSwitcher';
-import { modeAt, modeDef, readHubMode, resolveHubMode, writeHubMode, type HubModeKey } from './hub/modes';
+import { isModeVisible, modeAt, modeDef, modeName, readHubMode, resolveHubMode, writeHubMode, type HubModeKey } from './hub/modes';
+import { setEdition, useLocale } from './locale';
+import { parseEdition } from '../shared/edition';
 import { useHubStatus, type HubPush } from './hub/useHubStatus';
 import { HubRail } from './hub/HubRail';
 import { GuestShell } from './GuestShell';
@@ -150,6 +152,7 @@ function useTabTitle(running: boolean, chat: string | null) {
 }
 
 export function App() {
+  useLocale(); // the sale edition's language switch repaints the shell
   const [authedRaw, setAuthed] = useState<boolean | null>(null);
   /** 손님 로그인(/api/me 의 role): 터미널·소켓 없이 허용 탭만 보여 준다 (GuestShell). */
   const [guestTabs, setGuestTabs] = useState<string[] | null>(null);
@@ -201,7 +204,7 @@ export function App() {
   const hubModeRef = useRef(hubMode);
   hubModeRef.current = hubMode;
   const hubMenuOpen = useRef(false);
-  const setHubMode = useCallback((m: HubModeKey) => { const to = resolveHubMode(m)?.mode ?? m; setHubModeState(to); writeHubMode(to); }, []);
+  const setHubMode = useCallback((m: HubModeKey) => { const to = resolveHubMode(m)?.mode ?? m; if (!isModeVisible(to)) return; setHubModeState(to); writeHubMode(to); }, []);
   const [hubPush, setHubPush] = useState<HubPush | null>(null);
   const hubPushOn = has('hub');
   const hubShown = hubMode !== 'msg';
@@ -393,8 +396,9 @@ export function App() {
       fetch('/api/me').then((r) => {
         if (cancelled) return;
         if (r.ok) {
-          void Promise.resolve().then(() => r.json()).then((b: { role?: string; tabs?: unknown } | null) => {
+          void Promise.resolve().then(() => r.json()).then((b: { role?: string; tabs?: unknown; edition?: unknown } | null) => {
             if (cancelled) return;
+            if (b?.edition !== undefined) { setEdition(parseEdition(b.edition)); if (!isModeVisible(hubModeRef.current)) setHubModeState('msg'); }
             if (b?.role === 'guest' && Array.isArray(b.tabs)) setGuestTabs(b.tabs.filter((t): t is string => typeof t === 'string'));
             setAuthed(true);
           }, () => { if (!cancelled) setAuthed(true); });
@@ -540,6 +544,8 @@ export function App() {
   const openById = useRef<(sessionId: string) => boolean>(() => false);
   const openTerminalRef = useRef<(cwd: string) => void>(() => {});
   const openTerminal = useCallback((cwd: string) => openTerminalRef.current(cwd), []);
+  const openSessionRef = useRef<(id: string) => void>(() => {});
+  const openSession = useCallback((id: string) => openSessionRef.current(id), []);
   useEffect(() => {
     const sw = navigator.serviceWorker;
     if (!sw) return;
@@ -1238,6 +1244,7 @@ export function App() {
     dispatch({ type: 'focus_pane', paneId: active.id });
     requestFocus(active.id);
   };
+  openSessionRef.current = (id: string) => { setHubMode('msg'); setOpenReq(id); };
   const recent = recentSessions(state.projects);
   /** ⌘N / 새 대화: the focused pane goes back to the new-chat screen, its project preselected. */
   const newChat = (paneId = active.id) => {
@@ -1426,8 +1433,8 @@ export function App() {
         {/* In a hub mode the head names the mode (the session chip stays with its pane, hidden under the overlay). */}
         {/* On a desktop the terminal's bar is the hub's (BRIEF 2026-11-09 §1): the session chip sits in the pane's own head. */}
         {hubShown
-          ? <div className="topbar-head hub-head" data-testid="hub-head"><span className="hub-head-title">{modeDef(hubMode).label}</span></div>
-          : phone ? <div className="topbar-head" ref={setHeadSlot} /> : <div className="topbar-head hub-head"><span className="hub-head-title">{modeDef(hubMode).label}</span></div>}
+          ? <div className="topbar-head hub-head" data-testid="hub-head"><span className="hub-head-title">{modeName(modeDef(hubMode))}</span></div>
+          : phone ? <div className="topbar-head" ref={setHeadSlot} /> : <div className="topbar-head hub-head"><span className="hub-head-title">{modeName(modeDef(hubMode))}</span></div>}
         {/* Every seat's usage, collapsed to the tightest remaining amount. The list of seats opens under the pill. */}
         <UsageStrip onRefresh={refreshUsage} usage={state.usage} current={active.session?.account ?? null} next={preview} grok={state.grok ?? null} phone={phone} rowSlot={stripRow} open={usageOpen !== null} onToggle={() => setUsageOpen((v) => (v ? null : 'limits'))} reauth={loginSeats} onReauth={has('authLogin') ? setAuthSeat : undefined} />
         <div className="topbar-end">
@@ -1460,7 +1467,7 @@ export function App() {
       {usageOpen && <UsageSheet onRefresh={refreshUsage} usage={state.usage} current={active.session?.account ?? null} next={preview} grok={state.grok ?? null} initialHistory={usageOpen === 'history'} onClose={() => setUsageOpen(null)} reauth={loginSeats} onReauth={has('authLogin') ? (seat) => { setUsageOpen(null); setAuthSeat(seat); } : undefined} />}
       {authSeat && <AuthTerminal seat={authSeat} title={authTitle} onClose={() => setAuthSeat(null)} onLoggedIn={() => setAuthEpoch((n) => n + 1)} />}
       {highlightsOpen && <Highlights onClose={() => setHighlightsOpen(false)} live={{ waiting: [...state.pending.map((c) => ({ sessionId: c.sessionId, kind: 'permission' as const })), ...state.questions.map((c) => ({ sessionId: c.sessionId, kind: 'question' as const }))], activity: state.activity }} engineOf={(id) => paletteSessions.find((x) => x.sessionId === id)?.engine} onOpenSession={(sessionId, cwd, title) => { setHighlightsOpen(false); if (!openById.current(sessionId)) openIn(active.id, sessionId, cwd, title); }} />}
-      {settingsOpen && <SettingsView build={buildId} defaultPermMode={state.defaultPermMode} onDefaultPermMode={(defaultPermissionMode) => send({ type: 'set_settings', defaultPermissionMode })} routingPolicy={state.routingPolicy} onRoutingPolicy={(routingPolicy) => send({ type: 'set_settings', routingPolicy })} sameVendorRotation={state.sameVendorRotation} onSameVendorRotation={(sameVendorRotation) => send({ type: 'set_settings', sameVendorRotation })} commanderEnabled={state.commanderEnabled} onCommanderEnabled={(commanderEnabled) => send({ type: 'set_settings', commanderEnabled })} autoRoute={state.autoRoute} onAutoRoute={(patch) => send({ type: 'set_settings', ...patch })} claudeAccounts={state.accounts.filter((a) => !a.retired).length} grokLocked={state.grok?.locked ?? null} onGrokUnlock={() => send({ type: 'grok_unlock' })} taskCap={has('tasks') ? (state.taskCap ?? null) : null} onTaskCap={(taskSoftCap) => send({ type: 'set_settings', taskSoftCap })} onSetup={has('setup') ? () => { setSettingsOpen(false); setSetupOpen(true); } : undefined} onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && <SettingsView build={buildId} commandAllowlist={state.commandAllowlist} onCommandAllowlist={(commandAllowlist) => send({ type: 'set_settings', commandAllowlist })} defaultPermMode={state.defaultPermMode} onDefaultPermMode={(defaultPermissionMode) => send({ type: 'set_settings', defaultPermissionMode })} routingPolicy={state.routingPolicy} onRoutingPolicy={(routingPolicy) => send({ type: 'set_settings', routingPolicy })} sameVendorRotation={state.sameVendorRotation} onSameVendorRotation={(sameVendorRotation) => send({ type: 'set_settings', sameVendorRotation })} commanderEnabled={state.commanderEnabled} onCommanderEnabled={(commanderEnabled) => send({ type: 'set_settings', commanderEnabled })} autoRoute={state.autoRoute} onAutoRoute={(patch) => send({ type: 'set_settings', ...patch })} claudeAccounts={state.accounts.filter((a) => !a.retired).length} grokLocked={state.grok?.locked ?? null} onGrokUnlock={() => send({ type: 'grok_unlock' })} taskCap={has('tasks') ? (state.taskCap ?? null) : null} onTaskCap={(taskSoftCap) => send({ type: 'set_settings', taskSoftCap })} onSetup={has('setup') ? () => { setSettingsOpen(false); setSetupOpen(true); } : undefined} onClose={() => setSettingsOpen(false)} />}
       {setupOpen && <SetupWizard activity={state.activity} onDone={() => setSetupOpen(false)} onClose={() => setSetupOpen(false)} />}
       {paletteOpen && <CommandPalette sessions={paletteSessions} actions={actions} onClose={closePalette} onOpenSession={(s) => openById.current(s.sessionId) || openIn(active.id, s.sessionId, s.cwd, s.title)}
         onOpenSessionSplit={(s) => openSplit(s.sessionId, s.cwd, s.title)}
@@ -1620,7 +1627,7 @@ export function App() {
         {hubShown && (
           // Over the terminal, which stays mounted (its panes, drafts and scroll positions survive a switch) but inert.
           <div className="hub-overlay" data-testid="hub-overlay">
-            <HubView mode={hubMode} onChangeMode={setHubMode} feed={hubFeed} pushOn={hubPushOn} onOpenTerminal={openTerminal} />
+            <HubView mode={hubMode} onChangeMode={setHubMode} feed={hubFeed} pushOn={hubPushOn} onOpenTerminal={openTerminal} onOpenSession={openSession} />
           </div>
         )}
         </div>

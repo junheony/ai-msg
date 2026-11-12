@@ -380,6 +380,7 @@ export type AppState = {
   /** 총사령탑 켜짐 (server setting); null = not known yet, or a server without it. */
   commanderEnabled: boolean | null;
   /** 자동 분배 settings (engines 자동 may pick, consented ones, Grok fast); null = not known yet / a server without them. */
+  commandAllowlist: string[] | null;
   autoRoute: { autoEngines: EngineKind[]; autoConsent: EngineKind[]; grokFast: boolean } | null;
   /** The settings' 총사령탑 turn cap (the 걸기 sheet starts there); null = not known yet. */
   commanderMaxTurns: number | null;
@@ -424,7 +425,7 @@ export function newPane(id: string): PaneState {
   return { id, session: null, items: [], activeTurnId: null, myTurns: [], awaitingStart: false, awaitingRef: null, awaitingSend: null, awaitingBehind: null, model: 'auto', modelPicked: false, efforts: { ...DEFAULT_EFFORT }, autoEffort: null, engine: 'auto', sandbox: DEFAULT_SANDBOX, attachments: [], queue: [], queuePaused: false, queueSendNow: null, runStartedAt: null, progress: null, turnRoute: null, agents: {}, bg: null, handoff: null, handoffFrom: null, prefill: null, notices: [] };
 }
 
-export const initialState: AppState = { connected: false, disconnectedSince: null, usage: null, accounts: LEGACY_ACCOUNT_LIST, projects: [], pending: [], questions: [], panes: [newPane('p0')], activePaneId: 'p0', error: null, codexAvailable: false, hermesAvailable: false, gemini: null, grok: null, pins: [], sessionIcons: {}, desktop: [], autoApprove: null, defaultPermMode: null, routingPolicy: null, sameVendorRotation: null, activity: [], unread: [], parked: {}, ready: false, recent: {}, draining: false, serverStartedAt: null, restartedAt: null, routePreview: null, commanderEnabled: null, autoRoute: null, commanderMaxTurns: null, commanders: {}, commanderRefusals: {} };
+export const initialState: AppState = { connected: false, disconnectedSince: null, usage: null, accounts: LEGACY_ACCOUNT_LIST, projects: [], pending: [], questions: [], panes: [newPane('p0')], activePaneId: 'p0', error: null, codexAvailable: false, hermesAvailable: false, gemini: null, grok: null, pins: [], sessionIcons: {}, desktop: [], autoApprove: null, defaultPermMode: null, routingPolicy: null, sameVendorRotation: null, activity: [], unread: [], parked: {}, ready: false, recent: {}, draining: false, serverStartedAt: null, restartedAt: null, routePreview: null, commanderEnabled: null, commandAllowlist: null, autoRoute: null, commanderMaxTurns: null, commanders: {}, commanderRefusals: {} };
 
 export type Action =
   | { type: 'server'; msg: ServerMessage; /** with a `history`: files sent earlier in that session (persist.ts), matched back onto its user items */ sentFiles?: SentRecord[] }
@@ -1147,6 +1148,7 @@ function applySettings(state: AppState, settings: DeckSettings | undefined): App
   if ((settings.sameVendorRotation ?? null) !== state.sameVendorRotation) state = { ...state, sameVendorRotation: settings.sameVendorRotation ?? null };
   if ((settings.commanderEnabled ?? null) !== state.commanderEnabled) state = { ...state, commanderEnabled: settings.commanderEnabled ?? null };
   if ((settings.commanderMaxTurns ?? null) !== state.commanderMaxTurns) state = { ...state, commanderMaxTurns: settings.commanderMaxTurns ?? null };
+  if (JSON.stringify(settings.commandAllowlist ?? []) !== JSON.stringify(state.commandAllowlist ?? [])) state = { ...state, commandAllowlist: settings.commandAllowlist ?? [] };
   if (settings.autoEngines && settings.autoConsent) {
     const next = { autoEngines: settings.autoEngines, autoConsent: settings.autoConsent, grokFast: settings.grokFast ?? false };
     if (JSON.stringify(next) !== JSON.stringify(state.autoRoute)) state = { ...state, autoRoute: next };

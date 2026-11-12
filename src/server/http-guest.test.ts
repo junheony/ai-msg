@@ -51,8 +51,8 @@ describe('guest role', () => {
   });
 
   it('/api/me tells the role; the guest sees only its tabs in /api/hub/status', async () => {
-    expect(await (await get('/api/me', owner)).json()).toEqual({ ok: true, role: 'owner' });
-    expect(await (await get('/api/me', guest)).json()).toEqual({ ok: true, role: 'guest', tabs: ['nexus', 'trading', 'quant'] });
+    expect(await (await get('/api/me', owner)).json()).toEqual({ ok: true, role: 'owner', edition: 'owner' });
+    expect(await (await get('/api/me', guest)).json()).toEqual({ ok: true, role: 'guest', tabs: ['nexus', 'trading', 'quant'], edition: 'owner' });
     const gs = (await (await get('/api/hub/status', guest)).json()) as { modes: Array<{ id: string }> };
     expect(gs.modes.map((m) => m.id)).toEqual(['nexus', 'trading', 'quant']);
     const os_ = (await (await get('/api/hub/status', owner)).json()) as { modes: Array<{ id: string }> };

@@ -5,6 +5,7 @@
  * fake PID, the process table is a fixture and stop is a no-op. The hub status is the frozen snapshot.
  */
 import http from 'node:http';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -118,6 +119,25 @@ await put(path.join(old, 'run.log'), 'ok\n');
 await put(path.join(old, 'REPORT.md'), '주간 요약 초안을 만들었고, 링크 검증은 일부만 했습니다.\n\nSTATUS: PARTIAL\n');
 await touch(path.join(old, 'BRIEF.md'), 3071);
 await touch(path.join(old, 'REPORT.md'), 3000);
+
+// 단계 체크포인트: a finished job that has its own worktree with real commits (so the 진행 단계 section has data)
+const stepJob = path.join(jobs, '20261112-hub-card-redesign');
+const stepWt = path.join(stepJob, 'wt');
+await fs.mkdir(stepWt, { recursive: true });
+const sh = (...a: string[]) => execFileSync('git', ['-c', 'user.name=qa', '-c', 'user.email=qa@example.com', ...a], { cwd: stepWt, stdio: 'pipe' }).toString().trim();
+sh('init', '-q', '-b', 'main');
+await put(path.join(stepWt, 'a.txt'), 'base\n'); sh('add', '.'); sh('commit', '-q', '-m', 'base');
+const stepBase = sh('rev-parse', 'HEAD');
+for (const [i, m] of ['1단계: 카드 뼈대와 접힘 영역을 새로 짜고 긴 제목도 두 줄로 줄바꿈되게 했습니다', '2단계: 폰(390)에서 버튼 줄이 옆 칸과 겹치지 않게 정리', '3단계: 화면 자가검증 결과와 샷 경로를 보고서에 연결'].entries()) {
+  await put(path.join(stepWt, `f${i}.txt`), `${m}\n`); sh('add', '.'); sh('commit', '-q', '-m', m);
+}
+await put(path.join(stepJob, 'BRIEF.md'), '# 허브 카드 개편\n\n1. 카드 뼈대를 새로 짠다\n2. 폰 화면에서 겹침을 없앤다\n3. 화면 검증 결과를 보고서에 붙인다\n');
+await put(path.join(stepJob, 'PROGRESS.md'), '- [x] 카드 뼈대를 새로 짠다\n- [x] 폰 화면에서 겹침을 없앤다\n- [ ] 화면 검증 결과를 보고서에 붙인다\n');
+await put(path.join(stepJob, 'account.txt'), 'a\n');
+await put(path.join(stepJob, 'run.log'), 'done.\n');
+await put(path.join(stepJob, 'REPORT.md'), '# 허브 카드 개편\n\n카드와 폰 배치를 고쳤습니다.\n\nSTATUS: DONE\n');
+await put(path.join(stepJob, 'msg-job.json'), JSON.stringify({ launchedBy: 'msg', engine: 'claude', account: 'a', mode: 'msg', title: '허브 카드 개편', cwd: stepWt, brief: '허브 카드 개편', pid: 999991, procStart: '1', startedAt: ago(75), worktree: { path: stepWt, branch: 'job/20261112-hub-card-redesign', base: stepBase } }, null, 2));
+await touch(path.join(stepJob, 'REPORT.md'), 20);
 
 const wt = path.join(home, 'ai-msg-mini-widget');
 await put(path.join(wt, 'REPORT.md'), '# 잠금화면 위젯\n\n위젯 토큰 회전을 붙였습니다.\n\nSTATUS: DONE\n');

@@ -477,7 +477,7 @@ describe('/api/hub/ctl over HTTP', () => {
     await w('tr1', { mode: 'trading', title: 'enable' });
     const procs = new Map<number, ProcInfo>();
     const controls = createControls({
-      root, home, token: TOKEN, modes: HUB_MODE_IDS, seats: () => [],
+      root, home, token: TOKEN, modes: HUB_MODE_IDS, seats: () => [], sessionOf: (cwd) => (cwd.startsWith(home) ? 'sess-of-run' : null),
       approvals: createApprovals({ root }),
       tasks: createBotTasks({ root }),
       jobs: createJobs({ home, secrets: [TOKEN], pickClaude: async () => 'b', proc: async (p) => procs.get(p) ?? null, kill: () => undefined, spawnDetached: async (argv, o) => { spawnedN++; const pid = 7000 + spawnedN; procs.set(pid, { pid, alive: true, startTime: 's', cwd: o.cwd, cmdline: argv.join('\0'), cgroup: '' }); return pid; } }),
@@ -555,6 +555,7 @@ describe('/api/hub/ctl over HTTP', () => {
     const res = await fetch(`${base}/api/hub/ctl/runs`, { headers: { cookie } });
     const { runs } = (await res.json()) as { runs: { id: string; pids: { pid: number }[] }[] };
     const r = runs[0]!;
+    expect(runs.some((x) => (x as { sessionId?: string }).sessionId === 'sess-of-run')).toBe(true);
     expect((await post(`/api/hub/ctl/runs/${r.id}/stop`, { pid: 1 })).status).toBe(404);
     expect((await post(`/api/hub/ctl/runs/${r.id}/stop`, { pid: r.pids[0]!.pid })).status).toBe(200);
     expect((await fetch(`${base}/api/hub/ctl/runs/jobs:..%2Fetc/log`, { headers: { cookie } })).status).toBe(404);

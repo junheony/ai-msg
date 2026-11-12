@@ -106,6 +106,7 @@ import { MiniTracker } from './mini/MiniTracker';
 import { createMiniStatus } from './mini/status';
 import { WidgetTokenStore } from './mini/widgetToken';
 import { GEMINI_ACCOUNTS, GROK_ACCOUNTS, geminiStateDir, type GeminiAccount, type GrokAccount } from '../shared/accounts';
+import { parseEdition } from '../shared/edition';
 import type { PermMode } from '../shared/permission';
 import type { GrokStatus, ServerMessage } from '../shared/protocol';
 
@@ -335,7 +336,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       defaultPermissionMode: () => settings.get().defaultPermissionMode,
       routingPolicy: () => settings.get().routingPolicy,
       sameVendorRotation: () => settings.get().sameVendorRotation,
-      autoRoute: () => { const c = settings.get(); return { autoEngines: c.autoEngines, autoConsent: c.autoConsent, grokFast: c.grokFast }; },
+      commandAllowlist: () => settings.get().commandAllowlist, autoRoute: () => { const c = settings.get(); return { autoEngines: c.autoEngines, autoConsent: c.autoConsent, grokFast: c.grokFast }; },
       devCommanderGate: cfg.devCommanderGate,
       routeLog: (line) => console.log(line),
       onPermissionMode: (sessionId, mode) => notifyPermissionMode(sessionId, mode),
@@ -487,7 +488,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       // NEXUS 시스템 · AWS 수집기/노드: the manual producer's local sanitized snapshot (DECK_AWS_HEALTH_SNAPSHOT overrides the file); read-only, no SSH/S3.
       awsHealth: createAwsHealthService({ file: process.env.DECK_AWS_HEALTH_SNAPSHOT || DEFAULT_AWS_HEALTH_FILE(cfg.home) }),
       // 승인함 · 다음 작업 · 실행 관리 (~/.msg queues, ~/jobs); DECK_HUB_CONTROLS=0 leaves the hub read-only.
-      ...(process.env.DECK_HUB_CONTROLS === '0' ? {} : { controls: createHubControlsLive({ home: cfg.home, token, usage: () => usage.snapshot(), hubStatus: () => hubStatus.status() }) }),
+      ...(process.env.DECK_HUB_CONTROLS === '0' ? {} : { controls: createHubControlsLive({ home: cfg.home, token, usage: () => usage.snapshot(), hubStatus: () => hubStatus.status(), sessionOf: (cwd) => index.sessions().filter((s) => s.cwd === cwd && !s.archived).sort((a, b) => b.lastModified - a.lastModified)[0]?.sessionId ?? null }) }),
     };
     // The 개요 record must not depend on someone watching: a pass every 5 minutes keeps an unwatched day (and a 장애 that
     // came and went at night) in hub-history.json. It is the shared cached pass, so an open hub adds no extra work.
@@ -504,7 +505,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       status: createMiniStatus({ tracked: () => miniTracker.list(), running: () => ws.running(), usage: () => usage.snapshot(), accounts, hub: hub.status, titleOf: (sessionId) => (index.lookup(sessionId)?.title ?? index.codexOwned(store.codexEntries()).find((e) => e.sessionId === sessionId)?.title ?? store.get(sessionId)?.title) || null, home: cfg.home }),
       widgetToken: new WidgetTokenStore(path.join(cfg.configDir, 'widget-token')),
     };
-    const realHandler = createRequestHandler({ hub, research: createResearchService(researchDir(cfg.home)), designRefs: createDesignRefsService(designRefsFile(cfg.home)), blog: createBlogService(blogPaths(cfg.home)), artist: createArtistService(artistDir(cfg.home)), stable: createStableService(stablePaths(cfg.home)), org: createOrgService(orgDir(cfg.home)), orgAct: { run: liveOrgActRunner({ root: orgDir(cfg.home) }), log: orgActLog(path.join(cfg.home, '.msg', 'msg-actions.log')) }, mini, guest, token, uiDir: cfg.uiDir, build: () => liveBuildId(cfg.uiDir), version: packageVersion(), usage, refreshUsage: async () => { await codexUsage.pollOnce(); await usage.pollOnce(); }, index, devOrigins: cfg.devOrigins, extraHosts, extraSessions: () => store.codexEntries(), attachments, home: cfg.home, onIndexChanged: () => notifyIndex(), pins, sessionIcons, memory, meta, search, files, commands, push: { notifier: push, store: pushSubs }, forks: runner, trash: runner, usageHistory, highlights: events, serverUpdate, setup, authLogin });
+    const realHandler = createRequestHandler({ edition: parseEdition(process.env.MSG_EDITION), hub, research: createResearchService(researchDir(cfg.home)), designRefs: createDesignRefsService(designRefsFile(cfg.home)), blog: createBlogService(blogPaths(cfg.home)), artist: createArtistService(artistDir(cfg.home)), stable: createStableService(stablePaths(cfg.home)), org: createOrgService(orgDir(cfg.home)), orgAct: { run: liveOrgActRunner({ root: orgDir(cfg.home) }), log: orgActLog(path.join(cfg.home, '.msg', 'msg-actions.log')) }, mini, guest, token, uiDir: cfg.uiDir, build: () => liveBuildId(cfg.uiDir), version: packageVersion(), usage, refreshUsage: async () => { await codexUsage.pollOnce(); await usage.pollOnce(); }, index, devOrigins: cfg.devOrigins, extraHosts, extraSessions: () => store.codexEntries(), attachments, home: cfg.home, onIndexChanged: () => notifyIndex(), pins, sessionIcons, memory, meta, search, files, commands, push: { notifier: push, store: pushSubs }, forks: runner, trash: runner, usageHistory, highlights: events, serverUpdate, setup, authLogin });
     const ws = attachWebSocket(servers, { guest, holders, grokHomes: cfg.grokBin ? cfg.grokHomes : null, build: () => liveBuildId(cfg.uiDir), token, devOrigins: cfg.devOrigins, runner, index, usage, store, extraHosts, codexAvailable: codex !== null, hermesAvailable: hermes !== null, accounts, geminiStatus, grokStatus, grokUnlock: () => grokEngineLock.unlock(), cwdRoots: cfg.cwdRoots, pins, sessionIcons, settings, notify: (m) => { push.notify(m); events.record(m); resume.observe(m); watch.observe(m); commander.observe(m); miniTracker.observe(m); }, onUserSend: (sessionId) => { watch.userSent(sessionId); commander.userIntervened(sessionId); }, commander, retryDue: (sessionId) => watch.retryDue(sessionId), attachments, meta, acceptedRefs: new AcceptedRefs(path.join(cfg.configDir, 'accepted-refs.json')), activityFile: path.join(cfg.configDir, 'activity.json'), tasks, pushTask: (p) => { void push.sendAll(p); }, setup: { needed: () => setupStore.needed() }, hub: hub.status });
     cleanup.push(() => ws.close());
     notifyIndex = () => ws.broadcastIndex();
