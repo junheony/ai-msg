@@ -1,9 +1,37 @@
-STATUS: DONE (머지 완료, 배포는 큐 대기 — 직접 재시작 안 함)
-커밋: 7b302c66 (fix/decomp-readable-20261112, main 위로 rebase)
-머지: main 에 fast-forward 완료 · 배포 큐 id mwcn6a1n-1 · ETA 최대 20분(진행 세션 없을 때 우선)
-바뀐 것: 운전 역분해 화면만. ①한 줄 결론(18–20px) ②오늘 신호 4종 큰 숫자 카드 ③예측 성적표(날짜 선택·유형 탭) 순서. 설명 2문단+3줄은 "이 화면 읽는 법"으로 접힘, 120행 사건표만 접히고 종류별 건수(32/58/30)는 항상 보임. 값이 하나도 없는 열은 숨김, 빈 칸은 '—' 대신 비움. 규칙 카드는 큰 숫자만 보이고 조건 글은 "조건 보기"로 접힘. 글자 본문·표 13–14px↑, 라벨 12px↑, 핵심 숫자 16–28px 굵게. 원인: 카드가 어두운 색을 직접 박아 밝은 패널에서 글씨가 안 보였음 → 타점(edge) 패널과 같은 --glass/--fs 토큰으로 교체.
-스크린샷(라이브 데이터, 9320 오너 화면 API + 이 커밋 빌드): out/before-1440.png out/after-1440.png out/before-390.png out/after-390.png (둘 다 가로 스크롤 0)
-남은 것: 사건표(펼침) 390 화면은 눈으로 안 봄 · 곁가지 변경: CrimeDriver.test.tsx 를 새 화면에 맞게 고침 · 남긴 프로세스: 없음
+STATUS: DONE
+승인 대기: 20261111T151122Z-blog-naver-rules-sync-published-blog-pip
+main 위로 재정렬하고 Grok 종료 테스트의 시간 의존 실패를 고쳤습니다. 전체 6,834개·Python 7개 테스트, 타입 검사, 빌드가 통과했습니다.
+결론: 로컬 수리·검증 완료. 머지·재시작은 브리프대로 msg-autopilot의 다음 주기에 인계합니다. 같은 브랜치의 기존 승인 요청을 재사용합니다.
 
-검증: tsc 에러 0 · `npx vitest run` 전체 Tests 6704 passed, 2 failed (loop.test 1건=rebase 후 단독 재실행 통과, CrimeDriver 1건=고쳐서 통과) · 수정 후 `vitest run src/ui/hub/pump` Tests 14 passed (14) · `npm run build` 성공 · 전체 vitest 를 최종 커밋으로 다시 돌리진 않음.
-다음 개선 제안: 오늘 신호가 사건표/성적표와 어떻게 이어지는지(신호→24h 채점 결과)를 카드 클릭으로 바로 필터하게 하고, 이 화면의 스크린샷+가독성 점검(글자 크기·겹침)을 자동 잡으로 돌려 사람이 확인하지 않게 하기.
+변경:
+- `src/server/engine/GrokEngine.test.ts`: 2.8초 이내라는 실행시간 조건을 실제 SIGKILL 종료 신호 확인으로 대체. 기존 SIGTERM 전달·프로세스 사망·성공·notice 없음 검증과 timeout은 유지. 실제 ChildProcess 타입 확인은 테스트 내부로 한정.
+- `BRIEF.md`: 작업 지시 원문 보존.
+- `REPORT.md`: 다른 작업의 낡은 보고를 이번 수리·검증 결과로 교체.
+- 기존 `scripts/blog/` 3개·`tests/blog/` 2개 파일은 rebase 과정에서 그대로 보존.
+곁가지 변경 이유: 블로그 외 Grok 테스트 1건이 전체 검사 실패 원인이어서 수정이 필요했습니다. 제품 코드·UI 변경은 없습니다.
+
+요구 대조:
+- `git rebase main` → 했다 — 최신 기준 `b98081dafb973e93e683b871a6f957752522cbcb` 위로 충돌 없이 rebase; 기존 블로그 커밋은 `0a0c3fe4356293b35ecbb8091711bbae60356119`. `evidence/rebase-latest.txt`.
+- `npm test` 통과 → 했다 — 표시만 verbose로 설정한 전체 실행, `Test Files  534 passed (534)`, `Tests  6834 passed (6834)`, `exit=0`. 재시도·제외 옵션 없음.
+- `npm run typecheck` 통과 → 했다 — `exit=0`, 타입 오류 없음.
+- `npm run build` 통과 → 했다 — `✓ built in 52.67s`, 번들 크기 검사 포함 `exit=0`.
+- 수리 커밋 → 했다 — `fcdd84eb340df6620af7513c62c42a71edafe87e` (로컬 `loop/202611120009`).
+- BRIEF 원문·REPORT·증거 보존 → 했다 — `BRIEF.md`, 이 파일, `/home/max/jobs/20261113-loop-202611120009-main/REPORT.md`, 아래 evidence.
+- main 머지·push·배포·서비스 재시작 → 안 했다 — 브리프가 금지하고 msg-autopilot에 맡김. 기존 승인 ID를 둘째 줄에 기재.
+- main 체크아웃·다른 워크트리·트레이딩 제어·키·원장 변경 → 안 했다 — 작업 브랜치의 테스트·문서만 수정.
+- dev/preview/watch 정리 → 했다 — 해당 서버는 시작하지 않았고 검사·위임 프로세스는 종료.
+
+테스트: `npm test -- --reporter=verbose` → `Test Files  534 passed (534)` / `Tests  6834 passed (6834)` / `exit=0`
+테스트: `npm run typecheck` → `exit=0`
+테스트: `npm run build` → `✓ built in 52.67s` / `exit=0`
+테스트: `python3 -m pytest tests/blog -q` → `7 passed in 1.17s` / `exit=0`
+테스트: `git diff --check` → 출력 없음, 종료 코드 0.
+증거: `/home/max/jobs/20261113-loop-202611120009-main/evidence/{test,typecheck,build,python-tests,rebase-latest,approval}.txt`.
+실패 기록: `test-before-fix.txt`는 `expected 3719 to be less than 2800` 1건(나머지 6,777개 통과). 최초 하네스 중단, 동시 검사 중 중단, 중간 타입 오류 로그도 같은 evidence에 보존. 최종 검사는 수정 후 순차 실행해 모두 통과.
+
+커밋: fcdd84eb340df6620af7513c62c42a71edafe87e (/home/max/ai-msg-loop-202611120009; 테스트 수리·BRIEF). 이 REPORT는 후속 문서 커밋으로 기록.
+스크린샷: 없음 — 제품 UI 변경 없음.
+남긴 프로세스: 없음
+남은 것: 기존 승인 요청 pending; 머지·재시작은 msg-autopilot 담당.
+다음 개선 제안: msg-autopilot의 검증 실행을 호스트 공용 큐로 직렬화하고, 테스트 현재 파일·진행 수·종료 코드·기준 커밋을 60초마다 evidence에 기록한다. 검증 기준: 동시 요청 2개에서도 무거운 검사 1개만 실행되고, 종료/중단 시 잠금이 해제되며, 하네스 중단을 assertion 실패와 구분해 다음 작업에 자동 인계한다.
+STATUS: DONE
