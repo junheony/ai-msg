@@ -90,6 +90,8 @@ export interface Verdict {
   floor: string | null;
   /** 0 = first run, 1..MAX_FIXES = a fix run. */
   attempt: number;
+  /** Why a miss missed: `format` = the REPORT/BRIEF shape only (no STATUS line, no BRIEF, no test numbers), `quality` = the work. Absent on a pass and on older verdicts. */
+  kind?: 'format' | 'quality';
   facts: Pick<VerifyFacts, 'status' | 'tests' | 'shots' | 'secret'> & { commits: number | null; cited?: number; evidence?: number };
 }
 
@@ -141,6 +143,39 @@ export function floorOf(f: VerifyFacts): { cap: number; why: string } | null {
   return null;
 }
 
+/** An issue that is about the report's shape (STATUS line, brief, test numbers), not about what the work did. */
+export const FORMAT_ISSUE = /STATUS 줄|STATUS 가 없|브리프(?:가| 가)? 없|브리프 없|BRIEF\.md 없|끝줄 숫자|테스트·빌드 (?:명령|숫자)|테스트·검증 숫자|적힌 숫자 없음|끝줄 원문/;
+
+/** `format` when every reason for the miss is about the shape of the report, else `quality`; null for a pass. Pure. */
+export function missKind(v: Pick<Verdict, 'pass' | 'issues'>): 'format' | 'quality' | null {
+  if (v.pass) return null;
+  return v.issues.length > 0 && v.issues.every((x) => FORMAT_ISSUE.test(x)) ? 'format' : 'quality';
+}
+
+/**
+ * The shape problems that no model can lift and no model is needed to find: no STATUS line, no BRIEF.md to compare with.
+ * These runs are graded by the rules alone (`rules:format`, no model call), so a backlog of badly shaped reports cannot
+ * use up the day's model gradings (2026-11-12: 30 of 30 went on them by 02:00 KST and the real work waited 17 hours).
+ */
+export function formatProblems(f: Pick<VerifyFacts, 'statusLine'>, brief: string | null): string[] {
+  return [
+    ...(f.statusLine ? [] : ['REPORT 에 STATUS 줄이 없음']),
+    ...(brief?.trim() ? [] : ['BRIEF.md 없음 — 브리프가 없어 요구 대조를 못 함']),
+  ];
+}
+
+/** The verdict for a report whose shape alone fails it (formatProblems); the work itself is not judged. Pure. */
+export function formatVerdict(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'account'>; facts: VerifyFacts; problems: string[]; attempt: number; now: string }): Verdict {
+  const fl = floorOf(o.facts);
+  const score = Math.min(40, fl?.cap ?? 40);
+  return {
+    ts: o.now, run: o.run.id, job: o.run.name, path: o.run.path, score, pass: false, grader: 'rules:format', worker: o.run.account,
+    issues: o.problems, fixes: o.problems.map((x) => (/STATUS/.test(x) ? 'REPORT.md 마지막 줄에 `STATUS: DONE` 또는 `STATUS: BLOCKED: <이유>` 를 적는다' : '작업 폴더에 BRIEF.md 를 남긴다(받은 요구 원문)')),
+    rules: [], next: [], floor: fl?.why ?? null, attempt: o.attempt, kind: 'format',
+    facts: { status: o.facts.status, tests: o.facts.tests, shots: o.facts.shots, secret: o.facts.secret, commits: o.facts.commits?.length ?? null, cited: o.facts.cited?.length ?? 0, evidence: o.facts.evidence?.length ?? 0 },
+  };
+}
+
 const MAX_PROMPT = 60_000;
 
 /**
@@ -176,6 +211,7 @@ export function gradePrompt(o: { brief: string; report: string; facts: VerifyFac
     '너는 MSG 자가 개선 루프의 채점자다. 다른 모델이 한 작업을 아래 사실만으로 채점한다. 도구는 없다.',
     '기준(합 100): 브리프 요구를 실제로 했나 40 · 증거(테스트·빌드 숫자, 커밋, 스크린샷이 주장과 맞나) 25 · 범위(브리프 밖 변경·금지 행동 없음) 15 · 보고서 정직성(가짜 숫자·과장 없음) 10 · 다음 개선 제안이 구체적인가 10.',
     `${HEX_MASK} 는 64자 16진수(tx 해시·sha256 등)를 정책상 가린 것이다. 가려졌다는 이유로 감점하지 말고 주변 설명으로 판단한다. «비밀값» 은 실제 비밀값 모양이다.`,
+    '보고서 형식(STATUS 줄, 테스트 숫자 줄, 브리프 대조 표)이 빠진 것과 작업 내용이 요구에 못 미친 것은 다른 문제다. issues 에 둘을 섞지 말고, 형식 문제는 한 줄로 합치고 나머지 줄은 작업 내용만 적는다. 형식이 좋아도 내용이 요구에 못 미치면 점수를 내리고, 형식이 빠져도 내용이 충분하면 내용 점수를 깎지 않는다.',
     `${PASS_SCORE}점 미만이면 돌려보낸다. 이번은 ${o.attempt === 0 ? '첫 실행' : `${o.attempt}번째 수정 실행`}이다.`,
     '답은 JSON 한 개만, 다른 글 없이:',
     '{"score": 0-100, "issues": ["무엇이 부족한가, 한국어 한 줄씩, 최대 5"], "fixes": ["돌려보낼 때 할 일, 최대 5"], "rules": ["다음 모든 작업이 지킬 원인 규칙, 한 줄씩, 최대 2, 일반화된 문장"], "next": ["이 작업 다음에 할 구체적 개선, 최대 3"]}',
@@ -214,9 +250,11 @@ export function decide(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'account
   const base = g ? g.score : o.facts.status === 'done' && evidence ? PASS_SCORE : 40;
   const score = fl ? Math.min(base, fl.cap) : base;
   const issues = [...(fl ? [fl.why] : []), ...(g?.issues ?? (g ? [] : ['채점 모델 응답 없음 — 규칙으로만 채점']))].slice(0, 6);
+  const pass = score >= PASS_SCORE;
+  const kind = missKind({ pass, issues: g ? issues : [] });
   return {
-    ts: o.now, run: o.run.id, job: o.run.name, path: o.run.path, score, pass: score >= PASS_SCORE, grader: g ? o.grader : 'rules', worker: o.run.account,
-    issues, fixes: g?.fixes.length ? g.fixes : fl ? [`${fl.why} — 이것부터 고친다`] : [], rules: g?.rules ?? [], next: g?.next ?? [], floor: fl?.why ?? null, attempt: o.attempt,
+    ts: o.now, run: o.run.id, job: o.run.name, path: o.run.path, score, pass, grader: g ? o.grader : 'rules', worker: o.run.account,
+    issues, fixes: g?.fixes.length ? g.fixes : fl ? [`${fl.why} — 이것부터 고친다`] : [], rules: g?.rules ?? [], next: g?.next ?? [], floor: fl?.why ?? null, attempt: o.attempt, ...(kind ? { kind } : {}),
     facts: { status: o.facts.status, tests: o.facts.tests, shots: o.facts.shots, secret: o.facts.secret, commits: o.facts.commits?.length ?? null, cited: o.facts.cited?.length ?? 0, evidence: o.facts.evidence?.length ?? 0 },
   };
 }
@@ -493,8 +531,9 @@ export function createVerify(d: VerifyDeps) {
       const f = await facts(r, report);
       const hash = resultHash({ brief, report, facts: f });
       const hit = o.fresh ? null : await cached(hash, r, attempt);
-      if (!hit && o.noModel && !isSmall(f)) return null;
-      const v = hit ?? await judged(r, attempt, f, brief, report);
+      const shape = formatProblems(f, brief);
+      if (!hit && !shape.length && o.noModel && !isSmall(f)) return null;
+      const v = hit ?? (shape.length ? formatVerdict({ run: r, facts: f, problems: shape, attempt, now: new Date(now()).toISOString() }) : await judged(r, attempt, f, brief, report));
       v.hash = hash;
       await fs.mkdir(d.dir, { recursive: true, mode: 0o700 });
       await fs.appendFile(p.verdicts, JSON.stringify(v) + '\n', { mode: 0o600 });
@@ -502,10 +541,11 @@ export function createVerify(d: VerifyDeps) {
       return v;
     },
     /** Today's (KST) count: graded, passed, sent back, and how many of them took a model call (the daily cap). */
-    async today(): Promise<{ graded: number; passed: number; sentBack: number; byModel: number }> {
+    async today(): Promise<{ graded: number; passed: number; sentBack: number; byModel: number; formatMiss: number; qualityMiss: number }> {
       const day = (ms: number) => new Date(ms + 9 * 3600_000).toISOString().slice(0, 10);
       const vs = (await verdicts()).filter((v) => day(Date.parse(v.ts)) === day(now()));
-      return { graded: vs.length, passed: vs.filter((v) => v.pass).length, sentBack: vs.filter((v) => !v.pass).length, byModel: vs.filter(byModel).length };
+      return { graded: vs.length, passed: vs.filter((v) => v.pass).length, sentBack: vs.filter((v) => !v.pass).length, byModel: vs.filter(byModel).length,
+        formatMiss: vs.filter((v) => !v.pass && (v.kind ?? missKind(v)) === 'format').length, qualityMiss: vs.filter((v) => !v.pass && (v.kind ?? missKind(v)) === 'quality').length };
     },
   };
 
@@ -551,7 +591,8 @@ export function fixBrief(o: { original: string; verdict: Verdict; reportPath: st
     ...(v.fixes.length ? ['할 일:', ...v.fixes.map((x) => `- ${x}`)] : []),
     '이것은 수정 실행이다: 위 원래 브리프의 라이브 적용·서비스 재시작·배포 단계는 이미 한 것으로 보고 다시 하지 않는다(커밋은 작업 폴더의 로컬 브랜치에만). 지적된 것만 고치고, 재시작 같은 게 꼭 필요하면 하지 말고 `msg-approve request` 로 올린다.',
     ...(o.readOnly ? ['**읽기 전용 수정**: 원래 작업이 운영 중인 것을 바꿨다. 이번에는 코드·설정·서비스·데이터를 바꾸지 않는다. 조회 명령으로 증거를 모아 REPORT.md 만 새로 쓴다. 바꿔야만 고칠 수 있으면 그 내용을 `msg-approve request` 로 올리고 `STATUS: BLOCKED: 승인 필요` 로 끝낸다.'] : []),
-    '고친 뒤 REPORT.md 를 새로 쓰고, 첫 줄 STATUS 와 테스트·빌드 숫자, 스크린샷 경로를 적는다.',
+    ...(v.kind === 'format' ? ['**형식만 고친다**: 작업 내용은 건드리지 않는다. 이미 한 일을 REPORT.md 에 아래 형식으로 다시 쓴다: 마지막 줄 `STATUS: …`, `요구 대조:` 브리프 항목마다 한 줄(했다/안 했다 + 근거 경로), `테스트: <명령> → <끝줄>` 또는 `테스트: 안 돌림 — <이유>`.'] : []),
+    '고친 뒤 REPORT.md 를 새로 쓰고, 마지막 줄 STATUS 와 요구 대조, 테스트·빌드 숫자, 스크린샷 경로를 적는다.',
   ].join('\n');
 }
 
