@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AwsHealthView } from '../../../shared/aws-health-types';
-import { CH_KO, NODE_KO, collectorView, envelope, fmtAge, fmtKst, fmtNum, nexusView, nodeRows, unclaimedKeys, type Cell, type Tone } from './awsHealth';
+import { CH_KO, NODE_KO, channelSummary, channelTitle, channelsTone, chNeedsLook, collectorView, envelope, fmtAge, fmtKst, fmtNum, nexusView, nodeRows, unclaimedKeys, type Cell, type Tone } from './awsHealth';
 import './aws-health.css';
 
 export const AWS_HEALTH_URL = '/api/hub/aws-health';
@@ -134,7 +134,7 @@ function Body({ v, netErr }: { v: AwsHealthView; netErr: string | null }) {
 function Collector({ m, asOf }: { m: Record<string, import('../../../shared/aws-health-types').AwsMetric>; asOf: string }) {
   const c = collectorView(m);
   const cc = c.channelCounts;
-  const chTone: Tone = cc.stopped ? 'bad' : cc.lagging || cc.unknown ? 'warn' : c.channels.length ? 'ok' : 'dim';
+  const chTone: Tone = channelsTone(cc, c.channels.length);
   return (
     <article className="nxa-box" id="aws-collector" data-testid="aws-collector">
       <h3>오더북 수집기 <small>AWS collector · 관측 <Kst iso={asOf} /></small></h3>
@@ -148,29 +148,43 @@ function Collector({ m, asOf }: { m: Record<string, import('../../../shared/aws-
         </tbody></table></div>
       ) : <p className="nxa-note">coverage 지표 없음/오류 — 거래소 표를 그리지 않는다.</p>}
       {c.gaps.stoppedExchanges.length ? <p className="nxa-note warn">파일 기준 1시간 넘게 멈춘 거래소: {c.gaps.stoppedExchanges.join(', ')}</p> : null}
-      <h4>채널 {c.channels.length}개 <Pill tone={chTone}>실시간 {cc.live} · 지연 {cc.lagging} · 멈춤 {cc.stopped}{cc.unknown ? ` · 모름 ${cc.unknown}` : ''}</Pill> <small>실시간 = 파일 지연 &lt;60s ∧ 스트림 최대 나이 ≤300s · 관측 <Kst iso={c.chAsOf} /></small></h4>
+      <h4 className="nxa-ch-h">수집 채널 {c.channels.length}개 <Pill tone={chTone}>{channelSummary(cc)}</Pill> <small>관측 <Kst iso={c.chAsOf} /></small></h4>
+      <p className="nxa-note nxa-ch-rule">시세 채널은 파일이 1분 안에 갱신되면 실시간, 1시간 넘게 멈추면 멈춤이다. 파일은 갱신되는데 일부 심볼만 5분 넘게 조용하면 「일부 심볼 조용」이다. 이벤트 채널(상장·공지)은 일이 있을 때만 파일을 써서 12시간 안이면 대기, 24시간 안이면 주의, 그보다 오래되면 멈춤으로 본다.</p>
       {(() => {
-        const attention = c.channels.filter((r) => r.status !== 'live');
-        const live = c.channels.filter((r) => r.status === 'live');
+        const attention = c.channels.filter((r) => chNeedsLook(r.status));
+        const calm = c.channels.filter((r) => !chNeedsLook(r.status));
         const table = (rows: typeof c.channels, testid: string) => (
-          <div className="nxa-tw"><table className="nxa-t" data-testid={testid}><thead><tr><th>채널</th><th>상태</th><th>파일 지연</th><th>스트림 최대 나이</th><th>재연결(누적)</th><th>갭</th><th>쓰는 중</th></tr></thead><tbody>
-            {rows.map((r) => <tr key={r.name} className={r.tone}><td>{r.name}</td><td><Pill tone={r.tone}>{CH_KO[r.status]}</Pill>{r.error ? <small> {r.error}</small> : null}</td><td>{fmtAge(r.fileLagS)}</td><td>{fmtAge(r.streamAgeS)}</td><td>{r.reconnects === null ? '—' : fmtNum(r.reconnects)}</td><td>{r.gaps === null ? '—' : fmtNum(r.gaps)}</td><td>{r.inProgress === null ? '—' : r.inProgress ? '○' : '×'}</td></tr>)}
+          <div className="nxa-tw"><table className="nxa-t nxa-ch" data-testid={testid}><thead><tr><th>채널</th><th>상태</th><th>마지막 파일</th><th>가장 오래 조용한 심볼</th><th>재연결(누적)</th><th>끊긴 구간</th></tr></thead><tbody>
+            {rows.map((r) => (
+              <tr key={r.name} className={r.tone} data-status={r.status} data-channel={r.name}>
+                <td title={r.name}>{r.title}</td>
+                <td className="st">
+                  <Pill tone={r.tone}>{CH_KO[r.status]}</Pill>{r.error ? <small title={r.error}> 읽기 오류</small> : null}
+                  {r.status === 'quiet' ? <small className="nxa-quiet" data-testid="aws-quiet-list">{r.quiet.length ? `조용한 묶음 ${r.quiet.length}개: ${r.quiet.join(', ')}` : '어느 심볼인지는 수집기 기록에 없음'}</small> : null}
+                </td>
+                <td>{r.fileLagS === null ? '—' : `${fmtAge(Math.max(0, r.fileLagS))} 전`}</td>
+                <td>{r.kind === 'events' || r.streamAgeS === null ? '—' : `${fmtAge(r.streamAgeS)} 전`}</td>
+                <td>{r.reconnects === null ? '—' : `${fmtNum(r.reconnects)}회`}</td>
+                <td>{r.gaps === null ? '—' : `${fmtNum(r.gaps)}개`}</td>
+              </tr>
+            ))}
           </tbody></table></div>
         );
+        const calmLabel = [cc.live ? `실시간 ${cc.live}` : '', cc.idle ? `이벤트 대기 ${cc.idle}` : ''].filter(Boolean).join(' · ');
         return (
           <>
-            {attention.length ? table(attention, 'aws-channels-attention') : c.channels.length ? <p className="nxa-note ok">멈춤·지연·모름 채널 없음 — 전부 실시간 기준 안.</p> : <p className="nxa-note">channels 지표 없음/오류 — 채널 표를 그리지 않는다.</p>}
-            {live.length ? (
+            {attention.length ? table(attention, 'aws-channels-attention') : c.channels.length ? <p className="nxa-note ok">살펴볼 채널 없음 — 모두 실시간이거나 이벤트 대기.</p> : <p className="nxa-note">채널 정보가 스냅샷에 없거나 읽지 못했다 — 채널 표를 그리지 않는다.</p>}
+            {calm.length ? (
               <details className="nxa-fold">
-                <summary>실시간 채널 {live.length}개 펼치기</summary>
-                {table(live, 'aws-channels-live')}
+                <summary>정상 채널 {calm.length}개 펼치기 ({calmLabel})</summary>
+                {table(calm, 'aws-channels-live')}
               </details>
             ) : null}
           </>
         );
       })()}
-      {c.gaps.highReconnects.length || c.gaps.streamOld.length ? (
-        <p className="nxa-note">알려진 틈: 재연결 많은 스트림 {c.gaps.highReconnects.length}개({c.gaps.highReconnects.slice(0, 4).map((g) => `${g.name} ${fmtNum(g.reconnects)}`).join(', ')}{c.gaps.highReconnects.length > 4 ? ' …' : ''}) · 스트림 300s 넘게 조용 {c.gaps.streamOld.length}개({c.gaps.streamOld.map((g) => `${g.name} ${fmtAge(g.ageS)}`).join(', ')}) — 재연결은 프로세스 시작 후 누적, 원인은 스냅샷에 없음</p>
+      {c.gaps.highReconnects.length ? (
+        <p className="nxa-note">재연결이 많은 채널 {c.gaps.highReconnects.length}개: {c.gaps.highReconnects.slice(0, 4).map((g) => `${channelTitle(g.name)} ${fmtNum(g.reconnects)}회`).join(', ')}{c.gaps.highReconnects.length > 4 ? ' 외' : ''} — 프로세스 시작 뒤 누적 횟수, 원인은 스냅샷에 없음.</p>
       ) : null}
       <Evidence cells={c.evidence} label="수집기" />
     </article>

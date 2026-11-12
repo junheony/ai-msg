@@ -1,6 +1,6 @@
 /** 「한눈에」 카드 띠의 순수 계산 — 기존 API 응답만 읽는다(수·상태 로직 새로 만들지 않음). 테스트 sysOverview.test.ts */
 import type { AwsHealthView } from '../../../shared/aws-health-types';
-import { collectorView, nodeRows, NODE_KO, type Tone } from './awsHealth';
+import { channelSummary, channelsTone, collectorView, nodeRows, NODE_KO, type Tone } from './awsHealth';
 
 export type Card = { key: string; label: string; value: string; sub: string; tone: Tone; href: string; title: string };
 
@@ -55,6 +55,6 @@ export function awsCards(v: AwsHealthView | null, err: string | null): Card[] {
   const k = c.channelCounts;
   return [
     { key: 'nodes', label: 'AWS 노드', value: nodes.map((r) => `${r.label} ${NODE_KO[r.status]}`).join(' · ') || '노드 없음', sub: `${nodes.length}개 노드${oldNote}`, tone: v.freshness === 'fresh' ? worst(nodes.map((r) => r.tone)) : 'warn', href: nodesHref, title: '수집·노드 뷰 — ETH·Base·BSC 노드 카드' },
-    { key: 'ch', label: '수집 채널', value: `실시간 ${k.live} · 지연 ${k.lagging} · 멈춤 ${k.stopped}`, sub: `채널 ${c.channels.length}개 · 거래소 ${c.exchanges.length}곳${oldNote}`, tone: v.freshness === 'fresh' ? (k.stopped ? 'bad' : k.lagging ? 'warn' : 'ok') : 'warn', href: chHref, title: '수집·노드 뷰 — 오더북 수집기(거래소·채널·저장소)' },
+    { key: 'ch', label: '수집 채널', value: channelSummary(k), sub: `채널 ${c.channels.length}개 · 거래소 ${c.exchanges.length}곳${oldNote}`, tone: v.freshness === 'fresh' ? channelsTone(k, c.channels.length) : 'warn', href: chHref, title: '수집·노드 뷰 — 오더북 수집기(거래소·채널·저장소)' },
   ];
 }

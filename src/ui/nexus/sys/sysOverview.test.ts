@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { awsCards, healthCard, scannerCard, watcherCard } from './sysOverview';
+import { channelSummary, collectorView } from './awsHealth';
 
 describe('한눈에 카드 셈(기존 응답 그대로)', () => {
   it('스캐너: 가동 N/M · 멈춤·늦음·꺼짐·뒷단 어긋남', () => {
@@ -19,5 +20,13 @@ describe('한눈에 카드 셈(기존 응답 그대로)', () => {
     const cs = awsCards(null, null);
     expect(cs.map((c) => c.key)).toEqual(['nodes', 'ch']); expect(cs[0]!.value).toBe('…');
     expect(awsCards(null, 'x')[1]!.tone).toBe('bad');
+  });
+  it('AWS 수집 채널 카드: 이벤트 채널은 대기, 조용한 심볼은 따로 — 구획 알약과 같은 요약 글자', () => {
+    const M = (value: unknown) => ({ value, unit: null, as_of_utc: '2026-11-12T17:36:56Z', as_of_kst: null, source: 's', error: null });
+    const metrics = { 'collector.channels': M([{ name: 'binance_spot/_events', file_lag_s: 1792.8, in_progress: false }, { name: 'upbit/trade', file_lag_s: 2.6, stream_max_last_age_s: 210713.6 }, { name: 'okx_spot/books', file_lag_s: 0.4, stream_max_last_age_s: 2.1 }]) };
+    const v = { ready: true, freshness: 'fresh', snapshot: { metrics } } as unknown as Parameters<typeof awsCards>[0];
+    const ch = awsCards(v, null)[1]!;
+    expect(ch.value).toBe(channelSummary(collectorView(metrics as never).channelCounts));
+    expect(ch.value).toBe('실시간 1 · 대기 1 · 일부 심볼 조용 1'); expect(ch.value).not.toMatch(/멈춤|지연/); expect(ch.tone).toBe('warn');
   });
 });
