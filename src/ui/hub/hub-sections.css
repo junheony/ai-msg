@@ -218,4 +218,5 @@
 @media (max-width: 720px) {
   .lead.compact .h, .lead.compact .h.long { font-size: calc(18px * var(--font-scale, 1)); }
   .t td.k { font-size: calc(16px * var(--font-scale, 1)); }
+  .hub-page .sec > summary .sec-title, .hub-page .sec > .sh .sec-title { white-space: normal; overflow-wrap: anywhere; }
 }

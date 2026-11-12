@@ -173,7 +173,7 @@ export function volmaxSections(data: unknown, now: number, legacy = false): Volm
   const eventRows = accts.length ? [...trackKeys.map((k) => eventRow(accts.find((a) => a.key === k)!.track, accts.filter((a) => a.key === k), k)), eventRow('전체 합계', accts, null)] : [];
   const symbols = [...new Set([...EVENT_SYMBOLS.map(symKo), ...accts.flatMap((a) => a.symbols)])];
   const event = accts.length
-    ? sec.table('빗썸 수수료 이벤트 — 갈래별 모의 운용', ['갈래', '상태', '오늘 거래대금', '주 누적 거래대금', `목표(${Math.round(goal / 1e8)}억) 대비`, '오늘 손익', '오렌지 예상일'], eventRows, {
+    ? sec.table('빗썸 수수료 이벤트', ['갈래', '상태', '오늘 거래대금', '주 누적 거래대금', `목표(${Math.round(goal / 1e8)}억) 대비`, '오늘 손익', '오렌지 예상일'], eventRows, {
       open: true, num: [2, 3, 4, 5], strong: [3, 4], fold: [0, 3, 4], sum: [eventRows.length - 1], note: `${asof ? `갱신 ${kst(asof)} · ` : ''}${note}`,
       lead: `대상 종목 ${symbols.join(' · ')} (4종목 모두 사용) · 오렌지 기준 주 거래대금 ${krw(goal)}`,
     })
