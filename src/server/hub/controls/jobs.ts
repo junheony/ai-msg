@@ -159,7 +159,24 @@ export function slugify(text: string): string {
 
 export const kstDate = (ms: number): string => new Date(ms + 9 * 3600_000).toISOString().slice(0, 10).replace(/-/g, '');
 
-export function rulesFooter(jobDir: string, cwd: string, home: string): string {
+/** A brief that changes a screen: UI words, a UI path, or a viewport size. Footer text is not part of `brief`. */
+export const UI_WORK_RE = /\bUI\b|\bUX\b|화면|스크린샷|리디자인|재디자인|redesign|레이아웃|반응형|\.css\b|src\/ui\/|studio\/[\w./-]*\.html|\b1440\b|\b390\b|프론트엔드|frontend/i;
+export const isUiWork = (brief: string): boolean => UI_WORK_RE.test(briefOnly(brief));
+
+/** 디자이너 역할 (wiki: design-gallery DESIGNER_ROLE): added to every UI brief — a check before the code and a verdict before the REPORT. */
+export function designerFooter(jobDir: string, home: string): string[] {
+  const shots = `${tilde(home, jobDir)}/shots`;
+  return [
+    '## 디자이너 역할 (화면을 바꾸는 작업이라 자동으로 붙음)',
+    '- 도구: `frontend-design` 스킬이 방향, `unslop` 스킬(CC-BY-4.0, Damir Sokolovsky)이 AI 티 점검. 둘이 부딪치면 방향은 브리프 → frontend-design, 점검은 unslop. unslop 의 "오너 방향 확인" 단계는 브리프에 적힌 방향으로 대신한다.',
+    '- 착수 전: 바꿀 화면을 지금 상태 그대로 1440·390 으로 찍는다(전 샷). 색 4~6개·글꼴·레이아웃 방향을 5줄로 적고, 흔한 기본값(보라 그라데이션, 크림+세리프+테라코타, 검정+산성 녹색, 같은 둥근 카드 반복)이 아닌지 본다.',
+    `- 마무리 전: 마지막 커밋을 빌드한 뒤 같은 화면을 1440·390 으로 다시 찍는다(후 샷). 파일명에 커밋 해시를 넣고 \`${shots}/\` 에 둔다. 전·후 4장 이상.`,
+    '- 점검표(통과/수정 필요, 수정 필요면 고치고 다시 찍기, 최대 2번): 그라데이션·글로우·색 그림자 없음 / 이모지 라벨 없음, 아이콘 한 세트 / 대문자 자간 라벨·가운뎃점 메타·항목마다 → 없음 / 간격 4px 배수, 같은 역할은 같은 크기 / 쉬운 한국어, 화면에 id·경로 없음 / 결정할 항목은 헤드라인 바로 아래, 같은 항목 두 번 안 보임 / 헤드라인 숫자와 목록이 같은 집합(테스트로 고정) / 가장 긴 실데이터로 1440·390 겹침 없음 / 포커스 보임, reduced-motion 존중, 자동 반복 모션 없음.',
+    '- REPORT 에 `디자이너 점검:` 표(항목별 통과/수정 필요), 전·후 샷 경로, 커밋 해시를 적는다. 이 셋이 없으면 `STATUS: DONE` 으로 닫지 않는다.',
+  ];
+}
+
+export function rulesFooter(jobDir: string, cwd: string, home: string, brief = ''): string {
   return [
     '',
     RULES_MARKER,
@@ -176,6 +193,7 @@ export function rulesFooter(jobDir: string, cwd: string, home: string): string {
     '  - `스크린샷: <경로>` (UI 를 바꿨으면 마지막 커밋을 빌드한 뒤) 또는 `스크린샷: 없음`',
     '  - `남긴 프로세스: 없음` 또는 PID·이유. 승인함에 올렸으면 `승인 대기: <id>`',
     `- 테스트·빌드 출력 원문은 \`${tilde(home, jobDir)}/evidence/<이름>.txt\` 로 저장한다 (채점자가 끝줄을 직접 읽는다).`,
+    ...(isUiWork(brief) ? ['', ...designerFooter(jobDir, home)] : []),
     '',
   ].join('\n');
 }
@@ -486,7 +504,7 @@ export function createJobs(deps: JobsDeps) {
     const evidenceSource = o.loop?.fix ? o.loop.from : o.rerunOf;
     if (evidenceSource) await importJobEvidence(resolveRun(evidenceSource).dir, jobDir);
     const heading = /^#\s/m.test(o.brief) ? '' : `# ${o.title}\n\n`;
-    await fs.writeFile(path.join(jobDir, 'BRIEF.md'), heading + o.brief.trim() + '\n' + rulesFooter(jobDir, cwd, home), { mode: 0o644 });
+    await fs.writeFile(path.join(jobDir, 'BRIEF.md'), heading + o.brief.trim() + '\n' + rulesFooter(jobDir, cwd, home, o.brief), { mode: 0o644 });
     let account: string = o.engine;
     let model: ClaudeModel | undefined;
     let modelNote: string | null = null;

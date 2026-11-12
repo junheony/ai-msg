@@ -71,13 +71,13 @@ export async function unmergedApprovals(decided: ApprovalItem[], merged: (g: { r
 }
 
 /** A finished job folder without BRIEF.md gets it back from msg-job.json's `brief` (+ the rules footer). True = restored. */
-export async function restoreBrief(jobDir: string, footer: (cwd: string) => string): Promise<boolean> {
+export async function restoreBrief(jobDir: string, footer: (cwd: string, brief: string) => string): Promise<boolean> {
   const file = path.join(jobDir, 'BRIEF.md');
   if (await fs.access(file).then(() => true, () => false)) return false;
   let meta: { brief?: unknown; cwd?: unknown };
   try { meta = JSON.parse(await fs.readFile(path.join(jobDir, 'msg-job.json'), 'utf8')) as typeof meta; } catch { return false; }
   if (typeof meta.brief !== 'string' || !meta.brief.trim()) return false;
-  await fs.writeFile(file, meta.brief.trim() + '\n' + footer(typeof meta.cwd === 'string' ? meta.cwd : ''), { mode: 0o644, flag: 'wx' }).catch(() => {});
+  await fs.writeFile(file, meta.brief.trim() + '\n' + footer(typeof meta.cwd === 'string' ? meta.cwd : '', meta.brief), { mode: 0o644, flag: 'wx' }).catch(() => {});
   return true;
 }
 
