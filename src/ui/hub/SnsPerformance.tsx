@@ -54,15 +54,18 @@ function ChannelCard({ channel, period }: { channel: SnsChannel; period: SnsPeri
   </article>;
 }
 
-export function SnsOverview({ sns }: { sns?: SnsPerformance }) {
+export function SnsOverview({ sns, only, titled, label = '활동 요약' }: { sns?: SnsPerformance; /** Show one side of the cards: the X account, or the Telegram channels. */ only?: 'x' | 'tg'; /** Replaces the all-channels line above the cards. */ titled?: boolean; label?: string }) {
   const [period, setPeriod] = useState<SnsPeriod>('7d');
-  return <section className="sns-overview" aria-label="활동 요약">
-    <div className="sns-lead">
+  const channels = sns?.channels.filter((c) => only === undefined || (only === 'x') === (c.id === 'x')) ?? [];
+  return <section className="sns-overview" aria-label={label} data-only={only}>
+    {!titled && <div className="sns-lead">
       <p className="sns-headline" role="status" data-testid="sns-headline">{snsHeadline(sns, period)}</p>
       <div className="sns-toggle" role="group" aria-label="기간">{SNS_PERIODS.map((o) => <button type="button" key={o.id} aria-pressed={period === o.id} onClick={() => setPeriod(o.id)}>{o.label}</button>)}</div>
-    </div>
-    {sns ? <div className="sns-cards">{sns.channels.map((c) => <ChannelCard key={c.id} channel={c} period={period} />)}</div> : <p className="sns-none">활동 기록을 아직 받지 못했어요.</p>}
-    {sns && <p className="sns-foot">화살표는 {PREV_WORD[period]}과의 차이예요. 조회·반응은 그 기간에 올린 원글 기준이고, 방금 올린 글은 측정이 조금 늦어요. 답글은 개수만 세요.</p>}
+    </div>}
+    {titled && <div className="sns-lead"><div className="sns-head"><h3>{label}</h3><span>{only === 'x' ? '@cblabx' : '@cblaboratory · @blockschool'}</span></div>
+      <div className="sns-toggle" role="group" aria-label="기간">{SNS_PERIODS.map((o) => <button type="button" key={o.id} aria-pressed={period === o.id} onClick={() => setPeriod(o.id)}>{o.label}</button>)}</div></div>}
+    {sns ? <div className="sns-cards" data-count={channels.length}>{channels.map((c) => <ChannelCard key={c.id} channel={c} period={period} />)}</div> : <p className="sns-none">활동 기록을 아직 받지 못했어요.</p>}
+    {sns && <p className="sns-foot">화살표는 {PREV_WORD[period]}과의 차이예요. {only === 'tg' ? '조회·반응은 텔레그램이 알려 주지 않아 아직 수집 전이에요.' : '조회·반응은 그 기간에 올린 원글 기준이고, 방금 올린 글은 측정이 조금 늦어요. 답글은 개수만 세요.'}</p>}
   </section>;
 }
 

@@ -5,6 +5,7 @@ import type { LabState } from '../../shared/lab-types';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
 import { Board, Cards, Chart, Images, KvGrid, Log, Steps } from './HubSections';
 import { YappingHome } from './YappingHome';
+import { TelegramTab, XTab } from './XtgTabs';
 import './quant.css';
 import { LedgerPart, TradingScoreboard, TradingHome } from './TradingHome';
 import { GameStudioHome } from './gamestudio/GameStudioHome';
@@ -385,9 +386,9 @@ export function SourceStrip({ lab }: { lab: LabFeed }) {
  * One mode, on the common template: header (name, state, tag, activity, sources) → lead (headline, decision) → KPIs →
  * 주의 → drill-down sections (the first ones open, 원본 보기 last) → footer. Everything is read-only.
  */
-export interface HubPageProps { modeKey: HubModeId; mode: HubMode | undefined; now: number; error: string | null; loading: boolean; onRefresh: () => void; generatedAt: string | null; /** Trading room reads, injectable for tests. */ labApi?: LabApi; srApi?: SrApi; binanceApi?: BinanceApi; riskApi?: RiskApi; edgeVcApi?: EdgeVcApi; coachApi?: BinanceCoachApi; entryApi?: EntryApi; flowApi?: FlowApi; crimeApi?: CrimeApi; /** The NEXUS first-screen panel (from the same hub status), for the 타점 view's per-coin context. */ nexusPanel?: NexusPanel | null; /** 손님(보기 전용) 화면: 오너 계좌 카드를 그리지 않는다. */ readOnlyGuest?: boolean }
+export interface HubPageProps { modeKey: HubModeId; /** The 「X」 / 「Telegram」 tab shown from the `yapping` record set. */ view?: 'x' | 'telegram'; mode: HubMode | undefined; now: number; error: string | null; loading: boolean; onRefresh: () => void; generatedAt: string | null; /** Trading room reads, injectable for tests. */ labApi?: LabApi; srApi?: SrApi; binanceApi?: BinanceApi; riskApi?: RiskApi; edgeVcApi?: EdgeVcApi; coachApi?: BinanceCoachApi; entryApi?: EntryApi; flowApi?: FlowApi; crimeApi?: CrimeApi; /** The NEXUS first-screen panel (from the same hub status), for the 타점 view's per-coin context. */ nexusPanel?: NexusPanel | null; /** 손님(보기 전용) 화면: 오너 계좌 카드를 그리지 않는다. */ readOnlyGuest?: boolean }
 
-export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh, generatedAt, labApi = liveLabApi, srApi = liveSrApi, binanceApi = liveBinanceApi, riskApi = liveRiskApi, edgeVcApi = liveEdgeVcApi, coachApi = liveBinanceCoachApi, entryApi = liveEntryApi, flowApi = liveFlowApi, crimeApi = liveCrimeApi, nexusPanel = null, readOnlyGuest = false }: HubPageProps) {
+export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRefresh, generatedAt, labApi = liveLabApi, srApi = liveSrApi, binanceApi = liveBinanceApi, riskApi = liveRiskApi, edgeVcApi = liveEdgeVcApi, coachApi = liveBinanceCoachApi, entryApi = liveEntryApi, flowApi = liveFlowApi, crimeApi = liveCrimeApi, nexusPanel = null, readOnlyGuest = false }: HubPageProps) {
   const def = modeDef(modeKey);
   const trading = modeKey === 'trading';
   // Hub controls: none at all in the Trading room; QUANT shows its requests read-only and nothing else.
@@ -510,7 +511,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
     <div className={flowView ? 'hub-page fw-fit' : 'hub-page'} data-testid={`hub-mode-${modeKey}`} data-mode={modeKey}>
       <header className="ph">
         <span className="mode-ico"><HubIcon name={def.icon} size={18} /></span>
-        <h1>{mode?.name ?? def.label}</h1>
+        <h1>{view === 'x' ? 'X' : view === 'telegram' ? 'Telegram' : mode?.name ?? def.label}</h1>
         {mode && <StatePill state={head ? head.state : mode.state} label={head ? undefined : mode.stateLabel} />}
         {head ? <span className="hub-tag">Shorts 공장</span> : mode?.tag && !studio && <span className="hub-tag" title={mode.tag}>{plain(mode.tag)}</span>}
         <span className="meta">{head ? '갱신' : '마지막 활동'} {relTime(head ? head.lastActivity : mode?.lastActivity, now)}</span>
@@ -556,7 +557,7 @@ export function HubPage({ modeKey, mode: modeIn, now, error, loading, onRefresh,
       {acts && !nexus && <ApprovalInbox mode={modeKey} now={now} />}
       {factory && mode && (mode.shorts ? <ShortsFactoryHome sf={mode.shorts} now={now} onRefresh={onRefresh} /> : <div className="hub-notice muted" data-testid="sf-absent">Shorts 공장 기록이 아직 이 서버에 없어요. 서버가 업데이트되면 여기에 보여요.</div>)}
       {studio && <GameStudioHome studio={studio} now={now} />}
-      {yapping && mode ? <YappingHome mode={mode} now={now} /> : studio ? (
+      {yapping && mode ? (view === 'x' ? <XTab mode={mode} now={now} /> : view === 'telegram' ? <TelegramTab mode={mode} now={now} /> : <YappingHome mode={mode} now={now} />) : studio ? (
         <details className="gs-detail" data-testid="gs-detail">
           <summary>상세 기록</summary>
           <div className="gs-detail-in">{ops}</div>

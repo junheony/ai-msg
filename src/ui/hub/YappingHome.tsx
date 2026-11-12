@@ -46,13 +46,14 @@ function Rising({ feed, now }: { feed?: YappingRising; now: number }) {
     {all.length > 3 && <button className="yp-more" type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '접기' : `전체 ${all.length}개 보기`}</button>}
   </section>;
 }
-function Recent({ sections, now }: { sections: Extract<HubSection, { kind: 'table' }>[]; now: number }) {
-  const [filter, setFilter] = useState('전체');
+function Recent({ sections, now, fixed }: { sections: Extract<HubSection, { kind: 'table' }>[]; now: number; /** One channel only: no switch. */ fixed?: 'X' | 'Telegram' }) {
+  const [pick, setFilter] = useState('전체');
+  const filter = fixed ?? pick;
   const rows = sections.flatMap(s => s.rows.map(row => ({ row, channel: s.title.startsWith('X') ? 'X' : 'Telegram' }))).filter(item => filter === '전체' || item.channel === filter).sort((a, b) => (Date.parse(b.row[0]!) || 0) - (Date.parse(a.row[0]!) || 0));
   const selectedSections = sections.filter(s => filter === '전체' || (s.title.startsWith('X') ? 'X' : 'Telegram') === filter);
   const failed = selectedSections.some(s => /읽을 수 없음|초과|실패|못함|오류|공개 채널/.test(s.note ?? ''));
   return <section className="yp-recent" aria-label="최근 게시">
-    <div className="yp-section-head"><h3>최근 게시</h3><div className="yp-feed-filter" role="group" aria-label="게시 채널">{['전체', 'X', 'Telegram'].map(name => <button type="button" key={name} aria-pressed={filter === name} onClick={() => setFilter(name)}>{name}</button>)}</div></div>
+    <div className="yp-section-head"><h3>최근 게시</h3>{!fixed && <div className="yp-feed-filter" role="group" aria-label="게시 채널">{['전체', 'X', 'Telegram'].map(name => <button type="button" key={name} aria-pressed={filter === name} onClick={() => setFilter(name)}>{name}</button>)}</div>}</div>
     {rows.length ? <ol>{rows.slice(0, 3).map(({ row: [at, title, href], channel }, i) => <li key={href || i}>
       <time dateTime={at}>{yappingTime(at, now)}</time>
       <a href={href} target="_blank" rel="noopener noreferrer"><span className="yp-feed-text">{title || '게시물 보기'}</span><span className="yp-link-hint">{channel}에서 보기</span></a>
@@ -60,35 +61,43 @@ function Recent({ sections, now }: { sections: Extract<HubSection, { kind: 'tabl
   </section>;
 }
 
-export function YappingHome({ mode, now }: { mode: HubMode; now: number }) {
+/** 「자동화 상태」: the folded block at the bottom of a tab. `scope` keeps each tab to its own channel's records. */
+export function YappingAutomation({ mode, now, scope = 'all' }: { mode: HubMode; now: number; scope?: 'all' | 'x' | 'telegram' }) {
   const page = mode.page;
   if (!page) return null;
-  const latest = page.sections.filter((s): s is Extract<HubSection, { kind: 'table' }> => s.kind === 'table' && ['X 최근 게시', 'Telegram 미러'].includes(s.title));
+  const latest = page.sections.filter((s): s is Extract<HubSection, { kind: 'table' }> => s.kind === 'table' && (scope === 'x' ? ['X 최근 게시'] : scope === 'telegram' ? ['Telegram 미러'] : ['X 최근 게시', 'Telegram 미러']).includes(s.title));
   const qt = mode.summary?.posts.ok ? mode.summary.posts.data.qt : null;
   const replies = mode.summary?.replies.ok ? mode.summary.replies.data : null;
   const remaining = replies?.dailyCap != null && replies.doneToday !== null ? Math.max(0, replies.dailyCap - replies.doneToday) : null;
   const failedSources = mode.sources.filter(s => !s.ok).length;
   const next = qt?.nextAt ? <>다음 게시 <time dateTime={qt.nextAt}>{yappingTime(qt.nextAt, now)}</time></> : qt?.due === true ? '지금 인용 게시 차례예요' : qt?.due === false ? '다음 예약이 없어요' : '다음 게시 시각 미확인';
+  const tg = scope === 'telegram';
+  return <details className="yp-auto" data-testid="yapping-automation">
+      <summary><span>자동화 상태</span><span>{tg ? '채널 게시 규칙·검수' : next}{mode.alerts.length > 0 && ` · 주의 ${mode.alerts.length}건`}</span></summary>
+      <div className="yp-auto-body">
+        {!tg && <div className="yp-status"><p>{next}<span>답글 잔여 {remaining === null ? '미보고' : `${count(remaining)}회`}</span></p>{qt && qt.slots.length > 0 && <a href="#yapping-schedule">예약 보기</a>}</div>}
+        {mode.alerts.length > 0 && <ul className="att yp-alerts" aria-label="주의">{mode.alerts.map((a, i) => <YappingAlert key={i} level={a.level} text={a.text} />)}</ul>}
+        {!tg && <DailyBudget summary={mode.summary} kpis={page.kpis} />}
+        {scope !== 'x' && <YappingTelegram telegram={mode.telegram} now={now} />}
+        {scope !== 'telegram' && <YappingXOwn xOwn={mode.xOwn} now={now} />}
+        {scope !== 'telegram' && <YappingSelfImprove data={mode.selfImprove} now={now} />}
+        {scope !== 'telegram' && <YappingSummaryAreas summary={mode.summary} now={now} />}
+        <Recent sections={latest} now={now} {...(scope === 'x' ? { fixed: 'X' as const } : tg ? { fixed: 'Telegram' as const } : {})} />
+        {scope === 'all' && <Rising feed={mode.rising} now={now} />}
+        <details className="yp-sources"><summary><span>기록 연결 상태</span><span>{!mode.sources.length ? '미확인' : failedSources ? `${failedSources}곳의 기록을 읽지 못했어요` : '모두 연결됨'}</span></summary><div className="yp-source-body"><ul>{mode.sources.map((source, i) => <li key={`${source.name}-${i}`}><span>{yappingSourceLabel(source.name)}</span><span>{source.ok ? '연결됨' : yappingSourceError(source.error)}</span><small>기록 {i + 1}</small><RawNote text={[source.name, source.error].filter(Boolean).join('\n')} /></li>)}</ul></div></details>
+      </div>
+    </details>;
+}
+
+export function YappingHome({ mode, now }: { mode: HubMode; now: number }) {
+  const page = mode.page;
+  if (!page) return null;
   return <div className="yp-home" data-testid="yapping-home">
     <header className="yp-heading"><div><h2>{YAPPING_TAB_LABEL}</h2><p className="yp-channels">X <a href="https://x.com/cblabx" target="_blank" rel="noopener noreferrer">@cblabx</a> · 텔레그램 <a href="https://t.me/cblaboratory" target="_blank" rel="noopener noreferrer">@cblaboratory</a> · <a href="https://t.me/blockschool" target="_blank" rel="noopener noreferrer">@blockschool</a></p></div></header>
     <SnsOverview sns={mode.sns} />
     <SnsActivity sns={mode.sns} now={now} />
     <SnsTrend trend={mode.sns?.trend} />
-    <details className="yp-auto" data-testid="yapping-automation">
-      <summary><span>자동화 상태</span><span>{next}{mode.alerts.length > 0 && ` · 주의 ${mode.alerts.length}건`}</span></summary>
-      <div className="yp-auto-body">
-        <div className="yp-status"><p>{next}<span>답글 잔여 {remaining === null ? '미보고' : `${count(remaining)}회`}</span></p>{qt && qt.slots.length > 0 && <a href="#yapping-schedule">예약 보기</a>}</div>
-        {mode.alerts.length > 0 && <ul className="att yp-alerts" aria-label="주의">{mode.alerts.map((a, i) => <YappingAlert key={i} level={a.level} text={a.text} />)}</ul>}
-        <DailyBudget summary={mode.summary} kpis={page.kpis} />
-        <YappingTelegram telegram={mode.telegram} now={now} />
-        <YappingXOwn xOwn={mode.xOwn} now={now} />
-        <YappingSelfImprove data={mode.selfImprove} now={now} />
-        <YappingSummaryAreas summary={mode.summary} now={now} />
-        <Recent sections={latest} now={now} />
-        <Rising feed={mode.rising} now={now} />
-        <details className="yp-sources"><summary><span>기록 연결 상태</span><span>{!mode.sources.length ? '미확인' : failedSources ? `${failedSources}곳의 기록을 읽지 못했어요` : '모두 연결됨'}</span></summary><div className="yp-source-body"><ul>{mode.sources.map((source, i) => <li key={`${source.name}-${i}`}><span>{yappingSourceLabel(source.name)}</span><span>{source.ok ? '연결됨' : yappingSourceError(source.error)}</span><small>기록 {i + 1}</small><RawNote text={[source.name, source.error].filter(Boolean).join('\n')} /></li>)}</ul></div></details>
-      </div>
-    </details>
+    <YappingAutomation mode={mode} now={now} />
   </div>;
 }
 

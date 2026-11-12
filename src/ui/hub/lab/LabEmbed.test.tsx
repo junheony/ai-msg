@@ -14,8 +14,8 @@ const settle = () => act(async () => { await Promise.resolve(); await Promise.re
 
 describe('연구소 is a view of the Trading room, not a rail entry', () => {
   it('is gone from the rail; the entries before it keep their place and digit', () => {
-    expect(HUB_MODES.map((m) => m.id)).toEqual(['home', 'msg', 'nexus', 'trading', 'video', 'game', 'ops', 'updown', 'quant', 'yapping', 'blog', 'artist', 'stable', 'research', 'design']);
-    expect(HUB_MODES.map((_, i) => modeDigit(i))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 0, null, null, null, null, null]);
+    expect(HUB_MODES.map((m) => m.id)).toEqual(['home', 'msg', 'nexus', 'trading', 'video', 'game', 'ops', 'updown', 'quant', 'x', 'telegram', 'blog', 'artist', 'stable', 'research', 'design']);
+    expect(HUB_MODES.map((_, i) => modeDigit(i))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 0, null, null, null, null, null, null]);
     expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(modeAt)).toEqual(HUB_MODES.slice(0, 10).map((m) => m.id));
     expect(isHubModeKey('lab')).toBe(false);
   });
@@ -31,7 +31,7 @@ describe('연구소 is a view of the Trading room, not a rail entry', () => {
     render(<HubRail mode="msg" status={null} onChange={vi.fn()} mac />);
     expect(screen.queryByRole('button', { name: '연구소' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Trading Room' }).getAttribute('title')).toBe('Trading Room (⌘4)');
-    expect(screen.getByRole('button', { name: 'SNS 성과' }).getAttribute('title')).toBe('SNS 성과 (⌘0)');
+    expect(screen.getByRole('button', { name: 'X' }).getAttribute('title')).toBe('X (⌘0)');
   });
 });
 

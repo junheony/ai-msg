@@ -22,8 +22,10 @@ const deps = (): HubDeps => ({
 } as HubDeps);
 
 describe('YAPPING_TAB_LABEL drives the tab name', () => {
-  it('rail label and short name', () => {
-    expect(HUB_MODES.find((m) => m.id === 'yapping')).toMatchObject({ label: '라벨시험', short: '라벨시험' });
+  it('the rail shows X and Telegram instead; the server name is the only place the constant lands', () => {
+    expect(HUB_MODES.find((m) => m.id === 'x')).toMatchObject({ label: 'X' });
+    expect(HUB_MODES.find((m) => m.id === 'telegram')).toMatchObject({ label: 'Telegram' });
+    expect(HUB_MODES.some((m) => (m.id as string) === 'yapping')).toBe(false);
   });
   it('collector mode name; id stays yapping', async () => {
     const m = await collectYapping(deps());

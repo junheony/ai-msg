@@ -9,7 +9,7 @@ import { HubView } from './lazyViews';
  * (controls={null}). 서버가 같은 목록을 강제하므로 이 화면은 편의일 뿐이다.
  */
 export function GuestShell({ tabs }: { tabs: string[] }) {
-  const allowed = tabs.filter(isHubModeKey);
+  const allowed = tabs.flatMap((t) => (t === 'yapping' ? ['x', 'telegram'] : [t])).filter(isHubModeKey);
   const [mode, setMode] = useState<HubModeKey>(allowed[0] ?? 'nexus');
   const feed = useHubStatus(true, null, false);
   const logout = () => { void fetch('/api/logout', { method: 'POST' }).finally(() => location.reload()); };

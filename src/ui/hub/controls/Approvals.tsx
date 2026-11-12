@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { ExternalIcon } from '../HubIcons';
-import { HUB_MODES } from '../modes';
+import { modeLabel } from '../modes';
 import { relTime } from '../time';
 import { CtlConfirm } from './Confirm';
 import { useCtl } from './context';
@@ -9,7 +9,7 @@ import { say, sayOrNull } from '../../../shared/human-text';
 
 const KIND_LABEL: Record<ApprovalItem['kind'], string> = { generic: '일반', 'pr-merge': 'PR 머지', deploy: '배포' };
 const APPROVE_RUNS: Record<ApprovalItem['kind'], string> = { generic: '승인하면 요청한 작업이 바로 시작돼요.', 'pr-merge': '승인하면 머지가 바로 시작돼요.', deploy: '승인하면 배포가 바로 시작돼요.' };
-export const modeName = (m: string): string => HUB_MODES.find((d) => d.id === m)?.label ?? m;
+export const modeName = (m: string): string => modeLabel(m);
 
 /** Unit/engine names a person reads in words. */
 const PLAIN_NAME: [RegExp, string][] = [[/\bstock-arb-engine(\.service)?\b/g, '주식 차익 엔진']];

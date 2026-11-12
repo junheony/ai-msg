@@ -1,7 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { HubOverview } from './HubOverview';
 import { lazyNamed, whenIdle } from '../lazyNamed';
-import type { HubModeKey } from './modes';
+import type { HubModeId } from '../../shared/hub-types';
+import { serverModeId, type HubModeKey } from './modes';
 import type { HubFeed } from './useHubStatus';
 import { liveCtlApi, type CtlApi } from './controls/api';
 import { Composer } from './controls/Composer';
@@ -42,9 +43,11 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
   // BRIEF25: once the first screen is up, fetch the mode page so the first switch to a tab renders at once
   useEffect(() => whenIdle(() => { void HubPage.preload(); }), []);
   if (mode === 'msg') return null;
+  // 「X」 and 「Telegram」 are two views of the bot's one `yapping` record set.
+  const dataMode = serverModeId(mode) as HubModeId;
   // 탭마다 머리줄 바로 아래 지금 상태 · 다음 할 일 · 루프가 최근 한 일 (each page renders <TabTop/>); 개요·리서치·트레이딩 제외.
   // NEXUS 도 제외(2026-11-11 오너 "홈 맨 위가 수리 목록·점수 표") — 같은 TabNext 가 시스템 탭의 접힌 '자기수리 · 루프' 안에 있다.
-  const top = ctl && mode !== 'home' && mode !== 'research' && mode !== 'design' && mode !== 'trading' && mode !== 'nexus' ? { mode, now } : null;
+  const top = ctl && mode !== 'home' && mode !== 'research' && mode !== 'design' && mode !== 'trading' && mode !== 'nexus' ? { mode: dataMode, now } : null;
   const page = mode === 'blog' ? <BlogPage />
     : mode === 'artist' ? <ArtistPage />
       : mode === 'stable' ? <StablePage />
@@ -52,7 +55,7 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
           : mode === 'design' ? <DesignPage />
           : mode === 'home'
             ? <HubOverview status={feed.status} error={feed.error} loading={feed.loading} fetchedAt={feed.fetchedAt} now={now} pushOn={pushOn} onOpenMode={onChangeMode} onRefresh={feed.refresh} />
-            : <HubPage key={mode} modeKey={mode} mode={feed.status?.modes.find((m) => m.id === mode)} now={now} error={feed.error} loading={feed.loading} onRefresh={feed.refresh} generatedAt={feed.status?.generated_at ?? null} nexusPanel={feed.status?.modes.find((m) => m.id === 'nexus')?.nexus?.panel ?? null} readOnlyGuest={!controls} />;
+            : <HubPage key={mode} modeKey={dataMode} view={mode === 'x' || mode === 'telegram' ? mode : undefined} mode={feed.status?.modes.find((m) => m.id === dataMode)} now={now} error={feed.error} loading={feed.loading} onRefresh={feed.refresh} generatedAt={feed.status?.generated_at ?? null} nexusPanel={feed.status?.modes.find((m) => m.id === 'nexus')?.nexus?.panel ?? null} readOnlyGuest={!controls} />;
   return (
     <CtlProvider value={ctl}>
       <TabTopProvider value={top}>

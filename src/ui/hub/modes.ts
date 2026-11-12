@@ -1,13 +1,12 @@
 import type { HubModeId, HubState } from '../../shared/hub-types';
-import { YAPPING_TAB_LABEL } from '../../shared/yapping';
 
 /**
  * The rail's entries: the 개요, the nine modes, 리서치 and 디자인 갤러리 (reading pages, no status). `msg` is the terminal (the existing
  * app, untouched). `lab` (the old 연구소 entry) is no longer in the rail: its pages live inside the Trading room as the
  * 연구소 views, and the key is kept only so old links and a kept choice land there (`legacyMode`).
  */
-export type HubModeKey = 'home' | 'blog' | 'artist' | 'stable' | 'research' | 'design' | HubModeId;
-export type LegacyHubModeKey = 'lab';
+export type HubModeKey = 'home' | 'blog' | 'artist' | 'stable' | 'research' | 'design' | 'x' | 'telegram' | HubModeId;
+export type LegacyHubModeKey = 'lab' | 'yapping';
 export type HubIconName = 'grid' | 'terminal' | 'nodes' | 'candles' | 'clapper' | 'gamepad' | 'wrench' | 'updown' | 'bars' | 'bird' | 'growth' | 'book' | 'palette' | 'flask' | 'pen' | 'note' | 'coin';
 
 export interface HubModeDef { id: HubModeKey; label: string; short: string; icon: HubIconName }
@@ -22,7 +21,8 @@ export const HUB_MODES: readonly HubModeDef[] = [
   { id: 'ops', label: 'OPS · 펍덱', short: 'OPS', icon: 'wrench' },
   { id: 'updown', label: 'UPDOWN', short: 'UPDOWN', icon: 'updown' },
   { id: 'quant', label: 'QUANT', short: 'QUANT', icon: 'bars' },
-  { id: 'yapping', label: YAPPING_TAB_LABEL, short: YAPPING_TAB_LABEL, icon: 'growth' },
+  { id: 'x', label: 'X', short: 'X', icon: 'growth' },
+  { id: 'telegram', label: 'Telegram', short: 'Telegram', icon: 'growth' },
   { id: 'blog', label: '블로그 자동화', short: '블로그', icon: 'pen' },
   { id: 'artist', label: 'AI 아티스트 (Suno 작곡)', short: 'AI 아티스트', icon: 'note' },
   { id: 'stable', label: '스테이블 후원', short: '스테이블', icon: 'coin' },
@@ -31,7 +31,7 @@ export const HUB_MODES: readonly HubModeDef[] = [
 ];
 
 /** Where a retired rail entry opens now: the Trading room, on its 연구소 view (the gateway's front page). */
-export const LEGACY_MODES: Record<LegacyHubModeKey, { mode: HubModeKey; hash: string }> = { lab: { mode: 'trading', hash: '#lab=home' } };
+export const LEGACY_MODES: Record<LegacyHubModeKey, { mode: HubModeKey; hash: string | null }> = { lab: { mode: 'trading', hash: '#lab=home' }, yapping: { mode: 'x', hash: null } };
 export const isLegacyHubModeKey = (v: unknown): v is LegacyHubModeKey => typeof v === 'string' && Object.prototype.hasOwnProperty.call(LEGACY_MODES, v);
 /** The mode a stored or linked key opens: itself, a retired key's new home, or null for anything else. */
 export function resolveHubMode(v: unknown): { mode: HubModeKey; hash: string | null } | null {
@@ -47,9 +47,13 @@ export function isHubModeKey(v: unknown): v is HubModeKey {
   return typeof v === 'string' && HUB_MODES.some((m) => m.id === v);
 }
 export function modeDef(id: HubModeKey): HubModeDef {
-  return HUB_MODES.find((m) => m.id === id) ?? HUB_MODES[1]!;
+  return HUB_MODES.find((m) => m.id === id) ?? (id === 'yapping' ? HUB_MODES.find((m) => m.id === 'x')! : HUB_MODES[1]!);
 }
-/** ⌘1 … ⌘9 → the first nine entries; ⌘0 → the tenth (SNS 성과). */
+/** The server's key for a tab: both 「X」 and 「Telegram」 read the one `yapping` mode (goals, approvals, controls and status use it). */
+export const serverModeId = (id: string): string => (id === 'x' || id === 'telegram' ? 'yapping' : id);
+/** A tab or server key as a person reads it (the retired `yapping` key reads as both new tabs). */
+export const modeLabel = (id: string): string => (id === 'yapping' ? 'X · Telegram' : HUB_MODES.find((m) => m.id === id)?.label ?? id);
+/** ⌘1 … ⌘9 → the first nine entries; ⌘0 → the tenth (X). */
 export function modeAt(digit: number): HubModeKey | null {
   return HUB_MODES[digit === 0 ? 9 : digit - 1]?.id ?? null;
 }

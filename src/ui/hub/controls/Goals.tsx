@@ -1,14 +1,17 @@
-import { HUB_MODES } from '../modes';
+import { HUB_MODES, modeLabel, serverModeId } from '../modes';
+
+/** One entry per server tab (「X」 and 「Telegram」 share one goal file). */
+const GOAL_MODES = HUB_MODES.filter((m) => m.id !== 'telegram');
 import { relTime } from '../time';
 import type { LoopStatus } from './types';
 
 type GoalRow = NonNullable<LoopStatus['goals']>[number];
 
-const label = (tab: string) => HUB_MODES.find((m) => m.id === tab)?.short ?? tab;
+const label = (tab: string) => modeLabel(tab);
 
 /** The fold's one line: how many tabs have a goal, how many have none (named in the list's foot). */
 export function goalsLine(goals: GoalRow[]): string {
-  const missing = HUB_MODES.filter((m) => m.id !== 'home' && !goals.some((g) => g.tab === m.id)).length;
+  const missing = GOAL_MODES.filter((m) => m.id !== 'home' && !goals.some((g) => g.tab === serverModeId(m.id))).length;
   const open = goals.filter((g) => g.alerts > 0).length;
   return `목표 ${goals.length}개 탭${open ? ` · 알림 열린 탭 ${open}` : ''}${missing ? ` · 목표 없음 ${missing}` : ''}`;
 }
@@ -18,7 +21,7 @@ export function goalsLine(goals: GoalRow[]): string {
  * once a tab a day; until it reports, 지금 says so instead of guessing.
  */
 export function GoalList({ goals, now }: { goals: GoalRow[]; now: number }) {
-  const missing = HUB_MODES.filter((m) => m.id !== 'home' && !goals.some((g) => g.tab === m.id)).map((m) => m.short);
+  const missing = GOAL_MODES.filter((m) => m.id !== 'home' && !goals.some((g) => g.tab === serverModeId(m.id))).map((m) => m.id === 'x' ? 'X · Telegram' : m.short);
   return (
     <div className="ov-goals" data-testid="ov-goals-list">
       <ul>

@@ -10,6 +10,7 @@ import { collectTelegram } from './yapping-telegram';
 import { buildXOwn } from './yapping-xown';
 import { buildSelfImprove } from './yapping-selfimprove';
 import { collectSns } from './yapping-sns';
+import { collectXtg } from './yapping-xtg';
 import { YAPPING_TAB_LABEL } from '../../shared/yapping';
 
 export const YAPPING_UNITS = { service: 'yapping-bot.service' } as const;
@@ -90,7 +91,7 @@ export async function collectYapping(deps: HubDeps): Promise<HubMode> {
   if (summary.health.ok && summary.health.data.llm === false) alerts.push({ level: 'warn', text: '글쓰기 엔진 연결 끊김 · 새 게시·답글 작성이 멈출 수 있음' });
   const state = service.active !== 'active' && service.active !== 'missing' ? 'down' : !at ? 'unknown' : stale || errors.length || !planCurrent || alerts.length ? 'warn' : 'ok';
   const activity = [toIso(posts[0]?.posted_at), summary.health.ok ? summary.health.data.lastPostAt : null, summary.health.ok ? summary.health.data.lastReplyAt : null].filter((x): x is string => !!x).sort().at(-1) ?? null;
-  const sns = await collectSns(deps, dailyResult.daily);
+  const [sns, xtg] = await Promise.all([collectSns(deps, dailyResult.daily), collectXtg(deps)]);
   const xOwn = buildXOwn({ raw: summaryResult.raw, reason: summary.reason, now });
-  return { sns, rising, daily: dailyResult.daily, summary, telegram: telegramResult.telegram, xOwn, selfImprove: buildSelfImprove(data.self_improve), id: 'yapping', name: YAPPING_TAB_LABEL, state, tag: '자동 성장', lastActivity: activity, metrics: { '전체 게시': kpis[2]!.value, '답글': kpis[3]!.value }, alerts, links: [{ label: '@cblabx', href: 'https://x.com/cblabx' }], sources, page: { headline: '@cblabx 자동 성장', decision: '속보 · 리포트 · 답글 운영 현황', kpis, sections } };
+  return { sns, xtg, rising, daily: dailyResult.daily, summary, telegram: telegramResult.telegram, xOwn, selfImprove: buildSelfImprove(data.self_improve), id: 'yapping', name: YAPPING_TAB_LABEL, state, tag: '자동 성장', lastActivity: activity, metrics: { '전체 게시': kpis[2]!.value, '답글': kpis[3]!.value }, alerts, links: [{ label: '@cblabx', href: 'https://x.com/cblabx' }], sources, page: { headline: '@cblabx 자동 성장', decision: '속보 · 리포트 · 답글 운영 현황', kpis, sections } };
 }

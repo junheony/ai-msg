@@ -163,6 +163,8 @@ export interface HubMode {
   xOwn?: YappingXOwn;
   /** SNS 성과(SNS 성과) only: the activity summary (posts made, follower and reaction changes) built from the bot's own records. */
   sns?: SnsPerformance;
+  /** SNS 성과 only: the data behind the 「X」 and 「Telegram」 tabs (must-know news, watch feed, aggregated channel posts). */
+  xtg?: XtgData;
 }
 
 /* ───────── SNS 성과: activity summary ───────── */
@@ -1057,4 +1059,35 @@ export interface ShortsFactoryView {
   /** What only the owner can do, counted honestly (agent chores, paused crosspost tasks and answered decisions excluded). */
   ownerQueue?: SfOwnerQueue;
   generatedAt: string;
+}
+
+/* ───────── 「X」「Telegram」 탭: 꼭 알아야 할 소식 · 감시 피드 · 모아보기 ───────── */
+export type XtgWatchKind = 'news' | 'tip' | 'market';
+export interface XtgNews { id: string; headline: string; why: string | null; source: string; at: string; href: string; importance: number | null; proof: string }
+export interface XtgWatchPost { id: string; author: string; text: string; href: string; at: string | null; kind: XtgWatchKind; views: number | null; perHour: number | null }
+export interface XtgWorkRow { label: string; state: string; at: string | null }
+export interface XtgTgItem {
+  id: string; at: string; lane: string; source: string; title: string;
+  /** The original (source) link; null for a digest that has none. */
+  href: string | null;
+  /** Our own post in a public channel; at most one per channel. */
+  ours: { channel: string; href: string }[];
+  topic: 'crypto' | 'macro' | 'ai' | 'other';
+  /** Posted by hand-picked external-channel forwarding (the lane that is currently switched off). */
+  forwarded: boolean;
+  /** How many log lines were folded into this one (the same link posted again, or to several channels). */
+  merged: number;
+}
+export interface XtgData {
+  ok: boolean;
+  reason: string | null;
+  asOf: string;
+  scannedAt: string | null;
+  news: XtgNews[];
+  watch: XtgWatchPost[];
+  work: XtgWorkRow[];
+  tg: XtgTgItem[];
+  /** Whether the external-channel forwarding lane is on (null = unknown). */
+  forwardOn: boolean | null;
+  lastForwardAt: string | null;
 }

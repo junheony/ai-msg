@@ -201,7 +201,7 @@ export function App() {
   const hubModeRef = useRef(hubMode);
   hubModeRef.current = hubMode;
   const hubMenuOpen = useRef(false);
-  const setHubMode = useCallback((m: HubModeKey) => { setHubModeState(m); writeHubMode(m); }, []);
+  const setHubMode = useCallback((m: HubModeKey) => { const to = resolveHubMode(m)?.mode ?? m; setHubModeState(to); writeHubMode(to); }, []);
   const [hubPush, setHubPush] = useState<HubPush | null>(null);
   const hubPushOn = has('hub');
   const hubShown = hubMode !== 'msg';
