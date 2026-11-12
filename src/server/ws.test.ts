@@ -10,6 +10,7 @@ import type { ServerMessage } from '../shared/protocol';
 import type { PermissionDecision } from '../shared/turn-types';
 import { AttachmentStore } from './attachments/AttachmentStore';
 import { cookieValueFor } from './auth';
+import { guestCookieValueFor, parseGuestScope } from './guest';
 import { StubEngine, okResult } from './engine/StubEngine';
 import { createRequestHandler } from './http';
 import { PinStore } from './sessions/PinStore';
@@ -797,6 +798,28 @@ describe('ws', () => {
       api.close();
       srv.close();
     }
+  });
+
+  it('refuses a guest socket with 403 and still admits the owner', async () => {
+    const GTOKEN = 'g'.repeat(64);
+    const srv = http.createServer();
+    const api = attachWebSocket([srv], { ...wsDeps, guest: { token: () => GTOKEN, scope: () => parseGuestScope(null) } });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    const { port } = srv.address() as { port: number };
+    const url = `ws://127.0.0.1:${port}/ws`;
+    const Origin = `http://127.0.0.1:${port}`;
+    const status = await new Promise<number>((resolve) => {
+      const g = new WebSocket(url, { headers: { Origin, Cookie: `deck_session=${guestCookieValueFor(GTOKEN)}` } });
+      g.on('unexpected-response', (_q, res) => resolve(res.statusCode ?? 0));
+      g.on('open', () => { g.close(); resolve(200); });
+      g.on('error', () => {});
+    });
+    expect(status).toBe(403);
+    const owner = new WebSocket(url, { headers: { Origin, Cookie: COOKIE } });
+    await new Promise<void>((r, j) => { owner.once('open', () => r()); owner.once('error', j); });
+    owner.close();
+    api.close();
+    srv.close();
   });
 
   it('hello carries setup.needed and the setup feature', async () => {
