@@ -221,7 +221,7 @@ describe('빗썸 수수료 이벤트 섹션', () => {
     expect(v.rows[2]![last]).toBe('전환 중');
     expect(v.rows.at(-1)![last]).toBe('전환 중');
     const all = tableOf(volmaxSections(data([acct(1, 1e9, { week_volume_by_symbol: { BTC: 1e9 } }), acct(2, 1e9, { week_volume_by_symbol: { BTC: 5e8, SOL: 5e8 } })]), NOW).rest[1]);
-    expect(all.rows.at(-1)![all.columns.length - 1]).toBe('비트코인 1,500,000,000원 · 이더리움 없음 · 리플 없음 · 솔라나 500,000,000원');
+    expect(all.rows.at(-1)![all.columns.length - 1]).toBe('비트코인 1,500,000,000원 · 이더리움 0원 · 리플 0원 · 솔라나 500,000,000원');
   });
 
   it('이번 달 거래대금: 모든 계정에서 이번 주와 같으면 열을 숨기고 「12월 적용 기준」, 다르면 보인다', () => {
