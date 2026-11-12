@@ -723,6 +723,23 @@ describe('runGrokTurn: steer (§14.4, §14.9-8)', () => {
     expect(await live!.steer!({ text: 'late', attachments: [] }, 'after')).toBe(false);
   });
 
+  it('interject response and PromptResponse in one stdout chunk → still delivered (liveness is decided when the response line is read)', async () => {
+    let answer: Promise<boolean> | undefined;
+    const { events, result } = await turn(String.raw`
+      let ij = null;
+      on('_x.ai/interject', (p, id) => { ij = id; });
+      on('session/prompt', async (p, id) => {
+        while (ij === null) await wait(5);
+        const line = (m) => JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n';
+        process.stdout.write(line({ id: ij, result: { result: { status: 'queued' } } }) + line({ id, result: { stopReason: 'end_turn', _meta: {} } }));
+      });`, {
+      req: { onLive: (l) => { answer = l.steer!({ text: 'more', attachments: [] }, 'st-chunk'); } },
+    });
+    expect(await answer).toBe(true);
+    expect(of(events, 'steer_delivered')).toEqual([{ kind: 'steer_delivered', id: 'st-chunk' }]);
+    expect(result.ok).toBe(true);
+  });
+
   it('queued only after the PromptResponse → false; the interject-fallback turn Grok starts is cancelled and only logged', async () => {
     let answer: Promise<boolean> | undefined;
     const { events, result, log, logs } = await turn(String.raw`

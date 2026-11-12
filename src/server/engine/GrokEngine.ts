@@ -1211,14 +1211,20 @@ class GrokTurn {
     if (!this.active || f.attachments.length > 0 || !conn || !sessionId) return Promise.resolve(false);
     const p = (async () => {
       let r: Rec | null;
+      // Whether the turn was still live is decided when the response line is read: the promise continuation below can run
+      // after the PromptResponse line in the same stdout chunk has already marked the prompt answered.
+      let liveAtResponse = false;
       try {
-        r = rec(await conn.request(GROK_INTERJECT_METHOD, { sessionId, text: f.text, interjectionId: id }, this.t.steerMs));
+        r = rec(await conn.request(GROK_INTERJECT_METHOD, { sessionId, text: f.text, interjectionId: id }, {
+          timeoutMs: this.t.steerMs,
+          onResponse: () => { liveAtResponse = this.active; },
+        }));
       } catch {
         return false;
       }
       const status = r?.status ?? rec(r?.result)?.status;
       // Queued after the PromptResponse is too late for this turn (Grok would start its own turn; that one is cancelled).
-      if (status !== 'queued' || !this.active) return false;
+      if (status !== 'queued' || !liveAtResponse) return false;
       this.q.push({ kind: 'steer_delivered', id });
       this.q.push({ kind: 'notice', message: GROK_TEXT.steerQueued });
       return true;
