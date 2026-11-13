@@ -163,7 +163,7 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
       done++;
       if (live.active.length >= MAX_ACTIVE) break;
       try {
-        const bars = await klines(sym, 80);
+        const bars = await klines(sym, 300);
         if (bars.length < params.lookback + 16) continue;
         const i = bars.length - 1;
         if (now() - (bars[i]!.t + BAR_MS) > 3 * BAR_MS) continue; // stale symbol (halted / no trades): no signal
