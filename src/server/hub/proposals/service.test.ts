@@ -4,7 +4,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BAR_MS } from './rules';
 import { createProposalService, parseKlines } from './service';
-import { breakoutSeries, T0 } from './testkit';
+import { aProposal, breakoutSeries, T0 } from './testkit';
+import { ADVANCE_PER_TICK } from './service';
 
 let dir = '';
 beforeEach(async () => { dir = await mkdtemp(path.join(tmpdir(), 'ep-svc-')); await writeFile(path.join(dir, 'entry-universe.json'), JSON.stringify({ symbols: ['ARIA'] })); });
@@ -76,5 +77,52 @@ describe('service tick', () => {
     await svc.tick();
     expect((await svc.snapshot()).active).toEqual([]);
     expect(log.filter((u) => u.includes('/klines'))).toHaveLength(0);
+  });
+});
+
+describe('advancing open records (BILL 11-13 stop-out recorded as 만료)', () => {
+  it('every open symbol is checked against its bars, so a stop-out is graded 손절 — not expired on the clock', async () => {
+    const n = ADVANCE_PER_TICK + 5;
+    const base = aProposal();
+    const syms = Array.from({ length: n }, (_, k) => `S${String(k).padStart(2, '0')}`);
+    const active = syms.map((sym) => ({ ...base, sym, id: `${sym}:${base.id}` }));
+    await mkdir(path.join(dir, 'entry-proposals'), { recursive: true });
+    await writeFile(path.join(dir, 'entry-proposals', 'proposals-live.json'), JSON.stringify({ active, recent: [], cool: {}, cursor: 0 }));
+    // after the signal: one close above the level (fires), one far below the stop (stopped), then flat past the expiry
+    const cl = [...breakoutSeries(), base.level + 0.05, base.sl - 1, ...Array.from({ length: 40 }, () => base.sl - 1)];
+    const k = cl.map((c, i) => { const o = i ? cl[i - 1]! : c, t = T0 + i * BAR_MS; return [t, String(o), String(Math.max(o, c) + 0.01), String(Math.min(o, c) - 0.01), String(c), '1', t + BAR_MS - 1, '100000', 10, '1', '60000']; });
+    const now = T0 + cl.length * BAR_MS + 1000;
+    expect(now).toBeGreaterThan(base.expiresAt + BAR_MS); // the clock alone would call them all expired
+    const asked: string[] = [];
+    const fetchJson = async (url: string): Promise<unknown> => {
+      asked.push(url);
+      if (url.includes('/premiumIndex')) return [];
+      if (url.includes('/klines')) return url.includes('symbol=ARIA') ? rows() : k;
+      if (url.includes('openInterestHist')) return Array.from({ length: 13 }, (_, i) => ({ sumOpenInterestValue: String(1_000_000 + i * 5_000) }));
+      if (url.includes('/depth')) return { bids: [], asks: [] };
+      throw new Error(`unexpected ${url}`);
+    };
+    const svc = createProposalService({ stateDir: dir, fetchJson, now: () => now });
+    await svc.tick();
+    // the first tick reaches ADVANCE_PER_TICK symbols; the other 5 stay open (unseen), not expired
+    let snap = await svc.snapshot();
+    expect(snap.recent.filter((p) => p.status === 'expired')).toHaveLength(0);
+    await svc.tick();
+    snap = await svc.snapshot();
+    const closed = snap.recent.filter((p) => syms.includes(p.sym));
+    expect(closed).toHaveLength(n);
+    for (const p of closed) { expect(p.status).toBe('stopped'); expect(p.result?.outcome).toBe('stopped'); expect(p.result!.r).toBeLessThan(0); }
+    // the ones checked on the second tick are the five the first tick did not reach
+    const second = asked.slice(asked.lastIndexOf(asked.find((u) => u.includes('/premiumIndex'))!)).filter((u) => u.includes('/klines') && !u.includes('ARIA'));
+    expect(second.length).toBeGreaterThanOrEqual(5);
+  });
+  it('a symbol with no bars at all is still expired on the clock once the grace has passed', async () => {
+    const base = aProposal();
+    await mkdir(path.join(dir, 'entry-proposals'), { recursive: true });
+    await writeFile(path.join(dir, 'entry-proposals', 'proposals-live.json'), JSON.stringify({ active: [{ ...base, sym: 'DEAD', id: 'DEAD:x' }], recent: [], cool: {}, cursor: 0 }));
+    const now = base.expiresAt + 7 * 3_600_000;
+    const svc = createProposalService({ stateDir: dir, fetchJson: async (u) => (u.includes('/klines') ? [] : u.includes('/premiumIndex') ? [] : { bids: [], asks: [] }), now: () => now });
+    await svc.tick();
+    expect((await svc.snapshot()).recent.find((p) => p.sym === 'DEAD')?.status).toBe('expired');
   });
 });
