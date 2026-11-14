@@ -50,7 +50,16 @@ export interface ControlsState {
   cards?: CardsView | null;
   /** 새는 곳 rows waiting on an open owner decision or a set time (hold.ts); absent on an older server. */
   waits?: HoldWait[];
+  /** 한눈에 > 루프 건강 (http.ts GlanceLoop); absent on an older server. */
+  glance?: { loop: GlanceLoop | null } | null;
 }
+
+/** msg-autopilot's last 24 hours and its hold list: every number on 루프 건강 is the length of one of these. */
+export interface GlanceLoop { merged: string[]; blocked: { branch: string; why: string }[]; held: { branch: string; why: string }[]; released: string[] }
+/** 한눈에 바로 시키기: 201 = a job (`run`) in `mode`, 202 = filed to 정하실 일 (`queued`). */
+export type AskResult = CardActResult & { mode: string };
+/** 「머지 승인」: the hold is released and the next autopilot tick merges it (`queued`). */
+export interface MergeApproveResult { item: ApprovalItem; queued: true; say: string }
 
 /** A card as the 개요 sends it with a button press (cardacts.ts CardRef, every field optional but the key). */
 export interface CardBody { key: string; mode?: string | null; who?: string; text?: string; why?: string | null; runId?: string | null; approvalId?: string | null }

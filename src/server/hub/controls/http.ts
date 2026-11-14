@@ -7,6 +7,7 @@
  * Every action — done or refused — is one line in `~/.msg/msg-actions.log` (approvals also in msg-approvals.log).
  * Nothing secret is ever in a response or a log line: briefs are logged by length and hash, never verbatim.
  */
+import { execFile } from 'node:child_process';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
 import type http from 'node:http';
@@ -18,7 +19,9 @@ import { runCrosspost, type CrosspostDeps } from './crosspost';
 import { runFactory, type FactoryDeps } from './factory';
 import { openWaits, readHold } from '../hold';
 import { engineStates, isClaudeModel, isEngine, scanOpenAiLimit, suggestEngine, type EngineState, type SeatUsage } from './engines';
-import { isLockedMode, LOCKED_LABEL, LOCKED_MODES } from './guard';
+import { forbiddenAsk, isLockedMode, LOCKED_LABEL, LOCKED_MODES } from './guard';
+import { readHold as readMergeHold, readReleased, releaseHold } from './autopilot-hold';
+import { heldMergeBranch } from '../../../shared/owner-share';
 import { createHumanizer, tabLabel, type HumanInput, type Humanizer } from './human';
 import { JobError, MODE_BOT, type createBotTasks, type JobsService, type RunItem } from './jobs';
 import type { LoopService } from './loop';
@@ -62,7 +65,28 @@ export interface ControlsDeps {
   /** 탭 다음 할 일 (tabnext.ts): a tab's status facts, and the cheap model that ranks its cards (Haiku/Sonnet, never Fable). */
   tabFacts?: (mode: string) => Promise<TabFacts | null>;
   recModel?: RecModel | null;
+  /** 한눈에 「머지 승인」: the branch's head in ~/ai-msg (null = no such branch). Default: `git rev-parse --verify`. */
+  branchHead?: (branch: string) => Promise<string | null>;
 }
+
+/** 한눈에 > 루프 건강: the autopilot's last 24 hours, every number counted from the same lists it sends. */
+export interface GlanceLoop { merged: string[]; blocked: { branch: string; why: string }[]; held: { branch: string; why: string }[]; released: string[] }
+
+/** A second press of the same launch within this long is refused: the first one is already in 진행 중. */
+export const ONCE_MS = 10 * 60_000;
+
+/** The area a free line belongs to, when the router has no bot for it: the words the owner uses for each tab. */
+const AREA_WORDS: [RegExp, string][] = [
+  [/트레이딩|trading|실거래|퀀트|quant/i, 'trading'],
+  [/쇼츠|영상|shorts|video|유튜브/i, 'video'],
+  [/게임|game/i, 'game'],
+  [/야핑|yapping/i, 'yapping'],
+  [/넥서스|nexus/i, 'nexus'],
+  [/업다운|updown/i, 'updown'],
+  [/블로그|blog/i, 'blog'],
+  [/아티스트|artist|suno|음악|곡/i, 'artist'],
+  [/서버|디스크|운영|\bops\b|프린터|백업/i, 'ops'],
+];
 
 /** Runs the owner may still see on the 개요 (live, or moved in the last three days): only these go to the model. */
 const HUMAN_FRESH_MS = 3 * 86_400_000;
@@ -108,6 +132,47 @@ export function createControls(deps: ControlsDeps) {
     } catch (err) { console.error('deck: hub action log write failed', err instanceof Error ? err.message : err); }
   };
 
+  // a launch pressed twice (two tabs, a double click, a slow reply) starts one job: the key is held for ONCE_MS and
+  // let go again when the first press failed, so a refusal can be retried at once
+  const launched = new Map<string, number>();
+  const once = async <T,>(key: string, run: () => Promise<T>): Promise<T> => {
+    const t = now();
+    for (const [k, at] of launched) if (t - at >= ONCE_MS) launched.delete(k);
+    if (launched.has(key)) throw new JobError(409, '방금 같은 걸 시켰어요 — 진행 중에서 보세요');
+    launched.set(key, t);
+    try { return await run(); } catch (err) { launched.delete(key); throw err; }
+  };
+
+  const branchHead = deps.branchHead ?? ((branch: string) => new Promise<string | null>((resolve) => {
+    execFile('git', ['-C', path.join(deps.home, 'ai-msg'), 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { timeout: 10_000 }, (err, out) => {
+      const h = String(out ?? '').trim();
+      resolve(!err && /^[0-9a-f]{40}$/.test(h) ? h : null);
+    });
+  }));
+
+  async function glanceLoop(): Promise<GlanceLoop> {
+    const t = now();
+    let ship: Record<string, { result?: string; why?: string; at?: string }> = {};
+    try { ship = (JSON.parse(await fs.readFile(path.join(deps.root, 'autopilot', 'state.json'), 'utf8')) as { ship?: typeof ship }).ship ?? {}; } catch { /* no autopilot yet */ }
+    const recent = Object.entries(ship).filter(([, v]) => v && t - (Date.parse(v.at ?? '') || 0) < 86_400_000);
+    const [hold, released] = await Promise.all([readMergeHold(deps.home), readReleased(deps.home)]);
+    return {
+      merged: recent.filter(([, v]) => v.result === 'merged').map(([b]) => b),
+      blocked: recent.filter(([, v]) => v.result === 'blocked').map(([branch, v]) => ({ branch, why: String(v.why ?? '').slice(0, 200) })),
+      held: Object.entries(hold).map(([branch, why]) => ({ branch, why: why.slice(0, 200) })),
+      released: Object.keys(released).filter((b) => !ship[b] || ship[b]!.result !== 'merged' || Date.parse(ship[b]!.at ?? '') < Date.parse(released[b]!.at)),
+    };
+  }
+
+  /** The tab a free line belongs to: the router's bot, else the owner's words for each tab, else MSG. */
+  async function areaOf(text: string): Promise<string> {
+    const route = deps.router ? await deps.router.quick({ title: text.slice(0, 120), text, cwd: null }).catch(() => null) : null;
+    const byBot = route?.bot ? Object.entries(MODE_BOT).find(([, b]) => b === route.bot)?.[0] : undefined;
+    if (byBot && deps.modes.includes(byBot)) return byBot;
+    const byWord = AREA_WORDS.find(([re, m]) => re.test(text) && deps.modes.includes(m))?.[1];
+    return byWord ?? 'msg';
+  }
+
   let engineCache: { at: number; states: EngineState[] } | null = null;
   const engines = async (): Promise<EngineState[]> => {
     if (engineCache && now() - engineCache.at < 30_000) return engineCache.states;
@@ -149,7 +214,8 @@ export function createControls(deps: ControlsDeps) {
     // 새는 곳 rows that only wait on an open owner decision or a set time (hold.ts), dropped once that is settled
     const waits = openWaits(await readHold(deps.root), new Set(approvals.pending.map((a) => a.id)), now());
     const modes = Object.fromEntries(deps.modes.map((m) => [m, { locked: isLockedMode(m), cwd: deps.jobs.defaultCwd(m), bot: MODE_BOT[m] ?? null, pending: approvals.pending.filter((a) => a.mode === m).length }]));
-    return { csrf, home: deps.home, lockedLabel: LOCKED_LABEL, lockedModes: LOCKED_MODES, approvals, engines: eng, suggested: suggestEngine(eng), modes, bots, loop, weekly, cards: cardView, waits };
+    const glance = { loop: await glanceLoop().catch(() => null) };
+    return { csrf, home: deps.home, lockedLabel: LOCKED_LABEL, lockedModes: LOCKED_MODES, approvals, engines: eng, suggested: suggestEngine(eng), modes, bots, loop, weekly, cards: cardView, waits, glance };
   }
 
   /** Mutations: csrf + confirm + JSON, then the action. Errors keep their status; everything is logged. */
@@ -192,6 +258,51 @@ export function createControls(deps: ControlsDeps) {
         return { body: { item }, log: { id, decision, kind: item.kind, mode: item.mode } };
       });
     }
+    // 한눈에 「머지 승인」: msg-autopilot's 「머지 승인 필요」 card only. The hold moves to `released` for the head the
+    // owner saw and the next autopilot tick merges it through test → build → ff; nothing is merged from here.
+    m = /^approvals\/([A-Za-z0-9._-]{1,80})\/(merge|hold)$/.exec(rest);
+    if (m) {
+      if (!post) return json(res, 405, { error: 'method not allowed' });
+      const id = m[1]!, op = m[2]!;
+      if (op === 'hold') {
+        // 보류: the 개요 keeps it aside on this screen; the press is written down here (who, when, which)
+        return mutate(req, res, 'approval.hold', async (b) => {
+          const a = (await deps.approvals.list()).pending.find((x) => x.id === id);
+          if (!a) throw new JobError(404, '이미 정해졌거나 없는 요청이에요');
+          return { body: { ok: true, held: b.undo === true ? false : true }, log: { id, kind: a.kind, mode: a.mode, undo: b.undo === true } };
+        });
+      }
+      return mutate(req, res, 'approval.merge', async () => once(`merge:${id}`, async () => {
+        const a = (await deps.approvals.list()).pending.find((x) => x.id === id);
+        if (!a) throw new JobError(404, '이미 정해졌거나 없는 요청이에요');
+        if (a.locked) throw new JobError(403, `${LOCKED_LABEL} · 이 요청은 해당 채팅에서 정합니다`);
+        const branch = a.from === 'msg-autopilot' ? heldMergeBranch(a) : null;
+        if (!branch) throw new JobError(400, '자동 머지가 보류한 브랜치 카드가 아니에요');
+        if (forbiddenAsk(branch)) throw new JobError(403, `${LOCKED_LABEL} · 이 브랜치는 해당 채팅에서 정합니다`);
+        const head = await branchHead(branch);
+        if (!head) throw new JobError(404, '브랜치를 찾지 못했어요');
+        const rec = await releaseHold(deps.home, branch, { by: 'owner(hub)', head, now: new Date(now()) });
+        const item = await deps.approvals.decide(id, 'approved', '개요에서 머지 승인 — 다음 자동 주기에 테스트·빌드 후 머지', 'owner(hub)');
+        return { status: 202, body: { item, queued: true, say: '머지를 승인했어요. 다음 자동 주기에 테스트하고 합쳐요' }, log: { id, branch, head, why: rec.why } };
+      }));
+    }
+    // 한눈에 > 바로 시키기: one line → the tab it belongs to → a BRIEF → a job (the 지시 card path: risks go to 정하실 일,
+    // a trading tab or a forbidden ask is refused by cards.act / jobs.create)
+    if (rest === 'ask') {
+      if (!post) return json(res, 405, { error: 'method not allowed' });
+      return mutate(req, res, 'glance.ask', async (b) => {
+        const text = s(b.text, 500).replace(/\s+/g, ' ').trim();
+        if (!text) throw new JobError(400, '시킬 일을 한 줄 적어 주세요');
+        const why = forbiddenAsk(text);
+        if (why) throw new JobError(403, `${LOCKED_LABEL} · 이 지시는 버튼으로 시킬 수 없어요 (${why})`);
+        const mode = await areaOf(text);
+        if (isLockedMode(mode)) throw new JobError(403, `${LOCKED_LABEL} · 트레이딩 일은 해당 채팅에서 시켜요`);
+        const key = `ask:${sha(text)}`;
+        const out = await once(key, () => cards.act('custom', parseCard({ key, mode, who: tabLabel(mode), text: text.slice(0, 120) }), { note: text }));
+        const status = out.run ? 201 : out.queued ? 202 : 200;
+        return { status, body: { ...out, mode }, log: { mode, run: out.run?.id ?? null, job: out.jobDir ?? null, queued: out.queued ?? null, textLen: text.length, textSha: sha(text) } };
+      });
+    }
     if (rest === 'cards/act') {
       if (!post) return json(res, 405, { error: 'method not allowed' });
       // 개요 카드의 버튼: a job (201), a card filed to 정하실 일 because the owner's line asks for something weighty (202),
@@ -200,7 +311,9 @@ export function createControls(deps: ControlsDeps) {
         if (!isCardAction(b.action)) throw new JobError(400, '알 수 없는 버튼');
         const card = parseCard(b.card);
         const note = s(b.note, 2000);
-        const out = await cards.act(b.action, card, { note, span: b.span === 'week' ? 'week' : 'day' });
+        const act = () => cards.act(b.action as Parameters<typeof cards.act>[0], card, { note, span: b.span === 'week' ? 'week' : 'day' });
+        const launches = b.action === 'investigate' || b.action === 'repair' || b.action === 'retry' || b.action === 'custom';
+        const out = launches ? await once(`card:${b.action}:${card.runId ?? card.key}:${note ? sha(note) : ''}`, act) : await act();
         const status = out.run ? 201 : out.queued ? 202 : 200;
         return { status, body: out, log: { card: card.key, cardAction: b.action, run: out.run?.id ?? null, job: out.jobDir ?? null, queued: out.queued ?? null, engine: out.record.engine ?? null, noteLen: note.length, noteSha: note ? sha(note) : null } };
       });
@@ -261,7 +374,7 @@ export function createControls(deps: ControlsDeps) {
         if (!eng.available) throw new JobError(409, `${eng.label} 는 지금 쓸 수 없습니다 · ${eng.reason ?? ''}`);
         // Claude runs with the model the owner kept (the router's suggestion by default); none = the account default
         const model = b.engine === 'claude' ? (isClaudeModel(b.model) ? b.model : route ? launchFor(route.engine).model : undefined) : undefined;
-        const out = await deps.jobs.create({ mode: 'msg', engine: b.engine, ...(model ? { model } : {}), brief, title, cwd: s(b.cwd, 400), nextOf: of });
+        const out = await once(`next:${of}`, () => deps.jobs.create({ mode: 'msg', engine: b.engine as Parameters<typeof deps.jobs.create>[0]['engine'], ...(model ? { model } : {}), brief, title, cwd: s(b.cwd, 400), nextOf: of }));
         return { status: 201, body: out, log: { of, engine: b.engine, model: model ?? null, account: out.run.account, job: out.jobDir, pid: out.run.pids[0]?.pid ?? null, briefLen: brief.length, briefSha: sha(brief), route: route ? routeLine(route) : null } };
       });
     }
@@ -337,7 +450,8 @@ export function createControls(deps: ControlsDeps) {
         if (!isEngine(b.engine)) throw new JobError(400, '엔진을 고르세요');
         const eng = (await engines()).find((e) => e.id === b.engine)!;
         if (!eng.available) throw new JobError(409, `${eng.label} 는 지금 쓸 수 없습니다 · ${eng.reason ?? ''}`);
-        const out = await deps.jobs.rerun(id, b.engine);
+        const engine = b.engine;
+        const out = await once(`card:retry:${id}:`, () => deps.jobs.rerun(id, engine));
         return { status: 201, body: out, log: { run: id, engine: b.engine, account: out.run.account, job: out.jobDir } };
       });
     }

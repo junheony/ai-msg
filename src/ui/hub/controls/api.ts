@@ -1,6 +1,6 @@
 import type { OrgActBody, OrgActResult } from '../../../shared/org-types';
 import type { TabActResult, TabView } from '../../../server/hub/controls/tabnext.types';
-import type { CardAction, CardActResult, CardBody, ControlsState, CrosspostBody, CrosspostResult, EngineId, FactoryBody, FactoryResult, LaunchBody, LaunchResult, LoopStatus, NextBody, NextDraft, NextResult, RunItem, RunStepsView } from './types';
+import type { AskResult, CardAction, CardActResult, CardBody, ControlsState, CrosspostBody, CrosspostResult, EngineId, FactoryBody, FactoryResult, LaunchBody, LaunchResult, LoopStatus, MergeApproveResult, NextBody, NextDraft, NextResult, RunItem, RunStepsView } from './types';
 
 /**
  * The hub controls' client. Reads are plain GETs; every write carries the CSRF value the last `state()` handed out and
@@ -43,6 +43,12 @@ export interface CtlApi {
   tabDecide?(body: { mode: string; key: string; question?: string; choice: string; note?: string; apply?: string }): Promise<TabActResult>;
   /** 운영 고리's buttons: the org loop's act.sh (POST /api/hub/org/act), same CSRF + confirm as every write here. */
   orgAct?(body: OrgActBody): Promise<OrgActResult>;
+  /** 한눈에 「머지 승인」: msg-autopilot's held branch is released; its next tick tests and merges it (never a merge from here). */
+  mergeApprove?(id: string): Promise<MergeApproveResult>;
+  /** 한눈에 「보류」: written down on the server (who, when, which); the 개요 keeps it aside. */
+  holdApproval?(id: string, undo?: boolean): Promise<{ ok: true; held: boolean }>;
+  /** 한눈에 바로 시키기: one line → its tab → a job (or 정하실 일 when it asks for something weighty). */
+  ask?(text: string): Promise<AskResult>;
 }
 
 const BASE = '/api/hub/ctl/';
@@ -91,6 +97,9 @@ export function createCtlApi(fetchFn: typeof fetch = (...a) => fetch(...a)): Ctl
     tabAct: (b) => post('tab/act', b),
     tabRun: (b) => post('tab/run', b),
     tabDecide: (b) => post('tab/decide', b),
+    mergeApprove: (id) => post(`approvals/${encodeURIComponent(id)}/merge`, {}),
+    holdApproval: (id, undo) => post(`approvals/${encodeURIComponent(id)}/hold`, undo ? { undo: true } : {}),
+    ask: (text) => post('ask', { text }),
   };
   return api;
 }
