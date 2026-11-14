@@ -228,7 +228,12 @@ export interface Leak {
   canNext?: boolean;
   /** A stall the grader caused (검증 미달): 'regrade' can open it. */
   regrade?: boolean;
+  /** Stalls stopped for the same reason, one row (owner, 2026-11-15: four identical 자가 개선 루프 rows told nothing apart). */
+  group?: StallItem[];
 }
+
+/** One stopped loop chain: what stopped, in the owner's words, its last grade and since when. */
+export interface StallItem { key: string; root: string; name: string; score: number | null; since: string; runId: string | null; regrade: boolean }
 
 const RANK = { bad: 0, warn: 1 } as const;
 
@@ -266,11 +271,26 @@ export function leaksOf(modes: HubMode[], game: HubGame | null, ctl: ControlsSta
       src: srcOf(r), canNext: canNextOf(r) || (r.root !== 'act' && !r.locked),
     });
   }
-  // the self-improvement loop stopped a chain: the same failure twice (loop.ts)
+  // the self-improvement loop stopped a chain: the same failure twice, or the grader's bar missed three times (loop.ts).
+  // Each row names what stopped; stalls with the same reason are one row with the count, each chain listed under it.
+  const byCause = new Map<string, { why: string | null; grade: boolean; items: StallItem[] }>();
   for (const x of ctl?.loop?.stalled ?? []) {
-    if (now - Date.parse(x.at) > BLOCKED_FRESH_MS) continue;
-    const why = sayOrNull(humanize(x.reason) ?? (isTechnical(x.reason) ? null : x.reason.slice(0, 120)));
-    out.push({ key: `stall:${x.root}`, kind: 'stall', tone: 'warn', mode: null, who: '자가 개선 루프', text: `같은 실패가 두 번 나서 멈춤${why ? `: ${why}` : ''}`, more: 0, since: x.at, runId: x.run, canNext: false, ...(x.reason.startsWith('검증 미달') ? { regrade: true } : {}) });
+    if (now - Date.parse(x.at) > BLOCKED_FRESH_MS || hiddenCard(ctl, `stall:${x.root}`, now)) continue;
+    const c = stallCause(x.reason);
+    const g = byCause.get(c.key) ?? { why: c.why, grade: c.grade, items: [] };
+    byCause.set(c.key, g);
+    g.items.push({ key: `stall:${x.root}`, root: x.root, name: stallName(x.root, x.run, rs), score: c.score, since: x.at, runId: x.run || null, regrade: c.grade });
+  }
+  for (const [cause, g] of byCause) {
+    const what = g.grade ? '채점 기준 미달로 멈춤' : '같은 실패가 두 번 나서 멈춤';
+    const sub = g.why ? `${g.grade ? '채점 이유' : '이유'}: ${g.why}` : null;
+    if (g.items.length === 1) {
+      const x = g.items[0]!;
+      out.push({ key: x.key, kind: 'stall', tone: 'warn', mode: null, who: x.name, text: `${what}${x.score === null ? '' : ` (마지막 ${x.score}점)`}`, sub, more: 0, since: x.since, runId: x.runId ?? undefined, canNext: false, ...(x.regrade ? { regrade: true } : {}) });
+      continue;
+    }
+    const items = [...g.items].sort((a, b) => a.since.localeCompare(b.since));
+    out.push({ key: `stalls:${hashKey(cause)}`, kind: 'stall', tone: 'warn', mode: null, who: '자가 개선 루프', text: `${items.length}건이 같은 이유로 ${what}`, sub, more: 0, since: items[0]!.since, canNext: false, group: items, ...(g.grade ? { regrade: true } : {}) });
   }
   // Exhausted weekly seats (100%) and "every engine limited" stay on the limits chip/popover
   // (with reset time) only — not 시간이 새는 곳, not the headline. A used-up quota is not actionable.
@@ -303,6 +323,49 @@ export function leaksOf(modes: HubMode[], game: HubGame | null, ctl: ControlsSta
   // an agent stopped mid-run is the costliest leak after the engines: it is work already paid for, waiting
   const kindRank: Record<LeakKind, number> = { engines: 0, blocked: 1, stall: 1, alert: 2, limit: 3, flap: 3 };
   return out.filter((l) => !waits.has(l.key)).sort((a, b) => RANK[a.tone] - RANK[b.tone] || kindRank[a.kind] - kindRank[b.kind] || standing(b) - standing(a));
+}
+
+/** Muted (until a time) or tidied on the 개요 — the same test as CardButtons' isHidden, for a stall inside a group. */
+const hiddenCard = (ctl: ControlsState | null, key: string, now: number): boolean => {
+  const until = ctl?.cards?.mutes[key];
+  return (!!until && Date.parse(until) > now) || !!ctl?.cards?.tidied[key];
+};
+
+/** A short stable key for a group card (card keys allow letters, digits and `:._@/ -` only). */
+const hashKey = (t: string): string => { let h = 5381; for (const ch of t) h = ((h * 33) ^ ch.codePointAt(0)!) >>> 0; return h.toString(36); };
+
+/**
+ * What a stall's reason says, apart from the one chain: "검증 미달 3회 (마지막 60점) — 테스트 evidence 끝줄 불일치" is the
+ * cause "검증 미달 3회 — 테스트 evidence 끝줄 불일치" with score 60 (the score differs per chain, the cause does not).
+ */
+export function stallCause(reason: string): { key: string; why: string | null; score: number | null; grade: boolean } {
+  const grade = reason.startsWith('검증 미달');
+  const score = /\(마지막 (\d+)점\)/.exec(reason);
+  const key = reason.replace(/\s*\(마지막 \d+점\)/, '').replace(/\s+/g, ' ').trim();
+  const tail = grade ? key.replace(/^검증 미달[^—]*(?:—\s*)?/, '') : key;
+  const why = tail ? sayOrNull(humanize(tail) ?? (isTechnical(tail) ? null : tail.slice(0, 120))) : null;
+  return { key, why, score: score ? Number(score[1]) : null, grade };
+}
+
+/** Short tab names for a loop goal check (모드 label is long: "영상 스튜디오", "블로그 자동화"). */
+const GOAL_TAB: Record<string, string> = { msg: 'MSG', yapping: 'X · Telegram', x: 'X', telegram: 'Telegram' };
+
+/**
+ * What a stalled loop chain was, in plain words: a goal check `goal:<tab>:<day>` is "영상 목표 점검 · 11/14"; a chain
+ * from a run reads that run's title; nothing readable → the tab's name or 자동 작업 (never an id or a path).
+ */
+export function stallName(root: string, run: string | null | undefined, runs: RunItem[] | null): string {
+  const goal = /^goal:([a-z0-9-]+):(\d{4})-(\d{2})-(\d{2})$/.exec(root);
+  if (goal) {
+    const tab = GOAL_TAB[goal[1]!] ?? HUB_MODES.find((d) => d.id === goal[1])?.short ?? '';
+    return `${tab ? `${tab} ` : ''}목표 점검 · ${Number(goal[3])}/${Number(goal[4])}`;
+  }
+  const assign = /^assign:([a-z0-9-]+)/.exec(root);
+  if (assign) return `${GOAL_TAB[assign[1]!] ?? HUB_MODES.find((d) => d.id === assign[1])?.short ?? ''} 알림 맡김`.trim();
+  const r = runs?.find((x) => x.id === root) ?? runs?.find((x) => x.id === run);
+  if (r) return runText(r);
+  const named = sayOrNull(slugName(root.replace(/^[a-z]+:/, '')));
+  return named && !isTechnical(named) ? named : '자동 작업';
 }
 
 /** "17일째" / "5시간째" / "40분째" for a standing leak. */

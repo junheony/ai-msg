@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { HubOverview } from './HubOverview';
 import { hubStatusFixture } from './__fixtures__/status';
 import type { HubGame, HubStatus } from '../../shared/hub-types';
@@ -57,7 +57,8 @@ describe('HubOverview (BRIEF21: three answers)', () => {
     const rows = screen.getByTestId('ov-leaks').querySelectorAll('[data-leak]');
     expect([...rows].map((r) => r.getAttribute('data-leak'))).toEqual(['alert:nexus', 'alert:ops']);
     expect(rows[0]!.textContent).toContain('연결 실패');
-    expect(rows[0]!.textContent).toContain('시작 기록 없음');
+    // no run to open: no 기록 없음 row, no 보고서 link (owner 2026-11-15)
+    expect(rows[0]!.textContent).not.toContain('기록 없음');
     expect(rows[1]!.textContent).toContain('3일째');
     expect(rows[1]!.textContent).toContain('마지막 신호 정지');
     expect(screen.getByTestId('ov-leaks').textContent).not.toMatch(/sub1|하트비트/);
@@ -78,6 +79,8 @@ describe('HubOverview (BRIEF21: three answers)', () => {
     expect(all).not.toContain('limit:a');
     expect(leaks.querySelector('[data-leak="limit:b"]')!.className).toContain('bad');
     expect(leaks.textContent).toContain('이번 주 한도 97% 사용');
+    const more = within(leaks).queryByTestId('ov-leak-more');
+    if (more) fireEvent.click(more);
     expect(leaks.querySelector('[data-leak="flap:nexus"]')!.textContent).toContain('23번');
     // a job id is agent text (owner 2026-11-10): with no words left the row says the tab and 작업 정리 중; files, paths and services never show
     expect(leaks.textContent).not.toMatch(/v9pp|「/);
@@ -106,7 +109,7 @@ describe('HubOverview (BRIEF21: three answers)', () => {
     show({ ...STATUS, modes });
     const leaks = screen.getByTestId('ov-leaks');
     expect([...leaks.querySelectorAll('[data-leak]')].map((r) => r.textContent).join(' ')).not.toMatch(/OPS|펍덱|장애/);
-    expect(screen.getByTestId('ov-paused').textContent).toMatch(/OPS.*일부러 멈춰 둔 상태라 새는 곳으로 세지 않았어요/);
+    expect(screen.getByTestId('ov-paused').textContent).toBe('일부러 멈춘 1곳(OPS · 펍덱)은 빼고 셌어요.');
     expect(screen.getByTestId('gl-say').textContent).not.toMatch(/OPS|펍덱/);
   });
 });

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { CtlConfirm } from './Confirm';
 import { useCtl } from './context';
 import { RunViewer } from './Runs';
+import { MoreIcon } from '../HubIcons';
 import type { CardAction, CardActRecord, CardBody, ControlsState, RunItem } from './types';
 
 /**
@@ -62,10 +63,14 @@ const errText = (err: unknown): string => (err instanceof Error && /[가-힣]/.t
  * One card's buttons: `main` up front (one or two), the rest and the 이렇게 해 줘 line under 더. `lead` comes first (a
  * 정하실 일 card's 승인·보류). Renders nothing without controls (read-only hub).
  */
-export function CardButtons({ card, main, more = [], lead, onDetail, labels }: {
+export function CardButtons({ card, main, more = [], lead, onDetail, labels, solid = true, iconMore = false }: {
   card: CardBody; main: CardAction[]; more?: CardAction[]; lead?: ReactNode; onDetail?: () => void;
   /** A screen's own word for a button (NEXUS 홈: repair → '수리 맡기기'); the action and its confirm text stay the same. */
   labels?: Partial<Record<CardAction, string>>;
+  /** The first button filled (the area's one main button); false keeps every button outlined. */
+  solid?: boolean;
+  /** 더 as a ⋯ icon button (시간이 새는 곳: a word on every row read as one more button). */
+  iconMore?: boolean;
 }) {
   const label = (a: CardAction) => labels?.[a] ?? CARD_LABEL[a];
   const ctl = useCtl();
@@ -98,8 +103,10 @@ export function CardButtons({ card, main, more = [], lead, onDetail, labels }: {
     <span className="cb" data-card={card.key}>
       <span className="cb-row">
         {lead}
-        {main.map((a, i) => btn(a, i === 0 && !lead))}
-        <button type="button" className="cb-btn more" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? '접기' : '더'}</button>
+        {main.map((a, i) => btn(a, solid && i === 0 && !lead))}
+        {iconMore
+          ? <button type="button" className="cb-btn more icon" aria-expanded={open} aria-label={open ? '메뉴 접기' : '더 보기'} title={open ? '메뉴 접기' : '더 보기'} onClick={() => setOpen((o) => !o)}><MoreIcon /></button>
+          : <button type="button" className="cb-btn more" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? '접기' : '더'}</button>}
         {state && (
           <span className={`cb-state ${state.tone}`} role="status" data-card-state={state.word}>
             {state.tone === 'go' && <i className="ov-pulse" aria-hidden="true" />}{label(last!.action)} · {state.word}
@@ -129,6 +136,54 @@ export function CardButtons({ card, main, more = [], lead, onDetail, labels }: {
         </CtlConfirm>
       )}
       {report && <RunViewer run={report} what="report" onClose={() => setReport(null)} />}
+    </span>
+  );
+}
+
+/** A group card's word for a button: the same action on every card under it. */
+export const GROUP_LABEL: Partial<Record<CardAction, string>> = { repair: '한꺼번에 고쳐서 다시', regrade: '한꺼번에 다시 채점', tidy: '모두 치우기', mute: '모두 알림 끄기' };
+
+/**
+ * One set of buttons for cards that stopped for the same reason (시간이 새는 곳 묶음): `main` is one button, the rest is under
+ * the ⋯ menu. A press sends the action to each card in turn, after one confirm when it starts work, and says how many went.
+ */
+export function GroupButtons({ cards, main, more = [], solid = true }: { cards: CardBody[]; main: CardAction; more?: CardAction[]; solid?: boolean }) {
+  const ctl = useCtl();
+  const [ask, setAsk] = useState<CardAction | null>(null);
+  const [open, setOpen] = useState(false);
+  const [said, setSaid] = useState<{ text: string; tone: 'ok' | 'bad' } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const api = ctl?.feed.api;
+  if (!ctl || !api?.cardAct || !cards.length) return null;
+  const label = (a: CardAction) => GROUP_LABEL[a] ?? CARD_LABEL[a];
+  const send = async (action: CardAction) => {
+    setBusy(true);
+    let ok = 0, last: unknown = null;
+    try {
+      for (const card of cards) { try { await api.cardAct!({ action, card }); ok++; } catch (err) { last = err; } }
+      if (!ok) throw last instanceof Error ? last : new Error('보내지 못했어요');
+      setSaid({ text: ok === cards.length ? `${ok}건 모두 보냈어요` : `${cards.length}건 중 ${ok}건 보냈어요${last ? ` · ${errText(last)}` : ''}`, tone: ok === cards.length ? 'ok' : 'bad' });
+      ctl.feed.refresh();
+    } catch (err) { setSaid({ text: errText(err), tone: 'bad' }); throw err; } finally { setBusy(false); }
+  };
+  const press = (a: CardAction) => { if (busy) return; if (STARTS.has(a)) setAsk(a); else void send(a).catch(() => undefined); };
+  const btn = (a: CardAction, fill = false) => (
+    <button key={a} type="button" className={`cb-btn${fill ? ' solid' : ''}`} data-card-act={a} data-group-act={a} disabled={busy} title={CARD_WHAT[a]} onClick={() => press(a)}>{label(a)}</button>
+  );
+  return (
+    <span className="cb" data-card-group={cards.length}>
+      <span className="cb-row">
+        {btn(main, solid)}
+        {more.length > 0 && <button type="button" className="cb-btn more icon" aria-expanded={open} aria-label={open ? '메뉴 접기' : '더 보기'} title={open ? '메뉴 접기' : '더 보기'} onClick={() => setOpen((o) => !o)}><MoreIcon /></button>}
+        {said && <span className={`cb-said ${said.tone}`} role="status">{said.text}</span>}
+      </span>
+      {open && <span className="cb-more"><span className="cb-row">{more.map((a) => btn(a))}</span></span>}
+      {ask && (
+        <CtlConfirm title={`${label(ask)}: ${cards.length}건`} confirmLabel={ask === 'regrade' ? `${cards.length}건 다시 채점` : `${cards.length}건 시작`} onClose={() => setAsk(null)} onConfirm={() => send(ask)}>
+          <p>{CARD_WHAT[ask]}</p>
+          <p className="ctl-muted">{cards.length}건에 하나씩 따로 보내요: {cards.map((c) => c.who ?? c.text).filter(Boolean).join(', ')}</p>
+        </CtlConfirm>
+      )}
     </span>
   );
 }

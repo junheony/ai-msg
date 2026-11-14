@@ -848,7 +848,8 @@ export function createLoop(deps: LoopDeps) {
         readOnly: { today: readOnlyCount(st), cap: READ_ONLY_CAP },
         lastTickAt: st.lastTickAt,
         nextAt: cfg.enabled && !k && last !== null && !quiet ? new Date(Math.max(now(), last + every)).toISOString() : null,
-        timerQuiet: quiet, last: st.last, stalled: st.stalled.slice(-5).reverse(), running,
+        // every kept stall (state keeps 20): the 개요 groups them by reason, so its count must be the whole list
+        timerQuiet: quiet, last: st.last, stalled: st.stalled.slice().reverse(), running,
         ...(learn ? { learn } : {}),
         ...(verify ? { verify } : {}),
         ...(goals ? { goals } : {}),

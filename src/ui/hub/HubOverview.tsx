@@ -8,7 +8,7 @@ import { OpsMap, type OpsActions } from './OpsMap';
 import { useOrgFeed } from './orgApi';
 import { opsMapOf, retitleRuns, type OpsAct } from './opsmap';
 import { relTime, spanText, untilTime } from './time';
-import { modeLabel, isLive, LEAK_SHOWN, leaksOf, markSeen, readDecideHeld, readSeen, sinceOf, standText, writeDecideHeld, writeSeen, type DecideHeld, type Leak } from './briefing';
+import { DAY_MS, modeLabel, isLive, LEAK_SHOWN, leaksOf, markSeen, readDecideHeld, readSeen, sinceOf, standText, writeDecideHeld, writeSeen, type DecideHeld, type Leak } from './briefing';
 import { Glance } from './Glance';
 import { ApprovalInbox } from './controls/Approvals';
 import { useCtl } from './controls/context';
@@ -19,7 +19,7 @@ import { RunViewer } from './controls/Runs';
 import { LoopPanel, loopLine } from './controls/Loop';
 import { GoalList, goalsLine } from './controls/Goals';
 import { NextTask } from './controls/NextTask';
-import { CardButtons, isHidden } from './controls/CardButtons';
+import { CardButtons, GroupButtons, isHidden } from './controls/CardButtons';
 import { StallRegrade } from './controls/StallRegrade';
 import type { CardAction, CardBody, ControlsState } from './controls/types';
 import type { HoldWait } from '../../server/hub/hold';
@@ -119,21 +119,17 @@ export function Clamp({ text, className }: { text: string; className: string }) 
 }
 const CLAMP_AT = 46;
 
-/** The topic particle after a name: 은 after a final consonant, 는 after a vowel; 은(는) when the last letter is not Hangul. */
-function topic(name: string): string {
-  const c = name.trim().charCodeAt(name.trim().length - 1);
-  if (c >= 0xac00 && c <= 0xd7a3) return `${name}${(c - 0xac00) % 28 ? '은' : '는'}`;
-  return `${name}은(는)`;
-}
-
 /** 2. 시간이 새는 곳: worst first, then the longest standing; a way in on each row. */
-/** A leak's buttons by what it is: an alert is looked into or muted, a stopped run retried or repaired. */
+/**
+ * A leak's buttons by what it is: one up front, the rest under ⋯ (owner, 2026-11-15: three buttons on every row read as
+ * four main buttons). An alert is looked into or muted, a stopped run retried, a stalled chain repaired.
+ */
 function leakButtons(l: Leak, locked: boolean): { main: CardAction[]; more: CardAction[] } {
   if (locked) return { main: ['mute'], more: [] };
-  if (l.kind === 'blocked') return { main: ['retry', 'investigate'], more: ['repair', 'tidy'] };
-  if (l.kind === 'stall') return { main: ['repair', 'investigate'], more: l.regrade ? ['retry', 'regrade', 'tidy'] : ['retry', 'tidy'] };
+  if (l.kind === 'blocked') return { main: ['retry'], more: ['investigate', 'repair', 'tidy'] };
+  if (l.kind === 'stall') return { main: ['repair'], more: l.regrade ? ['regrade', 'investigate', 'retry', 'tidy'] : ['investigate', 'retry', 'tidy'] };
   if (l.kind === 'limit' || l.kind === 'engines') return { main: ['mute'], more: [] };
-  return { main: ['investigate', 'mute'], more: ['repair', 'tidy'] };
+  return { main: ['investigate'], more: ['mute', 'repair', 'tidy'] };
 }
 export const leakCard = (l: Leak): CardBody => ({ key: l.key, mode: l.mode, who: l.src ?? l.who, text: l.text, why: l.sub ?? null, runId: l.runId ?? null });
 
@@ -160,37 +156,67 @@ const hiddenName = (key: string): string => {
   return `${modeLabel(rest) || ''} ${what}`.trim();
 };
 
-function LeakBlock({ leaks, paused, waits, now, act, onNext, st }: { leaks: Leak[]; paused: HubMode[]; waits: HoldWait[]; now: number; act: (l: Leak) => { label: string; run?: () => void }; onNext: ((runId: string) => void) | null; st: ControlsState | null }) {
-  const row = (l: Leak) => {
+function LeakBlock({ leaks, paused, waits, now, act, reportOf, onNext, st }: { leaks: Leak[]; paused: HubMode[]; waits: HoldWait[]; now: number; act: (l: Leak) => { label: string; run?: () => void; link?: boolean }; reportOf: (runId: string | null | undefined) => (() => void) | null; onNext: ((runId: string) => void) | null; st: ControlsState | null }) {
+  const [all, setAll] = useState(false);
+  // the panel's one main button: the top row's first; every other row's buttons are outlined
+  const row = (l: Leak, i: number) => {
     const stand = standText(l.since, now);
     const a = act(l);
+    const first = i === 0;
+    const group = l.group && l.group.length > 1 ? l.group : null;
     const b = leakButtons(l, !!(l.mode && st?.modes[l.mode]?.locked));
     return (
-      <li key={l.key} className={`ov-leak-row ${l.tone}`} data-leak={l.key}>
+      <li key={l.key} className={`ov-leak-row ${l.tone}${group ? ' ov-leak-group' : ''}`} data-leak={l.key}>
         <i className={`hub-dot ${l.tone}`} aria-hidden="true" />
         <span className="t">
           {(l.src ?? l.who) && <b className={`hub-who${l.src ? ' src' : ''}`}>{l.src ?? l.who}</b>}
           <span className="what">{l.text}{l.more > 0 && <span className="hint" title={`같은 곳 알림 ${l.more}건 더`}> +{l.more}</span>}</span>
-          {l.kind === 'stall' && <StallRegrade root={l.key.slice('stall:'.length)} />}
+          {group && <span className="ov-count" data-testid="ov-leak-count">{group.length}건</span>}
+          {l.kind === 'stall' && !group && <StallRegrade root={l.key.slice('stall:'.length)} />}
         </span>
-        <span className={`ov-stand${stand ? '' : ' none'}`}>{stand ?? (l.kind === 'alert' ? '시작 기록 없음' : '')}</span>
-        <span className="ov-acts">
-          {onNext && l.canNext && l.runId && <button type="button" className="ov-next" onClick={() => onNext(l.runId!)} aria-label={`${l.src ?? l.who ?? l.text} 다음 작업`}>다음 작업</button>}
-          {a.run ? <button type="button" className="ov-go" onClick={a.run}>{a.label} <ChevronRightIcon /></button> : <span className="ov-go idle">{a.label}</span>}
-        </span>
+        <span className={`ov-stand${stand ? '' : ' none'}`}>{stand ?? ''}</span>
+        {(a.run || (onNext && l.canNext && l.runId)) && (
+          <span className="ov-acts">
+            {onNext && l.canNext && l.runId && <button type="button" className="ov-next" onClick={() => onNext(l.runId!)} aria-label={`${l.src ?? l.who ?? l.text} 다음 작업`}>다음 작업</button>}
+            {a.run && (a.link ? <button type="button" className="ov-link" onClick={a.run}>{a.label}</button> : <button type="button" className="ov-go" onClick={a.run}>{a.label} <ChevronRightIcon /></button>)}
+          </span>
+        )}
         {l.sub && <Clamp className="ov-sub2" text={l.sub} />}
-        <CardButtons card={leakCard(l)} main={b.main} more={b.more} />
+        {group && (
+          <details className="ov-group" data-testid="ov-leak-group">
+            <summary><span className="nms">{group.map((x) => x.name).join(', ')}</span><span className="open-w">펼치기</span><span className="close-w">접기</span></summary>
+            <ul className="ov-group-list">
+              {group.map((x) => {
+                const open = reportOf(x.runId);
+                return (
+                  <li key={x.key} data-stall={x.key}>
+                    <span className="nm">{x.name}</span>
+                    <span className="sc">{x.score === null ? '' : `마지막 ${x.score}점`}</span>
+                    <span className="st">{standText(x.since, now) ?? ''}</span>
+                    {open && <button type="button" className="ov-link" onClick={open}>보고서</button>}
+                    <StallRegrade root={x.root} />
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        )}
+        {group
+          ? <GroupButtons cards={group.map((x) => ({ key: x.key, who: x.name, text: `${x.name}: ${l.text}`, why: l.sub ?? null, runId: x.runId }))} main="repair" more={l.regrade ? ['regrade', 'tidy'] : ['tidy']} solid={first} />
+          : <CardButtons card={leakCard(l)} main={b.main} more={b.more} solid={first} iconMore />}
       </li>
     );
   };
+  const rest = leaks.length - LEAK_SHOWN;
+  const names = paused.map((m) => m.name);
   return (
     <section className="ov-q ov-leaks" aria-labelledby="ov-q-leak" data-testid="ov-leaks">
       <header className="ov-qh"><h2 id="ov-q-leak">시간이 새는 곳</h2><QFig n={leaks.length} unit="곳" none="없음" /><span className="n">급하고 오래된 순</span></header>
       {leaks.length === 0
         ? <p className="ov-none">새는 곳 없음. 막히거나 반복되는 문제가 보이지 않아요.</p>
-        : <ol className="ov-leak-list">{leaks.slice(0, LEAK_SHOWN).map(row)}</ol>}
-      {leaks.length > LEAK_SHOWN && (
-        <details className="ov-more quiet"><summary>+{leaks.length - LEAK_SHOWN}곳</summary><ol className="ov-leak-list">{leaks.slice(LEAK_SHOWN).map(row)}</ol></details>
+        : <ol className="ov-leak-list">{(all ? leaks : leaks.slice(0, LEAK_SHOWN)).map(row)}</ol>}
+      {rest > 0 && (
+        <button type="button" className="cb-btn ov-more-btn" aria-expanded={all} data-testid="ov-leak-more" onClick={() => setAll((o) => !o)}>{all ? '접기' : `${rest}곳 더 보기`}</button>
       )}
       {waits.length > 0 && (
         <p className="ov-paused" data-testid="ov-waits" title={waits.map((w) => `${hiddenName(w.key)}: ${w.why}`).join('\n')}>
@@ -200,7 +226,7 @@ function LeakBlock({ leaks, paused, waits, now, act, onNext, st }: { leaks: Leak
       <Hidden st={st} now={now} />
       {paused.length > 0 && (
         <p className="ov-paused" data-testid="ov-paused" title={paused.map((m) => `${m.name}: ${m.paused!.signal}`).join('\n')}>
-          {topic(paused.map((m) => m.name).join(', '))} 일부러 멈춰 둔 상태라 새는 곳으로 세지 않았어요{paused[0]!.paused!.since ? ` · ${relTime(paused[0]!.paused!.since, now)}부터` : ''}.
+          일부러 멈춘 {names.length}곳({names.join(', ')})은 빼고 셌어요.
         </p>
       )}
     </section>
@@ -263,8 +289,9 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   const hold = (id: string) => { const h = { ...held, [id]: true as const }; setHeld(h); writeDecideHeld(h); };
   const unhold = () => { setHeld({}); writeDecideHeld({}); };
   // a leak row's way in: the matching 원인 조사 card, the running job, the report, or the mode's page
-  const leakAct = (l: Leak): { label: string; run?: () => void } => {
-    if (l.runId) { const r = runs?.find((x) => x.id === l.runId); return r && (r.hasReport || r.summary) ? { label: r.hasReport ? '보고서' : '봇 기록', run: () => setReport(r) } : { label: '기록 없음' }; }
+  const leakAct = (l: Leak): { label: string; run?: () => void; link?: boolean } => {
+    // a report only when there is one (owner, 2026-11-15: a grey 기록 없음 on every row said nothing)
+    if (l.runId) { const r = runs?.find((x) => x.id === l.runId); return r && (r.hasReport || r.summary) ? { label: r.hasReport ? '보고서' : '봇 기록', run: () => setReport(r), link: true } : { label: '' }; }
     if (l.kind === 'engines' || l.kind === 'limit') return { label: '한도 보기', run: () => openFold('ov-fold-limits') };
     if (!l.mode) return { label: '' };
     if (runs?.some((r) => isLive(r) && r.mode === l.mode)) return { label: '조사 중' };
@@ -272,6 +299,10 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
     // with card buttons the row's own 원인 조사 맡기기 is the button; this link is only the way to the details
     if (l.kind === 'alert' && st && !locked && !ctl?.feed.api.cardAct && recIds.has(`mode:${l.mode}`)) return { label: '원인 조사 맡기기', run: () => { setRecOpen(true); setFocus({ id: `mode:${l.mode}`, n: Date.now() }); } };
     return { label: ctl?.feed.api.cardAct ? '자세히' : '보기', run: () => onOpenMode(l.mode as HubModeKey) };
+  };
+  const reportOf = (runId: string | null | undefined): (() => void) | null => {
+    const r = runId ? runs?.find((x) => x.id === runId) : null;
+    return r?.hasReport ? () => setReport(r) : null;
   };
   // 일지·한 일 → the request's row in 한눈에 (opened if folded), never a second copy of it
   const toDecide = (id?: string) => {
@@ -291,9 +322,10 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   const onNext = ctl?.feed.api.nextDraft && ctl.feed.api.next ? setNextOf : null;
   const loop = st?.loop ?? null;
   // the boss's weekly summary and the usage audit, one line each, newest file in the title
-  // a line from an earlier KST day is shown dimmed as 지난 기록 (no newer value exists to replace it)
-  const kst = (t: number) => new Date(t + 9 * 3600_000).toISOString().slice(0, 10);
-  const weekly = [st?.weekly?.boss, st?.weekly?.audit].flatMap((w, i) => (w?.line ? [{ key: i ? 'audit' : 'boss', line: w.line, path: w.path ?? '', old: !w.at || kst(Date.parse(w.at)) !== kst(now) }] : []));
+  // a line older than 24 hours is folded under 지난 기록 (owner, 2026-11-15: two-day-old lines read as today's news)
+  const weekly = [st?.weekly?.boss, st?.weekly?.audit].flatMap((w, i) => (w?.line ? [{ key: i ? 'audit' : 'boss', line: w.line, path: w.path ?? '', old: !w.at || !(now - Date.parse(w.at) <= DAY_MS) }] : []));
+  const weeklyNew = weekly.filter((w) => !w.old);
+  const weeklyOld = weekly.filter((w) => w.old);
 
   return (
     <div className="hub-page ov" data-testid="hub-overview">
@@ -309,12 +341,18 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
           <Glance st={st} feed={ctl?.feed ?? null} runs={runs} now={now} held={held} onHold={hold} onUnhold={unhold}
             onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} onOpenInbox={() => openFold('ov-fold-inbox')} />
           <div className="ov-three ov-rest">
-            <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} waits={st?.waits ?? []} now={now} act={leakAct} onNext={onNext} st={st} />
+            <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} waits={st?.waits ?? []} now={now} act={leakAct} reportOf={reportOf} onNext={onNext} st={st} />
           </div>
           {weekly.length > 0 && (
-            <p className="ov-weekly" data-testid="ov-weekly">
-              {weekly.map((w) => <span key={w.key} title={w.path} className={w.old ? 'old' : undefined} data-old={w.old ? '1' : undefined}>{w.old && <em className="ov-old">지난 기록 · </em>}{w.line}</span>)}
-            </p>
+            <div className="ov-weekly" data-testid="ov-weekly">
+              {weeklyNew.map((w) => <span key={w.key} title={w.path}>{w.line}</span>)}
+              {weeklyOld.length > 0 && (
+                <details className="ov-more quiet ov-weekly-old" data-testid="ov-weekly-old">
+                  <summary>24시간 지난 기록 {weeklyOld.length}줄</summary>
+                  {weeklyOld.map((w) => <span key={w.key} title={w.path} className="old" data-old="1">{w.line}</span>)}
+                </details>
+              )}
+            </div>
           )}
           <details className="sec ov-fold" id="ov-fold-ops" data-testid="ov-fold-ops">
             <summary><span className="sec-title">운영 고리</span><span className="n">조직 기록과 허브 기록, 현장별 상태</span></summary>

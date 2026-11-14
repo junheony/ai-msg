@@ -238,3 +238,27 @@
 .ov-more.quiet > summary { color: var(--faint); font-size: var(--fs-2xs); }
 .ov-weekly > span.old { opacity: .55; }
 .ov-weekly .ov-old { font-style: normal; font-weight: 600; }
+/* 시간이 새는 곳 묶음 (owner, 2026-11-15): one row per cause with its count, the stopped work by name under it */
+.ov-count { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; font-size: var(--fs-2xs, 12px); font-weight: 600; line-height: 18px; color: var(--fg-strong); background: color-mix(in srgb, var(--fg) 10%, transparent); font-variant-numeric: tabular-nums; }
+.ov-leak-row > .ov-group { grid-column: 2 / -1; min-width: 0; }
+.ov-group > summary { display: flex; align-items: baseline; gap: 8px; min-width: 0; min-height: 28px; font-size: var(--fs-xs, 13px); color: var(--muted); cursor: pointer; list-style: none; }
+.ov-group > summary::-webkit-details-marker { display: none; }
+.ov-group > summary .nms { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+.ov-group > summary .open-w, .ov-group > summary .close-w { flex: none; color: var(--accent); }
+.ov-group > summary .close-w, .ov-group[open] > summary .open-w { display: none; }
+.ov-group[open] > summary .close-w { display: inline; }
+.ov-group[open] > summary .nms { white-space: normal; }
+.ov-group-list { display: grid; gap: 0; margin: 4px 0 0; padding: 0; list-style: none; }
+.ov-group-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: baseline; gap: 2px 12px; padding: 6px 0; border-top: 1px solid var(--line); font-size: var(--fs-xs, 13px); }
+.ov-group-list .nm { min-width: 0; overflow-wrap: anywhere; word-break: keep-all; color: var(--fg); }
+.ov-group-list .sc, .ov-group-list .st { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ov-group-list .ov-link { min-height: 0; }
+.ov-group-list .ov-regr { grid-column: 1 / -1; margin-top: 0; }
+.ov-more-btn { justify-self: start; margin-top: 10px; }
+.ov-weekly-old { display: block; }
+.ov-weekly-old > summary { min-height: 28px; }
+.ov-weekly-old > span { display: block; opacity: .6; }
+@media (max-width: 560px) {
+  .ov-group-list > li { grid-template-columns: minmax(0, 1fr) auto; }
+  .ov-group-list .nm { grid-column: 1 / -1; }
+}

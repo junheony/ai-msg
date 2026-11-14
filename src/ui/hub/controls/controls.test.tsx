@@ -123,12 +123,35 @@ describe('hub controls on the 개요', () => {
     const block = await screen.findByTestId('ov-leaks');
     const g = await waitFor(() => { const r = block.querySelector('[data-leak="stall:jobs:g"]'); if (!r) throw new Error('row'); return r as HTMLElement; });
     const h = block.querySelector('[data-leak="stall:jobs:h"]') as HTMLElement | null;
-    if (h) { fireEvent.click(within(h).getByRole('button', { name: '더' })); expect(within(h).queryByRole('button', { name: '새 코드로 다시 채점' })).toBeNull(); }
-    fireEvent.click(within(g).getByRole('button', { name: '더' }));
+    if (h) { fireEvent.click(within(h).getByRole('button', { name: '더 보기' })); expect(within(h).queryByRole('button', { name: '새 코드로 다시 채점' })).toBeNull(); }
+    fireEvent.click(within(g).getByRole('button', { name: '더 보기' }));
     fireEvent.click(within(g).getByRole('button', { name: '새 코드로 다시 채점' }));
     expect(calls.some((c) => c.startsWith('card'))).toBe(false);
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '다시 채점' }));
     await waitFor(() => expect(calls).toContain('card regrade stall:jobs:g'));
+    localStorage.clear();
+  });
+
+  it('새는 곳: 같은 이유의 멈춤은 한 줄 "N건"으로, 채운 버튼은 패널 맨 위 하나뿐, 묶음엔 한꺼번에 고쳐서 다시', async () => {
+    localStorage.clear();
+    const s = state();
+    const at = new Date().toISOString();
+    const why = '같은 실패 2회: 검증 미달 3회 (마지막 42점) · 테스트 끝줄 불일치';
+    const stalled = ['goal:video:2026-11-14', 'goal:yapping:2026-11-14', 'goal:game:2026-11-14'].map((root) => ({ root, run: root, reason: why, at }));
+    (s as { loop: unknown }).loop = { enabled: true, killed: false, dailyCap: 6, chainCap: 3, today: 0, lastTickAt: null, nextAt: null, timerQuiet: false, last: null, running: null, stalled: [...stalled, { root: 'jobs:h', run: 'jobs:h', reason: 'timeout after 31s', at }] };
+    const { api } = fakeApi(s, [run({})]);
+    view(api, 'home');
+    const block = await screen.findByTestId('ov-leaks');
+    const grp = await waitFor(() => { const r = block.querySelector('[data-leak^="stalls:"]'); if (!r) throw new Error('row'); return r as HTMLElement; });
+    expect(within(grp).getByTestId('ov-leak-count').textContent).toBe('3건');
+    const list = within(grp).getByTestId('ov-leak-group');
+    expect(list.textContent).toContain('X · Telegram 목표 점검 · 11/14');
+    expect(list.textContent).not.toMatch(/goal:|jobs:/);
+    expect(within(grp).getAllByRole('button', { name: '한꺼번에 고쳐서 다시' })).toHaveLength(1);
+    expect(block.querySelectorAll('.cb-btn.solid')).toHaveLength(1);
+    expect(block.querySelector('.cb-btn.solid')!.closest('[data-leak]')).toBe(block.querySelector('[data-leak]'));
+    expect(within(block).queryAllByRole('button', { name: '더' })).toHaveLength(0);
+    expect(block.textContent).not.toContain('기록 없음');
     localStorage.clear();
   });
 

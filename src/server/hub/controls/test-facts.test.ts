@@ -24,3 +24,29 @@ it('retains every test line including uncounted claims and compares only the cit
   expect(rows[1]).toMatchObject({ comparison: 'match', counts: { passed: 48, failed: 0 } });
   expect(rows[2]).toMatchObject({ comparison: 'unverified', counts: null });
 });
+
+it('matches a final line the report quotes inside a longer sentence, never one that goes on with more counts', async () => {
+  const at = (final: string) => async () => `앞줄\n${final}\n`;
+  const one = async (line: string, final: string) => (await testFacts(line, at(final)))[0]!.comparison;
+  // the seven goal checks of 2026-11-13~14 (~/jobs/2026111x-2-2-*): each REPORT cited its file's real final line
+  expect(await one('테스트: `curl … | grep -c "<item>"` → 36 (원문 `evidence/rss-count.txt` 끝줄). 코드 변경 없음, 빌드 없음.', '36')).toBe('match');
+  expect(await one('테스트: `python3 -I evidence/stats2.py | tee evidence/stats2_out.txt` → `pass 67 fail 118 total 185` (evidence/stats2_out.txt 끝줄 그대로)', 'pass 67 fail 118 total 185')).toBe('match');
+  expect(await one('테스트: `python3 -I metrics2.py > evidence/readonly-0714.txt` → rc=0, 25줄. 끝줄(evidence/readonly-0714.txt 마지막 줄 그대로): `HEADLINE reply n=121 (en 24.8%)`', 'HEADLINE reply n=121 (en 24.8%)')).toBe('match');
+  expect(await one('테스트: `python3 -I scripts/query.py` → `wins 0 losses 0` (evidence/run_query_now.txt 끝줄)', 'wins 0 losses 0')).toBe('match');
+  expect(await one('테스트: `wc -l …` → 끝줄 `10` (evidence/queue-counts.txt; 같은 파일에 `53 QUEUE.txt`, `47 DONE`)', '10')).toBe('match');
+  expect(await one('테스트: `grep -c . x.csv` → 42 (evidence/readonly-checks.txt 마지막 줄 [30]. 단순 행 수)', '42')).toBe('match');
+  expect(await one('테스트: `cat evidence/q.txt` → 승 0 · 패 0.', '승 0 · 패 0.')).toBe('match');
+  // a real mismatch stays one: other numbers, a line that goes on, a different count in brackets, a number inside a word
+  expect(await one('테스트: npm test (evidence/a.txt) → Tests 2 passed', 'Tests 3 passed')).toBe('mismatch');
+  expect(await one('테스트: npm test (evidence/a.txt) → Tests 2 passed | 1 failed', 'Tests 2 passed')).toBe('mismatch');
+  expect(await one('테스트: npm test (evidence/a.txt) → Tests 2 passed (3)', 'Tests 2 passed')).toBe('mismatch');
+  expect(await one('테스트: `wc -l` (evidence/a.txt) → 1013', '10')).toBe('mismatch');
+  expect(await one('테스트: `wc -l` (evidence/a.txt) → 끝줄 `11`, 10개', '10')).toBe('mismatch');
+});
+
+it('reads an evidence path a sentence goes on after: "evidence/a.txt;", "evidence/a.txt, …", "evidence/a.txt."', async () => {
+  for (const tail of [';', ',', ':', '.']) {
+    const rows = await testFacts(`테스트: x → 끝줄 \`10\` (evidence/a.txt${tail} 같은 파일)`, async (p) => (p === 'evidence/a.txt' ? '10\n' : null));
+    expect(rows[0]).toMatchObject({ evidence: 'evidence/a.txt', comparison: 'match' });
+  }
+});

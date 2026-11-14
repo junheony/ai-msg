@@ -217,8 +217,49 @@ describe('그록봇 jobs and the loop on the overview', () => {
     const blk = leaks.find((l) => l.key === 'blocked:jobs:g3')!;
     expect(blk).toMatchObject({ text: '배포 준비', sub: '막힌 이유: 키 권한 없음', src: '그록봇', canNext: true });
     const stall = leaks.find((l) => l.kind === 'stall')!;
-    expect(stall.who).toBe('자가 개선 루프');
+    // the row names what stopped (the stalled run's own title), not just 자가 개선 루프
+    expect(stall.who).toBe('배포 준비');
     expect(stall.text).toContain('같은 실패가 두 번');
+  });
+});
+
+describe('자가 개선 루프 멈춤: 같은 이유는 한 줄, 줄마다 무엇이 멈췄는지 (owner, 2026-11-15)', () => {
+  const loopOf = (stalled: { root: string; run: string; reason: string; at: string }[]) => ctl({ loop: { enabled: true, killed: false, dailyCap: 6, chainCap: 3, today: 2, lastTickAt: iso(T), nextAt: null, timerQuiet: false, last: null, running: null, stalled } });
+  const S = (tab: string, day: string, score: number, ago: number, why = '테스트 evidence 끝줄 불일치') => ({ root: `goal:${tab}:${day}`, run: `jobs:x-${tab}`, reason: `검증 미달 3회 (마지막 ${score}점) — ${why}`, at: iso(T - ago * HOUR) });
+  const HOUR = 3_600_000;
+  const four = [S('yapping', '2026-11-05', 22, 30), S('video', '2026-11-05', 60, 18), S('game', '2026-11-06', 42, 7), S('ops', '2026-11-06', 38, 6)];
+
+  it('four stalls with the same reason are one row with 4건, each chain by name with its score and since', () => {
+    const leaks = leaksOf([], null, loopOf([...four, S('blog', '2026-11-05', 38, 20, 'guard 수치가 하루 지난 값')]), [], T);
+    const stalls = leaks.filter((l) => l.kind === 'stall');
+    expect(stalls).toHaveLength(2);
+    const g = stalls.find((l) => l.group)!;
+    expect(g.group!.map((x) => [x.name, x.score])).toEqual([['X · Telegram 목표 점검 · 11/5', 22], ['영상 목표 점검 · 11/5', 60], ['게임 목표 점검 · 11/6', 42], ['OPS 목표 점검 · 11/6', 38]]);
+    expect(g.text).toBe('4건이 같은 이유로 채점 기준 미달로 멈춤');
+    expect(g.sub).toBe('채점 이유: 테스트 끝줄 불일치');
+    expect(g.since).toBe(four[0]!.at);
+    expect(g.regrade).toBe(true);
+    // the lone one keeps its own row, named
+    const one = stalls.find((l) => !l.group)!;
+    expect(one).toMatchObject({ key: 'stall:goal:blog:2026-11-05', who: '블로그 목표 점검 · 11/5', text: '채점 기준 미달로 멈춤 (마지막 38점)' });
+    // no id, no path, no job slug on any of it
+    for (const l of stalls) for (const t of [l.who, l.text, l.sub ?? '', ...(l.group ?? []).map((x) => x.name)]) expect(t).not.toMatch(/goal:|jobs:|~\/|\d{8}/);
+  });
+
+  it('the count on top is the rows below: 새는 곳 N곳 = rows, and the group counts as one place (boss:count-mismatch)', () => {
+    const leaks = leaksOf([], null, loopOf(four), [], T);
+    expect(leaks).toHaveLength(1);
+    expect(nowLine({ modes: [], leaks, decide: null })).toContain('새는 곳 1곳');
+    expect(leaks[0]!.group).toHaveLength(4);
+  });
+
+  it('a chain the owner muted or tidied leaves the group; a group of one is a plain row', () => {
+    const c = loopOf(four.slice(0, 2));
+    c.cards = { acts: [], mutes: { 'stall:goal:yapping:2026-11-05': iso(T + DAY_MS) }, tidied: {} } as never;
+    const leaks = leaksOf([], null, c, [], T);
+    expect(leaks).toHaveLength(1);
+    expect(leaks[0]).toMatchObject({ key: 'stall:goal:video:2026-11-05', who: '영상 목표 점검 · 11/5' });
+    expect(leaks[0]!.group).toBeUndefined();
   });
 });
 

@@ -29,6 +29,8 @@ export const ChevronDownIcon = () => <svg {...svg} width={14} height={14}><path 
 export const ChevronRightIcon = () => <svg {...svg} width={14} height={14}><path d="M9 6l6 6-6 6" /></svg>;
 export const CheckMarkIcon = () => <svg {...svg} width={14} height={14}><path d="M5 12l4 4 10-10" /></svg>;
 export const ExternalIcon = () => <svg {...svg} width={14} height={14}><path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" /></svg>;
+/** 더 보기 메뉴: three dots. */
+export const MoreIcon = () => <svg {...svg} width={16} height={16}><path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth={2.6} /></svg>;
 export const ReloadIcon = () => <svg {...svg} width={14} height={14}><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg>;
 
 /** 개요 game marks: the streak flame, a medal, a locked medal, a check burst (해결). */
