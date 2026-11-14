@@ -263,7 +263,7 @@ function CoinList({ rows, now, sel, onPick, open }: { rows: Row[]; now: number; 
           <button className={'ws-chip' + (wide ? ' on' : '')} onClick={() => setWide((v) => !v)} aria-pressed={wide} data-testid="wide-toggle" title="거래대금·디떱·위험 사건·척추·바이낸스 라벨·알림 열">{wide ? '열 줄이기' : '열 모두 보기'}</button>
         </div>
       </div>
-      <div className="ws-cov" data-testid="coverage">빈 칸(—)은 안 잰 것이지 0 이 아니다 · 가격 {cov.px}/{cov.n} — 바이낸스 선물판 + 바스켓에 있는 종목만 · 크라임 점수 {cov.score}/{cov.n} — 감시 종목 중 크라임 유니버스 안만 · 칸에 올리면 이유</div>
+      <div className="ws-cov" data-testid="coverage">빈 칸(—)은 안 잰 것이지 0 이 아니다 · 가격 {cov.px}/{cov.n} — 감시(바이낸스 선물판) → 보유자 지도 → 바스켓 순, 24H·거래대금은 감시 종목만 · 크라임 점수 {cov.score}/{cov.n} — 감시 종목 중 크라임 유니버스 안만 · 칸에 올리면 이유</div>
       <div className="ws-tblw">
         <table className={'ws-tbl' + (wide ? ' wide' : '')}>
           <thead><tr>
@@ -280,8 +280,8 @@ function CoinList({ rows, now, sel, onPick, open }: { rows: Row[]; now: number; 
       {hush.length ? <button className="ws-chip sm" style={{ marginTop: 8 }} onClick={() => setShowQuiet((v) => !v)}>{showQuiet ? '관측 없음 접기' : `관측 없음 ${hush.length}종 펼치기 — 판정·가격·팀 물량·알림 모두 없음`}</button> : null}
       <details className="ws-fold"><summary>읽는 법 · 범례</summary>
         <div className="ws-howto">
-          <b>판정</b> 운전(디떱·MM 손) · 분배(팀→거래소) · 매집 · 방치 · 멈춤 — 보유자 지도(일 1회 05:10 배치) 우선, 없으면 바스켓 판정(b). 판정 아래 줄이 근거다. <b>미측정</b>은 안 잰 것이지 0 이 아니다.<br />
-          <b>소량</b> 분배 문턱이 30일 0.1% 라서, 0.5% 미만으로 분배가 된 줄. <b>이월</b> 온체인 운전 칩이 0.5% 미만인데 운전 — 규칙상 10-19 바스켓(시장 미시구조) 판정을 이어받은 것. <b>분배 겹침</b> 운전이 덮어써 30일 팀→거래소 0.5% 이상이 가려진 줄. 확인 = 목록 수치로 바로 확인 · 추정 = 규칙 되짚기.<br />
+          <b>판정</b> 운전(디떱·MM 손) · 분배(팀→거래소) · 매집 · 방치 · 멈춤 — 보유자 지도(일 1회 05:10 배치) 우선, 없으면 바스켓 판정(b). 판정 아래 줄이 근거다 — 엔진 사유 원문(운전만 온체인 운전 칩·이월 문장), 규칙 되짚기는 칸에 올리면. <b>미측정</b>은 안 잰 것이지 0 이 아니다.<br />
+          <b>소량</b> 30일 팀 이동이 0.5% 미만인데 다른 규칙(7일 이동·MM 순유출)으로 분배가 된 줄(분배 문턱 30일 0.5%). <b>이월</b> 온체인 운전 칩이 0.5% 미만인데 운전 — 규칙상 10-19 바스켓(시장 미시구조) 판정을 이어받은 것. <b>분배 겹침</b> 운전이 덮어써 30일 팀→거래소 0.5% 이상이 가려진 줄. 확인 = 목록 수치로 바로 확인 · 추정 = 규칙 되짚기.<br />
           <b>팀%</b> 지도 팀·금고 칩, 없으면 바스켓 구성(팀+락+내부자). <b>거래소%</b> 거래소 입금주소가 쥔 공급. <b>30일 팀→</b> 팀 묶음이 30일간 거래소·DEX 로 보낸 공급 %.<br />
           <b>비율은 모두 총공급 기준</b>(유통량 아님) · 팀%는 팀/락·베스팅/내부자 분해를 칸 위에 올리면 보인다 · <b>확정</b> 배지는 라벨 근거 등록부(label_evidence 11-05)만, Safe 묶음·Neo4j 추정·탐색기 태그는 추정/미확인.<br />
           <b>바스켓(b)</b> 운전 14종은 config/watch_basket.json 수동 목록(10-19) · 판정 딱지는 basket_verdicts_20261019.json — 10-20 이후 갱신 없음(약 20일 정체). 사건·비율은 갱신돼도 딱지는 그대로다.<br />
@@ -295,7 +295,7 @@ const NA = ({ why }: { why: string }) => <span className="dim na" title={why}>�
 function RowTr({ r, now, on, onPick, anyRisk, wide }: { r: Row; now: number; on: boolean; onPick: (r: Row) => void; anyRisk: boolean; wide: boolean }) {
   const tone = ageTone(r.ts, now);
   const ev = verdictEvidence(r);
-  const pxWhy = r.priceReason ? `가격 못 잼 · ${r.priceReason}` : r.in.watch ? '가격 미측정' : '가격 미측정 — 감시 밖(바이낸스 선물판·바스켓에 없음)';
+  const pxWhy = r.priceReason ? `가격 못 잼 · ${r.priceReason}` : r.in.watch ? '가격 미측정' : '가격 미측정 — 감시·보유자 지도·바스켓 어디에도 가격 없음';
   return (
     <tr className={on ? 'on' : ''} onClick={() => onPick(r)} data-testid="coin-row" data-sym={r.sym}>
       <td><span className="sym">{r.sym}</span> {r.isFinale ? <span className="ws-chip sm t-bad">막판</span> : null}{r.held ? <span className="ws-chip sm t-ok">보유</span> : null}{r.dwfTier ? <span className="ws-chip sm" style={{ color: '#a371f7' }}>디떱 {r.dwfTier}</span> : null}{r.basketTier === 'secondary' ? <span className="ws-chip sm t-dim" title="바스켓 tier secondary — 보조(지워도 되는) 종목">보조</span> : null}
@@ -303,7 +303,7 @@ function RowTr({ r, now, on, onPick, anyRisk, wide }: { r: Row; now: number; on:
       <td className="vd" data-testid="verdict-cell"><span className={'ws-vd v-' + (r.verdict || '미측정')}>{r.verdict || '미측정'}{r.verdictSrc === 'basket' ? <span className="src" title={`바스켓 판정 딱지(지도 없음) · 판정일 ${r.basketVerdictDate || '미기록'}`}>b</span> : null}{ev?.flag ? <span className={'flag f-' + ev.flag} data-testid="verdict-flag">{ev.flag}</span> : null}</span>
         {ev ? <span className="sub ev" title={ev.title} data-testid="verdict-ev">{ev.line}{ev.conf ? <i className={'cf c-' + ev.conf}>{ev.conf}</i> : null}</span> : null}
         {r.verdictSrc === 'basket' && (daysSince(r.basketVerdictDate, now) ?? 99) > 7 ? <span className="sub" style={{ color: 'var(--v2-warn)' }}>딱지 {daysSince(r.basketVerdictDate, now) ?? '?'}일 정체</span> : null}{r.verdictSub ? <span className="sub" title={r.verdictSub}>{r.verdictSub}</span> : null}</td>
-      <td className="num">{r.px == null && r.chg == null ? <NA why={pxWhy} /> : <>{fmtPx(r.px)}<span className={'sub ' + (r.chg == null ? 'dim' : r.chg >= 0 ? 'up' : 'down')}>{fmtPct(r.chg)}</span></>}</td>
+      <td className="num" title={r.pxSrc === 'bubble' ? '보유자 지도 가격(배치 시각) — 24H·거래대금 없음' : r.pxSrc === 'basket' ? '바스켓 가격' : undefined}>{r.px == null && r.chg == null ? <NA why={pxWhy} /> : <>{fmtPx(r.px)}<span className={'sub ' + (r.chg == null ? 'dim' : r.chg >= 0 ? 'up' : 'down')}>{fmtPct(r.chg)}</span></>}</td>
       {wide ? <td className="num">{r.vol == null ? <NA why={pxWhy} /> : fmtUsd(r.vol)}</td> : null}
       <td className="crm">{r.grade || r.score != null ? <span className={'ws-chip sm t-' + gradeTone(r.grade)} title={r.crimeReason || '크라임 점수'}>{r.grade || '—'} · {r.score ?? '—'}</span> : <NA why={r.crimeReason ? `크라임 못 잼 · ${r.crimeReason}` : r.in.watch ? '크라임 미측정' : '크라임 미측정 — 감시 밖(점수는 감시 종목만 붙는다)'} />}</td>
       <td className="num tp" title={r.teamBreak ? `총공급 기준 · ${r.teamBreak.src === 'basket' ? '바스켓 구성' : '지도 팀·금고 칩'} — 팀 ${fmtPct(r.teamBreak.team)} · 락·베스팅 ${fmtPct(r.teamBreak.lock)} · 내부자 ${fmtPct(r.teamBreak.insider)} · MM ${fmtPct(r.teamBreak.mm)}` : '팀·락·내부자 라벨 지갑 없음 — 미측정(0 아님)'}>{r.teamPct == null ? <span className="dim">—</span> : fmtPct(r.teamPct)}{r.teamBreak && (r.teamBreak.lock || r.teamBreak.insider) ? <span className="sub">팀 {fmtPct(r.teamBreak.team)} · 락 {fmtPct(r.teamBreak.lock)}{r.teamBreak.insider ? ` · 내부자 ${fmtPct(r.teamBreak.insider)}` : ''}</span> : null}</td>
