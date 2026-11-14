@@ -26,9 +26,22 @@ describe('freeze rules', () => {
   });
   it('a pending setup: touch triggers; a close beyond the stop invalidates; no touch expires', () => {
     const base = () => freezeScenario(row(), LONG, T0, 0.11), c = lastClosedBarClose(T0);
-    expect(advanceSetup(base(), [bar(c + FOUR_H_MS, 0.12, 0.099, 0.105)], T0 + FOUR_H_MS).status).toBe('triggered');
+    expect(advanceSetup(base(), [bar(c + 2 * FOUR_H_MS, 0.12, 0.099, 0.105)], T0 + 2 * FOUR_H_MS).status).toBe('triggered'); // a bar opened after the freeze
     expect(advanceSetup(base(), [bar(c + FOUR_H_MS, 0.12, 0.08, 0.085)], T0 + FOUR_H_MS).status).toBe('invalidated');
     expect(advanceSetup(base(), [], c + 7 * FOUR_H_MS).status).toBe('expired');
+  });
+  it('no backfill: a low from before the freeze does not fill a limit; a touch on a later bar does', () => {
+    const c = lastClosedBarClose(T0);
+    const f = () => freezeScenario(row(), LONG, T0, 0.11); // frozen mid-bar, price 0.11 above the 0.1 limit
+    expect(f().triggerType).toBe('zone_touch');
+    const inProgress = bar(c + FOUR_H_MS, 0.12, 0.095, 0.105); // opens at c < T0: its low 0.095 may predate the card
+    expect(advanceSetup(f(), [inProgress], T0 + FOUR_H_MS).status).toBe('pending');
+    expect(advanceSetup(f(), [inProgress, bar(c + 2 * FOUR_H_MS, 0.12, 0.099, 0.105)], T0 + 2 * FOUR_H_MS).status).toBe('triggered');
+  });
+  it('close_reclaim still triggers on the close of the bar in progress (a close is after the freeze)', () => {
+    const c = lastClosedBarClose(T0), g = freezeScenario(row(), LONG, T0, 0.09);
+    expect(g.triggerType).toBe('close_reclaim');
+    expect(advanceSetup(g, [bar(c + FOUR_H_MS, 0.12, 0.095, 0.105)], T0 + FOUR_H_MS).status).toBe('triggered');
   });
   it('a triggered setup: the stop wins inside one bar, then t2 ends it', () => {
     const c = lastClosedBarClose(T0);

@@ -112,7 +112,8 @@ export function advanceSetup(f: FrozenSetup, bars: readonly Bar[], now: number):
     if (f.status === 'pending') {
       if (closeBeyond(f, close)) f.status = 'invalidated';
       else if (open >= f.expiresAt) f.status = 'expired';
-      else if (f.triggerType === 'zone_touch' ? (f.dir === 'LONG' ? low <= f.entry : high >= f.entry) : (f.dir === 'LONG' ? close > f.entry : close < f.entry)) { f.status = 'triggered'; f.statusAt = closeAt; }
+      // a limit touch counts only on a bar that opened at/after the freeze: the bar in progress at `createdAt` holds prices from before the card existed (liveTouch covers its rest)
+      else if (f.triggerType === 'zone_touch' ? open >= f.createdAt && (f.dir === 'LONG' ? low <= f.entry : high >= f.entry) : (f.dir === 'LONG' ? close > f.entry : close < f.entry)) { f.status = 'triggered'; f.statusAt = closeAt; }
     } else if (f.status === 'triggered') {
       if (stopped(f.dir, high, low, f.sl)) f.status = 'stopped';
       else { targetFor(f, high, low); if (f.status === 'triggered' && closeAt >= f.signalBarClose + TRIGGERED_MAX_BARS * FOUR_H_MS) f.status = 'expired'; }
