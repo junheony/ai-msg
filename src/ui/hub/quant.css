@@ -19,7 +19,7 @@
   --q-surface-2: color-mix(in srgb, var(--fg) 5%, transparent);
   --q-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
-:root[data-theme="light"] .hub-page[data-mode="quant"] { --q-up: #0f7a4f; --q-down: #c4323a; --q-warn: #a86a00; --q-accent: #2f6fe0; --q-on-accent: #fff; }
+/* 라이트 설정도 관제 잉크(ink.css)로 어둡게 그려지므로 QUANT 색은 한 벌만 쓴다. */
 
 /* 헤더의 빨간 「Han 실계좌 LIVE」 알약은 머리의 점 한 줄이 대신한다 */
 .hub-page[data-mode="quant"] .ph .hub-tag.live { display: none; }
