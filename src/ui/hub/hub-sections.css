@@ -241,6 +241,10 @@
 .lv-engine > div, .lv-inv-rows > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 14px; min-width: 0; }
 .lv-engine dt, .lv-inv-rows dt { color: var(--muted); }
 .lv-engine dd, .lv-inv-rows dd { margin: 0; text-align: right; font-weight: 600; color: var(--fg-strong); font-variant-numeric: tabular-nums; min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
+.lv-strat { margin: 0; font-size: 14px; line-height: 1.5; color: var(--fg); word-break: keep-all; overflow-wrap: anywhere; }
+.lv-strat b { margin-right: 8px; color: var(--fg-strong); }
+.lv-basis { margin-left: 8px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.lv-inv-rows dd.oo { flex: 1; text-align: right; color: var(--muted); font-weight: 500; }
 .lv-engine dd.ok { color: var(--hub-ok); }
 .lv-engine dd.bad { color: var(--hub-bad); }
 .lv-inv-rows .sum { border-bottom: 0; font-weight: 700; }

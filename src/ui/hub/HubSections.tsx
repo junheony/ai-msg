@@ -313,6 +313,7 @@ export function LiveCard({ s }: { s: LiveSec }) {
           ))}
         </div>
       )}
+      <p className="lv-strat" data-testid="live-strategy"><b>현재 전략</b>{s.strategy.text}{s.strategy.basis && <span className="lv-basis">{s.strategy.basis}</span>}</p>
       <dl className="lv-engine">
         <div><dt>엔진 상태</dt><dd className={s.engine.tone}>{s.engine.state}{s.engine.reason ? ` — ${s.engine.reason}` : ''}</dd></div>
         <div><dt>가동 시간</dt><dd>{s.engine.uptime}</dd></div>
@@ -321,7 +322,7 @@ export function LiveCard({ s }: { s: LiveSec }) {
         <div className="lv-inv">
           <div className="lv-inv-h">보유 재고 평가액 (코인별, 원화)</div>
           <dl className="lv-inv-rows">
-            {s.inventory.rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+            {s.inventory.rows.map(([k, v], i) => { const n = s.inventory!.openOrders?.[i]; return <div key={k}><dt>{k}</dt>{s.inventory!.openOrders && <dd className="oo">{n === null || n === undefined ? '—' : `미체결 ${n}건`}</dd>}<dd>{v}</dd></div>; })}
             <div className="sum"><dt>보유 재고 평가액 합계</dt><dd>{s.inventory.total}</dd></div>
           </dl>
           <p className="lv-tip">{s.inventory.tip}</p>

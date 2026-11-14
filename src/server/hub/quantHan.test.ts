@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hanSection, isRealMode, HAN_DEADLINE_MS } from './quantHan';
+import { hanSection, isRealMode, HAN_DEADLINE_MS, HAN_STRATEGY_DEFAULT } from './quantHan';
 
 const NOW = Date.parse('2026-11-14T17:50:00+09:00');
 const han = (o: Record<string, unknown> = {}) => ({ han: { mode: '모의 실주문(전송 안 함)', dryrun: true, engine_mode: 'dryrun-live', status: '정상', status_reason: '', today_pnl_krw: -950, week_volume_krw: 11_819_131, inventory: [{ symbol: 'BTC', krw: 174_958 }, { symbol: 'XRP', krw: -394_150 }], inventory_krw_total: -219_192, health: { engine_up_minutes: 37.1 }, generated_at: '2026-11-14T17:48:17+09:00', baseline: { pnl_krw: -3206, complete: true }, ...o } });
@@ -78,6 +78,19 @@ describe('hanSection', () => {
     expect(inv.total).toBe('−219,192원');
     expect(inv.tip).toContain('손익이 아니라 보유 재고');
     expect(inv.tip).toContain('재고 평가 손익');
+  });
+  it('현재 전략: 엔진 문구가 있으면 그것, 없으면 기본 문구 + 22:58 기준 라벨', () => {
+    expect(live(han()).strategy).toEqual({ text: HAN_STRATEGY_DEFAULT, basis: '22:58 기준' });
+    expect(live(han({ strategy_note: '노트' })).strategy).toEqual({ text: '노트', basis: null });
+    expect(live(han({ strategy_note: '노트', strategy_summary: '요약' })).strategy).toEqual({ text: '요약', basis: null });
+    expect(live(han({ strategy_summary: '  ' })).strategy.basis).toBe('22:58 기준');
+    expect(live({}).strategy.basis).toBe('22:58 기준');
+  });
+  it('미체결 수: per_symbol 에 필드가 없으면 열 없음(null), 있으면 코인별 숫자(0 은 실제 0)', () => {
+    expect(live(han({ per_symbol: { BTC: { fills: 3 }, XRP: { fills: 1 } } })).inventory!.openOrders).toBeNull();
+    expect(live(han()).inventory!.openOrders).toBeNull();
+    expect(live(han({ per_symbol: { BTC: { open_orders: 4 }, XRP: { open_orders_count: 0 } } })).inventory!.openOrders).toEqual([4, 0]);
+    expect(live(han({ per_symbol: { BTC: { open_order_count: 2 } } })).inventory!.openOrders).toEqual([2, null]);
   });
   it('han 블록이 없으면 수집 전 카드', () => {
     const s = live({});

@@ -465,6 +465,14 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
     </details>
   );
   const quantAlertsLate = mode?.id === 'quant';
+  // QUANT (owner 2026-11-14): headline + the real-account Han card lead the page, above 지금 상태 · 승인함, so the numbers fit the first 1440×900 screen.
+  const isLiveSec = (x: { kind: string }) => quantAlertsLate && x.kind === 'live';
+  const quantLead = quantAlertsLate && mode && (
+    <>
+      <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} compact />
+      {sections.map((x, i) => isLiveSec(x) && <SectionView key={sectionKeys[i]} s={x} name={mode.name} static={false} />)}
+    </>
+  );
   const attention = (m: NonNullable<typeof mode>) => (
     <section className="sec open-static" aria-label="주의">
       <div className="sh"><span className="sec-title">주의</span><span className="cnt">{m.alerts.length}</span></div>
@@ -499,11 +507,11 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
     </>
   ) : (
     <>
-      {mode && <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} compact={mode.id === 'quant'} />}
+      {mode && !quantAlertsLate && <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} />}
       {kpis.length > 0 && <div className="kpis" data-testid="hub-kpis">{kpis.map((k, i) => <Kpi key={i} k={k} />)}</div>}
       {/* QUANT: the fee event and the friend bots lead; 주의 comes after them and only when there is something to flag */}
       {mode && !quantAlertsLate && attention(mode)}
-      {mode && sections.map((s, i) => <Fragment key={sectionKeys[i]}><SectionView s={s} name={mode.name} static={false} />{quantAlertsLate && i === 1 && mode.alerts.length > 0 && attention(mode)}</Fragment>)}
+      {mode && sections.map((s, i) => isLiveSec(s) ? null : <Fragment key={sectionKeys[i]}><SectionView s={s} name={mode.name} static={false} />{quantAlertsLate && i === 1 && mode.alerts.length > 0 && attention(mode)}</Fragment>)}
       {mode && !mode.page && Object.keys(mode.metrics).length > 0 && <SectionView s={{ kind: 'kv', title: '지표', open: true, rows: Object.entries(mode.metrics).map(([k, v]) => [k, metricText(v)]) }} name={mode.name} static={false} />}
       {mode && !mode.page && mode.links.filter((l) => !l.embed).map((l) => <SectionView key={l.href} s={{ kind: 'raw', title: l.label, href: l.href }} name={mode.name} static={false} />)}
     </>
@@ -547,6 +555,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
           })}
         </nav>
       )}
+      {quantLead}
       <TabTop />
       {labSeg !== null && <div className="tr-lab-view" data-testid="trading-lab-view" data-seg={labSeg}><LabEmbed chrome="inset" path={labPathOf(labSeg)} onPath={onLabPath} /></div>}
       {flowView && <FlowWatch api={flowApi} />}

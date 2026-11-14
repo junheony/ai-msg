@@ -25,4 +25,21 @@ describe('LiveCard', () => {
     expect(screen.getByTestId('live-badge').textContent).toBe('실계좌 · 실돈');
     expect(screen.getByRole('alert').textContent).toContain('데이터 멈춤');
   });
+  it('현재 전략 한 줄: 기본 문구엔 22:58 기준 라벨, 엔진 문구엔 라벨 없음', () => {
+    render(<SectionView s={hanSection(data({}), NOW)} name="QUANT" />);
+    expect(screen.getByTestId('live-strategy').textContent).toContain('메이커 매수');
+    expect(document.querySelector('.lv-basis')!.textContent).toBe('22:58 기준');
+    cleanup();
+    render(<SectionView s={hanSection(data({ strategy_summary: '엔진이 쓴 문구' }), NOW)} name="QUANT" />);
+    expect(screen.getByTestId('live-strategy').textContent).toContain('엔진이 쓴 문구');
+    expect(document.querySelector('.lv-basis')).toBeNull();
+  });
+  it('미체결 열: 필드 없으면 열 숨김(0·빈칸 없음), 있으면 코인별 표시', () => {
+    render(<SectionView s={hanSection(data({}), NOW)} name="QUANT" />);
+    expect(document.querySelectorAll('.lv-inv-rows dd.oo')).toHaveLength(0);
+    expect(document.querySelector('.lv-inv-rows')!.textContent).not.toContain('미체결');
+    cleanup();
+    render(<SectionView s={hanSection(data({ per_symbol: { BTC: { open_orders: 3 } } }), NOW)} name="QUANT" />);
+    expect([...document.querySelectorAll('.lv-inv-rows dd.oo')].map((e) => e.textContent)).toEqual(['미체결 3건']);
+  });
 });

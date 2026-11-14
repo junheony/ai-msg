@@ -17,6 +17,9 @@ export const HAN_INV_TIP = '순포지션 = 시작할 때 들고 있던 코인 �
 export const HAN_STOCK_TIP = '이 표는 손익이 아니라 보유 재고 금액입니다. 부호는 시작 때보다 늘었는지(+)·줄었는지(−)일 뿐이며, 재고 가격 변동으로 생긴 손익은 위 「오늘 실제 손익」의 「재고 평가 손익」입니다';
 /** Header badge for the QUANT tab while the real account is live. */
 export const HAN_LIVE_TAG = 'Han 실계좌 LIVE';
+/** 「현재 전략」 default until the engine writes strategy_summary / strategy_note into the han block. */
+export const HAN_STRATEGY_DEFAULT = '기준 재고보다 적으면 메이커 매수, 많으면 메이커 매도로 스프레드 수익. 바이낸스 가격 가드 켜짐. 20bp 급락 때만 초과 재고 IOC 축소. XRP 가드 0.5bp·호가 15만. BTC 1틱 앞서기 끔(22:58).';
+export const HAN_STRATEGY_BASIS = '22:58 기준';
 const SYMS_KO: Record<string, string> = { BTC: '비트코인', ETH: '이더리움', XRP: '리플', SOL: '솔라나' };
 
 const toNum = (v: unknown): number | null => { const n = num(v); if (n !== null) return n; return typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null; };
@@ -46,11 +49,30 @@ function uptimeText(min: number | null): string {
 
 const hoursText = (h: number): string => (h >= 24 ? `${Math.floor(h / 24)}일 ${Math.floor(h % 24)}시간` : `${Math.floor(h)}시간 ${Math.floor((h % 1) * 60)}분`);
 
+function strategyOf(han: Record<string, unknown> | null): { text: string; basis: string | null } {
+  for (const k of ['strategy_summary', 'strategy_note']) {
+    const t = han ? scrub(han[k], 300).trim() : '';
+    if (t) return { text: t, basis: null };
+  }
+  return { text: HAN_STRATEGY_DEFAULT, basis: HAN_STRATEGY_BASIS };
+}
+
+/** Open-order count of one coin: the first of the three field names the engine may use that holds a count (a list counts its length). */
+function openOrdersOf(per: unknown): number | null {
+  if (!isObj(per)) return null;
+  for (const k of ['open_orders', 'open_order_count', 'open_orders_count']) {
+    const v = per[k];
+    const n = Array.isArray(v) ? v.length : toNum(v);
+    if (n !== null && n >= 0) return Math.round(n);
+  }
+  return null;
+}
+
 export function hanSection(data: unknown, now: number): HubSection {
   const han = isObj(data) && isObj(data.han) ? data.han : null;
   const title = '실계좌 LIVE · Han';
   if (!han) {
-    return { kind: 'live', title, open: true, real: false, badge: '실거래 시작 전 · 모의', warn: '', conclusion: `실계좌 자료 ${NOT_YET} — 엔진이 아직 Han 자료를 올리지 않았습니다`, nums: [], engine: { state: NOT_YET, tone: 'warn', reason: '', uptime: NOT_YET }, inventory: null };
+    return { kind: 'live', title, open: true, real: false, badge: '실거래 시작 전 · 모의', warn: '', conclusion: `실계좌 자료 ${NOT_YET} — 엔진이 아직 Han 자료를 올리지 않았습니다`, nums: [], engine: { state: NOT_YET, tone: 'warn', reason: '', uptime: NOT_YET }, inventory: null, strategy: strategyOf(null) };
   }
   const real = isRealMode(han.mode, han);
   const asof = toIso(han.generated_at);
@@ -97,6 +119,7 @@ export function hanSection(data: unknown, now: number): HubSection {
   const inventory = invList === null && invTotal === null ? null : {
     rows: (invList ?? []).map((x): [string, string] => { const k = toNum(x.krw); const s = typeof x.symbol === 'string' ? x.symbol : ''; return [SYMS_KO[s] ?? scrub(s, 12), k === null ? NOT_YET : signed(k)]; }),
     total: invTotal === null ? NOT_YET : signed(invTotal), tip: HAN_STOCK_TIP,
+    openOrders: (() => { const per = isObj(han.per_symbol) ? han.per_symbol : {}; const o = (invList ?? []).map((x) => openOrdersOf(typeof x.symbol === 'string' ? per[x.symbol] : null)); return o.some((n) => n !== null) ? o : null; })(),
   };
-  return { kind: 'live', title, open: true, real, badge: real ? '실계좌 · 실돈' : '실거래 시작 전 · 모의', warn, conclusion, nums, engine, inventory, note: asof ? undefined : '갱신 시각 없음' };
+  return { kind: 'live', title, open: true, real, badge: real ? '실계좌 · 실돈' : '실거래 시작 전 · 모의', warn, conclusion, nums, engine, inventory, strategy: strategyOf(han), note: asof ? undefined : '갱신 시각 없음' };
 }
