@@ -8,6 +8,7 @@ import { hubStatusFixture } from '../__fixtures__/status';
 import type { HubFeed } from '../useHubStatus';
 import { shortTitle } from './Approvals';
 import { createCtlApi, type CtlApi } from './api';
+import { loadTab } from './TabButtons';
 import type { ApprovalItem, ControlsState, RunItem } from './types';
 
 vi.mock('../lab/LabPanel', () => ({ LabPanel: () => <section data-testid="lab-panel" /> }));
@@ -797,5 +798,54 @@ describe('탭 맨 위 다음 할 일', () => {
     const box = await screen.findByTestId('tab-next');
     await waitFor(() => expect(box.textContent).toContain('QUANT 채팅에서 승인'));
     expect(within(box).queryByRole('button', { name: '실행' })).toBeNull();
+  });
+
+  // 11-15 실데이터 모양: 3번째가 「정해 주세요」인데 lane 은 go, 루프 기록은 같은 「목표 점검 시작」 5번
+  const quantView = () => ({
+    ...tabView('quant'), now: '정상 · 걸린 문제 없음', by: 'model' as const, score: null,
+    recs: [
+      { id: 'r1', title: 'G1 7번 미달 원인 읽기 전용 분석', why: '시간초과 청산이 17.0%로 기준 15%를 넘었다.', eta: '40분', lane: 'go' as const, from: 'model' as const, brief: '- x' },
+      { id: 'r2', title: 'IOC 발사 규칙 소액 모의 재현 (읽기 전용)', why: '오너가 3~5만원으로 보자고 했다.', eta: '1시간', lane: 'go' as const, from: 'model' as const, brief: '- x' },
+      { id: 'r3', title: 'G1 불통과 후 다음 방향 정해 주세요', why: '기준을 지킬지 전략을 고칠지는 오너가 정한다.', eta: '20분', lane: 'go' as const, from: 'model' as const, brief: '- x' },
+    ],
+    timeline: ['2026-11-14T19:59:16Z', '2026-11-13T19:29:03Z', '2026-11-12T21:09:31Z', '2026-11-11T19:08:33Z', '2026-11-10T19:28:19Z'].map((at) => ({ at, kind: 'launched' as const, text: '목표 점검 시작', runId: null })),
+  });
+
+  it('QUANT 개편: the owner decision is the one pinned card (strong 실행), the others fold, 승인함 sits right under it, the loop record groups repeats and folds', async () => {
+    const s = state();
+    s.modes.quant!.locked = false;
+    s.approvals.pending = [appr({ id: 'q-old', mode: 'quant', title: 'IOC fill clocks', createdAt: new Date(Date.now() - 4 * 86_400_000).toISOString() })];
+    const { api } = fakeApi(s);
+    api.tab = vi.fn(async () => quantView());
+    api.tabAct = vi.fn(async () => ({ say: 'ok' }));
+    await loadTab(api, 'quant'); // the tab view is cached per mode for 5 s; the test above left a locked one
+    view(api, 'quant');
+    const pin = await screen.findByTestId('owner-decision');
+    expect(pin.textContent).toContain('정하실 일');
+    expect(pin.textContent).toContain('G1 불통과 후 다음 방향 정해 주세요');
+    expect(within(pin).getByRole('button', { name: '실행' }).className).toContain('primary');
+    expect(within(pin).getByRole('button', { name: '보류' }).className).toContain('link');
+    expect(screen.getByTestId('tab-next').textContent).not.toContain('지금 상태'); // the header pill already says it
+    const more = screen.getByTestId('next-more') as HTMLDetailsElement;
+    expect(more.open).toBe(false);
+    expect(more.querySelector('summary')!.textContent).toContain('다음 할 일 2건');
+    expect([...more.querySelectorAll('[data-rec]')].map((e) => e.getAttribute('data-rec'))).toEqual(['r1', 'r2']);
+    // 주 버튼은 고정 카드 하나뿐: 접힌 줄의 실행은 고스트, 다른 걸로 · 보류는 링크
+    expect(more.querySelectorAll('.cb-btn.primary, .cb-btn.solid')).toHaveLength(0);
+    expect([...more.querySelectorAll('[data-rec="r1"] .cb-btn')].map((b) => b.className)).toEqual(['cb-btn ghost', 'cb-btn link', 'cb-btn link']);
+    expect(document.querySelectorAll('.hub-page .cb-btn.primary, [data-testid="next-pinned"] .cb-btn.primary, [data-testid="owner-decision"] .cb-btn.primary')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-rec="r3"]')).toHaveLength(1); // pinned once, never again in the fold
+    // 승인함 right under the decision, before 다음 할 일; an old-only inbox lists the request itself, not an empty fold
+    const inbox = screen.getByTestId('approval-inbox');
+    expect(pin.compareDocumentPosition(inbox) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(inbox.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(inbox).queryByTestId('approval-old-fold')).toBeNull();
+    expect(within(inbox).getByTestId('approval-old-list').textContent).toContain('24시간 넘게 기다린 요청 1건');
+    const log = screen.getByTestId('tab-timeline') as HTMLDetailsElement;
+    expect(log.tagName).toBe('DETAILS');
+    expect(log.open).toBe(false);
+    expect(log.querySelector('summary')!.textContent).toContain('7일 5건 · 결과 0건');
+    expect(log.querySelectorAll('.tn-tl-row')).toHaveLength(1);
+    expect(log.querySelector('.tn-tl-row')!.textContent).toContain('목표 점검 시작 · 5회 (11/11~11/15)');
   });
 });

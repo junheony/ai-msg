@@ -212,9 +212,11 @@ export function hanSection(data: unknown, now: number): HubSection {
   const lead = real ? '실계좌 Han' : '실거래 시작 전(모의) Han';
   const conclusion = `${lead} 오늘 ${today === null ? PENDING : signed(today)} · 거래대금 ${todayVol === null ? NOT_YET : krw(todayVol)} · 5억 하한 ${ratio === null ? NOT_YET : `${pct1(ratio)} 채움`}`;
 
-  const pnlSub = cumulative === null ? '' : `누적 손익 ${signed(cumulative)}${session === null ? '' : ` (거래 ${signed(session)} + 재고 평가 ${base === null ? NOT_YET : signed(base)})`}`;
+  // 누적 손익은 따로 한 칸: QUANT 머리(히어로)가 오늘 · 누적 두 숫자를 크게 쓴다.
+  const cumSub = cumulative === null || session === null ? '' : `거래 ${signed(session)} + 재고 평가 ${base === null ? NOT_YET : signed(base)}`;
   const nums = [
-    { label: '오늘 실제 손익', value: today === null ? PENDING : signed(today), sub: pnlSub, missing: today === null },
+    { label: '오늘 실제 손익', value: today === null ? PENDING : signed(today), sub: '', missing: today === null },
+    { label: '누적 손익', value: cumulative === null ? NOT_YET : signed(cumulative), sub: cumSub, missing: cumulative === null },
     { label: '오늘 거래대금', value: todayVol === null ? NOT_YET : krw(todayVol), sub: '', missing: todayVol === null },
     { label: '이번 주 거래대금', value: weekVol === null ? NOT_YET : krw(weekVol), sub: '', missing: weekVol === null },
     { label: '5억 하한 진행률', value: ratio === null ? NOT_YET : pct1(ratio), sub: floorSub, missing: ratio === null },

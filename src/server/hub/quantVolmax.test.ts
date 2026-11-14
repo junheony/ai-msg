@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HubSection } from '../../shared/hub-types';
 import type { HubDeps } from './shared';
-import { EVENT_GROUP, SIM_BADGE, VOLMAX_FILE, VOLMAX_FILE_V1, readVolmax, volmaxSections as rawSections, type VolmaxRead } from './quantVolmax';
+import { EVENT_GROUP, LAST_GOOD_MS, SIM_BADGE, VOLMAX_FILE, VOLMAX_FILE_V1, readVolmax, volmaxSections as rawSections, type VolmaxRead } from './quantVolmax';
 
 const NOW = Date.parse('2026-11-12T07:00:00Z');
 const acct = (n: number, week: number, over: Record<string, unknown> = {}) => ({
@@ -268,5 +268,25 @@ describe('빗썸 수수료 이벤트 섹션', () => {
       acct(1, 1e8, { track: 'major_return', track_label: '1 복귀 메이저' }), acct(2, 1e8, { track: 'new_api', track_label: '2 신규 API' }), acct(3, 1e8, { track: 'owner_hft', track_label: '3 본인 블랙' }),
     ]), NOW);
     for (const t of [tableOf(r.rest[0]), tableOf(r.rest[1])]) expect(t.rows.filter((x) => !x[0]!.endsWith('합계')).map((x) => x[1])).toEqual(['복귀 메이저', '신규 API', '수수료 가정 테스트(실돈 아님)']);
+  });
+});
+
+describe('실계좌 머리가 깜박이지 않게 (파일을 다시 쓰는 순간)', () => {
+  it('한 번 못 읽으면 3분 안에서는 직전 자료로 그리고, 그보다 오래되면 「수집 전」으로 돌아간다', async () => {
+    const han = { mode: '실주문 LIVE', real_money: true, dryrun: false, status: '정상', today_pnl_krw: 119, generated_at: '2026-11-12T15:59:30+09:00' };
+    let raw: string | null = JSON.stringify({ ...data([acct(1, 1e9)]), han });
+    const d = { readText: async () => raw, home: '/home/max' } as unknown as HubDeps;
+    const first = await readVolmax(d, NOW);
+    expect(first.live[0]).toMatchObject({ kind: 'live', real: true });
+    raw = '{"schema_version": 2, "han": {'; // 쓰는 도중의 반쪽 파일
+    const blink = await readVolmax(d, NOW + 5_000);
+    expect(blink.live[0]).toMatchObject({ kind: 'live', real: true });
+    expect(blink.accounts).toBe(1);
+    raw = null;
+    const gone = await readVolmax(d, NOW + LAST_GOOD_MS + 1);
+    expect(gone.live[0]).toMatchObject({ kind: 'live', real: false });
+    expect(gone.accounts).toBe(0);
+    // 다른 deps(다른 서버 · 테스트)에는 새지 않는다
+    expect((await readVolmax({ readText: async () => null, home: '/x' } as unknown as HubDeps, NOW)).accounts).toBe(0);
   });
 });

@@ -252,6 +252,22 @@ export const fmtWon = (v: number): string => {
   const a = Math.abs(v), s = v < 0 ? '-' : '+';
   return `${s}${a >= 1e8 ? `${fmtNum(a / 1e8, 2)}억` : a >= 1e4 ? `${fmtInt(a / 1e4)}만원` : `${fmtInt(a)}원`}`;
 };
+/** Signed won to the last 원, with a true minus (U+2212): −366,744원 · +1,992,896원 · 0원. One unit per column, so rows add up to the total. */
+export const fmtWonExact = (v: number): string => `${v < 0 ? '\u2212' : v > 0 ? '+' : ''}${fmtInt(Math.abs(v))}원`;
+export interface FriendRow { label: string; exchange: string; y: number | null; n7: number | null; syms: string; seen: string }
+/**
+ * 친구 봇 표: 한 줄에 한 봇 + 합계 줄. 행과 합계를 같은 단위(원, 끝자리까지)로 써서 눈으로 더해도 합계와 같다.
+ * 제목의 봇 수 · 어제 합계는 표 행과 같은 집합에서 나온다(quant.test.ts 가 고정).
+ */
+export function friendTable(rows: FriendRow[], note: string): HubSection {
+  const total = (k: 'y' | 'n7'): number | null => (rows.some((r) => r[k] !== null) ? rows.reduce((a, r) => a + (r[k] ?? 0), 0) : null);
+  const w = (n: number | null): string => (n === null ? '—' : fmtWonExact(n));
+  const ty = total('y');
+  return sec.table(`친구 봇 ${rows.length}개${ty === null ? '' : ` · 어제 합계 ${fmtWonExact(ty)}`}`, ['봇', '거래소', '어제 순익', '7일 순익', '상위 종목', '마지막 관측'], [
+    ...rows.map((r) => [r.label, r.exchange, w(r.y), w(r.n7), r.syms, r.seen]),
+    ['합계', '', w(ty), w(total('n7')), '', ''],
+  ], { open: true, num: [2, 3], strong: [2, 3], wrap: [0, 4], fold: [0, 2, 3], sum: [rows.length], lead: `순익은 수수료 뺀 뒤 · ${FRIEND_PNL_BASIS}`, note });
+}
 const fmtBp = (v: number): string => `${v >= 0 ? '+' : ''}${fmtNum(v, 2)}bp`;
 const signStatus = (v: number | null): 'ok' | 'bad' | 'info' => (v === null ? 'info' : v >= 0 ? 'ok' : 'bad');
 /** G1 8개 기준 → 쉬운 말 한 줄씩. 정의는 G1_PREREG §4 · g1_runner.py criteria() 그대로(전부 mid 기준, #8만 pess). 단위: 평균·구간 = bp(수수료 차감 후), 낙폭 = 원(KRW). */
@@ -414,7 +430,6 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   });
 
   /* ── 친구 봇 표: 데이터가 있는 계정만, 한 줄에 한 봇 ── */
-  const fw = (n: number | null): string => (n === null ? '—' : fmtWon(n));
   const tileNum = (f: (typeof accounts)[number], label: RegExp): number | null => num(f.sections.filter((x) => x.kind === 'tiles').flatMap((x) => x.items).find((t) => label.test(t.label))?.value);
   const hasFriendData = (f: (typeof accounts)[number]): boolean => !!f.friend && (f.friend.equity.length > 0 || f.friend.daily.length > 0 || f.friend.gauge !== null);
   const botAccts = accounts.filter((f) => f.hasData !== false && (hasFriendData(f) || tileNum(f, /^7일 순익(?!.*bp)/) !== null));
@@ -427,15 +442,11 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
     const seen = f.lastCollectedAt ?? friends?.ts ?? null;
     const y = a ? yRow(a)?.net ?? null : tileNum(f, /^어제 순익/);
     const n7 = a ? net7(a) : tileNum(f, /^7일 순익(?!.*bp)/);
-    return { cells: [f.label, f.exchange === 'bithumb' ? '빗썸' : f.exchange === 'upbit' ? '업비트' : f.exchange || '—', fw(y), fw(n7), syms || '—', seen ? fmtKst(seen) : '—'], y, n7 };
+    return { label: f.label, exchange: f.exchange === 'bithumb' ? '빗썸' : f.exchange === 'upbit' ? '업비트' : f.exchange || '—', y, n7, syms: syms || '—', seen: seen ? fmtKst(seen) : '—' };
   });
-  const botTotal = ['합계', `${botRows.length}개`, fw(sum(botRows.map((r) => r.y))), fw(sum(botRows.map((r) => r.n7))), '', ''];
   const friendsTable: HubSection = botRows.length
-    ? sec.table(`친구 봇 현황 (${botRows.length}개)`, ['봇', '거래소', '어제 순익', '7일 순익', '상위 종목', '마지막 관측'], [...botRows.map((r) => r.cells), botTotal], {
-      open: true, num: [2, 3], strong: [2, 3], wrap: [4], fold: [0, 2, 3], sum: [botRows.length], subs: { 2: FRIEND_PNL_BASIS, 3: FRIEND_PNL_BASIS },
-      note: `실계좌 관측 · 우리 모의 거래와 합산하지 않음 · 7일 = ${weekFrom.slice(5)}~${yday.slice(5)} · 순익은 수수료 후${noDataAccts.length ? ` · 자료 없는 ${noDataAccts.map((f) => f.label).join('·')}은 뺌` : ''}`,
-    })
-    : sec.text('친구 봇 현황 (0)', `관측 자료가 있는 계정이 없습니다${fr.error ? ` (${plainErr(fr.error)})` : ''}.`, { open: true });
+    ? friendTable(botRows, `실계좌 관측 · 우리 모의 거래와 합산하지 않음 · 7일 = ${weekFrom.slice(5)}~${yday.slice(5)}${noDataAccts.length ? ` · 자료 없는 ${noDataAccts.map((f) => f.label).join('·')}은 뺌` : ''}`)
+    : sec.text('친구 봇 0개', `관측 자료가 있는 계정이 없습니다${fr.error ? ` (${plainErr(fr.error)})` : ''}.`, { open: true });
 
   /* ── charts ── */
   const equityChart = ((): HubSection | null => {
@@ -599,7 +610,10 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const decision = volmax.decision;
   const kpis: HubKpi[] = [];
   const iocText = sec.text('빗썸 IOC', IOC_CONCLUSION, { open: true });
-  const sections: HubSection[] = [...volmax.live, ...volmax.top, friendsTable, iocText, ...volmax.rest, ...logSections(agentCards, now).map((x) => ({ ...x, open: false }))];
+  // 실계좌 → 친구 봇 → 모의·이벤트(접힘) → 기록(접힘). 오너 결정 · 다음 할 일은 화면 쪽(TabNext)이 실계좌 바로 아래에 둔다.
+  // 판정 · 아카이브 · 에이전트 진행 기록은 맨 아래 「지난 자료」 하나로 접는다 (화면에서는 루프 기록 다음).
+  const sections: HubSection[] = [...volmax.live, friendsTable, ...volmax.top, { ...iocText, open: false }];
+  const older: HubSection[] = [...volmax.rest.map((x) => ({ ...x, open: false })), ...logSections(agentCards, now).map((x) => ({ ...x, open: false }))];
   const past: HubSection[] = [{ ...board, open: false }];
   // The final result sits first, right under the headline: chip + why + what next. Trading stays in the QUANT chat.
   if (outcome) past.push(sec.cards('G1 최종 판정', [{
@@ -628,7 +642,8 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   // 맨 아래 보관: 오너가 정리한 지난 실험 4개 (G1 은 판정 이유의 숫자를 자료에서 가져온다)
   const g1Why = outcome?.reasons.find((r) => /시간\s*초과/.test(r))?.match(/시간\s*초과[^()]*?\d+(?:\.\d+)?%/)?.[0] ?? null;
   const archiveRows = ARCHIVE_ITEMS.map((i) => [i.name, i.name === 'G1 페이퍼' && g1Why ? `${i.result} · ${g1Why}` : i.result, i.when]);
-  sections.push(...past, sec.table('보관 — 지난 실험', ['실험', '결과', '언제'], archiveRows, { open: false, wrap: [1], note: '끝났거나 멈춘 항목 · 위 접힌 섹션에 옛 자료가 남아 있음' }));
+  older.push(...past, sec.table('보관 — 지난 실험', ['실험', '결과', '언제'], archiveRows, { open: false, wrap: [1], note: '끝났거나 멈춘 항목 · 위 접힌 섹션에 옛 자료가 남아 있음' }));
+  sections.push({ kind: 'group', title: `지난 자료 · 기록 ${older.length}개`, note: '판정 · 아카이브 · 에이전트 진행 기록 · 원본 대시보드', open: false, sections: older });
 
   const metrics: Record<string, HubMetricValue> = { 'G1': g1Fact, 'mid': mid?.mean === null || mid?.mean === undefined ? '—' : fmtBp(mid.mean), 'IOC 연구': iocFact, '친구 계정': accounts.length };
   if (lastActivity) metrics['생성'] = agoFrom(lastActivity, now);

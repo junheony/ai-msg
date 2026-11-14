@@ -30,11 +30,12 @@ describe('hanSection', () => {
     expect(s.badge).toBe('실계좌 · 실돈');
     expect(s.conclusion.startsWith('실계좌 Han 오늘 −950원 · ')).toBe(true);
   });
-  it('오늘 손익은 today_pnl_krw, 누적(거래+재고 평가)은 sub 줄에 따로, 없는 필드는 「수집 전」 (지어내지 않음)', () => {
+  it('오늘 손익은 today_pnl_krw, 누적(거래+재고 평가)은 「누적 손익」 칸에 따로, 없는 필드는 「수집 전」 (지어내지 않음)', () => {
     const s = live(han());
     const by = Object.fromEntries(s.nums.map((n) => [n.label, n]));
-    expect(s.nums).toHaveLength(5);
-    expect(by['오늘 실제 손익']).toMatchObject({ value: '−950원', sub: '' }); // 누적 자료(session_pnl_krw) 없음 → 누적 줄 없음, 오늘 칸에 누적을 대신 쓰지 않음
+    expect(s.nums.map((n) => n.label)).toEqual(['오늘 실제 손익', '누적 손익', '오늘 거래대금', '이번 주 거래대금', '5억 하한 진행률', '실제 부과 수수료']);
+    expect(by['오늘 실제 손익']).toMatchObject({ value: '−950원', sub: '' });
+    expect(by['누적 손익']).toMatchObject({ value: '수집 전', sub: '', missing: true }); // 누적 자료(session_pnl_krw) 없음 → 오늘 값을 누적으로 대신 쓰지 않음
     expect(by['오늘 거래대금']).toMatchObject({ value: '수집 전', missing: true });
     expect(by['실제 부과 수수료']).toMatchObject({ value: '수집 전', missing: true });
     expect(by['이번 주 거래대금']!.value).toBe('11,819,131원');
@@ -46,7 +47,8 @@ describe('hanSection', () => {
     const s = live(han({ mode: '실주문 LIVE (실계좌 · 실돈)', real_money: true, dryrun: false, engine_mode: undefined, session_pnl_krw: -217, inventory_mtm_krw: -486, today_real_pnl_krw: -703, today_pnl_krw: -703, baseline: undefined, today_volume_krw: 3_024_167, fees_paid_krw: 0 }));
     expect(s.real).toBe(true);
     const by = Object.fromEntries(s.nums.map((n) => [n.label, n]));
-    expect(by['오늘 실제 손익']).toMatchObject({ value: '−703원', sub: '누적 손익 −703원 (거래 −217원 + 재고 평가 −486원)' });
+    expect(by['오늘 실제 손익']).toMatchObject({ value: '−703원', sub: '' });
+    expect(by['누적 손익']).toMatchObject({ value: '−703원', sub: '거래 −217원 + 재고 평가 −486원', missing: false });
     expect(by['오늘 거래대금']!.value).toBe('3,024,167원');
     expect(by['실제 부과 수수료']).toMatchObject({ value: '0원', missing: false });
     expect(isRealMode('실주문 LIVE (실계좌 · 실돈)', { real_money: false })).toBe(false);
@@ -58,7 +60,7 @@ describe('hanSection', () => {
     expect(n.value).toBe('2.4%');
     expect(n.sub).toContain('남은 2일 6시간');
     expect(n.sub).toContain(`${Math.round((500_000_000 - 11_819_131) / hours).toLocaleString('en-US')}원 필요`);
-    expect(live(han(), HAN_DEADLINE_MS + 1).nums[3]!.sub).toBe('마감이 지났습니다');
+    expect(live(han(), HAN_DEADLINE_MS + 1).nums.find((x) => x.label === '5억 하한 진행률')!.sub).toBe('마감이 지났습니다');
   });
   it('generated_at 5분 초과·없음 → 「데이터 멈춤」, 5분 이내는 없음', () => {
     expect(live(han()).warn).toBe('');

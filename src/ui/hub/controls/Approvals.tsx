@@ -176,7 +176,14 @@ export function ApprovalInbox({ mode, now, extra }: { mode?: string; now: number
           </details>
         )
       )}
-      {old.length > 0 && (
+      {/* 오래된 것만 남았으면 접힘 속 접힘 대신 바로 보인다 — 펼쳤는데 빈 칸처럼 보이던 것 (오너 11-15) */}
+      {old.length > 0 && fresh.length === 0 && (
+        <div className="ctl-slips" data-testid="approval-old-list">
+          <p className="ctl-muted ctl-old-cap">24시간 넘게 기다린 요청 {old.length}건</p>
+          {old.map((a) => <ApprovalSlip key={a.id} item={a} lockedLabel={st.lockedLabel} now={now} onDecide={(item, d, note) => setAsk({ item, d, note })} />)}
+        </div>
+      )}
+      {old.length > 0 && fresh.length > 0 && (
         <details className="ctl-history" data-testid="approval-old-fold">
           <summary>오래됨 {old.length}건 · 24시간 넘게 대기</summary>
           <div className="ctl-slips">{old.map((a) => <ApprovalSlip key={a.id} item={a} lockedLabel={st.lockedLabel} now={now} onDecide={(item, d, note) => setAsk({ item, d, note })} />)}</div>

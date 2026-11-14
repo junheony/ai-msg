@@ -296,7 +296,7 @@ export function KvGrid({ s }: { s: Extract<HubSection, { kind: 'kvgrid' }> }) {
   );
 }
 
-type LiveSec = Extract<HubSection, { kind: 'live' }>;
+export type LiveSec = Extract<HubSection, { kind: 'live' }>;
 
 /** 「자동 조정」 한 줄: 최근 변경 · 유지/되돌림 · 다음 점검. 엔진이 안 쓰면 줄 없음. */
 export function LoopLine({ loop }: { loop: LiveSec['loop'] }) {
@@ -332,29 +332,36 @@ export function LiveCard({ s, lead = false }: { s: LiveSec; lead?: boolean }) {
       {s.residual && <p className={`lv-resid ${s.residual.tone}`} data-testid="live-residual">{s.residual.text}</p>}
       {!lead && <p className="lv-strat" data-testid="live-strategy"><b>현재 전략</b>{s.strategy.text}{s.strategy.basis && <span className="lv-basis">{s.strategy.basis}</span>}</p>}
       {!lead && <LoopLine loop={s.loop} />}
-      {inv && (
-        <div className="lv-inv">
-          <table className="lv-inv-t">
-            <caption className="lv-inv-h">보유 재고 <span>코인별 · 원</span></caption>
-            <thead><tr><th scope="col">코인</th><th scope="col">보유액</th><th scope="col">기준액</th><th scope="col">차이</th>{inv.showOrders && <th scope="col" className="oo">미체결</th>}</tr></thead>
-            <tbody>
-              {inv.rows.map((r) => (
-                <tr key={r.coin}><th scope="row">{r.coin}</th><td>{r.hold}</td><td>{r.base}</td><td className="df">{r.diff}</td>{inv.showOrders && <td className="oo">{r.orders}</td>}</tr>
-              ))}
-            </tbody>
-            <tfoot><tr className="sum"><th scope="row">합계</th><td>{inv.total.hold}</td><td>{inv.total.base}</td><td className="df">{inv.total.diff}</td>{inv.showOrders && <td className="oo" />}</tr></tfoot>
+      {inv && <LiveInventory s={s} />}
+    </div>
+  );
+}
+
+/** 코인별 보유 재고 표 + 기준 재고 변경 접힘. LiveCard 와 QUANT 머리(QuantHero)가 같이 쓴다. */
+export function LiveInventory({ s }: { s: LiveSec }) {
+  const inv = s.inventory;
+  if (!inv) return null;
+  return (
+    <div className="lv-inv">
+      <table className="lv-inv-t">
+        <caption className="lv-inv-h">보유 재고 <span>코인별 · 원</span></caption>
+        <thead><tr><th scope="col">코인</th><th scope="col">보유액</th><th scope="col">기준액</th><th scope="col">차이</th>{inv.showOrders && <th scope="col" className="oo">미체결</th>}</tr></thead>
+        <tbody>
+          {inv.rows.map((r) => (
+            <tr key={r.coin}><th scope="row">{r.coin}</th><td>{r.hold}</td><td>{r.base}</td><td className="df">{r.diff}</td>{inv.showOrders && <td className="oo">{r.orders}</td>}</tr>
+          ))}
+        </tbody>
+        <tfoot><tr className="sum"><th scope="row">합계</th><td>{inv.total.hold}</td><td>{inv.total.base}</td><td className="df">{inv.total.diff}</td>{inv.showOrders && <td className="oo" />}</tr></tfoot>
+      </table>
+      <p className="lv-tip">{inv.tip}</p>
+      {s.baseChanges && (
+        <details className="lv-bc" data-testid="live-base-changes">
+          <summary>기준 재고 변경 {s.baseChanges.count}건</summary>
+          <table className="lv-inv-t lv-bc-t">
+            <thead><tr><th scope="col">시각</th><th scope="col">코인</th><th scope="col">전</th><th scope="col">후</th></tr></thead>
+            <tbody>{s.baseChanges.rows.map((r, i) => <tr key={i}><th scope="row">{r.at}</th><td>{r.coin}</td><td>{r.before}</td><td>{r.after}</td></tr>)}</tbody>
           </table>
-          <p className="lv-tip">{inv.tip}</p>
-          {s.baseChanges && (
-            <details className="lv-bc" data-testid="live-base-changes">
-              <summary>기준 재고 변경 {s.baseChanges.count}건</summary>
-              <table className="lv-inv-t lv-bc-t">
-                <thead><tr><th scope="col">시각</th><th scope="col">코인</th><th scope="col">전</th><th scope="col">후</th></tr></thead>
-                <tbody>{s.baseChanges.rows.map((r, i) => <tr key={i}><th scope="row">{r.at}</th><td>{r.coin}</td><td>{r.before}</td><td>{r.after}</td></tr>)}</tbody>
-              </table>
-            </details>
-          )}
-        </div>
+        </details>
       )}
     </div>
   );

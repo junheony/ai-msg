@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useState } from 'react';
-import { TabTop } from './controls/TabNext';
+import { QuantLoopLog, QuantNext, TabTop } from './controls/TabNext';
+import { QuantHero } from './QuantHero';
 import type { HubAlert, HubKpi, HubMode, HubModeId, HubSection, HubState, NexusHome as NexusHomeT, NexusPanel } from '../../shared/hub-types';
 import type { LabState } from '../../shared/lab-types';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
@@ -202,7 +203,9 @@ function ListText({ text, hint }: { text: string; hint?: string | undefined }) {
 const CELL_STATE: [RegExp, string][] = [[/^(?:가동|성공|정상|PASS|active|예)(?=$|[\s·(,])/, 'ok'], [/^(?:정지|대기|inactive|시작 중)(?=$|[\s·(,])/, 'warn'], [/^(?:실패|장애|failed|NO-GO|FAIL)(?=$|[\s·(,])/, 'bad']];
 function cellClass(text: string, num: boolean): string {
   const st = CELL_STATE.find(([re]) => re.test(text))?.[1];
-  return [num ? 'n' : '', st ? `st-${st}` : ''].filter(Boolean).join(' ');
+  // 숫자 칸의 부호: QUANT 는 손익 색을 숫자에만 쓴다 (quant.css 가 q-up · q-down 을 칠한다, 다른 탭은 색 없음)
+  const sign = !num ? '' : /^\+\d/.test(text) ? 'q-up' : /^[\u2212-]\d/.test(text) ? 'q-down' : '';
+  return [num ? 'n' : '', st ? `st-${st}` : '', sign].filter(Boolean).join(' ');
 }
 
 function Table({ s }: { s: Extract<HubSection, { kind: 'table' }> }) {
@@ -286,7 +289,9 @@ function Raw({ s, name, open, linkOnly = false }: { s: Extract<HubSection, { kin
 /** What the header counts: rows/items, or done/total for a pipeline (null when a count says nothing: text, raw, chart). */
 export function sectionCount(s: HubSection): string | null {
   switch (s.kind) {
-    case 'table': case 'kv': case 'kvgrid': return String(s.rows.length);
+    // 합계 줄은 세지 않는다: 「친구 봇 5개」 표의 숫자가 6 으로 보이던 원인.
+    case 'table': return String(s.rows.length - (s.sum ?? []).filter((i) => i < s.rows.length).length);
+    case 'kv': case 'kvgrid': return String(s.rows.length);
     case 'board': case 'log': return String(s.rows.length);
     case 'list': case 'bars': case 'cards': case 'images': return String(s.items.length);
     case 'steps': return `${s.items.filter((x) => x.state === 'done').length}/${s.items.length}`;
@@ -479,12 +484,12 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
   const isLiveSec = (x: { kind: string }) => quantAlertsLate && x.kind === 'live';
   // The headline is the Han card's conclusion and the second line its 현재 전략, so the card under it does not repeat either.
   const liveSec = sections.find((x): x is Extract<HubSection, { kind: 'live' }> => x.kind === 'live');
-  const quantLead = quantAlertsLate && mode && (
-    <>
-      <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} compact strategy={liveSec?.strategy} loop={liveSec?.loop} />
-      {sections.map((x, i) => isLiveSec(x) && <SectionView key={sectionKeys[i]} s={x} name={mode.name} static={false} lead />)}
-    </>
-  );
+  // 개편 (owner 2026-11-15): 실계좌 머리(결론 · 오늘/누적 손익 큰 숫자) → 정하실 일 한 장 → 승인함 → 다음 할 일(접힘) → 친구 봇 → 모의·이벤트 → 루프 기록.
+  const quantLead = quantAlertsLate && mode && (liveSec
+    ? <QuantHero s={liveSec} />
+    : <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} compact />);
+  // 루프 기록은 「지난 자료」(또는 에이전트 「진행 기록」) 바로 위, 없으면 맨 끝: 모의·이벤트 다음.
+  const quantLogAt = quantAlertsLate ? ((i) => (i < 0 ? sections.length : i))(sections.findIndex((x) => /^(진행 기록|지난 자료)/.test(x.title))) : -1;
   const attention = (m: NonNullable<typeof mode>) => (
     <section className="sec open-static" aria-label="주의">
       <div className="sh"><span className="sec-title">주의</span><span className="cnt">{m.alerts.length}</span></div>
@@ -523,7 +528,8 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
       {kpis.length > 0 && <div className="kpis" data-testid="hub-kpis">{kpis.map((k, i) => <Kpi key={i} k={k} />)}</div>}
       {/* QUANT: the fee event and the friend bots lead; 주의 comes after them and only when there is something to flag */}
       {mode && !quantAlertsLate && attention(mode)}
-      {mode && sections.map((s, i) => isLiveSec(s) ? null : <Fragment key={sectionKeys[i]}><SectionView s={s} name={mode.name} static={false} />{quantAlertsLate && i === 1 && mode.alerts.length > 0 && attention(mode)}</Fragment>)}
+      {mode && sections.map((s, i) => isLiveSec(s) ? null : <Fragment key={sectionKeys[i]}>{i === quantLogAt && <QuantLoopLog mode={modeKey} />}<SectionView s={s} name={mode.name} static={false} />{quantAlertsLate && i === 1 && mode.alerts.length > 0 && attention(mode)}</Fragment>)}
+      {mode && quantLogAt === sections.length && <QuantLoopLog mode={modeKey} />}
       {mode && !mode.page && Object.keys(mode.metrics).length > 0 && <SectionView s={{ kind: 'kv', title: '지표', open: true, rows: Object.entries(mode.metrics).map(([k, v]) => [k, metricText(v)]) }} name={mode.name} static={false} />}
       {mode && !mode.page && mode.links.filter((l) => !l.embed).map((l) => <SectionView key={l.href} s={{ kind: 'raw', title: l.label, href: l.href }} name={mode.name} static={false} />)}
     </>
@@ -568,7 +574,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
         </nav>
       )}
       {quantLead}
-      <TabTop />
+      {quantAlertsLate ? <QuantNext mode={modeKey} between={acts && <ApprovalInbox mode={modeKey} now={now} />} /> : <TabTop />}
       {labSeg !== null && <div className="tr-lab-view" data-testid="trading-lab-view" data-seg={labSeg}><LabEmbed chrome="inset" path={labPathOf(labSeg)} onPath={onLabPath} /></div>}
       {flowView && <FlowWatch api={flowApi} />}
       {pumpView && <CrimeDriver api={crimeApi} hash={hash} />}
@@ -576,7 +582,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
       {labSeg === null && !sub && error && <div className="hub-notice" role="alert">상태를 불러오지 못했어요 · {error}</div>}
       {labSeg === null && !sub && !mode && !error && <div className="hub-notice muted hub-loading" role="status">상태를 불러오는 중…</div>}
       {/* NEXUS 는 승인함을 홈 판정 바로 아래 '승인 N건' 한 줄(정하실 일 · 할 일과 합친 것)로 그린다 — 여기서 또 그리지 않음 */}
-      {acts && !nexus && <ApprovalInbox mode={modeKey} now={now} />}
+      {acts && !nexus && !quantAlertsLate && <ApprovalInbox mode={modeKey} now={now} />}
       {factory && mode && (mode.shorts ? <ShortsFactoryHome sf={mode.shorts} now={now} onRefresh={onRefresh} /> : <div className="hub-notice muted" data-testid="sf-absent">Shorts 공장 기록이 아직 이 서버에 없어요. 서버가 업데이트되면 여기에 보여요.</div>)}
       {studio && <GameStudioHome studio={studio} now={now} />}
       {yapping && mode ? (view === 'x' ? <XTab mode={mode} now={now} /> : view === 'telegram' ? <TelegramTab mode={mode} now={now} /> : <YappingHome mode={mode} now={now} />) : studio ? (

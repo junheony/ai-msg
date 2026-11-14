@@ -31,7 +31,9 @@ export const kst = (iso: string): string => {
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
 const errText = (e: unknown, plain = '보내지 못했어요') => (e instanceof Error && /[가-힣]/.test(e.message) ? e.message : plain);
 
-function RecCard({ mode, rec, n, locked, onDone }: { mode: string; rec: TabRec; n: number; locked: boolean; onDone: () => void }) {
+/** QUANT (owner 11-15): pinned = the one card under the hero (big primary button); row = a plain line inside the 다음 할 일 fold. */
+type RecVariant = 'card' | 'pinned' | 'row';
+function RecCard({ mode, rec, n, locked, onDone, variant = 'card' }: { mode: string; rec: TabRec; n: number; locked: boolean; onDone: () => void; variant?: RecVariant }) {
   const ctl = useCtl()!;
   const api = ctl.feed.api;
   const [ask, setAsk] = useState(false);
@@ -43,17 +45,18 @@ function RecCard({ mode, rec, n, locked, onDone }: { mode: string; rec: TabRec; 
   };
   const owner = rec.lane === 'owner';
   return (
-    <li className="tn-rec" data-rec={rec.id} data-lane={rec.lane}>
-      <span className="tn-n" aria-hidden="true">{n}</span>
+    <li className={`tn-rec${variant === 'card' ? '' : ` tn-rec-${variant}`}`} data-rec={rec.id} data-lane={rec.lane}>
+      {variant === 'card' && <span className="tn-n" aria-hidden="true">{n}</span>}
       <div className="tn-body">
         <p className="tn-title">{rec.title}</p>
-        <p className="tn-why">{rec.why}{rec.eta && <span className="tn-eta"> · 예상 {rec.eta}</span>}{owner && <span className="tn-own"> · 오너 결정 필요</span>}</p>
+        <p className="tn-why">{rec.why}{variant === 'card' && rec.eta && <span className="tn-eta"> · 예상 {rec.eta}</span>}{owner && <span className="tn-own"> · 오너 결정 필요</span>}</p>
+        {variant !== 'card' && rec.eta && <p className="tn-eta-l">예상 {rec.eta}</p>}
         <span className="cb-row">
           {locked
             ? <span className="tn-lock">{LOCK_WORD}</span>
-            : <button type="button" className="cb-btn solid" data-tab-act="run" disabled={busy} onClick={() => setAsk(true)}>{owner ? '정하실 일로 올리기' : '실행'}</button>}
-          <button type="button" className="cb-btn" data-tab-act="other" disabled={busy} onClick={() => void quiet('other')}>다른 걸로</button>
-          <button type="button" className="cb-btn" data-tab-act="hold" disabled={busy} onClick={() => void quiet('hold')}>보류</button>
+            : <button type="button" className={variant === 'pinned' ? 'cb-btn solid primary' : variant === 'row' ? 'cb-btn ghost' : 'cb-btn solid'} data-tab-act="run" disabled={busy} onClick={() => setAsk(true)}>{owner ? '정하실 일로 올리기' : '실행'}</button>}
+          <button type="button" className={variant === 'card' ? 'cb-btn' : variant === 'row' ? 'cb-btn link' : 'cb-btn ghost'} data-tab-act="other" disabled={busy} onClick={() => void quiet('other')}>다른 걸로</button>
+          <button type="button" className={variant === 'card' ? 'cb-btn' : 'cb-btn link'} data-tab-act="hold" disabled={busy} onClick={() => void quiet('hold')}>보류</button>
           <TabRunState mode={mode} itemKey={rec.id} />
         </span>
         {said && <span className={`cb-said ${said.tone}`} role="status">{said.text}</span>}
@@ -175,5 +178,116 @@ export function TabNext({ mode }: { mode: string; now: number }) {
       </div>
       <Timeline items={view.timeline} score={view.score} />
     </section>
+  );
+}
+
+/** 「…정해 주세요」 · 「오너가 정한다」: 모델이 lane 을 go 로 써도 오너가 고를 일이다 (오너 11-15: 3번 카드가 다른 카드와 똑같아 보임). */
+export const OWNER_DECISION_RE = /정해\s*주세요|오너가\s*정(?:한다|해야|할)|오너\s*결정|골라\s*(?:주세요|달라)/;
+export const isOwnerDecision = (r: TabRec): boolean => r.lane === 'owner' || OWNER_DECISION_RE.test(`${r.title} ${r.why}`);
+
+/** QUANT 맨 위 고정 카드 하나: 오너 결정이 있으면 그것, 없으면 첫 추천. 나머지는 접힌 줄로. */
+export function splitRecs(recs: TabRec[]): { pinned: TabRec | null; decide: boolean; rest: TabRec[] } {
+  const d = recs.find(isOwnerDecision) ?? null;
+  const pinned = d ?? recs[0] ?? null;
+  return { pinned, decide: !!d, rest: recs.filter((r) => r !== pinned) };
+}
+
+/** 같은 일(종류 + 문구)을 한 줄로: 「목표 점검 시작」 5번이면 5회 · 처음~마지막. items 는 최신순, 결과도 최신순. */
+export interface TimelineGroup { kind: TabTimelineItem['kind']; text: string; n: number; first: string; last: string; latest: TabTimelineItem }
+export function groupTimeline(items: TabTimelineItem[]): TimelineGroup[] {
+  const by = new Map<string, TimelineGroup>();
+  for (const t of items) {
+    const k = `${t.kind}\u0000${t.text}`;
+    const g = by.get(k);
+    if (!g) by.set(k, { kind: t.kind, text: t.text, n: 1, first: t.at, last: t.at, latest: t });
+    else { g.n++; if (t.at < g.first) g.first = t.at; if (t.at > g.last) { g.last = t.at; g.latest = t; } }
+  }
+  return [...by.values()].sort((a, b) => (a.last < b.last ? 1 : -1));
+}
+/** 결과가 있는 줄: 채점 · 돌려보냄 · 수리 · 오너 결정, 또는 점수가 붙은 것. 그냥 「시작」은 결과가 아니다. */
+export const isResult = (t: TabTimelineItem): boolean => t.kind !== 'launched' || typeof t.score === 'number';
+const day = (iso: string) => kst(iso).split(' ')[0]!;
+
+/**
+ * QUANT 의 탭 맨 위 (오너 11-15): 실계좌 머리 바로 아래 「정하실 일」(또는 첫 추천) 한 장 — 큰 실행 버튼 —,
+ * 그 밑에 between(승인함 한 줄), 다른 추천 · 루프가 알아서 할 일은 한 번 접힌 「다음 할 일」 안에 줄로.
+ * 「지금 상태」 줄은 헤더의 상태 표시와 같은 말이라 쓰지 않는다. 루프 기록은 아래쪽 QuantLoopLog 로.
+ */
+export function QuantNext({ mode, between }: { mode: string; between?: ReactNode }) {
+  const ctl = useCtl();
+  const { view, error, refresh } = useTab(mode);
+  if (!ctl?.feed.api.tab) return <>{between}</>;
+  if (!view) return <><section className="qn" data-testid="tab-next" aria-busy="true"><p className="qn-wait">{error ? `다음 할 일을 불러오지 못했어요 · ${error}` : '다음 할 일을 고르는 중…'}</p></section>{between}</>;
+  const { pinned, decide, rest } = splitRecs(view.recs);
+  const more = rest.length + view.auto.length;
+  return (
+    <>
+      <section className="qn" data-testid="tab-next" data-mode={mode} aria-label={decide ? '정하실 일' : '다음 할 일'}>
+        {pinned
+          ? (
+            <div className={`qn-pin${decide ? ' decide' : ''}`} data-testid={decide ? 'owner-decision' : 'next-pinned'}>
+              <p className="qn-k">{decide ? '정하실 일' : '다음 할 일'}</p>
+              <ol className="tn-list"><RecCard mode={mode} rec={pinned} n={1} locked={view.locked} onDone={refresh} variant="pinned" /></ol>
+            </div>
+          )
+          : <p className="qn-wait">지금 정하실 일도, 추천할 일도 없어요.</p>}
+      </section>
+      {between}
+      {more > 0 && (
+        <details className="qn-more" data-testid="next-more">
+          <summary>다음 할 일 <span className="qn-cnt">{rest.length}건</span>{view.auto.length > 0 && <span className="tn-sub"> · 루프가 알아서 할 일 {view.auto.length}개</span>}</summary>
+          {rest.length > 0 && <ol className="tn-list qn-rows">{rest.map((r, i) => <RecCard key={r.id} mode={mode} rec={r} n={i + 2} locked={view.locked} onDone={refresh} variant="row" />)}</ol>}
+          {view.auto.length > 0 && (
+            <ul className="qn-auto">{view.auto.map((r) => <li key={r.id}>{r.title} <span className="tn-sub">· 예상 {r.eta}</span></li>)}</ul>
+          )}
+        </details>
+      )}
+    </>
+  );
+}
+
+/** QUANT 루프 기록 (접힘): 결과가 있는 줄이 먼저, 같은 「시작」은 한 줄로 묶어 몇 번 · 언제부터 언제까지. */
+export function QuantLoopLog({ mode }: { mode: string }) {
+  const ctl = useCtl();
+  const { view } = useTab(mode);
+  const [report, setReport] = useState<RunItem | null>(null);
+  if (!view) return null;
+  const items = view.timeline;
+  const groups = groupTimeline(items);
+  const results = groups.filter((g) => isResult(g.latest));
+  const starts = groups.filter((g) => !isResult(g.latest));
+  const runOf = (id: string | null | undefined) => (id ? ctl?.feed.runs?.find((r) => r.id === id) ?? null : null);
+  const row = (g: TimelineGroup) => {
+    const t = g.latest, run = runOf(t.runId);
+    return (
+      <li key={`${g.kind}-${g.text}`} className={`tn-tl-row k-${g.kind}`}>
+        <span className="tn-when">{kst(g.last)}</span>
+        <span className="tn-kind">{KIND_WORD[g.kind]}</span>
+        <span className="tn-text">{g.text}{g.n > 1 && <span className="tn-sub"> · {g.n}회 ({day(g.first)}~{day(g.last)})</span>}</span>
+        <span className="tn-end">
+          {typeof t.score === 'number' && <span className={`tn-pt ${t.pass ? 'ok' : 'bad'}`}>{t.score}점{typeof t.delta === 'number' && ` (${signed(t.delta)})`}</span>}
+          {run?.hasReport && <button type="button" className="ov-link" onClick={() => setReport(run)}>결과</button>}
+        </span>
+      </li>
+    );
+  };
+  return (
+    <details className="sec qn-log" data-testid="tab-timeline">
+      <summary className="sh">
+        <span className="sec-title">루프 기록</span>
+        <span className="n">7일 {items.length}건 · 결과 {results.length}건{view.score && view.score.last !== null ? ` · 최근 점수 ${view.score.last}${view.score.delta !== null ? ` (${signed(view.score.delta)})` : ''}` : ''}</span>
+      </summary>
+      <div className="b">
+        {items.length === 0
+          ? <p className="tn-empty">지난 7일 동안 루프가 이 탭에서 한 일이 없어요.</p>
+          : (
+            <>
+              {results.length === 0 && <p className="tn-empty">결과가 나온 일은 아직 없어요. 시작만 기록됐어요.</p>}
+              <ol className="tn-tl-list">{[...results, ...starts].map(row)}</ol>
+            </>
+          )}
+        {report && <RunViewer run={report} what="report" onClose={() => setReport(null)} />}
+      </div>
+    </details>
   );
 }

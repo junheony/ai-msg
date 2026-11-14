@@ -9,12 +9,12 @@ const NOW = Date.parse('2026-11-14T17:50:00+09:00');
 const data = (o: Record<string, unknown>) => ({ han: { mode: '모의 실주문(전송 안 함)', dryrun: true, status: '정상', today_pnl_krw: -950, week_volume_krw: 11_819_131, inventory: [{ symbol: 'BTC', krw: 1000 }], inventory_krw_total: 1000, generated_at: '2026-11-14T17:48:17+09:00', ...o } });
 
 describe('LiveCard', () => {
-  it('모의: 배지·구분 속성·결론, 5개 숫자, 합계 줄이 한 화면에서 같은 값', () => {
+  it('모의: 배지·구분 속성·결론, 6개 숫자, 합계 줄이 한 화면에서 같은 값', () => {
     render(<SectionView s={hanSection(data({}), NOW)} name="QUANT" />);
     expect(screen.getByTestId('live-badge').textContent).toBe('실거래 시작 전 · 모의');
     expect(screen.getByTestId('live-card').getAttribute('data-real')).toBe('false');
-    expect(document.querySelectorAll('.lv-num')).toHaveLength(5);
-    expect(document.querySelectorAll('.lv-num.missing')).toHaveLength(2);
+    expect(document.querySelectorAll('.lv-num')).toHaveLength(6);
+    expect(document.querySelectorAll('.lv-num.missing')).toHaveLength(3); // 누적 · 오늘 거래대금 · 수수료
     expect(document.querySelector('.lv-inv-h')!.textContent).toBe('보유 재고 코인별 · 원');
     expect([...document.querySelectorAll('.lv-inv-t thead th')].map((e) => e.textContent)).toEqual(['코인', '보유액', '기준액', '차이']); // 미체결 자료 없음 → 칸 없음
     expect([...document.querySelectorAll('.lv-inv-t tfoot > tr > *')].map((e) => e.textContent)).toEqual(['합계', '1,000', '수집 전', '수집 전']);
@@ -48,15 +48,17 @@ describe('LiveCard', () => {
     render(<SectionView s={hanSection(data({}), NOW)} name="QUANT" lead />);
     expect(document.querySelector('.lv-concl')).toBeNull();
     expect(screen.queryByTestId('live-strategy')).toBeNull();
-    expect(document.querySelectorAll('.lv-num')).toHaveLength(5);
+    expect(document.querySelectorAll('.lv-num')).toHaveLength(6);
   });
   it('오늘 손익은 today_pnl_krw, 누적은 따로: 헤드라인과 칸이 같은 값', () => {
     const s = hanSection(data({ session_pnl_krw: 5244, inventory_mtm_krw: -3177, today_pnl_krw: 1866 }), NOW);
     expect(s.kind === 'live' && s.conclusion).toContain('오늘 +1,866원');
     render(<SectionView s={s} name="QUANT" />);
-    const first = document.querySelector('.lv-num')!;
-    expect(first.querySelector('.lv-v')!.textContent).toBe('+1,866원');
-    expect(first.querySelector('.lv-s')!.textContent).toBe('누적 손익 +2,067원 (거래 +5,244원 + 재고 평가 −3,177원)');
+    const [first, cum] = [...document.querySelectorAll('.lv-num')];
+    expect(first!.querySelector('.lv-v')!.textContent).toBe('+1,866원');
+    expect(cum!.querySelector('.lv-l')!.textContent).toBe('누적 손익');
+    expect(cum!.querySelector('.lv-v')!.textContent).toBe('+2,067원');
+    expect(cum!.querySelector('.lv-s')!.textContent).toBe('거래 +5,244원 + 재고 평가 −3,177원');
   });
   it('today_pnl_krw 없으면 오늘 칸은 집계 중, 누적값을 오늘로 쓰지 않는다', () => {
     const s = hanSection(data({ today_pnl_krw: undefined, session_pnl_krw: 5244, inventory_mtm_krw: -3177 }), NOW);
@@ -65,7 +67,7 @@ describe('LiveCard', () => {
     const first = document.querySelector('.lv-num')!;
     expect(first.querySelector('.lv-v')!.textContent).toBe('집계 중');
     expect(first.classList.contains('missing')).toBe(true);
-    expect(first.querySelector('.lv-s')!.textContent).toContain('누적 손익 +2,067원');
+    expect(document.querySelectorAll('.lv-num')[1]!.querySelector('.lv-v')!.textContent).toBe('+2,067원');
   });
   it('손익 맞춤 차이: 0·없음은 숨김, 작으면 회색, 1,000원 이상이면 주의색', () => {
     for (const r of [undefined, 0]) { render(<SectionView s={hanSection(data({ pnl_residual_krw: r }), NOW)} name="QUANT" />); expect(screen.queryByTestId('live-residual')).toBeNull(); cleanup(); }
