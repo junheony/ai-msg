@@ -11,7 +11,7 @@ import { rootsOf, testRegistry } from '../../../shared/accounts.testkit';
 import { HUB_MODE_IDS } from '../../../shared/hub-types';
 import { createApprovals, gitMerged, gitOf, keyOf, parseRequest } from './approvals';
 import { engineArgv, engineStates, parseLimitReset, scanOpenAiLimit, suggestEngine } from './engines';
-import { approvalLock, forbiddenDir, forbiddenProcess, forbiddenReason, hasSecret, LOCKED_LABEL, redact } from './guard';
+import { approvalLock, forbiddenAsk, forbiddenDir, forbiddenProcess, forbiddenReason, hasSecret, LOCKED_LABEL, redact } from './guard';
 import { approvalInput, createControls, csrfFor } from './http';
 import { createHumanizer } from './human';
 import { countsOf, crosspostArgv, liveCrosspostRunner, resultOf, type CrosspostAction } from './crosspost';
@@ -32,6 +32,16 @@ describe('forbidden-action guard', () => {
 
   it.each(['README 오타 고치기', 'Shorts 썸네일 3개 만들기', 'game build 0.4 배포 준비', 'harmless refactor of hub cards', 'port 9320 health check'])('allows %s', (t) => {
     expect(forbiddenReason(t)).toBeNull();
+  });
+
+  // owner 2026-11-15: the 개요 buttons may not do these either (the server checks, not only the screen)
+  it.each([
+    'trading-status 재시작', 'systemctl restart go-live-status.service', 'hermes-gateway 다시 켜기', 'kill hermes-agent',
+    '강제 재시작 해줘', 'force restart ai-msg', 'kill -9 4242', '실주문 넣기', 'place an order on bithumb', '주문 넣어줘',
+  ])('blocks %s', (t) => { expect(forbiddenReason(t)).not.toBeNull(); expect(forbiddenAsk(t)).not.toBeNull(); });
+
+  it.each(['trading-status 화면 문구 읽기만', 'hermes 알림 문구 정리', '재시작 없이 문서만 고치기', '주문 내역 화면 글자 크기'])('allows %s as an ask', (t) => {
+    expect(forbiddenAsk(t)).toBeNull();
   });
 
   it('locks trading/quant approvals by mode, kind or text', () => {

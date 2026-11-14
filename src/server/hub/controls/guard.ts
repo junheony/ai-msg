@@ -40,6 +40,10 @@ const FORBIDDEN: { re: RegExp; why: string }[] = [
   { re: /nexus[\s_-]*engine/i, why: 'nexus-engine' },
   { re: /cblabx-[\w.-]*|cblabx\s*(?:재시작|restart|reload|unit|유닛|서비스|service)/i, why: 'cblabx-* unit' },
   { re: new RegExp(`(?<!\\d)(?:${PROTECTED_PORTS.join('|')})(?!\\d)`), why: 'protected port' },
+  // owner 2026-11-15: no button may restart these units, force a restart or place a real order
+  { re: /(?:trading-status|go-live-status|hermes-[\w.@-]+)[^\n]{0,40}?(?:재시작|다시\s*켜|restart|reload|stop|kill)|(?:재시작|restart|reload|stop|kill)[^\n]{0,40}?(?:trading-status|go-live-status|hermes-[\w.@-]+)/i, why: 'protected unit restart' },
+  { re: /강제\s*(?:재시작|종료)|force[\s_-]*(?:restart|kill)|restart\s+--force|\bkill\s+-9\b|\bkill\s+-KILL\b/i, why: 'force restart' },
+  { re: /실주문|\breal[\s_-]*orders?\b|\bplace[\s_-]*(?:an?\s+)?orders?\b|주문\s*(?:넣|내(?!역)|실행)/i, why: 'real order' },
   { re: /\b(?:ledger|anchors)\.jsonl\b|\bledger\b|원장/i, why: 'ledger' },
   { re: /\btrading\b|\bquant\b|트레이딩|퀀트/i, why: 'trading' },
 ];
