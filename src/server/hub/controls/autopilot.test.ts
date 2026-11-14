@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { ApprovalItem, ApprovalsService } from './approvals';
 import { readMarks } from './autopilot-marks';
+import { holdMark } from './autopilot-hold';
 import { AP_DAILY_CAP, chainBase, classify, createAutopilot, fixRoots, loopMetrics, ownerWait, parseTestFailures, pidfileOwns, plainTitle, recentBranchFix, supersededBy, testFailureWhy, triage, type Sh } from './autopilot';
 import { shasIn, tidyVerdicts, topicOf, type TidyFacts } from './approvals-tidy';
 import { createJobs, type JobsService, type ProcInfo, type RunItem } from './jobs';
@@ -361,6 +362,71 @@ describe('autopilot tick', () => {
 });
 
 describe('autopilot ship lock', () => {
+  describe('hold: 머지 금지 / 미리보기만 / 오너 승인 / WIP branches are not auto-merged', () => {
+    const shFor = (calls: string[], subjects = 'fix: 평범한 수정') => (argv: string[]): Sh => {
+      calls.push(argv.join(' '));
+      const c = argv.slice(3).join(' ');
+      if (argv[0] !== 'git') return { code: 0, out: '' };
+      if (c === 'worktree list --porcelain') return { code: 0, out: `worktree /w/ai-msg\nbranch refs/heads/main\n\nworktree /w/ai-msg-h\nbranch refs/heads/feat/h\n` };
+      if (c.startsWith('rev-list --count')) return { code: 0, out: '1\n' };
+      if (c.startsWith('log --format=%s')) return { code: 0, out: `${subjects}\n` };
+      if (c.startsWith('rev-parse --abbrev-ref')) return { code: 0, out: 'main\n' };
+      if (c.startsWith('rev-parse')) return { code: 0, out: 'fff000aaa111\n' };
+      return { code: 0, out: '' };
+    };
+    const wtRun = () => run({ id: 'wt:ai-msg-h', root: 'wt', name: 'ai-msg-h', path: '/w/ai-msg-h' });
+    const merged = (calls: string[]) => calls.some((c) => c.includes('merge --ff-only') || c.endsWith('rebase main'));
+
+    it('the incident: a REPORT that says BLOCKED / WIP / main 머지·배포 금지 is not merged, and asks the owner once', async () => {
+      const calls: string[] = [];
+      const s = await setup([wtRun()], { sh: shFor(calls), reports: { 'wt:ai-msg-h': 'STATUS: BLOCKED — 오너 승인 필요 (WIP)\nmain 머지·배포 금지' } });
+      const acts = await s.ap.tick();
+      expect(merged(calls)).toBe(false);
+      expect(calls.some((c) => c.startsWith('npm'))).toBe(false);
+      expect(s.requested).toEqual(['머지 승인 필요: feat/h']);
+      expect(acts.find((a) => a.item === 'feat/h')!.act).toMatch(/머지 보류/);
+      await s.ap.tick(); // the next tick files nothing more
+      expect(s.requested).toHaveLength(1);
+    });
+
+    it('does not ask again when a 머지 승인 필요 card for the branch is already pending', async () => {
+      const calls: string[] = [];
+      const s = await setup([wtRun()], { sh: shFor(calls, 'WIP: 초안'), pending: [{ id: 'c9', kind: 'pr-merge', title: '머지 승인 필요: feat/h', detail: '' }] });
+      await s.ap.tick();
+      expect(merged(calls)).toBe(false);
+      expect(s.requested).toEqual([]);
+    });
+
+    it('hold.json holds a branch whose texts say nothing; a branch not on it ships as before', async () => {
+      await Promise.all([true, false].map(async (listed) => {
+        const calls: string[] = [];
+        const s = await setup([wtRun()], { sh: shFor(calls) });
+        if (listed) { await fs.mkdir(path.join(s.root, 'autopilot'), { recursive: true }); await fs.writeFile(path.join(s.root, 'autopilot', 'hold.json'), JSON.stringify({ branches: { 'feat/h': '오너 승인 대기' } })); }
+        await s.ap.tick();
+        expect(calls.some((c) => c.endsWith('merge --ff-only feat/h'))).toBe(!listed);
+        expect(s.requested).toEqual(listed ? ['머지 승인 필요: feat/h'] : []);
+      }));
+    });
+
+    it('an ordinary branch (plain DONE, the rules footer in its brief) is still merged', async () => {
+      const calls: string[] = [];
+      const s = await setup([wtRun()], { sh: shFor(calls), reports: { 'wt:ai-msg-h': '고쳤다\nSTATUS: DONE' } });
+      await s.ap.tick();
+      expect(calls.some((c) => c.endsWith('merge --ff-only feat/h'))).toBe(true);
+      expect(s.requested).toEqual([]);
+    });
+
+    it('holdMark: the owner words in BRIEF/REPORT, STATUS: BLOCKED, WIP in a subject; not the rules footer or "STATUS: DONE 또는 BLOCKED"', () => {
+      for (const t of ['머지 금지', '배포 금지', '미리보기만', '오너 승인 필요', 'NEEDS_APPROVAL']) expect(holdMark({ report: `x ${t} y` })).not.toBeNull();
+      expect(holdMark({ brief: '# 할 일\nmain 머지·배포 금지' })).toMatch(/배포 금지/); // the incident's own words
+      expect(holdMark({ brief: '# 할 일\n미리보기만 한다' })).toMatch(/BRIEF/);
+      expect(holdMark({ report: '요약\nSTATUS: BLOCKED — x' })).toMatch(/BLOCKED/);
+      expect(holdMark({ subjects: 'a\nWIP: b' })).toMatch(/WIP/);
+      expect(holdMark({ brief: '# 할 일\n<!-- rules -->\n## 작업 규칙 (MSG 다음 작업이 붙임)\n마지막 줄은 `STATUS: DONE` 또는 `STATUS: BLOCKED: <이유>`. 승인 없이 머지 금지, 오너 승인 필요', report: '끝\nSTATUS: DONE', subjects: 'fix: a' })).toBeNull();
+      expect(holdMark({ report: 'STATUS: DONE\nshipped without 블록', subjects: 'swipe 개선' })).toBeNull();
+    });
+  });
+
   it('will not merge a branch whose files touch a trading area, whatever its brief said', async () => {
     const sh = (argv: string[]): Sh => {
       const c = argv.slice(3).join(' ');

@@ -30,6 +30,7 @@ import path from 'node:path';
 import { gitMerged, gitOf, keyOf, type ApprovalItem, type ApprovalsService } from './approvals';
 import { liveCommitFacts, tidyVerdicts, type TidyFacts } from './approvals-tidy';
 import { readMarks, writeMarks, type AutopilotMarks } from './autopilot-marks';
+import { holdMark, readHold } from './autopilot-hold';
 import { gitMergeFact, workTreeOf } from './boss';
 import { DEFAULT_HUB_MODEL, explicitModel, scanOpenAiLimit, type ClaudeModel, type EngineId } from './engines';
 import { createSeatQueue, liveSeats, overflowEngine, SEAT_PRIO_LABEL, seatPrio, type SeatPrio, type SeatQueue } from './seats';
@@ -587,6 +588,23 @@ export function createAutopilot(d: AutopilotDeps) {
         // branch, so the lock for a merge is read off what the branch changes: its files and its commit subjects.
         const lock = await this.shipLock(w.dir, w.branch, run);
         if (lock) { if (fresh(w.branch, 'locked', lock)) acts.push({ item: w.branch, cls: 'locked', act: '분류만 (잠김)', result: `${lock} — 해당 채팅 몫`, ok: false }); continue; }
+        // the owner's hold (hold.json, a 머지 금지 mark, WIP): never merged here; one 「머지 승인 필요」 card, no repeats
+        const held = await this.shipHeld(w.dir, w.branch, run);
+        if (held) {
+          for (const a of related) marks.approvals[a.id] = `msg-autopilot: 보류 — ${held.slice(0, 60)}`;
+          const asked = pending.find((a) => a.title.includes('머지 승인 필요') && `${a.title}\n${a.detail}`.includes(w.branch));
+          if (asked) st.filed[`hold:${w.branch}`] = asked.id;
+          if (!asked && !st.filed[`hold:${w.branch}`] && !dry) {
+            const id = await d.approvals.request({
+              title: `머지 승인 필요: ${w.branch}`.slice(0, 200),
+              detail: `msg-autopilot: ${w.branch} 는 ${held} 라 자동 머지하지 않습니다. 워크트리: ${tilde(w.dir)}\n머지해도 되면 승인해 주세요. 풀려면 ~/.msg/autopilot/hold.json 의 항목을 지우고 표식을 정리하면 됩니다.`.slice(0, 1500),
+              from: 'msg-autopilot', mode: run.mode ?? 'msg', kind: 'pr-merge',
+            }).catch((e: Error) => `실패: ${e.message}`);
+            if (!id.startsWith('실패')) st.filed[`hold:${w.branch}`] = id; // a failed request is tried again next tick
+            acts.push({ item: w.branch, cls: 'done-unshipped', act: '머지 보류 · 승인함 1건', result: `${held} → ${id}`, ok: !id.startsWith('실패') });
+          } else if (fresh(w.branch, 'done-unshipped', held)) acts.push({ item: w.branch, cls: 'done-unshipped', act: '머지 보류', result: held, ok: false });
+          continue;
+        }
         const head = (await git(w.dir, ['rev-parse', w.branch])).out.trim();
         const mainHead = (await git(aiMsg, ['rev-parse', 'main'])).out.trim();
         const prev = st.ship[w.branch];
@@ -887,6 +905,8 @@ export function createAutopilot(d: AutopilotDeps) {
       if (!branch || branch === 'main' || dir === aiMsg) return { ok: false, why: 'ai-msg 워크트리 브랜치가 아님' };
       const lock = await this.shipLock(dir, branch, run);
       if (lock) return { ok: false, why: `잠김 · ${lock}` };
+      const held = await this.shipHeld(dir, branch, run);
+      if (held) return { ok: false, why: `머지 보류 · ${held}` };
       const hold = await shipHold({ dir: path.join(d.root, 'loop'), run, now: now() }).catch(() => null);
       if (hold) return { ok: false, why: `루프 검증 보류 · ${hold}` };
       const res = await this.ship(dir, branch);
@@ -900,6 +920,15 @@ export function createAutopilot(d: AutopilotDeps) {
       const subjects = (await git(dir, ['log', '--format=%s', `main..${branch}`])).out;
       const why = forbiddenReason(run.title, branch, files, subjects);
       return why ? `브랜치 내용: ${why}` : null;
+    },
+
+    /** Why the owner (not a rule of the box) keeps this branch out of an auto-merge: hold.json, a mark in its job's texts, WIP. */
+    async shipHeld(dir: string, branch: string, run: RunItem): Promise<string | null> {
+      const listed = (await readHold(d.home))[branch];
+      if (listed) return `hold.json · ${listed}`;
+      const text = (what: 'brief' | 'report') => d.jobs.read(run.id, what).then((r) => r.text, () => '');
+      const subjects = (await git(dir, ['log', '--format=%s', `main..${branch}`])).out;
+      return holdMark({ brief: await text('brief'), report: await text('report'), subjects });
     },
 
     /** rebase → test → build → ff-merge → build + build:server → restart. `retry`: nothing went wrong with the branch. */
