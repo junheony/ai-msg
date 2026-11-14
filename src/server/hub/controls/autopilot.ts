@@ -30,7 +30,7 @@ import path from 'node:path';
 import { gitMerged, gitOf, keyOf, type ApprovalItem, type ApprovalsService } from './approvals';
 import { liveCommitFacts, tidyVerdicts, type TidyFacts } from './approvals-tidy';
 import { readMarks, writeMarks, type AutopilotMarks } from './autopilot-marks';
-import { holdMark, readHold } from './autopilot-hold';
+import { holdMark, readHold, readReleased } from './autopilot-hold';
 import { gitMergeFact, workTreeOf } from './boss';
 import { DEFAULT_HUB_MODEL, explicitModel, scanOpenAiLimit, type ClaudeModel, type EngineId } from './engines';
 import { createSeatQueue, liveSeats, overflowEngine, SEAT_PRIO_LABEL, seatPrio, type SeatPrio, type SeatQueue } from './seats';
@@ -926,6 +926,9 @@ export function createAutopilot(d: AutopilotDeps) {
     async shipHeld(dir: string, branch: string, run: RunItem): Promise<string | null> {
       const listed = (await readHold(d.home))[branch];
       if (listed) return `hold.json · ${listed}`;
+      // the owner's 「머지 승인」 on the 개요 clears the marks — for the head they approved, not a later one
+      const released = (await readReleased(d.home))[branch];
+      if (released && (await git(dir, ['rev-parse', branch])).out.trim() === released.head) return null;
       const text = (what: 'brief' | 'report') => d.jobs.read(run.id, what).then((r) => r.text, () => '');
       const subjects = (await git(dir, ['log', '--format=%s', `main..${branch}`])).out;
       return holdMark({ brief: await text('brief'), report: await text('report'), subjects });

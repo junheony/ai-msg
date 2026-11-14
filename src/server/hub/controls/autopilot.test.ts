@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { ApprovalItem, ApprovalsService } from './approvals';
 import { readMarks } from './autopilot-marks';
-import { holdMark } from './autopilot-hold';
+import { holdMark, readHold, releaseHold } from './autopilot-hold';
 import { AP_DAILY_CAP, chainBase, classify, createAutopilot, fixRoots, loopMetrics, ownerWait, parseTestFailures, pidfileOwns, plainTitle, recentBranchFix, supersededBy, testFailureWhy, triage, type Sh } from './autopilot';
 import { shasIn, tidyVerdicts, topicOf, type TidyFacts } from './approvals-tidy';
 import { createJobs, type JobsService, type ProcInfo, type RunItem } from './jobs';
@@ -405,6 +405,25 @@ describe('autopilot ship lock', () => {
         await s.ap.tick();
         expect(calls.some((c) => c.endsWith('merge --ff-only feat/h'))).toBe(!listed);
         expect(s.requested).toEqual(listed ? ['머지 승인 필요: feat/h'] : []);
+      }));
+    });
+
+    it('「머지 승인」 on the 개요: the hold moves to released (not deleted) and the next tick merges — only at the approved head', async () => {
+      await Promise.all(['fff000aaa111', 'aaa000fff999'].map(async (head) => {
+        const calls: string[] = [];
+        const s = await setup([wtRun()], { sh: shFor(calls), reports: { 'wt:ai-msg-h': 'STATUS: DONE\n머지 금지 (오너 승인 후)' } });
+        await fs.mkdir(path.join(s.root, 'autopilot'), { recursive: true });
+        await fs.writeFile(path.join(s.root, 'autopilot', 'hold.json'), JSON.stringify({ note: 'keep', branches: { 'feat/h': '오너 승인 대기', 'feat/other': 'x' } }));
+        const home = path.dirname(s.root);
+        const rec = await releaseHold(home, 'feat/h', { by: 'owner(hub)', head, now: new Date('2026-11-15T05:00:00Z') });
+        expect(rec).toMatchObject({ why: '오너 승인 대기', by: 'owner(hub)', head });
+        const j = JSON.parse(await fs.readFile(path.join(s.root, 'autopilot', 'hold.json'), 'utf8'));
+        expect(j).toMatchObject({ note: 'keep', branches: { 'feat/other': 'x' }, released: { 'feat/h': { why: '오너 승인 대기', head } } });
+        expect(j.branches['feat/h']).toBeUndefined();
+        expect(await readHold(home)).toEqual({ 'feat/other': 'x' });
+        await s.ap.tick();
+        // the sh fake answers every rev-parse with fff000aaa111: a release at another head is a stale approval
+        expect(calls.some((c) => c.endsWith('merge --ff-only feat/h'))).toBe(head === 'fff000aaa111');
       }));
     });
 

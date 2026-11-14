@@ -40,3 +40,44 @@ export async function readHold(home: string): Promise<Record<string, string>> {
   } catch { /* none */ }
   return {};
 }
+
+export interface Released { why: string; at: string; by: string; head: string }
+
+/** branch → the owner's 「머지 승인」 (hold.json `released`), each bound to the head the owner saw. */
+export async function readReleased(home: string): Promise<Record<string, Released>> {
+  try {
+    const r = (JSON.parse(await fs.readFile(holdFile(home), 'utf8')) as { released?: unknown }).released;
+    if (!r || typeof r !== 'object' || Array.isArray(r)) return {};
+    const out: Record<string, Released> = {};
+    for (const [k, v] of Object.entries(r as Record<string, Partial<Released>>)) {
+      if (v && typeof v.head === 'string' && /^[0-9a-f]{7,40}$/.test(v.head)) out[k] = { why: String(v.why ?? ''), at: String(v.at ?? ''), by: String(v.by ?? ''), head: v.head };
+    }
+    return out;
+  } catch { return {}; }
+}
+
+/**
+ * The owner's 「머지 승인」 from the 개요: the branch's hold.json entry moves to `released` (moved, never deleted) with
+ * the head it was approved at. The next autopilot tick merges it through the usual test → build → ff path; a new
+ * commit on the branch after this needs a new approval. Written tmp + rename so a reader never sees half a file.
+ */
+export async function releaseHold(home: string, branch: string, o: { by: string; head: string; now?: Date }): Promise<Released> {
+  const file = holdFile(home);
+  let j: Record<string, unknown> = {};
+  try { j = JSON.parse(await fs.readFile(file, 'utf8')) as Record<string, unknown>; } catch { /* a first hold.json */ }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) j = {};
+  const raw = j.branches;
+  let branches: Record<string, unknown> = {};
+  if (Array.isArray(raw)) branches = Object.fromEntries(raw.filter((x): x is string => typeof x === 'string').map((x) => [x, 'hold.json']));
+  else if (raw && typeof raw === 'object') branches = { ...(raw as Record<string, unknown>) };
+  const why = typeof branches[branch] === 'string' && branches[branch] ? String(branches[branch]) : '표식(BRIEF·REPORT)';
+  delete branches[branch];
+  const released = j.released && typeof j.released === 'object' && !Array.isArray(j.released) ? { ...(j.released as Record<string, unknown>) } : {};
+  const rec: Released = { why, at: (o.now ?? new Date()).toISOString(), by: o.by, head: o.head };
+  released[branch] = rec;
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify({ ...j, branches, released }, null, 2) + '\n');
+  await fs.rename(tmp, file);
+  return rec;
+}
