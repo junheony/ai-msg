@@ -64,7 +64,7 @@
 .nxr .cv-tbl tbody tr:hover { background: var(--panel2); } .nxr .cv-tbl tbody tr.sel { background: var(--panel2); box-shadow: inset 3px 0 0 var(--tx); }
 .nxr .cv-tbl tbody tr:focus-visible { outline: 2px solid var(--tx); outline-offset: -2px; }
 .nxr .cv-tbl tbody tr.unm td:not(:first-child) { opacity: .55; }
-.nxr .cv-tbl td.sym { font-family: var(--mono); font-weight: 700; font-size: 15px; }
+.nxr .cv-tbl td.sym { font-family: var(--mono); font-weight: 700; font-size: 15px; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; } /* 긴 심볼(BANANAS31 등)은 잘라 먹지 않고 줄바꿈 */
 .nxr .cv-tbl td.sp svg { display: block; width: 100%; max-width: 96px; height: 26px; }
 .nxr .cv-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding-top: 8px; color: var(--muted); font-size: var(--cv-f); }
 .nxr .cv-more { background: var(--panel2); border: 1px solid var(--line2); color: var(--tx); border-radius: var(--rpill); padding: 6px 14px; font-size: var(--cv-f); cursor: pointer; min-height: 34px; }
