@@ -128,5 +128,5 @@
 .v2 .ws-tbl td.clip .sub,.v2 .ws-tbl td.clip .sub1{max-width:170px}
 .v2 .ws-tbl .sub1{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .v2 .ws-tbl td.age{white-space:nowrap}
-.v2 .ws-tbl td.cr{white-space:nowrap}
-.v2 .ws-tbl td.num .sub{white-space:normal;max-width:150px;margin-left:auto}
+.v2 .ws-tbl td.crm{white-space:nowrap}
+.v2 .ws-tbl td.tp .sub{white-space:normal;max-width:150px;margin-left:auto}
