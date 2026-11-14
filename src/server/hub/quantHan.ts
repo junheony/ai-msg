@@ -13,8 +13,8 @@ export const HAN_STALE_MS = 5 * 60_000;
 const NOT_YET = '수집 전';
 /** 순포지션 explanation, shared with the paper tables (quantVolmax INV_TIP). */
 export const HAN_INV_TIP = '순포지션 = 시작할 때 들고 있던 코인 대비 늘거나 줄어든 양을 원화로 바꾼 값(+ 더 샀음, − 더 팔았음). 보유 코인 전체 평가액이 아님';
-/** Han card inventory note: this table is holdings (stock), not profit — the loss/gain lives in 「재고 평가 손익」 above. */
-export const HAN_STOCK_TIP = '이 표는 손익이 아니라 보유 재고 금액입니다. 부호는 시작 때보다 늘었는지(+)·줄었는지(−)일 뿐이며, 재고 가격 변동으로 생긴 손익은 위 「오늘 실제 손익」의 「재고 평가 손익」입니다';
+/** Han card inventory note: one line under the coin table. Holdings (stock), not profit — the price gain/loss lives in 「재고 평가 손익」 above. */
+export const HAN_STOCK_TIP = '지금 가격으로 환산한 금액 · 차이 + 는 기준보다 더 들고 있음, − 는 덜 들고 있음 (손익 아님)';
 /** Header badge for the QUANT tab while the real account is live. */
 export const HAN_LIVE_TAG = 'Han 실계좌 LIVE';
 /** 「현재 전략」 default until the engine writes strategy_summary / strategy_note into the han block. */
@@ -25,6 +25,9 @@ const SYMS_KO: Record<string, string> = { BTC: '비트코인', ETH: '이더리�
 const toNum = (v: unknown): number | null => { const n = num(v); if (n !== null) return n; return typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null; };
 const krw = (n: number): string => `${Math.round(n).toLocaleString('en-US')}원`;
 const signed = (n: number): string => `${Math.round(n) > 0 ? '+' : Math.round(n) < 0 ? '−' : ''}${krw(Math.abs(n))}`;
+/** The coin table: whole won with commas, no unit per cell (the table caption says 원) so four amounts fit a 390 screen. */
+const won = (n: number): string => `${Math.round(n) < 0 ? '−' : ''}${Math.abs(Math.round(n)).toLocaleString('en-US')}`;
+const swon = (n: number): string => `${Math.round(n) > 0 ? '+' : Math.round(n) < 0 ? '−' : ''}${won(Math.abs(n))}`;
 const pct1 = (r: number): string => `${(r * 100).toFixed(1)}%`;
 
 /**
@@ -57,15 +60,61 @@ function strategyOf(han: Record<string, unknown> | null): { text: string; basis:
   return { text: HAN_STRATEGY_DEFAULT, basis: HAN_STRATEGY_BASIS };
 }
 
-/** Open-order count of one coin: the first of the three field names the engine may use that holds a count (a list counts its length). */
-function openOrdersOf(per: unknown): number | null {
+const BUY = /^(?:buy|bid|b|매수)$/i;
+const SELL = /^(?:sell|ask|s|매도)$/i;
+/**
+ * Open orders of one coin, split by side when the engine says which side: a list of orders with `side`, an object
+ * `{buy, sell}` / `{bid, ask}`, or `open_buy_orders`/`open_sell_orders`. A bare count (or a list without sides) is the total only.
+ */
+export function openOrdersOf(per: unknown): { buy: number; sell: number } | { total: number } | null {
   if (!isObj(per)) return null;
+  const nb = toNum(per.open_buy_orders ?? per.open_orders_buy), ns = toNum(per.open_sell_orders ?? per.open_orders_sell);
+  if (nb !== null || ns !== null) return { buy: Math.round(nb ?? 0), sell: Math.round(ns ?? 0) };
   for (const k of ['open_orders', 'open_order_count', 'open_orders_count']) {
     const v = per[k];
-    const n = Array.isArray(v) ? v.length : toNum(v);
-    if (n !== null && n >= 0) return Math.round(n);
+    if (Array.isArray(v)) {
+      const sides = v.map((o) => (isObj(o) ? String(o.side ?? o.type ?? '').trim() : ''));
+      if (v.length && sides.every((x) => BUY.test(x) || SELL.test(x))) return { buy: sides.filter((x) => BUY.test(x)).length, sell: sides.filter((x) => SELL.test(x)).length };
+      return { total: v.length };
+    }
+    if (isObj(v)) {
+      const b = toNum(v.buy ?? v.bid), sl = toNum(v.sell ?? v.ask);
+      if (b !== null || sl !== null) return { buy: Math.round(b ?? 0), sell: Math.round(sl ?? 0) };
+      continue;
+    }
+    const n = toNum(v);
+    if (n !== null && n >= 0) return { total: Math.round(n) };
   }
   return null;
+}
+const ordersText = (o: ReturnType<typeof openOrdersOf>): string => (o === null ? '—' : 'total' in o ? `${o.total}건` : `매수 ${o.buy} · 매도 ${o.sell}`);
+
+const SYM_ORDER = ['BTC', 'ETH', 'XRP', 'SOL'];
+type HanInv = NonNullable<Extract<HubSection, { kind: 'live' }>['inventory']>;
+/** Per coin: 보유액 (holding_qty × mid) / 기준액 (base_qty × mid) / 차이 / 미체결. A coin with no quantities falls back to the older `inventory[].krw` (the held amount) for 보유액. */
+function inventoryOf(han: Record<string, unknown>): HanInv | null {
+  const per = isObj(han.per_symbol) ? han.per_symbol : {};
+  const oldKrw = new Map((Array.isArray(han.inventory) ? han.inventory.filter(isObj) : []).flatMap((x) => (typeof x.symbol === 'string' ? [[x.symbol, toNum(x.krw)] as const] : [])));
+  const rank = (x: string): number => { const i = SYM_ORDER.indexOf(x); return i < 0 ? 99 : i; };
+  const syms = [...new Set([...Object.keys(per), ...oldKrw.keys()])].sort((x, y) => rank(x) - rank(y)).slice(0, 12);
+  if (!syms.length) return null;
+  const vals = syms.map((sym) => {
+    const p = isObj(per[sym]) ? per[sym] : {};
+    const mid = toNum(p.mid), hq = toNum(p.holding_qty), bq = toNum(p.base_qty);
+    // Rounded per row, so the 합계 row is exactly the sum of the rows on screen.
+    const r = (x: number | null | undefined): number | null => (x === null || x === undefined ? null : Math.round(x));
+    const hold = mid !== null && hq !== null ? r(hq * mid) : r(oldKrw.get(sym));
+    const base = mid !== null && bq !== null ? r(bq * mid) : null;
+    return { sym, hold, base, diff: hold !== null && base !== null ? hold - base : null, orders: openOrdersOf(p) };
+  });
+  // A total only when every coin has the value: a partial sum would read as the whole.
+  const tot = (xs: (number | null)[]): number | null => (xs.every((x) => x !== null) ? xs.reduce<number>((a, x) => a + (x ?? 0), 0) : null);
+  const h = tot(vals.map((v) => v.hold)), b = tot(vals.map((v) => v.base)), d = tot(vals.map((v) => v.diff));
+  return {
+    rows: vals.map((v) => ({ coin: SYMS_KO[v.sym] ?? scrub(v.sym, 12), hold: v.hold === null ? NOT_YET : won(v.hold), base: v.base === null ? NOT_YET : won(v.base), diff: v.diff === null ? NOT_YET : swon(v.diff), orders: ordersText(v.orders) })),
+    total: { hold: h === null ? NOT_YET : won(h), base: b === null ? NOT_YET : won(b), diff: d === null ? NOT_YET : swon(d) },
+    showOrders: vals.some((v) => v.orders !== null), tip: HAN_STOCK_TIP,
+  };
 }
 
 export function hanSection(data: unknown, now: number): HubSection {
@@ -94,8 +143,9 @@ export function hanSection(data: unknown, now: number): HubSection {
   const remain = weekVol === null ? null : Math.max(0, HAN_FLOOR_KRW - weekVol);
   const floorSub = ratio === null ? '' : left <= 0 ? '마감이 지났습니다' : remain === 0 ? '5억 달성' : `남은 ${hoursText(hoursLeft)} · 시간당 ${krw((remain ?? 0) / hoursLeft)} 필요`;
 
-  const lead = real ? '실계좌' : '실거래 시작 전(모의)';
-  const conclusion = `${lead} 오늘 ${total === null ? NOT_YET : signed(total)}, 5억 하한까지 ${ratio === null ? NOT_YET : `${pct1(ratio)} 채움`} (11/16 24시 마감)`;
+  // The QUANT tab's headline: the same three values as the tiles below (오늘 실제 손익 · 오늘 거래대금 · 5억 하한 진행률).
+  const lead = real ? '실계좌 Han' : '실거래 시작 전(모의) Han';
+  const conclusion = `${lead} 오늘 ${total === null ? NOT_YET : signed(total)} · 거래대금 ${todayVol === null ? NOT_YET : krw(todayVol)} · 5억 하한 ${ratio === null ? NOT_YET : `${pct1(ratio)} 채움`}`;
 
   const pnlSub = session === null ? '' : `거래 ${signed(session)} + 재고 평가 손익 ${base === null ? NOT_YET : signed(base)}`;
   const nums = [
@@ -114,12 +164,6 @@ export function hanSection(data: unknown, now: number): HubSection {
   const reason = scrub(typeof han.status_reason === 'string' && han.status_reason ? han.status_reason : riskReason, 200).trim() || (han.kill_switch === true ? '긴급 정지 켜짐' : '');
   const engine = { state: stopped ? '정지' : statusWord || '확인 필요', tone: okState ? 'ok' as const : 'bad' as const, reason, uptime: uptimeText(toNum(health.engine_up_minutes) ?? toNum(han.engine_up_minutes)) };
 
-  const invList = Array.isArray(han.inventory) ? han.inventory.filter(isObj) : null;
-  const invTotal = toNum(han.inventory_krw_total) ?? (invList ? invList.reduce((a, x) => a + (toNum(x.krw) ?? 0), 0) : null);
-  const inventory = invList === null && invTotal === null ? null : {
-    rows: (invList ?? []).map((x): [string, string] => { const k = toNum(x.krw); const s = typeof x.symbol === 'string' ? x.symbol : ''; return [SYMS_KO[s] ?? scrub(s, 12), k === null ? NOT_YET : signed(k)]; }),
-    total: invTotal === null ? NOT_YET : signed(invTotal), tip: HAN_STOCK_TIP,
-    openOrders: (() => { const per = isObj(han.per_symbol) ? han.per_symbol : {}; const o = (invList ?? []).map((x) => openOrdersOf(typeof x.symbol === 'string' ? per[x.symbol] : null)); return o.some((n) => n !== null) ? o : null; })(),
-  };
+  const inventory = inventoryOf(han);
   return { kind: 'live', title, open: true, real, badge: real ? '실계좌 · 실돈' : '실거래 시작 전 · 모의', warn, conclusion, nums, engine, inventory, strategy: strategyOf(han), note: asof ? undefined : '갱신 시각 없음' };
 }

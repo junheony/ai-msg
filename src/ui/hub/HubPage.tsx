@@ -133,13 +133,15 @@ export function SourceStatus({ sources, note }: { sources: SourceRow[]; note?: s
 export { decisionOf, headlineOf, kpisOf };
 
 /** The two lines every mode leads with: what is going on, and what to decide next. */
-export function Lead({ state, headline, decision, compact }: { state: HubState; headline: string; decision: string; compact?: boolean }) {
+export function Lead({ state, headline, decision, compact, strategy }: { state: HubState; headline: string; decision: string; compact?: boolean; /** QUANT: 「현재 전략」 takes the decision line's place (owner 2026-11-14 23:41). */ strategy?: { text: string; basis: string | null } | undefined }) {
   // compact (QUANT): a one-sentence conclusion at reading size; the decision turns orange only while one is open
-  const deciding = !!compact && !/^정하실 일 없음/.test(decision);
+  const deciding = !!compact && !strategy && !/^정하실 일 없음/.test(decision);
   return (
     <div className={`lead ${stateClass(state)}${compact ? ' compact' : ''}${deciding ? ' deciding' : ''}`} data-testid="hub-lead">
       <p className={`h${plain(headline).length > 56 ? ' long' : ''}`}>{plain(headline)}</p>
-      <p className="d"><span className="d-k">다음 결정</span> {isTechnical(decision) ? <>아래 주의 항목 확인 <Detail text={decision} /></> : plain(decision)}</p>
+      {strategy
+        ? <p className="d strat" data-testid="live-strategy"><span className="d-k">현재 전략</span> {strategy.text}{strategy.basis && <span className="lv-basis">{strategy.basis}</span>}</p>
+        : <p className="d"><span className="d-k">다음 결정</span> {isTechnical(decision) ? <>아래 주의 항목 확인 <Detail text={decision} /></> : plain(decision)}</p>}
     </div>
   );
 }
@@ -216,7 +218,7 @@ function Table({ s }: { s: Extract<HubSection, { kind: 'table' }> }) {
     <div className="twrap">
       {s.lead && <p className="t-lead">{s.lead}</p>}
       <table className={`t${keep ? ' foldable' : ''}`}>
-        <thead><tr>{s.columns.map((c, i) => <th key={i} title={s.tips?.[i]} className={[num.has(i) ? 'n' : '', wrap.has(i) ? 'w' : '', keep && !keep.has(i) ? 'fold-h' : ''].filter(Boolean).join(' ')}>{c}</th>)}</tr></thead>
+        <thead><tr>{s.columns.map((c, i) => <th key={i} title={s.tips?.[i]} className={[num.has(i) ? 'n' : '', wrap.has(i) ? 'w' : '', keep && !keep.has(i) ? 'fold-h' : ''].filter(Boolean).join(' ')}>{c}{s.subs?.[i] && <span className="th-sub">{s.subs[i]}</span>}</th>)}</tr></thead>
         {keep
           ? s.rows.map((r, i) => sums.has(i) ? (
             <tbody key={i} className="fold-sum">
@@ -300,7 +302,7 @@ export function isAboutNote(note: string): boolean {
  * One drill-down section. Collapsible by default; `static` renders it always open with no `<summary>` — the Trading room
  * is links only, so even a fold is out, and 원본 보기 there is a new-tab link rather than a frame with a reload button.
  */
-export function SectionView({ s, name, static: isStatic = false }: { s: HubSection; name: string; static?: boolean }) {
+export function SectionView({ s, name, static: isStatic = false, lead = false }: { s: HubSection; name: string; static?: boolean; /** live card under the QUANT lead: no second conclusion / 현재 전략. */ lead?: boolean }) {
   const [toggled, setToggled] = useState(!!s.open);
   const open = isStatic || toggled;
   const count = sectionCount(s);
@@ -310,6 +312,7 @@ export function SectionView({ s, name, static: isStatic = false }: { s: HubSecti
   const head = (
     <>
       <span className="sec-title">{s.title}</span>
+      {s.kind === 'group' && s.badge && <span className={`grp-badge${s.sim ? ' sim' : ''}`} data-testid="group-badge">{s.badge}</span>}
       {s.note && !aboutNote && <span className="n" title={s.note}>{plain(s.note)}</span>}
       {count !== null && <span className={`cnt${s.kind === 'steps' ? ' frac' : ''}`}>{count}</span>}
     </>
@@ -331,7 +334,13 @@ export function SectionView({ s, name, static: isStatic = false }: { s: HubSecti
         {s.kind === 'steps' && <Steps s={s} />}
         {s.kind === 'images' && (open ? <Images s={s} /> : null)}
         {s.kind === 'kvgrid' && <KvGrid s={s} />}
-        {s.kind === 'live' && <LiveCard s={s} />}
+        {s.kind === 'live' && <LiveCard s={s} lead={lead} />}
+        {s.kind === 'group' && (
+          <div className="grp-b">
+            {s.lead && <p className="grp-lead">{s.lead}</p>}
+            {s.sections.map((x, i) => <SectionView key={`${x.title}#${i}`} s={x} name={name} static={isStatic} />)}
+          </div>
+        )}
         {s.kind === 'board' && <Board s={s} />}
         {s.kind === 'log' && <Log s={s} />}
         {s.kind === 'text' && <pre className="text">{s.body}</pre>}
@@ -340,10 +349,10 @@ export function SectionView({ s, name, static: isStatic = false }: { s: HubSecti
       </div>
   );
   if (isStatic) {
-    return <section className={`sec sec-${s.kind} open-static`} data-testid={`hub-sec-${s.kind}`} data-static="true"><div className="sh">{head}</div>{body}</section>;
+    return <section className={`sec sec-${s.kind}${s.kind === 'group' && s.sim ? ' sim' : ''} open-static`} data-testid={`hub-sec-${s.kind}`} data-static="true"><div className="sh">{head}</div>{body}</section>;
   }
   return (
-    <details className={`sec sec-${s.kind}`} open={open} data-testid={`hub-sec-${s.kind}`}>
+    <details className={`sec sec-${s.kind}${s.kind === 'group' && s.sim ? ' sim' : ''}`} open={open} data-testid={`hub-sec-${s.kind}`}>
       <summary onClick={(e) => { e.preventDefault(); setToggled((o) => !o); }}>{head}</summary>
       {body}
     </details>
@@ -467,10 +476,12 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
   const quantAlertsLate = mode?.id === 'quant';
   // QUANT (owner 2026-11-14): headline + the real-account Han card lead the page, above 지금 상태 · 승인함, so the numbers fit the first 1440×900 screen.
   const isLiveSec = (x: { kind: string }) => quantAlertsLate && x.kind === 'live';
+  // The headline is the Han card's conclusion and the second line its 현재 전략, so the card under it does not repeat either.
+  const liveSec = sections.find((x): x is Extract<HubSection, { kind: 'live' }> => x.kind === 'live');
   const quantLead = quantAlertsLate && mode && (
     <>
-      <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} compact />
-      {sections.map((x, i) => isLiveSec(x) && <SectionView key={sectionKeys[i]} s={x} name={mode.name} static={false} />)}
+      <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} compact strategy={liveSec?.strategy} />
+      {sections.map((x, i) => isLiveSec(x) && <SectionView key={sectionKeys[i]} s={x} name={mode.name} static={false} lead />)}
     </>
   );
   const attention = (m: NonNullable<typeof mode>) => (

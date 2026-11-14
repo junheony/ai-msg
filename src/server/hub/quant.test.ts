@@ -104,13 +104,13 @@ describe('QUANT collector (work environment)', () => {
     expect(m).toMatchObject({ id: 'quant', state: 'warn', lastActivity: iso(-20 * 60_000), tag: 'PAPER', metrics: { '친구 계정': 4, '생성': '20분 전' } });
     expect(m.sources.slice(0, 2)).toEqual([{ name: 'snapshot.json', ok: true, ms: 0 }, { name: 'friends_snapshot.json', ok: true, ms: 0 }]);
     expect(m.sources[2]).toMatchObject({ name: 'G1 · IOC 연구 파일', ok: false });
-    // the headline is the fee event's sentence; friends never enter it, and the tab no longer has a KPI tile wall
-    expect(m.page!.headline).toBe('빗썸 수수료 이벤트 자료를 기다리는 중입니다');
+    // the headline is the real Han account's sentence; mock event numbers and friends never enter it, and the tab no longer has a KPI tile wall
+    expect(m.page!.headline).toBe('실계좌 자료 수집 전 — 엔진이 아직 Han 자료를 올리지 않았습니다');
     expect(m.page!.headline).not.toMatch(/만원|억/);
     expect(m.page!.kpis).toEqual([]);
     const secs = m.page!.sections;
     const bots = section(secs, /^친구 봇 현황/) as { kind: 'table'; title: string; columns: string[]; rows: string[][]; sum: number[]; open: boolean };
-    expect(bots).toMatchObject({ open: true, title: '친구 봇 현황 (4개)', columns: ['봇', '거래소', '어제 순익', '7일 순익', '상위 종목', '마지막 관측'] });
+    expect(bots).toMatchObject({ open: true, title: '친구 봇 현황 (4개)', columns: ['봇', '거래소', '어제 순익', '7일 순익', '상위 종목', '마지막 관측'], subs: { 2: 'OTC·입금 제외, 계좌 전체', 3: 'OTC·입금 제외, 계좌 전체' } });
     expect(bots.rows.map((r) => r[0])).toEqual(['빗썸1', '빗썸2', '범수3', 'WILL', '합계']);
     expect(bots.sum).toEqual([4]);
     expect(bots.rows[4]![3]).toBe('+1,854만원'); // the same number the old 친구 계정 7일 tile showed
@@ -437,7 +437,7 @@ describe('QUANT current research', () => {
   it('leads with G1 PAPER 5/7 as pending — a verdict needs its own file, never an automatic PASS', async () => {
     const m = await collectQuant(rdeps());
     expect(m.metrics['G1']).toBe('5/7일 진행 중 · 아직 판정 전');
-    expect(m.page!.decision).toMatch(/^판돈 입금 후 이벤트가 적용되면 실거래 시작/); // the only open decision; HS_N4 / G1 checks moved to the folded 보관 area
+    expect(m.page!.decision).toBe('정하실 일 없음'); // the live start is decided; HS_N4 / G1 checks moved to the folded 보관 area
     expect(section(m.page!.sections, /^전략 현황판/)).toMatchObject({ kind: 'board', open: false });
     const steps = (section(m.page!.sections, /^G1 PAPER 7일/) as { items: { label: string; state: string }[] }).items;
     expect(steps.map((s) => s.state)).toEqual(['done', 'done', 'done', 'done', 'done', 'active', 'todo']);
@@ -472,7 +472,7 @@ describe('QUANT current research', () => {
     const feed = { as_of: new Date(NOW_G1 - 60_000).toISOString(), groups: [{ key: 'claude', title: 'Claude', note: '', items: [{ name: '작업', status: '진행중', agent: 'Claude Code', account: 'b', start_kst: '2026-11-08 23:00', what: '한 일', result: '진행 중', evidence: '~/jobs/x' }] }] };
     const m = await collectQuant(rdeps({ files: { '.local/state/quant_agent_cards.json': JSON.stringify(feed) } }));
     expect(m.page!.sections.map((x) => x.title)).not.toContain('IOC 진단 작업 — 11/08 묶음');
-    expect(m.page!.sections.slice(0, 4).map((x) => x.kind)).toEqual(['live', 'text', 'table', 'text']); // 실계좌 LIVE 카드 · 빗썸 이벤트 자료 대기 · 친구 봇 표 · IOC 한 줄
+    expect(m.page!.sections.slice(0, 4).map((x) => x.kind)).toEqual(['live', 'group', 'table', 'text']); // 실계좌 LIVE 카드 · 접힌 모의 묶음(이벤트 자료 대기) · 친구 봇 표 · IOC 한 줄
     expect(JSON.stringify(m.page!.sections)).not.toMatch(/independent tape missing|worker\.pid|\/mnt\/|\/home\/|\d{8}/);
   });
 
@@ -480,14 +480,19 @@ describe('QUANT current research', () => {
     const dash = { generated_at: new Date(NOW_G1 - 30_000).toISOString(), strategy: { stage: '모의 운용', headline: '진행 중', key_numbers: [], next_step: '점검', owner_decisions: ['계정 추가 여부'] }, accounts: [{ name: '계정 1', week_volume_krw: 1e9, status: '정상' }, { name: '계정 2', week_volume_krw: 2e9, status: '정상' }], log: [{ ts: new Date(NOW_G1 - 60_000).toISOString(), text: '시작' }] };
     const m = await collectQuant(rdeps({ files: { 'jobs/bithumb-volmax-20261112/out/dashboard_v2.json': JSON.stringify({ ...dash, schema_version: 2 }) } }));
     const secs = m.page!.sections;
-    expect(secs.slice(0, 5).map((x) => x.kind)).toEqual(['live', 'table', 'table', 'text', 'table']); // 실계좌 LIVE 카드 · 이벤트 표 · 친구 봇 표 · IOC 한 줄 · 접힌 상세
+    expect(secs.slice(0, 4).map((x) => x.kind)).toEqual(['live', 'group', 'table', 'text']); // 실계좌 LIVE 카드 · 접힌 모의 묶음 · 친구 봇 표 · IOC 한 줄
     expect(secs[0]).toMatchObject({ kind: 'live', title: '실계좌 LIVE · Han', open: true });
-    expect(secs[1]).toMatchObject({ title: expect.stringContaining('빗썸 수수료 이벤트'), open: true });
-    expect((secs[1] as { rows: string[][] }).rows).toHaveLength(1 + 1); // 갈래 없음 한 줄 + 전체 합계
+    const sim = secs[1] as Extract<HubSection, { kind: 'group' }>;
+    expect(sim).toMatchObject({ title: '빗썸 수수료 이벤트', badge: '모의 · 실돈 아님', sim: true, open: false, lead: expect.stringMatching(/오늘 모의/) });
+    expect(sim.sections.map((x) => x.title)).toEqual(['갈래별 요약', '계정별 상세 · 손익 (계정 2개)', '계정별 상세 · 주 거래대금']); // both per-account detail tables live inside the mock box
+    expect((sim.sections[0] as { rows: string[][] }).rows).toHaveLength(1 + 1); // 갈래 없음 한 줄 + 전체 합계
+    expect((sim.sections[0] as { columns: string[] }).columns).not.toContain('목표(100억) 대비');
+    expect(secs.filter((x) => /^계정별 상세/.test(x.title))).toEqual([]);
     expect(secs[3]).toMatchObject({ kind: 'text', title: '빗썸 IOC', open: true });
-    expect(m.page!.decision).toContain('판돈 입금 후 이벤트가 적용되면 실거래 시작');
+    expect(m.page!.decision).toBe('정하실 일 없음');
     expect(m.page!.decision).not.toContain('계정 추가 여부'); // the data file's own owner_decisions no longer drive the screen
-    expect(m.page!.headline).toMatch(/오늘 모의/);
+    expect(m.page!.headline).not.toMatch(/모의/); // mock numbers stay in the mock box
+    expect(m.page!.headline).toBe('실계좌 자료 수집 전 — 엔진이 아직 Han 자료를 올리지 않았습니다');
     expect(JSON.stringify(secs.at(-1))).toContain('G1 페이퍼');
     noHome(m.page);
   });
@@ -525,7 +530,7 @@ describe('QUANT current research', () => {
     const feed = { as_of: new Date(NOW_G1 - 60_000).toISOString(), groups: [{ key: 'claude', title: 'Claude', note: '', items: [{ name: '작업', status: '진행중', agent: 'Claude Code', account: 'b', start_kst: '2026-11-08 23:00', what: '한 일', result: '진행 중', evidence: '~/jobs/x' }] }] };
     const m = await collectQuant(rdeps({ files: { '.local/state/quant_agent_cards.json': JSON.stringify(feed) } }));
     const titles = m.page!.sections.map((x) => x.title);
-    expect(titles.slice(0, 4)).toEqual(['실계좌 LIVE · Han', '빗썸 수수료 이벤트 · PAPER(모의)', '친구 봇 현황 (4개)', '빗썸 IOC']);
+    expect(titles.slice(0, 4)).toEqual(['실계좌 LIVE · Han', '빗썸 수수료 이벤트', '친구 봇 현황 (4개)', '빗썸 IOC']);
     expect(titles.indexOf('전략 현황판')).toBeGreaterThan(2); // the board and the log sit below the two lead blocks, folded
     const log = section(m.page!.sections, /^진행 기록$/) as Extract<HubSection, { kind: 'log' }>;
     expect(log.open).toBe(false);
@@ -550,7 +555,8 @@ describe('QUANT current research', () => {
     const m = await collectQuant(rdeps({ now: NOW_END, files: { [`${G1}/out/G1_verdict.json`]: finalFile(), '.local/state/quant_agent_cards.json': JSON.stringify(feed), 'jobs/ioc-trigger-20261110/REPORT.md': report } }));
     expect(m.metrics['G1']).toBe('최종 불통과 — 7번 미달: 시간초과 청산 17.0% (기준 15% 이하) · 기간 7/7일 끝남');
     expect(m.metrics['IOC 연구']).toBe('11/10 빗썸 IOC 발사 규칙 찾음 (매도: P .185, R .310 → 찾음. / 매수: P .186, R .333 → 찾음.) · 지금 진행 중: 빗썸 IOC 발사 규칙 백테스트, 발화 규칙 진단 (23:45)');
-    expect(section(m.page!.sections, /^빗썸 IOC$/)).toMatchObject({ kind: 'text', body: expect.stringContaining('친구 IOC 트리거 역설계는 중단') });
+    expect(section(m.page!.sections, /^빗썸 IOC$/)).toMatchObject({ kind: 'text', body: expect.stringContaining('트리거 탐색 중(선행신호·내부갭), 라이브 소액 실험 준비 — Han과 분리') });
+    expect(JSON.stringify(m.page)).not.toContain('역설계는 중단');
     const log = section(m.page!.sections, /^진행 기록$/) as Extract<HubSection, { kind: 'log' }>;
     const found = log.rows.find((r) => r.title === '빗썸 IOC 발사 규칙')!;
     expect(found).toMatchObject({ result: '찾음', tone: 'ok' });

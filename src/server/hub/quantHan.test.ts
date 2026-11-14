@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hanSection, isRealMode, HAN_DEADLINE_MS, HAN_STRATEGY_DEFAULT } from './quantHan';
+import { hanSection, isRealMode, openOrdersOf, HAN_DEADLINE_MS, HAN_STRATEGY_DEFAULT } from './quantHan';
 
 const NOW = Date.parse('2026-11-14T17:50:00+09:00');
 const han = (o: Record<string, unknown> = {}) => ({ han: { mode: '모의 실주문(전송 안 함)', dryrun: true, engine_mode: 'dryrun-live', status: '정상', status_reason: '', today_pnl_krw: -950, week_volume_krw: 11_819_131, inventory: [{ symbol: 'BTC', krw: 174_958 }, { symbol: 'XRP', krw: -394_150 }], inventory_krw_total: -219_192, health: { engine_up_minutes: 37.1 }, generated_at: '2026-11-14T17:48:17+09:00', baseline: { pnl_krw: -3206, complete: true }, ...o } });
@@ -22,14 +22,13 @@ describe('hanSection', () => {
     const s = live(han());
     expect(s.real).toBe(false);
     expect(s.badge).toBe('실거래 시작 전 · 모의');
-    expect(s.conclusion.startsWith('실거래 시작 전(모의) 오늘 −4,156원')).toBe(true);
-    expect(s.conclusion).toContain('5억 하한까지 2.4% 채움 (11/16 24시 마감)');
+    expect(s.conclusion).toBe('실거래 시작 전(모의) Han 오늘 −4,156원 · 거래대금 수집 전 · 5억 하한 2.4% 채움');
   });
   it('실주문 모드: 배지 「실계좌 · 실돈」', () => {
     const s = live(han({ mode: '실주문', dryrun: false, engine_mode: 'live' }));
     expect(s.real).toBe(true);
     expect(s.badge).toBe('실계좌 · 실돈');
-    expect(s.conclusion.startsWith('실계좌 오늘 −4,156원')).toBe(true);
+    expect(s.conclusion.startsWith('실계좌 Han 오늘 −4,156원 · ')).toBe(true);
   });
   it('손익은 거래+재고 평가로 나눠 표기, 없는 필드는 「수집 전」 (지어내지 않음)', () => {
     const s = live(han());
@@ -72,12 +71,40 @@ describe('hanSection', () => {
     expect(e).toMatchObject({ state: '정지', tone: 'bad', reason: '손실 한도', uptime: '2시간 5분째' });
     expect(live(han({ kill_switch: true })).engine).toMatchObject({ state: '정지', tone: 'bad' });
   });
-  it('재고: 코인별 원화와 합계(표와 같은 값), 순포지션 설명 재사용', () => {
+  it('헤드라인 숫자 = 아래 칸 숫자 (오늘 실제 손익 · 오늘 거래대금 · 5억 하한 진행률 같은 값에서)', () => {
+    const s = live(han({ mode: '실주문', dryrun: false, engine_mode: 'live', session_pnl_krw: 1061, inventory_mtm_krw: -942, today_volume_krw: 213_074_893, week_volume_krw: 213_074_893 }));
+    const by = Object.fromEntries(s.nums.map((n) => [n.label, n.value]));
+    expect(s.conclusion).toBe(`실계좌 Han 오늘 ${by['오늘 실제 손익']} · 거래대금 ${by['오늘 거래대금']} · 5억 하한 ${by['5억 하한 진행률']} 채움`);
+    expect(s.conclusion).toBe('실계좌 Han 오늘 +119원 · 거래대금 213,074,893원 · 5억 하한 42.6% 채움');
+  });
+  it('재고 표: 코인별 보유액(보유 수량×중간가) · 기준액(기준 수량×중간가) · 차이, 합계는 행을 더한 값', () => {
+    const inv = live(han({ inventory: undefined, per_symbol: {
+      BTC: { mid: 90_646_000, holding_qty: 0.0005458, base_qty: 0.0005458, open_orders: 0 },
+      XRP: { mid: 1349.5, holding_qty: 37.36690691, base_qty: 148.47809948, open_orders: 1 },
+    } })).inventory!;
+    expect(inv.rows).toEqual([
+      { coin: '비트코인', hold: '49,475', base: '49,475', diff: '0', orders: '0건' },
+      { coin: '리플', hold: '50,427', base: '200,371', diff: '−149,944', orders: '1건' },
+    ]);
+    expect(inv.total).toEqual({ hold: '99,902', base: '249,846', diff: '−149,944' });
+    expect(inv.showOrders).toBe(true);
+    expect(inv.tip).toContain('손익 아님');
+  });
+  it('재고 표: 수량이 없는 옛 자료는 보유액만 inventory[].krw, 기준액·차이·합계는 수집 전 (지어내지 않음)', () => {
     const inv = live(han()).inventory!;
-    expect(inv.rows).toEqual([['비트코인', '+174,958원'], ['리플', '−394,150원']]);
-    expect(inv.total).toBe('−219,192원');
-    expect(inv.tip).toContain('손익이 아니라 보유 재고');
-    expect(inv.tip).toContain('재고 평가 손익');
+    expect(inv.rows.map((r) => [r.coin, r.hold, r.base, r.diff])).toEqual([['비트코인', '174,958', '수집 전', '수집 전'], ['리플', '−394,150', '수집 전', '수집 전']]);
+    expect(inv.total).toEqual({ hold: '−219,192', base: '수집 전', diff: '수집 전' });
+    expect(inv.showOrders).toBe(false);
+  });
+  it('미체결: 방향 정보가 있으면 매수·매도로 나눠 세고, 없으면 총 건수', () => {
+    expect(openOrdersOf({ open_orders: 3 })).toEqual({ total: 3 });
+    expect(openOrdersOf({ open_orders: [{ side: 'bid' }, { side: 'ask' }, { side: 'bid' }] })).toEqual({ buy: 2, sell: 1 });
+    expect(openOrdersOf({ open_orders: [{ side: 'bid' }, { px: 1 }] })).toEqual({ total: 2 });
+    expect(openOrdersOf({ open_orders: { buy: 1, sell: 0 } })).toEqual({ buy: 1, sell: 0 });
+    expect(openOrdersOf({ open_buy_orders: 2, open_sell_orders: 1 })).toEqual({ buy: 2, sell: 1 });
+    expect(openOrdersOf({ fills: 3 })).toBeNull();
+    const inv = live(han({ per_symbol: { BTC: { open_orders: [{ side: 'buy' }] }, XRP: { open_orders: 2 } } })).inventory!;
+    expect(inv.rows.map((r) => r.orders)).toEqual(['매수 1 · 매도 0', '2건']);
   });
   it('현재 전략: 엔진 문구가 있으면 그것, 없으면 기본 문구 + 22:58 기준 라벨', () => {
     expect(live(han()).strategy).toEqual({ text: HAN_STRATEGY_DEFAULT, basis: '22:58 기준' });
@@ -85,12 +112,6 @@ describe('hanSection', () => {
     expect(live(han({ strategy_note: '노트', strategy_summary: '요약' })).strategy).toEqual({ text: '요약', basis: null });
     expect(live(han({ strategy_summary: '  ' })).strategy.basis).toBe('22:58 기준');
     expect(live({}).strategy.basis).toBe('22:58 기준');
-  });
-  it('미체결 수: per_symbol 에 필드가 없으면 열 없음(null), 있으면 코인별 숫자(0 은 실제 0)', () => {
-    expect(live(han({ per_symbol: { BTC: { fills: 3 }, XRP: { fills: 1 } } })).inventory!.openOrders).toBeNull();
-    expect(live(han()).inventory!.openOrders).toBeNull();
-    expect(live(han({ per_symbol: { BTC: { open_orders: 4 }, XRP: { open_orders_count: 0 } } })).inventory!.openOrders).toEqual([4, 0]);
-    expect(live(han({ per_symbol: { BTC: { open_order_count: 2 } } })).inventory!.openOrders).toEqual([2, null]);
   });
   it('han 블록이 없으면 수집 전 카드', () => {
     const s = live({});

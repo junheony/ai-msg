@@ -298,12 +298,20 @@ export function KvGrid({ s }: { s: Extract<HubSection, { kind: 'kvgrid' }> }) {
 
 type LiveSec = Extract<HubSection, { kind: 'live' }>;
 
-/** 실계좌 LIVE card: badge + stale warning, one conclusion line, ≤5 key numbers, engine state, inventory. Real and test look different at a glance (data-real). */
-export function LiveCard({ s }: { s: LiveSec }) {
+/**
+ * 실계좌 LIVE card: badge + engine state + stale warning, ≤5 key numbers in one row, then the coin table (보유액 · 기준액 · 차이 · 미체결).
+ * Real and test look different at a glance (data-real). `lead`: the conclusion and 현재 전략 are already the page's first two lines (QUANT), so the card does not repeat them.
+ */
+export function LiveCard({ s, lead = false }: { s: LiveSec; lead?: boolean }) {
+  const inv = s.inventory;
   return (
     <div className={`lv-card ${s.real ? 'real' : 'test'}${s.warn ? ' stale' : ''}`} data-testid="live-card" data-real={s.real ? 'true' : 'false'}>
-      <div className="lv-top"><span className={`lv-badge ${s.real ? 'real' : 'test'}`} data-testid="live-badge">{s.badge}</span>{s.warn && <span className="lv-warn" role="alert">{s.warn}</span>}</div>
-      <p className="lv-concl">{s.conclusion}</p>
+      <div className="lv-top">
+        <span className={`lv-badge ${s.real ? 'real' : 'test'}`} data-testid="live-badge">{s.badge}</span>
+        <span className={`lv-eng ${s.engine.tone}`} data-testid="live-engine">엔진 {s.engine.state}{s.engine.reason ? ` — ${s.engine.reason}` : ''}<span className="lv-up"> · {s.engine.uptime === '수집 전' ? '가동 시간 수집 전' : `${s.engine.uptime} 가동`}</span></span>
+        {s.warn && <span className="lv-warn" role="alert">{s.warn}</span>}
+      </div>
+      {!lead && <p className="lv-concl">{s.conclusion}</p>}
       {s.nums.length > 0 && (
         <div className="lv-nums">
           {s.nums.map((n) => (
@@ -313,19 +321,20 @@ export function LiveCard({ s }: { s: LiveSec }) {
           ))}
         </div>
       )}
-      <p className="lv-strat" data-testid="live-strategy"><b>현재 전략</b>{s.strategy.text}{s.strategy.basis && <span className="lv-basis">{s.strategy.basis}</span>}</p>
-      <dl className="lv-engine">
-        <div><dt>엔진 상태</dt><dd className={s.engine.tone}>{s.engine.state}{s.engine.reason ? ` — ${s.engine.reason}` : ''}</dd></div>
-        <div><dt>가동 시간</dt><dd>{s.engine.uptime}</dd></div>
-      </dl>
-      {s.inventory && (
+      {!lead && <p className="lv-strat" data-testid="live-strategy"><b>현재 전략</b>{s.strategy.text}{s.strategy.basis && <span className="lv-basis">{s.strategy.basis}</span>}</p>}
+      {inv && (
         <div className="lv-inv">
-          <div className="lv-inv-h">보유 재고 평가액 (코인별, 원화)</div>
-          <dl className="lv-inv-rows">
-            {s.inventory.rows.map(([k, v], i) => { const n = s.inventory!.openOrders?.[i]; return <div key={k}><dt>{k}</dt>{s.inventory!.openOrders && <dd className="oo">{n === null || n === undefined ? '—' : `미체결 ${n}건`}</dd>}<dd>{v}</dd></div>; })}
-            <div className="sum"><dt>보유 재고 평가액 합계</dt><dd>{s.inventory.total}</dd></div>
-          </dl>
-          <p className="lv-tip">{s.inventory.tip}</p>
+          <table className="lv-inv-t">
+            <caption className="lv-inv-h">보유 재고 <span>코인별 · 원</span></caption>
+            <thead><tr><th scope="col">코인</th><th scope="col">보유액</th><th scope="col">기준액</th><th scope="col">차이</th>{inv.showOrders && <th scope="col" className="oo">미체결</th>}</tr></thead>
+            <tbody>
+              {inv.rows.map((r) => (
+                <tr key={r.coin}><th scope="row">{r.coin}</th><td>{r.hold}</td><td>{r.base}</td><td className="df">{r.diff}</td>{inv.showOrders && <td className="oo">{r.orders}</td>}</tr>
+              ))}
+            </tbody>
+            <tfoot><tr className="sum"><th scope="row">합계</th><td>{inv.total.hold}</td><td>{inv.total.base}</td><td className="df">{inv.total.diff}</td>{inv.showOrders && <td className="oo" />}</tr></tfoot>
+          </table>
+          <p className="lv-tip">{inv.tip}</p>
         </div>
       )}
     </div>

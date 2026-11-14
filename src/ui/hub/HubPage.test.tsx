@@ -36,6 +36,23 @@ describe('HubPage template', () => {
     expect(screen.getByTestId('hub-lead').className).not.toContain('deciding');
     expect(document.querySelector('section[aria-label="주의"]')).toBeNull();
   });
+  it('QUANT: Han 카드가 있으면 둘째 줄은 「현재 전략」(다음 결정 아님); 모의 묶음은 배지·접힘, 표 머리 아래 기준 한 줄', () => {
+    const base = mode('ops');
+    const live = { kind: 'live' as const, title: '실계좌 LIVE · Han', open: true, badge: '실계좌', real: true, engine: { tone: 'ok' as const, state: '정상', reason: '', uptime: '1시간' }, warning: null, conclusion: '실계좌 Han 오늘 +119원', nums: [], strategy: { text: '중간가 양쪽 지정가', basis: '' }, inventory: null };
+    const sim = { kind: 'group' as const, title: '빗썸 수수료 이벤트', badge: '모의 · 실돈 아님', sim: true, open: false, lead: '오늘 모의 +1원', sections: [{ kind: 'text' as const, title: '갈래별 요약', body: 'x', open: true }] };
+    const bots = { kind: 'table' as const, title: '친구 봇 현황', open: true, columns: ['봇', '거래소', '어제 순익'], rows: [['a', 'b', '+1']], subs: { 2: 'OTC·입금 제외, 계좌 전체' } };
+    render(<HubPage modeKey={'quant' as never} mode={{ ...base, id: 'quant' as const, alerts: [], page: { headline: '실계좌 Han 오늘 +119원', decision: '정하실 일 없음', kpis: [], sections: [live, sim, bots] as never } }} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} {...quiet} />);
+    const lead = screen.getByTestId('hub-lead');
+    expect(lead.textContent).toContain('현재 전략');
+    expect(lead.textContent).toContain('중간가 양쪽 지정가');
+    expect(lead.textContent).not.toContain('다음 결정');
+    expect(screen.getAllByTestId('live-strategy')).toHaveLength(1); // not repeated inside the card
+    expect(document.querySelectorAll('.lv-concl')).toHaveLength(0);
+    expect(screen.getByTestId('group-badge').textContent).toBe('모의 · 실돈 아님');
+    const g = document.querySelector('.sec-group.sim') as HTMLDetailsElement;
+    expect(g.hasAttribute('open')).toBe(false);
+    expect(document.querySelector('.th-sub')!.textContent).toBe('OTC·입금 제외, 계좌 전체');
+  });
   it('leads with the headline and the decision, then the KPIs and 주의', () => {
     page('ops');
     const lead = screen.getByTestId('hub-lead');

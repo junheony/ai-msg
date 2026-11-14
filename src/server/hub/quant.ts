@@ -10,7 +10,7 @@ import { type AgentJob, agentSource, iocStanding, readAgentCards } from './quant
 import { boardSection, logSections, ownerDecisions } from './quantBoard';
 import { readVolmax } from './quantVolmax';
 import { HAN_LIVE_TAG } from './quantHan';
-import { ARCHIVE_ITEMS, IOC_CONCLUSION } from './quantOwnerFacts';
+import { ARCHIVE_ITEMS, FRIEND_PNL_BASIS, IOC_CONCLUSION } from './quantOwnerFacts';
 import { DATA_KO, IOC_JOBS, PROCESS_KO, RESEARCH_KO, readG1, readHs, readIocJob, readStopEvidence, type G1Reading } from './quantResearch';
 import { DAY_MS, HOUR_MS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, UNIT_STATE_KO, agoFrom, arr, downMode, fmtDate, fmtInt, fmtKrw, fmtKst, fmtNum, isObj, kpi, latestIso, num, objs, page, scrub, sec, showUnit, slowCache, sortAlerts, str, toIso, unitInfo, type HubDeps, type UnitInfo } from './shared';
 import { isAgentText, say } from '../../shared/human-text';
@@ -432,7 +432,7 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const botTotal = ['합계', `${botRows.length}개`, fw(sum(botRows.map((r) => r.y))), fw(sum(botRows.map((r) => r.n7))), '', ''];
   const friendsTable: HubSection = botRows.length
     ? sec.table(`친구 봇 현황 (${botRows.length}개)`, ['봇', '거래소', '어제 순익', '7일 순익', '상위 종목', '마지막 관측'], [...botRows.map((r) => r.cells), botTotal], {
-      open: true, num: [2, 3], strong: [2, 3], wrap: [4], fold: [0, 2, 3], sum: [botRows.length],
+      open: true, num: [2, 3], strong: [2, 3], wrap: [4], fold: [0, 2, 3], sum: [botRows.length], subs: { 2: FRIEND_PNL_BASIS, 3: FRIEND_PNL_BASIS },
       note: `실계좌 관측 · 우리 모의 거래와 합산하지 않음 · 7일 = ${weekFrom.slice(5)}~${yday.slice(5)} · 순익은 수수료 후${noDataAccts.length ? ` · 자료 없는 ${noDataAccts.map((f) => f.label).join('·')}은 뺌` : ''}`,
     })
     : sec.text('친구 봇 현황 (0)', `관측 자료가 있는 계정이 없습니다${fr.error ? ` (${plainErr(fr.error)})` : ''}.`, { open: true });

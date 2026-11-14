@@ -9,14 +9,14 @@ export const ORANGE_GOAL_KRW = 10_000_000_000;
 /** 이벤트에서 쓰기로 정한 종목 4개 (오너 결정 11/13: 4종목 모두 사용). 자료의 계정별 종목과 합쳐 보인다. */
 export const EVENT_SYMBOLS = ['BTC', 'ETH', 'XRP', 'SOL'] as const;
 
-/** 남은 결정은 이것 하나. 서면 확인·종목 선택은 오너가 이미 정했다(등급 거래량 포함 확인, 4종목 사용). */
-export const LIVE_START_DECISION = '판돈 입금 후 이벤트가 적용되면 실거래 시작';
+/** 실거래 시작 결정(판돈 입금)은 11/14 Han 실계좌 가동으로 끝났다. QUANT 탭 맨 위 둘째 줄은 이제 Han 의 현재 전략. */
+export const NO_DECISION = '정하실 일 없음';
 
-/** bithumb-han 잔고 조회 확인 (11/13 00:32). 읽기 전용 조회 결과라 자료 파일에는 없다. */
-export const LIVE_ACCOUNT_CHECK = { label: 'bithumb-han 잔고 조회', at: '11/13 00:32', balanceKrw: 26_000 } as const;
+/** 빗썸 IOC 한 줄 (오너 확정 문구, 2026-11-14 23:41). */
+export const IOC_CONCLUSION = '트리거 탐색 중(선행신호·내부갭), 라이브 소액 실험 준비 — Han과 분리';
 
-/** 빗썸 IOC 한 줄 결론 (오너 확정 문구). */
-export const IOC_CONCLUSION = '친구 IOC 트리거 역설계는 중단. 종목별 8~20bp 신호는 타이밍은 맞지만 따라 들어가면 손해.';
+/** 친구 봇 표 「어제 순익」「7일 순익」 칸 머리 아래 한 줄: 무엇을 셌는지. */
+export const FRIEND_PNL_BASIS = 'OTC·입금 제외, 계좌 전체';
 
 /** 지난 항목 보관 표: 오너가 정리해 준 결과. */
 export const ARCHIVE_ITEMS: { name: string; result: string; when: string }[] = [

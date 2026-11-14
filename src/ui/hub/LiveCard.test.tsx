@@ -14,11 +14,12 @@ describe('LiveCard', () => {
     expect(screen.getByTestId('live-badge').textContent).toBe('실거래 시작 전 · 모의');
     expect(screen.getByTestId('live-card').getAttribute('data-real')).toBe('false');
     expect(document.querySelectorAll('.lv-num')).toHaveLength(5);
-    expect(document.querySelector('.lv-inv-rows .sum dd')!.textContent).toBe('+1,000원');
     expect(document.querySelectorAll('.lv-num.missing')).toHaveLength(2);
-    expect(document.querySelector('.lv-inv-h')!.textContent).toBe('보유 재고 평가액 (코인별, 원화)');
-    expect(document.querySelector('.lv-inv-rows .sum dt')!.textContent).toBe('보유 재고 평가액 합계');
-    expect(document.querySelectorAll('.lv-inv-rows .good, .lv-inv-rows .bad, .lv-inv-rows .pos, .lv-inv-rows .neg')).toHaveLength(0); // 재고 금액은 손익색 없음
+    expect(document.querySelector('.lv-inv-h')!.textContent).toBe('보유 재고 코인별 · 원');
+    expect([...document.querySelectorAll('.lv-inv-t thead th')].map((e) => e.textContent)).toEqual(['코인', '보유액', '기준액', '차이']); // 미체결 자료 없음 → 칸 없음
+    expect([...document.querySelectorAll('.lv-inv-t tfoot > tr > *')].map((e) => e.textContent)).toEqual(['합계', '1,000', '수집 전', '수집 전']);
+    expect(document.querySelectorAll('.lv-inv-t .good, .lv-inv-t .bad, .lv-inv-t .pos, .lv-inv-t .neg')).toHaveLength(0); // 재고 금액은 손익색 없음
+    expect(screen.getByTestId('live-engine').textContent).toBe('엔진 정상 · 가동 시간 수집 전');
   });
   it('실주문 + 멈춘 자료: 실계좌 배지와 데이터 멈춤 경고', () => {
     render(<SectionView s={hanSection(data({ mode: '실주문', dryrun: false, generated_at: '2026-11-14T17:00:00+09:00' }), NOW)} name="QUANT" />);
@@ -34,12 +35,19 @@ describe('LiveCard', () => {
     expect(screen.getByTestId('live-strategy').textContent).toContain('엔진이 쓴 문구');
     expect(document.querySelector('.lv-basis')).toBeNull();
   });
-  it('미체결 열: 필드 없으면 열 숨김(0·빈칸 없음), 있으면 코인별 표시', () => {
+  it('미체결 칸: 필드 없으면 칸 숨김, 있으면 코인별 「n건」 또는 「매수 n · 매도 n」', () => {
     render(<SectionView s={hanSection(data({}), NOW)} name="QUANT" />);
-    expect(document.querySelectorAll('.lv-inv-rows dd.oo')).toHaveLength(0);
-    expect(document.querySelector('.lv-inv-rows')!.textContent).not.toContain('미체결');
+    expect(document.querySelectorAll('.lv-inv-t .oo')).toHaveLength(0);
+    expect(document.querySelector('.lv-inv-t')!.textContent).not.toContain('미체결');
     cleanup();
-    render(<SectionView s={hanSection(data({ per_symbol: { BTC: { open_orders: 3 } } }), NOW)} name="QUANT" />);
-    expect([...document.querySelectorAll('.lv-inv-rows dd.oo')].map((e) => e.textContent)).toEqual(['미체결 3건']);
+    render(<SectionView s={hanSection(data({ per_symbol: { BTC: { open_orders: 3, mid: 100, holding_qty: 12, base_qty: 10 }, ETH: { open_orders: [{ side: 'bid' }] } } }), NOW)} name="QUANT" />);
+    expect([...document.querySelectorAll('.lv-inv-t tbody td.oo')].map((e) => e.textContent)).toEqual(['3건', '매수 1 · 매도 0']);
+    expect([...document.querySelectorAll('.lv-inv-t tbody tr')][0]!.textContent).toBe('비트코인1,2001,000+2003건');
+  });
+  it('QUANT 맨 위 아래(lead): 결론·현재 전략은 페이지 첫 두 줄이 말하므로 카드에서 다시 보이지 않는다', () => {
+    render(<SectionView s={hanSection(data({}), NOW)} name="QUANT" lead />);
+    expect(document.querySelector('.lv-concl')).toBeNull();
+    expect(screen.queryByTestId('live-strategy')).toBeNull();
+    expect(document.querySelectorAll('.lv-num')).toHaveLength(5);
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HubSection } from '../../shared/hub-types';
 import type { HubDeps } from './shared';
-import { VOLMAX_FILE, VOLMAX_FILE_V1, readVolmax, volmaxSections } from './quantVolmax';
+import { EVENT_GROUP, SIM_BADGE, VOLMAX_FILE, VOLMAX_FILE_V1, readVolmax, volmaxSections as rawSections, type VolmaxRead } from './quantVolmax';
 
 const NOW = Date.parse('2026-11-12T07:00:00Z');
 const acct = (n: number, week: number, over: Record<string, unknown> = {}) => ({
@@ -23,9 +23,28 @@ const data = (accounts: unknown[]) => ({
   health: { engine_up_minutes: 12.4, feed_age_s: { bithumb_book_age_s: { SOL: 0.2 }, bithumb_trade_age_s: { SOL: 3.1 }, binance_age_s: 0.1 }, orders: { SOL: { new: 5, cancel: 4, ioc: 0, reject: 0, ratelimited: 0 } }, selftrade_skips: 2 },
 });
 const deps = (raw: string | null, v1: string | null = null): HubDeps => ({ readText: async (f: string) => (f.endsWith(VOLMAX_FILE) ? raw : f.endsWith(VOLMAX_FILE_V1) ? v1 : null), home: '/home/max' }) as unknown as HubDeps;
+/** The paper numbers now sit in one folded 모의 group: unwrap it so `top` = the 갈래별 요약, `rest` = 계정별 상세 둘 + 기록·상태, `headline` = the group's paper line. */
+const flat = (r: VolmaxRead): VolmaxRead => {
+  const g = r.top[0];
+  if (g?.kind !== 'group') throw new Error('not a group');
+  return { ...r, top: g.sections.slice(0, 1), rest: [...g.sections.slice(1), ...r.rest], headline: g.lead ?? '' };
+};
+const volmaxSections = (...a: Parameters<typeof rawSections>): VolmaxRead => flat(rawSections(...a));
 const tableOf = (s: HubSection | undefined) => (s?.kind === 'table' ? s : (() => { throw new Error('not a table'); })());
 
 describe('빗썸 수수료 이벤트 섹션', () => {
+  it('모의 숫자는 접힌 묶음 하나에: 회색 배지 「모의 · 실돈 아님」, 계정별 상세 둘도 그 안, 페이지 헤드라인은 Han 실계좌', () => {
+    const r = rawSections({ ...data([acct(1, 1e9)]), han: { mode: '실주문 LIVE', real_money: true, dryrun: false, session_pnl_krw: 100, inventory_mtm_krw: 19, today_volume_krw: 2e8, week_volume_krw: 2e8, generated_at: '2026-11-12T15:59:30+09:00' } }, NOW);
+    expect(r.top).toHaveLength(1);
+    expect(r.top[0]).toMatchObject({ kind: 'group', title: EVENT_GROUP, badge: SIM_BADGE, sim: true, open: false });
+    const g = r.top[0]!.kind === 'group' ? r.top[0]! : null;
+    expect(g!.sections.map((x) => x.title)).toEqual(['갈래별 요약', '계정별 상세 · 손익 (계정 1개)', '계정별 상세 · 주 거래대금']);
+    expect(g!.lead).toContain('모의 손실');
+    expect(r.headline).toBe('실계좌 Han 오늘 +119원 · 거래대금 200,000,000원 · 5억 하한 40.0% 채움');
+    expect(r.headline).not.toMatch(/모의|복귀|신규 API|수수료 가정/);
+    expect(r.rest.map((x) => x.kind)).toEqual(['log', 'kv']);
+  });
+
   it('맨 위는 표 한 장(갈래당 한 줄 + 전체 합계). 접힌 상세·로그·상태는 rest, 카드 격자·현황판 없음', () => {
     const r = volmaxSections(data([acct(1, 1_500_000_000)]), NOW);
     expect(r.top.map((s) => s.kind)).toEqual(['table']);
@@ -33,9 +52,9 @@ describe('빗썸 수수료 이벤트 섹션', () => {
     expect([...r.top, ...r.rest].some((s) => s.kind === 'cards' || s.kind === 'board')).toBe(false);
     expect(r.rest.every((s) => s.open === false)).toBe(true);
     const t = tableOf(r.top[0]);
-    expect(t.columns).toEqual(['갈래', '상태', '오늘 거래대금', '주 거래대금'.replace('주', '주 누적'), '목표(100억) 대비', '오늘 손익', '오렌지 예상일']);
-    expect(t.rows[0]).toEqual(['복귀 메이저', '정상', '—', '1,500,000,000원', '15.0%', '−12,000원', '—']);
-    expect(t.rows.at(-1)).toEqual(['전체 합계', '정상', '—', '1,500,000,000원', '15.0%', '−12,000원', '']);
+    expect(t.columns).toEqual(['갈래', '상태', '오늘 거래대금', '주 거래대금'.replace('주', '주 누적'), '오늘 손익', '오렌지 예상일']); // 목표(100억) 대비 % 는 뺌 (합계가 200% 를 넘어 실적처럼 읽힘)
+    expect(t.rows[0]).toEqual(['복귀 메이저', '정상', '—', '1,500,000,000원', '−12,000원', '—']);
+    expect(t.rows.at(-1)).toEqual(['전체 합계', '정상', '—', '1,500,000,000원', '−12,000원', '']);
     expect(t.sum).toEqual([1]);
     expect(t.lead).toContain('비트코인 · 이더리움 · 리플 · 솔라나 (4종목 모두 사용)');
     expect(t.lead).toContain('10,000,000,000원');
@@ -43,7 +62,7 @@ describe('빗썸 수수료 이벤트 섹션', () => {
 
   it('정하실 일은 실거래 시작 하나뿐 — 서면 확인·종목 선택은 자료에 남아 있어도 나오지 않는다 (잔고 조회 문구는 설정값)', () => {
     const r = volmaxSections(data([acct(1, 1e8)]), NOW);
-    expect(r.decision).toBe('판돈 입금 후 이벤트가 적용되면 실거래 시작 — bithumb-han 잔고 조회 정상 (11/13 00:32), 잔고 약 2.6만 원');
+    expect(r.decision).toBe('정하실 일 없음'); // 실거래 시작(판돈 입금) 결정은 11/14 Han 가동으로 끝남
     const j = JSON.stringify([r.top, r.rest, r.decision]);
     expect(j).not.toContain('서면');
     expect(j).not.toContain('계정 수');
@@ -57,17 +76,17 @@ describe('빗썸 수수료 이벤트 섹션', () => {
     ]), NOW);
     const t = tableOf(r.top[0]);
     expect(t.rows.map((x) => x[0])).toEqual(['복귀 메이저', '신규 API', '수수료 가정 테스트(실돈 아님)', '전체 합계']);
-    expect(t.rows[0]).toEqual(['복귀 메이저', '정상', '400,000,000원', '3,000,000,000원', '30.0%', '−36,000원', '11/15']);
+    expect(t.rows[0]).toEqual(['복귀 메이저', '정상', '400,000,000원', '3,000,000,000원', '−36,000원', '11/15']);
     expect(t.rows[1]![2]).toBe('—'); // no today_volume on a 신규 API account, but others have it → that row sums to nothing
-    expect(t.rows[1]![6]).toBe('—');
+    expect(t.rows[1]![5]).toBe('—');
   });
 
   it('오렌지 예상일: 계정에 없으면 key_numbers 의 「N주차 오렌지」 날짜를 N번째 갈래에 (최단)으로', () => {
     const d = data([acct(1, 1e8, { track: 'major_return' }), acct(2, 1e8, { track: 'new_api' })]);
     d.strategy.key_numbers = [{ label: '1주차 오렌지 최단 도달', value: '2026-11-15 (가정)' }, { label: '솔라나 하루 거래대금', value: '10.0억원' }];
     const t = tableOf(volmaxSections(d, NOW).top[0]);
-    expect(t.rows[0]![6]).toBe('11/15 (최단)');
-    expect(t.rows[1]![6]).toBe('—');
+    expect(t.rows[0]![5]).toBe('11/15 (최단)');
+    expect(t.rows[1]![5]).toBe('—');
     expect(JSON.stringify(volmaxSections(d, NOW))).not.toContain('솔라나 하루 거래대금'); // the number wall is gone
   });
 
@@ -78,7 +97,7 @@ describe('빗썸 수수료 이벤트 섹션', () => {
     const r = volmaxSections(data(accounts), NOW);
     expect(r.headline).toBe('복귀 메이저·신규 API는 오늘 모의 수익(+20,000원, +10,000원), 수수료 가정 테스트(실돈 아님)는 오늘 모의 손실(−50,000원)입니다');
     const t = tableOf(r.top[0]);
-    for (const row of t.rows.slice(0, 3)) expect(r.headline).toContain(row[5]!); // 헤드라인 숫자 = 표 칸
+    for (const row of t.rows.slice(0, 3)) expect(r.headline).toContain(row[4]!); // 헤드라인 숫자 = 표 칸
     expect(t.rows.at(-1)![3]).toBe('3,100,000,000원'); // headline-side set and table total are the same accounts
     expect(r.accounts).toBe(3);
   });
@@ -88,7 +107,7 @@ describe('빗썸 수수료 이벤트 섹션', () => {
     const [pnl, vol] = r.rest as [HubSection, HubSection];
     expect(tableOf(pnl).rows).toHaveLength(5 + 2); // 5 accounts + 갈래 합계 + 전체 합계
     expect(tableOf(pnl).lead).toContain('오늘 손익 −180,000원'); // −(12+24+36+48+60) 천원
-    expect(tableOf(r.top[0]).rows.at(-1)![5]).toBe('−180,000원');
+    expect(tableOf(r.top[0]).rows.at(-1)![4]).toBe('−180,000원');
     expect(tableOf(vol).lead).toContain('이번 주 거래대금 1,500,000,000원');
     expect(r.accounts).toBe(5);
     const j = JSON.stringify([r.top, r.rest]);
@@ -122,7 +141,7 @@ describe('빗썸 수수료 이벤트 섹션', () => {
 
   it('파일이 없거나 깨지면 데이터 준비 중 한 칸, 던지지 않는다', async () => {
     for (const raw of [null, '{broken', '[]']) {
-      const r = await readVolmax(deps(raw), NOW);
+      const r = flat(await readVolmax(deps(raw), NOW));
       expect(r.top).toHaveLength(1);
       expect(r.rest).toHaveLength(0);
       expect(JSON.stringify(r.top)).toContain('데이터 준비 중');
@@ -156,7 +175,7 @@ describe('빗썸 수수료 이벤트 섹션', () => {
     expect(p.rows.map((x) => x[0])).toEqual(['페이퍼 2 (솔라나)', '페이퍼 3 (솔라나)', '복귀 메이저 합계', '페이퍼 4 (솔라나)', '신규 API 합계', '페이퍼 1 (솔라나)', '수수료 가정 테스트(실돈 아님) 합계', '전체 합계']);
     expect(p.sum).toEqual([2, 4, 6, 7]);
     expect(p.rows[7]![3]).toBe('−120,000원');
-    expect(tableOf(r.top[0]).rows.at(-1)![5]).toBe(p.rows[7]![3]);
+    expect(tableOf(r.top[0]).rows.at(-1)![4]).toBe(p.rows[7]![3]);
     expect(v.rows[2]).toEqual(['복귀 메이저 합계', '', '300,000,000원 / 20,000,000,000원', '1.5%', '', '', '전환 중']);
     expect(v.rows[7]![2]).toBe('1,100,000,000원 / 40,000,000,000원');
     expect(tableOf(r.top[0]).rows.at(-1)![3]).toBe(v.rows[7]![2]!.split(' / ')[0]);
@@ -170,22 +189,22 @@ describe('빗썸 수수료 이벤트 섹션', () => {
     expect(rows[2]![5]).toBe('DOGE');
   });
 
-  it('폰 접힘: 맨 위 표는 갈래·주 누적·목표 대비만 남기고 합계 줄은 접지 않는다', () => {
+  it('폰 접힘: 맨 위 표는 갈래·주 누적·오늘 손익만 남기고 합계 줄은 접지 않는다', () => {
     const r = volmaxSections(data([acct(1, 1e8)]), NOW);
     const t = tableOf(r.top[0]);
-    expect(t.fold!.map((i) => t.columns[i])).toEqual(['갈래', '주 누적 거래대금', '목표(100억) 대비']);
+    expect(t.fold!.map((i) => t.columns[i])).toEqual(['갈래', '주 누적 거래대금', '오늘 손익']);
     expect(t.sum!.map((i) => t.rows[i]![0])).toEqual(['전체 합계']);
-    expect(t.strong!.map((i) => t.columns[i])).toEqual(['주 누적 거래대금', '목표(100억) 대비']);
+    expect(t.strong!.map((i) => t.columns[i])).toEqual(['주 누적 거래대금', '오늘 손익']);
   });
 
   it('2판이 있으면 2판만 읽고(옛 자료 표시 없음), 2판이 없거나 깨졌으면 1판을 옛 자료로', async () => {
     const v2 = JSON.stringify(data([acct(1, 1e8)]));
     const v1 = JSON.stringify({ ...data([acct(9, 2e8, { track: undefined, symbols: undefined })]), schema_version: 1 });
-    const ok = await readVolmax(deps(v2, v1), NOW);
+    const ok = flat(await readVolmax(deps(v2, v1), NOW));
     expect(ok.accounts).toBe(1);
     expect(JSON.stringify([ok.top, ok.rest, ok.headline])).not.toContain('옛 자료');
     for (const bad of [null, '{broken', '[]', JSON.stringify({ schema_version: 1 })]) {
-      const r = await readVolmax(deps(bad, v1), NOW);
+      const r = flat(await readVolmax(deps(bad, v1), NOW));
       expect(r.headline).toContain('옛 자료');
       expect(tableOf(r.rest[0]).rows[0]![1]).toBe('—');
     }
