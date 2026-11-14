@@ -78,10 +78,10 @@ describe('screen text: no agent strings in front of the owner', () => {
     localStorage.clear();
     const feed: HubFeed = { status: hubStatusFixture(NOW), error: null, fetchedAt: NOW, loading: false, refresh: () => {} };
     render(<HubView mode="home" onChangeMode={() => {}} feed={feed} pushOn={false} controls={api()} />);
-    const did = await screen.findByTestId('ov-did');
-    await waitFor(() => expect(did.querySelectorAll('.ov-did-row').length).toBeGreaterThan(0));
-    await waitFor(() => expect(screen.getByTestId('ov-decide').querySelectorAll('[data-decide]').length).toBeGreaterThan(0));
-    const three = ['ov-did', 'ov-leaks', 'ov-decide'].flatMap((id) => seen(screen.getByTestId(id)));
+    const glance = await screen.findByTestId('ov-glance');
+    await waitFor(() => expect(glance.querySelectorAll('.gl-group').length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getByTestId('gl-tally').textContent).toMatch(/자동 처리 [1-9]/));
+    const three = ['ov-glance', 'ov-leaks'].flatMap((id) => seen(screen.getByTestId(id)));
     expect(three.filter(isAgentText).map((l) => `${l} ⟵ ${JSON.stringify(agentTokens(l))}`)).toEqual([]);
     expect(bad(seen(screen.getByTestId('hub-overview')))).toEqual([]);
   });

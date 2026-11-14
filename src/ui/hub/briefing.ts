@@ -333,6 +333,14 @@ export interface Decide {
   weighty: boolean;
 }
 
+/** What pressing 승인 does, in one sentence on the card (owner, 2026-11-10). */
+export function approveWhat(d: Decide): string {
+  if (d.item.hook) return '승인하면 요청한 쪽이 바로 실행을 시작해요.';
+  if (d.item.kind === 'pr-merge') return '승인하면 이 변경을 main 에 합쳐도 된다는 결정이 남고, 요청한 작업이 이어서 합쳐요.';
+  if (d.item.kind === 'deploy') return '승인하면 배포해도 된다는 결정이 남고, 요청한 작업이 이어서 배포해요.';
+  return '승인하면 결정이 기록되고, 기다리던 작업이 그 결정대로 이어서 진행해요.';
+}
+
 /** A card's line: the server's words (human.ts), else its own title with the agent tokens taken out. */
 export const approvalText = (a: Pick<ApprovalItem, 'title' | 'mode' | 'humanTitle'>): string =>
   a.humanTitle ? say(a.humanTitle, modeLabel(a.mode)) : say(humanize(a.title) ?? a.title, modeLabel(a.mode));

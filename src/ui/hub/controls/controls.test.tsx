@@ -74,43 +74,41 @@ const view = (api: CtlApi, mode: Parameters<typeof HubView>[0]['mode'] = 'home',
 afterEach(cleanup);
 
 describe('hub controls on the 개요', () => {
-  it('정하실 일: the owner\'s open approvals by the asking mode, a locked one only as a line, a merge only counted; 승인 is one press for a recorded-only request, 보류 stays local', async () => {
+  it('한눈에 > 오너 결정: only a login/deploy/key… card is listed, by the asking mode; the rest is a number; 승인 of a login is one press, 보류 leaves the list', async () => {
     localStorage.clear();
-    const { api, calls } = fakeApi();
+    const s = state();
+    s.approvals.pending = [appr({ id: 'lg', title: 'YouTube channel login expired' }), ...s.approvals.pending];
+    const { api, calls } = fakeApi(s);
     view(api, 'home');
-    const block = await screen.findByTestId('ov-decide');
-    const rows = await waitFor(() => { const r = block.querySelectorAll('.ov-ask[data-decide]'); if (r.length !== 1) throw new Error('rows'); return r; });
-    expect([...rows].map((r) => r.getAttribute('data-decide'))).toEqual(['a1']);
-    // a merge is the asking job's (owner, 2026-11-11): one quiet line, decided in 승인함 전체
-    expect(within(block).getByTestId('ov-decide-merges').textContent).toContain('합치기 요청 1건');
+    const block = await screen.findByTestId('gl-decide');
+    const rows = await waitFor(() => { const r = block.querySelectorAll('[data-decide]'); if (r.length !== 1) throw new Error('rows'); return r; });
+    expect([...rows].map((r) => r.getAttribute('data-decide'))).toEqual(['lg']);
+    expect(screen.getByTestId('gl-say').textContent).toBe('정하실 일 1건만 보시면 돼요');
+    // a1 (an upload) and pr1 (an agent's merge) are the agents' to carry on; tr1 is decided in its chat
+    expect(screen.getByTestId('gl-tally').textContent).toContain('자동 처리 2건');
+    expect(screen.getByTestId('gl-tally').textContent).toContain('해당 채팅에서 정함 1건');
     expect(block.textContent).toContain('영상');
     expect(block.textContent).not.toContain('shorts-bot');
-    expect(block.textContent).toContain(`${LOCK} 1건은 여기서 정하지 않아요`);
-    // generic, no hook: one press records it
+    // a login, no hook: one press records it
     fireEvent.click(within(rows[0] as HTMLElement).getByRole('button', { name: '승인' }));
-    await waitFor(() => expect(calls).toContain('decide a1 approve'));
-    // 보류 is the owner's note to self: nothing is sent
-    fireEvent.click(within(block.querySelector('[data-decide="a1"]') as HTMLElement).getByRole('button', { name: '보류' }));
-    expect(block.querySelector('[data-decide="a1"]')).toBeNull();
-    expect(block.textContent).toContain('보류한 일 1건');
-    expect(calls.filter((c) => c.startsWith('decide'))).toEqual(['decide a1 approve']);
+    await waitFor(() => expect(calls).toContain('decide lg approve'));
+    fireEvent.click(within(block.querySelector('[data-decide="lg"]') as HTMLElement).getByRole('button', { name: '보류' }));
+    expect(block.querySelector('[data-decide="lg"]')).toBeNull();
+    expect(screen.getByTestId('gl-tally').textContent).toContain('보류 1건');
+    expect(calls.filter((c) => c.startsWith('decide'))).toEqual(['decide lg approve']);
     localStorage.clear();
   });
 
-  it('개요 카드 버튼: 한 줄 카드에 [승인][보류], 승인하면 무슨 일이 생기는지는 툴팁에, 원인 조사는 확인 뒤 작업을 띄워 카드가 진행 중으로 바뀜', async () => {
+  it('한눈에 > 다시 보기: what 승인 does, in one sentence, only when asked', async () => {
     localStorage.clear();
-    const { api, calls } = fakeApi(state(), [run({}), run({ id: 'jobs:card-run', live: true, alive: true, title: 'card run' })]);
+    const s = state();
+    s.approvals.pending = [appr({ id: 'lg', title: 'YouTube channel login expired' })];
+    const { api } = fakeApi(s);
     view(api, 'home');
-    const block = await screen.findByTestId('ov-decide');
-    const a1 = await waitFor(() => { const r = block.querySelector('.ov-ask[data-decide="a1"]'); if (!r) throw new Error('row'); return r as HTMLElement; });
-    expect(a1.getAttribute('title')).toContain('승인하면 결정이 기록되고');
-    expect([...a1.querySelectorAll('[data-decide-act]')].map((b) => b.textContent)).toEqual(['승인', '보류']);
-    fireEvent.click(within(a1).getByRole('button', { name: '더' }));
-    fireEvent.click(within(a1).getByRole('button', { name: '원인 조사 맡기기' }));
-    expect(calls.some((c) => c.startsWith('card'))).toBe(false);
-    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '시작' }));
-    await waitFor(() => expect(calls).toContain('card investigate a:a1'));
-    await waitFor(() => expect(block.querySelector('[data-decide="a1"] [data-card-state]')?.textContent).toContain('진행 중'));
+    const row = await waitFor(() => { const r = screen.getByTestId('gl-decide').querySelector('[data-decide="lg"]'); if (!r) throw new Error('row'); return r as HTMLElement; });
+    expect(row.textContent).not.toContain('승인하면');
+    fireEvent.click(within(row).getByRole('button', { name: '다시 보기' }));
+    expect(row.textContent).toContain('승인하면 결정이 기록되고');
     localStorage.clear();
   });
 
@@ -155,12 +153,11 @@ describe('hub controls on the 개요', () => {
     localStorage.clear();
     const s = state();
     const old = new Date(Date.now() - 30 * 3600_000).toISOString();
-    s.approvals.pending = [appr({ id: 'a1' }), appr({ id: 'o1', title: 'Old merge', createdAt: old }), appr({ id: 'o2', mode: 'trading', title: 'Old trading', createdAt: old, locked: 'mode trading', lockedLabel: LOCK })];
+    s.approvals.pending = [appr({ id: 'a1', title: 'Channel login expired' }), appr({ id: 'o1', title: 'Old deploy of the shorts factory', createdAt: old }), appr({ id: 'o2', mode: 'trading', title: 'Old trading', createdAt: old, locked: 'mode trading', lockedLabel: LOCK })];
     const { api, calls } = fakeApi(s);
     view(api, 'home');
-    const block = await screen.findByTestId('ov-decide');
-    await waitFor(() => expect([...block.querySelectorAll('.ov-decide > .ov-decide-list > [data-decide]')].map((r) => r.getAttribute('data-decide'))).toEqual(['a1', 'o1']));
-    expect(within(block).queryByTestId('ov-decide-old')).toBeNull();
+    const block = await screen.findByTestId('gl-decide');
+    await waitFor(() => expect([...block.querySelectorAll('.gl-owns > [data-decide]')].map((r) => r.getAttribute('data-decide'))).toEqual(['a1', 'o1']));
     const inbox = await screen.findByTestId('approval-inbox');
     expect(inbox.textContent).toContain('결정할 것 1건 · 오래됨 2건');
     const fold = within(inbox).getByTestId('approval-old-fold') as HTMLDetailsElement;
@@ -364,7 +361,7 @@ describe('실행 관리', () => {
     for (const m of ['home', 'video'] as const) {
       const { api } = fakeApi();
       view(api, m, () => {});
-      await screen.findByTestId(m === 'home' ? 'ov-decide' : 'ctl-acts-video');
+      await screen.findByTestId(m === 'home' ? 'gl-decide' : 'ctl-acts-video');
       expect(screen.queryByTestId('runs-drawer')).toBeNull();
       expect(document.body.textContent).not.toContain('~/jobs/');
       // the 개요 names what is under way (that is the agents' work), never the job's folder or controls
@@ -695,9 +692,10 @@ describe('다음 작업', () => {
     api.nextDraft = vi.fn(async () => draft([]) as never);
     api.next = vi.fn(async (b) => { calls.push(`next ${b.of} ${b.engine}`); return { run: run({ id: 'jobs:n' }), jobDir: '~/jobs/n' }; });
     view(api, 'home');
-    const did = await screen.findByTestId('ov-did');
-    await waitFor(() => expect(did.textContent).toContain('그록봇'));
-    fireEvent.click(within(did).getByRole('button', { name: '쇼츠 점검 다음 작업' }));
+    const did = await screen.findByTestId('gl-results');
+    await waitFor(() => expect(did.textContent).toContain('쇼츠 점검'));
+    fireEvent.click(within(did).getByRole('button', { name: '펼치기' }));
+    fireEvent.click(within(did).getByRole('button', { name: '다음 단계 시키기' }));
     const dlg = await screen.findByTestId('next-task');
     await waitFor(() => expect((within(dlg).getByRole('textbox', { name: '브리프' }) as HTMLTextAreaElement).value).toContain('테스트 보강'));
     fireEvent.click(within(dlg).getByRole('button', { name: '시작 전 확인' }));
@@ -714,8 +712,9 @@ describe('다음 작업', () => {
     api.nextDraft = vi.fn(async () => draft(['deploy']) as never);
     api.next = vi.fn(async () => ({ queued: 'q1', risks: ['deploy' as const] }));
     view(api, 'home');
-    const did = await screen.findByTestId('ov-did');
-    fireEvent.click(await within(did).findByRole('button', { name: '쇼츠 점검 다음 작업' }));
+    const did = await screen.findByTestId('gl-results');
+    fireEvent.click(await within(did).findByRole('button', { name: '펼치기' }));
+    fireEvent.click(within(did).getByRole('button', { name: '다음 단계 시키기' }));
     const dlg = await screen.findByTestId('next-task');
     expect((await within(dlg).findByTestId('next-risk')).textContent).toContain('배포');
     expect(within(dlg).queryByTestId('engine-claude')).toBeNull();

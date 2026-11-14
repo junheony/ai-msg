@@ -105,6 +105,8 @@ export function flowOf(runs: RunItem[] | null, now: number): { moving: FlowRow[]
 
 /** The sentence on top: the owner's count first (it is what they came for), then what is stuck. */
 export function glanceHeadline(o: { decide: number | null; stalled: number; results: number; moving: number }): string {
+  // nothing read (a guest, an older server): say so, never "nothing to decide"
+  if (o.decide === null) return '정하실 일과 작업 기록은 이 화면에서 읽지 못했어요';
   if (o.decide) return `정하실 일 ${o.decide}건만 보시면 돼요`;
   if (o.stalled) return `정하실 일은 없고, 멈춘 작업 ${o.stalled}건만 다시 시키면 돼요`;
   if (o.moving) return `정하실 일은 없어요. 에이전트가 ${o.moving}건을 하고 있어요`;

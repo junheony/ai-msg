@@ -211,10 +211,8 @@ describe('HubOverview', () => {
   it('one sentence on top, then the three answers; with no controls it says what it cannot read instead of guessing', () => {
     const onOpenMode = vi.fn();
     render(<HubOverview status={STATUS} error={null} loading={false} fetchedAt={T} now={T} pushOn onOpenMode={onOpenMode} onRefresh={() => {}} />);
-    const lead = screen.getByTestId('hub-lead');
-    expect(lead.className).toContain('bad');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/에서 시간이 가장 많이 새고 있어요$/);
-    expect(lead.textContent).toContain('작업 기록은 이 서버에서 읽지 못했어요');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('정하실 일과 작업 기록은 이 화면에서 읽지 못했어요');
+    expect(screen.getByTestId('gl-results').textContent).toContain('작업 기록을 읽지 못했어요');
     const leaks = screen.getByTestId('ov-leaks');
     const rows = leaks.querySelectorAll('[data-leak]');
     expect(rows.length).toBeGreaterThan(0);
@@ -222,9 +220,8 @@ describe('HubOverview', () => {
     // human words only: no unit, service, path or raw error on the 개요
     const text = screen.getByTestId('hub-overview').textContent!;
     for (const w of ['.service', 'systemd', 'sub1', '하트비트', '{"', 'Error']) expect(text).not.toContain(w);
-    expect(screen.getByTestId('ov-did').textContent).toContain('아직 없음');
-    expect(screen.getByTestId('ov-decide').textContent).toContain('승인 요청을 읽지 못했어요');
-    // every mode is one press away in the map's field
+    expect(screen.getByTestId('gl-decide').textContent).toContain('승인 요청을 읽지 못했어요');
+    // every mode is one press away in the map's field (운영 고리, folded under the glance)
     fireEvent.click(screen.getByRole('button', { name: /^QUANT .*열기$/ }));
     expect(onOpenMode).toHaveBeenCalledWith('quant');
     // the rest is folded, closed

@@ -43,11 +43,12 @@ describe('HubOverview (BRIEF21: three answers)', () => {
     expect(screen.queryByTestId('hub-score')).toBeNull();
     expect(screen.queryByRole('region', { name: '모드' })).toBeNull();
     expect(screen.queryByRole('list', { name: '할 일' })).toBeNull();
-    expect(screen.getByTestId('hub-lead').querySelector('h1')!.textContent).toBe('NEXUS에서 시간이 가장 많이 새고 있어요');
-    for (const id of ['ov-did', 'ov-leaks', 'ov-decide']) expect(screen.getByTestId(id)).toBeTruthy();
-    // no controls feed (older server): said so, not shown as zero
-    expect(screen.getByTestId('ov-did').textContent).toContain('작업 기록을 읽지 못했어요');
-    expect(screen.getByTestId('ov-decide').textContent).toContain('승인 요청을 읽지 못했어요');
+    for (const id of ['ov-glance', 'ov-leaks']) expect(screen.getByTestId(id)).toBeTruthy();
+    // no controls feed (older server, a guest): said so, not shown as zero
+    expect(screen.getByTestId('gl-say').textContent).toBe('정하실 일과 작업 기록은 이 화면에서 읽지 못했어요');
+    expect(screen.getByTestId('gl-results').textContent).toContain('작업 기록을 읽지 못했어요');
+    expect(screen.getByTestId('gl-decide').textContent).toContain('승인 요청을 읽지 못했어요');
+    expect(screen.getByTestId('ov-leaks').querySelector('[data-leak]')!.getAttribute('data-leak')).toBe('alert:nexus');
   });
 
   it('새는 곳: worst first, in plain words, with how long it has stood when the record knows', () => {
@@ -65,7 +66,6 @@ describe('HubOverview (BRIEF21: three answers)', () => {
   it('says so plainly when nothing leaks and nothing waits', () => {
     show({ ...STATUS, modes: STATUS.modes.map((m) => ({ ...m, state: 'ok' as const, alerts: [] })) });
     expect(screen.getByTestId('ov-leaks').textContent).toContain('새는 곳 없음');
-    expect(screen.getByTestId('hub-lead').textContent).toContain('정하실 일도, 막힌 곳도 없어요');
   });
 
   it('an account near its weekly cap and a flapping alert are leaks; never a file, path or service name', () => {
@@ -98,8 +98,6 @@ describe('HubOverview (BRIEF21: three answers)', () => {
     const limits = screen.getByText('계정 한도').closest('details')!;
     expect(limits.open).toBe(false);
     expect(within(limits).getByRole('meter', { name: 'Claude A 주간 한도' }).getAttribute('aria-valuenow')).toBe('30');
-    // 해결 in the window shows in 한 일 as 풀린 문제, with how long it stood
-    expect(screen.getByTestId('ov-did').textContent).toContain('그 사이 풀린 문제 3건');
   });
   it('BRIEF22: a mode the owner paused is not a leak nor the headline; it says 멈춤 and since when', () => {
     const modes = STATUS.modes.map((m) => m.id === 'ops'
@@ -109,6 +107,6 @@ describe('HubOverview (BRIEF21: three answers)', () => {
     const leaks = screen.getByTestId('ov-leaks');
     expect([...leaks.querySelectorAll('[data-leak]')].map((r) => r.textContent).join(' ')).not.toMatch(/OPS|펍덱|장애/);
     expect(screen.getByTestId('ov-paused').textContent).toMatch(/OPS.*일부러 멈춰 둔 상태라 새는 곳으로 세지 않았어요/);
-    expect(screen.getByTestId('hub-lead').textContent).not.toMatch(/OPS|펍덱/);
+    expect(screen.getByTestId('gl-say').textContent).not.toMatch(/OPS|펍덱/);
   });
 });
