@@ -3,7 +3,7 @@ import { TabTop } from './controls/TabNext';
 import type { HubAlert, HubKpi, HubMode, HubModeId, HubSection, HubState, NexusHome as NexusHomeT, NexusPanel } from '../../shared/hub-types';
 import type { LabState } from '../../shared/lab-types';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
-import { Board, Cards, Chart, Images, KvGrid, Log, Steps } from './HubSections';
+import { Board, Cards, Chart, Images, KvGrid, LiveCard, Log, Steps } from './HubSections';
 import { YappingHome } from './YappingHome';
 import { TelegramTab, XTab } from './XtgTabs';
 import './quant.css';
@@ -331,6 +331,7 @@ export function SectionView({ s, name, static: isStatic = false }: { s: HubSecti
         {s.kind === 'steps' && <Steps s={s} />}
         {s.kind === 'images' && (open ? <Images s={s} /> : null)}
         {s.kind === 'kvgrid' && <KvGrid s={s} />}
+        {s.kind === 'live' && <LiveCard s={s} />}
         {s.kind === 'board' && <Board s={s} />}
         {s.kind === 'log' && <Log s={s} />}
         {s.kind === 'text' && <pre className="text">{s.body}</pre>}

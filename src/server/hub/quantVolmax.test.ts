@@ -56,7 +56,7 @@ describe('빗썸 수수료 이벤트 섹션', () => {
       acct(3, 5e8, { track: 'new_api' }), acct(4, 3e9, { track: 'owner_hft' }),
     ]), NOW);
     const t = tableOf(r.top[0]);
-    expect(t.rows.map((x) => x[0])).toEqual(['복귀 메이저', '신규 API', '본인 HFT', '전체 합계']);
+    expect(t.rows.map((x) => x[0])).toEqual(['복귀 메이저', '신규 API', '수수료 가정 테스트(실돈 아님)', '전체 합계']);
     expect(t.rows[0]).toEqual(['복귀 메이저', '정상', '400,000,000원', '3,000,000,000원', '30.0%', '−36,000원', '11/15']);
     expect(t.rows[1]![2]).toBe('—'); // no today_volume on a 신규 API account, but others have it → that row sums to nothing
     expect(t.rows[1]![6]).toBe('—');
@@ -76,7 +76,7 @@ describe('빗썸 수수료 이벤트 섹션', () => {
       acct(1, 7e8, { track: 'major_return', today_pnl_krw: 20_000 }), acct(2, 4e8, { track: 'new_api', today_pnl_krw: 10_000 }), acct(3, 2e9, { track: 'owner_hft', today_pnl_krw: -50_000 }),
     ];
     const r = volmaxSections(data(accounts), NOW);
-    expect(r.headline).toBe('복귀 메이저·신규 API는 오늘 모의 수익(+20,000원, +10,000원), 본인 HFT는 오늘 모의 손실(−50,000원)입니다');
+    expect(r.headline).toBe('복귀 메이저·신규 API는 오늘 모의 수익(+20,000원, +10,000원), 수수료 가정 테스트(실돈 아님)는 오늘 모의 손실(−50,000원)입니다');
     const t = tableOf(r.top[0]);
     for (const row of t.rows.slice(0, 3)) expect(r.headline).toContain(row[5]!); // 헤드라인 숫자 = 표 칸
     expect(t.rows.at(-1)![3]).toBe('3,100,000,000원'); // headline-side set and table total are the same accounts
@@ -145,7 +145,7 @@ describe('빗썸 수수료 이벤트 섹션', () => {
       acct(9, 1e8, { track: 'x', track_label: '4 신규 실험' }),
     ]), NOW);
     const rows = tableOf(r.rest[0]).rows.filter((x) => !x[0]!.endsWith('합계'));
-    expect(rows.map((x) => x[1])).toEqual(['복귀 메이저', '신규 API', '본인 HFT', '본인 HFT', '—', '—', '—', '—', '신규 실험']);
+    expect(rows.map((x) => x[1])).toEqual(['복귀 메이저', '신규 API', '수수료 가정 테스트(실돈 아님)', '수수료 가정 테스트(실돈 아님)', '—', '—', '—', '—', '신규 실험']);
   });
 
   it('상세 표: 갈래별로 묶고 갈래마다 합계 줄, 마지막에 전체 합계 — 맨 위 표의 전체 합계와 같은 숫자', () => {
@@ -153,7 +153,7 @@ describe('빗썸 수수료 이벤트 섹션', () => {
       acct(1, 3e8, { track: 'owner_hft', week_pnl_krw: -7 }), acct(2, 1e8, { track: 'major_return' }), acct(3, 2e8, { track: 'major_return', week_target_krw: null }), acct(4, 5e8, { track: 'new_api', week_target_krw: null, week_progress: null }),
     ]), NOW);
     const p = tableOf(r.rest[0]), v = tableOf(r.rest[1]);
-    expect(p.rows.map((x) => x[0])).toEqual(['페이퍼 2 (솔라나)', '페이퍼 3 (솔라나)', '복귀 메이저 합계', '페이퍼 4 (솔라나)', '신규 API 합계', '페이퍼 1 (솔라나)', '본인 HFT 합계', '전체 합계']);
+    expect(p.rows.map((x) => x[0])).toEqual(['페이퍼 2 (솔라나)', '페이퍼 3 (솔라나)', '복귀 메이저 합계', '페이퍼 4 (솔라나)', '신규 API 합계', '페이퍼 1 (솔라나)', '수수료 가정 테스트(실돈 아님) 합계', '전체 합계']);
     expect(p.sum).toEqual([2, 4, 6, 7]);
     expect(p.rows[7]![3]).toBe('−120,000원');
     expect(tableOf(r.top[0]).rows.at(-1)![5]).toBe(p.rows[7]![3]);
@@ -248,6 +248,6 @@ describe('빗썸 수수료 이벤트 섹션', () => {
     const r = volmaxSections(data([
       acct(1, 1e8, { track: 'major_return', track_label: '1 복귀 메이저' }), acct(2, 1e8, { track: 'new_api', track_label: '2 신규 API' }), acct(3, 1e8, { track: 'owner_hft', track_label: '3 본인 블랙' }),
     ]), NOW);
-    for (const t of [tableOf(r.rest[0]), tableOf(r.rest[1])]) expect(t.rows.filter((x) => !x[0]!.endsWith('합계')).map((x) => x[1])).toEqual(['복귀 메이저', '신규 API', '본인 HFT']);
+    for (const t of [tableOf(r.rest[0]), tableOf(r.rest[1])]) expect(t.rows.filter((x) => !x[0]!.endsWith('합계')).map((x) => x[1])).toEqual(['복귀 메이저', '신규 API', '수수료 가정 테스트(실돈 아님)']);
   });
 });

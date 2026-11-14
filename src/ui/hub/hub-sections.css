@@ -220,3 +220,30 @@
   .t td.k { font-size: calc(16px * var(--font-scale, 1)); }
   .hub-page .sec > summary .sec-title, .hub-page .sec > .sh .sec-title { white-space: normal; overflow-wrap: anywhere; }
 }
+
+/* 실계좌 LIVE card: a heavy solid border and a filled badge so it never reads as one of the paper tables; the test state is dashed */
+.sec.sec-live { border: 3px solid var(--hub-bad); border-radius: 14px; }
+.lv-card { display: flex; flex-direction: column; gap: 14px; padding: 4px 2px; min-width: 0; }
+.sec.sec-live:has(.lv-card.test) { border: 3px dashed var(--hub-warn); }
+.lv-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.lv-badge { font-size: 14px; font-weight: 700; padding: 3px 12px; border-radius: var(--r-full); color: #fff; background: var(--hub-bad); }
+.lv-badge.test { color: var(--hub-warn); background: var(--hub-warn-soft); border: 1px solid var(--hub-warn); }
+.lv-warn { font-size: 14px; font-weight: 700; color: #fff; background: var(--hub-warn); padding: 3px 10px; border-radius: 8px; word-break: keep-all; overflow-wrap: anywhere; }
+.lv-concl { margin: 0; font-size: 19px; font-weight: 700; line-height: 1.4; color: var(--fg-strong); word-break: keep-all; overflow-wrap: anywhere; }
+.lv-card.stale .lv-nums { opacity: .55; }
+.lv-nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.lv-num { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.lv-l { font-size: 12px; color: var(--muted); }
+.lv-v { font-size: 17px; font-weight: 700; color: var(--fg-strong); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.lv-num.missing .lv-v { color: var(--faint); font-weight: 500; }
+.lv-s { font-size: 13px; color: var(--muted); line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; }
+.lv-engine, .lv-inv-rows { margin: 0; display: flex; flex-direction: column; }
+.lv-engine > div, .lv-inv-rows > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 14px; min-width: 0; }
+.lv-engine dt, .lv-inv-rows dt { color: var(--muted); }
+.lv-engine dd, .lv-inv-rows dd { margin: 0; text-align: right; font-weight: 600; color: var(--fg-strong); font-variant-numeric: tabular-nums; min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
+.lv-engine dd.ok { color: var(--hub-ok); }
+.lv-engine dd.bad { color: var(--hub-bad); }
+.lv-inv-rows .sum { border-bottom: 0; font-weight: 700; }
+.lv-inv-h { font-size: 14px; font-weight: 700; color: var(--fg-strong); margin-bottom: 2px; }
+.lv-tip { margin: 6px 0 0; font-size: 13px; color: var(--muted); line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .lv-nums { grid-template-columns: 1fr; } .lv-concl { font-size: 18px; } }

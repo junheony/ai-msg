@@ -104,6 +104,8 @@ export type HubSection =
   | { kind: 'board'; title: string; note?: string; open?: boolean; /** 정하실 일 right under the conclusion (and hidden when empty) instead of last. */ decideFirst?: boolean; rows: { name: string; stage: string; tone: 'ok' | 'warn' | 'bad' | 'info'; conclusion: string; numbers: { text: string; stale?: string }[]; next: string; decide: string }[] }
   /** 진행 기록 표: one line per task, newest first; `running` rows form their own group on top; each row unfolds to its details. */
   | { kind: 'log'; title: string; note?: string; open?: boolean; rows: { at: string; title: string; result: string; tone: 'ok' | 'warn' | 'bad' | 'info'; numbers: string[]; running?: boolean; detail: { label: string; value: string }[] }[] }
+  /** QUANT 실계좌 LIVE card: its own look (badge, border) so real money never reads as paper. `real` = the engine sends real orders; missing numbers carry `missing` and read 「수집 전」. */
+  | { kind: 'live'; title: string; note?: string; open?: boolean; real: boolean; badge: string; /** 「데이터 멈춤」 line, empty when fresh. */ warn: string; conclusion: string; nums: { label: string; value: string; sub: string; missing: boolean }[]; engine: { state: string; tone: 'ok' | 'bad' | 'warn'; reason: string; uptime: string }; inventory: { rows: [string, string][]; total: string; tip: string } | null }
   | { kind: 'raw'; title: string; note?: string; open?: boolean; href: string; embed?: boolean };
 
 /** What a mode page says, in the order the template shows it: state line, decision line, KPIs, then drill-down. */

@@ -472,7 +472,7 @@ describe('QUANT current research', () => {
     const feed = { as_of: new Date(NOW_G1 - 60_000).toISOString(), groups: [{ key: 'claude', title: 'Claude', note: '', items: [{ name: '작업', status: '진행중', agent: 'Claude Code', account: 'b', start_kst: '2026-11-08 23:00', what: '한 일', result: '진행 중', evidence: '~/jobs/x' }] }] };
     const m = await collectQuant(rdeps({ files: { '.local/state/quant_agent_cards.json': JSON.stringify(feed) } }));
     expect(m.page!.sections.map((x) => x.title)).not.toContain('IOC 진단 작업 — 11/08 묶음');
-    expect(m.page!.sections.slice(0, 3).map((x) => x.kind)).toEqual(['text', 'table', 'text']); // 빗썸 이벤트 자료 대기 · 친구 봇 표 · IOC 한 줄
+    expect(m.page!.sections.slice(0, 4).map((x) => x.kind)).toEqual(['live', 'text', 'table', 'text']); // 실계좌 LIVE 카드 · 빗썸 이벤트 자료 대기 · 친구 봇 표 · IOC 한 줄
     expect(JSON.stringify(m.page!.sections)).not.toMatch(/independent tape missing|worker\.pid|\/mnt\/|\/home\/|\d{8}/);
   });
 
@@ -480,10 +480,11 @@ describe('QUANT current research', () => {
     const dash = { generated_at: new Date(NOW_G1 - 30_000).toISOString(), strategy: { stage: '모의 운용', headline: '진행 중', key_numbers: [], next_step: '점검', owner_decisions: ['계정 추가 여부'] }, accounts: [{ name: '계정 1', week_volume_krw: 1e9, status: '정상' }, { name: '계정 2', week_volume_krw: 2e9, status: '정상' }], log: [{ ts: new Date(NOW_G1 - 60_000).toISOString(), text: '시작' }] };
     const m = await collectQuant(rdeps({ files: { 'jobs/bithumb-volmax-20261112/out/dashboard_v2.json': JSON.stringify({ ...dash, schema_version: 2 }) } }));
     const secs = m.page!.sections;
-    expect(secs.slice(0, 4).map((x) => x.kind)).toEqual(['table', 'table', 'text', 'table']); // 이벤트 표 · 친구 봇 표 · IOC 한 줄 · 접힌 상세
-    expect(secs[0]).toMatchObject({ title: expect.stringContaining('빗썸 수수료 이벤트'), open: true });
-    expect((secs[0] as { rows: string[][] }).rows).toHaveLength(1 + 1); // 갈래 없음 한 줄 + 전체 합계
-    expect(secs[2]).toMatchObject({ kind: 'text', title: '빗썸 IOC', open: true });
+    expect(secs.slice(0, 5).map((x) => x.kind)).toEqual(['live', 'table', 'table', 'text', 'table']); // 실계좌 LIVE 카드 · 이벤트 표 · 친구 봇 표 · IOC 한 줄 · 접힌 상세
+    expect(secs[0]).toMatchObject({ kind: 'live', title: '실계좌 LIVE · Han', open: true });
+    expect(secs[1]).toMatchObject({ title: expect.stringContaining('빗썸 수수료 이벤트'), open: true });
+    expect((secs[1] as { rows: string[][] }).rows).toHaveLength(1 + 1); // 갈래 없음 한 줄 + 전체 합계
+    expect(secs[3]).toMatchObject({ kind: 'text', title: '빗썸 IOC', open: true });
     expect(m.page!.decision).toContain('판돈 입금 후 이벤트가 적용되면 실거래 시작');
     expect(m.page!.decision).not.toContain('계정 추가 여부'); // the data file's own owner_decisions no longer drive the screen
     expect(m.page!.headline).toMatch(/오늘 모의/);
@@ -516,7 +517,7 @@ describe('QUANT current research', () => {
     const feed = { as_of: new Date(NOW_G1 - 60_000).toISOString(), groups: [{ key: 'claude', title: 'Claude', note: '', items: [{ name: '작업', status: '진행중', agent: 'Claude Code', account: 'b', start_kst: '2026-11-08 23:00', what: '한 일', result: '진행 중', evidence: '~/jobs/x' }] }] };
     const m = await collectQuant(rdeps({ files: { '.local/state/quant_agent_cards.json': JSON.stringify(feed) } }));
     const titles = m.page!.sections.map((x) => x.title);
-    expect(titles.slice(0, 3)).toEqual(['빗썸 수수료 이벤트', '친구 봇 현황 (4개)', '빗썸 IOC']);
+    expect(titles.slice(0, 4)).toEqual(['실계좌 LIVE · Han', '빗썸 수수료 이벤트', '친구 봇 현황 (4개)', '빗썸 IOC']);
     expect(titles.indexOf('전략 현황판')).toBeGreaterThan(2); // the board and the log sit below the two lead blocks, folded
     const log = section(m.page!.sections, /^진행 기록$/) as Extract<HubSection, { kind: 'log' }>;
     expect(log.open).toBe(false);

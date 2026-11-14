@@ -296,6 +296,41 @@ export function KvGrid({ s }: { s: Extract<HubSection, { kind: 'kvgrid' }> }) {
   );
 }
 
+type LiveSec = Extract<HubSection, { kind: 'live' }>;
+
+/** 실계좌 LIVE card: badge + stale warning, one conclusion line, ≤5 key numbers, engine state, inventory. Real and test look different at a glance (data-real). */
+export function LiveCard({ s }: { s: LiveSec }) {
+  return (
+    <div className={`lv-card ${s.real ? 'real' : 'test'}${s.warn ? ' stale' : ''}`} data-testid="live-card" data-real={s.real ? 'true' : 'false'}>
+      <div className="lv-top"><span className={`lv-badge ${s.real ? 'real' : 'test'}`} data-testid="live-badge">{s.badge}</span>{s.warn && <span className="lv-warn" role="alert">{s.warn}</span>}</div>
+      <p className="lv-concl">{s.conclusion}</p>
+      {s.nums.length > 0 && (
+        <div className="lv-nums">
+          {s.nums.map((n) => (
+            <div key={n.label} className={`lv-num${n.missing ? ' missing' : ''}`}>
+              <span className="lv-l">{n.label}</span><b className="lv-v">{n.value}</b>{n.sub && <span className="lv-s">{n.sub}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+      <dl className="lv-engine">
+        <div><dt>엔진 상태</dt><dd className={s.engine.tone}>{s.engine.state}{s.engine.reason ? ` — ${s.engine.reason}` : ''}</dd></div>
+        <div><dt>가동 시간</dt><dd>{s.engine.uptime}</dd></div>
+      </dl>
+      {s.inventory && (
+        <div className="lv-inv">
+          <div className="lv-inv-h">재고 평가 (코인별, 원화)</div>
+          <dl className="lv-inv-rows">
+            {s.inventory.rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+            <div className="sum"><dt>합계</dt><dd>{s.inventory.total}</dd></div>
+          </dl>
+          <p className="lv-tip">{s.inventory.tip}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 type BoardSec = Extract<HubSection, { kind: 'board' }>;
 type LogSec = Extract<HubSection, { kind: 'log' }>;
 
