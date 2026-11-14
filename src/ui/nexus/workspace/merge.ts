@@ -14,7 +14,7 @@ export type Row = {
   px: number | null; chg: number | null; vol: number | null; priceReason: string | null;
   grade: string | null; score: number | null; crimeReason: string | null; riskN: number;
   teamPct: number | null; /** 팀% 분해(총공급 기준) — 바스켓 구성(팀/락·베스팅/내부자) 또는 지도 칩(팀·금고만) */ teamBreak: { team: number | null; lock: number | null; insider: number | null; mm: number | null; src: 'bubble' | 'basket' } | null; cexPct: number | null; dwfPct: number | null; drivePct: number | null; mmPct: number | null; dormantPct: number | null;
-  /** 30일 팀 묶음 → 거래소+DEX % */ team30: number | null;
+  /** 30일 팀 묶음 → 거래소+DEX % */ team30: number | null; /** 그 중 거래소만 % */ team30Cex: number | null; /** 지도 운전 칩 지갑 수 */ driveN: number | null;
   dwfTier: string | null; held: boolean; isFinale: boolean;
   spine: { ts: number | null; title: string | null; tier: string | null; watcher: string | null; reason: string | null } | null;
   tags: string[]; tagReason: string | null;
@@ -33,7 +33,7 @@ export function mergeRows(src: { watch?: any; bubble?: any; team?: any; basket?:
     const k = up(sym); let r = map.get(k);
     if (!r) {
       r = { sym: k, chains: [], chain: null, ca: null, verdict: null, verdictSrc: null, verdictSub: null, px: null, chg: null, vol: null, priceReason: null, grade: null, score: null, crimeReason: null, riskN: 0,
-        teamPct: null, teamBreak: null, cexPct: null, dwfPct: null, drivePct: null, mmPct: null, dormantPct: null, team30: null, dwfTier: null, held: false, isFinale: false, spine: null, tags: [], tagReason: null, lastAlert: null,
+        teamPct: null, teamBreak: null, cexPct: null, dwfPct: null, drivePct: null, mmPct: null, dormantPct: null, team30: null, team30Cex: null, driveN: null, dwfTier: null, held: false, isFinale: false, spine: null, tags: [], tagReason: null, lastAlert: null,
         teamStatus: null, teamLine: null, teamCex7: null, teamDex7: null, basketStatus: null, basketTier: null, basketAct: null, basketVerdictDate: null, basketStale: null, basketHoldAge: null, ts: null, tsSrc: null, in: { watch: false, bubble: false, team: false, basket: false } };
       map.set(k, r);
     }
@@ -53,6 +53,7 @@ export function mergeRows(src: { watch?: any; bubble?: any; team?: any; basket?:
       r.teamPct = isNum(cp.team) && cp.team > 0 ? cp.team : null; r.cexPct = isNum(cp.cex) && cp.cex > 0 ? cp.cex : null;
       if (r.teamPct !== null) r.teamBreak = { team: r.teamPct, lock: null, insider: null, mm: isNum(cp.mm) && cp.mm > 0 ? cp.mm : null, src: 'bubble' }; r.dwfPct = isNum(cp.dwf) ? cp.dwf : null; r.drivePct = isNum(cp.drive) ? cp.drive : null; r.mmPct = isNum(cp.mm) ? cp.mm : null; r.dormantPct = isNum(cp.dormant) ? cp.dormant : null;
       r.team30 = isNum(ch.team30_cex) || isNum(ch.team30_dex) ? (ch.team30_cex || 0) + (ch.team30_dex || 0) : null;
+      r.team30Cex = isNum(ch.team30_cex) ? ch.team30_cex : null; r.driveN = isNum(ch.drive_n) ? ch.drive_n : null;
       if (isNum(ch.ts)) { r.ts = ch.ts; r.tsSrc = 'bubble'; }
     }
   }
@@ -110,6 +111,34 @@ export function filterRows(rows: Row[], o: { q?: string; pick?: Pick; verdict?: 
     return true;
   });
 }
+/** 판정 근거 한 줄 — 목록 응답(/api/v2/bubble/list)에 있는 칩만으로 판정 규칙(redo.py 367-388)을 되짚는다.
+ *  · 분배 문턱은 30일 0.1% → 0.5% 미만이면 '소량' 표시(판정은 그대로, 크기를 같이 보여 줌)
+ *  · 운전은 '온체인 운전 칩 ≥0.5%' 일 때만 새로 나온다 → 칩이 0.5% 미만이면 이전 판정(10-19 바스켓 시장 미시구조) 이월이 규칙상 확실
+ *  · 운전 줄에 팀→거래소 0.5% 이상이 같이 있으면 '분배 신호 같이 있음' — 운전 덮어쓰기가 분배를 가린다 */
+export const SMALL_PCT = 0.5;
+export type Evidence = { line: string; flag: '소량' | '이월' | '분배 겹침' | null; conf: '확인' | '추정' | null; title: string };
+export function verdictEvidence(r: Row): Evidence | null {
+  if (!r.verdict) return null;
+  if (r.verdictSrc === 'basket') return { line: '바스켓 딱지' + (r.basketVerdictDate ? ` ${r.basketVerdictDate}` : ''), flag: null, conf: '추정', title: '보유자 지도에 없음 — 10-19 바스켓 판정 딱지(10-20 이후 갱신 없음)' };
+  const t30 = r.team30, p = (x: number | null) => fmtPct(x, 2);
+  switch (r.verdict) {
+    case '분배': {
+      if (t30 == null || t30 === 0) return { line: 'MM 순유출 또는 7일 이동', flag: null, conf: '추정', title: '30일 팀→거래소·DEX 없음 — 7일 이동(≥0.05%) 또는 MM 순유출(≥0.5%) 규칙. 수치는 줄을 눌러 상세' };
+      const small = t30 < SMALL_PCT;
+      return { line: `30일 팀→ ${p(t30)}`, flag: small ? '소량' : null, conf: '확인', title: `팀 묶음이 30일간 거래소 ${p(r.team30Cex)} · DEX ${p(t30 - (r.team30Cex || 0))} 로 보냄(총공급 기준). 분배 문턱 0.1%${small ? ' — 0.5% 미만 소량' : ''}` };
+    }
+    case '운전': {
+      const d = r.drivePct, carried = d == null || d < SMALL_PCT;
+      const base = carried ? `이월 · 온체인 운전 ${p(d)}` : `온체인 운전 ${p(d)}${r.driveN ? ` · 지갑 ${r.driveN}` : ''}`;
+      if (t30 != null && t30 >= SMALL_PCT) return { line: `${base} · 팀→ ${p(t30)}`, flag: '분배 겹침', conf: carried ? '추정' : '확인', title: `운전 판정이 덮어써 분배 신호(30일 팀→거래소·DEX ${p(t30)})가 가려져 있다${carried ? ' · 운전은 이전 판정 이월' : ''}` };
+      return { line: carried ? `온체인 운전 ${p(d)}` : base, flag: carried ? '이월' : null, conf: carried ? '추정' : '확인', title: carried ? `온체인 운전 칩 ${p(d)}(0.5% 미만) — 규칙상 이전 판정(10-19 바스켓 시장 미시구조)을 이어받은 운전. 새 온체인 근거 아님` : '운전 지갑 묶음이 쥔 공급(총공급 기준) ≥0.5% + 높은 신뢰 지갑' };
+    }
+    case '매집': return { line: t30 ? `30일 팀→ ${p(t30)}` : '팀 인출·매집 지갑 순유입', flag: null, conf: '추정', title: '팀 인출 − 30일 팀→ ≥0.5% 또는 매집 지갑 순유입 ≥0.5%. 수치는 상세' };
+    default: return { line: t30 == null ? '30일 팀 이동 미측정' : t30 ? `30일 팀→ ${p(t30)}` : '30일 팀 이동 0', flag: null, conf: t30 == null ? null : '확인', title: '분배·매집·운전 문턱 미달' };
+  }
+}
+/** 화면에 보이는 줄 중 가격·크라임 점수가 있는 수 — 커버리지 한 줄 */
+export function coverageOf(rows: Row[]) { return { n: rows.length, px: rows.filter((r) => r.px != null).length, score: rows.filter((r) => r.score != null || !!r.grade).length }; }
 export type SortKey = 'sym' | 'verdict' | 'px' | 'chg' | 'vol' | 'score' | 'teamPct' | 'cexPct' | 'team30' | 'spine' | 'alert' | 'ts';
 export const SORT_KO: Record<SortKey, string> = { sym: '종목', verdict: '판정', px: '현재가', chg: '24H', vol: '거래대금', score: '점수', teamPct: '팀%', cexPct: '거래소%', team30: '30일 팀→거래소·DEX', spine: '척추', alert: '알림', ts: '자료' };
 const VORD: Record<string, number> = { 운전: 0, 분배: 1, 매집: 2, 방치: 3, 멈춤: 4 };

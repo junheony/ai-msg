@@ -70,10 +70,12 @@ describe('코인 작업대 목록(A)', () => {
     const aria = screen.getAllByTestId('coin-row').find((r) => r.getAttribute('data-sym') === 'ARIA')!;
     expect(within(aria).getByText('운전')).toBeTruthy();
     expect(within(aria).getByText('B · 61')).toBeTruthy();
+    expect(within(aria).queryByText('Seed')).toBeNull(); // 바이낸스 라벨은 '열 모두 보기' 뒤
+    fireEvent.click(screen.getByTestId('wide-toggle'));
     expect(within(aria).getByText('Seed')).toBeTruthy();
     const ain = screen.getAllByTestId('coin-row').find((r) => r.getAttribute('data-sym') === 'AIN')!;
     expect(within(ain).getAllByText('미측정').length).toBeGreaterThan(0); // 판정·팀%·거래소%
-    expect(within(ain).getByText(/가격 못 잼 · 가격판 실패/)).toBeTruthy();
+    expect(ain.querySelector('[title="가격 못 잼 · 가격판 실패"]')?.textContent).toBe('—'); // 빈 칸은 — + 이유 툴팁(0 아님)
     expect(within(ain).getByText('막판')).toBeTruthy();
     const zzz = screen.getAllByTestId('coin-row').find((r) => r.getAttribute('data-sym') === 'ZZZ')!;
     expect(within(zzz).getAllByText('감시 밖').length).toBeGreaterThan(0);
@@ -161,8 +163,9 @@ describe('코인 작업대 상세(B)', () => {
     const texts = Array.from(tds).map((t) => t.textContent || '');
     expect(texts.some((t) => t.startsWith('41.7%') && /락 4\.9%/.test(t))).toBeTruthy(); // 팀 36.84 + 락 4.86 = 총공급 기준
     expect(texts.some((t) => /^0(\.0+)?%/.test(t))).toBeFalsy();
-    expect(texts.filter((t) => t.startsWith('미측정')).length).toBeGreaterThan(0);
-    expect(home.textContent).toMatch(/b 10-20/); // 딱지 판정일
+    expect(texts.filter((t) => t.startsWith('—')).length).toBeGreaterThan(0); // 미측정 = — (0% 아님)
+    expect(home.querySelector('td.num[title^="거래소 라벨 지갑 없음"]')?.textContent).toMatch(/^—/);
+    expect(home.textContent).toMatch(/딱지 10-20/); // 딱지 판정일
     expect(home.textContent).toMatch(/딱지 \d+일 정체/);
     expect(screen.getByText(/basket_verdicts_20261019\.json/)).toBeTruthy(); // 읽는 법 배너
     fireEvent.click(home);
@@ -188,6 +191,29 @@ describe('코인 작업대 상세(B)', () => {
     for (const t of ['막힌 경로', '실행', '크라임 포렌식']) expect(screen.getAllByText(t).length).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByTestId('coin-row').find((r) => r.getAttribute('data-sym') === 'ARIA')!);
     await waitFor(() => expect(screen.getByTestId('team-meta').textContent).toMatch(/창 7일 · 라벨 스냅샷 11-05/));
+  });
+  it('운전 종목 표: 0 건 칩 숨김 · 칩 숫자 = 표 줄 수 · 판정 근거 줄 · 기본 열에 잘리는 열 없음', async () => {
+    render(<Workspace />);
+    await waitFor(() => expect(screen.getAllByTestId('coin-row').length).toBeGreaterThanOrEqual(5));
+    const vchips = within(screen.getByTestId('chips-verdict')).getAllByRole('button');
+    const shown = vchips.map((b) => b.getAttribute('data-v'));
+    expect(shown).not.toContain('매집'); // 예시 자료에 매집 0 건
+    for (const b of vchips) expect(Number(b.querySelector('.mut')!.textContent)).toBeGreaterThan(0);
+    for (const b of vchips) {
+      const n = Number(b.querySelector('.mut')!.textContent);
+      fireEvent.click(b);
+      await waitFor(() => expect(screen.queryAllByTestId('coin-row').length + (screen.queryByText(/관측 없음 \d+종 펼치기/) ? Number((screen.queryByText(/관측 없음 (\d+)종/)!.textContent || '').match(/(\d+)종/)![1]) : 0)).toBe(n));
+      fireEvent.click(b);
+    }
+    const aria = screen.getAllByTestId('coin-row').find((r) => r.getAttribute('data-sym') === 'ARIA')!;
+    expect(within(aria).getByTestId('verdict-flag').textContent).toBe('이월');
+    expect(within(aria).getByTestId('verdict-ev').textContent).toMatch(/온체인 운전 0\.00%/);
+    expect(screen.getByTestId('coverage').textContent).toMatch(/가격 \d+\/\d+/);
+    const heads = Array.from(document.querySelectorAll('table.ws-tbl thead th')).map((t) => t.textContent);
+    expect(heads).not.toContain('척추'); expect(heads).not.toContain('바이낸스 라벨');
+    fireEvent.click(screen.getByTestId('wide-toggle'));
+    const wideHeads = Array.from(document.querySelectorAll('table.ws-tbl thead th')).map((t) => t.textContent);
+    for (const h of ['디떱', '척추', '바이낸스 라벨', '거래대금', '알림']) expect(wideHeads).toContain(h);
   });
   it('?legacy=1 → 옛 종목 화면 + 띠', async () => {
     window.history.replaceState(null, '', '/?hub=nexus&nx=%2Fcoins%3Flegacy%3D1');

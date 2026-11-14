@@ -41,7 +41,8 @@
 .v2 details.ws-fold>summary::before{content:'▸ ';color:var(--v2-mut)}
 .v2 details.ws-fold[open]>summary::before{content:'▾ '}
 .v2 .ws-tblw{overflow-x:auto;margin:6px -4px 0;padding:0 4px}
-.v2 table.ws-tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:14px;min-width:1240px}
+.v2 table.ws-tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:14px;min-width:980px}
+.v2 table.ws-tbl.wide{min-width:1480px}
 .v2 .ws-tbl th{position:sticky;top:0;z-index:1;background:var(--v2-panel);text-align:left;font-weight:600;color:var(--v2-mut);padding:8px 10px;border-bottom:1px solid var(--v2-line);white-space:nowrap;cursor:pointer;user-select:none}
 .v2 .ws-tbl th.on{color:var(--v2-tx)}
 .v2 .ws-tbl th.num,.v2 .ws-tbl td.num{text-align:right;font-variant-numeric:tabular-nums}
@@ -105,3 +106,28 @@
 .v2 .ws-big{font-size:17px;line-height:1.5}
 .v2 .ws-mid{font-size:16px;margin:6px 0}
 .v2 .ws-lnk{font-size:13px;color:var(--v2-acc)}
+
+/* 운전 종목 표 정리(11-14): 판정 근거 한 줄 · 칩 두 묶음 · 커버리지 한 줄 */
+.v2 .ws-filt{display:grid;grid-template-columns:1fr;gap:8px;margin:4px 0 6px}
+.v2 .ws-fg{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.v2 .ws-fl{font-size:13px;color:var(--v2-dim);min-width:30px}
+.v2 .ws-fr{gap:6px}
+.v2 .ws-q{cursor:text;min-width:160px;flex:0 1 220px}
+.v2 .ws-cov{font-size:13px;color:var(--v2-mut);margin:2px 0 4px;line-height:1.45}
+.v2 .ws-tbl td.vd{min-width:190px;max-width:280px}
+.v2 .ws-tbl td.vd .sub.ev{color:var(--v2-tx);opacity:.82;max-width:280px;white-space:normal;overflow:visible}
+.v2 .ws-tbl .cf{font-style:normal;font-size:11.5px;margin-left:6px;padding:0 4px;border-radius:4px;border:1px solid var(--v2-line);color:var(--v2-dim)}
+.v2 .ws-tbl .cf.c-확인{color:var(--v2-ok);border-color:color-mix(in srgb,var(--v2-ok) 45%,transparent)}
+.v2 .ws-tbl .cf.c-추정{color:var(--v2-warn);border-color:color-mix(in srgb,var(--v2-warn) 45%,transparent)}
+.v2 .ws-vd .flag{font-size:12px;font-weight:600;padding:0 5px;border-radius:4px;border:1px solid currentColor;opacity:.9}
+.v2 .ws-vd .flag.f-소량{color:var(--v2-mut)}
+.v2 .ws-vd .flag.f-이월{color:var(--v2-warn);border-style:dashed}
+.v2 .ws-vd .flag.f-분배{color:var(--v2-bad)}
+.v2 .ws-tbl .na{display:inline-block;min-width:1ch;cursor:help}
+.v2 .ws-tbl td.clip{min-width:130px;max-width:180px}
+.v2 .ws-tbl td.clip .sub,.v2 .ws-tbl td.clip .sub1{max-width:170px}
+.v2 .ws-tbl .sub1{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v2 .ws-tbl td.age{white-space:nowrap}
+.v2 .ws-tbl td.crm{white-space:nowrap}
+.v2 .ws-tbl td.tp .sub{white-space:normal;max-width:150px;margin-left:auto}
+@media (max-width:640px){.v2 .ws-tbl th:first-child,.v2 .ws-tbl td:first-child{position:sticky;left:0;z-index:2;background:var(--v2-panel);box-shadow:1px 0 0 var(--v2-line)}.v2 .ws-tbl td:first-child{max-width:132px;min-width:120px}}
