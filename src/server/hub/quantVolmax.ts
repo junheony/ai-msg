@@ -278,11 +278,19 @@ async function loadJson(deps: HubDeps, file: string): Promise<Record<string, unk
 
 /** Reads the 2nd-edition file fresh each call; only when that is missing or broken does it read the 1st-edition file (shown as 옛 자료). Any failure is the empty state, never a throw. */
 /**
- * 마지막으로 읽은 자료 (deps 별): 엔진이 파일을 다시 쓰는 순간 한 번 못 읽었다고 실계좌 머리가 「모의 · 수집 전」으로
- * 깜박이지 않게, LAST_GOOD_MS 안에서는 직전 자료로 그린다. 오래됐는지는 자료 안의 시각으로 따로 경고한다.
+ * 마지막으로 읽은 자료 (deps 별): 실계좌 머리가 「모의 · 수집 전」으로 깜박이지 않게 LAST_GOOD_MS 안에서는 직전 것을 쓴다.
+ * 두 경우: 파일을 다시 쓰는 순간 못 읽음(직전 자료 전체), 모의 엔진이 `han` 없이 같은 파일을 다시 씀(직전 `han` 만,
+ * 2026-11-15 확인 — 1분마다 12KB/22KB 가 번갈아 씀). 오래됐는지는 `han` 안의 시각으로 hanSection 이 따로 경고한다.
  */
 const lastGood = new WeakMap<HubDeps, { at: number; data: Record<string, unknown>; v1: boolean }>();
+const lastHan = new WeakMap<HubDeps, { at: number; han: unknown }>();
 export const LAST_GOOD_MS = 180_000;
+
+function withHan(deps: HubDeps, data: Record<string, unknown>, now: number): Record<string, unknown> {
+  if (isObj(data.han)) { lastHan.set(deps, { at: now, han: data.han }); return data; }
+  const h = lastHan.get(deps);
+  return h && now - h.at <= LAST_GOOD_MS ? { ...data, han: h.han } : data;
+}
 
 export async function readVolmax(deps: HubDeps, now: number): Promise<VolmaxRead> {
   const fallback = (reason: string): VolmaxRead => {
@@ -291,9 +299,9 @@ export async function readVolmax(deps: HubDeps, now: number): Promise<VolmaxRead
   };
   try {
     const v2 = await loadJson(deps, VOLMAX_FILE);
-    if (v2 && v2.schema_version === 2) { lastGood.set(deps, { at: now, data: v2, v1: false }); return volmaxSections(v2, now); }
+    if (v2 && v2.schema_version === 2) { const d = withHan(deps, v2, now); lastGood.set(deps, { at: now, data: d, v1: false }); return volmaxSections(d, now); }
     const v1 = await loadJson(deps, VOLMAX_FILE_V1);
-    if (v1) { lastGood.set(deps, { at: now, data: v1, v1: true }); return volmaxSections(v1, now, true); }
+    if (v1) { const d = withHan(deps, v1, now); lastGood.set(deps, { at: now, data: d, v1: true }); return volmaxSections(d, now, true); }
     return fallback('자료 파일이 아직 없거나 읽지 못했습니다. 잠시 뒤 다시 확인합니다.');
   } catch { return fallback('자료를 읽지 못했습니다. 잠시 뒤 다시 확인합니다.'); }
 }

@@ -286,6 +286,14 @@ describe('실계좌 머리가 깜박이지 않게 (파일을 다시 쓰는 순�
     const gone = await readVolmax(d, NOW + LAST_GOOD_MS + 1);
     expect(gone.live[0]).toMatchObject({ kind: 'live', real: false });
     expect(gone.accounts).toBe(0);
+    // 모의 엔진이 han 없이 같은 파일을 다시 써도 3분 안에서는 직전 han 으로 (12KB/22KB 번갈아 쓰기)
+    raw = JSON.stringify({ ...data([acct(1, 1e9)]), han });
+    await readVolmax(d, NOW + 400_000);
+    raw = JSON.stringify(data([acct(1, 1e9), acct(2, 1e9)]));
+    const paperOnly = await readVolmax(d, NOW + 460_000);
+    expect(paperOnly.live[0]).toMatchObject({ kind: 'live', real: true });
+    expect(paperOnly.accounts).toBe(2); // 모의 숫자는 새 파일 그대로
+    expect((await readVolmax(d, NOW + 400_000 + LAST_GOOD_MS + 1)).live[0]).toMatchObject({ kind: 'live', real: false });
     // 다른 deps(다른 서버 · 테스트)에는 새지 않는다
     expect((await readVolmax({ readText: async () => null, home: '/x' } as unknown as HubDeps, NOW)).accounts).toBe(0);
   });
