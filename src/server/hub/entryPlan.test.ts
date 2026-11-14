@@ -38,6 +38,14 @@ describe('freeze rules', () => {
     expect(advanceSetup(f(), [inProgress], T0 + FOUR_H_MS).status).toBe('pending');
     expect(advanceSetup(f(), [inProgress, bar(c + 2 * FOUR_H_MS, 0.12, 0.099, 0.105)], T0 + 2 * FOUR_H_MS).status).toBe('triggered');
   });
+  it('2026-11-15 fixes: the fill bar can stop a limit but not reach its target; a bar from the expiry on expires before it can invalidate', () => {
+    const c = lastClosedBarClose(T0), f = () => freezeScenario(row(), LONG, T0, 0.11);
+    expect(advanceSetup(f(), [bar(c + 2 * FOUR_H_MS, 0.12, 0.085, 0.105)], T0 + 2 * FOUR_H_MS).status).toBe('stopped'); // touch and stop in one bar
+    const g = advanceSetup(f(), [bar(c + 2 * FOUR_H_MS, 0.14, 0.099, 0.12)], T0 + 2 * FOUR_H_MS); // its high 0.14 may predate the fill
+    expect(g.status).toBe('triggered'); expect(g.t1Hit).toBe(false);
+    const late = f();
+    expect(advanceSetup(late, [bar(late.expiresAt + FOUR_H_MS, 0.12, 0.08, 0.085)], late.expiresAt + FOUR_H_MS).status).toBe('expired');
+  });
   it('close_reclaim still triggers on the close of the bar in progress (a close is after the freeze)', () => {
     const c = lastClosedBarClose(T0), g = freezeScenario(row(), LONG, T0, 0.09);
     expect(g.triggerType).toBe('close_reclaim');
@@ -45,7 +53,7 @@ describe('freeze rules', () => {
   });
   it('a triggered setup: the stop wins inside one bar, then t2 ends it', () => {
     const c = lastClosedBarClose(T0);
-    const t = () => { const f = freezeScenario(row(), LONG, T0, 0.11); f.status = 'triggered'; return f; };
+    const t = () => { const f = freezeScenario(row(), LONG, T0, 0.11); f.status = 'triggered'; f.statusAt = c; return f; }; // filled at the close of bar c
     expect(advanceSetup(t(), [bar(c + FOUR_H_MS, 0.16, 0.08, 0.12)], T0).status).toBe('stopped');
     const f = advanceSetup(t(), [bar(c + FOUR_H_MS, 0.14, 0.1, 0.13)], T0);
     expect(f.status).toBe('triggered'); expect(f.t1Hit).toBe(true);

@@ -21,6 +21,7 @@ import type { CycleService } from './entryCycle';
 import { CYCLE_SYMBOL_RE } from './entryCycle';
 import type { EntryUniverseCounts, FrozenDir, FrozenMeta, FrozenSetup, FrozenTrigger } from '../../shared/entry-plan';
 import { DEFAULT_MIN_R, passesMinR } from '../../shared/entry-plan';
+import type { FrozenAudit } from '../../shared/paperbook';
 
 export const ENTRY_PLAN_PREFIX = '/api/hub/entry';
 export const ENTRY_CYCLE_PREFIX = '/api/hub/entry/cycle';
@@ -28,6 +29,8 @@ export const FOUR_H_MS = 4 * 3_600_000;
 export const FREEZE_EXPIRY_BARS = 6;
 /** A triggered setup still open after this many bars is closed as expired, so a dead trade cannot hold its slot forever. */
 export const TRIGGERED_MAX_BARS = 30;
+/** How long after `expiresAt` a pending setup waits for its last bar's klines before it expires without them. */
+export const EXPIRY_GRACE_MS = 3_600_000;
 export const ZONE_MATCH_ATR = 0.25;
 /** The finder drops levels within this many ATR of the price; a frozen level missing inside it says nothing about the zone. */
 const NEAR_EXCL_ATR = 0.35;
@@ -110,13 +113,21 @@ export function advanceSetup(f: FrozenSetup, bars: readonly Bar[], now: number):
     const closeAt = open + FOUR_H_MS;
     if (closeAt <= f.checkedTo) continue;
     if (f.status === 'pending') {
-      if (closeBeyond(f, close)) f.status = 'invalidated';
-      else if (open >= f.expiresAt) f.status = 'expired';
+      // the window first: a bar that opens after the expiry can neither invalidate nor trigger the setup
+      if (open >= f.expiresAt) f.status = 'expired';
+      else if (closeBeyond(f, close)) f.status = 'invalidated';
       // a limit touch counts only on a bar that opened at/after the freeze: the bar in progress at `createdAt` holds prices from before the card existed (liveTouch covers its rest)
-      else if (f.triggerType === 'zone_touch' ? open >= f.createdAt && (f.dir === 'LONG' ? low <= f.entry : high >= f.entry) : (f.dir === 'LONG' ? close > f.entry : close < f.entry)) { f.status = 'triggered'; f.statusAt = closeAt; }
+      else if (f.triggerType === 'zone_touch' ? open >= f.createdAt && (f.dir === 'LONG' ? low <= f.entry : high >= f.entry) : (f.dir === 'LONG' ? close > f.entry : close < f.entry)) {
+        f.status = 'triggered'; f.statusAt = closeAt;
+        // a limit filled inside this bar can be stopped inside it too (the price crosses the entry before the stop); a close fill starts on the next bar
+        if (f.triggerType === 'zone_touch' && stopped(f.dir, high, low, f.sl)) f.status = 'stopped';
+      }
     } else if (f.status === 'triggered') {
+      // the bar the fill happened in (a live touch mid-bar): its high may predate the fill, so it can stop the trade but not reach a target
+      const fillBar = open < f.statusAt;
       if (stopped(f.dir, high, low, f.sl)) f.status = 'stopped';
-      else { targetFor(f, high, low); if (f.status === 'triggered' && closeAt >= f.signalBarClose + TRIGGERED_MAX_BARS * FOUR_H_MS) f.status = 'expired'; }
+      else if (!fillBar) targetFor(f, high, low);
+      if (f.status === 'triggered' && closeAt >= f.signalBarClose + TRIGGERED_MAX_BARS * FOUR_H_MS) f.status = 'expired';
     }
     f.checkedTo = closeAt;
     if (f.status !== 'pending' && f.status !== 'triggered') { f.statusAt = closeAt; return f; }
@@ -131,8 +142,14 @@ export function liveTouch(f: FrozenSetup, price: number, now: number): void {
   if (f.dir === 'LONG' ? price <= f.entry : price >= f.entry) { f.status = 'triggered'; f.statusAt = now; }
 }
 
-const metaOf = (f: FrozenSetup): FrozenMeta => ({ key: f.key, zoneId: f.zoneId, tf: f.tf, createdAt: f.createdAt, signalBarClose: f.signalBarClose, triggerType: f.triggerType, triggerPrice: f.triggerPrice, expiryBars: f.expiryBars, expiresAt: f.expiresAt, invalidation: f.invalidation, status: f.status, statusAt: f.statusAt, t1Hit: f.t1Hit });
-const scenarioOf = (f: FrozenSetup, minR: number): FinderScenario => ({ dir: f.dir, entry: f.entry, sl: f.sl, t1: f.t1, t2: f.t2, R1: f.R1, R2: f.R2, warn: f.warn, Rbest: Math.max(f.R1, f.R2 ?? 0), ok: passesMinR(f, minR), frozen: metaOf(f) });
+/** The 모의장부 v2 re-check of a frozen setup, when it has one (hub/paperbook.ts); read only. */
+export type AuditOf = (f: FrozenSetup) => FrozenAudit | undefined;
+const metaOf = (f: FrozenSetup, audit?: FrozenAudit): FrozenMeta => ({ key: f.key, zoneId: f.zoneId, tf: f.tf, createdAt: f.createdAt, signalBarClose: f.signalBarClose, triggerType: f.triggerType, triggerPrice: f.triggerPrice, expiryBars: f.expiryBars, expiresAt: f.expiresAt, invalidation: f.invalidation, status: f.status, statusAt: f.statusAt, t1Hit: f.t1Hit, ...(audit ? { audit } : {}) });
+/** 조건 충족 from the real fill once the re-check has one (a close-type card fills at the trigger bar's close, not at the zone). */
+const scenarioOf = (f: FrozenSetup, minR: number, auditOf?: AuditOf): FinderScenario => {
+  const a = auditOf?.(f);
+  return { dir: f.dir, entry: f.entry, sl: f.sl, t1: f.t1, t2: f.t2, R1: f.R1, R2: f.R2, warn: f.warn, Rbest: Math.max(f.R1, f.R2 ?? 0), ok: a?.pass ?? passesMinR(f, minR), frozen: metaOf(f, a) };
+};
 
 /**
  * Re-grade the finder's row on the R the card shows: `ok` = 1차 목표 순 R ≥ min_R (the finder's own is max(R1, R2) ≥ 2
@@ -146,9 +163,9 @@ export function gradeRow(row: FinderRow, minR: number = DEFAULT_MIN_R): FinderRo
 }
 
 /** The finder's row with every active frozen setup put in place of the live scenario of that direction. */
-export function decorateRow(row: FinderRow, active: readonly FrozenSetup[], minR: number = DEFAULT_MIN_R): FinderRow {
+export function decorateRow(row: FinderRow, active: readonly FrozenSetup[], minR: number = DEFAULT_MIN_R, auditOf?: AuditOf): FinderRow {
   if (row.error) return row;
-  const frozen = active.map((f) => scenarioOf(f, minR)), dirs = new Set(frozen.map((s) => s.dir));
+  const frozen = active.map((f) => scenarioOf(f, minR, auditOf)), dirs = new Set(frozen.map((s) => s.dir));
   const scenarios = [...frozen, ...(row.scenarios ?? []).filter((s) => !dirs.has(s.dir))];
   const rank = (s: FinderScenario): number => (s.frozen?.status === 'triggered' ? 2 : s.frozen ? 1 : 0);
   const best = frozen.length ? [...frozen].sort((a, b) => rank(b) - rank(a) || (b.Rbest - b.warn.length) - (a.Rbest - a.warn.length))[0]! : row.best ?? null;
@@ -226,6 +243,8 @@ export interface EntryPlanDeps {
   positions?: () => string[];
   /** The egress hosts' state, shown with the scan line. */
   egress?: () => EgressHost[];
+  /** The 모의장부 v2 re-check per frozen setup (real fill, net R, 소급 의심). Absent = the frozen numbers alone. */
+  audit?: AuditOf;
 }
 /** hub/binancePool.ts HostStatus, as the page gets it. */
 export interface EgressHost { id: string; label: string; via: 'direct' | 'socks'; state: 'ok' | 'backoff' | 'down' | 'idle'; used: number | null; cap: number; backoffUntil: number | null; lastError: string | null; lastOkAt: number | null; requests: number }
@@ -241,7 +260,11 @@ export interface EntryPlanSnapshot {
   prio: { positions: number; setups: number; lastTick: string[]; lastRotation: number; lastAt: number | null };
   /** Egress hosts for the public calls (empty when the pool is not wired). */ egress: EgressHost[];
 }
-export interface EntryPlanService { start(): void; stop(): void; tick(): Promise<void>; snapshot(symbols: readonly string[] | null): Promise<EntryPlanSnapshot> }
+export interface EntryPlanService {
+  start(): void; stop(): void; tick(): Promise<void>; snapshot(symbols: readonly string[] | null): Promise<EntryPlanSnapshot>;
+  /** Copies of every frozen setup this process knows (active + history), for readers like the paper book. Never a handle to write through. */
+  cards(): Promise<FrozenSetup[]>;
+}
 
 interface Persisted { active: FrozenSetup[]; history: FrozenSetup[] }
 interface RowsCache { v: 1; savedAt: number; cursor: number; ts: string; cfg: Record<string, number | string>; rows: FinderRow[]; prices: Record<string, number> }
@@ -385,7 +408,8 @@ export function createEntryPlanService(deps: EntryPlanDeps): EntryPlanService {
       for (const f of [...active]) {
         const p = prices.get(baseSym(f.sym));
         if (p !== undefined) liveTouch(f, p, t);
-        if (f.status === 'pending' && t >= f.expiresAt) { f.status = 'expired'; f.statusAt = f.expiresAt; retire(f); }
+        // a close-type setup can still trigger on the bar that closes at `expiresAt`: expire only once that bar was advanced (or an hour later if its klines never came)
+        if (f.status === 'pending' && t >= f.expiresAt && (f.checkedTo >= f.expiresAt || t >= f.expiresAt + EXPIRY_GRACE_MS)) { f.status = 'expired'; f.statusAt = f.expiresAt; retire(f); }
       }
       await save();
     } catch (e) { fail('', e); }
@@ -397,14 +421,15 @@ export function createEntryPlanService(deps: EntryPlanDeps): EntryPlanService {
     const keys = syms ? syms.map(baseSym) : [...new Set([...rows.keys(), ...active.map((f) => baseSym(f.sym))])];
     return keys.map((b): FinderRow | null => {
       const mine = active.filter((f) => baseSym(f.sym) === b), price = prices.get(b), row = rows.get(b);
-      if (!row) return mine.length ? decorateRow(frozenOnlyRow(b, mine, price), mine, minROf(cfg)) : null;
-      return decorateRow(price === undefined || row.error ? row : { ...row, price }, mine, minROf(cfg));
+      if (!row) return mine.length ? decorateRow(frozenOnlyRow(b, mine, price), mine, minROf(cfg), deps.audit) : null;
+      return decorateRow(price === undefined || row.error ? row : { ...row, price }, mine, minROf(cfg), deps.audit);
     }).filter((r): r is FinderRow => !!r);
   };
   return {
     start() { if (timer) return; void tick(); timer = setInterval(() => void tick(), TICK_MS); timer.unref?.(); },
     stop() { if (timer) clearInterval(timer); timer = null; },
     tick,
+    async cards() { await load(); return [...active, ...history].map((f) => structuredClone(f)); },
     async snapshot(symbols) {
       await load();
       const missing = (symbols ?? []).filter((s) => !rows.has(baseSym(s)));

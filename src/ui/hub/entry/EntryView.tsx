@@ -26,9 +26,10 @@ import { liveEntryApi, ENTRY_POLL_MS, type EntryApi } from './api';
 import { EntryChart, type ChartLine, type PlanLine } from './EntryChart';
 import {
   baseSymbolOf, bestNetR, buildEntryHash, COST_NOTE, egressHostLine, ema, entryCards, entryCounts, entryScanState, ENTRY_DEFAULTS, ENTRY_LAYERS, isEntryError, LAYER_KO, liveNetR, nearestVpZones, netR, noSetupReason, DEFAULT_MIN_R, parseEntryHash,
-  mergeBands, pickEntrySymbol, riskPct, rowStaleNote, splitCards, srSymbolOf, withLayer, wvBandsInRange, type ChartBand, type EntryCoin, type EntryFilter, type EntryHashState, type EntryRow, type EntryScenario, type EntryTf, type PriceBand,
+  mergeBands, pickEntrySymbol, refilled, shownNetR, riskPct, rowStaleNote, splitCards, srSymbolOf, withLayer, wvBandsInRange, type ChartBand, type EntryCoin, type EntryFilter, type EntryHashState, type EntryRow, type EntryScenario, type EntryTf, type PriceBand,
 } from './entryModel';
 import { FLOW_KO, fixFcv, type FcvFlowFeed } from './fcvFlow';
+import { PaperbookCard } from './PaperbookCard';
 import { ProposalsPanel } from './ProposalsPanel';
 import { usePolled } from './usePolled';
 import '../trading-tokens.css';
@@ -71,13 +72,14 @@ function Card({ row, on, href, gate, now }: { row: EntryRow; on: boolean; href: 
         </div>
         {b && (
           <div className="en-card-nums">
-            <span>진입 <b>{px(b.entry, row.price)}</b></span><span>손절 <b>{px(b.sl, row.price)}</b> <small>{pct(-(riskPct(b.entry, b.sl) ?? 0))}</small></span><span>1차 <b>{px(b.t1, row.price)}</b></span>{b.t2 !== null && <span>2차 <b>{px(b.t2, row.price)}</b></span>}
+            <span>진입 <b>{px(b.entry, row.price)}</b>{refilled(b) && <small> 실제 {px(b.frozen!.audit!.fillPx!, row.price)}</small>}</span><span>손절 <b>{px(b.sl, row.price)}</b> <small>{pct(-(riskPct(b.entry, b.sl) ?? 0))}</small></span><span>1차 <b>{px(b.t1, row.price)}</b></span>{b.t2 !== null && <span>2차 <b>{px(b.t2, row.price)}</b></span>}
           </div>
         )}
         <div className="en-card-meta">
           <span>ATR {pct(row.atr_pct, 1)}</span><span>RSI 4h {row.rsi4h?.toFixed(0) ?? '—'}</span>
           {stale && <span className="en-chip weak" data-testid="en-stale">{stale}</span>}
-          {b && !b.ok && <span className="en-chip weak">1차 순 {r(net)} · 조건 미충족</span>}
+          {b?.frozen?.audit?.backfill && <span className="en-chip warn" data-testid="en-backfill" title="카드가 생기기 전 가격으로 체결된 것으로 기록된 카드 (지정가형 23건 점검)">소급 의심</span>}
+          {b && !b.ok && <span className="en-chip weak">1차 순 {r(net)} · {b.frozen?.audit?.pass === false ? '실제 진입가 기준 탈락' : '조건 미충족'}</span>}
           {b?.warn.map((w) => <span key={w} className="en-chip warn">{w}</span>)}
         </div>
       </a>
@@ -101,17 +103,17 @@ function FreezeStrip({ f, price }: { f: FrozenMeta; price: number }) {
 function PlanCard({ s, coin, minR }: { s: EntryScenario; coin: EntryCoin; minR: number }) {
   const p = coin.price;
   const num = (label: string, v: number, sub: string, cls = '') => <div className={`en-pc-num ${cls}`}><dt>{label}</dt><dd>{px(v, p)}<small>{sub}</small></dd></div>;
-  const n1 = netR(s.dir, s.entry, s.sl, s.t1), n2 = s.t2 !== null ? netR(s.dir, s.entry, s.sl, s.t2) : null;
+  const n1 = shownNetR(s), n2 = s.t2 !== null ? netR(s.dir, s.entry, s.sl, s.t2) : null;
   const l1 = liveNetR(s, p, s.t1), l2 = s.t2 !== null ? liveNetR(s, p, s.t2) : null;
   return (
     <article className="en-pc" data-testid={`en-plan-${s.dir.toLowerCase()}`}>
       <div className="en-pc-head">
         <span className={`en-pc-dir ${s.dir.toLowerCase()}`}>{DIR_KO[s.dir]}</span>
         <span className="en-pc-state">{s.frozen ? STATUS_KO[s.frozen.status] : '고정 전'}</span>
-        <span className="en-pc-gate">{s.ok ? <span className="en-chip ok">1차 순 R ≥ {minR}</span> : <span className="en-chip weak">1차 순 {r(n1)} 미충족</span>}{s.warn.map((w) => <span key={w} className="en-chip warn">{w}</span>)}</span>
+        <span className="en-pc-gate">{s.ok ? <span className="en-chip ok">1차 순 R ≥ {minR}</span> : <span className="en-chip weak">1차 순 {r(n1)} {s.frozen?.audit?.pass === false ? '· 실제 진입가 기준 탈락' : '미충족'}</span>}{s.frozen?.audit?.backfill && <span className="en-chip warn" data-testid="en-pc-backfill">소급 의심</span>}{s.warn.map((w) => <span key={w} className="en-chip warn">{w}</span>)}</span>
       </div>
       <dl className="en-pc-nums">
-        {num('진입', s.entry, `현재가 대비 ${pct((s.entry / p - 1) * 100, 1)}`)}
+        {refilled(s) ? num('실제 진입', s.frozen!.audit!.fillPx!, `계획 ${px(s.entry, p)} · ${s.frozen!.triggerType === 'zone_touch' ? '봉 시가로 체결' : '확인한 4H 종가로 체결'}`) : num('진입', s.entry, `현재가 대비 ${pct((s.entry / p - 1) * 100, 1)}`)}
         {num('손절', s.sl, pct(-(riskPct(s.entry, s.sl) ?? 0)), 'sl')}
         {num('1차 목표', s.t1, `계획 ${r(n1)}`, 'tp')}
         {s.t2 !== null ? num('2차 목표', s.t2, `계획 ${r(n2)}`, 'tp') : <div className="en-pc-num"><dt>2차 목표</dt><dd>—</dd></div>}
@@ -175,6 +177,8 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
   const scan = list.data ? entryScanState(list.data, now) : null;
   const loadProps = useMemo(() => (api.proposals ? () => api.proposals!() : null), [api]);
   const props = usePolled(loadProps, ENTRY_POLL_MS);
+  const loadPaper = useMemo(() => (api.paper ? () => api.paper!() : null), [api]);
+  const paper = usePolled(loadPaper, ENTRY_POLL_MS);
 
   const loadFcv = useMemo(() => (sym ? () => api.fcv(sym, st.tf) : null), [api, sym, st.tf]);
   const fcv = usePolled(loadFcv, ENTRY_POLL_MS);
@@ -252,6 +256,7 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
       </div>
       <div className="b en-b">
         {loadProps && <ProposalsPanel data={props.data} error={props.error} />}
+        {loadPaper && <PaperbookCard data={paper.data} error={paper.error} />}
         <details className="sr-fold en-ops" open={opsBad || undefined} data-testid="en-ops">
           <summary><span className="sr-fold-title">계산·갱신 상태</span>{opsBad ? <span className="sr-fold-note tr-down">확인 필요</span> : <span className="sr-fold-note">정상{list.data ? ` · ${list.data.ts_kst}` : ''}</span>}</summary>
         <div className="en-state" data-testid="en-state">
@@ -333,6 +338,7 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
                       <li>경고: RSI(4h) ≥ {String(cfg.rsi_hot ?? 80)} 과열 · ≥ {String(cfg.rsi_warn ?? 70)} 주의 · 4h EMA{String(cfg.ema_trend ?? 50)} 역행 · 과매도. 경고 1개당 R에서 1.0 을 빼고 방향을 고른다.</li>
                       <li>선행 정보: 4h 는 진행 중 봉을 뺀다(선행 없음). 단, 현재가·RSI 1h 는 진행 중 1h 봉을 포함하고, 스윙 확인은 {String(cfg.swing_k ?? 6)}봉 늦다. 캐시 {String(cfg.cache_sec ?? 60)}초.</li>
                       <li>비용: 화면의 R = {COST_NOTE}.</li>
+                      <li>재확인(11-15): 지정가형은 카드가 생긴 뒤 열린 5분봉에서만 체결로 봅니다 · 종가형(회복·이탈)은 조건을 확인한 4H 봉의 종가로 들어가고, 그 값으로 순 R을 다시 계산해 2 미만이면 탈락 · 이전 기록에서 생기기 전 가격으로 체결된 지정가 카드는 「소급 의심」 표시. 저장된 기록은 고치지 않습니다.</li>
                       <li>고정: 자리가 처음 조건을 넘긴 순간 심볼·방향·구간별로 값을 고정한다(4H 기준, 신호봉 뒤 6봉 유효). 값은 진입·무효·만료 때만 바뀐다. 현재가 기준 R은 참고용이고 계획 R과 다르다.</li>
                       <li>증거: 연구소 자체 백테스트 우위 미입증(17코인 −0.08R · 신규 20종목 −0.17R, 원본 페이지 설명) · 전진 기록 요약 파일은 2026-11-05 13:01 KST에서 멈춤(종결 1건 −1.01R), 원시 기록은 2026-11-09 05:01 KST까지 종결 25건 평균 −0.45R(사전등록 최소 100건 미달 · 펀딩 미반영). 표본·독립 OOS·비용 모델이 증거 등록부에 없어 추천 0.</li>
                       <li>다음 단계: 실거래 체결·연구 신호·페이퍼를 한 모양의 결정 이벤트로 기록하고 시점 고정 피처·비용 후 전방 결과로 평가하는 루프. 이 화면에는 아직 그 데이터가 없다.</li>

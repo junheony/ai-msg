@@ -49,13 +49,13 @@ describe('타점 view', () => {
     const aria = screen.getByTestId('en-card-ARIA').querySelector('a')!;
     expect(aria.getAttribute('aria-current')).toBe('true');
     expect(aria.getAttribute('href')).toBe('#entry=ARIA');
-    expect(aria.querySelector('.en-r')!.textContent).toMatch(/^2\.13R/);
+    expect(aria.querySelector('.en-r')!.textContent).toMatch(/^2\.12R/);
     expect(screen.getByTestId('en-card-AKE').textContent).toContain('조건 미충족');
     expect(screen.getByTestId('en-card-LYN').textContent).toContain('현재가 1 ATR 안에 레벨 없음');
     expect(screen.getByTestId('en-card-XAN').textContent).toContain('오류');
     // plan: both scenarios, the chosen one marked, gross → net R per target
     const plan = await screen.findByTestId('en-plan');
-    expect(within(plan).getByTestId('en-plan-long').textContent).toContain('계획 2.13R');
+    expect(within(plan).getByTestId('en-plan-long').textContent).toContain('계획 2.12R');
     expect(within(plan).getByTestId('en-plan-long').textContent).not.toContain('→');
     expect((screen.getByTestId('en-plan-other') as HTMLDetailsElement).open).toBe(false);
     expect(within(plan).getByTestId('en-plan-short').textContent).toContain('추세 역행');
@@ -68,6 +68,21 @@ describe('타점 view', () => {
     expect(screen.getByTestId('en-fold').textContent).toContain('계획 없음·오류 2');
     for (const a of container.querySelectorAll('a[href]')) { const h = a.getAttribute('href')!; expect(h.startsWith('#') || a.getAttribute('target') === '_blank').toBe(true); }
     expect(api.entries).toHaveBeenCalledTimes(1);
+  });
+  it('the 모의장부 re-check: a close-type card shows its real fill and net R and reads 탈락 under 2; a backfilled limit gets 「소급 의심」', async () => {
+    const api = entryApi();
+    const b0 = ARIA.best!, fill = b0.entry + (b0.t1 - b0.entry) * 0.4;
+    const frozen = { key: 'ARIA:LONG:R0.12', zoneId: 'R0.12', tf: '4h' as const, createdAt: T - 3_600_000, signalBarClose: T - 7_200_000, triggerType: 'close_reclaim' as const, triggerPrice: b0.entry, expiryBars: 6, expiresAt: T + 80_000_000, invalidation: { side: 'close_below' as const, level: b0.sl }, status: 'triggered' as const, statusAt: T - 3_600_000, t1Hit: false, audit: { outcome: 'dropped' as const, fillPx: fill, netR: 1.8, pass: false, backfill: true } };
+    const best = { ...b0, ok: false, frozen };
+    api.entries.mockResolvedValue(entriesFixture([{ ...ARIA, best, scenarios: ARIA.scenarios.map((s) => (s.dir === best.dir ? best : s)) }]));
+    render(<EntryView api={api} srApi={srApi()} nexus={null} now={T} hash="#entry=ARIA" />);
+    const card = await screen.findByTestId('en-card-ARIA');
+    expect(card.querySelector('.en-r')!.textContent).toMatch(/^1\.80R/);
+    expect(card.textContent).toContain('실제 진입가 기준 탈락');
+    expect(card.textContent).toContain('실제 ');
+    expect(within(card).getByTestId('en-backfill').textContent).toBe('소급 의심');
+    const plan = screen.getByTestId(`en-plan-${b0.dir.toLowerCase()}`);
+    expect(plan.textContent).toContain('실제 진입'); expect(plan.textContent).toContain('확인한 4H 종가로 체결'); expect(plan.textContent).toContain('탈락');
   });
   it('a frozen setup leads with plan R and its meta strip, live R stays labelled secondary', async () => {
     const api = entryApi();
@@ -106,7 +121,7 @@ describe('타점 view', () => {
     expect(bands.join()).not.toContain('wv');
     expect(document.querySelector('.en-chart-foot')).toBeNull();
     expect(chart.dataset.plan!.split('|').map((s) => s.split(' ')[0])).toEqual(['진입', '손절', '1차', '2차']);
-    expect(chart.dataset.plan).toContain('1차 0.13350 · 2.13R');
+    expect(chart.dataset.plan).toContain('1차 0.13350 · 2.12R');
     expect(chart.dataset.lines).toBe('ema50,ema200,vwma');
     expect(chart.dataset.forming).toBe('true');
     expect(screen.getByTestId('en-sr').textContent).toContain('지지 2 · 저항 2');
@@ -174,7 +189,7 @@ describe('타점 view', () => {
     api.entries.mockResolvedValue(entriesFixture([{ ...ARIA, sym: 'IDOL', best: null, no_setup: true, scenarios: [failing] }, { ...LYN, sym: 'SWARMS', res: [] }]));
     const { container } = render(<EntryView api={api} srApi={srApi()} nexus={null} now={T} hash="#entry=IDOL" />);
     const none = await screen.findByTestId('en-plan-none');
-    expect(none.textContent).toContain('1차 순 R 0.98 < 2 · 조건 미충족');
+    expect(none.textContent).toContain('1차 순 R 0.97 < 2 · 조건 미충족');
     expect(none.textContent).not.toContain('ATR 안에 레벨');
     expect(screen.getByTestId('en-card-SWARMS').textContent).toContain('지지만 있음 · 위 저항(목표) 없어 계획 불가');
     const notes = screen.getByTestId('en-notes').textContent!;

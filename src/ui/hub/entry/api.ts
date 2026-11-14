@@ -4,6 +4,7 @@
  * every path), and the SR snapshot through the SR panel's own api. Nothing is posted anywhere.
  */
 import type { CycleResponse } from '../../../shared/entry-plan';
+import type { PaperbookResponse } from '../../../shared/paperbook';
 import type { ProposalsResponse } from '../../../shared/proposal-types';
 import type { EntriesResponse, EntryTf, FcvResponse, WvpResponse } from './entryModel';
 
@@ -18,6 +19,8 @@ export interface EntryApi {
   cycle(symbol: string): Promise<CycleResponse>;
   /** 실시간 제안 (hub/proposals): conditional, frozen-at-creation, auto-scored. Optional so a view without it still renders. */
   proposals?(): Promise<ProposalsResponse>;
+  /** 모의장부 v2 (hub/paperbook.ts): the corrected cards' paper results, live and replay apart. Optional like proposals. */
+  paper?(): Promise<PaperbookResponse>;
 }
 
 export const ENTRY_POLL_MS = 60_000;
@@ -38,4 +41,5 @@ export const liveEntryApi: EntryApi = {
   wvp: (symbol) => getJson<WvpResponse>(`/lab/api/wvp?symbol=${sym(symbol)}`),
   cycle: (symbol) => getJson<CycleResponse>(`/api/hub/entry/cycle?symbol=${sym(symbol)}`),
   proposals: () => getJson<ProposalsResponse>('/api/hub/entry/proposals'),
+  paper: () => getJson<PaperbookResponse>('/api/hub/entry/paper'),
 };

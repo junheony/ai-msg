@@ -169,3 +169,13 @@
 .ep-card .ep-why.sr-fold { border: 0; background: none; border-radius: 0; border-top: 1px solid var(--td-line); padding-top: var(--td-s1); }
 .ep-card .ep-why.sr-fold > summary { padding: var(--td-s1) 0; font-size: var(--td-fs-label); }
 .ep-card .ep-why.sr-fold[open] > :not(summary) { margin: 0 0 var(--td-s2); }
+/* 모의장부 성과 (PaperbookCard) — wraps, never nowrap */
+.pb-score { row-gap: var(--td-s1); }
+.pb-trades, .pb-halts { list-style: none; margin: var(--td-s2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--td-s1); font-size: var(--td-fs-body); }
+.pb-trade { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--td-s3); padding: var(--td-s1) var(--td-s2); border-radius: var(--td-r-in); background: var(--td-surface); min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.pb-trade .pos { color: var(--hub-ok); } .pb-trade .neg { color: var(--hub-bad); }
+.pb-trade.s-skipped { opacity: .75; }
+.pb-halts li { overflow-wrap: anywhere; }
+.pb-replay { min-width: 0; }
+.pb-replay[open] > :not(summary) + :not(summary) { margin-top: var(--td-s2); }
+.pb-replay > summary .sr-fold-note { overflow-wrap: anywhere; }

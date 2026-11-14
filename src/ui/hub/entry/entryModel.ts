@@ -59,7 +59,7 @@ export function liveNetR(s: Pick<EntryScenario, 'dir' | 'sl'>, price: number, ta
   if (!(risk > 0) || !(room > 0)) return null;
   return netR(s.dir, price, s.sl, target, cost);
 }
-export const COST_NOTE = '테이커 0.05%/편도 + 진입 슬리피지 0.03% · 펀딩·청산 슬리피지 미포함 (연구소 타점 페이지의 가정)';
+export const COST_NOTE = '수수료 0.05% + 슬리피지 0.03%, 들어갈 때와 나올 때 각각 · 펀딩은 모의장부 결과에만 반영';
 
 /** Stop distance as a share of the entry (%), always positive. */
 export const riskPct = (entry: number, sl: number): number | null => (entry > 0 ? (Math.abs(entry - sl) / entry) * 100 : null);
@@ -68,7 +68,11 @@ export const atrDist = (level: number, price: number, atr: number): number | nul
 
 /* ───────── rows ───────── */
 
-export const bestNetR = (r: EntryRow): number | null => (isEntryError(r) || !r.best ? null : netR(r.best.dir, r.best.entry, r.best.sl, r.best.t1));
+/** The net R a card shows: from the real fill once the 모의장부 re-check has one (a close-type card fills at the trigger close), else from the frozen entry. */
+export const shownNetR = (s: Pick<EntryScenario, 'dir' | 'entry' | 'sl' | 't1' | 'frozen'>): number | null => (s.frozen?.audit?.fillPx != null ? s.frozen.audit.netR : netR(s.dir, s.entry, s.sl, s.t1));
+/** The re-check's fill differs from the frozen entry (more than a rounding): the card says at what price it really got in. */
+export const refilled = (s: Pick<EntryScenario, 'entry' | 'frozen'>): boolean => { const f = s.frozen?.audit?.fillPx; return f != null && Math.abs(f - s.entry) > Math.abs(s.entry) * 1e-6; };
+export const bestNetR = (r: EntryRow): number | null => (isEntryError(r) || !r.best ? null : shownNetR(r.best));
 
 /**
  * Why a coin has no plan, said the way it actually is (audit X4): the finder sets `no_setup` both when no level is near

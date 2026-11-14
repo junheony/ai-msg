@@ -3,10 +3,10 @@ import { ENTRY_ROWS, fcvFixture, LYN, wvpFixture } from '../../../test/entryFixt
 import { baseSymbolOf, bestNetR, buildEntryHash, DEFAULT_LAYERS, egressHostLine, ema, entryCards, entryCounts, entryScanState, grossR, isEntryHash, LAYER_KO, mergeBands, nearestVpZones, netR, noSetupReason, passesMinR, parseEntryHash, pickEntrySymbol, resolveLabels, riskPct, rowStaleNote, srSymbolOf, withLayer, wvBandsInRange, type PriceBand } from './entryModel';
 
 describe('R and the cost model', () => {
-  it('gross R is target distance over stop distance; net R subtracts the lab page\'s own fee + slippage drag (no funding)', () => {
+  it('gross R is target distance over stop distance; net R subtracts fee + slippage on both legs (no funding)', () => {
     expect(grossR('LONG', 0.1195, 0.113, 0.1335)!).toBeCloseTo(2.1538, 3);
-    // (entry × (0.0005 + 0.0003) + target × 0.0005) / 0.0065 = 0.02498 R of drag
-    expect(netR('LONG', 0.1195, 0.113, 0.1335)!).toBeCloseTo(2.1538 - 0.02498, 3);
+    // (entry + target) × (0.0005 + 0.0003) / 0.0065 = 0.03114 R of drag (exit slippage too, 2026-11-15)
+    expect(netR('LONG', 0.1195, 0.113, 0.1335)!).toBeCloseTo(2.1538 - 0.03114, 3);
     expect(grossR('SHORT', 0.1335, 0.14, 0.1195)!).toBeCloseTo(2.1538, 3);
     expect(netR('SHORT', 0.1335, 0.14, 0.1195)!).toBeLessThan(grossR('SHORT', 0.1335, 0.14, 0.1195)!);
   });

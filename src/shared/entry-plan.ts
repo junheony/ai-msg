@@ -3,6 +3,8 @@
  * once per symbol + direction + zone: its levels and R never follow the live price again; only a trigger, an
  * invalidation or the expiry ends or advances it.
  */
+import type { FrozenAudit } from './paperbook';
+
 export type FrozenDir = 'LONG' | 'SHORT';
 export type FrozenTrigger = 'zone_touch' | 'close_reclaim' | 'close_rejection';
 export type FrozenStatus = 'pending' | 'triggered' | 'invalidated' | 'expired' | 'stopped' | 'target' | 'zone_gone';
@@ -21,7 +23,9 @@ export interface FrozenSetup {
 }
 
 /** What the view gets on a scenario that is frozen: the record minus what the scenario already repeats. */
-export type FrozenMeta = Pick<FrozenSetup, 'key' | 'zoneId' | 'tf' | 'createdAt' | 'signalBarClose' | 'triggerType' | 'triggerPrice' | 'expiryBars' | 'expiresAt' | 'invalidation' | 'status' | 'statusAt' | 't1Hit'>;
+export type FrozenMeta = Pick<FrozenSetup, 'key' | 'zoneId' | 'tf' | 'createdAt' | 'signalBarClose' | 'triggerType' | 'triggerPrice' | 'expiryBars' | 'expiresAt' | 'invalidation' | 'status' | 'statusAt' | 't1Hit'> & {
+  /** The 모의장부 v2 re-check (real fill price, net R from it, 소급 의심); absent until it has run. */ audit?: FrozenAudit;
+};
 
 export interface EntryUniverseCounts { total: number; crime: number; crimeEligible: number; base: number; scanned: number }
 
@@ -36,8 +40,9 @@ export type CycleResponse = { symbol: string; cycle: CycleProfile | null; reason
 /* ───────── cost model + grade (one rule for the server's freeze gate and the view's 조건 충족) ───────── */
 
 /**
- * The lab 타점 page's own cost assumption (its inline script: FEE 0.0005, SLIP 0.0003): taker fee each side plus slippage
- * on the entry only. Funding, exit slippage and partial fills are NOT in it — the 연구 노트 says so next to every R.
+ * The lab 타점 page's cost numbers (its inline script: FEE 0.0005, SLIP 0.0003): taker fee and slippage on each side —
+ * the exit pays slippage too (a stop is a market order; 2026-11-15 fix, the lab page charged the entry only). Funding is
+ * not knowable before the trade: the 모의장부 v2 charges it on the realized result (hub/cardEval.ts).
  */
 export const ENTRY_COST = { fee: 0.0005, slip: 0.0003 } as const;
 export const DEFAULT_MIN_R = 2;
@@ -48,11 +53,11 @@ export function grossR(dir: FrozenDir, entry: number, sl: number, target: number
   if (!(risk > 0) || !Number.isFinite(target)) return null;
   return (dir === 'LONG' ? target - entry : entry - target) / risk;
 }
-/** `grossR` minus the cost model's drag, in R: (entry × (fee + slip) + target × fee) / stop distance. */
+/** `grossR` minus the cost model's drag, in R: (entry + target) × (fee + slip) / stop distance. */
 export function netR(dir: FrozenDir, entry: number, sl: number, target: number, cost: { fee: number; slip: number } = ENTRY_COST): number | null {
   const g = grossR(dir, entry, sl, target);
   if (g === null) return null;
-  return g - (entry * (cost.fee + cost.slip) + target * cost.fee) / Math.abs(entry - sl);
+  return g - ((entry + target) * (cost.fee + cost.slip)) / Math.abs(entry - sl);
 }
 
 /**

@@ -1,0 +1,51 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { simulateBook } from '../../../server/hub/paperbook';
+import { BOOK_RULES, COST_V2, type CardEval, type CardInput, type PaperbookResponse } from '../../../shared/paperbook';
+import { bookCounts, bookVerdict, PaperbookCard } from './PaperbookCard';
+
+afterEach(cleanup);
+const D = Date.UTC(2026, 10, 15, 1), H = 3_600_000;
+const card = (id: string, at: number): CardInput => ({ id, key: id, sym: `S${id}`, dir: 'LONG', triggerType: 'zone_touch', createdAt: at - 60_000, signalBarClose: at, expiresAt: at + 24 * H, entry: 100, sl: 95, t1: 115 });
+const ev = (id: string, f: number, x: number | null, r: number | null): CardEval => ({ id, outcome: x === null ? 'open' : r! > 0 ? 'target' : 'stop', final: x !== null, fillAt: f, fillPx: 100, netR: 2.5, exitAt: x, exitPx: x === null ? null : r! > 0 ? 115 : 95, realizedR: r, costR: x === null ? null : 0.03, fundingR: x === null ? null : 0, through: f });
+function view(spec: [string, number, number | null, number | null][]) {
+  return simulateBook(spec.map(([id, f]) => card(id, f)), new Map(spec.map(([id, f, x, r]) => [id, ev(id, f, x, r)])), D + 12 * H);
+}
+const resp = (live: ReturnType<typeof view>, replay: ReturnType<typeof view>): PaperbookResponse => ({ paper_only: true, startedAt: D - H, updatedAt: D, rules: BOOK_RULES, cost: COST_V2, live, replay, lastError: null });
+
+describe('PaperbookCard', () => {
+  // a long symbol name, 3 losses (a halt), one skipped and one still open
+  const live = view([['a', D, D + H, -1], ['b', D + H, D + 2 * H, -1], ['c', D + 2 * H, D + 3 * H, -1.02], ['d', D + 4 * H, null, null], ['e', D - 30 * 60_000, null, null]]);
+  const replay = view([['r1', D - 48 * H, D - 47 * H, 2.4], ['r2', D - 46 * H, D - 45 * H, -1]]);
+
+  it('headline and score row come from the same trades the fold lists', () => {
+    const c = bookCounts(live);
+    expect(c).toMatchObject({ closed: 3, open: 1, skipped: 1, halts: 1, wins: 0 });
+    expect(live.score.closed).toBe(c.closed); expect(live.score.open).toBe(c.open); expect(live.score.skipped).toBe(c.skipped);
+    render(<PaperbookCard data={resp(live, replay)} error={null} />);
+    expect(screen.getByTestId('pb-verdict').textContent).toBe(bookVerdict(live));
+    expect(screen.getByTestId('pb-verdict').textContent).toContain('오늘은 거래 정지 (3연속 손실)');
+    expect(screen.getByTestId('pb-verdict').textContent).toContain(`끝난 모의 거래 ${c.closed}건`);
+    const items = within(screen.getByTestId('pb-trades')).getAllByRole('listitem');
+    expect(items).toHaveLength(live.trades.length);
+    expect(items.filter((li) => li.className.includes('s-closed'))).toHaveLength(c.closed);
+    expect(screen.getByTestId('pb-live').textContent).toContain(`종결 ${c.closed}`);
+    expect(screen.getByTestId('pb-halts').textContent).toContain('3연속 손실');
+  });
+  it('the replay is a separate block and its trades never appear in the live list', () => {
+    render(<PaperbookCard data={resp(live, replay)} error={null} />);
+    const liveSyms = within(screen.getByTestId('pb-trades')).getAllByRole('listitem').map((li) => li.querySelector('.en-sym')!.textContent);
+    const replaySyms = within(screen.getByTestId('pb-replay-trades')).getAllByRole('listitem').map((li) => li.querySelector('.en-sym')!.textContent);
+    expect(liveSyms.some((s) => replaySyms.includes(s))).toBe(false);
+    expect(screen.getByTestId('pb-replay').textContent).toContain('실시간 기록과 따로');
+    expect(screen.getByTestId('pb-replay-score').textContent).toContain('종결 2');
+  });
+  it('a new empty book says so; the card has no control and says it is paper', () => {
+    const empty = view([]);
+    render(<PaperbookCard data={resp(empty, empty)} error={null} />);
+    expect(screen.getByTestId('pb-verdict').textContent).toBe('새 모의장부 · 아직 체결된 카드 없음');
+    expect(screen.getByTestId('pb-badge').textContent).toContain('실제 주문 없음');
+    expect(document.querySelectorAll('button, input, select, form')).toHaveLength(0);
+  });
+});
