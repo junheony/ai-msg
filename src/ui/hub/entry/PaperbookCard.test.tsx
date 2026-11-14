@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { simulateBook } from '../../../server/hub/paperbook';
 import { BOOK_RULES, COST_V2, type CardEval, type CardInput, type PaperbookResponse } from '../../../shared/paperbook';
-import { bookCounts, bookVerdict, PaperbookCard } from './PaperbookCard';
+import { bookCounts, bookVerdict, PaperbookCard, SCORE_KO, scoreVerdict } from './PaperbookCard';
 
 afterEach(cleanup);
 const D = Date.UTC(2026, 10, 15, 1), H = 3_600_000;
@@ -55,5 +55,34 @@ describe('PaperbookCard progress', () => {
     const v = simulateBook([card('x', D), card('y', D)], new Map([['x', { ...ev('x', D, null, null), outcome: 'waiting' as const, fillAt: null, fillPx: null }]]), D);
     render(<PaperbookCard data={resp(v, v)} error={null} />);
     expect(screen.getByTestId('pb-today').textContent).toContain('카드 2장 · 확인 전 1 · 체결 대기 1');
+  });
+});
+
+describe('PaperbookCard 보정 전후 성적표', () => {
+  it('four rows over the same cards; the headline numbers are the rows\' own', async () => {
+    const { buildScorecard } = await import('../../../server/hub/scorecard');
+    const cs = [card('a', D), card('b', D), card('c', D)];
+    const shut = (id: string, r: number, extra = {}) => ({ ...ev(id, D, D + H, r), fundingR: -0.01, ...extra });
+    const v2 = new Map([['a', shut('a', -1.05)], ['b', { ...shut('b', 0), outcome: 'no_fill' as const, fillAt: null, fillPx: null, exitAt: null, realizedR: null }], ['c', shut('c', 2.9)]]);
+    const variants = new Map([['a', { old: shut('a', -1.05), closeFix: shut('a', -1.05) }], ['b', { old: shut('b', 2.9, { beforeCard: true as const }), closeFix: shut('b', 2.9) }], ['c', { old: shut('c', 2.9), closeFix: shut('c', 2.9) }]]);
+    const sc = buildScorecard(cs, v2, variants, new Set(['b']));
+    render(<PaperbookCard data={{ ...resp(view([]), view([])), scorecard: sc }} error={null} />);
+    const before = sc.rows.find((r) => r.key === 'before')!, after = sc.rows.find((r) => r.key === 'v2')!;
+    const verdict = screen.getByTestId('pb-sc-verdict').textContent!;
+    expect(verdict).toBe(scoreVerdict(sc));
+    expect(verdict).toContain(`보정 전 +${before.evR!.toFixed(2)}R`);
+    expect(verdict).toContain(`지금 규칙 +${after.evR!.toFixed(2)}R`);
+    for (const r of sc.rows) {
+      const row = screen.getByTestId(`pb-sc-${r.key}`);
+      expect(row.textContent).toContain(SCORE_KO[r.key]);
+      expect(row.querySelectorAll('b')[0]!.textContent).toBe(String(r.n));
+    }
+    expect(screen.getAllByRole('row')).toHaveLength(1 + sc.rows.length);
+    expect(screen.getByTestId('pb-sc-note').textContent).toContain(`같은 카드 ${sc.scored}장`);
+    expect(screen.getByTestId('pb-sc-note').textContent).toContain('1건은 카드가 생기기 전 봉에서 체결');
+  });
+  it('an older server without a scorecard shows no block', () => {
+    render(<PaperbookCard data={resp(view([]), view([]))} error={null} />);
+    expect(screen.queryByTestId('pb-scorecard')).toBeNull();
   });
 });
