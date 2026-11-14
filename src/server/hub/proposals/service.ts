@@ -22,6 +22,8 @@ export const TICK_MS = 60_000;
 export const SCAN_PER_TICK = 60;
 export const ADVANCE_PER_TICK = 20;
 export const MAX_ACTIVE = 80;
+/** 봉을 받지 못해도 이만큼 지나면 시계로 만료(거래 정지·상장 폐지 종목이 영영 열려 있지 않게). */
+export const CLOCK_GRACE_MS = 6 * 3_600_000;
 export const RECENT_KEEP = 60;
 const FAPI = 'https://fapi.binance.com';
 const COIN_RE = /^[A-Z0-9]{2,20}$/;
@@ -123,22 +125,29 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
   };
 
   async function advanceOpen() {
-    const open = live.active.filter(isOpen);
-    for (const p of open) expireByClock(p, now());
-    const syms = [...new Set(live.active.map((p) => p.sym))].slice(0, ADVANCE_PER_TICK);
+    // 가장 오래 봉을 못 본 종목부터 ADVANCE_PER_TICK 개. 예전에는 매 틱 같은 앞쪽 20종목만 봐서, 나머지 종목의 제안은
+    // 봉을 한 번도 보지 못한 채 시계로 「만료」 처리됐다 — 스탑을 뚫은 제안도 손절(실패)이 아니라 만료로 찍혔다.
+    const oldest = new Map<string, number>();
+    for (const p of live.active) oldest.set(p.sym, Math.min(oldest.get(p.sym) ?? Infinity, p.checkedTo));
+    const syms = [...oldest].sort((a, b) => a[1] - b[1]).slice(0, ADVANCE_PER_TICK).map(([s]) => s);
     for (const sym of syms) {
-      if (paused()) return;
+      if (paused()) break;
       try {
-        const bars = await klines(sym, 40);
+        // 마지막으로 본 봉 이후를 모두 받는다(최소 40개, 최대 1000개 = 약 83시간)
+        const gap = Math.ceil((now() - (oldest.get(sym) ?? now())) / BAR_MS) + 2;
+        const bars = await klines(sym, Math.min(1000, Math.max(40, gap)));
         for (const p of live.active.filter((x) => x.sym === sym)) {
           const wasFired = p.firedAt !== null;
           advance(p, bars, estimateFunding(funding.get(p.sym) ?? p.fundingRate));
           if (!wasFired && p.firedAt !== null) await store.appendEvent('fired', p, now());
           if (!isOpen(p)) await retire(p, bars);
         }
-      } catch (e) { if (fail(`${sym}: `, e)) return; }
+      } catch (e) { if (fail(`${sym}: `, e)) break; }
     }
-    // a pending one whose symbol was not reached this tick still expires on the clock
+    // 시계 만료는 만료 시각까지 봉을 다 본 기록, 또는 봉을 CLOCK_GRACE_MS 넘게 못 받은 종목(거래 정지 등)에만
+    for (const p of live.active.filter((x) => x.status === 'pending')) {
+      if (p.checkedTo >= p.expiresAt || now() - p.expiresAt > CLOCK_GRACE_MS) expireByClock(p, now());
+    }
     for (const p of live.active.filter((x) => x.status === 'expired')) await retire(p, []);
   }
 
@@ -154,7 +163,7 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
       done++;
       if (live.active.length >= MAX_ACTIVE) break;
       try {
-        const bars = await klines(sym, 80);
+        const bars = await klines(sym, 300);
         if (bars.length < params.lookback + 16) continue;
         const i = bars.length - 1;
         if (now() - (bars[i]!.t + BAR_MS) > 3 * BAR_MS) continue; // stale symbol (halted / no trades): no signal

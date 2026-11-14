@@ -56,7 +56,11 @@ export interface Proposal {
   result: PropResult | null; post: PostMortem | null;
   /** Context frozen at creation (flow share, OI change, ATR%, optional wall/sweep note) for the post-mortem. */
   ctx: { flow: number | null; oiChg: number | null; atrPct: number; wall: string | null };
+  /** 손절·1차·2차를 뽑은 자리(「1h 스윙 저점」·「거래량 매물대」). 이 필드가 생기기 전 기록에는 없다. */
+  src?: PropLevelSrc;
 }
+/** 레벨 출처 — 사람이 읽는 한국어 한 마디. */
+export interface PropLevelSrc { sl: string; t1: string; t2: string }
 
 /** One entry of the rule-version registry (`rule-versions.json`). */
 export interface RuleVersion {

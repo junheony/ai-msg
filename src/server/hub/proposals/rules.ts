@@ -6,7 +6,8 @@
  * Nothing here reads the network or the clock.
  */
 import { ENTRY_COST } from '../../../shared/entry-plan';
-import type { Bar5, PropDir, PropKind, PropTrigger, RuleParams } from '../../../shared/proposal-types';
+import type { Bar5, PropDir, PropKind, PropLevelSrc, PropTrigger, RuleParams } from '../../../shared/proposal-types';
+import { structureLevels } from './structure';
 
 export const BAR_MS = 300_000;
 
@@ -24,6 +25,7 @@ export interface Draft {
   kind: PropKind; trigger: PropTrigger; dir: PropDir; level: number; entry: number; sl: number; t1: number; t2: number;
   R1: number; R2: number; netR1: number; riskPct: number; touchTol: number; reason: string; condition: string;
   ctx: { flow: number | null; oiChg: number | null; atrPct: number };
+  /** 손절·1차·2차를 어디서 뽑았는지(「1h 스윙 저점」). */ src: PropLevelSrc;
 }
 export interface GenOut { drafts: Draft[]; /** A breakout passed everything but needs the OI figure. */ wantsOi: boolean; skip: string | null }
 
@@ -115,15 +117,32 @@ export function generate(inp: GenInput, p: RuleParams): GenOut {
 
     const entry = level;
     let dist = Math.max(p.slMinPct * entry, p.slAtr * atr);
+    const floorSrc = stopRef !== null && Math.abs(entry - stopRef) >= dist ? `${long ? '저점' : '고점'} 스윕 꼬리` : p.slMinPct * entry >= p.slAtr * atr ? `최소 손절폭 ${(p.slMinPct * 100).toFixed(1)}%` : '변동폭(ATR) 기준';
     if (stopRef !== null) dist = Math.max(dist, Math.abs(entry - stopRef));
     if (dist > p.slMaxPct * entry) continue;
-    const sl = entry - s * dist, t1 = entry + s * p.t1R * dist, t2 = entry + s * p.t2R * dist;
+    // 손절·목표는 차트에 있는 자리에서: 손절은 최소 폭(dist) 바깥의 가장 가까운 구조 레벨 너머(0.15 ATR),
+    // 목표는 앞쪽 구조 레벨 바로 앞(0.1 ATR). 구조가 없을 때만 폭·R 배수로 두고, 출처에 그렇게 적는다.
+    const lv = structureLevels(bars, i, { hi, lo, hours: (p.lookback * 5) / 60 });
+    const behind = lv.filter((l) => (entry - l.price) * s > 0.1 * atr).sort((a, b) => (entry - a.price) * s - (entry - b.price) * s);
+    const stopAt = behind.map((l) => ({ px: l.price - s * 0.15 * atr, src: l.src })).find((x) => (entry - x.px) * s >= dist && (entry - x.px) * s <= p.slMaxPct * entry);
+    const sl = stopAt ? stopAt.px : entry - s * dist, risk = Math.abs(entry - sl);
+    const ahead = lv.filter((l) => (l.price - entry) * s > 0.1 * atr).sort((a, b) => (a.price - entry) * s - (b.price - entry) * s)
+      .map((l) => ({ px: l.price - s * 0.1 * atr, src: l.src }));
+    const t1At = ahead.find((x) => netRTo(dir, entry, sl, x.px) >= p.minNetR1 && (x.px - entry) * s <= 6 * risk);
+    const t1 = t1At ? t1At.px : entry + s * p.t1R * risk;
+    const t2At = ahead.find((x) => (x.px - t1) * s >= 0.5 * risk && (x.px - entry) * s <= 8 * risk);
+    const t2 = t2At ? t2At.px : t1 + s * Math.max(0.5, p.t2R - p.t1R) * risk;
     const netR1 = netRTo(dir, entry, sl, t1);
     if (netR1 < p.minNetR1) continue;
+    const src: PropLevelSrc = {
+      sl: stopAt ? stopAt.src : floorSrc,
+      t1: t1At ? t1At.src : `${p.t1R}R (앞에 구조 없음)`,
+      t2: t2At ? t2At.src : '1차 너머 R 배수 (앞에 구조 없음)',
+    };
     const d = { dir, trigger, level, sl, t1, t2 };
     drafts.push({
-      kind, trigger, dir, level, entry, sl, t1, t2, R1: p.t1R, R2: p.t2R, netR1, riskPct: dist / entry, touchTol: p.touchAtr * atr,
-      reason: why, condition: conditionText(d), ctx: { flow, oiChg: inp.oiChg, atrPct },
+      kind, trigger, dir, level, entry, sl, t1, t2, R1: Math.abs(t1 - entry) / risk, R2: Math.abs(t2 - entry) / risk, netR1, riskPct: risk / entry, touchTol: p.touchAtr * atr,
+      reason: why, condition: conditionText(d), ctx: { flow, oiChg: inp.oiChg, atrPct }, src,
     });
   }
   return { drafts, wantsOi, skip: null };

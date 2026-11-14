@@ -23,7 +23,7 @@ export function freeze(d: Draft, o: { sym: string; ver: number; params: RulePara
     expiresAt: o.signalClose + o.params.expiryBars * BAR_MS, maxHoldAt: o.signalClose + (o.params.expiryBars + o.params.maxHoldBars) * BAR_MS,
     touchTol: d.touchTol, fundingRate: o.fundingRate, reason: d.reason, condition: d.condition, estimated: true,
     status: 'pending', statusAt: o.now, fill: null, firedAt: null, checkedTo: o.signalClose, result: null, post: null,
-    ctx: { flow: d.ctx.flow, oiChg: d.ctx.oiChg, atrPct: d.ctx.atrPct, wall: o.wall ?? null },
+    ctx: { flow: d.ctx.flow, oiChg: d.ctx.oiChg, atrPct: d.ctx.atrPct, wall: o.wall ?? null }, src: d.src,
   };
 }
 
