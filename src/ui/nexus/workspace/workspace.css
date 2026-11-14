@@ -129,3 +129,4 @@
 .v2 .ws-tbl .sub1{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .v2 .ws-tbl td.age{white-space:nowrap}
 .v2 .ws-tbl td.cr{white-space:nowrap}
+.v2 .ws-tbl td.num .sub{white-space:normal;max-width:150px;margin-left:auto}
