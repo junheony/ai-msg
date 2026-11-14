@@ -92,7 +92,7 @@ self.addEventListener('push', (event) => {
       // Android draws the badge as a monochrome silhouette: it must be the mark alone on transparency (a colour icon
       // with a background comes out as a white square). iOS ignores both and uses the app icon.
       badge: '/icons/badge-96.png',
-      data: { sessionId: p.sessionId || null },
+      data: { sessionId: p.sessionId || null, kind: p.kind || null },
       requireInteraction: p.kind === 'permission' || p.kind === 'question',
     });
   })());
@@ -101,12 +101,15 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const sessionId = (event.notification.data && event.notification.data.sessionId) || null;
-  const target = sessionId ? `/?session=${encodeURIComponent(sessionId)}` : '/';
+  // 승인함 카드: 눌러서 앱만 연다(개요 = 정하실 일). 승인·거절은 앱 안에서, 기존 로그인 그대로.
+  const approval = !!(event.notification.data && event.notification.data.kind === 'approval');
+  const target = approval ? '/?hub=home' : sessionId ? `/?session=${encodeURIComponent(sessionId)}` : '/';
   event.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const win = wins.find((w) => new URL(w.url).origin === self.location.origin);
     if (win) {
       if (sessionId) win.postMessage({ type: 'deck-open-session', sessionId });
+      if (approval && 'navigate' in win) { try { await win.navigate(target); } catch { /* focus only */ } }
       await win.focus();
       return;
     }

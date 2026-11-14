@@ -4,7 +4,7 @@ import { AUTO_RETRY_NOTICE } from '../turn/TurnRunner';
 import type { PushSub, SubscriptionStore } from './SubscriptionStore';
 import type { VapidKeys } from './vapid';
 
-export type PushKind = 'turn' | 'permission' | 'question' | 'task' | 'test' | 'commander';
+export type PushKind = 'turn' | 'permission' | 'question' | 'task' | 'test' | 'commander' | 'approval';
 
 /** What the service worker receives (sw.js `push` handler). */
 export type PushPayload = { kind: PushKind; title: string; body: string; sessionId: string | null; tag: string };

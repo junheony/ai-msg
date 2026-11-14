@@ -67,6 +67,7 @@ import { openAuthPty } from './authLogin/pty';
 import { ServerUpdateWatch, startSupervisor, supervisionCheck } from './serverUpdate';
 import { flushThenExit, installGracefulShutdown } from './lifecycle';
 import { EventLog } from './highlights';
+import { ApprovalPushWatch, readPendingCards } from './push/ApprovalPush';
 import { BottleneckWatch, type RetryRequest } from './push/BottleneckWatch';
 import { PushNotifier } from './push/PushNotifier';
 import { TaskRegistry } from './tasks/TaskRegistry';
@@ -378,6 +379,10 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       quiet: (sessionId) => commander.quiet(sessionId),
     });
     cleanup.push(() => watch.stop());
+    // 승인함 새 카드 → 폰 푸시(첫 스캔은 기록만: 재시작에 기존 카드는 울리지 않는다). 구독이 없으면 아무 데도 안 간다.
+    const approvalWatch = new ApprovalPushWatch({ read: () => readPendingCards(path.join(cfg.home, '.msg')), sendPush: (payload) => { void push.sendAll(payload).catch(() => {}); } });
+    approvalWatch.start();
+    cleanup.push(() => approvalWatch.stop());
     // 총사령탑: ws 가 생긴 뒤 묶이는 전송·busy·방송.
     let serverSend: (r: ServerSend) => boolean = () => false;
     let sessionBusy: (sessionId: string) => boolean = () => true;
