@@ -179,3 +179,4 @@
 .pb-replay { min-width: 0; }
 .pb-replay[open] > :not(summary) + :not(summary) { margin-top: var(--td-s2); }
 .pb-replay > summary .sr-fold-note { overflow-wrap: anywhere; }
+.pb .ep-note { font-size: var(--td-fs-body); line-height: var(--td-lh-body); }

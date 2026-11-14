@@ -57,7 +57,7 @@ describe('모의장부 v2 — the book', () => {
     const evals = new Map<string, CardEval>([['a', { ...base, id: 'a', outcome: 'dropped', fillAt: D, fillPx: 100, netR: 1.8 }], ['b', { ...base, id: 'b', outcome: 'no_fill' }], ['c', { ...base, id: 'c', outcome: 'invalidated' }]]);
     const v = simulateBook(cards, evals, D);
     expect(v.trades).toHaveLength(0);
-    expect(v.cards).toEqual({ total: 4, evaluated: 3, waiting: 1, dropped: 1, noFill: 1, invalidated: 1 });
+    expect(v.cards).toEqual({ total: 4, evaluated: 3, waiting: 0, dropped: 1, noFill: 1, invalidated: 1 }); // d not checked yet
   });
 });
 

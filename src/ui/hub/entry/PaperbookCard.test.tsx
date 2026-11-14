@@ -49,3 +49,11 @@ describe('PaperbookCard', () => {
     expect(document.querySelectorAll('button, input, select, form')).toHaveLength(0);
   });
 });
+
+describe('PaperbookCard progress', () => {
+  it('cards not checked yet are not called waiting', () => {
+    const v = simulateBook([card('x', D), card('y', D)], new Map([['x', { ...ev('x', D, null, null), outcome: 'waiting' as const, fillAt: null, fillPx: null }]]), D);
+    render(<PaperbookCard data={resp(v, v)} error={null} />);
+    expect(screen.getByTestId('pb-today').textContent).toContain('카드 2장 · 확인 전 1 · 체결 대기 1');
+  });
+});

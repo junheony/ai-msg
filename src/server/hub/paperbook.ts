@@ -21,8 +21,8 @@ import { isRateLimited } from './entryPlan';
 export const PAPERBOOK_PATH = '/api/hub/entry/paper';
 export const PAPERBOOK_DIR = 'paperbook-entry-v2';
 export const PAPER_TICK_MS = 60_000;
-/** Per tick: full 5m histories (≈ weight 10 each) and short top-ups (weight 1–2) — far under the scanner's budget. */
-export const FULL_PER_TICK = 3;
+/** Per tick: full 5m histories (≈ weight 10 each → ≤ 100 a minute) and short top-ups (weight 1–2) — far under the scanner's budget. */
+export const FULL_PER_TICK = 10;
 export const TOPUP_PER_TICK = 8;
 /** A card's candles are topped up at most this often. */
 export const TOPUP_EVERY_MS = 5 * 60_000;
@@ -55,7 +55,7 @@ export function simulateBook(cards: readonly CardInput[], evals: ReadonlyMap<str
   const evs: Ev[] = [];
   for (const c of cards) {
     const e = evals.get(c.id);
-    if (!e) { v.cards.waiting++; continue; }
+    if (!e) continue; // not checked yet: total − evaluated
     v.cards.evaluated++;
     if (e.outcome === 'waiting') v.cards.waiting++;
     else if (e.outcome === 'dropped') v.cards.dropped++;
