@@ -34,8 +34,14 @@
   color: var(--fg);
 }
 
-/* G3 · the tab title is a 14/600 label, not a serif display line */
-.hub-page > .ph h1 { font-family: var(--font); font-size: 14px; font-weight: 600; line-height: 20px; letter-spacing: 0; }
+/* G3 · the tab title is a 14/600 label, not a serif display line (`:root:root` outranks `.hub-page:not(.ov) .ph h1`) */
+:root:root .hub-page .ph h1 { font-family: var(--font); font-size: 14px; font-weight: 600; line-height: 20px; letter-spacing: 0; }
+/* the conclusion line is the largest text on a screen: 20/28/600 (390 18/26); key numbers 18 bold */
+:root:root :is(.lead .h, .lead .h.long, .sf .lead .h, .gs .gs-lead, .gs h2, .yp-home .yp-heading.yp-heading h2, .tl-say, .ov-say, .om-head h2, .sf-goal-head h2, .ov-h h2, .ov-three .ov-qh h2, .yp-home .yp-status p, .bl-voice, .st-voice, .ar-voice) {
+  font-family: var(--font); font-size: 20px; font-weight: 600; line-height: 28px; letter-spacing: -.01em;
+}
+:root:root :is(.sf .kpi .v, .ov-q-fig b, .sf-xp-tile b, .en-pc-num dd, .bl-neighbors dd, .ov-tally dd b, .om-cell-f b, .yp-home .yp-cap strong, .yp-home.yp-home .yp-status time) { font-size: 18px; font-weight: 700; line-height: 24px; }
+:root:root .ar-md h1 { font-size: 18px; } :root:root .ar-md h2 { font-size: 16px; }
 
 /* G2 · the primary button */
 .cb-btn.solid, .ctl-btn.solid {
@@ -62,6 +68,8 @@
 .hub-sum-n.bad { color: var(--fg); } .hub-sum-n.bad i { background: var(--danger); }
 
 @media (max-width: 760px) {
+  :root:root :is(.lead .h, .lead .h.long, .sf .lead .h, .gs .gs-lead, .gs h2, .yp-home .yp-heading.yp-heading h2, .tl-say, .ov-say, .om-head h2, .sf-goal-head h2, .ov-h h2, .ov-three .ov-qh h2, .yp-home .yp-status p, .bl-voice, .st-voice, .ar-voice) { font-size: 18px; line-height: 26px; }
+  :root:root :is(.sf .kpi .v, .ov-q-fig b, .sf-xp-tile b, .en-pc-num dd, .bl-neighbors dd, .ov-tally dd b, .om-cell-f b, .yp-home .yp-cap strong, .yp-home.yp-home .yp-status time) { font-size: 16px; }
   .cb-btn.solid, .ctl-btn.solid, .cb-btn:not(.solid) { height: 44px; }
   .tn-rec .cb-btn:is([data-tab-act="other"], [data-tab-act="hold"]) { min-height: 44px; }
 }
@@ -80,3 +88,7 @@
 :root:root .hub-main { --ctl-edge: rgba(255, 255, 255, .07); --ctl-fill: rgba(255, 255, 255, .035); }
 :root:root body::after { background: var(--frame); }
 :root:root .app::before { background: var(--frame); }
+
+/* G3 · no serif display face anywhere: the panels' own serif tokens read the sans */
+:root:root :is(.bl, .st, .ar) { --bl-serif: var(--font); --st-serif: var(--font); --ar-serif: var(--font); }
+:root:root .rs { --rs-serif: var(--font); }
