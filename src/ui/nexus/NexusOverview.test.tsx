@@ -231,30 +231,48 @@ describe('NexusOverview — 홈 > 지금 요약', () => {
 });
 
 describe('NexusOverview — 2026-11-10 다듬기', () => {
-  it('판정: 유닛 고장은 판정 후보가 아니다 — 다른 후보가 없으면 조용한 \'지켜보는 날\' 한 줄; 고장 줄은 홈에 없다(시스템 탭)', () => {
+  it('할 일이 없으면 죽은 헤드라인 대신 대기 + 다음 트리거(실제 상장 개장 시각) — 유닛 고장은 할 일 후보가 아니다(시스템 탭)', () => {
     render(<NexusOverview mode={mode()} now={T} />);
-    expect(screen.getByTestId('nx-verdict').textContent).toBe('지켜보는 날 — 지금 바로 실행할 갭은 없어요');
+    // 예전 '지켜보는 날 — 지금 바로 실행할 갭은 없어요' 같은 죽은 문장 금지(2026-11-15)
+    expect(document.body.textContent).not.toContain('지켜보는 날');
+    expect(document.body.textContent).not.toContain('실행할 갭은 없어요');
+    expect(screen.getByTestId('nx-verdict').textContent).toBe('지금은 대기 — 다음 트리거: ABC 상장 개장 (23:00)');
     const lead = screen.getByTestId('nx-ov-lead');
-    expect(lead.className).toContain('nxh-hero');
+    expect(screen.getByTestId('nx-now').className).toContain('t-wait');
     const shown = (el: Element) => { const c = el.cloneNode(true) as Element; c.querySelectorAll('details').forEach((d) => d.remove()); return c.textContent ?? ''; }; // 접힌 '원문'(서버 문구)은 빼고
     expect(shown(lead)).not.toMatch(/고장|실패/);
     expect(lead.querySelectorAll('.nxo-cta')).toHaveLength(0);
     expect(lead.querySelector('details')?.textContent).toContain('모의 실행 · 전략 29개 중 실행 1');
+    // 나머지 트리거(국내갭 관찰 경로)는 아래 줄에, 시각을 모르면 '시각 모름'
+    expect(within(screen.getByTestId('nx-triggers')).getByText(/WIF 업비트→빗썸 갭이 실행 기준/).closest('li')!.textContent).toContain('시각 모름');
     // 홈 어디에도 고장 줄·수리 목록이 펼쳐져 있지 않다
     expect(screen.queryByTestId('nx-att-sys')).toBeNull();
     expect(document.body.textContent).not.toContain('원인 찾아 고치기');
   });
 
-  it('정하실 일은 판정이 아니라 승인 한 줄 안으로 — "승인 N건" 하나, 펼치면 목록', () => {
-    const decide = { id: 'd1', kind: 'ops', source: 'ops', verdict: '결정 필요', tone: 'warn', title: '빗썸 키 점검', action: '', href: '/notify', nums: [], detail: '', fold: null };
+  it('트리거 자료가 하나도 없으면 "다음 트리거를 아직 계산하지 못함" — 시각을 지어내지 않는다', () => {
+    const h = home();
+    render(<NexusOverview mode={mode(home({ actions: h.actions.filter((a) => a.source !== 'kr_gap'), listing: { ...h.listing, ok: false, upcoming: 0, recent: [] } }))} now={T} />);
+    expect(screen.getByTestId('nx-verdict').textContent).toBe('지금은 대기 — 다음 트리거를 아직 계산하지 못함');
+    expect(screen.queryByTestId('nx-triggers')).toBeNull();
+  });
+
+  it('정하실 일은 맨 위 지금 할 일 — 접힌 승인 한 줄은 같은 건을 되풀이하지 않고 "맨 위에" 라고만', () => {
+    const decide = { id: 'd1', kind: 'ops', source: 'ops', verdict: '결정 필요', tone: 'warn', title: '키 · 실전 준비 다음 단계: 빗썸 키 점검', action: '', href: '/?hub=nexus&nx=/exec', nums: [], detail: '거래 키 2/7 · 거래가능 0', fold: null };
     const h = home();
     render(<NexusOverview mode={mode(home({ actions: [...h.actions, decide] }))} now={T} />);
-    expect(screen.getByTestId('nx-verdict').textContent).not.toContain('정하실 일');
+    expect(screen.getByTestId('nx-verdict').textContent).toBe('빗썸 키 점검 할지 정하기');
+    expect(screen.getByTestId('nx-now').textContent).toContain('거래 키 2/7 · 거래가능 0');
+    expect(screen.getByTestId('nx-now').querySelector('.nxh-ev')?.textContent).toBe('확인');
+    expect(within(screen.getByTestId('nx-now')).getByText('키 화면 열기').closest('a')?.getAttribute('href')).toContain('nx=/exec');
+    const more = screen.getByTestId('nx-more') as HTMLDetailsElement;
+    expect(more.open).toBe(false);
     const line = screen.getByTestId('nx-approve');
+    expect(more.contains(line)).toBe(true);
     expect(within(line).getByTestId('approval-strip').textContent).toMatch(/^승인 1건정하실 일 1 · 할 일 1/);
     expect(screen.getAllByTestId('approval-inbox')).toHaveLength(1);
-    expect(within(line).getByTestId('nx-decide').textContent).toContain('빗썸 키 점검');
-    // 펼친 화면에서 한 번만(접힌 '전체 보기' 원본 목록은 그대로 둔다 — 지우지 않고 옮기기만)
+    expect(within(line).getByTestId('nx-decide').textContent).toContain("정하실 일 1건은 맨 위 '지금 할 일'에");
+    // 화면에서 한 번만(접힌 '전체 보기' 원본 목록은 그대로 둔다 — 지우지 않고 옮기기만)
     const c = screen.getByTestId('nexus-overview').cloneNode(true) as Element;
     c.querySelector('[data-testid="nx-ov-full"]')!.remove();
     expect(c.textContent!.match(/빗썸 키 점검/g)).toHaveLength(1);
@@ -267,20 +285,23 @@ describe('NexusOverview — 2026-11-10 다듬기', () => {
     const ctl: CtlContext = { feed: { api, state: null, runs: [], error: null, refresh: () => {} }, compose: () => {} };
     const h = home();
     render(<CtlProvider value={ctl}><NexusOverview mode={mode(home({ actions: [...h.actions, desk] }))} now={T} /></CtlProvider>);
-    const box = screen.getByTestId('nx-decide');
+    const box = screen.getByTestId('nx-now');
+    expect(screen.getByTestId('nx-verdict').textContent).toBe("정하기: 덤핑·점화 채점기 통과 기준에 '비용 뒤 순수익>0'을 추가할까");
+    expect(box.textContent).toContain('42일째 답을 기다림');
     expect(box.querySelector('[data-tab-choice="nexus:desk:kr_bottom_rule_fix"]')).toBeTruthy();
+    // 접힌 승인 한 줄에는 같은 버튼이 또 없다
+    expect(screen.getByTestId('nx-decide').querySelector('[data-tab-choice]')).toBeNull();
     expect([...box.querySelectorAll('button[data-choice]')].map((b) => b.getAttribute('data-choice'))).toEqual(['추가한다', '표시만 따로 단다', '그대로 둔다']);
     expect(document.body.textContent).not.toContain('아래 선택지 중 하나를 누르면');
   });
 
-  it('홈 스냅샷이 30분 넘게 늙으면 멈춤 판정(주황 배너 한 곳) + 나머지는 작은 지연 배지 + 시장 흐림 — 빨강 없음', () => {
+  it('홈 스냅샷이 30분 넘게 늙으면 멈춤이 지금 할 일 1번(주황 한 곳) + 나머지는 작은 지연 배지 + 시장 흐림 — 빨강 없음', () => {
     const { container } = render(<NexusOverview mode={mode(home({ ts: iso(17 * 60) }))} now={T} />);
     expect(screen.getByTestId('nx-verdict').textContent).toContain('대시보드 홈 계산이 05:00 에 멈췄다 (17시간 전)');
-    const lead = screen.getByTestId('nx-ov-lead');
-    expect(lead.className).toContain('warn');
-    expect(lead.className).not.toContain('bad');
-    expect(lead.querySelector('.nxo-cta.bad')).toBeNull();
-    expect(lead.className).toContain('nxh-hero');
+    const now = screen.getByTestId('nx-now');
+    expect(now.className).toContain('t-warn');
+    expect(now.className).not.toContain('bad');
+    expect(now.querySelector('.nxo-cta')?.textContent).toContain('시스템에서 보기');
     const fresh = screen.getByTestId('nx-fresh');
     expect(fresh.querySelector('.nx-lag')?.textContent).toBe('지연');
     expect(fresh.querySelector('.nx-fr-st.bad')).toBeNull();
@@ -346,11 +367,19 @@ describe('NexusOverview — 오늘 볼 것 3개 (2026-11-10 무결성)', () => {
     risks: [{ id: 'nexus:binance-ban', level: 'bad' as const, text: '바이낸스 선물 IP 차단 — 00:45까지 시세 수집 멈춤', cause: '수집기 여러 개가 너무 자주 불러 418', source: '~/.local/state/smallcap_watch/ban.json', at: null }],
     live: { done: 10, total: 28, owner: 5, next: { group: '전략별 페이퍼 성적', text: '따리 모의 정산 고치기', note: '미매도분 시가 평가' }, file: '~/wiki/goals/nexus-live-ready.md', asof: '2026-11-10 23:40' },
   };
-  it('기회는 맨 위 숫자 칸, 위험 알림은 접힌 한 줄(펼치면 원인 보기), 라이브 준비는 진척 막대와 다음 항목 — 판정 → 승인 줄 → 차트 다음', () => {
+  it('빨간 위험은 지금 할 일, 기회는 숫자 칸(그래서 한 줄), 위험 알림·라이브 준비 원본은 접힌 칸 — 지금 할 일 → 숫자 → 접힌 칸 순서', () => {
     render(<NexusOverview mode={mode(home({ look }))} now={T} />);
-    const hero = screen.getByTestId('nx-ov-lead');
-    expect(within(hero).getByTestId('nx-look-opp').textContent).toContain('검증된 신호 1개 — 급락 감시');
-    expect(hero.nextElementSibling).toBe(screen.getByTestId('nx-approve'));
+    const lead = screen.getByTestId('nx-ov-lead');
+    expect(screen.getByTestId('nx-verdict').textContent).toBe('바이낸스 선물 IP 차단 — 00:45까지 시세 수집 멈춤');
+    expect(within(screen.getByTestId('nx-next')).getByText('라이브 준비 다음: 따리 모의 정산 고치기')).toBeTruthy();
+    const nums = screen.getByTestId('nx-sowhat');
+    expect(lead.nextElementSibling).toBe(nums);
+    expect(nums.nextElementSibling).toBe(screen.getByTestId('nx-more'));
+    const opp = within(nums).getByTestId('nx-look-opp');
+    expect(opp.textContent).toContain('검증된 신호 1개 — 급락 감시');
+    expect(opp.textContent).toContain('지난 7일 22건 중 59% 맞음');
+    expect(opp.textContent).not.toContain('0/232'); // 통과 수는 '그래서' 줄 한 곳만
+    expect(opp.querySelector('.hnw-fix')?.textContent).toContain('지금 통과한 갭은 0');
     const risk = screen.getByTestId('nx-look-risk') as HTMLDetailsElement;
     expect(risk.tagName).toBe('DETAILS');
     expect(risk.open).toBe(false);
