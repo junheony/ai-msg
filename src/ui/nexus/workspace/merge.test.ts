@@ -101,7 +101,8 @@ describe('판정 근거 한 줄(11-14 운전 종목 표)', () => {
     expect(ev('MUBARAK').line).toBe('30일 팀→ 10.1%');
   });
   it('운전 칩 0.5% 미만은 이월(추정) · 0.5% 이상은 새 온체인 근거(확인)', () => {
-    expect(ev('ARIA')).toMatchObject({ flag: '이월', conf: '추정', line: '이월 · 온체인 운전 0.00%' });
+    expect(ev('ARIA')).toMatchObject({ flag: '이월', conf: '추정', line: '온체인 운전 0.00%' }); // 이월은 딱지로만(한 줄에 두 번 안 씀)
+    expect(ev('ARIA').line).not.toMatch(/이월/);
     expect(ev('DRV')).toMatchObject({ flag: null, conf: '확인', line: '온체인 운전 2.40% · 지갑 5' });
   });
   it('운전이 팀→거래소 0.5% 이상을 덮으면 분배 겹침', () => {

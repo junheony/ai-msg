@@ -131,7 +131,7 @@ export function verdictEvidence(r: Row): Evidence | null {
       const d = r.drivePct, carried = d == null || d < SMALL_PCT;
       const base = carried ? `이월 · 온체인 운전 ${p(d)}` : `온체인 운전 ${p(d)}${r.driveN ? ` · 지갑 ${r.driveN}` : ''}`;
       if (t30 != null && t30 >= SMALL_PCT) return { line: `${base} · 팀→ ${p(t30)}`, flag: '분배 겹침', conf: carried ? '추정' : '확인', title: `운전 판정이 덮어써 분배 신호(30일 팀→거래소·DEX ${p(t30)})가 가려져 있다${carried ? ' · 운전은 이전 판정 이월' : ''}` };
-      return { line: base, flag: carried ? '이월' : null, conf: carried ? '추정' : '확인', title: carried ? `온체인 운전 칩 ${p(d)}(0.5% 미만) — 규칙상 이전 판정(10-19 바스켓 시장 미시구조)을 이어받은 운전. 새 온체인 근거 아님` : '운전 지갑 묶음이 쥔 공급(총공급 기준) ≥0.5% + 높은 신뢰 지갑' };
+      return { line: carried ? `온체인 운전 ${p(d)}` : base, flag: carried ? '이월' : null, conf: carried ? '추정' : '확인', title: carried ? `온체인 운전 칩 ${p(d)}(0.5% 미만) — 규칙상 이전 판정(10-19 바스켓 시장 미시구조)을 이어받은 운전. 새 온체인 근거 아님` : '운전 지갑 묶음이 쥔 공급(총공급 기준) ≥0.5% + 높은 신뢰 지갑' };
     }
     case '매집': return { line: t30 ? `30일 팀→ ${p(t30)}` : '팀 인출·매집 지갑 순유입', flag: null, conf: '추정', title: '팀 인출 − 30일 팀→ ≥0.5% 또는 매집 지갑 순유입 ≥0.5%. 수치는 상세' };
     default: return { line: t30 == null ? '30일 팀 이동 미측정' : t30 ? `30일 팀→ ${p(t30)}` : '30일 팀 이동 0', flag: null, conf: t30 == null ? null : '확인', title: '분배·매집·운전 문턱 미달' };
