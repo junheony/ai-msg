@@ -122,6 +122,8 @@ export class PushNotifier {
     taskTurn?: (turnId: string) => boolean;
     /** The turn was sent in 간결 모드 (pushed after CONCISE_LONG_TURN_MS instead of LONG_TURN_MS). */
     conciseTurn?: (turnId: string) => boolean;
+    /** 웹푸시와 같은 알림의 사본(텔레그램 토픽 — TelegramTopics.ts). 기기 테스트(sendTo)는 사본 없음. 오류는 삼킨다. */
+    mirror?: (payload: PushPayload) => void;
   }) {
     this.send = opts.send ?? ((sub, payload, o) => webpush.sendNotification(sub, payload, {
       ...o,
@@ -163,6 +165,7 @@ export class PushNotifier {
   }
 
   async sendAll(payload: PushPayload): Promise<{ sent: number; removed: number }> {
+    try { this.opts.mirror?.(payload); } catch { /* 사본이 웹푸시를 막지 않는다 */ }
     const results = await Promise.all(this.opts.store.list().map((sub) => this.deliver(sub, payload)));
     return { sent: results.filter((r) => r === 'ok').length, removed: results.filter((r) => r === 'gone').length };
   }

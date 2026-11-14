@@ -71,6 +71,7 @@ import { EventLog } from './highlights';
 import { ApprovalPushWatch, readPendingCards } from './push/ApprovalPush';
 import { BottleneckWatch, type RetryRequest } from './push/BottleneckWatch';
 import { PushNotifier } from './push/PushNotifier';
+import { TelegramTopicNotifier } from './push/TelegramTopics';
 import { TaskRegistry } from './tasks/TaskRegistry';
 import { readAllCooldownsMs } from './routing/cooldown';
 import { SubscriptionStore } from './push/SubscriptionStore';
@@ -354,6 +355,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     const dnsName = cfg.loopbackOnly ? null : tailscaleDnsName();
     const extraHosts = [...addresses, ...(dnsName ? [dnsName] : []), ...cfg.extraHosts];
     const titleOf = (sessionId: string | null, cwd: string) => (sessionId ? index.lookup(sessionId)?.title ?? index.codexOwned(store.codexEntries()).find((e) => e.sessionId === sessionId)?.title : undefined) ?? cwd.split('/').filter(Boolean).pop() ?? 'MSG';
+    const tgTopics = new TelegramTopicNotifier({ baseUrl: process.env.MSG_PUBLIC_URL ?? (dnsName ? `https://${dnsName}` : 'https://max-linuxserver.tail88e649.ts.net') });
     const push = new PushNotifier({
       store: pushSubs,
       vapid: await loadOrCreateVapid(cfg.vapidFile),
@@ -363,6 +365,8 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       commanderQuiet: (sessionId) => commander.quiet(sessionId),
       taskTurn: (turnId) => ws.isTaskTurn(turnId),
       conciseTurn: (turnId) => ws.isConciseTurn(turnId),
+      // 정하실 일·운영 알림 → Agentic MSG 토픽 2개(발송 전용, 토큰은 env/.env 에서 보낼 때 읽음).
+      mirror: (payload) => { void tgTopics.send(payload); },
     });
     // 하이라이트: what push would announce (plus restart cuts and server start/drain), kept 7 days in events.jsonl.
     const events = new EventLog(path.join(cfg.configDir, 'events.jsonl'), { titleOf });
