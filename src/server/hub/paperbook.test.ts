@@ -51,13 +51,22 @@ describe('모의장부 v2 — the book', () => {
     expect(ev.map((e) => e.kind)).toEqual(['entry', 'exit', 'entry', 'exit', 'entry', 'exit', 'halt', 'skip']);
     expect(new Set(ev.map((e) => e.id)).size).toBe(ev.length);
   });
+  it('one position per coin and direction: the same zone frozen twice is one trade, not two', () => {
+    const cards = [card('a', D), card('b', D + 60_000)];
+    const evals = new Map([['a', closed('a', D + H, D + 3 * H, -1)], ['b', closed('b', D + H, D + 3 * H, -1)]]);
+    const v = simulateBook(cards, evals, D + 5 * H);
+    expect(v.trades).toHaveLength(1); expect(v.cards.dup).toBe(1); expect(v.score.closed).toBe(1);
+    // after the first closes, the same side can trade again
+    const w = simulateBook(cards, new Map([['a', closed('a', D + H, D + 2 * H, -1)], ['b', closed('b', D + 2 * H, D + 3 * H, 1)]]), D + 5 * H);
+    expect(w.trades).toHaveLength(2); expect(w.cards.dup).toBe(0);
+  });
   it('dropped / no-fill / invalidated cards never trade but are counted', () => {
     const cards = [card('a', D), card('b', D), card('c', D), card('d', D)];
     const base = { final: true, fillAt: null, fillPx: null, netR: null, exitAt: null, exitPx: null, realizedR: null, costR: null, fundingR: null, through: 0 };
     const evals = new Map<string, CardEval>([['a', { ...base, id: 'a', outcome: 'dropped', fillAt: D, fillPx: 100, netR: 1.8 }], ['b', { ...base, id: 'b', outcome: 'no_fill' }], ['c', { ...base, id: 'c', outcome: 'invalidated' }]]);
     const v = simulateBook(cards, evals, D);
     expect(v.trades).toHaveLength(0);
-    expect(v.cards).toEqual({ total: 4, evaluated: 3, waiting: 0, dropped: 1, noFill: 1, invalidated: 1 }); // d not checked yet
+    expect(v.cards).toEqual({ total: 4, evaluated: 3, waiting: 0, dropped: 1, noFill: 1, invalidated: 1, dup: 0 }); // d not checked yet
   });
 });
 

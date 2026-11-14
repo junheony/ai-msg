@@ -86,7 +86,7 @@ const progress = (v: BookView): string => {
   const k = v.cards;
   if (k.total === 0) return '카드 없음';
   const todo = k.total - k.evaluated;
-  return `카드 ${k.total}장${todo > 0 ? ` · 확인 전 ${todo}` : ' 모두 확인'} · 체결 대기 ${k.waiting} · 탈락 ${k.dropped} · 미체결 ${k.noFill} · 무효 ${k.invalidated}`;
+  return `카드 ${k.total}장${todo > 0 ? ` · 확인 전 ${todo}` : ' 모두 확인'} · 체결 대기 ${k.waiting} · 탈락 ${k.dropped} · 미체결 ${k.noFill} · 무효 ${k.invalidated}${k.dup ? ` · 같은 코인·방향 중복 ${k.dup}` : ''}`;
 };
 
 export function PaperbookCard({ data, error }: { data: PaperbookResponse | null; error: string | null }) {

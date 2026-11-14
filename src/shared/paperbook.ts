@@ -63,7 +63,7 @@ export interface BookView {
   /** Newest first. */ trades: BookTrade[];
   today: { day: string; pnlUsd: number; streak: number; halted: HaltReason | null };
   /** Cards behind this book: how many there are and how far the re-check got (`waiting` = checked, no fill yet; total − evaluated = not checked yet). */
-  cards: { total: number; evaluated: number; waiting: number; dropped: number; noFill: number; invalidated: number };
+  cards: { total: number; evaluated: number; waiting: number; dropped: number; noFill: number; invalidated: number; /** Filled while the book already held the same coin and direction (the 타점 store can freeze one zone twice): not traded. */ dup: number };
 }
 
 /** `GET /api/hub/entry/paper`. `live` = cards created after the book started; `replay` = older cards run back (never mixed). */

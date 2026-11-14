@@ -41,13 +41,14 @@ const emptyView = (startEquity: number, now: number): BookView => ({
   startEquity, equity: startEquity, halts: [], trades: [],
   score: { closed: 0, wins: 0, losses: 0, winRate: null, avgR: null, pnlUsd: 0, pnlPct: 0, maxDdUsd: 0, maxDdPct: 0, open: 0, skipped: 0, halts: 0 },
   today: { day: kstDay(now), pnlUsd: 0, streak: 0, halted: null },
-  cards: { total: 0, evaluated: 0, waiting: 0, dropped: 0, noFill: 0, invalidated: 0 },
+  cards: { total: 0, evaluated: 0, waiting: 0, dropped: 0, noFill: 0, invalidated: 0, dup: 0 },
 });
 
 /**
  * Replay the cards' fills and exits in time order (exits before entries at the same instant). An entry on a halted KST
  * day is skipped; an exit books `riskUsd × realizedR` on its own day, then the day halts at −3% of its opening equity or
  * on the 3rd loss in a row that day (the streak starts over each day; a win resets it). Open trades run on after a halt.
+ * One position per coin and direction: a card filling while the book already holds that side is counted as `dup`, not traded.
  */
 export function simulateBook(cards: readonly CardInput[], evals: ReadonlyMap<string, CardEval>, now: number, rules: { startEquity: number; riskPct: number; dayLossPct: number; lossStreak: number } = BOOK_RULES): BookView {
   const v = emptyView(rules.startEquity, now);
@@ -76,6 +77,8 @@ export function simulateBook(cards: readonly CardInput[], evals: ReadonlyMap<str
     const d = kstDay(ev.t);
     openDay(d);
     if (ev.kind === 1) {
+      // one position per coin and direction: a second card on the same side while one is held is not a second trade
+      if ([...trades.values()].some((t) => t.status === 'open' && t.sym === ev.c.sym && t.dir === ev.c.dir)) { v.cards.dup++; continue; }
       const h = halted.get(d);
       trades.set(ev.c.id, {
         id: ev.c.id, sym: ev.c.sym, dir: ev.c.dir, fillAt: ev.e.fillAt!, fillPx: ev.e.fillPx!, sl: ev.c.sl, t1: ev.c.t1, netR: ev.e.netR!,
