@@ -3,7 +3,7 @@ import { TabTop } from './controls/TabNext';
 import type { HubAlert, HubKpi, HubMode, HubModeId, HubSection, HubState, NexusHome as NexusHomeT, NexusPanel } from '../../shared/hub-types';
 import type { LabState } from '../../shared/lab-types';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
-import { Board, Cards, Chart, Images, KvGrid, LiveCard, Log, Steps } from './HubSections';
+import { Board, Cards, Chart, Images, KvGrid, LiveCard, LoopLine, Log, Steps } from './HubSections';
 import { YappingHome } from './YappingHome';
 import { TelegramTab, XTab } from './XtgTabs';
 import './quant.css';
@@ -133,7 +133,7 @@ export function SourceStatus({ sources, note }: { sources: SourceRow[]; note?: s
 export { decisionOf, headlineOf, kpisOf };
 
 /** The two lines every mode leads with: what is going on, and what to decide next. */
-export function Lead({ state, headline, decision, compact, strategy }: { state: HubState; headline: string; decision: string; compact?: boolean; /** QUANT: 「현재 전략」 takes the decision line's place (owner 2026-11-14 23:41). */ strategy?: { text: string; basis: string | null } | undefined }) {
+export function Lead({ state, headline, decision, compact, strategy, loop }: { state: HubState; headline: string; decision: string; compact?: boolean; /** QUANT: 「현재 전략」 takes the decision line's place (owner 2026-11-14 23:41). */ strategy?: { text: string; basis: string | null } | undefined; /** QUANT: 「자동 조정」 line right under 현재 전략. */ loop?: Parameters<typeof LoopLine>[0]['loop'] }) {
   // compact (QUANT): a one-sentence conclusion at reading size; the decision turns orange only while one is open
   const deciding = !!compact && !strategy && !/^정하실 일 없음/.test(decision);
   return (
@@ -142,6 +142,7 @@ export function Lead({ state, headline, decision, compact, strategy }: { state: 
       {strategy
         ? <p className="d strat" data-testid="live-strategy"><span className="d-k">현재 전략</span> {strategy.text}{strategy.basis && <span className="lv-basis">{strategy.basis}</span>}</p>
         : <p className="d"><span className="d-k">다음 결정</span> {isTechnical(decision) ? <>아래 주의 항목 확인 <Detail text={decision} /></> : plain(decision)}</p>}
+      {strategy && <LoopLine loop={loop} />}
     </div>
   );
 }
@@ -480,7 +481,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
   const liveSec = sections.find((x): x is Extract<HubSection, { kind: 'live' }> => x.kind === 'live');
   const quantLead = quantAlertsLate && mode && (
     <>
-      <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} compact strategy={liveSec?.strategy} />
+      <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} compact strategy={liveSec?.strategy} loop={liveSec?.loop} />
       {sections.map((x, i) => isLiveSec(x) && <SectionView key={sectionKeys[i]} s={x} name={mode.name} static={false} lead />)}
     </>
   );

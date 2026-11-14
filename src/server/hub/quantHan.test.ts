@@ -22,19 +22,19 @@ describe('hanSection', () => {
     const s = live(han());
     expect(s.real).toBe(false);
     expect(s.badge).toBe('실거래 시작 전 · 모의');
-    expect(s.conclusion).toBe('실거래 시작 전(모의) Han 오늘 −4,156원 · 거래대금 수집 전 · 5억 하한 2.4% 채움');
+    expect(s.conclusion).toBe('실거래 시작 전(모의) Han 오늘 −950원 · 거래대금 수집 전 · 5억 하한 2.4% 채움');
   });
   it('실주문 모드: 배지 「실계좌 · 실돈」', () => {
     const s = live(han({ mode: '실주문', dryrun: false, engine_mode: 'live' }));
     expect(s.real).toBe(true);
     expect(s.badge).toBe('실계좌 · 실돈');
-    expect(s.conclusion.startsWith('실계좌 Han 오늘 −4,156원 · ')).toBe(true);
+    expect(s.conclusion.startsWith('실계좌 Han 오늘 −950원 · ')).toBe(true);
   });
-  it('손익은 거래+재고 평가로 나눠 표기, 없는 필드는 「수집 전」 (지어내지 않음)', () => {
+  it('오늘 손익은 today_pnl_krw, 누적(거래+재고 평가)은 sub 줄에 따로, 없는 필드는 「수집 전」 (지어내지 않음)', () => {
     const s = live(han());
     const by = Object.fromEntries(s.nums.map((n) => [n.label, n]));
     expect(s.nums).toHaveLength(5);
-    expect(by['오늘 실제 손익']!.sub).toBe('거래 −950원 + 재고 평가 손익 −3,206원');
+    expect(by['오늘 실제 손익']).toMatchObject({ value: '−950원', sub: '' }); // 누적 자료(session_pnl_krw) 없음 → 누적 줄 없음, 오늘 칸에 누적을 대신 쓰지 않음
     expect(by['오늘 거래대금']).toMatchObject({ value: '수집 전', missing: true });
     expect(by['실제 부과 수수료']).toMatchObject({ value: '수집 전', missing: true });
     expect(by['이번 주 거래대금']!.value).toBe('11,819,131원');
@@ -46,7 +46,7 @@ describe('hanSection', () => {
     const s = live(han({ mode: '실주문 LIVE (실계좌 · 실돈)', real_money: true, dryrun: false, engine_mode: undefined, session_pnl_krw: -217, inventory_mtm_krw: -486, today_real_pnl_krw: -703, today_pnl_krw: -703, baseline: undefined, today_volume_krw: 3_024_167, fees_paid_krw: 0 }));
     expect(s.real).toBe(true);
     const by = Object.fromEntries(s.nums.map((n) => [n.label, n]));
-    expect(by['오늘 실제 손익']).toMatchObject({ value: '−703원', sub: '거래 −217원 + 재고 평가 손익 −486원' });
+    expect(by['오늘 실제 손익']).toMatchObject({ value: '−703원', sub: '누적 손익 −703원 (거래 −217원 + 재고 평가 −486원)' });
     expect(by['오늘 거래대금']!.value).toBe('3,024,167원');
     expect(by['실제 부과 수수료']).toMatchObject({ value: '0원', missing: false });
     expect(isRealMode('실주문 LIVE (실계좌 · 실돈)', { real_money: false })).toBe(false);
@@ -72,10 +72,10 @@ describe('hanSection', () => {
     expect(live(han({ kill_switch: true })).engine).toMatchObject({ state: '정지', tone: 'bad' });
   });
   it('헤드라인 숫자 = 아래 칸 숫자 (오늘 실제 손익 · 오늘 거래대금 · 5억 하한 진행률 같은 값에서)', () => {
-    const s = live(han({ mode: '실주문', dryrun: false, engine_mode: 'live', session_pnl_krw: 1061, inventory_mtm_krw: -942, today_volume_krw: 213_074_893, week_volume_krw: 213_074_893 }));
+    const s = live(han({ mode: '실주문', dryrun: false, engine_mode: 'live', session_pnl_krw: 1061, inventory_mtm_krw: -942, today_pnl_krw: 1866, today_volume_krw: 213_074_893, week_volume_krw: 213_074_893 }));
     const by = Object.fromEntries(s.nums.map((n) => [n.label, n.value]));
     expect(s.conclusion).toBe(`실계좌 Han 오늘 ${by['오늘 실제 손익']} · 거래대금 ${by['오늘 거래대금']} · 5억 하한 ${by['5억 하한 진행률']} 채움`);
-    expect(s.conclusion).toBe('실계좌 Han 오늘 +119원 · 거래대금 213,074,893원 · 5억 하한 42.6% 채움');
+    expect(s.conclusion).toBe('실계좌 Han 오늘 +1,866원 · 거래대금 213,074,893원 · 5억 하한 42.6% 채움');
   });
   it('재고 표: 코인별 보유액(보유 수량×중간가) · 기준액(기준 수량×중간가) · 차이, 합계는 행을 더한 값', () => {
     const inv = live(han({ inventory: undefined, per_symbol: {

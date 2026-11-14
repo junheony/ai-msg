@@ -298,6 +298,14 @@ export function KvGrid({ s }: { s: Extract<HubSection, { kind: 'kvgrid' }> }) {
 
 type LiveSec = Extract<HubSection, { kind: 'live' }>;
 
+/** 「자동 조정」 한 줄: 최근 변경 · 유지/되돌림 · 다음 점검. 엔진이 안 쓰면 줄 없음. */
+export function LoopLine({ loop }: { loop: LiveSec['loop'] }) {
+  if (!loop) return null;
+  return (
+    <p className="d strat lv-loop" data-testid="live-loop"><span className="d-k">자동 조정</span> {loop.change}{loop.verdict && <span className={`lv-verdict${loop.verdict === '되돌림' ? ' rev' : ''}`}>{loop.verdict}</span>}{loop.next && <span className="lv-basis">다음 점검 {loop.next}</span>}</p>
+  );
+}
+
 /**
  * 실계좌 LIVE card: badge + engine state + stale warning, ≤5 key numbers in one row, then the coin table (보유액 · 기준액 · 차이 · 미체결).
  * Real and test look different at a glance (data-real). `lead`: the conclusion and 현재 전략 are already the page's first two lines (QUANT), so the card does not repeat them.
@@ -321,7 +329,9 @@ export function LiveCard({ s, lead = false }: { s: LiveSec; lead?: boolean }) {
           ))}
         </div>
       )}
+      {s.residual && <p className={`lv-resid ${s.residual.tone}`} data-testid="live-residual">{s.residual.text}</p>}
       {!lead && <p className="lv-strat" data-testid="live-strategy"><b>현재 전략</b>{s.strategy.text}{s.strategy.basis && <span className="lv-basis">{s.strategy.basis}</span>}</p>}
+      {!lead && <LoopLine loop={s.loop} />}
       {inv && (
         <div className="lv-inv">
           <table className="lv-inv-t">
@@ -335,6 +345,15 @@ export function LiveCard({ s, lead = false }: { s: LiveSec; lead?: boolean }) {
             <tfoot><tr className="sum"><th scope="row">합계</th><td>{inv.total.hold}</td><td>{inv.total.base}</td><td className="df">{inv.total.diff}</td>{inv.showOrders && <td className="oo" />}</tr></tfoot>
           </table>
           <p className="lv-tip">{inv.tip}</p>
+          {s.baseChanges && (
+            <details className="lv-bc" data-testid="live-base-changes">
+              <summary>기준 재고 변경 {s.baseChanges.count}건</summary>
+              <table className="lv-inv-t lv-bc-t">
+                <thead><tr><th scope="col">시각</th><th scope="col">코인</th><th scope="col">전</th><th scope="col">후</th></tr></thead>
+                <tbody>{s.baseChanges.rows.map((r, i) => <tr key={i}><th scope="row">{r.at}</th><td>{r.coin}</td><td>{r.before}</td><td>{r.after}</td></tr>)}</tbody>
+              </table>
+            </details>
+          )}
         </div>
       )}
     </div>

@@ -34,7 +34,7 @@ const tableOf = (s: HubSection | undefined) => (s?.kind === 'table' ? s : (() =>
 
 describe('빗썸 수수료 이벤트 섹션', () => {
   it('모의 숫자는 접힌 묶음 하나에: 회색 배지 「모의 · 실돈 아님」, 계정별 상세 둘도 그 안, 페이지 헤드라인은 Han 실계좌', () => {
-    const r = rawSections({ ...data([acct(1, 1e9)]), han: { mode: '실주문 LIVE', real_money: true, dryrun: false, session_pnl_krw: 100, inventory_mtm_krw: 19, today_volume_krw: 2e8, week_volume_krw: 2e8, generated_at: '2026-11-12T15:59:30+09:00' } }, NOW);
+    const r = rawSections({ ...data([acct(1, 1e9)]), han: { mode: '실주문 LIVE', real_money: true, dryrun: false, session_pnl_krw: 100, inventory_mtm_krw: 19, today_pnl_krw: 119, today_volume_krw: 2e8, week_volume_krw: 2e8, generated_at: '2026-11-12T15:59:30+09:00' } }, NOW);
     expect(r.top).toHaveLength(1);
     expect(r.top[0]).toMatchObject({ kind: 'group', title: EVENT_GROUP, badge: SIM_BADGE, sim: true, open: false });
     const g = r.top[0]!.kind === 'group' ? r.top[0]! : null;

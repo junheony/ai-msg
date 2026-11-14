@@ -50,4 +50,50 @@ describe('LiveCard', () => {
     expect(screen.queryByTestId('live-strategy')).toBeNull();
     expect(document.querySelectorAll('.lv-num')).toHaveLength(5);
   });
+  it('오늘 손익은 today_pnl_krw, 누적은 따로: 헤드라인과 칸이 같은 값', () => {
+    const s = hanSection(data({ session_pnl_krw: 5244, inventory_mtm_krw: -3177, today_pnl_krw: 1866 }), NOW);
+    expect(s.kind === 'live' && s.conclusion).toContain('오늘 +1,866원');
+    render(<SectionView s={s} name="QUANT" />);
+    const first = document.querySelector('.lv-num')!;
+    expect(first.querySelector('.lv-v')!.textContent).toBe('+1,866원');
+    expect(first.querySelector('.lv-s')!.textContent).toBe('누적 손익 +2,067원 (거래 +5,244원 + 재고 평가 −3,177원)');
+  });
+  it('today_pnl_krw 없으면 오늘 칸은 집계 중, 누적값을 오늘로 쓰지 않는다', () => {
+    const s = hanSection(data({ today_pnl_krw: undefined, session_pnl_krw: 5244, inventory_mtm_krw: -3177 }), NOW);
+    expect(s.kind === 'live' && s.conclusion).toContain('오늘 집계 중');
+    render(<SectionView s={s} name="QUANT" />);
+    const first = document.querySelector('.lv-num')!;
+    expect(first.querySelector('.lv-v')!.textContent).toBe('집계 중');
+    expect(first.classList.contains('missing')).toBe(true);
+    expect(first.querySelector('.lv-s')!.textContent).toContain('누적 손익 +2,067원');
+  });
+  it('손익 맞춤 차이: 0·없음은 숨김, 작으면 회색, 1,000원 이상이면 주의색', () => {
+    for (const r of [undefined, 0]) { render(<SectionView s={hanSection(data({ pnl_residual_krw: r }), NOW)} name="QUANT" />); expect(screen.queryByTestId('live-residual')).toBeNull(); cleanup(); }
+    render(<SectionView s={hanSection(data({ pnl_residual_krw: -40 }), NOW)} name="QUANT" />);
+    expect(screen.getByTestId('live-residual').textContent).toBe('손익 맞춤 차이 −40원');
+    expect(screen.getByTestId('live-residual').className).toContain('quiet');
+    cleanup();
+    render(<SectionView s={hanSection(data({ pnl_residual_krw: 1200 }), NOW)} name="QUANT" />);
+    expect(screen.getByTestId('live-residual').className).toContain('warn');
+  });
+  it('기준 재고 변경: 필드 없으면 접힘 없음, 있으면 건수·최근순·전/후', () => {
+    render(<SectionView s={hanSection(data({}), NOW)} name="QUANT" />);
+    expect(screen.queryByTestId('live-base-changes')).toBeNull();
+    cleanup();
+    const bc = [
+      { at: '2026-11-14T20:00:00+09:00', base: { BTC: 0.0005, XRP: 100 } },
+      { at: '2026-11-14T23:32:53+09:00', base: { BTC: 0.0005458, XRP: 100 } },
+    ];
+    render(<SectionView s={hanSection(data({ base_changes: bc }), NOW)} name="QUANT" />);
+    expect(screen.getByTestId('live-base-changes').querySelector('summary')!.textContent).toBe('기준 재고 변경 2건');
+    const rows = [...document.querySelectorAll('.lv-bc-t tbody tr')].map((e) => e.textContent);
+    expect(rows).toEqual(['23:32비트코인0.00050.0005458', '20:00비트코인—0.0005', '20:00리플—100']);
+  });
+  it('자동 조정 줄: loop 없으면 줄 없음, 있으면 변경·유지/되돌림·다음 점검', () => {
+    render(<SectionView s={hanSection(data({}), NOW)} name="QUANT" />);
+    expect(screen.queryByTestId('live-loop')).toBeNull();
+    cleanup();
+    render(<SectionView s={hanSection(data({ loop: { last_change: 'XRP 가드 0.5bp → 0.8bp', verdict: 'revert', next_check_at: '2026-11-14T18:30:00+09:00' } }), NOW)} name="QUANT" />);
+    expect(screen.getByTestId('live-loop').textContent).toBe('자동 조정 XRP 가드 0.5bp → 0.8bp되돌림다음 점검 18:30');
+  });
 });

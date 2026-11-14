@@ -11,6 +11,8 @@ export const HAN_FLOOR_KRW = 500_000_000;
 export const HAN_DEADLINE_MS = Date.parse('2026-11-17T00:00:00+09:00');
 export const HAN_STALE_MS = 5 * 60_000;
 const NOT_YET = '수집 전';
+/** 오늘 손익은 엔진이 today_pnl_krw 를 쓸 때까지 「집계 중」 — 누적값을 대신 쓰지 않는다. */
+const PENDING = '집계 중';
 /** 순포지션 explanation, shared with the paper tables (quantVolmax INV_TIP). */
 export const HAN_INV_TIP = '순포지션 = 시작할 때 들고 있던 코인 대비 늘거나 줄어든 양을 원화로 바꾼 값(+ 더 샀음, − 더 팔았음). 보유 코인 전체 평가액이 아님';
 /** Han card inventory note: one line under the coin table. Holdings (stock), not profit — the price gain/loss lives in 「재고 평가 손익」 above. */
@@ -89,6 +91,67 @@ export function openOrdersOf(per: unknown): { buy: number; sell: number } | { to
 }
 const ordersText = (o: ReturnType<typeof openOrdersOf>): string => (o === null ? '—' : 'total' in o ? `${o.total}건` : `매수 ${o.buy} · 매도 ${o.sell}`);
 
+/** 「손익 맞춤 차이」 (엔진이 계산한 손익과 계좌 평가액이 어긋난 원화): 이 이상이면 주의색. 지금 값은 0원 근처. */
+export const HAN_RESIDUAL_WARN_KRW = 1000;
+const KST_MS = 9 * 3_600_000;
+const p2 = (n: number): string => String(n).padStart(2, '0');
+/** 한국시간 「MM-DD HH:MM」, now 와 같은 날이면 「HH:MM」만. 읽을 수 없으면 null. */
+function kstText(v: unknown, now: number): string | null {
+  const iso = toIso(v);
+  if (iso === null) return null;
+  const k = new Date(Date.parse(iso) + KST_MS), n = new Date(now + KST_MS);
+  const hm = `${p2(k.getUTCHours())}:${p2(k.getUTCMinutes())}`;
+  return k.getUTCFullYear() === n.getUTCFullYear() && k.getUTCMonth() === n.getUTCMonth() && k.getUTCDate() === n.getUTCDate() ? hm : `${p2(k.getUTCMonth() + 1)}-${p2(k.getUTCDate())} ${hm}`;
+}
+
+function residualOf(han: Record<string, unknown>): { text: string; tone: 'quiet' | 'warn' } | null {
+  const r = toNum(han.pnl_residual_krw);
+  if (r === null || Math.round(r) === 0) return null;
+  const big = Math.abs(r) >= HAN_RESIDUAL_WARN_KRW;
+  return { text: `손익 맞춤 차이 ${signed(r)}${big ? ' — 거래 손익과 계좌 평가액이 어긋났습니다. 확인 필요' : ''}`, tone: big ? 'warn' : 'quiet' };
+}
+
+const qty = (n: number): string => n.toLocaleString('en-US', { maximumFractionDigits: n >= 100 ? 2 : 8 });
+/** 기준 재고 변경 기록, 최근 것부터. 「전」은 기록에 있으면 그것, 없으면 바로 앞 기록의 기준, 그것도 없으면 「—」. */
+function baseChangesOf(han: Record<string, unknown>, now: number): { count: number; rows: { at: string; coin: string; before: string; after: string }[] } | null {
+  if (!Array.isArray(han.base_changes)) return null;
+  const items = han.base_changes.filter(isObj).flatMap((e) => { const t = toIso(e.at); return t && isObj(e.base) ? [{ t, ms: Date.parse(t), after: e.base, before: [e.before, e.prev_base, e.old_base].find(isObj) ?? null }] : []; }).sort((a, b) => a.ms - b.ms);
+  if (!items.length) return null;
+  const rank = (x: string): number => { const i = SYM_ORDER.indexOf(x); return i < 0 ? 99 : i; };
+  const rows = items.flatMap((it, i) => {
+    const prev = it.before ?? (i > 0 ? items[i - 1]!.after : null);
+    return Object.keys(it.after).sort((x, y) => rank(x) - rank(y)).flatMap((sym) => {
+      const a = toNum(it.after[sym]), b = prev ? toNum(prev[sym]) : null;
+      if (a === null || (b !== null && b === a)) return [];
+      return [{ ms: it.ms, at: kstText(it.t, now) ?? '', coin: SYMS_KO[sym] ?? scrub(sym, 12), before: b === null ? '—' : qty(b), after: qty(a) }];
+    });
+  });
+  return rows.length ? { count: items.length, rows: rows.sort((a, b) => b.ms - a.ms).slice(0, 24).map(({ ms: _ms, ...r }) => r) } : null;
+}
+
+const LOOP_REVERT = /revert|rollback|되돌/i;
+const LOOP_KEEP = /keep|kept|hold|adopt|accept|유지|정상|ok/i;
+/** 「자동 조정」: 최근 변경 · 유지/되돌림 · 다음 점검. 엔진 필드 이름이 아직 정해지지 않아 흔한 이름들을 받고, 읽을 것이 없으면 null(줄 없음). */
+function loopOf(han: Record<string, unknown>, now: number): { change: string; verdict: string | null; next: string | null } | null {
+  const lp = han.loop;
+  if (typeof lp === 'string') { const t = scrub(lp, 200).trim(); return t ? { change: t, verdict: null, next: null } : null; }
+  if (!isObj(lp)) return null;
+  const pick = (...ks: string[]): unknown => ks.map((k) => lp[k]).find((v) => v !== undefined && v !== null && v !== '');
+  const ch = pick('last_change', 'change', 'summary', 'text', 'note', 'message');
+  let change = '';
+  if (typeof ch === 'string') change = scrub(ch, 200).trim();
+  else if (isObj(ch)) {
+    const name = scrub(ch.param ?? ch.name ?? ch.key ?? '', 40).trim(), from = ch.from ?? ch.old, to = ch.to ?? ch.new;
+    const arrow = from !== undefined && to !== undefined ? `${scrub(String(from), 24)} → ${scrub(String(to), 24)}` : '';
+    change = scrub(ch.text ?? ch.summary ?? [name, arrow].filter(Boolean).join(' '), 200).trim();
+  }
+  const raw = pick('verdict', 'decision', 'result', 'state', 'status');
+  const rawText = typeof raw === 'string' ? raw : raw === true ? 'keep' : '';
+  const verdict = LOOP_REVERT.test(rawText) ? '되돌림' : LOOP_KEEP.test(rawText) ? '유지' : rawText ? scrub(rawText, 20).trim() || null : null;
+  const next = kstText(pick('next_check_at', 'next_check', 'next_at', 'next_review_at'), now);
+  return change || verdict || next ? { change: change || '변경 내용 수집 전', verdict, next } : null;
+}
+
 const SYM_ORDER = ['BTC', 'ETH', 'XRP', 'SOL'];
 type HanInv = NonNullable<Extract<HubSection, { kind: 'live' }>['inventory']>;
 /** Per coin: 보유액 (holding_qty × mid) / 기준액 (base_qty × mid) / 차이 / 미체결. A coin with no quantities falls back to the older `inventory[].krw` (the held amount) for 보유액. */
@@ -121,7 +184,7 @@ export function hanSection(data: unknown, now: number): HubSection {
   const han = isObj(data) && isObj(data.han) ? data.han : null;
   const title = '실계좌 LIVE · Han';
   if (!han) {
-    return { kind: 'live', title, open: true, real: false, badge: '실거래 시작 전 · 모의', warn: '', conclusion: `실계좌 자료 ${NOT_YET} — 엔진이 아직 Han 자료를 올리지 않았습니다`, nums: [], engine: { state: NOT_YET, tone: 'warn', reason: '', uptime: NOT_YET }, inventory: null, strategy: strategyOf(null) };
+    return { kind: 'live', title, open: true, real: false, badge: '실거래 시작 전 · 모의', warn: '', conclusion: `실계좌 자료 ${NOT_YET} — 엔진이 아직 Han 자료를 올리지 않았습니다`, nums: [], engine: { state: NOT_YET, tone: 'warn', reason: '', uptime: NOT_YET }, inventory: null, strategy: strategyOf(null), residual: null, loop: null, baseChanges: null };
   }
   const real = isRealMode(han.mode, han);
   const asof = toIso(han.generated_at);
@@ -130,9 +193,11 @@ export function hanSection(data: unknown, now: number): HubSection {
   const warn = stale ? `데이터 멈춤 — ${ageMin === null ? '갱신 시각을 알 수 없습니다' : `마지막 갱신 ${ageMin}분 전`}. 아래 숫자를 믿지 마세요` : '';
 
   // 거래 손익 + 시작 재고 평가손익. The engine's own split (session_pnl_krw / inventory_mtm_krw) wins; the older dryrun file has today_pnl_krw + baseline.pnl_krw.
-  const session = toNum(han.session_pnl_krw ?? han.today_pnl_krw);
+  // 오늘 손익 = today_pnl_krw (한국시간 0시부터)만. 거래 + 재고 평가 손익(session + inventory_mtm)은 라이브 시작부터의 누적이라 「누적 손익」으로만 쓴다.
+  const session = toNum(han.session_pnl_krw);
   const base = toNum(han.inventory_mtm_krw) ?? (isObj(han.baseline) && han.baseline.complete !== false ? toNum(han.baseline.pnl_krw) : null);
-  const total = session === null ? toNum(han.today_real_pnl_krw) : session + (base ?? 0);
+  const cumulative = session === null ? toNum(han.today_real_pnl_krw) : session + (base ?? 0);
+  const today = toNum(han.today_pnl_krw);
   const todayVol = toNum(han.today_volume_krw);
   const weekVol = toNum(han.week_volume_krw);
   const fees = toNum(han.fees_paid_krw ?? han.today_fees_krw);
@@ -145,11 +210,11 @@ export function hanSection(data: unknown, now: number): HubSection {
 
   // The QUANT tab's headline: the same three values as the tiles below (오늘 실제 손익 · 오늘 거래대금 · 5억 하한 진행률).
   const lead = real ? '실계좌 Han' : '실거래 시작 전(모의) Han';
-  const conclusion = `${lead} 오늘 ${total === null ? NOT_YET : signed(total)} · 거래대금 ${todayVol === null ? NOT_YET : krw(todayVol)} · 5억 하한 ${ratio === null ? NOT_YET : `${pct1(ratio)} 채움`}`;
+  const conclusion = `${lead} 오늘 ${today === null ? PENDING : signed(today)} · 거래대금 ${todayVol === null ? NOT_YET : krw(todayVol)} · 5억 하한 ${ratio === null ? NOT_YET : `${pct1(ratio)} 채움`}`;
 
-  const pnlSub = session === null ? '' : `거래 ${signed(session)} + 재고 평가 손익 ${base === null ? NOT_YET : signed(base)}`;
+  const pnlSub = cumulative === null ? '' : `누적 손익 ${signed(cumulative)}${session === null ? '' : ` (거래 ${signed(session)} + 재고 평가 ${base === null ? NOT_YET : signed(base)})`}`;
   const nums = [
-    { label: '오늘 실제 손익', value: total === null ? NOT_YET : signed(total), sub: pnlSub, missing: total === null },
+    { label: '오늘 실제 손익', value: today === null ? PENDING : signed(today), sub: pnlSub, missing: today === null },
     { label: '오늘 거래대금', value: todayVol === null ? NOT_YET : krw(todayVol), sub: '', missing: todayVol === null },
     { label: '이번 주 거래대금', value: weekVol === null ? NOT_YET : krw(weekVol), sub: '', missing: weekVol === null },
     { label: '5억 하한 진행률', value: ratio === null ? NOT_YET : pct1(ratio), sub: floorSub, missing: ratio === null },
@@ -165,5 +230,5 @@ export function hanSection(data: unknown, now: number): HubSection {
   const engine = { state: stopped ? '정지' : statusWord || '확인 필요', tone: okState ? 'ok' as const : 'bad' as const, reason, uptime: uptimeText(toNum(health.engine_up_minutes) ?? toNum(han.engine_up_minutes)) };
 
   const inventory = inventoryOf(han);
-  return { kind: 'live', title, open: true, real, badge: real ? '실계좌 · 실돈' : '실거래 시작 전 · 모의', warn, conclusion, nums, engine, inventory, strategy: strategyOf(han), note: asof ? undefined : '갱신 시각 없음' };
+  return { kind: 'live', title, open: true, real, badge: real ? '실계좌 · 실돈' : '실거래 시작 전 · 모의', warn, conclusion, nums, engine, inventory, strategy: strategyOf(han), residual: residualOf(han), loop: loopOf(han, now), baseChanges: baseChangesOf(han, now), note: asof ? undefined : '갱신 시각 없음' };
 }

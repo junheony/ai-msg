@@ -248,6 +248,15 @@
 .lv-s { font-size: 13px; color: var(--muted); line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; }
 .lv-strat { margin: 0; font-size: 14px; line-height: 1.5; color: var(--fg); word-break: keep-all; overflow-wrap: anywhere; }
 .lv-strat b { margin-right: 8px; color: var(--fg-strong); }
+.lv-resid { margin: -6px 0 0; font-size: 13px; line-height: 1.45; color: var(--muted); word-break: keep-all; overflow-wrap: anywhere; }
+.lv-resid.warn { padding: 6px 10px; font-weight: 650; color: var(--hub-warn); background: var(--hub-warn-soft); border: 1px solid var(--hub-warn); border-radius: 8px; }
+.lv-verdict { margin-left: 8px; font-size: 13px; font-weight: 650; color: var(--hub-ok); white-space: nowrap; }
+.lv-verdict.rev { color: var(--hub-warn); }
+.lv-bc { margin-top: 10px; font-size: 13px; }
+.lv-bc > summary { cursor: pointer; font-weight: 650; color: var(--fg-strong); }
+.lv-bc-t { margin-top: 6px; }
+.lv-bc-t th:first-child { white-space: normal; }
+.lead.compact .d.strat.lv-loop { margin-top: 2px; }
 .lv-basis { margin-left: 8px; font-size: 12px; color: var(--muted); white-space: nowrap; }
 /* coin table: amounts right-aligned in tabular figures, the unit once in the caption */
 .lv-inv { min-width: 0; }
