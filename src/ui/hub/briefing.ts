@@ -154,7 +154,7 @@ export function verbOf(r: Pick<RunItem, 'title' | 'status'>): Verb {
   return '보완';
 }
 
-const endOf = (r: RunItem): number => { const t = Date.parse(r.endedAt ?? r.updatedAt ?? ''); return Number.isFinite(t) ? t : 0; };
+export const endOf = (r: RunItem): number => { const t = Date.parse(r.endedAt ?? r.updatedAt ?? ''); return Number.isFinite(t) ? t : 0; };
 /**
  * A brief's heading as a title when humanize() keeps nothing of it (English words): the label, a "label:" tail, an aside
  * cut open by that tail and a leading job slug go. "BRIEF — ROT SIGNAL visual overhaul (milestone 1: LOCAL QA build)"
@@ -347,6 +347,15 @@ export const isMergeAsk = (a: Pick<ApprovalItem, 'id' | 'kind' | 'title' | 'huma
  * 정하실 일 is the owner's own work only (owner, 2026-11-11: sudo, logins, delete lists): merges and deploys are counted
  * apart in `merges`, and an owner request stays listed whatever its age — a login asked two days ago is still the owner's.
  */
+/** One request as the 개요 shows it (정하실 일 and 한눈에 read the same words). */
+export const decideOf = (a: ApprovalItem): Decide => ({
+  item: a,
+  who: modeLabel(a.mode) || '요청',
+  text: approvalText(a),
+  detail: sayOrNull(a.humanSummary) ?? (a.detail && !isTechnical(a.detail) ? sayOrNull(humanize(a.detail.replace(/\s+/g, ' '))) : null),
+  weighty: a.hook || a.kind === 'pr-merge' || a.kind === 'deploy',
+});
+
 export function decisionsOf(ctl: ControlsState | null, held: DecideHeld, _now = Date.now()): { items: Decide[]; held: ApprovalItem[]; locked: ApprovalItem[]; merges: ApprovalItem[] } | null {
   if (!ctl) return null;
   // newest first (owner, 2026-11-10: the 20:08 requests were cut off behind older ones); every open one is listed, the
@@ -354,13 +363,7 @@ export function decisionsOf(ctl: ControlsState | null, held: DecideHeld, _now = 
   const pending = [...ctl.approvals.pending].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   // a merge msg-autopilot ships under the owner's standing MSG approval is not the owner's to decide
   const open = pending.filter((a) => !a.locked && !a.autopilot && !isMergeAsk(a));
-  const one = (a: ApprovalItem): Decide => ({
-    item: a,
-    who: modeLabel(a.mode) || '요청',
-    text: approvalText(a),
-    detail: sayOrNull(a.humanSummary) ?? (a.detail && !isTechnical(a.detail) ? sayOrNull(humanize(a.detail.replace(/\s+/g, ' '))) : null),
-    weighty: a.hook || a.kind === 'pr-merge' || a.kind === 'deploy',
-  });
+  const one = decideOf;
   return { items: open.filter((a) => !held[a.id]).map(one), held: open.filter((a) => held[a.id]), locked: pending.filter((a) => a.locked), merges: pending.filter((a) => !a.locked && !a.autopilot && isMergeAsk(a)) };
 }
 

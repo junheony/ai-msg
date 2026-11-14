@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import type { ApprovalItem, ControlsState, RunItem } from './controls/types';
+import { flowOf, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, STALL_MS } from './glance';
+
+const T = Date.parse('2026-11-15T05:00:00Z');
+const MIN = 60_000;
+const iso = (ms: number) => new Date(ms).toISOString();
+const run = (o: Partial<RunItem>): RunItem => ({ id: 'jobs:x', root: 'jobs', name: 'x', path: '~/jobs/x', title: '작업', mode: 'msg', engine: 'claude', account: 'b', launchedByMsg: true, pids: [], alive: false, startedAt: iso(T - 90 * MIN), endedAt: iso(T - 60 * MIN), elapsedMs: 30 * MIN, status: 'DONE', statusKind: 'done', limitHit: false, hasReport: true, hasLog: true, locked: null, cwd: null, updatedAt: iso(T - 60 * MIN), ...o });
+const appr = (o: Partial<ApprovalItem>): ApprovalItem => ({ id: 'a', from: 'bot', mode: 'msg', kind: 'generic', title: 'T', detail: '', links: [], createdAt: iso(T - 10 * MIN), locked: null, hook: false, ...o });
+const ctl = (pending: ApprovalItem[]): ControlsState => ({ csrf: 'c', home: '/h', lockedLabel: 'L', lockedModes: [], bots: [], suggested: 'claude', modes: {}, engines: [], approvals: { pending, decided: [] } });
+
+describe('한눈에 > 오너 결정 필요', () => {
+  // the real inbox of 2026-11-15, cut down
+  const pending = [
+    appr({ id: 'login', title: 'Artist: Suno account, distributor, publish policy', humanTitle: 'AI 아티스트 곡 만들기·발행 계정 정하기', createdAt: iso(T - 1 * MIN) }),
+    appr({ id: 'restart', title: 'restart listing-hedged-ddari.service', createdAt: iso(T - 2 * MIN) }),
+    appr({ id: 'held', from: 'msg-autopilot', kind: 'pr-merge', title: '머지 승인 필요: fix/entry-cards-paperbook-1115', createdAt: iso(T - 3 * MIN) }),
+    appr({ id: 'agentmerge', kind: 'pr-merge', title: 'Merge hitrun-20261115 (hitrun flag, default off)', createdAt: iso(T - 4 * MIN) }),
+    appr({ id: 'nexus', title: 'NEXUS labels/watch/home row (merged 7 cards)', createdAt: iso(T - 5 * MIN) }),
+    appr({ id: 'law', title: 'stable 법률 근거 원문 열람 + redlines 문서 갱신', createdAt: iso(T - 6 * MIN) }),
+    appr({ id: 'shipping', title: 'Merge feat/y', kind: 'pr-merge', autopilot: '자동 머지', createdAt: iso(T - 7 * MIN) }),
+    appr({ id: 'quant', mode: 'quant', title: 'Han live decisions', locked: 'mode quant', createdAt: iso(T - 8 * MIN) }),
+    appr({ id: 'disk', title: 'Server disk cleanup (merged 2 cards)', createdAt: iso(T - 9 * MIN) }),
+  ];
+
+  it('lists only logins, real trading, keys, deletes, deploys and held merges; the rest is a number', () => {
+    const d = ownerDecisionsOf(ctl(pending), { disk: true })!;
+    expect(d.items.map((x) => [x.item.id, x.share])).toEqual([['login', '로그인'], ['restart', '배포'], ['held', '머지']]);
+    expect(d.items.find((x) => x.item.id === 'held')!.branch).toBe('fix/entry-cards-paperbook-1115');
+    expect(d.held.map((a) => a.id)).toEqual(['disk']);
+    expect(d.locked.map((a) => a.id)).toEqual(['quant']);
+    expect(d.auto.map((a) => a.id)).toEqual(['agentmerge', 'nexus', 'law', 'shipping']);
+    // every pending card is in exactly one bucket
+    expect(d.items.length + d.held.length + d.locked.length + d.auto.length).toBe(pending.length);
+  });
+
+  it('the headline number is the length of the list under it', () => {
+    const d = ownerDecisionsOf(ctl(pending), {})!;
+    const line = glanceHeadline({ decide: d.items.length, stalled: 0, results: 0, moving: 0 });
+    expect(line).toBe(`정하실 일 ${d.items.length}건만 보시면 돼요`);
+    expect(d.items).toHaveLength(4);
+  });
+
+  it('a 머지 승인 필요 card from anyone but msg-autopilot is not a held branch', () => {
+    const d = ownerDecisionsOf(ctl([appr({ id: 'x', from: 'some-bot', kind: 'pr-merge', title: '머지 승인 필요: fix/a' })]), {})!;
+    expect(d.items).toEqual([]);
+    expect(d.auto.map((a) => a.id)).toEqual(['x']);
+  });
+
+  it('no controls, no answer (never a guessed 0)', () => {
+    expect(ownerDecisionsOf(null, {})).toBeNull();
+  });
+});
+
+describe('한눈에 > 최근 24시간 결과', () => {
+  it('finished runs of the last day, grouped by tab, newest first, a rerun shown once', () => {
+    const g = resultsOf([
+      run({ id: 'jobs:a', mode: 'video', title: '썸네일 문구', endedAt: iso(T - 30 * MIN) }),
+      run({ id: 'jobs:a0', mode: 'video', title: '썸네일 문구', endedAt: iso(T - 300 * MIN) }),
+      run({ id: 'jobs:b', mode: 'msg', title: '허브 문구', endedAt: iso(T - 60 * MIN), humanSummary: '문구를 고쳤어요' }),
+      run({ id: 'jobs:c', mode: 'video', title: '업로드 예약', endedAt: iso(T - 90 * MIN), statusKind: 'partial', status: 'PARTIAL' }),
+      run({ id: 'jobs:old', mode: 'msg', title: '어제 일', endedAt: iso(T - 25 * 60 * MIN) }),
+      run({ id: 'jobs:blk', mode: 'msg', title: '막힌 일', statusKind: 'blocked', status: 'BLOCKED: x' }),
+      run({ id: 'jobs:live', mode: 'msg', title: '하는 중', live: true, alive: true, statusKind: 'none', status: null }),
+    ], T);
+    expect(g.map((x) => [x.who, x.rows.map((r) => r.runId)])).toEqual([['영상 스튜디오', ['jobs:a', 'jobs:c']], ['MSG 터미널', ['jobs:b']]]);
+    expect(g[1]!.rows[0]!.sub).toBe('문구를 고쳤어요');
+    expect(g[0]!.rows[1]!.partial).toBe(true);
+  });
+});
+
+describe('한눈에 > 진행 중 / 멈춤', () => {
+  it('moving = live or still writing; 멈춤 = no change for 30 minutes (stop a quiet PID, rerun a job that died without a word)', () => {
+    const f = flowOf([
+      run({ id: 'jobs:live', title: '하는 중', live: true, alive: true, statusKind: 'none', status: null, movedAt: iso(T - 2 * MIN), pids: [{ pid: 11, alive: true, source: 'msg', file: 'msg-job.json', stoppable: true, why: null }] }),
+      run({ id: 'jobs:quiet', title: '조용함', live: false, alive: true, stalled: 'quiet', statusKind: 'none', status: null, movedAt: iso(T - 45 * MIN), pids: [{ pid: 12, alive: true, source: 'msg', file: 'msg-job.json', stoppable: true, why: null }] }),
+      run({ id: 'jobs:dead', title: '죽음', alive: false, statusKind: 'none', status: null, hasReport: false, movedAt: iso(T - STALL_MS - MIN) }),
+      run({ id: 'jobs:fresh', title: '방금', alive: false, working: true, statusKind: 'none', status: null, hasReport: false, movedAt: iso(T - 5 * MIN) }),
+      run({ id: 'jobs:lock', title: '잠김', alive: false, statusKind: 'none', status: null, hasReport: false, movedAt: iso(T - 40 * MIN), locked: 'mode trading' }),
+      run({ id: 'jobs:done', title: '끝남' }),
+      run({ id: 'wt:x', root: 'wt', title: '워크트리', alive: false, statusKind: 'none', status: null, movedAt: iso(T - 40 * MIN) }),
+    ], T);
+    expect(f.moving.map((r) => r.runId)).toEqual(['jobs:live', 'jobs:fresh']);
+    expect(f.stalled.map((r) => [r.runId, r.act])).toEqual([['jobs:dead', 'rerun'], ['jobs:lock', null], ['jobs:quiet', 'stop']]);
+    expect(f.stalled.find((r) => r.runId === 'jobs:quiet')!.pids).toEqual([12]);
+  });
+});
+
+describe('한눈에 > 루프 건강', () => {
+  it('numbers are the lengths of the server lists', () => {
+    expect(loopHealthOf({ merged: ['a', 'b'], blocked: [{ branch: 'c', why: 'x' }], held: [], released: ['d'] })).toEqual({ merged: 2, blocked: 1, held: 0, released: 1 });
+    expect(loopHealthOf(null)).toBeNull();
+  });
+});

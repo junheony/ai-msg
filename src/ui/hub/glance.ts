@@ -1,0 +1,117 @@
+/**
+ * 한눈에 (owner 2026-11-15 04:33 "좀 모아서 줘봐 msg 메인에 줘봐 그리고 바로바로 눌러서 시킬 수 있게"): the top of the
+ * 개요 in four answers — what only the owner can decide, what finished in the last 24 hours, what is moving or stuck, and
+ * how the merge loop is doing. Every number on screen is the length of a list built here, so a headline never disagrees
+ * with the rows under it.
+ */
+import { heldMergeBranch, ownerShareOf, type OwnerShare } from '../../shared/owner-share';
+import { canNextOf, decideOf, endOf, isLive, modeLabel, runMode, runText, type Decide, type DecideHeld } from './briefing';
+import { sayOrNull } from '../../shared/human-text';
+import type { ApprovalItem, ControlsState, GlanceLoop, RunItem } from './controls/types';
+
+export const GLANCE_DAY_MS = 86_400_000;
+/** No change for longer than this: 멈춤 (the owner's 30 minutes). */
+export const STALL_MS = 30 * 60_000;
+/** Owner decisions shown before the fold. */
+export const GLANCE_DECIDE_MAX = 4;
+
+export interface OwnerDecide extends Decide {
+  share: OwnerShare;
+  /** msg-autopilot's held branch: 「머지 승인」 releases it for the next tick. */
+  branch: string | null;
+}
+
+const ownerOf = (a: ApprovalItem): { share: OwnerShare; branch: string | null } | null => {
+  const share = ownerShareOf(a);
+  if (!share) return null;
+  const branch = a.from === 'msg-autopilot' ? heldMergeBranch(a) : null;
+  // a merge is the owner's only when the autopilot holds it for them; another agent's merge ask is shipped after review
+  if (share === '머지' && !branch) return null;
+  return { share, branch };
+};
+
+/**
+ * 오너 결정 필요: open requests that are a login, real trading, a key, a delete, a deploy or a held merge. Everything else
+ * an agent carries on with (`auto`, shown as a number); `locked` ones are decided in their own chat, `held` the owner put
+ * aside on this screen.
+ */
+export function ownerDecisionsOf(ctl: ControlsState | null, held: DecideHeld): { items: OwnerDecide[]; held: ApprovalItem[]; locked: ApprovalItem[]; auto: ApprovalItem[] } | null {
+  if (!ctl) return null;
+  const pending = [...ctl.approvals.pending].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const items: OwnerDecide[] = [], heldOut: ApprovalItem[] = [], locked: ApprovalItem[] = [], auto: ApprovalItem[] = [];
+  for (const a of pending) {
+    if (a.locked) { locked.push(a); continue; }
+    const own = a.autopilot ? null : ownerOf(a);
+    if (!own) { auto.push(a); continue; }
+    if (held[a.id]) { heldOut.push(a); continue; }
+    items.push({ ...decideOf(a), ...own, weighty: decideOf(a).weighty || own.share !== '로그인' });
+  }
+  return { items, held: heldOut, locked, auto };
+}
+
+export interface ResultRow { key: string; runId: string; text: string; sub: string | null; at: string; canNext: boolean; partial: boolean }
+export interface ResultGroup { who: string; mode: string | null; rows: ResultRow[] }
+
+/** 최근 24시간 결과: finished runs (a DONE or PARTIAL report), one line each, grouped by tab, newest group first. */
+export function resultsOf(runs: RunItem[] | null, now: number): ResultGroup[] {
+  const groups = new Map<string, ResultGroup>();
+  const seen = new Set<string>();
+  const done = (runs ?? []).filter((r) => !isLive(r) && !r.working && (r.statusKind === 'done' || r.statusKind === 'partial'))
+    .filter((r) => { const t = endOf(r); return now - t < GLANCE_DAY_MS && t <= now + 60_000; })
+    .sort((a, b) => endOf(b) - endOf(a));
+  for (const r of done) {
+    const text = runText(r);
+    const mode = runMode(r);
+    // the same job finished twice (a rerun): the newer one stands for both
+    if (seen.has(`${mode}|${text}`)) continue;
+    seen.add(`${mode}|${text}`);
+    const who = modeLabel(mode) || '기타';
+    const g = groups.get(who) ?? { who, mode, rows: [] };
+    groups.set(who, g);
+    g.rows.push({ key: r.id, runId: r.id, text, sub: sayOrNull(r.humanSummary), at: new Date(endOf(r)).toISOString(), canNext: canNextOf(r), partial: r.statusKind === 'partial' });
+  }
+  return [...groups.values()];
+}
+
+export interface FlowRow { key: string; runId: string; who: string; text: string; movedAt: string | null; stalled: boolean; act: 'rerun' | 'stop' | null; pids: number[] }
+
+const movedOf = (r: RunItem): number => { const t = Date.parse(r.movedAt ?? r.updatedAt ?? ''); return Number.isFinite(t) ? t : 0; };
+
+/**
+ * 진행 중 / 멈춤. Moving: a live worker, or no final STATUS with the log still moving. 멈춤: no change for STALL_MS —
+ * a live PID whose log stopped (stop it first), or a job of the last day that died without a report (run it again).
+ */
+export function flowOf(runs: RunItem[] | null, now: number): { moving: FlowRow[]; stalled: FlowRow[] } {
+  const moving: FlowRow[] = [], stalled: FlowRow[] = [];
+  const rs = runs ?? [];
+  for (const r of rs) {
+    const moved = movedOf(r);
+    const quiet = now - moved > STALL_MS;
+    const row = (st: boolean, act: FlowRow['act']): FlowRow => ({
+      key: r.id, runId: r.id, who: modeLabel(runMode(r)) || '기타', text: runText(r), movedAt: moved ? new Date(moved).toISOString() : null, stalled: st, act: r.locked ? null : act,
+      pids: r.pids.filter((p) => p.alive && p.stoppable !== false).map((p) => p.pid),
+    });
+    if ((isLive(r) || r.working) && !quiet && r.stalled !== 'quiet') { moving.push(row(false, null)); continue; }
+    if (r.stalled === 'quiet') { stalled.push(row(true, 'stop')); continue; }
+    // died without a final word: launched from MSG, no report, within the last day
+    const dead = r.root === 'jobs' && r.statusKind === 'none' && !r.alive && r.launchedByMsg && quiet && now - moved < GLANCE_DAY_MS;
+    // a later run of the same job replaced it
+    if (dead && !rs.some((x) => x !== r && x.title === r.title && movedOf(x) > moved)) stalled.push(row(true, 'rerun'));
+  }
+  moving.sort((a, b) => (b.movedAt ?? '').localeCompare(a.movedAt ?? ''));
+  stalled.sort((a, b) => (b.movedAt ?? '').localeCompare(a.movedAt ?? ''));
+  return { moving, stalled };
+}
+
+/** The sentence on top: the owner's count first (it is what they came for), then what is stuck. */
+export function glanceHeadline(o: { decide: number | null; stalled: number; results: number; moving: number }): string {
+  if (o.decide) return `정하실 일 ${o.decide}건만 보시면 돼요`;
+  if (o.stalled) return `정하실 일은 없고, 멈춘 작업 ${o.stalled}건만 다시 시키면 돼요`;
+  if (o.moving) return `정하실 일은 없어요. 에이전트가 ${o.moving}건을 하고 있어요`;
+  return o.results ? `정하실 일은 없어요. 오늘 ${o.results}건이 끝났어요` : '정하실 일도, 멈춘 작업도 없어요';
+}
+
+/** 루프 건강, in numbers that are the lengths of the server's lists. */
+export function loopHealthOf(loop: GlanceLoop | null | undefined): { merged: number; blocked: number; held: number; released: number } | null {
+  return loop ? { merged: loop.merged.length, blocked: loop.blocked.length, held: loop.held.length, released: loop.released.length } : null;
+}
