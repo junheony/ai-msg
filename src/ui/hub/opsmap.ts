@@ -114,6 +114,8 @@ export interface OpsMap {
   ownerCards: { title: string; why: string }[];
   /** The org loop's state files were read. */
   orgLinked: boolean;
+  /** msg-autopilot's last 24 h: merges made, branches still blocked, fix jobs sent (the ship step's own number). */
+  autoMerge: { merged: number; blocked: number; fixJobs: number } | null;
 }
 
 const ENGINE_LABEL: Record<string, string> = { claude: 'Claude', codex: 'GPT', hermes: 'GPT' };
@@ -375,7 +377,7 @@ export function opsMapOf({ modes, game, ctl, runs, recs, since, now, org = null 
   // what is moving first; what only says it is, last, with its reason
   moving.push(...stalled);
 
-  return { stations, moving, flows, workers, grade, log: sorted, signals, ownerCards: plan?.ownerCards ?? [], orgLinked: !!o };
+  return { stations, moving, flows, workers, grade, log: sorted, signals, ownerCards: plan?.ownerCards ?? [], orgLinked: !!o, autoMerge: o?.autopilot ? { merged: o.autopilot.merged, blocked: o.autopilot.blocked, fixJobs: o.autopilot.fixJobs } : null };
 }
 
 /** The word a step is known by in a trail: 「다시 하기 20점, 교훈 2건」 → 다시 하기, 「배정, Claude」 → 배정. */
@@ -456,6 +458,13 @@ export function stripOf(map: OpsMap): StripCell[] {
       detail: [g.partial ? `일부만 ${g.partial}건` : '', g.blocked ? `막힘 ${g.blocked}건` : ''].filter(Boolean).join(', ') || (g.total ? '모두 끝까지 끝남' : '채점할 보고서 없음'),
       tone: g.blocked ? 'bad' : g.partial ? 'warn' : null, unlinked: s.grade.unlinked, split: { pass: g.done, fail: g.blocked + g.partial, held: 0 },
     });
+  // the ship step comes after the grade: the loop is only done when something reaches main, so its count sits with 검증
+  const am = map.autoMerge;
+  if (am) {
+    const line = `자동 머지 24시간 ${am.merged}건${am.blocked ? ` · 막힌 브랜치 ${am.blocked}개` : ''}`;
+    grade.detail = grade.detail ? `${grade.detail} · ${line}` : line;
+    if (!am.merged && am.blocked && !grade.tone) grade.tone = 'warn';
+  }
   return [
     cell({ id: 'plan', verb: '계획', figure: s.plan.figure, unit: s.plan.unit, means: org ? '오늘 계획에 오른 작업' : '허브 규칙이 제안한 다음 작업', detail: s.plan.line, unlinked: s.plan.unlinked }),
     // without the org the count is of runs MSG launched, so an unread job list is a dash, not 0

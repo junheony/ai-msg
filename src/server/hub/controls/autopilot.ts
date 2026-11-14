@@ -9,11 +9,16 @@
 //                approval). Any other repo: one approval request, never a merge.
 //   4. blocked   read why; what an agent can fix (build, test, env, timer, conflict) gets one fix job through the
 //                router; money, keys, live trading, deletion, public release and the owner's calls stay with the owner.
+//                A branch whose ship was blocked gets one fix job within 24 hours (more only after those 24 hours, and
+//                never past AP_MAX_TRIES): the job's brief carries the failing test files and names, not a log tail.
 //                Fixes are counted by the original job (its root: the loop's chain root, or the run the first fix was
 //                for): at most AP_MAX_TRIES (the loop's own 수정 runs count too), then one 정하실 일 card for the root and
 //                no more fix jobs. A run that waits on a pending approval, or says the owner must decide, goes to the
 //                owner at once (no fix job). Older blocked runs of one root fold into the newest (hidden from 새는 곳).
 //   5. marks     replaced/fixed runs leave 새는 곳, merges it is shipping leave 정하실 일 (autopilot-marks.ts)
+//   tidy         before ship: a 정하실 일 card whose branch/commit is on main or whose job is DONE goes to superseded/
+//                (approvals-tidy.ts; state only, restorable). Metrics: ~/.msg/autopilot/metrics.json (24h merges, the 운영 고리).
+//                A class the autopilot already logged for an item with the same reason is not logged again (`seen`).
 //
 // Caps: 12–24 launches a day (execCap: more when the Claude accounts have room), 4 of its own jobs alive at once.
 // Kill switch: ~/.msg-autopilot.stop (checked first).
@@ -22,7 +27,8 @@ import { createDeployQueue, type DeployQueue } from './deployQueue';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { gitOf, keyOf, type ApprovalItem, type ApprovalsService } from './approvals';
+import { gitMerged, gitOf, keyOf, type ApprovalItem, type ApprovalsService } from './approvals';
+import { liveCommitFacts, tidyVerdicts, type TidyFacts } from './approvals-tidy';
 import { readMarks, writeMarks, type AutopilotMarks } from './autopilot-marks';
 import { gitMergeFact, workTreeOf } from './boss';
 import { DEFAULT_HUB_MODEL, explicitModel, scanOpenAiLimit, type ClaudeModel, type EngineId } from './engines';
@@ -50,6 +56,8 @@ export const BLOCKED_DAYS = 3;
 export const PIDFILE_BEFORE_MS = 15 * 60_000;
 export const PIDFILE_AFTER_MS = 60_000;
 
+export interface ShipEvent { at: string; branch: string; head: string; result: 'merged' | 'blocked'; why: string }
+
 export type ApClass = 'running' | 'stalled' | 'done-unshipped' | 'blocked' | 'leftover' | 'done' | 'locked' | 'other';
 
 export interface ApAction {
@@ -74,7 +82,11 @@ export interface ApState {
   /** subject (run id, or `branch:<name>@<head>`) → the fix job launched for it */
   fixes: Record<string, { run: string; at: string }>;
   /** ai-msg branch → last ship attempt */
-  ship: Record<string, { head: string; main: string; result: 'merged' | 'blocked'; why: string; at: string }>;
+  ship: Record<string, { head: string; main: string; result: 'merged' | 'blocked'; why: string; at: string; /** failing test files › names, when the tests were why */ failed?: string[] }>;
+  /** Every real ship result of the last 7 days (a noop is not one): the 24h auto-merge count reads this. */
+  events: ShipEvent[];
+  /** `<cls>:<item>` → the reason last logged for it: the same reason is not logged again while it holds. */
+  seen: Record<string, { sig: string; at: string }>;
   /** `<repo>:<branch>` → approval id filed for it */
   filed: Record<string, string>;
   /** blocked run id → the 승인 대기 card(s) it waited on and what became of them: the 이어서 job (once) or the lesson of a no */
@@ -85,7 +97,7 @@ export interface ApState {
   cap?: number;
 }
 
-const emptyState = (day: string): ApState => ({ day, dispatches: 0, chains: {}, resumeOf: {}, fixes: {}, ship: {}, filed: {}, resumed: {}, killed: {} });
+const emptyState = (day: string): ApState => ({ day, dispatches: 0, chains: {}, resumeOf: {}, fixes: {}, ship: {}, events: [], seen: {}, filed: {}, resumed: {}, killed: {} });
 
 /* ───────── pure rules (tested) ───────── */
 
@@ -168,7 +180,66 @@ export function resumeNote(o: { run: RunItem; movedAt: string; tries: number; at
   ].join('\n');
 }
 
-const tail = (t: string, n = 300) => t.replace(/\x1b\[[0-9;]*m/g, '').trim().split('\n').slice(-6).join(' ').slice(-n);
+/** Lines that are noise, not a verdict: Node/SQLite warnings and their hints (they must never read as a test failure). */
+const WARNING_LINE = /sqlite|ExperimentalWarning|DeprecationWarning|\(node:\d+\)|--trace-(?:warnings|deprecation)|^\s*Warning:/i;
+const plain = (t: string) => t.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
+const tail = (t: string, n = 300) => plain(t).trim().split('\n').filter((l) => !WARNING_LINE.test(l)).slice(-6).join(' ').slice(-n);
+
+/** vitest's `FAIL  file.test.ts > suite > test` lines: the failing test files and names, once each, in order. */
+export function parseTestFailures(out: string): { file: string; name: string | null }[] {
+  const seen = new Set<string>();
+  const list: { file: string; name: string | null }[] = [];
+  for (const line of plain(out).split('\n')) {
+    const m = /^\s*FAIL\s+(\S+?\.(?:test|spec)\.[cm]?[jt]sx?)(?:\s*>\s*(.+?))?\s*(?:\[[^\]]*\])?\s*$/.exec(line);
+    if (!m) continue;
+    const name = m[2]?.replace(/\s*\(retry x\d+\)\s*$/, '').trim() || null;
+    const key = `${m[1]}\0${name ?? ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    list.push({ file: m[1]!, name });
+  }
+  return list;
+}
+
+/**
+ * Why the test step failed, from its exit code and the failing test names only (a warning line proves nothing):
+ * `테스트 실패 2건: a.test.ts › 이름; b.test.ts › 이름`. A nonzero exit with no failing test named says so.
+ */
+export function testFailureWhy(code: number, out: string): { why: string; failed: string[] } {
+  const fails = parseTestFailures(out);
+  const failed = fails.map((f) => (f.name ? `${f.file} › ${f.name}` : f.file));
+  if (!failed.length) return { why: `테스트 명령이 종료 코드 ${code} 로 끝남 (실패한 테스트 이름은 없음): ${tail(out, 160)}`, failed };
+  const shown = failed.slice(0, 4).join('; ');
+  return { why: `테스트 실패 ${failed.length}건: ${shown}${failed.length > 4 ? ` 외 ${failed.length - 4}건` : ''}`.slice(0, 420), failed };
+}
+
+export const FIX_WINDOW_MS = 24 * 60 * 60_000;
+
+/** The newest fix job sent for this branch (any head) inside the window: a blocked branch gets one per 24 hours, not one per rebase. */
+export function recentBranchFix(fixes: ApState['fixes'], branch: string, nowMs: number): { subject: string; run: string; at: string } | null {
+  let best: { subject: string; run: string; at: string } | null = null;
+  for (const [subject, f] of Object.entries(fixes)) {
+    if (!subject.startsWith(`branch:${branch}@`) || !/^[0-9a-f]+$/i.test(subject.slice(`branch:${branch}@`.length))) continue;
+    if (nowMs - Date.parse(f.at) > FIX_WINDOW_MS) continue;
+    if (!best || f.at > best.at) best = { subject, ...f };
+  }
+  return best;
+}
+
+/** The loop's own numbers for the 운영 고리 (written to metrics.json each tick). `merged`: ai-msg merges the autopilot made in the last 24 h. */
+export interface LoopMetrics { at: string; windowHours: 24; merged: number; blocked: number; fixJobs: number }
+
+export function loopMetrics(st: { events: ShipEvent[]; fixes: ApState['fixes'] }, nowMs: number): LoopMetrics {
+  const recent = st.events.filter((e) => nowMs - Date.parse(e.at) <= FIX_WINDOW_MS);
+  const last = new Map<string, ShipEvent>();
+  for (const e of recent) last.set(e.branch, e);
+  return {
+    at: new Date(nowMs).toISOString(), windowHours: 24,
+    merged: recent.filter((e) => e.result === 'merged').length,
+    blocked: [...last.values()].filter((e) => e.result === 'blocked').length,
+    fixJobs: Object.values(st.fixes).filter((f) => nowMs - Date.parse(f.at) <= FIX_WINDOW_MS).length,
+  };
+}
 
 /* ───────── the service ───────── */
 
@@ -208,6 +279,8 @@ export interface AutopilotDeps {
   unit?: string;
   /** The deploy queue (deployQueue.ts): the only way a merge gets the unit restarted. */
   deploy?: { request: DeployQueue['request']; flush: DeployQueue['flush'] };
+  /** Facts for the 정하실 일 tidy (approvals-tidy.ts): default is git on this box. */
+  tidyFacts?: { merged?: TidyFacts['merged']; commits?: TidyFacts['commits'] };
   /** claude-pick's view of the accounts (loop-live.ts livePickVerbose): the day's cap grows with their room. */
   pick?: () => Promise<Pick>;
 }
@@ -217,7 +290,7 @@ export const autopilotStopped = (home: string): Promise<boolean> => fs.access(pa
 
 export function autopilotPaths(home: string, root: string) {
   const dir = path.join(root, 'autopilot');
-  return { dir, state: path.join(dir, 'state.json'), lock: path.join(dir, 'lock'), log: path.join(dir, 'ticks.jsonl'), stop: path.join(home, '.msg-autopilot.stop'), activity: path.join(root, 'activity', 'msg-autopilot.jsonl'), wiki: path.join(home, 'wiki', 'log', 'autopilot') };
+  return { dir, state: path.join(dir, 'state.json'), metrics: path.join(dir, 'metrics.json'), lock: path.join(dir, 'lock'), log: path.join(dir, 'ticks.jsonl'), stop: path.join(home, '.msg-autopilot.stop'), activity: path.join(root, 'activity', 'msg-autopilot.jsonl'), wiki: path.join(home, 'wiki', 'log', 'autopilot') };
 }
 
 const defaultSh = (argv: string[], o: { cwd: string; timeoutMs: number }): Promise<Sh> => new Promise((resolve) => {
@@ -279,7 +352,10 @@ export function createAutopilot(d: AutopilotDeps) {
   async function loadState(): Promise<ApState> {
     const day = kstDay(now());
     try {
-      const s = { ...emptyState(day), ...(JSON.parse(await fs.readFile(p.state, 'utf8')) as Partial<ApState>) };
+      const raw = JSON.parse(await fs.readFile(p.state, 'utf8')) as Partial<ApState>;
+      const s = { ...emptyState(day), ...raw };
+      // state files from before `events`: seed it from the last ship per branch (a noop is not a merge)
+      if (!raw.events) s.events = Object.entries(s.ship).filter(([, v]) => !/이미 main 에 같은 변경/.test(v.why)).map(([branch, v]) => ({ at: v.at, branch, head: v.head, result: v.result, why: v.why }));
       return s.day === day ? s : { ...s, day, dispatches: 0 };
     } catch { return emptyState(day); }
   }
@@ -303,7 +379,7 @@ export function createAutopilot(d: AutopilotDeps) {
     async status() {
       const s = await loadState();
       const stop = await fs.access(stopFile).then(() => true, () => false);
-      return { stop, stopFile, day: s.day, dispatches: s.dispatches, dailyCap: s.cap ?? AP_DAILY_CAP, aliveCap: AP_ALIVE_CAP, chains: s.chains, ship: s.ship, fixes: s.fixes, filed: s.filed };
+      return { stop, stopFile, day: s.day, dispatches: s.dispatches, dailyCap: s.cap ?? AP_DAILY_CAP, aliveCap: AP_ALIVE_CAP, chains: s.chains, ship: s.ship, fixes: s.fixes, filed: s.filed, loop: loopMetrics(s, now()) };
     },
 
     /** One pass. `dry`: decide and report, change nothing (no kill, no launch, no git write, no file). */
@@ -350,6 +426,15 @@ export function createAutopilot(d: AutopilotDeps) {
       /** The router's pick on a Claude seat; the overflow engine (no model) otherwise. */
       const onSeat = (pk: { engine: 'claude' | 'codex'; model?: ClaudeModel; why: string }, seat: { engine: EngineId | null; why: string }): { engine: EngineId; model?: ClaudeModel; why: string } =>
         seat.engine === 'claude' || seat.engine === null ? pk : { engine: seat.engine, why: `${pk.why} · ${seat.why}` };
+      /** True when this class of note for this item is new or its reason changed; false = logged before with the same reason. */
+      const seenNow = new Set<string>();
+      const fresh = (item: string, cls: ApClass, sig: string): boolean => {
+        const k = `${cls}:${item}`;
+        seenNow.add(k);
+        if (st.seen[k]?.sig === sig) return false;
+        if (!dry) st.seen[k] = { sig, at };
+        return true;
+      };
       const counted = (id: string, engine: EngineId) => { st.dispatches++; launched++; if (engine === 'claude') launchedClaude++; mine.add(id); };
 
       const waitDead = async (pids: number[]) => {
@@ -366,7 +451,7 @@ export function createAutopilot(d: AutopilotDeps) {
       for (const r of runs) {
         if (r.root !== 'jobs' || !r.hasReport || !r.alive) continue;
         if (r.statusKind !== 'done' && r.statusKind !== 'blocked' && r.statusKind !== 'partial') continue;
-        if (r.locked) { acts.push({ item: r.id, cls: 'locked', act: '분류만 (잠김)', result: `보고 후 프로세스 ${r.pids.filter((x) => x.alive).length}개 남음 · ${r.locked} — 손대지 않음`, ok: false }); continue; }
+        if (r.locked) { if (fresh(r.id, 'locked', r.locked)) acts.push({ item: r.id, cls: 'locked', act: '분류만 (잠김)', result: `보고 후 프로세스 ${r.pids.filter((x) => x.alive).length}개 남음 · ${r.locked} — 손대지 않음`, ok: false }); continue; }
         const dir = expand(r.path);
         const stopped: string[] = [], kept: string[] = [];
         for (const x of r.pids.filter((y) => y.alive)) {
@@ -390,16 +475,22 @@ export function createAutopilot(d: AutopilotDeps) {
           if (!dry) { try { kill(x.pid, 'SIGTERM'); st.killed[`${r.id}:${x.pid}`] = at; } catch (e) { kept.push(`${x.pid} (신호 실패 ${(e as NodeJS.ErrnoException).code ?? ''})`); continue; } }
           stopped.push(`${x.pid}${(ports.get(x.pid) ?? []).length ? ` :${ports.get(x.pid)!.join(',')}` : ''}`);
         }
-        if (stopped.length || kept.length) acts.push({ item: r.id, cls: 'leftover', act: `보고(${r.statusKind}) 뒤 남은 프로세스 종료`, result: [stopped.length ? `${dry ? '종료 예정' : 'SIGTERM'} ${stopped.join(', ')}` : '', kept.length ? `남김 ${kept.join(', ')}` : ''].filter(Boolean).join(' · '), ok: stopped.length > 0 });
+        // a service unit's own process is not the job's leftover: one line on the run (and one log line), not one per tick
+        if (!stopped.length && kept.length && kept.every((k) => /서비스 유닛/.test(k))) {
+          marks.runs[r.id] = { note: `msg-autopilot: 서비스 유닛 소속 프로세스 ${kept.length}개가 남아 있음 — 서비스 몫이라 건드리지 않음`, hide: false, at };
+          if (fresh(r.id, 'leftover', `service:${kept.length}`)) acts.push({ item: r.id, cls: 'leftover', act: '남은 프로세스 (서비스 유닛 소속)', result: `${kept.length}개 — 서비스 몫이라 건드리지 않고, 같은 이유로는 다시 적지 않음`, ok: false });
+          continue;
+        }
+        if ((stopped.length || kept.length) && (stopped.length || fresh(r.id, 'leftover', kept.join(',')))) acts.push({ item: r.id, cls: 'leftover', act: `보고(${r.statusKind}) 뒤 남은 프로세스 종료`, result: [stopped.length ? `${dry ? '종료 예정' : 'SIGTERM'} ${stopped.join(', ')}` : '', kept.length ? `남김 ${kept.join(', ')}` : ''].filter(Boolean).join(' · '), ok: stopped.length > 0 });
       }
 
       /* 2. stalled: alive, no report, 60+ min silent */
       for (const r of runs) {
         if (r.root !== 'jobs' || r.hasReport || !r.alive || r.stalled !== 'quiet' || !r.movedAt || now() - Date.parse(r.movedAt) < STALL_MS) continue;
         const quiet = `${Math.round((now() - Date.parse(r.movedAt)) / 60_000)}분`;
-        if (r.locked) { acts.push({ item: r.id, cls: 'locked', act: '분류만 (잠김)', result: `${quiet} 조용함 · ${r.locked} — 해당 채팅 몫, 손대지 않음`, ok: false }); continue; }
+        if (r.locked) { if (fresh(r.id, 'locked', r.locked)) acts.push({ item: r.id, cls: 'locked', act: '분류만 (잠김)', result: `${quiet} 조용함 · ${r.locked} — 해당 채팅 몫, 손대지 않음`, ok: false }); continue; }
         const pids = r.pids.filter((x) => x.alive && x.stoppable).map((x) => x.pid);
-        if (!pids.length) { acts.push({ item: r.id, cls: 'stalled', act: '분류만', result: `${quiet} 조용함 · 이 작업의 PID 로 확인되는 프로세스가 없음`, ok: false }); continue; }
+        if (!pids.length) { if (fresh(r.id, 'stalled', 'no-pid')) acts.push({ item: r.id, cls: 'stalled', act: '분류만', result: `${quiet} 조용함 · 이 작업의 PID 로 확인되는 프로세스가 없음`, ok: false }); continue; }
         const chain = st.resumeOf[r.id] ?? r.id;
         const ch = st.chains[chain] ?? { tries: 0, keys: [] };
         const key = failureKey('stalled quiet no report');
@@ -436,8 +527,11 @@ export function createAutopilot(d: AutopilotDeps) {
 
       /* 3. ship: DONE work main does not have */
       const cards = await d.approvals.list().catch(() => ({ pending: [] as ApprovalItem[], decided: [] as ApprovalItem[] }));
-      const pending = cards.pending;
       const decidedCards = cards.decided ?? [];
+      // 정하실 일 that the disk already answers (branch/commit on main, job DONE): superseded/, restorable, nothing deleted
+      const tidied = await this.tidy({ dry, cards: cards.pending });
+      for (const t of tidied.closed) acts.push({ item: t.id, cls: 'approval', act: dry ? '정하실 일 정리 예정 (superseded)' : '정하실 일 정리 (superseded)', result: `${t.reason} · ${t.title.slice(0, 60)}`, ok: true });
+      const pending = cards.pending.filter((a) => !tidied.closed.some((t) => t.id === a.id));
       // a finished job folder that lost its BRIEF.md gets it back from msg-job.json
       if (!dry) for (const r of runs) {
         if (r.root !== 'jobs' || r.alive || r.working || !r.hasReport) continue;
@@ -492,7 +586,7 @@ export function createAutopilot(d: AutopilotDeps) {
         // A brief that lists the protected units ("go-live-status 건드리지 말 것") locks its run; what ships is the
         // branch, so the lock for a merge is read off what the branch changes: its files and its commit subjects.
         const lock = await this.shipLock(w.dir, w.branch, run);
-        if (lock) { acts.push({ item: w.branch, cls: 'locked', act: '분류만 (잠김)', result: `${lock} — 해당 채팅 몫`, ok: false }); continue; }
+        if (lock) { if (fresh(w.branch, 'locked', lock)) acts.push({ item: w.branch, cls: 'locked', act: '분류만 (잠김)', result: `${lock} — 해당 채팅 몫`, ok: false }); continue; }
         const head = (await git(w.dir, ['rev-parse', w.branch])).out.trim();
         const mainHead = (await git(aiMsg, ['rev-parse', 'main'])).out.trim();
         const prev = st.ship[w.branch];
@@ -508,7 +602,9 @@ export function createAutopilot(d: AutopilotDeps) {
         const res = await this.ship(w.dir, w.branch);
         // the one real ship of this tick (test + build + restart); an already-on-main branch does not use it up
         if (!res.noop) shipped = true;
-        st.ship[w.branch] = { head: res.head ?? head, main: res.main ?? mainHead, result: res.ok ? 'merged' : 'blocked', why: res.why, at };
+        // a retry (nothing wrong with the branch) is not a result; a noop (same patches already on main) is not a merge
+        if (!res.retry || res.ok) st.ship[w.branch] = { head: res.head ?? head, main: res.main ?? mainHead, result: res.ok ? 'merged' : 'blocked', why: res.why, at, ...(res.failed?.length ? { failed: res.failed } : {}) };
+        if (!res.noop && (!res.retry || res.ok)) st.events.push({ at, branch: w.branch, head: res.head ?? head, result: res.ok ? 'merged' : 'blocked', why: res.why.slice(0, 300) });
         acts.push({ item: w.branch, cls: 'done-unshipped', act: 'rebase → test → build → 머지 → 재시작', result: res.why, ok: res.ok });
         if (res.ok) {
           for (const a of related) {
@@ -533,7 +629,7 @@ export function createAutopilot(d: AutopilotDeps) {
         if (st.filed[key]) continue;
         const have = pending.find((a) => `${a.title}\n${a.detail}`.includes(fact.branch));
         if (have) { st.filed[key] = have.id; acts.push({ item: key, cls: 'done-unshipped', act: '승인함 (이미 있음)', result: have.id, ok: true }); continue; }
-        if (run.locked || forbiddenReason(fact.branch, fact.repo)) { acts.push({ item: key, cls: 'locked', act: '분류만 (잠김)', result: '해당 채팅 몫', ok: false }); continue; }
+        if (run.locked || forbiddenReason(fact.branch, fact.repo)) { if (fresh(key, 'locked', 'chat')) acts.push({ item: key, cls: 'locked', act: '분류만 (잠김)', result: '해당 채팅 몫', ok: false }); continue; }
         if (dry) { acts.push({ item: key, cls: 'done-unshipped', act: '승인함 1건', result: '예정 (ai-msg 밖 레포는 머지하지 않음)', ok: true }); continue; }
         const id = await d.approvals.request({
           title: `머지·공개 결정: ${path.basename(fact.repo)} ${fact.branch}`.slice(0, 200),
@@ -568,10 +664,12 @@ export function createAutopilot(d: AutopilotDeps) {
       };
       for (const b of shipBlocked) {
         handled.add(b.run.id);
-        const subject = `branch:${b.branch}@${b.head.slice(0, 12)}`;
-        const fx = st.fixes[subject];
+        // one fix job per branch per 24 hours (a rebase gives the branch a new head each time: the head is not the key)
+        let subject = `branch:${b.branch}@${b.head.slice(0, 12)}`;
+        for (let i = 0; st.fixes[subject]; i++) subject = `branch:${b.branch}@${b.head.slice(0, 12)}${'abcdef'[i % 6]}${i >= 6 ? i : ''}`;
+        const fx = recentBranchFix(st.fixes, b.branch, now());
         if (!fx && fixesFor(`branch:${b.branch}`) >= AP_MAX_TRIES) {
-          await toOwner(b.run, `branch:${b.branch}`, `자동 수리 ${AP_MAX_TRIES}번으로도 main 에 못 올림`, `${b.branch} 를 main 에 올리려다 막혔습니다: ${b.why.replace(/:.*$/, '')}. 자동 수리 ${AP_MAX_TRIES}번으로도 풀리지 않았습니다.`);
+          await toOwner(b.run, `branch:${b.branch}`, `자동 수리 ${AP_MAX_TRIES}번으로도 main 에 못 올림`, `${b.branch} 를 main 에 올리려다 막혔습니다: ${redact(b.why)}. 자동 수리 ${AP_MAX_TRIES}번으로도 풀리지 않았습니다.`);
           continue;
         }
         if (fx) {
@@ -587,11 +685,11 @@ export function createAutopilot(d: AutopilotDeps) {
         if (!seat.engine) { acts.push({ item: b.branch, cls: 'blocked', act: '수리 작업 보내기', result: `미룸 — ${seat.why}`, ok: false }); continue; }
         const brief = [
           `# ${title}`, '',
-          `msg-autopilot 이 \`${tilde(b.dir)}\` (브랜치 \`${b.branch}\`) 를 main 에 머지하려다 막혔습니다: ${b.why.replace(/:.*$/, '')}.`,
+          `msg-autopilot 이 \`${tilde(b.dir)}\` (브랜치 \`${b.branch}\`) 를 main 에 머지하려다 막혔습니다: ${redact(b.why)}`,
           `이 작업의 보고: ${b.run.path}/REPORT.md`, '',
           '## 할 일',
           `1. \`${tilde(b.dir)}\` 에서 \`git rebase main\` — 충돌은 양쪽 의도를 모두 살려 해결 (main 쪽 최근 변경을 지우지 말 것).`,
-          '2. `npm test`, `npm run typecheck`, `npm run build` 가 모두 통과할 때까지 고치고 커밋.',
+          '2. `npm test`, `npm run typecheck`, `npm run build` 가 모두 통과할 때까지 고치고 커밋. (테스트가 이유라면 위에 적힌 실패 파일·이름부터 — 경고 줄이 아니라 종료 코드와 실패한 테스트가 기준입니다.)',
           '3. REPORT.md 첫 줄 `STATUS: DONE` (또는 `STATUS: BLOCKED — 이유`). 머지·재시작은 msg-autopilot 이 다음 주기에 테스트 후 합니다.', '',
           '## 규칙',
           '- push 금지. main 에 머지 금지. ~/ai-msg 메인 체크아웃과 다른 워크트리는 수정 금지.',
@@ -633,8 +731,8 @@ export function createAutopilot(d: AutopilotDeps) {
         }
         const by = supersededBy(r, runs);
         if (by) { marks.runs[r.id] = { note: `msg-autopilot: 나중 실행 ${by.path} 가 끝내서 지난 막힘`, hide: true, at }; if (!priorMarks.runs[r.id]?.hide) acts.push({ item: r.id, cls: 'blocked', act: '새는 곳에서 뺌', result: `${by.id} 가 DONE 으로 대신함`, ok: true }); continue; }
-        if (r.limitHit) { acts.push({ item: r.id, cls: 'blocked', act: '분류만', result: '한도 걸림 — 리셋 후 다시', ok: false }); continue; }
-        if (r.locked) { acts.push({ item: r.id, cls: 'locked', act: '분류만 (잠김)', result: `${r.locked} — 해당 채팅 몫`, ok: false }); continue; }
+        if (r.limitHit) { if (fresh(r.id, 'blocked', 'limit')) acts.push({ item: r.id, cls: 'blocked', act: '분류만', result: '한도 걸림 — 리셋 후 다시', ok: false }); continue; }
+        if (r.locked) { if (fresh(r.id, 'locked', r.locked)) acts.push({ item: r.id, cls: 'locked', act: '분류만 (잠김)', result: `${r.locked} — 해당 채팅 몫`, ok: false }); continue; }
         const text = [r.status, r.reason, r.summary].filter(Boolean).join('\n');
         const report = (await d.jobs.read(r.id, 'report').catch(() => ({ text: '' }))).text.slice(0, 64 * 1024);
         // waits on the owner (a pending card it names, or `오너: …`): theirs at once, no fix job
@@ -680,7 +778,7 @@ export function createAutopilot(d: AutopilotDeps) {
           continue;
         }
         if (ow.owner) { await toOwner(r, root, why || '오너 결정 필요', `막힌 이유 (보고 그대로): ${redact(why)}`); continue; }
-        if (triage(text) === 'unclear') { acts.push({ item: r.id, cls: 'blocked', act: '분류만 (이유가 불분명)', result: why, ok: false }); continue; }
+        if (triage(text) === 'unclear') { if (fresh(r.id, 'blocked', `unclear:${why}`)) acts.push({ item: r.id, cls: 'blocked', act: '분류만 (이유가 불분명)', result: why, ok: false }); continue; }
         const fx = st.fixes[r.id];
         if (fx) {
           const f = runs.find((x) => x.id === fx.run);
@@ -736,13 +834,41 @@ export function createAutopilot(d: AutopilotDeps) {
           if (f && (f.alive || f.working)) marks.runs[id] = m;
         }
         await writeMarks(d.root, marks);
+        // an item that was not classified this tick is logged afresh if it comes back
+        for (const k of Object.keys(st.seen)) if (!seenNow.has(k)) delete st.seen[k];
+        const cutoff = now() - 7 * 86400_000;
+        st.events = st.events.filter((e) => Date.parse(e.at) >= cutoff).slice(-300);
         await saveState(st);
+        await fs.writeFile(`${p.metrics}.tmp`, JSON.stringify(loopMetrics(st, now()), null, 2) + '\n', { mode: 0o600 });
+        await fs.rename(`${p.metrics}.tmp`, p.metrics);
         await this.record(acts, at);
         // the queue's one drain signal for everything merged since the last one (this tick's and other jobs')
         const fl = await deploy.flush().catch((e: unknown) => ({ action: 'error', why: String(e) }));
         if (fl.action === 'signaled') acts.push({ item: 'deploy-queue', cls: 'other', act: '재시작 신호 1회', result: `${unit} drain 시작 (요청 ${(fl as { pending: number }).pending}건 묶음)`, ok: true });
       }
       return acts;
+    },
+
+    /**
+     * 정하실 일 tidy: pending cards the disk already answers go to superseded/ with the reason (approvals.close: state only,
+     * restorable with unshelve). `dry` decides and changes nothing. Returns the cards closed (or that would be).
+     */
+    async tidy(o: { dry?: boolean; cards?: ApprovalItem[]; runs?: RunItem[] } = {}): Promise<{ closed: { id: string; title: string; reason: string }[]; kept: ApprovalItem[] }> {
+      const cards = o.cards ?? (await d.approvals.list().catch(() => ({ pending: [] as ApprovalItem[] }))).pending;
+      // the cards are days old: their jobs fell out of the tick's 400 newest runs
+      const runs = o.runs ?? await d.jobs.list(3000);
+      const verdicts = await tidyVerdicts(cards, {
+        merged: d.tidyFacts?.merged ?? gitMerged(d.home), commits: d.tidyFacts?.commits ?? liveCommitFacts(d.home),
+        runs, replacedBy: supersededBy, aiMsg: '~/ai-msg',
+      });
+      const closed: { id: string; title: string; reason: string }[] = [];
+      for (const a of cards) {
+        const reason = verdicts.get(a.id);
+        if (!reason) continue;
+        if (!o.dry && !(await d.approvals.close(a.id, `msg-autopilot: ${reason} — 정하실 일 자동 정리 (승인 아님, 되돌릴 수 있음)`, 'msg-autopilot').catch(() => false))) continue;
+        closed.push({ id: a.id, title: a.title, reason });
+      }
+      return { closed, kept: cards.filter((a) => !closed.some((c) => c.id === a.id)) };
     },
 
     /**
@@ -777,7 +903,7 @@ export function createAutopilot(d: AutopilotDeps) {
     },
 
     /** rebase → test → build → ff-merge → build + build:server → restart. `retry`: nothing went wrong with the branch. */
-    async ship(dir: string, branch: string): Promise<{ ok: boolean; retry?: boolean; noop?: boolean; why: string; head?: string; main?: string }> {
+    async ship(dir: string, branch: string): Promise<{ ok: boolean; retry?: boolean; noop?: boolean; why: string; failed?: string[]; head?: string; main?: string }> {
       const dirty = (await git(dir, ['status', '--porcelain', '--untracked-files=no'])).out.trim();
       if (dirty) return { ok: false, why: '워크트리에 커밋 안 된 변경이 있음' };
       const top = (await git(aiMsg, ['rev-parse', '--abbrev-ref', 'HEAD'])).out.trim();
@@ -799,7 +925,8 @@ export function createAutopilot(d: AutopilotDeps) {
       // the same patches were already put on main (cherry-picked): the rebase dropped them, nothing to ship
       if ((await git(dir, ['rev-list', '--count', `main..${branch}`])).out.trim() === '0') return { ok: true, noop: true, why: '이미 main 에 같은 변경이 있음 (rebase 뒤 남은 커밋 0) — 재시작 안 함', head, main: mainHead };
       const test = await sh(['npm', 'test', '--silent', '--', '--retry=2'], { cwd: dir, timeoutMs: 20 * 60_000 });
-      if (test.code !== 0) return { ok: false, why: `테스트 실패: ${tail(test.out, 200)}`, head, main: mainHead };
+      // pass = exit code 0, whatever else the output says (SQLite/Node warnings are noise); a failure names its tests
+      if (test.code !== 0) { const f = testFailureWhy(test.code, test.out); return { ok: false, why: f.why, failed: f.failed, head, main: mainHead }; }
       // vitest does not type-check: main sat broken under tsc for a day with every job green (audit M-typecheck)
       const types = await sh(['npm', 'run', 'typecheck', '--silent'], { cwd: dir, timeoutMs: 10 * 60_000 });
       if (types.code !== 0) return { ok: false, why: `타입 검사 실패: ${tail(types.out, 200)}`, head, main: mainHead };

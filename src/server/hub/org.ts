@@ -115,7 +115,16 @@ export function lessonsOf(md: string): string[] {
 
 export interface OrgService { get(): Promise<OrgSnapshot> }
 
-export function createOrgService(root: string, clock: () => number = Date.now): OrgService {
+/** msg-autopilot's metrics.json, only while it is fresh (a tick writes it every 10 minutes): a stale number is not shown as today's. */
+export function autopilotOf(v: unknown, nowMs: number): OrgSnapshot['autopilot'] {
+  const o = obj(v);
+  const at = o ? str(o.at) : '';
+  const [merged, blocked, fixJobs] = o ? [num(o.merged), num(o.blocked), num(o.fixJobs)] : [null, null, null];
+  if (!at || merged === null || blocked === null || fixJobs === null || nowMs - Date.parse(at) > 3 * 3600_000) return null;
+  return { at, merged, blocked, fixJobs };
+}
+
+export function createOrgService(root: string, clock: () => number = Date.now, autopilotDir?: string): OrgService {
   return {
     async get() {
       const state = obj(await readJson(path.join(root, 'state.json')));
@@ -146,6 +155,7 @@ export function createOrgService(root: string, clock: () => number = Date.now): 
         jobs: queues.flatMap((q) => q?.jobs ?? []).sort((x, y) => t(y) - t(x)).slice(0, 40),
         grades: gradesText === null ? null : gradesOf(gradesText),
         lessons: memory === null ? null : lessonsOf(memory),
+        autopilot: autopilotDir ? autopilotOf(await readJson(path.join(autopilotDir, 'metrics.json')), clock()) : null,
       };
     },
   };

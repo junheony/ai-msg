@@ -10,7 +10,7 @@ import { SessionIndex } from '../sessions/SessionIndex';
 import { UsageService } from '../usage/UsageService';
 import { rootsOf, testRegistry } from '../../shared/accounts.testkit';
 import { csrfFor } from './controls/http';
-import { clean, createOrgService, lessonsOf, liveOrgActRunner, ORG_ACT_DRAIN_MS, ORG_ACT_KILL_GRACE_MS, ORG_ACT_MSG, ORG_ACT_PATH, ORG_ACT_TIMEOUT_MS, OrgActError, orgActArgv, orgActResultOf } from './org';
+import { autopilotOf, clean, createOrgService, lessonsOf, liveOrgActRunner, ORG_ACT_DRAIN_MS, ORG_ACT_KILL_GRACE_MS, ORG_ACT_MSG, ORG_ACT_PATH, ORG_ACT_TIMEOUT_MS, OrgActError, orgActArgv, orgActResultOf } from './org';
 
 let root = '';
 afterEach(async () => { if (root) await fs.rm(root, { recursive: true, force: true }); root = ''; });
@@ -63,6 +63,24 @@ describe('org state reader', () => {
 
 const TOKEN = 'e'.repeat(64);
 const JOB = '20261109-org-disk-report';
+
+describe('msg-autopilot loop numbers on the org snapshot', () => {
+  const NOW = Date.parse('2026-11-14T03:00:00Z');
+  it('reads metrics.json while fresh; stale, torn or partial is null, not a number from another day', () => {
+    const ok = { at: '2026-11-14T02:50:00Z', windowHours: 24, merged: 2, blocked: 1, fixJobs: 3 };
+    expect(autopilotOf(ok, NOW)).toEqual({ at: ok.at, merged: 2, blocked: 1, fixJobs: 3 });
+    expect(autopilotOf({ ...ok, at: '2026-11-13T23:00:00Z' }, NOW)).toBeNull();
+    expect(autopilotOf({ at: ok.at, merged: 2 }, NOW)).toBeNull();
+    expect(autopilotOf(null, NOW)).toBeNull();
+  });
+  it('is on the snapshot only when the autopilot dir is given', async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'org-'));
+    await put('state.json', JSON.stringify({ v: 1, date: '2026-11-14', updated_at: '2026-11-14T11:40:00+09:00' }));
+    await put('ap/metrics.json', JSON.stringify({ at: '2026-11-14T02:55:00Z', windowHours: 24, merged: 0, blocked: 2, fixJobs: 1 }));
+    expect((await createOrgService(root, () => NOW).get()).autopilot).toBeNull();
+    expect((await createOrgService(root, () => NOW, path.join(root, 'ap')).get()).autopilot).toEqual({ at: '2026-11-14T02:55:00Z', merged: 0, blocked: 2, fixJobs: 1 });
+  });
+});
 
 describe('org act: what gets through to act.sh', () => {
   it('takes only the four actions, an org job id and a cap of 1..8', () => {

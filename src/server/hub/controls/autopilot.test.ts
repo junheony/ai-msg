@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { ApprovalItem, ApprovalsService } from './approvals';
 import { readMarks } from './autopilot-marks';
-import { AP_DAILY_CAP, chainBase, classify, createAutopilot, fixRoots, ownerWait, pidfileOwns, plainTitle, supersededBy, triage, type Sh } from './autopilot';
+import { AP_DAILY_CAP, chainBase, classify, createAutopilot, fixRoots, loopMetrics, ownerWait, parseTestFailures, pidfileOwns, plainTitle, recentBranchFix, supersededBy, testFailureWhy, triage, type Sh } from './autopilot';
+import { shasIn, tidyVerdicts, topicOf, type TidyFacts } from './approvals-tidy';
 import { createJobs, type JobsService, type ProcInfo, type RunItem } from './jobs';
 import { kstDay } from './loop';
 
@@ -397,5 +398,169 @@ describe('jobs movedAt', () => {
     const r = await jobs.get('jobs:j1');
     expect(r.stalled).toBeNull();
     expect(r.live).toBe(true);
+  });
+});
+
+/* ───────── ship verdict, fix per 24h, the loop's number, quiet repeats, 정하실 일 tidy ───────── */
+
+const SQLITE = '(node:9) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)';
+
+describe('test verdict', () => {
+  it('names the failing test files and tests, never a warning line', () => {
+    const out = `${SQLITE}\n FAIL  src/a.test.ts > TurnRunner > writes the audit (retry x2)\n FAIL  src/a.test.ts > TurnRunner > writes the audit\n FAIL  src/b.test.ts [ src/b.test.ts ]\n Tests  1 failed | 4 passed`;
+    expect(parseTestFailures(out)).toEqual([{ file: 'src/a.test.ts', name: 'TurnRunner > writes the audit' }, { file: 'src/b.test.ts', name: null }]);
+    const w = testFailureWhy(1, out);
+    expect(w.failed).toEqual(['src/a.test.ts › TurnRunner > writes the audit', 'src/b.test.ts']);
+    expect(w.why).toBe('테스트 실패 2건: src/a.test.ts › TurnRunner > writes the audit; src/b.test.ts');
+    expect(w.why).not.toMatch(/SQLite/i);
+  });
+  it('a nonzero exit with no failing test says so and drops the warnings from the tail', () => {
+    const w = testFailureWhy(137, `${SQLITE}\nKilled`);
+    expect(w.failed).toEqual([]);
+    expect(w.why).toMatch(/종료 코드 137/);
+    expect(w.why).toMatch(/Killed/);
+    expect(w.why).not.toMatch(/SQLite|trace-warnings/);
+  });
+});
+
+describe('autopilot ship: verdict, fix per 24h, the loop number', () => {
+  const W = () => run({ id: 'wt:ai-msg-z', root: 'wt', name: 'ai-msg-z', path: '/w/ai-msg-z' });
+  const shipSh = (test: { code: number; out: string }, head = 'abc123def456') => (argv: string[]): Sh => {
+    const c = argv.slice(3).join(' ');
+    if (argv[0] === 'npm' && argv[1] === 'test') return test;
+    if (argv[0] !== 'git') return { code: 0, out: '' };
+    if (c === 'worktree list --porcelain') return { code: 0, out: `worktree ${argv[2]}\nbranch refs/heads/main\n\nworktree /w/ai-msg-z\nbranch refs/heads/feat/z\n` };
+    if (c.startsWith('rev-list --count')) return { code: 0, out: '2\n' };
+    if (c.startsWith('rev-parse --abbrev-ref')) return { code: 0, out: 'main\n' };
+    if (c.startsWith('rev-parse')) return { code: 0, out: `${head}\n` };
+    return { code: 0, out: '' };
+  };
+
+  it('passes on exit code 0 even with SQLite warnings and a FAIL-looking log line; counts one auto merge', async () => {
+    const s = await setup([W()], { sh: shipSh({ code: 0, out: `${SQLITE}\n FAIL  x.test.ts > a log line, not a result\n Tests  5 passed (5)` }) });
+    const acts = await s.ap.tick();
+    expect(acts.find((a) => a.cls === 'done-unshipped')!.ok).toBe(true);
+    expect(s.created).toHaveLength(0);
+    expect(JSON.parse(await fs.readFile(path.join(s.root, 'autopilot', 'metrics.json'), 'utf8'))).toMatchObject({ windowHours: 24, merged: 1, blocked: 0 });
+    expect((await s.ap.status()).loop.merged).toBe(1);
+  });
+
+  it('blocks on a nonzero exit, records the failing names, and hands them to the fix job', async () => {
+    const out = `${SQLITE}\n FAIL  src/a.test.ts > TurnRunner > writes the audit\n FAIL  src/b.test.ts > b > works`;
+    const s = await setup([W()], { sh: shipSh({ code: 1, out }) });
+    const acts = await s.ap.tick();
+    const ship = acts.find((a) => a.cls === 'done-unshipped')!;
+    expect(ship.ok).toBe(false);
+    expect(ship.result).toBe('테스트 실패 2건: src/a.test.ts › TurnRunner > writes the audit; src/b.test.ts › b > works');
+    expect(s.created).toHaveLength(1);
+    expect(s.created[0]!.brief).toMatch(/src\/a\.test\.ts › TurnRunner > writes the audit/);
+    expect(s.created[0]!.brief).not.toMatch(/SQLite/i);
+    const st = await s.ap.status();
+    expect(st.ship['feat/z']!.failed).toEqual(['src/a.test.ts › TurnRunner > writes the audit', 'src/b.test.ts › b > works']);
+    expect(st.loop).toMatchObject({ merged: 0, blocked: 1, fixJobs: 1 });
+  });
+
+  it('a blocked branch gets one fix job per 24 hours, not one per rebase', async () => {
+    const test = { code: 1, out: ' FAIL  src/a.test.ts > a > b' };
+    const recent = { 'branch:feat/z@aaaaaaaaaaaa': { run: 'jobs:old-fix', at: iso(NOW - 2 * 60 * MIN) } };
+    const s = await setup([W()], { sh: shipSh(test, 'bbbbbbbbbbbb'), state: { day: '2026-11-10', fixes: recent } });
+    const acts = await s.ap.tick();
+    expect(s.created).toHaveLength(0); // the head changed (rebase) but the branch already has a fix from 2 h ago
+    expect(acts.some((a) => a.act === '수리 작업 (이미 보냄)')).toBe(true);
+    const old = { 'branch:feat/z@aaaaaaaaaaaa': { run: 'jobs:old-fix', at: iso(NOW - 25 * 60 * MIN) } };
+    const s2 = await setup([W()], { sh: shipSh(test, 'bbbbbbbbbbbb'), state: { day: '2026-11-10', fixes: old } });
+    await s2.ap.tick();
+    expect(s2.created).toHaveLength(1); // 25 h later, one more
+  });
+
+  it('recentBranchFix reads only that branch inside the window; loopMetrics counts real merges only', () => {
+    const fixes = { 'branch:feat/z@abc123': { run: 'r1', at: iso(NOW - 3 * 60 * MIN) }, 'branch:feat/zz@abc123': { run: 'r2', at: iso(NOW - MIN) }, 'branch:feat/z@def456': { run: 'r3', at: iso(NOW - 40 * 60 * MIN) } };
+    expect(recentBranchFix(fixes, 'feat/z', NOW)?.run).toBe('r1');
+    expect(recentBranchFix(fixes, 'feat/q', NOW)).toBeNull();
+    const ev = (at: number, branch: string, result: 'merged' | 'blocked') => ({ at: iso(at), branch, head: '1', result, why: '' });
+    const events = [ev(NOW - 2 * 60 * MIN, 'a', 'merged'), ev(NOW - 20 * 60 * MIN, 'b', 'merged'), ev(NOW - 3 * 60 * MIN, 'c', 'blocked'), ev(NOW - 2 * 60 * MIN, 'c', 'merged'), ev(NOW - 5 * 60 * MIN, 'd', 'blocked')];
+    expect(loopMetrics({ events, fixes }, NOW)).toMatchObject({ merged: 3, blocked: 1, fixJobs: 2 });
+  });
+});
+
+describe('autopilot: the same classification is not logged twice', () => {
+  it('a locked run with the same reason is logged once, and again when the reason changes', async () => {
+    const lockedRun = (locked: string) => run({ alive: true, stalled: 'reported', locked, pids: [{ pid: 50, alive: true, source: 'pidfile', file: 'a.pid', stoppable: false, why: null }] });
+    const s = await setup([lockedRun('keys')]);
+    expect((await s.ap.tick()).filter((a) => a.cls === 'locked')).toHaveLength(1);
+    expect((await s.ap.tick()).filter((a) => a.cls === 'locked')).toHaveLength(0);
+    const s2 = await setup([lockedRun('live trading')], { state: JSON.parse(await fs.readFile(path.join(s.root, 'autopilot', 'state.json'), 'utf8')) });
+    expect((await s2.ap.tick()).filter((a) => a.cls === 'locked')).toHaveLength(1);
+  });
+
+  it('a leftover process of a service unit is one line on the run, then silence', async () => {
+    const svc = alive(70, { cgroup: '0::/user.slice/user-1000.slice/user@1000.service/app.slice/ai-msg.service' });
+    const r = run({ alive: true, stalled: 'reported', pids: [{ pid: 70, alive: true, source: 'msg', file: '', stoppable: true, why: null }] });
+    const s = await setup([r], { proc: () => svc });
+    const first = await s.ap.tick();
+    expect(first.filter((a) => a.cls === 'leftover')).toHaveLength(1);
+    expect(first.find((a) => a.cls === 'leftover')!.result).toMatch(/서비스 몫/);
+    expect((await readMarks(s.root)).runs['jobs:x']!.note).toMatch(/서비스 유닛 소속 프로세스 1개/);
+    expect((await s.ap.tick()).filter((a) => a.cls === 'leftover')).toHaveLength(0);
+    expect(s.killed).toEqual([]);
+  });
+});
+
+describe('정하실 일 tidy', () => {
+  const card = (o: Partial<ApprovalItem>): ApprovalItem => ({ id: 'c', from: 'msg-autopilot', mode: 'msg', kind: 'generic', title: '정하실 일: x', detail: '', links: [], createdAt: iso(NOW), locked: null, hook: false, ...o } as ApprovalItem);
+  const facts = (o: Partial<TidyFacts> = {}): TidyFacts => ({ merged: async () => false, commits: async () => ({ known: [], inBase: [] }), runs: [], replacedBy: supersededBy, aiMsg: '~/ai-msg', ...o });
+
+  it('closes what the disk answers: job DONE, a later run of the same topic, a branch or commit already on main', async () => {
+    const done = run({ id: 'jobs:j-done', name: 'j-done', title: '끝난 작업' });
+    const blocked = run({ id: 'jobs:20261110-2-2-watch-all-tokens-1109', name: '20261110-2-2-watch-all-tokens-1109', title: '토큰 감시', statusKind: 'blocked', endedAt: iso(NOW - 300 * MIN) });
+    const later = run({ id: 'jobs:1111-watch-all-tokens', name: '1111-watch-all-tokens', title: '토큰 감시 다시', endedAt: iso(NOW - 100 * MIN) });
+    const v = await tidyVerdicts([
+      card({ id: 'a', key: 'msg-autopilot:owner:jobs:j-done' }),
+      card({ id: 'b', key: 'msg-autopilot:owner:jobs:20261110-2-2-watch-all-tokens-1109' }),
+      card({ id: 'c', key: 'msg-autopilot:owner:branch:feat/q' }),
+      card({ id: 'd', from: 'ops', title: 'Merge fix/k @ cab553152', git: { repo: '/r', head: 'fix/k', base: 'main' } }),
+      card({ id: 'e', from: 'ops', title: 'Merge fix/m', git: { repo: '/r', head: 'fix/m', base: 'main' } }),
+    ], facts({
+      runs: [done, blocked, later],
+      merged: async (g) => g.head === 'feat/q',
+      commits: async (_r, shas) => ({ known: shas, inBase: shas.filter((s) => s === 'cab553152') }),
+    }));
+    expect([...v.keys()]).toEqual(['a', 'b', 'c', 'd']);
+    expect(v.get('a')).toMatch(/DONE/);
+    expect(v.get('b')).toMatch(/1111-watch-all-tokens/);
+    expect(v.get('c')).toMatch(/feat\/q 는 이미 main/);
+    expect(v.get('d')).toMatch(/후속 커밋이 main 에 있음: cab553152/);
+  });
+
+  it('keeps what only the owner can answer: locked, no fact, a short topic, an unmerged commit', async () => {
+    const blocked = run({ id: 'jobs:20261110-2-2-nexus-18', name: '20261110-2-2-nexus-18', title: '넥서스 열여덟', statusKind: 'blocked', endedAt: iso(NOW - 300 * MIN) });
+    const other = run({ id: 'jobs:20261114-nexus-2', name: '20261114-nexus-2', title: '넥서스 둘', endedAt: iso(NOW - 10 * MIN) });
+    const v = await tidyVerdicts([
+      card({ id: 'k1', key: 'msg-autopilot:owner:jobs:20261110-2-2-nexus-18' }),
+      card({ id: 'k2', key: 'msg-autopilot:owner:jobs:nope' }),
+      card({ id: 'k3', from: 'ops', title: '결제 승인 요청', detail: '키 교체' }),
+      card({ id: 'k4', from: 'ops', title: 'Merge fix/k @ cab553152', git: { repo: '/r', head: 'fix/k', base: 'main' } }),
+      card({ id: 'k5', key: 'msg-autopilot:owner:jobs:j-done', locked: 'QUANT' }),
+    ], facts({ runs: [blocked, other, run({ id: 'jobs:j-done', name: 'j-done', title: '끝난 작업' })], commits: async (_r, shas) => ({ known: shas, inBase: [] }) }));
+    expect([...v.keys()]).toEqual([]);
+  });
+
+  it('shasIn takes commits, not words; topicOf drops date and counter tokens', () => {
+    expect(shasIn('commits e170e73,30eb68d and deadbeef, defaced, 1234567')).toEqual(['e170e73', '30eb68d']);
+    expect(topicOf('20261110-2-2-watch-all-tokens-20261109')).toBe('watch-all-tokens');
+  });
+
+  it('the tick closes them as superseded, never approved; a dry run only says so; the list shrinks by exactly those', async () => {
+    const pending = [{ id: 'own1', from: 'msg-autopilot', title: '정하실 일: j', key: 'msg-autopilot:owner:jobs:j-done' }, { id: 'keep', from: 'ops', title: '결제 필요' }];
+    const s = await setup([run({ id: 'jobs:j-done', name: 'j-done' })], { pending });
+    const dry = await s.ap.tick({ dry: true });
+    expect(dry.find((a) => a.item === 'own1')!.act).toMatch(/예정/);
+    expect(s.closed).toEqual([]);
+    const acts = await s.ap.tick();
+    expect(acts.find((a) => a.item === 'own1')!.cls).toBe('approval');
+    expect(s.closed).toEqual(['own1']);
+    expect(s.decided).toEqual([]);
+    const t = await s.ap.tidy({ dry: true });
+    expect(t.closed.length + t.kept.length).toBe(pending.length); // closed + kept is the whole list: the count and the list agree
   });
 });

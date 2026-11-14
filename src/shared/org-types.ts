@@ -44,6 +44,8 @@ export interface OrgSnapshot {
   grades: OrgGradeRow[] | null;
   /** The 교훈 the learning step wrote back for the next plan. */
   lessons: string[] | null;
+  /** msg-autopilot's own numbers (~/.msg/autopilot/metrics.json): how many merges it made in the last 24 h. Absent = not read. */
+  autopilot?: { at: string; merged: number; blocked: number; fixJobs: number } | null;
 }
 
 /** An org loop job id (`<yyyymmdd>-org-<slug>`): the only ids `POST /api/hub/org/act` takes. */

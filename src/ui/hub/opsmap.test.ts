@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { HubMode } from '../../shared/hub-types';
 import type { ControlsState, RunItem } from './controls/types';
 import type { OrgSnapshot } from '../../shared/org-types';
-import { goalTitle, groupLog, opsMapOf, retitleRuns } from './opsmap';
+import { goalTitle, groupLog, opsMapOf, retitleRuns, stripOf } from './opsmap';
 
 const T = Date.parse('2026-11-06T09:00:00Z');
 const MIN = 60_000;
@@ -289,5 +289,20 @@ describe('the taps each card offers', () => {
     expect(at(7)).toBeNull();
     expect(opsMapOf({ ...base, org: org({ budgets: null }) }).stations.route.act).toBeNull();
     expect(opsMapOf(base).stations.route.act).toBeUndefined();
+  });
+});
+
+describe('the 검증 cell carries the autopilot\'s 24-hour merge count', () => {
+  const org = (o: Partial<OrgSnapshot>): OrgSnapshot => ({ linked: true, updatedAt: iso(T), plan: null, queue: { ready: 0, running: 0, done: 1, waitingQuota: 0 }, budgets: null, jobs: [], grades: [], lessons: [], ...o });
+  const gradeCell = (a: OrgSnapshot['autopilot']) => stripOf(opsMapOf({ ...base, org: org({ autopilot: a }) })).find((c) => c.id === 'grade')!;
+  it('says 0 merges with blocked branches as a warning, and the same numbers the snapshot has', () => {
+    const c = gradeCell({ at: iso(T), merged: 0, blocked: 2, fixJobs: 1 });
+    expect(c.detail).toMatch(/자동 머지 24시간 0건 · 막힌 브랜치 2개/);
+    expect(c.tone).toBe('warn');
+  });
+  it('a merge clears the warning; no autopilot data adds nothing', () => {
+    expect(gradeCell({ at: iso(T), merged: 3, blocked: 0, fixJobs: 0 })).toMatchObject({ tone: null });
+    expect(gradeCell({ at: iso(T), merged: 3, blocked: 0, fixJobs: 0 }).detail).toMatch(/자동 머지 24시간 3건$/);
+    expect(gradeCell(null).detail ?? '').not.toMatch(/자동 머지/);
   });
 });
