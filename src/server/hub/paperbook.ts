@@ -9,14 +9,20 @@
  *
  * Two books, never mixed: `live` = cards made after the book started (`startedAt`, fixed at its first run), `replay` = the
  * cards made before it, run back through their candles.
+ *
+ * Follow-up (2026-11-15): every card's steps go to trade-events.jsonl (tradeLog.ts, append-only) and both books are rebuilt
+ * from that file each tick; the 23 소급 의심 cards (backfill.json, the audit's list — read only) are written as flags to
+ * flags.jsonl; the same candles are also run under the old rules (variants.json) for the 보정 전후 성적표 (scorecard.ts).
  */
 import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { FrozenSetup } from '../../shared/entry-plan';
-import { BOOK_RULES, CLOSED_OUTCOMES, COST_V2, type BookTrade, type BookView, type CardEval, type CardInput, type FrozenAudit, type HaltReason, type PaperbookResponse } from '../../shared/paperbook';
-import { cardHorizon, evaluateCard, M5_MS, m5Window, type Funding, type M5 } from './cardEval';
+import { BOOK_RULES, CLOSED_OUTCOMES, COST_V2, type BookTrade, type BookView, type CardEval, type CardInput, type FrozenAudit, type HaltReason, type PaperbookResponse, type Scorecard } from '../../shared/paperbook';
+import { cardHorizon, evaluateCard, M5_MS, m5Window, RULES_CLOSE_FIX, RULES_OLD, type Funding, type M5 } from './cardEval';
 import { isRateLimited } from './entryPlan';
+import { buildScorecard, type VariantEvals } from './scorecard';
+import { cardEvents, evalsFromEvents, parseEvents, TRADE_EVENTS_FILE } from './tradeLog';
 
 export const PAPERBOOK_PATH = '/api/hub/entry/paper';
 export const PAPERBOOK_DIR = 'paperbook-entry-v2';
@@ -138,6 +144,20 @@ export function bookEvents(v: BookView): BookEvent[] {
 export interface BackfillMark { sym: string; dir: string; createdAt: number }
 export const isBackfill = (marks: readonly BackfillMark[], f: Pick<FrozenSetup, 'sym' | 'dir' | 'createdAt'>): boolean => marks.some((m) => baseSym(m.sym) === baseSym(f.sym) && m.dir === f.dir && m.createdAt === f.createdAt);
 
+/**
+ * flags.jsonl lines (append-only, never in entry-frozen.json or a ledger): `backfill_suspect` = one of the audit's 23;
+ * `before_card_fill` = under the old rules this card would have filled on a candle from before it (computed, any card).
+ */
+export const FLAGS_FILE = 'flags.jsonl';
+export interface CardFlag { v: 1; id: string; flag: 'backfill_suspect' | 'before_card_fill'; card: string; sym: string; dir: string; createdAt: number; loggedAt: number; at?: number; px?: number; source: string }
+export function cardFlags(c: CardInput, marks: readonly BackfillMark[], old: CardEval | undefined, loggedAt: number): CardFlag[] {
+  const base = { v: 1 as const, card: c.id, sym: c.sym, dir: c.dir, createdAt: c.createdAt, loggedAt };
+  const out: CardFlag[] = [];
+  if (isBackfill(marks, c)) out.push({ ...base, id: `backfill_suspect:${c.id}`, flag: 'backfill_suspect', source: '2026-11-15 감사: 지정가가 카드 생성 전 가격으로 체결 처리됨 (backfill.json)' });
+  if (old?.beforeCard && old.fillAt !== null && old.fillPx !== null) out.push({ ...base, id: `before_card_fill:${c.id}`, flag: 'before_card_fill', at: old.fillAt, px: old.fillPx, source: '옛 규칙으로 5분봉 재계산: 카드 생성 전 봉에서 체결' });
+  return out;
+}
+
 /* ───────── service ───────── */
 
 export interface PaperbookDeps {
@@ -150,6 +170,8 @@ export interface PaperbookService { start(): void; stop(): void; tick(): Promise
 
 interface Stored { v: 1; startedAt: number }
 type EvalRec = CardEval & { funded?: boolean };
+const variantsDone = (v: VariantEvals | undefined): boolean => !!v && v.old.final && v.closeFix.final;
+const readLines = <T extends { id: string }>(text: string): T[] => text.split('\n').filter(Boolean).flatMap((l) => { try { const x = JSON.parse(l) as T; return typeof x?.id === 'string' ? [x] : []; } catch { return []; } });
 
 export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
   const now = deps.now ?? Date.now;
@@ -157,7 +179,10 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
   let startedAt = 0, loaded: Promise<void> | null = null, timer: ReturnType<typeof setInterval> | null = null, busy = false;
   let pausedUntil = 0, lastError: string | null = null, updatedAt: number | null = null;
   const cards = new Map<string, CardInput>(), evals = new Map<string, EvalRec>(), bars = new Map<string, M5[]>(), toppedAt = new Map<string, number>();
-  let marks: BackfillMark[] = [], written = new Set<string>();
+  let marks: BackfillMark[] = [], written = new Set<string>(), logged = new Set<string>(), flagged = new Set<string>();
+  const variants = new Map<string, VariantEvals>();
+  let scorecard: Scorecard | undefined;
+  const flaggedIds = new Set<string>();
   let live: BookView = emptyView(BOOK_RULES.startEquity, now()), replay: BookView = emptyView(BOOK_RULES.startEquity, now());
 
   const readJson = <T>(name: string): Promise<T | null> => readFile(f(name), 'utf8').then((t) => JSON.parse(t) as T).catch(() => null);
@@ -171,43 +196,91 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
     marks = ((await readJson<BackfillMark[]>('backfill.json')) ?? []).filter((m) => m && typeof m.sym === 'string' && Number.isFinite(m.createdAt));
     const ev = await readFile(f('events.jsonl'), 'utf8').catch(() => '');
     written = new Set(ev.split('\n').filter(Boolean).map((l) => { try { return (JSON.parse(l) as BookEvent).id; } catch { return ''; } }));
+    for (const [k, v] of Object.entries((await readJson<Record<string, VariantEvals>>('variants.json')) ?? {})) if (v?.old && v.closeFix) variants.set(k, v);
+    logged = new Set(parseEvents(await readFile(f(TRADE_EVENTS_FILE), 'utf8').catch(() => '')).map((e) => e.id));
+    for (const x of readLines<CardFlag>(await readFile(f(FLAGS_FILE), 'utf8').catch(() => ''))) { flaggedIds.add(x.id); if (x.flag === 'backfill_suspect') flagged.add(x.card); }
   })());
 
   const fail = (e: unknown) => { const msg = e instanceof Error ? e.message : String(e); lastError = msg.slice(0, 200); if (isRateLimited(msg)) pausedUntil = now() + PAUSE_MS; };
-  const klines = async (c: CardInput, from: number): Promise<M5[]> => {
+  const klines = async (c: CardInput, from: number, end = cardHorizon(c)): Promise<M5[]> => {
     const q = await deps.fetchJson(`${FAPI}/fapi/v1/klines?symbol=${c.sym}USDT&interval=5m&startTime=${from}&limit=1500`, 20_000) as unknown[][];
-    const t = now(), end = cardHorizon(c);
+    const t = now();
     return q.map((k) => [Number(k[0]), Number(k[1]), Number(k[2]), Number(k[3]), Number(k[4])] as M5).filter((b) => b[0] + M5_MS <= t && b[0] < end);
   };
   const fundingOf = async (c: CardInput, from: number, to: number): Promise<Funding[]> => {
     const q = await deps.fetchJson(`${FAPI}/fapi/v1/fundingRate?symbol=${c.sym}USDT&startTime=${from}&endTime=${to}&limit=1000`, 20_000) as { fundingTime: number; fundingRate: string }[];
     return q.map((x) => ({ t: Number(x.fundingTime), rate: Number(x.fundingRate) })).filter((x) => Number.isFinite(x.t) && Number.isFinite(x.rate));
   };
-  /** One card: fetch what is missing, evaluate, and once closed, fetch its funding and evaluate again (then final). */
+  /**
+   * One card: fetch what is missing, evaluate under the book's rules and the scorecard's two old rule sets, and once a
+   * result has closed, fetch the funding (one call over every closed result) and evaluate again (then final). A card whose
+   * book eval is already final is only re-run for the rule sets still missing (the scorecard's catch-up).
+   */
   const step = async (c: CardInput) => {
     const t = now(), have = bars.get(c.id) ?? [];
     const { from } = m5Window(c, t);
-    const got = await klines(c, have.length ? have[have.length - 1]![0] + M5_MS : from);
-    const all = [...have, ...got.filter((b) => !have.length || b[0] > have[have.length - 1]![0])];
+    const keep = evals.get(c.id)?.final ? evals.get(c.id) : undefined;
+    // a catch-up fetch reaches as far as one call can (1500 candles), for this coin's later cards
+    const got = await klines(c, have.length ? have[have.length - 1]![0] + M5_MS : from, keep && !have.length ? from + 1500 * M5_MS : cardHorizon(c));
+    const fetched = [...have, ...got.filter((b) => !have.length || b[0] > have[have.length - 1]![0])];
+    const all = fetched.filter((b) => b[0] < cardHorizon(c));
     bars.set(c.id, all); toppedAt.set(c.id, t);
-    let e: EvalRec = evaluateCard(c, all, t);
-    if (e.final && e.exitAt !== null && e.fillAt !== null) e = { ...evaluateCard(c, all, t, await fundingOf(c, e.fillAt, e.exitAt)), funded: true };
-    evals.set(c.id, e);
-    if (e.final) bars.delete(c.id);
+    const run = (fund: Funding[] = []) => ({ e: keep ?? evaluateCard(c, all, t, fund), old: evaluateCard(c, all, t, fund, RULES_OLD), closeFix: evaluateCard(c, all, t, fund, RULES_CLOSE_FIX) });
+    let r = run(), funded = false;
+    const closed = [keep ? null : r.e, r.old, r.closeFix].filter((x): x is CardEval => !!x && x.final && x.exitAt !== null && x.fillAt !== null);
+    if (closed.length) { r = run(await fundingOf(c, Math.min(...closed.map((x) => x.fillAt!)), Math.max(...closed.map((x) => x.exitAt!)))); funded = true; }
+    if (!keep) evals.set(c.id, r.e.final && r.e.exitAt !== null ? { ...r.e, funded } : r.e);
+    variants.set(c.id, { old: r.old, closeFix: r.closeFix });
+    if (r.e.final && variantsDone(variants.get(c.id))) bars.delete(c.id);
+    if (keep) await catchUpSiblings(c, fetched, t);
+  };
+  /**
+   * The scorecard's catch-up shares one fetch: other finished cards of the same coin whose whole window lies inside the
+   * candles just fetched get their old-rule results from them too (one funding call for all of them).
+   */
+  const catchUpSiblings = async (c: CardInput, all: readonly M5[], t: number) => {
+    if (!all.length) return;
+    const first = all[0]![0], last = all[all.length - 1]![0] + M5_MS;
+    const sibs = [...cards.values()].filter((d) => d.id !== c.id && d.sym === c.sym && evals.get(d.id)?.final && !variantsDone(variants.get(d.id)) && !bars.has(d.id)
+      && d.signalBarClose >= first && Math.min(t - M5_MS, cardHorizon(d)) <= last);
+    if (!sibs.length) return;
+    const fund = await fundingOf(c, Math.min(...sibs.map((d) => d.signalBarClose)), Math.max(...sibs.map((d) => cardHorizon(d))));
+    for (const d of sibs) {
+      const own = all.filter((b) => b[0] < cardHorizon(d));
+      const v = { old: evaluateCard(d, own, t, fund, RULES_OLD), closeFix: evaluateCard(d, own, t, fund, RULES_CLOSE_FIX) };
+      if (v.old.final && v.closeFix.final) variants.set(d.id, v);
+    }
   };
   const due = (): { full: CardInput[]; top: CardInput[] } => {
-    const t = now(), open = [...cards.values()].filter((c) => !evals.get(c.id)?.final && c.createdAt <= t);
-    // live first, then the newest replay cards (the ones still on the 타점 screen), then older ones
-    open.sort((a, b) => Number(b.createdAt >= startedAt) - Number(a.createdAt >= startedAt) || b.createdAt - a.createdAt);
+    const t = now(), open = [...cards.values()].filter((c) => !(evals.get(c.id)?.final && variantsDone(variants.get(c.id))) && c.createdAt <= t);
+    // the book's own work first (live, then the newest replay cards), the scorecard's catch-up of finished cards last
+    const book = (c: CardInput) => Number(!evals.get(c.id)?.final);
+    // (oldest first there, so one coin's fetch covers its later cards too — catchUpSiblings)
+    open.sort((a, b) => book(b) - book(a) || (book(a) ? Number(b.createdAt >= startedAt) - Number(a.createdAt >= startedAt) || b.createdAt - a.createdAt : a.createdAt - b.createdAt));
     return {
       full: open.filter((c) => !bars.has(c.id)).slice(0, FULL_PER_TICK),
       top: open.filter((c) => bars.has(c.id) && t - (toppedAt.get(c.id) ?? 0) >= TOPUP_EVERY_MS).slice(0, TOPUP_PER_TICK),
     };
   };
+  const append = async (name: string, lines: { id: string }[], into: Set<string>) => {
+    const fresh = lines.filter((x) => !into.has(x.id));
+    if (!fresh.length) return;
+    await mkdir(deps.dir, { recursive: true });
+    await appendFile(f(name), fresh.map((x) => JSON.stringify(x)).join('\n') + '\n', { mode: 0o600 });
+    for (const x of fresh) into.add(x.id);
+  };
   const rebuild = async () => {
     const t = now(), all = [...cards.values()];
-    live = simulateBook(all.filter((c) => c.createdAt >= startedAt), evals, t);
-    replay = simulateBook(all.filter((c) => c.createdAt < startedAt), evals, t);
+    // 1. the record: each checked card's steps so far, then the flags — both append-only
+    await append(TRADE_EVENTS_FILE, all.flatMap((c) => { const e = evals.get(c.id); return e ? cardEvents(c, e, c.createdAt >= startedAt ? 'live' : 'replay', t) : []; }), logged);
+    const flags = all.flatMap((c) => cardFlags(c, marks, variants.get(c.id)?.old, t));
+    await append(FLAGS_FILE, flags, flaggedIds);
+    for (const x of flags) if (x.flag === 'backfill_suspect') flagged.add(x.card);
+    // 2. the books, from the record as written
+    const rec = evalsFromEvents(parseEvents(await readFile(f(TRADE_EVENTS_FILE), 'utf8').catch(() => '')));
+    live = simulateBook(all.filter((c) => c.createdAt >= startedAt), rec, t);
+    replay = simulateBook(all.filter((c) => c.createdAt < startedAt), rec, t);
+    scorecard = buildScorecard(all, rec, variants, flagged);
     updatedAt = t;
     const fresh = bookEvents(live).filter((e) => !written.has(e.id));
     if (fresh.length) { await mkdir(deps.dir, { recursive: true }); await appendFile(f('events.jsonl'), fresh.map((e) => JSON.stringify(e)).join('\n') + '\n', { mode: 0o600 }); for (const e of fresh) written.add(e.id); }
@@ -215,6 +288,7 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
     await atomic('evals.json', JSON.stringify(Object.fromEntries(evals)));
     await atomic('live.json', JSON.stringify(live));
     await atomic('replay.json', JSON.stringify(replay));
+    await atomic('variants.json', JSON.stringify(Object.fromEntries(variants)));
   };
 
   const tick = async () => {
@@ -227,6 +301,7 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
         const { full, top } = due();
         for (const c of [...full, ...top]) {
           if (now() < pausedUntil) break;
+          if (evals.get(c.id)?.final && variantsDone(variants.get(c.id))) continue; // done by a sibling's fetch this tick
           try { await step(c); lastError = null; } catch (e) { fail(e); }
         }
       }
@@ -241,7 +316,7 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
     tick,
     async snapshot() {
       await load();
-      return { paper_only: true, startedAt, updatedAt, rules: BOOK_RULES, cost: COST_V2, live, replay, lastError };
+      return { paper_only: true, startedAt, updatedAt, rules: BOOK_RULES, cost: COST_V2, live, replay, lastError, ...(scorecard ? { scorecard } : {}) };
     },
     auditOf(s) {
       const e = evals.get(cardId(s)), backfill = isBackfill(marks, s);

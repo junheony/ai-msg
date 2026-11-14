@@ -6,7 +6,9 @@ import type { FrozenSetup } from '../../shared/entry-plan';
 import type { CardEval, CardInput } from '../../shared/paperbook';
 import { M5_MS } from './cardEval';
 import { FOUR_H_MS } from './entryPlan';
-import { bookEvents, cardId, createPaperbookService, kstDay, simulateBook } from './paperbook';
+import { writeFile } from 'node:fs/promises';
+import { bookEvents, cardFlags, cardId, createPaperbookService, kstDay, simulateBook } from './paperbook';
+import { parseEvents } from './tradeLog';
 
 const D = Date.UTC(2026, 10, 14, 1); // 10:00 KST
 const H = 3_600_000;
@@ -94,7 +96,99 @@ describe('모의장부 v2 — the service', () => {
     expect(snap.live.trades).toHaveLength(0); // never mixed
     expect(svc.auditOf(old)).toMatchObject({ outcome: 'open', fillPx: 100, pass: true, backfill: false });
     expect(urls.every((u) => u.startsWith('https://fapi.binance.com/fapi/v1/'))).toBe(true);
-    expect((await readdir(dir)).sort()).toEqual(['book.json', 'cards.json', 'evals.json', 'live.json', 'replay.json']);
+    expect((await readdir(dir)).sort()).toEqual(['book.json', 'cards.json', 'evals.json', 'flags.jsonl', 'live.json', 'replay.json', 'trade-events.jsonl', 'variants.json']);
+    // `neu` (made at S+3h) would have filled on the S+1h candle under the old rules: flagged, not traded
+    expect((await readFile(path.join(dir, 'flags.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l))).toMatchObject([{ flag: 'before_card_fill', card: cardId(neu), at: S + H, px: 101 }]);
     expect(JSON.parse(await readFile(path.join(dir, 'book.json'), 'utf8'))).toEqual({ v: 1, startedAt: S + 2 * H });
   });
+
+  it('the record: every step goes to trade-events.jsonl once, lines are only appended, and the book is rebuilt from that file', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'pb-'));
+    let t = S + 2 * H;
+    // 105 flat; a candle opened at S+3h touches 99 (fill at 100), one at S+5h reaches 116 (target 115)
+    const kl = (from: number) => Array.from({ length: Math.min(1500, Math.floor((t - from) / M5_MS)) }, (_, i) => { const o = from + i * M5_MS; return [o, '105', o === S + 5 * H ? '116' : '105', o === S + 3 * H ? '99' : '105', '105']; });
+    const fetchJson = async (u: string) => (new URL(u).pathname.endsWith('klines') ? kl(Number(new URL(u).searchParams.get('startTime'))) : []);
+    const c = frozen(S + 2 * H + 60_000);
+    const svc = createPaperbookService({ dir, fetchJson, cards: async () => [c], now: () => t });
+    await svc.tick();
+    t = S + 4 * H; await svc.tick();
+    const file = path.join(dir, 'trade-events.jsonl');
+    const first = await readFile(file, 'utf8');
+    expect(parseEvents(first).map((e) => e.stage)).toEqual(['card', 'fill']);
+    t = S + 6 * H; await svc.tick(); await svc.tick();
+    const text = await readFile(file, 'utf8');
+    expect(text.startsWith(first)).toBe(true); // appended, never rewritten
+    const ev = parseEvents(text);
+    expect(ev.map((e) => e.stage)).toEqual(['card', 'fill', 'exit', 'score']);
+    expect(new Set(ev.map((e) => e.id)).size).toBe(ev.length);
+    const [card, fill, exit, score] = ev;
+    expect(card).toMatchObject({ book: 'live', at: c.createdAt, px: 100, sl: 95, t1: 115, fee: 0.0005, slip: 0.0003 });
+    expect(fill).toMatchObject({ at: S + 3 * H, px: 100 });
+    expect(fill!.costR).toBeCloseTo((100 * 0.0008) / 5, 12);
+    expect(exit).toMatchObject({ at: S + 5 * H + M5_MS, px: 115, reason: 'target', moveR: 3 });
+    expect(exit!.costR).toBeCloseTo((115 * 0.0008) / 5, 12);
+    expect(score!.r).toBeCloseTo(3 - (215 * 0.0008) / 5, 12);
+    expect(score!.costR! ).toBeCloseTo(fill!.costR! + exit!.costR!, 12);
+    for (const e of ev) { expect(Number.isFinite(e.at)).toBe(true); expect(e.loggedAt).toBeGreaterThanOrEqual(e.at - 2 * H); }
+    const snap = await svc.snapshot();
+    expect(snap.live.trades[0]).toMatchObject({ status: 'closed', fillPx: 100, exitPx: 115, realizedR: score!.r });
+    // the book reads the file: a fresh service over the same folder, with no working evals, shows the same trade
+    await writeFile(path.join(dir, 'evals.json'), '{}');
+    const again = createPaperbookService({ dir, fetchJson: async () => { throw new Error('offline'); }, cards: async () => [c], now: () => t });
+    await again.tick();
+    expect((await again.snapshot()).live.trades).toEqual(snap.live.trades);
+    expect(snap.scorecard?.scored).toBe(1);
+  });
+  it('flags: the 23 소급 의심 marks go to flags.jsonl by card id, once; backfill.json and the record are left as they were', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'pb-'));
+    const c = frozen(S + 30 * 60_000);
+    const marks = JSON.stringify([{ sym: 'XUSDT', dir: 'LONG', createdAt: c.createdAt }]);
+    await writeFile(path.join(dir, 'backfill.json'), marks);
+    const svc = createPaperbookService({ dir, fetchJson: async () => [], cards: async () => [c], now: () => S + 2 * H });
+    await svc.tick(); await svc.tick();
+    const lines = (await readFile(path.join(dir, 'flags.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ flag: 'backfill_suspect', card: cardId(c), sym: 'X', dir: 'LONG', createdAt: c.createdAt });
+    expect(await readFile(path.join(dir, 'backfill.json'), 'utf8')).toBe(marks);
+    expect(svc.auditOf(c)?.backfill).toBe(true);
+  });
 });
+
+describe('cardFlags', () => {
+  const c = card('a', D);
+  it('marks an old-rule fill on a candle from before the card, with its time and price', () => {
+    const old: CardEval = { ...closed('a', D - M5_MS, D + H, -1), beforeCard: true };
+    expect(cardFlags(c, [], old, D).map((x) => x.flag)).toEqual(['before_card_fill']);
+    expect(cardFlags(c, [], closed('a', D, D + H, -1), D)).toEqual([]);
+  });
+});
+
+describe('모의장부 v2 — the scorecard catch-up', () => {
+  it('finished cards without old-rule results are re-run; one fetch covers the same coin\'s card frozen twice', async () => {
+    const S = Date.UTC(2026, 10, 10, 0);
+    const dir = await mkdtemp(path.join(tmpdir(), 'pb-'));
+    const mk = (at: number): FrozenSetup => ({ key: 'X:LONG:S100', sym: 'X', dir: 'LONG', tf: '4h', triggerType: 'zone_touch', createdAt: at, signalBarClose: Math.floor(at / FOUR_H_MS) * FOUR_H_MS, expiresAt: Math.floor(at / FOUR_H_MS) * FOUR_H_MS + 6 * FOUR_H_MS, entry: 100, sl: 95, t1: 115, t2: null, status: 'pending' } as unknown as FrozenSetup);
+    const a = mk(S + 30 * 60_000), b = mk(S + 90 * 60_000); // one zone frozen twice in the same 4H bar
+    const t = S + 40 * FOUR_H_MS;
+    const done = (s: FrozenSetup) => [cardId(s), { id: cardId(s), outcome: 'no_fill', final: true, fillAt: null, fillPx: null, netR: null, exitAt: null, exitPx: null, realizedR: null, costR: null, fundingR: null, through: 0 }];
+    await writeFile(path.join(dir, 'book.json'), JSON.stringify({ v: 1, startedAt: t }));
+    await writeFile(path.join(dir, 'evals.json'), JSON.stringify(Object.fromEntries([done(a), done(b)])));
+    let klineCalls = 0;
+    const fetchJson = async (u: string) => {
+      const q = new URL(u);
+      if (!q.pathname.endsWith('klines')) return [];
+      klineCalls++;
+      const from = Number(q.searchParams.get('startTime'));
+      return Array.from({ length: 1500 }, (_, i) => { const o = from + i * M5_MS; return [o, '105', '105', '105', '105']; });
+    };
+    const svc = createPaperbookService({ dir, fetchJson, cards: async () => [a, b], now: () => t });
+    await svc.tick();
+    expect(klineCalls).toBe(1);
+    const v = JSON.parse(await readFile(path.join(dir, 'variants.json'), 'utf8'));
+    expect(Object.keys(v).sort()).toEqual([cardId(a), cardId(b)].sort());
+    const sc = (await svc.snapshot()).scorecard!;
+    expect(sc).toMatchObject({ total: 2, scored: 2 });
+    expect(sc.rows.map((r) => r.n)).toEqual([0, 0, 0, 0]);
+  });
+});
+

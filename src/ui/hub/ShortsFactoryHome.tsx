@@ -111,7 +111,7 @@ function Ypp({ list }: { list: SfChannelYpp[] }) {
             const partial = y.shorts.partial;
             return (
               <li key={y.channelId} className="sf-ypp-row" data-testid={`sf-ypp-row-${y.channelId}`}>
-                <div className="sf-ypp-name"><b>{y.name}</b>{y.accountEmail && <span className="sf-ypp-acct">{y.accountEmail}</span>}</div>
+                <div className="sf-ypp-name"><b>{y.name}</b></div>
                 <div className="sf-ypp-ms">
                   <YppBar m={y.subscribers} label="구독자" big={int(y.subscribers.value)} none="미공개" testId="sf-ypp-sub" />
                   <YppBar m={y.shorts} label={partial ? '수집된 쇼츠 조회' : '쇼츠 90일 조회'} big={int(y.shorts.value)} none="미수집" testId="sf-ypp-shorts" />
@@ -155,9 +155,10 @@ function Channels({ sf, now }: { sf: ShortsFactoryView; now: number }) {
           <p className="sf-scroll-hint">옆으로 밀어 전체 항목 보기</p>
           <table className="t sf-t sf-ct">
             <thead><tr><th>채널</th><th className="n">구독자</th><th className="n">수집 조회</th><th className="n">7일 조회</th><th>베스트 영상</th><th className="n">{tomorrow} 예약</th><th>상태</th></tr></thead>
-            {groups.map((g) => (
-              <tbody key={g.email ?? 'none'} data-testid={`sf-acct-${g.email ?? 'none'}`}>
-                <tr className="sf-acct"><th scope="rowgroup" colSpan={7}><span className="sf-acct-mail">{g.email ?? '계정 미지정'}</span><span className="sf-acct-n">채널 {g.rows.length}</span></th></tr>
+            {/* 계정은 번호로만 (개인정보: 메일 주소는 화면에 쓰지 않음) */}
+            {groups.map((g, gi) => (
+              <tbody key={g.email ?? 'none'} data-testid={`sf-acct-${g.email === null ? 'none' : gi + 1}`}>
+                <tr className="sf-acct"><th scope="rowgroup" colSpan={7}><span className="sf-acct-mail">{g.email === null ? '계정 미지정' : `계정 ${gi + 1}`}</span><span className="sf-acct-n">채널 {g.rows.length}</span></th></tr>
                 {g.rows.map((c) => {
                   const st = c.status ?? { level: 'ok' as const, reason: null };
                   return (

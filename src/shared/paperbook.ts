@@ -41,6 +41,7 @@ export interface CardEval {
   /** Realized, in R of the fill-to-stop distance: price move, fee + slippage both legs, funding paid/received. Null until closed. */
   realizedR: number | null; costR: number | null; fundingR: number | null;
   /** Last 5m candle open this was computed through. */ through: number;
+  /** Filled on a candle that opened before the card existed (only under the old rules, scorecard.ts). */ beforeCard?: true;
 }
 
 /** Shown on a 타점 card: the re-check, read only (never written back into entry-frozen.json). */
@@ -66,8 +67,21 @@ export interface BookView {
   cards: { total: number; evaluated: number; waiting: number; dropped: number; noFill: number; invalidated: number; /** Filled while the book already held the same coin and direction (the 타점 store can freeze one zone twice): not traded. */ dup: number };
 }
 
+/** 보정 전후 성적표 rows (hub/scorecard.ts): before = old rules · noFlag = without the 23 소급 의심 · closeFix = + close-type at the trigger close · v2 = the book's rules. */
+export type ScoreRowKey = 'before' | 'noFlag' | 'closeFix' | 'v2';
+export interface ScoreRow {
+  key: ScoreRowKey; /** Closed trades (one card = one trade). */ n: number; wins: number; winRate: number | null;
+  /** Mean price move in R, before costs and funding. */ avgR: number | null;
+  /** Expected value a trade: mean realized R after fee + slippage (both legs) and funding. */ evR: number | null;
+  /** Mean fee + slippage and mean funding, in R (realized = move − cost + funding). */ costR: number | null; fundingR: number | null;
+  /** Filled but under the net R gate. */ dropped: number; /** The same fill a second time (one zone frozen twice). */ dup: number;
+  /** Still in the trade at the data's end (not counted). */ open: number; /** Of `n`, filled on a candle from before the card. */ beforeCard: number;
+}
+export interface Scorecard { /** Cards behind the book. */ total: number; /** Cards every rule set has finished: every row is over these. */ scored: number; /** Of `scored`, marked 소급 의심. */ flagged: number; rows: ScoreRow[] }
+
 /** `GET /api/hub/entry/paper`. `live` = cards created after the book started; `replay` = older cards run back (never mixed). */
 export interface PaperbookResponse {
   paper_only: true; startedAt: number; updatedAt: number | null; rules: typeof BOOK_RULES; cost: typeof COST_V2;
   live: BookView; replay: BookView; lastError: string | null;
+  /** 보정 전후 성적표 over live + replay cards (absent from a server before 2026-11-15 follow-up). */ scorecard?: Scorecard;
 }

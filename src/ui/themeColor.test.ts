@@ -7,8 +7,9 @@ import { DEFAULT_PREFS, THEME_COLOR, applyPrefs, applyThemeColor } from './prefs
 const html = readFileSync(join(__dirname, 'index.html'), 'utf8');
 const css = readFileSync(join(__dirname, 'styles.css'), 'utf8');
 const lacquer = readFileSync(join(__dirname, 'hub', 'lacquer.css'), 'utf8');
-// BRIEF20: the top bar sits on the lacquer frame in both themes, so the status bar takes --frame
-const frameToken = (block: RegExp) => lacquer.match(block)?.[1]?.match(/--frame:\s*(#[0-9a-f]{6})/i)?.[1]?.toLowerCase();
+const ink = readFileSync(join(__dirname, 'hub', 'ink.css'), 'utf8');
+// 전역 P0 (2026-11-15): one ink frame in both themes (ink.css, loaded last), so the status bar takes its --frame
+const frameToken = (block: RegExp) => ink.match(block)?.[1]?.match(/--frame:\s*(#[0-9a-f]{6})/i)?.[1]?.toLowerCase();
 
 const metas = () => Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
 const content = (scheme: 'dark' | 'light') => metas().find((m) => (m.getAttribute('media') ?? '').includes(scheme))!.getAttribute('content');
@@ -17,10 +18,10 @@ describe('status-bar colour (PWA top inset)', () => {
   afterEach(() => { document.head.innerHTML = ''; document.documentElement.removeAttribute('data-theme'); });
 
   it('index.html ships one theme-color per scheme, each the top bar colour (--frame) of that theme', () => {
-    expect(html).toMatch(/<meta name="theme-color" content="#140e0c" media="\(prefers-color-scheme: dark\)"/);
-    expect(html).toMatch(/<meta name="theme-color" content="#1e1613" media="\(prefers-color-scheme: light\)"/);
-    expect(frameToken(/:root\s*\{([^}]*)\}/)).toBe(THEME_COLOR.dark);
-    expect(frameToken(/:root\[data-theme="light"\]\s*\{([^}]*)\}/)).toBe(THEME_COLOR.light);
+    expect(html).toMatch(/<meta name="theme-color" content="#080b10" media="\(prefers-color-scheme: dark\)"/);
+    expect(html).toMatch(/<meta name="theme-color" content="#080b10" media="\(prefers-color-scheme: light\)"/);
+    expect(frameToken(/:root:root, :root:root body[^{]*\{([^}]*)\}/)).toBe(THEME_COLOR.dark);
+    expect(THEME_COLOR.light).toBe(THEME_COLOR.dark);
   });
 
   it('the safe-area top strip is painted the top bar colour', () => {

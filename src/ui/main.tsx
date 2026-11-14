@@ -31,6 +31,8 @@ import './hub/antislop.css';
 // 개요 세 칸 촘촘하게 + 두 줄 말줄임 (2026-11-10), after the anti-slop pass.
 import './hub/compact3.css';
 import './hub/cardbuttons.css';
+// 관제 잉크 (전역 P0 2026-11-15): one dark ink, one primary button, sans titles — last, so its tokens win
+import './hub/ink.css';
 import { applyPrefs, loadPrefs } from './prefs';
 import { pinShell, relaxViewport, watchShell } from './shellFit';
 import { watchShortScreen } from './shortScreen';

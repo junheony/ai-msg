@@ -58,9 +58,13 @@ describe('한눈에: 헤드라인 숫자와 오너 결정 목록', () => {
     expect(screen.getByTestId('gl-tally').textContent).toContain('해당 채팅에서 정함 1건');
     // no id, path or branch on the line itself
     expect(rows[2]!.querySelector('.gl-own-t')!.textContent).not.toContain('fix/entry-cards-1115');
-    // the held merge gets 「머지 승인」, the others 승인
-    expect(within(rows[2] as HTMLElement).getByRole('button', { name: '머지 승인' })).toBeTruthy();
+    // one primary button: only the pinned first card has 승인; the others show 보기 and approve inside it
+    expect(rows[0]!.classList.contains('pinned')).toBe(true);
     expect(within(rows[0] as HTMLElement).getByRole('button', { name: '승인' })).toBeTruthy();
+    expect(g.querySelectorAll('.gl-decide .cb-btn.solid').length).toBe(1);
+    expect(within(rows[2] as HTMLElement).queryByRole('button', { name: '머지 승인' })).toBeNull();
+    fireEvent.click(within(rows[2] as HTMLElement).getByRole('button', { name: '보기' }));
+    expect(within(rows[2] as HTMLElement).getByRole('button', { name: '머지 승인' })).toBeTruthy();
   });
 
   it('nothing for the owner: the sentence says so and the agents\' cards stay a number', async () => {
@@ -82,7 +86,9 @@ describe('한눈에: 버튼', () => {
   it('「머지 승인」 confirms, then calls the merge route (it is queued, never merged here) and re-reads', async () => {
     const mergeApprove = vi.fn(async () => ({ item: OWNER[2]!, queued: true as const, say: '다음 자동 점검 때 머지해요' }));
     await home(ctlApi(OWNER, {}, [], { mergeApprove }));
-    fireEvent.click(within(screen.getByTestId('gl-decide')).getByRole('button', { name: '머지 승인' }));
+    const held = screen.getByTestId('gl-decide').querySelector('[data-decide="held"]') as HTMLElement;
+    fireEvent.click(within(held).getByRole('button', { name: '보기' }));
+    fireEvent.click(within(held).getByRole('button', { name: '머지 승인' }));
     expect(mergeApprove).not.toHaveBeenCalled();
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog.textContent).toContain('바로 합치지 않아요');
@@ -95,7 +101,9 @@ describe('한눈에: 버튼', () => {
     const decide = vi.fn(async () => {});
     await home(ctlApi(OWNER, {}, [], { decide }));
     const row = screen.getByTestId('gl-decide').querySelector('[data-decide="deploy"]') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: '보기' }));
     fireEvent.click(within(row).getByRole('button', { name: '승인' }));
+    expect(decide).not.toHaveBeenCalled();
     const dialog = await screen.findByRole('alertdialog');
     fireEvent.click(within(dialog).getByRole('button', { name: '승인' }));
     await waitFor(() => expect(decide).toHaveBeenCalledWith('deploy', 'approve', ''));
@@ -116,8 +124,27 @@ describe('한눈에: 버튼', () => {
   it('다시 보기 opens the details (the branch and the request id live only there)', async () => {
     await home(ctlApi(OWNER));
     const row = screen.getByTestId('gl-decide').querySelector('[data-decide="held"]') as HTMLElement;
-    fireEvent.click(within(row).getByRole('button', { name: '다시 보기' }));
+    fireEvent.click(within(row).getByRole('button', { name: '보기' }));
     expect(row.querySelector('.gl-raw')!.textContent).toContain('fix/entry-cards-1115');
+    expect(row.querySelector('.gl-detail')!.textContent).not.toContain('held');
+  });
+
+  it('실거래 승인 never goes in one press: the confirm button waits for the checkbox', async () => {
+    const decide = vi.fn(async () => {});
+    const live = appr('live', { from: 'quant-bot', mode: 'msg', title: '실거래 전환 승인: 업다운 봇', createdAt: ago(0.5) });
+    await home(ctlApi([live, ...OWNER], {}, [], { decide }));
+    const row = screen.getByTestId('gl-decide').querySelector('[data-decide="live"]') as HTMLElement;
+    expect(row.querySelector('.gl-share')!.textContent).toBe('실거래');
+    fireEvent.click(within(row).getByRole('button', { name: '승인' }));
+    const dialog = await screen.findByRole('alertdialog');
+    const go = within(dialog).getByRole('button', { name: '승인' }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    fireEvent.click(go);
+    expect(decide).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('checkbox'));
+    expect(go.disabled).toBe(false);
+    fireEvent.click(go);
+    await waitFor(() => expect(decide).toHaveBeenCalledWith('live', 'approve', ''));
   });
 
   it('바로 시키기 sends one line to the ask route and re-reads so the job shows in 진행 중', async () => {

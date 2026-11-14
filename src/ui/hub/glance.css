@@ -1,14 +1,20 @@
 /* 한눈에 (2026-11-15): the top of the 개요. Owner sizes — the sentence 19px, key figures 17px bold, body 13.5px, labels
    12px — in the lacquer tokens. Long lines wrap or ellipsize with 펼치기, never run under the next column. */
 .gl { display: grid; gap: 14px; margin-top: 18px; padding: 22px 24px 20px; border-radius: var(--r-panel, 16px); background: var(--panel); box-shadow: var(--raise); }
-.gl-say { margin: 0; font-family: var(--voice, inherit); font-size: 19px; font-weight: 700; line-height: 1.4; color: var(--fg-strong, var(--fg)); letter-spacing: -.2px; }
+.gl-say { margin: 0; font-family: inherit; font-size: 20px; font-weight: 600; line-height: 28px; color: var(--fg-strong, var(--fg)); letter-spacing: -.2px; }
 
 .gl-owns { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .gl-own { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
 .gl-own:first-child { border-top: 0; padding-top: 2px; }
-.gl-share { min-width: 44px; padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; text-align: center; color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
-.gl-share[data-share='머지'], .gl-share[data-share='로그인'] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.gl-share[data-share='실거래'], .gl-share[data-share='키'], .gl-share[data-share='삭제'] { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.gl-share { min-width: 40px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.gl-share[data-share='실거래'] { color: #f0646a; }
+/* the one decision with the primary button (ALL-TABS 개요 P0-2) */
+.gl-own.pinned { padding: 10px 12px; border: 1px solid #5c9dff; border-radius: 8px; }
+.gl-own.pinned + .gl-own { border-top: 0; }
+.gl-acts.start { justify-content: flex-start; margin-top: 4px; }
+.gl-link.quiet { font-size: 13px; color: #a6b0bd; text-decoration: none; }
+.gl-link.quiet:hover { text-decoration: underline; }
+.gl-sure { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; font-weight: 600; color: #f0646a; }
 .gl-own-t { margin: 0; min-width: 0; font-size: 14px; line-height: 1.45; color: var(--fg); overflow-wrap: anywhere; }
 .gl-own-t b { font-weight: 600; color: var(--fg-strong, var(--fg)); margin-right: 4px; }
 .gl-at { font-size: 12px; color: var(--faint); white-space: nowrap; }
@@ -87,6 +93,8 @@ p.gl-quiet { margin: 0; }
   .gl-ask label { grid-column: 1 / -1; }
 }
 @media (max-width: 760px) {
+  .gl-say { font-size: 18px; line-height: 26px; }
+  .gl-acts .gl-link.quiet { min-height: 44px; padding: 0 6px; }
   .gl { padding: 18px 16px 16px; }
   .gl-grid { grid-template-columns: minmax(0, 1fr); }
   .gl-part, .gl-part:first-child, .gl-part:last-child { padding: 14px 0 4px; }

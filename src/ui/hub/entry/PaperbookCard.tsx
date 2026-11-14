@@ -4,7 +4,7 @@
  * cards are shown apart and never added together. The headline counts come from the same lists the folds render
  * (`bookCounts`, pinned by a test).
  */
-import type { BookHalt, BookTrade, BookView, HaltReason, PaperbookResponse } from '../../../shared/paperbook';
+import type { BookHalt, BookTrade, BookView, HaltReason, PaperbookResponse, Scorecard, ScoreRowKey } from '../../../shared/paperbook';
 import { saidError } from '../plain';
 import { precisionOf } from '../replay/ReplayChart';
 
@@ -89,6 +89,51 @@ const progress = (v: BookView): string => {
   return `카드 ${k.total}장${todo > 0 ? ` · 확인 전 ${todo}` : ' 모두 확인'} · 체결 대기 ${k.waiting} · 탈락 ${k.dropped} · 미체결 ${k.noFill} · 무효 ${k.invalidated}${k.dup ? ` · 같은 코인·방향 중복 ${k.dup}` : ''}`;
 };
 
+export const SCORE_KO: Record<ScoreRowKey, string> = {
+  before: '보정 전 · 전체 카드',
+  noFlag: '소급 의심 23건 뺌',
+  closeFix: '+ 종가형은 확인한 4H 종가로 진입',
+  v2: '지금 장부 규칙 (생성 뒤 봉만)',
+};
+
+/** The scorecard's one-line conclusion: the old rules' expected value against the book's, over the same cards. */
+export function scoreVerdict(sc: Scorecard): string {
+  const b = sc.rows.find((r) => r.key === 'before'), v = sc.rows.find((r) => r.key === 'v2');
+  if (!b || !v || sc.scored === 0) return '보정 전후 성적표 · 아직 확인한 카드 없음';
+  return `기대값 보정 전 ${rr(b.evR)} → 지금 규칙 ${rr(v.evR)} (거래당, 비용·펀딩 뒤)`;
+}
+
+/** 보정 전후 성적표: the same finished cards under the old rules and each correction (hub/scorecard.ts); one card = one trade. */
+function ScorecardBlock({ sc, riskUsd }: { sc: Scorecard; riskUsd: number }) {
+  const todo = sc.total - sc.scored;
+  return (
+    <section className="pb-sc" data-testid="pb-scorecard" aria-label="보정 전후 성적표">
+      <h3 className="pb-sc-verdict" data-testid="pb-sc-verdict">{scoreVerdict(sc)}</h3>
+      <div className="pb-sc-grid" role="table">
+        <div className="pb-sc-row pb-sc-hd" role="row">
+          <span role="columnheader" className="pb-sc-name">구분</span>
+          <span role="columnheader">표본</span><span role="columnheader">승률</span>
+          <span role="columnheader">평균 R<small> 가격만</small></span><span role="columnheader">기대값<small> 비용·펀딩 뒤</small></span>
+        </div>
+        {sc.rows.map((r) => (
+          <div className={`pb-sc-row k-${r.key}`} role="row" key={r.key} data-testid={`pb-sc-${r.key}`}>
+            <span role="cell" className="pb-sc-name">{SCORE_KO[r.key]}</span>
+            <span role="cell"><b>{r.n}</b><small>건</small></span>
+            <span role="cell"><b>{pc(r.winRate)}</b></span>
+            <span role="cell"><b>{rr(r.avgR)}</b></span>
+            <span role="cell"><b className={r.evR !== null && r.evR < 0 ? 'neg' : ''}>{rr(r.evR)}</b>{r.evR !== null && <small> {usd(r.evR * riskUsd)}</small>}</span>
+          </div>
+        ))}
+      </div>
+      <p className="pb-sc-note tr-dim" data-testid="pb-sc-note">
+        카드 한 장을 거래 한 번으로 셉니다(장부의 정지·한 포지션 규칙 없이). 네 줄 모두 같은 카드 {sc.scored}장으로 계산했습니다{todo > 0 ? ` · 확인 전 ${todo}장` : ''}.
+        기대값은 수수료·슬리피지(들어갈 때와 나올 때)와 펀딩을 뺀 값이고, 금액은 거래당 ${riskUsd.toLocaleString('en-US')} 위험 기준입니다.
+        {sc.rows.find((r) => r.key === 'before')?.beforeCard ? ` 보정 전 표본 중 ${sc.rows.find((r) => r.key === 'before')!.beforeCard}건은 카드가 생기기 전 봉에서 체결된 것입니다.` : ''}
+      </p>
+    </section>
+  );
+}
+
 export function PaperbookCard({ data, error }: { data: PaperbookResponse | null; error: string | null }) {
   if (!data) return <section className="ep pb" data-testid="pb" aria-label="모의장부 성과"><div className="en-state">{error ? <span className="tr-down">모의장부 응답 없음 · {saidError(error)}</span> : <span>모의장부 읽는 중…</span>}</div></section>;
   const { live, replay, rules } = data;
@@ -106,6 +151,7 @@ export function PaperbookCard({ data, error }: { data: PaperbookResponse | null;
       </p>
       <p className="ep-note tr-dim" data-testid="pb-today">오늘({live.today.day}) {usd(live.today.pnlUsd)} · 연속 손실 {live.today.streak} · {progress(live)}</p>
       <Trades v={live} title="실시간 모의 거래" testid="pb-trades" />
+      {data.scorecard && <ScorecardBlock sc={data.scorecard} riskUsd={rules.startEquity * rules.riskPct} />}
       {live.halts.length > 0 && <details className="sr-fold en-fold" data-testid="pb-halts"><summary><span className="sr-fold-title">정지 이력 {live.halts.length}</span></summary><ul className="pb-halts">{live.halts.map(haltLine)}</ul></details>}
       <details className="sr-fold pb-replay" data-testid="pb-replay">
         <summary><span className="sr-fold-title">과거 카드로 되돌려 본 결과</span><span className="sr-fold-note">실시간 기록과 따로 · 종결 {bookCounts(replay).closed} · 누적 {spc(replay.score.pnlPct)}</span></summary>

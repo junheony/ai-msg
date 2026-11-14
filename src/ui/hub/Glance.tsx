@@ -41,6 +41,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
   const [ask, setAsk] = useState<Ask | null>(null);
   const [note, setNote] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [sure, setSure] = useState(false);
   const done = (text: string) => { setNote({ tone: 'ok', text }); feed?.refresh(); };
 
   const hold = (id: string) => {
@@ -67,22 +68,29 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
     done(`${r.who} ${r.text}: 정지 신호를 보냈어요`);
   };
 
-  const decideRow = (d: OwnerDecide) => {
+  // 전역 P0 (2026-11-15, ALL-TABS 개요 P0-2): only the first decision is a pinned card with the one primary button;
+  // the others open with a ghost 보기 and their approve lives in that detail. 보류·다시 보기 are text links.
+  // Anything but a login goes through the confirm; 실거래 also needs the checkbox ticked there.
+  const askOrApprove = (d: OwnerDecide) => (d.weighty || d.branch ? setAsk({ kind: 'approve', d }) : void approve(d).catch((e) => setNote({ tone: 'bad', text: errText(e, '승인하지 못했어요') })));
+  const approveBtn = (d: OwnerDecide) => api && <button type="button" className="cb-btn solid" data-glance-act={d.branch ? 'merge' : 'approve'} onClick={() => askOrApprove(d)}>{d.branch ? '머지 승인' : '승인'}</button>;
+  const decideRow = (d: OwnerDecide, i: number) => {
     const id = `d:${d.item.id}`;
+    const pinned = i === 0;
     return (
-      <li key={d.item.id} className="gl-own" data-decide={d.item.id}>
+      <li key={d.item.id} className={`gl-own${pinned ? ' pinned' : ''}`} data-decide={d.item.id}>
         <span className="gl-share" data-share={d.share}>{d.share}</span>
         <p className="gl-own-t"><b>{d.who}</b> {d.text}<span className="gl-at"> · {relTime(d.item.createdAt, now)}</span></p>
         <span className="gl-acts">
-          {api && <button type="button" className="cb-btn solid" data-glance-act={d.branch ? 'merge' : 'approve'} onClick={() => (d.weighty || d.branch ? setAsk({ kind: 'approve', d }) : void approve(d).catch((e) => setNote({ tone: 'bad', text: errText(e, '승인하지 못했어요') })))}>{d.branch ? '머지 승인' : '승인'}</button>}
-          {api && <button type="button" className="cb-btn" data-glance-act="hold" onClick={() => hold(d.item.id)}>보류</button>}
-          <button type="button" className="cb-btn" data-glance-act="review" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>다시 보기</button>
+          {pinned ? approveBtn(d) : <button type="button" className="cb-btn" data-glance-act="review" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>보기</button>}
+          {api && <button type="button" className="gl-link quiet" data-glance-act="hold" onClick={() => hold(d.item.id)}>보류</button>}
+          {pinned && <button type="button" className="gl-link quiet" data-glance-act="review" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>다시 보기</button>}
         </span>
         {open === id && (
           <div className="gl-detail">
             <p>{d.branch ? '승인하면 묶어 둔 변경을 풀어요. 다음 자동 점검 때 검사를 다시 통과하면 main 에 합쳐요.' : approveWhat(d)}</p>
             {d.detail && <p className="gl-quiet">{d.detail}</p>}
-            <p className="gl-raw">{d.branch ? `브랜치 ${d.branch} · ` : ''}요청 {d.item.id} · {d.item.from}</p>
+            {d.branch && <p className="gl-raw">브랜치 {d.branch}</p>}
+            {!pinned && api && <span className="gl-acts start">{approveBtn(d)}</span>}
           </div>
         )}
       </li>
@@ -129,9 +137,9 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
       <div className="gl-decide" data-testid="gl-decide" aria-label="오너 결정 필요">
         {!decide ? <p className="gl-quiet">승인 요청을 읽지 못했어요.</p> : (
           <>
-            {decide.items.length > 0 && <ul className="gl-owns">{decide.items.slice(0, GLANCE_DECIDE_MAX).map(decideRow)}</ul>}
+            {decide.items.length > 0 && <ul className="gl-owns">{decide.items.slice(0, GLANCE_DECIDE_MAX).map((d, i) => decideRow(d, i))}</ul>}
             {decide.items.length > GLANCE_DECIDE_MAX && (
-              <details className="gl-fold"><summary>나머지 {decide.items.length - GLANCE_DECIDE_MAX}건</summary><ul className="gl-owns">{decide.items.slice(GLANCE_DECIDE_MAX).map(decideRow)}</ul></details>
+              <details className="gl-fold"><summary>나머지 {decide.items.length - GLANCE_DECIDE_MAX}건</summary><ul className="gl-owns">{decide.items.slice(GLANCE_DECIDE_MAX).map((d, i) => decideRow(d, GLANCE_DECIDE_MAX + i))}</ul></details>
             )}
             <p className="gl-tally" data-testid="gl-tally">
               <span>자동 처리 <b>{decide.auto.length}</b>건</span>
@@ -187,10 +195,11 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
       </div>
 
       {ask?.kind === 'approve' && (
-        <CtlConfirm title={ask.d.branch ? '이 변경을 머지해도 될까요?' : '이 요청을 승인할까요?'} confirmLabel={ask.d.branch ? '머지 승인' : '승인'} onClose={() => setAsk(null)} onConfirm={() => approve(ask.d)}>
+        <CtlConfirm title={ask.d.branch ? '이 변경을 머지해도 될까요?' : ask.d.share === '실거래' ? '실제 돈이 움직이는 승인이에요' : '이 요청을 승인할까요?'} confirmLabel={ask.d.branch ? '머지 승인' : '승인'} tone={ask.d.share === '실거래' ? 'danger' : 'primary'} disabled={ask.d.share === '실거래' && !sure} onClose={() => { setAsk(null); setSure(false); }} onConfirm={() => approve(ask.d)}>
           <p><b>{ask.d.text}</b></p>
           <p className="ctl-muted">{ask.d.who} 요청 · {ask.d.share}</p>
           <p className="ctl-muted">{ask.d.branch ? '바로 합치지 않아요. 묶어 둔 것을 풀고, 다음 자동 점검 때 검사를 통과하면 합쳐요.' : approveWhat(ask.d)}</p>
+          {ask.d.share === '실거래' && <label className="gl-sure"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /> 실제 돈이 움직이는 일임을 확인했어요</label>}
         </CtlConfirm>
       )}
       {ask?.kind === 'rerun' && (

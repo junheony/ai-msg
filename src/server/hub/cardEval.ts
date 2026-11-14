@@ -9,6 +9,10 @@
  *     stop it but not reach the target, and a trade still open at the hold limit closes at that candle's close;
  *   - realized R = price move − fee + slippage on both legs − funding paid (+ received), in R of the fill-to-stop distance.
  * Public data only. No order, no key: nothing here can send anything anywhere.
+ *
+ * `rules` turns single corrections back off for the 보정 전후 성적표 (scorecard.ts) — never for the book itself:
+ * `backfill` lets a limit fill on candles from before the card (the old 4H engine's first bar), `closeAtZone` books a
+ * close-type fill at the frozen zone price, `gate` picks the fills the net R ≥ 2 check applies to.
  */
 import type { FrozenDir } from '../../shared/entry-plan';
 import { COST_V2, MIN_NET_R_V2, netRv2, type CardEval, type CardInput } from '../../shared/paperbook';
@@ -24,6 +28,15 @@ export interface Funding { t: number; rate: number }
 export const holdEnd = (c: Pick<CardInput, 'signalBarClose'>): number => c.signalBarClose + TRIGGERED_MAX_BARS * FOUR_H_MS;
 /** The last moment this card can still change (a fill by the expiry, then the hold limit). */
 export const cardHorizon = holdEnd;
+
+/** `gate`: which fills the net R ≥ 2 check applies to — every fill, close-type fills only, or none. */
+export interface EvalRules { backfill: boolean; closeAtZone: boolean; gate: 'all' | 'close' | 'none' }
+/** The corrected rules (the book's). */
+export const RULES_V2: EvalRules = { backfill: false, closeAtZone: false, gate: 'all' };
+/** The rules the 4H engine used before 2026-11-15 (the gate ran once, at the freeze, on the zone price). */
+export const RULES_OLD: EvalRules = { backfill: true, closeAtZone: true, gate: 'none' };
+/** The old rules with only the close-type fix: the trigger bar's close, and the gate re-applied to it. */
+export const RULES_CLOSE_FIX: EvalRules = { backfill: true, closeAtZone: false, gate: 'close' };
 
 const sign = (dir: FrozenDir): 1 | -1 => (dir === 'LONG' ? 1 : -1);
 const hitStop = (dir: FrozenDir, h: number, l: number, sl: number): boolean => (dir === 'LONG' ? l <= sl : h >= sl);
@@ -43,7 +56,7 @@ export function realized(dir: FrozenDir, fillPx: number, sl: number, exitPx: num
  * Run one card through `m5` (candles from at least the 4H bar in progress at its creation) up to `now`. `funding` is only
  * read once the trade has closed. A card whose candles do not yet cover its horizon stays non-final.
  */
-export function evaluateCard(c: CardInput, m5: readonly M5[], now: number, funding: readonly Funding[] = []): CardEval {
+export function evaluateCard(c: CardInput, m5: readonly M5[], now: number, funding: readonly Funding[] = [], rules: EvalRules = RULES_V2): CardEval {
   const out: CardEval = { id: c.id, outcome: 'waiting', final: false, fillAt: null, fillPx: null, netR: null, exitAt: null, exitPx: null, realizedR: null, costR: null, fundingR: null, through: 0 };
   const end = holdEnd(c);
   let fillOpen = -1; // open of the candle the limit filled in (it may stop but not reach the target)
@@ -54,8 +67,10 @@ export function evaluateCard(c: CardInput, m5: readonly M5[], now: number, fundi
   };
   const fill = (at: number, px: number): boolean => {
     out.fillAt = at; out.fillPx = px; out.netR = netRv2(c.dir, px, c.sl, c.t1);
+    if (at < c.createdAt) out.beforeCard = true; // only possible with rules.backfill
     if (out.netR === null) { out.outcome = 'dropped'; out.final = true; return false; } // filled at/past the stop: no trade
-    if (out.netR < MIN_NET_R_V2) { out.outcome = 'dropped'; out.final = true; return false; }
+    const gated = rules.gate === 'all' || (rules.gate === 'close' && c.triggerType !== 'zone_touch');
+    if (gated && out.netR < MIN_NET_R_V2) { out.outcome = 'dropped'; out.final = true; return false; }
     out.outcome = 'open';
     return true;
   };
@@ -68,7 +83,7 @@ export function evaluateCard(c: CardInput, m5: readonly M5[], now: number, fundi
       if (open >= c.expiresAt) { out.outcome = 'no_fill'; out.final = true; return out; }
       if (c.triggerType === 'zone_touch') {
         // only candles that opened after the card existed; the open itself fills when it is already past the limit
-        if (open >= c.createdAt && (c.dir === 'LONG' ? l <= c.entry : h >= c.entry)) {
+        if ((rules.backfill || open >= c.createdAt) && (c.dir === 'LONG' ? l <= c.entry : h >= c.entry)) {
           const px = c.dir === 'LONG' ? Math.min(o, c.entry) : Math.max(o, c.entry);
           if (!fill(open, px)) return out;
           fillOpen = open;
@@ -79,7 +94,7 @@ export function evaluateCard(c: CardInput, m5: readonly M5[], now: number, fundi
         // the 4H engine's order: a close past the stop kills the card before a close-type trigger is read
         if (c.dir === 'LONG' ? cl < c.sl : cl > c.sl) { out.outcome = 'invalidated'; out.exitAt = closeAt; out.final = true; return out; }
         if (c.triggerType !== 'zone_touch' && (c.dir === 'LONG' ? cl > c.entry : cl < c.entry)) {
-          if (!fill(closeAt, cl)) return out;
+          if (!fill(closeAt, rules.closeAtZone ? c.entry : cl)) return out;
           continue; // a close fill starts on the next candle
         }
       }

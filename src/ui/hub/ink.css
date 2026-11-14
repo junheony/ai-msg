@@ -1,0 +1,82 @@
+/* ───────── 관제 잉크 (전역 P0, 2026-11-15 · designer/ALL-TABS.md §1 G1–G3) ─────────
+   One dark ink for the whole app: the case, the sheet and every panel read the same tokens on every tab, whatever the
+   hub theme or the light setting (the brown case and the cream panels are gone). One primary button per area
+   (#5c9dff on #06101f, 32 tall, 44 on a phone); the rest are ghosts or text links. Tab titles are Pretendard 14/600 so
+   the conclusion line (20/28, 390 18/26) is the largest text. Values live only here; loaded last.
+   Specificity: `:root:root body` (0,2,1) ties the hub-theme blocks and wins by order; the frame copy beats lacquer's
+   daylight `:is(.topbar, .rail)` re-declaration (0,3,0). */
+
+:root:root, :root:root body, :root:root body :is(.topbar, .rail) {
+  color-scheme: dark;
+  --frame: #080b10; --frame-raised: #121821;
+  --frame-ink: #e8edf3; --frame-muted: #a6b0bd; --frame-faint: #8a94a3;
+  --bg: #0c1117; --bg-raised: #121821; --sidebar: #080b10; --panel: #121821;
+  --hover: rgba(232, 237, 243, .05); --selected: rgba(232, 237, 243, .09);
+  --line: rgba(232, 237, 243, .08); --line-strong: rgba(232, 237, 243, .14); --track: rgba(232, 237, 243, .1);
+  --fg: #e8edf3; --fg-strong: #f4f7fa; --muted: #a6b0bd; --faint: #8a94a3;
+  --accent: #5c9dff; --accent-fg: #06101f; --accent-soft: rgba(92, 157, 255, .14); --link: #5c9dff;
+  --ok: #3fbf87; --warn: #e8a93a; --danger: #f0646a; --danger-soft: rgba(240, 100, 106, .14);
+  --hub-ok: var(--ok); --hub-warn: var(--warn); --hub-bad: var(--danger); --hub-info: var(--link);
+  --hub-ok-soft: rgba(63, 191, 135, .14); --hub-warn-soft: rgba(232, 169, 58, .14); --hub-bad-soft: rgba(240, 100, 106, .14); --hub-info-soft: rgba(92, 157, 255, .12);
+  --pill-bg: rgba(232, 237, 243, .06); --mode-hue: #5c9dff; --brand: #5c9dff; --brand-deep: #3f7fe0;
+  --glass: rgba(232, 237, 243, .03); --glass-line: rgba(232, 237, 243, .1); --glass-hi: rgba(232, 237, 243, .06); --glass-blur: 0px;
+  --hub-glow: 0%; --hub-glow-2: 0%; --hub-grain: 0; --hub-head-bg: #0c1117;
+  --gx-surface: #121821; --gx-edge: rgba(232, 237, 243, .08); --gx-shadow: none; --gx-on-fill: #0c1117; --gx-tick: #e8edf3;
+  --gx-xp-a: #5c9dff; --gx-xp-b: #8dbbff; --gx-celebrate: #3fbf87; --gx-ring-glow: rgba(92, 157, 255, .35); --gx-slot: rgba(232, 237, 243, .07);
+  --bubble: #19212c; --code-bg: #080b10; --code-fg: #dfe6ee;
+  --btn-primary-bg: #5c9dff; --btn-primary-fg: #06101f;
+  --sheet-edge: rgba(232, 237, 243, .07);
+  --sheet-cast: 0 0 0 1px var(--sheet-edge), 0 40px 90px -50px rgb(0 0 0 / .95);
+  --raise: inset 0 0 0 1px rgba(232, 237, 243, .06);
+  --nacre-sheen: linear-gradient(180deg, #5c9dff, #5c9dff);
+  --voice: var(--font); --display: var(--font);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+  color: var(--fg);
+}
+
+/* G3 · the tab title is a 14/600 label, not a serif display line */
+.hub-page > .ph h1 { font-family: var(--font); font-size: 14px; font-weight: 600; line-height: 20px; letter-spacing: 0; }
+
+/* G2 · the primary button */
+.cb-btn.solid, .ctl-btn.solid {
+  height: 32px; padding: 0 14px; border: 0; border-radius: 6px; font-size: 14px; font-weight: 600;
+  color: #06101f; background: #5c9dff; box-shadow: none;
+}
+.cb-btn.solid:hover:not(:disabled), .ctl-btn.solid:hover:not(:disabled) { background: #7aafff; }
+/* the ghost: everything else that is a button */
+.cb-btn:not(.solid) { height: 32px; padding: 0 12px; border-radius: 6px; font-size: 13px; color: var(--fg); box-shadow: inset 0 0 0 1px rgba(232, 237, 243, .14); }
+.ctl-btn.ghost { border-radius: 6px; }
+/* one primary per area: in the 다음 할 일 list only the first card's 실행 stays filled; 다른 걸로·보류 are text links */
+.tn-rec ~ .tn-rec .cb-btn.solid { color: var(--fg); background: transparent; box-shadow: inset 0 0 0 1px rgba(232, 237, 243, .14); }
+.tn-rec .cb-btn:is([data-tab-act="other"], [data-tab-act="hold"]) { height: auto; min-height: 32px; padding: 0 4px; box-shadow: none; background: none; color: #a6b0bd; font-weight: 500; }
+.tn-rec .cb-btn:is([data-tab-act="other"], [data-tab-act="hold"]):hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 3px; }
+
+/* the shortcut pill floats over the page bottom: the page ends with room under it */
+.hub-page { padding-bottom: 96px; }
+
+/* the top-bar status: one line of words, a dot only where a count needs a look */
+.hub-sum.one { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hub-sum-line { overflow: hidden; text-overflow: ellipsis; }
+.hub-sum-n i { display: inline-block; width: 6px; height: 6px; margin: 0 4px 1px 0; border-radius: 50%; vertical-align: middle; }
+.hub-sum-n.warn { color: var(--fg); } .hub-sum-n.warn i { background: var(--warn); }
+.hub-sum-n.bad { color: var(--fg); } .hub-sum-n.bad i { background: var(--danger); }
+
+@media (max-width: 760px) {
+  .cb-btn.solid, .ctl-btn.solid, .cb-btn:not(.solid) { height: 44px; }
+  .tn-rec .cb-btn:is([data-tab-act="other"], [data-tab-act="hold"]) { min-height: 44px; }
+}
+
+/* G1 in daylight too: the light setting no longer paints cream panels, so the few light-only values elsewhere (code
+   colours, diff, account and research hues, the safe-area strip, the controls' edges) take their night values here */
+:root:root[data-theme], :root:root:not([data-theme]) {
+  --engine-claude: #d97757; --engine-codex: #75c9b5; --engine-hermes: #e1b965; --engine-gemini: #7da8f4; --engine-grok: #c4a4dc;
+  --hl-fg: #e6edf3; --hl-comment: #8b949e; --hl-keyword: #ff7b72; --hl-string: #a5d6ff; --hl-number: #79c0ff; --hl-title: #d2a8ff; --hl-built: #ffa657; --hl-tag: #7ee787; --hl-add: #7ee787; --hl-del: #ffa198;
+  --diff-add-bg: rgba(87, 171, 90, .16); --diff-add-fg: #8fd18b; --diff-del-bg: rgba(226, 103, 91, .15); --diff-del-fg: #f0948a;
+  --acct-3: #6aa3e8; --acct-4: #5fbf8f; --acct-5: #b08ae6; --acct-6: #d9a441; --acct-7: #e085ab; --acct-soft: 14%;
+  --tick: color-mix(in srgb, var(--fg) 30%, transparent); --surface: var(--panel); --depth: var(--raise);
+}
+:root:root .rs { --rs-rwa: #5cbde6; --rs-perp: #ef8a6a; --rs-ai: #a3a5ff; --rs-launch: #e0b84a; }
+:root:root .usage-view { --fam-opus: #3987e5; --fam-sonnet: #d95926; --fam-fable: #199e70; --fam-haiku: #c98500; --fam-gpt: #d55181; }
+:root:root .hub-main { --ctl-edge: rgba(255, 255, 255, .07); --ctl-fill: rgba(255, 255, 255, .035); }
+:root:root body::after { background: var(--frame); }
+:root:root .app::before { background: var(--frame); }
