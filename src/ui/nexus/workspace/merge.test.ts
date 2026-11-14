@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ageTone, ageTxt, defaultOrder, filterRows, mergeRows, sortRows } from './merge';
+import { ageTone, ageTxt, coverageOf, defaultOrder, filterRows, mergeRows, sortRows, verdictEvidence, PICK_KO, VERDICTS, type Pick } from './merge';
 
 const bubble = { coins: [
   { sym: 'ARIA', held: true, dwf: 'DWF_CORE', chains: [{ chain: 'bsc', verdict: '운전', chips: { team: 71.45, dwf: 0, drive: 0, mm: 0.738, cex: 12.14, dex: 0.33, dormant: 4.295 }, team30_cex: 0, team30_dex: 0.0322, ts: 1794168603 }] },
@@ -79,5 +79,57 @@ describe('자료 나이', () => {
     expect(ageTxt(now - 17 * 3600, now)).toBe('17시간 전');
     expect(ageTxt(null, now)).toBe('미관측');
     expect(ageTxt(now - 3 * 86400, now)).toBe('3일 전');
+  });
+});
+
+describe('판정 근거 한 줄(11-14 운전 종목 표)', () => {
+  // 실데이터 꼴(11-14 /api/v2/bubble/list): HOME 분배 0.09% · ARIA 운전 칩 0 · ELSA 운전 + 팀→거래소 6.30% · MUBARAK 분배 10.07%
+  const live = { coins: [
+    { sym: 'HOME', chains: [{ chain: 'ethereum', verdict: '분배', chips: { team: 30 }, team30_cex: 0.09, team30_dex: 0, ts: 1 }] },
+    { sym: 'ARIA', chains: [{ chain: 'bsc', verdict: '운전', chips: { drive: 0 }, team30_cex: 0, team30_dex: 0.03, drive_n: 3, ts: 1 }] },
+    { sym: 'ELSA', chains: [{ chain: 'base', verdict: '운전', chips: { drive: 0.01 }, team30_cex: 6.3, team30_dex: 0, drive_n: 6, ts: 1 }] },
+    { sym: 'MUBARAK', chains: [{ chain: 'bsc', verdict: '분배', chips: {}, team30_cex: 10.07, team30_dex: 0, ts: 1 }] },
+    { sym: 'DRV', chains: [{ chain: 'bsc', verdict: '운전', chips: { drive: 2.4 }, team30_cex: 0, team30_dex: 0, drive_n: 5, ts: 1 }] },
+    { sym: 'MM', chains: [{ chain: 'bsc', verdict: '분배', chips: {}, team30_cex: 0, team30_dex: 0, ts: 1 }] },
+  ] };
+  const rows = mergeRows({ bubble: live });
+  const ev = (s: string) => verdictEvidence(rows.find((r) => r.sym === s)!)!;
+  it('분배 0.5% 미만은 소량 — 판정은 그대로, 크기를 같이', () => {
+    expect(ev('HOME')).toMatchObject({ flag: '소량', conf: '확인' });
+    expect(ev('HOME').line).toBe('30일 팀→ 0.09%');
+    expect(ev('MUBARAK').flag).toBeNull();
+    expect(ev('MUBARAK').line).toBe('30일 팀→ 10.1%');
+  });
+  it('운전 칩 0.5% 미만은 이월(추정) · 0.5% 이상은 새 온체인 근거(확인)', () => {
+    expect(ev('ARIA')).toMatchObject({ flag: '이월', conf: '추정', line: '이월 · 온체인 운전 0.00%' });
+    expect(ev('DRV')).toMatchObject({ flag: null, conf: '확인', line: '온체인 운전 2.40% · 지갑 5' });
+  });
+  it('운전이 팀→거래소 0.5% 이상을 덮으면 분배 겹침', () => {
+    expect(ev('ELSA').flag).toBe('분배 겹침');
+    expect(ev('ELSA').line).toMatch(/팀→ 6\.30%/);
+  });
+  it('30일 이동 0 인 분배는 수치를 지어내지 않는다(MM·7일 규칙, 추정)', () => {
+    expect(ev('MM')).toMatchObject({ flag: null, conf: '추정' });
+    expect(ev('MM').line).not.toMatch(/%/);
+  });
+  it('판정 없으면 근거도 없음', () => {
+    expect(verdictEvidence(mergeRows({ watch })[1]!)).toBeNull();
+  });
+});
+describe('칩 숫자 = 표 줄 수(같은 집합)', () => {
+  const rows = mergeRows({ bubble, watch });
+  it('판정 칩 합 = 전체 줄 수 · 각 칩 = 필터 결과 줄 수', () => {
+    const per = [...VERDICTS, '미측정'].map((v) => filterRows(rows, { verdict: v }).length);
+    expect(per.reduce((a, b) => a + b, 0)).toBe(rows.length);
+    expect(filterRows(rows, { verdict: '운전' }).map((r) => r.sym).sort()).toEqual(['ARIA', 'ELSA']);
+  });
+  it('0 건 칩은 화면에서 숨겨진다(범위·판정)', () => {
+    const zeroV = [...VERDICTS].filter((v) => filterRows(rows, { verdict: v }).length === 0);
+    expect(zeroV).toEqual(expect.arrayContaining(['매집', '방치', '멈춤']));
+    const zeroP = (Object.keys(PICK_KO) as Pick[]).filter((k) => filterRows(rows, { pick: k }).length === 0);
+    expect(zeroP).toEqual(expect.arrayContaining(['basket', 'team']));
+  });
+  it('커버리지 한 줄 = 가격·점수 있는 줄 수', () => {
+    expect(coverageOf(rows)).toEqual({ n: rows.length, px: 1, score: 1 });
   });
 });
