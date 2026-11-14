@@ -124,8 +124,8 @@
 .v2 .ws-vd .flag.f-이월{color:var(--v2-warn);border-style:dashed}
 .v2 .ws-vd .flag.f-분배{color:var(--v2-bad)}
 .v2 .ws-tbl .na{display:inline-block;min-width:1ch;cursor:help}
-.v2 .ws-tbl td.clip{max-width:220px}
-.v2 .ws-tbl td.clip .sub,.v2 .ws-tbl td.clip .sub1{max-width:220px}
+.v2 .ws-tbl td.clip{min-width:130px;max-width:180px}
+.v2 .ws-tbl td.clip .sub,.v2 .ws-tbl td.clip .sub1{max-width:170px}
 .v2 .ws-tbl .sub1{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .v2 .ws-tbl td.age{white-space:nowrap}
-.v2 .ws-tbl td.cr{width:1%;white-space:nowrap}
+.v2 .ws-tbl td.cr{white-space:nowrap}
