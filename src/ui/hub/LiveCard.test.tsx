@@ -1,0 +1,25 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { hanSection } from '../../server/hub/quantHan';
+import { SectionView } from './HubPage';
+
+afterEach(cleanup);
+const NOW = Date.parse('2026-11-14T17:50:00+09:00');
+const data = (o: Record<string, unknown>) => ({ han: { mode: '모의 실주문(전송 안 함)', dryrun: true, status: '정상', today_pnl_krw: -950, week_volume_krw: 11_819_131, inventory: [{ symbol: 'BTC', krw: 1000 }], inventory_krw_total: 1000, generated_at: '2026-11-14T17:48:17+09:00', ...o } });
+
+describe('LiveCard', () => {
+  it('모의: 배지·구분 속성·결론, 5개 숫자, 합계 줄이 한 화면에서 같은 값', () => {
+    render(<SectionView s={hanSection(data({}), NOW)} name="QUANT" />);
+    expect(screen.getByTestId('live-badge').textContent).toBe('실거래 시작 전 · 모의');
+    expect(screen.getByTestId('live-card').getAttribute('data-real')).toBe('false');
+    expect(document.querySelectorAll('.lv-num')).toHaveLength(5);
+    expect(document.querySelector('.lv-inv-rows .sum dd')!.textContent).toBe('+1,000원');
+    expect(document.querySelectorAll('.lv-num.missing')).toHaveLength(2);
+  });
+  it('실주문 + 멈춘 자료: 실계좌 배지와 데이터 멈춤 경고', () => {
+    render(<SectionView s={hanSection(data({ mode: '실주문', dryrun: false, generated_at: '2026-11-14T17:00:00+09:00' }), NOW)} name="QUANT" />);
+    expect(screen.getByTestId('live-badge').textContent).toBe('실계좌 · 실돈');
+    expect(screen.getByRole('alert').textContent).toContain('데이터 멈춤');
+  });
+});

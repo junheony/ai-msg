@@ -598,7 +598,7 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const decision = volmax.decision;
   const kpis: HubKpi[] = [];
   const iocText = sec.text('빗썸 IOC', IOC_CONCLUSION, { open: true });
-  const sections: HubSection[] = [...volmax.top, friendsTable, iocText, ...volmax.rest, ...logSections(agentCards, now).map((x) => ({ ...x, open: false }))];
+  const sections: HubSection[] = [...volmax.live, ...volmax.top, friendsTable, iocText, ...volmax.rest, ...logSections(agentCards, now).map((x) => ({ ...x, open: false }))];
   const past: HubSection[] = [{ ...board, open: false }];
   // The final result sits first, right under the headline: chip + why + what next. Trading stays in the QUANT chat.
   if (outcome) past.push(sec.cards('G1 최종 판정', [{

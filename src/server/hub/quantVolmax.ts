@@ -7,6 +7,7 @@
 import path from 'node:path';
 import type { HubSection } from '../../shared/hub-types';
 import { arr, isObj, num, objs, scrub, sec, toIso, type HubDeps } from './shared';
+import { HAN_INV_TIP, hanSection } from './quantHan';
 import { EVENT_SYMBOLS, LIVE_ACCOUNT_CHECK, LIVE_START_DECISION, ORANGE_GOAL_KRW } from './quantOwnerFacts';
 
 export const VOLMAX_FILE = 'jobs/bithumb-volmax-20261112/out/dashboard_v2.json';
@@ -17,7 +18,7 @@ const MAX_LOG = 200;
 const PAPER_NOTE = '모의 운용 · 실제 주문 없음';
 const STALE_MS = 10 * 60_000;
 /** Engine `track` (machine name) → screen wording (owner's names). Only a track this table does not know uses the file's `track_label`, without its leading number. Missing → '—'. */
-const TRACK_LABEL: Record<string, string> = { major_return: '복귀 메이저', new_api: '신규 API', owner_hft: '본인 HFT' };
+const TRACK_LABEL: Record<string, string> = { major_return: '복귀 메이저', new_api: '신규 API', owner_hft: '수수료 가정 테스트(실돈 아님)' };
 const TRACK_ORDER = Object.keys(TRACK_LABEL);
 export const trackLabel = (v: unknown, given?: unknown): string => {
   if (typeof v === 'string' && Object.hasOwn(TRACK_LABEL, v)) return TRACK_LABEL[v] ?? '—';
@@ -47,13 +48,13 @@ function inventoryText(v: unknown): string {
 }
 
 /** `top` = the block that leads the tab (one table); `rest` = folded detail (계정별 표 둘, 진행 기록, 상태 정보). `headline` = the one-sentence conclusion for the page's first line. */
-export interface VolmaxRead { top: HubSection[]; rest: HubSection[]; headline: string; decision: string; accounts: number }
+export interface VolmaxRead { /** 실계좌 LIVE card: always first, above `top`. */ live: HubSection[]; top: HubSection[]; rest: HubSection[]; headline: string; decision: string; accounts: number }
 
 /** The one remaining owner decision, with the live-account balance check (a read-only fact from the owner facts file). */
 const decisionText = (): string => `${LIVE_START_DECISION} — ${LIVE_ACCOUNT_CHECK.label} 정상 (${LIVE_ACCOUNT_CHECK.at}), 잔고 약 ${(LIVE_ACCOUNT_CHECK.balanceKrw / 10_000).toFixed(1)}만 원`;
 
 function empty(reason: string): VolmaxRead {
-  return { top: [sec.text('빗썸 수수료 이벤트', `데이터 준비 중 — ${reason}\n${PAPER_NOTE}`, { open: true, note: PAPER_NOTE })], rest: [], headline: '빗썸 수수료 이벤트 자료를 기다리는 중입니다', decision: decisionText(), accounts: 0 };
+  return { live: [hanSection(null, 0)], top: [sec.text('빗썸 수수료 이벤트', `데이터 준비 중 — ${reason}\n${PAPER_NOTE}`, { open: true, note: PAPER_NOTE })], rest: [], headline: '빗썸 수수료 이벤트 자료를 기다리는 중입니다', decision: decisionText(), accounts: 0 };
 }
 
 const label = (v: unknown): string => text(v, 100);
@@ -229,11 +230,11 @@ export function volmaxSections(data: unknown, now: number, legacy = false): Volm
   const h = isObj(data.health) ? data.health : null;
   const rest: HubSection[] = [...details, ...(logs.length ? [log] : [])];
   if (h) rest.push(healthSection(h));
-  return { top: [event], rest, headline: headlineOf(accts, flags), decision: decisionText(), accounts: accts.length };
+  return { live: [hanSection(data, now)], top: [event], rest, headline: headlineOf(accts, flags), decision: decisionText(), accounts: accts.length };
 }
 
 /** '순포지션' (예전 '재고'): engine `inv` = coin held now − coin held at the start, × mark price; + = bought more than sold, − = sold more. Not the value of all coins held. */
-const INV_TIP = '순포지션 = 시작할 때 들고 있던 코인 대비 늘거나 줄어든 양을 원화로 바꾼 값(+ 더 샀음, − 더 팔았음). 보유 코인 전체 평가액이 아님';
+const INV_TIP = HAN_INV_TIP;
 const SYMS_KO: Record<string, string> = { BTC: '비트코인', ETH: '이더리움', XRP: '리플', SOL: '솔라나' };
 const symKo = (k: string): string => SYMS_KO[k] ?? scrub(k, 12);
 
