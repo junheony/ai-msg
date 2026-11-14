@@ -247,3 +247,4 @@
 .lv-inv-h { font-size: 14px; font-weight: 700; color: var(--fg-strong); margin-bottom: 2px; }
 .lv-tip { margin: 6px 0 0; font-size: 13px; color: var(--muted); line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
 @media (max-width: 720px) { .lv-nums { grid-template-columns: 1fr; } .lv-concl { font-size: 18px; } }
+.hub-tag.live { background: var(--hub-bad); color: #fff; box-shadow: none; font-weight: 700; }

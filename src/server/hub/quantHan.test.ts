@@ -35,7 +35,7 @@ describe('hanSection', () => {
     const s = live(han());
     const by = Object.fromEntries(s.nums.map((n) => [n.label, n]));
     expect(s.nums).toHaveLength(5);
-    expect(by['오늘 실제 손익']!.sub).toBe('거래 −950원 + 재고 평가 −3,206원');
+    expect(by['오늘 실제 손익']!.sub).toBe('거래 −950원 + 재고 평가 손익 −3,206원');
     expect(by['오늘 거래대금']).toMatchObject({ value: '수집 전', missing: true });
     expect(by['실제 부과 수수료']).toMatchObject({ value: '수집 전', missing: true });
     expect(by['이번 주 거래대금']!.value).toBe('11,819,131원');
@@ -47,7 +47,7 @@ describe('hanSection', () => {
     const s = live(han({ mode: '실주문 LIVE (실계좌 · 실돈)', real_money: true, dryrun: false, engine_mode: undefined, session_pnl_krw: -217, inventory_mtm_krw: -486, today_real_pnl_krw: -703, today_pnl_krw: -703, baseline: undefined, today_volume_krw: 3_024_167, fees_paid_krw: 0 }));
     expect(s.real).toBe(true);
     const by = Object.fromEntries(s.nums.map((n) => [n.label, n]));
-    expect(by['오늘 실제 손익']).toMatchObject({ value: '−703원', sub: '거래 −217원 + 재고 평가 −486원' });
+    expect(by['오늘 실제 손익']).toMatchObject({ value: '−703원', sub: '거래 −217원 + 재고 평가 손익 −486원' });
     expect(by['오늘 거래대금']!.value).toBe('3,024,167원');
     expect(by['실제 부과 수수료']).toMatchObject({ value: '0원', missing: false });
     expect(isRealMode('실주문 LIVE (실계좌 · 실돈)', { real_money: false })).toBe(false);
@@ -76,7 +76,8 @@ describe('hanSection', () => {
     const inv = live(han()).inventory!;
     expect(inv.rows).toEqual([['비트코인', '+174,958원'], ['리플', '−394,150원']]);
     expect(inv.total).toBe('−219,192원');
-    expect(inv.tip).toContain('순포지션');
+    expect(inv.tip).toContain('손익이 아니라 보유 재고');
+    expect(inv.tip).toContain('재고 평가 손익');
   });
   it('han 블록이 없으면 수집 전 카드', () => {
     const s = live({});

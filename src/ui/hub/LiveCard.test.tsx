@@ -16,6 +16,9 @@ describe('LiveCard', () => {
     expect(document.querySelectorAll('.lv-num')).toHaveLength(5);
     expect(document.querySelector('.lv-inv-rows .sum dd')!.textContent).toBe('+1,000원');
     expect(document.querySelectorAll('.lv-num.missing')).toHaveLength(2);
+    expect(document.querySelector('.lv-inv-h')!.textContent).toBe('보유 재고 평가액 (코인별, 원화)');
+    expect(document.querySelector('.lv-inv-rows .sum dt')!.textContent).toBe('보유 재고 평가액 합계');
+    expect(document.querySelectorAll('.lv-inv-rows .good, .lv-inv-rows .bad, .lv-inv-rows .pos, .lv-inv-rows .neg')).toHaveLength(0); // 재고 금액은 손익색 없음
   });
   it('실주문 + 멈춘 자료: 실계좌 배지와 데이터 멈춤 경고', () => {
     render(<SectionView s={hanSection(data({ mode: '실주문', dryrun: false, generated_at: '2026-11-14T17:00:00+09:00' }), NOW)} name="QUANT" />);

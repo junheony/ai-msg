@@ -513,11 +513,19 @@ describe('QUANT current research', () => {
     expect(late.alerts.find((a) => /늦음/.test(a.text))).toMatchObject({ level: 'warn', text: 'G1 일일 보고가 늦음 — 마지막 11-07' });
   });
 
+  it('헤더 태그: Han 가 실주문이면 「Han 실계좌 LIVE」, 모의·자료 없음이면 PAPER (카드와 같은 isRealMode 판정)', async () => {
+    const dash = (han: Record<string, unknown> | undefined) => ({ schema_version: 2, generated_at: new Date(NOW_G1 - 30_000).toISOString(), strategy: { stage: '모의 운용', headline: '진행 중', key_numbers: [], next_step: '점검', owner_decisions: [] }, accounts: [{ name: '계정 1', week_volume_krw: 1e9, status: '정상' }], log: [], ...(han ? { han } : {}) });
+    const tagOf = async (han: Record<string, unknown> | undefined) => (await collectQuant(rdeps({ files: { 'jobs/bithumb-volmax-20261112/out/dashboard_v2.json': JSON.stringify(dash(han)) } }))).tag;
+    expect(await tagOf({ mode: '실주문 LIVE (실계좌 · 실돈)', real_money: true, dryrun: false })).toBe('Han 실계좌 LIVE');
+    expect(await tagOf({ mode: '모의 실주문(전송 안 함)', dryrun: true })).toBe('PAPER');
+    expect(await tagOf(undefined)).toBe('PAPER');
+  });
+
   it('puts the board and the log table first; without the feed the log says so and keeps no home path', async () => {
     const feed = { as_of: new Date(NOW_G1 - 60_000).toISOString(), groups: [{ key: 'claude', title: 'Claude', note: '', items: [{ name: '작업', status: '진행중', agent: 'Claude Code', account: 'b', start_kst: '2026-11-08 23:00', what: '한 일', result: '진행 중', evidence: '~/jobs/x' }] }] };
     const m = await collectQuant(rdeps({ files: { '.local/state/quant_agent_cards.json': JSON.stringify(feed) } }));
     const titles = m.page!.sections.map((x) => x.title);
-    expect(titles.slice(0, 4)).toEqual(['실계좌 LIVE · Han', '빗썸 수수료 이벤트', '친구 봇 현황 (4개)', '빗썸 IOC']);
+    expect(titles.slice(0, 4)).toEqual(['실계좌 LIVE · Han', '빗썸 수수료 이벤트 · PAPER(모의)', '친구 봇 현황 (4개)', '빗썸 IOC']);
     expect(titles.indexOf('전략 현황판')).toBeGreaterThan(2); // the board and the log sit below the two lead blocks, folded
     const log = section(m.page!.sections, /^진행 기록$/) as Extract<HubSection, { kind: 'log' }>;
     expect(log.open).toBe(false);
