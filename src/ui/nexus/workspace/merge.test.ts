@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ageTone, ageTxt, coverageOf, defaultOrder, filterRows, mergeRows, sortRows, verdictEvidence, PICK_KO, VERDICTS, type Pick } from './merge';
+import { ageTone, ageTxt, coverageOf, defaultOrder, filterRows, mergeRows, sortRows, verdictEvidence, SMALL_PCT, PICK_KO, VERDICTS, type Pick } from './merge';
 
 const bubble = { coins: [
   { sym: 'ARIA', held: true, dwf: 'DWF_CORE', chains: [{ chain: 'bsc', verdict: '운전', chips: { team: 71.45, dwf: 0, drive: 0, mm: 0.738, cex: 12.14, dex: 0.33, dormant: 4.295 }, team30_cex: 0, team30_dex: 0.0322, ts: 1794168603 }] },
@@ -132,5 +132,56 @@ describe('칩 숫자 = 표 줄 수(같은 집합)', () => {
   });
   it('커버리지 한 줄 = 가격·점수 있는 줄 수', () => {
     expect(coverageOf(rows)).toEqual({ n: rows.length, px: 1, score: 1 });
+  });
+});
+describe('E1 배선(11-14) — 지도 price·reasons', () => {
+  // 실데이터 꼴(11-14 :3005 /api/v2/bubble/list): 63종 중 첫 체인 price 없음 3종(API3·AT·ILV), reasons 63/63
+  const e1 = { coins: [
+    { sym: 'ARIA', chains: [{ chain: 'bsc', verdict: '운전', price: 0.20561, reasons: ['팀 묶음 거래소 인출 30일 0.00% · 시장 거래소 순유입 -0.89%', '운전 추정 3곳 0.00% · 이전 판정(시장 미시구조) 운전 유지'], chips: { drive: 0 }, team30_cex: 0, team30_dex: 0, drive_n: 3, ts: 1 }] },
+    { sym: 'ELSA', chains: [{ chain: 'base', verdict: '운전', price: 0.11, reasons: ['운전 원문'], chips: { drive: 0.01 }, team30_cex: 6.3, team30_dex: 0, drive_n: 6, ts: 1 }] },
+    { sym: 'YGG', chains: [{ chain: 'ethereum', verdict: '분배', price: 0.02071, reasons: ['팀 묶음 30일 거래소·DEX 도착 0.79% (7일 0.11%)'], chips: {}, team30_cex: 0.79, team30_dex: 0, ts: 1 }] },
+    { sym: '4', chains: [{ chain: 'bsc', verdict: '매집', price: 0.008992, reasons: ['팀 묶음 거래소 인출 30일 0.00% · 시장 거래소 순유입 -1.39%'], chips: {}, ts: 1 }] },
+    { sym: 'HOME', chains: [{ chain: 'ethereum', verdict: '멈춤', price: 0.00519, reasons: ['팀 묶음 30일 거래소·DEX 도착 0.09% (7일 0.06%) — 분배 문턱(30일 0.5%) 미만'], chips: {}, team30_cex: 0.09, team30_dex: 0, ts: 1 }] },
+    { sym: 'API3', chains: [{ chain: 'ethereum', verdict: '멈춤', price: null, reasons: ['무이동'], chips: {}, ts: 1 }, { chain: 'bsc', verdict: '멈춤', price: 1.2, reasons: ['둘째 체인'], ts: 1 }] },
+    { sym: 'AT', chains: [{ chain: 'bsc', verdict: '매집', reasons: ['x'], chips: {}, ts: 1 }] },
+    { sym: 'ILV', chains: [{ chain: 'ethereum', verdict: '분배', price: null, reasons: [], chips: {}, team30_cex: 0.6, team30_dex: 0, ts: 1 }] },
+  ] };
+  const rows = mergeRows({ bubble: e1 });
+  const by = (s: string) => rows.find((r) => r.sym === s)!;
+  const ev = (s: string) => verdictEvidence(by(s))!;
+  it('가격 빈칸 수 = 목록에서 첫 체인 price 없는 종목 수(둘째 체인 가격은 안 씀)', () => {
+    const noPx = e1.coins.filter((c) => typeof (c.chains[0] as { price?: unknown }).price !== 'number').map((c) => c.sym);
+    expect(rows.filter((r) => r.px == null).map((r) => r.sym).sort()).toEqual(noPx.sort());
+    expect(noPx.sort()).toEqual(['API3', 'AT', 'ILV']);
+    expect(by('API3').px).toBeNull();
+    expect(by('ARIA')).toMatchObject({ px: 0.20561, pxSrc: 'bubble', chg: null, vol: null }); // 24H·거래대금은 지어내지 않음
+    expect(coverageOf(rows)).toMatchObject({ n: 8, px: 5 });
+  });
+  it('분배·매집·멈춤 줄의 근거 한 줄 = 엔진 사유 원문 reasons[0], 규칙 되짚기는 title', () => {
+    expect(ev('YGG').line).toBe('팀 묶음 30일 거래소·DEX 도착 0.79% (7일 0.11%)');
+    expect(ev('YGG').title).toMatch(/규칙 되짚기: 30일 팀→ 0\.79%/);
+    expect(ev('4').line).toBe('팀 묶음 거래소 인출 30일 0.00% · 시장 거래소 순유입 -1.39%');
+    expect(ev('HOME').line).toBe('팀 묶음 30일 거래소·DEX 도착 0.09% (7일 0.06%) — 분배 문턱(30일 0.5%) 미만');
+    expect(ev('ILV').line).toBe('30일 팀→ 0.60%'); // 사유 없으면 칩 되짚기
+  });
+  it('운전 줄은 reasons[0] 가 있어도 운전/이월 문장 · 분배 겹침 유지', () => {
+    expect(ev('ARIA')).toMatchObject({ line: '온체인 운전 0.00%', flag: '이월' });
+    expect(ev('ARIA').line).not.toBe(by('ARIA').reasons[0]);
+    expect(ev('ELSA')).toMatchObject({ flag: '분배 겹침' });
+    expect(ev('ELSA').line).toMatch(/^이월 · 온체인 운전 .* · 팀→ 6\.30%$/);
+  });
+  it('분배 title 문턱 = 0.5%(SMALL_PCT) — 0.1% 문구 없음', () => {
+    expect(SMALL_PCT).toBe(0.5);
+    const d = verdictEvidence(mergeRows({ bubble: { coins: [{ sym: 'D', chains: [{ chain: 'bsc', verdict: '분배', chips: {}, team30_cex: 0.2, team30_dex: 0, ts: 1 }] }] } })[0]!)!;
+    expect(d.title).toMatch(/분배 문턱 0\.5%/); expect(d.title).not.toMatch(/0\.1%/); expect(d.flag).toBe('소량');
+  });
+  it('감시 가격이 있으면 지도 price 로 덮지 않음(24H·거래대금도 감시 것) · 감시 가격 없으면 지도 가격', () => {
+    const w = { rows: [
+      { sym: 'ARIA', price: { px: 0.16059, chg: 1.089, vol: 18608136, reason: null } },
+      { sym: 'YGG', price: { px: null, chg: null, vol: null, reason: '보드 없음' } },
+    ] };
+    const m = mergeRows({ bubble: e1, watch: w });
+    expect(m.find((r) => r.sym === 'ARIA')).toMatchObject({ px: 0.16059, chg: 1.089, vol: 18608136, pxSrc: 'watch' });
+    expect(m.find((r) => r.sym === 'YGG')).toMatchObject({ px: 0.02071, pxSrc: 'bubble', priceReason: null });
   });
 });

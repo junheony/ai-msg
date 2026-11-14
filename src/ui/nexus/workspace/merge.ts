@@ -1,8 +1,9 @@
 /**
  * 코인 작업대 목록 — 네 원천을 종목 기준으로 합친다(읽기 전용, 숫자 재계산 없음).
- *  /api/watch(22종: 가격·등급·척추·라벨·알림) ∪ /api/v2/bubble/list(63종: 판정·칩·30일 팀 이동·디떱 등급·자료 시각)
+ *  /api/watch(22종: 가격·등급·척추·라벨·알림) ∪ /api/v2/bubble/list(63종: 판정·엔진 사유·가격·칩·30일 팀 이동·디떱 등급·자료 시각)
  *  ∪ /api/v2/flow/team(93종: 엔진 판정·7일 거래소·보유) ∪ /api/v2/basket(14종: 포렌식 판정·보유 구성·가격 대체)
  *  빈 칸은 0 이 아니라 null → 화면에서 "미측정"/"미관측". 판정 우선순위: 보유자 지도 → 바스켓 포렌식 → (없음).
+ *  가격 우선순위: 감시(실시간 24H·거래대금) → 지도 첫 체인 price(E1, 11-14) → 바스켓.
  */
 export type Verdict = '운전' | '분배' | '매집' | '방치' | '멈춤' | string;
 export type Row = {
@@ -11,7 +12,8 @@ export type Row = {
   /** 지도 기본 체인(첫 체인) 또는 감시 체인 */ chain: string | null;
   ca: string | null;
   verdict: Verdict | null; verdictSrc: 'bubble' | 'basket' | null; verdictSub: string | null;
-  px: number | null; chg: number | null; vol: number | null; priceReason: string | null;
+  /** 엔진 판정 사유 원문(지도 첫 체인 reasons) */ reasons: string[];
+  px: number | null; chg: number | null; vol: number | null; priceReason: string | null; pxSrc: 'watch' | 'bubble' | 'basket' | null;
   grade: string | null; score: number | null; crimeReason: string | null; riskN: number;
   teamPct: number | null; /** 팀% 분해(총공급 기준) — 바스켓 구성(팀/락·베스팅/내부자) 또는 지도 칩(팀·금고만) */ teamBreak: { team: number | null; lock: number | null; insider: number | null; mm: number | null; src: 'bubble' | 'basket' } | null; cexPct: number | null; dwfPct: number | null; drivePct: number | null; mmPct: number | null; dormantPct: number | null;
   /** 30일 팀 묶음 → 거래소+DEX % */ team30: number | null; /** 그 중 거래소만 % */ team30Cex: number | null; /** 지도 운전 칩 지갑 수 */ driveN: number | null;
@@ -32,7 +34,7 @@ export function mergeRows(src: { watch?: any; bubble?: any; team?: any; basket?:
   const get = (sym: string): Row => {
     const k = up(sym); let r = map.get(k);
     if (!r) {
-      r = { sym: k, chains: [], chain: null, ca: null, verdict: null, verdictSrc: null, verdictSub: null, px: null, chg: null, vol: null, priceReason: null, grade: null, score: null, crimeReason: null, riskN: 0,
+      r = { sym: k, chains: [], chain: null, ca: null, verdict: null, verdictSrc: null, verdictSub: null, reasons: [], px: null, chg: null, vol: null, priceReason: null, pxSrc: null, grade: null, score: null, crimeReason: null, riskN: 0,
         teamPct: null, teamBreak: null, cexPct: null, dwfPct: null, drivePct: null, mmPct: null, dormantPct: null, team30: null, team30Cex: null, driveN: null, dwfTier: null, held: false, isFinale: false, spine: null, tags: [], tagReason: null, lastAlert: null,
         teamStatus: null, teamLine: null, teamCex7: null, teamDex7: null, basketStatus: null, basketTier: null, basketAct: null, basketVerdictDate: null, basketStale: null, basketHoldAge: null, ts: null, tsSrc: null, in: { watch: false, bubble: false, team: false, basket: false } };
       map.set(k, r);
@@ -48,6 +50,9 @@ export function mergeRows(src: { watch?: any; bubble?: any; team?: any; basket?:
     const ch = chs[0];
     if (ch) {
       r.verdict = ch.verdict || null; r.verdictSrc = ch.verdict ? 'bubble' : null;
+      r.reasons = Array.isArray(ch.reasons) ? ch.reasons.filter((x: unknown) => typeof x === 'string' && x.trim()) : [];
+      // 판정과 같은 첫 체인의 가격(E1) — 24H·거래대금은 목록에 있을 때만(지어내지 않음). 감시 가격이 있으면 아래 2) 에서 덮는다
+      if (isNum(ch.price)) { r.px = ch.price; r.pxSrc = 'bubble'; r.chg = isNum(ch.chg24) ? ch.chg24 : isNum(ch.chg) ? ch.chg : null; r.vol = isNum(ch.vol) ? ch.vol : null; }
       const cp = ch.chips || {};
       // ★0 은 미측정★(애드덤 §1) 지도 칩 0 = 그 범주 라벨 지갑이 상위 보유자에 없다는 뜻이지 잰 0% 가 아니다
       r.teamPct = isNum(cp.team) && cp.team > 0 ? cp.team : null; r.cexPct = isNum(cp.cex) && cp.cex > 0 ? cp.cex : null;
@@ -60,7 +65,10 @@ export function mergeRows(src: { watch?: any; bubble?: any; team?: any; basket?:
   // 2) 감시 — 가격·등급·척추·라벨·알림
   for (const w of src.watch?.rows || []) {
     const r = get(w.sym); r.in.watch = true; r.ca = w.ca || r.ca; addChain(r, w.chain); r.isFinale = !!w.isFinale;
-    r.px = isNum(w.price?.px) ? w.price.px : r.px; r.chg = isNum(w.price?.chg) ? w.price.chg : r.chg; r.vol = isNum(w.price?.vol) ? w.price.vol : r.vol; r.priceReason = w.price?.reason || null;
+    // 감시 가격이 있으면 가격·24H·거래대금을 한 묶음으로 감시 것으로(지도 가격과 섞지 않음), 없으면 지도 가격 유지
+    if (isNum(w.price?.px)) { r.px = w.price.px; r.pxSrc = 'watch'; r.chg = isNum(w.price?.chg) ? w.price.chg : null; r.vol = isNum(w.price?.vol) ? w.price.vol : null; }
+    else if (r.px === null) { r.chg = isNum(w.price?.chg) ? w.price.chg : r.chg; r.vol = isNum(w.price?.vol) ? w.price.vol : r.vol; }
+    r.priceReason = r.px === null ? w.price?.reason || null : null;
     r.grade = w.crime?.grade || null; r.score = isNum(w.crime?.score) ? w.crime.score : null; r.crimeReason = w.crime?.reason || null; r.riskN = (w.crime?.localEvents || []).length;
     r.spine = w.spine || null; r.tags = w.binanceTag?.tags || []; r.tagReason = w.binanceTag?.reason || null; r.lastAlert = w.lastAlert || null;
     if (!r.verdict && w.verdict) { r.verdictSub = w.verdictDetail || w.verdict; }
@@ -76,7 +84,7 @@ export function mergeRows(src: { watch?: any; bubble?: any; team?: any; basket?:
     const r = get(b.sym); r.in.basket = true; r.basketStatus = b.status || null; r.basketTier = b.tier || null; r.basketAct = b.fverdict?.act || null;
     for (const ch of b.chains || []) addChain(r, typeof ch === 'string' ? ch : ch?.chain);
     if (!r.verdict && b.fverdict?.big) { r.verdict = b.fverdict.big; r.verdictSrc = 'basket'; r.verdictSub = b.fverdict.sub || null; }
-    if (r.px === null && isNum(b.px)) r.px = b.px;
+    if (r.px === null && isNum(b.px)) { r.px = b.px; r.pxSrc = 'basket'; }
     if (r.chg === null && isNum(b.chg24)) r.chg = b.chg24;
     // ★항목 없음 = 미측정★(애드덤 §1: HOME/EDU 거래소, CNPY 팀 — 0% 로 그리지 않는다) · 분해(팀/락/내부자/MM)는 따로 들고 간다
     if (Array.isArray(b.comp)) {
@@ -111,13 +119,20 @@ export function filterRows(rows: Row[], o: { q?: string; pick?: Pick; verdict?: 
     return true;
   });
 }
-/** 판정 근거 한 줄 — 목록 응답(/api/v2/bubble/list)에 있는 칩만으로 판정 규칙(redo.py 367-388)을 되짚는다.
- *  · 분배 문턱은 30일 0.1% → 0.5% 미만이면 '소량' 표시(판정은 그대로, 크기를 같이 보여 줌)
+/** 판정 근거 한 줄 — 먼저 보이는 줄은 엔진 사유 원문(reasons[0], E1). 칩으로 판정 규칙(redo.py 367-388)을 되짚은 문장은 title(툴팁) 보조.
+ *  · 사유가 없을 때만 칩 되짚기 문장을 한 줄로 쓴다
+ *  · 운전은 사유 원문 대신 '온체인 운전 …' / '이월 · 온체인 운전 …' 문장(이월·분배 겹침을 드러내야 해서)
+ *  · 분배 문턱은 30일 0.5%(E2, 11-14) → 0.5% 미만이면 '소량' 표시(판정은 그대로, 크기를 같이 보여 줌)
  *  · 운전은 '온체인 운전 칩 ≥0.5%' 일 때만 새로 나온다 → 칩이 0.5% 미만이면 이전 판정(10-19 바스켓 시장 미시구조) 이월이 규칙상 확실
  *  · 운전 줄에 팀→거래소 0.5% 이상이 같이 있으면 '분배 신호 같이 있음' — 운전 덮어쓰기가 분배를 가린다 */
 export const SMALL_PCT = 0.5;
 export type Evidence = { line: string; flag: '소량' | '이월' | '분배 겹침' | null; conf: '확인' | '추정' | null; title: string };
 export function verdictEvidence(r: Row): Evidence | null {
+  const ev = ruleEvidence(r);
+  if (!ev || r.verdictSrc !== 'bubble' || r.verdict === '운전' || !r.reasons.length) return ev;
+  return { ...ev, line: r.reasons[0]!, title: `엔진 사유: ${r.reasons.join(' · ')}\n규칙 되짚기: ${ev.line} — ${ev.title}` };
+}
+function ruleEvidence(r: Row): Evidence | null {
   if (!r.verdict) return null;
   if (r.verdictSrc === 'basket') return { line: '바스켓 딱지' + (r.basketVerdictDate ? ` ${r.basketVerdictDate}` : ''), flag: null, conf: '추정', title: '보유자 지도에 없음 — 10-19 바스켓 판정 딱지(10-20 이후 갱신 없음)' };
   const t30 = r.team30, p = (x: number | null) => fmtPct(x, 2);
@@ -125,7 +140,7 @@ export function verdictEvidence(r: Row): Evidence | null {
     case '분배': {
       if (t30 == null || t30 === 0) return { line: 'MM 순유출 또는 7일 이동', flag: null, conf: '추정', title: '30일 팀→거래소·DEX 없음 — 7일 이동(≥0.05%) 또는 MM 순유출(≥0.5%) 규칙. 수치는 줄을 눌러 상세' };
       const small = t30 < SMALL_PCT;
-      return { line: `30일 팀→ ${p(t30)}`, flag: small ? '소량' : null, conf: '확인', title: `팀 묶음이 30일간 거래소 ${p(r.team30Cex)} · DEX ${p(t30 - (r.team30Cex || 0))} 로 보냄(총공급 기준). 분배 문턱 0.1%${small ? ' — 0.5% 미만 소량' : ''}` };
+      return { line: `30일 팀→ ${p(t30)}`, flag: small ? '소량' : null, conf: '확인', title: `팀 묶음이 30일간 거래소 ${p(r.team30Cex)} · DEX ${p(t30 - (r.team30Cex || 0))} 로 보냄(총공급 기준). 분배 문턱 ${SMALL_PCT}%${small ? ` — ${SMALL_PCT}% 미만 소량` : ''}` };
     }
     case '운전': {
       const d = r.drivePct, carried = d == null || d < SMALL_PCT;

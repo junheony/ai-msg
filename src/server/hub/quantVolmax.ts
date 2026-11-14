@@ -16,6 +16,8 @@ export const VOLMAX_FILE_V1 = 'jobs/bithumb-volmax-20261112/out/dashboard.json';
 const MAX_ROWS = 60;
 const MAX_LOG = 200;
 const PAPER_NOTE = '모의 운용 · 실제 주문 없음';
+/** The paper section carries the PAPER mark now that the QUANT header may read 「Han 실계좌 LIVE」. */
+const EVENT_TITLE = '빗썸 수수료 이벤트 · PAPER(모의)';
 const STALE_MS = 10 * 60_000;
 /** Engine `track` (machine name) → screen wording (owner's names). Only a track this table does not know uses the file's `track_label`, without its leading number. Missing → '—'. */
 const TRACK_LABEL: Record<string, string> = { major_return: '복귀 메이저', new_api: '신규 API', owner_hft: '수수료 가정 테스트(실돈 아님)' };
@@ -54,7 +56,7 @@ export interface VolmaxRead { /** 실계좌 LIVE card: always first, above `top`
 const decisionText = (): string => `${LIVE_START_DECISION} — ${LIVE_ACCOUNT_CHECK.label} 정상 (${LIVE_ACCOUNT_CHECK.at}), 잔고 약 ${(LIVE_ACCOUNT_CHECK.balanceKrw / 10_000).toFixed(1)}만 원`;
 
 function empty(reason: string): VolmaxRead {
-  return { live: [hanSection(null, 0)], top: [sec.text('빗썸 수수료 이벤트', `데이터 준비 중 — ${reason}\n${PAPER_NOTE}`, { open: true, note: PAPER_NOTE })], rest: [], headline: '빗썸 수수료 이벤트 자료를 기다리는 중입니다', decision: decisionText(), accounts: 0 };
+  return { live: [hanSection(null, 0)], top: [sec.text(EVENT_TITLE, `데이터 준비 중 — ${reason}\n${PAPER_NOTE}`, { open: true, note: PAPER_NOTE })], rest: [], headline: '빗썸 수수료 이벤트 자료를 기다리는 중입니다', decision: decisionText(), accounts: 0 };
 }
 
 const label = (v: unknown): string => text(v, 100);
@@ -186,11 +188,11 @@ export function volmaxSections(data: unknown, now: number, legacy = false): Volm
   const eventRows = accts.length ? [...trackKeys.map((k) => eventRow(accts.find((a) => a.key === k)!.track, accts.filter((a) => a.key === k), k)), eventRow('전체 합계', accts, null)] : [];
   const symbols = [...new Set([...EVENT_SYMBOLS.map(symKo), ...accts.flatMap((a) => a.symbols)])];
   const event = accts.length
-    ? sec.table('빗썸 수수료 이벤트', ['갈래', '상태', '오늘 거래대금', '주 누적 거래대금', `목표(${Math.round(goal / 1e8)}억) 대비`, '오늘 손익', '오렌지 예상일'], eventRows, {
+    ? sec.table(EVENT_TITLE, ['갈래', '상태', '오늘 거래대금', '주 누적 거래대금', `목표(${Math.round(goal / 1e8)}억) 대비`, '오늘 손익', '오렌지 예상일'], eventRows, {
       open: true, num: [2, 3, 4, 5], strong: [3, 4], fold: [0, 3, 4], sum: [eventRows.length - 1], note: `${asof ? `갱신 ${kst(asof)} · ` : ''}${note}`,
       lead: `대상 종목 ${symbols.join(' · ')} (4종목 모두 사용) · 오렌지 기준 주 거래대금 ${krw(goal)}`,
     })
-    : sec.text('빗썸 수수료 이벤트', '아직 올라온 계정이 없습니다.', { open: true, note });
+    : sec.text(EVENT_TITLE, '아직 올라온 계정이 없습니다.', { open: true, note });
 
   /* 접힌 상세: 이전 작업의 두 표(재고·메이커 비중·친구 겹침 등)는 그대로 둔다. */
   const pnlTab = grouped(accts, (a) => [a.name, a.track, a.reason ? `${a.status} — ${a.reason}` : a.status, smoney(a.pnl), smoney(a.wpnl), a.symbols.join(' · ') || '—', a.invText, a.maker === null ? '—' : pct(a.maker), money(a.overlap), a.overlapShare === null ? '—' : pct1(a.overlapShare)],
