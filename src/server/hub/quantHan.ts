@@ -13,6 +13,10 @@ export const HAN_STALE_MS = 5 * 60_000;
 const NOT_YET = '수집 전';
 /** 순포지션 explanation, shared with the paper tables (quantVolmax INV_TIP). */
 export const HAN_INV_TIP = '순포지션 = 시작할 때 들고 있던 코인 대비 늘거나 줄어든 양을 원화로 바꾼 값(+ 더 샀음, − 더 팔았음). 보유 코인 전체 평가액이 아님';
+/** Han card inventory note: this table is holdings (stock), not profit — the loss/gain lives in 「재고 평가 손익」 above. */
+export const HAN_STOCK_TIP = '이 표는 손익이 아니라 보유 재고 금액입니다. 부호는 시작 때보다 늘었는지(+)·줄었는지(−)일 뿐이며, 재고 가격 변동으로 생긴 손익은 위 「오늘 실제 손익」의 「재고 평가 손익」입니다';
+/** Header badge for the QUANT tab while the real account is live. */
+export const HAN_LIVE_TAG = 'Han 실계좌 LIVE';
 const SYMS_KO: Record<string, string> = { BTC: '비트코인', ETH: '이더리움', XRP: '리플', SOL: '솔라나' };
 
 const toNum = (v: unknown): number | null => { const n = num(v); if (n !== null) return n; return typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null; };
@@ -71,7 +75,7 @@ export function hanSection(data: unknown, now: number): HubSection {
   const lead = real ? '실계좌' : '실거래 시작 전(모의)';
   const conclusion = `${lead} 오늘 ${total === null ? NOT_YET : signed(total)}, 5억 하한까지 ${ratio === null ? NOT_YET : `${pct1(ratio)} 채움`} (11/16 24시 마감)`;
 
-  const pnlSub = session === null ? '' : `거래 ${signed(session)} + 재고 평가 ${base === null ? NOT_YET : signed(base)}`;
+  const pnlSub = session === null ? '' : `거래 ${signed(session)} + 재고 평가 손익 ${base === null ? NOT_YET : signed(base)}`;
   const nums = [
     { label: '오늘 실제 손익', value: total === null ? NOT_YET : signed(total), sub: pnlSub, missing: total === null },
     { label: '오늘 거래대금', value: todayVol === null ? NOT_YET : krw(todayVol), sub: '', missing: todayVol === null },
@@ -92,7 +96,7 @@ export function hanSection(data: unknown, now: number): HubSection {
   const invTotal = toNum(han.inventory_krw_total) ?? (invList ? invList.reduce((a, x) => a + (toNum(x.krw) ?? 0), 0) : null);
   const inventory = invList === null && invTotal === null ? null : {
     rows: (invList ?? []).map((x): [string, string] => { const k = toNum(x.krw); const s = typeof x.symbol === 'string' ? x.symbol : ''; return [SYMS_KO[s] ?? scrub(s, 12), k === null ? NOT_YET : signed(k)]; }),
-    total: invTotal === null ? NOT_YET : signed(invTotal), tip: HAN_INV_TIP,
+    total: invTotal === null ? NOT_YET : signed(invTotal), tip: HAN_STOCK_TIP,
   };
   return { kind: 'live', title, open: true, real, badge: real ? '실계좌 · 실돈' : '실거래 시작 전 · 모의', warn, conclusion, nums, engine, inventory, note: asof ? undefined : '갱신 시각 없음' };
 }

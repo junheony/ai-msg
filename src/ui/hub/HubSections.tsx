@@ -319,10 +319,10 @@ export function LiveCard({ s }: { s: LiveSec }) {
       </dl>
       {s.inventory && (
         <div className="lv-inv">
-          <div className="lv-inv-h">재고 평가 (코인별, 원화)</div>
+          <div className="lv-inv-h">보유 재고 평가액 (코인별, 원화)</div>
           <dl className="lv-inv-rows">
             {s.inventory.rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-            <div className="sum"><dt>합계</dt><dd>{s.inventory.total}</dd></div>
+            <div className="sum"><dt>보유 재고 평가액 합계</dt><dd>{s.inventory.total}</dd></div>
           </dl>
           <p className="lv-tip">{s.inventory.tip}</p>
         </div>

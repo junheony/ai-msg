@@ -9,6 +9,7 @@ import type { HubAlert, HubCardItem, HubChartSeries, HubKpi, HubLevel, HubMetric
 import { type AgentJob, agentSource, iocStanding, readAgentCards } from './quantAgents';
 import { boardSection, logSections, ownerDecisions } from './quantBoard';
 import { readVolmax } from './quantVolmax';
+import { HAN_LIVE_TAG } from './quantHan';
 import { ARCHIVE_ITEMS, IOC_CONCLUSION } from './quantOwnerFacts';
 import { DATA_KO, IOC_JOBS, PROCESS_KO, RESEARCH_KO, readG1, readHs, readIocJob, readStopEvidence, type G1Reading } from './quantResearch';
 import { DAY_MS, HOUR_MS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, UNIT_STATE_KO, agoFrom, arr, downMode, fmtDate, fmtInt, fmtKrw, fmtKst, fmtNum, isObj, kpi, latestIso, num, objs, page, scrub, sec, showUnit, slowCache, sortAlerts, str, toIso, unitInfo, type HubDeps, type UnitInfo } from './shared';
@@ -632,7 +633,7 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const metrics: Record<string, HubMetricValue> = { 'G1': g1Fact, 'mid': mid?.mean === null || mid?.mean === undefined ? '—' : fmtBp(mid.mean), 'IOC 연구': iocFact, '친구 계정': accounts.length };
   if (lastActivity) metrics['생성'] = agoFrom(lastActivity, now);
   const researchSrc: HubSource = { name: 'G1 · IOC 연구 파일', ok: g1.reasons.length === 0, ms: Math.max(0, deps.now() - t0), ...(g1.reasons.length ? { error: g1.reasons.slice(0, 2).join(' · ') } : {}) };
-  return { id: 'quant', name: 'QUANT', state, lastActivity, metrics, alerts: sortAlerts(alerts), links, sources: [source, friendsSrc, researchSrc, agentSrc], tag: 'PAPER', page: page(volmax.headline, decision, kpis, sections) };
+  return { id: 'quant', name: 'QUANT', state, lastActivity, metrics, alerts: sortAlerts(alerts), links, sources: [source, friendsSrc, researchSrc, agentSrc], tag: volmax.live.some((x) => x.kind === 'live' && x.real) ? HAN_LIVE_TAG : 'PAPER', page: page(volmax.headline, decision, kpis, sections) };
 }
 
 const addDay = (day: string, n: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
