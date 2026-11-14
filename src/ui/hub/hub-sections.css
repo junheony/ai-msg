@@ -280,5 +280,6 @@
 .sec.sec-group.sim .sec { border-top: 1px dashed var(--line-strong); }
 .sec.sec-group.sim .t td.k { color: var(--fg); font-weight: 600; }
 /* a counting rule under a column head (친구 봇 「어제 순익」「7일 순익」) */
-.t th .th-sub { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: var(--faint); white-space: nowrap; }
+.t th .th-sub { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: var(--faint); white-space: normal; word-break: keep-all; max-width: 10em; line-height: 1.35; }
+.t th.n .th-sub { margin-left: auto; }
 .hub-tag.live { background: var(--hub-bad); color: #fff; box-shadow: none; font-weight: 700; }
