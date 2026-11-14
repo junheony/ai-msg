@@ -26,6 +26,7 @@ const pct1 = (r: number): string => `${(r * 100).toFixed(1)}%`;
  */
 export function isRealMode(mode: unknown, han: Record<string, unknown> = {}): boolean {
   if (typeof mode !== 'string') return false;
+  if (han.real_money === false) return false;
   if (han.dryrun !== false && han.dryrun !== undefined) return false;
   const engine = typeof han.engine_mode === 'string' ? han.engine_mode : '';
   if (/dry|paper|sim|모의|페이퍼/i.test(engine)) return false;
@@ -53,9 +54,10 @@ export function hanSection(data: unknown, now: number): HubSection {
   const ageMin = asof === null ? null : Math.max(0, Math.floor((now - Date.parse(asof)) / 60_000));
   const warn = stale ? `데이터 멈춤 — ${ageMin === null ? '갱신 시각을 알 수 없습니다' : `마지막 갱신 ${ageMin}분 전`}. 아래 숫자를 믿지 마세요` : '';
 
-  const session = toNum(han.today_pnl_krw);
-  const base = isObj(han.baseline) && han.baseline.complete !== false ? toNum(han.baseline.pnl_krw) : null;
-  const total = session === null ? null : session + (base ?? 0);
+  // 거래 손익 + 시작 재고 평가손익. The engine's own split (session_pnl_krw / inventory_mtm_krw) wins; the older dryrun file has today_pnl_krw + baseline.pnl_krw.
+  const session = toNum(han.session_pnl_krw ?? han.today_pnl_krw);
+  const base = toNum(han.inventory_mtm_krw) ?? (isObj(han.baseline) && han.baseline.complete !== false ? toNum(han.baseline.pnl_krw) : null);
+  const total = session === null ? toNum(han.today_real_pnl_krw) : session + (base ?? 0);
   const todayVol = toNum(han.today_volume_krw);
   const weekVol = toNum(han.week_volume_krw);
   const fees = toNum(han.fees_paid_krw ?? han.today_fees_krw);

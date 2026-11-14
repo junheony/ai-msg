@@ -43,6 +43,15 @@ describe('hanSection', () => {
     expect(withFields.nums.find((n) => n.label === '오늘 거래대금')!.value).toBe('5,000,000원');
     expect(withFields.nums.find((n) => n.label === '실제 부과 수수료')!.value).toBe('1,234원');
   });
+  it('실주문 엔진이 쓰는 필드: 거래·재고 평가 분리, 오늘 거래대금, 실제 수수료', () => {
+    const s = live(han({ mode: '실주문 LIVE (실계좌 · 실돈)', real_money: true, dryrun: false, engine_mode: undefined, session_pnl_krw: -217, inventory_mtm_krw: -486, today_real_pnl_krw: -703, today_pnl_krw: -703, baseline: undefined, today_volume_krw: 3_024_167, fees_paid_krw: 0 }));
+    expect(s.real).toBe(true);
+    const by = Object.fromEntries(s.nums.map((n) => [n.label, n]));
+    expect(by['오늘 실제 손익']).toMatchObject({ value: '−703원', sub: '거래 −217원 + 재고 평가 −486원' });
+    expect(by['오늘 거래대금']!.value).toBe('3,024,167원');
+    expect(by['실제 부과 수수료']).toMatchObject({ value: '0원', missing: false });
+    expect(isRealMode('실주문 LIVE (실계좌 · 실돈)', { real_money: false })).toBe(false);
+  });
   it('5억 진행률: 남은 시간과 필요 시간당 거래대금, 마감 지나면 표시', () => {
     const s = live(han());
     const n = s.nums.find((x) => x.label === '5억 하한 진행률')!;
