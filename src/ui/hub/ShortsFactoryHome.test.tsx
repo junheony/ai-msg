@@ -149,20 +149,21 @@ describe('ShortsFactoryHome', () => {
     expect(txt(within(none).getByTestId('sf-ypp-shorts'))).toContain('미수집');
     expect(txt(within(none).getByTestId('sf-ypp-shorts'))).not.toMatch(/^0\b/);
     expect(txt(within(none).getByTestId('sf-ypp-bn'))).toBe('구독도 시청도 남음');
-    // the account label is shown, plain
-    expect(txt(first)).toContain('max190927@gmail.com');
+    // 개인정보: the Google login's mail address is never on screen
+    expect(txt(first)).not.toMatch(/@/);
     cleanup();
     render(<ShortsFactoryHome sf={EMPTY} now={NOW} />);
     expect(txt(screen.getByTestId('sf-ypp-empty'))).toContain('채널 기록이 없어요');
   });
-  it('채널 표: one group per Google login with the e-mail as its header, KR/EN badge, collected views, 7-day views, best video with a link, tomorrow count and one status', () => {
+  it('채널 표: one group per Google login, numbered (never the e-mail), KR/EN badge, collected views, 7-day views, best video with a link, tomorrow count and one status', () => {
     render(<ShortsFactoryHome sf={RICH} now={NOW} />);
     const t = screen.getByTestId('sf-channels');
     expect(txt(t.querySelector('.sh'))).toContain('3개 · 계정 2 · 경고 2');
     expect(within(t).getAllByRole('columnheader').slice(0, 7).map((h) => h.textContent)).toEqual(['채널', '구독자', '수집 조회', '7일 조회', '베스트 영상', '11-02 예약', '상태']);
     const groups = Array.from(t.querySelectorAll('tbody')).map((b) => b.getAttribute('data-testid'));
-    expect(groups).toEqual(['sf-acct-max190927@gmail.com', 'sf-acct-hwangmc88@gmail.com']);
-    expect(txt(t.querySelector('tr.sf-acct'))).toBe('max190927@gmail.com채널 2');
+    expect(groups).toEqual(['sf-acct-1', 'sf-acct-2']);
+    expect(txt(t.querySelector('tr.sf-acct'))).toBe('계정 1채널 2');
+    expect(txt(t)).not.toMatch(/@/);
     const rows = Array.from(t.querySelectorAll('tr[data-testid^="sf-ch-"]'));
     expect(rows.map((r) => txt(r.querySelector('.sf-name')))).toEqual(['궁금한 1분KR', 'Curious MinuteEN', '썰 한 스푼']); // CH3 has no lang in channels.json → no badge invented
     const cells = (r: Element) => Array.from(r.querySelectorAll('td')).map((c) => c.textContent);

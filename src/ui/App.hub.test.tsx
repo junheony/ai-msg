@@ -116,7 +116,9 @@ describe('MSG hub shell', () => {
     expect(sum.textContent).toContain('정상 5');
     expect(sum.textContent).toContain('주의 1');
     expect(sum.textContent).toContain('장애 1');
-    expect(sum.textContent).toContain('푸시 ');
+    // one line of counts; the push time moved to the line's tooltip (전역 P0 2026-11-15)
+    expect(sum.getAttribute('title')).toMatch(/^푸시 /);
+    expect(sum.querySelectorAll('.hub-chip').length).toBe(0);
     // The terminal stays mounted but inert underneath; the rail stays live.
     expect(document.querySelector('.panes')?.hasAttribute('inert')).toBe(true);
     expect(document.querySelector('.sidebar-wrap')?.hasAttribute('inert')).toBe(true);

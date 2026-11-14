@@ -78,11 +78,15 @@ export function HubSummary({ status, fetchedAt, error, pushOn }: { status: HubSt
   const c = (v: number) => (status ? v : '—');
   for (const m of status?.modes ?? []) { if (m.state === 'ok') n.ok++; else if (m.state === 'warn') n.warn++; else if (m.state === 'down') n.down++; }
   return (
-    <div className="hub-sum" role="status" aria-label="상태 요약">
-      <span className="hub-chip ok"><i />정상 {c(n.ok)}</span>
-      <span className="hub-chip warn"><i />주의 {c(n.warn)}</span>
-      <span className="hub-chip bad"><i />장애 {c(n.down)}</span>
-      <span className="hub-sync" title={error ? `갱신 실패 · ${error}` : undefined}>{error ? `갱신 실패 · ${error}` : fetchedAt ? `${pushOn ? '푸시' : '동기화'} ${hhmmss(fetchedAt)}` : '불러오는 중…'}</span>
+    // 전역 P0 (2026-11-15): one line of words, not three chips — a dot only where something needs a look; the sync time
+    // is the line's tooltip, and only a failed sync says so on the line
+    <div className="hub-sum one" role="status" aria-label="상태 요약" title={error ? undefined : fetchedAt ? `${pushOn ? '푸시' : '동기화'} ${hhmmss(fetchedAt)}` : undefined}>
+      <span className="hub-sum-line">
+        정상 {c(n.ok)}
+        <span className={`hub-sum-n${n.warn ? ' warn' : ''}`}> · {n.warn ? <i /> : null}주의 {c(n.warn)}</span>
+        <span className={`hub-sum-n${n.down ? ' bad' : ''}`}> · {n.down ? <i /> : null}장애 {c(n.down)}</span>
+      </span>
+      {(error || !fetchedAt) && <span className="hub-sync" title={error ? `갱신 실패 · ${error}` : undefined}>{error ? `갱신 실패 · ${error}` : '불러오는 중…'}</span>}
     </div>
   );
 }
