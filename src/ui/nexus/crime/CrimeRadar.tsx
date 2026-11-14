@@ -53,7 +53,9 @@ type ChartResp = { ok: boolean; sym: string; venue?: string; symbol?: string; vi
 /* ───────── 상수·포맷 ───────── */
 const BADGES = ['보유의심', '주의', '후보', '관찰', '마무리', '종료'] as const;
 const BCLS: Record<string, string> = { 보유의심: 'b-run', 주의: 'b-warn', 후보: 'b-cand', 관찰: 'b-obs', 마무리: 'b-fin', 종료: 'b-end' };
-const ACT_CHIPS: ActCode[] = ['surge_up', 'surge_dn', 'conflict', 'buy_flow', 'sell_flow', 'rising', 'thin_move', 'quiet', 'idle', 'nodata', 'stale'];
+/* 활동 칩 — 0개인 칩은 숨기고(고른 칩은 남김) 묶음으로. 측정 못 함(데이터부족·자료 오래됨)은 합계 칩 하나 뒤에 접는다. */
+const CHIP_GROUPS: { k: string; codes: ActCode[] }[] = [{ k: '방향', codes: ['surge_up', 'surge_dn', 'buy_flow', 'sell_flow', 'conflict'] }, { k: '세기', codes: ['rising', 'thin_move'] }, { k: '잠잠', codes: ['quiet', 'idle'] }];
+const MISS_CODES: ActCode[] = ['nodata', 'stale'];
 const ACLS: Record<ActCode, string> = { surge_up: 'a-up', surge_dn: 'a-dn', buy_flow: 'a-up', sell_flow: 'a-dn', conflict: 'a-mix', rising: 'a-rise', thin_move: 'a-thin', quiet: 'a-quiet', idle: 'a-quiet', stale: 'a-miss', nodata: 'a-miss' };
 const TFS: { tf: string; sec: number; limit: number; label: string }[] = [{ tf: '15m', sec: 900, limit: 160, label: '15분·40h' }, { tf: '1h', sec: 3600, limit: 168, label: '1시간·7일' }, { tf: '4h', sec: 14400, limit: 180, label: '4시간·30일' }];
 const PAGE = 60;
@@ -65,6 +67,15 @@ const tone = (v: number | null | undefined) => (!isNum(v) || v === 0 ? '' : v > 
 const mtimeKst = (v: unknown) => { const s = toSec(v); return s == null ? '시각 모름' : `${kst(s, true)} KST`; };
 const ago = (v: unknown, now: number) => { const s = toSec(v); return s == null ? '' : ageLabel(now - s); };
 
+function Empty({ why, next, acts }: { why: string; next: string; acts: { label: string; on: () => void }[] }) {
+  return (
+    <div className="cv-empty" role="status">
+      <b>{why}</b>
+      <span>{next}</span>
+      {acts.length ? <div className="cv-empty-acts">{acts.map((a) => <button type="button" key={a.label} className="cv-more" onClick={a.on}>{a.label}</button>)}</div> : null}
+    </div>
+  );
+}
 function ActChip({ code, title }: { code: ActCode; title?: string }) {
   return <span className={`cr-act ${ACLS[code] || 'a-miss'}`} title={title}>{ACT_LABEL[code] || code}</span>;
 }
@@ -84,6 +95,7 @@ export default function CrimeRadar() {
   const [sort, setSort] = useState<'score' | 'act'>('score');
   const [minScore, setMinScore] = useState(0);
   const [showRest, setShowRest] = useState(false);
+  const [showMiss, setShowMiss] = useState(false);
   const deep = useRef(false);
 
   /* ?sym=&dtab= 딥링크 — 마운트 시 한 번(원본과 같은 규약). */
@@ -168,10 +180,10 @@ export default function CrimeRadar() {
 
   return (
     <Shell on="/crime">
-      {head(<Age sec={age} label="응답" />)}
+      {head(null)}
       <div className="cr-radar cv">
-        <FreshBanner d={d} stale={stale} respAge={age} />
-        <Records d={d} sel={sel} pickSym={pickSym} scoreOf={scoreOf} />
+        <StatusLine d={d} stale={stale} respAge={age} />
+        <Records d={d} sel={sel} pickSym={pickSym} scoreOf={scoreOf} stale={stale} />
         <div className="cr-bar cv-bar">
           <div className="cr-views" role="tablist" aria-label="보기">
             <button role="tab" aria-selected={view === 'now'} className={view === 'now' ? 'on' : ''} onClick={() => setView('now')}>지금 활동 <b>{live.length}</b></button>
@@ -179,9 +191,21 @@ export default function CrimeRadar() {
           </div>
           <div className="cr-chips" role="group" aria-label="활동 상태 필터">
             <button className={`cr-chip ${chip === '전체' ? 'on' : ''}`} onClick={() => setChip('전체')}>전체 <b>{view === 'now' ? d.rows.filter((r) => r.act_actionable).length : d.n}</b></button>
-            {ACT_CHIPS.map((c) => (
-              <button key={c} className={`cr-chip ${ACLS[c]} ${chip === c ? 'on' : ''}`} onClick={() => setChip(c)} title={c === 'nodata' || c === 'stale' ? '측정 못 한 종목 — 정상/조용이 아님' : undefined}>{ACT_LABEL[c]} <b>{ac[c] || 0}</b></button>
-            ))}
+            {CHIP_GROUPS.map((g) => {
+              const cs = g.codes.filter((c) => (ac[c] || 0) > 0 || chip === c);
+              return cs.length ? (
+                <span key={g.k} className="cv-chipg" role="group" aria-label={g.k}>
+                  <span className="cv-chipg-k" aria-hidden="true">{g.k}</span>
+                  {cs.map((c) => <button key={c} className={`cr-chip ${ACLS[c]} ${chip === c ? 'on' : ''}`} onClick={() => setChip(c)}>{ACT_LABEL[c]} <b>{ac[c] || 0}</b></button>)}
+                </span>
+              ) : null;
+            })}
+            {unmeasured > 0 || MISS_CODES.includes(chip as ActCode) ? (
+              <span className="cv-chipg miss" role="group" aria-label="측정 못 함">
+                <button type="button" className={`cr-chip a-miss ${showMiss ? 'on' : ''}`} aria-expanded={showMiss || MISS_CODES.includes(chip as ActCode)} title="측정 못 한 종목 — 정상/조용이 아님" onClick={() => setShowMiss(!showMiss)}>측정 못 함 <b>{unmeasured}</b></button>
+                {showMiss || MISS_CODES.includes(chip as ActCode) ? MISS_CODES.filter((c) => (ac[c] || 0) > 0 || chip === c).map((c) => <button key={c} className={`cr-chip a-miss ${chip === c ? 'on' : ''}`} onClick={() => setChip(c)} title="측정 못 한 종목 — 정상/조용이 아님">{ACT_LABEL[c]} <b>{ac[c] || 0}</b></button>) : null}
+              </span>
+            ) : null}
           </div>
           <input className="cr-search" placeholder="심볼 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="심볼 검색" />
           <a className="cr-leg" href="/crime?legacy=1">옛 화면</a>
@@ -190,7 +214,8 @@ export default function CrimeRadar() {
           <section className="cr-p cv-list" aria-label="종목 목록">
             <div className="cv-scorebar" aria-label="점수 정렬·거르기">
               {sort === 'score' && nTop > 0 ? <b className="cv-topl">지금 볼 것 <i>{nTop}</i></b> : sort === 'score' && minScore > 0 ? <b className="cv-topl">점수 {minScore} 이상 <i>{nScored}</i></b> : <b className="cv-topl dim">{sort === 'score' ? '지금 볼 것 없음' : '활동 상태순'}</b>}
-              <span className="cr-sub">{sort === 'score' && minScore > 0 ? `점수순 · 최소 점수로 거름(지금 볼 것 접기 해제) · 통과 ${nScored} / 전체 ${(view === 'now' ? (d?.rows || []).filter((r) => r.act_actionable) : d?.rows || []).length}행` : sort === 'score' ? `활동 점수 상위 ${SCORE_TH.TOPN} (신뢰 낮음·점수 없음 제외)${collapsible ? ` · 나머지 ${list.length - nTop}개 ${collapsed ? '접힘' : '펼침'}` : ''} · 점수 있는 행 ${nScored}/${list.length}` : '활동 상태 → 임계값 대비 세기(옛 정렬)'}</span>
+              <span className="cr-sub">{sort === 'score' && minScore > 0 ? `통과 ${nScored} / ${list.length}` : sort === 'score' ? `점수 상위 ${SCORE_TH.TOPN}${collapsible ? ` · 나머지 ${list.length - nTop}개 ${collapsed ? '접힘' : '펼침'}` : ''}` : '활동 상태 → 임계값 대비 세기(옛 정렬)'}</span>
+              <span className="cv-info" tabIndex={0} role="note" aria-label="점수 읽는 법" title={sort === 'score' ? `활동 점수 0–100 = 규칙 세기, 승률 아님. 상위 ${SCORE_TH.TOPN}에서 신뢰 낮음·점수 없음 제외. 점수 있는 행 ${nScored}/${list.length}.${minScore > 0 ? ' 최소 점수로 거르는 동안 지금 볼 것 접기는 꺼진다.' : ''}` : '활동 상태 → 임계값 대비 세기. 규칙 세기일 뿐, 확률 아님.'}>ⓘ</span>
               <span className="cv-sortctl" role="group" aria-label="정렬">
                 <button type="button" className={`cr-chip sm ${sort === 'score' ? 'on' : ''}`} aria-pressed={sort === 'score'} onClick={() => setSort('score')}>점수순</button>
                 <button type="button" className={`cr-chip sm ${sort === 'act' ? 'on' : ''}`} aria-pressed={sort === 'act'} onClick={() => setSort('act')}>활동 상태순</button>
@@ -205,11 +230,14 @@ export default function CrimeRadar() {
               </div>
             ) : null}
             {!list.length ? (
-              <p className="cr-hint">{view === 'now' ? (stale ? `보드 자료가 오래돼(${isNum(bAge) ? ageLabel(bAge) : '시각 미상'}) 판독하지 않았다 — 판단불가.` : `기준을 넘은 종목이 없다 — 측정된 ${d.coverage.measured}종 모두 기준 미달.`) + ` 측정 못 한 ${unmeasured}종은 '전체' 보기에서 데이터부족/자료 오래됨으로 확인.` : '조건에 맞는 종목 없음'}</p>
+              <Empty why={view === 'now' ? (stale ? `보드 자료가 오래돼(${isNum(bAge) ? ageLabel(bAge) : '시각 미상'}) 판독하지 않았다 — 판단 보류` : d.coverage.measured === 0 ? '측정된 종목이 없다 — 판단 보류' : `기준을 넘은 종목 없음 — 측정된 ${d.coverage.measured}종 모두 기준 미달`) : '조건에 맞는 종목 없음'}
+                next={view === 'now' ? (stale || d.coverage.measured === 0 ? '30초마다 다시 확인한다. 보드가 들어오면 이 자리에 바로 뜬다.' : '30초마다 다시 확인한다.') : '거르기를 풀거나 검색어를 지워 보세요.'}
+                acts={view === 'now' ? [{ label: `전체 ${d.n}종 보기`, on: () => setView('all') }, ...(unmeasured > 0 ? [{ label: `측정 못 한 ${unmeasured}종 보기`, on: () => { setView('all'); setShowMiss(true); setChip((ac.stale || 0) >= (ac.nodata || 0) ? 'stale' : 'nodata'); } }] : [])]
+                  : [{ label: '거르기 풀기', on: () => { setChip('전체'); setBgChip('전체'); setQ(''); setHideEst(false); setMinScore(0); } }]} />
             ) : (
               <table className="cv-tbl">
                 <thead>
-                  <tr><th>현재 활동</th><th>심볼</th><th className="scth" title="크라임 활동 점수 0–100 — 측정된 활동의 규칙 세기(요소별 임계값 대비 배수의 가중 평균). 승률·기대수익 아님. 막대 = 요소별 기여점, 신뢰는 따로">점수 · 근거</th><th className="sp" title="소형캡 보드 5분 표본 가격, 마지막 24h. 널은 끊김">24h 표본</th><th title="가격 · 체결 · 대금 · OI — 넘음/미달/측정불가">근거 4칸</th><th className="r">1h</th><th className="r hm" title="1h 대금 ÷ 48h 시간당 평균">대금×</th><th className="r hm">OI 1h</th><th className="hm">배경(활동 아님)</th></tr>
+                  <tr><th>현재 활동</th><th>심볼</th><th className="scth" title="크라임 활동 점수 0–100 — 측정된 활동의 규칙 세기(요소별 임계값 대비 배수의 가중 평균). 승률·기대수익 아님. 막대 = 요소별 기여점, 신뢰는 따로">점수 · 근거</th><th className="sp" title="소형캡 보드 5분 표본 가격, 마지막 24h. 널은 끊김">24h 표본</th><th title="가격 · 체결 · 대금 · OI — 넘음/미달/측정불가">근거 4칸</th><th className="r">1h</th><th className="r hm" title="1h 대금 ÷ 48h 시간당 평균">대금×</th><th className="r hm">OI 1h</th><th className="hm" title="배경 라벨 — 크라임 보드 분류, 지금 활동이 아님">배경</th></tr>
                 </thead>
                 <tbody>
                   {shown.map((r) => (
@@ -229,7 +257,7 @@ export default function CrimeRadar() {
               </table>
             )}
             <div className="cr-foot cv-foot">
-              <span>{shown.length}/{list.length}종 표시 · 정렬: {sort === 'score' ? '활동 점수(규칙 세기 0–100, 승률 아님) → 신뢰 낮음 → 점수 없음' : '활동 상태 → 임계값 대비 세기(규칙 세기일 뿐, 확률 아님)'} · 측정 못 한 행은 흐리게</span>
+              <span title={sort === 'score' ? '정렬: 활동 점수(규칙 세기 0–100, 승률 아님) → 신뢰 낮음 → 점수 없음 · 측정 못 한 행은 흐리게' : '정렬: 활동 상태 → 임계값 대비 세기(규칙 세기일 뿐, 확률 아님) · 측정 못 한 행은 흐리게'}>{shown.length}/{list.length}종 표시</span>
               {collapsed ? <button type="button" className="cv-more cv-rest" onClick={() => setShowRest(true)}>나머지 {list.length - nTop}개 펼치기</button>
                 : collapsible ? <button type="button" className="cv-more" onClick={() => { setShowRest(false); setLimit(PAGE); }}>지금 볼 것 {nTop}개만</button> : null}
               {!collapsed && list.length > limit ? <button type="button" className="cv-more" onClick={() => setLimit(limit + PAGE)}>더 보기 (+{Math.min(PAGE, list.length - limit)})</button> : null}
@@ -237,7 +265,7 @@ export default function CrimeRadar() {
           </section>
           <section className="cr-symp cv-sel" aria-label="선택 종목">
             {sel ? <SymPanel key={sel} sym={sel} row={row} d={d} dtab={dtab} setDtab={pickTab} boardAge={bAge} stale={stale} score={scoreOf(sel)} />
-              : <p className="cr-hint cr-p">목록이나 위 기록에서 종목을 고르면 실제 봉 차트 위에 사건 시각(우리 신호·단계·전환점·알림·유입)이 찍히고, 요소별 근거와 차트·청산 / 호가·체결 / 전환점·이벤트 / 지갑·MM / 알림·규칙 탭이 열립니다. 주소(?sym=)로도 열립니다.</p>}
+              : <p className="cr-hint cr-p cv-selhint"><b>종목을 고르면 근거가 열린다</b><span>봉 차트 위 사건 시각 · 요소별 근거 · {(DTABS as readonly DTab[]).map((t) => DTAB_LABEL[t]).join(' / ')}</span></p>}
           </section>
         </div>
         <ReverseBook sel={sel} pickSym={pickSym} />
@@ -246,22 +274,64 @@ export default function CrimeRadar() {
   );
 }
 
-/* ───────── 신선도·판단불가 띠 ───────── */
-function FreshBanner({ d, stale, respAge }: { d: Radar; stale: boolean; respAge: number | null }) {
+/* ───────── 상태 한 줄 + 자세히(출처 시각·측정 범위·읽는 법) ─────────
+   화면 맨 위에는 판정 한 줄만 둔다. 출처 시각 6개·측정 범위·방법론은 '자세히' 서랍 — 숨기지 않고 한 번 누르면 다 보인다. */
+const agoShort = (sec: number | null | undefined) => (isNum(sec) ? ageLabel(sec).replace(/\s*전$/, '') : '시각 미상');
+export function statusText(d: Radar, stale: boolean): { tone: 'bad' | 'ok'; verdict: string; note: string } {
+  const bAge = d.freshness.board_age_s;
+  if (stale) return { tone: 'bad', verdict: `보드 ${agoShort(bAge)} 지연 · 판단 보류`, note: '조용한 게 아니라 못 읽은 것' };
+  if (d.coverage.measured === 0) return { tone: 'bad', verdict: '측정된 종목 없음 · 판단 보류', note: '조용한 게 아니라 못 읽은 것' };
+  return { tone: 'ok', verdict: `보드 ${isNum(bAge) ? ageLabel(bAge) : '시각 미상'} · ${d.coverage.measured}/${d.coverage.universe}종 측정`, note: '' };
+}
+function StatusLine({ d, stale, respAge }: { d: Radar; stale: boolean; respAge: number | null }) {
+  const [open, setOpen] = useState(false);
+  const st = statusText(d, stale);
+  return (
+    <section className={`cv-status ${st.tone}`} aria-label="자료 상태">
+      <div className="cv-status-row">
+        <i className="cv-status-dot" aria-hidden="true" />
+        <b className="cv-status-v" role="status">{st.verdict}</b>
+        {st.note ? <span className="cv-status-n">{st.note}</span> : null}
+        <button type="button" className="cv-status-more" aria-expanded={open} aria-controls="cv-status-detail" onClick={() => setOpen(!open)}>{open ? '닫기' : '자세히'}</button>
+      </div>
+      {open ? <FreshDetail d={d} stale={stale} respAge={respAge} /> : null}
+    </section>
+  );
+}
+function FreshDetail({ d, stale, respAge }: { d: Radar; stale: boolean; respAge: number | null }) {
   const now = Date.now() / 1000;
   const bAge = d.freshness.board_age_s;
   const m = d.sources_mtime || {};
-  const srcs: [string, unknown][] = [['소형캡 보드(활동 측정)', m.smallcap_kst ?? m.smallcap], ['크라임 보드(배경 라벨)', m.crime_board_kst ?? m.crime_board], ['우리 신호', d.signal_first?.ts_kst ?? m.signal_first], ['바스켓', m.basket_full], ['연구소 모의', m.lab_entry_zones]];
+  const srcs: [string, unknown][] = [['소형캡 보드 (활동 측정)', m.smallcap_kst ?? m.smallcap], ['크라임 보드 (배경 라벨)', m.crime_board_kst ?? m.crime_board], ['우리 신호', d.signal_first?.ts_kst ?? m.signal_first], ['바스켓', m.basket_full], ['연구소 모의', m.lab_entry_zones]];
+  const cov: [string, ReactNode][] = [
+    ['측정됨', <>{d.coverage.measured}/{d.coverage.universe}종</>], ['자료 오래됨', <>{d.act_counts.stale || 0}종</>], ['데이터부족', <>{d.act_counts.nodata || 0}종</>],
+    ['활동 보드 밖 (배경 라벨만)', <>{d.coverage.without_activity_row}종</>], ['체결비율 있음', <>{d.coverage.feature_present.taker_1h ?? 0}종</>], ['OI 있음', <>{d.coverage.feature_present.oi_1h ?? 0}종</>],
+  ];
   return (
-    <section className={`cr-fresh cv-fresh ${stale ? 'bad' : ''}`} aria-label="자료 신선도와 측정 범위">
-      <div className="cv-fresh-h">
-        {stale ? <b className="cv-verdict bad">판단불가</b> : d.coverage.measured === 0 ? <b className="cv-verdict bad">판단불가</b> : <b className="cv-verdict ok">측정 중</b>}
-        <span>활동 자료 = 소형캡 보드 <b>{isNum(bAge) ? ageLabel(bAge) : '시각 미상'}</b> 값{m.smallcap_kst ? ` (${m.smallcap_kst} KST)` : ''} · 기준 {Math.round(d.freshness.stale_after_s / 60)}분{stale ? ' — 수집이 늦어 현재 활동으로 판독하지 않는다. "조용함"이 아니다.' : ''}</span>
+    <div className="cv-status-detail" id="cv-status-detail">
+      <div className="cv-sd-col">
+        <h4>출처 시각 (KST)</h4>
+        <dl className="cv-sd-dl">
+          {srcs.map(([k, v]) => <div key={k}><dt>{k}</dt><dd><span className="mono">{mtimeKst(v)}</span>{ago(v, now) ? <small> {ago(v, now)}</small> : null}</dd></div>)}
+          <div><dt>응답 받은 지 (자료 시각과 다름)</dt><dd><span className="mono">{isNum(respAge) ? ageLabel(respAge) : '—'}</span></dd></div>
+        </dl>
       </div>
-      <div className="cv-fresh-row"><b>측정됨</b> {d.coverage.measured}/{d.coverage.universe}종 · 자료 오래됨 {d.act_counts.stale || 0} · 데이터부족 {d.act_counts.nodata || 0} · 활동 보드 밖 {d.coverage.without_activity_row}종(배경 라벨만) · 체결비율 있음 {d.coverage.feature_present.taker_1h}종 · OI 있음 {d.coverage.feature_present.oi_1h}종</div>
-      <div className="cv-fresh-row cv-srcs"><b>출처 시각(KST)</b> {srcs.map(([k, v]) => <span key={k}>{k} <i>{mtimeKst(v)}{ago(v, now) ? ` · ${ago(v, now)}` : ''}</i></span>)} <span>응답 받은 지 <i>{isNum(respAge) ? ageLabel(respAge) : '—'}</i> (자료 시각과 다름)</span></div>
-      <div className="cr-sub">측정 창 {d.freshness.windows}. 기준은 휴리스틱(분포 관측 기반). 활동 점수 0–100 은 이 임계값 대비 배수를 무게(가격 {SCORE_W.price}·대금 {SCORE_W.volume}·OI {SCORE_W.oi}·체결 {SCORE_W.flow}·펀딩 {SCORE_W.fund})로 합친 규칙 세기 — 승률·기대수익·추천이 아니고, 측정 안 된 요소는 0 이 아니라 제외(신뢰 배지로 따로). 체결 우세는 테이커 체결 비율일 뿐 "누가" 샀는지가 아니다.</div>
-    </section>
+      <div className="cv-sd-col">
+        <h4>측정 범위</h4>
+        <dl className="cv-sd-dl">{cov.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="mono">{v}</dd></div>)}</dl>
+        <p className="cv-sd-p">활동 자료 = 소형캡 보드 {isNum(bAge) ? ageLabel(bAge) : '시각 미상'} 값{m.smallcap_kst ? ` (${m.smallcap_kst} KST)` : ''} · 기준 {Math.round(d.freshness.stale_after_s / 60)}분.{stale ? ' 수집이 늦어 현재 활동으로 판독하지 않는다. "조용함"이 아니다.' : ''}</p>
+      </div>
+      <div className="cv-sd-col">
+        <h4>읽는 법</h4>
+        <ul className="cv-sd-ul">
+          <li>측정 창: {d.freshness.windows}. 기준은 휴리스틱(분포 관측 기반)이다.</li>
+          <li>활동 점수 0–100 = 임계값 대비 배수를 무게(가격 {SCORE_W.price}·대금 {SCORE_W.volume}·OI {SCORE_W.oi}·체결 {SCORE_W.flow}·펀딩 {SCORE_W.fund})로 합친 규칙 세기. 승률·기대수익·추천이 아니다.</li>
+          <li>측정 안 된 요소는 0 이 아니라 제외하고, 신뢰 배지로 따로 표시한다.</li>
+          <li>체결 우세는 테이커 체결 비율일 뿐, "누가" 샀는지가 아니다.</li>
+          <li>우리 쪽 기록은 근거 참조용이지 추천이 아니다. 실행가능 기회 검증 통과 0건. 모의 자리는 가상·미검증.</li>
+        </ul>
+      </div>
+    </div>
   );
 }
 
@@ -276,10 +346,13 @@ function EvCells({ r }: { r: Row }) {
 }
 
 /* ───────── 우리 쪽 기록 — 추천 아님 ───────── */
-function Records({ d, sel, pickSym, scoreOf }: { d: Radar; sel: string | null; pickSym: (s: string) => void; scoreOf: (sym: string) => Score }) {
+function Records({ d, sel, pickSym, scoreOf, stale }: { d: Radar; sel: string | null; pickSym: (s: string) => void; scoreOf: (sym: string) => Score; stale: boolean }) {
   const sf = d.signal_first; const lab = d.lab_entries;
   const [open, setOpen] = useState<'cand' | 'standby' | 'driving' | 'lab'>('cand');
   const [candAll, setCandAll] = useState(false);
+  const [openSym, setOpenSym] = useState<string | null>(null);
+  /* 우리 신호 가격도 보드에서 온다 — 보드가 늦으면 '이후 가격'은 지연값이라 굵은 0.0% 대신 흐리게 '지연'. */
+  const pxLate = stale || (isNum(sf?.board_age_s) && sf!.board_age_s! > d.freshness.stale_after_s);
   /* 우리 신호 먼저 — 활동 점수순(같은 레이더 행 값), 상위 8 + 나머지 접힘. 긴 글 사유 대신 점수 한 줄 근거. */
   const cands = useMemo(() => rankByScore(sf?.candidates || [], (c) => scoreOf(c.sym), (a, b) => (b.first_on_ts || 0) - (a.first_on_ts || 0)), [sf, scoreOf]);
   const candTop = topCount(cands, (c) => scoreOf(c.sym), SCORE_TH.TOPN);
@@ -294,29 +367,48 @@ function Records({ d, sel, pickSym, scoreOf }: { d: Radar; sel: string | null; p
     <section className="cv-recs" aria-label="우리 쪽 기록 (추천 아님)">
       <div className="cr-sf-h cv-recs-h">
         <b>우리 쪽 기록</b>
-        <span className="cr-sub">우리 신호 {sf?.ts_kst ? `갱신 ${sf.ts_kst} KST` : '자료 없음'} · 실행가능 기회 검증 통과 0건 · 모의 자리는 가상·미검증 — 근거 참조용이지 추천이 아니다. 누르면 아래에서 차트·사건으로 확인.</span>
+        <span className="cr-sub">추천 아님 · 모의 자리는 가상</span>
+        <span className="cv-info" tabIndex={0} role="note" aria-label="우리 쪽 기록 설명" title={`우리 신호 ${sf?.ts_kst ? `갱신 ${sf.ts_kst} KST` : '자료 없음'} · 실행가능 기회 검증 통과 0건 · 모의 자리는 가상·미검증 — 근거 참조용이지 추천이 아니다. 누르면 아래에서 차트·사건으로 확인.`}>ⓘ</span>
       </div>
       <div className="cv-recs-tabs" role="tablist" aria-label="기록 종류">
-        {groups.map((g) => <button key={g.id} role="tab" aria-selected={open === g.id} className={open === g.id ? 'on' : ''} onClick={() => setOpen(g.id)}>{g.label} <b>{g.n}</b></button>)}
+        {groups.map((g) => <button key={g.id} role="tab" aria-selected={open === g.id} className={`${open === g.id ? 'on' : ''} ${g.n ? '' : 'zero'}`} onClick={() => setOpen(g.id)}>{g.label} <b>{g.n}</b></button>)}
       </div>
       <div className="cv-recs-body" role="tabpanel">
         {open === 'cand' ? (!sf?.candidates?.length ? <p className="cr-hint">지금은 해당하는 종목이 없다.</p> : (
           <>
-            <div className="cv-cand-h"><b>지금 볼 것 {candTop}</b> <span className="cr-sub">활동 점수순(지금 레이더 행 값, 승률 아님) · 신뢰 낮음·점수 없음은 뒤로{candCollapsed ? ` · 나머지 ${cands.length - candTop}개 접힘` : ''}</span></div>
-            <ul className="cv-reclist">
-              <li className="cv-rec six head"><span>심볼</span><span>점수</span><span>처음 켜진 시각(KST)</span><span>켜진 신호 · 지금 근거</span><span className="cv-px">그 뒤 가격</span><span>채널 언급</span></li>
-              {candShown.map((c) => { const s = scoreOf(c.sym); return (
-                <li key={c.sym} className={`${cls(c.sym)} six`} tabIndex={0} onClick={() => pickSym(c.sym)} onKeyDown={(e) => { if (e.key === 'Enter') pickSym(c.sym); }}>
-                  <span><b className="sym">{c.sym}</b>{c.act_label ? <span className="cr-act a-rise">{c.act_label}</span> : null}{labN(c.lab)}</span>
-                  <span><ScoreCell s={s} /></span>
-                  <span>{c.first_on_kst || '모름'}</span>
-                  <span>{(c.kind_labels || []).join(' · ') || '—'}{s.score != null ? <small className="cv-dim cv-line1" title={c.reasons?.length ? `켜질 때 사유: ${c.reasons.join(' · ')}` : undefined}>{s.reason}</small> : null}</span>
-                  <span className="cv-px"><b className={isNum(c.chg_since_pct) && Number(c.chg_since_pct.toFixed(1)) !== 0 ? tone(c.chg_since_pct) : ''}>{fmtPct(c.chg_since_pct)}</b>{isNum(c.px_at_on) ? <small className="cv-dim">{fmtPx(c.px_at_on)} → {fmtPx(c.px_now)}</small> : null}</span>
-                  <span>{c.channel_mentioned ? (c.channel_url ? <a href={c.channel_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{c.channel_kst || '있음'}</a> : c.channel_kst || '있음') : '없음'}</span>
+            <div className="cv-cand-h"><b>{candCollapsed ? `상위 ${candShown.length}` : `${candShown.length}개`}</b> <span className="cr-sub">{pxLate ? '보드 지연 — 켜진 시각순 · 점수·가격 판독 안 함' : `활동 점수순(승률 아님)${candCollapsed ? ` · 전체 ${cands.length}개` : ''}`}</span></div>
+            <ol className="cv-rank" aria-label="우리 신호 순위">
+              <li className="cv-rk head" aria-hidden="true"><span>#</span><span>종목</span><span>시그널</span><span>시각</span><span className="cv-px">이후 가격</span><span>근거</span></li>
+              {candShown.map((c, i) => { const s = scoreOf(c.sym); const ex = openSym === c.sym; const why = c.reasons?.length ? c.reasons : []; return (
+                <li key={c.sym} className={`cv-rk ${sel === c.sym ? 'sel' : ''} ${ex ? 'ex' : ''}`} tabIndex={0} onClick={() => pickSym(c.sym)} onKeyDown={(e) => { if (e.key === 'Enter') pickSym(c.sym); }}>
+                  <span className="cv-rk-n">{i + 1}</span>
+                  <span className="cv-rk-sym"><b className="sym">{c.sym}</b>{c.channel_mentioned ? <span className="cv-tag ch" title={`채널 언급 ${c.channel_kst || ''}`}>채널</span> : null}{labN(c.lab)}</span>
+                  <span className="cv-rk-sig">{(c.kind_labels || []).join(' · ') || '—'}{c.act_label ? <small className="cv-dim"> · 지금 {c.act_label}</small> : null}</span>
+                  <span className="cv-rk-t mono" title={c.first_on_kst ? `처음 켜진 시각 ${c.first_on_kst} KST` : undefined}>{c.first_on_kst ? c.first_on_kst.slice(5, 16) : '모름'}</span>
+                  <span className="cv-px">{pxLate ? <b className="late" title="보드가 늦어 지금 가격을 판독하지 않았다 — 지연값은 근거 더보기에">지연</b> : <><b className={isNum(c.chg_since_pct) && Number(c.chg_since_pct.toFixed(1)) !== 0 ? tone(c.chg_since_pct) : ''}>{fmtPct(c.chg_since_pct)}</b>{isNum(c.px_at_on) ? <small className="cv-dim">{fmtPx(c.px_at_on)} → {fmtPx(c.px_now)}</small> : null}</>}</span>
+                  <span className="cv-rk-why">
+                    {s.score != null ? <ScoreCell s={s} /> : null}
+                    <small className="cv-line1" title={why.length ? `켜질 때 사유: ${why.join(' · ')}` : undefined}>{s.score != null ? s.reason : why[0] ? `켜질 때 ${why[0]}` : '—'}</small>
+                    <button type="button" className="cv-rk-more" aria-expanded={ex} onClick={(e) => { e.stopPropagation(); setOpenSym(ex ? null : c.sym); }}>{ex ? '접기' : '근거 더보기'}</button>
+                  </span>
+                  {ex ? (
+                    <div className="cv-rk-ex" onClick={(e) => e.stopPropagation()}>
+                      <dl>
+                        <div><dt>켜질 때 사유</dt><dd>{why.length ? why.join(' · ') : '기록 없음'}</dd></div>
+                        <div><dt>처음 켜진 시각</dt><dd className="mono">{c.first_on_kst ? `${c.first_on_kst} KST` : '모름'}</dd></div>
+                        <div><dt>켜진 가격 → 지금</dt><dd className="mono">{fmtPx(c.px_at_on)} → {fmtPx(c.px_now)} ({fmtPct(c.chg_since_pct)}){pxLate ? ' · 보드 지연값' : ''}</dd></div>
+                        <div><dt>1h / 24h · 대금× · OI 1h</dt><dd className="mono">{fmtPct(c.ret_1h)} / {fmtPct(c.ret_24h)} · {fmtX(c.vol_x)} · {fmtPct(c.oi_1h)}</dd></div>
+                        <div><dt>30일 최대</dt><dd>{isNum(c.drawup_30d_pct) ? `상승 ${fmtPct(c.drawup_30d_pct)}` : '측정 없음'}{isNum(c.vol_max_30d_x) ? ` · 대금 ${fmtX(c.vol_max_30d_x)}` : ''}</dd></div>
+                        <div><dt>채널 언급</dt><dd>{c.channel_mentioned ? (c.channel_url ? <a href={c.channel_url} target="_blank" rel="noreferrer">{c.channel_kst || '있음'}</a> : c.channel_kst || '있음') : '없음'}</dd></div>
+                        {c.lab?.length ? <div><dt>연구소 모의 자리</dt><dd>{c.lab.length}장 · 가상 · 미검증 (종목을 고르면 차트에 표시)</dd></div> : null}
+                        {s.score != null ? <div><dt>활동 점수</dt><dd>{fmtScore(s)}/100 · {CONF_LABEL[s.conf]} · 규칙 세기, 승률 아님</dd></div> : <div><dt>활동 점수</dt><dd>{s.unscorable || '점수 없음'}</dd></div>}
+                      </dl>
+                    </div>
+                  ) : null}
                 </li>
               ); })}
-            </ul>
-            {candTop > 0 && cands.length > candTop + 2 ? <button type="button" className="cv-more cv-rest" onClick={() => setCandAll(!candAll)}>{candCollapsed ? `나머지 ${cands.length - candTop}개 펼치기` : `지금 볼 것 ${candTop}개만`}</button> : null}
+            </ol>
+            {candTop > 0 && cands.length > candTop + 2 ? <button type="button" className="cv-more cv-rest" onClick={() => setCandAll(!candAll)}>{candCollapsed ? `신호 나머지 ${cands.length - candTop}개 펼치기` : `신호 상위 ${candTop}개만`}</button> : null}
           </>
         )) : open === 'standby' ? (!sf?.standby?.length ? <p className="cr-hint">지금은 해당하는 종목이 없다.</p> : (
           <ul className="cv-reclist">
