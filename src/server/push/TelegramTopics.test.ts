@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -117,5 +117,18 @@ describe('PushNotifier mirror', () => {
     const r = await push.sendAll(P({ kind: 'question', body: '질문 · q' }));
     expect(r).toEqual({ sent: 0, removed: 0 });
     expect(seen).toHaveLength(1);
+  });
+});
+
+describe('ledger', () => {
+  it('보낸 결과를 한 줄씩 남기고 토큰·글자는 적지 않는다', async () => {
+    const f = path.join(mkdtempSync(path.join(os.tmpdir(), 'tgl-')), 'l.jsonl');
+    const n = new TelegramTopicNotifier({ baseUrl: BASE, config: () => CFG, ledgerFile: f, now: () => 5, fetch: async () => ({ ok: true, status: 200 }) });
+    await n.send(P({ kind: 'question', body: '질문 · 비밀 아님', tag: 'ask-9' }));
+    await new Promise((r) => setTimeout(r, 50));
+    const raw = readFileSync(f, 'utf8');
+    expect(JSON.parse(raw.trim())).toEqual({ ts: 5, topic: 'decisions', thread: 6344, kind: 'question', tag: 'ask-9', ok: true, status: 200 });
+    expect(raw).not.toContain('TOKEN-x');
+    expect(raw).not.toContain('비밀 아님');
   });
 });

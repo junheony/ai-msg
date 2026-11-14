@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { appendFile, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { PushPayload } from './PushNotifier';
@@ -137,7 +137,14 @@ export class TelegramTopicNotifier {
     config?: () => TgConfig;
     fetch?: TgFetch;
     now?: () => number;
+    /** 보낸 결과 한 줄씩(ts·topic·thread·kind·tag·ok·status — 글자·토큰 없음). 토픽별 도착 건수를 세는 데 쓴다. */
+    ledgerFile?: string;
   }) {}
+
+  private record(row: Record<string, unknown>): void {
+    if (!this.opts.ledgerFile) return;
+    appendFile(this.opts.ledgerFile, `${JSON.stringify(row)}\n`, () => {});
+  }
 
   /** Fire-and-forget. true = 텔레그램이 받았다. 어떤 오류도 웹푸시를 막지 않는다. */
   async send(p: PushPayload): Promise<boolean> {
@@ -165,6 +172,7 @@ export class TelegramTopicNotifier {
         body: JSON.stringify({ chat_id: cfg.chatId, message_thread_id: thread, text: formatCard(p, topic, this.opts.baseUrl), parse_mode: 'HTML', disable_web_page_preview: true }),
       });
       if (!r.ok) console.error(`deck telegram: 전송 실패 (${topic}, HTTP ${r.status})`);
+      this.record({ ts: now, topic, thread, kind: p.kind, tag: p.tag, ok: r.ok, status: r.status });
       return r.ok;
     } catch (err) {
       console.error(`deck telegram: 전송 실패 (${err instanceof Error ? err.name : 'error'})`);

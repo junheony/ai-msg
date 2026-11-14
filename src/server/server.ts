@@ -355,7 +355,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     const dnsName = cfg.loopbackOnly ? null : tailscaleDnsName();
     const extraHosts = [...addresses, ...(dnsName ? [dnsName] : []), ...cfg.extraHosts];
     const titleOf = (sessionId: string | null, cwd: string) => (sessionId ? index.lookup(sessionId)?.title ?? index.codexOwned(store.codexEntries()).find((e) => e.sessionId === sessionId)?.title : undefined) ?? cwd.split('/').filter(Boolean).pop() ?? 'MSG';
-    const tgTopics = new TelegramTopicNotifier({ baseUrl: process.env.MSG_PUBLIC_URL ?? (dnsName ? `https://${dnsName}` : 'https://max-linuxserver.tail88e649.ts.net') });
+    const tgTopics = new TelegramTopicNotifier({ ledgerFile: path.join(cfg.configDir, 'telegram-topics.jsonl'), baseUrl: process.env.MSG_PUBLIC_URL ?? (dnsName ? `https://${dnsName}` : 'https://max-linuxserver.tail88e649.ts.net') });
     const push = new PushNotifier({
       store: pushSubs,
       vapid: await loadOrCreateVapid(cfg.vapidFile),
