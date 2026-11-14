@@ -5,7 +5,7 @@
  * with the rows under it.
  */
 import { heldMergeBranch, ownerShareOf, type OwnerShare } from '../../shared/owner-share';
-import { canNextOf, decideOf, endOf, isLive, modeLabel, runMode, runText, type Decide, type DecideHeld } from './briefing';
+import { canNextOf, decideOf, endOf, isLive, modeLabel, runMode, runText, srcOf, type Decide, type DecideHeld } from './briefing';
 import { sayOrNull } from '../../shared/human-text';
 import type { ApprovalItem, ControlsState, GlanceLoop, RunItem } from './controls/types';
 
@@ -65,7 +65,7 @@ export function resultsOf(runs: RunItem[] | null, now: number): ResultGroup[] {
     // the same job finished twice (a rerun): the newer one stands for both
     if (seen.has(`${mode}|${text}`)) continue;
     seen.add(`${mode}|${text}`);
-    const who = modeLabel(mode) || '기타';
+    const who = whoOf(r);
     const g = groups.get(who) ?? { who, mode, rows: [] };
     groups.set(who, g);
     g.rows.push({ key: r.id, runId: r.id, text, sub: sayOrNull(r.humanSummary), at: new Date(endOf(r)).toISOString(), canNext: canNextOf(r), partial: r.statusKind === 'partial' });
@@ -74,6 +74,9 @@ export function resultsOf(runs: RunItem[] | null, now: number): ResultGroup[] {
 }
 
 export interface FlowRow { key: string; runId: string; who: string; text: string; movedAt: string | null; stalled: boolean; act: 'rerun' | 'stop' | null; pids: number[] }
+
+/** The area a run reads under: its tab, else the bot that ran it, else just 작업 (never 기타). */
+const whoOf = (r: RunItem): string => modeLabel(runMode(r)) || srcOf(r) || '작업';
 
 const movedOf = (r: RunItem): number => { const t = Date.parse(r.movedAt ?? r.updatedAt ?? ''); return Number.isFinite(t) ? t : 0; };
 
@@ -88,7 +91,7 @@ export function flowOf(runs: RunItem[] | null, now: number): { moving: FlowRow[]
     const moved = movedOf(r);
     const quiet = now - moved > STALL_MS;
     const row = (st: boolean, act: FlowRow['act']): FlowRow => ({
-      key: r.id, runId: r.id, who: modeLabel(runMode(r)) || '기타', text: runText(r), movedAt: moved ? new Date(moved).toISOString() : null, stalled: st, act: r.locked ? null : act,
+      key: r.id, runId: r.id, who: whoOf(r), text: runText(r), movedAt: moved ? new Date(moved).toISOString() : null, stalled: st, act: r.locked ? null : act,
       pids: r.pids.filter((p) => p.alive && p.stoppable !== false).map((p) => p.pid),
     });
     if ((isLive(r) || r.working) && !quiet && r.stalled !== 'quiet') { moving.push(row(false, null)); continue; }

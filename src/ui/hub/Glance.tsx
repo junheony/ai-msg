@@ -118,6 +118,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
       <span className="gl-at">{r.movedAt ? `${relTime(r.movedAt, now)} 마지막 변화` : '변화 기록 없음'}</span>
       {api && r.act === 'rerun' && api.cardAct && <button type="button" className="cb-btn solid" data-glance-act="rerun" onClick={() => setAsk({ kind: 'rerun', r })}>다시 시키기</button>}
       {api && r.act === 'stop' && r.pids.length > 0 && <button type="button" className="cb-btn" data-glance-act="stop" onClick={() => setAsk({ kind: 'stop', r })}>멈추기</button>}
+      {r.stalled && !(api && ((r.act === 'rerun' && api.cardAct) || (r.act === 'stop' && r.pids.length > 0))) && <span className="gl-hint">{r.act === null ? '해당 채팅에서 다뤄요' : '허브가 멈출 수 있는 프로세스가 없어요'}</span>}
     </li>
   );
 
@@ -142,7 +143,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
         )}
       </div>
 
-      {api?.ask && <AskBox ask={api.ask} onDone={(t) => done(t)} />}
+      {api?.ask && st && <AskBox ask={api.ask} onDone={(t) => done(t)} />}
       {note && <p className={`gl-note ${note.tone}`} role={note.tone === 'bad' ? 'alert' : 'status'}>{note.text}</p>}
 
       <div className="gl-grid">
@@ -153,11 +154,12 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
             : <ul className="gl-list">{results.map(groupRow)}</ul>}
         </section>
         <section className="gl-part" aria-labelledby="gl-h-flow" data-testid="gl-flow">
-          <h2 id="gl-h-flow">진행 중 <span className="gl-fig">{flow.moving.length}건</span> · 멈춤 <span className={`gl-fig${flow.stalled.length ? ' warn' : ''}`}>{flow.stalled.length}건</span></h2>
+          <h2 id="gl-h-flow">진행 중 <span className="gl-fig">{runs ? `${flow.moving.length}건` : '—'}</span> · 멈춤 <span className={`gl-fig${flow.stalled.length ? ' warn' : ''}`}>{runs ? `${flow.stalled.length}건` : '—'}</span></h2>
+          {!runs && <p className="gl-quiet">작업 기록을 읽지 못했어요.</p>}
           {flow.stalled.length > 0 && <ul className="gl-list" aria-label="멈춤">{flow.stalled.map(flowRow)}</ul>}
           {flow.moving.length > 0 && <ul className="gl-list" aria-label="진행 중">{flow.moving.slice(0, MOVING_SHOWN).map(flowRow)}</ul>}
           {flow.moving.length > MOVING_SHOWN && <details className="gl-fold"><summary>진행 중 {flow.moving.length - MOVING_SHOWN}건 더</summary><ul className="gl-list">{flow.moving.slice(MOVING_SHOWN).map(flowRow)}</ul></details>}
-          {flow.moving.length + flow.stalled.length === 0 && <p className="gl-quiet">지금 하는 작업도, 30분 넘게 멈춘 작업도 없어요.</p>}
+          {runs && flow.moving.length + flow.stalled.length === 0 && <p className="gl-quiet">지금 하는 작업도, 30분 넘게 멈춘 작업도 없어요.</p>}
         </section>
         <section className="gl-part" aria-labelledby="gl-h-loop" data-testid="gl-loop">
           <h2 id="gl-h-loop">루프 건강 <span className="gl-quiet">24시간</span></h2>

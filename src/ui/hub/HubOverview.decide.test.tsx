@@ -122,7 +122,7 @@ describe('한눈에: 버튼', () => {
 
   it('바로 시키기 sends one line to the ask route and re-reads so the job shows in 진행 중', async () => {
     const ask = vi.fn(async () => ({ record: {}, say: '영상 탭에 작업으로 넘겼어요', mode: 'video' }));
-    const api = ctlApi([], {}, [], { ask } as Partial<CtlApi>);
+    const api = ctlApi([], {}, [], { ask } as unknown as Partial<CtlApi>);
     await home(api);
     const box = screen.getByTestId('gl-ask');
     fireEvent.change(within(box).getByRole('textbox'), { target: { value: '쇼츠 썸네일 3개 다시 뽑아줘' } });
@@ -135,7 +135,7 @@ describe('한눈에: 버튼', () => {
 
   it('a refused ask says the server\'s words and keeps the line', async () => {
     const ask = vi.fn(async () => { throw new Error('실주문은 버튼으로 할 수 없어요'); });
-    await home(ctlApi([], {}, [], { ask } as Partial<CtlApi>));
+    await home(ctlApi([], {}, [], { ask } as unknown as Partial<CtlApi>));
     const box = screen.getByTestId('gl-ask');
     fireEvent.change(within(box).getByRole('textbox'), { target: { value: '실주문 넣어' } });
     fireEvent.click(within(box).getByRole('button', { name: '시키기' }));
@@ -146,7 +146,7 @@ describe('한눈에: 버튼', () => {
   it('멈춤 → 다시 시키기 confirms, then reruns the same job through the card route', async () => {
     const cardAct = vi.fn(async () => ({ record: {}, say: '다시 띄웠어요' }));
     const dead = run({ id: 'jobs:dead', title: '영상 자막 맞추기', mode: 'video', statusKind: 'none', status: null, endedAt: null, updatedAt: ago(90), movedAt: ago(90), hasReport: false } as Partial<RunItem>);
-    await home(ctlApi([], {}, [dead], { cardAct } as Partial<CtlApi>));
+    await home(ctlApi([], {}, [dead], { cardAct } as unknown as Partial<CtlApi>));
     const flow = await screen.findByTestId('gl-flow');
     await waitFor(() => expect(flow.textContent).toContain('영상 자막 맞추기'));
     expect(screen.getByTestId('gl-say').textContent).toBe('정하실 일은 없고, 멈춘 작업 1건만 다시 시키면 돼요');

@@ -69,6 +69,10 @@ p.gl-quiet { margin: 0; }
 .gl-fold > summary { font-size: 12px; color: var(--muted); cursor: pointer; padding: 4px 0; }
 
 .ov .gl + .ov-three { margin-top: 18px; }
+/* 한 일 moved into 한눈에: 새는 곳 is the only answer left in the row, full width */
+.ov .gl + .ov-three.ov-rest, .ov .gl + .ov-three.ov-rest:has(.ov-decide-list) { grid-template-columns: minmax(0, 1fr); grid-template-areas: none; }
+.ov .gl + .ov-three.ov-rest > .ov-leaks { grid-area: auto; box-shadow: none; }
+.gl-hint { grid-column: 1 / -1; font-size: 12px; color: var(--faint); }
 #ov-fold-ops > .b { padding: 0; }
 
 @container (max-width: 760px) {
