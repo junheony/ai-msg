@@ -4,7 +4,7 @@
    a working ring (spin) and a waiting ring (breathe), both marked HUD 예외. */
 /* --hud-* tokens live in ink.css (the palette the colour-token test reads). */
 
-.gl.hud { background-color: var(--hud-bg-deep); background-image: linear-gradient(var(--hud-grid) 1px, transparent 1px), linear-gradient(90deg, var(--hud-grid) 1px, transparent 1px); background-size: 24px 24px; }
+.gl.hud { grid-template-columns: minmax(0, 1fr); background-color: var(--hud-bg-deep); background-image: linear-gradient(var(--hud-grid) 1px, transparent 1px), linear-gradient(90deg, var(--hud-grid) 1px, transparent 1px); background-size: 24px 24px; }
 .gl { gap: 16px; }
 .gl .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
 .gl .ic { flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
@@ -196,11 +196,11 @@
   .gl { gap: 12px; }
   .hud-strip { min-height: 56px; padding: 0 4px; gap: 4px; }
   .hud-bots { gap: 0; justify-content: space-between; }
-  .hud-bot { width: auto; flex: 1; }
+  .hud-bot { width: auto; flex: 1 1 0; min-width: 0; }
   .hud-bot > button { padding: 2px 0 6px; }
   .hud-bot .bot-name { display: none; }
-  .hud-bot .av { width: 38px; height: 38px; }
-  .hud-bot .av-core { width: 34px; height: 34px; }
+  .hud-bot .av { width: 34px; height: 34px; }
+  .hud-bot .av-core { width: 30px; height: 30px; }
   .hud-ask-btn { width: 44px; height: 44px; padding: 0; }
   .hud-ask-btn span { display: none; }
   .gl .gl-say { font-size: 18px; line-height: 26px; margin: 4px 0 0; }
