@@ -71,7 +71,8 @@ describe('한눈에: 헤드라인 숫자와 오너 결정 목록', () => {
     const tiles = [...g.querySelectorAll('.hud-rest .tile b')].reduce((n, b) => n + Number(b.textContent), 0);
     expect(1 + tiles).toBe(rows.length);
     expect(g.querySelector('[data-testid="hud-loop"] [data-stage="감지"] b')!.textContent).toBe(String(rows.length));
-    expect(g.querySelector('[data-testid="hud-loop-auto"]')!.textContent).toBe('3');
+    // the ring's 자동 is the 자동 처리 fold's number: MSG's own, not the agents' 3
+    expect(g.querySelector('[data-testid="hud-loop-auto"]')!.textContent).toBe('0');
   });
 
   it('nothing for the owner: the sentence says so and the agents\' cards stay a number', async () => {
