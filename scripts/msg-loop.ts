@@ -7,6 +7,8 @@
 //   tsx scripts/msg-loop.ts lesson "x" ["why"] → appends a lesson; the newest lessons go into every next brief
 //   tsx scripts/msg-loop.ts metrics   → where the per-job metrics are (~/.msg/loop/metrics.jsonl)
 //   tsx scripts/msg-loop.ts summary [YYYY-MM-DD] → writes the day's 하루 요약 into ~/wiki/log/rsi/<day>.md now
+//   tsx scripts/msg-loop.ts regrade <root> [jobs:<run>] → the 개요's 다시 채점 button without the hub (same state.lock, same
+//                                       refusals): for a 검증 미달 stall after a grader fix, while the hub is slow or down
 //
 // Each tick: grade what ended (another seat) → send back below 70 (≤2) or continue → log the cycle in ~/wiki/log/rsi.
 // ~/.msg/loop/KILL or ~/.msg-autopilot.stop stops it.
@@ -50,9 +52,19 @@ if (cmd === 'tick') {
   console.log(`lesson added: ${l.title}`);
 } else if (cmd === 'summary') {
   console.log(await loop.writeSummary(process.argv[3]) ?? 'no log');
+} else if (cmd === 'regrade') {
+  const root = (process.argv[3] ?? '').replace(/^stall:/, '');
+  if (!root) { console.error('usage: msg-loop regrade <root> [jobs:<run>]'); process.exit(2); }
+  try {
+    const r = await loop.regrade({ key: `stall:${root}`, runId: process.argv[4] ?? null });
+    console.log(JSON.stringify(r));
+  } catch (err) {
+    console.log(JSON.stringify({ refused: (err as Error).message, status: (err as { status?: number }).status ?? null }));
+    process.exitCode = 1;
+  }
 } else if (cmd === 'metrics') {
   console.log(learn.paths.metrics);
 } else {
-  console.error('usage: msg-loop tick|status|on|off|kill|lesson "<what not to do>" ["<why>"]|metrics|summary [day]');
+  console.error('usage: msg-loop tick|status|on|off|kill|lesson "<what not to do>" ["<why>"]|metrics|summary [day]|regrade <root> [jobs:<run>]');
   process.exit(2);
 }
