@@ -274,7 +274,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
       </div>
 
       <details className="gl-more" data-testid="gl-more" open={more} onToggle={(e) => setMore((e.currentTarget as HTMLDetailsElement).open)}>
-        <summary>결과 {runs ? resultN : '—'} · 진행 {runs ? flow.moving.length : '—'} · 멈춤 {runs ? flow.stalled.length : '—'} 자세히</summary>
+        <summary>작업 목록 · 루프 건강 자세히</summary>
       <div className="gl-grid">
         <section className="gl-part" aria-labelledby="gl-h-done" data-testid="gl-results">
           <h2 id="gl-h-done">최근 24시간 결과 <span className="gl-fig">{runs ? `${resultN}건` : '—'}</span></h2>
