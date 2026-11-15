@@ -32,6 +32,8 @@ export const CLOSED_OUTCOMES: readonly CardOutcome[] = ['stop', 'target', 'timeo
 export interface CardInput {
   id: string; key: string; sym: string; dir: FrozenDir; triggerType: FrozenTrigger;
   createdAt: number; signalBarClose: number; expiresAt: number; entry: number; sl: number; t1: number;
+  /** The finder's warn at the freeze said '추세 역행' (the card points against the 4H EMA50 trend). Absent on cards stored before 2026-11-15 v4 whose freeze record is gone. */
+  against?: boolean;
 }
 
 export interface CardEval {
@@ -72,7 +74,7 @@ export interface BookView {
  * the trigger close · v2 = the book's rules. 종가형 진입 비교 (2026-11-15 v3), same cards: v2 is (a) 확정 종가 진입 ·
  * retest = (b) a limit at the zone on the next 4H bar · zoneOnly = (c) close-type cards off (limit cards only).
  */
-export type ScoreRowKey = 'before' | 'noFlag' | 'closeFix' | 'v2' | 'retest' | 'zoneOnly';
+export type ScoreRowKey = 'before' | 'noFlag' | 'closeFix' | 'v2' | 'retest' | 'zoneOnly' | 'withTrend';
 export interface ScoreRow {
   key: ScoreRowKey; /** Closed trades (one card = one trade). */ n: number; wins: number; winRate: number | null;
   /** Mean price move in R, before costs and funding. */ avgR: number | null;
@@ -81,8 +83,22 @@ export interface ScoreRow {
   /** Filled but under the net R gate. */ dropped: number; /** The same fill a second time (one zone frozen twice). */ dup: number;
   /** Still in the trade at the data's end (not counted). */ open: number; /** Of `n`, filled on a candle from before the card. */ beforeCard: number;
   /** Cards of the set this row still waits for (② before every close card has its re-entry result): the row is empty till 0. */ pending?: number;
+  /** withTrend: cards of the set whose trend flag is unknown (stored before the flag existed) — left out of the row. */ unknown?: number;
 }
-export interface Scorecard { /** Cards behind the book. */ total: number; /** Cards every rule set has finished: every row is over these. */ scored: number; /** Of `scored`, marked 소급 의심. */ flagged: number; rows: ScoreRow[] }
+/**
+ * 선별 후보 '추세 역행 뺌' — registered 2026-11-15 (paperbook-edge-up job) BEFORE its forward sample exists. In-sample it was
+ * +0.80R a trade out of sample (52 trades) against −0.31R for all cards, but the 6 days were all a BTC downtrend, so "with the
+ * trend" was nearly "short", and no corrected bound cleared 0. The book does NOT trade by it; this check only counts the cards
+ * made after `since`. Judge (offline, scripts/judge-withtrend in that job) once `ready`: ≥ 30 closed with-trend trades and
+ * ≥ 10 of them LONG (an up-trend part, so it is not the downtrend again). Adopt only if the 4H-block bootstrap 5% lower bound
+ * of (withTrend EV − v2 EV) and of withTrend EV are both > 0.
+ */
+export const WITH_TREND_REG = { since: Date.UTC(2026, 10, 15, 15, 0), minTrades: 30, minLongs: 10 } as const;
+export interface WithTrendCheck { since: number; v2: ScoreRow; withTrend: ScoreRow; longs: number; ready: boolean }
+export interface Scorecard {
+  /** Cards behind the book. */ total: number; /** Cards every rule set has finished: every row is over these. */ scored: number; /** Of `scored`, marked 소급 의심. */ flagged: number; rows: ScoreRow[];
+  /** The pre-registered forward check of the withTrend row (cards made after its registration only). */ withTrendCheck?: WithTrendCheck;
+}
 
 /** `GET /api/hub/entry/paper`. `live` = cards created after the book started; `replay` = older cards run back (never mixed). */
 export interface PaperbookResponse {

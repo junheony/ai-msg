@@ -46,7 +46,9 @@ const KST_MS = 9 * 3_600_000;
 export const kstDay = (ms: number): string => new Date(ms + KST_MS).toISOString().slice(0, 10);
 const baseSym = (sym: string): string => sym.toUpperCase().replace(/USDT$/, '');
 export const cardId = (f: Pick<FrozenSetup, 'key' | 'createdAt'>): string => `${f.key}@${f.createdAt}`;
-export const cardOf = (f: FrozenSetup): CardInput => ({ id: cardId(f), key: f.key, sym: baseSym(f.sym), dir: f.dir, triggerType: f.triggerType, createdAt: f.createdAt, signalBarClose: f.signalBarClose, expiresAt: f.expiresAt, entry: f.entry, sl: f.sl, t1: f.t1 });
+export const cardOf = (f: FrozenSetup): CardInput => ({ id: cardId(f), key: f.key, sym: baseSym(f.sym), dir: f.dir, triggerType: f.triggerType, createdAt: f.createdAt, signalBarClose: f.signalBarClose, expiresAt: f.expiresAt, entry: f.entry, sl: f.sl, t1: f.t1, against: Array.isArray(f.warn) ? f.warn.includes(TREND_AGAINST) : undefined });
+/** The finder's warn for a card against the 4H EMA50 trend (the withTrend scorecard row, 2026-11-15 v4). */
+export const TREND_AGAINST = '추세 역행';
 
 /* ───────── pure: the book ───────── */
 
@@ -352,7 +354,9 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
       await load();
       for (const s of await deps.cards()) {
         const c = cardOf(s);
-        if (cards.has(c.id)) continue;
+        // a card stored before the trend flag existed takes it from its freeze record while that record is still kept
+        const had = cards.get(c.id);
+        if (had) { if (had.against === undefined) { cards.set(c.id, { ...had, against: c.against }); dirty.cards = true; } continue; }
         // one coin, direction and zone is one card: a twin frozen while the first one's window is open is not a second card
         if (twinOf(c, cards.values())) continue;
         cards.set(c.id, c); dirty.cards = true;

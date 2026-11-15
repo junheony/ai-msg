@@ -102,7 +102,16 @@ export const SCORE_KO: Record<ScoreRowKey, string> = {
   v2: '지금 장부 규칙 (생성 뒤 봉만) · 종가형 ① 확인한 4H 종가로 진입',
   retest: '종가형 비교 ② 확인 뒤 다음 4H 봉에 구간 가격 지정가',
   zoneOnly: '종가형 비교 ③ 종가형 끄기 (지정가 카드만)',
+  withTrend: '선별 후보 · 추세 역행 카드 뺌 (나중에 고른 규칙 · 장부 미적용)',
 };
+
+/** The pre-registered forward check of the withTrend row: what it has so far and what it still waits for. */
+export function withTrendLine(sc: Scorecard): string | null {
+  const w = sc.withTrendCheck;
+  if (!w) return null;
+  const head = `선별 후보 판정(${kst(w.since)} 이후 카드만): 추세 역행 뺌 ${rr(w.withTrend.evR)}(${w.withTrend.n}건) · 전체 ${rr(w.v2.evR)}(${w.v2.n}건)`;
+  return w.ready ? `${head} · 판정할 표본이 찼습니다` : `${head} · 판정은 순행 거래 30건, 그중 롱 10건부터 (지금 롱 ${w.longs}건)`;
+}
 
 /** The scorecard's one-line conclusion: the old rules' expected value against the book's, over the same cards. */
 export function scoreVerdict(sc: Scorecard): string {
@@ -137,7 +146,9 @@ function ScorecardBlock({ sc, riskUsd }: { sc: Scorecard; riskUsd: number }) {
         카드 한 장을 거래 한 번으로 셉니다(장부의 정지·한 포지션 규칙 없이). 모든 줄을 같은 카드 {sc.scored}장으로 계산했습니다 (③은 그중 지정가 카드만){todo > 0 ? ` · 확인 전 ${todo}장` : ''}.
         기대값은 수수료·슬리피지(들어갈 때와 나올 때)와 펀딩을 뺀 값이고, 금액은 거래당 ${riskUsd.toLocaleString('en-US')} 위험 기준입니다.
         {sc.rows.find((r) => r.key === 'before')?.beforeCard ? ` 보정 전 표본 중 ${sc.rows.find((r) => r.key === 'before')!.beforeCard}건은 카드가 생기기 전 봉에서 체결된 것입니다.` : ''}
+        {sc.rows.find((r) => r.key === 'withTrend')?.unknown ? ` 선별 후보 줄은 추세 표시가 저장되기 전 카드 ${sc.rows.find((r) => r.key === 'withTrend')!.unknown}장을 뺐습니다.` : ''}
       </p>
+      {withTrendLine(sc) && <p className="pb-sc-note tr-dim" data-testid="pb-sc-withtrend">{withTrendLine(sc)}</p>}
     </section>
   );
 }
