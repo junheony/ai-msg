@@ -4,7 +4,11 @@
  * live under 자세히(에이전트용) or in a tooltip, never in a line on the screen. One list, used by the server's
  * humanizer (to reject a model's answer), the hub's display gate (`say`) and the screen-text tests.
  */
-import { ownerText } from './devtext';
+import { ALLOW, ownerText } from './devtext';
+
+/** Brand and tool names the owner reads (devtext ALLOW: "yt-dlp", "DESIGN.md") are not agent tokens. */
+const ALLOWED_RE = new RegExp(`(?<![\\w.-])(?:${[...ALLOW].map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\w-])`, 'g');
+const unallowed = (text: string): string => text.replace(ALLOWED_RE, (m) => '\u0000'.repeat(m.length));
 
 /** The owner's floor (BRIEF 2026-11-10 §3): any of these in a visible line fails the screen-text test. */
 export const SCREEN_BAN = /\.(timer|service)\b|\d{8}T\d{6}|[a-z]+-[a-z]+-\d{8}|「/;
@@ -32,7 +36,8 @@ const SCRUB_ORDER = SCRUB_KINDS.map((k) => AGENT_TOKENS.find(([n]) => n === k)!)
 /** The kinds of agent token in a line ([] = a line a person can read). */
 export function agentTokens(text: string | null | undefined): string[] {
   if (!text) return [];
-  return AGENT_TOKENS.filter(([, re]) => re.test(text)).map(([k]) => k);
+  const t = unallowed(text);
+  return AGENT_TOKENS.filter(([, re]) => re.test(t)).map(([k]) => k);
 }
 export const isAgentText = (text: string | null | undefined): boolean => agentTokens(text).length > 0;
 
@@ -44,7 +49,13 @@ const HANGUL = /[가-힯]/g;
  */
 export function scrubAgent(text: string | null | undefined): string | null {
   if (!text) return null;
-  let t = text.replace(/[「」]/g, '');
+  // the shared layer first: a name it knows is said, a key is gone, a name it drops takes its particle along
+  // an aside that carries a token goes whole first, while its token still reads as one: "사후 승인(id 2026…)" → "사후 승인"
+  const said = ownerText(text.replace(/\s*\([^()]*\)/g, (m) => (isAgentText(m) ? '' : m)));
+  let t = said.replace(/[「」]/g, '');
+  // allowed names held aside so the token rules below do not take them: "yt-dlp(공개 데이터)" stays
+  const kept: string[] = [];
+  t = t.replace(ALLOWED_RE, (m) => { kept.push(m); return `\u0001${kept.length - 1}\u0002`; });
   // an aside that carries a token goes whole: "사후 승인(id 2026…)" → "사후 승인"
   t = t.replace(/\s*\([^()]*\)/g, (m) => (isAgentText(m) ? '' : m));
   // whole names first (a unit, a file, a path, a branch, a slug), so no half of one is left: "failed-units-fix-2026…"
@@ -53,6 +64,7 @@ export function scrubAgent(text: string | null | undefined): string | null {
     .replace(/(?:^|\s)[·:—–-](?=\s|$)/g, ' ').replace(/\s{2,}/g, ' ').replace(/^[\s·,:—–-]+|[\s·,:—–-]+$/g, '').trim()
     // a particle left at the start once the name before it went: "는 BSC 공용 …" → "BSC 공용 …"
     .replace(/^(?:은|는|이|가|을|를|의|에|에서|로|으로|와|과)\s+/, '');
+  t = t.replace(/\u0001(\d+)\u0002/g, (_m, i: string) => kept[Number(i)]!);
   if ((t.match(HANGUL) ?? []).length < 4 || isAgentText(t)) return null;
   return t;
 }

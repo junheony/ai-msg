@@ -20,7 +20,8 @@ export function sessionPreview(text: string | undefined): { status: ReplyStatus 
     status: parsed.status,
     // 개발자 글자 (2026-11-15): paths, ids, names and status codes in a reply's first line are said or dropped (ownerText)
     text: ownerText(parsed.text.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, ' ')
-      .replace(/`[^`\n]*`/g, ' ')
+      // inline code keeps its words (ownerText says "a.md 는" as "문서는"); a blank left "는 없어서" behind (P0-6)
+      .replace(/`([^`\n]*)`/g, '$1')
       .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
       .replace(/(^|\n)\s*(?:#{1,6}\s+|>\s*|[-*+]\s+)/g, '$1')
       .replace(/\*\*|__|~~/g, '')

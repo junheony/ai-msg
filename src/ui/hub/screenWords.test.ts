@@ -15,7 +15,7 @@ describe('screenWords — no path, address or data key on screen', () => {
     expect(screenWords('계정 someone.x@gmail.com 로그인 필요')).not.toMatch(/@/);
   });
   it('says data keys in Korean with the right particle (AI 아티스트 할 일)', () => {
-    expect(screenWords('라운드가 끝나면 metrics 로 lessons 를 쓰고, references 에 출처')).toBe('라운드가 끝나면 성과 기록으로 배운 점을 쓰고, 참고 곡 목록 에 출처');
+    expect(screenWords('라운드가 끝나면 metrics 로 lessons 를 쓰고, references 에 출처')).toBe('라운드가 끝나면 성과 기록으로 배운 점을 쓰고, 참고 곡 목록에 출처');
     expect(screenWords('metrics 와 함께')).toBe('성과 기록과 함께');
   });
   it('particle follows 받침', () => {

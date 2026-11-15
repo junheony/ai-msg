@@ -37,7 +37,7 @@ const KEYS: Record<string, string> = {
   concepts: '컨셉 목록',
   prompts: '프롬프트 목록',
 };
-const KEY_RE = new RegExp(`\\b(${Object.keys(KEYS).join('|')})\\b(\\s*(?:으로|로|을|를|이|가|은|는|과|와)(?![가-힣]))?`, 'g');
+const KEY_RE = new RegExp(`\\b(${Object.keys(KEYS).join('|')})\\b(\\s*(?:으로|로|을|를|이|가|은|는|과|와|에서|에|의|만)(?![가-힣]))?`, 'g');
 
 const PATH = String.raw`(?:~|\/home\/[\w.-]+)\/[\w.\/-]*[\w-]`;
 const RULES: [RegExp, string | ((...m: string[]) => string)][] = [

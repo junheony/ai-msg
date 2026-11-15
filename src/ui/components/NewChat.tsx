@@ -22,10 +22,10 @@ import { usePrefs } from '../usePrefs';
 
 const RECENT_CARDS = 10;
 
-/** One-line card preview: fences and inline code drop out so a reply that is mostly CSS does not fill the row. */
+/** One-line card preview: fences drop out so a reply that is mostly CSS does not fill the row; inline code keeps its words. */
 function cardPreview(raw: string | undefined): string {
   if (!raw) return '';
-  const t = ownerText(raw.replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ').replace(/\s+/g, ' ').trim());
+  const t = ownerText(raw.replace(/```[\s\S]*?```/g, ' ').replace(/`([^`\n]*)`/g, '$1').replace(/\s+/g, ' ').trim());
   return t.length > 96 ? `${t.slice(0, 95)}…` : t;
 }
 
@@ -168,14 +168,14 @@ export function NewChat({ projects, pins = NO_PINS, sessionIcons = {}, defaultCw
   });
   const replace = (old: UploadedAttachment, f: File) =>
     replaceAttachment(old, f, uploadOne, () => unsent.current, (a) => setAttachments((all) => all.map((x) => (x.id === old.id ? a : x))));
-  const option = (p: ProjectEntry) => <option key={p.cwd} value={p.cwd}>{p.name}</option>;
+  const option = (p: ProjectEntry) => <option key={p.cwd} value={p.cwd}>{sessionName(p.name)}</option>;
   const card = ({ s, name }: (typeof recent)[number], open: NonNullable<typeof onOpenSession>, pin: boolean) => {
     const color = avatarIndex(name);
     const preview = cardPreview(s.preview);
     return (
-      <button type="button" key={s.sessionId} className="newchat-card" title={`${s.title}\n${s.cwd}`} onClick={() => open(s.sessionId, s.cwd, s.title)}>
+      <button type="button" key={s.sessionId} className="newchat-card" title={`${sessionName(s.title)}\n${sessionName(name)}`} onClick={() => open(s.sessionId, s.cwd, s.title)}>
         <span className="newchat-card-avatar" data-avatar={color} style={{ '--av': `var(--avatar-${color})` } as CSSProperties} aria-hidden="true">
-          <AvatarFace mono={monogram(s.title, name)} icon={sessionIcons[s.sessionId] ?? null} title={s.title} />
+          <AvatarFace mono={monogram(s.title, name)} icon={sessionIcons[s.sessionId] ?? null} title={sessionName(s.title)} />
         </span>
         <span className="newchat-card-body">
           <span className="newchat-card-title">{pin && <span className="newchat-card-pin"><PinIcon filled /></span>}<EngineMark engine={engineOf(s)} decorative />{sessionName(s.title)}</span>
@@ -205,7 +205,7 @@ export function NewChat({ projects, pins = NO_PINS, sessionIcons = {}, defaultCw
                   defaultPerm={defaultPerm}
                   folder={project?.name ?? null}
                   folderPicker={(
-                    <label className="ss-project" title={cwd ?? ''}>
+                    <label className="ss-project" title={project ? sessionName(project.name) : undefined}>
                       <span className="sr-only">프로젝트</span>
                       <select value={cwd ?? ''} onChange={(e) => setPicked(e.target.value)} onKeyDown={(e) => startKey(e, !e.shiftKey && !e.altKey)} aria-label="프로젝트">
                         {pinned.length > 0 && <optgroup label="고정">{pinned.map(option)}</optgroup>}

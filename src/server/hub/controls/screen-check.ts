@@ -9,7 +9,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { findDevText } from '../../../shared/devtext';
+import { findBrokenKo, findDevText, hasSecret } from '../../../shared/devtext';
 
 export const VIEWPORTS = [{ name: '1440', width: 1440, height: 900 }, { name: '390', width: 390, height: 844 }] as const;
 /** The first run plus two fix rounds. */
@@ -28,7 +28,7 @@ export interface PageSnapshot {
   /** console.error / uncaught page errors / failed same-origin requests while the page loaded. */
   errors: string[];
   /** Visible lines the owner reads (COLLECT_LINES); absent from an older collector. */
-  lines?: { where: string; line: string }[];
+  lines?: ScreenLine[];
 }
 
 export type IssueKind = 'sideways' | 'overlap' | 'console' | 'empty' | 'devtext';
@@ -95,6 +95,9 @@ export const COLLECT_PAGE = `(() => {
   return { innerWidth: vw, scrollWidth: document.documentElement.scrollWidth, sticksOut, overlaps, textLength: (document.body.innerText || '').trim().length };
 })()`;
 
+/** One line the owner reads: its own text, the whole sentence it sits in (`full`, as rendered), and a tooltip's text. */
+export interface ScreenLine { where: string; line: string; full?: string; tip?: boolean }
+
 /**
  * Every line of text the owner sees without opening anything: own text of visible elements, closed 자세히 folds, the
  * agents' fold (.agent-detail, [data-devtext]) and form fields left out, as is the terminal's own conversation (that is a
@@ -115,22 +118,42 @@ export const COLLECT_LINES = `(() => {
     if (el.closest(SKIP)) continue;
     const d = el.closest('details');
     if (d && !d.open && !el.closest('summary')) continue;
+    const tip = el.getAttribute('title');
     const own = Array.from(el.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').replace(/\\s+/g, ' ').trim();
-    if (!own || !vis(el)) continue;
+    if ((!own && !tip) || !vis(el)) continue;
     const w = where(el);
+    // a tooltip is read on hover: a path or a key there is on the screen too (P0-1)
+    if (tip && tip.trim()) { const t = tip.replace(/\\s+/g, ' ').trim(); const k = w + '|tip|' + t; if (!seen.has(k)) { seen.add(k); out.push({ where: w + ' · 툴팁', line: t, tip: true }); } }
+    if (!own) continue;
     const key = w + '|' + own;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ where: w, line: own });
+    // the sentence as rendered, for the broken-sentence check: own text alone splits "<b>BTC</b>가" into "가"
+    const full = el.children.length ? (el.innerText || '').replace(/\\s+/g, ' ').trim() : own;
+    out.push({ where: w, line: own, full: full.length > 600 ? full.slice(0, 600) : full });
   }
   return out;
 })()`;
 
-/** Lines with developer text, one issue each: where it is, the text that is not the owner's words. */
-export function devTextIssues(lines: readonly { where: string; line: string }[]): string[] {
-  return lines.flatMap(({ where, line }) => {
-    const hits = findDevText(line);
-    return hits.length ? [`개발자 글자 ${hits.map((h) => `「${h.text}」`).join(' ')}${where ? ` (${where})` : ''} — 오너 말로 바꾸거나 개발자 보기 접힘으로`] : [];
+/**
+ * Lines with developer text or a broken sentence, one issue each: where it is, the text that is not the owner's words.
+ * A key or its folder is named only by kind ("키 경로"): the issue list is written to files and read by agents.
+ */
+export function devTextIssues(lines: readonly ScreenLine[]): string[] {
+  const seenFull = new Set<string>();
+  return lines.flatMap(({ where, line, full }) => {
+    const at = where ? ` (${where})` : '';
+    const out: string[] = [];
+    if (hasSecret(line)) out.push(`키·비밀 경로가 보여요${at} — 마스킹 말고 아예 빼야 해요`);
+    const hits = findDevText(line).filter((h) => h.kind !== 'secret');
+    if (hits.length) out.push(`개발자 글자 ${hits.map((h) => `「${h.text}」`).join(' ')}${at} — 오너 말로 바꾸거나 개발자 보기 접힘으로`);
+    const sentence = full ?? line;
+    if (!seenFull.has(sentence)) {
+      seenFull.add(sentence);
+      const broken = findBrokenKo(sentence);
+      if (broken.length && !hasSecret(sentence)) out.push(`깨진 문장 ${broken.map((b) => `「${b.text}」(${b.kind})`).join(' ')}${at} — 빠진 말 없이 문장 전체를 다시 써야 해요`);
+    }
+    return out;
   });
 }
 

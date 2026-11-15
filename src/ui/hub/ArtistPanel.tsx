@@ -104,6 +104,15 @@ type MdNode = { type: string; value?: string; url?: string; children?: MdNode[] 
 function remarkOwnerText() {
   const walk = (n: MdNode): void => {
     if (!n.children) return;
+    // neighbouring text and inline code read as one sentence: "`metrics` 에 `as_of` 와 함께" said piece by piece kept
+    // the particles of the names it took out ("성과 기록 에 와 함께", P0-6)
+    n.children = n.children.reduce<MdNode[]>((acc, c) => {
+      const last = acc[acc.length - 1];
+      if ((c.type === 'text' || c.type === 'inlineCode') && last && (last.type === 'text' || last.type === 'inlineCode')) {
+        acc[acc.length - 1] = { type: 'text', value: (last.value ?? '') + (c.value ?? '') };
+      } else acc.push(c.type === 'inlineCode' ? { type: 'text', value: c.value ?? '' } : c);
+      return acc;
+    }, []);
     n.children = n.children.flatMap((c): MdNode[] => {
       if (c.type === 'link' && c.children?.length === 1 && c.children[0]!.type === 'text' && /^(?:https?:\/\/|www\.)/i.test(c.children[0]!.value ?? '')) {
         let host = '링크';
@@ -316,10 +325,10 @@ function Docs({ round }: { round: ArtistRound }) {
         : <>
           {docs.length > 1 && (
             <div className="ar-doc-tabs" role="tablist" aria-label="문서">
-              {docs.map((d, i) => <button key={d.name} type="button" role="tab" aria-selected={d === doc} className="ar-doc-tab" onClick={() => setPick(i)}>{d.title}</button>)}
+              {docs.map((d, i) => <button key={d.name} type="button" role="tab" aria-selected={d === doc} className="ar-doc-tab" onClick={() => setPick(i)}>{ownerText(d.title)}</button>)}
             </div>
           )}
-          <Reader key={doc.name} testId="artist-doc-reader" text={doc.markdown} title={<h3 className="ar-doc-title">{doc.title}</h3>} />
+          <Reader key={doc.name} testId="artist-doc-reader" text={doc.markdown} title={<h3 className="ar-doc-title">{ownerText(doc.title)}</h3>} />
         </>}
     </Section>
   );

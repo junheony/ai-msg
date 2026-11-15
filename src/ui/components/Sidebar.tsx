@@ -323,7 +323,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
    */
   const avatarOf = (slug: string, sessionId: string, title: string) => (
     <span className="row-avatar" data-avatar={avatarIndex(slug)} style={{ '--av': `var(--avatar-${avatarIndex(slug)})` } as CSSProperties} aria-hidden="true">
-      <AvatarFace mono={monos.get(sessionId) ?? monogram(title, slug)} icon={sessionIcons[iconKey(sessionId)] ?? null} title={title} />
+      <AvatarFace mono={monos.get(sessionId) ?? monogram(title, slug)} icon={sessionIcons[iconKey(sessionId)] ?? null} title={sessionName(title)} />
     </span>
   );
   /** 직접 고르기: a button over the avatar (beside the row's open button, so a tap there never opens the session). */
@@ -384,7 +384,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     // the folder when line 2 shows it, the tag, and the statuses the end mark's label names.
     const spoken = facts.filter((f): f is string => !!f && !(f === slug && !preview) && f !== rowTag(s) && f !== '답장 대기');
     return (
-      <li key={s.sessionId} {...rowProps(key)} className={rowClass(current)} data-engine={engine} title={`${target.title}\n${facts.filter(Boolean).join(' · ')}`}
+      <li key={s.sessionId} {...rowProps(key)} className={rowClass(current)} data-engine={engine} title={`${sessionName(target.title)}\n${facts.filter(Boolean).join(' · ')}`}
         onContextMenu={canEdit ? (e) => { e.preventDefault(); setMenu(key); } : undefined}>
         {edit ? (
           // Renaming: an input cannot sit inside a button, so the row is plain for the while.
@@ -449,7 +449,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     const key = `${group}:${d.sessionId}`;
     const more = !!(onTogglePin || onOpenSplit);
     return (
-      <li key={d.sessionId} {...rowProps(key)} className={rowClass(d.sessionId === currentSessionId)} title={`${d.title}\n${sessionName(d.project)} · Desktop · ${ago(d.lastModified, now)}\n${d.cwd}`}>
+      <li key={d.sessionId} {...rowProps(key)} className={rowClass(d.sessionId === currentSessionId)} title={`${sessionName(d.title)}\n${sessionName(d.project)} · Desktop · ${ago(d.lastModified, now)}\n${d.cwd}`}>
         {openButton({
           current: d.sessionId === currentSessionId, keys: onTogglePin ? reorderKeys(group) : undefined,
           onOpen: () => open(d.sessionId, d.cwd, d.title),
@@ -570,7 +570,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
   /** A + menu item that leaves the focus with + (an item opening its own screen takes it from there). */
   const plusItem = (run: () => void) => () => { setNewMenu(false); plusBtn.current?.focus(); run(); };
   const folderItem = (p: ProjectEntry, here: boolean) => (
-    <button key={p.cwd} type="button" role="menuitem" aria-label={`${folderLabel(p)} 새 세션${here ? ' (지금 프로젝트)' : ''}`} title={p.cwd} onClick={plusItem(() => onNew(p.cwd, p.name))}>
+    <button key={p.cwd} type="button" role="menuitem" aria-label={`${folderLabel(p)} 새 세션${here ? ' (지금 프로젝트)' : ''}`} title={folderLabel(p)} onClick={plusItem(() => onNew(p.cwd, p.name))}>
       <span>{folderLabel(p)}</span>{here && <span className="menu-tag">지금</span>}
     </button>
   );
@@ -659,10 +659,10 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
           {found?.error && <div className="error sidebar-empty">{found.error}</div>}
           <ul>
             {hitsShown.map((h, i) => (
-              <li key={`${h.sessionId}-${i}`} className="search-hit" title={`${h.title}\n${h.cwd}`}>
+              <li key={`${h.sessionId}-${i}`} className="search-hit" title={sessionName(h.title)}>
                 <button type="button" className="row-open" onClick={() => onOpenHit?.(h)}>
                   <span className="session-row">
-                    <span className="session-title"><EngineMark engine={h.engine} decorative />{h.title}</span>
+                    <span className="session-title"><EngineMark engine={h.engine} decorative />{sessionName(h.title)}</span>
                     <span className="session-meta">{h.role === 'user' ? '나' : h.engine === 'codex' ? 'GPT' : 'Claude'} · {ago(h.lastModified, now)}</span>
                   </span>
                   <span className="search-snippet">

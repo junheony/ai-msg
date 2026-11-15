@@ -376,7 +376,7 @@ export function StablePage({ api = liveStableApi }: { api?: StableApi }) {
             <List id="blocked" title="막힌 것" items={data.blocked} empty="막힌 것이 없어요." />
             <Section id="recent" title="최근 작업">
               {data.recent.length
-                ? <ol className="st-events">{data.recent.map((e) => <li key={`${e.when}${e.text}`}><time>{e.when ? eventWhen(e.when) : ''}</time><span>{e.text}</span></li>)}</ol>
+                ? <ol className="st-events">{data.recent.map((e) => <li key={`${e.when}${e.text}`}><time>{e.when ? eventWhen(e.when) : ''}</time><span>{screenWords(e.text)}</span></li>)}</ol>
                 : <p className="st-empty"><Nil /></p>}
             </Section>
             <List id="design" title="어떻게 돌아가나" items={data.design} empty="구조가 아직 정해지지 않았어요." />
@@ -385,7 +385,7 @@ export function StablePage({ api = liveStableApi }: { api?: StableApi }) {
                 ? <ul className="st-similar">{data.similar.map((s) => (
                   <li key={s.name}>
                     {s.url ? <a href={s.url} {...NEW_TAB}>{s.name}<ExternalIcon /></a> : <b>{s.name}</b>}
-                    {s.note && <span>{s.note}</span>}
+                    {s.note && <span>{screenWords(s.note)}</span>}
                   </li>
                 ))}</ul>
                 : <p className="st-empty"><Nil /></p>}

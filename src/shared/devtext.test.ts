@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { findDevText, hasDevText, nameWord, ownerLine, ownerText, sessionName } from './devtext';
+import { findBrokenKo, findDevText, hasDevText, hasSecret, nameWord, ownerLine, ownerText, sessionName } from './devtext';
+import { scrubAgent } from './human-text';
+import { screenWords } from '../ui/hub/screenWords';
 
 describe('findDevText', () => {
   it.each([
@@ -83,5 +85,63 @@ describe('names', () => {
 describe('quoted labels', () => {
   it('says a quoted English label the dictionary knows', () => {
     expect(ownerText("훅 모양 'statement': 채널 중앙값 대비 1.48x (n=18)")).toBe("훅 모양 '서술형': 채널 중앙값 대비 1.48x (표본 18개)");
+  });
+});
+
+// P0-1 (2026-11-15): a key or its folder is not shown at all — not masked, not as "키 경로" — and a line around it is
+// said without it.
+describe('keys and secret places', () => {
+  const SSH = 'demo.pem 10.1.2.3서버접속해보자 ssh -i ~/.ssh/demo.pem ubuntu@10.1.2.3';
+  it.each([SSH, '~/.ssh/id_ed25519 로 접속', 'id_rsa.pub 를 붙여 넣기', '/home/u/.config/deck/token 을 읽음', '.env.local 에 넣음', 'api_key=sk-abc123 그대로'])('finds %s', (line) => {
+    expect(hasSecret(line)).toBe(true);
+    expect(findDevText(line).map((h) => h.kind)).toContain('secret');
+  });
+  it.each(['BTC 키 레벨 3개', '열쇠 모양 버튼', 'keynote 발표', 'monkey.png 그림'])('passes %s', (line) => {
+    expect(hasSecret(line)).toBe(false);
+  });
+  it('says the readable part, with no trace of the key, the command or the server it opened', () => {
+    for (const out of [ownerText(SSH), sessionName(SSH)]) {
+      expect(out).toBe('서버접속해보자');
+      expect(out).not.toMatch(/ssh|pem|10\.1|ubuntu|\*{2,}|숨김/);
+    }
+    expect(ownerText('~/.ssh/id_ed25519 로 접속')).toBe('접속');
+  });
+});
+
+// P0-6 (2026-11-15): a name taken out leaves no particle behind ("성과 기록 에 와 함께", "는 없어서( 없음) 만 읽었어요").
+describe('no broken sentence once names go', () => {
+  it.each([
+    ['성과 기록 에 와 함께 적는', '조사 두 개'],
+    ['(일부만 확인): 는 없어서 만 읽었어요', '조사로 시작'],
+    ['는 없어서 만 읽었어요', '조사로 시작'],
+    ['opentape 에 , 두 페이지', '조사 뒤 쉼표'],
+    ['없어서( 없음) 읽음', '빈 괄호'],
+    ['일부러 멈춘 2곳()은 빼고', '빈 괄호'],
+  ])('findBrokenKo %s → %s', (line, kind) => {
+    expect(findBrokenKo(line).map((b) => b.kind)).toContain(kind);
+  });
+  it.each(['기존 PRO 를 찾아 설계안을 고쳤어요', '이 파일은 11/02 작성', 'BTC 가 올랐다.', '24h / 7d / 28d', '(공개 데이터, 로그인 없음)로', '목표는 3개 · 남은 일 2개', 'ETH/USDT 1시간'])('passes %s', (line) => {
+    expect(findBrokenKo(line)).toEqual([]);
+  });
+
+  it.each([
+    // a name with a particle on it keeps a stand-in noun, with the particle agreeing
+    ['SUCCESS (일부만 확인): ~/wiki/bots/a.md 는 없어서(~/wiki/b.md 없음) ~/wiki/c.md 만 읽었어요.', '완료 · (일부만 확인): 문서는 없어서(문서 없음) 문서만 읽었어요.'],
+    ['src/x.ts 로 옮김', '파일로 옮김'],
+    ['opentape 에 /artists, /tracks 두 페이지가 생겼고', 'opentape 에 artists, tracks 두 페이지가 생겼고'],
+    // a name the layer knows is said; a name it does not know goes with its particle
+    ['round.json metrics 에 as_of 와 함께 적는다', 'metrics 에 확인 시각과 함께 적는다'],
+    ['zz_unknown_field 를 고침', '고침'],
+  ])('ownerText %s', (raw, said) => {
+    expect(ownerText(raw)).toBe(said);
+    expect(findBrokenKo(ownerText(raw))).toEqual([]);
+  });
+
+  it('the AI 아티스트 goal line reads as a whole sentence on its card (server scrub → screen words)', () => {
+    const goal = '발행 주소(published_url)가 있는 곡의 조회수·좋아요·댓글을 yt-dlp(공개 데이터, 로그인 없음)로 하루 한 번 모아 round.json metrics 에 as_of 와 함께 적는 수집기를 만든다';
+    const shown = screenWords(scrubAgent(goal)!);
+    expect(shown).toBe('발행 주소가 있는 곡의 조회수·좋아요·댓글을 yt-dlp(공개 데이터, 로그인 없음)로 하루 한 번 모아 성과 기록에 확인 시각과 함께 적는 수집기를 만든다');
+    expect(findBrokenKo(shown)).toEqual([]);
+    expect(findDevText(shown)).toEqual([]);
   });
 });

@@ -1,9 +1,10 @@
 // devtext-scan — every tab of the running hub, at 1440 and 390, read the way the owner reads it (closed 자세히 folds and
 // .agent-detail left out), each visible line run through findDevText (src/shared/devtext.ts).
 //
-//   npx tsx scripts/devtext-scan.ts --base http://127.0.0.1:9320 --out <folder> [--shots <prefix>] [--tabs home,quant]
+//   npx tsx scripts/devtext-scan.ts --base http://127.0.0.1:9320 --out <folder> [--shots <prefix>] [--tabs home,quant] [--open]
 //
-// Writes <out>/devtext-scan.json (one row per hit: tab, viewport, where, line, hit, kind). The login cookie is derived from
+// Writes <out>/devtext-scan.json (one row per hit: tab, viewport, where, line, hit, kind). A broken sentence (findBrokenKo,
+// kind "broken:…") and a tooltip count too. A line holding a key or its folder is written by kind only, never as it reads. The login cookie is derived from
 // ~/.config/deck/token inside this process and never printed. Exit 0 = no hits, 1 = hits, 2 = could not run.
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -11,8 +12,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { cookieValueFor, COOKIE_NAME } from '../src/server/auth';
-import { findDevText } from '../src/shared/devtext';
-import { COLLECT_LINES } from '../src/server/hub/controls/screen-check';
+import { findBrokenKo, findDevText, hasSecret } from '../src/shared/devtext';
+import { COLLECT_LINES, type ScreenLine } from '../src/server/hub/controls/screen-check';
 
 const args = process.argv.slice(2);
 const val = (k: string): string | undefined => { const i = args.indexOf(`--${k}`); return i >= 0 ? args[i + 1] : undefined; };
@@ -48,7 +49,8 @@ await fs.mkdir(out, { recursive: true });
 const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
 type Row = { tab: string; viewport: string; where: string; line: string; hit: string; kind: string };
 const rows: Row[] = [];
-const lines: { tab: string; viewport: string; where: string; line: string }[] = [];
+const lines: { tab: string; viewport: string; where: string; line: string; full?: string }[] = [];
+const HIDDEN = '(키 경로가 든 줄 — 내용은 적지 않음)';
 try {
   for (const vp of [{ name: '1440', width: 1440, height: 900 }, { name: '390', width: 390, height: 844 }]) {
     const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 1 });
@@ -58,13 +60,25 @@ try {
       // a dev server's reload socket never goes idle: wait for the page to load, then for its data (DEVTEXT_WAIT ms)
       await page.goto(base + p + hash, { waitUntil: process.env.DEVTEXT_WAIT ? 'load' : 'networkidle', timeout: 45_000 }).catch(() => {});
       await page.waitForTimeout(Number(process.env.DEVTEXT_WAIT) || 2500);
+      // --open: every 자세히 fold opened too (the agents' own folds stay shut) — what the owner sees after a click
+      if (args.includes('--open')) {
+        await page.evaluate(`document.querySelectorAll('details:not(.agent-detail):not([data-devtext])').forEach((d) => { if (!d.closest('.agent-detail, [data-devtext]')) d.open = true; })`).catch(() => {});
+        await page.waitForTimeout(400);
+      }
       if (shots) await page.screenshot({ path: `${shots}-${tab}-${vp.name}.png`, fullPage: true }).catch(() => {});
       // a tab that redirects or reloads while it settles destroys the page context: read it again once it is still
-      const read = () => page.evaluate(COLLECT_LINES) as Promise<{ where: string; line: string }[]>;
+      const read = () => page.evaluate(COLLECT_LINES) as Promise<ScreenLine[]>;
       const got = await read().catch(async () => { await page.waitForTimeout(2500); return read().catch((e: unknown) => { console.error(`${tab} ${vp.name}: 못 읽음 — ${String(e).slice(0, 120)}`); return []; }); });
+      const fulls = new Set<string>();
       for (const g of got) {
-        lines.push({ tab, viewport: vp.name, ...g });
-        for (const h of findDevText(g.line)) rows.push({ tab, viewport: vp.name, where: g.where, line: g.line.slice(0, 220), hit: h.text, kind: h.kind });
+        const secret = hasSecret(g.line) || hasSecret(g.full);
+        const line = secret ? HIDDEN : g.line.slice(0, 220);
+        lines.push({ tab, viewport: vp.name, where: g.where, line: secret ? HIDDEN : g.line, ...(g.full && g.full !== g.line ? { full: secret ? HIDDEN : g.full } : {}) });
+        for (const h of findDevText(g.line)) rows.push({ tab, viewport: vp.name, where: g.where, line, hit: h.kind === 'secret' ? '(키 경로)' : h.text, kind: h.kind });
+        const full = g.full ?? g.line;
+        if (fulls.has(full)) continue;
+        fulls.add(full);
+        for (const b of findBrokenKo(full)) rows.push({ tab, viewport: vp.name, where: g.where, line: secret ? HIDDEN : full.slice(0, 220), hit: b.text, kind: `broken:${b.kind}` });
       }
     }
     await ctx.close();
