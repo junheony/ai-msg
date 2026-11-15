@@ -96,6 +96,15 @@ describe('PaperbookCard 보정 전후 성적표', () => {
     expect(screen.getByTestId('pb-sc-note').textContent).toContain(`같은 카드 ${sc.scored}장`);
     expect(screen.getByTestId('pb-sc-note').textContent).toContain('1건은 카드가 생기기 전 봉에서 체결');
   });
+  it('the ② row still waiting for close cards says 계산 중 with the count, and shows no number', async () => {
+    const { buildScorecard } = await import('../../../server/hub/scorecard');
+    const cs = [card('a', D), { ...card('d', D), triggerType: 'close_reclaim' as const }];
+    const shut = (id: string, r: number) => ({ ...ev(id, D, D + H, r), fundingR: 0 });
+    const sc = buildScorecard(cs, new Map([['a', shut('a', 2)], ['d', shut('d', 1)]]), new Map([['a', { old: shut('a', 2), closeFix: shut('a', 2) }], ['d', { old: shut('d', 1), closeFix: shut('d', 1) }]]), new Set());
+    render(<PaperbookCard data={{ ...resp(view([]), view([])), scorecard: sc }} error={null} />);
+    expect(screen.getByTestId('pb-sc-retest-pending').textContent).toBe('계산 중 · 남은 카드 1장');
+    expect(screen.getByTestId('pb-sc-v2').querySelectorAll('b')[0]!.textContent).toBe('2');
+  });
   it('an older server without a scorecard shows no block', () => {
     render(<PaperbookCard data={resp(view([]), view([]))} error={null} />);
     expect(screen.queryByTestId('pb-scorecard')).toBeNull();

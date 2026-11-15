@@ -67,22 +67,33 @@ describe('the card event log → the book', () => {
 });
 
 describe('종가형 진입 비교 (v3)', () => {
-  it('(b) retest uses the close-type card\'s re-entry result, limit cards keep v2; (c) zoneOnly is the limit cards alone; a close card without its retest is in no row', () => {
-    const cards = [card('a'), card('b', { triggerType: 'close_reclaim' }), card('c', { triggerType: 'close_rejection', dir: 'SHORT' }), card('d', { triggerType: 'close_reclaim' })];
-    const v2 = new Map([['a', shut('a', 2)], ['b', shut('b', -1.05, { fillPx: 101 })], ['c', shut('c', -1.05, { fillPx: 99 })], ['d', shut('d', 3)]]);
+  it('(b) retest uses the close-type card\'s re-entry result, limit cards keep v2; (c) zoneOnly is the limit cards alone', () => {
+    const cards = [card('a'), card('b', { triggerType: 'close_reclaim' }), card('c', { triggerType: 'close_rejection', dir: 'SHORT' })];
+    const v2 = new Map([['a', shut('a', 2)], ['b', shut('b', -1.05, { fillPx: 101 })], ['c', shut('c', -1.05, { fillPx: 99 })]]);
     const variants = new Map<string, VariantEvals>([
       ['a', { old: shut('a', 2), closeFix: shut('a', 2) }],
       ['b', { old: shut('b', 2), closeFix: shut('b', -1.05), retest: shut('b', 2.8) }],
       ['c', { old: shut('c', 2), closeFix: shut('c', -1.05), retest: none('c', 'no_fill') }],
-      ['d', { old: shut('d', 3), closeFix: shut('d', 3) }], // retest not run yet
     ]);
     const sc = buildScorecard(cards, v2, variants, new Set());
-    expect(sc).toMatchObject({ total: 4, scored: 3 });
+    expect(sc).toMatchObject({ total: 3, scored: 3 });
     const by = Object.fromEntries(sc.rows.map((r) => [r.key, r]));
     expect(sc.rows.map((r) => r.key)).toEqual(['before', 'noFlag', 'closeFix', 'v2', 'retest', 'zoneOnly']);
     expect(by.v2).toMatchObject({ n: 3, wins: 1 });
     expect(by.retest).toMatchObject({ n: 2, wins: 2 });
     expect(by.zoneOnly).toMatchObject({ n: 1, wins: 1 });
+    expect(by.retest!.pending).toBeUndefined();
+  });
+  it('a close card still waiting for its ② result keeps ① and the old rows whole; only the ② row waits (계산 중), empty', () => {
+    const cards = [card('a'), card('d', { triggerType: 'close_reclaim' })];
+    const v2 = new Map([['a', shut('a', 2)], ['d', shut('d', 3, { fillPx: 101 })]]);
+    const variants = new Map<string, VariantEvals>([['a', { old: shut('a', 2), closeFix: shut('a', 2) }], ['d', { old: shut('d', 3), closeFix: shut('d', 3) }]]);
+    const sc = buildScorecard(cards, v2, variants, new Set());
+    const by = Object.fromEntries(sc.rows.map((r) => [r.key, r]));
+    expect(sc.scored).toBe(2);
+    expect(by.v2).toMatchObject({ n: 2 }); expect(by.before).toMatchObject({ n: 2 });
+    expect(by.retest).toMatchObject({ n: 0, evR: null, pending: 1 });
+    expect(by.zoneOnly).toMatchObject({ n: 1 });
   });
   it('the catch-up notice carries the very numbers of the rows it names', () => {
     const cards = [card('a'), card('b', { triggerType: 'close_reclaim' })];

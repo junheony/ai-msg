@@ -80,6 +80,7 @@ export interface ScoreRow {
   /** Mean fee + slippage and mean funding, in R (realized = move − cost + funding). */ costR: number | null; fundingR: number | null;
   /** Filled but under the net R gate. */ dropped: number; /** The same fill a second time (one zone frozen twice). */ dup: number;
   /** Still in the trade at the data's end (not counted). */ open: number; /** Of `n`, filled on a candle from before the card. */ beforeCard: number;
+  /** Cards of the set this row still waits for (② before every close card has its re-entry result): the row is empty till 0. */ pending?: number;
 }
 export interface Scorecard { /** Cards behind the book. */ total: number; /** Cards every rule set has finished: every row is over these. */ scored: number; /** Of `scored`, marked 소급 의심. */ flagged: number; rows: ScoreRow[] }
 

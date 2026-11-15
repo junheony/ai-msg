@@ -126,7 +126,7 @@ function ScorecardBlock({ sc, riskUsd }: { sc: Scorecard; riskUsd: number }) {
         {sc.rows.map((r) => (
           <div className={`pb-sc-row k-${r.key}`} role="row" key={r.key} data-testid={`pb-sc-${r.key}`}>
             <span role="cell" className="pb-sc-name">{SCORE_KO[r.key]}</span>
-            <span role="cell"><b>{r.n}</b><small>건</small></span>
+            <span role="cell">{r.pending ? <small data-testid={`pb-sc-${r.key}-pending`}>계산 중 · 남은 카드 {r.pending}장</small> : <><b>{r.n}</b><small>건</small></>}</span>
             <span role="cell"><b>{pc(r.winRate)}</b></span>
             <span role="cell"><b>{rr(r.avgR)}</b></span>
             <span role="cell"><b className={r.evR !== null && r.evR < 0 ? 'neg' : ''}>{rr(r.evR)}</b>{r.evR !== null && <small> {usd(r.evR * riskUsd)}</small>}</span>

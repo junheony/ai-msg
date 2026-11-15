@@ -52,7 +52,10 @@ export function scoreRow(key: ScoreRowKey, evals: readonly { c: CardInput; e: Ca
  * (`scored`); the rest are `todo`.
  */
 export function buildScorecard(cards: readonly CardInput[], v2: ReadonlyMap<string, CardEval>, variants: ReadonlyMap<string, VariantEvals>, flagged: ReadonlySet<string>): Scorecard {
-  const done = cards.filter((c) => v2.get(c.id)?.final && variantsFinal(c, variants.get(c.id)));
+  // the set is the one the book's own rows need; ② waits apart (its re-fetch can lag, e.g. a Binance ban) so it never
+  // shrinks ① and the old rows: until every close card of the set has its ② result, the ② row is empty with `pending`
+  const done = cards.filter((c) => { const v = variants.get(c.id); return v2.get(c.id)?.final && !!v && v.old.final && v.closeFix.final; });
+  const pendingRetest = done.filter((c) => isCloseType(c) && !variants.get(c.id)!.retest?.final).length;
   const pick = (keep: (c: CardInput) => boolean, get: (c: CardInput) => CardEval) => done.filter(keep).map((c) => ({ c, e: get(c) }));
   const all = () => true, unflagged = (c: CardInput) => !flagged.has(c.id);
   return {
@@ -62,7 +65,7 @@ export function buildScorecard(cards: readonly CardInput[], v2: ReadonlyMap<stri
       scoreRow('noFlag', pick(unflagged, (c) => variants.get(c.id)!.old)),
       scoreRow('closeFix', pick(unflagged, (c) => variants.get(c.id)!.closeFix)),
       scoreRow('v2', pick(all, (c) => v2.get(c.id)!)),
-      scoreRow('retest', pick(all, (c) => (isCloseType(c) ? variants.get(c.id)!.retest! : v2.get(c.id)!))),
+      pendingRetest ? { ...scoreRow('retest', []), pending: pendingRetest } : scoreRow('retest', pick(all, (c) => (isCloseType(c) ? variants.get(c.id)!.retest! : v2.get(c.id)!))),
       scoreRow('zoneOnly', pick((c) => !isCloseType(c), (c) => v2.get(c.id)!)),
     ],
   };
