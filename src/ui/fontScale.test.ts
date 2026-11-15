@@ -34,8 +34,8 @@ function followsScale(d: Decl): boolean {
   if (v === 'inherit') return true;
   if (/^[\d.]+(?:em|rem)$/.test(v) && hasCode(d.selector)) return true;
   // Session-icon glyphs are a fraction of the circle (--av-size), not reading text.
-  // Growing them with --font-scale would overflow the 28px (32px on a phone) mark.
-  if (/^calc\(var\(--av-size\) \* \.?\d+\)$/.test(v)) return true;
+  // Growing them with --font-scale would overflow the 28px (32px on a phone) mark. Two letters keep the 12px floor.
+  if (/^(?:max\(12px, )?calc\(var\(--av-size\) \* \.?\d+\)\)?$/.test(v)) return true;
   if (!v.includes('var(--fs-')) return false;
   // The token already includes --font-scale. Multiplying again would double it.
   if (/var\(--font-scale/.test(v)) return false;
@@ -65,7 +65,7 @@ const decls = fontSizes(stripped);
 describe('type scale', () => {
   it('defines each step as calc(Npx * var(--font-scale)) and keeps the old names as aliases', () => {
     const root = stripped.match(/:root\s*\{([\s\S]*?)\}/)?.[1] ?? '';
-    for (const [name, px] of [['2xs', 12], ['xs', 13], ['sm', 14], ['md', 15], ['base', 16], ['lg', 18], ['xl', 23], ['display', 30]] as const) {
+    for (const [name, px] of [['2xs', 13], ['xs', 13], ['sm', 14], ['md', 15], ['base', 16], ['lg', 18], ['xl', 23], ['display', 30]] as const) {
       expect(root).toContain(`--fs-${name}: calc(${px}px * var(--font-scale, 1))`);
     }
     expect(root).toContain('--fs-title: var(--fs-lg)');

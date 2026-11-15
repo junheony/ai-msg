@@ -120,7 +120,7 @@
    ramp: code and the model line stay one and two steps under the body instead of shrinking on their own. */
 .chat .composer textarea { font-size: max(16px, var(--fs-base)); }
 @media (max-width: 720px) {
-  .chat { --fs-base: calc(15px * var(--font-scale, 1)); --fs-lg: calc(17px * var(--font-scale, 1)); --fs-sm: calc(13.5px * var(--font-scale, 1)); --fs-xs: calc(12.5px * var(--font-scale, 1)); }
+  .chat { --fs-base: calc(15px * var(--font-scale, 1)); --fs-lg: calc(17px * var(--font-scale, 1)); --fs-sm: calc(13.5px * var(--font-scale, 1)); --fs-xs: calc(13px * var(--font-scale, 1)); }
   .chat .msg.assistant > .markdown { line-height: 1.68; }
 }
 .chat .msg.assistant > .markdown :not(pre) > code { font-size: .88em; }

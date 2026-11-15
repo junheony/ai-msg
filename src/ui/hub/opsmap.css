@@ -239,7 +239,7 @@
 .om-assign { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 0 18px 12px 21px; min-width: 0; }
 .om-bot.problem .om-assign { box-shadow: inset 3px 0 0 var(--faint-ink); }
 .om-bot.problem.warn .om-assign { box-shadow: inset 3px 0 0 var(--amber); }
-.om-assign-l { font-size: var(--fs-sm, 0.85em); color: var(--ink-2, inherit); overflow-wrap: anywhere; min-width: 0; }
+.om-assign-l { font-size: var(--fs-sm, 14px); color: var(--ink-2, inherit); overflow-wrap: anywhere; min-width: 0; }
 .om-assign-l.running { color: var(--amber); }
 .om-assign-l.fixed { color: var(--ok, var(--faint-ink)); }
 .om-assign-l.blocked, .om-assign-l.bad { color: var(--bad, var(--amber)); }

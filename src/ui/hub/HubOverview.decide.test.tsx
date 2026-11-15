@@ -227,4 +227,17 @@ describe('개요: 지난 날짜 줄', () => {
     expect(audit!.getAttribute('data-old')).toBeNull();
     expect(audit!.textContent).toBe('사용량 감사 오늘 — 이상 없음');
   });
+
+  it('지난 일 is folded by default: three one-line rows, the rest behind 나머지 N건', async () => {
+    const settled = { by: 'later-work' as const, reason: '그 뒤 다른 작업이 이어서 다뤘어요' };
+    const past = [1, 2, 3, 4, 5].map((n) => appr(`p${n}`, { title: `배포 승인: 지난 카드 ${n}`, createdAt: ago(30 + n), settled } as Partial<ApprovalItem>));
+    const g = await home(ctlApi([...OWNER, ...past]));
+    const box = within(g).getByTestId('gl-past');
+    expect(box.querySelector('.gl-past-h')!.textContent).toContain('지난 일 5건');
+    expect(box.querySelectorAll(':scope > .gl-past-list > li')).toHaveLength(3);
+    const rest = box.querySelector('details')!;
+    expect(rest.open).toBe(false);
+    expect(rest.querySelector('summary')!.textContent).toBe('나머지 2건');
+    expect(rest.querySelectorAll('li')).toHaveLength(2);
+  });
 });

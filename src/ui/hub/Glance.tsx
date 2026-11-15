@@ -5,7 +5,7 @@ import { approveWhat, type DecideHeld } from './briefing';
 import { CtlConfirm } from './controls/Confirm';
 import type { ControlsFeed } from './controls/useControls';
 import type { ControlsState, RunItem } from './controls/types';
-import { firstShareOf, flowOf, GLANCE_DECIDE_MAX, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, type FlowRow, type OwnerDecide, type ResultGroup } from './glance';
+import { firstShareOf, flowOf, GLANCE_DECIDE_MAX, GLANCE_PAST_SHOWN, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, type FlowRow, type OwnerDecide, type PastDecide, type ResultGroup } from './glance';
 import './glance.css';
 
 /** Rows shown in 진행 중 before the fold. */
@@ -132,6 +132,10 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
     </li>
   );
 
+  const pastRow = (d: PastDecide) => (
+    <li key={d.item.id} title={`${d.text} — ${d.reason}`}><span className="gl-past-t">{d.text}</span><span className="gl-at"> · {relTime(d.item.createdAt, now)}</span><span className="gl-quiet"> · {d.reason}</span></li>
+  );
+
   return (
     <section className="gl" data-testid="ov-glance" aria-labelledby="gl-say">
       <h1 id="gl-say" className="gl-say" data-testid="gl-say">{say}</h1>
@@ -151,12 +155,14 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
               {st && <button type="button" className="gl-link" onClick={onOpenInbox}>승인함 전체</button>}
             </p>
             {decide.past.length > 0 && (
-              <details className="gl-fold gl-past" data-testid="gl-past">
-                <summary>지난 일 <b>{decide.past.length}</b>건 · 대화와 작업에서 이미 다뤄 여기서 뺐어요</summary>
-                <ul className="gl-past-list">{decide.past.map((d) => (
-                  <li key={d.item.id}><span className="gl-past-t">{d.text}<span className="gl-at"> · {relTime(d.item.createdAt, now)}</span></span><span className="gl-quiet">{d.reason}</span></li>
-                ))}</ul>
-              </details>
+              // 지난 일: folded by default — three one-line rows, the rest behind 나머지 N건 (owner 2026-11-15)
+              <div className="gl-past" data-testid="gl-past">
+                <p className="gl-past-h">지난 일 <b>{decide.past.length}</b>건 · 대화와 작업에서 이미 다뤄 여기서 뺐어요</p>
+                <ul className="gl-past-list">{decide.past.slice(0, GLANCE_PAST_SHOWN).map(pastRow)}</ul>
+                {decide.past.length > GLANCE_PAST_SHOWN && (
+                  <details className="gl-fold"><summary>나머지 {decide.past.length - GLANCE_PAST_SHOWN}건</summary><ul className="gl-past-list">{decide.past.slice(GLANCE_PAST_SHOWN).map(pastRow)}</ul></details>
+                )}
+              </div>
             )}
           </>
         )}

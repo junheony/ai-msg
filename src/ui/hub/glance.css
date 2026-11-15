@@ -1,12 +1,12 @@
-/* 한눈에 (2026-11-15): the top of the 개요. Owner sizes — the sentence 19px, key figures 17px bold, body 13.5px, labels
-   12px — in the lacquer tokens. Long lines wrap or ellipsize with 펼치기, never run under the next column. */
+/* 한눈에 (2026-11-15): the top of the 개요. Sizes follow the 2026-11-15 scale — the sentence 20/700, sections 16/700,
+   key figures 18 bold, body 14, labels 13, nothing under 12. Long lines wrap or ellipsize with 펼치기, never run under the next column. */
 .gl { display: grid; gap: 14px; margin-top: 18px; padding: 22px 24px 20px; border-radius: var(--r-panel, 16px); background: var(--panel); box-shadow: var(--raise); }
-.gl-say { margin: 0; font-family: inherit; font-size: 20px; font-weight: 600; line-height: 28px; color: var(--fg-strong, var(--fg)); letter-spacing: -.2px; }
+.gl-say { margin: 0; font-family: inherit; font-size: 20px; font-weight: 700; line-height: 28px; color: var(--fg-strong, var(--fg)); letter-spacing: -.2px; }
 
 .gl-owns { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .gl-own { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
 .gl-own:first-child { border-top: 0; padding-top: 2px; }
-.gl-share { min-width: 40px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.gl-share { min-width: 40px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .gl-share[data-share='실거래'] { color: #f0646a; }
 /* the one decision with the primary button (ALL-TABS 개요 P0-2) */
 .gl-own.pinned { padding: 10px 12px; border: 1px solid #5c9dff; border-radius: 8px; }
@@ -15,23 +15,25 @@
 .gl-link.quiet { font-size: 13px; color: #a6b0bd; text-decoration: none; }
 .gl-link.quiet:hover { text-decoration: underline; }
 .gl-sure { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; font-weight: 600; color: #f0646a; }
-.gl-own-t { margin: 0; min-width: 0; font-size: 14px; line-height: 1.45; color: var(--fg); overflow-wrap: anywhere; }
+.gl-own-t { margin: 0; min-width: 0; font-size: 14px; line-height: 1.5; color: var(--fg); overflow-wrap: anywhere; }
 .gl-why { display: block; margin-top: 2px; font-size: 13px; line-height: 1.45; color: var(--muted); }
-.gl-past summary b { font-size: 14px; font-weight: 700; color: var(--fg-strong, var(--fg)); }
-.gl-past-list { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
-.gl-past-list li { display: grid; gap: 2px; min-width: 0; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.gl-past-h { margin: 0; font-size: 13px; color: var(--muted); }
+.gl-past-h b { font-size: 14px; font-weight: 700; color: var(--fg-strong, var(--fg)); }
+.gl-past-list { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+/* one line per row, ellipsized — the full text is the row's title */
+.gl-past-list li { min-width: 0; font-size: 13px; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gl-past-t { color: var(--fg); }
-.gl-who { margin: 0; font-size: 12px; color: var(--muted); }
-.gl-own-t b { font-weight: 600; color: var(--fg-strong, var(--fg)); margin-right: 4px; }
-.gl-at { font-size: 12px; color: var(--faint); white-space: nowrap; }
+.gl-who { margin: 0; font-size: 13px; color: var(--muted); }
+.gl-own-t b { font-size: 15px; font-weight: 600; color: var(--fg-strong, var(--fg)); margin-right: 4px; }
+.gl-at { font-size: 13px; color: var(--faint); white-space: nowrap; }
 .gl-acts { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .gl-detail { grid-column: 2 / -1; display: grid; gap: 4px; padding: 8px 12px; border-radius: var(--r-row, 8px); background: color-mix(in srgb, var(--fg) 4%, transparent); font-size: 13px; line-height: 1.5; }
 .gl-detail p { margin: 0; overflow-wrap: anywhere; }
-.gl-raw, .gl-raw-list { font-size: 12px; color: var(--faint); overflow-wrap: anywhere; }
+.gl-raw, .gl-raw-list { font-size: 13px; color: var(--faint); overflow-wrap: anywhere; }
 .gl-raw-list { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 3px; }
 
 .gl-tally { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 4px 0 0; font-size: 13px; color: var(--muted); }
-.gl-tally b { font-size: 16px; font-weight: 700; color: var(--fg-strong, var(--fg)); margin: 0 1px; }
+.gl-tally b { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--fg-strong, var(--fg)); margin: 0 1px; }
 .gl-link { padding: 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .gl-quiet { color: var(--muted); font-size: 13px; }
 p.gl-quiet { margin: 0; }
@@ -50,41 +52,41 @@ p.gl-quiet { margin: 0; }
 .gl-part:first-child { padding-left: 0; }
 .gl-part:last-child { padding-right: 0; }
 .gl-part + .gl-part { box-shadow: inset 1px 0 0 var(--line); }
-.gl-part h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
-.gl-fig { font-size: 17px; font-weight: 700; color: var(--fg-strong, var(--fg)); margin-left: 2px; }
+.gl-part h2 { margin: 0; font-size: 16px; font-weight: 700; color: var(--fg-strong, var(--fg)); }
+.gl-fig { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--fg-strong, var(--fg)); margin-left: 2px; }
 .gl-fig.warn, .gl-nums .warn b { color: var(--warn); }
 
 .gl-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .gl-group, .gl-flow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; padding: 6px 0; border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
 .gl-list > li:first-child { border-top: 0; }
-.gl-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; margin: 0; font-size: 13.5px; line-height: 1.45; }
+.gl-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; margin: 0; font-size: 14px; line-height: 1.45; }
 .gl-line b { flex: none; font-weight: 600; color: var(--fg-strong, var(--fg)); }
-.gl-n { flex: none; font-size: 12px; color: var(--muted); }
+.gl-n { flex: none; font-size: 13px; color: var(--muted); }
 .gl-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
 .gl-flow .gl-at { grid-column: 1; }
 .gl-flow .cb-btn { grid-column: 2; grid-row: 1 / span 2; }
 .gl-flow.stalled .gl-line b { color: var(--warn); }
-.gl-more { padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--accent); cursor: pointer; }
+.gl-more { padding: 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--accent); cursor: pointer; }
 .gl-rows { grid-column: 1 / -1; display: grid; gap: 8px; margin: 6px 0 2px; padding: 0 0 0 10px; list-style: none; border-left: 2px solid var(--line); }
 .gl-rows > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; align-items: baseline; }
-.gl-rows .gl-sub { grid-column: 1 / -1; font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.gl-rows .gl-sub { grid-column: 1 / -1; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .gl-rows .cb-btn { grid-column: 1 / -1; justify-self: start; }
-.gl-what { padding: 0; border: 0; background: none; font: inherit; font-size: 13.5px; line-height: 1.45; text-align: left; color: var(--fg); cursor: pointer; overflow-wrap: anywhere; }
+.gl-what { padding: 0; border: 0; background: none; font: inherit; font-size: 14px; line-height: 1.45; text-align: left; color: var(--fg); cursor: pointer; overflow-wrap: anywhere; }
 .gl-what:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .gl-nums { display: grid; gap: 6px; margin: 0; }
 .gl-nums > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .gl-nums dt { font-size: 13px; color: var(--muted); }
-.gl-nums dd { margin: 0; font-size: 12px; color: var(--muted); }
-.gl-nums b { font-size: 17px; font-weight: 700; color: var(--fg-strong, var(--fg)); margin-right: 1px; }
+.gl-nums dd { margin: 0; font-size: 13px; color: var(--muted); }
+.gl-nums b { font-size: 18px; font-weight: 700; color: var(--fg-strong, var(--fg)); margin-right: 1px; }
 
-.gl-fold > summary { font-size: 12px; color: var(--muted); cursor: pointer; padding: 4px 0; }
+.gl-fold > summary { font-size: 13px; color: var(--muted); cursor: pointer; padding: 4px 0; }
 
 .ov .gl + .ov-three { margin-top: 18px; }
 /* 한 일 moved into 한눈에: 새는 곳 is the only answer left in the row, full width */
 .ov .gl + .ov-three.ov-rest, .ov .gl + .ov-three.ov-rest:has(.ov-decide-list) { grid-template-columns: minmax(0, 1fr); grid-template-areas: none; }
 .ov .gl + .ov-three.ov-rest > .ov-leaks { grid-area: auto; box-shadow: none; }
-.gl-hint { grid-column: 1 / -1; font-size: 12px; color: var(--faint); }
+.gl-hint { grid-column: 1 / -1; font-size: 13px; color: var(--faint); }
 #ov-fold-ops > .b { padding: 0; }
 
 @container (max-width: 760px) {

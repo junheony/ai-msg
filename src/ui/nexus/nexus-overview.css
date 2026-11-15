@@ -435,7 +435,7 @@
 .nxr .nx-ov .nxh-svg { display: block; width: 100%; height: auto; overflow: visible; }
 .nxr .nx-ov .nxh-svg .nxh-grid { stroke: var(--line); stroke-width: 1; }
 .nxr .nx-ov .nxh-svg .nxh-base { stroke: var(--line2); stroke-width: 1; }
-.nxr .nx-ov .nxh-svg .nxh-ax { fill: var(--muted); font-size: 11px; font-family: var(--sans); font-variant-numeric: tabular-nums; }
+.nxr .nx-ov .nxh-svg .nxh-ax { fill: var(--muted); font-size: 12px; font-family: var(--sans); font-variant-numeric: tabular-nums; }
 .nxr .nx-ov .nxh-svg rect.hit { fill: var(--hub-ok); }
 .nxr .nx-ov .nxh-svg rect.miss { fill: color-mix(in srgb, var(--muted) 55%, transparent); }
 .nxr .nx-ov .nxh-svg rect.wait { fill: url(#nxh-hatch); stroke: var(--line2); stroke-width: 1; }

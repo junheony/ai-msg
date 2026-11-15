@@ -56,7 +56,7 @@
   --shadow-lg: 0 12px 32px rgba(0, 0, 0, .4);
   /* Type scale. Each step already includes --font-scale (글자 크기; 보통 = 1.1),
      so a bare var(--fs-*) matches the same size everywhere. Old names are aliases. */
-  --fs-2xs: calc(12px * var(--font-scale, 1));
+  --fs-2xs: calc(13px * var(--font-scale, 1));
   --fs-xs: calc(13px * var(--font-scale, 1));
   --fs-sm: calc(14px * var(--font-scale, 1));
   --fs-md: calc(15px * var(--font-scale, 1)); /* sidebar session title only, so body stays larger */
@@ -2101,7 +2101,7 @@ button.hl-row-main:hover { background: var(--hover); }
 .row-avatar { --av-size: 28px; flex-shrink: 0; display: grid; place-items: center; width: var(--av-size); height: var(--av-size); border-radius: var(--r-full); background: var(--av, var(--avatar-8)); color: var(--avatar-glyph); line-height: 1; }
 .row-avatar-icon { display: block; width: 64%; height: 64%; }
 .avatar-mono { display: block; font-size: calc(var(--av-size) * .5); font-weight: 650; line-height: 1; letter-spacing: -.02em; text-align: center; white-space: nowrap; user-select: none; }
-.avatar-mono[data-len="2"] { font-size: calc(var(--av-size) * .38); letter-spacing: -.04em; }
+.avatar-mono[data-len="2"] { font-size: max(12px, calc(var(--av-size) * .38)); letter-spacing: -.04em; }
 .avatar-emoji { display: block; font-size: calc(var(--av-size) * .55); line-height: 1; user-select: none; }
 /* 직접 고르기: a transparent button over the avatar (beside the row's open button, never inside it). */
 .avatar-pick { position: absolute; z-index: 1; padding: 0; border: 0; border-radius: var(--r-full); background: transparent; cursor: pointer; }

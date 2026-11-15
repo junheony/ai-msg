@@ -37,7 +37,7 @@
 .hs-badge.tr-src-paper.bad { color: var(--hub-bad); background: var(--hub-bad-soft); }
 
 /* source names (Lab, SR / DCA) in front of the Korean titles, on the strip cards and the section heads */
-.tr-src-name { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: var(--r-sm, 6px); background: var(--mode-soft); color: var(--mode-ink); font-family: var(--hub-font); font-size: .82em; font-weight: 700; letter-spacing: .3px; vertical-align: 2px; white-space: nowrap; }
+.tr-src-name { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: var(--r-sm, 6px); background: var(--mode-soft); color: var(--mode-ink); font-family: var(--hub-font); font-size: max(12px, .875em); font-weight: 700; letter-spacing: .3px; vertical-align: 2px; white-space: nowrap; }
 
 /* the header's passive loading word in the Trading room (no button there) */
 .ph .tr-loading { color: var(--muted); }
