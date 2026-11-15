@@ -73,6 +73,11 @@ describe('한눈에 buttons over HTTP', () => {
     expect(st.glance.loop.held.map((b) => b.branch).sort()).toEqual(['fix/a-1115', 'fix/z']);
   });
 
+  it('state gives each hub bot its finished-run total (개요 HUD 레벨), and only the hub bots', async () => {
+    const st = (await (await fetch(`${base}/api/hub/ctl/state`, { headers: { cookie } })).json()) as { modes: Record<string, { doneTotal?: number }> };
+    for (const m of HUB_MODE_IDS) expect(st.modes[m]!.doneTotal, m).toBe(0);
+  });
+
   it('every button needs CSRF + confirm + JSON, like every control', async () => {
     for (const [p, b] of [['approvals/held1/merge', {}], ['approvals/held1/hold', {}], ['ask', { text: 'README 오타 고치기' }]] as const) {
       expect((await post(p, b, { 'x-msg-csrf': 'nope' })).status, p).toBe(403);

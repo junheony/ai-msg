@@ -31,7 +31,8 @@ export const routeText = (v: RouteVerdict) => [v.project ?? '프로젝트 미정
 export const APPROVAL_OLD_MS = 24 * 3600_000;
 export const isOldApproval = (a: Pick<ApprovalItem, 'createdAt'>, now: number): boolean => now - Date.parse(a.createdAt) > APPROVAL_OLD_MS;
 
-export interface ModeControls { locked: boolean; cwd: string | null; bot: string | null; pending: number }
+/** `doneTotal`: finished runs of this bot over every run (shared/run-hub-mode.ts) — the HUD level; absent = level hidden. */
+export interface ModeControls { locked: boolean; cwd: string | null; bot: string | null; pending: number; doneTotal?: number }
 
 export interface ControlsState {
   csrf: string;

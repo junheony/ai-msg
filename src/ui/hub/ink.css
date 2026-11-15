@@ -93,3 +93,23 @@
 /* G3 · no serif display face anywhere: the panels' own serif tokens read the sans */
 :root:root :is(.bl, .st, .ar) { --bl-serif: var(--font); --st-serif: var(--font); --ar-serif: var(--font); }
 :root:root .rs { --rs-serif: var(--font); }
+
+/* 개요 HUD (designer 03, 2026-11-16): deep page, grid, one glow, one ease, motion lengths, and the nine bot colours
+   (keys = HUB_MODE_IDS; hud.test.ts checks every one). Used by hud.css only. */
+:root {
+  --hud-bg-deep: #070b10;
+  --hud-grid: rgba(232, 237, 243, .03);
+  --hud-primary: #5c9dff;
+  --hud-on-primary: #06101f;
+  --hud-glow-card: 0 0 16px rgba(92, 157, 255, .18);
+  --hud-glow-dot: drop-shadow(0 0 12px rgba(92, 157, 255, .22));
+  --hud-ease: cubic-bezier(.22, 1, .36, 1);
+  --hud-spin: 1600ms;
+  --hud-breathe: 2400ms;
+  --hud-blink: 600ms;
+  --hud-tick: 240ms;
+  --hud-count: 400ms;
+  --hud-bot-msg: #72cede; --hud-bot-nexus: #bcb4f4; --hud-bot-trading: #eead89;
+  --hud-bot-video: #dfa9da; --hud-bot-game: #80d1b5; --hud-bot-ops: #d4bc79;
+  --hud-bot-updown: #abca8c; --hud-bot-quant: #91c3f6; --hud-bot-yapping: #f1a6b0;
+}

@@ -25,7 +25,7 @@ const AUTO = [appr('a1'), appr('a2', { title: '썸네일 문구 다듬기' }), a
 
 function ctlApi(pending: ApprovalItem[], extra: object = {}, runs: RunItem[] = [], over: Partial<CtlApi> = {}): CtlApi {
   const st = {
-    csrf: 'c'.repeat(64), home: '/home/u', lockedLabel: '해당 채팅에서만 승인', lockedModes: ['quant'], bots: [], suggested: 'claude', modes: {},
+    csrf: 'c'.repeat(64), home: '/home/u', lockedLabel: 'QUANT 채팅에서만 승인', lockedModes: ['quant'], bots: [], suggested: 'claude', modes: {},
     engines: [{ id: 'claude', label: 'Claude', available: true, limitedUntil: null, reason: null, quota: 'anthropic', detail: '' }],
     approvals: { pending, decided: [] },
     glance: { loop: { merged: ['feat/a', 'feat/b'], blocked: [{ branch: 'feat/c', why: 'tests failed' }], held: [{ branch: 'fix/entry-cards-1115', why: '오너 승인 필요' }], released: [] } },
@@ -51,20 +51,25 @@ describe('한눈에: 헤드라인 숫자와 오너 결정 목록', () => {
     const g = await home(ctlApi([...OWNER, ...AUTO, appr('q', { mode: 'quant', locked: 'mode quant' })]));
     const rows = within(g).getByTestId('gl-decide').querySelectorAll('[data-decide]');
     expect([...rows].map((r) => r.getAttribute('data-decide'))).toEqual(['login', 'deploy', 'held']);
-    expect(screen.getByTestId('gl-say').textContent).toBe(`정하실 일 ${rows.length}건 — 로그인 1건부터 보세요`);
+    expect(screen.getByTestId('gl-say').textContent).toBe(`정하실 일 ${rows.length}건, 로그인 1건부터 보세요`);
     expect(screen.getByTestId('gl-say').nextElementSibling).toBe(screen.getByTestId('gl-decide'));
     // the rest is a count, never a second list
     expect(screen.getByTestId('gl-tally').textContent).toContain('자동 처리 3건');
     expect(screen.getByTestId('gl-tally').textContent).toContain('해당 채팅에서 정함 1건');
     // no id, path or branch on the line itself
     expect(rows[2]!.querySelector('.gl-own-t')!.textContent).not.toContain('fix/entry-cards-1115');
-    // one primary button: only the pinned first card has 승인; the others show 보기 and approve inside it
-    expect(rows[0]!.classList.contains('pinned')).toBe(true);
+    // one primary button: only the pinned quest card has 승인; the others show 보기 and approve inside it
+    expect(rows[0]!.getAttribute('data-testid')).toBe('hud-quest');
     expect(within(rows[0] as HTMLElement).getByRole('button', { name: '승인' })).toBeTruthy();
-    expect(g.querySelectorAll('.gl-decide .cb-btn.solid').length).toBe(1);
+    expect(g.querySelectorAll('.gl-decide .hud-btn.primary').length).toBe(1);
     expect(within(rows[2] as HTMLElement).queryByRole('button', { name: '머지 승인' })).toBeNull();
     fireEvent.click(within(rows[2] as HTMLElement).getByRole('button', { name: '보기' }));
     expect(within(rows[2] as HTMLElement).getByRole('button', { name: '머지 승인' })).toBeTruthy();
+    // T1/T4 (HUD): the headline, the quest + 나머지 tiles and the loop ring's 감지 count the same rows
+    const tiles = [...g.querySelectorAll('.hud-rest .tile b')].reduce((n, b) => n + Number(b.textContent), 0);
+    expect(1 + tiles).toBe(rows.length);
+    expect(g.querySelector('[data-testid="hud-loop"] [data-stage="감지"] b')!.textContent).toBe(String(rows.length));
+    expect(g.querySelector('[data-testid="hud-loop-auto"]')!.textContent).toBe('3');
   });
 
   it('nothing for the owner: the sentence says so and the agents\' cards stay a number', async () => {
@@ -109,13 +114,11 @@ describe('한눈에: 버튼', () => {
     await waitFor(() => expect(decide).toHaveBeenCalledWith('deploy', 'approve', ''));
   });
 
-  it('one requester for every row is said once above the list, not on each row (ALL-TABS 개요 P0-3)', async () => {
+  it('the requester is the bot glyph on the quest card, never a name repeated on each row (HUD; ALL-TABS 개요 P0-3)', async () => {
     await home(ctlApi([appr('d1', { title: '배포 승인: 하나', createdAt: ago(1) }), appr('d2', { title: '배포 승인: 둘', createdAt: ago(2) })]));
-    const who = screen.getByTestId('gl-who').textContent!;
-    expect(who).toMatch(/^모두 .+ 요청$/);
-    const name = who.replace(/^모두 /, '').replace(/ 요청$/, '');
-    for (const r of screen.getByTestId('gl-decide').querySelectorAll('.gl-own-t')) expect(r.textContent).not.toContain(name);
-    expect(screen.getByTestId('gl-say').textContent).toBe('정하실 일 2건 — 모두 배포 요청이에요');
+    expect(screen.getByTestId('hud-quest').querySelector('.q-meta .hud-glyph')).toBeTruthy();
+    for (const r of screen.getByTestId('gl-decide').querySelectorAll('.gl-own-t, .q-title')) expect(r.textContent).not.toMatch(/영상 스튜디오|shorts-bot/);
+    expect(screen.getByTestId('gl-say').textContent).toBe('정하실 일 2건, 모두 배포 요청이에요');
   });
 
   it('보류 takes the card off the list at once, records it on the server, and 다시 꺼내기 brings it back', async () => {
@@ -123,9 +126,10 @@ describe('한눈에: 버튼', () => {
     await home(ctlApi(OWNER, {}, [], { holdApproval }));
     const row = screen.getByTestId('gl-decide').querySelector('[data-decide="login"]') as HTMLElement;
     fireEvent.click(within(row).getByRole('button', { name: '보류' }));
-    expect(holdApproval).toHaveBeenCalledWith('login');
+    // the pinned card fades out first (320ms), then leaves
+    await waitFor(() => expect(holdApproval).toHaveBeenCalledWith('login'));
     expect(screen.getByTestId('gl-decide').querySelector('[data-decide="login"]')).toBeNull();
-    expect(screen.getByTestId('gl-say').textContent).toBe('정하실 일 2건 — 배포 1건부터 보세요');
+    expect(screen.getByTestId('gl-say').textContent).toBe('정하실 일 2건, 배포 1건부터 보세요');
     fireEvent.click(within(screen.getByTestId('gl-tally')).getByRole('button', { name: '다시 꺼내기' }));
     expect(screen.getByTestId('gl-decide').querySelector('[data-decide="login"]')).toBeTruthy();
   });
@@ -138,28 +142,25 @@ describe('한눈에: 버튼', () => {
     expect(row.querySelector('.gl-detail')!.textContent).not.toContain('held');
   });
 
-  it('실거래 승인 never goes in one press: the confirm button waits for the checkbox', async () => {
+  it('실거래 is never approved on the 개요 (buttonsOf, the Telegram rule): 열어서 정하기 opens the lock line and the terminal', async () => {
     const decide = vi.fn(async () => {});
     const live = appr('live', { from: 'quant-bot', mode: 'msg', title: '실거래 전환 승인: 업다운 봇', createdAt: ago(0.5) });
     await home(ctlApi([live, ...OWNER], {}, [], { decide }));
     const row = screen.getByTestId('gl-decide').querySelector('[data-decide="live"]') as HTMLElement;
-    expect(row.querySelector('.gl-share')!.textContent).toBe('실거래');
-    fireEvent.click(within(row).getByRole('button', { name: '승인' }));
-    const dialog = await screen.findByRole('alertdialog');
-    const go = within(dialog).getByRole('button', { name: '승인' }) as HTMLButtonElement;
-    expect(go.disabled).toBe(true);
-    fireEvent.click(go);
+    expect(row.getAttribute('data-locked')).toBe('1');
+    expect(row.querySelector('.chip')!.textContent).toContain('실거래');
+    expect(within(row).queryByRole('button', { name: '승인' })).toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: '열어서 정하기' }));
+    expect(row.querySelector('.q-lock')!.textContent).toBe('실거래는 터미널에서만');
+    expect(within(row).queryByRole('button', { name: '승인' })).toBeNull();
     expect(decide).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole('checkbox'));
-    expect(go.disabled).toBe(false);
-    fireEvent.click(go);
-    await waitFor(() => expect(decide).toHaveBeenCalledWith('live', 'approve', ''));
   });
 
   it('바로 시키기 sends one line to the ask route and re-reads so the job shows in 진행 중', async () => {
     const ask = vi.fn(async () => ({ record: {}, say: '영상 탭에 작업으로 넘겼어요', mode: 'video' }));
     const api = ctlApi([], {}, [], { ask } as unknown as Partial<CtlApi>);
     await home(api);
+    fireEvent.click(screen.getByRole('button', { name: '시키기' }));
     const box = screen.getByTestId('gl-ask');
     fireEvent.change(within(box).getByRole('textbox'), { target: { value: '쇼츠 썸네일 3개 다시 뽑아줘' } });
     const before = (api.runs as ReturnType<typeof vi.fn>).mock.calls.length;
@@ -172,6 +173,7 @@ describe('한눈에: 버튼', () => {
   it('a refused ask says the server\'s words and keeps the line', async () => {
     const ask = vi.fn(async () => { throw new Error('실주문은 버튼으로 할 수 없어요'); });
     await home(ctlApi([], {}, [], { ask } as unknown as Partial<CtlApi>));
+    fireEvent.click(screen.getByRole('button', { name: '시키기' }));
     const box = screen.getByTestId('gl-ask');
     fireEvent.change(within(box).getByRole('textbox'), { target: { value: '실주문 넣어' } });
     fireEvent.click(within(box).getByRole('button', { name: '시키기' }));

@@ -340,7 +340,8 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
       {status && (
         <>
           <Glance st={st} feed={ctl?.feed ?? null} runs={runs} now={now} held={held} onHold={hold} onUnhold={unhold}
-            onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} onOpenInbox={() => openFold('ov-fold-inbox')} />
+            onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} onOpenInbox={() => openFold('ov-fold-inbox')}
+            modes={modes} game={game} onOpenMode={(m) => onOpenMode(m as HubModeKey)} />
           <div className="ov-three ov-rest">
             <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} waits={st?.waits ?? []} now={now} act={leakAct} reportOf={reportOf} onNext={onNext} st={st} />
           </div>

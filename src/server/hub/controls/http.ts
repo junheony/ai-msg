@@ -25,6 +25,8 @@ import { engineStates, isClaudeModel, isEngine, scanOpenAiLimit, suggestEngine, 
 import { forbiddenAsk, isLockedMode, LOCKED_LABEL, LOCKED_MODES } from './guard';
 import { readHold as readMergeHold, readReleased, releaseHold } from './autopilot-hold';
 import { heldMergeBranch } from '../../../shared/owner-share';
+import { doneTotals, hubModeOf } from '../../../shared/run-hub-mode';
+import type { HubModeId } from '../../../shared/hub-types';
 import { createHumanizer, tabLabel, type HumanInput, type Humanizer } from './human';
 import { JobError, MODE_BOT, type createBotTasks, type JobsService, type RunItem } from './jobs';
 import type { LoopService } from './loop';
@@ -275,12 +277,15 @@ export function createControls(deps: ControlsDeps) {
   }
 
   async function state() {
-    const [approvalsRaw, held, eng, bots, loop, weekly] = await Promise.all([deps.approvals.list().then(markSettled).then(humanCards), readHeld(deps.root), engines(), deps.tasks.bots(), deps.loop ? deps.jobs.list().catch(() => undefined).then((runs) => deps.loop!.status(runs)).catch(() => null) : null, deps.weekly ? deps.weekly().catch(() => null) : null]);
+    const [approvalsRaw, held, eng, bots, allRuns, weekly] = await Promise.all([deps.approvals.list().then(markSettled).then(humanCards), readHeld(deps.root), engines(), deps.tasks.bots(), deps.jobs.list(Number.MAX_SAFE_INTEGER).catch(() => undefined), deps.weekly ? deps.weekly().catch(() => null) : null]);
+    // 루프 reads the newest 80 as before; 봇 레벨 (doneTotal) counts every finished run the server can see
+    const loop = deps.loop ? await deps.loop.status(allRuns?.slice(0, 80)).catch(() => null) : null;
+    const done = allRuns ? doneTotals(allRuns) : null;
     const approvals = { ...approvalsRaw, held };
     const cardView = await cards.view().catch(() => null);
     // 새는 곳 rows that only wait on an open owner decision or a set time (hold.ts), dropped once that is settled
     const waits = openWaits(await readHold(deps.root), new Set(approvals.pending.map((a) => a.id)), now());
-    const modes = Object.fromEntries(deps.modes.map((m) => [m, { locked: isLockedMode(m), cwd: deps.jobs.defaultCwd(m), bot: MODE_BOT[m] ?? null, pending: approvals.pending.filter((a) => a.mode === m).length }]));
+    const modes = Object.fromEntries(deps.modes.map((m) => [m, { locked: isLockedMode(m), cwd: deps.jobs.defaultCwd(m), bot: MODE_BOT[m] ?? null, pending: approvals.pending.filter((a) => a.mode === m).length, ...(done && hubModeOf(m) === m ? { doneTotal: done[m as HubModeId] ?? 0 } : {}) }]));
     const glance = { loop: await glanceLoop().catch(() => null), tgSync: deps.tgSync?.() ?? null };
     return { csrf, home: deps.home, lockedLabel: LOCKED_LABEL, lockedModes: LOCKED_MODES, approvals, engines: eng, suggested: suggestEngine(eng), modes, bots, loop, weekly, cards: cardView, waits, glance };
   }

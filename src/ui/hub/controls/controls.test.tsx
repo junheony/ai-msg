@@ -18,7 +18,7 @@ vi.mock('../sr/api', () => ({ liveSrApi: { sr: async () => { throw new Error('of
 
 const T = Date.parse('2026-11-02T03:00:00Z');
 const feed: HubFeed = { status: hubStatusFixture(T), error: null, fetchedAt: T, loading: false, refresh: () => {} };
-const LOCK = 'QUANT/해당 채팅에서만 승인';
+const LOCK = 'QUANT 채팅에서만 승인';
 
 // One timestamp for every fixture: with per-call Date.now() the two rows differ by a millisecond on a slow run and the order flips.
 const APPR_AT = new Date(Date.now() - 10 * 60_000).toISOString();
@@ -84,7 +84,7 @@ describe('hub controls on the 개요', () => {
     const block = await screen.findByTestId('gl-decide');
     const rows = await waitFor(() => { const r = block.querySelectorAll('[data-decide]'); if (r.length !== 1) throw new Error('rows'); return r; });
     expect([...rows].map((r) => r.getAttribute('data-decide'))).toEqual(['lg']);
-    expect(screen.getByTestId('gl-say').textContent).toBe('정하실 일 1건 — 로그인 요청이에요');
+    expect(screen.getByTestId('gl-say').textContent).toBe('정하실 일 1건, 로그인 요청이에요');
     // a1 (an upload) and pr1 (an agent's merge) are the agents' to carry on; tr1 is decided in its chat
     expect(screen.getByTestId('gl-tally').textContent).toContain('자동 처리 2건');
     expect(screen.getByTestId('gl-tally').textContent).toContain('해당 채팅에서 정함 1건');
@@ -94,7 +94,7 @@ describe('hub controls on the 개요', () => {
     fireEvent.click(within(rows[0] as HTMLElement).getByRole('button', { name: '승인' }));
     await waitFor(() => expect(calls).toContain('decide lg approve'));
     fireEvent.click(within(block.querySelector('[data-decide="lg"]') as HTMLElement).getByRole('button', { name: '보류' }));
-    expect(block.querySelector('[data-decide="lg"]')).toBeNull();
+    await waitFor(() => expect(block.querySelector('[data-decide="lg"]')).toBeNull());
     expect(screen.getByTestId('gl-tally').textContent).toContain('보류 1건');
     expect(calls.filter((c) => c.startsWith('decide'))).toEqual(['decide lg approve']);
     localStorage.clear();
@@ -108,7 +108,7 @@ describe('hub controls on the 개요', () => {
     view(api, 'home');
     const row = await waitFor(() => { const r = screen.getByTestId('gl-decide').querySelector('[data-decide="lg"]'); if (!r) throw new Error('row'); return r as HTMLElement; });
     expect(row.textContent).not.toContain('승인하면');
-    fireEvent.click(within(row).getByRole('button', { name: '다시 보기' }));
+    fireEvent.click(within(row).getByRole('button', { name: '왜 정하셔야 하는지 보기' }));
     expect(row.textContent).toContain('승인하면 결정이 기록되고');
     localStorage.clear();
   });
@@ -181,7 +181,7 @@ describe('hub controls on the 개요', () => {
     const { api, calls } = fakeApi(s);
     view(api, 'home');
     const block = await screen.findByTestId('gl-decide');
-    await waitFor(() => expect([...block.querySelectorAll('.gl-owns > [data-decide]')].map((r) => r.getAttribute('data-decide'))).toEqual(['a1', 'o1']));
+    await waitFor(() => expect([...block.querySelectorAll('[data-decide]')].map((r) => r.getAttribute('data-decide'))).toEqual(['a1', 'o1']));
     const inbox = await screen.findByTestId('approval-inbox');
     expect(inbox.textContent).toContain('결정할 것 1건 · 오래됨 2건');
     const fold = within(inbox).getByTestId('approval-old-fold') as HTMLDetailsElement;

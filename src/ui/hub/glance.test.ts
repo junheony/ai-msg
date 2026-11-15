@@ -47,7 +47,7 @@ describe('한눈에 > 오너 결정 필요', () => {
   it('the headline number is the length of the list under it', () => {
     const d = ownerDecisionsOf(ctl(pending), {})!;
     const line = glanceHeadline({ decide: d.items.length, first: firstShareOf(d.items), stalled: 0, results: 0, moving: 0 });
-    expect(line).toBe(`정하실 일 ${d.items.length}건 — 로그인 1건부터 보세요`);
+    expect(line).toBe(`정하실 일 ${d.items.length}건, 로그인 1건부터 보세요`);
     expect(d.items).toHaveLength(4);
   });
 
@@ -59,8 +59,8 @@ describe('한눈에 > 오너 결정 필요', () => {
     ]), {})!;
     expect(d.items.map((x) => x.item.id)).toEqual(['live1', 'live2', 'dep']);
     expect(firstShareOf(d.items)).toEqual({ share: '실거래', n: 2 });
-    expect(glanceHeadline({ decide: d.items.length, first: firstShareOf(d.items), stalled: 0, results: 0, moving: 0 })).toBe('정하실 일 3건 — 실거래 2건부터 보세요');
-    expect(glanceHeadline({ decide: 2, first: { share: '배포', n: 2 }, stalled: 0, results: 0, moving: 0 })).toBe('정하실 일 2건 — 모두 배포 요청이에요');
+    expect(glanceHeadline({ decide: d.items.length, first: firstShareOf(d.items), stalled: 0, results: 0, moving: 0 })).toBe('정하실 일 3건, 실거래 2건부터 보세요');
+    expect(glanceHeadline({ decide: 2, first: { share: '배포', n: 2 }, stalled: 0, results: 0, moving: 0 })).toBe('정하실 일 2건, 모두 배포 요청이에요');
   });
 
   it('a 머지 승인 필요 card from anyone but msg-autopilot is not a held branch', () => {

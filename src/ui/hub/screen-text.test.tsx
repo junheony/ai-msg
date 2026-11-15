@@ -36,7 +36,7 @@ const run = (i: number, title: string, o: Partial<RunItem> = {}): RunItem => ({
 function state(): ControlsState {
   const modes = Object.fromEntries(['msg', 'nexus', 'trading', 'video', 'game', 'ops', 'updown', 'quant', 'yapping'].map((m) => [m, { locked: m === 'trading' || m === 'quant', cwd: null, bot: null, pending: 0 }]));
   return {
-    csrf: 'c'.repeat(64), home: '/home/u', lockedLabel: '해당 채팅에서만 승인', lockedModes: ['trading', 'quant'], bots: [], suggested: 'claude', modes,
+    csrf: 'c'.repeat(64), home: '/home/u', lockedLabel: 'QUANT 채팅에서만 승인', lockedModes: ['trading', 'quant'], bots: [], suggested: 'claude', modes,
     engines: [{ id: 'claude', label: 'Claude', available: true, limitedUntil: null, reason: null, quota: 'anthropic', detail: '' }],
     approvals: {
       pending: [

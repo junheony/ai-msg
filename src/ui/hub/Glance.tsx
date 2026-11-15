@@ -1,12 +1,17 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import type { HubGame, HubMode, HubModeId } from '../../shared/hub-types';
 import { isTechnical, plain } from './plain';
 import { relTime } from './time';
 import { approveWhat, type DecideHeld } from './briefing';
 import { CtlConfirm } from './controls/Confirm';
 import type { ControlsFeed } from './controls/useControls';
 import type { ControlsState, RunItem } from './controls/types';
-import { firstShareOf, flowOf, GLANCE_DECIDE_MAX, GLANCE_PAST_SHOWN, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, tgSyncOf, type AutoRow, type FlowRow, type OwnerDecide, type PastDecide, type ResultGroup } from './glance';
+import { firstShareOf, flowOf, GLANCE_PAST_SHOWN, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, tgSyncOf, type AutoRow, type FlowRow, type OwnerDecide, type PastDecide, type ResultGroup } from './glance';
+import { BOT_LOOK, botsOf, primaryOf, questRestOf, RISK_WORD, tickerOf, topicOf, UNDO, xpRowsOf, type TickRow } from './hud';
+import { DoneGauge, HudStrip, Ic, LiveTicker, LoopRing, QuestRest, SHARE_ICON, StreakChip, XpBars, BotGlyph } from './HudParts';
+import { hubModeOf } from '../../shared/run-hub-mode';
 import './glance.css';
+import './hud.css';
 
 /** Rows shown in 진행 중 before the fold. */
 const MOVING_SHOWN = 3;
@@ -26,8 +31,10 @@ type Ask =
  * owner's decisions right under it, then what finished, what is moving or stuck, and the merge loop — every button on the
  * row it acts on. Without controls (a tailnet guest, an older server) it reads the same and shows no buttons.
  */
-export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, onNext, onOpenInbox }: {
+export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, onNext, onOpenInbox, modes = [], game = null, onOpenMode }: {
   st: ControlsState | null; feed: ControlsFeed | null; runs: RunItem[] | null; now: number;
+  /** HUD (2026-11-16): the nine bot rings, the no-incident week, and where a bot's avatar opens. */
+  modes?: readonly HubMode[]; game?: HubGame | null; onOpenMode?: (mode: string) => void;
   held: DecideHeld; onHold: (id: string) => void; onUnhold: () => void;
   onReport: (runId: string) => void; onNext: ((runId: string) => void) | null; onOpenInbox: () => void;
 }) {
@@ -39,15 +46,32 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
   const loop = loopHealthOf(st?.glance?.loop);
   const resultN = results.reduce((n, g) => n + g.rows.length, 0);
   const say = glanceHeadline({ decide: decide ? decide.items.length : null, first: decide ? firstShareOf(decide.items) : null, stalled: flow.stalled.length, results: resultN, moving: flow.moving.length });
-  // ALL-TABS 개요 P0-3: one requester for every row (usually MSG 터미널) is said once above the list, not on each row
-  const oneWho = decide && decide.items.length > 1 && decide.items.every((d) => d.who === decide.items[0]!.who) ? decide.items[0]!.who : null;
+  const bots = useMemo(() => botsOf(modes, flow.moving, decide?.items ?? []), [modes, flow.moving, decide]);
+  const rest = useMemo(() => questRestOf(decide?.items ?? []), [decide]);
+  const ticks = useMemo(() => tickerOf(results, flow), [results, flow]);
+  const xpRows = useMemo(() => xpRowsOf(results, (id: HubModeId) => st?.modes[id]?.doneTotal), [results, st]);
+  const [restOpen, setRestOpen] = useState(false);
+  const [askOpen, setAskOpen] = useState(false);
+  /** The pinned card that was just handled: it fades out (320ms) before the list moves up. */
+  const [leaving, setLeaving] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2400); return () => clearTimeout(t); }, [toast]);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [note, setNote] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [sure, setSure] = useState(false);
+  const [more, setMore] = useState(false);
   const done = (text: string) => { setNote({ tone: 'ok', text }); feed?.refresh(); };
 
-  const hold = (id: string) => {
+  /** Fade the pinned card, then let the next one slide up (no wait under reduced motion). */
+  const leave = (id: string, then: () => void) => {
+    const still = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (still || decide?.items[0]?.item.id !== id) { then(); return; }
+    setLeaving(id);
+    setTimeout(() => { setLeaving(null); then(); }, 320);
+  };
+  const hold = (id: string) => leave(id, () => holdNow(id));
+  const holdNow = (id: string) => {
     onHold(id);
     // the server only records who put it aside and when; the list is the owner's own
     api?.holdApproval?.(id).catch(() => undefined);
@@ -62,6 +86,8 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
     if (d.branch && api.mergeApprove) { const r = await api.mergeApprove(d.item.id); done(plain(r.say)); return; }
     await api.decide(d.item.id, 'approve', '');
     done('승인을 기록했어요. 기다리던 작업이 이어서 해요');
+    // the promise only: XP lands when the run it starts closes DONE (hud.ts xpOf), never on the press
+    setToast('+10 XP 예정 · 작업이 끝나면 붙어요');
   };
   const rerun = async (r: FlowRow) => {
     if (!api?.cardAct) return;
@@ -80,27 +106,61 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
   // the others open with a ghost 보기 and their approve lives in that detail. 보류·다시 보기 are text links.
   // Anything but a login goes through the confirm; 실거래 also needs the checkbox ticked there.
   const askOrApprove = (d: OwnerDecide) => (d.weighty || d.branch ? setAsk({ kind: 'approve', d }) : void approve(d).catch((e) => setNote({ tone: 'bad', text: errText(e, '승인하지 못했어요') })));
-  const approveBtn = (d: OwnerDecide) => api && <button type="button" className="cb-btn solid" data-glance-act={d.branch ? 'merge' : 'approve'} onClick={() => askOrApprove(d)}>{d.branch ? '머지 승인' : '승인'}</button>;
-  const decideRow = (d: OwnerDecide, i: number) => {
+  // IMPLEMENT §0: one rule with Telegram — what buttonsOf opens (삭제·실거래·키·hook·owner-only words) has no approve here
+  const approveBtn = (d: OwnerDecide) => api && primaryOf(d) === 'decide' && <button type="button" className="hud-btn primary" data-glance-act={d.branch ? 'merge' : 'approve'} onClick={() => askOrApprove(d)}>{d.branch ? '머지 승인' : '승인'}</button>;
+  const detailOf = (d: OwnerDecide, locked: boolean) => (
+    <div className="gl-detail q-sheet" data-testid="q-sheet">
+      {locked && <p className="q-lock"><Ic n="lock" />{topicOf(d.share)} 터미널에서만</p>}
+      <p className="gl-why" data-testid="gl-why">{d.why}</p>
+      {!locked && <p>{d.branch ? '승인하면 묶어 둔 변경을 풀어요. 다음 자동 점검 때 검사를 다시 통과하면 main 에 합쳐요.' : approveWhat(d)}</p>}
+      {d.detail && <p className="gl-quiet">{d.detail}</p>}
+      {d.branch && <p className="gl-raw">브랜치 {d.branch}</p>}
+      {locked && onOpenMode && <span className="gl-acts start"><button type="button" className="hud-btn ghost" data-glance-act="terminal" onClick={() => onOpenMode('msg')}>터미널 열기</button></span>}
+    </div>
+  );
+  /** The one quest: kind and risk, who asked and when, the title, undo and reward chips, one primary button. */
+  const questPin = (d: OwnerDecide) => {
     const id = `d:${d.item.id}`;
-    const pinned = i === 0;
+    const locked = primaryOf(d) === 'open';
+    const askBot: HubModeId = hubModeOf(d.item.mode) ?? 'msg';
+    const u = UNDO[d.share];
     return (
-      <li key={d.item.id} className={`gl-own${pinned ? ' pinned' : ''}`} data-decide={d.item.id}>
-        <span className="gl-share" data-share={d.share}>{d.share}</span>
-        <p className="gl-own-t">{!oneWho && <b>{d.who}</b>}{!oneWho && ' '}{d.text}<span className="gl-at"> · {relTime(d.item.createdAt, now)}</span><span className="gl-why" data-testid="gl-why">{d.why}</span></p>
-        <span className="gl-acts">
-          {pinned ? approveBtn(d) : <button type="button" className="cb-btn" data-glance-act="review" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>보기</button>}
-          {api && <button type="button" className="gl-link quiet" data-glance-act="hold" onClick={() => hold(d.item.id)}>보류</button>}
-          {pinned && <button type="button" className="gl-link quiet" data-glance-act="review" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>다시 보기</button>}
+      <article key={d.item.id} className={`quest r-${u.risk}${leaving === d.item.id ? ' q-leave' : ''}`} data-decide={d.item.id} data-testid="hud-quest" data-locked={locked ? '1' : '0'}>
+        <span className="br" aria-hidden="true" /><span className="q-risk-bar" aria-hidden="true" />
+        <p className="q-top">
+          <span className={`chip r-${u.risk}`}><Ic n={SHARE_ICON[d.share]} />{d.share} {RISK_WORD[u.risk]}</span>
+          <span className="q-meta"><BotGlyph bot={askBot} /><span>{BOT_LOOK[askBot].label}</span><span>{relTime(d.item.createdAt, now)}</span></span>
+          <button type="button" className="icon-btn" data-glance-act="review" aria-expanded={open === id} aria-label="왜 정하셔야 하는지 보기" onClick={() => setOpen(open === id ? null : id)}><Ic n="info" /></button>
+        </p>
+        <h2 className="q-title" title={d.text}>{d.text}</h2>
+        <p className="q-chips">
+          <span className={`chip${u.risk === 'high' ? ' r-high' : ''}`}>{u.undo}</span>
+          <span className="chip xpchip"><Ic n="xp" />완료 시 +10 XP</span>
+          {locked && <span className="chip lockchip" title="직접 열어서 정하기" aria-label="승인 잠김"><Ic n="lock" /></span>}
+        </p>
+        <span className="q-act">
+          {locked
+            ? <button type="button" className="hud-btn primary" data-glance-act="open" aria-expanded={open === id} title="직접 열어서 정하기" onClick={() => setOpen(open === id ? null : id)}>열어서 정하기</button>
+            : approveBtn(d)}
+          {api && <button type="button" className="hud-btn text" data-glance-act="hold" onClick={() => hold(d.item.id)}>보류</button>}
         </span>
-        {open === id && (
-          <div className="gl-detail">
-            <p>{d.branch ? '승인하면 묶어 둔 변경을 풀어요. 다음 자동 점검 때 검사를 다시 통과하면 main 에 합쳐요.' : approveWhat(d)}</p>
-            {d.detail && <p className="gl-quiet">{d.detail}</p>}
-            {d.branch && <p className="gl-raw">브랜치 {d.branch}</p>}
-            {!pinned && api && <span className="gl-acts start">{approveBtn(d)}</span>}
-          </div>
-        )}
+        {open === id && detailOf(d, locked)}
+      </article>
+    );
+  };
+  /** A decision in the 나머지 sheet: one line, 보기 opens its reasons (and its approve, by the same rule). */
+  const decideRow = (d: OwnerDecide) => {
+    const id = `d:${d.item.id}`;
+    const locked = primaryOf(d) === 'open';
+    return (
+      <li key={d.item.id} className="gl-own" data-decide={d.item.id}>
+        <span className="gl-share" data-share={d.share}>{d.share}</span>
+        <p className="gl-own-t" title={d.text}>{d.text}<span className="gl-at"> · {relTime(d.item.createdAt, now)}</span></p>
+        <span className="gl-acts">
+          <button type="button" className="hud-btn ghost" data-glance-act="review" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>보기</button>
+          {api && <button type="button" className="hud-btn text" data-glance-act="hold" onClick={() => hold(d.item.id)}>보류</button>}
+        </span>
+        {open === id && <>{detailOf(d, locked)}{!locked && api && <span className="gl-acts start">{approveBtn(d)}</span>}</>}
       </li>
     );
   };
@@ -146,17 +206,23 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
   );
 
   return (
-    <section className="gl" data-testid="ov-glance" aria-labelledby="gl-say">
+    <section className="gl hud" data-testid="ov-glance" aria-labelledby="gl-say">
+      <HudStrip bots={bots} onOpen={(m) => onOpenMode?.(m)} ask={api?.ask && st ? <button type="button" className="hud-btn ghost hud-ask-btn" aria-expanded={askOpen} onClick={() => setAskOpen(!askOpen)}><Ic n="send" /><span>시키기</span></button> : null} />
+      {askOpen && api?.ask && st && <AskBox ask={api.ask} onDone={(t) => { setAskOpen(false); done(t); }} />}
       <h1 id="gl-say" className="gl-say" data-testid="gl-say">{say}</h1>
 
-      <div className="gl-decide" data-testid="gl-decide" aria-label="오너 결정 필요">
+      <div className="gl-decide hud-quests" data-testid="gl-decide" aria-label="오너 결정 필요">
         {!decide ? <p className="gl-quiet">승인 요청을 읽지 못했어요.</p> : (
           <>
-            {oneWho && <p className="gl-who" data-testid="gl-who">모두 {oneWho} 요청</p>}
-            {decide.items.length > 0 && <ul className="gl-owns">{decide.items.slice(0, GLANCE_DECIDE_MAX).map((d, i) => decideRow(d, i))}</ul>}
-            {decide.items.length > GLANCE_DECIDE_MAX && (
-              <details className="gl-fold"><summary>나머지 {decide.items.length - GLANCE_DECIDE_MAX}건</summary><ul className="gl-owns">{decide.items.slice(GLANCE_DECIDE_MAX).map((d, i) => decideRow(d, GLANCE_DECIDE_MAX + i))}</ul></details>
-            )}
+            {decide.items[0] ? questPin(decide.items[0]) : <p className="quest-none">지금은 정하실 일이 없어요</p>}
+            <QuestRest rest={rest} open={restOpen} onToggle={() => setRestOpen(!restOpen)} />
+          </>
+        )}
+        {decide && (
+          // 나머지: the other decisions, the tally, Telegram sync and 지난 일 — only here, folded until asked
+          <details className="hud-sheet" id="gl-rest-sheet" data-testid="gl-rest" open={restOpen} onToggle={(e) => setRestOpen((e.currentTarget as HTMLDetailsElement).open)}>
+            <summary className="sr-only">나머지 보기</summary>
+            {decide.items.length > 1 && <ul className="gl-owns">{decide.items.slice(1).map(decideRow)}</ul>}
             <div className="gl-tally" data-testid="gl-tally">
               {decide.auto.length === 0 ? <span>자동 처리 <b>0</b>건</span> : (
                 // 자동 처리: the number and the list are the same rows (glance.ts ownerDecisionsOf → auto)
@@ -183,22 +249,32 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
               </div>
             )}
             {decide.past.length > 0 && (
-              // 지난 일: folded by default — three one-line rows, the rest behind 나머지 N건 (owner 2026-11-15)
               <div className="gl-past" data-testid="gl-past">
-                <p className="gl-past-h">지난 일 <b>{decide.past.length}</b>건 · 이미 다뤘거나 자동으로 처리해 여기서 뺐어요</p>
+                <p className="gl-past-h">지난 일 <b>{decide.past.length}</b>건 · 이미 다뤘거나 자동으로 처리했어요</p>
                 <ul className="gl-past-list">{decide.past.slice(0, GLANCE_PAST_SHOWN).map(pastRow)}</ul>
                 {decide.past.length > GLANCE_PAST_SHOWN && (
                   <details className="gl-fold"><summary>나머지 {decide.past.length - GLANCE_PAST_SHOWN}건</summary><ul className="gl-past-list">{decide.past.slice(GLANCE_PAST_SHOWN).map(pastRow)}</ul></details>
                 )}
               </div>
             )}
-          </>
+          </details>
         )}
       </div>
-
-      {api?.ask && st && <AskBox ask={api.ask} onDone={(t) => done(t)} />}
+      {toast && <p className="hud-toast" role="status" data-testid="hud-toast"><Ic n="xp" />{toast}</p>}
       {note && <p className={`gl-note ${note.tone}`} role={note.tone === 'bad' ? 'alert' : 'status'}>{note.text}</p>}
 
+      <div className="hud-hero">
+        <LoopRing s={{ detect: decide?.items.length ?? 0, fix: flow.moving.length + flow.stalled.length, stalled: flow.stalled.length, check: loop ? loop.blocked + loop.held + loop.released : 0, ship: loop?.merged ?? 0, auto: decide?.auto.length ?? 0, chat: decide?.locked.length ?? 0 }} />
+        <DoneGauge done={resultN} moving={flow.moving.length} stalled={flow.stalled.length} />
+        {game && <StreakChip game={game} />}
+      </div>
+      <div className="hud-bottom">
+        <LiveTicker rows={ticks} now={now} onOpen={(r: TickRow) => { if (r.verb === '끝냄') onReport(r.key.slice(2)); else setMore(true); }} />
+        <XpBars rows={xpRows} />
+      </div>
+
+      <details className="gl-more" data-testid="gl-more" open={more} onToggle={(e) => setMore((e.currentTarget as HTMLDetailsElement).open)}>
+        <summary>결과 {runs ? resultN : '—'} · 진행 {runs ? flow.moving.length : '—'} · 멈춤 {runs ? flow.stalled.length : '—'} 자세히</summary>
       <div className="gl-grid">
         <section className="gl-part" aria-labelledby="gl-h-done" data-testid="gl-results">
           <h2 id="gl-h-done">최근 24시간 결과 <span className="gl-fig">{runs ? `${resultN}건` : '—'}</span></h2>
@@ -238,6 +314,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
           )}
         </section>
       </div>
+      </details>
 
       {ask?.kind === 'approve' && (
         <CtlConfirm title={ask.d.branch ? '이 변경을 머지해도 될까요?' : ask.d.share === '실거래' ? '실제 돈이 움직이는 승인이에요' : '이 요청을 승인할까요?'} confirmLabel={ask.d.branch ? '머지 승인' : '승인'} tone={ask.d.share === '실거래' ? 'danger' : 'primary'} disabled={ask.d.share === '실거래' && !sure} onClose={() => { setAsk(null); setSure(false); }} onConfirm={() => approve(ask.d)}>
