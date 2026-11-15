@@ -323,7 +323,7 @@ export class TelegramDecideSync {
       if (row && !row.lost && row.shown === 'open') { sameIds.push(a.id); continue; }
       const why = row?.lost ? '텔레 메시지를 찾지 못해 고칠 수 없어요'
         : row ? '텔레 카드를 아직 고치지 못했어요. 다음 확인 때 다시 고쳐요'
-        : old.has(a.id) ? '이 기능 전에 보낸 카드라 텔레 메시지 번호를 몰라요. 텔레 카드에는 버튼이 없어요'
+        : old.has(a.id) ? '이 기능 전에 보낸 카드라 텔레 메시지 번호를 몰라요. 그 메시지에는 결과를 붙일 수 없어요'
         : '아직 텔레로 보내지 못했어요. 다음 확인 때 보내요';
       issues.push({ id: a.id, title: titleOf(a, a.id), why });
     }
