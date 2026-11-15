@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CardInput } from '../../shared/paperbook';
 import { netRv2 } from '../../shared/paperbook';
-import { evaluateCard, holdEnd, M5_MS, realized, type M5 } from './cardEval';
+import { evaluateCard, holdEnd, M5_MS, realized, RULES_RETEST, RULES_V2, type M5 } from './cardEval';
 import { FOUR_H_MS } from './entryPlan';
 
 const S = Date.UTC(2026, 10, 14, 0); // a 4H boundary: the signal bar's close
@@ -74,5 +74,30 @@ describe('card re-check (모의장부 v2)', () => {
     expect(netRv2('SHORT', 106, 105, 85)).toBeNull();
     // a limit that opens below its stop: filled at the open, past the stop → no trade
     expect(evaluateCard(card(), flat(S, 20, 105, { 7: { o: 94, h: 94, l: 93, c: 94 } }), S + 2 * 3_600_000).outcome).toBe('dropped');
+  });
+});
+
+describe('종가형 ② 다음 봉 지정가 (RULES_RETEST)', () => {
+  const c = card({ triggerType: 'close_reclaim', entry: 100, sl: 95, t1: 130, createdAt: S + 60_000 });
+  it('after the confirming close, a limit at the zone fills on the next 4H bar, at the zone price', () => {
+    const m5 = flat(S, 200, 102, { 47: { c: 103 }, 60: { l: 99.8 }, 70: { h: 131 } });
+    expect(evaluateCard(c, m5, S + 5 * FOUR_H_MS, [], RULES_RETEST)).toMatchObject({ fillPx: 100, fillAt: S + 12 * M5_MS + FOUR_H_MS, outcome: 'target' });
+    expect(evaluateCard(c, m5, S + 5 * FOUR_H_MS, [], RULES_V2)).toMatchObject({ fillPx: 103 });
+  });
+  it('no touch in the next 4H bar → no_fill, even if price comes back later', () => {
+    const m5 = flat(S, 200, 102, { 47: { c: 103 }, 100: { l: 99 } });
+    expect(evaluateCard(c, m5, S + 5 * FOUR_H_MS, [], RULES_RETEST)).toMatchObject({ outcome: 'no_fill', final: true, fillAt: null });
+  });
+  it('the retest bar can stop it on the fill candle', () => {
+    const m5 = flat(S, 200, 102, { 47: { c: 103 }, 60: { l: 94 } });
+    expect(evaluateCard(c, m5, S + 5 * FOUR_H_MS, [], RULES_RETEST)).toMatchObject({ outcome: 'stop', fillPx: 100, exitPx: 95 });
+  });
+  it('the retest bar not over yet → still waiting, not final', () => {
+    const m5 = flat(S, 60, 102, { 47: { c: 103 } });
+    expect(evaluateCard(c, m5, S + FOUR_H_MS + 60 * 60_000, [], RULES_RETEST).final).toBe(false);
+  });
+  it('a limit card is the same under both rules', () => {
+    const m5 = flat(S, 200, 105, { 7: { l: 99.5 }, 30: { h: 116 } });
+    expect(evaluateCard(card(), m5, S + 5 * FOUR_H_MS, [], RULES_RETEST)).toEqual(evaluateCard(card(), m5, S + 5 * FOUR_H_MS, [], RULES_V2));
   });
 });

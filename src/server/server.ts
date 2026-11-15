@@ -38,6 +38,7 @@ import { createSrService, fetchSrJson } from './hub/sr';
 import { createCycleService } from './hub/entryCycle';
 import { createEntryPlanService, fetchEntryJson } from './hub/entryPlan';
 import { createPaperbookService, PAPERBOOK_DIR, type PaperbookService } from './hub/paperbook';
+import { catchUpNotice } from './hub/scorecard';
 import { createProposalService } from './hub/proposals/service';
 import { DEFAULT_AWS_HEALTH_FILE, createAwsHealthService } from './hub/awsHealth';
 import { createSrPreviewReader } from './hub/srPreview';
@@ -466,7 +467,11 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     entryPlan.start();
     // 모의장부 v2 (타점 카드 전용): its own folder <stateDir>/paperbook-entry-v2 (0600); reads copies of the frozen setups and
     // public 5m klines + funding through the same pool. No order path, no key; entry-frozen.json and the old books are never written.
-    paperbook = createPaperbookService({ dir: path.join(entryStateDir, PAPERBOOK_DIR), fetchJson: poolFetchJson(egress, fetchEntryJson), cards: () => entryPlan.cards() });
+    paperbook = createPaperbookService({
+      dir: path.join(entryStateDir, PAPERBOOK_DIR), fetchJson: poolFetchJson(egress, fetchEntryJson), cards: () => entryPlan.cards(),
+      // 성적표 따라잡기가 끝나면 알림 한 번(웹푸시 + 텔레그램 운영 토픽): 결론 한 줄과 종가형 세 방식의 기대값
+      onCatchUpDone: (sc) => { void push.sendAll(catchUpNotice(sc)).catch(() => {}); },
+    });
     paperbook.start();
     cleanup.push(() => paperbook?.stop());
     // 타점 실시간 제안: 5m conditional proposals over the same universe (public GETs through the same pool; logs under <stateDir>/entry-proposals, 0600).

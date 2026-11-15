@@ -99,7 +99,9 @@ export const SCORE_KO: Record<ScoreRowKey, string> = {
   before: '보정 전 · 전체 카드',
   noFlag: '소급 의심 23건 뺌',
   closeFix: '+ 종가형은 확인한 4H 종가로 진입',
-  v2: '지금 장부 규칙 (생성 뒤 봉만)',
+  v2: '지금 장부 규칙 (생성 뒤 봉만) · 종가형 ① 확인한 4H 종가로 진입',
+  retest: '종가형 비교 ② 확인 뒤 다음 4H 봉에 구간 가격 지정가',
+  zoneOnly: '종가형 비교 ③ 종가형 끄기 (지정가 카드만)',
 };
 
 /** The scorecard's one-line conclusion: the old rules' expected value against the book's, over the same cards. */
@@ -132,7 +134,7 @@ function ScorecardBlock({ sc, riskUsd }: { sc: Scorecard; riskUsd: number }) {
         ))}
       </div>
       <p className="pb-sc-note tr-dim" data-testid="pb-sc-note">
-        카드 한 장을 거래 한 번으로 셉니다(장부의 정지·한 포지션 규칙 없이). 네 줄 모두 같은 카드 {sc.scored}장으로 계산했습니다{todo > 0 ? ` · 확인 전 ${todo}장` : ''}.
+        카드 한 장을 거래 한 번으로 셉니다(장부의 정지·한 포지션 규칙 없이). 모든 줄을 같은 카드 {sc.scored}장으로 계산했습니다 (③은 그중 지정가 카드만){todo > 0 ? ` · 확인 전 ${todo}장` : ''}.
         기대값은 수수료·슬리피지(들어갈 때와 나올 때)와 펀딩을 뺀 값이고, 금액은 거래당 ${riskUsd.toLocaleString('en-US')} 위험 기준입니다.
         {sc.rows.find((r) => r.key === 'before')?.beforeCard ? ` 보정 전 표본 중 ${sc.rows.find((r) => r.key === 'before')!.beforeCard}건은 카드가 생기기 전 봉에서 체결된 것입니다.` : ''}
       </p>

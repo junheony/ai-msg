@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { advanceSetup, backoffUntil, BACKOFF_BASE_MS, bannedUntil, createEntryPlanService, FINDER_CHUNK, isRateLimited, decorateRow, FOUR_H_MS, freezeScenario, gradeRow, lastClosedBarClose, liveTouch, mergeUniverse, pickBatch, PRIORITY_FRESH_MS, PRIORITY_SLOTS, ROTATION_PER_TICK, triggerTypeOf, zoneGone, type Bar, type FinderRow, type FinderScenario } from './entryPlan';
+import { advanceSetup, backoffUntil, BACKOFF_BASE_MS, bannedUntil, createEntryPlanService, FINDER_CHUNK, isRateLimited, decorateRow, FOUR_H_MS, freezeBlocked, freezeScenario, gradeRow, lastClosedBarClose, liveTouch, mergeUniverse, pickBatch, PRIORITY_FRESH_MS, PRIORITY_SLOTS, ROTATION_PER_TICK, triggerTypeOf, zoneGone, type Bar, type FinderRow, type FinderScenario } from './entryPlan';
 
 const T0 = lastClosedBarClose(Date.UTC(2026, 10, 9, 13)) + 600_000;
 const LONG: FinderScenario = { dir: 'LONG', entry: 0.1, sl: 0.09, t1: 0.13, t2: 0.15, R1: 3, R2: 5, warn: [], Rbest: 5, ok: true };
@@ -10,6 +10,14 @@ const row = (over: Partial<FinderRow> = {}): FinderRow => ({ sym: 'ARIA', price:
 const bar = (closeAt: number, h: number, l: number, c: number): Bar => [closeAt - FOUR_H_MS, c, h, l, c];
 
 describe('freeze rules', () => {
+  it('one card per coin·direction·zone: blocked while the same one is active, or the same key is still in its window (the scan/tick race)', () => {
+    const f = freezeScenario(row(), LONG, T0, 0.11);
+    expect(freezeBlocked([f], [], f.sym, 'LONG', f.key, T0)).toBe(true);
+    expect(freezeBlocked([], [f], f.sym, 'LONG', f.key, T0 + 1200)).toBe(true);
+    expect(freezeBlocked([], [f], f.sym, 'LONG', f.key, f.expiresAt)).toBe(false); // window over, signal bar new
+    expect(freezeBlocked([], [f], f.sym, 'LONG', 'ARIA:LONG:S0.200000', T0 + 7 * FOUR_H_MS)).toBe(false);
+    expect(freezeBlocked([], [], f.sym, 'LONG', f.key, T0)).toBe(false);
+  });
   it('records 4H, signal bar, trigger, 6-bar expiry and invalidation at the stop', () => {
     const f = freezeScenario(row(), LONG, T0, 0.11);
     expect(f.key).toBe('ARIA:LONG:S0.100000');
@@ -125,6 +133,20 @@ describe('service', () => {
     expect([b.entry, b.sl, b.t1, b.R1]).toEqual([a.entry, a.sl, a.t1, a.R1]);
     const again = (await mk().tick().then(async () => { const s = mk(); await s.tick(); return s.snapshot(['ARIA']); })).data[0]!.best!;
     expect(again.R1).toBe(a.R1);
+  });
+  it('a page asking for a coin while the tick scans it freezes one card, not two (the snapshot/tick race: 439 of 882 cards)', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'plan-')); dirs.push(dir);
+    const fetchJson = async (url: string): Promise<unknown> => {
+      await new Promise((r) => setTimeout(r, 5)); // every call takes a moment, so both scans sit between check and push
+      if (url.includes('/lab/api/entries')) return { ts_kst: 'x', cfg: {}, data: [row({ scenarios: [LONG], best: LONG })] };
+      if (url.includes('exchangeInfo')) return { symbols: [] };
+      if (url.includes('radar')) return { rows: [] };
+      if (url.includes('ticker/price')) return [{ symbol: 'ARIAUSDT', price: '0.11' }];
+      return [];
+    };
+    const svc = createEntryPlanService({ stateDir: dir, fetchJson, now: () => T0 });
+    await Promise.all([svc.tick(), svc.snapshot(['ARIA']), svc.snapshot(['ARIA'])]);
+    expect((await svc.cards()).filter((f) => f.dir === 'LONG').length).toBe(1);
   });
   it('a scenario the finder calls ok on its second target alone is not frozen', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'plan-')); dirs.push(dir);

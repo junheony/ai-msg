@@ -4,7 +4,8 @@ import { AUTO_RETRY_NOTICE } from '../turn/TurnRunner';
 import type { PushSub, SubscriptionStore } from './SubscriptionStore';
 import type { VapidKeys } from './vapid';
 
-export type PushKind = 'turn' | 'permission' | 'question' | 'task' | 'test' | 'commander' | 'approval';
+/** `notice`: a server-side job finished something worth one line (e.g. 모의장부 성적표 따라잡기 끝) — 운영 토픽, no session. */
+export type PushKind = 'turn' | 'permission' | 'question' | 'task' | 'test' | 'commander' | 'approval' | 'notice';
 
 /** What the service worker receives (sw.js `push` handler). */
 export type PushPayload = { kind: PushKind; title: string; body: string; sessionId: string | null; tag: string };

@@ -7,7 +7,7 @@ import type { CardEval, CardInput } from '../../shared/paperbook';
 import { M5_MS } from './cardEval';
 import { FOUR_H_MS } from './entryPlan';
 import { writeFile } from 'node:fs/promises';
-import { bookEvents, cardFlags, cardId, createPaperbookService, kstDay, simulateBook } from './paperbook';
+import { bookEvents, cardFlags, cardId, cardOf, CATCHUP_PER_TICK, createPaperbookService, kstDay, simulateBook, twinOf } from './paperbook';
 import { parseEvents } from './tradeLog';
 
 const D = Date.UTC(2026, 10, 14, 1); // 10:00 KST
@@ -173,6 +173,8 @@ describe('모의장부 v2 — the scorecard catch-up', () => {
     const done = (s: FrozenSetup) => [cardId(s), { id: cardId(s), outcome: 'no_fill', final: true, fillAt: null, fillPx: null, netR: null, exitAt: null, exitPx: null, realizedR: null, costR: null, fundingR: null, through: 0 }];
     await writeFile(path.join(dir, 'book.json'), JSON.stringify({ v: 1, startedAt: t }));
     await writeFile(path.join(dir, 'evals.json'), JSON.stringify(Object.fromEntries([done(a), done(b)])));
+    // both already held from before the twin guard (2026-11-15 v3): old twins stay, only new ones are merged
+    await writeFile(path.join(dir, 'cards.json'), JSON.stringify([cardOf(a), cardOf(b)]));
     let klineCalls = 0;
     const fetchJson = async (u: string) => {
       const q = new URL(u);
@@ -188,7 +190,66 @@ describe('모의장부 v2 — the scorecard catch-up', () => {
     expect(Object.keys(v).sort()).toEqual([cardId(a), cardId(b)].sort());
     const sc = (await svc.snapshot()).scorecard!;
     expect(sc).toMatchObject({ total: 2, scored: 2 });
-    expect(sc.rows.map((r) => r.n)).toEqual([0, 0, 0, 0]);
+    expect(sc.rows.map((r) => r.n)).toEqual([0, 0, 0, 0, 0, 0]);
   });
 });
 
+
+describe('모의장부 v3 — one card per zone, a short catch-up, one notice at its end', () => {
+  const S = Date.UTC(2026, 10, 10, 0);
+  const mk = (at: number, key = 'X:LONG:S100'): FrozenSetup => ({ key, sym: 'X', dir: 'LONG', tf: '4h', triggerType: 'zone_touch', createdAt: at, signalBarClose: Math.floor(at / FOUR_H_MS) * FOUR_H_MS, expiresAt: Math.floor(at / FOUR_H_MS) * FOUR_H_MS + 6 * FOUR_H_MS, entry: 100, sl: 95, t1: 115, t2: null, status: 'pending' } as unknown as FrozenSetup);
+  const flat = async (u: string) => { const q = new URL(u); if (!q.pathname.endsWith('klines')) return []; const from = Number(q.searchParams.get('startTime')); return Array.from({ length: 1500 }, (_, i) => [from + i * M5_MS, '105', '105', '105', '105']); };
+
+  it('twinOf: the same key made while the first card\'s window is open is a twin; after it, or another zone, is not', () => {
+    const a = cardOf(mk(S + 60_000));
+    expect(twinOf(cardOf(mk(S + 61_000)), [a])?.id).toBe(a.id); // 1 s later (the race)
+    expect(twinOf(cardOf(mk(S + 5 * FOUR_H_MS)), [a])?.id).toBe(a.id); // still inside a's window
+    expect(twinOf(cardOf(mk(S + 7 * FOUR_H_MS)), [a])).toBeUndefined(); // a's window is over
+    expect(twinOf(cardOf(mk(S + 61_000, 'X:LONG:S90')), [a])).toBeUndefined(); // another zone
+  });
+  it('a twin frozen while the first one is open is not taken in as a second card', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'pb-'));
+    const a = mk(S + 30 * 60_000), b = mk(S + 30 * 60_000 + 1200);
+    const svc = createPaperbookService({ dir, fetchJson: flat, cards: async () => [a, b], now: () => S + 2 * FOUR_H_MS });
+    await svc.tick();
+    expect(JSON.parse(await readFile(path.join(dir, 'cards.json'), 'utf8')).map((c: CardInput) => c.id)).toEqual([cardId(a)]);
+  });
+  it(`the catch-up takes at most ${CATCHUP_PER_TICK} finished cards a tick, then sends one notice when nothing is owed`, async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'pb-'));
+    // ten finished cards of ten coins (no sibling sharing), all owed the scorecard's rule sets
+    const ss = Array.from({ length: 10 }, (_, i) => ({ ...mk(S + 30 * 60_000, `C${i}:LONG:S100`), sym: `C${i}` }) as FrozenSetup);
+    const t = S + 40 * FOUR_H_MS;
+    await writeFile(path.join(dir, 'book.json'), JSON.stringify({ v: 1, startedAt: t }));
+    await writeFile(path.join(dir, 'evals.json'), JSON.stringify(Object.fromEntries(ss.map((s) => [cardId(s), { id: cardId(s), outcome: 'no_fill', final: true, fillAt: null, fillPx: null, netR: null, exitAt: null, exitPx: null, realizedR: null, costR: null, fundingR: null, through: 0 }]))));
+    let klines = 0;
+    const notices: number[] = [];
+    const svc = createPaperbookService({ dir, fetchJson: async (u) => { if (u.includes('klines')) klines++; return flat(u); }, cards: async () => ss, now: () => t, onCatchUpDone: (sc) => notices.push(sc.scored) });
+    await svc.tick();
+    expect(klines).toBe(CATCHUP_PER_TICK);
+    expect(notices).toEqual([]);
+    for (let i = 0; i < 5; i++) await svc.tick();
+    expect(notices).toEqual([10]); // once, with the full set
+    expect((await svc.snapshot()).scorecard).toMatchObject({ total: 10, scored: 10 });
+  });
+  it('no notice at start when nothing was owed', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'pb-'));
+    const notices: number[] = [];
+    const svc = createPaperbookService({ dir, fetchJson: flat, cards: async () => [], onCatchUpDone: (sc) => notices.push(sc.scored) });
+    await svc.tick(); await svc.tick();
+    expect(notices).toEqual([]);
+  });
+  it('a snapshot asked during a long catch-up tick is answered before the tick ends (the tick gives the loop back)', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'pb-'));
+    const ss = Array.from({ length: 8 }, (_, i) => ({ ...mk(S + 30 * 60_000, `C${i}:LONG:S100`), sym: `C${i}` }) as FrozenSetup);
+    const t = S + 40 * FOUR_H_MS;
+    await writeFile(path.join(dir, 'book.json'), JSON.stringify({ v: 1, startedAt: t }));
+    const svc = createPaperbookService({ dir, fetchJson: flat, cards: async () => ss, now: () => t });
+    await svc.snapshot(); // loaded
+    const order: string[] = [];
+    const ticking = svc.tick().then(() => order.push('tick'));
+    await new Promise((r) => setImmediate(r));
+    const snap = svc.snapshot().then(() => order.push('snapshot'));
+    await Promise.all([ticking, snap]);
+    expect(order).toEqual(['snapshot', 'tick']);
+  });
+});

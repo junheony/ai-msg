@@ -72,6 +72,8 @@ export const atrDist = (level: number, price: number, atr: number): number | nul
 export const shownNetR = (s: Pick<EntryScenario, 'dir' | 'entry' | 'sl' | 't1' | 'frozen'>): number | null => (s.frozen?.audit?.fillPx != null ? s.frozen.audit.netR : netR(s.dir, s.entry, s.sl, s.t1));
 /** The re-check's fill differs from the frozen entry (more than a rounding): the card says at what price it really got in. */
 export const refilled = (s: Pick<EntryScenario, 'entry' | 'frozen'>): boolean => { const f = s.frozen?.audit?.fillPx; return f != null && Math.abs(f - s.entry) > Math.abs(s.entry) * 1e-6; };
+/** 손절 % on a card: from the real fill once the re-check has one (a close-type card fills at the 4H close, not the zone), else from the planned entry. */
+export const stopPct = (s: Pick<EntryScenario, 'entry' | 'sl' | 'frozen'>): number | null => riskPct(refilled(s) ? s.frozen!.audit!.fillPx! : s.entry, s.sl);
 export const bestNetR = (r: EntryRow): number | null => (isEntryError(r) || !r.best ? null : shownNetR(r.best));
 
 /**

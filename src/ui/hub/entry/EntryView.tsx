@@ -26,7 +26,7 @@ import { liveEntryApi, ENTRY_POLL_MS, type EntryApi } from './api';
 import { EntryChart, type ChartLine, type PlanLine } from './EntryChart';
 import {
   baseSymbolOf, bestNetR, buildEntryHash, COST_NOTE, egressHostLine, ema, entryCards, entryCounts, entryScanState, ENTRY_DEFAULTS, ENTRY_LAYERS, isEntryError, LAYER_KO, liveNetR, nearestVpZones, netR, noSetupReason, DEFAULT_MIN_R, parseEntryHash,
-  mergeBands, pickEntrySymbol, refilled, shownNetR, riskPct, rowStaleNote, splitCards, srSymbolOf, withLayer, wvBandsInRange, type ChartBand, type EntryCoin, type EntryFilter, type EntryHashState, type EntryRow, type EntryScenario, type EntryTf, type PriceBand,
+  mergeBands, pickEntrySymbol, refilled, shownNetR, stopPct, rowStaleNote, splitCards, srSymbolOf, withLayer, wvBandsInRange, type ChartBand, type EntryCoin, type EntryFilter, type EntryHashState, type EntryRow, type EntryScenario, type EntryTf, type PriceBand,
 } from './entryModel';
 import { FLOW_KO, fixFcv, type FcvFlowFeed } from './fcvFlow';
 import { PaperbookCard } from './PaperbookCard';
@@ -72,7 +72,7 @@ function Card({ row, on, href, gate, now }: { row: EntryRow; on: boolean; href: 
         </div>
         {b && (
           <div className="en-card-nums">
-            <span>진입 <b>{px(b.entry, row.price)}</b>{refilled(b) && <small> 실제 {px(b.frozen!.audit!.fillPx!, row.price)}</small>}</span><span>손절 <b>{px(b.sl, row.price)}</b> <small>{pct(-(riskPct(b.entry, b.sl) ?? 0))}</small></span><span>1차 <b>{px(b.t1, row.price)}</b></span>{b.t2 !== null && <span>2차 <b>{px(b.t2, row.price)}</b></span>}
+            <span>진입 <b>{px(b.entry, row.price)}</b>{refilled(b) && <small> 실제 {px(b.frozen!.audit!.fillPx!, row.price)}</small>}</span><span>손절 <b>{px(b.sl, row.price)}</b> <small>{pct(-(stopPct(b) ?? 0))}</small></span><span>1차 <b>{px(b.t1, row.price)}</b></span>{b.t2 !== null && <span>2차 <b>{px(b.t2, row.price)}</b></span>}
           </div>
         )}
         <div className="en-card-meta">
@@ -124,7 +124,7 @@ function PlanCard({ s, coin, minR }: { s: EntryScenario; coin: EntryCoin; minR: 
       </div>
       <dl className="en-pc-nums">
         {refilled(s) ? num('실제 진입', s.frozen!.audit!.fillPx!, `계획 ${px(s.entry, p)} · ${s.frozen!.triggerType === 'zone_touch' ? '봉 시가로 체결' : '확인한 4H 종가로 체결'}`, 'lead') : num('진입', s.entry, `현재가 대비 ${pct((s.entry / p - 1) * 100, 1)}`, 'lead')}
-        {num('손절', s.sl, pct(-(riskPct(s.entry, s.sl) ?? 0)), 'sl')}
+        {num('손절', s.sl, pct(-(stopPct(s) ?? 0)), 'sl')}
         {num('1차 목표', s.t1, `계획 ${r(n1)}`, 'tp')}
         {s.t2 !== null ? num('2차 목표', s.t2, `계획 ${r(n2)}`, 'tp') : <div className="en-pc-num"><dt>2차 목표</dt><dd>—</dd></div>}
       </dl>
@@ -238,7 +238,7 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
     const b = coin.best, p = coin.price;
     const out: PlanLine[] = [
       { id: 'entry', kind: 'entry', price: b.entry, label: `진입 ${px(b.entry, p)}` },
-      { id: 'sl', kind: 'sl', price: b.sl, label: `손절 ${px(b.sl, p)} · ${pct(-(riskPct(b.entry, b.sl) ?? 0))}` },
+      { id: 'sl', kind: 'sl', price: b.sl, label: `손절 ${px(b.sl, p)} · ${pct(-(stopPct(b) ?? 0))}` },
       { id: 't1', kind: 't1', price: b.t1, label: `1차 ${px(b.t1, p)} · ${r(netR(b.dir, b.entry, b.sl, b.t1))}` },
     ];
     if (b.t2 !== null) out.push({ id: 't2', kind: 't2', price: b.t2, label: `2차 ${px(b.t2, p)} · ${r(netR(b.dir, b.entry, b.sl, b.t2))}` });

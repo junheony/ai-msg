@@ -67,8 +67,12 @@ export interface BookView {
   cards: { total: number; evaluated: number; waiting: number; dropped: number; noFill: number; invalidated: number; /** Filled while the book already held the same coin and direction (the 타점 store can freeze one zone twice): not traded. */ dup: number };
 }
 
-/** 보정 전후 성적표 rows (hub/scorecard.ts): before = old rules · noFlag = without the 23 소급 의심 · closeFix = + close-type at the trigger close · v2 = the book's rules. */
-export type ScoreRowKey = 'before' | 'noFlag' | 'closeFix' | 'v2';
+/**
+ * 보정 전후 성적표 rows (hub/scorecard.ts): before = old rules · noFlag = without the 23 소급 의심 · closeFix = + close-type at
+ * the trigger close · v2 = the book's rules. 종가형 진입 비교 (2026-11-15 v3), same cards: v2 is (a) 확정 종가 진입 ·
+ * retest = (b) a limit at the zone on the next 4H bar · zoneOnly = (c) close-type cards off (limit cards only).
+ */
+export type ScoreRowKey = 'before' | 'noFlag' | 'closeFix' | 'v2' | 'retest' | 'zoneOnly';
 export interface ScoreRow {
   key: ScoreRowKey; /** Closed trades (one card = one trade). */ n: number; wins: number; winRate: number | null;
   /** Mean price move in R, before costs and funding. */ avgR: number | null;

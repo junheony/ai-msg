@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ENTRY_ROWS, fcvFixture, LYN, wvpFixture } from '../../../test/entryFixture';
-import { baseSymbolOf, bestNetR, buildEntryHash, DEFAULT_LAYERS, egressHostLine, ema, entryCards, entryCounts, entryScanState, grossR, isEntryHash, LAYER_KO, mergeBands, nearestVpZones, netR, noSetupReason, passesMinR, parseEntryHash, pickEntrySymbol, resolveLabels, riskPct, rowStaleNote, srSymbolOf, withLayer, wvBandsInRange, type PriceBand } from './entryModel';
+import { baseSymbolOf, bestNetR, buildEntryHash, DEFAULT_LAYERS, egressHostLine, ema, entryCards, entryCounts, entryScanState, grossR, isEntryHash, LAYER_KO, mergeBands, nearestVpZones, netR, noSetupReason, passesMinR, parseEntryHash, pickEntrySymbol, resolveLabels, riskPct, rowStaleNote, stopPct, srSymbolOf, withLayer, wvBandsInRange, type PriceBand } from './entryModel';
 
 describe('R and the cost model', () => {
   it('gross R is target distance over stop distance; net R subtracts fee + slippage on both legs (no funding)', () => {
@@ -17,6 +17,11 @@ describe('R and the cost model', () => {
     expect(bestNetR({ sym: 'X', error: 'e' })).toBeNull();
   });
   it('risk % is the stop distance over the entry', () => { expect(riskPct(100, 95)!).toBeCloseTo(5); expect(riskPct(0, 1)).toBeNull(); });
+  it('the card\'s stop % is from the real fill once there is one (close-type: the 4H close), else the planned entry', () => {
+    expect(stopPct({ entry: 100, sl: 95, frozen: null } as never)!).toBeCloseTo(5);
+    expect(stopPct({ entry: 100, sl: 95, frozen: { audit: { fillPx: 110 } } } as never)!).toBeCloseTo(100 * 15 / 110);
+    expect(stopPct({ entry: 100, sl: 95, frozen: { audit: { fillPx: 100 } } } as never)!).toBeCloseTo(5);
+  });
 });
 
 describe('cards', () => {

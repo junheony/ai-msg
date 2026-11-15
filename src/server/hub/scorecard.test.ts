@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CardEval, CardInput } from '../../shared/paperbook';
-import { buildScorecard, scoreRow, type VariantEvals } from './scorecard';
+import { buildScorecard, catchUpNotice, scoreRow, type VariantEvals } from './scorecard';
 import { cardEvents, cardsFromEvents, evalsFromEvents, parseEvents } from './tradeLog';
 
 const D = Date.UTC(2026, 10, 14, 1), H = 3_600_000;
@@ -26,7 +26,7 @@ describe('보정 전후 성적표', () => {
     const variants = new Map<string, VariantEvals>([
       ['a', { old: shut('a', -1.05), closeFix: shut('a', -1.05) }],
       ['b', { old: shut('b', 2.9, { beforeCard: true }), closeFix: shut('b', 2.9, { beforeCard: true }) }], // the backfilled fill
-      ['c', { old: shut('c', 15), closeFix: none('c', 'dropped') }], // AKE-like: big R at the zone, dropped at the trigger close
+      ['c', { old: shut('c', 15), closeFix: none('c', 'dropped'), retest: none('c', 'no_fill') }], // AKE-like: big R at the zone, dropped at the trigger close
       // d: variants not finished yet → d is in no row
     ]);
     const sc = buildScorecard(cards, v2, variants, new Set(['b']));
@@ -63,5 +63,33 @@ describe('the card event log → the book', () => {
     const open = cardEvents(card('a'), { ...shut('a', 0), outcome: 'open', final: false, exitAt: null, exitPx: null, realizedR: null }, 'live', D);
     expect(open.map((e) => e.stage)).toEqual(['card', 'fill']);
     expect(cardEvents(card('b'), none('b', 'dropped'), 'replay', D).at(-1)).toMatchObject({ stage: 'drop', reason: 'below_min_r', r: 1.7, book: 'replay' });
+  });
+});
+
+describe('종가형 진입 비교 (v3)', () => {
+  it('(b) retest uses the close-type card\'s re-entry result, limit cards keep v2; (c) zoneOnly is the limit cards alone; a close card without its retest is in no row', () => {
+    const cards = [card('a'), card('b', { triggerType: 'close_reclaim' }), card('c', { triggerType: 'close_rejection', dir: 'SHORT' }), card('d', { triggerType: 'close_reclaim' })];
+    const v2 = new Map([['a', shut('a', 2)], ['b', shut('b', -1.05, { fillPx: 101 })], ['c', shut('c', -1.05, { fillPx: 99 })], ['d', shut('d', 3)]]);
+    const variants = new Map<string, VariantEvals>([
+      ['a', { old: shut('a', 2), closeFix: shut('a', 2) }],
+      ['b', { old: shut('b', 2), closeFix: shut('b', -1.05), retest: shut('b', 2.8) }],
+      ['c', { old: shut('c', 2), closeFix: shut('c', -1.05), retest: none('c', 'no_fill') }],
+      ['d', { old: shut('d', 3), closeFix: shut('d', 3) }], // retest not run yet
+    ]);
+    const sc = buildScorecard(cards, v2, variants, new Set());
+    expect(sc).toMatchObject({ total: 4, scored: 3 });
+    const by = Object.fromEntries(sc.rows.map((r) => [r.key, r]));
+    expect(sc.rows.map((r) => r.key)).toEqual(['before', 'noFlag', 'closeFix', 'v2', 'retest', 'zoneOnly']);
+    expect(by.v2).toMatchObject({ n: 3, wins: 1 });
+    expect(by.retest).toMatchObject({ n: 2, wins: 2 });
+    expect(by.zoneOnly).toMatchObject({ n: 1, wins: 1 });
+  });
+  it('the catch-up notice carries the very numbers of the rows it names', () => {
+    const cards = [card('a'), card('b', { triggerType: 'close_reclaim' })];
+    const sc = buildScorecard(cards, new Map([['a', shut('a', 2)], ['b', shut('b', -1, { fillPx: 101 })]]), new Map([['a', { old: shut('a', 2), closeFix: shut('a', 2) }], ['b', { old: shut('b', 2), closeFix: shut('b', -1), retest: shut('b', 3) }]]), new Set());
+    const n = catchUpNotice(sc);
+    const by = Object.fromEntries(sc.rows.map((r) => [r.key, r]));
+    expect(n).toMatchObject({ kind: 'notice', sessionId: null, tag: 'paperbook-catchup' });
+    expect(n.body).toBe(`성적표 다 채움 · 카드 2장 · 지금 규칙 +${by.v2!.evR!.toFixed(2)}R(${by.v2!.n}건) · 종가형 ② 다음 봉 지정가 +${by.retest!.evR!.toFixed(2)}R(${by.retest!.n}건) · ③ 종가형 끄기 +${by.zoneOnly!.evR!.toFixed(2)}R(${by.zoneOnly!.n}건)`);
   });
 });

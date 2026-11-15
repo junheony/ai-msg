@@ -32,6 +32,7 @@ export function topicFor(p: PushPayload): TopicKey | null {
     case 'approval':
       return 'decisions';
     case 'commander':
+    case 'notice':
       return 'ops';
     case 'task':
       return /작업 (실패|중지)/.test(p.body) ? 'ops' : null;
@@ -55,6 +56,7 @@ function splitHead(body: string): [string, string] {
 export function linkFor(p: PushPayload, baseUrl: string): string {
   const base = baseUrl.replace(/\/+$/, '');
   if (p.kind === 'approval') return `${base}/?hub=home`;
+  if (p.kind === 'notice') return `${base}/?hub=trading#entry`;
   return p.sessionId ? `${base}/?session=${encodeURIComponent(p.sessionId)}` : `${base}/`;
 }
 
@@ -78,6 +80,10 @@ export function formatCard(p: PushPayload, topic: TopicKey, baseUrl: string): st
     tag = '질문';
     why = remind ? '질문에 아직 답이 없어 작업이 멈춰 있습니다' : '에이전트가 답을 받아야 다음 단계로 갈 수 있습니다';
     next = '세션을 열어 답하기';
+  } else if (p.kind === 'notice') {
+    tag = head || '알림';
+    why = '자동으로 돌던 계산이 끝났습니다';
+    next = '할 일 없음 — 궁금하면 MSG 에서 숫자 보기';
   } else if (p.kind === 'commander') {
     tag = '사령탑';
     why = '총사령탑이 자동 턴을 판정했습니다(사람 필요·완료·정지)';

@@ -43,7 +43,7 @@ export function selectEvent(msg: ServerMessage, titleOf: (sessionId: string | nu
     return { at, kind: 'commander', sessionId: msg.sessionId, cwd: '', title: titleOf(msg.sessionId, '') || 'MSG', body: clip(`사령탑 ${VERDICT_LABEL[msg.lastVerdict.verdict]} · ${msg.lastVerdict.reason}`, BODY_MAX) };
   }
   const p = selectPush(msg, titleOf);
-  if (!p || p.kind === 'test' || p.kind === 'commander' || p.kind === 'approval') return null;
+  if (!p || p.kind === 'test' || p.kind === 'commander' || p.kind === 'approval' || p.kind === 'notice') return null;
   const cwd = 'cwd' in msg && typeof msg.cwd === 'string' ? msg.cwd : '';
   if (msg.type === 'turn_result') {
     // The user's own stop: neither a result nor a failure worth remembering.

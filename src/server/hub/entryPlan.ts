@@ -87,6 +87,18 @@ export function freezeScenario(row: FinderRow, s: FinderScenario, now: number, l
   };
 }
 
+/**
+ * One card per coin, direction and zone (2026-11-15 v3): no second freeze while the coin holds one on that side, while a
+ * retired card of the same zone (same key) still has its window open, or on a signal bar that already froze that side.
+ * Checked again after every await in `absorb` — two scans of the same coin used to both pass the check, then both freeze
+ * (439 of 882 paper-book cards were such twins, some 1 s apart).
+ */
+export function freezeBlocked(active: readonly FrozenSetup[], history: readonly FrozenSetup[], sym: string, dir: FrozenDir, key: string, now: number): boolean {
+  const b = baseSym(sym), same = (f: FrozenSetup) => baseSym(f.sym) === b && f.dir === dir;
+  if (active.some(same)) return true;
+  return history.some((f) => same(f) && (f.signalBarClose === lastClosedBarClose(now) || (f.key === key && now < f.expiresAt)));
+}
+
 /** Whether the finder's current level set says the frozen zone is gone (not merely filtered out because the price is near it). */
 export function zoneGone(f: FrozenSetup, row: FinderRow): boolean {
   const levels = [...(row.sup ?? []), ...(row.res ?? []), row.poc, row.val, row.vah].filter((v): v is number => typeof v === 'number');
@@ -281,7 +293,7 @@ export function createEntryPlanService(deps: EntryPlanDeps): EntryPlanService {
   const rows = new Map<string, FinderRow>(), prices = new Map<string, number>(), lastBar = new Map<string, number>();
   let universe: string[] = [...new Set([...FINDER_CORE, ...SR_BASE])].sort(), counts: EntryUniverseCounts | null = null, universeAt = 0;
   let cursor = 0, cfg: Record<string, number | string> = {}, ts = '', timer: ReturnType<typeof setInterval> | null = null, busy = false;
-  let lastError: string | null = null, lastErrorAt: number | null = null, fails = 0, pausedUntil = 0;
+  let lastError: string | null = null, lastErrorAt: number | null = null, fails = 0, pausedUntil = 0, writes = 0;
   let lastPick: { prio: string[]; rotation: number; at: number } | null = null;
   /** Setup coins: an active frozen setup, or a row whose graded best passes. */
   const setupSyms = () => [...new Set([...active.map((f) => baseSym(f.sym)), ...[...rows.values()].filter((r) => !r.error && r.best?.ok).map((r) => baseSym(r.sym))])];
@@ -289,7 +301,7 @@ export function createEntryPlanService(deps: EntryPlanDeps): EntryPlanService {
 
   const atomicWrite = async (target: string, body: string) => {
     await mkdir(deps.stateDir, { recursive: true });
-    const tmp = `${target}.${process.pid}.tmp`;
+    const tmp = `${target}.${process.pid}.${++writes}.tmp`; // one name per write: a scan and a page's scan save at once
     await writeFile(tmp, body);
     await rename(tmp, target);
   };
@@ -347,11 +359,12 @@ export function createEntryPlanService(deps: EntryPlanDeps): EntryPlanService {
       if (row.error) continue;
       for (const f of active.filter((x) => baseSym(x.sym) === baseSym(row.sym))) if (f.status === 'pending' && t >= f.signalBarClose + FOUR_H_MS && zoneGone(f, row)) { f.status = 'zone_gone'; f.statusAt = t; retire(f); }
       for (const s of row.scenarios ?? []) {
-        if (!s.ok || active.some((f) => baseSym(f.sym) === baseSym(row.sym) && f.dir === s.dir)) continue;
-        // one setup per direction per signal bar: an expired or stopped one does not re-freeze on the same data
-        if (history.some((f) => baseSym(f.sym) === baseSym(row.sym) && f.dir === s.dir && f.signalBarClose === lastClosedBarClose(t))) continue;
+        const key = `${baseSym(row.sym)}:${s.dir}:${zoneIdOf(s.dir, s.entry)}`;
+        if (!s.ok || freezeBlocked(active, history, row.sym, s.dir, key, t)) continue;
         let lastClose: number | null = null;
         if (!paused()) try { const bars = await barsOf(baseSym(row.sym)); lastClose = bars[bars.length - 1]?.[4] ?? null; } catch (e) { fail(`${row.sym}: `, e); /* no bar: a plain zone touch */ }
+        // another scan may have frozen this side while we waited for the bars
+        if (freezeBlocked(active, history, row.sym, s.dir, key, t)) continue;
         active.push(freezeScenario(row, s, t, lastClose));
       }
     }
