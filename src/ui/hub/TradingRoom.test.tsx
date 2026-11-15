@@ -233,10 +233,10 @@ describe('내 바이낸스 in the Trading room', () => {
     const page = screen.getByTestId('hub-mode-trading');
     const kids = [...page.children];
     expect(kids[0]!.tagName).toBe('HEADER');
-    // the view row (요약 · 연구소 tabs) is navigation, not content: the 결론 줄 comes first (2026-11-15 P0 2차), then 내 바이낸스
+    // the view row (요약 · 연구소 tabs) is navigation, not content: 내 바이낸스 is the first block after it — only the one-line
+    // read-failure note may sit between (2026-11-15 P0 2차; this fixture has no paper-engine block, so no 결론 줄 — next test)
     expect(kids[1]).toBe(screen.getByTestId('hub-trading-tabs'));
-    expect(kids[2]).toBe(screen.getByTestId('tr-say'));
-    expect(kids[3]).toBe(screen.getByTestId('bn-panel'));
+    expect(kids.slice(2, 4).filter((k) => k.getAttribute('data-testid') !== 'tr-fetch-err')[0]).toBe(screen.getByTestId('bn-panel'));
     const panel = screen.getByTestId('bn-panel');
     for (const id of ['hub-lead', 'tr-room', 'hub-kpis', 'lab-panel']) {
       const el = screen.queryByTestId(id);
@@ -246,6 +246,17 @@ describe('내 바이낸스 in the Trading room', () => {
     const attention = page.querySelector('section[aria-label="주의"]');
     if (attention) expect(panel.compareDocumentPosition(attention) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(panel.querySelectorAll('button, input, select, form, a[href]').length).toBe(0);
+  });
+  it('결론 줄 (2026-11-15 P0 2차): 페이퍼 엔진 블록이 있으면 탭 바로 아래 한 줄, 내 바이낸스는 그다음', async () => {
+    room({ mode: { ...trading, trading: buildMerged() } });
+    await waitFor(() => expect(screen.getByTestId('bn-panel').dataset.state).toBe('ok'));
+    const kids = [...screen.getByTestId('hub-mode-trading').children];
+    expect(kids[1]).toBe(screen.getByTestId('hub-trading-tabs'));
+    expect(kids[2]).toBe(screen.getByTestId('tr-say'));
+    // 읽기 실패 한 줄(이 픽스처에선 위험·홀드)이 결론 바로 아래, 그다음 내 바이낸스
+    expect(kids[3]).toBe(screen.getByTestId('tr-fetch-err'));
+    expect(kids[4]).toBe(screen.getByTestId('bn-panel'));
+    expect(screen.getByTestId('tr-say').textContent).toMatch(/^실전 거래는 꺼져 있고 모의 거래만 돌아요 · 열린 모의 포지션 \d+개 · /);
   });
 });
 

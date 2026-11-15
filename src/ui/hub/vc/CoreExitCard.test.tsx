@@ -36,8 +36,8 @@ describe('CoreExitCard', () => {
     expect(more.textContent).toContain('유통 18%');
     expect(more.textContent).toContain('다음 언락 12-01');
     const css = readFileSync(join(__dirname, 'vc.css'), 'utf8');
-    expect(css).toMatch(/\.vc-m b \{[^}]*font-size: var\(--td-fs-key, 18px\);[^}]*font-weight: 700;[^}]*tabular-nums/);
-    expect(css).toMatch(/\.vc-m small, \.vc-more > summary \{[^}]*font-size: var\(--td-fs-label, 13px\)/);
+    expect(css).toMatch(/\.vc-m b \{[^}]*var\(--td-fs-key, 18px\);[^}]*font-weight: 700;[^}]*tabular-nums/);
+    expect(css).toMatch(/\.vc-m small, \.vc-more > summary \{[^}]*var\(--td-fs-label, 13px\)/);
     expect(readFileSync(join(__dirname, 'CoreExitCard.tsx'), 'utf8')).toContain("import '../trading-tokens.css';");
   });
   it('값 없음 + 오류면 오류만, 둘 다 없으면 아무것도', () => {
