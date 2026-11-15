@@ -220,9 +220,11 @@ a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: va
 .lab-body-part .lab-health { padding-bottom: 16px; }
 @media (max-width: 720px) {
   /* 2026-11-15 P0 2차: one row that scrolls sideways (it wrapped into four rows), the end fading out so the cut reads as
-     "more this way"; the 32px end padding lets the last tab scroll clear of the fade. The open tab is scrolled into view (HubPage). */
-  .tr-tabs { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; padding-right: 32px;
-    -webkit-mask-image: linear-gradient(to right, black calc(100% - 32px), transparent); mask-image: linear-gradient(to right, black calc(100% - 32px), transparent); }
+     "more this way". End padding is not scrollable in a flex row, so a 32px spacer item lets the last tab scroll clear of the
+     fade (2026-11-16: 내 포지션 sat under it). The mask reads only alpha, so any opaque token works. The open tab is scrolled into view (HubPage). */
+  .tr-tabs { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, var(--fg) calc(100% - 32px), transparent); mask-image: linear-gradient(to right, var(--fg) calc(100% - 32px), transparent); }
+  .tr-tabs::after { content: ''; flex: 0 0 32px; }
   .tr-tabs::-webkit-scrollbar { display: none; }
   .tr-tabs .sf-tab { flex: none; height: 34px; padding: 0 9px; white-space: nowrap; }
   .tr-tabs-group { margin-left: 8px; padding-left: 8px; }
