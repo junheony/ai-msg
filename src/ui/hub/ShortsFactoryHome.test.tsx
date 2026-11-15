@@ -8,7 +8,7 @@ import { CH1, CH2, CH3, CHANNELS, CROSSPOST, DIST, FACTORY, HISTORY, HISTORY_8D,
 import { buildShortsView } from '../../server/hub/shorts';
 import { hubStatusFixture } from './__fixtures__/status';
 import { HubPage } from './HubPage';
-import { groupByAccount, kst, ShortsFactoryHome, stuckCell, VIDEO_PROJECT_KEY } from './ShortsFactoryHome';
+import { factoryFacts, groupByAccount, kst, ShortsFactoryHome, stuckCell, VIDEO_PROJECT_KEY } from './ShortsFactoryHome';
 import { PLAN_BRIEF } from './ScheduleGrid';
 import { CtlProvider } from './controls/context';
 import type { CtlApi } from './controls/api';
@@ -98,14 +98,32 @@ describe('영상 project tabs', () => {
   });
 });
 
+describe('factoryFacts (탭 맨 위)', () => {
+  it('결론은 수익화에 가장 가까운 채널과 그 병목; 채널 수는 채널 표의 줄 수와 같다', () => {
+    const f = factoryFacts(RICH);
+    const top = RICH.ypp!.reduce((a, b) => (b.score > a.score ? b : a));
+    expect(f.say).toBe(`수익화 조건에 가장 가까운 채널은 ${top.name} · ${top.bottleneckText}`);
+    render(<ShortsFactoryHome sf={RICH} now={NOW} />);
+    const rows = screen.getByTestId('sf-channels').querySelectorAll('tr[data-testid^="sf-ch-"]').length;
+    expect(f.nums!.find((n) => n.label === '채널')!.value).toBe(`${rows}개`);
+    expect(JSON.stringify(f)).not.toMatch(/@|\.json|\.md|docs\//);
+  });
+  it('채널이 없으면 한 줄 이유, 숫자 없음', () => {
+    const f = factoryFacts(EMPTY);
+    expect(f.say).toBe('채널 기록이 아직 없어요');
+    expect(f.nums!.find((n) => n.label === '채널')).toBeUndefined();
+  });
+});
+
 describe('ShortsFactoryHome', () => {
   it('opens on the per-channel YPP progress, then the channel table, 돌파, the loop, the folded operations, and ends with the one owner line', () => {
     const { container } = render(<ShortsFactoryHome sf={RICH} now={NOW} />);
     expect(screen.queryByTestId('hub-lead')).toBeNull();
     expect(screen.queryByTestId('sf-kpis')).toBeNull();
     const ids = Array.from(screen.getByTestId('sf-root').children).map((el) => el.getAttribute('data-testid'));
-    expect(ids).toEqual(['sf-ypp', 'sf-channels', 'sf-breakouts', 'sf-loop', 'sf-ops', 'sf-work', 'sf-plan', 'sf-detail', 'sf-owner-queue']);
-    for (const id of ['sf-ops', 'sf-work', 'sf-plan', 'sf-detail', 'sf-owner-queue']) expect((screen.getByTestId(id) as HTMLDetailsElement).open).toBe(false);
+    // 탭 개편 1차: the four former open sections are folds now (결론 · 숫자 come from factoryFacts in the tab's top block)
+    expect(ids).toEqual(['sf-ypp-fold', 'sf-channels-fold', 'sf-breakouts-fold', 'sf-loop-fold', 'sf-ops', 'sf-work', 'sf-plan', 'sf-detail', 'sf-owner-queue']);
+    for (const id of ['sf-ypp-fold', 'sf-channels-fold', 'sf-breakouts-fold', 'sf-loop-fold', 'sf-ops', 'sf-work', 'sf-plan', 'sf-detail', 'sf-owner-queue']) expect((screen.getByTestId(id) as HTMLDetailsElement).open).toBe(false);
     expect(txt(screen.getByTestId('sf-reservation'))).toBe('내일 예약 없는 채널 1개 · 위 채널 표의 예약 칸'); // one number; the channel row above carries it
     expect(txt(screen.getByTestId('sf-alerts'))).not.toContain('썰 한 스푼 내일(11-02) 예약 없음');
     // the 주의 count is the number of rows under it (the 예약 없음 alerts are folded into the one line below)
@@ -118,7 +136,9 @@ describe('ShortsFactoryHome', () => {
   it('수익화 진행: per-channel rows with the three metrics, closest first; no combined 10M headline', () => {
     render(<ShortsFactoryHome sf={RICH} now={NOW} />);
     const y = screen.getByTestId('sf-ypp');
-    expect(txt(y)).toContain('채널별 수익화 진행');
+    expect(txt(screen.getByTestId('sf-ypp-fold').querySelector('summary'))).toBe('채널별 수익화 진행3개 채널');
+    // only the closest channel's bar is the accent one
+    expect(y.querySelectorAll('.sf-ypp-row.top')).toHaveLength(1);
     expect(txt(y)).not.toContain('90일 안에 10,000,000 조회');
     expect(txt(y)).not.toContain('구독자 합');
     expect(screen.queryByTestId('sf-goal')).toBeNull();
@@ -126,6 +146,7 @@ describe('ShortsFactoryHome', () => {
     expect(rows).toHaveLength(3);
     // sorted: Curious Minute (1,200 subs) is the closest
     expect(txt(rows[0]!.querySelector('.sf-ypp-name b'))).toBe('Curious Minute');
+    expect(rows[0]!.className).toContain('top');
     const first = rows[0]!;
     expect(txt(within(first).getByTestId('sf-ypp-sub'))).toContain('1,200');
     expect(txt(within(first).getByTestId('sf-ypp-sub'))).toContain('/ 1,000 · 100%');
@@ -153,7 +174,7 @@ describe('ShortsFactoryHome', () => {
     expect(txt(first)).not.toMatch(/@/);
     cleanup();
     render(<ShortsFactoryHome sf={EMPTY} now={NOW} />);
-    expect(txt(screen.getByTestId('sf-ypp-empty'))).toContain('채널 기록이 없어요');
+    expect(screen.queryByTestId('sf-ypp-fold')).toBeNull(); // no channels: the section is not drawn
   });
   it('채널 표: one group per Google login, numbered (never the e-mail), KR/EN badge, collected views, 7-day views, best video with a link, tomorrow count and one status', () => {
     render(<ShortsFactoryHome sf={RICH} now={NOW} />);
@@ -216,7 +237,7 @@ describe('ShortsFactoryHome', () => {
     expect(txt(screen.getByTestId('sf-loop-counts'))).toBe('채점 40 · 성숙 34 · 돌파 0 · 폭망 3 · 경쟁 돌파 120 · 규칙 40 · 가설 60 · 탐색 20%');
     cleanup();
     render(<ShortsFactoryHome sf={FULL} now={NOW} />);
-    expect(txt(screen.getByTestId('sf-loop'))).toContain('상태 파일 없음');
+    expect(screen.queryByTestId('sf-loop-fold')).toBeNull(); // no loop state file: no empty box
     cleanup();
     render(<ShortsFactoryHome sf={{ ...RICH, viralLoop: { ...RICH.viralLoop!, status: 'failed', error: '루프 상태 failed', errors: ['score step crashed'] } }} now={NOW} />);
     expect(txt(screen.getByTestId('sf-loop'))).toContain('루프 상태 failed');
@@ -370,8 +391,9 @@ describe('ShortsFactoryHome', () => {
     expect(band).toContain('조회 이력 없음');
     expect(band).not.toMatch(/\.py|SCHEMA|\.json/);
     expect(screen.queryByTestId('sf-kpis')).toBeNull();
-    expect(txt(screen.getByTestId('sf-ypp'))).toContain('채널 기록이 없어요');
-    expect(txt(screen.getByTestId('sf-channels'))).toContain('채널 데이터 없음');
+    // empty sections are not drawn at all (no channels → no 수익화 진행, no 채널 표)
+    expect(screen.queryByTestId('sf-ypp-fold')).toBeNull();
+    expect(screen.queryByTestId('sf-channels-fold')).toBeNull();
     expect(txt(screen.getByTestId('sf-platforms'))).toContain('채널 데이터 없음');
     expect(txt(screen.getByTestId('sf-calendar'))).toContain('제작 상태 없음 · 예정·게시를 그릴 수 없다');
     expect(screen.getByTestId('sf-calendar').querySelectorAll('.sf-tl-cell.gap')).toHaveLength(0); // no channels → nothing to flag

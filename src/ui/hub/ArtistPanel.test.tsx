@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ArtistResponse, ArtistRound } from '../../shared/artist-types';
-import { ArtistPage, chapters, decisionLine, normalizeResponse, roundLabel, trackRows, whenText } from './ArtistPanel';
+import { TabTopProvider } from './controls/TabNext';
+import { ArtistPage, artistFacts, chapters, decisionLine, normalizeResponse, roundLabel, trackRows, whenText } from './ArtistPanel';
 
 afterEach(cleanup);
 
@@ -19,7 +20,9 @@ const response = (over: Partial<ArtistResponse> = {}): ArtistResponse => ({
   rounds: [{ id: 'round1', title: 'Suno 작곡 1라운드' }], round: round(), roundState: 'ok',
   playbook: { state: 'ok', markdown: '# 플레이북\n\n## 1. 핵심 교훈 요약\n\n## 2. Suno 프롬프트 플레이북\n' }, updatedAt: null, ...over,
 });
-const page = async (r: ArtistResponse = response()) => { render(<ArtistPage api={{ get: async () => r }} />); return screen.findByTestId('artist-stages'); };
+/** The hub always gives the page its tab context (HubView); the conclusion and numbers live in TabTop. */
+const inTab = (api: Parameters<typeof ArtistPage>[0]['api']) => render(<TabTopProvider value={{ mode: 'artist', now: Date.now() }}><ArtistPage api={api} /></TabTopProvider>);
+const page = async (r: ArtistResponse = response()) => { inTab({ get: async () => r }); return screen.findByTestId('artist-stages'); };
 
 describe('artist helpers', () => {
   it('names rounds by number and never shows an id that is not one', () => {
@@ -49,19 +52,29 @@ describe('artist helpers', () => {
 describe('ArtistPage', () => {
   it('leads with the stage and the decision, then the six steps with 컨셉 in progress', async () => {
     const steps = await page();
-    expect(screen.getByTestId('artist-headline').textContent).toBe('1라운드, 컨셉을 고르는 중이에요');
+    expect(screen.getByTestId('tab-say').textContent).toBe('1라운드, 컨셉을 고르는 중이에요');
     // the decision sits right under the headline
-    expect(screen.getByTestId('artist-headline').nextElementSibling).toBe(screen.getByTestId('artist-decision'));
+    expect(screen.getByTestId('tab-say').nextElementSibling).toBe(screen.getByTestId('tab-decide'));
+    expect(screen.getByTestId('tab-nums').textContent).toBe('단계2/6컨셉2안참고 곡1곡');
+    // every section is a folded row; the old big title is gone
+    expect((screen.getByTestId('artist-stages-fold') as HTMLDetailsElement).open).toBe(false);
+    expect(document.querySelector('.ar-voice, .ar-sec-head h2')).toBeNull();
     const items = within(steps).getAllByRole('listitem');
     expect(items.map((li) => li.dataset.state)).toEqual(['done', 'now', 'next', 'next', 'next', 'next']);
     expect(items[1]!.getAttribute('aria-current')).toBe('step');
   });
 
-  it('shows 미수집 for tracks, reactions and lessons that do not exist yet', async () => {
+  it('hides tracks and lessons that do not exist yet (no empty 미수집 boxes)', async () => {
     await page();
-    expect(screen.getByTestId('artist-tracks').textContent).toContain('아직 만든 트랙 없음');
-    expect(within(screen.getByTestId('artist-tracks')).getAllByText('미수집').length).toBeGreaterThanOrEqual(5);
-    expect(screen.getByTestId('artist-lessons').textContent).toContain('미수집');
+    for (const id of ['artist-tracks', 'artist-lessons', 'artist-tracks-fold', 'artist-lessons-fold']) expect(screen.queryByTestId(id)).toBeNull();
+    await page(response({ round: round({ tracks: [{ title: '남겨진 사람', status: 'generated', sunoUrl: null, publishedUrl: null }], lessons: ['훅은 짧게'] }) }));
+    expect(screen.getAllByTestId('artist-tracks-fold').at(-1)!.textContent).toContain('1곡');
+    expect(screen.getAllByTestId('artist-lessons-fold').at(-1)!.textContent).toContain('배운 점');
+  });
+  it('the 만든 곡 number is the track table\'s row count', () => {
+    const r = round({ tracks: [{ title: 'a', status: 'generated', sunoUrl: null, publishedUrl: null }], metrics: [{ title: 'b', plays: 3, likes: null, comments: null, asOf: null }] });
+    const f = artistFacts(response({ round: r }), null);
+    expect(f.nums!.find((n) => n.label === '만든 곡')!.value).toBe(`${trackRows(r.tracks, r.metrics).length}곡`);
   });
 
   it('puts each prompt and its lyrics under its concept, and does not list the lyrics again with the documents', async () => {
@@ -98,13 +111,13 @@ describe('ArtistPage', () => {
   });
 
   it('says so when there is no round yet, and still shows the playbook', async () => {
-    render(<ArtistPage api={{ get: async () => response({ rounds: [], round: null, roundState: 'missing' }) }} />);
-    expect((await screen.findByTestId('artist-headline')).textContent).toBe('아직 시작한 라운드가 없어요.');
+    inTab({ get: async () => response({ rounds: [], round: null, roundState: 'missing' }) });
+    expect((await screen.findByTestId('tab-say')).textContent).toBe('아직 시작한 라운드가 없어요.');
     expect(screen.getByTestId('artist-playbook')).toBeTruthy();
   });
 
   it('says what failed when the first load fails', async () => {
-    render(<ArtistPage api={{ get: async () => { throw new Error('서버가 응답하지 않았어요 (500).'); } }} />);
-    expect(await screen.findByText(/서버가 응답하지 않았어요/)).toBeTruthy();
+    inTab({ get: async () => { throw new Error('서버가 응답하지 않았어요 (500).'); } });
+    expect((await screen.findByTestId('tab-say')).textContent).toMatch(/서버가 응답하지 않았어요/);
   });
 });

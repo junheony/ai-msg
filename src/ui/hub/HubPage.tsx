@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useState } from 'react';
-import { QuantLoopLog, QuantNext, TabTop } from './controls/TabNext';
+import { FOCUS_MODES, QuantLoopLog, QuantNext, TabTop } from './controls/TabNext';
+import type { TabFocusFacts } from './controls/TabFocus';
 import { QuantHero } from './QuantHero';
 import type { HubAlert, HubKpi, HubMode, HubModeId, HubSection, HubState, NexusHome as NexusHomeT, NexusPanel } from '../../shared/hub-types';
 import type { LabState } from '../../shared/lab-types';
@@ -9,8 +10,8 @@ import { YappingHome } from './YappingHome';
 import { TelegramTab, XTab } from './XtgTabs';
 import './quant.css';
 import { LedgerPart, TradingScoreboard, TradingHome } from './TradingHome';
-import { GameStudioHome } from './gamestudio/GameStudioHome';
-import { readVideoProject, sfHeader, ShortsFactoryHome, VIDEO_PROJECTS, writeVideoProject, type VideoProject } from './ShortsFactoryHome';
+import { gameFacts, GameStudioHome } from './gamestudio/GameStudioHome';
+import { factoryFacts, readVideoProject, sfHeader, ShortsFactoryHome, VIDEO_PROJECTS, writeVideoProject, type VideoProject } from './ShortsFactoryHome';
 import { modeDef, STATE_LABEL, stateClass } from './modes';
 import { decisionOf, headlineOf, kpisOf, metricText } from './modeFacts';
 import { isTechnical, plain, plainLine, saidError } from './plain';
@@ -308,6 +309,17 @@ export function isAboutNote(note: string): boolean {
  * One drill-down section. Collapsible by default; `static` renders it always open with no `<summary>` — the Trading room
  * is links only, so even a fold is out, and 원본 보기 there is a new-tab link rather than a frame with a reload button.
  */
+/** 영상 (공학 영상 보관함) top block from the mode's own page: its headline, a real decision only, and its KPIs as numbers. */
+const NO_DECISION_RE = /^(조치 없음|없음|결정할 일 없음|지금 정할 일 없음)$/;
+export function ownFacts(mode: HubMode): TabFocusFacts {
+  const d = decisionOf(mode);
+  return {
+    say: headlineOf(mode),
+    decide: NO_DECISION_RE.test(d.trim()) ? null : d,
+    nums: kpisOf(mode).slice(0, 4).map((k) => ({ label: k.label, value: `${k.value}${k.unit ?? ''}`, accent: k.status === 'warn' || k.status === 'bad' })),
+  };
+}
+
 export function SectionView({ s, name, static: isStatic = false, lead = false }: { s: HubSection; name: string; static?: boolean; /** live card under the QUANT lead: no second conclusion / 현재 전략. */ lead?: boolean }) {
   const [toggled, setToggled] = useState(!!s.open);
   const open = isStatic || toggled;
@@ -459,6 +471,12 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
   const sectionKeys = sections.map((s) => { const n = seen.get(s.title) ?? 0; seen.set(s.title, n + 1); return n ? `${s.title}#${n}` : s.title; });
   // 게임 mode with the studio collector on: the lobby leads and the old ops view folds under 상세 기록.
   const studio = mode?.id === 'game' ? mode.studio : undefined;
+  // 탭 개편 1차: 영상·게임 open with TabFocus (결론 → 숫자 → 할 일 1개 → 접힘); the body below has no second headline or KPI row.
+  const focusTab = FOCUS_MODES.has(modeKey);
+  const focus: TabFocusFacts | undefined = !focusTab || !mode ? undefined
+    : studio ? gameFacts(studio, now)
+    : factory ? (mode.shorts ? factoryFacts(mode.shorts) : { say: 'Shorts 공장 기록이 아직 이 서버에 없어요' })
+    : ownFacts(mode);
   // The Trading 요약 reads top to bottom: 내 바이낸스 → 좋은자리 후보 → one research status row + a short strategy list →
   // 주의 (only when non-empty). The full boards (lead line, gate ladders, every book, bot table, source cards, KPI tiles, room/engine
   // detail, drill-down sections) are kept once, inside the 전체 보기 fold — never repeated above it.
@@ -524,11 +542,11 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
     </>
   ) : (
     <>
-      {mode && !quantAlertsLate && <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} />}
-      {kpis.length > 0 && <div className="kpis" data-testid="hub-kpis">{kpis.map((k, i) => <Kpi key={i} k={k} />)}</div>}
+      {mode && !quantAlertsLate && !focusTab && <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} />}
+      {kpis.length > 0 && !focusTab && <div className="kpis" data-testid="hub-kpis">{kpis.map((k, i) => <Kpi key={i} k={k} />)}</div>}
       {/* QUANT: the fee event and the friend bots lead; 주의 comes after them and only when there is something to flag */}
       {mode && !quantAlertsLate && attention(mode)}
-      {mode && sections.map((s, i) => isLiveSec(s) ? null : <Fragment key={sectionKeys[i]}>{i === quantLogAt && <QuantLoopLog mode={modeKey} />}<SectionView s={s} name={mode.name} static={false} />{quantAlertsLate && i === 1 && mode.alerts.length > 0 && attention(mode)}</Fragment>)}
+      {mode && sections.map((s, i) => isLiveSec(s) ? null : <Fragment key={sectionKeys[i]}>{i === quantLogAt && <QuantLoopLog mode={modeKey} />}<SectionView s={focusTab ? { ...s, open: false } : s} name={mode.name} static={false} />{quantAlertsLate && i === 1 && mode.alerts.length > 0 && attention(mode)}</Fragment>)}
       {mode && quantLogAt === sections.length && <QuantLoopLog mode={modeKey} />}
       {mode && !mode.page && Object.keys(mode.metrics).length > 0 && <SectionView s={{ kind: 'kv', title: '지표', open: true, rows: Object.entries(mode.metrics).map(([k, v]) => [k, metricText(v)]) }} name={mode.name} static={false} />}
       {mode && !mode.page && mode.links.filter((l) => !l.embed).map((l) => <SectionView key={l.href} s={{ kind: 'raw', title: l.label, href: l.href }} name={mode.name} static={false} />)}
@@ -574,7 +592,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
         </nav>
       )}
       {quantLead}
-      {quantAlertsLate ? <QuantNext mode={modeKey} between={acts && <ApprovalInbox mode={modeKey} now={now} />} /> : <TabTop />}
+      {quantAlertsLate ? <QuantNext mode={modeKey} between={acts && <ApprovalInbox mode={modeKey} now={now} />} /> : <TabTop focus={focus} />}
       {labSeg !== null && <div className="tr-lab-view" data-testid="trading-lab-view" data-seg={labSeg}><LabEmbed chrome="inset" path={labPathOf(labSeg)} onPath={onLabPath} /></div>}
       {flowView && <FlowWatch api={flowApi} />}
       {pumpView && <CrimeDriver api={crimeApi} hash={hash} />}

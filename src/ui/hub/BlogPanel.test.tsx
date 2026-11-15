@@ -2,9 +2,12 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { BlogPost, BlogResponse } from '../../shared/blog-types';
-import { BlogPage, nextLine, publishedPosts, summaryLine, upcomingPosts, whenText } from './BlogPanel';
+import { TabTopProvider } from './controls/TabNext';
+import { BlogPage, blogFacts, nextLine, publishedPosts, summaryLine, upcomingPosts, whenText } from './BlogPanel';
 
 afterEach(cleanup);
+/** The hub always gives the page its tab context (HubView); the conclusion and numbers live in TabTop. */
+const page = (api: Parameters<typeof BlogPage>[0]['api']) => render(<TabTopProvider value={{ mode: 'blog', now: Date.now() }}><BlogPage api={api} /></TabTopProvider>);
 
 const post = (over: Partial<BlogPost>): BlogPost => ({ id: over.title ?? 'p', title: 'p', state: 'DRAFT', channel: 'naver', owner: 'naver-bot', scheduledAt: null, publishedAt: null, url: null, ...over });
 const response = (over: Partial<BlogResponse> = {}): BlogResponse => ({
@@ -42,15 +45,18 @@ describe('blog lists', () => {
 });
 
 describe('BlogPage', () => {
-  it('shows 데이터 대기 중 when the 네이버 file does not exist, and has no write controls', async () => {
-    render(<BlogPage api={{ get: async () => response({ posts: [post({ title: '승인 글', state: 'APPROVED' })] }) }} />);
-    expect((await screen.findByTestId('blog-naver-wait')).textContent).toContain('데이터 대기 중');
+  it('draws nothing for 네이버 before its file exists (no empty box), and has no write controls', async () => {
+    page({ get: async () => response({ posts: [post({ title: '승인 글', state: 'APPROVED' })] }) });
+    await screen.findByTestId('blog-upcoming');
+    expect(screen.queryByTestId('blog-naver')).toBeNull();
+    expect(screen.queryByTestId('blog-naver-fold')).toBeNull();
+    expect(document.body.textContent).not.toContain('데이터 대기 중');
     expect(within(screen.getByTestId('blog-upcoming')).getByText('승인 글')).toBeTruthy();
     expect(screen.getByTestId('blog-upcoming').textContent).toContain('날짜 미정 1편');
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['다시 불러오기']);
   });
   it('puts every channel under the one blog bot and links a published post', async () => {
-    render(<BlogPage api={{ get: async () => response({ posts: [post({ title: '네이버 글', state: 'DONE', url: 'https://blog.naver.com/a/1', publishedAt: '2026-11-06' }), post({ title: '티스토리 글', channel: 'tistory', owner: 'blog-auto' })] }) }} />);
+    page({ get: async () => response({ posts: [post({ title: '네이버 글', state: 'DONE', url: 'https://blog.naver.com/a/1', publishedAt: '2026-11-06' }), post({ title: '티스토리 글', channel: 'tistory', owner: 'blog-auto' })] }) });
     // one bot lane for every channel (2026-11-11 통합), each channel its own row
     await waitFor(() => expect(screen.getByTestId('blog-owner-naver-bot').textContent).toContain('티스토리 글'));
     expect(screen.getByTestId('blog-owner-naver-bot').textContent).toContain('네이버 블로그 자동 운영봇');
@@ -58,13 +64,33 @@ describe('BlogPage', () => {
     expect(within(screen.getByTestId('blog-published')).getByRole('link').getAttribute('href')).toBe('https://blog.naver.com/a/1');
   });
   it('shows views and neighbours once the file exists', async () => {
-    render(<BlogPage api={{ get: async () => response({ naver: { state: 'ok', updatedAt: '2026-11-09T01:00:00+09:00', weeklyViews: [{ week: '2026-W45', views: 1200 }], neighbors: { total: 90, mutual: 40, pending: 3 } } }) }} />);
+    page({ get: async () => response({ naver: { state: 'ok', updatedAt: '2026-11-09T01:00:00+09:00', weeklyViews: [{ week: '2026-W45', views: 1200 }], neighbors: { total: 90, mutual: 40, pending: 3 } } }) });
     const naver = await screen.findByTestId('blog-naver');
     expect(naver.textContent).toContain('서로이웃40');
     expect(naver.textContent).not.toContain('데이터 대기 중');
   });
   it('says what failed when the first load fails', async () => {
-    render(<BlogPage api={{ get: async () => { throw new Error('서버가 응답하지 않았어요 (500).'); } }} />);
-    expect(await screen.findByText(/서버가 응답하지 않았어요/)).toBeTruthy();
+    page({ get: async () => { throw new Error('서버가 응답하지 않았어요 (500).'); } });
+    expect((await screen.findByTestId('tab-say')).textContent).toMatch(/서버가 응답하지 않았어요/);
+  });
+  it('opens with the conclusion and the numbers; the board and lists are folded; no path on screen', async () => {
+    page({ get: async () => response({ naver: { state: 'invalid', updatedAt: null, weeklyViews: [], neighbors: null }, posts: [post({ title: 'a', state: 'APPROVED' }), post({ title: 'b', state: 'READY' }), post({ title: 'c', state: 'DONE', publishedAt: '2026-11-06' })] }) });
+    expect((await screen.findByTestId('tab-say')).textContent).toBe('승인된 2편이 발행을 기다리고, 1편이 나갔어요.');
+    expect(screen.getByTestId('tab-nums').textContent).toBe('발행 대기2편발행됨1편');
+    for (const id of ['blog-board-fold', 'blog-lists-fold']) expect((screen.getByTestId(id) as HTMLDetailsElement).open).toBe(false);
+    expect(document.querySelector('.bl-voice')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/~\/|\.json|\.md\b/);
+  });
+});
+
+describe('blogFacts', () => {
+  it('the 발행 대기 number is the board\'s 승인됨 + 발행 대기 columns, from the same posts as the headline', () => {
+    const posts = [post({ title: 'a', state: 'APPROVED' }), post({ title: 'b', state: 'READY' }), post({ title: 'c', state: 'READY' }), post({ title: 'd', state: 'DONE' }), post({ title: 'e' })];
+    const f = blogFacts(posts, Date.parse('2026-11-10T00:00:00Z'));
+    const waiting = posts.filter((p) => p.state === 'APPROVED' || p.state === 'READY').length;
+    expect(f.nums!.find((n) => n.label === '발행 대기')!.value).toBe(`${waiting}편`);
+    expect(f.say).toContain(`${waiting}편이 발행을 기다리고`);
+    expect(f.nums!.map((n) => n.label)).toEqual(['발행 대기', '발행됨', '초안']);
+    expect(blogFacts(posts.slice(0, 4), 0).nums!.map((n) => n.label)).toEqual(['발행 대기', '발행됨']);
   });
 });

@@ -14,6 +14,7 @@ import { FactoryBlockers, TrendRefs, type FactoryApi } from './FactoryBlockers';
 import { relTime } from './time';
 import { ScheduleGrid } from './ScheduleGrid';
 import { CardButtons } from './controls/CardButtons';
+import { Fold, type TabFocusFacts } from './controls/TabFocus';
 import './shorts.css';
 
 export type VideoProject = 'studio' | 'factory';
@@ -98,19 +99,20 @@ function YppBar({ m, label, big, none, testId }: { m: SfYppMetric; label: string
     </div>
   );
 }
+/** The channel closest to 수익화 조건 (highest score; ties keep the list order). */
+export const closestYpp = (list: SfChannelYpp[] | null | undefined): SfChannelYpp | null =>
+  list?.length ? list.reduce((a, b) => (b.score > a.score ? b : a)) : null;
 function Ypp({ list }: { list: SfChannelYpp[] }) {
+  const top = closestYpp(list)?.channelId;
   return (
     <section className="sf-ypp" data-testid="sf-ypp" aria-label="채널별 수익화 진행">
-      <div className="sf-goal-head">
-        <h2>채널별 수익화 진행</h2>
-        <p className="sf-goal-when">채널 하나가 구독자 1,000명 + 쇼츠 90일 1,000만 조회 또는 롱폼 365일 4,000시간을 채워야 해요</p>
-      </div>
+      <p className="sf-goal-when">채널 하나가 구독자 1,000명 + 쇼츠 90일 1,000만 조회 또는 롱폼 365일 4,000시간을 채워야 해요</p>
       {!list.length ? <p className="sf-goal-note" data-testid="sf-ypp-empty">채널 기록이 없어요 · 채널 데이터가 채워지면 보여요</p> : (
         <ol className="sf-ypp-list">
           {list.map((y) => {
             const partial = y.shorts.partial;
             return (
-              <li key={y.channelId} className="sf-ypp-row" data-testid={`sf-ypp-row-${y.channelId}`}>
+              <li key={y.channelId} className={`sf-ypp-row${y.channelId === top ? ' top' : ''}`} data-testid={`sf-ypp-row-${y.channelId}`}>
                 <div className="sf-ypp-name"><b>{y.name}</b></div>
                 <div className="sf-ypp-ms">
                   <YppBar m={y.subscribers} label="구독자" big={int(y.subscribers.value)} none="미공개" testId="sf-ypp-sub" />
@@ -595,6 +597,26 @@ export function sfHeader(sf: ShortsFactoryView): { state: HubState; lastActivity
   return { state: sf.state, lastActivity: at, sources: files.map((f) => ({ name: fileKo(f.name), ok: f.state === 'fresh', label: word[f.state] })) };
 }
 
+/** 탭 맨 위 (탭 개편 1차): 수익화에 가장 가까운 채널과 그 병목이 결론, 숫자는 채널 · 내일 예약 · 7일 조회 · 확인할 일. */
+export function factoryFacts(sf: ShortsFactoryView): TabFocusFacts {
+  const top = closestYpp(sf.ypp);
+  const tmDay = sf.calendar.days.find((d) => d.tomorrow);
+  const booked = tmDay ? new Set(tmDay.items.filter((i) => i.kind !== 'failed').map((i) => i.channelId)).size : null;
+  const v7 = sf.channels.map((c) => c.views7d).filter((v): v is number => typeof v === 'number');
+  const owner = sf.ownerQueue?.items ?? [];
+  const nums = [
+    owner.length > 0 && { label: '확인할 일', value: `${owner.length}건`, accent: true },
+    sf.channels.length > 0 && { label: '채널', value: `${sf.channels.length}개` },
+    booked !== null && sf.channels.length > 0 && { label: '내일 예약', value: `${booked}/${sf.channels.length}` },
+    v7.length > 0 && { label: '7일 조회', value: int(v7.reduce((a, b) => a + b, 0)) },
+  ].filter((n): n is { label: string; value: string; accent?: boolean } => !!n);
+  return {
+    say: top ? `수익화 조건에 가장 가까운 채널은 ${top.name} · ${top.bottleneckText}` : sf.channels.length ? '채널 수익화 진행을 아직 계산하지 못했어요' : '채널 기록이 아직 없어요',
+    decide: owner[0] ? (owner.length > 1 ? `${owner[0].title} 외 ${owner.length - 1}건 · 맨 아래 확인할 일` : `${owner[0].title} · 맨 아래 확인할 일`) : null,
+    nums,
+  };
+}
+
 export function ShortsFactoryHome({ sf, now, crosspostApi, factoryApi, onRefresh }: { sf: ShortsFactoryView; now: number; /** Overrides the hub controls' api (previews, tests); undefined = the controls context's. */ crosspostApi?: CrosspostApi | null; /** Same, for 공장 막힌 작업. */ factoryApi?: FactoryApi | null; /** Refetches hub status after a crosspost / factory action (the scripts rebuild status.json). */ onRefresh?: () => void }) {
   const ctl = useCtl();
   const xpApi = crosspostApi !== undefined ? crosspostApi : ctl?.feed.api ?? null;
@@ -611,10 +633,10 @@ export function ShortsFactoryHome({ sf, now, crosspostApi, factoryApi, onRefresh
   const xpOwner = todo && !todo.error ? todo.items.filter((it) => it.group === 'owner').length : null;
   return (
     <div className="sf" data-testid="sf-root">
-      {sf.ypp && <Ypp list={sf.ypp} />}
-      <Channels sf={sf} now={now} />
-      {sf.breakouts && <Breakouts b={sf.breakouts} />}
-      <Loop l={sf.viralLoop} now={now} />
+      {sf.ypp && sf.ypp.length > 0 && <Fold title="채널별 수익화 진행" count={`${sf.ypp.length}개 채널`} testid="sf-ypp-fold"><Ypp list={sf.ypp} /></Fold>}
+      {sf.channels.length > 0 && <Fold title="채널" count={`${sf.channels.length}개`} testid="sf-channels-fold"><Channels sf={sf} now={now} /></Fold>}
+      {sf.breakouts && <Fold title="돌파 영상" testid="sf-breakouts-fold"><Breakouts b={sf.breakouts} /></Fold>}
+      {sf.viralLoop !== undefined && <Fold title="바이럴 루프" count={!sf.viralLoop || sf.viralLoop.error ? '읽지 못함' : null} testid="sf-loop-fold"><Loop l={sf.viralLoop} now={now} /></Fold>}
 
       <details className="sf-fold" data-testid="sf-ops">
         <summary><span>운영 상태</span><span className="sf-fold-sum">제작 루틴 {ROUTINE_KO[routine.status]} {videoTime(routine.lastRunAt, now)}{warn ? ` · 주의 ${warn}` : ''}{broken.length ? ` · 확인할 루틴 ${broken.length}` : ''}</span></summary>

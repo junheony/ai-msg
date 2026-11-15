@@ -1162,7 +1162,7 @@ describe('App boot', () => {
     expect(screen.queryByText(/서버 응답 없음/)).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
     expect(screen.getByText(/서버 응답 없음 — 3초마다 다시 시도합니다/)).toBeTruthy();
-    expect(screen.getByText('지금 다시 시도')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '지금 다시 연결' }).className).toContain('solid');
   });
 
   it('a long disconnect shows since when the server stopped answering and offers 다시 시도; reconnecting clears it', async () => {

@@ -1,5 +1,6 @@
 import '@fontsource-variable/hahmlet/wght.css';
 import { TabTop } from './controls/TabNext';
+import { Fold, type TabFocusFacts } from './controls/TabFocus';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BLOG_STATES, type BlogNaverStats, type BlogPost, type BlogResponse, type BlogState } from '../../shared/blog-types';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
@@ -157,24 +158,17 @@ function Views({ weeks }: { weeks: BlogNaverStats['weeklyViews'] }) {
 
 function Naver({ naver }: { naver: BlogNaverStats }) {
   return (
-    <section className="bl-naver" aria-labelledby="bl-nv" data-testid="blog-naver">
-      <div className="bl-naver-head">
-        <h2 id="bl-nv" className="bl-h">네이버 조회수와 서로이웃</h2>
-        {naver.updatedAt !== null && <span className="bl-quiet">{whenText(naver.updatedAt)} 기준</span>}
-      </div>
-      {naver.state === 'missing' && <p className="bl-wait" data-testid="blog-naver-wait"><b>데이터 대기 중</b>네이버 봇이 조회수와 이웃 파일을 만들면 여기에 나타나요.</p>}
-      {naver.state === 'invalid' && <p className="bl-wait"><b>파일을 읽지 못했어요</b>~/.msg/blog/naver.json 형식을 확인해 주세요.</p>}
-      {naver.state === 'ok' && (
-        <div className="bl-naver-body">
-          <div className="bl-views"><h3 className="bl-sub">주간 조회수</h3><Views weeks={naver.weeklyViews} /></div>
-          <div className="bl-neighbors">
-            <h3 className="bl-sub">서로이웃</h3>
-            {naver.neighbors === null
-              ? <p className="bl-quiet">이웃 수가 아직 없어요.</p>
-              : <dl><div><dt>전체 이웃</dt><dd>{naver.neighbors.total.toLocaleString('ko-KR')}</dd></div><div><dt>서로이웃</dt><dd>{naver.neighbors.mutual.toLocaleString('ko-KR')}</dd></div><div><dt>수락 대기</dt><dd>{naver.neighbors.pending.toLocaleString('ko-KR')}</dd></div></dl>}
-          </div>
+    <section className="bl-naver" aria-label="네이버 조회수와 서로이웃" data-testid="blog-naver">
+      {naver.updatedAt !== null && <p className="bl-quiet">{whenText(naver.updatedAt)} 기준</p>}
+      <div className="bl-naver-body">
+        <div className="bl-views"><h3 className="bl-sub">주간 조회수</h3><Views weeks={naver.weeklyViews} /></div>
+        <div className="bl-neighbors">
+          <h3 className="bl-sub">서로이웃</h3>
+          {naver.neighbors === null
+            ? <p className="bl-quiet">이웃 수가 아직 없어요.</p>
+            : <dl><div><dt>전체 이웃</dt><dd>{naver.neighbors.total.toLocaleString('ko-KR')}</dd></div><div><dt>서로이웃</dt><dd>{naver.neighbors.mutual.toLocaleString('ko-KR')}</dd></div><div><dt>수락 대기</dt><dd>{naver.neighbors.pending.toLocaleString('ko-KR')}</dd></div></dl>}
         </div>
-      )}
+      </div>
     </section>
   );
 }
@@ -194,6 +188,22 @@ export function nextLine(posts: BlogPost[], now: number): string | null {
   const late = Date.parse(next.scheduledAt!) < now;
   // a dated draft is on the calendar but nobody approved it yet: say so, so the line is not read as a sure post
   return `${late ? '예정일 지남' : '다음 발행'} ${whenText(next.scheduledAt!)} · ${channelLabel(next.channel)} · ${next.title}${next.state === 'DRAFT' ? ' (아직 초안)' : ''}`;
+}
+
+/** 맨 위 숫자 (탭 개편 1차): 보드의 승인됨 + 발행 대기 · 발행됨 · 초안 — summaryLine 과 같은 글 집합에서 센다. 0 인 초안은 뺀다. 다음 발행일은 아래 한 줄(nextLine)에만. */
+export function blogFacts(posts: BlogPost[], now: number): TabFocusFacts {
+  const waiting = posts.filter((p) => p.state === 'APPROVED' || p.state === 'READY').length;
+  const done = posts.filter((p) => p.state === 'DONE').length;
+  const drafts = posts.filter((p) => p.state === 'DRAFT').length;
+  return {
+    say: summaryLine(posts),
+    nums: [
+      { label: '발행 대기', value: `${waiting}편`, accent: waiting > 0 },
+      { label: '발행됨', value: `${done}편` },
+      ...(drafts > 0 ? [{ label: '초안', value: `${drafts}편` }] : []),
+    ],
+    meta: nextLine(posts, now),
+  };
 }
 
 export function BlogPage({ api = liveBlogApi }: { api?: BlogApi }) {
@@ -217,14 +227,20 @@ export function BlogPage({ api = liveBlogApi }: { api?: BlogApi }) {
         <h1>블로그 자동화</h1>
         <span className="ph-end"><span className="pill">읽기 전용</span><button type="button" className="bl-reload" onClick={() => { void load(); }}><ReloadIcon />다시 불러오기</button></span>
       </header>
-      <TabTop />
-    <article className="bl" data-testid="blog-page">
-      <p className="bl-voice">{data === null ? (error ?? '글 목록을 불러오는 중이에요.') : summaryLine(data.posts)}</p>
-      {data !== null && nextLine(data.posts, now) !== null && <p className="bl-next" data-testid="blog-next">{nextLine(data.posts, now)}</p>}
-      {data !== null && error !== null && <p className="bl-error" role="status">{error} 마지막으로 받은 내용을 보여 주고 있어요.</p>}
-      {notes.length > 0 && <p className="bl-note">{notes.join(' ')}</p>}
-      {data !== null && <><Board posts={data.posts} /><Lists posts={data.posts} now={now} /><Naver naver={data.naver} /></>}
-    </article>
+      <TabTop focus={data === null ? { say: error } : blogFacts(data.posts, now)} />
+      <article className="bl" data-testid="blog-page">
+        {data !== null && error !== null && <p className="bl-error" role="status">{error} 마지막으로 받은 내용을 보여 주고 있어요.</p>}
+        {notes.length > 0 && <p className="bl-note">{notes.join(' ')}</p>}
+        {data !== null && data.naver.state === 'invalid' && <p className="bl-note">네이버 조회수 기록을 읽지 못해 조회수는 빼고 보여 줘요.</p>}
+        {data !== null && (
+          <div className="tf-pages">
+            {data.posts.length > 0 && <Fold title="글 상태 보드" count={`${data.posts.length}편`} testid="blog-board-fold"><Board posts={data.posts} /></Fold>}
+            {data.posts.length > 0 && <Fold title="발행 예정 · 발행 완료" count={`${upcomingPosts(data.posts).length + publishedPosts(data.posts).length}편`} testid="blog-lists-fold"><Lists posts={data.posts} now={now} /></Fold>}
+            {/* 네이버 봇이 아직 조회수를 안 만들었으면(missing) 아무것도 그리지 않는다 — 빈 상자 금지 */}
+            {data.naver.state === 'ok' && <Fold title="네이버 조회수와 서로이웃" count={data.naver.updatedAt !== null ? `${whenText(data.naver.updatedAt)} 기준` : null} testid="blog-naver-fold"><Naver naver={data.naver} /></Fold>}
+          </div>
+        )}
+      </article>
     </div>
   );
 }

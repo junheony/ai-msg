@@ -789,14 +789,14 @@ describe('탭 맨 위 다음 할 일', () => {
     const { api, calls } = fakeApi();
     api.tab = vi.fn(async (m: string) => tabView(m));
     api.tabAct = vi.fn(async (b) => { calls.push(`tab ${b.mode} ${b.id} ${b.action}`); return { say: '작업을 시작했어요' }; });
-    view(api, 'video');
+    view(api, 'ops');
     const box = await screen.findByTestId('tab-next');
     await waitFor(() => expect(box.textContent).toContain('지금 상태'));
     expect(box.textContent).toContain('주의 · 걸린 문제 1건');
     expect(within(box).getByTestId('tab-timeline').textContent).toContain('75점 (+15)');
     fireEvent.click(within(box).getByRole('button', { name: '실행' }));
     fireEvent.click(await screen.findByRole('button', { name: '시작' }));
-    await waitFor(() => expect(calls).toContain('tab video alert:abc run'));
+    await waitFor(() => expect(calls).toContain('tab ops alert:abc run'));
   });
 
   it('실행 refused by the server: the confirm says one plain line, never the server\'s technical words', async () => {
@@ -804,7 +804,7 @@ describe('탭 맨 위 다음 할 일', () => {
     api.tab = vi.fn(async (m: string) => tabView(m));
     const { CtlError } = await import('./api');
     api.tabAct = vi.fn(async () => { throw new CtlError(405, 'method not allowed'); });
-    view(api, 'video');
+    view(api, 'ops');
     const box = await screen.findByTestId('tab-next');
     fireEvent.click(await within(box).findByRole('button', { name: '실행' }));
     fireEvent.click(await screen.findByRole('button', { name: '시작' }));

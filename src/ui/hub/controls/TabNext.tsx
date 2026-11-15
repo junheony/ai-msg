@@ -5,6 +5,7 @@ import { useCtl } from './context';
 import { RunViewer } from './Runs';
 import { TabRunButton, TabRunState, useTab } from './TabButtons';
 import type { RunItem } from './types';
+import { TabFocus, type TabFocusFacts } from './TabFocus';
 import './tabnext.css';
 
 /**
@@ -16,24 +17,27 @@ const TopCtx = createContext<{ mode: string; now: number } | null>(null);
 export function TabTopProvider({ value, children }: { value: { mode: string; now: number } | null; children: ReactNode }) {
   return <TopCtx.Provider value={value}>{children}</TopCtx.Provider>;
 }
-export function TabTop() {
+/** 영상·게임·블로그·AI 아티스트 (탭 개편 1차 11-15): 결론 한 줄 → 핵심 숫자 → 지금 할 일 1개 → 나머지 접힘 (TabFocus). */
+export const FOCUS_MODES: ReadonlySet<string> = new Set(['video', 'game', 'blog', 'artist']);
+export function TabTop({ focus }: { focus?: TabFocusFacts } = {}) {
   const v = useContext(TopCtx);
-  return v ? <TabNext mode={v.mode} now={v.now} /> : null;
+  if (!v) return null;
+  return FOCUS_MODES.has(v.mode) ? <TabFocus mode={v.mode} facts={focus ?? { say: null }} /> : <TabNext mode={v.mode} now={v.now} />;
 }
 
-const KIND_WORD: Record<TabTimelineItem['kind'], string> = { launched: '시작', graded: '채점', 'sent-back': '돌려보냄', repair: '수리', owner: '오너' };
+export const KIND_WORD: Record<TabTimelineItem['kind'], string> = { launched: '시작', graded: '채점', 'sent-back': '돌려보냄', repair: '수리', owner: '오너' };
 const LOCK_WORD = 'QUANT 채팅에서 승인';
 
 export const kst = (iso: string): string => {
   const d = new Date(Date.parse(iso) + 9 * 3600_000);
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
 };
-const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
+export const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
 const errText = (e: unknown, plain = '보내지 못했어요') => (e instanceof Error && /[가-힣]/.test(e.message) ? e.message : plain);
 
 /** QUANT (owner 11-15): pinned = the one card under the hero (big primary button); row = a plain line inside the 다음 할 일 fold. */
 type RecVariant = 'card' | 'pinned' | 'row';
-function RecCard({ mode, rec, n, locked, onDone, variant = 'card' }: { mode: string; rec: TabRec; n: number; locked: boolean; onDone: () => void; variant?: RecVariant }) {
+export function RecCard({ mode, rec, n, locked, onDone, variant = 'card' }: { mode: string; rec: TabRec; n: number; locked: boolean; onDone: () => void; variant?: RecVariant }) {
   const ctl = useCtl()!;
   const api = ctl.feed.api;
   const [ask, setAsk] = useState(false);
@@ -120,12 +124,12 @@ const STAGE_TONE: Record<PipeView['stages'][number]['status'], string> = { 자�
  * 자동화율 N% · 막힌 단계 · 다음 할 일 [실행] — and the stage table folded under it (단계 · 자동/반자동/수동/멈춤 ·
  * 마지막 성공 · 사람 손이 남은 이유). Stages come from ~/wiki/pipelines.json (pipeline.ts).
  */
-export function PipeLine({ mode, pipe }: { mode: string; pipe: PipeView }) {
+export function PipeLine({ mode, pipe, quiet = false }: { mode: string; pipe: PipeView; quiet?: boolean }) {
   const auto = pipe.stages.filter((s) => s.status === '자동').length;
   return (
     <div className="tn-pipe" data-testid="tab-pipe" data-rate={pipe.rate}>
       <p className="tn-pipe-line">
-        <b className="tn-rate" data-tone={pipe.rate >= 80 ? 'ok' : pipe.rate >= 50 ? 'semi' : 'bad'}>자동화율 {pipe.rate}%</b>
+        <b className="tn-rate" data-tone={quiet ? 'quiet' : pipe.rate >= 80 ? 'ok' : pipe.rate >= 50 ? 'semi' : 'bad'}>자동화율 {pipe.rate}%</b>
         <span className="tn-sub">{pipe.stages.length}단계 중 자동 {auto}</span>
         {pipe.blocked
           ? <span>막힌 단계 <b className={`tn-st ${STAGE_TONE[pipe.blocked.status]}`}>{pipe.blocked.label} · {pipe.blocked.status}</b></span>
@@ -133,7 +137,7 @@ export function PipeLine({ mode, pipe }: { mode: string; pipe: PipeView }) {
         {pipe.next && (
           <span className="tn-pipe-next">
             다음 할 일: {pipe.next.title}{pipe.next.owner && <span className="tn-own"> · 오너 로그인·계정이 걸리면 정하실 일로 올려요</span>}
-            <TabRunButton mode={mode} itemKey={pipe.next.key} title={pipe.next.title} why={pipe.next.why} brief={pipe.next.brief} />
+            <TabRunButton mode={mode} itemKey={pipe.next.key} title={pipe.next.title} why={pipe.next.why} brief={pipe.next.brief} solid={!quiet} />
           </span>
         )}
       </p>

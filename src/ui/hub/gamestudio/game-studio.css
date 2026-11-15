@@ -120,3 +120,11 @@
 @media (prefers-reduced-motion: reduce) {
   .gs *, .gs *::before, .gs *::after { animation: none !important; transition: none !important; }
 }
+
+/* 탭 개편 1차 (11-15): 결론은 TabFocus 가 말한다 — 접힌 섹션 안 제목은 16px 이하, 고정 카드는 게임 이름 + 한 줄 */
+:root:root .gs h2 { font-size: 16px; line-height: 22px; }
+.gs-pin-title { margin: 0 0 4px; font-size: 16px; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
+.gs-pin-why { margin: 0 0 4px; font-size: 14px; line-height: 20px; color: var(--fg); overflow-wrap: anywhere; }
+.gs-pin-basis { margin: 4px 0 8px; font-size: 12px; color: var(--muted); }
+.gs-pin .cb-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+@media (max-width: 760px) { .gs-cart:not([data-thumb]) .gs-cart-row > .gs-btn { margin-left: 0; } }

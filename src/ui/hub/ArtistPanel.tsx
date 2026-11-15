@@ -1,6 +1,7 @@
 import '@fontsource-variable/hahmlet/wght.css';
 import { TabTop } from './controls/TabNext';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fold, type TabFocusFacts } from './controls/TabFocus';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
@@ -135,8 +136,9 @@ function StageTrack({ stage }: { stage: ArtistStage | null }) {
 
 function Section({ id, title, aside, children }: { id: string; title: string; aside?: ReactNode; children: ReactNode }) {
   return (
-    <section className="ar-sec" aria-labelledby={`ar-${id}`} data-testid={`artist-${id}`}>
-      <header className="ar-sec-head"><h2 id={`ar-${id}`}>{title}</h2>{aside}</header>
+    // the fold row above already says the title; the section keeps it for screen readers only
+    <section className="ar-sec" aria-label={title} data-testid={`artist-${id}`}>
+      {aside && <header className="ar-sec-head">{aside}</header>}
       {children}
     </section>
   );
@@ -297,18 +299,44 @@ function Docs({ round }: { round: ArtistRound }) {
   );
 }
 
+/** 탭 개편 1차: 라운드의 각 부분은 접힌 줄 하나씩, 비어 있으면 줄도 없다 (빈 칸에 「미수집」만 있는 상자 금지). */
 function Round({ round, playbook }: { round: ArtistRound; playbook: ArtistResponse['playbook'] }) {
+  const rows = trackRows(round.tracks, round.metrics);
+  const attached = new Set(round.prompts.map((p) => p.lyricsDoc).filter(Boolean));
+  const docs = round.docs.filter((d) => !attached.has(d.name)).length;
+  const concepts = round.concepts.length + round.prompts.filter((p) => !round.concepts.some((c) => keyOf(c.name) === keyOf(p.concept))).length;
   return (
-    <>
-      <StageTrack stage={round.stage} />
-      <Concepts round={round} />
-      <References refs={round.references} />
-      <Tracks tracks={round.tracks} metrics={round.metrics} />
-      <Lessons lessons={round.lessons} />
-      <Docs round={round} />
-      <Playbook playbook={playbook} />
-    </>
+    <div className="tf-pages">
+      {round.stage !== null && <Fold title="라운드 단계" count={`${ARTIST_STAGES.indexOf(round.stage) + 1}/${ARTIST_STAGES.length} ${STAGE_LABEL[round.stage]}`} testid="artist-stages-fold"><StageTrack stage={round.stage} /></Fold>}
+      {concepts > 0 && <Fold title="컨셉과 프롬프트" count={`${concepts}안`} testid="artist-concepts-fold"><Concepts round={round} /></Fold>}
+      {round.references.length > 0 && <Fold title="참고 곡 목록" count={`${round.references.length}곡`} testid="artist-references-fold"><References refs={round.references} /></Fold>}
+      {rows.length > 0 && <Fold title="Suno 트랙과 반응" count={`${rows.length}곡`} testid="artist-tracks-fold"><Tracks tracks={round.tracks} metrics={round.metrics} /></Fold>}
+      {round.lessons.length > 0 && <Fold title="배운 점" count={round.lessons.length} testid="artist-lessons-fold"><Lessons lessons={round.lessons} /></Fold>}
+      {docs > 0 && <Fold title="라운드 문서" count={`${docs}편`} testid="artist-docs-fold"><Docs round={round} /></Fold>}
+      {playbook.markdown !== null && <Fold title="플레이북" testid="artist-playbook-fold"><Playbook playbook={playbook} /></Fold>}
+    </div>
   );
+}
+
+/** 맨 위 결론 · 숫자 (탭 개편 1차): 결론은 「N라운드, 지금 하는 일」, 숫자는 0 이 아닌 것만 — 단계는 늘 보인다. */
+export function artistFacts(data: ArtistResponse | null, error: string | null): TabFocusFacts {
+  if (data === null) return { say: error };
+  const round = data.round;
+  if (round === null) return { say: data.roundState === 'invalid' ? '라운드 기록을 읽지 못했어요.' : '아직 시작한 라운드가 없어요.' };
+  const tracks = trackRows(round.tracks, round.metrics).length;
+  const plays = round.metrics.reduce((n, m) => n + (m.plays ?? 0), 0);
+  return {
+    say: `${roundLabel(round.id)}, ${round.stage ? STAGE_NOW[round.stage] : '지금 단계는 아직 기록이 없어요'}`,
+    decide: decisionLine(round),
+    nums: [
+      ...(round.stage ? [{ label: '단계', value: `${ARTIST_STAGES.indexOf(round.stage) + 1}/${ARTIST_STAGES.length}`, accent: true }] : []),
+      ...(round.concepts.length > 0 ? [{ label: '컨셉', value: `${round.concepts.length}안` }] : []),
+      ...(tracks > 0 ? [{ label: '만든 곡', value: `${tracks}곡` }] : []),
+      ...(plays > 0 ? [{ label: '재생', value: plays }] : []),
+      ...(round.references.length > 0 ? [{ label: '참고 곡', value: `${round.references.length}곡` }] : []),
+    ],
+    meta: [round.title, round.updatedAt ? `갱신 ${whenText(round.updatedAt)}` : null].filter(Boolean).join(' · ') || null,
+  };
 }
 
 export function ArtistPage({ api = liveArtistApi }: { api?: ArtistApi }) {
@@ -321,12 +349,6 @@ export function ArtistPage({ api = liveArtistApi }: { api?: ArtistApi }) {
   }, [api, asked]);
   useEffect(() => { void load(); const t = setInterval(() => { void load(); }, REFRESH_MS); return () => clearInterval(t); }, [load]);
   const round = data?.round ?? null;
-  const decision = round ? decisionLine(round) : null;
-  const headline = useMemo(() => {
-    if (data === null) return error ?? '라운드를 불러오는 중이에요.';
-    if (round === null) return data.roundState === 'invalid' ? '라운드 기록을 읽지 못했어요.' : '아직 시작한 라운드가 없어요.';
-    return `${roundLabel(round.id)}, ${round.stage ? STAGE_NOW[round.stage] : '단계 미수집'}`;
-  }, [data, round, error]);
   return (
     <div className="hub-page" data-testid="hub-mode-artist" data-mode="artist">
       <header className="ph">
@@ -334,30 +356,23 @@ export function ArtistPage({ api = liveArtistApi }: { api?: ArtistApi }) {
         <h1>AI 아티스트 (Suno 작곡)</h1>
         <span className="ph-end"><span className="pill">읽기 전용</span><button type="button" className="ar-reload" onClick={() => { void load(); }}><ReloadIcon />다시 불러오기</button></span>
       </header>
-      <TabTop />
+      <TabTop focus={artistFacts(data, error)} />
       <div className="ar" data-testid="artist-page">
-        <div className="ar-hero">
-          <p className="ar-voice" data-testid="artist-headline">{headline}</p>
-          {decision !== null && <p className="ar-decide" data-testid="artist-decision"><b>정하실 일</b>{decision}</p>}
-          {round !== null && (
-            <div className="ar-meta">
-              <span className="ar-title">{round.title ?? <Nil>제목 미수집</Nil>}</span>
-              <span>시작 {round.startedAt ? whenText(round.startedAt) : <Nil />}</span>
-              <span>갱신 {round.updatedAt ? whenText(round.updatedAt) : <Nil />}</span>
-              {data !== null && data.rounds.length > 1 && (
-                <label className="ar-pick">라운드
-                  <select value={round.id} onChange={(e) => setAsked(e.target.value)}>
-                    {data.rounds.map((r) => <option key={r.id} value={r.id}>{roundLabel(r.id)}{r.title ? ` ${r.title}` : ''}</option>)}
-                  </select>
-                </label>
-              )}
-            </div>
-          )}
-          {data !== null && error !== null && <p className="ar-error" role="status">{error} 마지막으로 받은 내용을 보여 주고 있어요.</p>}
-          {round !== null && round.skipped > 0 && <p className="ar-note">읽지 못한 항목 {round.skipped}개는 빼고 보여 주고 있어요.</p>}
-        </div>
+        {data !== null && (data.rounds.length > 1 || error !== null || (round !== null && round.skipped > 0)) && (
+          <div className="ar-hero">
+            {round !== null && data.rounds.length > 1 && (
+              <label className="ar-pick">라운드
+                <select value={round.id} onChange={(e) => setAsked(e.target.value)}>
+                  {data.rounds.map((r) => <option key={r.id} value={r.id}>{roundLabel(r.id)}{r.title ? ` ${r.title}` : ''}</option>)}
+                </select>
+              </label>
+            )}
+            {error !== null && <p className="ar-error" role="status">{error} 마지막으로 받은 내용을 보여 주고 있어요.</p>}
+            {round !== null && round.skipped > 0 && <p className="ar-note">읽지 못한 항목 {round.skipped}개는 빼고 보여 주고 있어요.</p>}
+          </div>
+        )}
         {round !== null && data !== null && <Round round={round} playbook={data.playbook} />}
-        {round === null && data !== null && <Playbook playbook={data.playbook} />}
+        {round === null && data !== null && data.playbook.markdown !== null && <div className="tf-pages"><Fold title="플레이북" testid="artist-playbook-fold"><Playbook playbook={data.playbook} /></Fold></div>}
       </div>
     </div>
   );

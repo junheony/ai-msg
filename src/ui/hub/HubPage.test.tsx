@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { HubPage, NexusHeadPills } from './HubPage';
+import { HubPage, NexusHeadPills, headlineOf, kpisOf, ownFacts } from './HubPage';
+import { TabTopProvider } from './controls/TabNext';
 import { HubOverview } from './HubOverview';
 import { hubStatusFixture } from './__fixtures__/status';
 
@@ -184,7 +185,22 @@ describe('HubPage template', () => {
     localStorage.setItem('deck.hubVideoProject.v2', 'studio'); // the engineering-shorts tab
     page('video');
     expect(screen.getByTestId('hub-sec-text').querySelector('pre')!.textContent).toBe('첫 줄\n둘째 줄');
-    expect(screen.getByTestId('hub-lead').className).toContain('idle');
+    // 탭 개편 1차: 영상 opens with TabFocus (above the page body), never a second headline in the body
+    expect(screen.queryByTestId('hub-lead')).toBeNull();
+    expect(screen.queryByTestId('hub-kpis')).toBeNull();
+  });
+
+  it('영상 · 공학 영상 보관함: the mode headline is the one conclusion (tab-say), its KPIs are the numbers, and sections start folded', () => {
+    localStorage.setItem('deck.hubVideoProject.v2', 'studio');
+    const m = mode('video');
+    const own = { ...m, ...(m.videoOwn ?? {}) } as typeof m;
+    render(<TabTopProvider value={{ mode: 'video', now: T }}><HubPage modeKey="video" mode={m} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} {...quiet} /></TabTopProvider>);
+    expect(screen.getAllByTestId('tab-say')).toHaveLength(1);
+    expect(screen.getByTestId('tab-say').textContent).toBe(headlineOf(own));
+    expect(screen.queryByTestId('hub-lead')).toBeNull();
+    const facts = ownFacts(own);
+    expect(facts.nums!.map((n) => n.label)).toEqual(kpisOf(own).slice(0, 4).map((k) => k.label));
+    expect((screen.getByTestId('hub-sec-text') as HTMLDetailsElement).open).toBe(false);
   });
 
   it('an older server without a page still gets a lead, KPIs from the metrics and the alerts', () => {

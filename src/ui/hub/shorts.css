@@ -536,3 +536,17 @@
   .sf-fold > summary { font-size: 16px; }
   .sf-owner-chev { margin-left: 0; }
 }
+
+/* 탭 개편 1차 (11-15): 수익화 진행은 접힘 안의 평평한 표 — 4px 막대, 회색 채움, 가장 가까운 채널만 파랑 */
+.tf-page .sf-ypp { padding: 0; background: none; box-shadow: none; border-radius: 0; }
+.tf-page .sf-ypp .sf-goal-when { font-size: 13px; color: var(--muted); }
+.tf-page .sf-ypp-bar { height: 4px; border-radius: 2px; background: rgba(232, 237, 243, .08); box-shadow: none; }
+.tf-page .sf-ypp-fill { border-radius: 2px; background: #a6b0bd; }
+.tf-page .sf-ypp-row.top .sf-ypp-fill { background: #5c9dff; }
+.tf-page .sf-ypp-mv { font-size: 13px; font-weight: 600; }
+.tf-page .sf-sec > .sh .sec-title { font-size: 13px; color: var(--muted); }
+/* 결론(20px)이 화면 최대 글자: 접힌 섹션 제목과 숫자는 그보다 작게 */
+:root:root .sf .sec-title, :root:root .sf .sf-xp-gh h3 { font-size: 16px; }
+:root:root .sf .kpi .v { font-size: 18px; }
+:root:root .sf-goal-n, :root:root .sf-goal.empty .sf-goal-n { font-size: 18px; }
+.sf-owner-chev { font-size: 18px; }

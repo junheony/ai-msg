@@ -4,7 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import type { GameStudio, HubMode, StudioAgent, StudioGame, StudioStage } from '../../../shared/hub-types';
 import { CtlProvider, type CtlContext } from '../controls/context';
 import { HubPage } from '../HubPage';
-import { GameStudioHome, kst } from './GameStudioHome';
+import { TabTop, TabTopProvider } from '../controls/TabNext';
+import { gameFacts, GameStudioHome, kst } from './GameStudioHome';
 
 vi.mock('../sr/SrPanel', () => ({ SrPanel: () => null }));
 
@@ -41,6 +42,9 @@ const STUDIO: GameStudio = {
 
 afterEach(cleanup);
 
+/** The tab as the hub draws it: TabFocus (결론 · 숫자 · 고정 카드) on top, the studio folds under it. */
+const Tab = ({ studio }: { studio: GameStudio }) => <TabTopProvider value={{ mode: 'game', now: T }}><TabTop focus={gameFacts(studio, T)} /><GameStudioHome studio={studio} now={T} /></TabTopProvider>;
+
 describe('GameStudioHome · 다음 단계 버튼', () => {
   const next = (kind: 'run' | 'approval', release = false) => ({ kind, step: kind === 'run' ? '휴대폰 점검 준비: 설치 파일, 5분 점검표, 자동 성능 측정' : '출시 준비 끝 — 오너에게 출시(배포) 승인을 요청해요', why: '이유', done: '점검표 1장이 보고서에 있음', title: kind === 'run' ? 'Neon 2 · 휴대폰 점검 준비' : 'Bored Brawl 출시(배포) 승인 요청', brief: '- 다음 단계: x', release });
   const studio: GameStudio = { ...STUDIO, games: [
@@ -55,19 +59,26 @@ describe('GameStudioHome · 다음 단계 버튼', () => {
 
   it('shows a concrete step per game instead of the "확인해 주세요" filler, with 실행 / 출시 승인 요청', () => {
     const { value } = ctl();
-    render(<CtlProvider value={value}><GameStudioHome studio={studio} now={T} /></CtlProvider>);
-    expect(screen.getByRole('heading', { name: '승인 요청할 게임 1개 · 바로 실행할 다음 단계 1개' })).toBeTruthy();
+    render(<CtlProvider value={value}><Tab studio={studio} /></CtlProvider>);
+    expect(screen.getByTestId('tab-say').textContent).toBe('승인 요청할 게임 1개 · 바로 실행할 다음 단계 1개');
     expect(document.body.textContent).not.toContain('다음 작업 내용을 확인해 주세요');
+    // the release ask is the one pinned card (decision edge) and the screen's only filled button; its cartridge points up to it
+    const pin = screen.getByTestId('owner-decision');
+    expect(pin.className).toContain('decide');
+    expect(within(pin).getByRole('button', { name: '출시 승인 요청' }).className).toContain('solid');
+    expect(screen.getAllByRole('button', { name: '출시 승인 요청' })).toHaveLength(1);
     const [cand, build] = screen.getAllByTestId('gs-cart');
-    expect(within(cand!).getByRole('button', { name: '출시 승인 요청' })).toBeTruthy();
+    expect(within(cand!).getByTestId('gs-next').textContent).toContain('맨 위 카드에 있어요');
     expect(within(build!).getByText(/휴대폰 점검 준비/)).toBeTruthy();
     expect(within(build!).getByText(/끝나면: 점검표 1장/)).toBeTruthy();
     expect(within(build!).getByRole('button', { name: '실행' }).getAttribute('data-tab-run')).toBe('game:neon-2');
+    expect(within(build!).getByRole('button', { name: '실행' }).className).not.toContain('solid');
+    expect(document.querySelectorAll('.cb-btn.solid')).toHaveLength(1);
   });
 
   it('출시 승인 요청 sends the release ask through tab/run under game:<slug>', async () => {
     const { value, tabRun } = ctl();
-    render(<CtlProvider value={value}><GameStudioHome studio={studio} now={T} /></CtlProvider>);
+    render(<CtlProvider value={value}><Tab studio={studio} /></CtlProvider>);
     fireEvent.click(screen.getByRole('button', { name: '출시 승인 요청' }));
     fireEvent.click(await screen.findByRole('button', { name: '시작' }));
     await waitFor(() => expect(tabRun).toHaveBeenCalledWith(expect.objectContaining({ mode: 'game', key: 'game:brawl', title: 'Bored Brawl 출시(배포) 승인 요청' })));
@@ -75,14 +86,22 @@ describe('GameStudioHome · 다음 단계 버튼', () => {
 });
 
 describe('GameStudioHome', () => {
-  it('puts the owner queue before work, and expands only the first candidate', () => {
-    render(<GameStudioHome studio={{ ...STUDIO, games: [...STUDIO.games, game({ id: 'second', title: 'Second' })] }} now={T} />);
-    expect(screen.getByRole('heading', { name: '진행 전 확인할 게임 2개' })).toBeTruthy();
-    const queue = screen.getByRole('list', { name: '오너 확인 목록' });
-    expect(within(queue).getAllByRole('listitem')).toHaveLength(2);
+  it('puts the owner check in the one pinned card, its count matching the headline, and keeps every game folded', () => {
+    const studio2 = { ...STUDIO, games: [...STUDIO.games, game({ id: 'second', title: 'Second' })], summary: { ...STUDIO.summary, owner: 2 } };
+    render(<Tab studio={studio2} />);
+    expect(screen.getByTestId('tab-say').textContent).toBe('진행 전 확인할 게임 2개');
+    const pin = screen.getByTestId('owner-decision');
+    expect(pin.textContent).toContain('Bored Brawl');
+    expect(pin.textContent).toContain('확인할 게임이 1개 더 있어요');
+    // 헤드라인 숫자 = 숫자 줄 = 오너 확인이 걸린 카트리지 수 (같은 집합)
+    const owners = studio2.games.filter((g) => g.nextAction?.owner).length;
+    expect(screen.getByTestId('tab-nums').textContent).toContain(`오너 확인${owners}개`);
+    expect(screen.getByTestId('tab-nums').textContent).toContain('작업 중1개');
+    expect(screen.queryByRole('list', { name: '오너 확인 목록' })).toBeNull(); // no second list of the same games
+    expect((screen.getByTestId('gs-games-fold') as HTMLDetailsElement).open).toBe(false);
     const carts = screen.getAllByTestId('gs-cart');
-    expect(carts.map((c) => (c.querySelector('.gs-more') as HTMLDetailsElement).open)).toEqual([true, false, false]);
-    expect(screen.getByTestId('gs-lobby').textContent).toContain('작업 중 1');
+    expect(carts.map((c) => (c.querySelector('.gs-more') as HTMLDetailsElement).open)).toEqual([false, false, false]);
+    expect(document.body.textContent).not.toMatch(/\bweb\b · main|sjobs|scodex/); // no repo, branch or path words
     expect(within(carts[0]!).getByRole('list', { name: '진행 단계 5/7' })).toBeTruthy();
     expect(carts[0]!.textContent).toContain('오너 승인 기다리는 중');
     expect(screen.getByRole('link', { name: /참고 게임 선택 안내/ }).getAttribute('href')).toBe('/api/hub/game-pipeline');
@@ -109,12 +128,14 @@ describe('GameStudioHome', () => {
 
   it('distinguishes an empty catalog from failed collection and does not reassure with zeroes', () => {
     const empty = { ...STUDIO, games: [], agents: [], loot: [], feed: [], summary: { games: 0, working: 0, owner: 0, blocked: 0, released: 0 } };
-    const { rerender } = render(<GameStudioHome studio={empty} now={T} />);
-    expect(screen.getByText('등록된 게임 없음')).toBeTruthy();
-    rerender(<GameStudioHome studio={{ ...empty, error: 'EACCES /secret/internal/file' }} now={T} />);
+    const { rerender } = render(<Tab studio={empty} />);
+    expect(screen.getByTestId('tab-say').textContent).toBe('아직 등록된 게임이 없어요');
+    expect(screen.queryByTestId('tab-nums')).toBeNull(); // no row of zeroes
+    for (const id of ['gs-games-fold', 'gs-party-fold', 'gs-loot-fold', 'gs-log-fold']) expect(screen.queryByTestId(id)).toBeNull(); // empty: not drawn
+    rerender(<Tab studio={{ ...empty, error: 'EACCES /secret/internal/file' }} />);
     expect(screen.getByText('게임 목록 확인 불가')).toBeTruthy();
-    expect(screen.queryByText('등록된 게임 없음')).toBeNull();
-    expect(screen.getByTestId('gs-lobby').textContent).toBe('작업 수 · 승인 요청 · 출시 수 확인 불가');
+    expect(screen.getByTestId('tab-say').textContent).toBe('게임 진행 상태를 확인할 수 없어요');
+    expect(screen.queryByTestId('tab-nums')).toBeNull();
     const original = screen.getByText('EACCES /secret/internal/file').closest('details')!;
     expect(original.open).toBe(false);
     expect(screen.getByText('결과물 확인 불가')).toBeTruthy();
@@ -125,10 +146,18 @@ describe('GameStudioHome', () => {
     render(<GameStudioHome studio={STUDIO} now={T} />);
     const cart = screen.getAllByTestId('gs-cart')[0]!;
     expect(within(cart).getByText('11-01 11:55 KST · 5분 전')).toBeTruthy();
-    expect(screen.getByText('11-01 12:00 KST · 방금')).toBeTruthy();
+    expect(gameFacts(STUDIO, T).meta).toBe('게임 2 · 수집 11-01 12:00');
     expect(kst('2026-11-01T03:05:00Z')).toBe('11-01 12:05');
     expect(kst(null)).toBe('기록 없음');
     expect(kst('invalid')).toBe('기록 없음');
+  });
+
+  it('draws a thumbnail cell only when the game has a cover (no empty box)', () => {
+    render(<GameStudioHome studio={STUDIO} now={T} />);
+    const [withCover, noCover] = screen.getAllByTestId('gs-cart');
+    expect(withCover!.querySelector('.gs-cart-thumb')).toBeTruthy();
+    expect(noCover!.querySelector('.gs-cart-thumb')).toBeNull();
+    expect(noCover!.getAttribute('data-thumb')).toBeNull();
   });
 
   it('labels missing activity time honestly', () => {
@@ -233,10 +262,13 @@ describe('the party strip', () => {
 describe('HubPage with the studio', () => {
   it('keeps the old ops view under 상세 기록', () => {
     const mode: HubMode = { id: 'game', name: '게임 스튜디오', state: 'ok', lastActivity: iso(5), metrics: {}, alerts: [], links: [], sources: [], page: { headline: '옛 헤드라인', decision: '옛 결정', kpis: [], sections: [] }, studio: STUDIO };
-    render(<HubPage modeKey="game" mode={mode} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={iso(0)} />);
+    render(<TabTopProvider value={{ mode: 'game', now: T }}><HubPage modeKey="game" mode={mode} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={iso(0)} /></TabTopProvider>);
     expect(screen.getByTestId('game-studio')).toBeTruthy();
     const detail = screen.getByTestId('gs-detail') as HTMLDetailsElement;
     expect(detail.open).toBe(false);
-    expect(within(detail).getByTestId('hub-lead').textContent).toContain('옛 헤드라인');
+    // one conclusion on the screen: the studio's (TabFocus), not the old ops headline
+    expect(screen.getAllByTestId('tab-say')).toHaveLength(1);
+    expect(screen.getByTestId('tab-say').textContent).toBe('진행 전 확인할 게임 1개');
+    expect(screen.queryByTestId('hub-lead')).toBeNull();
   });
 });

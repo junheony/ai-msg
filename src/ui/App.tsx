@@ -811,7 +811,7 @@ export function App() {
       <div className="center boot-wait" role="status">
         <div>서버 응답 없음 — 3초마다 다시 시도합니다</div>
         <div className="boot-wait-hint">MSG 서버가 꺼져 있거나 Tailscale 연결이 끊겼을 수 있습니다. 연결되면 자동으로 들어갑니다.</div>
-        <button type="button" className="text-btn" onClick={() => location.reload()}>지금 다시 시도</button>
+        <button type="button" className="cb-btn solid boot-retry" onClick={() => location.reload()}>지금 다시 연결</button>
       </div>
     );
   }
