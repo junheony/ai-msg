@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { guestMayRequest } from '../../../server/guest';
 import { quantReportRoot, resolveHubFile } from '../../../server/hub/files';
-import { isSaleHiddenApi } from '../../../shared/edition';
+import { isSaleHiddenApi, SALE_HIDDEN_MODES } from '../../../shared/edition';
 import { cleanDecls, prepareDoc, scopeCss } from './doc';
 import { parseReportIndex, reportIdFromHash } from './model';
 
@@ -75,6 +75,23 @@ describe('report file visibility = QUANT tab', () => {
     expect(guestMayRequest('GET', p, { tabs: ['nexus'], owners: [] })).toBe(false);
     expect(guestMayRequest('POST', p, scope)).toBe(false);
     expect(isSaleHiddenApi(p)).toBe(true);
+  });
+  it('report html and any other qreports path follow the same rule as an existing QUANT api', () => {
+    const quantApi = '/api/hub/file/sjobs/q/x.json';
+    const html = '/api/hub/file/qreports/2026-11-15-3acct/report.html';
+    const noTab = { tabs: ['nexus'], owners: [] };
+    for (const u of [html, '/api/hub/file/qreports/x/y.png']) {
+      expect(guestMayRequest('GET', u, scope)).toBe(guestMayRequest('GET', quantApi, scope));
+      expect(guestMayRequest('GET', u, noTab)).toBe(false);
+      expect(guestMayRequest('GET', quantApi, noTab)).toBe(false);
+      expect(isSaleHiddenApi(u)).toBe(true);
+    }
+    expect(SALE_HIDDEN_MODES).toContain('quant'); // the tab itself is hidden in the sale edition, so are its reports
+    expect(guestMayRequest('GET', '/api/hub/file/qreportsx/a.html', scope)).toBe(false);
+  });
+  it('the shipped report has no inline style= (CSP: console stays clean)', async () => {
+    const html = await (await import('node:fs/promises')).readFile(`${repo}quant-reports/2026-11-15-3acct/report.html`, 'utf8');
+    expect(html).not.toMatch(/\sstyle\s*=/i);
   });
   it('only report files below quant-reports/ are served', async () => {
     const roots = { qreports: quantReportRoot(repo) };
