@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>세 계정 전략 비교 · 2026-11-15</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+:root{
+  --bg:#0a0b0d; --s1:#101216; --s2:#14171c; --line:#1f232a; --line2:#2a2f37;
+  --tx:#e8eaed; --tx2:#a3a9b2; --tx3:#6b727c;
+  --pos:#4cc38a; --neg:#f07a6c; --zero:#a3a9b2;
+  --han:#7aa2f7; --cheon:#d9a55b; --seoul:#a8b3c2;
+  --r:10px;
+}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{margin:0;color:var(--tx);font:15px/1.6 "Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;
+  -webkit-font-smoothing:antialiased;word-break:keep-all;overflow-wrap:anywhere}
+.num,td.n,.big{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+.wrap{max-width:1180px;margin:0 auto;padding:56px 48px 80px}
+a{color:inherit}
+.pos{color:var(--pos)} .neg{color:var(--neg)} .zero{color:var(--zero)}
+
+/* 머리 */
+.meta{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--tx3);font-size:13px}
+.meta b{color:var(--tx2);font-weight:500}
+h1{font-size:34px;line-height:1.28;letter-spacing:-.022em;font-weight:680;margin:14px 0 10px;max-width:880px}
+.lede{color:var(--tx2);font-size:16px;max-width:820px;margin:0}
+.lede .num{color:var(--tx)}
+
+/* 결정 */
+.decide{margin-top:28px;border:1px solid var(--line2);border-radius:var(--r);background:var(--s1)}
+.decide-h{display:flex;justify-content:space-between;align-items:baseline;padding:16px 22px;border-bottom:1px solid var(--line)}
+.decide-h h2{margin:0;font-size:15px;font-weight:650}
+.decide-h span{color:var(--tx3);font-size:13px}
+.dl{list-style:none;margin:0;padding:0}
+.dl li{display:grid;grid-template-columns:88px 1fr 220px;gap:18px;padding:15px 22px;border-top:1px solid var(--line);align-items:start}
+.dl li:first-child{border-top:0}
+.dl .who{font-size:13px;color:var(--tx2);display:flex;align-items:center;gap:8px;padding-top:1px}
+.dl .q{font-weight:600}
+.dl .q + p{margin:3px 0 0;color:var(--tx2);font-size:14px}
+.dl .when{font-size:13px;color:var(--tx2);text-align:right}
+.dl .when em{font-style:normal;display:block;color:var(--tx3)}
+
+.sw{width:8px;height:8px;border-radius:2px;display:inline-block;flex:none}
+.sw.han{background:var(--han)} .sw.cheon{background:var(--cheon)} .sw.seoul{background:var(--seoul)}
+
+/* 섹션 */
+section{margin-top:64px}
+.sh{display:flex;align-items:baseline;gap:14px;margin-bottom:18px}
+.sh h2{font-size:21px;letter-spacing:-.015em;margin:0;font-weight:660}
+.sh p{margin:0;color:var(--tx3);font-size:13.5px}
+
+/* 카드 */
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:var(--r);padding:22px 22px 18px;display:flex;flex-direction:column;min-width:0}
+.card-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.acct{display:flex;align-items:center;gap:9px;font-weight:650;font-size:15px}
+.state{font-size:12.5px;padding:2px 9px;border-radius:999px;border:1px solid var(--line2);color:var(--tx2);white-space:nowrap}
+.state.ok{color:var(--pos);border-color:rgba(76,195,138,.35)}
+.state.stop{color:var(--neg);border-color:rgba(240,122,108,.4)}
+.state.prep{color:var(--cheon);border-color:rgba(217,165,91,.4)}
+.purpose{color:var(--tx2);font-size:14px;margin:8px 0 18px;min-height:44px}
+.lbl{font-size:12.5px;color:var(--tx3);display:flex;gap:8px;align-items:center}
+.big{font-size:34px;font-weight:680;letter-spacing:-.02em;line-height:1.15;margin:4px 0 2px}
+.big small{font-size:16px;font-weight:550;margin-left:2px}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0 0;padding:12px 0 0;border-top:1px solid var(--line)}
+.split div{min-width:0}
+.split .v{font-size:15px;font-weight:600}
+.risk{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:13.5px;color:var(--tx2)}
+.risk b{color:var(--tx);font-weight:600}
+
+.tag{font-size:11px;line-height:1;padding:3px 6px;border-radius:4px;border:1px solid var(--line2);color:var(--tx2);font-weight:500;white-space:nowrap;vertical-align:1px}
+.tag-e{border-style:dashed;color:var(--cheon);border-color:rgba(217,165,91,.45)}
+.tag-u{border-style:dotted;color:var(--tx3)}
+
+/* 비교표 */
+.cmp{border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:var(--s1)}
+.cr{display:grid;grid-template-columns:150px repeat(3,1fr);border-top:1px solid var(--line)}
+.cr:first-child{border-top:0}
+.cr > div{padding:14px 18px;font-size:14px;color:var(--tx2);min-width:0}
+.cr > div b{color:var(--tx);font-weight:600}
+.cr .k{color:var(--tx3);font-size:13px;padding-top:15px}
+.cr.head > div{padding:13px 18px;color:var(--tx);font-weight:650;font-size:14px;background:var(--s2)}
+.cr.head .acct{font-size:14px}
+.cr .ml{display:none}
+
+/* 상세 */
+.detail{background:var(--s1);border:1px solid var(--line);border-radius:var(--r);margin-top:18px}
+.dh{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:20px 24px;border-bottom:1px solid var(--line)}
+.dh .acct{font-size:17px}
+.dh p{margin:0;color:var(--tx3);font-size:13px;text-align:right}
+.db{display:grid;grid-template-columns:330px 1fr;gap:0}
+.db > div{padding:22px 24px;min-width:0}
+.db > div + div{border-left:1px solid var(--line)}
+h3{font-size:13px;color:var(--tx3);font-weight:550;margin:0 0 10px}
+h3 + h3{margin-top:0}
+.kv{margin:0 0 6px;display:grid;grid-template-columns:auto 1fr;gap:7px 14px;font-size:14px}
+.kv dt{color:var(--tx3)} .kv dd{margin:0;color:var(--tx);text-align:right}
+.block + .block{margin-top:22px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--tx2);margin:2px 0 6px}
+.legend i{display:inline-block;width:14px;height:2px;vertical-align:4px;margin-right:6px}
+.chart{width:100%;height:auto;display:block;overflow:visible}
+.viz.narrow{display:none}
+.caption{font-size:12.5px;color:var(--tx3);margin:6px 0 0}
+.steps{margin:0;padding:0;list-style:none;counter-reset:s}
+.steps li{position:relative;padding:0 0 12px 30px;font-size:14px;color:var(--tx2);counter-increment:s}
+.steps li::before{content:counter(s);position:absolute;left:0;top:1px;width:19px;height:19px;border-radius:5px;border:1px solid var(--line2);font-size:11.5px;color:var(--tx2);display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
+.steps li b{color:var(--tx);font-weight:600}
+.no{margin:14px 0 0;padding:12px 14px;border-radius:8px;background:var(--s2);font-size:13.5px;color:var(--tx2)}
+.no b{color:var(--tx);font-weight:600}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.mini{width:100%;border-collapse:collapse;font-size:13.5px}
+.mini th{text-align:left;color:var(--tx3);font-weight:500;padding:6px 0;border-bottom:1px solid var(--line)}
+.mini td{padding:7px 0;border-bottom:1px solid var(--line);color:var(--tx2);vertical-align:top}
+.mini td.n,.mini th.n{text-align:right}
+.mini tr:last-child td{border-bottom:0}
+.mini td:first-child{color:var(--tx)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:13px;padding:3px 9px;border-radius:6px;border:1px solid var(--line2);color:var(--tx2)}
+.chip.key{color:var(--cheon);border-color:rgba(217,165,91,.5)}
+.hunt li{display:grid;grid-template-columns:1fr auto;gap:4px 14px}
+.hunt .st{font-size:12.5px;white-space:nowrap}
+
+/* 승인함 */
+.ap{border:1px solid var(--line);border-radius:var(--r);background:var(--s1)}
+.ap li{display:grid;grid-template-columns:88px 1fr 160px;gap:18px;padding:13px 22px;border-top:1px solid var(--line);font-size:14px;color:var(--tx2)}
+.ap li:first-child{border-top:0}
+.ap ul{list-style:none;margin:0;padding:0}
+.ap .t{color:var(--tx);font-weight:550}
+.ap .s{text-align:right;font-size:13px}
+.ap .who{display:flex;align-items:center;gap:8px}
+.src{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);color:var(--tx3);font-size:12.5px;display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.src b{color:var(--tx2);font-weight:550;display:block;margin-bottom:3px}
+
+/* SVG */
+.grid{stroke:var(--line);stroke-width:1}
+.vgrid{stroke:var(--line);stroke-width:1;stroke-dasharray:2 4}
+.mid{stroke:var(--line2);stroke-width:1}
+.axis0{stroke:#3a404a;stroke-width:1}
+.yl,.xl{fill:var(--tx3);font-size:11.5px;font-variant-numeric:tabular-nums}
+.note{fill:var(--tx3);font-size:11.5px}
+.ln-sp{fill:none;stroke:var(--han);stroke-width:2;stroke-linejoin:round}
+.ln-eq{fill:none;stroke:#c7cdd6;stroke-width:1.5;stroke-opacity:.55;stroke-linejoin:round}
+.gap-sp{stroke:var(--han);stroke-width:1.5;stroke-dasharray:3 4}
+.gap-eq{stroke:#c7cdd6;stroke-opacity:.55;stroke-width:1.2;stroke-dasharray:3 4}
+.dot-sp{fill:var(--han)} .dot-eq{fill:#c7cdd6}
+.lab-sp{fill:var(--han);font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.lab-eq{fill:var(--tx2);font-size:12.5px;font-variant-numeric:tabular-nums}
+.bar-pos{fill:var(--pos);fill-opacity:.75} .bar-neg{fill:var(--neg);fill-opacity:.75} .bar-zero{fill:var(--tx3)}
+.ln-cum{fill:none;stroke:var(--tx);stroke-width:1.6;stroke-linejoin:round}
+.dot-cum{fill:var(--tx)}
+.lab-cum{fill:var(--tx);font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.stop{stroke:var(--neg);stroke-width:1;stroke-dasharray:4 4;stroke-opacity:.7}
+.stopl{fill:var(--neg);font-size:11.5px;fill-opacity:.9}
+.bl{fill:var(--tx2);font-size:12.5px}
+.blg{fill:var(--tx3)}
+.bv{fill:var(--tx);font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.bv.pos{fill:var(--pos)} .bv.neg{fill:var(--neg)}
+.rng{stroke:var(--cheon);stroke-opacity:.35;stroke-width:6;stroke-linecap:round}
+.dot-main{fill:var(--cheon)} .dot-alt{fill:var(--bg);stroke:var(--cheon);stroke-width:1.6}
+
+@media (max-width:1100px){
+  .db{grid-template-columns:1fr}
+  .db > div + div{border-left:0;border-top:1px solid var(--line)}
+}
+@media (max-width:720px){
+  .wrap{padding:28px 18px 56px}
+  h1{font-size:25px;line-height:1.32}
+  .lede{font-size:15px}
+  section{margin-top:44px}
+  .sh{flex-direction:column;gap:2px}
+  .sh h2{font-size:19px}
+  .cards{grid-template-columns:1fr;gap:12px}
+  .purpose{min-height:0;margin-bottom:12px}
+  .big{font-size:30px}
+  .dl li,.ap li{grid-template-columns:1fr;gap:4px;padding:14px 16px}
+  .dl .when,.ap .s{text-align:left}
+  .dl .when em{display:inline;margin-left:6px}
+  .decide-h{padding:14px 16px;flex-direction:column;gap:2px}
+  .cr{grid-template-columns:1fr}
+  .cr.head{display:none}
+  .cr > div{padding:6px 16px}
+  .cr .k{padding:14px 16px 4px;color:var(--tx);font-weight:650;font-size:14px}
+  .cr > div:last-child{padding-bottom:14px}
+  .cr .ml{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--tx3);margin-bottom:1px}
+  .dh{padding:16px;flex-direction:column;align-items:flex-start;gap:4px}
+  .dh p{text-align:left}
+  .db > div{padding:18px 16px}
+  .row2{grid-template-columns:1fr;gap:20px}
+  .viz.wide{display:none} .viz.narrow{display:block}
+  .src{grid-template-columns:1fr}
+  .yl,.xl,.note,.stopl{font-size:10.5px}
+}
+.hunt li::before{display:none}
+</style></head>
+<body><main class="wrap">
+<header>
+  <div class="meta"><span><b>세 계정 전략 비교</b></span><span>2026년 11월 15일 (일)</span><span>Han 23:14 · 서울 18:33 · 천억 계획 20:46 기준</span></div>
+  <h1>Han은 매매로 <span class="pos num">+36,898원</span>을 벌었고, 서울 IOC는 18:33에 <span class="neg num">−21,901원</span>으로 멈췄고, 천억은 아직 준비만 했어요.</h1>
+  <p class="lede">세 계정은 돈 버는 방식이 달라 합산하지 않았어요. 돈이 실제로 나오는 곳은 지금 Han 하나예요. Han 숫자는 실계좌 시작(11/14 17:52) 뒤 누적인데, 0시에 거의 0원(−411)이었으니 대부분 오늘 번 돈이에요. 보유 코인 시세가 <span class="num">11,764원</span>을 깎아 계좌 합계는 <span class="num">+25,135원</span>이에요(원 단위 반올림으로 1원 차이). 서울 IOC는 18:33 뒤 기록을 못 받아 그 뒤는 미확인이에요.</p>
+</header>
+
+<div class="decide" id="decide">
+  <div class="decide-h"><h2>정하실 일 4개</h2><span>급한 순서</span></div>
+  <ul class="dl"><li><div class="who"><span class="sw han"></span>Han</div><div><div class="q">오렌지 등급을 위해 거래량을 더 늘릴지</div><p>오늘 새벽 1시 전후 포인트 적립을 보고 정해요. 적립이 거의 0이면 지금 설정 그대로가 기본이에요. 적립이 분명하면 리플 기준 재고 1.25배부터 켜요.</p></div><div class="when">11/16 01:00 이후<em>승인함에 있음</em></div></li><li><div class="who"><span class="sw han"></span>Han</div><div><div class="q">무료 연장 기준을 빗썸에 확인</div><p>+7일 연장이 계정 합계 기준이면 이미 충족(6.62억 ≥ 5억)이에요. 코인별 기준이면 비트코인이 약 4,200만 모자라요.</p></div><div class="when">무료 종료 11/17 23:59 전<em>오너가 직접 확인</em></div></li><li><div class="who"><span class="sw cheon"></span>천억</div><div><div class="q">계정 개설과 입금, 그리고 시작 순서</div><p>개설·키·입금(약 500만)이 먼저예요. 그다음 소액으로 하루 돌려 리워드가 실제로 붙는지 보고, 붙으면 코인 10개로 시작해요.</p></div><div class="when">계정 준비되는 날<em>승인함에 있음</em></div></li><li><div class="who"><span class="sw seoul"></span>서울 IOC</div><div><div class="q">오늘 밤 테스트 결과를 보고 설정을 고를지</div><p>20:48에 시작한 "오래 들고 있던 코인 20분 뒤 정리" 테스트 결과는 아직 못 봤어요. 결과 전까지는 지금 설정 유지가 기본이에요.</p></div><div class="when">결과 나오면<em>결과 미확인</em></div></li></ul>
+</div>
+
+<section id="summary">
+  <div class="sh"><h2>한눈에</h2><p>오늘 번 돈 먼저. 확정은 거래 기록, 추정은 시뮬레이션이에요.</p></div>
+  <div class="cards"><article class="card">
+  <div class="card-top"><div class="acct"><span class="sw han"></span>Han</div><span class="state ok">정상 운영</span></div>
+  <p class="purpose">실계좌. 무료 수수료 기간에 비트코인·리플 호가 양쪽에 지정가를 걸어 사이 차익을 먹고 거래량을 쌓아요.</p>
+  <div class="lbl">매매로 번 돈 · 11/14 17:52~23:14 <span class="tag tag-v">확정</span></div>
+  <div class="big num pos">+36,898<small>원</small></div>
+  <div class="split"><div><div class="lbl">보유 코인 시세 변동</div><div class="v num neg">−11,764원 <span class="tag tag-e">추정</span></div></div><div><div class="lbl">계좌 합계</div><div class="v num pos">+25,135원</div></div></div>
+  <div class="risk">최대 낙폭 <b class="num">1,644원</b> (손실 한도 10만의 2%, 08:55~18:37). 오늘 거래 <b class="num">4.95억</b>.</div>
+</article><article class="card">
+  <div class="card-top"><div class="acct"><span class="sw cheon"></span>천억</div><span class="state prep">미개설 · 준비만</span></div>
+  <p class="purpose">새 계정. 1000억 무료 이벤트 동안 코인 10개에 같은 방식 메이커 주문을 걸고, 등급 리워드까지 노려요.</p>
+  <div class="lbl">오늘 번 돈 </div>
+  <div class="big num zero">0<small>원</small></div>
+  <div class="split"><div><div class="lbl">무료 기간 하루 예상</div><div class="v num ">약 8.2만원 <span class="tag tag-e">추정</span></div></div><div><div class="lbl">필요한 예치금</div><div class="v num ">약 500만원 <span class="tag tag-e">추정</span></div></div></div>
+  <div class="risk">수수료 4bp가 붙으면 코인 하나(폴리곤)만 남고 하루 <b class="num">약 4,200원</b>으로 줄어요. 시작 기준 자체가 아직 하루치 실거래 없이 나온 숫자예요.</div>
+</article><article class="card">
+  <div class="card-top"><div class="acct"><span class="sw seoul"></span>서울 IOC</div><span class="state stop">오늘 멈춤</span></div>
+  <p class="purpose">우리 소액 계좌(약 50만). 바이낸스가 먼저 움직였는데 빗썸이 아직 안 따라온 순간을 즉시 체결로 사고, 따라오면 팔아요.</p>
+  <div class="lbl">오늘 실현 손익 · 18:33까지 <span class="tag tag-v">확정</span></div>
+  <div class="big num neg">−21,901<small>원</small></div>
+  <div class="split"><div><div class="lbl">새벽 (02:38~06:37)</div><div class="v num neg">−14,485원</div></div><div><div class="lbl">낮 (08:17~18:33)</div><div class="v num neg">−7,416원</div></div></div>
+  <div class="risk">계좌 하루 손실 한도 <b class="num">1.5만</b>을 넘어 멈췄어요. 자정에 저절로 풀려요. 18:33 이후 숫자는 <span class="tag tag-u">미확인</span></div>
+</article></div>
+</section>
+
+<section id="compare">
+  <div class="sh"><h2>나란히 비교</h2></div>
+  <div class="cmp"><div class="cr head"><div></div><div><span class="acct"><span class="sw han"></span>Han</span></div><div><span class="acct"><span class="sw cheon"></span>천억</span></div><div><span class="acct"><span class="sw seoul"></span>서울 IOC</span></div></div><div class="cr"><div class="k">수익원</div><div><span class="ml"><span class="sw han"></span>Han</span><b>호가 사이 차익</b>. 무료 기간이라 체결마다 수수료가 0원이에요.</div><div><span class="ml"><span class="sw cheon"></span>천억</span><b>호가 사이 차익 + 등급 리워드</b>. 리워드가 실제로 붙는지는 아직 안 봤어요.</div><div><span class="ml"><span class="sw seoul"></span>서울 IOC</span><b>신호 매매</b>. 빗썸이 해외 시세를 늦게 따라오는 틈을 노려요.</div></div><div class="cr"><div class="k">수수료</div><div><span class="ml"><span class="sw han"></span>Han</span><b>0원</b> <span class="tag tag-v">확정</span> · 11/17 23:59까지, 연장은 미정</div><div><span class="ml"><span class="sw cheon"></span>천억</span>이벤트 동안 <b>0원</b>, 이후 체결당 <b>4bp</b> 가정 <span class="tag tag-e">추정</span></div><div><span class="ml"><span class="sw seoul"></span>서울 IOC</span>체결당 <b>4bp</b> <span class="tag tag-v">확정</span> · 오늘 낸 수수료 6,643원</div></div><div class="cr"><div class="k">주문 방식</div><div><span class="ml"><span class="sw han"></span>Han</span>지정가만 걸고 기다림. 20bp 급락 때만 즉시 정리.</div><div><span class="ml"><span class="sw cheon"></span>천억</span>Han과 같은 방식(지정가 대기).</div><div><span class="ml"><span class="sw seoul"></span>서울 IOC</span>즉시 체결 주문, 한 번에 7천 원. 바이낸스가 반대로 3bp 이상 움직였으면 매수 거부.</div></div><div class="cr"><div class="k">코인</div><div><span class="ml"><span class="sw han"></span>Han</span>비트코인 · 리플 (이더리움·솔라나는 꺼 둠)</div><div><span class="ml"><span class="sw cheon"></span>천억</span>10개: 월드코인, 케이젠, 온도, 에라, 에테나, 페페, 리플, 에이다, 폴리곤, 리스크</div><div><span class="ml"><span class="sw seoul"></span>서울 IOC</span>빗썸 원화 알트 75개 중 신호가 뜬 종목</div></div><div class="cr"><div class="k">자본</div><div><span class="ml"><span class="sw han"></span>Han</span>계좌 평가 <b class="num">5,019,391원</b> <span class="tag tag-v">확정</span></div><div><span class="ml"><span class="sw cheon"></span>천억</span>예치 <b>약 500만</b> <span class="tag tag-e">추정</span></div><div><span class="ml"><span class="sw seoul"></span>서울 IOC</span>계좌 약 50만, 한 번에 들고 있는 양 최대 15만</div></div><div class="cr"><div class="k">기대수익</div><div><span class="ml"><span class="sw han"></span>Han</span>시간당 <b class="num">+2,129원</b> (오늘 08:10~18:37) <span class="tag tag-v">확정</span> · 오후만 보면 +899</div><div><span class="ml"><span class="sw cheon"></span>천억</span>하루 <b>약 8.2만</b> <span class="tag tag-e">추정</span> · 나쁜 경우 0, 잘하면 15.8만</div><div><span class="ml"><span class="sw seoul"></span>서울 IOC</span>지금 설정으론 <b>마이너스</b> <span class="tag tag-v">확정</span> · 조정안 하루 +3.4천 개선 <span class="tag tag-e">추정</span></div></div><div class="cr"><div class="k">낙폭·리스크</div><div><span class="ml"><span class="sw han"></span>Han</span>최대 낙폭 <b>1,644원</b>. 진짜 리스크는 보유 코인 시세(오늘 −11,764).</div><div><span class="ml"><span class="sw cheon"></span>천억</span>수수료 붙는 순간 대부분 적자. 100원 근처 코인 3개는 가격이 내려가면 그날 꺼야 해요.</div><div><span class="ml"><span class="sw seoul"></span>서울 IOC</span>하루 한도 1.5만 도달. 손실 대부분이 손절 매도(−11,037)에서 났어요.</div></div><div class="cr"><div class="k">등급 목표</div><div><span class="ml"><span class="sw han"></span>Han</span>퍼플(10억) 내일 16시쯤 통과 <span class="tag tag-e">추정</span> · 오렌지(100억)는 조건부</div><div><span class="ml"><span class="sw cheon"></span>천억</span>첫 달 오렌지 한도까지(월 약 180억), 최종 목표 블랙</div><div><span class="ml"><span class="sw seoul"></span>서울 IOC</span><span class="tag tag-u">해당 없음</span> 등급 리워드를 노리지 않아요</div></div></div>
+</section>
+
+<section id="detail">
+  <div class="sh"><h2>계정별 상세</h2></div>
+  
+<div class="detail" id="han">
+  <div class="dh"><div class="acct"><span class="sw han"></span>Han · 실계좌</div><p>현황 파일 23:14 기준 · 실계좌 시작 11/14 17:52</p></div>
+  <div class="db">
+    <div>
+      <div class="block"><h3>지금 설정</h3>
+        <dl class="kv">
+          <dt>코인</dt><dd>비트코인 · 리플</dd>
+          <dt>기준 재고</dt><dd class="num">비트코인 약 5만 · 리플 약 9.2만</dd>
+          <dt>리플 재호가 간격</dt><dd class="num">0.3초</dd>
+          <dt>주문 한 번 크기</dt><dd class="num">리플 15만 · 비트코인 4만</dd>
+          <dt>바이낸스 가드</dt><dd>2초 안에 반대로 1.5bp → 호가 뺌</dd>
+          <dt>손실 한도</dt><dd class="num">하루 10만 · 주 30만</dd>
+        </dl>
+      </div>
+      <div class="block"><h3>코인별 (실계좌 시작 이후 누적)</h3>
+        <table class="mini"><thead><tr><th>코인</th><th class="n">매매로 번 돈</th><th class="n">거래대금</th></tr></thead><tbody>
+          <tr><td>리플</td><td class="n pos">+29,139</td><td class="n">3.87억</td></tr>
+          <tr><td>비트코인</td><td class="n pos">+7,503</td><td class="n">2.68억</td></tr>
+          <tr><td>이더리움·솔라나 (꺼 둠)</td><td class="n">+256</td><td class="n">0.63억</td></tr>
+        </tbody></table>
+        <p class="caption">합계 거래대금 7.19억, 그중 오늘 4.95억. 수수료 0원.</p>
+      </div>
+    </div>
+    <div>
+      <div class="block"><h3>누적 손익 (11/14 17:52 → 11/15 23:14) <span class="tag tag-v">확정</span></h3>
+        <div class="legend"><span><i style="background:var(--han)"></i>매매로 번 돈</span><span><i style="background:#c7cdd6;opacity:.6"></i>계좌 합계 (보유 코인 시세 포함)</span></div>
+        <div class="viz wide"><svg viewBox="0 0 1000 300" class="chart" role="img" aria-label="Han 누적 손익 곡선"><line x1="56" x2="880" y1="266.0" y2="266.0" class="grid"/><text x="48" y="270.0" class="yl" text-anchor="end">-0.5만</text><line x1="56" x2="880" y1="211.8" y2="211.8" class="grid"/><text x="48" y="215.8" class="yl" text-anchor="end">0.5만</text><line x1="56" x2="880" y1="157.6" y2="157.6" class="grid"/><text x="48" y="161.6" class="yl" text-anchor="end">1.5만</text><line x1="56" x2="880" y1="103.3" y2="103.3" class="grid"/><text x="48" y="107.3" class="yl" text-anchor="end">2.5만</text><line x1="56" x2="880" y1="49.1" y2="49.1" class="grid"/><text x="48" y="53.1" class="yl" text-anchor="end">3.5만</text><line x1="59.7" x2="59.7" y1="22" y2="266" class="vgrid"/><text x="59.7" y="284" class="xl" text-anchor="middle">11/14 18시</text><line x1="228.0" x2="228.0" y1="22" y2="266" class="mid"/><text x="228.0" y="284" class="xl" text-anchor="middle">11/15 0시</text><line x1="396.3" x2="396.3" y1="22" y2="266" class="vgrid"/><text x="396.3" y="284" class="xl" text-anchor="middle">6시</text><line x1="564.6" x2="564.6" y1="22" y2="266" class="vgrid"/><text x="564.6" y="284" class="xl" text-anchor="middle">12시</text><line x1="732.9" x2="732.9" y1="22" y2="266" class="vgrid"/><text x="732.9" y="284" class="xl" text-anchor="middle">18시</text><path d="M58.8,241.1 L61.3,234.3 L64.1,224.5 L67.0,229.1 L69.9,232.0 L72.8,227.7 L75.6,215.7 L78.5,219.8 L81.2,219.3 L84.1,214.1 L87.0,212.7 L89.9,210.3 L92.8,213.2 L95.7,213.1 L98.2,217.2 L101.2,213.3 L104.1,214.4 L107.0,210.4 L109.9,214.4 L112.9,216.3 L115.8,214.2 L118.8,220.4 L121.8,217.9 L124.7,216.8 L127.7,217.4 L130.7,222.2 L133.7,221.8 L136.7,217.9 L139.7,215.2 L142.7,215.3 L145.7,212.8 L148.7,214.3 L151.7,219.0 L154.7,221.4 L157.7,219.2 L160.7,221.7 L163.7,219.3 L166.7,219.7 L169.8,223.1 L172.8,229.4 L175.8,229.6 L178.9,227.2 L181.9,229.4 L185.0,230.7 L188.0,228.7 L191.1,222.9 L194.2,205.9 L197.2,207.7 L200.3,205.8 L203.4,221.3 L206.5,227.4 L209.6,221.8 L212.7,234.1 L215.9,239.0 L219.0,239.4 L222.2,238.0 L225.3,241.9 L228.5,241.6 L231.7,242.3 L234.8,244.5 L238.0,245.2 L241.2,239.9 L244.4,242.1 L247.6,233.8 L250.8,231.1 L253.9,228.8 L257.1,224.7 L260.4,230.3 L263.7,235.2 L266.9,231.5 L270.2,232.3 L273.5,228.3 L276.7,229.8 L280.0,231.1 L283.3,229.6 L286.6,232.3 L289.9,236.1 L293.2,234.1 L296.5,225.7 L299.8,225.0 L303.1,223.5 L306.4,228.3 L309.7,232.2 L313.0,228.6 L316.3,228.5 L319.7,229.3 L323.0,228.8 L326.3,228.4 L329.7,228.3 L333.0,233.2 L336.3,239.4 L339.7,233.8 L343.0,235.3 L346.3,238.6 L349.7,244.4 L353.0,240.6 L356.3,239.0 L359.7,237.0 L363.0,237.7 L366.4,236.7 L369.7,233.5 L373.1,237.8 L376.4,238.7 L379.8,237.1 L383.1,237.3 L386.5,240.1 L389.8,238.4 L393.2,246.5 L396.6,238.8 L400.0,245.4 L403.3,254.6 L406.7,245.5 L410.1,247.4 L413.4,247.1 L416.8,241.8 L420.2,249.7 L423.6,246.1 L427.0,247.6 L430.4,249.3 L433.8,244.5 L437.2,241.0 L440.6,242.1 L444.0,237.5 L447.4,238.8 L450.8,236.8 L454.2,240.3 L457.6,234.1 L461.1,232.6 L464.5,229.6 L467.9,228.8 L471.3,229.5 L474.7,220.8 L478.1,217.4 L481.5,215.8 L485.0,211.5 L488.4,207.1 L491.8,207.1 L495.2,208.0 L498.7,208.4 L502.1,204.2 L505.5,207.7 L508.9,207.2 L512.4,209.8 L515.8,206.1 L519.2,205.4 L522.6,204.3 L526.1,203.8 L529.5,205.8 L532.9,198.3 L536.4,196.9 L539.8,189.4 L543.2,178.1 L546.7,165.3 L550.1,162.7 L553.5,155.9 L556.9,152.7 L560.4,150.1 L563.8,146.6 L567.2,140.0 L570.7,134.5 L574.1,133.7 L577.5,131.4 L580.9,134.6 L584.4,133.5 L587.8,134.3 L591.2,133.9 L594.7,134.7 L598.1,133.8 L601.5,132.7 L604.9,131.2 L608.4,129.5 L611.8,131.9 L615.2,128.0 L618.7,129.7 L622.1,131.4 L625.5,130.3 L629.0,128.1 L632.4,128.4 L635.8,128.5 L639.2,128.2 L642.7,128.1 L646.1,128.1 L649.5,130.8 L653.0,134.5 L656.4,134.0 L659.8,132.2 L663.3,130.1 L666.7,130.8 L670.1,128.1 L673.6,129.4 L677.0,129.8 L680.4,130.9 L683.9,129.6 L687.3,128.3 L690.7,128.9 L694.2,131.0 L697.6,132.0 L701.1,135.0 L704.5,131.8 L707.9,130.2 L711.4,132.6 L714.8,131.3 L718.3,129.5 L721.7,128.0 L725.2,127.1 L728.6,126.4 L732.0,124.8 L735.5,116.2 L738.9,108.3 L742.4,110.3 L745.8,110.9 L749.3,111.6 L750.4,114.2" class="ln-eq"/><path d="M58.8,239.1 L61.3,238.2 L64.1,234.7 L67.0,236.2 L69.9,236.8 L72.8,235.9 L75.6,233.2 L78.5,234.0 L81.2,234.9 L84.1,237.1 L87.0,238.4 L89.9,235.5 L92.8,233.5 L95.7,233.6 L98.2,233.7 L101.2,235.7 L104.1,236.8 L107.0,236.6 L109.9,238.1 L112.9,238.7 L115.8,238.4 L118.8,239.2 L121.8,238.7 L124.7,239.5 L127.7,239.7 L130.7,238.4 L133.7,241.4 L136.7,243.9 L139.7,244.4 L142.7,244.0 L145.7,246.7 L148.7,245.6 L151.7,245.7 L154.7,246.2 L157.7,248.1 L160.7,248.9 L163.7,247.6 L166.7,246.0 L169.8,244.5 L172.8,244.6 L175.8,244.4 L178.9,244.9 L181.9,243.1 L185.0,245.0 L188.0,245.4 L191.1,243.2 L194.2,238.3 L197.2,236.4 L200.3,235.0 L203.4,239.6 L206.5,237.6 L209.6,239.0 L212.7,236.4 L215.9,237.9 L219.0,235.0 L222.2,239.5 L225.3,230.8 L228.5,237.1 L231.7,235.9 L234.8,233.4 L238.0,228.6 L241.2,221.1 L244.4,211.6 L247.6,207.7 L250.8,206.0 L253.9,212.9 L257.1,210.2 L260.4,211.2 L263.7,211.0 L266.9,206.9 L270.2,201.9 L273.5,201.4 L276.7,200.9 L280.0,201.6 L283.3,198.3 L286.6,197.8 L289.9,195.6 L293.2,195.8 L296.5,202.0 L299.8,203.1 L303.1,204.6 L306.4,204.0 L309.7,201.4 L313.0,202.8 L316.3,196.8 L319.7,196.8 L323.0,195.0 L326.3,200.6 L329.7,199.9 L333.0,200.8 L336.3,198.8 L339.7,199.5 L343.0,202.5 L346.3,203.0 L349.7,201.8 L353.0,202.2 L356.3,201.6 L359.7,203.0 L363.0,201.4 L366.4,203.6 L369.7,203.1 L373.1,201.4 L376.4,193.4 L379.8,194.5 L383.1,189.5 L386.5,191.4 L389.8,188.0 L393.2,187.3 L396.6,180.1 L400.0,180.6 L403.3,176.6 L406.7,175.4 L410.1,166.6 L413.4,163.5 L416.8,160.6 L420.2,155.9 L423.6,156.8 L427.0,154.2 L430.4,146.9 L433.8,154.4 L437.2,154.5 L440.6,147.0 L444.0,143.6 L447.4,138.2 L450.8,133.4 L454.2,132.2 L457.6,128.9 L461.1,128.6 L464.5,127.4 L467.9,123.7 L471.3,122.1 L474.7,122.5 L478.1,122.7 L481.5,120.5 L485.0,118.0 L488.4,124.6 L491.8,121.6 L495.2,118.4 L498.7,116.3 L502.1,116.2 L505.5,114.1 L508.9,113.5 L512.4,108.9 L515.8,106.7 L519.2,103.5 L522.6,101.7 L526.1,98.9 L529.5,95.5 L532.9,89.8 L536.4,91.1 L539.8,92.8 L543.2,94.4 L546.7,91.7 L550.1,87.0 L553.5,84.7 L556.9,82.2 L560.4,79.2 L563.8,77.3 L567.2,74.5 L570.7,74.6 L574.1,75.2 L577.5,72.3 L580.9,71.2 L584.4,70.5 L587.8,70.6 L591.2,69.6 L594.7,70.3 L598.1,67.6 L601.5,69.0 L604.9,68.4 L608.4,69.6 L611.8,68.7 L615.2,70.0 L618.7,70.7 L622.1,69.7 L625.5,68.0 L629.0,68.4 L632.4,67.3 L635.8,64.4 L639.2,62.5 L642.7,60.0 L646.1,60.0 L649.5,58.5 L653.0,59.4 L656.4,58.8 L659.8,58.9 L663.3,58.1 L666.7,57.5 L670.1,58.3 L673.6,58.8 L677.0,56.9 L680.4,56.5 L683.9,55.7 L687.3,54.8 L690.7,54.7 L694.2,52.8 L697.6,51.8 L701.1,52.0 L704.5,51.8 L707.9,50.9 L711.4,52.7 L714.8,52.8 L718.3,55.5 L721.7,53.8 L725.2,53.1 L728.6,52.5 L732.0,53.0 L735.5,53.1 L738.9,51.4 L742.4,52.0 L745.8,50.9 L749.3,49.4 L750.4,49.2" class="ln-sp"/><line x1="750.4" y1="49.2" x2="880.0" y2="38.8" class="gap-sp"/><circle cx="880.0" cy="38.8" r="3.5" class="dot-sp"/><line x1="750.4" y1="114.2" x2="880.0" y2="102.6" class="gap-eq"/><circle cx="880.0" cy="102.6" r="3.5" class="dot-eq"/><text x="890.0" y="42.8" class="lab-sp">매매 +36,898</text><text x="890.0" y="106.6" class="lab-eq">계좌 +25,135</text><text x="815.2" y="34" class="note" text-anchor="middle">18:37~23:14 기록 없음</text></svg></div><div class="viz narrow"><svg viewBox="0 0 360 240" class="chart" role="img" aria-label="Han 누적 손익 곡선"><line x1="44" x2="344" y1="210.0" y2="210.0" class="grid"/><text x="36" y="214.0" class="yl" text-anchor="end">-0.5만</text><line x1="44" x2="344" y1="124.7" y2="124.7" class="grid"/><text x="36" y="128.7" class="yl" text-anchor="end">1.5만</text><line x1="44" x2="344" y1="39.3" y2="39.3" class="grid"/><text x="36" y="43.3" class="yl" text-anchor="end">3.5만</text><line x1="106.6" x2="106.6" y1="18" y2="210" class="mid"/><text x="106.6" y="228" class="xl" text-anchor="middle">11/15 0시</text><line x1="229.2" x2="229.2" y1="18" y2="210" class="vgrid"/><text x="229.2" y="228" class="xl" text-anchor="middle">12시</text><line x1="45.4" x2="45.4" y1="18" y2="210" class="vgrid"/><text x="45.4" y="228" class="xl" text-anchor="middle">11/14 18시</text><path d="M45.0,190.4 L45.9,185.0 L47.0,177.3 L48.0,181.0 L49.1,183.3 L50.1,179.8 L51.1,170.4 L52.2,173.7 L53.2,173.2 L54.2,169.2 L55.3,168.1 L56.3,166.2 L57.4,168.5 L58.4,168.4 L59.4,171.6 L60.4,168.5 L61.5,169.4 L62.6,166.3 L63.6,169.4 L64.7,170.9 L65.8,169.2 L66.9,174.1 L67.9,172.2 L69.0,171.3 L70.1,171.7 L71.2,175.6 L72.3,175.2 L73.4,172.2 L74.5,170.0 L75.6,170.1 L76.6,168.1 L77.7,169.3 L78.8,173.0 L79.9,174.9 L81.0,173.2 L82.1,175.2 L83.2,173.3 L84.3,173.6 L85.4,176.3 L86.5,181.2 L87.6,181.4 L88.7,179.5 L89.8,181.2 L91.0,182.2 L92.1,180.6 L93.2,176.1 L94.3,162.7 L95.4,164.2 L96.5,162.6 L97.7,174.8 L98.8,179.6 L99.9,175.2 L101.1,184.9 L102.2,188.8 L103.4,189.1 L104.5,187.9 L105.6,191.1 L106.8,190.8 L108.0,191.3 L109.1,193.1 L110.3,193.6 L111.4,189.5 L112.6,191.2 L113.8,184.7 L114.9,182.5 L116.0,180.7 L117.2,177.5 L118.4,181.9 L119.6,185.7 L120.8,182.8 L122.0,183.5 L123.2,180.3 L124.4,181.5 L125.6,182.5 L126.8,181.4 L128.0,183.5 L129.2,186.5 L130.4,184.9 L131.6,178.3 L132.8,177.8 L134.0,176.6 L135.2,180.3 L136.4,183.4 L137.6,180.6 L138.8,180.5 L140.0,181.1 L141.2,180.7 L142.4,180.4 L143.6,180.3 L144.8,184.2 L146.1,189.0 L147.3,184.7 L148.5,185.9 L149.7,188.4 L150.9,193.0 L152.1,190.0 L153.3,188.8 L154.6,187.2 L155.8,187.8 L157.0,186.9 L158.2,184.5 L159.4,187.8 L160.7,188.5 L161.9,187.2 L163.1,187.4 L164.3,189.7 L165.5,188.3 L166.8,194.6 L168.0,188.6 L169.2,193.8 L170.5,201.0 L171.7,193.9 L172.9,195.3 L174.1,195.1 L175.4,191.0 L176.6,197.2 L177.8,194.3 L179.1,195.6 L180.3,196.9 L181.6,193.1 L182.8,190.4 L184.0,191.2 L185.3,187.6 L186.5,188.6 L187.7,187.0 L189.0,189.8 L190.2,184.9 L191.5,183.7 L192.7,181.4 L194.0,180.7 L195.2,181.3 L196.4,174.4 L197.7,171.8 L198.9,170.5 L200.2,167.1 L201.4,163.7 L202.7,163.6 L203.9,164.4 L205.2,164.7 L206.4,161.4 L207.6,164.1 L208.9,163.7 L210.2,165.8 L211.4,162.9 L212.6,162.3 L213.9,161.4 L215.1,161.0 L216.4,162.7 L217.6,156.7 L218.9,155.6 L220.1,149.8 L221.4,140.9 L222.6,130.8 L223.9,128.7 L225.1,123.3 L226.4,120.9 L227.6,118.8 L228.9,116.0 L230.1,110.9 L231.4,106.5 L232.6,105.9 L233.9,104.1 L235.1,106.6 L236.4,105.7 L237.6,106.3 L238.9,106.1 L240.1,106.7 L241.4,106.0 L242.6,105.1 L243.9,104.0 L245.1,102.6 L246.4,104.5 L247.6,101.4 L248.9,102.7 L250.1,104.1 L251.4,103.2 L252.6,101.5 L253.8,101.7 L255.1,101.8 L256.3,101.5 L257.6,101.5 L258.8,101.5 L260.1,103.6 L261.3,106.5 L262.6,106.1 L263.8,104.7 L265.1,103.0 L266.3,103.6 L267.6,101.5 L268.8,102.5 L270.1,102.8 L271.3,103.7 L272.6,102.7 L273.8,101.6 L275.1,102.1 L276.3,103.8 L277.6,104.6 L278.9,106.9 L280.1,104.4 L281.4,103.2 L282.6,105.1 L283.9,104.0 L285.1,102.6 L286.4,101.4 L287.6,100.7 L288.9,100.2 L290.1,98.9 L291.4,92.1 L292.6,85.9 L293.9,87.5 L295.1,88.0 L296.4,88.5 L296.8,90.6" class="ln-eq"/><path d="M45.0,188.8 L45.9,188.1 L47.0,185.4 L48.0,186.5 L49.1,187.0 L50.1,186.3 L51.1,184.2 L52.2,184.8 L53.2,185.5 L54.2,187.3 L55.3,188.3 L56.3,186.0 L57.4,184.4 L58.4,184.5 L59.4,184.6 L60.4,186.1 L61.5,187.1 L62.6,186.9 L63.6,188.0 L64.7,188.5 L65.8,188.3 L66.9,188.9 L67.9,188.5 L69.0,189.1 L70.1,189.3 L71.2,188.3 L72.3,190.6 L73.4,192.6 L74.5,193.0 L75.6,192.7 L76.6,194.8 L77.7,193.9 L78.8,194.0 L79.9,194.4 L81.0,195.9 L82.1,196.6 L83.2,195.5 L84.3,194.2 L85.4,193.1 L86.5,193.2 L87.6,193.0 L88.7,193.4 L89.8,192.0 L91.0,193.5 L92.1,193.8 L93.2,192.0 L94.3,188.2 L95.4,186.7 L96.5,185.6 L97.7,189.3 L98.8,187.6 L99.9,188.7 L101.1,186.7 L102.2,187.9 L103.4,185.6 L104.5,189.2 L105.6,182.3 L106.8,187.3 L108.0,186.3 L109.1,184.4 L110.3,180.5 L111.4,174.6 L112.6,167.2 L113.8,164.1 L114.9,162.8 L116.0,168.2 L117.2,166.1 L118.4,166.8 L119.6,166.8 L120.8,163.5 L122.0,159.5 L123.2,159.2 L124.4,158.8 L125.6,159.3 L126.8,156.7 L128.0,156.3 L129.2,154.6 L130.4,154.8 L131.6,159.7 L132.8,160.5 L134.0,161.7 L135.2,161.2 L136.4,159.1 L137.6,160.3 L138.8,155.5 L140.0,155.5 L141.2,154.2 L142.4,158.5 L143.6,158.0 L144.8,158.7 L146.1,157.1 L147.3,157.6 L148.5,160.0 L149.7,160.4 L150.9,159.5 L152.1,159.8 L153.3,159.3 L154.6,160.4 L155.8,159.2 L157.0,160.9 L158.2,160.5 L159.4,159.2 L160.7,152.9 L161.9,153.7 L163.1,149.8 L164.3,151.3 L165.5,148.6 L166.8,148.1 L168.0,142.4 L169.2,142.8 L170.5,139.7 L171.7,138.7 L172.9,131.8 L174.1,129.3 L175.4,127.1 L176.6,123.4 L177.8,124.1 L179.1,122.1 L180.3,116.3 L181.6,122.2 L182.8,122.3 L184.0,116.4 L185.3,113.7 L186.5,109.5 L187.7,105.7 L189.0,104.7 L190.2,102.1 L191.5,101.9 L192.7,101.0 L194.0,98.1 L195.2,96.8 L196.4,97.1 L197.7,97.2 L198.9,95.5 L200.2,93.5 L201.4,98.8 L202.7,96.3 L203.9,93.9 L205.2,92.2 L206.4,92.2 L207.6,90.5 L208.9,90.0 L210.2,86.4 L211.4,84.7 L212.6,82.1 L213.9,80.7 L215.1,78.5 L216.4,75.8 L217.6,71.3 L218.9,72.4 L220.1,73.7 L221.4,75.0 L222.6,72.9 L223.9,69.2 L225.1,67.3 L226.4,65.3 L227.6,63.0 L228.9,61.5 L230.1,59.3 L231.4,59.4 L232.6,59.9 L233.9,57.6 L235.1,56.7 L236.4,56.1 L237.6,56.2 L238.9,55.5 L240.1,56.0 L241.4,53.9 L242.6,55.0 L243.9,54.5 L245.1,55.5 L246.4,54.7 L247.6,55.8 L248.9,56.3 L250.1,55.5 L251.4,54.2 L252.6,54.5 L253.8,53.7 L255.1,51.3 L256.3,49.9 L257.6,47.9 L258.8,47.9 L260.1,46.7 L261.3,47.4 L262.6,46.9 L263.8,47.0 L265.1,46.4 L266.3,46.0 L267.6,46.6 L268.8,47.0 L270.1,45.4 L271.3,45.2 L272.6,44.6 L273.8,43.8 L275.1,43.7 L276.3,42.3 L277.6,41.5 L278.9,41.6 L280.1,41.4 L281.4,40.8 L282.6,42.1 L283.9,42.2 L285.1,44.4 L286.4,43.1 L287.6,42.4 L288.9,42.0 L290.1,42.4 L291.4,42.4 L292.6,41.2 L293.9,41.6 L295.1,40.7 L296.4,39.5 L296.8,39.4" class="ln-sp"/><line x1="296.8" y1="39.4" x2="344.0" y2="31.2" class="gap-sp"/><circle cx="344.0" cy="31.2" r="3.5" class="dot-sp"/><line x1="296.8" y1="90.6" x2="344.0" y2="81.4" class="gap-eq"/><circle cx="344.0" cy="81.4" r="3.5" class="dot-eq"/></svg></div>
+        <p class="caption">두 선의 차이가 보유 코인 시세 변동이에요. 오늘 11시 한 시간이 08:10 이후 번 돈의 42%라 오후는 훨씬 약했어요(시간당 +899).</p>
+      </div>
+      <div class="row2 block">
+        <div><h3>다음 단계</h3>
+          <ol class="steps">
+            <li><b>새벽 1시 적립 확인</b> 후 오렌지 가속 여부 결정. 0이면 유지.</li>
+            <li><b>퍼플 통과</b> 11/16 16시쯤 <span class="tag tag-e">추정</span>. 따로 거래량을 늘릴 필요 없어요.</li>
+            <li><b>무료 종료 대비</b>. 12월에 4bp가 붙으면 리플 차익(+0.20bp)으로는 손해라, 유료 전환 전에 계획을 다시 봐요.</li>
+          </ol>
+        </div>
+        <div><h3>오렌지(100억)까지</h3>
+          <table class="mini"><tbody>
+            <tr><td>남은 거래량</td><td class="n">약 93억</td></tr>
+            <tr><td>11/30까지 필요한 속도</td><td class="n">시간당 2,555만 <span class="tag tag-e">추정</span></td></tr>
+            <tr><td>오후 속도 유지 시</td><td class="n neg">약 36억 부족</td></tr>
+            <tr><td>리플 1.25배 + 이더리움 켜면</td><td class="n">오늘 평균 속도면 닿음</td></tr>
+          </tbody></table>
+        </div>
+      </div>
+      <p class="no"><b>시뮬레이션에서 탈락한 것</b> · 체결 뒤 한 틱 위에서 바로 팔기는 시간당 −1,079원, 신호 보고 즉시 체결로 들어가기는 −680원이라 켜지 않아요 <span class="tag tag-e">추정</span>.</p>
+    </div>
+  </div>
+</div>
+  
+<div class="detail" id="cheon">
+  <div class="dh"><div class="acct"><span class="sw cheon"></span>천억 · 새 계정 (미개설)</div><p>계획 숫자 20:46 기준 · 전부 과거 3일 시세로 계산한 추정</p></div>
+  <div class="db">
+    <div>
+      <div class="block"><h3>준비된 설정 (적용 안 함)</h3>
+        <dl class="kv">
+          <dt>시작 코인</dt><dd>10개</dd>
+          <dt>한 번 주문 크기</dt><dd class="num">10만~20만 × 1~3개</dd>
+          <dt>하루 거래 상한</dt><dd class="num">6억</dd>
+          <dt>예치금</dt><dd class="num">약 500만 <span class="tag tag-e">추정</span></dd>
+          <dt>손실 한도</dt><dd><span class="tag tag-u">미정</span></dd>
+          <dt>등급 목표</dt><dd>오렌지 한도까지, 그다음 블랙</dd>
+        </dl>
+      </div>
+      <div class="block"><h3>코인</h3>
+        <div class="chips"><span class="chip">월드코인</span><span class="chip">케이젠</span><span class="chip">온도</span><span class="chip">에라</span><span class="chip">에테나</span><span class="chip">페페</span><span class="chip">리플</span><span class="chip">에이다</span><span class="chip key">폴리곤</span><span class="chip">리스크</span></div>
+        <p class="caption">폴리곤은 수수료 4bp가 붙어도 남는 유일한 코인이에요. 에라·케이젠·폴리곤은 100원 바로 위라 매일 가격을 봐야 해요.</p>
+      </div>
+    </div>
+    <div>
+      <div class="block"><h3>하루 예상 손익 <span class="tag tag-e">추정</span></h3>
+        <div class="legend"><span><i style="background:var(--cheon)"></i>기준 예상</span><span><i style="background:var(--cheon);opacity:.35;height:6px;vertical-align:2px"></i>날마다 따로 계산한 범위</span></div>
+        <div class="viz wide"><svg viewBox="0 0 1000 230" class="chart" role="img" aria-label="천억 하루 예상 손익"><line x1="300.0" x2="300.0" y1="0" y2="206" class="axis0"/><text x="300.0" y="222" class="xl" text-anchor="start">0</text><line x1="452.3" x2="452.3" y1="0" y2="206" class="vgrid"/><text x="452.3" y="222" class="xl" text-anchor="middle">5만</text><line x1="604.5" x2="604.5" y1="0" y2="206" class="vgrid"/><text x="604.5" y="222" class="xl" text-anchor="middle">10만</text><line x1="756.8" x2="756.8" y1="0" y2="206" class="vgrid"/><text x="756.8" y="222" class="xl" text-anchor="middle">15만</text><line x1="909.1" x2="909.1" y1="0" y2="206" class="vgrid"/><text x="909.1" y="222" class="xl" text-anchor="middle">20만</text><text x="0" y="24.0" class="bl"><tspan class="blg">무료 구간 · 10코인</tspan>  우리 실계좌 수준</text><line x1="472.1" x2="932.2" y1="20.0" y2="20.0" class="rng"/><circle cx="549.2" cy="20.0" r="5" class="dot-main"/><text x="559.2" y="11.0" class="bv">81,813원</text><text x="0" y="64.0" class="bl"><tspan class="blg">무료 구간 · 10코인</tspan>  나쁜 경우</text><circle cx="300.0" cy="60.0" r="4" class="dot-alt"/><text x="310.0" y="51.0" class="bv">0원</text><text x="0" y="104.0" class="bl"><tspan class="blg">무료 구간 · 10코인</tspan>  잘하는 봇 수준</text><circle cx="780.0" cy="100.0" r="4" class="dot-alt"/><text x="790.0" y="91.0" class="bv">157,605원</text><text x="0" y="144.0" class="bl"><tspan class="blg">수수료 4bp · 남는 코인만</tspan>  우리 실계좌 수준 (1개)</text><line x1="306.9" x2="318.3" y1="140.0" y2="140.0" class="rng"/><circle cx="312.8" cy="140.0" r="4" class="dot-alt"/><text x="322.8" y="131.0" class="bv">4,209원</text><text x="0" y="184.0" class="bl"><tspan class="blg">수수료 4bp · 남는 코인만</tspan>  잘하는 봇 수준 (11개)</text><line x1="407.4" x2="839.9" y1="180.0" y2="180.0" class="rng"/><circle cx="424.4" cy="180.0" r="4" class="dot-alt"/><text x="434.4" y="171.0" class="bv">40,864원</text></svg></div><div class="viz narrow"><svg viewBox="0 0 360 350" class="chart" role="img" aria-label="천억 하루 예상 손익"><line x1="0.0" x2="0.0" y1="0" y2="326" class="axis0"/><text x="0.0" y="342" class="xl" text-anchor="start">0</text><line x1="156.4" x2="156.4" y1="0" y2="326" class="vgrid"/><text x="156.4" y="342" class="xl" text-anchor="middle">10만</text><line x1="312.7" x2="312.7" y1="0" y2="326" class="vgrid"/><text x="312.7" y="342" class="xl" text-anchor="middle">20만</text><text x="0" y="13.0" class="bl">무료 구간 · 우리 실계좌 수준</text><line x1="88.4" x2="324.6" y1="41.0" y2="41.0" class="rng"/><circle cx="127.9" cy="41.0" r="5" class="dot-main"/><text x="137.9" y="32.0" class="bv">81,813원</text><text x="0" y="77.0" class="bl">무료 구간 · 나쁜 경우</text><circle cx="0.0" cy="105.0" r="4" class="dot-alt"/><text x="10.0" y="96.0" class="bv">0원</text><text x="0" y="141.0" class="bl">무료 구간 · 잘하는 봇 수준</text><circle cx="246.4" cy="169.0" r="4" class="dot-alt"/><text x="256.4" y="160.0" class="bv">157,605원</text><text x="0" y="205.0" class="bl">수수료 4bp · 우리 실계좌 수준 (1개)</text><line x1="3.5" x2="9.4" y1="233.0" y2="233.0" class="rng"/><circle cx="6.6" cy="233.0" r="4" class="dot-alt"/><text x="16.6" y="224.0" class="bv">4,209원</text><text x="0" y="269.0" class="bl">수수료 4bp · 잘하는 봇 수준 (11개)</text><line x1="55.1" x2="277.2" y1="297.0" y2="297.0" class="rng"/><circle cx="63.9" cy="297.0" r="4" class="dot-alt"/><text x="73.9" y="288.0" class="bv">40,864원</text></svg></div>
+        <p class="caption">"우리 실계좌 수준"은 Han에서 실제로 잰 체결 품질을 그대로 옮긴 값이에요. 나쁜 경우(솔라나 실거래 수준)엔 무료여도 0원이에요.</p>
+      </div>
+      <div class="row2 block">
+        <div><h3>다음 단계</h3>
+          <ol class="steps">
+            <li><b>계정 개설 · 키 · 입금.</b> 무료 표시 화면 확인.</li>
+            <li><b>소액 하루 테스트</b>(약 30만, 리플·솔라나). 다음 날 포인트가 실제로 붙는지 봐요.</li>
+            <li>붙으면 <b>코인 10개로 시작</b>. 4bp가 붙는 날엔 폴리곤만 남기고 꺼요.</li>
+          </ol>
+        </div>
+        <div><h3>블랙(월 1000억)까지</h3>
+          <table class="mini"><tbody>
+            <tr><td>가장 빠른 조합의 월 거래량</td><td class="n">511억~914억 <span class="tag tag-e">추정</span></td></tr>
+            <tr><td>리워드 빼면 매매 손익</td><td class="n neg">시간당 −3,674</td></tr>
+            <tr><td>본전 리워드율</td><td class="n">0.31bp</td></tr>
+          </tbody></table>
+          <p class="caption">블랙 조합은 이익이 거의 전부 리워드에서 나와요. 리워드가 안 붙으면 바로 손해예요.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+  
+<div class="detail" id="seoul">
+  <div class="dh"><div class="acct"><span class="sw seoul"></span>서울 IOC · 우리 소액 계좌</div><p>거래 기록 18:33까지 · 그 뒤는 미확인</p></div>
+  <div class="db">
+    <div>
+      <div class="block"><h3>지금 설정</h3>
+        <dl class="kv">
+          <dt>매수 신호</dt><dd>가장 강한 등급 하나만</dd>
+          <dt>바이낸스 거부</dt><dd class="num">반대로 −3bp 이하면 안 삼</dd>
+          <dt>한 번 크기</dt><dd class="num">7천 원</dd>
+          <dt>최대 보유</dt><dd class="num">15만 원</dd>
+          <dt>하루 손실 한도</dt><dd class="num">계좌 1.5만, 자정 해제</dd>
+          <dt>오래 든 코인 정리</dt><dd class="num">10분 (20분 시험 중)</dd>
+        </dl>
+      </div>
+      <div class="block"><h3>낮 거래 매도 종류별 <span class="tag tag-v">확정</span></h3>
+        <div class="viz wide"><svg viewBox="0 0 520 120" class="chart" role="img"><line x1="275.0" x2="275.0" y1="0" y2="120" class="axis0"/><text x="0" y="24.0" class="bl">익절 매도</text><rect x="275.0" y="8.8" width="110.3" height="22.4" rx="2" class="bar-pos"/><text x="391.3" y="24.0" class="bv pos" text-anchor="start">+7,850</text><text x="0" y="64.0" class="bl">10분 시간 청산</text><rect x="215.6" y="48.8" width="59.4" height="22.4" rx="2" class="bar-neg"/><text x="209.6" y="64.0" class="bv neg" text-anchor="end">−4,229</text><text x="0" y="104.0" class="bl">손절 매도</text><rect x="120.0" y="88.8" width="155.0" height="22.4" rx="2" class="bar-neg"/><text x="114.0" y="104.0" class="bv neg" text-anchor="end">−11,037</text></svg></div><div class="viz narrow"><svg viewBox="0 0 340 120" class="chart" role="img"><line x1="184.0" x2="184.0" y1="0" y2="120" class="axis0"/><text x="0" y="24.0" class="bl">익절 매도</text><rect x="184.0" y="8.8" width="65.4" height="22.4" rx="2" class="bar-pos"/><text x="255.4" y="24.0" class="bv pos" text-anchor="start">+7,850</text><text x="0" y="64.0" class="bl">10분 시간 청산</text><rect x="148.7" y="48.8" width="35.3" height="22.4" rx="2" class="bar-neg"/><text x="190.0" y="64.0" class="bv neg" text-anchor="start">−4,229</text><text x="0" y="104.0" class="bl">손절 매도</text><rect x="92.0" y="88.8" width="92.0" height="22.4" rx="2" class="bar-neg"/><text x="190.0" y="104.0" class="bv neg" text-anchor="start">−11,037</text></svg></div>
+        <p class="caption">낮 세션(08:17~18:33) 합계 −7,416원. 익절은 벌었고 손절이 다 먹었어요. 손절은 17:16에 껐어요.</p>
+      </div>
+    </div>
+    <div>
+      <div class="block"><h3>시간별 실현 손익과 누적 <span class="tag tag-v">확정</span></h3>
+        <div class="legend"><span><i style="background:var(--pos)"></i>번 시간</span><span><i style="background:var(--neg)"></i>잃은 시간</span><span><i style="background:var(--tx)"></i>누적</span></div>
+        <div class="viz wide"><svg viewBox="0 0 1000 300" class="chart" role="img" aria-label="서울 IOC 시간별 실현 손익"><line x1="56" x2="880" y1="266.0" y2="266.0" class="grid"/><text x="48" y="270.0" class="yl" text-anchor="end">−2.5만</text><line x1="56" x2="880" y1="225.7" y2="225.7" class="grid"/><text x="48" y="229.7" class="yl" text-anchor="end">−2만</text><line x1="56" x2="880" y1="185.3" y2="185.3" class="grid"/><text x="48" y="189.3" class="yl" text-anchor="end">−1.5만</text><line x1="56" x2="880" y1="145.0" y2="145.0" class="grid"/><text x="48" y="149.0" class="yl" text-anchor="end">−1만</text><line x1="56" x2="880" y1="104.7" y2="104.7" class="grid"/><text x="48" y="108.7" class="yl" text-anchor="end">−0.5만</text><line x1="56" x2="880" y1="64.3" y2="64.3" class="axis0"/><text x="48" y="68.3" class="yl" text-anchor="end">0</text><line x1="56" x2="880" y1="24.0" y2="24.0" class="grid"/><text x="48" y="28.0" class="yl" text-anchor="end">0.5만</text><line x1="56" x2="880" y1="185.3" y2="185.3" class="stop"/><text x="888" y="189.3" class="stopl" text-anchor="start">하루 손실 한도 −1.5만</text><rect x="64.7" y="64.3" width="31.0" height="16.6" rx="2" class="bar-neg"/><text x="80.2" y="284" class="xl" text-anchor="middle">2시</text><rect x="113.2" y="64.3" width="31.0" height="12.7" rx="2" class="bar-neg"/><text x="128.7" y="284" class="xl" text-anchor="middle">3시</text><rect x="161.7" y="64.3" width="31.0" height="23.2" rx="2" class="bar-neg"/><text x="177.2" y="284" class="xl" text-anchor="middle">4시</text><rect x="210.1" y="64.3" width="31.0" height="62.5" rx="2" class="bar-neg"/><text x="225.6" y="284" class="xl" text-anchor="middle">5시</text><rect x="258.6" y="64.3" width="31.0" height="1.7" rx="2" class="bar-neg"/><text x="274.1" y="284" class="xl" text-anchor="middle">6시</text><text x="322.6" y="284" class="xl" text-anchor="middle">7시</text><rect x="355.5" y="43.1" width="31.0" height="21.2" rx="2" class="bar-pos"/><text x="371.1" y="284" class="xl" text-anchor="middle">8시</text><rect x="404.0" y="61.1" width="31.0" height="3.2" rx="2" class="bar-pos"/><text x="419.5" y="284" class="xl" text-anchor="middle">9시</text><rect x="452.5" y="64.3" width="31.0" height="10.5" rx="2" class="bar-neg"/><text x="468.0" y="284" class="xl" text-anchor="middle">10시</text><rect x="501.0" y="64.3" width="31.0" height="12.9" rx="2" class="bar-neg"/><text x="516.5" y="284" class="xl" text-anchor="middle">11시</text><rect x="549.4" y="64.3" width="31.0" height="3.6" rx="2" class="bar-neg"/><text x="564.9" y="284" class="xl" text-anchor="middle">12시</text><rect x="597.9" y="64.3" width="31.0" height="12.0" rx="2" class="bar-neg"/><text x="613.4" y="284" class="xl" text-anchor="middle">13시</text><rect x="646.4" y="64.3" width="31.0" height="15.5" rx="2" class="bar-neg"/><text x="661.9" y="284" class="xl" text-anchor="middle">14시</text><rect x="694.8" y="64.3" width="31.0" height="25.3" rx="2" class="bar-neg"/><text x="710.4" y="284" class="xl" text-anchor="middle">15시</text><rect x="743.3" y="64.3" width="31.0" height="3.9" rx="2" class="bar-neg"/><text x="758.8" y="284" class="xl" text-anchor="middle">16시</text><rect x="791.8" y="64.3" width="31.0" height="1.0" rx="2" class="bar-neg"/><text x="807.3" y="284" class="xl" text-anchor="middle">17시</text><rect x="840.3" y="64.2" width="31.0" height="1.0" rx="2" class="bar-pos"/><text x="855.8" y="284" class="xl" text-anchor="middle">18시</text><path d="M80.2,81.0 L128.7,93.7 L177.2,116.9 L225.6,179.4 L274.1,181.2 L371.1,160.0 L419.5,156.7 L468.0,167.3 L516.5,180.1 L564.9,183.7 L613.4,195.7 L661.9,211.2 L710.4,236.6 L758.8,240.5 L807.3,241.1 L855.8,241.0" class="ln-cum"/><circle cx="855.8" cy="241.0" r="3.5" class="dot-cum"/><text x="865.8" y="245.0" class="lab-cum">누적 −21,901</text><text x="322.6" y="56.3" class="note" text-anchor="middle">멈춤</text></svg></div><div class="viz narrow"><svg viewBox="0 0 360 240" class="chart" role="img" aria-label="서울 IOC 시간별 실현 손익"><line x1="44" x2="348" y1="210.0" y2="210.0" class="grid"/><text x="36" y="214.0" class="yl" text-anchor="end">−2.5만</text><line x1="44" x2="348" y1="146.7" y2="146.7" class="grid"/><text x="36" y="150.7" class="yl" text-anchor="end">−1.5만</text><line x1="44" x2="348" y1="83.3" y2="83.3" class="grid"/><text x="36" y="87.3" class="yl" text-anchor="end">−0.5만</text><line x1="44" x2="348" y1="20.0" y2="20.0" class="grid"/><text x="36" y="24.0" class="yl" text-anchor="end">0.5만</text><line x1="44" x2="348" y1="146.7" y2="146.7" class="stop"/><text x="344" y="140.7" class="stopl" text-anchor="end">하루 손실 한도 −1.5만</text><rect x="47.2" y="51.7" width="11.4" height="13.1" rx="2" class="bar-neg"/><text x="52.9" y="228" class="xl" text-anchor="middle">2시</text><rect x="65.1" y="51.7" width="11.4" height="10.0" rx="2" class="bar-neg"/><rect x="83.0" y="51.7" width="11.4" height="18.2" rx="2" class="bar-neg"/><rect x="100.9" y="51.7" width="11.4" height="49.1" rx="2" class="bar-neg"/><rect x="118.7" y="51.7" width="11.4" height="1.4" rx="2" class="bar-neg"/><text x="124.5" y="228" class="xl" text-anchor="middle">6시</text><rect x="154.5" y="35.0" width="11.4" height="16.6" rx="2" class="bar-pos"/><rect x="172.4" y="49.1" width="11.4" height="2.5" rx="2" class="bar-pos"/><rect x="190.3" y="51.7" width="11.4" height="8.3" rx="2" class="bar-neg"/><text x="196.0" y="228" class="xl" text-anchor="middle">10시</text><rect x="208.2" y="51.7" width="11.4" height="10.1" rx="2" class="bar-neg"/><rect x="226.0" y="51.7" width="11.4" height="2.8" rx="2" class="bar-neg"/><rect x="243.9" y="51.7" width="11.4" height="9.4" rx="2" class="bar-neg"/><rect x="261.8" y="51.7" width="11.4" height="12.2" rx="2" class="bar-neg"/><text x="267.5" y="228" class="xl" text-anchor="middle">14시</text><rect x="279.7" y="51.7" width="11.4" height="19.9" rx="2" class="bar-neg"/><rect x="297.6" y="51.7" width="11.4" height="3.1" rx="2" class="bar-neg"/><rect x="315.5" y="51.7" width="11.4" height="1.0" rx="2" class="bar-neg"/><rect x="333.3" y="51.6" width="11.4" height="1.0" rx="2" class="bar-pos"/><text x="339.1" y="228" class="xl" text-anchor="middle">18시</text><path d="M52.9,64.7 L70.8,74.7 L88.7,92.9 L106.6,142.0 L124.5,143.4 L160.2,126.8 L178.1,124.2 L196.0,132.5 L213.9,142.6 L231.8,145.4 L249.6,154.8 L267.5,167.0 L285.4,186.9 L303.3,190.0 L321.2,190.5 L339.1,190.4" class="ln-cum"/><circle cx="339.1" cy="190.4" r="3.5" class="dot-cum"/><text x="142.4" y="43.7" class="note" text-anchor="middle">쉼</text></svg></div>
+        <p class="caption">새벽엔 신호 등급 없이 사서 05:54에 한도에 걸렸고, 08:17부터 강한 신호만 사도록 바꿨어요. 낮에도 오후 들어 계속 잃었어요.</p>
+      </div>
+      <div class="row2 block">
+        <div><h3>다음 단계</h3>
+          <ol class="steps">
+            <li><b>20분 정리 테스트</b> 결과 확인 <span class="tag tag-u">미확인</span>. 시뮬레이션 부호는 +지만 근거가 약해요.</li>
+            <li>약한 신호 등급을 뺀 효과를 다음 날 기록으로 확인. 시뮬레이션은 하루 +3.4천 <span class="tag tag-e">추정</span>.</li>
+            <li>여러 날 같은 표를 쌓아 부호가 유지되는지 봐요.</li>
+          </ol>
+        </div>
+        <div><h3>새 신호 찾기</h3>
+          <ul class="steps hunt" style="counter-reset:none">
+            <li style="padding-left:0"><span><b>빗썸 내부 신호 (0.01초 단위)</b><br>우리가 받는 시각으론 못 찾음. 빗썸 발행 시각으론 하나 있지만, 우리 수신이 약 70ms 늦어 이점을 다 먹어요.</span><span class="st neg">못 찾음</span></li>
+            <li style="padding-left:0"><span><b>기존 규칙 다시 채점</b><br>시간을 더 잘게 쪼개 다시 봐도 바뀐 판정은 0개. 새로 찾은 매매 신호는 없고, 지켜볼 후보 3개만 초안으로 남겼어요.</span><span class="st">끝남</span></li>
+            <li style="padding-left:0"><span><b>0.033초 단위로 다시 보기</b><br>22:23 시작, 결과는 아직.</span><span class="st" style="color:var(--cheon)">진행 중</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</section>
+
+<section id="approvals">
+  <div class="sh"><h2>승인함에 걸린 것</h2><p>세 계정 관련 6건. 결정은 위 "정하실 일"에서, 여기는 목록만.</p></div>
+  <div class="ap"><ul><li><div class="who"><span class="sw han"></span>Han</div><div class="t">오후 재튜닝: 설정 유지, 조건 맞으면 리플 1.25배·이더리움 재가동</div><div class="s">11/15 18:58</div></li><li><div class="who"><span class="sw han"></span>Han</div><div class="t">자동 조정 후보 목록 줄이기 (리플 기준 재고 절반 하나만)</div><div class="s">11/15 06:09</div></li><li><div class="who"><span class="sw han"></span>Han</div><div class="t">"한 틱 위 바로 팔기" 기능 머지 (기본 꺼짐, 켜지 말 것)</div><div class="s">11/15 04:04</div></li><li><div class="who"><span class="sw han"></span>Han</div><div class="t">수수료 붙을 때 쓸 설정 초안과 5억 해석</div><div class="s">11/15 11:44</div></li><li><div class="who"><span class="sw cheon"></span>천억</div><div class="t">코인 선정 1단계 시작 (계정 개설 뒤)</div><div class="s">11/15 18:55</div></li><li><div class="who"><span class="sw seoul"></span>서울 IOC</div><div class="t">신호 재검증 뒤 소액(3~5만) 실거래 시험 여부</div><div class="s">11/15 22:21</div></li></ul></div>
+</section>
+
+<footer class="src">
+  <div><b>Han</b>실계좌 현황 파일(23:14 동기화)과 엔진 모니터 기록(18:37까지). 낙폭·시간당 손익은 오후 재튜닝 분석, 오렌지 계산은 오렌지 가속 초안.</div>
+  <div><b>천억</b>코인 10·15·20개 비교와 4bp 필터 분석, 틱비율 재선정, 조합 재탐색 v2, 소액 리워드 테스트 계획. 실거래 기록 없음.</div>
+  <div><b>서울 IOC</b>엔진 거래 원장(새벽 865건, 낮 2,667건, 18:33까지) 매도 실현 손익 합. 평균원가·수수료 포함. 신호 찾기는 0.01초 분석·재채점 보고서와 0.033초 작업 상태.</div>
+</footer>
+<p class="caption" style="margin-top:18px">만든 시각 2026-11-15 23:26 · 읽기 전용 분석, 엔진·키·라이브 설정은 건드리지 않았어요.</p>
+</main></body></html>

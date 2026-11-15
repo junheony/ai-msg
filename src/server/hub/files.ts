@@ -15,6 +15,11 @@ export const HUB_FILE_PREFIX = '/api/hub/file/';
 export interface HubFileRootPolicy { dir: string; allow: (rel: string, ext: string) => boolean }
 export type HubFileRoots = Record<string, string | HubFileRootPolicy>;
 
+/** QUANT 리포트(repo 의 quant-reports/): 리포트 HTML · 목록 json · 그림만, 점으로 시작하는 이름은 제외. 읽는 쪽 규칙은 QUANT 탭과 같다 (guest.ts · edition.ts). */
+export function quantReportRoot(repoRoot: string): HubFileRootPolicy {
+  return { dir: path.join(repoRoot, 'quant-reports'), allow: (rel, ext) => !rel.split('/').some((s) => s.startsWith('.')) && ['.html', '.json', '.png', '.svg'].includes(ext) };
+}
+
 const TYPES: Record<string, string> = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml',
   '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.m4v': 'video/mp4', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4',

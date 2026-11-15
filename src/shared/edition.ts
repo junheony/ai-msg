@@ -20,6 +20,7 @@ export const SALE_HIDDEN_API: readonly RegExp[] = [
   /^\/api\/replay(\/|$)/,
   /^\/lab(\/|$)/,
   /^\/hub\/p\/(nexus|quant|trading|updown)(\/|$)/,
+  /^\/api\/hub\/file\/qreports\//,
 ];
 export const isSaleHiddenApi = (pathname: string): boolean => SALE_HIDDEN_API.some((r) => r.test(pathname));
 

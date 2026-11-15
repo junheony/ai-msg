@@ -103,7 +103,7 @@ const TAB_API: Record<string, RegExp[]> = {
     /^\/api\/replay\/[A-Za-z0-9/_-]+$/,
     /^\/lab(\/|$)/,
   ],
-  quant: [/^\/hub\/p\/quant(\/|$)/, /^\/api\/hub\/file\/sjobs\/q\//],
+  quant: [/^\/hub\/p\/quant(\/|$)/, /^\/api\/hub\/file\/sjobs\/q\//, /^\/api\/hub\/file\/qreports\//],
 };
 
 /** True when a request of `role` guest may pass. Everything else about a guest is a 403. */

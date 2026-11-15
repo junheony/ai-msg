@@ -10,6 +10,7 @@ import { AttachmentStore } from './attachments/AttachmentStore';
 import { loadOrCreateToken } from './auth';
 import { createGuestScopeReader, createGuestTokenReader, guestScopeFile, guestTokenFile } from './guest';
 import { bindAddresses, tailscaleDnsName, tailscaleIPv4s } from './bind';
+import { quantReportRoot } from './hub/files';
 import { loadConfig, repoRootDefault, type DeckConfig } from './config';
 import { acquireInstanceLock, commandOfPid } from './instanceLock';
 import { ChildRegistry, groupAlive, killGroup, processStartMs } from './childRegistry';
@@ -511,7 +512,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     const hub = {
       status: hubStatus,
       // Read-only media the hub pages show (영상 renders, 게임 builds); see hub/files.ts for the allowlist.
-      fileRoots: { video: path.join(cfg.home, 'engineering-shorts'), game: path.join(cfg.home, 'games'), ...(gameStudioDir ? studioFileRoots(cfg.home) : {}) },
+      fileRoots: { video: path.join(cfg.home, 'engineering-shorts'), game: path.join(cfg.home, 'games'), qreports: quantReportRoot(cfg.repoRoot), ...(gameStudioDir ? studioFileRoots(cfg.home) : {}) },
       ...(gameStudioDir ? { pipelineDoc: path.join(cfg.repoRoot, 'docs', 'GAME_PIPELINE.md') } : {}),
       // Trading room SR zones (:8830 /api/sr), read once a minute, filtered per symbol server-side.
       sr: tradingSr,

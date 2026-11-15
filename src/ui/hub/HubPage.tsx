@@ -12,6 +12,8 @@ import { Board, Cards, Chart, Images, KvGrid, LiveCard, LoopLine, Log, Steps } f
 import { YappingHome } from './YappingHome';
 import { TelegramTab, XTab } from './XtgTabs';
 import './quant.css';
+import { QuantReportCards, QuantReportView } from './quantReports/QuantReports';
+import { reportIdFromHash } from './quantReports/model';
 import { LedgerPart, TradingScoreboard, TradingHome } from './TradingHome';
 import { gameFacts, GameStudioHome } from './gamestudio/GameStudioHome';
 import { factoryFacts, readVideoProject, sfHeader, ShortsFactoryHome, VIDEO_PROJECTS, writeVideoProject, type VideoProject } from './ShortsFactoryHome';
@@ -445,7 +447,9 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
   const flowView = trading && labSeg === null && !entryView && isFlowHash(hash);
   // 운전 역분해 (`#teardown`): the pump case study, read in place.
   const pumpView = trading && labSeg === null && !entryView && !flowView && isPumpHash(hash);
-  const sub = entryView || flowView || pumpView;
+  // QUANT 리포트 (`#report=<id>`): 탭 위쪽 대신 리포트 한 편을 같은 틀 안에서 읽는다.
+  const reportId = modeKey === 'quant' ? reportIdFromHash(hash) : null;
+  const sub = entryView || flowView || pumpView || reportId !== null;
   const summary = trading && labSeg === null && !sub;
   // The frame went to another lab page by itself: the hash and the tab row follow it (replaced, so 뒤로 is one step).
   const onLabPath = useCallback((p: string) => {
@@ -609,8 +613,11 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
           })}
         </nav>
       )}
-      {quantLead}
-      {quantAlertsLate ? <QuantNext mode={modeKey} between={acts && <ApprovalInbox mode={modeKey} now={now} />} /> : yapping && view ? null /* X·Telegram 은 결론 줄 아래에 그린다 (XtgTabs) */ : <TabTop focus={focus} />}
+      {reportId !== null && <QuantReportView id={reportId} />}
+      {/* 리포트 카드는 맨 위, 그 아래 헤드라인 → 정하실 일 순서는 그대로 (결정 항목은 헤드라인 바로 아래) */}
+      {quantAlertsLate && reportId === null && <QuantReportCards />}
+      {reportId === null && quantLead}
+      {quantAlertsLate && reportId !== null ? null : quantAlertsLate ? <QuantNext mode={modeKey} between={acts && <ApprovalInbox mode={modeKey} now={now} />} /> : yapping && view ? null /* X·Telegram 은 결론 줄 아래에 그린다 (XtgTabs) */ : <TabTop focus={focus} />}
       {labSeg !== null && <div className="tr-lab-view" data-testid="trading-lab-view" data-seg={labSeg}><LabEmbed chrome="inset" path={labPathOf(labSeg)} onPath={onLabPath} /></div>}
       {flowView && <FlowWatch api={flowApi} />}
       {pumpView && <CrimeDriver api={crimeApi} hash={hash} />}
