@@ -83,9 +83,11 @@ export interface PreparedDoc {
 
 /** Parse + clean. Pure DOM work (DOMParser), nothing is fetched or executed. */
 export function prepareDoc(html: string): PreparedDoc {
-  const d = new DOMParser().parseFromString(html, 'text/html');
-  const css = Array.from(d.querySelectorAll('style')).map((s) => s.textContent ?? '').join('\n');
-  d.querySelectorAll('style').forEach((s) => s.remove());
+  // 앱 CSP 는 파싱된 `<style>` 요소에도 콘솔 오류를 낸다 → 파싱 전에 문자열에서 먼저 떼어 낸다.
+  const sheets: string[] = [];
+  const bare = html.replace(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi, (_m, c: string) => { sheets.push(c); return ''; });
+  const d = new DOMParser().parseFromString(bare, 'text/html');
+  const css = sheets.join('\n');
   const root = d.body.querySelector('main') ?? d.body;
   const inline: string[] = [];
   const all = Array.from(root.querySelectorAll('*'));
