@@ -12,7 +12,7 @@
 .tf-err { margin: 0; font-size: 14px; color: var(--muted); }
 .tf-retry { padding: 0; border: 0; font: inherit; color: var(--accent); background: none; cursor: pointer; }
 .tf-retry:hover { text-decoration: underline; text-underline-offset: 3px; }
-.tf-wait { height: 8px; border-radius: 4px; background: #19212c; }
+.tf-wait { height: 8px; border-radius: 4px; background: var(--bubble); }
 .tf-pin { display: grid; gap: 8px; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-raised); }
 .tf-pin.decide { border-color: var(--accent); }
 .tf-k { margin: 0; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--muted); }

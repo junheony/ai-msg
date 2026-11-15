@@ -5,6 +5,7 @@ import { STABLE_CHOICE_KEYS, STABLE_STAGES, type StableChoiceKey, type StableOpt
 import { whenText } from './ArtistPanel';
 import { useCtl } from './controls/context';
 import { TabTop } from './controls/TabNext';
+import type { FocusNum } from './controls/TabFocus';
 import { TabChoice, TabRunButton, TabRunState, useTab, type ChoiceOpt } from './controls/TabButtons';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
 import { loadErrorText } from './plain';
@@ -284,7 +285,7 @@ function Launch({ launch }: { launch: StableResponse['launch'] }) {
                     {it.note && <small>{ownerText(it.note)}</small>}
                     {!it.done && !it.owner && (it.text === ENTITY_TITLE
                       ? <span className="st-run"><TabRunState mode={MODE} itemKey={itemKey(it)} /></span>
-                      : <span className="st-run"><TabRunButton mode={MODE} itemKey={itemKey(it)} title={it.text} label="지금 실행" solid={it === next}
+                      : <span className="st-run"><TabRunButton mode={MODE} itemKey={itemKey(it)} title={it.text} label="지금 실행" solid={false}
                         why={it === next ? '루프가 다음에 집을 항목이에요 — 기다리지 않고 지금 시작해요' : '루프가 순서대로 집을 항목이에요 — 먼저 시작해요'} brief={itemBrief(it)} /></span>)}
                   </span>
                 </li>
@@ -318,6 +319,15 @@ function List({ id, title, items, empty }: { id: string; title: string; items: s
   );
 }
 
+/** 핵심 숫자 두 개: 출시 준비 몇 / 몇, 남은 정하실 일 (0 이면 빼요). */
+function stableNums(data: StableResponse | null, open: number): FocusNum[] {
+  if (data === null) return [];
+  return [
+    ...(data.launch ? [{ label: '출시 준비', value: `${data.launch.done} / ${data.launch.total}` }] : []),
+    ...(open > 0 ? [{ label: '정하실 일', value: `${open}건`, accent: true }] : []),
+  ];
+}
+
 export function StablePage({ api = liveStableApi }: { api?: StableApi }) {
   const ctl = useCtl();
   const [data, setData] = useState<StableResponse | null>(null);
@@ -332,6 +342,18 @@ export function StablePage({ api = liveStableApi }: { api?: StableApi }) {
   const open = data?.decisions.filter((d) => !decided(d)) ?? [];
   const done = data?.decisions.filter(decided) ?? [];
   const lead = open[0] ?? null;
+  const decideCard = data !== null && data.decisions.length > 0 ? (
+    <div className="st-decide" data-testid="stable-decision">
+      <b>{lead ? `지금 정하실 일${open.length > 1 ? ` · 1 / ${open.length}` : ''}` : '정하실 일 모두 정했어요'}</b>
+      {lead && <ol className="st-lead"><Decision q={lead} choices={data.choices} lead /></ol>}
+      {open.length + done.length - (lead ? 1 : 0) > 0 && (
+        <details className="st-rest" data-testid="stable-decision-rest">
+          <summary>{[open.length > 1 ? `다음 결정 ${open.length - 1}건` : '', done.length ? `정한 것 ${done.length}건` : ''].filter(Boolean).join(' · ')}</summary>
+          <ol>{[...open.slice(1), ...done].map((d) => <Decision key={d} q={d} choices={data.choices} />)}</ol>
+        </details>
+      )}
+    </div>
+  ) : null;
   const headline = data === null ? error ?? '제품 상태를 불러오는 중이에요.'
     : data.productState === 'missing' ? '이 제품의 기록을 아직 찾지 못했어요.'
       : stableHeadline(data.stage, open) ?? ownerText(data.status) ?? '상태 미수집';
@@ -346,18 +368,9 @@ export function StablePage({ api = liveStableApi }: { api?: StableApi }) {
         <div className="st-hero">
           {data?.oneLine && <p className="st-kicker">{data.oneLine}</p>}
           <p className="st-voice" data-testid="stable-headline">{headline}</p>
-          {data !== null && data.decisions.length > 0 && (
-            <div className="st-decide" data-testid="stable-decision">
-              <b>{lead ? `지금 정하실 일${open.length > 1 ? ` · 1 / ${open.length}` : ''}` : '정하실 일 모두 정했어요'}</b>
-              {lead && <ol className="st-lead"><Decision q={lead} choices={data.choices} lead /></ol>}
-              {open.length + done.length - (lead ? 1 : 0) > 0 && (
-                <details className="st-rest" data-testid="stable-decision-rest">
-                  <summary>{[open.length > 1 ? `다음 결정 ${open.length - 1}건` : '', done.length ? `정한 것 ${done.length}건` : ''].filter(Boolean).join(' · ')}</summary>
-                  <ol>{[...open.slice(1), ...done].map((d) => <Decision key={d} q={d} choices={data.choices} />)}</ol>
-                </details>
-              )}
-            </div>
-          )}
+          {/* 정하실 일이 남았으면 그 카드가 공통 블록의 고정 카드 1장(이 화면의 채운 버튼 하나), 추천은 「나머지 할 일」로 접힘 */}
+          <TabTop focus={{ say: '', nums: stableNums(data, open.length), pin: lead ? decideCard : undefined }} />
+          {!lead && decideCard}
           {data?.status && data.status !== headline && <p className="st-status">{data.status}</p>}
           {data !== null && (
             <div className="st-meta">
@@ -367,7 +380,6 @@ export function StablePage({ api = liveStableApi }: { api?: StableApi }) {
           )}
           {data !== null && error !== null && <p className="st-error" role="status">{error} 마지막으로 받은 내용을 보여 주고 있어요.</p>}
         </div>
-        <TabTop />
         {data !== null && (
           <>
             <StageTrack stage={data.stage} />

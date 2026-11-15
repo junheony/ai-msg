@@ -102,7 +102,7 @@ function ItemBody({ it, byId, settled, onAsk, can }: { it: SfFactoryItem; byId: 
             <div className="sf-xp-opts" role="group" aria-label={`${it.title} 선택지`}>
               {(it.options ?? []).map((o, index) => {
                 const on = choice === o;
-                return <button key={o} type="button" className={`ctl-btn sm ${on || (!choice && index === 0 && !isDefer(o)) ? 'solid' : 'ghost'}${on ? ' on' : ''}`} aria-pressed={on} disabled={!can} onClick={() => onAsk('decide', o)}>{o} 선택 기록</button>;
+                return <button key={o} type="button" className={`ctl-btn sm ghost${on ? ' on' : ''}`} aria-pressed={on} disabled={!can} onClick={() => onAsk('decide', o)}>{o} 선택 기록</button>;
               })}
             </div>
           )}
@@ -113,7 +113,7 @@ function ItemBody({ it, byId, settled, onAsk, can }: { it: SfFactoryItem; byId: 
           {settled
             ? <span className="sf-xp-ok">{settled.op === 'retry' ? (settled.result === 'noop' ? '이미 대기열에 있어요' : FB_RETRY_QUEUED) : settled.result === 'noop' ? '이미 완료돼 있어요' : '완료로 표시했어요'}</span>
             : it.ops.includes('retry') ? <button type="button" className="ctl-btn ghost sm" disabled={!can} onClick={() => onAsk('retry')}>재시도 요청</button>
-            : it.ops.includes('done') ? <button type="button" className="ctl-btn solid sm" disabled={!can || reviewWait} aria-label={reviewWait ? `완료로 표시 · ${FB_REVIEW_WAIT}` : undefined} onClick={() => onAsk('done')}>완료로 표시</button>
+            : it.ops.includes('done') ? <button type="button" className="ctl-btn ghost sm" disabled={!can || reviewWait} aria-label={reviewWait ? `완료로 표시 · ${FB_REVIEW_WAIT}` : undefined} onClick={() => onAsk('done')}>완료로 표시</button>
             : null}
         </div>
       )}

@@ -3,6 +3,9 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { afterEach, describe, expect, it } from 'vitest';
 import type { BlogPost, BlogResponse } from '../../shared/blog-types';
 import { TabTopProvider } from './controls/TabNext';
+import { CtlProvider } from './controls/context';
+import type { CtlApi } from './controls/api';
+import { filledLabels, tabView } from './__fixtures__/onePrimary';
 import { BlogPage, blogFacts, nextLine, publishedPosts, summaryLine, upcomingPosts, whenText } from './BlogPanel';
 
 afterEach(cleanup);
@@ -92,5 +95,15 @@ describe('blogFacts', () => {
     expect(f.say).toContain(`${waiting}편이 발행을 기다리고`);
     expect(f.nums!.map((n) => n.label)).toEqual(['발행 대기', '발행됨', '초안']);
     expect(blogFacts(posts.slice(0, 4), 0).nums!.map((n) => n.label)).toEqual(['발행 대기', '발행됨']);
+  });
+});
+
+describe('BlogPage · 채운 버튼 하나 (재채점 P0-2)', () => {
+  it('추천 3장이 와도 고정 카드의 「실행」 하나만 채운다', async () => {
+    const api = { tab: async () => tabView('blog'), tabAct: async () => ({ say: '' }), tabRun: async () => ({ say: '' }) } as unknown as CtlApi;
+    const { container } = render(<CtlProvider value={{ feed: { api, state: null, runs: [], error: null, refresh: () => {} }, compose: () => {} }}><TabTopProvider value={{ mode: 'blog', now: Date.now() }}><BlogPage api={{ get: async () => response({ posts: [post({ title: '승인 글', state: 'APPROVED' }), post({ title: '네이버 글', state: 'DONE', url: 'https://blog.naver.com/a/1', publishedAt: '2026-11-06' })] }) }} /></TabTopProvider></CtlProvider>);
+    await screen.findByTestId('blog-upcoming');
+    await screen.findByTestId('next-pinned');
+    expect(filledLabels(container)).toEqual(['실행']);
   });
 });

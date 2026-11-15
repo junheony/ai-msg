@@ -3,6 +3,9 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ArtistResponse, ArtistRound } from '../../shared/artist-types';
 import { TabTopProvider } from './controls/TabNext';
+import { CtlProvider } from './controls/context';
+import type { CtlApi } from './controls/api';
+import { filledLabels, tabView } from './__fixtures__/onePrimary';
 import { ArtistPage, artistFacts, chapters, decisionLine, normalizeResponse, roundLabel, trackRows, whenText } from './ArtistPanel';
 
 afterEach(cleanup);
@@ -119,5 +122,15 @@ describe('ArtistPage', () => {
   it('says what failed when the first load fails', async () => {
     inTab({ get: async () => { throw new Error('서버가 응답하지 않았어요 (500).'); } });
     expect((await screen.findByTestId('tab-say')).textContent).toMatch(/서버가 응답하지 않았어요/);
+  });
+});
+
+describe('ArtistPage · 채운 버튼 하나 (재채점 P0-2)', () => {
+  it('추천 3장이 와도 고정 카드의 「실행」 하나만 채운다', async () => {
+    const api = { tab: async () => tabView('artist'), tabAct: async () => ({ say: '' }), tabRun: async () => ({ say: '' }) } as unknown as CtlApi;
+    const { container } = render(<CtlProvider value={{ feed: { api, state: null, runs: [], error: null, refresh: () => {} }, compose: () => {} }}><TabTopProvider value={{ mode: 'artist', now: Date.now() }}><ArtistPage api={{ get: async () => response() }} /></TabTopProvider></CtlProvider>);
+    await screen.findByTestId('artist-stages');
+    await screen.findByTestId('next-pinned');
+    expect(filledLabels(container)).toEqual(['실행']);
   });
 });

@@ -112,7 +112,8 @@ export function XTab({ mode, now }: { mode: HubMode; now: number }) {
   return <div className="xtg-page" data-testid="x-tab">
     <p className="xtg-lead" role="status" data-testid="x-headline">{xHeadline(mode.sns, xtg?.ok ? xtg.news.length : null)}</p>
     <XNumbers sns={mode.sns} />
-    <TabTop />
+    {/* 결론은 위 머리줄 — 공통 블록은 고정 카드 1장 + 접힘만 */}
+    <TabTop focus={{ say: '' }} />
     <MustKnow xtg={xtg} now={now} />
     <Work xtg={xtg} now={now} mode={mode} />
     <Watch xtg={xtg} now={now} />
@@ -156,11 +157,13 @@ function Aggregator({ xtg, now }: { xtg: XtgData; now: number }) {
 
 export function TelegramTab({ mode, now }: { mode: HubMode; now: number }) {
   const xtg = mode.xtg;
+  const [kept, setKept] = useState(() => forwardKept(xtg?.ok ? xtg.lastForwardAt : null));
+  const forward = !!xtg?.ok && xtg.forwardOn === false && !kept;
   return <div className="xtg-page" data-testid="telegram-tab">
     <p className="xtg-lead" role="status" data-testid="telegram-headline">{tgHeadline(xtg?.ok ? xtg.tg : null, now, xtg?.forwardOn ?? null, xtg?.lastForwardAt ?? null)}</p>
-    {xtg?.ok && xtg.forwardOn === false && <ForwardDecision since={xtg.lastForwardAt} />}
+    {/* 포워딩 결정이 있으면 그 카드가 화면의 고정 카드 1장(채운 버튼 하나)이고, 추천은 모두 「나머지 할 일」로 접힌다 */}
+    <TabTop focus={{ say: '', pin: forward ? <ForwardDecision since={xtg!.lastForwardAt} onKeep={() => setKept(true)} /> : undefined }} />
     <TgChannels sns={mode.sns} />
-    <TabTop />
     {xtg?.ok ? <Aggregator xtg={xtg} now={now} /> : <section className="xtg-sec" aria-label="모아보기"><div className="xtg-head"><h3>모아보기</h3></div><p className="xtg-none">{NONE.unread}</p></section>}
     <YappingAutomation mode={mode} now={now} scope="telegram" />
   </div>;
@@ -173,15 +176,16 @@ const mmdd = (iso: string | null): string | null => (iso && Number.isFinite(Date
  * job through the same 바로 시키기 path as 한눈에 (the job edits the bot's own setting, or files it to 정하실 일 when it needs a
  * restart); 「그대로 두기」 hides the card on this browser until forwarding changes again. Read-only viewers see the card without buttons.
  */
-export function ForwardDecision({ since }: { since: string | null }) {
+const forwardKept = (since: string | null): boolean => { try { return localStorage.getItem(FWD_KEEP) === (since ?? 'off'); } catch { return false; } };
+export function ForwardDecision({ since, onKeep }: { since: string | null; onKeep?: () => void }) {
   const ctl = useCtl();
   const api = ctl?.feed.api;
   const day = mmdd(since);
-  const [kept, setKept] = useState(() => { try { return localStorage.getItem(FWD_KEEP) === (since ?? 'off'); } catch { return false; } });
+  const [kept, setKept] = useState(() => forwardKept(since));
   const [ask, setAsk] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   if (kept) return null;
-  const keep = () => { try { localStorage.setItem(FWD_KEEP, since ?? 'off'); } catch { /* private mode */ } setKept(true); };
+  const keep = () => { try { localStorage.setItem(FWD_KEEP, since ?? 'off'); } catch { /* private mode */ } setKept(true); onKeep?.(); };
   return <section className="xtg-decide" aria-label="정하실 일" data-testid="tg-forward-decide">
     <p className="xtg-decide-q">외부 채널 포워딩을 다시 켤까요?{day && <span> · {day}부터 꺼짐</span>}</p>
     <p className="xtg-decide-why">고른 외부 채널 글을 우리 채널로 옮겨 오던 일이 멈춰 있어요. 지금은 우리 봇이 쓴 글만 올라가요.</p>
