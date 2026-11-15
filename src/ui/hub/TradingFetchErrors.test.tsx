@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import { failedReads, fetchErrorLine, TradingFetchErrors } from './TradingFetchErrors';
+import { failedReads, fetchErrorLine, RETRY_SAY, TradingFetchErrors } from './TradingFetchErrors';
 
 afterEach(cleanup);
 const down = { view: null, error: 'signal timed out' };
@@ -13,7 +13,9 @@ describe('TradingFetchErrors', () => {
     expect(names).toEqual(['내 계좌', '위험', '홀드']);
     render(<TradingFetchErrors names={names} />);
     const line = screen.getByTestId('tr-fetch-err').textContent!;
-    expect(line).toBe(`${fetchErrorLine(names)} · 3곳 · 잠시 뒤 저절로 다시 읽어요`);
+    expect(line).toBe(`${fetchErrorLine(names)} · 3곳`);
+    // the polling note is the retry mark's tooltip, not words on the line (390 HUD)
+    expect(screen.getByRole('img', { name: RETRY_SAY }).getAttribute('title')).toBe(RETRY_SAY);
     expect(line).not.toMatch(/[A-Za-z]/);
     // the Trading room stays control-free: no retry button, the reads poll on their own
     expect(screen.queryAllByRole('button')).toHaveLength(0);

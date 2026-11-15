@@ -6,8 +6,10 @@
  */
 import path from 'node:path';
 
-/** What a locked item says instead of its buttons. */
-export const LOCKED_LABEL = 'QUANT/해당 채팅에서만 승인';
+/** What a locked item says instead of its buttons (HUD 02:31: no visible slash — 「QUANT 채팅에서만 승인」). */
+export const LOCKED_LABEL = 'QUANT 채팅에서만 승인';
+/** A locked card names its own chat: a trading card is decided in the 트레이딩 chat, everything else in QUANT's. */
+export const lockedLabelOf = (mode: string | undefined): string => (mode === 'trading' ? '트레이딩 채팅에서만 승인' : LOCKED_LABEL);
 
 /** Modes whose controls live in their own chats only (no approve, no launch, no bot task, no shortcut). */
 export const LOCKED_MODES: readonly string[] = ['trading', 'quant'];

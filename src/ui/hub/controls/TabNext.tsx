@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
+import { haeyo } from '../../../shared/haeyo';
 import type { PipeView, TabRec, TabTimelineItem } from '../../../server/hub/controls/tabnext.types';
 import { CtlConfirm } from './Confirm';
 import { useCtl } from './context';
@@ -58,7 +59,7 @@ export function RecCard({ mode, rec, n, locked, onDone, variant = 'card' }: { mo
       {variant === 'card' && <span className="tn-n" aria-hidden="true">{n}</span>}
       <div className="tn-body">
         <p className="tn-title">{rec.title}</p>
-        <p className="tn-why">{rec.why}{variant === 'card' && rec.eta && <span className="tn-eta"> · 예상 {rec.eta}</span>}{owner && <span className="tn-own"> · 오너 결정 필요</span>}</p>
+        <p className="tn-why">{haeyo(rec.why)}{variant === 'card' && rec.eta && <span className="tn-eta"> · 예상 {rec.eta}</span>}{owner && <span className="tn-own"> · 오너 결정 필요</span>}</p>
         {variant !== 'card' && rec.eta && <p className="tn-eta-l">예상 {rec.eta}</p>}
         <span className="cb-row">
           {locked
@@ -76,7 +77,7 @@ export function RecCard({ mode, rec, n, locked, onDone, variant = 'card' }: { mo
           try { const out = await api.tabAct!({ mode, id: rec.id, action: 'run' }); setSaid({ text: out.say, tone: 'ok' }); onDone(); ctl.feed.refresh(); } catch (e) { throw new Error(errText(e, '시작하지 못했어요. 잠시 뒤 다시 눌러 주세요.')); }
         }}>
           <p>{owner ? '오너가 정해야 하는 일이라 승인함에 올려요. 승인하면 그때 작업이 시작돼요.' : '지시서를 자동으로 써서 에이전트가 바로 시작해요. 끝나면 이 카드에서 결과를 볼 수 있어요.'}</p>
-          <p className="ctl-muted">왜: {rec.why}</p>
+          <p className="ctl-muted">왜: {haeyo(rec.why)}</p>
           <p className="ctl-muted">합치기·배포·삭제·키·실거래는 시작하지 않고 정하실 일로 올려요.</p>
         </CtlConfirm>
       )}

@@ -160,7 +160,8 @@ describe('approvals queue', () => {
     await put({ id: 't3', mode: 'ops', kind: 'deploy', title: 'restart cblabx-lab on 8792' });
     const ap = createApprovals({ root });
     const list = await ap.list();
-    expect(list.pending.every((x) => x.locked && x.lockedLabel === LOCKED_LABEL)).toBe(true);
+    expect(list.pending.every((x) => x.locked && x.lockedLabel === (x.mode === 'trading' ? '트레이딩 채팅에서만 승인' : LOCKED_LABEL))).toBe(true);
+    expect(list.pending.every((x) => !x.lockedLabel!.includes('/'))).toBe(true);
     for (const id of ['t1', 't2', 't3']) {
       await expect(ap.decide(id, 'approved', '', 'owner(hub)')).rejects.toMatchObject({ status: 403 });
       await expect(ap.decide(id, 'rejected', '', 'owner(hub)')).rejects.toMatchObject({ status: 403 });

@@ -175,7 +175,7 @@ export function ruleRecs(mode: string, facts: TabFacts | null, todos: { text: st
 export function recPrompt(mode: string, goal: string, facts: TabFacts | null, rules: TabRec[]): string {
   return [
     `너는 MSG 허브 '${tabName(mode)}' 탭의 다음 할 일을 고른다. 아래 목표와 지금 상태를 보고 가장 효과가 큰 일 1~3개를 고른다.`,
-    '규칙: 쉬운 한국어. 작업 id·브랜치·타이머 이름·파일 경로를 제목/이유에 쓰지 않는다. 실거래·키·입금·삭제·배포는 lane "owner". 나머지는 lane "go".',
+    '규칙: 쉬운 한국어, 제목·이유는 해요체("…했어요", "…해야 해요"). 작업 id·브랜치·타이머 이름·파일 경로를 제목/이유에 쓰지 않는다. 실거래·키·입금·삭제·배포는 lane "owner". 나머지는 lane "go".',
     '판정(통과·불통과·찾음·못 찾음·시작 전·진행 중)은 지금 상태에 그 말이 적힌 것만 쓴다. "7/7일" 같은 진행 숫자는 판정이 아니다 — 추측해서 통과·시작 전이라고 쓰지 않는다.',
     ...(isResearchMode(mode) ? ['이 탭에서 읽기 전용 분석·백테스트·리서치는 lane "go"(버튼으로 바로 실행). 실주문·키·삭제·배포만 "owner".'] : []),
     '후보 id 를 고르면 그 id 를 그대로 쓰고, 새로 제안하면 id 는 "new:<짧은영문>".',

@@ -15,7 +15,7 @@ import path from 'node:path';
 import { autoApproveOf } from '../../../shared/auto-approve';
 import { readAutoApprove } from './auto-approve-config';
 import { readMarks } from './autopilot-marks';
-import { approvalLock, LOCKED_LABEL } from './guard';
+import { approvalLock, LOCKED_LABEL, lockedLabelOf } from './guard';
 import { RISK_LABEL, type Risk } from './next';
 import { ROUTE_ENGINES, ROUTE_KINDS, type RouteVerdict } from './router';
 
@@ -82,7 +82,7 @@ export interface ApprovalDecision {
 export const AUTO_BY = 'msg-auto';
 
 export interface ApprovalItem extends ApprovalRequest {
-  /** Why the hub may not decide it (QUANT/해당 채팅에서만 승인), null = the owner may decide here. */
+  /** Why the hub may not decide it (QUANT 채팅에서만 승인), null = the owner may decide here. */
   locked: string | null;
   lockedLabel?: string;
   decision?: ApprovalDecision;
@@ -277,7 +277,7 @@ export function createApprovals(deps: ApprovalsDeps) {
     if (!req) return null;
     const locked = approvalLock({ ...req, kind: req.rawKind ?? req.kind });
     const item: ApprovalItem = { ...req, locked, hook: (await hookFor(req.kind)) !== null };
-    if (locked) item.lockedLabel = LOCKED_LABEL;
+    if (locked) item.lockedLabel = lockedLabelOf(item.mode);
     const d = (raw as { decision?: ApprovalDecision }).decision;
     if (d && (d.status === 'approved' || d.status === 'rejected')) item.decision = d;
     return item;

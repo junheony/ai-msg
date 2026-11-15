@@ -277,4 +277,5 @@ a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: va
 /* 요약 결론 줄: 20/700 (390: 18) */
 .tr-say { margin: 4px 0 8px; font-size: var(--td-fs-verdict, 20px); font-weight: 700; line-height: 1.4; color: var(--fg-strong); word-break: keep-all; overflow-wrap: anywhere; text-wrap: pretty; }
 @media (max-width: 760px) { .tr-say { font-size: 18px; } }
-.tr-fetch-err .tr-fetch-n { color: #a6b0bd; }
+.tr-fetch-err .tr-fetch-n, .tr-fetch-err .tr-fetch-retry { color: #a6b0bd; }
+.tr-fetch-err .tr-fetch-retry { display: inline-flex; vertical-align: -2px; margin-left: 6px; cursor: help; }
