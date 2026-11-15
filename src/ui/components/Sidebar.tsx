@@ -379,7 +379,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     const meta = metaLine({ engine, tag: rowTag(s), status: parsedPreview.status, text: preview || shownSlug, ...(s.imported ? { title: importTitle(s) } : {}) });
     const avatarEl = avatarOf(slug, s.sessionId, target.title);
     // The row's tooltip keeps what the row stopped showing: folder, engine, run kind, 갈래, the time.
-    const facts = [slug, engine !== 'claude' ? ENGINE_NAME[engine] ?? engine : null, s.codexExec || s.autoRun ? '자동 실행' : null, ...grokBotTags(s).filter((t) => !t.startsWith('안 읽음')), s.codexArchived ? 'Codex 보관' : null, s.cwdMissing ? '폴더 없음' : null, members.length > 1 ? `갈래 ${members.length}` : null, ago(target.lastModified, now)];
+    const facts = [shownSlug, engine !== 'claude' ? ENGINE_NAME[engine] ?? engine : null, s.codexExec || s.autoRun ? '자동 실행' : null, ...grokBotTags(s).filter((t) => !t.startsWith('안 읽음')), s.codexArchived ? 'Codex 보관' : null, s.cwdMissing ? '폴더 없음' : null, members.length > 1 ? `갈래 ${members.length}` : null, ago(target.lastModified, now)];
     // Screen readers get the same facts in the button (the li title is mouse-only), less what the row already says:
     // the folder when line 2 shows it, the tag, and the statuses the end mark's label names.
     const spoken = facts.filter((f): f is string => !!f && !(f === slug && !preview) && f !== rowTag(s) && f !== '답장 대기');
@@ -449,7 +449,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     const key = `${group}:${d.sessionId}`;
     const more = !!(onTogglePin || onOpenSplit);
     return (
-      <li key={d.sessionId} {...rowProps(key)} className={rowClass(d.sessionId === currentSessionId)} title={`${d.title}\n${d.project} · Desktop · ${ago(d.lastModified, now)}\n${d.cwd}`}>
+      <li key={d.sessionId} {...rowProps(key)} className={rowClass(d.sessionId === currentSessionId)} title={`${d.title}\n${sessionName(d.project)} · Desktop · ${ago(d.lastModified, now)}\n${d.cwd}`}>
         {openButton({
           current: d.sessionId === currentSessionId, keys: onTogglePin ? reorderKeys(group) : undefined,
           onOpen: () => open(d.sessionId, d.cwd, d.title),
@@ -458,7 +458,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
               {avatarOf(d.project, d.sessionId, d.title)}
               <span className="row-text">
                 <span className="session-title">{sessionName(d.title)}</span>
-                {metaLine({ engine: 'claude', text: d.project })}
+                {metaLine({ engine: 'claude', text: sessionName(d.project) })}
               </span>
               {statusMark([d.sessionId], true)}
               <span className="sr-only">{`, Desktop, ${ago(d.lastModified, now)}`}</span>
