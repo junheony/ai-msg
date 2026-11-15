@@ -213,8 +213,13 @@ export function createControls(deps: ControlsDeps) {
 
   // 지난 일: pending cards the owner's sessions already moved past — marked, never moved (approvals-settled.ts)
   const settleFacts = deps.settleFacts ?? createSettleFacts({ home: deps.home, root: deps.root, now });
+  // the verdicts scan every brief line (~0.1s on the live box): computed again only when the facts refresh or the open cards change
+  let settleMemo: { f: SettleFacts; key: string; v: ReturnType<typeof settledVerdicts> } | null = null;
   const markSettled = async (list: { pending: ApprovalItem[]; decided: ApprovalItem[] }) => {
-    const v = settledVerdicts(list.pending, await settleFacts(list.pending).catch(() => ({ briefs: [], cards: [], now: now() })));
+    const f = await settleFacts(list.pending).catch(() => ({ briefs: [], cards: [], now: now() }));
+    const key = list.pending.map((a) => `${a.id}:${a.locked ? 1 : 0}:${a.decision ? 1 : 0}`).join(',');
+    if (!settleMemo || settleMemo.f.briefs !== f.briefs || settleMemo.f.cards !== f.cards || settleMemo.key !== key) settleMemo = { f, key, v: settledVerdicts(list.pending, f) };
+    const v = settleMemo.v;
     return { ...list, pending: list.pending.map((a) => (v.has(a.id) ? { ...a, settled: v.get(a.id)! } : a)) };
   };
 
