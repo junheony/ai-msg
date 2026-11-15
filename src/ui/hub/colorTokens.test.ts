@@ -60,4 +60,25 @@ describe('색은 토큰에서만 (P0-3)', () => {
     const hits = walk(ui).filter((p) => /#1f1e19\b/i.test(readFileSync(p, 'utf8'))).map((p) => relative(ui, p));
     expect(hits).toEqual([]);
   });
+  it('허브 CSS 전체: 토큰 밖 #색 개수는 늘지 않음 (기존 화면은 기준치, 줄이면 이 표도 줄인다)', () => {
+    const palette = new Set([...read('ink.css').matchAll(/#[0-9a-f]{3,8}\b/gi)].map((m) => m[0].toLowerCase()));
+    const now: Record<string, number> = {};
+    for (const p of walk(here).filter((p) => p.endsWith('.css'))) {
+      const n = (strip(readFileSync(p, 'utf8')).match(/#[0-9a-f]{3,8}\b/gi) ?? []).filter((h) => !palette.has(h.toLowerCase())).length;
+      if (n) now[relative(here, p)] = n;
+    }
+    const over = Object.entries(now).filter(([f, n]) => n > (OFF_PALETTE_BASELINE[f] ?? 0)).map(([f, n]) => `${f}: ${n} > ${OFF_PALETTE_BASELINE[f] ?? 0}`);
+    expect(over).toEqual([]);
+  });
+  it('공통 블록·7개 탭 화면 코드에 인라인 #색이 없음', () => {
+    const files = ['StablePanel.tsx', 'XtgTabs.tsx', 'controls/TabFocus.tsx', 'controls/TabNext.tsx', 'BlogPanel.tsx', 'ArtistPanel.tsx', 'ShortsFactoryHome.tsx', 'gamestudio/GameStudioHome.tsx', 'ScheduleGrid.tsx', 'CrosspostTodo.tsx', 'FactoryBlockers.tsx'];
+    expect(files.filter((f) => /#[0-9a-f]{6}\b|\brgba?\(/i.test(readFileSync(join(here, f), 'utf8')))).toEqual([]);
+  });
 });
+
+/** 2026-11-15 기준: 토큰(ink.css) 밖 #색이 남은 기존 화면. 새 파일은 0, 기존 파일은 이 수를 넘으면 실패. */
+const OFF_PALETTE_BASELINE: Record<string, number> = {
+  'artist.css': 4, 'blog.css': 5, 'cardbuttons.css': 6, 'controls/controls.css': 2, 'design/design.css': 9, 'entry/entry.css': 2,
+  'gamestudio/game-studio.css': 13, 'hub-sections.css': 5, 'hub-themes.css': 89, 'lacquer.css': 52, 'limits.css': 1, 'opsmap.css': 18,
+  'research/research.css': 23, 'shorts.css': 17, 'terminal-bubbles.css': 1, 'yapping.css': 1,
+};
