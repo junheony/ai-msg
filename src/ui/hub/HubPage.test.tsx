@@ -273,7 +273,8 @@ it('trading sections are static (no fold, no frame): a 원본 is a new-tab link;
   page('trading', { mode: withRaw });
   expect(document.querySelector('iframe')).toBeNull();
   // two folds on the page, both closed: the source list and the 요약's 전체 보기 (the boards moved out of the 요약 live there once)
-  expect([...document.querySelectorAll('details')].map((d) => d.getAttribute('data-testid'))).toEqual(['hub-sources', 'tr-detail']);
+  // (a folded explanation behind an info mark, details.hud-why, is not a fold of sections)
+  expect([...document.querySelectorAll('details:not(.hud-why)')].map((d) => d.getAttribute('data-testid'))).toEqual(['hub-sources', 'tr-detail']);
   expect(screen.getByTestId<HTMLDetailsElement>('hub-sources').open).toBe(false);
   expect(screen.getByTestId<HTMLDetailsElement>('tr-detail').open).toBe(false);
   const raw = screen.getByTestId('hub-sec-raw');

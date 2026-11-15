@@ -1,3 +1,5 @@
+import { HubIcon } from './HubIcons';
+import './hud.css';
 import { LiveInventory, LoopLine, type LiveSec } from './HubSections';
 
 /**
@@ -55,7 +57,7 @@ export function QuantHero({ s }: { s: LiveSec }) {
   return (
     <section className={`qh${s.real ? ' real' : ' test'}${s.warn ? ' stale' : ''}`} data-testid="hub-lead" data-real={s.real ? 'true' : 'false'} aria-label="실계좌 Han">
       <p className="qh-meta" data-testid="live-engine">
-        <i className={`qh-dot ${s.warn ? 'bad' : s.engine.tone}`} aria-hidden="true" />
+        <i className={`hud-bot s-${s.warn || s.engine.tone === 'bad' ? 'down' : s.engine.tone === 'ok' ? 'ok' : 'warn'}`} role="img" aria-label={`QUANT 엔진 ${s.engine.state}`}><span className="av"><span className="av-core" style={{ color: 'var(--hud-bot-quant)' }}><HubIcon name="bars" size={20} /></span><i className="ring" /></span></i>
         <span data-testid="live-badge">{s.badge}</span>
         <span>엔진 {s.engine.state}</span>
         <span>{s.engine.uptime === '수집 전' ? '가동 시간 수집 전' : `${s.engine.uptime} 가동`}</span>

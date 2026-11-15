@@ -1,4 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { TabHead } from './HudParts';
+import { ringStateOf } from './hud';
+import './hud.css';
 import { FOCUS_MODES, QuantLoopLog, QuantNext, TabTop } from './controls/TabNext';
 import type { TabFocusFacts } from './controls/TabFocus';
 import { QuantHero } from './QuantHero';
@@ -531,7 +534,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
       {/* 손님(보기 전용)에게는 오너의 계좌 카드 자체를 보이지 않는다 — 서버가 403 으로 막아 '응답 없음' 오류 카드만 남기 때문 */}
       {/* 탭 개편 2차: 계좌·리스크·홀드 읽기가 함께 실패하면 같은 오류를 세 번 쓰지 않고 한 줄로 묶고, 빈 섹션은 그리지 않는다 */}
       {/* 결론 한 줄이 맨 위, 읽기 실패는 그 바로 아래 13px 한 줄 (2026-11-15 P0 2차) */}
-      {mode?.id === 'trading' && mode.trading && <TradingSay t={mode.trading} decision={decisionOf(mode)} />}
+      {mode?.id === 'trading' && mode.trading && <TabHead bot="trading" state={ringStateOf(mode, 0, 0)}><TradingSay t={mode.trading} decision={decisionOf(mode)} /></TabHead>}
       <TradingFetchErrors names={failedReads({ binance: readOnlyGuest ? null : binance, risk, vc: edgeVc })} />
       {!readOnlyGuest && !failedEmpty(binance) && <BinancePanel feed={binance} now={now} coach={coach} />}
       {!failedEmpty(risk) && <RiskBar feed={risk} />}

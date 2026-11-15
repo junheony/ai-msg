@@ -14,6 +14,7 @@
  * (서버 쪽 stableTotal) is a different, preexisting figure and is not touched by this.
  */
 import { Fragment, useState } from 'react';
+import { Why } from '../HudParts';
 import type { BinanceAccountView, BinanceCoin, BinanceData, BinanceFill, BinanceOrder, BinancePosition } from '../../../shared/binance-types';
 import { fmtUsdtAmount, grossPositionNotionalUsdt, isUsdtQuoted, nativeAmountLabel, orderNotionalNative, orderNotionalUsdt, positionNotionalNative, positionNotionalUsdt, quoteAssetOf } from '../../../shared/binance-notional';
 import { fmtKstFull, relTime, untilTime } from '../time';
@@ -274,7 +275,7 @@ export function BinancePanel({ feed, now, coach }: { feed: BinanceFeed; now: num
         </span>
       </div>
       <div className="b">
-        <p className="tr-rule">내 계정 그대로 · 봇 워크스트림과 따로 보고 합산하지 않음 · 주문·취소 기능 없음</p>
+        <Why testid="bn-why">내 계정 그대로 보여요. 봇 워크스트림과 따로 보고 합산하지 않아요. 주문·취소 기능은 없어요.</Why>
         {!v && !feed.error && <div className="sec-empty">불러오는 중…</div>}
         {!v && feed.error && <Band cls="warn" title="MSG 서버 응답 없음" testid="bn-unreachable">{feed.error}</Band>}
         {v?.state === 'no_creds' && (

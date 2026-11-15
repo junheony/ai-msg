@@ -3,6 +3,7 @@
  * 묶음. L3(접힘): 타점별 권장 크기. 실잔고는 실측, 40% 슬리브 등 비율은 정책(추정). 버튼·입력 없음.
  */
 import type { RiskView } from '../../../shared/risk-types';
+import { Why } from '../HudParts';
 import type { LimitRow, LimitState } from '../../../shared/risk-sizing';
 import type { RiskFeed } from './api';
 import './risk.css';
@@ -45,7 +46,7 @@ export function RiskBar({ feed }: { feed: RiskFeed }) {
   const sized = v.setups.length;
   return (
     <section className={`sec rk rk-${vd.tone}`} data-testid="rk-bar" data-state={vd.tone} aria-label="리스크">
-      <div className="sh"><span className="sec-title">리스크</span><span className="n tr-note">표시·알림만 · 주문은 나가지 않음{v.accountStale ? ' · 마지막으로 읽은 값' : ''}</span></div>
+      <div className="sh"><span className="sec-title">리스크</span>{v.accountStale && <span className="n tr-note">마지막으로 읽은 값</span>}<Why testid="rk-why">표시와 알림만 해요. 주문은 나가지 않아요.</Why></div>
       <p className="rk-l1" data-testid="rk-verdict">{vd.text}</p>
       <div className="rk-l2">
         <Meter r={v.limits.rows[0]!} /><Meter r={v.limits.rows[1]!} /><Meter r={v.limits.rows[2]!} />

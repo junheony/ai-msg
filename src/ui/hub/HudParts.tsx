@@ -40,7 +40,7 @@ export function BotGlyph({ bot, size = 16 }: { bot: BotView['id'] | null; size?:
 
 /* ───────── 상태 스트립 ───────── */
 
-const RING_WORD: Record<BotView['state'], string> = { down: '장애', wait: '정하실 일', work: '작업 중', warn: '주의', ok: '정상', hold: '쉬는 중' };
+export const RING_WORD: Record<BotView['state'], string> = { down: '장애', wait: '정하실 일', work: '작업 중', warn: '주의', ok: '정상', hold: '쉬는 중' };
 
 export function HudStrip({ bots, onOpen, ask }: { bots: BotView[]; onOpen: (open: string) => void; ask: ReactNode }) {
   return (
@@ -236,3 +236,28 @@ export function XpBars({ rows }: { rows: XpRow[] }) {
   );
 }
 
+
+/* ───────── 탭 머리 (트레이딩 · QUANT: 같은 문법) ───────── */
+
+/** A tab's head in the 개요's grammar: its bot's ring (the tab's own state, never a spin it did not earn) and the one sentence. */
+export function TabHead({ bot, state, children, testid }: { bot: BotView['id']; state: BotView['state']; children: ReactNode; testid?: string }) {
+  const look = BOT_LOOK[bot];
+  return (
+    <header className="hud-tab" data-testid={testid ?? 'hud-tab'} data-ring={state}>
+      <span className={`hud-bot s-${state}`} role="img" aria-label={`${look.label} ${RING_WORD[state]}`} title={`${look.label} · ${RING_WORD[state]}`}>
+        <span className="av"><span className="av-core" style={{ color: `var(--hud-bot-${bot})` }}><HubIcon name={look.icon} size={20} /></span><i className="ring" /></span>
+      </span>
+      <div className="hud-tab-say">{children}</div>
+    </header>
+  );
+}
+
+/** An explanation folded behind the info mark: the numbers stay in front, the why is one tap away. */
+export function Why({ children, label = '설명 보기', testid }: { children: ReactNode; label?: string; testid?: string }) {
+  return (
+    <details className="hud-why" data-testid={testid}>
+      <summary aria-label={label} title={label}><Ic n="info" size={16} /></summary>
+      <p>{children}</p>
+    </details>
+  );
+}

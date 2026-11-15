@@ -1,4 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
+import { Why } from '../HudParts';
+import '../hud.css';
 import { haeyo } from '../../../shared/haeyo';
 import type { PipeView, TabRec, TabTimelineItem } from '../../../server/hub/controls/tabnext.types';
 import { CtlConfirm } from './Confirm';
@@ -59,7 +61,7 @@ export function RecCard({ mode, rec, n, locked, onDone, variant = 'card' }: { mo
       {variant === 'card' && <span className="tn-n" aria-hidden="true">{n}</span>}
       <div className="tn-body">
         <p className="tn-title">{rec.title}</p>
-        <p className="tn-why">{haeyo(rec.why)}{variant === 'card' && rec.eta && <span className="tn-eta"> · 예상 {rec.eta}</span>}{owner && <span className="tn-own"> · 오너 결정 필요</span>}</p>
+        {variant === 'pinned' ? <Why testid="tn-why">{haeyo(rec.why)}{owner && ' · 오너 결정 필요'}</Why> : <p className="tn-why">{haeyo(rec.why)}{variant === 'card' && rec.eta && <span className="tn-eta"> · 예상 {rec.eta}</span>}{owner && <span className="tn-own"> · 오너 결정 필요</span>}</p>}
         {variant !== 'card' && rec.eta && <p className="tn-eta-l">예상 {rec.eta}</p>}
         <span className="cb-row">
           {locked
@@ -236,7 +238,7 @@ export function QuantNext({ mode, between }: { mode: string; between?: ReactNode
       <section className="qn" data-testid="tab-next" data-mode={mode} aria-label={decide ? '정하실 일' : '다음 할 일'}>
         {pinned
           ? (
-            <div className={`qn-pin${decide ? ' decide' : ''}`} data-testid={decide ? 'owner-decision' : 'next-pinned'}>
+            <div className={`qn-pin hud-frame${decide ? ' decide' : ''}`} data-testid={decide ? 'owner-decision' : 'next-pinned'}>
               <p className="qn-k">{decide ? '정하실 일' : '다음 할 일'}</p>
               <ol className="tn-list"><RecCard mode={mode} rec={pinned} n={1} locked={view.locked} onDone={refresh} variant="pinned" /></ol>
             </div>

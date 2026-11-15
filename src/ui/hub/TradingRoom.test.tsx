@@ -49,10 +49,10 @@ const go = (hash: string) => act(() => { window.location.hash = hash; window.dis
 const CONTROLS = 'select, input, textarea, form, details, summary, iframe, [contenteditable], [role="button"], [role="switch"], [role="slider"], [role="tab"], video[controls], audio';
 /**
  * The controls on the page, not counting the 소스 상태, 내 바이낸스 최근 체결, 요약 전체 보기 and the SR panel's 보관(오래됨) /
- * 미리보기 / 기술 세부 disclosures: they only unfold a read-only block (the SR folds hold the stale archive and diagnostics
- * that used to be dumped into the main view).
+ * 미리보기 / 기술 세부 disclosures and the HUD's folded explanations (details.hud-why): they only unfold a read-only block
+ * (the SR folds hold the stale archive and diagnostics that used to be dumped into the main view).
  */
-const controlsIn = (root: Element, sel: string): Element[] => [...root.querySelectorAll(sel)].filter((e) => !e.closest('[data-testid="hub-sources"], [data-testid="bn-fills"]') && !(e.matches('details, summary') && e.closest('[data-testid="tr-detail"], details.sr-fold')));
+const controlsIn = (root: Element, sel: string): Element[] => [...root.querySelectorAll(sel)].filter((e) => !e.closest('[data-testid="hub-sources"], [data-testid="bn-fills"]') && !(e.matches('details, summary') && e.closest('[data-testid="tr-detail"], details.sr-fold, details.hud-why')));
 
 beforeEach(() => { window.location.hash = ''; localStorage.clear(); });
 afterEach(cleanup);
@@ -252,7 +252,9 @@ describe('내 바이낸스 in the Trading room', () => {
     await waitFor(() => expect(screen.getByTestId('bn-panel').dataset.state).toBe('ok'));
     const kids = [...screen.getByTestId('hub-mode-trading').children];
     expect(kids[1]).toBe(screen.getByTestId('hub-trading-tabs'));
-    expect(kids[2]).toBe(screen.getByTestId('tr-say'));
+    // the 개요's grammar: the trading bot's ring, then the one sentence
+    expect(kids[2]).toBe(screen.getByTestId('hud-tab'));
+    expect(kids[2]!.contains(screen.getByTestId('tr-say'))).toBe(true);
     // 읽기 실패 한 줄(이 픽스처에선 위험·홀드)이 결론 바로 아래, 그다음 내 바이낸스
     expect(kids[3]).toBe(screen.getByTestId('tr-fetch-err'));
     expect(kids[4]).toBe(screen.getByTestId('bn-panel'));
