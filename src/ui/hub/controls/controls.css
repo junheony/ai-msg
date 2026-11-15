@@ -24,6 +24,7 @@
 .ctl-btn.solid:hover:not(:disabled) { filter: brightness(1.07); }
 .ctl-btn.ghost { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1px var(--glass-line); }
 .ctl-btn.ghost:hover:not(:disabled) { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ctl-btn.ghost.on { color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); } /* 고른 답: 채우지 않고 테두리로 (채운 버튼은 화면에 하나) */
 .ctl-btn.danger { background: var(--hub-bad); color: #fff; }
 .ctl-btn.danger:hover:not(:disabled) { filter: brightness(1.08); }
 .ctl-btn.danger-text { color: var(--hub-bad); }

@@ -96,7 +96,7 @@ export function ScheduleGrid({ cal, channels, flow, now }: { cal: SfCalendar; ch
             <p>{flow && (flow.uploadWaiting ?? 0) > 0
               ? `영상은 만들어졌는데 유튜브 예약으로 넘어가지 않았어요. 서버 자동 올리기가 ${flow.autoReady === 0 ? '꺼져 있어' : '일부 채널만 준비돼'} 사람이 직접 예약해야 내일 칸이 채워져요.`
               : '내일 예약이 빈 채널이 있어요. 오늘 만든 영상으로 빈 칸을 채울 예약안이 필요해요.'}</p>
-            <TabRunButton mode="video" itemKey="video:schedule:fill-tomorrow" label="빈 칸 예약안 만들기" title={`내일 빈 채널 ${gaps.length}개 예약안 만들기`} why="영상은 쌓였는데 내일 예약이 비어 있어요. 올리기 직전까지 준비해 두면 예약만 누르면 돼요." what="에이전트가 대기 중인 영상으로 빈 칸 예약안을 만들고, 자동 올리기가 꺼진 이유를 정리해요. 실제 업로드는 하지 않아요." brief={PLAN_BRIEF(gaps.map((c) => c.name), flow)} />
+            <TabRunButton mode="video" itemKey="video:schedule:fill-tomorrow" solid={false} label="빈 칸 예약안 만들기" title={`내일 빈 채널 ${gaps.length}개 예약안 만들기`} why="영상은 쌓였는데 내일 예약이 비어 있어요. 올리기 직전까지 준비해 두면 예약만 누르면 돼요." what="에이전트가 대기 중인 영상으로 빈 칸 예약안을 만들고, 자동 올리기가 꺼진 이유를 정리해요. 실제 업로드는 하지 않아요." brief={PLAN_BRIEF(gaps.map((c) => c.name), flow)} />
           </div>
         )}
         <div className="sf-tl-bar">

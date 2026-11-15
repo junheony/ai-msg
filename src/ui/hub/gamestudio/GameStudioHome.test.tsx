@@ -6,6 +6,7 @@ import { CtlProvider, type CtlContext } from '../controls/context';
 import { HubPage } from '../HubPage';
 import { TabTop, TabTopProvider } from '../controls/TabNext';
 import { gameFacts, GameStudioHome, kst } from './GameStudioHome';
+import { filledLabels } from '../__fixtures__/onePrimary';
 
 vi.mock('../sr/SrPanel', () => ({ SrPanel: () => null }));
 
@@ -67,6 +68,7 @@ describe('GameStudioHome · 다음 단계 버튼', () => {
     expect(pin.className).toContain('decide');
     expect(within(pin).getByRole('button', { name: '출시 승인 요청' }).className).toContain('solid');
     expect(screen.getAllByRole('button', { name: '출시 승인 요청' })).toHaveLength(1);
+    expect(filledLabels(document.body)).toEqual(['출시 승인 요청']); // 재채점 P0-2: 채운 버튼은 화면에 하나
     const [cand, build] = screen.getAllByTestId('gs-cart');
     expect(within(cand!).getByTestId('gs-next').textContent).toContain('맨 위 카드에 있어요');
     expect(within(build!).getByText(/휴대폰 점검 준비/)).toBeTruthy();

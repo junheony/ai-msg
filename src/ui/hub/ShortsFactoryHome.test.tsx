@@ -13,6 +13,8 @@ import { PLAN_BRIEF } from './ScheduleGrid';
 import { CtlProvider } from './controls/context';
 import type { CtlApi } from './controls/api';
 import { risksOf } from '../../server/hub/controls/next';
+import { TabTopProvider } from './controls/TabNext';
+import { filledLabels, tabView } from './__fixtures__/onePrimary';
 
 vi.mock('./sr/SrPanel', () => ({ SrPanel: () => <section data-testid="sr-panel" /> }));
 
@@ -589,5 +591,21 @@ describe('video audit meaning regressions', () => {
     expect(txt(screen.getByTestId('sf-run-state'))).toContain('업로드 미보고');
     expect(txt(screen.getByTestId('sf-routines').querySelector('.sh'))).toContain('실패 0 · 형식 오류 1 · 미보고 1');
     expect(screen.getByTestId('sf-routine-longform').querySelector('details')?.open).toBe(false);
+  });
+});
+
+describe('영상 탭 · 채운 버튼 하나 (재채점 P0-2)', () => {
+  it('실데이터 모양(RICH)의 영상 탭 전체: 공통 블록 고정 카드의 「실행」 하나만 채우고, 오너 할 일·막힌 곳·예약표 버튼은 외곽선', async () => {
+    const api = { tab: async () => tabView('video'), tabAct: async () => ({ say: '' }), tabRun: async () => ({ say: '' }), crosspost: async () => ({}), factoryBlocker: async () => ({}) } as unknown as CtlApi;
+    const { container } = render(
+      <CtlProvider value={{ feed: { api, state: null, runs: null, error: null, refresh() {} }, compose() {} }}>
+        <TabTopProvider value={{ mode: 'video', now: NOW }}>
+          <HubPage modeKey="video" mode={video(RICH)} now={NOW} error={null} loading={false} onRefresh={() => {}} generatedAt={new Date(NOW).toISOString()} />
+        </TabTopProvider>
+      </CtlProvider>,
+    );
+    await screen.findByTestId('next-pinned');
+    expect(container.querySelectorAll('[data-testid="sf-tl-why"] [data-tab-run], .ctl-btn').length).toBeGreaterThan(0); // 버튼은 그대로 있고
+    expect(filledLabels(container)).toEqual(['실행']); // 채운 것은 하나
   });
 });

@@ -95,7 +95,7 @@ function OwnerRow({ it, steps, settled, onAsk, onCopy, can }: { it: SfCrosspostI
       <div className="sf-xp-acts">
         {it.youtubeUrl && <button type="button" className="ctl-btn ghost sm" onClick={() => onCopy(it.youtubeUrl!)} aria-label={`${it.channel ?? ''} 유튜브 주소 복사`}>주소 복사</button>}
         {settled ? <span className="sf-xp-ok">완료로 표시했어요</span>
-          : it.ops.includes('done') && <button type="button" className="ctl-btn solid sm" disabled={!can} onClick={() => onAsk('done')}>완료로 표시</button>}
+          : it.ops.includes('done') && <button type="button" className="ctl-btn ghost sm" disabled={!can} onClick={() => onAsk('done')}>완료로 표시</button>}
       </div>
     </li>
   );
@@ -135,7 +135,7 @@ function DecisionBody({ it, now, settled, onAsk, can }: { it: SfCrosspostItem; n
           {(it.options ?? []).map((o, index) => {
             const on = choice === o;
             const defer = o === '보류';
-            return <button key={o} type="button" className={`ctl-btn sm ${on || (!choice && index === 0 && !defer) ? 'solid' : 'ghost'}${on ? ' on' : ''}`} aria-pressed={on} disabled={!can} onClick={() => onAsk('decide', o)}>{o} 선택 기록</button>;
+            return <button key={o} type="button" className={`ctl-btn sm ghost${on ? ' on' : ''}`} aria-pressed={on} disabled={!can} onClick={() => onAsk('decide', o)}>{o} 선택 기록</button>;
           })}
         </div>
       )}
