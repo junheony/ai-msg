@@ -102,7 +102,7 @@ export const SCORE_KO: Record<ScoreRowKey, string> = {
   v2: '지금 장부 규칙 (생성 뒤 봉만) · 종가형 ① 확인한 4H 종가로 진입',
   retest: '종가형 비교 ② 확인 뒤 다음 4H 봉에 구간 가격 지정가',
   zoneOnly: '종가형 비교 ③ 종가형 끄기 (지정가 카드만)',
-  withTrend: '선별 후보 · 추세 역행 카드 뺌 (장부에는 아직 적용 안 함)',
+  withTrend: '선별 후보 · 추세 역행 카드 뺌 (나중에 고른 규칙 · 장부 미적용)',
 };
 
 /** The pre-registered forward check of the withTrend row: what it has so far and what it still waits for. */
