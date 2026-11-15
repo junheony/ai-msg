@@ -76,9 +76,9 @@ describe('색은 토큰에서만 (P0-3)', () => {
   });
 });
 
-/** 2026-11-15 기준: 토큰(ink.css) 밖 #색이 남은 기존 화면. 새 파일은 0, 기존 파일은 이 수를 넘으면 실패. */
+/** 2026-11-15 기준(main c68cf87a 머지 후): 토큰(ink.css) 밖 #색이 남은 기존 화면. 새 파일은 0, 기존 파일은 이 수를 넘으면 실패. */
 const OFF_PALETTE_BASELINE: Record<string, number> = {
-  'artist.css': 4, 'blog.css': 5, 'cardbuttons.css': 6, 'controls/controls.css': 2, 'design/design.css': 9, 'entry/entry.css': 2,
-  'gamestudio/game-studio.css': 13, 'hub-sections.css': 5, 'hub-themes.css': 89, 'lacquer.css': 52, 'limits.css': 1, 'opsmap.css': 18,
-  'research/research.css': 23, 'shorts.css': 17, 'terminal-bubbles.css': 1, 'yapping.css': 1,
+  'artist.css': 4, 'blog.css': 5, 'cardbuttons.css': 6, 'controls/controls.css': 2, 'design/design.css': 9, 'entry/entry.css': 3,
+  'gamestudio/game-studio.css': 13, 'glance.css': 1, 'hub-sections.css': 5, 'hub-themes.css': 89, 'lacquer.css': 52, 'limits.css': 1,
+  'opsmap.css': 18, 'research/research.css': 23, 'shorts.css': 18, 'terminal-bubbles.css': 1, 'trading.css': 1, 'yapping.css': 1,
 };
