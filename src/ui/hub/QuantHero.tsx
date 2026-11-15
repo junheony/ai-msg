@@ -16,12 +16,35 @@ export function pnlTone(value: string): 'up' | 'down' | '' {
   return '';
 }
 
-/** 결론 한 문장: 멈춤 · 엔진 이상이 먼저, 정상이면 이번 주 5억 하한까지 얼마나 왔는지. */
+/** 남은 시간을 쉬운 말로: 1일 16시간 · 5시간 · 40분. */
+export function leftText(h: number): string {
+  const d = Math.floor(h / 24), hh = Math.floor(h % 24), m = Math.floor((h % 1) * 60);
+  if (d > 0) return hh ? `${d}일 ${hh}시간` : `${d}일`;
+  return hh > 0 ? `${hh}시간` : `${Math.max(1, m)}분`;
+}
+/** 돈을 쉬운 말로: 957,967 → 96만 원 · 1.2억 원 · 8,000원. 필요액이라 만 원 아래는 올림. */
+export function wonText(v: number): string {
+  if (v >= 1e8) return `${(Math.round(v / 1e7) / 10).toLocaleString('ko-KR')}억 원`;
+  if (v >= 1e4) return `${Math.ceil(v / 1e4).toLocaleString('ko-KR')}만 원`;
+  return `${Math.ceil(v).toLocaleString('ko-KR')}원`;
+}
+
+/** 이번 주 5억 하한을 한 문장으로 (숫자는 서버의 실데이터). 진행률은 내림이라 99.6% 가 100% 로 보이지 않는다. */
+export function floorSentence(f: NonNullable<LiveSec['floor']>): string {
+  const pct = Math.floor(f.ratio * 100);
+  if (f.ratio >= 1) return `이번 주 목표 5억을 채웠어요. 지금 ${pct}%예요.`;
+  if (f.hoursLeft <= 0 || f.perHour === null) return `이번 주 마감이 지났어요. 목표의 ${pct}%까지 왔어요.`;
+  return `이번 주 목표까지 ${pct}% 왔어요. 남은 ${leftText(f.hoursLeft)}, 시간당 ${wonText(f.perHour)} 필요해요.`;
+}
+
+/** 결론 한 문장: 멈춤 · 엔진 이상이 먼저, 정상이면 이번 주 5억 하한까지 얼마나 왔는지 말로. */
 export function heroVerdict(s: LiveSec): string {
   const who = s.real ? '실계좌 Han' : '모의 Han';
   if (s.engine.tone !== 'ok') return `${who} 엔진 ${s.engine.state}${s.engine.reason ? ` — ${s.engine.reason}` : ''}`;
+  if (s.floor) return `${s.real ? '' : '(모의) '}${floorSentence(s.floor)}`;
   const floor = s.nums.find((n) => n.label === FLOOR);
-  if (!floor || floor.missing) return `${who} 정상 가동 중`;
+  if (!floor || floor.missing) return `${who} 정상 가동 중이에요.`;
+  // 구버전 서버(구조값 없음): 예전 한 줄 그대로
   return `${who} 정상 가동 · 이번 주 5억 하한 ${floor.value} 채움${floor.sub ? ` — ${floor.sub}` : ''}`;
 }
 

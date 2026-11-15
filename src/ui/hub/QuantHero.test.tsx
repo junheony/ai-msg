@@ -5,7 +5,7 @@ import { hanSection } from '../../server/hub/quantHan';
 import type { HubSection } from '../../shared/hub-types';
 import { groupTimeline, isOwnerDecision, isResult, splitRecs } from './controls/TabNext';
 import { sectionCount } from './HubPage';
-import { heroVerdict, pnlTone, QuantHero } from './QuantHero';
+import { floorSentence, heroVerdict, leftText, pnlTone, QuantHero, wonText } from './QuantHero';
 
 afterEach(cleanup);
 const NOW = Date.parse('2026-11-15T06:50:00+09:00');
@@ -16,7 +16,8 @@ describe('QUANT 머리 (QuantHero)', () => {
   it('결론 한 문장 → 오늘 · 누적 손익 큰 숫자(손익 색) → 보조 한 줄; 같은 숫자를 두 번 쓰지 않는다', () => {
     render(<QuantHero s={han()} />);
     const lead = screen.getByTestId('hub-lead');
-    expect(lead.querySelector('.qh-h')!.textContent).toMatch(/^실계좌 Han 정상 가동 · 이번 주 5억 하한 85\.1% 채움 — 남은 /);
+    // 숫자 나열이 아니라 말 한 줄 (실데이터: 주 425,269,038원 / 5억, 마감 11-17 00:00 까지 41시간 10분)
+    expect(lead.querySelector('.qh-h')!.textContent).toBe('이번 주 목표까지 85% 왔어요. 남은 1일 17시간, 시간당 182만 원 필요해요.');
     const big = [...lead.querySelectorAll('.qh-num')];
     expect(big.map((n) => n.querySelector('.qh-l')!.textContent)).toEqual(['오늘 손익', '누적 손익']);
     expect(big.map((n) => n.querySelector('.qh-v')!.textContent)).toEqual(['−1,350원', '−1,351원']);
@@ -26,7 +27,7 @@ describe('QUANT 머리 (QuantHero)', () => {
     expect(sec).toContain('오늘 거래대금 201,782,746원');
     expect(sec).not.toContain('85.1%'); // 5억 하한은 결론에만
     expect(sec).not.toContain('1,350'); // 큰 숫자를 보조 줄에 또 쓰지 않음
-    for (const v of ['−1,350원', '85.1%', '201,782,746원']) expect(lead.textContent!.split(v).length - 1).toBe(1);
+    for (const v of ['−1,350원', '85%', '201,782,746원']) expect(lead.textContent!.split(v).length - 1).toBe(1);
     // 현재 전략 · 보유 재고는 접혀 있다
     expect((screen.getByTestId('live-strategy') as HTMLDetailsElement).open).toBe(false);
     expect((screen.getByTestId('hero-inventory') as HTMLDetailsElement).open).toBe(false);
@@ -42,7 +43,29 @@ describe('QUANT 머리 (QuantHero)', () => {
   });
   it('손익 색: + 는 up, − 는 down, 0원 · 글자는 색 없음', () => {
     expect(['+1,866원', '−40원', '-40원', '+0원', '0원', '집계 중'].map(pnlTone)).toEqual(['up', 'down', 'down', '', '', '']);
-    expect(heroVerdict(han({ week_volume_krw: undefined }))).toBe('실계좌 Han 정상 가동 중');
+    expect(heroVerdict(han({ week_volume_krw: undefined }))).toBe('실계좌 Han 정상 가동 중이에요.');
+  });
+  it('결론 문장 갈래: 미달 · 달성 · 마감 지남 · 모의 · 구버전 서버 — 필요액이 0 이나 음수로 찍히지 않는다', () => {
+    const live = han();
+    expect(live.floor!.ratio).toBeCloseTo(0.8505, 4);
+    expect(live.floor!.perHour! * live.floor!.hoursLeft).toBeCloseTo(500_000_000 - 425_269_038, 0); // 필요액 × 남은 시간 = 남은 거래대금
+    // 오너 예시와 같은 모양 (92.3%, 남은 1일 16시간, 시간당 957,967원)
+    expect(floorSentence({ ratio: 0.923, hoursLeft: 40.5, perHour: 957_967 })).toBe('이번 주 목표까지 92% 왔어요. 남은 1일 16시간, 시간당 96만 원 필요해요.');
+    expect(floorSentence({ ratio: 0.996, hoursLeft: 0.5, perHour: 4_000_000 })).toBe('이번 주 목표까지 99% 왔어요. 남은 30분, 시간당 400만 원 필요해요.');
+    // 달성: 11-15 23:53 실데이터 145.5%
+    const done = han({ week_volume_krw: 727_405_914 });
+    expect(done.floor!.perHour).toBeNull();
+    expect(heroVerdict(done)).toBe('이번 주 목표 5억을 채웠어요. 지금 145%예요.');
+    // 마감 지남
+    const late = hanSection({ han: { mode: '실주문 LIVE (실계좌 · 실돈)', real_money: true, dryrun: false, status: '정상', week_volume_krw: 300_000_000, generated_at: '2026-11-17T00:30:00+09:00' } }, Date.parse('2026-11-17T00:31:00+09:00')) as Extract<HubSection, { kind: 'live' }>;
+    expect(heroVerdict(late)).toBe('이번 주 마감이 지났어요. 목표의 60%까지 왔어요.');
+    expect(heroVerdict({ ...live, real: false })).toMatch(/^\(모의\) 이번 주 목표까지 85% 왔어요/);
+    // 서버가 구조값을 아직 안 주면 예전 한 줄
+    expect(heroVerdict({ ...live, floor: undefined })).toMatch(/^실계좌 Han 정상 가동 · 이번 주 5억 하한 85\.1% 채움 — 남은 /);
+    expect(wonText(8_000)).toBe('8,000원');
+    expect(wonText(123_000_000)).toBe('1.2억 원');
+    expect(leftText(24)).toBe('1일');
+    for (const t of [heroVerdict(live), heroVerdict(done), heroVerdict(late)]) expect(t).not.toMatch(/[−-]\d|시간당 0|NaN|undefined/);
   });
 });
 
