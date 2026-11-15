@@ -6,8 +6,8 @@
 
 /* 2차 (designer 2026-11-16): no panel around the HUD — the strip, the cards and the gauges are the frames */
 /* 개요만: 공용 앱 틀(.shell-main 시트)의 둥근 테두리·그림자·면을 걷어 낸다 (P1-1, 디자이너 목업 = 틀 없는 깊은 바탕). 다른 탭·터미널은 그대로. */
-.shell-main:has(.hub-page.ov) { margin: 0; border-radius: 0; box-shadow: none; background: transparent; }
-.shell-main:has(.hub-page.ov) .hub-overlay { background: transparent; }
+.shell-main:has(.hub-page.ov) { margin: 0; border-radius: 0; box-shadow: none; background: var(--sidebar); }
+.shell-main:has(.hub-page.ov) .hub-overlay { background: var(--sidebar); }
 .gl.hud { grid-template-columns: minmax(0, 1fr); margin-top: 8px; padding: 0; border-radius: 0; background: none; box-shadow: none; }
 .gl { gap: 16px; }
 .gl .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
