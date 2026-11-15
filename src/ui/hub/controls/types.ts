@@ -1,5 +1,6 @@
 /** What `/api/hub/ctl/*` returns. Type-only views of the server modules (erased from the bundle). */
 import type { ApprovalItem } from '../../../server/hub/controls/approvals';
+import type { TgSyncView } from '../../../server/push/TelegramDecideSync';
 import type { EngineId, EngineState } from '../../../server/hub/controls/engines';
 import type { RunItem, RunPid } from '../../../server/hub/controls/jobs';
 import type { Checkpoint, PlanItem, RunSteps } from '../../../server/hub/controls/job-steps';
@@ -37,7 +38,8 @@ export interface ControlsState {
   home: string;
   lockedLabel: string;
   lockedModes: string[];
-  approvals: { pending: ApprovalItem[]; decided: ApprovalItem[] };
+  /** `held`: 보류 kept on the server (approvals-held.json) — the 개요 and the Telegram card read the same. */
+  approvals: { pending: ApprovalItem[]; decided: ApprovalItem[]; held?: Record<string, { at: string; by: string }> };
   engines: EngineState[];
   suggested: EngineId;
   modes: Record<string, ModeControls>;
@@ -51,7 +53,8 @@ export interface ControlsState {
   /** 새는 곳 rows waiting on an open owner decision or a set time (hold.ts); absent on an older server. */
   waits?: HoldWait[];
   /** 한눈에 > 루프 건강 (http.ts GlanceLoop); absent on an older server. */
-  glance?: { loop: GlanceLoop | null } | null;
+  /** tgSync: 텔레와 같음 — the Telegram mirror's count (server push/TelegramDecideSync.ts); null = not running. */
+  glance?: { loop: GlanceLoop | null; tgSync?: TgSyncView | null } | null;
 }
 
 /** msg-autopilot's last 24 hours and its hold list: every number on 루프 건강 is the length of one of these. */

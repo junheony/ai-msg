@@ -4,7 +4,8 @@
  * how the merge loop is doing. Every number on screen is the length of a list built here, so a headline never disagrees
  * with the rows under it.
  */
-import { heldMergeBranch, OWNER_SHARES, ownerShareOf, type OwnerShare } from '../../shared/owner-share';
+import { OWNER_SHARES, type OwnerShare } from '../../shared/owner-share';
+import { decideBucketOf } from '../../shared/decide-rule';
 import { canNextOf, decideOf, endOf, isLive, modeLabel, runMode, runText, srcOf, type Decide, type DecideHeld } from './briefing';
 import { sayOrNull } from '../../shared/human-text';
 import type { ApprovalItem, ControlsState, GlanceLoop, RunItem } from './controls/types';
@@ -36,17 +37,8 @@ const SHARE_WHY: Record<OwnerShare, string> = {
   배포: '실제 서버에 올라가서',
   머지: '자동 합치기가 멈추고 확인을 기다려서',
 };
-/** Every item left in 정하실 일 passed the server's checks: no later work, no newer ask, under two days. */
-const whyStill = (share: OwnerShare): string => `${SHARE_WHY[share]} 직접 정하셔야 해요. 그 뒤로 이어서 한 작업이 없어요.`;
-
-const ownerOf = (a: ApprovalItem): { share: OwnerShare; branch: string | null } | null => {
-  const share = ownerShareOf(a);
-  if (!share) return null;
-  const branch = a.from === 'msg-autopilot' ? heldMergeBranch(a) : null;
-  // a merge is the owner's only when the autopilot holds it for them; another agent's merge ask is shipped after review
-  if (share === '머지' && !branch) return null;
-  return { share, branch };
-};
+/** Why only the owner (the kind), then why it is still open — this card's own fact from the server (stillReasons). */
+const whyStill = (share: OwnerShare, a: ApprovalItem): string => `${SHARE_WHY[share]} 직접 정하셔야 해요. ${a.still ? `${a.still}.` : '아직 아무도 이어받지 않았어요.'}`;
 
 /**
  * 오너 결정 필요: open requests that are a login, real trading, a key, a delete, a deploy or a held merge. Everything else
@@ -56,20 +48,56 @@ const ownerOf = (a: ApprovalItem): { share: OwnerShare; branch: string | null } 
 export function ownerDecisionsOf(ctl: ControlsState | null, held: DecideHeld): { items: OwnerDecide[]; held: ApprovalItem[]; locked: ApprovalItem[]; auto: ApprovalItem[]; past: PastDecide[] } | null {
   if (!ctl) return null;
   const pending = [...ctl.approvals.pending].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  // 보류 is kept on the server (approvals-held.json) so Telegram reads it too; this browser's own list only fills the gap
+  // until the next refresh
+  const heldAll: Readonly<Record<string, unknown>> = { ...held, ...(ctl.approvals.held ?? {}) };
   const items: OwnerDecide[] = [], heldOut: ApprovalItem[] = [], locked: ApprovalItem[] = [], auto: ApprovalItem[] = [], past: PastDecide[] = [];
+  // one rule with the Telegram mirror (shared/decide-rule.ts): what is listed here is what 6344 shows
   for (const a of pending) {
-    if (a.locked) { locked.push(a); continue; }
-    const own = a.autopilot ? null : ownerOf(a);
-    if (!own) { auto.push(a); continue; }
+    const b = decideBucketOf(a, heldAll);
+    if (b.bucket === 'locked') { locked.push(a); continue; }
+    if (b.bucket === 'auto' || !b.share) { auto.push(a); continue; }
     // 지난 일: the owner's sessions already moved past it (server approvals-settled.ts) — the card is kept, only not asked here
-    if (a.settled) { past.push({ ...decideOf(a), reason: a.settled.reason }); continue; }
-    if (held[a.id]) { heldOut.push(a); continue; }
-    items.push({ ...decideOf(a), ...own, weighty: decideOf(a).weighty || own.share !== '로그인', why: whyStill(own.share) });
+    if (b.bucket === 'past') { past.push({ ...decideOf(a), reason: a.settled!.reason }); continue; }
+    if (b.bucket === 'held') { heldOut.push(a); continue; }
+    items.push({ ...decideOf(a), share: b.share, branch: b.branch, weighty: decideOf(a).weighty || b.share !== '로그인', why: whyStill(b.share, a) });
   }
   // ALL-TABS 개요 P0-1: the weightiest kind first (실거래 before a merge), newest first within a kind — the pinned card is
   // the one the headline points at
   items.sort((x, y) => OWNER_SHARES.indexOf(x.share) - OWNER_SHARES.indexOf(y.share));
   return { items, held: heldOut, locked, auto, past };
+}
+
+export interface TgSyncLine {
+  /** 텔레와 같음 same/total — total is the 정하실 일 list above (the same set, never a second count). */
+  same: number; total: number;
+  /** Why the rest differ, one line per reason with how many (no card is listed again under the list). */
+  reasons: { why: string; n: number }[];
+  /** Cards sent before the mirror (message number unknown) that left 정하실 일: their Telegram card cannot show the result. */
+  oldUnknown: number;
+  state: 'ok' | 'off' | 'failed';
+}
+
+/** The sync line under 정하실 일 (pure). Null = the mirror is not running (nothing to say). */
+export function tgSyncOf(ctl: ControlsState | null, items: readonly OwnerDecide[]): TgSyncLine | null {
+  const v = ctl?.glance?.tgSync;
+  if (!v) return null;
+  const total = items.length;
+  if (v.failed) return { same: 0, total, reasons: [{ why: '이번에는 텔레와 비교하지 못했어요. 잠시 뒤 다시 확인해요', n: total }], oldUnknown: v.oldUnknown, state: 'failed' };
+  if (!v.on) return { same: 0, total, reasons: total ? [{ why: '텔레그램 보내기가 꺼져 있어요', n: total }] : [], oldUnknown: 0, state: 'off' };
+  const sameIds = new Set(v.sameIds ?? []);
+  const why = new Map(v.issues.map((i) => [i.id, i.why]));
+  const reasons = new Map<string, number>();
+  let same = 0;
+  for (const d of items) {
+    if (sameIds.has(d.item.id)) { same++; continue; }
+    const w = why.get(d.item.id) ?? '방금 바뀐 일이라 텔레는 다음 확인 때 맞춰요';
+    reasons.set(w, (reasons.get(w) ?? 0) + 1);
+  }
+  // a card that left 정하실 일 but whose Telegram message does not say so yet
+  const ids = new Set(items.map((d) => d.item.id));
+  for (const i of v.issues) if (!ids.has(i.id) && !sameIds.has(i.id)) reasons.set(i.why, (reasons.get(i.why) ?? 0) + 1);
+  return { same, total, reasons: [...reasons].map(([w, n]) => ({ why: w, n })), oldUnknown: v.oldUnknown, state: 'ok' };
 }
 
 export interface ResultRow { key: string; runId: string; text: string; sub: string | null; at: string; canNext: boolean; partial: boolean }

@@ -25,7 +25,9 @@ export interface Settled { by: SettledBy; reason: string; job?: string }
 
 export interface SettleBrief { name: string; at: number; title: string; text: string }
 export interface SettleCard { id: string; from: string; createdAt: string; title: string; humanTitle?: string; detail: string }
-export interface SettleFacts { briefs: SettleBrief[]; cards: SettleCard[]; now: number }
+/** A filing job's report (`<home>/jobs/<name>/out/REPORT.md` or `REPORT.md`): only for why a card is still open. */
+export interface SettleReport { at: number; text: string }
+export interface SettleFacts { briefs: SettleBrief[]; cards: SettleCard[]; now: number; reports?: Record<string, SettleReport> }
 
 const MERGED = /합친 카드:\s*([^\n]+)/;
 const ID_IN = /\b\d{8}T\d{6}Z-[a-z0-9-]+/g;
@@ -76,6 +78,43 @@ export function settledVerdicts(pending: ApprovalItem[], f: SettleFacts): Map<st
   return out;
 }
 
+const hhmm = (ms: number): string => new Date(ms + 9 * 3600_000).toISOString().slice(11, 16);
+const agoKo = (ms: number): string => (ms < 3600_000 ? `${Math.max(1, Math.round(ms / 60_000))}분` : ms < 48 * 3600_000 ? `${Math.round(ms / 3600_000)}시간` : `${Math.round(ms / 86_400_000)}일`);
+
+/**
+ * card id → one line on why it is still the owner's, from that card's own facts (owner 2026-11-15 23:20: every row read
+ * "그 뒤로 이어서 한 작업이 없어요"). First that holds: the filing job stopped waiting on it, a later brief said to wait for
+ * it, the filing job ended (done or blocked) and left only this, or nothing named it since — with how long ago.
+ */
+export function stillReasons(pending: ApprovalItem[], f: SettleFacts): Map<string, string> {
+  const out = new Map<string, string>();
+  const briefOf = new Map(f.briefs.map((b) => [b.name, b]));
+  const openIds = pending.map((p) => p.id);
+  // a brief listing several open cards (a tidy job) says 대기 about all of them: it tells nothing about one
+  const briefs = f.briefs.filter((b) => openIds.filter((id) => b.text.includes(id)).length < SWEEP_IDS);
+  for (const a of pending) {
+    if (a.locked || a.decision) continue;
+    const at = Date.parse(a.createdAt);
+    if (!Number.isFinite(at)) continue;
+    const job = a.from && a.from.length >= 4 && !GENERIC_FROM.test(a.from) ? a.from : null;
+    const rep = job ? f.reports?.[job] : undefined;
+    const jobTitle = job ? plain(briefOf.get(job)?.title || job, 36) : '';
+    const idRe = new RegExp(`(?<![\\w.-])${a.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
+    if (rep && /승인\s*대기/.test(rep.text) && idRe.test(rep.text)) {
+      out.set(a.id, `올린 작업(${jobTitle})이 ${hhmm(rep.at)} 보고서에 이 승인을 기다린다고 적고 멈췄어요`);
+      continue;
+    }
+    const waiting = briefs.filter((b) => b.at >= at && b.name !== job && b.text.split('\n').some((l) => FENCE.test(l) && (idRe.test(l) || (job !== null && l.includes(job)))))
+      .sort((x, y) => y.at - x.at)[0];
+    if (waiting) { out.set(a.id, `${hhmm(waiting.at)} ${plain(waiting.title, 36)} 작업이 이 일은 기다리라고 적고 손대지 않았어요`); continue; }
+    const status = rep ? /STATUS:\s*(DONE|BLOCKED|PARTIAL)/.exec(rep.text)?.[1] : undefined;
+    if (status === 'BLOCKED') { out.set(a.id, `올린 작업(${jobTitle})이 막힌 채 끝나서 이 결정이 없으면 다시 못 가요`); continue; }
+    if (status) { out.set(a.id, `올린 작업(${jobTitle})은 ${hhmm(rep!.at)}에 끝났고 이 결정만 남았어요`); continue; }
+    out.set(a.id, `올린 지 ${agoKo(f.now - at)}, 그사이 이 일을 이어받은 작업이 없어요`);
+  }
+  return out;
+}
+
 const firstHeading = (text: string): string => /^#\s+(.+)$/m.exec(text)?.[1]?.trim() ?? '';
 
 /**
@@ -121,14 +160,33 @@ export function createSettleFacts(o: { home: string; root: string; now?: () => n
     }
     return out;
   };
+  const reportCache = new Map<string, { mtime: number; r: SettleReport }>();
+  const readReports = async (jobs: string[]): Promise<Record<string, SettleReport>> => {
+    const out: Record<string, SettleReport> = {};
+    for (const name of [...new Set(jobs)]) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{2,120}$/.test(name)) continue;
+      for (const file of [path.join(o.home, 'jobs', name, 'out', 'REPORT.md'), path.join(o.home, 'jobs', name, 'REPORT.md')]) {
+        const st = await fs.stat(file).catch(() => null);
+        if (!st) continue;
+        const hit = reportCache.get(file);
+        if (hit && hit.mtime === st.mtimeMs) { out[name] = hit.r; break; }
+        const r = { at: st.mtimeMs, text: (await fs.readFile(file, 'utf8').catch(() => '')).slice(0, 20_000) };
+        reportCache.set(file, { mtime: st.mtimeMs, r });
+        out[name] = r;
+        break;
+      }
+    }
+    return out;
+  };
   let briefs: SettleBrief[] = [];
+  let reports: Record<string, SettleReport> = {};
   return async (pending: ApprovalItem[]): Promise<SettleFacts> => {
     const oldest = Math.min(...pending.map((p) => Date.parse(p.createdAt)).filter(Number.isFinite));
     if (now() - at >= every || oldest < since) {
       since = Number.isFinite(oldest) ? oldest : now();
-      [cards, briefs] = await Promise.all([readCards(), readBriefs(since)]);
+      [cards, briefs, reports] = await Promise.all([readCards(), readBriefs(since), readReports(pending.map((p) => p.from))]);
       at = now();
     }
-    return { briefs, cards, now: now() };
+    return { briefs, cards, now: now(), reports };
   };
 }

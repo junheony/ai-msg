@@ -13,7 +13,9 @@ import fs from 'node:fs/promises';
 import type http from 'node:http';
 import path from 'node:path';
 import { ApprovalError, type ApprovalItem, type ApprovalsService } from './approvals';
-import { createSettleFacts, settledVerdicts, type SettleFacts } from './approvals-settled';
+import { createSettleFacts, settledVerdicts, stillReasons, type SettleFacts } from './approvals-settled';
+import { readHeld, setHeld } from './approvals-held';
+import type { TgSyncView } from '../../push/TelegramDecideSync';
 import { createCardActs, isCardAction, parseCard } from './cardacts';
 import { createTabNext, type RecModel, type TabFacts } from './tabnext';
 import { runCrosspost, type CrosspostDeps } from './crosspost';
@@ -70,6 +72,10 @@ export interface ControlsDeps {
   branchHead?: (branch: string) => Promise<string | null>;
   /** 지난 일 (approvals-settled.ts): later briefs and every card on disk. Default: read from `home`/jobs and `root`/approvals. */
   settleFacts?: (pending: ApprovalItem[]) => Promise<SettleFacts>;
+  /** 텔레와 같음 (push/TelegramDecideSync.ts): the mirror's own count of 정하실 일 shown right in Telegram. */
+  tgSync?: () => TgSyncView | null;
+  /** A 승인함 change from here (decide·hold·merge): the Telegram mirror edits the same message at once. */
+  onApprovalChange?: () => void;
 }
 
 /** 한눈에 > 루프 건강: the autopilot's last 24 hours, every number counted from the same lists it sends. */
@@ -214,22 +220,68 @@ export function createControls(deps: ControlsDeps) {
   // 지난 일: pending cards the owner's sessions already moved past — marked, never moved (approvals-settled.ts)
   const settleFacts = deps.settleFacts ?? createSettleFacts({ home: deps.home, root: deps.root, now });
   // the verdicts scan every brief line (~0.1s on the live box): computed again only when the facts refresh or the open cards change
-  let settleMemo: { f: SettleFacts; key: string; v: ReturnType<typeof settledVerdicts> } | null = null;
-  const markSettled = async (list: { pending: ApprovalItem[]; decided: ApprovalItem[] }) => {
-    const f = await settleFacts(list.pending).catch(() => ({ briefs: [], cards: [], now: now() }));
+  let settleMemo: { f: SettleFacts; key: string; v: ReturnType<typeof settledVerdicts>; still: Map<string, string> } | null = null;
+  const markSettled = async <L extends { pending: ApprovalItem[] }>(list: L): Promise<L> => {
+    const f: SettleFacts = await settleFacts(list.pending).catch(() => ({ briefs: [], cards: [], now: now() }));
     const key = list.pending.map((a) => `${a.id}:${a.locked ? 1 : 0}:${a.decision ? 1 : 0}`).join(',');
-    if (!settleMemo || settleMemo.f.briefs !== f.briefs || settleMemo.f.cards !== f.cards || settleMemo.key !== key) settleMemo = { f, key, v: settledVerdicts(list.pending, f) };
-    const v = settleMemo.v;
-    return { ...list, pending: list.pending.map((a) => (v.has(a.id) ? { ...a, settled: v.get(a.id)! } : a)) };
+    if (!settleMemo || settleMemo.f.briefs !== f.briefs || settleMemo.f.cards !== f.cards || settleMemo.f.reports !== f.reports || settleMemo.key !== key) {
+      const v = settledVerdicts(list.pending, f);
+      settleMemo = { f, key, v, still: stillReasons(list.pending.filter((a) => !v.has(a.id)), f) };
+    }
+    const { v, still } = settleMemo;
+    return { ...list, pending: list.pending.map((a) => (v.has(a.id) ? { ...a, settled: v.get(a.id)! } : still.has(a.id) ? { ...a, still: still.get(a.id)! } : a)) };
   };
 
+  async function holdCard(id: string, on: boolean, by: string): Promise<ApprovalItem> {
+    const a = (await deps.approvals.list()).pending.find((x) => x.id === id);
+    if (!a) throw new JobError(404, '이미 정해졌거나 없는 요청이에요');
+    await setHeld(deps.root, [id], on, by);
+    deps.onApprovalChange?.();
+    return a;
+  }
+  async function mergeCard(id: string, by: string, note: string) {
+    const a = (await deps.approvals.list()).pending.find((x) => x.id === id);
+    if (!a) throw new JobError(404, '이미 정해졌거나 없는 요청이에요');
+    if (a.locked) throw new JobError(403, `${LOCKED_LABEL} · 이 요청은 해당 채팅에서 정합니다`);
+    const branch = a.from === 'msg-autopilot' ? heldMergeBranch(a) : null;
+    if (!branch) throw new JobError(400, '자동 머지가 보류한 브랜치 카드가 아니에요');
+    if (forbiddenAsk(branch)) throw new JobError(403, `${LOCKED_LABEL} · 이 브랜치는 해당 채팅에서 정합니다`);
+    const head = await branchHead(branch);
+    if (!head) throw new JobError(404, '브랜치를 찾지 못했어요');
+    const rec = await releaseHold(deps.home, branch, { by, head, now: new Date(now()) });
+    const item = await deps.approvals.decide(id, 'approved', note, by);
+    await setHeld(deps.root, [id], false, by).catch(() => undefined);
+    deps.onApprovalChange?.();
+    return { item, branch, head, why: rec.why };
+  }
+  /**
+   * 텔레그램 거울이 쓰는 것: the 승인함 with 지난 일 marks and server 보류 (the 개요's input, without the wording pass), and
+   * a 승인 from a Telegram button — the same path as the 개요 (a held merge releases its hold), logged as owner(telegram).
+   */
+  async function decideSnapshot() {
+    const [list, held] = await Promise.all([deps.approvals.list().then(markSettled), readHeld(deps.root)]);
+    return { pending: list.pending, decided: list.decided, held };
+  }
+  async function approveFromTelegram(id: string): Promise<void> {
+    const a = (await deps.approvals.list()).pending.find((x) => x.id === id);
+    if (!a) throw new JobError(404, '이미 정해졌거나 없는 요청이에요');
+    if (a.from === 'msg-autopilot' && heldMergeBranch(a)) await mergeCard(id, 'owner(telegram)', '텔레그램에서 머지 승인 — 다음 자동 주기에 테스트·빌드 후 머지');
+    else { await deps.approvals.decide(id, 'approved', '텔레그램에서 승인', 'owner(telegram)'); await setHeld(deps.root, [id], false, 'owner(telegram)').catch(() => undefined); deps.onApprovalChange?.(); }
+    await log({ action: 'approval.decide', result: 'ok', by: 'owner(telegram)', id, decision: 'approved', kind: a.kind, mode: a.mode });
+  }
+  async function holdFromTelegram(id: string): Promise<void> {
+    const a = await holdCard(id, true, 'owner(telegram)');
+    await log({ action: 'approval.hold', result: 'ok', by: 'owner(telegram)', id, kind: a.kind, mode: a.mode });
+  }
+
   async function state() {
-    const [approvals, eng, bots, loop, weekly] = await Promise.all([deps.approvals.list().then(markSettled).then(humanCards), engines(), deps.tasks.bots(), deps.loop ? deps.jobs.list().catch(() => undefined).then((runs) => deps.loop!.status(runs)).catch(() => null) : null, deps.weekly ? deps.weekly().catch(() => null) : null]);
+    const [approvalsRaw, held, eng, bots, loop, weekly] = await Promise.all([deps.approvals.list().then(markSettled).then(humanCards), readHeld(deps.root), engines(), deps.tasks.bots(), deps.loop ? deps.jobs.list().catch(() => undefined).then((runs) => deps.loop!.status(runs)).catch(() => null) : null, deps.weekly ? deps.weekly().catch(() => null) : null]);
+    const approvals = { ...approvalsRaw, held };
     const cardView = await cards.view().catch(() => null);
     // 새는 곳 rows that only wait on an open owner decision or a set time (hold.ts), dropped once that is settled
     const waits = openWaits(await readHold(deps.root), new Set(approvals.pending.map((a) => a.id)), now());
     const modes = Object.fromEntries(deps.modes.map((m) => [m, { locked: isLockedMode(m), cwd: deps.jobs.defaultCwd(m), bot: MODE_BOT[m] ?? null, pending: approvals.pending.filter((a) => a.mode === m).length }]));
-    const glance = { loop: await glanceLoop().catch(() => null) };
+    const glance = { loop: await glanceLoop().catch(() => null), tgSync: deps.tgSync?.() ?? null };
     return { csrf, home: deps.home, lockedLabel: LOCKED_LABEL, lockedModes: LOCKED_MODES, approvals, engines: eng, suggested: suggestEngine(eng), modes, bots, loop, weekly, cards: cardView, waits, glance };
   }
 
@@ -270,6 +322,8 @@ export function createControls(deps: ControlsDeps) {
         const decision = b.decision === 'approve' ? 'approved' : b.decision === 'reject' ? 'rejected' : null;
         if (!decision) throw new JobError(400, 'decision 은 approve 또는 reject');
         const item = await deps.approvals.decide(id, decision, s(b.note, 1000), 'owner(hub)');
+        await setHeld(deps.root, [id], false, 'owner(hub)').catch(() => undefined);
+        deps.onApprovalChange?.();
         return { body: { item }, log: { id, decision, kind: item.kind, mode: item.mode } };
       });
     }
@@ -280,25 +334,15 @@ export function createControls(deps: ControlsDeps) {
       if (!post) return json(res, 405, { error: 'method not allowed' });
       const id = m[1]!, op = m[2]!;
       if (op === 'hold') {
-        // 보류: the 개요 keeps it aside on this screen; the press is written down here (who, when, which)
+        // 보류: kept on the server (approvals-held.json) so the 개요 on every device and the Telegram card read the same
         return mutate(req, res, 'approval.hold', async (b) => {
-          const a = (await deps.approvals.list()).pending.find((x) => x.id === id);
-          if (!a) throw new JobError(404, '이미 정해졌거나 없는 요청이에요');
-          return { body: { ok: true, held: b.undo === true ? false : true }, log: { id, kind: a.kind, mode: a.mode, undo: b.undo === true } };
+          const out = await holdCard(id, b.undo !== true, 'owner(hub)');
+          return { body: { ok: true, held: b.undo === true ? false : true }, log: { id, kind: out.kind, mode: out.mode, undo: b.undo === true } };
         });
       }
       return mutate(req, res, 'approval.merge', async () => once(`merge:${id}`, async () => {
-        const a = (await deps.approvals.list()).pending.find((x) => x.id === id);
-        if (!a) throw new JobError(404, '이미 정해졌거나 없는 요청이에요');
-        if (a.locked) throw new JobError(403, `${LOCKED_LABEL} · 이 요청은 해당 채팅에서 정합니다`);
-        const branch = a.from === 'msg-autopilot' ? heldMergeBranch(a) : null;
-        if (!branch) throw new JobError(400, '자동 머지가 보류한 브랜치 카드가 아니에요');
-        if (forbiddenAsk(branch)) throw new JobError(403, `${LOCKED_LABEL} · 이 브랜치는 해당 채팅에서 정합니다`);
-        const head = await branchHead(branch);
-        if (!head) throw new JobError(404, '브랜치를 찾지 못했어요');
-        const rec = await releaseHold(deps.home, branch, { by: 'owner(hub)', head, now: new Date(now()) });
-        const item = await deps.approvals.decide(id, 'approved', '개요에서 머지 승인 — 다음 자동 주기에 테스트·빌드 후 머지', 'owner(hub)');
-        return { status: 202, body: { item, queued: true, say: '머지를 승인했어요. 다음 자동 주기에 테스트하고 합쳐요' }, log: { id, branch, head, why: rec.why } };
+        const out = await mergeCard(id, 'owner(hub)', '개요에서 머지 승인 — 다음 자동 주기에 테스트·빌드 후 머지');
+        return { status: 202, body: { item: out.item, queued: true, say: '머지를 승인했어요. 다음 자동 주기에 테스트하고 합쳐요' }, log: { id, branch: out.branch, head: out.head, why: out.why } };
       }));
     }
     // 한눈에 > 바로 시키기: one line → the tab it belongs to → a BRIEF → a job (the 지시 card path: risks go to 정하실 일,
@@ -473,7 +517,7 @@ export function createControls(deps: ControlsDeps) {
     json(res, 404, { error: 'not found' });
   }
 
-  return { handle, csrf, state };
+  return { handle, csrf, state, decideSnapshot, approveFromTelegram, holdFromTelegram };
 }
 
 export type ControlsService = ReturnType<typeof createControls>;

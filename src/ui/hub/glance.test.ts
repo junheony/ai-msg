@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ApprovalItem, ControlsState, RunItem } from './controls/types';
-import { firstShareOf, flowOf, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, STALL_MS } from './glance';
+import { firstShareOf, flowOf, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, STALL_MS, tgSyncOf } from './glance';
 
 const T = Date.parse('2026-11-15T05:00:00Z');
 const MIN = 60_000;
@@ -71,6 +71,44 @@ describe('한눈에 > 오너 결정 필요', () => {
 
   it('no controls, no answer (never a guessed 0)', () => {
     expect(ownerDecisionsOf(null, {})).toBeNull();
+  });
+
+  it('보류 kept on the server leaves the list on every device', () => {
+    const st = { ...ctl(pending), approvals: { pending, decided: [], held: { login: { at: iso(T), by: 'owner(telegram)' } } } };
+    const d = ownerDecisionsOf(st, {})!;
+    expect(d.items.map((x) => x.item.id)).not.toContain('login');
+    expect(d.held.map((a) => a.id)).toContain('login');
+  });
+});
+
+describe('한눈에 > 텔레와 같음', () => {
+  const pending = [
+    appr({ id: 'login', title: 'Artist: Suno account login', createdAt: iso(T - 1 * MIN) }),
+    appr({ id: 'restart', title: 'restart listing-hedged-ddari.service', createdAt: iso(T - 2 * MIN) }),
+    appr({ id: 'deploy2', title: 'restart b.service', createdAt: iso(T - 3 * MIN) }),
+  ];
+  const view = (o: object) => ({ on: true, buttons: false, decide: 3, same: 2, sameIds: ['login', 'restart'], issues: [], oldUnknown: 0, at: iso(T), ...o });
+
+  it('the denominator is the 정하실 일 list itself, the same set as the headline', () => {
+    const st = { ...ctl(pending), glance: { loop: null, tgSync: view({ issues: [{ id: 'deploy2', title: 'b', why: '아직 텔레로 보내지 못했어요. 다음 확인 때 보내요' }] }) } };
+    const d = ownerDecisionsOf(st, {})!;
+    const tg = tgSyncOf(st, d.items)!;
+    expect(tg.total).toBe(d.items.length);
+    expect(glanceHeadline({ decide: d.items.length, first: firstShareOf(d.items), stalled: 0, results: 0, moving: 0 })).toContain(`정하실 일 ${tg.total}건`);
+    expect(tg).toMatchObject({ same: 2, total: 3, state: 'ok', reasons: [{ why: '아직 텔레로 보내지 못했어요. 다음 확인 때 보내요', n: 1 }] });
+    expect(tg.same + tg.reasons.reduce((n, r) => n + r.n, 0)).toBe(tg.total);
+  });
+
+  it('보류 here takes the card out of both numbers at once', () => {
+    const st = { ...ctl(pending), glance: { loop: null, tgSync: view({}) } };
+    const d = ownerDecisionsOf(st, { restart: true })!;
+    expect(tgSyncOf(st, d.items)).toMatchObject({ same: 1, total: 2 });
+  });
+
+  it('a pass that could not compare never reads as 같음; no mirror, no line', () => {
+    const st = { ...ctl(pending), glance: { loop: null, tgSync: view({ failed: true }) } };
+    expect(tgSyncOf(st, ownerDecisionsOf(st, {})!.items)).toMatchObject({ state: 'failed', same: 0 });
+    expect(tgSyncOf(ctl(pending), [])).toBeNull();
   });
 });
 

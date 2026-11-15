@@ -22,15 +22,17 @@ const HOURLY_CAP = 30;
 
 /**
  * kind → 토픽 (pure). null = 텔레그램으로 안 보냄.
- * 정하실 일: 질문 · 권한 요청 · 승인함. 운영: 실패한 턴 · 실패/중지된 백그라운드 작업 · 사령탑 판정.
+ * 정하실 일: 질문 · 권한 요청(승인함 카드는 TelegramDecideSync). 운영: 실패한 턴 · 실패/중지된 백그라운드 작업 · 사령탑 판정.
  * 조용히 끝난 턴·성공한 작업·테스트는 보내지 않는다(하루 100건 안팎이라 토픽이 묻힌다 — MSG_INPUT 2·3).
  */
 export function topicFor(p: PushPayload): TopicKey | null {
   switch (p.kind) {
     case 'question':
     case 'permission':
-    case 'approval':
       return 'decisions';
+    // 승인함 카드는 TelegramDecideSync 가 보낸다(정하실 일 규칙 하나 · message_id 를 기억해 상태가 바뀌면 같은 메시지를 고침)
+    case 'approval':
+      return null;
     case 'commander':
     case 'notice':
       return 'ops';
@@ -206,7 +208,7 @@ export class TelegramTopicNotifier {
 }
 
 /** 오류 → "TypeError/ETIMEDOUT" 같은 짧은 코드. message 는 쓰지 않는다(URL 에 토큰이 있을 수 있다). */
-function errCode(err: unknown): string {
+export function errCode(err: unknown): string {
   if (!(err instanceof Error)) return 'error';
   const c = (err as { cause?: { code?: unknown } }).cause?.code;
   return typeof c === 'string' && /^[A-Z0-9_]{2,40}$/.test(c) ? `${err.name}/${c}` : err.name;

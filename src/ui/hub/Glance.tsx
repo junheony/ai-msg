@@ -5,7 +5,7 @@ import { approveWhat, type DecideHeld } from './briefing';
 import { CtlConfirm } from './controls/Confirm';
 import type { ControlsFeed } from './controls/useControls';
 import type { ControlsState, RunItem } from './controls/types';
-import { firstShareOf, flowOf, GLANCE_DECIDE_MAX, GLANCE_PAST_SHOWN, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, type FlowRow, type OwnerDecide, type PastDecide, type ResultGroup } from './glance';
+import { firstShareOf, flowOf, GLANCE_DECIDE_MAX, GLANCE_PAST_SHOWN, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, tgSyncOf, type FlowRow, type OwnerDecide, type PastDecide, type ResultGroup } from './glance';
 import './glance.css';
 
 /** Rows shown in 진행 중 before the fold. */
@@ -33,6 +33,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
 }) {
   const api = feed?.api ?? null;
   const decide = useMemo(() => ownerDecisionsOf(st, held), [st, held]);
+  const tg = useMemo(() => tgSyncOf(st, decide?.items ?? []), [st, decide]);
   const results = useMemo(() => resultsOf(runs, now), [runs, now]);
   const flow = useMemo(() => flowOf(runs, now), [runs, now]);
   const loop = loopHealthOf(st?.glance?.loop);
@@ -50,6 +51,11 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
     onHold(id);
     // the server only records who put it aside and when; the list is the owner's own
     api?.holdApproval?.(id).catch(() => undefined);
+  };
+  const unhold = () => {
+    onUnhold();
+    for (const id of Object.keys(st?.approvals.held ?? {})) api?.holdApproval?.(id, true).catch(() => undefined);
+    feed?.refresh();
   };
   const approve = async (d: OwnerDecide) => {
     if (!api) return;
@@ -151,9 +157,23 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
             <p className="gl-tally" data-testid="gl-tally">
               <span>자동 처리 <b>{decide.auto.length}</b>건</span>
               {decide.locked.length > 0 && <span>해당 채팅에서 정함 <b>{decide.locked.length}</b>건</span>}
-              {decide.held.length > 0 && <span>보류 <b>{decide.held.length}</b>건 <button type="button" className="gl-link" onClick={onUnhold}>다시 꺼내기</button></span>}
+              {decide.held.length > 0 && <span>보류 <b>{decide.held.length}</b>건 <button type="button" className="gl-link" onClick={unhold}>다시 꺼내기</button></span>}
               {st && <button type="button" className="gl-link" onClick={onOpenInbox}>승인함 전체</button>}
             </p>
+            {tg && (
+              // 텔레와 같음: the Telegram '정하실 일' topic mirrors this list (server push/TelegramDecideSync.ts)
+              <div className="gl-tg" data-testid="gl-tg">
+                <span>{tg.state === 'failed' ? '텔레와 비교 못 함' : '텔레와 같음'} <b>{tg.same}/{tg.total}</b></span>
+                {(tg.reasons.length > 0 || tg.oldUnknown > 0) && (
+                  <details className="gl-fold"><summary>자세히</summary>
+                    <ul className="gl-tg-why">
+                      {tg.reasons.map((r) => <li key={r.why}>{r.n}건 · {r.why}</li>)}
+                      {tg.oldUnknown > 0 && <li>{tg.oldUnknown}건 · 이 기능 전에 보낸 텔레 카드라 메시지 번호를 몰라, 이미 끝난 일인데도 텔레에는 결과가 안 붙어 있어요</li>}
+                    </ul>
+                  </details>
+                )}
+              </div>
+            )}
             {decide.past.length > 0 && (
               // 지난 일: folded by default — three one-line rows, the rest behind 나머지 N건 (owner 2026-11-15)
               <div className="gl-past" data-testid="gl-past">

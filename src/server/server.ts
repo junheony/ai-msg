@@ -76,6 +76,7 @@ import { ApprovalPushWatch, readPendingCards } from './push/ApprovalPush';
 import { BottleneckWatch, type RetryRequest } from './push/BottleneckWatch';
 import { PushNotifier } from './push/PushNotifier';
 import { TelegramTopicNotifier } from './push/TelegramTopics';
+import { TelegramDecideSync } from './push/TelegramDecideSync';
 import { TaskRegistry } from './tasks/TaskRegistry';
 import { readAllCooldownsMs } from './routing/cooldown';
 import { SubscriptionStore } from './push/SubscriptionStore';
@@ -490,6 +491,23 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     const hubStatus = createHubStatus(liveHubDeps({ home: cfg.home, host: os.hostname(), configDir: cfg.configDir, ...(gameStudioDir ? { studioDir: gameStudioDir } : {}), self: hubSelf }), { history: hubHistory, hold: () => readHold(path.join(cfg.home, '.msg')) });
     const flowWatch = createFlowWatch({ pool: egress, file: path.join(cfg.configDir, 'flow-watch.json'), proposalsFile: path.join(cfg.configDir, 'predictions.jsonl'), universeFile: path.join(entryStateDir, 'entry-universe.json'), csrf: csrfFor(token) });
     cleanup.push(() => flowWatch.stop());
+    // 정하실 일 ↔ 텔레그램 6344 거울: 개요와 같은 규칙으로 보내고, 승인함 상태가 바뀌면 같은 메시지를 고친다(push/TelegramDecideSync.ts).
+    // 승인·보류 버튼은 MSG 전용 봇이 있을 때만 — 공용 알람 봇의 업데이트는 NEXUS 엔진이 읽는다.
+    let tgDecide: TelegramDecideSync | null = null;
+    const hubControls = process.env.DECK_HUB_CONTROLS === '0' ? null : createHubControlsLive({ home: cfg.home, tgSync: () => tgDecide?.status() ?? null, onApprovalChange: () => { void tgDecide?.tick(); }, token, usage: () => usage.snapshot(), hubStatus: () => hubStatus.status(), sessionOf: (cwd) => index.sessions().filter((s) => s.cwd === cwd && !s.archived).sort((a, b) => b.lastModified - a.lastModified)[0]?.sessionId ?? null });
+    if (hubControls && process.env.MSG_TG_TOPICS !== '0') {
+      tgDecide = new TelegramDecideSync({
+        snapshot: () => hubControls.decideSnapshot(),
+        approve: (id) => hubControls.approveFromTelegram(id),
+        hold: (id) => hubControls.holdFromTelegram(id),
+        mapFile: path.join(cfg.configDir, 'telegram-decide-map.json'),
+        ledgerFile: path.join(cfg.configDir, 'telegram-topics.jsonl'),
+        baseUrl: process.env.MSG_PUBLIC_URL ?? (dnsName ? `https://${dnsName}` : 'https://max-linuxserver.tail88e649.ts.net'),
+      });
+      tgDecide.start();
+      const t = tgDecide;
+      cleanup.push(() => t.stop());
+    }
     const hub = {
       status: hubStatus,
       // Read-only media the hub pages show (영상 renders, 게임 builds); see hub/files.ts for the allowlist.
@@ -519,7 +537,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       // NEXUS 시스템 · AWS 수집기/노드: the manual producer's local sanitized snapshot (DECK_AWS_HEALTH_SNAPSHOT overrides the file); read-only, no SSH/S3.
       awsHealth: createAwsHealthService({ file: process.env.DECK_AWS_HEALTH_SNAPSHOT || DEFAULT_AWS_HEALTH_FILE(cfg.home) }),
       // 승인함 · 다음 작업 · 실행 관리 (~/.msg queues, ~/jobs); DECK_HUB_CONTROLS=0 leaves the hub read-only.
-      ...(process.env.DECK_HUB_CONTROLS === '0' ? {} : { controls: createHubControlsLive({ home: cfg.home, token, usage: () => usage.snapshot(), hubStatus: () => hubStatus.status(), sessionOf: (cwd) => index.sessions().filter((s) => s.cwd === cwd && !s.archived).sort((a, b) => b.lastModified - a.lastModified)[0]?.sessionId ?? null }) }),
+      ...(hubControls ? { controls: hubControls } : {}),
     };
     // The 개요 record must not depend on someone watching: a pass every 5 minutes keeps an unwatched day (and a 장애 that
     // came and went at night) in hub-history.json. It is the shared cached pass, so an open hub adds no extra work.

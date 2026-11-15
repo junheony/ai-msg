@@ -22,10 +22,10 @@ function setup(config: () => TgConfig = () => CFG, ok = true) {
 }
 
 describe('topicFor', () => {
-  it('정하실 일 = 질문·권한·승인함, 운영 = 실패 턴·실패/중지 작업·사령탑, 나머지는 안 보냄', () => {
+  it('정하실 일 = 질문·권한(승인함은 TelegramDecideSync), 운영 = 실패 턴·실패/중지 작업·사령탑, 나머지는 안 보냄', () => {
     expect(topicFor(P({ kind: 'question', body: '질문 · 어느 쪽?' }))).toBe('decisions');
     expect(topicFor(P({ kind: 'permission', body: '권한 요청 · Bash: rm' }))).toBe('decisions');
-    expect(topicFor(P({ kind: 'approval', body: '배포할지' }))).toBe('decisions');
+    expect(topicFor(P({ kind: 'approval', body: '배포할지' }))).toBeNull();
     expect(topicFor(P({ kind: 'commander', body: '사람 필요' }))).toBe('ops');
     expect(topicFor(P({ kind: 'turn', body: '실패 · 429' }))).toBe('ops');
     expect(topicFor(P({ kind: 'turn', body: '실패 요약 · 14:05 자동 재시도 예정' }))).toBe('ops');
@@ -90,10 +90,10 @@ describe('TelegramTopicNotifier', () => {
   });
 
   it('텔레그램 오류·fetch 예외는 false 로 끝나고 던지지 않는다', async () => {
-    expect(await setup(() => CFG, false).n.send(P({ kind: 'approval', body: 'x' }))).toBe(false);
+    expect(await setup(() => CFG, false).n.send(P({ kind: 'question', body: 'x' }))).toBe(false);
     let tries = 0;
     const boom = new TelegramTopicNotifier({ baseUrl: BASE, config: () => CFG, retryDelayMs: 0, fetch: async () => { tries++; throw new Error('net TOKEN-x'); } });
-    expect(await boom.send(P({ kind: 'approval', body: 'x' }))).toBe(false);
+    expect(await boom.send(P({ kind: 'question', body: 'x' }))).toBe(false);
     expect(tries).toBe(2);
   });
 

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ApprovalItem } from './approvals';
-import { createSettleFacts, SETTLE_AGE_MS, settledVerdicts, type SettleBrief, type SettleCard } from './approvals-settled';
+import { createSettleFacts, SETTLE_AGE_MS, settledVerdicts, stillReasons, type SettleBrief, type SettleCard } from './approvals-settled';
 
 const T = Date.parse('2026-11-15T12:00:00Z');
 const H = 3600_000;
@@ -67,5 +67,37 @@ describe('지난 일 판정', () => {
     expect(facts.cards.map((c) => c.id)).toEqual(['p']);
     expect(settledVerdicts(pending, facts).get(pending[0]!.id)?.by).toBe('later-work');
     await fs.rm(home, { recursive: true, force: true });
+  });
+});
+
+describe('남은 정하실 일의 이유 (한 줄씩 다르게)', () => {
+  it('each open card gets its own reason from its own job, never one shared sentence', () => {
+    const a = card({ id: 'c-wait', from: 'job-wait-20261115', createdAt: iso(T - 3 * H) });
+    const b = card({ id: 'c-fence', from: 'job-fence-20261115', createdAt: iso(T - 3 * H) });
+    const c = card({ id: 'c-blocked', from: 'job-blocked-20261115', createdAt: iso(T - 3 * H) });
+    const d = card({ id: 'c-done', from: 'job-done-20261115', createdAt: iso(T - 3 * H) });
+    const e = card({ id: 'c-none', from: 'job-none-20261115', createdAt: iso(T - 5 * H) });
+    const r = stillReasons([a, b, c, d, e], {
+      now: T, cards: [],
+      briefs: [brief('later-20261115', T - 1 * H, '- c-fence 은 오너 승인 대기 — 건드리지 않는다')],
+      reports: {
+        'job-wait-20261115': { at: T - 2 * H, text: '승인 대기: c-wait\nSTATUS: DONE' },
+        'job-blocked-20261115': { at: T - 2 * H, text: 'STATUS: BLOCKED' },
+        'job-done-20261115': { at: T - 2 * H, text: 'STATUS: DONE' },
+      },
+    });
+    expect(r.get('c-wait')).toContain('보고서에 이 승인을 기다린다고 적고 멈췄어요');
+    expect(r.get('c-fence')).toContain('기다리라고 적고 손대지 않았어요');
+    expect(r.get('c-blocked')).toContain('막힌 채 끝나서');
+    expect(r.get('c-done')).toContain('끝났고 이 결정만 남았어요');
+    expect(r.get('c-none')).toBe('올린 지 5시간, 그사이 이 일을 이어받은 작업이 없어요');
+    expect(new Set(r.values()).size).toBe(5);
+    expect([...r.values()].every((w) => !/[a-z]{3,}_|[A-Z]{3,}/.test(w))).toBe(true);
+  });
+
+  it('a tidy brief naming many open cards tells nothing about one', () => {
+    const cs = ['x1', 'x2', 'x3'].map((id) => card({ id, from: `job-${id}-20261115`, createdAt: iso(T - 2 * H) }));
+    const r = stillReasons(cs, { now: T, cards: [], briefs: [brief('tidy-20261115', T - 1 * H, '- x1 x2 x3 대기')] });
+    expect([...r.values()].every((w) => w.startsWith('올린 지'))).toBe(true);
   });
 });
