@@ -20,12 +20,13 @@ export function hubModeOfRun(r: { mode?: string | null; name?: string | null; ti
   return HUB_MODE_IDS.find((id) => id !== 'msg' && words.has(id)) ?? (words.has('msg') ? 'msg' : null);
 }
 
-/** 누적 XP 의 바탕: finished (`done`) runs per bot over every run the server can see. */
+/** 누적 XP 의 바탕: finished (`done`) runs per bot over every run the server can see — by the run's own `mode` id only, never
+ * a word in its name (a level must not borrow another bot's runs). */
 export function doneTotals(runs: readonly { mode?: string | null; name?: string | null; title?: string | null; statusKind: string }[]): Partial<Record<HubModeId, number>> {
   const out: Partial<Record<HubModeId, number>> = {};
   for (const r of runs) {
     if (r.statusKind !== 'done') continue;
-    const m = hubModeOfRun(r);
+    const m = hubModeOf(r.mode);
     if (m) out[m] = (out[m] ?? 0) + 1;
   }
   return out;

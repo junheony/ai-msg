@@ -4,7 +4,8 @@
    a working ring (spin) and a waiting ring (breathe), both marked HUD 예외. */
 /* --hud-* tokens live in ink.css (the palette the colour-token test reads). */
 
-.gl.hud { grid-template-columns: minmax(0, 1fr); background-color: var(--hud-bg-deep); background-image: linear-gradient(var(--hud-grid) 1px, transparent 1px), linear-gradient(90deg, var(--hud-grid) 1px, transparent 1px); background-size: 24px 24px; }
+/* 2차 (designer 2026-11-16): no panel around the HUD — the strip, the cards and the gauges are the frames */
+.gl.hud { grid-template-columns: minmax(0, 1fr); margin-top: 8px; padding: 0; border-radius: 0; background: none; box-shadow: none; }
 .gl { gap: 16px; }
 .gl .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
 .gl .ic, .hud-why .ic { flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
@@ -47,8 +48,14 @@
 .hud-ask-btn { flex: none; height: 36px; }
 .hud-strip + .gl-ask { margin-top: -4px; }
 
-/* ── 2 결론 ── */
-.gl .gl-say { margin: 8px 0 0; }
+/* ── 2 결론 + 시각 · 새로고침 ── */
+.gl-sayrow { display: flex; align-items: center; gap: 12px; min-width: 0; margin: 8px 0 0; }
+.gl .gl-sayrow .gl-say { margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.gl-stamp { flex: none; display: inline-flex; align-items: center; gap: 2px; font-size: 13px; line-height: 18px; color: var(--muted); }
+.gl-reload { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.gl-reload:hover:not(:disabled) { background: var(--bubble); color: var(--fg); }
+.gl-reload:disabled { opacity: .5; cursor: default; }
+.gl-reload svg { width: 16px; height: 16px; }
 
 /* ── 3 퀘스트 1장 + 나머지 칸 ── */
 .hud-quests { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 24px; align-items: stretch; }
@@ -93,7 +100,7 @@
 .tile.r-mid .ic { color: var(--warn); }
 .tile.r-low .ic { color: var(--muted); }
 .tile-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 4px; }
-.tile .k { font-size: 13px; line-height: 18px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile .k { font-size: 13px; line-height: 18px; color: var(--muted); /* #adb7c3, 7:1 이상 (P1-2) */ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile .n { font-size: 18px; line-height: 24px; font-weight: 700; color: var(--fg); }
 .tile-none { grid-column: 1 / -1; align-self: center; font-size: 13px; color: var(--faint); }
 
@@ -169,6 +176,8 @@
 .tk-row .verb.st { color: var(--warn); }
 .tk-time { flex: none; font-size: 12px; line-height: 16px; color: var(--faint); }
 .tk-row.in { animation: hud-tk-in var(--hud-tick) var(--hud-ease) both; }
+/* 390 한 줄 티커 (1440 은 아래 4줄 피드) */
+.hud-tickline { display: none; }
 @keyframes hud-tk-in { from { transform: translateY(100%); opacity: 0; } to { transform: none; opacity: 1; } }
 .tk-none { margin: 6px 12px; font-size: 13px; line-height: 18px; color: var(--faint); }
 .hud-xp { min-width: 0; padding-top: 6px; }
@@ -194,16 +203,27 @@
 /* ── 390 ── */
 @media (max-width: 760px) {
   .gl { gap: 12px; }
-  .hud-strip { min-height: 56px; padding: 0 4px; gap: 4px; }
-  .hud-bots { gap: 0; justify-content: space-between; }
-  .hud-bot { width: auto; flex: 1 1 0; min-width: 0; }
-  .hud-bot > button { padding: 2px 0 6px; }
-  .hud-bot .bot-name { display: none; }
-  .hud-bot .av { width: 34px; height: 34px; }
-  .hud-bot .av-core { width: 30px; height: 30px; }
+  /* 2차 P0-1: the rail scrolls sideways (40px avatars, 12px apart, names 12px); 시키기 stays pinned at the right */
+  .hud-strip { min-height: 0; padding: 4px 8px 4px 4px; gap: 8px; }
+  .hud-bots { gap: 12px; justify-content: flex-start; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; padding: 0 4px;
+    mask-image: linear-gradient(90deg, black calc(100% - 24px), transparent); -webkit-mask-image: linear-gradient(90deg, black calc(100% - 24px), transparent); }
+  .hud-bots::-webkit-scrollbar { display: none; }
+  .hud-bot { width: 52px; flex: none; scroll-snap-align: start; }
+  .hud-bot > button { min-height: 72px; padding: 2px 0 6px; gap: 2px; }
+  .hud-bot .bot-name { display: block; font-size: 12px; line-height: 16px; }
+  .hud-bot .av { width: 46px; height: 46px; }
+  .hud-bot .av-core { width: 40px; height: 40px; }
   .hud-ask-btn { width: 44px; height: 44px; padding: 0; }
   .hud-ask-btn span { display: none; }
-  .gl .gl-say { font-size: 18px; line-height: 26px; margin: 4px 0 0; }
+  .gl .gl-say { font-size: 18px; line-height: 26px; }
+  .gl-sayrow { margin: 4px 0 0; gap: 4px; }
+  .gl-reload { width: 44px; height: 44px; }
+  .hud-tickline { display: flex; align-items: center; gap: 8px; min-width: 0; height: 44px; padding: 0 0 0 12px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); overflow: hidden; }
+  .hud-tickline .live-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--hud-primary); }
+  .tl-row { flex: 1; min-width: 0; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; animation: hud-tk-in var(--hud-tick) var(--hud-ease) both; }
+  .tl-row .what { flex: 1; min-width: 0; font-size: 14px; line-height: 20px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tl-row .verb { flex: none; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--hud-primary); }
+  .tl-row .verb.st { color: var(--warn); }
   .hud-quests { grid-template-columns: 1fr; gap: 8px; }
   .quest { grid-template-columns: 1fr; padding: 12px 12px 12px 16px; }
   .q-act { grid-column: 1; grid-row: auto; gap: 8px; margin-top: 4px; }
@@ -245,6 +265,8 @@
   .hud-streak .week { gap: 3px; }
   .hud-streak .day i { height: 20px; }
   .hud-bottom { grid-template-columns: 1fr; gap: 12px; }
+  /* 390: the one-line ticker under the cards carries the feed; the 4-line feed would repeat it */
+  .hud-bottom .hud-ticker { display: none; }
   /* 390: the live feed is folded to its newest line until tapped */
   .hud-ticker:not(.open) .tk-row:not(:first-child) { display: none; }
   .tk-row > button { height: 44px; }
@@ -254,7 +276,7 @@
 @media (prefers-reduced-motion: reduce) {
   .gl *, .gl *::before, .gl *::after { animation-duration: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 0ms !important; }
   .s-work .ring, .s-wait .ring, .s-down .ring { animation: none !important; }
-  .tk-row.in, .quest, .hud-sheet[open], .xp-row.lvup::after, .hud-toast { animation: none !important; }
+  .tk-row.in, .tl-row, .quest, .hud-sheet[open], .xp-row.lvup::after, .hud-toast { animation: none !important; }
 }
 
 /* ───────── 탭 머리 · 접힌 설명 (트레이딩 · QUANT) ───────── */

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { HUB_MODE_IDS, type HubMode } from '../../shared/hub-types';
 import { OWNER_SHARES } from '../../shared/owner-share';
 import { buttonsOf } from '../../shared/decide-rule';
+import { doneTotals } from '../../shared/run-hub-mode';
 import type { ApprovalItem, ControlsState, RunItem } from './controls/types';
 import { flowOf, ownerDecisionsOf, resultsOf } from './glance';
 import { botsOf, levelOf, primaryOf, questRestOf, ringStateOf, tickerOf, TICK_ROWS, UNDO, xpOf, xpRowsOf, xpToNext } from './hud';
@@ -97,5 +98,30 @@ describe('개요 HUD — every figure comes from the list behind it', () => {
     const rows = xpRowsOf(groups, (id) => (id === 'trading' ? 15 : undefined));
     expect(rows.find((r) => r.bot === 'trading')).toMatchObject({ level: 3, toNext: 150 });
     expect(rows.find((r) => r.bot === 'video')).toMatchObject({ level: null, toNext: null });
+  });
+
+  it('P1-3: a level only for a group every row of which names its bot by mode id; a job name never lends one', () => {
+    const total = (id: string) => ({ msg: 18, quant: 1 } as Record<string, number>)[id];
+    // "msg-quant-…" without a mode: labelled 터미널 by its name, so no level at all (before: QUANT's level beside 터미널)
+    const named = resultsOf([run({ id: 'jobs:a', name: 'msg-quant-report-20261116', mode: null })], T);
+    expect(named[0]).toMatchObject({ exact: null });
+    expect(xpRowsOf(named, total)[0]).toMatchObject({ level: null, toNext: null, done: null });
+    // own mode id: the level of that very bot
+    const own = xpRowsOf(resultsOf([run({ id: 'jobs:b', name: 'g1', mode: 'quant' })], T), total);
+    expect(own[0]).toMatchObject({ bot: 'quant', level: levelOf(10), done: 1 });
+    // one name-placed row in an exact group hides the level for the whole group
+    const mixed = resultsOf([run({ id: 'jobs:c', name: 'c', mode: 'msg' }), run({ id: 'jobs:d', name: 'msg-d', title: '다른 일', mode: null })], T);
+    expect(mixed).toHaveLength(1);
+    expect(xpRowsOf(mixed, total)[0]!.level).toBeNull();
+  });
+
+  it('P1-3: the server running total counts runs by their mode id, not by words in the job name', () => {
+    const t = doneTotals([
+      { mode: null, name: 'msg-quant-report', title: 'QUANT 리포트', statusKind: 'done' },
+      { mode: 'quant', name: 'g1', title: '', statusKind: 'done' },
+      { mode: 'x', name: 'post', title: '', statusKind: 'done' },
+      { mode: 'msg', name: 'm', title: '', statusKind: 'blocked' },
+    ]);
+    expect(t).toEqual({ quant: 1, yapping: 1 });
   });
 });

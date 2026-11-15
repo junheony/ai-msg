@@ -99,7 +99,8 @@ export interface XpRow { key: string; who: string; bot: HubModeId | null; n: num
  */
 export function xpRowsOf(groups: readonly ResultGroup[], doneTotal: (id: HubModeId) => number | undefined): XpRow[] {
   return groups.map((g) => {
-    const total = g.bot ? doneTotal(g.bot) : undefined;
+    // exact id only (P1-3): a level next to a name it does not belong to is worse than none
+    const total = g.exact ? doneTotal(g.exact) : undefined;
     const lifetime = total === undefined ? null : total * XP_PER_DONE;
     return { key: g.who, who: g.who, bot: g.bot, n: g.rows.length, xp: xpOf(g.rows), level: lifetime === null ? null : levelOf(lifetime), toNext: lifetime === null ? null : xpToNext(lifetime), done: total ?? null };
   }).sort((a, b) => b.xp - a.xp || b.n - a.n);
@@ -114,7 +115,7 @@ export const TICK_ROWS = 4;
 export function tickerOf(groups: readonly ResultGroup[], flow: { moving: readonly FlowRow[]; stalled: readonly FlowRow[] }, max = TICK_ROWS): TickRow[] {
   const rows: TickRow[] = [];
   for (const g of groups) for (const r of g.rows) rows.push({ key: `d:${r.runId}`, who: g.who, bot: g.bot, what: r.text, at: r.at, verb: '끝냄' });
-  for (const r of flow.moving) if (r.movedAt) rows.push({ key: `m:${r.runId}`, who: r.who, bot: r.mode, what: r.text, at: r.movedAt, verb: '하는 중' });
-  for (const r of flow.stalled) if (r.movedAt) rows.push({ key: `s:${r.runId}`, who: r.who, bot: r.mode, what: r.text, at: r.movedAt, verb: '멈춤' });
+  for (const r of flow.moving) if (r.movedAt) rows.push({ key: `m:${r.runId}`, who: r.who, bot: r.look, what: r.text, at: r.movedAt, verb: '하는 중' });
+  for (const r of flow.stalled) if (r.movedAt) rows.push({ key: `s:${r.runId}`, who: r.who, bot: r.look, what: r.text, at: r.movedAt, verb: '멈춤' });
   return rows.sort((a, b) => b.at.localeCompare(a.at)).slice(0, max);
 }

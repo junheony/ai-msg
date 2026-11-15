@@ -8,7 +8,7 @@ import { OWNER_SHARES, type OwnerShare } from '../../shared/owner-share';
 import { decideBucketOf } from '../../shared/decide-rule';
 import { canNextOf, decideOf, endOf, isLive, modeLabel, runMode, runText, srcOf, type Decide, type DecideHeld } from './briefing';
 import { sayOrNull } from '../../shared/human-text';
-import { hubModeOfRun } from '../../shared/run-hub-mode';
+import { hubModeOf, hubModeOfRun } from '../../shared/run-hub-mode';
 import type { HubModeId } from '../../shared/hub-types';
 import type { ApprovalItem, ControlsState, GlanceLoop, RunItem } from './controls/types';
 
@@ -123,7 +123,11 @@ export function tgSyncOf(ctl: ControlsState | null, items: readonly OwnerDecide[
 }
 
 export interface ResultRow { key: string; runId: string; text: string; sub: string | null; at: string; canNext: boolean; partial: boolean }
-export interface ResultGroup { who: string; mode: string | null; bot: HubModeId | null; rows: ResultRow[] }
+/**
+ * `bot`: the hub bot of the group's label (its glyph). `exact`: that same bot only when every row says it by its own `mode`
+ * id — a row placed here by its job name ("msg-quant-…") makes it null, and a null `exact` shows no level (XP 레벨).
+ */
+export interface ResultGroup { who: string; mode: string | null; bot: HubModeId | null; exact: HubModeId | null; rows: ResultRow[] }
 
 /** 최근 24시간 결과: finished runs (a DONE or PARTIAL report), one line each, grouped by tab, newest group first. */
 export function resultsOf(runs: RunItem[] | null, now: number): ResultGroup[] {
@@ -139,7 +143,9 @@ export function resultsOf(runs: RunItem[] | null, now: number): ResultGroup[] {
     if (seen.has(`${mode}|${text}`)) continue;
     seen.add(`${mode}|${text}`);
     const who = whoOf(r);
-    const g = groups.get(who) ?? { who, mode, bot: hubModeOfRun(r), rows: [] };
+    const own = hubModeOf(r.mode);
+    const g = groups.get(who) ?? { who, mode, bot: hubModeOf(mode), exact: own, rows: [] };
+    if (g.exact !== own || g.exact !== g.bot) g.exact = null;
     groups.set(who, g);
     g.rows.push({ key: r.id, runId: r.id, text, sub: sayOrNull(r.humanSummary), at: new Date(endOf(r)).toISOString(), canNext: canNextOf(r), partial: r.statusKind === 'partial' });
   }
@@ -147,7 +153,8 @@ export function resultsOf(runs: RunItem[] | null, now: number): ResultGroup[] {
 }
 
 /** `mode`: the hub bot the run belongs to (shared/run-hub-mode.ts) — its ring spins while this row moves; null = no bot. */
-export interface FlowRow { key: string; runId: string; who: string; mode: HubModeId | null; text: string; movedAt: string | null; stalled: boolean; act: 'rerun' | 'stop' | null; pids: number[] }
+/** `look`: the bot of the `who` label (its glyph), so a picture never names another bot than the words do. */
+export interface FlowRow { key: string; runId: string; who: string; mode: HubModeId | null; look: HubModeId | null; text: string; movedAt: string | null; stalled: boolean; act: 'rerun' | 'stop' | null; pids: number[] }
 
 /** The area a run reads under: its tab, else the bot that ran it, else just 작업 (never 기타). */
 const whoOf = (r: RunItem): string => modeLabel(runMode(r)) || srcOf(r) || '작업';
@@ -165,7 +172,7 @@ export function flowOf(runs: RunItem[] | null, now: number): { moving: FlowRow[]
     const moved = movedOf(r);
     const quiet = now - moved > STALL_MS;
     const row = (st: boolean, act: FlowRow['act']): FlowRow => ({
-      key: r.id, runId: r.id, who: whoOf(r), mode: hubModeOfRun(r), text: runText(r), movedAt: moved ? new Date(moved).toISOString() : null, stalled: st, act: r.locked ? null : act,
+      key: r.id, runId: r.id, who: whoOf(r), mode: hubModeOfRun(r), look: hubModeOf(runMode(r)), text: runText(r), movedAt: moved ? new Date(moved).toISOString() : null, stalled: st, act: r.locked ? null : act,
       pids: r.pids.filter((p) => p.alive && p.stoppable !== false).map((p) => p.pid),
     });
     if ((isLive(r) || r.working) && !quiet && r.stalled !== 'quiet') { moving.push(row(false, null)); continue; }

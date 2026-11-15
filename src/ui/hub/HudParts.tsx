@@ -137,7 +137,7 @@ export function DoneGauge({ done, moving, stalled }: { done: number; moving: num
       <p className="zone-h">24시간 완료</p>
       <p className="gauge-v"><b className="big num" data-testid="hud-done">{done}</b><span className="of num">/ {total}</span></p>
       <div className="cells" aria-hidden="true">{cells.map((c, i) => <i key={i} className={c} />)}</div>
-      <p className="legend"><span><i />완료 <b className="num">{done}</b></span><span><i className="mv" />진행 <b className="num">{moving}</b></span><span><i className="st" />멈춤 <b className="num">{stalled}</b></span></p>
+      <p className="legend"><span><i className="mv" />진행 <b className="num">{moving}</b></span><span><i className="st" />멈춤 <b className="num">{stalled}</b></span></p>
     </div>
   );
 }
@@ -182,9 +182,9 @@ export function LiveTicker({ rows, now, onOpen }: { rows: TickRow[]; now: number
         <ul className="tk-list">
           {rows.map((r) => (
             <li key={r.key} className={`tk-row${fresh.has(r.key) ? ' in' : ''}${r.verb === '멈춤' ? ' stalled' : ''}`}>
-              <button type="button" onClick={() => onOpen(r)} title={`${r.who} · ${r.what}`}>
+              <button type="button" onClick={() => onOpen(r)} title={`${r.who} · ${r.what}`} aria-label={`${r.who} ${r.what}`}>
                 <BotGlyph bot={r.bot} />
-                <b className="who">{r.who}</b>
+                {!r.bot && <b className="who">{r.who}</b>}
                 <span className="what">{r.what}</span>
                 {r.verb !== '끝냄' && <span className={`verb ${r.verb === '멈춤' ? 'st' : 'mv'}`}>{r.verb}</span>}
                 <span className="tk-time">{relTime(r.at, now)}</span>
@@ -194,6 +194,33 @@ export function LiveTicker({ rows, now, onOpen }: { rows: TickRow[]; now: number
         </ul>
       )}
     </section>
+  );
+}
+
+/** 390 한 줄 티커: the same rows as the feed, one at a time — the next slides up every 4s (240ms); held while hovered or
+ * focused, still under reduced motion (the newest line stays). Nothing to show = nothing drawn. */
+export const TICK_EVERY_MS = 4000;
+export function TickLine({ rows, now, onOpen }: { rows: TickRow[]; now: number; onOpen: (r: TickRow) => void }) {
+  const [i, setI] = useState(0);
+  const [hold, setHold] = useState(false);
+  const n = rows.length;
+  useEffect(() => {
+    if (n < 2 || hold || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    const t = setInterval(() => setI((x) => (x + 1) % n), TICK_EVERY_MS);
+    return () => clearInterval(t);
+  }, [n, hold]);
+  if (!n) return null;
+  const r = rows[i % n]!;
+  return (
+    <div className="hud-tickline" data-testid="hud-tickline" aria-label="라이브" onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)} onFocus={() => setHold(true)} onBlur={() => setHold(false)}>
+      <i className="live-dot" aria-hidden="true" />
+      <button type="button" key={r.key} className={`tl-row${r.verb === '멈춤' ? ' stalled' : ''}`} onClick={() => onOpen(r)} title={`${r.who} · ${r.what}`} aria-label={`${r.who} ${r.what} ${r.verb}`}>
+        <BotGlyph bot={r.bot} />
+        <span className="what">{r.what}</span>
+        {r.verb !== '끝냄' && <span className={`verb ${r.verb === '멈춤' ? 'st' : 'mv'}`}>{r.verb}</span>}
+        <span className="tk-time">{relTime(r.at, now)}</span>
+      </button>
+    </div>
   );
 }
 
@@ -224,9 +251,9 @@ export function XpBars({ rows }: { rows: XpRow[] }) {
         <ul className="xp-list">
           {shown.map((r) => (
             <li key={r.key} className={`xp-row${up.has(r.key) ? ' lvup' : ''}`} data-xp={r.xp}>
-              <span className="nm"><BotGlyph bot={r.bot} /><span>{r.who}</span>{r.level !== null && <b className="lv num" title={`지금까지 완료 ${r.done}건 · 다음 레벨까지 ${r.toNext} XP`}>Lv {r.level}</b>}</span>
+              <span className="nm" title={r.who}><BotGlyph bot={r.bot} />{r.bot ? <span className="sr-only">{r.who}</span> : <span>{r.who}</span>}{r.level !== null && <b className="lv num" title={`지금까지 완료 ${r.done}건 · 다음 레벨까지 ${r.toNext} XP`}>Lv {r.level}</b>}</span>
               <span className="track"><i className="fill" style={{ transform: `scaleX(${r.xp / max})` }} /></span>
-              <span className="v num">{r.xp} XP{r.toNext !== null && <small> · 다음 {r.toNext}</small>}</span>
+              <span className="v num" title={r.toNext !== null ? `다음 레벨까지 ${r.toNext} XP` : undefined}>{r.xp} XP</span>
             </li>
           ))}
           {etc.length > 0 && <li className="xp-row etc"><span className="nm"><span>그 밖 {etc.length}곳</span></span><span /><span className="v num">{etc.reduce((n, r) => n + r.xp, 0)} XP</span></li>}

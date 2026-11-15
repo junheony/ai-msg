@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import type { HubGame, HubMode, HubModeId } from '../../shared/hub-types';
 import { isTechnical, plain } from './plain';
 import { relTime } from './time';
@@ -8,7 +8,7 @@ import type { ControlsFeed } from './controls/useControls';
 import type { ControlsState, RunItem } from './controls/types';
 import { firstShareOf, flowOf, GLANCE_PAST_SHOWN, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, tgSyncOf, type AutoRow, type FlowRow, type OwnerDecide, type PastDecide, type ResultGroup } from './glance';
 import { BOT_LOOK, botsOf, primaryOf, questRestOf, RISK_WORD, tickerOf, topicOf, UNDO, xpRowsOf, type TickRow } from './hud';
-import { DoneGauge, HudStrip, Ic, LiveTicker, LoopRing, QuestRest, SHARE_ICON, StreakChip, XpBars, BotGlyph } from './HudParts';
+import { DoneGauge, HudStrip, Ic, LiveTicker, TickLine, LoopRing, QuestRest, SHARE_ICON, StreakChip, XpBars, BotGlyph } from './HudParts';
 import { hubModeOf } from '../../shared/run-hub-mode';
 import './glance.css';
 import './hud.css';
@@ -31,10 +31,12 @@ type Ask =
  * owner's decisions right under it, then what finished, what is moving or stuck, and the merge loop — every button on the
  * row it acts on. Without controls (a tailnet guest, an older server) it reads the same and shows no buttons.
  */
-export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, onNext, onOpenInbox, modes = [], game = null, onOpenMode }: {
+export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, onNext, onOpenInbox, modes = [], game = null, onOpenMode, stamp = null }: {
   st: ControlsState | null; feed: ControlsFeed | null; runs: RunItem[] | null; now: number;
   /** HUD (2026-11-16): the nine bot rings, the no-incident week, and where a bot's avatar opens. */
   modes?: readonly HubMode[]; game?: HubGame | null; onOpenMode?: (mode: string) => void;
+  /** The time of the read and the refresh, right of the conclusion (designer 2026-11-16: no date line above). */
+  stamp?: ReactNode;
   held: DecideHeld; onHold: (id: string) => void; onUnhold: () => void;
   onReport: (runId: string) => void; onNext: ((runId: string) => void) | null; onOpenInbox: () => void;
 }) {
@@ -51,6 +53,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
   const ticks = useMemo(() => tickerOf(results, flow), [results, flow]);
   const xpRows = useMemo(() => xpRowsOf(results, (id: HubModeId) => st?.modes[id]?.doneTotal), [results, st]);
   const [restOpen, setRestOpen] = useState(false);
+  const openTick = (r: TickRow) => { if (r.verb === '끝냄') onReport(r.key.slice(2)); else setMore(true); };
   const [askOpen, setAskOpen] = useState(false);
   /** The pinned card that was just handled: it fades out (320ms) before the list moves up. */
   const [leaving, setLeaving] = useState<string | null>(null);
@@ -209,7 +212,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
     <section className="gl hud" data-testid="ov-glance" aria-labelledby="gl-say">
       <HudStrip bots={bots} onOpen={(m) => onOpenMode?.(m)} ask={api?.ask && st ? <button type="button" className="hud-btn ghost hud-ask-btn" aria-expanded={askOpen} onClick={() => setAskOpen(!askOpen)}><Ic n="send" /><span>시키기</span></button> : null} />
       {askOpen && api?.ask && st && <AskBox ask={api.ask} onDone={(t) => { setAskOpen(false); done(t); }} />}
-      <h1 id="gl-say" className="gl-say" data-testid="gl-say">{say}</h1>
+      <div className="gl-sayrow"><h1 id="gl-say" className="gl-say" data-testid="gl-say">{say}</h1>{stamp}</div>
 
       <div className="gl-decide hud-quests" data-testid="gl-decide" aria-label="오너 결정 필요">
         {!decide ? <p className="gl-quiet">승인 요청을 읽지 못했어요.</p> : (
@@ -266,6 +269,8 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
           </details>
         )}
       </div>
+      {/* 390: the live feed's newest lines, one at a time, right under the cards (the 4-line feed below is 1440's) */}
+      <TickLine rows={ticks} now={now} onOpen={openTick} />
       {toast && <p className="hud-toast" role="status" data-testid="hud-toast"><Ic n="xp" />{toast}</p>}
       {note && <p className={`gl-note ${note.tone}`} role={note.tone === 'bad' ? 'alert' : 'status'}>{note.text}</p>}
 
@@ -275,12 +280,12 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
         {game && <StreakChip game={game} />}
       </div>
       <div className="hud-bottom">
-        <LiveTicker rows={ticks} now={now} onOpen={(r: TickRow) => { if (r.verb === '끝냄') onReport(r.key.slice(2)); else setMore(true); }} />
+        <LiveTicker rows={ticks} now={now} onOpen={openTick} />
         <XpBars rows={xpRows} />
       </div>
 
       <details className="gl-more" data-testid="gl-more" open={more} onToggle={(e) => setMore((e.currentTarget as HTMLDetailsElement).open)}>
-        <summary>작업 목록 · 루프 건강 자세히</summary>
+        <summary>자세히</summary>
       <div className="gl-grid">
         <section className="gl-part" aria-labelledby="gl-h-done" data-testid="gl-results">
           <h2 id="gl-h-done">최근 24시간 결과 <span className="gl-fig">{runs ? `${resultN}건` : '—'}</span></h2>

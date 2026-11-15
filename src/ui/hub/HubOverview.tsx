@@ -234,6 +234,7 @@ function LeakBlock({ leaks, paused, waits, now, act, reportOf, onNext, st }: { l
   );
 }
 
+const HM = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const KST = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 
 /**
@@ -330,18 +331,20 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
 
   return (
     <div className="hub-page ov" data-testid="hub-overview">
-      <div className="ov-bar">
-        <span className="ov-when">{KST.format(now)} 기준</span>
-        <span className="ov-ro">{ctl ? '보기는 자유, 조치는 확인한 뒤에만 실행' : '읽기 전용'}</span>
-        <button type="button" className="ov-reload" onClick={onRefresh} disabled={loading} aria-label="지금 새로고침"><ReloadIcon /> <span className="pill-label">{loading ? '불러오는 중…' : '새로고침'}</span></button>
-      </div>
+      {/* 2026-11-16 designer: once the status is in, the time and the refresh sit beside the conclusion (Glance `stamp`) */}
+      {!status && (
+        <div className="ov-bar">
+          <button type="button" className="ov-reload" onClick={onRefresh} disabled={loading} aria-label="지금 새로고침"><ReloadIcon /> <span className="pill-label">{loading ? '불러오는 중…' : '새로고침'}</span></button>
+        </div>
+      )}
       {error && <div className="hub-notice" role="alert">상태를 불러오지 못했어요{isTechnical(error) ? '' : `. ${plain(error)}`}{status ? `. 마지막 성공 ${fetched}` : ''}</div>}
       {!status && !error && <div className="hub-notice muted hub-loading" role="status">상태를 불러오는 중…</div>}
       {status && (
         <>
           <Glance st={st} feed={ctl?.feed ?? null} runs={runs} now={now} held={held} onHold={hold} onUnhold={unhold}
             onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} onOpenInbox={() => openFold('ov-fold-inbox')}
-            modes={modes} game={game} onOpenMode={(m) => onOpenMode(m as HubModeKey)} />
+            modes={modes} game={game} onOpenMode={(m) => onOpenMode(m as HubModeKey)}
+            stamp={<span className="gl-stamp" title={`${KST.format(now)} 기준${ctl ? '' : ' · 읽기 전용'}`}><time className="num">{HM.format(now)}</time><button type="button" className="gl-reload" onClick={onRefresh} disabled={loading} aria-busy={loading} aria-label="지금 새로고침" title="새로고침"><ReloadIcon /></button></span>} />
           <div className="ov-three ov-rest">
             <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} waits={st?.waits ?? []} now={now} act={leakAct} reportOf={reportOf} onNext={onNext} st={st} />
           </div>
