@@ -581,6 +581,9 @@ export function createAutopilot(d: AutopilotDeps) {
         const approved: string[] = [];
         for (const a of pending) {
           if (!a.autoOk || a.locked || a.hook || ownerHeld[a.id] || st.auto[a.id] || (a.from === 'msg-autopilot' && heldMergeBranch(a))) continue;
+          // an ai-msg branch is merged by the ship loop below (test → build → ff), never by a second job
+          const g = gitOf(a);
+          if (g && /(?:^|\/)ai-msg(?:-[^/]+)?\/?$/.test(g.repo)) continue;
           const v = autoApproveOf(a);
           if (!v.auto) { marks.owner![a.id] = v.why; continue; }
           if (!(await readAutoApprove(d.root).catch(() => false))) break;
@@ -680,7 +683,7 @@ export function createAutopilot(d: AutopilotDeps) {
         if (held && !held.startsWith('hold.json') && autoOn) {
           const asked = pending.find((a) => a.from === 'msg-autopilot' && !a.locked && !a.hook && heldMergeBranch(a) === w.branch);
           if (asked && !ownerHeld[asked.id]) {
-            const why = await this.autoMergeWhy(w.dir, w.branch, run, asked);
+            const why = await this.autoMergeWhy(w.dir, w.branch, run, asked, related.filter((a) => a.id !== asked.id));
             if (why) marks.owner![asked.id] = why;
             else if (await readAutoApprove(d.root).catch(() => false)) { held = null; autoCard = asked; marks.approvals[asked.id] = 'msg-autopilot: 자동 승인 — 테스트·빌드 후 머지'; }
           }
@@ -1023,8 +1026,10 @@ export function createAutopilot(d: AutopilotDeps) {
       return why ? `브랜치 내용: ${why}` : null;
     },
 
-    /** Why a mark-held branch still needs the owner under 자동 승인: what it changes (files, commit subjects, added lines), or null. */
-    async autoMergeWhy(dir: string, branch: string, run: RunItem, card: ApprovalItem): Promise<string | null> {
+    /** Why a mark-held branch still needs the owner under 자동 승인: what it changes (files, commit subjects, added lines) or another open card about it, or null. */
+    async autoMergeWhy(dir: string, branch: string, run: RunItem, card: ApprovalItem, others: ApprovalItem[] = []): Promise<string | null> {
+      // another open card about the same branch that is the owner's keeps the merge the owner's too
+      for (const o of others) { const v = autoApproveOf(o); if (!v.auto && v.why !== '자동 처리 목록에 없는 일') return `같은 브랜치의 다른 카드: ${v.why}`; }
       const files = (await git(dir, ['diff', '--name-only', `main...${branch}`])).out;
       const subjects = (await git(dir, ['log', '--format=%s', `main..${branch}`])).out;
       const v = autoApproveOf({ kind: 'pr-merge', title: card.title, humanTitle: run.title, humanSummary: run.summary ?? null, detail: card.detail, extra: `${files}\n${subjects}` });

@@ -701,6 +701,13 @@ describe('autopilot 자동 승인', () => {
     expect(s.created.filter((c) => /^자동 처리/.test(c.title ?? ''))).toHaveLength(0);
   });
 
+  it('a card for an ai-msg branch is the ship loop\'s: no second job for it', async () => {
+    const s = await setup([], { pending: [{ id: 'b1', from: 'msg-boss', title: '머지 대기 4.1시간: grok/x', autoOk: '머지 (테스트·빌드 통과 후)', git: { repo: '~/ai-msg-covers-r9', head: 'grok/x', base: 'main' } }] });
+    await s.ap.tick();
+    expect(s.created).toHaveLength(0);
+    expect(s.decided).toEqual([]);
+  });
+
   it('a dry run only says what it would do', async () => {
     const s = await setup([], { pending: [safe] });
     const acts = await s.ap.tick({ dry: true });
@@ -725,11 +732,11 @@ describe('autopilot 자동 승인', () => {
     };
     const card = { id: 'c9', from: 'msg-autopilot', kind: 'pr-merge', title: '머지 승인 필요: feat/h', detail: 'msg-autopilot: feat/h 는 BRIEF "오너 승인" 라 자동 머지하지 않습니다.', autoOk: '머지 (테스트·빌드 통과 후)' };
     const wt = run({ id: 'wt:ai-msg-h', root: 'wt', name: 'ai-msg-h', path: '/w/ai-msg-h', title: '개요 줄바꿈' });
-    const mk = async (files: string, calls: string[]) => {
+    const mk = async (files: string, calls: string[], more: Record<string, unknown>[] = []) => {
       const s = await setup([wt], {});
       const decided: string[] = [];
       const results: string[] = [];
-      const ap = createAutopilot({ home: s.home, root: s.root, jobs: { list: async () => [wt], read: async (_id: string, what: string) => ({ text: what === 'brief' ? '# 개요 줄바꿈\n머지는 오너 승인 후' : '' }) } as unknown as JobsService, approvals: { list: async () => ({ pending: [{ links: [], createdAt: iso(NOW), mode: 'msg', locked: null, hook: false, ...card }], decided: [] }), decide: async (id: string, _s: string, _n: string, by: string) => { decided.push(`${id}:${by}`); return {}; }, close: async () => true, request: async () => 'req', setResult: async (id: string, r: string) => { results.push(`${id}:${r}`); } } as unknown as ApprovalsService, now: () => NOW, sleep: async () => {}, sh: async (a) => shFor(calls, files)(a), claudeCount: async () => 0, mergeFact: async () => null, aiMsg: '/w/ai-msg', wikiDir: path.join(s.home, 'wiki') });
+      const ap = createAutopilot({ home: s.home, root: s.root, jobs: { list: async () => [wt], read: async (_id: string, what: string) => ({ text: what === 'brief' ? '# 개요 줄바꿈\n머지는 오너 승인 후' : '' }) } as unknown as JobsService, approvals: { list: async () => ({ pending: [{ links: [], createdAt: iso(NOW), mode: 'msg', locked: null, hook: false, ...card }, ...more], decided: [] }), decide: async (id: string, _s: string, _n: string, by: string) => { decided.push(`${id}:${by}`); return {}; }, close: async () => true, request: async () => 'req', setResult: async (id: string, r: string) => { results.push(`${id}:${r}`); } } as unknown as ApprovalsService, now: () => NOW, sleep: async () => {}, sh: async (a) => shFor(calls, files)(a), claudeCount: async () => 0, mergeFact: async () => null, aiMsg: '/w/ai-msg', wikiDir: path.join(s.home, 'wiki') });
       return { s, ap, decided, results };
     };
 
@@ -751,6 +758,15 @@ describe('autopilot 자동 승인', () => {
       expect(calls.some((c) => c.includes('merge --ff-only'))).toBe(false);
       expect(decided).toEqual([]);
       expect((await readMarks(s.root)).owner!['c9']).toBe('자동 승인·잠금 규칙 자체를 바꿈');
+    });
+
+    it('another open card about the branch that is the owner\'s keeps the merge the owner\'s', async () => {
+      const calls: string[] = [];
+      const { s, ap, decided } = await mk('src/ui/hub/Glance.tsx', calls, [{ id: 'o2', title: 'Merge+deploy feat/h', detail: '입금 화면 바꿈', links: [], createdAt: iso(NOW), mode: 'msg', locked: null, hook: false, from: 'bot', kind: 'generic' }]);
+      await ap.tick();
+      expect(calls.some((c) => c.includes('merge --ff-only'))).toBe(false);
+      expect(decided).toEqual([]);
+      expect((await readMarks(s.root)).owner!['c9']).toBe('같은 브랜치의 다른 카드: 실거래·주문·돈');
     });
 
     it('the switch off: held as before', async () => {

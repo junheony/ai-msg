@@ -191,3 +191,31 @@ describe('정하실 일 ↔ 텔레 6344 거울', () => {
     });
   });
 });
+
+describe('자동 처리 digest: one line an hour at most', () => {
+  const autoDone = (id: string, atMs: number) => ({ ...card({ id, title: `문구 고치기 ${id}` }), decision: { status: 'approved', by: 'msg-auto', at: new Date(atMs).toISOString(), note: '', hook: 'none' } } as ApprovalItem);
+  it('sends one line for what msg-auto approved, nothing more within the hour, then the newer ones only', async () => {
+    const tg = fakeTg();
+    let now = T;
+    let decided: ApprovalItem[] = [autoDone('a1', T - 10 * 60_000), autoDone('a2', T - 5 * 60_000), autoDone('old', T - 3 * 3600_000), { ...autoDone('own', T - 60_000), decision: { status: 'approved', by: 'owner(hub)', at: new Date(T - 60_000).toISOString(), note: '', hook: 'none' } } as ApprovalItem];
+    const s = new TelegramDecideSync({ snapshot: async () => ({ pending: [], decided, held: {} }), approve: async () => {}, hold: async () => {}, mapFile: path.join(dir, 'map.json'), baseUrl: 'https://msg.example', config: () => cfg(false), call: tg.call, now: () => now });
+    await s.tick();
+    const sends = () => tg.calls.filter((c) => c.method === 'sendMessage');
+    expect(sends()).toHaveLength(1);
+    expect(String(sends()[0]!.body.text)).toMatch(/^🤖 자동 처리 2건 — /);
+    expect(String(sends()[0]!.body.text)).not.toContain('old');
+    expect(sends()[0]!.body.reply_markup).toBeUndefined();
+    decided = [...decided, autoDone('a3', T + 60_000)];
+    now = T + 30 * 60_000;
+    await s.tick();
+    expect(sends()).toHaveLength(1); // within the hour: nothing
+    now = T + 61 * 60_000;
+    await s.tick();
+    expect(sends()).toHaveLength(2);
+    expect(String(sends()[1]!.body.text)).toMatch(/^🤖 자동 처리 1건 — 문구 고치기 a3/);
+    now = T + 130 * 60_000;
+    await s.tick();
+    expect(sends()).toHaveLength(2); // nothing new: no line
+    expect(JSON.parse(await fs.readFile(path.join(dir, 'map.json'), 'utf8')).digestAt).toBe(T + 61 * 60_000);
+  });
+});

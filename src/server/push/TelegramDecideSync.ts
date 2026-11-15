@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { buttonsOf, decideBucketOf } from '../../shared/decide-rule';
-import type { ApprovalItem } from '../hub/controls/approvals';
+import { AUTO_BY, type ApprovalItem } from '../hub/controls/approvals';
 import { approvalPayload } from './ApprovalPush';
 import { errCode, formatCard, linkFor, loadTgConfig, type TgConfig } from './TelegramTopics';
 
@@ -40,7 +40,8 @@ export interface MirrorRow {
   /** Telegram says the message is gone or not editable: never tried again. */
   lost?: boolean;
 }
-interface Store { v: 1; rows: Record<string, MirrorRow> }
+/** `digestAt`: when the last 자동 처리 digest line went out (at most one an hour). */
+interface Store { v: 1; rows: Record<string, MirrorRow>; digestAt?: number }
 
 export interface DecideSnapshot { pending: ApprovalItem[]; decided: ApprovalItem[]; held: Record<string, { at: string }> }
 export interface TgResult { ok: boolean; status: number; result?: { message_id?: number } & Record<string, unknown>; description?: string }
@@ -57,6 +58,19 @@ export interface SyncConfig { tg: TgConfig; buttonToken: string | null; ownerId:
 const SEND_PER_TICK = 5;
 const EDIT_PER_TICK = 10;
 const HOURLY_SENDS = 30;
+const DIGEST_EVERY = 3600_000;
+
+/**
+ * 자동 처리 digest (owner 2026-11-16): what msg-autopilot approved by itself since the last line, as ONE line — never a
+ * card each. Null = nothing new.
+ */
+export function digestLine(decided: readonly ApprovalItem[], since: number, baseUrl: string): string | null {
+  const done = decided.filter((a) => a.decision?.by === AUTO_BY && a.decision.status === 'approved' && Date.parse(a.decision.at) > since);
+  if (!done.length) return null;
+  const names = done.map((a) => approvalPayload(a).title.replace(/\s+/g, ' ').slice(0, 40)).join(' · ');
+  const list = names.length > 240 ? `${names.slice(0, 239)}…` : names;
+  return `🤖 자동 처리 ${done.length}건 — ${esc(list)} · <a href="${esc(baseUrl)}">MSG에서 보기</a>`;
+}
 const EDIT_TRIES = 5;
 const LEDGER_MAX = 2 * 1024 * 1024;
 
@@ -314,9 +328,20 @@ export class TelegramDecideSync {
       else row.fails = (row.fails ?? 0) + 1;
       dirty = true;
     }
+    // 3) 자동 처리: one digest line an hour at most, of what msg-auto approved since the last one
+    if (store.digestAt === undefined || now - store.digestAt >= DIGEST_EVERY) {
+      const line = digestLine(snap.decided, store.digestAt ?? now - DIGEST_EVERY, this.o.baseUrl);
+      if (line) {
+        const res = await call(bot, 'sendMessage', { chat_id: cfg.tg.chatId, message_thread_id: thread, text: line, parse_mode: 'HTML', disable_web_page_preview: true });
+        this.record({ ts: now, topic: 'decisions', thread, kind: 'auto-digest', tag: 'auto-digest', ok: res.ok, status: res.status, op: 'send', bot, ...(res.ok ? {} : { err: res.description ?? '' }) });
+        // a failed send waits for the next hour too: the digest never becomes a stream
+        store.digestAt = now;
+        dirty = true;
+      }
+    }
     if (dirty) await this.save();
 
-    // 3) the 개요 line: same rule, same list
+    // 4) the 개요 line: same rule, same list
     const sameIds: string[] = [];
     for (const a of owner) {
       const row = store.rows[a.id];
