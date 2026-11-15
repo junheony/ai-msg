@@ -13,6 +13,7 @@ import fs from 'node:fs/promises';
 import type http from 'node:http';
 import path from 'node:path';
 import { ApprovalError, type ApprovalItem, type ApprovalsService } from './approvals';
+import { createSettleFacts, settledVerdicts, type SettleFacts } from './approvals-settled';
 import { createCardActs, isCardAction, parseCard } from './cardacts';
 import { createTabNext, type RecModel, type TabFacts } from './tabnext';
 import { runCrosspost, type CrosspostDeps } from './crosspost';
@@ -67,6 +68,8 @@ export interface ControlsDeps {
   recModel?: RecModel | null;
   /** 한눈에 「머지 승인」: the branch's head in ~/ai-msg (null = no such branch). Default: `git rev-parse --verify`. */
   branchHead?: (branch: string) => Promise<string | null>;
+  /** 지난 일 (approvals-settled.ts): later briefs and every card on disk. Default: read from `home`/jobs and `root`/approvals. */
+  settleFacts?: (pending: ApprovalItem[]) => Promise<SettleFacts>;
 }
 
 /** 한눈에 > 루프 건강: the autopilot's last 24 hours, every number counted from the same lists it sends. */
@@ -208,8 +211,15 @@ export function createControls(deps: ControlsDeps) {
     return out;
   };
 
+  // 지난 일: pending cards the owner's sessions already moved past — marked, never moved (approvals-settled.ts)
+  const settleFacts = deps.settleFacts ?? createSettleFacts({ home: deps.home, root: deps.root, now });
+  const markSettled = async (list: { pending: ApprovalItem[]; decided: ApprovalItem[] }) => {
+    const v = settledVerdicts(list.pending, await settleFacts(list.pending).catch(() => ({ briefs: [], cards: [], now: now() })));
+    return { ...list, pending: list.pending.map((a) => (v.has(a.id) ? { ...a, settled: v.get(a.id)! } : a)) };
+  };
+
   async function state() {
-    const [approvals, eng, bots, loop, weekly] = await Promise.all([deps.approvals.list().then(humanCards), engines(), deps.tasks.bots(), deps.loop ? deps.jobs.list().catch(() => undefined).then((runs) => deps.loop!.status(runs)).catch(() => null) : null, deps.weekly ? deps.weekly().catch(() => null) : null]);
+    const [approvals, eng, bots, loop, weekly] = await Promise.all([deps.approvals.list().then(markSettled).then(humanCards), engines(), deps.tasks.bots(), deps.loop ? deps.jobs.list().catch(() => undefined).then((runs) => deps.loop!.status(runs)).catch(() => null) : null, deps.weekly ? deps.weekly().catch(() => null) : null]);
     const cardView = await cards.view().catch(() => null);
     // 새는 곳 rows that only wait on an open owner decision or a set time (hold.ts), dropped once that is settled
     const waits = openWaits(await readHold(deps.root), new Set(approvals.pending.map((a) => a.id)), now());

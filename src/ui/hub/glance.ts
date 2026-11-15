@@ -19,7 +19,23 @@ export interface OwnerDecide extends Decide {
   share: OwnerShare;
   /** msg-autopilot's held branch: 「머지 승인」 releases it for the next tick. */
   branch: string | null;
+  /** One line: why this is still the owner's (no later work carried it, and what only the owner can do). */
+  why: string;
 }
+
+/** A 정하실 일 the owner's sessions already moved past, with the one-line reason. */
+export interface PastDecide extends Decide { reason: string }
+
+const SHARE_WHY: Record<OwnerShare, string> = {
+  실거래: '실제 돈이 움직여서',
+  키: '열쇠(키)를 직접 다뤄야 해서',
+  로그인: '계정 로그인은 직접 하셔야 해서',
+  삭제: '지우면 되돌리기 어려워서',
+  배포: '실제 서버에 올라가서',
+  머지: '자동 합치기가 멈추고 확인을 기다려서',
+};
+/** Every item left in 정하실 일 passed the server's checks: no later work, no newer ask, under two days. */
+const whyStill = (share: OwnerShare): string => `${SHARE_WHY[share]} 직접 정하셔야 해요. 그 뒤로 이어서 한 작업이 없어요.`;
 
 const ownerOf = (a: ApprovalItem): { share: OwnerShare; branch: string | null } | null => {
   const share = ownerShareOf(a);
@@ -35,21 +51,23 @@ const ownerOf = (a: ApprovalItem): { share: OwnerShare; branch: string | null } 
  * an agent carries on with (`auto`, shown as a number); `locked` ones are decided in their own chat, `held` the owner put
  * aside on this screen.
  */
-export function ownerDecisionsOf(ctl: ControlsState | null, held: DecideHeld): { items: OwnerDecide[]; held: ApprovalItem[]; locked: ApprovalItem[]; auto: ApprovalItem[] } | null {
+export function ownerDecisionsOf(ctl: ControlsState | null, held: DecideHeld): { items: OwnerDecide[]; held: ApprovalItem[]; locked: ApprovalItem[]; auto: ApprovalItem[]; past: PastDecide[] } | null {
   if (!ctl) return null;
   const pending = [...ctl.approvals.pending].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const items: OwnerDecide[] = [], heldOut: ApprovalItem[] = [], locked: ApprovalItem[] = [], auto: ApprovalItem[] = [];
+  const items: OwnerDecide[] = [], heldOut: ApprovalItem[] = [], locked: ApprovalItem[] = [], auto: ApprovalItem[] = [], past: PastDecide[] = [];
   for (const a of pending) {
     if (a.locked) { locked.push(a); continue; }
     const own = a.autopilot ? null : ownerOf(a);
     if (!own) { auto.push(a); continue; }
+    // 지난 일: the owner's sessions already moved past it (server approvals-settled.ts) — the card is kept, only not asked here
+    if (a.settled) { past.push({ ...decideOf(a), reason: a.settled.reason }); continue; }
     if (held[a.id]) { heldOut.push(a); continue; }
-    items.push({ ...decideOf(a), ...own, weighty: decideOf(a).weighty || own.share !== '로그인' });
+    items.push({ ...decideOf(a), ...own, weighty: decideOf(a).weighty || own.share !== '로그인', why: whyStill(own.share) });
   }
   // ALL-TABS 개요 P0-1: the weightiest kind first (실거래 before a merge), newest first within a kind — the pinned card is
   // the one the headline points at
   items.sort((x, y) => OWNER_SHARES.indexOf(x.share) - OWNER_SHARES.indexOf(y.share));
-  return { items, held: heldOut, locked, auto };
+  return { items, held: heldOut, locked, auto, past };
 }
 
 export interface ResultRow { key: string; runId: string; text: string; sub: string | null; at: string; canNext: boolean; partial: boolean }

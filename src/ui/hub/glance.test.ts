@@ -31,7 +31,17 @@ describe('한눈에 > 오너 결정 필요', () => {
     expect(d.locked.map((a) => a.id)).toEqual(['quant']);
     expect(d.auto.map((a) => a.id)).toEqual(['agentmerge', 'nexus', 'law', 'shipping']);
     // every pending card is in exactly one bucket
-    expect(d.items.length + d.held.length + d.locked.length + d.auto.length).toBe(pending.length);
+    expect(d.items.length + d.held.length + d.locked.length + d.auto.length + d.past.length).toBe(pending.length);
+  });
+
+  it('a card the server marked settled goes to 지난 일 with its reason, never also to 정하실 일; the rest say why they stay', () => {
+    const settled = { by: 'later-work' as const, reason: '그 뒤 다른 작업이 이어서 다뤘어요 · 서울 IOC 수익 최적화' };
+    const d = ownerDecisionsOf(ctl([...pending.slice(0, 2).map((a, i) => (i === 0 ? { ...a, settled } : a)), ...pending.slice(2)]), {})!;
+    expect(d.past.map((x) => [x.item.id, x.reason])).toEqual([['login', settled.reason]]);
+    expect(d.items.map((x) => x.item.id)).toEqual(['disk', 'restart', 'held']);
+    expect(d.items.every((x) => x.why.length > 0 && !/[a-z_]{3,}/.test(x.why))).toBe(true);
+    const line = glanceHeadline({ decide: d.items.length, first: firstShareOf(d.items), stalled: 0, results: 0, moving: 0 });
+    expect(line).toContain(`정하실 일 ${d.items.length}건`);
   });
 
   it('the headline number is the length of the list under it', () => {

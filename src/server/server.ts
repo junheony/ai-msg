@@ -1,4 +1,5 @@
 import { liveBuildId } from './buildId';
+import { setNetDefaults } from './netDefaults';
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -151,6 +152,8 @@ export type ListenInfo = { port: number; addresses: string[]; tokenFile: string;
 export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: ListenInfo) => void } = {}): Promise<void> {
   // When this process started: code edited later is what a restart would bring in.
   const startedAt = Date.now() - Math.round(process.uptime() * 1000);
+  // before anything connects out: a 230 ms IPv4 handshake must not fall back to IPv6 (netDefaults.ts)
+  setNetDefaults();
   const cfg = o.cfg ?? loadConfig();
   const addresses = bindAddresses(os.networkInterfaces(), { loopbackOnly: cfg.loopbackOnly, tailscaleIps: tailscaleIPv4s() });
   // DECK_SUPERVISED / DECK_SUPERVISOR can be inherited by anything the server's tree starts: the manager's own markers and

@@ -83,6 +83,8 @@ export interface ApprovalItem extends ApprovalRequest {
   autopilot?: string;
   /** human.ts: what the owner reads (the raw title/detail/from/pr stay for 자세히(에이전트용)). */
   humanBy?: 'model' | 'rule';
+  /** 지난 일: the owner's sessions already moved past it (approvals-settled.ts). The card itself is still pending. */
+  settled?: { by: 'later-work' | 'newer-card' | 'age'; reason: string; job?: string };
 }
 
 export const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;

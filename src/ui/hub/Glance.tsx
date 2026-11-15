@@ -81,7 +81,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
     return (
       <li key={d.item.id} className={`gl-own${pinned ? ' pinned' : ''}`} data-decide={d.item.id}>
         <span className="gl-share" data-share={d.share}>{d.share}</span>
-        <p className="gl-own-t">{!oneWho && <b>{d.who}</b>}{!oneWho && ' '}{d.text}<span className="gl-at"> · {relTime(d.item.createdAt, now)}</span></p>
+        <p className="gl-own-t">{!oneWho && <b>{d.who}</b>}{!oneWho && ' '}{d.text}<span className="gl-at"> · {relTime(d.item.createdAt, now)}</span><span className="gl-why" data-testid="gl-why">{d.why}</span></p>
         <span className="gl-acts">
           {pinned ? approveBtn(d) : <button type="button" className="cb-btn" data-glance-act="review" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>보기</button>}
           {api && <button type="button" className="gl-link quiet" data-glance-act="hold" onClick={() => hold(d.item.id)}>보류</button>}
@@ -150,6 +150,14 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
               {decide.held.length > 0 && <span>보류 <b>{decide.held.length}</b>건 <button type="button" className="gl-link" onClick={onUnhold}>다시 꺼내기</button></span>}
               {st && <button type="button" className="gl-link" onClick={onOpenInbox}>승인함 전체</button>}
             </p>
+            {decide.past.length > 0 && (
+              <details className="gl-fold gl-past" data-testid="gl-past">
+                <summary>지난 일 <b>{decide.past.length}</b>건 · 대화와 작업에서 이미 다뤄 여기서 뺐어요</summary>
+                <ul className="gl-past-list">{decide.past.map((d) => (
+                  <li key={d.item.id}><span className="gl-past-t">{d.text}<span className="gl-at"> · {relTime(d.item.createdAt, now)}</span></span><span className="gl-quiet">{d.reason}</span></li>
+                ))}</ul>
+              </details>
+            )}
           </>
         )}
       </div>
