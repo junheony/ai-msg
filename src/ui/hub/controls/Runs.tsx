@@ -26,6 +26,13 @@ export function fmtElapsed(ms: number | null): string {
   return `${Math.floor(h / 24)}일 ${h % 24}시간`;
 }
 
+const ADVISOR_NAME: Record<string, string> = { fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet' };
+/** 조언자 호출 한 줄: "3번 · Fable 3번" (실패가 있으면 "· 실패 1번"). */
+export function advisorLine(a: NonNullable<RunItem['advisor']>): string {
+  const by = Object.entries(a.byModel).map(([m, n]) => `${ADVISOR_NAME[m] ?? m} ${n}번`).join(' · ');
+  return [`${a.calls}번`, by, a.failed ? `실패 ${a.failed}번` : ''].filter(Boolean).join(' · ');
+}
+
 /** The log tail (newest at the bottom, scrolled there) or REPORT.md rendered, in a sheet over the hub. */
 export function RunViewer({ run, what, onClose }: { run: RunItem; what: 'log' | 'report'; onClose: () => void }) {
   const ctl = useCtl()!;
@@ -159,6 +166,7 @@ function RunRow({ run, now, onView, onAsk }: { run: RunItem; now: number; onView
           <div><dt>작업 폴더</dt><dd><code>{run.path}</code></dd></div>
           {run.cwd && run.cwd !== run.path && <div><dt>작업 위치</dt><dd><code>{run.cwd}</code></dd></div>}
           <div><dt>엔진</dt><dd>{run.engine ? ENGINE_LABEL[run.engine] : '—'}{run.account && run.engine === 'claude' ? ` ${run.account}` : ''}</dd></div>
+          {run.advisor && <div><dt>조언</dt><dd>{advisorLine(run.advisor)}</dd></div>}
           <div><dt>보고</dt><dd>{run.status ?? (run.alive ? '아직 없음' : '보고 없음')}{run.limitHit ? ' · 한도 도달' : ''}</dd></div>
           <div><dt>ID</dt><dd><code>{run.id}</code>{run.pids.length > 0 && <> · PID {run.pids.map((p) => p.pid).join(', ')}</>}{run.launchedByMsg ? ' · MSG 가 시작' : ''}</dd></div>
         </dl>

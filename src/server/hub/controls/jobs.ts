@@ -30,6 +30,43 @@ export class JobError extends Error { constructor(readonly status: number, messa
 export const RULES_MARKER = '<!-- msg:rules -->';
 export const MAX_BRIEF = 20_000;
 
+/**
+ * 조언자(advisor) 방식 (owner, 2026-11-15 10:38 "Fable advisor 방식 MSG 전체에 적용해"): Fable only advises — a plan, a
+ * mid-way check and a final check (`~/.local/bin/fable-advise`, ~3 calls a job, each on a short input) — while the cheaper
+ * model the job runs on writes the code. A job that asks for Fable runs on Opus with Fable as its advisor. The server's
+ * MSG_ADVISOR=none turns it off (no header, no rules, the model as asked).
+ */
+export const ADVISOR_MARKER = '<!-- msg:advisor -->';
+export const ADVISOR_END = '<!-- /msg:advisor -->';
+export type AdvisorMode = 'fable' | 'opus' | 'none';
+export const advisorMode = (env: NodeJS.ProcessEnv): AdvisorMode => (env.MSG_ADVISOR === 'none' || env.MSG_ADVISOR === 'opus' ? env.MSG_ADVISOR : 'fable');
+/** The three policy lines at the very top of every BRIEF.md. */
+export function advisorHeader(mode: AdvisorMode): string {
+  if (mode === 'none') return '';
+  return [
+    ADVISOR_MARKER,
+    `> 정책 1. ${mode === 'fable' ? 'Fable' : 'Opus'} 은 조언자(advisor)로만 쓴다 — 코드·파일은 이 잡의 실행 모델(Sonnet/Opus/Codex)이 직접 쓴다.`,
+    '> 정책 2. 조언은 잡 하나에 약 3번: 계획 → 중간 검토 → 최종 검토. 매번 짧은 입력(브리프 요지, diff 요약, 테스트 끝줄)만 보낸다.',
+    '> 정책 3. Fable 한도가 차면 조언자는 Opus 로 내려 계속한다 — 조언이 실패해도 일을 멈추지 않는다.',
+    ADVISOR_END,
+    '',
+  ].join('\n');
+}
+/** The advisor rules in the footer: when and how to call `fable-advise`, and the REPORT line. */
+export function advisorFooter(jobDir: string, home: string, mode: AdvisorMode): string[] {
+  if (mode === 'none') return [];
+  const j = tilde(home, jobDir);
+  return [
+    '',
+    '## 조언자 호출 (정책: 계획·중간·최종 3번, 짧은 입력만)',
+    `- 시작할 때: \`sed -n '1,80p' ${j}/BRIEF.md | fable-advise plan\` → 나온 계획을 따른다.`,
+    '- 절반쯤 됐을 때 한 번: `{ echo "<브리프 요지 3줄>"; git diff --stat main... 2>/dev/null | tail -30; git log --oneline -5; echo "<막힌 점>"; } | fable-advise mid` → 첫 줄이 `방향 수정` 이면 고친다.',
+    '- REPORT 를 닫기 전에: `{ echo "<요구 목록>"; git diff --stat main... | tail -30; echo "<테스트 끝줄>"; } | fable-advise final` → 첫 줄 `FIX` 면 지적만 고치고 다시 부르지 않는다(최대 1번 더).',
+    `- 조언 호출 기록은 \`${j}/advisor.jsonl\` 에 자동으로 남는다(지우지 않는다). 조언이 비거나 실패해도 멈추지 말고 계속한다. 파일 전체·로그 전체를 넣지 않는다.`,
+    '- REPORT 에 `조언: 계획/중간/최종 <횟수>번 (<모델>)` 한 줄.',
+  ];
+}
+
 /** Runs after the job folder and BRIEF.md exist and before the worker starts; gets the absolute job folder. */
 export type BeforeStart = (jobDir: string) => Promise<void>;
 
@@ -83,6 +120,8 @@ export interface MsgJobMeta {
   model?: ClaudeModel;
   /** Why the model is not the one asked for (`Fable 100% 사용 → Opus`). */
   modelNote?: string;
+  /** The advisor this job was told to use (none = the policy was off). */
+  advisor?: AdvisorMode;
   /** 다음 작업: the finished run this one continues. */
   nextOf?: string;
   /** 자기개선 루프: the chain this run belongs to (the first run's id) and how many loop steps deep it is. */
@@ -100,6 +139,8 @@ export type RunSource = 'msg' | 'grok' | 'worktree' | 'design' | 'activity';
 export type RunRoot = 'jobs' | 'wt' | 'design' | 'act';
 export interface RunPid { pid: number; alive: boolean; source: 'msg' | 'pidfile'; file: string; stoppable: boolean; why: string | null }
 export interface RunItem {
+  /** 조언자 호출: advisor.jsonl in the job folder; absent when there is none. */
+  advisor?: AdvisorUse;
   id: string;
   root: RunRoot;
   name: string;
@@ -195,7 +236,7 @@ export function stepsFooter(jobDir: string, cwd: string, home: string): string[]
   ];
 }
 
-export function rulesFooter(jobDir: string, cwd: string, home: string, brief = ''): string {
+export function rulesFooter(jobDir: string, cwd: string, home: string, brief = '', advisor: AdvisorMode = advisorMode(process.env)): string {
   return [
     '',
     RULES_MARKER,
@@ -215,13 +256,32 @@ export function rulesFooter(jobDir: string, cwd: string, home: string, brief = '
     '  - `스크린샷: <경로>` (UI 를 바꿨으면 마지막 커밋을 빌드한 뒤) 또는 `스크린샷: 없음`',
     '  - `남긴 프로세스: 없음` 또는 PID·이유. 승인함에 올렸으면 `승인 대기: <id>`',
     `- 테스트·빌드 출력 원문은 \`${tilde(home, jobDir)}/evidence/<이름>.txt\` 로 저장한다 (채점자가 끝줄을 직접 읽는다).`,
+    ...advisorFooter(jobDir, home, advisor),
     ...(isUiWork(brief) ? ['', ...designerFooter(jobDir, home)] : []),
     ...(touchesScreen(briefOnly(brief)) ? screenFooter(jobDir, home) : []),
     '',
   ].join('\n');
 }
 
-export const briefOnly = (text: string): string => { const i = text.indexOf(RULES_MARKER); return (i >= 0 ? text.slice(0, i) : text).trim(); };
+export const briefOnly = (text: string): string => { const i = text.indexOf(RULES_MARKER); return stripAdvisorHeader(i >= 0 ? text.slice(0, i) : text).trim(); };
+const stripAdvisorHeader = (text: string): string => { const a = text.indexOf(ADVISOR_MARKER), b = text.indexOf(ADVISOR_END); return a >= 0 && b > a ? text.slice(0, a) + text.slice(b + ADVISOR_END.length) : text; };
+
+/** advisor.jsonl → calls per model (a failed Fable try that fell back to Opus counts as one call). */
+export interface AdvisorUse { calls: number; byModel: Record<string, number>; stages: string[]; failed: number }
+export function advisorUse(text: string): AdvisorUse | null {
+  const u: AdvisorUse = { calls: 0, byModel: {}, stages: [], failed: 0 };
+  for (const l of text.split('\n')) {
+    if (!l.trim()) continue;
+    let r: { stage?: unknown; model?: unknown; ok?: unknown };
+    try { r = JSON.parse(l) as typeof r; } catch { continue; }
+    if (typeof r.model !== 'string' || r.model === 'none') continue;
+    u.calls++;
+    if (r.ok !== true) { u.failed++; continue; }
+    u.byModel[r.model] = (u.byModel[r.model] ?? 0) + 1;
+    if (typeof r.stage === 'string') u.stages.push(r.stage);
+  }
+  return u.calls ? u : null;
+}
 
 export function agentPrompt(jobDir: string, cwd: string): string {
   return `Read ${jobDir}/BRIEF.md and carry it out completely. Work in ${cwd}. When finished write ${jobDir}/REPORT.md (short Korean summary on top) whose last line is "STATUS: DONE" or "STATUS: BLOCKED: <reason>".`;
@@ -429,7 +489,7 @@ export function createJobs(deps: JobsDeps) {
   }
 
   async function runItem(root: RunRoot, name: string, dir: string): Promise<RunItem | null> {
-    const [brief, report, acct, meta, logM, reportM, briefM, dirM, progM] = await Promise.all([
+    const [brief, report, acct, meta, logM, reportM, briefM, dirM, progM, advLog] = await Promise.all([
       readText(path.join(dir, 'BRIEF.md'), 16 * 1024).then(async (t) => t ?? (await firstBrief(dir))),
       readText(path.join(dir, 'REPORT.md')),
       readText(path.join(dir, 'account.txt'), 64),
@@ -439,7 +499,9 @@ export function createJobs(deps: JobsDeps) {
       mtime(path.join(dir, 'BRIEF.md')),
       mtime(dir),
       mtime(path.join(dir, 'PROGRESS.md')),
+      readText(path.join(dir, 'advisor.jsonl'), 64 * 1024),
     ]);
+    const advisor = advLog ? advisorUse(advLog) : null;
     const workM = root === 'jobs' ? await workMoved(dir) : null;
     if (brief === null && report === null && logM === null && !meta) return null;
     const title = (meta?.title ?? (brief ? /^#\s+(.+)$/m.exec(brief)?.[1] : null) ?? name).trim().slice(0, 160);
@@ -479,6 +541,7 @@ export function createJobs(deps: JobsDeps) {
       reason: st.kind === 'blocked' || st.kind === 'partial' ? (() => { const t = statusReason(st.status); return t ? redact(t, secrets) : null; })() : null,
       summary: report ? (() => { const t = reportSummary(report); return t ? redact(t, secrets) : null; })() : null,
       loop: meta?.loop ?? null,
+      ...(advisor ? { advisor } : {}),
     };
   }
 
@@ -534,11 +597,15 @@ export function createJobs(deps: JobsDeps) {
     const evidenceSource = o.loop?.fix ? o.loop.from : o.rerunOf;
     if (evidenceSource) await importJobEvidence(resolveRun(evidenceSource).dir, jobDir);
     const heading = /^#\s/m.test(o.brief) ? '' : `# ${o.title}\n\n`;
-    await fs.writeFile(path.join(jobDir, 'BRIEF.md'), heading + o.brief.trim() + '\n' + rulesFooter(jobDir, cwd, home, o.brief), { mode: 0o644 });
+    const advisor = advisorMode(deps.env ?? process.env);
+    await fs.writeFile(path.join(jobDir, 'BRIEF.md'), advisorHeader(advisor) + heading + o.brief.trim() + '\n' + rulesFooter(jobDir, cwd, home, o.brief, advisor), { mode: 0o644 });
     let account: string = o.engine;
     let model: ClaudeModel | undefined;
     let modelNote: string | null = null;
     const env = jobEnv(deps.env ?? process.env);
+    env.MSG_JOB_DIR = jobDir;
+    env.MSG_ADVISOR = advisor;
+    if (advisor !== 'fable') env.ADVISOR_MODEL = advisor;
     if (o.engine === 'claude') {
       const a = await pickClaude();
       const acct: ClaudeAccount = isClaudeAccount(a) ? a : 'b';
@@ -546,7 +613,10 @@ export function createJobs(deps: JobsDeps) {
       env.CLAUDE_CONFIG_DIR = path.join(home, CLAUDE_ACCOUNTS[acct]);
       // the model asked for, else the one the brief names (`-m fable`), else Sonnet; a named Fable on a seat whose Fable
       // is spent → Opus on the same seat (engines.seatModel)
-      ({ model, note: modelNote } = seatModel(o.model ?? explicitModel(o.brief) ?? DEFAULT_HUB_MODEL, await fablePct(acct).catch(() => null)));
+      const wanted = o.model ?? explicitModel(o.brief) ?? DEFAULT_HUB_MODEL;
+      // 조언자 방식: Fable only advises — a job that asks for Fable writes its code on Opus
+      if (wanted === 'fable' && advisor !== 'none') { model = 'opus'; modelNote = 'Fable 은 조언만 → 실행 Opus'; }
+      else ({ model, note: modelNote } = seatModel(wanted, await fablePct(acct).catch(() => null)));
     }
     await fs.writeFile(path.join(jobDir, 'account.txt'), account + '\n');
     // the caller's last word before the worker exists (the loop's 작업 전 검사). Awaited, so it ends before the worker starts;
@@ -554,7 +624,7 @@ export function createJobs(deps: JobsDeps) {
     if (o.beforeStart) await o.beforeStart(jobDir).catch(() => undefined);
     const pid = await spawnDetached(engineArgv(home, o.engine, agentPrompt(jobDir, cwd), model), { cwd, env, logFile: path.join(jobDir, 'run.log') });
     const info = await proc(pid);
-    const meta: MsgJobMeta = { launchedBy: 'msg', engine: o.engine, account, mode: o.mode, title: o.title, cwd, brief: o.brief.trim(), pid, procStart: info?.startTime ?? null, startedAt: new Date(now()).toISOString(), ...(model ? { model } : {}), ...(modelNote ? { modelNote } : {}), ...(o.rerunOf ? { rerunOf: o.rerunOf } : {}), ...(o.nextOf ? { nextOf: o.nextOf } : {}), ...(o.loop ? { loop: o.loop } : {}), ...(worktree ? { worktree } : {}) };
+    const meta: MsgJobMeta = { launchedBy: 'msg', engine: o.engine, account, mode: o.mode, title: o.title, cwd, brief: o.brief.trim(), pid, procStart: info?.startTime ?? null, startedAt: new Date(now()).toISOString(), ...(model ? { model } : {}), ...(modelNote ? { modelNote } : {}), advisor, ...(o.rerunOf ? { rerunOf: o.rerunOf } : {}), ...(o.nextOf ? { nextOf: o.nextOf } : {}), ...(o.loop ? { loop: o.loop } : {}), ...(worktree ? { worktree } : {}) };
     await fs.writeFile(path.join(jobDir, 'msg-job.json'), JSON.stringify(meta, null, 2) + '\n', { mode: 0o600 });
     await fs.writeFile(path.join(jobDir, 'pid.txt'), `${pid}\n`);
     const run = await runItem('jobs', path.basename(jobDir), jobDir);
