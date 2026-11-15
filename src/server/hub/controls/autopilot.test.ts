@@ -795,6 +795,18 @@ describe('autopilot 자동 승인', () => {
       expect((await readMarks(s.root)).owner!['g1']).toBe('MSG 배포 루프가 맡지 않은 브랜치 (작업 폴더·끝난 기록이 없거나 잠김)');
     });
 
+    it('a held branch (보류 mark): its auto cards are the owner\'s with the hold, not left 자동 승인 대기', async () => {
+      const calls: string[] = [];
+      const { s, ap, decided } = await mk('src/ui/hub/Glance.tsx', calls, [other('b1', '머지 대기 4.5시간: feat/h', '/w/ai-msg-h', 'feat/h')]);
+      await fs.mkdir(path.join(s.root, 'autopilot'), { recursive: true });
+      await fs.writeFile(path.join(s.root, 'autopilot', 'hold.json'), JSON.stringify({ branches: { 'feat/h': '오너 승인 대기' } }));
+      await ap.tick();
+      expect(decided).toEqual([]);
+      const m = await readMarks(s.root);
+      expect(m.approvals['b1']).toMatch(/보류 —/);
+      expect(m.owner!['b1']).toMatch(/^MSG 배포 루프가 보류함 \(/);
+    });
+
     it('the switch off: held as before', async () => {
       const calls: string[] = [];
       const { s, ap, decided } = await mk('src/ui/hub/Glance.tsx', calls);

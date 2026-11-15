@@ -53,18 +53,26 @@ const whyStill = (share: OwnerShare, a: ApprovalItem): string => `${SHARE_WHY[sh
  * an agent carries on with (`auto`, shown as a number); `locked` ones are decided in their own chat, `held` the owner put
  * aside on this screen.
  */
-export function ownerDecisionsOf(ctl: ControlsState | null, held: DecideHeld, nowMs: number = Date.now()): { items: OwnerDecide[]; held: ApprovalItem[]; locked: ApprovalItem[]; auto: AutoRow[]; past: PastDecide[] } | null {
+export function ownerDecisionsOf(ctl: ControlsState | null, held: DecideHeld, nowMs: number = Date.now()): { items: OwnerDecide[]; held: ApprovalItem[]; locked: ApprovalItem[]; auto: AutoRow[]; agents: AutoRow[]; past: PastDecide[] } | null {
   if (!ctl) return null;
   const pending = [...ctl.approvals.pending].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   // 보류 is kept on the server (approvals-held.json) so Telegram reads it too; this browser's own list only fills the gap
   // until the next refresh
   const heldAll: Readonly<Record<string, unknown>> = { ...held, ...(ctl.approvals.held ?? {}) };
-  const items: OwnerDecide[] = [], heldOut: ApprovalItem[] = [], locked: ApprovalItem[] = [], auto: AutoRow[] = [], past: PastDecide[] = [];
+  const items: OwnerDecide[] = [], heldOut: ApprovalItem[] = [], locked: ApprovalItem[] = [], auto: AutoRow[] = [], agents: AutoRow[] = [], past: PastDecide[] = [];
   // one rule with the Telegram mirror (shared/decide-rule.ts): what is listed here is what 6344 shows
   for (const a of pending) {
     const b = decideBucketOf(a, heldAll);
     if (b.bucket === 'locked') { locked.push(a); continue; }
-    if (b.bucket === 'auto' || !b.share) { auto.push({ ...decideOf(a), line: a.autoOk ? `자동 승인 대기 · ${a.autoOk}` : '에이전트가 이어서 해요' }); continue; }
+    if (b.bucket === 'auto' || !b.share) {
+      // 자동 처리 is only what MSG does by itself: a 자동 승인 card, or a merge msg-autopilot is shipping (its 보류 mark
+      // waits on someone, so it is not). The rest of the bucket is another agent's, listed apart so neither reads as the other.
+      const ap = a.autopilot && !/보류/.test(a.autopilot) ? a.autopilot.replace(/^msg-autopilot:\s*/, '') : null;
+      if (a.autoOk) auto.push({ ...decideOf(a), line: `자동 승인 대기 · ${a.autoOk}` });
+      else if (ap) auto.push({ ...decideOf(a), line: ap });
+      else agents.push({ ...decideOf(a), line: '에이전트가 이어서 해요' });
+      continue;
+    }
     // 지난 일: the owner's sessions already moved past it (server approvals-settled.ts) — the card is kept, only not asked here
     if (b.bucket === 'past') { past.push({ ...decideOf(a), reason: a.settled!.reason }); continue; }
     if (b.bucket === 'held') { heldOut.push(a); continue; }
@@ -79,7 +87,7 @@ export function ownerDecisionsOf(ctl: ControlsState | null, held: DecideHeld, no
     if (!dd || dd.by !== AUTO_BY || dd.status !== 'approved' || nowMs - Date.parse(dd.at) > 86400_000) continue;
     past.push({ ...decideOf(a), reason: `자동 처리 · ${dd.result || '승인됨'}` });
   }
-  return { items, held: heldOut, locked, auto, past };
+  return { items, held: heldOut, locked, auto, agents, past };
 }
 
 export interface TgSyncLine {

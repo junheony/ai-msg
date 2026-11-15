@@ -29,9 +29,10 @@ describe('한눈에 > 오너 결정 필요', () => {
     expect(d.items.find((x) => x.item.id === 'held')!.branch).toBe('fix/entry-cards-paperbook-1115');
     expect(d.held.map((a) => a.id)).toEqual(['disk']);
     expect(d.locked.map((a) => a.id)).toEqual(['quant']);
-    expect(d.auto.map((a) => a.item.id)).toEqual(['agentmerge', 'nexus', 'law', 'shipping']);
+    expect(d.auto.map((a) => a.item.id)).toEqual(['shipping']);
+    expect(d.agents.map((a) => a.item.id)).toEqual(['agentmerge', 'nexus', 'law']);
     // every pending card is in exactly one bucket
-    expect(d.items.length + d.held.length + d.locked.length + d.auto.length + d.past.length).toBe(pending.length);
+    expect(d.items.length + d.held.length + d.locked.length + d.auto.length + d.agents.length + d.past.length).toBe(pending.length);
   });
 
   it('a card the server marked settled goes to 지난 일 with its reason, never also to 정하실 일; the rest say why they stay', () => {
@@ -66,7 +67,8 @@ describe('한눈에 > 오너 결정 필요', () => {
   it('a 머지 승인 필요 card from anyone but msg-autopilot is not a held branch', () => {
     const d = ownerDecisionsOf(ctl([appr({ id: 'x', from: 'some-bot', kind: 'pr-merge', title: '머지 승인 필요: fix/a' })]), {})!;
     expect(d.items).toEqual([]);
-    expect(d.auto.map((a) => a.item.id)).toEqual(['x']);
+    expect(d.auto).toEqual([]);
+    expect(d.agents.map((a) => a.item.id)).toEqual(['x']);
   });
 
   it('자동 처리 N건 is the list under it: the same rows, each with one line; 자동 승인 cards leave 정하실 일', () => {
@@ -74,9 +76,20 @@ describe('한눈에 > 오너 결정 필요', () => {
     expect(d.items.map((x) => x.item.id)).not.toContain('auto1');
     const a = d.auto.find((x) => x.item.id === 'auto1')!;
     expect(a.line).toBe('자동 승인 대기 · 머지 (테스트·빌드 통과 후)');
-    expect(d.auto.find((x) => x.item.id === 'agentmerge')!.line).toBe('에이전트가 이어서 해요');
+    // another agent's card is not MSG's own 자동 처리: listed apart, so the count is only what MSG does by itself
+    expect(d.auto.find((x) => x.item.id === 'agentmerge')).toBeUndefined();
+    expect(d.agents.find((x) => x.item.id === 'agentmerge')!.line).toBe('에이전트가 이어서 해요');
     expect(new Set(d.auto.map((x) => x.item.id)).size).toBe(d.auto.length);
-    expect(d.items.length + d.held.length + d.locked.length + d.auto.length + d.past.length).toBe(pending.length + 1);
+    expect(d.items.length + d.held.length + d.locked.length + d.auto.length + d.agents.length + d.past.length).toBe(pending.length + 1);
+  });
+
+  it('a merge msg-autopilot ships is 자동 처리 with its line; one it holds (보류) waits on someone, so it is not', () => {
+    const d = ownerDecisionsOf(ctl([
+      appr({ id: 'ship', from: 'some-bot', kind: 'pr-merge', title: '머지 승인 필요: fix/a', autopilot: 'msg-autopilot: 자동 승인 — 테스트·빌드 후 머지' }),
+      appr({ id: 'hold', from: 'some-bot', kind: 'pr-merge', title: '머지 승인 필요: fix/b', autopilot: 'msg-autopilot: 보류 — BRIEF "머지 금지"' }),
+    ]), {})!;
+    expect(d.auto.map((x) => [x.item.id, x.line])).toEqual([['ship', '자동 승인 — 테스트·빌드 후 머지']]);
+    expect(d.agents.map((x) => x.item.id)).toEqual(['hold']);
   });
 
   it('자동 승인으로 끝낸 일 of the last 24h is in 지난 일 with its result, once; an owner\'s decision or an older one is not', () => {

@@ -746,10 +746,13 @@ export function createAutopilot(d: AutopilotDeps) {
         }
       }
       // 자동 승인: an ai-msg card this loop did not take (no worktree, no finished run, locked) is not left reading
-      // 「자동 승인 대기」 with nothing acting on it — it is the owner's, with the reason
+      // 「자동 승인 대기」 with nothing acting on it — it is the owner's, with the reason. A 보류 mark (the job's BRIEF·REPORT
+      // says 머지 금지·오너 승인) is not taken either: it waits on the owner, so it is listed as the owner's
       if (autoOn) for (const a of pending) {
-        if (!a.autoOk || a.locked || a.hook || !shipsHere(a) || closed.has(a.id) || marks.owner![a.id] || marks.approvals[a.id] || st.auto?.[a.id]) continue;
-        marks.owner![a.id] = 'MSG 배포 루프가 맡지 않은 브랜치 (작업 폴더·끝난 기록이 없거나 잠김)';
+        const mark = marks.approvals[a.id];
+        const heldMark = !!mark && /보류 —/.test(mark);
+        if (!a.autoOk || a.locked || a.hook || !shipsHere(a) || closed.has(a.id) || marks.owner![a.id] || (mark && !heldMark) || st.auto?.[a.id]) continue;
+        marks.owner![a.id] = heldMark ? `MSG 배포 루프가 보류함 (${mark!.replace(/^msg-autopilot:\s*보류 —\s*/, '')})` : 'MSG 배포 루프가 맡지 않은 브랜치 (작업 폴더·끝난 기록이 없거나 잠김)';
       }
       // other repos: one approval, never a merge
       for (const [dir, run] of doneByDir) {

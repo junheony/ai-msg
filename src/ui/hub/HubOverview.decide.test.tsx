@@ -54,7 +54,9 @@ describe('한눈에: 헤드라인 숫자와 오너 결정 목록', () => {
     expect(screen.getByTestId('gl-say').textContent).toBe(`정하실 일 ${rows.length}건, 로그인 1건부터 보세요`);
     expect(screen.getByTestId('gl-say').nextElementSibling).toBe(screen.getByTestId('gl-decide'));
     // the rest is a count, never a second list
-    expect(screen.getByTestId('gl-tally').textContent).toContain('자동 처리 3건');
+    // agents' cards are not MSG's own 자동 처리: they are counted apart
+    expect(screen.getByTestId('gl-tally').textContent).toContain('자동 처리 0건');
+    expect(screen.getByTestId('gl-tally').textContent).toContain('다른 에이전트 몫 3건');
     expect(screen.getByTestId('gl-tally').textContent).toContain('해당 채팅에서 정함 1건');
     // no id, path or branch on the line itself
     expect(rows[2]!.querySelector('.gl-own-t')!.textContent).not.toContain('fix/entry-cards-1115');
@@ -76,7 +78,9 @@ describe('한눈에: 헤드라인 숫자와 오너 결정 목록', () => {
     await home(ctlApi(AUTO));
     expect(screen.getByTestId('gl-say').textContent).toBe('정하실 일도, 멈춘 작업도 없어요');
     expect(screen.getByTestId('gl-decide').querySelectorAll('[data-decide]').length).toBe(0);
-    expect(screen.getByTestId('gl-tally').textContent).toContain('자동 처리 3건');
+    // agents' cards are not MSG's own 자동 처리: they are counted apart
+    expect(screen.getByTestId('gl-tally').textContent).toContain('자동 처리 0건');
+    expect(screen.getByTestId('gl-tally').textContent).toContain('다른 에이전트 몫 3건');
   });
 
   it('루프 건강 shows the lengths of the server\'s lists; branch names only in the fold', async () => {

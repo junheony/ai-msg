@@ -230,6 +230,12 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
                   <ul className="gl-past-list">{decide.auto.map(autoRow)}</ul>
                 </details>
               )}
+              {decide.agents.length > 0 && (
+                // 다른 에이전트 몫: open cards MSG does not do by itself and that are not the owner's six kinds
+                <details className="gl-fold gl-auto" data-testid="gl-agents"><summary>다른 에이전트 몫 <b>{decide.agents.length}</b>건</summary>
+                  <ul className="gl-past-list">{decide.agents.map(autoRow)}</ul>
+                </details>
+              )}
               {decide.locked.length > 0 && <span>해당 채팅에서 정함 <b>{decide.locked.length}</b>건</span>}
               {decide.held.length > 0 && <span>보류 <b>{decide.held.length}</b>건 <button type="button" className="gl-link" onClick={unhold}>다시 꺼내기</button></span>}
               {st && <button type="button" className="gl-link" onClick={onOpenInbox}>승인함 전체</button>}
