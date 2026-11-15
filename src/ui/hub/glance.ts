@@ -14,6 +14,8 @@ export const GLANCE_DAY_MS = 86_400_000;
 export const STALL_MS = 30 * 60_000;
 /** Owner decisions shown before the fold. */
 export const GLANCE_DECIDE_MAX = 4;
+/** 지난 일 rows shown before 나머지 N건 (folded by default). */
+export const GLANCE_PAST_SHOWN = 3;
 
 export interface OwnerDecide extends Decide {
   share: OwnerShare;

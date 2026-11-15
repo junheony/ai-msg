@@ -10,8 +10,8 @@
 .nx-head .nx-hd { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .nx-head .nx-hd i { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); opacity: .6; }
 .nx-head .nx-hd.ok i { background: var(--hub-ok); opacity: 1; } .nx-head .nx-hd.bad i { background: var(--hub-bad); opacity: 1; } .nx-head .nx-hd.warn i { background: var(--hub-warn); opacity: 1; }
-.nx-head .nx-sys { color: var(--faint); font-size: var(--fs-2xs, 11px); text-decoration: none; } .nx-head .nx-sys:hover { color: var(--muted); text-decoration: underline; }
-.nx-head .nx-lag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px; background: var(--hub-warn-soft); color: var(--hub-warn); font-size: var(--fs-2xs, 11px); font-weight: 700; white-space: nowrap; } /* 홈 스냅샷 지연 — 빨강 아님(2026-11-10) */
+.nx-head .nx-sys { color: var(--faint); font-size: var(--fs-2xs, 13px); text-decoration: none; } .nx-head .nx-sys:hover { color: var(--muted); text-decoration: underline; }
+.nx-head .nx-lag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px; background: var(--hub-warn-soft); color: var(--hub-warn); font-size: var(--fs-2xs, 12px); font-weight: 700; white-space: nowrap; } /* 홈 스냅샷 지연 — 빨강 아님(2026-11-10) */
 .nx-head .nx-clock { font-family: var(--mono); }
 
 

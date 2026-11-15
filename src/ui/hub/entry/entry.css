@@ -83,7 +83,7 @@
 .en-band-tip { position: absolute; left: 8px; padding: 1px 6px; border-radius: 4px; font-family: var(--hub-font); font-size: var(--fs-2xs); font-weight: 600; line-height: 1.35; white-space: nowrap; color: var(--fg-strong); background: color-mix(in srgb, var(--bg-raised) 92%, transparent); border: 1px solid var(--glass-line); }
 .en-cycle { position: absolute; left: 0; right: 0; background: color-mix(in srgb, #9d8cff 11%, transparent); }
 .en-axis { position: absolute; right: 0; top: 0; z-index: 2; pointer-events: none; }
-.en-tag { position: absolute; left: 1px; right: 0; padding: 0 4px; border-radius: 2px; font-family: var(--hub-font); font-size: 10px; font-weight: 600; line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: clip; font-variant-numeric: tabular-nums; pointer-events: auto; cursor: default; }
+.en-tag { position: absolute; left: 1px; right: 0; padding: 0 4px; border-radius: 2px; font-family: var(--hub-font); font-size: 12px; font-weight: 600; line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: clip; font-variant-numeric: tabular-nums; pointer-events: auto; cursor: default; }
 .en-tag[data-pinned="up"]::after { content: ' ↑'; } .en-tag[data-pinned="down"]::after { content: ' ↓'; }
 .en-nexus { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-xs); }
 .en-nexus li { padding: 6px 10px; border-radius: 8px; background: var(--glass); border: 1px solid var(--glass-line); }

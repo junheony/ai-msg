@@ -58,7 +58,7 @@
 .v2 .ws-delta i{position:absolute;top:0;bottom:0;background:var(--v2-ok)}.v2 .ws-delta i.neg{background:var(--v2-bad)}
 .v2 .ws-vd{display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:15px}
 .v2 .ws-vd.v-운전{color:#f0883e}.v2 .ws-vd.v-분배{color:var(--v2-bad)}.v2 .ws-vd.v-매집{color:var(--v2-ok)}.v2 .ws-vd.v-방치,.v2 .ws-vd.v-멈춤{color:var(--v2-mut)}.v2 .ws-vd.v-미측정{color:var(--v2-dim);font-weight:400}
-.v2 .ws-vd .src{font-size:11.5px;color:var(--v2-dim);font-weight:400;border:1px solid var(--v2-line);border-radius:4px;padding:0 4px}
+.v2 .ws-vd .src{font-size:13px;color:var(--v2-dim);font-weight:400;border:1px solid var(--v2-line);border-radius:4px;padding:0 4px}
 /* 연결 근거 */
 .v2 .ws-ev{border-color:#a371f7}
 .v2 .ws-ev>h3{color:#d2b8ff}
@@ -69,9 +69,9 @@
 .v2 .ws-evn.on .ws-evbox{stroke-width:2.5}
 .v2 .ws-evname{fill:var(--v2-tx);font-size:14px;font-weight:700}
 .v2 .ws-evaddr{fill:var(--v2-mut);font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-.v2 .ws-evbadge{font-size:11.5px;font-weight:700;text-anchor:middle}
+.v2 .ws-evbadge{font-size:12px;font-weight:700;text-anchor:middle}
 .v2 .ws-evlab{fill:var(--v2-tx);font-size:12.5px;font-weight:600;text-anchor:middle;paint-order:stroke;stroke:var(--v2-panel2);stroke-width:4px;stroke-linejoin:round}
-.v2 .ws-evlab.sm{font-size:11px;font-weight:400;fill:var(--v2-mut)}
+.v2 .ws-evlab.sm{font-size:12px;font-weight:400;fill:var(--v2-mut)}
 .v2 .ws-evlegend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--v2-mut);margin:8px 0 0}
 .v2 .ws-evlegend i{display:inline-block;width:26px;border-top:3px solid;vertical-align:middle;margin-right:6px}
 .v2 .ws-evlegend i.dash{border-top-style:dashed}.v2 .ws-evlegend i.dot{border-top-style:dotted}
@@ -116,7 +116,7 @@
 .v2 .ws-cov{font-size:13px;color:var(--v2-mut);margin:2px 0 4px;line-height:1.45}
 .v2 .ws-tbl td.vd{min-width:190px;max-width:280px}
 .v2 .ws-tbl td.vd .sub.ev{color:var(--v2-tx);opacity:.82;max-width:280px;white-space:normal;overflow:visible}
-.v2 .ws-tbl .cf{font-style:normal;font-size:11.5px;margin-left:6px;padding:0 4px;border-radius:4px;border:1px solid var(--v2-line);color:var(--v2-dim)}
+.v2 .ws-tbl .cf{font-style:normal;font-size:13px;margin-left:6px;padding:0 4px;border-radius:4px;border:1px solid var(--v2-line);color:var(--v2-dim)}
 .v2 .ws-tbl .cf.c-확인{color:var(--v2-ok);border-color:color-mix(in srgb,var(--v2-ok) 45%,transparent)}
 .v2 .ws-tbl .cf.c-추정{color:var(--v2-warn);border-color:color-mix(in srgb,var(--v2-warn) 45%,transparent)}
 .v2 .ws-vd .flag{font-size:12px;font-weight:600;padding:0 5px;border-radius:4px;border:1px solid currentColor;opacity:.9}

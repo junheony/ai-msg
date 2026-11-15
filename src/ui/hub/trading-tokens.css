@@ -1,12 +1,12 @@
 /* 트레이딩 허브 공통 토큰 (실시간 플로우 · 판단 카드 · 운전 역분해 · 예측 기록 · 타점 제안) — 2026-11-13 디자인 검수.
    테마 변수(--bg-raised, --line, --fg-strong …) 위에만 쌓아서 밝은·어두운 테마 모두 따라간다.
-   글자: 결론 19px/700 · 핵심 숫자 17px/700 · 본문 14px · 라벨 12px · 머리 15px/700. 간격 4의 배수. 모서리 바깥 12 · 안쪽 8. */
+   글자: 결론 20px/700 · 핵심 숫자 18px/700 · 본문 14px · 라벨 13px · 머리 16px/700 (2026-11-15 글자 스케일). 간격 4의 배수. 모서리 바깥 12 · 안쪽 8. */
 :root {
-  --td-fs-verdict: 19px;
-  --td-fs-key: 17px;
-  --td-fs-head: 15px;
+  --td-fs-verdict: 20px;
+  --td-fs-key: 18px;
+  --td-fs-head: 16px;
   --td-fs-body: 14px;
-  --td-fs-label: 12px;
+  --td-fs-label: 13px;
   --td-lh-body: 1.5;
   --td-s1: 4px; --td-s2: 8px; --td-s3: 12px; --td-s4: 16px; --td-s5: 24px;
   --td-r-out: 12px; --td-r-in: 8px;

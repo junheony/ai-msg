@@ -64,7 +64,7 @@ h2 .count.ok { color: var(--ok); } h2 .count.warn { color: var(--warn); } h2 .co
 .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin: 0; }
 @container (min-width: 460px) { .stats { grid-template-columns: repeat(4, 1fr); } }
 .stats div { display: flex; flex-direction: column; min-width: 0; }
-.stats dt { font-size: 11px; color: var(--faint); }
+.stats dt { font-size: 13px; color: var(--faint); }
 .stats dd { margin: 0; font-size: var(--num); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; }
 .prompt { margin: 0; color: var(--muted); font-size: 13px; border-left: 2px solid var(--line); padding-left: 8px; overflow-wrap: anywhere; }
 .state-waiting { border-color: var(--warn); }
@@ -77,7 +77,7 @@ h2 .count.ok { color: var(--ok); } h2 .count.warn { color: var(--warn); } h2 .co
 .seat-cell { display: flex; align-items: baseline; gap: 2px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
 .seat-cell .num { font-size: var(--num); font-weight: 700; line-height: 1; }
 .seat-cell .unit { font-size: 13px; color: var(--muted); }
-.seat-cell .lbl { flex-basis: 100%; font-size: 11px; color: var(--faint); }
+.seat-cell .lbl { flex-basis: 100%; font-size: 13px; color: var(--faint); }
 .vh { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { font-size: 13px; padding: 4px 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); color: var(--faint); }
