@@ -16,18 +16,21 @@ const panel = (view: BinanceAccountView | null, error: string | null = null) => 
 const ACTIONS = 'button, input, select, textarea, form, a[href], [role="button"], [onclick]';
 
 describe('BinancePanel', () => {
-  it('정상: summary line, six tiles, positions by risk, orders, folded fills', () => {
+  it('정상: one row of number cards (no repeated summary line), positions by risk, orders, folded fills', () => {
     const { container } = panel(S.ok);
     const p = screen.getByTestId('bn-panel');
     expect(p.dataset.state).toBe('ok');
-    expect(screen.getByTestId('bn-summary').textContent).toMatch(/총 자산 \$16,526\.72.*미실현 -\$184\.27.*증거금 11\.1%.*포지션 3.*미체결 4.*가장 위험 SOLUSDT 숏 8\.2%/);
+    // 같은 숫자를 요약 줄과 카드에 두 번 쓰지 않는다: 카드 한 줄만
+    expect(screen.queryByTestId('bn-summary')).toBeNull();
+    expect(screen.getByTestId('bn-tiles').textContent).toMatch(/총 자산.*\$16,526\.72.*미실현 손익-\$184\.27.*11\.1%.*포지션3.*미체결 주문4.*SOLUSDT 숏.*8\.2%/);
+    expect(p.textContent!.split('$16,526.72').length - 1).toBe(1);
     expect(screen.getByTestId('bn-tiles').children).toHaveLength(7);
     // 총 포지션 금액: gross |notional| over the three positions (9,270.91 + 7,943.46 + 1,922.85), apart from 총 자산
     expect(screen.getByTestId('bn-gross').textContent).toContain('총 포지션 금액 (USDT)19,137.22');
     expect(screen.getByTestId('bn-gross').textContent).toContain('USDT 마켓만 · 3개 합산 · 롱+숏 · 레버리지·증거금 아님');
     expect(screen.getByTestId('bn-gross').textContent).not.toContain('제외');
     expect(screen.queryByTestId('bn-amt-native')).toBeNull();
-    expect(screen.getByTestId('bn-gross-line').textContent).toBe('19,137.22');
+    expect(screen.getByTestId('bn-gross').querySelector('b')!.textContent).toBe('19,137.22');
     expect(screen.getByTestId('bn-total').textContent).toContain('다른 코인 2종 환산 안 함');
     expect(screen.getByTestId('bn-coins').textContent).toContain('BNB 1.20311 · BTC 0.0341');
     expect(screen.getByTestId('bn-risk').className).toContain('warn');
@@ -81,7 +84,7 @@ describe('BinancePanel', () => {
     expect(native).toEqual({ AAAUSDT: null, BBBUSDT: null, CCCUSDT: null, DDDUSDT: null, EEEUSDT: null, FFFUSDT: null, GGGUSDT: null, ETHUSDC: '5,000.00 USDC · 합산 안 함', BTCFDUSD: '7,700.00 FDUSD · 합산 안 함', BTCUSD_PERP: '770,000.00 USD · 합산 안 함' });
     // the total is the five USDT amounts only (5,000 USDC / 7,700 FDUSD / coin-M never added), and says what was left out
     expect(screen.getByTestId('bn-gross').textContent).toContain('18,717.06');
-    expect(screen.getByTestId('bn-gross-line').textContent).toBe('18,717.06');
+    expect(screen.getByTestId('bn-gross').querySelector('b')!.textContent).toBe('18,717.06');
     expect(screen.getByTestId('bn-gross').textContent).toContain('USDT 마켓만 · 5개 합산 · 롱+숏 · 레버리지·증거금 아님 · 제외 5개 (USDT 아님 3 · 가격 모름 2)');
     cleanup();
     // only non-USDT positions: no total, the excluded count still shows
@@ -91,7 +94,7 @@ describe('BinancePanel', () => {
     cleanup();
     panel({ ...S.ok, data: { ...S.ok.data!, positions: [], summary: { ...S.ok.data!.summary, positions: 0 } } });
     expect(screen.getByTestId('bn-gross').textContent).toBe('총 포지션 금액 (USDT)—열린 포지션 없음');
-    expect(screen.getByTestId('bn-gross-line').textContent).toBe('—');
+    expect(screen.getByTestId('bn-gross').querySelector('b')!.textContent).toBe('—');
   });
 
   it('주문 금액: a USDC / FDUSD order is — with its native amount, never a USDT figure', () => {
@@ -135,7 +138,7 @@ describe('BinancePanel', () => {
     expect(S.blocked.state).toBe('backoff');
     expect(screen.getByTestId('bn-blocked').textContent).toMatch(/7분 전 값 표시 중 · 23분 후 다시 읽음/);
     expect(screen.getByTestId('bn-data').className).toContain('bn-stale');
-    expect(screen.getByTestId('bn-summary').textContent).toContain('$16,526.72');
+    expect(screen.getByTestId('bn-total').textContent).toContain('$16,526.72');
   });
 
   it('0644 file, unreachable server, loading', () => {
@@ -158,6 +161,35 @@ describe('BinancePanel', () => {
       expect(container.innerHTML.toLowerCase()).not.toContain('signature');
       cleanup();
     }
+  });
+
+  it('빈 섹션 숨김: no positions → no 포지션 block, no orders → no 미체결 block (the cards already say 0)', () => {
+    const v = S.ok;
+    panel({ ...v, data: { ...v.data!, positions: [], orders: [], fills: [] } });
+    expect(screen.queryByTestId('bn-positions')).toBeNull();
+    expect(screen.queryByTestId('bn-orders')).toBeNull();
+    expect(screen.getByTestId('bn-panel').textContent).not.toMatch(/열린 선물 포지션 없음|미체결 주문 없음/);
+    expect(screen.getByTestId('bn-tiles')).toBeTruthy();
+  });
+
+  it('현물 다른 코인: first 5 on the line, the rest folded with a count', () => {
+    const v = S.ok;
+    const others = Array.from({ length: 21 }, (_, i) => ({ asset: `C${String(i).padStart(2, '0')}`, free: i + 1, locked: 0, total: i + 1 }));
+    panel({ ...v, data: { ...v.data!, spot: { ...v.data!.spot!, others } } });
+    const line = screen.getByTestId('bn-coins').querySelector(':scope > p')!.textContent!;
+    expect(line).toContain('현물 다른 코인 21종');
+    expect(line).toContain('C00 1 · C01 2 · C02 3 · C03 4 · C04 5');
+    expect(line).not.toContain('C05');
+    const more = screen.getByTestId('bn-coins-more') as HTMLDetailsElement;
+    expect(more.open).toBe(false);
+    expect(more.querySelector('summary')!.textContent).toBe('나머지 16종 더 보기');
+    expect(more.textContent).toContain('C05 6');
+    expect(more.textContent).toContain('C20 21');
+  });
+
+  it('현물 다른 코인 5종 이하: no fold', () => {
+    panel(S.ok);
+    expect(screen.queryByTestId('bn-coins-more')).toBeNull();
   });
 
   it('polls once a minute while enabled and visible, stops when hidden, reads again on return', async () => {

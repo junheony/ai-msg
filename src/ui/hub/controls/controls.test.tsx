@@ -834,7 +834,7 @@ describe('탭 맨 위 다음 할 일', () => {
     timeline: ['2026-11-14T19:59:16Z', '2026-11-13T19:29:03Z', '2026-11-12T21:09:31Z', '2026-11-11T19:08:33Z', '2026-11-10T19:28:19Z'].map((at) => ({ at, kind: 'launched' as const, text: '목표 점검 시작', runId: null })),
   });
 
-  it('QUANT 개편: the owner decision is the one pinned card (strong 실행), the others fold, 승인함 sits right under it, the loop record groups repeats and folds', async () => {
+  it('QUANT 개편: the owner decision is the one pinned card (strong 방향 정하기), the others fold, 승인함 sits right under it, the loop record groups repeats and folds', async () => {
     const s = state();
     s.modes.quant!.locked = false;
     s.approvals.pending = [appr({ id: 'q-old', mode: 'quant', title: 'IOC fill clocks', createdAt: new Date(Date.now() - 4 * 86_400_000).toISOString() })];
@@ -846,7 +846,9 @@ describe('탭 맨 위 다음 할 일', () => {
     const pin = await screen.findByTestId('owner-decision');
     expect(pin.textContent).toContain('정하실 일');
     expect(pin.textContent).toContain('G1 불통과 후 다음 방향 정해 주세요');
-    expect(within(pin).getByRole('button', { name: '실행' }).className).toContain('primary');
+    // 주 버튼 이름은 「방향 정하기」(오너 11-15) — 이름만, 누르면 예전처럼 확인 창을 거쳐 시작
+    expect(within(pin).getByRole('button', { name: '방향 정하기' }).className).toContain('primary');
+    expect(within(pin).queryByRole('button', { name: '실행' })).toBeNull();
     expect(within(pin).getByRole('button', { name: '보류' }).className).toContain('link');
     expect(screen.getByTestId('tab-next').textContent).not.toContain('지금 상태'); // the header pill already says it
     const more = screen.getByTestId('next-more') as HTMLDetailsElement;

@@ -206,6 +206,7 @@ export function hanSection(data: unknown, now: number): HubSection {
   const left = HAN_DEADLINE_MS - now;
   const hoursLeft = left / 3_600_000;
   const remain = weekVol === null ? null : Math.max(0, HAN_FLOOR_KRW - weekVol);
+  const floor = ratio === null ? null : { ratio, hoursLeft: Math.max(0, hoursLeft), perHour: left > 0 && remain ? remain / hoursLeft : null };
   const floorSub = ratio === null ? '' : left <= 0 ? '마감이 지났습니다' : remain === 0 ? '5억 달성' : `남은 ${hoursText(hoursLeft)} · 시간당 ${krw((remain ?? 0) / hoursLeft)} 필요`;
 
   // The QUANT tab's headline: the same three values as the tiles below (오늘 실제 손익 · 오늘 거래대금 · 5억 하한 진행률).
@@ -232,5 +233,5 @@ export function hanSection(data: unknown, now: number): HubSection {
   const engine = { state: stopped ? '정지' : statusWord || '확인 필요', tone: okState ? 'ok' as const : 'bad' as const, reason, uptime: uptimeText(toNum(health.engine_up_minutes) ?? toNum(han.engine_up_minutes)) };
 
   const inventory = inventoryOf(han);
-  return { kind: 'live', title, open: true, real, badge: real ? '실계좌 · 실돈' : '실거래 시작 전 · 모의', warn, conclusion, nums, engine, inventory, strategy: strategyOf(han), residual: residualOf(han), loop: loopOf(han, now), baseChanges: baseChangesOf(han, now), note: asof ? undefined : '갱신 시각 없음' };
+  return { kind: 'live', title, open: true, real, badge: real ? '실계좌 · 실돈' : '실거래 시작 전 · 모의', warn, conclusion, nums, engine, inventory, strategy: strategyOf(han), residual: residualOf(han), floor, loop: loopOf(han, now), baseChanges: baseChangesOf(han, now), note: asof ? undefined : '갱신 시각 없음' };
 }

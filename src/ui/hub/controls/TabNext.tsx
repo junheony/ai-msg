@@ -51,6 +51,8 @@ export function RecCard({ mode, rec, n, locked, onDone, variant = 'card' }: { mo
     try { const out = await api.tabAct!({ mode, id: rec.id, action }); setSaid({ text: out.say, tone: 'ok' }); onDone(); } catch (e) { setSaid({ text: errText(e), tone: 'bad' }); } finally { setBusy(false); }
   };
   const owner = rec.lane === 'owner';
+  // QUANT 고정 카드의 주 버튼 이름 (오너 11-15): 「실행」 대신 「방향 정하기」. 이름만 다르고 하는 일(확인 창 → 작업 시작)은 같다.
+  const runWord = mode === 'quant' && variant === 'pinned' ? '방향 정하기' : '실행';
   return (
     <li className={`tn-rec${variant === 'card' ? '' : ` tn-rec-${variant}`}`} data-rec={rec.id} data-lane={rec.lane}>
       {variant === 'card' && <span className="tn-n" aria-hidden="true">{n}</span>}
@@ -61,7 +63,7 @@ export function RecCard({ mode, rec, n, locked, onDone, variant = 'card' }: { mo
         <span className="cb-row">
           {locked
             ? <span className="tn-lock">{LOCK_WORD}</span>
-            : <button type="button" className={variant === 'pinned' ? 'cb-btn solid primary' : variant === 'row' ? 'cb-btn ghost' : 'cb-btn solid'} data-tab-act="run" disabled={busy} onClick={() => setAsk(true)}>{owner ? '정하실 일로 올리기' : '실행'}</button>}
+            : <button type="button" className={variant === 'pinned' ? 'cb-btn solid primary' : variant === 'row' ? 'cb-btn ghost' : 'cb-btn solid'} data-tab-act="run" disabled={busy} onClick={() => setAsk(true)}>{owner ? '정하실 일로 올리기' : runWord}</button>}
           <button type="button" className={variant === 'card' ? 'cb-btn' : variant === 'row' ? 'cb-btn link' : 'cb-btn ghost'} data-tab-act="other" disabled={busy} onClick={() => void quiet('other')}>다른 걸로</button>
           <button type="button" className={variant === 'card' ? 'cb-btn' : 'cb-btn link'} data-tab-act="hold" disabled={busy} onClick={() => void quiet('hold')}>보류</button>
           <TabRunState mode={mode} itemKey={rec.id} />
@@ -69,7 +71,7 @@ export function RecCard({ mode, rec, n, locked, onDone, variant = 'card' }: { mo
         {said && <span className={`cb-said ${said.tone}`} role="status">{said.text}</span>}
       </div>
       {ask && (
-        <CtlConfirm title={`${owner ? '정하실 일로 올리기' : '실행'}: ${rec.title}`.slice(0, 90)} confirmLabel={owner ? '올리기' : '시작'} onClose={() => setAsk(false)} onConfirm={async () => {
+        <CtlConfirm title={`${owner ? '정하실 일로 올리기' : runWord}: ${rec.title}`.slice(0, 90)} confirmLabel={owner ? '올리기' : '시작'} onClose={() => setAsk(false)} onConfirm={async () => {
           // 실패는 확인 창 안 한 줄로만 (서버의 영어 기술 문구는 보이지 않게, 카드에 같은 말을 또 띄우지 않음)
           try { const out = await api.tabAct!({ mode, id: rec.id, action: 'run' }); setSaid({ text: out.say, tone: 'ok' }); onDone(); ctl.feed.refresh(); } catch (e) { throw new Error(errText(e, '시작하지 못했어요. 잠시 뒤 다시 눌러 주세요.')); }
         }}>

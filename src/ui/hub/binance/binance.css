@@ -20,6 +20,10 @@
 .bn-mi .k { white-space: normal; overflow: visible; text-overflow: clip; }
 .bn-mi small { font-size: var(--fs-2xs); color: var(--faint); line-height: 1.35; overflow-wrap: anywhere; }
 .bn-coins { overflow-wrap: anywhere; }
+.bn-coins p { margin: 0; }
+.bn-coins-more summary { cursor: pointer; color: var(--muted); }
+/* 핵심 숫자는 굵게 (카드가 요약 줄을 대신한다) */
+.bn-mi b { font-weight: 700; }
 
 .bn-stale { opacity: .78; }
 .bn [data-testid="bn-data"] { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
