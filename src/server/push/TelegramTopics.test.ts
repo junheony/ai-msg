@@ -91,8 +91,26 @@ describe('TelegramTopicNotifier', () => {
 
   it('텔레그램 오류·fetch 예외는 false 로 끝나고 던지지 않는다', async () => {
     expect(await setup(() => CFG, false).n.send(P({ kind: 'approval', body: 'x' }))).toBe(false);
-    const boom = new TelegramTopicNotifier({ baseUrl: BASE, config: () => CFG, fetch: async () => { throw new Error('net TOKEN-x'); } });
+    let tries = 0;
+    const boom = new TelegramTopicNotifier({ baseUrl: BASE, config: () => CFG, retryDelayMs: 0, fetch: async () => { tries++; throw new Error('net TOKEN-x'); } });
     expect(await boom.send(P({ kind: 'approval', body: 'x' }))).toBe(false);
+    expect(tries).toBe(2);
+  });
+
+  it('네트워크 오류(fetch failed)는 한 번 다시 보내 받으면 true, 로그엔 이름·코드만', async () => {
+    let tries = 0;
+    const logs: string[] = [];
+    const orig = console.error;
+    console.error = (m: string) => { logs.push(m); };
+    try {
+      const n = new TelegramTopicNotifier({
+        baseUrl: BASE, config: () => CFG, retryDelayMs: 0,
+        fetch: async () => { if (++tries === 1) throw Object.assign(new TypeError('fetch failed TOKEN-x'), { cause: { code: 'ECONNRESET' } }); return { ok: true, status: 200 }; },
+      });
+      expect(await n.send(P({ kind: 'question', body: '질문 · q' }))).toBe(true);
+    } finally { console.error = orig; }
+    expect(tries).toBe(2);
+    expect(logs).toEqual(['deck telegram: 전송 실패 — 다시 시도 (decisions, TypeError/ECONNRESET)']);
   });
 });
 

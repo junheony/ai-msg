@@ -139,6 +139,8 @@ export class TelegramTopicNotifier {
     now?: () => number;
     /** 보낸 결과 한 줄씩(ts·topic·thread·kind·tag·ok·status — 글자·토큰 없음). 토픽별 도착 건수를 세는 데 쓴다. */
     ledgerFile?: string;
+    /** 네트워크 오류 뒤 한 번 다시 보내기 전 대기(기본 2초, 테스트는 0). */
+    retryDelayMs?: number;
   }) {}
 
   private record(row: Record<string, unknown>): void {
@@ -166,17 +168,40 @@ export class TelegramTopicNotifier {
       for (const [k, t] of this.lastByTag) if (now - t > DEDUP_MS) this.lastByTag.delete(k);
       this.sentAt.push(now);
       const f: TgFetch = this.opts.fetch ?? ((url, init) => fetch(url, init));
-      const r = await f(`https://api.telegram.org/bot${cfg.token}/sendMessage`, {
-        method: 'POST',
+      const init = {
+        method: 'POST' as const,
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ chat_id: cfg.chatId, message_thread_id: thread, text: formatCard(p, topic, this.opts.baseUrl), parse_mode: 'HTML', disable_web_page_preview: true }),
-      });
+      };
+      const url = `https://api.telegram.org/bot${cfg.token}/sendMessage`;
+      let r: { ok: boolean; status: number };
+      try {
+        r = await f(url, init);
+      } catch (err) {
+        // 네트워크 순간 끊김(undici "fetch failed" = TypeError, 11-15 09:04 1건)은 한 번만 다시 보낸다. 오류는 이름·cause 코드만(토큰·글자 없음).
+        console.error(`deck telegram: 전송 실패 — 다시 시도 (${topic}, ${errCode(err)})`);
+        await new Promise((res) => setTimeout(res, this.opts.retryDelayMs ?? 2000));
+        try {
+          r = await f(url, init);
+        } catch (err2) {
+          console.error(`deck telegram: 전송 실패 (${topic}, ${errCode(err2)})`);
+          this.record({ ts: now, topic, thread, kind: p.kind, tag: p.tag, ok: false, status: 0, err: errCode(err2) });
+          return false;
+        }
+      }
       if (!r.ok) console.error(`deck telegram: 전송 실패 (${topic}, HTTP ${r.status})`);
       this.record({ ts: now, topic, thread, kind: p.kind, tag: p.tag, ok: r.ok, status: r.status });
       return r.ok;
     } catch (err) {
-      console.error(`deck telegram: 전송 실패 (${err instanceof Error ? err.name : 'error'})`);
+      console.error(`deck telegram: 전송 실패 (${errCode(err)})`);
       return false;
     }
   }
+}
+
+/** 오류 → "TypeError/ETIMEDOUT" 같은 짧은 코드. message 는 쓰지 않는다(URL 에 토큰이 있을 수 있다). */
+function errCode(err: unknown): string {
+  if (!(err instanceof Error)) return 'error';
+  const c = (err as { cause?: { code?: unknown } }).cause?.code;
+  return typeof c === 'string' && /^[A-Z0-9_]{2,40}$/.test(c) ? `${err.name}/${c}` : err.name;
 }
