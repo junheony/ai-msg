@@ -63,6 +63,13 @@ describe('자동 승인 규칙 (오너 2026-11-16)', () => {
     expect(isAuto({ kind: 'pr-merge', title: 'Merge feat/a', detail: '161 passed, 0 failed' })).toBe(true);
   });
 
+  it('a card that asks the owner to choose stays the owner\'s even when its title says 머지 (no auto loop)', () => {
+    // the live card an auto job filed on 2026-11-16 01:52 when the repo had no main
+    expect(auto({ title: '머지 대상 브랜치 지정 필요: feat/x-tips-1115', detail: '자동 승인으로 답할 수 없는 질문: 대상 = feat/crosspost-fable-1112 | master 택1. 근거 ~/jobs/20261116-task/REPORT.md' })).toEqual({ auto: false, why: '오너가 골라야 하는 질문' });
+    expect(isAuto({ title: '머지: feat/a', detail: '어느 브랜치에 합칠지 정해 주세요' })).toBe(false);
+    expect(isAuto({ title: '머지: feat/a', detail: '테스트 통과, main 에 합칩니다' })).toBe(true);
+  });
+
   it('the msg-autopilot held-merge boilerplate is not a delete ask; hold.json is the owner\'s own hold', () => {
     const detail = 'msg-autopilot: fix/a 는 BRIEF "오너 승인" 라 자동 머지하지 않습니다. 워크트리: ~/ai-msg-a\n머지해도 되면 승인해 주세요. 풀려면 ~/.msg/autopilot/hold.json 의 항목을 지우고 표식을 정리하면 됩니다.';
     expect(auto({ kind: 'pr-merge', title: '머지 승인 필요: fix/a', detail })).toMatchObject({ auto: true, what: 'merge' });

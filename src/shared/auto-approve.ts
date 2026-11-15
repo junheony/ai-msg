@@ -49,6 +49,8 @@ const OWNER_ONLY: { why: string; re: RegExp }[] = [
   { why: 'NEXUS·트레이딩 쪽 변경', re: /NEXUS|넥서스|arbitrage-nexus|risk\.ya?ml|ledger|장부|anchors\.jsonl/i },
   { why: '오너가 직접 보류한 브랜치', re: /hold\.json\s*·/ },
   { why: '자동 승인·잠금 규칙 자체를 바꿈', re: /auto-approve\.ts|decide-rule\.ts|owner-share\.ts|controls\/guard\.ts|approvals\.ts\b/ },
+  // a job that stopped to ask (which branch, a or b) files a card whose title still says 머지; approving it answers nothing
+  { why: '오너가 골라야 하는 질문', re: /자동\s*승인으로\s*답할\s*수\s*없|택\s*1|어느\s*(?:쪽|브랜치|것)|(?:대상|브랜치)[^\n]{0,12}(?:지정|선택)\s*필요|정해\s*(?:주|줘)|골라\s*(?:주|줘)|알려\s*주세요/ },
   { why: '공개 게시·외부 배포', re: /공개\s*(?:배포|게시|발행)|\bpublish\w*|발행|\bpush\b[^\n]*\b(?:origin|github|remote)\b|운영\s*반영|\bprod(?:uction)?\b/i },
 ];
 
