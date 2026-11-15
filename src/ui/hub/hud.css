@@ -7,7 +7,7 @@
 .gl.hud { grid-template-columns: minmax(0, 1fr); background-color: var(--hud-bg-deep); background-image: linear-gradient(var(--hud-grid) 1px, transparent 1px), linear-gradient(90deg, var(--hud-grid) 1px, transparent 1px); background-size: 24px 24px; }
 .gl { gap: 16px; }
 .gl .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
-.gl .ic { flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.gl .ic, .hud-why .ic { flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .gl .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .hud-glyph { display: inline-grid; place-items: center; flex: none; color: var(--muted); }
 
