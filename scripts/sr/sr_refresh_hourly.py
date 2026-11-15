@@ -54,6 +54,7 @@ WEIGHT_SOFT_CAP = 1200  # of Binance's 2400/min per IP: leave the other half to 
 BAN_DEFAULT_S = 600  # a 418/429 without Retry-After: stay away this long
 BUDGET_DIR = HOME / ".local" / "state" / "binance-ip-budget"  # shared with NEXUS (MSG: src/server/hub/ipBudget.ts)
 IP_CAP_1M = 1800
+IP_HARD_1M = 2160  # no one passes this, share or not (NEXUS's HARD, 90% of 2400; ipBudget.ts IP_HARD_1M)
 BOT_ID = "ai-msg"
 DEFAULT_SHARE = 300  # MSG's share when NEXUS's shares.json is missing
 DIRECT_FAPI = "https://fapi.binance.com/"
@@ -204,7 +205,7 @@ class IpBudget:
         except OSError:
             fd = None
         try:
-            yield
+            yield fd is not None
         finally:
             if fd is not None:
                 fcntl.flock(fd, fcntl.LOCK_UN)
@@ -217,16 +218,28 @@ class IpBudget:
                    _to_s(legacy.get("until")) if isinstance(legacy, dict) else 0.0)
 
     def before(self, weight: int) -> tuple[str | None, float]:
-        """(None, 0) = go now (counted as this run's); ("cooldown", until) or ("minute", next minute) = not now."""
+        """(None, 0) = go now (counted as this run's, and written to usage.json as a reservation every process sees);
+        ("cooldown", until) or ("minute", next minute) = not now. The same rule as ipBudget.ts (교차 리뷰 2026-11-16):
+        the cooldown again under the lock, the hard IP_HARD_1M for everyone, the 1800 / share rule, MSG's weight across
+        its processes from NEXUS's ledger.json."""
         now = self.clock()
         until = self.cooldown_until()
         if until > now:
             return "cooldown", until
-        with self.locked():
+        with self.locked() as held:
+            until = self.cooldown_until()
             now = self.clock()
+            if until > now:
+                return "cooldown", until
             minute = int(now // 60)
             self.sent = [(t, w) for t, w in self.sent if int(t // 60) == minute]
             mine = sum(w for _, w in self.sent)
+            led = _read_json(self.dir / "ledger.json")
+            try:
+                if isinstance(led, dict) and int(led.get("minute")) == minute and isinstance(led.get("own"), dict):
+                    mine = max(mine, float(led["own"].get(BOT_ID, 0)))
+            except (TypeError, ValueError):
+                pass
             u = _read_json(self.dir / "usage.json")
             ts = _to_s(u.get("ts")) if isinstance(u, dict) else 0.0
             try:
@@ -239,18 +252,42 @@ class IpBudget:
             except (TypeError, ValueError):
                 share = DEFAULT_SHARE
             if used is not None and ts > 0 and int(ts // 60) == minute:
-                used += sum(w for t, w in self.sent if t > ts)
-                if used + weight > IP_CAP_1M and mine + weight > share:
-                    return "minute", (minute + 1) * 60
+                hdr = u.get("hdr", used)
+                if u.get("est") is not True:  # a bare header: this run's sends after it are not in it yet
+                    used += sum(w for t, w in self.sent if t > ts)
+            else:
+                used, ts, hdr = float(sum(w for _, w in self.sent)), minute * 60.0, 0  # no usage this minute: this run's own
+            if used + weight > IP_HARD_1M:
+                return "minute", (minute + 1) * 60
+            if used + weight > IP_CAP_1M and mine + weight > share:
+                return "minute", (minute + 1) * 60
             self.sent.append((now, weight))
+            if held and weight > 0:
+                try:
+                    _write_atomic(self.dir / "usage.json", {"used_1m": int(used + weight), "ts": int(ts * 1000), "wt": int(now * 1000),
+                                                            "by": BOT_ID, "est": True, "hdr": hdr})
+                except OSError:
+                    pass
             return None, 0.0
 
-    def after(self, used_weight: int | None) -> None:
+    def after(self, used_weight: int | None, sent_at: float | None = None) -> None:
+        """The header to usage.json — not when the call was sent in an earlier minute (that minute's header), and never
+        lower than what this minute already holds (a late, smaller answer)."""
         if used_weight is None:
             return
         with self.locked():
+            now = self.clock()
+            if sent_at is not None and int(sent_at // 60) != int(now // 60):
+                return
+            prev = _read_json(self.dir / "usage.json")
             try:
-                _write_atomic(self.dir / "usage.json", {"used_1m": used_weight, "ts": int(self.clock() * 1000), "by": BOT_ID})
+                if isinstance(prev, dict) and int(_to_s(prev.get("ts")) // 60) == int(now // 60) and float(prev["used_1m"]) >= used_weight:
+                    return
+            except (KeyError, TypeError, ValueError):
+                pass
+            try:
+                _write_atomic(self.dir / "usage.json", {"used_1m": used_weight, "ts": int(now * 1000), "wt": int(now * 1000),
+                                                        "by": BOT_ID, "est": False, "hdr": used_weight})
             except OSError:
                 pass
 
@@ -293,11 +330,12 @@ def make_polite_get(deadline: float, ua: dict, *, urlopen=None, sleep=time.sleep
                 sleep(max(0.0, until - clock()))
             try:
                 req = urllib.request.Request(url, headers=ua)
+                sent_at = clock()
                 with opener(req, timeout=20) as r:
                     w = r.headers.get("X-MBX-USED-WEIGHT-1M")
                     body = r.read()
                 if direct and w:
-                    budget.after(int(w))
+                    budget.after(int(w), sent_at)
                 if w and int(w) > WEIGHT_SOFT_CAP:
                     sleep(61 - (clock() % 60))
                 return json.loads(body.decode())

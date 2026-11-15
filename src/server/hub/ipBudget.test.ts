@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createBinancePool, type HostCfg, type RawGet } from './binancePool';
 import { scriptBinance, BinanceLimited } from './binanceScript';
-import { COOLDOWN_DEFAULT_MS, createIpBudget, DEFAULT_SHARE, flockFile, IP_CAP_1M, toMs, type LockFn } from './ipBudget';
+import { COOLDOWN_DEFAULT_MS, createIpBudget, DEFAULT_SHARE, flockFile, IP_CAP_1M, IP_HARD_1M, toMs, type LockFn } from './ipBudget';
 
 const T0 = Date.UTC(2026, 10, 15, 14, 0, 10); // 10 s into a minute
 const noLock: LockFn = async () => () => {};
@@ -20,9 +20,10 @@ async function setup(files: Record<string, unknown> = {}) {
 }
 
 describe('공용 IP 예산 — the files', () => {
-  it('no file at all: every call goes (the pool behaves as before)', async () => {
+  it('no usage this minute: MSG\'s own sends still count — past 1800 and its share it waits (교차 리뷰 2026-11-16)', async () => {
     const { b } = await setup();
-    for (let i = 0; i < 50; i++) expect((await b.before(40)).waitUntil).toBe(0);
+    for (let i = 0; i < IP_CAP_1M / 40; i++) expect((await b.before(40)).waitUntil).toBe(0); // 45 × 40 = 1800
+    expect((await b.before(40)).waitUntil).toBeGreaterThan(T0);
   });
   it('over 1800 and over its own share: wait for the next minute; under its share: go', async () => {
     const { b } = await setup({ 'usage.json': { used_1m: 1790, ts: T0 - 5_000, by: 'nexus' }, 'shares.json': { nexus: 1200, 'ai-msg': 30, reserve: 300 } });
@@ -32,9 +33,16 @@ describe('공용 IP 예산 — the files', () => {
     expect(v.reason).toMatch(/>1800/);
   });
   it(`without shares.json MSG's share is ${DEFAULT_SHARE}: the 1800 ceiling still holds past it`, async () => {
-    const { b } = await setup({ 'usage.json': { used_1m: 2300, ts: T0, by: 'nexus' } });
-    for (let i = 0; i < DEFAULT_SHARE / 10; i++) expect((await b.before(10)).waitUntil).toBe(0);
-    expect((await b.before(10)).waitUntil).toBeGreaterThan(T0);
+    const { b } = await setup({ 'usage.json': { used_1m: 1900, ts: T0, by: 'nexus' } });
+    for (let i = 0; i < 26; i++) expect((await b.before(10)).waitUntil).toBe(0); // its floor, up to the hard 2160
+    const v = await b.before(10);
+    expect(v.waitUntil).toBeGreaterThan(T0);
+    expect(v.reason).toMatch(/hard/);
+  });
+  it(`the hard ${IP_HARD_1M} holds even inside MSG's share (NEXUS's HARD: callers outside the budget cannot push the IP to a ban)`, async () => {
+    const { b } = await setup({ 'usage.json': { used_1m: 2150, ts: T0, by: 'nexus' }, 'shares.json': { 'ai-msg': 300 } });
+    expect((await b.before(10)).waitUntil).toBe(0); // 2160
+    expect(await b.before(1)).toEqual({ waitUntil: Math.floor(T0 / 60_000) * 60_000 + 60_000, reason: `ip 2160+1>${IP_HARD_1M} (hard)` });
   });
   it('a usage from the last minute counts as 0; seconds and ms are both read', async () => {
     const { b } = await setup({ 'usage.json': { used_1m: 2300, ts: (T0 - 60_000) / 1000, by: 'nexus' }, 'shares.json': { 'ai-msg': 0 } });
@@ -42,16 +50,44 @@ describe('공용 IP 예산 — the files', () => {
     expect(toMs(1794749460.6)).toBe(1794749460600);
     expect(toMs(1794749460600)).toBe(1794749460600);
   });
-  it('usage.json holds observed headers only (atomic: no tmp left); MSG\'s sends after an observation count in memory', async () => {
+  it('a reservation is written to usage.json (est, ts = the header\'s) so every process sees it; counted once (atomic: no tmp left)', async () => {
     const { b, dir, at } = await setup({ 'usage.json': { used_1m: 1700, ts: T0 - 1_000, by: 'nexus' }, 'shares.json': { 'ai-msg': 0 } });
     expect((await b.before(60)).waitUntil).toBe(0); // 1700 + 60 ≤ 1800
-    expect(await rd(path.join(dir, 'usage.json'))).toEqual({ used_1m: 1700, ts: T0 - 1_000, by: 'nexus' }); // not written
-    expect((await b.before(60)).waitUntil).toBeGreaterThan(T0); // 1700 + 60 sent since + 60 > 1800
+    expect(await rd(path.join(dir, 'usage.json'))).toEqual({ used_1m: 1760, ts: T0 - 1_000, wt: T0, by: 'ai-msg', est: true, hdr: 1700 });
+    expect((await b.before(40)).waitUntil).toBe(0); // 1760 (already holds the 60) + 40 = 1800, not 1860
+    expect((await b.before(1)).waitUntil).toBeGreaterThan(T0);
     at(T0 + 1_000);
-    await b.after(200, 900);
-    expect(await rd(path.join(dir, 'usage.json'))).toEqual({ used_1m: 900, ts: T0 + 1_000, by: 'ai-msg' });
-    expect((await b.before(60)).waitUntil).toBe(0); // the header already holds the earlier 60
+    await b.after(200, 1850, '', null, T0); // a bigger header: the IP had more than the estimate
+    expect(await rd(path.join(dir, 'usage.json'))).toEqual({ used_1m: 1850, ts: T0 + 1_000, wt: T0 + 1_000, by: 'ai-msg', est: false, hdr: 1850 });
     expect((await readdir(dir)).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+  it('answers out of order: a late, smaller header of the same minute does not lower usage.json; one sent last minute is not written', async () => {
+    const { b, dir, at } = await setup();
+    at(T0 + 1_000); await b.after(200, 1750, '', null, T0);
+    at(T0 + 2_000); await b.after(200, 1700, '', null, T0 - 500); // sent earlier, came back later
+    expect((await rd(path.join(dir, 'usage.json'))).used_1m).toBe(1750);
+    at(Math.floor(T0 / 60_000) * 60_000 + 60_500); // 0.5 s into the next minute
+    await b.after(200, 2100, '', null, Math.floor(T0 / 60_000) * 60_000 + 59_800); // sent at :59.8 → the old minute's header
+    expect((await rd(path.join(dir, 'usage.json'))).used_1m).toBe(1750);
+  });
+  it('two processes on one folder (real flock): the second sees the first\'s reservation; MSG\'s weight across processes comes from NEXUS\'s ledger', async () => {
+    const dir = await tmp(), legacy = path.join(dir, 'none.json');
+    await writeFile(path.join(dir, 'usage.json'), JSON.stringify({ used_1m: 1500, ts: T0 - 1_000, by: 'nexus' }));
+    await writeFile(path.join(dir, 'shares.json'), JSON.stringify({ 'ai-msg': 300 }));
+    const p1 = createIpBudget({ dir, legacyBanFile: legacy, now: () => T0 });
+    const p2 = createIpBudget({ dir, legacyBanFile: legacy, now: () => T0 });
+    const [a, c] = await Promise.all([p1.before(200), p2.before(200)]);
+    expect([a.waitUntil, c.waitUntil]).toEqual([0, 0]);
+    expect((await rd(path.join(dir, 'usage.json'))).used_1m).toBe(1900); // both, not one lost
+    await writeFile(path.join(dir, 'ledger.json'), JSON.stringify({ minute: Math.floor(T0 / 60_000), own: { 'ai-msg': 400 } }));
+    const v = await p1.before(10); // 1910 > 1800 and MSG's 400 (both processes) > 300
+    expect(v.reason).toMatch(/own 400\/300/);
+  });
+  it('a cooldown written while waiting for the lock stops the call (re-read under the lock)', async () => {
+    const dir = await tmp();
+    const lockThenBan: LockFn = async () => { await writeFile(path.join(dir, 'cooldown.json'), JSON.stringify({ until: T0 + 30_000, reason: 'nexus 429' })); return () => {}; };
+    const b = createIpBudget({ dir, legacyBanFile: path.join(dir, 'none.json'), now: () => T0, lock: lockThenBan });
+    expect(await b.before(5)).toEqual({ waitUntil: T0 + 30_000, reason: 'cooldown' });
   });
   it('cooldown.json (anyone\'s) and the old sr-ban-until.json both stop the call until their end', async () => {
     const a = await setup({ 'cooldown.json': { until: T0 + 90_000, reason: 'nexus 429' } });

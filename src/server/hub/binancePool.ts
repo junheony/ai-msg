@@ -323,6 +323,7 @@ export function createBinancePool(deps: PoolDeps): BinancePool {
       }
       if (!spot) addUsed(h, w, false);
       h.requests += 1;
+      const sentAt = now();
       let res: RawResponse;
       try { res = await get(u, h.cfg.socks, timeoutMs); }
       catch (e) {
@@ -335,7 +336,7 @@ export function createBinancePool(deps: PoolDeps): BinancePool {
       const used = Number(res.header('x-mbx-used-weight-1m') ?? NaN);
       if (Number.isFinite(used) && !spot) addUsed(h, used, true);
       const ra = Number(res.header('retry-after') ?? NaN);
-      if (h.cfg.id === 'linux' && budget) await budget.after(res.status, Number.isFinite(used) ? used : null, res.text.slice(0, 400), Number.isFinite(ra) ? ra : null).catch(() => undefined);
+      if (h.cfg.id === 'linux' && budget) await budget.after(res.status, Number.isFinite(used) ? used : null, res.text.slice(0, 400), Number.isFinite(ra) ? ra : null, sentAt).catch(() => undefined);
       if (isLimitAnswer(res.status, res.text)) {
         limit(h, res.text, Number.isFinite(ra) ? ra : null, res.status);
         continue;

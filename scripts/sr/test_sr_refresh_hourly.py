@@ -189,11 +189,45 @@ class SharedIpBudget(unittest.TestCase):
     def read(self, name):
         return json.loads((self.tmp / "budget" / name).read_text())
 
+    def test_cross_review_reservation_hard_cap_and_out_of_order(self):
+        """교차 리뷰 2026-11-16 (Fable·astra 둘 다): the reservation is written for every process and counted once;
+        the hard 2160 holds inside the share; a late smaller header or one from the last minute does not lower usage."""
+        now_ms = int(self.t[0] * 1000)
+        self.write("usage.json", {"used_1m": 1700, "ts": now_ms - 1000, "by": "nexus"})
+        self.write("shares.json", {"ai-msg": 0})
+        self.assertEqual(self.b.before(60), (None, 0.0))
+        u = self.read("usage.json")
+        self.assertEqual((u["used_1m"], u["est"], u["ts"], u["hdr"]), (1760, True, now_ms - 1000, 1700))
+        self.assertEqual(self.b.before(40), (None, 0.0))  # 1760 + 40 = 1800: the 60 is not counted twice
+        self.assertEqual(self.b.before(1)[0], "minute")
+        self.write("usage.json", {"used_1m": 2150, "ts": now_ms, "by": "nexus"})
+        self.write("shares.json", {"ai-msg": 300})
+        fresh = sr.IpBudget(self.tmp / "budget", clock=lambda: self.t[0], legacy=self.legacy)
+        self.assertEqual(fresh.before(10), (None, 0.0))
+        self.assertEqual(fresh.before(1)[0], "minute")  # 2161 > 2160 though own 11 ≤ 300
+        self.b.after(2100, sent_at=self.t[0] - 1)  # sent earlier, came back late and smaller than 2160
+        self.assertEqual(self.read("usage.json")["used_1m"], 2160)
+        self.t[0] = (int(self.t[0] // 60) + 1) * 60 + 0.5
+        self.b.after(50, sent_at=self.t[0] - 0.7)  # sent at :59.8 of the last minute
+        self.assertEqual(self.read("usage.json")["used_1m"], 2160)
+
+    def test_cross_review_cooldown_read_again_under_the_lock(self):
+        b, calls = self.b, []
+        real = b.cooldown_until
+        def cd():
+            calls.append(1)
+            if len(calls) == 2:  # written by someone while we waited for the lock
+                self.write("cooldown.json", {"until": int((self.t[0] + 30) * 1000), "reason": "nexus 429"})
+            return real()
+        b.cooldown_until = cd
+        self.assertEqual(b.before(5), ("cooldown", self.t[0] + 30))
+
     def test_no_shared_files_behaves_as_before_and_records_the_header(self):
         get = self.get(lambda r, timeout: Resp([1], "40"))
         self.assertEqual(get(self.K), [1])
         self.assertEqual(self.sleeps, [])
-        self.assertEqual(self.read("usage.json"), {"used_1m": 40, "ts": int(self.t[0] * 1000), "by": "ai-msg"})
+        self.assertEqual(self.read("usage.json"), {"used_1m": 40, "ts": int(self.t[0] * 1000), "wt": int(self.t[0] * 1000),
+                                                   "by": "ai-msg", "est": False, "hdr": 40})
         self.assertFalse((self.tmp / "budget" / "cooldown.json").exists())
         self.assertFalse((self.tmp / "budget" / "shares.json").exists())  # NEXUS's file: never written here
 
