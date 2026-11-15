@@ -231,6 +231,25 @@ describe('모의장부 v3 — one card per zone, a short catch-up, one notice at
     expect(notices).toEqual([10]); // once, with the full set
     expect((await svc.snapshot()).scorecard).toMatchObject({ total: 10, scored: 10 });
   });
+  it('the catch-up takes the cards that can finish now first: ones waiting on an open trade do not hold the slots', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'pb-'));
+    const close = (i: number, at: number) => ({ ...mk(at, `W${i}:LONG:S100`), sym: `W${i}`, triggerType: 'close_reclaim' }) as unknown as FrozenSetup;
+    // four old cards whose every rule set already ran and is still open (11-15: MAGMA ×3, a ② trade open to 11-18), three newer never run
+    const waiting = [0, 1, 2, 3].map((i) => close(i, S + 30 * 60_000 + i));
+    const fresh = [4, 5, 6].map((i) => close(i, S + 2 * FOUR_H_MS + i));
+    const t = S + 40 * FOUR_H_MS;
+    const fin = { outcome: 'no_fill', final: true, fillAt: null, fillPx: null, netR: null, exitAt: null, exitPx: null, realizedR: null, costR: null, fundingR: null, through: 0 };
+    const openEv = (id: string) => ({ ...fin, id, outcome: 'open', final: false, fillAt: S, fillPx: 100, through: t - M5_MS });
+    const all = [...waiting, ...fresh];
+    await writeFile(path.join(dir, 'book.json'), JSON.stringify({ v: 1, startedAt: t }));
+    await writeFile(path.join(dir, 'evals.json'), JSON.stringify(Object.fromEntries(all.map((s) => [cardId(s), { ...fin, id: cardId(s) }]))));
+    await writeFile(path.join(dir, 'variants.json'), JSON.stringify(Object.fromEntries(waiting.map((s) => [cardId(s), { old: openEv(cardId(s)), closeFix: openEv(cardId(s)), retest: openEv(cardId(s)) }]))));
+    const syms: string[] = [];
+    const svc = createPaperbookService({ dir, fetchJson: async (u) => { if (u.includes('klines')) syms.push(new URL(u).searchParams.get('symbol')!); return flat(u); }, cards: async () => all, now: () => t });
+    await svc.tick();
+    expect(syms.slice(0, 3)).toEqual(['W4USDT', 'W5USDT', 'W6USDT']);
+    expect(syms.length).toBe(CATCHUP_PER_TICK);
+  });
   it('no notice at start when nothing was owed', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'pb-'));
     const notices: number[] = [];

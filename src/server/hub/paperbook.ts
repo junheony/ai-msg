@@ -287,15 +287,22 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
       if (variantsFinal(d, v)) { variants.set(d.id, v); dirty.variants = true; }
     }
   };
+  /** Every rule set the scorecard asks of this card has a result (final or not). */
+  const hasEveryRuleSet = (c: CardInput, v: VariantEvals | undefined) => !!v?.old && !!v.closeFix && (!isCloseType(c) || !!v.retest);
   const due = (): { full: CardInput[]; top: CardInput[] } => {
     const t = now(), open = [...cards.values()].filter((c) => !(evals.get(c.id)?.final && variantsFinal(c, variants.get(c.id))) && c.createdAt <= t);
     // the book's own work first (live, then the newest replay cards), the scorecard's catch-up of finished cards last
     const book = (c: CardInput) => Number(!evals.get(c.id)?.final);
-    // (oldest first there, so one coin's fetch covers its later cards too — catchUpSiblings)
-    open.sort((a, b) => book(b) - book(a) || (book(a) ? Number(b.createdAt >= startedAt) - Number(a.createdAt >= startedAt) || b.createdAt - a.createdAt : a.createdAt - b.createdAt));
-    // the catch-up (book result final) is capped per tick so a tick stays short
+    // (oldest first there, so one coin's fetch covers its later cards too — catchUpSiblings). A card that can finish now
+    // (a rule set never run) goes before one whose every rule set already has a result still open — that one waits on the
+    // market (11-15: three MAGMA cards with a ② trade open until 11-18 took 3 of the 4 slots every tick, 20 close cards waited)
+    const waits = (c: CardInput) => Number(!!evals.get(c.id)?.final && hasEveryRuleSet(c, variants.get(c.id)));
+    open.sort((a, b) => book(b) - book(a) || (book(a) ? Number(b.createdAt >= startedAt) - Number(a.createdAt >= startedAt) || b.createdAt - a.createdAt : waits(a) - waits(b) || a.createdAt - b.createdAt));
+    // the catch-up (book result final) is capped per tick so a tick stays short; only a card fetched this tick takes a
+    // slot (one topped up less than TOPUP_EVERY_MS ago does not)
+    const isDue = (c: CardInput) => !bars.has(c.id) || t - (toppedAt.get(c.id) ?? 0) >= TOPUP_EVERY_MS;
     let catchUp = 0;
-    const capped = open.filter((c) => !evals.get(c.id)?.final || catchUp++ < CATCHUP_PER_TICK);
+    const capped = open.filter((c) => !evals.get(c.id)?.final || (isDue(c) && catchUp++ < CATCHUP_PER_TICK));
     return {
       full: capped.filter((c) => !bars.has(c.id)).slice(0, FULL_PER_TICK),
       top: capped.filter((c) => bars.has(c.id) && t - (toppedAt.get(c.id) ?? 0) >= TOPUP_EVERY_MS).slice(0, TOPUP_PER_TICK),
