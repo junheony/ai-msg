@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { simulateBook } from '../../../server/hub/paperbook';
 import { BOOK_RULES, COST_V2, type CardEval, type CardInput, type PaperbookResponse } from '../../../shared/paperbook';
-import { bookCounts, bookVerdict, PaperbookCard, SCORE_KO, scoreVerdict } from './PaperbookCard';
+import { bookCounts, bookVerdict, PaperbookCard, SCORE_KO, scoreVerdict, tradesTitle } from './PaperbookCard';
 
 afterEach(cleanup);
 const D = Date.UTC(2026, 10, 15, 1), H = 3_600_000;
@@ -32,6 +32,21 @@ describe('PaperbookCard', () => {
     expect(items.filter((li) => li.className.includes('s-closed'))).toHaveLength(c.closed);
     expect(screen.getByTestId('pb-live').textContent).toContain(`종결 ${c.closed}`);
     expect(screen.getByTestId('pb-halts').textContent).toContain('3연속 손실');
+  });
+  it('a trade list title adds up: total = 종결 + 보유 + 건너뜀, the same numbers the score row shows', () => {
+    for (const v of [live, replay]) {
+      const c = bookCounts(v);
+      expect(c.total).toBe(v.trades.length);
+      expect(c.closed + c.open + c.skipped).toBe(c.total);
+    }
+    expect(tradesTitle('실시간 모의 거래', live)).toBe('실시간 모의 거래 5건 · 종결 3 · 보유 1 · 건너뜀 1');
+    render(<PaperbookCard data={resp(live, replay)} error={null} />);
+    const t = screen.getByTestId('pb-trades-title').textContent!;
+    const n = (re: RegExp): number => Number(re.exec(t)?.[1] ?? 0);
+    const total = n(/(\d+)건/), closed = n(/종결 (\d+)/), open = n(/보유 (\d+)/), skipped = n(/건너뜀 (\d+)/);
+    expect(closed + open + skipped).toBe(total);
+    expect(screen.getByTestId('pb-live').textContent).toContain(`종결 ${closed}`);
+    expect(screen.getByTestId('pb-replay-trades-title').textContent).toBe('되돌려 본 거래 2건 · 종결 2');
   });
   it('the replay is a separate block and its trades never appear in the live list', () => {
     render(<PaperbookCard data={resp(live, replay)} error={null} />);

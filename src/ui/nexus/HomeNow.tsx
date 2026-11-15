@@ -51,7 +51,7 @@ function Cta({ it, home, big }: { it: NowItem; home: NexusHome; big?: boolean })
     return (
       <CardButtons
         card={{ key: `nexus:live-ready:${L.next.text.slice(0, 60)}`, mode: 'nexus', who: 'NEXUS 라이브 준비', text: L.next.text, why: `${L.next.note ?? ''} — 체크리스트 ${L.file} 의 다음 항목. 끝나면 그 줄을 [x] 로 바꾸고 근거를 적는다. 실거래·키·입금·무장은 하지 않는다.` }}
-        main={['repair']} more={[]} labels={{ repair: it.cta.label }}
+        main={['repair']} more={[]} labels={{ repair: it.cta.label }} solid={!!big}
       />
     );
   }
@@ -126,6 +126,9 @@ export function HomeNow({ home, now, raw }: { home: NexusHome; now: number; raw?
   );
 }
 
+/** 셋 중 핵심 숫자 하나(검증된 신호 7일)만 강조색 — 나머지는 같은 크기 본문색(디자이너 ALL-TABS NEXUS P0-1). */
+export const CORE = 'sig';
+
 /** 숫자 세 개 — 값 옆에 원인 한 줄과 고칠 것 한 줄. 차트·원숫자는 아래 접힌 칸. */
 export function HomeNumbers({ home, now }: { home: NexusHome; now: number }) {
   const rows = soWhats(home, now);
@@ -134,8 +137,8 @@ export function HomeNumbers({ home, now }: { home: NexusHome; now: number }) {
     <section className="hnw-nums" data-testid="nx-sowhat" aria-label="숫자가 말하는 것">
       {rows.map((r) => (
         <div key={r.id} className="hnw-num" data-testid={tid[r.id]}>
-          <span className="hnw-k">{r.label} <Ev e={r.ev} /></span>
-          <b className={`hnw-v ${r.tone}`}>{r.value}</b>
+          <span className="hnw-k">{r.label}</span>
+          <span className="hnw-vl"><b className={`hnw-v ${r.tone}${r.id === CORE ? ' core' : ''}`}>{r.value}</b> <Ev e={r.ev} /></span>
           <span className="hnw-cause">{r.cause}</span>
           <span className="hnw-fix"><span className="hnw-so">그래서</span> {r.fix}</span>
           <Go href={r.href} className="hnw-sub">자세히</Go>

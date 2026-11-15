@@ -49,6 +49,44 @@ export function foldTg(rows: XtgTgRaw[]): XtgTgItem[] {
   return out.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 
+/** Pictographs and their joiners, so a line reads as words (the bot's posts carry 👀🤖 and the like). */
+const EMOJI_RE = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{200D}\u{20E3}]/gu;
+export const noEmoji = (t: string): string => t.replace(EMOJI_RE, '').replace(/\s+/g, ' ').trim();
+/** Reads as Korean: at least four Hangul syllables and a fifth of the letters. */
+export function isKo(t: string | null | undefined): boolean {
+  if (!t) return false;
+  const ko = (t.match(/[가-힣]/g) ?? []).length, latin = (t.match(/[A-Za-z]/g) ?? []).length;
+  return ko >= 4 && ko * 4 >= latin;
+}
+const tgLines = (tg: string | null | undefined): string[] => String(tg ?? '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').split('\n')
+  .map((l) => noEmoji(l.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')).replace(/^[\s:·•\-–—]+/, '').trim()).filter(Boolean);
+/** One sentence, cut at its end (or at `max` with an ellipsis). */
+function oneSentence(t: string, max = 140): string {
+  const m = /^.{12,}?[.!?。](?=\s|$)/u.exec(t);
+  const s = (m ? m[0] : t).trim();
+  return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
+}
+/**
+ * 「왜 중요한가」 in Korean: the bot's X text when it is Korean; else the first Korean line of its Telegram post under the title
+ * (the bot writes both, and only the X text of an official launch is sometimes the English original); else none — the
+ * original stays one tap away behind 「원문」.
+ */
+export function koWhy(xText: string | null | undefined, tgText: string | null | undefined): string | null {
+  if (isKo(xText)) return oneSentence(noEmoji(xText!), 200);
+  const body = tgLines(tgText).slice(1).find(isKo);
+  return body ? oneSentence(body) : null;
+}
+/** The headline in Korean: as written when it has Korean; else the Telegram post's Korean title line; else as written. */
+export function koHeadline(headline: string, tgText: string | null | undefined): string {
+  // a title may keep product names in English (「Claude Fable 5.2 공식 출시」): four Hangul syllables are enough here
+  const titled = (t: string | undefined) => !!t && (t.match(/[가-힣]/g) ?? []).length >= 4;
+  if (titled(headline)) return noEmoji(headline);
+  const first = tgLines(tgText)[0];
+  return titled(first) ? first!.slice(0, 160) : noEmoji(headline);
+}
+/** A long post (often in capitals) as its first `n` characters, for a one-line preview; the whole text stays on the link. */
+export const preview = (t: string, n = 80): string => { const s = noEmoji(t); return s.length > n ? `${s.slice(0, n).trimEnd()}…` : s; };
+
 /** Top rows by the bot's own importance, then its score, then recency; each link once. */
 export function pickMustKnow(rows: (XtgNews & { score: number | null })[], limit = 8): XtgNews[] {
   const seen = new Set<string>();

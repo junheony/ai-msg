@@ -28,6 +28,7 @@ import { liveRiskApi, useRiskFeed, type RiskApi } from './risk/api';
 import { RiskBar } from './risk/RiskBar';
 import { liveEdgeVcApi, useEdgeVcFeed, type EdgeVcApi } from './vc/api';
 import { CoreExitCard } from './vc/CoreExitCard';
+import { failedEmpty, failedReads, TradingFetchErrors } from './TradingFetchErrors';
 import { liveBinanceCoachApi, useBinanceCoachFeed, type BinanceCoachApi } from './binance/coachApi';
 import { lazyNamed } from '../lazyNamed';
 import { useHash } from './useHash';
@@ -518,9 +519,11 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
     <>
       {/* 내 바이낸스 leads the Trading room: the owner's own account first, right under the header, before the bots' answers */}
       {/* 손님(보기 전용)에게는 오너의 계좌 카드 자체를 보이지 않는다 — 서버가 403 으로 막아 '응답 없음' 오류 카드만 남기 때문 */}
-      {!readOnlyGuest && <BinancePanel feed={binance} now={now} coach={coach} />}
-      <RiskBar feed={risk} />
-      <CoreExitCard feed={edgeVc} />
+      {/* 탭 개편 2차: 계좌·리스크·홀드 읽기가 함께 실패하면 같은 오류를 세 번 쓰지 않고 한 줄로 묶고, 빈 섹션은 그리지 않는다 */}
+      {!readOnlyGuest && !failedEmpty(binance) && <BinancePanel feed={binance} now={now} coach={coach} />}
+      <TradingFetchErrors names={failedReads({ binance: readOnlyGuest ? null : binance, risk, vc: edgeVc })} />
+      {!failedEmpty(risk) && <RiskBar feed={risk} />}
+      {!failedEmpty(edgeVc) && <CoreExitCard feed={edgeVc} />}
       {mode?.id === 'trading' && mode.trading?.lab && <ZoneBoard zones={mode.trading.lab.zones} now={now} />}
       {mode?.id === 'trading' && mode.trading && <TradingSummary t={mode.trading} lab={lab} />}
       {/* 주의 only when there is something to say: an empty zero-panel is not shown on the 요약 */}
@@ -592,7 +595,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
         </nav>
       )}
       {quantLead}
-      {quantAlertsLate ? <QuantNext mode={modeKey} between={acts && <ApprovalInbox mode={modeKey} now={now} />} /> : <TabTop focus={focus} />}
+      {quantAlertsLate ? <QuantNext mode={modeKey} between={acts && <ApprovalInbox mode={modeKey} now={now} />} /> : yapping && view ? null /* X·Telegram 은 결론 줄 아래에 그린다 (XtgTabs) */ : <TabTop focus={focus} />}
       {labSeg !== null && <div className="tr-lab-view" data-testid="trading-lab-view" data-seg={labSeg}><LabEmbed chrome="inset" path={labPathOf(labSeg)} onPath={onLabPath} /></div>}
       {flowView && <FlowWatch api={flowApi} />}
       {pumpView && <CrimeDriver api={crimeApi} hash={hash} />}

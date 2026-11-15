@@ -79,12 +79,21 @@ function Card({ row, on, href, gate, now }: { row: EntryRow; on: boolean; href: 
           <span>ATR {pct(row.atr_pct, 1)}</span><span>RSI 4h {row.rsi4h?.toFixed(0) ?? '—'}</span>
           {stale && <span className="en-chip weak" data-testid="en-stale">{stale}</span>}
           {b?.frozen?.audit?.backfill && <span className="en-chip warn" data-testid="en-backfill" title="카드가 생기기 전 가격으로 체결된 것으로 기록된 카드 (지정가형 23건 점검)">소급 의심</span>}
-          {b && !b.ok && <span className="en-chip weak">1차 순 {r(net)} · {b.frozen?.audit?.pass === false ? '실제 진입가 기준 탈락' : '조건 미충족'}</span>}
+          {/* 실제 진입가 기준 탈락 is said once above the list (auditFailLine), not on every card */}
+          {b && !b.ok && b.frozen?.audit?.pass !== false && <span className="en-chip weak">1차 순 {r(net)} · 조건 미충족</span>}
           {b?.warn.map((w) => <span key={w} className="en-chip warn">{w}</span>)}
         </div>
       </a>
     </li>
   );
+}
+
+/** One line above the card list for the cards whose fixed plan failed at the real fill price — said once, not per card. */
+export function auditFailLine(rows: readonly EntryRow[]): string | null {
+  const shown = rows.filter((row) => !isEntryError(row) && row.best);
+  const k = shown.filter((row) => !isEntryError(row) && row.best && !row.best.ok && row.best.frozen?.audit?.pass === false).length;
+  if (k === 0) return null;
+  return k === shown.length ? `${k}개 모두 실제 진입가 기준 탈락` : `${shown.length}개 중 ${k}개 실제 진입가 기준 탈락`;
 }
 
 function FreezeStrip({ f, price }: { f: FrozenMeta; price: number }) {
@@ -102,6 +111,7 @@ function FreezeStrip({ f, price }: { f: FrozenMeta; price: number }) {
 
 function PlanCard({ s, coin, minR }: { s: EntryScenario; coin: EntryCoin; minR: number }) {
   const p = coin.price;
+  // 진입(실제 진입) 하나만 큰 숫자, 손절·1차·2차는 한 단계 작게 (lead class)
   const num = (label: string, v: number, sub: string, cls = '') => <div className={`en-pc-num ${cls}`}><dt>{label}</dt><dd>{px(v, p)}<small>{sub}</small></dd></div>;
   const n1 = shownNetR(s), n2 = s.t2 !== null ? netR(s.dir, s.entry, s.sl, s.t2) : null;
   const l1 = liveNetR(s, p, s.t1), l2 = s.t2 !== null ? liveNetR(s, p, s.t2) : null;
@@ -113,7 +123,7 @@ function PlanCard({ s, coin, minR }: { s: EntryScenario; coin: EntryCoin; minR: 
         <span className="en-pc-gate">{s.ok ? <span className="en-chip ok">1차 순 R ≥ {minR}</span> : <span className="en-chip weak">1차 순 {r(n1)} {s.frozen?.audit?.pass === false ? '· 실제 진입가 기준 탈락' : '미충족'}</span>}{s.frozen?.audit?.backfill && <span className="en-chip warn" data-testid="en-pc-backfill">소급 의심</span>}{s.warn.map((w) => <span key={w} className="en-chip warn">{w}</span>)}</span>
       </div>
       <dl className="en-pc-nums">
-        {refilled(s) ? num('실제 진입', s.frozen!.audit!.fillPx!, `계획 ${px(s.entry, p)} · ${s.frozen!.triggerType === 'zone_touch' ? '봉 시가로 체결' : '확인한 4H 종가로 체결'}`) : num('진입', s.entry, `현재가 대비 ${pct((s.entry / p - 1) * 100, 1)}`)}
+        {refilled(s) ? num('실제 진입', s.frozen!.audit!.fillPx!, `계획 ${px(s.entry, p)} · ${s.frozen!.triggerType === 'zone_touch' ? '봉 시가로 체결' : '확인한 4H 종가로 체결'}`, 'lead') : num('진입', s.entry, `현재가 대비 ${pct((s.entry / p - 1) * 100, 1)}`, 'lead')}
         {num('손절', s.sl, pct(-(riskPct(s.entry, s.sl) ?? 0)), 'sl')}
         {num('1차 목표', s.t1, `계획 ${r(n1)}`, 'tp')}
         {s.t2 !== null ? num('2차 목표', s.t2, `계획 ${r(n2)}`, 'tp') : <div className="en-pc-num"><dt>2차 목표</dt><dd>—</dd></div>}
@@ -277,6 +287,7 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
         </div>
         <div className="en-grid">
           <div className="en-list" data-testid="en-list">
+            {(() => { const l = auditFailLine(setups); return l && <p className="en-audit-line" data-testid="en-audit-line">{l}</p>; })()}
             <ol className="en-cards">
               {setups.map((row) => <Card key={row.sym} row={row} on={row.sym === sym} href={link({ sym: row.sym })} gate={gate} now={now} />)}
               {list.data && setups.length === 0 && <li className="en-empty">{scan?.empty}</li>}

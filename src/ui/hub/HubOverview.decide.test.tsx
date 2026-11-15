@@ -51,7 +51,7 @@ describe('한눈에: 헤드라인 숫자와 오너 결정 목록', () => {
     const g = await home(ctlApi([...OWNER, ...AUTO, appr('q', { mode: 'quant', locked: 'mode quant' })]));
     const rows = within(g).getByTestId('gl-decide').querySelectorAll('[data-decide]');
     expect([...rows].map((r) => r.getAttribute('data-decide'))).toEqual(['login', 'deploy', 'held']);
-    expect(screen.getByTestId('gl-say').textContent).toBe(`정하실 일 ${rows.length}건만 보시면 돼요`);
+    expect(screen.getByTestId('gl-say').textContent).toBe(`정하실 일 ${rows.length}건 — 로그인 1건부터 보세요`);
     expect(screen.getByTestId('gl-say').nextElementSibling).toBe(screen.getByTestId('gl-decide'));
     // the rest is a count, never a second list
     expect(screen.getByTestId('gl-tally').textContent).toContain('자동 처리 3건');
@@ -109,6 +109,15 @@ describe('한눈에: 버튼', () => {
     await waitFor(() => expect(decide).toHaveBeenCalledWith('deploy', 'approve', ''));
   });
 
+  it('one requester for every row is said once above the list, not on each row (ALL-TABS 개요 P0-3)', async () => {
+    await home(ctlApi([appr('d1', { title: '배포 승인: 하나', createdAt: ago(1) }), appr('d2', { title: '배포 승인: 둘', createdAt: ago(2) })]));
+    const who = screen.getByTestId('gl-who').textContent!;
+    expect(who).toMatch(/^모두 .+ 요청$/);
+    const name = who.replace(/^모두 /, '').replace(/ 요청$/, '');
+    for (const r of screen.getByTestId('gl-decide').querySelectorAll('.gl-own-t')) expect(r.textContent).not.toContain(name);
+    expect(screen.getByTestId('gl-say').textContent).toBe('정하실 일 2건 — 모두 배포 요청이에요');
+  });
+
   it('보류 takes the card off the list at once, records it on the server, and 다시 꺼내기 brings it back', async () => {
     const holdApproval = vi.fn(async () => ({ ok: true as const, held: true }));
     await home(ctlApi(OWNER, {}, [], { holdApproval }));
@@ -116,7 +125,7 @@ describe('한눈에: 버튼', () => {
     fireEvent.click(within(row).getByRole('button', { name: '보류' }));
     expect(holdApproval).toHaveBeenCalledWith('login');
     expect(screen.getByTestId('gl-decide').querySelector('[data-decide="login"]')).toBeNull();
-    expect(screen.getByTestId('gl-say').textContent).toBe('정하실 일 2건만 보시면 돼요');
+    expect(screen.getByTestId('gl-say').textContent).toBe('정하실 일 2건 — 배포 1건부터 보세요');
     fireEvent.click(within(screen.getByTestId('gl-tally')).getByRole('button', { name: '다시 꺼내기' }));
     expect(screen.getByTestId('gl-decide').querySelector('[data-decide="login"]')).toBeTruthy();
   });

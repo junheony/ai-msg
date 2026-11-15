@@ -162,7 +162,8 @@ export function TabNext({ mode }: { mode: string; now: number }) {
   const ctl = useCtl();
   const { view, error, refresh } = useTab(mode);
   if (!ctl?.feed.api.tab) return null;
-  if (!view) return <section className="tn" data-testid="tab-next" aria-busy="true"><p className="tn-now">{error ? `다음 할 일을 불러오지 못했어요 · ${error}` : '다음 할 일을 고르는 중…'}</p></section>;
+  // 실패는 결론보다 작은 한 줄로, 서버가 준 영어 원문(예: not in preview)은 빼고 (ALL-TABS X P0-2)
+  if (!view) return <section className="tn" data-testid="tab-next" aria-busy="true" data-err={error ? '' : undefined}><p className="tn-now">{error ? (/[가-힣]/.test(error) ? `다음 할 일을 불러오지 못했어요 · ${error}` : '다음 할 일을 불러오지 못했어요') : '다음 할 일을 고르는 중…'}</p></section>;
   return (
     <section className="tn" data-testid="tab-next" data-mode={mode} aria-label="다음 할 일">
       <p className="tn-now"><b>지금 상태</b>{view.now}</p>

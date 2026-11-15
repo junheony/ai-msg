@@ -374,6 +374,9 @@ describe('NexusOverview — 오늘 볼 것 3개 (2026-11-10 무결성)', () => {
     expect(within(screen.getByTestId('nx-next')).getByText('라이브 준비 다음: 따리 모의 정산 고치기')).toBeTruthy();
     const nums = screen.getByTestId('nx-sowhat');
     expect(lead.nextElementSibling).toBe(nums);
+    // 핵심 숫자는 하나(검증된 신호 7일)만 강조, 확인·추정은 숫자 뒤 글자
+    expect([...nums.querySelectorAll('.hnw-v.core')].map((e) => e.closest('[data-testid]')?.getAttribute('data-testid'))).toEqual(['nx-hero-sig']);
+    expect(nums.querySelectorAll('.hnw-vl .nxh-ev').length).toBe(nums.querySelectorAll('.nxh-ev').length);
     expect(nums.nextElementSibling).toBe(screen.getByTestId('nx-more'));
     const opp = within(nums).getByTestId('nx-look-opp');
     expect(opp.textContent).toContain('검증된 신호 1개 — 급락 감시');

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { CtlProvider, type CtlContext } from './controls/context';
 import type { HubMode, XtgData } from '../../shared/hub-types';
 import { buildSns, type SnsRaw } from '../../shared/sns';
 import { foldTg, tgToday, xHeadline } from '../../shared/xtg';
 import { TelegramTab, XTab } from './XtgTabs';
-afterEach(cleanup);
+afterEach(() => { cleanup(); localStorage.clear(); });
 
 const NOW = Date.parse('2026-11-13T04:00:00Z');
 const raw: SnsRaw = { xPosts: [{ id: '1', at: new Date(NOW - 2 * 3_600_000).toISOString(), kind: 'post', text: '글', imp: 5, likes: 1, rt: 0, rep: 0 }], replies: [], tgPosts: [], followers: [] };
@@ -30,10 +31,34 @@ describe('X tab', () => {
     const { container } = render(<XTab mode={mode} now={NOW} />);
     expect(screen.getByTestId('x-headline').textContent).toBe(xHeadline(sns, xtg.news.length));
     const names = [...container.querySelectorAll('section[aria-label], details')].map((e) => e.getAttribute('aria-label') ?? 'details');
-    expect(names.slice(0, 5)).toEqual(['꼭 알아야 할 소식', '지금 작업 중', '감시 중 좋은 글', '내 계정 성과', 'details']);
+    expect(names.slice(0, 5)).toEqual(['꼭 알아야 할 소식', '지금 작업 중', '감시 중 좋은 글', 'details', '내 계정 성과']);
+    // 내 계정 성과 is the number strip right under the headline; the full cards wait in a fold
+    expect(screen.getByTestId('x-headline').nextElementSibling).toBe(screen.getByTestId('x-numbers'));
+    expect(screen.getByTestId('x-perf-more').hasAttribute('open')).toBe(false);
     expect(screen.getAllByRole('listitem').length).toBeGreaterThan(0);
     expect(within(screen.getByLabelText('꼭 알아야 할 소식')).getAllByRole('listitem')).toHaveLength(xtg.news.length);
     expect(container.querySelector('details')!.hasAttribute('open')).toBe(false);
+    expect(screen.getByRole('link', { name: '원문 ▸' }).getAttribute('href')).toBe(xtg.news[0]!.href);
+  });
+  it('opens the top 3 must-know items and folds the rest, counting the same list', () => {
+    const news = Array.from({ length: 8 }, (_, i) => ({ ...xtg.news[0]!, id: `n${i}`, href: `https://x.com/a/status/${i}` }));
+    render(<XTab mode={{ ...mode, xtg: { ...xtg, news } }} now={NOW} />);
+    expect(screen.getByTestId('x-headline').textContent).toContain(`${news.length}건`);
+    const sec = screen.getByLabelText('꼭 알아야 할 소식');
+    const rest = screen.getByTestId('x-news-rest');
+    expect(rest.querySelector('summary')!.textContent).toBe(`나머지 ${news.length - 3}건`);
+    expect(within(rest).getAllByRole('listitem')).toHaveLength(news.length - 3);
+    expect(within(sec).getAllByRole('listitem')).toHaveLength(news.length);
+  });
+  it('folds the watch feed behind its count and shows each post as an 80-character preview', () => {
+    const long = 'BREAKING: '.padEnd(200, 'X');
+    render(<XTab mode={{ ...mode, xtg: { ...xtg, watch: [{ ...xtg.watch[0]!, text: long }, xtg.watch[1]!] } }} now={NOW} />);
+    const w = screen.getByTestId('x-watch');
+    expect(w.hasAttribute('open')).toBe(false);
+    expect(w.querySelector('summary')!.textContent).toContain('감시 중 좋은 글 2개');
+    const a = within(w).getAllByRole('link')[0]!;
+    expect(a.textContent).toBe(`${long.slice(0, 80)}…`);
+    expect(a.getAttribute('title')).toBe(long);
   });
   it('filters the watch feed by 시장', () => {
     render(<XTab mode={mode} now={NOW} />);
@@ -61,14 +86,55 @@ describe('Telegram tab', () => {
     const agg = screen.getByLabelText('모아보기');
     fireEvent.change(within(agg).getByLabelText('출처'), { target: { value: '@arena' } });
     expect(within(agg).getAllByRole('listitem')).toHaveLength(1);
-    expect(within(agg).getByRole('link', { name: '원문 보기' }).getAttribute('href')).toBe('https://x.com/arena/status/1');
-    expect(within(agg).getByRole('link', { name: '@cblaboratory에서 보기' }).getAttribute('href')).toBe('https://t.me/cblaboratory/9');
+    // one link per row: the original
+    expect(within(agg).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['원문 ▸', 'https://x.com/arena/status/1']]);
     fireEvent.change(within(agg).getByLabelText('출처'), { target: { value: '' } });
     fireEvent.click(within(agg).getByRole('button', { name: '코인' }));
     expect(within(agg).getAllByRole('listitem')).toHaveLength(1);
   });
-  it('shows only the Telegram cards in 채널 성과', () => {
+  it('shows only the Telegram cards in 채널 성과, without 수집 전 · 집계 중 rows', () => {
     render(<TelegramTab mode={mode} now={NOW} />);
-    expect(screen.getAllByRole('article')).toHaveLength(2);
+    const chans = screen.getByTestId('tg-channels');
+    expect(within(chans).getAllByRole('article')).toHaveLength(2);
+    expect(chans.textContent).not.toMatch(/수집 전|집계 중/);
+  });
+  it('opens the top 3 posts, folds the rest under 「n개 더」, and keeps every row in the count', () => {
+    const many = foldTg(Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, at: new Date(NOW - i * 60_000).toISOString(), lane: 'hot', source: '@arena', title: `소식 ${i} 👀🤖`, href: `https://g.io/${i}`, ours: [], topic: 'ai' as const, forwarded: false })));
+    render(<TelegramTab mode={{ ...mode, xtg: { ...xtg, tg: many } }} now={NOW} />);
+    const agg = screen.getByLabelText('모아보기');
+    expect(agg.querySelector('.xtg-top')!.querySelectorAll('li')).toHaveLength(3);
+    const rest = screen.getByTestId('tg-rest');
+    expect(rest.querySelector('summary')!.textContent).toBe('9개 더');
+    expect(within(agg).getAllByRole('listitem')).toHaveLength(many.length);
+    expect(agg.textContent).not.toMatch(/\p{Extended_Pictographic}/u);
+  });
+  it('pins one decision under the headline while forwarding is off, and none when it is on', () => {
+    const { unmount } = render(<TelegramTab mode={mode} now={NOW} />);
+    const card = screen.getByTestId('tg-forward-decide');
+    expect(screen.getByTestId('telegram-headline').nextElementSibling).toBe(card);
+    expect(card.textContent).toContain('외부 채널 포워딩을 다시 켤까요? · 11/04부터 꺼짐');
+    // read-only (no controls): the card, but no buttons that do nothing
+    expect(within(card).queryAllByRole('button')).toHaveLength(0);
+    unmount();
+    render(<TelegramTab mode={{ ...mode, xtg: { ...xtg, forwardOn: true } }} now={NOW} />);
+    expect(screen.queryByTestId('tg-forward-decide')).toBeNull();
+  });
+  it('「다시 켜기」 asks once after a confirm; 「그대로 두기」 hides the card', async () => {
+    const ask = vi.fn(async (_text: string) => ({ say: '작업을 시작했어요', mode: 'yapping' }));
+    const ctl = { feed: { api: { ask } }, compose: () => {} } as unknown as CtlContext;
+    const { unmount } = render(<CtlProvider value={ctl}><TelegramTab mode={mode} now={NOW} /></CtlProvider>);
+    const card = screen.getByTestId('tg-forward-decide');
+    expect(card.querySelectorAll('.cb-btn.solid')).toHaveLength(1);
+    fireEvent.click(within(card).getByRole('button', { name: '다시 켜기' }));
+    expect(ask).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '다시 켜기' }));
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+    expect(ask.mock.calls[0]![0]).toContain('포워딩을 다시 켜');
+    await waitFor(() => expect(card.textContent).toContain('작업을 시작했어요'));
+    unmount();
+    localStorage.clear();
+    render(<CtlProvider value={ctl}><TelegramTab mode={mode} now={NOW} /></CtlProvider>);
+    fireEvent.click(screen.getByRole('button', { name: '그대로 두기' }));
+    expect(screen.queryByTestId('tg-forward-decide')).toBeNull();
   });
 });

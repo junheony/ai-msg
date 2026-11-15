@@ -5,7 +5,7 @@ import { approveWhat, type DecideHeld } from './briefing';
 import { CtlConfirm } from './controls/Confirm';
 import type { ControlsFeed } from './controls/useControls';
 import type { ControlsState, RunItem } from './controls/types';
-import { flowOf, GLANCE_DECIDE_MAX, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, type FlowRow, type OwnerDecide, type ResultGroup } from './glance';
+import { firstShareOf, flowOf, GLANCE_DECIDE_MAX, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, type FlowRow, type OwnerDecide, type ResultGroup } from './glance';
 import './glance.css';
 
 /** Rows shown in 진행 중 before the fold. */
@@ -37,7 +37,9 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
   const flow = useMemo(() => flowOf(runs, now), [runs, now]);
   const loop = loopHealthOf(st?.glance?.loop);
   const resultN = results.reduce((n, g) => n + g.rows.length, 0);
-  const say = glanceHeadline({ decide: decide ? decide.items.length : null, stalled: flow.stalled.length, results: resultN, moving: flow.moving.length });
+  const say = glanceHeadline({ decide: decide ? decide.items.length : null, first: decide ? firstShareOf(decide.items) : null, stalled: flow.stalled.length, results: resultN, moving: flow.moving.length });
+  // ALL-TABS 개요 P0-3: one requester for every row (usually MSG 터미널) is said once above the list, not on each row
+  const oneWho = decide && decide.items.length > 1 && decide.items.every((d) => d.who === decide.items[0]!.who) ? decide.items[0]!.who : null;
   const [ask, setAsk] = useState<Ask | null>(null);
   const [note, setNote] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -79,7 +81,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
     return (
       <li key={d.item.id} className={`gl-own${pinned ? ' pinned' : ''}`} data-decide={d.item.id}>
         <span className="gl-share" data-share={d.share}>{d.share}</span>
-        <p className="gl-own-t"><b>{d.who}</b> {d.text}<span className="gl-at"> · {relTime(d.item.createdAt, now)}</span></p>
+        <p className="gl-own-t">{!oneWho && <b>{d.who}</b>}{!oneWho && ' '}{d.text}<span className="gl-at"> · {relTime(d.item.createdAt, now)}</span></p>
         <span className="gl-acts">
           {pinned ? approveBtn(d) : <button type="button" className="cb-btn" data-glance-act="review" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>보기</button>}
           {api && <button type="button" className="gl-link quiet" data-glance-act="hold" onClick={() => hold(d.item.id)}>보류</button>}
@@ -137,6 +139,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
       <div className="gl-decide" data-testid="gl-decide" aria-label="오너 결정 필요">
         {!decide ? <p className="gl-quiet">승인 요청을 읽지 못했어요.</p> : (
           <>
+            {oneWho && <p className="gl-who" data-testid="gl-who">모두 {oneWho} 요청</p>}
             {decide.items.length > 0 && <ul className="gl-owns">{decide.items.slice(0, GLANCE_DECIDE_MAX).map((d, i) => decideRow(d, i))}</ul>}
             {decide.items.length > GLANCE_DECIDE_MAX && (
               <details className="gl-fold"><summary>나머지 {decide.items.length - GLANCE_DECIDE_MAX}건</summary><ul className="gl-owns">{decide.items.slice(GLANCE_DECIDE_MAX).map((d, i) => decideRow(d, GLANCE_DECIDE_MAX + i))}</ul></details>

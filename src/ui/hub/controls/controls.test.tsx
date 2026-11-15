@@ -84,7 +84,7 @@ describe('hub controls on the 개요', () => {
     const block = await screen.findByTestId('gl-decide');
     const rows = await waitFor(() => { const r = block.querySelectorAll('[data-decide]'); if (r.length !== 1) throw new Error('rows'); return r; });
     expect([...rows].map((r) => r.getAttribute('data-decide'))).toEqual(['lg']);
-    expect(screen.getByTestId('gl-say').textContent).toBe('정하실 일 1건만 보시면 돼요');
+    expect(screen.getByTestId('gl-say').textContent).toBe('정하실 일 1건 — 로그인 요청이에요');
     // a1 (an upload) and pr1 (an agent's merge) are the agents' to carry on; tr1 is decided in its chat
     expect(screen.getByTestId('gl-tally').textContent).toContain('자동 처리 2건');
     expect(screen.getByTestId('gl-tally').textContent).toContain('해당 채팅에서 정함 1건');

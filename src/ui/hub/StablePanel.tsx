@@ -8,6 +8,7 @@ import { TabTop } from './controls/TabNext';
 import { TabChoice, TabRunButton, TabRunState, useTab, type ChoiceOpt } from './controls/TabButtons';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
 import { loadErrorText } from './plain';
+import { screenWords } from './screenWords';
 import './stable.css';
 
 export interface StableApi { get(): Promise<StableResponse> }
@@ -68,6 +69,16 @@ export function codeLine(code: StableResponse['code']): string {
 export function eventWhen(v: string): string {
   const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})$/.exec(v.trim());
   return whenText(m ? `${m[1]}T${m[2]}:00+09:00` : v.trim());
+}
+
+
+const SHORT_NAME: Record<StableChoiceKey, string> = { brand: '이름', entity: '법인', fee: '수수료', start: '시작 시점' };
+/** The headline: the stage and what is left to decide — `아이디어 단계예요 — 이름·법인·수수료 3가지를 정하면 다음으로 넘어가요`. Null with nothing open. */
+export function stableHeadline(stage: StableStage | null, open: string[]): string | null {
+  if (stage === null || open.length === 0) return null;
+  const names = [...new Set(open.map(decisionKind).filter((k): k is StableChoiceKey => k !== null).map((k) => SHORT_NAME[k]))];
+  const what = names.length === open.length ? `${names.join('·')} ${open.length}가지` : `${open.length}가지`;
+  return `${STAGE_LABEL[stage]} 단계예요 — ${what}를 정하면 다음으로 넘어가요`;
 }
 
 
@@ -148,8 +159,10 @@ const toOpts = (k: StableChoiceKey | 'legal', opts: StableOption[] | ChoiceOpt[]
 /** The recommended answer's reason, visible (a button's title is not). */
 function Why({ opts }: { opts: ChoiceOpt[] }) {
   const r = opts.find((o) => o.recommended && o.hint);
-  return r ? <small className="st-why">추천 이유 · {r.hint}</small> : null;
+  return r ? <small className="st-why" title={r.hint}>추천 이유 · {r.hint}</small> : null;
 }
+/** A folded decision keeps its candidates but not the filled 추천 button — the page has one main button (the current decision's). */
+const plainOpts = (opts: ChoiceOpt[]): ChoiceOpt[] => opts.map(({ recommended: _r, ...o }) => o);
 
 /** A name of the owner's own (브랜드): typed, then recorded like a button answer. Hidden once decided. */
 function OwnInput({ question }: { question: string }) {
@@ -178,24 +191,26 @@ function OwnInput({ question }: { question: string }) {
 }
 
 /** One 정하실 일: the question, then its buttons (candidates, a comparison to run, a name to type). */
-function Decision({ q, choices }: { q: string; choices: StableResponse['choices'] }) {
+function Decision({ q, choices, lead = false }: { q: string; choices: StableResponse['choices']; lead?: boolean }) {
   const ctl = useCtl();
   const k = decisionKind(q);
   // without controls (read-only hub) the line stays a line
   if (k === null || !ctl?.feed.api.tabDecide) return <li><span className="st-q">{q}</span></li>;
-  const opts = toOpts(k, choices[k]);
+  const all = toOpts(k, choices[k]);
+  const opts = lead ? all : plainOpts(all);
+  const legal = toOpts('legal', LEGAL_OPTS);
   return (
     <li data-decision={k}>
       <span className="st-q">{q}</span>
       <div className="st-act">
         {k === 'entity' && (
           <>
-            <TabRunButton mode={MODE} itemKey={itemKey({ group: '법·구조', text: ENTITY_TITLE, note: null, done: false })} title={ENTITY_TITLE} label={opts.length ? '후보 다시 비교' : '후보 비교 실행'} solid={!opts.length}
+            <TabRunButton mode={MODE} itemKey={itemKey({ group: '법·구조', text: ENTITY_TITLE, note: null, done: false })} title={ENTITY_TITLE} label={opts.length ? '후보 다시 비교' : '후보 비교 실행'} solid={lead && !opts.length}
               why="나라를 고르려면 세금·규제·스테이블코인 정산을 나란히 봐야 해요" brief={entityBrief()}
               what="에이전트가 후보 나라들의 세금·규제·스테이블코인 정산을 조사해 비교표를 쓰고, 끝나면 여기에 고르기 버튼이 생겨요. 읽기·조사만 해요." />
             {opts.length > 0 && <TabChoice mode={MODE} itemKey={choiceKey('entity')} question="법인을 둘 나라" options={opts} />}
             <span className="st-sub">변호사 의견서</span>
-            <TabChoice mode={MODE} itemKey={choiceKey('legal')} question="변호사 의견서를 받을까요" options={toOpts('legal', LEGAL_OPTS)} />
+            <TabChoice mode={MODE} itemKey={choiceKey('legal')} question="변호사 의견서를 받을까요" options={plainOpts(legal)} />
             <Why opts={LEGAL_OPTS} />
           </>
         )}
@@ -203,7 +218,7 @@ function Decision({ q, choices }: { q: string; choices: StableResponse['choices'
           <>
             <TabChoice mode={MODE} itemKey={choiceKey(k)} question={SHORT_Q[k]} options={opts} />
             {k === 'brand' && <OwnInput question={SHORT_Q.brand} />}
-            <Why opts={opts} />
+            <Why opts={all} />
           </>
         )}
       </div>
@@ -287,8 +302,8 @@ function Loop({ loop }: { loop: StableResponse['loop'] }) {
       {loop === null
         ? <p className="st-empty">자가 개선 루프가 다음 회차에 이 탭을 집어 출시 체크리스트의 다음 항목부터 점검해요.</p>
         : <dl className="st-dl">
-          <div><dt>지금</dt><dd>{loop.now ?? <Nil>점검 중이거나 보고 전이에요</Nil>}</dd></div>
-          <div><dt>다음</dt><dd>{loop.next ?? <Nil />}</dd></div>
+          <div><dt>지금</dt><dd>{screenWords(loop.now) ?? <Nil>점검 중이거나 보고 전이에요</Nil>}</dd></div>
+          <div><dt>다음</dt><dd>{screenWords(loop.next) ?? <Nil />}</dd></div>
         </dl>}
     </Section>
   );
@@ -297,7 +312,7 @@ function Loop({ loop }: { loop: StableResponse['loop'] }) {
 function List({ id, title, items, empty }: { id: string; title: string; items: string[]; empty: string }) {
   return (
     <Section id={id} title={title}>
-      {items.length ? <ul className="st-list">{items.map((t) => <li key={t}>{t}</li>)}</ul> : <p className="st-empty">{empty}</p>}
+      {items.length ? <ul className="st-list">{items.map((t) => <li key={t}>{screenWords(t)}</li>)}</ul> : <p className="st-empty">{empty}</p>}
     </Section>
   );
 }
@@ -311,9 +326,14 @@ export function StablePage({ api = liveStableApi }: { api?: StableApi }) {
     catch (e) { setError(loadErrorText(e)); }
   }, [api]);
   useEffect(() => { void load(); const t = setInterval(() => { void load(); }, REFRESH_MS); return () => clearInterval(t); }, [load]);
+  const { view } = useTab(MODE);
+  const decided = (q: string): boolean => { const k = decisionKind(q); return k !== null && !!view?.decisions[choiceKey(k)]; };
+  const open = data?.decisions.filter((d) => !decided(d)) ?? [];
+  const done = data?.decisions.filter(decided) ?? [];
+  const lead = open[0] ?? null;
   const headline = data === null ? error ?? '제품 상태를 불러오는 중이에요.'
     : data.productState === 'missing' ? '이 제품의 기록을 아직 찾지 못했어요.'
-      : data.status ?? '상태 미수집';
+      : stableHeadline(data.stage, open) ?? data.status ?? '상태 미수집';
   return (
     <div className="hub-page" data-testid="hub-mode-stable" data-mode="stable">
       <header className="ph">
@@ -327,10 +347,17 @@ export function StablePage({ api = liveStableApi }: { api?: StableApi }) {
           <p className="st-voice" data-testid="stable-headline">{headline}</p>
           {data !== null && data.decisions.length > 0 && (
             <div className="st-decide" data-testid="stable-decision">
-              <b>정하실 일</b>
-              <ol>{data.decisions.map((d) => <Decision key={d} q={d} choices={data.choices} />)}</ol>
+              <b>{lead ? `지금 정하실 일${open.length > 1 ? ` · 1 / ${open.length}` : ''}` : '정하실 일 모두 정했어요'}</b>
+              {lead && <ol className="st-lead"><Decision q={lead} choices={data.choices} lead /></ol>}
+              {open.length + done.length - (lead ? 1 : 0) > 0 && (
+                <details className="st-rest" data-testid="stable-decision-rest">
+                  <summary>{[open.length > 1 ? `다음 결정 ${open.length - 1}건` : '', done.length ? `정한 것 ${done.length}건` : ''].filter(Boolean).join(' · ')}</summary>
+                  <ol>{[...open.slice(1), ...done].map((d) => <Decision key={d} q={d} choices={data.choices} />)}</ol>
+                </details>
+              )}
             </div>
           )}
+          {data?.status && data.status !== headline && <p className="st-status">{data.status}</p>}
           {data !== null && (
             <div className="st-meta">
               <span>{codeLine(data.code)}</span>

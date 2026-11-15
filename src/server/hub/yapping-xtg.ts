@@ -6,7 +6,7 @@
  */
 import path from 'node:path';
 import type { XtgData, XtgWatchPost, XtgWorkRow } from '../../shared/hub-types';
-import { foldTg, pickMustKnow, topicOf, watchKind, type XtgTgRaw } from '../../shared/xtg';
+import { foldTg, koHeadline, koWhy, pickMustKnow, topicOf, watchKind, type XtgTgRaw } from '../../shared/xtg';
 import { isObj, type HubDeps } from './shared';
 
 const DAYS = 14;
@@ -39,11 +39,11 @@ def first_line(t, n=140):
         ln = re.sub(r'\s+', ' ', ln).strip()
         if ln: return ln[:n]
     return ''
-for r in rows("SELECT id, created_at, company, headline, x_text, link, sources, score, importance, minor FROM ai_news_items WHERE created_at>=? AND minor=0 AND link<>'' ORDER BY created_at DESC LIMIT 200", (news_since,)):
+for r in rows("SELECT id, created_at, company, headline, x_text, tg_text, link, sources, score, importance, minor FROM ai_news_items WHERE created_at>=? AND minor=0 AND link<>'' ORDER BY created_at DESC LIMIT 200", (news_since,)):
     try: src = json.loads(r['sources'] or '[]')
     except Exception: src = []
     first = (src[0] if src else {}) or {}
-    out['news'].append({'id': str(r['id']), 'at': r['created_at'], 'company': r['company'], 'headline': clean(r['headline'], 160), 'why': clean(r['x_text'], 200), 'link': r['link'],
+    out['news'].append({'id': str(r['id']), 'at': r['created_at'], 'company': r['company'], 'headline': clean(r['headline'], 160), 'why': clean(r['x_text'], 200), 'tgText': str(r['tg_text'] or '')[:800], 'link': r['link'],
         'from': first.get('from'), 'official': any(s.get('kind') in ('x_official', 'official', 'official_page') for s in src), 'sources': len(src), 'score': r['score'], 'importance': r['importance']})
 rp = rows("SELECT rank, post_id, author, followers, text, url, views, velocity_vph, age_h, topic, generated_at FROM rising_posts ORDER BY rank LIMIT 60")
 out['rising'] = [{'id': r['post_id'], 'author': r['author'], 'text': clean(r['text'], 280), 'url': r['url'], 'views': r['views'], 'vph': r['velocity_vph'], 'age': r['age_h'], 'topic': r['topic']} for r in rp]
@@ -114,7 +114,8 @@ export function parseXtg(value: unknown, now: number): XtgData | null {
     const from = str(r.from) ? `@${r.from.replace(/^@/, '')}` : str(r.company) ? r.company : '출처 미확인';
     const n = num(r.sources) ?? 0;
     const proof = [r.official === true ? '공식 발표' : null, n > 1 ? `${n}곳 확인` : null].filter(Boolean).join(' · ') || '단일 출처';
-    return [{ id: r.id, headline: r.headline, why: str(r.why) ? r.why : null, source: from, at: r.at, href, importance: num(r.importance), proof, score: num(r.score) }];
+    const tgText = str(r.tgText) ? r.tgText : null;
+    return [{ id: r.id, headline: koHeadline(r.headline, tgText), why: koWhy(str(r.why) ? r.why : null, tgText), source: from, at: r.at, href, importance: num(r.importance), proof, score: num(r.score) }];
   }).filter((r) => (r.importance ?? 0) >= 4);
   const risingAt = str(value.risingAt) ? value.risingAt : null;
   const watch: XtgWatchPost[] = list(value.rising).flatMap((r) => {

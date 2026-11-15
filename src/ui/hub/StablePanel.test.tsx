@@ -7,7 +7,7 @@ import { parseLaunch } from '../../shared/launch-checklist';
 import type { StableResponse } from '../../shared/stable-types';
 import type { CtlApi } from './controls/api';
 import { CtlProvider } from './controls/context';
-import { applyBrief, codeLine, decisionKind, entityBrief, eventWhen, itemBrief, itemKey, normalizeStable, StablePage } from './StablePanel';
+import { applyBrief, codeLine, decisionKind, entityBrief, eventWhen, itemBrief, itemKey, normalizeStable, StablePage, stableHeadline } from './StablePanel';
 
 afterEach(cleanup);
 
@@ -50,9 +50,16 @@ describe('StablePage', () => {
     expect(within(launch).getByText('루프가 다음에 집을 항목').closest('li')!.textContent).toContain('법률 검토');
     expect(screen.getByTestId('stable-loop').textContent).toContain('아직 점검 전');
   });
+  it('the headline says the stage and what is left to decide, at most 20px; the status line moves under the card', async () => {
+    await page();
+    expect(screen.getByTestId('stable-headline').textContent).toBe('아이디어 단계예요 — 법인·수수료 2가지를 정하면 다음으로 넘어가요');
+    expect(stableHeadline('idea', ['브랜드 이름', '법인 나라', '수수료', '시작 시점'])).toBe('아이디어 단계예요 — 이름·법인·수수료·시작 시점 4가지를 정하면 다음으로 넘어가요');
+    expect(stableHeadline('idea', [])).toBeNull();
+    expect(document.querySelector('.st-status')!.textContent).toBe('아직 코드는 없어요.');
+  });
   it('shows the loop report once there is one, and no paths anywhere', async () => {
-    await page(data({ loop: { at: '2026-11-11T01:00:00Z', now: '체크리스트 1/2', next: '법률 검토 질문지' } }));
-    expect(screen.getByTestId('stable-loop').textContent).toContain('법률 검토 질문지');
+    await page(data({ loop: { at: '2026-11-11T01:00:00Z', now: '체크리스트 1/2', next: '법률 검토 질문지 (~/wiki/research/stable-kr-legal-sources-verified.md) 갱신' } }));
+    expect(screen.getByTestId('stable-loop').textContent).toContain('법률 검토 질문지 갱신');
     expect(document.body.textContent).not.toMatch(/~\/|\/home\/|\.md\b|stable-donation/);
   });
   it('a missing note says so', async () => {
@@ -112,8 +119,12 @@ describe('StablePage with controls', () => {
     const { tabDecide, tabRun } = withCtl(full());
     const card = await screen.findByTestId('stable-decision');
     expect(within(card).getByRole('button', { name: '바로도네 (추천)' })).toBeTruthy();
-    expect(within(card).getByRole('button', { name: '3% · USDC·USDT · Base (추천)' })).toBeTruthy();
-    expect(within(card).getByRole('button', { name: '테스트넷 테스트가 끝나면 승인 요청 (추천)' })).toBeTruthy();
+    // one main button: only the current decision (브랜드) keeps the filled 추천 pick; the rest are folded, plain
+    expect(within(card).getAllByRole('button', { name: /\(추천\)/ })).toHaveLength(1);
+    expect(card.querySelectorAll('.cb-btn.solid')).toHaveLength(1);
+    expect(within(card).getByTestId('stable-decision-rest').textContent).toContain('다음 결정 3건');
+    expect(within(card).getByRole('button', { name: '3% · USDC·USDT · Base' })).toBeTruthy();
+    expect(within(card).getByRole('button', { name: '테스트넷 테스트가 끝나면 승인 요청' })).toBeTruthy();
     expect(within(card).getByText('추천 이유 · 바로 가는 후원')).toBeTruthy();
     // no 법인 후보 yet: the comparison runs first
     expect(within(card).getByRole('button', { name: '후보 비교 실행' })).toBeTruthy();
@@ -123,7 +134,7 @@ describe('StablePage with controls', () => {
     fireEvent.click(within(card).getByRole('button', { name: '이 이름으로 정하기' }));
     await waitFor(() => expect(tabDecide).toHaveBeenCalledWith(expect.objectContaining({ mode: 'stable', key: 'stable:brand', choice: '스테이블팁', note: '직접 입력' })));
     // a candidate goes through the confirm
-    fireEvent.click(within(card).getByRole('button', { name: '3% · USDC·USDT · Base (추천)' }));
+    fireEvent.click(within(card).getByRole('button', { name: '3% · USDC·USDT · Base' }));
     fireEvent.click(await screen.findByRole('button', { name: "'3% · USDC·USDT · Base'로 정하기" }));
     await waitFor(() => expect(tabDecide).toHaveBeenCalledWith(expect.objectContaining({ key: 'stable:fee', choice: '3% · USDC·USDT · Base', apply: expect.stringContaining('[오너] 수수료율과 코인·체인 고르기') })));
     // the comparison
@@ -134,7 +145,7 @@ describe('StablePage with controls', () => {
   it('once the comparison wrote 법인 후보, the country is a pick too', async () => {
     withCtl({ ...full(), choices: { ...full().choices, entity: [{ label: '싱가포르', hint: '규제가 분명', recommended: true }, { label: '아랍에미리트', hint: null, recommended: false }] } });
     const card = await screen.findByTestId('stable-decision');
-    expect(within(card).getByRole('button', { name: '싱가포르 (추천)' })).toBeTruthy();
+    expect(within(card).getByRole('button', { name: '싱가포르' })).toBeTruthy();
     expect(within(card).getByRole('button', { name: '후보 다시 비교' })).toBeTruthy();
   });
   it('the checklist: loop items say 루프가 알아서 진행 and run now; owner items have no run button', async () => {

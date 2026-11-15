@@ -23,7 +23,13 @@ const px = (v: number): string => v.toLocaleString('en-US', { minimumFractionDig
 /** What the headline and the folds show, from the same trade list. */
 export function bookCounts(v: BookView) {
   const open = v.trades.filter((t) => t.status === 'open'), closed = v.trades.filter((t) => t.status === 'closed'), skipped = v.trades.filter((t) => t.status === 'skipped');
-  return { open: open.length, closed: closed.length, skipped: skipped.length, wins: closed.filter((t) => (t.realizedR ?? 0) > 0).length, halts: v.halts.length };
+  return { total: v.trades.length, open: open.length, closed: closed.length, skipped: skipped.length, wins: closed.filter((t) => (t.realizedR ?? 0) > 0).length, halts: v.halts.length };
+}
+
+/** A trade list's title that adds up: 「되돌려 본 거래 339건 · 종결 114 · 보유 5 · 건너뜀 220」 (total = 종결 + 보유 + 건너뜀, tested). */
+export function tradesTitle(title: string, v: BookView): string {
+  const c = bookCounts(v);
+  return `${title} ${c.total}건 · 종결 ${c.closed}${c.open ? ` · 보유 ${c.open}` : ''}${c.skipped ? ` · 건너뜀 ${c.skipped}` : ''}`;
 }
 
 /** One plain sentence for the live book. */
@@ -68,7 +74,7 @@ function Trades({ v, title, testid }: { v: BookView; title: string; testid: stri
   if (!v.trades.length) return null;
   return (
     <details className="sr-fold en-fold" data-testid={testid}>
-      <summary><span className="sr-fold-title">{title} {v.trades.length}</span></summary>
+      <summary><span className="sr-fold-title" data-testid={`${testid}-title`}>{tradesTitle(title, v)}</span></summary>
       <ol className="pb-trades">{v.trades.slice(0, SHOWN).map((t) => <Trade key={t.id} t={t} />)}</ol>
       {v.trades.length > SHOWN && (
         <details className="sr-fold en-fold"><summary><span className="sr-fold-title">더 보기 {v.trades.length - SHOWN}</span></summary>

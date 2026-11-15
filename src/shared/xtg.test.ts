@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { XtgNews, XtgWatchPost } from './hub-types';
-import { filterWatch, foldTg, linkKey, pickMustKnow, tgHeadline, tgToday, topSources, watchKind, xHeadline, type XtgTgRaw } from './xtg';
+import { filterWatch, foldTg, isKo, koHeadline, koWhy, linkKey, noEmoji, pickMustKnow, preview, tgHeadline, tgToday, topSources, watchKind, xHeadline, type XtgTgRaw } from './xtg';
 
 const NOW = Date.parse('2026-11-13T06:00:00+09:00');
 const raw = (o: Partial<XtgTgRaw> & { id: string }): XtgTgRaw => ({ at: '2026-11-13T01:00:00+09:00', lane: 'hot', source: '@a', title: '제목', href: 'https://x.com/a/status/1', ours: [], topic: 'ai', forwarded: false, ...o });
@@ -62,5 +62,24 @@ describe('X headline', () => {
     const p = (id: string, kind: XtgWatchPost['kind']): XtgWatchPost => ({ id, author: '@a', text: 't', href: 'https://x.com', at: null, kind, views: null, perHour: null });
     expect(filterWatch([p('1', 'news'), p('2', 'market')], 'market').map((x) => x.id)).toEqual(['2']);
     expect(filterWatch([p('1', 'news'), p('2', 'market')], 'all')).toHaveLength(2);
+  });
+});
+
+describe('Korean 왜 중요한가', () => {
+  const tg = '🧠 <b>Anthropic, Claude Fable 5.2 공식 출시</b>\n\nPro·Max·Ultra·Team·Enterprise랑 API(<code>claude-fable-5-2</code>)에서 바로 쓸 수 있다\n입력이 5.1보다 싸졌어요. 빠른 모드도 있어요.';
+  it('keeps a Korean X text as is', () => {
+    expect(koWhy('안경에서 말로 부르는 AI네요.', tg)).toBe('안경에서 말로 부르는 AI네요.');
+  });
+  it('takes the first Korean sentence under the Telegram title when the X text is English', () => {
+    expect(koWhy('Introducing Claude Fable 5.2 and Claude Mythos 5.2 - official Anthropic launch.', tg)).toBe('입력이 5.1보다 싸졌어요.');
+    expect(koHeadline('Claude Max plans renamed', tg)).toBe('Anthropic, Claude Fable 5.2 공식 출시');
+  });
+  it('gives none rather than English when nothing Korean is there', () => {
+    expect(koWhy('Gemini 4 debuts at the top of the arena', null)).toBeNull();
+    expect(isKo('Gemini 4 Hydrogen (High) debuts on Agent Arena · Fastest in the top 10 에이전트 5위')).toBe(false);
+  });
+  it('drops emoji and cuts a long post to 80 characters', () => {
+    expect(noEmoji('거의 10년 만에 현실이 됐네요 👀')).toBe('거의 10년 만에 현실이 됐네요');
+    expect(preview('A'.repeat(100))).toBe(`${'A'.repeat(80)}…`);
   });
 });

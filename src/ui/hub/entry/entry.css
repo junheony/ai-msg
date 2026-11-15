@@ -197,3 +197,8 @@
 .pb-replay[open] > :not(summary) + :not(summary) { margin-top: var(--td-s2); }
 .pb-replay > summary .sr-fold-note { overflow-wrap: anywhere; }
 .pb .ep-note { font-size: var(--td-fs-body); line-height: var(--td-lh-body); }
+
+/* 탭 개편 2차: 계획 카드는 진입 하나만 18/700, 손절·1차·2차는 14/600 tnum (ink.css 의 18px 상한보다 한 단계 아래) */
+:root:root .en-pc-num:not(.lead) dd { font-size: 14px; font-weight: 600; line-height: 20px; font-variant-numeric: tabular-nums; }
+/* 「실제 진입가 기준 탈락」은 카드마다 반복하지 않고 목록 위 한 줄 */
+.en-audit-line { margin: 0 0 8px; font-size: 13px; line-height: 20px; color: #a6b0bd; }

@@ -15,8 +15,7 @@
 .xtg-rank { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--fg); color: var(--bg); font-size: var(--fs-xs); font-weight: 700; }
 .xtg-news-body { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .xtg-news-title { color: var(--fg); font-size: var(--fs-base); line-height: 1.5; font-weight: 600; text-decoration: none; word-break: keep-all; overflow-wrap: anywhere; }
-.xtg-news-title:hover { color: var(--link); text-decoration: underline; }
-.xtg-why { margin: 0; font-size: var(--fs-sm); line-height: 1.6; color: var(--fg); word-break: keep-all; overflow-wrap: anywhere; }
+.xtg-why { margin: 0; font-size: max(14px, var(--fs-sm)); line-height: 1.6; color: var(--fg); word-break: keep-all; overflow-wrap: anywhere; }
 .xtg-why span { margin-right: 8px; color: var(--muted); font-size: var(--fs-xs); }
 .xtg-work { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--r-md); }
 .xtg-work li { display: grid; grid-template-columns: 120px minmax(0, 1fr) 170px; align-items: baseline; gap: 4px 16px; padding: 12px 20px; font-size: var(--fs-sm); }
@@ -50,4 +49,49 @@
   .xtg-work-at { text-align: left; }
   .xtg-feed li { padding: 14px 16px; }
   .xtg-select { width: 100%; } .xtg-select select { flex: 1; }
+}
+
+/* 탭 개편 2차 (ALL-TABS X·Telegram P0, 11-15): number strip under the lead, top 3 open and the rest folded, one 「원문」 link, a pinned decision. */
+.xtg-figs { margin: -12px 0 0; display: flex; flex-wrap: wrap; gap: 12px 40px; }
+.xtg-fig { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.xtg-fig dt { color: #8a94a3; font-size: 12px; }
+.xtg-fig dd { margin: 0; display: flex; align-items: baseline; gap: 6px; }
+.xtg-fig strong { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--fg-strong, var(--fg)); }
+.xtg-fig small { color: #8a94a3; font-size: 12px; }
+.xtg-chg { font-size: 13px; font-variant-numeric: tabular-nums; color: #8a94a3; }
+.xtg-chg[data-dir="up"] { color: #3fbf87; } .xtg-chg[data-dir="down"] { color: #f0646a; }
+.xtg-orig { color: #a6b0bd; text-decoration: none; white-space: nowrap; }
+.xtg-orig:hover { color: var(--link); text-decoration: underline; }
+.xtg-news-title { margin: 0; }
+.xtg-fold > summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; min-height: 36px; padding: 6px 0; color: var(--fg); font-size: 14px; font-weight: 600; }
+.xtg-fold > summary::-webkit-details-marker { display: none; }
+.xtg-fold > summary::after { content: '▸'; color: #a6b0bd; order: 1; }
+.xtg-fold[open] > summary::after { content: '▾'; }
+.xtg-fold > summary span { color: #8a94a3; font-size: 12px; font-weight: 400; order: 2; }
+.xtg-fold[open] > summary { margin-bottom: 10px; }
+.xtg-preview { color: #a6b0bd !important; font-size: 13px !important; -webkit-line-clamp: 2 !important; }
+.xtg-top li .xtg-agg-title { font-size: 15px; font-weight: 600; color: var(--fg-strong, var(--fg)); }
+.xtg-agg .xtg-agg-title { font-size: 14px; }
+.xtg-agg .xtg-meta { color: #8a94a3; font-size: 12px; }
+.xtg-agg .xtg-meta > span:first-child { color: #a6b0bd; }
+.xtg-decide { margin-top: -8px; padding: 16px 20px; border: 1px solid #5c9dff; border-radius: 8px; background: #121821; display: flex; flex-direction: column; gap: 8px; }
+.xtg-decide-q { margin: 0; font-size: 16px; font-weight: 600; color: var(--fg-strong, var(--fg)); word-break: keep-all; overflow-wrap: anywhere; }
+.xtg-decide-q span { color: #8a94a3; font-size: 13px; font-weight: 400; }
+.xtg-decide-why { margin: 0; color: #a6b0bd; font-size: 13px; line-height: 1.6; word-break: keep-all; }
+.xtg-decide-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.xtg-chans { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.xtg-chan { min-width: 0; padding: 14px 18px; border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; gap: 4px; }
+.xtg-chan-name { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; font-size: 13px; font-weight: 600; }
+.xtg-chan-name a { color: #8a94a3; font-size: 12px; font-weight: 400; text-decoration: none; overflow-wrap: anywhere; }
+.xtg-chan-num { margin: 0; display: flex; align-items: baseline; gap: 6px; }
+.xtg-chan-num strong { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.xtg-chan-num span { color: #8a94a3; font-size: 12px; }
+.xtg-chan-sub { margin: 0; color: #a6b0bd; font-size: 13px; }
+/* 다음 할 일 이 결론 아래에 올 때: 고르는 중·불러오지 못함 은 상자 없이 12px 한 줄 */
+.xtg-page .tn[aria-busy="true"] { margin: -12px 0 0; padding: 0; border: 0; background: none; box-shadow: none; }
+.xtg-page .tn[aria-busy="true"] .tn-now { margin: 0; color: #8a94a3; font-size: 12px; font-weight: 400; }
+@media (max-width: 720px) {
+  .xtg-figs { gap: 10px 24px; }
+  .xtg-decide { padding: 14px 16px; }
+  .xtg-decide-acts .cb-btn { flex: 1; }
 }

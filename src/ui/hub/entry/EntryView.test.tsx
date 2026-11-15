@@ -78,11 +78,16 @@ describe('타점 view', () => {
     render(<EntryView api={api} srApi={srApi()} nexus={null} now={T} hash="#entry=ARIA" />);
     const card = await screen.findByTestId('en-card-ARIA');
     expect(card.querySelector('.en-r')!.textContent).toMatch(/^1\.80R/);
-    expect(card.textContent).toContain('실제 진입가 기준 탈락');
+    // 탈락 is said once above the list, not on the card
+    expect(card.textContent).not.toContain('실제 진입가 기준 탈락');
+    expect(screen.getByTestId('en-audit-line').textContent).toBe('1개 모두 실제 진입가 기준 탈락');
     expect(card.textContent).toContain('실제 ');
     expect(within(card).getByTestId('en-backfill').textContent).toBe('소급 의심');
     const plan = screen.getByTestId(`en-plan-${b0.dir.toLowerCase()}`);
     expect(plan.textContent).toContain('실제 진입'); expect(plan.textContent).toContain('확인한 4H 종가로 체결'); expect(plan.textContent).toContain('탈락');
+    // only the entry is the big number; 손절·1차·2차 sit a step below
+    expect(plan.querySelectorAll('.en-pc-num.lead')).toHaveLength(1);
+    expect(plan.querySelector('.en-pc-num.lead dt')!.textContent).toBe('실제 진입');
   });
   it('a frozen setup leads with plan R and its meta strip, live R stays labelled secondary', async () => {
     const api = entryApi();

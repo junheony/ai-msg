@@ -265,3 +265,7 @@ a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: va
   .tr-sl-row { grid-template-columns: 1fr 1fr; }
   .tr-sl-row .tr-sl-name, .tr-sl-row .tr-sl-st { grid-column: 1 / -1; white-space: normal; }
 }
+
+/* 탭 개편 2차: 요약 첫 화면의 읽기 실패는 한 줄 (TradingFetchErrors) — 14px 본문, 저절로 다시 읽는다는 말은 흐린 글자 */
+.tr-fetch-err { margin: 0 0 12px; padding: 10px 14px; border-radius: 6px; background: #121821; color: #e8edf3; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.tr-fetch-err .tr-fetch-n { color: #a6b0bd; }

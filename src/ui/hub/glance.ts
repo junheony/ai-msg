@@ -4,7 +4,7 @@
  * how the merge loop is doing. Every number on screen is the length of a list built here, so a headline never disagrees
  * with the rows under it.
  */
-import { heldMergeBranch, ownerShareOf, type OwnerShare } from '../../shared/owner-share';
+import { heldMergeBranch, OWNER_SHARES, ownerShareOf, type OwnerShare } from '../../shared/owner-share';
 import { canNextOf, decideOf, endOf, isLive, modeLabel, runMode, runText, srcOf, type Decide, type DecideHeld } from './briefing';
 import { sayOrNull } from '../../shared/human-text';
 import type { ApprovalItem, ControlsState, GlanceLoop, RunItem } from './controls/types';
@@ -46,6 +46,9 @@ export function ownerDecisionsOf(ctl: ControlsState | null, held: DecideHeld): {
     if (held[a.id]) { heldOut.push(a); continue; }
     items.push({ ...decideOf(a), ...own, weighty: decideOf(a).weighty || own.share !== '로그인' });
   }
+  // ALL-TABS 개요 P0-1: the weightiest kind first (실거래 before a merge), newest first within a kind — the pinned card is
+  // the one the headline points at
+  items.sort((x, y) => OWNER_SHARES.indexOf(x.share) - OWNER_SHARES.indexOf(y.share));
   return { items, held: heldOut, locked, auto };
 }
 
@@ -106,11 +109,21 @@ export function flowOf(runs: RunItem[] | null, now: number): { moving: FlowRow[]
   return { moving, stalled };
 }
 
-/** The sentence on top: the owner's count first (it is what they came for), then what is stuck. */
-export function glanceHeadline(o: { decide: number | null; stalled: number; results: number; moving: number }): string {
+/** The weightiest kind among the owner's decisions and how many of them there are (the list is sorted weightiest first). */
+export function firstShareOf(items: readonly OwnerDecide[]): { share: OwnerShare; n: number } | null {
+  const share = items[0]?.share;
+  return share ? { share, n: items.filter((d) => d.share === share).length } : null;
+}
+
+/** The sentence on top: the owner's count first (it is what they came for) and where to start, then what is stuck. */
+export function glanceHeadline(o: { decide: number | null; stalled: number; results: number; moving: number; first?: { share: OwnerShare; n: number } | null }): string {
   // nothing read (a guest, an older server): say so, never "nothing to decide"
   if (o.decide === null) return '정하실 일과 작업 기록은 이 화면에서 읽지 못했어요';
-  if (o.decide) return `정하실 일 ${o.decide}건만 보시면 돼요`;
+  if (o.decide) {
+    const f = o.first;
+    if (!f) return `정하실 일 ${o.decide}건이 기다려요`;
+    return f.n >= o.decide ? `정하실 일 ${o.decide}건 — ${o.decide > 1 ? '모두 ' : ''}${f.share} 요청이에요` : `정하실 일 ${o.decide}건 — ${f.share} ${f.n}건부터 보세요`;
+  }
   if (o.stalled) return `정하실 일은 없고, 멈춘 작업 ${o.stalled}건만 다시 시키면 돼요`;
   if (o.moving) return `정하실 일은 없어요. 에이전트가 ${o.moving}건을 하고 있어요`;
   return o.results ? `정하실 일은 없어요. 오늘 ${o.results}건이 끝났어요` : '정하실 일도, 멈춘 작업도 없어요';
