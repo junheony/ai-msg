@@ -316,8 +316,8 @@ const NO_DECISION_RE = /^(조치 없음|없음|결정할 일 없음|지금 정�
 export function ownFacts(mode: HubMode): TabFocusFacts {
   const d = decisionOf(mode);
   return {
-    say: headlineOf(mode),
-    decide: NO_DECISION_RE.test(d.trim()) ? null : d,
+    say: ownerText(headlineOf(mode)),
+    decide: NO_DECISION_RE.test(d.trim()) ? null : ownerText(d),
     nums: kpisOf(mode).slice(0, 4).map((k) => ({ label: k.label, value: `${k.value}${k.unit ?? ''}`, accent: k.status === 'warn' || k.status === 'bad' })),
   };
 }

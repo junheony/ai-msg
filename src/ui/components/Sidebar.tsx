@@ -533,7 +533,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
   // and archived rows are included so the 자동 실행 section and those heads share the same letters. A 갈래 row carries
   // its members, so the head of any version shows (and changes) the row's avatar. A pin uses that session's own title.
   type AvatarRow = MonoRow & { members?: string[] };
-  const monoRow = (id: string, s: SessionEntry): AvatarRow => ({ id, project: projectName.get(id) ?? baseName(s.cwd), title: s.title });
+  const monoRow = (id: string, s: SessionEntry): AvatarRow => ({ id, project: sessionName(projectName.get(id) ?? baseName(s.cwd)), title: s.title });
   const listRow = (t: RecentItem): AvatarRow => (t.kind === 'session'
     ? { ...monoRow(t.g.entry.sessionId, byId.get(t.g.openId) ?? t.g.entry), members: t.g.members }
     : { id: t.d.sessionId, project: t.d.project, title: t.d.title });

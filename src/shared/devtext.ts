@@ -245,7 +245,7 @@ export function ownerLine(line: string | null | undefined): { text: string; raw:
 }
 
 /** A name written as an identifier ("StandX_volume", "quant-analyzer"), read as words: "StandX volume". */
-export const nameText = (name: string): string => (nameWord(name) ?? name.replace(/(?<=[A-Za-z0-9])[_]+(?=[A-Za-z0-9])/g, ' '));
+export const nameText = (name: string): string => (nameWord(name) ?? name.replace(/(?<=[A-Za-z0-9])[_-]+(?=[A-Za-z0-9])/g, ' '));
 
 /** A session or folder name on a row: the readable words of it (ownerText), else the identifier read as words. */
 export const sessionName = (name: string): string => {

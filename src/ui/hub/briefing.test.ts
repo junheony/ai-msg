@@ -236,7 +236,7 @@ describe('자가 개선 루프 멈춤: 같은 이유는 한 줄, 줄마다 무�
     const g = stalls.find((l) => l.group)!;
     expect(g.group!.map((x) => [x.name, x.score])).toEqual([['X · Telegram 목표 점검 · 11/5', 22], ['영상 목표 점검 · 11/5', 60], ['게임 목표 점검 · 11/6', 42], ['OPS 목표 점검 · 11/6', 38]]);
     expect(g.text).toBe('4건이 같은 이유로 채점 기준 미달로 멈춤');
-    expect(g.sub).toBe('채점 이유: 테스트 끝줄 불일치');
+    expect(g.sub).toBe('채점 이유: 보고한 테스트 결과가 실제 실행 결과와 달라요');
     expect(g.since).toBe(four[0]!.at);
     expect(g.regrade).toBe(true);
     // the lone one keeps its own row, named
