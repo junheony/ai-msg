@@ -8,9 +8,11 @@
  * 종가형 진입 비교 (2026-11-15 v3), over the same cards — v2 is (a), a close-type card bought at the confirming 4H close:
  *   retest   — (b) after that close, a limit at the zone price for the next 4H bar (limit cards as in v2)
  *   zoneOnly — (c) close-type cards off: v2 over the limit (zone_touch) cards only
+ * 선별 후보 (2026-11-15 v4, WITH_TREND_REG): withTrend — v2 over the cards that were not '추세 역행' at the freeze (cards whose
+ *   flag is unknown are left out and counted); the book itself still trades every card.
  * Every row is computed over the same cards: those every rule set has finished. Pure.
  */
-import { CLOSED_OUTCOMES, type CardEval, type CardInput, type ScoreRow, type ScoreRowKey, type Scorecard } from '../../shared/paperbook';
+import { CLOSED_OUTCOMES, WITH_TREND_REG, type CardEval, type CardInput, type ScoreRow, type ScoreRowKey, type Scorecard, type WithTrendCheck } from '../../shared/paperbook';
 import type { PushPayload } from '../push/PushNotifier';
 
 /** The extra rule sets per card (v2 is the book's own eval). `retest` only for close-type cards (a limit card's is its v2). */
@@ -67,8 +69,19 @@ export function buildScorecard(cards: readonly CardInput[], v2: ReadonlyMap<stri
       scoreRow('v2', pick(all, (c) => v2.get(c.id)!)),
       pendingRetest ? { ...scoreRow('retest', []), pending: pendingRetest } : scoreRow('retest', pick(all, (c) => (isCloseType(c) ? variants.get(c.id)!.retest! : v2.get(c.id)!))),
       scoreRow('zoneOnly', pick((c) => !isCloseType(c), (c) => v2.get(c.id)!)),
+      { ...scoreRow('withTrend', pick((c) => c.against === false, (c) => v2.get(c.id)!)), unknown: done.filter((c) => c.against === undefined).length },
     ],
+    withTrendCheck: withTrendCheck(done, v2),
   };
+}
+
+/** The forward check: the same two rows over the cards made after the registration only, and how many with-trend LONG trades it holds. */
+export function withTrendCheck(done: readonly CardInput[], v2: ReadonlyMap<string, CardEval>, reg: { since: number; minTrades: number; minLongs: number } = WITH_TREND_REG): WithTrendCheck {
+  const fwd = done.filter((c) => c.createdAt >= reg.since);
+  const sel = fwd.filter((c) => c.against === false);
+  const withTrend = scoreRow('withTrend', sel.map((c) => ({ c, e: v2.get(c.id)! })));
+  const longs = scoreRow('withTrend', sel.filter((c) => c.dir === 'LONG').map((c) => ({ c, e: v2.get(c.id)! }))).n;
+  return { since: reg.since, v2: scoreRow('v2', fwd.map((c) => ({ c, e: v2.get(c.id)! }))), withTrend, longs, ready: withTrend.n >= reg.minTrades && longs >= reg.minLongs };
 }
 
 const rText = (x: number | null): string => (x === null ? '—' : `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(2)}R`);

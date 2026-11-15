@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CardEval, CardInput } from '../../shared/paperbook';
-import { buildScorecard, catchUpNotice, scoreRow, type VariantEvals } from './scorecard';
+import { WITH_TREND_REG } from '../../shared/paperbook';
+import { buildScorecard, catchUpNotice, scoreRow, withTrendCheck, type VariantEvals } from './scorecard';
 import { cardEvents, cardsFromEvents, evalsFromEvents, parseEvents } from './tradeLog';
 
 const D = Date.UTC(2026, 10, 14, 1), H = 3_600_000;
@@ -78,7 +79,7 @@ describe('종가형 진입 비교 (v3)', () => {
     const sc = buildScorecard(cards, v2, variants, new Set());
     expect(sc).toMatchObject({ total: 3, scored: 3 });
     const by = Object.fromEntries(sc.rows.map((r) => [r.key, r]));
-    expect(sc.rows.map((r) => r.key)).toEqual(['before', 'noFlag', 'closeFix', 'v2', 'retest', 'zoneOnly']);
+    expect(sc.rows.map((r) => r.key)).toEqual(['before', 'noFlag', 'closeFix', 'v2', 'retest', 'zoneOnly', 'withTrend']);
     expect(by.v2).toMatchObject({ n: 3, wins: 1 });
     expect(by.retest).toMatchObject({ n: 2, wins: 2 });
     expect(by.zoneOnly).toMatchObject({ n: 1, wins: 1 });
@@ -102,5 +103,39 @@ describe('종가형 진입 비교 (v3)', () => {
     const by = Object.fromEntries(sc.rows.map((r) => [r.key, r]));
     expect(n).toMatchObject({ kind: 'notice', sessionId: null, tag: 'paperbook-catchup' });
     expect(n.body).toBe(`성적표 다 채움 · 카드 2장 · 지금 규칙 +${by.v2!.evR!.toFixed(2)}R(${by.v2!.n}건) · 종가형 ② 다음 봉 지정가 +${by.retest!.evR!.toFixed(2)}R(${by.retest!.n}건) · ③ 종가형 끄기 +${by.zoneOnly!.evR!.toFixed(2)}R(${by.zoneOnly!.n}건)`);
+  });
+});
+
+describe('선별 후보 · 추세 역행 뺌 (v4, 사전 등록)', () => {
+  const v = (id: string): VariantEvals => ({ old: shut(id, 1), closeFix: shut(id, 1) });
+  it('the withTrend row is v2 over the cards not against the trend; unknown flags are left out and counted', () => {
+    const cards = [card('a', { against: false }), card('b', { against: true }), card('c'), card('d', { against: false, dir: 'SHORT' })];
+    const v2 = new Map([['a', shut('a', 2)], ['b', shut('b', -1.05)], ['c', shut('c', -1.05)], ['d', shut('d', -1.05)]]);
+    const sc = buildScorecard(cards, v2, new Map(cards.map((c) => [c.id, v(c.id)])), new Set());
+    const by = Object.fromEntries(sc.rows.map((r) => [r.key, r]));
+    expect(by.withTrend).toMatchObject({ n: 2, wins: 1, unknown: 1 });
+    expect(by.withTrend!.evR).toBeCloseTo((2 - 1.05) / 2, 12);
+    expect(by.v2).toMatchObject({ n: 4 }); // the book's own row is unchanged by the flag
+  });
+  it('the forward check counts only cards made after the registration, and is ready at 30 with-trend trades with 10 longs', () => {
+    const at = WITH_TREND_REG.since;
+    const mk = (i: number, dir: 'LONG' | 'SHORT', createdAt: number) => card(`k${i}`, { against: false, dir, createdAt, signalBarClose: createdAt });
+    const before = [mk(0, 'LONG', at - 1)];
+    const after = Array.from({ length: 30 }, (_, i) => mk(i + 1, i < 9 ? 'LONG' : 'SHORT', at + i));
+    const ev = new Map([...before, ...after].map((c) => [c.id, shut(c.id, 1, { fillAt: c.createdAt + H })]));
+    const w = withTrendCheck([...before, ...after], ev);
+    expect(w).toMatchObject({ since: at, longs: 9, ready: false });
+    expect(w.withTrend.n).toBe(30); expect(w.v2.n).toBe(30); // the card before `since` is in neither
+    const ten = [...after, mk(99, 'LONG', at + 99)];
+    ev.set('k99', shut('k99', 1, { fillAt: at + 99 + H }));
+    expect(withTrendCheck(ten, ev)).toMatchObject({ longs: 10, ready: true });
+  });
+  it('the scorecard carries the same forward check as withTrendCheck over its finished cards (one source for both numbers)', () => {
+    const at = WITH_TREND_REG.since;
+    const cards = [card('a', { against: false, createdAt: at + 1 }), card('b', { against: true, createdAt: at + 2 })];
+    const v2 = new Map([['a', shut('a', 2, { fillAt: at + H })], ['b', shut('b', -1.05, { fillAt: at + 2 * H })]]);
+    const sc = buildScorecard(cards, v2, new Map(cards.map((c) => [c.id, v(c.id)])), new Set());
+    expect(sc.withTrendCheck).toEqual(withTrendCheck(cards, v2));
+    expect(sc.withTrendCheck!.withTrend.evR).toBe(sc.rows.find((r) => r.key === 'withTrend')!.evR);
   });
 });

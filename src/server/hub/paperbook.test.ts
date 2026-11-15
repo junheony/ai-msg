@@ -190,7 +190,7 @@ describe('모의장부 v2 — the scorecard catch-up', () => {
     expect(Object.keys(v).sort()).toEqual([cardId(a), cardId(b)].sort());
     const sc = (await svc.snapshot()).scorecard!;
     expect(sc).toMatchObject({ total: 2, scored: 2 });
-    expect(sc.rows.map((r) => r.n)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(sc.rows.map((r) => r.n)).toEqual([0, 0, 0, 0, 0, 0, 0]);
   });
 });
 
@@ -206,6 +206,20 @@ describe('모의장부 v3 — one card per zone, a short catch-up, one notice at
     expect(twinOf(cardOf(mk(S + 5 * FOUR_H_MS)), [a])?.id).toBe(a.id); // still inside a's window
     expect(twinOf(cardOf(mk(S + 7 * FOUR_H_MS)), [a])).toBeUndefined(); // a's window is over
     expect(twinOf(cardOf(mk(S + 61_000, 'X:LONG:S90')), [a])).toBeUndefined(); // another zone
+  });
+  it('cardOf: against is the finder\'s 추세 역행 warning; no warn list means unknown', () => {
+    expect(cardOf({ ...mk(S), warn: ['추세 역행'] } as FrozenSetup).against).toBe(true);
+    expect(cardOf({ ...mk(S), warn: [] } as unknown as FrozenSetup).against).toBe(false);
+    expect(cardOf(mk(S)).against).toBeUndefined();
+  });
+  it('a stored card without against takes it from its freeze record on the next tick', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'pb-'));
+    const a = { ...mk(S + 30 * 60_000), warn: ['추세 역행'] } as FrozenSetup;
+    const { against: _, ...old } = cardOf(a);
+    await writeFile(path.join(dir, 'cards.json'), JSON.stringify([old]));
+    const svc = createPaperbookService({ dir, fetchJson: flat, cards: async () => [a], now: () => S + 2 * FOUR_H_MS });
+    await svc.tick();
+    expect(JSON.parse(await readFile(path.join(dir, 'cards.json'), 'utf8')).map((c: CardInput) => [c.id, c.against])).toEqual([[cardId(a), true]]);
   });
   it('a twin frozen while the first one is open is not taken in as a second card', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'pb-'));

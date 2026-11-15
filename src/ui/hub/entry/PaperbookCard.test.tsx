@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { simulateBook } from '../../../server/hub/paperbook';
 import { BOOK_RULES, COST_V2, type CardEval, type CardInput, type PaperbookResponse } from '../../../shared/paperbook';
-import { bookCounts, bookVerdict, PaperbookCard, SCORE_KO, scoreVerdict, tradesTitle } from './PaperbookCard';
+import { bookCounts, bookVerdict, PaperbookCard, SCORE_KO, scoreVerdict, tradesTitle, withTrendLine } from './PaperbookCard';
 
 afterEach(cleanup);
 const D = Date.UTC(2026, 10, 15, 1), H = 3_600_000;
@@ -104,6 +104,22 @@ describe('PaperbookCard 보정 전후 성적표', () => {
     render(<PaperbookCard data={{ ...resp(view([]), view([])), scorecard: sc }} error={null} />);
     expect(screen.getByTestId('pb-sc-retest-pending').textContent).toBe('계산 중 · 남은 카드 1장');
     expect(screen.getByTestId('pb-sc-v2').querySelectorAll('b')[0]!.textContent).toBe('2');
+  });
+  it('the 선별 후보 line is the forward check\'s own numbers, and the note counts the cards left out for no trend flag', async () => {
+    const { buildScorecard } = await import('../../../server/hub/scorecard');
+    const { WITH_TREND_REG } = await import('../../../shared/paperbook');
+    const at = WITH_TREND_REG.since;
+    const cs = [{ ...card('a', at + H), against: false }, { ...card('b', at + H), against: true }, card('c', D)];
+    const shut = (id: string, at0: number, r: number) => ({ ...ev(id, at0, at0 + H, r), fundingR: 0 });
+    const e = new Map([['a', shut('a', at + 2 * H, 2)], ['b', shut('b', at + 2 * H, -1)], ['c', shut('c', D, 1)]]);
+    const sc = buildScorecard(cs, e, new Map([...e].map(([k, v]) => [k, { old: v, closeFix: v }])), new Set());
+    render(<PaperbookCard data={{ ...resp(view([]), view([])), scorecard: sc }} error={null} />);
+    const line = screen.getByTestId('pb-sc-withtrend').textContent!;
+    expect(line).toBe(withTrendLine(sc));
+    expect(line).toContain(`추세 역행 뺌 +2.00R(1건) · 전체 +0.50R(2건)`);
+    expect(line).toContain('지금 롱 1건');
+    expect(screen.getByTestId('pb-sc-withTrend').querySelectorAll('b')[0]!.textContent).toBe('1');
+    expect(screen.getByTestId('pb-sc-note').textContent).toContain('추세 표시가 저장되기 전 카드 1장을 뺐습니다');
   });
   it('an older server without a scorecard shows no block', () => {
     render(<PaperbookCard data={resp(view([]), view([]))} error={null} />);
