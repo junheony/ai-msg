@@ -257,7 +257,7 @@ export function LedgerPart({ l }: { l: Ver2Ledger }) {
       {l.ok && (
         <>
           <Mini items={[
-            { k: '해시 체인 검증', v: v === null ? '—' : v.ok === true ? `통과 · ${int(v.n)}건` : `실패${why(v.msg)}`, s: v === null ? '' : v.ok === true ? 'ok' : 'bad' },
+            { k: '해시 체인 검증', v: v === null ? '—' : v.ok === true ? (v.n === l.records ? '통과 · 전체 기록' : `통과 · ${int(v.n)}건`) : `실패${why(v.msg)}`, s: v === null ? '' : v.ok === true ? 'ok' : 'bad' },
             { k: '엔진 준비', v: l.engineReady === null ? '—' : l.engineReady ? '예' : '아니오', s: l.engineReady === false ? 'warn' : '' },
             { k: '오류', v: int(l.errors), s: l.errors ? 'warn' : '' },
             { k: '지연 한도', v: l.maxLatencyS === null ? '—' : `${l.maxLatencyS}s` },

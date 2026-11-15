@@ -177,7 +177,7 @@ describe('BinancePanel', () => {
     const others = Array.from({ length: 21 }, (_, i) => ({ asset: `C${String(i).padStart(2, '0')}`, free: i + 1, locked: 0, total: i + 1 }));
     panel({ ...v, data: { ...v.data!, spot: { ...v.data!.spot!, others } } });
     const line = screen.getByTestId('bn-coins').querySelector(':scope > p')!.textContent!;
-    expect(line).toContain('현물 다른 코인 21종');
+    expect(line).toContain('현물 다른 코인 21종 (이름순');
     expect(line).toContain('C00 1 · C01 2 · C02 3 · C03 4 · C04 5');
     expect(line).not.toContain('C05');
     const more = screen.getByTestId('bn-coins-more') as HTMLDetailsElement;

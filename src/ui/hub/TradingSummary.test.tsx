@@ -92,7 +92,7 @@ describe('TradingSummary', () => {
     for (const r of rows) expect(r.querySelector('.tr-sl-st')!.textContent).not.toMatch(FORBIDDEN_STATUS_WORDS);
     expect(screen.getByTestId('tr-shortlist').textContent).not.toMatch(/PASS|검증 실패|추가검증/);
     expect(screen.getByTestId('tr-shortlist').textContent).toContain('나머지 2개 북');
-    expect([...container.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['#lab=ledger', '#lab=live', '#lab=verify', '#hub-lab']);
+    expect([...container.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['#hub-lab', '#lab=ledger', '#lab=live', '#lab=verify', '#hub-lab']);
     expect(container.textContent).not.toContain('검증 완료');
     expect(container.textContent).not.toMatch(/인증 완료|검증됨/);
     expect(container.querySelectorAll('button, input, select, form, details').length).toBe(0);
@@ -106,6 +106,7 @@ describe('TradingSummary', () => {
     expect(screen.getByTestId('tr-shortlist').textContent).toContain('전략 목록 없음');
     expect(screen.getByTestId('tr-rs-lab').textContent).toContain('시간 초과');
     expect(screen.getByTestId('tr-rs-ledger').textContent).toContain('검증');
+    expect(screen.getByTestId('tr-rs-ledger').textContent).not.toMatch(/\d건/); // the count lives once, in the 원장 section below
   });
 });
 

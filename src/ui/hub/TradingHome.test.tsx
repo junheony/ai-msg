@@ -88,9 +88,20 @@ describe('TradingHome', () => {
     const ledger = screen.getByTestId('tr-ledger');
     expect(txt(ledger)).toContain('출처 · 페이퍼 엔진');
     expect(txt(ledger)).toContain('검증 통과');
-    expect(txt(ledger)).toContain('통과 · 26건');
+    expect(txt(ledger)).toContain('통과 · 전체 기록'); // 26건 is in the heading once
     expect(txt(ledger)).toContain('634s'); // 633.8 s median, rounded
     expect(txt(ledger)).not.toContain('7e06f40d');
+  });
+  it('원장 건수는 원장 칸 제목에 한 번만: 검증 수가 같으면 다시 쓰지 않음, 다르면 그 수를 씀', () => {
+    const t = merged();
+    const l = t.ver2.ledger;
+    const same = { ...l, records: 165, verify: l.verify && { ...l.verify, ok: true, n: 165 } };
+    render(<LedgerPart l={same} />);
+    expect(txt(screen.getByTestId('tr-ledger')).split('165건').length - 1).toBe(1);
+    expect(txt(screen.getByTestId('tr-ledger'))).toContain('통과 · 전체 기록');
+    cleanup();
+    render(<LedgerPart l={{ ...same, verify: same.verify && { ...same.verify, n: 160 } }} />);
+    expect(txt(screen.getByTestId('tr-ledger'))).toContain('통과 · 160건');
   });
   it('keeps the page up when a bot is down, with a plain 응답 없음 block and no retry control', () => {
     const t = merged({ paper: buildPaper(null, '연결 실패', null, null, null), ledger: buildLedger(null, '시간 초과', null, null, null) });

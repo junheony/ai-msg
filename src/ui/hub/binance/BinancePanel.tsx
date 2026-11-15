@@ -102,7 +102,7 @@ function Coins({ coins }: { coins: BinanceCoin[] }) {
   const head = coins.slice(0, COINS_SHOWN), rest = coins.slice(COINS_SHOWN);
   return (
     <div className="tr-rule bn-coins" data-testid="bn-coins">
-      <p>현물 다른 코인 {coins.length}종 (개수만 · 시세 환산 안 함): {line(head)}</p>
+      <p>현물 다른 코인 {coins.length}종 (이름순 · 개수만 · 시세 환산 안 함): {line(head)}</p>
       {rest.length > 0 && (
         <details className="bn-coins-more" data-testid="bn-coins-more">
           <summary>나머지 {rest.length}종 더 보기</summary>
