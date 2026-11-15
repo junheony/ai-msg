@@ -110,7 +110,7 @@ class MainRun(unittest.TestCase):
         sys.modules.pop("vpvr_sr_mtf", None)
         self.patches = [mock.patch.object(sr, k, v) for k, v in {
             "WRITER_DIR": self.tmp / "writer", "BAN_FILE": self.tmp / "ban.json",
-            "CACHE_DIR": self.tmp / "cache", "CURSOR_FILE": self.tmp / "cursor.json"}.items()]
+            "CACHE_DIR": self.tmp / "cache", "CURSOR_FILE": self.tmp / "cursor.json", "BUDGET_DIR": self.tmp / "budget"}.items()]
         for p in self.patches:
             p.start()
 
@@ -162,6 +162,125 @@ class MainRun(unittest.TestCase):
         doc = json.loads(next((self.tmp / "out").glob("sr_ranges_*.json")).read_text())
         self.assertTrue(doc["method"]["rotation"]["rate_limited"])
         self.assertEqual(doc["method"]["failed"], [])
+
+
+class SharedIpBudget(unittest.TestCase):
+    """The NEXUS-shared files (~/.local/state/binance-ip-budget/), in a temp folder."""
+    K = "https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=1000"  # weight 5
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.t = [1_800_000_000.0 + 10]  # 10 s into a minute
+        self.legacy = self.tmp / "sr-ban-until.json"
+        self.b = sr.IpBudget(self.tmp / "budget", clock=lambda: self.t[0], legacy=self.legacy)
+
+    def sleep(self, s):
+        self.sleeps.append(s)
+        self.t[0] += s
+
+    def get(self, opener):
+        self.sleeps = []
+        return sr.make_polite_get(self.t[0] + 3600, {}, urlopen=opener, sleep=self.sleep, clock=lambda: self.t[0], budget=self.b)
+
+    def write(self, name, obj):
+        (self.tmp / "budget").mkdir(exist_ok=True)
+        (self.tmp / "budget" / name).write_text(json.dumps(obj))
+
+    def read(self, name):
+        return json.loads((self.tmp / "budget" / name).read_text())
+
+    def test_no_shared_files_behaves_as_before_and_records_the_header(self):
+        get = self.get(lambda r, timeout: Resp([1], "40"))
+        self.assertEqual(get(self.K), [1])
+        self.assertEqual(self.sleeps, [])
+        self.assertEqual(self.read("usage.json"), {"used_1m": 40, "ts": int(self.t[0] * 1000), "by": "ai-msg"})
+        self.assertFalse((self.tmp / "budget" / "cooldown.json").exists())
+        self.assertFalse((self.tmp / "budget" / "shares.json").exists())  # NEXUS's file: never written here
+
+    def test_over_1800_and_over_share_waits_for_the_next_minute(self):
+        self.write("usage.json", {"used_1m": 1798, "ts": self.t[0] * 1000, "by": "nexus"})
+        self.write("shares.json", {"nexus": 1200, "ai-msg": 0, "reserve": 600})
+        calls = []
+        get = self.get(lambda r, timeout: calls.append(self.t[0]) or Resp([1], "6"))
+        self.assertEqual(get(self.K), [1])
+        self.assertEqual(self.sleeps, [50.0])  # 10 s in → to the next minute
+        self.assertEqual(calls, [1_800_000_060.0])
+
+    def test_over_1800_within_own_share_goes_now(self):
+        self.write("usage.json", {"used_1m": 1798, "ts": self.t[0] * 1000, "by": "nexus"})  # no shares.json → 300
+        get = self.get(lambda r, timeout: Resp([1], "900"))  # (over 1200 the old soft-cap pause would also run)
+        self.assertEqual(get(self.K), [1])
+        self.assertEqual(self.sleeps, [])
+
+    def test_usage_from_an_older_minute_does_not_hold_back(self):
+        self.write("usage.json", {"used_1m": 2300, "ts": (self.t[0] - 60) * 1000, "by": "nexus"})
+        self.write("shares.json", {"ai-msg": 0})
+        self.assertEqual(self.b.before(5), (None, 0.0))
+
+    def test_429_writes_the_shared_cooldown_and_never_shortens_it(self):
+        get = self.get(lambda r, timeout: (_ for _ in ()).throw(http_error(429, "120")))
+        with self.assertRaises(sr.RateLimited):
+            get(self.K)
+        c = self.read("cooldown.json")
+        self.assertEqual(c["until"], int((self.t[0] + 120) * 1000))
+        self.assertIn("429", c["reason"])
+        self.write("cooldown.json", {"until": (self.t[0] + 900) * 1000, "reason": "nexus HTTP 418"})
+        self.b.limited(418, self.t[0] + 60)
+        self.assertEqual(self.read("cooldown.json")["reason"], "nexus HTTP 418")
+
+    def test_418_from_the_relay_is_not_written_as_this_ips_cooldown(self):
+        get = self.get(lambda r, timeout: (_ for _ in ()).throw(http_error(418, "60")))
+        with self.assertRaises(sr.RateLimited):
+            get("http://127.0.0.1:9329/fapi/v1/klines?symbol=BTCUSDT")
+        self.assertFalse((self.tmp / "budget").exists())
+
+    def test_shared_cooldown_or_legacy_ban_stops_before_any_request(self):
+        opener = mock.Mock()
+        self.write("cooldown.json", {"until": (self.t[0] + 30) * 1000, "reason": "nexus HTTP 429"})
+        with self.assertRaises(sr.RateLimited) as cm:
+            self.get(opener)(self.K)
+        self.assertLessEqual(cm.exception.retry_after_s, 31)
+        (self.tmp / "budget" / "cooldown.json").unlink()
+        self.legacy.write_text(json.dumps({"until": self.t[0] + 300, "code": 418}))  # the old file, seconds
+        self.assertEqual(self.b.cooldown_until(), self.t[0] + 300)
+        with self.assertRaises(sr.RateLimited):
+            self.get(opener)(self.K)
+        opener.assert_not_called()
+
+    def test_held_lock_is_waited_for_then_the_same_rule_runs_unlocked(self):
+        import fcntl
+        import os
+        b = sr.IpBudget(self.tmp / "budget", clock=lambda: self.t[0], legacy=self.legacy, lock_wait_s=0.2)
+        (self.tmp / "budget").mkdir()
+        fd = os.open(self.tmp / "budget" / "lock", os.O_CREAT | os.O_RDWR)
+        fcntl.flock(fd, fcntl.LOCK_EX)  # another bot holds it
+        try:
+            t0 = time.monotonic()
+            self.assertEqual(b.before(5), (None, 0.0))
+            self.assertGreaterEqual(time.monotonic() - t0, 0.2)
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+
+    def test_weight_table(self):
+        self.assertEqual([sr.weight_of(u) for u in (self.K, "https://fapi.binance.com/fapi/v1/klines?limit=99",
+                          "https://fapi.binance.com/fapi/v1/exchangeInfo", "https://fapi.binance.com/fapi/v1/ticker/24hr")],
+                         [5, 1, 1, 40])
+
+    def test_main_reads_the_shared_cooldown_too(self):
+        run = MainRun("test_ban_file_skips_next_run_without_any_request")
+        run.setUp()
+        try:
+            budget = run.tmp / "budget"
+            budget.mkdir()
+            (budget / "cooldown.json").write_text(json.dumps({"until": (time.time() + 300) * 1000, "reason": "nexus HTTP 429"}))
+            opener = mock.Mock()
+            code, out = run.run_main(opener)
+            self.assertEqual(code, 0)
+            self.assertIn("skipped, nothing fetched", out)
+            opener.assert_not_called()
+        finally:
+            run.tearDown()
 
 
 if __name__ == "__main__":

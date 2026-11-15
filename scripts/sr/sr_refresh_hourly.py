@@ -25,6 +25,10 @@ symbol at a time and publishes an SRRangesFile_v1 snapshot into the room's produ
     on 418/429, the ban end goes to ~/.local/state/ai-msg/sr-ban-until.json and later runs skip until then (exit 0 —
     backing off is the job working, not failing); the X-MBX-USED-WEIGHT-1M header is kept under half the 2400 limit;
     and no request starts after budget + 5 min, so the run always ends inside TimeoutStartSec.
+  - the shared IP budget with NEXUS (~/.local/state/binance-ip-budget/, same files and rules as MSG's
+    src/server/hub/ipBudget.ts): a call that goes direct from this IP (no relay) reads cooldown.json / usage.json /
+    shares.json under the same flock, waits for the next minute past 1800 and its share, writes the header it saw to
+    usage.json and a 418 / 429 to cooldown.json. Through the relay the server's pool does all of that.
 
   python3 scripts/sr/sr_refresh_hourly.py [--symbols BTC,ETH] [--out DIR] [--sleep 4] [--with-1m] [--budget-min 30] [--dry-run]
 """
@@ -35,6 +39,7 @@ import json
 import os
 import sys
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -47,6 +52,11 @@ CURSOR_FILE = HOME / ".local" / "state" / "ai-msg" / "sr-tail-cursor.json"
 BAN_FILE = HOME / ".local" / "state" / "ai-msg" / "sr-ban-until.json"
 WEIGHT_SOFT_CAP = 1200  # of Binance's 2400/min per IP: leave the other half to the other jobs on this IP
 BAN_DEFAULT_S = 600  # a 418/429 without Retry-After: stay away this long
+BUDGET_DIR = HOME / ".local" / "state" / "binance-ip-budget"  # shared with NEXUS (MSG: src/server/hub/ipBudget.ts)
+IP_CAP_1M = 1800
+BOT_ID = "ai-msg"
+DEFAULT_SHARE = 300  # MSG's share when NEXUS's shares.json is missing
+DIRECT_FAPI = "https://fapi.binance.com/"
 DEADLINE_GRACE_S = 300  # budget + this: no new request (unit TimeoutStartSec is 40 min, budget 30)
 KST = timezone(timedelta(hours=9))
 
@@ -126,24 +136,168 @@ def write_ban_until(until: float, code: int, path: Path | None = None) -> None:
                     encoding="utf-8")
 
 
-def make_polite_get(deadline: float, ua: dict, *, urlopen=None, sleep=time.sleep, clock=time.time):
+def _to_s(v) -> float:
+    """Seconds from a field that may be seconds (this script's float) or ms (the shared files)."""
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return 0.0
+    return 0.0 if n <= 0 else n / 1000 if n >= 1e11 else n
+
+
+def _read_json(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _write_atomic(path: Path, obj) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(obj), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def weight_of(url: str) -> int:
+    """Binance's request weight for the public fapi paths the writer uses (the same table as binancePool.weightOf)."""
+    import urllib.parse
+    u = urllib.parse.urlsplit(url)
+    q = urllib.parse.parse_qs(u.query)
+    if u.path.endswith("klines"):
+        n = int((q.get("limit") or ["500"])[0])
+        return 1 if n < 100 else 2 if n < 500 else 5 if n <= 1000 else 10
+    if u.path == "/fapi/v1/ticker/24hr":
+        return 1 if "symbol" in q else 40
+    if u.path in ("/fapi/v1/exchangeInfo", "/fapi/v1/time", "/fapi/v1/ping", "/fapi/v1/openInterest",
+                  "/fapi/v1/fundingRate", "/fapi/v1/fundingInfo") or u.path.startswith("/futures/data/"):
+        return 1
+    return 5
+
+
+class IpBudget:
+    """This IP's shared minute with NEXUS (the files of src/server/hub/ipBudget.ts). Only for calls that go direct."""
+
+    def __init__(self, folder: Path, *, clock=time.time, lock_wait_s: float = 2.0, legacy: Path | None = None):
+        self.dir, self.clock, self.lock_wait_s, self.legacy = Path(folder), clock, lock_wait_s, legacy
+        self.sent: list[tuple[float, int]] = []  # this run's own direct sends: (at s, weight)
+
+    @contextmanager
+    def locked(self):
+        """flock on <dir>/lock (the same kernel lock as MSG's `flock` child); not taken in time → the same rule unlocked."""
+        import fcntl
+        fd = None
+        try:
+            self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+            fd = os.open(self.dir / "lock", os.O_CREAT | os.O_RDWR, 0o600)
+            end = time.monotonic() + self.lock_wait_s
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() > end:
+                        os.close(fd)
+                        fd = None
+                        break
+                    time.sleep(0.05)
+        except OSError:
+            fd = None
+        try:
+            yield
+        finally:
+            if fd is not None:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+                os.close(fd)
+
+    def cooldown_until(self) -> float:
+        c = _read_json(self.dir / "cooldown.json")
+        legacy = _read_json(self.legacy or BAN_FILE)
+        return max(_to_s(c.get("until")) if isinstance(c, dict) else 0.0,
+                   _to_s(legacy.get("until")) if isinstance(legacy, dict) else 0.0)
+
+    def before(self, weight: int) -> tuple[str | None, float]:
+        """(None, 0) = go now (counted as this run's); ("cooldown", until) or ("minute", next minute) = not now."""
+        now = self.clock()
+        until = self.cooldown_until()
+        if until > now:
+            return "cooldown", until
+        with self.locked():
+            now = self.clock()
+            minute = int(now // 60)
+            self.sent = [(t, w) for t, w in self.sent if int(t // 60) == minute]
+            mine = sum(w for _, w in self.sent)
+            u = _read_json(self.dir / "usage.json")
+            ts = _to_s(u.get("ts")) if isinstance(u, dict) else 0.0
+            try:
+                used = float(u["used_1m"]) if isinstance(u, dict) else None
+            except (KeyError, TypeError, ValueError):
+                used = None
+            s = _read_json(self.dir / "shares.json")
+            try:
+                share = float(s[BOT_ID]) if isinstance(s, dict) and BOT_ID in s else DEFAULT_SHARE
+            except (TypeError, ValueError):
+                share = DEFAULT_SHARE
+            if used is not None and ts > 0 and int(ts // 60) == minute:
+                used += sum(w for t, w in self.sent if t > ts)
+                if used + weight > IP_CAP_1M and mine + weight > share:
+                    return "minute", (minute + 1) * 60
+            self.sent.append((now, weight))
+            return None, 0.0
+
+    def after(self, used_weight: int | None) -> None:
+        if used_weight is None:
+            return
+        with self.locked():
+            try:
+                _write_atomic(self.dir / "usage.json", {"used_1m": used_weight, "ts": int(self.clock() * 1000), "by": BOT_ID})
+            except OSError:
+                pass
+
+    def limited(self, code: int, until: float) -> None:
+        """A 418 / 429 on this IP: everyone cools down until `until` (an existing longer cooldown is kept)."""
+        with self.locked():
+            prev = _read_json(self.dir / "cooldown.json")
+            if isinstance(prev, dict) and _to_s(prev.get("until")) >= until:
+                return
+            try:
+                _write_atomic(self.dir / "cooldown.json", {"until": int(until * 1000), "reason": f"{BOT_ID} sr-refresh HTTP {code}"})
+            except OSError:
+                pass
+
+
+def make_polite_get(deadline: float, ua: dict, *, urlopen=None, sleep=time.sleep, clock=time.time, budget: IpBudget | None = None):
     """A fail-fast replacement for the writer's `_get`: raises RateLimited on 418/429 (never sleeps through a ban),
     DeadlineReached after `deadline`, pauses to the next minute when the IP's used weight passes WEIGHT_SOFT_CAP,
-    and retries plain network errors twice with a short delay."""
+    and retries plain network errors twice with a short delay. With `budget`, a call straight to fapi.binance.com
+    (not the relay) also keeps the shared IP budget: a shared cooldown stops it like a 418 / 429, the 1800 / share rule
+    waits for the next minute, the header goes to usage.json and a 418 / 429 to cooldown.json."""
     import urllib.error
     import urllib.request
     opener = urlopen or urllib.request.urlopen
 
     def polite_get(url: str):
         delay = 2.0
+        direct = budget is not None and url.startswith(DIRECT_FAPI)
         for attempt in range(3):
             if clock() > deadline:
                 raise DeadlineReached(f"deadline passed before {url.split('?')[0]}")
+            while direct:
+                kind, until = budget.before(weight_of(url))
+                if kind is None:
+                    break
+                if kind == "cooldown":
+                    raise RateLimited(429, max(1, int(until - clock()) + 1))
+                if until > deadline:
+                    raise DeadlineReached(f"IP budget full until the next minute, past the deadline ({url.split('?')[0]})")
+                sleep(max(0.0, until - clock()))
             try:
                 req = urllib.request.Request(url, headers=ua)
                 with opener(req, timeout=20) as r:
                     w = r.headers.get("X-MBX-USED-WEIGHT-1M")
                     body = r.read()
+                if direct and w:
+                    budget.after(int(w))
                 if w and int(w) > WEIGHT_SOFT_CAP:
                     sleep(61 - (clock() % 60))
                 return json.loads(body.decode())
@@ -153,6 +307,8 @@ def make_polite_get(deadline: float, ua: dict, *, urlopen=None, sleep=time.sleep
                         ra = int((e.headers or {}).get("Retry-After") or BAN_DEFAULT_S)
                     except (TypeError, ValueError):
                         ra = BAN_DEFAULT_S
+                    if direct:
+                        budget.limited(e.code, clock() + ra)
                     raise RateLimited(e.code, ra) from None
                 if e.code == 400 or attempt == 2:
                     raise
@@ -245,7 +401,9 @@ def main() -> int:
     if a.dry_run:
         log("dry-run · nothing fetched")
         return 0
-    ban_until = read_ban_until()
+    budget_dir = os.environ.get("MSG_IP_BUDGET_DIR", "").strip()
+    budget = None if budget_dir == "off" else IpBudget(Path(budget_dir) if budget_dir else BUDGET_DIR)
+    ban_until = max(read_ban_until(), budget.cooldown_until() if budget else 0.0)
     if ban_until > time.time():
         log(f"rate-limit backoff until {datetime.fromtimestamp(ban_until, KST).strftime('%H:%M:%S')} · skipped, nothing fetched")
         return 0
@@ -257,7 +415,7 @@ def main() -> int:
     m.contact_sheet = lambda *args, **kw: None
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     m.CACHE = CACHE_DIR
-    m._get = make_polite_get(started + a.budget_min * 60 + DEADLINE_GRACE_S, m.base.UA)
+    m._get = make_polite_get(started + a.budget_min * 60 + DEADLINE_GRACE_S, m.base.UA, budget=budget)
     use_relay(m)
 
     ordered = rotate(universe, cursor) if rotating else universe
