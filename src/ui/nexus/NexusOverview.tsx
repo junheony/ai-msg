@@ -216,7 +216,7 @@ function Fresh({ home, now }: { home: NexusHomeData; now: number }) {
       {stale ? <span className="nx-lag" title={`대시보드 홈 계산이 ${kstDay(home.ts, now)} 에 멈춤 — 아래 시장·지갑·띠 값은 그때 값`}>지연</span> : null}
       <span className={`nx-fr-st ${stale ? 'lag' : home.late ? 'warn' : 'ok'}`}><i />데이터 {ageOf(home.ts, now)}{stale ? ` · ${kstDay(home.ts, now)} 기준` : home.late ? ' · 지연' : ''}</span>
       {home.late && home.late_what?.length ? <span className="nx-dim">{home.late_what.join(', ')} 불러오는 중</span> : null}
-      <span className="nx-dim">대시보드 /api/v2/home · 엔진 상태 · 검증 파일 — 읽기만</span>
+      <span className="nx-dim">대시보드 요약 · 엔진 상태 · 검증 기록 — 읽기만</span>
     </div>
   );
 }
@@ -461,7 +461,7 @@ function SummaryStrip({ home }: { home: NexusHomeData }) {
         <div className="nx-sum-g g-ok">
           <div className="nx-sum-gh"><i />확인<span className="nx-dim">검증 파일·엔진 응답</span></div>
           {cell('검증된 신호', `${verified}개`, `${p?.oppsAsof ? `${p.oppsAsof} 채점 · ` : ''}지난 7일 성적 · 국내갭 지금 통과 ${home.funnel.pass ?? '미측정'}`, verified ? ' pos' : '')}
-          {cell('엔진', p ? `${p.engineMode} · ${p.engineNote}` : '응답 없음', '엔진 /api/status', p ? '' : ' neg')}
+          {cell('엔진', p ? `${p.engineMode} · ${p.engineNote}` : '응답 없음', '엔진 상태', p ? '' : ' neg')}
         </div>
         <div className="nx-sum-g g-est">
           <div className="nx-sum-gh"><i />추정<span className="nx-dim">원시 판독 · 매매 지시 아님</span></div>
@@ -739,7 +739,7 @@ export function NexusOverview({ mode, now }: { mode: HubMode; now: number }) {
           <ActivityFeed home={home} now={now} />
         </>
       ) : (
-        <div className="nx-empty" data-testid="nx-ov-nohome">대시보드 요약(/api/v2/home)을 아직 못 받았다 — 허브 상태의 NEXUS 원천을 확인.</div>
+        <div className="nx-empty" data-testid="nx-ov-nohome">대시보드 요약을 아직 못 받았어요. 허브 상태에서 NEXUS 자료가 들어오는지 확인해 주세요.</div>
       )}
       {sections.map((s, i) => <OvSection key={`${s.title}#${i}`} s={s} />)}
       {home && (

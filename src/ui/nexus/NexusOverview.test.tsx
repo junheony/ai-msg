@@ -209,7 +209,7 @@ describe('NexusOverview — 홈 > 지금 요약', () => {
 
   it('mode.nexus 가 없으면 빈 상태를 말하고 허브 리드·주의는 그대로', () => {
     render(<NexusOverview mode={mode(home(), { nexus: undefined })} now={T} />);
-    expect(screen.getByTestId('nx-ov-nohome').textContent).toContain('/api/v2/home');
+    expect(screen.getByTestId('nx-ov-nohome').textContent).toContain('대시보드 요약을 아직 못 받았어요');
     expect(screen.getByTestId('nx-ov-lead')).toBeTruthy();
     expect(screen.queryByTestId('nx-market')).toBeNull();
     expect(screen.queryByTestId('nx-ov-full')).toBeNull();

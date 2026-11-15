@@ -66,7 +66,7 @@ export function verdictOf(mode: HubMode, now: number): Verdict | null {
   const pick = (v: Omit<Verdict, 'also'>): Verdict => ({ ...v, also: [] });
 
   if (home.head.kill === true) return pick({ level: 'bad', text: 'KILL 스위치가 켜져 있다 — 엔진 자동 실행 멈춤', why: '엔진 상태 · 리스크·킬스위치', next: { label: '시스템에서 확인', href: '/sys' } });
-  if (!home.panel) return pick({ level: 'bad', text: '엔진이 응답하지 않는다', why: '엔진 /api/status 응답 없음', next: { label: '시스템에서 확인', href: '/sys' } });
+  if (!home.panel) return pick({ level: 'bad', text: '엔진이 응답하지 않는다', why: '엔진 상태 응답 없음', next: { label: '시스템에서 확인', href: '/sys' } });
   if (stale) {
     return pick({
       level: 'warn',
