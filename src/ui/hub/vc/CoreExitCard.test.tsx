@@ -25,6 +25,21 @@ describe('CoreExitCard', () => {
     expect(container.querySelectorAll('button, input, select, textarea, form, a[href], [role="button"]')).toHaveLength(0);
     expect(screen.getByTestId('vc-unlock-note').textContent).toContain('못 구함');
   });
+  it('보조 줄은 두 줄까지, 나머지는 접힘 · 핵심 숫자는 --td-fs-key(18/700 tabular), 보조 줄 13px', () => {
+    const c = { ...card('ARIA', 1000), unlock: '다음 언락 12-01' };
+    render(<CoreExitCard feed={{ view: view([c]), error: null }} />);
+    const m = screen.getByTestId('vc-ARIA');
+    expect(m.querySelectorAll(':scope > small')).toHaveLength(2);
+    const more = m.querySelector(':scope > details.vc-more') as HTMLDetailsElement;
+    expect(more.open).toBe(false);
+    expect(more.querySelector('summary')!.textContent).toBe('2줄 더 보기');
+    expect(more.textContent).toContain('유통 18%');
+    expect(more.textContent).toContain('다음 언락 12-01');
+    const css = readFileSync(join(__dirname, 'vc.css'), 'utf8');
+    expect(css).toMatch(/\.vc-m b \{[^}]*font-size: var\(--td-fs-key, 18px\);[^}]*font-weight: 700;[^}]*tabular-nums/);
+    expect(css).toMatch(/\.vc-m small, \.vc-more > summary \{[^}]*font-size: var\(--td-fs-label, 13px\)/);
+    expect(readFileSync(join(__dirname, 'CoreExitCard.tsx'), 'utf8')).toContain("import '../trading-tokens.css';");
+  });
   it('값 없음 + 오류면 오류만, 둘 다 없으면 아무것도', () => {
     render(<CoreExitCard feed={{ view: null, error: '요청 실패 (500)' }} />);
     expect(screen.getByTestId('vc-card').textContent).toContain('요청 실패');

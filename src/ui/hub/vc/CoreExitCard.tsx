@@ -4,6 +4,7 @@
  */
 import { NO_ORDER_NOTE } from '../../../shared/otc-exit-ladder';
 import type { EdgeVcFeed, EdgeVcView } from './api';
+import '../trading-tokens.css';
 import './vc.css';
 
 const ok = (v: number | null | undefined): v is number => v !== null && v !== undefined && Number.isFinite(v);
@@ -11,16 +12,25 @@ const px = (v: number): string => (v >= 100 ? v.toFixed(2) : v >= 1 ? v.toFixed(
 const usd = (v: number | null): string => (ok(v) ? `$${Math.round(v).toLocaleString('en-US')}` : '—');
 const qty = (v: number | null): string => (ok(v) ? v.toLocaleString('en-US', { maximumFractionDigits: v >= 100 ? 0 : 2 }) : '—');
 
+/** Sub-lines shown under a coin's key number before the rest fold away (2026-11-15 P0 2차: 3줄 넘게 쌓이지 않게). */
+export const VC_SUB_SHOWN = 2;
+
 function Coin({ c }: { c: EdgeVcView['core'][number] }) {
   const first = c.ladder?.steps[0];
+  const subs: { text: string; id?: string }[] = [
+    first ? { text: `${first.basisLabel} · ${first.label}${first.scrapeCostBps !== null ? ` · 그 가격까지 호가 비용 약 ${Math.round(first.scrapeCostBps)}bp(추정)` : ''}` } : null,
+    { text: `보유 ${c.holdingQty === null ? '잔고를 못 읽음' : `${qty(c.holdingQty)}개 (실측)`}` },
+    c.fdv?.label ? { text: c.fdv.label, id: `vc-fdv-${c.symbol}` } : null,
+    c.unlock ? { text: c.unlock, id: `vc-unlock-${c.symbol}` } : null,
+  ].filter((x): x is { text: string; id?: string } => !!x);
+  const sub = (x: { text: string; id?: string }) => <small key={x.id ?? x.text} data-testid={x.id}>{x.text}</small>;
+  const rest = subs.slice(VC_SUB_SHOWN);
   return (
     <div className="vc-m" data-testid={`vc-${c.symbol}`}>
       <span className="k">{c.symbol}{ok(c.price) ? ` · 현재가 ${px(c.price)}` : ''}</span>
       <b>{first ? `1단계 ${px(first.targetPx)} (+${first.pctFromPrice.toFixed(1)}%)` : c.ladderNote ?? '사다리 없음'}</b>
-      <small>{first ? `${first.basisLabel} · ${first.label}${first.scrapeCostBps !== null ? ` · 그 가격까지 호가 비용 약 ${Math.round(first.scrapeCostBps)}bp(추정)` : ''}` : ''}</small>
-      <small>보유 {c.holdingQty === null ? '잔고를 못 읽음' : `${qty(c.holdingQty)}개 (실측)`}</small>
-      {c.fdv?.label && <small data-testid={`vc-fdv-${c.symbol}`}>{c.fdv.label}</small>}
-      {c.unlock && <small data-testid={`vc-unlock-${c.symbol}`}>{c.unlock}</small>}
+      {subs.slice(0, VC_SUB_SHOWN).map(sub)}
+      {rest.length > 0 && <details className="vc-more"><summary>{rest.length}줄 더 보기</summary>{rest.map(sub)}</details>}
     </div>
   );
 }

@@ -9,7 +9,7 @@ import type { LabGateFamily, LabGateStep, TradingMerged, Ver2Book, Ver2LedgerSta
 import { BOT_NOW, LEDGER_HEALTH, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY, PAPER_EQUITY, PAPER_EVENTS, PAPER_STATE, PAPER_TRADES, STATUS_8830 } from '../../server/hub/__fixtures__/trading-bots';
 import { buildLedger, buildPaper, parseEquity } from '../../server/hub/cblabx';
 import { buildRoom } from '../../server/hub/tradingRoom';
-import { ageWords, bookStatus, engineVerdict, ResearchFresh, shortlist, TradingSummary, ver2Totals, FORBIDDEN_STATUS_WORDS, SHORTLIST } from './TradingSummary';
+import { ageWords, bookStatus, engineVerdict, ResearchFresh, shortlist, TradingSummary, tradingSay, ver2Totals, FORBIDDEN_STATUS_WORDS, SHORTLIST } from './TradingSummary';
 
 const book = (id: string, o: Partial<Ver2Book> = {}): Ver2Book => ({ id, label: id, strategy: id, tf: '1h', symbols: ['BTCUSDT'], cashStart: 60_000, equity: 60_000, realized: 0, unrealized: 0, nTrades: 0, wins: 0, netPnl: 0, avgR: null, maxDdPct: 0, openN: 0, lastBarKst: null, signalsSeen: null, spark: [], ...o });
 const stat = (book: string, progress: string | null): Ver2LedgerStat => ({ book, signals: null, signalsCert: null, exits: null, exitsCert: null, rCertSum: null, latencyMedianS: null, progress });
@@ -69,6 +69,20 @@ describe('shortlist / ver2Totals / engineVerdict', () => {
     expect(engineVerdict({ ...paper, live: true }).tone).toBe('bad');
     expect(engineVerdict({ ...paper, live: null })).toEqual({ text: 'PAPER · 모드 미보고', tone: 'warn' });
     expect(engineVerdict({ ...paper, ok: false, error: '연결 실패' }).tone).toBe('bad');
+  });
+});
+
+describe('tradingSay (요약 결론 줄)', () => {
+  const paper = buildPaper(PAPER_STATE, null, PAPER_TRADES, parseEquity(PAPER_EQUITY), PAPER_EVENTS);
+  it('실전 꺼짐 · 열린 모의 포지션 수(엔진의 open 그대로) · 정할 일 — 쉬운 한국어만', () => {
+    const say = tradingSay({ ...paper, live: false }, '조치 없음');
+    expect(say).toBe(`실전 거래는 꺼져 있고 모의 거래만 돌아요 · 열린 모의 포지션 ${paper.open.length}개 · 지금 정하실 일은 없어요`);
+    expect(say).not.toMatch(/ver2|PAPER|LIVE|[A-Za-z_]{4,}/);
+  });
+  it('live 플래그가 켜지면 그것부터, 엔진이 죽으면 응답 없음, 정할 일이 있으면 그 말', () => {
+    expect(tradingSay({ ...paper, live: true }, '조치 없음')).toContain('실전 거래 표시가 켜져');
+    expect(tradingSay({ ...paper, ok: false }, '조치 없음')).toContain('응답하지 않아요');
+    expect(tradingSay({ ...paper, live: false }, '주의 항목 확인')).toMatch(/ · 주의 항목 확인$/);
   });
 });
 

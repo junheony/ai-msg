@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { FOCUS_MODES, QuantLoopLog, QuantNext, TabTop } from './controls/TabNext';
 import type { TabFocusFacts } from './controls/TabFocus';
 import { QuantHero } from './QuantHero';
@@ -20,7 +20,7 @@ import { liveSrApi, type SrApi } from './sr/api';
 import { liveLabApi, type LabApi } from './lab/api';
 import { LabPanel } from './lab/LabPanel';
 import { GateBoard, BookBoard, ZoneBoard } from './TradingLab';
-import { LAB_STATE_KO, TradingSummary } from './TradingSummary';
+import { LAB_STATE_KO, TradingSay, TradingSummary } from './TradingSummary';
 import { useLabFeed, type LabFeed } from './lab/useLabFeed';
 import { liveBinanceApi, useBinanceFeed, type BinanceApi } from './binance/api';
 import { BinancePanel } from './binance/BinancePanel';
@@ -426,6 +426,15 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
   const acts = !trading && ctl;
   // The Trading room's inner view: 요약 (its own boards) or one 연구소 page, named in the hash (`#lab=chart`).
   const hash = useHash();
+  // 390: the room's tab row scrolls sideways — keep the open tab in view (sideways only; the page itself does not move).
+  const trTabs = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = trTabs.current, cur = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !cur || nav.scrollWidth <= nav.clientWidth) return;
+    const left = cur.offsetLeft - nav.offsetLeft, right = left + cur.offsetWidth, fade = 32;
+    if (left < nav.scrollLeft) nav.scrollLeft = Math.max(0, left - 8);
+    else if (right > nav.scrollLeft + nav.clientWidth - fade) nav.scrollLeft = right - nav.clientWidth + fade;
+  }, [hash, modeKey]);
   const labSeg = trading ? labSegFromHash(hash) : null;
   // 타점 (`#entry[=SYM&…]`): the room's own merged entry workspace — a third view beside the 요약 and the 연구소 frames.
   const entryView = trading && labSeg === null && isEntryHash(hash);
@@ -521,8 +530,10 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
       {/* 내 바이낸스 leads the Trading room: the owner's own account first, right under the header, before the bots' answers */}
       {/* 손님(보기 전용)에게는 오너의 계좌 카드 자체를 보이지 않는다 — 서버가 403 으로 막아 '응답 없음' 오류 카드만 남기 때문 */}
       {/* 탭 개편 2차: 계좌·리스크·홀드 읽기가 함께 실패하면 같은 오류를 세 번 쓰지 않고 한 줄로 묶고, 빈 섹션은 그리지 않는다 */}
-      {!readOnlyGuest && !failedEmpty(binance) && <BinancePanel feed={binance} now={now} coach={coach} />}
+      {/* 결론 한 줄이 맨 위, 읽기 실패는 그 바로 아래 13px 한 줄 (2026-11-15 P0 2차) */}
+      {mode?.id === 'trading' && mode.trading && <TradingSay t={mode.trading} decision={decisionOf(mode)} />}
       <TradingFetchErrors names={failedReads({ binance: readOnlyGuest ? null : binance, risk, vc: edgeVc })} />
+      {!readOnlyGuest && !failedEmpty(binance) && <BinancePanel feed={binance} now={now} coach={coach} />}
       {!failedEmpty(risk) && <RiskBar feed={risk} />}
       {!failedEmpty(edgeVc) && <CoreExitCard feed={edgeVc} />}
       {mode?.id === 'trading' && mode.trading?.lab && <ZoneBoard zones={mode.trading.lab.zones} now={now} />}
@@ -577,7 +588,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
         </span>
       </header>
       {trading && (
-        <nav className="sf-tabs tr-tabs" aria-label="트레이딩 보기" data-testid="hub-trading-tabs">
+        <nav ref={trTabs} className="sf-tabs tr-tabs" aria-label="트레이딩 보기" data-testid="hub-trading-tabs">
           <a className="sf-tab" href={SUMMARY_HASH} aria-current={summary ? 'page' : undefined} data-view="summary" title="내 바이낸스 · 게이트 · 페이퍼 북 · 좋은자리 · 원장">요약</a>
           <a className="sf-tab" href={ENTRY_HASH} aria-current={entryView ? 'page' : undefined} data-view="entry" title="타점 — 진입 후보 카드 + 선택 코인 차트 · SR 핵심 · NEXUS 맥락 · 미검증 연구용">타점</a>
           <a className="sf-tab" href={FLOW_HASH} aria-current={flowView ? 'page' : undefined} data-view="flow" title="실시간 플로우 감시 — 가격 · 테이커 매수/매도 · OI · 펀딩 · 호가 깊이 · 알림 레벨 · 운전 뷰(추정)">실시간 플로우 감시</a>

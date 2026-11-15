@@ -233,9 +233,10 @@ describe('내 바이낸스 in the Trading room', () => {
     const page = screen.getByTestId('hub-mode-trading');
     const kids = [...page.children];
     expect(kids[0]!.tagName).toBe('HEADER');
-    // the view row (요약 · 연구소 tabs) is navigation, not content: 내 바이낸스 is the first block after it
+    // the view row (요약 · 연구소 tabs) is navigation, not content: the 결론 줄 comes first (2026-11-15 P0 2차), then 내 바이낸스
     expect(kids[1]).toBe(screen.getByTestId('hub-trading-tabs'));
-    expect(kids[2]).toBe(screen.getByTestId('bn-panel'));
+    expect(kids[2]).toBe(screen.getByTestId('tr-say'));
+    expect(kids[3]).toBe(screen.getByTestId('bn-panel'));
     const panel = screen.getByTestId('bn-panel');
     for (const id of ['hub-lead', 'tr-room', 'hub-kpis', 'lab-panel']) {
       const el = screen.queryByTestId(id);

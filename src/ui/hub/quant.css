@@ -32,7 +32,7 @@
 .qh-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--q-up); flex: none; }
 .qh-dot.bad, .qh-dot.warn { background: var(--q-down); }
 .qh.test .qh-dot { background: var(--muted); }
-.qh-h { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.4; letter-spacing: -.01em; color: var(--fg-strong); max-width: 64ch; word-break: keep-all; overflow-wrap: anywhere; text-wrap: pretty; }
+.qh-h { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.4; letter-spacing: -.01em; color: var(--fg-strong); max-width: 64ch; word-break: keep-all; overflow-wrap: anywhere; text-wrap: pretty; }
 .qh-warn { font-size: 14px; font-weight: 600; color: var(--q-down); }
 .qh-nums { display: flex; flex-wrap: wrap; gap: 12px 48px; margin-top: 4px; }
 .qh-num { display: grid; align-content: start; gap: 2px; min-width: 0; }
@@ -42,8 +42,9 @@
 .qh-v.down { color: var(--q-down); }
 .qh-num.missing .qh-v { font-size: 20px; color: var(--muted); }
 .qh-s { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.qh-sec { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--muted); }
-.qh-sec b { font-weight: 600; color: var(--fg); font-variant-numeric: tabular-nums; }
+.qh-sec { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; font-size: 13px; color: var(--muted); }
+/* 지표 줄 (2026-11-15 P0 2차): 라벨 13 · 숫자 16/700 tabular */
+.qh-sec b { font-size: 16px; font-weight: 700; color: var(--fg); font-variant-numeric: tabular-nums; }
 .qh-sec .missing b { color: var(--muted); }
 .qh-resid.warn { color: var(--q-warn); }
 .qh-folds { display: flex; flex-wrap: wrap; gap: 4px 24px; }
@@ -98,7 +99,7 @@
 .hub-page[data-mode="quant"] .sec.sim { border-style: solid; border-width: 1px 0 0; border-color: var(--q-line-2); background: none; }
 
 /* 친구 봇 표: 숫자는 13px 고정폭, 손익 색은 숫자에만, 가로 선만, 합계 줄은 한 단계 밝은 바탕 */
-.hub-page[data-mode="quant"] .t-lead { font-size: 12px; color: var(--muted); }
+.hub-page[data-mode="quant"] .t-lead { font-size: 13px; color: var(--muted); }
 .hub-page[data-mode="quant"] .t th { white-space: nowrap; }
 .hub-page[data-mode="quant"] .t td.n { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hub-page[data-mode="quant"] .t td.n.k { font-size: 14px; }

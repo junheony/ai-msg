@@ -78,6 +78,23 @@ export function engineVerdict(p: TradingMerged['ver2']['paper']): { text: string
   return { text: 'PAPER · 모드 미보고', tone: 'warn' };
 }
 
+/**
+ * The Trading 요약's conclusion line (2026-11-15 P0 2차), the first thing on the page: whether real orders are off, how many
+ * paper positions are open, and whether anything waits for the owner — from the paper engine's own flags and the room's
+ * decision, never assumed. The numbers live in the blocks below; this line only says where things stand.
+ */
+export function tradingSay(p: TradingMerged['ver2']['paper'], decision: string): string {
+  const ask = decision && decision !== '조치 없음' ? ownerText(decision) : '지금 정하실 일은 없어요';
+  if (p.live === true) return `실전 거래 표시가 켜져 있어요 — 확인이 필요해요`;
+  if (!p.ok) return `모의 거래 엔진이 응답하지 않아요 · ${ask}`;
+  const open = p.open.length;
+  return `${p.live === false ? '실전 거래는 꺼져 있고 모의 거래만 돌아요' : '모의 거래가 돌고 있어요'} · 열린 모의 포지션 ${open}개 · ${ask}`;
+}
+
+export function TradingSay({ t, decision }: { t: TradingMerged; decision: string }) {
+  return <p className="tr-say" data-testid="tr-say">{tradingSay(t.ver2.paper, decision)}</p>;
+}
+
 export function ResearchStatus({ t, lab }: { t: TradingMerged; lab: LabFeed | null }) {
   const p = t.ver2.paper, l = t.ver2.ledger;
   const v = engineVerdict(p);
