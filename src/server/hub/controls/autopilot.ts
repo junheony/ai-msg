@@ -154,6 +154,9 @@ export function ownerWait(text: string, pendingIds: string[]): { ids: string[]; 
 }
 
 /** A run's title without the prefixes each fix adds (`자동 수리: `, `수정 2/2 — `), for the owner's card. */
+/** An ai-msg merge card (msg-autopilot's 「머지 승인 필요」 or one naming an ai-msg checkout): the ship loop's, never a job's. */
+export const shipsHere = (a: ApprovalItem): boolean => (a.from === 'msg-autopilot' && !!heldMergeBranch(a)) || /(?:^|\/)ai-msg(?:-[^/]+)?\/?$/.test(gitOf(a)?.repo ?? '');
+
 /** The 이어서 brief for a card 자동 승인 approved: do what the card asks, within the safe kinds, and say how it went. */
 export function autoBrief(a: { id: string; title: string; humanTitle?: string | null; detail: string }, label: string): string {
   return [
@@ -580,10 +583,8 @@ export function createAutopilot(d: AutopilotDeps) {
         let sent = 0;
         const approved: string[] = [];
         for (const a of pending) {
-          if (!a.autoOk || a.locked || a.hook || ownerHeld[a.id] || st.auto[a.id] || (a.from === 'msg-autopilot' && heldMergeBranch(a))) continue;
           // an ai-msg branch is merged by the ship loop below (test → build → ff), never by a second job
-          const g = gitOf(a);
-          if (g && /(?:^|\/)ai-msg(?:-[^/]+)?\/?$/.test(g.repo)) continue;
+          if (!a.autoOk || a.locked || a.hook || ownerHeld[a.id] || st.auto[a.id] || shipsHere(a)) continue;
           const v = autoApproveOf(a);
           if (!v.auto) { marks.owner![a.id] = v.why; continue; }
           if (!(await readAutoApprove(d.root).catch(() => false))) break;
@@ -649,7 +650,8 @@ export function createAutopilot(d: AutopilotDeps) {
       const mentions = (a: ApprovalItem, branch: string, dir: string) => `${a.title}\n${a.detail}`.includes(branch) || `${a.title}\n${a.detail}`.includes(tilde(dir));
       let shipped = false;
       /** F2: a card is closed only if it is a pr-merge for exactly this branch (its own git.head or key) — a mention in the text is not enough. */
-      const closesFor = (a: ApprovalItem, branch: string) => a.kind === 'pr-merge' && (gitOf(a)?.head === branch || keyOf(a) === `msg-boss:merge:${branch}`);
+      const closesFor = (a: ApprovalItem, branch: string) => a.kind === 'pr-merge' && (gitOf(a)?.head === branch || keyOf(a) === `msg-boss:merge:${branch}` || (a.from === 'msg-autopilot' && heldMergeBranch(a) === branch));
+      const closed = new Set<string>();
       /** ai-msg branches main already has: a blocked fix for one of them is done with. */
       const onMain = new Set<string>();
       const shipBlocked: { branch: string; dir: string; head: string; why: string; run: RunItem }[] = [];
@@ -665,7 +667,7 @@ export function createAutopilot(d: AutopilotDeps) {
             if (!closesFor(a, w.branch)) continue;
             if (dry) { acts.push({ item: a.id, cls: 'approval', act: '정리 예정', result: `${w.branch} 는 이미 main 에 있음`, ok: true }); continue; }
             if (a.hook) continue;
-            await d.approvals.close(a.id, `msg-autopilot: ${w.branch} 가 이미 main 에 들어가 있어 닫음 (승인 아님)`, 'msg-autopilot').catch(() => false);
+            if (await d.approvals.close(a.id, `msg-autopilot: ${w.branch} 가 이미 main 에 들어가 있어 닫음 (승인 아님)`, 'msg-autopilot').catch(() => false)) closed.add(a.id);
             acts.push({ item: a.id, cls: 'approval', act: '승인함 정리', result: `${w.branch} 는 이미 main 에 있음`, ok: true });
           }
           continue;
@@ -684,7 +686,8 @@ export function createAutopilot(d: AutopilotDeps) {
           const asked = pending.find((a) => a.from === 'msg-autopilot' && !a.locked && !a.hook && heldMergeBranch(a) === w.branch);
           if (asked && !ownerHeld[asked.id]) {
             const why = await this.autoMergeWhy(w.dir, w.branch, run, asked, related.filter((a) => a.id !== asked.id));
-            if (why) marks.owner![asked.id] = why;
+            // the branch is the owner's: so is every card that would ship it
+            if (why) for (const a of [asked, ...related]) { if (a.autoOk || a.id === asked.id) marks.owner![a.id] = why; }
             else if (await readAutoApprove(d.root).catch(() => false)) { held = null; autoCard = asked; marks.approvals[asked.id] = 'msg-autopilot: 자동 승인 — 테스트·빌드 후 머지'; }
           }
         }
@@ -730,7 +733,7 @@ export function createAutopilot(d: AutopilotDeps) {
         }
         if (res.ok) {
           for (const a of related) {
-            if (a.hook || !closesFor(a, w.branch)) continue;
+            if (a.hook || a.id === autoCard?.id || !closesFor(a, w.branch)) continue;
             await d.approvals.close(a.id, `msg-autopilot: ${w.branch} 를 테스트·빌드 후 main 에 머지하고 ${unit} 재시작 (승인 아님)`, 'msg-autopilot').catch(() => false);
             acts.push({ item: a.id, cls: 'approval', act: '승인함 정리', result: `${w.branch} 머지됨`, ok: true });
           }
@@ -741,6 +744,12 @@ export function createAutopilot(d: AutopilotDeps) {
           shipBlocked.push({ branch: w.branch, dir: w.dir, head: res.head ?? head, why: res.why, run });
           for (const a of related) marks.approvals[a.id] = `msg-autopilot: 막힘(${res.why.slice(0, 60)}) — 수리 작업으로 넘김`;
         }
+      }
+      // 자동 승인: an ai-msg card this loop did not take (no worktree, no finished run, locked) is not left reading
+      // 「자동 승인 대기」 with nothing acting on it — it is the owner's, with the reason
+      if (autoOn) for (const a of pending) {
+        if (!a.autoOk || a.locked || a.hook || !shipsHere(a) || closed.has(a.id) || marks.owner![a.id] || marks.approvals[a.id] || st.auto?.[a.id]) continue;
+        marks.owner![a.id] = 'MSG 배포 루프가 맡지 않은 브랜치 (작업 폴더·끝난 기록이 없거나 잠김)';
       }
       // other repos: one approval, never a merge
       for (const [dir, run] of doneByDir) {
