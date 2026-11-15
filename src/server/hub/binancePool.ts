@@ -14,6 +14,11 @@
  * / -1003 (Binance's "banned until", else `Retry-After`, else 2 → 30 min doubling) or after a dead tunnel (30 s → 5 min),
  * and fail-over to the next host. Only GETs to an allowlist of public paths; a query carrying `signature` / `timestamp`
  * is refused, and no header but `accept` / `user-agent` is ever sent — a key cannot leave this box through a tunnel.
+ *
+ * Every Binance call MSG makes goes through here (the signed account reads report to `noteLinux` / ask `backoffOf`), so
+ * this is also where the IP budget shared with NEXUS is kept (hub/ipBudget.ts): a call on linux asks it first and tells it
+ * the header after, and a 418 / 429 on linux becomes everyone's cooldown. Answers are cached briefly (identical calls
+ * share one), and history that cannot change any more (an `endTime` in the past) for longer.
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
@@ -22,6 +27,7 @@ import net from 'node:net';
 import path from 'node:path';
 import tls from 'node:tls';
 import { WebSocket } from 'ws';
+import type { IpBudget } from './ipBudget';
 
 export const FAPI_HOST = 'fapi.binance.com';
 /** Binance spot REST. Public, unsigned klines only (the flow watch's spot-vs-futures panel); its own 6000/min weight, so it never counts against the fapi budget below. */
@@ -51,6 +57,12 @@ export const DOWN_BASE_MS = 30_000;
 export const DOWN_MAX_MS = 5 * 60_000;
 const BODY_MAX_BYTES = 8_000_000;
 const MINUTE = 60_000;
+/** Identical GETs within this share one answer. */
+export const CACHE_TTL_MS = 2_000;
+/** History with an `endTime` over a minute ago cannot change: kept this long. */
+export const HISTORY_TTL_MS = 30 * 60_000;
+const CACHE_MAX = 500;
+const HISTORY_RE = /(klines|fundingRate|\/futures\/data\/\w+)$/i;
 
 export type HostId = 'linux' | 'aws' | 'macmini';
 export const HOST_KO: Record<HostId, string> = { linux: '리눅스', aws: 'AWS', macmini: '맥미니' };
@@ -167,7 +179,7 @@ export const rawGet: RawGet = (u, socks, timeoutMs) => new Promise<RawResponse>(
 
 /* ───────── pool ───────── */
 
-interface HostState { cfg: HostCfg; used: number; usedMinute: number; backoffUntil: number; fails: number; lastError: string | null; lastOkAt: number | null; requests: number; down: boolean }
+interface HostState { cfg: HostCfg; used: number; usedMinute: number; backoffUntil: number; /** The shared IP budget said wait (linux only; not a ban, not persisted). */ budgetUntil: number; fails: number; lastError: string | null; lastOkAt: number | null; requests: number; down: boolean }
 interface Persisted { v: 1; hosts: { id: HostId; backoffUntil: number; fails: number; lastError: string | null; down: boolean }[] }
 
 export interface PoolDeps {
@@ -182,6 +194,10 @@ export interface PoolDeps {
   /** Overrides LINUX_PUBLIC_CAP / REMOTE_CAP. */
   linuxCap?: number;
   remoteCap?: number;
+  /** The IP budget shared with NEXUS for linux (hub/ipBudget.ts); none = the pool's own caps only. */
+  budget?: IpBudget;
+  /** Identical GETs within this share one answer (the server: CACHE_TTL_MS); 0 / none = only past history is cached. */
+  cacheTtlMs?: number;
 }
 /** The slice of a WebSocket the pool uses (the `ws` client in production, a fake in tests). */
 export interface WsLike {
@@ -244,9 +260,15 @@ export function createBinancePool(deps: PoolDeps): BinancePool {
   const get = deps.get ?? rawGet;
   const wsConnect = deps.ws ?? rawWs;
   const timeout = deps.timeoutMs ?? 20_000;
-  const hosts: HostState[] = deps.hosts.map((cfg) => ({ cfg, used: 0, usedMinute: 0, backoffUntil: 0, fails: 0, lastError: null, lastOkAt: null, requests: 0, down: false }));
+  const hosts: HostState[] = deps.hosts.map((cfg) => ({ cfg, used: 0, usedMinute: 0, backoffUntil: 0, budgetUntil: 0, fails: 0, lastError: null, lastOkAt: null, requests: 0, down: false }));
   const byId = (id: HostId) => hosts.find((h) => h.cfg.id === id);
   let loaded: Promise<void> | null = null, saving: Promise<void> = Promise.resolve();
+  const cache = new Map<string, { until: number; res: RawResponse & { host: HostId } }>();
+  const inflight = new Map<string, Promise<RawResponse & { host: HostId }>>();
+  const ttlOf = (u: URL): number => {
+    const end = Number(u.searchParams.get('endTime') ?? NaN);
+    return HISTORY_RE.test(u.pathname) && Number.isFinite(end) && end < now() - MINUTE ? HISTORY_TTL_MS : deps.cacheTtlMs ?? 0;
+  };
 
   const load = () => (loaded ??= (async () => {
     if (!deps.stateFile) return;
@@ -277,45 +299,72 @@ export function createBinancePool(deps: PoolDeps): BinancePool {
   /** Remote hosts first (least used this minute), linux last; each only under its cap and out of backoff. */
   const order = (w: number): HostState[] => {
     const t = now();
-    const usable = hosts.filter((h) => h.backoffUntil <= t && usedNow(h) + w <= capOf(h));
+    const usable = hosts.filter((h) => h.backoffUntil <= t && h.budgetUntil <= t && usedNow(h) + w <= capOf(h));
     const remote = usable.filter((h) => h.cfg.id !== 'linux').sort((a, b) => usedNow(a) - usedNow(b));
     return [...remote, ...usable.filter((h) => h.cfg.id === 'linux')];
   };
 
-  const pool: BinancePool = {
-    async get(url, timeoutMs = timeout) {
-      const u = checkPublicUrl(url);
-      await load();
-      // spot has its own weight budget (6000/min): it neither counts against nor is read into the fapi minute
-      const spot = u.hostname === SPOT_HOST;
-      const w = spot ? 0 : weightOf(u);
-      const tried = new Set<HostId>();
-      for (;;) {
-        const h = order(w).find((x) => !tried.has(x.cfg.id) && !(spot && x.cfg.id === 'linux')); // spot never leaves from this box's own IP
-        if (!h) throw new PoolBusyError(pool.nextFree());
-        tried.add(h.cfg.id);
-        if (!spot) addUsed(h, w, false);
-        h.requests += 1;
-        let res: RawResponse;
-        try { res = await get(u, h.cfg.socks, timeoutMs); }
-        catch (e) {
-          // a dead tunnel: short backoff, then the next host; a timeout on linux is not proof of a dead link, still move on
-          h.fails += 1; h.down = true;
-          h.backoffUntil = now() + Math.min(DOWN_MAX_MS, DOWN_BASE_MS * 2 ** Math.max(0, h.fails - 1));
-          h.lastError = e instanceof Error ? e.message.slice(0, 120) : 'network'; persist();
-          continue;
-        }
-        const used = Number(res.header('x-mbx-used-weight-1m') ?? NaN);
-        if (Number.isFinite(used) && !spot) addUsed(h, used, true);
-        if (isLimitAnswer(res.status, res.text)) {
-          const ra = Number(res.header('retry-after') ?? NaN);
-          limit(h, res.text, Number.isFinite(ra) ? ra : null, res.status);
-          continue;
-        }
-        if (h.fails || h.down || h.lastError) { h.fails = 0; h.down = false; h.lastError = null; h.backoffUntil = 0; persist(); }
-        h.lastOkAt = now();
-        return { ...res, host: h.cfg.id };
+  /** One GET through the first usable host (remote first, linux last and only with the shared budget's yes). */
+  const send = async (u: URL, timeoutMs: number): Promise<RawResponse & { host: HostId }> => {
+    await load();
+    // spot has its own weight budget (6000/min): it neither counts against nor is read into the fapi minute
+    const spot = u.hostname === SPOT_HOST;
+    const w = spot ? 0 : weightOf(u);
+    const budget = deps.budget;
+    const tried = new Set<HostId>();
+    for (;;) {
+      const h = order(w).find((x) => !tried.has(x.cfg.id) && !(spot && x.cfg.id === 'linux')); // spot never leaves from this box's own IP
+      if (!h) throw new PoolBusyError(pool.nextFree());
+      tried.add(h.cfg.id);
+      // this box's IP is NEXUS's too: the shared budget decides first (cooldown, then 1800 / own share)
+      if (h.cfg.id === 'linux' && budget) {
+        const v = await budget.before(w);
+        if (v.waitUntil > now()) { h.budgetUntil = v.waitUntil; continue; }
       }
+      if (!spot) addUsed(h, w, false);
+      h.requests += 1;
+      let res: RawResponse;
+      try { res = await get(u, h.cfg.socks, timeoutMs); }
+      catch (e) {
+        // a dead tunnel: short backoff, then the next host; a timeout on linux is not proof of a dead link, still move on
+        h.fails += 1; h.down = true;
+        h.backoffUntil = now() + Math.min(DOWN_MAX_MS, DOWN_BASE_MS * 2 ** Math.max(0, h.fails - 1));
+        h.lastError = e instanceof Error ? e.message.slice(0, 120) : 'network'; persist();
+        continue;
+      }
+      const used = Number(res.header('x-mbx-used-weight-1m') ?? NaN);
+      if (Number.isFinite(used) && !spot) addUsed(h, used, true);
+      const ra = Number(res.header('retry-after') ?? NaN);
+      if (h.cfg.id === 'linux' && budget) await budget.after(res.status, Number.isFinite(used) ? used : null, res.text.slice(0, 400), Number.isFinite(ra) ? ra : null).catch(() => undefined);
+      if (isLimitAnswer(res.status, res.text)) {
+        limit(h, res.text, Number.isFinite(ra) ? ra : null, res.status);
+        continue;
+      }
+      if (h.fails || h.down || h.lastError) { h.fails = 0; h.down = false; h.lastError = null; h.backoffUntil = 0; persist(); }
+      h.lastOkAt = now();
+      return { ...res, host: h.cfg.id };
+    }
+  };
+
+  const pool: BinancePool = {
+    /** Cache first: a fresh answer, or the same call already on its way; only a 200 is kept. */
+    async get(url, timeoutMs = timeout) {
+      const u = checkPublicUrl(url), key = u.toString(), t = now();
+      const hit = cache.get(key);
+      if (hit && hit.until > t) return hit.res;
+      if (hit) cache.delete(key);
+      const running = inflight.get(key);
+      if (running) return running;
+      const p = send(u, timeoutMs).then((res) => {
+        const ttl = ttlOf(u);
+        if (res.status === 200 && ttl > 0) {
+          if (cache.size >= CACHE_MAX) { const old = cache.keys().next().value; if (old !== undefined) cache.delete(old); }
+          cache.set(key, { until: now() + ttl, res });
+        }
+        return res;
+      }).finally(() => inflight.delete(key));
+      inflight.set(key, p);
+      return p;
     },
     async getJson(url, timeoutMs) {
       const r = await pool.get(url, timeoutMs);
@@ -381,21 +430,27 @@ export function createBinancePool(deps: PoolDeps): BinancePool {
       if (!h) return;
       if (usedWeight !== null && Number.isFinite(usedWeight)) addUsed(h, usedWeight, true);
       if (isLimitAnswer(status, body)) limit(h, body, retryAfterS, status);
+      void deps.budget?.after(status, usedWeight !== null && Number.isFinite(usedWeight) ? usedWeight : null, body, retryAfterS).catch(() => undefined);
     },
     nextFree() {
       const t = now();
-      if (hosts.some((h) => h.backoffUntil <= t && usedNow(h) < capOf(h))) return t;
-      // a full minute frees at the next minute; a backoff at its end
-      return Math.min(...hosts.map((h) => (h.backoffUntil > t ? h.backoffUntil : (Math.floor(t / MINUTE) + 1) * MINUTE)));
+      if (hosts.some((h) => h.backoffUntil <= t && h.budgetUntil <= t && usedNow(h) < capOf(h))) return t;
+      // a full minute frees at the next minute; a backoff (or the shared budget's wait) at its end
+      return Math.min(...hosts.map((h) => { const b = Math.max(h.backoffUntil, h.budgetUntil); return b > t ? b : (Math.floor(t / MINUTE) + 1) * MINUTE; }));
     },
-    backoffOf(id) { const h = byId(id); return h && h.backoffUntil > now() && !h.down ? h.backoffUntil : 0; },
+    backoffOf(id) {
+      const h = byId(id), t = now();
+      const own = h && h.backoffUntil > t && !h.down ? h.backoffUntil : 0;
+      // the shared cooldown (NEXUS's 418 / 429, the SR writer's ban file) is this IP's too
+      return id === 'linux' ? Math.max(own, deps.budget?.cooldownUntil() ?? 0) : own;
+    },
     status() {
       const t = now();
       return hosts.map((h) => ({
         id: h.cfg.id, label: HOST_KO[h.cfg.id], via: h.cfg.socks ? 'socks' as const : 'direct' as const,
-        state: h.down ? 'down' as const : h.backoffUntil > t ? 'backoff' as const : h.lastOkAt === null && h.requests === 0 ? 'idle' as const : 'ok' as const,
+        state: h.down ? 'down' as const : Math.max(h.backoffUntil, h.budgetUntil) > t ? 'backoff' as const : h.lastOkAt === null && h.requests === 0 ? 'idle' as const : 'ok' as const,
         used: h.usedMinute === Math.floor(t / MINUTE) ? h.used : null, cap: capOf(h),
-        backoffUntil: h.backoffUntil > t ? h.backoffUntil : null, lastError: h.lastError, lastOkAt: h.lastOkAt, requests: h.requests,
+        backoffUntil: Math.max(h.backoffUntil, h.budgetUntil) > t ? Math.max(h.backoffUntil, h.budgetUntil) : null, lastError: h.lastError, lastOkAt: h.lastOkAt, requests: h.requests,
       }));
     },
   };

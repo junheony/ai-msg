@@ -47,7 +47,9 @@ import { createEdgeVc } from './hub/edgeVc';
 import { coinMetaFetch, coinMetaFileStore, createCoinMetaService } from './hub/coinMeta';
 import { createRiskService } from './hub/riskView';
 import { createBinanceAccountLive } from './hub/binanceAccount';
-import { createBinancePool, hostsFromEnv, poolFetchJson, poolFetchLike, RELAY_PORT_DEFAULT, startRelay } from './hub/binancePool';
+import { CACHE_TTL_MS, createBinancePool, hostsFromEnv, poolFetchJson, poolFetchLike, RELAY_PORT_DEFAULT, startRelay } from './hub/binancePool';
+import { createIpBudget } from './hub/ipBudget';
+import { createMarketService } from './replay/market';
 import { createFlowWatch } from './hub/flowWatch';
 import { createPumpCase } from './hub/pumpCase';
 import { createCrimeLedger } from './hub/crimeLedger';
@@ -457,7 +459,10 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     // signed account reads keep this IP's minute); MSG_BINANCE_EGRESS=off → this box alone. The loopback relay lets the
     // lab's finder and the SR writer use the same hosts (MSG_BINANCE_RELAY_PORT, 0 = off).
     const linuxCap = Number(process.env.MSG_BINANCE_LINUX_CAP ?? NaN);
-    const egress = createBinancePool({ hosts: hostsFromEnv(process.env.MSG_BINANCE_EGRESS), stateFile: path.join(entryStateDir, 'binance-egress.json'), ...(linuxCap >= 0 ? { linuxCap } : {}) });
+    // 공용 IP 예산 (NEXUS 와 같이): this box's IP calls ask ~/.local/state/binance-ip-budget/ first (MSG_IP_BUDGET_DIR; =off → the pool's own caps only)
+    const budgetDir = process.env.MSG_IP_BUDGET_DIR;
+    const ipBudget = budgetDir === 'off' ? undefined : createIpBudget({ ...(budgetDir ? { dir: budgetDir } : {}), legacyBanFile: path.join(entryStateDir, 'sr-ban-until.json') });
+    const egress = createBinancePool({ hosts: hostsFromEnv(process.env.MSG_BINANCE_EGRESS), stateFile: path.join(entryStateDir, 'binance-egress.json'), cacheTtlMs: CACHE_TTL_MS, ...(linuxCap >= 0 ? { linuxCap } : {}), ...(ipBudget ? { budget: ipBudget } : {}) });
     const relayPort = Number(process.env.MSG_BINANCE_RELAY_PORT ?? RELAY_PORT_DEFAULT);
     if (relayPort > 0) { const relay = startRelay(egress, relayPort); cleanup.push(() => relay.close()); }
     const binanceAccount = createBinanceAccountLive({ configDir: cfg.configDir, home: cfg.home, stateDir: entryStateDir, ip: egress });
@@ -531,7 +536,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       status: createMiniStatus({ tracked: () => miniTracker.list(), running: () => ws.running(), usage: () => usage.snapshot(), accounts, hub: hub.status, titleOf: (sessionId) => (index.lookup(sessionId)?.title ?? index.codexOwned(store.codexEntries()).find((e) => e.sessionId === sessionId)?.title ?? store.get(sessionId)?.title) || null, home: cfg.home }),
       widgetToken: new WidgetTokenStore(path.join(cfg.configDir, 'widget-token')),
     };
-    const realHandler = createRequestHandler({ edition: parseEdition(process.env.MSG_EDITION), hub, research: createResearchService(researchDir(cfg.home)), designRefs: createDesignRefsService(designRefsFile(cfg.home)), blog: createBlogService(blogPaths(cfg.home)), artist: createArtistService(artistDir(cfg.home)), stable: createStableService(stablePaths(cfg.home)), org: createOrgService(orgDir(cfg.home), Date.now, path.join(cfg.home, '.msg', 'autopilot')), orgAct: { run: liveOrgActRunner({ root: orgDir(cfg.home) }), log: orgActLog(path.join(cfg.home, '.msg', 'msg-actions.log')) }, mini, guest, token, uiDir: cfg.uiDir, build: () => liveBuildId(cfg.uiDir), version: packageVersion(), usage, refreshUsage: async () => { await codexUsage.pollOnce(); await usage.pollOnce(); }, index, devOrigins: cfg.devOrigins, extraHosts, extraSessions: () => store.codexEntries(), attachments, home: cfg.home, onIndexChanged: () => notifyIndex(), pins, sessionIcons, memory, meta, search, files, commands, push: { notifier: push, store: pushSubs }, forks: runner, trash: runner, usageHistory, highlights: events, serverUpdate, setup, authLogin });
+    const realHandler = createRequestHandler({ edition: parseEdition(process.env.MSG_EDITION), hub, replay: createMarketService(poolFetchLike(egress)), research: createResearchService(researchDir(cfg.home)), designRefs: createDesignRefsService(designRefsFile(cfg.home)), blog: createBlogService(blogPaths(cfg.home)), artist: createArtistService(artistDir(cfg.home)), stable: createStableService(stablePaths(cfg.home)), org: createOrgService(orgDir(cfg.home), Date.now, path.join(cfg.home, '.msg', 'autopilot')), orgAct: { run: liveOrgActRunner({ root: orgDir(cfg.home) }), log: orgActLog(path.join(cfg.home, '.msg', 'msg-actions.log')) }, mini, guest, token, uiDir: cfg.uiDir, build: () => liveBuildId(cfg.uiDir), version: packageVersion(), usage, refreshUsage: async () => { await codexUsage.pollOnce(); await usage.pollOnce(); }, index, devOrigins: cfg.devOrigins, extraHosts, extraSessions: () => store.codexEntries(), attachments, home: cfg.home, onIndexChanged: () => notifyIndex(), pins, sessionIcons, memory, meta, search, files, commands, push: { notifier: push, store: pushSubs }, forks: runner, trash: runner, usageHistory, highlights: events, serverUpdate, setup, authLogin });
     const ws = attachWebSocket(servers, { guest, holders, grokHomes: cfg.grokBin ? cfg.grokHomes : null, build: () => liveBuildId(cfg.uiDir), token, devOrigins: cfg.devOrigins, runner, index, usage, store, extraHosts, codexAvailable: codex !== null, hermesAvailable: hermes !== null, accounts, geminiStatus, grokStatus, grokUnlock: () => grokEngineLock.unlock(), cwdRoots: cfg.cwdRoots, pins, sessionIcons, settings, notify: (m) => { push.notify(m); events.record(m); resume.observe(m); watch.observe(m); commander.observe(m); miniTracker.observe(m); }, onUserSend: (sessionId) => { watch.userSent(sessionId); commander.userIntervened(sessionId); }, commander, retryDue: (sessionId) => watch.retryDue(sessionId), attachments, meta, acceptedRefs: new AcceptedRefs(path.join(cfg.configDir, 'accepted-refs.json')), activityFile: path.join(cfg.configDir, 'activity.json'), tasks, pushTask: (p) => { void push.sendAll(p); }, setup: { needed: () => setupStore.needed() }, hub: hub.status });
     cleanup.push(() => ws.close());
     notifyIndex = () => ws.broadcastIndex();

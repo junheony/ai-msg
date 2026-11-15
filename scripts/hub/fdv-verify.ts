@@ -3,6 +3,7 @@
  * Default: the production service over the real disk cache. `--fallback`: CoinGecko answered as 429 with an empty cache, so
  * only the DexScreener path can produce a number. Public HTTP only; nothing from an account is read.
  */
+import { scriptBinance } from '../../src/server/hub/binanceScript';
 import { coinMetaFetch, coinMetaFileStore, createCoinMetaService, type CoinMetaHttp } from '../../src/server/hub/coinMeta';
 import { fmtUsdCompact } from '../../src/shared/fmt-usd';
 
@@ -14,11 +15,12 @@ const http: CoinMetaHttp = fallback
   : coinMetaFetch;
 const svc = createCoinMetaService({ http, ...(fallback ? {} : { store: coinMetaFileStore() }) });
 // the coach passes the Binance mark with each symbol; the public premium index gives the same number (no account, no key)
+// (through MSG's one Binance door: the server's relay / pool, the shared IP budget)
 const marks = new Map<string, number | null>();
+const binance = await scriptBinance();
 for (const s of symbols) {
   try {
-    const r = await fetch(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${encodeURIComponent(s)}`, { credentials: 'omit', signal: AbortSignal.timeout(8000) });
-    const j = (await r.json()) as { markPrice?: string };
+    const j = (await binance.getJson(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${encodeURIComponent(s)}`, 8000)) as { markPrice?: string };
     marks.set(s, j.markPrice ? Number(j.markPrice) : null);
   } catch { marks.set(s, null); }
 }
