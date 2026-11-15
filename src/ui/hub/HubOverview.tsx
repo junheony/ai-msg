@@ -212,7 +212,7 @@ function LeakBlock({ leaks, paused, waits, now, act, reportOf, onNext, st }: { l
   const names = paused.map((m) => m.name);
   return (
     <section className="ov-q ov-leaks" aria-labelledby="ov-q-leak" data-testid="ov-leaks">
-      <header className="ov-qh"><h2 id="ov-q-leak">시간이 새는 곳</h2><QFig n={leaks.length} unit="곳" none="없음" /><span className="n">급하고 오래된 순</span></header>
+      <header className="ov-qh" title="급하고 오래된 순"><h2 id="ov-q-leak">시간이 새는 곳</h2><QFig n={leaks.length} unit="곳" none="없음" /></header>
       {leaks.length === 0
         ? <p className="ov-none">새는 곳 없음. 막히거나 반복되는 문제가 보이지 않아요.</p>
         : <ol className="ov-leak-list">{(all ? leaks : leaks.slice(0, LEAK_SHOWN)).map(row)}</ol>}

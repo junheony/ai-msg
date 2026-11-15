@@ -152,7 +152,7 @@ export function StreakChip({ game }: { game: HubGame }) {
   return (
     <div className="hud-zone hud-streak" data-testid="hud-streak">
       <p className="zone-h">무사고</p>
-      <p className="streak-v"><Ic n="shield" size={28} /><b className="big num">{game.streak}</b><span className="u">일</span><span className="best">최고 {game.best}</span></p>
+      <p className="streak-v"><Ic n="shield" size={28} /><b className="big num">{game.streak}</b><span className="u">일</span>{game.best > game.streak && <span className="best">최고 {game.best}</span>}</p>
       <ol className="week" aria-label="최근 7일">
         {game.last7.map((d) => (
           <li key={d.day} className={`day ${d.state}${d.day === today ? ' today' : ''}`} title={`${d.day} ${d.state === 'ok' ? '무사고' : d.state === 'down' ? '장애' : '기록 없음'}`}>
@@ -167,7 +167,8 @@ export function StreakChip({ game }: { game: HubGame }) {
 
 /* ───────── 라이브 피드 ───────── */
 
-/** Four newest lines; a line that was not there on the last render slides in (240ms), the first render does not. */
+export const TICK_FOLDED = 2;
+/** Four newest lines (two until opened); a line that was not there on the last render slides in (240ms), the first render does not. */
 export function LiveTicker({ rows, now, onOpen }: { rows: TickRow[]; now: number; onOpen: (r: TickRow) => void }) {
   const seen = useRef<Set<string> | null>(null);
   const first = seen.current === null;
@@ -176,8 +177,8 @@ export function LiveTicker({ rows, now, onOpen }: { rows: TickRow[]; now: number
   const [open, setOpen] = useState(false);
   return (
     <section className={`hud-ticker${open ? ' open' : ''}`} data-testid="hud-ticker" aria-label="라이브">
-      {/* 390 folds the feed to its newest line; this opens the other three */}
-      <button type="button" className="live" aria-expanded={open} onClick={() => setOpen(!open)}><i />라이브</button>
+      {/* folded: 1440 shows the newest two lines, 390 the newest one; this opens the rest */}
+      <button type="button" className="live" aria-expanded={open} onClick={() => setOpen(!open)}><i />라이브{rows.length > TICK_FOLDED && <Ic n={open ? 'chevD' : 'chev'} />}</button>
       {rows.length === 0 ? <p className="tk-none">하루 사이 움직인 봇이 없어요</p> : (
         <ul className="tk-list">
           {rows.map((r) => (
@@ -251,12 +252,12 @@ export function XpBars({ rows }: { rows: XpRow[] }) {
         <ul className="xp-list">
           {shown.map((r) => (
             <li key={r.key} className={`xp-row${up.has(r.key) ? ' lvup' : ''}`} data-xp={r.xp}>
-              <span className="nm" title={r.who}><BotGlyph bot={r.bot} />{r.bot ? <span className="sr-only">{r.who}</span> : <span>{r.who}</span>}{r.level !== null && <b className="lv num" title={`지금까지 완료 ${r.done}건 · 다음 레벨까지 ${r.toNext} XP`}>Lv {r.level}</b>}</span>
+              <span className="nm" title={r.who}><BotGlyph bot={r.bot} />{r.bot && r.level !== null ? <span className="sr-only">{r.who}</span> : <span className="who">{r.who}</span>}{r.level !== null && <b className="lv num" title={`지금까지 완료 ${r.done}건 · 다음 레벨까지 ${r.toNext} XP`}>Lv {r.level}</b>}</span>
               <span className="track"><i className="fill" style={{ transform: `scaleX(${r.xp / max})` }} /></span>
-              <span className="v num" title={r.toNext !== null ? `다음 레벨까지 ${r.toNext} XP` : undefined}>{r.xp} XP</span>
+              <span className="v num" title={r.toNext !== null ? `다음 레벨까지 ${r.toNext} XP` : undefined}>{r.xp}</span>
             </li>
           ))}
-          {etc.length > 0 && <li className="xp-row etc"><span className="nm"><span>그 밖 {etc.length}곳</span></span><span /><span className="v num">{etc.reduce((n, r) => n + r.xp, 0)} XP</span></li>}
+          {etc.length > 0 && <li className="xp-row etc"><span className="nm"><span>그 밖 {etc.length}곳</span></span><span /><span className="v num">{etc.reduce((n, r) => n + r.xp, 0)}</span></li>}
         </ul>
       )}
     </section>
