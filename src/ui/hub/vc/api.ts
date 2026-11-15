@@ -1,5 +1,6 @@
 /** VC / 토큰 레이어: `GET /api/hub/edge-vc` (코어 홀드 출구 사다리 · FDV · 언락). Trading room 이 열려 있을 때만 읽는다. */
 import { useEffect, useState } from 'react';
+import { loadErrorText } from '../plain';
 import type { EdgeVcView } from '../../../server/hub/edgeVc';
 
 export type { EdgeVcView };
@@ -30,7 +31,7 @@ export function useEdgeVcFeed(api: EdgeVcApi = liveEdgeVcApi, enabled = true, sy
       if (hidden() || busy) return;
       busy = true;
       try { const view = await api.get(key ? key.split(',') : []); if (alive) setFeed({ view, error: null }); }
-      catch (e: unknown) { if (alive) setFeed((f) => ({ view: f.view, error: e instanceof Error ? e.message : String(e) })); }
+      catch (e: unknown) { if (alive) setFeed((f) => ({ view: f.view, error: loadErrorText(e) })); }
       finally { busy = false; if (alive && !hidden()) timer = setTimeout(() => { void poll(); }, EDGE_VC_POLL_MS); }
     };
     const onVis = () => { if (!hidden()) void poll(); else clearTimeout(timer); };

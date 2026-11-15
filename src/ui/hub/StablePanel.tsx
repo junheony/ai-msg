@@ -10,6 +10,7 @@ import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
 import { loadErrorText } from './plain';
 import { screenWords } from './screenWords';
 import './stable.css';
+import { ownerText } from '../../shared/devtext';
 
 export interface StableApi { get(): Promise<StableResponse> }
 
@@ -279,8 +280,8 @@ function Launch({ launch }: { launch: StableResponse['launch'] }) {
                 <li key={it.text} data-done={it.done || undefined} data-next={it === next || undefined} data-lane={it.done ? undefined : it.owner ? 'owner' : 'auto'}>
                   <span className="st-box" aria-label={it.done ? '완료' : '남음'} />
                   <span className="st-item">
-                    <span>{it.text}{!it.done && <em className="st-next" data-tone={it === next ? 'next' : it.owner ? 'owner' : 'auto'}>{it === next ? '루프가 다음에 집을 항목' : it.owner ? '오너가 정함' : '루프가 알아서 진행'}</em>}</span>
-                    {it.note && <small>{it.note}</small>}
+                    <span>{ownerText(it.text)}{!it.done && <em className="st-next" data-tone={it === next ? 'next' : it.owner ? 'owner' : 'auto'}>{it === next ? '루프가 다음에 집을 항목' : it.owner ? '오너가 정함' : '루프가 알아서 진행'}</em>}</span>
+                    {it.note && <small>{ownerText(it.note)}</small>}
                     {!it.done && !it.owner && (it.text === ENTITY_TITLE
                       ? <span className="st-run"><TabRunState mode={MODE} itemKey={itemKey(it)} /></span>
                       : <span className="st-run"><TabRunButton mode={MODE} itemKey={itemKey(it)} title={it.text} label="지금 실행" solid={it === next}
@@ -333,7 +334,7 @@ export function StablePage({ api = liveStableApi }: { api?: StableApi }) {
   const lead = open[0] ?? null;
   const headline = data === null ? error ?? '제품 상태를 불러오는 중이에요.'
     : data.productState === 'missing' ? '이 제품의 기록을 아직 찾지 못했어요.'
-      : stableHeadline(data.stage, open) ?? data.status ?? '상태 미수집';
+      : stableHeadline(data.stage, open) ?? ownerText(data.status) ?? '상태 미수집';
   return (
     <div className="hub-page" data-testid="hub-mode-stable" data-mode="stable">
       <header className="ph">

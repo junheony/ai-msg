@@ -16,6 +16,7 @@ import { ScheduleGrid } from './ScheduleGrid';
 import { CardButtons } from './controls/CardButtons';
 import { Fold, type TabFocusFacts } from './controls/TabFocus';
 import './shorts.css';
+import { ownerText } from '../../shared/devtext';
 
 export type VideoProject = 'studio' | 'factory';
 // v2: Shorts 공장 became the default (engineering-shorts is archived), so an older kept choice is not carried over.
@@ -236,7 +237,7 @@ function Loop({ l, now }: { l: SfViralLoop | null | undefined; now: number }) {
       <div className="sf-loop">
         <div className="sf-loop-col">
           <h3>이번 실행에서 바뀐 것</h3>
-          {l.changes.length ? <ul className="sf-list" data-testid="sf-loop-changes">{l.changes.map((ch, i) => <li key={i}>{ch}</li>)}</ul> : <p className="sec-empty">변경 기록 없음</p>}
+          {l.changes.length ? <ul className="sf-list" data-testid="sf-loop-changes">{l.changes.map((ch, i) => <li key={i}>{ownerText(ch)}</li>)}</ul> : <p className="sec-empty">변경 기록 없음</p>}
           <h3>실험</h3>
           <dl className="sf-loop-x" data-testid="sf-loop-x">
             <div><dt>평가 중</dt><dd>{x.testing === null ? <NA text="미보고" /> : `${x.testing}편`}</dd></div>
@@ -250,7 +251,7 @@ function Loop({ l, now }: { l: SfViralLoop | null | undefined; now: number }) {
           <h3>주요 규칙</h3>
           {l.topRules.length ? (
             <ul className="sf-loop-rules" data-testid="sf-loop-rules">
-              {l.topRules.map((r) => { const k = RULE_KO[r.action]; return <li key={r.id}><span className={`sf-badge ${k.cls}`}>{k.text}{r.weightDelta !== null && <> {signed(Math.round(r.weightDelta * 100) / 100)}</>}</span><span className="sf-loop-why">{r.rationale ?? r.id}</span></li>; })}
+              {l.topRules.map((r) => { const k = RULE_KO[r.action]; return <li key={r.id}><span className={`sf-badge ${k.cls}`}>{k.text}{r.weightDelta !== null && <> {signed(Math.round(r.weightDelta * 100) / 100)}</>}</span><span className="sf-loop-why">{ownerText(r.rationale ?? r.id)}</span></li>; })}
             </ul>
           ) : <p className="sec-empty">규칙 변경 없음</p>}
         </div>

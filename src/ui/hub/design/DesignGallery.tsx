@@ -4,6 +4,7 @@ import { HubIcon, ExternalIcon, ReloadIcon } from '../HubIcons';
 import { loadErrorText } from '../plain';
 import { liveDesignApi, type DesignApi } from './api';
 import './design.css';
+import { ownerText } from '../../../shared/devtext';
 
 const ALL = '전체';
 const compact = new Intl.NumberFormat('ko', { notation: 'compact', maximumFractionDigits: 1 });
@@ -36,8 +37,8 @@ function Card({ r }: { r: DesignRef }) {
       </span>
       <div className="dg-body">
         <h3 className="dg-name">{r.name}</h3>
-        <p className="dg-desc">{r.descKo}</p>
-        {r.useKo && <p className="dg-use">{r.useKo}</p>}
+        <p className="dg-desc">{ownerText(r.descKo)}</p>
+        {r.useKo && <p className="dg-use">{ownerText(r.useKo)}</p>}
         <div className="dg-foot">
           <span className="dg-cat">{r.category}</span>
           {r.stars !== null && <span className="dg-stars" title={`${r.stars.toLocaleString('ko')}개`}>별 {compact.format(r.stars)}</span>}

@@ -4,6 +4,7 @@ import type { EngineKind } from '../../shared/models';
 import type { SessionActivity } from '../../shared/protocol';
 import type { DesktopSession, ProjectEntry, SessionEntry } from '../../shared/session-types';
 import { groupByDate } from '../dateGroups';
+import { sessionName } from '../../shared/devtext';
 import { groupBranches, linksOf, type BranchGroup } from '../../shared/branches';
 import { searchTranscripts, type SearchHit } from '../sessionApi';
 import { FolderPicker } from './FolderPicker';
@@ -368,13 +369,14 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     const order = members.map((id) => byId.get(id)).filter((x): x is SessionEntry => !!x).sort((a, b) => a.lastModified - b.lastModified);
     const which = members.length > 1 ? `갈래 ${order.findIndex((x) => x.sessionId === target.sessionId) + 1}/${members.length} · ${ago(target.lastModified, now)} 수정` : undefined;
     const slug = projectName.get(s.sessionId) ?? baseName(s.cwd);
+    const shownSlug = sessionName(slug);
     const more = canEdit && !edit;
     const current = !!currentSessionId && members.includes(currentSessionId);
     const engine = engineOf(target);
     // A 갈래 row shows its newest version (`target`): title and preview both come from it.
     const parsedPreview = sessionPreview(target.preview);
     const preview = parsedPreview.text;
-    const meta = metaLine({ engine, tag: rowTag(s), status: parsedPreview.status, text: preview || slug, ...(s.imported ? { title: importTitle(s) } : {}) });
+    const meta = metaLine({ engine, tag: rowTag(s), status: parsedPreview.status, text: preview || shownSlug, ...(s.imported ? { title: importTitle(s) } : {}) });
     const avatarEl = avatarOf(slug, s.sessionId, target.title);
     // The row's tooltip keeps what the row stopped showing: folder, engine, run kind, 갈래, the time.
     const facts = [slug, engine !== 'claude' ? ENGINE_NAME[engine] ?? engine : null, s.codexExec || s.autoRun ? '자동 실행' : null, ...grokBotTags(s).filter((t) => !t.startsWith('안 읽음')), s.codexArchived ? 'Codex 보관' : null, s.cwdMissing ? '폴더 없음' : null, members.length > 1 ? `갈래 ${members.length}` : null, ago(target.lastModified, now)];
@@ -408,7 +410,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
             <>
               {avatarEl}
               <span className="row-text">
-                <span className="session-title" onDoubleClick={onRename ? (e) => { e.stopPropagation(); startEdit(target, key); } : undefined}>{target.title}</span>
+                <span className="session-title" onDoubleClick={onRename ? (e) => { e.stopPropagation(); startEdit(target, key); } : undefined}>{sessionName(target.title)}</span>
                 {meta}
               </span>
               {statusMark(members, true, { unread: s.grokBot?.unreadCount ?? 0, awaiting: !!s.grokBot?.awaitingUserResponse })}
@@ -455,7 +457,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
             <>
               {avatarOf(d.project, d.sessionId, d.title)}
               <span className="row-text">
-                <span className="session-title">{d.title}</span>
+                <span className="session-title">{sessionName(d.title)}</span>
                 {metaLine({ engine: 'claude', text: d.project })}
               </span>
               {statusMark([d.sessionId], true)}

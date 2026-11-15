@@ -14,6 +14,7 @@ import { modelChoices, touchEnterIsNewline } from './Chat';
 import { PinIcon } from './icons';
 import { AvatarFace, avatarIndex, monogram } from './SessionIcon';
 import { isAutomatedSession } from '../sessionFilters';
+import { ownerText, sessionName } from '../../shared/devtext';
 import { useAutoGrow } from '../useAutoGrow';
 import { clearDraft, loadDraft, saveDraft } from '../drafts';
 import { isMacPlatform } from '../shortcuts';
@@ -24,7 +25,7 @@ const RECENT_CARDS = 10;
 /** One-line card preview: fences and inline code drop out so a reply that is mostly CSS does not fill the row. */
 function cardPreview(raw: string | undefined): string {
   if (!raw) return '';
-  const t = raw.replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ').replace(/\s+/g, ' ').trim();
+  const t = ownerText(raw.replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ').replace(/\s+/g, ' ').trim());
   return t.length > 96 ? `${t.slice(0, 95)}…` : t;
 }
 
@@ -177,9 +178,9 @@ export function NewChat({ projects, pins = NO_PINS, sessionIcons = {}, defaultCw
           <AvatarFace mono={monogram(s.title, name)} icon={sessionIcons[s.sessionId] ?? null} title={s.title} />
         </span>
         <span className="newchat-card-body">
-          <span className="newchat-card-title">{pin && <span className="newchat-card-pin"><PinIcon filled /></span>}<EngineMark engine={engineOf(s)} decorative />{s.title}</span>
+          <span className="newchat-card-title">{pin && <span className="newchat-card-pin"><PinIcon filled /></span>}<EngineMark engine={engineOf(s)} decorative />{sessionName(s.title)}</span>
           {preview && <span className="newchat-card-preview">{preview}</span>}
-          <span className="newchat-card-meta">{name} · {ago(s.lastModified, t)}</span>
+          <span className="newchat-card-meta">{sessionName(name)} · {ago(s.lastModified, t)}</span>
         </span>
       </button>
     );

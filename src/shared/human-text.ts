@@ -4,6 +4,7 @@
  * live under 자세히(에이전트용) or in a tooltip, never in a line on the screen. One list, used by the server's
  * humanizer (to reject a model's answer), the hub's display gate (`say`) and the screen-text tests.
  */
+import { ownerText } from './devtext';
 
 /** The owner's floor (BRIEF 2026-11-10 §3): any of these in a visible line fails the screen-text test. */
 export const SCREEN_BAN = /\.(timer|service)\b|\d{8}T\d{6}|[a-z]+-[a-z]+-\d{8}|「/;
@@ -60,9 +61,11 @@ export function scrubAgent(text: string | null | undefined): string | null {
 export const pendingLine = (tab: string | null | undefined): string => `${tab ? `${tab} ` : ''}작업 정리 중`;
 
 /** A line for the screen: as is when a person can read it, else scrubbed, else the tab's pending line. */
-export function say(text: string | null | undefined, tab?: string | null): string {
+export function say(raw: string | null | undefined, tab?: string | null): string {
+  // 개발자 글자 (2026-11-15): names, ids, paths and status codes are said in Korean or dropped first
+  const text = raw ? ownerText(raw) : raw;
   if (text && !isAgentText(text)) return text;
   return scrubAgent(text) ?? pendingLine(tab);
 }
 /** As say(), but null instead of the pending line (for an optional second line). */
-export const sayOrNull = (text: string | null | undefined): string | null => (text && !isAgentText(text) ? text : scrubAgent(text));
+export const sayOrNull = (raw: string | null | undefined): string | null => { const text = raw ? ownerText(raw) : raw; return text && !isAgentText(text) ? text : scrubAgent(text); };

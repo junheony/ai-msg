@@ -30,8 +30,8 @@ afterEach(cleanup);
 
 describe('bookStatus', () => {
   it('under 30 trades is 표본부족 whatever the return; enough trades with a short ledger run is 검증 보류 (원장 인증 a/b); complete is 검증 보류 (페이퍼 진행) — never 인증', () => {
-    expect(bookStatus(book('kpb_15m', { nTrades: 25, equity: 70_000 }), stat('kpb_15m', '15/100'), undefined)).toMatchObject({ kind: 'sample', label: '표본부족 (n=25)' });
-    expect(bookStatus(book('zoo3_carry', { nTrades: null }), undefined, undefined).label).toBe('표본부족 (n=0)');
+    expect(bookStatus(book('kpb_15m', { nTrades: 25, equity: 70_000 }), stat('kpb_15m', '15/100'), undefined)).toMatchObject({ kind: 'sample', label: '표본부족 (거래 25건)' });
+    expect(bookStatus(book('zoo3_carry', { nTrades: null }), undefined, undefined).label).toBe('표본부족 (거래 0건)');
     expect(bookStatus(book('zoo3_x', { nTrades: 40 }), stat('zoo3_x', '15/100'), undefined)).toMatchObject({ kind: 'more', label: '검증 보류 (원장 인증 15/100)' });
     expect(bookStatus(book('zoo3_y', { nTrades: 40 }), stat('zoo3_y', '100/100'), undefined)).toMatchObject({ kind: 'paper', label: '검증 보류 (페이퍼 진행 · 인증 아님)' });
     expect(bookStatus(book('zoo3_z', { nTrades: 40 }), undefined, undefined).kind).toBe('paper');
@@ -65,7 +65,7 @@ describe('shortlist / ver2Totals / engineVerdict', () => {
   });
   it('the verdict is the engine\'s own live flag: false → PAPER ONLY · LIVE OFF, true → red, unknown → 모드 미보고, down → 응답 없음', () => {
     const paper = buildPaper(PAPER_STATE, null, PAPER_TRADES, parseEquity(PAPER_EQUITY), PAPER_EVENTS);
-    expect(engineVerdict({ ...paper, live: false })).toEqual({ text: 'PAPER ONLY · LIVE OFF', tone: 'ok' });
+    expect(engineVerdict({ ...paper, live: false })).toEqual({ text: '모의 거래만 · 실전 꺼짐', tone: 'ok' });
     expect(engineVerdict({ ...paper, live: true }).tone).toBe('bad');
     expect(engineVerdict({ ...paper, live: null })).toEqual({ text: 'PAPER · 모드 미보고', tone: 'warn' });
     expect(engineVerdict({ ...paper, ok: false, error: '연결 실패' }).tone).toBe('bad');
@@ -79,7 +79,7 @@ describe('TradingSummary', () => {
     t.ver2.ledger.stats = [stat('zoo3_a', '15/100')];
     const { container } = render(<TradingSummary t={t} lab={null} />);
     expect(screen.getAllByTestId('tr-research-status').length).toBe(1);
-    expect(screen.getByTestId('tr-rs-verdict').textContent).toBe('PAPER ONLY · LIVE OFF');
+    expect(screen.getByTestId('tr-rs-verdict').textContent).toBe('모의 거래만 · 실전 꺼짐');
     expect(screen.getByTestId('tr-rs-realized').textContent).toBe('+$341.50');
     expect(screen.getByTestId('tr-rs-unrealized').textContent).toBe('−$726.43');
     const rows = [...container.querySelectorAll('.tr-sl-row')];
@@ -127,7 +127,7 @@ describe('ResearchFresh', () => {
     expect(screen.getByTestId('tr-rf-oi').textContent).toContain('오래됨 (7일 넘음)');
     expect(screen.getByTestId('tr-rf-tune').textContent).toContain('파일 없음');
     expect(box.textContent).toContain('게이트·좋은자리 피드 24시간 · 연구 보고서·시도 기록 7일');
-    expect(box.textContent).toContain('fail-closed');
+    expect(box.textContent).toContain('증거가 없으면 막음');
   });
   it('renders nothing from an older server and words ages', () => {
     const { container } = render(<ResearchFresh now={now} rows={null} />);

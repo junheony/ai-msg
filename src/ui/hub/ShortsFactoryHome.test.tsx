@@ -229,10 +229,10 @@ describe('ShortsFactoryHome', () => {
     render(<ShortsFactoryHome sf={RICH} now={NOW} />);
     const l = screen.getByTestId('sf-loop');
     expect(txt(l.querySelector('.sh'))).toContain('마지막 실행 11-01 06:30 KST');
-    expect(within(screen.getByTestId('sf-loop-changes')).getAllByRole('listitem').map((x) => x.textContent)).toEqual(['훅 가중치 4건 변경 (gunggeum claim_q 0.67→0.76, curious claim_q 0.66→0.67, animal but_not 1.0→1.1 …)', '주제 백로그 2줄 재정렬 · 탐색 슬롯 8', '가설 60개 갱신', '돌파 게이트 55 보류 · 점수-조회수 근거 부족(채점된 성숙 영상 <8) — 기존 게이트 KR 55 / EN 45 유지']);
+    expect(within(screen.getByTestId('sf-loop-changes')).getAllByRole('listitem').map((x) => x.textContent)).toEqual(['훅 가중치 4건 변경 (gunggeum 주장+질문 0.67→0.76, curious 주장+질문 0.66→0.67, animal 반전형 1.0→1.1 …)', '주제 백로그 2줄 재정렬 · 탐색 슬롯 8', '가설 60개 갱신', '돌파 게이트 55 보류 · 점수-조회수 근거 부족(채점된 성숙 영상 <8) — 기존 게이트 KR 55 / EN 45 유지']);
     const rules = within(screen.getByTestId('sf-loop-rules')).getAllByRole('listitem');
     expect(rules.map((r) => txt(r.querySelector('.sf-badge')))).toEqual(['올림 +0.4', '내림 −0.3', '올림 +0.1']);
-    expect(txt(rules[0]!)).toContain("훅 모양 'statement': 채널 중앙값 대비 1.8x");
+    expect(txt(rules[0]!)).toContain("훅 모양 '서술형': 채널 중앙값 대비 1.8x (표본 18개");
     expect(txt(screen.getByTestId('sf-loop-x'))).toBe('평가 중2편72시간 평가11-04 06:307일 평가11-08 06:30');
     expect(txt(screen.getByTestId('sf-loop-counts'))).toBe('채점 40 · 성숙 34 · 돌파 0 · 폭망 3 · 경쟁 돌파 120 · 규칙 40 · 가설 60 · 탐색 20%');
     cleanup();

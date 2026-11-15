@@ -514,7 +514,7 @@ function OppSec({ home }: { home: NexusHomeData }) {
               </div>
             );
           })}
-          <div className="nx-dim nx-src">모두 '검증됨' 가족 · 지난 7일 모의 성적 · 출처 config/gap_verify_grades.json</div>
+          <div className="nx-dim nx-src">모두 '검증됨' 가족 · 지난 7일 모의 성적 · 출처 검증 성적 기록</div>
         </div>
       )}
     </Sec>

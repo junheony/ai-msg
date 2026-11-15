@@ -269,7 +269,7 @@ describe('hub controls on the 개요', () => {
 
   it('shortTitle: the request before its reason, plain names, 승인 once while waiting', () => {
     expect(shortTitle({ title: 'stock-arb-engine 재시작 — 10-02 레이트 가드 미적용으로 바이낸스 IP 418 차단, NEXUS 유닛 5개 동반 실패' })).toBe('주식 차익 엔진 재시작 승인');
-    expect(shortTitle({ title: 'NEXUS callJson 본문 읽기(res.arrayBuffer) 시간 제한 + :3005 재시작' })).toBe('NEXUS callJson 본문 읽기 시간 제한 + :3005 재시작 승인');
+    expect(shortTitle({ title: 'NEXUS callJson 본문 읽기(res.arrayBuffer) 시간 제한 + :3005 재시작' })).toBe('NEXUS 본문 읽기 시간 제한 + 재시작 승인');
     expect(shortTitle({ title: 'PR 머지 승인 요청' })).toBe('PR 머지 승인 요청');
     expect(shortTitle({ title: 'Upload ep 5', decision: { status: 'approved', by: 'o', at: '2026-11-09T00:00:00Z', note: '', hook: 'none' } })).toBe('Upload ep 5');
     expect(shortTitle({ title: 'x'.repeat(80) }).length).toBeLessThanOrEqual(40 + ' 승인'.length);

@@ -9,13 +9,14 @@ const EXTRA_DEPTH = 8;
 const signed = (n: number, unit = 'USDT') => `${n > 0 ? '+' : ''}${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${unit}`;
 const numeric = (n: number, digits = 0) => n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const kst = (v: string | null) => v ? `${v.replace('T', ' ').replace(/\+09:00$/, '')} KST` : '— 미보고';
-const shorten = (v: string) => v.length > 16 ? `${v.slice(0, 12)}…` : v;
+// 개발자 글자 (2026-11-15): a hash is not read by the owner — the cell says it is there, the value stays in its title
+const shorten = (v: string) => (v ? '기록됨' : v);
 
 /** Missing fields keep their individual source error; unrelated partial failures never infect good fields. */
 function Field({ s, path, value, format }: { s: LabSnapshot; path: string; value: string | number | boolean | null; format?: (v: never) => string }) {
   const issue = s.issues[path] ?? Object.entries(s.issues).find(([prefix]) => path.startsWith(`${prefix}.`))?.[1];
   if (value === null) return <span className={issue ? 'lab-missing lab-warning' : 'lab-missing'} title={issue} aria-label={issue ? `오류: ${issue}` : '미보고'}>— {issue ? '⚠ 오류' : '미보고'}</span>;
-  return <span title={issue}>{format ? format(value as never) : String(value)}</span>;
+  return <span title={issue ?? (format ? String(value) : undefined)}>{format ? format(value as never) : String(value)}</span>;
 }
 function Evidence({ s, label, path, value, format }: { s: LabSnapshot; label: string; path: string; value: string | number | boolean | null; format?: (v: never) => string }) {
   return <div><dt>{label}</dt><dd><Field s={s} path={path} value={value} format={format} /></dd></div>;
@@ -85,8 +86,8 @@ export function LabPanel({ api = liveLabApi, now = Date.now(), feed, part = fals
           </section>
           <section aria-label="원장 검증"><h3>원장 무결성 <span className={failed ? 'lab-negative' : ''}>{field('verify.ok', s.verify.ok, (v: boolean) => v ? '✓ 통과' : '✗ 실패')}</span></h3><dl>
             <Evidence s={s} label="레코드" path="verify.entries" value={s.verify.entries} />
-            <Evidence s={s} label="체인 head" path="verify.head" value={s.verify.head} format={shorten} />
-            <Evidence s={s} label="마지막 Merkle root" path="verify.last_merkle_root" value={s.verify.last_merkle_root} format={shorten} />
+            <Evidence s={s} label="기록 체인 끝" path="verify.head" value={s.verify.head} format={shorten} />
+            <Evidence s={s} label="마지막 묶음 지문" path="verify.last_merkle_root" value={s.verify.last_merkle_root} format={shorten} />
             <Evidence s={s} label="Root 날짜 (KST)" path="verify.last_merkle_root_date" value={s.verify.last_merkle_root_date} />
             <Evidence s={s} label="타임스탬프" path="verify.last_ots_status" value={s.verify.last_ots_status} />
             <Evidence s={s} label="Gap 횟수" path="verify.gap_count" value={s.verify.gap_count} />

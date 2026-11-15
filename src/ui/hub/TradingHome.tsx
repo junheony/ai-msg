@@ -17,6 +17,7 @@ import { STATE_LABEL, stateClass } from './modes';
 import { relTime } from './time';
 import { saidError } from './plain';
 import './trading.css';
+import { ownerText, sessionName } from '../../shared/devtext';
 
 /* ───────── formatting ───────── */
 
@@ -202,7 +203,7 @@ function Positions({ p }: { p: Ver2Paper }) {
           <thead><tr><th>북</th><th>심볼</th><th>방향</th><th className="n">진입</th><th className="n">현재</th><th className="n">손절</th><th className="n">익절</th><th className="n">수량</th><th className="n">미실현</th><th>진입 시각</th></tr></thead>
           <tbody>
             {p.open.map((o, i) => (
-              <tr key={i}><td>{o.book}</td><td><b>{o.sym}</b></td><td className={o.side === 'long' ? 'st-ok' : 'st-bad'}>{side(o.side)}</td><td className="n">{px(o.entry)}</td><td className="n">{px(o.mark)}</td><td className="n">{px(o.stop)}</td><td className="n">{px(o.tp)}</td><td className="n">{fmt(o.qty, 4)}</td><td className={`n ${tone(o.upnl)}`}>{sgn(o.upnl)}{o.upnlPct === null ? '' : ` (${sgn(o.upnlPct)}%)`}</td><td className="tr-dim">{hm(o.entryKst)}</td></tr>
+              <tr key={i}><td>{sessionName(o.book)}</td><td><b>{o.sym}</b></td><td className={o.side === 'long' ? 'st-ok' : 'st-bad'}>{side(o.side)}</td><td className="n">{px(o.entry)}</td><td className="n">{px(o.mark)}</td><td className="n">{px(o.stop)}</td><td className="n">{px(o.tp)}</td><td className="n">{fmt(o.qty, 4)}</td><td className={`n ${tone(o.upnl)}`}>{sgn(o.upnl)}{o.upnlPct === null ? '' : ` (${sgn(o.upnlPct)}%)`}</td><td className="tr-dim">{hm(o.entryKst)}</td></tr>
             ))}
           </tbody>
         </table></div>
@@ -220,7 +221,7 @@ function Trades({ p }: { p: Ver2Paper }) {
           <thead><tr><th>청산 시각</th><th>북</th><th>심볼</th><th>방향</th><th className="n">진입</th><th className="n">청산</th><th>사유</th><th className="n">PnL</th><th className="n">R</th></tr></thead>
           <tbody>
             {p.trades.map((t, i) => (
-              <tr key={i}><td className="tr-dim">{hm(t.exitKst)}</td><td>{t.book}</td><td><b>{t.sym}</b></td><td>{side(t.side)}</td><td className="n">{px(t.entry)}</td><td className="n">{px(t.exit)}</td><td className={t.reason === 'tp' ? 'st-ok' : t.reason === 'stop' ? 'st-bad' : ''}>{reason(t.reason)}</td><td className={`n ${tone(t.pnl)}`}>{sgn(t.pnl)}</td><td className={`n ${tone(t.r)}`}>{sgn(t.r)}</td></tr>
+              <tr key={i}><td className="tr-dim">{hm(t.exitKst)}</td><td>{sessionName(t.book)}</td><td><b>{t.sym}</b></td><td>{side(t.side)}</td><td className="n">{px(t.entry)}</td><td className="n">{px(t.exit)}</td><td className={t.reason === 'tp' ? 'st-ok' : t.reason === 'stop' ? 'st-bad' : ''}>{reason(t.reason)}</td><td className={`n ${tone(t.pnl)}`}>{sgn(t.pnl)}</td><td className={`n ${tone(t.r)}`}>{sgn(t.r)}</td></tr>
             ))}
           </tbody>
         </table></div>
@@ -267,7 +268,7 @@ export function LedgerPart({ l }: { l: Ver2Ledger }) {
             <div className="tr-tw"><table className="t tr-t" aria-label="북별 원장 통계">
               <thead><tr><th>북</th><th className="n">신호 (인증)</th><th className="n">청산 (인증)</th><th className="n">인증 R 합</th><th className="n">지연 중앙값</th><th>진행</th></tr></thead>
               <tbody>
-                {l.stats.map((s) => <tr key={s.book}><td><b>{s.book}</b></td><td className="n">{int(s.signals)} ({int(s.signalsCert)})</td><td className="n">{int(s.exits)} ({int(s.exitsCert)})</td><td className="n">{sgn(s.rCertSum)}</td><td className="n">{s.latencyMedianS === null ? '—' : `${fmt(s.latencyMedianS, 0)}s`}</td><td>{s.progress ?? '—'}</td></tr>)}
+                {l.stats.map((s) => <tr key={s.book}><td><b>{sessionName(s.book)}</b></td><td className="n">{int(s.signals)} ({int(s.signalsCert)})</td><td className="n">{int(s.exits)} ({int(s.exitsCert)})</td><td className="n">{sgn(s.rCertSum)}</td><td className="n">{s.latencyMedianS === null ? '—' : `${fmt(s.latencyMedianS, 0)}s`}</td><td>{s.progress ?? '—'}</td></tr>)}
               </tbody>
             </table></div>
           )}
@@ -275,7 +276,7 @@ export function LedgerPart({ l }: { l: Ver2Ledger }) {
             <div className="tr-tw"><table className="t tr-t" aria-label="최근 원장 기록">
               <thead><tr><th className="n">#</th><th>시각</th><th>종류</th><th>전략</th><th>심볼</th><th>방향</th><th>사유</th><th className="n">모의 PnL</th><th className="n">R</th><th>인증</th></tr></thead>
               <tbody>
-                {l.recent.map((r, i) => <tr key={i}><td className="n tr-dim">{int(r.seq)}</td><td className="tr-dim">{r.tsKst ? r.tsKst.slice(5) : '—'}</td><td>{r.kind}</td><td>{r.strategy}</td><td><b>{r.sym}</b></td><td>{side(r.side)}</td><td>{r.reason ? reason(r.reason) : ''}</td><td className={`n ${tone(r.pnlPaper)}`}>{sgn(r.pnlPaper)}</td><td className="n">{sgn(r.rPaper)}</td><td className={r.certifiable ? 'st-ok' : 'tr-dim'}>{r.certifiable === null ? '—' : r.certifiable ? '예' : '아니오'}</td></tr>)}
+                {l.recent.map((r, i) => <tr key={i}><td className="n tr-dim">{int(r.seq)}</td><td className="tr-dim">{r.tsKst ? r.tsKst.slice(5) : '—'}</td><td>{ownerText(r.kind)}</td><td>{sessionName(r.strategy)}</td><td><b>{r.sym}</b></td><td>{side(r.side)}</td><td>{r.reason ? reason(r.reason) : ''}</td><td className={`n ${tone(r.pnlPaper)}`}>{sgn(r.pnlPaper)}</td><td className="n">{sgn(r.rPaper)}</td><td className={r.certifiable ? 'st-ok' : 'tr-dim'}>{r.certifiable === null ? '—' : r.certifiable ? '예' : '아니오'}</td></tr>)}
               </tbody>
             </table></div>
           )}
@@ -293,7 +294,7 @@ export function TradingHome({ t, now }: { t: TradingMerged; now: number }) {
     <div className="tr" data-testid="trading-home">
       <div className="tr-ro" role="note">
         <b>읽기 전용</b>
-        <span>PAPER ONLY · 트레이딩룸과 트레이딩-ver2(페이퍼 엔진 · 원장)의 결과를 읽어 합쳐 보여줌 · 제어 없음 · 워크스트림 PnL 합산 안 함</span>
+        <span>모의 거래만 · 트레이딩룸과 트레이딩-ver2(페이퍼 엔진 · 원장)의 결과를 읽어 합쳐 보여줌 · 제어 없음 · 작업 흐름별 손익은 합산 안 함</span>
       </div>
       <div className="tr-grid">
         <Room r={room} now={now} />

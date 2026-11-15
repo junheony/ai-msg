@@ -1,6 +1,7 @@
 /** 내 바이낸스: one read from MSG's own server (`GET /api/hub/binance`), which holds the read-only key and its minute cache. */
 import { useEffect, useState } from 'react';
 import type { BinanceAccountView } from '../../../shared/binance-types';
+import { loadErrorText } from '../plain';
 
 export interface BinanceApi { account(): Promise<BinanceAccountView> }
 
@@ -33,7 +34,7 @@ export function useBinanceFeed(api: BinanceApi = liveBinanceApi, enabled = true)
       if (hidden() || busy) return;
       busy = true;
       try { const view = await api.account(); if (alive) setFeed({ view, error: null }); }
-      catch (e: unknown) { if (alive) setFeed((f) => ({ view: f.view, error: e instanceof Error ? e.message : String(e) })); }
+      catch (e: unknown) { if (alive) setFeed((f) => ({ view: f.view, error: loadErrorText(e) })); }
       finally { busy = false; if (alive && !hidden()) timer = setTimeout(() => { void poll(); }, BINANCE_POLL_MS); }
     };
     const onVis = () => { if (!hidden()) void poll(); else clearTimeout(timer); };

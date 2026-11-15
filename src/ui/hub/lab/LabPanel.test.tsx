@@ -16,7 +16,7 @@ describe('LabPanel', () => {
     expect(container.textContent).not.toMatch(/:8792|USDT|60,170/);
     expect(screen.queryByTestId('lab-books')).toBeNull();
     expect(screen.queryByRole('region', { name: '열린 모의 포지션' })).toBeNull(); expect(screen.queryByRole('region', { name: '최근 청산' })).toBeNull();
-    expect(container.textContent).toContain('bbbbbbbbbbbb…'); expect(container.textContent).not.toContain('b'.repeat(64));
+    expect(container.textContent).toContain('기록됨'); expect(container.textContent).not.toContain('b'.repeat(64));
     expect(screen.getByRole('progressbar', { name: '인증 가능 청산' }).getAttribute('value')).toBe('3');
     expect(screen.getByRole('progressbar', { name: '기록 기간' }).getAttribute('max')).toBe('90');
     expect(container.querySelectorAll('button,input,select,textarea,a,form')).toHaveLength(0);

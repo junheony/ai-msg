@@ -18,6 +18,12 @@ describe('judgeSnapshot', () => {
     expect(issues.map((i) => i.text).join('\n')).toMatch(/글자가 겹쳐요/);
     expect(issues.map((i) => i.text).join('\n')).not.toMatch(/~\/|\/home|jobs:/);
   });
+  it('developer text in what the owner reads fails the check, said in Korean with where it is', () => {
+    const issues = judgeSnapshot(snap({ lines: [{ where: 'ov-leaks', line: '검증 미달 3회 · today_pnl_krw 확인' }, { where: 'tr-sl', line: 'BTCUSDT 4h 1.5x · 오늘 손익 +12,300원' }] }), '1440');
+    expect(issues.map((i) => i.kind)).toEqual(['devtext']);
+    expect(issues[0]!.text).toMatch(/^1440: 개발자 글자 「검증 미달」 「today_pnl_krw」 \(ov-leaks\)/);
+    expect(judgeSnapshot(snap({ lines: [{ where: '', line: '모의 거래만 · 실전 꺼짐' }] }), '390')).toEqual([]);
+  });
   it('one pixel of rounding is not overflow', () => expect(judgeSnapshot(snap({ scrollWidth: 391 }), '390')).toEqual([]));
 });
 

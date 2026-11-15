@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { SCREEN_BAN, agentTokens, isAgentText } from '../../shared/human-text';
+import { findDevText } from '../../shared/devtext';
 import { OWNER_EXAMPLES } from '../../shared/human-text.fixtures';
 import { HubView } from './HubView';
 import { hubStatusFixture } from './__fixtures__/status';
@@ -103,6 +104,41 @@ describe('screen text: no agent strings in front of the owner', () => {
       expect(lines.filter(isAgentText), a.title).toEqual([]);
       // the raw record is still there for agents, folded
       expect(container.querySelector('details.agent-detail:not([open])')!.textContent).toContain(a.title);
+      unmount();
+    }
+  });
+});
+
+/** What the owner reads without opening a fold: as seen(), with closed 자세히 folds (but their summary) and code left out. */
+function read(root: Element): string[] {
+  const out: string[] = [];
+  const walk = (n: Node) => {
+    if (n.nodeType === 3) { const t = n.textContent?.replace(/\s+/g, ' ').trim(); if (t) out.push(t); return; }
+    if (!(n instanceof Element)) return;
+    if (n.matches('.agent-detail, [data-devtext], script, style, [hidden], pre, textarea, svg')) return;
+    if (n.parentElement?.matches('details:not([open])') && !n.matches('summary')) return;
+    n.childNodes.forEach(walk);
+  };
+  walk(root);
+  return out;
+}
+
+// 개발자 글자 (owner, 2026-11-15: "함수 명 써잇는곳들 좀 없애자 ... 너가 보는거 아니고 내가 보는거잖아")
+describe('screen text: no function names, paths, ids or status codes on the hub tabs', () => {
+  it.each(['home', 'nexus', 'trading', 'quant', 'video', 'game', 'ops', 'blog', 'stable'] as const)('the %s tab', async (mode) => {
+    localStorage.clear();
+    const feed: HubFeed = { status: hubStatusFixture(NOW), error: null, fetchedAt: NOW, loading: false, refresh: () => {} };
+    const { container } = render(<HubView mode={mode} onChangeMode={() => {}} feed={feed} pushOn={false} controls={api()} />);
+    await waitFor(() => expect(container.textContent!.length).toBeGreaterThan(40), { timeout: 5000 });
+    await new Promise((r) => setTimeout(r, 50));
+    const hits = read(container).flatMap((l) => findDevText(l).map((h) => `${h.kind}:${h.text} ⟵ ${l.slice(0, 120)}`));
+    expect(hits).toEqual([]);
+  });
+
+  it('승인함 slips: the owner examples read without dev text', () => {
+    for (const a of state().approvals.pending) {
+      const { container, unmount } = render(<ApprovalSlip item={a} lockedLabel="" now={NOW} onDecide={() => {}} />);
+      expect(read(container).flatMap((l) => findDevText(l).map((h) => `${h.kind}:${h.text} ⟵ ${l}`)), a.title).toEqual([]);
       unmount();
     }
   });

@@ -4,6 +4,7 @@
  * particle after them fixed (`metrics 로` → `성과 기록으로`). The raw text stays in the API; only the display changes.
  */
 import type { TabView } from '../../server/hub/controls/tabnext.types';
+import { ownerText } from '../../shared/devtext';
 
 /** Does the last syllable have a final consonant (받침)? Non-Hangul ends read as vowels. */
 const hasBatchim = (word: string): boolean => {
@@ -61,7 +62,8 @@ export function screenWords(text: string | null | undefined): string | null {
     return tail ? `${ko}${particle(ko, tail.trim())}` : ko;
   });
   // tidy only where something was taken out
-  return s === text ? s : s.replace(/\s+([.,)])/g, '$1').replace(/\s{2,}/g, ' ').trim();
+  // 개발자 글자 (2026-11-15): names, ids and codes the KEYS above do not know go through the shared layer
+  return ownerText(s === text ? s : s.replace(/\s+([.,)])/g, '$1').replace(/\s{2,}/g, ' ').trim());
 }
 
 /** A tab's 다음 할 일 view with every sentence the screen shows run through screenWords (briefs stay raw: they go back to the server). */

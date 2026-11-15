@@ -3,6 +3,8 @@ import type { HubCardItem, HubChartSeries, HubImage, HubSection, HubStep } from 
 import { TabRunButton } from './controls/TabButtons';
 import { ExternalIcon } from './HubIcons';
 import { STATE_LABEL, stateClass } from './modes';
+import { ownerText } from '../../shared/devtext';
+import { OwnerSays } from './OwnerSays';
 import './hub-sections.css';
 
 /* ───────── helpers ───────── */
@@ -109,18 +111,18 @@ function Card({ c }: { c: HubCardItem }) {
   return (
     <article className={`hs-card ${c.state ? stateClass(c.state) : ''}`} aria-label={c.title}>
       <div className="hs-card-top">
-        <h4>{c.title}</h4>
-        {c.badge && <span className={`hs-badge${c.badgeTone ? ` ${c.badgeTone}` : ''}`}>{c.badge}</span>}
+        <h4>{ownerText(c.title)}</h4>
+        {c.badge && <span className={`hs-badge${c.badgeTone ? ` ${c.badgeTone}` : ''}`}>{ownerText(c.badge)}</span>}
         {c.state && <span className={`hub-st ${stateClass(c.state)}`}><i />{STATE_LABEL[c.state]}</span>}
       </div>
-      {c.sub && <p className="hs-card-sub">{c.sub}</p>}
+      {c.sub && <p className="hs-card-sub"><OwnerSays text={c.sub} /></p>}
       {c.rows.length > 0 && (
         <dl className={`hs-rows${c.stack ? ' stack' : ''}`}>
-          {c.rows.map((r, i) => <div key={i}><dt>{r.label}</dt><dd className={r.status ?? ''}>{r.value}</dd></div>)}
+          {c.rows.map((r, i) => <div key={i}><dt>{ownerText(r.label)}</dt><dd className={r.status ?? ''}>{typeof r.value === 'string' ? ownerText(r.value) : r.value}</dd></div>)}
         </dl>
       )}
       {c.spark && <Spark values={c.spark.values} {...(c.spark.unit ? { unit: c.spark.unit } : {})} {...(c.spark.label ? { label: c.spark.label } : {})} />}
-      {c.note && <p className="hs-card-note">{c.note}</p>}
+      {c.note && <p className="hs-card-note"><OwnerSays text={c.note} /></p>}
       {c.run && <div className="hs-card-run"><TabRunButton mode={c.run.mode} itemKey={c.run.key} title={c.run.title} brief={c.run.brief} {...(c.run.why ? { why: c.run.why } : {})} {...(c.run.label ? { label: c.run.label } : {})} what="읽기 전용 분석·백테스트를 새 작업으로 시작해요. 끝나면 이 탭에 결과 카드가 생겨요." /></div>}
       {c.detail && <details className="hs-card-detail"><summary>근거</summary><pre>{c.detail}</pre></details>}
       {c.links && c.links.length > 0 && (

@@ -1,6 +1,7 @@
 /**
  * 화면 자가검증 루프. A job that touched a screen captures it at 1440 and 390 (real data) before it ends and checks three
- * things: nothing sticks out sideways, no text sits on top of other text, no console errors. A failed check is fixed in the
+ * things: nothing sticks out sideways, no text sits on top of other text, no console errors — and (2026-11-15) no developer
+ * text (function and field names, paths, ids, status codes) in what the owner reads (COLLECT_LINES → findDevText). A failed check is fixed in the
  * same job — at most twice — and the result file (`shots/screen-check.json`) is what the grader reads.
  *
  *   collector (COLLECT_PAGE, runs inside the page) → PageSnapshot → judgeSnapshot() → issues in plain Korean
@@ -8,6 +9,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { findDevText } from '../../../shared/devtext';
 
 export const VIEWPORTS = [{ name: '1440', width: 1440, height: 900 }, { name: '390', width: 390, height: 844 }] as const;
 /** The first run plus two fix rounds. */
@@ -25,9 +27,11 @@ export interface PageSnapshot {
   textLength: number;
   /** console.error / uncaught page errors / failed same-origin requests while the page loaded. */
   errors: string[];
+  /** Visible lines the owner reads (COLLECT_LINES); absent from an older collector. */
+  lines?: { where: string; line: string }[];
 }
 
-export type IssueKind = 'sideways' | 'overlap' | 'console' | 'empty';
+export type IssueKind = 'sideways' | 'overlap' | 'console' | 'empty' | 'devtext';
 export interface Issue { kind: IssueKind; text: string }
 
 /**
@@ -91,6 +95,45 @@ export const COLLECT_PAGE = `(() => {
   return { innerWidth: vw, scrollWidth: document.documentElement.scrollWidth, sticksOut, overlaps, textLength: (document.body.innerText || '').trim().length };
 })()`;
 
+/**
+ * Every line of text the owner sees without opening anything: own text of visible elements, closed 자세히 folds, the
+ * agents' fold (.agent-detail, [data-devtext]) and form fields left out, as is the terminal's own conversation (that is a
+ * chat with an agent, not the hub talking). `where` is the nearest test id or heading, for a FOUND list.
+ */
+export const COLLECT_LINES = `(() => {
+  const SKIP = '.agent-detail, [data-devtext], script, style, noscript, textarea, input, select, svg, .xterm, .msg-bubble, .turn-body, .md-body, pre, code.term';
+  const vis = (el) => (el.checkVisibility ? el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) : !!el.getClientRects().length);
+  const where = (el) => {
+    const t = el.closest('[data-testid]');
+    const sec = el.closest('section, article, li, details, [role=dialog]');
+    const h = sec && sec.querySelector('h1, h2, h3, h4, summary');
+    return [t ? t.getAttribute('data-testid') : '', h ? (h.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 30) : ''].filter(Boolean).join(' · ');
+  };
+  const out = [];
+  const seen = new Set();
+  for (const el of document.body.querySelectorAll('*')) {
+    if (el.closest(SKIP)) continue;
+    const d = el.closest('details');
+    if (d && !d.open && !el.closest('summary')) continue;
+    const own = Array.from(el.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').replace(/\\s+/g, ' ').trim();
+    if (!own || !vis(el)) continue;
+    const w = where(el);
+    const key = w + '|' + own;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ where: w, line: own });
+  }
+  return out;
+})()`;
+
+/** Lines with developer text, one issue each: where it is, the text that is not the owner's words. */
+export function devTextIssues(lines: readonly { where: string; line: string }[]): string[] {
+  return lines.flatMap(({ where, line }) => {
+    const hits = findDevText(line);
+    return hits.length ? [`개발자 글자 ${hits.map((h) => `「${h.text}」`).join(' ')}${where ? ` (${where})` : ''} — 오너 말로 바꾸거나 개발자 보기 접힘으로`] : [];
+  });
+}
+
 /** One page at one width → what is wrong, in words the owner could read. */
 export function judgeSnapshot(s: PageSnapshot, viewport: string): Issue[] {
   const out: Issue[] = [];
@@ -99,6 +142,7 @@ export function judgeSnapshot(s: PageSnapshot, viewport: string): Issue[] {
   for (const x of s.sticksOut.slice(0, 3)) out.push({ kind: 'sideways', text: `${viewport}: ${x.what} 이(가) 화면 오른쪽 밖으로 ${x.right - s.innerWidth}px 나가요` });
   for (const o of s.overlaps.slice(0, 4)) out.push({ kind: 'overlap', text: `${viewport}: ${o.a} 와(과) ${o.b} 글자가 겹쳐요` });
   for (const e of s.errors.slice(0, 3)) out.push({ kind: 'console', text: `${viewport}: 콘솔 오류 — ${e.slice(0, 120)}` });
+  for (const d of devTextIssues(s.lines ?? []).slice(0, 5)) out.push({ kind: 'devtext', text: `${viewport}: ${d}` });
   return out;
 }
 
@@ -148,7 +192,7 @@ export function screenFooter(jobDir: string, home: string): string[] {
   const j = jobDir.startsWith(home + path.sep) ? `~/${jobDir.slice(home.length + 1)}` : jobDir;
   return [
     '- 화면 자가검증 (화면을 바꾸는 작업이라 자동으로 붙음): 끝내기 전에 마지막 커밋을 빌드해 실데이터로 띄운 뒤',
-    `  \`npm run screen:verify -- --url <화면 주소> [--url …] --out ${j}/shots --tag <커밋 해시 앞 7자리>\` 를 돌린다. 1440·390 으로 찍어 가로 넘침·글자 겹침·콘솔 오류를 본다.`,
+    `  \`npm run screen:verify -- --url <화면 주소> [--url …] --out ${j}/shots --tag <커밋 해시 앞 7자리>\` 를 돌린다. 1440·390 으로 찍어 가로 넘침·글자 겹침·콘솔 오류·개발자 글자(함수·필드 이름, 경로, id, 영어 상태 코드)를 본다.`,
     `  실패(종료 코드 1)면 같은 작업에서 고치고 다시 돌린다 — 고치는 기회는 최대 2번. 3번째에도 실패하면 고치지 말고 \`${j}/shots/screen-check.json\` 의 실패 줄을 REPORT 에 그대로 적고 \`STATUS: PARTIAL: 화면 검증 실패\` 로 닫는다.`,
     '  REPORT 에 `화면 검증: 통과|실패 (<n>번째 실행)` 줄과 샷 경로를 적는다. 채점자가 `screen-check.json` 과 샷을 직접 확인한다. 디자이너 역할 점검표가 있으면 그 "겹침 없음" 항목은 이 결과로 채운다.',
   ];

@@ -65,7 +65,7 @@ export function LabEmbed({ probe = probeLab, path: wanted, onPath, chrome = 'pag
     <div className="lab-embed" data-testid={ok ? 'lab-embed' : undefined}>
       {chrome === 'inset' ? (
         <div className="lab-embed-tools" data-testid="lab-embed-tools">
-          <span className="hub-tag lab-embed-paper" title="실제 주문은 나가지 않습니다. 모의 거래 기록만 다룹니다.">PAPER ONLY</span>
+          <span className="hub-tag lab-embed-paper" title="실제 주문은 나가지 않습니다. 모의 거래 기록만 다룹니다.">모의 거래만</span>
           <span className="meta">연구소 서버의 화면 · 읽기 전용</span>
           <span className="ph-end">
             {ok && <button type="button" className="pill btn" onClick={() => setFrameKey((k) => k + 1)} aria-label="새로고침"><ReloadIcon /> <span className="pill-label">새로고침</span></button>}
@@ -77,7 +77,7 @@ export function LabEmbed({ probe = probeLab, path: wanted, onPath, chrome = 'pag
         <header className="ph">
           <span className="mode-ico"><HubIcon name={def.icon} size={18} /></span>
           <h1>{def.label}</h1>
-          <span className="hub-tag lab-embed-paper" title="실제 주문은 나가지 않습니다. 모의 거래 기록만 다룹니다.">PAPER ONLY</span>
+          <span className="hub-tag lab-embed-paper" title="실제 주문은 나가지 않습니다. 모의 거래 기록만 다룹니다.">모의 거래만</span>
           <span className="meta">크바연 · 모의 거래 기록 · 검증 · 관측</span>
           <span className="ph-end">
             <span className="pill">읽기 전용</span>

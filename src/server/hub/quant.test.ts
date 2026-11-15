@@ -325,7 +325,7 @@ describe('dynamic QUANT accounts', () => {
 it('has_data=false overrides contradictory stale tiles and friend figures, never turning null into zero', async () => {
   const snapshot = { generated_at: iso(-1000), tabs: [{ tab: 'exchange', accounts: [{ key: 'x', snapshot_name: 'stale', label: '중지 계정', has_data: false, reason: 'collector inactive' }], sections: [{ id: 'x', account: 'x', kind: 'tiles', items: [tile('7일 순익', 1000000, 'krw')] }] }] };
   const m = await collectQuant(deps({ urls: { quant: snapshot }, files: { [FRIENDS_FILE]: JSON.stringify({ accts: ['stale'], gauge: { stale: { net: 1000000 } } }) } }));
-  expect(cards(m.page!.sections, /^친구 계정 관측/)[0]).toMatchObject({ note: 'collector inactive', rows: [{ label: '7일 순익', value: '—', status: 'info' }] });
+  expect(cards(m.page!.sections, /^친구 계정 관측/)[0]).toMatchObject({ note: '수집이 멈춤', rows: [{ label: '7일 순익', value: '—', status: 'info' }] });
   expect(m.metrics).toMatchObject({ '친구 계정': 1 });
   expect(section(m.page!.sections, /^친구 봇 /)!.kind).toBe('text'); // the no-data account is not a bot row
   const empty = await collectQuant(deps({ urls: { quant: { tabs: [] } }, files: { [FRIENDS_FILE]: JSON.stringify({ accts: ['nulls'], daily: { nulls: { '2026-10-29': { net: null, turn: null } } } }) } }));

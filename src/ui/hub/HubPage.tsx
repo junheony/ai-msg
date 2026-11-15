@@ -54,6 +54,7 @@ const EntryView = lazyNamed(() => import('./entry/EntryView').then((m) => m.Entr
 import { ApprovalInbox } from './controls/Approvals';
 import { ModeActions } from './controls/CardActions';
 import { useCtl } from './controls/context';
+import { ownerText } from '../../shared/devtext';
 
 /* ───────── atoms shared with the 개요 ───────── */
 
@@ -141,10 +142,10 @@ export function Lead({ state, headline, decision, compact, strategy, loop }: { s
   const deciding = !!compact && !strategy && !/^정하실 일 없음/.test(decision);
   return (
     <div className={`lead ${stateClass(state)}${compact ? ' compact' : ''}${deciding ? ' deciding' : ''}`} data-testid="hub-lead">
-      <p className={`h${plain(headline).length > 56 ? ' long' : ''}`}>{plain(headline)}</p>
+      <p className={`h${ownerText(plain(headline)).length > 56 ? ' long' : ''}`}>{ownerText(plain(headline))}</p>
       {strategy
-        ? <p className="d strat" data-testid="live-strategy"><span className="d-k">현재 전략</span> {strategy.text}{strategy.basis && <span className="lv-basis">{strategy.basis}</span>}</p>
-        : <p className="d"><span className="d-k">다음 결정</span> {isTechnical(decision) ? <>아래 주의 항목 확인 <Detail text={decision} /></> : plain(decision)}</p>}
+        ? <p className="d strat" data-testid="live-strategy"><span className="d-k">현재 전략</span> {ownerText(strategy.text)}{strategy.basis && <span className="lv-basis">{strategy.basis}</span>}</p>
+        : <p className="d"><span className="d-k">다음 결정</span> {isTechnical(decision) ? <>아래 주의 항목 확인 <Detail text={decision} /></> : ownerText(plain(decision))}</p>}
       {strategy && <LoopLine loop={loop} />}
     </div>
   );
@@ -396,7 +397,7 @@ export function SourceStrip({ lab }: { lab: LabFeed }) {
   return (
     <div className="tr-src" data-testid="tr-src" aria-label="페이퍼 출처">
       <article className={`hs-card ${labTone}`} data-testid="tr-src-lab">
-        <div className="hs-card-top"><h4><span className="tr-src-name">Lab</span> 연구 증빙</h4><span className="hs-badge tr-src-paper ok" title="live=false · read_only=true">PAPER ONLY</span></div>
+        <div className="hs-card-top"><h4><span className="tr-src-name">Lab</span> 연구 증빙</h4><span className="hs-badge tr-src-paper ok" title="실거래 꺼짐 · 읽기 전용">모의 거래만</span></div>
         <p className="hs-card-sub">원장 인증 · 검증 · 60초 갱신</p>
         <dl className="hs-rows">
           <div><dt>기준 시각</dt><dd>{fmtKstFull(snap?.generated_at ?? null)}</dd></div>
@@ -536,7 +537,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
       {tradingDetail}
       {/* 원장 · 연구 증빙: the paper engine's ledger and the 연구소 summary's evidence read as one section — one heading, each part named by its source */}
       <section id="hub-lab" className="sec open-static tr-sec tr-ledger-sec" aria-label="원장 · 연구 증빙" data-testid="hub-ledger">
-        <div className="sh"><span className="sec-title">원장 · 연구 증빙</span><span className="n tr-note">페이퍼 엔진 원장 · 인증 진행 · 원장 무결성 · 읽기 전용</span><span className="tr-right"><span className="lab-paper hs-badge" data-testid="lab-paper" title="실거래 꺼짐 · 읽기 전용 · 모의 거래 기록만">PAPER ONLY · LIVE OFF</span></span></div>
+        <div className="sh"><span className="sec-title">원장 · 연구 증빙</span><span className="n tr-note">페이퍼 엔진 원장 · 인증 진행 · 원장 무결성 · 읽기 전용</span><span className="tr-right"><span className="lab-paper hs-badge" data-testid="lab-paper" title="실거래 꺼짐 · 읽기 전용 · 모의 거래 기록만">모의 거래만 · 실전 꺼짐</span></span></div>
         <div className="b tr-parts">
           {mode?.trading && <LedgerPart l={mode.trading.ver2.ledger} />}
           <LabPanel api={labApi} now={now} feed={lab} part />
@@ -561,7 +562,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
         <span className="mode-ico"><HubIcon name={def.icon} size={18} /></span>
         <h1>{view === 'x' ? 'X' : view === 'telegram' ? 'Telegram' : mode?.name ?? def.label}</h1>
         {mode && <StatePill state={head ? head.state : mode.state} label={head ? undefined : mode.stateLabel} />}
-        {head ? <span className="hub-tag">Shorts 공장</span> : mode?.tag && !studio && <span className={`hub-tag${mode.id === 'quant' && /LIVE/.test(mode.tag) ? ' live' : ''}`} title={mode.tag}>{plain(mode.tag)}</span>}
+        {head ? <span className="hub-tag">Shorts 공장</span> : mode?.tag && !studio && <span className={`hub-tag${mode.id === 'quant' && /LIVE/.test(mode.tag) ? ' live' : ''}`} title={ownerText(plain(mode.tag))}>{ownerText(plain(mode.tag))}</span>}
         <span className="meta">{head ? '갱신' : '마지막 활동'} {relTime(head ? head.lastActivity : mode?.lastActivity, now)}</span>
         {head && <SourceStatus sources={head.sources.map((x) => ({ name: x.name, ok: x.ok, detail: x.label }))} />}
         {!head && !studio && !yapping && mode && mode.sources.length > 0 && <SourceStatus sources={mode.sources.map((x) => ({ name: trading ? tradingSourceName(x.name) : x.name, ok: x.ok, off: x.off, detail: x.off ? (x.error ?? '꺼짐') : x.ok ? (x.ms ? `${x.ms}ms` : '') : trading ? saidError(x.error) : (x.error ?? '오류') }))} note={mode.sourceNote} />}
@@ -616,7 +617,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
         <footer className="foot">
           {yapping && <span>소스 {mode.sources.filter((s) => s.ok).length}/{mode.sources.length}</span>}
           <span>서버 생성 {relTime(generatedAt, now)}</span>
-          {nexus && <span title="허브에 들어 있는 대시보드 소스의 커밋">대시보드 {NEXUS_DASH_COMMIT}</span>}
+          {nexus && <span title={`허브에 들어 있는 대시보드 소스의 커밋 ${NEXUS_DASH_COMMIT}`}>대시보드</span>}
           <span>{acts ? (ctl.modes[modeKey]?.locked ? ctl.lockedLabel : '조치는 확인 후 실행 · 모두 기록') : '읽기 전용 · 제어 없음'}</span>
         </footer>
       )}

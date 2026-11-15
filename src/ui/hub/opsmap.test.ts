@@ -107,7 +107,7 @@ describe('opsMapOf', () => {
   it('titles an org job\'s run by its goal, not its slug', () => {
     const runs = [run({ name: '20261106-org-status-scan', title: '20261106-org-status-scan' })];
     const o = org({ jobs: [{ id: '20261106-org-status-scan', goal: '최근 3일 보고서의 끝줄을 읽어, 목록을 정리한다.', engine: 'claude', state: 'done', queuedAt: null, startedAt: null, finishedAt: null, grade: 'pass' }] });
-    expect(retitleRuns(runs, o)![0]!.title).toBe('최근 3일 보고서의 끝줄을 읽어');
+    expect(retitleRuns(runs, o)![0]!.title).toBe('최근 3일 보고서의 결과를 읽어');
     expect(retitleRuns(runs, null)).toBe(runs);
   });
 });

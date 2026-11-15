@@ -3,7 +3,7 @@
 //   npm run screen:verify -- --url <address> [--url …] --out <shots folder> [--tag <short commit>] [--cookie name=value]
 //
 // Opens each address at 1440 and 390, waits for the page to settle, saves a full-page PNG, and checks sideways overflow, text
-// laid over text and console errors. Writes <out>/screen-check.json (the grader reads it); exit 0 = pass, 1 = something to fix,
+// laid over text, console errors and developer text the owner would read (src/shared/devtext.ts). Writes <out>/screen-check.json (the grader reads it); exit 0 = pass, 1 = something to fix,
 // 2 = could not run. The round number counts up while the stored result keeps failing (first run + 2 fixes, then `exhausted`).
 // The login cookie can also come from SCREEN_COOKIE ("name=value") so it never lands in a shell history or a report.
 import fs from 'node:fs/promises';
@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { COLLECT_PAGE, judgeSnapshot, nextRound, RESULT_FILE, summarize, VIEWPORTS, type PageSnapshot, type ScreenCheck } from '../src/server/hub/controls/screen-check';
+import { COLLECT_LINES, COLLECT_PAGE, judgeSnapshot, nextRound, RESULT_FILE, summarize, VIEWPORTS, type PageSnapshot, type ScreenCheck } from '../src/server/hub/controls/screen-check';
 
 const args = process.argv.slice(2);
 const val = (k: string): string[] => args.flatMap((a, i) => (a === `--${k}` && args[i + 1] ? [args[i + 1]!] : []));
@@ -53,7 +53,8 @@ try {
       page.on('response', (r: { status(): number; url(): string }) => { if (r.status() >= 500 && r.url().startsWith(u.origin)) errors.push(`서버 오류 ${r.status()}`); });
       await page.goto(url, { waitUntil: 'networkidle', timeout: 45_000 }).catch((e: Error) => errors.push(`불러오기 실패: ${e.message.split('\n')[0]}`));
       await page.waitForTimeout(600);
-      const snap = { ...(await page.evaluate(COLLECT_PAGE) as Omit<PageSnapshot, 'errors'>), errors } as PageSnapshot;
+      const lines = await page.evaluate(COLLECT_LINES).catch(() => []) as PageSnapshot['lines'];
+      const snap = { ...(await page.evaluate(COLLECT_PAGE) as Omit<PageSnapshot, 'errors'>), errors, lines } as PageSnapshot;
       const name = `${tag ? `${tag}-` : ''}${urls.length > 1 ? `p${n + 1}-` : ''}${vp.name}.png`;
       await page.screenshot({ path: path.join(out, name), fullPage: true });
       pages.push({ page: urls.length > 1 ? `화면 ${n + 1}` : '', viewport: vp.name, shot: name, issues: judgeSnapshot(snap, vp.name) });

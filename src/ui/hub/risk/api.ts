@@ -1,5 +1,6 @@
 /** 리스크 바: one read from MSG's own server (`GET /api/hub/risk`), polled only while the Trading room is open. */
 import { useEffect, useState } from 'react';
+import { loadErrorText } from '../plain';
 import type { RiskView } from '../../../shared/risk-types';
 
 export interface RiskApi { risk(): Promise<RiskView> }
@@ -28,7 +29,7 @@ export function useRiskFeed(api: RiskApi = liveRiskApi, enabled = true): RiskFee
       if (hidden() || busy) return;
       busy = true;
       try { const view = await api.risk(); if (alive) setFeed({ view, error: null }); }
-      catch (e: unknown) { if (alive) setFeed((f) => ({ view: f.view, error: e instanceof Error ? e.message : String(e) })); }
+      catch (e: unknown) { if (alive) setFeed((f) => ({ view: f.view, error: loadErrorText(e) })); }
       finally { busy = false; if (alive && !hidden()) timer = setTimeout(() => { void poll(); }, RISK_POLL_MS); }
     };
     const onVis = () => { if (!hidden()) void poll(); else clearTimeout(timer); };

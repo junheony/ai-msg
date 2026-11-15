@@ -10,6 +10,7 @@ import {
 } from '../../shared/artist-types';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
 import { loadErrorText } from './plain';
+import { ownerText } from '../../shared/devtext';
 import './artist.css';
 
 export interface ArtistApi { get(round?: string | null): Promise<ArtistResponse> }
@@ -95,10 +96,35 @@ const MD_COMPONENTS: Components = {
   table: ({ children }) => <div className="ar-md-scroll"><table>{children}</table></div>,
   img: () => null,
 };
+type MdNode = { type: string; value?: string; url?: string; children?: MdNode[] };
+/**
+ * 개발자 글자 (2026-11-15): the documents are read by the owner — file names, paths, ids and raw URLs in the text are said
+ * or taken out (ownerText), inline code becomes plain text, and a link written as its own URL reads as the site's name.
+ */
+function remarkOwnerText() {
+  const walk = (n: MdNode): void => {
+    if (!n.children) return;
+    n.children = n.children.flatMap((c): MdNode[] => {
+      if (c.type === 'link' && c.children?.length === 1 && c.children[0]!.type === 'text' && /^(?:https?:\/\/|www\.)/i.test(c.children[0]!.value ?? '')) {
+        let host = '링크';
+        try { host = new URL(c.url ?? '').hostname.replace(/^www\./, '') || host; } catch { /* keep 링크 */ }
+        return [{ ...c, children: [{ type: 'text', value: host }] }];
+      }
+      if (c.type === 'text' || c.type === 'inlineCode') {
+        const v = ownerText(c.value ?? '');
+        return v.trim() ? [{ type: 'text', value: /^\s/.test(c.value ?? '') && !/^\s/.test(v) ? ` ${v}` : v + (/\s$/.test(c.value ?? '') && !/\s$/.test(v) ? ' ' : '') }] : [];
+      }
+      walk(c);
+      return [c];
+    });
+  };
+  return (tree: MdNode) => walk(tree);
+}
+const REMARK = [remarkGfm, remarkOwnerText];
 /** The bot's markdown, without raw HTML or images; links open outside. `dropTitle` hides a first heading the page already shows. */
 export function Markdown({ text, dropTitle = false }: { text: string; dropTitle?: boolean }) {
   const body = dropTitle ? text.replace(/^\s*#\s+[^\n]*\n/, '') : text;
-  return <div className="ar-md"><ReactMarkdown remarkPlugins={[remarkGfm]} components={MD_COMPONENTS} skipHtml>{body}</ReactMarkdown></div>;
+  return <div className="ar-md"><ReactMarkdown remarkPlugins={REMARK} components={MD_COMPONENTS} skipHtml>{body}</ReactMarkdown></div>;
 }
 
 /** A long document stays a page tall until asked; the toggle only changes what is shown. */

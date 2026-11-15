@@ -24,7 +24,7 @@ describe('TradingHome', () => {
   it('renders the read-only banner and not a single control', () => {
     const { container } = render(<TradingHome t={merged()} now={BOT_NOW} />);
     expect(txt(screen.getByRole('note'))).toContain('읽기 전용');
-    expect(txt(screen.getByRole('note'))).toContain('워크스트림 PnL 합산 안 함');
+    expect(txt(screen.getByRole('note'))).toContain('작업 흐름별 손익은 합산 안 함');
     expect(container.querySelectorAll('button, input, select, textarea, form, [onclick], [role="button"]')).toHaveLength(0);
     expect(container.querySelectorAll('a[href]')).toHaveLength(0); // nothing to click through to a bot either
   });

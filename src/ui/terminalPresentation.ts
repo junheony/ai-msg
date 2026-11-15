@@ -1,5 +1,6 @@
 import type { ChatItem } from './state';
 import { parseUserText } from './injected';
+import { ownerText } from '../shared/devtext';
 
 export type AssistantItem = Extract<ChatItem, { kind: 'assistant' }>;
 export type ReplyStatus = 'SUCCESS' | 'PARTIAL' | 'BLOCKED';
@@ -17,13 +18,14 @@ export function sessionPreview(text: string | undefined): { status: ReplyStatus 
   const parsed = replyStatus(text?.trim() ?? '');
   return {
     status: parsed.status,
-    text: parsed.text.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, ' ')
+    // 개발자 글자 (2026-11-15): paths, ids, names and status codes in a reply's first line are said or dropped (ownerText)
+    text: ownerText(parsed.text.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, ' ')
       .replace(/`[^`\n]*`/g, ' ')
       .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
       .replace(/(^|\n)\s*(?:#{1,6}\s+|>\s*|[-*+]\s+)/g, '$1')
       .replace(/\*\*|__|~~/g, '')
       .replace(/(^|\s)[*_]([^*_\n]+)[*_](?=\s|[.,!?]|$)/g, '$1$2')
-      .replace(/\s+/g, ' ').trim(),
+      .replace(/\s+/g, ' ').trim()),
   };
 }
 

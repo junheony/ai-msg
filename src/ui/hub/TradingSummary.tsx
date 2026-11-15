@@ -15,6 +15,7 @@ import { bookKind } from './TradingLab';
 import { saidError } from './plain';
 import { fmtKstFull } from './time';
 import { labHash } from './tradingViews';
+import { ownerText, sessionName } from '../../shared/devtext';
 
 export const LAB_STATE_KO: Record<LabState, string> = { ok: '정상', partial: '일부 오류', loading: '엔진 준비 중', stale: '이전 값', error: '오류', offline: '오프라인', 'verify-failed': '원장 검증 실패' };
 
@@ -50,7 +51,7 @@ export function bookStatus(b: Ver2Book, stat: Ver2LedgerStat | undefined, gate: 
     if (gate.shadow?.ok) return { kind: 'more', label: '검증 보류 (섀도우)', tone: 'warn' };
     return { kind: 'candidate', label: '검증 보류 (후보 · 섀도우 전)', tone: '' };
   }
-  if (n < MIN_SAMPLE) return { kind: 'sample', label: `표본부족 (n=${n})`, tone: 'warn' };
+  if (n < MIN_SAMPLE) return { kind: 'sample', label: `표본부족 (거래 ${n}건)`, tone: 'warn' };
   const prog = stat?.progress ? /^(\d+)\s*\/\s*(\d+)$/.exec(stat.progress) : null;
   if (prog && Number(prog[1]) < Number(prog[2])) return { kind: 'more', label: `검증 보류 (원장 인증 ${stat!.progress})`, tone: 'warn' };
   return { kind: 'paper', label: '검증 보류 (페이퍼 진행 · 인증 아님)', tone: '' };
@@ -73,7 +74,7 @@ export function ver2Totals(books: readonly Ver2Book[]): { realized: number | nul
 export function engineVerdict(p: TradingMerged['ver2']['paper']): { text: string; tone: 'ok' | 'warn' | 'bad' } {
   if (!p.ok) return { text: '페이퍼 엔진 응답 없음', tone: 'bad' };
   if (p.live === true) return { text: 'LIVE 플래그 감지 · 확인 필요', tone: 'bad' };
-  if (p.live === false) return { text: 'PAPER ONLY · LIVE OFF', tone: 'ok' };
+  if (p.live === false) return { text: '모의 거래만 · 실전 꺼짐', tone: 'ok' };
   return { text: 'PAPER · 모드 미보고', tone: 'warn' };
 }
 
@@ -120,9 +121,9 @@ export function ResearchFresh({ rows, now }: { rows: readonly ResearchFreshRow[]
           const age = r.at ? (now - Date.parse(r.at)) / 3_600_000 : r.ageH;
           return (
             <div key={r.id} data-testid={`tr-rf-${r.id}`} data-stale={r.stale ? '1' : '0'}>
-              <dt>{r.label}</dt>
+              <dt>{ownerText(r.label)}</dt>
               <dd>
-                {r.verdict ?? <span className="bad">파일 없음</span>}
+                {r.verdict ? ownerText(r.verdict) : <span className="bad">파일 없음</span>}
                 <span className="tr-dim"> · {r.at ? fmtKstFull(r.at) : '시각 없음'} ({ageWords(age)})</span>
                 {r.stale && r.at && <span className="warn"> · 오래됨 ({r.staleAfterH >= 48 ? `${r.staleAfterH / 24}일` : `${r.staleAfterH}시간`} 넘음)</span>}
               </dd>
@@ -130,7 +131,7 @@ export function ResearchFresh({ rows, now }: { rows: readonly ResearchFreshRow[]
           );
         })}
       </dl>
-      <p className="tr-rule">오래됨 기준: 게이트·좋은자리 피드 24시간 · 연구 보고서·시도 기록 7일 · OI 12h −15% 변형은 연구 기록에만 있고(FAIL) 화면 규칙 아님 · 추천은 증거 게이트가 막는 한 0 (fail-closed)</p>
+      <p className="tr-rule">오래됨 기준: 게이트·좋은자리 피드 24시간 · 연구 보고서·시도 기록 7일 · OI 12h −15% 변형은 연구 기록에만 있고(실패) 화면 규칙 아님 · 추천은 증거 게이트가 막는 한 0 (증거가 없으면 막음)</p>
     </div>
   );
 }
@@ -158,7 +159,7 @@ export function Shortlist({ t }: { t: TradingMerged }) {
             const r = ret(b);
             return (
               <li key={b.id} className={`tr-sl-row ${bookKind(b.id)}`} data-testid={`tr-sl-${b.id}`} data-status={st.kind}>
-                <span className="tr-sl-name"><b>{b.label}</b><span className="tr-dim"> · {b.tf}{b.openN > 0 ? ` · 열린 ${b.openN}` : ''}</span></span>
+                <span className="tr-sl-name"><b>{sessionName(b.label)}</b><span className="tr-dim"> · {b.tf}{b.openN > 0 ? ` · 열린 ${b.openN}` : ''}</span></span>
                 <span className={`tr-sl-st ${st.tone}`}>{st.label}</span>
                 <span className="tr-sl-fig"><span className="k">체결</span> {ok(b.nTrades) ? b.nTrades : '없음'}</span>
                 <span className={`tr-sl-fig ${r === null ? '' : r > 0 ? 'ok' : r < 0 ? 'bad' : ''}`}><span className="k">수익률</span> {pctSigned(r)}</span>

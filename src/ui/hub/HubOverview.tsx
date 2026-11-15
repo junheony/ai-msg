@@ -23,6 +23,7 @@ import { CardButtons, GroupButtons, isHidden } from './controls/CardButtons';
 import { StallRegrade } from './controls/StallRegrade';
 import type { CardAction, CardBody, ControlsState } from './controls/types';
 import type { HoldWait } from '../../server/hub/hold';
+import { ownerText, sessionName } from '../../shared/devtext';
 
 const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
 const weekdayOf = (day: string) => WEEKDAY[new Date(`${day}T00:00:00Z`).getUTCDay()] ?? '';
@@ -170,7 +171,7 @@ function LeakBlock({ leaks, paused, waits, now, act, reportOf, onNext, st }: { l
         <i className={`hub-dot ${l.tone}`} aria-hidden="true" />
         <span className="t">
           {(l.src ?? l.who) && <b className={`hub-who${l.src ? ' src' : ''}`}>{l.src ?? l.who}</b>}
-          <span className="what">{l.text}{l.more > 0 && <span className="hint" title={`같은 곳 알림 ${l.more}건 더`}> +{l.more}</span>}</span>
+          <span className="what">{ownerText(l.text)}{l.more > 0 && <span className="hint" title={`같은 곳 알림 ${l.more}건 더`}> +{l.more}</span>}</span>
           {group && <span className="ov-count" data-testid="ov-leak-count">{group.length}건</span>}
           {l.kind === 'stall' && !group && <StallRegrade root={l.key.slice('stall:'.length)} />}
         </span>
@@ -181,16 +182,16 @@ function LeakBlock({ leaks, paused, waits, now, act, reportOf, onNext, st }: { l
             {a.run && (a.link ? <button type="button" className="ov-link" onClick={a.run}>{a.label}</button> : <button type="button" className="ov-go" onClick={a.run}>{a.label} <ChevronRightIcon /></button>)}
           </span>
         )}
-        {l.sub && <Clamp className="ov-sub2" text={l.sub} />}
+        {l.sub && <Clamp className="ov-sub2" text={ownerText(l.sub)} />}
         {group && (
           <details className="ov-group" data-testid="ov-leak-group">
-            <summary><span className="nms">{group.map((x) => x.name).join(', ')}</span><span className="open-w">펼치기</span><span className="close-w">접기</span></summary>
+            <summary><span className="nms">{group.map((x) => sessionName(x.name)).join(', ')}</span><span className="open-w">펼치기</span><span className="close-w">접기</span></summary>
             <ul className="ov-group-list">
               {group.map((x) => {
                 const open = reportOf(x.runId);
                 return (
                   <li key={x.key} data-stall={x.key}>
-                    <span className="nm">{x.name}</span>
+                    <span className="nm">{sessionName(x.name)}</span>
                     <span className="sc">{x.score === null ? '' : `마지막 ${x.score}점`}</span>
                     <span className="st">{standText(x.since, now) ?? ''}</span>
                     {open && <button type="button" className="ov-link" onClick={open}>보고서</button>}

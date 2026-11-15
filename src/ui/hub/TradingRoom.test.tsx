@@ -109,7 +109,7 @@ describe('unified Trading room', () => {
     expect(within(ledgerSec).getAllByTestId('lab-paper')).toHaveLength(1);
     expect([...document.querySelectorAll('.sec-title, h2')].map((e) => e.textContent)).not.toContain('원장');
     expect([...document.querySelectorAll('.sec-title, h2')].map((e) => e.textContent)).not.toContain('연구 증빙 · 원장과 검증');
-    expect(lab.querySelector('.hs-badge')!.textContent).toBe('PAPER ONLY');
+    expect(lab.querySelector('.hs-badge')!.textContent).toBe('모의 거래만');
     expect(lab.textContent).toContain('원장 인증');
     expect(lab.textContent).not.toContain('/lab/api');
     expect(lab.textContent).toContain('2026-11-01 17:00 KST');
@@ -117,7 +117,7 @@ describe('unified Trading room', () => {
     expect(lab.textContent).toContain('1개 · 1');
     expect(within(lab).getByRole('link').getAttribute('href')).toBe('#hub-lab');
     expect(document.getElementById('hub-lab')).toBe(screen.getByTestId('hub-ledger'));
-    expect(screen.getByTestId('lab-paper').textContent).toBe('PAPER ONLY · LIVE OFF');
+    expect(screen.getByTestId('lab-paper').textContent).toBe('모의 거래만 · 실전 꺼짐');
   });
 
   it('요약 order: 내 바이낸스 → 좋은자리 후보 → 연구 상태 (one status row + shortlist) → 전체 보기 fold → 증빙; the boards appear once, inside the fold', async () => {
@@ -139,7 +139,7 @@ describe('unified Trading room', () => {
     }
     expect(screen.getByTestId('hub-sec-bars').tagName).toBe('SECTION');
     const rs = screen.getByTestId('tr-research-status');
-    expect(screen.getByTestId('tr-rs-verdict').textContent).toBe('PAPER ONLY · LIVE OFF');
+    expect(screen.getByTestId('tr-rs-verdict').textContent).toBe('모의 거래만 · 실전 꺼짐');
     expect(rs.textContent).toContain('실현 (ver2 북');
     expect(rs.textContent).toContain('평가 (미실현 · 따로)');
     expect(rs.textContent).toContain('합산 안 함');
@@ -296,7 +296,7 @@ describe('연구소 inside the Trading room', () => {
     expect(tabs.querySelector('a[aria-current="page"]')!.textContent).toBe('OI 스캔');
     // the lazy frame: a sentence while the relay is probed (no gateway in a test), never an empty frame, and the lab's PAPER ONLY word stays
     await waitFor(() => expect(screen.getByTestId('lab-embed-tools')).toBeTruthy());
-    expect(within(screen.getByTestId('lab-embed-tools')).getByText('PAPER ONLY')).toBeTruthy();
+    expect(within(screen.getByTestId('lab-embed-tools')).getByText('모의 거래만')).toBeTruthy();
     const labCalls = (lab.summary as ReturnType<typeof vi.fn>).mock.calls.length;
     const bnCalls = (bn.account as ReturnType<typeof vi.fn>).mock.calls.length;
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
