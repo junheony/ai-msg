@@ -29,7 +29,7 @@ describe('한눈에 > 오너 결정 필요', () => {
     expect(d.items.find((x) => x.item.id === 'held')!.branch).toBe('fix/entry-cards-paperbook-1115');
     expect(d.held.map((a) => a.id)).toEqual(['disk']);
     expect(d.locked.map((a) => a.id)).toEqual(['quant']);
-    expect(d.auto.map((a) => a.id)).toEqual(['agentmerge', 'nexus', 'law', 'shipping']);
+    expect(d.auto.map((a) => a.item.id)).toEqual(['agentmerge', 'nexus', 'law', 'shipping']);
     // every pending card is in exactly one bucket
     expect(d.items.length + d.held.length + d.locked.length + d.auto.length + d.past.length).toBe(pending.length);
   });
@@ -66,7 +66,26 @@ describe('한눈에 > 오너 결정 필요', () => {
   it('a 머지 승인 필요 card from anyone but msg-autopilot is not a held branch', () => {
     const d = ownerDecisionsOf(ctl([appr({ id: 'x', from: 'some-bot', kind: 'pr-merge', title: '머지 승인 필요: fix/a' })]), {})!;
     expect(d.items).toEqual([]);
-    expect(d.auto.map((a) => a.id)).toEqual(['x']);
+    expect(d.auto.map((a) => a.item.id)).toEqual(['x']);
+  });
+
+  it('자동 처리 N건 is the list under it: the same rows, each with one line; 자동 승인 cards leave 정하실 일', () => {
+    const d = ownerDecisionsOf(ctl([...pending, appr({ id: 'auto1', from: 'msg-autopilot', kind: 'pr-merge', title: '머지 승인 필요: fix/a', autoOk: '머지 (테스트·빌드 통과 후)' })]), { disk: true })!;
+    expect(d.items.map((x) => x.item.id)).not.toContain('auto1');
+    const a = d.auto.find((x) => x.item.id === 'auto1')!;
+    expect(a.line).toBe('자동 승인 대기 · 머지 (테스트·빌드 통과 후)');
+    expect(d.auto.find((x) => x.item.id === 'agentmerge')!.line).toBe('에이전트가 이어서 해요');
+    expect(new Set(d.auto.map((x) => x.item.id)).size).toBe(d.auto.length);
+    expect(d.items.length + d.held.length + d.locked.length + d.auto.length + d.past.length).toBe(pending.length + 1);
+  });
+
+  it('자동 승인으로 끝낸 일 of the last 24h is in 지난 일 with its result, once; an owner\'s decision or an older one is not', () => {
+    const dec = (id: string, by: string, ageH: number, result?: string) => appr({ id, title: `카드 ${id}`, decision: { status: 'approved', by, at: iso(T - ageH * 3600_000), note: '', hook: 'none', ...(result ? { result } : {}) } });
+    const st = { ...ctl(pending), approvals: { pending, decided: [dec('m1', 'msg-auto', 1, 'main 에 머지 · 테스트·빌드 통과'), dec('m2', 'msg-auto', 30), dec('o1', 'owner(hub)', 1)] } };
+    const d = ownerDecisionsOf(st, {}, T)!;
+    const autoPast = d.past.filter((p) => p.reason.startsWith('자동 처리'));
+    expect(autoPast.map((p) => [p.item.id, p.reason])).toEqual([['m1', '자동 처리 · main 에 머지 · 테스트·빌드 통과']]);
+    expect(d.auto.map((x) => x.item.id)).not.toContain('m1');
   });
 
   it('no controls, no answer (never a guessed 0)', () => {

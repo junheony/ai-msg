@@ -16,6 +16,8 @@ export interface AutopilotMarks {
   runs: Record<string, AutopilotRunMark>;
   /** approval id → what the autopilot is doing with it instead of the owner. */
   approvals: Record<string, string>;
+  /** approval id → why the autopilot kept it the owner's though its text reads as 자동 승인 (a merge's diff said so). */
+  owner?: Record<string, string>;
 }
 
 export const marksFile = (root: string) => path.join(root, 'autopilot', 'marks.json');
@@ -23,7 +25,7 @@ export const marksFile = (root: string) => path.join(root, 'autopilot', 'marks.j
 export async function readMarks(root: string): Promise<AutopilotMarks> {
   try {
     const raw = JSON.parse(await fs.readFile(marksFile(root), 'utf8')) as Partial<AutopilotMarks>;
-    return { runs: raw.runs && typeof raw.runs === 'object' ? raw.runs : {}, approvals: raw.approvals && typeof raw.approvals === 'object' ? raw.approvals : {} };
+    return { runs: raw.runs && typeof raw.runs === 'object' ? raw.runs : {}, approvals: raw.approvals && typeof raw.approvals === 'object' ? raw.approvals : {}, owner: raw.owner && typeof raw.owner === 'object' ? raw.owner : {} };
   } catch {
     return { runs: {}, approvals: {} };
   }

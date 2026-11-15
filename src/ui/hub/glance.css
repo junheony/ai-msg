@@ -124,3 +124,7 @@ p.gl-quiet { margin: 0; }
   .gl-ask { grid-template-columns: minmax(0, 1fr) auto; }
   .gl-ask label { grid-column: 1 / -1; }
 }
+/* 자동 처리 N건: a fold in the tally line; opened, its list takes the full width under the line */
+.gl-tally .gl-auto > summary { padding: 0; }
+.gl-tally .gl-auto[open] { flex-basis: 100%; order: 9; }
+.gl-auto .gl-past-list { margin-top: 4px; }

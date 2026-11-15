@@ -649,3 +649,118 @@ describe('정하실 일 tidy', () => {
     expect(t.closed.length + t.kept.length).toBe(pending.length); // closed + kept is the whole list: the count and the list agree
   });
 });
+
+/* ───────── 자동 승인 (owner 2026-11-16) ───────── */
+
+describe('autopilot 자동 승인', () => {
+  const safe = { id: 'ok1', title: '개요 문구 고치기', autoOk: '디자인·문구 고치기' };
+
+  it('a safe card: one job carries it, then it is approved by msg-auto; the next tick sends nothing more', async () => {
+    const s = await setup([], { pending: [safe] });
+    const acts = await s.ap.tick();
+    expect(s.created).toHaveLength(1);
+    expect(s.created[0]!.title).toMatch(/^자동 처리:/);
+    expect(s.created[0]!.brief).toMatch(/ok1/);
+    expect(s.decided).toEqual(['ok1']);
+    expect(acts.find((a) => a.item === 'ok1')!.act).toMatch(/자동 승인/);
+    await s.ap.tick();
+    expect(s.created).toHaveLength(1);
+  });
+
+  it('one job a tick: two safe cards, one now, one next tick', async () => {
+    const s = await setup([], { pending: [safe, { ...safe, id: 'ok2', title: '버튼 라벨 고치기' }] });
+    await s.ap.tick();
+    expect(s.created).toHaveLength(1);
+    await s.ap.tick();
+    expect(s.created).toHaveLength(2);
+    expect(s.decided).toEqual(['ok1', 'ok2']);
+  });
+
+  it('the switch off: nothing approved, nothing sent', async () => {
+    const s = await setup([], { pending: [safe] });
+    await fs.mkdir(s.root, { recursive: true });
+    await fs.writeFile(path.join(s.root, 'auto-approve.json'), '{ "auto_approve": "off" }');
+    await s.ap.tick();
+    expect(s.created).toHaveLength(0);
+    expect(s.decided).toEqual([]);
+  });
+
+  it('read again before acting: a card whose text is the owner\'s is not approved even if marked autoOk', async () => {
+    const s = await setup([], { pending: [{ ...safe, title: '입금 주소 문구 고치기' }, { ...safe, id: 'h1', title: '개요 문구', locked: 'mode quant' }] });
+    await s.ap.tick();
+    expect(s.decided).toEqual([]);
+    expect(s.created).toHaveLength(0);
+    expect((await readMarks(s.root)).owner!['ok1']).toBe('실거래·주문·돈');
+  });
+
+  it('a card a BLOCKED job waits on: approved, no new job here (승인 후 이어서 continues that job)', async () => {
+    const blocked = run({ id: 'jobs:t', name: 't', path: '~/jobs/t', title: '문구', statusKind: 'blocked', status: 'BLOCKED: 승인 대기', reason: '승인 대기' });
+    const s = await setup([blocked], { pending: [safe], reports: { 'jobs:t': 'STATUS: BLOCKED\n승인 대기: ok1\n' } });
+    await s.ap.tick();
+    expect(s.decided).toEqual(['ok1']);
+    expect(s.created.filter((c) => /^자동 처리/.test(c.title ?? ''))).toHaveLength(0);
+  });
+
+  it('a dry run only says what it would do', async () => {
+    const s = await setup([], { pending: [safe] });
+    const acts = await s.ap.tick({ dry: true });
+    expect(s.created).toHaveLength(0);
+    expect(s.decided).toEqual([]);
+    expect(acts.find((a) => a.item === 'ok1')!.act).toMatch(/예정/);
+  });
+
+  describe('a mark-held ai-msg branch with its 「머지 승인 필요」 card', () => {
+    const shFor = (calls: string[], files: string) => (argv: string[]): Sh => {
+      calls.push(argv.join(' '));
+      const c = argv.slice(3).join(' ');
+      if (argv[0] === 'systemctl' && argv[2] === 'is-active') return { code: 0, out: 'active\n' };
+      if (argv[0] !== 'git') return { code: 0, out: '' };
+      if (c === 'worktree list --porcelain') return { code: 0, out: `worktree /w/ai-msg\nbranch refs/heads/main\n\nworktree /w/ai-msg-h\nbranch refs/heads/feat/h\n` };
+      if (c.startsWith('rev-list --count')) return { code: 0, out: '1\n' };
+      if (c.startsWith('log --format=%s')) return { code: 0, out: 'fix: 개요 줄바꿈\n' };
+      if (c.startsWith('diff --name-only')) return { code: 0, out: `${files}\n` };
+      if (c.startsWith('rev-parse --abbrev-ref')) return { code: 0, out: 'main\n' };
+      if (c.startsWith('rev-parse')) return { code: 0, out: 'fff000aaa111\n' };
+      return { code: 0, out: '' };
+    };
+    const card = { id: 'c9', from: 'msg-autopilot', kind: 'pr-merge', title: '머지 승인 필요: feat/h', detail: 'msg-autopilot: feat/h 는 BRIEF "오너 승인" 라 자동 머지하지 않습니다.', autoOk: '머지 (테스트·빌드 통과 후)' };
+    const wt = run({ id: 'wt:ai-msg-h', root: 'wt', name: 'ai-msg-h', path: '/w/ai-msg-h', title: '개요 줄바꿈' });
+    const mk = async (files: string, calls: string[]) => {
+      const s = await setup([wt], {});
+      const decided: string[] = [];
+      const results: string[] = [];
+      const ap = createAutopilot({ home: s.home, root: s.root, jobs: { list: async () => [wt], read: async (_id: string, what: string) => ({ text: what === 'brief' ? '# 개요 줄바꿈\n머지는 오너 승인 후' : '' }) } as unknown as JobsService, approvals: { list: async () => ({ pending: [{ links: [], createdAt: iso(NOW), mode: 'msg', locked: null, hook: false, ...card }], decided: [] }), decide: async (id: string, _s: string, _n: string, by: string) => { decided.push(`${id}:${by}`); return {}; }, close: async () => true, request: async () => 'req', setResult: async (id: string, r: string) => { results.push(`${id}:${r}`); } } as unknown as ApprovalsService, now: () => NOW, sleep: async () => {}, sh: async (a) => shFor(calls, files)(a), claudeCount: async () => 0, mergeFact: async () => null, aiMsg: '/w/ai-msg', wikiDir: path.join(s.home, 'wiki') });
+      return { s, ap, decided, results };
+    };
+
+    it('safe files: shipped through test → build → ff, the card approved by msg-auto with a result; hold.json untouched', async () => {
+      const calls: string[] = [];
+      const { s, ap, decided, results } = await mk('src/ui/hub/Glance.tsx', calls);
+      await ap.tick();
+      expect(calls).toContain('npm test --silent -- --retry=2');
+      expect(calls).toContain('git -C /w/ai-msg merge --ff-only feat/h');
+      expect(decided).toEqual(['c9:msg-auto']);
+      expect(results[0]).toMatch(/^c9:main 에 머지/);
+      expect(await fs.stat(path.join(s.home, '.msg', 'autopilot', 'hold.json')).catch(() => null)).toBeNull();
+    });
+
+    it('a diff that touches the approval rules stays held and the owner\'s', async () => {
+      const calls: string[] = [];
+      const { s, ap, decided } = await mk('src/ui/hub/Glance.tsx\nsrc/server/hub/controls/guard.ts', calls);
+      await ap.tick();
+      expect(calls.some((c) => c.includes('merge --ff-only'))).toBe(false);
+      expect(decided).toEqual([]);
+      expect((await readMarks(s.root)).owner!['c9']).toBe('자동 승인·잠금 규칙 자체를 바꿈');
+    });
+
+    it('the switch off: held as before', async () => {
+      const calls: string[] = [];
+      const { s, ap, decided } = await mk('src/ui/hub/Glance.tsx', calls);
+      await fs.mkdir(s.root, { recursive: true });
+      await fs.writeFile(path.join(s.root, 'auto-approve.json'), 'auto_approve: off');
+      await ap.tick();
+      expect(calls.some((c) => c.includes('merge --ff-only'))).toBe(false);
+      expect(decided).toEqual([]);
+    });
+  });
+});

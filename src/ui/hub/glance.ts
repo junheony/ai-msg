@@ -29,6 +29,12 @@ export interface OwnerDecide extends Decide {
 /** A 정하실 일 the owner's sessions already moved past, with the one-line reason. */
 export interface PastDecide extends Decide { reason: string }
 
+/** A card that does not wait for the owner (자동 승인 or an agent carries on), with one line on where it stands. */
+export interface AutoRow extends Decide { line: string }
+
+/** Who records an automatic approval — the server's AUTO_BY (controls/approvals.ts), kept as a literal so the UI bundle does not pull server code. */
+export const AUTO_BY = 'msg-auto';
+
 const SHARE_WHY: Record<OwnerShare, string> = {
   실거래: '실제 돈이 움직여서',
   키: '열쇠(키)를 직접 다뤄야 해서',
@@ -45,18 +51,18 @@ const whyStill = (share: OwnerShare, a: ApprovalItem): string => `${SHARE_WHY[sh
  * an agent carries on with (`auto`, shown as a number); `locked` ones are decided in their own chat, `held` the owner put
  * aside on this screen.
  */
-export function ownerDecisionsOf(ctl: ControlsState | null, held: DecideHeld): { items: OwnerDecide[]; held: ApprovalItem[]; locked: ApprovalItem[]; auto: ApprovalItem[]; past: PastDecide[] } | null {
+export function ownerDecisionsOf(ctl: ControlsState | null, held: DecideHeld, nowMs: number = Date.now()): { items: OwnerDecide[]; held: ApprovalItem[]; locked: ApprovalItem[]; auto: AutoRow[]; past: PastDecide[] } | null {
   if (!ctl) return null;
   const pending = [...ctl.approvals.pending].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   // 보류 is kept on the server (approvals-held.json) so Telegram reads it too; this browser's own list only fills the gap
   // until the next refresh
   const heldAll: Readonly<Record<string, unknown>> = { ...held, ...(ctl.approvals.held ?? {}) };
-  const items: OwnerDecide[] = [], heldOut: ApprovalItem[] = [], locked: ApprovalItem[] = [], auto: ApprovalItem[] = [], past: PastDecide[] = [];
+  const items: OwnerDecide[] = [], heldOut: ApprovalItem[] = [], locked: ApprovalItem[] = [], auto: AutoRow[] = [], past: PastDecide[] = [];
   // one rule with the Telegram mirror (shared/decide-rule.ts): what is listed here is what 6344 shows
   for (const a of pending) {
     const b = decideBucketOf(a, heldAll);
     if (b.bucket === 'locked') { locked.push(a); continue; }
-    if (b.bucket === 'auto' || !b.share) { auto.push(a); continue; }
+    if (b.bucket === 'auto' || !b.share) { auto.push({ ...decideOf(a), line: a.autoOk ? `자동 승인 대기 · ${a.autoOk}` : '에이전트가 이어서 해요' }); continue; }
     // 지난 일: the owner's sessions already moved past it (server approvals-settled.ts) — the card is kept, only not asked here
     if (b.bucket === 'past') { past.push({ ...decideOf(a), reason: a.settled!.reason }); continue; }
     if (b.bucket === 'held') { heldOut.push(a); continue; }
@@ -65,6 +71,12 @@ export function ownerDecisionsOf(ctl: ControlsState | null, held: DecideHeld): {
   // ALL-TABS 개요 P0-1: the weightiest kind first (실거래 before a merge), newest first within a kind — the pinned card is
   // the one the headline points at
   items.sort((x, y) => OWNER_SHARES.indexOf(x.share) - OWNER_SHARES.indexOf(y.share));
+  // 자동 승인으로 끝낸 일 (last 24h) go to 지난 일 with what came of it — listed there only, not under 자동 처리 again
+  for (const a of ctl.approvals.decided ?? []) {
+    const dd = a.decision;
+    if (!dd || dd.by !== AUTO_BY || dd.status !== 'approved' || nowMs - Date.parse(dd.at) > 86400_000) continue;
+    past.push({ ...decideOf(a), reason: `자동 처리 · ${dd.result || '승인됨'}` });
+  }
   return { items, held: heldOut, locked, auto, past };
 }
 

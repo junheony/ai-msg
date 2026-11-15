@@ -27,7 +27,11 @@ import { createDeployQueue, type DeployQueue } from './deployQueue';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { gitMerged, gitOf, keyOf, type ApprovalItem, type ApprovalsService } from './approvals';
+import { AUTO_BY, gitMerged, gitOf, keyOf, type ApprovalItem, type ApprovalsService } from './approvals';
+import { readHeld } from './approvals-held';
+import { readAutoApprove } from './auto-approve-config';
+import { autoApproveOf } from '../../../shared/auto-approve';
+import { heldMergeBranch } from '../../../shared/owner-share';
 import { liveCommitFacts, tidyVerdicts, type TidyFacts } from './approvals-tidy';
 import { readMarks, writeMarks, type AutopilotMarks } from './autopilot-marks';
 import { holdMark, readHold, readReleased } from './autopilot-hold';
@@ -35,7 +39,7 @@ import { gitMergeFact, workTreeOf } from './boss';
 import { DEFAULT_HUB_MODEL, explicitModel, scanOpenAiLimit, type ClaudeModel, type EngineId } from './engines';
 import { createSeatQueue, liveSeats, overflowEngine, SEAT_PRIO_LABEL, seatPrio, type SeatPrio, type SeatQueue } from './seats';
 import { forbiddenProcess, forbiddenReason, hasSecret, isLockedMode, PROTECTED_PORTS, redact } from './guard';
-import { resumeBrief, resumeVerdict, restoreBrief } from './approved-resume';
+import { resumeBrief, resumeVerdict, restoreBrief, waitIds } from './approved-resume';
 import { procInfo, rulesFooter, type JobsService, type ProcInfo, type RunItem } from './jobs';
 import { execCap, kstDay, type Pick } from './loop';
 import { failureKey } from './next';
@@ -96,6 +100,8 @@ export interface ApState {
   killed: Record<string, string>;
   /** Today's launch cap (execCap at the last tick). */
   cap?: number;
+  /** 자동 승인: card id → the job that carries it out (none when its blocked job resumes it), once each; `done` once its result is on the card. */
+  auto?: Record<string, { run?: string; at: string; done?: boolean }>;
 }
 
 const emptyState = (day: string): ApState => ({ day, dispatches: 0, chains: {}, resumeOf: {}, fixes: {}, ship: {}, events: [], seen: {}, filed: {}, resumed: {}, killed: {} });
@@ -148,6 +154,25 @@ export function ownerWait(text: string, pendingIds: string[]): { ids: string[]; 
 }
 
 /** A run's title without the prefixes each fix adds (`자동 수리: `, `수정 2/2 — `), for the owner's card. */
+/** The 이어서 brief for a card 자동 승인 approved: do what the card asks, within the safe kinds, and say how it went. */
+export function autoBrief(a: { id: string; title: string; humanTitle?: string | null; detail: string }, label: string): string {
+  return [
+    `# 자동 처리: ${a.humanTitle || a.title}`.slice(0, 120), '',
+    `오너가 2026-11-16 에 정한 자동 승인 규칙으로 msg-autopilot 이 승인함 카드 \`${a.id}\` 를 승인했습니다 (${label}). 카드가 요청한 일을 하고 결과를 한 줄로 남깁니다.`, '',
+    '## 카드', `제목: ${a.title}`.slice(0, 220), `내용 (그대로):`, redact(a.detail.slice(0, 1500)), '',
+    '## 할 일',
+    '1. 카드가 가리키는 작업 폴더·REPORT 를 먼저 읽고, 카드가 요청한 일만 한다. 이미 끝나 있으면 확인만 하고 끝낸다.',
+    '2. 머지라면 그 레포의 테스트·빌드를 돌려 통과할 때만 로컬 main 에 머지한다. 실패하면 머지하지 않고 BLOCKED.',
+    '3. 재시작은 MSG 자신의 서비스(ai-msg, msg-*)만, 일반 재시작으로. 파일 정리는 옮기기(mv)만 한다.',
+    '4. 카드 밖의 일(돈이 오가는 일, 비밀 값, 지우기, 보호된 서비스·포트)이 필요하면 하지 않고 `STATUS: BLOCKED — 오너: <무엇을>` 으로 끝낸다.',
+    '5. REPORT.md 첫 줄은 한 줄 결과, 마지막 줄은 `STATUS: DONE|BLOCKED`.', '',
+    '## 규칙',
+    '- push 금지. ai-msg 코드는 새 git worktree 브랜치에서만 (main 머지·재시작은 msg-autopilot 이 테스트 후).',
+    '- rm 으로 파일 삭제 금지. 키·시크릿 출력 금지.',
+    '- 띄운 dev/preview 서버는 끝날 때 끄고 REPORT 에 `남긴 프로세스:` 를 적기.',
+  ].join('\n');
+}
+
 export const plainTitle = (t: string) => t.replace(/^(?:\s*(?:자동 수리:|수정 \d+\/\d+ —|다음 작업 —)\s*)+/, '').trim() || t;
 
 /**
@@ -394,7 +419,7 @@ export function createAutopilot(d: AutopilotDeps) {
       const st = await loadState();
       const at = new Date(now()).toISOString();
       const runs = await d.jobs.list(400);
-      const marks: AutopilotMarks = { runs: {}, approvals: {} };
+      const marks: AutopilotMarks = { runs: {}, approvals: {}, owner: {} };
       const priorMarks = await readMarks(d.root); // a hide already on file is not news: log it once, not every tick
       const mine = new Set([...Object.keys(st.resumeOf), ...Object.values(st.fixes).map((f) => f.run)]);
       const box = await claudeCount().catch(() => 0);
@@ -533,6 +558,65 @@ export function createAutopilot(d: AutopilotDeps) {
       const tidied = await this.tidy({ dry, cards: cards.pending });
       for (const t of tidied.closed) acts.push({ item: t.id, cls: 'approval', act: dry ? '정하실 일 정리 예정 (superseded)' : '정하실 일 정리 (superseded)', result: `${t.reason} · ${t.title.slice(0, 60)}`, ok: true });
       const pending = cards.pending.filter((a) => !tidied.closed.some((t) => t.id === a.id));
+      // 자동 승인 (owner 2026-11-16 "이런거 그냥 다 승인해"): a card shared/auto-approve.ts calls safe is approved here and
+      // carried out by one 이어서 job a tick; the switch and the card's class are read again right before acting. A held
+      // 「머지 승인 필요」 is the ship loop's (its diff is read too). A job that fails stays a 새는 곳 like any other.
+      const autoOn = await readAutoApprove(d.root).catch(() => false);
+      const setResult = (id: string, line: string) => Promise.resolve().then(() => d.approvals.setResult(id, line)).catch(() => undefined);
+      const ownerHeld = await readHeld(d.root).catch(() => ({} as Record<string, unknown>));
+      st.auto ??= {};
+      for (const [id, x] of Object.entries(st.auto)) {
+        const r = x.run && !x.done ? runs.find((y) => y.id === x.run) : undefined;
+        if (!r || r.alive || r.working || !r.hasReport || dry) continue;
+        const how = r.statusKind === 'done' ? '끝남' : '막힘 — 새는 곳에서 수리';
+        await setResult(id, `${how} · ${(r.summary ?? r.status ?? '').slice(0, 160)}`.trim());
+        x.done = true;
+      }
+      if (autoOn) {
+        const waited = new Set<string>();
+        for (const r of runs) if ((r.statusKind === 'blocked' || r.statusKind === 'partial') && r.hasReport && !r.alive && !r.working) {
+          for (const id of waitIds((await d.jobs.read(r.id, 'report').catch(() => ({ text: '' }))).text.slice(0, 64 * 1024))) waited.add(id);
+        }
+        let sent = 0;
+        const approved: string[] = [];
+        for (const a of pending) {
+          if (!a.autoOk || a.locked || a.hook || ownerHeld[a.id] || st.auto[a.id] || (a.from === 'msg-autopilot' && heldMergeBranch(a))) continue;
+          const v = autoApproveOf(a);
+          if (!v.auto) { marks.owner![a.id] = v.why; continue; }
+          if (!(await readAutoApprove(d.root).catch(() => false))) break;
+          const note = `자동 승인: ${v.label} (오너 2026-11-16 정책)`;
+          if (waited.has(a.id)) {
+            // the job that asked for it is BLOCKED on it: 승인 후 이어서 (below) continues that job, once
+            if (dry) { acts.push({ item: a.id, cls: 'approval', act: '자동 승인 예정', result: `${v.label} · 기다리던 작업이 이어감`, ok: true }); continue; }
+            await d.approvals.decide(a.id, 'approved', note, AUTO_BY);
+            await setResult(a.id, '기다리던 작업이 이어서 진행');
+            st.auto[a.id] = { at }; approved.push(a.id);
+            acts.push({ item: a.id, cls: 'approval', act: '자동 승인', result: `${v.label} · 기다리던 작업이 이어감`, ok: true });
+            continue;
+          }
+          if (sent) continue; // one 이어서 job a tick; the rest wait for the next
+          const cap = capWhy();
+          if (cap) { acts.push({ item: a.id, cls: 'approval', act: '자동 처리 보내기', result: `미룸 — ${cap}`, ok: false }); continue; }
+          const title = `자동 처리: ${plainTitle(a.humanTitle || a.title)}`.slice(0, 120);
+          const brief = autoBrief(a, v.label);
+          if (forbiddenReason(title, brief) || hasSecret(brief)) { marks.owner![a.id] = '브리프가 가드에 걸림'; acts.push({ item: a.id, cls: 'locked', act: '분류만', result: '브리프가 가드에 걸림 — 오너 몫', ok: false }); continue; }
+          const seat = await seatFor({ key: `auto:${a.id}`, prio: seatPrio({ kind: 'repair', text: `${a.title}\n${a.detail}` }), title, code: true });
+          if (!seat.engine) { acts.push({ item: a.id, cls: 'approval', act: '자동 처리 보내기', result: `미룸 — ${seat.why}`, ok: false }); continue; }
+          if (dry) { acts.push({ item: a.id, cls: 'approval', act: '자동 승인·처리 예정', result: v.label, ok: true }); sent++; continue; }
+          const pk = onSeat(await pick(title, brief, null), seat);
+          try {
+            const res = await d.jobs.create({ mode: a.mode ?? 'msg', engine: pk.engine, ...(pk.model ? { model: pk.model } : {}), brief, title, cwd: d.home, worktreeOnly: true });
+            // approved only once a job carries it: a refused launch leaves the card in 정하실 일
+            await d.approvals.decide(a.id, 'approved', note, AUTO_BY);
+            await setResult(a.id, `${v.label} · ${res.jobDir} 에서 진행 중`);
+            st.auto[a.id] = { run: res.run.id, at }; counted(res.run.id, pk.engine); sent++; approved.push(a.id);
+            acts.push({ item: a.id, cls: 'approval', act: `자동 승인 → 처리 보냄 (${pk.engine}${pk.model ? ` ${pk.model}` : ''})`, result: `${v.label} · ${res.jobDir}`, ok: true });
+          } catch (e) {
+            acts.push({ item: a.id, cls: 'approval', act: '자동 처리 보내기', result: `거절: ${(e as Error).message.slice(0, 160)}`, ok: false });
+          }
+        }
+        for (const id of approved) { const i = pending.findIndex((a) => a.id === id); if (i >= 0) pending.splice(i, 1); }
+      }
       // a finished job folder that lost its BRIEF.md gets it back from msg-job.json
       if (!dry) for (const r of runs) {
         if (r.root !== 'jobs' || r.alive || r.working || !r.hasReport) continue;
@@ -589,7 +673,18 @@ export function createAutopilot(d: AutopilotDeps) {
         const lock = await this.shipLock(w.dir, w.branch, run);
         if (lock) { if (fresh(w.branch, 'locked', lock)) acts.push({ item: w.branch, cls: 'locked', act: '분류만 (잠김)', result: `${lock} — 해당 채팅 몫`, ok: false }); continue; }
         // the owner's hold (hold.json, a 머지 금지 mark, WIP): never merged here; one 「머지 승인 필요」 card, no repeats
-        const held = await this.shipHeld(w.dir, w.branch, run);
+        let held = await this.shipHeld(w.dir, w.branch, run);
+        // 자동 승인: a mark (BRIEF·REPORT·WIP) hold — never a hold.json one — ships through the usual test → build path
+        // once its 「머지 승인 필요」 card is on file and the branch's files and commit subjects read safe too
+        let autoCard: ApprovalItem | undefined;
+        if (held && !held.startsWith('hold.json') && autoOn) {
+          const asked = pending.find((a) => a.from === 'msg-autopilot' && !a.locked && !a.hook && heldMergeBranch(a) === w.branch);
+          if (asked && !ownerHeld[asked.id]) {
+            const why = await this.autoMergeWhy(w.dir, w.branch, run, asked);
+            if (why) marks.owner![asked.id] = why;
+            else if (await readAutoApprove(d.root).catch(() => false)) { held = null; autoCard = asked; marks.approvals[asked.id] = 'msg-autopilot: 자동 승인 — 테스트·빌드 후 머지'; }
+          }
+        }
         if (held) {
           for (const a of related) marks.approvals[a.id] = `msg-autopilot: 보류 — ${held.slice(0, 60)}`;
           const asked = pending.find((a) => a.title.includes('머지 승인 필요') && `${a.title}\n${a.detail}`.includes(w.branch));
@@ -624,6 +719,12 @@ export function createAutopilot(d: AutopilotDeps) {
         if (!res.retry || res.ok) st.ship[w.branch] = { head: res.head ?? head, main: res.main ?? mainHead, result: res.ok ? 'merged' : 'blocked', why: res.why, at, ...(res.failed?.length ? { failed: res.failed } : {}) };
         if (!res.noop && (!res.retry || res.ok)) st.events.push({ at, branch: w.branch, head: res.head ?? head, result: res.ok ? 'merged' : 'blocked', why: res.why.slice(0, 300) });
         acts.push({ item: w.branch, cls: 'done-unshipped', act: 'rebase → test → build → 머지 → 재시작', result: res.why, ok: res.ok });
+        if (res.ok && autoCard) {
+          await d.approvals.decide(autoCard.id, 'approved', `자동 승인: 머지 (오너 2026-11-16 정책) — ${res.why}`.slice(0, 500), AUTO_BY).catch(() => undefined);
+          await setResult(autoCard.id, `main 에 머지 · 테스트·빌드 통과${res.noop ? '' : ` · ${unit} 재시작`}`);
+          st.auto ??= {}; st.auto[autoCard.id] = { at, done: true };
+          acts.push({ item: autoCard.id, cls: 'approval', act: '자동 승인 (머지)', result: `${w.branch} 머지됨`, ok: true });
+        }
         if (res.ok) {
           for (const a of related) {
             if (a.hook || !closesFor(a, w.branch)) continue;
@@ -920,6 +1021,16 @@ export function createAutopilot(d: AutopilotDeps) {
       const subjects = (await git(dir, ['log', '--format=%s', `main..${branch}`])).out;
       const why = forbiddenReason(run.title, branch, files, subjects);
       return why ? `브랜치 내용: ${why}` : null;
+    },
+
+    /** Why a mark-held branch still needs the owner under 자동 승인: what it changes (files, commit subjects, added lines), or null. */
+    async autoMergeWhy(dir: string, branch: string, run: RunItem, card: ApprovalItem): Promise<string | null> {
+      const files = (await git(dir, ['diff', '--name-only', `main...${branch}`])).out;
+      const subjects = (await git(dir, ['log', '--format=%s', `main..${branch}`])).out;
+      const v = autoApproveOf({ kind: 'pr-merge', title: card.title, humanTitle: run.title, humanSummary: run.summary ?? null, detail: card.detail, extra: `${files}\n${subjects}` });
+      if (!v.auto) return v.why;
+      const added = (await git(dir, ['diff', '-U0', `main...${branch}`])).out.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')).join('\n');
+      return hasSecret(added) ? '바뀐 줄에 비밀 값처럼 보이는 것' : null;
     },
 
     /** Why the owner (not a rule of the box) keeps this branch out of an auto-merge: hold.json, a mark in its job's texts, WIP. */

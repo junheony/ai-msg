@@ -5,7 +5,7 @@ import { approveWhat, type DecideHeld } from './briefing';
 import { CtlConfirm } from './controls/Confirm';
 import type { ControlsFeed } from './controls/useControls';
 import type { ControlsState, RunItem } from './controls/types';
-import { firstShareOf, flowOf, GLANCE_DECIDE_MAX, GLANCE_PAST_SHOWN, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, tgSyncOf, type FlowRow, type OwnerDecide, type PastDecide, type ResultGroup } from './glance';
+import { firstShareOf, flowOf, GLANCE_DECIDE_MAX, GLANCE_PAST_SHOWN, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, tgSyncOf, type AutoRow, type FlowRow, type OwnerDecide, type PastDecide, type ResultGroup } from './glance';
 import './glance.css';
 
 /** Rows shown in 진행 중 before the fold. */
@@ -138,6 +138,9 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
     </li>
   );
 
+  const autoRow = (d: AutoRow) => (
+    <li key={d.item.id} title={`${d.text} — ${d.line}`}><span className="gl-past-t">{d.text}</span><span className="gl-quiet"> · {d.line}</span></li>
+  );
   const pastRow = (d: PastDecide) => (
     <li key={d.item.id} title={`${d.text} — ${d.reason}`}><span className="gl-past-t">{d.text}</span><span className="gl-at"> · {relTime(d.item.createdAt, now)}</span><span className="gl-quiet"> · {d.reason}</span></li>
   );
@@ -154,12 +157,17 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
             {decide.items.length > GLANCE_DECIDE_MAX && (
               <details className="gl-fold"><summary>나머지 {decide.items.length - GLANCE_DECIDE_MAX}건</summary><ul className="gl-owns">{decide.items.slice(GLANCE_DECIDE_MAX).map((d, i) => decideRow(d, GLANCE_DECIDE_MAX + i))}</ul></details>
             )}
-            <p className="gl-tally" data-testid="gl-tally">
-              <span>자동 처리 <b>{decide.auto.length}</b>건</span>
+            <div className="gl-tally" data-testid="gl-tally">
+              {decide.auto.length === 0 ? <span>자동 처리 <b>0</b>건</span> : (
+                // 자동 처리: the number and the list are the same rows (glance.ts ownerDecisionsOf → auto)
+                <details className="gl-fold gl-auto" data-testid="gl-auto"><summary>자동 처리 <b>{decide.auto.length}</b>건</summary>
+                  <ul className="gl-past-list">{decide.auto.map(autoRow)}</ul>
+                </details>
+              )}
               {decide.locked.length > 0 && <span>해당 채팅에서 정함 <b>{decide.locked.length}</b>건</span>}
               {decide.held.length > 0 && <span>보류 <b>{decide.held.length}</b>건 <button type="button" className="gl-link" onClick={unhold}>다시 꺼내기</button></span>}
               {st && <button type="button" className="gl-link" onClick={onOpenInbox}>승인함 전체</button>}
-            </p>
+            </div>
             {tg && (
               // 텔레와 같음: the Telegram '정하실 일' topic mirrors this list (server push/TelegramDecideSync.ts)
               <div className="gl-tg" data-testid="gl-tg">
@@ -177,7 +185,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
             {decide.past.length > 0 && (
               // 지난 일: folded by default — three one-line rows, the rest behind 나머지 N건 (owner 2026-11-15)
               <div className="gl-past" data-testid="gl-past">
-                <p className="gl-past-h">지난 일 <b>{decide.past.length}</b>건 · 대화와 작업에서 이미 다뤄 여기서 뺐어요</p>
+                <p className="gl-past-h">지난 일 <b>{decide.past.length}</b>건 · 이미 다뤘거나 자동으로 처리해 여기서 뺐어요</p>
                 <ul className="gl-past-list">{decide.past.slice(0, GLANCE_PAST_SHOWN).map(pastRow)}</ul>
                 {decide.past.length > GLANCE_PAST_SHOWN && (
                   <details className="gl-fold"><summary>나머지 {decide.past.length - GLANCE_PAST_SHOWN}건</summary><ul className="gl-past-list">{decide.past.slice(GLANCE_PAST_SHOWN).map(pastRow)}</ul></details>

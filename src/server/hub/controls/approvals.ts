@@ -12,6 +12,8 @@ import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { autoApproveOf } from '../../../shared/auto-approve';
+import { readAutoApprove } from './auto-approve-config';
 import { readMarks } from './autopilot-marks';
 import { approvalLock, LOCKED_LABEL } from './guard';
 import { RISK_LABEL, type Risk } from './next';
@@ -70,7 +72,14 @@ export function parseRoute(v: unknown): RouteVerdict | undefined {
   };
 }
 
-export interface ApprovalDecision { status: 'approved' | 'rejected'; by: string; at: string; note: string; hook: 'none' | 'launched' | 'failed' }
+export interface ApprovalDecision {
+  status: 'approved' | 'rejected'; by: string; at: string; note: string; hook: 'none' | 'launched' | 'failed';
+  /** 자동 처리: what came of it, one line (msg-autopilot writes it after it acted on an auto-approved card). */
+  result?: string;
+}
+
+/** Who records an automatic approval (shared/auto-approve.ts): the 개요's 자동 처리 list and the Telegram digest read it. */
+export const AUTO_BY = 'msg-auto';
 
 export interface ApprovalItem extends ApprovalRequest {
   /** Why the hub may not decide it (QUANT/해당 채팅에서만 승인), null = the owner may decide here. */
@@ -87,6 +96,8 @@ export interface ApprovalItem extends ApprovalRequest {
   settled?: { by: 'later-work' | 'newer-card' | 'age'; reason: string; job?: string };
   /** Still the owner's: why, from this card's own facts (approvals-settled.ts stillReasons). */
   still?: string;
+  /** 자동 승인 (shared/auto-approve.ts, switch on): not a 정하실 일 — msg-autopilot approves and carries it out. */
+  autoOk?: string;
 }
 
 export const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
@@ -328,11 +339,17 @@ export function createApprovals(deps: ApprovalsDeps) {
         sweeping = sweep().catch(() => []).finally(() => { sweeping = null; });
         await sweeping;
       }
-      const [pend, dec] = await Promise.all([readDir(p.pending, 200), readDir(p.decided, 30)]);
+      const [pend, dec] = await Promise.all([readDir(p.pending, 200), readDir(p.decided, 60)]);
       const pending = (await Promise.all(pend.map((x) => toItem(x.raw, x.id)))).filter((x): x is ApprovalItem => !!x && !x.decision);
       pending.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-      const marks = await readMarks(deps.root);
+      const [marks, autoOn] = await Promise.all([readMarks(deps.root), readAutoApprove(deps.root)]);
       for (const a of pending) if (marks.approvals[a.id] && !a.locked) a.autopilot = marks.approvals[a.id];
+      // 자동 승인: the rule on the card's text, unless msg-autopilot read deeper (a merge's diff) and kept it the owner's
+      if (autoOn) for (const a of pending) {
+        if (a.locked || marks.owner?.[a.id]) continue;
+        const v = autoApproveOf(a);
+        if (v.auto) a.autoOk = v.label;
+      }
       const decided = (await Promise.all(dec.map((x) => toItem(x.raw, x.id)))).filter((x): x is ApprovalItem => !!x && !!x.decision);
       decided.sort((a, b) => (b.decision!.at).localeCompare(a.decision!.at));
       return { pending, decided };
@@ -406,6 +423,19 @@ export function createApprovals(deps: ApprovalsDeps) {
      * superseded/ — never as approved: nobody approved it, and no hook or resume may run for it.
      */
     close: (id: string, reason: string, by: string): Promise<boolean> => (ID_RE.test(id) ? expire(id, reason, 'closed', by) : Promise.resolve(false)),
+    /** 자동 처리: one line on a decided card saying what came of it. False when it is not decided. */
+    async setResult(id: string, result: string): Promise<boolean> {
+      if (!ID_RE.test(id)) return false;
+      const file = path.join(p.decided, `${id}.json`);
+      let raw: { decision?: ApprovalDecision } & Record<string, unknown>;
+      try { raw = JSON.parse(await fs.readFile(file, 'utf8')) as typeof raw; } catch { return false; }
+      if (!raw.decision) return false;
+      const tmp = path.join(p.decided, `.${id}.result.tmp`);
+      await fs.writeFile(tmp, JSON.stringify({ ...raw, decision: { ...raw.decision, result: result.slice(0, 300) } }, null, 2) + '\n', { mode: 0o600 });
+      await fs.rename(tmp, file);
+      await log({ ts: now().toISOString(), id, action: 'result', by: raw.decision.by, result: result.slice(0, 300) });
+      return true;
+    },
     /** Approve or reject one pending request. 404 gone, 403 locked, 409 decided meanwhile. */
     async decide(id: string, status: 'approved' | 'rejected', note: string, by: string): Promise<ApprovalItem> {
       if (!ID_RE.test(id)) throw new ApprovalError(400, '잘못된 요청 id');
