@@ -14,7 +14,7 @@
  * (서버 쪽 stableTotal) is a different, preexisting figure and is not touched by this.
  */
 import { Fragment, useState } from 'react';
-import type { BinanceAccountView, BinanceData, BinanceFill, BinanceOrder, BinancePosition } from '../../../shared/binance-types';
+import type { BinanceAccountView, BinanceCoin, BinanceData, BinanceFill, BinanceOrder, BinancePosition } from '../../../shared/binance-types';
 import { fmtUsdtAmount, grossPositionNotionalUsdt, isUsdtQuoted, nativeAmountLabel, orderNotionalNative, orderNotionalUsdt, positionNotionalNative, positionNotionalUsdt, quoteAssetOf } from '../../../shared/binance-notional';
 import { fmtKstFull, relTime, untilTime } from '../time';
 import type { BinanceFeed } from './api';
@@ -81,15 +81,6 @@ function Summary({ d }: { d: BinanceData }) {
   const grossSub = d.positions.length === 0 ? '열린 포지션 없음' : gross.total === null ? `USDT 마켓만 · 합산할 포지션 없음${excluded}` : `USDT 마켓만 · ${gross.counted}개 합산 · 롱+숏 · 레버리지·증거금 아님${excluded}`;
   return (
     <>
-      <p className="bn-line" data-testid="bn-summary">
-        <span>총 자산 <b>{usd(s.totalUsdt)}</b></span>
-        <span>미실현 <b className={tone(s.unrealized)}>{sUsd(s.unrealized)}</b></span>
-        <span>증거금 <b>{pct(used)}</b></span>
-        <span>포지션 <b>{s.positions}</b></span>
-        <span>총 포지션 금액 (USDT 마켓만) <b data-testid="bn-gross-line">{fmtUsdtAmount(gross.total)}</b></span>
-        <span>미체결 <b>{s.openOrders}</b></span>
-        {risk && <span>가장 위험 <b className={liqTone(risk.liqDistPct)}>{risk.symbol} {SIDE[risk.side]} {pct(risk.liqDistPct)}</b></span>}
-      </p>
       <div className="tr-mini bn-tiles" data-testid="bn-tiles">
         <Tile k="총 자산 (USDT 환산)" v={usd(s.totalUsdt)} sub={<>선물 지갑 {usd(fw)} + 현물 스테이블 {usd(st)}{s.otherCoins ? ` · 다른 코인 ${s.otherCoins}종 환산 안 함` : ''}</>} testid="bn-total" />
         <Tile k="미실현 손익" v={sUsd(s.unrealized)} cls={s.unrealized === null || s.unrealized === 0 ? '' : s.unrealized > 0 ? 'ok' : 'bad'} sub={d.futures ? `증거금 잔고 ${usd(d.futures.marginBalance)}` : '선물 계정 못 읽음'} testid="bn-upnl" />
@@ -99,10 +90,26 @@ function Summary({ d }: { d: BinanceData }) {
         <Tile k="미체결 주문" v={s.openOrders} sub={`선물 ${d.orders.filter((o) => o.market === 'futures').length} · 현물 ${d.orders.filter((o) => o.market === 'spot').length}`} />
         <Tile k="가장 위험한 포지션" v={risk ? `${risk.symbol} ${SIDE[risk.side]}` : '—'} cls={risk ? liqTone(risk.liqDistPct) : ''} sub={risk ? `청산가까지 ${pct(risk.liqDistPct)}` : '청산가 있는 포지션 없음'} testid="bn-risk" />
       </div>
-      {d.spot && d.spot.others.length > 0 && (
-        <p className="tr-rule bn-coins" data-testid="bn-coins">현물 다른 코인 (개수만 · 시세 환산 안 함): {d.spot.others.map((c) => `${c.asset} ${qty(c.total)}`).join(' · ')}</p>
-      )}
+      {d.spot && d.spot.others.length > 0 && <Coins coins={d.spot.others} />}
     </>
+  );
+}
+
+/** 현물 다른 코인: 앞의 COINS_SHOWN 개만 한 줄, 나머지는 접어 둔다 (긴 이름 벽이 화면을 덮지 않게). */
+export const COINS_SHOWN = 5;
+function Coins({ coins }: { coins: BinanceCoin[] }) {
+  const line = (cs: BinanceCoin[]): string => cs.map((c) => `${c.asset} ${qty(c.total)}`).join(' · ');
+  const head = coins.slice(0, COINS_SHOWN), rest = coins.slice(COINS_SHOWN);
+  return (
+    <div className="tr-rule bn-coins" data-testid="bn-coins">
+      <p>현물 다른 코인 {coins.length}종 (개수만 · 시세 환산 안 함): {line(head)}</p>
+      {rest.length > 0 && (
+        <details className="bn-coins-more" data-testid="bn-coins-more">
+          <summary>나머지 {rest.length}종 더 보기</summary>
+          <p>{line(rest)}</p>
+        </details>
+      )}
+    </div>
   );
 }
 
@@ -165,14 +172,15 @@ function Positions({ ps, coach }: { ps: BinancePosition[]; coach?: BinanceCoachF
   // owner-declared core holdings (long-hold intent) are listed apart from the tactical positions; same table, same numbers
   const core = ps.filter((p) => isCoreHolding(p.symbol)), tactical = ps.filter((p) => !isCoreHolding(p.symbol));
   const tableProps = { cards, open, toggle, cv };
+  // 빈 섹션은 그리지 않는다: 포지션 0 은 위 숫자 카드가 이미 말한다.
+  if (ps.length === 0) return null;
   return (
     <div className="bn-block" data-testid="bn-positions">
       <h4 className="bn-h">포지션 <span className="tr-dim">{ps.length ? `${ps.length}개 · ${core.length ? `핵심 보유 ${core.length}개 · 전술 ${tactical.length}개 · 각각 ` : ''}청산가 가까운 순` : ''}{coachNote ? ` · ${coachNote}` : ''}</span></h4>
       {coach?.error && ps.length > 0 && <p className="tr-rule" data-testid="bn-coach-error">내 포지션 코칭을 불러오지 못함 · {coach.error} · 표는 그대로</p>}
       {/* what the per-row block is — and what it is not: the 연구소 tab '포지션 코치 (연구소)' is the lab server's own page */}
       {cv && cards.size > 0 && ps.length > 0 && <p className="tr-rule bn-coach-note" data-testid="bn-coach-note"><b>내 포지션 코칭 (내 바이낸스 보유분)</b> · 포지션 줄을 한 번 누르면 판단 · 관점 무효화 · 목표 · 리스크 · FDV 가 열림 · 읽기 전용 · 연구소 탭 '포지션 코치 (연구소)' 와는 별개</p>}
-      {ps.length === 0 ? <div className="sec-empty">열린 선물 포지션 없음</div>
-        : core.length === 0 ? <PosTable rows={ps} label="내 선물 포지션" {...tableProps} />
+      {core.length === 0 ? <PosTable rows={ps} label="내 선물 포지션" {...tableProps} />
         : (
           <>
             <div className="bn-group" data-testid="bn-pos-core">
@@ -192,29 +200,29 @@ function Positions({ ps, coach }: { ps: BinancePosition[]; coach?: BinanceCoachF
 const priceOf = (o: BinanceOrder): React.ReactNode => (o.price !== null ? px(o.price) : o.stopPrice !== null ? <>트리거 {px(o.stopPrice)}</> : '시장가');
 
 function Orders({ os }: { os: BinanceOrder[] }) {
+  // 빈 섹션은 그리지 않는다: 미체결 0 은 위 숫자 카드가 이미 말한다.
+  if (os.length === 0) return null;
   return (
     <div className="bn-block" data-testid="bn-orders">
-      <h4 className="bn-h">미체결 주문 <span className="tr-dim">{os.length ? `${os.length}건 · 선물 + 현물 · 생성 시각 KST` : ''}</span></h4>
-      {os.length === 0 ? <div className="sec-empty">미체결 주문 없음</div> : (
-        <table className="t tr-t bn-t" aria-label="내 미체결 주문">
-          <thead><tr><th>시장</th><th>심볼</th><th>방향</th><th>종류</th><th className="n">가격</th><th className="n">수량</th><th className="n" title="USDT 마켓만 · 가격 × 수량 · 시장가·트리거 주문은 —">주문 금액 (USDT)</th><th className="n">체결률</th><th>생성</th></tr></thead>
-          <tbody>
-            {os.map((o, i) => (
-              <tr key={i}>
-                <td data-k="시장"><span className={`hs-badge bn-mk-${o.market}`}>{o.market === 'futures' ? '선물' : '현물'}</span></td>
-                <td data-k="심볼"><b>{o.symbol}</b>{o.reduceOnly && <span className="tr-dim"> 감소 전용</span>}</td>
-                <td data-k="방향" className={o.side === 'BUY' ? 'pos' : o.side === 'SELL' ? 'neg' : ''}>{DIR[o.side] ?? o.side}</td>
-                <td data-k="종류">{TYPE[o.type] ?? o.type}</td>
-                <td data-k="가격" className="n">{priceOf(o)}</td>
-                <td data-k="수량" className="n">{qty(o.qty)}</td>
-                <td data-k="주문 금액 (USDT)" className="n bn-amt" title={amtTitle(o.symbol)}><span data-testid="bn-ord-amt">{fmtUsdtAmount(orderNotionalUsdt(o))}</span><Native label={nativeAmountLabel(o.symbol, orderNotionalNative(o))} /></td>
-                <td data-k="체결률" className="n">{pct(o.filledPct, 0)}</td>
-                <td data-k="생성" className="tr-dim">{kst(o.createdAt)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <h4 className="bn-h">미체결 주문 <span className="tr-dim">{os.length}건 · 선물 + 현물 · 생성 시각 KST</span></h4>
+      <table className="t tr-t bn-t" aria-label="내 미체결 주문">
+        <thead><tr><th>시장</th><th>심볼</th><th>방향</th><th>종류</th><th className="n">가격</th><th className="n">수량</th><th className="n" title="USDT 마켓만 · 가격 × 수량 · 시장가·트리거 주문은 —">주문 금액 (USDT)</th><th className="n">체결률</th><th>생성</th></tr></thead>
+        <tbody>
+          {os.map((o, i) => (
+            <tr key={i}>
+              <td data-k="시장"><span className={`hs-badge bn-mk-${o.market}`}>{o.market === 'futures' ? '선물' : '현물'}</span></td>
+              <td data-k="심볼"><b>{o.symbol}</b>{o.reduceOnly && <span className="tr-dim"> 감소 전용</span>}</td>
+              <td data-k="방향" className={o.side === 'BUY' ? 'pos' : o.side === 'SELL' ? 'neg' : ''}>{DIR[o.side] ?? o.side}</td>
+              <td data-k="종류">{TYPE[o.type] ?? o.type}</td>
+              <td data-k="가격" className="n">{priceOf(o)}</td>
+              <td data-k="수량" className="n">{qty(o.qty)}</td>
+              <td data-k="주문 금액 (USDT)" className="n bn-amt" title={amtTitle(o.symbol)}><span data-testid="bn-ord-amt">{fmtUsdtAmount(orderNotionalUsdt(o))}</span><Native label={nativeAmountLabel(o.symbol, orderNotionalNative(o))} /></td>
+              <td data-k="체결률" className="n">{pct(o.filledPct, 0)}</td>
+              <td data-k="생성" className="tr-dim">{kst(o.createdAt)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

@@ -34,7 +34,7 @@ describe('코칭 cards in BinancePanel', () => {
     const { container } = panel({ view: V, error: null, loading: false });
     const rows = screen.getAllByTestId(/^bn-coach-row-/);
     expect(rows).toHaveLength(3);
-    expect(screen.getByTestId('bn-gross-line').textContent).toBe('19,137.22');
+    expect(screen.getByTestId('bn-gross').querySelector('b')!.textContent).toBe('19,137.22');
     const btcRow = screen.getByTestId('bn-pos-BTCUSDT');
     expect(btcRow.nextElementSibling).toBe(screen.getByTestId('bn-coach-row-BTCUSDT'));
     expect(screen.getByTestId('bn-coach-row-BTCUSDT').querySelector('td')!.getAttribute('colspan')).toBe('8');
@@ -188,7 +188,7 @@ describe('코칭 cards in BinancePanel', () => {
     panel({ view: null, error: '요청 실패 (503)', loading: false });
     expect(screen.getByTestId('bn-coach-error').textContent).toContain('요청 실패 (503) · 표는 그대로');
     expect(screen.queryAllByTestId(/^bn-coach-row-/)).toHaveLength(0);
-    expect(screen.getByTestId('bn-gross-line').textContent).toBe('19,137.22');
+    expect(screen.getByTestId('bn-gross').querySelector('b')!.textContent).toBe('19,137.22');
   });
   it('식별 미확정 (ticker + price only): collapsed and opened show 「— · 식별 미확정」 with the candidate in the tooltip only — never the candidate\'s FDV', () => {
     const v: BinanceCoachView = {
