@@ -9,11 +9,11 @@
 :root:root, :root:root body, :root:root body :is(.topbar, .rail) {
   color-scheme: dark;
   --frame: #080b10; --frame-raised: #121821;
-  --frame-ink: #e8edf3; --frame-muted: #a6b0bd; --frame-faint: #8a94a3;
+  --frame-ink: #e8edf3; --frame-muted: #adb7c3; --frame-faint: #8a94a3;
   --bg: #0c1117; --bg-raised: #121821; --sidebar: #080b10; --panel: #121821;
   --hover: rgba(232, 237, 243, .05); --selected: rgba(232, 237, 243, .09);
   --line: rgba(232, 237, 243, .08); --line-strong: rgba(232, 237, 243, .14); --track: rgba(232, 237, 243, .1);
-  --fg: #e8edf3; --fg-strong: #f4f7fa; --muted: #a6b0bd; --faint: #8a94a3;
+  --fg: #e8edf3; --fg-strong: #f4f7fa; --muted: #adb7c3; --faint: #8a94a3;
   --accent: #5c9dff; --accent-fg: #06101f; --accent-soft: rgba(92, 157, 255, .14); --link: #5c9dff;
   --ok: #3fbf87; --warn: #e8a93a; --danger: #f0646a; --danger-soft: rgba(240, 100, 106, .14);
   --hub-ok: var(--ok); --hub-warn: var(--warn); --hub-bad: var(--danger); --hub-info: var(--link);
