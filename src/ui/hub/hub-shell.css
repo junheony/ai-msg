@@ -120,6 +120,17 @@
 .rail-ico svg { width: 20px; height: 20px; }
 .rail-ico .hub-dot { right: -4px; top: -2px; width: 7px; height: 7px; box-shadow: 0 0 0 2px var(--sidebar); }
 .rail-btn.on .rail-ico .hub-dot { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, var(--sidebar)); }
+/* 메뉴 중복 제거 (2026-11-16): the 개요 bot rail's ring moved here — a 2px ring just outside the 18px tab icon, the same states
+   (작업 중 spins its top arc, 정하실 일 breathes amber, 장애 red, 주의 amber); a resting tab has no ring, the dot stays as before */
+.rail-ico[data-ring] svg { width: 18px; height: 18px; }
+.rail-ico[data-ring]::before { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid transparent; pointer-events: none; }
+.rail-ico[data-ring='warn']::before { border-color: var(--warn); opacity: .7; }
+.rail-ico[data-ring='down']::before { border-color: var(--danger); }
+.rail-ico[data-ring='work']::before { border-color: color-mix(in srgb, var(--hud-primary) 22%, transparent); border-top-color: var(--hud-primary); animation: rail-spin var(--hud-spin) linear infinite; } /* HUD 예외: 작업 중일 때만 */
+.rail-ico[data-ring='wait']::before { border-color: var(--warn); animation: rail-breathe var(--hud-breathe) ease infinite; } /* HUD 예외: 결정 대기일 때만 */
+@keyframes rail-spin { to { transform: rotate(360deg); } }
+@keyframes rail-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .rail-ico[data-ring]::before { animation: none !important; } }
 
 @media (max-width: 720px) {
   .hub-page { padding: 0 16px 40px; }

@@ -1,0 +1,106 @@
+// @vitest-environment jsdom
+// 메뉴 중복 제거 (2026-11-16 P0): the 개요 rail lists only the working bots (max 4, +N 대기), hides when nobody works, and the
+// sidebar / tab bar icons carry the rings the rail used to.
+import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { HUB_MODE_IDS, type HubMode, type HubModeId, type HubStatus } from '../../shared/hub-types';
+import { botsOf, isLive, liveBotsOf, LIVE_SHOWN, type BotView } from './hud';
+import { clipLine, LiveRail, LIVE_LINE_MAX } from './HudParts';
+import { HubRail } from './HubRail';
+import { FRESH_MS, liveOf, publishLive, resetLive } from './liveRings';
+
+afterEach(() => { cleanup(); resetLive(); });
+
+const T = '2026-11-16T03:00:00Z';
+const mode = (id: HubModeId, o: Partial<HubMode> = {}): HubMode => ({ id, name: id, state: 'ok', lastActivity: null, metrics: {}, alerts: [], links: [], sources: [], ...o });
+const mv = (m: HubModeId, text: string, at = T, runId = `jobs:${m}-${text}`) => ({ mode: m, text, movedAt: at, runId });
+
+describe('liveBotsOf', () => {
+  it('keeps only working bots, worst first; the rest are counted as resting', () => {
+    const modes = HUB_MODE_IDS.map((id) => mode(id, id === 'ops' ? { state: 'down', alerts: [{ level: 'bad', text: '서비스가 꺼졌어요' }] } : id === 'nexus' ? { state: 'warn' } : {}));
+    const moving = [mv('quant', '전략 비교'), mv('quant', '더 새 작업', '2026-11-16T03:05:00Z'), mv('msg', '메뉴 정리')];
+    const bots = botsOf(modes, moving, [{ item: { mode: 'video' } } as never]);
+    const { live, idle } = liveBotsOf(bots, modes, moving);
+    expect(live.map((b) => b.id)).toEqual(['ops', 'video', 'msg', 'quant', 'nexus']);
+    expect(live.every((b) => isLive(b.state))).toBe(true);
+    expect(live.length + idle).toBe(HUB_MODE_IDS.length);
+    const by = Object.fromEntries(live.map((b) => [b.id, b]));
+    expect(by.quant!.line).toBe('더 새 작업'); // the newest moving run
+    expect(by.video!.line).toBe('결정 기다림'); // the count is the headline's
+    expect(by.ops!.line).toBe('서비스가 꺼졌어요');
+    expect(by.nexus!.line).toBe('살펴볼 게 있어요'); // no alert text: a plain word, nothing invented
+  });
+
+  it('a technical alert is not shown as the line', () => {
+    const modes = [mode('ops', { state: 'down', alerts: [{ level: 'bad', text: 'ECONNREFUSED 127.0.0.1:8783' }] })];
+    const { live } = liveBotsOf(botsOf(modes, [], []), modes, [], (t) => (/ECONN/.test(t) ? null : t));
+    expect(live[0]!.line).toBe('멈춰 있어요');
+  });
+});
+
+const bot = (id: HubModeId, state: BotView['state'], line = state === 'wait' ? '결정 기다림' : `${id} 하는 일`): ReturnType<typeof liveBotsOf>['live'][number] => ({ id, state, work: state === 'work' ? 1 : 0, wait: state === 'wait' ? 1 : 0, line, runId: null });
+
+describe('LiveRail', () => {
+  it('nobody working → no rail at all', () => {
+    const { container } = render(<LiveRail live={[]} idle={9} />);
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('shows at most four cells, then +N 일하는 중 and +N 대기; the 390 line counts the same set', () => {
+    const live = (['msg', 'nexus', 'trading', 'video', 'game', 'ops'] as const).map((id) => bot(id, 'work'));
+    render(<LiveRail live={live} idle={3} />);
+    const cells = within(screen.getByTestId('hud-live-bots')).getAllByRole('listitem');
+    expect(cells).toHaveLength(LIVE_SHOWN);
+    expect(screen.getByTestId('hud-live-more').textContent).toBe('+2 일하는 중');
+    expect(screen.getByTestId('hud-live-idle').textContent).toBe('+3 대기');
+    expect(screen.getByTestId('hud-live-sum').textContent).toBe('일하는 봇 6 · 대기 3');
+    // no menu: nothing in the rail moves to a tab
+    expect(within(screen.getByTestId('hud-live-bots')).queryAllByRole('button')).toHaveLength(0);
+  });
+
+  it('cuts a long line in the cell (whole line in the title), never in the sheet', () => {
+    const long = '텔레그램 탭 작업을 최신 본선 위로 다시 올리기';
+    render(<LiveRail live={[bot('msg', 'work', long)]} idle={8} />);
+    const cell = within(screen.getByTestId('hud-live-bots')).getByRole('listitem');
+    expect(cell.querySelector('.bot-line')!.textContent).toBe(clipLine(long));
+    expect([...clipLine(long)].length).toBeLessThanOrEqual(LIVE_LINE_MAX + 1);
+    expect(cell.getAttribute('title')).toContain(long);
+    expect(screen.queryByTestId('hud-live-idle')!.textContent).toBe('+8 대기');
+  });
+
+  it('390: the line opens a sheet with every working bot; Escape closes it', () => {
+    const live = (['msg', 'nexus', 'trading', 'video', 'game'] as const).map((id) => bot(id, id === 'game' ? 'wait' : 'work'));
+    render(<LiveRail live={live} idle={4} />);
+    fireEvent.click(screen.getByTestId('hud-live-sum'));
+    const dlg = screen.getByRole('dialog');
+    expect(within(dlg).getAllByRole('listitem')).toHaveLength(5);
+    expect(within(dlg).getByText('결정 기다림', { exact: false })).toBeTruthy();
+    expect(document.activeElement).toBe(within(dlg).getByRole('button', { name: '닫기' }));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('sidebar / tab bar rings', () => {
+  const status = { modes: HUB_MODE_IDS.map((id) => mode(id, id === 'ops' ? { state: 'down' } : {})) } as unknown as HubStatus;
+  const ring = (id: string) => document.querySelector(`.rail-btn[data-mode="${id}"] .rail-ico`)!.getAttribute('data-ring');
+
+  it('carries 작업 중 / 정하실 일 from the 개요 and 장애 from the status; resting tabs have no ring', () => {
+    render(<HubRail mode="home" status={status} onChange={() => {}} mac={false} />);
+    expect(ring('ops')).toBe('down');
+    expect(ring('quant')).toBeNull();
+    act(() => publishLive({ quant: { work: 2, wait: 0 }, video: { work: 0, wait: 1 }, yapping: { work: 1, wait: 0 } }));
+    expect(ring('quant')).toBe('work');
+    expect(ring('video')).toBe('wait');
+    expect(ring('x')).toBe('work');
+    expect(ring('telegram')).toBe('work');
+    expect(ring('home')).toBeNull();
+    expect(screen.getByRole('button', { name: /QUANT · .*작업 중 2/ })).toBeTruthy();
+  });
+
+  it('an old reading is dropped, so a ring never spins on stale counts', () => {
+    publishLive({ quant: { work: 1, wait: 0 } }, 1000);
+    expect(liveOf('quant', 1000 + FRESH_MS - 1).work).toBe(1);
+    expect(liveOf('quant', 1000 + FRESH_MS + 1).work).toBe(0);
+  });
+});

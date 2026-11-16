@@ -1,20 +1,38 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { HubGame, HubMode, HubModeId } from '../../shared/hub-types';
 import { isTechnical, plain } from './plain';
 import { relTime } from './time';
 import type { DecideHeld } from './briefing';
+import { humanize, modeLabel } from './briefing';
 import { CtlConfirm } from './controls/Confirm';
 import type { ControlsFeed } from './controls/useControls';
 import { onCtlRestarting, RESTARTING_TEXT } from './controls/api';
 import type { ControlsState, RunItem } from './controls/types';
 import { firstShareOf, flowOf, GLANCE_PAST_SHOWN, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, tgSyncOf, type AutoRow, type FlowRow, type OwnerDecide, type PastDecide, type ResultGroup } from './glance';
-import { BOT_LOOK, botsOf, primaryOf, questRestOf, RISK_WORD, tickerOf, topicOf, UNDO, xpRowsOf, type TickRow } from './hud';
-import { DoneGauge, HudStrip, Ic, LiveTicker, TickLine, LoopRing, QuestRest, SHARE_ICON, StreakChip, XpBars, BotGlyph } from './HudParts';
+import { BOT_LOOK, botsOf, LIVE_SHOWN, liveBotsOf, primaryOf, questRestOf, RISK_WORD, tickerOf, topicOf, UNDO, xpRowsOf, type TickRow } from './hud';
+import { DoneGauge, LiveRail, Ic, LiveTicker, TickLine, LoopRing, QuestRest, SHARE_ICON, StreakChip, XpBars, BotGlyph } from './HudParts';
 import { hubModeOf } from '../../shared/run-hub-mode';
 import { consequenceOf, type Consequence } from '../../shared/consequence';
 import { tallyOf } from '../../shared/health-view';
 import './glance.css';
 import './hud.css';
+import { publishLive } from './liveRings';
+
+/** The 390 layout (hud.css max-width 760px): 시키기 moves into the top head line. */
+const PHONE_Q = '(max-width: 760px)';
+const phoneMq = () => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(PHONE_Q) : null);
+function usePhone(): boolean {
+  const [on, setOn] = useState(() => !!phoneMq()?.matches);
+  useEffect(() => {
+    const mq = phoneMq();
+    if (!mq?.addEventListener) return;
+    const f = () => setOn(mq.matches);
+    mq.addEventListener('change', f);
+    return () => mq.removeEventListener('change', f);
+  }, []);
+  return on;
+}
 
 /** Rows shown in 진행 중 before the fold. */
 const MOVING_SHOWN = 3;
@@ -60,8 +78,17 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
   const resultN = results.reduce((n, g) => n + g.rows.length, 0);
   const say = glanceHeadline({ decide: decide ? decide.items.length : null, first: decide ? firstShareOf(decide.items) : null, stalled: flow.stalled.length, results: resultN, moving: flow.moving.length });
   const bots = useMemo(() => botsOf(modes, flow.moving, decide?.items ?? []), [modes, flow.moving, decide]);
+  const live = useMemo(() => liveBotsOf(bots, modes, flow.moving, (t, id) => { const h = humanize(t, modeLabel(id)); return h && !isTechnical(h) ? h : null; }), [bots, modes, flow.moving]);
+  // the sidebar / tab bar icons carry these rings now (liveRings.ts); runs not read yet = nothing published
+  useEffect(() => { if (runs) publishLive(Object.fromEntries(bots.map((b) => [b.id, { work: b.work, wait: b.wait }]))); }, [bots, runs]);
   const rest = useMemo(() => questRestOf(decide?.items ?? []), [decide]);
-  const ticks = useMemo(() => tickerOf(results, flow), [results, flow]);
+  // a run the rail already names (its bot's 하는 일) is not repeated as a 하는 중 line in the feed (dup-content)
+  const railRuns = useMemo(() => new Set(live.live.slice(0, LIVE_SHOWN).flatMap((b) => (b.runId ? [`m:${b.runId}`] : []))), [live]);
+  const ticks = useMemo(() => tickerOf(results, flow).filter((t) => !railRuns.has(t.key)), [results, flow, railRuns]);
+  const ticksAll = useMemo(() => tickerOf(results, flow), [results, flow]);
+  const phone = usePhone();
+  const [head, setHead] = useState<Element | null>(null);
+  useEffect(() => { setHead(document.querySelector('[data-testid="hub-head"]')); }, []);
   const xpRows = useMemo(() => xpRowsOf(results, (id: HubModeId) => st?.modes[id]?.doneTotal), [results, st]);
   const [restOpen, setRestOpen] = useState(false);
   const openTick = (r: TickRow) => { if (r.verb === '끝냄') onReport(r.key.slice(2)); else setMore(true); };
@@ -224,11 +251,15 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
     <li key={d.item.id} title={`${d.text} — ${d.reason}`}><span className="gl-past-t">{d.text}</span><span className="gl-at"> · {relTime(d.item.createdAt, now)}</span><span className="gl-quiet"> · {d.reason}</span></li>
   );
 
+  const askBtn = api?.ask && st ? <button type="button" className="hud-btn ghost hud-ask-btn" data-testid="hud-ask" aria-label="시키기" title="한 줄로 시키기" aria-expanded={askOpen} aria-controls="gl-ask" onClick={() => setAskOpen(!askOpen)}><Ic n="send" /><span aria-hidden="true">시키기</span></button> : null;
+
   return (
     <section className="gl hud" data-testid="ov-glance" aria-labelledby="gl-say">
-      <HudStrip bots={bots} onOpen={(m) => onOpenMode?.(m)} ask={api?.ask && st ? <button type="button" className="hud-btn ghost hud-ask-btn" aria-expanded={askOpen} onClick={() => setAskOpen(!askOpen)}><Ic n="send" /><span>시키기</span></button> : null} />
+      <LiveRail live={live.live} idle={live.idle} />
+      {/* 시키기 (2026-11-16 P0-4): 1440 right of the conclusion; 390 a 44px icon at the right of the top head line */}
+      <div className="gl-sayrow"><h1 id="gl-say" className="gl-say" data-testid="gl-say">{say}</h1>{stamp}{askBtn && !(phone && head) && askBtn}</div>
+      {askBtn && phone && head && createPortal(askBtn, head)}
       {askOpen && api?.ask && st && <AskBox ask={api.ask} onDone={(t) => { setAskOpen(false); done(t); }} />}
-      <div className="gl-sayrow"><h1 id="gl-say" className="gl-say" data-testid="gl-say">{say}</h1>{stamp}</div>
 
       <div className="gl-decide hud-quests" data-testid="gl-decide" aria-label="오너 결정 필요">
         {!decide ? <p className="gl-quiet">승인 요청을 읽지 못했어요.</p> : (
@@ -294,7 +325,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
         </p>
       )}
       {/* 390: the live feed's newest lines, one at a time, right under the cards (the 4-line feed below is 1440's) */}
-      <TickLine rows={ticks} now={now} onOpen={openTick} />
+      <TickLine rows={ticksAll} now={now} onOpen={openTick} />
       {toast && <p className="hud-toast" role="status" data-testid="hud-toast"><Ic n="xp" />{toast}</p>}
       {note && <p className={`gl-note ${note.tone}`} role={note.tone === 'bad' ? 'alert' : 'status'}>{note.text}</p>}
 
@@ -392,7 +423,7 @@ function AskBox({ ask, onDone }: { ask: (text: string) => Promise<{ say: string;
     finally { setBusy(false); }
   };
   return (
-    <form className="gl-ask" onSubmit={(e) => void submit(e)} data-testid="gl-ask">
+    <form className="gl-ask" id="gl-ask" onSubmit={(e) => void submit(e)} data-testid="gl-ask">
       <label htmlFor="gl-ask-in">바로 시키기</label>
       <input id="gl-ask-in" type="text" value={text} maxLength={500} placeholder="한 줄로 적으면 맞는 탭에 작업으로 넘겨요" onChange={(e) => setText(e.target.value)} disabled={busy} />
       <button type="submit" className="cb-btn solid" disabled={busy || !text.trim()}>{busy ? '보내는 중…' : '시키기'}</button>

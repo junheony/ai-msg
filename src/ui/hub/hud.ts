@@ -50,6 +50,34 @@ export function botsOf(modes: readonly HubMode[], moving: readonly (Pick<FlowRow
   });
 }
 
+/* ───────── 지금 일하는 봇 (메뉴 중복 제거, 2026-11-16) ───────── */
+
+/** The rail is no menu any more (tabs live in the sidebar / tab bar): only the bots at work or needing a look, at most four. */
+export const LIVE_SHOWN = 4;
+/** A bot counts as working when it is down, waits on the owner, has a moving run, or warns; ok / held bots rest. */
+const LIVE_ORDER: Readonly<Record<RingState, number>> = { down: 0, wait: 1, work: 2, warn: 3, ok: 9, hold: 9 };
+export const isLive = (s: RingState): boolean => LIVE_ORDER[s] < 9;
+
+export interface LiveBot extends BotView { line: string; runId: string | null }
+
+/**
+ * The working bots, worst first (장애 → 정하실 일 → 작업 중 → 주의, hub order inside each), and how many rest. `line` is what
+ * it is doing, from real rows only: the newest moving run's text, 결정 기다림, the first alert — never made up.
+ */
+export function liveBotsOf(bots: readonly BotView[], modes: readonly Pick<HubMode, 'id' | 'alerts'>[], moving: readonly Pick<FlowRow, 'mode' | 'text' | 'movedAt' | 'runId'>[], say: (t: string, id: HubModeId) => string | null = (t) => t): { live: LiveBot[]; idle: number } {
+  const live = bots.filter((b) => isLive(b.state)).map((b): LiveBot => {
+    const run = moving.filter((r) => r.mode === b.id).sort((x, y) => (y.movedAt ?? '').localeCompare(x.movedAt ?? ''))[0];
+    const alert = modes.find((m) => m.id === b.id)?.alerts?.[0]?.text;
+    // a waiting bot says so in two words: the 정하실 일 count is the headline's, not repeated here
+    const line = run && b.state !== 'down' ? run.text
+      : b.state === 'wait' ? '결정 기다림'
+        : (alert && say(alert, b.id)) || (b.state === 'down' ? '멈춰 있어요' : '살펴볼 게 있어요');
+    return { ...b, line, runId: run?.runId ?? null };
+  });
+  live.sort((a, b) => LIVE_ORDER[a.state] - LIVE_ORDER[b.state] || HUB_MODE_IDS.indexOf(a.id) - HUB_MODE_IDS.indexOf(b.id));
+  return { live, idle: bots.length - live.length };
+}
+
 /* ───────── 퀘스트 ───────── */
 
 /** 나머지: the decisions after the pinned one, one tile per kind, weightiest kind first (the list is already sorted). */

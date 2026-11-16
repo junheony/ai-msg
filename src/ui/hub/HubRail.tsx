@@ -1,7 +1,10 @@
 import { Fragment, useEffect, useRef } from 'react';
 import type { HubStatus } from '../../shared/hub-types';
 import { HubIcon } from './HubIcons';
-import { modeDigit, modeName, modeShort, shownModes, STATE_LABEL, stateClass, type HubModeKey } from './modes';
+import { modeDigit, modeName, modeShort, serverModeId, shownModes, STATE_LABEL, stateClass, type HubModeKey } from './modes';
+import { HUB_MODE_IDS, type HubModeId } from '../../shared/hub-types';
+import { isLive, ringStateOf, type RingState } from './hud';
+import { liveOf, useLive } from './liveRings';
 import { tr, useLocale } from '../locale';
 
 /** Sets data-more-l / data-more-r on a sideways-scrolling rail while tabs hide past that edge (1px slack for rounding). */
@@ -26,6 +29,8 @@ const GROUP: Partial<Record<HubModeKey, string>> = { home: '작업 공간', nexu
 export function HubRail({ mode, status, onChange, mac, only }: { mode: HubModeKey; status: HubStatus | null; onChange: (m: HubModeKey) => void; mac: boolean; /** 손님: show these tabs only (the server enforces the same list). */ only?: readonly string[] }) {
   const nav = useRef<HTMLElement>(null);
   useLocale();
+  // the 개요's live counts (작업 중 / 정하실 일): the ring the bot rail used to carry sits on the tab icon now (2026-11-16)
+  useLive();
   // The phone tab bar scrolls sideways: keep the current mode's tab in view when the mode changes (⌘n, the switcher).
   // After the new tab's first frame: called during the commit, it forced the whole new page's layout before paint.
   useEffect(() => {
@@ -53,12 +58,16 @@ export function HubRail({ mode, status, onChange, mac, only }: { mode: HubModeKe
         // a mode the owner put on hold (보류) reads dim, no state dot (owner, 2026-11-11)
         const held = !!sm?.paused;
         const digit = modeDigit(i);
+        const bot = (HUB_MODE_IDS as readonly string[]).includes(serverModeId(m.id)) ? serverModeId(m.id) as HubModeId : null;
+        const live = liveOf(bot);
+        const ring: RingState | null = bot ? ringStateOf(status?.modes.find((x) => x.id === bot), live.work, live.wait) : null;
+        const ringWord = ring === 'work' ? `${tr('작업 중')} ${live.work}` : ring === 'wait' ? `${tr('정하실 일')} ${live.wait}` : null;
         return (
           <Fragment key={m.id}>
           {GROUP[m.id] && <span className="rail-group" aria-hidden="true">{tr(GROUP[m.id]!)}</span>}
           <button type="button" className={`rail-btn${on ? ' on' : ''}${held ? ' held' : ''}`} aria-current={on ? 'page' : undefined} data-mode={m.id}
-            aria-label={held ? `${modeName(m)} · ${tr('보류')}` : st ? `${modeName(m)} · ${STATE_LABEL[st]}` : modeName(m)} title={digit === null ? modeName(m) : `${modeName(m)} (${mac ? '⌘' : 'Ctrl+'}${digit})`} onClick={() => onChange(m.id)}>
-            <span className="rail-ico"><HubIcon name={m.icon} size={18} />{st && !held && <i className={`hub-dot ${stateClass(st)}`} />}</span>
+            aria-label={[modeName(m), held ? tr('보류') : st ? STATE_LABEL[st] : null, ringWord].filter(Boolean).join(' · ')} title={digit === null ? modeName(m) : `${modeName(m)} (${mac ? '⌘' : 'Ctrl+'}${digit})`} onClick={() => onChange(m.id)}>
+            <span className="rail-ico" data-ring={ring && isLive(ring) && !held ? ring : undefined}><HubIcon name={m.icon} size={18} />{st && !held && <i className={`hub-dot ${stateClass(st)}`} />}</span>
             <span className="rail-label">{modeShort(m)}{held && <span className="rail-held">{tr('보류')}</span>}</span>
           </button>
           </Fragment>

@@ -11,7 +11,7 @@
 .gl.hud { grid-template-columns: minmax(0, 1fr); margin-top: 8px; padding: 0; border-radius: 0; background: none; box-shadow: none; }
 .gl { gap: 16px; }
 .gl .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
-.gl .ic, .hud-why .ic { flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.gl .ic, .hud-why .ic, .hud-live-sheet .ic, .hud-ask-btn .ic { flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .gl .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .hud-glyph { display: inline-grid; place-items: center; flex: none; color: var(--muted); }
 
@@ -27,7 +27,7 @@
 .gl .icon-btn:hover { background: var(--bubble); color: var(--fg); }
 
 /* ── 1 상태 스트립: 봇 9 ── */
-.hud-strip { display: flex; align-items: center; gap: 16px; min-height: 80px; padding: 4px 16px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+
 .hud-bots { flex: 1; min-width: 0; display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .hud-bot { width: 84px; min-width: 0; }
 .hud-bot > button { position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 0 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
@@ -48,8 +48,23 @@
 @keyframes hud-spin { to { transform: rotate(360deg); } }
 @keyframes hud-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 @keyframes hud-blink { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
+/* 지금 일하는 봇 (메뉴 중복 제거, 2026-11-16 P0): no menu here — 4 cells at most (avatar 32 + ring, name 13/600, the job in one
+   13px line), then 「+N 대기」. The tab icons carry the rings for moving between tabs. */
+.hud-live { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 8px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+.hud-live .hud-bots { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.hud-live .hud-bot { width: auto; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 4px 8px 4px 4px; }
+.hud-live .hud-bot .av { flex: none; width: 32px; height: 32px; }
+.hud-live .hud-bot .av-core { width: 26px; height: 26px; }
+.hud-live .bot-txt { min-width: 0; display: flex; flex-direction: column; }
+.hud-live .bot-name { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud-live .bot-line { font-size: 13px; line-height: 18px; color: var(--hud-rail-line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud-live-chips { flex: none; display: flex; gap: 6px; }
+.hud-live-chip { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: 14px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+.hud-live-chip.idle { color: var(--faint); }
+.hud-live-sum { display: none; }
+.hud-live-sheet { display: none; }
 .hud-ask-btn { flex: none; height: 36px; }
-.hud-strip + .gl-ask { margin-top: -4px; }
+.gl-sayrow + .gl-ask { margin-top: -4px; }
 
 /* ── 2 결론 + 시각 · 새로고침 ── */
 .gl-sayrow { display: flex; align-items: center; gap: 12px; min-width: 0; margin: 8px 0 0; }
@@ -173,7 +188,16 @@
 /* 「▸ 자세히」 sits at the right end of the feed's title line (P2-1); on 1440 it stands in for the fold's own summary */
 .hud-ticker .tk-more { margin-left: auto; padding: 2px 4px; border: 0; border-radius: 4px; background: none; font: inherit; font-size: 13px; line-height: 18px; color: var(--muted); cursor: pointer; }
 .hud-ticker .tk-more:hover { color: var(--fg); background: var(--panel); }
-@media (min-width: 761px) { .gl-more > summary { display: none; } .hud-ticker .tk-list { min-height: 144px; } }
+/* 1440 (2026-11-16 P2): the status chip and the time are fixed 96px columns, the line takes the rest; the feed is as tall as
+   its rows and the grid row stretches it to the XP list's bottom edge */
+@media (min-width: 761px) {
+  .gl-more > summary { display: none; }
+  .hud-bottom { align-items: stretch; }
+  .hud-ticker .tk-row > button { display: grid; grid-template-columns: auto minmax(0, 1fr) 96px 96px; }
+  .hud-ticker .tk-row > button:has(> .who) { grid-template-columns: auto auto minmax(0, 1fr) 96px 96px; }
+  .hud-ticker .tk-row .who { max-width: 120px; }
+  .hud-ticker .tk-row .verb, .hud-ticker .tk-row .tk-time { width: 96px; text-align: right; }
+}
 .hud-ticker .live i { width: 6px; height: 6px; border-radius: 50%; background: var(--hud-primary); }
 .tk-list { margin: 0; padding: 0; list-style: none; overflow: hidden; }
 .tk-row > button { width: 100%; height: 36px; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 12px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -211,6 +235,13 @@
 .ov-leak-fold > summary h2 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; color: var(--fg-strong); }
 .ov-leak-n { font-size: 14px; line-height: 22px; color: var(--muted); }
 .ov-leak-n b { font-size: 16px; font-weight: 700; color: var(--hud-leak-n); }
+/* 지난 N (2026-11-16 P2): the 24-hour-old boss / audit lines, a grey chip at the right of the title line */
+.ov-old-chip { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 0; border-radius: 14px; background: var(--bubble); color: var(--faint); font: inherit; font-size: 13px; line-height: 18px; cursor: pointer; }
+.ov-old-chip b { font-weight: 600; color: var(--muted); }
+.ov-old-chip:hover, .ov-old-chip[aria-expanded='true'] { color: var(--muted); }
+.ov-old-chip + svg { margin-left: 4px !important; }
+.ov-weekly-old-lines { margin: 0 0 12px; }
+.ov-weekly-old-lines .ov-old-h { margin: 0 0 2px; font-size: 13px; line-height: 18px; color: var(--faint); }
 .ov-leak-fold > summary svg { margin-left: auto; color: var(--muted); transition: transform var(--hud-tick) var(--hud-ease); }
 .ov-leak-fold[open] > summary { border-bottom: 1px solid var(--line); }
 .ov-leak-fold[open] > summary svg { transform: rotate(90deg); }
@@ -221,18 +252,26 @@
 /* ── 390 ── */
 @media (max-width: 760px) {
   .gl { gap: 12px; }
-  /* 2차 P0-1: the rail scrolls sideways (40px avatars, 12px apart, names 12px); 시키기 stays pinned at the right */
-  .hud-strip { min-height: 0; padding: 4px 8px 4px 4px; gap: 8px; }
-  .hud-bots { gap: 12px; justify-content: flex-start; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; padding: 0 4px; }
-  /* P2-3 (2026-11-16): a 24px fade (#070b10 → clear) over the right end while more bots sit past it; taps go through */
-  .hud-bots[data-more-r]::after { content: ""; position: sticky; right: 0; flex: none; align-self: stretch; width: 24px; margin-left: -36px; background: linear-gradient(to left, var(--hud-bg-deep), transparent); pointer-events: none; }
-  .hud-bots::-webkit-scrollbar { display: none; }
-  .hud-bot { width: 52px; flex: none; scroll-snap-align: start; }
-  .hud-bot > button { min-height: 72px; padding: 2px 0 6px; gap: 2px; }
-  .hud-bot .bot-name { display: block; font-size: 12px; line-height: 16px; }
-  .hud-bot .av { width: 46px; height: 46px; }
-  .hud-bot .av-core { width: 40px; height: 40px; }
-  .hud-ask-btn { width: 44px; height: 44px; padding: 0; }
+  /* 메뉴 중복 제거 P0-3: one 48px line 「일하는 봇 2 · 대기 6 ›」; the sheet lists every working bot */
+  .hud-live { padding: 0; border: 0; background: none; }
+  .hud-live .hud-bots, .hud-live-chips { display: none; }
+  .hud-live-sum { flex: 1; display: flex; align-items: center; justify-content: space-between; height: 48px; padding: 0 12px 0 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; cursor: pointer; }
+  .hud-live-sum b { font-weight: 700; }
+  .hud-live-sum .ic { color: var(--faint); }
+  .hud-live-sheet { display: block; position: fixed; inset: 0; z-index: 60; }
+  .hud-live-sheet .sheet-back { position: absolute; inset: 0; background: color-mix(in srgb, var(--hud-bg-deep) 72%, transparent); }
+  .hud-live-sheet .sheet-box { position: absolute; left: 0; right: 0; bottom: 0; max-height: 72vh; overflow-y: auto; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: 14px 14px 0 0; background: var(--bg); box-shadow: 0 -1px 0 var(--line); }
+  .hud-live-sheet .sheet-h { display: flex; align-items: center; justify-content: space-between; min-height: 48px; margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; color: var(--fg); }
+  .hud-live-sheet .sheet-h .icon-btn { margin: 0 -8px 0 0; }
+  .hud-live-sheet .sheet-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+  .hud-live-sheet .hud-bot { width: auto; display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .hud-live-sheet .hud-bot .av { flex: none; width: 32px; height: 32px; }
+  .hud-live-sheet .hud-bot .av-core { width: 26px; height: 26px; }
+  .hud-live-sheet .bot-txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .hud-live-sheet .bot-name { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--fg); }
+  .hud-live-sheet .bot-line { font-size: 14px; line-height: 20px; color: var(--hud-rail-line); overflow-wrap: anywhere; }
+  .hud-live-sheet .sheet-idle { margin: 8px 0 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; line-height: 18px; color: var(--faint); }
+  .hub-head .hud-ask-btn { width: 44px; height: 44px; padding: 0; margin-left: auto; pointer-events: auto; color: var(--fg); }
   .hud-ask-btn span { display: none; }
   .gl .gl-say { font-size: 18px; line-height: 26px; }
   .gl-sayrow { margin: 4px 0 0; gap: 4px; }
@@ -286,10 +325,10 @@
   .hud-bottom { grid-template-columns: 1fr; gap: 12px; }
   /* 390: the one-line ticker under the cards carries the feed; the 4-line feed would repeat it */
   .hud-bottom .hud-ticker { display: none; }
-  /* P2-3: the bottom tab bar on the 개요 — the same 24px fade at its right end while tabs sit past it (the shared edge mask
+  /* P2-3: the bottom tab bar on the 개요 — a 32px fade (2026-11-16, was 24) at its right end while tabs sit past it (the shared edge mask
      is off here so the fade itself shows) */
   .body:has(.hub-page.ov) .rail { -webkit-mask-image: none; mask-image: none; }
-  .body:has(.hub-page.ov) .rail[data-more-r]::after { content: ""; position: sticky; right: 0; flex: none; align-self: stretch; width: 24px; margin-left: -24px; background: linear-gradient(to left, var(--hud-bg-deep), transparent); pointer-events: none; }
+  .body:has(.hub-page.ov) .rail[data-more-r]::after { content: ""; position: sticky; right: 0; flex: none; align-self: stretch; width: 32px; margin-left: -32px; background: linear-gradient(to left, var(--hud-bg-deep), transparent); pointer-events: none; }
   /* 390: the live feed is folded to its newest line until tapped */
   .tk-row > button { height: 44px; }
 }

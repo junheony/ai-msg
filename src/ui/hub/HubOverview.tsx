@@ -153,8 +153,9 @@ const hiddenName = (key: string): string => {
   return `${modeLabel(rest) || ''} ${what}`.trim();
 };
 
-function LeakBlock({ leaks, paused, waits, now, act, reportOf, onNext, st }: { leaks: Leak[]; paused: HubMode[]; waits: HoldWait[]; now: number; act: (l: Leak) => { label: string; run?: () => void; link?: boolean }; reportOf: (runId: string | null | undefined) => (() => void) | null; onNext: ((runId: string) => void) | null; st: ControlsState | null }) {
+function LeakBlock({ leaks, paused, waits, now, act, reportOf, onNext, st, old = [] }: { /** 24시간 지난 기록 (boss / audit lines from an earlier day): a grey 「지난 N」 chip on the title line, its lines under it. */ old?: { key: string; line: string; path: string }[]; leaks: Leak[]; paused: HubMode[]; waits: HoldWait[]; now: number; act: (l: Leak) => { label: string; run?: () => void; link?: boolean }; reportOf: (runId: string | null | undefined) => (() => void) | null; onNext: ((runId: string) => void) | null; st: ControlsState | null }) {
   const [all, setAll] = useState(false);
+  const [oldOpen, setOldOpen] = useState(false);
   // the panel's one main button: the top row's first; every other row's buttons are outlined
   const row = (l: Leak, i: number) => {
     const stand = standText(l.since, now);
@@ -210,7 +211,10 @@ function LeakBlock({ leaks, paused, waits, now, act, reportOf, onNext, st }: { l
     <section className="ov-q ov-leaks" aria-labelledby="ov-q-leak" data-testid="ov-leaks">
       {/* designer (나), 2026-11-16: folded to its title line on the 개요 — one 48px row with the real count; a tap opens the list */}
       <details className="ov-leak-fold" data-testid="ov-leak-fold">
-      <summary className="ov-leak-sum" title="급하고 오래된 순"><h2 id="ov-q-leak">시간이 새는 곳</h2>{leaks.length ? <span className="ov-leak-n"><b className="num">{leaks.length}</b>곳</span> : <span className="ov-leak-n zero">없음</span>}<ChevronRightIcon /></summary>
+      <summary className="ov-leak-sum" title="급하고 오래된 순"><h2 id="ov-q-leak">시간이 새는 곳</h2>{leaks.length ? <span className="ov-leak-n"><b className="num">{leaks.length}</b>곳</span> : <span className="ov-leak-n zero">없음</span>}
+        {/* 2026-11-16 P2: the 24-hour-old lines no longer float under the card — one grey chip here; a tap shows them (not the list) */}
+        {old.length > 0 && <button type="button" className="ov-old-chip" data-testid="ov-weekly-old" aria-expanded={oldOpen} aria-controls="ov-weekly-old-lines" title="24시간 지난 기록" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOldOpen((o) => !o); }}>지난 <b className="num">{old.length}</b></button>}
+        <ChevronRightIcon /></summary>
       {leaks.length === 0
         ? <p className="ov-none">새는 곳 없음. 막히거나 반복되는 문제가 보이지 않아요.</p>
         : <ol className="ov-leak-list">{(all ? leaks : leaks.slice(0, LEAK_SHOWN)).map(row)}</ol>}
@@ -229,6 +233,12 @@ function LeakBlock({ leaks, paused, waits, now, act, reportOf, onNext, st }: { l
         </p>
       )}
       </details>
+      {oldOpen && old.length > 0 && (
+        <div className="ov-weekly ov-weekly-old-lines" id="ov-weekly-old-lines" data-testid="ov-weekly-old-lines">
+          <p className="ov-old-h">24시간 지난 기록</p>
+          {old.map((w) => <span key={w.key} title={w.path} className="old" data-old="1">{w.line}</span>)}
+        </div>
+      )}
     </section>
   );
 }
@@ -373,17 +383,11 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
             modes={modes} game={game} onOpenMode={(m) => onOpenMode(m as HubModeKey)}
             stamp={<span className="gl-stamp" title={`${KST.format(now)} 기준${ctl ? '' : ' · 읽기 전용'}`}><time className="num">{HM.format(now)}</time><button type="button" className="gl-reload" onClick={onRefresh} disabled={loading} aria-busy={loading} aria-label="지금 새로고침" title="새로고침"><ReloadIcon /></button></span>} />
           <div className="ov-three ov-rest">
-            <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} waits={st?.waits ?? []} now={now} act={leakAct} reportOf={reportOf} onNext={onNext} st={st} />
+            <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} waits={st?.waits ?? []} now={now} act={leakAct} reportOf={reportOf} onNext={onNext} st={st} old={weeklyOld} />
           </div>
-          {weekly.length > 0 && (
+          {weeklyNew.length > 0 && (
             <div className="ov-weekly" data-testid="ov-weekly">
               {weeklyNew.map((w) => <span key={w.key} title={w.path}>{w.line}</span>)}
-              {weeklyOld.length > 0 && (
-                <details className="ov-more quiet ov-weekly-old" data-testid="ov-weekly-old">
-                  <summary>24시간 지난 기록 {weeklyOld.length}줄</summary>
-                  {weeklyOld.map((w) => <span key={w.key} title={w.path} className="old" data-old="1">{w.line}</span>)}
-                </details>
-              )}
             </div>
           )}
           <details className="sec ov-fold" id="ov-fold-ops" data-testid="ov-fold-ops">

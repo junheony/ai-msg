@@ -100,6 +100,7 @@
    (keys = HUB_MODE_IDS; hud.test.ts checks every one). Used by hud.css only. */
 :root {
   --hud-bg-deep: #070b10;
+  --hud-rail-line: #adb7c3; /* 개요 「지금 일하는 봇」 칸의 하는 일 한 줄 (메뉴 중복 제거, 2026-11-16) */
   --hud-leak-n: #f5b544; /* 개요 「시간이 새는 곳 N곳」 접힌 줄의 숫자 (디자이너 결정 (나), 2026-11-16) */
   --hud-grid: rgba(232, 237, 243, .03);
   --hud-primary: #5c9dff;

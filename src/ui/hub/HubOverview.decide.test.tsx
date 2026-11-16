@@ -222,19 +222,28 @@ describe('한눈에: 게스트', () => {
 });
 
 describe('개요: 지난 날짜 줄', () => {
-  it('a boss / usage-audit line from an earlier day is folded under 24시간 지난 기록; today\'s stays plain', async () => {
+  it('a boss / usage-audit line from an earlier day is a grey 지난 N chip on the 시간이 새는 곳 line; today\'s stays plain', async () => {
     await home(ctlApi([], { weekly: { boss: { at: ago(3 * 24 * 60), line: '보스 11-09 — 반복 실수 3건', path: 'a.md' }, audit: { at: ago(0), line: '사용량 감사 오늘 — 이상 없음', path: 'b.md' } } }));
     const w = await screen.findByTestId('ov-weekly');
-    // older than 24 hours: folded away, closed; today's line stays plain on top
-    const old = within(w).getByTestId('ov-weekly-old') as HTMLDetailsElement;
-    expect(old.open).toBe(false);
-    expect(old.querySelector('summary')!.textContent).toBe('24시간 지난 기록 1줄');
-    const boss = old.querySelector('span')!;
+    // today's line stays plain under the card; the old one is no longer there
+    expect(w.querySelectorAll('span')).toHaveLength(1);
+    const audit = w.querySelector('span')!;
+    expect(audit.getAttribute('data-old')).toBeNull();
+    expect(audit.textContent).toBe('사용량 감사 오늘 — 이상 없음');
+    // older than 24 hours: a chip inside the 시간이 새는 곳 title line, closed until tapped; tapping it does not open the leak list
+    const fold = screen.getByTestId('ov-leak-fold') as HTMLDetailsElement;
+    const chip = within(fold.querySelector('summary')!).getByTestId('ov-weekly-old');
+    expect(chip.textContent).toBe('지난 1');
+    expect(chip.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByTestId('ov-weekly-old-lines')).toBeNull();
+    fireEvent.click(chip);
+    expect(fold.open).toBe(false);
+    const lines = screen.getByTestId('ov-weekly-old-lines');
+    const boss = lines.querySelector('span')!;
     expect(boss.getAttribute('data-old')).toBe('1');
     expect(boss.textContent).toBe('보스 11-09 — 반복 실수 3건');
-    const audit = [...w.children].find((c) => c.tagName === 'SPAN');
-    expect(audit!.getAttribute('data-old')).toBeNull();
-    expect(audit!.textContent).toBe('사용량 감사 오늘 — 이상 없음');
+    // the chip's number and the lines it opens are the same set
+    expect(lines.querySelectorAll('span[data-old]')).toHaveLength(Number(chip.querySelector('b')!.textContent));
   });
 
   it('지난 일 is folded by default: three one-line rows, the rest behind 나머지 N건', async () => {
