@@ -6,7 +6,7 @@ import { autoApproveOf } from '../../shared/auto-approve';
 import { healthViewOf } from '../../shared/health-view';
 import { decideBucketOf } from '../../shared/decide-rule';
 import { cardOf, decideAction, EMPTY_STATE, FD_BAD, judge, parseState, RESTART_COOLDOWN_MS, type ActState, type Facts } from './judge';
-import { drainingSince, redactLine, timedOutJobs } from './probe';
+import { drainingSince, redactLine, timedOutJobs, unserved } from './probe';
 import { sayOf, tallyOf, tick, type WatchDeps } from './watch';
 
 const T0 = Date.parse('2026-11-16T05:00:00Z');
@@ -330,6 +330,13 @@ describe('probe helpers', () => {
     // the signalled pid still serves: under way; another pid serves: the restart is done, served or not in the log yet
     expect(await drainingSince(q, 2)).toBe(Date.parse('2026-11-16T05:01:00.000Z'));
     expect(await drainingSince(q, 3)).toBeNull();
+  });
+  it('unserved: requests from before a signal whose pid is gone are served, later ones still wait', () => {
+    const p = [{ at: 100 }, { at: 200 }, { at: 300 }];
+    expect(unserved(p, { lastSignalAt: 250, signalPid: 7 }, 8)).toEqual([{ at: 300 }]);
+    expect(unserved(p, { lastSignalAt: 250, signalPid: 7 }, 7)).toEqual(p); // the signalled process still runs: under way
+    expect(unserved(p, { lastSignalAt: 250, signalPid: null }, 8)).toEqual(p);
+    expect(unserved(p, { lastSignalAt: 250, signalPid: 7 }, null)).toEqual(p);
   });
   it('redacts token-like runs', () => {
     expect(redactLine(`cookie ${'a'.repeat(64)} x`)).toBe('cookie … x');

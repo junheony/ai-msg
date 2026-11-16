@@ -104,9 +104,20 @@ async function deployPending(home: string, pid: number | null): Promise<Facts['d
     if (!Array.isArray(v)) return null;
     pending = v.filter((r): r is DeployRequest => !!r && typeof r.at === 'number').map((r) => ({ id: String(r.id), by: String(r.by), ref: String(r.ref), at: r.at, ...(r.urgent ? { urgent: true } : {}) }));
   } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return null; pending = []; }
-  const st = JSON.parse(await fs.readFile(path.join(q, 'state.json'), 'utf8').catch(() => '{}')) as { lastSignalAt?: number };
+  const st = JSON.parse(await fs.readFile(path.join(q, 'state.json'), 'utf8').catch(() => '{}')) as { lastSignalAt?: number; signalPid?: number | null };
+  pending = unserved(pending, st, pid);
   const applyAt = scheduleOf(pending, { lastSignalAt: typeof st.lastSignalAt === 'number' ? st.lastSignalAt : 0, signalPid: null }, Date.now()).applyAt;
   return { pending, drainingSince: await drainingSince(q, pid), applyAt };
+}
+
+/**
+ * What the queue still has to restart for. Once ai-msg runs under another pid than the one signalled, the requests from
+ * before that signal were served — the queue drops them only at its next flush (deployQueue.flush, same rule), and until
+ * then they read as 배포 대기 and held the watch's own restart (11-16 15:44 → 15:59).
+ */
+export function unserved<T extends { at: number }>(pending: T[], st: { lastSignalAt?: number; signalPid?: number | null }, pid: number | null): T[] {
+  if (!pid || typeof st.signalPid !== 'number' || st.signalPid === pid || typeof st.lastSignalAt !== 'number') return pending;
+  return pending.filter((r) => r.at > st.lastSignalAt!);
 }
 
 /**
