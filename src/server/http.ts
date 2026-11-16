@@ -331,14 +331,22 @@ function failStatic(res: http.ServerResponse, code: string | undefined, rel: str
 }
 
 /** Stream errors after headers are sent must not escape (2026-10-10: an unhandled 'error' took the process down). */
-function pipeBody(src: NodeJS.ReadableStream, res: http.ServerResponse, label: string): void {
-  pipeline(src, res, (err) => {
-    if (!err) return;
-    const code = errnoOf(err);
-    if (code === 'ERR_STREAM_PREMATURE_CLOSE' || code === 'ECONNRESET' || code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED') return;
-    console.error(`deck http: ${label}`, code ?? (err instanceof Error ? err.message.split('\n')[0] : err));
+export function pipeBody(src: NodeJS.ReadableStream & { destroy?: (e?: Error) => void }, res: http.ServerResponse, label: string): void {
+  // A client that left while we opened the file: pipeline() would throw ERR_STREAM_UNABLE_TO_PIPE and the read stream
+  // (with its file handle) would be dropped unclosed. Close it here instead.
+  if (res.destroyed || res.writableEnded) { src.destroy?.(); return; }
+  try {
+    pipeline(src, res, (err) => {
+      if (!err) return;
+      const code = errnoOf(err);
+      if (code === 'ERR_STREAM_PREMATURE_CLOSE' || code === 'ECONNRESET' || code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED') return;
+      console.error(`deck http: ${label}`, code ?? (err instanceof Error ? err.message.split('\n')[0] : err));
+      if (!res.writableEnded) res.destroy();
+    });
+  } catch {
+    src.destroy?.();
     if (!res.writableEnded) res.destroy();
-  });
+  }
 }
 
 async function serveStatic(uiDir: string, urlPath: string, method: string, res: http.ServerResponse, acceptEncoding?: string | string[]): Promise<void> {
