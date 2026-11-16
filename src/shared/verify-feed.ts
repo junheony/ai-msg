@@ -75,3 +75,22 @@ export function recentDays<T extends Pick<VerifyRecord, 'date'>>(recs: readonly 
 
 /** 적중률 글자: 71% 또는 '—'. */
 export const hitPct = (h: number | null): string => (h === null ? '—' : `${Math.round(h * 100)}%`);
+
+export interface AuthorStats extends VerifyStats { author: string }
+/** 출처 없는 레코드의 묶음 이름. */
+export const NO_AUTHOR = '(출처 없음)';
+
+/**
+ * 출처(작성자)별 적중률 — 헤드라인과 같은 records 에서 나눠 센다. 합계(total·맞음·틀림…)는 verifyStats(records) 와 같다.
+ * 판정 수 많은 순, 같으면 이름순.
+ */
+export function byAuthor(recs: readonly Pick<VerifyRecord, 'verdict' | 'action' | 'source'>[]): AuthorStats[] {
+  const groups = new Map<string, Pick<VerifyRecord, 'verdict' | 'action'>[]>();
+  for (const r of recs) {
+    const a = r.source?.author?.trim() || NO_AUTHOR;
+    const g = groups.get(a);
+    if (g) g.push(r); else groups.set(a, [r]);
+  }
+  return [...groups].map(([author, g]) => ({ author, ...verifyStats(g) }))
+    .sort((x, y) => y.total - x.total || x.author.localeCompare(y.author));
+}

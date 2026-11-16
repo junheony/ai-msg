@@ -2,7 +2,7 @@
 /** 홈 > 주장 검증 — 빈 원장은 조용한 한 줄, 판정이 있으면 적중률 한 줄 · 미등록 줄(헤드라인 바로 아래) · 최근 8건 + 더 보기. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { recentDays, verifyStats, type Verdict, type VerifyFeedView, type VerifyRecord } from '../../shared/verify-feed';
+import { byAuthor, NO_AUTHOR, recentDays, verifyStats, type Verdict, type VerifyFeedView, type VerifyRecord } from '../../shared/verify-feed';
 import { VerifySec, VerifyView, VERIFY_FIRST } from './VerifySec';
 
 const NOW = Date.parse('2026-11-16T10:30:00+09:00');
@@ -97,5 +97,37 @@ describe('VerifySec', () => {
     await waitFor(() => expect(f).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 0));
     expect(container.querySelector('[data-testid="nx-verify"]')).toBeNull();
+  });
+});
+
+describe('출처별 적중률', () => {
+  const mixed = records.map((r, i) => (i % 3 === 0 ? { ...r, source: { ...r.source, author: '@other_kol_with_a_really_long_handle_name' } } : i === 4 ? { ...r, source: { ...r.source, author: null } } : r));
+
+  it('byAuthor 합 = 헤드라인(verifyStats) — 같은 records 에서', () => {
+    const all = verifyStats(mixed);
+    const rows = byAuthor(mixed);
+    expect(rows.map((a) => a.author)).toEqual(['@0xNoxxx', '@other_kol_with_a_really_long_handle_name', NO_AUTHOR]);
+    expect(rows.reduce((n, a) => n + a.total, 0)).toBe(all.total);
+    for (const v of ['맞음', '틀림', '일부', '미확인'] as Verdict[]) expect(rows.reduce((n, a) => n + a.counts[v], 0)).toBe(all.counts[v]);
+    expect(rows.reduce((n, a) => n + a.decided, 0)).toBe(all.decided);
+  });
+
+  it('출처 하나: 표 없이 헤드라인에 출처 이름만(적중률 두 번 안 보임)', () => {
+    render(<VerifyView v={view()} now={NOW} />);
+    expect(screen.queryByTestId('nx-verify-authors')).toBeNull();
+    expect(screen.getByTestId('nx-verify-src1').textContent).toBe('출처 @0xNoxxx');
+    expect(screen.getByTestId('nx-verify').textContent!.match(/67%/g)).toHaveLength(1);
+  });
+
+  it('출처 둘 이상: 표 행 수 = 출처 수, 행 숫자 합 = 헤드라인 맞음/틀림', () => {
+    render(<VerifyView v={view({ records: mixed })} now={NOW} />);
+    expect(screen.queryByTestId('nx-verify-src1')).toBeNull();
+    const rows = screen.getAllByTestId('nx-verify-author');
+    expect(rows).toHaveLength(3);
+    const s = verifyStats(mixed);
+    let ok = 0, bad = 0;
+    for (const tr of rows) { const [o, b] = tr.querySelectorAll('td')[1]!.textContent!.split('/').map(Number); ok += o!; bad += b!; }
+    expect([ok, bad]).toEqual([s.counts['맞음'], s.counts['틀림']]);
+    expect(screen.getByTestId('nx-verify-head').textContent).toContain(`맞음 ${s.counts['맞음']} / 틀림 ${s.counts['틀림']}`);
   });
 });
