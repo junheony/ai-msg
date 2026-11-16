@@ -65,10 +65,11 @@ describe('HubPage template', () => {
     render(<HubPage modeKey={'quant' as never} mode={{ ...base, id: 'quant' as const, alerts: [], page: { headline: '결론 한 문장', decision: '정하실 일 없음', kpis: [], sections: [old] as never } }} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} {...quiet} />);
     const cards = screen.getAllByTestId('quant-report-cards');
     expect(cards).toHaveLength(1);
-    const fold = cards[0].closest('details')!;
+    const card = cards[0]!;
+    const fold = card.closest('details')!;
     expect(fold.textContent).toContain('지난 자료');
     expect(fold.hasAttribute('open')).toBe(false);
-    expect(screen.getByTestId('hub-lead').compareDocumentPosition(cards[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId('hub-lead').compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
   it('QUANT: 친구 봇 표에 카드 자료(bots)가 있으면 카드만 그린다 — 같은 봇을 표와 카드로 두 번 보이지 않게', () => {
     const base = mode('ops');
