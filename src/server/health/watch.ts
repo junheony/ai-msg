@@ -60,6 +60,17 @@ async function appendCapped(file: string, line: string, max = HISTORY_MAX) {
   await fs.appendFile(file, line, { mode: 0o600 });
 }
 
+/** `msg-health ack-jobs`: the jobs the last tick listed (its 서버 작업 raw), marked as looked at now, merged into the old
+ *  acks. Old timed-out / stalled jobs otherwise keep the whole watch at 주의 and bury a new warning. */
+export function ackJobsOf(latest: Pick<Latest, 'checks'> | null, old: Record<string, number>, now: number): Record<string, number> {
+  const raw = latest?.checks.find((c) => c.id === 'jobs')?.raw ?? '';
+  const out = { ...old };
+  for (const m of raw.matchAll(/^(?:timeout·no REPORT|stalled) (\S+)$/gm)) if (m[1]) out[m[1]] = now;
+  // a week is long past the probes' own one-day window
+  for (const [k, at] of Object.entries(out)) if (now - at > 7 * 86_400_000) delete out[k];
+  return out;
+}
+
 /** The 개요's one line: the non-ok checks, worst first, else 「모두 정상」. */
 export function sayOf(j: Judged): string {
   const bad = [...j.checks.filter((c) => c.level === 'bad'), ...j.checks.filter((c) => c.level === 'warn')];

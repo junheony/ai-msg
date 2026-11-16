@@ -31,6 +31,8 @@ export interface ProbeOpts {
   now?: () => number;
   /** false: skip the two data reads this tick (they timed out last time; a slow server keeps computing an abandoned one). */
   data?: boolean;
+  /** Jobs a person already looked at (ack-jobs.json): hidden from the 서버 작업 check until they run again. */
+  acked?: Record<string, number>;
 }
 
 async function cookie(home: string): Promise<string | null> {
@@ -138,7 +140,8 @@ export async function drainingSince(queueDir: string, pid: number | null = null)
 }
 
 /** ~/jobs/* that ended on ask-claude's 시간 초과 in the last day without a REPORT.md. */
-export async function timedOutJobs(home: string, now: number): Promise<string[] | null> {
+/** acked: name/run id → when a person (or `msg-health ack-jobs`) looked at it; a job is hidden only if it has not run since. */
+export async function timedOutJobs(home: string, now: number, acked: Record<string, number> = {}): Promise<string[] | null> {
   const dir = path.join(home, 'jobs');
   let names: string[];
   try { names = await fs.readdir(dir); } catch { return null; }
@@ -146,7 +149,7 @@ export async function timedOutJobs(home: string, now: number): Promise<string[] 
   await Promise.all(names.map(async (n) => {
     const log = path.join(dir, n, 'run.log');
     const st = await fs.stat(log).catch(() => null);
-    if (!st || now - st.mtimeMs > 86_400_000) return;
+    if (!st || now - st.mtimeMs > 86_400_000 || (acked[n] ?? 0) >= st.mtimeMs) return;
     const fh = await fs.open(log, 'r').catch(() => null);
     if (!fh) return;
     let tail = '';
@@ -198,7 +201,7 @@ export async function probe(o: ProbeOpts): Promise<Probed> {
   const [state, runs, fd, rss, jr, dep, tj, dk, tm] = await Promise.all([
     o.data === false ? SKIP : get(`${base}/api/hub/ctl/state`, 25_000, h), o.data === false ? SKIP : get(`${base}/api/hub/ctl/runs`, 25_000, h),
     sd.pid ? fdCount(sd.pid) : null, sd.pid ? rssKb(sd.pid) : null,
-    journal5(unit), deployPending(o.home, sd.pid || null), timedOutJobs(o.home, now()), disk(o.home), timers(),
+    journal5(unit), deployPending(o.home, sd.pid || null), timedOutJobs(o.home, now(), o.acked), disk(o.home), timers(),
   ]);
   const data = (r: typeof state, pick: (j: Record<string, unknown>) => unknown): DataFact => ({ status: r.status, ms: r.ms, ...(r.err ? { err: r.err } : {}), count: ok(r.status) ? countOf(r.body, pick) : null, ...(o.data === false ? { skipped: true } : {}) });
   let ctlState: unknown = null;
@@ -207,7 +210,7 @@ export async function probe(o: ProbeOpts): Promise<Probed> {
   if (ok(runs.status) && runs.body) {
     try {
       const rs = (JSON.parse(runs.body) as { runs?: { id?: string; stalled?: string }[] }).runs ?? [];
-      stalled = rs.filter((r) => r.stalled === 'quiet' && typeof r.id === 'string').map((r) => r.id!);
+      stalled = rs.filter((r) => r.stalled === 'quiet' && typeof r.id === 'string' && !o.acked?.[r.id]).map((r) => r.id!);
     } catch { /* runs unreadable: data check says so */ }
   }
   const strip = ({ body: _b, ...f }: HttpFact & { body: string | null }): HttpFact => f;

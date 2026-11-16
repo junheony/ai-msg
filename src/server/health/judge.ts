@@ -27,6 +27,19 @@ export const RESTART_COOLDOWN_MS = 30 * 60_000;
 export const RECOVERED_MS = 30 * 60_000;
 /** A 위험 nothing can fix by itself (queue busy, ref unknown) goes to the owner after this long. */
 export const OWNER_AFTER_MS = 30 * 60_000;
+/** Our restart still sits in the deploy queue (12-min batch + an autopilot tick that can take 16+ min under load):
+ *  that is the queue being slow, not the restart failing — the card waits this long instead of OWNER_AFTER_MS. */
+export const QUEUE_SLOW_MS = 90 * 60_000;
+/** The only unit this watch may ask to restart. Everything protected is looked at, never restarted. */
+export const RESTART_TARGET = 'ai-msg-bot';
+const PROTECTED = [/^cblabx-/, /^trading-status/, /^go-live-status/, /^hermes-/, /^nexus-engine/, /^fsd-supervisor/, /^T2$/i, /collector/, /^(8771|8783|8792|8793|8830)$/, /^(3183495|3124164)$/];
+/** The deploy:request args for a restart, or a throw: only ai-msg-bot, only a commit, never a protected unit/port/pid. */
+export function restartArgsOf(target: string, ref: string): string[] {
+  if (PROTECTED.some((r) => r.test(target))) throw new Error(`보호 대상은 재시작하지 않아요: ${target}`);
+  if (target !== RESTART_TARGET) throw new Error(`ai-msg 말고는 재시작하지 않아요: ${target}`);
+  if (!/^[0-9a-f]{7,40}$/.test(ref)) throw new Error(`커밋이 아님: ${ref}`);
+  return ['scripts/msg-deploy.ts', 'request', target, ref];
+}
 /** Load per core above which the whole machine is too busy: a restart would not help, only add to it. */
 export const HOST_BUSY = 4;
 
@@ -222,7 +235,10 @@ export function decideAction(prev: ActState, i: ActInput): { action: Action; nex
   const card = (why: string): { action: Action; next: ActState } => (s.cardId ? { action: { act: 'none', why: `확인 필요 카드를 이미 올림 (${s.cardId})` }, next: s } : { action: { act: 'card', why }, next: s });
   if (s.restartTried) {
     if (i.pid !== null && i.pid !== s.lastRequestPid) return card(`재시작했는데도 다시 위험해요: ${reason}`);
-    if (s.lastRequestAt !== null && i.now - s.lastRequestAt >= OWNER_AFTER_MS) return card(`재시작을 요청한 지 ${mins(i.now - s.lastRequestAt)}분이 지났는데 아직 재시작되지 않았고 위험해요: ${reason}`);
+    // "after the restart" is the MainPID changing, not the clock: while our request is still queued or draining the
+    // queue is only slow (autopilot tick 16+ min), so no card before QUEUE_SLOW_MS
+    const waitMs = i.queued !== null && i.queued > 0 ? QUEUE_SLOW_MS : OWNER_AFTER_MS;
+    if (s.lastRequestAt !== null && i.now - s.lastRequestAt >= waitMs) return card(`재시작을 요청한 지 ${mins(i.now - s.lastRequestAt)}분이 지났는데 아직 재시작되지 않았고 위험해요: ${reason}`);
     return { action: { act: 'none', why: `재시작 요청함 (${s.lastRequestId ?? '?'}) — 배포 큐가 재시작하길 기다려요` }, next: s };
   }
   if (s.lastRequestAt !== null && i.now - s.lastRequestAt < RESTART_COOLDOWN_MS) return { action: { act: 'none', why: `30분 안에 이미 재시작을 요청했어요 (${mins(i.now - s.lastRequestAt)}분 전)` }, next: s };

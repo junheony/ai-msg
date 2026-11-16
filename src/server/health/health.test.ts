@@ -5,9 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { autoApproveOf } from '../../shared/auto-approve';
 import { healthViewOf } from '../../shared/health-view';
 import { decideBucketOf } from '../../shared/decide-rule';
-import { cardOf, decideAction, EMPTY_STATE, FD_BAD, judge, parseState, RESTART_COOLDOWN_MS, type ActState, type Facts } from './judge';
+import { cardOf, decideAction, EMPTY_STATE, FD_BAD, judge, parseState, RESTART_COOLDOWN_MS, restartArgsOf, type ActState, type Facts } from './judge';
 import { drainingSince, redactLine, timedOutJobs, unserved } from './probe';
-import { sayOf, tallyOf, tick, type WatchDeps } from './watch';
+import { ackJobsOf, sayOf, tallyOf, tick, type WatchDeps } from './watch';
 
 const T0 = Date.parse('2026-11-16T05:00:00Z');
 const MIN = 60_000;
@@ -159,6 +159,20 @@ describe('decideAction', () => {
     for (let m = 41; m <= 45; m++) { const r = step(s, T0 + m * MIN, ['x'], { pid: 5555 }); s = r.next; acts.push(r.action.act); }
     expect(acts).toContain('request');
     expect(T0 + 44 * MIN - s.lastRequestAt!).toBeLessThan(RESTART_COOLDOWN_MS);
+  });
+  it('재시작 뒤 판정은 pid 로: our request still queued/draining (slow autopilot) → no card for 90 minutes, then one', () => {
+    let s = { ...EMPTY_STATE };
+    for (let m = 0; m <= 3; m++) s = step(s, T0 + m * MIN, ['x']).next;
+    const acts: [number, string][] = [];
+    for (let m = 4; m <= 100; m++) { const r = step(s, T0 + m * MIN, ['x'], { queued: 1 }); s = r.next; if (r.action.act !== 'none') { acts.push([m, r.action.act]); s = { ...s, cardId: 'c1' }; } }
+    expect(acts).toEqual([[93, 'card']]);
+  });
+  it('보호 대상: the restart args are ai-msg-bot and a commit only, everything protected is refused', () => {
+    expect(restartArgsOf('ai-msg-bot', 'abc1234')).toEqual(['scripts/msg-deploy.ts', 'request', 'ai-msg-bot', 'abc1234']);
+    for (const t of ['cblabx-api', 'trading-status', 'go-live-status', 'hermes-gw', 'nexus-engine', 'fsd-supervisor', 'T2', 'collectors', '8771', '8783', '8792', '8793', '8830', '3183495', '3124164', 'ai-msg', 'msg-autopilot', '']) {
+      expect(() => restartArgsOf(t, 'abc1234'), t).toThrow();
+    }
+    expect(() => restartArgsOf('ai-msg-bot', 'main; rm -rf x')).toThrow(/커밋이 아님/);
   });
   it('a restart already in the queue, or an unknown serving commit, asks for nothing', () => {
     let s = { ...EMPTY_STATE };
@@ -356,5 +370,13 @@ describe('probe helpers', () => {
     // resumed after a timeout: only the last run counts
     await job('d-resumed', `${to}→ Claude(c/opus) · /x\n`);
     expect(await timedOutJobs(home, Date.now())).toEqual(['a-timeout']);
+    // looked at (ack-jobs): hidden — until the job runs again and its log moves past the ack
+    expect(await timedOutJobs(home, Date.now(), { 'a-timeout': Date.now() + 1000 })).toEqual([]);
+    expect(await timedOutJobs(home, Date.now() + 10 * MIN, { 'a-timeout': Date.now() - 10 * MIN })).toEqual(['a-timeout']);
+  });
+  it('ackJobsOf marks what the last tick listed and forgets acks after a week', () => {
+    const latest = { checks: [{ id: 'jobs', label: '서버 작업', level: 'warn' as const, say: '', raw: 'timeout·no REPORT job-a\nstalled jobs:b' }] };
+    expect(ackJobsOf(latest, { old: T0 - 8 * 86_400_000, keep: T0 - MIN }, T0)).toEqual({ 'job-a': T0, 'jobs:b': T0, keep: T0 - MIN });
+    expect(ackJobsOf(null, {}, T0)).toEqual({});
   });
 });
