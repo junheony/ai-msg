@@ -85,6 +85,14 @@ describe('서버 상태 (헬스 워치)', () => {
     expect(screen.getAllByText((_, el) => el?.classList.contains('gl-health-say') ?? false)).toHaveLength(1);
   });
 
+  it('배포 대기: the folded 서버 상태 line says how many and when (배포 큐 check)', async () => {
+    const h = latest('ok');
+    const withDeploy = { ...h!, checks: [...h!.checks, check('deploy', 'ok', '배포 큐', '배포 대기 2건 · 15:12 적용', 'pending 2')] };
+    await home(ctlApi(OWNER, { glance: { loop: null, health: withDeploy } }));
+    expect(document.body.textContent).toContain('서버 상태');
+    expect(document.body.textContent).toMatch(/점검 \d+개 · 배포 대기 2건 · 15:12 적용/);
+  });
+
   it('a watch that stopped writing is 주의, never an old 정상', async () => {
     await home(ctlApi(OWNER, { glance: { loop: null, health: latest('ok', NOW - 10 * 60_000) } }));
     expect(screen.getByTestId('gl-health').textContent).toContain('서버 주의');

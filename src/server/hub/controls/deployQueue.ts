@@ -16,7 +16,7 @@ import { promisify } from 'node:util';
 
 /** The collecting window: a request waits this long for others before the restart (a restart costs the owner ~2 min of 503s). */
 export const WINDOW_MS = 12 * 60_000;
-export const MIN_GAP_MS = 30 * 60_000;
+export const MIN_GAP_MS = 15 * 60_000;
 export const MAX_WAIT_BUSY_MS = 40 * 60_000;
 
 export type DeployRequest = { id: string; by: string; ref: string; at: number; urgent?: boolean };

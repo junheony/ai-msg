@@ -236,7 +236,10 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     const tasks = new TaskRegistry(path.join(cfg.configDir, 'tasks.json'));
     const pushSubs = new SubscriptionStore(cfg.pushSubscriptionsFile);
     // Codex rollouts (~1000 files) are read after listening; the sidebar is told when they are in.
-    await Promise.all([lap('세션 목록(index)', holders.refresh().then(() => index.refresh({ codexInBackground: true }))), lap('상태 저장소(store)', store.load()), pins.load(), sessionIcons.load(), settings.load(), pushSubs.load(), tasks.load(), memory.load()]);
+    // 세션 목록(~10k 개 머리글 읽기, 부하 높을 때 40초~2분)은 listen·승인·상태 응답을 막지 않게 뒤로 미룬다: 끝나면 onChange 로 사이드바에 알린다.
+    const indexScan = lap('세션 목록(index)', holders.refresh().then(() => index.refresh({ codexInBackground: true }))).then(() => { index.regroup(); index.onChange?.(); }, (err: unknown) => console.error('deck: 세션 목록 읽기 실패', err instanceof Error ? err.message : err));
+    void indexScan;
+    await Promise.all([lap('상태 저장소(store)', store.load()), pins.load(), sessionIcons.load(), settings.load(), pushSubs.load(), tasks.load(), memory.load()]);
     const commands = new SlashCommandCache();
     const search = new TranscriptSearch({ sessions: () => index.projects(store.codexEntries(), { all: true }).flatMap((p) => p.sessions) });
     // /api/file never previews deck's own config (token, VAPID key, push subscriptions), even with the cwd at ~.
@@ -594,7 +597,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     cleanup.push(stopGrokLockWatch);
     handler = realHandler;
 
-    console.log(`deck: 세션 ${index.sessions().length}개 · 계정 ${accounts.all().map((a) => `${a}${accounts.isRetired(a) ? '(retired)' : ''}${accounts.isHome(a) ? '(home)' : ''}`).join(' ')} · 보호 계정 ${cfg.protectedAccount ?? '없음'} · 사용량 ${cfg.usageMode === 'cli' ? 'cli(턴 관측)' : `usage-deck ${cfg.deckUrl}`} · claude ${claudeLabel(cfg.claudeBin)} · codex ${cfg.codexBin ?? '없음'} · agy ${cfg.geminiBin ?? '없음'} · grok ${cfg.grokBin ?? '없음'}`);
+    console.log(`deck: 준비 완료 (세션 목록은 이어서 읽는 중이면 0개로 보임) 세션 ${index.sessions().length}개 · 계정 ${accounts.all().map((a) => `${a}${accounts.isRetired(a) ? '(retired)' : ''}${accounts.isHome(a) ? '(home)' : ''}`).join(' ')} · 보호 계정 ${cfg.protectedAccount ?? '없음'} · 사용량 ${cfg.usageMode === 'cli' ? 'cli(턴 관측)' : `usage-deck ${cfg.deckUrl}`} · claude ${claudeLabel(cfg.claudeBin)} · codex ${cfg.codexBin ?? '없음'} · agy ${cfg.geminiBin ?? '없음'} · grok ${cfg.grokBin ?? '없음'}`);
     if (cfg.cwdRoots.length > 1) console.log(`deck: 새 세션 추가 허용 경로(DECK_EXTRA_CWD_ROOTS): ${cfg.cwdRoots.slice(1).join(', ')}`);
     for (const a of addresses) console.log(`deck: http://${a}:${port}`);
     if (dnsName) console.log(`deck: https://${dnsName}/ (tailscale serve 로 띄웠을 때 — 폰 앱·알림용)`);

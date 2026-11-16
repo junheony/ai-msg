@@ -272,6 +272,8 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   const ctl = useCtl();
   const st = ctl?.feed.state ?? null;
   const health = st?.glance?.health ?? null;
+  // 배포 큐가 모으는 중이면 접힌 줄에서도 보이게: '배포 대기 n건 · hh:mm 적용' (health/judge.ts 의 문구 그대로)
+  const deployWait = health?.checks.find((c) => c.id === 'deploy' && c.say.startsWith('배포 대기'))?.say ?? null;
   const healthCounts = health ? [['위험', health.checks.filter((c) => c.level === 'bad').length], ['주의', health.checks.filter((c) => c.level === 'warn').length]].filter(([, n]) => n).map(([w, n]) => ` · ${w} ${n}`).join('') : '';
   const { org: orgRead, refresh: refreshOrg } = useOrgFeed();
   const org = orgRead ?? null;
@@ -431,7 +433,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
               </details>
             )}
             <details className="sec ov-fold" data-testid="hub-server">
-              <summary><span className="sec-title">서버 상태</span><span className="n">{health ? `${health.word} · 점검 ${health.checks.length}개${healthCounts}` : '점검 기록 없음'} · 갱신 {fetched}</span></summary>
+              <summary><span className="sec-title">서버 상태</span><span className="n">{health ? `${health.word} · 점검 ${health.checks.length}개${healthCounts}${deployWait ? ` · ${deployWait}` : ''}` : '점검 기록 없음'} · 갱신 {fetched}</span></summary>
               <div className="b">
                 {health && <HealthChecks h={health} now={now} />}
                 <div className="kv one">

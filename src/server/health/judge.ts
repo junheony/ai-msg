@@ -15,8 +15,8 @@ export const FD_WARN = 2000;
 export const FD_BAD = 5000;
 /** A just-started server answers 503 「시작 중」 for a while: 주의, not 위험, this long after it started. */
 export const START_GRACE_MS = 3 * 60_000;
-/** The queue collects 12 min and keeps 30 min between restarts (hub/controls/deployQueue.ts): a request is only late after both plus a tick. */
-export const DEPLOY_STALE_MS = 50 * 60_000;
+/** The queue collects 12 min and keeps 15 min between restarts (hub/controls/deployQueue.ts): a request is only late after both plus a tick. */
+export const DEPLOY_STALE_MS = 35 * 60_000;
 export const JOB_STALL_MS = 30 * 60_000;
 export const DISK_WARN_FREE = 0.1;
 export const DISK_BAD_FREE = 0.05;

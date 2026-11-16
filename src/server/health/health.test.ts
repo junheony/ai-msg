@@ -90,7 +90,7 @@ describe('judge', () => {
   });
   it('NRestarts going up, a stale deploy request, timed-out jobs, failed timers and a full disk are 주의/위험 but never ai-msg danger', () => {
     const f = healthy();
-    f.deploy = { pending: [{ id: 'q1', by: 'x', ref: 'abc1234', at: T0 - 51 * MIN }] };
+    f.deploy = { pending: [{ id: 'q1', by: 'x', ref: 'abc1234', at: T0 - 36 * MIN }] };
     f.jobs = { timedOutNoReport: ['job-a'], stalled: ['jobs:b'] };
     f.timers = [{ unit: 'msg-loop', result: 'exit-code' }];
     f.disk = { free: 40e9, total: 1800e9 };
@@ -257,7 +257,7 @@ describe('tick', () => {
     w.set({ ...leaking(T0), deploy: { pending: [], drainingSince: T0 - MIN } });
     for (let m = 0; m <= 10; m++) await tick(w.deps(T0 + m * MIN));
     expect(w.calls.restart).toEqual([]);
-    expect(judge(full({ ...healthy(), deploy: { pending: [], drainingSince: T0 - 51 * MIN } })).checks.find((c) => c.id === 'deploy')).toMatchObject({ level: 'warn', say: '재시작 진행 중 (51분째) — 오래 걸려요' });
+    expect(judge(full({ ...healthy(), deploy: { pending: [], drainingSince: T0 - 36 * MIN } })).checks.find((c) => c.id === 'deploy')).toMatchObject({ level: 'warn', say: '재시작 진행 중 (36분째) — 오래 걸려요' });
   });
 
   it('after a data timeout the data reads are asked only every 5 minutes', async () => {
