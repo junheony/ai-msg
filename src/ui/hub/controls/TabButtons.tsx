@@ -17,17 +17,20 @@ import { screenTabView } from '../screenWords';
  * Without controls (read-only hub, tests without a provider) they render nothing / the plain text.
  */
 
-type Entry = { view: TabView | null; error: string | null; at: number; subs: Set<() => void>; timer: ReturnType<typeof setInterval> | null; inflight: Promise<void> | null };
+type Entry = { view: TabView | null; error: string | null; at: number; subs: Set<() => void>; timer: ReturnType<typeof setInterval> | null; inflight: Promise<void> | null; /** 진행 중 요청을 시작한 시각 */ since: number };
 const store = new Map<string, Entry>();
-const entry = (mode: string): Entry => { let e = store.get(mode); if (!e) { e = { view: null, error: null, at: 0, subs: new Set(), timer: null, inflight: null }; store.set(mode, e); } return e; };
+const entry = (mode: string): Entry => { let e = store.get(mode); if (!e) { e = { view: null, error: null, at: 0, subs: new Set(), timer: null, inflight: null, since: 0 }; store.set(mode, e); } return e; };
 
-export function loadTab(api: CtlApi, mode: string): Promise<void> {
+/** 요청이 이 시간 넘게 안 끝나면 멈춘 것으로 보고, 다음 호출(자동 갱신 · 다시 불러오기)이 새로 부른다. 그러지 않으면 한 번 멈춘 요청이 「고르는 중…」을 영원히 붙든다. */
+export const LOAD_STALE_MS = 15_000;
+export function loadTab(api: CtlApi, mode: string, force = false): Promise<void> {
   const e = entry(mode);
   if (!api.tab) return Promise.resolve();
-  if (e.inflight) return e.inflight;
-  e.inflight = api.tab(mode).then((v) => { if (!v || !Array.isArray(v.recs) || !Array.isArray(v.timeline)) throw new Error('다음 할 일을 읽지 못했어요'); e.view = screenTabView({ ...v, acts: v.acts ?? [], decisions: v.decisions ?? {}, auto: v.auto ?? [], held: v.held ?? [] }); e.error = null; }).catch((err: unknown) => { e.error = err instanceof Error ? err.message : '불러오지 못했어요'; })
-    .finally(() => { e.at = Date.now(); e.inflight = null; e.subs.forEach((f) => f()); });
-  return e.inflight;
+  if (e.inflight && !force && Date.now() - e.since < LOAD_STALE_MS) return e.inflight;
+  e.since = Date.now();
+  const p: Promise<void> = e.inflight = api.tab(mode).then((v) => { if (!v || !Array.isArray(v.recs) || !Array.isArray(v.timeline)) throw new Error('다음 할 일을 읽지 못했어요'); e.view = screenTabView({ ...v, acts: v.acts ?? [], decisions: v.decisions ?? {}, auto: v.auto ?? [], held: v.held ?? [] }); e.error = null; }).catch((err: unknown) => { e.error = err instanceof Error ? err.message : '불러오지 못했어요'; })
+    .finally(() => { if (e.inflight !== p) return; e.at = Date.now(); e.inflight = null; e.subs.forEach((f) => f()); });
+  return p;
 }
 
 /** The tab's view, shared by every piece on the page. */
@@ -43,7 +46,7 @@ export function useTab(mode: string): { view: TabView | null; error: string | nu
   const snap = useSyncExternalStore(subscribe, () => e.at);
   useEffect(() => { if (api && Date.now() - e.at > 5_000) void loadTab(api, mode); }, [api, mode, e]);
   void snap;
-  return { view: e.view, error: e.error, refresh: () => { if (api) void loadTab(api, mode); } };
+  return { view: e.view, error: e.error, refresh: () => { if (api) void loadTab(api, mode, true); } };
 }
 
 /** The newest press on an item of this tab. */
