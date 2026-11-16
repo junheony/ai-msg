@@ -7,7 +7,7 @@ import type { CardEval, CardInput } from '../../shared/paperbook';
 import { M5_MS } from './cardEval';
 import { FOUR_H_MS } from './entryPlan';
 import { writeFile } from 'node:fs/promises';
-import { bookEvents, cardFlags, cardId, cardOf, CATCHUP_PER_TICK, createPaperbookService, kstDay, simulateBook, twinOf } from './paperbook';
+import { bookEvents, cardFlags, cardId, cardOf, CATCHUP_PER_TICK, createPaperbookService, kstDay, markOpen, simulateBook, twinOf } from './paperbook';
 import { parseEvents } from './tradeLog';
 
 const D = Date.UTC(2026, 10, 14, 1); // 10:00 KST
@@ -151,6 +151,28 @@ describe('모의장부 v2 — the service', () => {
     expect(lines[0]).toMatchObject({ flag: 'backfill_suspect', card: cardId(c), sym: 'X', dir: 'LONG', createdAt: c.createdAt });
     expect(await readFile(path.join(dir, 'backfill.json'), 'utf8')).toBe(marks);
     expect(svc.auditOf(c)?.backfill).toBe(true);
+  });
+});
+
+describe('markOpen — 미확정 포함 가격 (검열 편향)', () => {
+  const open = (id: string, fillAt: number, mark?: [number, number]): CardEval => ({ id, outcome: 'open', final: false, fillAt, fillPx: 100, netR: 2.5, exitAt: null, exitPx: null, realizedR: null, costR: null, fundingR: null, through: fillAt, ...(mark ? { markPx: mark[0], markAt: mark[1] } : {}) });
+  const t = D + 10 * H;
+  const cards = new Map([['a', card('a', D)], ['b', card('b', D)], ['y', { ...card('y', D), sym: 'Y' }]]);
+  it('an open trade not re-checked yet takes the newest finished 5m close held for its coin (another card\'s fetch)', () => {
+    const rec = new Map([['a', open('a', D + H)], ['y', open('y', D + H)]]);
+    const bars = new Map([['b', [[t - 2 * M5_MS, 1, 1, 1, 101], [t - M5_MS, 1, 1, 1, 103], [t, 1, 1, 1, 999]] as [number, number, number, number, number][]]]);
+    const m = markOpen(rec, new Map(), bars, cards, t);
+    expect(m.get('a')).toMatchObject({ markPx: 103, markAt: t }); // the forming candle (opens at t) is not used
+    expect(m.get('y')!.markPx).toBeUndefined(); // no candle held for Y: still 가격 대기
+    expect(rec.get('a')!.markPx).toBeUndefined(); // the record itself is not changed
+  });
+  it('its own newer mark wins; a candle from before the fill or a closed trade is never used', () => {
+    const rec = new Map([['a', open('a', D + H, undefined)], ['b', closed('b', D + H, D + 2 * H, 2)]]);
+    const evals = new Map([['a', open('a', D + H, [105, t])]]);
+    const bars = new Map([['b', [[t - 2 * M5_MS, 1, 1, 1, 101]] as [number, number, number, number, number][]]]);
+    expect(markOpen(rec, evals, bars, cards, t).get('a')).toMatchObject({ markPx: 105, markAt: t });
+    expect(markOpen(rec, new Map(), new Map([['b', [[D, 1, 1, 1, 90]] as [number, number, number, number, number][]]]), cards, t).get('a')!.markPx).toBeUndefined();
+    expect(markOpen(rec, new Map(), bars, cards, t).get('b')).toEqual(rec.get('b'));
   });
 });
 

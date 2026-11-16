@@ -36,6 +36,33 @@ export const TOPUP_PER_TICK = 8;
  * so the paper/status APIs keep answering in ~0.1 s (2026-11-15 v3 — they slowed to 0.5–1 s right after a restart).
  */
 export const CATCHUP_PER_TICK = 4;
+
+/**
+ * 미확정 포함 (검열 편향, 2026-11-16): the record has no price for a trade still open, so the scorecard's count takes the
+ * newer of (a) its own eval's last close and (b) the newest finished 5m candle held for the same coin (any of its cards'
+ * fetches) — an open card waits minutes for its own top-up when the IP is busy. A copy for the scorecard only: the books
+ * read `rec` as it is. Pure.
+ */
+export function markOpen(rec: ReadonlyMap<string, CardEval>, evals: ReadonlyMap<string, CardEval>, bars: ReadonlyMap<string, readonly M5[]>, cards: ReadonlyMap<string, CardInput>, t: number): Map<string, CardEval> {
+  const lastOf = new Map<string, M5>();
+  for (const [id, b] of bars) {
+    const sym = cards.get(id)?.sym;
+    let i = b.length - 1;
+    while (i >= 0 && b[i]![0] + M5_MS > t) i--; // a candle still forming has no close yet
+    const x = b[i];
+    if (sym && x && (lastOf.get(sym)?.[0] ?? -Infinity) < x[0]) lastOf.set(sym, x);
+  }
+  const out = new Map(rec);
+  for (const [id, e] of rec) {
+    if (e.outcome !== 'open' || e.fillAt === null) continue;
+    const m = evals.get(id);
+    let px = m?.outcome === 'open' && m.fillAt === e.fillAt ? m.markPx : undefined, at = px !== undefined ? m!.markAt! : -Infinity;
+    const c = cards.get(id), x = c ? lastOf.get(c.sym) : undefined;
+    if (x && x[0] + M5_MS > e.fillAt && x[0] + M5_MS > at) { px = x[4]; at = x[0] + M5_MS; }
+    if (px !== undefined) out.set(id, { ...e, markPx: px, markAt: at });
+  }
+  return out;
+}
 const yieldLoop = (): Promise<void> => new Promise((r) => setImmediate(r));
 /** A card's candles are topped up at most this often. */
 export const TOPUP_EVERY_MS = 5 * 60_000;
@@ -329,9 +356,7 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
     await yieldLoop();
     // 2. the books, from the record as written (kept in memory line for line, not read back every tick)
     const rec = evalsFromEvents(tradeEvents);
-    // the record has no price for a trade still open: the scorecard's 미확정 포함 count takes the last one from this tick's eval
-    const marked = new Map(rec);
-    for (const [id, e] of rec) { const m = evals.get(id); if (e.outcome === 'open' && m?.outcome === 'open' && m.fillAt === e.fillAt && m.markPx !== undefined) marked.set(id, { ...e, markPx: m.markPx, markAt: m.markAt }); }
+    const marked = markOpen(rec, evals, bars, cards, t);
     live = simulateBook(all.filter((c) => c.createdAt >= startedAt), rec, t);
     replay = simulateBook(all.filter((c) => c.createdAt < startedAt), rec, t);
     scorecard = buildScorecard(all, marked, variants, flagged);
