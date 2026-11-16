@@ -138,9 +138,18 @@ describe('PaperbookCard 보정 전후 성적표', () => {
       expect(noday).toContain(`${r.noDay.n}건`);
     }
     const v2 = sc.compare!.find((r) => r.key === 'v2')!;
-    expect(v2.withOpen).toMatchObject({ n: 3, closed: 2, open: 1 }); expect(v2.noDay.n).toBe(1);
+    expect(v2.withOpen).toMatchObject({ n: 3, closed: 2, open: 1, unmarked: 0 }); expect(v2.noDay.n).toBe(1);
+    expect(screen.getByTestId('pb-cmp-v2-open').textContent).not.toContain('가격 대기');
     expect(screen.getByTestId('pb-compare').textContent).toContain('11/14 빼고');
     expect(within(screen.getByTestId('pb-compare')).queryAllByText(/^표본$/)).toHaveLength(0);
+  });
+  it('an open trade with no price yet is said in the cell (가격 대기), not hidden as 진행 중 0', async () => {
+    const { buildScorecard } = await import('../../../server/hub/scorecard');
+    const cs = [{ ...card('o', D), triggerType: 'close_reclaim' as const }];
+    const e = new Map<string, CardEval>([['o', ev('o', D + H, null, null)]]);
+    const sc = buildScorecard(cs, e, new Map([...e].map(([k, v]) => [k, { old: v, closeFix: v, retest: v, nextOpen: v }])), new Set());
+    render(<PaperbookCard data={{ ...resp(view([]), view([])), scorecard: sc }} error={null} />);
+    expect(screen.getByTestId('pb-cmp-v2-open').textContent).toContain('진행 중 0 · 가격 대기 1');
   });
   it('an older server without a scorecard shows no block', () => {
     render(<PaperbookCard data={resp(view([]), view([]))} error={null} />);

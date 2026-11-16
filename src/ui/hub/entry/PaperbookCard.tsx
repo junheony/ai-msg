@@ -143,7 +143,7 @@ function CompareBlock({ sc }: { sc: Scorecard }) {
         {rows.map((r) => (
           <div className={`pb-sc-row pb-cmp-row k-${r.key}`} role="row" key={r.key} data-testid={`pb-cmp-${r.key}`}>
             <span role="cell" className="pb-sc-name">{COMPARE_KO[r.key]}</span>
-            <span role="cell" data-testid={`pb-cmp-${r.key}-open`}>{evCell(r.withOpen, r.withOpen.pending ? undefined : `진행 중 ${r.withOpen.open}`)}</span>
+            <span role="cell" data-testid={`pb-cmp-${r.key}-open`}>{evCell(r.withOpen, r.withOpen.pending ? undefined : `진행 중 ${r.withOpen.open}${r.withOpen.unmarked ? ` · 가격 대기 ${r.withOpen.unmarked}` : ''}`)}</span>
             <span role="cell" data-testid={`pb-cmp-${r.key}-noday`}>{evCell(r.noDay)}</span>
           </div>
         ))}
@@ -152,7 +152,7 @@ function CompareBlock({ sc }: { sc: Scorecard }) {
         <summary><span className="sr-fold-title">자세히</span></summary>
         <ul className="pb-cmp-notes">
           <li>①′는 4H 종가를 확인한 다음 바로 살 수 있는 첫 값(다음 5분봉의 시가)으로 다시 잰 것입니다. 그 값으로 손익비가 2 아래면 거래하지 않은 것으로 셉니다. 장부는 계속 ①로 거래합니다.</li>
-          <li>안 끝난 거래 포함: 위 표는 모든 방식의 결과가 끝난 카드만 셉니다. 이 칸은 지금까지 결과가 난 카드를 다 넣고, 진행 중인 거래는 마지막 5분봉 종가에 닫았다고 보고 셉니다(수수료·슬리피지는 넣고 들어갈 때와 나올 때 모두, 펀딩은 아직 0).{unmarked ? ` 지금 가격을 아직 못 받은 진행 중 거래 ${unmarked}건은 뺐습니다.` : ''}</li>
+          <li>안 끝난 거래 포함: 위 표는 모든 방식의 결과가 끝난 카드만 셉니다. 이 칸은 지금까지 결과가 난 카드를 다 넣고, 진행 중인 거래는 마지막 5분봉 종가에 닫았다고 보고 셉니다(수수료·슬리피지는 넣고 들어갈 때와 나올 때 모두, 펀딩은 아직 0).{unmarked ? ` 지금 가격을 아직 못 받은 진행 중 거래 ${unmarked}건(가격 대기)은 뺐습니다.` : ''}</li>
           <li>{day} 빼고: 한국 시간 {day} 00:00~24:00에 들어간 거래를 뺀 값입니다. 표본 대부분이 그날 하루에 몰려 있어서 함께 봅니다.</li>
           {w?.testFrom !== undefined && <li data-testid="pb-cmp-fwd">선별 후보 판정은 {kst(w.testFrom)}(4시간 묶음의 시작)부터 만든 카드만 봅니다. 등록 시각 {kst(w.since)}이 4시간 묶음 한가운데라 묶음을 나누지 않으려고 그 사이 카드 {w.gap ?? 0}장은 판정에도, 규칙 고르기에도 쓰지 않습니다.
             {w.learn ? ` 규칙을 고를 때는 등록 전 카드 중 판정 시작 전에 결과가 난 거래만 씁니다: ${w.learn.n}건 ${rr(w.learn.evR)}. 판정 시작 때 아직 안 끝난 거래가 낀 4시간 묶음 ${w.learn.purged}건, 시작 직전 4시간 ${w.learn.embargoed}건은 뺐습니다.` : ''}
