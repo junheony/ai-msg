@@ -8,6 +8,7 @@
 .nxr .nx-ov .vf-week { padding-left: 16px; border-left: 1px solid var(--line2); }
 
 .nxr .nx-ov .vf-pend { display: flex; gap: 8px; align-items: baseline; min-width: 0; margin: 0 0 8px; color: var(--hub-warn); font-size: var(--fs-sm); font-weight: 600; }
+.nxr .nx-ov .vf-pend-n { flex-shrink: 0; white-space: nowrap; }
 .nxr .nx-ov .vf-pend-j { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: var(--fs-xs); font-weight: 500; }
 
 /* 판정 띠 — 칸 하나 = 판정 하나 */
