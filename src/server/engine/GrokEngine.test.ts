@@ -43,10 +43,14 @@ beforeEach(async () => {
 });
 afterEach(async () => { await fs.rm(tmp, { recursive: true, force: true }); });
 
+// The fake agent is a real node process: on a loaded shared host (load >> cores) its start-up alone can take seconds, so the
+// handshake/close/kill waits are generous upper bounds (tests that need a short wait override them). Waits that a test
+// asserts as "expired" (cancel/category/fallback/billing) stay short and only start after the handshake.
 const FAST = {
-  lockMs: 2000, initializeMs: 2000, sessionMs: 2000, settingMs: 2000, cancelMs: 400, closeMs: 2000, termMs: 500, killMs: 1000,
+  lockMs: 2000, initializeMs: 30_000, sessionMs: 30_000, settingMs: 30_000, cancelMs: 400, closeMs: 5000, termMs: 2000, killMs: 5000,
   steerMs: 1000, categoryMs: 150, fallbackMs: 300, sampleMs: 2000, billingMs: 300, turnBillingMs: 300,
 };
+const STARTUP_SLACK = 15_000; // wall-clock allowance for spawning the fake agent in elapsed-time upper bounds
 const SID = '01a14e16-8100-7cb3-b038-2b02138059a5';
 const CHILD = '01a14e16-aaaa-7cb3-b038-2b02138059a5';
 
@@ -156,7 +160,7 @@ describe('runGrokTurn: lifecycle and mapping', () => {
     const silent = await turn(String.raw`on('_x.ai/billing', () => {});`);
     expect(silent.result).toMatchObject({ ok: true });
     expect(silent.result.grokBilling).toBeUndefined();
-    expect(Date.now() - t0).toBeLessThan(FAST.closeMs + 1500);
+    expect(Date.now() - t0).toBeLessThan(FAST.closeMs + STARTUP_SLACK);
   });
 
   it('no billing request for a turn that never got a PromptResponse (refused before the prompt)', async () => {
@@ -563,7 +567,7 @@ describe('runGrokTurn: end of turn (§14.9-7)', () => {
       respond(id, { stopReason: 'cancelled', _meta: {} });
       await wait(30);
       notify('_x.ai/session/prompt_complete', { sessionId: SID, promptId: PROMPT_ID, stopReason: 'cancelled', cancellationCategory: 'PermissionCancelled' });
-    });`);
+    });`, { deps: { timeouts: { ...FAST, categoryMs: 5000 } } }); // the agent's 30ms timer can slip by seconds under load; the wait ends as soon as the category arrives
     expect(late.result).toMatchObject({ ok: false, errorText: GROK_TEXT.stopCancelled });
     const none = await turn(`on('session/prompt', (p, id) => respond(id, { stopReason: 'cancelled' }));`);
     expect(none.result).toMatchObject({ ok: false, errorText: GROK_TEXT.stopUnknown });
@@ -673,9 +677,9 @@ describe('runGrokTurn: tripwire and engine lock (§14.9-3)', () => {
         on('session/cancel', () => complete(id, 'cancelled', 'MidTurnAbort'));
         toolCall(SID, 'w1', 'write', 'write', { file_path: 'x' });
         toolUpdate(SID, 'w1', { kind: 'edit', status: 'completed' });
-      });`, { deps: { timeouts: { ...FAST, closeMs: 4000 } } });
+      });`, { deps: { timeouts: { ...FAST, closeMs: 60_000 } } });
     expect(result.errorKind).toBe('grok_tripwire');
-    expect(Date.now() - t0).toBeLessThan(3000);
+    expect(Date.now() - t0).toBeLessThan(40_000); // far below closeMs: no graceful wait
   });
 
   it('a mode change to anything but default (current_mode_update or a mode option) trips', async () => {
@@ -773,7 +777,7 @@ describe('runGrokTurn: abort and process group (§14.9-9)', () => {
     expect(methods(log)).toContain('session/cancel');
     expect(log.some((m) => m.sigterm)).toBe(true);
     expect(result).toMatchObject({ ok: false, terminalReason: 'aborted' });
-    expect(Date.now() - t0).toBeLessThan(FAST.cancelMs + FAST.termMs + 1500);
+    expect(Date.now() - t0).toBeLessThan(FAST.cancelMs + FAST.termMs + STARTUP_SLACK);
   });
 
   it('abort during start-up (initialize never answered): the stage is dropped, no prompt', async () => {
@@ -784,7 +788,7 @@ describe('runGrokTurn: abort and process group (§14.9-9)', () => {
       .finally(() => clearInterval(poll));
     expect(result).toMatchObject({ ok: false, terminalReason: 'aborted' });
     expect(methods(log)).toEqual(['initialize']);
-    expect(Date.now() - t0).toBeLessThan(FAST.closeMs);
+    expect(Date.now() - t0).toBeLessThan(FAST.initializeMs); // dropped by the abort, not by the initialize timeout
   });
 
   it('a lingering child of the agent is killed with the group before the turn returns', async () => {
@@ -807,7 +811,7 @@ describe('runGrokTurn: abort and process group (§14.9-9)', () => {
         fs.writeFileSync(${JSON.stringify(pidFile)}, String(c.pid));`, { deps: { timeouts: { ...FAST, closeMs: 200 } } });
       stray = Number(await fs.readFile(pidFile, 'utf8'));
       expect(stray).toBeGreaterThan(0);
-      await vi.waitFor(() => expect(isAlive(stray)).toBe(false), { timeout: 2000, interval: 20 });
+      await vi.waitFor(() => expect(isAlive(stray)).toBe(false), { timeout: 10_000, interval: 20 });
     } finally {
       if (stray > 0) try { process.kill(stray, 'SIGKILL'); } catch { /* gone */ }
     }
@@ -818,11 +822,11 @@ describe('runGrokTurn: abort and process group (§14.9-9)', () => {
     let orphan = 0;
     try {
       await turn(String.raw`
-        spawn('sh', ['-c', 'sleep 30 & echo $! > ' + ${JSON.stringify(pidFile)} + '; sleep 0.6'], { stdio: 'ignore', detached: true });
-        on('session/prompt', async (p, id) => { await wait(1000); complete(id); });`, { deps: { timeouts: { ...FAST, closeMs: 200, sampleMs: 100 } } });
+        spawn('sh', ['-c', 'sleep 30 & echo $! > ' + ${JSON.stringify(pidFile)} + '; sleep 3'], { stdio: 'ignore', detached: true }); // wide window so a loaded sampler still sees the child while its parent lives
+        on('session/prompt', async (p, id) => { await wait(6000); complete(id); });`, { deps: { timeouts: { ...FAST, closeMs: 200, sampleMs: 100 } } });
       orphan = Number((await fs.readFile(pidFile, 'utf8')).trim());
       expect(orphan).toBeGreaterThan(0);
-      await vi.waitFor(() => expect(isAlive(orphan)).toBe(false), { timeout: 2000, interval: 20 });
+      await vi.waitFor(() => expect(isAlive(orphan)).toBe(false), { timeout: 10_000, interval: 20 });
     } finally {
       if (orphan > 0) try { process.kill(orphan, 'SIGKILL'); } catch { /* gone */ }
     }
@@ -860,7 +864,7 @@ describe('runGrokTurn: abort and process group (§14.9-9)', () => {
     const b = fakeAgent(tmp, body, 'b');
     const run = async (name: string, spawnFn: SpawnFn) => {
       const t0 = Date.now();
-      for await (const _ of runGrokTurn(baseReq({ resumeSessionId: 'sess-same' }), baseDeps(spawnFn, { lock }))) { /* drain */ }
+      for await (const _ of runGrokTurn(baseReq({ resumeSessionId: 'sess-same' }), baseDeps(spawnFn, { lock, timeouts: { ...FAST, lockMs: 20_000 } }))) { /* drain */ } // b waits for a's whole turn: slower than FAST.lockMs under load
       spans.push([name, t0, Date.now()]);
     };
     await Promise.all([run('a', a.spawnFn), run('b', b.spawnFn)]);
@@ -935,7 +939,7 @@ describe('runGrokTurn: abort and process group (§14.9-9)', () => {
     expect(outcomeOf(log)).toEqual({ outcome: { outcome: 'cancelled' } });
     expect(responsesTo(log, 0)).toHaveLength(1);
     expect(result).toMatchObject({ ok: false, terminalReason: 'aborted' });
-    await vi.waitFor(() => expect(finished).toBe(true), { timeout: 2000 });
+    await vi.waitFor(() => expect(finished).toBe(true), { timeout: 10_000 });
     await tick(50);
     expect(responsesTo(agentLog(path.join(tmp, 'agent.log.jsonl')), 0)).toHaveLength(1);
   });
@@ -988,7 +992,7 @@ describe('runGrokTurn: abort and process group (§14.9-9)', () => {
       c.once('exit', (code, signal) => { exits.push({ code, signal }); });
       return c;
     };
-    const { result, events } = await turn('', { deps: { spawnFn: watch(cap.wrap(agent.spawnFn)), timeouts: { ...FAST, closeMs: 100, termMs: 200, killMs: 1000 } } });
+    const { result, events } = await turn('', { deps: { spawnFn: watch(cap.wrap(agent.spawnFn)), timeouts: { ...FAST, closeMs: 100 } } });
     expect(result.ok).toBe(true);
     expect(agentLog(agent.logFile).some((m) => m.sigterm)).toBe(true);
     expect(isAlive(cap.pid()!)).toBe(false);

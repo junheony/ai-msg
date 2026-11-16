@@ -91,7 +91,7 @@ describe('screen text: no agent strings in front of the owner', () => {
     localStorage.clear();
     const feed: HubFeed = { status: hubStatusFixture(NOW), error: null, fetchedAt: NOW, loading: false, refresh: () => {} };
     const { container } = render(<HubView mode={mode} onChangeMode={() => {}} feed={feed} pushOn={false} controls={api()} />);
-    await waitFor(() => expect(container.textContent).toMatch(/승인/), { timeout: 5000 }); // NEXUS 홈은 lazy 묶음 — 부하 중엔 1초를 넘긴다
+    await waitFor(() => expect(container.textContent).toMatch(/승인/), { timeout: 20_000 }); // NEXUS 홈은 lazy 묶음 — 공유 호스트 부하 중에는 5초도 넘긴다
     expect(bad(seen(container))).toEqual([]);
   });
 
@@ -129,7 +129,7 @@ describe('screen text: no function names, paths, ids or status codes on the hub 
     localStorage.clear();
     const feed: HubFeed = { status: hubStatusFixture(NOW), error: null, fetchedAt: NOW, loading: false, refresh: () => {} };
     const { container } = render(<HubView mode={mode} onChangeMode={() => {}} feed={feed} pushOn={false} controls={api()} />);
-    await waitFor(() => expect(container.textContent!.length).toBeGreaterThan(40), { timeout: 5000 });
+    await waitFor(() => expect(container.textContent!.length).toBeGreaterThan(40), { timeout: 20_000 });
     await new Promise((r) => setTimeout(r, 50));
     const hits = read(container).flatMap((l) => findDevText(l).map((h) => `${h.kind}:${h.text} ⟵ ${l.slice(0, 120)}`));
     expect(hits).toEqual([]);
