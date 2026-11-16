@@ -10,6 +10,8 @@ import { hubStatusFixture } from './__fixtures__/status';
 // page test only needs their frames. `paperBadge` is pure and the source strip uses it, so the real one stays.
 vi.mock('./lab/LabPanel', () => ({ LabPanel: () => <section data-testid="lab-panel" /> }));
 vi.mock('./sr/SrPanel', async () => ({ ...(await vi.importActual<typeof import('./sr/SrPanel')>('./sr/SrPanel')), SrPanel: () => <section data-testid="sr-panel" /> }));
+// The report cards read their own index; the page test only checks where they sit.
+vi.mock('./quantReports/QuantReports', async () => ({ ...(await vi.importActual<typeof import('./quantReports/QuantReports')>('./quantReports/QuantReports')), QuantReportCards: () => <section data-testid="quant-report-cards" /> }));
 // The page's own Trading reads never touch the network in this test.
 const quiet = { labApi: { summary: async () => { throw new Error('offline'); } }, srApi: { sr: async () => { throw new Error('offline'); }, klines: async () => [] }, binanceApi: { account: async () => { throw new Error('offline'); } } };
 
@@ -56,6 +58,17 @@ describe('HubPage template', () => {
     const g = document.querySelector('.sec-group.sim') as HTMLDetailsElement;
     expect(g.hasAttribute('open')).toBe(false);
     expect(document.querySelector('.th-sub')!.textContent).toBe('OTC·입금 제외, 계좌 전체');
+  });
+  it('QUANT: 리포트 카드는 첫 화면이 아니라 「지난 자료」 접힘 안에 — 결론이 맨 위 (2026-11-16 디자이너 NO 7.2)', () => {
+    const base = mode('ops');
+    const old = { kind: 'group' as const, title: '지난 자료 · 기록 2개', open: false, sections: [{ kind: 'text' as const, title: '옛 기록', body: 'x', open: false }] };
+    render(<HubPage modeKey={'quant' as never} mode={{ ...base, id: 'quant' as const, alerts: [], page: { headline: '결론 한 문장', decision: '정하실 일 없음', kpis: [], sections: [old] as never } }} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} {...quiet} />);
+    const cards = screen.getAllByTestId('quant-report-cards');
+    expect(cards).toHaveLength(1);
+    const fold = cards[0].closest('details')!;
+    expect(fold.textContent).toContain('지난 자료');
+    expect(fold.hasAttribute('open')).toBe(false);
+    expect(screen.getByTestId('hub-lead').compareDocumentPosition(cards[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
   it('QUANT: 친구 봇 표에 카드 자료(bots)가 있으면 카드만 그린다 — 같은 봇을 표와 카드로 두 번 보이지 않게', () => {
     const base = mode('ops');

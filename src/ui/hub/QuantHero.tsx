@@ -38,9 +38,9 @@ export function wonText(v: number): string {
 /** 이번 주 5억 하한을 한 문장으로 (숫자는 서버의 실데이터). 진행률은 내림이라 99.6% 가 100% 로 보이지 않는다. */
 export function floorSentence(f: NonNullable<LiveSec['floor']>): string {
   const pct = Math.floor(f.ratio * 100);
-  if (f.ratio >= 1) return `이번 주 목표 5억을 채웠어요. 지금 ${pct}%예요.`;
-  if (f.hoursLeft <= 0 || f.perHour === null) return `이번 주 마감이 지났어요. 목표의 ${pct}%까지 왔어요.`;
-  return `이번 주 목표까지 ${pct}% 왔어요. 남은 ${leftText(f.hoursLeft)}, 시간당 ${wonText(f.perHour)} 필요해요.`;
+  if (f.ratio >= 1) return `이번 주 거래대금 목표 5억을 채웠어요. 지금 ${pct}%예요.`;
+  if (f.hoursLeft <= 0 || f.perHour === null) return `이번 주 거래대금 목표를 못 채우고 마감됐어요. ${pct}%까지 왔어요.`;
+  return `이번 주 거래대금 목표까지 ${pct}% 왔어요. 남은 ${leftText(f.hoursLeft)}, 시간당 ${wonText(f.perHour)} 필요해요.`;
 }
 
 /** 결론 한 문장: 멈춤 · 엔진 이상이 먼저, 정상이면 이번 주 5억 하한까지 얼마나 왔는지 말로. */
@@ -54,11 +54,11 @@ export function heroVerdict(s: LiveSec): string {
   return `${who} 정상 가동 · 이번 주 5억 하한 ${floor.value} 채움${floor.sub ? ` — ${floor.sub}` : ''}`;
 }
 
-/** 고리가 % 를 보여 줄 때의 결론: % 는 고리에만 (같은 숫자 두 번 금지). */
+/** 고리가 % 를 보여 줄 때의 결론: % 는 고리에만 (같은 숫자 두 번 금지). 5억은 손익이 아니라 거래대금 목표라고 말로 밝힌다. */
 export function ringSentence(f: NonNullable<LiveSec['floor']>): string {
-  if (f.ratio >= 1) return '이번 주 목표 5억을 넘겼어요.';
-  if (f.hoursLeft <= 0 || f.perHour === null) return '이번 주 마감이 지났어요.';
-  return `이번 주 목표까지 남은 ${leftText(f.hoursLeft)}, 시간당 ${wonText(f.perHour)} 필요해요.`;
+  if (f.ratio >= 1) return '이번 주 거래대금 목표를 넘겼어요.';
+  if (f.hoursLeft <= 0 || f.perHour === null) return '이번 주 거래대금 목표를 못 채우고 마감됐어요.';
+  return `이번 주 거래대금 목표까지 남은 ${leftText(f.hoursLeft)}, 시간당 ${wonText(f.perHour)} 더 거래해야 해요.`;
 }
 
 /** 칩 값: 85,588,204원 → 8,559만원 · 814,121,511원 → 8.14억원. 1백만 원 미만 · 글자는 그대로. */
@@ -73,21 +73,25 @@ const CHIP_LABEL: Record<string, string> = { '이번 주 거래대금': '이번 
 /** 전략 칩 값: 엔진 문구의 첫 마디(「XRP 주력·BTC 유지」). 길면 칸에서 말줄임. */
 export const strategyHead = (t: string): string => t.split(/[,.]\s/)[0]!.trim();
 
-/** 주 목표 고리: 바깥 = 첫 바퀴, 안쪽 = 넘친 만큼(둘째 바퀴). 가운데 % 는 내림(99.6% 가 100% 로 보이지 않게). */
+/** 주 목표 고리: 바깥 = 첫 바퀴, 안쪽 = 넘친 만큼(둘째 바퀴). 가운데 % 는 내림(99.6% 가 100% 로 보이지 않게).
+ * 「거래대금 목표 5억」은 고리 안(지름 76px)에 한 줄로 안 들어가서, 고리 위 12px 「거래대금」 + 고리 안 「목표 5억」으로 나눈다. */
 function GoalRing({ ratio }: { ratio: number }) {
   const r1 = 54, r2 = 42, c1 = 2 * Math.PI * r1, c2 = 2 * Math.PI * r2;
   const first = Math.max(0, Math.min(1, ratio)), over = Math.max(0, Math.min(1, ratio - 1));
   const pct = Math.floor(ratio * 100);
   return (
-    <div className={`qh-ring${ratio >= 1 ? ' won' : ''}`} role="img" aria-label={`이번 주 목표 5억 · ${pct}%${ratio >= 1 ? ' · 달성' : ''}`} data-testid="qh-ring">
+    <div className="qh-goal">
+    <span className="qh-goal-l" aria-hidden="true">거래대금</span>
+    <div className={`qh-ring${ratio >= 1 ? ' won' : ''}`} role="img" aria-label={`이번 주 거래대금 목표 5억 · ${pct}%${ratio >= 1 ? ' · 달성' : ''}`} data-testid="qh-ring">
       <svg viewBox="0 0 120 120" aria-hidden="true">
         <circle cx="60" cy="60" r={r1} className="tr1" />
         <circle cx="60" cy="60" r={r1} className="v1" strokeDasharray={`${(first * c1).toFixed(1)} ${c1.toFixed(1)}`} />
         {ratio > 1 && <circle cx="60" cy="60" r={r2} className="tr2" />}
         {ratio > 1 && <circle cx="60" cy="60" r={r2} className="v2" strokeDasharray={`${(over * c2).toFixed(1)} ${c2.toFixed(1)}`} />}
       </svg>
-      <div className="mid"><b className="num">{pct}%</b><span>주 목표 5억</span></div>
+      <div className="mid"><b className="num">{pct}%</b><span>목표 5억</span></div>
       {ratio >= 1 && <><div className="shine" aria-hidden="true" /><span className="medal" title="이번 주 달성"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" fill="currentColor" /></svg></span></>}
+    </div>
     </div>
   );
 }

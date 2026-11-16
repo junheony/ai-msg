@@ -433,6 +433,30 @@ describe('jobs: a live PID is not a running worker by itself', () => {
   };
   beforeEach(async () => { home = await fs.mkdtemp(path.join(os.tmpdir(), 'ctl-live-')); procs = new Map(); });
 
+  it('requests that arrive together share one scan of the job folders (no pile-up)', async () => {
+    await job('a', { logAgoMin: 5, pids: [7200] });
+    await job('b', { logAgoMin: 5, pids: [7201] });
+    let reads = 0;
+    const jobs = createJobs({ home, now: () => NOW, selfPid: 10, parentPid: 9, secrets: [TOKEN], proc: async (pid) => { reads++; return procs.get(pid) ?? null; }, kill: () => undefined });
+    const [one, two, three] = await Promise.all([jobs.list(), jobs.list(), jobs.list(1)]);
+    expect(reads).toBe(2);
+    expect(one.map((r) => r.id).sort()).toEqual(['jobs:a', 'jobs:b']);
+    expect(two).toHaveLength(2);
+    expect(three).toHaveLength(1);
+    // once the scan is over the next request reads the folders again (a new job shows up)
+    await job('c', { logAgoMin: 5, pids: [7202] });
+    expect((await jobs.list()).map((r) => r.id).sort()).toEqual(['jobs:a', 'jobs:b', 'jobs:c']);
+  });
+
+  it('the live server reuses a finished scan for a few seconds (listReuseMs)', async () => {
+    await job('a', { logAgoMin: 5, pids: [7300] });
+    let reads = 0;
+    const jobs = createJobs({ home, now: () => NOW, selfPid: 10, parentPid: 9, secrets: [TOKEN], listReuseMs: 60_000, proc: async (pid) => { reads++; return procs.get(pid) ?? null; }, kill: () => undefined });
+    await jobs.list();
+    await jobs.list();
+    expect(reads).toBe(1);
+  });
+
   it('a worker whose log moved in the last 30 minutes is live', async () => {
     await job('fresh', { logAgoMin: 5, pids: [7100] });
     expect(await mk().get('jobs:fresh')).toMatchObject({ alive: true, live: true, working: true, stalled: null, endedAt: null });

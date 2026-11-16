@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { TabHead } from './HudParts';
 import { ringStateOf } from './hud';
 import './hud.css';
@@ -329,7 +329,7 @@ export function ownFacts(mode: HubMode): TabFocusFacts {
   };
 }
 
-export function SectionView({ s, name, static: isStatic = false, lead = false }: { s: HubSection; name: string; static?: boolean; /** live card under the QUANT lead: no second conclusion / 현재 전략. */ lead?: boolean }) {
+export function SectionView({ s, name, static: isStatic = false, lead = false, extra }: { s: HubSection; name: string; static?: boolean; /** live card under the QUANT lead: no second conclusion / 현재 전략. */ lead?: boolean; /** 펼친 본문 맨 위에 더 넣을 것 (QUANT 「지난 자료」 안의 리포트 카드). */ extra?: ReactNode }) {
   const [toggled, setToggled] = useState(!!s.open);
   const open = isStatic || toggled;
   const count = sectionCount(s);
@@ -346,6 +346,7 @@ export function SectionView({ s, name, static: isStatic = false, lead = false }:
   );
   const body = (
       <div className="b">
+        {extra}
         {s.kind === 'kv' && (s.rows.length === 0 ? <div className="sec-empty">자료 없음</div> : <div className="kv">{s.rows.map(([k, v], i) => <div key={i}><span>{k}</span><b>{v}</b></div>)}</div>)}
         {s.kind === 'table' && <Table s={s} />}
         {s.kind === 'list' && (s.items.length === 0 ? <div className="sec-empty">항목 없음</div> : (
@@ -581,8 +582,9 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
       {kpis.length > 0 && !focusTab && <div className="kpis" data-testid="hub-kpis">{kpis.map((k, i) => <Kpi key={i} k={k} />)}</div>}
       {/* QUANT: the fee event and the friend bots lead; 주의 comes after them and only when there is something to flag */}
       {mode && !quantAlertsLate && attention(mode)}
-      {mode && sections.map((s, i) => isLiveSec(s) ? null : <Fragment key={sectionKeys[i]}>{i === quantLogAt && <QuantLoopLog mode={modeKey} />}{quantAlertsLate && s.kind === 'table' && s.bots ? <FriendCards b={s.bots} note={s.note} /> : <SectionView s={focusTab ? { ...s, open: false } : s} name={mode.name} static={false} />}{quantAlertsLate && i === 1 && mode.alerts.length > 0 && attention(mode)}</Fragment>)}
+      {mode && sections.map((s, i) => isLiveSec(s) ? null : <Fragment key={sectionKeys[i]}>{i === quantLogAt && <QuantLoopLog mode={modeKey} />}{quantAlertsLate && s.kind === 'table' && s.bots ? <FriendCards b={s.bots} note={s.note} /> : <SectionView s={focusTab ? { ...s, open: false } : s} name={mode.name} static={false} extra={quantAlertsLate && /^지난 자료/.test(s.title) ? <QuantReportCards /> : undefined} />}{quantAlertsLate && i === 1 && mode.alerts.length > 0 && attention(mode)}</Fragment>)}
       {mode && quantLogAt === sections.length && <QuantLoopLog mode={modeKey} />}
+      {quantAlertsLate && !sections.some((x) => /^지난 자료/.test(x.title)) && <QuantReportCards />}
       {quantAlertsLate && <QuantLoopTicker mode={modeKey} />}
       {mode && !mode.page && Object.keys(mode.metrics).length > 0 && <SectionView s={{ kind: 'kv', title: '지표', open: true, rows: Object.entries(mode.metrics).map(([k, v]) => [k, metricText(v)]) }} name={mode.name} static={false} />}
       {mode && !mode.page && mode.links.filter((l) => !l.embed).map((l) => <SectionView key={l.href} s={{ kind: 'raw', title: l.label, href: l.href }} name={mode.name} static={false} />)}
@@ -633,8 +635,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
         </nav>
       )}
       {reportId !== null && <QuantReportView id={reportId} />}
-      {/* 리포트 카드는 맨 위, 그 아래 헤드라인 → 정하실 일 순서는 그대로 (결정 항목은 헤드라인 바로 아래) */}
-      {quantAlertsLate && reportId === null && <QuantReportCards />}
+      {/* 리포트 카드는 「지난 자료」 접힘 안으로 (2026-11-16 라이브 판정: 390 첫 화면 주인공이 설명 카드가 되지 않게) — 결론 → 고리·손익 → 칩 → 퀘스트 */}
       {reportId === null && quantLead}
       {quantAlertsLate && reportId !== null ? null : quantAlertsLate ? <QuantNext mode={modeKey} between={acts && <ApprovalInbox mode={modeKey} now={now} />} /> : yapping && view ? null /* X·Telegram 은 결론 줄 아래에 그린다 (XtgTabs) */ : <TabTop focus={focus} />}
       {labSeg !== null && <div className="tr-lab-view" data-testid="trading-lab-view" data-seg={labSeg}><LabEmbed chrome="inset" path={labPathOf(labSeg)} onPath={onLabPath} /></div>}

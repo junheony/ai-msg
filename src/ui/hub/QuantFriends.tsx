@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { HubFriendCards } from '../../shared/hub-types';
 
 /**
@@ -14,6 +15,12 @@ export const wonExact = (n: number): string => `${n > 0 ? '+' : n < 0 ? '−' : 
 export function friendsHead(b: HubFriendCards): { title: string; total: string | null } {
   return { title: `친구 봇 ${b.rows.length}개 · ${b.period}`, total: b.total === null ? null : wonExact(b.total) };
 }
+
+/** 7일 순익이 큰 봇부터 (값 없는 봇은 맨 뒤). 390 은 위 2개만 보이고 나머지는 「전체 n개 보기」로 펼친다. */
+export function byWeek(rows: HubFriendCards['rows']): HubFriendCards['rows'] {
+  return [...rows].sort((a, b) => (b.n7 ?? -Infinity) - (a.n7 ?? -Infinity));
+}
+const SHOW_390 = 2;
 
 function Spark({ days, color }: { days: (number | null)[]; color: string }) {
   const pts = days.map((v, i) => [i, v] as const).filter((p): p is readonly [number, number] => p[1] !== null);
@@ -35,8 +42,10 @@ function Spark({ days, color }: { days: (number | null)[]; color: string }) {
 
 export function FriendCards({ b, note }: { b: HubFriendCards; note?: string }) {
   const head = friendsHead(b);
+  const [all, setAll] = useState(false);
+  const rows = byWeek(b.rows);
   return (
-    <section className="sec open-static qf" aria-labelledby="qf-h" data-testid="quant-friends">
+    <section className={`sec open-static qf${all ? ' all' : ''}`} aria-labelledby="qf-h" data-testid="quant-friends">
       <h2 className="qf-h" id="qf-h">
         {head.title}
         {head.total && <b className={`num ${b.total! > 0 ? 'up' : b.total! < 0 ? 'down' : ''}`} data-testid="qf-total">{head.total}</b>}
@@ -44,8 +53,8 @@ export function FriendCards({ b, note }: { b: HubFriendCards; note?: string }) {
       </h2>
       {!b.check.ok && <p className="qf-bad" role="alert" data-testid="qf-check">합계가 카드 값의 합과 {b.check.diff ? `${wonExact(b.check.diff)} 달라요` : '맞지 않아요'}. 자료를 다시 읽는 중이에요.</p>}
       <ul className="qf-list">
-        {b.rows.map((r, i) => {
-          const c = BOT_COLORS[i % BOT_COLORS.length]!;
+        {rows.map((r) => {
+          const c = BOT_COLORS[b.rows.indexOf(r) % BOT_COLORS.length]!;
           const tone = r.n7 === null ? '' : r.n7 > 0 ? 'up' : r.n7 < 0 ? 'down' : '';
           const extra = [r.y === null ? null : `어제 ${wonExact(r.y)}`, r.syms && r.syms !== '—' ? `상위 ${r.syms}` : null, r.seen && r.seen !== '—' ? `관측 ${r.seen}` : null].filter(Boolean).join(' · ');
           return (
@@ -60,6 +69,11 @@ export function FriendCards({ b, note }: { b: HubFriendCards; note?: string }) {
           );
         })}
       </ul>
+      {rows.length > SHOW_390 && (
+        <button type="button" className="qf-all" aria-expanded={all} onClick={() => setAll((v) => !v)} data-testid="qf-all">
+          {all ? `위 ${SHOW_390}개만 보기` : `전체 ${rows.length}개 보기`}
+        </button>
+      )}
       {/* 기간은 제목 옆에 이미 있다 — 기준 줄에서 「7일 = 11-09~11-15」를 다시 쓰지 않는다 */}
       {note && <p className="qf-note">{note.replace(/\s*·\s*\d+일 = [\d~-]+/, '')}</p>}
     </section>

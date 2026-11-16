@@ -81,6 +81,8 @@ export interface ProcInfo { pid: number; alive: boolean; startTime: string; cwd:
 export interface JobsDeps {
   home: string;
   now?: () => number;
+  /** 다 끝난 훑기 결과를 이 시간(ms, 실제 시계) 동안 다시 쓴다. 운영 서버만 켠다(live.ts); 기본 0 = 진행 중인 훑기만 같이 기다림. */
+  listReuseMs?: number;
   /** Starts argv detached with stdout+stderr appended to `logFile`; resolves the child's PID. */
   spawnDetached?: (argv: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; logFile: string }) => Promise<number>;
   /** `claude-pick --allow-protected-last` → a|b|c. */
@@ -567,6 +569,18 @@ export function createJobs(deps: JobsDeps) {
     } catch { return ''; }
   }
 
+  let scanning: Promise<RunItem[]> | null = null;
+  let scanned: { at: number; items: RunItem[] } | null = null;
+  const forgetScan = () => { scanning = null; scanned = null; };
+  async function scanAll(): Promise<RunItem[]> {
+    const found = (await Promise.all((await candidates()).map((c) => runItem(c.root, c.name, c.dir).catch(() => null)))).filter((x): x is RunItem => !!x);
+    const lines = await readActivity({ root: deps.msgRoot ?? path.join(home, '.msg'), home, now: now() }).catch(() => []);
+    const marks = await readMarks(deps.msgRoot ?? path.join(home, '.msg'));
+    const items = mergeActivity(found, lines, { now: now(), secrets }).map((r) => { const m = marks.runs[r.id]; return m ? { ...r, autopilot: { note: m.note, hide: m.hide } } : r; });
+    items.sort((a, b) => Number(!!b.working) - Number(!!a.working) || Number(b.alive) - Number(a.alive) || b.updatedAt.localeCompare(a.updatedAt));
+    return items;
+  }
+
   async function candidates(): Promise<{ root: RunRoot; name: string; dir: string }[]> {
     const out: { root: RunRoot; name: string; dir: string }[] = [];
     const dirs = async (d: string) => { try { return (await fs.readdir(d, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; } };
@@ -630,6 +644,7 @@ export function createJobs(deps: JobsDeps) {
     await fs.writeFile(path.join(jobDir, 'msg-job.json'), JSON.stringify(meta, null, 2) + '\n', { mode: 0o600 });
     await fs.writeFile(path.join(jobDir, 'pid.txt'), `${pid}\n`);
     const run = await runItem('jobs', path.basename(jobDir), jobDir);
+    forgetScan();
     return { run: run!, jobDir };
   }
 
@@ -653,12 +668,16 @@ export function createJobs(deps: JobsDeps) {
   return {
     defaultCwd: (mode: string): string | null => (MODE_CWD[mode] ? `~/${MODE_CWD[mode]}` : null),
     async list(limit = 80): Promise<RunItem[]> {
-      const found = (await Promise.all((await candidates()).map((c) => runItem(c.root, c.name, c.dir).catch(() => null)))).filter((x): x is RunItem => !!x);
-      const lines = await readActivity({ root: deps.msgRoot ?? path.join(home, '.msg'), home, now: now() }).catch(() => []);
-      const marks = await readMarks(deps.msgRoot ?? path.join(home, '.msg'));
-      const items = mergeActivity(found, lines, { now: now(), secrets }).map((r) => { const m = marks.runs[r.id]; return m ? { ...r, autopilot: { note: m.note, hide: m.hide } } : r; });
-      items.sort((a, b) => Number(!!b.working) - Number(!!a.working) || Number(b.alive) - Number(a.alive) || b.updatedAt.localeCompare(a.updatedAt));
-      return items.slice(0, limit);
+      // 동시에 들어온 요청(상태 · 실행 목록 · 탭 다음 할 일 · 자동 루프)은 진행 중인 훑기 하나를 같이 기다린다.
+      // 예전엔 요청마다 작업 폴더 1,200여 개를 따로 훑어서, 브라우저 몇 개가 20초마다 물으면 훑기가 쌓여 응답이 1분 넘게 멈췄다(2026-11-16).
+      // 끝난 결과도 listReuseMs 동안은 다시 쓴다 — 순서대로 오는 요청이 매번 2~3초씩 다시 훑지 않게. 새 작업을 띄우면 바로 버린다.
+      if (scanned && performance.now() - scanned.at < (deps.listReuseMs ?? 0)) return scanned.items.slice(0, limit);
+      if (!scanning) {
+        const p = scanAll();
+        scanning = p;
+        void p.then((items) => { if (scanning === p) scanned = { at: performance.now(), items }; }, () => undefined).finally(() => { if (scanning === p) scanning = null; });
+      }
+      return (await scanning).slice(0, limit);
     },
     async get(id: string): Promise<RunItem> {
       const r = resolveRun(id);
@@ -735,6 +754,7 @@ export function createJobs(deps: JobsDeps) {
       if (!p) throw new JobError(404, '이 작업에 기록된 PID 가 아닙니다');
       if (!p.stoppable) throw new JobError(403, `멈출 수 없습니다 · ${p.why ?? ''}`);
       try { kill(pid, 'SIGTERM'); } catch (err) { throw new JobError(409, `신호를 보내지 못했습니다 (${(err as NodeJS.ErrnoException).code ?? 'error'})`); }
+      forgetScan();
       return it;
     },
     /** Run the same brief again. `o.note` is appended (an autopilot RESUME note), `o.model` picks the Claude model. */

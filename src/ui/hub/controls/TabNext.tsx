@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Ic, Why } from '../HudParts';
 import { XP_PER_DONE } from '../hud';
 import '../hud.css';
@@ -233,11 +233,16 @@ const day = (iso: string) => kst(iso).split(' ')[0]!;
  * 그 밑에 between(승인함 한 줄), 다른 추천 · 루프가 알아서 할 일은 한 번 접힌 「다음 할 일」 안에 줄로.
  * 「지금 상태」 줄은 헤더의 상태 표시와 같은 말이라 쓰지 않는다. 루프 기록은 아래쪽 QuantLoopLog 로.
  */
+export const QN_SLOW_MS = 15_000;
+
 export function QuantNext({ mode, between }: { mode: string; between?: ReactNode }) {
   const ctl = useCtl();
   const { view, error, refresh } = useTab(mode);
+  // 서버가 늦으면 「고르는 중…」에 멈춰 보이지 않게: 15초가 지나면 늦다고 말하고 다시 부를 버튼을 준다 (2026-11-16 라이브: 1분 넘게 멈춤).
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { if (view) { setSlow(false); return undefined; } const t = setTimeout(() => setSlow(true), QN_SLOW_MS); return () => clearTimeout(t); }, [view]);
   if (!ctl?.feed.api.tab) return <>{between}</>;
-  if (!view) return <><section className="qn" data-testid="tab-next" aria-busy="true"><p className="qn-wait">{error ? `다음 할 일을 불러오지 못했어요 · ${error}` : '다음 할 일을 고르는 중…'}</p></section>{between}</>;
+  if (!view) return <><section className="qn" data-testid="tab-next" aria-busy={!error && !slow}><p className="qn-wait">{error ? `다음 할 일을 불러오지 못했어요 · ${error}` : slow ? '다음 할 일을 불러오는 데 오래 걸리고 있어요.' : '다음 할 일을 고르는 중…'}{(error || slow) && <> <button type="button" className="qn-retry" onClick={refresh} data-testid="qn-retry">다시 불러오기</button></>}</p></section>{between}</>;
   const { pinned, decide, rest } = splitRecs(view.recs);
   const more = rest.length + view.auto.length;
   return (

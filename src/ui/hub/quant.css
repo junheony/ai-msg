@@ -26,7 +26,7 @@
 
 /* 머리 (QuantHero): 상자 없이 — 상태 한 줄 · 결론 · 큰 숫자 두 개 · 보조 한 줄 · 접힘 두 개 */
 .qh { display: grid; grid-template-columns: 120px minmax(0, 1fr); grid-template-areas: "top top" "ring say" "ring nums" "warn warn" "chips chips"; column-gap: 24px; row-gap: 8px; padding: 8px 0 4px; min-width: 0; }
-.qh:not(:has(.qh-ring)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "say" "nums" "warn" "chips"; }
+.qh:not(:has(.qh-goal)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "say" "nums" "warn" "chips"; }
 .qh-top { grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
 .qh-h { grid-area: say; align-self: end; }
 .qh-warn { grid-area: warn; }
@@ -144,7 +144,9 @@
 .qh-reload:hover:not(:disabled) { color: var(--fg); background: var(--q-surface-2); }
 .qh-reload:disabled { opacity: .5; cursor: progress; }
 .qh-reload:focus-visible { outline: 2px solid var(--q-accent); outline-offset: 0; }
-.qh-ring { grid-area: ring; position: relative; width: 120px; height: 120px; align-self: center; }
+.qh-goal { grid-area: ring; display: grid; justify-items: center; gap: 12px; align-self: center; }
+.qh-goal-l { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted); }
+.qh-ring { position: relative; width: 120px; height: 120px; }
 .qh-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
 .qh-ring circle { fill: none; }
 .qh-ring .tr1 { stroke: rgba(145, 195, 246, .14); stroke-width: 8; }
@@ -233,3 +235,23 @@
   .qn-ticker { display: none; }
 }
 .qn-tag .ic { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+/* 숫자는 18px 이상 (라이브 판정 측정 기준): 친구 봇 합계 · 카드 7일 값 */
+.qf-h b { font-size: 18px; font-weight: 700; }
+.qf-bot .n b { font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+
+/* ── 라이브 판정 NO 7.2 보완 (2026-11-16 오후) ──
+   390: 위쪽 앱 머리에 이미 「QUANT」가 있으니 본문 머리의 아이콘 · 이름은 빼고 상태 알약만 한 줄로 (같은 이름 두 번 금지).
+   친구 봇은 7일 순익 위 2개 + 「전체 5개 보기」. 퀘스트가 늦을 때의 「다시 불러오기」. */
+.qf-all { display: none; }
+.qn-retry { margin-left: 4px; padding: 0; border: 0; background: none; color: var(--q-accent); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.qn-retry:focus-visible { outline: 2px solid var(--q-accent); outline-offset: 2px; border-radius: 4px; }
+@media (max-width: 640px) {
+  .hub-page[data-mode="quant"] > .ph { min-height: 0; padding-top: 6px; padding-bottom: 8px; }
+  .hub-page[data-mode="quant"] > .ph > .mode-ico, .hub-page[data-mode="quant"] > .ph > h1 { display: none; }
+  .qh { padding-top: 0; }
+  .qh-goal { gap: 8px; }
+  .qf:not(.all) .qf-bot:nth-child(n + 3) { display: none; }
+  .qf-all { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; margin-top: 8px; border: 1px solid var(--q-line); border-radius: 10px; background: none; color: var(--fg); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .qf-all:focus-visible { outline: 2px solid var(--q-accent); outline-offset: 2px; }
+}
