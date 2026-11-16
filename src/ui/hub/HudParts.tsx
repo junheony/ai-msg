@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { HubGame } from '../../shared/hub-types';
 import type { OwnerShare } from '../../shared/owner-share';
 import { HubIcon } from './HubIcons';
+import { markRailEdges } from './HubRail';
 import { relTime } from './time';
 import { BOT_LOOK, UNDO, type BotView, type TickRow, type XpRow } from './hud';
 
@@ -43,9 +44,20 @@ export function BotGlyph({ bot, size = 16 }: { bot: BotView['id'] | null; size?:
 export const RING_WORD: Record<BotView['state'], string> = { down: '장애', wait: '정하실 일', work: '작업 중', warn: '주의', ok: '정상', hold: '쉬는 중' };
 
 export function HudStrip({ bots, onOpen, ask }: { bots: BotView[]; onOpen: (open: string) => void; ask: ReactNode }) {
+  // 390: the rail scrolls sideways; data-more-r turns on the 24px fade at its right end while bots hide past it (P2-3)
+  const rail = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const el = rail.current;
+    if (!el) return;
+    const sync = () => markRailEdges(el);
+    sync();
+    el.addEventListener('scroll', sync, { passive: true });
+    window.addEventListener('resize', sync);
+    return () => { el.removeEventListener('scroll', sync); window.removeEventListener('resize', sync); };
+  }, [bots.length]);
   return (
     <div className="hud-strip" data-testid="hud-strip">
-      <ul className="hud-bots" aria-label="봇 상태">
+      <ul ref={rail} className="hud-bots" aria-label="봇 상태">
         {bots.map((b) => {
           const look = BOT_LOOK[b.id];
           const n = b.state === 'work' ? b.work : b.state === 'wait' ? b.wait : 0;
@@ -167,26 +179,45 @@ export function StreakChip({ game }: { game: HubGame }) {
 
 /* ───────── 라이브 피드 ───────── */
 
-export const TICK_FOLDED = 2;
-/** Four newest lines (two until opened); a line that was not there on the last render slides in (240ms), the first render does not. */
-export function LiveTicker({ rows, now, onOpen }: { rows: TickRow[]; now: number; onOpen: (r: TickRow) => void }) {
+/** The newest lines (up to four, real runs only); a line that was not there on the last render slides in (240ms), the first
+ * render does not. `more` puts 「▸ 자세히」 at the right end of the feed's title line (2026-11-16 P2-1). */
+/** 1440 feed vs the first screen's 300-character cap (2026-11-16): a long line is cut (the whole line stays in its title and
+ * in 자세히), and the feed takes real rows, newest first, up to four, while their visible characters fit the budget — the
+ * rest of the first screen is ~226 characters (live, 2026-11-16), so four long lines would push it past 300 (300 wins,
+ * brief P2-1). The list keeps four rows of height on 1440 so a shorter feed never pulls the next section into view. */
+export const TICK_WHAT_MAX = 16;
+export const TICK_CHAR_BUDGET = 70;
+export const clipWhat = (t: string) => ([...t].length > TICK_WHAT_MAX ? `${[...t].slice(0, TICK_WHAT_MAX).join('').trimEnd()}…` : t);
+const seenChars = (t: string) => [...t.replace(/\s+/g, '')].length;
+export function fitTicks(rows: readonly TickRow[], now: number): TickRow[] {
+  const out: TickRow[] = [];
+  let used = 0;
+  for (const r of rows) {
+    const n = seenChars(clipWhat(r.what)) + seenChars(relTime(r.at, now)) + (r.verb !== '끝냄' ? seenChars(r.verb) : 0) + (r.bot ? 0 : seenChars(r.who));
+    if (out.length && used + n > TICK_CHAR_BUDGET) break;
+    out.push(r); used += n;
+  }
+  return out;
+}
+export function LiveTicker({ rows, now, onOpen, more }: { rows: TickRow[]; now: number; onOpen: (r: TickRow) => void; more?: { open: boolean; onToggle: () => void } }) {
   const seen = useRef<Set<string> | null>(null);
   const first = seen.current === null;
   const fresh = new Set(first ? [] : rows.filter((r) => !seen.current!.has(r.key)).map((r) => r.key));
   useEffect(() => { seen.current = new Set([...(seen.current ?? []), ...rows.map((r) => r.key)]); }, [rows]);
-  const [open, setOpen] = useState(false);
   return (
-    <section className={`hud-ticker${open ? ' open' : ''}`} data-testid="hud-ticker" aria-label="라이브">
-      {/* folded: 1440 shows the newest two lines, 390 the newest one; this opens the rest */}
-      <button type="button" className="live" aria-expanded={open} onClick={() => setOpen(!open)}><i />라이브{rows.length > TICK_FOLDED && <Ic n={open ? 'chevD' : 'chev'} />}</button>
+    <section className="hud-ticker" data-testid="hud-ticker" aria-label="라이브">
+      <div className="tk-head">
+        <span className="live"><i />라이브</span>
+        {more && <button type="button" className="tk-more" data-testid="hud-more" aria-expanded={more.open} aria-controls="gl-more" onClick={more.onToggle}><span aria-hidden="true">{more.open ? '▾' : '▸'}</span> 자세히</button>}
+      </div>
       {rows.length === 0 ? <p className="tk-none">하루 사이 움직인 봇이 없어요</p> : (
         <ul className="tk-list">
-          {rows.map((r) => (
+          {fitTicks(rows, now).map((r) => (
             <li key={r.key} className={`tk-row${fresh.has(r.key) ? ' in' : ''}${r.verb === '멈춤' ? ' stalled' : ''}`}>
               <button type="button" onClick={() => onOpen(r)} title={`${r.who} · ${r.what}`} aria-label={`${r.who} ${r.what}`}>
                 <BotGlyph bot={r.bot} />
                 {!r.bot && <b className="who">{r.who}</b>}
-                <span className="what">{r.what}</span>
+                <span className="what">{clipWhat(r.what)}</span>
                 {r.verb !== '끝냄' && <span className={`verb ${r.verb === '멈춤' ? 'st' : 'mv'}`}>{r.verb}</span>}
                 <span className="tk-time">{relTime(r.at, now)}</span>
               </button>
@@ -229,7 +260,7 @@ export function TickLine({ rows, now, onOpen }: { rows: TickRow[]; now: number; 
 
 export const XP_SHOWN = 4;
 
-/** One bar per bot (24-hour XP, longest = full); Lv and the XP left only when the server sent a running total. */
+/** One bar per bot (24-hour XP, longest = full), each row named; Lv and the XP left (hover) only when the server sent a running total. */
 export function XpBars({ rows }: { rows: XpRow[] }) {
   const max = Math.max(1, ...rows.map((r) => r.xp));
   const shown = rows.slice(0, XP_SHOWN), etc = rows.slice(XP_SHOWN);
@@ -252,7 +283,9 @@ export function XpBars({ rows }: { rows: XpRow[] }) {
         <ul className="xp-list">
           {shown.map((r) => (
             <li key={r.key} className={`xp-row${up.has(r.key) ? ' lvup' : ''}`} data-xp={r.xp}>
-              <span className="nm" title={r.who}><BotGlyph bot={r.bot} />{r.bot && r.level !== null ? <span className="sr-only">{r.who}</span> : <span className="who">{r.who}</span>}{r.level !== null && <b className="lv num" title={`지금까지 완료 ${r.done}건 · 다음 레벨까지 ${r.toNext} XP`}>Lv {r.level}</b>}</span>
+              {/* P2-2 (2026-11-16): every row reads the same — icon + name; most runs carry no exact mode id, so a level on a few
+                  rows only made the list uneven. The level, when the server sent one, is in the name's hover text. */}
+              <span className="nm" title={r.level !== null ? `${r.who} · Lv ${r.level} · 지금까지 완료 ${r.done}건 · 다음 레벨까지 ${r.toNext} XP` : r.who}><BotGlyph bot={r.bot} /><span className="who">{r.who}</span></span>
               <span className="track"><i className="fill" style={{ transform: `scaleX(${r.xp / max})` }} /></span>
               <span className="v num" title={r.toNext !== null ? `다음 레벨까지 ${r.toNext} XP` : undefined}>{r.xp}</span>
             </li>

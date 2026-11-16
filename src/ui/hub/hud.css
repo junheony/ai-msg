@@ -168,8 +168,12 @@
 /* ── 5 라이브 피드 4줄 + 24시간 XP (오른쪽 1/3) ── */
 .hud-bottom { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 24px; }
 .hud-ticker { min-width: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: rgba(12, 17, 23, .6); padding: 6px 0; }
-.hud-ticker .live { border: 0; background: none; font-family: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; margin: 0 12px 2px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--hud-primary); }
-.hud-ticker:not(.open) .tk-row:nth-child(n+3) { display: none; }
+.hud-ticker .tk-head { display: flex; align-items: center; gap: 12px; margin: 0 12px 2px; min-height: 24px; }
+.hud-ticker .live { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--hud-primary); }
+/* 「▸ 자세히」 sits at the right end of the feed's title line (P2-1); on 1440 it stands in for the fold's own summary */
+.hud-ticker .tk-more { margin-left: auto; padding: 2px 4px; border: 0; border-radius: 4px; background: none; font: inherit; font-size: 13px; line-height: 18px; color: var(--muted); cursor: pointer; }
+.hud-ticker .tk-more:hover { color: var(--fg); background: var(--panel); }
+@media (min-width: 761px) { .gl-more > summary { display: none; } .hud-ticker .tk-list { min-height: 144px; } }
 .hud-ticker .live i { width: 6px; height: 6px; border-radius: 50%; background: var(--hud-primary); }
 .tk-list { margin: 0; padding: 0; list-style: none; overflow: hidden; }
 .tk-row > button { width: 100%; height: 36px; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 12px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -191,7 +195,6 @@
 .xp-row { position: relative; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(40px, 1fr) auto; align-items: center; gap: 10px; min-height: 28px; overflow: hidden; }
 .xp-row .nm { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; line-height: 18px; color: var(--muted); }
 .xp-row .nm > span:not(.hud-glyph) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.xp-row .lv { flex: none; padding: 1px 6px; border-radius: 4px; background: rgba(92, 157, 255, .14); font-size: 13px; line-height: 18px; font-weight: 700; color: var(--fg); }
 .xp-row .track { height: 6px; border-radius: 3px; background: var(--bubble); overflow: hidden; }
 .xp-row .fill { display: block; height: 100%; background: var(--hud-primary); transform-origin: left; transition: transform var(--hud-count) var(--hud-ease); }
 .xp-row .v { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg); text-align: right; white-space: nowrap; }
@@ -201,6 +204,17 @@
 .xp-row.lvup::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(92, 157, 255, .28), transparent); animation: hud-sweep 600ms var(--hud-ease) 1 both; pointer-events: none; }
 @keyframes hud-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 
+/* ── 시간이 새는 곳: 제목 한 줄로 접힘 (디자이너 결정 (나), 2026-11-16) — 48px 줄, 실제 개수, 누르면 펼침 ── */
+.hub-page.ov .ov-three .ov-q.ov-leaks { display: block; padding: 0 16px; }
+.ov-leak-fold > summary { display: flex; align-items: center; gap: 8px; height: 48px; list-style: none; cursor: pointer; }
+.ov-leak-fold > summary::-webkit-details-marker { display: none; }
+.ov-leak-fold > summary h2 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; color: var(--fg-strong); }
+.ov-leak-n { font-size: 14px; line-height: 22px; color: var(--muted); }
+.ov-leak-n b { font-size: 16px; font-weight: 700; color: var(--hud-leak-n); }
+.ov-leak-fold > summary svg { margin-left: auto; color: var(--muted); transition: transform var(--hud-tick) var(--hud-ease); }
+.ov-leak-fold[open] > summary { border-bottom: 1px solid var(--line); }
+.ov-leak-fold[open] > summary svg { transform: rotate(90deg); }
+.ov-leak-fold[open] { display: grid; gap: 10px; padding-bottom: 12px; }
 .gl-more > summary { cursor: pointer; font-size: 13px; line-height: 18px; color: var(--muted); }
 .gl-more[open] > summary { margin-bottom: 12px; }
 
@@ -209,8 +223,9 @@
   .gl { gap: 12px; }
   /* 2차 P0-1: the rail scrolls sideways (40px avatars, 12px apart, names 12px); 시키기 stays pinned at the right */
   .hud-strip { min-height: 0; padding: 4px 8px 4px 4px; gap: 8px; }
-  .hud-bots { gap: 12px; justify-content: flex-start; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; padding: 0 4px;
-    mask-image: linear-gradient(90deg, black calc(100% - 24px), transparent); -webkit-mask-image: linear-gradient(90deg, black calc(100% - 24px), transparent); }
+  .hud-bots { gap: 12px; justify-content: flex-start; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; padding: 0 4px; }
+  /* P2-3 (2026-11-16): a 24px fade (#070b10 → clear) over the right end while more bots sit past it; taps go through */
+  .hud-bots[data-more-r]::after { content: ""; position: sticky; right: 0; flex: none; align-self: stretch; width: 24px; margin-left: -36px; background: linear-gradient(to left, var(--hud-bg-deep), transparent); pointer-events: none; }
   .hud-bots::-webkit-scrollbar { display: none; }
   .hud-bot { width: 52px; flex: none; scroll-snap-align: start; }
   .hud-bot > button { min-height: 72px; padding: 2px 0 6px; gap: 2px; }
@@ -271,10 +286,12 @@
   .hud-bottom { grid-template-columns: 1fr; gap: 12px; }
   /* 390: the one-line ticker under the cards carries the feed; the 4-line feed would repeat it */
   .hud-bottom .hud-ticker { display: none; }
+  /* P2-3: the bottom tab bar on the 개요 — the same 24px fade at its right end while tabs sit past it (the shared edge mask
+     is off here so the fade itself shows) */
+  .body:has(.hub-page.ov) .rail { -webkit-mask-image: none; mask-image: none; }
+  .body:has(.hub-page.ov) .rail[data-more-r]::after { content: ""; position: sticky; right: 0; flex: none; align-self: stretch; width: 24px; margin-left: -24px; background: linear-gradient(to left, var(--hud-bg-deep), transparent); pointer-events: none; }
   /* 390: the live feed is folded to its newest line until tapped */
-  .hud-ticker:not(.open) .tk-row:not(:first-child) { display: none; }
   .tk-row > button { height: 44px; }
-  .hud-ticker .live { min-height: 44px; cursor: pointer; }
 }
 
 @media (prefers-reduced-motion: reduce) {

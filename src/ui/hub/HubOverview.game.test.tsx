@@ -64,6 +64,20 @@ describe('HubOverview (BRIEF21: three answers)', () => {
     expect(screen.getByTestId('ov-leaks').textContent).not.toMatch(/sub1|하트비트/);
   });
 
+  it('새는 곳 접기 (디자이너 결정 (나)): one title line with the real count, closed until tapped', () => {
+    show(STATUS);
+    const fold = screen.getByTestId('ov-leak-fold') as HTMLDetailsElement;
+    const n = screen.getByTestId('ov-leaks').querySelectorAll('[data-leak]').length;
+    expect(fold.open).toBe(false);
+    const sum = fold.querySelector('summary')!;
+    // the count on the line is the same set the list draws (rows shown + 더 보기 rest)
+    const rest = Number(within(fold).queryByTestId('ov-leak-more')?.textContent?.match(/\d+/)?.[0] ?? 0);
+    expect(sum.textContent).toBe(`시간이 새는 곳${n + rest}곳`);
+    expect(sum.querySelector('.ov-leak-n b')!.textContent).toBe(String(n + rest));
+    fireEvent.click(sum);
+    expect(fold.open).toBe(true);
+  });
+
   it('says so plainly when nothing leaks and nothing waits', () => {
     show({ ...STATUS, modes: STATUS.modes.map((m) => ({ ...m, state: 'ok' as const, alerts: [] })) });
     expect(screen.getByTestId('ov-leaks').textContent).toContain('새는 곳 없음');
