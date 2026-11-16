@@ -962,7 +962,11 @@ describe('runGrokTurn: abort and process group (§14.9-9)', () => {
     const holder = nodeSpawn('sh', ['-c', 'sleep 0 & echo $!; exec sleep 10'], { stdio: ['ignore', 'pipe', 'ignore'] });
     try {
       const zombie = await new Promise<number>((r) => holder.stdout!.once('data', (d) => r(Number(String(d).trim()))));
-      await tick(100);
+      // Wait until it is really a zombie (state Z) — a fixed sleep loses the race when the machine is loaded.
+      await vi.waitFor(async () => {
+        const stat = await fs.readFile(`/proc/${zombie}/stat`, 'utf8');
+        expect(stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3)).toBe('Z');
+      }, { timeout: 8000 });
       const lock = new GrokLock();
       const cap = rootCapture();
       const agent = fakeAgent(tmp, '', 'zagent');
