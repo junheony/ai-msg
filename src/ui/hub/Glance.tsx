@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 're
 import type { HubGame, HubMode, HubModeId } from '../../shared/hub-types';
 import { isTechnical, plain } from './plain';
 import { relTime } from './time';
-import { approveWhat, type DecideHeld } from './briefing';
+import type { DecideHeld } from './briefing';
 import { CtlConfirm } from './controls/Confirm';
 import type { ControlsFeed } from './controls/useControls';
 import type { ControlsState, RunItem } from './controls/types';
@@ -10,6 +10,7 @@ import { firstShareOf, flowOf, GLANCE_PAST_SHOWN, glanceHeadline, loopHealthOf, 
 import { BOT_LOOK, botsOf, primaryOf, questRestOf, RISK_WORD, tickerOf, topicOf, UNDO, xpRowsOf, type TickRow } from './hud';
 import { DoneGauge, HudStrip, Ic, LiveTicker, TickLine, LoopRing, QuestRest, SHARE_ICON, StreakChip, XpBars, BotGlyph } from './HudParts';
 import { hubModeOf } from '../../shared/run-hub-mode';
+import { consequenceOf, type Consequence } from '../../shared/consequence';
 import './glance.css';
 import './hud.css';
 
@@ -20,6 +21,13 @@ const errText = (err: unknown, what: string): string => {
   const m = err instanceof Error ? err.message : '';
   return m && !isTechnical(m) ? `${what} · ${plain(m)}` : what;
 };
+
+/** The asking bot as the card's meta names it (터미널, 영상…). */
+const askBotOf = (d: OwnerDecide): HubModeId => hubModeOf(d.item.mode) ?? 'msg';
+/** X 팁 2026-11-16 "Show the consequence, not the permission": what 승인 changes, its scope, and the undo (shared/consequence.ts). */
+const thenOf = (d: OwnerDecide): Consequence => consequenceOf(d.item, d.share, { branch: d.branch, who: BOT_LOOK[askBotOf(d)].label });
+/** The card's line: the result, or its own words when it asks for a choice (no one result to name). */
+const lineOf = (d: OwnerDecide): string => thenOf(d).then ?? d.text;
 
 type Ask =
   | { kind: 'approve'; d: OwnerDecide }
@@ -115,7 +123,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
     <div className="gl-detail q-sheet" data-testid="q-sheet">
       {locked && <p className="q-lock"><Ic n="lock" />{topicOf(d.share)} 터미널에서만</p>}
       <p className="gl-why" data-testid="gl-why">{d.why}</p>
-      {!locked && <p>{d.branch ? '승인하면 묶어 둔 변경을 풀어요. 다음 자동 점검 때 검사를 다시 통과하면 main 에 합쳐요.' : approveWhat(d)}</p>}
+      <p className="gl-quiet" data-testid="gl-asked">요청 · {d.text}</p>
       {d.detail && <p className="gl-quiet">{d.detail}</p>}
       {d.branch && <p className="gl-raw">브랜치 {d.branch}</p>}
       {locked && onOpenMode && <span className="gl-acts start"><button type="button" className="hud-btn ghost" data-glance-act="terminal" onClick={() => onOpenMode('msg')}>터미널 열기</button></span>}
@@ -125,8 +133,9 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
   const questPin = (d: OwnerDecide) => {
     const id = `d:${d.item.id}`;
     const locked = primaryOf(d) === 'open';
-    const askBot: HubModeId = hubModeOf(d.item.mode) ?? 'msg';
+    const askBot = askBotOf(d);
     const u = UNDO[d.share];
+    const c = thenOf(d);
     return (
       <article key={d.item.id} className={`quest r-${u.risk}${leaving === d.item.id ? ' q-leave' : ''}`} data-decide={d.item.id} data-testid="hud-quest" data-locked={locked ? '1' : '0'}>
         <span className="br" aria-hidden="true" /><span className="q-risk-bar" aria-hidden="true" />
@@ -135,9 +144,10 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
           <span className="q-meta"><BotGlyph bot={askBot} /><span>{BOT_LOOK[askBot].label}</span><span>{relTime(d.item.createdAt, now)}</span></span>
           <button type="button" className="icon-btn" data-glance-act="review" aria-expanded={open === id} aria-label="왜 정하셔야 하는지 보기" onClick={() => setOpen(open === id ? null : id)}><Ic n="info" /></button>
         </p>
-        <h2 className="q-title" title={d.text}>{d.text}</h2>
+        <h2 className="q-title" title={d.text} data-testid="q-then">{c.then ?? d.text}</h2>
         <p className="q-chips">
-          <span className={`chip${u.risk === 'high' ? ' r-high' : ''}`}>{u.undo}</span>
+          <span className="chip" data-testid="q-scope">{c.scope}</span>
+          <span className={`chip${u.risk === 'high' ? ' r-high' : ''}`} data-testid="q-undo">{c.undo}</span>
           <span className="chip xpchip"><Ic n="xp" />완료 시 +10 XP</span>
           {locked && <span className="chip lockchip" title="직접 열어서 정하기" aria-label="승인 잠김"><Ic n="lock" /></span>}
         </p>
@@ -158,7 +168,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
     return (
       <li key={d.item.id} className="gl-own" data-decide={d.item.id}>
         <span className="gl-share" data-share={d.share}>{d.share}</span>
-        <p className="gl-own-t" title={d.text}>{d.text}<span className="gl-at"> · {relTime(d.item.createdAt, now)}</span></p>
+        <p className="gl-own-t" title={d.text}>{lineOf(d)}<span className="gl-at"> · {thenOf(d).undo} · {relTime(d.item.createdAt, now)}</span></p>
         <span className="gl-acts">
           <button type="button" className="hud-btn ghost" data-glance-act="review" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>보기</button>
           {api && <button type="button" className="hud-btn text" data-glance-act="hold" onClick={() => hold(d.item.id)}>보류</button>}
@@ -328,10 +338,9 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
       </details>
 
       {ask?.kind === 'approve' && (
-        <CtlConfirm title={ask.d.branch ? '이 변경을 머지해도 될까요?' : ask.d.share === '실거래' ? '실제 돈이 움직이는 승인이에요' : '이 요청을 승인할까요?'} confirmLabel={ask.d.branch ? '머지 승인' : '승인'} tone={ask.d.share === '실거래' ? 'danger' : 'primary'} disabled={ask.d.share === '실거래' && !sure} onClose={() => { setAsk(null); setSure(false); }} onConfirm={() => approve(ask.d)}>
-          <p><b>{ask.d.text}</b></p>
-          <p className="ctl-muted">{ask.d.who} 요청 · {ask.d.share}</p>
-          <p className="ctl-muted">{ask.d.branch ? '바로 합치지 않아요. 묶어 둔 것을 풀고, 다음 자동 점검 때 검사를 통과하면 합쳐요.' : approveWhat(ask.d)}</p>
+        <CtlConfirm title={thenOf(ask.d).then ?? '이 요청을 승인할까요?'} confirmLabel={ask.d.branch ? '머지 승인' : '승인'} tone={ask.d.share === '실거래' ? 'danger' : 'primary'} disabled={ask.d.share === '실거래' && !sure} onClose={() => { setAsk(null); setSure(false); }} onConfirm={() => approve(ask.d)}>
+          <p className="ctl-muted" data-testid="confirm-scope">{thenOf(ask.d).scope} · {thenOf(ask.d).undo}</p>
+          <p className="ctl-muted">{ask.d.who} 요청 · {ask.d.text}</p>
           {ask.d.share === '실거래' && <label className="gl-sure"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /> 실제 돈이 움직이는 일임을 확인했어요</label>}
         </CtlConfirm>
       )}
