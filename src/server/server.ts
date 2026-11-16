@@ -43,6 +43,7 @@ import { createPaperbookService, PAPERBOOK_DIR, type PaperbookService } from './
 import { catchUpNotice } from './hub/scorecard';
 import { createProposalService } from './hub/proposals/service';
 import { DEFAULT_AWS_HEALTH_FILE, createAwsHealthService } from './hub/awsHealth';
+import { DEFAULT_VERIFY_FEED_DIR, createVerifyFeedService } from './hub/verifyFeed';
 import { createSrPreviewReader } from './hub/srPreview';
 import { createEdgeVc } from './hub/edgeVc';
 import { coinMetaFetch, coinMetaFileStore, createCoinMetaService } from './hub/coinMeta';
@@ -537,6 +538,8 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       lab: createLabService({ fetchJson: fetchLabJson }),
       // NEXUS 시스템 · AWS 수집기/노드: the manual producer's local sanitized snapshot (DECK_AWS_HEALTH_SNAPSHOT overrides the file); read-only, no SSH/S3.
       awsHealth: createAwsHealthService({ file: process.env.DECK_AWS_HEALTH_SNAPSHOT || DEFAULT_AWS_HEALTH_FILE(cfg.home) }),
+      // NEXUS 홈 「주장 검증」: verify_feed.py 의 판정 원장(VERIFY_FEED_DIR 이 있으면 그 폴더, 스크립트와 같은 규칙); 읽기만.
+      verifyFeed: createVerifyFeedService({ dir: process.env.VERIFY_FEED_DIR || DEFAULT_VERIFY_FEED_DIR(cfg.home) }),
       // 승인함 · 다음 작업 · 실행 관리 (~/.msg queues, ~/jobs); DECK_HUB_CONTROLS=0 leaves the hub read-only.
       ...(hubControls ? { controls: hubControls } : {}),
     };
