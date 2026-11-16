@@ -28,7 +28,8 @@ export const RECOVERED_MS = 30 * 60_000;
 export const OWNER_AFTER_MS = 30 * 60_000;
 
 export interface HttpFact { status: number | null; ms: number; err?: string }
-export interface DataFact extends HttpFact { count: number | null }
+/** skipped: not asked this tick — the last read timed out, so the watch asks only every DATA_SLOW_EVERY_MS (watch.ts). */
+export interface DataFact extends HttpFact { count: number | null; skipped?: boolean }
 
 export interface Facts {
   now: number;
@@ -94,6 +95,7 @@ export function judge(f: Facts): Judged {
   const data = (id: string, label: string, d: DataFact, emptyIsBad: boolean) => {
     const raw = `${httpRaw(d)} · ${d.count === null ? '값 없음' : `${d.count}건`}`;
     if (ok2xx(d.status) && d.count !== null && (!emptyIsBad || d.count > 0)) return checks.push({ id, label, level: d.ms > 15000 ? 'warn' : 'ok', say: d.ms > 15000 ? `읽혀요, 느려요 (${(d.ms / 1000).toFixed(0)}초)` : `읽혀요 (${d.count}건)`, raw });
+    if (d.skipped) return checks.push({ id, label, level: 'warn', say: '느려서 5분마다만 확인해요', raw: '이번엔 건너뜀 — 지난번 읽기가 시간 초과' });
     // a timeout or a just-started server: unsure, so 주의 only (the healthz check above carries a real outage)
     if (d.status === null || (starting && d.status === 503)) return checks.push({ id, label, level: 'warn', say: starting ? '방금 다시 켜져서 준비 중이에요' : '제때 답하지 않았어요', raw });
     danger.push(`${label} ${ok2xx(d.status) ? '빈 값' : d.status}`);

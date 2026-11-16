@@ -29,7 +29,7 @@ if (cmd === 'run' || cmd === 'dry') {
   const latest = await tick({
     dir: cmd === 'dry' ? path.join(dir, 'dry') : dir,
     dry: cmd === 'dry',
-    probe: () => probe({ home }),
+    probe: (o) => probe({ home, ...o }),
     servingRef: (pid) => servingRef(home, pid),
     requestRestart: async (ref) => {
       if (!/^[0-9a-f]{7,40}$/.test(ref)) throw new Error(`커밋이 아님: ${ref}`);

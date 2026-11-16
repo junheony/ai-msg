@@ -16,6 +16,8 @@ import { cardOf, decideAction, EMPTY_STATE, judge, LEVEL_WORD, parseState, type 
 export { tallyOf };
 export const HISTORY_MAX = 2 * 1024 * 1024;
 export const TALLY_EVERY_MS = 60 * 60_000;
+/** After a data read timed out, ask again only this often (pace.json) — never pile reads onto a slow server. */
+export const DATA_SLOW_EVERY_MS = 5 * 60_000;
 
 export interface Latest {
   v: 1;
@@ -34,7 +36,7 @@ export interface Latest {
 export interface WatchDeps {
   dir: string;
   now?: () => number;
-  probe: () => Promise<{ facts: Omit<Facts, 'prevNRestarts'>; ctlState: unknown | null }>;
+  probe: (o: { data: boolean }) => Promise<{ facts: Omit<Facts, 'prevNRestarts'>; ctlState: unknown | null }>;
   servingRef: (pid: number | null) => Promise<string | null>;
   /** `npm run deploy:request -- ai-msg-bot <ref>`; returns the queue id. Only called for ai-msg. */
   requestRestart: (ref: string) => Promise<string>;
@@ -68,12 +70,16 @@ export function sayOf(j: Judged): string {
 export async function tick(d: WatchDeps): Promise<Latest> {
   const now = d.now ?? Date.now;
   await fs.mkdir(d.dir, { recursive: true, mode: 0o700 });
-  const files = { latest: path.join(d.dir, 'latest.json'), history: path.join(d.dir, 'history.jsonl'), state: path.join(d.dir, 'state.json'), actions: path.join(d.dir, 'actions.jsonl') };
+  const files = { latest: path.join(d.dir, 'latest.json'), history: path.join(d.dir, 'history.jsonl'), state: path.join(d.dir, 'state.json'), actions: path.join(d.dir, 'actions.jsonl'), pace: path.join(d.dir, 'pace.json') };
 
   const rs = await readJson(files.state);
   // a state.json that is there but not readable: no action until a person looks (fail-closed); a missing one starts fresh
   const prev: ActState | null = rs.ok ? parseState(rs.v) : rs.missing ? { ...EMPTY_STATE } : null;
-  const { facts, ctlState } = await d.probe();
+  const pr = await readJson(files.pace);
+  const pace = pr.ok ? pr.v as { dataAt?: number; dataSlow?: boolean } : {};
+  const askData = !(pace.dataSlow && typeof pace.dataAt === 'number' && now() - pace.dataAt < DATA_SLOW_EVERY_MS);
+  const { facts, ctlState } = await d.probe({ data: askData });
+  if (askData) await writeAtomic(files.pace, { dataAt: now(), dataSlow: facts.aimsg.state.status === null || facts.aimsg.runs.status === null });
   const full: Facts = { ...facts, prevNRestarts: prev?.prevNRestarts ?? null };
   const judged = judge(full);
   const t = now();

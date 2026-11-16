@@ -235,6 +235,20 @@ describe('tick', () => {
     expect(judge(full({ ...healthy(), deploy: { pending: [], drainingSince: T0 - 20 * MIN } })).checks.find((c) => c.id === 'deploy')).toMatchObject({ level: 'warn', say: '재시작 진행 중 (20분째) — 오래 걸려요' });
   });
 
+  it('after a data timeout the data reads are asked only every 5 minutes', async () => {
+    const w = await mk();
+    const asked: boolean[] = [];
+    const slow = healthy(T0, { state: { status: null, ms: 25_000, count: null, err: 'timeout' } });
+    for (let m = 0; m <= 9; m++) {
+      const dd = w.deps(T0 + m * MIN);
+      await tick({ ...dd, probe: async (o) => { asked.push(o.data); const p = await dd.probe(o); return o.data ? { ...p, facts: { ...slow, now: T0 + m * MIN } } : { ...p, facts: { ...healthy(T0 + m * MIN, { state: { status: null, ms: 0, count: null, skipped: true }, runs: { status: null, ms: 0, count: null, skipped: true } }) } }; } });
+    }
+    expect(asked).toEqual([true, false, false, false, false, true, false, false, false, false]);
+    const latest = JSON.parse(await fs.readFile(path.join(w.dir, 'latest.json'), 'utf8'));
+    expect(latest.checks.find((c: { id: string }) => c.id === 'data-runs')).toMatchObject({ level: 'warn', say: '느려서 5분마다만 확인해요' });
+    expect(w.calls).toEqual({ restart: [], card: [] });
+  });
+
   it('a broken state.json stops every action', async () => {
     const w = await mk();
     await fs.mkdir(w.dir, { recursive: true });

@@ -27,6 +27,8 @@ export interface ProbeOpts {
   /** systemd unit to watch (tests point it elsewhere). */
   unit?: string;
   now?: () => number;
+  /** false: skip the two data reads this tick (they timed out last time; a slow server keeps computing an abandoned one). */
+  data?: boolean;
 }
 
 async function cookie(home: string): Promise<string | null> {
@@ -160,6 +162,8 @@ async function timers(): Promise<Facts['timers']> {
   return rows;
 }
 
+const SKIP = Promise.resolve({ status: null, ms: 0, body: null } as { status: number | null; ms: number; err?: string; body: string | null });
+
 export interface Probed { facts: Omit<Facts, 'prevNRestarts'>; ctlState: unknown | null }
 
 /** One look at everything. Runs the reads side by side; the slowest (the data API right after a start) bounds it. */
@@ -173,11 +177,11 @@ export async function probe(o: ProbeOpts): Promise<Probed> {
   // the light pages first, so their time is the server's own and not the data reads' below
   const [healthz, root] = await Promise.all([get(`${base}/healthz`, 10_000), get(`${base}/`, 10_000)]);
   const [state, runs, fd, rss, jr, dep, tj, dk, tm] = await Promise.all([
-    get(`${base}/api/hub/ctl/state`, 25_000, h), get(`${base}/api/hub/ctl/runs`, 25_000, h),
+    o.data === false ? SKIP : get(`${base}/api/hub/ctl/state`, 25_000, h), o.data === false ? SKIP : get(`${base}/api/hub/ctl/runs`, 25_000, h),
     sd.pid ? fdCount(sd.pid) : null, sd.pid ? rssKb(sd.pid) : null,
     journal5(unit), deployPending(o.home), timedOutJobs(o.home, now()), disk(o.home), timers(),
   ]);
-  const data = (r: typeof state, pick: (j: Record<string, unknown>) => unknown): DataFact => ({ status: r.status, ms: r.ms, ...(r.err ? { err: r.err } : {}), count: ok(r.status) ? countOf(r.body, pick) : null });
+  const data = (r: typeof state, pick: (j: Record<string, unknown>) => unknown): DataFact => ({ status: r.status, ms: r.ms, ...(r.err ? { err: r.err } : {}), count: ok(r.status) ? countOf(r.body, pick) : null, ...(o.data === false ? { skipped: true } : {}) });
   let ctlState: unknown = null;
   if (ok(state.status) && state.body) { try { ctlState = JSON.parse(state.body); } catch { /* counted as 빈 값 */ } }
   let stalled: string[] = [];
