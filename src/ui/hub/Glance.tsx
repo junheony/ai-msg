@@ -280,11 +280,11 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
         {game && <StreakChip game={game} />}
       </div>
       <div className="hud-bottom">
-        <LiveTicker rows={ticks} now={now} onOpen={openTick} />
+        <LiveTicker rows={ticks} now={now} onOpen={openTick} more={{ open: more, onToggle: () => setMore((o) => !o) }} />
         <XpBars rows={xpRows} />
       </div>
 
-      <details className="gl-more" data-testid="gl-more" open={more} onToggle={(e) => setMore((e.currentTarget as HTMLDetailsElement).open)}>
+      <details className="gl-more" id="gl-more" data-testid="gl-more" open={more} onToggle={(e) => setMore((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>자세히</summary>
       <div className="gl-grid">
         <section className="gl-part" aria-labelledby="gl-h-done" data-testid="gl-results">

@@ -1,0 +1,47 @@
+/* 홈 > 주장 검증(VerifySec) — 적중률 한 줄 · 판정 띠 · 판정 목록. 토큰은 nexus-overview.css 와 같다(허브 의미색 · --mono · --fs-*).
+   1440: 칩 · 코인 · 글(주장/근거/액션) · 날짜·원문 네 칸, 글 칸만 늘고 줄바꿈. 폰(≤640): 칩·코인·날짜 한 줄, 글은 그 아래 전체 폭. */
+.nxr .nx-ov .vf-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 2px 0 6px; font-size: var(--fs-sm); color: var(--muted); }
+.nxr .nx-ov .vf-rate { font-size: var(--fs-base); font-weight: 650; color: var(--tx); }
+.nxr .nx-ov .vf-rate .vf-num { font-size: var(--fs-xl); letter-spacing: -.3px; margin-left: 4px; }
+.nxr .nx-ov .vf-num { font-family: var(--mono); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--tx); }
+.nxr .nx-ov .vf-rest, .nxr .nx-ov .vf-week { color: var(--faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.nxr .nx-ov .vf-week { padding-left: 16px; border-left: 1px solid var(--line2); }
+
+.nxr .nx-ov .vf-pend { display: flex; gap: 8px; align-items: baseline; min-width: 0; margin: 0 0 8px; color: var(--hub-warn); font-size: var(--fs-sm); font-weight: 600; }
+.nxr .nx-ov .vf-pend-n { flex-shrink: 0; white-space: nowrap; }
+.nxr .nx-ov .vf-pend-j { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: var(--fs-xs); font-weight: 500; }
+
+/* 판정 띠 — 칸 하나 = 판정 하나 */
+.nxr .nx-ov .vf-strip { display: flex; flex-wrap: wrap; gap: 3px; margin: 2px 0 10px; }
+.nxr .nx-ov .vf-strip i { width: 10px; height: 14px; border-radius: 2px; background: var(--line2); }
+.nxr .nx-ov .vf-strip i.ok { background: var(--hub-ok); }
+.nxr .nx-ov .vf-strip i.bad { background: var(--hub-bad); }
+.nxr .nx-ov .vf-strip i.warn { background: var(--hub-warn); }
+
+.nxr .nx-ov .vf-list { list-style: none; margin: 0; padding: 0; }
+.nxr .nx-ov .vf-row { display: grid; grid-template-columns: 56px minmax(56px, 92px) minmax(0, 1fr) auto; gap: 2px 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line2); }
+.nxr .nx-ov .vf-row:first-child { border-top: 0; }
+.nxr .nx-ov .vf-chip { display: inline-block; justify-self: start; padding: 1px 8px; border-radius: var(--r1); font-size: var(--fs-2xs); font-weight: 700; line-height: 20px; white-space: nowrap; background: var(--pill-bg); color: var(--muted); }
+.nxr .nx-ov .vf-chip.ok { background: var(--hub-ok-soft); color: var(--hub-ok); }
+.nxr .nx-ov .vf-chip.bad { background: var(--hub-bad-soft); color: var(--hub-bad); }
+.nxr .nx-ov .vf-chip.warn { background: var(--hub-warn-soft); color: var(--hub-warn); }
+.nxr .nx-ov .vf-coin { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-sm); font-weight: 600; line-height: 22px; }
+.nxr .nx-ov .vf-txt { min-width: 0; }
+.nxr .nx-ov .vf-txt p { margin: 0; overflow-wrap: anywhere; word-break: keep-all; }
+.nxr .nx-ov .vf-claim { color: var(--tx); font-size: var(--fs-sm); line-height: 22px; }
+.nxr .nx-ov .vf-reason { margin-top: 2px; color: var(--muted); font-size: var(--fs-xs); line-height: 1.5; }
+.nxr .nx-ov .vf-act { margin-top: 4px; color: var(--faint); font-size: var(--fs-xs); line-height: 1.5; }
+.nxr .nx-ov .vf-act-k { display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid var(--line2); border-radius: var(--r1); color: var(--muted); font-size: var(--fs-2xs); font-weight: 700; line-height: 18px; }
+.nxr .nx-ov .vf-meta { display: flex; gap: 10px; align-items: baseline; justify-content: flex-end; line-height: 22px; color: var(--faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nxr .nx-ov .vf-src { color: var(--accent); font-weight: 600; text-decoration: none; }
+.nxr .nx-ov .vf-src:hover { text-decoration: underline; }
+.nxr .nx-ov .vf-src:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+
+@media (max-width: 640px) {
+  .nxr .nx-ov .vf-week { padding-left: 0; border-left: 0; }
+  .nxr .nx-ov .vf-row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "c k m" "t t t"; gap: 4px 10px; }
+  .nxr .nx-ov .vf-row > .vf-chip { grid-area: c; }
+  .nxr .nx-ov .vf-coin { grid-area: k; }
+  .nxr .nx-ov .vf-meta { grid-area: m; }
+  .nxr .nx-ov .vf-txt { grid-area: t; }
+}
