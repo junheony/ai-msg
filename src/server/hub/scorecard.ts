@@ -24,20 +24,28 @@ export const variantsFinal = (c: Pick<CardInput, 'triggerType'>, v: VariantEvals
 const mean = (xs: readonly number[]): number | null => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null);
 
 /** One row over `evals`; a second card with the very same fill (one zone frozen twice) is counted as `dup`, not again. */
-export function scoreRow(key: ScoreRowKey, evals: readonly { c: CardInput; e: CardEval }[]): ScoreRow {
+/** The trades a row counts: closed, with an R, the same fill once. `dup` / `dropped` / `open` are what it left out. */
+function countedOf(evals: readonly { c: CardInput; e: CardEval }[]) {
   const seen = new Set<string>();
-  const closed: CardEval[] = [];
-  let dup = 0, dropped = 0, beforeCard = 0, open = 0;
-  for (const { c, e } of evals) {
+  const kept: { c: CardInput; e: CardEval }[] = [];
+  let dup = 0, dropped = 0, open = 0;
+  for (const x of evals) {
+    const { c, e } = x;
     if (e.outcome === 'dropped') { dropped++; continue; }
     if (e.outcome === 'open') { open++; continue; }
     if (!CLOSED_OUTCOMES.includes(e.outcome) || e.realizedR === null) continue;
     const k = `${c.sym}|${c.dir}|${e.fillAt}|${e.fillPx}`;
     if (seen.has(k)) { dup++; continue; }
     seen.add(k);
-    if (e.beforeCard) beforeCard++;
-    closed.push(e);
+    kept.push(x);
   }
+  return { kept, dup, dropped, open };
+}
+
+export function scoreRow(key: ScoreRowKey, evals: readonly { c: CardInput; e: CardEval }[]): ScoreRow {
+  const { kept, dup, dropped, open } = countedOf(evals);
+  const closed = kept.map((x) => x.e);
+  const beforeCard = closed.filter((e) => e.beforeCard).length;
   const r = closed.map((e) => e.realizedR!);
   const wins = r.filter((x) => x > 0).length;
   return {
@@ -76,13 +84,19 @@ export function buildScorecard(cards: readonly CardInput[], v2: ReadonlyMap<stri
 }
 
 /** The forward check: the same two rows over the cards made after the registration only, and how many with-trend LONG trades it holds. */
-export function withTrendCheck(done: readonly CardInput[], v2: ReadonlyMap<string, CardEval>, reg: { since: number; minTrades: number; minLongs: number } = WITH_TREND_REG): WithTrendCheck {
+export function withTrendCheck(done: readonly CardInput[], v2: ReadonlyMap<string, CardEval>, reg: { since: number; minTrades: number; minLongs: number; minBlocks: number; minDays: number } = WITH_TREND_REG): WithTrendCheck {
   const fwd = done.filter((c) => c.createdAt >= reg.since);
   const sel = fwd.filter((c) => c.against === false);
-  const withTrend = scoreRow('withTrend', sel.map((c) => ({ c, e: v2.get(c.id)! })));
-  const longs = scoreRow('withTrend', sel.filter((c) => c.dir === 'LONG').map((c) => ({ c, e: v2.get(c.id)! }))).n;
-  return { since: reg.since, v2: scoreRow('v2', fwd.map((c) => ({ c, e: v2.get(c.id)! }))), withTrend, longs, ready: withTrend.n >= reg.minTrades && longs >= reg.minLongs };
+  const pairs = sel.map((c) => ({ c, e: v2.get(c.id)! }));
+  const withTrend = scoreRow('withTrend', pairs);
+  // the very trades the row counts, to tell how many independent stretches they come from
+  const traded = countedOf(pairs).kept.map((x) => x.c);
+  const longs = traded.filter((c) => c.dir === 'LONG').length;
+  const blocks = new Set(traded.map((c) => Math.floor(c.createdAt / H4_MS))).size;
+  const days = new Set(traded.map((c) => new Date(c.createdAt + KST_MS).toISOString().slice(0, 10))).size;
+  return { since: reg.since, v2: scoreRow('v2', fwd.map((c) => ({ c, e: v2.get(c.id)! }))), withTrend, longs, blocks, days, ready: withTrend.n >= reg.minTrades && longs >= reg.minLongs && blocks >= reg.minBlocks && days >= reg.minDays };
 }
+const H4_MS = 4 * 3_600_000, KST_MS = 9 * 3_600_000;
 
 const rText = (x: number | null): string => (x === null ? '—' : `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(2)}R`);
 /**

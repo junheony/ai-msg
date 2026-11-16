@@ -117,18 +117,27 @@ describe('선별 후보 · 추세 역행 뺌 (v4, 사전 등록)', () => {
     expect(by.withTrend!.evR).toBeCloseTo((2 - 1.05) / 2, 12);
     expect(by.v2).toMatchObject({ n: 4 }); // the book's own row is unchanged by the flag
   });
-  it('the forward check counts only cards made after the registration, and is ready at 30 with-trend trades with 10 longs', () => {
+  it('the forward check counts only cards made after the registration, and is ready at 30 with-trend trades with 10 longs over 20 4H blocks and 5 days', () => {
     const at = WITH_TREND_REG.since;
     const mk = (i: number, dir: 'LONG' | 'SHORT', createdAt: number) => card(`k${i}`, { against: false, dir, createdAt, signalBarClose: createdAt });
     const before = [mk(0, 'LONG', at - 1)];
-    const after = Array.from({ length: 30 }, (_, i) => mk(i + 1, i < 9 ? 'LONG' : 'SHORT', at + i));
+    const after = Array.from({ length: 30 }, (_, i) => mk(i + 1, i < 9 ? 'LONG' : 'SHORT', at + i * 4 * H)); // one per 4H block, 5 days
     const ev = new Map([...before, ...after].map((c) => [c.id, shut(c.id, 1, { fillAt: c.createdAt + H })]));
     const w = withTrendCheck([...before, ...after], ev);
     expect(w).toMatchObject({ since: at, longs: 9, ready: false });
     expect(w.withTrend.n).toBe(30); expect(w.v2.n).toBe(30); // the card before `since` is in neither
     const ten = [...after, mk(99, 'LONG', at + 99)];
     ev.set('k99', shut('k99', 1, { fillAt: at + 99 + H }));
-    expect(withTrendCheck(ten, ev)).toMatchObject({ longs: 10, ready: true });
+    expect(withTrendCheck(ten, ev)).toMatchObject({ longs: 10, blocks: 30, days: 5, ready: true });
+  });
+  it('교차 리뷰 2026-11-16: 30 trades with 10 longs are not ready when they come from a few 4H blocks or days; blocks count the row\'s own trades', () => {
+    const at = WITH_TREND_REG.since;
+    const mk = (i: number, dir: 'LONG' | 'SHORT', createdAt: number) => card(`b${i}`, { against: false, dir, createdAt, signalBarClose: createdAt });
+    const burst = Array.from({ length: 40 }, (_, i) => mk(i, i < 12 ? 'LONG' : 'SHORT', at + (i % 10) * 60_000)); // all in one 4H block
+    const ev = new Map(burst.map((c) => [c.id, shut(c.id, 1, { fillAt: c.createdAt + H })]));
+    expect(withTrendCheck(burst, ev)).toMatchObject({ longs: 12, blocks: 1, days: 1, ready: false });
+    const w = withTrendCheck(burst, ev);
+    expect(w.withTrend.n).toBe(40); // n, longs and blocks all come from the same counted trades
   });
   it('the scorecard carries the same forward check as withTrendCheck over its finished cards (one source for both numbers)', () => {
     const at = WITH_TREND_REG.since;

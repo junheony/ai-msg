@@ -110,7 +110,7 @@ export function withTrendLine(sc: Scorecard): string | null {
   const w = sc.withTrendCheck;
   if (!w) return null;
   const head = `선별 후보 판정(${kst(w.since)} 이후 카드만): 추세 역행 뺌 ${rr(w.withTrend.evR)}(${w.withTrend.n}건) · 전체 ${rr(w.v2.evR)}(${w.v2.n}건)`;
-  return w.ready ? `${head} · 판정할 표본이 찼습니다` : `${head} · 판정은 순행 거래 30건, 그중 롱 10건부터 (지금 롱 ${w.longs}건)`;
+  return w.ready ? `${head} · 판정할 표본이 찼습니다` : `${head} · 판정은 순행 거래 30건(롱 10건, 4H 묶음 20개, 5일 이상)부터 (지금 롱 ${w.longs}건 · 묶음 ${w.blocks ?? 0}개 · ${w.days ?? 0}일)`;
 }
 
 /** The scorecard's one-line conclusion: the old rules' expected value against the book's, over the same cards. */

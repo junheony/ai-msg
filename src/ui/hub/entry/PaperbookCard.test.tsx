@@ -118,6 +118,7 @@ describe('PaperbookCard 보정 전후 성적표', () => {
     expect(line).toBe(withTrendLine(sc));
     expect(line).toContain(`추세 역행 뺌 +2.00R(1건) · 전체 +0.50R(2건)`);
     expect(line).toContain('지금 롱 1건');
+    expect(line).toContain('4H 묶음 20개, 5일 이상');
     expect(screen.getByTestId('pb-sc-withTrend').querySelectorAll('b')[0]!.textContent).toBe('1');
     expect(screen.getByTestId('pb-sc-note').textContent).toContain('추세 표시가 저장되기 전 카드 1장을 뺐습니다');
   });
