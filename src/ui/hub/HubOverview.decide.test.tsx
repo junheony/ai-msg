@@ -102,7 +102,8 @@ describe('한눈에: 버튼', () => {
     fireEvent.click(within(held).getByRole('button', { name: '머지 승인' }));
     expect(mergeApprove).not.toHaveBeenCalled();
     const dialog = await screen.findByRole('alertdialog');
-    expect(dialog.textContent).toContain('바로 합치지 않아요');
+    // the dialog's title is what 승인 changes (X 팁 2026-11-16): not merged now — after the next check passes
+    expect(within(dialog).getByRole('heading').textContent).toBe('이 변경 → 검사 통과 시 메인에 합쳐져요');
     fireEvent.click(within(dialog).getByRole('button', { name: '머지 승인' }));
     await waitFor(() => expect(mergeApprove).toHaveBeenCalledWith('held'));
     expect(await screen.findByText('다음 자동 점검 때 머지해요')).toBeTruthy();
@@ -247,5 +248,54 @@ describe('개요: 지난 날짜 줄', () => {
     expect(rest.open).toBe(false);
     expect(rest.querySelector('summary')!.textContent).toBe('나머지 2건');
     expect(rest.querySelectorAll('li')).toHaveLength(2);
+  });
+});
+
+describe('한눈에: 승인 카드는 결과를 보여 준다 (X 팁 2026-11-16)', () => {
+  const DEV = /[/\\_`{}<>=]|\b[a-z0-9]+(?:-[a-z0-9]+)+\b|\b[0-9a-f]{7,}\b|\b(?:DONE|BLOCKED|pending|approved|undefined|null)\b|\w+\(\)/;
+  const REAL = [
+    appr('unity', { mode: 'msg', title: 'Unity Hub 로그인 부탁드려요', createdAt: ago(1) }),
+    appr('dep', { kind: 'deploy', title: 'Deploy video-factory to seoul', humanTitle: '배포 승인: 영상 공장 새 버전', deploy: { target: 'seoul /home/ubuntu/jobs/video-factory-20261115', version: 'deploy.tar sha256 4b10242085c7' }, createdAt: ago(2) }),
+    appr('rs', { title: 'Restart hermes-gateway to apply TELEGRAM_IGNORED_THREADS', humanTitle: 'Hermes 재시작으로 새 알림 토픽 무시하게 하기', createdAt: ago(3) }),
+    appr('held', { from: 'msg-autopilot', mode: 'msg', kind: 'pr-merge', title: '머지 승인 필요: grok/msg-game-tab-1112', createdAt: ago(4) }),
+  ];
+
+  it('the pinned card\'s title is what 승인 changes, with this card\'s scope and undo', async () => {
+    await home(ctlApi(REAL));
+    const q = screen.getByTestId('hud-quest');
+    expect(within(q).getByTestId('q-then').textContent).toBe('Unity Hub 로그인 → 터미널의 기다리던 작업이 이어져요');
+    expect(within(q).getByTestId('q-scope').textContent).toBe('이 요청 1건만');
+    expect(within(q).getByTestId('q-undo').textContent).toBe('되돌릴 것 없음');
+  });
+
+  it('the other rows read the result too, and no path, branch, id or status code shows outside the folded detail', async () => {
+    await home(ctlApi(REAL));
+    const rows = [...screen.getByTestId('gl-decide').querySelectorAll('.gl-own-t')].map((r) => r.textContent);
+    expect(rows).toEqual([
+      expect.stringMatching(/^영상 공장 새 버전 → 실제 서버에 올라가요 · 되돌리기 가능 · /),
+      expect.stringMatching(/^Hermes → 한 번 다시 켜져요 · 되돌리기 가능 · /),
+      expect.stringMatching(/^이 변경 → 검사 통과 시 메인에 합쳐져요 · 되돌리기 가능 · /),
+    ]);
+    const shown = [...screen.getByTestId('gl-decide').querySelectorAll('.q-title, .q-chips, .gl-own-t')].map((e) => e.textContent).join('\n');
+    expect(shown).not.toMatch(DEV);
+    expect(shown).not.toMatch(/승인할까요|될까요/);
+  });
+
+  it('the confirm\'s title is the result, never 「승인할까요?」', async () => {
+    await home(ctlApi(REAL));
+    const row = screen.getByTestId('gl-decide').querySelector('[data-decide="dep"]') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: '보기' }));
+    fireEvent.click(within(row).getByRole('button', { name: '승인' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByRole('heading').textContent).toBe('영상 공장 새 버전 → 실제 서버에 올라가요');
+    expect(within(dialog).getByTestId('confirm-scope').textContent).toBe('이 요청 1건만 · 되돌리기 가능');
+  });
+
+  it('the card styles have no font under 12px', async () => {
+    // @ts-expect-error plain .mjs script, no types
+    const { lint } = await import('../../../scripts/lint-font-size.mjs');
+    const { join } = await import('node:path');
+    const hits = (lint([join(process.cwd(), 'src/ui/hub')]) as { file: string }[]).filter((h) => /(?:hud|glance)\.css$|Glance\.tsx$/.test(h.file));
+    expect(hits).toEqual([]);
   });
 });

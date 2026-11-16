@@ -100,16 +100,18 @@ describe('hub controls on the 개요', () => {
     localStorage.clear();
   });
 
-  it('한눈에 > 다시 보기: what 승인 does, in one sentence, only when asked', async () => {
+  it('한눈에: what 승인 changes is the card\'s title (X 팁 2026-11-16), the request\'s own words only when asked', async () => {
     localStorage.clear();
     const s = state();
     s.approvals.pending = [appr({ id: 'lg', title: 'YouTube channel login expired' })];
     const { api } = fakeApi(s);
     view(api, 'home');
     const row = await waitFor(() => { const r = screen.getByTestId('gl-decide').querySelector('[data-decide="lg"]'); if (!r) throw new Error('row'); return r as HTMLElement; });
-    expect(row.textContent).not.toContain('승인하면');
+    expect(within(row).getByTestId('q-then').textContent).toContain('→ 영상의 기다리던 작업이 이어져요');
+    expect(within(row).getByTestId('q-undo').textContent).toBe('되돌릴 것 없음');
+    expect(within(row).queryByTestId('gl-asked')).toBeNull();
     fireEvent.click(within(row).getByRole('button', { name: '왜 정하셔야 하는지 보기' }));
-    expect(row.textContent).toContain('승인하면 결정이 기록되고');
+    expect(within(row).getByTestId('gl-asked').textContent).toMatch(/^요청 · /);
     localStorage.clear();
   });
 

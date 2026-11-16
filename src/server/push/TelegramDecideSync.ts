@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { consequenceOf } from '../../shared/consequence';
 import { buttonsOf, decideBucketOf } from '../../shared/decide-rule';
 import { AUTO_BY, type ApprovalItem } from '../hub/controls/approvals';
 import { approvalPayload } from './ApprovalPush';
@@ -114,10 +115,16 @@ export function headLine(t: { state: MirrorState; at?: string; reason?: string }
 export function render(o: { id: string; item?: ApprovalItem; target: { state: MirrorState; at?: string; reason?: string }; baseUrl: string; buttons: boolean; title?: string }): { text: string; markup: { inline_keyboard: unknown[][] } } {
   const p = o.item ? approvalPayload(o.item) : { kind: 'approval' as const, title: o.title ?? '정하실 일', body: '승인함에서 정리됐어요', sessionId: null, tag: `approval-${o.id}` };
   const head = headLine(o.target);
-  const body = formatCard(p, 'decisions', o.baseUrl);
+  const share = o.item ? decideBucketOf(o.item, {}).share : null;
+  let body = formatCard(p, 'decisions', o.baseUrl);
+  // 결과 한 줄 (X 팁 2026-11-16, same words as the 개요 quest card — shared/consequence.ts): what 승인 changes, under the title
+  if (o.item && share && (o.target.state === 'open' || o.target.state === 'held')) {
+    const c = consequenceOf(o.item, share, { branch: decideBucketOf(o.item, {}).branch });
+    const [first, ...rest] = body.split('\n');
+    body = [first, ...(c.then ? [`누르면: ${esc(c.then)}`] : []), `범위: ${esc(c.scope)} · ${c.undo}`, ...rest].join('\n');
+  }
   const text = head ? `<b>${esc(head)}</b>\n${body}` : body;
   const open = { text: 'MSG에서 열기', url: linkFor(p, o.baseUrl) };
-  const share = o.item ? decideBucketOf(o.item, {}).share : null;
   const can = o.buttons && o.item && buttonsOf(o.item, share) === 'decide';
   const key = keyOfId(o.id);
   let rows: unknown[][];

@@ -181,6 +181,15 @@ describe('정하실 일 ↔ 텔레 6344 거울', () => {
       expect(approved).toEqual([]);
     });
 
+    it('an open card says what 승인 changes, its scope and undo, in the 개요\'s words (X 팁 2026-11-16); a closed one does not', () => {
+      const r = render({ id: 'x', item: card({ id: 'x', title: 'Deploy video-factory', humanTitle: '배포 승인: 영상 공장 새 버전', kind: 'deploy' }), target: { state: 'open' }, baseUrl: 'https://msg.example', buttons: false });
+      const lines = r.text.split('\n');
+      expect(lines[1]).toBe('누르면: 영상 공장 새 버전 → 실제 서버에 올라가요');
+      expect(lines[2]).toBe('범위: 이 요청 1건만 · 되돌리기 가능');
+      const done = render({ id: 'x', item: card({ id: 'x', title: 'Deploy video-factory', humanTitle: '배포 승인: 영상 공장 새 버전', kind: 'deploy' }), target: { state: 'approved', at: '2026-11-16T01:00:00Z' }, baseUrl: 'https://msg.example', buttons: false });
+      expect(done.text).not.toContain('누르면:');
+    });
+
     it('without MSG\'s own button bot the shared bot sends 「MSG에서 열기」 only and never reads updates', async () => {
       const tg = fakeTg();
       const s = sync(() => ({ pending: [login('c1')], decided: [], held: {} }), tg, { buttons: false });
