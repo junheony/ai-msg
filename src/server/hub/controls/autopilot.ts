@@ -603,6 +603,9 @@ export function createAutopilot(d: AutopilotDeps) {
         for (const a of pending) {
           // an ai-msg branch is merged by the ship loop below (test → build → ff), never by a second job
           if (!a.autoOk || a.locked || a.hook || ownerHeld[a.id] || st.auto[a.id] || shipsHere(a)) continue;
+          // toOwner's card (msg-autopilot:owner:…) is a job this loop already gave up on: approving it here sent a new job
+          // that blocked and filed the next one (11-16: X 팁 1116 ×6, 브롤 r11·r12, 「자동 처리: 정하실 일: 자동 처리: …」)
+          if (keyOf(a)?.startsWith('msg-autopilot:owner:') || /자동\s*처리:/.test(`${a.title}\n${a.humanTitle ?? ''}`)) { marks.owner![a.id] = '자동 처리로 안 풀려 오너에게 넘긴 일'; continue; }
           const v = autoApproveOf(a);
           if (!v.auto) { marks.owner![a.id] = v.why; continue; }
           if (!(await readAutoApprove(d.root).catch(() => false))) break;

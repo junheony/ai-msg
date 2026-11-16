@@ -676,6 +676,22 @@ describe('autopilot 자동 승인', () => {
     expect(s.decided).toEqual(['ok1', 'ok2']);
   });
 
+  it('a card autopilot itself handed to the owner is not approved again (no 자동 처리 → 막힘 → 정하실 일 → 자동 처리 loop)', async () => {
+    const handed = { ...safe, id: 'own-x', title: '정하실 일: 자동 처리: X 팁 1116 머지', key: 'msg-autopilot:owner:jobs:20261116-x-1116' };
+    const nested = { ...safe, id: 'own-y', title: '정하실 일: 자동 처리: 브롤 r12 머지' };
+    const s = await setup([], { pending: [handed, nested] });
+    await s.ap.tick();
+    await s.ap.tick();
+    expect(s.created).toHaveLength(0);
+    expect(s.decided).toEqual([]);
+    const owner = (await readMarks(s.root)).owner!;
+    expect(owner['own-x']).toBe('자동 처리로 안 풀려 오너에게 넘긴 일');
+    expect(owner['own-y']).toBe('자동 처리로 안 풀려 오너에게 넘긴 일');
+    const plain = await setup([], { pending: [{ ...safe, title: '개요 머지' }] });
+    await plain.ap.tick();
+    expect(plain.decided).toEqual(['ok1']);
+  });
+
   it('the switch off: nothing approved, nothing sent', async () => {
     const s = await setup([], { pending: [safe] });
     await fs.mkdir(s.root, { recursive: true });
