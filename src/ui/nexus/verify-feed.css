@@ -39,6 +39,8 @@
 
 @media (max-width: 640px) {
   .nxr .nx-ov .vf-week { padding-left: 0; border-left: 0; }
+  .nxr .nx-ov .vf-auth th:first-child { width: 34%; }
+  .nxr .nx-ov .vf-auth th, .nxr .nx-ov .vf-auth td { padding: 4px 3px; }
   .nxr .nx-ov .vf-row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "c k m" "t t t"; gap: 4px 10px; }
   .nxr .nx-ov .vf-row > .vf-chip { grid-area: c; }
   .nxr .nx-ov .vf-coin { grid-area: k; }
@@ -50,6 +52,6 @@
 .nxr .nx-ov .vf-src1 { color: var(--muted); font-size: var(--fs-xs); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .nxr .nx-ov .vf-auth { width: 100%; margin: 8px 0 4px; border-collapse: collapse; table-layout: fixed; font-size: var(--fs-xs); }
 .nxr .nx-ov .vf-auth th, .nxr .nx-ov .vf-auth td { padding: 4px 6px; text-align: right; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
-.nxr .nx-ov .vf-auth thead th { border-top: 0; color: var(--faint); font-weight: 600; }
+.nxr .nx-ov .vf-auth thead th { border-top: 0; color: var(--faint); font-weight: 600; white-space: nowrap; }
 .nxr .nx-ov .vf-auth th:first-child { width: 45%; text-align: left; }
 .nxr .nx-ov .vf-auth-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx); font-weight: 600; }
