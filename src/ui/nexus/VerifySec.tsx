@@ -49,7 +49,7 @@ export function AuthorTable({ records }: { records: VerifyRecord[] }) {
   if (rows.length < 2) return null;
   return (
     <table className="vf-auth" data-testid="nx-verify-authors">
-      <thead><tr><th scope="col">출처</th><th scope="col">적중률</th><th scope="col">맞음/틀림</th><th scope="col">일부·미확인</th></tr></thead>
+      <thead><tr><th scope="col">출처</th><th scope="col">적중률</th><th scope="col">맞음/틀림</th><th scope="col" title="일부·미확인 — 적중률 분모에서 뺀 수">제외</th></tr></thead>
       <tbody>
         {rows.map((a) => (
           <tr key={a.author} data-testid="nx-verify-author">
