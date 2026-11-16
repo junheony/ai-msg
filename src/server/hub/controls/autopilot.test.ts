@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { ApprovalItem, ApprovalsService } from './approvals';
 import { readMarks } from './autopilot-marks';
 import { holdMark, readHold, releaseHold } from './autopilot-hold';
-import { AP_DAILY_CAP, chainBase, classify, createAutopilot, fixRoots, loopMetrics, ownerWait, parseTestFailures, pidfileOwns, plainTitle, recentBranchFix, supersededBy, testFailureWhy, triage, type Sh } from './autopilot';
+import { AP_DAILY_CAP, chainBase, waitsOnLiveProcess, classify, createAutopilot, fixRoots, loopMetrics, ownerWait, parseTestFailures, pidfileOwns, plainTitle, recentBranchFix, supersededBy, testFailureWhy, triage, type Sh } from './autopilot';
 import { shasIn, tidyVerdicts, topicOf, type TidyFacts } from './approvals-tidy';
 import { createJobs, type JobsService, type ProcInfo, type RunItem } from './jobs';
 import { kstDay } from './loop';
@@ -816,5 +816,21 @@ describe('autopilot 자동 승인', () => {
       expect(calls.some((c) => c.includes('merge --ff-only'))).toBe(false);
       expect(decided).toEqual([]);
     });
+  });
+});
+
+describe('waitsOnLiveProcess (x-1116 chain, 2026-11-16)', () => {
+  const x1116 = 'STATUS: BLOCKED: 오늘 produce(PID 1719855)가 flock 을 쥐고 있어 머지 보류 — 오너 조치 필요 없음, automerge.sh(PID 3822892)가 produce 종료 후 머지';
+  const x1116b = '결론: 추가 승인 없이 기존 automerge.sh가 배치 종료 후 머지·운영 테스트를 수행하도록 유지했습니다.\nproduce PID 1719855 및 기존 automerge PID 3822892 생존.';
+  it('waits while a named process lives and the report says no owner step is needed', async () => {
+    expect(await waitsOnLiveProcess(x1116, async (p) => p === 3822892)).toBe(3822892);
+    expect(await waitsOnLiveProcess(x1116b, async (p) => p === 1719855)).toBe(1719855);
+  });
+  it('the old path once the processes are gone', async () => {
+    expect(await waitsOnLiveProcess(x1116, async () => false)).toBeNull();
+  });
+  it('a report that waits on the owner is never held back', async () => {
+    expect(await waitsOnLiveProcess('STATUS: BLOCKED — 오너: 실거래 켜기 승인 필요 (PID 4242 대기 중)', async () => true)).toBeNull();
+    expect(await waitsOnLiveProcess('PID 4242 가 끝나면 머지', async () => true)).toBeNull();
   });
 });

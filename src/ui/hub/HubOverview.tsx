@@ -24,6 +24,7 @@ import { StallRegrade } from './controls/StallRegrade';
 import type { CardAction, CardBody, ControlsState } from './controls/types';
 import type { HoldWait } from '../../server/hub/hold';
 import { ownerText, sessionName } from '../../shared/devtext';
+import { HEALTH_WORD, type HealthView } from '../../shared/health-view';
 
 const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
 const weekdayOf = (day: string) => WEEKDAY[new Date(`${day}T00:00:00Z`).getUTCDay()] ?? '';
@@ -241,11 +242,37 @@ const KST = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'l
  * now; the 자개 inlay keeps every mode one press away. The rest — 추천 다음 작업, the full 승인함, limits, records, the
  * server — is folded underneath, closed until asked for. Every figure is read from a feed; an empty answer says 아직 없음.
  */
+/**
+ * 「서버 상태」 fold: every check of the 헬스 워치 (shared/health-view.ts) in plain words, worst first; the raw facts and
+ * what the watch did last only under 「자세히」.
+ */
+function HealthChecks({ h, now }: { h: HealthView; now: number }) {
+  const rank = { bad: 0, warn: 1, ok: 2 } as const;
+  const rows = [...h.checks].sort((a, b) => rank[a.level] - rank[b.level]);
+  return (
+    <div className="ov-health" data-testid="ov-health">
+      <p className={`ov-health-say ${h.level}`}><b>{h.word}</b> · {h.say} <span className="gl-quiet">· 점검 {relTime(h.at, now)}</span></p>
+      <ul className="ov-health-list">
+        {rows.map((c) => <li key={c.id} className={c.level}><span className="ov-health-lv">{HEALTH_WORD[c.level]}</span><span className="ov-health-k">{c.label}</span><span className="ov-health-v">{c.say}</span></li>)}
+      </ul>
+      <details className="gl-fold" data-testid="ov-health-raw"><summary>자세히</summary>
+        <ul className="gl-raw-list">
+          {rows.map((c) => <li key={c.id}>{c.id} · {c.raw}</li>)}
+          <li>마지막 조치 · {h.action.act === 'none' ? '없음' : h.action.act === 'request' ? '재시작 요청' : '확인 필요 카드'}{h.action.why ? ` — ${h.action.why}` : ''}</li>
+          {h.incident.restartAskedAt && <li>최근 재시작 요청 · {relTime(h.incident.restartAskedAt, now)}{h.incident.requestId ? ` · ${h.incident.requestId}` : ''}{h.incident.cardId ? ` · 카드 ${h.incident.cardId}` : ''}</li>}
+        </ul>
+      </details>
+    </div>
+  );
+}
+
 export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, onOpenMode, onRefresh }: { status: HubStatus | null; error: string | null; loading: boolean; fetchedAt: number | null; now: number; pushOn: boolean; onOpenMode: (m: HubModeKey) => void; onRefresh: () => void }) {
   const modes = status?.modes ?? [];
   const game = status?.game ?? null;
   const ctl = useCtl();
   const st = ctl?.feed.state ?? null;
+  const health = st?.glance?.health ?? null;
+  const healthCounts = health ? [['위험', health.checks.filter((c) => c.level === 'bad').length], ['주의', health.checks.filter((c) => c.level === 'warn').length]].filter(([, n]) => n).map(([w, n]) => ` · ${w} ${n}`).join('') : '';
   const { org: orgRead, refresh: refreshOrg } = useOrgFeed();
   const org = orgRead ?? null;
   const feedRuns = ctl?.feed.runs ?? null;
@@ -404,8 +431,9 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
               </details>
             )}
             <details className="sec ov-fold" data-testid="hub-server">
-              <summary><span className="sec-title">서버 상태</span><span className="n">갱신 {fetched}</span></summary>
+              <summary><span className="sec-title">서버 상태</span><span className="n">{health ? `${health.word} · 점검 ${health.checks.length}개${healthCounts}` : '점검 기록 없음'} · 갱신 {fetched}</span></summary>
               <div className="b">
+                {health && <HealthChecks h={health} now={now} />}
                 <div className="kv one">
                   <div><span>컴퓨터</span><b>{status.host}</b></div>
                   <div><span>상태 생성</span><b>{relTime(status.generated_at, now)}</b></div>

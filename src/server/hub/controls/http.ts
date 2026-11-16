@@ -33,6 +33,7 @@ import type { LoopService } from './loop';
 import { launchFor, routeLine, type RouterService } from './router';
 import type { WeeklyHeadlines } from './boss';
 import { RISK_LABEL, risksOf } from './next';
+import { readHealth } from '../../health/view';
 
 /** No model, no file: every line from rules (tests, and a server built without the humanizer). */
 const createRuleHumanizer = () => createHumanizer({ file: '/dev/null', model: null });
@@ -286,7 +287,7 @@ export function createControls(deps: ControlsDeps) {
     // 새는 곳 rows that only wait on an open owner decision or a set time (hold.ts), dropped once that is settled
     const waits = openWaits(await readHold(deps.root), new Set(approvals.pending.map((a) => a.id)), now());
     const modes = Object.fromEntries(deps.modes.map((m) => [m, { locked: isLockedMode(m), cwd: deps.jobs.defaultCwd(m), bot: MODE_BOT[m] ?? null, pending: approvals.pending.filter((a) => a.mode === m).length, ...(done && hubModeOf(m) === m ? { doneTotal: done[m as HubModeId] ?? 0 } : {}) }]));
-    const glance = { loop: await glanceLoop().catch(() => null), tgSync: deps.tgSync?.() ?? null };
+    const glance = { loop: await glanceLoop().catch(() => null), tgSync: deps.tgSync?.() ?? null, health: await readHealth(deps.home, now()) };
     return { csrf, home: deps.home, lockedLabel: LOCKED_LABEL, lockedModes: LOCKED_MODES, approvals, engines: eng, suggested: suggestEngine(eng), modes, bots, loop, weekly, cards: cardView, waits, glance };
   }
 

@@ -128,3 +128,20 @@ p.gl-quiet { margin: 0; }
 .gl-tally .gl-auto > summary { padding: 0; }
 .gl-tally .gl-auto[open] { flex-basis: 100%; order: 9; }
 .gl-auto .gl-past-list { margin-top: 4px; }
+/* 서버 상태 (헬스 워치): one line under the decisions; wraps, never runs into the next block */
+.gl-health { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 6px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.gl-health-word { font-weight: 700; color: var(--hub-ok, var(--fg)); }
+.gl-health.warn .gl-health-word { color: var(--hub-warn); }
+.gl-health.bad .gl-health-word { color: var(--hub-bad); }
+.gl-health-say { min-width: 0; }
+.gl-health-tally b { font-variant-numeric: tabular-nums; color: var(--fg-strong, var(--fg)); margin: 0 1px; }
+.ov-health { margin: 0 0 10px; }
+.ov-health-say { margin: 0 0 6px; overflow-wrap: anywhere; }
+.ov-health-say.warn b { color: var(--hub-warn); }
+.ov-health-say.bad b { color: var(--hub-bad); }
+.ov-health-list { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 2px; }
+.ov-health-list li { display: grid; grid-template-columns: 3em minmax(6em, 10em) minmax(0, 1fr); gap: 8px; font-size: 13px; }
+.ov-health-list li > span { min-width: 0; overflow-wrap: anywhere; }
+.ov-health-lv { color: var(--muted); }
+.ov-health-list li.warn .ov-health-lv { color: var(--hub-warn); font-weight: 700; }
+.ov-health-list li.bad .ov-health-lv { color: var(--hub-bad); font-weight: 700; }

@@ -1,0 +1,17 @@
+# msg-health — one 헬스 워치 tick (scripts/msg-health.ts run). Started by msg-health.timer every minute.
+# Read-only look at ai-msg, the deploy queue, ~/jobs, the disk and the MSG timers → ~/.local/state/msg-health/latest.json.
+# Its only action: ask the deploy queue for one plain ai-msg restart (30 min cooldown), else one 확인 필요 card.
+# Runs apart from ai-msg (its own process), so a broken ai-msg is still seen. Install: see deploy/systemd/README.md.
+[Unit]
+Description=MSG health watch tick (ai-msg, deploy queue, jobs, disk, timers)
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/ai-msg
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStartPre=/usr/bin/mkdir -p %h/.local/state/msg-health
+ExecStart=/usr/bin/flock -n -E 0 %h/.local/state/msg-health/lock %h/ai-msg/node_modules/.bin/tsx scripts/msg-health.ts run
+TimeoutStartSec=50
+Nice=5
+NoNewPrivileges=yes

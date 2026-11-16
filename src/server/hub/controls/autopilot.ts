@@ -153,6 +153,24 @@ export function ownerWait(text: string, pendingIds: string[]): { ids: string[]; 
   return { ids, owner: ids.length > 0 || OWNER_WAIT_RE.test(text) || triage(text) === 'owner' };
 }
 
+/** A REPORT that says no owner step is needed (`오너 조치 필요 없음`, `추가 승인 없이`, `새 승인 요청·대기 없음`). */
+const NO_OWNER_RE = /오너\s*(?:조치|승인|결정|확인)\s*(?:(?:은|는|이|가)\s*)?(?:필요\s*(?:없|하지\s*않)|불필요)|추가\s*(?:오너\s*)?승인\s*없이|새\s*승인\s*(?:요청\s*[·,/]?\s*)?(?:대기\s*)?없음/;
+/** …and that it only waits for another process to finish (a lock it holds, a merge scheduled after it). */
+const WAITS_RE = /(?:끝나|종료|풀리|반환)[^\n]{0,40}(?:후|뒤|면)|기다리|대기\s*중|flock|잠금|\block\b/i;
+
+/**
+ * A blocked run that is only waiting on another live process (owner 2026-11-16 x-1116 chain: produce held a flock, the
+ * automerge.sh it scheduled merges afterwards, and every 「오너 몫」 card was auto-approved into one more job that blocked
+ * the same way). Its REPORT says no owner step is needed, names the PIDs, and one of them is still alive → wait: no card,
+ * no fix job, until the process ends. A dead PID or no such words → null (the old path).
+ */
+export async function waitsOnLiveProcess(text: string, isAlive: (pid: number) => Promise<boolean>): Promise<number | null> {
+  if (!NO_OWNER_RE.test(text) || !WAITS_RE.test(text)) return null;
+  const pids = [...new Set([...text.matchAll(/\bPID\s*[:=]?\s*(\d{2,8})\b/gi)].map((m) => Number(m[1])))].slice(0, 8);
+  for (const pid of pids) if (pid > 1 && await isAlive(pid).catch(() => false)) return pid;
+  return null;
+}
+
 /** A run's title without the prefixes each fix adds (`자동 수리: `, `수정 2/2 — `), for the owner's card. */
 /** An ai-msg merge card (msg-autopilot's 「머지 승인 필요」 or one naming an ai-msg checkout): the ship loop's, never a job's. */
 export const shipsHere = (a: ApprovalItem): boolean => (a.from === 'msg-autopilot' && !!heldMergeBranch(a)) || /(?:^|\/)ai-msg(?:-[^/]+)?\/?$/.test(gitOf(a)?.repo ?? '');
@@ -875,6 +893,14 @@ export function createAutopilot(d: AutopilotDeps) {
         const done = st.resumed[r.id];
         if (done) {
           marks.runs[r.id] = { note: `msg-autopilot: 승인함 ${done.cards.join(', ')} ${done.status === 'approved' ? `승인 → 이어서 ${done.run ?? ''}` : '거절 — 이어가지 않음'}`.trim(), hide: true, at };
+          continue;
+        }
+        // only waiting on another live process (its REPORT says no owner step is needed): no card, no fix job until it ends
+        // a day at most: past that a PID may be someone else's, and the run goes the old way
+        const waitPid = now() - endMs(r) <= 86400_000 && await waitsOnLiveProcess(`${text}\n${report.slice(0, 16 * 1024)}`, async (pid) => !!(await proc(pid))?.alive);
+        if (waitPid) {
+          marks.runs[r.id] = { note: `msg-autopilot: 다른 프로세스 PID ${waitPid} 가 끝나길 기다림 — 오너 몫 아님`, hide: true, at };
+          if (!priorMarks.runs[r.id]?.hide) acts.push({ item: r.id, cls: 'blocked', act: '기다림 (다른 프로세스)', result: `PID ${waitPid} 실행 중 · 카드·자동 수리 안 보냄`, ok: true });
           continue;
         }
         if (rv.kind === 'rejected') {

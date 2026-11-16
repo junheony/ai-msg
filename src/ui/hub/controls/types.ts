@@ -10,6 +10,7 @@ import type { RouteEngine, RouteKind, RouteVerdict } from '../../../server/hub/c
 import type { HoldWait } from '../../../server/hub/hold';
 import type { WeeklyHeadlines } from '../../../server/hub/controls/boss';
 import type { CardAction, CardActRecord, CardsView } from '../../../server/hub/controls/cardacts';
+import type { HealthView } from '../../../shared/health-view';
 
 /** The checkpoint as the screen gets it: no hash. */
 export type StepCheckpoint = Omit<Checkpoint, 'sha'>;
@@ -55,7 +56,8 @@ export interface ControlsState {
   waits?: HoldWait[];
   /** 한눈에 > 루프 건강 (http.ts GlanceLoop); absent on an older server. */
   /** tgSync: 텔레와 같음 — the Telegram mirror's count (server push/TelegramDecideSync.ts); null = not running. */
-  glance?: { loop: GlanceLoop | null; tgSync?: TgSyncView | null } | null;
+  /** health: 서버 상태 — the 헬스 워치's latest.json (shared/health-view.ts); null = no watch file. */
+  glance?: { loop: GlanceLoop | null; tgSync?: TgSyncView | null; health?: HealthView | null } | null;
 }
 
 /** msg-autopilot's last 24 hours and its hold list: every number on 루프 건강 is the length of one of these. */

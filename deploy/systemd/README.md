@@ -57,3 +57,23 @@ systemctl --user enable --now msg-autopilot.timer
 - Dry run: `cd ~/ai-msg && npx tsx scripts/msg-autopilot.ts dry`. Status: `… status`, `journalctl --user -u msg-autopilot`.
 - Stop: `touch ~/.msg-autopilot.stop` (checked first every tick; remove it by hand to resume).
 - Log: `~/wiki/log/autopilot/YYYY-MM-DD.md`, `~/.msg/autopilot/ticks.jsonl`, and the activity line `msg-autopilot`.
+
+# msg-health (systemd --user)
+
+Every minute, `scripts/msg-health.ts run` (src/server/health/): ai-msg's /healthz, the 개요 page and its data
+(승인 요청, 작업 기록), its open file count (주의 2000, 위험 5000), memory, the last 5 minutes of its journal, restarts; the
+deploy queue (15 min unserved), ~/jobs (timed out without REPORT, stalled 30 min), the disk and the MSG timers. Result:
+`~/.local/state/msg-health/latest.json` (the 개요 「서버 상태」 and the HUD read it), `history.jsonl` (2 MB, then
+`history.1.jsonl`), `actions.jsonl`.
+
+Action, only for ai-msg: 위험 for 3 minutes (fd ≥ 5000, /healthz failing, data API empty) → one
+`deploy:request ai-msg-bot <serving commit>` (plain restart via the queue, at most once per 30 min, skipped when the queue
+already holds a restart). Still 위험 after that restart → one 확인 필요 card in the 승인함, no second restart.
+
+```sh
+cp ~/ai-msg/deploy/systemd/msg-health.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now msg-health.timer
+```
+
+Look without acting: `npx tsx scripts/msg-health.ts dry`. Stop: `systemctl --user disable --now msg-health.timer`.

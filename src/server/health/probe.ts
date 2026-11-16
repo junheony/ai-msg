@@ -1,0 +1,231 @@
+/**
+ * 헬스 워치의 눈: everything judge.ts needs, read-only — HTTP GETs to ai-msg on 127.0.0.1, /proc of its main pid,
+ * `systemctl --user show`, the last 5 minutes of its journal, the deploy queue's pending.json, ~/jobs run logs, the
+ * disk and the MSG timers' last result. Nothing is started, stopped or written here. Every read has its own timeout and
+ * a failed one is a null fact, never a throw. The login cookie is derived in memory from ~/.config/deck/token and never
+ * printed or logged.
+ */
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { DataFact, Facts, HttpFact } from './judge';
+
+export const UNIT = 'ai-msg.service';
+export const MSG_TIMERS = ['msg-autopilot', 'msg-loop', 'msg-org', 'msg-boss', 'msg-proposals-review', 'msg-usage-audit', 'msg-boss-weekly', 'msg-sr-refresh'];
+
+const sh = (cmd: string, args: string[], timeout = 5000): Promise<string | null> => new Promise((resolve) => {
+  execFile(cmd, args, { timeout, maxBuffer: 4 * 1024 * 1024 }, (err, out) => resolve(err ? null : String(out)));
+});
+
+/** Long hex runs (tokens, cookies) out of anything that goes into latest.json. */
+export const redactLine = (s: string): string => s.replace(/\b[0-9a-f]{32,}\b/gi, '…').replace(/(bot)\d+:[\w-]{20,}/g, '$1…').slice(0, 200);
+
+export interface ProbeOpts {
+  home: string;
+  base?: string;
+  /** systemd unit to watch (tests point it elsewhere). */
+  unit?: string;
+  now?: () => number;
+}
+
+async function cookie(home: string): Promise<string | null> {
+  try {
+    const t = (await fs.readFile(path.join(home, '.config', 'deck', 'token'), 'utf8')).trim();
+    return /^[0-9a-f]{64}$/.test(t) ? `deck_session=${createHash('sha256').update(`deck-cookie:${t}`).digest('hex')}` : null;
+  } catch { return null; }
+}
+
+async function get(url: string, timeoutMs: number, headers: Record<string, string> = {}): Promise<HttpFact & { body: string | null }> {
+  const t0 = Date.now();
+  try {
+    const r = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs), redirect: 'manual' });
+    const body = await r.text();
+    return { status: r.status, ms: Date.now() - t0, body };
+  } catch (e) {
+    const name = (e as Error).name;
+    return { status: null, ms: Date.now() - t0, err: name === 'TimeoutError' || name === 'AbortError' ? `${Math.round(timeoutMs / 1000)}초 안에 답 없음` : redactLine((e as Error).message), body: null };
+  }
+}
+
+function countOf(body: string | null, pick: (j: Record<string, unknown>) => unknown): number | null {
+  if (!body) return null;
+  try { const v = pick(JSON.parse(body) as Record<string, unknown>); return Array.isArray(v) ? v.length : null; } catch { return null; }
+}
+
+export async function systemdShow(unit: string): Promise<{ pid: number | null; activeSince: number | null; nRestarts: number | null }> {
+  const out = await sh('systemctl', ['--user', 'show', unit, '-p', 'MainPID', '-p', 'NRestarts', '-p', 'ActiveEnterTimestampMonotonic']);
+  if (out === null) return { pid: null, activeSince: null, nRestarts: null };
+  const kv = Object.fromEntries(out.trim().split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+  const pid = Number(kv.MainPID);
+  const mono = Number(kv.ActiveEnterTimestampMonotonic);
+  // monotonic µs since boot → wall ms, via /proc/uptime
+  let activeSince: number | null = null;
+  if (mono > 0) {
+    const up = Number((await fs.readFile('/proc/uptime', 'utf8').catch(() => '')).split(' ')[0]);
+    if (up > 0) activeSince = Date.now() - (up * 1000 - mono / 1000);
+  }
+  return { pid: Number.isInteger(pid) && pid > 0 ? pid : null, activeSince, nRestarts: Number.isFinite(Number(kv.NRestarts)) && kv.NRestarts !== '' ? Number(kv.NRestarts) : null };
+}
+
+async function fdCount(pid: number): Promise<number | null> {
+  try { return (await fs.readdir(`/proc/${pid}/fd`)).length; } catch { return null; }
+}
+async function rssKb(pid: number): Promise<number | null> {
+  const m = /VmRSS:\s+(\d+)\s*kB/.exec(await fs.readFile(`/proc/${pid}/status`, 'utf8').catch(() => ''));
+  return m ? Number(m[1]) : null;
+}
+
+export async function journal5(unit: string): Promise<Facts['aimsg']['journal']> {
+  const out = await sh('journalctl', ['--user', '-u', unit, '--since', '-5min', '-o', 'cat', '--no-pager', '-q'], 8000);
+  if (out === null) return null;
+  let http500 = 0, errCodes = 0;
+  const sample: string[] = [];
+  for (const l of out.split('\n')) {
+    const is500 = /\b500\b/.test(l) && /http/i.test(l);
+    const isErr = /\bERR_[A-Z_]+\b/.test(l);
+    if (is500) http500++;
+    else if (isErr) errCodes++;
+    if ((is500 || isErr) && sample.length < 3) sample.push(redactLine(l));
+  }
+  return { http500, errCodes, sample };
+}
+
+/** The queue's pending.json, and a restart already signalled (SIGUSR2 drain) whose new process has not served yet. */
+async function deployPending(home: string): Promise<Facts['deploy']> {
+  const q = path.join(home, '.msg', 'deploy-queue');
+  let pending: NonNullable<Facts['deploy']>['pending'];
+  try {
+    const v = JSON.parse(await fs.readFile(path.join(q, 'pending.json'), 'utf8')) as unknown;
+    if (!Array.isArray(v)) return null;
+    pending = v.filter((r): r is { id: string; by: string; ref: string; at: number } => !!r && typeof r.at === 'number').map((r) => ({ id: String(r.id), by: String(r.by), ref: String(r.ref), at: r.at }));
+  } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return null; pending = []; }
+  return { pending, drainingSince: await drainingSince(q) };
+}
+
+/** The last `signal` with no `served` after it (log.jsonl tail): a restart is under way since then. */
+export async function drainingSince(queueDir: string): Promise<number | null> {
+  try {
+    const lines = (await fs.readFile(path.join(queueDir, 'log.jsonl'), 'utf8')).trim().split('\n').slice(-50).reverse();
+    for (const l of lines) {
+      const e = JSON.parse(l) as { ev?: string; ts?: string };
+      if (e.ev === 'served') return null;
+      if (e.ev === 'signal') return Date.parse(e.ts ?? '') || null;
+    }
+  } catch { /* no log: nothing under way */ }
+  return null;
+}
+
+/** ~/jobs/* that ended on ask-claude's 시간 초과 in the last day without a REPORT.md. */
+export async function timedOutJobs(home: string, now: number): Promise<string[] | null> {
+  const dir = path.join(home, 'jobs');
+  let names: string[];
+  try { names = await fs.readdir(dir); } catch { return null; }
+  const out: string[] = [];
+  await Promise.all(names.map(async (n) => {
+    const log = path.join(dir, n, 'run.log');
+    const st = await fs.stat(log).catch(() => null);
+    if (!st || now - st.mtimeMs > 86_400_000) return;
+    const fh = await fs.open(log, 'r').catch(() => null);
+    if (!fh) return;
+    let tail = '';
+    try {
+      const len = Math.min(st.size, 4096);
+      const buf = Buffer.alloc(len);
+      await fh.read(buf, 0, len, st.size - len);
+      tail = buf.toString('utf8');
+    } finally { await fh.close(); }
+    // the last run in the log (a resumed job appends): only its own end counts
+    const last = tail.slice(tail.lastIndexOf('→ Claude') >= 0 ? tail.lastIndexOf('→ Claude') : 0);
+    if (!/시간 초과\(timeout\)/.test(last)) return;
+    const has = await Promise.all(['REPORT.md', 'out/REPORT.md'].map((f) => fs.access(path.join(dir, n, f)).then(() => true, () => false)));
+    if (!has.some(Boolean)) out.push(n);
+  }));
+  return out.sort();
+}
+
+async function disk(home: string): Promise<Facts['disk']> {
+  try { const s = await fs.statfs(home); return { free: s.bavail * s.bsize, total: s.blocks * s.bsize }; } catch { return null; }
+}
+
+async function timers(): Promise<Facts['timers']> {
+  const out = await sh('systemctl', ['--user', 'show', ...MSG_TIMERS.map((t) => `${t}.service`), '-p', 'Id', '-p', 'Result', '-p', 'LoadState']);
+  if (out === null) return null;
+  const rows: { unit: string; result: string }[] = [];
+  for (const block of out.trim().split(/\n\n+/)) {
+    const kv = Object.fromEntries(block.split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+    if (kv.LoadState !== 'loaded' || !kv.Id) continue;
+    rows.push({ unit: kv.Id.replace(/\.service$/, ''), result: kv.Result ?? 'unknown' });
+  }
+  return rows;
+}
+
+export interface Probed { facts: Omit<Facts, 'prevNRestarts'>; ctlState: unknown | null }
+
+/** One look at everything. Runs the reads side by side; the slowest (the data API right after a start) bounds it. */
+export async function probe(o: ProbeOpts): Promise<Probed> {
+  const now = o.now ?? Date.now;
+  const base = o.base ?? 'http://127.0.0.1:9320';
+  const unit = o.unit ?? UNIT;
+  const ck = await cookie(o.home);
+  const h: Record<string, string> = ck ? { cookie: ck } : {};
+  const sd = await systemdShow(unit);
+  // the light pages first, so their time is the server's own and not the data reads' below
+  const [healthz, root] = await Promise.all([get(`${base}/healthz`, 10_000), get(`${base}/`, 10_000)]);
+  const [state, runs, fd, rss, jr, dep, tj, dk, tm] = await Promise.all([
+    get(`${base}/api/hub/ctl/state`, 25_000, h), get(`${base}/api/hub/ctl/runs`, 25_000, h),
+    sd.pid ? fdCount(sd.pid) : null, sd.pid ? rssKb(sd.pid) : null,
+    journal5(unit), deployPending(o.home), timedOutJobs(o.home, now()), disk(o.home), timers(),
+  ]);
+  const data = (r: typeof state, pick: (j: Record<string, unknown>) => unknown): DataFact => ({ status: r.status, ms: r.ms, ...(r.err ? { err: r.err } : {}), count: ok(r.status) ? countOf(r.body, pick) : null });
+  let ctlState: unknown = null;
+  if (ok(state.status) && state.body) { try { ctlState = JSON.parse(state.body); } catch { /* counted as 빈 값 */ } }
+  let stalled: string[] = [];
+  if (ok(runs.status) && runs.body) {
+    try {
+      const rs = (JSON.parse(runs.body) as { runs?: { id?: string; stalled?: string }[] }).runs ?? [];
+      stalled = rs.filter((r) => r.stalled === 'quiet' && typeof r.id === 'string').map((r) => r.id!);
+    } catch { /* runs unreadable: data check says so */ }
+  }
+  const strip = ({ body: _b, ...f }: HttpFact & { body: string | null }): HttpFact => f;
+  return {
+    ctlState,
+    facts: {
+      now: now(),
+      aimsg: {
+        pid: sd.pid, activeSince: sd.activeSince, nRestarts: sd.nRestarts, fd, rssKb: rss,
+        healthz: strip(healthz), root: strip(root),
+        state: data(state, (j) => (j.approvals as { pending?: unknown } | undefined)?.pending),
+        runs: data(runs, (j) => j.runs),
+        journal: jr,
+      },
+      deploy: dep,
+      jobs: tj === null ? null : { timedOutNoReport: tj, stalled },
+      disk: dk,
+      timers: tm,
+    },
+  };
+}
+
+const ok = (s: number | null) => s !== null && s >= 200 && s < 300;
+
+/** The commit ai-msg serves now: the ref of the deploy-queue signal whose restart started this pid, else ~/ai-msg HEAD. */
+export async function servingRef(home: string, pid: number | null): Promise<string | null> {
+  try {
+    const lines = (await fs.readFile(path.join(home, '.msg', 'deploy-queue', 'log.jsonl'), 'utf8')).trim().split('\n').slice(-400);
+    // flush logs `served` with the NEW pid once a signal's restart happened: the signal before it named what it serves
+    let found = false;
+    for (let i = lines.length - 1; i >= 0; i--) {
+      let e: { ev?: string; pid?: number; requests?: string[] };
+      try { e = JSON.parse(lines[i]!) as typeof e; } catch { continue; }
+      if (!found) { if (e.ev === 'served' && pid !== null && e.pid === pid) found = true; continue; }
+      if (e.ev === 'signal' && Array.isArray(e.requests)) {
+        const ref = e.requests.map((r) => r.split(':').slice(1).join(':')).reverse().find((r) => /^[0-9a-f]{7,40}$/.test(r));
+        if (ref) return ref;
+        break;
+      }
+    }
+  } catch { /* no queue log */ }
+  const head = await sh('git', ['-C', path.join(home, 'ai-msg'), 'rev-parse', '--short=8', 'HEAD']);
+  return head && /^[0-9a-f]{7,40}$/.test(head.trim()) ? head.trim() : null;
+}

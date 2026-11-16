@@ -11,6 +11,7 @@ import { BOT_LOOK, botsOf, primaryOf, questRestOf, RISK_WORD, tickerOf, topicOf,
 import { DoneGauge, HudStrip, Ic, LiveTicker, TickLine, LoopRing, QuestRest, SHARE_ICON, StreakChip, XpBars, BotGlyph } from './HudParts';
 import { hubModeOf } from '../../shared/run-hub-mode';
 import { consequenceOf, type Consequence } from '../../shared/consequence';
+import { tallyOf } from '../../shared/health-view';
 import './glance.css';
 import './hud.css';
 
@@ -49,6 +50,9 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
   const api = feed?.api ?? null;
   const decide = useMemo(() => ownerDecisionsOf(st, held), [st, held]);
   const tg = useMemo(() => tgSyncOf(st, decide?.items ?? []), [st, decide]);
+  const health = st?.glance?.health ?? null;
+  // 남은 승인 · 오래 기다린 것 on this read, by the rule the 정하실 일 list uses (the watch's hourly copy is in latest.json)
+  const tally = useMemo(() => tallyOf(st, now, held), [st, held, now]);
   const results = useMemo(() => resultsOf(runs, now), [runs, now]);
   const flow = useMemo(() => flowOf(runs, now), [runs, now]);
   const loop = loopHealthOf(st?.glance?.loop);
@@ -278,6 +282,14 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
           </details>
         )}
       </div>
+      {/* 서버 상태 (헬스 워치, shared/health-view.ts): one plain line under the decisions; the checks are in the 개요's fold */}
+      {health && (
+        <p className={`gl-health ${health.level}`} data-testid="gl-health" role={health.level === 'bad' ? 'alert' : undefined}>
+          <span className="gl-health-word">서버 {health.word}</span>
+          {health.level !== 'ok' && <span className="gl-health-say">{health.say}</span>}
+          {tally && <span className="gl-health-tally" data-testid="gl-health-tally">자동 처리(24시간) <b>{tally.auto24h}</b>건 · 남은 승인 <b>{tally.owner}</b>건 · 오래 기다린 것 <b>{tally.longWait}</b>건</span>}
+        </p>
+      )}
       {/* 390: the live feed's newest lines, one at a time, right under the cards (the 4-line feed below is 1440's) */}
       <TickLine rows={ticks} now={now} onOpen={openTick} />
       {toast && <p className="hud-toast" role="status" data-testid="hud-toast"><Ic n="xp" />{toast}</p>}
