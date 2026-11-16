@@ -14,11 +14,14 @@
  *   after the confirming close (cardEval RULES_NEXT_OPEN); `compare` puts v2 and nextOpen side by side counted two more ways:
  *   with the trades still open at their last price (검열 편향: the rows count finished cards only) and without the trades
  *   filled on 2026-11-14 KST (the day that carried the sample).
+ * 목표가 도달 시간 (2026-11-16, 측정 줄): `hitTime` = the same two rule sets over the very trades `compare` counts, with each
+ *   trade's 1m minutes to 1R / 2R / t1 / stop (hitTime.ts, records from the 1m reader) — read by no rule or verdict.
  * Every row is computed over the same cards: those every rule set has finished. Pure.
  */
 import { CLOSED_OUTCOMES, EXCLUDED_DAY, WITH_TREND_REG, type CardEval, type CardInput, type CompareRow, type OpenCount, type ScoreRow, type ScoreRowKey, type Scorecard, type WithTrendCheck } from '../../shared/paperbook';
 import type { PushPayload } from '../push/PushNotifier';
 import { realized } from './cardEval';
+import { hitTimeRow, type HitRec } from './hitTime';
 import { H4_MS, purgedSplit } from './purgedSplit';
 
 /** The extra rule sets per card (v2 is the book's own eval). `retest` only for close-type cards (a limit card's is its v2). */
@@ -65,33 +68,39 @@ export function scoreRow(key: ScoreRowKey, evals: readonly { c: CardInput; e: Ca
 const KST_MS = 9 * 3_600_000;
 const kstDay = (ms: number): string => new Date(ms + KST_MS).toISOString().slice(0, 10);
 
+/** The trades `openCount` counts: filled, closed with an R or still open, the same fill once. */
+function openSetOf(evals: readonly { c: CardInput; e: CardEval }[]): { c: CardInput; e: CardEval }[] {
+  const seen = new Set<string>();
+  return evals.filter(({ c, e }) => {
+    if (e.fillAt === null || e.fillPx === null) return false;
+    if (e.outcome !== 'open' && (!CLOSED_OUTCOMES.includes(e.outcome) || e.realizedR === null)) return false;
+    const k = `${c.sym}|${c.dir}|${e.fillAt}|${e.fillPx}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
 /**
  * 미확정 포함: the closed trades as in a row plus the ones still open, each at its last price (`markPx`, fee + slippage on
  * both legs as if closed there; no funding yet). Same fill once, as in a row. An open trade without a price yet is `unmarked`.
  */
 export function openCount(evals: readonly { c: CardInput; e: CardEval }[]): OpenCount {
-  const seen = new Set<string>();
   const r: number[] = [];
   let closed = 0, open = 0, unmarked = 0;
-  for (const { c, e } of evals) {
-    if (e.fillAt === null || e.fillPx === null) continue;
-    const isOpen = e.outcome === 'open';
-    if (!isOpen && (!CLOSED_OUTCOMES.includes(e.outcome) || e.realizedR === null)) continue;
-    const k = `${c.sym}|${c.dir}|${e.fillAt}|${e.fillPx}`;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    if (!isOpen) { closed++; r.push(e.realizedR!); continue; }
+  for (const { c, e } of openSetOf(evals)) {
+    if (e.outcome !== 'open') { closed++; r.push(e.realizedR!); continue; }
     if (e.markPx === undefined || e.markAt === undefined) { unmarked++; continue; }
-    open++; r.push(realized(c.dir, e.fillPx, c.sl, e.markPx, e.fillAt, e.markAt, []).realizedR);
+    open++; r.push(realized(c.dir, e.fillPx!, c.sl, e.markPx, e.fillAt!, e.markAt, []).realizedR);
   }
   return { n: r.length, closed, open, unmarked, evR: mean(r) };
 }
 
 /**
  * The rows. `flagged` = card ids marked 소급 의심. A card counts only once its v2 eval and both variants are final
- * (`scored`); the rest are `todo`.
+ * (`scored`); the rest are `todo`. `hits` = the 1m reader's records (hitTime.ts): with them the scorecard carries `hitTime`.
  */
-export function buildScorecard(cards: readonly CardInput[], v2: ReadonlyMap<string, CardEval>, variants: ReadonlyMap<string, VariantEvals>, flagged: ReadonlySet<string>): Scorecard {
+export function buildScorecard(cards: readonly CardInput[], v2: ReadonlyMap<string, CardEval>, variants: ReadonlyMap<string, VariantEvals>, flagged: ReadonlySet<string>, hits?: ReadonlyMap<string, HitRec>): Scorecard {
   // the set is the one the book's own rows need; ② waits apart (its re-fetch can lag, e.g. a Binance ban) so it never
   // shrinks ① and the old rows: until every close card of the set has its ② result, the ② row is empty with `pending`
   const done = cards.filter((c) => { const v = variants.get(c.id); return v2.get(c.id)?.final && !!v && v.old.final && v.closeFix.final; });
@@ -99,6 +108,8 @@ export function buildScorecard(cards: readonly CardInput[], v2: ReadonlyMap<stri
   const pendingNext = done.filter((c) => isCloseType(c) && !variants.get(c.id)!.nextOpen?.final).length;
   const pick = (keep: (c: CardInput) => boolean, get: (c: CardInput) => CardEval) => done.filter(keep).map((c) => ({ c, e: get(c) }));
   const all = () => true, unflagged = (c: CardInput) => !flagged.has(c.id);
+  const getV2 = (c: CardInput) => v2.get(c.id), getNext = (c: CardInput) => (isCloseType(c) ? variants.get(c.id)?.nextOpen : v2.get(c.id));
+  const owedNext = cards.filter((c) => isCloseType(c) && v2.has(c.id) && !variants.get(c.id)?.nextOpen).length;
   return {
     total: cards.length, scored: done.length, flagged: done.filter((c) => flagged.has(c.id)).length,
     rows: [
@@ -112,10 +123,11 @@ export function buildScorecard(cards: readonly CardInput[], v2: ReadonlyMap<stri
       { ...scoreRow('withTrend', pick((c) => c.against === false, (c) => v2.get(c.id)!)), unknown: done.filter((c) => c.against === undefined).length },
     ],
     compare: [
-      compareRow('v2', done, cards, (c) => v2.get(c.id), 0, 0),
+      compareRow('v2', done, cards, getV2, 0, 0),
       // a close card the book has checked but ①′ has not run yet: the 미확정 포함 count waits for it
-      compareRow('nextOpen', done, cards, (c) => (isCloseType(c) ? variants.get(c.id)?.nextOpen : v2.get(c.id)), pendingNext, cards.filter((c) => isCloseType(c) && v2.has(c.id) && !variants.get(c.id)?.nextOpen).length),
+      compareRow('nextOpen', done, cards, getNext, pendingNext, owedNext),
     ],
+    ...(hits ? { hitTime: [hitRow('v2', done, cards, getV2, hits, 0), hitRow('nextOpen', done, cards, getNext, hits, pendingNext || owedNext)] } : {}),
     withTrendCheck: withTrendCheck(done, v2, WITH_TREND_REG, cards),
   };
 }
@@ -134,6 +146,12 @@ function compareRow(key: 'v2' | 'nextOpen', done: readonly CardInput[], cards: r
     withOpen: owed ? { n: 0, closed: 0, open: 0, unmarked: 0, evR: null, pending: owed } : openCount(over(cards)),
     noDay: pending ? { ...scoreRow(key, []), pending } : scoreRow(key, fin.filter((x) => x.e.fillAt === null || kstDay(x.e.fillAt) !== EXCLUDED_DAY)),
   };
+}
+
+/** 목표가 도달 시간 over exactly the trades compareRow counts (its `final` and `withOpen` sets). */
+function hitRow(key: 'v2' | 'nextOpen', done: readonly CardInput[], cards: readonly CardInput[], get: (c: CardInput) => CardEval | undefined, hits: ReadonlyMap<string, HitRec>, pending: number) {
+  const over = (cs: readonly CardInput[]) => cs.flatMap((c) => { const e = get(c); return e ? [{ c, e }] : []; });
+  return hitTimeRow(key, countedOf(over(done)).kept, openSetOf(over(cards)), hits, pending);
 }
 
 /** The forward check's split rule (bumped on any change to how the test or what is learned from is cut). */

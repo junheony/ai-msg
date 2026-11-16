@@ -4,7 +4,8 @@
  * cards are shown apart and never added together. The headline counts come from the same lists the folds render
  * (`bookCounts`, pinned by a test).
  */
-import type { BookHalt, BookTrade, BookView, CompareRow, HaltReason, OpenCount, PaperbookResponse, Scorecard, ScoreRow, ScoreRowKey } from '../../../shared/paperbook';
+import { HIT_LEVELS, type BookHalt, type BookTrade, type BookView, type CompareRow, type HaltReason, type HitLevel, type HitSegment, type HitTimeRow, type OpenCount, type PaperbookResponse, type Scorecard, type ScoreRow, type ScoreRowKey } from '../../../shared/paperbook';
+import { useState } from 'react';
 import { saidError } from '../plain';
 import { precisionOf } from '../replay/ReplayChart';
 
@@ -164,6 +165,91 @@ function CompareBlock({ sc }: { sc: Scorecard }) {
   );
 }
 
+/** Minutes in plain words: 45분 · 3시간 10분 · 2일 3시간. */
+export function minKo(m: number | null): string {
+  if (m === null) return '—';
+  const t = Math.round(m);
+  if (t < 60) return `${t}분`;
+  if (t < 24 * 60) return `${Math.floor(t / 60)}시간${t % 60 ? ` ${t % 60}분` : ''}`;
+  const d = Math.floor(t / 1440), h = Math.floor((t % 1440) / 60);
+  return `${d}일${h ? ` ${h}시간` : ''}`;
+}
+const LEVEL_KO: Record<HitLevel, string> = { r1: '1R', r2: '2R', t1: '최종 목표', sl: '손절' };
+const SEG_KO = (day: string) => [['final', '다 끝난 거래'], ['withOpen', '안 끝난 거래 포함'], ['noDay', `${day} 빼고`]] as const;
+const levelCell = (g: HitSegment, l: HitLevel) => {
+  const s = g.levels[l];
+  return s.hit ? <><b>{minKo(s.median)}</b><small> 넷 중 셋은 {minKo(s.p75)} 안 · 닿음 {s.hit}/{s.n}</small></> : <small>닿은 거래 없음 · {s.n}건 중</small>;
+};
+const firstCell = (g: HitSegment) => {
+  const d = g.targetFirst + g.stopFirst;
+  return d ? <><b>목표 {pc(g.targetFirst / d)}</b><small> · 손절 {pc(g.stopFirst / d)} · {d}건{g.neither ? ` · 아직 둘 다 안 닿음 ${g.neither}` : ''}</small></> : <small>아직 없음</small>;
+};
+
+/**
+ * 목표가 도달 시간 (측정 줄, 2026-11-16): ① (the book's own trades) — how long to 1R, 2R, the final target and the stop on 1m
+ * candles, over the same trades as the compare block, three ways side by side. Shown only; no verdict or rule reads it.
+ */
+function HitBlock({ sc }: { sc: Scorecard }) {
+  const [key, setKey] = useState<HitTimeRow['key']>('v2');
+  const rows = sc.hitTime;
+  const r = rows?.find((x) => x.key === key) ?? rows?.find((x) => x.key === 'v2');
+  if (!r) return null;
+  const day = dayKo(r.day), segs = SEG_KO(day);
+  const waiting = (g: HitSegment) => g.n - g.measured;
+  const e = r.final.ends;
+  return (
+    <div className="pb-cmp pb-hit" data-testid="pb-hit">
+      <h4 className="pb-cmp-title">목표가까지 걸린 시간 (1분봉 · 재기만 하고 판정에 쓰지 않음)</h4>
+      <div className="pb-hit-pick" role="group" aria-label="진입 방식">
+        {rows!.map((x) => <button type="button" key={x.key} aria-pressed={x.key === r.key ? 'true' : 'false'} data-testid={`pb-hit-pick-${x.key}`} onClick={() => setKey(x.key)}>{COMPARE_KO[x.key]}</button>)}
+      </div>
+      {r.pending ? <p className="pb-sc-note tr-dim" data-testid="pb-hit-pending">계산 중 · 남은 카드 {r.pending}장</p> : <>
+      <div className="pb-sc-grid" role="table" aria-label="도달 시간">
+        <div className="pb-sc-row pb-hit-row pb-sc-hd" role="row">
+          <span role="columnheader" className="pb-sc-name">가운데 값</span>
+          {segs.map(([k, ko]) => <span role="columnheader" key={k}>{ko}<small> 거래 {r[k].measured}건{waiting(r[k]) ? ` · 1분봉 받는 중 ${waiting(r[k])}` : ''}</small></span>)}
+        </div>
+        {HIT_LEVELS.map((l) => (
+          <div className={`pb-sc-row pb-hit-row k-${l}`} role="row" key={l} data-testid={`pb-hit-${l}`}>
+            <span role="cell" className="pb-sc-name">{LEVEL_KO[l]}</span>
+            {segs.map(([k]) => <span role="cell" key={k} data-testid={`pb-hit-${l}-${k}`}>{levelCell(r[k], l)}</span>)}
+          </div>
+        ))}
+        <div className="pb-sc-row pb-hit-row k-first" role="row" data-testid="pb-hit-first">
+          <span role="cell" className="pb-sc-name">먼저 닿은 쪽 (최종 목표와 손절)</span>
+          {segs.map(([k]) => <span role="cell" key={k} data-testid={`pb-hit-first-${k}`}>{firstCell(r[k])}</span>)}
+        </div>
+      </div>
+      <div className="pb-sc-grid" role="table" aria-label="시간 안 도달률">
+        <div className="pb-sc-row pb-hit-in pb-sc-hd" role="row">
+          <span role="columnheader" className="pb-sc-name">최종 목표에 닿은 비율</span>
+          {r.final.within.t1.map((w) => <span role="columnheader" key={w.hours}>{w.hours}시간 안</span>)}
+        </div>
+        {segs.map(([k, ko]) => (
+          <div className="pb-sc-row pb-hit-in" role="row" key={k} data-testid={`pb-hit-in-${k}`}>
+            <span role="cell" className="pb-sc-name">{ko}</span>
+            {r[k].within.t1.map((w) => <span role="cell" key={w.hours}>{w.n ? <><b>{pc(w.rate)}</b><small> {w.n}건 중 {w.hit}{w.left ? ` · 뺌 ${w.left}` : ''}</small></> : <small>아직 없음{w.left ? ` · 뺌 ${w.left}` : ''}</small>}</span>)}
+          </div>
+        ))}
+      </div>
+      </>}
+      <details className="sr-fold en-fold pb-cmp-more" data-testid="pb-hit-more">
+        <summary><span className="sr-fold-title">자세히</span></summary>
+        <ul className="pb-cmp-notes">
+          <li data-testid="pb-hit-why">이 값은 나중에 「정한 시간이 지나면 청산」이나 「목표까지 느린 카드 거르기」를 검증할 근거로만 모읍니다. 지금 장부의 진입·청산 규칙과 판정에는 쓰지 않습니다.</li>
+          <li>체결된 1분부터 1분봉으로 1R(들어간 값에서 손절까지 거리만큼), 2R(그 두 배), 최종 목표, 손절에 처음 닿기까지 걸린 시간입니다. 가운데 값과 「넷 중 셋은 이 안」은 닿은 거래만으로 셉니다.</li>
+          <li>한 1분봉 안에서 목표와 손절에 둘 다 닿으면 손절이 먼저라고 봅니다. 최종 목표나 손절에 닿으면 그 거래는 거기서 끝난 것으로 보고, 장부가 기간 만료로 닫은 거래는 그 시각까지만 봅니다. 그 전에 닿지 않은 값은 비워 둡니다(청산으로 끝남). 진행 중인 거래는 아직 닿지 않은 것으로 비워 둡니다.</li>
+          <li>지정가가 5분봉 안에서 체결된 거래는 그 5분 중 가격이 닿은 1분부터 재고, 그 1분 안에서는 손절만 셉니다(목표가 체결보다 먼저였는지 알 수 없어서).</li>
+          <li>「N시간 안」 비율은 N시간을 다 지켜본 거래와 그 전에 끝난 거래(손절·목표·기간 만료)만 나누는 수로 셉니다. 아직 N시간이 안 된 진행 중 거래와 1분봉이 빠진 거래는 뺍니다(칸의 「뺌」).</li>
+          {!r.pending && <li data-testid="pb-hit-ends">다 끝난 거래가 끝난 방식: 최종 목표 {e.target} · 손절 {e.stop} · 기간 만료 {e.exit}{e.gap ? ` · 1분봉 빠짐 ${e.gap}` : ''}. 기간 만료로 끝난 거래는 「N시간 안」에서 닿지 않은 쪽으로 셉니다.</li>}
+          <li>표본은 위 ① 줄과 같은 거래입니다. 다 끝난 거래 = ① 줄의 거래, 안 끝난 거래 포함 = 진행 중인 거래도 지금까지 본 만큼 넣음, {day} 빼고 = 한국 시간 {day}에 들어간 거래를 뺌.</li>
+          <li>①′는 종가형 카드만 확인 직후 첫 5분봉 시가에 들어간 것으로 다시 잰 값이고, 지정가 카드는 ①과 같은 거래입니다.</li>
+        </ul>
+      </details>
+    </div>
+  );
+}
+
 /** The scorecard's one-line conclusion: the old rules' expected value against the book's, over the same cards. */
 export function scoreVerdict(sc: Scorecard): string {
   const b = sc.rows.find((r) => r.key === 'before'), v = sc.rows.find((r) => r.key === 'v2');
@@ -200,6 +286,7 @@ function ScorecardBlock({ sc, riskUsd }: { sc: Scorecard; riskUsd: number }) {
         {sc.rows.find((r) => r.key === 'withTrend')?.unknown ? ` 선별 후보 줄은 추세 표시가 저장되기 전 카드 ${sc.rows.find((r) => r.key === 'withTrend')!.unknown}장을 뺐습니다.` : ''}
       </p>
       <CompareBlock sc={sc} />
+      <HitBlock sc={sc} />
       {withTrendLine(sc) && <p className="pb-sc-note tr-dim" data-testid="pb-sc-withtrend">{withTrendLine(sc)}</p>}
     </section>
   );

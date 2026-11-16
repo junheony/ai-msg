@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { simulateBook } from '../../../server/hub/paperbook';
 import { BOOK_RULES, COST_V2, type CardEval, type CardInput, type PaperbookResponse } from '../../../shared/paperbook';
 import { bookCounts, bookVerdict, PaperbookCard, SCORE_KO, scoreVerdict, tradesTitle, withTrendLine } from './PaperbookCard';
@@ -150,6 +150,37 @@ describe('PaperbookCard 보정 전후 성적표', () => {
     const sc = buildScorecard(cs, e, new Map([...e].map(([k, v]) => [k, { old: v, closeFix: v, retest: v, nextOpen: v }])), new Set());
     render(<PaperbookCard data={{ ...resp(view([]), view([])), scorecard: sc }} error={null} />);
     expect(screen.getByTestId('pb-cmp-v2-open').textContent).toContain('진행 중 0 · 가격 대기 1');
+  });
+  it('목표가 도달 시간: the block shows the scorecard\'s own hit numbers three ways and says it is measurement only', async () => {
+    const { buildScorecard } = await import('../../../server/hub/scorecard');
+    const { hitKey, hitTradeOf, newHitRec } = await import('../../../server/hub/hitTime');
+    const d14 = Date.UTC(2026, 10, 14, 3), d15 = Date.UTC(2026, 10, 15, 3);
+    const cs = [card('a', d14), card('b', d15), card('o', d15 + H)];
+    const e = new Map<string, CardEval>([['a', ev('a', d14, d14 + 30 * H, 2)], ['b', ev('b', d15, d15 + H, -1)], ['o', { ...ev('o', d15 + H, null, null), markPx: 101, markAt: d15 + 2 * H }]]);
+    const hits = new Map(cs.map((c) => { const t = hitTradeOf('v2', c, e.get(c.id))!; return [hitKey('v2', c.id), { ...newHitRec(t), startAt: t.fillAt, through: t.fillAt + 30 * H, ...(c.id === 'a' ? { end: 'target' as const, first: 'target' as const, hits: { r1: 45, r2: 190, t1: 600 } } : c.id === 'b' ? { end: 'stop' as const, first: 'stop' as const, hits: { sl: 60 } } : { hits: { r1: 10 } }) }]; }));
+    const sc = buildScorecard(cs, e, new Map([...e].map(([k, v]) => [k, { old: v, closeFix: v }])), new Set(), hits);
+    render(<PaperbookCard data={{ ...resp(view([]), view([])), scorecard: sc }} error={null} />);
+    const row = sc.hitTime!.find((r) => r.key === 'v2')!;
+    expect([row.final.n, row.withOpen.n, row.noDay.n]).toEqual([2, 3, 1]);
+    expect(screen.getByTestId('pb-hit-t1-final').textContent).toBe('10시간 넷 중 셋은 10시간 안 · 닿음 1/2');
+    expect(screen.getByTestId('pb-hit-r1-withOpen').textContent).toContain('닿음 2/3');
+    expect(screen.getByTestId('pb-hit-sl-noDay').textContent).toContain('1시간');
+    expect(screen.getByTestId('pb-hit-first-final').textContent).toContain('목표 50%');
+    expect(screen.getByTestId('pb-hit-first-final').textContent).toContain('손절 50% · 2건');
+    // a reached the target at 10h, b stopped at 1h (a known "no" for every window)
+    const rates = within(screen.getByTestId('pb-hit-in-final')).getAllByRole('cell').slice(1).map((x) => x.textContent);
+    expect(rates).toEqual(['0% 2건 중 0', '0% 2건 중 0', '50% 2건 중 1', '50% 2건 중 1']);
+    expect(screen.getByTestId('pb-hit').textContent).toContain('11/14 빼고');
+    expect(screen.getByTestId('pb-hit-why').textContent).toContain('검증할 근거로만');
+    expect(screen.getByTestId('pb-hit-why').closest('details')).not.toBeNull();
+    // the N-hour rates are not repeated in the fold
+    expect(screen.getByTestId('pb-hit-more').textContent).not.toContain('2건 중');
+    expect(screen.getByTestId('pb-hit-ends').textContent).toContain('최종 목표 1 · 손절 1 · 기간 만료 0');
+    // ①′: these are limit cards, so the same trades (its rows read ①'s records); the switch says which one is shown
+    expect(screen.getByTestId('pb-hit-pick-v2').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByTestId('pb-hit-pick-nextOpen'));
+    expect(screen.getByTestId('pb-hit-pick-nextOpen').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('pb-hit-t1-final').textContent).toBe('10시간 넷 중 셋은 10시간 안 · 닿음 1/2');
   });
   it('an older server without a scorecard shows no block', () => {
     render(<PaperbookCard data={resp(view([]), view([]))} error={null} />);

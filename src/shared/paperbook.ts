@@ -123,10 +123,34 @@ export interface WithTrendCheck {
   /** The split rule's version (scorecard.ts FORWARD_RULE). */ rule?: string;
   /** The same two rows as counted before 2026-11-16 (from `since` itself, the straddling block's later cards in): shown next to the new cut. */ asBefore?: { v2: ScoreRow; withTrend: ScoreRow };
 }
+/**
+ * 목표가 도달 시간 (측정 줄, 2026-11-16 — hub/hitTime.ts): from a trade's fill minute on public 1m candles, the minutes to the
+ * first touch of 1R, 2R, the final target (t1) and the stop. Watched up to the book's own exit (or now); in one 1m candle that
+ * touches both a target and the stop the stop is first, and the path ends at the first of t1 / stop. Not read by any rule.
+ */
+export type HitLevel = 'r1' | 'r2' | 't1' | 'sl';
+export const HIT_LEVELS: readonly HitLevel[] = ['r1', 'r2', 't1', 'sl'];
+/** 'N시간 안에 도달률' windows (hours). */
+export const HIT_WITHIN_H: readonly number[] = [1, 4, 12, 24];
+/** One level over a set: `hit` of `n` trades touched it; minutes median / p75 over those that did. */
+export interface HitLevelStat { n: number; hit: number; median: number | null; p75: number | null }
+/** Of the trades that could be watched `hours` (or ended sooner), `hit` touched the level within it. */
+export interface HitWithin { hours: number; n: number; hit: number; rate: number | null; /** Measured but left out: still watched less than `hours`, or a gap before it. */ left: number }
+export interface HitSegment {
+  /** Trades of the set (the same ones as the matching scorecard count). */ n: number;
+  /** Of `n`, with their 1m path read (closed: to the exit; open: so far). */ measured: number;
+  levels: Record<HitLevel, HitLevelStat>; within: Record<HitLevel, HitWithin[]>;
+  /** Of `measured`: final target first, stop first, neither yet (or the path ended without either). */ targetFirst: number; stopFirst: number; neither: number;
+  /** Of `measured`, how each path ended: t1, stop, the book's exit (hold limit), a missing 1m candle, still watched. */ ends: Record<'target' | 'stop' | 'exit' | 'gap' | 'open', number>;
+}
+/** One rule set's trades (as in `compare`) three ways: finished only, with the open ones, without EXCLUDED_DAY's fills. */
+export interface HitTimeRow { key: 'v2' | 'nextOpen'; day: string; final: HitSegment; withOpen: HitSegment; noDay: HitSegment; /** As CompareRow: cards the rule set still owes — the row waits. */ pending?: number }
+
 export interface Scorecard {
   /** Cards behind the book. */ total: number; /** Cards every rule set has finished: every row is over these. */ scored: number; /** Of `scored`, marked 소급 의심. */ flagged: number; rows: ScoreRow[];
   /** The pre-registered forward check of the withTrend row (cards made after its registration only). */ withTrendCheck?: WithTrendCheck;
   /** ① and ①′ (next 5m open) counted with the open trades and without EXCLUDED_DAY (2026-11-16). */ compare?: CompareRow[];
+  /** 목표가 도달 시간 측정 줄 over the same trades as `compare` (2026-11-16); absent when no 1m reader runs. */ hitTime?: HitTimeRow[];
 }
 
 /** `GET /api/hub/entry/paper`. `live` = cards created after the book started; `replay` = older cards run back (never mixed). */

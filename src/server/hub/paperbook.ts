@@ -21,6 +21,7 @@ import type { FrozenSetup } from '../../shared/entry-plan';
 import { BOOK_RULES, CLOSED_OUTCOMES, COST_V2, type BookTrade, type BookView, type CardEval, type CardInput, type FrozenAudit, type HaltReason, type PaperbookResponse, type Scorecard } from '../../shared/paperbook';
 import { cardHorizon, evaluateCard, M5_MS, m5Window, RULES_CLOSE_FIX, RULES_NEXT_OPEN, RULES_OLD, RULES_RETEST, type Funding, type M5 } from './cardEval';
 import { isRateLimited } from './entryPlan';
+import { hitTradeOf, type HitRec, type HitTrade } from './hitTime';
 import { buildScorecard, isCloseType, variantsFinal, type VariantEvals } from './scorecard';
 import { cardEvents, evalsFromEvents, parseEvents, TRADE_EVENTS_FILE, type TradeEvent } from './tradeLog';
 
@@ -217,6 +218,11 @@ export interface PaperbookDeps {
    * some to none in this process): the server sends one MSG 알림 with the conclusion. Not at start when nothing was owed.
    */
   onCatchUpDone?: (sc: Scorecard) => void;
+  /**
+   * 목표가 도달 시간 (측정 줄, hitTimeService.ts): told the trades each rebuild, its records go to the scorecard only. The
+   * book never reads them back; without it the scorecard has no `hitTime`.
+   */
+  hitTime?: { observe(trades: readonly HitTrade[]): void; recs(): ReadonlyMap<string, HitRec> };
 }
 export interface PaperbookService { start(): void; stop(): void; tick(): Promise<void>; snapshot(): Promise<PaperbookResponse>; auditOf(f: FrozenSetup): FrozenAudit | undefined }
 
@@ -359,7 +365,9 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
     const marked = markOpen(rec, evals, bars, cards, t);
     live = simulateBook(all.filter((c) => c.createdAt >= startedAt), rec, t);
     replay = simulateBook(all.filter((c) => c.createdAt < startedAt), rec, t);
-    scorecard = buildScorecard(all, marked, variants, flagged);
+    // ① from the record, ①′ for a close card (a limit card's ①′ is its ①); in memory only, and a failure never stops the book
+    try { deps.hitTime?.observe(all.flatMap((c) => [hitTradeOf('v2', c, rec.get(c.id)), isCloseType(c) ? hitTradeOf('nextOpen', c, variants.get(c.id)?.nextOpen) : null].filter((x): x is HitTrade => !!x))); } catch { /* measurement only */ }
+    scorecard = buildScorecard(all, marked, variants, flagged, deps.hitTime?.recs());
     updatedAt = t;
     const fresh = bookEvents(live).filter((e) => !written.has(e.id));
     if (fresh.length) { await mkdir(deps.dir, { recursive: true }); await appendFile(f('events.jsonl'), fresh.map((e) => JSON.stringify(e)).join('\n') + '\n', { mode: 0o600 }); for (const e of fresh) written.add(e.id); }
