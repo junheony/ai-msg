@@ -230,10 +230,12 @@ export function lineMode(o: Record<string, unknown>, runModes: Map<string, strin
   const goal = typeof o.goal === 'string' ? o.goal : typeof o.root === 'string' && o.root.startsWith('goal:') ? o.root.split(':')[1]! : typeof o.run === 'string' && o.run.startsWith('goal:') ? o.run.split(':')[1]! : null;
   if (goal) return goal;
   const run = typeof o.run === 'string' ? o.run : null;
-  if (run && runModes.has(run)) return runModes.get(run) ?? null;
   const name = run?.replace(/^jobs:/, '') ?? '';
   const m = /-(nexus|video|game|quant|stable|ops|updown|yapping|blog|artist|trading)(?:-\d+)?$/.exec(name);
-  return m ? m[1]! : null;
+  // the name's tab wins: goal-check jobs are launched with the generic `ops` worker mode (2026-11-16: game checks showed on OPS)
+  if (m) return m[1]!;
+  if (run && runModes.has(run)) return runModes.get(run) ?? null;
+  return null;
 }
 
 /** Job folders / stamped ids and "(repo ~/x)" asides are for agents: the timeline never shows them (owner 2026-11-10 "너네끼리 써"). */

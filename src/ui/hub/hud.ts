@@ -41,9 +41,10 @@ export function ringStateOf(m: Pick<HubMode, 'state' | 'paused'> | undefined, wo
  * One avatar per hub bot (HUB_MODE_IDS order). `work` counts this bot's moving runs (FlowRow.mode — an unmapped run such
  * as 그록봇's spins nothing), `wait` its open owner decisions (ApprovalItem.mode).
  */
-export function botsOf(modes: readonly HubMode[], moving: readonly Pick<FlowRow, 'mode'>[], items: readonly Pick<OwnerDecide, 'item'>[]): BotView[] {
+export function botsOf(modes: readonly HubMode[], moving: readonly (Pick<FlowRow, 'mode'> & { live?: boolean })[], items: readonly Pick<OwnerDecide, 'item'>[]): BotView[] {
   return HUB_MODE_IDS.map((id) => {
-    const work = moving.filter((r) => r.mode === id).length;
+    // a ring spins for a worker alive now; "last moved N min ago" with no live worker is not running (owner 2026-11-16, OPS)
+    const work = moving.filter((r) => r.mode === id && r.live !== false).length;
     const wait = items.filter((d) => d.item.mode === id || (id === 'yapping' && (d.item.mode === 'x' || d.item.mode === 'telegram'))).length;
     return { id, state: ringStateOf(modes.find((m) => m.id === id), work, wait), work, wait };
   });
