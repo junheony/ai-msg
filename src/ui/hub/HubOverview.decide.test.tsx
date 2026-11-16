@@ -268,13 +268,13 @@ describe('한눈에: 승인 카드는 결과를 보여 준다 (X 팁 2026-11-16)
     expect(within(q).getByTestId('q-undo').textContent).toBe('되돌릴 것 없음');
   });
 
-  it('the other rows read the result too, and no path, branch, id or status code shows outside the folded detail', async () => {
+  it('the other rows read the result, this card\'s scope and undo too, and no path, branch, id or status code shows outside the folded detail', async () => {
     await home(ctlApi(REAL));
     const rows = [...screen.getByTestId('gl-decide').querySelectorAll('.gl-own-t')].map((r) => r.textContent);
     expect(rows).toEqual([
-      expect.stringMatching(/^영상 공장 새 버전 → 실제 서버에 올라가요 · 되돌리기 가능 · /),
-      expect.stringMatching(/^Hermes → 한 번 다시 켜져요 · 되돌리기 가능 · /),
-      expect.stringMatching(/^이 변경 → 검사 통과 시 메인에 합쳐져요 · 되돌리기 가능 · /),
+      expect.stringMatching(/^영상 공장 새 버전 → 실제 서버에 올라가요 · 이 요청 1건만 · 되돌리기 가능 · /),
+      expect.stringMatching(/^Hermes → 한 번 다시 켜져요 · 이 요청 1건만 · 되돌리기 가능 · /),
+      expect.stringMatching(/^이 변경 → 검사 통과 시 메인에 합쳐져요 · 이 요청 1건만 · 되돌리기 가능 · /),
     ]);
     const shown = [...screen.getByTestId('gl-decide').querySelectorAll('.q-title, .q-chips, .gl-own-t')].map((e) => e.textContent).join('\n');
     expect(shown).not.toMatch(DEV);

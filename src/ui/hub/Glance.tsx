@@ -26,8 +26,6 @@ const errText = (err: unknown, what: string): string => {
 const askBotOf = (d: OwnerDecide): HubModeId => hubModeOf(d.item.mode) ?? 'msg';
 /** X 팁 2026-11-16 "Show the consequence, not the permission": what 승인 changes, its scope, and the undo (shared/consequence.ts). */
 const thenOf = (d: OwnerDecide): Consequence => consequenceOf(d.item, d.share, { branch: d.branch, who: BOT_LOOK[askBotOf(d)].label });
-/** The card's line: the result, or its own words when it asks for a choice (no one result to name). */
-const lineOf = (d: OwnerDecide): string => thenOf(d).then ?? d.text;
 
 type Ask =
   | { kind: 'approve'; d: OwnerDecide }
@@ -165,10 +163,11 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
   const decideRow = (d: OwnerDecide) => {
     const id = `d:${d.item.id}`;
     const locked = primaryOf(d) === 'open';
+    const c = thenOf(d);
     return (
       <li key={d.item.id} className="gl-own" data-decide={d.item.id}>
         <span className="gl-share" data-share={d.share}>{d.share}</span>
-        <p className="gl-own-t" title={d.text}>{lineOf(d)}<span className="gl-at"> · {thenOf(d).undo} · {relTime(d.item.createdAt, now)}</span></p>
+        <p className="gl-own-t" title={d.text}>{c.then ?? d.text}<span className="gl-at"> · {c.scope} · {c.undo} · {relTime(d.item.createdAt, now)}</span></p>
         <span className="gl-acts">
           <button type="button" className="hud-btn ghost" data-glance-act="review" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>보기</button>
           {api && <button type="button" className="hud-btn text" data-glance-act="hold" onClick={() => hold(d.item.id)}>보류</button>}
