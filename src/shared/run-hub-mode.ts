@@ -13,6 +13,9 @@ export function hubModeOf(m: string | null | undefined): HubModeId | null {
 }
 
 export function hubModeOfRun(r: { mode?: string | null; name?: string | null; title?: string | null }): HubModeId | null {
+  // a job named …-<bot> belongs to that bot even when it was launched in the generic `ops` mode (game goal checks, 2026-11-16)
+  const named = hubModeOf(/-([a-z]+)(?:-\d+)?$/.exec(r.name ?? '')?.[1]);
+  if (named && named !== 'msg') return named;
   const own = hubModeOf(r.mode);
   if (own) return own;
   const words = new Set(`${r.name ?? ''} ${r.title ?? ''}`.toLowerCase().split(/[^a-z0-9]+/));

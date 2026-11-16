@@ -154,7 +154,7 @@ export function resultsOf(runs: RunItem[] | null, now: number): ResultGroup[] {
 
 /** `mode`: the hub bot the run belongs to (shared/run-hub-mode.ts) — its ring spins while this row moves; null = no bot. */
 /** `look`: the bot of the `who` label (its glyph), so a picture never names another bot than the words do. */
-export interface FlowRow { key: string; runId: string; who: string; mode: HubModeId | null; look: HubModeId | null; text: string; movedAt: string | null; stalled: boolean; act: 'rerun' | 'stop' | null; pids: number[] }
+export interface FlowRow { key: string; runId: string; who: string; mode: HubModeId | null; look: HubModeId | null; text: string; movedAt: string | null; stalled: boolean; act: 'rerun' | 'stop' | null; pids: number[]; /** a worker is alive right now (not just a log that moved lately): only this spins a bot ring */ live: boolean }
 
 /** The area a run reads under: its tab, else the bot that ran it, else just 작업 (never 기타). */
 const whoOf = (r: RunItem): string => modeLabel(runMode(r)) || srcOf(r) || '작업';
@@ -173,7 +173,7 @@ export function flowOf(runs: RunItem[] | null, now: number): { moving: FlowRow[]
     const quiet = now - moved > STALL_MS;
     const row = (st: boolean, act: FlowRow['act']): FlowRow => ({
       key: r.id, runId: r.id, who: whoOf(r), mode: hubModeOfRun(r), look: hubModeOf(runMode(r)), text: runText(r), movedAt: moved ? new Date(moved).toISOString() : null, stalled: st, act: r.locked ? null : act,
-      pids: r.pids.filter((p) => p.alive && p.stoppable !== false).map((p) => p.pid),
+      pids: r.pids.filter((p) => p.alive && p.stoppable !== false).map((p) => p.pid), live: isLive(r),
     });
     if ((isLive(r) || r.working) && !quiet && r.stalled !== 'quiet') { moving.push(row(false, null)); continue; }
     if (r.stalled === 'quiet') { stalled.push(row(true, 'stop')); continue; }

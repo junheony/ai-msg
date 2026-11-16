@@ -80,6 +80,18 @@ describe('탭 다음 할 일', () => {
     expect(tl.items[0]!.delta).toBe(15);
   });
 
+  it('keeps a game goal-check (worker mode ops) out of the OPS timeline and in game', () => {
+    const runs = [{ id: 'jobs:20261116-1-2-game', mode: 'ops', title: '수정 1/2 — 목표 점검: game', humanTitle: null }] as never;
+    const decisions = [
+      { ts: '2026-11-09T01:00:00Z', act: 'graded', run: 'jobs:20261116-1-2-game', score: 22, why: '미달' },
+      { ts: '2026-11-09T02:00:00Z', act: 'sent-back', run: 'jobs:20261116-1-2-game', why: '돌려보냄 2/2' },
+      { ts: '2026-11-09T03:00:00Z', act: 'launched', run: 'goal:game:20261109', goal: 'game' },
+    ];
+    const lines = { decisions, verdicts: [], ticks: [] };
+    expect(buildTimeline('ops', lines, runs, t).items).toHaveLength(0);
+    expect(buildTimeline('game', lines, runs, t).items.map((i) => i.kind).sort()).toEqual(['graded', 'launched', 'sent-back']);
+  });
+
   it('builds the status line and the cards from one read of the facts', async () => {
     let n = 0;
     const approvals = createApprovals({ root, now: () => new Date(t) });

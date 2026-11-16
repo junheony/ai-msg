@@ -83,6 +83,14 @@ describe('개요 HUD — every figure comes from the list behind it', () => {
     expect(ringStateOf({ state: 'ok', paused: { since: null, signal: 'x' } }, 0, 0)).toBe('hold');
   });
 
+  it('T5b: a ring spins only for a worker alive now; a log that moved lately with nobody running spins none', () => {
+    const modes = HUB_MODE_IDS.map((id) => ({ id, state: 'ok' }) as HubMode);
+    const idle = [{ mode: 'ops' as const, live: false }, { mode: 'ops' as const, live: false }];
+    expect(botsOf(modes, idle, []).find((b) => b.id === 'ops')).toMatchObject({ work: 0, state: 'ok' });
+    const one = botsOf(modes, [...idle, { mode: 'ops' as const, live: true }], []).find((b) => b.id === 'ops')!;
+    expect(one).toMatchObject({ work: 1, state: 'work' });
+  });
+
   it('T6: every bot colour token lives in ink.css', () => {
     const ink = readFileSync(new URL('./ink.css', import.meta.url), 'utf8');
     for (const id of HUB_MODE_IDS) expect(ink).toMatch(new RegExp(`--hud-bot-${id}:\\s*#[0-9a-f]{6}`));
