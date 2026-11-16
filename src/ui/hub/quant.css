@@ -232,3 +232,4 @@
   .hub-page[data-mode="quant"] .qn-pin :is(.cb-btn.solid.primary, .cb-btn.ghost, .cb-btn.link) { height: 44px; }
   .qn-ticker { display: none; }
 }
+.qn-tag .ic { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }

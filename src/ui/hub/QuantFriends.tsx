@@ -60,7 +60,8 @@ export function FriendCards({ b, note }: { b: HubFriendCards; note?: string }) {
           );
         })}
       </ul>
-      {note && <p className="qf-note">{note}</p>}
+      {/* 기간은 제목 옆에 이미 있다 — 기준 줄에서 「7일 = 11-09~11-15」를 다시 쓰지 않는다 */}
+      {note && <p className="qf-note">{note.replace(/\s*·\s*\d+일 = [\d~-]+/, '')}</p>}
     </section>
   );
 }
