@@ -80,5 +80,5 @@ describe('색은 토큰에서만 (P0-3)', () => {
 const OFF_PALETTE_BASELINE: Record<string, number> = {
   'artist.css': 4, 'blog.css': 5, 'cardbuttons.css': 6, 'controls/controls.css': 2, 'design/design.css': 9, 'entry/entry.css': 3,
   'gamestudio/game-studio.css': 13, 'glance.css': 1, 'hub-sections.css': 5, 'hub-themes.css': 89, 'lacquer.css': 52, 'limits.css': 1,
-  'opsmap.css': 18, 'research/research.css': 23, 'shorts.css': 18, 'terminal-bubbles.css': 1, 'trading.css': 1, 'yapping.css': 1,
+  'opsmap.css': 18, 'quant.css': 1 /* 막대 0 기준선 #2a3542: 디자이너 지정색, --q-zero 한 곳 */, 'research/research.css': 23, 'shorts.css': 18, 'terminal-bubbles.css': 1, 'trading.css': 1, 'yapping.css': 1,
 };

@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { hanSection } from '../../server/hub/quantHan';
 import type { HubSection } from '../../shared/hub-types';
 import { groupTimeline, isOwnerDecision, isResult, splitRecs } from './controls/TabNext';
 import { sectionCount } from './HubPage';
 import { chipWon, floorSentence, heroVerdict, leftText, pnlTone, QuantHero, ringSentence, stampOf, strategyHead, wonText } from './QuantHero';
-import { FriendCards, friendsHead, monthLabel, wonExact, wonShort } from './QuantFriends';
+import { FriendCards, dayTip, exchangeMark, friendsHead, initialOf, leftOut, monthLabel, wonExact, wonShort, wonTip } from './QuantFriends';
 import type { HubFriendCards } from '../../shared/hub-types';
 
 afterEach(cleanup);
@@ -151,7 +151,7 @@ describe('QUANT 친구 봇 카드 (P1-Q1: 제목과 카드가 같은 기간)', (
     render(<FriendCards b={bots()} />);
     const title = document.querySelector('.qf-h')!.textContent!;
     expect(title).toBe('친구 봇 5개');
-    expect(screen.getByTestId('qf-sum').textContent).toBe('오늘 합계 · 13:39까지+1,500원7일 11-09~11-15+12,928,248원30일+25,856,496원');
+    expect(screen.getByTestId('qf-sum').textContent).toBe('7일 11-09~11-15+12,928,248원오늘 13:39까지+1,500원30일+25,856,496원');
     expect(screen.getByTestId('qf-sum').textContent).not.toContain('어제');
     const sumOf = (id: string) => screen.getAllByTestId(id).map((b) => Number(b.textContent!.replace(/[^\d]/g, ''))).reduce((a, v) => a + v, 0);
     const num = (id: string) => Number(screen.getByTestId(id).textContent!.replace(/[^\d]/g, ''));
@@ -165,10 +165,10 @@ describe('QUANT 친구 봇 카드 (P1-Q1: 제목과 카드가 같은 기간)', (
     render(<FriendCards b={bots()} />);
     expect(screen.getAllByTestId('qf-bot').map((li) => li.querySelector('.name')!.textContent)).toEqual(['빗썸 봇', '코인원 봇', '업비트 봇', '바이낸스 봇', '고팍스 봇']);
     const btn = screen.getByTestId('qf-all');
-    expect(btn.textContent).toBe('전체 5개 보기');
+    expect(btn.textContent).toBe('전체 5개 보기 ›');
     expect(btn.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(btn);
-    expect(btn.textContent).toBe('위 2개만 보기');
+    expect(btn.textContent).toBe('위 2개만 보기 ‹');
     expect(screen.getByTestId('quant-friends').className).toContain(' all');
   });
   it('서버 검사가 어긋나면 숨기지 않고 한 줄로 알린다', () => {
@@ -192,14 +192,79 @@ describe('QUANT 친구 봇 카드 (P1-Q1: 제목과 카드가 같은 기간)', (
     const days = first!.querySelectorAll('[data-testid="qf-days"] li');
     expect(days).toHaveLength(7);
     expect([...days].map((li) => li.className)).toEqual(['up', 'up', '', 'down', 'up', 'up', 'up']);
-    expect(days[2]!.getAttribute('title')).toBe('11-11 자료 없음');
+    expect(days[2]!.querySelector('.sr')!.textContent).toBe('11-11 자료 없음');
     expect(days[2]!.querySelector('.bar i')).toBeNull();
-    expect(days[3]!.getAttribute('title')).toBe('11-12 \u22125,000원');
-    expect((days[0]!.querySelector('.bar i') as HTMLElement).style.height).toBe('24px');
+    expect(days[3]!.querySelector('.sr')!.textContent).toBe('11-12 \u2212\u20a95,000');
+    // 이익 +10,000 · 손해 −5,000 → 기준선은 아래에서 1/3, 이익 막대는 위로 2/3, 손해 막대는 아래로 1/3 (퍼센트라 16px · 24px 어느 칸에서도 같은 그림)
+    expect((first!.querySelector('[data-testid="qf-days"]') as HTMLElement).style.getPropertyValue('--zero')).toMatch(/^33\.3/);
+    expect((days[0]!.querySelector('.bar i') as HTMLElement).style.height).toMatch(/^66\.6/);
+    expect((days[3]!.querySelector('.bar i') as HTMLElement).style.height).toMatch(/^33\.3/);
     expect(first!.querySelector('.qf-days-cap')!.textContent).toBe('11-0911-15');
     const last = screen.getAllByTestId('qf-bot').at(-1)!;
     expect(last.querySelector('[data-testid="qf-cap"]')!.textContent).toBe('굴리는 돈 자료 없음');
     expect(last.querySelector('.qf-syms')!.textContent).toContain('자료 없음');
+  });
+  it('막대 말풍선: 마우스를 올리거나 누르면 「11-12 −₩5,000」, 자료 없는 날은 「자료 없음」', () => {
+    render(<FriendCards b={bots()} />);
+    const days = screen.getAllByTestId('qf-bot')[0]!.querySelectorAll('[data-testid="qf-days"] li');
+    expect(screen.queryByTestId('qf-tip')).toBeNull();
+    fireEvent.mouseEnter(days[3]!);
+    expect(screen.getByTestId('qf-tip').textContent).toBe('11-12 \u2212\u20a95,000');
+    fireEvent.mouseLeave(days[3]!);
+    expect(screen.queryByTestId('qf-tip')).toBeNull();
+    fireEvent.click(days[2]!);
+    expect(screen.getByTestId('qf-tip').textContent).toBe('11-11 자료 없음');
+    fireEvent.click(days[0]!);
+    expect(screen.getByTestId('qf-tip').textContent).toBe('11-09 +\u20a910,000');
+    expect([312_000, -312_000, 0].map(wonTip)).toEqual(['+\u20a9312,000', '\u2212\u20a9312,000', '\u20a90']);
+    expect(dayTip('11-12', -312_000)).toBe('11-12 \u2212\u20a9312,000');
+  });
+  it('아바타: 본체는 이름 이니셜(+숫자), 우하단에 거래소 글자 배지 — 빗썸 카드끼리 구별', () => {
+    expect(['빗썸1', '빗썸2', '업비트2 (계정2)', 'WILL', '범수동생계정3'].map(initialOf)).toEqual(['빗1', '빗2', '업2', 'W', '범3']);
+    expect(['빗썸', '업비트', ' 바이낸스', ''].map(exchangeMark)).toEqual(['빗', '업', '바', '']);
+    render(<FriendCards b={bots({ rows: bots().rows.map((r) => ({ ...r, exchange: '빗썸' })) })} />);
+    expect(screen.getAllByTestId('qf-exb')[0]!.textContent).toBe('빗');
+    expect(document.querySelector('.qf-bot .av')!.textContent).toBe('빗');
+  });
+  it('각주 본문은 한 줄, 나머지는 ⓘ 안 — 뺀 계정은 조사 없이 이름만', () => {
+    expect(leftOut('실계좌 관측 · 7일 = 11-09~11-15 · 자료 없는 업비트2 (계정2)은 뺌')).toBe('업비트2 (계정2)');
+    expect(leftOut('실계좌 관측')).toBeNull();
+    render(<FriendCards b={bots()} note="실계좌 관측 · 우리 모의 거래와 합산하지 않음 · 7일 = 11-09~11-15 · 자료 없는 업비트2 (계정2)은 뺌" />);
+    expect(document.querySelector('.qf-note')!.textContent).toBe('실계좌 관측 · 모의 거래와 별도 · 굴리는 돈 설명ⓘ');
+    expect(screen.queryByTestId('qf-notetip')).toBeNull();
+    fireEvent.click(screen.getByTestId('qf-info'));
+    expect(screen.getByTestId('qf-notetip').textContent).toContain('굴리는 돈은 원화에 코인');
+    expect(screen.getByTestId('qf-notetip').textContent).toContain('자료가 없어 뺀 계정: 업비트2 (계정2)');
+    expect(screen.getByTestId('qf-notetip').textContent).not.toContain('은 뺌');
+  });
+  describe('390 접힌 행', () => {
+    const was = window.matchMedia;
+    beforeEach(() => { window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia; });
+    afterEach(() => { window.matchMedia = was; });
+    it('행마다 누르면 펼치고 다시 누르면 접는다; 접힌 행에 7일 값과 막대가 있다', () => {
+      render(<FriendCards b={bots()} />);
+      const [first, second] = screen.getAllByTestId('qf-bot');
+      const taps = screen.getAllByTestId('qf-tap');
+      expect(taps).toHaveLength(5);
+      expect(first!.querySelector('[data-testid="qf-fold"]')!.textContent).toBe('7일+6,590,083원');
+      expect(first!.className).not.toContain('open');
+      expect(taps[0]!.getAttribute('aria-expanded')).toBe('false');
+      fireEvent.click(taps[0]!);
+      expect(first!.className).toContain('open');
+      expect(second!.className).not.toContain('open');
+      expect(taps[0]!.getAttribute('aria-expanded')).toBe('true');
+      fireEvent.click(taps[1]!);
+      expect(second!.className).toContain('open');
+      fireEvent.click(taps[0]!);
+      expect(first!.className).not.toContain('open');
+    });
+    it('막대를 누르면 말풍선만 뜨고 행은 그대로', () => {
+      render(<FriendCards b={bots()} />);
+      const first = screen.getAllByTestId('qf-bot')[0]!;
+      fireEvent.click(first.querySelectorAll('[data-testid="qf-days"] li')[3]!);
+      expect(screen.getByTestId('qf-tip').textContent).toBe('11-12 \u2212\u20a95,000');
+      expect(first.className).not.toContain('open');
+    });
   });
   it('30일 자료가 모자라면 「n일치」를 붙인다', () => {
     render(<FriendCards b={bots({ n30Days: 12 })} />);
