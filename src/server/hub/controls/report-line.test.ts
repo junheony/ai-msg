@@ -143,4 +143,19 @@ describe('rulesFooter', () => {
     expect(footer).toContain('evidence/<이름>.txt');
     expect(footer).toContain('트레이딩 제어는 하지 않는다');
   });
+  it('runs the helper in the job dir (not the cwd) — rule text and real helper agree when cwd ≠ jobDir', () => {
+    const home = fs.realpathSync(dir);
+    const jobDir = path.join(home, 'jobs', 'j1'), cwd = path.join(home, 'work');
+    fs.mkdirSync(path.join(jobDir, 'evidence'), { recursive: true }); fs.mkdirSync(cwd);
+    fs.writeFileSync(path.join(jobDir, 'evidence', 't.txt'), 'Tests 4 passed (4)\n');
+    fs.writeFileSync(path.join(jobDir, 'evidence', 't.txt.command'), 'npx vitest run');
+    const f = rulesFooter(jobDir, cwd, home, 'brief', 'none');
+    expect(f).toContain('`cd ~/jobs/j1`');
+    expect(f).toContain('작업 폴더가 아니라 잡 폴더에서 실행한다');
+    const at = (c: string) => spawnSync('python3', [helper, 'test', 'evidence/t.txt'], { cwd: c, encoding: 'utf8' });
+    expect(at(cwd).status).toBe(2); // the old rule (run in the work folder) fails
+    const r = at(jobDir);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe('테스트: npx vitest run → Tests 4 passed (4) (evidence/t.txt)\n');
+  });
 });
