@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { hanSection } from '../../server/hub/quantHan';
 import type { HubSection } from '../../shared/hub-types';
 import { groupTimeline, isOwnerDecision, isResult, splitRecs } from './controls/TabNext';
 import { sectionCount } from './HubPage';
-import { floorSentence, heroVerdict, leftText, pnlTone, QuantHero, wonText } from './QuantHero';
+import { chipWon, floorSentence, heroVerdict, leftText, pnlTone, QuantHero, ringSentence, stampOf, strategyHead, wonText } from './QuantHero';
+import { FriendCards, friendsHead, wonExact } from './QuantFriends';
+import type { HubFriendCards } from '../../shared/hub-types';
 
 afterEach(cleanup);
 const NOW = Date.parse('2026-11-15T06:50:00+09:00');
@@ -13,24 +15,52 @@ const NOW = Date.parse('2026-11-15T06:50:00+09:00');
 const han = (o: Record<string, unknown> = {}) => hanSection({ han: { mode: '실주문 LIVE (실계좌 · 실돈)', real_money: true, dryrun: false, status: '정상', engine_up_minutes: 43, today_pnl_krw: -1350, session_pnl_krw: 15_230, inventory_mtm_krw: -16_581, today_volume_krw: 201_782_746, week_volume_krw: 425_269_038, fees_paid_krw: 0, pnl_residual_krw: 1, inventory: [{ symbol: 'BTC', krw: 36_638 }], inventory_krw_total: 36_638, generated_at: '2026-11-15T06:49:00+09:00', ...o } }, NOW) as Extract<HubSection, { kind: 'live' }>;
 
 describe('QUANT 머리 (QuantHero)', () => {
-  it('결론 한 문장 → 오늘 · 누적 손익 큰 숫자(손익 색) → 보조 한 줄; 같은 숫자를 두 번 쓰지 않는다', () => {
-    render(<QuantHero s={han()} />);
+  it('첫 줄 오른쪽 끝 시각 · 새로고침 → 결론 한 문장 → 목표 고리 · 큰 숫자 → 칩 한 줄; 같은 숫자를 두 번 쓰지 않는다 (목업 2026-11-16)', () => {
+    let hits = 0;
+    render(<QuantHero s={han()} at="2026-11-14T23:15:00Z" onRefresh={() => { hits++; }} />);
     const lead = screen.getByTestId('hub-lead');
-    // 숫자 나열이 아니라 말 한 줄 (실데이터: 주 425,269,038원 / 5억, 마감 11-17 00:00 까지 41시간 10분)
-    expect(lead.querySelector('.qh-h')!.textContent).toBe('이번 주 목표까지 85% 왔어요. 남은 1일 17시간, 시간당 182만 원 필요해요.');
+    // 첫 줄: 배지 · 엔진 (왼쪽) / 08:15 · 새로고침 (오른쪽 끝, 테두리 없는 아이콘 버튼)
+    const top = lead.querySelector('.qh-top')!;
+    expect(top.lastElementChild!.getAttribute('data-testid')).toBe('qh-stamp');
+    expect(screen.getByTestId('qh-stamp').textContent).toBe('08:15');
+    expect(screen.getByTestId('qh-stamp').title).toBe('2026-11-15 08:15 기준');
+    fireEvent.click(screen.getByRole('button', { name: '지금 새로고침' }));
+    expect(hits).toBe(1);
+    // 결론은 고리가 보여 주는 %를 다시 쓰지 않는다 (실데이터: 주 425,269,038원 / 5억, 마감까지 41시간 10분)
+    expect(lead.querySelector('.qh-h')!.textContent).toBe('이번 주 목표까지 남은 1일 17시간, 시간당 182만 원 필요해요.');
+    expect(screen.getByTestId('qh-ring').textContent).toBe('85%주 목표 5억');
     const big = [...lead.querySelectorAll('.qh-num')];
     expect(big.map((n) => n.querySelector('.qh-l')!.textContent)).toEqual(['오늘 손익', '누적 손익']);
     expect(big.map((n) => n.querySelector('.qh-v')!.textContent)).toEqual(['−1,350원', '−1,351원']);
     expect(big.map((n) => n.querySelector('.qh-v')!.className)).toEqual(['qh-v down', 'qh-v down']);
-    expect(big[1]!.querySelector('.qh-s')!.textContent).toBe('거래 +15,230원 + 재고 평가 −16,581원');
-    const sec = screen.getByTestId('hero-secondary').textContent!;
-    expect(sec).toContain('오늘 거래대금 201,782,746원');
-    expect(sec).not.toContain('85.1%'); // 5억 하한은 결론에만
-    expect(sec).not.toContain('1,350'); // 큰 숫자를 보조 줄에 또 쓰지 않음
-    for (const v of ['−1,350원', '85%', '201,782,746원']) expect(lead.textContent!.split(v).length - 1).toBe(1);
-    // 현재 전략 · 보유 재고는 접혀 있다
-    expect((screen.getByTestId('live-strategy') as HTMLDetailsElement).open).toBe(false);
-    expect((screen.getByTestId('hero-inventory') as HTMLDetailsElement).open).toBe(false);
+    // 누적 손익 풀이는 재고 칩의 ⓘ 안으로
+    expect(screen.getByTestId('qh-cum-sub').textContent).toBe('누적 손익 = 거래 +15,230원 + 재고 평가 −16,581원');
+    const chips = screen.getByTestId('hero-secondary');
+    expect([...chips.querySelectorAll('.qh-chip > .k')].map((k) => k.textContent)).toEqual(['오늘 거래대금', '이번 주', '수수료', '맞춤 차이', '전략', '재고']);
+    expect(chips.textContent).toContain('오늘 거래대금2.02억원');
+    expect(chips.textContent).not.toContain('85.1%'); // 5억 하한은 고리에만
+    for (const v of ['−1,350원', '85%', '2.02억원']) expect(lead.textContent!.split(v).length - 1).toBe(1);
+    // 설명(ⓘ)은 닫혀 있다
+    expect([...lead.querySelectorAll('details.qh-why')].map((d) => (d as HTMLDetailsElement).open)).toEqual([false, false]);
+    // 열면 바깥 누름 · Esc 로 닫힌다
+    const why = lead.querySelector('details.qh-why') as HTMLDetailsElement;
+    why.open = true;
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(why.open).toBe(false);
+    why.open = true;
+    fireEvent.pointerDown(why.querySelector('.qh-tip')!);
+    expect(why.open).toBe(true);
+    fireEvent.pointerDown(document.body);
+    expect(why.open).toBe(false);
+  });
+  it('칩 금액 · 고리 문장 · 시각 · 전략 머리', () => {
+    expect(['85,588,204원', '814,121,511원', '201,782,746원', '0원', '−188원', '153,724원', '집계 중'].map(chipWon)).toEqual(['8,559만원', '8.14억원', '2.02억원', '0원', '−188원', '153,724원', '집계 중']);
+    expect(ringSentence({ ratio: 1.628, hoursLeft: 10, perHour: null })).toBe('이번 주 목표 5억을 넘겼어요.');
+    expect(ringSentence({ ratio: 0.6, hoursLeft: 0, perHour: null })).toBe('이번 주 마감이 지났어요.');
+    expect(ringSentence({ ratio: 0.996, hoursLeft: 0.5, perHour: 4_000_000 })).toBe('이번 주 목표까지 남은 30분, 시간당 400만 원 필요해요.');
+    expect(stampOf('2026-11-15T23:15:00Z')).toEqual({ hm: '08:15', full: '2026-11-16 08:15 기준' });
+    expect(stampOf(null)).toBeNull();
+    expect(strategyHead('XRP 주력 · BTC 유지, ETH·SOL 꺼 둠. 메이커만')).toBe('XRP 주력 · BTC 유지');
   });
   it('엔진 이상 · 자료 멈춤이 결론을 대신하고, 없는 값은 색 없이 「집계 중」', () => {
     render(<QuantHero s={han({ status: '정지', status_reason: '바이낸스 가드', today_pnl_krw: undefined, generated_at: '2026-11-15T06:00:00+09:00' })} />);
@@ -96,5 +126,34 @@ describe('섹션 머리 숫자', () => {
     const t: HubSection = { kind: 'table', title: '친구 봇 5개', columns: ['봇'], rows: [['a'], ['b'], ['c'], ['d'], ['e'], ['합계']], sum: [5] };
     expect(sectionCount(t)).toBe('5');
     expect(sectionCount({ ...t, sum: undefined })).toBe('6');
+  });
+});
+
+describe('QUANT 친구 봇 카드 (P1-Q1: 제목과 카드가 같은 기간)', () => {
+  // 11-09~11-15 실데이터 (quant.test.ts 와 같은 숫자)
+  const n7 = [2_696_729, 6_590_083, 1_999_936, 1_448_588, 192_912];
+  const names = ['코인원 봇', '빗썸 봇', '업비트 봇', '바이낸스 봇', '고팍스 봇'];
+  const bots = (o: Partial<HubFriendCards> = {}): HubFriendCards => ({
+    period: '7일', range: '11-09~11-15', total: 12_928_248,
+    rows: names.map((label, i) => ({ label, exchange: 'x', n7: n7[i]!, y: 1000 * i, syms: 'BTC', seen: '11-15 23:50', days: [1, 2, 3, 4, 5, 6, n7[i]!] })),
+    check: { ok: true, total: 12_928_248, rowSum: 12_928_248, diff: 0 }, ...o,
+  });
+  it('제목 합계 = 카드에 보이는 7일 값의 합, 제목에 「어제」 없음', () => {
+    render(<FriendCards b={bots()} />);
+    const title = document.querySelector('.qf-h')!.textContent!;
+    expect(title).toBe('친구 봇 5개 · 7일+12,928,248원11-09~11-15');
+    expect(title).not.toContain('어제');
+    const cards = screen.getAllByTestId('qf-n7').map((b) => Number(b.textContent!.replace(/[^\d]/g, '')));
+    expect(cards.reduce((a, v) => a + v, 0)).toBe(Number(screen.getByTestId('qf-total').textContent!.replace(/[^\d]/g, '')));
+    expect(screen.getAllByTestId('qf-bot')).toHaveLength(5);
+    expect(screen.queryByTestId('qf-check')).toBeNull();
+  });
+  it('서버 검사가 어긋나면 숨기지 않고 한 줄로 알린다', () => {
+    render(<FriendCards b={bots({ check: { ok: false, total: 12_928_248, rowSum: 12_928_247, diff: 1 } })} />);
+    expect(screen.getByTestId('qf-check').textContent).toContain('+1원 달라요');
+  });
+  it('금액 꼴 · 제목 꼴', () => {
+    expect([2_696_729, -366_744, 0].map(wonExact)).toEqual(['+2,696,729원', '\u2212366,744원', '0원']);
+    expect(friendsHead(bots({ total: null }))).toEqual({ title: '친구 봇 5개 · 7일', total: null });
   });
 });

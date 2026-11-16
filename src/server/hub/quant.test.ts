@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { HubCardItem, HubSection } from '../../shared/hub-types';
-import { ACCOUNT_METADATA_PY, collectQuant, fmtVal, fmtWon, fmtWonExact, friendTable, parseFriends } from './quant';
+import { ACCOUNT_METADATA_PY, collectQuant, fmtVal, fmtWon, fmtWonExact, friendTable, parseFriends, sumCheck } from './quant';
 import { HUB_URLS, type HubDeps } from './shared';
 
 const NOW = Date.parse('2026-10-30T13:00:00Z'); // 10-30 22:00 KST → 어제 = 10-29, 7일 = 10-23~10-29
@@ -478,7 +478,8 @@ describe('QUANT current research', () => {
     const m = await collectQuant(rdeps({ files: { '.local/state/quant_agent_cards.json': JSON.stringify(feed) } }));
     expect(m.page!.sections.map((x) => x.title)).not.toContain('IOC 진단 작업 — 11/08 묶음');
     expect(m.page!.sections.slice(0, 4).map((x) => x.kind)).toEqual(['live', 'table', 'group', 'text']); // 실계좌 LIVE 카드 · 친구 봇 표 · 접힌 모의 묶음(이벤트 자료 대기) · IOC 한 줄
-    expect(JSON.stringify(m.page!.sections)).not.toMatch(/independent tape missing|worker\.pid|\/mnt\/|\/home\/|\d{8}/);
+    // bots = 원 단위 금액(8자리)이라 PID 검사에서 뺀다
+    expect(JSON.stringify(m.page!.sections, (k, v) => (k === 'bots' ? undefined : v))).not.toMatch(/independent tape missing|worker\.pid|\/mnt\/|\/home\/|\d{8}/);
   });
 
   it('puts the 빗썸 수수료 이벤트 board, table and folded log right under the board, and its owner decision in the page decision', async () => {
@@ -536,7 +537,7 @@ describe('QUANT current research', () => {
     const m = await collectQuant(rdeps({ files: { '.local/state/quant_agent_cards.json': JSON.stringify(feed) } }));
     const titles = flat(m.page!.sections).map((x) => x.title);
     // 실계좌 → 친구 봇 → 모의·이벤트 → IOC → 지난 자료(접힌 묶음 하나): 맨 위 단계는 이 다섯뿐
-    expect(m.page!.sections.map((x) => x.title)).toEqual(['실계좌 LIVE · Han', '친구 봇 4개', '빗썸 수수료 이벤트', '빗썸 IOC', expect.stringMatching(/^지난 자료 · 기록 \d+개$/)]);
+    expect(m.page!.sections.map((x) => x.title)).toEqual(['실계좌 LIVE · Han', expect.stringMatching(/^친구 봇 4개 · 7일 합계 \+[\d,]+원$/), '빗썸 수수료 이벤트', '빗썸 IOC', expect.stringMatching(/^지난 자료 · 기록 \d+개$/)]);
     expect(titles.indexOf('전략 현황판')).toBeGreaterThan(2); // the board and the log sit below the two lead blocks, folded
     const log = section(m.page!.sections, /^진행 기록$/) as Extract<HubSection, { kind: 'log' }>;
     expect(log.open).toBe(false);
@@ -613,16 +614,51 @@ describe('친구 봇 표 — 제목 · 행 · 합계가 같은 집합 (오너 11
   });
   it('the title count and total come from the same rows; the sum row is not counted', () => {
     const t = friendTable(rows, 'n') as Extract<HubSection, { kind: 'table' }>;
-    expect(t.title).toBe('친구 봇 5개 · 어제 합계 −6,014원');
+    // 2026-11-16 P1-Q1: 제목 합계는 카드와 같은 7일 (예전엔 제목 「어제」, 카드 「7일」)
+    expect(t.title).toBe('친구 봇 5개 · 7일 합계 +9,800,000원');
     expect(t.sum).toEqual([5]);
     expect(Number(/^친구 봇 (\d+)개/.exec(t.title)![1])).toBe(t.rows.length - t.sum!.length);
-    expect(t.title).toContain(t.rows.at(-1)![2]);
+    expect(t.title).toContain(t.rows.at(-1)![3]);
     expect(t).not.toHaveProperty('subs');
   });
   it('a column with no figure at all stays a dash, never 0원', () => {
     const t = friendTable([{ ...rows[0]!, y: null }], 'n') as Extract<HubSection, { kind: 'table' }>;
-    expect(t.title).toBe('친구 봇 1개');
+    expect(t.title).toBe('친구 봇 1개 · 7일 합계 +2,050,000원');
     expect(t.rows.at(-1)!.slice(2, 4)).toEqual(['—', '+2,050,000원']);
+    expect(friendTable([{ ...rows[0]!, n7: null }], 'n').title).toBe('친구 봇 1개');
     expect(fmtWonExact(0)).toBe('0원');
+  });
+});
+
+describe('친구 봇 카드 — 제목 합계 = 카드 값의 합 (2026-11-16 P1-Q1)', () => {
+  // 11-16 08:15 실데이터(friends_snapshot daily 11-09~11-15)
+  const days: Record<string, number[]> = {
+    빗썸1: [307691, 747277, 857657, -153748, 487562, -366744, 817034],
+    빗썸2: [357426, 606068, 719258, -256036, 949096, 1992896, 2221375],
+    범수동생계정3: [275086, 924789, 573425, -266733, 343681, -647144, 796832],
+    WILL: [74974, 19628, 1492105, -620738, 571359, -459309, 370569],
+    업비트1: [451, -117508, 456927, -644219, 501240, -525713, 521734],
+  };
+  const rows = Object.entries(days).map(([label, d]) => ({ label, exchange: label.startsWith('업') ? '업비트' : '빗썸', y: d[6]!, n7: d.reduce((a, v) => a + v, 0), syms: '', seen: '', days: d }));
+  it('제목 · 카드 · 합계 줄이 같은 7일 값에서 나오고 검사가 통과한다', () => {
+    const t = friendTable(rows, 'n', '11-09~11-15') as Extract<HubSection, { kind: 'table' }>;
+    const b = t.bots!;
+    expect(b.period).toBe('7일');
+    expect(b.range).toBe('11-09~11-15');
+    expect(b.rows.map((r) => r.n7)).toEqual([2_696_729, 6_590_083, 1_999_936, 1_448_588, 192_912]);
+    expect(b.total).toBe(12_928_248);
+    expect(b.check).toEqual({ ok: true, total: 12_928_248, rowSum: 12_928_248, diff: 0 });
+    expect(t.title).toBe(`친구 봇 5개 · 7일 합계 ${fmtWonExact(b.total!)}`);
+    expect(t.title).not.toContain('어제');
+    expect(t.rows.at(-1)![3]).toBe('+12,928,248원');
+    expect(b.rows.every((r) => r.days.length === 7)).toBe(true);
+  });
+  it('sumCheck: 정상 · 불일치 · 빈 행 · 값 없는 행', () => {
+    expect(sumCheck([1, 2, 3], 6)).toEqual({ ok: true, total: 6, rowSum: 6, diff: 0 });
+    expect(sumCheck([1, 2, 3], 7)).toEqual({ ok: false, total: 7, rowSum: 6, diff: 1 });
+    expect(sumCheck([], null)).toEqual({ ok: true, total: null, rowSum: null, diff: 0 });
+    expect(sumCheck([null, 5], 5)).toMatchObject({ ok: true, rowSum: 5 });
+    expect(sumCheck([null, null], 0)).toMatchObject({ ok: false, rowSum: null });
+    expect(sumCheck([4], null)).toMatchObject({ ok: false, rowSum: 4 });
   });
 });

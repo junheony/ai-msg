@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import { Why } from '../HudParts';
+import { Ic, Why } from '../HudParts';
+import { XP_PER_DONE } from '../hud';
 import '../hud.css';
 import { haeyo } from '../../../shared/haeyo';
 import type { PipeView, TabRec, TabTimelineItem } from '../../../server/hub/controls/tabnext.types';
@@ -60,9 +61,15 @@ export function RecCard({ mode, rec, n, locked, onDone, variant = 'card' }: { mo
     <li className={`tn-rec${variant === 'card' ? '' : ` tn-rec-${variant}`}`} data-rec={rec.id} data-lane={rec.lane}>
       {variant === 'card' && <span className="tn-n" aria-hidden="true">{n}</span>}
       <div className="tn-body">
+        {variant === 'pinned' && (
+          <p className="qn-tags" data-testid="qn-tags">
+            <span className="qn-tag xp"><Ic n="xp" /> 완료 +{XP_PER_DONE} XP</span>
+            {rec.eta && <span className="qn-tag">예상 {rec.eta}</span>}
+          </p>
+        )}
         <p className="tn-title">{rec.title}</p>
         {variant === 'pinned' ? <Why testid="tn-why">{haeyo(rec.why)}{owner && ' · 오너 결정 필요'}</Why> : <p className="tn-why">{haeyo(rec.why)}{variant === 'card' && rec.eta && <span className="tn-eta"> · 예상 {rec.eta}</span>}{owner && <span className="tn-own"> · 오너 결정 필요</span>}</p>}
-        {variant !== 'card' && rec.eta && <p className="tn-eta-l">예상 {rec.eta}</p>}
+        {variant === 'row' && rec.eta && <p className="tn-eta-l">예상 {rec.eta}</p>}
         <span className="cb-row">
           {locked
             ? <span className="tn-lock">{LOCK_WORD}</span>
@@ -256,6 +263,31 @@ export function QuantNext({ mode, between }: { mode: string; between?: ReactNode
         </details>
       )}
     </>
+  );
+}
+
+/**
+ * QUANT 1440 맨 아래 루프 띠 (목업 2026-11-16 P2): 실제 루프 기록에서 최신 4줄만. 기록이 없으면 아무것도 그리지 않는다(지어낸 줄 없음).
+ * 390 에서는 CSS 로 숨긴다 — 같은 기록이 바로 위 접힌 「루프 기록」에 있어서 좁은 화면에서 두 번 보이지 않게.
+ */
+export function QuantLoopTicker({ mode }: { mode: string }) {
+  const { view } = useTab(mode);
+  const rows = view ? groupTimeline(view.timeline).slice(0, 4) : [];
+  if (rows.length === 0) return null;
+  return (
+    <section className="qn-ticker" aria-label="루프 최근 기록" data-testid="loop-ticker">
+      <p className="qn-ticker-h">루프 최근 {rows.length}건 <span className="tn-sub">· 전체는 위 「루프 기록」</span></p>
+      <ol>
+        {rows.map((g) => (
+          <li key={`${g.kind}-${g.text}`} className={`k-${g.kind}`}>
+            <span className="tn-when num">{kst(g.last)}</span>
+            <span className="tn-kind">{KIND_WORD[g.kind]}</span>
+            <span className="tn-text" title={g.text}>{g.text}{g.n > 1 && <span className="tn-sub"> · {g.n}회</span>}</span>
+            {typeof g.latest.score === 'number' && <span className={`tn-pt ${g.latest.pass ? 'ok' : 'bad'}`}>{g.latest.score}점</span>}
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
