@@ -29,6 +29,7 @@ export class JobError extends Error { constructor(readonly status: number, messa
 /** The marker the auto-appended rules start with; everything above it is the owner's brief. */
 export const RULES_MARKER = '<!-- msg:rules -->';
 export const MAX_BRIEF = 20_000;
+export const SCAN_CONCURRENCY = 16;
 
 /**
  * 조언자(advisor) 방식 (owner, 2026-11-15 10:38 "Fable advisor 방식 MSG 전체에 적용해"): Fable only advises — a plan, a
@@ -83,6 +84,8 @@ export interface JobsDeps {
   now?: () => number;
   /** 다 끝난 훑기 결과를 이 시간(ms, 실제 시계) 동안 다시 쓴다. 운영 서버만 켠다(live.ts); 기본 0 = 진행 중인 훑기만 같이 기다림. */
   listReuseMs?: number;
+  /** listReuseMs 의 옛 이름(hotfix 2026-11-16). 둘 다 주면 listReuseMs 가 이긴다. */
+  scanTtlMs?: number;
   /** Starts argv detached with stdout+stderr appended to `logFile`; resolves the child's PID. */
   spawnDetached?: (argv: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; logFile: string }) => Promise<number>;
   /** `claude-pick --allow-protected-last` → a|b|c. */
@@ -569,11 +572,19 @@ export function createJobs(deps: JobsDeps) {
     } catch { return ''; }
   }
 
+  const listReuseMs = deps.listReuseMs ?? deps.scanTtlMs ?? 0;
   let scanning: Promise<RunItem[]> | null = null;
   let scanned: { at: number; items: RunItem[] } | null = null;
   const forgetScan = () => { scanning = null; scanned = null; };
   async function scanAll(): Promise<RunItem[]> {
-    const found = (await Promise.all((await candidates()).map((c) => runItem(c.root, c.name, c.dir).catch(() => null)))).filter((x): x is RunItem => !!x);
+    // 한 번에 SCAN_CONCURRENCY 폴더만 읽는다 — 1,200여 개를 한꺼번에 열면 파일 핸들 1만 개 넘게 잡혀 서버가 멈췄다(2026-11-16).
+    const cands = await candidates();
+    const out: (RunItem | null)[] = new Array(cands.length).fill(null);
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(SCAN_CONCURRENCY, cands.length) }, async () => {
+      while (next < cands.length) { const i = next++; const c = cands[i]!; out[i] = await runItem(c.root, c.name, c.dir).catch(() => null); }
+    }));
+    const found = out.filter((x): x is RunItem => !!x);
     const lines = await readActivity({ root: deps.msgRoot ?? path.join(home, '.msg'), home, now: now() }).catch(() => []);
     const marks = await readMarks(deps.msgRoot ?? path.join(home, '.msg'));
     const items = mergeActivity(found, lines, { now: now(), secrets }).map((r) => { const m = marks.runs[r.id]; return m ? { ...r, autopilot: { note: m.note, hide: m.hide } } : r; });
@@ -671,7 +682,7 @@ export function createJobs(deps: JobsDeps) {
       // 동시에 들어온 요청(상태 · 실행 목록 · 탭 다음 할 일 · 자동 루프)은 진행 중인 훑기 하나를 같이 기다린다.
       // 예전엔 요청마다 작업 폴더 1,200여 개를 따로 훑어서, 브라우저 몇 개가 20초마다 물으면 훑기가 쌓여 응답이 1분 넘게 멈췄다(2026-11-16).
       // 끝난 결과도 listReuseMs 동안은 다시 쓴다 — 순서대로 오는 요청이 매번 2~3초씩 다시 훑지 않게. 새 작업을 띄우면 바로 버린다.
-      if (scanned && performance.now() - scanned.at < (deps.listReuseMs ?? 0)) return scanned.items.slice(0, limit);
+      if (scanned && performance.now() - scanned.at < listReuseMs) return scanned.items.slice(0, limit);
       if (!scanning) {
         const p = scanAll();
         scanning = p;
