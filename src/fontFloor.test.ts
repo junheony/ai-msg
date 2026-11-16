@@ -13,7 +13,8 @@ describe('font-size 12px 미만 금지', () => {
   it('src/ has no font size under 12px', () => {
     const hits = (lint([fileURLToPath(new URL('.', import.meta.url))]) as Hit[]).map((h) => `${h.file}:${h.line} ${h.px}px`);
     expect(hits).toEqual([]);
-  });
+    // src/ 전체 스캔은 공유 호스트에서 20~35초 걸린다 — 이 검사만 별도 여유.
+  }, 120_000);
 
   it('reads the smallest size a value can give', () => {
     expect(sizeOf('calc(13px * var(--font-scale, 1))')).toBe(13);
