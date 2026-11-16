@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { Ic, Why } from '../HudParts';
+import { Ic } from '../HudParts';
 import { XP_PER_DONE } from '../hud';
 import '../hud.css';
 import { haeyo } from '../../../shared/haeyo';
@@ -50,6 +50,7 @@ export function RecCard({ mode, rec, n, locked, onDone, variant = 'card' }: { mo
   const [ask, setAsk] = useState(false);
   const [said, setSaid] = useState<{ text: string; tone: 'ok' | 'bad' } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [why, setWhy] = useState(false);
   const quiet = async (action: 'other' | 'hold') => {
     setBusy(true);
     try { const out = await api.tabAct!({ mode, id: rec.id, action }); setSaid({ text: out.say, tone: 'ok' }); onDone(); } catch (e) { setSaid({ text: errText(e), tone: 'bad' }); } finally { setBusy(false); }
@@ -67,15 +68,17 @@ export function RecCard({ mode, rec, n, locked, onDone, variant = 'card' }: { mo
             {rec.eta && <span className="qn-tag">예상 {rec.eta}</span>}
           </p>
         )}
-        <p className="tn-title">{rec.title}</p>
-        {variant === 'pinned' ? <Why testid="tn-why">{haeyo(rec.why)}{owner && ' · 오너 결정 필요'}</Why> : <p className="tn-why">{haeyo(rec.why)}{variant === 'card' && rec.eta && <span className="tn-eta"> · 예상 {rec.eta}</span>}{owner && <span className="tn-own"> · 오너 결정 필요</span>}</p>}
+        {variant === 'pinned'
+          ? <div className="qn-trow"><p className="tn-title">{rec.title}</p><button type="button" className="qn-info" aria-expanded={why} aria-label="설명 보기" title="설명 보기" onClick={() => setWhy((v) => !v)}><Ic n="info" size={16} /></button></div>
+          : <p className="tn-title">{rec.title}</p>}
+        {variant === 'pinned' ? (why && <p className="qn-whytxt" data-testid="tn-why">{haeyo(rec.why)}{owner && ' · 오너 결정 필요'}</p>) : <p className="tn-why">{haeyo(rec.why)}{variant === 'card' && rec.eta && <span className="tn-eta"> · 예상 {rec.eta}</span>}{owner && <span className="tn-own"> · 오너 결정 필요</span>}</p>}
         {variant === 'row' && rec.eta && <p className="tn-eta-l">예상 {rec.eta}</p>}
         <span className="cb-row">
           {locked
             ? <span className="tn-lock">{LOCK_WORD}</span>
             : <button type="button" className={variant === 'pinned' ? 'cb-btn solid primary' : variant === 'row' ? 'cb-btn ghost' : 'cb-btn solid'} data-tab-act="run" disabled={busy} onClick={() => setAsk(true)}>{owner ? '정하실 일로 올리기' : runWord}</button>}
           <button type="button" className={variant === 'card' ? 'cb-btn' : variant === 'row' ? 'cb-btn link' : 'cb-btn ghost'} data-tab-act="other" disabled={busy} onClick={() => void quiet('other')}>다른 걸로</button>
-          <button type="button" className={variant === 'card' ? 'cb-btn' : 'cb-btn link'} data-tab-act="hold" disabled={busy} onClick={() => void quiet('hold')}>보류</button>
+          <button type="button" className={variant === 'card' ? 'cb-btn' : variant === 'pinned' ? 'cb-btn ghost' : 'cb-btn link'} data-tab-act="hold" disabled={busy} onClick={() => void quiet('hold')}>보류</button>
           <TabRunState mode={mode} itemKey={rec.id} />
         </span>
         {said && <span className={`cb-said ${said.tone}`} role="status">{said.text}</span>}
@@ -250,7 +253,7 @@ export function QuantNext({ mode, between }: { mode: string; between?: ReactNode
       <section className="qn" data-testid="tab-next" data-mode={mode} aria-label={decide ? '정하실 일' : '다음 할 일'}>
         {pinned
           ? (
-            <div className={`qn-pin hud-frame${decide ? ' decide' : ''}`} data-testid={decide ? 'owner-decision' : 'next-pinned'}>
+            <div className={`qn-pin${decide ? ' decide' : ''}`} data-testid={decide ? 'owner-decision' : 'next-pinned'}>
               <p className="qn-k">{decide ? '정하실 일' : '다음 할 일'}</p>
               <ol className="tn-list"><RecCard mode={mode} rec={pinned} n={1} locked={view.locked} onDone={refresh} variant="pinned" /></ol>
             </div>
@@ -260,7 +263,7 @@ export function QuantNext({ mode, between }: { mode: string; between?: ReactNode
       {between}
       {more > 0 && (
         <details className="qn-more" data-testid="next-more">
-          <summary>다음 할 일 <span className="qn-cnt">{rest.length}건</span>{view.auto.length > 0 && <span className="tn-sub"> · 루프가 알아서 할 일 {view.auto.length}개</span>}</summary>
+          <summary>{rest.length > 0 ? <>그 다음 <span className="qn-cnt">{rest.length}건</span></> : <>루프가 알아서 할 일 <span className="qn-cnt">{view.auto.length}개</span></>}{rest.length > 0 && view.auto.length > 0 && <span className="tn-sub"> · 루프가 알아서 할 일 {view.auto.length}개</span>}</summary>
           {rest.length > 0 && <ol className="tn-list qn-rows">{rest.map((r, i) => <RecCard key={r.id} mode={mode} rec={r} n={i + 2} locked={view.locked} onDone={refresh} variant="row" />)}</ol>}
           {view.auto.length > 0 && (
             <ul className="qn-auto">{view.auto.map((r) => <li key={r.id}>{r.title} <span className="tn-sub">· 예상 {r.eta}</span></li>)}</ul>

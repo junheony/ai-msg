@@ -151,7 +151,7 @@ describe('QUANT 친구 봇 카드 (P1-Q1: 제목과 카드가 같은 기간)', (
     render(<FriendCards b={bots()} />);
     const title = document.querySelector('.qf-h')!.textContent!;
     expect(title).toBe('친구 봇 5개');
-    expect(screen.getByTestId('qf-sum').textContent).toBe('오늘 13:39까지+1,500원7일 11-09~11-15+12,928,248원30일+25,856,496원');
+    expect(screen.getByTestId('qf-sum').textContent).toBe('오늘 합계 · 13:39까지+1,500원7일 11-09~11-15+12,928,248원30일+25,856,496원');
     expect(screen.getByTestId('qf-sum').textContent).not.toContain('어제');
     const sumOf = (id: string) => screen.getAllByTestId(id).map((b) => Number(b.textContent!.replace(/[^\d]/g, ''))).reduce((a, v) => a + v, 0);
     const num = (id: string) => Number(screen.getByTestId(id).textContent!.replace(/[^\d]/g, ''));
@@ -192,8 +192,11 @@ describe('QUANT 친구 봇 카드 (P1-Q1: 제목과 카드가 같은 기간)', (
     const days = first!.querySelectorAll('[data-testid="qf-days"] li');
     expect(days).toHaveLength(7);
     expect([...days].map((li) => li.className)).toEqual(['up', 'up', '', 'down', 'up', 'up', 'up']);
-    expect(days[2]!.textContent).toBe('11-11자료 없음');
-    expect(days[3]!.textContent).toBe('11-12\u22125,000원');
+    expect(days[2]!.getAttribute('title')).toBe('11-11 자료 없음');
+    expect(days[2]!.querySelector('.bar i')).toBeNull();
+    expect(days[3]!.getAttribute('title')).toBe('11-12 \u22125,000원');
+    expect((days[0]!.querySelector('.bar i') as HTMLElement).style.height).toBe('24px');
+    expect(first!.querySelector('.qf-days-cap')!.textContent).toBe('11-0911-15');
     const last = screen.getAllByTestId('qf-bot').at(-1)!;
     expect(last.querySelector('[data-testid="qf-cap"]')!.textContent).toBe('굴리는 돈 자료 없음');
     expect(last.querySelector('.qf-syms')!.textContent).toContain('자료 없음');

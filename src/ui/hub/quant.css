@@ -57,7 +57,7 @@
 .qn { display: grid; min-width: 0; }
 .qn-wait { margin: 0; font-size: 14px; color: var(--muted); }
 .qn-pin { display: grid; gap: 8px; padding: 16px 18px; border: 1px solid var(--q-line-2); border-radius: 10px; background: var(--q-surface-2); }
-.qn-pin.decide { border-color: var(--q-accent); }
+.qn-pin.decide { border-color: rgba(92, 157, 255, .4); }
 .qn-k { margin: 0; font-size: 13px; font-weight: 700; color: var(--muted); }
 .qn-pin.decide .qn-k { color: var(--q-accent); }
 .qn-pin .tn-rec, .qn-rows .tn-rec { display: block; padding: 0; border: 0; background: none; }
@@ -156,7 +156,7 @@
 .qh-ring .mid { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
 .qh-ring .mid b { font-size: 24px; line-height: 28px; font-weight: 700; color: var(--fg-strong); }
 .qh-ring .mid span { font-size: 12px; line-height: 16px; color: var(--muted); }
-.qh-ring .medal { position: absolute; right: -4px; bottom: 2px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--warn); color: var(--frame); box-shadow: 0 0 0 3px var(--hud-bg-deep); }
+.qh-ring .medal { position: absolute; right: -8px; bottom: -4px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--warn); color: var(--frame); box-shadow: 0 0 0 3px var(--hud-bg-deep); }
 .qh-ring .shine { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; pointer-events: none; }
 .qh-ring .shine::after { content: ""; position: absolute; top: -20%; bottom: -20%; left: -60%; width: 40%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .35), transparent); transform: skewX(-12deg); animation: qh-shine 600ms var(--q-ease) 300ms 1 both; }
 @keyframes qh-shine { to { left: 120%; } }
@@ -181,8 +181,9 @@
 /* 맨 위 요약: 오늘 · 7일 · 30일 (같은 행 집합의 합) */
 .qf-sum { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 8px 0 0; }
 .qf-sum > div { display: grid; gap: 2px; min-width: 0; }
+.qf-sum > .main dd { font-size: 18px; font-weight: 700; }
 .qf-sum dt { font-size: 13px; color: var(--muted); }
-.qf-sum dd { margin: 0; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--fg); }
+.qf-sum dd { margin: 0; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--fg); }
 .qf-sum dd.up, .qf-n dd.up, .qf-cap b.up { color: var(--q-up); } .qf-sum dd.down, .qf-n dd.down, .qf-cap b.down { color: var(--q-down); }
 .qf-bad { margin: 6px 0 0; font-size: 13px; color: var(--q-warn); }
 .qf-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
@@ -205,15 +206,15 @@
 .qf-syms .k { flex-basis: 100%; font-size: 12px; color: var(--muted); }
 .qf-syms .none { font-size: 12px; color: var(--muted); }
 .qf-sym { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 8px; border: 1px solid var(--q-line); border-radius: 6px; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--fg); }
-/* 날짜별: 한 줄 = 날짜 · 막대 · 금액. 초록 = 이익, 빨강 = 손해 */
-.qf-days { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
-.qf-days li { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 6px; font-size: 12px; }
-.qf-days .d { color: var(--muted); }
-.qf-days .bar { height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--q-line) 40%, transparent); overflow: hidden; }
-.qf-days .bar i { display: block; height: 100%; border-radius: 2px; background: var(--muted); }
-.qf-days li.up .bar i { background: var(--q-up); } .qf-days li.down .bar i { background: var(--q-down); }
-.qf-days b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--fg); }
-.qf-days li.up b { color: var(--q-up); } .qf-days li.down b { color: var(--q-down); }
+/* 날짜별: 7칸 미니 막대 (높이 24px). 초록 = 이익, 빨강 = 손해, 빈 칸 = 자료 없음 */
+.qf-daysbox { display: grid; gap: 2px; }
+.qf-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin: 0; padding: 0; list-style: none; }
+.qf-days li { display: block; min-width: 0; }
+.qf-days .bar { display: flex; align-items: flex-end; height: 24px; border-bottom: 1px solid var(--q-line-2); }
+.qf-days .bar i { display: block; width: 100%; border-radius: 2px 2px 0 0; background: var(--muted); }
+.qf-days li.up .bar i { background: #3ecf8e; } .qf-days li.down .bar i { background: #ff5c5c; }
+.qf-days .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.qf-days-cap { display: flex; justify-content: space-between; margin: 0; font-size: 12px; color: var(--muted); }
 .qf-days-none { margin: 0; font-size: 12px; color: var(--muted); }
 .qf-note { margin: 10px 0 0; font-size: 14px; line-height: 20px; color: var(--muted); }
 /* 본문 14px 이상: 퀘스트의 「다른 걸로」 · 「보류」 글자 (공용 버튼 크기는 그대로, QUANT 퀘스트 안에서만) */
@@ -224,7 +225,7 @@
 .qn-tag { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: 13px; background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--muted); font-size: 13px; font-weight: 500; }
 .qn-tag.xp { color: var(--warn); background: rgba(232, 197, 71, .12); }
 .qn-tag .ic { width: 14px; height: 14px; }
-.qn-pin { border-color: rgba(92, 157, 255, .35); border-radius: 14px; box-shadow: 0 0 16px rgba(92, 157, 255, .14); }
+.qn-pin { border: 1px solid rgba(92, 157, 255, .4); border-radius: 14px; box-shadow: none; }
 .qn-pin .tn-rec-pinned .tn-title { margin-top: 4px; font-size: 18px; line-height: 26px; font-weight: 700; }
 .hub-page[data-mode="quant"] .qn-pin :is(.cb-btn.solid.primary, .cb-btn.ghost, .cb-btn.link) { height: 40px; border-radius: 10px; }
 
@@ -244,19 +245,14 @@
   .qh-ring .mid b { font-size: 20px; line-height: 24px; }
   .qh-ring .medal { width: 28px; height: 28px; }
   .qh-nums { align-self: center; flex-direction: column; gap: 6px; }
-  .qh-chips-wrap::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 24px; pointer-events: none; background: linear-gradient(to left, var(--hud-bg-deep), transparent); }
-  .qh-chips { flex-wrap: nowrap; gap: 8px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; padding-right: 24px; }
+  .qh-chips-wrap::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 32px; pointer-events: none; background: linear-gradient(to left, var(--hud-bg-deep), transparent); }
+  .qh-chips { flex-wrap: nowrap; gap: 8px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; padding-right: 32px; }
   .qh-chips::-webkit-scrollbar { display: none; }
   .qh-chip { flex: none; min-height: 40px; max-width: none; }
   .qh-why > summary { width: 44px; height: 40px; }
   .qf { padding: 14px; }
   .qf-list { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .qf-sum { gap: 8px 18px; }
-  /* 390: 날짜별 칸은 가로로 넘긴다 (한 칸 = 날짜 · 금액 · 막대) */
-  .qf-days { display: flex; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding-bottom: 2px; }
-  .qf-days::-webkit-scrollbar { display: none; }
-  .qf-days li { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 76px; padding: 6px 8px; border: 1px solid var(--q-line); border-radius: 8px; }
-  .qf-days .bar { width: 100%; }
   .hub-page[data-mode="quant"] .qn-pin :is(.cb-btn.solid.primary, .cb-btn.ghost, .cb-btn.link) { height: 44px; }
   .qn-ticker { display: none; }
 }
@@ -281,3 +277,25 @@
   .qf-all { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; margin-top: 8px; border: 1px solid var(--q-line); border-radius: 10px; background: none; color: var(--fg); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
   .qf-all:focus-visible { outline: 2px solid var(--q-accent); outline-offset: 2px; }
 }
+
+/* ── 디자이너 재검수 P1 (2026-11-16 저녁): 퀘스트 카드 ⓘ 는 제목 오른쪽 · 버튼 줄 · 머리 간격 ── */
+.qn-trow { display: flex; align-items: flex-start; gap: 4px; }
+.qn-trow .tn-title { flex: 1; min-width: 0; margin: 4px 0 0; }
+.qn-info { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin: -5px -14px -9px 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.qn-info:hover { color: var(--fg); }
+.qn-info:focus-visible { outline: 2px solid var(--q-accent); outline-offset: -4px; }
+.qn-info .ic { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; }
+.qn-whytxt { margin: 0; font-size: 14px; line-height: 1.5; color: var(--fg); max-width: 80ch; }
+.hub-page[data-mode="quant"] .qn-pin .cb-btn.ghost { font-size: 14px; font-weight: 600; }
+@media (max-width: 640px) {
+  .qn-pin .cb-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .qn-pin .cb-row > .cb-btn.primary, .qn-pin .cb-row > :not(.cb-btn) { grid-column: 1 / -1; }
+  .hub-page[data-mode="quant"] .qn-pin .cb-btn.solid.primary { height: 52px; }
+  .qn-pin .cb-row > .cb-btn.ghost { width: 100%; }
+}
+
+/* 머리 간격 (재검수 P1-5): 상태 알약 줄 ~ 「실계좌 · 실돈」 줄 = 16px (1440 · 390 같게). 새로고침 버튼은 눌리는 자리 44px 그대로. */
+.hub-page[data-mode="quant"] > .ph { padding-bottom: 8px; }
+.hub-page[data-mode="quant"] > .ph + .qh { margin-top: -22px; padding-top: 0; }
+@media (max-width: 640px) { .hub-page[data-mode="quant"] > .ph + .qh { margin-top: -13px; } }
+.qh-top .qh-reload { margin-block: -10px; }

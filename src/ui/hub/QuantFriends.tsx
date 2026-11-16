@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { HubFriendCards } from '../../shared/hub-types';
 
 /**
@@ -33,23 +33,22 @@ export function byWeek(rows: HubFriendCards['rows']): HubFriendCards['rows'] {
 }
 const SHOW_390 = 2;
 
-/** 최근 7일 날짜별 순익: 한 줄에 하루 (390 은 가로로 넘기는 칸). 막대 길이 = 그 봇의 7일 중 가장 큰 날 대비. */
+/** 최근 7일 날짜별 순익: 하루 = 막대 하나(높이 24px). 막대 높이 = 그 봇의 7일 중 가장 큰 날 대비, 초록 = 이익, 빨강 = 손해. 금액·날짜는 칸에 마우스를 올리면. */
 function Days({ daily }: { daily: { d: string; net: number | null }[] }) {
-  // 390 은 가로로 넘기는 칸 — 처음엔 오른쪽 끝(가장 최근 날)이 보이게. 1440 은 넘칠 게 없어 그대로.
-  const ref = useRef<HTMLOListElement>(null);
-  useEffect(() => { const el = ref.current; if (el) el.scrollLeft = el.scrollWidth; }, [daily.length]);
   if (!daily.length) return <p className="qf-days-none">날짜별 {NONE}</p>;
   const max = Math.max(1, ...daily.map((x) => Math.abs(x.net ?? 0)));
   return (
-    <ol ref={ref} className="qf-days" aria-label="최근 7일 날짜별 순익" data-testid="qf-days">
-      {daily.map((x) => (
-        <li key={x.d} className={tone(x.net)} title={x.net === null ? `${x.d} ${NONE}` : `${x.d} ${wonExact(x.net)}`}>
-          <span className="d num">{x.d}</span>
-          <span className="bar" aria-hidden="true">{x.net !== null && <i style={{ width: `${Math.max(4, (Math.abs(x.net) / max) * 100).toFixed(0)}%` }} />}</span>
-          <b className="num">{x.net === null ? NONE : wonShort(x.net)}</b>
-        </li>
-      ))}
-    </ol>
+    <div className="qf-daysbox">
+      <ol className="qf-days" aria-label="최근 7일 날짜별 순익" data-testid="qf-days">
+        {daily.map((x) => (
+          <li key={x.d} className={tone(x.net)} title={x.net === null ? `${x.d} ${NONE}` : `${x.d} ${wonExact(x.net)}`}>
+            <span className="bar" aria-hidden="true">{x.net !== null && <i style={{ height: `${Math.max(3, (Math.abs(x.net) / max) * 24).toFixed(0)}px` }} />}</span>
+            <span className="sr">{x.d} {x.net === null ? NONE : wonExact(x.net)}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="qf-days-cap num"><span>{daily[0]!.d}</span><span>{daily[daily.length - 1]!.d}</span></p>
+    </div>
   );
 }
 
@@ -59,12 +58,13 @@ export function FriendCards({ b, note }: { b: HubFriendCards; note?: string }) {
   const rows = byWeek(b.rows);
   const t = b.totals ?? { today: null, n7: b.total, n30: null };
   const todayK = b.todayAt ? `오늘 ${b.todayAt}까지` : '오늘';
+  const todaySum = b.todayAt ? `오늘 합계 · ${b.todayAt}까지` : '오늘 합계';
   const bad = [!b.check.ok ? b.check : null, b.checks && !b.checks.today.ok ? b.checks.today : null, b.checks && !b.checks.n30.ok ? b.checks.n30 : null].find(Boolean);
   return (
     <section className={`sec open-static qf${all ? ' all' : ''}`} aria-labelledby="qf-h" data-testid="quant-friends">
       <h2 className="qf-h" id="qf-h">{head.title}</h2>
       <dl className="qf-sum" data-testid="qf-sum">
-        <div><dt>{todayK}</dt><dd className={`num ${tone(t.today)}`} data-testid="qf-total-today">{t.today === null ? NONE : wonExact(t.today)}</dd></div>
+        <div className="main"><dt>{todaySum}</dt><dd className={`num ${tone(t.today)}`} data-testid="qf-total-today">{t.today === null ? NONE : wonExact(t.today)}</dd></div>
         <div><dt>7일{b.range && <span className="num"> {b.range}</span>}</dt><dd className={`num ${tone(t.n7)}`} data-testid="qf-total">{head.total ?? NONE}</dd></div>
         <div><dt>{monthLabel(b.n30Days)}</dt><dd className={`num ${tone(t.n30)}`} data-testid="qf-total-30">{t.n30 === null ? NONE : wonExact(t.n30)}</dd></div>
       </dl>

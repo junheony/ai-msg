@@ -851,11 +851,14 @@ describe('탭 맨 위 다음 할 일', () => {
     // 주 버튼 이름은 「방향 정하기」(오너 11-15) — 이름만, 누르면 예전처럼 확인 창을 거쳐 시작
     expect(within(pin).getByRole('button', { name: '방향 정하기' }).className).toContain('primary');
     expect(within(pin).queryByRole('button', { name: '실행' })).toBeNull();
-    expect(within(pin).getByRole('button', { name: '보류' }).className).toContain('link');
+    expect(within(pin).getByRole('button', { name: '보류' }).className).toContain('ghost');
     expect(screen.getByTestId('tab-next').textContent).not.toContain('지금 상태'); // the header pill already says it
     const more = screen.getByTestId('next-more') as HTMLDetailsElement;
     expect(more.open).toBe(false);
-    expect(more.querySelector('summary')!.textContent).toContain('다음 할 일 2건');
+    expect(more.querySelector('summary')!.textContent).toContain('그 다음 2건');
+    expect(more.querySelector('summary')!.textContent).not.toContain('다음 할 일');
+    expect(pin.className).not.toContain('hud-frame'); // 모서리 꺾쇠 없음 (재검수 P1-2)
+    expect(pin.querySelector('.qn-trow .qn-info')).not.toBeNull(); // ⓘ 는 제목 줄 안 (P1-1)
     expect([...more.querySelectorAll('[data-rec]')].map((e) => e.getAttribute('data-rec'))).toEqual(['r1', 'r2']);
     // 주 버튼은 고정 카드 하나뿐: 접힌 줄의 실행은 고스트, 다른 걸로 · 보류는 링크
     expect(more.querySelectorAll('.cb-btn.primary, .cb-btn.solid')).toHaveLength(0);
