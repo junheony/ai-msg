@@ -61,7 +61,8 @@
 .tg-live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
 .tg-meta { font-size: 12px; font-weight: 400; color: var(--muted); }
 .tg-rows { list-style: none; margin: 0; padding: 0; display: grid; }
-.tg-rows li { position: relative; display: grid; grid-template-columns: 64px 140px 64px minmax(0, 1fr) 120px; align-items: center; gap: 0 12px; padding: 10px 0 10px 12px; border-top: 1px solid var(--td-line); font-size: 14px; }
+@media (min-width: 761px) { .tg-rows li time { white-space: nowrap; } }
+.tg-rows li { position: relative; display: grid; grid-template-columns: 96px 140px 64px minmax(0, 1fr) 120px; align-items: center; gap: 0 12px; padding: 10px 0 10px 12px; border-top: 1px solid var(--td-line); font-size: 14px; }
 .tg-rows li:first-child { border-top: 0; }
 .tg-rows li.stop::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 1px; background: rgba(255, 92, 92, .4); }
 .tg-rows time { font-size: 13px; color: var(--muted); }
@@ -73,13 +74,13 @@
 .tg-pnl { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--fg-strong); }
 /* 같은 시각·같은 사유 묶음: 한 줄(합계) — 펼치면 각 행 */
 .tg-rows > li.tg-group { display: block; padding: 0; }
-.tg-group > details > summary { display: grid; grid-template-columns: 64px minmax(0, 1fr) 120px; align-items: center; gap: 0 12px; padding: 10px 0 10px 12px; cursor: pointer; list-style: none; }
+.tg-group > details > summary { display: grid; grid-template-columns: 96px minmax(0, 1fr) 120px; align-items: center; gap: 0 12px; padding: 10px 0 10px 12px; cursor: pointer; list-style: none; }
 .tg-group > details > summary::-webkit-details-marker { display: none; }
 .tg-gwhat { font-weight: 600; color: var(--fg-strong); }
 .tg-gwhat::after { content: ' ▾'; color: #adb7c3; font-weight: 400; }
 .tg-group > details[open] .tg-gwhat::after { content: ' ▴'; }
 .tg-sub { list-style: none; margin: 0 0 6px; padding: 0; display: grid; }
-.tg-sub > li { display: grid; grid-template-columns: 64px 140px 64px minmax(0, 1fr) 120px; align-items: center; gap: 0 12px; padding: 8px 0 8px 12px; font-size: 14px; border-top: 1px solid var(--td-line); }
+.tg-sub > li { display: grid; grid-template-columns: 96px 140px 64px minmax(0, 1fr) 120px; align-items: center; gap: 0 12px; padding: 8px 0 8px 12px; font-size: 14px; border-top: 1px solid var(--td-line); }
 
 @media (max-width: 760px) {
   .tg-grid { grid-template-columns: minmax(0, 1fr); }

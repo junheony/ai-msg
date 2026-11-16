@@ -7,7 +7,7 @@ import type { TradingMerged, Ver2Book, Ver2Fill } from '../../shared/hub-types';
 import { BOT_NOW, LEDGER_HEALTH, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY, PAPER_EQUITY, PAPER_EVENTS, PAPER_STATE, PAPER_TRADES, STATUS_8830 } from '../../server/hub/__fixtures__/trading-bots';
 import { buildLedger, buildPaper, parseEquity } from '../../server/hub/cblabx';
 import { buildRoom } from '../../server/hub/tradingRoom';
-import { FEED_ROWS, gaugeTone, glanceChips, TradingGlance } from './TradingGlance';
+import { FEED_ROWS, gaugeTone, glanceChips, groupFills, TradingGlance } from './TradingGlance';
 
 afterEach(cleanup);
 const H = 3_600_000;
@@ -76,6 +76,13 @@ describe('TradingGlance (목업 2차)', () => {
     expect(rows[0]!.querySelectorAll('[data-testid="tg-feed-sub"]')).toHaveLength(3);
     expect(screen.getByTestId('tg-feed').dataset.fills).toBe('4');
     expect(screen.getByTestId('tg-feed').textContent).toContain('최근 청산 4건');
+  });
+
+  it('묶음 합계는 화면에 보이는(센트 반올림) 행 값의 합 — 원본 합을 반올림한 값과 1센트 어긋나지 않는다', () => {
+    const at = (i: number, pnl: number) => fill(i, { exitKst: '2026-11-16 09:00:00', reason: 'stop', pnl, sym: `S${i}` });
+    const g = groupFills([at(4, -287.374), at(3, -312.756), at(2, -310.314), at(1, -305.198)])[0]!;
+    expect(Math.round(g.pnl * 100)).toBe(-28737 - 31276 - 31031 - 30520);
+    expect(g.pnl).not.toBe(-287.374 - 312.756 - 310.314 - 305.198);
   });
 
   it('스파크라인: 12시간 넘게 빈 곳은 점선 구간으로만, 손님에겐 계좌 카드 없음', () => {

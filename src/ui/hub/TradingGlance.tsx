@@ -130,12 +130,14 @@ const Pnl = ({ p }: { p: number }) => <span className={`tg-pnl num ${p < 0 ? 'do
 export const FEED_ROWS = 4;
 /** 같은 시각(분)·같은 사유의 연속 청산은 한 묶음 — 합계는 그 건들의 손익 합. 한 건이면 묶지 않는다. */
 export interface FeedGroup { key: string; fills: Ver2Fill[]; pnl: number }
+/** 화면에 보이는 행 손익(센트로 반올림) — 묶음 합계는 이 값들의 합이라 펼친 행을 더하면 항상 같다. */
+export const shownCents = (p: number): number => Math.round(p * 100);
 export function groupFills(fills: readonly Ver2Fill[]): FeedGroup[] {
   const out: FeedGroup[] = [];
   for (const f of fills) {
     const k = `${f.exitKst.slice(0, 16)}|${f.reason}`;
     const last = out[out.length - 1];
-    if (last && last.key === k) { last.fills.push(f); last.pnl += f.pnl; } else out.push({ key: k, fills: [f], pnl: f.pnl });
+    if (last && last.key === k) { last.fills.push(f); last.pnl = (shownCents(last.pnl) + shownCents(f.pnl)) / 100; } else out.push({ key: k, fills: [f], pnl: shownCents(f.pnl) / 100 });
   }
   return out;
 }

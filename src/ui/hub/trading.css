@@ -186,6 +186,8 @@
 
 /* ───────── Trading room views: 요약 and the 연구소 tabs (one row under the header; links only, the hash names the view) ───────── */
 .tr-tabs { flex-wrap: wrap; overflow: visible; row-gap: 2px; margin-bottom: 4px; }
+/* 1440: 머리 줄(.ph)과 탭 줄 사이 24px — 쪽 기본 간격 32px 에 2px 위 여백이 더해 34px 였던 것을 뺀다 (390 은 그대로) */
+@media (min-width: 761px) { .hub-page[data-mode="trading"] > .tr-tabs { margin-top: -8px; } }
 /* 1200px and up: the whole room row (요약 · 타점 · 플로우 · 운전 · 연구소 + its tabs) is one line, labels whole. At 1280 the content column is ~960px, so the
    padding and gaps tighten a little (font and height stay); from 1400px the normal 12px fits. */
 @media (min-width: 1200px) {
