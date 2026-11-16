@@ -194,6 +194,14 @@
   .pb-sc-row > .pb-sc-name { grid-column: 1 / -1; }
   .pb-sc-hd > .pb-sc-name { display: none; }
 }
+/* ① vs ①′ counted two more ways (2026-11-16) */
+.pb-cmp { display: flex; flex-direction: column; gap: var(--td-s1); min-width: 0; }
+.pb-cmp-title { margin: 0; font-size: var(--td-fs-body); font-weight: 700; color: var(--fg-strong); overflow-wrap: anywhere; }
+.pb-sc-row.pb-cmp-row { grid-template-columns: minmax(0, 2.4fr) repeat(2, minmax(0, 1.5fr)); }
+.pb-cmp-notes { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: var(--td-s1); font-size: var(--td-fs-body); line-height: var(--td-lh-body); color: var(--td-label); overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .pb-sc-row.pb-cmp-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .pb-replay[open] > :not(summary) + :not(summary) { margin-top: var(--td-s2); }
 .pb-replay > summary .sr-fold-note { overflow-wrap: anywhere; }
 .pb .ep-note { font-size: var(--td-fs-body); line-height: var(--td-lh-body); }
