@@ -10,7 +10,8 @@ export interface CtlApi {
   state(): Promise<ControlsState>;
   runs(): Promise<RunItem[]>;
   read(runId: string, what: 'log' | 'report' | 'brief'): Promise<{ text: string; truncated?: boolean }>;
-  decide(id: string, decision: 'approve' | 'reject', note: string): Promise<void>;
+  /** Resolves 'already' when a retry after a restart found the request already handled (our first press, or someone else's). */
+  decide(id: string, decision: 'approve' | 'reject', note: string): Promise<void | 'already'>;
   launch(body: LaunchBody): Promise<LaunchResult>;
   task(body: { bot: string; mode: string; text: string }): Promise<{ id: string; file: string }>;
   stop(runId: string, pid: number): Promise<void>;
@@ -55,6 +56,37 @@ const BASE = '/api/hub/ctl/';
 
 export class CtlError extends Error { constructor(readonly status: number, message: string) { super(message); } }
 
+/** The server is (re)starting: the proxy's 502/504, the starting placeholder's 503, or the connection itself gone (fetch rejects). */
+export const RESTARTING_TEXT = '서버가 다시 켜지는 중이에요 · 곧 다시 시도해요';
+export const isRestarting = (e: unknown): boolean => (e instanceof CtlError ? e.status === 502 || e.status === 503 || e.status === 504 : e instanceof TypeError);
+/** Waits between the automatic retries of an approval press: ~3 min in all — the measured restart (listen after 2m14s on 2026-11-16) must fit. */
+export const RESTART_RETRY_MS = [2000, 4000, 8000, ...Array<number>(11).fill(15000)];
+const restartListeners = new Set<(waiting: boolean) => void>();
+/** Lets a screen say "다시 켜지는 중" while a press is being retried. */
+export const onCtlRestarting = (fn: (waiting: boolean) => void): (() => void) => { restartListeners.add(fn); return () => { restartListeners.delete(fn); }; };
+
+/**
+ * Runs an approval write, retrying while the server restarts. Safe against a double approval: the server claims a pending
+ * request with one atomic rename (approvals.decide), so a retry after a lost answer gets 409 "이미 처리된 요청". After at
+ * least one retry that most likely is our own first press — but it could be another decider, so the caller gets `done`
+ * (the "already handled" marker) and says so neutrally instead of claiming it recorded the approval.
+ */
+export async function withRestartRetry<T>(run: () => Promise<T>, done: T, sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<T> {
+  let retried = false;
+  try {
+    for (let i = 0; ; i++) {
+      try { return await run(); } catch (e) {
+        if (retried && e instanceof CtlError && e.status === 409) return done;
+        if (!isRestarting(e)) throw e;
+        if (i >= RESTART_RETRY_MS.length) throw new CtlError(503, RESTARTING_TEXT);
+        retried = true;
+        restartListeners.forEach((f) => f(true));
+        await sleep(RESTART_RETRY_MS[i]!);
+      }
+    }
+  } finally { if (retried) restartListeners.forEach((f) => f(false)); }
+}
+
 async function body<T>(res: Response): Promise<T> {
   const data = (await res.json().catch(() => ({}))) as { error?: string };
   if (!res.ok) throw new CtlError(res.status, data.error ?? `HTTP ${res.status}`);
@@ -78,7 +110,7 @@ export function createCtlApi(fetchFn: typeof fetch = (...a) => fetch(...a)): Ctl
     },
     async runs() { const r = (await get<{ runs: RunItem[] }>('runs')).runs; if (!Array.isArray(r)) throw new CtlError(502, '허브 제어를 지원하지 않는 서버'); return r; },
     read: (id, what) => get(`runs/${encodeURIComponent(id)}/${what}`),
-    async decide(id, decision, note) { await post(`approvals/${encodeURIComponent(id)}/decide`, { decision, note }); },
+    async decide(id, decision, note) { return withRestartRetry<void | 'already'>(async () => { await post(`approvals/${encodeURIComponent(id)}/decide`, { decision, note }); }, 'already'); },
     launch: (b) => post('jobs', b),
     task: (b) => post('tasks', b),
     async stop(id, pid) { await post(`runs/${encodeURIComponent(id)}/stop`, { pid }); },
@@ -97,7 +129,7 @@ export function createCtlApi(fetchFn: typeof fetch = (...a) => fetch(...a)): Ctl
     tabAct: (b) => post('tab/act', b),
     tabRun: (b) => post('tab/run', b),
     tabDecide: (b) => post('tab/decide', b),
-    mergeApprove: (id) => post(`approvals/${encodeURIComponent(id)}/merge`, {}),
+    mergeApprove: (id) => withRestartRetry(() => post<MergeApproveResult>(`approvals/${encodeURIComponent(id)}/merge`, {}), { say: '이미 처리된 요청이에요' } as MergeApproveResult),
     holdApproval: (id, undo) => post(`approvals/${encodeURIComponent(id)}/hold`, undo ? { undo: true } : {}),
     ask: (text) => post('ask', { text }),
   };

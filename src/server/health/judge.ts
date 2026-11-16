@@ -15,7 +15,8 @@ export const FD_WARN = 2000;
 export const FD_BAD = 5000;
 /** A just-started server answers 503 「시작 중」 for a while: 주의, not 위험, this long after it started. */
 export const START_GRACE_MS = 3 * 60_000;
-export const DEPLOY_STALE_MS = 15 * 60_000;
+/** The queue collects 12 min and keeps 30 min between restarts (hub/controls/deployQueue.ts): a request is only late after both plus a tick. */
+export const DEPLOY_STALE_MS = 50 * 60_000;
 export const JOB_STALL_MS = 30 * 60_000;
 export const DISK_WARN_FREE = 0.1;
 export const DISK_BAD_FREE = 0.05;
@@ -54,7 +55,7 @@ export interface Facts {
   /** The NRestarts the previous tick saw (null on the first). */
   prevNRestarts: number | null;
   /** drainingSince: a restart the queue signalled whose new process has not served yet (log.jsonl). */
-  deploy: { pending: { id: string; by: string; ref: string; at: number }[]; drainingSince?: number | null } | null;
+  deploy: { pending: { id: string; by: string; ref: string; at: number }[]; drainingSince?: number | null; /** When the queue is due (deployQueue.scheduleOf); absent = unknown. */ applyAt?: number | null } | null;
   jobs: { timedOutNoReport: string[]; stalled: string[] } | null;
   disk: { free: number; total: number } | null;
   /** The machine's 1-minute load and core count: past HOST_BUSY × cores a timeout is the box, not ai-msg. */
@@ -135,7 +136,7 @@ export function judge(f: Facts): Judged {
     const drainLate = drain !== null && drain > DEPLOY_STALE_MS;
     const say = late.length ? `${late.length}건이 ${mins(f.now - Math.min(...late.map((r) => r.at)))}분째 반영 안 됐어요`
       : drain !== null ? `재시작 진행 중 (${mins(drain)}분째)${drainLate ? ' — 오래 걸려요' : ''}`
-      : f.deploy.pending.length ? `${f.deploy.pending.length}건 곧 반영` : '밀린 것 없어요';
+      : f.deploy.pending.length ? `배포 대기 ${f.deploy.pending.length}건${f.deploy.applyAt ? ` · ${new Date(f.deploy.applyAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Seoul' })} 적용` : ' · 곧 반영'}` : '밀린 것 없어요';
     checks.push({ id: 'deploy', label: '배포 큐', level: late.length || drainLate ? 'warn' : 'ok', say, raw: [drain !== null ? `signal ${new Date(f.deploy.drainingSince!).toISOString()} — served 없음` : '', ...f.deploy.pending.map((r) => `${r.id} ${r.by} ${r.ref} ${new Date(r.at).toISOString()}`)].filter(Boolean).join('\n') || 'pending 0' });
   }
   if (f.jobs) {

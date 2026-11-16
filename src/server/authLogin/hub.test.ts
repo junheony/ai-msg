@@ -26,11 +26,12 @@ class FakePty implements AuthPty {
   done(code: number | null): void { this.exit?.(code); }
 }
 
-function hub(spawn: (pty: FakePty) => void = () => {}) {
+function hub(spawn: (pty: FakePty) => void = () => {}, onActive?: (seat: string | null) => void) {
   let pty: FakePty | null = null;
   const h = new AuthLoginHub({
     accounts, home: '/h', bins: { claude: '/usr/bin/claude', codex: '/usr/bin/codex', grok: null, gemini: null },
     baseEnv: { PATH: '/bin', HOME: '/h', DECK_TOKEN: 'nope' },
+    ...(onActive ? { onActive } : {}),
     spawn: (spec) => {
       pty = new FakePty();
       expect(spec.bin).toBe('/usr/bin/claude');
@@ -63,6 +64,15 @@ describe('AuthLoginHub', () => {
     expect(pty().killed).toBe(false);
   });
 
+  it('tells the deploy queue while a login window is open (a restart would kill it)', () => {
+    const seen: (string | null)[] = [];
+    const { h, pty } = hub(() => {}, (seat) => seen.push(seat));
+    const started = h.start('a');
+    if (!started.ok) throw new Error('start');
+    expect(seen).toEqual(['a']);
+    pty().done(0);
+    expect(seen).toEqual(['a', null]);
+  });
   it('cancel kills the process; a later write is refused', () => {
     const { h, pty } = hub();
     const started = h.start('a');

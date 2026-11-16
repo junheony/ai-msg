@@ -11,6 +11,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { DataFact, Facts, HttpFact } from './judge';
+import { scheduleOf, type DeployRequest } from '../hub/controls/deployQueue';
 
 export const UNIT = 'ai-msg.service';
 export const MSG_TIMERS = ['msg-autopilot', 'msg-loop', 'msg-org', 'msg-boss', 'msg-proposals-review', 'msg-usage-audit', 'msg-boss-weekly', 'msg-sr-refresh'];
@@ -97,13 +98,15 @@ export async function journal5(unit: string): Promise<Facts['aimsg']['journal']>
 /** The queue's pending.json, and a restart already signalled (SIGUSR2 drain) whose new process has not served yet. */
 async function deployPending(home: string): Promise<Facts['deploy']> {
   const q = path.join(home, '.msg', 'deploy-queue');
-  let pending: NonNullable<Facts['deploy']>['pending'];
+  let pending: DeployRequest[];
   try {
     const v = JSON.parse(await fs.readFile(path.join(q, 'pending.json'), 'utf8')) as unknown;
     if (!Array.isArray(v)) return null;
-    pending = v.filter((r): r is { id: string; by: string; ref: string; at: number } => !!r && typeof r.at === 'number').map((r) => ({ id: String(r.id), by: String(r.by), ref: String(r.ref), at: r.at }));
+    pending = v.filter((r): r is DeployRequest => !!r && typeof r.at === 'number').map((r) => ({ id: String(r.id), by: String(r.by), ref: String(r.ref), at: r.at, ...(r.urgent ? { urgent: true } : {}) }));
   } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return null; pending = []; }
-  return { pending, drainingSince: await drainingSince(q) };
+  const st = JSON.parse(await fs.readFile(path.join(q, 'state.json'), 'utf8').catch(() => '{}')) as { lastSignalAt?: number };
+  const applyAt = scheduleOf(pending, { lastSignalAt: typeof st.lastSignalAt === 'number' ? st.lastSignalAt : 0, signalPid: null }, Date.now()).applyAt;
+  return { pending, drainingSince: await drainingSince(q), applyAt };
 }
 
 /** The last `signal` with no `served` after it (log.jsonl tail): a restart is under way since then. */

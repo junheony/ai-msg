@@ -66,6 +66,8 @@ export type AuthLoginDeps = {
    * after each code it sends and closes as a success (exit 0) on true.
    */
   geminiLoggedIn?: (seat: 'g1' | 'g2') => Promise<boolean>;
+  /** A login window opened (`seat`) or ended (null): lets the deploy queue hold a restart while someone is logging in (a restart kills the login's process group). */
+  onActive?: (seat: string | null) => void;
   /** One line per step (start, first output, menu, address, viewers, end) for the server log. Never output text or the address. */
   log?: (line: string) => void;
 };
@@ -118,6 +120,7 @@ export class AuthLoginHub {
       this.log(session, `slow (${session.firstOutAt === null ? 'no output' : 'no address'})`);
     }, SLOW_MS);
     this.live = session;
+    this.deps.onActive?.(target.seat);
     this.log(session, `start ${target.label}`);
     pty.onData((chunk) => {
       if (session.closed) return;
@@ -246,7 +249,7 @@ export class AuthLoginHub {
     if (note) this.emit(session, { type: 'error', message: note });
     this.emit(session, { type: 'exit', code });
     session.listeners.clear();
-    if (this.live === session) this.live = null;
+    if (this.live === session) { this.live = null; this.deps.onActive?.(null); }
     if (notify) this.deps.onExit?.(session.seat, code);
   }
 }

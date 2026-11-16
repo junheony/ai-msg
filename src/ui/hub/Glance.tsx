@@ -5,6 +5,7 @@ import { relTime } from './time';
 import type { DecideHeld } from './briefing';
 import { CtlConfirm } from './controls/Confirm';
 import type { ControlsFeed } from './controls/useControls';
+import { onCtlRestarting, RESTARTING_TEXT } from './controls/api';
 import type { ControlsState, RunItem } from './controls/types';
 import { firstShareOf, flowOf, GLANCE_PAST_SHOWN, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, tgSyncOf, type AutoRow, type FlowRow, type OwnerDecide, type PastDecide, type ResultGroup } from './glance';
 import { BOT_LOOK, botsOf, primaryOf, questRestOf, RISK_WORD, tickerOf, topicOf, UNDO, xpRowsOf, type TickRow } from './hud';
@@ -68,6 +69,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
   /** The pinned card that was just handled: it fades out (320ms) before the list moves up. */
   const [leaving, setLeaving] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  useEffect(() => onCtlRestarting((waiting) => setNote(waiting ? { tone: 'ok', text: RESTARTING_TEXT } : null)), []);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2400); return () => clearTimeout(t); }, [toast]);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [note, setNote] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
@@ -97,7 +99,8 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
   const approve = async (d: OwnerDecide) => {
     if (!api) return;
     if (d.branch && api.mergeApprove) { const r = await api.mergeApprove(d.item.id); done(plain(r.say)); return; }
-    await api.decide(d.item.id, 'approve', '');
+    const r = await api.decide(d.item.id, 'approve', '');
+    if (r === 'already') { done('이미 처리된 요청이에요 · 결과는 정하실 일에서 확인해요'); return; }
     done('승인을 기록했어요. 기다리던 작업이 이어서 해요');
     // the promise only: XP lands when the run it starts closes DONE (hud.ts xpOf), never on the press
     setToast('+10 XP 예정 · 작업이 끝나면 붙어요');

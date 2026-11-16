@@ -70,6 +70,7 @@ import { createHubStatus, fetchJsonWithTimeout, liveHubDeps } from './hub/status
 import { readHold } from './hub/hold';
 import { createHubHistory } from './hub/history';
 import { AuthLoginHub } from './authLogin/hub';
+import { writeLoginMarker } from './hub/controls/deployQueue';
 import { createHubControlsLive } from './hub/controls/live';
 import { openAuthPty } from './authLogin/pty';
 import { ServerUpdateWatch, startSupervisor, supervisionCheck } from './serverUpdate';
@@ -158,6 +159,8 @@ export type ListenInfo = { port: number; addresses: string[]; tokenFile: string;
 export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: ListenInfo) => void } = {}): Promise<void> {
   // When this process started: code edited later is what a restart would bring in.
   const startedAt = Date.now() - Math.round(process.uptime() * 1000);
+  // 기동 단계별 시간: 1초 넘게 걸린 단계만 남긴다 (재시작 뒤 준비 중 503 이 왜 길었는지 다음 재시작 로그로 보려고).
+  const lap = <T>(label: string, p: Promise<T>): Promise<T> => { const t = Date.now(); return p.finally(() => { const ms = Date.now() - t; if (ms >= 1000) console.log(`deck: 기동 ${label} ${ms}ms (프로세스 시작 후 ${Math.round(process.uptime() * 1000)}ms)`); }); };
   // before anything connects out: a 230 ms IPv4 handshake must not fall back to IPv6 (netDefaults.ts)
   setNetDefaults();
   const cfg = o.cfg ?? loadConfig();
@@ -183,6 +186,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
   const cleanup: Array<() => void> = [];
   try {
     await lock.update({ addresses, port });
+    writeLoginMarker(cfg.configDir, null); // a login window of the previous process died with it
     // S5: detached children (grok) are recorded; after a crash (stale lock taken over) the previous server's are reaped.
     const runDir = path.join(cfg.configDir, 'run');
     const children = ChildRegistry.open(path.join(runDir, 'children.json'));
@@ -232,7 +236,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     const tasks = new TaskRegistry(path.join(cfg.configDir, 'tasks.json'));
     const pushSubs = new SubscriptionStore(cfg.pushSubscriptionsFile);
     // Codex rollouts (~1000 files) are read after listening; the sidebar is told when they are in.
-    await Promise.all([holders.refresh().then(() => index.refresh({ codexInBackground: true })), store.load(), pins.load(), sessionIcons.load(), settings.load(), pushSubs.load(), tasks.load(), memory.load()]);
+    await Promise.all([lap('세션 목록(index)', holders.refresh().then(() => index.refresh({ codexInBackground: true }))), lap('상태 저장소(store)', store.load()), pins.load(), sessionIcons.load(), settings.load(), pushSubs.load(), tasks.load(), memory.load()]);
     const commands = new SlashCommandCache();
     const search = new TranscriptSearch({ sessions: () => index.projects(store.codexEntries(), { all: true }).flatMap((p) => p.sessions) });
     // /api/file never previews deck's own config (token, VAPID key, push subscriptions), even with the cwd at ~.
@@ -253,7 +257,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     usageHistory.start();
     cleanup.push(() => usageHistory.stop());
     const attachments = new AttachmentStore(cfg.attachmentsDir);
-    await attachments.init();
+    await lap('첨부 정리(attachments)', attachments.init());
     attachments.startPurgeTimer();
     cleanup.push(() => attachments.stop());
     // Fork backups (SessionFork) and the 삭제 trash (SessionTrash) live in each profile's config dir; only deck-named, expired entries go.
@@ -426,9 +430,9 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       titleOf,
     });
     cleanup.push(() => commander.dispose());
-    await events.load();
+    await lap('이벤트(events)', events.load());
     const updates = new ServerUpdateWatch({ root: cfg.repoRoot, startedAt, version: packageVersion() });
-    await updates.start();
+    await lap('업데이트 감시(updates)', updates.start());
     // Bound once installGracefulShutdown has run (after listening).
     let restartCtl: ReturnType<typeof installGracefulShutdown> = { draining: () => false, request: () => {}, force: () => false };
     const serverUpdate: ServerUpdateDeps = { check: () => updates.check(), supervised: supervisionCheck({ supervisor: cfg.supervisor, pidFile: path.join(cfg.configDir, 'relaunch.pid') }), draining: () => restartCtl.draining(), activeTurns: () => ws.activeTurns(), restart: () => restartCtl.request('UI 재시작'), forceRestart: () => restartCtl.force('UI 강제 재시작') };
@@ -437,6 +441,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       accounts, home: cfg.home,
       bins: { claude: cfg.claudeBin.ok ? cfg.claudeBin.bin : null, codex: cfg.codexBin, grok: cfg.grokBin, gemini: cfg.geminiBin },
       spawn: openAuthPty, baseEnv: process.env,
+      onActive: (seat) => writeLoginMarker(cfg.configDir, seat),
       // A finished device login should show subscription usage without waiting out the auth backoff or restarting.
       onExit: (seat, code) => {
         if ((seat === 'x1' || seat === 'x2') && code === 0) grokBilling[seat]?.nudge();
@@ -539,7 +544,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       edgeVc: createEdgeVc({ account: binanceAccount, coins: createCoinMetaService({ http: coinMetaFetch, store: coinMetaFileStore() }), fetchJson: poolFetchJson(egress, fetchEntryJson), stateDir: entryStateDir }),
       risk: createRiskService({ account: binanceAccount, entry: entryPlan, stateDir: entryStateDir }),
       // 포지션 코칭: the same cached account view + public FDV (CoinGecko, allowlist) + public closed 4h candles + the SR snapshot.
-      binanceCoach: await createBinanceCoachLive({ account: binanceAccount, sr: tradingSr, configDir: cfg.configDir, marketFetch: poolFetchLike(egress) }),
+      binanceCoach: await lap('바이낸스 코치', createBinanceCoachLive({ account: binanceAccount, sr: tradingSr, configDir: cfg.configDir, marketFetch: poolFetchLike(egress) })),
       lab: createLabService({ fetchJson: fetchLabJson }),
       // NEXUS 시스템 · AWS 수집기/노드: the manual producer's local sanitized snapshot (DECK_AWS_HEALTH_SNAPSHOT overrides the file); read-only, no SSH/S3.
       awsHealth: createAwsHealthService({ file: process.env.DECK_AWS_HEALTH_SNAPSHOT || DEFAULT_AWS_HEALTH_FILE(cfg.home) }),
