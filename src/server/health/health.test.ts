@@ -327,6 +327,9 @@ describe('probe helpers', () => {
     expect(await drainingSince(q)).toBeNull();
     await log([{ ts: '2026-11-16T04:30:11.708Z', ev: 'served', pid: 2 }, { ts: '2026-11-16T05:00:00.000Z', ev: 'request' }, { ts: '2026-11-16T05:01:00.000Z', ev: 'signal', pid: 2 }]);
     expect(await drainingSince(q)).toBe(Date.parse('2026-11-16T05:01:00.000Z'));
+    // the signalled pid still serves: under way; another pid serves: the restart is done, served or not in the log yet
+    expect(await drainingSince(q, 2)).toBe(Date.parse('2026-11-16T05:01:00.000Z'));
+    expect(await drainingSince(q, 3)).toBeNull();
   });
   it('redacts token-like runs', () => {
     expect(redactLine(`cookie ${'a'.repeat(64)} x`)).toBe('cookie … x');

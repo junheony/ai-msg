@@ -96,7 +96,7 @@ export async function journal5(unit: string): Promise<Facts['aimsg']['journal']>
 }
 
 /** The queue's pending.json, and a restart already signalled (SIGUSR2 drain) whose new process has not served yet. */
-async function deployPending(home: string): Promise<Facts['deploy']> {
+async function deployPending(home: string, pid: number | null): Promise<Facts['deploy']> {
   const q = path.join(home, '.msg', 'deploy-queue');
   let pending: DeployRequest[];
   try {
@@ -106,17 +106,21 @@ async function deployPending(home: string): Promise<Facts['deploy']> {
   } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return null; pending = []; }
   const st = JSON.parse(await fs.readFile(path.join(q, 'state.json'), 'utf8').catch(() => '{}')) as { lastSignalAt?: number };
   const applyAt = scheduleOf(pending, { lastSignalAt: typeof st.lastSignalAt === 'number' ? st.lastSignalAt : 0, signalPid: null }, Date.now()).applyAt;
-  return { pending, drainingSince: await drainingSince(q), applyAt };
+  return { pending, drainingSince: await drainingSince(q, pid), applyAt };
 }
 
-/** The last `signal` with no `served` after it (log.jsonl tail): a restart is under way since then. */
-export async function drainingSince(queueDir: string): Promise<number | null> {
+/**
+ * The last `signal` with no `served` after it (log.jsonl tail): a restart is under way since then — unless ai-msg already
+ * runs under another pid than the one signalled. The queue writes `served` only at its next flush (12-minute batches), so
+ * without the pid a finished restart read as 진행 중 until the next deploy and held every action (11-16 15:03 → 15:20+).
+ */
+export async function drainingSince(queueDir: string, pid: number | null = null): Promise<number | null> {
   try {
     const lines = (await fs.readFile(path.join(queueDir, 'log.jsonl'), 'utf8')).trim().split('\n').slice(-50).reverse();
     for (const l of lines) {
-      const e = JSON.parse(l) as { ev?: string; ts?: string };
+      const e = JSON.parse(l) as { ev?: string; ts?: string; pid?: number };
       if (e.ev === 'served') return null;
-      if (e.ev === 'signal') return Date.parse(e.ts ?? '') || null;
+      if (e.ev === 'signal') return pid && typeof e.pid === 'number' && e.pid !== pid ? null : Date.parse(e.ts ?? '') || null;
     }
   } catch { /* no log: nothing under way */ }
   return null;
@@ -183,7 +187,7 @@ export async function probe(o: ProbeOpts): Promise<Probed> {
   const [state, runs, fd, rss, jr, dep, tj, dk, tm] = await Promise.all([
     o.data === false ? SKIP : get(`${base}/api/hub/ctl/state`, 25_000, h), o.data === false ? SKIP : get(`${base}/api/hub/ctl/runs`, 25_000, h),
     sd.pid ? fdCount(sd.pid) : null, sd.pid ? rssKb(sd.pid) : null,
-    journal5(unit), deployPending(o.home), timedOutJobs(o.home, now()), disk(o.home), timers(),
+    journal5(unit), deployPending(o.home, sd.pid || null), timedOutJobs(o.home, now()), disk(o.home), timers(),
   ]);
   const data = (r: typeof state, pick: (j: Record<string, unknown>) => unknown): DataFact => ({ status: r.status, ms: r.ms, ...(r.err ? { err: r.err } : {}), count: ok(r.status) ? countOf(r.body, pick) : null, ...(o.data === false ? { skipped: true } : {}) });
   let ctlState: unknown = null;
