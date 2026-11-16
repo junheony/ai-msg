@@ -2,7 +2,8 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { TabHead } from './HudParts';
 import { ringStateOf } from './hud';
 import './hud.css';
-import { FOCUS_MODES, QuantLoopLog, QuantNext, TabTop } from './controls/TabNext';
+import { FOCUS_MODES, QuantLoopLog, QuantLoopTicker, QuantNext, TabTop } from './controls/TabNext';
+import { FriendCards } from './QuantFriends';
 import type { TabFocusFacts } from './controls/TabFocus';
 import { QuantHero } from './QuantHero';
 import type { HubAlert, HubKpi, HubMode, HubModeId, HubSection, HubState, NexusHome as NexusHomeT, NexusPanel } from '../../shared/hub-types';
@@ -525,8 +526,10 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
   const liveSec = sections.find((x): x is Extract<HubSection, { kind: 'live' }> => x.kind === 'live');
   // 개편 (owner 2026-11-15): 실계좌 머리(결론 · 오늘/누적 손익 큰 숫자) → 정하실 일 한 장 → 승인함 → 다음 할 일(접힘) → 친구 봇 → 모의·이벤트 → 루프 기록.
   const quantLead = quantAlertsLate && mode && (liveSec
-    ? <QuantHero s={liveSec} />
+    ? <QuantHero s={liveSec} at={generatedAt} onRefresh={onRefresh} loading={loading} />
     : <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} compact />);
+  // QUANT 머리에 갱신 시각 · 새로고침 버튼이 있으면 헤더의 같은 것(마지막 활동 · 새로고침)은 그리지 않는다 (같은 것을 두 번 보이지 않게).
+  const heroStamp = !!quantLead && !!liveSec && reportId === null;
   // 루프 기록은 「지난 자료」(또는 에이전트 「진행 기록」) 바로 위, 없으면 맨 끝: 모의·이벤트 다음.
   const quantLogAt = quantAlertsLate ? ((i) => (i < 0 ? sections.length : i))(sections.findIndex((x) => /^(진행 기록|지난 자료)/.test(x.title))) : -1;
   const attention = (m: NonNullable<typeof mode>) => (
@@ -578,8 +581,9 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
       {kpis.length > 0 && !focusTab && <div className="kpis" data-testid="hub-kpis">{kpis.map((k, i) => <Kpi key={i} k={k} />)}</div>}
       {/* QUANT: the fee event and the friend bots lead; 주의 comes after them and only when there is something to flag */}
       {mode && !quantAlertsLate && attention(mode)}
-      {mode && sections.map((s, i) => isLiveSec(s) ? null : <Fragment key={sectionKeys[i]}>{i === quantLogAt && <QuantLoopLog mode={modeKey} />}<SectionView s={focusTab ? { ...s, open: false } : s} name={mode.name} static={false} />{quantAlertsLate && i === 1 && mode.alerts.length > 0 && attention(mode)}</Fragment>)}
+      {mode && sections.map((s, i) => isLiveSec(s) ? null : <Fragment key={sectionKeys[i]}>{i === quantLogAt && <QuantLoopLog mode={modeKey} />}{quantAlertsLate && s.kind === 'table' && s.bots ? <FriendCards b={s.bots} note={s.note} /> : <SectionView s={focusTab ? { ...s, open: false } : s} name={mode.name} static={false} />}{quantAlertsLate && i === 1 && mode.alerts.length > 0 && attention(mode)}</Fragment>)}
       {mode && quantLogAt === sections.length && <QuantLoopLog mode={modeKey} />}
+      {quantAlertsLate && <QuantLoopTicker mode={modeKey} />}
       {mode && !mode.page && Object.keys(mode.metrics).length > 0 && <SectionView s={{ kind: 'kv', title: '지표', open: true, rows: Object.entries(mode.metrics).map(([k, v]) => [k, metricText(v)]) }} name={mode.name} static={false} />}
       {mode && !mode.page && mode.links.filter((l) => !l.embed).map((l) => <SectionView key={l.href} s={{ kind: 'raw', title: l.label, href: l.href }} name={mode.name} static={false} />)}
     </>
@@ -591,14 +595,14 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
         <h1>{view === 'x' ? 'X' : view === 'telegram' ? 'Telegram' : mode?.name ?? def.label}</h1>
         {mode && <StatePill state={head ? head.state : mode.state} label={head ? undefined : mode.stateLabel} />}
         {head ? <span className="hub-tag">Shorts 공장</span> : mode?.tag && !studio && !(trading && !/LIVE/.test(mode.tag)) && <span className={`hub-tag${mode.id === 'quant' && /LIVE/.test(mode.tag) ? ' live' : ''}`} title={ownerText(plain(mode.tag))}>{ownerText(plain(mode.tag))}</span>}
-        <span className="meta">{head ? '갱신' : '마지막 활동'} {relTime(head ? head.lastActivity : mode?.lastActivity, now)}</span>
+        {!heroStamp && <span className="meta">{head ? '갱신' : '마지막 활동'} {relTime(head ? head.lastActivity : mode?.lastActivity, now)}</span>}
         {head && <SourceStatus sources={head.sources.map((x) => ({ name: x.name, ok: x.ok, detail: x.label }))} />}
         {!head && !studio && !yapping && mode && mode.sources.length > 0 && <SourceStatus sources={mode.sources.map((x) => ({ name: trading ? tradingSourceName(x.name) : x.name, ok: x.ok, off: x.off, detail: x.off ? (x.error ?? '꺼짐') : x.ok ? (x.ms ? `${x.ms}ms` : '') : trading ? saidError(x.error) : (x.error ?? '오류') }))} note={mode.sourceNote} />}
         {nexus && mode?.nexus && <NexusHeadPills head={mode.nexus.head} ts={mode.nexus.ts} now={now} />}
         <span className="ph-end">
           {acts ? <ModeActions mode={modeKey} place="head" /> : <span className="pill">읽기 전용</span>}
-          {/* The Trading room has no control anywhere, the header included: its feeds poll on their own (60 s), so the
-              only thing left of the button there is a passive "loading" word while the status is being read. */}
+          {/* The Trading room has no order/key/live control: its feeds poll on their own (60 s). Its header keeps only the
+              read-again icon (목업 2차, 2026-11-16) and a passive "loading" word while the status is being read. */}
           {trading
             ? <>
               {loading && <span className="pill tr-loading" role="status">불러오는 중…</span>}
@@ -606,7 +610,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
               {generatedAt && <time className="tr-stamp num" dateTime={generatedAt} data-testid="tr-stamp">{kstHm(generatedAt)}</time>}
               <button type="button" className="tr-refresh" onClick={onRefresh} disabled={loading} aria-label="지금 새로고침" title="지금 새로고침" data-testid="tr-refresh"><ReloadIcon /></button>
             </>
-            : <button type="button" className="pill btn" onClick={onRefresh} disabled={loading} aria-label="지금 새로고침"><ReloadIcon /> <span className="pill-label">{loading ? '불러오는 중…' : '새로고침'}</span></button>}
+            : !heroStamp && <button type="button" className="pill btn" onClick={onRefresh} disabled={loading} aria-label="지금 새로고침"><ReloadIcon /> <span className="pill-label">{loading ? '불러오는 중…' : '새로고침'}</span></button>}
         </span>
       </header>
       {trading && (

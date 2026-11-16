@@ -44,8 +44,11 @@ describe('HubPage template', () => {
     const bots = { kind: 'table' as const, title: '친구 봇 현황', open: true, columns: ['봇', '거래소', '어제 순익'], rows: [['a', 'b', '+1']], subs: { 2: 'OTC·입금 제외, 계좌 전체' } };
     render(<HubPage modeKey={'quant' as never} mode={{ ...base, id: 'quant' as const, alerts: [], page: { headline: '실계좌 Han 오늘 +119원', decision: '정하실 일 없음', kpis: [], sections: [live, sim, bots] as never } }} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} {...quiet} />);
     const lead = screen.getByTestId('hub-lead');
-    expect(lead.textContent).toContain('현재 전략');
-    expect(lead.textContent).toContain('중간가 양쪽 지정가');
+    expect(screen.getByTestId('live-strategy').textContent).toContain('전략중간가 양쪽 지정가');
+    // 갱신 시각 · 새로고침은 머리 첫 줄 오른쪽 끝에 한 번만 — 헤더의 「마지막 활동」 · 새로고침 알약은 그리지 않는다
+    expect(screen.getAllByRole('button', { name: '지금 새로고침' })).toHaveLength(1);
+    expect(lead.contains(screen.getByRole('button', { name: '지금 새로고침' }))).toBe(true);
+    expect(document.querySelector('.ph')!.textContent).not.toContain('마지막 활동');
     expect(lead.textContent).not.toContain('다음 결정');
     expect(screen.getAllByTestId('live-strategy')).toHaveLength(1); // not repeated inside the card
     expect(document.querySelectorAll('.lv-concl')).toHaveLength(0);
@@ -54,8 +57,21 @@ describe('HubPage template', () => {
     expect(g.hasAttribute('open')).toBe(false);
     expect(document.querySelector('.th-sub')!.textContent).toBe('OTC·입금 제외, 계좌 전체');
   });
+  it('QUANT: 친구 봇 표에 카드 자료(bots)가 있으면 카드만 그린다 — 같은 봇을 표와 카드로 두 번 보이지 않게', () => {
+    const base = mode('ops');
+    const row = { label: 'a봇', exchange: '빗썸', n7: 300, y: 10, syms: 'BTC', seen: '—', days: [100, 200] };
+    const bots = { kind: 'table' as const, title: '친구 봇 2개 · 7일 합계 +500원', open: true, columns: ['봇', '7일'], rows: [['a봇', '+300원'], ['b봇', '+200원'], ['합계', '+500원']], sum: [2],
+      bots: { period: '7일', range: '11-09~11-15', total: 500, rows: [row, { ...row, label: 'b봇', n7: 200 }], check: { ok: true, total: 500, rowSum: 500, diff: 0 } } };
+    render(<HubPage modeKey={'quant' as never} mode={{ ...base, id: 'quant' as const, alerts: [], page: { headline: 'x', decision: '정하실 일 없음', kpis: [], sections: [bots] as never } }} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} {...quiet} />);
+    expect(screen.getByTestId('qf-total').textContent).toBe('+500원');
+    expect(screen.getAllByTestId('qf-bot')).toHaveLength(2);
+    expect(document.querySelector('table')).toBeNull();
+    expect(document.body.textContent!.split('a봇').length - 1).toBe(1);
+  });
   it('leads with the headline and the decision, then the KPIs and 주의', () => {
     page('ops');
+    expect(screen.getAllByRole('button', { name: '지금 새로고침' })).toHaveLength(1); // QUANT 밖은 헤더 새로고침 그대로
+    expect(document.querySelector('.ph')!.textContent).toContain('마지막 활동');
     const lead = screen.getByTestId('hub-lead');
     expect(lead.className).toContain('warn');
     expect(lead.textContent).toContain('프린터 4대 중 3대 가동 · sub1 정지');

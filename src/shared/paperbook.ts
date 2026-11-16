@@ -44,6 +44,7 @@ export interface CardEval {
   realizedR: number | null; costR: number | null; fundingR: number | null;
   /** Last 5m candle open this was computed through. */ through: number;
   /** Filled on a candle that opened before the card existed (only under the old rules, scorecard.ts). */ beforeCard?: true;
+  /** Still open: the last candle's close and when it closed (the scorecard's 미확정 포함 count; the book never reads it). */ markPx?: number; markAt?: number;
 }
 
 /** Shown on a 타점 card: the re-check, read only (never written back into entry-frozen.json). */
@@ -73,8 +74,9 @@ export interface BookView {
  * 보정 전후 성적표 rows (hub/scorecard.ts): before = old rules · noFlag = without the 23 소급 의심 · closeFix = + close-type at
  * the trigger close · v2 = the book's rules. 종가형 진입 비교 (2026-11-15 v3), same cards: v2 is (a) 확정 종가 진입 ·
  * retest = (b) a limit at the zone on the next 4H bar · zoneOnly = (c) close-type cards off (limit cards only).
+ * nextOpen (측정 줄, 2026-11-16) = (a) bought at the open of the first 5m candle after the confirming close instead.
  */
-export type ScoreRowKey = 'before' | 'noFlag' | 'closeFix' | 'v2' | 'retest' | 'zoneOnly' | 'withTrend';
+export type ScoreRowKey = 'before' | 'noFlag' | 'closeFix' | 'v2' | 'nextOpen' | 'retest' | 'zoneOnly' | 'withTrend';
 export interface ScoreRow {
   key: ScoreRowKey; /** Closed trades (one card = one trade). */ n: number; wins: number; winRate: number | null;
   /** Mean price move in R, before costs and funding. */ avgR: number | null;
@@ -85,6 +87,15 @@ export interface ScoreRow {
   /** Cards of the set this row still waits for (② before every close card has its re-entry result): the row is empty till 0. */ pending?: number;
   /** withTrend: cards of the set whose trend flag is unknown (stored before the flag existed) — left out of the row. */ unknown?: number;
 }
+/** 미확정 포함 (검열 편향, 2026-11-16): closed trades plus the ones still open at their last price. */
+export interface OpenCount {
+  /** closed + open (the trades in `evR`). */ n: number; closed: number; open: number; /** Open, no price yet (not in `evR`). */ unmarked: number;
+  evR: number | null; /** Cards the rule set has not run yet: the count waits (empty) till 0. */ pending?: number;
+}
+/** The KST day the scorecard also shows without (2026-11-14 carried the sample: 11-14 빼면 v2 −0.31R → +0.07R). */
+export const EXCLUDED_DAY = '2026-11-14';
+/** One close-type rule counted three ways (scorecard.ts compareRow): as its row, with the open trades, without EXCLUDED_DAY's fills. */
+export interface CompareRow { key: 'v2' | 'nextOpen'; day: string; final: ScoreRow; withOpen: OpenCount; noDay: ScoreRow }
 /**
  * 선별 후보 '추세 역행 뺌' — registered 2026-11-15 (paperbook-edge-up job) BEFORE its forward sample exists. It was named
  * after looking at all 231 trades (+1.27R over 87), so its "out of sample" +0.80R (52 trades, blocks 2–4, against −0.31R) is
@@ -95,12 +106,27 @@ export interface ScoreRow {
  * rise against a falling BTC), so the offline judge also reports BTC's 4H trend per trade and says "downtrend only" when it
  * never left down. Judge ONCE when `ready` (no daily re-testing): adopt only if the 4H-block bootstrap 5% lower bound of
  * (withTrend EV − v2 EV) and of withTrend EV, both from the same resampled blocks, are > 0.
+ * 학습 라벨 누수 막기 (2026-11-16, 트레이딩룸 결정 — hub/purgedSplit.ts): the test is whole 4H blocks (UTC-aligned, by card
+ * time) from the first one that starts at/after `since` (`testFrom` = 2026-11-15 16:00 UTC = 11-16 01:00 KST); the block
+ * that straddles `since` is never split — its later cards are `gap`, its earlier ones embargoed. What may be learned from
+ * (the rule's own naming, any re-selection the judge does) is only the trades before `since` whose result was known when
+ * the test started (closed at/before `testFrom`); a 4H block with any trade still open then is purged whole, and the
+ * `embargoMs` before `testFrom` is not learned from. The judge also reports the test with the trades still open at their
+ * last price (`withOpen`) next to the finished ones — a rule that only looks good on what has finished is not adopted.
  */
-export const WITH_TREND_REG = { since: Date.UTC(2026, 10, 15, 15, 0), minTrades: 30, minLongs: 10, minBlocks: 20, minDays: 5 } as const;
-export interface WithTrendCheck { since: number; v2: ScoreRow; withTrend: ScoreRow; longs: number; /** Different 4H blocks (by card time) of the with-trend trades. */ blocks: number; /** Different KST days of them. */ days: number; ready: boolean }
+export const WITH_TREND_REG = { since: Date.UTC(2026, 10, 15, 15, 0), minTrades: 30, minLongs: 10, minBlocks: 20, minDays: 5, embargoMs: 4 * 3_600_000 } as const;
+export interface WithTrendCheck {
+  since: number; /** The test's first 4H block (purgedSplit). */ testFrom?: number; /** Cards between `since` and `testFrom`: neither learned from nor judged. */ gap?: number;
+  v2: ScoreRow; withTrend: ScoreRow; longs: number; /** Different 4H blocks (by card time) of the with-trend trades. */ blocks: number; /** Different KST days of them. */ days: number; ready: boolean;
+  /** The test with the trades still open at their last price (검열 편향). */ withOpen?: { v2: OpenCount; withTrend: OpenCount };
+  /** What the rule was named on, label-safe: before `since`, results known at `testFrom`; `purged` / `embargoed` trades left out. */ learn?: ScoreRow & { purged: number; embargoed: number };
+  /** The split rule's version (scorecard.ts FORWARD_RULE). */ rule?: string;
+  /** The same two rows as counted before 2026-11-16 (from `since` itself, the straddling block's later cards in): shown next to the new cut. */ asBefore?: { v2: ScoreRow; withTrend: ScoreRow };
+}
 export interface Scorecard {
   /** Cards behind the book. */ total: number; /** Cards every rule set has finished: every row is over these. */ scored: number; /** Of `scored`, marked 소급 의심. */ flagged: number; rows: ScoreRow[];
   /** The pre-registered forward check of the withTrend row (cards made after its registration only). */ withTrendCheck?: WithTrendCheck;
+  /** ① and ①′ (next 5m open) counted with the open trades and without EXCLUDED_DAY (2026-11-16). */ compare?: CompareRow[];
 }
 
 /** `GET /api/hub/entry/paper`. `live` = cards created after the book started; `replay` = older cards run back (never mixed). */

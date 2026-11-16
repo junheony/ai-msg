@@ -190,7 +190,31 @@ describe('모의장부 v2 — the scorecard catch-up', () => {
     expect(Object.keys(v).sort()).toEqual([cardId(a), cardId(b)].sort());
     const sc = (await svc.snapshot()).scorecard!;
     expect(sc).toMatchObject({ total: 2, scored: 2 });
-    expect(sc.rows.map((r) => r.n)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(sc.rows.map((r) => r.n)).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+  });
+  it('측정 줄 ①′ catch-up (2026-11-16): a close card owed only its next-open result gets it; the book\'s final result is not run again or rewritten', async () => {
+    const S = Date.UTC(2026, 10, 10, 0);
+    const dir = await mkdtemp(path.join(tmpdir(), 'pb-'));
+    const s = { key: 'Y:LONG:S100', sym: 'Y', dir: 'LONG', tf: '4h', triggerType: 'close_reclaim', createdAt: S + 60_000, signalBarClose: S, expiresAt: S + 6 * FOUR_H_MS, entry: 100, sl: 95, t1: 115, t2: null, status: 'pending' } as unknown as FrozenSetup;
+    const id = cardId(s), t = S + 40 * FOUR_H_MS;
+    // a stored final book result the candles below would NOT give (they never reach 115): kept as is
+    const v2 = { id, outcome: 'target', final: true, fillAt: S + FOUR_H_MS, fillPx: 101, netR: 2.6, exitAt: S + 2 * FOUR_H_MS, exitPx: 115, realizedR: 2.5, costR: 0.03, fundingR: 0, through: S + 2 * FOUR_H_MS, funded: true };
+    const fin = (o: string) => ({ id, outcome: o, final: true, fillAt: null, fillPx: null, netR: null, exitAt: null, exitPx: null, realizedR: null, costR: null, fundingR: null, through: 0 });
+    await writeFile(path.join(dir, 'book.json'), JSON.stringify({ v: 1, startedAt: t }));
+    await writeFile(path.join(dir, 'evals.json'), JSON.stringify({ [id]: v2 }));
+    await writeFile(path.join(dir, 'variants.json'), JSON.stringify({ [id]: { old: fin('no_fill'), closeFix: fin('no_fill'), retest: fin('no_fill') } }));
+    const fetchJson = async (u: string) => { const q = new URL(u); if (!q.pathname.endsWith('klines')) return []; const from = Number(q.searchParams.get('startTime')); return Array.from({ length: 1500 }, (_, i) => [from + i * M5_MS, '105', '105', '105', '105']); };
+    const svc = createPaperbookService({ dir, fetchJson, cards: async () => [s], now: () => t });
+    const before = (await svc.snapshot()).scorecard;
+    expect(before).toBeUndefined();
+    await svc.tick();
+    expect(JSON.parse(await readFile(path.join(dir, 'evals.json'), 'utf8'))[id]).toEqual(v2);
+    const v = JSON.parse(await readFile(path.join(dir, 'variants.json'), 'utf8'))[id];
+    expect(v.nextOpen).toMatchObject({ outcome: 'dropped', fillPx: 105, final: true }); // 105 next open: net R under 2
+    const sc = (await svc.snapshot()).scorecard!;
+    expect(sc.rows.find((r) => r.key === 'v2')).toMatchObject({ n: 1, evR: 2.5 });
+    expect(sc.rows.find((r) => r.key === 'nextOpen')).toMatchObject({ n: 0, dropped: 1 });
+    expect(sc.rows.find((r) => r.key === 'nextOpen')!.pending).toBeUndefined();
   });
 });
 
@@ -257,7 +281,7 @@ describe('모의장부 v3 — one card per zone, a short catch-up, one notice at
     const all = [...waiting, ...fresh];
     await writeFile(path.join(dir, 'book.json'), JSON.stringify({ v: 1, startedAt: t }));
     await writeFile(path.join(dir, 'evals.json'), JSON.stringify(Object.fromEntries(all.map((s) => [cardId(s), { ...fin, id: cardId(s) }]))));
-    await writeFile(path.join(dir, 'variants.json'), JSON.stringify(Object.fromEntries(waiting.map((s) => [cardId(s), { old: openEv(cardId(s)), closeFix: openEv(cardId(s)), retest: openEv(cardId(s)) }]))));
+    await writeFile(path.join(dir, 'variants.json'), JSON.stringify(Object.fromEntries(waiting.map((s) => [cardId(s), { old: openEv(cardId(s)), closeFix: openEv(cardId(s)), retest: openEv(cardId(s)), nextOpen: openEv(cardId(s)) }]))));
     const syms: string[] = [];
     const svc = createPaperbookService({ dir, fetchJson: async (u) => { if (u.includes('klines')) syms.push(new URL(u).searchParams.get('symbol')!); return flat(u); }, cards: async () => all, now: () => t });
     await svc.tick();

@@ -14,7 +14,12 @@
  * `backfill` lets a limit fill on candles from before the card (the old 4H engine's first bar), `closeAtZone` books a
  * close-type fill at the frozen zone price, `gate` picks the fills the net R ≥ 2 check applies to. `retest` (종가형 비교,
  * 2026-11-15 v3) does not buy the confirming 4H close: it places a limit at the zone price for the next 4H bar only (no fill
- * by then = no_fill); the fill candle may stop it like any limit.
+ * by then = no_fill); the fill candle may stop it like any limit. `nextOpen` (측정 줄, 2026-11-16) keeps ① but books the
+ * fill at the open of the first 5m candle after the confirming close — the first price one could really buy at once the
+ * close is known; the gate is read from that price and that candle may stop it but not reach the target (as a limit fill).
+ *
+ * `markPx` / `markAt` (2026-11-16, 검열 편향): a trade still open at the data's end carries the last candle's close, so the
+ * scorecard can count it at that price next to the closed ones. Read by nothing in the book.
  */
 import type { FrozenDir } from '../../shared/entry-plan';
 import { COST_V2, MIN_NET_R_V2, netRv2, type CardEval, type CardInput } from '../../shared/paperbook';
@@ -32,7 +37,7 @@ export const holdEnd = (c: Pick<CardInput, 'signalBarClose'>): number => c.signa
 export const cardHorizon = holdEnd;
 
 /** `gate`: which fills the net R ≥ 2 check applies to — every fill, close-type fills only, or none. */
-export interface EvalRules { backfill: boolean; closeAtZone: boolean; gate: 'all' | 'close' | 'none'; retest?: boolean }
+export interface EvalRules { backfill: boolean; closeAtZone: boolean; gate: 'all' | 'close' | 'none'; retest?: boolean; nextOpen?: boolean }
 /** The corrected rules (the book's). */
 export const RULES_V2: EvalRules = { backfill: false, closeAtZone: false, gate: 'all' };
 /** The rules the 4H engine used before 2026-11-15 (the gate ran once, at the freeze, on the zone price). */
@@ -41,6 +46,8 @@ export const RULES_OLD: EvalRules = { backfill: true, closeAtZone: true, gate: '
 export const RULES_CLOSE_FIX: EvalRules = { backfill: true, closeAtZone: false, gate: 'close' };
 /** The book's rules, but a confirmed close-type card re-enters with a limit at the zone on the next 4H bar (종가형 비교 (b)). */
 export const RULES_RETEST: EvalRules = { ...RULES_V2, retest: true };
+/** The book's rules, but a confirmed close-type card fills at the open of the first 5m candle after that close (측정 줄 ①′). */
+export const RULES_NEXT_OPEN: EvalRules = { ...RULES_V2, nextOpen: true };
 
 const sign = (dir: FrozenDir): 1 | -1 => (dir === 'LONG' ? 1 : -1);
 const hitStop = (dir: FrozenDir, h: number, l: number, sl: number): boolean => (dir === 'LONG' ? l <= sl : h >= sl);
@@ -65,6 +72,8 @@ export function evaluateCard(c: CardInput, m5: readonly M5[], now: number, fundi
   const end = holdEnd(c);
   let fillOpen = -1; // open of the candle the limit filled in (it may stop but not reach the target)
   let armedUntil = -1; // rules.retest: the re-entry limit is live on candles opened before this
+  let nextAt = -1; // rules.nextOpen: the confirming close; the first candle opened at/after it fills at its open
+  let last: M5 | null = null;
   const close = (at: number, px: number, outcome: CardEval['outcome']) => {
     out.exitAt = at; out.exitPx = px; out.outcome = outcome;
     Object.assign(out, realized(c.dir, out.fillPx!, c.sl, px, out.fillAt!, at, funding));
@@ -84,6 +93,14 @@ export function evaluateCard(c: CardInput, m5: readonly M5[], now: number, fundi
     const closeAt = open + M5_MS;
     out.through = open;
     const fourHClose = closeAt % FOUR_H_MS === 0;
+    last = [open, o, h, l, cl];
+    if (out.outcome === 'waiting' && nextAt > 0) {
+      if (!fill(open, o)) return out;
+      fillOpen = open;
+      if (hitStop(c.dir, h, l, c.sl)) { close(closeAt, c.sl, 'stop'); return out; }
+      if (closeAt >= end) { close(closeAt, cl, 'timeout'); return out; }
+      continue;
+    }
     if (out.outcome === 'waiting') {
       if (armedUntil > 0) {
         if (open >= armedUntil) { out.outcome = 'no_fill'; out.final = true; return out; }
@@ -108,6 +125,7 @@ export function evaluateCard(c: CardInput, m5: readonly M5[], now: number, fundi
         if (c.dir === 'LONG' ? cl < c.sl : cl > c.sl) { out.outcome = 'invalidated'; out.exitAt = closeAt; out.final = true; return out; }
         if (c.triggerType !== 'zone_touch' && armedUntil < 0 && (c.dir === 'LONG' ? cl > c.entry : cl < c.entry)) {
           if (rules.retest) { armedUntil = Math.min(closeAt + FOUR_H_MS, end); continue; }
+          if (rules.nextOpen) { nextAt = closeAt; continue; }
           if (!fill(closeAt, rules.closeAtZone ? c.entry : cl)) return out;
           continue; // a close fill starts on the next candle
         }
@@ -123,6 +141,7 @@ export function evaluateCard(c: CardInput, m5: readonly M5[], now: number, fundi
   // no more candles: final only when the data reached past the point where nothing can change
   const until = Math.max(c.expiresAt, armedUntil);
   if (out.outcome === 'waiting' && now >= until && out.through + M5_MS >= until) { out.outcome = 'no_fill'; out.final = true; }
+  if (out.outcome === 'open' && last && last[0] + M5_MS > out.fillAt!) { out.markAt = last[0] + M5_MS; out.markPx = last[4]; }
   return out;
 }
 

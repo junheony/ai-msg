@@ -3,7 +3,7 @@
  * read-only files, read-only `systemctl --user show`), formatting helpers, and the page-model builders.
  * Nothing here can run, trigger or change anything; nothing named like a secret ever leaves `stripSecrets`.
  */
-import type { HubAlert, HubCardItem, HubChartSeries, HubImage, HubKpi, HubLevel, HubLink, HubMode, HubModeId, HubPage, HubSection, HubSource, HubStep } from '../../shared/hub-types';
+import type { HubAlert, HubCardItem, HubChartSeries, HubFriendCards, HubImage, HubKpi, HubLevel, HubLink, HubMode, HubModeId, HubPage, HubSection, HubSource, HubStep } from '../../shared/hub-types';
 import { NEXUS_PROXY_PREFIX } from '../../shared/nexus-native';
 
 export const HUB_CACHE_MS = 15_000;
@@ -388,7 +388,7 @@ export const UNIT_STATE_KO: Record<UnitInfo['active'], string> = { active: 'к∞Ал
 export const kpi = (label: string, value: string, extra: Omit<HubKpi, 'label' | 'value'> = {}): HubKpi => ({ label, value, ...extra });
 export const sec = {
   kv: (title: string, rows: [string, string][], o: { note?: string; open?: boolean } = {}): HubSection => ({ kind: 'kv', title, rows, ...o }),
-  table: (title: string, columns: string[], rows: string[][], o: { note?: string; lead?: string; open?: boolean; num?: number[]; wrap?: number[]; fold?: number[]; sum?: number[]; strong?: number[]; tips?: Record<number, string>; subs?: Record<number, string> } = {}): HubSection => ({ kind: 'table', title, columns, rows, ...o }),
+  table: (title: string, columns: string[], rows: string[][], o: { note?: string; lead?: string; open?: boolean; num?: number[]; wrap?: number[]; fold?: number[]; sum?: number[]; strong?: number[]; tips?: Record<number, string>; subs?: Record<number, string>; bots?: HubFriendCards } = {}): HubSection => ({ kind: 'table', title, columns, rows, ...o }),
   cards: (title: string, items: HubCardItem[], o: { note?: string; open?: boolean; cols?: 2 | 3 } = {}): HubSection => ({ kind: 'cards', title, items, ...o }),
   chart: (title: string, x: string[], series: HubChartSeries[], o: { note?: string; open?: boolean; unit?: string; zero?: boolean; ymin?: number } = {}): HubSection => ({ kind: 'chart', title, x, series, ...o }),
   steps: (title: string, items: HubStep[], o: { note?: string; open?: boolean } = {}): HubSection => ({ kind: 'steps', title, items, ...o }),

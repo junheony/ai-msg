@@ -83,9 +83,14 @@ export interface HubStep { label: string; state: 'done' | 'active' | 'todo' | 'b
 export interface HubImage { src: string; label: string; /** Opens this (the video, the full image) in a new tab. */ href?: string; kind?: 'image' | 'video' | 'html' }
 
 /** A drill-down block. `open` = shown expanded; everything else starts collapsed. */
+/** 친구 봇 카드 한 장: 7일 순익(n7)과 그 7일의 날짜별 순익(days, 오래된 것부터, 기록 없는 날 null). */
+export interface HubFriendBot { label: string; exchange: string; n7: number | null; y: number | null; syms: string; seen: string; days: (number | null)[] }
+/** 제목 합계와 카드 값의 합이 같은지 (QUANT P1-Q1 2026-11-16: 제목은 어제, 카드는 7일이던 어긋남). */
+export interface HubSumCheck { ok: boolean; total: number | null; rowSum: number | null; diff: number }
+export interface HubFriendCards { /** 「7일」 */ period: string; /** 11-09~11-15 */ range: string; total: number | null; rows: HubFriendBot[]; check: HubSumCheck }
 export type HubSection =
   | { kind: 'kv'; title: string; note?: string; open?: boolean; rows: [string, string][] }
-  | { kind: 'table'; title: string; note?: string; open?: boolean; /** One summary line right above the table (e.g. totals). */ lead?: string; columns: string[]; rows: string[][]; /** Right-aligned (numeric) column indexes. */ num?: number[]; /** Columns whose text may wrap (long reasons). */ wrap?: number[]; /** Phone width only: these columns stay, the rest fold under the row and open on tap. Unset = plain table. */ fold?: number[]; /** Row indexes that are 합계 rows: bold, never folded. */ sum?: number[]; /** Key-number columns: larger bold figures. */ strong?: number[]; /** Column index → one-line hover explanation on the header. */ tips?: Record<number, string>; /** Column index → a small visible line under the header text (what the number counts). */ subs?: Record<number, string> }
+  | { kind: 'table'; title: string; note?: string; open?: boolean; /** One summary line right above the table (e.g. totals). */ lead?: string; columns: string[]; rows: string[][]; /** Right-aligned (numeric) column indexes. */ num?: number[]; /** Columns whose text may wrap (long reasons). */ wrap?: number[]; /** Phone width only: these columns stay, the rest fold under the row and open on tap. Unset = plain table. */ fold?: number[]; /** Row indexes that are 합계 rows: bold, never folded. */ sum?: number[]; /** Key-number columns: larger bold figures. */ strong?: number[]; /** Column index → one-line hover explanation on the header. */ tips?: Record<number, string>; /** Column index → a small visible line under the header text (what the number counts). */ subs?: Record<number, string>; /** QUANT 친구 봇: 같은 표를 카드(7일 순익 + 날짜별 그래프)로 그릴 재료. 제목 합계 = 카드 값의 합(check). */ bots?: HubFriendCards }
   /** Per-entity cards (계정, 프린터, 에피소드, 게임, 유닛). */
   | { kind: 'cards'; title: string; note?: string; open?: boolean; items: HubCardItem[]; /** Preferred columns on a wide screen (2 or 3). */ cols?: 2 | 3 }
   /** A time-series chart (pure SVG): x labels and series; `unit` goes on the axis/tooltip; `zero` draws the zero line. */
