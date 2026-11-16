@@ -92,7 +92,7 @@ describe('PaperbookCard 보정 전후 성적표', () => {
       expect(row.textContent).toContain(SCORE_KO[r.key]);
       expect(row.querySelectorAll('b')[0]!.textContent).toBe(String(r.n));
     }
-    expect(screen.getAllByRole('row')).toHaveLength(1 + sc.rows.length);
+    expect(within(screen.getAllByRole('table')[0]!).getAllByRole('row')).toHaveLength(1 + sc.rows.length);
     expect(screen.getByTestId('pb-sc-note').textContent).toContain(`같은 카드 ${sc.scored}장`);
     expect(screen.getByTestId('pb-sc-note').textContent).toContain('1건은 카드가 생기기 전 봉에서 체결');
   });
@@ -108,7 +108,7 @@ describe('PaperbookCard 보정 전후 성적표', () => {
   it('the 선별 후보 line is the forward check\'s own numbers, and the note counts the cards left out for no trend flag', async () => {
     const { buildScorecard } = await import('../../../server/hub/scorecard');
     const { WITH_TREND_REG } = await import('../../../shared/paperbook');
-    const at = WITH_TREND_REG.since;
+    const at = WITH_TREND_REG.since + H; // the test's first whole 4H block (purgedSplit testFrom)
     const cs = [{ ...card('a', at + H), against: false }, { ...card('b', at + H), against: true }, card('c', D)];
     const shut = (id: string, at0: number, r: number) => ({ ...ev(id, at0, at0 + H, r), fundingR: 0 });
     const e = new Map([['a', shut('a', at + 2 * H, 2)], ['b', shut('b', at + 2 * H, -1)], ['c', shut('c', D, 1)]]);
@@ -121,6 +121,26 @@ describe('PaperbookCard 보정 전후 성적표', () => {
     expect(line).toContain('4H 묶음 20개, 5일 이상');
     expect(screen.getByTestId('pb-sc-withTrend').querySelectorAll('b')[0]!.textContent).toBe('1');
     expect(screen.getByTestId('pb-sc-note').textContent).toContain('추세 표시가 저장되기 전 카드 1장을 뺐습니다');
+  });
+  it('the ①·①′ compare block shows the scorecard\'s own compare numbers (with open trades, without 11/14), and no table number twice', async () => {
+    const { buildScorecard } = await import('../../../server/hub/scorecard');
+    const d14 = Date.UTC(2026, 10, 14, 3), d15 = Date.UTC(2026, 10, 15, 3);
+    const cc = (id: string, at: number) => ({ ...card(id, at), triggerType: 'close_reclaim' as const });
+    const cs = [cc('a', d14), cc('b', d15), cc('o', d15)];
+    const shut = (id: string, at0: number, r: number) => ({ ...ev(id, at0, at0 + H, r), fundingR: 0 });
+    const open = { ...ev('o', d15 + H, null, null), markPx: 97.5, markAt: d15 + 2 * H };
+    const e = new Map<string, CardEval>([['a', shut('a', d14, 2)], ['b', shut('b', d15, -1)], ['o', open]]);
+    const sc = buildScorecard(cs, e, new Map([...e].map(([k, v]) => [k, { old: v, closeFix: v, retest: v, nextOpen: v }])), new Set());
+    render(<PaperbookCard data={{ ...resp(view([]), view([])), scorecard: sc }} error={null} />);
+    for (const r of sc.compare!) {
+      const open = screen.getByTestId(`pb-cmp-${r.key}-open`).textContent!, noday = screen.getByTestId(`pb-cmp-${r.key}-noday`).textContent!;
+      expect(open).toContain(`${r.withOpen.n}건`); expect(open).toContain(`진행 중 ${r.withOpen.open}`);
+      expect(noday).toContain(`${r.noDay.n}건`);
+    }
+    const v2 = sc.compare!.find((r) => r.key === 'v2')!;
+    expect(v2.withOpen).toMatchObject({ n: 3, closed: 2, open: 1 }); expect(v2.noDay.n).toBe(1);
+    expect(screen.getByTestId('pb-compare').textContent).toContain('11/14 빼고');
+    expect(within(screen.getByTestId('pb-compare')).queryAllByText(/^표본$/)).toHaveLength(0);
   });
   it('an older server without a scorecard shows no block', () => {
     render(<PaperbookCard data={resp(view([]), view([]))} error={null} />);

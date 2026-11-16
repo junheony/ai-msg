@@ -19,7 +19,7 @@ import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { FrozenSetup } from '../../shared/entry-plan';
 import { BOOK_RULES, CLOSED_OUTCOMES, COST_V2, type BookTrade, type BookView, type CardEval, type CardInput, type FrozenAudit, type HaltReason, type PaperbookResponse, type Scorecard } from '../../shared/paperbook';
-import { cardHorizon, evaluateCard, M5_MS, m5Window, RULES_CLOSE_FIX, RULES_OLD, RULES_RETEST, type Funding, type M5 } from './cardEval';
+import { cardHorizon, evaluateCard, M5_MS, m5Window, RULES_CLOSE_FIX, RULES_NEXT_OPEN, RULES_OLD, RULES_RETEST, type Funding, type M5 } from './cardEval';
 import { isRateLimited } from './entryPlan';
 import { buildScorecard, isCloseType, variantsFinal, type VariantEvals } from './scorecard';
 import { cardEvents, evalsFromEvents, parseEvents, TRADE_EVENTS_FILE, type TradeEvent } from './tradeLog';
@@ -258,7 +258,7 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
     bars.set(c.id, all); toppedAt.set(c.id, t);
     const run = (fund: Funding[] = []) => ({ e: keep ?? evaluateCard(c, all, t, fund), ...variantsOf(c, all, t, fund) });
     let r = run(), funded = false;
-    const closed = [keep ? null : r.e, r.old, r.closeFix, r.retest].filter((x): x is CardEval => !!x && x.final && x.exitAt !== null && x.fillAt !== null);
+    const closed = [keep ? null : r.e, r.old, r.closeFix, r.retest, r.nextOpen].filter((x): x is CardEval => !!x && x.final && x.exitAt !== null && x.fillAt !== null);
     if (closed.length) { r = run(await fundingOf(c, Math.min(...closed.map((x) => x.fillAt!)), Math.max(...closed.map((x) => x.exitAt!)))); funded = true; }
     if (!keep) { evals.set(c.id, r.e.final && r.e.exitAt !== null ? { ...r.e, funded } : r.e); dirty.evals = true; }
     const { e: _e, ...v } = r;
@@ -266,10 +266,10 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
     if (r.e.final && variantsFinal(c, variants.get(c.id))) bars.delete(c.id);
     if (keep) await catchUpSiblings(c, fetched, t);
   };
-  /** The scorecard's rule sets for one card (the next-bar re-entry only for a close-type card; a limit card's is its v2). */
+  /** The scorecard's rule sets for one card (the next-bar re-entry and the next-5m-open fill only for a close-type card; a limit card's are its v2). */
   const variantsOf = (c: CardInput, m5: readonly M5[], t: number, fund: Funding[]): VariantEvals => ({
     old: evaluateCard(c, m5, t, fund, RULES_OLD), closeFix: evaluateCard(c, m5, t, fund, RULES_CLOSE_FIX),
-    ...(isCloseType(c) ? { retest: evaluateCard(c, m5, t, fund, RULES_RETEST) } : {}),
+    ...(isCloseType(c) ? { retest: evaluateCard(c, m5, t, fund, RULES_RETEST), nextOpen: evaluateCard(c, m5, t, fund, RULES_NEXT_OPEN) } : {}),
   });
   /**
    * The scorecard's catch-up shares one fetch: other finished cards of the same coin whose whole window lies inside the
@@ -290,7 +290,7 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
     }
   };
   /** Every rule set the scorecard asks of this card has a result (final or not). */
-  const hasEveryRuleSet = (c: CardInput, v: VariantEvals | undefined) => !!v?.old && !!v.closeFix && (!isCloseType(c) || !!v.retest);
+  const hasEveryRuleSet = (c: CardInput, v: VariantEvals | undefined) => !!v?.old && !!v.closeFix && (!isCloseType(c) || (!!v.retest && !!v.nextOpen));
   const due = (): { full: CardInput[]; top: CardInput[] } => {
     const t = now(), open = [...cards.values()].filter((c) => !(evals.get(c.id)?.final && variantsFinal(c, variants.get(c.id))) && c.createdAt <= t);
     // the book's own work first (live, then the newest replay cards), the scorecard's catch-up of finished cards last
@@ -329,9 +329,12 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
     await yieldLoop();
     // 2. the books, from the record as written (kept in memory line for line, not read back every tick)
     const rec = evalsFromEvents(tradeEvents);
+    // the record has no price for a trade still open: the scorecard's 미확정 포함 count takes the last one from this tick's eval
+    const marked = new Map(rec);
+    for (const [id, e] of rec) { const m = evals.get(id); if (e.outcome === 'open' && m?.outcome === 'open' && m.fillAt === e.fillAt && m.markPx !== undefined) marked.set(id, { ...e, markPx: m.markPx, markAt: m.markAt }); }
     live = simulateBook(all.filter((c) => c.createdAt >= startedAt), rec, t);
     replay = simulateBook(all.filter((c) => c.createdAt < startedAt), rec, t);
-    scorecard = buildScorecard(all, rec, variants, flagged);
+    scorecard = buildScorecard(all, marked, variants, flagged);
     updatedAt = t;
     const fresh = bookEvents(live).filter((e) => !written.has(e.id));
     if (fresh.length) { await mkdir(deps.dir, { recursive: true }); await appendFile(f('events.jsonl'), fresh.map((e) => JSON.stringify(e)).join('\n') + '\n', { mode: 0o600 }); for (const e of fresh) written.add(e.id); }

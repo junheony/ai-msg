@@ -31,7 +31,8 @@ function fixture(seed: number): { c: CardInput; m5: M5[] } {
   return { c, m5 };
 }
 const run = (rules: EvalRules) => Array.from({ length: 400 }, (_, i) => { const { c, m5 } = fixture(i + 1); return evaluateCard(c, m5, S + 60 * FOUR_H_MS, [{ t: S + 30 * 3_600_000, rate: 0.0001 }], rules); });
-const digest = (rules: EvalRules) => createHash('sha256').update(JSON.stringify(run(rules))).digest('hex').slice(0, 16);
+// the open trade's last price (markPx / markAt, 2026-11-16) is a reading, not a rule: left out of the hash
+const digest = (rules: EvalRules) => createHash('sha256').update(JSON.stringify(run(rules).map(({ markPx: _p, markAt: _a, ...e }) => e))).digest('hex').slice(0, 16);
 
 describe('장부 v2 결과 불변', () => {
   it('the fixture reaches every outcome', () => {
