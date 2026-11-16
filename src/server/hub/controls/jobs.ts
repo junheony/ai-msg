@@ -256,6 +256,8 @@ export function rulesFooter(jobDir: string, cwd: string, home: string, brief = '
     '  - `스크린샷: <경로>` (UI 를 바꿨으면 마지막 커밋을 빌드한 뒤) 또는 `스크린샷: 없음`',
     '  - `남긴 프로세스: 없음` 또는 PID·이유. 승인함에 올렸으면 `승인 대기: <id>`',
     `- 테스트·빌드 출력 원문은 \`${tilde(home, jobDir)}/evidence/<이름>.txt\` 로 저장한다 (채점자가 끝줄을 직접 읽는다).`,
+    `- REPORT를 닫기 전 실제 실행 명령 전문을 \`<evidence파일>.command\`에 한 줄로 저장하고 \`msg-report-line test <evidence파일>\` 출력을 그대로 붙인다. 작업 폴더가 아니라 잡 폴더에서 실행한다: 먼저 \`cd ${tilde(home, jobDir)}\` 후 \`evidence/<이름>.txt\` 상대 경로로 부른다. PATH 에 없으면 \`python3 ~/ai-msg/scripts/msg-report-line test evidence/<이름>.txt\`.`,
+    '- 예: `python3 suite.py > evidence/tests.txt 2>&1` 실행 명령은 `evidence/tests.txt.command`에 저장한다. 끝줄을 직접 요약하거나 숫자를 덧붙이지 않는다. 실패 종료 코드는 별도로 기록하고 통과로 쓰지 않는다.',
     ...advisorFooter(jobDir, home, advisor),
     ...(isUiWork(brief) ? ['', ...designerFooter(jobDir, home)] : []),
     ...(touchesScreen(briefOnly(brief)) ? screenFooter(jobDir, home) : []),
