@@ -872,5 +872,20 @@ describe('탭 맨 위 다음 할 일', () => {
     expect(log.querySelector('summary')!.textContent).toContain('7일 5건 · 결과 0건');
     expect(log.querySelectorAll('.tn-tl-row')).toHaveLength(1);
     expect(log.querySelector('.tn-tl-row')!.textContent).toContain('목표 점검 시작 · 5회 (11/11~11/15)');
+    // 1440 맨 아래 띠: 같은 실제 기록의 최신 줄(최대 4) — 묶인 한 줄이면 한 줄
+    const tick = screen.getByTestId('loop-ticker');
+    expect(tick.querySelectorAll('li')).toHaveLength(1);
+    expect(tick.textContent).toContain('루프 최근 1건');
+    expect(tick.textContent).toContain('목표 점검 시작 · 5회');
+    expect(log.compareDocumentPosition(tick) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+  it('QUANT 루프 띠: 기록이 0건이면 그리지 않는다 (지어낸 줄 없음)', async () => {
+    const s = state();
+    const { api } = fakeApi(s);
+    api.tab = vi.fn(async () => ({ ...quantView(), timeline: [] }));
+    await loadTab(api, 'quant');
+    view(api, 'quant');
+    await screen.findByTestId('tab-timeline');
+    expect(screen.queryByTestId('loop-ticker')).toBeNull();
   });
 });

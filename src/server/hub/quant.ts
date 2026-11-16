@@ -5,7 +5,7 @@
  * wall. Paths never leave (`scrub`), `_src`/`src` records are never copied, every list is bounded.
  */
 import path from 'node:path';
-import type { HubAlert, HubCardItem, HubChartSeries, HubKpi, HubLevel, HubMetricValue, HubMode, HubSection, HubSource, HubState } from '../../shared/hub-types';
+import type { HubAlert, HubCardItem, HubFriendCards, HubSumCheck, HubChartSeries, HubKpi, HubLevel, HubMetricValue, HubMode, HubSection, HubSource, HubState } from '../../shared/hub-types';
 import { type AgentJob, agentSource, iocStanding, readAgentCards } from './quantAgents';
 import { boardSection, logSections, ownerDecisions } from './quantBoard';
 import { readVolmax } from './quantVolmax';
@@ -254,19 +254,32 @@ export const fmtWon = (v: number): string => {
 };
 /** Signed won to the last 원, with a true minus (U+2212): −366,744원 · +1,992,896원 · 0원. One unit per column, so rows add up to the total. */
 export const fmtWonExact = (v: number): string => `${v < 0 ? '\u2212' : v > 0 ? '+' : ''}${fmtInt(Math.abs(v))}원`;
-export interface FriendRow { label: string; exchange: string; y: number | null; n7: number | null; syms: string; seen: string }
+export interface FriendRow { label: string; exchange: string; y: number | null; n7: number | null; syms: string; seen: string; /** 7일 창의 날짜별 순익(오래된 것부터). 없으면 카드에 그래프 없음. */ days?: (number | null)[] }
+/** 합계가 행의 합과 같은지: 값이 하나도 없으면 둘 다 null 이고 통과. 원 단위 정수라 차이는 정확히 0 이어야 한다. */
+export function sumCheck(values: (number | null)[], total: number | null): HubSumCheck {
+  const have = values.filter((v): v is number => v !== null);
+  const rowSum = have.length ? have.reduce((a, v) => a + v, 0) : null;
+  const diff = rowSum === null || total === null ? 0 : total - rowSum;
+  return { ok: rowSum === total && diff === 0, total, rowSum, diff };
+}
 /**
  * 친구 봇 표: 한 줄에 한 봇 + 합계 줄. 행과 합계를 같은 단위(원, 끝자리까지)로 써서 눈으로 더해도 합계와 같다.
- * 제목의 봇 수 · 어제 합계는 표 행과 같은 집합에서 나온다(quant.test.ts 가 고정).
+ * 제목의 봇 수 · 합계는 표 행과 같은 집합에서 나온다(quant.test.ts 가 고정).
+ * 제목 합계는 카드가 보여 주는 값과 같은 기간(7일)이다 — 2026-11-16 P1-Q1: 제목 「어제」, 카드 「7일」로 어긋났었다.
  */
-export function friendTable(rows: FriendRow[], note: string): HubSection {
+export function friendTable(rows: FriendRow[], note: string, range = ''): HubSection {
   const total = (k: 'y' | 'n7'): number | null => (rows.some((r) => r[k] !== null) ? rows.reduce((a, r) => a + (r[k] ?? 0), 0) : null);
   const w = (n: number | null): string => (n === null ? '—' : fmtWonExact(n));
-  const ty = total('y');
-  return sec.table(`친구 봇 ${rows.length}개${ty === null ? '' : ` · 어제 합계 ${fmtWonExact(ty)}`}`, ['봇', '거래소', '어제 순익', '7일 순익', '상위 종목', '마지막 관측'], [
+  const t7 = total('n7');
+  const bots: HubFriendCards = {
+    period: '7일', range, total: t7,
+    rows: rows.map((r) => ({ label: r.label, exchange: r.exchange, n7: r.n7, y: r.y, syms: r.syms, seen: r.seen, days: r.days ?? [] })),
+    check: sumCheck(rows.map((r) => r.n7), t7),
+  };
+  return sec.table(`친구 봇 ${rows.length}개${t7 === null ? '' : ` · 7일 합계 ${fmtWonExact(t7)}`}`, ['봇', '거래소', '어제 순익', '7일 순익', '상위 종목', '마지막 관측'], [
     ...rows.map((r) => [r.label, r.exchange, w(r.y), w(r.n7), r.syms, r.seen]),
-    ['합계', '', w(ty), w(total('n7')), '', ''],
-  ], { open: true, num: [2, 3], strong: [2, 3], wrap: [0, 4], fold: [0, 2, 3], sum: [rows.length], lead: `순익은 수수료 뺀 뒤 · ${FRIEND_PNL_BASIS}`, note });
+    ['합계', '', w(total('y')), w(t7), '', ''],
+  ], { open: true, num: [2, 3], strong: [2, 3], wrap: [0, 4], fold: [0, 2, 3], sum: [rows.length], lead: `순익은 수수료 뺀 뒤 · ${FRIEND_PNL_BASIS}`, note, bots });
 }
 const fmtBp = (v: number): string => `${v >= 0 ? '+' : ''}${fmtNum(v, 2)}bp`;
 const signStatus = (v: number | null): 'ok' | 'bad' | 'info' => (v === null ? 'info' : v >= 0 ? 'ok' : 'bad');
@@ -434,6 +447,7 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const hasFriendData = (f: (typeof accounts)[number]): boolean => !!f.friend && (f.friend.equity.length > 0 || f.friend.daily.length > 0 || f.friend.gauge !== null);
   const botAccts = accounts.filter((f) => f.hasData !== false && (hasFriendData(f) || tileNum(f, /^7일 순익(?!.*bp)/) !== null));
   const noDataAccts = accounts.filter((f) => !botAccts.includes(f));
+  const weekDays = ((): string[] => { const out: string[] = []; for (let d = addDay(weekFrom, 0); d <= yday && out.length < 7; d = addDay(d, 1)) out.push(d); return out; })();
   const botRows = botAccts.map((f) => {
     const a = hasFriendData(f) ? f.friend! : null;
     const top = new Map<string, number>();
@@ -442,10 +456,11 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
     const seen = f.lastCollectedAt ?? friends?.ts ?? null;
     const y = a ? yRow(a)?.net ?? null : tileNum(f, /^어제 순익/);
     const n7 = a ? net7(a) : tileNum(f, /^7일 순익(?!.*bp)/);
-    return { label: f.label, exchange: f.exchange === 'bithumb' ? '빗썸' : f.exchange === 'upbit' ? '업비트' : f.exchange || '—', y, n7, syms: syms || '—', seen: seen ? fmtKst(seen) : '—' };
+    const days = a ? weekDays.map((d) => a.daily.find((x) => x.d === d)?.net ?? null) : [];
+    return { days, label: f.label, exchange: f.exchange === 'bithumb' ? '빗썸' : f.exchange === 'upbit' ? '업비트' : f.exchange || '—', y, n7, syms: syms || '—', seen: seen ? fmtKst(seen) : '—' };
   });
   const friendsTable: HubSection = botRows.length
-    ? friendTable(botRows, `실계좌 관측 · 우리 모의 거래와 합산하지 않음 · 7일 = ${weekFrom.slice(5)}~${yday.slice(5)}${noDataAccts.length ? ` · 자료 없는 ${noDataAccts.map((f) => f.label).join('·')}은 뺌` : ''}`)
+    ? friendTable(botRows, `실계좌 관측 · 우리 모의 거래와 합산하지 않음 · 7일 = ${weekFrom.slice(5)}~${yday.slice(5)}${noDataAccts.length ? ` · 자료 없는 ${noDataAccts.map((f) => f.label).join('·')}은 뺌` : ''}`, `${weekFrom.slice(5)}~${yday.slice(5)}`)
     : sec.text('친구 봇 0개', `관측 자료가 있는 계정이 없습니다${fr.error ? ` (${plainErr(fr.error)})` : ''}.`, { open: true });
 
   /* ── charts ── */

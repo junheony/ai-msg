@@ -25,7 +25,14 @@
 .hub-page[data-mode="quant"] .ph .hub-tag.live { display: none; }
 
 /* 머리 (QuantHero): 상자 없이 — 상태 한 줄 · 결론 · 큰 숫자 두 개 · 보조 한 줄 · 접힘 두 개 */
-.qh { display: grid; gap: 10px; padding: 8px 0 4px; min-width: 0; }
+.qh { display: grid; grid-template-columns: 120px minmax(0, 1fr); grid-template-areas: "top top" "ring say" "ring nums" "warn warn" "chips chips"; column-gap: 24px; row-gap: 8px; padding: 8px 0 4px; min-width: 0; }
+.qh:not(:has(.qh-ring)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "say" "nums" "warn" "chips"; }
+.qh-top { grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.qh-h { grid-area: say; align-self: end; }
+.qh-warn { grid-area: warn; }
+.qh-head { display: contents; }
+.qh-nums { grid-area: nums; align-self: start; }
+.qh-chips-wrap { grid-area: chips; position: relative; min-width: 0; margin-top: 10px; }
 .qh p { margin: 0; }
 .qh-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-size: 13px; color: var(--muted); }
 .qh-meta > span + span::before { content: "·"; margin-right: 10px; color: var(--q-line-2); }
@@ -41,23 +48,10 @@
 .qh-v.up { color: var(--q-up); }
 .qh-v.down { color: var(--q-down); }
 .qh-num.missing .qh-v { font-size: 20px; color: var(--muted); }
-.qh-s { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.qh-sec { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; font-size: 13px; color: var(--muted); }
 /* 지표 줄 (2026-11-15 P0 2차): 라벨 13 · 숫자 16/700 tabular */
-.qh-sec b { font-size: 16px; font-weight: 700; color: var(--fg); font-variant-numeric: tabular-nums; }
-.qh-sec .missing b { color: var(--muted); }
 .qh-resid.warn { color: var(--q-warn); }
-.qh-folds { display: flex; flex-wrap: wrap; gap: 4px 24px; }
-.qh-fold { min-width: 0; font-size: 13px; }
-.qh-fold[open] { flex-basis: 100%; }
-.qh-fold > summary { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; cursor: pointer; color: var(--fg); font-weight: 600; list-style: none; }
-.qh-fold > summary::-webkit-details-marker { display: none; }
-.qh-fold > summary::after { content: "›"; margin-left: 4px; color: var(--muted); transition: transform .18s var(--q-ease); }
-.qh-fold[open] > summary::after { transform: rotate(90deg); }
 .qh-basis { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
 .qh-strat { max-width: 92ch; font-size: 14px; line-height: 1.6; color: var(--fg); word-break: keep-all; overflow-wrap: anywhere; }
-.qh-fold .lv-loop { margin-top: 6px; font-size: 13px; }
-.qh-fold .lv-inv { margin-top: 4px; }
 
 /* 정하실 일 한 장 (QuantNext): 1px 강조 테두리, 큰 주 버튼 · 테두리만 있는 보조 · 글자뿐인 보류 */
 .qn { display: grid; min-width: 0; }
@@ -109,7 +103,7 @@
 .hub-page[data-mode="quant"] .t td.n.q-down { color: var(--q-down); }
 
 @media (prefers-reduced-motion: reduce) {
-  .qh-fold > summary::after, .qn-more > summary::after, .hub-page[data-mode="quant"] .cb-btn.solid.primary { transition: none; }
+  .qn-more > summary::after, .hub-page[data-mode="quant"] .cb-btn.solid.primary { transition: none; }
 }
 @media (max-width: 640px) {
   .qh-h { font-size: 18px; }
@@ -142,4 +136,99 @@
 /* 다음 할 일 줄: 주 버튼은 고정 카드 하나뿐 — 줄에서는 고스트 + 링크, 390 은 터치 44 */
 @media (max-width: 640px) {
   .hub-page[data-mode="quant"] .tn-rec-row .cb-row .cb-btn { min-height: 44px; }
+}
+
+/* ── 목업 적용 (2026-11-16): 첫 줄 오른쪽 끝 갱신 시각 + 테두리 없는 44 새로고침 · 목표 고리 · 칩 줄 ── */
+.qh-stamp { display: inline-flex; align-items: center; gap: 2px; flex: none; font-size: 13px; color: var(--muted); }
+.qh-reload { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
+.qh-reload:hover:not(:disabled) { color: var(--fg); background: var(--q-surface-2); }
+.qh-reload:disabled { opacity: .5; cursor: progress; }
+.qh-reload:focus-visible { outline: 2px solid var(--q-accent); outline-offset: 0; }
+.qh-ring { grid-area: ring; position: relative; width: 120px; height: 120px; align-self: center; }
+.qh-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.qh-ring circle { fill: none; }
+.qh-ring .tr1 { stroke: rgba(145, 195, 246, .14); stroke-width: 8; }
+.qh-ring .v1 { stroke: var(--hud-bot-quant); stroke-width: 8; stroke-linecap: round; }
+.qh-ring .tr2 { stroke: rgba(232, 197, 71, .14); stroke-width: 6; }
+.qh-ring .v2 { stroke: var(--warn); stroke-width: 6; stroke-linecap: round; }
+.qh-ring .mid { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.qh-ring .mid b { font-size: 24px; line-height: 28px; font-weight: 700; color: var(--fg-strong); }
+.qh-ring .mid span { font-size: 12px; line-height: 16px; color: var(--muted); }
+.qh-ring .medal { position: absolute; right: -4px; bottom: 2px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--warn); color: var(--frame); box-shadow: 0 0 0 3px var(--hud-bg-deep); }
+.qh-ring .shine { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; pointer-events: none; }
+.qh-ring .shine::after { content: ""; position: absolute; top: -20%; bottom: -20%; left: -60%; width: 40%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .35), transparent); transform: skewX(-12deg); animation: qh-shine 600ms var(--q-ease) 300ms 1 both; }
+@keyframes qh-shine { to { left: 120%; } }
+@media (prefers-reduced-motion: reduce) { .qh-ring .shine { display: none; } }
+.qh-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.qh-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; max-width: 100%; padding: 0 4px 0 12px; border: 1px solid var(--q-line); border-radius: 10px; background: var(--panel); font-size: 13px; }
+.qh-chip:not(:has(.qh-why)) { padding-right: 12px; }
+.qh-chip .k { flex: none; color: var(--muted); }
+.qh-chip .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; color: var(--fg); }
+.qh-chip .s { flex: none; font-size: 12px; color: var(--muted); }
+.qh-chip.missing .v { color: var(--muted); }
+.qh-resid.warn .v { color: var(--q-warn); }
+/* ⓘ 설명: 칩 줄(가로 스크롤)에 잘리지 않게 칩 줄 바깥 상자 기준으로 줄 바로 아래 전체 폭에 뜬다. 불투명 바탕. */
+.qh-why { flex: none; }
+.qh-why > summary { width: 28px; height: 28px; }
+.qh-tip { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; right: 0; max-width: 560px; display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--q-line-2); border-radius: 10px; background: var(--bubble); color: var(--fg); font-size: 13px; line-height: 1.55; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+.qh-tip .qh-cum { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* 친구 봇 카드: 1440 다섯 칸, 390 한 줄에 하나(오른쪽 96 그래프) */
+.qf { padding: 16px 18px; border: 1px solid var(--q-line); border-radius: 12px; background: var(--bg); }
+.qf-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; font-size: 16px; font-weight: 600; color: var(--fg-strong); }
+.qf-h b.up { color: var(--q-up); } .qf-h b.down { color: var(--q-down); }
+.qf-range { font-size: 13px; font-weight: 400; color: var(--muted); }
+.qf-bad { margin: 6px 0 0; font-size: 13px; color: var(--q-warn); }
+.qf-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
+.qf-bot { min-width: 0; padding: 12px; border: 1px solid var(--q-line); border-radius: 10px; background: var(--panel); }
+.qf-bot .who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.qf-bot .av { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border: 2px solid; border-radius: 50%; font-size: 13px; font-weight: 700; }
+.qf-bot .nm { display: grid; min-width: 0; }
+.qf-bot .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--fg); }
+.qf-bot .ex { font-size: 12px; color: var(--muted); }
+.fb-spark { display: block; width: 100%; height: 40px; margin-top: 8px; }
+.fb-spark .zero { stroke: var(--q-line-2); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.qf-bot .n { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 6px; margin: 4px 0 0; }
+.qf-bot .n .k { font-size: 12px; color: var(--muted); }
+.qf-bot .n b { font-size: 14px; font-variant-numeric: tabular-nums; color: var(--fg); }
+.qf-bot .n b.up { color: var(--q-up); } .qf-bot .n b.down { color: var(--q-down); }
+.qf-note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+
+/* 고정 카드 = 퀘스트 카드: 꼬리표(완료 XP · 예상) → 18 제목 → 40 버튼 */
+.qn-tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.qn-tag { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: 13px; background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--muted); font-size: 13px; font-weight: 500; }
+.qn-tag.xp { color: var(--warn); background: rgba(232, 197, 71, .12); }
+.qn-tag .ic { width: 14px; height: 14px; }
+.qn-pin { border-color: rgba(92, 157, 255, .35); border-radius: 14px; box-shadow: 0 0 16px rgba(92, 157, 255, .14); }
+.qn-pin .tn-rec-pinned .tn-title { margin-top: 4px; font-size: 18px; line-height: 26px; font-weight: 700; }
+.hub-page[data-mode="quant"] .qn-pin :is(.cb-btn.solid.primary, .cb-btn.ghost, .cb-btn.link) { height: 40px; border-radius: 10px; }
+
+/* 1440 맨 아래 루프 띠: 실제 기록 최신 4줄 (없으면 그리지 않음) */
+.qn-ticker { padding: 12px 16px; border: 1px solid var(--q-line); border-radius: 10px; background: var(--bg); }
+.qn-ticker-h { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.qn-ticker ol { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.qn-ticker li { display: grid; grid-template-columns: 96px 72px minmax(0, 1fr) auto; align-items: baseline; gap: 12px; min-height: 26px; font-size: 13px; }
+.qn-ticker .tn-when { color: var(--muted); }
+.qn-ticker .tn-kind { color: var(--muted); }
+.qn-ticker .tn-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+
+@media (max-width: 640px) {
+  .qh { grid-template-columns: 96px minmax(0, 1fr); grid-template-areas: "top top" "say say" "ring nums" "warn warn" "chips chips"; column-gap: 16px; }
+  .qh-h { font-size: 18px; font-weight: 700; line-height: 1.45; align-self: start; }
+  .qh-ring { width: 96px; height: 96px; }
+  .qh-ring .mid b { font-size: 20px; line-height: 24px; }
+  .qh-ring .medal { width: 28px; height: 28px; }
+  .qh-nums { align-self: center; flex-direction: column; gap: 6px; }
+  .qh-chips-wrap::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 24px; pointer-events: none; background: linear-gradient(to left, var(--hud-bg-deep), transparent); }
+  .qh-chips { flex-wrap: nowrap; gap: 8px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; padding-right: 24px; }
+  .qh-chips::-webkit-scrollbar { display: none; }
+  .qh-chip { flex: none; min-height: 40px; max-width: none; }
+  .qh-why > summary { width: 44px; height: 40px; }
+  .qf { padding: 14px; }
+  .qf-list { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .qf-bot { display: grid; grid-template-columns: minmax(0, 1fr) 96px; align-items: center; gap: 4px 12px; }
+  .fb-spark { grid-row: 1 / 3; grid-column: 2; margin: 0; }
+  .qf-bot .n { justify-content: flex-start; margin: 0; }
+  .hub-page[data-mode="quant"] .qn-pin :is(.cb-btn.solid.primary, .cb-btn.ghost, .cb-btn.link) { height: 44px; }
+  .qn-ticker { display: none; }
 }
