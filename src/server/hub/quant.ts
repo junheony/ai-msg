@@ -10,9 +10,9 @@ import { type AgentJob, agentSource, iocStanding, readAgentCards } from './quant
 import { boardSection, logSections, ownerDecisions } from './quantBoard';
 import { readVolmax } from './quantVolmax';
 import { HAN_LIVE_TAG } from './quantHan';
-import { ARCHIVE_ITEMS, FRIEND_PNL_BASIS, IOC_CONCLUSION } from './quantOwnerFacts';
+import { ARCHIVE_ITEMS, FRIEND_OWNER_TAGS, FRIEND_PNL_BASIS, IOC_CONCLUSION } from './quantOwnerFacts';
 import { DATA_KO, IOC_JOBS, PROCESS_KO, RESEARCH_KO, readG1, readHs, readIocJob, readStopEvidence, type G1Reading } from './quantResearch';
-import { DAY_MS, HOUR_MS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, UNIT_STATE_KO, agoFrom, arr, downMode, fmtDate, fmtInt, fmtKrw, fmtKst, fmtNum, isObj, kpi, latestIso, num, objs, page, scrub, sec, showUnit, slowCache, sortAlerts, str, toIso, unitInfo, type HubDeps, type UnitInfo } from './shared';
+import { DAY_MS, HOUR_MS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, UNIT_STATE_KO, agoFrom, arr, downMode, fmtClock, fmtDate, fmtInt, fmtKrw, fmtKst, fmtNum, isObj, kpi, latestIso, num, objs, page, scrub, sec, showUnit, slowCache, sortAlerts, str, toIso, unitInfo, type HubDeps, type UnitInfo } from './shared';
 import { isAgentText, say } from '../../shared/human-text';
 
 /* ───────── qa_dash snapshot (:8810) ───────── */
@@ -71,7 +71,7 @@ function tableSection(s: Section, o: { open?: boolean; title?: string; note?: st
 const FRIENDS_FILE = '.local/state/friends_snapshot.json';
 const INFRA_DIR = 'quant_analyzer/results/daily';
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-interface EqPt { d: string; total: number }
+interface EqPt { d: string; total: number; krw: number | null; coin: number | null }
 interface DayRow { d: string; turn: number | null; fee: number | null; net: number | null; fills: number | null; netBp: number | null; top: [string, number][] }
 interface Gauge { turn: number | null; net: number | null; netBp: number | null; days: number | null }
 interface Friend { name: string; equity: EqPt[]; daily: DayRow[]; gauge: Gauge | null }
@@ -87,7 +87,7 @@ export function parseFriends(data: unknown): Friends | null {
   const gAll = isObj(data.gauge) ? data.gauge : {};
   const names = [...new Set([...arr(data.accts), ...Object.keys(eqAll), ...Object.keys(dayAll), ...Object.keys(gAll)].map((v) => str(v, 30)).filter((v): v is string => v !== null))].slice(0, 60);
   const accts = names.map((name): Friend => {
-    const equity = objs(eqAll[name]).map((p) => ({ d: str(p.d, 10) ?? '', total: num(p.total) })).filter((p): p is EqPt => DATE_RE.test(p.d) && p.total !== null).sort(byDate).slice(-400);
+    const equity = objs(eqAll[name]).map((p) => ({ d: str(p.d, 10) ?? '', total: num(p.total), krw: num(p.krw), coin: num(p.coin) })).filter((p): p is EqPt => DATE_RE.test(p.d) && p.total !== null).sort(byDate).slice(-400);
     const dd = isObj(dayAll[name]) ? dayAll[name] : {};
     const daily = Object.entries(dd).filter((e): e is [string, Record<string, unknown>] => DATE_RE.test(e[0]) && isObj(e[1])).map(([d, v]): DayRow => ({
       d, turn: num(v.turn), fee: num(v.fee), net: num(v.net), fills: num(v.fills), netBp: num(v.net_bp),
@@ -254,7 +254,10 @@ export const fmtWon = (v: number): string => {
 };
 /** Signed won to the last 원, with a true minus (U+2212): −366,744원 · +1,992,896원 · 0원. One unit per column, so rows add up to the total. */
 export const fmtWonExact = (v: number): string => `${v < 0 ? '\u2212' : v > 0 ? '+' : ''}${fmtInt(Math.abs(v))}원`;
-export interface FriendRow { label: string; exchange: string; y: number | null; n7: number | null; syms: string; seen: string; /** 7일 창의 날짜별 순익(오래된 것부터). 없으면 카드에 그래프 없음. */ days?: (number | null)[] }
+export interface FriendRow {
+  label: string; exchange: string; y: number | null; n7: number | null; syms: string; seen: string; /** 7일 창의 날짜별 순익(오래된 것부터). 없으면 카드에 그래프 없음. */ days?: (number | null)[];
+  tag?: string | null; dates?: string[]; today?: number | null; n30?: number | null; n30Days?: number; capital?: number | null; symbols?: string[];
+}
 /** 합계가 행의 합과 같은지: 값이 하나도 없으면 둘 다 null 이고 통과. 원 단위 정수라 차이는 정확히 0 이어야 한다. */
 export function sumCheck(values: (number | null)[], total: number | null): HubSumCheck {
   const have = values.filter((v): v is number => v !== null);
@@ -267,14 +270,25 @@ export function sumCheck(values: (number | null)[], total: number | null): HubSu
  * 제목의 봇 수 · 합계는 표 행과 같은 집합에서 나온다(quant.test.ts 가 고정).
  * 제목 합계는 카드가 보여 주는 값과 같은 기간(7일)이다 — 2026-11-16 P1-Q1: 제목 「어제」, 카드 「7일」로 어긋났었다.
  */
-export function friendTable(rows: FriendRow[], note: string, range = ''): HubSection {
-  const total = (k: 'y' | 'n7'): number | null => (rows.some((r) => r[k] !== null) ? rows.reduce((a, r) => a + (r[k] ?? 0), 0) : null);
+export function friendTable(rows: FriendRow[], note: string, range = '', todayAt = ''): HubSection {
+  const total = (k: 'y' | 'n7' | 'today' | 'n30'): number | null => (rows.some((r) => r[k] !== null) ? rows.reduce((a, r) => a + (r[k] ?? 0), 0) : null);
   const w = (n: number | null): string => (n === null ? '—' : fmtWonExact(n));
   const t7 = total('n7');
+  const tToday = total('today'), t30 = total('n30');
+  const n30Days = Math.max(0, ...rows.map((r) => r.n30Days ?? 0));
   const bots: HubFriendCards = {
     period: '7일', range, total: t7,
-    rows: rows.map((r) => ({ label: r.label, exchange: r.exchange, n7: r.n7, y: r.y, syms: r.syms, seen: r.seen, days: r.days ?? [] })),
+    rows: rows.map((r) => ({
+      label: r.label, exchange: r.exchange, n7: r.n7, y: r.y, syms: r.syms, seen: r.seen, days: r.days ?? [],
+      tag: r.tag ?? null, daily: (r.days ?? []).map((net, i) => ({ d: r.dates?.[i]?.slice(5) ?? '', net })), today: r.today ?? null,
+      n30: r.n30 ?? null, n30Days: r.n30Days ?? 0, capital: r.capital ?? null,
+      // 수익률은 0.01% 단위로 — 30일 순익 ÷ 굴리는 돈. 굴리는 돈이 없거나 0 이면 계산하지 않는다.
+      ret30: r.n30 != null && r.capital ? Math.round((r.n30 / r.capital) * 1e4) / 100 : null, symbols: r.symbols ?? [],
+    })),
     check: sumCheck(rows.map((r) => r.n7), t7),
+    totals: { today: tToday, n7: t7, n30: t30 },
+    checks: { today: sumCheck(rows.map((r) => r.today ?? null), tToday), n30: sumCheck(rows.map((r) => r.n30 ?? null), t30) },
+    ...(todayAt ? { todayAt } : {}), n30Days,
   };
   return sec.table(`친구 봇 ${rows.length}개${t7 === null ? '' : ` · 7일 합계 ${fmtWonExact(t7)}`}`, ['봇', '거래소', '어제 순익', '7일 순익', '상위 종목', '마지막 관측'], [
     ...rows.map((r) => [r.label, r.exchange, w(r.y), w(r.n7), r.syms, r.seen]),
@@ -448,19 +462,31 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const botAccts = accounts.filter((f) => f.hasData !== false && (hasFriendData(f) || tileNum(f, /^7일 순익(?!.*bp)/) !== null));
   const noDataAccts = accounts.filter((f) => !botAccts.includes(f));
   const weekDays = ((): string[] => { const out: string[] = []; for (let d = addDay(weekFrom, 0); d <= yday && out.length < 7; d = addDay(d, 1)) out.push(d); return out; })();
-  const botRows = botAccts.map((f) => {
+  const monthFrom = dateMinus(now, 30); // 30일 = monthFrom … yday (어제까지 30일, 7일과 같은 끝)
+  const botRows = botAccts.map((f): FriendRow => {
     const a = hasFriendData(f) ? f.friend! : null;
     const top = new Map<string, number>();
     for (const d of a ? week(a) : []) for (const [sym, pnl] of d.top) top.set(sym, (top.get(sym) ?? 0) + pnl);
-    const syms = [...top.entries()].sort((x, y2) => y2[1] - x[1]).slice(0, 2).map(([sym]) => sym).join(' · ');
+    const ranked = [...top.entries()].sort((x, y2) => y2[1] - x[1]).map(([sym]) => sym);
+    const syms = ranked.slice(0, 2).join(' · ');
     const seen = f.lastCollectedAt ?? friends?.ts ?? null;
     const y = a ? yRow(a)?.net ?? null : tileNum(f, /^어제 순익/);
     const n7 = a ? net7(a) : tileNum(f, /^7일 순익(?!.*bp)/);
     const days = a ? weekDays.map((d) => a.daily.find((x) => x.d === d)?.net ?? null) : [];
-    return { days, label: f.label, exchange: f.exchange === 'bithumb' ? '빗썸' : f.exchange === 'upbit' ? '업비트' : f.exchange || '—', y, n7, syms: syms || '—', seen: seen ? fmtKst(seen) : '—' };
+    const month = a ? a.daily.filter((d) => d.d >= monthFrom && d.d <= yday && d.net !== null) : [];
+    const last = a?.equity[a.equity.length - 1];
+    // 굴리는 돈: 가장 최근(이번 주 안) 자본 기록의 원화 + 코인. 오래된 기록이면 비워 둔다.
+    const capital = last && last.d >= weekFrom && last.krw !== null && last.coin !== null ? last.krw + last.coin : null;
+    return {
+      days, label: f.label, exchange: f.exchange === 'bithumb' ? '빗썸' : f.exchange === 'upbit' ? '업비트' : f.exchange || '—', y, n7, syms: syms || '—', seen: seen ? fmtKst(seen) : '—',
+      tag: (a && FRIEND_OWNER_TAGS[a.name]) ?? FRIEND_OWNER_TAGS[f.snapshotName] ?? null, dates: weekDays,
+      today: a?.daily.find((d) => d.d === today)?.net ?? null,
+      n30: month.length ? month.reduce((s2, d) => s2 + d.net!, 0) : null, n30Days: month.length,
+      capital, symbols: ranked.slice(0, 3),
+    };
   });
   const friendsTable: HubSection = botRows.length
-    ? friendTable(botRows, `실계좌 관측 · 우리 모의 거래와 합산하지 않음 · 7일 = ${weekFrom.slice(5)}~${yday.slice(5)}${noDataAccts.length ? ` · 자료 없는 ${noDataAccts.map((f) => f.label).join('·')}은 뺌` : ''}`, `${weekFrom.slice(5)}~${yday.slice(5)}`)
+    ? friendTable(botRows, `실계좌 관측 · 우리 모의 거래와 합산하지 않음 · 7일 = ${weekFrom.slice(5)}~${yday.slice(5)}${noDataAccts.length ? ` · 자료 없는 ${noDataAccts.map((f) => f.label).join('·')}은 뺌` : ''}`, `${weekFrom.slice(5)}~${yday.slice(5)}`, friends?.ts && fmtDate(friends.ts) === today ? fmtClock(friends.ts) : '')
     : sec.text('친구 봇 0개', `관측 자료가 있는 계정이 없습니다${fr.error ? ` (${plainErr(fr.error)})` : ''}.`, { open: true });
 
   /* ── charts ── */

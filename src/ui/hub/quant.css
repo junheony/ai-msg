@@ -177,23 +177,44 @@
 
 /* 친구 봇 카드: 1440 다섯 칸, 390 한 줄에 하나(오른쪽 96 그래프) */
 .qf { padding: 16px 18px; border: 1px solid var(--q-line); border-radius: 12px; background: var(--bg); }
-.qf-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; font-size: 16px; font-weight: 600; color: var(--fg-strong); }
-.qf-h b.up { color: var(--q-up); } .qf-h b.down { color: var(--q-down); }
-.qf-range { font-size: 13px; font-weight: 400; color: var(--muted); }
+.qf-h { margin: 0; font-size: 16px; font-weight: 600; color: var(--fg-strong); }
+/* 맨 위 요약: 오늘 · 7일 · 30일 (같은 행 집합의 합) */
+.qf-sum { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 8px 0 0; }
+.qf-sum > div { display: grid; gap: 2px; min-width: 0; }
+.qf-sum dt { font-size: 13px; color: var(--muted); }
+.qf-sum dd { margin: 0; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--fg); }
+.qf-sum dd.up, .qf-n dd.up, .qf-cap b.up { color: var(--q-up); } .qf-sum dd.down, .qf-n dd.down, .qf-cap b.down { color: var(--q-down); }
 .qf-bad { margin: 6px 0 0; font-size: 13px; color: var(--q-warn); }
 .qf-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
-.qf-bot { min-width: 0; padding: 12px; border: 1px solid var(--q-line); border-radius: 10px; background: var(--panel); }
+.qf-bot { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--q-line); border-radius: 10px; background: var(--panel); }
 .qf-bot .who { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .qf-bot .av { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border: 2px solid; border-radius: 50%; font-size: 13px; font-weight: 700; }
 .qf-bot .nm { display: grid; min-width: 0; }
+.qf-bot .nm1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .qf-bot .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--fg); }
+.qf-tag { flex: none; padding: 1px 7px; border: 1px solid var(--q-accent); border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--q-accent); }
 .qf-bot .ex { font-size: 12px; color: var(--muted); }
-.fb-spark { display: block; width: 100%; height: 40px; margin-top: 8px; }
-.fb-spark .zero { stroke: var(--q-line-2); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.qf-bot .n { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 6px; margin: 4px 0 0; }
-.qf-bot .n .k { font-size: 12px; color: var(--muted); }
-.qf-bot .n b { font-size: 14px; font-variant-numeric: tabular-nums; color: var(--fg); }
-.qf-bot .n b.up { color: var(--q-up); } .qf-bot .n b.down { color: var(--q-down); }
+.qf-n { display: grid; gap: 4px; margin: 0; }
+.qf-n > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 6px; min-width: 0; }
+.qf-n dt { font-size: 12px; color: var(--muted); }
+.qf-n dd { margin: 0; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--fg); }
+.qf-n .main dd { font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+.qf-cap { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0; font-size: 12px; color: var(--muted); }
+.qf-cap b { font-size: 13px; font-weight: 600; color: var(--fg); }
+.qf-syms { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.qf-syms .k { flex-basis: 100%; font-size: 12px; color: var(--muted); }
+.qf-syms .none { font-size: 12px; color: var(--muted); }
+.qf-sym { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 8px; border: 1px solid var(--q-line); border-radius: 6px; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--fg); }
+/* 날짜별: 한 줄 = 날짜 · 막대 · 금액. 초록 = 이익, 빨강 = 손해 */
+.qf-days { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.qf-days li { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 6px; font-size: 12px; }
+.qf-days .d { color: var(--muted); }
+.qf-days .bar { height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--q-line) 40%, transparent); overflow: hidden; }
+.qf-days .bar i { display: block; height: 100%; border-radius: 2px; background: var(--muted); }
+.qf-days li.up .bar i { background: var(--q-up); } .qf-days li.down .bar i { background: var(--q-down); }
+.qf-days b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--fg); }
+.qf-days li.up b { color: var(--q-up); } .qf-days li.down b { color: var(--q-down); }
+.qf-days-none { margin: 0; font-size: 12px; color: var(--muted); }
 .qf-note { margin: 10px 0 0; font-size: 14px; line-height: 20px; color: var(--muted); }
 /* 본문 14px 이상: 퀘스트의 「다른 걸로」 · 「보류」 글자 (공용 버튼 크기는 그대로, QUANT 퀘스트 안에서만) */
 .hub-page[data-mode="quant"] [data-testid="tab-next"] .cb-btn { font-size: 14px; }
@@ -230,17 +251,18 @@
   .qh-why > summary { width: 44px; height: 40px; }
   .qf { padding: 14px; }
   .qf-list { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .qf-bot { display: grid; grid-template-columns: minmax(0, 1fr) 96px; align-items: center; gap: 4px 12px; }
-  .fb-spark { grid-row: 1 / 3; grid-column: 2; margin: 0; }
-  .qf-bot .n { justify-content: flex-start; margin: 0; }
+  .qf-sum { gap: 8px 18px; }
+  /* 390: 날짜별 칸은 가로로 넘긴다 (한 칸 = 날짜 · 금액 · 막대) */
+  .qf-days { display: flex; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding-bottom: 2px; }
+  .qf-days::-webkit-scrollbar { display: none; }
+  .qf-days li { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 76px; padding: 6px 8px; border: 1px solid var(--q-line); border-radius: 8px; }
+  .qf-days .bar { width: 100%; }
   .hub-page[data-mode="quant"] .qn-pin :is(.cb-btn.solid.primary, .cb-btn.ghost, .cb-btn.link) { height: 44px; }
   .qn-ticker { display: none; }
 }
 .qn-tag .ic { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 
-/* 숫자는 18px 이상 (라이브 판정 측정 기준): 친구 봇 합계 · 카드 7일 값 */
-.qf-h b { font-size: 18px; font-weight: 700; }
-.qf-bot .n b { font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+/* 숫자는 18px 이상 (라이브 판정 측정 기준): 친구 봇 요약 합계 · 카드 7일 값 — 위 .qf-sum dd · .qf-n .main dd */
 
 /* ── 라이브 판정 NO 7.2 보완 (2026-11-16 오후) ──
    390: 위쪽 앱 머리에 이미 「QUANT」가 있으니 본문 머리의 아이콘 · 이름은 빼고 상태 알약만 한 줄로 (같은 이름 두 번 금지).

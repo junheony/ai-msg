@@ -18,6 +18,13 @@ export const IOC_CONCLUSION = '트리거 탐색 중(선행신호·내부갭), �
 /** 친구 봇 표 「어제 순익」「7일 순익」 칸 머리 아래 한 줄: 무엇을 셌는지. */
 export const FRIEND_PNL_BASIS = 'OTC·입금 제외, 계좌 전체';
 
+/**
+ * 친구 봇 계정 주인 칩 (스냅샷 계정 이름 → 칩). 근거: 2026-09-02 오너 정정 기록
+ * 「빗썸1=15.164.95.92=범수, 빗썸2=13.125.48.234=보섭」 + 수집 스크립트(myorder_cutover_all.sh)의 같은 박스↔이름 짝.
+ * bomb = 범수 (범수 동생 계정 키 이름이 bombsis). 근거 없는 계정에는 칩을 달지 않는다.
+ */
+export const FRIEND_OWNER_TAGS: Readonly<Record<string, string>> = { 빗썸1: 'bomb', 빗썸2: '보섭이' };
+
 /** 지난 항목 보관 표: 오너가 정리해 준 결과. */
 export const ARCHIVE_ITEMS: { name: string; result: string; when: string }[] = [
   { name: 'G1 페이퍼', result: '불통과 확정', when: '11/10' },

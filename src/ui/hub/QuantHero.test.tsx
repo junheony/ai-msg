@@ -6,7 +6,7 @@ import type { HubSection } from '../../shared/hub-types';
 import { groupTimeline, isOwnerDecision, isResult, splitRecs } from './controls/TabNext';
 import { sectionCount } from './HubPage';
 import { chipWon, floorSentence, heroVerdict, leftText, pnlTone, QuantHero, ringSentence, stampOf, strategyHead, wonText } from './QuantHero';
-import { FriendCards, friendsHead, wonExact } from './QuantFriends';
+import { FriendCards, friendsHead, monthLabel, wonExact, wonShort } from './QuantFriends';
 import type { HubFriendCards } from '../../shared/hub-types';
 
 afterEach(cleanup);
@@ -138,16 +138,26 @@ describe('QUANT 친구 봇 카드 (P1-Q1: 제목과 카드가 같은 기간)', (
   const names = ['코인원 봇', '빗썸 봇', '업비트 봇', '바이낸스 봇', '고팍스 봇'];
   const bots = (o: Partial<HubFriendCards> = {}): HubFriendCards => ({
     period: '7일', range: '11-09~11-15', total: 12_928_248,
-    rows: names.map((label, i) => ({ label, exchange: 'x', n7: n7[i]!, y: 1000 * i, syms: 'BTC', seen: '11-15 23:50', days: [1, 2, 3, 4, 5, 6, n7[i]!] })),
-    check: { ok: true, total: 12_928_248, rowSum: 12_928_248, diff: 0 }, ...o,
+    rows: names.map((label, i) => ({
+      label, exchange: 'x', n7: n7[i]!, y: 1000 * i, syms: 'BTC', seen: '11-15 23:50', days: [1, 2, 3, 4, 5, 6, n7[i]!],
+      tag: i === 0 ? 'bomb' : i === 1 ? '보섭이' : null, today: 100 * (i + 1), n30: n7[i]! * 2, n30Days: 30, capital: i === 4 ? null : 1_000_000_000, ret30: i === 4 ? null : 0.5,
+      symbols: i === 4 ? [] : ['XRP', 'SOPH', 'MEGA'], daily: ['11-09', '11-10', '11-11', '11-12', '11-13', '11-14', '11-15'].map((d, j) => ({ d, net: j === 2 ? null : j === 3 ? -5000 : 10_000 })),
+    })),
+    check: { ok: true, total: 12_928_248, rowSum: 12_928_248, diff: 0 },
+    totals: { today: 1500, n7: 12_928_248, n30: 25_856_496 }, checks: { today: { ok: true, total: 1500, rowSum: 1500, diff: 0 }, n30: { ok: true, total: 25_856_496, rowSum: 25_856_496, diff: 0 } },
+    todayAt: '13:39', n30Days: 30, ...o,
   });
   it('제목 합계 = 카드에 보이는 7일 값의 합, 제목에 「어제」 없음', () => {
     render(<FriendCards b={bots()} />);
     const title = document.querySelector('.qf-h')!.textContent!;
-    expect(title).toBe('친구 봇 5개 · 7일+12,928,248원11-09~11-15');
-    expect(title).not.toContain('어제');
-    const cards = screen.getAllByTestId('qf-n7').map((b) => Number(b.textContent!.replace(/[^\d]/g, '')));
-    expect(cards.reduce((a, v) => a + v, 0)).toBe(Number(screen.getByTestId('qf-total').textContent!.replace(/[^\d]/g, '')));
+    expect(title).toBe('친구 봇 5개');
+    expect(screen.getByTestId('qf-sum').textContent).toBe('오늘 13:39까지+1,500원7일 11-09~11-15+12,928,248원30일+25,856,496원');
+    expect(screen.getByTestId('qf-sum').textContent).not.toContain('어제');
+    const sumOf = (id: string) => screen.getAllByTestId(id).map((b) => Number(b.textContent!.replace(/[^\d]/g, ''))).reduce((a, v) => a + v, 0);
+    const num = (id: string) => Number(screen.getByTestId(id).textContent!.replace(/[^\d]/g, ''));
+    expect(sumOf('qf-n7')).toBe(num('qf-total'));
+    expect(sumOf('qf-today')).toBe(num('qf-total-today'));
+    expect(sumOf('qf-n30')).toBe(num('qf-total-30'));
     expect(screen.getAllByTestId('qf-bot')).toHaveLength(5);
     expect(screen.queryByTestId('qf-check')).toBeNull();
   });
@@ -167,6 +177,29 @@ describe('QUANT 친구 봇 카드 (P1-Q1: 제목과 카드가 같은 기간)', (
   });
   it('금액 꼴 · 제목 꼴', () => {
     expect([2_696_729, -366_744, 0].map(wonExact)).toEqual(['+2,696,729원', '\u2212366,744원', '0원']);
-    expect(friendsHead(bots({ total: null }))).toEqual({ title: '친구 봇 5개 · 7일', total: null });
+    expect(friendsHead(bots({ total: null }))).toEqual({ title: '친구 봇 5개', total: null });
+    expect([2_221_375, -46_850, 9_788, 125_000_000].map(wonShort)).toEqual(['+222만', '\u22125만', '+9,788원', '+1.25억']);
+    expect([30, 12, 0, undefined].map(monthLabel)).toEqual(['30일', '30일 (12일치)', '30일', '30일']);
+  });
+  it('주인 칩 · 많이 번 종목 · 굴리는 돈 · 날짜별 칸; 없는 자료는 「자료 없음」(0 으로 안 보임)', () => {
+    render(<FriendCards b={bots()} />);
+    expect(screen.getAllByTestId('qf-tag').map((t) => t.textContent)).toEqual(['보섭이', 'bomb']); // 7일 큰 순
+    const [first] = screen.getAllByTestId('qf-bot');
+    expect(first!.querySelector('.name')!.textContent).toBe('빗썸 봇');
+    expect(first!.querySelector('[data-testid="qf-tag"]')!.textContent).toBe('보섭이');
+    expect([...first!.querySelectorAll('[data-testid="qf-sym"]')].map((x) => x.textContent)).toEqual(['XRP', 'SOPH', 'MEGA']);
+    expect(first!.querySelector('[data-testid="qf-cap"]')!.textContent).toBe('굴리는 돈 10.00억30일 수익률 +0.50%');
+    const days = first!.querySelectorAll('[data-testid="qf-days"] li');
+    expect(days).toHaveLength(7);
+    expect([...days].map((li) => li.className)).toEqual(['up', 'up', '', 'down', 'up', 'up', 'up']);
+    expect(days[2]!.textContent).toBe('11-11자료 없음');
+    expect(days[3]!.textContent).toBe('11-12\u22125,000원');
+    const last = screen.getAllByTestId('qf-bot').at(-1)!;
+    expect(last.querySelector('[data-testid="qf-cap"]')!.textContent).toBe('굴리는 돈 자료 없음');
+    expect(last.querySelector('.qf-syms')!.textContent).toContain('자료 없음');
+  });
+  it('30일 자료가 모자라면 「n일치」를 붙인다', () => {
+    render(<FriendCards b={bots({ n30Days: 12 })} />);
+    expect(screen.getByTestId('qf-sum').textContent).toContain('30일 (12일치)');
   });
 });

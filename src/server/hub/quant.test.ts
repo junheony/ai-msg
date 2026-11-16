@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { HubCardItem, HubSection } from '../../shared/hub-types';
+import type { HubFriendCards, HubCardItem, HubSection } from '../../shared/hub-types';
 import { ACCOUNT_METADATA_PY, collectQuant, fmtVal, fmtWon, fmtWonExact, friendTable, parseFriends, sumCheck } from './quant';
 import { HUB_URLS, type HubDeps } from './shared';
 
@@ -120,6 +120,22 @@ describe('QUANT collector (work environment)', () => {
     expect(bots.rows[0]![3]).toBe('+6,160,354원');
     expect(Number(/^친구 봇 (\d+)개/.exec(bots.title)![1])).toBe(bots.rows.length - 1); // title count = rows shown
     expect(bots.rows[4]![1]).toBe('');
+    // 카드 재료 (오너 2026-11-16): 주인 칩 · 오늘/7일/30일 · 굴리는 돈 · 많이 번 종목 · 날짜별. 합계 = 카드 값의 합
+    const b = (bots as unknown as { bots: HubFriendCards }).bots;
+    expect(b.rows.map((r) => r.tag)).toEqual(['bomb', '보섭이', null, null]);
+    expect(b.todayAt).toBe('21:40');
+    expect(b.rows.map((r) => r.today)).toEqual([1_000_000, 900_000, 800_000, 100_000]);
+    expect(b.rows.map((r) => [r.n30, r.n30Days])).toEqual([[15_000_000, 7], [6_300_000, 7], [4_550_000, 7], [700_000, 7]]); // 자료가 7일치뿐 → 「7일치」
+    expect(b.n30Days).toBe(7);
+    expect(b.totals).toEqual({ today: 2_800_000, n7: 18_535_788, n30: 26_550_000 });
+    expect(b.totals!.today).toBe(b.rows.reduce((a, r) => a + r.today!, 0));
+    expect(b.totals!.n30).toBe(b.rows.reduce((a, r) => a + r.n30!, 0));
+    expect(b.checks).toMatchObject({ today: { ok: true }, n30: { ok: true } });
+    expect(b.rows[0]!.capital).toBeCloseTo(2_150_000_000, 0); // 10-30 원화 + 코인
+    expect(b.rows[0]!.ret30).toBe(0.7); // 15,000,000 ÷ 21.5억
+    expect(b.rows[0]!.symbols).toEqual(['BTC', 'SOL', 'XRP']);
+    expect(b.rows[0]!.daily!.map((x) => x.d)).toEqual(['10-23', '10-24', '10-25', '10-26', '10-27', '10-28', '10-29']);
+    expect(b.rows[2]!.daily![6]).toEqual({ d: '10-29', net: -250_000 });
     const acct = section(secs, /^친구 계정 관측/) as { kind: 'cards'; items: HubCardItem[]; cols: number; open: boolean; note: string };
     expect(acct).toMatchObject({ cols: 3, open: false, note: expect.stringContaining('우리 PAPER 결과와 합산하지 않음') });
     expect(acct.note).toContain('7일 = 10-23~10-29');
@@ -241,7 +257,7 @@ describe('QUANT collector (work environment)', () => {
     const f = parseFriends({ ok: false, ts: 'nope', accts: ['x', 7], equity: { x: [{ d: '2026-01-02', total: 2 }, { d: 'bad', total: 1 }, { d: '2026-01-01', total: 'z' }, { d: '2026-01-01', total: 1 }] }, daily: { x: { '2026-01-01': { net: 1, top: [['A', 1], ['B', 'q'], 'junk'] }, junk: {} } }, gauge: { x: 'no' } })!;
     expect(f.ok).toBe(false);
     expect(f.ts).toBeNull();
-    expect(f.accts).toEqual([{ name: 'x', equity: [{ d: '2026-01-01', total: 1 }, { d: '2026-01-02', total: 2 }], daily: [{ d: '2026-01-01', turn: null, fee: null, net: 1, fills: null, netBp: null, top: [['A', 1]] }], gauge: null }]);
+    expect(f.accts).toEqual([{ name: 'x', equity: [{ d: '2026-01-01', total: 1, krw: null, coin: null }, { d: '2026-01-02', total: 2, krw: null, coin: null }], daily: [{ d: '2026-01-01', turn: null, fee: null, net: 1, fills: null, netBp: null, top: [['A', 1]] }], gauge: null }]);
     expect(fmtVal(8377335079, 'krw')).toBe('83.77억');
     expect(fmtVal(-1.39, 'bp')).toBe('-1.39 bp');
     expect(fmtVal(null, 'bp')).toBe('—');
