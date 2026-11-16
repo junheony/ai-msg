@@ -8,6 +8,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import type { DataFact, Facts, HttpFact } from './judge';
 
@@ -206,6 +207,7 @@ export async function probe(o: ProbeOpts): Promise<Probed> {
       deploy: dep,
       jobs: tj === null ? null : { timedOutNoReport: tj, stalled },
       disk: dk,
+      host: { load1: os.loadavg()[0] ?? 0, cores: os.cpus().length },
       timers: tm,
     },
   };

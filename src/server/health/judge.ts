@@ -26,6 +26,8 @@ export const RESTART_COOLDOWN_MS = 30 * 60_000;
 export const RECOVERED_MS = 30 * 60_000;
 /** A 위험 nothing can fix by itself (queue busy, ref unknown) goes to the owner after this long. */
 export const OWNER_AFTER_MS = 30 * 60_000;
+/** Load per core above which the whole machine is too busy: a restart would not help, only add to it. */
+export const HOST_BUSY = 4;
 
 export interface HttpFact { status: number | null; ms: number; err?: string }
 /** skipped: not asked this tick — the last read timed out, so the watch asks only every DATA_SLOW_EVERY_MS (watch.ts). */
@@ -55,6 +57,8 @@ export interface Facts {
   deploy: { pending: { id: string; by: string; ref: string; at: number }[]; drainingSince?: number | null } | null;
   jobs: { timedOutNoReport: string[]; stalled: string[] } | null;
   disk: { free: number; total: number } | null;
+  /** The machine's 1-minute load and core count: past HOST_BUSY × cores a timeout is the box, not ai-msg. */
+  host?: { load1: number; cores: number } | null;
   timers: { unit: string; result: string }[] | null;
 }
 
@@ -77,13 +81,16 @@ export function judge(f: Facts): Judged {
   const checks: Check[] = [];
   const danger: string[] = [];
   const starting = a.activeSince !== null && f.now - a.activeSince < START_GRACE_MS;
+  const busy = !!f.host && f.host.cores > 0 && f.host.load1 > HOST_BUSY * f.host.cores;
 
   // the server answers at all (/healthz, then the page itself)
   const web = (id: string, label: string, h: HttpFact) => {
     if (ok2xx(h.status)) return checks.push({ id, label, level: h.ms > 5000 ? 'warn' : 'ok', say: h.ms > 5000 ? `느려요 (${(h.ms / 1000).toFixed(1)}초)` : '열려요', raw: httpRaw(h) });
     if (starting && (h.status === 503 || h.status === null)) return checks.push({ id, label, level: 'warn', say: '방금 다시 켜져서 준비 중이에요', raw: httpRaw(h) });
+    // the whole box is overloaded and the page only came late: a restart would not fix that, so 주의 and no action
+    if (busy && h.status === null && /초 안에 답 없음/.test(h.err ?? '')) return checks.push({ id, label, level: 'warn', say: `컴퓨터가 바빠 제때 답하지 않아요`, raw: `${httpRaw(h)} · load ${f.host!.load1.toFixed(0)}/${f.host!.cores}` });
     danger.push(`${label} ${h.status ?? '응답 없음'}`);
-    return checks.push({ id, label, level: 'bad', say: h.status === null ? '응답이 없어요' : '열리지 않아요', raw: httpRaw(h) });
+    return checks.push({ id, label, level: 'bad', say: h.status === null ? '답이 없어요' : '열리지 않아요', raw: httpRaw(h) });
   };
   if (a.pid === null) {
     checks.push({ id: 'aimsg-up', label: 'MSG 서버', level: 'bad', say: '꺼져 있어요 (systemd 가 다시 올려요)', raw: 'MainPID 0' });
@@ -136,6 +143,7 @@ export function judge(f: Facts): Judged {
     const parts = [f.jobs.timedOutNoReport.length ? `시간 초과로 끝나고 보고 없음 ${f.jobs.timedOutNoReport.length}건` : '', f.jobs.stalled.length ? `30분 넘게 멈춤 ${f.jobs.stalled.length}건` : ''].filter(Boolean);
     checks.push({ id: 'jobs', label: '서버 작업', level: n ? 'warn' : 'ok', say: n ? parts.join(' · ') : '멈춘 작업 없어요', raw: [...f.jobs.timedOutNoReport.map((j) => `timeout·no REPORT ${j}`), ...f.jobs.stalled.map((j) => `stalled ${j}`)].join('\n') || '—' });
   }
+  if (f.host) checks.push({ id: 'host', label: '컴퓨터 부하', level: busy ? 'warn' : 'ok', say: busy ? `많이 바빠요 (코어 ${f.host.cores}개에 부하 ${f.host.load1.toFixed(0)})` : '여유 있어요', raw: `loadavg1 ${f.host.load1.toFixed(1)} · cores ${f.host.cores} · busy > ${HOST_BUSY * f.host.cores}` });
   if (f.disk && f.disk.total > 0) {
     const free = f.disk.free / f.disk.total;
     checks.push({ id: 'disk', label: '디스크', level: free < DISK_BAD_FREE ? 'bad' : free < DISK_WARN_FREE ? 'warn' : 'ok', say: `${Math.round(free * 100)}% 비어 있어요 (${Math.round(f.disk.free / 1e9)}GB)`, raw: `free ${f.disk.free} / ${f.disk.total}` });

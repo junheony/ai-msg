@@ -26,6 +26,7 @@ function healthy(now = T0, over: Partial<Facts['aimsg']> = {}): Omit<Facts, 'pre
     deploy: { pending: [] },
     jobs: { timedOutNoReport: [], stalled: [] },
     disk: { free: 500e9, total: 1800e9 },
+    host: { load1: 3, cores: 16 },
     timers: [{ unit: 'msg-autopilot', result: 'success' }],
   };
 }
@@ -61,6 +62,26 @@ describe('judge', () => {
     const j = judge(full(healthy(T0, { state: { status: null, ms: 25_000, count: null, err: '25초 안에 답 없음' } })));
     expect(j.level).toBe('warn');
     expect(j.danger).toEqual([]);
+  });
+  it('오탐: /healthz timing out while the whole machine is overloaded is 주의 only — a restart would not help', () => {
+    const late = { status: null, ms: 10_000, err: '10초 안에 답 없음' };
+    const f = healthy(T0, { healthz: late, root: late });
+    f.host = { load1: 150, cores: 16 };
+    const j = judge(full(f));
+    expect(j.level).toBe('warn');
+    expect(j.danger).toEqual([]);
+    expect(j.checks.find((c) => c.id === 'host')!.level).toBe('warn');
+    expect(sayOf(j)).not.toMatch(/응답 응답/);
+  });
+  it('the same timeout on a calm machine, or a real 500 / refused connection on a busy one, stays 위험', () => {
+    const late = { status: null, ms: 10_000, err: '10초 안에 답 없음' };
+    expect(judge(full(healthy(T0, { healthz: late, root: late }))).danger).toHaveLength(2);
+    const busy500 = healthy(T0, { healthz: { status: 500, ms: 20 }, root: { status: 500, ms: 20 } });
+    busy500.host = { load1: 150, cores: 16 };
+    expect(judge(full(busy500)).danger).toHaveLength(2);
+    const refused = healthy(T0, { healthz: { status: null, ms: 1, err: 'ECONNREFUSED' } });
+    refused.host = { load1: 150, cores: 16 };
+    expect(judge(full(refused)).danger).toHaveLength(1);
   });
   it('a just-started server answering 503 is 주의 and undecided (no action)', () => {
     const j = judge(full(healthy(T0, { activeSince: T0 - MIN, healthz: { status: 503, ms: 5 }, root: { status: 503, ms: 5 }, state: { status: 503, ms: 5, count: null }, runs: { status: 503, ms: 5, count: null } })));
