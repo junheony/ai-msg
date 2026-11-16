@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CardInput } from '../../shared/paperbook';
 import { netRv2 } from '../../shared/paperbook';
-import { evaluateCard, holdEnd, M5_MS, realized, RULES_RETEST, RULES_V2, type M5 } from './cardEval';
+import { evaluateCard, holdEnd, M5_MS, realized, RULES_NEXT_OPEN, RULES_RETEST, RULES_V2, type M5 } from './cardEval';
 import { FOUR_H_MS } from './entryPlan';
 
 const S = Date.UTC(2026, 10, 14, 0); // a 4H boundary: the signal bar's close
@@ -99,5 +99,49 @@ describe('종가형 ② 다음 봉 지정가 (RULES_RETEST)', () => {
   it('a limit card is the same under both rules', () => {
     const m5 = flat(S, 200, 105, { 7: { l: 99.5 }, 30: { h: 116 } });
     expect(evaluateCard(card(), m5, S + 5 * FOUR_H_MS, [], RULES_RETEST)).toEqual(evaluateCard(card(), m5, S + 5 * FOUR_H_MS, [], RULES_V2));
+  });
+});
+
+describe('측정 줄 ①′ · 확인 직후 첫 5분봉 시가 체결 (2026-11-16)', () => {
+  const c = card({ triggerType: 'close_reclaim', entry: 100, sl: 95, t1: 130, createdAt: S + 60_000 });
+  // the first 4H bar closes at 101 (confirms), the next 5m candle opens at 102
+  const bars = (set: Record<number, Partial<{ o: number; h: number; l: number; c: number }>> = {}) => flat(S, 120, 101, { 47: { c: 101 }, 48: { o: 102, h: 102, l: 101.5, c: 102 }, ...set });
+  it('fills at the open of the first 5m candle after the confirming close; ① (the book) keeps the close', () => {
+    const t = S + 2 * FOUR_H_MS;
+    expect(evaluateCard(c, bars(), t)).toMatchObject({ outcome: 'open', fillAt: S + FOUR_H_MS, fillPx: 101 });
+    const e = evaluateCard(c, bars(), t, [], RULES_NEXT_OPEN);
+    expect(e).toMatchObject({ outcome: 'open', fillAt: S + FOUR_H_MS, fillPx: 102 });
+    expect(e.netR).toBeCloseTo(netRv2('LONG', 102, 95, 130)!, 12);
+  });
+  it('the gate reads the next open: a gap that leaves net R under 2 is dropped (not traded) though ① trades it', () => {
+    const gap = bars({ 48: { o: 115, h: 115, l: 114, c: 115 } });
+    expect(evaluateCard(c, gap, S + 2 * FOUR_H_MS).outcome).toBe('open');
+    expect(evaluateCard(c, gap, S + 2 * FOUR_H_MS, [], RULES_NEXT_OPEN)).toMatchObject({ outcome: 'dropped', fillPx: 115, final: true });
+  });
+  it('that candle can stop it but not reach the target (as a limit fill); later candles can', () => {
+    expect(evaluateCard(c, bars({ 48: { o: 102, h: 102, l: 94, c: 96 } }), S + 2 * FOUR_H_MS, [], RULES_NEXT_OPEN)).toMatchObject({ outcome: 'stop', exitPx: 95 });
+    expect(evaluateCard(c, bars({ 48: { o: 102, h: 131, l: 101, c: 102 } }), S + 2 * FOUR_H_MS, [], RULES_NEXT_OPEN).outcome).toBe('open');
+    expect(evaluateCard(c, bars({ 49: { h: 131 } }), S + 2 * FOUR_H_MS, [], RULES_NEXT_OPEN)).toMatchObject({ outcome: 'target', exitPx: 130 });
+  });
+  it('with no candle after the close yet it is still waiting, not filled', () => {
+    expect(evaluateCard(c, bars().slice(0, 48), S + FOUR_H_MS, [], RULES_NEXT_OPEN)).toMatchObject({ outcome: 'waiting', fillAt: null });
+  });
+  it('a limit card is the same under ①′ as under the book', () => {
+    const m5 = flat(S, 20, 105, { 7: { l: 99.5 } });
+    expect(evaluateCard(card(), m5, S + 2 * 3_600_000, [], RULES_NEXT_OPEN)).toEqual(evaluateCard(card(), m5, S + 2 * 3_600_000));
+  });
+});
+
+describe('미확정 거래의 마지막 가격 (검열 편향, 2026-11-16)', () => {
+  it('a trade still open carries the last candle\'s close and when it closed; a closed one does not', () => {
+    const m5 = flat(S, 20, 105, { 7: { l: 99.5 }, 19: { c: 103 } });
+    expect(evaluateCard(card(), m5, S + 2 * 3_600_000)).toMatchObject({ outcome: 'open', markPx: 103, markAt: S + 20 * M5_MS });
+    const shut = evaluateCard(card(), flat(S, 20, 105, { 7: { l: 99 }, 8: { h: 116 } }), S + 2 * 3_600_000);
+    expect(shut.outcome).toBe('target'); expect(shut.markPx).toBeUndefined();
+  });
+  it('no mark before any candle after the fill (a close fill on the last candle so far)', () => {
+    const c = card({ triggerType: 'close_reclaim', createdAt: S + 60_000 });
+    const e = evaluateCard(c, flat(S, 48, 101), S + FOUR_H_MS);
+    expect(e).toMatchObject({ outcome: 'open', fillAt: S + FOUR_H_MS }); expect(e.markPx).toBeUndefined();
   });
 });
