@@ -183,9 +183,10 @@ export function StreakChip({ game }: { game: HubGame }) {
  * render does not. `more` puts 「▸ 자세히」 at the right end of the feed's title line (2026-11-16 P2-1). */
 /** 1440 feed vs the first screen's 300-character cap (2026-11-16): a long line is cut (the whole line stays in its title and
  * in 자세히), and the feed takes real rows, newest first, up to four, while their visible characters fit the budget — the
- * rest of the first screen is ~220 characters, so four long lines would push it past 300 (300 wins, brief P2-1). */
+ * rest of the first screen is ~226 characters (live, 2026-11-16), so four long lines would push it past 300 (300 wins,
+ * brief P2-1). The list keeps four rows of height on 1440 so a shorter feed never pulls the next section into view. */
 export const TICK_WHAT_MAX = 16;
-export const TICK_CHAR_BUDGET = 72;
+export const TICK_CHAR_BUDGET = 70;
 export const clipWhat = (t: string) => ([...t].length > TICK_WHAT_MAX ? `${[...t].slice(0, TICK_WHAT_MAX).join('').trimEnd()}…` : t);
 const seenChars = (t: string) => [...t.replace(/\s+/g, '')].length;
 export function fitTicks(rows: readonly TickRow[], now: number): TickRow[] {
