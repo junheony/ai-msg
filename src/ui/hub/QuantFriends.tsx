@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { HubFriendCards } from '../../shared/hub-types';
 
 /**
@@ -35,10 +35,13 @@ const SHOW_390 = 2;
 
 /** 최근 7일 날짜별 순익: 한 줄에 하루 (390 은 가로로 넘기는 칸). 막대 길이 = 그 봇의 7일 중 가장 큰 날 대비. */
 function Days({ daily }: { daily: { d: string; net: number | null }[] }) {
+  // 390 은 가로로 넘기는 칸 — 처음엔 오른쪽 끝(가장 최근 날)이 보이게. 1440 은 넘칠 게 없어 그대로.
+  const ref = useRef<HTMLOListElement>(null);
+  useEffect(() => { const el = ref.current; if (el) el.scrollLeft = el.scrollWidth; }, [daily.length]);
   if (!daily.length) return <p className="qf-days-none">날짜별 {NONE}</p>;
   const max = Math.max(1, ...daily.map((x) => Math.abs(x.net ?? 0)));
   return (
-    <ol className="qf-days" aria-label="최근 7일 날짜별 순익" data-testid="qf-days">
+    <ol ref={ref} className="qf-days" aria-label="최근 7일 날짜별 순익" data-testid="qf-days">
       {daily.map((x) => (
         <li key={x.d} className={tone(x.net)} title={x.net === null ? `${x.d} ${NONE}` : `${x.d} ${wonExact(x.net)}`}>
           <span className="d num">{x.d}</span>
