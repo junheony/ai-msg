@@ -155,7 +155,7 @@ function CompareBlock({ sc }: { sc: Scorecard }) {
           <li>안 끝난 거래 포함: 위 표는 모든 방식의 결과가 끝난 카드만 셉니다. 이 칸은 지금까지 결과가 난 카드를 다 넣고, 진행 중인 거래는 마지막 5분봉 종가에 닫았다고 보고 셉니다(수수료·슬리피지는 넣고 들어갈 때와 나올 때 모두, 펀딩은 아직 0).{unmarked ? ` 지금 가격을 아직 못 받은 진행 중 거래 ${unmarked}건(가격 대기)은 뺐습니다.` : ''}</li>
           <li>{day} 빼고: 한국 시간 {day} 00:00~24:00에 들어간 거래를 뺀 값입니다. 표본 대부분이 그날 하루에 몰려 있어서 함께 봅니다.</li>
           {w?.testFrom !== undefined && <li data-testid="pb-cmp-fwd">선별 후보 판정은 {kst(w.testFrom)}(4시간 묶음의 시작)부터 만든 카드만 봅니다. 등록 시각 {kst(w.since)}이 4시간 묶음 한가운데라 묶음을 나누지 않으려고 그 사이 카드 {w.gap ?? 0}장은 판정에도, 규칙 고르기에도 쓰지 않습니다.
-            {w.learn ? ` 규칙을 고를 때는 등록 전 카드 중 판정 시작 전에 결과가 난 거래만 씁니다: ${w.learn.n}건 ${rr(w.learn.evR)}. 판정 시작 때 아직 안 끝난 거래가 낀 4시간 묶음 ${w.learn.purged}건, 시작 직전 4시간 ${w.learn.embargoed}건은 뺐습니다.` : ''}
+            {w.learn ? ` 규칙을 고를 때는 등록 전 카드 중 판정 시작 전에 결과가 난 거래만 씁니다: ${w.learn.n}건 ${rr(w.learn.evR)}. 판정 시작 때 아직 안 끝난 거래가 낀 4시간 묶음의 거래 ${w.learn.purged}건과 시작 직전 4시간의 거래 ${w.learn.embargoed}건은 뺐습니다.` : ''}
             {w.asBefore ? ` 예전 방식(${kst(w.since)}부터)으로 세면 추세 역행 뺌 ${rr(w.asBefore.withTrend.evR)}(${w.asBefore.withTrend.n}건) · 전체 ${rr(w.asBefore.v2.evR)}(${w.asBefore.v2.n}건).` : ''}
             {w.rule ? ` 기준 ${w.rule}.` : ''}</li>}
         </ul>
