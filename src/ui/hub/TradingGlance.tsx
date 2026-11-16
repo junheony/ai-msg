@@ -71,10 +71,9 @@ function Gauge({ r }: { r: LimitRow }) {
         <b className="num">{off ? '기록 없음' : pct(r.value!)}</b>
       </div>
       <span className="tg-gk">{NAME[r.key]}</span>
-      {/* 1440: 「한도 −3% 중 0% 사용」 · 390: 「한도 −3%」 한 줄 + 0 이 아닐 때만 「23% 사용」 칩 */}
-      <span className="tg-lim num tg-wide">{off ? '기록이 쌓이면 켜져요' : `${limTxt(r)} 중 ${used}% 사용`}</span>
-      <span className="tg-lim num tg-narrow">{off ? '기록 없음' : limTxt(r)}</span>
-      {!off && used > 0 && <span className="tg-used num tg-narrow" data-testid={`tg-used-${r.key}`}>{used}% 사용</span>}
+      {/* 「한도 −3%」 한 줄 아래에 「NN% 사용」 칩을 따로 (1440·390 같음) — 실제 사용률, 0% 도 0% 로 */}
+      <span className="tg-lim num">{off ? '기록이 쌓이면 켜져요' : limTxt(r)}</span>
+      {!off && <span className="tg-used num" data-testid={`tg-used-${r.key}`}>{used}% 사용</span>}
     </div>
   );
 }
@@ -107,7 +106,7 @@ export function Spark({ points }: { points: readonly SparkPoint[] }) {
   const gaps = sparkGaps(segs);
   return (
     <span className="tg-spark" data-testid="tg-spark" data-gaps={gaps.length}>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`총 자산 ${cap}${gaps.length ? ` · 기록 없는 구간 ${gaps.length}곳은 점선` : ''}`}>
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`총 자산 ${cap}${gaps.length ? ` · 기록 없는 구간 ${gaps.length}곳은 점선` : ''}`}>
         <defs><linearGradient id={gid} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#5c9dff" stopOpacity="0.12" /><stop offset="1" stopColor="#5c9dff" stopOpacity="0" /></linearGradient></defs>
         {segs.map((s, i) => s.kind === 'solid'
           ? s.pts.length > 1 && <path key={`a${i}`} className="tg-area" d={area(s.pts)} fill={`url(#${gid})`} />
@@ -115,7 +114,7 @@ export function Spark({ points }: { points: readonly SparkPoint[] }) {
         {segs.map((s, i) => s.kind === 'gap'
           ? <path key={`g${i}`} className="tg-gap" d={line(s.pts)} data-testid="tg-spark-gap" />
           : <path key={`s${i}`} className="tg-ln" d={line(s.pts)} />)}
-        <circle className="tg-pt" cx={ex} cy={ey} r={2.5} />
+        <path className="tg-pt" d={`M${ex.toFixed(1)} ${ey.toFixed(1)}h0`} />
       </svg>
       <span className="tg-cap num">{cap}</span>
     </span>
@@ -129,34 +128,51 @@ const Side = ({ s }: { s: Ver2Fill['side'] }) => <span className={`tg-side ${s}`
 const Pnl = ({ p }: { p: number }) => <span className={`tg-pnl num ${p < 0 ? 'down' : p > 0 ? 'up' : ''}`}>{usd(p, true)}</span>;
 
 export const FEED_ROWS = 4;
+/** 같은 시각(분)·같은 사유의 연속 청산은 한 묶음 — 합계는 그 건들의 손익 합. 한 건이면 묶지 않는다. */
+export interface FeedGroup { key: string; fills: Ver2Fill[]; pnl: number }
+export function groupFills(fills: readonly Ver2Fill[]): FeedGroup[] {
+  const out: FeedGroup[] = [];
+  for (const f of fills) {
+    const k = `${f.exitKst.slice(0, 16)}|${f.reason}`;
+    const last = out[out.length - 1];
+    if (last && last.key === k) { last.fills.push(f); last.pnl += f.pnl; } else out.push({ key: k, fills: [f], pnl: f.pnl });
+  }
+  return out;
+}
+const fillKey = (f: Ver2Fill): string => `${f.src}${f.exitTs}${f.sym}${f.book}`;
+function FillRow({ f, todayKst, nested }: { f: Ver2Fill; todayKst: string | null; nested?: boolean }) {
+  return (
+    <li className={`${isStop(f) ? 'stop' : ''}${nested ? ' nested' : ''}`.trim() || undefined} data-testid={nested ? 'tg-feed-sub' : 'tg-feed-row'}>
+      <time className="num">{fillTime(f, todayKst)}</time><Coin c={f.sym} /><Side s={f.side} /><span className="tg-what">{fillWhat(f)}</span><Pnl p={f.pnl} />
+    </li>
+  );
+}
 export function Feed({ fills, total, todayKst }: { fills: readonly Ver2Fill[]; total: number | null; todayKst: string | null }) {
-  const rows = fills.slice(0, FEED_ROWS);
-  const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const [k, setK] = useState(0);
-  useEffect(() => {
-    if (reduce || rows.length < 2) return;
-    const id = setInterval(() => setK((x) => (x + 1) % rows.length), 4000);
-    return () => clearInterval(id);
-  }, [reduce, rows.length]);
-  const one = rows[k % Math.max(1, rows.length)];
+  const groups = groupFills(fills).slice(0, FEED_ROWS);
+  const shown = groups.reduce((n, g) => n + g.fills.length, 0);
   // 전체 청산 수는 칩(승률 옆 N건)이 이미 보여 준다 — 같은 숫자를 두 번 쓰지 않고 data-total 로만 남겨 대조한다
   return (
-    <section className="tg-card tg-feed" aria-labelledby="tg-feed-h" data-testid="tg-feed" data-rows={rows.length} data-total={total ?? ''}>
+    <section className="tg-card tg-feed" aria-labelledby="tg-feed-h" data-testid="tg-feed" data-rows={groups.length} data-fills={shown} data-total={total ?? ''}>
       <h2 id="tg-feed-h"><span className="tg-live" aria-hidden="true" />모의 거래 라이브<span className="tg-grow" />
-        <span className="tg-meta num">{rows.length ? `최근 청산 ${rows.length}건` : '청산 기록 없음'}</span></h2>
-      {rows.length === 0
+        <span className="tg-meta num">{shown ? `최근 청산 ${shown}건` : '청산 기록 없음'}</span></h2>
+      {groups.length === 0
         ? <p className="tg-empty">모의 장부에 아직 청산이 없어요</p>
-        : <>
-          <ol className="tg-rows">
-            {rows.map((f) => (
-              <li key={`${f.src}${f.exitTs}${f.sym}${f.book}`} className={isStop(f) ? 'stop' : undefined} data-testid="tg-feed-row">
-                <time className="num">{fillTime(f, todayKst)}</time><Coin c={f.sym} /><Side s={f.side} /><span className="tg-what">{fillWhat(f)}</span><Pnl p={f.pnl} />
+        : <ol className="tg-rows">
+          {groups.map((g) => g.fills.length === 1
+            ? <FillRow key={fillKey(g.fills[0]!)} f={g.fills[0]!} todayKst={todayKst} />
+            : (
+              <li key={g.key} className={`tg-group${isStop(g.fills[0]!) ? ' stop' : ''}`} data-testid="tg-feed-row" data-group={g.fills.length}>
+                <details>
+                  <summary>
+                    <time className="num">{fillTime(g.fills[0]!, todayKst)}</time>
+                    <span className="tg-gwhat">{REASON[g.fills[0]!.reason]} {g.fills.length}건</span>
+                    <Pnl p={g.pnl} />
+                  </summary>
+                  <ol className="tg-sub">{g.fills.map((f) => <FillRow key={fillKey(f)} f={f} todayKst={todayKst} nested />)}</ol>
+                </details>
               </li>
             ))}
-          </ol>
-          {/* 390: 같은 건들을 한 줄로 4초마다 */}
-          {one && <p className="tg-tick" aria-live="polite" data-testid="tg-feed-tick"><span key={k} className="tg-tick-row"><Coin c={one.sym} /><Side s={one.side} /><time className="num">{fillTime(one, todayKst)}</time><Pnl p={one.pnl} /></span></p>}
-        </>}
+        </ol>}
     </section>
   );
 }

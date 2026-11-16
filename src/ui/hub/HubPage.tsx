@@ -33,13 +33,14 @@ import { BinancePanel } from './binance/BinancePanel';
 import { liveRiskApi, useRiskFeed, type RiskApi } from './risk/api';
 import { RiskBar } from './risk/RiskBar';
 import { TradingGlance } from './TradingGlance';
+import { TradingLabMenu } from './TradingLabMenu';
 import { liveEdgeVcApi, useEdgeVcFeed, type EdgeVcApi } from './vc/api';
 import { CoreExitCard } from './vc/CoreExitCard';
 import { failedEmpty, failedReads, TradingFetchErrors } from './TradingFetchErrors';
 import { liveBinanceCoachApi, useBinanceCoachFeed, type BinanceCoachApi } from './binance/coachApi';
 import { lazyNamed } from '../lazyNamed';
 import { useHash } from './useHash';
-import { ENTRY_HASH, labHash, labPathOf, labSegFromHash, labSegOfPath, SUMMARY_HASH, TRADING_LAB_TABS } from './tradingViews';
+import { ENTRY_HASH, labHash, labPathOf, labSegFromHash, labSegOfPath, SUMMARY_HASH } from './tradingViews';
 import { liveEntryApi, type EntryApi } from './entry/api';
 import { liveFlowApi, type FlowApi } from './flow/api';
 import { FlowWatch } from './flow/FlowWatch';
@@ -123,14 +124,14 @@ export function NexusHeadPills({ head, ts, now }: { head: NexusHomeT['head']; ts
   );
 }
 
-export function SourceStatus({ sources, note }: { sources: SourceRow[]; note?: string | undefined }) {
+export function SourceStatus({ sources, note, lead }: { sources: SourceRow[]; note?: string | undefined; /** 트레이딩 390 머리: 「● 정상 · 방금 · 자세히 ›」 한 줄 — 상태 말과 마지막 활동 시각(「정상 · 방금」)이 여기 들어온다 */ lead?: string | undefined }) {
   const live = sources.filter((s) => !s.off);
   const failed = live.filter((s) => !s.ok).length;
   const tone = live.length === 0 ? '' : failed === 0 ? 'ok' : failed === live.length ? 'bad' : 'warn';
   const word = live.length === 0 ? '사용 안 함' : failed === 0 ? '모두 정상' : `${failed}개 문제`;
   return (
     <details className="hub-sources" data-testid="hub-sources">
-      <summary aria-label={`자료 상태 · ${word}`} title={word}><span className={`hub-dot ${tone}`} data-testid="hub-sources-dot" /><span>자세히</span></summary>
+      <summary aria-label={`자료 상태 · ${word}`} title={word}><span className={`hub-dot ${tone}`} data-testid="hub-sources-dot" />{lead !== undefined && <span className="hub-src-lead">{lead} ·</span>}<span>자세히</span>{lead !== undefined && <span className="hub-src-chev" aria-hidden="true"> ›</span>}</summary>
       <div className="hub-sources-panel">
         <ul>
           {sources.map((s) => <li key={s.name} className={s.off ? 'off' : s.ok ? 'ok' : 'bad'}><span className={`hub-dot ${s.off ? '' : s.ok ? 'ok' : 'warn'}`} /><span className="nm">{s.name}</span><span className="dt">{s.detail}</span></li>)}
@@ -597,9 +598,9 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
         <h1>{view === 'x' ? 'X' : view === 'telegram' ? 'Telegram' : mode?.name ?? def.label}</h1>
         {mode && <StatePill state={head ? head.state : mode.state} label={head ? undefined : mode.stateLabel} />}
         {head ? <span className="hub-tag">Shorts 공장</span> : mode?.tag && !studio && !(trading && !/LIVE/.test(mode.tag)) && <span className={`hub-tag${mode.id === 'quant' && /LIVE/.test(mode.tag) ? ' live' : ''}`} title={ownerText(plain(mode.tag))}>{ownerText(plain(mode.tag))}</span>}
-        {!heroStamp && <span className="meta">{head ? '갱신' : '마지막 활동'} {relTime(head ? head.lastActivity : mode?.lastActivity, now)}</span>}
+        {!heroStamp && <span className={`meta${trading ? ' tr-when' : ''}`}>{head ? '갱신' : '마지막 활동'} {relTime(head ? head.lastActivity : mode?.lastActivity, now)}</span>}
         {head && <SourceStatus sources={head.sources.map((x) => ({ name: x.name, ok: x.ok, detail: x.label }))} />}
-        {!head && !studio && !yapping && mode && mode.sources.length > 0 && <SourceStatus sources={mode.sources.map((x) => ({ name: trading ? tradingSourceName(x.name) : x.name, ok: x.ok, off: x.off, detail: x.off ? (x.error ?? '꺼짐') : x.ok ? (x.ms ? `${x.ms}ms` : '') : trading ? saidError(x.error) : (x.error ?? '오류') }))} note={mode.sourceNote} />}
+        {!head && !studio && !yapping && mode && mode.sources.length > 0 && <SourceStatus sources={mode.sources.map((x) => ({ name: trading ? tradingSourceName(x.name) : x.name, ok: x.ok, off: x.off, detail: x.off ? (x.error ?? '꺼짐') : x.ok ? (x.ms ? `${x.ms}ms` : '') : trading ? saidError(x.error) : (x.error ?? '오류') }))} note={mode.sourceNote} lead={trading ? `${mode.stateLabel ?? STATE_LABEL[mode.state]} · ${relTime(mode.lastActivity, now)}` : undefined} />}
         {nexus && mode?.nexus && <NexusHeadPills head={mode.nexus.head} ts={mode.nexus.ts} now={now} />}
         <span className="ph-end">
           {acts ? <ModeActions mode={modeKey} place="head" /> : <span className="pill">읽기 전용</span>}
@@ -621,8 +622,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
           <a className="sf-tab" href={ENTRY_HASH} aria-current={entryView ? 'page' : undefined} data-view="entry" title="타점 — 진입 후보 카드 + 선택 코인 차트 · SR 핵심 · NEXUS 맥락 · 미검증 연구용">타점</a>
           <a className="sf-tab" href={FLOW_HASH} aria-current={flowView ? 'page' : undefined} data-view="flow" title="실시간 플로우 감시 — 가격 · 테이커 매수/매도 · OI · 펀딩 · 호가 깊이 · 알림 레벨 · 운전 뷰(추정)">실시간 플로우 감시</a>
           <a className="sf-tab" href={PUMP_HASH} aria-current={pumpView ? 'page' : undefined} data-view="teardown" title="운전 역분해 — 크라임 전종목 펌프·급락 원장: 국면 · 전략 유형 · 검증 배지 · 예측 기록 (읽기 전용)">운전 역분해</a>
-          <span className="tr-tabs-group" aria-hidden="true"><HubIcon name="flask" size={13} /> 연구소</span>
-          {TRADING_LAB_TABS.map((t) => <a key={t.seg} className="sf-tab" href={labHash(t.seg)} aria-current={labSeg === t.seg ? 'page' : undefined} data-view={t.seg} title={t.hint}>{t.label}</a>)}
+          <TradingLabMenu seg={labSeg} />
         </nav>
       )}
       {modeKey === 'video' && (

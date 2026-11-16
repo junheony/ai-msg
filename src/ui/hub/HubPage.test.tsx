@@ -306,7 +306,7 @@ it('trading sections are static (no fold, no frame): a 원본 is a new-tab link;
   // two folds on the page, both closed: the source list and the 요약's 전체 보기 (the boards moved out of the 요약 live there once)
   // (a folded explanation behind an info mark, details.hud-why, is not a fold of sections)
   // 목업 2차: 예전 계좌·리스크 카드는 첫 화면과 같은 숫자라 「계좌·리스크 자세히」(tr-more)로 접혔다
-  expect([...document.querySelectorAll('details:not(.hud-why)')].map((d) => d.getAttribute('data-testid'))).toEqual(['hub-sources', 'tr-more', 'tr-detail']);
+  expect([...document.querySelectorAll('details:not(.hud-why)')].map((d) => d.getAttribute('data-testid'))).toEqual(['hub-sources', 'tr-lab-menu', 'tr-more', 'tr-detail']);
   expect(screen.getByTestId<HTMLDetailsElement>('tr-more').open).toBe(false);
   expect(screen.getByTestId<HTMLDetailsElement>('hub-sources').open).toBe(false);
   expect(screen.getByTestId<HTMLDetailsElement>('tr-detail').open).toBe(false);

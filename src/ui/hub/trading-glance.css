@@ -1,5 +1,9 @@
 /* 트레이딩 탭 첫 화면 (목업 2차 적용, 2026-11-16) — TradingGlance.tsx. 색은 ink.css 토큰만, 반투명은 rgba. 글자 12px 이상. */
-.tg { display: grid; gap: var(--td-s4, 16px); margin: 0 0 var(--td-s5, 24px); }
+.tg { display: grid; gap: var(--td-s4, 16px); margin: 0; }
+/* 간격: 결론 줄과 바이낸스 카드 16px, 카드 묶음과 「계좌·리스크 자세히」 24px — 쪽의 기본 간격(.hub-page gap)을 빼고 계산한 값 (1440 32px · 390 22px) */
+.hub-page[data-mode="trading"] .hud-tab { margin-bottom: 0; }
+.hub-page[data-mode="trading"] .hud-tab ~ .tg { margin-top: -27px; margin-bottom: -8px; }
+@media (max-width: 760px) { .hub-page[data-mode="trading"] .hud-tab ~ .tg { margin-top: -14px; margin-bottom: 2px; } }
 .tg-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: var(--td-s4, 16px); }
 .tg-grid > :only-child { grid-column: 1 / -1; }
 .tg-card { background: var(--td-surface); border: 1px solid var(--td-line); border-radius: 14px; padding: 20px; min-width: 0; }
@@ -15,11 +19,12 @@
 .tg-k { font-size: 13px; color: var(--muted); }
 .tg-spark { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; margin-left: auto; }
 .tg-spark svg { width: 160px; height: 40px; display: block; overflow: visible; }
+.tg-ln, .tg-gap { vector-effect: non-scaling-stroke; }
 .tg-ln { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
 .tg-gap { fill: none; stroke: rgba(92, 157, 255, .4); stroke-width: 1.5; stroke-dasharray: 2 3; }
 .tg-area { stroke: none; }
-.tg-pt { fill: var(--accent); }
-.tg-cap { font-size: 12px; color: var(--muted); }
+.tg-pt { fill: none; stroke: var(--accent); stroke-width: 5; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.tg-cap { font-size: 12px; color: #adb7c3; }
 
 /* 칩 4개 한 줄 (1440) */
 .tg-chips { display: flex; flex-wrap: nowrap; gap: 8px; min-width: 0; }
@@ -44,9 +49,8 @@
 .tg-fill.bad { stroke: var(--gauge-bad); }
 @media (prefers-reduced-motion: reduce) { .tg-fill { transition: none; } }
 .tg-gk { font-size: 13px; font-weight: 600; color: var(--fg-strong); }
-.tg-lim { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.tg-narrow { display: none; }
-.tg-used { font-size: 12px; font-weight: 600; color: var(--fg-strong); background: var(--pill-bg); border-radius: 999px; padding: 1px 8px; }
+.tg-lim { font-size: 12px; color: #adb7c3; overflow-wrap: anywhere; }
+.tg-used { margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--fg-strong); background: #1c2633; border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
 .tg-calm { margin: 12px 0 0; font-size: 14px; color: var(--muted); }
 .tg-risk.tg-ok .tg-calm { color: var(--ok); }
 .tg-risk.tg-warn .tg-calm { color: var(--warn); }
@@ -67,21 +71,29 @@
 .tg-side.short { background: var(--hub-bad-soft); color: var(--danger); }
 .tg-what { min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tg-pnl { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--fg-strong); }
-.tg-tick { display: none; margin: 0; }
+/* 같은 시각·같은 사유 묶음: 한 줄(합계) — 펼치면 각 행 */
+.tg-rows > li.tg-group { display: block; padding: 0; }
+.tg-group > details > summary { display: grid; grid-template-columns: 64px minmax(0, 1fr) 120px; align-items: center; gap: 0 12px; padding: 10px 0 10px 12px; cursor: pointer; list-style: none; }
+.tg-group > details > summary::-webkit-details-marker { display: none; }
+.tg-gwhat { font-weight: 600; color: var(--fg-strong); }
+.tg-gwhat::after { content: ' ▾'; color: #adb7c3; font-weight: 400; }
+.tg-group > details[open] .tg-gwhat::after { content: ' ▴'; }
+.tg-sub { list-style: none; margin: 0 0 6px; padding: 0; display: grid; }
+.tg-sub > li { display: grid; grid-template-columns: 64px 140px 64px minmax(0, 1fr) 120px; align-items: center; gap: 0 12px; padding: 8px 0 8px 12px; font-size: 14px; border-top: 1px solid var(--td-line); }
 
 @media (max-width: 760px) {
   .tg-grid { grid-template-columns: minmax(0, 1fr); }
   .tg-card { padding: 16px; }
-  .tg-spark { display: none; }
   .tg-v { font-size: 24px; }
+  /* 총 자산 줄 아래 전체 폭 스파크라인 56px (점선 규칙은 1440 과 같음) */
+  .tg-spark { flex: 1 0 100%; align-items: stretch; margin-left: 0; gap: 4px; }
+  .tg-spark svg { width: 100%; height: 56px; }
+  .tg-cap { align-self: flex-start; }
   .tg-chips { flex-wrap: wrap; }
-  .tg-wide { display: none; }
-  .tg-narrow { display: inline-block; }
-  .tg-lim.tg-narrow { font-size: 12px; color: var(--muted); white-space: nowrap; }
-  .tg-rows { display: none; }
-  .tg-tick { display: block; overflow: hidden; }
-  .tg-tick-row { display: flex; align-items: center; gap: 8px; font-size: 14px; animation: tg-in 300ms ease-out; }
-  .tg-tick-row .tg-pnl { margin-left: auto; }
+  /* 피드: 4행 그대로 — 위 줄 시각·코인·매수/매도·손익, 아래 줄 사유 */
+  .tg-rows > li:not(.tg-group), .tg-sub > li { grid-template-columns: 44px auto auto minmax(0, 1fr) auto; gap: 2px 8px; padding: 10px 0 10px 12px; }
+  :is(.tg-rows > li:not(.tg-group), .tg-sub > li) .tg-what { grid-column: 2 / -1; grid-row: 2; font-size: 12px; }
+  :is(.tg-rows > li:not(.tg-group), .tg-sub > li) .tg-pnl { grid-column: 5; grid-row: 1; }
+  .tg-group > details > summary { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 0 8px; }
+  .tg-sub > li { padding-left: 24px; }
 }
-@keyframes tg-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .tg-tick-row { animation: none; } }

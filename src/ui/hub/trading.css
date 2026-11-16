@@ -295,3 +295,34 @@ a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: va
 .tr-more[open] > summary { margin-bottom: 8px; }
 .tr-fetch-err .tr-fetch-n, .tr-fetch-err .tr-fetch-retry { color: #a6b0bd; }
 .tr-fetch-err .tr-fetch-retry { display: inline-flex; vertical-align: -2px; margin-left: 6px; cursor: help; }
+
+/* 연구소 ▾ 한 칸 (TradingLabMenu): 목록은 화면 기준으로 띄워 스크롤 줄에 잘리지 않는다. 열려 있는 동안만 오른쪽 끝 페이드를 끈다 */
+.tr-lab-menu > summary { display: inline-flex; align-items: center; gap: 5px; list-style: none; cursor: pointer; white-space: nowrap; color: var(--muted); margin-left: 8px; padding-left: 14px; border-left: 1px solid var(--line-strong); }
+.tr-lab-menu > summary::-webkit-details-marker { display: none; }
+.tr-lab-menu > summary[aria-current="page"], .tr-lab-menu[open] > summary { color: var(--fg-strong); }
+.tr-lab-panel { position: fixed; z-index: 30; display: grid; min-width: 180px; padding: 6px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg-raised); box-shadow: var(--elev-3, 0 12px 32px rgba(0, 0, 0, .3)); }
+.tr-lab-panel .sf-tab { display: flex; align-items: center; height: 40px; padding: 0 12px; border-bottom: 0; border-radius: 8px; }
+.tr-lab-panel .sf-tab:hover { background: var(--hover); }
+.tr-lab-panel .sf-tab[aria-current="page"] { background: var(--hover); }
+@media (max-width: 720px) {
+  .tr-tabs:has(.tr-lab-menu[open]) { -webkit-mask-image: none; mask-image: none; }
+  .tr-lab-menu > summary { margin-left: 4px; padding-left: 8px; }
+}
+
+/* 390 머리 한 줄: 「● 정상 · 방금 · 자세히 ›」 13px (마지막 활동 글자와 시각은 이 줄로 합친다), 새로고침은 테두리 없는 44px 아이콘 */
+.hub-src-lead, .hub-src-chev { display: none; }
+@media (max-width: 760px) {
+  .hub-page[data-mode="trading"] .ph .tr-when, .hub-page[data-mode="trading"] .ph .tr-stamp { display: none; }
+  .hub-page[data-mode="trading"] .ph .hub-sources > summary { gap: 0; padding: 2px 4px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .hub-page[data-mode="trading"] .ph .hub-sources .hub-dot { margin-right: 6px; }
+  .hub-page[data-mode="trading"] .ph .hub-src-lead, .hub-page[data-mode="trading"] .ph .hub-src-chev { display: inline; }
+  .hub-page[data-mode="trading"] .ph .tr-refresh { border: 0; background: none; border-radius: 0; }
+  /* 한 줄: 아이콘 · 제목 · ● 정상 · 방금 · 자세히 › · 새로고침 — 정상 알약과 「불러오는 중」 글자는 같은 말이라 이 폭에선 뺀다 */
+  .hub-page[data-mode="trading"] .ph { flex-wrap: nowrap; align-items: center; gap: 6px; }
+  .hub-page[data-mode="trading"] .ph h1 { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hub-page[data-mode="trading"] .ph > .hub-st, .hub-page[data-mode="trading"] .ph .tr-loading { display: none; }
+  .hub-page[data-mode="trading"] .ph .hub-sources { order: 1; margin-left: auto; flex: none; }
+  .hub-page[data-mode="trading"] .ph .ph-end { order: 2; margin-left: 0; flex: none; }
+  .hub-page[data-mode="trading"] .ph .hub-src-lead { margin-right: 4px; }
+  .hub-page[data-mode="trading"] .ph .hub-src-chev { margin-left: 2px; }
+}

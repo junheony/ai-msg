@@ -56,12 +56,26 @@ describe('TradingGlance (목업 2차)', () => {
     expect(screen.getByTestId('tg-feed').textContent).toContain('모의 장부에 아직 청산이 없어요');
   });
 
-  it('게이지: 0 이면 「사용」 칩 없음, 0 이 아니면 그 칩만 · 색은 50/80 경계', () => {
+  it('게이지: 한도 줄 아래 「NN% 사용」 칩이 따로 — 0% 도 0% 로 채움 · 색은 50/80 경계', () => {
     render(<TradingGlance t={merged(books, [])} binance={null} risk={risk([row('day', 0.23), row('week', 0), row('drawdown', 0)])} />);
     expect(screen.getByTestId('tg-used-day').textContent).toBe('23% 사용');
-    expect(screen.queryByTestId('tg-used-week')).toBeNull();
-    expect(screen.queryByTestId('tg-used-drawdown')).toBeNull();
+    expect(screen.getByTestId('tg-used-week').textContent).toBe('0% 사용');
+    expect(screen.getByTestId('tg-gauge-day').textContent).toContain('한도 −3%');
+    expect(screen.getByTestId('tg-gauge-drawdown').textContent).toContain('한도 −10%');
     expect([gaugeTone(49), gaugeTone(50), gaugeTone(80), gaugeTone(81)]).toEqual(['ok', 'warn', 'warn', 'bad']);
+  });
+
+  it('피드: 같은 시각·같은 사유는 한 묶음 행(합계는 실제 손익 합), 펼치면 각 행 — 헤드라인 건수와 같은 집합', () => {
+    const at = (i: number, o: Partial<Ver2Fill>) => fill(i, { exitKst: '2026-11-16 09:00:00', ...o });
+    const fills = [at(4, { reason: 'stop', pnl: -300.5, sym: 'A' }), at(3, { reason: 'stop', pnl: -400, sym: 'B' }), at(2, { reason: 'stop', pnl: -500.25, sym: 'C' }), fill(1, { exitKst: '2026-11-16 08:00:00', pnl: 7 })];
+    render(<TradingGlance t={merged(books, fills, 4)} binance={null} risk={risk([])} />);
+    const rows = screen.getAllByTestId('tg-feed-row');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.dataset.group).toBe('3');
+    expect(rows[0]!.querySelector('summary')!.textContent).toContain('09:00손절 3건−$1,200.75');
+    expect(rows[0]!.querySelectorAll('[data-testid="tg-feed-sub"]')).toHaveLength(3);
+    expect(screen.getByTestId('tg-feed').dataset.fills).toBe('4');
+    expect(screen.getByTestId('tg-feed').textContent).toContain('최근 청산 4건');
   });
 
   it('스파크라인: 12시간 넘게 빈 곳은 점선 구간으로만, 손님에겐 계좌 카드 없음', () => {

@@ -52,8 +52,9 @@ const CONTROLS = 'select, input, textarea, form, details, summary, iframe, [cont
  * 미리보기 / 기술 세부 disclosures and the HUD's folded explanations (details.hud-why): they only unfold a read-only block
  * (the SR folds hold the stale archive and diagnostics that used to be dumped into the main view).
  */
+// 2026-11-16: 「연구소 ▾」 목록과 피드의 묶음 행 접힘도 링크·읽기 펼침뿐이라 세지 않는다.
 // 목업 2차 (2026-11-16): 머리의 새로고침 아이콘(읽기만 다시)과 「계좌·리스크 자세히」 접힘(tr-more)도 읽기 전용이라 세지 않는다.
-const controlsIn = (root: Element, sel: string): Element[] => [...root.querySelectorAll(sel)].filter((e) => !e.closest('[data-testid="hub-sources"], [data-testid="bn-fills"]') && !e.matches('[data-testid="tr-refresh"]') && !(e.matches('details, summary') && e.closest('[data-testid="tr-detail"], [data-testid="tr-more"], details.sr-fold, details.hud-why')));
+const controlsIn = (root: Element, sel: string): Element[] => [...root.querySelectorAll(sel)].filter((e) => !e.closest('[data-testid="hub-sources"], [data-testid="bn-fills"]') && !e.matches('[data-testid="tr-refresh"]') && !(e.matches('details, summary') && e.closest('[data-testid="tr-detail"], [data-testid="tr-more"], [data-testid="tr-lab-menu"], .tg-group, details.sr-fold, details.hud-why')));
 
 beforeEach(() => { window.location.hash = ''; localStorage.clear(); });
 afterEach(cleanup);
