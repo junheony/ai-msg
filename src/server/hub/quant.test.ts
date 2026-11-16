@@ -250,6 +250,21 @@ describe('QUANT collector (work environment)', () => {
     noHome(a);
   });
 
+  it('friendTable: 굴리는 돈이 0 이거나 없으면 수익률은 비우고(0% 아님), 없는 오늘·30일은 합계에서 빠진다', () => {
+    const base = { exchange: '빗썸', y: null, syms: '—', seen: '—' };
+    const t = friendTable([
+      { ...base, label: 'a', n7: 100, today: 10, n30: 300, n30Days: 12, capital: 0 },
+      { ...base, label: 'b', n7: 50, today: null, n30: null, n30Days: 0, capital: null },
+      { ...base, label: 'c', n7: -20, n30: 60, n30Days: 5, capital: 6000 },
+    ], 'n') as { bots: HubFriendCards };
+    expect(t.bots.rows.map((r) => r.ret30)).toEqual([null, null, 1]);
+    expect(t.bots.totals).toEqual({ today: 10, n7: 130, n30: 360 });
+    expect(t.bots.n30Days).toBe(12);
+    expect(t.bots.checks).toMatchObject({ today: { ok: true }, n30: { ok: true } });
+    expect(t.bots.rows.map((r) => r.tag)).toEqual([null, null, null]);
+    expect(t.bots).not.toHaveProperty('todayAt');
+  });
+
   it('parseFriends is defensive and fmtVal/fmtWon format as documented', () => {
     expect(parseFriends(null)).toBeNull();
     expect(parseFriends([])).toBeNull();
