@@ -2,7 +2,7 @@
  * Unit tests assert the full (non-concise) chrome by default. Concise mode is on for real users
  * (`DEFAULT_PREFS.conciseMode`); tests that cover it set the pref explicitly.
  */
-import { configure } from '@testing-library/react';
+import { configure } from '@testing-library/dom';
 import { beforeEach } from 'vitest';
 import { DEFAULT_PREFS, PREFS_KEY } from '../ui/prefs';
 
