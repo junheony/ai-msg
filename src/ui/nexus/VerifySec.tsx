@@ -3,11 +3,12 @@
  *  - 원천: 허브 GET /api/hub/verify-feed(서버 hub/verifyFeed.ts, 읽기만). 5분마다 다시 읽는다.
  *  - 맨 위 한 줄 = 적중률(맞음 / (맞음 + 틀림), 일부·미확인은 분모 밖) · 일부·미확인 수 · 최근 7일. 셈은 아래 목록과 같은 배열에서.
  *  - 정하실 일은 '판정 미등록 n건' 하나 — 헤드라인 바로 아래.
+ *  - 출처별 적중률: 출처가 하나면 헤드라인에 '출처 @x' 만(같은 숫자를 두 번 안 보임), 둘 이상이면 헤드라인 아래 표(합 = 헤드라인).
  *  - 판정 띠: 판정 하나 = 칸 하나(오래된 것 → 최근). 목록: 최근 8건, 나머지는 펼치기. 한 판정은 목록에 한 번만.
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import { Empty, Sec } from '../hub/nexusParts';
-import { hitPct, verifyStats, recentDays, type Verdict, type VerifyFeedView, type VerifyRecord } from '../../shared/verify-feed';
+import { byAuthor, hitPct, verifyStats, recentDays, type Verdict, type VerifyFeedView, type VerifyRecord } from '../../shared/verify-feed';
 import './verify-feed.css';
 
 export const VERIFY_FEED_URL = '/api/hub/verify-feed';
@@ -28,15 +29,38 @@ export function VerifyHead({ records, now }: { records: VerifyRecord[]; now: num
   const s = verifyStats(records);
   const w = verifyStats(recentDays(records, now));
   const c = s.counts;
+  const authors = byAuthor(records);
   return (
     <div className="vf-head" data-testid="nx-verify-head">
       <span className="vf-rate">적중률 <b className="vf-num">{hitPct(s.hit_rate)}</b></span>
       <span className="vf-split" data-testid="nx-verify-split">맞음 <b className="vf-num">{c['맞음']}</b> / 틀림 <b className="vf-num">{c['틀림']}</b></span>
       <span className="vf-rest" title="일부·미확인은 적중률 분모에서 뺍니다">일부 {c['일부']} · 미확인 {c['미확인']}</span>
+      {authors.length === 1 && <span className="vf-src1" data-testid="nx-verify-src1" title="모든 판정이 이 출처 하나에서 — 출처별 적중률 = 위 적중률">출처 {authors[0]!.author}</span>}
       {w.total > 0 && w.total < s.total && (
         <span className="vf-week" title="오늘 포함 최근 7일(KST)">최근 7일 {hitPct(w.hit_rate)}{w.decided ? ` (${w.counts['맞음']}/${w.decided})` : ''}</span>
       )}
     </div>
+  );
+}
+
+/** 출처별 적중률 표 — 출처가 둘 이상일 때만(하나면 헤드라인과 같은 숫자라 안 보인다). 셈은 같은 records. */
+export function AuthorTable({ records }: { records: VerifyRecord[] }) {
+  const rows = byAuthor(records);
+  if (rows.length < 2) return null;
+  return (
+    <table className="vf-auth" data-testid="nx-verify-authors">
+      <thead><tr><th scope="col">출처</th><th scope="col">적중률</th><th scope="col">맞음/틀림</th><th scope="col">일부·미확인</th></tr></thead>
+      <tbody>
+        {rows.map((a) => (
+          <tr key={a.author} data-testid="nx-verify-author">
+            <th scope="row" className="vf-auth-n" title={a.author}>{a.author}</th>
+            <td className="vf-num">{hitPct(a.hit_rate)}</td>
+            <td className="vf-num">{a.counts['맞음']}/{a.counts['틀림']}</td>
+            <td className="vf-num">{a.counts['일부'] + a.counts['미확인']}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -87,6 +111,7 @@ export function VerifyView({ v, now }: { v: VerifyFeedView; now: number }) {
         : recs.length === 0 ? <Empty text="아직 등록된 판정이 없어요. 검증 잡이 판정을 남기면 10분 안에 여기 쌓여요." />
         : (
           <>
+            <AuthorTable records={recs} />
             <Strip records={recs} />
             <ul className="vf-list">{shown.map((r) => <Row key={r.id} r={r} now={now} />)}</ul>
             {recs.length > VERIFY_FIRST && <button type="button" className="nx-more" aria-expanded={all} onClick={() => setAll((x) => !x)}>{all ? '접기' : `판정 ${recs.length - VERIFY_FIRST}건 더 보기`}</button>}
