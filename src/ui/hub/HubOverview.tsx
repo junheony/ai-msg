@@ -102,11 +102,6 @@ function Badges({ items }: { items: HubAchievement[] }) {
   );
 }
 
-/** A question's one figure, set big beside its name, so the three read at a glance. */
-function QFig({ n, unit, none }: { n: number | null; unit: string; none: string }) {
-  return <span className={`ov-q-fig${n ? '' : ' zero'}`}>{n ? <><b>{n}</b>{unit}</> : none}</span>;
-}
-
 /** A long line kept to two lines, with 펼치기 to read the rest (owner, 2026-11-10: cards smaller, nothing cut off for good). */
 export function Clamp({ text, className }: { text: string; className: string }) {
   const [open, setOpen] = useState(false);
@@ -212,7 +207,9 @@ function LeakBlock({ leaks, paused, waits, now, act, reportOf, onNext, st }: { l
   const names = paused.map((m) => m.name);
   return (
     <section className="ov-q ov-leaks" aria-labelledby="ov-q-leak" data-testid="ov-leaks">
-      <header className="ov-qh" title="급하고 오래된 순"><h2 id="ov-q-leak">시간이 새는 곳</h2><QFig n={leaks.length} unit="곳" none="없음" /></header>
+      {/* designer (나), 2026-11-16: folded to its title line on the 개요 — one 48px row with the real count; a tap opens the list */}
+      <details className="ov-leak-fold" data-testid="ov-leak-fold">
+      <summary className="ov-leak-sum" title="급하고 오래된 순"><h2 id="ov-q-leak">시간이 새는 곳</h2>{leaks.length ? <span className="ov-leak-n"><b className="num">{leaks.length}</b>곳</span> : <span className="ov-leak-n zero">없음</span>}<ChevronRightIcon /></summary>
       {leaks.length === 0
         ? <p className="ov-none">새는 곳 없음. 막히거나 반복되는 문제가 보이지 않아요.</p>
         : <ol className="ov-leak-list">{(all ? leaks : leaks.slice(0, LEAK_SHOWN)).map(row)}</ol>}
@@ -230,6 +227,7 @@ function LeakBlock({ leaks, paused, waits, now, act, reportOf, onNext, st }: { l
           일부러 멈춘 {names.length}곳({names.join(', ')})은 빼고 셌어요.
         </p>
       )}
+      </details>
     </section>
   );
 }
