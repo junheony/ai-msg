@@ -6,11 +6,13 @@
 //   tsx scripts/msg-boss.ts dry      → the scan, printed, nothing written
 //
 // The boss never merges, restarts or deletes; what it finds goes to the rule files, the checks and 승인함.
+import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import { createApprovals } from '../src/server/hub/controls/approvals';
 import { createJobs } from '../src/server/hub/controls/jobs';
 import { kstTime } from '../src/server/hub/controls/boss';
+import { reportLineStatus } from '../src/server/hub/controls/report-line';
 import { createBossLive } from '../src/server/hub/controls/loop-live';
 
 const home = os.homedir();
@@ -22,6 +24,7 @@ const boss = createBossLive({ home, root, jobs, approvals });
 const cmd = process.argv[2] ?? 'dry';
 if (cmd !== 'scan' && cmd !== 'weekly' && cmd !== 'dry') { console.error('usage: msg-boss scan|weekly|dry'); process.exit(2); }
 const s = await boss.scan({ dry: cmd === 'dry' });
+console.log(reportLineStatus({ script: fileURLToPath(new URL('./msg-report-line', import.meta.url)), root }));
 console.log(`${s.at} evidence ${s.evidence.length} · repeats ${s.repeats.length} · rules ${s.rulesAdded.length ? s.rulesAdded.join(',') : '—'} · checks ${s.checks.length} · overdue ${s.overdue.length} · 승인함 ${s.approvals.length} · 승인됐는데 미머지 ${s.unmerged.length}`);
 for (const u of s.unmerged) console.log(`  경고: 승인됐지만 ${u.branch} 가 ${u.repo} 의 ${u.base} 에 없음 (카드 ${u.id}, 승인 ${kstTime(u.approvedAt)})`);
 for (const r of s.repeats) console.log(`  반복 ${r.label} ×${r.count} (${r.rule}) — ${[...new Set(r.evidence.map((e) => e.source))].slice(0, 3).join(', ')}`);
