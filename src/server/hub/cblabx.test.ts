@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BOT_HOME, BOT_NOW, LEDGER_HEALTH, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY, PAPER_EQUITY, PAPER_EVENTS, PAPER_STATE, PAPER_TRADES, botUrls } from './__fixtures__/trading-bots';
-import { EQUITY_POINTS, SPARK_N, buildLedger, buildPaper, collectVer2, equityChart, kstToIso, parseEquity, parseEvents, parseTrades } from './cblabx';
+import { EFV1_TRADES, ZOO3_TRADES, BOT_HOME, BOT_NOW, LEDGER_HEALTH, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY, PAPER_EQUITY, PAPER_EVENTS, PAPER_STATE, PAPER_TRADES, botUrls } from './__fixtures__/trading-bots';
+import { EQUITY_POINTS, SPARK_N, buildLedger, buildPaper, collectVer2, equityChart, kstToIso, parseEquity, parseEvents, parseFills, parseTrades } from './cblabx';
 import { HUB_URLS, SLOW_ERROR_RETRY_MS, stripSecrets, type HubDeps } from './shared';
 
 const noHome = (v: unknown): void => { const s = JSON.stringify(v); expect(s).not.toContain(BOT_HOME); expect(s).not.toMatch(/\/home\/[a-z]/); };
@@ -82,20 +82,21 @@ describe('collectVer2', () => {
       now: () => BOT_NOW, self: () => ({ uptimeMs: 1, sessions: 0, activeTurns: 0 }), host: 'h', home: BOT_HOME,
     };
   };
-  it('GETs the nine endpoints (never anything else), reports six sources, and caches equity/trades/events/records', async () => {
+  it('GETs the eleven endpoints (never anything else), reports six sources, and caches equity/trades/events/records', async () => {
     const d = deps(botUrls());
     const r = await collectVer2(d);
     expect(r.paper.ok && r.ledger.ok).toBe(true);
     expect(r.sources.map((s) => [s.name, s.ok])).toEqual([['ver2 paper /api/paper/state', true], ['ver2 paper /api/health', true], ['ver2 paper equity/trades', true], ['ver2 ledger /health', true], ['ver2 ledger /ledger/stats', true], ['ver2 ledger /ledger/verify', true]]);
-    const ver2Urls = [HUB_URLS.paperState, HUB_URLS.paperHealth, HUB_URLS.paperTrades, HUB_URLS.paperEquity, HUB_URLS.paperEvents, HUB_URLS.ledgerHealth, HUB_URLS.ledgerRecords, HUB_URLS.ledgerStats, HUB_URLS.ledgerVerify];
+    const ver2Urls = [HUB_URLS.paperState, HUB_URLS.paperHealth, HUB_URLS.paperTrades, HUB_URLS.paperEquity, HUB_URLS.paperEvents, HUB_URLS.zoo3Trades, HUB_URLS.efv1Trades, HUB_URLS.ledgerHealth, HUB_URLS.ledgerRecords, HUB_URLS.ledgerStats, HUB_URLS.ledgerVerify];
     expect([...d.calls].sort()).toEqual([...ver2Urls].sort());
+    expect(r.paper.fillTotal).toBe((PAPER_TRADES as { trades: unknown[] }).trades.length + 3);
     expect(d.calls.every((u) => u.startsWith('http://127.0.0.1:8771/') || u.startsWith('http://127.0.0.1:8793/'))).toBe(true);
     await collectVer2(d);
     expect(d.calls.filter((u) => u === HUB_URLS.paperEquity)).toHaveLength(1);
     expect(d.calls.filter((u) => u === HUB_URLS.paperState)).toHaveLength(2);
   });
   it('does not cache a slow bundle nobody answered: the next pass asks again', async () => {
-    const urls = botUrls({ paperTrades: undefined, paperEquity: undefined, paperEvents: undefined, ledgerRecords: undefined });
+    const urls = botUrls({ paperTrades: undefined, paperEquity: undefined, paperEvents: undefined, ledgerRecords: undefined, zoo3Trades: undefined, efv1Trades: undefined });
     let now = BOT_NOW;
     const d = { ...deps(urls), now: () => now };
     const first = await collectVer2(d);
@@ -120,5 +121,21 @@ describe('collectVer2', () => {
     const r = await collectVer2(deps(botUrls({ paperHealth: { ok: false }, ledgerHealth: { ...LEDGER_HEALTH, ok: false }, ledgerVerify: { ok: false, msg: 'broken', n: 3, warnings: [] } })));
     expect(r.sources.filter((s) => !s.ok).map((s) => [s.name, s.error])).toEqual([['ver2 paper /api/health', 'ok=false'], ['ver2 ledger /health', 'ok=false'], ['ver2 ledger /ledger/verify', '검증 실패']]);
     expect(r.ledger.verify).toMatchObject({ ok: false, msg: 'broken' });
+  });
+});
+
+describe('parseFills (모의 거래 라이브: 장부 실제 청산만)', () => {
+  it('merges the three lists newest first, normalises each shape, and counts every close read', () => {
+    const r = parseFills(PAPER_TRADES, ZOO3_TRADES, EFV1_TRADES);
+    const core = (PAPER_TRADES as { trades: unknown[] }).trades.length;
+    expect(r.total).toBe(core + 1 + 2);
+    // same exit time → higher ledger id first
+    expect(r.fills.slice(0, 2).map((f) => [f.sym, f.side, f.reason, f.src, f.book])).toEqual([['AIO', 'short', 'tp', 'efv1', 'entry_finder_v1'], ['RARE', 'long', 'stop', 'efv1', 'entry_finder_v1']]);
+    expect(r.fills.find((f) => f.src === 'zoo3')).toMatchObject({ sym: 'LINK', reason: 'other', pnl: 11.09 });
+    for (let i = 1; i < r.fills.length; i++) expect(r.fills[i - 1]!.exitTs).toBeGreaterThanOrEqual(r.fills[i]!.exitTs);
+  });
+  it('total is null when a list never answered (the feed then does not claim a count)', () => {
+    expect(parseFills(PAPER_TRADES, null, EFV1_TRADES).total).toBeNull();
+    expect(parseFills(null, null, null)).toEqual({ fills: [], total: null });
   });
 });

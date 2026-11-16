@@ -75,11 +75,18 @@ export const LEDGER_RECORDS = {
 export const LEDGER_STATS = { stats: { kpb_15m: { signals: 2, signals_cert: 0, exits: 2, exits_cert: 0, r_cert_sum: 0, latency_median_s: 633.8, progress: '0/100' }, fcv_1h: { signals: 1, signals_cert: 0, exits: 1, exits_cert: 0, r_cert_sum: 0, latency_median_s: 134.7, progress: '0/100' } }, max_latency_s: 90 };
 export const LEDGER_VERIFY = { ok: true, msg: 'ok (26 records, head 7e06f40d3b1420ec…)', n: 26, head: '7e06f40d3b1420ec4e0959f82bde5ff1e256ad9caa17a9ee5b4c7ad5777a9cfe', warnings: [] };
 
+/** zoo3 · 타점 찾기(efv1) closes, in each list's own shape (entity / exit / USDT suffix / upper-case side). */
+export const ZOO3_TRADES = { trades: [{ book: 'zoo3_l20dca_1h', entity: 'LINK', side: 'long', entry_ts: 1793300000000, exit_ts: 1793310000000, entry: 9.961, exit: 9.986, pnl: 11.09, entry_kst: '2026-10-30 13:53', exit_kst: '2026-10-30 16:40' }] };
+export const EFV1_TRADES = { trades: [
+  { id: 2, sym: 'RAREUSDT', side: 'LONG', exit_ts: 1793500000000, exit: 'stop', pnl: -287.37, entry_kst: '2026-10-31 13:00', exit_kst: '2026-10-31 17:40' },
+  { id: 3, sym: 'AIOUSDT', side: 'SHORT', exit_ts: 1793500000000, exit: 'tp1+tp2', pnl: 120.5, entry_kst: '2026-10-31 13:00', exit_kst: '2026-10-31 17:40' },
+] };
+
 /** URL → canned JSON for every bot endpoint (override or delete entries to simulate a bot down). */
 export const botUrls = (over: Partial<Record<keyof typeof HUB_URLS, unknown>> = {}): Record<string, unknown> => {
   const m: Partial<Record<keyof typeof HUB_URLS, unknown>> = {
     trading: STATUS_8830, tradingHealth: { ok: true, generated_at: '2026-10-31T15:16:11+09:00' },
-    paperState: PAPER_STATE, paperHealth: PAPER_HEALTH, paperTrades: PAPER_TRADES, paperEquity: PAPER_EQUITY, paperEvents: PAPER_EVENTS,
+    paperState: PAPER_STATE, paperHealth: PAPER_HEALTH, paperTrades: PAPER_TRADES, paperEquity: PAPER_EQUITY, paperEvents: PAPER_EVENTS, zoo3Trades: ZOO3_TRADES, efv1Trades: EFV1_TRADES,
     ledgerHealth: LEDGER_HEALTH, ledgerRecords: LEDGER_RECORDS, ledgerStats: LEDGER_STATS, ledgerVerify: LEDGER_VERIFY,
     ...over,
   };

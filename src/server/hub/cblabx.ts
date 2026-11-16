@@ -4,7 +4,7 @@
  * writes anything. The equity series (~6k rows for four books) and the trade/event lists are fetched once a minute.
  * Upstream `key` fields (row ids) are never forwarded: stripSecrets would drop them anyway, and nothing needs them.
  */
-import type { HubChartSeries, HubSource, Ver2Book, Ver2Event, Ver2Ledger, Ver2LedgerRecord, Ver2LedgerStat, Ver2Paper, Ver2Position, Ver2Trade } from '../../shared/hub-types';
+import type { HubChartSeries, HubSource, Ver2Book, Ver2Event, Ver2Fill, Ver2Ledger, Ver2LedgerRecord, Ver2LedgerStat, Ver2Paper, Ver2Position, Ver2Trade } from '../../shared/hub-types';
 import { HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, arr, bool, errorText, fmtClock, fmtKst, isObj, num, objs, probe, scrub, slowCache, str, toIso, type HubDeps } from './shared';
 
 /** Points on the shared equity axis; sparklines keep the last SPARK_N of a book's own series. */
@@ -13,6 +13,7 @@ export const SPARK_N = 60;
 const MAX_TRADES = 40;
 const MAX_EVENTS = 30;
 const MAX_RECORDS = 40;
+const MAX_FILLS = 12;
 
 const kst = (v: unknown): string | null => str(v, 30);
 
@@ -68,6 +69,28 @@ export function parseBooks(state: Record<string, unknown> | null, spark: Record<
 }
 
 export const parseTrades = (raw: unknown): Ver2Trade[] => objs(isObj(raw) ? raw.trades : raw).map((t): Ver2Trade => ({ book: scrub(t.book, 30) || '?', sym: scrub(t.sym, 12) || '?', side: scrub(t.side, 8), entryKst: kst(t.entry_kst), exitKst: kst(t.exit_kst), entry: num(t.entry), exit: num(t.exit), reason: scrub(t.reason, 20), pnl: num(t.pnl), r: num(t.r) })).sort((a, b) => (b.exitKst ?? '').localeCompare(a.exitKst ?? '')).slice(0, MAX_TRADES);
+const FILL_REASON: Record<string, Ver2Fill['reason']> = { stop: 'stop', sl: 'stop', tp: 'tp', 'tp1+tp2': 'tp', tp2: 'tp', tp1: 'partial', 'tp1+stop': 'partial-stop' };
+const tradeList = (raw: unknown): Record<string, unknown>[] | null => (raw === null || raw === undefined ? null : objs(isObj(raw) ? raw.trades : raw));
+/**
+ * 모의 거래 라이브: every real close from the three trade lists the engine serves (core /api/paper/trades, /api/zoo3/trades,
+ * /api/efv1/trades), merged newest first. Same exit time → the higher ledger id first, then symbol, so the order is fixed.
+ * `total` is every close read (the set the books' n_trades counts), null when one of the lists has never answered.
+ */
+export function parseFills(core: unknown, zoo3: unknown, efv1: unknown): { fills: Ver2Fill[]; total: number | null } {
+  const lists = [tradeList(core), tradeList(zoo3), tradeList(efv1)];
+  const side = (v: unknown): 'long' | 'short' => (String(v).toLowerCase() === 'short' ? 'short' : 'long');
+  const one = (t: Record<string, unknown>, src: Ver2Fill['src']): (Ver2Fill & { id: number }) | null => {
+    const exitTs = num(t.exit_ts), pnl = num(t.pnl), exitKst = kst(t.exit_kst);
+    if (exitTs === null || pnl === null || !exitKst) return null;
+    const why = scrub(src === 'efv1' ? t.exit : t.reason, 20).toLowerCase();
+    return { exitKst, exitTs, pnl, src, id: num(t.id) ?? 0, side: side(t.side), reason: src === 'zoo3' && !why ? 'other' : FILL_REASON[why] ?? 'other',
+      book: src === 'efv1' ? 'entry_finder_v1' : scrub(t.book, 30) || '?', sym: (scrub(src === 'zoo3' ? t.entity : t.sym, 16) || '?').replace(/USDT$/, '') };
+  };
+  const all = (['paper', 'zoo3', 'efv1'] as const).flatMap((src, i) => (lists[i] ?? []).map((t) => one(t, src)).filter((f): f is Ver2Fill & { id: number } => f !== null));
+  all.sort((a, b) => b.exitTs - a.exitTs || b.id - a.id || a.sym.localeCompare(b.sym));
+  return { fills: all.slice(0, MAX_FILLS).map(({ id: _id, ...f }) => f), total: lists.every((l) => l !== null) ? all.length : null };
+}
+
 /**
  * Newest MAX_EVENTS first. The paper engine's `/api/paper/events` is newest-first (126 rows on 2026-11-10, [0] = 02:44
  * start); the old `.reverse().slice()` kept the 30 oldest (audit X5). Sorted by time so either upstream order works;
@@ -75,15 +98,16 @@ export const parseTrades = (raw: unknown): Ver2Trade[] => objs(isObj(raw) ? raw.
  */
 export const parseEvents = (raw: unknown): Ver2Event[] => objs(isObj(raw) ? raw.events : raw).map((e): Ver2Event => ({ kst: kst(e.kst), kind: scrub(e.kind, 12), msg: scrub(e.msg, 160) })).sort((a, b) => (b.kst ?? '').localeCompare(a.kst ?? '')).slice(0, MAX_EVENTS);
 
-export function buildPaper(state: Record<string, unknown> | null, error: string | null, trades: unknown, equity: EquityRow[] | null, events: unknown): Ver2Paper {
+export function buildPaper(state: Record<string, unknown> | null, error: string | null, trades: unknown, equity: EquityRow[] | null, events: unknown, more?: { zoo3: unknown; efv1: unknown }): Ver2Paper {
   const bookOrder = objs(state?.books).map((b) => str(b.id, 30) ?? '?');
   const chart = equity ? equityChart(equity, bookOrder) : null;
   const { books, open } = parseBooks(state, chart?.last ?? {});
+  const fills = more ? parseFills(trades, more.zoo3, more.efv1) : null;
   return {
     ok: state !== null, error: state ? null : (error ?? '오류'),
     live: bool(state?.live), mode: state ? scrub(state.mode, 60) || null : null, exchangeData: state ? scrub(state.exchange_data, 60) || null : null,
     startedKst: kst(state?.started_kst), firstStartKst: kst(state?.first_start_kst), nowKst: kst(state?.now_kst), uptimeS: num(state?.uptime_s), loops: num(state?.loops), errors: num(state?.errors), lastError: state ? scrub(state.last_error, 160) || null : null, lastPollKst: kst(state?.last_poll_kst), pollS: num(state?.poll_s), feePct: num(state?.fee_pct), notionalFrac: num(state?.notional_frac),
-    books, open, trades: parseTrades(trades), events: parseEvents(events),
+    books, open, trades: parseTrades(trades), events: parseEvents(events), ...(fills ? { fills: fills.fills, fillTotal: fills.total } : {}),
     equity: chart ? { x: chart.x, series: chart.series } : null,
     rules: state ? scrub(state.rules, 300) || null : null, disclaimer: state ? scrub(state.disclaimer, 160) || null : null,
   };
@@ -117,7 +141,7 @@ export function buildLedger(health: Record<string, unknown> | null, error: strin
 
 /* ───────── collector (slow parts cached per deps) ───────── */
 
-interface SlowBundle { trades: unknown; equity: EquityRow[]; events: unknown; records: unknown }
+interface SlowBundle { trades: unknown; equity: EquityRow[]; events: unknown; records: unknown; zoo3: unknown; efv1: unknown }
 const slowByDeps = new WeakMap<HubDeps, () => Promise<{ value: SlowBundle | null; stale: boolean; error: string | null }>>();
 function slowFor(deps: HubDeps): () => Promise<{ value: SlowBundle | null; stale: boolean; error: string | null }> {
   let s = slowByDeps.get(deps);
@@ -127,9 +151,9 @@ function slowFor(deps: HubDeps): () => Promise<{ value: SlowBundle | null; stale
     s = slowCache(SLOW_CACHE_MS.ver2, async () => {
       let answered = 0, firstErr: unknown = null;
       const get = (url: string): Promise<unknown> => deps.fetchJson(url, HUB_TIMEOUTS.default).then((v) => { answered++; return v; }, (err: unknown) => { firstErr ??= err; return null; });
-      const [trades, equity, events, records] = await Promise.all([get(HUB_URLS.paperTrades), get(HUB_URLS.paperEquity), get(HUB_URLS.paperEvents), get(HUB_URLS.ledgerRecords)]);
+      const [trades, equity, events, records, zoo3, efv1] = await Promise.all([get(HUB_URLS.paperTrades), get(HUB_URLS.paperEquity), get(HUB_URLS.paperEvents), get(HUB_URLS.ledgerRecords), get(HUB_URLS.zoo3Trades), get(HUB_URLS.efv1Trades)]);
       if (answered === 0) throw firstErr;
-      const next: SlowBundle = { trades: trades ?? prev?.trades ?? null, equity: equity === null ? (prev?.equity ?? []) : parseEquity(equity), events: events ?? prev?.events ?? null, records: records ?? prev?.records ?? null };
+      const next: SlowBundle = { trades: trades ?? prev?.trades ?? null, equity: equity === null ? (prev?.equity ?? []) : parseEquity(equity), events: events ?? prev?.events ?? null, records: records ?? prev?.records ?? null, zoo3: zoo3 ?? prev?.zoo3 ?? null, efv1: efv1 ?? prev?.efv1 ?? null };
       prev = next;
       return next;
     }, deps.now);
@@ -152,7 +176,7 @@ export async function collectVer2(deps: HubDeps): Promise<Ver2Result> {
   const st = isObj(state.data) ? state.data : null;
   const lh = isObj(lHealth.data) ? lHealth.data : null;
   const bundle = slow.value;
-  const paper = buildPaper(st, state.source.error ?? null, bundle?.trades ?? null, bundle?.equity ?? null, bundle?.events ?? null);
+  const paper = buildPaper(st, state.source.error ?? null, bundle?.trades ?? null, bundle?.equity ?? null, bundle?.events ?? null, bundle ? { zoo3: bundle.zoo3, efv1: bundle.efv1 } : undefined);
   const ledger = buildLedger(lh, lHealth.source.error ?? null, bundle?.records ?? null, stats.data, verify.data);
   const pHealthOk = isObj(pHealth.data) && pHealth.data.ok === true;
   const sources: HubSource[] = [

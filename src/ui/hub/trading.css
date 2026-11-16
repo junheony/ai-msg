@@ -275,7 +275,23 @@ a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: va
 /* 2026-11-15 P0 2차: 결론 줄(.tr-say) 바로 아래에 13px 한 줄로 */
 .tr-fetch-err { margin: 0 0 12px; padding: 6px 12px; border-radius: 6px; background: #121821; color: #e8edf3; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 /* 요약 결론 줄: 20/700 (390: 18) */
-.tr-say { margin: 4px 0 8px; font-size: var(--td-fs-verdict, 20px); font-weight: 700; line-height: 1.4; color: var(--fg-strong); word-break: keep-all; overflow-wrap: anywhere; text-wrap: pretty; }
-@media (max-width: 760px) { .tr-say { font-size: 18px; } }
+.tr-say { margin: 4px 0 8px; font-size: var(--td-fs-verdict, 20px); font-weight: 700; line-height: 1.4; color: var(--fg-strong); word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; }
+/* 390: 결론 18/700 한 줄 — 고리를 빼서 폭을 준다 (목업 2차 P1-2) */
+@media (max-width: 760px) { .tr-say { font-size: 18px; } .hub-page[data-mode="trading"] .hud-tab .hud-bot { display: none; } }
+
+/* 목업 2차 머리: 서버 생성 시각 + 새로고침 아이콘 (1440 32px · 390 44px, 첫 줄 오른쪽 끝) */
+.ph .tr-stamp { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ph .tr-refresh { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-raised); color: var(--muted); cursor: pointer; }
+.ph .tr-refresh:hover:not(:disabled) { color: var(--fg-strong); border-color: var(--line-strong); }
+.ph .tr-refresh:disabled { opacity: .5; cursor: default; }
+@media (max-width: 760px) {
+  .hub-page[data-mode="trading"] .ph .ph-end { order: 0; margin-left: auto; }
+  .hub-page[data-mode="trading"] .ph .hub-sources { order: 2; }
+  .hub-page[data-mode="trading"] .ph .tr-refresh { width: 44px; height: 44px; }
+}
+/* 예전 계좌·리스크 카드: 첫 화면과 같은 숫자라 접어 둔다 */
+.tr-more { margin: 0 0 16px; }
+.tr-more > summary { cursor: pointer; padding: 8px 0; font-size: 14px; font-weight: 600; color: var(--muted); }
+.tr-more[open] > summary { margin-bottom: 8px; }
 .tr-fetch-err .tr-fetch-n, .tr-fetch-err .tr-fetch-retry { color: #a6b0bd; }
 .tr-fetch-err .tr-fetch-retry { display: inline-flex; vertical-align: -2px; margin-left: 6px; cursor: help; }

@@ -52,7 +52,8 @@ const CONTROLS = 'select, input, textarea, form, details, summary, iframe, [cont
  * 미리보기 / 기술 세부 disclosures and the HUD's folded explanations (details.hud-why): they only unfold a read-only block
  * (the SR folds hold the stale archive and diagnostics that used to be dumped into the main view).
  */
-const controlsIn = (root: Element, sel: string): Element[] => [...root.querySelectorAll(sel)].filter((e) => !e.closest('[data-testid="hub-sources"], [data-testid="bn-fills"]') && !(e.matches('details, summary') && e.closest('[data-testid="tr-detail"], details.sr-fold, details.hud-why')));
+// 목업 2차 (2026-11-16): 머리의 새로고침 아이콘(읽기만 다시)과 「계좌·리스크 자세히」 접힘(tr-more)도 읽기 전용이라 세지 않는다.
+const controlsIn = (root: Element, sel: string): Element[] => [...root.querySelectorAll(sel)].filter((e) => !e.closest('[data-testid="hub-sources"], [data-testid="bn-fills"]') && !e.matches('[data-testid="tr-refresh"]') && !(e.matches('details, summary') && e.closest('[data-testid="tr-detail"], [data-testid="tr-more"], details.sr-fold, details.hud-why')));
 
 beforeEach(() => { window.location.hash = ''; localStorage.clear(); });
 afterEach(cleanup);
@@ -62,8 +63,9 @@ describe('unified Trading room', () => {
     const { container } = room();
     await waitFor(() => expect(screen.getByTestId('lab-panel').textContent).toContain('2026-11-01 17:00:00 KST'));
     const page = screen.getByTestId('hub-mode-trading');
-    expect(page.querySelectorAll('button').length).toBe(0);
-    expect(page.querySelector('header.ph')!.querySelectorAll('button, a, input, select').length).toBe(0);
+    // 버튼은 머리의 새로고침 아이콘 하나뿐 (목업 2차 확정: 상태 읽기만 다시 — 주문·키·실전 켜기 없음)
+    expect([...page.querySelectorAll('button')].map((b) => b.getAttribute('data-testid'))).toEqual(['tr-refresh']);
+    expect([...page.querySelector('header.ph')!.querySelectorAll('button, a, input, select')].map((b) => b.getAttribute('aria-label'))).toEqual(['지금 새로고침']);
     expect(page.querySelector('header.ph')!.textContent).toContain('읽기 전용');
     expect(controlsIn(container, `button, ${CONTROLS}`).length).toBe(0);
     expect(container.querySelectorAll('[onclick], [onchange], [oninput]').length).toBe(0);
@@ -83,7 +85,9 @@ describe('unified Trading room', () => {
     const { unmount } = room({ loading: true });
     const head = screen.getByTestId('hub-mode-trading').querySelector('header.ph')!;
     expect(head.textContent).toContain('불러오는 중…');
-    expect(head.querySelectorAll('button').length).toBe(0);
+    // 새로고침 아이콘 하나만, 읽는 중엔 눌리지 않음
+    expect(head.querySelectorAll('button').length).toBe(1);
+    expect(head.querySelector<HTMLButtonElement>('[data-testid="tr-refresh"]')!.disabled).toBe(true);
     unmount();
     const ops = STATUS.modes.find((m) => m.id === 'ops')!;
     render(<HubPage modeKey="ops" mode={ops} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} labApi={labApi()} srApi={srApi()} />);
@@ -236,7 +240,9 @@ describe('내 바이낸스 in the Trading room', () => {
     // the view row (요약 · 연구소 tabs) is navigation, not content: 내 바이낸스 is the first block after it — only the one-line
     // read-failure note may sit between (2026-11-15 P0 2차; this fixture has no paper-engine block, so no 결론 줄 — next test)
     expect(kids[1]).toBe(screen.getByTestId('hub-trading-tabs'));
-    expect(kids.slice(2, 4).filter((k) => k.getAttribute('data-testid') !== 'tr-fetch-err')[0]).toBe(screen.getByTestId('bn-panel'));
+    // 목업 2차: 이 픽스처엔 페이퍼 엔진 블록이 없어 첫 화면 묶음(tr-glance)도 없다 — 접힌 「계좌·리스크 자세히」 안의 내 바이낸스가 첫 블록
+    expect(kids.slice(2, 4).filter((k) => k.getAttribute('data-testid') !== 'tr-fetch-err')[0]).toBe(screen.getByTestId('tr-more'));
+    expect(screen.getByTestId('tr-more').contains(screen.getByTestId('bn-panel'))).toBe(true);
     const panel = screen.getByTestId('bn-panel');
     for (const id of ['hub-lead', 'tr-room', 'hub-kpis', 'lab-panel']) {
       const el = screen.queryByTestId(id);
@@ -257,8 +263,10 @@ describe('내 바이낸스 in the Trading room', () => {
     expect(kids[2]!.contains(screen.getByTestId('tr-say'))).toBe(true);
     // 읽기 실패 한 줄(이 픽스처에선 위험·홀드)이 결론 바로 아래, 그다음 내 바이낸스
     expect(kids[3]).toBe(screen.getByTestId('tr-fetch-err'));
-    expect(kids[4]).toBe(screen.getByTestId('bn-panel'));
-    expect(screen.getByTestId('tr-say').textContent).toMatch(/^실전 거래는 꺼져 있고 모의 거래만 돌아요 · 열린 모의 포지션 \d+개 · /);
+    // 목업 2차: 그다음 첫 화면 묶음(총 자산 · 리스크 게이지 · 모의 거래 라이브), 예전 카드는 그 아래 접힘
+    expect(kids[4]).toBe(screen.getByTestId('tr-glance'));
+    expect(kids[5]).toBe(screen.getByTestId('tr-more'));
+    expect(screen.getByTestId('tr-say').textContent).toMatch(/^모의 거래만 돌아요 · /);
   });
 });
 

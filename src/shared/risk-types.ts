@@ -28,6 +28,8 @@ export interface RiskView {
   /** 자산 기록 시작 시각(ISO). 이 이후만 일/주/고점이 있다. null = 기록 없음. */
   since: string | null;
   samples: number;
+  /** 스파크라인용 총 자산 기록(최근 7일, 시간순, 최대 SPARK_MAX 점). 기록 파일을 읽기만 한 값 — 빈 날은 비어 있는 그대로. 옛 서버엔 없음. */
+  spark?: Array<{ t: number; v: number }>;
   groups: Group[];
   setups: RiskSizedSetup[];
   setupsNote: string | null;

@@ -22,6 +22,15 @@ const POINTS_MAX = 12_000;
 const KST_MS = 9 * 3_600_000;
 const DAY_MS = 86_400_000;
 const SETUPS_MAX = 6;
+const SPARK_DAYS = 7;
+const SPARK_MAX = 400;
+
+/** 스파크라인 점: 기록 그대로(지어 넣지 않음), 최근 7일만, 많으면 고르게 솎되 첫·끝 점은 남긴다. 기록 방식은 건드리지 않는다. */
+export function sparkOf(points: readonly EquityPoint[], nowMs: number): Array<{ t: number; v: number }> {
+  const r = points.filter((p) => nowMs - p.t <= SPARK_DAYS * DAY_MS);
+  const pick = r.length <= SPARK_MAX ? r : Array.from({ length: SPARK_MAX }, (_, i) => r[Math.round((i / (SPARK_MAX - 1)) * (r.length - 1))]!);
+  return pick.map((p) => ({ t: p.t, v: Math.round(p.equity * 100) / 100 }));
+}
 
 interface Saved { v: 1; peak: number | null; peakAt: number | null; points: EquityPoint[] }
 
@@ -100,7 +109,7 @@ export function createRiskService(deps: RiskDeps): RiskService {
       return {
         generatedAt: new Date(t).toISOString(), state: total === null ? 'no_account' : 'ok', accountStale: view?.stale ?? false,
         totalUsdt: total, sleeveUsdt: sleeve, grossUsdt: gross.total, limits,
-        since: b.since === null ? null : new Date(b.since).toISOString(), samples: s.points.length, groups, setups, setupsNote, policyNote: POLICY,
+        since: b.since === null ? null : new Date(b.since).toISOString(), samples: s.points.length, spark: sparkOf(s.points, t), groups, setups, setupsNote, policyNote: POLICY,
       };
     },
   };

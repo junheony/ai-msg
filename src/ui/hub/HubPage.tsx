@@ -31,6 +31,7 @@ import { liveBinanceApi, useBinanceFeed, type BinanceApi } from './binance/api';
 import { BinancePanel } from './binance/BinancePanel';
 import { liveRiskApi, useRiskFeed, type RiskApi } from './risk/api';
 import { RiskBar } from './risk/RiskBar';
+import { TradingGlance } from './TradingGlance';
 import { liveEdgeVcApi, useEdgeVcFeed, type EdgeVcApi } from './vc/api';
 import { CoreExitCard } from './vc/CoreExitCard';
 import { failedEmpty, failedReads, TradingFetchErrors } from './TradingFetchErrors';
@@ -423,6 +424,8 @@ export function SourceStrip({ lab }: { lab: LabFeed }) {
  */
 export interface HubPageProps { modeKey: HubModeId; /** The 「X」 / 「Telegram」 tab shown from the `yapping` record set. */ view?: 'x' | 'telegram'; mode: HubMode | undefined; now: number; error: string | null; loading: boolean; onRefresh: () => void; generatedAt: string | null; /** Trading room reads, injectable for tests. */ labApi?: LabApi; srApi?: SrApi; binanceApi?: BinanceApi; riskApi?: RiskApi; edgeVcApi?: EdgeVcApi; coachApi?: BinanceCoachApi; entryApi?: EntryApi; flowApi?: FlowApi; crimeApi?: CrimeApi; /** The NEXUS first-screen panel (from the same hub status), for the 타점 view's per-coin context. */ nexusPanel?: NexusPanel | null; /** 손님(보기 전용) 화면: 오너 계좌 카드를 그리지 않는다. */ readOnlyGuest?: boolean }
 
+/** 서버 생성 시각 → KST 시:분. */
+const kstHm = (iso: string): string => { const d = new Date(Date.parse(iso) + 9 * 3_600_000); return Number.isFinite(d.getTime()) ? `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}` : ''; };
 export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRefresh, generatedAt, labApi = liveLabApi, srApi = liveSrApi, binanceApi = liveBinanceApi, riskApi = liveRiskApi, edgeVcApi = liveEdgeVcApi, coachApi = liveBinanceCoachApi, entryApi = liveEntryApi, flowApi = liveFlowApi, crimeApi = liveCrimeApi, nexusPanel = null, readOnlyGuest = false }: HubPageProps) {
   const def = modeDef(modeKey);
   const trading = modeKey === 'trading';
@@ -540,8 +543,15 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
       {/* 결론 한 줄이 맨 위, 읽기 실패는 그 바로 아래 13px 한 줄 (2026-11-15 P0 2차) */}
       {mode?.id === 'trading' && mode.trading && <TabHead bot="trading" state={ringStateOf(mode, 0, 0)}><TradingSay t={mode.trading} decision={decisionOf(mode)} /></TabHead>}
       <TradingFetchErrors names={failedReads({ binance: readOnlyGuest ? null : binance, risk, vc: edgeVc })} />
-      {!readOnlyGuest && !failedEmpty(binance) && <BinancePanel feed={binance} now={now} coach={coach} />}
-      {!failedEmpty(risk) && <RiskBar feed={risk} />}
+      {/* 목업 2차 첫 화면 (2026-11-16): 총 자산·칩 · 리스크 게이지 · 모의 거래 라이브. 예전 계좌·리스크 카드는 같은 숫자를 두 번 보이지 않게 아래 접힘으로. */}
+      {mode?.id === 'trading' && mode.trading && <TradingGlance t={mode.trading} binance={readOnlyGuest ? null : binance} risk={risk} guest={readOnlyGuest} />}
+      {((!readOnlyGuest && !failedEmpty(binance)) || !failedEmpty(risk)) && (
+        <details className="tr-more" data-testid="tr-more">
+          <summary>계좌·리스크 자세히</summary>
+          {!readOnlyGuest && !failedEmpty(binance) && <BinancePanel feed={binance} now={now} coach={coach} />}
+          {!failedEmpty(risk) && <RiskBar feed={risk} />}
+        </details>
+      )}
       {!failedEmpty(edgeVc) && <CoreExitCard feed={edgeVc} />}
       {mode?.id === 'trading' && mode.trading?.lab && <ZoneBoard zones={mode.trading.lab.zones} now={now} />}
       {mode?.id === 'trading' && mode.trading && <TradingSummary t={mode.trading} lab={lab} />}
@@ -580,7 +590,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
         <span className="mode-ico"><HubIcon name={def.icon} size={18} /></span>
         <h1>{view === 'x' ? 'X' : view === 'telegram' ? 'Telegram' : mode?.name ?? def.label}</h1>
         {mode && <StatePill state={head ? head.state : mode.state} label={head ? undefined : mode.stateLabel} />}
-        {head ? <span className="hub-tag">Shorts 공장</span> : mode?.tag && !studio && <span className={`hub-tag${mode.id === 'quant' && /LIVE/.test(mode.tag) ? ' live' : ''}`} title={ownerText(plain(mode.tag))}>{ownerText(plain(mode.tag))}</span>}
+        {head ? <span className="hub-tag">Shorts 공장</span> : mode?.tag && !studio && !(trading && !/LIVE/.test(mode.tag)) && <span className={`hub-tag${mode.id === 'quant' && /LIVE/.test(mode.tag) ? ' live' : ''}`} title={ownerText(plain(mode.tag))}>{ownerText(plain(mode.tag))}</span>}
         <span className="meta">{head ? '갱신' : '마지막 활동'} {relTime(head ? head.lastActivity : mode?.lastActivity, now)}</span>
         {head && <SourceStatus sources={head.sources.map((x) => ({ name: x.name, ok: x.ok, detail: x.label }))} />}
         {!head && !studio && !yapping && mode && mode.sources.length > 0 && <SourceStatus sources={mode.sources.map((x) => ({ name: trading ? tradingSourceName(x.name) : x.name, ok: x.ok, off: x.off, detail: x.off ? (x.error ?? '꺼짐') : x.ok ? (x.ms ? `${x.ms}ms` : '') : trading ? saidError(x.error) : (x.error ?? '오류') }))} note={mode.sourceNote} />}
@@ -590,7 +600,12 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
           {/* The Trading room has no control anywhere, the header included: its feeds poll on their own (60 s), so the
               only thing left of the button there is a passive "loading" word while the status is being read. */}
           {trading
-            ? (loading && <span className="pill tr-loading" role="status">불러오는 중…</span>)
+            ? <>
+              {loading && <span className="pill tr-loading" role="status">불러오는 중…</span>}
+              {/* 목업 2차: 390 첫 줄 오른쪽 끝에 시각 + 44px 새로고침 아이콘. 읽기만 다시 한다 — 주문·실전과 무관. */}
+              {generatedAt && <time className="tr-stamp num" dateTime={generatedAt} data-testid="tr-stamp">{kstHm(generatedAt)}</time>}
+              <button type="button" className="tr-refresh" onClick={onRefresh} disabled={loading} aria-label="지금 새로고침" title="지금 새로고침" data-testid="tr-refresh"><ReloadIcon /></button>
+            </>
             : <button type="button" className="pill btn" onClick={onRefresh} disabled={loading} aria-label="지금 새로고침"><ReloadIcon /> <span className="pill-label">{loading ? '불러오는 중…' : '새로고침'}</span></button>}
         </span>
       </header>

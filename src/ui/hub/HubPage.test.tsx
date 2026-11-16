@@ -170,7 +170,8 @@ describe('HubPage template', () => {
 
   it('bars scale to the largest magnitude and mark negatives; lists, kv and text render their rows', () => {
     page('trading');
-    expect(screen.getByText('PAPER').className).toBe('hub-tag');
+    // 목업 2차 (2026-11-16): 트레이딩 머리에서 「모의 거래만」 태그를 뺐다 — 실전(LIVE)일 때만 보인다
+    expect(document.querySelector('.ph .hub-tag')).toBeNull();
     const bars = screen.getByTestId('hub-sec-bars').querySelectorAll('.bar .tr i');
     expect((bars[0] as HTMLElement).style.width).toBe('100%');
     expect((bars[1] as HTMLElement).style.width).toBe('34%');
@@ -274,7 +275,9 @@ it('trading sections are static (no fold, no frame): a 원본 is a new-tab link;
   expect(document.querySelector('iframe')).toBeNull();
   // two folds on the page, both closed: the source list and the 요약's 전체 보기 (the boards moved out of the 요약 live there once)
   // (a folded explanation behind an info mark, details.hud-why, is not a fold of sections)
-  expect([...document.querySelectorAll('details:not(.hud-why)')].map((d) => d.getAttribute('data-testid'))).toEqual(['hub-sources', 'tr-detail']);
+  // 목업 2차: 예전 계좌·리스크 카드는 첫 화면과 같은 숫자라 「계좌·리스크 자세히」(tr-more)로 접혔다
+  expect([...document.querySelectorAll('details:not(.hud-why)')].map((d) => d.getAttribute('data-testid'))).toEqual(['hub-sources', 'tr-more', 'tr-detail']);
+  expect(screen.getByTestId<HTMLDetailsElement>('tr-more').open).toBe(false);
   expect(screen.getByTestId<HTMLDetailsElement>('hub-sources').open).toBe(false);
   expect(screen.getByTestId<HTMLDetailsElement>('tr-detail').open).toBe(false);
   const raw = screen.getByTestId('hub-sec-raw');

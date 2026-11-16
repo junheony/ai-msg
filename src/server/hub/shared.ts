@@ -69,6 +69,9 @@ export const HUB_URLS = {
   paperTrades: 'http://127.0.0.1:8771/api/paper/trades',
   paperEquity: 'http://127.0.0.1:8771/api/paper/equity',
   paperEvents: 'http://127.0.0.1:8771/api/paper/events',
+  /** The same engine's other two books' closes (zoo3 · 타점 찾기 efv1): with paperTrades they are every close the state's books count. */
+  zoo3Trades: 'http://127.0.0.1:8771/api/zoo3/trades',
+  efv1Trades: 'http://127.0.0.1:8771/api/efv1/trades',
   ledgerHealth: 'http://127.0.0.1:8793/health',
   ledgerRecords: 'http://127.0.0.1:8793/ledger?limit=40',
   ledgerStats: 'http://127.0.0.1:8793/ledger/stats',

@@ -74,9 +74,9 @@ describe('shortlist / ver2Totals / engineVerdict', () => {
 
 describe('tradingSay (요약 결론 줄)', () => {
   const paper = buildPaper(PAPER_STATE, null, PAPER_TRADES, parseEquity(PAPER_EQUITY), PAPER_EVENTS);
-  it('실전 꺼짐 · 열린 모의 포지션 수(엔진의 open 그대로) · 정할 일 — 쉬운 한국어만', () => {
+  it('실전 꺼짐 · 정할 일 — 목업 2차 문구 그대로, 쉬운 한국어만', () => {
     const say = tradingSay({ ...paper, live: false }, '조치 없음');
-    expect(say).toBe(`실전 거래는 꺼져 있고 모의 거래만 돌아요 · 열린 모의 포지션 ${paper.open.length}개 · 지금 정하실 일은 없어요`);
+    expect(say).toBe('모의 거래만 돌아요 · 정하실 일 없어요');
     expect(say).not.toMatch(/ver2|PAPER|LIVE|[A-Za-z_]{4,}/);
   });
   it('live 플래그가 켜지면 그것부터, 엔진이 죽으면 응답 없음, 정할 일이 있으면 그 말', () => {

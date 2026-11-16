@@ -576,11 +576,15 @@ export interface TradingRoomView {
 export interface Ver2Book { id: string; label: string; strategy: string; tf: string; symbols: string[]; cashStart: number | null; equity: number | null; realized: number | null; unrealized: number | null; nTrades: number | null; wins: number | null; netPnl: number | null; avgR: number | null; maxDdPct: number | null; openN: number; lastBarKst: string | null; signalsSeen: number | null; spark: (number | null)[] }
 export interface Ver2Position { book: string; sym: string; side: string; entry: number | null; stop: number | null; tp: number | null; qty: number | null; entryKst: string | null; mark: number | null; upnl: number | null; upnlPct: number | null }
 export interface Ver2Trade { book: string; sym: string; side: string; entryKst: string | null; exitKst: string | null; entry: number | null; exit: number | null; reason: string; pnl: number | null; r: number | null }
+/** One real close from the paper ledger (core · zoo3 · efv1 lists merged), for the 모의 거래 라이브 feed. Never generated. */
+export interface Ver2Fill { exitKst: string; exitTs: number; book: string; sym: string; side: 'long' | 'short'; reason: 'stop' | 'tp' | 'partial' | 'partial-stop' | 'other'; pnl: number; src: 'paper' | 'zoo3' | 'efv1' }
 export interface Ver2Event { kst: string | null; kind: string; msg: string }
 export interface Ver2Paper {
   ok: boolean; error: string | null;
   live: boolean | null; mode: string | null; exchangeData: string | null; startedKst: string | null; firstStartKst: string | null; nowKst: string | null; uptimeS: number | null; loops: number | null; errors: number | null; lastError: string | null; lastPollKst: string | null; pollS: number | null; feePct: number | null; notionalFrac: number | null;
   books: Ver2Book[]; open: Ver2Position[]; trades: Ver2Trade[]; events: Ver2Event[];
+  /** Newest closes over all three trade lists (newest first, capped); `fillTotal` = every close read, null when a list did not answer. Absent on an older server. */
+  fills?: Ver2Fill[]; fillTotal?: number | null;
   /** Equity per book on one time axis (downsampled, oldest first). */
   equity: { x: string[]; series: HubChartSeries[] } | null;
   rules: string | null; disclaimer: string | null;

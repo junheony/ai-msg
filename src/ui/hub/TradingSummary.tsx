@@ -84,11 +84,11 @@ export function engineVerdict(p: TradingMerged['ver2']['paper']): { text: string
  * decision, never assumed. The numbers live in the blocks below; this line only says where things stand.
  */
 export function tradingSay(p: TradingMerged['ver2']['paper'], decision: string): string {
-  const ask = decision && decision !== '조치 없음' ? ownerText(decision) : '지금 정하실 일은 없어요';
+  const ask = decision && decision !== '조치 없음' ? ownerText(decision) : '정하실 일 없어요';
   if (p.live === true) return `실전 거래 표시가 켜져 있어요 — 확인이 필요해요`;
   if (!p.ok) return `모의 거래 엔진이 응답하지 않아요 · ${ask}`;
-  const open = p.open.length;
-  return `${p.live === false ? '실전 거래는 꺼져 있고 모의 거래만 돌아요' : '모의 거래가 돌고 있어요'} · 열린 모의 포지션 ${open}개 · ${ask}`;
+  // 목업 2차 P1-2: 390 에서 18/700 한 줄. 열린 포지션 수는 아래 첫 화면 칩·피드가 보여 준다.
+  return `${p.live === false ? '모의 거래만 돌아요' : '모의 거래가 돌고 있어요'} · ${ask}`;
 }
 
 export function TradingSay({ t, decision }: { t: TradingMerged; decision: string }) {

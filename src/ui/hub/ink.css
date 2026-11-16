@@ -16,6 +16,8 @@
   --fg: #e8edf3; --fg-strong: #f4f7fa; --muted: #adb7c3; --faint: #8a94a3;
   --accent: #5c9dff; --accent-fg: #06101f; --accent-soft: rgba(92, 157, 255, .14); --link: #5c9dff;
   --ok: #3fbf87; --warn: #e8a93a; --danger: #f0646a; --danger-soft: rgba(240, 100, 106, .14);
+  /* 트레이딩 리스크 게이지 채움 (오너 확정 2026-11-16: 50% 미만 · 50–80% · 80% 초과) */
+  --gauge-track: #1c2633; --gauge-ok: #3ecf8e; --gauge-warn: #f5b544; --gauge-bad: #ff5c5c;
   --hub-ok: var(--ok); --hub-warn: var(--warn); --hub-bad: var(--danger); --hub-info: var(--link);
   --hub-ok-soft: rgba(63, 191, 135, .14); --hub-warn-soft: rgba(232, 169, 58, .14); --hub-bad-soft: rgba(240, 100, 106, .14); --hub-info-soft: rgba(92, 157, 255, .12);
   --pill-bg: rgba(232, 237, 243, .06); --mode-hue: #5c9dff; --brand: #5c9dff; --brand-deep: #3f7fe0;

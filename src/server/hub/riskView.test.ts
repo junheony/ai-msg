@@ -60,3 +60,19 @@ describe('리스크 서비스', () => {
     expect(v.setups.find((s) => s.symbol === 'XYZ')!.size).toMatchObject({ ok: false, reason: expect.stringContaining('손절') });
   });
 });
+
+describe('sparkOf (스파크라인 점: 읽기만)', () => {
+  it('keeps the last 7 days as recorded, oldest first, values rounded to cents', async () => {
+    const { sparkOf } = await import('./riskView');
+    const D = 86_400_000, now = 10 * D;
+    const pts = [{ t: 1 * D, equity: 1 }, { t: 4 * D, equity: 100.123 }, { t: 9 * D, equity: 101 }];
+    expect(sparkOf(pts, now)).toEqual([{ t: 4 * D, v: 100.12 }, { t: 9 * D, v: 101 }]);
+  });
+  it('thins long records evenly but keeps the first and last point', async () => {
+    const { sparkOf } = await import('./riskView');
+    const pts = Array.from({ length: 1000 }, (_, i) => ({ t: i * 60_000, equity: 100 + i }));
+    const s = sparkOf(pts, 1000 * 60_000);
+    expect(s).toHaveLength(400);
+    expect(s[0]!.v).toBe(100); expect(s[399]!.v).toBe(1099);
+  });
+});
