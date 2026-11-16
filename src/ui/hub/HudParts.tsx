@@ -181,10 +181,23 @@ export function StreakChip({ game }: { game: HubGame }) {
 
 /** The newest lines (up to four, real runs only); a line that was not there on the last render slides in (240ms), the first
  * render does not. `more` puts 「▸ 자세히」 at the right end of the feed's title line (2026-11-16 P2-1). */
-/** 1440 feed text cap: four real lines must fit the first screen's 300-character budget (2026-11-16), so a long line is cut
- * here — the whole line stays in the row's title and in 자세히. */
-export const TICK_WHAT_MAX = 18;
+/** 1440 feed vs the first screen's 300-character cap (2026-11-16): a long line is cut (the whole line stays in its title and
+ * in 자세히), and the feed takes real rows, newest first, up to four, while their visible characters fit the budget — the
+ * rest of the first screen is ~220 characters, so four long lines would push it past 300 (300 wins, brief P2-1). */
+export const TICK_WHAT_MAX = 16;
+export const TICK_CHAR_BUDGET = 72;
 export const clipWhat = (t: string) => ([...t].length > TICK_WHAT_MAX ? `${[...t].slice(0, TICK_WHAT_MAX).join('').trimEnd()}…` : t);
+const seenChars = (t: string) => [...t.replace(/\s+/g, '')].length;
+export function fitTicks(rows: readonly TickRow[], now: number): TickRow[] {
+  const out: TickRow[] = [];
+  let used = 0;
+  for (const r of rows) {
+    const n = seenChars(clipWhat(r.what)) + seenChars(relTime(r.at, now)) + (r.verb !== '끝냄' ? seenChars(r.verb) : 0) + (r.bot ? 0 : seenChars(r.who));
+    if (out.length && used + n > TICK_CHAR_BUDGET) break;
+    out.push(r); used += n;
+  }
+  return out;
+}
 export function LiveTicker({ rows, now, onOpen, more }: { rows: TickRow[]; now: number; onOpen: (r: TickRow) => void; more?: { open: boolean; onToggle: () => void } }) {
   const seen = useRef<Set<string> | null>(null);
   const first = seen.current === null;
@@ -198,7 +211,7 @@ export function LiveTicker({ rows, now, onOpen, more }: { rows: TickRow[]; now: 
       </div>
       {rows.length === 0 ? <p className="tk-none">하루 사이 움직인 봇이 없어요</p> : (
         <ul className="tk-list">
-          {rows.map((r) => (
+          {fitTicks(rows, now).map((r) => (
             <li key={r.key} className={`tk-row${fresh.has(r.key) ? ' in' : ''}${r.verb === '멈춤' ? ' stalled' : ''}`}>
               <button type="button" onClick={() => onOpen(r)} title={`${r.who} · ${r.what}`} aria-label={`${r.who} ${r.what}`}>
                 <BotGlyph bot={r.bot} />

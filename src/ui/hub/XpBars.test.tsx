@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LiveTicker, TICK_WHAT_MAX, XpBars } from './HudParts';
+import { fitTicks, LiveTicker, TICK_CHAR_BUDGET, TICK_WHAT_MAX, XpBars } from './HudParts';
 import { TICK_ROWS, type TickRow, type XpRow } from './hud';
 
 const xp = (who: string, bot: XpRow['bot'], level: number | null): XpRow => ({ key: who, who, bot, n: 1, xp: 10, level, toNext: level === null ? null : 40, done: level === null ? null : 5 });
@@ -55,5 +55,21 @@ describe('1440 라이브 (P2-1)', () => {
     expect(whats[0]).toBe(`${[...long].slice(0, TICK_WHAT_MAX).join('').trimEnd()}…`);
     expect(whats[1]).toBe('짧은 줄');
     expect(document.querySelector('.tk-row button')!.getAttribute('title')).toContain(long);
+  });
+
+  it('takes rows only while they fit the first-screen character budget; always at least the newest one', () => {
+    const at = '2026-11-16T03:00:00Z', now = Date.parse(at);
+    const short = ['a', 'b', 'c', 'd'].map((k) => ({ ...tick(k), what: `짧은 줄 ${k}`, at }));
+    expect(fitTicks(short, now)).toHaveLength(4);
+    const long = ['a', 'b', 'c', 'd'].map((k) => ({ ...tick(k), who: '그록봇', bot: null, verb: '하는 중' as const, what: `아주 긴 작업 이름이 여기에 계속 이어집니다 ${k}`, at }));
+    const fit = fitTicks(long, now);
+    expect(fit.length).toBeLessThan(4);
+    expect(fit.map((r) => r.key)).toEqual(['a', 'b', 'c', 'd'].slice(0, fit.length)); // newest first, never reordered
+    // what the rows draw (name, cut line, verb, time) stays inside the budget
+    render(<LiveTicker rows={long} now={now} onOpen={() => {}} />);
+    const drawn = [...document.querySelectorAll('.tk-row')].map((e) => e.textContent!.replace(/\s+/g, '')).join('');
+    expect(document.querySelectorAll('.tk-row')).toHaveLength(fit.length);
+    expect([...drawn].length).toBeLessThanOrEqual(TICK_CHAR_BUDGET);
+    expect(fitTicks([{ ...long[0]!, what: 'x'.repeat(200) }], now)).toHaveLength(1);
   });
 });
