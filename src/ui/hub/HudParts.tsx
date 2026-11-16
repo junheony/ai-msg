@@ -44,16 +44,19 @@ export function BotGlyph({ bot, size = 16 }: { bot: BotView['id'] | null; size?:
 export const RING_WORD: Record<BotView['state'], string> = { down: '장애', wait: '정하실 일', work: '작업 중', warn: '주의', ok: '정상', hold: '쉬는 중' };
 
 /** 1440 cell: what the bot is doing, cut here so the first screen's character count reads what is drawn (the whole line
- * stays in the cell's title and in the 390 sheet). */
-export const LIVE_LINE_MAX = 8;
+ * stays in the cell's title and in the 390 sheet). The cells share one budget, so four cells cost no more than two:
+ * the 첫 화면 300자 cap holds however many bots work. */
+export const LIVE_LINE_MAX = 9;
+export const LIVE_LINE_BUDGET = 24;
+export const lineMaxOf = (cells: number): number => Math.max(4, Math.min(LIVE_LINE_MAX, Math.floor(LIVE_LINE_BUDGET / Math.max(1, cells))));
 export const clipLine = (t: string, max = LIVE_LINE_MAX) => ([...t].length > max ? `${[...t].slice(0, max).join('').trimEnd()}…` : t);
 
-function LiveCell({ b, clip }: { b: LiveBot; clip: boolean }) {
+function LiveCell({ b, clip }: { b: LiveBot; clip: number | null }) {
   const look = BOT_LOOK[b.id];
   return (
     <li className={`hud-bot s-${b.state}`} data-bot={b.id} data-ring={b.state} title={`${look.label} · ${RING_WORD[b.state]} · ${b.line}`}>
       <span className="av" role="img" aria-label={`${look.label} ${RING_WORD[b.state]}`}><span className="av-core" style={{ color: `var(--hud-bot-${b.id})` }}><HubIcon name={look.icon} size={16} /></span><i className="ring" /></span>
-      <span className="bot-txt"><span className="bot-name">{look.label}</span><span className="bot-line">{clip ? clipLine(b.line) : b.line}</span></span>
+      <span className="bot-txt"><span className="bot-name">{look.label}</span><span className="bot-line">{clip ? clipLine(b.line, clip) : b.line}</span></span>
     </li>
   );
 }
@@ -79,11 +82,11 @@ export function LiveRail({ live, idle }: { live: LiveBot[]; idle: number }) {
   return (
     <section className="hud-live" data-testid="hud-live" aria-label="지금 일하는 봇">
       <ul className="hud-bots" data-testid="hud-live-bots">
-        {shown.map((b) => <LiveCell key={b.id} b={b} clip />)}
+        {shown.map((b) => <LiveCell key={b.id} b={b} clip={lineMaxOf(shown.length)} />)}
       </ul>
       {(more > 0 || idle > 0) && (
         <span className="hud-live-chips">
-          {more > 0 && <span className="hud-live-chip" data-testid="hud-live-more" title={live.slice(LIVE_SHOWN).map((b) => BOT_LOOK[b.id].label).join(' · ')}>+{more} 일하는 중</span>}
+          {more > 0 && <span className="hud-live-chip" data-testid="hud-live-more" role="img" aria-label={`${more}곳 더 일하는 중`} title={`더 일하는 봇 · ${live.slice(LIVE_SHOWN).map((b) => BOT_LOOK[b.id].label).join(' · ')}`}>+{more}</span>}
           {idle > 0 && <span className="hud-live-chip idle" data-testid="hud-live-idle">+{idle} 대기</span>}
         </span>
       )}
@@ -96,7 +99,7 @@ export function LiveRail({ live, idle }: { live: LiveBot[]; idle: number }) {
           <div className="sheet-back" aria-hidden="true" onClick={() => setOpen(false)} />
           <div className="sheet-box" role="dialog" aria-modal="true" aria-labelledby="hud-live-h">
             <p className="sheet-h"><span id="hud-live-h">지금 일하는 봇 <b className="num">{live.length}</b></span><button ref={close} type="button" className="icon-btn" aria-label="닫기" onClick={() => setOpen(false)}><Ic n="x" /></button></p>
-            <ul className="sheet-list">{live.map((b) => <LiveCell key={b.id} b={b} clip={false} />)}</ul>
+            <ul className="sheet-list">{live.map((b) => <LiveCell key={b.id} b={b} clip={null} />)}</ul>
             {idle > 0 && <p className="sheet-idle">쉬는 봇 {idle}곳</p>}
           </div>
         </div>,

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { HUB_MODE_IDS, type HubMode, type HubModeId, type HubStatus } from '../../shared/hub-types';
 import { botsOf, isLive, liveBotsOf, LIVE_SHOWN, type BotView } from './hud';
-import { clipLine, LiveRail, LIVE_LINE_MAX } from './HudParts';
+import { clipLine, lineMaxOf, LiveRail, LIVE_LINE_BUDGET, LIVE_LINE_MAX } from './HudParts';
 import { HubRail } from './HubRail';
 import { FRESH_MS, liveOf, publishLive, resetLive } from './liveRings';
 
@@ -46,12 +46,13 @@ describe('LiveRail', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it('shows at most four cells, then +N 일하는 중 and +N 대기; the 390 line counts the same set', () => {
+  it('shows at most four cells, then +N (더 일하는 봇) and +N 대기; the 390 line counts the same set', () => {
     const live = (['msg', 'nexus', 'trading', 'video', 'game', 'ops'] as const).map((id) => bot(id, 'work'));
     render(<LiveRail live={live} idle={3} />);
     const cells = within(screen.getByTestId('hud-live-bots')).getAllByRole('listitem');
     expect(cells).toHaveLength(LIVE_SHOWN);
-    expect(screen.getByTestId('hud-live-more').textContent).toBe('+2 일하는 중');
+    expect(screen.getByTestId('hud-live-more').textContent).toBe('+2');
+    expect(screen.getByRole('img', { name: '2곳 더 일하는 중' })).toBeTruthy(); // the sidebar rings them too
     expect(screen.getByTestId('hud-live-idle').textContent).toBe('+3 대기');
     expect(screen.getByTestId('hud-live-sum').textContent).toBe('일하는 봇 6 · 대기 3');
     // no menu: nothing in the rail moves to a tab
@@ -62,10 +63,33 @@ describe('LiveRail', () => {
     const long = '텔레그램 탭 작업을 최신 본선 위로 다시 올리기';
     render(<LiveRail live={[bot('msg', 'work', long)]} idle={8} />);
     const cell = within(screen.getByTestId('hud-live-bots')).getByRole('listitem');
-    expect(cell.querySelector('.bot-line')!.textContent).toBe(clipLine(long));
+    expect(cell.querySelector('.bot-line')!.textContent).toBe(clipLine(long, lineMaxOf(1)));
     expect([...clipLine(long)].length).toBeLessThanOrEqual(LIVE_LINE_MAX + 1);
     expect(cell.getAttribute('title')).toContain(long);
+    expect(cell.querySelector('.av')!.getAttribute('aria-label')).toBe('터미널 작업 중');
     expect(screen.queryByTestId('hud-live-idle')!.textContent).toBe('+8 대기');
+    fireEvent.click(screen.getByTestId('hud-live-sum'));
+    expect(within(screen.getByRole('dialog')).getByText(long)).toBeTruthy();
+  });
+
+  it('never splits a character: an emoji or a Hangul syllable stays whole at the cut', () => {
+    const t = '🎬🎬🎬 영상 편집 마무리 작업';
+    for (let n = 1; n < 12; n++) {
+      const c = clipLine(t, n);
+      expect(c).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/); // no lone high surrogate
+      expect([...c.replace(/…$/, '')].every((ch) => t.includes(ch))).toBe(true);
+    }
+  });
+
+  it('the cells share one line budget, so four working bots cost no more first-screen text than two', () => {
+    const long = '아주 긴 작업 이름이 여기 들어가요 정말 길어요';
+    const drawn = (n: number) => {
+      const live = (['msg', 'nexus', 'trading', 'updown'] as const).slice(0, n).map((id) => bot(id, 'work', long));
+      const { unmount } = render(<LiveRail live={live} idle={9 - n} />);
+      const len = [...screen.getByTestId('hud-live-bots').querySelectorAll('.bot-line')].reduce((a, e) => a + e.textContent!.replace(/\s|…/g, '').length, 0);
+      unmount(); return len;
+    };
+    for (const n of [1, 2, 3, 4]) expect(drawn(n)).toBeLessThanOrEqual(Math.max(LIVE_LINE_BUDGET, LIVE_LINE_MAX));
   });
 
   it('390: the line opens a sheet with every working bot; Escape closes it', () => {
@@ -96,6 +120,14 @@ describe('sidebar / tab bar rings', () => {
     expect(ring('telegram')).toBe('work');
     expect(ring('home')).toBeNull();
     expect(screen.getByRole('button', { name: /QUANT · .*작업 중 2/ })).toBeTruthy();
+  });
+
+  it('after FRESH_MS without the 개요 the rings fall back to the status alone (장애 stays, 작업 중 goes)', () => {
+    publishLive({ quant: { work: 2, wait: 0 }, ops: { work: 1, wait: 0 } }, Date.now() - FRESH_MS - 1);
+    render(<HubRail mode="quant" status={status} onChange={() => {}} mac={false} />);
+    expect(ring('quant')).toBeNull();
+    expect(ring('ops')).toBe('down');
+    expect(screen.queryByRole('button', { name: /작업 중/ })).toBeNull();
   });
 
   it('an old reading is dropped, so a ring never spins on stale counts', () => {
