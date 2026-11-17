@@ -127,6 +127,9 @@ export interface EdgeItem {
 /** Wall events older than this are history, not an edge. */
 export const EDGE_WALL_MS = 15 * 60_000;
 
+/** `15m` is a code word on screen: the window in plain Korean. */
+export const WIN_KO = { '5m': '5분', '15m': '15분', '1h': '1시간' } as const;
+
 /** Only what differs from a quiet tape: wall pulls / refills / eaten walls, a non-flat OI reading, big sells near the high, a raised distribution score, weakening flow. Nothing for plain values. */
 export function edgeItems(v: FlowSymbolView, now: number): EdgeItem[] {
   const out: EdgeItem[] = [];
@@ -141,7 +144,7 @@ export function edgeItems(v: FlowSymbolView, now: number): EdgeItem[] {
   const oi = oiKind(v);
   if (oi && oi.kind !== 'flat') {
     const r = v.oiPrice.find((x) => x.window === oi.window)!;
-    out.push({ key: 'oi', sig: oi.kind, tone: oi.kind === 'new-long' ? 'pos' : oi.kind === 'new-short' ? 'neg' : 'warn', label: `OI ${oi.window}`, text: `${OI_KIND_LABEL[oi.kind]} · 가격 ${pct(r.price, 2)} · OI ${pct(r.oi, 2)}` });
+    out.push({ key: 'oi', sig: oi.kind, tone: oi.kind === 'new-long' ? 'pos' : oi.kind === 'new-short' ? 'neg' : 'warn', label: `OI ${WIN_KO[oi.window]}`, text: `${OI_KIND_LABEL[oi.kind]} · 가격 ${pct(r.price, 2)} · OI ${pct(r.oi, 2)}` });
   }
   const L = v.large.m15;
   if (L.sellNearHigh > 0) out.push({ key: 'large-high', sig: '1', tone: 'neg', label: '큰 체결', text: `고점 부근 큰 매도 ${usd(L.sellNearHigh)} (15분)` });

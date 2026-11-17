@@ -10,7 +10,7 @@ import { readReplayPrefs } from '../replay/history';
 import { FLOW_POLL_MS, liveFlowApi, type FlowApi } from './api';
 import { age, buyShare, dedupRepeats, eventKey, clock, depthScale, DISTRIBUTION_LABEL, DISTRIBUTION_TONE, EVENT_LABEL, eventText, eventTone, evictCandidate, fundingNote, imbalance, levelRows, minutesText, partText, sweepCostText, levelsText, OI_KIND_LABEL, OI_KIND_TONE, parseAmount, parseLevels, pct, price, qty, searchUniverse, SPOT_FLAG_LABEL, SPOT_FLAG_TONE, tone, until, usd, usdt, WALL_STATE_LABEL, wallEventText, wallSideLabel } from './flowModel';
 import { mmEdgeItems, pushSkew, type MmEdgeItem, type SkewPoint } from './mmEdge';
-import { buildVerdict, edgeItems, freshKeys, type EdgeItem, type LevelRef } from './flowVerdict';
+import { buildVerdict, edgeItems, freshKeys, WIN_KO, type EdgeItem, type LevelRef } from './flowVerdict';
 import { FlowRail } from './FlowRail';
 import { ProposalCards } from './ProposalCards';
 import { readTf, saveTf, TargetChart, TFS, type Tf } from './TargetChart';
@@ -109,7 +109,7 @@ function OiPriceBlock({ v }: { v: FlowSymbolView }) {
         <div className="row head" role="row"><span role="columnheader">구간</span><span role="columnheader">가격</span><span role="columnheader">OI</span><span role="columnheader">해석</span></div>
         {v.oiPrice.map((r) => (
           <div className="row" role="row" key={r.window} data-testid={`fw-oiprice-${r.window}`}>
-            <span role="cell">{r.window}</span>
+            <span role="cell">{WIN_KO[r.window]}</span>
             <span role="cell" className={tone(r.price)}>{pct(r.price, 2)}</span>
             <span role="cell" className={tone(r.oi)}>{pct(r.oi, 2)}</span>
             <span role="cell" className={`kind ${r.kind ? OI_KIND_TONE[r.kind] : ''}`}>{r.kind ? OI_KIND_LABEL[r.kind] : '모으는 중'}</span>
@@ -191,74 +191,83 @@ function LargeBlock({ v }: { v: FlowSymbolView }) {
 
 /** A step with no pace at all (`— · —`) has no time to show; when no step has one the whole column is left out. */
 const hasPace = (st: FlowSweepStep): boolean => st.minutes.m5 !== null || st.minutes.m15 !== null;
+/** A real table: the browser sizes the columns to their content, so a number never runs into the next column. Numbers sit right, in fixed-width digits. */
 function SweepTable({ side, title }: { side: FlowSweepSide; title: string }) {
   const timed = side.steps.some(hasPace);
   return (
-    <div className={`fw-tbl fw-sweep${timed ? '' : ' no-time'}`} role="table" aria-label={title} data-testid={`fw-sweep-${side.side}`}>
-      <div className="row head" role="row"><span role="columnheader" title={title}>구간</span><span role="columnheader">필요 금액</span>{timed && <span role="columnheader" title="최근 5분 · 15분 테이커 순흐름 속도로 걸리는 시간">시간 5·15분</span>}</div>
-      {side.steps.map((st) => (
-        <div className="row" role="row" key={st.key}>
-          <span role="cell" title={`${st.label} ${pct(st.dist, 1)}`}>{st.label} <small>{pct(st.dist, 1)}</small></span>
-          <span role="cell" className="strong">{sweepCostText(st)}</span>
-          {timed && (hasPace(st) ? <span role="cell">{minutesText(st.minutes.m5)} · {minutesText(st.minutes.m15)}</span> : <span role="cell" aria-hidden="true" />)}
-        </div>
+    <table className={`fw-dt fw-sweep${timed ? '' : ' no-time'}`} aria-label={title} data-testid={`fw-sweep-${side.side}`}>
+      <thead><tr><th scope="col">구간</th><th scope="col" className="n">필요 금액</th>{timed && <th scope="col" className="n" title="최근 5분 · 15분 테이커 순흐름 속도로 걸리는 시간 · 반대로 흐르면 —">걸리는 시간</th>}</tr></thead>
+      <tbody>
+        {side.steps.map((st) => (
+          <tr key={st.key}>
+            {/* `+2%` already is the distance; only a named level adds its own */}
+            <td className="lb">{st.label}{st.key === 'level' && <small>{pct(st.dist, 1)}</small>}</td>
+            <td className="n strong">{sweepCostText(st)}</td>
+            {timed && <td className="n sub">{hasPace(st) ? `${minutesText(st.minutes.m5)} · ${minutesText(st.minutes.m15)}` : '—'}</td>}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** Liquidation guesses as one price ladder: short liquidations above the price (highest first), then long ones below. */
+function LiqTable({ liq }: { liq: NonNullable<FlowSymbolView['driver']['liq']> }) {
+  const groups = ([['short', '숏 청산 · 위', liq.shorts], ['long', '롱 청산 · 아래', liq.longs]] as const).filter(([, , list]) => list.length > 0);
+  return (
+    <table className="fw-dt fw-liq" aria-label="청산 밀집 추정">
+      <thead><tr><th scope="col" className="n">가격</th><th scope="col" className="n">거리</th><th scope="col" className="n">규모</th></tr></thead>
+      {groups.map(([sd, name, list]) => (
+        <tbody key={sd}>
+          <tr className="grp"><th scope="rowgroup" colSpan={3} className={sd === 'short' ? 'pos' : 'neg'}>{name}</th></tr>
+          {[...list].sort((a, b) => b.price - a.price).map((c) => (
+            <tr key={`${c.side}${c.lo}`} title={`${price(c.lo)}–${price(c.hi)}`}>
+              <td className="n px">{price(c.price)}</td>
+              <td className="n sub">{pct(c.dist, 1)}</td>
+              <td className="n strong">{usd(c.notional)}</td>
+            </tr>
+          ))}
+        </tbody>
       ))}
-    </div>
+    </table>
   );
 }
 
 /** Does the driver view have anything to show? (sweep tables, a liquidation guess, or a readable distribution score.) */
 const hasDriver = (v: FlowSymbolView): boolean => v.driver.sweep !== null || v.driver.liq !== null || v.driver.distribution.score !== null;
 
+/** 추정 is said once, at the head of the block — never per column or per row. */
 function DriverBlock({ v }: { v: FlowSymbolView }) {
   const d = v.driver, dist = d.distribution;
   if (!hasDriver(v)) return null;
   return (
-    <section className="fw-blk a-driver" aria-label="운전 뷰 (추정)" data-testid="fw-driver"><h4>운전 뷰 <em className="fw-est" data-testid="fw-driver-label">{d.label}</em> <small>보이는 호가 · OI · 체결로 어림한 값 — 확정 아님</small></h4>
+    <section className="fw-blk a-driver" aria-label="청산 · 스윕 (추정)" data-testid="fw-driver">
+      <p className="fw-dhead"><span className="fw-est" data-testid="fw-driver-label">{d.label}</span>보이는 호가 · OI · 체결로 어림한 값이에요. 확정 아님</p>
+      {dist.score !== null && (
+        <p className="fw-dline" data-testid="fw-dist">
+          <span className="k">분산 점수</span><b className={DISTRIBUTION_TONE[dist.level]}>{dist.score}</b><span className={DISTRIBUTION_TONE[dist.level]}>{DISTRIBUTION_LABEL[dist.level]}</span>
+          <span className="sub">고점 부근 큰 매도 비중 {partText(dist.parts.largeSell)} · 고점 대비 OI 감소 {partText(dist.parts.oiDrop)}</span>
+        </p>
+      )}
       <div className="fw-driver">
         {d.sweep && (
           <>
-            <div className="fw-dcol"><h5>스윕 비용 ↑ <em className="fw-est">{d.label}</em></h5><SweepTable side={d.sweep.up} title="매수 스윕 ↑" /></div>
-            <div className="fw-dcol"><h5>스윕 비용 ↓ <em className="fw-est">{d.label}</em></h5><SweepTable side={d.sweep.down} title="매도 스윕 ↓" /></div>
+            <div className="fw-dcol"><h5>스윕 비용 ↑ <small>위로 밀 때</small></h5><SweepTable side={d.sweep.up} title="스윕 비용 위로" /></div>
+            <div className="fw-dcol"><h5>스윕 비용 ↓ <small>아래로 밀 때</small></h5><SweepTable side={d.sweep.down} title="스윕 비용 아래로" /></div>
           </>
         )}
         {d.liq && (
           <div className="fw-dcol" data-testid="fw-liq">
-            <h5>청산 밀집 <em className="fw-est">{d.label}</em></h5>
-            <div className="fw-tbl fw-liqtbl" role="table" aria-label="청산 밀집 추정">
-              {([['short', d.liq.shorts], ['long', d.liq.longs]] as const).filter(([, list]) => list.length > 0).map(([sd, list]) => (
-                <div className="fw-liqcol" key={sd}>
-                  <div className="row head" role="row"><span role="columnheader">{sd === 'short' ? '숏 청산 · 가격 · 규모' : '롱 청산 · 가격 · 규모'}</span></div>
-                  {list.map((c) => (
-                    <div className="row" role="row" key={`${c.side}${c.lo}`}>
-                      <span role="cell" className={`kind ${sd === 'short' ? 'pos' : 'neg'}`} title={sd === 'short' ? '숏 청산 구간' : '롱 청산 구간'}>{sd === 'short' ? '숏' : '롱'}</span>
-                      <span role="cell" title={`${price(c.lo)}–${price(c.hi)}`}>{price(c.price)} <small>{pct(c.dist, 1)}</small></span>
-                      <span role="cell">{usd(c.notional)}</span>
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </div>
+            <h5>청산 밀집</h5>
+            {d.liq.shorts.length + d.liq.longs.length > 0 ? <LiqTable liq={d.liq} /> : <div className="fw-none">자료 없음</div>}
           </div>
         )}
-        {dist.score !== null && (
-          <div className="fw-dcol" data-testid="fw-dist">
-            <h5>분산 점수 <em className="fw-est">{d.label}</em></h5>
-            <div className="fw-dscore"><b className={`big ${DISTRIBUTION_TONE[dist.level]}`}>{dist.score}</b><span className={`kind ${DISTRIBUTION_TONE[dist.level]}`}>{DISTRIBUTION_LABEL[dist.level]}</span></div>
-            <div className="fw-note"><span>고점 부근 큰 매도 비중 {partText(dist.parts.largeSell)}</span><span>고점 대비 OI 감소 {partText(dist.parts.oiDrop)}</span></div>
-          </div>
-        )}
-        <div className="fw-note fw-dnote">{d.sweep && <span>걸리는 시간 = 최근 테이커 순흐름이 그 방향일 때의 분당 금액 기준 · 반대로 흐르면 —</span>}{d.liq && <span>{d.liq.basis}</span>}</div>
       </div>
+      <div className="fw-dnote">{d.sweep && <span>걸리는 시간은 최근 5분 · 15분 순매수 속도 기준이에요. 반대로 흐르면 —</span>}{d.liq && <span>{d.liq.basis}</span>}</div>
     </section>
   );
 }
 
-/** Chip `저항 0.2895 +1.8%` — the sweep cost / pace tail is only in the title and the folded 근거. */
-function LevelChip({ r, testid }: { r: LevelRef; testid: string }) {
-  const name = r.side === 'up' ? '저항' : '지지';
-  return <span className="fw-chip fw-lvl" data-testid={testid} title={`${levelDetail(r)} (추정)`}><i>{name}</i><b>{price(r.price)}</b><small className={r.side === 'up' ? 'pos' : 'neg'}>{pct(r.dist, 1)}</small></span>;
-}
 /** `저항 0.2895 +1.8% · 스윕 $700K · 현재 플로우로 7분` — the cost / minutes parts only when there is something to say. */
 function levelDetail(r: LevelRef): string {
   const name = r.side === 'up' ? '저항' : '지지', pace = r.minutes === null ? null : minutesText(r.minutes);
@@ -266,26 +275,28 @@ function levelDetail(r: LevelRef): string {
   return `${name} ${price(r.price)} ${pct(r.dist, 1)}${tail ? ` · ${tail}` : ''}`;
 }
 
-/** L1 — one short conclusion (16px bold) + 3 chips (box · resistance · support); the action line and sweep costs fold under 근거. */
+/** L1 — the conclusion as one big line, one reason line under it (where price sits in the box · what to do), and the
+ * resistance / support detail folded under 근거. 추정 is said once, quietly, at the end of the headline. */
 function Hero({ v }: { v: FlowSymbolView }) {
   const k = buildVerdict(v);
   return (
     <section className="fw-hero" aria-label="한 줄 판정 (추정)" data-testid="fw-hero">
       <div className="fw-hero-main">
+        <span className="fw-verdict" data-testid="fw-verdict">{k.sentence}</span>
+        <span className="fw-est-q" data-testid="fw-hero-label" title="보이는 호가 · OI · 체결로 어림한 값 — 확정 아님">{DRIVER_LABEL}</span>
+      </div>
+      <p className="fw-reason" data-testid="fw-reason">
         <b className={`fw-bias ${k.tone}`} data-testid="fw-bias">{k.badge}</b>
-        <span className="fw-verdict" data-testid="fw-verdict" title={k.sentence}>{k.sentence}</span>
-        <em className="fw-est" data-testid="fw-hero-label" title="보이는 호가 · OI · 체결로 어림한 값 — 확정 아님">{DRIVER_LABEL}</em>
-      </div>
-      <div className="fw-hero-sub">
-        {k.boxText && <span className="fw-chip" data-testid="fw-box"><i>박스</i><b>{k.boxText}</b></span>}
-        {k.resistance && <LevelChip r={k.resistance} testid="fw-res" />}
-        {k.support && <LevelChip r={k.support} testid="fw-sup" />}
+        {k.boxText && <span data-testid="fw-box">박스 {k.boxText}</span>}
+        <span data-testid="fw-action">{k.action}</span>
+      </p>
+      {(k.resistance || k.support) && (
         <details className="fw-why" data-testid="fw-why">
-          <summary>근거 펼치기</summary>
-          <div className="fw-act" data-testid="fw-action" title={k.action}><i>행동</i>{k.action}</div>
-          {[k.resistance, k.support].map((r) => r && <div className="fw-act" key={r.side}>{levelDetail(r)}</div>)}
+          <summary>근거</summary>
+          {k.resistance && <div className="fw-act" data-testid="fw-res">{levelDetail(k.resistance)}</div>}
+          {k.support && <div className="fw-act" data-testid="fw-sup">{levelDetail(k.support)}</div>}
         </details>
-      </div>
+      )}
     </section>
   );
 }
@@ -330,7 +341,7 @@ function Panel({ v, now, proposals, onSave, onRemove, canRemove, candleColors }:
   const hasOi = v.oiPrice.some((r) => r.kind !== null) || v.spotFlow.spot !== null;
   // L3: only the tabs that have something to show; n/a and empty blocks never get one
   const tabs = ([
-    hasDriver(v) && ['driver', '청산 클러스터 (추정)'],
+    hasDriver(v) && ['driver', '청산 · 스윕'],
     (v.depth !== null || v.walls.length > 0 || v.wallEvents.length > 0) && ['depth', '호가'],
     v.windows !== null && ['flow', '플로우 · OI · 펀딩'],
     hasOi && ['oi', 'OI 해석 · 현물'],

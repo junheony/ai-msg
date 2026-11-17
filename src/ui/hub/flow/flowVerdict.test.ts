@@ -114,7 +114,7 @@ describe('edgeItems', () => {
       targets: { ...quiet().targets, weakness: { dir: 'long', score: 2, active: true, signals: [] }, zone: { lo: 0.289, hi: 0.292 } },
     });
     const items = edgeItems(v, T);
-    expect(items.map((i) => i.label)).toEqual(['벽 취소', '벽 재충전', 'OI 15m', '큰 체결', '분산 점수', '플로우 약화']);
+    expect(items.map((i) => i.label)).toEqual(['벽 취소', '벽 재충전', 'OI 15분', '큰 체결', '분산 점수', '플로우 약화']);
     expect(items[0]!.text).toContain('스푸핑 의심');
     expect(items[2]!.text).toContain('롱 청산');
     expect(items[3]!.text).toBe('고점 부근 큰 매도 $500.0K (15분)');

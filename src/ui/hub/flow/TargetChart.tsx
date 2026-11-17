@@ -70,6 +70,28 @@ export function recentRange(candles: FlowTargetsView['candles'], hours = 12): { 
   return { from: Math.max(0, n - 1 - bars), to: n - 1 + 5 };
 }
 
+/** Axis labels closer than this (px) would print over each other. */
+export const AXIS_GAP = 18;
+export interface AxisLabel { id: string; y: number | null; title: string; /** 0 = most important (entry / stop), then R targets, then swings. */ rank: number }
+
+/**
+ * Which right-axis labels to print at the current zoom, and with what title. The live price label always wins; a label
+ * that would touch it is hidden (its dotted line stays). Of two labels that would touch each other the more important one
+ * stays and takes the other's name (`이전 고점 · 1.5R`). Off-screen labels are hidden. id → title, or null = hidden.
+ */
+export function resolveAxisLabels(labels: readonly AxisLabel[], lastY: number | null, plotH: number, gap = AXIS_GAP): Map<string, string | null> {
+  const out = new Map<string, string | null>(), taken: { y: number; id: string | null }[] = lastY === null ? [] : [{ y: lastY, id: null }];
+  const order = [...labels].sort((a, b) => a.rank - b.rank || (lastY === null || a.y === null || b.y === null ? 0 : Math.abs(a.y - lastY) - Math.abs(b.y - lastY)));
+  for (const l of order) {
+    if (l.y === null || l.y < 0 || l.y > plotH) { out.set(l.id, null); continue; }
+    const hit = taken.find((t) => Math.abs(t.y - l.y!) < gap);
+    if (!hit) { taken.push({ y: l.y, id: l.id }); out.set(l.id, l.title); continue; }
+    out.set(l.id, null);
+    if (hit.id !== null) { const cur = out.get(hit.id); if (cur && !cur.split(' · ').includes(l.title)) out.set(hit.id, `${cur} · ${l.title}`); }
+  }
+  return out;
+}
+
 export function TargetChart({ targets, candleColors, tf = DEFAULT_TF, height = 340 }: { targets: FlowTargetsView; candleColors: CandleColors; tf?: Tf; height?: number }) {
   const el = useRef<HTMLDivElement | null>(null), layer = useRef<HTMLDivElement | null>(null), tip = useRef<HTMLDivElement | null>(null);
   const [lwc, setLwc] = useState<LWC | null>(null), [loadError, setLoadError] = useState<string | null>(null);
@@ -119,11 +141,22 @@ export function TargetChart({ targets, candleColors, tf = DEFAULT_TF, height = 3
     const axisFor = new Map<string, string>();
     for (const b of specs) if (b.axis) axisFor.set(b.id, b.axis);
     for (const l of [nearest('up'), nearest('down')]) if (l) axisFor.set(l.id, l.side === 'up' ? '이전 고점' : '이전 저점');
-    const lines = specs.filter((b) => axisFor.has(b.id)).map((b) => candle.createPriceLine({
+    const rankOf = (b: BandSpec) => (b.id === 'entry' || b.id === 'stop' ? 0 : b.cls.startsWith('r') ? 1 : 2);
+    const lines = specs.filter((b) => axisFor.has(b.id)).map((b) => ({ b, rank: rankOf(b), title: axisFor.get(b.id)!, shown: '' as string | null, line: candle.createPriceLine({
       price: (b.lo + b.hi) / 2, color: b.cls.startsWith('stop') ? theme.down : b.cls.startsWith('r') || b.cls.startsWith('entry') ? theme.up : theme.muted,
       lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: axisFor.get(b.id)!,
-    }));
-    void lines;
+    }) }));
+    // labels that would print over each other (or over the live price) are merged / hidden at every zoom
+    const placeLabels = (plotH: number) => {
+      const cs = chartCandles(latest.current, tf), lastY = cs.length ? candle.priceToCoordinate(cs[cs.length - 1]![4]) : null;
+      const pick = resolveAxisLabels(lines.map((x) => ({ id: x.b.id, y: candle.priceToCoordinate((x.b.lo + x.b.hi) / 2), title: x.title, rank: x.rank })), lastY, plotH);
+      for (const x of lines) {
+        const t = pick.get(x.b.id) ?? null;
+        if (t === x.shown) continue;
+        x.shown = t;
+        x.line.applyOptions({ axisLabelVisible: t !== null, title: t ?? '' });
+      }
+    };
 
     const nodes = specs.map((b) => { const d = document.createElement('div'); d.className = `fw-band ${b.cls}`; d.dataset.id = b.id; lay.append(d); return { b, d }; });
     let alive = true;
@@ -132,6 +165,7 @@ export function TargetChart({ targets, candleColors, tf = DEFAULT_TF, height = 3
       const axisH = chart.timeScale().height(), plotH = Math.max(0, host.clientHeight - axisH);
       lay.style.width = `${Math.max(0, host.clientWidth - chart.priceScale('right').width())}px`;
       lay.style.bottom = `${axisH}px`;
+      placeLabels(plotH);
       for (const { b, d } of nodes) {
         const top = candle.priceToCoordinate(b.hi), bottom = candle.priceToCoordinate(b.lo);
         if (top === null || bottom === null || Math.max(top, bottom) < 0 || Math.min(top, bottom) >= plotH) { d.style.display = 'none'; continue; }
