@@ -6,7 +6,8 @@ import { HubView } from '../HubView';
 import '../HubPage';
 import { hubStatusFixture } from '../__fixtures__/status';
 import type { HubFeed } from '../useHubStatus';
-import { shortTitle } from './Approvals';
+import { approveConsequenceOf, shortTitle } from './Approvals';
+import { consequenceOf } from '../../../shared/consequence';
 import { createCtlApi, type CtlApi } from './api';
 import { loadTab } from './TabButtons';
 import type { ApprovalItem, ControlsState, RunItem } from './types';
@@ -313,6 +314,37 @@ describe('hub controls on the 개요', () => {
     await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '승인' })); });
     expect(calls).toEqual(['decide a1 approve']);
     expect(api.decide).toHaveBeenCalledWith('a1', 'approve', 'ok');
+  });
+
+  it('승인함 confirm: an owner-kind card reads what 승인 changes with its scope and undo, the same lines as the 개요 card; an agent\'s card keeps its words', async () => {
+    const dep = appr({ id: 'dep', kind: 'deploy', mode: 'msg', title: 'Deploy video-factory to seoul', humanTitle: '배포 승인: 영상 공장 새 버전', deploy: { target: 'seoul /home/ubuntu/jobs/video-factory-20261115', version: 'deploy.tar sha256 4b10242085c7' } });
+    const { api } = fakeApi(state({ approvals: { pending: [dep, appr({ id: 'a1' })], decided: [] } }));
+    view(api);
+    fireEvent.click(within(await screen.findByTestId('approval-dep')).getByRole('button', { name: '승인' }));
+    let dlg = screen.getByRole('alertdialog');
+    const consequence = consequenceOf(dep, '배포', { who: '터미널' });
+    expect(within(dlg).getByRole('heading').textContent).toBe('영상 공장 새 버전 → 실제 서버에 올라가요');
+    expect(within(dlg).getByRole('heading').textContent).toBe(consequence.then);
+    expect(within(dlg).getByTestId('confirm-scope').textContent).toBe('이 요청 1건만 · 되돌리기 가능');
+    // what the owner reads: no path, branch, slug, hash, id or status code
+    const shown = `${within(dlg).getByRole('heading').textContent}\n${within(dlg).getByTestId('confirm-scope').textContent}`;
+    expect(shown).not.toMatch(/[/\\_`{}<>=]|\b[a-z0-9]+(?:-[a-z0-9]+)+\b|\b[0-9a-f]{7,}\b|\b(?:DONE|BLOCKED|pending|approved|undefined|null)\b|\w+\(\)/);
+    fireEvent.click(within(dlg).getByRole('button', { name: '취소' }));
+    // 「Upload ep 5」 is none of the owner's six kinds: no one result to name, so the old words and no scope line
+    fireEvent.click(within(await screen.findByTestId('approval-a1')).getByRole('button', { name: '승인' }));
+    dlg = screen.getByRole('alertdialog');
+    expect(within(dlg).getByRole('heading').textContent).toBe('이 요청을 승인할까요?');
+    expect(within(dlg).queryByTestId('confirm-scope')).toBeNull();
+    fireEvent.click(within(dlg).getByRole('button', { name: '취소' }));
+    // 거절 is not 승인: its own question
+    fireEvent.click(within(screen.getByTestId('approval-dep')).getByRole('button', { name: '거절' }));
+    expect(within(screen.getByRole('alertdialog')).getByRole('heading').textContent).toBe('이 요청을 거절할까요?');
+  });
+
+  it('approveConsequenceOf: a choice card keeps its own title, a held merge says the checks come first', () => {
+    expect(approveConsequenceOf(appr({ title: 'Sub printer cleanup (merged 4 cards)', humanTitle: '서브 프린터를 어떻게 할지 정하기' }))).toMatchObject({ then: null, scope: '묶음 4건 함께' });
+    expect(approveConsequenceOf(appr({ from: 'msg-autopilot', mode: 'msg', kind: 'pr-merge', title: '머지 승인 필요: grok/msg-game-tab-1112' }))).toMatchObject({ then: '이 변경 → 검사 통과 시 메인에 합쳐져요', scope: '이 요청 1건만', undo: '되돌리기 가능' });
+    expect(approveConsequenceOf(appr({ id: 'a1' }))).toBeNull();
   });
 
   it('a refusal stays in the dialog in the server\'s words', async () => {

@@ -9,7 +9,7 @@ import { CtlConfirm } from './controls/Confirm';
 import type { ControlsFeed } from './controls/useControls';
 import { onCtlRestarting, RESTARTING_TEXT } from './controls/api';
 import type { ControlsState, RunItem } from './controls/types';
-import { firstShareOf, flowOf, GLANCE_PAST_SHOWN, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, tgSyncOf, type AutoRow, type FlowRow, type OwnerDecide, type PastDecide, type ResultGroup } from './glance';
+import { firstShareOf, flowOf, GLANCE_PAST_SHOWN, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, tgSyncOf, type AutoRow, type FlowChip, type FlowRow, type OwnerDecide, type PastDecide, type ResultGroup } from './glance';
 import { BOT_LOOK, botsOf, LIVE_SHOWN, liveBotsOf, primaryOf, questRestOf, RISK_WORD, tickerOf, topicOf, UNDO, xpRowsOf, type TickRow } from './hud';
 import { DoneGauge, LiveRail, Ic, LiveTicker, TickLine, LoopRing, QuestRest, SHARE_ICON, StreakChip, XpBars, BotGlyph } from './HudParts';
 import { hubModeOf } from '../../shared/run-hub-mode';
@@ -47,6 +47,14 @@ const askBotOf = (d: OwnerDecide): HubModeId => hubModeOf(d.item.mode) ?? 'msg';
 /** X 팁 2026-11-16 "Show the consequence, not the permission": what 승인 changes, its scope, and the undo (shared/consequence.ts). */
 const thenOf = (d: OwnerDecide): Consequence => consequenceOf(d.item, d.share, { branch: d.branch, who: BOT_LOOK[askBotOf(d)].label });
 
+/** 진행 줄 칩: the HUD's own state colours — danger for stuck, warn for waiting on the owner (the risk chips'), the live accent.
+ *  The hover title says why (방금 바뀜: when). */
+const FLOW_CHIP: Record<FlowChip, { tone: string; why: string }> = {
+  막힘: { tone: 'r-high', why: '사용 한도에 걸린 뒤 30분 넘게 그대로예요' },
+  '승인 기다림': { tone: 'r-mid', why: '위 정하실 일에 이 작업의 요청이 있어요' },
+  '방금 바뀜': { tone: 'r-now', why: '5분 안에 기록이 바뀌었어요' },
+};
+
 type Ask =
   | { kind: 'approve'; d: OwnerDecide }
   | { kind: 'rerun'; r: FlowRow }
@@ -73,7 +81,8 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
   // 남은 승인 · 오래 기다린 것 on this read, by the rule the 정하실 일 list uses (the watch's hourly copy is in latest.json)
   const tally = useMemo(() => tallyOf(st, now, held), [st, held, now]);
   const results = useMemo(() => resultsOf(runs, now), [runs, now]);
-  const flow = useMemo(() => flowOf(runs, now), [runs, now]);
+  // a row's 「승인 기다림」 is a card on this screen's 정하실 일 (or one put aside) that names its job
+  const flow = useMemo(() => flowOf(runs, now, decide ? [...decide.items.map((d) => d.item), ...decide.held] : []), [runs, now, decide]);
   const loop = loopHealthOf(st?.glance?.loop);
   const resultN = results.reduce((n, g) => n + g.rows.length, 0);
   const say = glanceHeadline({ decide: decide ? decide.items.length : null, first: decide ? firstShareOf(decide.items) : null, stalled: flow.stalled.length, results: resultN, moving: flow.moving.length });
@@ -237,7 +246,11 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
   const flowRow = (r: FlowRow) => (
     <li key={r.key} className={`gl-flow${r.stalled ? ' stalled' : ''}`}>
       <p className="gl-line"><b>{r.who}</b><span className="gl-t">{r.text}</span></p>
-      <span className="gl-at">{r.movedAt ? `${relTime(r.movedAt, now)} 마지막 변화` : '변화 기록 없음'}</span>
+      <span className="gl-at">
+        {r.chip && <span className={`chip gl-flow-chip ${FLOW_CHIP[r.chip].tone}`} data-flow-chip={r.chip} title={r.chip === '방금 바뀜' && r.movedAt ? `${relTime(r.movedAt, now)} 마지막 변화` : FLOW_CHIP[r.chip].why}>{r.chip}</span>}
+        {/* 방금 바뀜 already says when (the exact time is its hover title) */}
+        {r.chip === '방금 바뀜' ? null : r.movedAt ? `${relTime(r.movedAt, now)} 마지막 변화` : '변화 기록 없음'}
+      </span>
       {api && r.act === 'rerun' && api.cardAct && <button type="button" className="cb-btn solid" data-glance-act="rerun" onClick={() => setAsk({ kind: 'rerun', r })}>다시 시키기</button>}
       {api && r.act === 'stop' && r.pids.length > 0 && <button type="button" className="cb-btn" data-glance-act="stop" onClick={() => setAsk({ kind: 'stop', r })}>멈추기</button>}
       {r.stalled && !(api && ((r.act === 'rerun' && api.cardAct) || (r.act === 'stop' && r.pids.length > 0))) && <span className="gl-hint">{r.act === null ? '해당 채팅에서 다뤄요' : '허브가 멈출 수 있는 프로세스가 없어요'}</span>}

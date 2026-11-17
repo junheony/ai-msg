@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ApprovalItem, ControlsState, RunItem } from './controls/types';
-import { firstShareOf, flowOf, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, STALL_MS, tgSyncOf } from './glance';
+import { cardJobOf, firstShareOf, flowOf, glanceHeadline, JUST_MOVED_MS, loopHealthOf, ownerDecisionsOf, resultsOf, STALL_MS, tgSyncOf } from './glance';
 
 const T = Date.parse('2026-11-15T05:00:00Z');
 const MIN = 60_000;
@@ -175,6 +175,74 @@ describe('한눈에 > 진행 중 / 멈춤', () => {
     expect(f.moving.map((r) => r.runId)).toEqual(['jobs:live', 'jobs:fresh']);
     expect(f.stalled.map((r) => [r.runId, r.act])).toEqual([['jobs:dead', 'rerun'], ['jobs:lock', null], ['jobs:quiet', 'stop']]);
     expect(f.stalled.find((r) => r.runId === 'jobs:quiet')!.pids).toEqual([12]);
+  });
+});
+
+describe('한눈에 > 진행 줄 칩 (막힘 · 승인 기다림 · 방금 바뀜)', () => {
+  // the live inbox of 2026-11-17: what a card's from / key look like next to the run ids (`jobs:<folder>`)
+  it('a card names its job by `from` (msg-approve inside a job) or msg-autopilot\'s owner key — nothing else links', () => {
+    expect(cardJobOf({ from: 'msg-xtip-20261116', key: 'msg-xtip-20261116-rows' })).toBe('msg-xtip-20261116');
+    expect(cardJobOf({ from: 'han-daily-20261117', key: 'han-xrp-min-krw-5600' })).toBe('han-daily-20261117');
+    expect(cardJobOf({ from: 'msg-autopilot', key: 'msg-autopilot:owner:jobs:20261117-2d' })).toBe('20261117-2d');
+    // msg-autopilot's own goal / assign questions name no job
+    expect(cardJobOf({ from: 'msg-autopilot', key: 'msg-autopilot:owner:goal:msg:2026-11-16' })).toBeNull();
+    expect(cardJobOf({ from: 'msg-autopilot' })).toBeNull();
+  });
+
+  const live = (o: Partial<RunItem>) => run({ alive: false, working: true, statusKind: 'none', status: null, hasReport: false, ...o });
+  const quietPid = { pid: 12, alive: true, source: 'msg' as const, file: 'msg-job.json', stoppable: true, why: null };
+  const chips = (rs: RunItem[], asks: Pick<ApprovalItem, 'from' | 'key'>[] = []) => {
+    const f = flowOf(rs, T, asks);
+    return Object.fromEntries([...f.moving, ...f.stalled].map((r) => [r.runId, r.chip ?? null]));
+  };
+
+  it('승인 기다림 only for the job an open card names, matched on the job folder (a worktree of the same name is not it)', () => {
+    const c = chips([
+      live({ id: 'jobs:msg-xtip-20261116', name: 'msg-xtip-20261116', movedAt: iso(T - 20 * MIN) }),
+      live({ id: 'jobs:20261117-2d', name: '20261117-2d', movedAt: iso(T - 2 * MIN) }),
+      live({ id: 'jobs:other', name: 'other', movedAt: iso(T - 20 * MIN) }),
+      live({ id: 'wt:msg-xtip-20261116', root: 'wt', name: 'msg-xtip-20261116', movedAt: iso(T - 20 * MIN) }),
+    ], [{ from: 'msg-xtip-20261116', key: 'msg-xtip-20261116-rows' }, { from: 'msg-autopilot', key: 'msg-autopilot:owner:jobs:20261117-2d' }]);
+    // the owner's card outranks a fresh log line
+    expect(c).toEqual({ 'jobs:msg-xtip-20261116': '승인 기다림', 'jobs:20261117-2d': '승인 기다림', 'jobs:other': null, 'wt:msg-xtip-20261116': null });
+  });
+
+  it('막힘 = quiet after its log hit the usage limit; a job still writing after the limit line is not stuck', () => {
+    const c = chips([
+      run({ id: 'jobs:limit', name: 'limit', alive: true, stalled: 'quiet', statusKind: 'none', status: null, limitHit: true, movedAt: iso(T - 45 * MIN), pids: [quietPid] }),
+      run({ id: 'jobs:quiet', name: 'quiet', alive: true, stalled: 'quiet', statusKind: 'none', status: null, movedAt: iso(T - 45 * MIN), pids: [quietPid] }),
+      live({ id: 'jobs:goes-on', name: 'goes-on', limitHit: true, movedAt: iso(T - 10 * MIN) }),
+    ]);
+    expect(c).toEqual({ 'jobs:limit': '막힘', 'jobs:quiet': null, 'jobs:goes-on': null });
+  });
+
+  it('방금 바뀜 = the log moved in the last five minutes; older, or a clock ahead of now, is no chip', () => {
+    const c = chips([
+      live({ id: 'jobs:now', name: 'now', movedAt: iso(T - 1 * MIN) }),
+      live({ id: 'jobs:edge', name: 'edge', movedAt: iso(T - JUST_MOVED_MS) }),
+      live({ id: 'jobs:ten', name: 'ten', movedAt: iso(T - 10 * MIN) }),
+    ]);
+    expect(c).toEqual({ 'jobs:now': '방금 바뀜', 'jobs:edge': null, 'jobs:ten': null });
+  });
+
+  it('the folder name matches exactly: a card from `foo` is not `foo-2`, nor the other way round', () => {
+    const c = chips([
+      live({ id: 'jobs:foo-2', name: 'foo-2', movedAt: iso(T - 20 * MIN) }),
+      live({ id: 'jobs:bar', name: 'bar', movedAt: iso(T - 20 * MIN) }),
+    ], [{ from: 'foo' }, { from: 'bar-2' }, { from: 'msg-autopilot', key: 'msg-autopilot:owner:jobs:fo' }]);
+    expect(c).toEqual({ 'jobs:foo-2': null, 'jobs:bar': null });
+  });
+
+  it('one chip per row, in this order: 막힘 > 승인 기다림 > 방금 바뀜', () => {
+    const c = chips([
+      run({ id: 'jobs:both', name: 'both', alive: true, stalled: 'quiet', statusKind: 'none', status: null, limitHit: true, movedAt: iso(T - 45 * MIN), pids: [quietPid] }),
+      live({ id: 'jobs:asked', name: 'asked', movedAt: iso(T - 1 * MIN) }),
+    ], [{ from: 'both' }, { from: 'asked' }]);
+    expect(c).toEqual({ 'jobs:both': '막힘', 'jobs:asked': '승인 기다림' });
+  });
+
+  it('no card, no limit, no fresh line: no chip (never guessed)', () => {
+    expect(flowOf([live({ id: 'jobs:a', name: 'a', movedAt: iso(T - 15 * MIN) })], T).moving[0]!.chip).toBeNull();
   });
 });
 

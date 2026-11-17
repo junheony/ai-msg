@@ -77,6 +77,9 @@ p.gl-quiet { margin: 0; }
 .gl-flow .gl-at { grid-column: 1; }
 .gl-flow .cb-btn { grid-column: 2; grid-row: 1 / span 2; }
 .gl-flow.stalled .gl-line b { color: var(--warn); }
+/* 진행 줄 칩 (X 팁 2026-11-17): the HUD chip, one notch lower so the row keeps its height */
+.gl .chip.gl-flow-chip { height: 22px; padding: 0 8px; margin-right: 8px; vertical-align: 1px; }
+.gl .chip.r-now { color: var(--hud-primary); }
 .gl-more { padding: 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--accent); cursor: pointer; }
 .gl-rows { grid-column: 1 / -1; display: grid; gap: 8px; margin: 6px 0 2px; padding: 0 0 0 10px; list-style: none; border-left: 2px solid var(--line); }
 .gl-rows > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; align-items: baseline; }

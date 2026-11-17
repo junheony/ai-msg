@@ -6,10 +6,24 @@ import { CtlConfirm } from './Confirm';
 import { useCtl } from './context';
 import { isOldApproval, routeText, type ApprovalItem } from './types';
 import { say, sayOrNull } from '../../../shared/human-text';
+import { consequenceOf, type Consequence } from '../../../shared/consequence';
+import { decideBucketOf } from '../../../shared/decide-rule';
+import { hubModeOf } from '../../../shared/run-hub-mode';
+import { BOT_LOOK } from '../hud';
 
 const KIND_LABEL: Record<ApprovalItem['kind'], string> = { generic: '일반', 'pr-merge': 'PR 머지', deploy: '배포' };
 const APPROVE_RUNS: Record<ApprovalItem['kind'], string> = { generic: '승인하면 요청한 작업이 바로 시작돼요.', 'pr-merge': '승인하면 머지가 바로 시작돼요.', deploy: '승인하면 배포가 바로 시작돼요.' };
 export const modeName = (m: string): string => modeLabel(m);
+
+/**
+ * X 팁 2026-11-16 "Show the consequence, not the permission" (https://x.com/ixdesigner/status/2120941855546454495), here
+ * too: what 승인 changes, its scope and undo — the same lines as the 개요 card (shared/consequence.ts, Glance.tsx thenOf).
+ * Null = not one of the owner's six kinds (an agent's card), so the confirm keeps its own words.
+ */
+export function approveConsequenceOf(item: ApprovalItem): Consequence | null {
+  const b = decideBucketOf(item, {});
+  return b.share ? consequenceOf(item, b.share, { branch: b.branch, who: BOT_LOOK[hubModeOf(item.mode) ?? 'msg'].label }) : null;
+}
 
 /** Unit/engine names a person reads in words. */
 const PLAIN_NAME: [RegExp, string][] = [[/\bstock-arb-engine(\.service)?\b/g, '주식 차익 엔진']];
@@ -145,14 +159,16 @@ export function ApprovalInbox({ mode, now, extra }: { mode?: string; now: number
   const chipNote = `승인함 ${open}${locked.length ? ` · 다른 곳 ${locked.length}건` : ''}${old.length ? ` · 오래됨 ${old.length}건` : ''}${decided.length ? ` · 최근 결정 ${decided.length}건` : ''}`;
   const stripNote = [extra?.note ?? '', locked.length ? `다른 곳 ${locked.length}건` : '', old.length ? `오래됨 ${old.length}건` : '', decided.length ? `최근 결정 ${decided.length}건` : ''].filter(Boolean).join(' · ');
 
+  const then = ask?.d === 'approve' ? approveConsequenceOf(ask.item) : null;
   const confirm = ask && (
     <CtlConfirm
-      title={ask.d === 'approve' ? '이 요청을 승인할까요?' : '이 요청을 거절할까요?'}
+      title={ask.d === 'approve' ? then?.then ?? '이 요청을 승인할까요?' : '이 요청을 거절할까요?'}
       confirmLabel={ask.d === 'approve' ? '승인' : '거절'}
       tone={ask.d === 'approve' ? 'primary' : 'danger'}
       onClose={() => setAsk(null)}
       onConfirm={async () => { await ctl.feed.api.decide(ask.item.id, ask.d, ask.note); ctl.feed.refresh(); }}
     >
+      {then && <p className="ctl-muted" data-testid="confirm-scope">{then.scope} · {then.undo}</p>}
       <p><b>{shortTitle(ask.item)}</b></p>
       <p className="ctl-muted">{modeName(ask.item.mode)} · {KIND_LABEL[ask.item.kind]}</p>
       {ask.note && <p>메모: {ask.note}</p>}

@@ -300,6 +300,31 @@ describe('한눈에: 승인 카드는 결과를 보여 준다 (X 팁 2026-11-16)
     expect(within(dialog).getByTestId('confirm-scope').textContent).toBe('이 요청 1건만 · 되돌리기 가능');
   });
 
+  it('진행 줄 칩: 승인 기다림 only where a 정하실 일 card names the job, 방금 바뀜 in place of the time, nothing guessed', async () => {
+    const work = (name: string, title: string, min: number) => run({ id: `jobs:${name}`, name, title, statusKind: 'none', status: null, working: true, endedAt: null, hasReport: false, movedAt: ago(min), updatedAt: ago(min) } as Partial<RunItem>);
+    const pending = [
+      // the owner's deploy card filed from inside its job (msg-approve: from = the job folder)
+      appr('dep', { kind: 'deploy', from: 'msg-xtip-20261116', mode: 'msg', title: 'Deploy ai-msg main b3bb1bda', humanTitle: '배포 승인: 나머지 줄 범위 화면', createdAt: ago(5) }),
+      // an agent's card from another job: not a 정하실 일, so that job is not waiting on the owner
+      appr('agent', { from: 'scrap-improve-r45', title: '썸네일 문구 다듬기', createdAt: ago(6) }),
+    ];
+    await home(ctlApi(pending, {}, [work('msg-xtip-20261116', '나머지 줄 범위 화면', 20), work('scrap-improve-r45', '스크랩 무대 조명', 20), work('x-tips-1117', '오늘 팁 영상', 1)]));
+    const flow = await screen.findByTestId('gl-flow');
+    await waitFor(() => expect(flow.querySelectorAll('.gl-flow').length).toBe(3));
+    const row = (t: string) => [...flow.querySelectorAll('.gl-flow')].find((r) => r.textContent!.includes(t)) as HTMLElement;
+    const chip = (t: string) => row(t).querySelector('[data-flow-chip]')?.textContent ?? null;
+    expect(chip('나머지 줄 범위 화면')).toBe('승인 기다림');
+    expect(row('나머지 줄 범위 화면').querySelector('.chip')!.className).toContain('r-mid');
+    expect(chip('스크랩 무대 조명')).toBeNull();
+    expect(chip('오늘 팁 영상')).toBe('방금 바뀜');
+    // the chip says when: no second 「… 마지막 변화」 beside it
+    expect(row('오늘 팁 영상').querySelector('.gl-at')!.textContent).toBe('방금 바뀜');
+    expect(row('오늘 팁 영상').querySelector('[data-flow-chip]')!.getAttribute('title')).toMatch(/마지막 변화$/);
+    expect(row('스크랩 무대 조명').querySelector('.gl-at')!.textContent).toBe('20분 전 마지막 변화');
+    const words = [...flow.querySelectorAll('.gl-flow .gl-at')].map((e) => e.textContent).join('\n');
+    expect(words).not.toMatch(DEV);
+  });
+
   it('the card styles have no font under 12px', async () => {
     // @ts-expect-error plain .mjs script, no types
     const { lint } = await import('../../../scripts/lint-font-size.mjs');
