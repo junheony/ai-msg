@@ -498,6 +498,17 @@ describe('FlowWatch legibility', () => {
     expect(d.querySelector('.fw-sweep td.sub .t-two')!.textContent).toBe('19분 · 51분');
   });
 
+  it('390 time cell with neither pace (5분·15분 both null) shows a single 「—」 — no two-value or one-value parts, no tooltip', async () => {
+    const v = longView();
+    v.driver.sweep!.up.steps[1]!.minutes = { m5: null, m15: null };
+    render(<FlowWatch api={apiOf(snap([v]))} />);
+    const d = within(openTab(await screen.findByTestId('fw-panel-ARIAUSDT'), 'driver')).getByTestId('fw-driver');
+    const cell = within(d).getByTestId('fw-sweep-buy').querySelectorAll('tr:not(.grp) td.sub')[1]!;
+    expect(cell.textContent).toBe('—');
+    expect(cell.querySelector('.t-one, .t-two')).toBeNull();
+    expect(cell.hasAttribute('title')).toBe(false);
+  });
+
   it('390 first screen: the search folds into a 40×40 button beside one scrolling chip row; detail tabs sit in their own one-line scroller', async () => {
     render(<FlowWatch api={apiOf(snap([longView()]))} />);
     const p = await screen.findByTestId('fw-panel-ARIAUSDT');
