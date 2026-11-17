@@ -906,6 +906,9 @@ describe('탭 맨 위 다음 할 일', () => {
     expect(inbox.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(inbox).queryByTestId('approval-old-fold')).toBeNull();
     expect(within(inbox).getByTestId('approval-old-list').textContent).toContain('24시간 넘게 기다린 요청 1건');
+    const oldList = within(inbox).getByTestId('approval-old-list');
+    expect(oldList.querySelector('.ctl-old-cap')!.closest('.ctl-slips')).toBeNull(); // 안내 줄이 카드 격자 칸을 차지하지 않음
+    expect([...oldList.querySelector('.ctl-slips')!.children].every((c) => c.classList.contains('ctl-slip'))).toBe(true);
     const log = screen.getByTestId('tab-timeline') as HTMLDetailsElement;
     expect(log.tagName).toBe('DETAILS');
     expect(log.open).toBe(false);
