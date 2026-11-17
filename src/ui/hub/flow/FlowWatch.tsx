@@ -17,6 +17,25 @@ import { readTf, saveTf, TargetChart, TFS, type Tf } from './TargetChart';
 import '../trading-tokens.css';
 import './flow.css';
 
+/** A one-line horizontal scroller; `data-l` / `data-r` say which side still has more, and flow.css fades that side (24px). */
+function Scroller({ className, children, ...rest }: { className: string; children: React.ReactNode; role?: string; 'aria-label'?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [edge, setEdge] = useState({ l: false, r: false });
+  const read = useCallback(() => {
+    const e = ref.current; if (!e) return;
+    const l = e.scrollLeft > 1, r = e.scrollLeft + e.clientWidth < e.scrollWidth - 1;
+    setEdge((o) => (o.l === l && o.r === r ? o : { l, r }));
+  }, []);
+  useEffect(() => {
+    read();
+    const e = ref.current;
+    if (!e || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(read); ro.observe(e);
+    return () => ro.disconnect();
+  }, [read, children]);
+  return <div ref={ref} className={`fw-scroll ${className}`} data-l={edge.l || undefined} data-r={edge.r || undefined} onScroll={read} {...rest}>{children}</div>;
+}
+
 const FEED_LABEL: Record<FlowSymbolView['feed'], string> = { ws: '실시간', poll: '폴링', connecting: '연결 중', down: '끊김' };
 
 /** The snapshot, re-read every FLOW_POLL_MS; the last good one stays on screen while a read fails. */
@@ -193,6 +212,14 @@ function LargeBlock({ v }: { v: FlowSymbolView }) {
 const hasPace = (st: FlowSweepStep): boolean => st.minutes.m5 !== null || st.minutes.m15 !== null;
 /** An estimate reads `≈ $700K`; a cost that ran past the visible book stays `≥ $1.2M`. */
 const approx = (st: FlowSweepStep): string => (st.cost === null || st.truncated ? sweepCostText(st) : `≈ ${sweepCostText(st)}`);
+/** The narrow (390) time cell holds one figure: the 5분 pace, else the 15분 one — never `1분 · —`. Both stay in the cell's tooltip. */
+const oneTime = (st: FlowSweepStep): string => minutesText(st.minutes.m5 ?? st.minutes.m15);
+/** `저항 0.003485 +3.1%` on a wide screen; on a narrow one the cell reads `저항 +3.1%` on one line with the price on a quiet line under it (flow.css). */
+function SweepLabel({ st }: { st: FlowSweepStep }) {
+  if (st.key !== 'level') return <>{st.label}</>;
+  const [word, ...rest] = st.label.split(' ');
+  return <span className="lbw"><span className="lb-k">{word}</span> <span className="lb-px">{rest.join(' ')}</span><small>{pct(st.dist, 1)}</small></span>;
+}
 /** Both sweep directions as one ladder (위로 then 아래로), the same shape as the liquidation table beside it. A real table:
  * the browser sizes the columns to their content, so a number never runs into the next column. Numbers sit right, in fixed-width digits. */
 function SweepTable({ sweep }: { sweep: NonNullable<FlowSymbolView['driver']['sweep']> }) {
@@ -206,9 +233,9 @@ function SweepTable({ sweep }: { sweep: NonNullable<FlowSymbolView['driver']['sw
           {side.steps.map((st) => (
             <tr key={st.key}>
               {/* `+2%` already is the distance; only a named level adds its own */}
-              <td className="lb">{st.label}{st.key === 'level' && <small>{pct(st.dist, 1)}</small>}</td>
+              <td className="lb"><SweepLabel st={st} /></td>
               <td className="n strong">{approx(st)}</td>
-              {timed && <td className="n sub">{hasPace(st) ? `${minutesText(st.minutes.m5)} · ${minutesText(st.minutes.m15)}` : '—'}</td>}
+              {timed && <td className="n sub" title={hasPace(st) ? `5분 속도 ${minutesText(st.minutes.m5)} · 15분 속도 ${minutesText(st.minutes.m15)}` : undefined}>{hasPace(st) ? <><span className="t-two">{`${minutesText(st.minutes.m5)} · ${minutesText(st.minutes.m15)}`}</span><span className="t-one">{oneTime(st)}</span></> : '—'}</td>}
             </tr>
           ))}
         </tbody>
@@ -340,7 +367,7 @@ function EdgeStrip({ items, fresh }: { items: readonly (EdgeItem | MmEdgeItem)[]
 type TabKey = 'driver' | 'depth' | 'flow' | 'oi' | 'large' | 'levels' | 'events';
 
 function Panel({ v, now, proposals, onSave, onRemove, canRemove, candleColors }: { v: FlowSymbolView; now: number; proposals: FlowSnapshot['proposals']; onSave: (c: FlowSymbolCfg) => Promise<void>; onRemove: () => void; canRemove: boolean; candleColors: ReturnType<typeof readReplayPrefs>['candleColors'] }) {
-  const [editing, setEditing] = useState(false), [tab, setTab] = useState<TabKey | null>(null), [tf, setTf] = useState<Tf>(() => readTf(v.symbol));
+  const [editing, setEditing] = useState(false), [estOpen, setEstOpen] = useState(false), [tab, setTab] = useState<TabKey | null>(null), [tf, setTf] = useState<Tf>(() => readTf(v.symbol));
   const pickTf = (x: Tf) => { setTf(x); saveTf(v.symbol, x); };
   const prev = useRef<number | null>(null), dir = useRef<'' | 'up' | 'down'>('');
   if (v.price !== null && prev.current !== null && v.price !== prev.current) dir.current = v.price > prev.current ? 'up' : 'down';
@@ -375,7 +402,7 @@ function Panel({ v, now, proposals, onSave, onRemove, canRemove, candleColors }:
   return (
     <article className="fw-panel" data-testid={`fw-panel-${v.symbol}`} aria-label={`${v.symbol} 실시간 플로우`}>
       <header className="fw-head">
-        <div className="fw-id"><h3>{coin}<small>/USDT 무기한</small></h3><span className={`fw-feed ${v.feed}`}><i />{FEED_LABEL[v.feed]}{v.feedNote && v.feed !== 'ws' ? ` · ${v.feedNote}` : ''}</span></div>
+        <div className="fw-id"><h3>{coin}<small>/USDT 무기한</small></h3><span className={`fw-feed ${v.feed}`}><i />{FEED_LABEL[v.feed]}{v.feedNote && v.feed !== 'ws' ? ` · ${v.feedNote}` : ''}<span className="fw-perp" aria-hidden="true"> · 무기한</span></span></div>
         <div className={`fw-price ${dir.current}`} data-testid={`fw-price-${v.symbol}`}><b>{price(v.price)}</b><small>마크 {price(v.mark)}</small></div>
         <div className="fw-tools">
           <button type="button" onClick={() => setEditing((x) => !x)} aria-expanded={editing}>레벨 · 알림 설정</button>
@@ -400,14 +427,17 @@ function Panel({ v, now, proposals, onSave, onRemove, canRemove, candleColors }:
 
       {tabs.length > 0 && (
         <div className="fw-l3" data-testid="fw-l3">
-          <div className="fw-l3-bar" role="tablist" aria-label="상세 (기본 접힘)">
+          <div className="fw-l3-bar">
             <span className="fw-l3-k">상세</span>
-            {tabs.map(([k, label]) => (
-              <button key={k} type="button" role="tab" aria-selected={active === k} aria-expanded={active === k} className={active === k ? 'on' : ''} onClick={() => setTab(active === k ? null : k)} data-testid={`fw-tab-${k}`}>{label}</button>
-            ))}
-            <span className="fw-est-note" title={EST_NOTE} data-testid="fw-est-note">추정치 포함 ⓘ</span>
+            <Scroller className="fw-l3-tabs" role="tablist" aria-label="상세 (기본 접힘)">
+              {tabs.map(([k, label]) => (
+                <button key={k} type="button" role="tab" aria-selected={active === k} aria-expanded={active === k} className={active === k ? 'on' : ''} onClick={() => setTab(active === k ? null : k)} data-testid={`fw-tab-${k}`}>{label}</button>
+              ))}
+            </Scroller>
+            <button type="button" className="fw-est-note" title={EST_NOTE} aria-expanded={estOpen} onClick={() => setEstOpen((x) => !x)} data-testid="fw-est-note">추정치 포함 ⓘ</button>
             <a className="fw-l3-link" href="#teardown" title="운전 역분해 — 최근 펌프 사례 연구 (읽기 전용)" data-testid="fw-casestudy">케이스 스터디 →</a>
           </div>
+          {estOpen && <p className="fw-est-pop" role="note" data-testid="fw-est-pop">{EST_NOTE}</p>}
           {active && (
             <div className="fw-l3-body" role="tabpanel" data-testid={`fw-tabpanel-${active}`}>
               {active === 'driver' && <DriverBlock v={v} />}
@@ -458,6 +488,7 @@ export function FlowWatch({ api = liveFlowApi }: { api?: FlowApi }) {
   const { snap, error, refresh } = useFlow(api);
   const [sym, setSym] = useState(''), [addErr, setAddErr] = useState<string | null>(null), [busy, setBusy] = useState(false), [notice, setNotice] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null), [seen, setSeen] = useState<string[]>([]);
+  const [findOpen, setFindOpen] = useState(false), findInput = useRef<HTMLInputElement>(null);
   const [universe, setUniverse] = useState<{ symbol: string; vol24: number | null }[]>([]);
   const candleColors = useMemo(() => readReplayPrefs().candleColors, []);
   const now = snap?.at ?? Date.now();
@@ -500,12 +531,12 @@ export function FlowWatch({ api = liveFlowApi }: { api?: FlowApi }) {
   };
 
   return (
-    <section className="sec open-static tr-sec fw" data-testid="flow-watch" aria-label="실시간 플로우 감시">
+    <section className={`sec open-static tr-sec fw${findOpen ? ' fw-find-on' : ''}`} data-testid="flow-watch" aria-label="실시간 플로우 감시">
       <div className="sh">
         <span className="sec-title">실시간 플로우 감시</span>
         <span className="n tr-note">{snap ? `${snap.egress ? `${snap.egress} 경유 · ` : ''}${FLOW_POLL_MS / 1000}초마다 갱신 · 실시간 최대 ${FLOW_MAX_SYMBOLS}개` : '불러오는 중…'}</span>
         <form className="fw-add" onSubmit={(e) => { void add(e); }}>
-          <input value={sym} onChange={(e) => setSym(e.target.value)} placeholder="종목 검색 (예: BTC)" aria-label="추가할 심볼" list="fw-universe" autoComplete="off" spellCheck={false} maxLength={24} />
+          <input ref={findInput} value={sym} onChange={(e) => setSym(e.target.value)} placeholder="종목 검색 (예: BTC)" aria-label="추가할 심볼" list="fw-universe" autoComplete="off" spellCheck={false} maxLength={24} />
           <datalist id="fw-universe">{hints.map((h) => <option key={h} value={h.replace(/USDT$/, '')} label={h} />)}</datalist>
           <button type="submit" disabled={busy || !sym.trim() || !snap}>{busy ? '확인 중…' : '추가'}</button>
         </form>
@@ -516,12 +547,18 @@ export function FlowWatch({ api = liveFlowApi }: { api?: FlowApi }) {
         {error && <div className="fw-msg" role="alert">{snap ? '새 값을 못 받고 있어요 · 마지막 값을 보여 줘요' : '불러오지 못했어요'} · {error}</div>}
         {!snap && !error && <div className="fw-none" role="status">불러오는 중…</div>}
         {snap && snap.symbols.length > 0 && (
-          <div className="fw-chips" role="tablist" aria-label="보고 있는 심볼">
-            {snap.symbols.map((x) => (
-              <button key={x.symbol} type="button" role="tab" aria-selected={x.symbol === selected?.symbol} className={x.symbol === selected?.symbol ? 'on' : ''} onClick={() => choose(x.symbol)} data-testid={`fw-chip-${x.symbol}`}>
-                <b>{x.symbol.replace(/USDT$/, '')}</b><span className={tone(x.windows?.m5.net)}>{usdt(x.windows?.m5.net, true)}</span>
-              </button>
-            ))}
+          <div className="fw-chipbar">
+            {/* narrow screens: the search form folds into this 40×40 button (flow.css hides it on wide ones) */}
+            <button type="button" className="fw-find" aria-label="종목 검색 열기" aria-expanded={findOpen} onClick={() => { setFindOpen((x) => !x); setTimeout(() => findInput.current?.focus(), 0); }} data-testid="fw-find">
+              <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M13 13l4.5 4.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+            </button>
+            <Scroller className="fw-chips" role="tablist" aria-label="보고 있는 심볼">
+              {snap.symbols.map((x) => (
+                <button key={x.symbol} type="button" role="tab" aria-selected={x.symbol === selected?.symbol} className={x.symbol === selected?.symbol ? 'on' : ''} onClick={() => choose(x.symbol)} data-testid={`fw-chip-${x.symbol}`}>
+                  <b>{x.symbol.replace(/USDT$/, '')}</b><span className={tone(x.windows?.m5.net)}>{usdt(x.windows?.m5.net, true)}</span>
+                </button>
+              ))}
+            </Scroller>
           </div>
         )}
         {selected && (

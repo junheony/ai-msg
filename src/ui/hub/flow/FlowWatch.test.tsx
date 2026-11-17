@@ -150,12 +150,17 @@ describe('FlowWatch', () => {
     const p = await screen.findByTestId('fw-panel-ARIAUSDT');
     const rail = within(p).getByTestId('fw-rail');
     expect(rail.closest('[role=tabpanel]')).toBeNull();
-    const t = (id: string) => within(rail).getByTestId(id).textContent!;
-    expect(t('fw-rb-net')).toContain('순매수5분 +1.50M · 1시간');
-    expect(t('fw-rb-oi')).toContain('5분 +1.20%'); expect(t('fw-rb-oi')).toContain('신규롱'); expect(t('fw-rb-oi')).toContain('1시간 —'); // 1h not readable yet
-    expect(t('fw-rb-funding')).toContain('+0.0600%'); expect(t('fw-rb-funding')).toContain('프리미엄 +0.040%');
-    expect(t('fw-rb-wall')).toContain('0.29'); expect(t('fw-rb-wall')).toContain('450K'); expect(t('fw-rb-wall')).toContain('아래 없음');
-    expect(t('fw-rb-sweep')).toContain('±2% 위 $800.0K · 아래 $600.0K');
+    // two tiers per row (design re-review 2026-11-17): label · figure (strong) · one quiet line (small) · a reading as its own chip
+    const part = (id: string) => { const li = within(rail).getByTestId(id); return { label: li.querySelector(':scope > b')!.textContent, value: li.querySelector('.fw-rv > strong')!.textContent, sub: li.querySelector('.fw-rv > small')?.textContent ?? null, chip: li.querySelector('.fw-rchip')?.textContent ?? null }; };
+    expect(part('fw-rb-net')).toEqual({ label: '순매수', value: '+1.50M', sub: expect.stringMatching(/^5분 · 1시간 /), chip: null });
+    expect(part('fw-rb-oi')).toEqual({ label: 'OI', value: '+1.20%', sub: '5분 · 1시간 —', chip: '신규롱' }); // 1h not readable yet
+    expect(part('fw-rb-funding')).toMatchObject({ label: '펀딩', value: '+0.0600%', sub: '프리미엄 +0.040%' });
+    expect(part('fw-rb-wall')).toMatchObject({ label: '가까운 벽', value: expect.stringContaining('0.29') });
+    expect(part('fw-rb-wall').sub).toContain('450K'); expect(part('fw-rb-wall').sub).toContain('아래 없음');
+    expect(part('fw-rb-sweep')).toEqual({ label: '스윕', value: '위 $800.0K', sub: '±2% · 아래 $600.0K', chip: null });
+    // the reading never rides inside the figure line (that is what wrapped 「OI 5분 -1.84% · 1시간 -2.13% · 롱청산」 onto two lines)
+    for (const li of within(rail).getByTestId('fw-rail-core').querySelectorAll('li')) expect(li.querySelector('.fw-rv > strong')!.textContent).not.toMatch(/·/);
+    expect(within(rail).getByTestId('fw-rb-oi').querySelector('.fw-rchip')!.className).toContain('pos'); // 신규롱 keeps its tone on the chip
     // 모든 핵심 행은 접는 칸 없이 레일에 바로 보인다
     const core = within(p).getByTestId('fw-rail-core');
     for (const id of ['fw-rb-net', 'fw-rb-oi', 'fw-rb-sweep', 'fw-rb-funding', 'fw-rb-wall']) expect(within(core).getByTestId(id)).toBeTruthy();
@@ -172,8 +177,8 @@ describe('FlowWatch', () => {
     empty.driver = { label: '추정', sweep: null, liq: null, distribution: { score: null, level: 'unknown', parts: { largeSell: null, oiDrop: null } } };
     render(<FlowWatch api={apiOf(snap([empty]))} />);
     const r2 = within(await screen.findByTestId('fw-panel-ARIAUSDT')).getByTestId('fw-rail');
-    expect(within(r2).getByTestId('fw-rb-net').textContent).toBe('순매수5분 — · 1시간 —');
-    expect(within(r2).getByTestId('fw-rb-sweep').textContent).toBe('스윕±2% 위 — · 아래 —');
+    expect(within(r2).getByTestId('fw-rb-net').textContent).toBe('순매수—5분 · 1시간 —');
+    expect(within(r2).getByTestId('fw-rb-sweep').textContent).toBe('스윕위 —±2% · 아래 —');
     expect(within(r2).queryByTestId('fw-rb-dist')).toBeNull();
   });
 
@@ -476,6 +481,43 @@ describe('FlowWatch legibility', () => {
     expect(shown.textContent!.match(/추정/g)).toHaveLength(1);
     expect(within(p).getByTestId('fw-est-note').getAttribute('title')).toContain('확정 아님');
     expect(within(p).queryAllByRole('tab').map((t) => t.textContent).join(' ')).not.toContain('추정');
+  });
+
+  it('390 sweep cells (re-review 2026-11-17): a level reads 「저항 +0.8%」 with its price as its own quiet part; the time cell carries one figure, never 「1분 · —」', async () => {
+    const v = longView();
+    v.driver.sweep!.up.steps[1]!.minutes = { m5: null, m15: 40 }; // only the 15분 pace reads
+    render(<FlowWatch api={apiOf(snap([v]))} />);
+    const d = within(openTab(await screen.findByTestId('fw-panel-ARIAUSDT'), 'driver')).getByTestId('fw-driver');
+    const lv = within(d).getByTestId('fw-sweep-buy').querySelector('tr:not(.grp) td.lb .lbw')!;
+    expect([...lv.children].map((c) => [c.className, c.textContent])).toEqual([['lb-k', '저항'], ['lb-px', '0.003608'], ['', '+0.8%']]);
+    const one = [...d.querySelectorAll('.fw-sweep td.sub .t-one')].map((x) => x.textContent);
+    expect(one).toEqual(['19분', '40분', '1시간 52분']); // m5, else m15 — one figure each
+    for (const x of one) expect(x).not.toContain('·');
+    expect(within(d).getByTestId('fw-sweep-sell').querySelector('td.sub')!.textContent).toBe('—'); // no pace at all: a single dash
+    // the wide form keeps both paces
+    expect(d.querySelector('.fw-sweep td.sub .t-two')!.textContent).toBe('19분 · 51분');
+  });
+
+  it('390 first screen: the search folds into a 40×40 button beside one scrolling chip row; detail tabs sit in their own one-line scroller', async () => {
+    render(<FlowWatch api={apiOf(snap([longView()]))} />);
+    const p = await screen.findByTestId('fw-panel-ARIAUSDT');
+    const fw = screen.getByTestId('flow-watch'), find = screen.getByTestId('fw-find');
+    expect(find.closest('.fw-chipbar')!.querySelector('.fw-chips[role="tablist"]')).toBeTruthy();
+    expect(fw.className).not.toContain('fw-find-on'); expect(find.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(find);
+    expect(fw.className).toContain('fw-find-on'); expect(find.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByLabelText('추가할 심볼')).toBeTruthy(); // same form, unfolded
+    // tabs: their own scroller (role tablist), 추정치 · 케이스 스터디 outside it
+    const tabs = p.querySelector('.fw-l3-tabs[role="tablist"]')!;
+    expect(tabs.querySelectorAll('[role="tab"]').length).toBe(within(p).getAllByRole('tab').length);
+    expect(tabs.contains(within(p).getByTestId('fw-est-note'))).toBe(false);
+    // 「추정치 포함 ⓘ」 is a button: tapping it unfolds the note (a touch screen has no tooltip)
+    const est = within(p).getByTestId('fw-est-note');
+    expect(est.tagName).toBe('BUTTON'); expect(within(p).queryByTestId('fw-est-pop')).toBeNull();
+    fireEvent.click(est);
+    expect(within(p).getByTestId('fw-est-pop').textContent).toContain('확정 아님');
+    // the mark price stays in the head (not a hover-only tooltip)
+    expect(within(p).getByTestId('fw-price-ARIAUSDT').textContent).toContain('마크');
   });
 
   it('no developer text anywhere on the panel, with every detail tab opened in turn', async () => {

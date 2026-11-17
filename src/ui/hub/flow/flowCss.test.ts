@@ -27,4 +27,26 @@ describe('flow.css', () => {
     expect(rule('.fw-dcol')).toMatch(/overflow-x:\s*auto/);
     expect(css).not.toMatch(/fw-liqcol|fw-sweep \.row/); // the old grid rows that let numbers run into each other are gone
   });
+  it('re-review 2026-11-17: rail two tiers (label 13 · figure 16/700 · quiet 13 · chip 12/22), and the 390 rules for chips, search, tabs and the sweep table', () => {
+    // the last rule for a selector is the one the cascade uses
+    const rule = (src: string, sel: string) => [...src.matchAll(new RegExp(`(?:^|\\})[ \\t]*${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`, 'gm'))].at(-1)?.[1] ?? '';
+    expect(rule(css, '.fw-rail .fw-er b')).toMatch(/font-size:\s*13px/);
+    expect(rule(css, '.fw-rv strong')).toMatch(/font-size:\s*16px;\s*font-weight:\s*700/);
+    expect(rule(css, '.fw-rv small')).toMatch(/font-size:\s*13px/);
+    expect(rule(css, '.fw-rv small')).toMatch(/white-space:\s*nowrap/);
+    expect(rule(css, '.fw-rchip')).toMatch(/height:\s*22px/); expect(rule(css, '.fw-rchip')).toMatch(/font-size:\s*12px/);
+    expect(rule(css.slice(0, css.lastIndexOf('@media (max-width: 760px)')), '.fw .fw-l3-bar .fw-est-note')).toMatch(/min-height:\s*44px/); // the 390 override only moves it
+    // the last 760px block is this re-review's 390 layout
+    const m = css.slice(css.lastIndexOf('@media (max-width: 760px)'));
+    expect(rule(m, '.fw-find')).toMatch(/width:\s*40px;\s*height:\s*40px/);
+    expect(rule(m, '.fw-chipbar .fw-chips')).toMatch(/flex-wrap:\s*nowrap;\s*overflow-x:\s*auto/);
+    expect(m).toMatch(/\.fw-chips button, \.hub-page\.fw-fit \.fw-chips button \{[^}]*height:\s*36px/);
+    expect(m).toMatch(/\.fw-l3-tabs button, \.fw-fit \.fw-l3-tabs button \{[^}]*height:\s*44px/);
+    expect(rule(m, '.fw-l3-tabs button.on')).toMatch(/background:\s*#1c2633/);
+    expect(m).toMatch(/\.fw-sweep \.c-cost \{ width: 96px; \} \.fw-sweep \.c-time \{ width: 72px; \}/);
+    expect(rule(m, '.fw-sweep td.lb')).toMatch(/font-size:\s*14px/);
+    expect(rule(m, '.fw-sweep .lb-px')).toMatch(/flex-basis:\s*100%;\s*font-size:\s*12px/);
+    expect(rule(m, '.hub-page.fw-fit .tr-tabs')).toMatch(/mask-image:\s*linear-gradient\(to right, #000 calc\(100% - 24px\), transparent\)/);
+    expect(css).toMatch(/\.fw-scroll\[data-r\] \{ mask-image: linear-gradient\(to right, #000 calc\(100% - 24px\), transparent\); \}/);
+  });
 });
