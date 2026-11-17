@@ -93,6 +93,8 @@ const OVERRIDES: Record<string, string> = {
   'app/desk/page.tsx': path.join(HERE, 'src/ui/nexus/desk/DeskNative.tsx'),
   // 운전 지갑(오너 2026-11-11 가독성): 지갑 표를 열 6개 + 줄 펼침 상세로, 확신은 한국어 칩 하나. 위 숫자 칸은 원본 그대로 옮겨 옴(/opwallets · /drive 탭).
   'components/obs/screens/opwallets.tsx': path.join(HERE, 'src/ui/nexus/wallets/OpWalletsNative.tsx'),
+  // KOL 레이더(오너 2026-11-17): 오른쪽 코인별 표가 칸에 잘림 → 칸을 넓히고 열 이름 한국어. 자료·칩·피드는 원본 그대로.
+  'components/v2/KolPage.tsx': path.join(HERE, 'src/ui/nexus/kol/KolNative.tsx'),
 };
 /** 대체 화면이 원본에서 빌려 쓰는, 원본이 export 하지 않은 부품 — 변환 단계에서 named export 를 덧붙인다. */
 const EXPOSE: Record<string, string[]> = {

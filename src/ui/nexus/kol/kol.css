@@ -1,0 +1,18 @@
+/* 허브판 KOL 레이더 — 전부 .nxr 아래, 글자 13px 이상. 오른쪽 칸은 표가 칸 안에 들어오는 폭(글자 축소 대신 칸을 넓힘). */
+.nxr .kn-lead { margin: 0 0 12px; font-size: 15px; color: var(--v2-mut, var(--muted)); line-height: 1.5; }
+.nxr .kn-lead b { color: var(--v2-tx, var(--tx)); }
+.nxr .kn-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+@media (min-width: 1100px) { .nxr .kn-grid { grid-template-columns: minmax(0, 1fr) minmax(380px, 36%); } }
+.nxr .kn-main, .nxr .kn-side { min-width: 0; display: grid; gap: 14px; align-content: start; }
+.nxr .kn-t { min-width: 44px; }
+.nxr .kn-coins, .nxr .kn-persons { width: 100%; table-layout: fixed; }
+.nxr .kn-coins th:nth-child(1) { width: auto; } .nxr .kn-coins th:nth-child(2) { width: 68px; } .nxr .kn-coins th:nth-child(3) { width: 44px; } .nxr .kn-coins th:nth-child(4) { width: 44px; } .nxr .kn-coins th:nth-child(5) { width: 76px; }
+.nxr .kn-persons th:nth-child(2) { width: 68px; } .nxr .kn-persons th:nth-child(3), .nxr .kn-persons th:nth-child(4) { width: 52px; }
+.nxr .kn-coins td, .nxr .kn-persons td { vertical-align: top; }
+.nxr .kn-coin, .nxr .kn-name { min-width: 0; overflow: hidden; }
+.nxr .kn-coin b, .nxr .kn-coin .v2-dim, .nxr .kn-name .v2-dim { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nxr .kn-coin .v2-dim, .nxr .kn-name .v2-dim { font-size: 13px; margin-top: 2px; }
+.nxr .kn-t-ent .kn-name { max-width: 180px; text-overflow: ellipsis; white-space: nowrap; }
+.nxr .kn-how { font-size: 14px; color: var(--v2-mut, var(--muted)); }
+.nxr .kn-how summary { cursor: pointer; padding: 6px 0; }
+.nxr .kn-how p { margin: 4px 0 0; line-height: 1.5; }
