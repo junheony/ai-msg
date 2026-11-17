@@ -58,3 +58,27 @@
 @media (prefers-reduced-motion: reduce) { .tf-wait { animation: none; } }
 .tf-decide { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 8px; font-size: 14px; line-height: 20px; color: var(--fg); word-break: keep-all; overflow-wrap: anywhere; }
 .tf-decide > b { font-size: 12px; font-weight: 600; color: var(--accent); }
+/* side 가 있는 탭 (영상): 넓은 화면은 왼쪽 결론·카드·채널 줄 + 오른쪽 벽, 좁은 화면은 결론 → 벽 → 채널 줄 → 접힘.
+   Without a side the wrappers are display: contents, so every other tab lays out exactly as before. */
+.tf-main, .tf-rest { display: contents; }
+.tf.tf-split { max-width: none; grid-template-columns: minmax(0, 1fr); row-gap: 16px; }
+.tf-split > .tf-main, .tf-split > .tf-rest { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.tf-split > .tf-rest:empty { display: none; }
+.tf-side, .tf-after { min-width: 0; }
+@media (min-width: 1280px) {
+  .tf.tf-split { grid-template-columns: minmax(320px, 380px) minmax(0, 1fr); grid-template-rows: auto auto 1fr; grid-template-areas: "main side" "after side" "rest side"; column-gap: 32px; align-items: start; }
+  .tf-split > .tf-main { grid-area: main; }
+  .tf-split > .tf-side { grid-area: side; }
+  .tf-split > .tf-after { grid-area: after; }
+  .tf-split > .tf-rest { grid-area: rest; }
+}
+/* narrow (one column): the picture comes right after the numbers so the first screen shows it; the one card follows */
+@media (max-width: 1279px) {
+  .tf-split > .tf-main { display: contents; }
+  .tf-split > .tf-side { order: 1; }
+  .tf-split > .tf-main > .tf-pin, .tf-split > .tf-main > .tf-err, .tf-split > .tf-main > .tf-wait { order: 2; }
+  .tf-split > .tf-after { order: 3; }
+  .tf-split > .tf-rest { order: 4; }
+}
+/* phone: the numbers follow the picture too, so one whole row of videos fits on the first screen */
+@media (max-width: 760px) { .tf-split > .tf-main > .tf-figs, .tf-split > .tf-main > .tf-meta { order: 2; } }

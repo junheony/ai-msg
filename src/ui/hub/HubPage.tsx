@@ -18,6 +18,7 @@ import { reportIdFromHash } from './quantReports/model';
 import { LedgerPart, TradingScoreboard, TradingHome } from './TradingHome';
 import { gameFacts, GameStudioHome } from './gamestudio/GameStudioHome';
 import { factoryFacts, readVideoProject, sfHeader, ShortsFactoryHome, VIDEO_PROJECTS, writeVideoProject, type VideoProject } from './ShortsFactoryHome';
+import { ChannelStrip, VideoWall } from './VideoWall';
 import { modeDef, STATE_LABEL, stateClass } from './modes';
 import { decisionOf, headlineOf, kpisOf, metricText } from './modeFacts';
 import { isTechnical, plain, plainLine, saidError } from './plain';
@@ -499,7 +500,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
   const focusTab = FOCUS_MODES.has(modeKey);
   const focus: TabFocusFacts | undefined = !focusTab || !mode ? undefined
     : studio ? gameFacts(studio, now)
-    : factory ? (mode.shorts ? factoryFacts(mode.shorts) : { say: 'Shorts 공장 기록이 아직 이 서버에 없어요' })
+    : factory ? (mode.shorts ? { ...factoryFacts(mode.shorts), side: <VideoWall sf={mode.shorts} now={now} />, after: <ChannelStrip channels={mode.shorts.channels} /> } : { say: 'Shorts 공장 기록이 아직 이 서버에 없어요' })
     : ownFacts(mode);
   // The Trading 요약 reads top to bottom: 내 바이낸스 → 좋은자리 후보 → one research status row + a short strategy list →
   // 주의 (only when non-empty). The full boards (lead line, gate ladders, every book, bot table, source cards, KPI tiles, room/engine

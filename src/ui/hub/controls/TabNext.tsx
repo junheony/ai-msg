@@ -28,7 +28,7 @@ const TOP_FOCUS_MODES: ReadonlySet<string> = new Set([...FOCUS_MODES, 'yapping',
 export function TabTop({ focus }: { focus?: TabFocusFacts } = {}) {
   const v = useContext(TopCtx);
   // 조작이 없는 화면(손님·읽기 전용)에도 페이지가 맡긴 고정 카드(예: 스테이블 정하실 일, 텔레그램 포워딩)는 그대로 보인다
-  if (!v) return <>{focus?.pin ?? null}</>;
+  if (!v) return <>{focus?.pin ?? null}{focus?.side ?? null}{focus?.after ?? null}</>;
   return TOP_FOCUS_MODES.has(v.mode) ? <TabFocus mode={v.mode} facts={focus ?? { say: null }} /> : <TabNext mode={v.mode} now={v.now} />;
 }
 

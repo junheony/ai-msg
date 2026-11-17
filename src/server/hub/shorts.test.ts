@@ -792,3 +792,28 @@ describe('buildYpp · 채널별 수익화 진행', () => {
     expect(JSON.stringify(v.ypp)).not.toContain('한강');
   });
 });
+
+describe('영상 벽 · recent and scheduled uploads with thumbnails (2026-11-17)', () => {
+  it('recent is newest first with the latest views; scheduled is soonest first; ids give a link and a thumbnail', () => {
+    const v = full();
+    expect(v.wall!.recent.map((x) => [x.videoId, x.channel, x.kind, x.views])).toEqual([['zCpK0B_jnnw', '궁금한 1분', 'published', 545]]);
+    expect(v.wall!.recent[0]).toMatchObject({ title: '오늘 올라간 것', url: 'https://www.youtube.com/shorts/zCpK0B_jnnw', thumbnailUrl: 'https://i.ytimg.com/vi/zCpK0B_jnnw/hqdefault.jpg', at: '2026-11-01T09:00:00.000Z' });
+    expect(v.wall!.scheduled.map((x) => [x.videoId, x.channel, x.kind])).toEqual([['ep-043', 'Curious Minute', 'scheduled'], ['ep-042', '궁금한 1분', 'scheduled'], ['ep-050', '궁금한 1분', 'scheduled']]);
+    // not collected yet: null, never 0
+    expect(v.wall!.scheduled.every((x) => x.views === null)).toBe(true);
+    expect(v.wall).toMatchObject({ publishedTotal: 1, viewsAt: '2026-11-01T10:40:00.000Z' });
+  });
+  it('a scheduled row whose time has passed is published; the same id is shown once; a row without an id has no link or thumbnail', () => {
+    const v = full({
+      scheduled: [{ channel_id: CH1, video_id: 'h1yhOEI46fg', title: '지난 예약', publish_at: '2026-11-01T12:00:00+09:00' }, { channel_id: CH3, video_id: null, title: '아이디 없음', publish_at: '2026-11-03T20:00:00+09:00' }],
+      published: [{ channel_id: CH1, video_id: 'zCpK0B_jnnw', title: '오늘 올라간 것', published_at: '2026-11-01T18:00:00+09:00' }, { channel_id: CH1, video_id: 'h1yhOEI46fg', title: '중복', published_at: '2026-11-01T12:00:00+09:00' }],
+    });
+    expect(v.wall!.recent.map((x) => [x.videoId, x.title, x.views])).toEqual([['zCpK0B_jnnw', '오늘 올라간 것', 545], ['h1yhOEI46fg', '지난 예약', 2300]]);
+    expect(v.wall!.publishedTotal).toBe(2);
+    expect(v.wall!.scheduled).toEqual([{ videoId: null, channelId: CH3, channel: '썰 한 스푼', title: '아이디 없음', kind: 'scheduled', at: '2026-11-03T11:00:00.000Z', views: null, url: null, thumbnailUrl: null }]);
+  });
+  it('no status.json: an empty wall, not invented cards', () => {
+    const v = buildShortsView({ status: null, channels: j(CHANNELS), history: null, probes: PROBES_OK, probeNote: null }, NOW);
+    expect(v.wall).toEqual({ recent: [], scheduled: [], publishedTotal: 0, viewsAt: '2026-11-01T10:40:00.000Z' });
+  });
+});

@@ -170,9 +170,11 @@ const MAX_USAGE_DAYS = 400;
 /**
  * Review I8: sent on every response. Only documents are governed by CSP; in dev the page is
  * served by Vite (its own origin, no CSP from here), so no relaxed dev policy is needed.
+ * img-src also allows https://i.ytimg.com (only that host, images only): 영상 › Shorts 공장 shows our own videos' YouTube
+ * thumbnails. No referrer is sent (below), and no script, frame or fetch may reach it.
  */
 export const SECURITY_HEADERS: Record<string, string> = {
-  'content-security-policy': "default-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
+  'content-security-policy': "default-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
 };

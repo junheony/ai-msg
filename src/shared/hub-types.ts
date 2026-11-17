@@ -792,6 +792,33 @@ export interface SfGoal {
 }
 /** Views (and subscribers) gained since a KST cutoff; `since` is the cutoff actually used (first observation when the history is shorter). */
 export interface SfGoalDelta { views: number | null; subscribers: number | null; since: string | null; partial: boolean }
+/** One card on the 영상 › Shorts 공장 video wall: our own upload, from status.json `published` / `scheduled`. */
+export interface SfWallVideo {
+  /** null when the upload row carries no YouTube id (no link, no thumbnail). */
+  videoId: string | null;
+  channelId: string;
+  channel: string;
+  title: string | null;
+  /** scheduled = goes public later; a scheduled row whose time has passed counts as published. */
+  kind: 'published' | 'scheduled';
+  /** publish_at: when it went (or goes) public. */
+  at: string;
+  /** Latest observed views (history.jsonl, then channels.json); null = not collected yet, never 0. */
+  views: number | null;
+  url: string | null;
+  /** The video's own YouTube thumbnail (i.ytimg.com); null without a video id. */
+  thumbnailUrl: string | null;
+}
+export interface SfWall {
+  /** Newest first, bounded. */
+  recent: SfWallVideo[];
+  /** Soonest first. */
+  scheduled: SfWallVideo[];
+  /** Every published upload status.json knows of (recent is the newest slice). */
+  publishedTotal: number;
+  /** When the views were last collected (channels.json generated_at). */
+  viewsAt: string | null;
+}
 export interface SfBreakout { videoId: string; channel: string; channelId: string | null; title: string | null; views: number; /** views ÷ the channel's median collected views; null when the median is unknown or 0. */ ratio: number | null; url: string; thumbnailUrl: string | null }
 export interface SfBreakouts {
   /** Our top videos (status.json hits_top, ratio from history). */
@@ -1083,6 +1110,8 @@ export interface ShortsFactoryView {
   breakouts?: SfBreakouts;
   /** status.json `viral_loop` (the loop's own status file, mirrored); absent when the block is missing. */
   viralLoop?: SfViralLoop | null;
+  /** Our recent and scheduled uploads with their thumbnails (the 영상 home's first screen); absent from older servers. */
+  wall?: SfWall;
   /** What only the owner can do, counted honestly (agent chores, paused crosspost tasks and answered decisions excluded). */
   ownerQueue?: SfOwnerQueue;
   generatedAt: string;

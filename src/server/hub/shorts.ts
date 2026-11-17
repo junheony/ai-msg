@@ -6,7 +6,7 @@
  * Honesty rules: a missing or malformed file is said so; a null count stays null (미공개/미수집), never 0; the bootstrap
  * status.json (placeholder) is never healthy. Nothing here writes, uploads or downloads.
  */
-import type { HubAlert, HubKpi, HubState, SfBestVideo, SfBlocker, SfBreakout, SfBreakouts, SfChannelYpp, SfGoal, SfGoalDelta, SfYppMetric, SfLoopRule, SfOwnerItem, SfOwnerQueue, SfViralLoop, SfCrosspostCard, SfCrosspostGroup, SfCrosspostItem, SfCrosspostOp, SfCrosspostTodo, SfLongform, SfLongformItem, SfRoutineRow, SfCalendar, SfCalendarDay, SfCalendarItem, SfChannel, SfClaudeAccount, SfDistCell, SfDistChannel, SfDistShort, SfDistUpload, SfDistribution, SfFactoryBlockers, SfFactoryCard, SfFactoryItem, SfTrendRef, SfTrendRefs, SfUploadFlow, SfViewsPlan, SfViewsPlanChange, SfViewsPlanState, SfUploadState, SfFile, SfFileState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPipeline, SfPlatformId, SfPlatformStatus, SfRoutineStatus, SfVideo, ShortsFactoryView } from '../../shared/hub-types';
+import type { HubAlert, HubKpi, HubState, SfBestVideo, SfBlocker, SfBreakout, SfBreakouts, SfChannelYpp, SfGoal, SfGoalDelta, SfYppMetric, SfLoopRule, SfOwnerItem, SfOwnerQueue, SfViralLoop, SfCrosspostCard, SfCrosspostGroup, SfCrosspostItem, SfCrosspostOp, SfCrosspostTodo, SfLongform, SfLongformItem, SfRoutineRow, SfCalendar, SfCalendarDay, SfCalendarItem, SfChannel, SfClaudeAccount, SfDistCell, SfDistChannel, SfDistShort, SfDistUpload, SfDistribution, SfFactoryBlockers, SfFactoryCard, SfFactoryItem, SfTrendRef, SfTrendRefs, SfUploadFlow, SfViewsPlan, SfViewsPlanChange, SfViewsPlanState, SfUploadState, SfWall, SfWallVideo, SfFile, SfFileState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPipeline, SfPlatformId, SfPlatformStatus, SfRoutineStatus, SfVideo, ShortsFactoryView } from '../../shared/hub-types';
 import { SF_ACCOUNT_STATES, SF_CROSSPOST_GROUPS, SF_CROSSPOST_OP_OF, SF_LEDGER_STATUSES, SF_PLATFORMS, SF_UPLOAD_STATES, SF_VIEWS_PLAN_STATES } from '../../shared/hub-types';
 import { DAY_MS, HOUR_MS, HUB_TIMEOUTS, agoFrom, arr, fmtClock, fmtDate, fmtInt, isObj, kpi, num, objs, scrub, slowCache, sortAlerts, str, toIso, type HubDeps, type SlowResult } from './shared';
 
@@ -14,7 +14,7 @@ export const SF_DIR = 'shorts_status';
 export const SF_PLANNED_TOTAL = 20;
 /** status.json older than 6 h and channels.json older than 8 h (two missed 4-hourly runs) are 오래됨; a `running` routine older than 6 h is stuck. */
 export const SF_STALE_MS = { status: 6 * HOUR_MS, channels: 8 * HOUR_MS, running: 6 * HOUR_MS } as const;
-export const SF_LIMITS = { distPlatforms: 12, distShorts: 200, videos: 10, logLines: 40, lineChars: 200, historyBytes: 2 * 1024 * 1024, changelogBytes: 64 * 1024, snapshotBytes: 2 * 1024 * 1024, days: 14, sparkPoints: 40, items: 400, channelAlerts: 20, top: 5, rules: 8 } as const;
+export const SF_LIMITS = { wall: 24, distPlatforms: 12, distShorts: 200, videos: 10, logLines: 40, lineChars: 200, historyBytes: 2 * 1024 * 1024, changelogBytes: 64 * 1024, snapshotBytes: 2 * 1024 * 1024, days: 14, sparkPoints: 40, items: 400, channelAlerts: 20, top: 5, rules: 8 } as const;
 /** The 90-day goal the home page measures against (views across every channel's shorts). */
 export const SF_GOAL = { target: 10_000_000, windowDays: 90 } as const;
 /** YouTube Partner Program thresholds, measured per channel (never summed across channels). */
@@ -882,6 +882,30 @@ export function buildBreakouts(hits: SfBreakout[] | undefined, loop: SfViralLoop
   return { ours, ourBreakoutCount, competitors: competitors.slice(0, SF_LIMITS.top), note };
 }
 
+/* ───────── 영상 벽: our uploads with their thumbnails (status.json published + scheduled, views from history) ───────── */
+
+/**
+ * Recent uploads newest first and upcoming ones soonest first. A scheduled row whose time has passed is published (the
+ * factory does not move it); the same video id is shown once. Views are the latest observation or null, never 0.
+ */
+export function buildWall(raw: StatusRaw | null, channels: SfChannel[], latest: Map<string, VideoObs>, titles: Map<string, string | null>, viewsAt: string | null, nowMs: number): SfWall {
+  const names = new Map(channels.map((c) => [c.id, c.name]));
+  const seen = new Set<string>();
+  const card = (r: SchedRow, kind: SfWallVideo['kind']): SfWallVideo => {
+    const id = r.videoId && VIDEO_ID_RE.test(r.videoId) ? r.videoId : null;
+    return { videoId: id, channelId: r.channelId, channel: names.get(r.channelId) ?? r.channelId, title: r.title ?? (id ? titles.get(id) ?? null : null), kind, at: r.at, views: id ? latest.get(id)?.views ?? null : null, url: id ? shortsUrl(id) : null, thumbnailUrl: id ? thumbUrl(id) : null };
+  };
+  const rows = [...(raw?.scheduled ?? []).map((r) => ({ r, kind: r.atMs > nowMs ? 'scheduled' as const : 'published' as const })), ...(raw?.published ?? []).map((r) => ({ r, kind: 'published' as const }))]
+    .filter(({ r }) => { if (!r.videoId) return true; if (seen.has(r.videoId)) return false; seen.add(r.videoId); return true; });
+  const published = rows.filter((x) => x.kind === 'published').sort((a, b) => b.r.atMs - a.r.atMs);
+  return {
+    recent: published.slice(0, SF_LIMITS.wall).map((x) => card(x.r, 'published')),
+    scheduled: rows.filter((x) => x.kind === 'scheduled').sort((a, b) => a.r.atMs - b.r.atMs).slice(0, SF_LIMITS.wall).map((x) => card(x.r, 'scheduled')),
+    publishedTotal: published.length,
+    viewsAt,
+  };
+}
+
 /* ───────── 바이럴 루프: viral_loop status (mirrored into status.json) + the loop's changelog ───────── */
 
 const LOOP_COUNT_KEYS = { scored: 'scored', mature: 'mature', breakouts: 'breakouts', flops: 'flops', competitorBreakouts: 'competitor_breakouts', rules: 'rules', hypotheses: 'hypotheses', tagged: 'tagged_videos' } as const;
@@ -1124,6 +1148,7 @@ export function buildShortsView(input: { status: string | null; channels: string
   const viralLoop: SfViralLoop | null | undefined = loopBase ? { ...loopBase, changes: changelog.at && loopBase.updatedAt && Math.abs((validMs(changelog.at) ?? 0) - (validMs(loopBase.updatedAt) ?? 0)) <= HOUR_MS ? changelog.changes : loopBase.changes } : loopBase;
   const competitors = (() => { try { return parseCompetitorBreakouts(st.raw?.viralLoop !== undefined ? JSON.parse(input.status ?? 'null')?.viral_loop : input.loopStatus ? JSON.parse(input.loopStatus) : null); } catch { return []; } })();
   const breakouts = buildBreakouts(st.raw?.hitsTop, viralLoop, competitors, channels, obs, medians, titles);
+  const wall = buildWall(st.raw, channels, obs, titles, ch.file.at, nowMs);
   const { disk, claude, codex } = input.probes;
   const routine = st.raw?.routine ?? { lastRunAt: null, status: 'unknown' as const, logTail: [] };
   const pipeline: SfPipeline = { routine, lastRender: st.raw?.lastRender ?? { file: null, at: null }, gateFailures: st.raw && st.file.state !== 'placeholder' ? st.raw.gateFailures : null, queueDepth: st.raw?.queueDepth ?? null, disk, claude, codex };
@@ -1200,7 +1225,7 @@ export function buildShortsView(input: { status: string | null; channels: string
     state, headline, decision, kpis, alerts: sorted,
     files: { status: st.file, channels: ch.file, history: { name: 'history.jsonl', state: input.history === null ? 'missing' : 'fresh', at: hist.rows.at(-1)?.at ?? null, note: input.history === null ? '파일 없음' : null, rows: hist.rows.length, skipped: hist.skipped } },
     plannedTotal, liveCount, channels, calendar, uploadFlow: st.raw && st.file.state !== 'placeholder' ? st.raw.uploadFlow : null, pipeline, notes: st.raw?.notes ?? [], unmappedReference, ledger, distribution: withYoutubeViews(st.raw?.distribution ?? null, channels), routines, longform: st.raw?.longform ?? null, blockers, ...(todo !== undefined ? { crosspostTodo: todo } : {}), ...(st.raw?.factoryBlockers !== undefined ? { factoryBlockers: st.raw.factoryBlockers } : {}), ...(st.raw?.trendRefs !== undefined ? { trendRefs: st.raw.trendRefs } : {}),
-    goal, ypp, breakouts, ...(viralLoop !== undefined ? { viralLoop } : {}), ownerQueue, generatedAt: new Date(nowMs).toISOString(),
+    goal, ypp, breakouts, wall, ...(viralLoop !== undefined ? { viralLoop } : {}), ownerQueue, generatedAt: new Date(nowMs).toISOString(),
   };
 }
 
