@@ -6,12 +6,13 @@
  * Every unknown is a word (미공개 · 미수집 · 측정 불가), never a 0 or a bar.
  */
 import { useState } from 'react';
-import type { HubState, SfBlocker, SfBreakout, SfBreakouts, SfChannelYpp, SfYppMetric, SfLongform, SfLongformItem, SfLoopRule, SfOwnerItem, SfOwnerQueue, SfRoutineRow, SfAccountState, SfChannel, SfDistribution, SfFile, SfUploadState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPlatformId, SfViralLoop, ShortsFactoryView } from '../../shared/hub-types';
+import type { HubState, SfBlocker, SfChannelYpp, SfYppMetric, SfLongform, SfLongformItem, SfLoopRule, SfOwnerItem, SfOwnerQueue, SfRoutineRow, SfAccountState, SfChannel, SfDistribution, SfFile, SfUploadState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPlatformId, SfViralLoop, ShortsFactoryView } from '../../shared/hub-types';
 import { SF_LEDGER_STATUSES, SF_PLATFORMS } from '../../shared/hub-types';
 import { useCtl } from './controls/context';
 import { CrosspostTodo, VideoText, videoTime, type CrosspostApi } from './CrosspostTodo';
 import { FactoryBlockers, TrendRefs, type FactoryApi } from './FactoryBlockers';
 import { relTime } from './time';
+import { views7dTotal } from './VideoWall';
 import { ScheduleGrid } from './ScheduleGrid';
 import { CardButtons } from './controls/CardButtons';
 import { Fold, type TabFocusFacts } from './controls/TabFocus';
@@ -186,41 +187,7 @@ function Channels({ sf, now }: { sf: ShortsFactoryView; now: number }) {
   );
 }
 
-/* ───────── 돌파: 우리 상위 5 · 경쟁 돌파 5 ───────── */
-
-function BreakoutList({ items, ours, testid, empty }: { items: SfBreakout[]; ours: boolean; testid: string; empty: string }) {
-  if (!items.length) return <p className="sec-empty" data-testid={testid}>{empty}</p>;
-  return (
-    <ol className="sf-bo-list" data-testid={testid}>
-      {items.slice(0, 5).map((b) => (
-        <li key={b.videoId} data-testid={`sf-bo-${b.videoId}`}>
-          <a href={b.url} target="_blank" rel="noopener noreferrer" className="sf-bo-a" title={b.title ?? b.videoId}>
-            <Thumb src={b.thumbnailUrl} alt="" size="md" />
-            <span className="sf-bo-txt"><span className="sf-bo-t">{b.title ?? b.videoId}</span><span className="sf-bo-ch">{b.channel}</span></span>
-            <span className="sf-bo-n"><b>{int(b.views)}</b>{b.ratio !== null && <span className={`sf-bo-x${ours && b.ratio >= 3 ? ' hot' : ''}`} title="채널 중앙값 대비">×{b.ratio}</span>}</span>
-          </a>
-        </li>
-      ))}
-    </ol>
-  );
-}
-function Breakouts({ b }: { b: SfBreakouts }) {
-  return (
-    <Sec title="돌파" note={b.note ?? undefined} testid="sf-breakouts">
-      <div className="sf-bo">
-        <div className="sf-bo-col">
-          <h3>우리 상위 {Math.min(5, b.ours.length) || ''}</h3>
-          <BreakoutList items={b.ours} ours testid="sf-bo-ours" empty="아직 수집된 영상이 없어요" />
-        </div>
-        <div className="sf-bo-col">
-          <h3>경쟁 채널 돌파{b.competitors.length ? ` ${Math.min(5, b.competitors.length)}` : ''}</h3>
-          <BreakoutList items={b.competitors} ours={false} testid="sf-bo-rivals" empty="바이럴 루프가 경쟁 돌파를 아직 기록하지 않았어요" />
-        </div>
-      </div>
-      <p className="sf-rule">×는 그 채널 영상 조회 중앙값 대비 배수. 경쟁 채널은 루프가 찾은 돌파 영상이고 우리 것과 섞지 않아요.</p>
-    </Sec>
-  );
-}
+/* 돌파 (우리 · 경쟁) lives in the video wall at the top (VideoWall.tsx), not a second time down here. */
 
 /* ───────── 바이럴 루프 ───────── */
 
@@ -603,16 +570,16 @@ export function factoryFacts(sf: ShortsFactoryView): TabFocusFacts {
   const top = closestYpp(sf.ypp);
   const tmDay = sf.calendar.days.find((d) => d.tomorrow);
   const booked = tmDay ? new Set(tmDay.items.filter((i) => i.kind !== 'failed').map((i) => i.channelId)).size : null;
-  const v7 = sf.channels.map((c) => c.views7d).filter((v): v is number => typeof v === 'number');
+  const v7 = views7dTotal(sf.channels);
   const owner = sf.ownerQueue?.items ?? [];
+  // 확인할 일 is the 정하실 일 line right above (not a third time as a number); 7일 조회 is the channel row's own sum
   const nums = [
-    owner.length > 0 && { label: '확인할 일', value: `${owner.length}건`, accent: true },
+    sf.channels.length > 0 && { label: '7일 조회', value: v7 === null ? '미수집' : int(v7) }, // null views are never added as 0
     sf.channels.length > 0 && { label: '채널', value: `${sf.channels.length}개` },
     booked !== null && sf.channels.length > 0 && { label: '내일 예약', value: `${booked}/${sf.channels.length}` },
-    v7.length > 0 && { label: '7일 조회', value: int(v7.reduce((a, b) => a + b, 0)) },
   ].filter((n): n is { label: string; value: string; accent?: boolean } => !!n);
   return {
-    say: top ? `수익화 조건에 가장 가까운 채널은 ${top.name} · ${top.bottleneckText}` : sf.channels.length ? '채널 수익화 진행을 아직 계산하지 못했어요' : '채널 기록이 아직 없어요',
+    say: top ? `수익화에 가장 가까운 채널은 ${top.name} · ${top.bottleneckText}` : sf.channels.length ? '채널 수익화 진행을 아직 계산하지 못했어요' : '채널 기록이 아직 없어요',
     decide: owner[0] ? (owner.length > 1 ? `${owner[0].title} 외 ${owner.length - 1}건 · 맨 아래 확인할 일` : `${owner[0].title} · 맨 아래 확인할 일`) : null,
     nums,
   };
@@ -636,7 +603,6 @@ export function ShortsFactoryHome({ sf, now, crosspostApi, factoryApi, onRefresh
     <div className="sf" data-testid="sf-root">
       {sf.ypp && sf.ypp.length > 0 && <Fold title="채널별 수익화 진행" count={`${sf.ypp.length}개 채널`} testid="sf-ypp-fold"><Ypp list={sf.ypp} /></Fold>}
       {sf.channels.length > 0 && <Fold title="채널" count={`${sf.channels.length}개`} testid="sf-channels-fold"><Channels sf={sf} now={now} /></Fold>}
-      {sf.breakouts && <Fold title="돌파 영상" testid="sf-breakouts-fold"><Breakouts b={sf.breakouts} /></Fold>}
       {sf.viralLoop !== undefined && <Fold title="바이럴 루프" count={!sf.viralLoop || sf.viralLoop.error ? '읽지 못함' : null} testid="sf-loop-fold"><Loop l={sf.viralLoop} now={now} /></Fold>}
 
       <details className="sf-fold" data-testid="sf-ops">

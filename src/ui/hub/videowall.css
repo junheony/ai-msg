@@ -1,0 +1,55 @@
+/* 영상 첫 화면 벽 (VideoWall.tsx): 9:16 포스터 → 배지 → 제목 2줄 → 채널 · 때. Text wraps or ellipsizes; ≥12px everywhere. */
+.vw { display: grid; gap: 12px; min-width: 0; }
+.vw-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-width: 0; }
+.vw-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.vw-tab { min-height: 32px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: none; font: inherit; font-size: 13px; font-weight: 600; line-height: 20px; color: var(--muted); cursor: pointer; }
+.vw-tab:hover { color: var(--fg); border-color: var(--line-strong); }
+.vw-tab[aria-selected="true"] { color: var(--fg-strong); border-color: var(--fg); background: var(--glass); }
+.vw-tab:focus-visible, .vw-more:focus-visible, .vw-card a:focus-visible { outline: none; box-shadow: var(--focus); }
+.vw-n { margin-left: 2px; font-weight: 500; color: var(--faint); font-variant-numeric: tabular-nums; }
+.vw-tab[aria-selected="true"] .vw-n { color: var(--muted); }
+.vw-note { margin: 0; font-size: 12px; line-height: 16px; color: var(--faint); }
+
+.vw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 16px 12px; margin: 0; padding: 0; list-style: none; }
+.vw-card { min-width: 0; }
+.vw-card > a, .vw-card > div { display: grid; gap: 6px; color: inherit; text-decoration: none; border-radius: 8px; }
+.vw-pic { position: relative; display: block; aspect-ratio: 9 / 16; border-radius: 8px; overflow: hidden; background: var(--bubble); box-shadow: inset 0 0 0 1px var(--glass-line); }
+.vw-pic img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .2s ease; }
+.vw-card > a:hover .vw-pic img { transform: scale(1.03); }
+.vw-pic.off { display: grid; place-items: center; background: var(--track); }
+.vw-none { font-size: 12px; line-height: 16px; color: var(--muted); }
+/* the badges sit on the picture's bottom edge as small panel chips (token colors), readable on any frame and theme */
+.vw-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: -34px; padding: 0 6px 6px; position: relative; z-index: 1; pointer-events: none; }
+.vw-b { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); font-size: 12px; font-weight: 600; line-height: 16px; color: var(--fg-strong); font-variant-numeric: tabular-nums; }
+.vw-b.dim { color: var(--muted); font-weight: 500; }
+.vw-b.sched { border-color: var(--accent); background: var(--accent); color: var(--btn-primary-fg); }
+.vw-b.x { color: var(--warn); }
+.vw-b.x.hot { font-weight: 700; }
+.vw-t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; font-weight: 600; line-height: 18px; color: var(--fg); word-break: keep-all; overflow-wrap: anywhere; }
+.vw-card > a:hover .vw-t { color: var(--fg-strong); text-decoration: underline; text-underline-offset: 3px; }
+.vw-m { display: grid; gap: 0; min-width: 0; font-size: 12px; line-height: 16px; color: var(--muted); }
+.vw-ch, .vw-when { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.vw-when { color: var(--faint); font-variant-numeric: tabular-nums; }
+.vw-empty { margin: 0; padding: 32px 16px; border: 1px dashed var(--line); border-radius: 8px; font-size: 14px; line-height: 20px; color: var(--muted); text-align: center; }
+.vw-more { justify-self: start; min-height: 32px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 6px; background: none; font: inherit; font-size: 13px; color: var(--fg); cursor: pointer; }
+.vw-more:hover { border-color: var(--line-strong); }
+.vw-rule { margin: 0; font-size: 12px; line-height: 16px; color: var(--faint); }
+
+/* 채널 줄: 작은 카드 10장 — 모노그램 · 이름 · 7일 조회 */
+.vw-chs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.vw-chip { display: grid; grid-template-columns: 28px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 8px; align-items: center; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--glass); }
+/* a neutral letter tile, not a profile picture (channels.json carries no avatar) */
+.vw-av { grid-row: 1 / 3; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--muted); }
+.vw-cn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; line-height: 18px; color: var(--fg); }
+.vw-cv { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.vw-cv b { font-weight: 600; color: var(--fg); }
+
+/* phone: the wall and the channel row scroll sideways, one row each */
+@media (max-width: 760px) {
+  .vw-grid { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; margin: 0 -16px; padding-left: 16px; padding-right: 16px; scroll-padding-left: 16px; }
+  .vw-grid > .vw-card { flex: 0 0 112px; scroll-snap-align: start; }
+  .vw-note { display: none; }
+  .vw-chs { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 0 16px 4px; }
+  .vw-chs > .vw-chip { flex: 0 0 148px; }
+}
+@media (prefers-reduced-motion: reduce) { .vw-pic img { transition: none; } }

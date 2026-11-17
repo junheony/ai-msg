@@ -24,6 +24,12 @@ export interface TabFocusFacts {
   pin?: ReactNode;
   /** one 12px muted line under the numbers (counts that matter less) */
   meta?: string | null;
+  /** the page's own picture of its work (영상: the video wall). It takes the free width beside the block on a wide
+   *  screen; on a narrow one it comes right after the conclusion (before the one card) so the first screen shows it.
+   *  The 자동화율 line steps aside (its fold stays). */
+  side?: ReactNode;
+  /** a small strip under the one card (영상: the channel row); on a narrow screen it follows `side` */
+  after?: ReactNode;
 }
 
 /** 지금 상태 placeholders the server writes when a tab has no status line of its own: not a conclusion. */
@@ -54,18 +60,20 @@ export function TabFocus({ mode, facts }: { mode: string; facts: TabFocusFacts }
   const { pinned, decide } = facts.pin ? { pinned: null, decide: false } : split;
   const rest = facts.pin ? view?.recs ?? [] : split.rest;
   const more = rest.length + (view?.auto.length ?? 0);
+  const wide = !!facts.side;
   return (
-    <section className="tf" data-testid="tab-focus" data-mode={mode} aria-label="결론과 지금 할 일">
+    <section className={`tf${wide ? ' tf-split' : ''}`} data-testid="tab-focus" data-mode={mode} aria-label="결론과 지금 할 일">
+      <div className="tf-main">
       {say && <p className="tf-say" data-testid="tab-say">{say}</p>}
       {facts.decide && <p className="tf-decide" data-testid="tab-decide"><b>정하실 일</b>{facts.decide}</p>}
-      {(nums.length > 0 || view?.pipe) && (
+      {(nums.length > 0 || (view?.pipe && !wide)) && (
         <div className="tf-figs">
           {nums.length > 0 && (
             <dl className="tf-nums" data-testid="tab-nums">
               {nums.map((n) => <div key={n.label} className={n.accent ? 'accent' : undefined}><dt>{n.label}</dt><dd>{typeof n.value === 'number' ? n.value.toLocaleString('ko-KR') : n.value}</dd></div>)}
             </dl>
           )}
-          {view?.pipe && <p className="tf-rate" data-testid="tab-rate">자동화율 {view.pipe.rate}% · {view.pipe.stages.length}단계 중 자동 {autoN}</p>}
+          {view?.pipe && !wide && <p className="tf-rate" data-testid="tab-rate">자동화율 {view.pipe.rate}% · {view.pipe.stages.length}단계 중 자동 {autoN}</p>}
         </div>
       )}
       {facts.meta && <p className="tf-meta">{facts.meta}</p>}
@@ -79,6 +87,10 @@ export function TabFocus({ mode, facts }: { mode: string; facts: TabFocusFacts }
           <ol className="tn-list"><RecCard mode={mode} rec={pinned} n={1} locked={view.locked} onDone={refresh} variant="pinned" /></ol>
         </div>
       )}
+      </div>
+      {wide && <div className="tf-side">{facts.side}</div>}
+      {facts.after && <div className="tf-after">{facts.after}</div>}
+      <div className="tf-rest">
       {view && more > 0 && (
         <details className="tf-fold" data-testid="next-more">
           <summary>나머지 할 일 <span className="tf-cnt">{more}건</span></summary>
@@ -93,6 +105,7 @@ export function TabFocus({ mode, facts }: { mode: string; facts: TabFocusFacts }
         </details>
       )}
       {view && view.timeline.length > 0 && <LoopFold mode={mode} />}
+      </div>
     </section>
   );
 }

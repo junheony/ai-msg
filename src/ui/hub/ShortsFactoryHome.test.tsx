@@ -10,6 +10,7 @@ import { hubStatusFixture } from './__fixtures__/status';
 import { HubPage } from './HubPage';
 import { factoryFacts, groupByAccount, kst, ShortsFactoryHome, stuckCell, VIDEO_PROJECT_KEY } from './ShortsFactoryHome';
 import { PLAN_BRIEF } from './ScheduleGrid';
+import { ChannelStrip, VideoWall, views7dTotal } from './VideoWall';
 import { CtlProvider } from './controls/context';
 import type { CtlApi } from './controls/api';
 import { risksOf } from '../../server/hub/controls/next';
@@ -104,7 +105,7 @@ describe('factoryFacts (탭 맨 위)', () => {
   it('결론은 수익화에 가장 가까운 채널과 그 병목; 채널 수는 채널 표의 줄 수와 같다', () => {
     const f = factoryFacts(RICH);
     const top = RICH.ypp!.reduce((a, b) => (b.score > a.score ? b : a));
-    expect(f.say).toBe(`수익화 조건에 가장 가까운 채널은 ${top.name} · ${top.bottleneckText}`);
+    expect(f.say).toBe(`수익화에 가장 가까운 채널은 ${top.name} · ${top.bottleneckText}`);
     render(<ShortsFactoryHome sf={RICH} now={NOW} />);
     const rows = screen.getByTestId('sf-channels').querySelectorAll('tr[data-testid^="sf-ch-"]').length;
     expect(f.nums!.find((n) => n.label === '채널')!.value).toBe(`${rows}개`);
@@ -124,8 +125,8 @@ describe('ShortsFactoryHome', () => {
     expect(screen.queryByTestId('sf-kpis')).toBeNull();
     const ids = Array.from(screen.getByTestId('sf-root').children).map((el) => el.getAttribute('data-testid'));
     // 탭 개편 1차: the four former open sections are folds now (결론 · 숫자 come from factoryFacts in the tab's top block)
-    expect(ids).toEqual(['sf-ypp-fold', 'sf-channels-fold', 'sf-breakouts-fold', 'sf-loop-fold', 'sf-ops', 'sf-work', 'sf-plan', 'sf-detail', 'sf-owner-queue']);
-    for (const id of ['sf-ypp-fold', 'sf-channels-fold', 'sf-breakouts-fold', 'sf-loop-fold', 'sf-ops', 'sf-work', 'sf-plan', 'sf-detail', 'sf-owner-queue']) expect((screen.getByTestId(id) as HTMLDetailsElement).open).toBe(false);
+    expect(ids).toEqual(['sf-ypp-fold', 'sf-channels-fold', 'sf-loop-fold', 'sf-ops', 'sf-work', 'sf-plan', 'sf-detail', 'sf-owner-queue']);
+    for (const id of ['sf-ypp-fold', 'sf-channels-fold', 'sf-loop-fold', 'sf-ops', 'sf-work', 'sf-plan', 'sf-detail', 'sf-owner-queue']) expect((screen.getByTestId(id) as HTMLDetailsElement).open).toBe(false);
     expect(txt(screen.getByTestId('sf-reservation'))).toBe('내일 예약 없는 채널 1개 · 위 채널 표의 예약 칸'); // one number; the channel row above carries it
     expect(txt(screen.getByTestId('sf-alerts'))).not.toContain('썰 한 스푼 내일(11-02) 예약 없음');
     // the 주의 count is the number of rows under it (the 예약 없음 alerts are folded into the one line below)
@@ -210,22 +211,23 @@ describe('ShortsFactoryHome', () => {
     const c = (id: string, accountEmail: string | null) => ({ id, accountEmail } as never);
     expect(groupByAccount([c('a', null), c('b', 'x@gmail.com'), c('c', 'y@gmail.com'), c('d', 'x@gmail.com')]).map((g) => [g.email, g.rows.map((r: { id: string }) => r.id)])).toEqual([['x@gmail.com', ['b', 'd']], ['y@gmail.com', ['c']], [null, ['a']]]);
   });
-  it('돌파: our top videos with the median ratio next to the competitors the loop found, and an honest 돌파 0 note', () => {
-    render(<ShortsFactoryHome sf={RICH} now={NOW} />);
-    const b = screen.getByTestId('sf-breakouts');
-    expect(txt(b.querySelector('.sh'))).toContain('우리 돌파 0 · 성숙 영상 34편 중');
-    const ours = within(screen.getByTestId('sf-bo-ours')).getAllByRole('listitem');
-    expect(ours.map((li) => txt(li.querySelector('.sf-bo-t')))).toEqual(['그 전', 'kept', '최신']);
-    expect(ours.map((li) => txt(li.querySelector('.sf-bo-n')))).toEqual(['2,300×1.6', '1,157×1', '545×0.4']);
+  it('돌파 lives once, in the video wall: our top videos with the median ratio, the competitors in their own tab, an honest 돌파 0 note', () => {
+    render(<VideoWall sf={RICH} now={NOW} />);
+    expect(screen.queryByTestId('sf-breakouts')).toBeNull();
+    fireEvent.click(screen.getByTestId('vw-tab-ours'));
+    const ours = within(screen.getByTestId('vw-list-ours')).getAllByTestId('vw-card');
+    expect(ours.map((li) => txt(li.querySelector('.vw-t')))).toEqual(['그 전', 'kept', '최신']);
+    expect(ours.map((li) => txt(li.querySelector('.vw-badges')))).toEqual(['2,300회×1.6', '1,157회×1', '545회×0.4']);
     expect(ours[0]!.querySelector('a')!.getAttribute('href')).toBe('https://www.youtube.com/shorts/h1yhOEI46fg');
-    const rivals = within(screen.getByTestId('sf-bo-rivals')).getAllByRole('listitem');
-    expect(rivals.map((li) => txt(li.querySelector('.sf-bo-ch')))).toEqual(['Zack D. Films', 'Zack D. Films']);
-    expect(txt(rivals[0]!.querySelector('.sf-bo-n'))).toBe('72,343,066'); // no ratio reported → none invented
-    expect(txt(rivals[1]!.querySelector('.sf-bo-n'))).toBe('60,355,326×2.4');
+    expect(txt(screen.getByTestId('video-wall'))).toContain('우리 돌파 0 · 성숙 영상 34편 중');
+    fireEvent.click(screen.getByTestId('vw-tab-rivals'));
+    const rivals = within(screen.getByTestId('vw-list-rivals')).getAllByTestId('vw-card');
+    expect(rivals.map((li) => txt(li.querySelector('.vw-ch')))).toEqual(['Zack D. Films', 'Zack D. Films']);
+    expect(txt(rivals[0]!.querySelector('.vw-badges'))).toBe('72,343,066회'); // no ratio reported → none invented
+    expect(txt(rivals[1]!.querySelector('.vw-badges'))).toBe('60,355,326회×2.4');
     cleanup();
-    render(<ShortsFactoryHome sf={FULL} now={NOW} />);
-    expect(txt(screen.getByTestId('sf-breakouts').querySelector('.sh'))).toContain('루프가 돌파를 아직 세지 않았어요');
-    expect(txt(screen.getByTestId('sf-bo-rivals'))).toContain('아직 기록하지 않았어요');
+    render(<VideoWall sf={FULL} now={NOW} />);
+    expect(screen.queryByTestId('vw-tab-rivals')).toBeNull(); // no competitor finds → no empty tab
   });
   it('바이럴 루프: last run in KST, what changed, the top rules with their direction, experiments with the next scoring dates; missing and failed states stay readable', () => {
     render(<ShortsFactoryHome sf={RICH} now={NOW} />);
@@ -607,5 +609,80 @@ describe('영상 탭 · 채운 버튼 하나 (재채점 P0-2)', () => {
     await screen.findByTestId('next-pinned');
     expect(container.querySelectorAll('[data-testid="sf-tl-why"] [data-tab-run], .ctl-btn').length).toBeGreaterThan(0); // 버튼은 그대로 있고
     expect(filledLabels(container)).toEqual(['실행']); // 채운 것은 하나
+  });
+});
+
+describe('영상 벽 (첫 화면 · 2026-11-17)', () => {
+  it('opens on recent uploads as 9:16 cards with views, channel and time; scheduled ones in their own tab', () => {
+    render(<VideoWall sf={RICH} now={NOW} />);
+    const recent = RICH.wall!.recent;
+    expect(recent.length).toBeGreaterThan(0);
+    const cards = within(screen.getByTestId('vw-list-recent')).getAllByTestId('vw-card');
+    expect(cards.length).toBe(Math.min(10, recent.length));
+    expect(txt(screen.getByTestId('vw-tab-recent'))).toBe(`최근 게시 ${recent.length}`);
+    const first = cards[0]!, v = recent[0]!;
+    expect(txt(first.querySelector('.vw-t'))).toBe(v.title ?? '제목 없음');
+    expect(txt(first.querySelector('.vw-ch'))).toBe(v.channel);
+    expect(txt(first.querySelector('.vw-badges'))).toBe(v.views === null ? '조회 미수집' : `${v.views.toLocaleString('en-US')}회`);
+    if (v.thumbnailUrl) expect(first.querySelector('img')!.getAttribute('src')).toBe(v.thumbnailUrl.replace('hqdefault.jpg', 'oar2.jpg')); // its own vertical frame first
+    fireEvent.click(screen.getByTestId('vw-tab-scheduled'));
+    const sched = RICH.wall!.scheduled;
+    if (sched.length) {
+      const s0 = within(screen.getByTestId('vw-list-scheduled')).getAllByTestId('vw-card')[0]!;
+      expect(txt(s0.querySelector('.vw-badges'))).toBe('예약');
+      expect(txt(s0.querySelector('.vw-when'))).toContain(`${kst(sched[0]!.at)} 공개`);
+    } else expect(txt(screen.getByTestId('vw-empty'))).toBe('예약된 영상 없음');
+  });
+  it('a missing or placeholder thumbnail is a gray 썸네일 없음 card, never another picture', () => {
+    const sf = { ...RICH, wall: { recent: [{ videoId: null, channelId: CH1, channel: '궁금한 1분', title: '아이디 없는 영상', kind: 'published' as const, at: new Date(NOW - 3600_000).toISOString(), views: null, url: null, thumbnailUrl: null }, { videoId: 'aaaaaaaaaaa', channelId: CH1, channel: '궁금한 1분', title: '비공개', kind: 'published' as const, at: new Date(NOW - 7200_000).toISOString(), views: 5, url: 'https://www.youtube.com/shorts/aaaaaaaaaaa', thumbnailUrl: 'https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg' }], scheduled: [], publishedTotal: 2, viewsAt: null } };
+    render(<VideoWall sf={sf} now={NOW} />);
+    const [a, b] = within(screen.getByTestId('vw-list-recent')).getAllByTestId('vw-card');
+    expect(a!.querySelector('img')).toBeNull();
+    expect(txt(a!.querySelector('.vw-pic'))).toBe('썸네일 없음');
+    expect(txt(a!.querySelector('.vw-badges'))).toBe('조회 미수집');
+    expect(a!.querySelector('a')).toBeNull(); // no id → no link
+    const tall = b!.querySelector('img')!;
+    expect(tall.getAttribute('src')).toBe('https://i.ytimg.com/vi/aaaaaaaaaaa/oar2.jpg');
+    fireEvent.error(tall); // no vertical frame yet → the same video's 4:3 frame
+    const wide = b!.querySelector('img')!;
+    expect(wide.getAttribute('src')).toBe('https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg');
+    Object.defineProperty(wide, 'naturalWidth', { value: 120 });
+    fireEvent.load(wide); // YouTube's 120×90 "no video" placeholder
+    expect(b!.querySelector('img')).toBeNull();
+    expect(txt(b!.querySelector('.vw-pic'))).toBe('썸네일 없음');
+  });
+  it('no data → 자료 없음, never a fake card', () => {
+    render(<VideoWall sf={EMPTY} now={NOW} />);
+    expect(screen.queryAllByTestId('vw-card')).toHaveLength(0);
+    expect(txt(screen.getByTestId('vw-empty'))).toBe('게시 기록 자료 없음');
+    cleanup();
+    render(<ChannelStrip channels={[]} />);
+    expect(txt(screen.getByTestId('vw-channels-empty'))).toBe('채널 자료 없음');
+  });
+  it('the channel row lists every channel once and its 7일 numbers add up to the headline 7일 조회', () => {
+    render(<ChannelStrip channels={RICH.channels} />);
+    const chips = within(screen.getByTestId('vw-channels')).getAllByRole('listitem');
+    expect(chips.map((c) => txt(c.querySelector('.vw-cn')))).toEqual(RICH.channels.map((c) => c.name));
+    const sum = chips.map((c) => txt(c.querySelector('.vw-cv b')).replace(/,/g, '')).filter(Boolean).reduce((a, b) => a + Number(b), 0);
+    const head = factoryFacts(RICH).nums!.find((n) => n.label === '7일 조회')!;
+    expect(sum).toBe(views7dTotal(RICH.channels));
+    expect(String(head.value).replace(/,/g, '')).toBe(String(sum));
+    expect(factoryFacts(RICH).nums!.find((n) => n.label === '확인할 일')).toBeUndefined(); // the 정하실 일 line carries it
+  });
+  it('7일 조회 with no collected week reads 미수집 in the headline and on every chip, never 0', () => {
+    const sf = { ...RICH, channels: RICH.channels.map((c) => ({ ...c, views7d: null })) };
+    expect(factoryFacts(sf).nums!.find((n) => n.label === '7일 조회')!.value).toBe('미수집');
+    render(<ChannelStrip channels={sf.channels} />);
+    for (const c of within(screen.getByTestId('vw-channels')).getAllByRole('listitem')) expect(txt(c.querySelector('.vw-cv'))).toBe('7일 자료 없음');
+  });
+  it('on the 영상 page the wall and the channel row sit in the top block, before every fold', () => {
+    localStorage.setItem(VIDEO_PROJECT_KEY, 'factory');
+    page(video(RICH));
+    const wall = screen.getByTestId('video-wall');
+    const strip = screen.getByTestId('vw-channels');
+    const firstFold = screen.getByTestId('sf-ypp-fold');
+    expect(wall.compareDocumentPosition(firstFold) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(strip.compareDocumentPosition(firstFold) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByTestId('video-wall')).toHaveLength(1);
   });
 });
