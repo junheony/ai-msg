@@ -133,6 +133,7 @@ details.ctl-inbox-strip > summary.ctl-strip .n { order: 0; flex: 0 1 auto; min-w
 .ctl-history > summary { cursor: pointer; padding: 6px 2px; font-size: var(--fs-sm); color: var(--muted); font-weight: 600; }
 .ctl-history > summary:hover { color: var(--fg); }
 .ctl-history .ctl-slips { margin-top: 8px; }
+.ctl-old-cap { margin-bottom: 8px; }
 
 /* 실행 관리: a sheet docked to the right, opened only from 다음 작업 */
 .ctl-backdrop.ctl-drawer-back { padding: 0; justify-content: flex-end; align-items: stretch; }
