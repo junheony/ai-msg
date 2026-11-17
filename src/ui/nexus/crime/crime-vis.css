@@ -56,7 +56,7 @@
 .nxr .cv-tbl th, .nxr .cv-tbl td { padding: 5px 4px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nxr .cv-tbl th { color: var(--muted); font-weight: 600; font-size: var(--cv-f); position: sticky; top: 0; background: var(--panel); z-index: 1; }
 .nxr .cv-tbl th.r, .nxr .cv-tbl td.r { text-align: right; font-family: var(--mono); }
-.nxr .cv-tbl th.c-sym { width: 30%; } .nxr .cv-tbl th.c-act { width: 112px; } .nxr .cv-tbl th.scth { width: 92px; } .nxr .cv-tbl th.c-why { width: auto; }
+.nxr .cv-tbl th.c-sym { width: 22%; } .nxr .cv-tbl th.c-act { width: 104px; } .nxr .cv-tbl th.scth { width: 76px; } .nxr .cv-tbl th.c-why { width: auto; }
 .nxr .cv-tbl td.c-act { white-space: normal; } .nxr .cv-tbl td.c-act .cr-act { white-space: normal; line-height: 1.15; text-align: center; } /* '체결·가격 엇갈림' 처럼 긴 라벨은 두 줄 */
 .nxr .cv-tbl tbody td { padding: 9px 6px; } .nxr .cv-tbl td.c-why { white-space: normal; color: var(--tx); font-size: 15px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; } /* 이유는 두 줄까지, 넘치면 말줄임 — 전문은 title */
 .nxr .cv-tbl td.sym { font-size: 14px; }
@@ -304,3 +304,11 @@
   .nxr .cv-layout { align-items: start; }
   .nxr .cv-sel { position: sticky; top: var(--nxn-h, 104px); max-height: calc(100vh - var(--nxn-h, 104px) - 12px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 }
+
+/* 목록 점수 칸: 숫자 위 · 기여 막대 아래, 왼쪽 맞춤 */
+.nxr .cv-tbl td.sct .cv-score.cmp, .nxr .cv-tbl td.sct .cv-score.none { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.nxr .cv-tbl td.sct .cv-score.cmp .cv-sc-n { font-size: 18px; line-height: 1; }
+.nxr .cv-tbl td.sct .cv-score.cmp .cv-sc-bar { width: 52px; }
+/* 상세 안 원본 판(청산 기록 등)이 좁은 칸에서 잘리지 않게 — 넘치면 그 판만 가로 스크롤 */
+.nxr .cv-sel .cr-p { min-width: 0; overflow-x: auto; }
+@media (max-width: 980px) { .nxr .cv-sel { scroll-margin-top: 240px; } }

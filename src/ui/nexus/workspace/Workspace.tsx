@@ -269,7 +269,7 @@ function CoinList({ rows, now, sel, onPick, open }: { rows: Row[]; now: number; 
       <div className="ws-tblw">
         <table className={'ws-tbl' + (wide ? ' wide' : '')}>
           <thead><tr>
-            {th('sym')}{th('verdict', '', '판정 · 근거')}{th('px', 'num', '가격 · 24H')}{wide ? th('vol', 'num') : null}{showCrm ? th('score', '', '크라임') : null}{th('teamPct', 'num')}{th('cexPct', 'num')}{th('team30', 'num', '30일 팀→')}
+            {th('sym')}{th('verdict', '', '판정')}{th('px', 'num', '가격 · 24H')}{wide ? th('vol', 'num') : null}{showCrm ? th('score', '', '크라임') : null}{th('teamPct', 'num')}{th('cexPct', 'num')}{th('team30', 'num', '30일 팀→')}
             {wide ? <><th>디떱</th>{anyRisk ? <th>위험 사건</th> : null}{th('spine')}<th>바이낸스 라벨</th></> : null}
             {th('alert')}{th('ts')}
           </tr></thead>
