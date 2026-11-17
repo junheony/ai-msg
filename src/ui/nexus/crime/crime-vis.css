@@ -56,15 +56,15 @@
 .nxr .cv-tbl th, .nxr .cv-tbl td { padding: 5px 4px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nxr .cv-tbl th { color: var(--muted); font-weight: 600; font-size: var(--cv-f); position: sticky; top: 0; background: var(--panel); z-index: 1; }
 .nxr .cv-tbl th.r, .nxr .cv-tbl td.r { text-align: right; font-family: var(--mono); }
-.nxr .cv-tbl th:nth-child(1) { width: 96px; } .nxr .cv-tbl td:first-child { white-space: normal; } .nxr .cv-tbl td:first-child .cr-act { white-space: normal; line-height: 1.15; text-align: center; } /* '체결·가격 엇갈림' 처럼 긴 라벨은 두 줄로 — 잘리지 않게 */
-.nxr .cv-tbl th:nth-child(2) { width: 66px; } .nxr .cv-tbl th.scth { width: 132px; } .nxr .cv-tbl th.sp { width: 78px; } .nxr .cv-tbl th:nth-child(5) { width: 100px; }
-.nxr .cv-tbl th:nth-child(6) { width: 54px; } .nxr .cv-tbl th:nth-child(7) { width: 56px; } .nxr .cv-tbl th:nth-child(8) { width: 58px; }
+.nxr .cv-tbl th.c-sym { width: 30%; } .nxr .cv-tbl th.c-act { width: 112px; } .nxr .cv-tbl th.scth { width: 92px; } .nxr .cv-tbl th.c-why { width: auto; }
+.nxr .cv-tbl td.c-act { white-space: normal; } .nxr .cv-tbl td.c-act .cr-act { white-space: normal; line-height: 1.15; text-align: center; } /* '체결·가격 엇갈림' 처럼 긴 라벨은 두 줄 */
+.nxr .cv-tbl tbody td { padding: 9px 6px; } .nxr .cv-tbl td.c-why { white-space: normal; color: var(--tx); font-size: 15px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; } /* 이유는 두 줄까지, 넘치면 말줄임 — 전문은 title */
 .nxr .cv-tbl td.sym { font-size: 14px; }
 .nxr .cv-tbl tbody tr { cursor: pointer; }
 .nxr .cv-tbl tbody tr:hover { background: var(--panel2); } .nxr .cv-tbl tbody tr.sel { background: var(--panel2); box-shadow: inset 3px 0 0 var(--tx); }
 .nxr .cv-tbl tbody tr:focus-visible { outline: 2px solid var(--tx); outline-offset: -2px; }
 .nxr .cv-tbl tbody tr.unm td:not(:first-child) { opacity: .55; }
-.nxr .cv-tbl td.sym { font-family: var(--mono); font-weight: 700; font-size: 15px; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; } /* 긴 심볼(BANANAS31 등)은 잘라 먹지 않고 줄바꿈 */
+.nxr .cv-tbl td.sym { font-family: var(--mono); font-weight: 700; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; } /* 긴 심볼은 말줄임 — 전체는 title */
 .nxr .cv-tbl td.sp svg { display: block; width: 100%; max-width: 96px; height: 26px; }
 .nxr .cv-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding-top: 8px; color: var(--muted); font-size: var(--cv-f); }
 .nxr .cv-more { background: var(--panel2); border: 1px solid var(--line2); color: var(--tx); border-radius: var(--rpill); padding: 6px 14px; font-size: var(--cv-f); cursor: pointer; min-height: 34px; }
@@ -164,21 +164,21 @@
 .nxr .cv-rev .cr-rev-card.sel { outline: 1px solid var(--line2); }
 
 /* ── 폰 390 / 좁은 화면 ── */
-@media (max-width: 1700px) { .nxr .cv-tbl th:nth-child(7), .nxr .cv-tbl td:nth-child(7) { display: none; } } /* 대금× 는 점수 근거 줄·근거 4칸에 있다 */
+/* 1700px 이하에서 숨기던 대금× 칸은 표에서 빠졌다(상세 '근거 자세히'에 있음). */
 @media (max-width: 980px) {
   .nxr .cv-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "symp" "table"; }
   .nxr .cv-list { grid-area: table; } .nxr .cv-sel { grid-area: symp; }
   .nxr .cv-tbl .hm { display: none; }
-  .nxr .cv-tbl th:nth-child(1) { width: 70px; } .nxr .cv-tbl th:nth-child(2) { width: 58px; } .nxr .cv-tbl th.scth { width: 78px; } .nxr .cv-tbl th.sp, .nxr .cv-tbl td.sp { display: none; } .nxr .cv-tbl th:nth-child(5) { width: auto; } .nxr .cv-tbl th:nth-child(6) { width: 54px; } /* 근거 4칸(2×2)이 잘리지 않게 고정 칸을 줄인다 */
-  .nxr .cv-ev4 { max-width: 84px; } .nxr .cv-ev4 i { padding: 0 2px; }
-  .nxr .cv-tbl td.sct .cv-sc-line { display: none; } /* 폰: 근거 한 줄은 아래 근거 판에서 — 표는 숫자·막대·신뢰만 */
+  /* 폰: 한 종목 = 한 칸 — 윗줄 종목·상태·점수, 아랫줄 이유. 머리줄은 숨긴다. */
+  .nxr .cv-tbl, .nxr .cv-tbl tbody { display: block; } .nxr .cv-tbl thead { display: none; }
+  .nxr .cv-tbl tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto 84px; grid-template-areas: "sym act sc" "why why why"; gap: 4px 8px; align-items: center; padding: 10px 6px; border-bottom: 1px solid var(--line); }
+  .nxr .cv-tbl tbody td { border: 0; padding: 0; }
+  .nxr .cv-tbl td.sym { grid-area: sym; } .nxr .cv-tbl td.c-act { grid-area: act; } .nxr .cv-tbl td.sct { grid-area: sc; } .nxr .cv-tbl td.c-why { grid-area: why; color: var(--muted); }
   .nxr .cv-scorebar { gap: 6px 8px; } .nxr .cv-scorebar .cr-sub { flex-basis: 100%; order: 9; }
   .nxr .cv-scp-t th:nth-child(2), .nxr .cv-scp-t td:nth-child(2), .nxr .cv-scp-t th:nth-child(4), .nxr .cv-scp-t td:nth-child(4) { display: none; } /* 폰: 기준·세기는 접힌 식 요약으로 */
   .nxr .cv-sc-row { flex-wrap: wrap; gap: 4px 6px; } .nxr .cv-tbl td.sct .cv-sc-bar { width: 44px; }
   .nxr .cv-scp-t td.kv { min-width: 0; max-width: none; } .nxr .cv-scp-t th, .nxr .cv-scp-t td { padding: 4px 4px; } .nxr .cv-scp-t td.kv .raw, .nxr .cv-scp-t td.kv .asof { padding-left: 0; }
-  .nxr .cv-tbl th, .nxr .cv-tbl td { padding: 5px 3px; }
-  .nxr .cv-tbl td .cr-act { padding: 1px 5px; }
-  .nxr .cv-tbl td.sp svg { max-width: 60px; }
+  .nxr .cv-tbl td .cr-act { padding: 1px 6px; }
   .nxr .cv-sel { scroll-margin-top: 120px; }
   .nxr .cv-rec { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .nxr .cv-rec.head { display: none; }
@@ -281,4 +281,26 @@
   .nxr .cv-rk-ex { grid-column: 2 / -1; }
   .nxr .cv-chipg { padding-left: 0; border-left: 0; }
   .nxr .cv-status-more { margin-left: 0; }
+}
+
+/* ── 상세 맨 위: 지금 볼 만한가 · 점수 · 이유 한 줄 ── */
+.nxr .cv-look { margin-top: 10px; padding: 12px 14px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--panel2); display: grid; gap: 6px; }
+.nxr .cv-look.t-hot { border-color: color-mix(in srgb, var(--warm) 55%, var(--line)); background: color-mix(in srgb, var(--warm) 8%, var(--panel2)); }
+.nxr .cv-look-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.nxr .cv-look-v { font-size: 20px; font-weight: 800; color: var(--tx); }
+.nxr .cv-look.t-hot .cv-look-v { color: var(--warm); } .nxr .cv-look.t-na .cv-look-v { color: var(--muted); }
+.nxr .cv-look-sc { font-family: var(--mono); color: var(--muted); font-size: 15px; } .nxr .cv-look-sc b { font-size: 30px; color: var(--tx); margin-right: 2px; }
+.nxr .cv-look-why { margin: 0; font-size: 16px; line-height: 1.4; color: var(--tx); overflow-wrap: anywhere; }
+.nxr .cv-look-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: var(--cv-f); color: var(--muted); }
+.nxr .cv-look-sp svg { display: block; width: 96px; height: 24px; }
+.nxr .cv-why-fold { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.nxr .cv-why-fold > summary { cursor: pointer; font-size: 15px; font-weight: 700; color: var(--tx); padding: 6px 0; list-style-position: inside; }
+.nxr .cv-why-fold > summary .cr-sub { font-weight: 400; margin-left: 6px; }
+.nxr .cv-nochart { margin: 8px 0; padding: 10px 12px; border-radius: var(--r1); border: 1px dashed var(--line2); color: var(--muted); font-size: 15px; background: none; }
+.nxr .cv .cr-note { color: var(--muted); font-size: 13px; line-height: 1.45; margin: 6px 0 0; }
+
+/* 넓은 화면: 오른쪽 상세는 화면 높이 안에서 스스로 스크롤 — 왼쪽 목록 옆이 비지 않게 */
+@media (min-width: 981px) {
+  .nxr .cv-layout { align-items: start; }
+  .nxr .cv-sel { position: sticky; top: var(--nxn-h, 104px); max-height: calc(100vh - var(--nxn-h, 104px) - 12px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 }

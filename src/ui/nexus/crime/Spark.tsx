@@ -48,7 +48,7 @@ export function Spark({ sym, w = 96, h = 26, windowS = 86400 }: { sym: string; w
   }, [vis]);
   useEffect(() => { if (!vis) return; let on = true; loadSpark(sym, windowS).then((x) => { if (on) setD(x); }); return () => { on = false; }; }, [vis, sym, windowS]);
   if (!vis || !d) return <span ref={ref} className="cv-sp wait" aria-label="표본 받는 중">{vis ? '…' : ''}</span>;
-  if (d.err) return <span ref={ref} className="cv-sp na" title={d.err}>실패</span>;
+  if (d.err) return <span ref={ref} className="cv-sp na" title={d.err}>자료 없음</span>;
   if (d.empty || !d.pts.length) return <span ref={ref} className="cv-sp na">표본 없음</span>;
   const vals = d.pts.filter((p) => p.v != null).map((p) => p.v as number);
   if (!vals.length) return <span ref={ref} className="cv-sp na" title={`${d.n}점 전부 널`}>전부 널</span>;

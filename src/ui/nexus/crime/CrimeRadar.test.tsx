@@ -159,8 +159,9 @@ describe('크라임 레이더 — 선택·딥링크·탭', () => {
     expect(document.querySelectorAll('.cv-tbl tbody tr').length).toBe(3);
     fireEvent.change(screen.getByLabelText('심볼 검색'), { target: { value: 'qui' } });
     expect(document.querySelectorAll('.cv-tbl tbody tr').length).toBe(1);
-    const oiCell = document.querySelector('#cr-row-QUIET td:nth-child(8)')!; // 3열 = 활동 점수 → OI 는 8열
-    expect(oiCell.textContent).toBe('없음');
+    // 목록 줄은 종목·상태·점수·이유 네 칸뿐 — OI 같은 세부 값은 상세 '근거 자세히'에
+    expect(document.querySelectorAll('#cr-row-QUIET td').length).toBe(4);
+    expect(document.querySelector('#cr-row-QUIET td.c-why')!.textContent).not.toBe('');
     fireEvent.click(document.getElementById('cr-row-QUIET')!);
     expect(window.location.search).toContain('sym=QUIET');
     await screen.findByText('대금 얇음 1h $35.1M (< $25K) — 체결비율 판독 안 함', { exact: false }).catch(() => null);
@@ -169,7 +170,7 @@ describe('크라임 레이더 — 선택·딥링크·탭', () => {
   it('유니버스 밖 심볼은 다른 종목으로 바꿔치지 않고 경고', async () => {
     window.history.replaceState(null, '', '/?hub=nexus&nx=%2Fcrime&sym=ZZZQ');
     render(<CrimeRadar />);
-    await screen.findByText(/레이더 유니버스\(3종\)에 없는 심볼/);
+    await screen.findByText(/레이더 목록\(3종\)에 없는 종목/);
     expect(document.getElementById('cr-tab-chart')).not.toBeNull();
   });
   it('공개 봉이 없는 종목: 봉 없음 사유 + 대체 링크, 사건 목록은 남는다, 측정불가는 0이 아니다', async () => {
@@ -177,7 +178,8 @@ describe('크라임 레이더 — 선택·딥링크·탭', () => {
     window.history.replaceState(null, '', '/?hub=nexus&nx=%2Fcrime&sym=MPLX');
     // Flush the board response and the selected symbol's dependent requests before querying.
     await act(async () => { render(<CrimeRadar />); });
-    await screen.findByText(/공개 봉 없음 — 선물 상장 없음\(예시\)/);
+    await screen.findByText(/이 종목은 공개 차트가 없어요/);
+    expect(document.querySelector('.cv-nochart')!.getAttribute('title')).toBe('선물 상장 없음(예시)'); // 사유는 글자 대신 툴팁
     expect(within(document.querySelector('.cv-nochart') as HTMLElement).getByRole('link', { name: '업비트' }).getAttribute('href')).toContain('upbit.com/예시');
     await screen.findByText('사건 1건');
     expect(document.querySelector('.cv-chart svg')).toBeNull();
@@ -214,15 +216,21 @@ describe('근거 차트 — 사건 표식과 초점', () => {
     fireEvent.click(screen.getByRole('button', { name: '15분·40h' }));
     await waitFor(() => expect((globalThis.fetch as any).mock.calls.some((c: any[]) => String(c[0]).includes('tf=15m&limit=160'))).toBe(true));
   });
-  it('24h 표본 스파크: 널 점 수를 숨기지 않고, 실패하면 "실패"', async () => {
+  it('24h 표본 스파크(상세 맨 위): 널 점 수를 숨기지 않고, 못 받으면 "자료 없음"', async () => {
     routes['api/smallcap/QUIET'] = { ok: false, error: '예시 실패' };
+    window.history.replaceState(null, '', '/?hub=nexus&nx=%2Fcrime&sym=JCT');
     render(<CrimeRadar />);
     await ready();
-    fireEvent.click(screen.getByRole('tab', { name: /전체 3종/ }));
-    await waitFor(() => expect(document.querySelector('#cr-row-JCT .cv-sp svg')).not.toBeNull());
-    expect(document.querySelector('#cr-row-JCT .cv-spn')?.textContent).toBe('1∅');
-    expect(document.querySelector('#cr-row-JCT .cv-sp')?.getAttribute('title')).toContain('5분 표본 4/5점');
-    await waitFor(() => expect(document.querySelector('#cr-row-QUIET .cv-sp.na')).not.toBeNull());
+    expect(document.querySelector('#cr-row-JCT .cv-sp')).toBeNull(); // 목록 줄에는 스파크가 없다
+    await waitFor(() => expect(document.querySelector('.cv-look .cv-sp svg')).not.toBeNull());
+    expect(document.querySelector('.cv-look .cv-spn')?.textContent).toBe('1∅');
+    expect(document.querySelector('.cv-look .cv-sp')?.getAttribute('title')).toContain('5분 표본 4/5점');
+    cleanup();
+    window.history.replaceState(null, '', '/?hub=nexus&nx=%2Fcrime&sym=QUIET');
+    render(<CrimeRadar />);
+    await ready();
+    await waitFor(() => expect(document.querySelector('.cv-look .cv-sp.na')?.textContent).toBe('자료 없음'));
+    expect(text()).not.toContain('실패');
   });
 });
 
@@ -236,12 +244,12 @@ describe('크라임 레이더 — 활동 점수·지금 볼 것', () => {
     expect(jct.querySelector('.cv-sc-n')!.textContent).toMatch(/^\d+$/);
     expect(Number(jct.querySelector('.cv-sc-n')!.textContent)).toBeGreaterThan(0);
     expect(jct.querySelectorAll('.cv-sc-bar i').length).toBeGreaterThanOrEqual(3); // 가격·대금·OI·펀딩 기여(체결은 50% → 0)
-    expect(jct.querySelector('.cv-conf')!.textContent).toBe('높음');
-    expect(jct.querySelector('.cv-sc-line')!.textContent).toContain('가격 반응 15m -11.1% 기준 7.4배');
+    expect(jct.querySelector('.cv-conf')).toBeNull(); // 신뢰 배지는 낮을 때만
+    expect(document.querySelector('#cr-row-JCT td.c-why')!.textContent).toBe('가격 15m -11.1% (기준의 7.4배)');
     expect(jct.getAttribute('title') || jct.querySelector('.cv-score')!.getAttribute('title')).toContain('승률 아님');
     const mplx = document.querySelector('#cr-row-MPLX td.sct')!;
     expect(mplx.querySelector('.cv-sc-n')!.textContent).toBe('—');
-    expect(mplx.textContent).toContain('활동 보드 밖');
+    expect(document.querySelector('#cr-row-MPLX td.c-why')!.textContent).toContain('판단 보류 · 활동 보드 밖');
     expect(mplx.textContent).not.toMatch(/\b0\b/);
     // 머리글·꼬리말에 승률이라는 말이 없다
     expect(text().replace(/승률 아님|승률·기대수익/g, '')).not.toContain('승률'); // 승률은 부정문으로만 등장
@@ -276,13 +284,33 @@ describe('크라임 레이더 — 활동 점수·지금 볼 것', () => {
     fireEvent.click(screen.getByRole('button', { name: '활동 상태순' }));
     expect(syms()[0]).toBe('EX00');
     expect(syms().length).toBe(12);
-    expect(text()).toContain('활동 상태 → 임계값 대비 세기(옛 정렬)');
     // 최소 점수 거르기
     fireEvent.click(screen.getByRole('button', { name: '점수순' }));
     fireEvent.change(screen.getByLabelText('최소 점수'), { target: { value: '60' } });
     const n60 = syms().length;
     expect(n60).toBeGreaterThan(0); expect(n60).toBeLessThan(12);
     for (const n of Array.from(document.querySelectorAll('.cv-tbl td.sct .cv-sc-n'))) expect(Number(n.textContent)).toBeGreaterThanOrEqual(60);
+  });
+  it('상세 맨 위 판정은 목록 머리의 "지금 볼 것" 집합과 같다 — 상위 8 은 볼 만함, 접힌 나머지는 우선순위 낮음, 근거는 접힘', async () => {
+    const many: any = { ...RADAR(false) };
+    many.rows = Array.from({ length: 12 }, (_, i) => row({ sym: `EX${String(i).padStart(2, '0')}`, ret_1h: 3.2 + i * 1.7, ret_15m: 0.4 + i * 0.5, ret_4h: 2 + i, vol_x: 1 + i * 0.8, act_code: 'surge_up', act_label: '급등' }));
+    many.n = 12;
+    routes['api/crime/radar'] = many;
+    window.history.replaceState(null, '', '/?hub=nexus&nx=%2Fcrime&sym=EX11');
+    render(<CrimeRadar />);
+    await ready();
+    expect(text()).toContain('지금 볼 것 8');
+    const top = Array.from(document.querySelectorAll('.cv-tbl tbody tr td.sym')).map((e) => e.textContent);
+    expect(top).toContain('EX11');
+    expect(document.querySelector('.cv-look-v')!.textContent).toMatch(/^지금 볼 만함/);
+    expect(document.querySelector('.cv-why-fold')!.hasAttribute('open')).toBe(false);
+    cleanup();
+    window.history.replaceState(null, '', '/?hub=nexus&nx=%2Fcrime&sym=EX00');
+    render(<CrimeRadar />);
+    await ready();
+    const shown = Array.from(document.querySelectorAll('.cv-tbl tbody tr td.sym')).map((e) => e.textContent);
+    expect(shown.slice(0, 8)).not.toContain('EX00');
+    expect(document.querySelector('.cv-look-v')!.textContent).toBe('지금은 우선순위 낮음');
   });
   it('딥링크 ?sym= 이 접힌 나머지에 있으면 접힘을 풀어 그 행이 보인다', async () => {
     const many: any = { ...RADAR(false) };
@@ -353,7 +381,7 @@ describe('크라임 레이더 — 활동 점수·지금 볼 것', () => {
     expect(trs.length).toBe(5);
     const contribs = trs.map((tr) => tr.querySelectorAll('td')[5]!.textContent!);
     const sum = contribs.filter((c) => c !== '제외').reduce((a, c) => a + Number(c), 0);
-    const score = Number(document.querySelector('.cv-sc-head .cv-sc-n')!.textContent);
+    const score = Number(document.querySelector('.cv-look-sc b')!.textContent);
     expect(Math.abs(sum - score)).toBeLessThanOrEqual(0.5);
     expect(trs.some((tr) => tr.className === 'na')).toBe(false); // QUIET 은 다섯 요소 측정(예시 행이 OI·펀딩 값을 가짐)
     expect(scp.textContent).toContain('2026-11-09 05:50:27 KST');
@@ -371,7 +399,6 @@ describe('크라임 레이더 — 활동 점수·지금 볼 것', () => {
     const scp2 = await waitFor(() => { const e = document.querySelector('.cv-scp'); if (!e) throw new Error('no panel'); return e; });
     expect(scp2.querySelectorAll('tbody tr.na').length).toBe(2);
     expect(scp2.textContent).toContain('빠진 요소(분모에서도 제외, 0 아님): 미결제약정 변화, 펀딩');
-    expect(document.querySelector('.cv-sc-head .cv-conf')!.textContent).toBe('보통');
     expect(scp2.querySelector('.cv-scp-n')!.textContent).toContain('신뢰 보통');
     expect(scp2.textContent).toContain('측정된 무게 75');
   });

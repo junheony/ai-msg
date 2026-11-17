@@ -84,7 +84,7 @@
 .nxr .nx-slotbar .h7-row2 { padding: 6px 0; }
 
 /* ── 메뉴 한 벌(NexusNav) — 대시보드 토큰(--panel/--line/--tx/--muted)으로 그려 화면과 한 몸 ── */
-.nxr .nxn { position: sticky; top: 0; z-index: 7; background: color-mix(in srgb, var(--panel) 94%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
+.nxr .nxn { position: sticky; top: 0; z-index: 7; background: var(--panel); border-bottom: 1px solid var(--line); }
 .nxr .nxn-secs { display: flex; align-items: center; gap: 2px; padding: 6px 24px 0; overflow-x: auto; scrollbar-width: none; }
 .nxr .nxn-secs::-webkit-scrollbar { display: none; }
 .nxr .nxn-sec { flex: none; padding: 8px 13px; border-radius: 8px 8px 0 0; font-size: 16px; font-weight: 650; color: var(--muted); text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; }
