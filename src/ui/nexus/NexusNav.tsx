@@ -44,10 +44,19 @@ export const SYS_OLD: Sub[] = [
   { href: '/watchers', label: '감시기 현황(옛 주소 → 실행·감시·화면)', g: SYS_OLD_G },
 ];
 
+/** 허브에만 있는 화면의 메뉴 자리(routes.ts HUB_ROUTES). 구역 하위 탭 줄 맨 앞에 붙는다. */
+export const HUB_SUBS: Record<string, Sub[]> = {
+  coins: [{ href: '/forensic', label: '포렌식·대량이동' }],
+};
+
 const hit = (u: Sub, p: string) => u.href === p || (u.also || []).includes(p);
 
 /** 주소 → 구역·하위 탭. `sec` 힌트(연 줄)가 그 화면을 품고 있으면 힌트 구역을 쓴다(mirror 화면의 맥락 유지). */
 export function locateWithHint(path: string, tab: string | null, sec: string | undefined): { sec: Section; sub: Sub | null } {
+  for (const [k, subs] of Object.entries(HUB_SUBS)) {
+    const sub = subs.find((u) => hit(u, path));
+    if (sub) return { sec: (SECTIONS as Section[]).find((s) => s.key === k)!, sub };
+  }
   const base = locate(path, tab) as { sec: Section; sub: Sub | null };
   if (!sec || sec === base.sec.key) return base;
   const hinted = (SECTIONS as Section[]).find((s) => s.key === sec);
@@ -99,7 +108,7 @@ export function NexusNav() {
   const sysAll = [...SYS_VIEWS, ...SYS_OLD];
   const subOn: Sub | null = sysRow ? (sysAll.find((u) => u.href === path || (u.also || []).includes(cur) || (u.also || []).includes(path)) ?? null) : at.sub;
   const isOn = (h: string) => subOn?.href === h;
-  const shown: Sub[] = sysRow ? SYS_VIEWS : sec.subs.slice(0, SUB_VISIBLE);
+  const shown: Sub[] = sysRow ? SYS_VIEWS : [...(HUB_SUBS[sec.key] ?? []), ...sec.subs.slice(0, SUB_VISIBLE)];
   const folded: Sub[] = sysRow ? [...SYS_OLD, ...sec.more] : [...sec.subs.slice(SUB_VISIBLE), ...sec.more];
   const groups: { g: string; items: Sub[] }[] = [];
   for (const u of folded) {
