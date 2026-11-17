@@ -7,10 +7,14 @@
  *
  * Stale thresholds (documented in the panel's note):
  *  - live feeds (hypothesis gate shadow / 좋은자리 zones): 24 h — they refresh hourly to daily;
- *  - research reports and trial logs: 7 days — a verdict older than a week must be re-run before anyone leans on it.
+ *  - trial logs: 7 days — a verdict older than a week must be re-run before anyone leans on it;
+ *  - research reports: never — each is a one-off job's result with no timer (2026-11-17 diag), so the row says
+ *    1회 실행 결과 · <날짜> instead of 오래됨. A `승인 대기: <id>` line is checked against the approvals inbox: once the
+ *    card has left pending/ (decided or superseded) the row no longer claims a wait.
  */
 import path from 'node:path';
 import type { ResearchFreshRow } from '../../shared/hub-types';
+import { ID_RE } from './controls/approvals';
 import { isObj, num, objs, scrub, str, type HubDeps } from './shared';
 
 export const FEED_STALE_H = 24;
@@ -33,10 +37,18 @@ export const REPORTS: ReportSpec[] = [
 ];
 
 const ageH = (at: number | null, now: number): number | null => (at === null ? null : Math.max(0, (now - at) / 3_600_000));
-const row = (id: string, label: string, verdict: string | null, at: number | null, staleAfterH: number, now: number): ResearchFreshRow => {
+const row = (id: string, label: string, verdict: string | null, at: number | null, staleAfterH: number, now: number, oneShot = false): ResearchFreshRow => {
   const a = ageH(at, now);
-  return { id, label, verdict: verdict ? scrub(verdict, 140) : null, at: at === null ? null : new Date(at).toISOString(), ageH: a, staleAfterH, stale: a === null || a > staleAfterH };
+  return { id, label, verdict: verdict ? scrub(verdict, 140) : null, at: at === null ? null : new Date(at).toISOString(), ageH: a, staleAfterH, stale: a === null || (!oneShot && a > staleAfterH), ...(oneShot ? { oneShot } : {}) };
 };
+
+/** `승인 대기: <id>` stays only while `~/.msg/approvals/pending/<id>.json` exists; a decided or superseded card is no wait. */
+export async function settledWait(deps: HubDeps, verdict: string | null): Promise<string | null> {
+  const id = verdict?.match(/^승인 대기:\s*(\S+)/)?.[1];
+  if (!id || !ID_RE.test(id)) return verdict;
+  const pending = await deps.fileMtime(path.join(deps.home, '.msg', 'approvals', 'pending', `${id}.json`)).catch(() => null);
+  return pending === null ? '승인 대기 없음 (이미 처리됨)' : verdict;
+}
 
 /** The trial chain: the highest `cumulative_trials` across `trial_log_*.json`, and the newest log's job. */
 export async function readTrials(deps: HubDeps, now: number): Promise<ResearchFreshRow> {
@@ -60,7 +72,8 @@ export async function readTrials(deps: HubDeps, now: number): Promise<ResearchFr
 export async function readReport(deps: HubDeps, s: ReportSpec, now: number): Promise<ResearchFreshRow> {
   const f = path.join(deps.home, s.file);
   const [t, m] = await Promise.all([deps.readText(f).catch(() => null), deps.fileMtime(f).catch(() => null)]);
-  return row(s.id, s.label, t ? s.pick(t) ?? '결론 줄 없음' : null, m, REPORT_STALE_H, now);
+  const verdict = t ? await settledWait(deps, s.pick(t)) ?? '결론 줄 없음' : null;
+  return row(s.id, s.label, verdict, m, REPORT_STALE_H, now, true);
 }
 
 /** Gate and zone feeds come from labDesk (already read); this adds their age. `at` is ISO. */

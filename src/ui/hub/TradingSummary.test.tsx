@@ -124,6 +124,39 @@ describe('TradingSummary', () => {
   });
 });
 
+describe('엔진 확인 · 지난 오류', () => {
+  const dns = 'BTC 15m: OKX GET failed /api/v5/market/candles: <urlopen error [Errno -3] Temporary failure in name resolution>';
+  it('a responding engine shows its old error as 지난 오류 N건 · 시각, never 응답 없음; the engine sentence stays on hover', () => {
+    const t = merged([]);
+    t.ver2.paper = { ...t.ver2.paper, ok: true, lastPollKst: '2026-11-17 18:31', errors: 1, lastError: dns, lastErrorKst: '2026-11-16 20:11' };
+    render(<TradingSummary t={t} lab={null} />);
+    const row = screen.getByTestId('tr-rs-fresh');
+    expect(row.textContent).toBe('2026-11-17 18:31 · 지난 오류 1건 · 2026-11-16 20:11');
+    expect(row.textContent).not.toContain('응답 없음');
+    expect(screen.getByTestId('tr-rs-past-error').getAttribute('title')).toBe(dns);
+  });
+  it('an older engine without the time says 시각 미기록; a cleared error keeps the count; no errors shows nothing', () => {
+    const t = merged([]);
+    t.ver2.paper = { ...t.ver2.paper, ok: true, lastPollKst: '2026-11-17 18:31', errors: 1, lastError: dns };
+    const { unmount } = render(<TradingSummary t={t} lab={null} />);
+    expect(screen.getByTestId('tr-rs-fresh').textContent).toBe('2026-11-17 18:31 · 지난 오류 1건 · 시각 미기록');
+    unmount();
+    t.ver2.paper = { ...t.ver2.paper, errors: 2, lastError: null, lastErrorKst: '2026-11-18 03:00' };
+    const r2 = render(<TradingSummary t={t} lab={null} />);
+    expect(screen.getByTestId('tr-rs-fresh').textContent).toBe('2026-11-17 18:31 · 지난 오류 2건 · 2026-11-18 03:00');
+    r2.unmount();
+    t.ver2.paper = { ...t.ver2.paper, errors: 0, lastError: null };
+    render(<TradingSummary t={t} lab={null} />);
+    expect(screen.getByTestId('tr-rs-fresh').textContent).toBe('2026-11-17 18:31');
+  });
+  it('a down engine still says 응답 없음', () => {
+    const t = merged([]);
+    t.ver2.paper = { ...t.ver2.paper, ok: false, error: dns, books: [] };
+    render(<TradingSummary t={t} lab={null} />);
+    expect(screen.getByTestId('tr-rs-fresh').textContent).toBe('응답 없음');
+  });
+});
+
 describe('ResearchFresh', () => {
   const now = Date.parse('2026-11-10T02:00:00Z');
   const at = (h: number) => new Date(now - h * 3_600_000).toISOString();
@@ -131,6 +164,7 @@ describe('ResearchFresh', () => {
     render(<ResearchFresh now={now} rows={[
       { id: 'entry', label: 'entry_finder_v1 OOS', verdict: '검증 실패.', at: at(8), ageH: 8, staleAfterH: 168, stale: false },
       { id: 'oi', label: 'OI 급감', verdict: '근거 없음', at: at(9 * 24), ageH: 216, staleAfterH: 168, stale: true },
+      { id: 'v4', label: '연구 4판', verdict: '추천 0건', at: at(8 * 24), ageH: 192, staleAfterH: 168, stale: false, oneShot: true },
       { id: 'tune', label: '페이퍼 튜닝', verdict: null, at: null, ageH: null, staleAfterH: 168, stale: true },
     ]} />);
     const box = screen.getByTestId('tr-research-fresh');
@@ -141,7 +175,11 @@ describe('ResearchFresh', () => {
     expect(screen.getByTestId('tr-rf-oi').textContent).toContain('9일 전');
     expect(screen.getByTestId('tr-rf-oi').textContent).toContain('오래됨 (7일 넘음)');
     expect(screen.getByTestId('tr-rf-tune').textContent).toContain('파일 없음');
-    expect(box.textContent).toContain('게이트·좋은자리 피드 24시간 · 연구 보고서·시도 기록 7일');
+    expect(screen.getByTestId('tr-rf-v4').textContent).toContain('1회 실행 결과 · 2026-11-02');
+    expect(screen.getByTestId('tr-rf-v4').textContent).not.toContain('오래됨');
+    // the headline count and the flagged rows come from the same set
+    expect(screen.getByTestId('tr-rf-stale-n').textContent).toBe(` · 오래됨 ${box.querySelectorAll('[data-stale="1"]').length}`);
+    expect(box.textContent).toContain('게이트·좋은자리 피드 24시간 · 시도 기록 7일 · 연구 보고서는 타이머 없이 1회 돈 결과');
     expect(box.textContent).toContain('증거가 없으면 막음');
   });
   it('renders nothing from an older server and words ages', () => {

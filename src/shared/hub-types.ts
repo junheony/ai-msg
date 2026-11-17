@@ -600,7 +600,7 @@ export interface Ver2Fill { exitKst: string; exitTs: number; book: string; sym: 
 export interface Ver2Event { kst: string | null; kind: string; msg: string }
 export interface Ver2Paper {
   ok: boolean; error: string | null;
-  live: boolean | null; mode: string | null; exchangeData: string | null; startedKst: string | null; firstStartKst: string | null; nowKst: string | null; uptimeS: number | null; loops: number | null; errors: number | null; lastError: string | null; lastPollKst: string | null; pollS: number | null; feePct: number | null; notionalFrac: number | null;
+  live: boolean | null; mode: string | null; exchangeData: string | null; startedKst: string | null; firstStartKst: string | null; nowKst: string | null; uptimeS: number | null; loops: number | null; errors: number | null; lastError: string | null; /** When the engine last failed (KST), if it reports it; absent from an older engine. */ lastErrorKst?: string | null; lastPollKst: string | null; pollS: number | null; feePct: number | null; notionalFrac: number | null;
   books: Ver2Book[]; open: Ver2Position[]; trades: Ver2Trade[]; events: Ver2Event[];
   /** Newest closes over all three trade lists (newest first, capped); `fillTotal` = every close read, null when a list did not answer. Absent on an older server. */
   fills?: Ver2Fill[]; fillTotal?: number | null;
@@ -675,7 +675,7 @@ export interface EntryZones {
   /** Rows read before filtering. */ read: number; expired: number; dupes: number; /** Rows dropped because they were not mode=paper or were malformed. */ dropped: number; at: string | null;
 }
 /** One research source in the 연구 상태 panel: its own verdict line, when it was written, and whether it is past `staleAfterH` (server/hub/researchFresh.ts). */
-export interface ResearchFreshRow { id: string; label: string; verdict: string | null; /** ISO; null = file missing. */ at: string | null; ageH: number | null; staleAfterH: number; stale: boolean }
+export interface ResearchFreshRow { id: string; label: string; verdict: string | null; /** ISO; null = file missing. */ at: string | null; ageH: number | null; staleAfterH: number; stale: boolean; /** A one-off job's report (no timer): never stale, shown as 1회 실행 결과 · <날짜>. */ oneShot?: boolean }
 export interface LabDesk { gate: LabGate; zones: EntryZones; /** 연구 상태 freshness rows; absent on an older server. */ fresh?: ResearchFreshRow[] }
 
 export interface HubStatus {

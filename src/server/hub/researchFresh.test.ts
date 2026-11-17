@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FEED_STALE_H, REPORT_STALE_H, TRIAL_DIR, conclusionOf, feedRow, readResearchFresh } from './researchFresh';
+import { FEED_STALE_H, REPORT_STALE_H, TRIAL_DIR, conclusionOf, feedRow, readResearchFresh, settledWait } from './researchFresh';
 import type { HubDeps } from './shared';
 
 const NOW = Date.parse('2026-11-10T02:00:00Z'); // 11:00 KST
@@ -40,13 +40,33 @@ describe('researchFresh', () => {
     expect(by.v4!.stale).toBe(false);
     expect(by.entry!.verdict).toContain('검증 실패');
     expect(by.oi!.verdict).toContain('0/35 PASS');
-    expect(by.oi!.stale).toBe(true); // 9 days > 7
+    expect(by.oi!.stale).toBe(false); // 9 days old, but a one-off job's report: 1회 실행 결과, never 오래됨
+    expect(by.oi!.oneShot).toBe(true);
     expect(by.oi!.staleAfterH).toBe(REPORT_STALE_H);
+    expect(by.trials!.oneShot).toBeUndefined();
     expect(by.trials!.verdict).toBe('누적 1579회 · 최근 entry-strategy');
     expect(by.trials!.at).toBe(new Date(NOW - 8 * H).toISOString()); // newest log
     expect(by.tune!.verdict).toBeNull(); // missing file → no verdict, stale
     expect(by.tune!.stale).toBe(true);
     expect(JSON.stringify(rows)).not.toContain(HOME); // paths never leave the server
+  });
+
+  it('승인 대기: <id> stays only while the card is in pending/; decided or superseded says no wait (2026-11-17)', async () => {
+    const tune = (pending: boolean) => deps({
+      'job-paper-tune/REPORT.md': { text: '# 튜닝\n승인 대기: paper-tune-20261110-zoo3-carry\n', mtime: NOW - 8 * 24 * H },
+      ...(pending ? { '.msg/approvals/pending/paper-tune-20261110-zoo3-carry.json': { text: '{}', mtime: NOW } } : {}),
+    });
+    const settled = (await readResearchFresh(tune(false))).find((r) => r.id === 'tune')!;
+    expect(settled.verdict).toBe('승인 대기 없음 (이미 처리됨)');
+    expect(settled.stale).toBe(false);
+    expect((await readResearchFresh(tune(true))).find((r) => r.id === 'tune')!.verdict).toBe('승인 대기: paper-tune-20261110-zoo3-carry');
+    expect(await settledWait(tune(false), '승인 대기: 없음')).toBe('승인 대기: 없음'); // not an id → left alone
+    expect(await settledWait(tune(false), '승인 대기: ../../etc/passwd')).toBe('승인 대기: ../../etc/passwd'); // never a path
+  });
+
+  it('a trial log past 7 days is still 오래됨 (only one-off reports are exempt)', async () => {
+    const d = deps({ [`${TRIAL_DIR}/trial_log_a.json`]: { text: JSON.stringify({ entries: [{ cumulative_trials: 5, job: 'x' }] }), mtime: NOW - 8 * 24 * H } }, { [TRIAL_DIR]: ['trial_log_a.json'] });
+    expect((await readResearchFresh(d)).find((r) => r.id === 'trials')!.stale).toBe(true);
   });
 
   it('feed rows go stale after a day; no timestamp is stale', () => {

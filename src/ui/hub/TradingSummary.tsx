@@ -108,13 +108,24 @@ export function ResearchStatus({ t, lab }: { t: TradingMerged; lab: LabFeed | nu
       <dl className="tr-rs-rows">
         <div><dt>실현 (ver2 북 {tot.counted}개 합)</dt><dd className={tot.realized === null ? '' : tot.realized > 0 ? 'ok' : tot.realized < 0 ? 'bad' : ''} data-testid="tr-rs-realized">{usdSigned(tot.realized)}</dd></div>
         <div><dt>평가 (미실현 · 따로)</dt><dd className={tot.unrealized === null ? '' : tot.unrealized > 0 ? 'ok' : tot.unrealized < 0 ? 'bad' : ''} data-testid="tr-rs-unrealized">{usdSigned(tot.unrealized)}</dd></div>
-        <div><dt>엔진 확인</dt><dd data-testid="tr-rs-fresh">{p.ok ? <>{p.lastPollKst ?? '시각 없음'}{ok(p.errors) && p.errors > 0 ? <span className="warn"> · 오류 {p.errors}</span> : ''}{p.lastError ? <span className="warn"> · {saidError(p.lastError)}</span> : ''}</> : <span className="bad">{saidError(p.error)}</span>}</dd></div>
+        <div><dt>엔진 확인</dt><dd data-testid="tr-rs-fresh">{p.ok ? <>{p.lastPollKst ?? '시각 없음'}<PastError p={p} /></> : <span className="bad">{saidError(p.error)}</span>}</dd></div>
         <div><dt>원장</dt><dd className={!l.ok ? 'bad' : verify?.ok === false ? 'bad' : verify?.ok === true ? 'ok' : ''} data-testid="tr-rs-ledger">{l.ok ? <>검증 {verify === null ? '없음' : verify.ok === true ? '통과' : verify.ok === false ? '실패' : '미정'} · <a className="hub-open" href="#hub-lab">건수는 아래 원장 ↓</a></> : saidError(l.error)}</dd></div>
         {lab && <div><dt>연구 증빙</dt><dd className={labTone} data-testid="tr-rs-lab">{labState}{lab.response?.snapshot?.generated_at ? ` · ${fmtKstFull(lab.response.snapshot.generated_at)}` : ''}</dd></div>}
       </dl>
       <ResearchFresh rows={t.lab?.fresh ?? null} now={Date.now()} />
       <p className="tr-rule">ver2 페이퍼 북끼리만 합산 · 트레이딩룸 워크스트림·다른 봇은 합산 안 함 · 실현과 평가는 따로 · 읽기 전용</p>
     </div>
+  );
+}
+
+/** A responding engine's error is history, not an outage: 지난 오류 N건 · <시각>, the engine's own sentence on hover. */
+export function PastError({ p }: { p: TradingMerged['ver2']['paper'] }) {
+  const n = ok(p.errors) && p.errors > 0 ? p.errors : p.lastError ? null : 0;
+  if (n === 0) return null;
+  return (
+    <span className="tr-dim" data-testid="tr-rs-past-error" title={p.lastError ?? undefined}>
+      {' · '}지난 오류 {n === null ? '있음' : `${n}건`} · {p.lastErrorKst ?? '시각 미기록'}
+    </span>
   );
 }
 
@@ -132,7 +143,7 @@ export function ResearchFresh({ rows, now }: { rows: readonly ResearchFreshRow[]
   const stale = rows.filter((r) => r.stale).length;
   return (
     <div className="tr-rf" data-testid="tr-research-fresh">
-      <p className="tr-sl-h"><b>연구 출처 {rows.length}개</b><span className={stale ? 'warn' : 'tr-dim'}> · 오래됨 {stale}</span></p>
+      <p className="tr-sl-h"><b>연구 출처 {rows.length}개</b><span className={stale ? 'warn' : 'tr-dim'} data-testid="tr-rf-stale-n"> · 오래됨 {stale}</span></p>
       <dl className="tr-rs-rows">
         {rows.map((r) => {
           const age = r.at ? (now - Date.parse(r.at)) / 3_600_000 : r.ageH;
@@ -141,14 +152,14 @@ export function ResearchFresh({ rows, now }: { rows: readonly ResearchFreshRow[]
               <dt>{ownerText(r.label)}</dt>
               <dd>
                 {r.verdict ? ownerText(r.verdict) : <span className="bad">파일 없음</span>}
-                <span className="tr-dim"> · {r.at ? fmtKstFull(r.at) : '시각 없음'} ({ageWords(age)})</span>
+                <span className="tr-dim"> · {r.oneShot && r.at ? '1회 실행 결과 · ' : ''}{r.at ? fmtKstFull(r.at) : '시각 없음'} ({ageWords(age)})</span>
                 {r.stale && r.at && <span className="warn"> · 오래됨 ({r.staleAfterH >= 48 ? `${r.staleAfterH / 24}일` : `${r.staleAfterH}시간`} 넘음)</span>}
               </dd>
             </div>
           );
         })}
       </dl>
-      <p className="tr-rule">오래됨 기준: 게이트·좋은자리 피드 24시간 · 연구 보고서·시도 기록 7일 · OI 12h −15% 변형은 연구 기록에만 있고(실패) 화면 규칙 아님 · 추천은 증거 게이트가 막는 한 0 (증거가 없으면 막음)</p>
+      <p className="tr-rule">오래됨 기준: 게이트·좋은자리 피드 24시간 · 시도 기록 7일 · 연구 보고서는 타이머 없이 1회 돈 결과라 오래됨으로 세지 않음 · OI 12h −15% 변형은 연구 기록에만 있고(실패) 화면 규칙 아님 · 추천은 증거 게이트가 막는 한 0 (증거가 없으면 막음)</p>
     </div>
   );
 }

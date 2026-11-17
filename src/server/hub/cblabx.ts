@@ -106,7 +106,7 @@ export function buildPaper(state: Record<string, unknown> | null, error: string 
   return {
     ok: state !== null, error: state ? null : (error ?? '오류'),
     live: bool(state?.live), mode: state ? scrub(state.mode, 60) || null : null, exchangeData: state ? scrub(state.exchange_data, 60) || null : null,
-    startedKst: kst(state?.started_kst), firstStartKst: kst(state?.first_start_kst), nowKst: kst(state?.now_kst), uptimeS: num(state?.uptime_s), loops: num(state?.loops), errors: num(state?.errors), lastError: state ? scrub(state.last_error, 160) || null : null, lastPollKst: kst(state?.last_poll_kst), pollS: num(state?.poll_s), feePct: num(state?.fee_pct), notionalFrac: num(state?.notional_frac),
+    startedKst: kst(state?.started_kst), firstStartKst: kst(state?.first_start_kst), nowKst: kst(state?.now_kst), uptimeS: num(state?.uptime_s), loops: num(state?.loops), errors: num(state?.errors), lastError: state ? scrub(state.last_error, 160) || null : null, lastErrorKst: kst(state?.last_error_kst), lastPollKst: kst(state?.last_poll_kst), pollS: num(state?.poll_s), feePct: num(state?.fee_pct), notionalFrac: num(state?.notional_frac),
     books, open, trades: parseTrades(trades), events: parseEvents(events), ...(fills ? { fills: fills.fills, fillTotal: fills.total } : {}),
     equity: chart ? { x: chart.x, series: chart.series } : null,
     rules: state ? scrub(state.rules, 300) || null : null, disclaimer: state ? scrub(state.disclaimer, 160) || null : null,
