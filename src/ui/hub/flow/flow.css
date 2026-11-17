@@ -220,35 +220,42 @@
 .fw-events li { grid-template-columns: 66px 74px minmax(0, 1fr); }
 .fw-events:not(.walls) li > span, .fw-events:not(.walls) li > b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; min-width: 0; }
 
-/* 청산 · 스윕 (legibility 20261117) — 전부 추정이라 블록 머리에 한 번만 적는다. 표는 진짜 <table>: 열 폭이 내용에 맞춰
-   잡혀 숫자가 옆 칸으로 넘어가지 않는다. 숫자는 오른쪽 · 고정폭, 좁으면 칸이 줄을 바꾸고(3 → 1열) 표는 칸 안에서만 가로 스크롤. */
-.fw-est { display: inline-block; padding: 0 6px; border-radius: 5px; font-style: normal; font-size: var(--fs-xs); font-weight: 700; color: var(--hub-warn); background: color-mix(in srgb, var(--hub-warn) 14%, transparent); }
-.fw-dhead { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: var(--fs-xs); color: var(--muted); }
-.fw-dline { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.fw-dline .k { font-size: var(--fs-xs); color: var(--muted); }
-.fw-dline b { font-size: var(--fs-lg); font-weight: 700; color: var(--fg-strong); }
-.fw-dline .warn { color: var(--hub-warn); } .fw-dline .neg { color: var(--hub-bad); }
+/* 청산 · 스윕 (legibility 20261117 · 디자인 검수 반영) — 「추정」은 탭 줄 오른쪽 「추정치 포함 ⓘ」 한 번, 값엔 ≈ 만.
+   표는 진짜 <table> 두 개(스윕 사다리 · 청산 사다리)를 2단으로: 1440 에선 나란히, 좁으면 세로로 쌓는다. 숫자 칸은 오른쪽 · 고정폭 · 줄바꿈 없음,
+   셀 좌우 12px · 행 40px. 칸이 표보다 좁으면 그 칸 안에서만 가로 스크롤(옆 칸으로 넘치지 않는다). */
+.fw-dline { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.fw-dline .k { font-size: var(--fs-sm); color: var(--muted); }
+.fw-dline b { font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--fg-strong); }
+.fw-dline b.warn { color: var(--hub-warn); } .fw-dline b.neg { color: var(--hub-bad); }
+.fw-tag { padding: 1px 8px; border-radius: 6px; font-size: var(--fs-xs); font-weight: 700; color: var(--muted); background: color-mix(in srgb, var(--muted) 14%, transparent); }
+.fw-tag.warn { color: var(--hub-warn); background: color-mix(in srgb, var(--hub-warn) 14%, transparent); } .fw-tag.neg { color: var(--hub-bad); background: color-mix(in srgb, var(--hub-bad) 14%, transparent); }
 .fw-dline .sub { font-size: var(--fs-xs); color: var(--muted); }
-.fw-driver { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px 28px; min-width: 0; }
-.fw-dcol { display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow-x: auto; }
+.fw-driver { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 16px 32px; min-width: 0; }
+.fw-dcol { display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow-x: auto; }
 .fw-dcol h5 { margin: 0; font-size: var(--fs-sm); font-weight: 700; color: var(--fg-strong); }
-.fw-dcol h5 small { margin-left: 4px; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); }
-.fw-dt { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; line-height: 1.35; }
-.fw-dt th { padding: 0 0 4px; border-bottom: 1px solid var(--glass-line); font-size: var(--fs-xs); font-weight: 500; color: var(--muted); text-align: left; white-space: nowrap; }
-.fw-dt td { padding: 6px 0; border-bottom: 1px solid var(--glass-line); vertical-align: baseline; }
+.fw-dcol h5 small { margin-left: 6px; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); }
+.fw-dt { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; line-height: 1.3; }
+.fw-dt th { height: 32px; padding: 0 12px; border-bottom: 1px solid var(--glass-line); font-size: var(--fs-xs); font-weight: 500; color: var(--muted); text-align: left; white-space: nowrap; vertical-align: bottom; padding-bottom: 6px; }
+.fw-dt td { height: 40px; padding: 0 12px; border-bottom: 1px solid var(--glass-line); vertical-align: middle; }
+.fw-dt th:first-child, .fw-dt td:first-child { padding-left: 0; } .fw-dt th:last-child, .fw-dt td:last-child { padding-right: 0; }
 .fw-dt tbody:last-child tr:last-child td { border-bottom: 0; }
-.fw-dt th + th, .fw-dt td + td { padding-left: 16px; }
 .fw-dt .n { text-align: right; white-space: nowrap; }
 .fw-dt .lb { color: var(--fg); overflow-wrap: anywhere; }
-.fw-dt .lb small { margin-left: 6px; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
+.fw-dt .lb small { margin-left: 8px; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
 .fw-dt .strong { font-size: var(--fs-base); font-weight: 700; color: var(--fg-strong); }
 .fw-dt .sub { font-size: var(--fs-xs); color: var(--muted); }
 .fw-dt .px { color: var(--fg-strong); }
-.fw-liq .grp th { padding: 10px 0 2px; border-bottom: 0; font-size: var(--fs-xs); font-weight: 700; }
-.fw-liq tbody:first-of-type .grp th { padding-top: 6px; }
-.fw-liq .grp th.pos { color: var(--hub-ok); } .fw-liq .grp th.neg { color: var(--hub-bad); }
-.fw-dnote { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-xs); color: var(--faint); }
-.fw-dnote:empty { display: none; }
+.fw-sweep .c-cost { width: 96px; } .fw-sweep .c-time { width: 120px; }
+.fw-liq .c-px { width: 104px; } .fw-liq .c-usd { width: 80px; } .fw-liq .c-pct { width: 64px; }
+.fw-dt .grp th { height: auto; padding: 14px 0 4px; border-bottom: 0; font-size: var(--fs-xs); font-weight: 700; color: var(--muted); vertical-align: bottom; }
+.fw-dt tbody:first-of-type .grp th { padding-top: 8px; }
+.fw-dt .grp th.pos { color: var(--hub-ok); } .fw-dt .grp th.neg { color: var(--hub-bad); }
+.fw-more { align-self: flex-start; height: 32px; padding: 0 12px; border: 1px solid var(--glass-line); border-radius: var(--td-r-in, 8px); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.fw-more:hover { color: var(--fg-strong); border-color: var(--line-strong); }
+.fw-dnote { font-size: var(--fs-xs); color: var(--muted); } .fw-dnote summary { cursor: pointer; width: max-content; }
+.fw-dnote p { margin: 4px 0 0; }
+.fw-dnote summary:hover { color: var(--fg-strong); }
+.fw-est-note { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--faint); cursor: help; white-space: nowrap; }
 
 /* 동결 제안 카드 (L1) — 한 줄씩, 길면 줄바꿈 */
 .fw-props { display: flex; flex-wrap: wrap; gap: 6px 10px; min-width: 0; }
@@ -315,19 +322,21 @@
 .fw-stale .fw-props { margin-top: 4px; }
 .fw-prop.old { opacity: .7; border-left-color: var(--faint); }
 
-/* 판단 줄 (legibility 20261117): 결론 한 줄(크게) → 이유 한 줄(상태 · 박스 · 할 일) → 저항 · 지지 근거는 접기.
-   「추정」은 결론 끝에 흐린 글자로 한 번만. */
-.fw-hero-main { align-items: baseline; gap: 10px; }
-.fw-verdict, .fw-fit .fw-verdict { font-size: 24px; font-weight: 800; line-height: 1.25; letter-spacing: -0.01em; white-space: normal; overflow: visible; }
-.fw-est-q { flex: none; font-size: var(--fs-xs); font-weight: 500; color: var(--faint); }
-.fw-reason { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 0; min-width: 0; font-size: var(--fs-sm); color: var(--fg); font-variant-numeric: tabular-nums; line-height: 1.5; }
-.fw-reason .fw-bias { margin-right: 10px; }
-.fw-reason span { overflow-wrap: anywhere; }
-.fw-reason span + span::before { content: '·'; margin: 0 8px; color: var(--faint); }
+/* 판단 줄 (legibility 20261117 · 디자인 검수 반영): 상태 칩(28px) + 결론 한 줄(20px/700) → 할 일 한 줄 → 핵심 가격 칩 3개(박스 · 저항 · 지지,
+   숫자 16px/700) → 저항 · 지지까지 비용은 접기. 「추정」 글자는 여기 없다(탭 줄의 「추정치 포함」 한 번). */
+.fw-hero-main { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; min-width: 0; }
+.fw-hero-main .fw-bias { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; font-size: var(--fs-sm); font-weight: 700; }
+.fw-verdict, .fw-fit .fw-verdict { flex: 1 1 auto; font-size: 20px; font-weight: 700; line-height: 1.3; letter-spacing: -0.01em; color: var(--fg-strong); white-space: normal; overflow: visible; }
+.fw-reason { margin: 0; min-width: 0; font-size: var(--fs-sm); color: var(--fg); font-variant-numeric: tabular-nums; line-height: 1.5; overflow-wrap: anywhere; }
+.fw-keys { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.fw-keys li { display: inline-flex; align-items: baseline; gap: 8px; padding: 6px 12px; border-radius: 8px; background: color-mix(in srgb, var(--muted) 10%, transparent); font-variant-numeric: tabular-nums; }
+.fw-keys span { font-size: var(--fs-xs); color: var(--muted); }
+.fw-keys b { font-size: var(--fs-base); font-weight: 700; color: var(--fg-strong); white-space: nowrap; }
+.fw-keys small { font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
 .fw-why { min-width: 0; font-size: var(--fs-xs); color: var(--muted); } .fw-why summary { cursor: pointer; width: max-content; }
 .fw-why .fw-act { margin-top: 4px; font-size: var(--fs-sm); overflow-wrap: anywhere; white-space: normal; overflow: visible; }
-@media (max-width: 760px) { .fw-verdict { font-size: 20px; } }
-@media (min-width: 900px) and (min-height: 680px) { .fw-fit .fw-hero { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; } }
+@media (max-width: 760px) { .fw-verdict { font-size: 18px; } }
+@media (min-width: 900px) and (min-height: 680px) { .fw-fit .fw-hero { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; } }
 
 /* 디자인 검수 2026-11-13 — 공통 토큰(trading-tokens.css)으로 판단 카드·레일·엣지·제안 행을 한 모양으로.
    판단 결론 19px/700 · 근거 행은 색 배경 없이 2px 막대 + 12px 라벨 · 칩은 테두리 없는 면 · 탭 알약은 8px 안쪽 모서리 · 전환 160ms. */
@@ -342,3 +351,27 @@
 .fw-tfs button { transition: background-color var(--td-t) var(--ease), color var(--td-t) var(--ease); }
 .fw button:focus-visible, .fw summary:focus-visible, .fw a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .fw-why summary, .fw-stale summary { transition: color var(--td-t) var(--ease); } .fw-why summary:hover, .fw-stale summary:hover { color: var(--fg-strong); }
+
+/* 디자인 검수 2026-11-17 (out/DESIGNER.md) — 이 화면 안에서만: 현재가는 18px 중립색, 차트 2/3 + 레일 1/3(최소 320px),
+   레일은 테두리 없는 목록(라벨 88px · 값 14px · 행 36px), 엣지 첫 신호만 16px/700, 종목 칩 32px, 390 차트 220px · 주기 버튼 44px. */
+.fw-price b, .fw-fit .fw-price b { font-size: 18px; font-weight: 600; letter-spacing: 0; }
+.fw-price.up b, .fw-price.down b { color: var(--fg-strong); }
+.fw-price.up b::after { content: ' ▲'; font-size: var(--fs-xs); color: var(--hub-ok); } .fw-price.down b::after { content: ' ▼'; font-size: var(--fs-xs); color: var(--hub-bad); }
+@media (min-width: 900px) and (min-height: 680px) {
+  .fw-fit .fw-panel > .fw-l2 { grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr); }
+}
+.fw-rail { padding: 4px 0 4px 12px; border: 0; border-left: 1px solid var(--td-line, var(--glass-line)); border-radius: 0; background: transparent; }
+.fw-rail .fw-er { grid-template-columns: 88px minmax(0, 1fr); min-height: 36px; align-items: center; padding: 4px 0; border-left: 0; font-size: var(--fs-sm); }
+.fw-rail .fw-er b { font-size: 12px; font-weight: 500; color: var(--muted); }
+.fw-rail .fw-er span { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.fw-rail .fw-er.pos span { color: var(--hub-ok); } .fw-rail .fw-er.neg span { color: var(--hub-bad); } .fw-rail .fw-er.warn span { color: var(--hub-warn); }
+.fw-edge .fw-er { font-size: var(--fs-sm); }
+.fw-edge li.fw-er:first-child { border-left: 3px solid var(--accent); } .fw-edge li.fw-er:first-child span { font-size: var(--fs-base); font-weight: 700; }
+.fw-chips button, .hub-page.fw-fit .fw-chips button { height: 32px; } .fw-chips button span { font-size: var(--fs-xs); }
+.fw-chips button.on { border: 1.5px solid var(--accent); }
+.fw-est-note + .fw-l3-link { margin-left: 12px; }
+@media (max-width: 760px) {
+  .fw-l2 .fw-chart { height: 220px; }
+  .fw-tfs button { height: 44px; }
+  .fw-panel { gap: 20px; }
+}

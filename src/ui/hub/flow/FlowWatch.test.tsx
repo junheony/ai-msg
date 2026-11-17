@@ -95,23 +95,25 @@ describe('FlowWatch', () => {
   };
   const nearView = (over: Partial<FlowSymbolView> = {}) => { const b = view(); return view({ price: 0.2705, targets: { ...b.targets, candles5: box5() }, ...over }); };
 
-  it('L1 hero: one big conclusion line, one reason line (stance · box · action), 근거 folded — 추정 said once, quietly', async () => {
+  it('L1 hero: status chip + one big conclusion line, one action line, then 박스 · 저항 · 지지 chips — no 추정 badge in the hero', async () => {
     render(<FlowWatch api={apiOf(snap([nearView()]))} />);
     const p = await screen.findByTestId('fw-panel-ARIAUSDT');
     const h = within(p).getByTestId('fw-hero');
+    const main = h.querySelector('.fw-hero-main')!;
+    // the status chip comes before the conclusion
+    expect([...main.children].map((e) => e.getAttribute('data-testid'))).toEqual(['fw-bias', 'fw-verdict']);
+    expect(within(h).getByTestId('fw-bias').textContent).toBe('중립');
     expect(within(h).getByTestId('fw-verdict').textContent).toBe('0.27 지키는지 확인');
-    expect(within(h).getByTestId('fw-hero-label').textContent).toBe('추정');
-    expect(h.querySelectorAll('.fw-est')).toHaveLength(0); // no loud badge in the hero
-    const reason = within(h).getByTestId('fw-reason');
-    expect(within(reason).getByTestId('fw-bias').textContent).toBe('중립');
-    expect(within(reason).getByTestId('fw-box').textContent).toBe('박스 0.255~0.28');
-    expect(within(reason).getByTestId('fw-action').textContent).toContain('관망');
+    expect(within(h).getByTestId('fw-action').textContent).toContain('관망');
+    expect(h.textContent).not.toContain('추정');
     expect(h.textContent).not.toMatch(/0\.1783|0\.3543|롱 우세/);
-    // the levels are in the closed 근거, not repeated as chips next to the box
-    const why = within(h).getByTestId('fw-why');
-    expect(why.hasAttribute('open')).toBe(false);
-    expect(within(why).getByTestId('fw-res').textContent).toContain('0.28'); expect(within(why).getByTestId('fw-sup').textContent).toContain('0.255');
-    expect(h.querySelectorAll('[data-testid="fw-res"], [data-testid="fw-sup"]')).toHaveLength(2);
+    const keys = within(h).getByTestId('fw-keys');
+    expect(within(keys).getByTestId('fw-box').textContent).toBe('박스0.255~0.28');
+    expect(within(keys).getByTestId('fw-res').querySelector('b')!.textContent).toBe('0.28');
+    expect(within(keys).getByTestId('fw-sup').querySelector('b')!.textContent).toBe('0.255');
+    // the folded 근거 only adds what the chips do not say (cost / time) — never the price again
+    const why = within(h).queryByTestId('fw-why');
+    if (why) { expect(why.hasAttribute('open')).toBe(false); expect(why.textContent).not.toMatch(/0\.28\b|0\.255/); }
   });
 
   const VALID = Date.UTC(2026, 10, 11, 17, 40); // 2026-11-12 02:40 KST
@@ -158,7 +160,8 @@ describe('FlowWatch', () => {
     const core = within(p).getByTestId('fw-rail-core');
     for (const id of ['fw-rb-net', 'fw-rb-oi', 'fw-rb-sweep', 'fw-rb-funding', 'fw-rb-wall']) expect(within(core).getByTestId(id)).toBeTruthy();
     expect(within(rail).queryByTestId('fw-rail-more')).toBeNull();
-    expect(within(within(rail.closest('.fw-panel') as HTMLElement).getByTestId('fw-edge')).getByText('72 · 높음')).toBeTruthy(); // 분산은 엣지 칸에 한 번만 (레일에는 없음)
+    // 분산 점수는 청산 · 스윕 탭에 한 번만 — 엣지 · 레일에는 없다
+    expect(within(p).getByTestId('fw-edge').textContent).not.toContain('분산');
     expect(within(rail).queryByTestId('fw-rb-dist')).toBeNull();
     expect(within(rail).getAllByTestId('fw-rb-event').length).toBeLessThanOrEqual(5);
     expect(within(rail).getAllByTestId('fw-rb-event').map((x) => x.textContent).join('|')).toContain('0.2800 돌파');
@@ -171,7 +174,7 @@ describe('FlowWatch', () => {
     const r2 = within(await screen.findByTestId('fw-panel-ARIAUSDT')).getByTestId('fw-rail');
     expect(within(r2).getByTestId('fw-rb-net').textContent).toBe('순매수5분 — · 1시간 —');
     expect(within(r2).getByTestId('fw-rb-sweep').textContent).toBe('스윕±2% 위 — · 아래 —');
-    expect(within(r2).getByTestId('fw-rb-dist').textContent).toBe('분산—');
+    expect(within(r2).queryByTestId('fw-rb-dist')).toBeNull();
   });
 
   it('MM 신호: 펀딩 쏠림·호가 쏠림이 엣지 칸에 오고 변수명은 없다', async () => {
@@ -204,7 +207,8 @@ describe('FlowWatch', () => {
     const e = within(p).getByTestId('fw-edge'); // always visible (not a 상세 tab)
     expect(within(p).queryByTestId('fw-tab-edge')).toBeNull(); expect(e.closest('[role=tabpanel]')).toBeNull();
     const labels = within(e).getAllByTestId('fw-edge-item').map((x) => x.querySelector('b')!.textContent);
-    expect(labels).toEqual(expect.arrayContaining(['벽 취소', 'OI 15분', '큰 체결', '분산 점수', '플로우 약화']));
+    expect(labels).toEqual(expect.arrayContaining(['벽 취소', 'OI 15분', '큰 체결', '플로우 약화']));
+    expect(labels).not.toContain('분산 점수'); // drawn once, in the 청산 · 스윕 tab
     expect(e.querySelector('.fresh')).toBeNull();
     cleanup();
     const quietView = view({
@@ -219,22 +223,26 @@ describe('FlowWatch', () => {
     expect(screen.queryByTestId('fw-tab-edge')).toBeNull(); expect(screen.queryByTestId('fw-edge')).toBeNull();
   });
 
-  it('driver view: every figure is labelled 추정, sweep cost + minutes, liquidation clusters and the distribution score', async () => {
+  it('driver view: estimates carry ≈ (추정 once, beside the tabs), sweep cost + minutes, liquidation clusters and the distribution score', async () => {
     render(<FlowWatch api={apiOf(snap([view()]))} />);
     const p = await screen.findByTestId('fw-panel-ARIAUSDT');
     const d = within(openTab(p, 'driver')).getByTestId('fw-driver');
-    expect(within(d).getByTestId('fw-driver-label').textContent).toBe('추정');
-    expect(d.querySelectorAll('.fw-est')).toHaveLength(1); // once, at the head of the block — not per column or row
+    const shown = d.cloneNode(true) as HTMLElement; shown.querySelector('[data-testid="fw-dnote"]')!.remove(); // the closed note quotes the server's basis
+    expect(shown.textContent).not.toContain('추정'); // said once, beside the tab row
+    expect(within(p).getByTestId('fw-est-note').textContent).toBe('추정치 포함 ⓘ');
     const buy = within(d).getByTestId('fw-sweep-buy').textContent!;
-    expect(buy).toContain('+2%'); expect(buy).toContain('$800.0K'); expect(buy).toContain('2분'); expect(buy).toContain('8분'); expect(buy).toContain('≥ $2.50M');
-    const sell = within(d).getByTestId('fw-sweep-sell'); // flow not selling: no pace at all → the time column is not drawn
-    expect(sell.textContent).not.toContain('걸리는 시간'); expect(sell.textContent).not.toContain('— · —'); expect(sell.classList.contains('no-time')).toBe(true);
-    expect(buy).toContain('걸리는 시간');
+    expect(buy).toContain('+2%'); expect(buy).toContain('≈ $800.0K'); expect(buy).toContain('2분'); expect(buy).toContain('8분'); expect(buy).toContain('≥ $2.50M');
+    expect(buy).not.toContain('≈ ≥'); // a cost past the visible book is `≥`, not `≈ ≥`
+    const sell = within(d).getByTestId('fw-sweep-sell'); // flow not selling: no pace → its rows show — in the shared time column
+    expect(sell.textContent).not.toContain('— · —');
+    expect(within(d).getByTestId('fw-sweep').textContent).toContain('걸리는 시간');
     expect(buy).not.toContain('+2.0%'); // `+2%` is its own distance: no `+2% +2.0%`
-    expect(within(d).getByTestId('fw-liq').textContent).toMatch(/\$1\.20M/);
+    expect(within(d).getByTestId('fw-liq').textContent).toMatch(/≈ \$1\.20M/);
     const dist = within(d).getByTestId('fw-dist').textContent!;
     expect(dist).toContain('72'); expect(dist).toContain('90%');
     expect(d.textContent).not.toMatch(/RSI|이동평균|MA\s?크로스/);
+    // how it was estimated is folded, closed by default
+    expect(within(d).getByTestId('fw-dnote').hasAttribute('open')).toBe(false);
   });
 
   it('no events → no events tab and no empty-state text', async () => {
@@ -427,7 +435,7 @@ describe('FlowWatch legibility', () => {
       },
       liq: { basis: '최근 24시간 OI 증가분으로 어림',
         shorts: [0.003958, 0.004083, 0.004637].map((p, i) => ({ side: 'short' as const, price: p, lo: p * 0.99, hi: p * 1.01, dist: p / 0.003581 - 1, notional: [6_810_000, 8_800_000, 6_850_000][i]! })),
-        longs: [0.003389, 0.003179, 0.002953].map((p, i) => ({ side: 'long' as const, price: p, lo: p * 0.99, hi: p * 1.01, dist: p / 0.003581 - 1, notional: [12_540_000, 29_460_000, 20_870_000][i]! })) },
+        longs: [0.003389, 0.003179, 0.003050, 0.002953].map((p, i) => ({ side: 'long' as const, price: p, lo: p * 0.99, hi: p * 1.01, dist: p / 0.003581 - 1, notional: [12_540_000, 29_460_000, 4_100_000, 20_870_000][i]! })) },
     } });
   };
 
@@ -435,7 +443,7 @@ describe('FlowWatch legibility', () => {
     render(<FlowWatch api={apiOf(snap([longView()]))} />);
     const d = within(openTab(await screen.findByTestId('fw-panel-ARIAUSDT'), 'driver')).getByTestId('fw-driver');
     const tables = d.querySelectorAll('table.fw-dt');
-    expect(tables).toHaveLength(3); // 스윕 ↑ · 스윕 ↓ · 청산 밀집
+    expect(tables).toHaveLength(2); // 스윕 사다리 (↑ · ↓) · 청산 사다리 — two columns, side by side when wide
     for (const td of d.querySelectorAll('td')) {
       if (td.classList.contains('lb')) continue; // the 구간 label (`저항 0.003608 +0.8%`) may wrap; it has no neighbour on its left
       expect(td.classList.contains('n')).toBe(true);
@@ -444,19 +452,29 @@ describe('FlowWatch legibility', () => {
     }
     // the liquidation ladder: one row per cluster, shorts (above) then longs (below), each with price · distance · size
     const liq = within(d).getByTestId('fw-liq');
-    const rows = liq.querySelectorAll('tbody tr:not(.grp)');
-    expect(rows).toHaveLength(6);
-    for (const r of rows) expect(r.querySelectorAll('td.n')).toHaveLength(3);
-    expect(liq.textContent).toContain('$29.46M');
+    const rows = () => [...liq.querySelectorAll('tbody tr:not(.grp)')];
+    expect(rows()).toHaveLength(6); // the 3 biggest per side; the 4th long (≈ $4.10M) waits behind 「전체 보기」
+    for (const r of rows()) expect(r.querySelectorAll('td.n')).toHaveLength(3);
+    expect([...rows()[0]!.querySelectorAll('td')].map((c) => c.className)).toEqual(['n px', 'n strong', 'n sub']); // 가격 · 규모 · 거리
+    expect(liq.textContent).toContain('≈ $29.46M'); expect(liq.textContent).not.toContain('$4.10M');
     expect([...liq.querySelectorAll('.grp th')].map((x) => x.textContent)).toEqual(['숏 청산 · 위', '롱 청산 · 아래']);
+    const more = within(liq).getByTestId('fw-liq-more');
+    expect(more.textContent).toBe('전체 보기 · 1개 더');
+    fireEvent.click(more);
+    expect(rows()).toHaveLength(7); expect(liq.textContent).toContain('≈ $4.10M');
+    // still a price ladder after unfolding: highest first within each side
+    const longPx = rows().slice(3).map((r) => Number(r.querySelector('td')!.textContent));
+    expect(longPx).toEqual([...longPx].sort((a, b) => b - a));
+    expect(more.textContent).toBe('접기');
   });
 
-  it('추정 appears once per section (hero + driver head), not per column or row', async () => {
+  it('추정 is said once on the whole panel (「추정치 포함」 beside the tabs), never per section, column or row', async () => {
     render(<FlowWatch api={apiOf(snap([longView()]))} />);
     const p = await screen.findByTestId('fw-panel-ARIAUSDT');
     openTab(p, 'driver');
-    expect(within(p).getAllByTestId('fw-driver-label')).toHaveLength(1);
-    expect(p.querySelectorAll('.fw-est')).toHaveLength(1);
+    const shown = p.cloneNode(true) as HTMLElement; shown.querySelector('[data-testid="fw-dnote"]')?.remove(); // closed by default
+    expect(shown.textContent!.match(/추정/g)).toHaveLength(1);
+    expect(within(p).getByTestId('fw-est-note').getAttribute('title')).toContain('확정 아님');
     expect(within(p).queryAllByRole('tab').map((t) => t.textContent).join(' ')).not.toContain('추정');
   });
 

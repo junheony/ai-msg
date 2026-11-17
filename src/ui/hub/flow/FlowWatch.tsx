@@ -5,12 +5,12 @@
  * thing it can change is the watch list: symbols, levels and the 5분 순매수 threshold (saved server-side, POST + CSRF).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DRIVER_LABEL, FLOW_MAX_SYMBOLS, type FlowConfig, type FlowSnapshot, type FlowSweepSide, type FlowSweepStep, type FlowSymbolCfg, type FlowSymbolView } from '../../../shared/flow-types';
+import { FLOW_MAX_SYMBOLS, type FlowConfig, type FlowSnapshot, type FlowSweepStep, type FlowSymbolCfg, type FlowSymbolView } from '../../../shared/flow-types';
 import { readReplayPrefs } from '../replay/history';
 import { FLOW_POLL_MS, liveFlowApi, type FlowApi } from './api';
 import { age, buyShare, dedupRepeats, eventKey, clock, depthScale, DISTRIBUTION_LABEL, DISTRIBUTION_TONE, EVENT_LABEL, eventText, eventTone, evictCandidate, fundingNote, imbalance, levelRows, minutesText, partText, sweepCostText, levelsText, OI_KIND_LABEL, OI_KIND_TONE, parseAmount, parseLevels, pct, price, qty, searchUniverse, SPOT_FLAG_LABEL, SPOT_FLAG_TONE, tone, until, usd, usdt, WALL_STATE_LABEL, wallEventText, wallSideLabel } from './flowModel';
 import { mmEdgeItems, pushSkew, type MmEdgeItem, type SkewPoint } from './mmEdge';
-import { buildVerdict, edgeItems, freshKeys, WIN_KO, type EdgeItem, type LevelRef } from './flowVerdict';
+import { buildVerdict, edgeItems, freshKeys, levelText, WIN_KO, type EdgeItem, type LevelRef } from './flowVerdict';
 import { FlowRail } from './FlowRail';
 import { ProposalCards } from './ProposalCards';
 import { readTf, saveTf, TargetChart, TFS, type Tf } from './TargetChart';
@@ -191,40 +191,24 @@ function LargeBlock({ v }: { v: FlowSymbolView }) {
 
 /** A step with no pace at all (`— · —`) has no time to show; when no step has one the whole column is left out. */
 const hasPace = (st: FlowSweepStep): boolean => st.minutes.m5 !== null || st.minutes.m15 !== null;
-/** A real table: the browser sizes the columns to their content, so a number never runs into the next column. Numbers sit right, in fixed-width digits. */
-function SweepTable({ side, title }: { side: FlowSweepSide; title: string }) {
-  const timed = side.steps.some(hasPace);
+/** An estimate reads `≈ $700K`; a cost that ran past the visible book stays `≥ $1.2M`. */
+const approx = (st: FlowSweepStep): string => (st.cost === null || st.truncated ? sweepCostText(st) : `≈ ${sweepCostText(st)}`);
+/** Both sweep directions as one ladder (위로 then 아래로), the same shape as the liquidation table beside it. A real table:
+ * the browser sizes the columns to their content, so a number never runs into the next column. Numbers sit right, in fixed-width digits. */
+function SweepTable({ sweep }: { sweep: NonNullable<FlowSymbolView['driver']['sweep']> }) {
+  const sides = [sweep.up, sweep.down], timed = sides.some((sd) => sd.steps.some(hasPace)), cols = timed ? 3 : 2;
   return (
-    <table className={`fw-dt fw-sweep${timed ? '' : ' no-time'}`} aria-label={title} data-testid={`fw-sweep-${side.side}`}>
-      <thead><tr><th scope="col">구간</th><th scope="col" className="n">필요 금액</th>{timed && <th scope="col" className="n" title="최근 5분 · 15분 테이커 순흐름 속도로 걸리는 시간 · 반대로 흐르면 —">걸리는 시간</th>}</tr></thead>
-      <tbody>
-        {side.steps.map((st) => (
-          <tr key={st.key}>
-            {/* `+2%` already is the distance; only a named level adds its own */}
-            <td className="lb">{st.label}{st.key === 'level' && <small>{pct(st.dist, 1)}</small>}</td>
-            <td className="n strong">{sweepCostText(st)}</td>
-            {timed && <td className="n sub">{hasPace(st) ? `${minutesText(st.minutes.m5)} · ${minutesText(st.minutes.m15)}` : '—'}</td>}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-/** Liquidation guesses as one price ladder: short liquidations above the price (highest first), then long ones below. */
-function LiqTable({ liq }: { liq: NonNullable<FlowSymbolView['driver']['liq']> }) {
-  const groups = ([['short', '숏 청산 · 위', liq.shorts], ['long', '롱 청산 · 아래', liq.longs]] as const).filter(([, , list]) => list.length > 0);
-  return (
-    <table className="fw-dt fw-liq" aria-label="청산 밀집 추정">
-      <thead><tr><th scope="col" className="n">가격</th><th scope="col" className="n">거리</th><th scope="col" className="n">규모</th></tr></thead>
-      {groups.map(([sd, name, list]) => (
-        <tbody key={sd}>
-          <tr className="grp"><th scope="rowgroup" colSpan={3} className={sd === 'short' ? 'pos' : 'neg'}>{name}</th></tr>
-          {[...list].sort((a, b) => b.price - a.price).map((c) => (
-            <tr key={`${c.side}${c.lo}`} title={`${price(c.lo)}–${price(c.hi)}`}>
-              <td className="n px">{price(c.price)}</td>
-              <td className="n sub">{pct(c.dist, 1)}</td>
-              <td className="n strong">{usd(c.notional)}</td>
+    <table className={`fw-dt fw-sweep${timed ? '' : ' no-time'}`} aria-label="스윕 비용">
+      <thead><tr><th scope="col">구간</th><th scope="col" className="n c-cost">필요 금액</th>{timed && <th scope="col" className="n c-time" title="최근 5분 · 15분 테이커 순흐름 속도로 걸리는 시간 · 반대로 흐르면 —">걸리는 시간</th>}</tr></thead>
+      {sides.map((side) => (
+        <tbody key={side.side} data-testid={`fw-sweep-${side.side}`}>
+          <tr className="grp"><th scope="rowgroup" colSpan={cols}>{side.side === 'buy' ? '↑ 위로 밀 때' : '↓ 아래로 밀 때'}</th></tr>
+          {side.steps.map((st) => (
+            <tr key={st.key}>
+              {/* `+2%` already is the distance; only a named level adds its own */}
+              <td className="lb">{st.label}{st.key === 'level' && <small>{pct(st.dist, 1)}</small>}</td>
+              <td className="n strong">{approx(st)}</td>
+              {timed && <td className="n sub">{hasPace(st) ? `${minutesText(st.minutes.m5)} · ${minutesText(st.minutes.m15)}` : '—'}</td>}
             </tr>
           ))}
         </tbody>
@@ -233,68 +217,103 @@ function LiqTable({ liq }: { liq: NonNullable<FlowSymbolView['driver']['liq']> }
   );
 }
 
+/** Rows a liquidation side shows before 「전체 보기」: the biggest ones, still listed in price order. */
+export const LIQ_TOP = 3;
+type LiqCluster = NonNullable<FlowSymbolView['driver']['liq']>['shorts'][number];
+const topLiq = (list: readonly LiqCluster[], all: boolean): LiqCluster[] => (all ? [...list] : [...list].sort((a, b) => b.notional - a.notional).slice(0, LIQ_TOP)).sort((a, b) => b.price - a.price);
+/** Liquidation guesses as one price ladder: short liquidations above the price (highest first), then long ones below. */
+function LiqTable({ liq }: { liq: NonNullable<FlowSymbolView['driver']['liq']> }) {
+  const [all, setAll] = useState(false);
+  const groups = ([['short', '숏 청산 · 위', liq.shorts], ['long', '롱 청산 · 아래', liq.longs]] as const).filter(([, , list]) => list.length > 0);
+  const hidden = groups.reduce((n, [, , list]) => n + Math.max(0, list.length - LIQ_TOP), 0);
+  return (
+    <>
+      <table className="fw-dt fw-liq" aria-label="청산 밀집">
+        <thead><tr><th scope="col" className="n c-px">가격</th><th scope="col" className="n c-usd">규모</th><th scope="col" className="n c-pct">거리</th></tr></thead>
+        {groups.map(([sd, name, list]) => (
+          <tbody key={sd}>
+            <tr className="grp"><th scope="rowgroup" colSpan={3} className={sd === 'short' ? 'pos' : 'neg'}>{name}</th></tr>
+            {topLiq(list, all).map((c) => (
+              <tr key={`${c.side}${c.lo}`} title={`${price(c.lo)}–${price(c.hi)}`}>
+                <td className="n px">{price(c.price)}</td>
+                <td className="n strong">≈ {usd(c.notional)}</td>
+                <td className="n sub">{pct(c.dist, 1)}</td>
+              </tr>
+            ))}
+          </tbody>
+        ))}
+      </table>
+      {hidden > 0 && <button type="button" className="fw-more" aria-expanded={all} onClick={() => setAll((x) => !x)} data-testid="fw-liq-more">{all ? '접기' : `전체 보기 · ${hidden}개 더`}</button>}
+    </>
+  );
+}
+
 /** Does the driver view have anything to show? (sweep tables, a liquidation guess, or a readable distribution score.) */
 const hasDriver = (v: FlowSymbolView): boolean => v.driver.sweep !== null || v.driver.liq !== null || v.driver.distribution.score !== null;
+const EST_NOTE = '청산 · 스윕 값과 일부 엣지 신호는 보이는 호가 · OI · 체결로 어림한 값이에요. 확정 아님';
 
-/** 추정 is said once, at the head of the block — never per column or per row. */
+/** 추정 is said once, beside the tabs (「추정치 포함」) — here the estimates only carry `≈`; how they were made is folded at the bottom. */
 function DriverBlock({ v }: { v: FlowSymbolView }) {
   const d = v.driver, dist = d.distribution;
   if (!hasDriver(v)) return null;
   return (
-    <section className="fw-blk a-driver" aria-label="청산 · 스윕 (추정)" data-testid="fw-driver">
-      <p className="fw-dhead"><span className="fw-est" data-testid="fw-driver-label">{d.label}</span>보이는 호가 · OI · 체결로 어림한 값이에요. 확정 아님</p>
+    <section className="fw-blk a-driver" aria-label="청산 · 스윕" data-testid="fw-driver">
       {dist.score !== null && (
         <p className="fw-dline" data-testid="fw-dist">
-          <span className="k">분산 점수</span><b className={DISTRIBUTION_TONE[dist.level]}>{dist.score}</b><span className={DISTRIBUTION_TONE[dist.level]}>{DISTRIBUTION_LABEL[dist.level]}</span>
+          <span className="k">분산 점수</span><b className={DISTRIBUTION_TONE[dist.level]}>{dist.score}</b><span className={`fw-tag ${DISTRIBUTION_TONE[dist.level]}`}>{DISTRIBUTION_LABEL[dist.level]}</span>
           <span className="sub">고점 부근 큰 매도 비중 {partText(dist.parts.largeSell)} · 고점 대비 OI 감소 {partText(dist.parts.oiDrop)}</span>
         </p>
       )}
       <div className="fw-driver">
-        {d.sweep && (
-          <>
-            <div className="fw-dcol"><h5>스윕 비용 ↑ <small>위로 밀 때</small></h5><SweepTable side={d.sweep.up} title="스윕 비용 위로" /></div>
-            <div className="fw-dcol"><h5>스윕 비용 ↓ <small>아래로 밀 때</small></h5><SweepTable side={d.sweep.down} title="스윕 비용 아래로" /></div>
-          </>
-        )}
+        {d.sweep && <div className="fw-dcol" data-testid="fw-sweep"><h5>스윕 비용 <small>이 가격까지 밀려면</small></h5><SweepTable sweep={d.sweep} /></div>}
         {d.liq && (
           <div className="fw-dcol" data-testid="fw-liq">
-            <h5>청산 밀집</h5>
+            <h5>청산 밀집 <small>큰 것부터 {LIQ_TOP}개씩</small></h5>
             {d.liq.shorts.length + d.liq.longs.length > 0 ? <LiqTable liq={d.liq} /> : <div className="fw-none">자료 없음</div>}
           </div>
         )}
       </div>
-      <div className="fw-dnote">{d.sweep && <span>걸리는 시간은 최근 5분 · 15분 순매수 속도 기준이에요. 반대로 흐르면 —</span>}{d.liq && <span>{d.liq.basis}</span>}</div>
+      <details className="fw-dnote" data-testid="fw-dnote">
+        <summary>ⓘ 어떻게 어림했나</summary>
+        <p>{EST_NOTE}</p>
+        {d.sweep && <p>걸리는 시간은 최근 5분 · 15분 순매수 속도 기준이에요. 반대로 흐르면 —</p>}
+        {d.liq && <p>{d.liq.basis}</p>}
+      </details>
     </section>
   );
 }
 
-/** `저항 0.2895 +1.8% · 스윕 $700K · 현재 플로우로 7분` — the cost / minutes parts only when there is something to say. */
-function levelDetail(r: LevelRef): string {
-  const name = r.side === 'up' ? '저항' : '지지', pace = r.minutes === null ? null : minutesText(r.minutes);
-  const tail = [r.cost === null ? null : `스윕 ${r.truncated ? '≥ ' : ''}${usd(r.cost)}`, pace ? `현재 플로우로 ${pace}` : null].filter(Boolean).join(' · ');
-  return `${name} ${price(r.price)} ${pct(r.dist, 1)}${tail ? ` · ${tail}` : ''}`;
+/** What the folded 근거 adds to a key chip: `스윕 ≈ $700K · 현재 플로우로 7분` — the price itself is already on the chip. */
+function levelTail(r: LevelRef): string | null {
+  const pace = r.minutes === null ? null : minutesText(r.minutes);
+  const tail = [r.cost === null ? null : `스윕 ${r.truncated ? '≥ ' : '≈ '}${usd(r.cost)}`, pace ? `현재 플로우로 ${pace}` : null].filter(Boolean).join(' · ');
+  return tail ? `${r.side === 'up' ? '저항' : '지지'}까지 ${tail}` : null;
 }
 
-/** L1 — the conclusion as one big line, one reason line under it (where price sits in the box · what to do), and the
- * resistance / support detail folded under 근거. 추정 is said once, quietly, at the end of the headline. */
+/** L1 — status chip + the conclusion (prices in the box's own short form, so 박스 0.255~0.28 and 지지 0.255 read alike) as one big line, one reason line under it, then three key numbers (박스 · 저항 · 지지).
+ * What it costs to reach 저항 / 지지 is folded under 근거. */
 function Hero({ v }: { v: FlowSymbolView }) {
   const k = buildVerdict(v);
+  const tails = [k.resistance && levelTail(k.resistance), k.support && levelTail(k.support)].filter((x): x is string => !!x);
+  const key = (id: string, label: string, r: LevelRef) => <li data-testid={id}><span>{label}</span><b>{levelText(r.price)}</b><small>{pct(r.dist, 1)}</small></li>;
   return (
-    <section className="fw-hero" aria-label="한 줄 판정 (추정)" data-testid="fw-hero">
+    <section className="fw-hero" aria-label="한 줄 판정" data-testid="fw-hero">
       <div className="fw-hero-main">
-        <span className="fw-verdict" data-testid="fw-verdict">{k.sentence}</span>
-        <span className="fw-est-q" data-testid="fw-hero-label" title="보이는 호가 · OI · 체결로 어림한 값 — 확정 아님">{DRIVER_LABEL}</span>
-      </div>
-      <p className="fw-reason" data-testid="fw-reason">
         <b className={`fw-bias ${k.tone}`} data-testid="fw-bias">{k.badge}</b>
-        {k.boxText && <span data-testid="fw-box">박스 {k.boxText}</span>}
-        <span data-testid="fw-action">{k.action}</span>
-      </p>
-      {(k.resistance || k.support) && (
+        <span className="fw-verdict" data-testid="fw-verdict">{k.sentence}</span>
+      </div>
+      <p className="fw-reason" data-testid="fw-reason"><span data-testid="fw-action">{k.action}</span></p>
+      {(k.boxText || k.resistance || k.support) && (
+        <ul className="fw-keys" aria-label="핵심 가격" data-testid="fw-keys">
+          {k.boxText && <li data-testid="fw-box"><span>박스</span><b>{k.boxText}</b></li>}
+          {k.resistance && key('fw-res', '저항', k.resistance)}
+          {k.support && key('fw-sup', '지지', k.support)}
+        </ul>
+      )}
+      {tails.length > 0 && (
         <details className="fw-why" data-testid="fw-why">
           <summary>근거</summary>
-          {k.resistance && <div className="fw-act" data-testid="fw-res">{levelDetail(k.resistance)}</div>}
-          {k.support && <div className="fw-act" data-testid="fw-sup">{levelDetail(k.support)}</div>}
+          {tails.map((x) => <div className="fw-act" key={x}>{x}</div>)}
         </details>
       )}
     </section>
@@ -332,7 +351,8 @@ function Panel({ v, now, proposals, onSave, onRemove, canRemove, candleColors }:
   // MM 신호 (큰 체결 이후 가격 · 호가 쏠림 · 펀딩 압력): 호가 쏠림 변화율은 화면이 열려 있는 동안만 쌓은 기록으로 낸다.
   const skewHist = useRef<SkewPoint[]>([]);
   skewHist.current = pushSkew(skewHist.current, v, now);
-  const edge = useMemo(() => edgeItems(v, now), [v, now]);
+  // the distribution score is drawn once, in the 청산 · 스윕 tab (the verdict line already says 「분산 주의」)
+  const edge = useMemo(() => edgeItems(v, now).filter((e) => e.key !== 'dist'), [v, now]);
   const mm = useMemo(() => mmEdgeItems(v, now, skewHist.current), [v, now]);
   const seen = useRef<Map<string, string> | null>(null);
   const fresh = freshKeys(edge, seen.current);
@@ -385,7 +405,8 @@ function Panel({ v, now, proposals, onSave, onRemove, canRemove, candleColors }:
             {tabs.map(([k, label]) => (
               <button key={k} type="button" role="tab" aria-selected={active === k} aria-expanded={active === k} className={active === k ? 'on' : ''} onClick={() => setTab(active === k ? null : k)} data-testid={`fw-tab-${k}`}>{label}</button>
             ))}
-            <a className="fw-l3-link" href="#teardown" title="운전 역분해 — 최근 펌프 사례 연구 (읽기 전용)" data-testid="fw-casestudy">케이스 스터디</a>
+            <span className="fw-est-note" title={EST_NOTE} data-testid="fw-est-note">추정치 포함 ⓘ</span>
+            <a className="fw-l3-link" href="#teardown" title="운전 역분해 — 최근 펌프 사례 연구 (읽기 전용)" data-testid="fw-casestudy">케이스 스터디 →</a>
           </div>
           {active && (
             <div className="fw-l3-body" role="tabpanel" data-testid={`fw-tabpanel-${active}`}>

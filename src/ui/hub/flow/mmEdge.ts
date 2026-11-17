@@ -56,7 +56,7 @@ export function mmEdgeItems(v: FlowSymbolView, now: number, skewHistory: readonl
       key: 'mm-markout', sig: done === 0 ? 'wait' : `${m.informed}/${m.liquidation}`,
       tone: done === 0 ? '' : m.informed > m.liquidation ? 'pos' : m.liquidation > 0 ? 'warn' : '',
       label: '체결 뒤',
-      text: done === 0 ? '집계 중 (1분·5분 뒤 가격 대기)' : `${m.total}건 이어짐 ${m.informed} · 되돌림 ${m.liquidation}${m.pending > 0 ? ` · 집계 중 ${m.pending}` : ''} (추정)`,
+      text: done === 0 ? '집계 중 (1분·5분 뒤 가격 대기)' : `${m.total}건 이어짐 ${m.informed} · 되돌림 ${m.liquidation}${m.pending > 0 ? ` · 집계 중 ${m.pending}` : ''}`,
     });
   }
   const skew = skewOf(v);
@@ -69,7 +69,7 @@ export function mmEdgeItems(v: FlowSymbolView, now: number, skewHistory: readonl
   const f = v.fundingView;
   if (f.rate !== null) {
     const p = fundingPressure({ fundingRate: f.rate, premiumPct: f.premium === null ? null : f.premium * 100, oiChangePct: v.oi.change1h });
-    if (p.label) out.push({ key: 'mm-funding', sig: p.dir, tone: 'warn', label: '펀딩', text: `${p.label} · 세기 ${Math.round(p.strength * 100)}% (추정)` });
+    if (p.label) out.push({ key: 'mm-funding', sig: p.dir, tone: 'warn', label: '펀딩', text: `${p.label} · 세기 ≈ ${Math.round(p.strength * 100)}%` }); // 추정 is said once, beside the 상세 tabs
   }
   return out;
 }

@@ -21,7 +21,7 @@ describe('mmEdge', () => {
     const m = markoutSummary(old, NOW)!;
     expect(m).toMatchObject({ total: 1, informed: 1, pending: 0 });
     expect(mmEdgeItems(old, NOW)[0]!.text).toContain('이어짐 1');
-    expect(mmEdgeItems(old, NOW)[0]!.text).toContain('추정');
+    expect(mmEdgeItems(old, NOW)[0]!.text).not.toContain('추정'); // said once on the panel (「추정치 포함」), not per row
   });
   it('호가 쏠림은 15% 이상일 때만, 변화율은 기록이 있을 때만', () => {
     const band = (bid: number, ask: number) => [{ pct: 0.01, bid, ask, bidQty: 0, askQty: 0, truncated: false }];

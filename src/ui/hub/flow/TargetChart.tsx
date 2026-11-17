@@ -120,7 +120,7 @@ export function TargetChart({ targets, candleColors, tf = DEFAULT_TF, height = 3
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: theme.bg }, textColor: theme.muted, ...chartText(theme), attributionLogo: false },
       grid: { vertLines: { color: theme.grid }, horzLines: { color: theme.grid } },
-      rightPriceScale: { borderColor: theme.border, scaleMargins: { top: 0.08, bottom: 0.08 }, minimumWidth: 64 },
+      rightPriceScale: { borderColor: theme.border, scaleMargins: { top: 0.08, bottom: 0.08 }, minimumWidth: 72 },
       timeScale: { borderColor: theme.border, timeVisible: true, secondsVisible: false, rightOffset: 5, minBarSpacing: 1 },
       localization: { locale: 'ko-KR' },
       crosshair: { mode: CrosshairMode.Normal },
@@ -144,7 +144,7 @@ export function TargetChart({ targets, candleColors, tf = DEFAULT_TF, height = 3
     const rankOf = (b: BandSpec) => (b.id === 'entry' || b.id === 'stop' ? 0 : b.cls.startsWith('r') ? 1 : 2);
     const lines = specs.filter((b) => axisFor.has(b.id)).map((b) => ({ b, rank: rankOf(b), title: axisFor.get(b.id)!, shown: '' as string | null, line: candle.createPriceLine({
       price: (b.lo + b.hi) / 2, color: b.cls.startsWith('stop') ? theme.down : b.cls.startsWith('r') || b.cls.startsWith('entry') ? theme.up : theme.muted,
-      lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: axisFor.get(b.id)!,
+      lineWidth: 1, lineStyle: rankOf(b) === 2 ? LineStyle.Dashed : LineStyle.Dotted, axisLabelVisible: true, title: axisFor.get(b.id)!,
     }) }));
     // labels that would print over each other (or over the live price) are merged / hidden at every zoom
     const placeLabels = (plotH: number) => {

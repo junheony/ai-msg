@@ -1,13 +1,13 @@
 /**
  * (hotfix4: rows are now edge-style 「라벨 + 한 줄 요약」 — see the `fw-er` rules in flow.css; the older notes below describe the former grid.)
  * L2 rail — always drawn beside the chart (never hidden). Large core figures: taker net 5m/1h, OI change + reading, sweep cost up / down
- * to the nearest level, nearest walls, funding; then the last events in their own scroll. Everything else (1m net, OI 15m, premium,
+ * to the nearest level, nearest walls, funding (the distribution score lives only in the 청산 · 스윕 tab); then the last events in their own scroll. Everything else (1m net, OI 15m, premium,
  * distribution score, ±1/2/5 % depth, sweep ±5 %, big trades) sits in a folded 「더 보기」 whose key numbers stay in the core.
  * One line per figure, no wrapping, fixed-width number columns; what is not readable yet is `—`. Type sizes come from the shared --fs-* tokens (flow.css).
  */
 import { EDGE_WALL_MS, type EdgeItem } from './flowVerdict';
 import type { FlowSymbolView, FlowSweepStep } from '../../../shared/flow-types';
-import { clock, dedupRepeats, eventKey, DISTRIBUTION_LABEL, DISTRIBUTION_TONE, EVENT_LABEL, eventText, eventTone, fundingNote, OI_KIND_LABEL, OI_KIND_TONE, pct, price, sweepCostText, tone, usdt, wallEventText, wallSideLabel } from './flowModel';
+import { clock, dedupRepeats, eventKey, EVENT_LABEL, eventText, eventTone, fundingNote, OI_KIND_LABEL, OI_KIND_TONE, pct, price, sweepCostText, tone, usdt, wallEventText, wallSideLabel } from './flowModel';
 
 type Tn = 'pos' | 'neg' | 'warn' | '';
 /** Short forms for the narrow OI column (the full word is the cell's tooltip). */
@@ -19,7 +19,7 @@ const step = (v: FlowSymbolView, side: 'up' | 'down', key: FlowSweepStep['key'])
 const cost = (s: FlowSweepStep | null): string => (s ? sweepCostText(s) : '—');
 
 export function FlowRail({ v, edge = [], now = Date.now() }: { v: FlowSymbolView; edge?: readonly EdgeItem[]; now?: number }) {
-  const w = v.windows, f = v.fundingView, d = v.driver.distribution, wk = v.targets.weakness;
+  const w = v.windows, f = v.fundingView, wk = v.targets.weakness;
   const oiRow = (win: '5m' | '15m' | '1h') => v.oiPrice.find((r) => r.window === win) ?? null;
   const nearest = (side: 'ask' | 'bid') => v.walls.filter((x) => x.side === side).sort((a, b) => Math.abs(a.dist) - Math.abs(b.dist))[0] ?? null;
   const events = dedupRepeats([
@@ -44,7 +44,6 @@ export function FlowRail({ v, edge = [], now = Date.now() }: { v: FlowSymbolView
         {row('fw-rb-sweep', '스윕', sweepT('p2'), '', `${sweepT('p5')} (추정)`)}
         {row('fw-rb-funding', '펀딩', `${pct(v.funding.rate, 4)} · 프리미엄 ${pct(f.premium, 3)}`, tone(v.funding.rate), fundingNote(f) || undefined)}
         {row('fw-rb-wall', '가까운 벽', noWall ? '근처 벽 없음' : `위 ${wallText('ask')} · 아래 ${wallText('bid')}`)}
-        {!inEdge('dist') && row('fw-rb-dist', '분산', d.score === null ? '—' : `${d.score} · ${DISTRIBUTION_LABEL[d.level]}`, DISTRIBUTION_TONE[d.level] as Tn, '추정')}
         {wk.active && !inEdge('weak') && row('fw-rb-weak', '약화', `${wk.dir === 'long' ? '롱' : '숏'} ${wk.score}/3${v.targets.zone ? ` · 익절 ${price(v.targets.zone.lo)}–${price(v.targets.zone.hi)}` : ''}`, 'warn')}
       </ul>
       {events.length > 0 && <section className="fw-rb" data-testid="fw-rb-events" aria-label="최근 이벤트">
