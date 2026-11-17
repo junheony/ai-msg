@@ -381,7 +381,8 @@
 @media (max-width: 760px) {
   .fw-l2 .fw-chart { height: 220px !important; min-height: 0; }
   .fw-sweep .c-cost, .fw-sweep .c-time { width: auto; }
-  .fw-sweep td.sub { white-space: normal; }
+  .fw-sweep td.sub, .fw-sweep th { white-space: normal; }
+  .fw-dt .lb small { display: block; margin: 2px 0 0; }
   .fw-tfs button { height: 44px; }
   .fw-panel { gap: 20px; }
 }
