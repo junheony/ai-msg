@@ -370,8 +370,18 @@
 .fw-chips button, .hub-page.fw-fit .fw-chips button { height: 32px; } .fw-chips button span { font-size: var(--fs-xs); }
 .fw-chips button.on { border: 1.5px solid var(--accent); }
 .fw-est-note + .fw-l3-link { margin-left: 12px; }
+/* 표 칸은 최대 560px — 넓은 화면에서 숫자 열이 멀리 흩어지지 않게. 구간 이름은 숫자 가운데서 끊지 않고 띄어쓰기에서만 줄바꿈. */
+.fw-dcol { max-width: 560px; }
+.fw-dt .lb { overflow-wrap: normal; word-break: keep-all; }
+/* 한 화면 모드에서 상세를 열어도 차트는 300px 밑으로 줄지 않는다 — 넘치는 만큼은 패널 안에서 스크롤 */
+@media (min-width: 900px) and (min-height: 680px) {
+  .fw-fit .fw-panel { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .fw-fit .fw-panel > .fw-l2 { min-height: 300px; }
+}
 @media (max-width: 760px) {
-  .fw-l2 .fw-chart { height: 220px; }
+  .fw-l2 .fw-chart { height: 220px !important; min-height: 0; }
+  .fw-sweep .c-cost, .fw-sweep .c-time { width: auto; }
+  .fw-sweep td.sub { white-space: normal; }
   .fw-tfs button { height: 44px; }
   .fw-panel { gap: 20px; }
 }
