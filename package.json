@@ -40,6 +40,7 @@
     "restart": "bash scripts/restart.sh",
     "guest:token": "tsx scripts/guest-token.ts",
     "screen:verify": "tsx scripts/screen-verify.ts",
+    "test:design": "tsx scripts/design-lint.ts",
     "deploy:request": "tsx scripts/msg-deploy.ts request",
     "deploy:status": "tsx scripts/msg-deploy.ts status",
     "studio:preview": "tsx scripts/studio-preview.ts",

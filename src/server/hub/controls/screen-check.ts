@@ -214,6 +214,9 @@ export const touchesScreen = (brief: string): boolean => SCREEN_WORK_RE.test(bri
 export function screenFooter(jobDir: string, home: string): string[] {
   const j = jobDir.startsWith(home + path.sep) ? `~/${jobDir.slice(home.length + 1)}` : jobDir;
   return [
+    '- 디자인 린트 (화면 작업이면 자동, 샷을 디자이너 검수에 보내기 전에): 마지막 커밋을 빌드한 뒤',
+    `  \`npm run test:design -- --tabs <바꾼 탭> --out ${j}/design-lint\` (허브 탭, 이 체크아웃의 dist/ui 를 빈 포트에 띄워 허브 자료는 읽기만) 또는 \`--url <화면 주소>\` 를 돌린다. 390·1440 에서 12px 미만 글자, 칩 줄바꿈, 시간·숫자 열 고정 폭, 가로 넘침, 개발자 글자, NaN·빈 칸, 빈 패널, 390 누르는 곳 44px, 표 칸 한 줄을 실측한다.`,
+    `  종료 코드 1이면 바꾼 화면의 위반부터 고친다. \`${j}/design-lint/violations.json\` 이 디자이너 점검표의 측정 항목(12px·넘침·개발자 글자·빈 패널·44px·셀 한 줄)의 근거다 — 샷만 보고 통과로 적지 않는다. REPORT 에 \`디자인 린트: 위반 <n>건\` 줄을 적는다.`,
     '- 화면 자가검증 (화면을 바꾸는 작업이라 자동으로 붙음): 끝내기 전에 마지막 커밋을 빌드해 실데이터로 띄운 뒤',
     `  \`npm run screen:verify -- --url <화면 주소> [--url …] --out ${j}/shots --tag <커밋 해시 앞 7자리>\` 를 돌린다. 1440·390 으로 찍어 가로 넘침·글자 겹침·콘솔 오류·개발자 글자(함수·필드 이름, 경로, id, 영어 상태 코드)를 본다.`,
     `  실패(종료 코드 1)면 같은 작업에서 고치고 다시 돌린다 — 고치는 기회는 최대 2번. 3번째에도 실패하면 고치지 말고 \`${j}/shots/screen-check.json\` 의 실패 줄을 REPORT 에 그대로 적고 \`STATUS: PARTIAL: 화면 검증 실패\` 로 닫는다.`,

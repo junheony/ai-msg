@@ -1,0 +1,182 @@
+// design-lint — `npm run test:design`: the designer's nine repeat findings, measured on every hub tab at 390 and 1440
+// (src/server/hub/controls/design-lint.ts has the rules and why each one is there).
+//
+//   npm run build && npm run test:design -- [--out <folder>] [--tabs overview,quant] [--url <address> …] [--base <hub url>] [--no-static]
+//
+// Without --base it serves this checkout's dist/ui itself on a free 127.0.0.1 port and passes GET/HEAD for /api and /lab to
+// the live hub (DESIGN_API, default http://127.0.0.1:9320) — any other method gets 405 and the WebSocket is refused, so the
+// run can only read. The server lives inside this process and stops with it. The login cookie is derived from
+// ~/.config/deck/token inside this process and never printed.
+// --url pages (a studio page, a preview) are checked instead of the hub tabs; --tabs picks hub tabs (names as devtext-scan).
+// The source font check (scripts/lint-font-size.mjs, `lint:font`) runs first and joins the same list as source "static".
+//
+// Writes <out>/violations.json ({ rule, tab, viewport, selector, measured, expected, message }[]), <out>/warnings.json
+// (tabular-nums, not failing), <out>/design-lint.md (readable list) and <out>/tabs.json (which tabs opened, which did not and why).
+// Exit 0 = no violations, 1 = violations (0 with DESIGN_LINT_REPORT_ONLY=1), 2 = could not run.
+import fs from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { cookieValueFor, COOKIE_NAME } from '../src/server/auth';
+import { COLLECT_LINES, COLLECT_PAGE, type PageSnapshot, type ScreenLine } from '../src/server/hub/controls/screen-check';
+import { COLLECT_DESIGN, DESIGN_RULES, formatViolations, staticFontViolations, tabularWarnings, tally, judgeDesign, type DesignSnapshot, type Violation, type Warning } from '../src/server/hub/controls/design-lint';
+// @ts-expect-error — plain .mjs, no types
+import { lint as lintFont } from './lint-font-size.mjs';
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const vals = (k: string): string[] => args.flatMap((a, i) => (a === `--${k}` && args[i + 1] ? [args[i + 1]!] : []));
+const out = path.resolve(vals('out')[0] ?? path.join(repo, 'dist', 'design-lint'));
+const urls = vals('url');
+const only = vals('tabs')[0]?.split(',');
+const api = process.env.DESIGN_API ?? 'http://127.0.0.1:9320';
+const reportOnly = process.env.DESIGN_LINT_REPORT_ONLY === '1';
+const wait = Number(process.env.DESIGN_LINT_WAIT) || 2500;
+
+/** [name, path+query, hash] — the tabs of scripts/devtext-scan.ts. */
+const ALL_TABS: [string, string, string][] = [
+  ['overview', '/?hub=home', ''], ['terminal', '/?hub=msg', ''], ['nexus', '/?hub=nexus', ''],
+  ['trading', '/?hub=trading', ''], ['trading-entry', '/?hub=trading', '#entry'], ['trading-flow', '/?hub=trading', '#flow'],
+  ['trading-teardown', '/?hub=trading', '#pump'], ['trading-lab', '/?hub=trading', '#lab=home'],
+  ['quant', '/?hub=quant', ''], ['video', '/?hub=video', ''], ['game', '/?hub=game', ''], ['ops', '/?hub=ops', ''], ['updown', '/?hub=updown', ''],
+  ['blog', '/?hub=blog', ''], ['artist', '/?hub=artist', ''], ['x', '/?hub=x', ''], ['telegram', '/?hub=telegram', ''], ['stable', '/?hub=stable', ''],
+  ['research', '/?hub=research', ''], ['design', '/?hub=design', ''],
+];
+const VPS = [{ name: '390', width: 390, height: 844 }, { name: '1440', width: 1440, height: 900 }] as const;
+
+const fail = (why: string): never => { console.error(`디자인 린트를 돌리지 못했어요: ${why}`); process.exit(2); };
+
+// ── playwright + chromium, found the way screen-verify finds them (no install into the shared node_modules)
+const require = createRequire(import.meta.url);
+let pw = process.env.SCREEN_PLAYWRIGHT;
+if (!pw) { try { pw = require.resolve('playwright'); } catch { pw = (await fs.readdir(path.join(os.homedir(), '.npm/_npx')).catch(() => [])).map((d) => path.join(os.homedir(), '.npm/_npx', d, 'node_modules/playwright/index.mjs')).find((f) => { try { return !!require('node:fs').statSync(f); } catch { return false; } }); } }
+if (!pw) fail('playwright 를 찾지 못함 (SCREEN_PLAYWRIGHT=<playwright/index.mjs 경로>)');
+const { chromium } = await import(pathToFileURL(path.resolve(pw!)).href);
+let executablePath = process.env.SCREEN_CHROMIUM;
+if (!executablePath) {
+  const cache = process.env.PLAYWRIGHT_BROWSERS_PATH ?? path.join(os.homedir(), '.cache/ms-playwright');
+  const builds = (await fs.readdir(cache).catch(() => [])).filter((n) => /^chromium(?:_headless_shell)?-\d+$/.test(n)).sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]) || Number(b.includes('headless')) - Number(a.includes('headless')));
+  for (const b of builds) {
+    const c = path.join(cache, b, b.includes('headless') ? 'chrome-headless-shell-linux64/chrome-headless-shell' : 'chrome-linux64/chrome');
+    if (await fs.access(c).then(() => true, () => false)) { executablePath = c; break; }
+  }
+}
+
+const token = (await fs.readFile(path.join(os.homedir(), '.config/deck/token'), 'utf8').catch(() => '')).trim();
+const cookie = token ? `${COOKIE_NAME}=${cookieValueFor(token)}` : '';
+
+// ── the read-only preview: dist/ui as files, GET/HEAD /api and /lab passed to the hub, nothing else
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+function previewServer(uiDir: string, upstream: string, upstreamCookie: string): http.Server {
+  const up = new URL(upstream);
+  const server = http.createServer(async (req, res) => {
+    const u = new URL(req.url ?? '/', 'http://x');
+    if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
+    if (u.pathname.startsWith('/api/') || /^\/lab(\/|$)/.test(u.pathname)) {
+      const p = http.request({ host: up.hostname, port: up.port, path: u.pathname + u.search, method: req.method, headers: { accept: req.headers.accept ?? '*/*', host: up.host, ...(upstreamCookie ? { cookie: upstreamCookie } : {}) } }, (r) => { res.writeHead(r.statusCode ?? 502, r.headers); r.pipe(res); });
+      p.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end(); });
+      p.setTimeout(30_000, () => p.destroy());
+      p.end();
+      return;
+    }
+    const rel = decodeURIComponent(u.pathname).replace(/^\/+/, '');
+    let file = path.resolve(uiDir, rel || 'index.html');
+    if (!file.startsWith(uiDir + path.sep)) { res.writeHead(403).end(); return; }
+    const st = await fs.stat(file).catch(() => null);
+    if (!st?.isFile()) file = path.join(uiDir, 'index.html'); // client routes
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' });
+    if (req.method === 'HEAD') { res.end(); return; }
+    createReadStream(file).pipe(res);
+  });
+  server.on('upgrade', (_req, socket) => socket.destroy()); // no WebSocket: it could send, not just read
+  return server;
+}
+
+let base = vals('base')[0];
+let server: http.Server | null = null;
+if (!base && !urls.length) {
+  const uiDir = path.join(repo, 'dist', 'ui');
+  if (!(await fs.access(path.join(uiDir, 'index.html')).then(() => true, () => false))) fail('dist/ui 가 없음 — 먼저 npm run build');
+  server = previewServer(uiDir, api, cookie);
+  await new Promise<void>((ok) => server!.listen(0, '127.0.0.1', ok));
+  base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  console.log(`미리보기: ${base} (dist/ui, 허브 읽기 전용 GET)`);
+}
+
+// ── 1. the source check (lint:font), joined as "static"
+const violations: Violation[] = [];
+const warnings: Warning[] = [];
+if (!args.includes('--no-static')) {
+  const hits = lintFont([path.join(repo, 'src')]) as { file: string; line: number; what: string; value: string; px: number }[];
+  violations.push(...staticFontViolations(hits, (f) => path.relative(repo, f)));
+  console.log(`정적 글자 크기 검사(lint:font): ${hits.length}건`);
+}
+
+// ── 2. every tab at 390 and 1440
+type Target = { tab: string; url: string };
+const targets: Target[] = urls.length
+  ? urls.map((u, i) => ({ tab: urls.length > 1 ? `화면 ${i + 1}` : '화면', url: u }))
+  : ALL_TABS.filter(([n]) => !only || only.includes(n)).map(([tab, p, h]) => ({ tab, url: base + p + h }));
+const tabs: { tab: string; viewport: string; opened: boolean; why?: string; apiErrors: number; violations: number }[] = [];
+
+await fs.mkdir(out, { recursive: true });
+const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+try {
+  for (const vp of VPS) {
+    const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+    // an outside page (--base / --url) gets the cookie in the browser; the own preview adds it on the server side
+    if (cookie && !server) for (const t of targets) await ctx.addCookies([{ name: COOKIE_NAME, value: cookie.split('=').slice(1).join('='), url: new URL(t.url).origin }]).catch(() => {});
+    const page = await ctx.newPage();
+    for (const t of targets) {
+      let apiErrors = 0;
+      const onResp = (r: { status(): number; url(): string }) => { if (r.status() >= 400 && /\/api\//.test(r.url())) apiErrors++; };
+      page.on('response', onResp);
+      let why = '';
+      const resp = await page.goto(t.url, { waitUntil: 'load', timeout: 45_000 }).catch((e: Error) => { why = `불러오기 실패: ${e.message.split('\n')[0]}`; return null; });
+      if (resp && resp.status() >= 400) why = `HTTP ${resp.status()}`;
+      await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
+      await page.waitForTimeout(wait);
+      page.off('response', onResp);
+      if (!why && await page.locator('input[type=password]').count().catch(() => 0)) why = '로그인 화면이 나옴(로그인 쿠키 없음 또는 만료)';
+      if (why) { tabs.push({ tab: t.tab, viewport: vp.name, opened: false, why, apiErrors, violations: 0 }); console.log(`  ${t.tab} ${vp.name}: 열지 못함 — ${why}`); continue; }
+      // a tab that redirects while it settles destroys the context: read again once it is still
+      const read = async () => ({ d: await page.evaluate(COLLECT_DESIGN) as DesignSnapshot, p: await page.evaluate(COLLECT_PAGE) as PageSnapshot, l: await page.evaluate(COLLECT_LINES) as ScreenLine[] });
+      const got = await read().catch(async () => { await page.waitForTimeout(2500); return read().catch((e: unknown) => { why = `읽지 못함: ${String(e).split('\n')[0]!.slice(0, 120)}`; return null; }); });
+      if (!got) { tabs.push({ tab: t.tab, viewport: vp.name, opened: false, why, apiErrors, violations: 0 }); console.log(`  ${t.tab} ${vp.name}: 열지 못함 — ${why}`); continue; }
+      const vs = judgeDesign(got.d, got.p, got.l, t.tab, vp.name);
+      violations.push(...vs);
+      warnings.push(...tabularWarnings(got.d, t.tab, vp.name));
+      tabs.push({ tab: t.tab, viewport: vp.name, opened: true, apiErrors, violations: vs.length });
+      console.log(`  ${t.tab} ${vp.name}: ${vs.length}건${apiErrors ? ` (자료 요청 실패 ${apiErrors}번)` : ''}`);
+      if (args.includes('--shots')) await page.screenshot({ path: path.join(out, `${t.tab}-${vp.name}.png`), fullPage: true }).catch(() => {});
+    }
+    await ctx.close();
+  }
+} finally {
+  await browser.close();
+  server?.close();
+}
+
+// ── 3. the lists
+const strip = ({ source: _s, ...v }: Violation) => v;
+await fs.writeFile(path.join(out, 'violations.json'), JSON.stringify(violations.map((v) => ({ ...strip(v), source: v.source })), null, 1) + '\n');
+await fs.writeFile(path.join(out, 'warnings.json'), JSON.stringify(warnings, null, 1) + '\n');
+await fs.writeFile(path.join(out, 'tabs.json'), JSON.stringify(tabs, null, 1) + '\n');
+const t = tally(violations);
+const md = [
+  `# 디자인 린트 결과 — 위반 ${t.total}건`,
+  '',
+  `규칙별: ${Object.entries(DESIGN_RULES).map(([k, r]) => `${r.label} ${t.byRule[k] ?? 0}`).join(' · ')}`,
+  `뷰포트별: ${Object.entries(t.byViewport).map(([k, n]) => `${k === '-' ? '소스' : k} ${n}`).join(' · ')}`,
+  `탭별: ${Object.entries(t.byTab).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(' · ')}`,
+  `열지 못한 탭: ${tabs.filter((x) => !x.opened).map((x) => `${x.tab} ${x.viewport}(${x.why})`).join(', ') || '없음'}`,
+  `참고(실패 아님) tabular-nums: ${warnings.length}건`,
+  '',
+  ...formatViolations(violations),
+];
+await fs.writeFile(path.join(out, 'design-lint.md'), md.join('\n') + '\n');
+console.log(`\n디자인 린트: 위반 ${t.total}건 (${Object.entries(t.byRule).map(([k, n]) => `${k} ${n}`).join(', ') || '없음'}) · 열지 못함 ${tabs.filter((x) => !x.opened).length} · 결과 ${path.join(out, 'violations.json')}`);
+process.exit(t.total && !reportOnly ? 1 : 0);

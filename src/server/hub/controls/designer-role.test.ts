@@ -28,6 +28,16 @@ describe('디자이너 역할 (화면 작업 기본 규칙)', () => {
     // the steps footer (level11) follows the designer block, so the designer block is the start of the tail, not all of it
     expect(f.slice(f.indexOf('## 디자이너 역할'))).toContain(designerFooter('/h/jobs/j', '/h').join('\n'));
   });
+  it('a UI brief runs the design lint before the shots go to review; a plain brief does not get it', () => {
+    const f = rulesFooter('/h/jobs/j', '/h/jobs/j/wt', '/h', '메인 화면 리디자인');
+    expect(f).toMatch(/npm run test:design -- --tabs <바꾼 탭> --out ~\/jobs\/j\/design-lint/);
+    expect(f).toMatch(/violations\.json/);
+    expect(f).toMatch(/디자인 린트: 위반 <n>건/);
+    // before the screen check and the review, not after
+    expect(f.indexOf('npm run test:design')).toBeLessThan(f.indexOf('npm run screen:verify'));
+    expect(designerFooter('/h/jobs/j', '/h').join('\n')).toMatch(/측정 항목.*npm run test:design/);
+    expect(rulesFooter('/h/jobs/j', '/h/jobs/j/wt', '/h', '디스크 정리')).not.toMatch(/test:design/);
+  });
   it('a restored UI brief gets the designer block too', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dr-'));
     await fs.writeFile(path.join(dir, 'msg-job.json'), JSON.stringify({ brief: '화면 카드 정리', cwd: '/h/x' }));
