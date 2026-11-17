@@ -158,12 +158,14 @@
 .nxr .fx-vs .bar i.dex { background: var(--fx-warn); }
 .nxr .fx-vs .v { font-family: var(--mono); text-align: right; }
 .nxr .fx-vs small { color: var(--faint); }
-.nxr .fx-sellers { margin: 0; padding-left: 18px; font-size: var(--fs-xs, 13px); }
-.nxr .fx-sellers li { padding: 3px 0; overflow-wrap: anywhere; }
+.nxr .fx-sellers { margin: 0; padding: 0; list-style: none; font-size: var(--fs-xs, 13px); }
+.nxr .fx-sellers li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'a a' 'v p'; column-gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.nxr .fx-sellers li > a { grid-area: a; }
+.nxr .fx-sellers li > .fx-faint { grid-area: p; text-align: right; }
 .nxr .fx-sellers a { color: var(--tx); text-decoration: none; }
 .nxr .fx-sellers a.unl { color: var(--fx-warn); }
 .nxr .fx-sellers a:hover { text-decoration: underline; }
-.nxr .fx-sellers .v { font-family: var(--mono); margin: 0 6px; }
+.nxr .fx-sellers .v { grid-area: v; font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .nxr .fx-types { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: var(--fs-xs, 13px); }
 .nxr .fx-types b { font-family: var(--mono); }
 .nxr .fx-facts { margin: 6px 0 0; padding-left: 16px; font-size: var(--fs-xs, 13px); color: var(--muted); }
@@ -175,13 +177,13 @@
 .nxr .fx-mgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 16px 32px; }
 .nxr .fx-det { margin: 0; }
 .nxr .fx-det > div { display: grid; grid-template-columns: 11em minmax(0, 1fr); gap: 2px 12px; padding: 6px 0; border-top: 1px solid var(--line); }
-.nxr .fx-det dt { font-family: var(--mono); font-weight: 600; overflow-wrap: anywhere; }
+.nxr .fx-det dt { font-weight: 600; overflow-wrap: anywhere; }
 .nxr .fx-det dd { margin: 0; color: var(--muted); }
 .nxr .fx-props { list-style: none; margin: 0; padding: 0; }
 .nxr .fx-props li { display: grid; grid-template-columns: 28px minmax(0, 1fr) minmax(0, 9em); gap: 2px 12px; padding: 8px 0; border-top: 1px solid var(--line); align-items: start; }
 .nxr .fx-props .n { font-family: var(--mono); font-weight: 700; color: var(--faint); }
 .nxr .fx-props p { margin: 2px 0 0; color: var(--muted); font-size: var(--fs-xs, 13px); }
-.nxr .fx-props .fp { font-family: var(--mono); font-size: var(--fs-xs, 13px); text-align: right; color: var(--tx); }
+.nxr .fx-props .fp { font-variant-numeric: tabular-nums; font-size: var(--fs-xs, 13px); text-align: right; color: var(--tx); }
 
 .nxr .fx-foot { margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--line2); font-size: var(--fs-xs, 13px); color: var(--muted); }
 .nxr .fx-foot p { margin: 4px 0; overflow-wrap: anywhere; }

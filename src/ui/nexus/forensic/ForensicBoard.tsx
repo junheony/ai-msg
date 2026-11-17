@@ -10,8 +10,8 @@ import { useEffect, useMemo, useState } from 'react';
 import './forensic.css';
 import { ownerText } from '../../../shared/devtext';
 
-/** 라벨 DB 글자를 오너 말로: 맨 hex 조각(지갑 앞자리)은 화면의 0x1234 꼴로, 나머지는 공용 ownerText. */
-const say = (t: string): string => ownerText(t.replace(/(?<![0-9a-zA-Z])(?=[0-9a-f]*[a-f])[0-9a-f]{8,}(?![0-9a-zA-Z])/g, (m) => `0x${m.slice(0, 4)}`));
+/** 라벨 DB·감사 글자를 오너 말로: 긴 소수는 정수로, 맨 hex 조각(지갑 앞자리)은 화면의 0x1234 꼴로, 나머지는 공용 ownerText. */
+const say = (t: string): string => ownerText(t.replace(/(?<![\d.])(\d{1,3}(?:,\d{3})+|\d{5,})\.\d+/g, (m) => Math.round(Number(m.replace(/,/g, ''))).toLocaleString('en-US')).replace(/(?<![0-9a-zA-Z])(?=[0-9a-f]*[a-f])[0-9a-f]{8,}(?![0-9a-zA-Z])/g, (m) => `0x${m.slice(0, 4)}`));
 
 export type MoveType = 'cex_in' | 'cex_out' | 'dex_buy' | 'dex_sell' | 'bridge' | 'transfer' | 'internal';
 export interface Move {
