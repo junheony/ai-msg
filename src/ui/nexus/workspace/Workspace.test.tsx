@@ -165,7 +165,7 @@ describe('코인 작업대 상세(B)', () => {
     expect(texts.some((t) => /^0(\.0+)?%/.test(t))).toBeFalsy();
     expect(texts.filter((t) => t.startsWith('—')).length).toBeGreaterThan(0); // 미측정 = — (0% 아님)
     expect(home.querySelector('td.num[title^="거래소 라벨 지갑 없음"]')?.textContent).toMatch(/^—/);
-    expect(home.textContent).toMatch(/딱지 10-20/); // 딱지 판정일
+    expect(home.querySelector('[data-testid="verdict-ev"]')!.getAttribute('title')).toMatch(/딱지 10-20/); // 딱지 판정일(툴팁)
     expect(home.textContent).toMatch(/딱지 \d+일 정체/);
     expect(screen.getByText(/basket_verdicts_20261019\.json/)).toBeTruthy(); // 읽는 법 배너
     fireEvent.click(home);
@@ -207,7 +207,9 @@ describe('코인 작업대 상세(B)', () => {
     }
     const aria = screen.getAllByTestId('coin-row').find((r) => r.getAttribute('data-sym') === 'ARIA')!;
     expect(within(aria).getByTestId('verdict-flag').textContent).toBe('이월');
-    expect(within(aria).getByTestId('verdict-ev').textContent).toMatch(/온체인 운전 0\.00%/);
+    expect(within(aria).getByTestId('verdict-ev').getAttribute('title')).toMatch(/온체인 운전 0\.00%/); // 근거 문장은 칸 아래 대신 툴팁
+    expect(within(aria).getByTestId('verdict-cell').textContent).not.toMatch(/온체인 운전|확인|추정/);
+    expect(document.querySelector('[data-testid="coin-row"]')!.textContent).not.toMatch(/DWF_|ONCHAIN/); // 내부 라벨 금지
     expect(screen.getByTestId('coverage').textContent).toMatch(/가격 \d+\/\d+/);
     const heads = Array.from(document.querySelectorAll('table.ws-tbl thead th')).map((t) => t.textContent);
     expect(heads).not.toContain('척추'); expect(heads).not.toContain('바이낸스 라벨');

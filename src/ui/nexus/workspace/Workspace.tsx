@@ -252,9 +252,11 @@ function CoinList({ rows, now, sel, onPick, open }: { rows: Row[]; now: number; 
   const picks = (Object.keys(PICK_KO) as Pick[]).map((k) => [k, filterRows(rows, { q: qs, pick: k, verdict }).length] as const).filter(([k, n]) => n > 0 || k === pick || k === 'all');
   const vds = [...VERDICTS, '미측정'].map((v) => [v, vCount(v)] as const).filter(([v, n]) => n > 0 || verdict === v);
   const cov = coverageOf(filtered);
+  /* 크라임 점수가 한 줄도 없으면 열 전체가 — 라 숨긴다(필터 결과 기준 — 커버리지 줄과 같은 집합). */
+  const showCrm = cov.score > 0;
   return (
     <details className="ws-fold ws-box" open={open} data-testid="coin-list">
-      <summary>종목 목록 · {rows.length}종 (감시 {rows.filter((r) => r.in.watch).length} · 지도 {rows.filter((r) => r.in.bubble).length} · 팀 {rows.filter((r) => r.in.team).length} · 바스켓 {rows.filter((r) => r.in.basket).length}) — 줄을 누르면 아래에 상세</summary>
+      <summary>종목 목록 · {rows.length}종 <span className="mut">줄을 누르면 아래에 상세</span></summary>
       <div className="ws-filt">
         <div className="ws-fg" data-testid="chips-scope"><span className="ws-fl">범위</span><span className="ws-chips">{picks.map(([k, n]) => <button key={k} className={'ws-chip' + (pick === k ? ' on' : '')} onClick={() => setPick(k)}>{PICK_KO[k]} <span className="mut">{n}</span></button>)}</span></div>
         <div className="ws-fg" data-testid="chips-verdict"><span className="ws-fl">판정</span><span className="ws-chips">{vds.map(([v, n]) => <button key={v} data-v={v} className={'ws-chip v-' + v + (verdict === v ? ' on' : '')} onClick={() => setVerdict(verdict === v ? null : v)}>{v} <span className="mut">{n}</span></button>)}</span></div>
@@ -263,17 +265,17 @@ function CoinList({ rows, now, sel, onPick, open }: { rows: Row[]; now: number; 
           <button className={'ws-chip' + (wide ? ' on' : '')} onClick={() => setWide((v) => !v)} aria-pressed={wide} data-testid="wide-toggle" title="거래대금·디떱·위험 사건·척추·바이낸스 라벨·알림 열">{wide ? '열 줄이기' : '열 모두 보기'}</button>
         </div>
       </div>
-      <div className="ws-cov" data-testid="coverage">빈 칸(—)은 안 잰 것이지 0 이 아니다 · 가격 {cov.px}/{cov.n} — 감시(바이낸스 선물판) → 보유자 지도 → 바스켓 순, 24H·거래대금은 감시 종목만 · 크라임 점수 {cov.score}/{cov.n} — 감시 종목 중 크라임 유니버스 안만 · 칸에 올리면 이유</div>
+      <div className="ws-cov" data-testid="coverage" title="가격은 감시(바이낸스 선물판) → 보유자 지도 → 바스켓 순 · 24시간 변화·거래대금은 감시 종목만 · 크라임 점수는 감시 종목 중 크라임 목록 안만 · 칸에 올리면 이유">— 는 안 잰 칸(0 아님) · 가격 {cov.px}/{cov.n}종{showCrm ? ` · 크라임 점수 ${cov.score}/${cov.n}종` : ''}</div>
       <div className="ws-tblw">
         <table className={'ws-tbl' + (wide ? ' wide' : '')}>
           <thead><tr>
-            {th('sym')}{th('verdict', '', '판정 · 근거')}{th('px', 'num', '가격 · 24H')}{wide ? th('vol', 'num') : null}{th('score', '', '크라임')}{th('teamPct', 'num')}{th('cexPct', 'num')}{th('team30', 'num', '30일 팀→')}
+            {th('sym')}{th('verdict', '', '판정 · 근거')}{th('px', 'num', '가격 · 24H')}{wide ? th('vol', 'num') : null}{showCrm ? th('score', '', '크라임') : null}{th('teamPct', 'num')}{th('cexPct', 'num')}{th('team30', 'num', '30일 팀→')}
             {wide ? <><th>디떱</th>{anyRisk ? <th>위험 사건</th> : null}{th('spine')}<th>바이낸스 라벨</th></> : null}
             {th('alert')}{th('ts')}
           </tr></thead>
           <tbody>
-            {loud.map((r) => <RowTr key={r.sym} r={r} now={now} on={sel === r.sym} onPick={onPick} anyRisk={anyRisk} wide={wide} />)}
-            {showQuiet ? hush.map((r) => <RowTr key={r.sym} r={r} now={now} on={sel === r.sym} onPick={onPick} anyRisk={anyRisk} wide={wide} />) : null}
+            {loud.map((r) => <RowTr key={r.sym} r={r} now={now} on={sel === r.sym} onPick={onPick} anyRisk={anyRisk} wide={wide} showCrm={showCrm} />)}
+            {showQuiet ? hush.map((r) => <RowTr key={r.sym} r={r} now={now} on={sel === r.sym} onPick={onPick} anyRisk={anyRisk} wide={wide} showCrm={showCrm} />) : null}
           </tbody>
         </table>
       </div>
@@ -291,26 +293,28 @@ function CoinList({ rows, now, sel, onPick, open }: { rows: Row[]; now: number; 
     </details>
   );
 }
+/* 디떱 등급 라벨(DWF_CORE 등)을 쉬운 말로 — 모르는 값은 '디떱 기타'(원문은 화면에 안 띄움) */
+const DWF_KO: Record<string, string> = { DWF_CORE: '디떱 핵심', DWF_WATCH: '디떱 감시', DWF_EXT: '디떱 주변', ONCHAIN: '디떱 온체인' };
+export const dwfKo = (t: string) => DWF_KO[t] || '디떱 기타';
 const NA = ({ why }: { why: string }) => <span className="dim na" title={why}>—</span>;
-function RowTr({ r, now, on, onPick, anyRisk, wide }: { r: Row; now: number; on: boolean; onPick: (r: Row) => void; anyRisk: boolean; wide: boolean }) {
+function RowTr({ r, now, on, onPick, anyRisk, wide, showCrm }: { r: Row; now: number; on: boolean; onPick: (r: Row) => void; anyRisk: boolean; wide: boolean; showCrm: boolean }) {
   const tone = ageTone(r.ts, now);
   const ev = verdictEvidence(r);
   const pxWhy = r.priceReason ? `가격 못 잼 · ${r.priceReason}` : r.in.watch ? '가격 미측정' : '가격 미측정 — 감시·보유자 지도·바스켓 어디에도 가격 없음';
   return (
     <tr className={on ? 'on' : ''} onClick={() => onPick(r)} data-testid="coin-row" data-sym={r.sym}>
-      <td><span className="sym">{r.sym}</span> {r.isFinale ? <span className="ws-chip sm t-bad">막판</span> : null}{r.held ? <span className="ws-chip sm t-ok">보유</span> : null}{r.dwfTier ? <span className="ws-chip sm" style={{ color: '#a371f7' }}>디떱 {r.dwfTier}</span> : null}{r.basketTier === 'secondary' ? <span className="ws-chip sm t-dim" title="바스켓 tier secondary — 보조(지워도 되는) 종목">보조</span> : null}
+      <td><span className="sym">{r.sym}</span> {r.isFinale ? <span className="ws-chip sm t-bad">막판</span> : null}{r.held ? <span className="ws-chip sm t-ok">보유</span> : null}{r.dwfTier ? <span className="ws-chip sm" style={{ color: '#a371f7' }}>{dwfKo(r.dwfTier)}</span> : null}{r.basketTier === 'secondary' ? <span className="ws-chip sm t-dim" title="바스켓 tier secondary — 보조(지워도 되는) 종목">보조</span> : null}
         <span className="sub">{r.chains.length ? r.chains.map(chainKo).join(' · ') : '체인 미관측'}{r.ca ? ` · ${r.ca.slice(0, 6)}…${r.ca.slice(-4)}` : ''}</span></td>
-      <td className="vd" data-testid="verdict-cell"><span className={'ws-vd v-' + (r.verdict || '미측정')}>{r.verdict || '미측정'}{r.verdictSrc === 'basket' ? <span className="src" title={`바스켓 판정 딱지(지도 없음) · 판정일 ${r.basketVerdictDate || '미기록'}`}>b</span> : null}{ev?.flag ? <span className={'flag f-' + ev.flag} data-testid="verdict-flag">{ev.flag}</span> : null}</span>
-        {ev ? <span className="sub ev" title={ev.title} data-testid="verdict-ev">{ev.line}{ev.conf ? <i className={'cf c-' + ev.conf}>{ev.conf}</i> : null}</span> : null}
+      <td className="vd" data-testid="verdict-cell"><span className={'ws-vd v-' + (r.verdict || '미측정')} title={ev ? `${ev.line}\n${ev.title}` : undefined} data-testid={ev ? 'verdict-ev' : undefined}>{r.verdict || '미측정'}{r.verdictSrc === 'basket' ? <span className="src" title={`바스켓 판정 딱지(지도 없음) · 판정일 ${r.basketVerdictDate || '미기록'}`}>b</span> : null}{ev?.flag ? <span className={'flag f-' + ev.flag} data-testid="verdict-flag">{ev.flag}</span> : null}</span>
         {r.verdictSrc === 'basket' && (daysSince(r.basketVerdictDate, now) ?? 99) > 7 ? <span className="sub" style={{ color: 'var(--v2-warn)' }}>딱지 {daysSince(r.basketVerdictDate, now) ?? '?'}일 정체</span> : null}{r.verdictSub ? <span className="sub" title={r.verdictSub}>{r.verdictSub}</span> : null}</td>
       <td className="num" title={r.pxSrc === 'bubble' ? '보유자 지도 가격(배치 시각) — 24H·거래대금 없음' : r.pxSrc === 'basket' ? '바스켓 가격' : undefined}>{r.px == null && r.chg == null ? <NA why={pxWhy} /> : <>{fmtPx(r.px)}<span className={'sub ' + (r.chg == null ? 'dim' : r.chg >= 0 ? 'up' : 'down')}>{fmtPct(r.chg)}</span></>}</td>
       {wide ? <td className="num">{r.vol == null ? <NA why={pxWhy} /> : fmtUsd(r.vol)}</td> : null}
-      <td className="crm">{r.grade || r.score != null ? <span className={'ws-chip sm t-' + gradeTone(r.grade)} title={r.crimeReason || '크라임 점수'}>{r.grade || '—'} · {r.score ?? '—'}</span> : <NA why={r.crimeReason ? `크라임 못 잼 · ${r.crimeReason}` : r.in.watch ? '크라임 미측정' : '크라임 미측정 — 감시 밖(점수는 감시 종목만 붙는다)'} />}</td>
+      {showCrm ? <td className="crm">{r.grade || r.score != null ? <span className={'ws-chip sm t-' + gradeTone(r.grade)} title={r.crimeReason || '크라임 점수'}>{r.grade || '—'} · {r.score ?? '—'}</span> : <NA why={r.crimeReason ? `크라임 못 잼 · ${r.crimeReason}` : r.in.watch ? '크라임 미측정' : '크라임 미측정 — 감시 밖(점수는 감시 종목만 붙는다)'} />}</td> : null}
       <td className="num tp" title={r.teamBreak ? `총공급 기준 · ${r.teamBreak.src === 'basket' ? '바스켓 구성' : '지도 팀·금고 칩'} — 팀 ${fmtPct(r.teamBreak.team)} · 락·베스팅 ${fmtPct(r.teamBreak.lock)} · 내부자 ${fmtPct(r.teamBreak.insider)} · MM ${fmtPct(r.teamBreak.mm)}` : '팀·락·내부자 라벨 지갑 없음 — 미측정(0 아님)'}>{r.teamPct == null ? <span className="dim">—</span> : fmtPct(r.teamPct)}{r.teamBreak && (r.teamBreak.lock || r.teamBreak.insider) ? <span className="sub">팀 {fmtPct(r.teamBreak.team)} · 락 {fmtPct(r.teamBreak.lock)}{r.teamBreak.insider ? ` · 내부자 ${fmtPct(r.teamBreak.insider)}` : ''}</span> : null}</td>
       <td className="num" title={r.cexPct == null ? '거래소 라벨 지갑 없음 또는 홀더 스냅샷 낡음 — 미측정(0 아님)' : '총공급 기준 · 거래소 입금주소 라벨 지갑 합'}>{r.cexPct == null ? <span className="dim">—</span> : fmtPct(r.cexPct)}{r.basketStale && r.verdictSrc === 'basket' ? <span className="sub">스냅샷 낡음</span> : null}</td>
-      <td className="num" title="팀 묶음이 30일간 거래소·DEX 로 보낸 공급 %(지도 배치) · 0 = 원장에 이동 없음(잰 값)">{r.team30 == null ? <NA why="지도 밖 — 30일 팀 이동 미측정" /> : r.team30 === 0 ? <span className="dim">이동 0</span> : <>{fmtPct(r.team30, 2)}{r.team30Cex != null ? <span className="sub">거래소 {fmtPct(r.team30Cex, 2)}</span> : null}</>}</td>
+      <td className="num" title="팀 묶음이 30일간 거래소·DEX 로 보낸 공급 %(지도 배치) · 0 = 원장에 이동 없음(잰 값)">{r.team30 == null ? <NA why="지도 밖 — 30일 팀 이동 미측정" /> : r.team30 === 0 ? <span className="dim">이동 0</span> : <>{fmtPct(r.team30, 2)}{r.team30Cex != null && fmtPct(r.team30Cex, 2) !== fmtPct(r.team30, 2) ? <span className="sub">거래소 {fmtPct(r.team30Cex, 2)}</span> : null}</>}</td>
       {wide ? <>
-        <td>{r.dwfPct != null && r.dwfPct > 0 ? <span style={{ color: '#a371f7' }}>{fmtPct(r.dwfPct, 2)}</span> : r.dwfTier ? <span className="mut">감시 {r.dwfTier}</span> : <span className="dim">—</span>}</td>
+        <td>{r.dwfPct != null && r.dwfPct > 0 ? <span style={{ color: '#a371f7' }}>{fmtPct(r.dwfPct, 2)}</span> : r.dwfTier ? <span className="mut">{dwfKo(r.dwfTier)}</span> : <span className="dim">—</span>}</td>
         {anyRisk ? <td>{r.riskN ? <span className="ws-chip sm t-bad">{r.riskN}건</span> : <span className="dim">—</span>}</td> : null}
         <td className="clip">{r.spine?.title ? <><span className="sub1" title={r.spine.title}>{r.spine.title}</span><span className="sub">{[r.spine.tier, r.spine.watcher, r.spine.ts ? hours(now - r.spine.ts) + ' 전' : ''].filter(Boolean).join(' · ')}</span></> : <span className="dim" title={r.spine?.reason || undefined}>{r.in.watch ? '없음' : '감시 밖'}</span>}</td>
         <td>{r.tags.length ? r.tags.map((t) => <span key={t} className="ws-chip sm">{t}</span>) : <span className="dim" title={r.tagReason || undefined}>{r.in.watch ? (r.tagReason ? '못 잼' : '없음') : '감시 밖'}</span>}</td>
