@@ -31,6 +31,8 @@
 .nxr .fx-dec ol { margin: 0; padding-left: 20px; }
 .nxr .fx-dec li { margin: 2px 0; }
 .nxr .fx-dec code { margin-left: 6px; word-break: break-all; }
+.nxr .fx-appr { margin-top: 6px; }
+.nxr .fx-appr summary { cursor: pointer; }
 
 /* ── 구획 공통 ─────────────────────────────────────────── */
 .nxr .fx-sec { margin-top: 28px; }

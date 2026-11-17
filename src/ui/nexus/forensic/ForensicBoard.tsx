@@ -8,6 +8,10 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import './forensic.css';
+import { ownerText } from '../../../shared/devtext';
+
+/** 라벨 DB 글자를 오너 말로: 맨 hex 조각(지갑 앞자리)은 화면의 0x1234 꼴로, 나머지는 공용 ownerText. */
+const say = (t: string): string => ownerText(t.replace(/(?<![0-9a-zA-Z])(?=[0-9a-f]*[a-f])[0-9a-f]{8,}(?![0-9a-zA-Z])/g, (m) => `0x${m.slice(0, 4)}`));
 
 export type MoveType = 'cex_in' | 'cex_out' | 'dex_buy' | 'dex_sell' | 'bridge' | 'transfer' | 'internal';
 export interface Move {
@@ -87,7 +91,7 @@ function Spark({ s }: { s: ForensicData['spark'][string] }) {
 function Addr({ a, label, unl, chain }: { a: string; label: string; unl: boolean; chain: string }) {
   if (!a) return <span className="fx-lab pool">{label}</span>;
   if (unl) return <span className="fx-lab unl" title={`${a} · 라벨 없음 (${chain})`}><b>무라벨</b> <code>{short(a)}</code></span>;
-  return <span className="fx-lab" title={`${label}\n${a}`}>{firstLabel(label)}</span>;
+  return <span className="fx-lab" title={`${say(label)}\n${a}`}>{say(firstLabel(label))}</span>;
 }
 
 function Claims({ k, items }: { k: 'ok' | 'no' | 'q'; items: Claim[] }) {
@@ -96,7 +100,7 @@ function Claims({ k, items }: { k: 'ok' | 'no' | 'q'; items: Claim[] }) {
   return (
     <div className={`fx-cl ${k}`}>
       <h5>{head} <em>{items.length}</em></h5>
-      <ul>{items.map((c, i) => <li key={i} title={c.src} data-v={c.v ? k : undefined}>{c.claim}</li>)}</ul>
+      <ul>{items.map((c, i) => <li key={i} data-v={c.v ? k : undefined}>{say(c.claim)}</li>)}</ul>
     </div>
   );
 }
@@ -159,7 +163,7 @@ function Timeline({ rows }: { rows: Move[] }) {
             </span>
             <span className="fx-q r" role="cell">{qty(r.amount)}{r.pct_supply != null && r.pct_supply >= 0.1 ? <small>공급 {r.pct_supply >= 1 ? r.pct_supply.toFixed(1) : r.pct_supply.toFixed(2)}%</small> : null}</span>
             <span className="fx-u r" role="cell">{usd(r.usd)}</span>
-            <span className="r" role="cell"><a className="fx-x" href={r.link} target="_blank" rel="noopener noreferrer" title={r.link}>{r.link_kind === 'tx' ? 'tx' : '주소'} ↗</a></span>
+            <span className="r" role="cell"><a className="fx-x" href={r.link} target="_blank" rel="noopener noreferrer" aria-label={r.link_kind === 'tx' ? '탐색기에서 거래 보기' : '탐색기에서 주소 보기'}>{r.link_kind === 'tx' ? 'tx' : '주소'} ↗</a></span>
           </div>
         ))}
         {!shown.length ? <p className="fx-empty">이 조건에 맞는 이동 없음</p> : null}
@@ -225,7 +229,7 @@ function SpaceFlow({ c }: { c: Coin }) {
           <ol className="fx-sellers">
             {cr.sellers.map((s) => (
               <li key={s.addr}>
-                <a href={s.link} target="_blank" rel="noopener noreferrer" className={s.label === 'unlabeled' ? 'unl' : ''} title={s.addr}>{s.label === 'unlabeled' ? <><b>무라벨</b> <code>{short(s.addr)}</code></> : firstLabel(s.label)}</a>
+                <a href={s.link} target="_blank" rel="noopener noreferrer" className={s.label === 'unlabeled' ? 'unl' : ''} title={s.addr}>{s.label === 'unlabeled' ? <><b>무라벨</b> <code>{short(s.addr)}</code></> : say(firstLabel(s.label))}</a>
                 <span className="v">{qty(s.amount)} · {usd(s.usd)}</span>
                 <span className="fx-faint">{s.note.replace('그 시간 DEX 순매도의 ', '')}</span>
               </li>
@@ -312,7 +316,10 @@ export function ForensicView({ b }: { b: ForensicData }) {
       <section className="fx-dec" data-testid="fx-decide" aria-label="정하실 일">
         <h3>정하실 일</h3>
         <ol>{b.decisions.map((d) => <li key={d.text}>{d.text}</li>)}</ol>
-        <p className="fx-faint fx-small">승인함 {approvals.map((a) => <code key={a}>{a}</code>)}</p>
+        <details className="fx-faint fx-small fx-appr">
+          <summary>MSG 승인함에 올라가 있어요 — 승인 번호</summary>
+          {approvals.map((a) => <code key={a}>{a}</code>)}
+        </details>
       </section>
 
       <section className="fx-sec" aria-labelledby="fx-v-h">
@@ -368,7 +375,11 @@ export function ForensicView({ b }: { b: ForensicData }) {
 
       <footer className="fx-foot">
         <p><i className="fx-qtag">미확인</i> {b.common_gaps.join(' · ')}</p>
-        <p className="fx-faint">출처 잡: {b.sources.join(' · ')} · 화면 데이터 {b.generated_kst} KST · 읽기 전용</p>
+        <p className="fx-faint">화면 데이터 {b.generated_kst} KST · 읽기 전용 · 주문·라벨 쓰기 없음</p>
+        <details className="fx-faint fx-small">
+          <summary>근거 조사 {b.sources.length}건</summary>
+          {b.sources.join(' · ')}
+        </details>
       </footer>
     </div>
   );

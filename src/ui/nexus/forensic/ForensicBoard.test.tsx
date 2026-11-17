@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /** 포렌식·대량이동 — 헤드라인 숫자 = 표 행 수(같은 배열), 정하실 일은 제목 바로 아래, 한 항목은 한 곳에만, 거르기. */
 import { existsSync, readFileSync } from 'node:fs';
+import { findDevText } from '../../../shared/devtext';
 import { homedir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -170,5 +171,19 @@ describe.skipIf(!existsSync(REAL))('실데이터 forensic-board.json', () => {
     const tx = b.timeline.filter((r) => r.link_kind === 'tx').map((r) => r.link);
     expect(new Set(tx).size).toBe(tx.length); // 같은 tx 두 번 없음
     expect(screen.getByTestId('fx-board').textContent!.split('129.9M').length - 1).toBe(1);
+  });
+
+  it('잡 이름·감지기 이름 같은 개발자 글자는 접힌 칸 밖에 없다 (screen-verify 와 같은 규칙)', () => {
+    const b = JSON.parse(readFileSync(REAL, 'utf8')) as ForensicData;
+    render(<ForensicView b={b} />);
+    showAll();
+    const hits: string[] = [];
+    for (const el of screen.getByTestId('fx-board').querySelectorAll<HTMLElement>('*')) {
+      const d = el.closest('details');
+      if (d && !d.open && !el.closest('summary')) continue;
+      const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ');
+      for (const t of [own, el.getAttribute('title') ?? '']) for (const h of findDevText(t)) hits.push(`${h.text} ← ${t.slice(0, 60)}`);
+    }
+    expect(hits).toEqual([]);
   });
 });
