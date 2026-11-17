@@ -326,6 +326,8 @@ describe('hub controls on the 개요', () => {
     expect(within(dlg).getByRole('heading').textContent).toBe('영상 공장 새 버전 → 실제 서버에 올라가요');
     expect(within(dlg).getByRole('heading').textContent).toBe(consequence.then);
     expect(within(dlg).getByTestId('confirm-scope').textContent).toBe('이 요청 1건만 · 되돌리기 가능');
+    // the card's name is said once (in the result line), not again under it
+    expect(dlg.textContent!.split('영상 공장 새 버전').length - 1).toBe(1);
     // what the owner reads: no path, branch, slug, hash, id or status code
     const shown = `${within(dlg).getByRole('heading').textContent}\n${within(dlg).getByTestId('confirm-scope').textContent}`;
     expect(shown).not.toMatch(/[/\\_`{}<>=]|\b[a-z0-9]+(?:-[a-z0-9]+)+\b|\b[0-9a-f]{7,}\b|\b(?:DONE|BLOCKED|pending|approved|undefined|null)\b|\w+\(\)/);
@@ -335,6 +337,7 @@ describe('hub controls on the 개요', () => {
     dlg = screen.getByRole('alertdialog');
     expect(within(dlg).getByRole('heading').textContent).toBe('이 요청을 승인할까요?');
     expect(within(dlg).queryByTestId('confirm-scope')).toBeNull();
+    expect(within(dlg).getByText(shortTitle(appr({ id: 'a1' })))).toBeTruthy();
     fireEvent.click(within(dlg).getByRole('button', { name: '취소' }));
     // 거절 is not 승인: its own question
     fireEvent.click(within(screen.getByTestId('approval-dep')).getByRole('button', { name: '거절' }));

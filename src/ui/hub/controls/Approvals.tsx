@@ -169,7 +169,8 @@ export function ApprovalInbox({ mode, now, extra }: { mode?: string; now: number
       onConfirm={async () => { await ctl.feed.api.decide(ask.item.id, ask.d, ask.note); ctl.feed.refresh(); }}
     >
       {then && <p className="ctl-muted" data-testid="confirm-scope">{then.scope} · {then.undo}</p>}
-      <p><b>{shortTitle(ask.item)}</b></p>
+      {/* the result line already names the card in its own words: say it once, as the 개요 card does */}
+      {then?.then && then.subjectFrom === 'card' ? null : <p><b>{shortTitle(ask.item)}</b></p>}
       <p className="ctl-muted">{modeName(ask.item.mode)} · {KIND_LABEL[ask.item.kind]}</p>
       {ask.note && <p>메모: {ask.note}</p>}
       <p className="ctl-muted">{ask.d === 'approve' && ask.item.hook ? APPROVE_RUNS[ask.item.kind] : '결정은 기록으로 남고, 요청은 최근 결정으로 옮겨져요.'}</p>

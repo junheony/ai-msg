@@ -189,7 +189,8 @@ const movedOf = (r: RunItem): number => { const t = Date.parse(r.movedAt ?? r.up
 export function flowOf(runs: RunItem[] | null, now: number, asks: readonly Pick<ApprovalItem, 'from' | 'key'>[] = []): { moving: FlowRow[]; stalled: FlowRow[] } {
   const moving: FlowRow[] = [], stalled: FlowRow[] = [];
   const rs = runs ?? [];
-  const waiting = new Set(asks.flatMap((a) => { const j = cardJobOf(a); return j ? [j] : []; }));
+  // the run ids the owner's cards name: a card from job folder `x` is run `jobs:x`, exactly
+  const waiting = new Set(asks.flatMap((a) => { const j = cardJobOf(a); return j ? [`jobs:${j}`] : []; }));
   for (const r of rs) {
     const moved = movedOf(r);
     const quiet = now - moved > STALL_MS;
@@ -197,7 +198,7 @@ export function flowOf(runs: RunItem[] | null, now: number, asks: readonly Pick<
     // exactly); its log just moved
     const chipOf = (st: boolean): FlowChip | null =>
       st && r.limitHit ? '막힘'
-        : r.root === 'jobs' && waiting.has(r.name) ? '승인 기다림'
+        : waiting.has(r.id) ? '승인 기다림'
           : moved && now - moved >= 0 && now - moved < JUST_MOVED_MS ? '방금 바뀜'
             : null;
     const row = (st: boolean, act: FlowRow['act']): FlowRow => ({
