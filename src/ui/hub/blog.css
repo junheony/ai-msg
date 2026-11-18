@@ -92,3 +92,5 @@ a.bl-card:hover { color: var(--accent); }
 .bl-draft { margin-left: 8px; font-style: normal; font-size: var(--fs-sm, 14px); color: var(--muted); }
 /* what the numbers leave out is part of the answer, so it is body text, not a muted aside */
 .bl-note { margin: 0; color: var(--fg); font-size: var(--fs-md, 15px); line-height: 1.5; }
+/* 2026-11-18 디자인 린트 tap-44: 좁은 화면 다시 불러오기 버튼 44px */
+@media (max-width: 720px) { .bl-reload { min-height: 44px; } }

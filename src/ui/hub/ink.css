@@ -74,7 +74,7 @@
 @media (max-width: 760px) {
   :root:root :is(.lead .h, .lead .h.long, .sf .lead .h, .gs .gs-lead, .gs h2, .yp-home .yp-heading.yp-heading h2, .tl-say, .ov-say, .om-head h2, .sf-goal-head h2, .ov-h h2, .ov-three .ov-qh h2, .yp-home .yp-status p, .bl-voice, .st-voice, .ar-voice) { font-size: 18px; line-height: 26px; }
   .cb-btn.solid, .ctl-btn.solid, .cb-btn:not(.solid) { height: 44px; }
-  .tn-rec .cb-btn:is([data-tab-act="other"], [data-tab-act="hold"]) { min-height: 44px; }
+  .tn-rec .cb-btn:is([data-tab-act="other"], [data-tab-act="hold"]) { min-height: 44px; min-width: 44px; } /* 글자 버튼(보류)은 테두리가 없어 넓힌 폭이 안 보임 */
 }
 
 /* G1 in daylight too: the light setting no longer paints cream panels, so the few light-only values elsewhere (code

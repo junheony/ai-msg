@@ -19,7 +19,7 @@ export function ModeActions({ mode, place, onInbox }: { mode: string; place: 'ca
       {pending > 0 && (onInbox
         ? <button type="button" className="ctl-badge" onClick={onInbox} aria-label={`승인 대기 ${pending}건`}>승인 {pending}</button>
         : <span className="ctl-badge" aria-label={`승인 대기 ${pending}건`}>승인 {pending}</span>)}
-      {place === 'head' && ctl.openTerminal && mc.cwd && mode !== 'msg' && <button type="button" className="ctl-btn ghost sm" onClick={() => ctl.openTerminal!(absCwd(st.home, mc.cwd!))} title={`${mc.cwd} 를 터미널에서 열기`}>터미널</button>}
+      {place === 'head' && ctl.openTerminal && mc.cwd && mode !== 'msg' && <button type="button" className="ctl-btn ghost sm" onClick={() => ctl.openTerminal!(absCwd(st.home, mc.cwd!))} title="작업 폴더를 터미널에서 열기">터미널</button>}
       {place === 'head' && <button type="button" className="ctl-btn ghost sm" onClick={() => ctl.compose(mode)}>직접 입력</button>}
     </span>
   );

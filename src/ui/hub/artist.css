@@ -146,3 +146,5 @@
   .ar-step-state { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .ar-fold > summary::after { transition: none; } }
+/* 2026-11-18 디자인 린트 tap-44: 좁은 화면 다시 불러오기 버튼 44px */
+@media (max-width: 720px) { .ar-reload { min-height: 44px; } }
