@@ -104,6 +104,8 @@
 .sr-fold { border: 1px solid var(--glass-line); border-radius: 12px; background: var(--glass); min-width: 0; }
 .sr-fold > summary { list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 10px 14px; font-size: var(--fs-xs); color: var(--muted); }
 .sr-fold > summary::-webkit-details-marker { display: none; }
+/* 2026-11-18 디자인 린트 tap-44: 접힌 줄 머리 42 → 44px (390) */
+@media (max-width: 720px) { .sr-fold > summary { min-height: 44px; } }
 .sr-fold > summary::before { content: '▸'; color: var(--faint); }
 .sr-fold[open] > summary::before { content: '▾'; }
 .sr-fold-title { font-weight: 600; color: var(--fg-strong); }

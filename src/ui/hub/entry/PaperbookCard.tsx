@@ -118,9 +118,11 @@ export function withTrendLine(sc: Scorecard): string | null {
 
 const COMPARE_KO: Record<CompareRow['key'], string> = { v2: '① 확인한 4H 종가 (지금 장부)', nextOpen: '①′ 확인 직후 첫 5분봉 시가' };
 const dayKo = (d: string): string => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+/** 2026-11-18 디자인 린트 cell-one-line: a cell's parts stack one per line (entry.css); the joining 「 · 」 stays in the text, hidden on screen. */
+const Sep = () => <span className="pb-sep" aria-hidden="true"> · </span>;
 const evCell = (r: ScoreRow | OpenCount, extra?: string) => (r.pending
   ? <small>계산 중 · 남은 카드 {r.pending}장</small>
-  : <><b className={r.evR !== null && r.evR < 0 ? 'neg' : ''}>{rr(r.evR)}</b><small> {r.n}건{extra ? ` · ${extra}` : ''}</small></>);
+  : <><b className={r.evR !== null && r.evR < 0 ? 'neg' : ''}>{rr(r.evR)}</b><small> {r.n}건</small>{extra && <small><Sep />{extra}</small>}</>);
 
 /**
  * ① and ①′ (rows above) counted two more ways, no number repeated from the table above: with the trades not finished yet at
@@ -143,7 +145,7 @@ function CompareBlock({ sc }: { sc: Scorecard }) {
         </div>
         {rows.map((r) => (
           <div className={`pb-sc-row pb-cmp-row k-${r.key}`} role="row" key={r.key} data-testid={`pb-cmp-${r.key}`}>
-            <span role="cell" className="pb-sc-name">{COMPARE_KO[r.key]}</span>
+            <span role="cell" className="pb-sc-name" title={COMPARE_KO[r.key]}>{COMPARE_KO[r.key]}</span>
             <span role="cell" data-testid={`pb-cmp-${r.key}-open`}>{evCell(r.withOpen, r.withOpen.pending ? undefined : `진행 중 ${r.withOpen.open}${r.withOpen.unmarked ? ` · 가격 대기 ${r.withOpen.unmarked}` : ''}`)}</span>
             <span role="cell" data-testid={`pb-cmp-${r.key}-noday`}>{evCell(r.noDay)}</span>
           </div>
@@ -178,11 +180,11 @@ const LEVEL_KO: Record<HitLevel, string> = { r1: '1R', r2: '2R', t1: '최종 목
 const SEG_KO = (day: string) => [['final', '다 끝난 거래'], ['withOpen', '안 끝난 거래 포함'], ['noDay', `${day} 빼고`]] as const;
 const levelCell = (g: HitSegment, l: HitLevel) => {
   const s = g.levels[l];
-  return s.hit ? <><b>{minKo(s.median)}</b><small> 넷 중 셋은 {minKo(s.p75)} 안 · 닿음 {s.hit}/{s.n}</small></> : <small>닿은 거래 없음 · {s.n}건 중</small>;
+  return s.hit ? <><b>{minKo(s.median)}</b><small> 넷 중 셋은 {minKo(s.p75)} 안</small><small><Sep />닿음 {s.hit}/{s.n}</small></> : <><small>닿은 거래 없음</small><small><Sep />{s.n}건 중</small></>;
 };
 const firstCell = (g: HitSegment) => {
   const d = g.targetFirst + g.stopFirst;
-  return d ? <><b>목표 {pc(g.targetFirst / d)}</b><small> · 손절 {pc(g.stopFirst / d)} · {d}건{g.neither ? ` · 아직 둘 다 안 닿음 ${g.neither}` : ''}</small></> : <small>아직 없음</small>;
+  return d ? <><b>목표 {pc(g.targetFirst / d)}</b><small><Sep />손절 {pc(g.stopFirst / d)} · {d}건</small>{g.neither ? <small><Sep />아직 둘 다 안 닿음 {g.neither}</small> : null}</> : <small>아직 없음</small>;
 };
 
 /**
@@ -207,7 +209,7 @@ function HitBlock({ sc }: { sc: Scorecard }) {
       <div className="pb-sc-grid" role="table" aria-label="도달 시간">
         <div className="pb-sc-row pb-hit-row pb-sc-hd" role="row">
           <span role="columnheader" className="pb-sc-name">가운데 값</span>
-          {segs.map(([k, ko]) => <span role="columnheader" key={k}>{ko}<small> 거래 {r[k].measured}건{waiting(r[k]) ? ` · 1분봉 받는 중 ${waiting(r[k])}` : ''}</small></span>)}
+          {segs.map(([k, ko]) => <span role="columnheader" key={k}>{ko}<small> 거래 {r[k].measured}건</small>{waiting(r[k]) ? <small><Sep />1분봉 받는 중 {waiting(r[k])}</small> : null}</span>)}
         </div>
         {HIT_LEVELS.map((l) => (
           <div className={`pb-sc-row pb-hit-row k-${l}`} role="row" key={l} data-testid={`pb-hit-${l}`}>
@@ -228,7 +230,7 @@ function HitBlock({ sc }: { sc: Scorecard }) {
         {segs.map(([k, ko]) => (
           <div className="pb-sc-row pb-hit-in" role="row" key={k} data-testid={`pb-hit-in-${k}`}>
             <span role="cell" className="pb-sc-name">{ko}</span>
-            {r[k].within.t1.map((w) => <span role="cell" key={w.hours}>{w.n ? <><b>{pc(w.rate)}</b><small> {w.n}건 중 {w.hit}{w.left ? ` · 뺌 ${w.left}` : ''}</small></> : <small>아직 없음{w.left ? ` · 뺌 ${w.left}` : ''}</small>}</span>)}
+            {r[k].within.t1.map((w) => <span role="cell" key={w.hours}>{w.n ? <><b>{pc(w.rate)}</b><small> {w.n}건 중 {w.hit}</small></> : <small>아직 없음</small>}{w.left ? <small><Sep />뺌 {w.left}</small> : null}</span>)}
           </div>
         ))}
       </div>
@@ -271,7 +273,7 @@ function ScorecardBlock({ sc, riskUsd }: { sc: Scorecard; riskUsd: number }) {
         </div>
         {sc.rows.map((r) => (
           <div className={`pb-sc-row k-${r.key}`} role="row" key={r.key} data-testid={`pb-sc-${r.key}`}>
-            <span role="cell" className="pb-sc-name">{SCORE_KO[r.key]}</span>
+            <span role="cell" className="pb-sc-name" title={SCORE_KO[r.key]}>{SCORE_KO[r.key]}</span>
             <span role="cell">{r.pending ? <small data-testid={`pb-sc-${r.key}-pending`}>계산 중 · 남은 카드 {r.pending}장</small> : <><b>{r.n}</b><small>건</small></>}</span>
             <span role="cell"><b>{pc(r.winRate)}</b></span>
             <span role="cell"><b>{rr(r.avgR)}</b></span>
