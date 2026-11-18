@@ -49,6 +49,7 @@ function status(): UwStatus {
       syrup: { caught: true, stage: 'sweep_confirmed', delay_s: 1092, detect_ts: TS - 600 },
     },
     thresholds: { usd_min: 250_000, circ_pct_min: 0.5, vol_mult_min: 0.25, loss_min: 30, hold_days_min: 60 },
+    rule: null,
   };
 }
 const view = (s: UwStatus | null = status(), o: Partial<UwView> = {}): UwView => ({ ready: !!s, status: s, file_mtime: null, skipped: 0, error: null, ...o });
@@ -134,6 +135,12 @@ describe('빈 상태 · 멈춤', () => {
     render(<UnderwaterView v={view({ ...status(), events: [], backtest: null })} now={NOW} />);
     expect(screen.getByTestId('uw-headline').textContent).toBe('0');
     expect(screen.getByTestId('uw-no-alarm').textContent).toContain('$250K 이상');
+  });
+  it('감지기가 쓴 경보 규칙 줄이 있으면 바닥에 그대로', () => {
+    const { container } = render(<UnderwaterView v={view({ ...status(), rule: '경보(v2): 손실 30% 이상 + 보유량의 50% 이상 입금' })} now={NOW} />);
+    const foot = container.querySelector('.uw-foot')!.textContent!;
+    expect(foot).toContain('경보(v2): 손실 30% 이상 + 보유량의 50% 이상 입금');
+    expect(foot).not.toContain('경보 기준:');
   });
   it('15분 넘게 안 바뀌면 경고', () => {
     render(<UnderwaterView v={view()} now={TS * 1000 + 3600_000} />);

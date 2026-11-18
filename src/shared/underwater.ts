@@ -73,6 +73,8 @@ export interface UwStatus {
   events: UwEvent[];
   backtest: UwBacktest | null;
   thresholds: UwThresholds;
+  /** 감지기가 쓴 현재 경보 규칙 한 줄(v2). 없으면 thresholds 로 만든다. */
+  rule: string | null;
 }
 /** `GET /api/hub/underwater` 봉투. 파일이 없으면 ready=false, status=null(지어내지 않음). */
 export interface UwView { ready: boolean; status: UwStatus | null; file_mtime: string | null; skipped: number; error: string | null }

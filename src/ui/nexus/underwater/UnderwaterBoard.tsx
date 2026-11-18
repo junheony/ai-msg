@@ -290,7 +290,7 @@ export function UnderwaterView({ v, now = Date.now() }: { v: UwView; now?: numbe
         ) : (
           <p className="uw-none" data-testid="uw-no-alarm">
             지난 24시간 경보 없음. 기준을 넘는 입금이 오면 여기 카드로 뜹니다
-            {th.usd_min != null || th.loss_min != null ? <span className="uw-faint"> — {[th.usd_min != null ? `${usd(th.usd_min)} 이상` : '', th.loss_min != null ? `손실 ${th.loss_min}% 이상` : '', th.hold_days_min != null ? `${th.hold_days_min}일 넘게 보유` : ''].filter(Boolean).join(' · ')}</span> : null}
+            {th.usd_min != null || th.loss_min != null ? <span className="uw-faint"> — {[th.usd_min != null ? `${usd(th.usd_min)} 이상` : '', th.loss_min != null ? `손실 ${th.loss_min}% 이상` : ''].filter(Boolean).join(' · ')}</span> : null}
           </p>
         )}
       </section>
@@ -319,9 +319,9 @@ export function UnderwaterView({ v, now = Date.now() }: { v: UwView; now?: numbe
 
       <footer className="uw-foot">
         <p>
-          경보 기준: {[th.usd_min != null ? `${usd(th.usd_min)} 이상` : null, th.circ_pct_min != null ? `유통량 ${th.circ_pct_min}% 이상` : null,
+          {s.rule ?? <>경보 기준: {[th.usd_min != null ? `${usd(th.usd_min)} 이상` : null, th.circ_pct_min != null ? `유통량 ${th.circ_pct_min}% 이상` : null,
             th.vol_mult_min != null ? `하루 거래량의 ${Math.round(th.vol_mult_min * 100)}% 이상` : null, th.loss_min != null ? `손실 ${th.loss_min}% 이상` : null,
-            th.hold_days_min != null ? `${th.hold_days_min}일 넘게 보유` : null].filter(Boolean).join(' · ') || '—'}
+            th.hold_days_min != null ? `${th.hold_days_min}일 넘게 보유` : null].filter(Boolean).join(' · ') || '—'}</>}
         </p>
         <p className="uw-faint">
           {lags.length ? <>체인 따라잡기 {lags.map(([k, c]) => `${chainName(k)} ${dur(c.lag_s)} 뒤`).join(' · ')} · </> : null}

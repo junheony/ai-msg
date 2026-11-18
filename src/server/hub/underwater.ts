@@ -124,6 +124,7 @@ export function parseStatus(raw: unknown): { status: UwStatus; skipped: number }
       ts: raw.ts as number, chains,
       counts_24h: { alarm: n(cc.alarm) ?? 0, watch: n(cc.watch) ?? 0, infra: n(cc.infra) ?? 0 },
       events: uniq.slice(0, UNDERWATER_MAX_EVENTS), backtest: cleanBacktest(raw.backtest), thresholds,
+      rule: typeof raw.rule === 'string' && raw.rule.trim() ? raw.rule.trim().slice(0, 400) : null,
     },
     skipped: rawEvents.length - uniq.length,
   };

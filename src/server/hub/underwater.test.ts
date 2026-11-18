@@ -25,6 +25,8 @@ describe('parseStatus — 감지기 status.json', () => {
     expect(r.skipped).toBe(3);
     expect(r.status.counts_24h).toEqual({ alarm: 1, watch: 0, infra: 0 });
     expect(r.status.backtest).toBeNull();
+    expect(r.status.rule).toBeNull();
+    expect(parseStatus({ ts: 1, events: [], rule: ' 경보(v2) ' })!.status.rule).toBe('경보(v2)');
   });
 
   it('주소·해시는 hex 만, 코인은 대문자, 홈 경로는 가림, 판정 값 밖 카드는 버림', () => {
