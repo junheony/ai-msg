@@ -189,9 +189,9 @@ const hasReport = async (dir: string): Promise<boolean> => {
 /** Owner bot: BRIEF field first, then a well-known dir prefix. Not account.txt (that is the Claude seat). */
 export function ownerOfJob(name: string, brief: string): string {
   const m = /^(?:owner|bot|담당(?:\s*봇)?|의뢰)\s*[:：]\s*(.+)$/im.exec(brief);
-  if (m) return m[1].trim().slice(0, 80);
+  if (m) return m[1]!.trim().slice(0, 80);
   const m2 = /담당(?: 점검)?:\s*([^\n—\-]+)/.exec(brief);
-  if (m2) return m2[1].trim().slice(0, 80);
+  if (m2) return m2[1]!.trim().slice(0, 80);
   if (name.startsWith('nox-')) return 'nox';
   if (name.startsWith('ioc-')) return 'ioc';
   if (name.startsWith('space-')) return 'space';
@@ -218,7 +218,7 @@ function causeFrom(text: string, status: string): string {
   if (/not logged in|unauthorized|auth(?:entication)? (?:error|failed|required)|login required|\b401\b/i.test(src)) return '로그인 오류로 끝났고 REPORT가 없습니다';
   if (/\bKilled\b|SIGTERM|SIGKILL|signal 15|signal 9/i.test(src)) return '프로세스가 강제 종료됐고 REPORT가 없습니다';
   const blocked = /STATUS:\s*BLOCKED:\s*(.+)/.exec(status) ?? /STATUS:\s*BLOCKED:\s*(.+)/.exec(text);
-  if (blocked) return `시작되지 않음: ${blocked[1].trim().slice(0, 160)}`;
+  if (blocked) return `시작되지 않음: ${blocked[1]!.trim().slice(0, 160)}`;
   if (status.trim()) return `프로세스 없고 REPORT 없음 (${status.trim().slice(0, 160)})`;
   return '프로세스가 없고 REPORT가 없습니다';
 }
