@@ -81,6 +81,11 @@ describe.skipIf(!PW || !CHROME)('design-lint in a real browser', () => {
       '<section class="panel" style="width:300px;height:120px"><h3>패널 제목</h3><p>오늘 들어온 돈은 12만 원입니다.</p></section>',
       '<div style="border:2px dashed #999;width:200px;height:100px">아직 자료가 없어요</div>',
       '<button>충분히 큰 버튼</button>',
+      // boundaries that must pass: a number column that is the last one (nothing after it to push out of line),
+      // a titled panel inside a closed fold, an intended empty list that says so in Korean
+      '<ul class="sums" style="list-style:none;padding:0">' + ['7', '1,200', '34,500'].map((n) => `<li class="row"><span style="width:120px;flex:none">항목</span><span>${n}</span></li>`).join('') + '</ul>',
+      '<details><summary style="min-height:48px">더 보기</summary><section class="panel" style="width:300px;height:120px"><h3>접힌 안의 제목</h3></section></details>',
+      '<section class="panel" style="width:300px;height:120px"><h3>알림 목록</h3><p>아직 알림이 없어요</p></section>',
     ].join('')),
   };
   const run = async (name: keyof typeof fixtures) => {
