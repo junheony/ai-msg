@@ -97,7 +97,7 @@ describe('import rows', () => {
     expect(importTitle(e({ source: 'grokbot', preview: '마지막 말' }))).toContain('마지막 말');
     expect(importTitle(e({}))).toContain('Grok CLI');
     expect(importTitle(e({ autoRun: true }))).toContain('헤드리스');
-    expect(importTitle(e({ engine: 'gemini', account: 'g1' }))).toContain('agy');
+    expect(importTitle(e({ engine: 'gemini', account: 'g1' }))).toContain('다른 앱');
     expect(importTitle(e({ engine: 'codex', account: 'gpt' }))).toContain('Codex');
   });
 

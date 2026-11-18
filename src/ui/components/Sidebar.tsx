@@ -334,8 +334,8 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
    * Line 2: the last reply's preview when there is one, else the project folder. Only a non-Claude engine gets a mark (a
    * 12px muted glyph up front); a row deck cannot continue gets a one-word tag. Statuses are the row end's job.
    */
-  const metaLine = (p: { engine: EngineKind; tag?: string | null; text: string; title?: string; status?: ReplyStatus | null }) => (
-    <span className="session-meta" {...(p.title ? { title: p.title } : {})}>
+  const metaLine = (p: { engine: EngineKind; tag?: string | null; text: string; title?: string; tipUser?: string; status?: ReplyStatus | null }) => (
+    <span className="session-meta" {...(p.title ? { title: p.title } : {})} {...(p.title && p.tipUser ? { 'data-tip-user': p.tipUser } : {})}>
       {p.engine !== 'claude' && <MetaEngine engine={p.engine} />}
       {p.status && <span className={`preview-status ${p.status.toLowerCase()}`} aria-label={`작업 상태: ${REPLY_STATUS_KO[p.status]}`} title={REPLY_STATUS_KO[p.status]} />}
       {p.tag && <span className="meta-tag">{p.tag}</span>}
@@ -376,7 +376,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     // A 갈래 row shows its newest version (`target`): title and preview both come from it.
     const parsedPreview = sessionPreview(target.preview);
     const preview = parsedPreview.text;
-    const meta = metaLine({ engine, tag: rowTag(s), status: parsedPreview.status, text: preview || shownSlug, ...(s.imported ? { title: importTitle(s) } : {}) });
+    const meta = metaLine({ engine, tag: rowTag(s), status: parsedPreview.status, text: preview || shownSlug, ...(s.imported ? { title: importTitle(s), ...(s.preview ? { tipUser: s.preview } : {}) } : {}) });
     const avatarEl = avatarOf(slug, s.sessionId, target.title);
     // The row's tooltip keeps what the row stopped showing: folder, engine, run kind, 갈래, the time.
     const facts = [shownSlug, engine !== 'claude' ? ENGINE_NAME[engine] ?? engine : null, s.codexExec || s.autoRun ? '자동 실행' : null, ...grokBotTags(s).filter((t) => !t.startsWith('안 읽음')), s.codexArchived ? 'Codex 보관' : null, s.cwdMissing ? '폴더 없음' : null, members.length > 1 ? `갈래 ${members.length}` : null, ago(target.lastModified, now)];
@@ -706,7 +706,7 @@ export function importTitle(s: SessionEntry): string {
   if (s.source === 'grokbot') return `Grok Bot 앱 대화 — 읽기만 할 수 있습니다 (Grok Bot 앱에서 이어가세요)${preview}`;
   if (s.cwdMissing) return `폴더가 없어 이어서 보낼 수 없음 — 읽기만 할 수 있습니다${preview}`;
   if (s.engine === 'grok') return `${s.autoRun ? 'grok 헤드리스로 자동 실행된' : '터미널 Grok CLI 에서 만든'} 대화 — 메시지를 보내면 MSG 에서 이어갑니다${preview}`;
-  if (s.engine === 'gemini') return `agy 에서 만든 대화 — 메시지를 보내면 MSG 에서 이어갑니다 (이전 메시지는 MSG 에 보이지 않음)${preview}`;
+  if (s.engine === 'gemini') return `다른 앱에서 만든 대화 — 메시지를 보내면 여기서 이어가요 (이전 메시지는 여기에 보이지 않아요)${preview}`;
   if (s.codexArchived) return 'Codex 에서 보관한 대화 — 읽기만 할 수 있습니다';
   return s.codexExec ? 'codex exec 로 자동 실행된 대화 — 메시지를 보내면 MSG 에서 이어갑니다' : 'Codex 앱/CLI 에서 만든 대화 — 메시지를 보내면 MSG 에서 이어갑니다';
 }

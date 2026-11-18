@@ -123,7 +123,8 @@ export const COLLECT_LINES = `(() => {
     if ((!own && !tip) || !vis(el)) continue;
     const w = where(el);
     // a tooltip is read on hover: a path or a key there is on the screen too (P0-1)
-    if (tip && tip.trim()) { const t = tip.replace(/\\s+/g, ' ').trim(); const k = w + '|tip|' + t; if (!seen.has(k)) { seen.add(k); out.push({ where: w + ' · 툴팁', line: t, tip: true }); } }
+    // data-tip-user: the owner's own conversation text inside the tooltip is not the hub's wording — cut only that part
+    if (tip && tip.trim()) { const mine = (el.getAttribute('data-tip-user') || '').trim(); const t = (mine ? tip.split(mine).join(' ') : tip).replace(/\\s+/g, ' ').trim(); const k = w + '|tip|' + t; if (t && !seen.has(k)) { seen.add(k); out.push({ where: w + ' · 툴팁', line: t, tip: true }); } }
     if (!own) continue;
     const key = w + '|' + own;
     if (seen.has(key)) continue;
