@@ -5,7 +5,7 @@ import { findDevText } from '../../../shared/devtext';
 import { homedir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { ForensicView, meaningful, touchesUnlabeled, type ForensicData, type Move, type MoveType } from './ForensicBoard';
+import { ForensicView, meaningful, touchesUnlabeled, updatedAt, windowDays, type ForensicData, type Move, type MoveType } from './ForensicBoard';
 import { matchRoute } from '../routes';
 import { HUB_SUBS, locateWithHint } from '../NexusNav';
 
@@ -135,6 +135,30 @@ describe('ForensicView', () => {
     expect(elsa.className).toContain('unl');
     expect(elsa.textContent).toContain('무라벨 0xbbbb…0002');
     expect(elsa.querySelector('a')!.getAttribute('href')).toMatch(/^https:\/\/etherscan\.io\/tx\//);
+  });
+
+  it('업데이트 시각은 generated_at(KST) 에서 맨 위 줄에 한 번, 바닥에는 다시 안 적음', () => {
+    const b = { ...fixture(), generated_at: '2026-11-18T10:00:05+09:00' };
+    render(<ForensicView b={b} />);
+    const up = screen.getByTestId('fx-updated');
+    expect(up.textContent).toMatch(/^업데이트 시각 11-18 10:00 KST/);
+    expect(up.closest('.fx-head')).toBeTruthy();
+    expect(screen.getByTestId('fx-board').textContent!.split('11-18 10:00').length - 1).toBe(1);
+  });
+
+  it('업데이트 시각: 옛 파일은 generated_kst, 2시간 넘게 안 바뀌면 표시', () => {
+    const now = Date.parse('2026-11-18T13:30:00+09:00');
+    expect(updatedAt({ generated_at: '2026-11-18T13:00:00+09:00', generated_kst: 'x' }, now)).toEqual({ text: '11-18 13:00', staleH: 0 });
+    expect(updatedAt({ generated_at: '2026-11-18T10:00:00+09:00', generated_kst: 'x' }, now)).toEqual({ text: '11-18 10:00', staleH: 3 });
+    expect(updatedAt({ generated_kst: '2026-11-17 21:56' }, Date.parse('2026-11-17T22:00:00+09:00'))).toEqual({ text: '11-17 21:56', staleH: 0 });
+  });
+
+  it('창 길이(일)는 window 에서 — 헤드라인과 표 제목이 같은 수', () => {
+    expect(windowDays(['2026-11-10 21:00', '2026-11-17 20:53'])).toBe(7);
+    expect(windowDays(['2026-11-10 21:00', '2026-11-18 23:10'])).toBe(8);
+    render(<ForensicView b={{ ...fixture(), window: ['2026-11-10 21:00', '2026-11-18 23:10'] }} />);
+    expect(screen.getByTestId('fx-stats').textContent).toContain('8일 대형 이동');
+    expect(screen.getByRole('heading', { name: '8일 대형 이동' })).toBeTruthy();
   });
 
   it('등급 없는 코인은 — 와 참고 표시(지어내지 않음)', () => {

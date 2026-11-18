@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { DataFact, Facts, HttpFact } from './judge';
+import type { DataFact, Facts, HttpFact, LocalStalled } from './judge';
 import { scheduleOf, type DeployRequest } from '../hub/controls/deployQueue';
 
 export const UNIT = 'ai-msg.service';
@@ -168,6 +168,206 @@ export async function timedOutJobs(home: string, now: number, acked: Record<stri
   return out.sort();
 }
 
+export const STALL_GRACE_MS = 10 * 60_000;
+export const STALL_OVER_MS = 15 * 60_000;
+const JOB_WINDOW_MS = 86_400_000;
+
+export interface LocalStalledOpts {
+  /** Job names whose process is still running (cwd or pid file). Tests inject this. */
+  running?: Set<string>;
+  /** job name → process start (ms). Tests inject this; live ticks read /proc. */
+  startedAt?: Record<string, number>;
+  /** job name → ask-claude -t seconds. Tests inject this. */
+  tLimitSec?: Record<string, number>;
+}
+
+const hasReport = async (dir: string): Promise<boolean> => {
+  const hits = await Promise.all(['REPORT.md', 'out/REPORT.md'].map((f) => fs.access(path.join(dir, f)).then(() => true, () => false)));
+  return hits.some(Boolean);
+};
+
+/** Owner bot: BRIEF field first, then a well-known dir prefix. Not account.txt (that is the Claude seat). */
+export function ownerOfJob(name: string, brief: string): string {
+  const m = /^(?:owner|bot|담당(?:\s*봇)?|의뢰)\s*[:：]\s*(.+)$/im.exec(brief);
+  if (m) return m[1].trim().slice(0, 80);
+  const m2 = /담당(?: 점검)?:\s*([^\n—\-]+)/.exec(brief);
+  if (m2) return m2[1].trim().slice(0, 80);
+  if (name.startsWith('nox-')) return 'nox';
+  if (name.startsWith('ioc-')) return 'ioc';
+  if (name.startsWith('space-')) return 'space';
+  if (name.startsWith('han-')) return 'han';
+  if (name.startsWith('rwa-')) return 'rwa';
+  if (name.startsWith('yeff-')) return 'yeff';
+  if (name.startsWith('msg-')) return 'ai-msg';
+  const dated = /^20\d{6}-(?:\d-\d-)?(.+)$/.exec(name);
+  if (dated) return `msg-loop/${dated[1]}`;
+  return 'unknown';
+}
+
+/** ask-claude -t <seconds> from a launch script, brief or run log. */
+export function tLimitSecOf(text: string): number | null {
+  const m = /(?:^|[\s])-t(?:\s+|=)(\d{2,})/.exec(text);
+  return m ? Number(m[1]) : null;
+}
+
+function causeFrom(text: string, status: string): string {
+  const src = `${status}\n${text}`;
+  if (/시간 초과\(timeout\)|\bexit(?:ed)?(?: status)?\s*124\b|timed? out/i.test(src)) return '시간 초과로 끝났고 REPORT가 없습니다';
+  if (/empty prompt|prompt is empty/i.test(src)) return '빈 프롬프트로 끝났고 REPORT가 없습니다';
+  if (/rate limit|ratelimit|too many requests|\b429\b/i.test(src)) return '요청 한도에 걸렸고 REPORT가 없습니다';
+  if (/not logged in|unauthorized|auth(?:entication)? (?:error|failed|required)|login required|\b401\b/i.test(src)) return '로그인 오류로 끝났고 REPORT가 없습니다';
+  if (/\bKilled\b|SIGTERM|SIGKILL|signal 15|signal 9/i.test(src)) return '프로세스가 강제 종료됐고 REPORT가 없습니다';
+  const blocked = /STATUS:\s*BLOCKED:\s*(.+)/.exec(status) ?? /STATUS:\s*BLOCKED:\s*(.+)/.exec(text);
+  if (blocked) return `시작되지 않음: ${blocked[1].trim().slice(0, 160)}`;
+  if (status.trim()) return `프로세스 없고 REPORT 없음 (${status.trim().slice(0, 160)})`;
+  return '프로세스가 없고 REPORT가 없습니다';
+}
+
+async function readTail(file: string, max = 4096): Promise<string> {
+  const fh = await fs.open(file, 'r').catch(() => null);
+  if (!fh) return '';
+  try {
+    const st = await fh.stat();
+    const len = Math.min(st.size, max);
+    const buf = Buffer.alloc(len);
+    await fh.read(buf, 0, len, st.size - len);
+    return buf.toString('utf8');
+  } finally { await fh.close(); }
+}
+
+async function readHead(file: string, max = 8192): Promise<string> {
+  const fh = await fs.open(file, 'r').catch(() => null);
+  if (!fh) return '';
+  try {
+    const st = await fh.stat();
+    const len = Math.min(st.size, max);
+    const buf = Buffer.alloc(len);
+    await fh.read(buf, 0, len, 0);
+    return buf.toString('utf8');
+  } finally { await fh.close(); }
+}
+
+const btimeSec = async (): Promise<number | null> => {
+  try {
+    const t = await fs.readFile('/proc/stat', 'utf8');
+    const m = /^btime (\d+)/m.exec(t);
+    return m ? Number(m[1]) : null;
+  } catch { return null; }
+};
+
+/** ~/jobs/<name> whose /proc cwd is that folder (or a pid file still points at a live process). */
+export async function runningJobsOf(jobsDir: string): Promise<{ running: Set<string>; startedAt: Record<string, number> }> {
+  const running = new Set<string>();
+  const startedAt: Record<string, number> = {};
+  const root = await fs.realpath(jobsDir).catch(() => jobsDir);
+  const prefix = root.endsWith(path.sep) ? root : root + path.sep;
+  const btime = await btimeSec();
+  let names: string[] = [];
+  try { names = await fs.readdir('/proc'); } catch { return { running, startedAt }; }
+  const pids = names.filter((n) => /^\d+$/.test(n));
+  for (let i = 0; i < pids.length; i += 200) {
+    const chunk = pids.slice(i, i + 200);
+    await Promise.all(chunk.map(async (pid) => {
+      const cwd = await fs.readlink(`/proc/${pid}/cwd`).catch(() => '');
+      if (!cwd || (cwd !== root && !cwd.startsWith(prefix))) return;
+      const rel = cwd === root ? '' : cwd.slice(prefix.length);
+      const name = rel.split(path.sep)[0];
+      if (!name) return;
+      running.add(name);
+      if (btime && startedAt[name] == null) {
+        try {
+          const st = await fs.readFile(`/proc/${pid}/stat`, 'utf8');
+          const rest = st.slice(st.lastIndexOf(')') + 1).trim().split(/\s+/);
+          const startTicks = Number(rest[19]);
+          if (Number.isFinite(startTicks)) startedAt[name] = (btime + startTicks / 100) * 1000;
+        } catch { /* process vanished */ }
+      }
+    }));
+  }
+  const pidFiles = ["pid.txt", "claude.pid", "launch.pid", "codex.pid"];
+  let jobNames: string[] = [];
+  try { jobNames = await fs.readdir(jobsDir); } catch { return { running, startedAt }; }
+  await Promise.all(jobNames.map(async (n) => {
+    if (running.has(n)) return;
+    for (const f of pidFiles) {
+      const raw = await fs.readFile(path.join(jobsDir, n, f), "utf8").catch(() => "");
+      const pid = raw.trim().split(/\s+/)[0] ?? "";
+      if (!/^\d+$/.test(pid)) continue;
+      try { await fs.access(`/proc/${pid}`); } catch { continue; }
+      running.add(n);
+      if (btime && startedAt[n] == null) {
+        try {
+          const st = await fs.readFile(`/proc/${pid}/stat`, "utf8");
+          const rest = st.slice(st.lastIndexOf(")") + 1).trim().split(/\s+/);
+          const startTicks = Number(rest[19]);
+          if (Number.isFinite(startTicks)) startedAt[n] = (btime + startTicks / 100) * 1000;
+        } catch { /* process vanished */ }
+      }
+      break;
+    }
+  }));
+  return { running, startedAt };
+}
+
+/**
+ * ~/jobs/* in the last day with a BRIEF/run.log/launch, no REPORT, and either
+ * the process is gone (after a short launch grace) or it has run past -t + 15 minutes.
+ */
+export async function localStalledJobs(home: string, now: number, acked: Record<string, number> = {}, opts: LocalStalledOpts = {}): Promise<LocalStalled[]> {
+  const dir = path.join(home, 'jobs');
+  let names: string[];
+  try { names = await fs.readdir(dir); } catch { return []; }
+  let live = opts.running;
+  let started = opts.startedAt;
+  if (!live || !started) {
+    const scanned = opts.running && opts.startedAt ? { running: opts.running, startedAt: opts.startedAt } : await runningJobsOf(dir);
+    live = opts.running ?? scanned.running;
+    started = opts.startedAt ?? scanned.startedAt;
+  }
+  const liveJobs = live ?? new Set<string>();
+  const startedAt = started ?? {};
+  const out: LocalStalled[] = [];
+  await Promise.all(names.map(async (n) => {
+    if (n.startsWith('_')) return;
+    const job = path.join(dir, n);
+    const st = await fs.stat(job).catch(() => null);
+    if (!st?.isDirectory()) return;
+    const briefP = path.join(job, 'BRIEF.md');
+    const logP = path.join(job, 'run.log');
+    const launchP = path.join(job, 'launch.sh');
+    const statusP = path.join(job, 'STATUS.txt');
+    const [briefSt, logSt, launchSt, statusSt] = await Promise.all([briefP, logP, launchP, statusP].map((f) => fs.stat(f).catch(() => null)));
+    const isJob = !!(briefSt || logSt || launchSt);
+    if (!isJob) return;
+    const newest = Math.max(st.mtimeMs, briefSt?.mtimeMs ?? 0, logSt?.mtimeMs ?? 0, launchSt?.mtimeMs ?? 0, statusSt?.mtimeMs ?? 0);
+    if (now - newest > JOB_WINDOW_MS) return;
+    if ((acked[n] ?? 0) >= newest) return;
+    if (await hasReport(job)) return;
+
+    const brief = briefSt ? await readHead(briefP, 8_000) : '';
+    const logTail = logSt ? await readTail(logP) : '';
+    const logHead = logSt ? await readHead(logP, 8_000) : '';
+    const launch = launchSt ? await readHead(launchP, 8_000) : '';
+    const status = statusSt ? (await readHead(statusP, 2_000)) : '';
+    const owner = ownerOfJob(n, brief);
+    const tLim = opts.tLimitSec?.[n] ?? tLimitSecOf(`${launch}\n${brief}\n${logHead}\n${logTail}`);
+
+    if (liveJobs.has(n)) {
+      const start = startedAt[n];
+      if (tLim && start && now - start > tLim * 1000 + STALL_OVER_MS) {
+        out.push({ name: n, owner, cause: `제한 시간 ${tLim}초+15분을 넘겼고 REPORT가 없습니다`, kind: 'overtime' });
+      }
+      return;
+    }
+
+    const ended = /시간 초과\(timeout\)|STATUS:\s*BLOCKED:|empty prompt|prompt is empty/i.test(`${status}\n${logTail}`);
+    if (!ended && now - newest < STALL_GRACE_MS) return;
+    out.push({ name: n, owner, cause: causeFrom(logTail, status), kind: 'died-without-report' });
+  }));
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+
 async function disk(home: string): Promise<Facts['disk']> {
   try { const s = await fs.statfs(home); return { free: s.bavail * s.bsize, total: s.blocks * s.bsize }; } catch { return null; }
 }
@@ -198,10 +398,10 @@ export async function probe(o: ProbeOpts): Promise<Probed> {
   const sd = await systemdShow(unit);
   // the light pages first, so their time is the server's own and not the data reads' below
   const [healthz, root] = await Promise.all([get(`${base}/healthz`, 10_000), get(`${base}/`, 10_000)]);
-  const [state, runs, fd, rss, jr, dep, tj, dk, tm] = await Promise.all([
+  const [state, runs, fd, rss, jr, dep, tj, ls, dk, tm] = await Promise.all([
     o.data === false ? SKIP : get(`${base}/api/hub/ctl/state`, 25_000, h), o.data === false ? SKIP : get(`${base}/api/hub/ctl/runs`, 25_000, h),
     sd.pid ? fdCount(sd.pid) : null, sd.pid ? rssKb(sd.pid) : null,
-    journal5(unit), deployPending(o.home, sd.pid || null), timedOutJobs(o.home, now(), o.acked), disk(o.home), timers(),
+    journal5(unit), deployPending(o.home, sd.pid || null), timedOutJobs(o.home, now(), o.acked), localStalledJobs(o.home, now(), o.acked), disk(o.home), timers(),
   ]);
   const data = (r: typeof state, pick: (j: Record<string, unknown>) => unknown): DataFact => ({ status: r.status, ms: r.ms, ...(r.err ? { err: r.err } : {}), count: ok(r.status) ? countOf(r.body, pick) : null, ...(o.data === false ? { skipped: true } : {}) });
   let ctlState: unknown = null;
@@ -226,7 +426,7 @@ export async function probe(o: ProbeOpts): Promise<Probed> {
         journal: jr,
       },
       deploy: dep,
-      jobs: tj === null ? null : { timedOutNoReport: tj, stalled },
+      jobs: tj === null ? null : { timedOutNoReport: tj, stalled, localStalled: ls },
       disk: dk,
       host: { load1: os.loadavg()[0] ?? 0, cores: os.cpus().length },
       timers: tm,

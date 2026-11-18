@@ -21,6 +21,7 @@
 /* ── 머리 ─────────────────────────────────────────────── */
 .nxr .fx-head { padding-bottom: 14px; border-bottom: 1px solid var(--line2); }
 .nxr .fx-kicker { margin: 0 0 6px; font-size: var(--fs-xs, 13px); color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.nxr .fx-upd.stale { color: var(--fx-warn); font-weight: 600; }
 .nxr .fx-h1 { font-size: var(--fs-xl, 23px); line-height: 1.35; font-weight: 650; margin: 0; max-width: 62ch; text-wrap: balance; }
 .nxr .fx-stats { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 28px; padding: 0; margin: 12px 0 0; color: var(--muted); }
 .nxr .fx-stats b { font-family: var(--mono); font-size: var(--fs-lg, 18px); color: var(--tx); margin-right: 6px; font-variant-numeric: tabular-nums; }

@@ -6,8 +6,8 @@ import { autoApproveOf } from '../../shared/auto-approve';
 import { healthViewOf } from '../../shared/health-view';
 import { decideBucketOf } from '../../shared/decide-rule';
 import { cardOf, decideAction, EMPTY_STATE, FD_BAD, judge, parseState, RESTART_COOLDOWN_MS, restartArgsOf, type ActState, type Facts } from './judge';
-import { drainingSince, redactLine, timedOutJobs, unserved } from './probe';
-import { ackJobsOf, sayOf, tallyOf, tick, type WatchDeps } from './watch';
+import { drainingSince, localStalledJobs, ownerOfJob, redactLine, tLimitSecOf, timedOutJobs, unserved, STALL_GRACE_MS, STALL_OVER_MS } from './probe';
+import { ackJobsOf, sayOf, stalledCardOf, tallyOf, tick, writeStalledMarks, type WatchDeps } from './watch';
 
 const T0 = Date.parse('2026-11-16T05:00:00Z');
 const MIN = 60_000;
@@ -97,6 +97,15 @@ describe('judge', () => {
     const j = judge(full(f, 85));
     const lv = Object.fromEntries(j.checks.map((c) => [c.id, c.level]));
     expect(lv).toMatchObject({ restarts: 'warn', deploy: 'warn', jobs: 'warn', timers: 'warn', disk: 'bad' });
+    expect(j.danger).toEqual([]);
+  });
+  it('lists a local stalled job (process gone, no REPORT) as 주의, not ai-msg danger', () => {
+    const f = healthy();
+    f.jobs = { timedOutNoReport: [], stalled: [], localStalled: [{ name: 'ioc-dead', owner: 'ioc', cause: '프로세스 없고 REPORT 없음', kind: 'died-without-report' }] };
+    const j = judge(full(f));
+    const jobs = j.checks.find((c) => c.id === 'jobs');
+    expect(jobs).toMatchObject({ level: 'warn', say: '프로세스 없이 보고 없음 1건' });
+    expect(jobs!.raw).toMatch(/died·no REPORT ioc-dead · ioc/);
     expect(j.danger).toEqual([]);
   });
   it('a waiting deploy says how many and when it is applied (not "late")', () => {
@@ -379,4 +388,137 @@ describe('probe helpers', () => {
     expect(ackJobsOf(latest, { old: T0 - 8 * 86_400_000, keep: T0 - MIN }, T0)).toEqual({ 'job-a': T0, 'jobs:b': T0, keep: T0 - MIN });
     expect(ackJobsOf(null, {}, T0)).toEqual({});
   });
+  it('ackJobsOf also marks died-without-report and overtime lines', () => {
+    const latest = { checks: [{ id: 'jobs', label: '서버 작업', level: 'warn' as const, say: '', raw: 'died·no REPORT ioc-x · ioc · 프로세스 없고 REPORT 없음\novertime nox-y · nox · 제한 시간 60초+15분을 넘겼고 REPORT가 없습니다' }] };
+    expect(ackJobsOf(latest, {}, T0)).toEqual({ 'ioc-x': T0, 'nox-y': T0 });
+  });
 });
+
+describe('local stalled jobs', () => {
+  const emptyRun = { running: new Set<string>(), startedAt: {} as Record<string, number> };
+  const mkJobs = async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'msg-health-stall-'));
+    const job = async (n: string, files: Record<string, string>, mtime = T0 - 30 * MIN) => {
+      const dir = path.join(home, 'jobs', n);
+      await fs.mkdir(path.join(dir, 'out'), { recursive: true });
+      for (const [f, body] of Object.entries(files)) {
+        const p = path.join(dir, f);
+        await fs.mkdir(path.dirname(p), { recursive: true });
+        await fs.writeFile(p, body);
+        await fs.utimes(p, mtime / 1000, mtime / 1000);
+      }
+      await fs.utimes(dir, mtime / 1000, mtime / 1000);
+    };
+    return { home, job };
+  };
+
+  it('reads the owning bot from a brief field or a well-known dir prefix', () => {
+    expect(ownerOfJob('ioc-recv6-rescore-20261118', '')).toBe('ioc');
+    expect(ownerOfJob('misc', '담당 봇: space\n')).toBe('space');
+    expect(ownerOfJob('20261118-yapping', '')).toBe('msg-loop/yapping');
+    expect(tLimitSecOf('ask-claude -C /x -m fable -t 3600 -')).toBe(3600);
+  });
+
+  it('flags a job whose process died with no REPORT, and skips one with a report or no brief', async () => {
+    const { home, job } = await mkJobs();
+    await job('ioc-dead', { 'BRIEF.md': '담당 봇: ioc\n', 'run.log': 'claude started\nthen gone\n', 'STATUS.txt': 'STATUS: BLOCKED: missing hop\n' });
+    await job('ioc-ok', { 'BRIEF.md': 'bot: ioc\n', 'run.log': 'done\n', 'REPORT.md': 'STATUS: DONE\n' });
+    await job('_standards', { 'README.md': 'not a job\n' });
+    await job('empty-dir', {});
+    const found = await localStalledJobs(home, T0, {}, emptyRun);
+    expect(found).toEqual([expect.objectContaining({ name: 'ioc-dead', owner: 'ioc', kind: 'died-without-report' })]);
+    expect(found[0]!.cause).toMatch(/시작되지 않음: missing hop/);
+  });
+
+  it('gives a just-launched job without a finished log a 10-minute grace', async () => {
+    const { home, job } = await mkJobs();
+    await job('fresh', { 'BRIEF.md': 'bot: nox\n', 'run.log': '' }, T0 - 2 * MIN);
+    expect(await localStalledJobs(home, T0, {}, emptyRun)).toEqual([]);
+    expect(await localStalledJobs(home, T0 + STALL_GRACE_MS, {}, emptyRun)).toEqual([
+      expect.objectContaining({ name: 'fresh', kind: 'died-without-report' }),
+    ]);
+  });
+
+  it('flags a still-running job more than 15 minutes past its -t limit, and not before', async () => {
+    const { home, job } = await mkJobs();
+    await job('long', { 'BRIEF.md': 'bot: space\n', 'launch.sh': 'ask-claude -t 60 -\n', 'run.log': 'still going\n' });
+    const running = new Set(['long']);
+    expect(await localStalledJobs(home, T0, {}, { running, startedAt: { long: T0 - 70_000 }, tLimitSec: { long: 60 } })).toEqual([]);
+    const over = await localStalledJobs(home, T0, {}, { running, startedAt: { long: T0 - 60_000 - STALL_OVER_MS - 1 }, tLimitSec: { long: 60 } });
+    expect(over).toEqual([expect.objectContaining({ name: 'long', owner: 'space', kind: 'overtime' })]);
+  });
+
+  it('hides a looked-at job until it runs again', async () => {
+    const { home, job } = await mkJobs();
+    await job('ioc-dead', { 'BRIEF.md': 'bot: ioc\n', 'run.log': 'x\n', 'STATUS.txt': 'STATUS: BLOCKED: gone\n' }, T0 - 30 * MIN);
+    expect(await localStalledJobs(home, T0, { 'ioc-dead': T0 }, emptyRun)).toEqual([]);
+  });
+
+  it('treats a live pid.txt as running even when the process cwd is not the job folder', async () => {
+    const { home, job } = await mkJobs();
+    await job('task-cwd-home', { 'BRIEF.md': 'bot: ai-msg\n', 'run.log': 'working\n', 'pid.txt': `${process.pid}\n` }, T0 - 30 * MIN);
+    expect(await localStalledJobs(home, T0)).toEqual([]);
+    await job('task-stale-pid', { 'BRIEF.md': 'bot: ai-msg\n', 'run.log': 'x\n', 'pid.txt': '999999\n', 'STATUS.txt': 'STATUS: BLOCKED: gone\n' }, T0 - 30 * MIN);
+    const found = await localStalledJobs(home, T0);
+    expect(found.map((j) => j.name)).toContain('task-stale-pid');
+    expect(found.map((j) => j.name)).not.toContain('task-cwd-home');
+  });
+});
+
+describe('stalled job card and STALLED.md', () => {
+  const jobs = [
+    { name: 'ioc-recv6-rescore-20261118', owner: 'ioc', cause: '시작되지 않음: missing hop', kind: 'died-without-report' as const },
+  ];
+
+  it('is an owner 정하실 일 that 자동 승인 never takes, and names the job, bot and cause', () => {
+    const c = stalledCardOf(jobs);
+    expect(autoApproveOf({ kind: 'generic', title: c.title, detail: c.detail }).auto).toBe(false);
+    expect(c.title).toMatch(/확인 필요/);
+    expect(c.title).toMatch(/정해 주세요/);
+    expect(c.detail).toMatch(/ioc-recv6-rescore-20261118/);
+    expect(c.detail).toMatch(/담당 봇 ioc/);
+    expect(c.detail).toMatch(/missing hop/);
+    expect(c.key).toBe('msg-health:stalled-jobs');
+  });
+
+  it('writes STALLED.md and does not rewrite when the cause is unchanged', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'msg-stalled-md-'));
+    await fs.mkdir(path.join(dir, 'ioc-recv6-rescore-20261118'));
+    await writeStalledMarks(dir, jobs, T0);
+    const file = path.join(dir, 'ioc-recv6-rescore-20261118', 'STALLED.md');
+    const first = await fs.readFile(file, 'utf8');
+    expect(first).toMatch(/작업: ioc-recv6-rescore-20261118/);
+    expect(first).toMatch(/담당 봇: ioc/);
+    expect(first).toMatch(/원인: 시작되지 않음: missing hop/);
+    await fs.utimes(file, 0, 0);
+    await writeStalledMarks(dir, jobs, T0 + MIN);
+    const st = await fs.stat(file);
+    expect(st.mtimeMs).toBe(0);
+  });
+
+  it('a tick on a healthy box with a stalled job writes STALLED.md and files one 확인 필요 card, dry does neither', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'msg-health-'));
+    const jobsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'msg-jobs-'));
+    await fs.mkdir(path.join(jobsDir, 'ioc-recv6-rescore-20261118'));
+    const calls = { card: [] as string[] };
+    const facts = { ...healthy(), jobs: { timedOutNoReport: [], stalled: [], localStalled: jobs } };
+    const deps = (now: number, dry = false): WatchDeps => ({
+      dir, now: () => now, dry, jobsDir,
+      probe: async () => ({ facts: { ...facts, now }, ctlState: { approvals: { pending: [], decided: [] } } }),
+      servingRef: async () => 'abc12345',
+      requestRestart: async () => 'q1',
+      fileCard: async (c) => { calls.card.push(c.title); return `card${calls.card.length}`; },
+    });
+    await tick(deps(T0, true));
+    expect(calls.card).toEqual([]);
+    expect(await fs.access(path.join(jobsDir, 'ioc-recv6-rescore-20261118', 'STALLED.md')).then(() => true, () => false)).toBe(false);
+    const latest = await tick(deps(T0));
+    expect(calls.card).toEqual([expect.stringMatching(/확인 필요: 서버 작업이 보고 없이 멈췄어요/)]);
+    expect(await fs.readFile(path.join(jobsDir, 'ioc-recv6-rescore-20261118', 'STALLED.md'), 'utf8')).toMatch(/담당 봇: ioc/);
+    expect(latest.action).toMatchObject({ act: 'card' });
+    expect(latest.checks.find((c) => c.id === 'jobs')?.say).toMatch(/보고 없음/);
+    await tick(deps(T0 + MIN));
+    expect(calls.card).toHaveLength(1);
+  });
+});
+

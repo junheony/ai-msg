@@ -5,6 +5,7 @@
  * 순서: 한 줄 → 정하실 일 → 코인별 판정 → 등급 카드(확인·반박·미확인) → 7일 대형 이동 → 보유 집중·흐름 → 놓친 이유·개선안.
  * 한 항목은 한 곳에만: 판정 문장은 맨 위 줄에만, SPACE 08시 급락 매도자는 흐름 패널에만(타임라인에서 뺌, 생성기).
  * 헤드라인 숫자(대형 이동 N건·재검증 수)는 아래 표가 쓰는 같은 배열에서 센다 — ForensicBoard.test.tsx 가 고정.
+ * 2026-11-18: JSON 은 매시 다시 만든다(forensic-board-gen.timer). 맨 위 줄에 업데이트 시각(generated_at), 창 길이(일)는 window 에서 센다.
  */
 import { useEffect, useMemo, useState } from 'react';
 import './forensic.css';
@@ -33,7 +34,7 @@ interface Coin {
     dex_net_sell: number; dex_usd: number; src: string; sellers: { addr: string; label: string; amount: number; usd: number; note: string; link: string }[] };
 }
 export interface ForensicData {
-  ver: string; generated_kst: string; window: [string, string]; audit_kst: string; sources: string[];
+  ver: string; generated_at?: string; generated_kst: string; window: [string, string]; audit_kst: string; sources: string[];
   headline: string; decisions: { text: string; src: string; approval: string }[];
   coins: Coin[];
   verify: Record<string, { confirmed: Claim[]; contradicted: Claim[]; unverified: Claim[] }>;
@@ -70,6 +71,18 @@ export const qty = (v: number) => {
 const short = (a: string) => (a && a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
 const hhmm = (kst: string) => kst.slice(5).replace('-', '/'); // 2026-11-17 08:33 → 11/17 08:33
 const firstLabel = (l: string) => l.split(' | ')[0]!;
+const STALE_H = 2; // 매시 갱신인데 이만큼 안 바뀌면 멈춘 것
+
+/** 업데이트 시각: generated_at(KST ISO) → "11-18 10:00", 몇 시간 지났는지. 옛 파일은 generated_kst. */
+export function updatedAt(b: Pick<ForensicData, 'generated_at' | 'generated_kst'>, now = Date.now()): { text: string; staleH: number } {
+  const iso = b.generated_at ?? `${b.generated_kst.replace(' ', 'T')}:00+09:00`;
+  const t = Date.parse(iso);
+  const text = Number.isNaN(t) ? b.generated_kst.slice(5) : new Date(t + 9 * 3600_000).toISOString().slice(5, 16).replace('T', ' ');
+  const h = Number.isNaN(t) ? 0 : (now - t) / 3600_000;
+  return { text, staleH: h >= STALE_H ? Math.floor(h) : 0 };
+}
+/** 창 길이(일). 새 원장이 창 끝을 늘리면 "8일" 처럼 따라간다. */
+export const windowDays = (w: [string, string]) => Math.max(1, Math.round((Date.parse(w[1].replace(' ', 'T') + ':00Z') - Date.parse(w[0].replace(' ', 'T') + ':00Z')) / 86_400_000) || 7);
 
 /** 헤드라인과 표가 같이 쓰는 기본 집합: 거래소 내부 이동을 뺀 7일 대형 이동. */
 export const meaningful = (t: Move[]) => t.filter((m) => m.type !== 'internal');
@@ -106,7 +119,7 @@ function Claims({ k, items }: { k: 'ok' | 'no' | 'q'; items: Claim[] }) {
 }
 
 // ── 구획 ─────────────────────────────────────────────────────────────
-function Timeline({ rows }: { rows: Move[] }) {
+function Timeline({ rows, days }: { rows: Move[]; days: number }) {
   const [coin, setCoin] = useState('all');
   const [types, setTypes] = useState<Set<MoveType>>(new Set());
   const [min, setMin] = useState(0);
@@ -121,7 +134,7 @@ function Timeline({ rows }: { rows: Move[] }) {
   return (
     <section className="fx-sec" data-testid="fx-timeline" aria-labelledby="fx-tl-h">
       <header className="fx-sh">
-        <h3 id="fx-tl-h">7일 대형 이동</h3>
+        <h3 id="fx-tl-h">{days}일 대형 이동</h3>
         <p className="fx-sum" data-testid="fx-tl-count"><b>{shown.length}</b>건 · {usd(total)}{internal ? '' : <span className="fx-faint"> · 거래소 내부 {rows.length - base.length}건 숨김</span>}</p>
       </header>
       <div className="fx-filters" role="group" aria-label="걸러 보기">
@@ -145,7 +158,7 @@ function Timeline({ rows }: { rows: Move[] }) {
         </select></label>
         <label className="fx-tog"><input type="checkbox" checked={internal} onChange={(e) => { setInternal(e.target.checked); setN(PAGE); }} /> 거래소 내부 이동도</label>
       </div>
-      <div className="fx-tl" role="table" aria-label="7일 대형 이동">
+      <div className="fx-tl" role="table" aria-label={`${days}일 대형 이동`}>
         <div className="fx-tr fx-th" role="row">
           <span role="columnheader">시각 KST</span><span role="columnheader">코인</span><span role="columnheader">유형</span>
           <span role="columnheader">보낸 곳 → 받는 곳</span><span role="columnheader" className="r">수량</span><span role="columnheader" className="r">$</span><span role="columnheader" className="r">링크</span>
@@ -301,13 +314,16 @@ export function ForensicView({ b }: { b: ForensicData }) {
   const v = Object.values(b.verify).reduce((s, x) => ({ ok: s.ok + x.confirmed.length, no: s.no + x.contradicted.length, q: s.q + x.unverified.length }), { ok: 0, no: 0, q: 0 });
   const approvals = [...new Set(b.decisions.map((d) => d.approval))];
   const space = b.coins.find((c) => c.dwf);
+  const days = windowDays(b.window);
+  const up = updatedAt(b);
   return (
     <div className="fx" data-testid="fx-board">
       <header className="fx-head">
-        <p className="fx-kicker">지갑·온체인 · 포렌식 <span className="fx-faint">감사 {b.audit_kst} · 창 {b.window[0].slice(5)} ~ {b.window[1].slice(5)} KST</span></p>
+        <p className="fx-kicker">지갑·온체인 · 포렌식 <span className="fx-faint">감사 {b.audit_kst} · 창 {b.window[0].slice(5)} ~ {b.window[1].slice(5)} KST</span>
+          <span className={'fx-faint fx-upd' + (up.staleH ? ' stale' : '')} data-testid="fx-updated">업데이트 시각 {up.text} KST{up.staleH ? ` · ${up.staleH}시간째 안 바뀜` : ''}</span></p>
         <h2 className="fx-h1">{b.headline}</h2>
         <ul className="fx-stats" data-testid="fx-stats">
-          <li><b>{big.length}</b> 7일 대형 이동 <span className="fx-faint">(거래소 내부 {all.length - big.length} 제외)</span></li>
+          <li><b>{big.length}</b> {days}일 대형 이동 <span className="fx-faint">(거래소 내부 {all.length - big.length} 제외)</span></li>
           <li><b>{unl.length}</b> 무라벨 지갑이 낀 이동</li>
           <li><b>{v.ok + v.no + v.q}</b> 재검증 <span className="fx-faint">확인 {v.ok} · 반박 {v.no} · 미확인 {v.q}</span></li>
         </ul>
@@ -363,7 +379,7 @@ export function ForensicView({ b }: { b: ForensicData }) {
         </div>
       </section>
 
-      <Timeline rows={all} />
+      <Timeline rows={all} days={days} />
 
       <section className="fx-sec" aria-labelledby="fx-f-h">
         <header className="fx-sh"><h3 id="fx-f-h">보유 집중·흐름</h3></header>
@@ -375,7 +391,7 @@ export function ForensicView({ b }: { b: ForensicData }) {
 
       <footer className="fx-foot">
         <p><i className="fx-qtag">미확인</i> {b.common_gaps.join(' · ')}</p>
-        <p className="fx-faint">화면 데이터 {b.generated_kst} KST · 읽기 전용 · 주문·라벨 쓰기 없음</p>
+        <p className="fx-faint">매시 다시 만듦 · 읽기 전용 · 주문·라벨 쓰기 없음</p>
         <details className="fx-faint fx-small">
           <summary>근거 조사 {b.sources.length}건</summary>
           {b.sources.join(' · ')}

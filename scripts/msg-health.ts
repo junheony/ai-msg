@@ -1,7 +1,8 @@
 // msg-health — the 헬스 워치 (src/server/health/), for msg-health.timer (every minute).
 //
 //   tsx scripts/msg-health.ts run     → one tick: probe ai-msg and friends, write ~/.local/state/msg-health/latest.json,
-//                                       and at most one action (a plain restart request for ai-msg, or a 확인 필요 card)
+//                                       and at most one ai-msg action (a plain restart request, or a 확인 필요 card).
+//                                       Stalled ~/jobs also get STALLED.md and a separate 확인 필요 card (job, bot, cause).
 //   tsx scripts/msg-health.ts dry     → the same look, printed; no restart request, no card, state.json untouched
 //   tsx scripts/msg-health.ts status  → latest.json as is
 //   tsx scripts/msg-health.ts ack-jobs → the timed-out / stalled jobs it lists now are looked at (ack-jobs.json): hidden
@@ -41,7 +42,8 @@ if (cmd === 'run' || cmd === 'dry') {
       if (!id) throw new Error(r.stdout.trim().slice(0, 200) || 'queue id 없음');
       return id;
     },
-    fileCard: (c) => approvals.request({ title: c.title, detail: c.detail, from: 'msg-health', mode: 'msg', kind: 'generic', key: 'msg-health:ai-msg' }),
+    fileCard: (c) => approvals.request({ title: c.title, detail: c.detail, from: 'msg-health', mode: 'msg', kind: 'generic', key: ('key' in c && c.key) ? c.key : 'msg-health:ai-msg' }),
+    jobsDir: path.join(home, 'jobs'),
   });
   console.log(`${latest.word} · ${latest.say}`);
   console.log(`조치: ${latest.action.act} — ${latest.action.why}${latest.action.id ? ` (${latest.action.id})` : ''}`);

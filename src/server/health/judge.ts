@@ -69,12 +69,20 @@ export interface Facts {
   prevNRestarts: number | null;
   /** drainingSince: a restart the queue signalled whose new process has not served yet (log.jsonl). */
   deploy: { pending: { id: string; by: string; ref: string; at: number }[]; drainingSince?: number | null; /** When the queue is due (deployQueue.scheduleOf); absent = unknown. */ applyAt?: number | null } | null;
-  jobs: { timedOutNoReport: string[]; stalled: string[] } | null;
+  jobs: { timedOutNoReport: string[]; stalled: string[]; localStalled?: LocalStalled[] } | null;
   disk: { free: number; total: number } | null;
   /** The machine's 1-minute load and core count: past HOST_BUSY × cores a timeout is the box, not ai-msg. */
   host?: { load1: number; cores: number } | null;
   timers: { unit: string; result: string }[] | null;
 }
+
+/** A ~/jobs/* item the health watch should surface: process gone with no REPORT, or past -t + 15 min. */
+export type LocalStalled = {
+  name: string;
+  owner: string;
+  cause: string;
+  kind: 'died-without-report' | 'overtime';
+};
 
 export interface Check { id: string; label: string; level: Level; say: string; raw: string }
 
@@ -153,9 +161,24 @@ export function judge(f: Facts): Judged {
     checks.push({ id: 'deploy', label: '배포 큐', level: late.length || drainLate ? 'warn' : 'ok', say, raw: [drain !== null ? `signal ${new Date(f.deploy.drainingSince!).toISOString()} — served 없음` : '', ...f.deploy.pending.map((r) => `${r.id} ${r.by} ${r.ref} ${new Date(r.at).toISOString()}`)].filter(Boolean).join('\n') || 'pending 0' });
   }
   if (f.jobs) {
-    const n = f.jobs.timedOutNoReport.length + f.jobs.stalled.length;
-    const parts = [f.jobs.timedOutNoReport.length ? `시간 초과로 끝나고 보고 없음 ${f.jobs.timedOutNoReport.length}건` : '', f.jobs.stalled.length ? `30분 넘게 멈춤 ${f.jobs.stalled.length}건` : ''].filter(Boolean);
-    checks.push({ id: 'jobs', label: '서버 작업', level: n ? 'warn' : 'ok', say: n ? parts.join(' · ') : '멈춘 작업 없어요', raw: [...f.jobs.timedOutNoReport.map((j) => `timeout·no REPORT ${j}`), ...f.jobs.stalled.map((j) => `stalled ${j}`)].join('\n') || '—' });
+    const local = f.jobs.localStalled ?? [];
+    const seen = new Set([...f.jobs.timedOutNoReport, ...f.jobs.stalled]);
+    const extra = local.filter((j) => !seen.has(j.name));
+    const nDied = extra.filter((j) => j.kind === 'died-without-report').length;
+    const nOver = extra.filter((j) => j.kind === 'overtime').length;
+    const n = f.jobs.timedOutNoReport.length + f.jobs.stalled.length + extra.length;
+    const parts = [
+      f.jobs.timedOutNoReport.length ? `시간 초과로 끝나고 보고 없음 ${f.jobs.timedOutNoReport.length}건` : '',
+      f.jobs.stalled.length ? `30분 넘게 멈춤 ${f.jobs.stalled.length}건` : '',
+      nDied ? `프로세스 없이 보고 없음 ${nDied}건` : '',
+      nOver ? `제한 시간+15분을 넘김 ${nOver}건` : '',
+    ].filter(Boolean);
+    const rawLines = [
+      ...f.jobs.timedOutNoReport.map((j) => `timeout·no REPORT ${j}`),
+      ...f.jobs.stalled.map((j) => `stalled ${j}`),
+      ...extra.map((j) => `${j.kind === 'overtime' ? 'overtime' : 'died·no REPORT'} ${j.name} · ${j.owner} · ${j.cause}`),
+    ];
+    checks.push({ id: 'jobs', label: '서버 작업', level: n ? 'warn' : 'ok', say: n ? parts.join(' · ') : '멈춘 작업 없어요', raw: rawLines.join('\n') || '—' });
   }
   if (f.host) checks.push({ id: 'host', label: '컴퓨터 부하', level: busy ? 'warn' : 'ok', say: busy ? `많이 바빠요 (코어 ${f.host.cores}개에 부하 ${f.host.load1.toFixed(0)})` : '여유 있어요', raw: `loadavg1 ${f.host.load1.toFixed(1)} · cores ${f.host.cores} · busy > ${HOST_BUSY * f.host.cores}` });
   if (f.disk && f.disk.total > 0) {
