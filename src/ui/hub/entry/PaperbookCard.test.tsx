@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { simulateBook } from '../../../server/hub/paperbook';
 import { BOOK_RULES, COST_V2, type CardEval, type CardInput, type PaperbookResponse } from '../../../shared/paperbook';
-import { bookCounts, bookVerdict, PaperbookCard, SCORE_KO, scoreVerdict, tradesTitle, withTrendLine } from './PaperbookCard';
+import { bookCounts, bookVerdict, PaperbookCard, SCORE_HIDDEN, SCORE_KO, scoreVerdict, tradesTitle, withTrendLine } from './PaperbookCard';
 
 afterEach(cleanup);
 const D = Date.UTC(2026, 10, 15, 1), H = 3_600_000;
@@ -87,12 +87,18 @@ describe('PaperbookCard 보정 전후 성적표', () => {
     expect(verdict).toBe(scoreVerdict(sc));
     expect(verdict).toContain(`보정 전 +${before.evR!.toFixed(2)}R`);
     expect(verdict).toContain(`지금 규칙 +${after.evR!.toFixed(2)}R`);
-    for (const r of sc.rows) {
+    const shown = sc.rows.filter((r) => !SCORE_HIDDEN.includes(r.key));
+    for (const r of shown) {
       const row = screen.getByTestId(`pb-sc-${r.key}`);
       expect(row.textContent).toContain(SCORE_KO[r.key]);
       expect(row.querySelectorAll('b')[0]!.textContent).toBe(String(r.n));
     }
-    expect(within(screen.getAllByRole('table')[0]!).getAllByRole('row')).toHaveLength(1 + sc.rows.length);
+    expect(within(screen.getAllByRole('table')[0]!).getAllByRole('row')).toHaveLength(1 + shown.length);
+    // 기록 전용 btcDownShort (2026-11-18): in the data, not on the screen — the table keeps its 8 rows
+    expect(sc.rows.at(-1)!.key).toBe('btcDownShort');
+    expect(shown).toHaveLength(8);
+    expect(screen.queryByTestId('pb-sc-btcDownShort')).toBeNull();
+    expect(screen.queryByText(SCORE_KO.btcDownShort)).toBeNull();
     expect(screen.getByTestId('pb-sc-note').textContent).toContain(`같은 카드 ${sc.scored}장`);
     expect(screen.getByTestId('pb-sc-note').textContent).toContain('1건은 카드가 생기기 전 봉에서 체결');
   });

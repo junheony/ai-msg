@@ -20,7 +20,7 @@ import path from 'node:path';
 import type { FrozenSetup } from '../../shared/entry-plan';
 import { BOOK_RULES, CLOSED_OUTCOMES, COST_V2, type BookTrade, type BookView, type CardEval, type CardInput, type FrozenAudit, type HaltReason, type PaperbookResponse, type Scorecard } from '../../shared/paperbook';
 import { cardHorizon, evaluateCard, M5_MS, m5Window, RULES_CLOSE_FIX, RULES_NEXT_OPEN, RULES_OLD, RULES_RETEST, type Funding, type M5 } from './cardEval';
-import { isRateLimited } from './entryPlan';
+import { isRateLimited, type Bar } from './entryPlan';
 import { hitTradeOf, type HitRec, type HitTrade } from './hitTime';
 import { buildScorecard, isCloseType, variantsFinal, type VariantEvals } from './scorecard';
 import { cardEvents, evalsFromEvents, parseEvents, TRADE_EVENTS_FILE, type TradeEvent } from './tradeLog';
@@ -223,6 +223,11 @@ export interface PaperbookDeps {
    * book never reads them back; without it the scorecard has no `hitTime`.
    */
   hitTime?: { observe(trades: readonly HitTrade[]): void; recs(): ReadonlyMap<string, HitRec> };
+  /**
+   * 기록 전용 btcDownShort 줄 (2026-11-18, btcTrend.ts): BTCUSDT 4h bars, read by the scorecard only — the books, live.json
+   * and every rule of the book never see them. Without it the row's shorts are all unknown.
+   */
+  btc4h?: { bars(): readonly Bar[] };
 }
 export interface PaperbookService { start(): void; stop(): void; tick(): Promise<void>; snapshot(): Promise<PaperbookResponse>; auditOf(f: FrozenSetup): FrozenAudit | undefined }
 
@@ -367,7 +372,7 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
     replay = simulateBook(all.filter((c) => c.createdAt < startedAt), rec, t);
     // ① from the record, ①′ for a close card (a limit card's ①′ is its ①); in memory only, and a failure never stops the book
     try { deps.hitTime?.observe(all.flatMap((c) => [hitTradeOf('v2', c, rec.get(c.id)), isCloseType(c) ? hitTradeOf('nextOpen', c, variants.get(c.id)?.nextOpen) : null].filter((x): x is HitTrade => !!x))); } catch { /* measurement only */ }
-    scorecard = buildScorecard(all, marked, variants, flagged, deps.hitTime?.recs());
+    scorecard = buildScorecard(all, marked, variants, flagged, deps.hitTime?.recs(), deps.btc4h?.bars());
     updatedAt = t;
     const fresh = bookEvents(live).filter((e) => !written.has(e.id));
     if (fresh.length) { await mkdir(deps.dir, { recursive: true }); await appendFile(f('events.jsonl'), fresh.map((e) => JSON.stringify(e)).join('\n') + '\n', { mode: 0o600 }); for (const e of fresh) written.add(e.id); }

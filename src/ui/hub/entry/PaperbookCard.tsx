@@ -105,7 +105,10 @@ export const SCORE_KO: Record<ScoreRowKey, string> = {
   retest: '종가형 비교 ② 확인 뒤 다음 4H 봉에 구간 가격 지정가',
   zoneOnly: '종가형 비교 ③ 종가형 끄기 (지정가 카드만)',
   withTrend: '선별 후보 · 추세 역행 카드 뺌 (나중에 고른 규칙 · 장부 미적용)',
+  btcDownShort: '숏은 BTC 4h 하락 중일 때만 (기록 전용 · 장부 미적용)',
 };
+/** Rows kept in the data but not drawn in the table (기록 전용, 2026-11-18: the default screen stays as it was). */
+export const SCORE_HIDDEN: readonly ScoreRowKey[] = ['btcDownShort'];
 
 /** The pre-registered forward check of the withTrend row: what it has so far and what it still waits for. */
 export function withTrendLine(sc: Scorecard): string | null {
@@ -271,7 +274,7 @@ function ScorecardBlock({ sc, riskUsd }: { sc: Scorecard; riskUsd: number }) {
           <span role="columnheader">표본</span><span role="columnheader">승률</span>
           <span role="columnheader">평균 R<small> 가격만</small></span><span role="columnheader">기대값<small> 비용·펀딩 뒤</small></span>
         </div>
-        {sc.rows.map((r) => (
+        {sc.rows.filter((r) => !SCORE_HIDDEN.includes(r.key)).map((r) => (
           <div className={`pb-sc-row k-${r.key}`} role="row" key={r.key} data-testid={`pb-sc-${r.key}`}>
             <span role="cell" className="pb-sc-name" title={SCORE_KO[r.key]}>{SCORE_KO[r.key]}</span>
             <span role="cell">{r.pending ? <small data-testid={`pb-sc-${r.key}-pending`}>계산 중 · 남은 카드 {r.pending}장</small> : <><b>{r.n}</b><small>건</small></>}</span>

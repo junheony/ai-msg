@@ -80,7 +80,7 @@ describe('종가형 진입 비교 (v3)', () => {
     const sc = buildScorecard(cards, v2, variants, new Set());
     expect(sc).toMatchObject({ total: 3, scored: 3 });
     const by = Object.fromEntries(sc.rows.map((r) => [r.key, r]));
-    expect(sc.rows.map((r) => r.key)).toEqual(['before', 'noFlag', 'closeFix', 'v2', 'nextOpen', 'retest', 'zoneOnly', 'withTrend']);
+    expect(sc.rows.map((r) => r.key)).toEqual(['before', 'noFlag', 'closeFix', 'v2', 'nextOpen', 'retest', 'zoneOnly', 'withTrend', 'btcDownShort']); // 2026-11-18: the record-only row is appended last
     expect(by.v2).toMatchObject({ n: 3, wins: 1 });
     expect(by.retest).toMatchObject({ n: 2, wins: 2 });
     expect(by.zoneOnly).toMatchObject({ n: 1, wins: 1 });

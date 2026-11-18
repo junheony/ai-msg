@@ -14,13 +14,18 @@
  *   after the confirming close (cardEval RULES_NEXT_OPEN); `compare` puts v2 and nextOpen side by side counted two more ways:
  *   with the trades still open at their last price (검열 편향: the rows count finished cards only) and without the trades
  *   filled on 2026-11-14 KST (the day that carried the sample).
+ * 기록 전용 (2026-11-18, BTC_DOWN_SHORT_REG): btcDownShort — v2, but a SHORT only when BTC was in a 4h downtrend at its fill
+ *   (btcTrend.ts btcDown4h); LONG as v2; a short whose trend is unknown is left out and counted. Always the last row and
+ *   `btcDownShortCheck` the last key, so everything before them is byte-for-byte what it was; the book never reads either.
  * 목표가 도달 시간 (2026-11-16, 측정 줄): `hitTime` = the same two rule sets over the very trades `compare` counts, with each
  *   trade's 1m minutes to 1R / 2R / t1 / stop (hitTime.ts, records from the 1m reader) — read by no rule or verdict.
  * Every row is computed over the same cards: those every rule set has finished. Pure.
  */
-import { CLOSED_OUTCOMES, EXCLUDED_DAY, WITH_TREND_REG, type CardEval, type CardInput, type CompareRow, type OpenCount, type ScoreRow, type ScoreRowKey, type Scorecard, type WithTrendCheck } from '../../shared/paperbook';
+import { BTC_DOWN_SHORT_REG, CLOSED_OUTCOMES, EXCLUDED_DAY, WITH_TREND_REG, type BtcDownShortCheck, type CardEval, type CardInput, type CompareRow, type OpenCount, type ScoreRow, type ScoreRowKey, type Scorecard, type WithTrendCheck } from '../../shared/paperbook';
 import type { PushPayload } from '../push/PushNotifier';
+import { btcDown4h, btcRegimeChanges } from './btcTrend';
 import { realized } from './cardEval';
+import { FOUR_H_MS, type Bar } from './entryPlan';
 import { hitTimeRow, type HitRec } from './hitTime';
 import { H4_MS, purgedSplit } from './purgedSplit';
 
@@ -99,8 +104,9 @@ export function openCount(evals: readonly { c: CardInput; e: CardEval }[]): Open
 /**
  * The rows. `flagged` = card ids marked 소급 의심. A card counts only once its v2 eval and both variants are final
  * (`scored`); the rest are `todo`. `hits` = the 1m reader's records (hitTime.ts): with them the scorecard carries `hitTime`.
+ * `btc` = BTCUSDT 4h bars for the record-only btcDownShort row (btcTrend.ts); without them every filled short is unknown.
  */
-export function buildScorecard(cards: readonly CardInput[], v2: ReadonlyMap<string, CardEval>, variants: ReadonlyMap<string, VariantEvals>, flagged: ReadonlySet<string>, hits?: ReadonlyMap<string, HitRec>): Scorecard {
+export function buildScorecard(cards: readonly CardInput[], v2: ReadonlyMap<string, CardEval>, variants: ReadonlyMap<string, VariantEvals>, flagged: ReadonlySet<string>, hits?: ReadonlyMap<string, HitRec>, btc: readonly Bar[] = []): Scorecard {
   // the set is the one the book's own rows need; ② waits apart (its re-fetch can lag, e.g. a Binance ban) so it never
   // shrinks ① and the old rows: until every close card of the set has its ② result, the ② row is empty with `pending`
   const done = cards.filter((c) => { const v = variants.get(c.id); return v2.get(c.id)?.final && !!v && v.old.final && v.closeFix.final; });
@@ -121,6 +127,7 @@ export function buildScorecard(cards: readonly CardInput[], v2: ReadonlyMap<stri
       pendingRetest ? { ...scoreRow('retest', []), pending: pendingRetest } : scoreRow('retest', pick(all, (c) => (isCloseType(c) ? variants.get(c.id)!.retest! : v2.get(c.id)!))),
       scoreRow('zoneOnly', pick((c) => !isCloseType(c), (c) => v2.get(c.id)!)),
       { ...scoreRow('withTrend', pick((c) => c.against === false, (c) => v2.get(c.id)!)), unknown: done.filter((c) => c.against === undefined).length },
+      btcDownShortRow(done, v2, btc),
     ],
     compare: [
       compareRow('v2', done, cards, getV2, 0, 0),
@@ -129,6 +136,48 @@ export function buildScorecard(cards: readonly CardInput[], v2: ReadonlyMap<stri
     ],
     ...(hits ? { hitTime: [hitRow('v2', done, cards, getV2, hits, 0), hitRow('nextOpen', done, cards, getNext, hits, pendingNext || owedNext)] } : {}),
     withTrendCheck: withTrendCheck(done, v2, WITH_TREND_REG, cards),
+    btcDownShortCheck: btcDownShortCheck(done, v2, btc),
+  };
+}
+
+/**
+ * The record-only btcDownShort sort of cards: a LONG and a card v2 never filled are as v2; a filled SHORT is `taken` when
+ * BTC was down at its fill, `skipped` when not, `unknown` when that cannot be told. Pure.
+ */
+export function btcDownSort(cs: readonly CardInput[], v2: ReadonlyMap<string, CardEval>, btc: readonly Bar[]): { keep: CardInput[]; taken: number; skipped: number; unknown: number } {
+  const keep: CardInput[] = [];
+  let taken = 0, skipped = 0, unknown = 0;
+  for (const c of cs) {
+    const e = v2.get(c.id);
+    if (c.dir !== 'SHORT' || !e || e.fillAt === null) { keep.push(c); continue; }
+    const down = btcDown4h(btc, e.fillAt);
+    if (down === null) unknown++;
+    else if (down) { taken++; keep.push(c); }
+    else skipped++;
+  }
+  return { keep, taken, skipped, unknown };
+}
+
+/** The btcDownShort row over the scorecard's finished cards (in-sample included, as the withTrend row). */
+export function btcDownShortRow(done: readonly CardInput[], v2: ReadonlyMap<string, CardEval>, btc: readonly Bar[]): ScoreRow {
+  const s = btcDownSort(done, v2, btc);
+  return { ...scoreRow('btcDownShort', s.keep.map((c) => ({ c, e: v2.get(c.id)! }))), unknown: s.unknown };
+}
+
+/**
+ * The btcDownShort forward check: v2 and btcDownShort over the finished cards made at/after the registration only, the
+ * short sort, and BTC's regime flips since then (judge once, after ≥ minRegimeChanges). `now` defaults to the last bar's close.
+ */
+export function btcDownShortCheck(done: readonly CardInput[], v2: ReadonlyMap<string, CardEval>, btc: readonly Bar[], reg: { since: number; minRegimeChanges: number } = BTC_DOWN_SHORT_REG, now?: number): BtcDownShortCheck {
+  const fwd = done.filter((c) => c.createdAt >= reg.since);
+  const s = btcDownSort(fwd, v2, btc);
+  const ev = (cs: readonly CardInput[]) => cs.map((c) => ({ c, e: v2.get(c.id)! }));
+  const last = btc.length ? btc[btc.length - 1]![0] + FOUR_H_MS : null;
+  const changes = last === null ? null : btcRegimeChanges(btc, reg.since, now ?? last);
+  return {
+    since: reg.since, v2: scoreRow('v2', ev(fwd)), btcDownShort: { ...scoreRow('btcDownShort', ev(s.keep)), unknown: s.unknown },
+    shorts: { taken: s.taken, skipped: s.skipped, unknown: s.unknown }, regimeChanges: changes,
+    lastBarClose: last, downNow: last === null ? null : btcDown4h(btc, last), ready: changes !== null && changes >= reg.minRegimeChanges,
   };
 }
 

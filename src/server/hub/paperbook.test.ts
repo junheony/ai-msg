@@ -152,6 +152,31 @@ describe('모의장부 v2 — the service', () => {
     expect(await readFile(path.join(dir, 'backfill.json'), 'utf8')).toBe(marks);
     expect(svc.auditOf(c)?.backfill).toBe(true);
   });
+  it('기록 전용 btcDownShort (2026-11-18): with BTC 4h bars given, every file of the book (live.json mirror included) and both books are byte-for-byte the same; only the scorecard gains its last row and key', async () => {
+    const run = async (btc4h?: { bars(): readonly [number, number, number, number, number][] }) => {
+      const dir = await mkdtemp(path.join(tmpdir(), 'pb-'));
+      let t = S + 2 * H;
+      const kl = (from: number) => Array.from({ length: Math.min(1500, Math.floor((t - from) / M5_MS)) }, (_, i) => { const o = from + i * M5_MS; return [o, '105', o === S + 5 * H ? '116' : '105', o === S + 3 * H ? '99' : '105', '105']; });
+      const fetchJson = async (u: string) => (new URL(u).pathname.endsWith('klines') ? kl(Number(new URL(u).searchParams.get('startTime'))) : []);
+      const short = { ...frozen(S + 2 * H + 120_000, 110), key: 'X:SHORT:S110', dir: 'SHORT', sl: 115, t1: 95 } as unknown as FrozenSetup;
+      const list = [frozen(S + 30 * 60_000), frozen(S + 2 * H + 60_000, 101), short];
+      const svc = createPaperbookService({ dir, fetchJson, cards: async () => list, now: () => t, ...(btc4h ? { btc4h } : {}) });
+      for (const at of [S + 2 * H, S + 4 * H, S + 6 * H, S + 7 * H]) { t = at; await svc.tick(); }
+      const files: Record<string, string> = {};
+      for (const name of (await readdir(dir)).sort()) files[name] = await readFile(path.join(dir, name), 'utf8');
+      return { files, snap: await svc.snapshot() };
+    };
+    const falling = Array.from({ length: 300 }, (_, i) => [S + (i - 290) * FOUR_H_MS, 1, 1, 1, 90_000 * (1 - 0.003 * i)] as [number, number, number, number, number]);
+    const a = await run(), b = await run({ bars: () => falling });
+    expect(Object.keys(b.files)).toEqual(Object.keys(a.files));
+    for (const k of Object.keys(a.files)) expect(b.files[k]).toBe(a.files[k]);
+    expect(JSON.stringify(b.snap.live)).toBe(JSON.stringify(a.snap.live));
+    expect(JSON.stringify(b.snap.replay)).toBe(JSON.stringify(a.snap.replay));
+    const strip = (sc: typeof a.snap.scorecard) => { const { btcDownShortCheck: _x, ...rest } = sc!; return JSON.stringify({ ...rest, rows: rest.rows.slice(0, -1) }); };
+    expect(strip(b.snap.scorecard)).toBe(strip(a.snap.scorecard));
+    expect(b.snap.scorecard!.rows.at(-1)).toMatchObject({ key: 'btcDownShort', unknown: 0 }); // the short's fill was read as down
+    expect(a.snap.scorecard!.rows.at(-1)!.unknown).toBeGreaterThan(0); // without bars it is unknown
+  });
 });
 
 describe('markOpen — 미확정 포함 가격 (검열 편향)', () => {
@@ -212,7 +237,7 @@ describe('모의장부 v2 — the scorecard catch-up', () => {
     expect(Object.keys(v).sort()).toEqual([cardId(a), cardId(b)].sort());
     const sc = (await svc.snapshot()).scorecard!;
     expect(sc).toMatchObject({ total: 2, scored: 2 });
-    expect(sc.rows.map((r) => r.n)).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(sc.rows.map((r) => r.n)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0]); // + btcDownShort (2026-11-18, record only)
   });
   it('측정 줄 ①′ catch-up (2026-11-16): a close card owed only its next-open result gets it; the book\'s final result is not run again or rewritten', async () => {
     const S = Date.UTC(2026, 10, 10, 0);

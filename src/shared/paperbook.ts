@@ -75,8 +75,10 @@ export interface BookView {
  * the trigger close · v2 = the book's rules. 종가형 진입 비교 (2026-11-15 v3), same cards: v2 is (a) 확정 종가 진입 ·
  * retest = (b) a limit at the zone on the next 4H bar · zoneOnly = (c) close-type cards off (limit cards only).
  * nextOpen (측정 줄, 2026-11-16) = (a) bought at the open of the first 5m candle after the confirming close instead.
+ * btcDownShort (기록 전용, 2026-11-18, BTC_DOWN_SHORT_REG) = v2 with a SHORT taken only while BTC is in a 4h downtrend; always
+ * the LAST row, so every row before it is as it was.
  */
-export type ScoreRowKey = 'before' | 'noFlag' | 'closeFix' | 'v2' | 'nextOpen' | 'retest' | 'zoneOnly' | 'withTrend';
+export type ScoreRowKey = 'before' | 'noFlag' | 'closeFix' | 'v2' | 'nextOpen' | 'retest' | 'zoneOnly' | 'withTrend' | 'btcDownShort';
 export interface ScoreRow {
   key: ScoreRowKey; /** Closed trades (one card = one trade). */ n: number; wins: number; winRate: number | null;
   /** Mean price move in R, before costs and funding. */ avgR: number | null;
@@ -85,7 +87,7 @@ export interface ScoreRow {
   /** Filled but under the net R gate. */ dropped: number; /** The same fill a second time (one zone frozen twice). */ dup: number;
   /** Still in the trade at the data's end (not counted). */ open: number; /** Of `n`, filled on a candle from before the card. */ beforeCard: number;
   /** Cards of the set this row still waits for (② before every close card has its re-entry result): the row is empty till 0. */ pending?: number;
-  /** withTrend: cards of the set whose trend flag is unknown (stored before the flag existed) — left out of the row. */ unknown?: number;
+  /** withTrend: cards of the set whose trend flag is unknown (stored before the flag existed) — left out of the row. btcDownShort: filled SHORT cards whose BTC 4h trend is unknown at the fill (too few / missing bars) — left out. */ unknown?: number;
 }
 /** 미확정 포함 (검열 편향, 2026-11-16): closed trades plus the ones still open at their last price. */
 export interface OpenCount {
@@ -124,6 +126,25 @@ export interface WithTrendCheck {
   /** The same two rows as counted before 2026-11-16 (from `since` itself, the straddling block's later cards in): shown next to the new cut. */ asBefore?: { v2: ScoreRow; withTrend: ScoreRow };
 }
 /**
+ * 기록 전용 변형 '숏은 BTC 4h 하락 중일 때만' (btcDownShort) — registered 2026-11-18 by the owner's approval (13:39 KST),
+ * counted from `since` = 2026-11-18 05:00 UTC (14:00 KST). SHADOW ONLY: the book, its mirror (live.json) and every screen
+ * default trade and show v2 as before; this only counts. Same cards and rules as v2, except a SHORT card is taken only when
+ * BTC was in a 4h downtrend at the moment v2 decides it — the fill, where v2's net R ≥ 2 gate runs (hub/btcTrend.ts
+ * btcDown4h has the definition); LONG cards are unchanged. A short whose trend is unknown is left out and counted.
+ * The −1% 24h threshold was chosen on the same days that motivated it (in-sample, ~/jobs/v2-forward-cause-20261118), so
+ * judge only after BTC's 4h regime (down ↔ not down) has changed at least `minRegimeChanges` times since `since`.
+ */
+export const BTC_DOWN_SHORT_REG = { since: Date.UTC(2026, 10, 18, 5, 0), registeredKst: '2026-11-18 13:39', minRegimeChanges: 2 } as const;
+export interface BtcDownShortCheck {
+  since: number;
+  /** The same two rows over the finished cards made at/after `since` only. */ v2: ScoreRow; btcDownShort: ScoreRow;
+  /** Of those cards, filled SHORTs: taken (BTC down at the fill), left out (not down), unknown. */ shorts: { taken: number; skipped: number; unknown: number };
+  /** BTC's down ↔ not-down flips over the closed 4h bars since `since` (null = no BTC bars). */ regimeChanges: number | null;
+  /** The last closed 4h bar read and whether it was down (null = unknown). */ lastBarClose: number | null; downNow: boolean | null;
+  /** `regimeChanges` ≥ minRegimeChanges: the row may be judged (once). */ ready: boolean;
+}
+
+/**
  * 목표가 도달 시간 (측정 줄, 2026-11-16 — hub/hitTime.ts): from a trade's fill minute on public 1m candles, the minutes to the
  * first touch of 1R, 2R, the final target (t1) and the stop. Watched up to the book's own exit (or now); in one 1m candle that
  * touches both a target and the stop the stop is first, and the path ends at the first of t1 / stop. Not read by any rule.
@@ -151,6 +172,7 @@ export interface Scorecard {
   /** The pre-registered forward check of the withTrend row (cards made after its registration only). */ withTrendCheck?: WithTrendCheck;
   /** ① and ①′ (next 5m open) counted with the open trades and without EXCLUDED_DAY (2026-11-16). */ compare?: CompareRow[];
   /** 목표가 도달 시간 측정 줄 over the same trades as `compare` (2026-11-16); absent when no 1m reader runs. */ hitTime?: HitTimeRow[];
+  /** The record-only btcDownShort row's forward check (2026-11-18, BTC_DOWN_SHORT_REG). Last key, so the ones before it are as they were. */ btcDownShortCheck?: BtcDownShortCheck;
 }
 
 /** `GET /api/hub/entry/paper`. `live` = cards created after the book started; `replay` = older cards run back (never mixed). */
