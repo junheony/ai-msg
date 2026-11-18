@@ -14,7 +14,7 @@ import { BOT_LOOK, botsOf, LIVE_SHOWN, liveBotsOf, primaryOf, questRestOf, RISK_
 import { DoneGauge, LiveRail, Ic, LiveTicker, TickLine, LoopRing, QuestRest, SHARE_ICON, StreakChip, XpBars, BotGlyph } from './HudParts';
 import { hubModeOf } from '../../shared/run-hub-mode';
 import { consequenceOf, type Consequence } from '../../shared/consequence';
-import { tallyOf } from '../../shared/health-view';
+import { autoDoneOf, tallyOf } from '../../shared/health-view';
 import './glance.css';
 import './hud.css';
 import { publishLive } from './liveRings';
@@ -80,6 +80,9 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
   const health = st?.glance?.health ?? null;
   // 남은 승인 · 오래 기다린 것 on this read, by the rule the 정하실 일 list uses (the watch's hourly copy is in latest.json)
   const tally = useMemo(() => tallyOf(st, now, held), [st, held, now]);
+  // 자동 처리 기록: the rows behind 자동 처리(24시간) N건 — the same set (health-view autoDoneOf), folded until asked
+  const autoDone = useMemo(() => autoDoneOf(st, now), [st, now]);
+  const [autoOpen, setAutoOpen] = useState(false);
   const results = useMemo(() => resultsOf(runs, now), [runs, now]);
   // a row's 「승인 기다림」 is a card on this screen's 정하실 일 (or one put aside) that names its job
   const flow = useMemo(() => flowOf(runs, now, decide ? [...decide.items.map((d) => d.item), ...decide.held] : []), [runs, now, decide]);
@@ -319,7 +322,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
             )}
             {decide.past.length > 0 && (
               <div className="gl-past" data-testid="gl-past">
-                <p className="gl-past-h">지난 일 <b>{decide.past.length}</b>건 · 이미 다뤘거나 자동으로 처리했어요</p>
+                <p className="gl-past-h">지난 일 <b>{decide.past.length}</b>건 · 이미 다뤘거나 다른 곳에서 정리됐어요</p>
                 <ul className="gl-past-list">{decide.past.slice(0, GLANCE_PAST_SHOWN).map(pastRow)}</ul>
                 {decide.past.length > GLANCE_PAST_SHOWN && (
                   <details className="gl-fold"><summary>나머지 {decide.past.length - GLANCE_PAST_SHOWN}건</summary><ul className="gl-past-list">{decide.past.slice(GLANCE_PAST_SHOWN).map(pastRow)}</ul></details>
@@ -334,8 +337,21 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
         <p className={`gl-health ${health.level}`} data-testid="gl-health" role={health.level === 'bad' ? 'alert' : undefined}>
           <span className="gl-health-word">서버 {health.word}</span>
           {health.level !== 'ok' && <span className="gl-health-say">{health.say}</span>}
-          {tally && <span className="gl-health-tally" data-testid="gl-health-tally">자동 처리(24시간) <b>{tally.auto24h}</b>건 · 남은 승인 <b>{tally.owner}</b>건 · 오래 기다린 것 <b>{tally.longWait}</b>건</span>}
+          {tally && (
+            <span className="gl-health-tally" data-testid="gl-health-tally">
+              <button type="button" className="gl-auto-btn" data-testid="gl-auto-done-btn" aria-expanded={autoOpen} aria-controls="gl-auto-done" onClick={() => setAutoOpen(!autoOpen)}>자동 처리(24시간) <b>{tally.auto24h}</b>건</button>
+              {' · '}남은 승인 <b>{tally.owner}</b>건 · 오래 기다린 것 <b>{tally.longWait}</b>건
+            </span>
+          )}
         </p>
+      )}
+      {health && tally && autoOpen && (
+        // 무엇 → 결과 · 시각, newest first: what MSG approved by itself, in the 결과 한 줄's words
+        <ul className="gl-past-list gl-auto-done" id="gl-auto-done" data-testid="gl-auto-done">
+          {autoDone.length === 0 ? <li className="gl-quiet">지난 24시간 동안 자동으로 처리한 일이 없어요</li> : autoDone.map((r) => (
+            <li key={r.id} title={`${r.then} · ${r.result}`}><span className="gl-past-t">{r.then}</span><span className="gl-quiet"> · {r.result} · {relTime(r.at, now)}</span></li>
+          ))}
+        </ul>
       )}
       {/* 390: the live feed's newest lines, one at a time, right under the cards (the 4-line feed below is 1440's) */}
       <TickLine rows={ticksAll} now={now} onOpen={openTick} />

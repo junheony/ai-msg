@@ -28,9 +28,28 @@ export function ownerShareOf(a: ShareInput): OwnerShare | null {
   return a.kind === 'pr-merge' ? '머지' : null;
 }
 
-function shareOfText(a: ShareInput): OwnerShare | null {
+/**
+ * What the card's result is — the share its 개요 line, 결과 한 줄 and headline name (X 팁 2026-11-18,
+ * https://x.com/RyanJLevy/status/2121996206138355842 "gate only where there is a consequence"). Same as `ownerShareOf`
+ * but for one case: a merge whose only trading word sits inside a name (a branch, a path, a slug — 「머지 대기 4.3시간:
+ * feat/live-rail-1116」) merges code, it does not send an order, so its result is 머지. Who decides is still
+ * `ownerShareOf` (decide-rule.ts gates on it); a card with trading words outside a name, or that is not a merge, stays
+ * 실거래 — unsure stays the weighty side.
+ */
+export function resultShareOf(a: ShareInput): OwnerShare | null {
+  const gate = ownerShareOf(a);
+  if (gate !== '실거래') return gate;
+  const own = shareOfText(a, true);
+  return own === '머지' || (!own && a.kind === 'pr-merge') ? '머지' : gate;
+}
+
+/** A branch, a path, a slug or a snake_case id — a name, not words (「go-live」 is words). */
+const NAME = /\S*[/\\]\S*|\b(?!go-live\b)[a-z0-9]+(?:[-_][a-z0-9]+)+\b/gi;
+
+function shareOfText(a: ShareInput, dropNames = false): OwnerShare | null {
   // the title says what is asked; the detail's first lines only back it up (a long detail names many things in passing)
-  const text = plain(`${a.title}\n${a.humanTitle ?? ''}`);
+  let text = plain(`${a.title}\n${a.humanTitle ?? ''}`);
+  if (dropNames) text = text.replace(NAME, ' ');
   for (const r of RULES) if (r.re.test(text)) return r.share;
   return null;
 }

@@ -3,7 +3,9 @@
  * line and the 「서버 상태」 fold show. The server reads the file (server/health/view.ts); a watch that has not written for
  * HEALTH_STALE_MS is itself 주의 — the line never shows an old 정상.
  */
+import { consequenceOf, subjectOf } from './consequence';
 import { decideBucketOf } from './decide-rule';
+import { resultShareOf } from './owner-share';
 
 export type HealthLevel = 'ok' | 'warn' | 'bad';
 export const HEALTH_WORD: Record<HealthLevel, string> = { ok: '정상', warn: '주의', bad: '위험' };
@@ -72,11 +74,9 @@ export function tallyOf(ctlState: unknown, now: number, heldExtra: Readonly<Reco
   }
   let auto24h = 0, auto1h = 0;
   const byWhat: Record<string, number> = {};
-  for (const a of (Array.isArray(ap.decided) ? ap.decided : []) as { decision?: { by?: string; status?: string; at?: string; note?: string } }[]) {
+  for (const a of autoDecidedOf(ap.decided, now)) {
     const d = a.decision;
-    if (!d || d.by !== AUTO_BY || d.status !== 'approved') continue;
     const age = now - (Date.parse(d.at ?? '') || 0);
-    if (age > 86_400_000) continue;
     auto24h++;
     if (age <= 3_600_000) auto1h++;
     const what = /자동 승인:\s*([^(—]+?)\s*(?:[(—]|$)/.exec(d.note ?? '')?.[1] ?? '기타';
@@ -85,3 +85,34 @@ export function tallyOf(ctlState: unknown, now: number, heldExtra: Readonly<Reco
   return { at: new Date(now).toISOString(), auto24h, auto1h, owner, longWait, byWhat };
 }
 
+
+interface AutoDecided { id?: string; kind?: string; title?: string; humanTitle?: string | null; hook?: boolean; createdAt?: string; decision: { by?: string; status?: string; at?: string; note?: string; result?: string } }
+
+/** msg-auto's approvals of the last 24h, newest first — the one set 자동 처리(24시간)'s number and its list both read. */
+function autoDecidedOf(decided: unknown, now: number): AutoDecided[] {
+  return ((Array.isArray(decided) ? decided : []) as Partial<AutoDecided>[])
+    .filter((a): a is AutoDecided => {
+      const d = a.decision;
+      return !!d && d.by === AUTO_BY && d.status === 'approved' && now - (Date.parse(d.at ?? '') || 0) <= 86_400_000;
+    })
+    .sort((x, y) => (y.decision.at ?? '').localeCompare(x.decision.at ?? ''));
+}
+
+/** One 자동 처리 row: 「스크랩 영웅 스프라이트 머지 → 메인에 합쳐져요」 · 끝남 · when MSG approved it. */
+export interface AutoDone { id: string; then: string; result: string; at: string }
+
+/**
+ * 자동 처리 기록 (X 팁 2026-11-18, https://x.com/RyanJLevy/status/2121996206138355842 "leave a record of what was done"):
+ * what MSG approved by itself, in the 결과 한 줄's words (shared/consequence.ts), with how it ended (msg-autopilot's
+ * result: 끝남 · 막힘) — never its raw note. Same rows as `tallyOf`'s auto24h.
+ */
+export function autoDoneOf(ctlState: unknown, now: number): AutoDone[] {
+  const ap = (ctlState as { approvals?: { decided?: unknown } } | null)?.approvals;
+  return autoDecidedOf(ap?.decided, now).map((a) => {
+    const card = { kind: a.kind, title: a.title ?? '', humanTitle: a.humanTitle, hook: a.hook };
+    const share = resultShareOf(card);
+    const then = (share && consequenceOf(card, share).then) || `${subjectOf(a.humanTitle || a.title || '') ?? '이 요청'} → MSG가 대신 처리해요`;
+    const word = /^\s*(끝남|막힘|실패|미룸)/.exec(a.decision.result ?? '')?.[1];
+    return { id: a.id ?? a.decision.at ?? '', then, result: word ?? (a.decision.result ? '처리함' : '진행 중'), at: a.decision.at ?? '' };
+  });
+}

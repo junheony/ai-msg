@@ -68,6 +68,26 @@ describe('서버 상태 (헬스 워치)', () => {
     expect(within(g).getByTestId('gl-decide').compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('자동 처리(24시간) N건 opens what was done — 「무엇 → 결과 · 시각」, folded first, as many rows as the number', async () => {
+    const done = [
+      { ...appr('m1', { kind: 'pr-merge', title: 'Merge grok/scrap-q1113 (r60) into main', humanTitle: '스크랩 영웅 스프라이트 머지' }), decision: { by: 'msg-auto', status: 'approved', at: ago(40), note: '자동 승인: 머지 (테스트·빌드 통과 후)', result: '끝남 · grok/scrap-q1113 을 main 에 머지 (6fa9889)' } },
+      ...decided,
+    ];
+    const g = await home(ctlApi(OWNER, { approvals: { pending: OWNER, decided: done }, glance: { loop: null, health: latest('ok') } }));
+    const btn = within(g).getByTestId('gl-auto-done-btn');
+    expect(btn.textContent).toBe('자동 처리(24시간) 2건');
+    expect(btn.getAttribute('aria-expanded')).toBe('false');
+    expect(within(g).queryByTestId('gl-auto-done')).toBeNull();
+    fireEvent.click(btn);
+    const rows = [...within(g).getByTestId('gl-auto-done').querySelectorAll('li')].map((li) => li.textContent);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toBe('5화 업로드 확인 → MSG가 대신 처리해요 · 진행 중 · 30분 전');
+    expect(rows[1]).toBe('스크랩 영웅 스프라이트 머지 → 메인에 합쳐져요 · 끝남 · 40분 전');
+    for (const r of rows) expect(r).not.toMatch(/[/\\_`{}<>=]|\b[0-9a-f]{7,}\b|\b(?:DONE|BLOCKED|pending|approved|undefined|null)\b/);
+    // listed once: not again under 지난 일
+    expect(within(g).queryByTestId('gl-past')?.textContent ?? '').not.toContain('스크랩 영웅');
+  });
+
   it('주의/위험: plain words on the line, every check in the 개요 fold, the raw facts only under 자세히', async () => {
     await home(ctlApi(OWNER, { glance: { loop: null, health: latest('bad') } }));
     const line = screen.getByTestId('gl-health');

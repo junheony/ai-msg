@@ -32,7 +32,7 @@ const runs = [
 
 describe('개요 HUD — every figure comes from the list behind it', () => {
   it('T1: 정하실 일 = the pinned quest + the 나머지 tiles', () => {
-    const d = ownerDecisionsOf(ctl(pending), {}, T)!;
+    const d = ownerDecisionsOf(ctl(pending), {})!;
     const rest = questRestOf(d.items);
     expect(d.items.length).toBe(4);
     expect(1 + rest.reduce((s, t) => s + t.n, 0)).toBe(d.items.length);
@@ -70,7 +70,7 @@ describe('개요 HUD — every figure comes from the list behind it', () => {
   it('T5: nine avatars in hub order; a ring spins only for a mapped moving run, an unmapped one spins none', () => {
     const modes: HubMode[] = HUB_MODE_IDS.map((id) => ({ id, state: id === 'ops' ? 'down' : 'ok' }) as HubMode);
     const flow = flowOf(runs, T);
-    const d = ownerDecisionsOf(ctl(pending), {}, T)!;
+    const d = ownerDecisionsOf(ctl(pending), {})!;
     const bots = botsOf(modes, flow.moving, d.items);
     expect(bots.map((b) => b.id)).toEqual([...HUB_MODE_IDS]);
     const by = Object.fromEntries(bots.map((b) => [b.id, b]));

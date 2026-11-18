@@ -53,7 +53,7 @@ const whyStill = (share: OwnerShare, a: ApprovalItem): string => `${SHARE_WHY[sh
  * an agent carries on with (`auto`, shown as a number); `locked` ones are decided in their own chat, `held` the owner put
  * aside on this screen.
  */
-export function ownerDecisionsOf(ctl: ControlsState | null, held: DecideHeld, nowMs: number = Date.now()): { items: OwnerDecide[]; held: ApprovalItem[]; locked: ApprovalItem[]; auto: AutoRow[]; agents: AutoRow[]; past: PastDecide[] } | null {
+export function ownerDecisionsOf(ctl: ControlsState | null, held: DecideHeld): { items: OwnerDecide[]; held: ApprovalItem[]; locked: ApprovalItem[]; auto: AutoRow[]; agents: AutoRow[]; past: PastDecide[] } | null {
   if (!ctl) return null;
   const pending = [...ctl.approvals.pending].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   // 보류 is kept on the server (approvals-held.json) so Telegram reads it too; this browser's own list only fills the gap
@@ -81,12 +81,7 @@ export function ownerDecisionsOf(ctl: ControlsState | null, held: DecideHeld, no
   // ALL-TABS 개요 P0-1: the weightiest kind first (실거래 before a merge), newest first within a kind — the pinned card is
   // the one the headline points at
   items.sort((x, y) => OWNER_SHARES.indexOf(x.share) - OWNER_SHARES.indexOf(y.share));
-  // 자동 승인으로 끝낸 일 (last 24h) go to 지난 일 with what came of it — listed there only, not under 자동 처리 again
-  for (const a of ctl.approvals.decided ?? []) {
-    const dd = a.decision;
-    if (!dd || dd.by !== AUTO_BY || dd.status !== 'approved' || nowMs - Date.parse(dd.at) > 86400_000) continue;
-    past.push({ ...decideOf(a), reason: `자동 처리 · ${dd.result || '승인됨'}` });
-  }
+  // 자동 승인으로 끝낸 일 (last 24h) are listed once, under 자동 처리(24시간) N건 (shared/health-view.ts autoDoneOf) — not in 지난 일
   return { items, held: heldOut, locked, auto, agents, past };
 }
 
