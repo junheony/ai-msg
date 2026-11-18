@@ -174,3 +174,8 @@
   .topbar .hub-switch, .topbar .hub-switch.hub-on { min-width: 168px; border-color: var(--line-strong); }
   .topbar .hub-switch > svg:last-child { margin-left: auto; }
 }
+
+/* 2026-11-18 디자인 린트 cell-one-line: 카드로 바뀐 좁은 표에서도 긴 글 칸(clip)은 한 줄 — … + 툴팁 */
+@media (max-width: 720px) {
+  .hub-page table.t[data-cards] td.c .ctxt { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
