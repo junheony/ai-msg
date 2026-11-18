@@ -74,8 +74,8 @@ export const venueName = (v: string | null | undefined): string => {
   if (!v) return '—';
   const k = v.toLowerCase().replace(/[\s_-]+/g, '');
   if (VENUE[k]) return VENUE[k]!;
-  const w = v.replace(/[_-]+/g, ' ').trim();
-  return /[A-Z]/.test(w) ? w : w.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+  const w = v.replace(/^crypto[_-]?com(?=[_-]|$)/i, 'Crypto.com').replace(/[_-]+/g, ' ').trim();
+  return /[A-Z]/.test(v) ? w : w.replace(/(^|\s)[a-z]/g, (c) => c.toUpperCase());
 };
 const CHAIN: Record<string, string> = { ethereum: 'ETH', eth: 'ETH', bsc: 'BSC', base: 'Base', arbitrum: 'Arbitrum', solana: 'Solana' };
 const chainName = (c: string) => CHAIN[c.toLowerCase()] ?? venueName(c);

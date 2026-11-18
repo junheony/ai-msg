@@ -148,6 +148,7 @@ describe('작은 셈', () => {
     expect(price(64123.456)).toBe('64,123.46');
     expect(venueName('coinbase')).toBe('Coinbase');
     expect(venueName('gate_io_futures')).toBe('Gate Io Futures');
+    expect(venueName('crypto_com_exchange')).toBe('Crypto.com Exchange');
     expect(when(TS, TS)).toMatch(/^\d\d:\d\d$/);
     expect(when(TS - 86_400 * 2, TS)).toMatch(/^\d\d-\d\d \d\d:\d\d$/);
     expect(alertLines('제목\n뜻: 의미\n행동: 할 일')).toEqual({ title: '제목', mean: '의미', act: '할 일' });
