@@ -304,7 +304,7 @@ export function judgeDesign(d: DesignSnapshot, page: Pick<PageSnapshot, 'innerWi
     const k = `${l.where}\u0000${hits.map((h) => h.text).join('|')}`;
     if (seen.has(k)) continue;
     seen.add(k);
-    v('no-devtext', `${l.where || '(위치 모름)'}${l.tip ? ' (툴팁)' : ''}`, hits.map((h) => `「${h.text}」(${h.kind})`).join(' '), '쉬운 한국어만', `개발자 글자가 보여요${q(l.line)}`);
+    v('no-devtext', `${l.where || '(위치 모름)'}${l.tip ? ' (툴팁)' : ''}`, hits.slice(0, 5).map((h) => `「${h.text}」(${h.kind})`).join(' ') + (hits.length > 5 ? ` 외 ${hits.length - 5}개` : ''), '쉬운 한국어만', `개발자 글자가 보여요${q(l.line)}`);
   }
   for (const h of group(d.blanks)) {
     if (h.extra === 'empty') v('no-blank-value', h.sel, '빈 칸', '「자료 없음」', '숫자 열에 빈 칸이 있어요', h.count);
