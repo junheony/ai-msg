@@ -659,7 +659,8 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
         <footer className="foot">
           {yapping && <span>소스 {mode.sources.filter((s) => s.ok).length}/{mode.sources.length}</span>}
           <span>서버 생성 {relTime(generatedAt, now)}</span>
-          {nexus && <span title={`허브에 들어 있는 대시보드 소스의 커밋 ${NEXUS_DASH_COMMIT}`}>대시보드</span>}
+          {/* 커밋 해시는 툴팁(개발자 글자) 대신 data 속성에만 — 개발자 도구로 확인 */}
+          {nexus && <span data-dash-commit={NEXUS_DASH_COMMIT}>대시보드 포함</span>}
           <span>{acts ? (ctl.modes[modeKey]?.locked ? ctl.lockedLabel : '조치는 확인 후 실행 · 모두 기록') : '읽기 전용 · 제어 없음'}</span>
         </footer>
       )}

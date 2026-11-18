@@ -41,7 +41,7 @@
   .nxr .nx-ov .vf-week { padding-left: 0; border-left: 0; }
   .nxr .nx-ov .vf-auth th:first-child { width: 34%; }
   .nxr .nx-ov .vf-auth th, .nxr .nx-ov .vf-auth td { padding: 4px 3px; }
-  .nxr .nx-ov .vf-row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "c k m" "t t t"; gap: 4px 10px; }
+  .nxr .nx-ov .vf-row { grid-template-columns: 56px minmax(0, 1fr) auto; /* 판정 칩 칸 고정 — 줄마다 다음 열 시작이 같게 */ grid-template-areas: "c k m" "t t t"; gap: 4px 10px; }
   .nxr .nx-ov .vf-row > .vf-chip { grid-area: c; }
   .nxr .nx-ov .vf-coin { grid-area: k; }
   .nxr .nx-ov .vf-meta { grid-area: m; }

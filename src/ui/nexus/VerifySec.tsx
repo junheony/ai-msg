@@ -103,8 +103,9 @@ export function VerifyView({ v, now }: { v: VerifyFeedView; now: number }) {
     <Sec title="주장 검증" testid="nx-verify" note={note}>
       {recs.length > 0 && <VerifyHead records={recs} now={now} />}
       {pend.length > 0 && (
-        <p className="vf-pend" data-testid="nx-verify-pending" title={pend.map((p) => `${p.job} — ${p.why}`).join('\n')}>
-          <span className="vf-pend-n">판정 미등록 {pend.length}건</span><span className="vf-pend-j">{pend.map((p) => p.job).join(', ')}</span>
+        // 잡 이름·파일 이름(개발용 글자)은 화면에 안 쓴다 — 몇 건이 아직 판정 원장에 안 올라왔는지만
+        <p className="vf-pend" data-testid="nx-verify-pending">
+          <span className="vf-pend-n">판정 미등록 {pend.length}건</span><span className="vf-pend-j">검증은 끝났는데 판정이 아직 안 올라옴</span>
         </p>
       )}
       {v.error ? <Empty text={`판정 원장을 읽지 못했어요 (${v.error}). 다음 갱신에 다시 읽어요.`} />

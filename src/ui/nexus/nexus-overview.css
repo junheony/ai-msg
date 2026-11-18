@@ -484,3 +484,26 @@
 .nxr .nx-ov.nxs-loop { display: block; margin: 12px var(--gut, 24px); padding: 0; }
 .nxr .nx-ov.nxs-loop > .nxo-body { display: flex; flex-direction: column; gap: 14px; padding-top: 10px; }
 .nxr .nx-ov .nxh-n { white-space: nowrap; }
+
+/* 2026-11-18 디자인 린트 tap-44 (좁은 화면): 보이는 글자·칩은 그대로, 누르는 상자만 44px.
+   글자 링크는 위아래 여백 + 같은 크기 음수 여백, 테두리 있는 칩은 투명 테두리 + 안쪽 그림자 선 */
+@media (max-width: 720px) {
+  .nxr .nx-ov .nx-ext:not(.nx-link-chip):not(.hnw-ghost) { padding: 12px 7px; margin: -12px -7px; }
+  .nxr .nx-ov .nx-raw > summary { display: inline-block; padding: 12px 9px; margin: -12px -9px; }
+  .nxr .nx-ov .vf-src { display: inline-block; padding: 11px 9px; margin: -11px -9px; }
+  .nxr .nx-ov .nx-link-chip { height: 44px; border: 6px solid transparent; border-inline-width: 0; background-clip: padding-box; box-shadow: inset 0 0 0 1px var(--line); margin-block: -6px; }
+  .nxr .nx-ov .nx-link-chip:hover { border-color: transparent; box-shadow: inset 0 0 0 1px var(--accent); }
+  .nxr .nx-ov .nx-cv-f { min-height: 44px; padding-inline: 10px; border: 9px solid transparent; border-inline-width: 0; background-clip: padding-box; box-shadow: inset 0 0 0 1px var(--line2); margin-block: -9px; }
+  .nxr .nx-ov .nx-cv-f.on { border-color: transparent; box-shadow: inset 0 0 0 1px var(--accent); background-clip: padding-box; }
+  .nxr .nx-ov .nx-cv-filters { row-gap: 10px; }
+  .nxr .nx-ov .nx-more { min-height: 44px; }
+  .nxr .nx-ov .nx-fold { padding-block: 0; }
+  .nxr .nx-ov .nx-fold > summary { padding-block: 10px; }
+  .nxr .nx-ov .nx-fold[open] { padding-bottom: 8px; }
+  .nxr .nx-ov .nx-fold[open] > summary { margin-bottom: 0; }
+  /* 감시 방법: 이름은 한 줄 전체, 아래 줄에 마지막 활동(고정 폭)·신호 수 — 줄마다 열 시작이 같게 */
+  .nxr .nx-ov .nx-strat li > b { grid-column: 1 / -1; }
+}
+.nxr .nx-ov .nx-strat { display: grid; grid-template-columns: minmax(0, 1fr) 72px minmax(0, auto); column-gap: 12px; }
+.nxr .nx-ov .nx-strat li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
+@media (max-width: 720px) { .nxr .nx-ov .nx-strat { display: block; } .nxr .nx-ov .nx-strat li { grid-template-columns: 72px minmax(0, 1fr); row-gap: 2px; } }
