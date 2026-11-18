@@ -47,7 +47,7 @@ describe('flow.css', () => {
     expect(m).toMatch(/\.fw-sweep \.c-cost \{ width: 96px; \} \.fw-sweep \.c-time \{ width: 72px; \}/);
     expect(rule(m, '.fw-sweep td.lb')).toMatch(/font-size:\s*14px/);
     expect(rule(m, '.fw-sweep .lb-px')).toMatch(/flex-basis:\s*100%;\s*font-size:\s*12px/);
-    expect(rule(m, '.hub-page.fw-fit .tr-tabs')).toMatch(/mask-image:\s*linear-gradient\(to right, #000 calc\(100% - 24px\), transparent\)/);
-    expect(css).toMatch(/\.fw-scroll\[data-r\] \{ mask-image: linear-gradient\(to right, #000 calc\(100% - 24px\), transparent\); \}/);
+    expect(rule(m, '.hub-page.fw-fit .tr-tabs')).toMatch(/mask-image:\s*linear-gradient\(to right, black calc\(100% - 24px\), transparent\)/);
+    expect(css).toMatch(/\.fw-scroll\[data-r\] \{ mask-image: linear-gradient\(to right, black calc\(100% - 24px\), transparent\); \}/);
   });
 });

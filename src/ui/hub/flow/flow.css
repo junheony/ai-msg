@@ -404,9 +404,9 @@
 /* 한 줄 가로 스크롤(종목 칩 · 상세 탭): 더 있는 쪽만 24px 페이드 */
 .fw-scroll { min-width: 0; scrollbar-width: none; }
 .fw-scroll::-webkit-scrollbar { display: none; }
-.fw-scroll[data-r] { mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
-.fw-scroll[data-l] { mask-image: linear-gradient(to right, transparent, #000 24px); }
-.fw-scroll[data-l][data-r] { mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
+.fw-scroll[data-r] { mask-image: linear-gradient(to right, black calc(100% - 24px), transparent); }
+.fw-scroll[data-l] { mask-image: linear-gradient(to right, transparent, black 24px); }
+.fw-scroll[data-l][data-r] { mask-image: linear-gradient(to right, transparent, black 24px, black calc(100% - 24px), transparent); }
 .fw-chipbar { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .fw-chipbar .fw-chips { flex: 1 1 auto; }
 .fw-find, .fw-feed .fw-perp { display: none; }
@@ -472,5 +472,5 @@
   .fw-sweep .t-two { display: none; } .fw-sweep .t-one { display: inline; }
 
   /* 위 탭 줄(트레이딩 보기): 잘린 탭 오른쪽 24px 페이드로 스크롤 힌트 */
-  .hub-page.fw-fit .tr-tabs { overflow-x: auto; scrollbar-width: none; padding-right: 24px; mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+  .hub-page.fw-fit .tr-tabs { overflow-x: auto; scrollbar-width: none; padding-right: 24px; mask-image: linear-gradient(to right, black calc(100% - 24px), transparent); }
 }
