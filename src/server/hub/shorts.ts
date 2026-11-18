@@ -14,7 +14,7 @@ export const SF_DIR = 'shorts_status';
 export const SF_PLANNED_TOTAL = 20;
 /** status.json older than 6 h and channels.json older than 8 h (two missed 4-hourly runs) are 오래됨; a `running` routine older than 6 h is stuck. */
 export const SF_STALE_MS = { status: 6 * HOUR_MS, channels: 8 * HOUR_MS, running: 6 * HOUR_MS } as const;
-export const SF_LIMITS = { wall: 24, distPlatforms: 12, distShorts: 200, videos: 10, logLines: 40, lineChars: 200, historyBytes: 2 * 1024 * 1024, changelogBytes: 64 * 1024, snapshotBytes: 2 * 1024 * 1024, days: 14, sparkPoints: 40, items: 400, channelAlerts: 20, top: 5, rules: 8 } as const;
+export const SF_LIMITS = { wall: 24, distPlatforms: 12, distShorts: 200, videos: 60, logLines: 40, lineChars: 200, historyBytes: 2 * 1024 * 1024, changelogBytes: 64 * 1024, snapshotBytes: 2 * 1024 * 1024, days: 14, sparkPoints: 40, items: 400, channelAlerts: 20, top: 5, rules: 8 } as const;
 /** The 90-day goal the home page measures against (views across every channel's shorts). */
 export const SF_GOAL = { target: 10_000_000, windowDays: 90 } as const;
 /** YouTube Partner Program thresholds, measured per channel (never summed across channels). */

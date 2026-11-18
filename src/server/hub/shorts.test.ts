@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCalendar, buildShortsView, collectShorts, kstTomorrow, ledgerStatusOf, normalizeLedgerStatusLabel, parseChannels, parseClaudePick, parseCodex, parseDf, parseDistribution, parseHistory, parseLedger, parseStatus, redact, parseBlockers, parseCrosspostTodo, crosspostErrorKo, parseFactoryBlockers, parseViewsPlan, parseTrendRefs, parseUploadFlow, thumbPath, plainKo, trendErrorKo } from './shorts';
+import { buildCalendar, buildShortsView, collectShorts, kstTomorrow, ledgerStatusOf, normalizeLedgerStatusLabel, parseChannels, parseClaudePick, parseCodex, parseDf, parseDistribution, parseHistory, parseLedger, parseStatus, redact, parseBlockers, parseCrosspostTodo, crosspostErrorKo, parseFactoryBlockers, parseViewsPlan, parseTrendRefs, parseUploadFlow, thumbPath, plainKo, trendErrorKo, SF_LIMITS } from './shorts';
 import { stripSecrets, type HubDeps } from './shared';
 import { CH1, CH2, CH3, CHANNELS, CROSSPOST, DIST, FACTORY, FACTORY_FAILED, TREND_FAILED, TREND_OK, HISTORY, HOME, LEDGER, NOW, NO_PROBES, PLACEHOLDER, PROBES_OK, STATUS, XP_BLOCKERS } from './__fixtures__/shorts';
 
@@ -130,8 +130,11 @@ describe('Shorts 공장 · files', () => {
     expect(parseHistory(null)).toEqual({ rows: [], skipped: 0 });
     const h = parseHistory(HISTORY);
     expect(h.rows.map((r) => r.source)).toEqual(['collector', 'collector', 'user_reference', 'user_reference', 'collector']); // sorted by time
-    const ch = parseChannels(j({ generated_at: '2026-11-01T19:40:00+09:00', channels: [{ id: CH1, videos: Array.from({ length: 30 }, (_, i) => ({ id: `v${i}`, views: i })), platforms: { youtube: { status: 'LIVE' } } }] }), NOW);
-    expect(ch.raw?.channels[0]?.videos).toHaveLength(10);
+    const ch = parseChannels(j({ generated_at: '2026-11-01T19:40:00+09:00', channels: [{ id: CH1, videos: Array.from({ length: 90 }, (_, i) => ({ id: `v${i}`, views: i })), platforms: { youtube: { status: 'LIVE' } } }] }), NOW);
+    expect(ch.raw?.channels[0]?.videos).toHaveLength(SF_LIMITS.videos);
+    // flop-audit-1118: the collector now writes 30 Shorts + 30 longform per row; a video past the old 10 cap was 조회 미수집
+    const wide = parseHistory(JSON.stringify({ at: '2026-11-18T16:00:00+09:00', channel_id: CH1, source: 'collector', videos: Array.from({ length: 45 }, (_, i) => ({ id: `w${i}`, views: i })) }));
+    expect(wide.rows[0]?.videos.find((v) => v.id === 'w44')?.views).toBe(44);
     expect(ch.raw?.channels[0]?.platforms.youtube).toBe('unknown'); // case matters: not a known status
     expect(ch.raw?.plannedTotal).toBe(20);
     expect(kstTomorrow(Date.parse('2026-11-01T14:59:00Z'))).toBe('2026-11-02'); // 23:59 KST
