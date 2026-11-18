@@ -46,7 +46,7 @@ export const SYS_OLD: Sub[] = [
 
 /** 허브에만 있는 화면의 메뉴 자리(routes.ts HUB_ROUTES). 구역 하위 탭 줄 맨 앞에 붙는다. */
 export const HUB_SUBS: Record<string, Sub[]> = {
-  coins: [{ href: '/forensic', label: '포렌식·대량이동' }],
+  coins: [{ href: '/forensic', label: '포렌식·대량이동' }, { href: '/underwater', label: '손실 큰손 입금' }],
 };
 
 const hit = (u: Sub, p: string) => u.href === p || (u.also || []).includes(p);

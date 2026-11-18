@@ -45,6 +45,7 @@ import { catchUpNotice } from './hub/scorecard';
 import { createProposalService } from './hub/proposals/service';
 import { DEFAULT_AWS_HEALTH_FILE, createAwsHealthService } from './hub/awsHealth';
 import { DEFAULT_VERIFY_FEED_DIR, createVerifyFeedService } from './hub/verifyFeed';
+import { DEFAULT_UNDERWATER_FILE, createUnderwaterService } from './hub/underwater';
 import { createSrPreviewReader } from './hub/srPreview';
 import { createEdgeVc } from './hub/edgeVc';
 import { coinMetaFetch, coinMetaFileStore, createCoinMetaService } from './hub/coinMeta';
@@ -559,6 +560,8 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       awsHealth: createAwsHealthService({ file: process.env.DECK_AWS_HEALTH_SNAPSHOT || DEFAULT_AWS_HEALTH_FILE(cfg.home) }),
       // NEXUS 홈 「주장 검증」: verify_feed.py 의 판정 원장(VERIFY_FEED_DIR 이 있으면 그 폴더, 스크립트와 같은 규칙); 읽기만.
       verifyFeed: createVerifyFeedService({ dir: process.env.VERIFY_FEED_DIR || DEFAULT_VERIFY_FEED_DIR(cfg.home) }),
+      // NEXUS 「손실 큰손 입금」: 감지기가 쓰는 status.json(UW_STATUS_PATH 가 있으면 그 파일); 읽기만, 모의 거래만.
+      underwater: createUnderwaterService({ file: process.env.UW_STATUS_PATH || DEFAULT_UNDERWATER_FILE(cfg.home) }),
       // 승인함 · 다음 작업 · 실행 관리 (~/.msg queues, ~/jobs); DECK_HUB_CONTROLS=0 leaves the hub read-only.
       ...(hubControls ? { controls: hubControls } : {}),
     };
