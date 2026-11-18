@@ -5,7 +5,9 @@ collect_youtube.py — public YouTube numbers for the Shorts 공장 channels →
 Schema: SCHEMA.md next to this file. What it does and does not do:
   * yt-dlp metadata only (-J --flat-playlist on the channel's /shorts tab, /videos as fallback). No cookies, no login,
     no download, no upload. `--ignore-config` so a user yt-dlp config cannot add cookies.
-  * 3–5 s sleep between calls, bounded retries and timeouts, at most --videos entries per channel.
+  * 3–5 s sleep between calls, bounded retries and timeouts, at most --videos entries per tab per channel.
+  * /shorts and (best effort) /videos are both read, so longform uploads get views too; entries the flat listing
+    left without views get one per-video lookup each (--exact-max per channel).
   * A channel that fails keeps its previous numbers in channels.json; only `last_attempt_at` and `error` move.
     `last_success_at` moves only on success. Counts YouTube does not expose stay null — never a sum of a few videos.
   * history.jsonl is append-only: one `collector` row per successful channel per run, plus the user-given reference
@@ -14,7 +16,7 @@ Schema: SCHEMA.md next to this file. What it does and does not do:
   * A lock file stops two collectors from overlapping; channels.json is written atomically (tmp + rename).
 
 CLI:
-  python3 -I collect_youtube.py                       # all channels, 5 videos each
+  python3 -I collect_youtube.py                       # all channels, 30 Shorts + 30 longform each
   python3 -I collect_youtube.py --channel UC… --videos 3
   python3 -I collect_youtube.py --dry-run             # collect, print channels.json to stdout, write nothing
   python3 -I collect_youtube.py --no-reference        # skip the reference seeding
@@ -136,8 +138,11 @@ def parse_tab(data: dict[str, Any], n: int) -> dict[str, Any]:
             "video_count": nonneg_int(data.get("playlist_count")), "videos": videos, "channel_id": data.get("channel_id") if isinstance(data.get("channel_id"), str) else None}
 
 
-def fetch_channel(runner: Runner, ytdlp: str, channel_id: str, n: int, timeout_s: int, retries: int, sleep: Callable[[], None]) -> dict[str, Any]:
-    """/shorts first, /videos when the channel has no shorts tab; timeouts and exits retried `retries` times."""
+def fetch_channel(runner: Runner, ytdlp: str, channel_id: str, n: int, timeout_s: int, retries: int, sleep: Callable[[], None],
+                  also_long: bool = False) -> dict[str, Any]:
+    """/shorts first, /videos when the channel has no shorts tab; timeouts and exits retried `retries` times.
+    also_long (flop-audit-1118): after a /shorts success, one best-effort /videos call adds the channel's longform uploads
+    (kind "long"), which never appear on /shorts and so were never given views ("조회 미수집"). Its failure changes nothing."""
     last: CollectError | None = None
     calls = 0
     for tab in ("shorts", "videos"):
@@ -148,7 +153,23 @@ def fetch_channel(runner: Runner, ytdlp: str, channel_id: str, n: int, timeout_s
             calls += 1
             try:
                 data = ytdlp_json(runner, ytdlp, url, ["--flat-playlist", "--playlist-items", f"1-{n}"], timeout_s)
-                return parse_tab(data, n)
+                res = parse_tab(data, n)
+                for v in res["videos"]:
+                    v["kind"] = "short" if tab == "shorts" else "long"
+                if tab == "shorts" and also_long:
+                    sleep()
+                    try:
+                        longs = parse_tab(ytdlp_json(runner, ytdlp, f"https://www.youtube.com/channel/{channel_id}/videos",
+                                                     ["--flat-playlist", "--playlist-items", f"1-{n}"], timeout_s), n)["videos"]
+                    except CollectError:
+                        longs = []
+                    seen = {v["id"] for v in res["videos"]}
+                    for v in longs:
+                        if v["id"] not in seen:
+                            v["kind"] = "long"
+                            v["url"] = f"https://www.youtube.com/watch?v={v['id']}"
+                            res["videos"].append(v)
+                return res
             except CollectError as e:
                 last = e
                 if e.kind in ("no_tab", "json"):
@@ -158,6 +179,24 @@ def fetch_channel(runner: Runner, ytdlp: str, channel_id: str, n: int, timeout_s
             raise last
     assert last is not None
     raise last
+
+
+def fill_missing_views(runner: Runner, ytdlp: str, videos: list[dict[str, Any]], timeout_s: int, sleep: Callable[[], None], cap: int) -> int:
+    """flop-audit-1118: the flat /shorts listing leaves view_count out for some entries (a just-public Short, "No views"),
+    which the hub showed as 조회 미수집 forever. One public per-video call each, newest first, at most `cap` per channel.
+    A failed lookup leaves null (never guessed). Returns how many were filled."""
+    filled = 0
+    for v in [v for v in videos if v.get("views") is None][:max(0, cap)]:
+        sleep()
+        try:
+            data = ytdlp_json(runner, ytdlp, f"https://www.youtube.com/watch?v={v['id']}", ["--no-playlist"], timeout_s)
+        except CollectError:
+            continue
+        views = nonneg_int(data.get("view_count"))
+        if views is not None:
+            v["views"] = views
+            filled += 1
+    return filled
 
 
 def lookup_video_channel(runner: Runner, ytdlp: str, video_id: str, timeout_s: int) -> str | None:
@@ -305,8 +344,12 @@ def run(args: argparse.Namespace, runner: Runner, sleep: Callable[[], None], log
                 sleep()
             attempt_at = now_iso()
             try:
-                result = fetch_channel(runner, args.yt_dlp, c["id"], args.videos, args.timeout, args.retries, sleep)
+                result = fetch_channel(runner, args.yt_dlp, c["id"], args.videos, args.timeout, args.retries, sleep, also_long=not args.no_longform)
                 error = None
+                if args.exact_max:
+                    filled = fill_missing_views(runner, args.yt_dlp, result["videos"], args.timeout, sleep, args.exact_max)
+                    if filled:
+                        log(f"{c['name']}: {filled} missing views filled by per-video lookup")
             except CollectError as e:
                 result, error = None, f"{e.kind}: {e}"[:200]
                 failed += 1
@@ -354,7 +397,11 @@ def run(args: argparse.Namespace, runner: Runner, sleep: Callable[[], None], log
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Public YouTube numbers for the Shorts 공장 channels (no auth, no downloads).")
     p.add_argument("--out", default="~/shorts_status", help="output folder (channels.json, history.jsonl)")
-    p.add_argument("--videos", type=int, default=5, help="latest videos per channel (1–20)")
+    # flop-audit-1118: 5 → 30. Channels post 3–7 Shorts a day; with 5, a video left the window within a day and the
+    # hub never saw it again. One flat call returns 30 as cheaply as 5.
+    p.add_argument("--videos", type=int, default=30, help="latest videos per tab per channel (1–50)")
+    p.add_argument("--no-longform", action="store_true", help="do not also read the /videos tab (longform uploads)")
+    p.add_argument("--exact-max", type=int, default=8, help="per channel, per-video lookups for entries the listing gave no views (0 = off)")
     p.add_argument("--channel", action="append", help="only this channel id (repeatable)")
     p.add_argument("--timeout", type=int, default=60, help="seconds per yt-dlp call")
     p.add_argument("--retries", type=int, default=2, help="retries per call on timeout/exit")
@@ -369,8 +416,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None, runner: Runner = subprocess_runner) -> int:
     args = build_parser().parse_args(argv)
-    if not 1 <= args.videos <= 20:
-        print("--videos must be 1–20", file=sys.stderr)
+    if not 1 <= args.videos <= 50:
+        print("--videos must be 1–50", file=sys.stderr)
         return 2
     if args.yt_dlp is None:
         args.yt_dlp = shutil.which("yt-dlp") or os.path.expanduser("~/.local/bin/yt-dlp")

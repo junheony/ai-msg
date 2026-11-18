@@ -118,6 +118,46 @@ class FetchChannel(unittest.TestCase):
         self.assertEqual(len(run.calls), 1)
 
 
+class Flop1118(unittest.TestCase):
+    """flop-audit-1118: longform uploads (/videos) and listing entries without views were 조회 미수집 forever."""
+
+    def test_also_long_appends_videos_tab_once_without_dupes(self) -> None:
+        s = Sleeper()
+        run = FakeRunner({"/shorts": [("json", tab([("a", 5), ("b", None)]))], "/videos": [("json", tab([("L1", 6), ("a", 5)]))]})
+        r = cy.fetch_channel(run, "yt-dlp", CH1, 30, 60, 2, s, also_long=True)
+        self.assertEqual([c[-1].rsplit("/", 1)[1] for c in run.calls], ["shorts", "videos"])
+        self.assertEqual([(v["id"], v["kind"]) for v in r["videos"]], [("a", "short"), ("b", "short"), ("L1", "long")])
+        self.assertEqual(r["videos"][2]["url"], "https://www.youtube.com/watch?v=L1")
+        self.assertEqual(s.n, 1)
+
+    def test_also_long_failure_keeps_shorts_result(self) -> None:
+        run = FakeRunner({"/shorts": [("json", tab([("a", 5)]))], "/videos": [("exit", 1, "ERROR: [youtube:tab] UC..: This channel does not have a videos tab")]})
+        r = cy.fetch_channel(run, "yt-dlp", CH1, 30, 60, 2, Sleeper(), also_long=True)
+        self.assertEqual([v["id"] for v in r["videos"]], ["a"])
+
+    def test_fill_missing_views_bounded_and_never_guessed(self) -> None:
+        vids = [{"id": "a", "views": 3}, {"id": "b", "views": None}, {"id": "c", "views": None}, {"id": "d", "views": None}]
+        run = FakeRunner({"v=b": [("json", {"view_count": 0})], "v=c": [("exit", 1, "ERROR: private")], "v=d": [("json", {"view_count": 9})]})
+        s = Sleeper()
+        self.assertEqual(cy.fill_missing_views(run, "yt-dlp", vids, 60, s, cap=2), 1)
+        self.assertEqual([v["views"] for v in vids], [3, 0, None, None])  # c failed → null; d over the cap → untouched
+        self.assertEqual(s.n, 2)
+        self.assertEqual(cy.fill_missing_views(run, "yt-dlp", vids, 60, s, cap=0), 0)
+
+    def test_run_writes_longform_views_into_history(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            run = FakeRunner({"/shorts": [("json", tab([("a", None)]))], "/videos": [("json", tab([("L1", 6)]))], "v=a": [("json", {"view_count": 12})]})
+            code = cy.run(args(out=d, no_lookup=True, no_reference=True, channel=[CH1]), run, Sleeper(), lambda m: None)
+            self.assertEqual(code, 0)
+            with open(os.path.join(d, "history.jsonl"), encoding="utf-8") as f:
+                row = json.loads(f.readline())
+            self.assertEqual(row["videos"], [{"id": "a", "views": 12}, {"id": "L1", "views": 6}])
+
+    def test_defaults(self) -> None:
+        a = cy.build_parser().parse_args([])
+        self.assertEqual((a.videos, a.no_longform, a.exact_max), (30, False, 8))
+
+
 class Merge(unittest.TestCase):
     plan = cy.CHANNELS[0]
 
@@ -224,8 +264,8 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(sum(1 for r in rows if r["source"] == "collector"), len(cy.CHANNELS) - 1)
         self.assertEqual(sum(1 for r in rows if r["source"] == "user_reference"), 7)
         self.assertEqual(next(r for r in rows if r["videos"][0]["id"] == "h1yhOEI46fg" and r["source"] == "user_reference")["channel_id"], CH1)
-        # sleeps between channels (n-1) + retries for CH2 (2) — no sleep before the first call
-        self.assertEqual(sleeper.n, len(cy.CHANNELS) - 1 + 2)
+        # sleeps between channels (n-1) + retries for CH2 (2) + one before each successful channel's /videos call
+        self.assertEqual(sleeper.n, len(cy.CHANNELS) - 1 + 2 + len(cy.CHANNELS) - 1)
         self.assertFalse(any(f.startswith(".tmp-") for f in os.listdir(self.out)))
         # next run: only CH1, which now times out → its numbers stay, the other six entries stay, history gains nothing
         code2, _, _ = self.run_collector({f"{CH1}/shorts": [("timeout",)]}, channel=[CH1])
@@ -277,7 +317,7 @@ class Cli(unittest.TestCase):
         with redirect_stderr(io.StringIO()):
             self.assertEqual(cy.main(["--sleep-min", "0", "--dry-run"], runner=FakeRunner({})), 2)
             self.assertEqual(cy.main(["--videos", "0"], runner=FakeRunner({})), 2)
-            self.assertEqual(cy.main(["--videos", "21"], runner=FakeRunner({})), 2)
+            self.assertEqual(cy.main(["--videos", "51"], runner=FakeRunner({})), 2)
 
     def test_atomic_write_replaces_whole_file(self) -> None:
         with tempfile.TemporaryDirectory() as d:
