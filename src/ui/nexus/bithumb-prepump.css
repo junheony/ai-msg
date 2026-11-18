@@ -22,7 +22,7 @@
 
 /* 순위 목록 */
 .nxr .nx-ov .pp-list { min-width: 0; }
-.nxr .nx-ov .pp-row { display: grid; grid-template-columns: 28px minmax(120px, 1.2fr) 104px 92px 64px minmax(0, 2fr); gap: 2px 12px; align-items: center; min-height: 44px; padding: 6px 0; border-top: 1px solid var(--line2); font-size: var(--fs-sm); min-width: 0; }
+.nxr .nx-ov .pp-row { display: grid; grid-template-columns: 28px minmax(120px, 1.2fr) 104px 132px 64px minmax(0, 2fr); gap: 2px 12px; align-items: center; min-height: 44px; padding: 6px 0; border-top: 1px solid var(--line2); font-size: var(--fs-sm); min-width: 0; }
 .nxr .nx-ov .pp-row > * { min-width: 0; }
 .nxr .nx-ov .pp-th { min-height: 32px; border-top: 0; color: var(--faint); font-size: var(--fs-xs); font-weight: 600; }
 .nxr .nx-ov .pp-c-rank { color: var(--faint); font-variant-numeric: tabular-nums; text-align: right; }
