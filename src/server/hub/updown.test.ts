@@ -139,12 +139,12 @@ describe('collectUpdown · paper record', () => {
     expect(cards.items[2]!.rows[3]).toMatchObject({ label: '어제', value: '−878.7 히트 점수', status: 'bad' });
   });
 
-  it('brain table joins the 30-day board with the 7-day DB record, sorted by 7-day bp, rule column wraps', async () => {
+  it('brain table joins the 30-day board with the 7-day DB record, sorted by 7-day bp, rule column stays one clipped line', async () => {
     const m = await collectUpdown(deps({ urls: ALL_OK }));
     const t = table(m.page!.sections, /브레인 성적/);
     expect(t.title).toBe('브레인 성적 (30일 보드 + 7일 DB)');
     expect(t.columns).toEqual(['이름', '규칙', 'n', '승률', '엣지', '등급', '연승', '7일 승/패', '7일 히트 점수']);
-    expect(t.wrap).toEqual([1]);
+    expect(t.clip).toEqual([1]);
     expect(t.num).toEqual([2, 3, 4, 6, 7, 8]);
     expect(t.rows.map((r) => r[0])).toEqual(['Liquidation Hunter', 'Momentum Scalper', 'Always Up (대조군)']); // controls unranked at bottom
     expect(t.rows[0]).toEqual(['Liquidation Hunter', 'Fades a stretched move.', '5,000', '52%', '+1.5%p', '엣지', '7 / 최고 14', '825 / 808', '+3,906']);

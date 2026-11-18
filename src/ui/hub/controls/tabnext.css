@@ -63,3 +63,8 @@
 .tbc-note { width: 100%; height: 32px; margin-top: 8px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; font: inherit; color: inherit; background: transparent; }
 @container (max-width: 760px) { .tn-tl-row { grid-template-columns: 5.6em minmax(0, 1fr) auto; } .tn-kind { display: none; } }
 @media (max-width: 900px) { .tn { grid-template-columns: minmax(0, 1fr); margin: 12px 12px 4px; padding: 12px; } }
+
+/* 2026-11-18 디자인 린트 tap-44 (좁은 화면): 줄 끝 「결과」 링크는 글자 그대로, 누르는 상자만 44×44 */
+@media (max-width: 720px) {
+  .tn-end .ov-link { min-height: 44px; min-width: 44px; padding: 6px 9px; margin: -6px -9px; text-align: center; }
+}

@@ -348,7 +348,7 @@ export async function collectUpdown(deps: HubDeps): Promise<HubMode> {
   if (brains.length > 0) {
     sections.push(sec.table(`브레인 성적 (30일 보드${rec ? ' + 7일 DB' : ''})`, ['이름', '규칙', 'n', '승률', '엣지', '등급', '연승', '7일 승/패', '7일 히트 점수'],
       brains.map((b) => [b.control ? `${b.name} (대조군)` : b.name, b.rule, b.n === null ? '—' : fmtInt(b.n), b.hitRate === null ? '—' : fmtPct(b.hitRate * 100, 1), b.edge === null ? '—' : `${b.edge >= 0 ? '+' : '−'}${fmtPct(Math.abs(b.edge) * 100, 2)}p`, b.grade ? ko(GRADE_KO, b.grade) : '—', b.streak === null ? '—' : `${b.streak}${b.best !== null ? ` / 최고 ${b.best}` : ''}`, b.win7 === null ? '—' : `${fmtInt(b.win7)} / ${fmtInt(b.loss7 ?? 0)}`, b.bp7 === null ? '—' : fmtBp(b.bp7)]),
-      { open: true, num: [2, 3, 4, 6, 7, 8], wrap: [1], note: `7일 히트 점수 순 · 대조군은 순위 밖 하단 · 엣지 = 적중률 − 기준선(%p)${fleet ? '' : ' · 보드 없음: DB 7일만'}` }));
+      { open: true, num: [2, 3, 4, 6, 7, 8], clip: [1], note: `7일 히트 점수 순 · 대조군은 순위 밖 하단 · 엣지 = 적중률 − 기준선(%p)${fleet ? '' : ' · 보드 없음: DB 7일만'}` }));
   }
   if (rec) {
     const ups = rec.open.filter((c) => c.side === 'up').length;

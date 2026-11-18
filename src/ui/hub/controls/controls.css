@@ -327,3 +327,6 @@ details.ctl-inbox-strip > summary.ctl-strip .n { order: 0; flex: 0 1 auto; min-w
 .ctl-cp-at { white-space: nowrap; }
 .ctl-cps li > .ctl-btn, .ctl-cps li > .ctl-cp-now { grid-column: 2 / -1; justify-self: start; }
 .ctl-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* 2026-11-18 디자인 린트 tap-44 (좁은 화면): 승인함 한 줄 띠 44px */
+@media (max-width: 720px) { details.ctl-inbox-strip > summary.ctl-strip { min-height: 44px; align-items: center; } }

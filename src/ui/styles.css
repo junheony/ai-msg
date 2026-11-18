@@ -3463,3 +3463,9 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-
   :root[data-short-screen] .rail[data-more-l] { -webkit-mask-image: linear-gradient(to right, transparent, black 40px); mask-image: linear-gradient(to right, transparent, black 40px); }
   :root[data-short-screen] .rail[data-more-l][data-more-r] { -webkit-mask-image: linear-gradient(to right, transparent, black 40px, black calc(100% - 40px), transparent); mask-image: linear-gradient(to right, transparent, black 40px, black calc(100% - 40px), transparent); }
 }
+
+/* 2026-11-18 디자인 린트 tap-44 (좁은 화면): 위 막대 세션 칩은 보이는 크기 그대로, 투명 테두리로 누르는 상자만 44px */
+@media (max-width: 720px) {
+  .pane-head.in-topbar button.head-chip { height: 44px; border: 2px solid transparent; border-inline-width: 0; background-clip: padding-box; margin-block: -2px; }
+  .pane-head.in-topbar button.head-chip::after { content: none; }
+}

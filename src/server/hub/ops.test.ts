@@ -164,8 +164,8 @@ describe('OPS collector', () => {
       ['메이커 체결', '35.5%', '4,094 / 11,545', null], ['메이커 비중(추정)', '73.1%', null, null],
     ]);
     expect(g.rows.every((r) => r.desc && r.desc.length > 4)).toBe(true);
-    expect(g.rows[0]!.desc).toBe('체결마다 실제로 낸 테이커·메이커 수수료');
-    expect(g.rows[6]!.desc).toContain('음수 = 크레딧');
+    expect(g.rows[0]!.desc).toBe('체결마다 낸 테이커·메이커 수수료');
+    expect(g.rows[6]!.desc).toContain('음수 = 받은 돈');
     expect(g.note).toContain('PnL = −비용');
     expect(g.note).toContain('서브 계정은 일일 합계만');
   });

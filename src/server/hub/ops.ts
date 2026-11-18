@@ -265,15 +265,15 @@ function printerCard(p: Printer): HubCardItem {
 /* ───────── 7-day cost buckets (main, XAU) ───────── */
 
 const BUCKETS: { key: string; label: string; desc: string }[] = [
-  { key: 'actual_fee', label: '거래소 수수료', desc: '체결마다 실제로 낸 테이커·메이커 수수료' },
-  { key: 'spread_slippage', label: '스프레드·슬리피지', desc: '체결가가 중간가에서 벗어난 만큼의 비용' },
-  { key: 'hold_period_pnl', label: '보유 중 가격 변동', desc: '왕복 사이 포지션을 들고 있는 동안의 손익 (양수 = 손실)' },
-  { key: 'emergency_premium', label: '긴급 청산 추가 비용', desc: '정상 청산에 실패해 긴급 청산한 만큼 더 낸 비용' },
+  { key: 'actual_fee', label: '거래소 수수료', desc: '체결마다 낸 테이커·메이커 수수료' },
+  { key: 'spread_slippage', label: '스프레드·슬리피지', desc: '중간가에서 벗어나 체결된 비용' },
+  { key: 'hold_period_pnl', label: '보유 중 가격 변동', desc: '들고 있는 동안 손익 (양수 = 손실)' },
+  { key: 'emergency_premium', label: '긴급 청산 추가 비용', desc: '긴급 청산으로 더 낸 비용' },
   { key: 'funding', label: '펀딩비', desc: '보유 중 지불·수취한 펀딩' },
 ];
 const SETTLEMENTS: { key: string; label: string; desc: string }[] = [
-  { key: 'rebate', label: '리베이트', desc: '거래소 정산에서 돌려받은 수수료 (음수 = 크레딧)' },
-  { key: 'unexplained_residual', label: '미설명 잔차', desc: '정산 금액 중 버킷으로 설명되지 않는 부분 (음수 = 크레딧)' },
+  { key: 'rebate', label: '리베이트', desc: '돌려받은 수수료 (음수 = 받은 돈)' },
+  { key: 'unexplained_residual', label: '미설명 잔차', desc: '설명 안 되는 정산 (음수 = 받은 돈)' },
   { key: 'external_adjustment', label: '외부 조정', desc: '수동·외부 조정분' },
 ];
 
@@ -296,7 +296,7 @@ function costGrid(c: Record<string, unknown>): HubSection {
     rows.push({ label, desc, value: fmtSignedUsd(usd), status: usd < 0 ? 'ok' : usd > 0 ? 'warn' : 'info' });
   }
   const settle = num(c.settlements_usd);
-  if (settle !== null) rows.push({ label: '정산 합계', desc: '리베이트 + 잔차 + 조정 (음수 = 계정에 들어온 금액)', value: fmtSignedUsd(settle), status: settle < 0 ? 'ok' : settle > 0 ? 'warn' : 'info' });
+  if (settle !== null) rows.push({ label: '정산 합계', desc: '리베이트+잔차+조정 (음수 = 받은 돈)', value: fmtSignedUsd(settle), status: settle < 0 ? 'ok' : settle > 0 ? 'warn' : 'info' });
   const att = num(c.maker_attempted), filled = num(c.maker_filled), rate = num(c.maker_fill_rate), share = num(c.implied_maker_share);
   if (att !== null || rate !== null) rows.push({ label: '메이커 체결', desc: '메이커 주문 시도 대비 체결', value: rate === null ? '—' : fmtPct(rate <= 1 ? rate * 100 : rate), sub: att !== null && filled !== null ? `${fmtInt(filled)} / ${fmtInt(att)}` : undefined });
   if (share !== null) rows.push({ label: '메이커 비중(추정)', desc: '수수료로 역산한 메이커 체결 비중', value: fmtPct(share <= 1 ? share * 100 : share) });
