@@ -122,3 +122,12 @@
 /* 재채점 P0-3 (11-15): 정하실 일 카드는 공통 블록(TabFocus)의 고정 카드 자리 — 헤로 열 안에서 바깥 여백 없이 */
 .st-hero > .tf { margin: 0; max-width: none; }
 .st-hero > .tf .st-decide { margin: 0; }
+/* 2026-11-18 디자인 린트 tap-44: 좁은 화면 다시 불러오기 버튼 44px */
+@media (max-width: 720px) { .st-reload { min-height: 44px; } }
+/* 2026-11-18 디자인 린트 tap-44 (좁은 화면): 비슷한 사례 링크·보조 버튼은 보이는 크기 그대로, 누르는 상자만 44px */
+@media (max-width: 720px) {
+  .st-similar a { padding-block: 9px; margin-block: -9px; }
+  .st-rest { padding-top: 0; }
+  .st-rest > summary { padding-block: 12px; margin-bottom: -12px; }
+  .st-act .cb-btn:not(.solid) { min-height: 44px; border: 6px solid transparent; border-inline-width: 0; background-clip: padding-box; margin-block: -6px; }
+}

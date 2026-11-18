@@ -99,3 +99,9 @@
 /* 재채점 P0-2 (11-15): X·Telegram 의 공통 블록(고정 카드 1장 + 접힘)은 페이지 열 안에서 바깥 여백 없이 */
 .xtg-page > .tf { margin: 0; max-width: none; }
 .xtg-page > .tf .xtg-decide { margin-top: 0; }
+
+/* 2026-11-18 디자인 린트 tap-44 (좁은 화면): 접기 줄 44px, 채널 주소 링크는 글자 그대로 누르는 상자만 44px */
+@media (max-width: 720px) {
+  .xtg-fold > summary { min-height: 44px; padding-block: 10px; }
+  .xtg-chan-name a { padding-block: 13px; margin-block: -13px; }
+}
