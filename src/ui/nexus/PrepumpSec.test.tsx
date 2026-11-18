@@ -37,12 +37,12 @@ const view = (f: PrepumpFeed | null = feed()): PrepumpView => ({ ready: !!f, fee
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('PrepumpCard', () => {
-  it('헤드라인 = top[0]: 종목 · 점수 · 매수 잔량 금액 · 평소 배수', () => {
+  it('헤드라인 = top[0]: 종목 · 점수 · 60분 거래대금 · 평소 배수', () => {
     render(<PrepumpCard v={view()} now={NOW} />);
     const head = screen.getByTestId('nx-prepump-head');
     expect(screen.getByTestId('nx-prepump-head-sym').textContent).toBe('ICNT');
     expect(screen.getByTestId('nx-prepump-head-score').textContent).toBe('82점');
-    expect(head.textContent).toContain('매수 잔량 1.2억 · 평소 3.1배');
+    expect(head.textContent).toContain('60분 거래대금 14억 · 평소 4.2배');
     expect(head.textContent).toContain('펌핑 전 선행 패턴 점수 1위 (모의 기록만)');
     expect(head.textContent).toContain('임파서블클라우드네트워크');
   });
@@ -56,7 +56,8 @@ describe('PrepumpCard', () => {
       const first = rows[0]!;
       expect(first.querySelector('[data-testid="nx-prepump-row-sym"]')!.textContent).toBe(screen.getByTestId('nx-prepump-head-sym').textContent);
       expect(`${first.querySelector('[data-testid="nx-prepump-row-score"]')!.textContent}점`).toBe(screen.getByTestId('nx-prepump-head-score').textContent);
-      expect(first.querySelector('.pp-c-bid')!.textContent).toContain(screen.getByTestId('nx-prepump-head-bid').textContent!);
+      expect(screen.getByTestId('nx-prepump-head-krw60').textContent).toBe('14억');
+      expect(first.querySelector('.pp-c-bid')!.textContent).toContain(screen.getByTestId('nx-prepump-head-krw60').textContent!);
       // 목록 순서 = top 순서
       expect(rows.map((r) => r.querySelector('[data-testid="nx-prepump-row-sym"]')!.textContent)).toEqual(f.top.slice(0, PREPUMP_LIST_MAX).map((r) => r.sym));
       cleanup();

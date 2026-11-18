@@ -24,7 +24,7 @@ function Head({ r }: { r: PrepumpRow }) {
       <div className="pp-hero">
         <span className="pp-hsym" data-testid="nx-prepump-head-sym">{r.sym}</span>
         <b className={`pp-hscore pp-st-${r.state}`} data-testid="nx-prepump-head-score">{r.score}<small>점</small></b>
-        <span className="pp-hamt">매수 잔량 <b data-testid="nx-prepump-head-bid">{krw(r.bid_krw)}</b>{r.bid_x !== null && <> · 평소 <b>{times(r.bid_x)}</b></>}</span>
+        <span className="pp-hamt">60분 거래대금 <b data-testid="nx-prepump-head-krw60">{krw(r.krw60)}</b>{r.vr60 !== null && <> · 평소 <b>{times(r.vr60)}</b></>}</span>
       </div>
       <p className="pp-mean"><span className="pp-hname" title={r.name}>{r.name}</span><span>펌핑 전 선행 패턴 점수 1위 (모의 기록만)</span></p>
     </div>
@@ -39,7 +39,7 @@ function List({ top }: { top: PrepumpRow[] }) {
         <span role="columnheader" className="pp-c-rank">#</span>
         <span role="columnheader" className="pp-c-name">종목</span>
         <span role="columnheader" className="pp-c-score">점수</span>
-        <span role="columnheader" className="pp-c-bid">매수 잔량</span>
+        <span role="columnheader" className="pp-c-bid">60분 대금</span>
         <span role="columnheader" className="pp-c-ret">15분</span>
         <span role="columnheader" className="pp-c-why">이유</span>
       </div>
@@ -54,7 +54,7 @@ function List({ top }: { top: PrepumpRow[] }) {
             <b className={`pp-score pp-st-${r.state}`} data-testid="nx-prepump-row-score">{r.score}</b>
             <span className={`pp-chip pp-st-${r.state}`}>{STATE_LABEL[r.state]}</span>
           </span>
-          <span role="cell" className="pp-c-bid">{krw(r.bid_krw)}{r.bid_x !== null && <small> {times(r.bid_x)}</small>}</span>
+          <span role="cell" className="pp-c-bid" title={r.bid_krw !== null ? `매수 5호가 ${krw(r.bid_krw)}${r.bid_x !== null ? ` (평소 ${times(r.bid_x)})` : ''}` : undefined}>{krw(r.krw60)}{r.vr60 !== null && <small> {times(r.vr60)}</small>}</span>
           <span role="cell" className={`pp-c-ret ${tone(r.ret15_pct)}`}>{pctSigned(r.ret15_pct)}</span>
           <span role="cell" className="pp-c-why" title={r.reasons.join('\n')}>{r.reasons[0] ?? '—'}</span>
         </div>
