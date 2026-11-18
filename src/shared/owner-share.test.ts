@@ -80,6 +80,8 @@ describe('resultShareOf — what the card says will happen', () => {
     ['generic', 'Merge feat/x into main and go live', null],
     ['generic', '머지 후 실거래 켜기: feat/live-rail-1116', null],
     ['generic', 'Deploy feat/live-rail-1116 to quant seoul', null],
+    ['pr-merge', 'Merge feat/live-rail-1116 and switch the bot to live', null],
+    ['generic', '머지 대기: feat/live-rail-1116', '실거래 켜는 변경 합치기'],
   ] as const)('a real trading card stays 실제 돈: %s', (kind, title, humanTitle) => {
     const a = { id: 'x', kind, title, humanTitle };
     expect(resultShareOf(a)).toBe('실거래');

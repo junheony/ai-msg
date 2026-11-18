@@ -101,7 +101,7 @@ describe('한눈에 > 오너 결정 필요', () => {
       dec('m1', 'msg-auto', 1, '끝남 · grok/scrap-q1113 을 로컬 main 에 머지했고 테스트 343개 통과 (6fa9889)', { kind: 'pr-merge', title: 'Merge grok/scrap-q1113 (r60) into main', humanTitle: '스크랩 영웅 스프라이트 머지' }),
       dec('t1', 'msg-auto', 2, '막힘 — 새는 곳에서 수리', { title: '잡 PATH 에 ~/.local/bin 추가', humanTitle: '잡 도구 두 개를 명령어로 쓸 수 있게 연결' }),
       dec('g1', 'msg-auto', 3, undefined, { title: 'r8 stable-donation copy' }),
-      dec('m2', 'msg-auto', 30), dec('o1', 'owner(hub)', 1),
+      dec('m2', 'msg-auto', 30), dec('edge', 'msg-auto', 24.01), dec('o1', 'owner(hub)', 1),
     ];
     const st = { ...ctl(pending), approvals: { pending, decided } };
     const d = ownerDecisionsOf(st, {})!;

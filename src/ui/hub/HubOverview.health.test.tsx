@@ -88,6 +88,16 @@ describe('서버 상태 (헬스 워치)', () => {
     expect(within(g).queryByTestId('gl-past')?.textContent ?? '').not.toContain('스크랩 영웅');
   });
 
+  it('자동 처리 0건: the same button, and it says so when opened (never a hidden list)', async () => {
+    const g = await home(ctlApi(OWNER, { approvals: { pending: OWNER, decided: [] }, glance: { loop: null, health: latest('ok') } }));
+    const btn = within(g).getByTestId('gl-auto-done-btn');
+    expect(btn.textContent).toBe('자동 처리(24시간) 0건');
+    expect(btn.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(btn);
+    expect(btn.getAttribute('aria-expanded')).toBe('true');
+    expect(within(g).getByTestId('gl-auto-done').textContent).toBe('지난 24시간 동안 자동으로 처리한 일이 없어요');
+  });
+
   it('주의/위험: plain words on the line, every check in the 개요 fold, the raw facts only under 자세히', async () => {
     await home(ctlApi(OWNER, { glance: { loop: null, health: latest('bad') } }));
     const line = screen.getByTestId('gl-health');
