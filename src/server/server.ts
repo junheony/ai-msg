@@ -45,6 +45,7 @@ import { catchUpNotice } from './hub/scorecard';
 import { createProposalService } from './hub/proposals/service';
 import { DEFAULT_AWS_HEALTH_FILE, createAwsHealthService } from './hub/awsHealth';
 import { DEFAULT_VERIFY_FEED_DIR, createVerifyFeedService } from './hub/verifyFeed';
+import { DEFAULT_PREPUMP_DIR, createPrepumpService } from './hub/bithumbPrepump';
 import { createSrPreviewReader } from './hub/srPreview';
 import { createEdgeVc } from './hub/edgeVc';
 import { coinMetaFetch, coinMetaFileStore, createCoinMetaService } from './hub/coinMeta';
@@ -559,6 +560,8 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       awsHealth: createAwsHealthService({ file: process.env.DECK_AWS_HEALTH_SNAPSHOT || DEFAULT_AWS_HEALTH_FILE(cfg.home) }),
       // NEXUS 홈 「주장 검증」: verify_feed.py 의 판정 원장(VERIFY_FEED_DIR 이 있으면 그 폴더, 스크립트와 같은 규칙); 읽기만.
       verifyFeed: createVerifyFeedService({ dir: process.env.VERIFY_FEED_DIR || DEFAULT_VERIFY_FEED_DIR(cfg.home) }),
+      // NEXUS 홈 「빗썸 펌핑 전조」: 워처 feed.json(BITHUMB_PREPUMP_DIR 이 있으면 그 폴더); 읽기만, 모의 기록만.
+      bithumbPrepump: createPrepumpService({ dir: process.env.BITHUMB_PREPUMP_DIR || DEFAULT_PREPUMP_DIR(cfg.home) }),
       // 승인함 · 다음 작업 · 실행 관리 (~/.msg queues, ~/jobs); DECK_HUB_CONTROLS=0 leaves the hub read-only.
       ...(hubControls ? { controls: hubControls } : {}),
     };

@@ -2,7 +2,7 @@
  * NEXUS 홈 > 지금 — 허브 요약(복원). 908fad9 의 src/ui/hub/NexusHome.tsx(외부 링크 판)를 네이티브 안으로 옮긴 것.
  * 맨 위는 「지금 뭐 해?」(2026-11-15, HomeNow): 지금 할 일 하나 · 다음 2~3개 · 기다리는 트리거 · 숫자 세 개와 '그래서',
  * 그 아래 접힌 '승인함 · 차트 · 원숫자'(승인 한 줄 · 차트 세 장 · 위험/라이브 준비 · KPI 칸). 그 다음은 예전 순서 그대로: 데이터 나이 · 시장 한 줄 · 오늘 요약 · 크라임 · 소형주 ·
- * 갭 기회(검증된 것만) · 지갑 움직임 · 주장 검증(X 포스트 판정, VerifySec) · 연구소 모의 카드 · 감시 방법 · 최근 활동 · 화면 바로가기 · 서버 묶음(전략/리스크·킬스위치/거래소·체인) ·
+ * 갭 기회(검증된 것만) · 지갑 움직임 · 주장 검증(X 포스트 판정, VerifySec) · 빗썸 펌핑 전조(모의, PrepumpSec) · 연구소 모의 카드 · 감시 방법 · 최근 활동 · 화면 바로가기 · 서버 묶음(전략/리스크·킬스위치/거래소·체인) ·
  * 접힌 전체 보기(할 일 카드 · 오늘 12시간 · 상장 · 지갑 흐름 · 신호 성적표 · 운영 메모).
  * 자료는 `mode.nexus`(서버 src/server/hub/nexus.ts 가 /api/v2/home·엔진·상태 파일을 읽어 비밀을 걷은 것) — 여기서는 모양만.
  * 링크는 전부 네이티브(Link 심 → `/?nx=…`, 종목 유지). 새 지표 없음: 지표마다 출처와 나이가 적혀 있고, 원시 신호와 '검증됨'은 다른 말로 쓴다.
@@ -26,6 +26,7 @@ import { TabChoice } from '../hub/controls/TabButtons';
 import { DESK_CHOICES, MODE as DESK_MODE, deskIdOfAction, deskKey, deskOptions } from './desk/deskChoices';
 import { LiveReady, RiskFold } from './TodayLook';
 import { VerifySec } from './VerifySec';
+import { PrepumpSec } from './PrepumpSec';
 import { Inflows, WeekPnl, WeekSignals } from './HomeHero';
 import { HomeNow, HomeNumbers, useNowApprovals } from './HomeNow';
 import { nowPlan } from './homeNow';
@@ -736,6 +737,7 @@ export function NexusOverview({ mode, now }: { mode: HubMode; now: number }) {
           <OppSec home={home} />
           <WalletSec home={home} now={now} />
           <VerifySec now={now} />
+          <PrepumpSec now={now} />
           <LabSec home={home} />
           <StratSec home={home} />
           <ActivityFeed home={home} now={now} />
@@ -743,8 +745,9 @@ export function NexusOverview({ mode, now }: { mode: HubMode; now: number }) {
       ) : (
         <>
           <div className="nx-empty" data-testid="nx-ov-nohome">대시보드 요약을 아직 못 받았어요. 허브 상태에서 NEXUS 자료가 들어오는지 확인해 주세요.</div>
-          {/* 주장 검증은 대시보드가 아니라 허브가 직접 읽는 원장이라 홈이 없어도 보인다. */}
+          {/* 주장 검증 · 펌핑 전조는 대시보드가 아니라 허브가 직접 읽는 파일이라 홈이 없어도 보인다. */}
           <VerifySec now={now} />
+          <PrepumpSec now={now} />
         </>
       )}
       {sections.map((s, i) => <OvSection key={`${s.title}#${i}`} s={s} />)}
