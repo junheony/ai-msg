@@ -119,7 +119,8 @@ describe('PrepumpCard', () => {
     const closed = screen.getByTestId('nx-prepump-closed') as HTMLDetailsElement;
     expect(closed.tagName).toBe('DETAILS');
     expect(closed.open).toBe(false);
-    expect(closed.querySelector('summary')!.textContent).toBe('닫힌 거래 1건');
+    // 피드는 최근 10건만 싣는다 — 원장 줄의 '거래 3' 과 접힘 제목 숫자가 어긋나 보이지 않게 전체 건수를 같이 쓴다
+    expect(closed.querySelector('summary')!.textContent).toBe('닫힌 거래 최근 1건 (전체 3건)');
     const bt = screen.getByTestId('nx-prepump-bt').textContent!;
     expect(bt).toContain('홀드아웃 10-16~11-18');
     expect(bt).toContain('41건 · 승률 46.3%');
@@ -164,5 +165,13 @@ describe('PrepumpSec', () => {
     await waitFor(() => expect(f).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 0));
     expect(container.querySelector('[data-testid="nx-prepump"]')).toBeNull();
+  });
+
+  it('닫힌 거래 수 = 원장 거래 수면 숫자 하나만', () => {
+    const base = view();
+    const f = { ...base.feed!, paper: { ...base.feed!.paper!, stats: { ...base.feed!.paper!.stats, trades: 1 } } };
+    render(<PrepumpCard v={{ ...base, feed: f }} now={NOW} />);
+    expect(screen.getByTestId('nx-prepump-closed-sum').textContent).toBe('닫힌 거래 1건');
+    expect(screen.getByTestId('nx-prepump-stats').textContent).toContain('거래 1');
   });
 });

@@ -91,7 +91,7 @@ function Paper({ p }: { p: NonNullable<PrepumpFeed['paper']> }) {
       )}
       {p.closed.length > 0 && (
         <details className="pp-closed" data-testid="nx-prepump-closed">
-          <summary>닫힌 거래 {p.closed.length}건</summary>
+          <summary data-testid="nx-prepump-closed-sum">{s.trades !== null && s.trades !== undefined && s.trades > p.closed.length ? `닫힌 거래 최근 ${p.closed.length}건 (전체 ${s.trades}건)` : `닫힌 거래 ${p.closed.length}건`}</summary>
           <div className="pp-tbl-wrap">
             <table className="pp-tbl">
               <thead><tr><th>종목</th><th>진입 → 청산</th><th>손익</th><th>이유</th></tr></thead>
