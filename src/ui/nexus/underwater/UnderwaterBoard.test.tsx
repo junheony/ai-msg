@@ -21,8 +21,8 @@ const ev = (id: string, tier: UwEvent['tier'], ago: number, o: Partial<UwEvent> 
 });
 const CARD: UwCard = {
   verdict: '숏 가능', why: ['손실 57% 인 채 200일 보유', '하루 거래량의 80% 를 한 번에 입금', '펀딩이 숏 쪽에 유리'], hedge: [],
-  levels: { entry: 0.09972, target: 0.09653, stop: 0.10261, target_pct: -3.2, stop_pct: 2.9, rr: 1.1 }, entry_zone: [0.0995, 0.1],
-  best_venue: 'bitget', funding_8h: 0.0001, funding_raw: 0.00005, funding_interval_h: 4, slippage_pct: 0.3, size_usd: 20_000,
+  levels: { entry: 0.09972, target: 0.09653, stop: 0.10261, target_pct: 0.032, stop_pct: 0.029, rr: 1.1 }, entry_zone: [0.0995, 0.1],
+  best_venue: 'bitget', funding_8h: 0.0001, funding_raw: 0.00005, funding_interval_h: 4, slippage_pct: 0.003, size_usd: 20_000,
   venues: [{ venue: 'bitget', perp: 'SYRUPUSDT', funding_rate: 0.00005, funding_interval_h: 4, oi_usd: 4.1e6, oi_change_6h: 12, depth_bid_2pct_usd: 180_000 }],
   borrow: { bitget: false }, spot_depth_bid_2pct_usd: 101_000,
 };

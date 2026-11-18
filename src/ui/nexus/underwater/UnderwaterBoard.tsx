@@ -116,8 +116,8 @@ function Levels({ c }: { c: UwCard }) {
   return (
     <dl className="uw-levels" data-testid="uw-levels">
       <div><dt>진입</dt><dd className="uw-num">{price(L.entry)}</dd>{c.entry_zone ? <dd className="uw-faint uw-num sub">{price(c.entry_zone[0])}~{price(c.entry_zone[1])}</dd> : null}</div>
-      <div><dt>목표</dt><dd className="uw-num">{price(L.target)}</dd><dd className="uw-num sub up">{pct(L.target_pct, 1, true)}</dd></div>
-      <div><dt>손절</dt><dd className="uw-num">{price(L.stop)}</dd><dd className="uw-num sub dn">{pct(L.stop_pct, 1, true)}</dd></div>
+      <div><dt>목표</dt><dd className="uw-num">{price(L.target)}</dd><dd className="uw-num sub up">{pct(L.target_pct == null ? null : -Math.abs(L.target_pct) * 100, 1, true)}</dd></div>
+      <div><dt>손절</dt><dd className="uw-num">{price(L.stop)}</dd><dd className="uw-num sub dn">{pct(L.stop_pct == null ? null : Math.abs(L.stop_pct) * 100, 1, true)}</dd></div>
       <div><dt>손익비</dt><dd className="uw-num">{L.rr == null ? '—' : L.rr.toFixed(1)}</dd></div>
     </dl>
   );
@@ -159,7 +159,7 @@ function Card({ e, refTs }: { e: UwEvent; refTs: number }) {
           <ul className="uw-exec">
             <li><span className="k">거래소</span> <b>{venueName(c.best_venue)}</b></li>
             <li><span className="k">펀딩</span> <b className="uw-num">{f!.main}</b>{f!.raw ? <span className="uw-faint"> ({f!.raw})</span> : null}{f!.side ? <span className="uw-faint"> · {f!.side}</span> : null}</li>
-            <li><span className="k">슬리피지</span> <b className="uw-num">{pct(c.slippage_pct, 2)}</b>{c.size_usd != null ? <span className="uw-faint"> · {usd(c.size_usd)} 기준</span> : null}</li>
+            <li><span className="k">슬리피지</span> <b className="uw-num">{pct(c.slippage_pct == null ? null : c.slippage_pct * 100, 2)}</b>{c.size_usd != null ? <span className="uw-faint"> · {usd(c.size_usd)} 기준</span> : null}</li>
             {c.spot_depth_bid_2pct_usd != null ? <li><span className="k">현물 매수벽(2%)</span> <b className="uw-num">{usd(c.spot_depth_bid_2pct_usd)}</b></li> : null}
           </ul>
           {c.why.length ? <ol className="uw-why">{c.why.map((w, i) => <li key={i}>{say(w)}</li>)}</ol> : null}

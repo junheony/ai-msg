@@ -25,6 +25,7 @@ export interface UwCard {
   verdict: UwVerdict;
   why: string[];
   hedge: string[];
+  /** target_pct · stop_pct 는 진입가 대비 거리 비율(0.032 = 3.2%), 숏이라 화면에서 목표 −, 손절 + 로 붙인다. */
   levels: { entry: number | null; target: number | null; stop: number | null; target_pct: number | null; stop_pct: number | null; rr: number | null };
   entry_zone: [number, number] | null;
   best_venue: string | null;
@@ -33,6 +34,7 @@ export interface UwCard {
   /** 거래소가 준 원값(비율)과 그 주기(시간). */
   funding_raw: number | null;
   funding_interval_h: number | null;
+  /** 비율(0.0031 = 0.31%) — 감지기 short_setup 이 쓰는 그대로. */
   slippage_pct: number | null;
   size_usd: number | null;
   venues: UwVenue[];
