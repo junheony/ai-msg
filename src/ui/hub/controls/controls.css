@@ -170,8 +170,9 @@ details.ctl-inbox-strip > summary.ctl-strip .n { order: 0; flex: 0 1 auto; min-w
 .ctl-modal { font-family: var(--font); max-height: 86vh; max-height: 86dvh; overflow-y: auto; padding: 24px; gap: 16px; border-radius: var(--ctl-card-r); background: color-mix(in srgb, var(--panel) 94%, transparent); box-shadow: var(--elev-3, var(--shadow)), inset 0 0 0 1px var(--ctl-edge), inset 0 1px 0 var(--glass-hi);
   --fs-2xs: calc(13px * var(--font-scale, 1)); --fs-xs: calc(14px * var(--font-scale, 1)); --fs-sm: calc(15px * var(--font-scale, 1)); --fs-base: calc(16.5px * var(--font-scale, 1)); --fs-lg: calc(19px * var(--font-scale, 1)); }
 .ctl-modal h2 { margin: 0; font-family: var(--font); font-size: var(--fs-hub-row, 20px); font-weight: 650; color: var(--fg-strong); word-break: keep-all; overflow-wrap: break-word; }
-/* An open dialog sits over everything: the 390 tab bar (.rail, z 21) otherwise covered the sheet's 취소 · 승인 */
-.hub-overlay:has(.ctl-backdrop) { z-index: 22; }
+/* An open dialog sits over everything: the 390 tab bar (.rail, z 21) otherwise covered the sheet's 취소 · 승인. The lift
+   goes on .shell-main — it isolates its own stacking (lacquer.css), so a z-index inside it never reaches the rail */
+.shell-main:has(.ctl-backdrop) { z-index: 22; }
 .ctl-confirm { max-width: 520px; }
 .ctl-confirm-body { display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-base); }
 .ctl-confirm-body p { margin: 0; line-height: 1.5; }

@@ -8,7 +8,9 @@ const zOf = (src: string, sel: RegExp) => Number(new RegExp(`${sel.source}\\s*\\
 describe('확인창', () => {
   it('an open dialog lifts its layer over the tab bar (.rail), so 취소 · 승인 are never under it', () => {
     const rail = zOf(css('../../styles.css'), /\n\.rail/);
-    const open = zOf(css('./controls.css'), /\.hub-overlay:has\(\.ctl-backdrop\)/);
+    // .shell-main isolates its stacking (lacquer.css), so the lift must be on it, not on anything inside it
+    expect(css('../lacquer.css')).toMatch(/\.shell-main \{[^}]*isolation: isolate/);
+    const open = zOf(css('./controls.css'), /\.shell-main:has\(\.ctl-backdrop\)/);
     expect(rail).toBeGreaterThan(0);
     expect(open).toBeGreaterThan(rail);
   });
