@@ -35,6 +35,8 @@ const RULES: [RegExp, string | ((m: string, g: string) => string)][] = [
   [/\bstale\b/g, '오래됨'],
   [/\binactive\b/g, '멈춤'],
   [/\bwarn\b/g, '주의'],
+  // an HTTP call's own words: "OKX GET failed /api/v5/market/candles error" → OKX 요청 실패 (the route is for 자세히)
+  [/\b(?:GET|POST|PUT|DELETE)\s+failed\s+\/[\w./-]+(?:\s+error\b)?(?::\s*<[^>]*>?)?/g, '요청 실패'],
   [/\bfailed\b/g, '실패'],
   [/\s*\((?:LOST|PASS|FAIL)\)/g, ''],
   // tool versions: "codex-cli 0.159.2" says the tool answered; the number is for 자세히

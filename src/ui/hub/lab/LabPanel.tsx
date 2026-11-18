@@ -16,7 +16,8 @@ const shorten = (v: string) => (v ? '기록됨' : v);
 function Field({ s, path, value, format }: { s: LabSnapshot; path: string; value: string | number | boolean | null; format?: (v: never) => string }) {
   const issue = s.issues[path] ?? Object.entries(s.issues).find(([prefix]) => path.startsWith(`${prefix}.`))?.[1];
   if (value === null) return <span className={issue ? 'lab-missing lab-warning' : 'lab-missing'} title={issue} aria-label={issue ? `오류: ${issue}` : '미보고'}>— {issue ? '⚠ 오류' : '미보고'}</span>;
-  return <span title={issue ?? (format ? String(value) : undefined)}>{format ? format(value as never) : String(value)}</span>;
+  // a yes/no is already said by the cell (✓ 통과 · 예); its raw true/false is not a tooltip
+  return <span title={issue ?? (format && typeof value !== 'boolean' ? String(value) : undefined)}>{format ? format(value as never) : String(value)}</span>;
 }
 function Evidence({ s, label, path, value, format }: { s: LabSnapshot; label: string; path: string; value: string | number | boolean | null; format?: (v: never) => string }) {
   return <div><dt>{label}</dt><dd><Field s={s} path={path} value={value} format={format} /></dd></div>;

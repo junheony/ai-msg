@@ -12,7 +12,7 @@ import type { LabGateFamily, ResearchFreshRow, TradingMerged, Ver2Book, Ver2Ledg
 import type { LabState } from '../../shared/lab-types';
 import type { LabFeed } from './lab/useLabFeed';
 import { bookKind } from './TradingLab';
-import { saidError } from './plain';
+import { plain, saidError } from './plain';
 import { fmtKstFull } from './time';
 import { labHash } from './tradingViews';
 import { ownerText, sessionName } from '../../shared/devtext';
@@ -123,7 +123,7 @@ export function PastError({ p }: { p: TradingMerged['ver2']['paper'] }) {
   const n = ok(p.errors) && p.errors > 0 ? p.errors : p.lastError ? null : 0;
   if (n === 0) return null;
   return (
-    <span className="tr-dim" data-testid="tr-rs-past-error" title={p.lastError ?? undefined}>
+    <span className="tr-dim" data-testid="tr-rs-past-error" title={p.lastError ? plain(p.lastError) : undefined}>
       {' · '}지난 오류 {n === null ? '있음' : `${n}건`} · {p.lastErrorKst ?? '시각 미기록'}
     </span>
   );

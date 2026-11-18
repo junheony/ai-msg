@@ -248,6 +248,8 @@
 .ov-leak-fold[open] { display: grid; gap: 10px; padding-bottom: 12px; }
 .gl-more > summary { cursor: pointer; font-size: 13px; line-height: 18px; color: var(--muted); }
 .gl-more[open] > summary { margin-bottom: 12px; }
+/* 2026-11-18 디자인 린트 tap-44: 390 에서 누르는 높이만 44px — 늘린 패딩을 음수 여백으로 돌려줘 글줄 자리는 그대로 */
+@media (max-width: 720px) { .gl-more > summary { padding-block: 13px; margin-block: -13px; } .gl-more[open] > summary { margin-bottom: -1px; } }
 
 /* ── 390 ── */
 @media (max-width: 760px) {

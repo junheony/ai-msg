@@ -151,6 +151,13 @@
   /* a toast's close: the phone size on every touch screen, the toast no taller (the extra is given back as margin) */
   .toast-item .icon-btn { width: 36px; height: 36px; margin-block: -5px; }
 }
+/* ── 2026-11-18 디자인 린트 tap-44: a 390 window (the lint's phone) gets the 44px hit box whatever the pointer. Visible size
+   stays: inline 자세히 grows by padding given back as negative margin; a pill keeps its 28px face inside a transparent
+   border (background-clip: padding-box), so only the pressable box is 44px tall. ── */
+@media (max-width: 720px) {
+  .hub-main :is(.hub-raw, .sec-about, .hub-sources) > summary { padding-block: 12px; margin-block: -12px; }
+  .hub-main .hub-open:not(.ext):not(.big) { height: 44px; border-width: 8px 1px; border-color: transparent; background-clip: padding-box; margin-block: -8px; }
+}
 /* the terminal's session chip on an unfolded screen: the phone's taller tap area, the same look */
 @media (min-width: 721px) and (pointer: coarse) {
   .session-chip { position: relative; height: 32px; }

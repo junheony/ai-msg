@@ -228,7 +228,8 @@ a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: va
     -webkit-mask-image: linear-gradient(to right, var(--fg) calc(100% - 32px), transparent); mask-image: linear-gradient(to right, var(--fg) calc(100% - 32px), transparent); }
   .tr-tabs::after { content: ''; flex: 0 0 32px; }
   .tr-tabs::-webkit-scrollbar { display: none; }
-  .tr-tabs .sf-tab { flex: none; height: 34px; padding: 0 9px; white-space: nowrap; }
+  /* 2026-11-18 디자인 린트 tap-44: 탭 줄은 손가락 높이 44px (글자·밑줄 위치는 그대로, 줄만 높아짐) */
+  .tr-tabs .sf-tab { flex: none; height: 44px; padding: 0 9px; white-space: nowrap; }
   .tr-tabs-group { margin-left: 8px; padding-left: 8px; }
   .tr-part-h .lab-clock, .tr-part-h .tr-right { margin-left: 0; flex-basis: 100%; text-align: left; }
   .tr-lab-view .lab-embed > .hub-iframe { min-height: 70vh; border-radius: 0; }
@@ -295,6 +296,7 @@ a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: va
 .tr-more { margin: 0 0 16px; }
 .tr-more > summary { cursor: pointer; padding: 8px 0; font-size: 14px; font-weight: 600; color: var(--muted); }
 .tr-more[open] > summary { margin-bottom: 8px; }
+@media (max-width: 720px) { .tr-more > summary { min-height: 44px; padding: 12px 0; } }
 .tr-fetch-err .tr-fetch-n, .tr-fetch-err .tr-fetch-retry { color: #a6b0bd; }
 .tr-fetch-err .tr-fetch-retry { display: inline-flex; vertical-align: -2px; margin-left: 6px; cursor: help; }
 
@@ -315,7 +317,7 @@ a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: va
 .hub-src-lead, .hub-src-chev { display: none; }
 @media (max-width: 760px) {
   .hub-page[data-mode="trading"] .ph .tr-when, .hub-page[data-mode="trading"] .ph .tr-stamp { display: none; }
-  .hub-page[data-mode="trading"] .ph .hub-sources > summary { gap: 0; padding: 2px 4px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .hub-page[data-mode="trading"] .ph .hub-sources > summary { gap: 0; padding: 13px 4px; margin-block: -11px; font-size: 13px; color: var(--muted); white-space: nowrap; }
   .hub-page[data-mode="trading"] .ph .hub-sources .hub-dot { margin-right: 6px; }
   .hub-page[data-mode="trading"] .ph .hub-src-lead, .hub-page[data-mode="trading"] .ph .hub-src-chev { display: inline; }
   .hub-page[data-mode="trading"] .ph .tr-refresh { border: 0; background: none; border-radius: 0; }

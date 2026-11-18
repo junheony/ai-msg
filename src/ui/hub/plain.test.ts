@@ -58,4 +58,8 @@ describe('loadErrorText', () => {
     expect(loadErrorText(new TypeError('Failed to fetch'))).toBe('서버에 연결하지 못했어요. 잠시 뒤 다시 불러와 보세요.');
     expect(loadErrorText(new Error('서버가 응답하지 않았어요 (503). 잠시 뒤 다시 불러와 보세요.'))).toBe('서버가 응답하지 않았어요 (503). 잠시 뒤 다시 불러와 보세요.');
   });
+  it('says an HTTP call failure in words, the route and urlopen text left for 자세히 (2026-11-18 디자인 린트)', () => {
+    expect(plain('ver2 페이퍼 엔진 오류 1건 · BTC 15m: OKX GET failed /api/v5/market/candles error: <urlopen error [Errno 101] Network is unreachable>')).toBe('ver2 페이퍼 엔진 오류 1건 · BTC 15m: OKX 요청 실패');
+    expect(plain('OKX GET failed /api/v5/market/candles error')).toBe('OKX 요청 실패');
+  });
 });
