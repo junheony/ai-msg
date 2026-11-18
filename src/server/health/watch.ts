@@ -11,7 +11,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { tallyOf, type HealthTally as Tally } from '../../shared/health-view';
-import { cardOf, decideAction, EMPTY_STATE, judge, LEVEL_WORD, parseState, type Action, type ActState, type Check, type Facts, type Judged, type Level } from './judge';
+import { cardOf, decideAction, EMPTY_STATE, judge, LEVEL_WORD, parseState, type Action, type ActState, type Check, type Facts, type Judged, type Level, type LocalStalled } from './judge';
 
 export { tallyOf };
 export const HISTORY_MAX = 2 * 1024 * 1024;
@@ -41,9 +41,11 @@ export interface WatchDeps {
   /** `npm run deploy:request -- ai-msg-bot <ref>`; returns the queue id. Only called for ai-msg. */
   requestRestart: (ref: string) => Promise<string>;
   /** Files the 확인 필요 card in the 승인함 (Telegram 정하실 일 mirrors it); returns its id. */
-  fileCard: (c: ReturnType<typeof cardOf>) => Promise<string>;
+  fileCard: (c: ReturnType<typeof cardOf> & { key?: string }) => Promise<string>;
   /** Print only; nothing written but latest.json/history (tests, `msg-health dry`). */
   dry?: boolean;
+  /** ~/jobs: when set and not dry, write STALLED.md and one 확인 필요 card for local stalled jobs. */
+  jobsDir?: string;
 }
 
 const readJson = async (file: string): Promise<{ ok: true; v: unknown } | { ok: false; missing: boolean }> => {
@@ -65,7 +67,7 @@ async function appendCapped(file: string, line: string, max = HISTORY_MAX) {
 export function ackJobsOf(latest: Pick<Latest, 'checks'> | null, old: Record<string, number>, now: number): Record<string, number> {
   const raw = latest?.checks.find((c) => c.id === 'jobs')?.raw ?? '';
   const out = { ...old };
-  for (const m of raw.matchAll(/^(?:timeout·no REPORT|stalled) (\S+)$/gm)) if (m[1]) out[m[1]] = now;
+  for (const m of raw.matchAll(/^(?:timeout·no REPORT|stalled|died·no REPORT|overtime) (\S+)/gm)) if (m[1]) out[m[1]] = now;
   // a week is long past the probes' own one-day window
   for (const [k, at] of Object.entries(out)) if (now - at > 7 * 86_400_000) delete out[k];
   return out;
@@ -76,6 +78,49 @@ export function sayOf(j: Judged): string {
   const bad = [...j.checks.filter((c) => c.level === 'bad'), ...j.checks.filter((c) => c.level === 'warn')];
   if (!bad.length) return '모두 정상이에요';
   return bad.slice(0, 3).map((c) => `${c.label} ${c.say}`).join(' · ') + (bad.length > 3 ? ` 외 ${bad.length - 3}개` : '');
+}
+
+const kstStamp = (ms: number): string => new Date(ms + 9 * 60 * 60_000).toISOString().replace('T', ' ').slice(0, 16) + ' KST';
+
+/** One 확인 필요 card listing every stalled ~/jobs item (job, owning bot, cause). 자동 승인 does not take it. */
+export function stalledCardOf(jobs: LocalStalled[]): ReturnType<typeof cardOf> & { key: string } {
+  const lines = jobs.map((j) => `- ${j.name} · 담당 봇 ${j.owner} · ${j.cause}`);
+  const why = jobs.map((j) => `${j.name}(${j.owner}: ${j.cause})`).join(', ');
+  return {
+    key: 'msg-health:stalled-jobs',
+    title: '확인 필요: 서버 작업이 보고 없이 멈췄어요 — 어떻게 할지 정해 주세요',
+    humanTitle: '확인 필요: 서버 작업이 보고 없이 멈췄어요',
+    humanSummary: `헬스 워치가 보고 없이 멈춘 서버 작업을 ${jobs.length}건 찾았어요. 담당 봇이 결과를 전하지 못했거나 작업이 중간에 끊겼을 수 있어요. ${why}`.slice(0, 400),
+    detail: [
+      'msg-health (헬스 워치): 서버 작업이 보고 없이 멈췄거나 제한 시간을 넘겼어요.',
+      '오너나 담당 봇이 확인해 주세요. 자동으로 다시 시작하지는 않습니다.',
+      '',
+      ...lines,
+      '',
+      '각 작업 폴더의 STALLED.md에도 같은 내용을 적어 두었습니다. 자세한 기록: ~/.local/state/msg-health/latest.json',
+    ].join('\n').slice(0, 4000),
+  };
+}
+
+/** Write ~/jobs/<name>/STALLED.md once (or when the cause changes) so the owning bot's result routine can see it. */
+export async function writeStalledMarks(jobsDir: string, jobs: LocalStalled[], now: number): Promise<void> {
+  await Promise.all(jobs.map(async (j) => {
+    const file = path.join(jobsDir, j.name, 'STALLED.md');
+    const body = [
+      '# 멈춘 작업',
+      '',
+      `작업: ${j.name}`,
+      `담당 봇: ${j.owner}`,
+      `원인: ${j.cause}`,
+      `확인 시각: ${kstStamp(now)}`,
+      '',
+      '이 파일은 헬스 워치가 만들었습니다. 담당 봇은 이 결과를 오너에게 전하고, 필요하면 승인함의 「확인 필요」 카드를 보세요.',
+      '',
+    ].join('\n');
+    const prev = await fs.readFile(file, 'utf8').catch(() => '');
+    if (prev && prev.includes(`작업: ${j.name}`) && prev.includes(`원인: ${j.cause}`)) return;
+    await fs.writeFile(file, body, { mode: 0o644 });
+  }));
 }
 
 export async function tick(d: WatchDeps): Promise<Latest> {
@@ -115,6 +160,23 @@ export async function tick(d: WatchDeps): Promise<Latest> {
     }
     if (!d.dry) await writeAtomic(files.state, next);
     if (!d.dry && action.act !== 'none') await appendCapped(files.actions, JSON.stringify({ at: new Date(t).toISOString(), act: action.act, why: action.why, id: actId }) + '\n');
+  }
+
+  const stalled = facts.jobs?.localStalled ?? [];
+  if (!d.dry && d.jobsDir && stalled.length) {
+    await writeStalledMarks(d.jobsDir, stalled, t);
+    const sig = stalled.map((j) => `${j.name}:${j.kind}:${j.cause}`).sort().join('|');
+    const stampF = path.join(d.dir, 'stalled-card.json');
+    const prevSig = await fs.readFile(stampF, 'utf8').then((s) => { try { return (JSON.parse(s) as { sig?: string }).sig ?? ''; } catch { return ''; } }, () => '');
+    if (prevSig !== sig) {
+      try {
+        const id = await d.fileCard(stalledCardOf(stalled));
+        await writeAtomic(stampF, { sig, id, at: new Date(t).toISOString() });
+        if (action.act === 'none') { action = { act: 'card', why: `멈춘 서버 작업 ${stalled.length}건 확인 필요` }; actId = id; }
+      } catch (e) {
+        if (action.act === 'none') action = { act: 'none', why: `멈춘 작업 확인 필요 카드 실패: ${String((e as Error).message).slice(0, 160)}` };
+      }
+    }
   }
 
   const old = await readJson(files.latest);
