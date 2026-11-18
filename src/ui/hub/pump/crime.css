@@ -115,4 +115,15 @@ button.cr-row{cursor:pointer}.cr-item.open>button.cr-row,button.cr-row:hover{bac
   .cr-ptable th,.cr-ptable td{padding:8px 6px}
   .cr-ptable th[scope=row]{white-space:normal;min-width:84px}
   .cr-ptable th[scope=row] small{font-size:var(--fs-2xs)}
+  /* 2026-11-18 디자인 린트 cell-one-line: 코인 칸 아랫줄(종류 · 시각)은 한 줄 — 칸이 조금 넓어지고 표는 원래대로 옆으로 밀림 */
+  .cr-ptable th[scope=row] small{white-space:nowrap}
+}
+
+/* 2026-11-18 디자인 린트 tap-44 (390): 접힌 줄 머리는 패딩만 늘리고 음수 여백으로 돌려줌, 필터 칸은 얼굴 28px 그대로 투명 테두리로 44px, 날짜 고르기 44px */
+@media (max-width:720px){
+  .cr-intro summary,.cr-more summary,.cr-list>summary,.cr-l3>summary,.cr>details>summary{padding-block:13px;margin-block:-13px}
+  .cr-list[open]>summary{margin-bottom:-3px}
+  .cr-filter button{height:44px;border:8px solid transparent;border-inline-width:0;background-clip:padding-box;border-radius:var(--td-r-in)/calc(var(--td-r-in) + 8px);margin-block:-8px}
+  .cr-filter button.on{box-shadow:inset 0 0 0 1px var(--td-line)}
+  .cr-day select{min-height:44px}
 }
