@@ -62,7 +62,8 @@ const SHOW_390 = 2;
  * 높이는 그 봇의 7일 중 가장 큰 이익·손해 기준(카드 안에서만 비교). 칸에 마우스를 올리거나 누르면 「11-12 −₩312,000」, 자료 없는 날은 「자료 없음」.
  * 높이는 퍼센트라 390 접힌 행(16px)과 1440 카드(24px)가 같은 그림이다.
  */
-function Days({ daily }: { daily: { d: string; net: number | null }[] }) {
+// still: 좁은 화면. 막대(11px)마다 초점을 주지 않고, 차트 전체(위아래 넓힌 칸)를 눌러 가장 가까운 날을 고른다
+function Days({ daily, still }: { daily: { d: string; net: number | null }[]; still?: boolean }) {
   const [sel, setSel] = useState<number | null>(null);
   if (!daily.length) return <p className="qf-days-none">날짜별 {NONE}</p>;
   const pos = Math.max(0, ...daily.map((x) => x.net ?? 0)), neg = Math.max(0, ...daily.map((x) => -(x.net ?? 0)));
@@ -71,9 +72,9 @@ function Days({ daily }: { daily: { d: string; net: number | null }[] }) {
   return (
     <div className="qf-daysbox">
       {sel !== null && <span className="qf-tip num" role="status" style={{ left: `${(sel / Math.max(1, last)) * 100}%`, transform: `translateX(-${(sel / Math.max(1, last)) * 100}%)` }} data-testid="qf-tip">{dayTip(daily[sel]!.d, daily[sel]!.net)}</span>}
-      <ol className="qf-days" aria-label="최근 7일 날짜별 순익" data-testid="qf-days" style={{ ['--zero' as string]: `${(neg / span) * 100}%` }}>
+      <ol className="qf-days" onClick={still ? (e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); const i = Math.min(last, Math.max(0, Math.floor(((e.clientX - r.left) / (r.width || 1)) * daily.length))); setSel((v) => (v === i ? null : i)); } : undefined} aria-label="최근 7일 날짜별 순익" data-testid="qf-days" style={{ ['--zero' as string]: `${(neg / span) * 100}%` }}>
         {daily.map((x, i) => (
-          <li key={x.d || i} className={tone(x.net)} tabIndex={0} onMouseEnter={() => setSel(i)} onMouseLeave={() => setSel(null)} onFocus={() => setSel(i)} onBlur={() => setSel(null)}
+          <li key={x.d || i} className={tone(x.net)} tabIndex={still ? -1 : 0} onMouseEnter={() => setSel(i)} onMouseLeave={() => setSel(null)} onFocus={() => setSel(i)} onBlur={() => setSel(null)}
             onClick={(e) => { e.stopPropagation(); setSel((v) => (v === i ? null : i)); }}>
             <span className="bar" aria-hidden="true">{x.net !== null && x.net !== 0 && <i style={x.net > 0 ? { height: `${(x.net / span) * 100}%` } : { height: `${(-x.net / span) * 100}%` }} />}</span>
             <span className="sr">{dayTip(x.d, x.net)}</span>
@@ -129,7 +130,7 @@ export function FriendCards({ b, note }: { b: HubFriendCards; note?: string }) {
               </div>
               {/* 390 접힌 행의 7일 값 (넓은 화면은 CSS 로 숨김, 아래 표의 7일 칸이 대신 보임) */}
               <span className={`qf-fold num ${tone(r.n7)}`} data-testid="qf-fold"><small>7일</small>{r.n7 === null ? NONE : wonExact(r.n7)}</span>
-              <Days daily={r.daily ?? []} />
+              <Days daily={r.daily ?? []} still={narrow} />
               <div className="qf-more" id={more}>
                 <div className="qf-more-in">
                   <dl className="qf-n">

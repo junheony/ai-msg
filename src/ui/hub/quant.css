@@ -73,7 +73,7 @@
 
 /* 다음 할 일 (접힘): 테두리 없는 한 줄 요약, 펼치면 줄마다 제목 · 이유 · 작은 실행 */
 .qn-more, .qn-log { font-size: 14px; }
-.qn-more > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-height: 40px; padding: 8px 0; cursor: pointer; font-size: 14px; font-weight: 600; color: var(--fg-strong); list-style: none; border-top: 1px solid var(--q-line); }
+.qn-more > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-height: 44px; padding: 10px 0; cursor: pointer; font-size: 14px; font-weight: 600; color: var(--fg-strong); list-style: none; border-top: 1px solid var(--q-line); }
 .qn-more > summary::-webkit-details-marker { display: none; }
 .qn-more > summary::after { content: "›"; color: var(--muted); transition: transform .18s var(--q-ease); }
 .qn-more[open] > summary::after { transform: rotate(90deg); }
@@ -223,7 +223,8 @@
 .qf-days-cap { display: flex; justify-content: space-between; margin: 0; font-size: 12px; color: var(--muted); }
 .qf-days-none { margin: 0; font-size: 12px; color: var(--muted); }
 .qf-note { margin: 10px 0 0; font-size: 14px; line-height: 20px; color: var(--muted); }
-.qf-i { min-width: 32px; min-height: 32px; margin: -6px 0 -6px 2px; padding: 0; border: 0; background: none; font: inherit; font-size: 14px; color: var(--muted); cursor: pointer; }
+/* 2026-11-18 디자인 린트 tap-44: ⓘ 는 그대로, 누르는 상자만 44px (줄 높이는 음수 여백으로 돌려줌) */
+.qf-i { min-width: 44px; min-height: 44px; margin: -12px -6px -12px -4px; padding: 0; border: 0; background: none; font: inherit; font-size: 14px; color: var(--muted); cursor: pointer; }
 .qf-i:hover { color: var(--fg); } .qf-i:focus-visible { outline: 2px solid var(--q-accent); outline-offset: 0; border-radius: 6px; }
 .qf-notetip { margin: 6px 0 0; padding: 10px 12px; border: 1px solid var(--q-line-2); border-radius: 8px; background: var(--panel); font-size: 14px; line-height: 20px; color: var(--fg); }
 .qf-notetip p { margin: 0; } .qf-notetip p + p { margin-top: 6px; }
@@ -300,6 +301,9 @@
   .qf-bot .qf-daysbox, .qf-bot .qf-days-none { grid-column: 2; grid-row: 2; justify-self: end; z-index: 2; order: 0; width: 104px; margin-top: 6px; }
   .qf-bot .qf-days-none { width: auto; line-height: 16px; }
   .qf-days .bar { height: 16px; }
+  /* 막대는 그림이고, 위아래로 넓힌 차트 칸(44px)을 누르면 가장 가까운 날 말풍선 */
+  .qf-days { padding-block: 14px; margin-block: -14px; cursor: pointer; }
+  .qf-days::after { bottom: calc(14px + var(--zero, 0%) * 16 / 44); }
   .qf-days-cap { display: none; }
   .qf-tap { display: block; position: absolute; z-index: 1; top: 0; left: 0; right: 0; height: 76px; padding: 0; border: 0; border-radius: 10px; background: none; cursor: pointer; }
   .qf-tap:focus-visible { outline: 2px solid var(--q-accent); outline-offset: -2px; }
