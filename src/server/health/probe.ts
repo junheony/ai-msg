@@ -284,6 +284,28 @@ export async function runningJobsOf(jobsDir: string): Promise<{ running: Set<str
       }
     }));
   }
+  const pidFiles = ["pid.txt", "claude.pid", "launch.pid", "codex.pid"];
+  let jobNames: string[] = [];
+  try { jobNames = await fs.readdir(jobsDir); } catch { return { running, startedAt }; }
+  await Promise.all(jobNames.map(async (n) => {
+    if (running.has(n)) return;
+    for (const f of pidFiles) {
+      const raw = await fs.readFile(path.join(jobsDir, n, f), "utf8").catch(() => "");
+      const pid = raw.trim().split(/\s+/)[0] ?? "";
+      if (!/^\d+$/.test(pid)) continue;
+      try { await fs.access(`/proc/${pid}`); } catch { continue; }
+      running.add(n);
+      if (btime && startedAt[n] == null) {
+        try {
+          const st = await fs.readFile(`/proc/${pid}/stat`, "utf8");
+          const rest = st.slice(st.lastIndexOf(")") + 1).trim().split(/\s+/);
+          const startTicks = Number(rest[19]);
+          if (Number.isFinite(startTicks)) startedAt[n] = (btime + startTicks / 100) * 1000;
+        } catch { /* process vanished */ }
+      }
+      break;
+    }
+  }));
   return { running, startedAt };
 }
 

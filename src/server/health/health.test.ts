@@ -453,6 +453,16 @@ describe('local stalled jobs', () => {
     await job('ioc-dead', { 'BRIEF.md': 'bot: ioc\n', 'run.log': 'x\n', 'STATUS.txt': 'STATUS: BLOCKED: gone\n' }, T0 - 30 * MIN);
     expect(await localStalledJobs(home, T0, { 'ioc-dead': T0 }, emptyRun)).toEqual([]);
   });
+
+  it('treats a live pid.txt as running even when the process cwd is not the job folder', async () => {
+    const { home, job } = await mkJobs();
+    await job('task-cwd-home', { 'BRIEF.md': 'bot: ai-msg\n', 'run.log': 'working\n', 'pid.txt': `${process.pid}\n` }, T0 - 30 * MIN);
+    expect(await localStalledJobs(home, T0)).toEqual([]);
+    await job('task-stale-pid', { 'BRIEF.md': 'bot: ai-msg\n', 'run.log': 'x\n', 'pid.txt': '999999\n', 'STATUS.txt': 'STATUS: BLOCKED: gone\n' }, T0 - 30 * MIN);
+    const found = await localStalledJobs(home, T0);
+    expect(found.map((j) => j.name)).toContain('task-stale-pid');
+    expect(found.map((j) => j.name)).not.toContain('task-cwd-home');
+  });
 });
 
 describe('stalled job card and STALLED.md', () => {
