@@ -126,14 +126,15 @@ describe('TradingSummary', () => {
 
 describe('엔진 확인 · 지난 오류', () => {
   const dns = 'BTC 15m: OKX GET failed /api/v5/market/candles: <urlopen error [Errno -3] Temporary failure in name resolution>';
-  it('a responding engine shows its old error as 지난 오류 N건 · 시각, never 응답 없음; the engine sentence stays on hover', () => {
+  it('a responding engine shows its old error as 지난 오류 N건 · 시각, never 응답 없음; the engine sentence stays on hover in plain words', () => {
     const t = merged([]);
     t.ver2.paper = { ...t.ver2.paper, ok: true, lastPollKst: '2026-11-17 18:31', errors: 1, lastError: dns, lastErrorKst: '2026-11-16 20:11' };
     render(<TradingSummary t={t} lab={null} />);
     const row = screen.getByTestId('tr-rs-fresh');
     expect(row.textContent).toBe('2026-11-17 18:31 · 지난 오류 1건 · 2026-11-16 20:11');
     expect(row.textContent).not.toContain('응답 없음');
-    expect(screen.getByTestId('tr-rs-past-error').getAttribute('title')).toBe(dns);
+    // 2026-11-18 디자인 린트 no-devtext: the hover says it in words, the route and urlopen text are not shown
+    expect(screen.getByTestId('tr-rs-past-error').getAttribute('title')).toBe('BTC 15m: OKX 요청 실패');
   });
   it('an older engine without the time says 시각 미기록; a cleared error keeps the count; no errors shows nothing', () => {
     const t = merged([]);

@@ -38,9 +38,10 @@ describe('flow.css', () => {
     expect(rule(css.slice(0, css.lastIndexOf('@media (max-width: 760px)')), '.fw .fw-l3-bar .fw-est-note')).toMatch(/min-height:\s*44px/); // the 390 override only moves it
     // the last 760px block is this re-review's 390 layout
     const m = css.slice(css.lastIndexOf('@media (max-width: 760px)'));
-    expect(rule(m, '.fw-find')).toMatch(/width:\s*40px;\s*height:\s*40px/);
+    // 2026-11-18 디자인 린트 tap-44: 검색 44×44, 칩은 얼굴 36px(44 − 위아래 투명 테두리 4px)
+    expect(rule(m, '.fw-find')).toMatch(/width:\s*44px;\s*height:\s*44px/);
     expect(rule(m, '.fw-chipbar .fw-chips')).toMatch(/flex-wrap:\s*nowrap;\s*overflow-x:\s*auto/);
-    expect(m).toMatch(/\.fw-chips button, \.hub-page\.fw-fit \.fw-chips button \{[^}]*height:\s*36px/);
+    expect(m).toMatch(/\.fw-chips button, \.hub-page\.fw-fit \.fw-chips button \{[^}]*height:\s*44px;\s*border:\s*4px solid transparent/);
     expect(m).toMatch(/\.fw-l3-tabs button, \.fw-fit \.fw-l3-tabs button \{[^}]*height:\s*44px/);
     expect(rule(m, '.fw-l3-tabs button.on')).toMatch(/background:\s*#1c2633/);
     expect(m).toMatch(/\.fw-sweep \.c-cost \{ width: 96px; \} \.fw-sweep \.c-time \{ width: 72px; \}/);
