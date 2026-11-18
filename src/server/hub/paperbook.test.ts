@@ -153,7 +153,7 @@ describe('모의장부 v2 — the service', () => {
     expect(svc.auditOf(c)?.backfill).toBe(true);
   });
   it('기록 전용 btcDownShort (2026-11-18): with BTC 4h bars given, every file of the book (live.json mirror included) and both books are byte-for-byte the same; only the scorecard gains its last row and key', async () => {
-    const run = async (btc4h?: { bars(): readonly [number, number, number, number, number][] }) => {
+    const run = async (btc4h?: { bars(): readonly [number, number, number, number, number][]; sinceMs?(): number | null }) => {
       const dir = await mkdtemp(path.join(tmpdir(), 'pb-'));
       let t = S + 2 * H;
       const kl = (from: number) => Array.from({ length: Math.min(1500, Math.floor((t - from) / M5_MS)) }, (_, i) => { const o = from + i * M5_MS; return [o, '105', o === S + 5 * H ? '116' : '105', o === S + 3 * H ? '99' : '105', '105']; });
@@ -176,6 +176,14 @@ describe('모의장부 v2 — the service', () => {
     expect(strip(b.snap.scorecard)).toBe(strip(a.snap.scorecard));
     expect(b.snap.scorecard!.rows.at(-1)).toMatchObject({ key: 'btcDownShort', unknown: 0 }); // the short's fill was read as down
     expect(a.snap.scorecard!.rows.at(-1)!.unknown).toBeGreaterThan(0); // without bars it is unknown
+    // the reader on (2026-11-18): before it has its since_ms nothing is judged; a since_ms after the fill leaves the short unknown
+    const c = await run({ bars: () => falling, sinceMs: () => null }), d = await run({ bars: () => falling, sinceMs: () => S + 8 * H });
+    for (const x of [c, d]) {
+      for (const k of Object.keys(a.files)) expect(x.files[k]).toBe(a.files[k]);
+      expect(strip(x.snap.scorecard)).toBe(strip(a.snap.scorecard));
+      expect(x.snap.scorecard!.rows.at(-1)!.unknown).toBe(a.snap.scorecard!.rows.at(-1)!.unknown);
+    }
+    expect(d.snap.scorecard!.btcDownShortCheck).toMatchObject({ since: S + 8 * H, sinceMs: S + 8 * H });
   });
 });
 

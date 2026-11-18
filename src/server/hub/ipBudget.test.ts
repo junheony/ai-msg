@@ -110,6 +110,15 @@ describe('공용 IP 예산 — the files', () => {
     await c.b.after(429, null);
     expect((await rd(path.join(c.dir, 'cooldown.json'))).until).toBe(T0 + COOLDOWN_DEFAULT_MS);
   });
+  it('peek (the BTC 4h reader, 2026-11-18): this minute\'s used and the cooldown end, read only — no file written, nothing reserved', async () => {
+    const { dir, b, at } = await setup({ 'usage.json': { used_1m: 1801, ts: T0 - 5_000, by: 'nexus' }, 'cooldown.json': { until: T0 + 60_000, reason: 'nexus HTTP 429' } });
+    const before = Object.fromEntries(await Promise.all((await readdir(dir)).sort().map(async (n) => [n, await readFile(path.join(dir, n), 'utf8')])));
+    expect(await b.peek()).toEqual({ used: 1801, cooldownUntil: T0 + 60_000 });
+    at(T0 + 60_000); // the next minute, the cooldown over: last minute's usage counts 0
+    expect(await b.peek()).toEqual({ used: 0, cooldownUntil: 0 });
+    const after = Object.fromEntries(await Promise.all((await readdir(dir)).sort().map(async (n) => [n, await readFile(path.join(dir, n), 'utf8')])));
+    expect(after).toEqual(before);
+  });
   it('flock: a second holder waits until the first lets go (the kernel lock NEXUS takes too)', async () => {
     if (spawnSync('which', ['flock']).status !== 0) return;
     const dir = await tmp(), f = path.join(dir, 'lock');

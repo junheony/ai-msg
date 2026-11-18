@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BTC_DOWN_SHORT_REG, type CardEval, type CardInput } from '../../shared/paperbook';
 import { shadowFixture } from './__fixtures__/scorecard-shadow';
-import { BTC_EMA_ALPHA, btcDown4h, btcRegimeChanges, createBtc4hService, mergeBars } from './btcTrend';
+import { BTC_EMA_ALPHA, BTC4H_SINCE_FILE, btcDown4h, btcDownBar, btcRegimeChanges, createBtc4hService, firstCloseAfter, mergeBars } from './btcTrend';
 import { FOUR_H_MS, type Bar } from './entryPlan';
 import { buildScorecard, btcDownShortCheck, btcDownShortRow } from './scorecard';
 
@@ -44,9 +44,12 @@ describe('btcDown4h — BTC 4h 하락 판정 (기록 전용 btcDownShort, 2026-1
   });
   it('unknown: fewer than 150 closed bars, a gap among the 150, a missing newest bar, no bars', () => {
     const cl = Array.from({ length: 200 }, (_, i) => 100_000 * (1 - 0.003 * i)), bars = barsOf(cl);
-    expect(btcDown4h(bars, closeAt(bars, 148))).toBeNull(); // 149 bars
-    expect(btcDown4h(bars, closeAt(bars, 149))).toBe(true); // exactly 150
-    expect(btcDown4h(bars.slice(0, 150), closeAt(bars, 149) - 1)).toBeNull(); // bar 149 not closed yet → 149 bars
+    expect(btcDownBar(bars, 148)).toBeNull(); // 149 bars
+    expect(btcDownBar(bars, 149)).toBe(true); // exactly 150 for one bar…
+    expect(btcDown4h(bars, closeAt(bars, 149))).toBeNull(); // …but the 3-bar rule needs bar 147's 150 too
+    expect(btcDown4h(bars, closeAt(bars, 150))).toBeNull();
+    expect(btcDown4h(bars, closeAt(bars, 151))).toBe(true); // 152 bars: k−2 = 149 has its 150
+    expect(btcDown4h(bars.slice(0, 152), closeAt(bars, 151) - 1)).toBeNull(); // bar 151 not closed yet → 151 bars
     const gap = bars.filter((_, i) => i !== 120);
     expect(btcDown4h(gap, closeAt(bars, 199))).toBeNull();
     expect(btcDown4h(bars.slice(0, 190), closeAt(bars, 199))).toBeNull(); // the bars stop 9 bars before `at`
@@ -57,10 +60,48 @@ describe('btcDown4h — BTC 4h 하락 판정 (기록 전용 btcDownShort, 2026-1
   it('boundary: a 24h return of exactly −1.0% is down; −0.99% is not', () => {
     const fall = Array.from({ length: 193 }, (_, i) => 200 * (1 - 0.003 * i));
     const base = fall[192]!;
-    const at = (last: number) => { const cl = [...fall, base, base, base, base, base, base, last]; return btcDown4h(barsOf(cl), closeAt(barsOf(cl), 199)); };
+    const at = (last: number) => { const cl = [...fall, base, base, base, base, base, base, last]; return btcDownBar(barsOf(cl), 199); };
     // close_{k−6} = base; −1.0% exactly (the float ratio is −0.0100000…09, which is ≤ −0.010)
     expect(at(base * 0.99)).toBe(true);
     expect(at(base * 0.9901)).toBe(false);
+  });
+  describe('3봉 지속 (2026-11-18 오너 승인): down only after 3 closed 4h bars in a row', () => {
+    // a long fall, 10 flat bars (24h return 0 → not down), then −0.6% a bar: the 1-bar condition is true from the 2nd drop on
+    const fall = Array.from({ length: 180 }, (_, i) => 100_000 * (1 - 0.003 * i));
+    const flat = Array.from({ length: 10 }, () => fall[179]!);
+    const drop = Array.from({ length: 6 }, (_, i) => fall[179]! * 0.994 ** (i + 1));
+    const bars = barsOf([...fall, ...flat, ...drop]);
+    const d = (j: number) => 189 + j; // index of the j-th drop bar
+    it('premise: the 1-bar condition is false at drop 1, true from drop 2', () => {
+      expect([1, 2, 3, 4].map((j) => btcDownBar(bars, d(j)))).toEqual([false, true, true, true]);
+    });
+    it('2 bars down → not down; 3 bars down → down', () => {
+      expect(btcDown4h(bars, closeAt(bars, d(2)))).toBe(false); // 1 of 3
+      expect(btcDown4h(bars, closeAt(bars, d(3)))).toBe(false); // 2 of 3 (drop 1 is not)
+      expect(btcDown4h(bars, closeAt(bars, d(4)))).toBe(true); // drops 2, 3, 4
+      expect(btcDown4h(bars, closeAt(bars, d(4)) + FOUR_H_MS - 1)).toBe(true); // still bar d(4) until the next closes
+    });
+    it('any of the three unknown → unknown, even when another is false', () => {
+      const missedMid = { missed: [bars[d(3)]![0]] };
+      expect(btcDown4h(bars, closeAt(bars, d(4)), missedMid)).toBeNull(); // the middle bar unknown, the others down
+      expect(btcDown4h(bars, closeAt(bars, d(3)), { missed: [bars[d(2)]![0]] })).toBeNull(); // d(1) false, d(2) unknown → unknown
+      const bad = bars.map((b, i) => (i === d(3) ? [b[0], b[1], b[2], b[3], NaN] as Bar : b));
+      expect(btcDown4h(bad, closeAt(bars, d(4)))).toBeNull();
+      expect(btcDown4h(bars.filter((_, i) => i !== d(3)), closeAt(bars, d(4)))).toBeNull(); // a gap among the three
+    });
+    it('since_ms (no backfill): the oldest of the three must have closed at/after since', () => {
+      const k = d(4), oldestClose = closeAt(bars, k - 2);
+      expect(btcDown4h(bars, closeAt(bars, k), { since: oldestClose })).toBe(true); // boundary: closed exactly at since
+      expect(btcDown4h(bars, closeAt(bars, k), { since: oldestClose + 1 })).toBeNull();
+      expect(btcDown4h(bars, closeAt(bars, k), { since: oldestClose + FOUR_H_MS })).toBeNull();
+      expect(btcDown4h(bars, closeAt(bars, k), { since: oldestClose - FOUR_H_MS })).toBe(true);
+      expect(btcDown4h(bars, closeAt(bars, d(3)), { since: closeAt(bars, d(1)) })).toBe(false); // a known not-down stays known
+    });
+    it('firstCloseAfter: the next UTC 0/4/8/12/16/20 close, strictly after', () => {
+      expect(firstCloseAfter(Date.UTC(2026, 10, 18, 7, 12))).toBe(Date.UTC(2026, 10, 18, 8));
+      expect(firstCloseAfter(Date.UTC(2026, 10, 18, 8))).toBe(Date.UTC(2026, 10, 18, 12));
+      expect(firstCloseAfter(Date.UTC(2026, 10, 18, 23, 59))).toBe(Date.UTC(2026, 10, 19, 0));
+    });
   });
   it('regime changes: down → not down → down is 2 flips; unknown states are skipped', () => {
     const fall = Array.from({ length: 160 }, (_, i) => 100_000 * (1 - 0.003 * i));
@@ -99,6 +140,19 @@ describe('btcDownShort 줄 — 기록 전용, 기존 줄은 그대로', () => {
     expect(w.v2.n).toBe(2); expect(w.btcDownShort.n).toBe(1);
     expect(BTC_DOWN_SHORT_REG).toMatchObject({ since: Date.UTC(2026, 10, 18, 5, 0), minRegimeChanges: 2 }); // 2026-11-18 14:00 KST
   });
+  it('since_ms wins over BTC_DOWN_SHORT_REG.since: cards and regime flips counted from it, shorts filled before it unknown; exposed as sinceMs', () => {
+    const sinceMs = closeAt(bars, 241); // the reader came on after the s1 fill (bar 240's close)
+    const cs = [card('s1', 'SHORT', downAt - H), card('s5', 'SHORT', closeAt(bars, 245) - H), card('s2', 'SHORT', upAt - H)];
+    const v2 = new Map([['s1', ev('s1', downAt + 5 * 60_000, 2)], ['s5', ev('s5', closeAt(bars, 245), 2)], ['s2', ev('s2', upAt, -1)]]);
+    expect(btcDownShortRow(cs, v2, bars)).toMatchObject({ n: 2, unknown: 0 }); // the pure definition: s1 + s5 down, s2 skipped
+    expect(btcDownShortRow(cs, v2, bars, { since: sinceMs })).toMatchObject({ n: 1, unknown: 1 }); // s1 before since_ms → unknown
+    const w = btcDownShortCheck(cs, v2, bars, { since: downAt - 2 * H, minRegimeChanges: 2 }, undefined, { since: sinceMs });
+    expect(w).toMatchObject({ since: sinceMs, sinceMs, shorts: { taken: 1, skipped: 1, unknown: 0 } }); // s1 made before since_ms: not in the check
+    expect(btcDownShortCheck(cs, v2, bars).sinceMs).toBeNull(); // no reader: the constant, sinceMs null
+    expect(btcDownShortCheck(cs, v2, bars).since).toBe(BTC_DOWN_SHORT_REG.since);
+    const sc = buildScorecard([], new Map(), new Map(), new Set(), undefined, bars, { since: sinceMs });
+    expect(sc.btcDownShortCheck).toMatchObject({ since: sinceMs, sinceMs });
+  });
   it('byte-for-byte: every existing scorecard field is what main d72f6785 gave on the same fixture; the new row is only appended', () => {
     const f = shadowFixture();
     for (const btc of [[], barsOf(Array.from({ length: 400 }, (_, i) => 100_000 * (1 - 0.001 * i)), Date.UTC(2026, 9, 20))]) {
@@ -118,35 +172,102 @@ describe('btcDownShort 줄 — 기록 전용, 기존 줄은 그대로', () => {
   });
 });
 
-describe('BTC 4h reader (not started by the server yet)', () => {
-  it('reads 1000 bars first, then tops up only after a new 4h bar has closed; keeps closed bars only', async () => {
+describe('BTC 4h reader (server.ts starts it, 2026-11-18 owner approval)', () => {
+  /** A fake klines endpoint over constant bars up to the forming one at `t()`; no network. */
+  const fakeKlines = (t: () => number, urls: string[]) => async (u: string) => {
+    urls.push(u);
+    const q = new URL(u), lastOpen = Math.floor(t() / FOUR_H_MS) * FOUR_H_MS; // the forming bar
+    const limit = Number(q.searchParams.get('limit'));
+    const from = q.searchParams.get('startTime') ? Number(q.searchParams.get('startTime')) : lastOpen - (limit - 1) * FOUR_H_MS;
+    const out: unknown[][] = [];
+    for (let o = from; o <= lastOpen && out.length < limit; o += FOUR_H_MS) out.push([o, '1', '1', '1', '1', '0']);
+    return out;
+  };
+  it('reads 200 bars first (weight 2), then tops up 10 at a time only after a new 4h bar has closed; keeps closed bars only', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'btc4h-'));
     let t = Date.UTC(2026, 10, 18, 5, 30);
     const urls: string[] = [];
-    const fetchJson = async (u: string) => {
-      urls.push(u);
-      const q = new URL(u), lastOpen = Math.floor(t / FOUR_H_MS) * FOUR_H_MS; // the forming bar
-      const from = q.searchParams.get('startTime') ? Number(q.searchParams.get('startTime')) : lastOpen - 999 * FOUR_H_MS;
-      const out: unknown[][] = [];
-      for (let o = from; o <= lastOpen; o += FOUR_H_MS) out.push([o, '1', '1', '1', '1', '0']);
-      return out;
-    };
-    const svc = createBtc4hService({ dir, fetchJson, now: () => t });
+    const svc = createBtc4hService({ dir, fetchJson: fakeKlines(() => t, urls), now: () => t });
     await svc.tick();
-    expect(urls[0]).toContain('symbol=BTCUSDT&interval=4h&limit=1000');
-    expect(svc.bars()).toHaveLength(999); // the forming bar is left out
+    expect(urls[0]).toMatch(/symbol=BTCUSDT&interval=4h&limit=200$/);
+    expect(svc.bars()).toHaveLength(199); // the forming bar is left out
     await svc.tick();
     expect(urls).toHaveLength(1); // nothing new closed
-    t += 3 * FOUR_H_MS; // three more bars closed (04:00, 08:00, 12:00 UTC)
+    t += 3 * FOUR_H_MS; // three more bars closed (08:00, 12:00, 16:00 UTC)
     await svc.tick();
-    expect(urls[1]).toMatch(/startTime=\d+&limit=100$/);
-    expect(svc.bars()).toHaveLength(1002);
+    expect(urls[1]).toMatch(/startTime=\d+&limit=10$/);
+    expect(svc.bars()).toHaveLength(202);
     const disk = JSON.parse(await readFile(path.join(dir, 'btc-4h.json'), 'utf8'));
-    expect(disk.bars).toHaveLength(1002);
+    expect(disk.bars).toHaveLength(202);
     // a failure leaves the bars as they were
     const broken = createBtc4hService({ dir, fetchJson: async () => { throw new Error('HTTP 429'); }, now: () => t + FOUR_H_MS });
     await broken.tick();
-    expect(broken.bars()).toHaveLength(1002);
+    expect(broken.bars()).toHaveLength(202);
+  });
+  it('since_ms = the first 4h close after the reader is first on, written once; a restart keeps it', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'btc4h-'));
+    let t = Date.UTC(2026, 10, 18, 9, 41);
+    const svc = createBtc4hService({ dir, fetchJson: fakeKlines(() => t, []), now: () => t });
+    expect(svc.sinceMs()).toBeNull(); // not run yet
+    await svc.tick();
+    expect(svc.sinceMs()).toBe(Date.UTC(2026, 10, 18, 12)); // 21:00 KST
+    const onDisk = JSON.parse(await readFile(path.join(dir, BTC4H_SINCE_FILE), 'utf8'));
+    expect(onDisk).toMatchObject({ v: 1, sinceMs: Date.UTC(2026, 10, 18, 12), firstOnAt: Date.UTC(2026, 10, 18, 9, 41) });
+    t += 3 * 24 * 3_600_000; // a restart days later
+    const again = createBtc4hService({ dir, fetchJson: fakeKlines(() => t, []), now: () => t });
+    await again.tick();
+    expect(again.sinceMs()).toBe(Date.UTC(2026, 10, 18, 12));
+    expect(await readFile(path.join(dir, BTC4H_SINCE_FILE), 'utf8')).toBe(JSON.stringify(onDisk));
+    // the first 199 bars all closed before since_ms: none of them is judged
+    const bars = again.bars(), since = again.sinceMs()!;
+    expect(bars.filter((b) => b[0] + FOUR_H_MS < since).length).toBeGreaterThanOrEqual(199);
+    for (const b of bars) if (b[0] + 3 * FOUR_H_MS < since) expect(btcDown4h(bars, b[0] + FOUR_H_MS, { since })).toBeNull();
+  });
+  it('the shared IP budget: over 1800 this minute or a cooldown skips the round (no read), and it backs off', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'btc4h-'));
+    let t = Date.UTC(2026, 10, 18, 5, 30, 10);
+    const urls: string[] = [];
+    let peek = { used: 1801, cooldownUntil: 0 };
+    const svc = createBtc4hService({ dir, fetchJson: fakeKlines(() => t, urls), budget: { peek: async () => peek }, now: () => t });
+    await svc.tick();
+    expect(urls).toHaveLength(0); // 1801 > 1800
+    peek = { used: 1800, cooldownUntil: 0 };
+    t += 20_000; await svc.tick();
+    expect(urls).toHaveLength(0); // still backing off until the next minute
+    t = Date.UTC(2026, 10, 18, 5, 31); await svc.tick();
+    expect(urls).toHaveLength(1); // 1800 is not over
+    t += 3 * FOUR_H_MS;
+    peek = { used: 0, cooldownUntil: t + 10 * 60_000 };
+    await svc.tick();
+    t += 5 * 60_000; peek = { used: 0, cooldownUntil: 0 }; await svc.tick(); // the cooldown read before still holds
+    expect(urls).toHaveLength(1);
+    t += 6 * 60_000; await svc.tick();
+    expect(urls).toHaveLength(2);
+  });
+  it('a pool "every host limited" answer pauses until its end; a rate-limit answer at least 5 min', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'btc4h-'));
+    let t = Date.UTC(2026, 10, 18, 5, 30);
+    let calls = 0;
+    const busy = Object.assign(new Error('binance pool: every host limited'), { until: t + 20 * 60_000 });
+    const svc = createBtc4hService({ dir, fetchJson: async () => { calls++; throw busy; }, now: () => t });
+    await svc.tick();
+    t += 19 * 60_000; await svc.tick();
+    expect(calls).toBe(1);
+    t += 2 * 60_000; await svc.tick();
+    expect(calls).toBe(2);
+  });
+  it('a bar read only after its own 4h had passed (closed at/after since_ms) is kept as missed → judged unknown', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'btc4h-'));
+    let t = Date.UTC(2026, 10, 18, 5, 30);
+    const svc = createBtc4hService({ dir, fetchJson: fakeKlines(() => t, []), now: () => t });
+    await svc.tick(); // since = 08:00 UTC
+    t = Date.UTC(2026, 10, 18, 8, 1); await svc.tick(); // the 04:00 bar (close 08:00 = since) on time
+    expect(svc.missed()).toEqual([]);
+    t = Date.UTC(2026, 10, 18, 20, 1); await svc.tick(); // down from 08:01 to 20:00: 08:00 and 12:00 bars came late, 16:00 on time
+    expect(svc.missed()).toEqual([Date.UTC(2026, 10, 18, 8), Date.UTC(2026, 10, 18, 12)]);
+    const again = createBtc4hService({ dir, fetchJson: fakeKlines(() => t, []), now: () => t });
+    await again.tick();
+    expect(again.missed()).toEqual(svc.missed());
   });
   it('mergeBars keeps order, drops repeats, forming and bad bars', () => {
     const have = barsOf([1, 2, 3]);

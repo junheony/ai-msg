@@ -61,6 +61,8 @@ export interface IpBudget {
   cooldownUntil(): number;
   /** Re-reads the cooldown files now. */
   refresh(): Promise<number>;
+  /** Read only (no lock, no write): this minute's IP weight as `before` would count it, and the cooldown end (0 = none). */
+  peek(): Promise<{ used: number; cooldownUntil: number }>;
 }
 
 export interface IpBudgetDeps {
@@ -194,5 +196,9 @@ export function createIpBudget(deps: IpBudgetDeps = {}): IpBudget {
       return cool > now() ? cool : 0;
     },
     refresh,
+    async peek() {
+      const until = await refresh();
+      return { used: (await usageNow()).used, cooldownUntil: until > now() ? until : 0 };
+    },
   };
 }

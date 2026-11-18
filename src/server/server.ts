@@ -52,6 +52,7 @@ import { createRiskService } from './hub/riskView';
 import { createBinanceAccountLive } from './hub/binanceAccount';
 import { CACHE_TTL_MS, createBinancePool, hostsFromEnv, poolFetchJson, poolFetchLike, RELAY_PORT_DEFAULT, startRelay } from './hub/binancePool';
 import { createIpBudget } from './hub/ipBudget';
+import { BTC4H_DIR, createBtc4hService } from './hub/btcTrend';
 import { createMarketService } from './replay/market';
 import { createFlowWatch } from './hub/flowWatch';
 import { createPumpCase } from './hub/pumpCase';
@@ -491,8 +492,13 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     const hitTime = createHitTimeService({ dir: path.join(entryStateDir, HITTIME_DIR), fetchJson: poolFetchJson(egress, fetchEntryJson) });
     hitTime.start();
     cleanup.push(() => hitTime.stop());
+    // 기록 전용 btcDownShort 줄의 BTC 4h 봉 (오너 승인 2026-11-18 15:10): public klines through the same pool + a read-only look at
+    // the shared IP budget before each read; its own folder <stateDir>/paperbook-btc4h (since_ms there). Only the scorecard reads it.
+    const btc4h = createBtc4hService({ dir: path.join(entryStateDir, BTC4H_DIR), fetchJson: poolFetchJson(egress, fetchEntryJson), ...(ipBudget ? { budget: ipBudget } : {}) });
+    btc4h.start();
+    cleanup.push(() => btc4h.stop());
     paperbook = createPaperbookService({
-      dir: path.join(entryStateDir, PAPERBOOK_DIR), fetchJson: poolFetchJson(egress, fetchEntryJson), cards: () => entryPlan.cards(), hitTime,
+      dir: path.join(entryStateDir, PAPERBOOK_DIR), fetchJson: poolFetchJson(egress, fetchEntryJson), cards: () => entryPlan.cards(), hitTime, btc4h,
       // 성적표 따라잡기가 끝나면 알림 한 번(웹푸시 + 텔레그램 운영 토픽): 결론 한 줄과 종가형 세 방식의 기대값
       onCatchUpDone: (sc) => { void push.sendAll(catchUpNotice(sc)).catch(() => {}); },
     });

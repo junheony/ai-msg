@@ -225,9 +225,10 @@ export interface PaperbookDeps {
   hitTime?: { observe(trades: readonly HitTrade[]): void; recs(): ReadonlyMap<string, HitRec> };
   /**
    * 기록 전용 btcDownShort 줄 (2026-11-18, btcTrend.ts): BTCUSDT 4h bars, read by the scorecard only — the books, live.json
-   * and every rule of the book never see them. Without it the row's shorts are all unknown.
+   * and every rule of the book never see them, nor its since_ms / missed bars (judged only from since_ms on). Without it
+   * the row's shorts are all unknown.
    */
-  btc4h?: { bars(): readonly Bar[] };
+  btc4h?: { bars(): readonly Bar[]; sinceMs?(): number | null; missed?(): readonly number[] };
 }
 export interface PaperbookService { start(): void; stop(): void; tick(): Promise<void>; snapshot(): Promise<PaperbookResponse>; auditOf(f: FrozenSetup): FrozenAudit | undefined }
 
@@ -372,7 +373,9 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
     replay = simulateBook(all.filter((c) => c.createdAt < startedAt), rec, t);
     // ① from the record, ①′ for a close card (a limit card's ①′ is its ①); in memory only, and a failure never stops the book
     try { deps.hitTime?.observe(all.flatMap((c) => [hitTradeOf('v2', c, rec.get(c.id)), isCloseType(c) ? hitTradeOf('nextOpen', c, variants.get(c.id)?.nextOpen) : null].filter((x): x is HitTrade => !!x))); } catch { /* measurement only */ }
-    scorecard = buildScorecard(all, marked, variants, flagged, deps.hitTime?.recs(), deps.btc4h?.bars());
+    // a reader with no since_ms yet judges nothing (no backfill); one without sinceMs at all is the pure definition
+    const btcSince = deps.btc4h?.sinceMs ? deps.btc4h.sinceMs() : undefined;
+    scorecard = buildScorecard(all, marked, variants, flagged, deps.hitTime?.recs(), btcSince === null ? [] : deps.btc4h?.bars(), { since: btcSince ?? null, missed: deps.btc4h?.missed?.() ?? [] });
     updatedAt = t;
     const fresh = bookEvents(live).filter((e) => !written.has(e.id));
     if (fresh.length) { await mkdir(deps.dir, { recursive: true }); await appendFile(f('events.jsonl'), fresh.map((e) => JSON.stringify(e)).join('\n') + '\n', { mode: 0o600 }); for (const e of fresh) written.add(e.id); }

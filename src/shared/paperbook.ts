@@ -136,12 +136,13 @@ export interface WithTrendCheck {
  */
 export const BTC_DOWN_SHORT_REG = { since: Date.UTC(2026, 10, 18, 5, 0), registeredKst: '2026-11-18 13:39', minRegimeChanges: 2 } as const;
 export interface BtcDownShortCheck {
-  since: number;
+  /** Where the check starts: the reader's since_ms when it has one (it wins over BTC_DOWN_SHORT_REG.since), else the constant. */ since: number;
   /** The same two rows over the finished cards made at/after `since` only. */ v2: ScoreRow; btcDownShort: ScoreRow;
   /** Of those cards, filled SHORTs: taken (BTC down at the fill), left out (not down), unknown. */ shorts: { taken: number; skipped: number; unknown: number };
   /** BTC's down ↔ not-down flips over the closed 4h bars since `since` (null = no BTC bars). */ regimeChanges: number | null;
   /** The last closed 4h bar read and whether it was down (null = unknown). */ lastBarClose: number | null; downNow: boolean | null;
   /** `regimeChanges` ≥ minRegimeChanges: the row may be judged (once). */ ready: boolean;
+  /** The BTC 4h reader's since_ms (btc-4h-since.json: the first 4h close after it was first on; null = no reader): only bars closed at/after it are judged. */ sinceMs?: number | null;
 }
 
 /**
