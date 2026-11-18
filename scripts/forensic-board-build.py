@@ -258,7 +258,9 @@ def main():
 
     # 1b) 새 포렌식 잡 원장(있으면) — 창 시작 이후 행만, 감사 원장과 같은 tx 는 빼고
     extra_src = []
-    for p in find_ledgers(a.jobs, f'{AUDIT}/LEDGER.json'):
+    found = find_ledgers(a.jobs, f'{AUDIT}/LEDGER.json')
+    log(f'감사 원장 외 새 원장 {len(found)}개 찾음' + (f": {', '.join(found)}" if found else ' (xan-forensic-*·wallet-0x4e19-*·*forensic* 아래 LEDGER.json 없음)'))
+    for p in found:
         X, why = read_ledger(p)
         job = os.path.basename(os.path.dirname(p))
         if X is None:
