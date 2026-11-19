@@ -282,7 +282,88 @@ describe('self-improvement loop', () => {
     expect((await loop.status()).today).toBe(0);
   });
 
+  it('목표 항목 [x] 는 루프만: a miss unticks the [x] the job wrote itself, a pass ticks it with the first 산출물', async () => {
+    // 2026-11-20 yapping: a goal job graded 42 had ticked its own item, and the item read as done
+    const jobs = mkJobs();
+    await fs.mkdir(path.join(root, 'loop'), { recursive: true });
+    const dir = path.join(home, 'wiki', 'goals');
+    await fs.mkdir(dir, { recursive: true });
+    const file = path.join(dir, 'blog.md');
+    await fs.writeFile(file, '탭: blog\n목표: 애드포스트\n\n## 루프가 할 일\n- [x] 글 목록 — out/posts.csv\n- [ ] 조회수 수집 스크립트 — out/views.csv 18행\n');
+    const gap = { tab: 'blog', goals: ['blog 목표'], source: 's', where: null, file, alerts: [] };
+    let pass = false;
+    const verdict = (r: RunItem) => ({ ts: new Date(t).toISOString(), run: r.id, job: path.basename(r.path), path: r.path, score: pass ? 80 : 42, pass, grader: 'haiku@c', worker: null, issues: pass ? [] : ['테스트 1건 실패'], fixes: [], rules: [], next: [], floor: null, attempt: r.loop?.fix ?? 0 });
+    const made: ReturnType<typeof verdict>[] = [];
+    const verify = { grade: async (r: RunItem) => { const v = verdict(r); made.push(v); return v; }, verdicts: async () => made, today: async () => ({ byModel: 0 }) } as unknown as NonNullable<Parameters<typeof createLoop>[0]['verify']>;
+    const loop = createLoop({ root, home, now: () => t, jobs, approvals: createApprovals({ root, now: () => new Date(t) }), pick: async () => pick, openAiLimited: async () => openAi, verify, goals: async () => [gap],
+      report: async (r) => fs.readFile(path.join(home, r.path.replace(/^~\//, ''), 'REPORT.md'), 'utf8').catch(() => null) });
+    await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 5, maxClaude: 9 }));
+    t += 60_000;
+    const d1 = (await loop.tick()).at(-1)!;
+    expect(d1).toMatchObject({ act: 'launched', goal: 'blog' });
+    expect(await fs.readFile(path.join(home, d1.job!.replace(/^~\//, ''), 'BRIEF.md'), 'utf8')).toContain('직접 `[x]` 로 바꾸지 않는다');
+    // the job ticks its item anyway and ends
+    const ticked = (await fs.readFile(file, 'utf8')).replace('- [ ] 조회수 수집 스크립트 — out/views.csv 18행', '- [x] 조회수 수집 스크립트 — out/views.csv 18행 → 결과: out/views.csv');
+    await fs.writeFile(file, ticked);
+    const finish = async (d: LoopDecision) => { const jd = path.join(home, d.job!.replace(/^~\//, '')); await fs.writeFile(path.join(jd, 'REPORT.md'), '결과: blog: 조회수 18행\n산출물: out/views.csv\nSTATUS: DONE\n'); await touch(jd); procs.clear(); t += 60_000; };
+    await finish(d1);
+    const ds = await loop.tick();
+    const g1 = ds.find((d) => d.act === 'graded')!;
+    expect(g1.why).toContain('42점 미달');
+    expect(g1.why).toContain('작업이 찍은 [x] 되돌림: blog.md:조회수 수집 스크립트');
+    // the miss undoes only the run's tick: the item that was done before stays done
+    expect(await fs.readFile(file, 'utf8')).toContain('- [x] 글 목록 — out/posts.csv\n- [ ] 조회수 수집 스크립트 — out/views.csv 18행\n');
+    // the fix run (same chain) passes: the loop ticks the item, with the first 산출물 as its 결과
+    const fix = ds.find((d) => d.act === 'sent-back')!;
+    expect(fix).toBeTruthy();
+    pass = true;
+    await finish(fix);
+    const g2 = (await loop.tick()).find((d) => d.act === 'graded')!;
+    expect(g2.why).toContain('항목 [x]: blog.md:조회수 수집 스크립트');
+    expect(await fs.readFile(file, 'utf8')).toContain('- [x] 조회수 수집 스크립트 — out/views.csv 18행 → 결과: out/views.csv\n');
+  });
+
+  it('목표 항목 [x]: a goal run that ends BLOCKED (no grade) has its own [x] undone; regrade-run re-grades a passed run and unticks on a miss', async () => {
+    const jobs = mkJobs();
+    await fs.mkdir(path.join(root, 'loop'), { recursive: true });
+    const dir = path.join(home, 'wiki', 'goals');
+    await fs.mkdir(dir, { recursive: true });
+    const file = path.join(dir, 'yapping.md');
+    await fs.writeFile(file, '탭: yapping\n목표: 키우기\n\n## 루프가 할 일\n');
+    const gap = { tab: 'yapping', goals: ['y'], source: 's', where: null, file, alerts: [] };
+    let pass = true;
+    const made: { pass: boolean }[] = [];
+    const verify = { grade: async (r: RunItem) => { const v = { ts: new Date(t).toISOString(), run: r.id, job: path.basename(r.path), path: r.path, score: pass ? 70 : 40, pass, grader: pass ? 'rules:cap' : 'haiku@c', worker: null, issues: pass ? [] : ['확인 명령 실패 4'], fixes: [], rules: [], next: [], floor: null, attempt: 0 }; made.push(v); return v; }, verdicts: async () => made, today: async () => ({ byModel: 0 }) } as unknown as NonNullable<Parameters<typeof createLoop>[0]['verify']>;
+    const loop = createLoop({ root, home, now: () => t, jobs, approvals: createApprovals({ root, now: () => new Date(t) }), pick: async () => pick, openAiLimited: async () => openAi, verify, goals: async () => [gap],
+      report: async (r) => fs.readFile(path.join(home, r.path.replace(/^~\//, ''), 'REPORT.md'), 'utf8').catch(() => null) });
+    await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 5, maxClaude: 9 }));
+    t += 60_000;
+    const d1 = (await loop.tick()).at(-1)!;
+    expect(d1).toMatchObject({ act: 'launched', goal: 'yapping' });
+    // no item was open: the job writes its own and ticks it, then stops BLOCKED (waiting for a merge approval)
+    await fs.appendFile(file, '- [x] 텔레 hot lane 복구 — 회귀 테스트 통과 → 결과: out/fix.md\n');
+    const jd = path.join(home, d1.job!.replace(/^~\//, ''));
+    await fs.writeFile(path.join(jd, 'REPORT.md'), 'STATUS: BLOCKED: 승인 대기\n'); await touch(jd); procs.clear(); t += 60_000;
+    const ds = await loop.tick();
+    expect(ds.find((d) => /채점 없이 끝남/.test(d.why))!.why).toContain('작업이 찍은 [x] 되돌림: yapping.md:텔레 hot lane 복구');
+    expect(await fs.readFile(file, 'utf8')).toContain('- [ ] 텔레 hot lane 복구 — 회귀 테스트 통과\n');
+    // once only: the next tick does not settle the same run again
+    expect((await loop.tick()).some((d) => /채점 없이 끝남/.test(d.why))).toBe(false);
+    // regrade-run: a wrong item is refused; the right one, graded a miss now, stays unticked (twice: same result)
+    const runId = (await jobs.list()).find((r) => r.path === d1.job)!.id;
+    await expect(loop.regradeRun(runId, { file, text: '없는 항목' })).rejects.toThrow('그 항목이 없어요');
+    await fs.writeFile(file, (await fs.readFile(file, 'utf8')).replace('- [ ] 텔레', '- [x] 텔레'));
+    pass = false;
+    const r1 = await loop.regradeRun(runId, { file, text: '텔레 hot lane 복구' });
+    expect(r1).toMatchObject({ pass: false, score: 40 });
+    expect(await fs.readFile(file, 'utf8')).toContain('- [ ] 텔레 hot lane 복구 — 회귀 테스트 통과\n');
+    const r2 = await loop.regradeRun(runId, { file, text: '텔레 hot lane 복구' });
+    expect(r2.before).toMatchObject({ score: 40, pass: false });
+    expect(await fs.readFile(file, 'utf8')).toContain('- [ ] 텔레 hot lane 복구 — 회귀 테스트 통과\n');
+  });
+
   describe('운영 고리 자동 할당', () => {
+
     const al = (mode: string, text: string, level: 'warn' | 'down' = 'warn') => ({ key: `${mode} ${text}`, mode, level, text, since: '2026-11-09T00:00:00Z' });
     let jobsOf: ReturnType<typeof mkJobs>;
     const setup = async (src: { items: ReturnType<typeof al>[]; paused: string[]; waits: string[]; hidden: string[] }) => {

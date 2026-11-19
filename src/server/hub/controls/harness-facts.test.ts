@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { collectHarnessFacts, deliverableOf, HARNESS_HEAD, harnessSection, outputsCited, unresolvedFailures, withHarnessSection } from './harness-facts';
+import { collectHarnessFacts, deliverableOf, MAX_CHECKS, HARNESS_HEAD, harnessSection, outputsCited, unresolvedFailures, withHarnessSection } from './harness-facts';
 import { createVerify, fixBrief, statusLineOf, type Verdict } from './verify';
 import { testFacts } from './test-facts';
 
@@ -33,6 +33,34 @@ async function jobWith(o: { report: string; rc?: number; out?: boolean }) {
 }
 
 describe('하네스 사실', () => {
+  it('reads every check and keeps the failed ones even when they sort last by name; the cut count is in the section', async () => {
+    // 2026-11-20 video run: 12 checks, the four red `source-*` fetches were past the first 10 by name, and the run passed
+    const { home, job } = await jobWith({ report: '산출물: `out/views.csv`\nSTATUS: DONE\n' });
+    const ev = path.join(job, 'evidence');
+    for (let i = 0; i < 12; i++) { const n = `a${String(i).padStart(2, '0')}.txt`; await fs.writeFile(path.join(ev, n), 'ok\n'); await fs.writeFile(path.join(ev, `${n}.command`), `check ${i}\n`); await fs.writeFile(path.join(ev, `${n}.rc`), '0\n'); }
+    for (let i = 0; i < 4; i++) { const n = `source-${i}.txt`; await fs.writeFile(path.join(ev, n), 'HTTP 404\n'); await fs.writeFile(path.join(ev, `${n}.command`), `curl src ${i}\n`); await fs.writeFile(path.join(ev, `${n}.rc`), '1\n'); }
+    const h = await collectHarnessFacts({ jobDir: job, cwd: null, report: null, since: 0, home, git, branchCommits: null, citedHashes: [] });
+    expect(h.checks).toHaveLength(MAX_CHECKS);
+    expect(h.checks.slice(0, 4).map((c) => c.name)).toEqual(['evidence/source-0.txt', 'evidence/source-1.txt', 'evidence/source-2.txt', 'evidence/source-3.txt']);
+    expect(h.checksCut).toBe(17 - MAX_CHECKS); // 12 + 4 + views.txt
+    expect(deliverableOf(h)).toMatchObject({ failed: 4, any: false, strong: false });
+    expect(deliverableOf(h).why).toContain('실패 4(잘림 7)');
+    expect(harnessSection(h)).toContain('확인 명령 10개 · 실패 4개 먼저 · 통과·미기록 7개는 잘라서 안 보임(실패는 전부 포함)');
+  });
+
+  it('more failures than the cap: all of them kept, and a later green run of the same command too (it is history then)', async () => {
+    const { home, job } = await jobWith({ report: 'STATUS: DONE\n' });
+    const ev = path.join(job, 'evidence');
+    for (let i = 0; i < 12; i++) { const n = `z${String(i).padStart(2, '0')}.txt`; await fs.writeFile(path.join(ev, n), 'bad\n'); await fs.writeFile(path.join(ev, `${n}.command`), `t ${i}\n`); await fs.writeFile(path.join(ev, `${n}.rc`), '2\n'); }
+    await new Promise((r) => setTimeout(r, 15));
+    await fs.writeFile(path.join(ev, 'zz-green.txt'), 'ok\n'); await fs.writeFile(path.join(ev, 'zz-green.txt.command'), 't 0\n'); await fs.writeFile(path.join(ev, 'zz-green.txt.rc'), '0\n');
+    const h = await collectHarnessFacts({ jobDir: job, cwd: null, report: null, since: 0, home, git, branchCommits: null, citedHashes: [] });
+    expect(h.checks.filter((c) => c.rc === 2)).toHaveLength(12);
+    expect(h.checks.map((c) => c.name)).toContain('evidence/zz-green.txt');
+    expect(unresolvedFailures(h.checks)).toHaveLength(11);
+    expect(h.checksCut).toBe(1); // views.txt (passing, unrelated)
+  });
+
   it('collects checks with exit codes, outputs with size/sha, commits with main membership', async () => {
     const { home, job } = await jobWith({ report: '산출물: `out/views.csv`, ~/jobs/j/out/none.txt\n커밋: abc1234\nSTATUS: DONE\n' });
     const h = await collectHarnessFacts({ jobDir: job, cwd: null, report: await fs.readFile(path.join(job, 'REPORT.md'), 'utf8'), since: 0, home, git, branchCommits: null, citedHashes: ['abc1234'] });

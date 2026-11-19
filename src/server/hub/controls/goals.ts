@@ -144,7 +144,7 @@ export function goalExecBrief(g: GoalGap, tilde: (p: string) => string, same: nu
   const actions = [
     '## 할 일',
     `1. 항목 "${item.text}" 를 완료 조건대로 끝낸다 (공개 웹 조사·문서 작성·초안까지. 조사 근거는 링크로 남긴다).`,
-    `2. 만든 문서는 ~/wiki 아래(보통 research/)에 쓰고, ${tilde(g.launch!.file)} 에서 이 항목 한 줄만 \`- [x]\` 로 바꾼다. 다른 항목은 건드리지 않는다.`,
+    `2. 만든 문서는 ~/wiki 아래(보통 research/)에 쓴다. ${tilde(g.launch!.file)} 의 항목 줄은 고치지 않는다 — \`[x]\` 는 채점 통과 뒤 루프가 찍는다.`,
     '3. 끝낸 뒤 바로 다음 열린 항목을 구체적으로 제안한다 (`## 다음 단계`).', '',
     '## REPORT 형식 (이 줄들을 그대로 쓴다)',
     '- `현재: <이 항목의 결과 한 줄>`', '- `다음: <다음 작업 제목 한 줄>`', '',
@@ -258,7 +258,7 @@ export function goalWorkBrief(g: GoalGap, pick: GoalPick | null, tilde: (p: stri
     '## 할 일 (산출물 작업 — 읽기만 하고 끝내지 않는다)',
     ...doItem,
     '2. 눈에 보이는 결과를 남긴다: 새 파일(문서·데이터·빌드·패키지), 커밋, 또는 측정 숫자(조회수·건수·점수). 이 잡 폴더의 `out/` 아래나 그 제품 폴더에 쓴다. 검증 명령은 `msg-evidence <이름> -- <명령>` 으로 돌려 evidence/ 에 남긴다(명령줄·종료 코드·끝줄이 자동 기록된다).',
-    `3. 끝나면 그 항목 줄을 \`- [x] <항목> — <완료 조건> → 결과: <산출물 경로>\` 로 바꾼다. 다른 항목은 건드리지 않는다.`,
+    '3. 항목 줄의 `[ ]` 는 직접 `[x]` 로 바꾸지 않는다: 채점이 통과하면 루프가 `- [x] … → 결과: <첫 산출물 경로>` 로 찍고, 미달이면 작업이 찍은 `[x]` 는 `[ ]` 로 되돌린다. 다른 항목은 건드리지 않는다.',
     '4. 산출물이 하나도 없으면 DONE 이 아니다: `STATUS: BLOCKED: <무엇이 막았나>` 로 닫는다. "읽기 전용 조사 완료" 로 DONE 하지 않는다.', '',
     '## REPORT 형식 (이 줄들을 그대로 쓴다)',
     `- \`결과: ${name}: <쉬운 한국어 한 줄, 숫자 포함 — 예: 글 18편 조회수 수집 시작, 어제 합계 412회>\``,
@@ -277,4 +277,76 @@ export function goalWorkBrief(g: GoalGap, pick: GoalPick | null, tilde: (p: stri
     ...actions,
   ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
   return { title, brief, actions: actions.join('\n') };
+}
+
+/* ───────── [x] 는 루프만 (2026-11-20: yapping 목표 잡이 42점 미달인데 스스로 `[x]` 를 찍어 항목이 끝난 것처럼 보였다) ───────── */
+
+/** What the loop keeps about a goal job's item at launch: the files it may touch, the picked item, the items there before. */
+export interface GoalPickRec { files: string[]; text: string | null; before: Record<string, string[]>; at: string; /** runs that ended ungraded and were settled as a miss */ closed?: string[] }
+
+const ITEM_LINE = /^(\s*[-*]\s*)(?:\[([ xX])\]\s*)?(.+?)\s*$/;
+/** The item text as loopTodo / parseLaunch key it (no `[오너]`, before ` — `), without a ` → 결과: …` a run added. */
+const itemText = (body: string): string => (body.replace(/^\[오너\]\s*/, '').replace(/\s+→\s*결과\s*[:：].*$/, '').split(/\s+—\s+/)[0] ?? '').slice(0, 160);
+
+/** Checklist lines of a goal file: every `- [ ]`/`- [x]`, and a bare `- 항목` under `## 루프가 할 일`. */
+function itemLines(md: string): { at: number; done: boolean; text: string }[] {
+  const out: { at: number; done: boolean; text: string }[] = [];
+  let todo = false;
+  md.split('\n').forEach((raw, at) => {
+    const h = /^\s*##\s+(.+?)\s*$/.exec(raw);
+    if (h) { todo = h[1]!.trim() === LOOP_TODO_HEAD; return; }
+    const m = ITEM_LINE.exec(raw);
+    if (!m || (!m[2] && !todo)) return;
+    const text = itemText(m[3]!);
+    if (text) out.push({ at, done: !!m[2] && m[2] !== ' ', text });
+  });
+  return out;
+}
+export const itemTexts = (md: string): string[] => itemLines(md).map((l) => l.text);
+
+/**
+ * The markdown with the item `text` ticked (`→ 결과: <result>` added when there is none) or unticked (a run's `→ 결과:`
+ * dropped: the grade did not take it). Null: no such line, or it already is that way. Pure.
+ */
+export function setItemDone(md: string, text: string, done: boolean, result?: string | null): string | null {
+  const lines = md.split('\n');
+  const l = itemLines(md).find((x) => x.text === text.slice(0, 160));
+  if (!l || l.done === done) return null;
+  const m = ITEM_LINE.exec(lines[l.at]!)!;
+  let body = m[3]!;
+  if (done) { if (result && !/→\s*결과\s*[:：]/.test(body)) body = `${body} → 결과: ${result}`; }
+  else body = body.replace(/\s+→\s*결과\s*[:：].*$/, '');
+  lines[l.at] = `${m[1]}[${done ? 'x' : ' '}] ${body}`;
+  return lines.join('\n');
+}
+
+/** The launch snapshot: every item text in each goal file the job may tick. */
+export async function goalPickRec(files: string[], text: string | null, at: string): Promise<GoalPickRec> {
+  const before: Record<string, string[]> = {};
+  for (const f of files) before[f] = itemTexts(await fs.readFile(f, 'utf8').catch(() => ''));
+  return { files, text, before, at };
+}
+
+/**
+ * After the grade: a pass ticks the picked item (or, with none picked, the items the run added); a miss unticks the
+ * same items if the run ticked them itself. Items that were there before and are not the pick are never touched (an
+ * owner's tick mid-run stays). Returns what changed, as `file:item`.
+ */
+export async function settleGoalItem(rec: GoalPickRec, pass: boolean, result: string | null): Promise<{ ticked: string[]; unticked: string[] }> {
+  const ticked: string[] = [], unticked: string[] = [];
+  for (const f of rec.files) {
+    let md = await fs.readFile(f, 'utf8').catch(() => null);
+    if (md === null) continue;
+    const before = new Set(rec.before[f] ?? []);
+    const targets = rec.text ? [rec.text] : itemTexts(md).filter((t) => !before.has(t));
+    let changed = false;
+    for (const t of targets) {
+      const next = setItemDone(md, t, pass, pass ? result : null);
+      if (next === null) continue;
+      md = next; changed = true;
+      (pass ? ticked : unticked).push(`${path.basename(f)}:${t}`);
+    }
+    if (changed) await fs.writeFile(f, md);
+  }
+  return { ticked, unticked };
 }
