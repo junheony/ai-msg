@@ -229,39 +229,57 @@ describe('self-improvement loop', () => {
     expect(st.today).toBe(0);
   });
 
-  it('목표 실행: the same open checklist item at the 2nd goal run becomes a job that does it, not another read-only check', async () => {
+  it('목표 실행: an output job for the next open item (owner and trading items skipped), never stable, rotating tabs up to 3 a tab a day', async () => {
     const jobs = mkJobs();
     await fs.mkdir(path.join(root, 'loop'), { recursive: true });
-    const next = { group: '법·구조', text: '한국 영업 법률 검토 질문지', note: '질문 목록', done: false };
-    let item = next;
-    const gap = () => ({ tab: 'stable', goals: ['stable 목표'], source: 's', where: null, file: path.join(home, 'wiki', 'goals', 'stable.md'), alerts: [], launch: { next: item, done: 2, total: 27, file: path.join(home, 'wiki', 'goals', 'stable-launch.md') } });
-    const loop = createLoop({ root, home, now: () => t, jobs, approvals: createApprovals({ root, now: () => new Date(t) }), pick: async () => pick, openAiLimited: async () => openAi, goals: async () => [gap()] });
-    await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 1 }));
+    const dir = path.join(home, 'wiki', 'goals');
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'blog.md'), '탭: blog\n목표: 애드포스트\n\n## 루프가 할 일\n- [x] 글 목록 — out/posts.csv\n- [ ] [오너] 애드포스트 신청\n- [ ] 조회수 수집 스크립트 — out/views.csv 18행\n');
+    await fs.writeFile(path.join(dir, 'nexus.md'), '탭: nexus\n목표: 순수익\n');
+    await fs.writeFile(path.join(dir, 'nexus-live-ready.md'), '## T2\n- [ ] T2 그림자 게이트 통과 — 실전 준비 점검 go live\n- [ ] 순수익 표 — 전략별 비용 차감\n');
+    const gap = (tab: string, launch?: { file: string }) => ({ tab, goals: [`${tab} 목표`], source: 's', where: null, file: path.join(dir, `${tab}.md`), alerts: [], ...(launch ? { launch: { next: null, done: 0, total: 2, file: launch.file } } : {}) });
+    const loop = createLoop({ root, home, now: () => t, jobs, approvals: createApprovals({ root, now: () => new Date(t) }), pick: async () => pick, openAiLimited: async () => openAi,
+      goals: async () => [gap('stable', { file: path.join(dir, 'stable-launch.md') }), gap('nexus', { file: path.join(dir, 'nexus-live-ready.md') }), gap('blog')] });
+    await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 1, maxClaude: 9 }));
     const briefOf = async (d: LoopDecision) => fs.readFile(path.join(home, d.job!.replace(/^~\//, ''), 'BRIEF.md'), 'utf8');
     t += 60_000;
+    // blog first (GOAL_PRIORITY), its open loop item — the owner's AdPost signup is passed over
     const d1 = (await loop.tick()).at(-1)!;
-    expect(d1).toMatchObject({ act: 'launched', goal: 'stable' });
-    expect(await briefOf(d1)).toContain('읽기 전용');
-    await finish('STATUS: DONE\n현재: x\n');
-    t += 24 * 3600_000;
+    expect(d1).toMatchObject({ act: 'launched', goal: 'blog', run: expect.stringMatching(/^goal:blog:\d{4}-\d\d-\d\d:1$/) });
+    const b1 = await briefOf(d1);
+    expect(b1).toContain('목표 실행: blog — 조회수 수집 스크립트');
+    expect(b1).not.toContain('읽기 전용으로');
+    expect(d1.why).toContain('오너 항목 1개 건너뜀');
+    // nexus next: the go-live item is skipped, the net-profit table is done instead (no trading refusal)
     const d2 = (await loop.tick()).at(-1)!;
-    expect(d2).toMatchObject({ act: 'launched', goal: 'stable', model: 'sonnet' });
-    expect(d2.why).toContain('목표 실행 stable (같은 항목 2회째)');
-    const b2 = await briefOf(d2);
-    expect(b2).toContain('목표 실행: stable — 한국 영업 법률 검토 질문지');
-    expect(b2).not.toContain('읽기 전용으로');
-    expect(await fs.readdir(path.join(root, 'approvals', 'pending')).catch(() => [])).toEqual([]);
-    // another item resets the count: back to a check
-    const dir2 = path.join(home, d2.job!.replace(/^~\//, ''));
-    await fs.writeFile(path.join(dir2, 'REPORT.md'), 'STATUS: DONE\n현재: y\n');
+    expect(d2).toMatchObject({ act: 'launched', goal: 'nexus' });
+    expect(await briefOf(d2)).toContain('순수익 표');
+    // two goal jobs alive: the third waits; stable never starts
+    expect((await loop.tick()).at(-1)!.act).not.toBe('launched');
+    for (const d of [d1, d2]) { const jd = path.join(home, d.job!.replace(/^~\//, '')); await fs.writeFile(path.join(jd, 'REPORT.md'), '결과: x\nSTATUS: DONE\n'); await touch(jd); }
     procs.clear();
-    t += 24 * 3600_000;
-    await touch(dir2);
-    item = { ...next, text: '법인 국가 후보 비교' };
     t += 60_000;
     const d3 = (await loop.tick()).at(-1)!;
-    expect(d3.why).not.toContain('목표 실행');
-    expect(await briefOf(d3)).toContain('읽기 전용');
+    expect(d3).toMatchObject({ act: 'launched', goal: 'blog', run: expect.stringMatching(/:2$/) });
+    expect(d3.why).toContain('같은 항목 2회째');
+    // nexus's turn (fewer today), then blog's item — picked twice today and still open — is passed over: the job makes the next step
+    const end = async (d: LoopDecision) => { const jd = path.join(home, d.job!.replace(/^~\//, '')); await fs.writeFile(path.join(jd, 'REPORT.md'), 'STATUS: DONE\n'); await touch(jd); procs.clear(); t += 60_000; };
+    await end(d3);
+    const d4 = (await loop.tick()).at(-1)!;
+    expect(d4).toMatchObject({ act: 'launched', goal: 'nexus' });
+    await end(d4);
+    const d5 = (await loop.tick()).at(-1)!;
+    expect(d5).toMatchObject({ act: 'launched', goal: 'blog', run: expect.stringMatching(/:3$/) });
+    expect(await briefOf(d5)).toContain('목표 실행: blog — 돈에 가장 가까운 다음 한 걸음');
+    await end(d5);
+    // 3 a tab a day: blog is done for today
+    const d6 = (await loop.tick()).at(-1)!;
+    expect(d6).toMatchObject({ act: 'launched', goal: 'nexus', run: expect.stringMatching(/:3$/) });
+    await end(d6);
+    expect((await loop.tick()).at(-1)!.act).not.toBe('launched');
+    expect(spawned.every((s) => !/stable/.test(s.argv.join(' ')))).toBe(true);
+    expect(await fs.readdir(path.join(root, 'approvals', 'pending')).catch(() => [])).toEqual([]);
+    expect((await loop.status()).today).toBe(0);
   });
 
   describe('운영 고리 자동 할당', () => {
@@ -338,9 +356,9 @@ describe('self-improvement loop', () => {
     });
   });
 
-  it('a 목표 점검 that fails to start is tried twice, not every tick, and does not keep the next tab from starting', async () => {
+  it('a 목표 실행 that fails to start is tried twice, not every tick, and does not keep the next tab from starting', async () => {
     const real = mkJobs();
-    const jobs = { ...real, create: async (b: Parameters<typeof real.create>[0]) => { if (/nexus/i.test(JSON.stringify(b))) throw new Error('트레이딩 제어로 보이는 내용 (go live)'); return real.create(b); } } as typeof real;
+    const jobs = { ...real, create: async (b: Parameters<typeof real.create>[0]) => { if (/nexus/i.test(b.title ?? '')) throw new Error('트레이딩 제어로 보이는 내용 (go live)'); return real.create(b); } } as typeof real;
     await fs.mkdir(path.join(root, 'loop'), { recursive: true });
     const gap = (tab: string) => ({ tab, goals: [`${tab} 목표`], source: 's', where: null, file: path.join(home, 'wiki', 'goals', `${tab}.md`), alerts: [] });
     const loop = createLoop({ root, home, now: () => t, jobs, approvals: createApprovals({ root, now: () => new Date(t) }), pick: async () => pick, openAiLimited: async () => openAi,

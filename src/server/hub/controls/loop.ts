@@ -29,14 +29,14 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { forbiddenDir } from './guard';
+import { forbiddenAsk, forbiddenDir } from './guard';
 import { DEFAULT_HUB_MODEL, explicitModel, type EngineId } from './engines';
 import { JobError, type BeforeStart, type RunItem, type RunLoop } from './jobs';
 import type { PrecheckService } from './precheck';
 import type { LearnService, LoopHooks, LoopMetric } from './loop-learn';
 import { failureKey, ownerRisks, risksOf, RISK_LABEL, type NextDraft, type Risk } from './next';
 import type { RsiLog } from './rsi-log';
-import { GOAL_EXEC_AFTER, goalBrief, goalExecBrief, goalItemKey, goalReportLines, type GoalGap } from './goals';
+import { GOAL_EXEC_AFTER, goalRank, goalReportLines, goalResultLine, goalWorkBrief, LOOP_SKIP_TABS, pickGoalItem, pickKey, type GoalGap } from './goals';
 import { assignBrief, assignLine, assignSkip, assignState, familyOf, FAILS_TO_CARD, MAX_ALIVE, PROMOTE_AFTER, ruleFor, type AssignFamily, type AssignItem, type AssignPrev, type AssignRecord, type AssignView } from './assign';
 import { fixBrief, MAX_FIXES, type Verdict, type VerifyService } from './verify';
 import { ENGINE_LABEL, launchFor, routeLine, routeRules, type RouteInput, type RouteVerdict } from './router';
@@ -126,7 +126,7 @@ interface LoopState {
   /** KST days whose 하루 요약 is written. */
   summarized: string[];
   /** tab → its last 목표 점검 job (one per tab per KST day). */
-  goals: Record<string, { day: string; job: string; title: string; at: string; item?: string; same?: number }>;
+  goals: Record<string, { day: string; job: string; title: string; at: string; item?: string; same?: number; result?: { text: string; job: string; at: string } }>;
   /** The last tick's execCap (status shows it without calling claude-pick). */
   cap?: { day: string; n: number };
   /** run → the KST day it was left ungraded at the daily grade cap (graded again from the next day). */
@@ -173,13 +173,21 @@ export const isAiMsg = (cwd: string | null | undefined): boolean => !!cwd && /^(
 
 /** How long a failed start waits before its one retry. */
 export const RETRY_FAILED_MS = 20 * 60_000;
+/** 목표 실행 limits: a tab at most 3 a KST day, all tabs 18, two at once (inside the server's heavy-slot policy of 3). */
+export const GOAL_PER_TAB_DAY = 3;
+export const GOAL_DAILY_CAP = 18;
+export const GOAL_ALIVE = 2;
+/** A tab's next job waits this long for the last one's grade. */
+export const GOAL_GRADE_WAIT_MS = 2 * 3600_000;
+/** The same item picked this many times in a KST day without being checked off is passed over for the rest of the day. */
+export const GOAL_SAME_MAX = 2;
 
 const empty = (): LoopState => ({ handled: {}, launches: [], failures: {}, stalled: [], lastTickAt: null, last: null, measured: {}, asked: [], verified: {}, summarized: [], goals: {} });
 
 /** A REPORT's own `승인 대기: <id>` (the CLAUDE.md rule puts it on line 2). */
 export const approvalWaitOf = (report: string): string | null => /^\s*[-*>]?\s*\**승인 대기\**\s*:\s*`?([A-Za-z0-9][A-Za-z0-9._-]{0,79})/m.exec(report.split('\n').slice(0, 12).join('\n'))?.[1] ?? null;
 
-export interface GoalProgress { tab: string; goal: string; source: string; alerts: number; now: string | null; next: string | null; job: string | null; at: string | null }
+export interface GoalProgress { tab: string; goal: string; source: string; alerts: number; now: string | null; next: string | null; job: string | null; at: string | null; result?: { text: string; job: string; at: string } | null }
 
 export interface LoopStatus {
   enabled: boolean;
@@ -448,7 +456,7 @@ export function createLoop(deps: LoopDeps) {
     let graded = 0;
     for (const r of all) {
       if (graded >= GRADES_PER_TICK) break;
-      const v = await verify.grade(r, r.loop?.fix ?? 0, { noModel: modelLeft <= 0 }).catch(() => null);
+      const v = await verify.grade(r, r.loop?.fix ?? 0, { noModel: modelLeft <= 0, rulesAtCap: !!r.loop }).catch(() => null);
       if (!v) {
         // over the cap: a run the rules cannot grade waits; remembered for the day so the next ticks do not re-read it
         if (modelLeft <= 0) (st.gradeSkip ??= {})[r.id] = capUsed ? capKey : hour;
@@ -459,11 +467,15 @@ export function createLoop(deps: LoopDeps) {
       st.verified[r.id] = { at: v.ts, score: v.score, pass: v.pass, attempt: v.attempt, grader: v.grader, next: v.next };
       const ls = deps.learn ? await deps.learn.addGraded(v).catch(() => []) : [];
       learned += ls.length;
-      await done({ act: 'graded', run: r.id, score: v.score, learned: ls.length, why: `${v.grader} ${v.score}점 ${v.pass ? '통과' : '미달'}${v.issues[0] ? ` — ${v.issues[0]}` : ''}${ls.length ? ` · 교훈 ${ls.length}건` : ''}` });
+      // a goal job that passed: its one-line 결과 goes to the RSI log and the overview's goal card
+      const tab = r.loop?.root.startsWith('goal:') ? r.loop.root.split(':')[1] : undefined;
+      const result = tab && v.pass && deps.report ? goalResultLine((await deps.report(r).catch(() => null)) ?? '') : null;
+      if (tab && result && st.goals?.[tab]) st.goals[tab]!.result = { text: result, job: r.path, at: v.ts };
+      await done({ act: 'graded', run: r.id, score: v.score, learned: ls.length, ...(tab ? { goal: tab } : {}), why: `${v.grader} ${v.score}점 ${v.pass ? '통과' : '미달'}${result ? ` · 결과: ${result}` : v.issues[0] ? ` — ${v.issues[0]}` : ''}${ls.length ? ` · 교훈 ${ls.length}건` : ''}` });
     }
     if (capUsed && st.gradeCapNoted !== kstDay(now())) {
       st.gradeCapNoted = kstDay(now());
-      await done({ act: 'daily-cap', why: `오늘 채점 ${cfg.gradeDailyCap}회 다 씀 — 남은 건 같은 결과·작은 변경만 규칙으로, 나머지는 내일` });
+      await done({ act: 'daily-cap', why: `오늘 모델 채점 ${cfg.gradeDailyCap}회 다 씀 — 남은 건 규칙으로 채점(산출물·종료 코드·커밋), 멈추지 않음` });
     }
     if (learned && deps.boss) await deps.boss.scan().catch(() => null);
   }
@@ -690,7 +702,7 @@ export function createLoop(deps: LoopDeps) {
       const rep = last?.job && deps.report && (run ? run.hasReport : true) ? await deps.report(run ?? ({ path: last.job } as RunItem)).catch(() => null) : null;
       const l = rep ? goalReportLines(rep) : { now: null, next: null };
       const live = !!run && (run.alive || !!run.working);
-      return { tab: g.tab, goal: g.goals[0]!, source: g.source, alerts: g.alerts.filter((a) => a.level !== 'info').length, now: l.now, next: l.next ?? (live ? `${last!.title} (진행 중)` : null), job: last?.job || null, at: last?.at ?? null };
+      return { tab: g.tab, goal: g.goals[0]!, source: g.source, alerts: g.alerts.filter((a) => a.level !== 'info').length, now: l.now, next: l.next ?? (live ? `${last!.title} (진행 중)` : null), job: last?.job || null, at: last?.at ?? null, result: last?.result ?? null };
     }));
   }
 
@@ -923,7 +935,7 @@ export function createLoop(deps: LoopDeps) {
       let picked: Pick | undefined;
       let seatFull: string | null = null;
       let goalTurn = async (): Promise<boolean> => false;
-      const launchStep = async (o: { r: { id: string; statusKind: RunItem['statusKind'] }; title: string; brief: string; cwd: string | null; loop: RunLoop; route?: RouteVerdict | null; act: 'launched' | 'sent-back'; note: string; goal?: string; ro?: boolean; assign?: AssignItem; goalItem?: { item: string | null; same: number }; prepare?: () => Promise<string | null> }): Promise<LoopDecision[]> => {
+      const launchStep = async (o: { r: { id: string; statusKind: RunItem['statusKind'] }; title: string; brief: string; cwd: string | null; loop: RunLoop; route?: RouteVerdict | null; act: 'launched' | 'sent-back'; note: string; goal?: string; ro?: boolean; assign?: AssignItem; goalItem?: { item: string | null; same: number; real?: number }; prepare?: () => Promise<string | null> }): Promise<LoopDecision[]> => {
         // at the cap a chain cannot start; a 목표 점검 and a 담당 점검 (outside the cap) take the tick instead. A read-only run has its own cap.
         const cap = o.goal || o.assign ? null : o.ro ? roCapped : capped;
         if (cap) { if (!(await goalTurn())) await done({ act: 'daily-cap', why: cap }); return out; }
@@ -954,7 +966,7 @@ export function createLoop(deps: LoopDeps) {
           const res = await deps.jobs.create({ mode: cwd ? 'msg' : 'ops', engine, ...(model ? { model } : {}), brief: o.brief, title: o.title, ...(cwd ? { cwd } : {}), ...(o.goal || o.assign ? {} : { nextOf: o.r.id }), loop: o.loop, ...(beforeStart ? { beforeStart } : {}) });
           if (o.loop.fix && st.extraFix?.[o.loop.root]?.run === o.r.id) delete st.extraFix[o.loop.root]!.pending;
           st.launches.push({ at: iso(), run: o.r.id, job: res.jobDir, engine, depth: o.loop.depth, title: o.title, ...(o.goal ? { goal: o.goal } : o.assign ? { goal: `assign:${o.assign.mode}` } : {}), ...(o.ro ? { ro: true } : {}) });
-          if (o.goal) st.goals[o.goal] = { day: kstDay(now()), job: res.jobDir, title: o.title, at: iso(), ...(o.goalItem?.item ? { item: o.goalItem.item, same: o.goalItem.same } : {}) };
+          if (o.goal) st.goals[o.goal] = { day: kstDay(now()), job: res.jobDir, title: o.title, at: iso(), ...(st.goals[o.goal]?.result ? { result: st.goals[o.goal]!.result } : {}), ...(o.goalItem?.item ? { item: o.goalItem.item, same: o.goalItem.real ?? o.goalItem.same } : {}) };
           if (o.assign) noteAssign(st, o.assign, res.jobDir);
           await done({ act: o.act, run: o.r.id, job: res.jobDir, engine, ...(model ? { model } : {}), depth: o.loop.depth, why: `${o.note ? `${o.note} · ` : ''}${why}${pre.r ? ` · ${pre.r.note}` : ''}`.replace(/^ · /, ''), ...(route ? { route: routeLine(route) } : {}), ...(o.goal ? { goal: o.goal } : {}) });
         } catch (err) {
@@ -1014,34 +1026,65 @@ export function createLoop(deps: LoopDeps) {
           const b = hooks?.batchApproval.enabled !== false && deps.stage2?.batch ? await deps.stage2.batch({ title: req.title, detail: req.detail, root, run }).catch(() => null) : null;
           return { id: b ?? (await deps.approvals.request({ ...req, from: 'msg-loop', mode: 'msg' })), batched: !!b };
         };
-        /** 목표 점검: one read-only job per tab per KST day, worst gap first. True when it decided something (ends the tick). */
+        /**
+         * 목표 실행 (never idle): an output job for one tab — its next open item (the goal file's `## 루프가 할 일`, then its
+         * launch checklist; owner and trading items skipped), or with none the next step closest to revenue, which the job
+         * writes into the goal file and does. Tabs rotate (fewest today, then GOAL_PRIORITY, then the longest waiting), at most
+         * GOAL_PER_TAB_DAY a tab and GOAL_DAILY_CAP a day, GOAL_ALIVE at once; a tab whose last job is still running or not
+         * graded yet waits. True when it decided something (ends the tick).
+         */
         const goalStep = async (): Promise<boolean> => {
           if (!deps.goals) return false;
           const day = kstDay(now());
-          for (const g of await deps.goals().catch((): GoalGap[] => [])) {
+          const goalRuns = (job: string) => runs.filter((r) => sameJob(r, job));
+          const todayGoal = st.launches.filter((l) => l.goal && !l.goal.startsWith('assign:') && kstDay(Date.parse(l.at)) === day);
+          if (todayGoal.length >= GOAL_DAILY_CAP) return false;
+          const aliveGoal = runs.filter((r) => r.loop?.root.startsWith('goal:') && (r.alive || r.working)).length;
+          if (aliveGoal >= GOAL_ALIVE) return false;
+          const busyItems = new Set(Object.values(st.goals).filter((x) => x.job && goalRuns(x.job).some((r) => r.alive || r.working)).map((x) => x.item).filter((x): x is string => !!x));
+          const gaps = (await deps.goals().catch((): GoalGap[] => [])).filter((g) => !LOOP_SKIP_TABS.has(g.tab));
+          const nToday = (tab: string) => todayGoal.filter((l) => l.goal === tab).length;
+          gaps.sort((a, b) => nToday(a.tab) - nToday(b.tab) || goalRank(a.tab) - goalRank(b.tab) || (st.goals[a.tab]?.at ?? '').localeCompare(st.goals[b.tab]?.at ?? ''));
+          for (const g of gaps) {
             const last = st.goals[g.tab];
-            if (last?.day === day || (last?.job && runs.some((r) => sameJob(r, last.job) && (r.alive || r.working)))) continue;
-            // the same open checklist item at GOAL_EXEC_AFTER runs in a row: the job does it (Sonnet, no router) instead of checking again
-            const item = goalItemKey(g);
-            const same = item && last?.item === item ? (last.same ?? 1) + 1 : 1;
-            const exec = !!item && same >= GOAL_EXEC_AFTER;
-            const { title, brief, actions } = exec ? goalExecBrief(g, tilde, same) : goalBrief(g, tilde);
-            const root = `goal:${g.tab}:${day}`;
-            // a check that failed to start is tried twice like a chain, not every tick (2026-11-11: goal:nexus failed 7
-            // times in a row on the go-live guard and, ending each tick, kept the other tabs' checks from starting)
+            const n = nToday(g.tab);
+            if (n >= GOAL_PER_TAB_DAY) continue;
+            if (last?.job) {
+              const rs = goalRuns(last.job);
+              if (rs.some((r) => r.alive || r.working)) continue;
+              // its grade lands first (the next item may be the same one, done or not) — for at most GOAL_GRADE_WAIT_MS
+              if (deps.verify && rs.some((r) => r.hasReport && !st.verified[r.id] && r.endedAt && now() - Date.parse(r.endedAt) < GOAL_GRADE_WAIT_MS)) continue;
+            }
+            const root = `goal:${g.tab}:${day}:${n + 1}`;
+            // a start that failed is tried twice, not every tick (2026-11-11: goal:nexus failed 7 times in a row on the
+            // go-live guard and, ending each tick, kept the other tabs from starting)
             const h = st.handled[root];
             if (h?.act === 'failed' && ((h.tries ?? 1) >= 2 || now() - Date.parse(h.at) < RETRY_FAILED_MS)) continue;
+            // trading control, keys, payments and public launches are the owner's: such an item is never picked
+            const unsafe = (t: string) => forbiddenAsk(t) ?? (ownerRisks(risksOf(t), false).length ? 'owner' : null);
+            // the same item picked GOAL_SAME_MAX times today without being checked off is left for the next one (a failing item
+            // would otherwise burn the tab's whole day)
+            const stuck = (key: string) => busyItems.has(key) || (last?.item === key && last.day === day && (last.same ?? 1) >= GOAL_SAME_MAX);
+            const pick = await pickGoalItem(g, unsafe, stuck).catch(() => null);
+            const item = pick ? pickKey(pick) : null;
+            const same = item && last?.item === item && last.day === day ? (last.same ?? 1) + 1 : 1;
+            const prevRep = last?.job ? await fs.readFile(path.join(last.job.startsWith('~/') ? path.join(deps.home, last.job.slice(2)) : last.job, 'REPORT.md'), 'utf8').catch(() => null) : null;
+            const recentNext = prevRep ? [goalReportLines(prevRep).next].filter((x): x is string => !!x) : [];
+            const { title, brief, actions } = goalWorkBrief(g, pick, tilde, { recentNext });
             const risks = ownerRisks(risksOf(actions), false);
-            if (risks.length) {
-              const words = risks.map((k) => RISK_LABEL[k]).join('·');
-              const a = await ask({ title: `${title} (${words})`, detail: `탭 목표에서 만든 점검 작업에 ${words} 가 들어 있어 실행하지 않았습니다.\n\n${brief}` }, root, root);
+            if (risks.length || forbiddenAsk(actions)) {
+              const words = risks.length ? risks.map((k) => RISK_LABEL[k]).join('·') : '트레이딩 제어';
+              const a = await ask({ title: `${title} (${words})`, detail: `탭 목표에서 만든 작업에 ${words} 가 들어 있어 실행하지 않았습니다.\n\n${brief}` }, root, root);
               st.asked.push({ id: a.id, root, run: root });
-              st.goals[g.tab] = { day, job: '', title, at: iso() };
-              await done({ act: 'to-approval', run: root, approval: a.id, goal: g.tab, why: `목표 점검 ${g.tab}: ${words} → 정하실 일${a.batched ? ' (묶음)' : ''}` });
+              st.goals[g.tab] = { day, job: '', title, at: iso(), ...(last?.result ? { result: last.result } : {}), ...(item ? { item, same } : {}) };
+              st.launches.push({ at: iso(), run: root, job: '', engine: 'claude', depth: 0, title, goal: g.tab });
+              await done({ act: 'to-approval', run: root, approval: a.id, goal: g.tab, why: `목표 실행 ${g.tab}: ${words} → 정하실 일${a.batched ? ' (묶음)' : ''}` });
               return true;
             }
             const alerts = g.alerts.filter((a) => a.level !== 'info').length;
-            await launchStep({ r: { id: root, statusKind: 'none' }, title, brief, cwd: null, loop: { root, depth: 0, from: root }, act: 'launched', note: `${exec ? `목표 실행 ${g.tab} (같은 항목 ${same}회째)` : `목표 점검 ${g.tab}`}${alerts ? ` · 열린 알림 ${alerts}건` : ''}`, goal: g.tab, goalItem: { item, same } });
+            const what = pick ? `${pick.item.text.slice(0, 50)}${pick.skipped ? ` (오너 항목 ${pick.skipped}개 건너뜀)` : ''}` : '다음 한 걸음 만들기';
+            await launchStep({ r: { id: root, statusKind: 'none' }, title, brief, cwd: null, loop: { root, depth: 0, from: root }, act: 'launched', note: `목표 실행 ${g.tab} ${n + 1}/${GOAL_PER_TAB_DAY} · ${what}${same > 1 ? ` · 같은 항목 ${same}회째` : ''}${alerts ? ` · 열린 알림 ${alerts}건` : ''}`, goal: g.tab, goalItem: { item, same: Math.max(same, GOAL_EXEC_AFTER), real: same } });
+            if (out.some((d) => d.act === 'failed')) st.handled[root] = { at: iso(), act: 'failed', tries: (h?.tries ?? 0) + 1 };
             return true;
           }
           return false;
@@ -1169,7 +1212,9 @@ export function createLoop(deps: LoopDeps) {
             const aiMsgRun = isAiMsg(r.root === 'wt' ? r.path : r.cwd);
             // outside ai-msg a job changed live things (units, disks, data) the loop cannot test or undo: its fix only
             // gathers evidence and rewrites the REPORT; a change it still needs goes to 승인함 from inside the run
-            const readOnly = !aiMsgRun;
+            // a goal job or a run that committed made output: its fix finishes that output instead of only rewriting the REPORT
+            const producer = root.startsWith('goal:') || (full?.facts.commits ?? 0) > 0;
+            const readOnly = !aiMsgRun && !producer;
             const lessonText = deps.learn ? await deps.learn.lessonLines().catch(() => '') : '';
             const fixText = full ? fixBrief({ original: original ?? `# ${r.title}`, verdict: full, reportPath: r.path, readOnly }) : `${original ?? `# ${r.title}`}\n\n## 검증에서 돌려보냄\n${v.score}점 — 기준 미달. 이전 REPORT(${r.path}) 를 읽고 부족한 점을 고친다.`;
             const brief = lessonText ? `${fixText}\n\n${lessonText}` : fixText;

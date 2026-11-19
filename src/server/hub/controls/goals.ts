@@ -25,7 +25,7 @@ export const CHECKLIST_SUFFIXES = ['-launch.md', '-live-ready.md'] as const;
 export interface GoalGap extends TabGoal { alerts: TabAlert[]; launch?: GoalLaunch }
 
 /** Tab ids a goal file may name (src/ui/hub/modes.ts). The job itself runs as an 'ops' job in its own folder (read-only). */
-export const GOAL_TABS = ['msg', 'nexus', 'trading', 'video', 'game', 'ops', 'updown', 'quant', 'yapping', 'home', 'blog', 'research', 'stable'] as const;
+export const GOAL_TABS = ['msg', 'nexus', 'trading', 'video', 'game', 'ops', 'updown', 'quant', 'yapping', 'home', 'blog', 'research', 'stable', 'artist'] as const;
 
 export function parseGoal(text: string, file: string): TabGoal | null {
   const val = (k: string) => [...text.matchAll(new RegExp(`^\\s*[-*]?\\s*${k}\\s*:\\s*(.+?)\\s*$`, 'gm'))].map((m) => m[1]!);
@@ -158,5 +158,123 @@ export function goalExecBrief(g: GoalGap, tilde: (p: string) => string, same: nu
     `**${item.group} · ${item.text}**${item.note ? ` — ${item.note}` : ''}`, '',
     ...actions,
   ].join('\n');
+  return { title, brief, actions: actions.join('\n') };
+}
+
+/* ───────── 산출물 루프 (2026-11-20, 오너: "실제로 뭘 만들고 결과물을 내놓고 … 돈 벌 준비를 해야지") ───────── */
+
+/** The goal file's own to-do list: `## 루프가 할 일` (a plain `- 항목` there is open too, like `- [ ] 항목`). */
+export const LOOP_TODO_HEAD = '루프가 할 일';
+export function loopTodo(markdown: string): LaunchItem[] {
+  const items: LaunchItem[] = [];
+  let inside = false;
+  for (const raw of markdown.split(/\r?\n/)) {
+    const h = /^\s*##\s+(.+?)\s*$/.exec(raw);
+    if (h) { inside = h[1]!.trim() === LOOP_TODO_HEAD; continue; }
+    if (!inside) continue;
+    const m = /^\s*[-*]\s*(?:\[([ xX])\]\s*)?(.+?)\s*$/.exec(raw);
+    if (!m) continue;
+    const owner = /^\[오너\]/.test(m[2]!) || /\(오너\)\s*$/.test(m[2]!);
+    const [text, ...rest] = m[2]!.replace(/^\[오너\]\s*/, '').split(/\s+—\s+/);
+    if (!text) continue;
+    items.push({ group: LOOP_TODO_HEAD, text: text.slice(0, 160), note: rest.length ? rest.join(' — ').slice(0, 240) : null, done: !!m[1] && m[1] !== ' ', owner });
+  }
+  return items;
+}
+
+/**
+ * Tabs whose product is someone else's (stable: 페이백레퍼럴 owns the launch, stable.md says the loop does no product work)
+ * or on hold: the loop makes no goal jobs for them.
+ */
+export const LOOP_SKIP_TABS = new Set(['stable', 'updown']);
+
+/**
+ * Closest to money and a live launch first (owner, 2026-11-20): blog (애드포스트·조회수), video (쇼츠 생산·업로드 준비),
+ * game (real builds), artist (발매 준비), nexus (paper analysis only), then the rest; MSG UI polish last.
+ */
+export const GOAL_PRIORITY = ['blog', 'video', 'game', 'artist', 'nexus', 'yapping', 'research', 'quant', 'trading', 'ops', 'home', 'msg'] as const;
+export const goalRank = (tab: string): number => { const i = (GOAL_PRIORITY as readonly string[]).indexOf(tab); return i < 0 ? GOAL_PRIORITY.length : i; };
+
+/**
+ * An item the loop may not do itself: marked `[오너]` / `(오너)`, or its own words ask for a trading control, a key, a
+ * deploy/payment/public release (forbiddenAsk, `ask`). It stays in the file for the owner; the loop takes the next one.
+ */
+export function ownerItem(i: LaunchItem, ask: (text: string) => string | null): boolean {
+  if (i.owner || /\(오너\)\s*$/.test(i.text) || /\(오너\)\s*$/.test(i.note ?? '')) return true;
+  return !!ask(`${i.text}${i.note ? ` — ${i.note}` : ''}`);
+}
+
+export interface GoalPick { item: LaunchItem; file: string; done: number; total: number; skipped: number }
+
+/**
+ * The item this tab's next goal job does: the goal file's `## 루프가 할 일` first, then the tab's checklist (never
+ * stable-launch.md), the first open one that is not the owner's and not `busy` (an item a running job already holds).
+ * Null = nothing open the loop may take: the job then picks the next step itself (goalWorkBrief).
+ */
+export async function pickGoalItem(g: TabGoal & { launch?: GoalLaunch }, ask: (text: string) => string | null, busy: (key: string) => boolean = () => false): Promise<GoalPick | null> {
+  const lists: { file: string; items: LaunchItem[] }[] = [];
+  const own = await fs.readFile(g.file, 'utf8').catch(() => '');
+  lists.push({ file: g.file, items: loopTodo(own) });
+  if (g.launch && !/stable-launch\.md$/.test(g.launch.file)) {
+    const t = await fs.readFile(g.launch.file, 'utf8').catch(() => '');
+    lists.push({ file: g.launch.file, items: parseLaunch(t).items });
+  }
+  let skipped = 0;
+  for (const l of lists) {
+    for (const i of l.items) {
+      if (i.done) continue;
+      if (ownerItem(i, ask)) { skipped++; continue; }
+      if (busy(`${path.basename(l.file)}:${i.text}`)) continue;
+      return { item: i, file: l.file, done: l.items.filter((x) => x.done).length, total: l.items.length, skipped };
+    }
+  }
+  return null;
+}
+export const pickKey = (p: GoalPick): string => `${path.basename(p.file)}:${p.item.text}`.slice(0, 200);
+
+/** `결과:` from a goal job's REPORT: the one easy Korean line the overview shows ("블로그: 글 18편 조회수 수집 시작, 어제 합계 N회"). */
+export function goalResultLine(report: string): string | null {
+  return /^\s*[-*]?\s*\**결과\**\s*[:：]\s*(.+?)\s*$/m.exec(report)?.[1]?.replace(/\*\*|`/g, '').trim().slice(0, 160) || null;
+}
+
+/**
+ * The goal job (always a work job now, never a read-only check): it does one item and leaves something to show — a
+ * file, a commit, a measured number. With no open item it chooses the next step closest to revenue or a launch, writes
+ * it under `## 루프가 할 일` as `- [ ] 항목 — 완료 조건`, and does it in the same run. `actions` is what the risk check
+ * reads (fixed text plus the item): the owner's goal lines are quoted, not instructions.
+ */
+export function goalWorkBrief(g: GoalGap, pick: GoalPick | null, tilde: (p: string) => string, o: { recentNext?: string[]; label?: string } = {}): { title: string; brief: string; actions: string } {
+  const name = o.label ?? g.tab;
+  const title = (pick ? `목표 실행: ${name} — ${pick.item.text}` : `목표 실행: ${name} — 돈에 가장 가까운 다음 한 걸음`).slice(0, 110);
+  const where = tilde(g.file);
+  const doItem = pick ? [
+    `1. 이번 항목: **${pick.item.text}**${pick.item.note ? ` — ${pick.item.note}` : ''} (${tilde(pick.file)}). 완료 조건대로 끝낸다.`,
+  ] : [
+    `1. 열린 항목이 없다. 아래 목표·최근 제안·파이프라인을 보고 매출에 가장 가까운 다음 한 걸음 하나를 고른다 (우선: 블로그 애드포스트 준비·조회수 수집, 쇼츠 자동 생산·업로드 준비 패키지, 게임 실제 빌드, 발매 준비 자료, nexus 페이퍼·비실전 분석. MSG 화면 다듬기는 맨 끝).`,
+    `   ${where} 의 \`## ${LOOP_TODO_HEAD}\` 아래(없으면 파일 끝에 그 제목을 만든다)에 \`- [ ] <항목> — <완료 조건: 측정 가능한 산출물>\` 한 줄로 적고, 이 실행에서 바로 한다. \`목표:\` 줄과 다른 사람이 쓴 줄은 고치지 않는다(지어내지 않는다).`,
+    '   오너만 할 수 있는 것(실전 거래·주문·키·입금·결제·코인 올리기·공개 발행·계정 가입)은 `- [ ] [오너] <항목>` 으로만 적고 `msg-approve request` 로 카드를 올린 뒤, 루프가 할 수 있는 다른 한 걸음을 고른다.',
+  ];
+  const actions = [
+    '## 할 일 (산출물 작업 — 읽기만 하고 끝내지 않는다)',
+    ...doItem,
+    '2. 눈에 보이는 결과를 남긴다: 새 파일(문서·데이터·빌드·패키지), 커밋, 또는 측정 숫자(조회수·건수·점수). 이 잡 폴더의 `out/` 아래나 그 제품 폴더에 쓴다. 검증 명령은 `msg-evidence <이름> -- <명령>` 으로 돌려 evidence/ 에 남긴다(명령줄·종료 코드·끝줄이 자동 기록된다).',
+    `3. 끝나면 그 항목 줄을 \`- [x] <항목> — <완료 조건> → 결과: <산출물 경로>\` 로 바꾼다. 다른 항목은 건드리지 않는다.`,
+    '4. 산출물이 하나도 없으면 DONE 이 아니다: `STATUS: BLOCKED: <무엇이 막았나>` 로 닫는다. "읽기 전용 조사 완료" 로 DONE 하지 않는다.', '',
+    '## REPORT 형식 (이 줄들을 그대로 쓴다)',
+    `- \`결과: ${name}: <쉬운 한국어 한 줄, 숫자 포함 — 예: 글 18편 조회수 수집 시작, 어제 합계 412회>\``,
+    '- `산출물: <경로>` (파일·폴더마다 한 줄, 커밋이면 `산출물: <해시> (<레포>)`)',
+    '- `현재: <이 항목의 결과 한 줄>`', '- `다음: <다음 한 걸음 제목 한 줄>`',
+    '- `## 다음 단계` 아래 1~3줄.', '',
+    '금지: 실전 거래·주문·포지션 변경, 키·토큰 사용이나 출력, 입금·이체, 결제, 코인 배포, 공개 출시(유튜브 공개·가입·결제), ledger 수정, 파일 삭제, 서비스 재시작, push 는 하지 않는다. 필요하면 msg-approve request 로 올린다.',
+  ];
+  const brief = [
+    `# ${title}`, '',
+    `자가 개선 루프가 탭 목표(${where})에서 만든 산출물 작업입니다. 조사·제안만 하고 끝내지 않고, 결과물을 하나 만들어 남깁니다.`, '',
+    '## 목표 (오너 문서 그대로)', ...g.goals.map((x) => `- ${x}`), g.source ? `출처: ${g.source}` : '', g.where ? `현재 값 보는 곳: ${g.where}` : '', '',
+    '## 지금 열린 알림 (허브 기준)', ...(g.alerts.length ? g.alerts.map((a) => `- [${a.level}] ${a.text}`) : ['- 없음']), '',
+    ...(pick ? [`## 이번 항목 (${tilde(pick.file)}, ${pick.done}/${pick.total} 완료${pick.skipped ? `, 오너 몫이라 건너뛴 항목 ${pick.skipped}개` : ''})`, `**${pick.item.group} · ${pick.item.text}**${pick.item.note ? ` — ${pick.item.note}` : ''}`, ''] : []),
+    ...(o.recentNext?.length ? ['## 최근 보고서의 다음 제안 (참고)', ...o.recentNext.map((x) => `- ${x}`), ''] : []),
+    ...actions,
+  ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
   return { title, brief, actions: actions.join('\n') };
 }
