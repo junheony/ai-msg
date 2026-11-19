@@ -136,3 +136,44 @@ describe('sidebar / tab bar rings', () => {
     expect(liveOf('quant', 1000 + FRESH_MS + 1).work).toBe(0);
   });
 });
+
+// X 팁 2026-11-19 (AG-UI human-in-the-loop pause): a run stopped for the owner's answer says so on the rail, and opens the card
+describe('LiveRail > 내 답 기다리는 중', () => {
+  const now = Date.parse(T);
+  const ask = { cardId: '20261118T215039Z-cheon-lsk', since: new Date(now - 42 * 60_000).toISOString() };
+
+  it('the waiting run outranks a newer one of the same bot; the cell shows the pause in place of its line and opens the card', () => {
+    const modes = HUB_MODE_IDS.map((id) => mode(id));
+    const moving = [{ ...mv('quant', '천억 측정'), wait: ask }, mv('quant', '더 새 작업', '2026-11-16T03:05:00Z'), mv('msg', '메뉴 정리')];
+    const { live, idle } = liveBotsOf(botsOf(modes, moving, []), modes, moving);
+    const q = live.find((b) => b.id === 'quant')!;
+    expect(q.ask).toEqual(ask);
+    expect(live.find((b) => b.id === 'msg')!.ask).toBeNull();
+    const opened: string[] = [];
+    render(<LiveRail live={live} idle={idle} now={now} onWait={(id) => opened.push(id)} />);
+    const rail = screen.getByTestId('hud-live-bots');
+    const cell = rail.querySelector('[data-bot="quant"]')!;
+    const btn = within(cell as HTMLElement).getByRole('button');
+    expect(btn.textContent).toBe('내 답 기다리는 중 · 42분째');
+    expect(cell.querySelector('.bot-line')).toBeNull(); // one line, not two
+    fireEvent.click(btn);
+    expect(opened).toEqual([ask.cardId]);
+    // the other bots read as before
+    expect(rail.querySelector('[data-bot="msg"] .bot-line')!.textContent).toBe('메뉴 정리');
+    // 390's folded line carries the same button once (CSS shows it only there)
+    expect(screen.getAllByTestId('hud-wait')).toHaveLength(2);
+  });
+
+  it('no link, no chip: without a card or without a way to open it, the line stays the run\'s', () => {
+    const modes = HUB_MODE_IDS.map((id) => mode(id));
+    const moving = [mv('quant', '천억 측정')];
+    const { live, idle } = liveBotsOf(botsOf(modes, moving, []), modes, moving);
+    render(<LiveRail live={live} idle={idle} now={now} onWait={() => {}} />);
+    expect(screen.queryByTestId('hud-wait')).toBeNull();
+    cleanup();
+    const asked = liveBotsOf(botsOf(modes, [{ ...moving[0]!, wait: ask }], []), modes, [{ ...moving[0]!, wait: ask }]);
+    render(<LiveRail live={asked.live} idle={asked.idle} now={now} />);
+    expect(screen.queryByTestId('hud-wait')).toBeNull();
+    expect(screen.getByTestId('hud-live-bots').querySelector('[data-bot="quant"] .bot-line')!.textContent).toBe('천억 측정');
+  });
+});

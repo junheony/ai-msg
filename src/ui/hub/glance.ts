@@ -167,9 +167,23 @@ export function cardJobOf(a: Pick<ApprovalItem, 'from' | 'key'>): string | null 
   return a.from && a.from !== 'msg-autopilot' ? a.from : null;
 }
 
+/**
+ * 내 답 기다리는 중 (X 팁 2026-11-19, https://x.com/hsianghui/status/2122738986988773761 AG-UI "human-in-the-loop pause"):
+ * the open card a job stopped for — named by the card itself (`cardJobOf`, exact), the longest-waiting one when several.
+ */
+export interface FlowWait { cardId: string; since: string }
+
+/** 「내 답 기다리는 중 · 12분째」: how long the card has waited, in the coarsest whole unit (분 · 시간 · 일). */
+export function waitWordOf(w: FlowWait, now: number): string {
+  const min = Math.max(0, Math.floor((now - Date.parse(w.since)) / 60_000));
+  if (!Number.isFinite(min)) return '내 답 기다리는 중';
+  const n = min < 60 ? `${min}분째` : min < 1440 ? `${Math.floor(min / 60)}시간째` : `${Math.floor(min / 1440)}일째`;
+  return `내 답 기다리는 중 · ${n}`;
+}
+
 /** `mode`: the hub bot the run belongs to (shared/run-hub-mode.ts) — its ring spins while this row moves; null = no bot. */
 /** `look`: the bot of the `who` label (its glyph), so a picture never names another bot than the words do. */
-export interface FlowRow { key: string; runId: string; who: string; mode: HubModeId | null; look: HubModeId | null; text: string; movedAt: string | null; stalled: boolean; act: 'rerun' | 'stop' | null; pids: number[]; /** a worker is alive right now (not just a log that moved lately): only this spins a bot ring */ live: boolean; chip?: FlowChip | null }
+export interface FlowRow { key: string; runId: string; who: string; mode: HubModeId | null; look: HubModeId | null; text: string; movedAt: string | null; stalled: boolean; act: 'rerun' | 'stop' | null; pids: number[]; /** a worker is alive right now (not just a log that moved lately): only this spins a bot ring */ live: boolean; chip?: FlowChip | null; /** set with chip 승인 기다림 */ wait?: FlowWait | null }
 
 /** The area a run reads under: its tab, else the bot that ran it, else just 작업 (never 기타). */
 const whoOf = (r: RunItem): string => modeLabel(runMode(r)) || srcOf(r) || '작업';
@@ -181,11 +195,18 @@ const movedOf = (r: RunItem): number => { const t = Date.parse(r.movedAt ?? r.up
  * a live PID whose log stopped (stop it first), or a job of the last day that died without a report (run it again).
  * `asks`: the open 정하실 일 cards (and 보류) — a row whose job one of them names reads 「승인 기다림」.
  */
-export function flowOf(runs: RunItem[] | null, now: number, asks: readonly Pick<ApprovalItem, 'from' | 'key'>[] = []): { moving: FlowRow[]; stalled: FlowRow[] } {
+export function flowOf(runs: RunItem[] | null, now: number, asks: readonly (Pick<ApprovalItem, 'from' | 'key'> & Partial<Pick<ApprovalItem, 'id' | 'createdAt'>>)[] = []): { moving: FlowRow[]; stalled: FlowRow[] } {
   const moving: FlowRow[] = [], stalled: FlowRow[] = [];
   const rs = runs ?? [];
-  // the run ids the owner's cards name: a card from job folder `x` is run `jobs:x`, exactly
-  const waiting = new Set(asks.flatMap((a) => { const j = cardJobOf(a); return j ? [`jobs:${j}`] : []; }));
+  // the run ids the owner's cards name: a card from job folder `x` is run `jobs:x`, exactly — and the card it waits on
+  const waiting = new Map<string, FlowWait | null>();
+  for (const a of asks) {
+    const j = cardJobOf(a);
+    if (!j) continue;
+    const prev = waiting.get(`jobs:${j}`);
+    const w = a.id && a.createdAt && Number.isFinite(Date.parse(a.createdAt)) ? { cardId: a.id, since: a.createdAt } : null;
+    if (!waiting.has(`jobs:${j}`) || (w && (!prev || w.since < prev.since))) waiting.set(`jobs:${j}`, w ?? prev ?? null);
+  }
   for (const r of rs) {
     const moved = movedOf(r);
     const quiet = now - moved > STALL_MS;
@@ -199,6 +220,7 @@ export function flowOf(runs: RunItem[] | null, now: number, asks: readonly Pick<
     const row = (st: boolean, act: FlowRow['act']): FlowRow => ({
       key: r.id, runId: r.id, who: whoOf(r), mode: hubModeOfRun(r), look: hubModeOf(runMode(r)), text: runText(r), movedAt: moved ? new Date(moved).toISOString() : null, stalled: st, act: r.locked ? null : act,
       pids: r.pids.filter((p) => p.alive && p.stoppable !== false).map((p) => p.pid), live: isLive(r), chip: chipOf(st),
+      wait: chipOf(st) === '승인 기다림' ? waiting.get(r.id) ?? null : null,
     });
     if ((isLive(r) || r.working) && !quiet && r.stalled !== 'quiet') { moving.push(row(false, null)); continue; }
     if (r.stalled === 'quiet') { stalled.push(row(true, 'stop')); continue; }

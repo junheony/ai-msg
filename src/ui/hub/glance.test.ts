@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { autoDoneOf, tallyOf } from '../../shared/health-view';
 import type { ApprovalItem, ControlsState, RunItem } from './controls/types';
-import { cardJobOf, firstShareOf, flowOf, glanceHeadline, JUST_MOVED_MS, loopHealthOf, ownerDecisionsOf, resultsOf, STALL_MS, tgSyncOf } from './glance';
+import { cardJobOf, firstShareOf, flowOf, glanceHeadline, JUST_MOVED_MS, loopHealthOf, ownerDecisionsOf, resultsOf, STALL_MS, tgSyncOf, waitWordOf } from './glance';
 
 const T = Date.parse('2026-11-15T05:00:00Z');
 /** What the owner must never read (same as shared/consequence.test.ts): a path, a branch, a slug, a hash, a status code. */
@@ -223,6 +223,29 @@ describe('한눈에 > 진행 줄 칩 (막힘 · 승인 기다림 · 방금 바�
     ], [{ from: 'msg-xtip-20261116', key: 'msg-xtip-20261116-rows' }, { from: 'msg-autopilot', key: 'msg-autopilot:owner:jobs:20261117-2d' }]);
     // the owner's card outranks a fresh log line
     expect(c).toEqual({ 'jobs:msg-xtip-20261116': '승인 기다림', 'jobs:20261117-2d': '승인 기다림', 'jobs:other': null, 'wt:msg-xtip-20261116': null });
+  });
+
+  it('내 답 기다리는 중: the row knows the card it stopped for (exact job match, the longest-waiting card) and how long', () => {
+    const f = flowOf([
+      live({ id: 'jobs:cheon-opt3-20261119', name: 'cheon-opt3-20261119', movedAt: iso(T - 3 * MIN) }),
+      live({ id: 'jobs:cheon-opt3-20261119-b', name: 'cheon-opt3-20261119-b', movedAt: iso(T - 3 * MIN) }),
+      live({ id: 'jobs:other', name: 'other', movedAt: iso(T - 20 * MIN) }),
+    ], T, [
+      { id: 'new', from: 'cheon-opt3-20261119', key: 'a', createdAt: iso(T - 5 * MIN) },
+      { id: 'old', from: 'cheon-opt3-20261119', key: 'b', createdAt: iso(T - 42 * MIN) },
+      // no id or time: still 승인 기다림, but nothing to open and no minutes made up
+      { from: 'cheon-opt3-20261119-b', key: 'c' },
+    ]);
+    const by = Object.fromEntries(f.moving.map((r) => [r.runId, r]));
+    expect(by['jobs:cheon-opt3-20261119']!.wait).toEqual({ cardId: 'old', since: iso(T - 42 * MIN) });
+    expect(by['jobs:cheon-opt3-20261119-b']!.chip).toBe('승인 기다림');
+    expect(by['jobs:cheon-opt3-20261119-b']!.wait).toBeNull();
+    expect(by['jobs:other']!.wait).toBeNull();
+    expect(waitWordOf(by['jobs:cheon-opt3-20261119']!.wait!, T)).toBe('내 답 기다리는 중 · 42분째');
+    expect(waitWordOf({ cardId: 'x', since: iso(T - 150 * MIN) }, T)).toBe('내 답 기다리는 중 · 2시간째');
+    expect(waitWordOf({ cardId: 'x', since: iso(T - 50 * 60 * MIN) }, T)).toBe('내 답 기다리는 중 · 2일째');
+    expect(waitWordOf({ cardId: 'x', since: iso(T) }, T)).toBe('내 답 기다리는 중 · 0분째');
+    expect(waitWordOf({ cardId: 'x', since: iso(T - 42 * MIN) }, T)).not.toMatch(DEV_TEXT);
   });
 
   it('막힘 = quiet after its log hit the usage limit; a job still writing after the limit line is not stuck', () => {

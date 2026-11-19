@@ -10,6 +10,7 @@ import type { OwnerShare } from '../../shared/owner-share';
 import { HubIcon } from './HubIcons';
 import { relTime } from './time';
 import { BOT_LOOK, LIVE_SHOWN, UNDO, type BotView, type LiveBot, type TickRow, type XpRow } from './hud';
+import { waitWordOf } from './glance';
 
 const P: Record<string, string> = {
   lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
@@ -51,12 +52,19 @@ export const LIVE_LINE_BUDGET = 24;
 export const lineMaxOf = (cells: number): number => Math.max(4, Math.min(LIVE_LINE_MAX, Math.floor(LIVE_LINE_BUDGET / Math.max(1, cells))));
 export const clipLine = (t: string, max = LIVE_LINE_MAX) => ([...t].length > max ? `${[...t].slice(0, max).join('').trimEnd()}…` : t);
 
-function LiveCell({ b, clip }: { b: LiveBot; clip: number | null }) {
+/** 내 답 기다리는 중 · N분째: a button to the card the run stopped for (in place of its line, never a second line). */
+function WaitChip({ ask, now, onWait, line }: { ask: NonNullable<LiveBot['ask']>; now: number; onWait: (cardId: string) => void; line?: string }) {
+  const word = waitWordOf(ask, now);
+  return <button type="button" className="hud-wait" data-testid="hud-wait" data-card={ask.cardId} title={line ? `${line} — 승인 카드로 가기` : '승인 카드로 가기'} onClick={() => onWait(ask.cardId)}>{word}</button>;
+}
+
+function LiveCell({ b, clip, now, onWait }: { b: LiveBot; clip: number | null; now: number; onWait: ((cardId: string) => void) | null }) {
   const look = BOT_LOOK[b.id];
+  const ask = onWait && b.ask ? b.ask : null;
   return (
-    <li className={`hud-bot s-${b.state}`} data-bot={b.id} data-ring={b.state} title={`${look.label} · ${RING_WORD[b.state]} · ${b.line}`}>
+    <li className={`hud-bot s-${b.state}${ask ? ' asks' : ''}`} data-bot={b.id} data-ring={b.state} title={`${look.label} · ${RING_WORD[b.state]} · ${ask ? waitWordOf(ask, now) : b.line}`}>
       <span className="av" role="img" aria-label={`${look.label} ${RING_WORD[b.state]}`}><span className="av-core" style={{ color: `var(--hud-bot-${b.id})` }}><HubIcon name={look.icon} size={16} /></span><i className="ring" /></span>
-      <span className="bot-txt"><span className="bot-name">{look.label}</span><span className="bot-line">{clip ? clipLine(b.line, clip) : b.line}</span></span>
+      <span className="bot-txt"><span className="bot-name">{look.label}</span>{ask ? <WaitChip ask={ask} now={now} onWait={onWait!} line={b.line} /> : <span className="bot-line">{clip ? clipLine(b.line, clip) : b.line}</span>}</span>
     </li>
   );
 }
@@ -66,7 +74,7 @@ function LiveCell({ b, clip }: { b: LiveBot; clip: number | null }) {
  * bots at work or needing a look, worst first, four at most, then a 「+N 대기」 chip for the resting ones. Nobody working =
  * no rail. 390 folds it to one 48px line that opens a sheet with every working bot.
  */
-export function LiveRail({ live, idle }: { live: LiveBot[]; idle: number }) {
+export function LiveRail({ live, idle, now = Date.now(), onWait = null }: { live: LiveBot[]; idle: number; now?: number; onWait?: ((cardId: string) => void) | null }) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -79,10 +87,11 @@ export function LiveRail({ live, idle }: { live: LiveBot[]; idle: number }) {
   }, [open]);
   if (!live.length) return null;
   const shown = live.slice(0, LIVE_SHOWN), more = live.length - shown.length;
+  const waited = live.filter((b) => b.ask).sort((x, y) => x.ask!.since.localeCompare(y.ask!.since))[0];
   return (
     <section className="hud-live" data-testid="hud-live" aria-label="지금 일하는 봇">
       <ul className="hud-bots" data-testid="hud-live-bots">
-        {shown.map((b) => <LiveCell key={b.id} b={b} clip={lineMaxOf(shown.length)} />)}
+        {shown.map((b) => <LiveCell key={b.id} b={b} clip={lineMaxOf(shown.length)} now={now} onWait={onWait} />)}
       </ul>
       {(more > 0 || idle > 0) && (
         <span className="hud-live-chips">
@@ -90,6 +99,8 @@ export function LiveRail({ live, idle }: { live: LiveBot[]; idle: number }) {
           {idle > 0 && <span className="hud-live-chip idle" data-testid="hud-live-idle">+{idle} 대기</span>}
         </span>
       )}
+      {/* 390: the rail folds to one line, so the longest pause gets its own button under it (1440: in its cell) */}
+      {onWait && waited && <span className="hud-live-wait"><WaitChip ask={waited.ask!} now={now} onWait={onWait} line={`${BOT_LOOK[waited.id].label} · ${waited.line}`} /></span>}
       <button ref={opener} type="button" className="hud-live-sum" data-testid="hud-live-sum" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
         <span>일하는 봇 <b className="num">{live.length}</b>{idle > 0 && <> · 대기 <b className="num">{idle}</b></>}</span><Ic n="chev" />
       </button>
@@ -99,7 +110,7 @@ export function LiveRail({ live, idle }: { live: LiveBot[]; idle: number }) {
           <div className="sheet-back" aria-hidden="true" onClick={() => setOpen(false)} />
           <div className="sheet-box" role="dialog" aria-modal="true" aria-labelledby="hud-live-h">
             <p className="sheet-h"><span id="hud-live-h">지금 일하는 봇 <b className="num">{live.length}</b></span><button ref={close} type="button" className="icon-btn" aria-label="닫기" onClick={() => setOpen(false)}><Ic n="x" /></button></p>
-            <ul className="sheet-list">{live.map((b) => <LiveCell key={b.id} b={b} clip={null} />)}</ul>
+            <ul className="sheet-list">{live.map((b) => <LiveCell key={b.id} b={b} clip={null} now={now} onWait={onWait && ((id) => { setOpen(false); onWait(id); })} />)}</ul>
             {idle > 0 && <p className="sheet-idle">쉬는 봇 {idle}곳</p>}
           </div>
         </div>,

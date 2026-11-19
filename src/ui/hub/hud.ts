@@ -6,7 +6,7 @@
 import { HUB_MODE_IDS, type HubMode, type HubModeId } from '../../shared/hub-types';
 import type { OwnerShare } from '../../shared/owner-share';
 import { buttonsOf } from '../../shared/decide-rule';
-import type { FlowRow, OwnerDecide, ResultGroup, ResultRow } from './glance';
+import type { FlowRow, FlowWait, OwnerDecide, ResultGroup, ResultRow } from './glance';
 import type { HubIconName } from './modes';
 
 /* ───────── 봇 레일 ───────── */
@@ -58,21 +58,23 @@ export const LIVE_SHOWN = 4;
 const LIVE_ORDER: Readonly<Record<RingState, number>> = { down: 0, wait: 1, work: 2, warn: 3, ok: 9, hold: 9 };
 export const isLive = (s: RingState): boolean => LIVE_ORDER[s] < 9;
 
-export interface LiveBot extends BotView { line: string; runId: string | null }
+/** `ask`: its run stopped for the owner's answer on this card (glance.ts flowOf → wait) — the cell says so and opens it. */
+export interface LiveBot extends BotView { line: string; runId: string | null; ask?: FlowWait | null }
 
 /**
  * The working bots, worst first (장애 → 정하실 일 → 작업 중 → 주의, hub order inside each), and how many rest. `line` is what
  * it is doing, from real rows only: the newest moving run's text, 결정 기다림, the first alert — never made up.
  */
-export function liveBotsOf(bots: readonly BotView[], modes: readonly Pick<HubMode, 'id' | 'alerts'>[], moving: readonly Pick<FlowRow, 'mode' | 'text' | 'movedAt' | 'runId'>[], say: (t: string, id: HubModeId) => string | null = (t) => t): { live: LiveBot[]; idle: number } {
+export function liveBotsOf(bots: readonly BotView[], modes: readonly Pick<HubMode, 'id' | 'alerts'>[], moving: readonly (Pick<FlowRow, 'mode' | 'text' | 'movedAt' | 'runId'> & Pick<Partial<FlowRow>, 'wait'>)[], say: (t: string, id: HubModeId) => string | null = (t) => t): { live: LiveBot[]; idle: number } {
   const live = bots.filter((b) => isLive(b.state)).map((b): LiveBot => {
-    const run = moving.filter((r) => r.mode === b.id).sort((x, y) => (y.movedAt ?? '').localeCompare(x.movedAt ?? ''))[0];
+    // a run stopped for the owner's answer goes first: that pause is what the cell must show (AG-UI human-in-the-loop)
+    const run = moving.filter((r) => r.mode === b.id).sort((x, y) => Number(!!y.wait) - Number(!!x.wait) || (y.movedAt ?? '').localeCompare(x.movedAt ?? ''))[0];
     const alert = modes.find((m) => m.id === b.id)?.alerts?.[0]?.text;
     // a waiting bot says so in two words: the 정하실 일 count is the headline's, not repeated here
     const line = run && b.state !== 'down' ? run.text
       : b.state === 'wait' ? '결정 기다림'
         : (alert && say(alert, b.id)) || (b.state === 'down' ? '멈춰 있어요' : '살펴볼 게 있어요');
-    return { ...b, line, runId: run?.runId ?? null };
+    return { ...b, line, runId: run?.runId ?? null, ask: run && b.state !== 'down' ? run.wait ?? null : null };
   });
   live.sort((a, b) => LIVE_ORDER[a.state] - LIVE_ORDER[b.state] || HUB_MODE_IDS.indexOf(a.id) - HUB_MODE_IDS.indexOf(b.id));
   return { live, idle: bots.length - live.length };
