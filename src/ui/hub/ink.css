@@ -26,6 +26,7 @@
   --gx-surface: #121821; --gx-edge: rgba(232, 237, 243, .08); --gx-shadow: none; --gx-on-fill: #0c1117; --gx-tick: #e8edf3;
   --gx-xp-a: #5c9dff; --gx-xp-b: #8dbbff; --gx-celebrate: #3fbf87; --gx-ring-glow: rgba(92, 157, 255, .35); --gx-slot: rgba(232, 237, 243, .07);
   --bubble: #19212c; --code-bg: #080b10; --code-fg: #dfe6ee;
+  --log-raw: #686f7d; /* 원문 로그(접힌 자세히 안) 글자 — 디자이너 지정 2026-11-20 */
   --btn-primary-bg: #5c9dff; --btn-primary-fg: #06101f;
   --sheet-edge: rgba(232, 237, 243, .07);
   --sheet-cast: 0 0 0 1px var(--sheet-edge), 0 40px 90px -50px rgb(0 0 0 / .95);

@@ -27,9 +27,12 @@ describe('루프 기록 쉬운 요약 (loopSummary)', () => {
     expect(findDevText(s)).toEqual([]);
     expect(s).not.toMatch(/evidence|PATH|\.txt|T\d\d:\d\d|msg-|alert|~\//);
   });
-  it('never makes up a reason: an unknown complaint gives the verdict only', () => {
+  it('never makes up a reason: an unknown complaint says the gap to 70 from the score itself', () => {
     expect(reasonOf('zzz')).toBeNull();
-    expect(loopSummary({ act: 'graded', why: '무언가 이상함', score: 50, learned: 0 })).toBe('기준 70점에 못 미쳤어요.');
+    expect(loopSummary({ act: 'graded', why: '무언가 이상함', score: 50, learned: 0 })).toBe('기준 70점에 20점 모자랐어요. 지적 내용은 자세히에 있어요.');
+    expect(loopSummary({ act: 'graded', why: '무언가 이상함', score: 76, learned: 2 })).toBe('통과했어요. 기준보다 6점 높았어요. 교훈 2건을 남겼어요.');
+    expect(loopSummary({ act: 'graded', why: '무언가 이상함', score: 70 })).toBe('기준 점수 그대로 통과했어요.');
+    expect(loopSummary({ act: 'graded', why: '오너가 새 코드로 다시 채점: 무언가', score: 8 })).toBe('오너가 다시 채점했어요. 기준 70점에 62점 모자랐어요. 지적 내용은 자세히에 있어요.');
   });
   it('does not misread a passing mention as the complaint (비밀값 오탐 · 형식은 갖춤)', () => {
     expect(reasonOf('증거 부족: 승인 대기 48건과 비밀값 오탐 24건을 원인별로 나눴다고 적었지만 분류 결과가 아니라 개수 나열에 그친다')).toBe('보고서 숫자를 근거 파일에서 확인할 수 없었어요.');

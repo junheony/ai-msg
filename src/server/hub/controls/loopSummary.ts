@@ -43,10 +43,19 @@ export function loopSummary(l: LoopLine): string {
   const learned = typeof l.learned === 'number' && l.learned > 0 ? ` 교훈 ${l.learned}건을 남겼어요.` : '';
   if (l.act === 'graded') {
     const reason = reasonOf(why);
-    const head = isRegrade(why) ? '오너가 다시 채점했어요.'
-      : typeof l.score !== 'number' ? '채점했어요.'
-      : l.score >= PASS_SCORE ? '통과했어요.' : `기준 ${PASS_SCORE}점에 못 미쳤어요.`;
-    const tail = reason ? (typeof l.score === 'number' && l.score >= PASS_SCORE ? ` 남은 지적: ${reason}` : ` ${reason}`) : '';
+    const s = typeof l.score === 'number' ? l.score : null;
+    const re = isRegrade(why) ? '오너가 다시 채점했어요. ' : '';
+    if (!reason) {
+      // 지적이 문장표에 없으면 이유를 지어내지 않고 줄의 점수로 (기준과의 차이) — 지적 원문은 자세히에
+      if (s === null) return `${re || '채점했어요.'}${learned}`.trim();
+      const by = s >= PASS_SCORE ? (s === PASS_SCORE ? '기준 점수 그대로 통과했어요.' : `통과했어요. 기준보다 ${s - PASS_SCORE}점 높았어요.`)
+        : `기준 ${PASS_SCORE}점에 ${PASS_SCORE - s}점 모자랐어요. 지적 내용은 자세히에 있어요.`;
+      return `${re}${by}${learned}`;
+    }
+    const head = re ? re.trim()
+      : s === null ? '채점했어요.'
+      : s >= PASS_SCORE ? '통과했어요.' : `기준 ${PASS_SCORE}점에 못 미쳤어요.`;
+    const tail = s !== null && s >= PASS_SCORE ? ` 남은 지적: ${reason}` : ` ${reason}`;
     return `${head}${tail}${learned}`;
   }
   if (l.act === 'sent-back') {
