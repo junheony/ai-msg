@@ -159,7 +159,7 @@ export function nextOf(report: string | null): string | null {
   for (const l of lines.slice(at + 1, at + 15)) {
     if (/^#{1,4}\s/.test(l)) break;
     const t = plain(l.replace(/^\s*(?:[-*]|\d+\.)\s+/, ''));
-    if (t && t.length >= 8 && hangul(t) >= 6 && !/^(?:완료|DONE)\b/i.test(t)) return firstSentence(t, 140); // an English line with a word or two of Korean, or a 'done' stamp is not a next step the owner can read
+    if (t && t.length >= 8 && hangul(t) >= 6 && !/^(?:완료|DONE)(?![\w가-힣])/i.test(t)) return firstSentence(t, 140); // an English line with a word or two of Korean, or a 'done' stamp is not a next step the owner can read
   }
   return null;
 }
