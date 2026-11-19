@@ -12,12 +12,15 @@
 //
 // Writes <out>/violations.json ({ rule, tab, viewport, selector, measured, expected, message }[]), <out>/warnings.json
 // (tabular-nums, not failing), <out>/design-lint.md (readable list) and <out>/tabs.json (which tabs opened, which did not and why).
-// Exit 0 = no violations, 1 = violations (0 with DESIGN_LINT_REPORT_ONLY=1), 2 = could not run.
+// Exit 0 = no violations, 1 = violations (--sweep: only new ones outside the baseline; 0 with DESIGN_LINT_REPORT_ONLY=1), 2 = could not run.
 //
 // --sweep (`npm run test:design:sweep`, 2026-11-19): the 좁은 칸 전수 검사 — every tab at 390 / 1024 / 1280 / 1440 with every
 // fold (<details>) open, judged by layout-sweep.ts (narrow-tall · short-lines · half-empty) plus sideways overflow and the 12px
 // floor. Writes <out>/sweep.json and, for each screen with a finding, <out>/shots/<tab>-<width>.png with the hits outlined.
 // A tab with almost no text is listed as 검사 못 함 (no data), never as a pass. Heavy: once a day and at a job's end.
+// Baseline (2026-11-20): findings already known are frozen in scripts/design-sweep-baseline.json; the sweep exits 1 only on a
+// finding outside it (sweepKey in layout-sweep.ts) and lists the frozen ones that went away. `--update-baseline` rewrites the
+// file from this run (for the tabs it ran — the others are kept). `--baseline <file>` points elsewhere.
 import fs from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import http from 'node:http';
@@ -27,7 +30,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cookieValueFor, COOKIE_NAME } from '../src/server/auth';
 import { COLLECT_LINES, COLLECT_PAGE, type PageSnapshot, type ScreenLine } from '../src/server/hub/controls/screen-check';
-import { COLLECT_LAYOUT, SWEEP_RULES, judgeLayout, marksOf, type LayoutSnapshot } from '../src/server/hub/controls/layout-sweep';
+import { COLLECT_LAYOUT, SWEEP_RULES, againstBaseline, judgeLayout, marksOf, type LayoutSnapshot } from '../src/server/hub/controls/layout-sweep';
 import { COLLECT_DESIGN, DESIGN_RULES, formatViolations, staticFontViolations, tabularWarnings, tally, judgeDesign, type DesignSnapshot, type Violation, type Warning } from '../src/server/hub/controls/design-lint';
 // @ts-expect-error — plain .mjs, no types
 import { lint as lintFont } from './lint-font-size.mjs';
@@ -52,6 +55,7 @@ const ALL_TABS: [string, string, string][] = [
   ['research', '/?hub=research', ''], ['design', '/?hub=design', ''],
 ];
 const sweep = args.includes('--sweep');
+const baselineFile = path.resolve(vals('baseline')[0] ?? path.join(repo, 'scripts', 'design-sweep-baseline.json'));
 const VPS = sweep
   ? [{ name: '390', width: 390, height: 844 }, { name: '1024', width: 1024, height: 800 }, { name: '1280', width: 1280, height: 800 }, { name: '1440', width: 1440, height: 900 }]
   : [{ name: '390', width: 390, height: 844 }, { name: '1440', width: 1440, height: 900 }];
@@ -217,7 +221,22 @@ if (sweep) {
     ...sweepFound.map((v) => `- [${v.tab} ${v.viewport}] ${label(v.rule)} — ${v.message} · ${v.measured} · \`${v.selector}\`${v.count ? ` ×${v.count}` : ''}`),
   ].join('\n') + '\n');
   console.log(`\n좁은 칸 전수 검사: ${sweepFound.length}건 (${Object.entries(byRule).map(([k, n]) => `${k} ${n}`).join(', ')}) · 검사 못 함 ${notChecked.length} · 결과 ${path.join(out, 'sweep.json')}`);
-  process.exit(sweepFound.length && !reportOnly ? 1 : 0);
+  // the baseline, for the tabs this run covered (a --tabs run neither fails nor forgets the others)
+  const ran = new Set(screens.map((x) => x.tab));
+  const ofRan = (k: string) => ran.has(k.split(' | ')[1] ?? '');
+  const frozen: string[] = await fs.readFile(baselineFile, 'utf8').then((t) => (JSON.parse(t) as { keys: string[] }).keys, () => []);
+  const cmp = againstBaseline(sweepFound, frozen.filter(ofRan));
+  if (args.includes('--update-baseline')) {
+    const keys = [...new Set([...frozen.filter((k) => !ofRan(k)), ...cmp.keys])].sort();
+    await fs.writeFile(baselineFile, JSON.stringify({ at: new Date().toISOString(), note: '좁은 칸 전수 검사 기준선 — 이미 아는 건. 새 건만 실패. 고치면 --update-baseline 으로 줄일 것', total: keys.length, keys }, null, 1) + '\n');
+    console.log(`기준선을 다시 썼어요: ${keys.length}건 → ${baselineFile}`);
+    process.exit(0);
+  }
+  await fs.writeFile(path.join(out, 'sweep-baseline.json'), JSON.stringify({ baseline: baselineFile, fresh: cmp.fresh.map(({ source: _s, ...v }) => v), gone: cmp.gone }, null, 1) + '\n');
+  console.log(`기준선 대비: 새 건 ${cmp.fresh.length} · 사라진 건 ${cmp.gone.length} (기준선 ${frozen.length}건)`);
+  for (const v of cmp.fresh) console.log(`  새 건 [${v.tab} ${v.viewport}] ${label(v.rule)} — ${v.measured} · ${v.selector}`);
+  if (cmp.gone.length) console.log(`  사라진 건은 고쳐진 것 — --update-baseline 으로 기준선을 줄여 주세요`);
+  process.exit(cmp.fresh.length && !reportOnly ? 1 : 0);
 }
 const strip = ({ source: _s, ...v }: Violation) => v;
 await fs.writeFile(path.join(out, 'violations.json'), JSON.stringify(violations.map((v) => ({ ...strip(v), source: v.source })), null, 1) + '\n');
