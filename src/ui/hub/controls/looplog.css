@@ -1,16 +1,15 @@
 /* 영상 탭 루프 기록 (LoopLog.tsx · 디자이너 검수 2026-11-20). The band spans the page sheet (the page's own 48px side
-   padding is given back) up to 1200px, with its own 24px sides — 20px under 1100 so the text column keeps 560px at 1024
-   (942 sheet − 40 − 32 row padding − 304 fixed columns = 566). Rows are one grid: 112 | 80 | minmax(0,1fr) | 112. */
+   padding is given back) up to 1200px, with its own 24px sides. Rows are one grid: 112 | 80 | minmax(0,1fr) | 112; the
+   row's right 16px inset sits inside the 112 score track (same look as padding 12 16) so the text column keeps 560px at
+   1024: 942 sheet − 48 − 16 − 304 = 574 (with the inset outside the grid it would be 558). */
 .ll {
-  /* 디자이너 색 = ink.css 토큰 (#adb7c3 · #1c2633 · #3ecf8e · #ff5c5c · #f5b544 그대로, hover #111821 → frame-raised #121821,
-     원문 #686F7D 는 토큰에 없고 12px 에서 4.5:1 미달이라 faint #8a94a3) */
-  --ll-time: var(--frame-muted); --ll-line: var(--gauge-track); --ll-hover: var(--frame-raised); --ll-raw: var(--faint); --ll-up: var(--gauge-ok); --ll-down: var(--gauge-bad); --ll-warn: var(--gauge-warn);
-  --ll-pad: 24px; /* 디자이너 기준 24 — 1100 미만만 20 (아래), 되돌리려면 그 한 줄을 지움 */
+  /* 디자이너 색 = ink.css 토큰 (#adb7c3 · #1c2633 · #3ecf8e · #ff5c5c · #f5b544 · 원문 #686f7d 그대로, hover #111821 → frame-raised #121821) */
+  --ll-time: var(--frame-muted); --ll-line: var(--gauge-track); --ll-hover: var(--frame-raised); --ll-raw: var(--log-raw); --ll-up: var(--gauge-ok); --ll-down: var(--gauge-bad); --ll-warn: var(--gauge-warn);
+  --ll-pad: 24px;
   box-sizing: border-box; width: auto; max-width: 1200px; min-width: 0;
   margin-inline: max(-48px, calc((100% - 1200px) / 2)); padding: 0 var(--ll-pad);
   border-top: 1px solid var(--ll-line);
 }
-@media (max-width: 1099px) { .ll { --ll-pad: 20px; } }
 
 /* 요약 한 줄 (주인공): 결론 20 · 점수 28/700 + 지난번 대비 칩 · 점수 선 32 높이 · 마지막 실행 */
 .ll-hero { display: grid; gap: 8px; padding: 20px 16px 16px; }
@@ -44,24 +43,29 @@
 .ll-dayh { position: sticky; top: var(--ll-top, 0px); z-index: 1; margin: 0; padding: 8px 16px; font-size: 13px; font-weight: 600; line-height: 18px; color: var(--fg); font-variant-numeric: tabular-nums; background: var(--bg); border-top: 1px solid var(--ll-line); border-bottom: 1px solid var(--ll-line); }
 .ll-dow { margin-left: 4px; font-weight: 500; color: var(--muted); }
 .ll-rows { margin: 0; padding: 0; list-style: none; }
-.ll-row { display: grid; grid-template-columns: 112px 80px minmax(0, 1fr) 112px; grid-template-areas: "time kind body end"; align-items: start; padding: 12px 16px; border-bottom: 1px solid var(--ll-line); }
+.ll-row { display: grid; grid-template-columns: 112px 80px minmax(0, 1fr) 112px; grid-template-areas: "time kind body end"; align-items: start; padding: 12px 0 12px 16px; border-bottom: 1px solid var(--ll-line); }
 .ll-rows > .ll-row:last-child { border-bottom: 0; }
 .ll-row:hover { background: var(--ll-hover); }
 .ll-time { grid-area: time; font-size: 13px; line-height: 22px; color: var(--ll-time); font-variant-numeric: tabular-nums; }
 .ll-kind { grid-area: kind; }
-.ll-body { grid-area: body; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: start; min-width: 0; padding-right: 16px; }
+.ll-body { grid-area: body; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: start; min-width: 0; padding-right: 12px; }
 .ll-body > .ll-raw { grid-column: 1 / -1; }
 .ll-sum { display: -webkit-box; padding-top: 0; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 0; font-size: 14px; line-height: 1.55; color: var(--fg); word-break: keep-all; overflow-wrap: anywhere; }
-.ll-body.open .ll-sum { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.ll-main { min-width: 0; }
+.ll-sum.full { display: block; -webkit-line-clamp: unset; overflow: visible; }
+/* 더보기: 요약이 2줄에서 잘렸을 때만, 요약 바로 밑 */
+.ll-clamp { height: 22px; margin-top: 2px; padding: 0; border: 0; font: inherit; font-size: 12px; font-weight: 600; line-height: 22px; color: var(--accent); background: none; cursor: pointer; }
+.ll-clamp:hover { text-decoration: underline; text-underline-offset: 3px; }
+.ll-clamp:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 4px; }
 .ll-rep { color: var(--muted); font-variant-numeric: tabular-nums; }
-.ll-end { grid-area: end; display: flex; align-items: baseline; justify-content: flex-end; gap: 6px; line-height: 22px; text-align: right; }
+.ll-end { grid-area: end; box-sizing: border-box; padding-right: 16px; display: flex; align-items: baseline; justify-content: flex-end; gap: 6px; line-height: 22px; text-align: right; }
 .ll-pt { font-size: 16px; font-weight: 700; line-height: 22px; color: var(--fg); font-variant-numeric: tabular-nums; }
 .ll-pt > .ll-u { margin-left: 1px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .ll-d { font-size: 13px; font-weight: 600; line-height: 18px; font-variant-numeric: tabular-nums; }
 .ll-d.up { color: var(--ll-up); }
 .ll-d.down { color: var(--ll-down); }
 
-/* 자세히: 요약 오른쪽 작은 버튼, 펼치면 원문 로그 12px 고정폭 (기본 접힘) */
+/* 자세히: 요약 오른쪽 작은 버튼, 펼치면 원문 로그 12px 고정폭 #686F7D (기본 접힘) — 요약 말줄임은 더보기 몫 */
 .ll-toggle { height: 22px; padding: 0 2px; border: 0; font: inherit; font-size: 12px; font-weight: 600; line-height: 22px; color: var(--muted); background: none; cursor: pointer; white-space: nowrap; }
 .ll-toggle:hover, .ll-toggle[aria-expanded="true"] { color: var(--fg); }
 .ll-toggle:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 4px; }
@@ -86,6 +90,7 @@
 @container (max-width: 719px) {
   .ll-row { grid-template-columns: auto auto minmax(0, 1fr); grid-template-areas: "time kind end" "body body body"; column-gap: 8px; row-gap: 6px; align-items: center; padding: 12px 14px; }
   .ll-body { padding-right: 0; }
+  .ll-end { padding-right: 0; }
 }
 
 /* 영상 머리줄 버튼 (디자이너 P1-8): 터미널 · 직접 입력 · 새로고침을 한 묶음으로 — 간격 8, 높이 36, 모서리 같게 (넓은 화면만; 폰은 탭 크기 규칙 그대로) */

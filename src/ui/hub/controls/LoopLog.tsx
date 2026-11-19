@@ -77,14 +77,33 @@ const statusWord = (t: TabTimelineItem): { word: string; tone: 'ok' | 'bad' | 'w
 
 export const LOOP_FIRST = 12;
 
-/** 본문 칸: 요약 (2줄에서 말줄임) + 오른쪽 「자세히」 — 누르면 요약 전체와 원문 로그(12px 고정폭), 결과 보고서 링크. */
+/** 본문 칸: 요약 (2줄에서 말줄임 — 잘렸을 때만 「더보기」로 전체) + 오른쪽 「자세히」 — 누르면 원문 로그(12px 고정폭)와 결과 보고서 링크. 둘은 따로. */
 function LoopBody({ r, onReport }: { r: LoopRow; onReport: (() => void) | null }) {
   const [open, setOpen] = useState(false);
+  const [full, setFull] = useState(false);
+  const [cut, setCut] = useState(false);
+  const sum = useRef<HTMLParagraphElement>(null);
+  const fullRef = useRef(full);
+  fullRef.current = full;
+  // 잘렸는지는 실제 높이로 (폭이 바뀌면 다시) — 펼친 동안은 마지막 값을 둔다
+  useLayoutEffect(() => {
+    const el = sum.current;
+    if (!el) return undefined;
+    const check = () => { if (!fullRef.current) setCut(el.scrollHeight > el.clientHeight + 1); };
+    check();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [r.text]);
   const t = r.item;
   const more = !!t.detail || !!onReport;
   return (
-    <div className={`ll-body${open ? ' open' : ''}`}>
-      <p className="ll-sum">{r.text}{r.n > 1 && <span className="ll-rep"> · {r.n}번 ({kstParts(r.first).time}부터)</span>}</p>
+    <div className="ll-body">
+      <div className="ll-main">
+        <p ref={sum} className={`ll-sum${full ? ' full' : ''}`}>{r.text}{r.n > 1 && <span className="ll-rep"> · {r.n}번 ({kstParts(r.first).time}부터)</span>}</p>
+        {(cut || full) && <button type="button" className="ll-clamp" aria-expanded={full} onClick={() => setFull((f) => !f)} data-testid="ll-clamp">{full ? '줄이기' : '더보기'}</button>}
+      </div>
       {more && <button type="button" className="ll-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? '접기' : '자세히'}</button>}
       {open && (
         <div className="ll-raw agent-detail" data-devtext="" data-testid="ll-raw">
