@@ -146,3 +146,26 @@ export function judgeLayout(d: LayoutSnapshot, tab: string, viewport: string): V
 
 /** The marks of one page's hits, for outlining them in the screenshot. */
 export const marksOf = (d: LayoutSnapshot): string[] => [...d.narrow, ...d.short, ...d.half].map((h) => h.mark);
+
+/**
+ * Baseline (2026-11-20): the sweep's findings on the day it landed are frozen in scripts/design-sweep-baseline.json, so
+ * `test:design:sweep` fails only on a *new* squeezed column. The key is rule · tab · width · selector, with the data part of a
+ * data-testid cut off (ep-card-OPN:LONG:…:1795067400000 → ep-card-*, sf-ledger-yt-dlp → sf-ledger-*) — a new card or row in a
+ * known list is the same finding, not a new one.
+ */
+export const sweepSelector = (sel: string): string =>
+  sel.replace(/\[data-testid="([^"]*)"\]/g, (all, id: string) => {
+    const seg = id.split('-');
+    return seg.length > 2 || /[:\d]/.test(id) ? `[data-testid="${seg.slice(0, 2).join('-')}-*"]` : all;
+  });
+
+export const sweepKey = (v: Pick<Violation, 'rule' | 'tab' | 'viewport' | 'selector'>): string =>
+  [v.rule, v.tab, v.viewport, sweepSelector(v.selector)].join(' | ');
+
+/** Found vs. frozen: `fresh` fails the run, `gone` is good news (rewrite the file with --update-baseline). */
+export function againstBaseline(found: readonly Violation[], baseline: readonly string[]): { fresh: Violation[]; gone: string[]; keys: string[] } {
+  const base = new Set(baseline);
+  const keys = [...new Set(found.map(sweepKey))].sort();
+  const seen = new Set(keys);
+  return { fresh: found.filter((v) => !base.has(sweepKey(v))), gone: [...base].filter((k) => !seen.has(k)).sort(), keys };
+}

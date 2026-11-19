@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COLLECT_LAYOUT, judgeLayout, marksOf, NARROW_MAX, SWEEP_RULES, type LayoutSnapshot } from './layout-sweep';
+import { againstBaseline, COLLECT_LAYOUT, judgeLayout, marksOf, NARROW_MAX, SWEEP_RULES, sweepKey, sweepSelector, type LayoutSnapshot } from './layout-sweep';
 
 const hit = (sel: string, width: number, lines: number, chars: number, mark: string, panel?: number) => ({ sel, text: '본문', width, lines, chars, mark, ...(panel ? { panel } : {}) });
 
@@ -14,8 +14,8 @@ describe('layout sweep', () => {
     const d: LayoutSnapshot = { narrow: [], short: [hit('td.sf-ld-text', 200, 3, 21, 's2')], half: [hit('ol.tn-tl-list', 291, 8, 0, 's3', 942)] };
     const v = judgeLayout(d, 'ops', '1024');
     expect(v.map((x) => x.rule)).toEqual(['short-lines', 'half-empty']);
-    expect(v[0].measured).toBe('한 줄 7.0자 (21자 · 3줄)');
-    expect(v[1].measured).toBe('목록 291px / 패널 942px');
+    expect(v[0]!.measured).toBe('한 줄 7.0자 (21자 · 3줄)');
+    expect(v[1]!.measured).toBe('목록 291px / 패널 942px');
     expect(v.every((x) => !('count' in x))).toBe(true);
   });
   it('marks every hit for the screenshot outline', () => {
@@ -25,5 +25,22 @@ describe('layout sweep', () => {
     expect(COLLECT_LAYOUT).toContain(`w < ${NARROW_MAX}`);
     expect(Object.keys(SWEEP_RULES)).toEqual(['narrow-tall', 'short-lines', 'half-empty']);
     expect(() => new Function(`return ${COLLECT_LAYOUT.replace(/^\(\(\) => \{/, '(() => { return { narrow: [], short: [], half: [] };')}`)).not.toThrow();
+  });
+});
+
+describe('layout sweep baseline', () => {
+  const v = (selector: string, viewport = '390') => ({ rule: 'font-min-12' as const, tab: 'trading-entry', viewport, selector, measured: '10.8px', expected: '≥ 12px', message: '', source: 'runtime' as const });
+  it('cuts the data part off a data-testid so a new card in a known list is the same finding', () => {
+    expect(sweepSelector('[data-testid="ep-card-OPN:LONG:retest_reject:1795067400000"] > div.ep-meta > small')).toBe('[data-testid="ep-card-*"] > div.ep-meta > small');
+    expect(sweepSelector('[data-testid="sf-ledger-yt-dlp"] > td')).toBe('[data-testid="sf-ledger-*"] > td');
+    expect(sweepSelector('[data-testid="tab-timeline"] > ol')).toBe('[data-testid="tab-timeline"] > ol');
+    expect(sweepKey(v('[data-testid="ep-card-A:LONG:x:1"] > small'))).toBe(sweepKey(v('[data-testid="ep-card-B:SHORT:y:2"] > small')));
+  });
+  it('fails only on keys outside the baseline and lists the ones that went away', () => {
+    const base = [sweepKey(v('[data-testid="ep-card-A:1"] > small')), sweepKey(v('span.gone'))];
+    const r = againstBaseline([v('[data-testid="ep-card-Z:9"] > small'), v('span.new', '1440')], base);
+    expect(r.fresh.map((x) => x.selector)).toEqual(['span.new']);
+    expect(r.gone).toEqual([sweepKey(v('span.gone'))]);
+    expect(r.keys).toHaveLength(2);
   });
 });
