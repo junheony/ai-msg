@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-export interface HarnessCheck { name: string; command: string; rc: number | null; tail: string[]; fresh: boolean }
+export interface HarnessCheck { name: string; command: string; rc: number | null; tail: string[]; fresh: boolean; /** evidence file mtime (ms) */ at?: number }
 export interface HarnessOutput { path: string; size: number; sha: string; fresh: boolean; cited?: boolean }
 export interface HarnessCommit { hash: string; subject: string; repo: string; inMain: boolean; branches: string[] }
 export interface HarnessFacts { checks: HarnessCheck[]; outputs: HarnessOutput[]; missing: string[]; commits: HarnessCommit[] }
@@ -57,7 +57,7 @@ export async function collectHarnessFacts(o: { jobDir: string; cwd: string | nul
     const rc = rcText !== null && /^\s*-?\d+\s*$/.test(rcText) ? Number(rcText.trim()) : null;
     const st = await fs.stat(path.join(evDir, base)).catch(() => null);
     const text = st ? await fs.readFile(path.join(evDir, base), 'utf8').then((t) => t.slice(-8192), () => '') : '';
-    checks.push({ name: `evidence/${base}`, command, rc, tail: tailOf(text), fresh: !!st && st.mtimeMs >= o.since });
+    checks.push({ name: `evidence/${base}`, command, rc, tail: tailOf(text), fresh: !!st && st.mtimeMs >= o.since, ...(st ? { at: st.mtimeMs } : {}) });
   }
   // outputs
   const outputs: HarnessOutput[] = [];
@@ -126,11 +126,20 @@ export function withHarnessSection(report: string, section: string): string {
   return [...lines.slice(0, at), '', section, '', ...lines.slice(at)].join('\n').replace(/\n{3,}/g, '\n\n') + '\n';
 }
 
+/**
+ * Fresh failed checks the run did not later fix: a red run (test first, a retry) whose same command passed afterwards is
+ * history, not a failure (2026-11-20: a video run's three red `verify.py` runs before the green one capped it at 60).
+ */
+export function unresolvedFailures(checks: HarnessCheck[] | null | undefined): HarnessCheck[] {
+  const fresh = (checks ?? []).filter((c) => c.fresh);
+  return fresh.filter((c) => c.rc !== null && c.rc !== 0 && !fresh.some((g) => g.rc === 0 && g.command === c.command && (g.at ?? 0) >= (c.at ?? 0)));
+}
+
 /** What the run made, from the harness facts alone: the base of the output-first grade. Pure. */
 export function deliverableOf(h: HarnessFacts | null | undefined): { passed: number; failed: number; outputs: number; commits: number; inMain: number; strong: boolean; any: boolean; why: string } {
   const fresh = (h?.checks ?? []).filter((c) => c.fresh);
   const passed = fresh.filter((c) => c.rc === 0).length;
-  const failed = fresh.filter((c) => c.rc !== null && c.rc !== 0).length;
+  const failed = unresolvedFailures(h?.checks).length;
   const outputs = (h?.outputs ?? []).filter((f) => f.fresh && f.size > 0).length;
   const commits = h?.commits.length ?? 0;
   const inMain = (h?.commits ?? []).filter((c) => c.inMain).length;
