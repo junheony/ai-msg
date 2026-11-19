@@ -9,6 +9,8 @@
 //   tsx scripts/msg-loop.ts summary [YYYY-MM-DD] → writes the day's 하루 요약 into ~/wiki/log/rsi/<day>.md now
 //   tsx scripts/msg-loop.ts regrade <root> [jobs:<run>] → the 개요's 다시 채점 button without the hub (same state.lock, same
 //                                       refusals): for a 검증 미달 stall after a grader fix, while the hub is slow or down
+//   tsx scripts/msg-loop.ts regrade-run jobs:<run> [<goal file> "<item>"] → any finished run graded again with the code now
+//                                       (a pass the old grader gave wrongly); a miss unticks its goal item
 //
 // Each tick: grade what ended (another seat) → send back below 70 (≤2) or continue → log the cycle in ~/wiki/log/rsi.
 // ~/.msg/loop/KILL or ~/.msg-autopilot.stop stops it.
@@ -62,9 +64,19 @@ if (cmd === 'tick') {
     console.log(JSON.stringify({ refused: (err as Error).message, status: (err as { status?: number }).status ?? null }));
     process.exitCode = 1;
   }
+} else if (cmd === 'regrade-run') {
+  const id = process.argv[3] ?? '';
+  if (!id) { console.error('usage: msg-loop regrade-run jobs:<run> [<goal file> "<item>"]'); process.exit(2); }
+  const item = process.argv[4] && process.argv[5] ? { file: path.resolve(process.argv[4]), text: process.argv[5] } : null;
+  try {
+    console.log(JSON.stringify(await loop.regradeRun(id, item)));
+  } catch (err) {
+    console.log(JSON.stringify({ refused: (err as Error).message, status: (err as { status?: number }).status ?? null }));
+    process.exitCode = 1;
+  }
 } else if (cmd === 'metrics') {
   console.log(learn.paths.metrics);
 } else {
-  console.error('usage: msg-loop tick|status|on|off|kill|lesson "<what not to do>" ["<why>"]|metrics|summary [day]|regrade <root> [jobs:<run>]');
+  console.error('usage: msg-loop tick|status|on|off|kill|lesson "<what not to do>" ["<why>"]|metrics|summary [day]|regrade <root> [jobs:<run>]|regrade-run jobs:<run> [<goal file> "<item>"]');
   process.exit(2);
 }
