@@ -18,4 +18,26 @@ describe('확인창', () => {
   it('a Korean title breaks between words, not inside one (「작/업」)', () => {
     expect(css('./controls.css')).toMatch(/\.ctl-modal h2 \{[^}]*word-break: keep-all/);
   });
+
+  it('390: the sheet is one column whose button row holds both 취소 and the confirm button (never one alone)', () => {
+    const src = readFileSync(new URL('./Confirm.tsx', import.meta.url), 'utf8');
+    const acts = /<div className="ctl-actions">([\s\S]*?)<\/div>/.exec(src)?.[1] ?? '';
+    expect(acts).toContain('>취소</button>');
+    expect(acts).toMatch(/\{busy \? '보내는 중…' : confirmLabel\}/);
+    // the 390 sheet keeps its own scroll, so a long body pushes nothing below the screen's bottom edge
+    expect(css('./controls.css')).toMatch(/\.ctl-modal \{[^}]*max-height: 86dvh;[^}]*overflow-y: auto/);
+  });
+
+  it('no text on the dialog or the 자동 처리 record is under 12px', () => {
+    const px = (src: string, sel: RegExp) => [...src.matchAll(new RegExp(`${sel.source}\\s*\\{([^}]*)\\}`, 'g'))].flatMap((m) => [...m[1].matchAll(/(?:font-size|--fs-[a-z0-9-]+):\s*(?:calc\()?(\d+(?:\.\d+)?)px/g)].map((x) => Number(x[1])));
+    const ctl = px(css('./controls.css'), /\.ctl-modal(?: h2)?/);
+    const gl = css('../glance.css');
+    const auto = [...px(gl, /\.gl-health/), ...px(gl, /\.gl-past-list li/), ...px(gl, /\.gl-quiet/)];
+    expect(ctl.length).toBeGreaterThan(0);
+    expect(auto).toHaveLength(3);
+    for (const n of [...ctl, ...auto]) expect(n).toBeGreaterThanOrEqual(12);
+    // the button takes the line's size, it sets none of its own
+    expect(gl).toMatch(/\.gl-auto-btn \{[^}]*font: inherit/);
+    expect(/\.gl-auto-(?:btn|done)[^{]*\{[^}]*font-size/.test(gl)).toBe(false);
+  });
 });

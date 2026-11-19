@@ -62,6 +62,9 @@ describe('resultShareOf — what the card says will happen', () => {
     expect(b.share).toBe('머지');
     expect(consequenceOf(liveRail, b.share!, { branch: b.branch }).then).toBe('이 변경 → 메인에 합쳐져요');
     expect(consequenceOf(liveRail, b.share!, { branch: b.branch }).undo).toBe('되돌리기 가능');
+    // the owner reads plain words only — no branch, slug, hash or status code on the top card
+    const c = consequenceOf(liveRail, b.share!, { branch: b.branch });
+    expect(`${c.then} ${c.undo}`).not.toMatch(/[/\\_`{}<>=]|\b[a-z0-9]+(?:-[a-z0-9]+)+\b|\b[0-9a-f]{7,}\b|\b(?:DONE|BLOCKED|pending|approved|undefined|null|live)\b/i);
     expect(resultShareOf({ kind: 'pr-merge', title: 'Merge feat/live-rail-1116 into main' })).toBe('머지');
     expect(resultShareOf({ kind: 'pr-merge', title: 'feat/live-rail-1116' })).toBe('머지');
   });
