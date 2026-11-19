@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { collectHarnessFacts, deliverableOf, HARNESS_HEAD, harnessSection, outputsCited, withHarnessSection } from './harness-facts';
+import { collectHarnessFacts, deliverableOf, HARNESS_HEAD, harnessSection, outputsCited, unresolvedFailures, withHarnessSection } from './harness-facts';
 import { createVerify, fixBrief, statusLineOf, type Verdict } from './verify';
 import { testFacts } from './test-facts';
 
@@ -36,7 +36,7 @@ describe('하네스 사실', () => {
   it('collects checks with exit codes, outputs with size/sha, commits with main membership', async () => {
     const { home, job } = await jobWith({ report: '산출물: `out/views.csv`, ~/jobs/j/out/none.txt\n커밋: abc1234\nSTATUS: DONE\n' });
     const h = await collectHarnessFacts({ jobDir: job, cwd: null, report: await fs.readFile(path.join(job, 'REPORT.md'), 'utf8'), since: 0, home, git, branchCommits: null, citedHashes: ['abc1234'] });
-    expect(h.checks).toEqual([{ name: 'evidence/views.txt', command: 'python3 collect.py', rc: 0, tail: ['rows 18'], fresh: true }]);
+    expect(h.checks).toEqual([{ name: 'evidence/views.txt', command: 'python3 collect.py', rc: 0, tail: ['rows 18'], fresh: true, at: expect.any(Number) }]);
     expect(h.outputs.map((f) => [f.path, f.size])).toEqual([['out/views.csv', 15]]);
     expect(h.missing).toEqual(['~/jobs/j/out/none.txt']);
     expect(h.commits).toEqual([{ hash: 'abc1234', subject: '블로그 조회수 수집', repo: '~/ai-msg', inMain: true, branches: ['main'] }]);
@@ -88,6 +88,25 @@ describe('채점: 산출물 먼저', () => {
     const v = (await verify.grade(run()))!;
     expect(v).toMatchObject({ pass: false, grader: 'm@a' });
     expect(v.floor).toContain('확인 명령 실패: evidence/views.txt 종료 코드 1');
+  });
+
+  it('a red run fixed by a later green run of the same command is not a failure; an unfixed side check is the model\'s call, not a cap', async () => {
+    const red = { name: 'evidence/red.txt', command: 'python3 verify.py', rc: 1, tail: ['AssertionError'], fresh: true, at: 1 };
+    const green = { name: 'evidence/green.txt', command: 'python3 verify.py', rc: 0, tail: ['PASS'], fresh: true, at: 2 };
+    const side = { name: 'evidence/fetch.txt', command: 'curl src', rc: 28, tail: ['timeout'], fresh: true, at: 3 };
+    expect(unresolvedFailures([red, green])).toEqual([]);
+    expect(unresolvedFailures([{ ...red, at: 3 }, green])).toHaveLength(1);
+    expect(deliverableOf({ checks: [red, green], outputs: [{ path: 'out/a.mp4', size: 9, sha: 'x', fresh: true, cited: true }], missing: [], commits: [] })).toMatchObject({ passed: 1, failed: 0, any: true, strong: false });
+    const { home, job } = await jobWith({ report: '산출물: out/views.csv\n테스트: python3 collect.py → rows 18 (evidence/views.txt)\nSTATUS: DONE\n' });
+    await fs.writeFile(path.join(job, 'evidence', 'fetch.txt'), 'timeout\n');
+    await fs.writeFile(path.join(job, 'evidence', 'fetch.txt.command'), `${side.command}\n`);
+    await fs.writeFile(path.join(job, 'evidence', 'fetch.txt.rc'), '28\n');
+    let prompt = '';
+    const verify = createVerify({ home, dir: path.join(home, '.msg/loop'), orgGrades: null, now: () => NOW, git, judges: () => [{ by: 'm@a', run: async (p: string) => { prompt = p; return '{"score":78,"issues":["원문 확인 실패는 남음"]}'; } }] });
+    const v = (await verify.grade(run()))!;
+    expect(v).toMatchObject({ pass: true, score: 78, grader: 'm@a' });
+    expect(v.floor ?? null).toBeNull();
+    expect(prompt).toContain('evidence/fetch.txt 종료 코드 28');
   });
 
   it('at the model cap the loop keeps grading by the rules: output → pass, none → back with "산출물 없음"; without rulesAtCap it waits', async () => {

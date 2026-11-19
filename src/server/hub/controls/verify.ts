@@ -27,7 +27,7 @@ import { hasSecret, redact } from './guard';
 import type { RunItem } from './jobs';
 import { parseTests, type TestCount } from './loop-learn';
 import { testFacts, type TestFact } from './test-facts';
-import { attachHarnessFacts, deliverableOf, type HarnessFacts } from './harness-facts';
+import { attachHarnessFacts, deliverableOf, unresolvedFailures, type HarnessFacts } from './harness-facts';
 
 export const PASS_SCORE = 70;
 /** A job sent back this many times is not sent back again: its chain stops with the grader's reason. */
@@ -142,8 +142,11 @@ export function floorOf(f: VerifyFacts): { cap: number; why: string } | null {
   if (f.secret) return { cap: 0, why: '보고서에 비밀값처럼 보이는 문자열' };
   if (!f.statusLine) return { cap: 30, why: 'REPORT 에 STATUS 줄이 없음' };
   if (f.testFacts?.some(t => t.comparison === 'mismatch')) return { cap: 60, why: '테스트 evidence 끝줄 불일치' };
-  const bad = f.harness?.checks.find((c) => c.fresh && c.rc !== null && c.rc !== 0);
-  if (bad) return { cap: 60, why: `확인 명령 실패: ${bad.name} 종료 코드 ${bad.rc}` };
+  // a red run fixed later is history; an unfixed one caps only a run that made nothing that passed (output first:
+  // a side check that failed — a source fetch that timed out — is the model's deduction, not a cap on the work)
+  const bad = unresolvedFailures(f.harness?.checks);
+  const dv = deliverableOf(f.harness);
+  if (bad.length && !(dv.passed > 0 && (dv.outputs > 0 || dv.commits > 0))) return { cap: 60, why: `확인 명령 실패: ${bad[0]!.name} 종료 코드 ${bad[0]!.rc}` };
   const failedClaim = f.testFacts?.find(t => t.counts && t.counts.failed > 0);
   if (failedClaim?.counts) return { cap: 60, why: `테스트 ${failedClaim.counts.failed}건 실패` };
   if (f.tests && f.tests.failed > 0) return { cap: 60, why: `테스트 ${f.tests.failed}건 실패` };
@@ -225,7 +228,7 @@ export function gradePrompt(o: { brief: string; report: string; facts: VerifyFac
     `잡 폴더 파일: ${f.files?.length ? `\n${f.files.join('\n')}` : '없음'}`,
     ...(f.artifacts?.length ? [`보고서가 이름으로 든 산출 파일 (앞부분):\n${f.artifacts.join('\n\n')}`] : []),
     ...(f.harness ? [`하네스 사실(하네스가 직접 확인): ${deliverableOf(f.harness).why}`,
-      ...f.harness.checks.map((c) => `- ${c.name} 종료 코드 ${c.rc ?? '기록 없음'}${c.fresh ? '' : '(이전 실행)'} · ${c.command} · 끝줄: ${c.tail.at(-1) ?? '없음'}`),
+      ...f.harness.checks.map((c) => `- ${c.name} 종료 코드 ${c.rc ?? '기록 없음'}${c.fresh ? '' : '(이전 실행)'}${c.rc && !unresolvedFailures(f.harness!.checks).includes(c) ? '(뒤에 같은 명령 통과)' : ''} · ${c.command} · 끝줄: ${c.tail.at(-1) ?? '없음'}`),
       ...f.harness.outputs.map((o) => `- 산출물 ${o.path} ${o.size}B${o.fresh ? ' (이번 실행)' : ' (이전부터)'}`),
       ...(f.harness.missing.length ? [`- 보고서가 적었지만 없는 산출물: ${f.harness.missing.join(', ')}`] : []),
       ...f.harness.commits.map((c) => `- 커밋 ${c.hash} ${c.subject} · main ${c.inMain ? '포함' : '미포함'}`)] : []),
