@@ -70,7 +70,7 @@ function Card({ c, now }: { c: WallCard; now: number }) {
         {c.ratio !== null && <span className={`vw-b x${c.ratio >= 3 ? ' hot' : ''}`} title="그 채널 조회 중앙값 대비">×{c.ratio}</span>}
       </span>
       <span className="vw-t">{c.title}</span>
-      <span className="vw-m"><span className="vw-ch">{c.channel}</span>{when && <span className="vw-when" title={c.when ?? undefined}>{when}</span>}</span>
+      <span className="vw-m"><span className="vw-ch">{c.channel}</span>{when && <span className="vw-when" title={c.when ? `${kstShort(c.when)} KST` : undefined}>{when}</span>}</span>
     </>
   );
   return (

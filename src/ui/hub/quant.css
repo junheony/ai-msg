@@ -87,7 +87,6 @@
 .qn-auto { margin: 4px 0 8px; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
 
 /* 루프 기록 (접힘): 결과 줄 먼저, 같은 시작은 「n회 (처음~마지막)」 한 줄 */
-.qn-log .tn-text { display: block; -webkit-line-clamp: unset; }
 
 /* 모의 묶음: 점선 상자 대신 다른 섹션과 같은 한 줄 */
 .hub-page[data-mode="quant"] .sec.sim { border-style: solid; border-width: 1px 0 0; border-color: var(--q-line-2); background: none; }

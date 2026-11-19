@@ -23,8 +23,23 @@
 .tn-score { margin-left: auto; font-size: var(--fs-xs, 13px); font-weight: 700; }
 .tn-score b.up { color: var(--hub-ok); }
 .tn-score b.down { color: var(--hub-bad); }
-.tn-tl-list { display: grid; gap: 0; margin: 0 0 6px; padding: 0; list-style: none; }
-.tn-tl-row { display: grid; grid-template-columns: 6.6em 3.6em minmax(0, 1fr) auto; gap: 2px 8px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--line); font-size: var(--fs-xs, 13px); line-height: 1.45; }
+/* 루프 기록 줄 (TimelineRow): 시각 · 종류 고정 폭, 본문은 남는 폭 전부(minmax(0,1fr)), 점수 · 결과는 오른쪽 끝.
+   The list is its own container: in a narrow column (< 520px) the text drops to its own full-width line (2026-11-19). */
+.tn-tl-list { display: grid; gap: 0; width: 100%; margin: 0 0 6px; padding: 0; list-style: none; container-type: inline-size; }
+.tn-tl-row { display: grid; grid-template-columns: 6.6em 4.6em minmax(0, 1fr) auto; grid-template-areas: "when kind text end"; gap: 2px 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); font-size: var(--fs-xs, 13px); line-height: 1.5; }
+.tn-tl-row > .tn-when { grid-area: when; white-space: nowrap; }
+.tn-tl-row > .tn-kind { grid-area: kind; white-space: nowrap; }
+.tn-tl-row > .tn-tl-body { grid-area: text; min-width: 0; }
+.tn-tl-row > .tn-end { grid-area: end; justify-self: end; white-space: nowrap; }
+.tn-tl-row .tn-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--fg); }
+.tn-tl-row.open .tn-text { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.tn-tl-row.long .tn-text { cursor: pointer; }
+.tn-more { margin: 2px 0 0; padding: 0; border: 0; font: inherit; font-size: 12px; font-weight: 600; color: var(--muted); background: none; cursor: pointer; }
+.tn-more:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
+.tn-more:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 4px; }
+@container (max-width: 519px) {
+  .tn-tl-row { grid-template-columns: auto auto minmax(0, 1fr); grid-template-areas: "when kind end" "text text text"; gap: 4px 10px; }
+}
 .tn-tl-row:first-child { border-top: 0; }
 .tn-when { color: var(--muted); font-variant-numeric: tabular-nums; }
 .tn-kind { font-weight: 600; color: var(--muted); }
@@ -61,10 +76,10 @@
 .tbc { display: grid; gap: 6px; min-width: 0; }
 .tbc-chip { padding: 2px 8px; border-radius: 6px; font-size: var(--fs-2xs, 12px); font-weight: 600; color: var(--hub-ok); box-shadow: inset 0 0 0 1px currentColor; overflow-wrap: anywhere; }
 .tbc-note { width: 100%; height: 32px; margin-top: 8px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; font: inherit; color: inherit; background: transparent; }
-@container (max-width: 760px) { .tn-tl-row { grid-template-columns: 5.6em minmax(0, 1fr) auto; } .tn-kind { display: none; } }
 @media (max-width: 900px) { .tn { grid-template-columns: minmax(0, 1fr); margin: 12px 12px 4px; padding: 12px; } }
 
 /* 2026-11-18 디자인 린트 tap-44 (좁은 화면): 줄 끝 「결과」 링크는 글자 그대로, 누르는 상자만 44×44 */
 @media (max-width: 720px) {
+  .tn-more { min-height: 44px; min-width: 44px; margin: -8px 0 -12px; }
   .tn-end .ov-link { min-height: 44px; min-width: 44px; padding: 6px 9px; margin: -6px -9px; text-align: center; }
 }

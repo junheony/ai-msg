@@ -163,8 +163,16 @@
 .sf-ld td.sf-ld-title a { color: var(--mode-ink); text-decoration: none; }
 .sf-ld td.sf-ld-title a:hover { text-decoration: underline; }
 .sf-ld td.sf-ld-type { white-space: nowrap; color: var(--muted); }
-.sf-ld td.sf-ld-status .sf-ld-reason { max-width: 24ch; }
+.sf-ld td.sf-ld-status .sf-ld-reason { display: block; max-width: 24ch; white-space: normal; }
 .sf-ld td.sf-ld-text { max-width: 30ch; }
+/* 좁은 칸 전수 검사 (11-19): seven columns shared the width, so a note or a 제외 reason got 106–138px and three or four
+   characters a line, and a one-line note ran over the next column. The text columns keep a reading width and wrap; the
+   table scrolls sideways (.twrap) rather than squeeze them. */
+.sf-ld td.sf-ld-text { min-width: 14em; white-space: normal; overflow-wrap: break-word; }
+.sf-ld td.sf-ld-status { min-width: 11em; white-space: normal; }
+.sf-ld td.sf-ld-title { min-width: 12em; }
+/* a routine's 주기 can be a sentence ("게이트 통과분 → 비공개 업로드, 공개는 오너 OK 후"), not just "매일 22:00" */
+.sf-t td.sf-rt-when { min-width: 12em; white-space: normal; }
 .sf-clip { display: block; max-width: 30ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sf-clip.sf-ev { font-family: var(--hub-font); font-size: var(--fs-2xs); color: var(--muted); }
 

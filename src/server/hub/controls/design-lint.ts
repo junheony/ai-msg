@@ -38,7 +38,8 @@ export const TAP_MIN = 44;
 
 /** One failed measurement. `count` = how many elements share this selector and value on the page (rows of a list). */
 export interface Violation {
-  rule: DesignRule;
+  /** a design rule, or a layout-sweep rule (layout-sweep.ts SWEEP_RULES, `--sweep` only) */
+  rule: DesignRule | 'narrow-tall' | 'short-lines' | 'half-empty';
   tab: string;
   viewport: string;
   selector: string;

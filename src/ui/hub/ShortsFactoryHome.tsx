@@ -365,7 +365,7 @@ function Routines({ rows, now }: { rows: SfRoutineRow[]; now: number }) {
           <tbody>{rows.map((r) => (
             <tr key={r.id} data-testid={`sf-routine-${r.id}`} data-status={r.status}>
               <td className="sf-name"><b>{r.name}</b></td>
-              <td>{r.schedule ?? <NA text="—" />}</td>
+              <td className="sf-rt-when">{r.schedule ?? <NA text="—" />}</td>
               <td><span className={`sf-badge ${r.status === 'ok' ? 'ok' : r.status === 'failed' ? 'bad' : r.status === 'running' ? 'info' : 'warn'}`}>{ROUTINE_KO[r.status]}</span></td>
               <td>{r.lastRunAt ? videoTime(r.lastRunAt, now) : <NA text="실행 기록 없음" />}</td>
               <td className="sf-ld-text"><VideoText text={r.note} fallback="작업 결과의 상세 내용을 확인해 주세요." /></td>

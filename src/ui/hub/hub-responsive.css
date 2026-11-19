@@ -123,7 +123,7 @@
   /* the row's name leads the card, across it */
   .hub-page table.t[data-cards] td:first-child { grid-column: 1 / -1; font-size: var(--fs-base); font-weight: 600; color: var(--fg-strong); }
   /* long text, charts and whole-row notes take the full width */
-  .hub-page table.t[data-cards] td:is(.w, .sf-spark, .sf-col, .nx-wrap, .sf-ld-text, [colspan]) { grid-column: 1 / -1; }
+  .hub-page table.t[data-cards] td:is(.w, .sf-spark, .sf-col, .nx-wrap, .sf-ld-text, .sf-rt-when, [colspan]) { grid-column: 1 / -1; }
   /* a full-width text field reads as one line, its name first ("다음  python3 …"), so a long card stays short */
   .hub-page table.t[data-cards] td:is(.w, .sf-col, .nx-wrap)::before { display: inline; margin: 0 8px 0 0; }
   .hub-page table.t[data-cards] td.n { font-size: var(--fs-base); }
