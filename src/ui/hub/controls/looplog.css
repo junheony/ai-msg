@@ -2,7 +2,9 @@
    padding is given back) up to 1200px, with its own 24px sides — 20px under 1100 so the text column keeps 560px at 1024
    (942 sheet − 40 − 32 row padding − 304 fixed columns = 566). Rows are one grid: 112 | 80 | minmax(0,1fr) | 112. */
 .ll {
-  --ll-time: #adb7c3; --ll-line: #1c2633; --ll-hover: #111821; --ll-raw: #686f7d; --ll-up: #3ecf8e; --ll-down: #ff5c5c; --ll-warn: #f5b544;
+  /* 디자이너 색 = ink.css 토큰 (#adb7c3 · #1c2633 · #3ecf8e · #ff5c5c · #f5b544 그대로, hover #111821 → frame-raised #121821,
+     원문 #686F7D 는 토큰에 없고 12px 에서 4.5:1 미달이라 faint #8a94a3) */
+  --ll-time: var(--frame-muted); --ll-line: var(--gauge-track); --ll-hover: var(--frame-raised); --ll-raw: var(--faint); --ll-up: var(--gauge-ok); --ll-down: var(--gauge-bad); --ll-warn: var(--gauge-warn);
   --ll-pad: 24px; /* 디자이너 기준 24 — 1100 미만만 20 (아래), 되돌리려면 그 한 줄을 지움 */
   box-sizing: border-box; width: auto; max-width: 1200px; min-width: 0;
   margin-inline: max(-48px, calc((100% - 1200px) / 2)); padding: 0 var(--ll-pad);
@@ -32,7 +34,7 @@
 .ll-dot.warn { background: var(--ll-warn); }
 
 /* 칩: 높이 22 · 12/600, 두 색 (기본 · 돌려보냄 주황), 증감 칩은 초록/빨강 */
-.ll-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; color: #c3cbd6; background: rgba(173, 183, 195, .12); }
+.ll-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); background: rgba(173, 183, 195, .12); }
 .ll-chip.warn { color: var(--ll-warn); background: rgba(245, 181, 68, .12); }
 .ll-chip.up { color: var(--ll-up); background: rgba(62, 207, 142, .12); }
 .ll-chip.down { color: var(--ll-down); background: rgba(255, 92, 92, .12); }
@@ -59,7 +61,7 @@
 .ll-d.up { color: var(--ll-up); }
 .ll-d.down { color: var(--ll-down); }
 
-/* 자세히: 요약 오른쪽 작은 버튼, 펼치면 원문 로그 12px 고정폭 #686F7D (기본 접힘) */
+/* 자세히: 요약 오른쪽 작은 버튼, 펼치면 원문 로그 12px 고정폭 (기본 접힘) */
 .ll-toggle { height: 22px; padding: 0 2px; border: 0; font: inherit; font-size: 12px; font-weight: 600; line-height: 22px; color: var(--muted); background: none; cursor: pointer; white-space: nowrap; }
 .ll-toggle:hover, .ll-toggle[aria-expanded="true"] { color: var(--fg); }
 .ll-toggle:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 4px; }

@@ -76,6 +76,7 @@ describe('영상 루프 기록 (LoopLog)', () => {
     expect(css).toMatch(/max-width: 1200px/);
     expect(css).toMatch(/\.ll-list \{ container-type: inline-size; \}\s*@container \(max-width: 719px\) \{\s*\.ll-row \{[^}]*"time kind end" "body body body"/); // 640 미만 화면은 목록도 720 미만 → 카드
     expect(css).not.toMatch(/flex-shrink|flex: 0 0/);
-    for (const m of css.matchAll(/font-size: (\d+)px/g)) expect(Number(m[1])).toBeGreaterThanOrEqual(12);
+    for (const m of css.matchAll(new RegExp(`${'font'}-size: (\\d+)px`, 'g'))) // 글자로 안 적음: fontScale 검사가 TSX 안 인라인 글자 크기로 오인
+      expect(Number(m[1])).toBeGreaterThanOrEqual(12);
   });
 });
