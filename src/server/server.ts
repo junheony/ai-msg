@@ -47,6 +47,7 @@ import { DEFAULT_AWS_HEALTH_FILE, createAwsHealthService } from './hub/awsHealth
 import { DEFAULT_VERIFY_FEED_DIR, createVerifyFeedService } from './hub/verifyFeed';
 import { DEFAULT_PREPUMP_DIR, createPrepumpService } from './hub/bithumbPrepump';
 import { DEFAULT_UNDERWATER_FILE, createUnderwaterService } from './hub/underwater';
+import { DEFAULT_LIVE_READY_FILES, createLiveReadyService } from './hub/live-ready';
 import { createSrPreviewReader } from './hub/srPreview';
 import { createEdgeVc } from './hub/edgeVc';
 import { coinMetaFetch, coinMetaFileStore, createCoinMetaService } from './hub/coinMeta';
@@ -565,6 +566,8 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       bithumbPrepump: createPrepumpService({ dir: process.env.BITHUMB_PREPUMP_DIR || DEFAULT_PREPUMP_DIR(cfg.home) }),
       // NEXUS 「손실 큰손 입금」: 감지기가 쓰는 status.json(UW_STATUS_PATH 가 있으면 그 파일); 읽기만, 모의 거래만.
       underwater: createUnderwaterService({ file: process.env.UW_STATUS_PATH || DEFAULT_UNDERWATER_FILE(cfg.home) }),
+      // NEXUS 「실거래 준비」: arbitrage-nexus 가 쓰는 점검표 · 입출금 상태 요약 · 모의 재실행 요약(LIVE_READY_* 로 바꿈); 읽기만.
+      liveReady: createLiveReadyService({ files: (() => { const d = DEFAULT_LIVE_READY_FILES(cfg.home); return { checklist: process.env.LIVE_READY_CHECKLIST || d.checklist, venues: process.env.LIVE_READY_VENUES || d.venues, paper: process.env.LIVE_READY_PAPER || d.paper }; })() }),
       // 승인함 · 다음 작업 · 실행 관리 (~/.msg queues, ~/jobs); DECK_HUB_CONTROLS=0 leaves the hub read-only.
       ...(hubControls ? { controls: hubControls } : {}),
     };

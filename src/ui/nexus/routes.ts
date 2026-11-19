@@ -7,6 +7,7 @@ export type { NxRoute };
 export const HUB_ROUTES: NxRoute[] = [
   { path: '/forensic', kind: 'client', file: 'hub:nexus/forensic/ForensicBoard.tsx', load: () => import('./forensic/ForensicBoard') },
   { path: '/underwater', kind: 'client', file: 'hub:nexus/underwater/UnderwaterBoard.tsx', load: () => import('./underwater/UnderwaterBoard') },
+  { path: '/live-ready', kind: 'client', file: 'hub:nexus/live-ready/LiveReadyBoard.tsx', load: () => import('./live-ready/LiveReadyBoard') },
 ];
 
 interface Compiled { route: NxRoute; segs: string[]; dyn: number; catchAll: boolean }
