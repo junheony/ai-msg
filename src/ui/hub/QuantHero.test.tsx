@@ -11,8 +11,16 @@ import type { HubFriendCards } from '../../shared/hub-types';
 
 afterEach(cleanup);
 const NOW = Date.parse('2026-11-15T06:50:00+09:00');
+// 5억 하한(11-17 00:00 KST 마감)은 서버가 더 내지 않는다(2026-11-20). 머리 컴포넌트는 floor 가 오면 그리므로, 테스트가 그때 값을 직접 채운다.
+const DEADLINE = Date.parse('2026-11-17T00:00:00+09:00');
+const floorOf = (week: unknown, now: number): Extract<HubSection, { kind: 'live' }>['floor'] => {
+  if (typeof week !== 'number') return null;
+  const left = DEADLINE - now, h = left / 3_600_000, remain = Math.max(0, 500_000_000 - week);
+  return { ratio: week / 500_000_000, hoursLeft: Math.max(0, h), perHour: left > 0 && remain ? remain / h : null };
+};
+const withFloor = (d: { han: Record<string, unknown> }, now: number) => ({ ...(hanSection(d, now) as Extract<HubSection, { kind: 'live' }>), floor: floorOf(d.han.week_volume_krw, now) });
 // 11-15 06:50 실계좌 모양 (숫자만 옮김)
-const han = (o: Record<string, unknown> = {}) => hanSection({ han: { mode: '실주문 LIVE (실계좌 · 실돈)', real_money: true, dryrun: false, status: '정상', engine_up_minutes: 43, today_pnl_krw: -1350, session_pnl_krw: 15_230, inventory_mtm_krw: -16_581, today_volume_krw: 201_782_746, week_volume_krw: 425_269_038, fees_paid_krw: 0, pnl_residual_krw: 1, inventory: [{ symbol: 'BTC', krw: 36_638 }], inventory_krw_total: 36_638, generated_at: '2026-11-15T06:49:00+09:00', ...o } }, NOW) as Extract<HubSection, { kind: 'live' }>;
+const han = (o: Record<string, unknown> = {}) => withFloor({ han: { mode: '실주문 LIVE (실계좌 · 실돈)', real_money: true, dryrun: false, status: '정상', engine_up_minutes: 43, today_pnl_krw: -1350, session_pnl_krw: 15_230, inventory_mtm_krw: -16_581, today_volume_krw: 201_782_746, week_volume_krw: 425_269_038, fees_paid_krw: 0, pnl_residual_krw: 1, inventory: [{ symbol: 'BTC', krw: 36_638 }], inventory_krw_total: 36_638, generated_at: '2026-11-15T06:49:00+09:00', ...o } }, NOW);
 
 describe('QUANT 머리 (QuantHero)', () => {
   it('첫 줄 오른쪽 끝 시각 · 새로고침 → 결론 한 문장 → 목표 고리 · 큰 숫자 → 칩 한 줄; 같은 숫자를 두 번 쓰지 않는다 (목업 2026-11-16)', () => {
@@ -90,11 +98,11 @@ describe('QUANT 머리 (QuantHero)', () => {
     expect(done.floor!.perHour).toBeNull();
     expect(heroVerdict(done)).toBe('이번 주 거래대금 목표 5억을 채웠어요. 지금 145%예요.');
     // 마감 지남
-    const late = hanSection({ han: { mode: '실주문 LIVE (실계좌 · 실돈)', real_money: true, dryrun: false, status: '정상', week_volume_krw: 300_000_000, generated_at: '2026-11-17T00:30:00+09:00' } }, Date.parse('2026-11-17T00:31:00+09:00')) as Extract<HubSection, { kind: 'live' }>;
+    const late = withFloor({ han: { mode: '실주문 LIVE (실계좌 · 실돈)', real_money: true, dryrun: false, status: '정상', week_volume_krw: 300_000_000, generated_at: '2026-11-17T00:30:00+09:00' } }, Date.parse('2026-11-17T00:31:00+09:00'));
     expect(heroVerdict(late)).toBe('이번 주 거래대금 목표를 못 채우고 마감됐어요. 60%까지 왔어요.');
     expect(heroVerdict({ ...live, real: false })).toMatch(/^\(모의\) 이번 주 거래대금 목표까지 85% 왔어요/);
-    // 서버가 구조값을 아직 안 주면 예전 한 줄
-    expect(heroVerdict({ ...live, floor: undefined })).toMatch(/^실계좌 Han 정상 가동 · 이번 주 5억 하한 85\.1% 채움 — 남은 /);
+    // 서버가 하한을 안 주면(2026-11-20 부터 늘 그렇다) 가동 상태만
+    expect(heroVerdict({ ...live, floor: undefined })).toBe('실계좌 Han 정상 가동 중이에요.');
     expect(wonText(8_000)).toBe('8,000원');
     expect(wonText(123_000_000)).toBe('1.2억 원');
     expect(leftText(24)).toBe('1일');
