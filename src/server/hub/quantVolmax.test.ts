@@ -40,7 +40,7 @@ describe('빗썸 수수료 이벤트 섹션', () => {
     const g = r.top[0]!.kind === 'group' ? r.top[0]! : null;
     expect(g!.sections.map((x) => x.title)).toEqual(['갈래별 요약', '계정별 상세 · 손익 (계정 1개)', '계정별 상세 · 주 거래대금']);
     expect(g!.lead).toContain('모의 손실');
-    expect(r.headline).toBe('실계좌 Han 오늘 +119원 · 거래대금 200,000,000원 · 5억 하한 40.0% 채움');
+    expect(r.headline).toBe('실계좌 Han 오늘 +119원 · 거래대금 200,000,000원');
     expect(r.headline).not.toMatch(/모의|복귀|신규 API|수수료 가정/);
     expect(r.rest.map((x) => x.kind)).toEqual(['log', 'kv']);
   });

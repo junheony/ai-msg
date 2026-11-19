@@ -6,9 +6,7 @@
 import type { HubSection } from '../../shared/hub-types';
 import { isObj, num, scrub, toIso } from './shared';
 
-/** The 5억 floor and its deadline (2026-11-16 24:00 KST = 11-17 00:00 KST). */
-export const HAN_FLOOR_KRW = 500_000_000;
-export const HAN_DEADLINE_MS = Date.parse('2026-11-17T00:00:00+09:00');
+/** 5억 하한(11-17 00:00 KST 마감)은 지났다 — 지난 마감을 현재처럼 보이지 않게 진행률 · 남은 시간 칸을 뺐다 (2026-11-20). */
 export const HAN_STALE_MS = 5 * 60_000;
 const NOT_YET = '수집 전';
 /** 오늘 손익은 엔진이 today_pnl_krw 를 쓸 때까지 「집계 중」 — 누적값을 대신 쓰지 않는다. */
@@ -30,7 +28,6 @@ const signed = (n: number): string => `${Math.round(n) > 0 ? '+' : Math.round(n)
 /** The coin table: whole won with commas, no unit per cell (the table caption says 원) so four amounts fit a 390 screen. */
 const won = (n: number): string => `${Math.round(n) < 0 ? '−' : ''}${Math.abs(Math.round(n)).toLocaleString('en-US')}`;
 const swon = (n: number): string => `${Math.round(n) > 0 ? '+' : Math.round(n) < 0 ? '−' : ''}${won(Math.abs(n))}`;
-const pct1 = (r: number): string => `${(r * 100).toFixed(1)}%`;
 
 /**
  * Real money only when the mode text says so AND nothing says test: fails closed (paper) on any doubt.
@@ -52,7 +49,6 @@ function uptimeText(min: number | null): string {
   return m < 60 ? `${m}분째` : `${Math.floor(m / 60)}시간 ${m % 60}분째`;
 }
 
-const hoursText = (h: number): string => (h >= 24 ? `${Math.floor(h / 24)}일 ${Math.floor(h % 24)}시간` : `${Math.floor(h)}시간 ${Math.floor((h % 1) * 60)}분`);
 
 function strategyOf(han: Record<string, unknown> | null): { text: string; basis: string | null } {
   for (const k of ['strategy_summary', 'strategy_note']) {
@@ -202,16 +198,9 @@ export function hanSection(data: unknown, now: number): HubSection {
   const weekVol = toNum(han.week_volume_krw);
   const fees = toNum(han.fees_paid_krw ?? han.today_fees_krw);
 
-  const ratio = weekVol === null ? null : weekVol / HAN_FLOOR_KRW;
-  const left = HAN_DEADLINE_MS - now;
-  const hoursLeft = left / 3_600_000;
-  const remain = weekVol === null ? null : Math.max(0, HAN_FLOOR_KRW - weekVol);
-  const floor = ratio === null ? null : { ratio, hoursLeft: Math.max(0, hoursLeft), perHour: left > 0 && remain ? remain / hoursLeft : null };
-  const floorSub = ratio === null ? '' : left <= 0 ? '마감이 지났습니다' : remain === 0 ? '5억 달성' : `남은 ${hoursText(hoursLeft)} · 시간당 ${krw((remain ?? 0) / hoursLeft)} 필요`;
-
-  // The QUANT tab's headline: the same three values as the tiles below (오늘 실제 손익 · 오늘 거래대금 · 5억 하한 진행률).
+  // The card's conclusion: the same two values as the tiles below (오늘 실제 손익 · 오늘 거래대금).
   const lead = real ? '실계좌 Han' : '실거래 시작 전(모의) Han';
-  const conclusion = `${lead} 오늘 ${today === null ? PENDING : signed(today)} · 거래대금 ${todayVol === null ? NOT_YET : krw(todayVol)} · 5억 하한 ${ratio === null ? NOT_YET : `${pct1(ratio)} 채움`}`;
+  const conclusion = `${lead} 오늘 ${today === null ? PENDING : signed(today)} · 거래대금 ${todayVol === null ? NOT_YET : krw(todayVol)}`;
 
   // 누적 손익은 따로 한 칸: QUANT 머리(히어로)가 오늘 · 누적 두 숫자를 크게 쓴다.
   const cumSub = cumulative === null || session === null ? '' : `거래 ${signed(session)} + 재고 평가 ${base === null ? NOT_YET : signed(base)}`;
@@ -220,7 +209,6 @@ export function hanSection(data: unknown, now: number): HubSection {
     { label: '누적 손익', value: cumulative === null ? NOT_YET : signed(cumulative), sub: cumSub, missing: cumulative === null },
     { label: '오늘 거래대금', value: todayVol === null ? NOT_YET : krw(todayVol), sub: '', missing: todayVol === null },
     { label: '이번 주 거래대금', value: weekVol === null ? NOT_YET : krw(weekVol), sub: '', missing: weekVol === null },
-    { label: '5억 하한 진행률', value: ratio === null ? NOT_YET : pct1(ratio), sub: floorSub, missing: ratio === null },
     { label: '실제 부과 수수료', value: fees === null ? NOT_YET : krw(fees), sub: '', missing: fees === null },
   ];
 
@@ -233,5 +221,5 @@ export function hanSection(data: unknown, now: number): HubSection {
   const engine = { state: stopped ? '정지' : statusWord || '확인 필요', tone: okState ? 'ok' as const : 'bad' as const, reason, uptime: uptimeText(toNum(health.engine_up_minutes) ?? toNum(han.engine_up_minutes)) };
 
   const inventory = inventoryOf(han);
-  return { kind: 'live', title, open: true, real, badge: real ? '실계좌 · 실돈' : '실거래 시작 전 · 모의', warn, conclusion, nums, engine, inventory, strategy: strategyOf(han), residual: residualOf(han), floor, loop: loopOf(han, now), baseChanges: baseChangesOf(han, now), note: asof ? undefined : '갱신 시각 없음' };
+  return { kind: 'live', title, open: true, real, badge: real ? '실계좌 · 실돈' : '실거래 시작 전 · 모의', warn, conclusion, nums, engine, inventory, strategy: strategyOf(han), residual: residualOf(han), floor: null, loop: loopOf(han, now), baseChanges: baseChangesOf(han, now), note: asof ? undefined : '갱신 시각 없음' };
 }

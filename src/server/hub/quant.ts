@@ -9,8 +9,9 @@ import type { HubAlert, HubCardItem, HubFriendCards, HubSumCheck, HubChartSeries
 import { type AgentJob, agentSource, iocStanding, readAgentCards } from './quantAgents';
 import { boardSection, logSections, ownerDecisions } from './quantBoard';
 import { readVolmax } from './quantVolmax';
+import { readQuantStatus } from './quantStatus';
 import { HAN_LIVE_TAG } from './quantHan';
-import { ARCHIVE_ITEMS, FRIEND_OWNER_TAGS, FRIEND_PNL_BASIS, IOC_CONCLUSION } from './quantOwnerFacts';
+import { ARCHIVE_ITEMS, FRIEND_OWNER_TAGS, FRIEND_PNL_BASIS } from './quantOwnerFacts';
 import { DATA_KO, IOC_JOBS, PROCESS_KO, RESEARCH_KO, readG1, readHs, readIocJob, readStopEvidence, type G1Reading } from './quantResearch';
 import { DAY_MS, HOUR_MS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, UNIT_STATE_KO, agoFrom, arr, downMode, fmtClock, fmtDate, fmtInt, fmtKrw, fmtKst, fmtNum, isObj, kpi, latestIso, num, objs, page, scrub, sec, showUnit, slowCache, sortAlerts, str, toIso, unitInfo, type HubDeps, type UnitInfo } from './shared';
 import { isAgentText, say } from '../../shared/human-text';
@@ -625,7 +626,7 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   else if (friends.ts && now - Date.parse(friends.ts) > 2 * HOUR_MS) alerts.push({ level: 'info', text: `친구 계정 스냅샷 ${agoFrom(friends.ts, now)} — 30분 주기보다 늦음`, at: friends.ts });
   if (lagging.length) alerts.push({ level: 'info', text: `친구 계정 수집 지연: ${lagging.map((a) => `${labelOf(a.name)} ${infraOf(a)!.text}`).join(' · ')}`, hint: `infra watch ${infra!.date}` });
   // 어제 순손실 계정은 위 친구 봇 표의 '어제 순익' 칸이 이미 보여 준다 — 같은 항목을 주의에 또 올리지 않는다.
-  const state: HubState = alerts.some((a) => a.level === 'bad') ? 'down' : alerts.some((a) => a.level === 'warn') ? 'warn' : g1.process === 'unknown' && !accounts.length ? 'unknown' : 'ok';
+  const alertState: HubState = alerts.some((a) => a.level === 'bad') ? 'down' : alerts.some((a) => a.level === 'warn') ? 'warn' : g1.process === 'unknown' && !accounts.length ? 'unknown' : 'ok';
   const lastActivity = latestIso(g1.heartbeatAt, iocAt, friends?.ts ?? genAt);
 
   /* ── page ── */
@@ -647,13 +648,13 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   // One fact: where G1 stands against its 7-day clock. mid, IOC and friends each have their own tile right below.
   // 정하실 일은 빗썸 실거래 시작 하나뿐. 지난 실험(G1·HS_N4)의 확인 항목은 보관으로 내려갔다.
   const board = boardSection({ cards: agentCards, g1: outcome ? { ...outcome, at: g1.verdict?.at ?? null } : null, now });
-  const volmax = await readVolmax(deps, now);
+  const [volmax, feed] = await Promise.all([readVolmax(deps, now), readQuantStatus(deps, now)]);
   const decision = volmax.decision;
   const kpis: HubKpi[] = [];
-  const iocText = sec.text('빗썸 IOC', IOC_CONCLUSION, { open: true });
-  // 실계좌 → 친구 봇 → 모의·이벤트(접힘) → 기록(접힘). 오너 결정 · 다음 할 일은 화면 쪽(TabNext)이 실계좌 바로 아래에 둔다.
+  // Quant 피드(엔진 3개 · 확인할 일 · 작업 기록 · 잡 · 재고) → 친구 봇 → 모의·이벤트(접힘) → 기록(접힘). 오너 결정 · 다음 할 일은 화면 쪽(TabNext)이 둔다.
+  // 옛 Han 카드(dashboard_v2 의 han 블록, 11/18 이후 멈춤)와 IOC 고정 문구는 피드의 엔진 카드 · 잡 표가 대신한다.
   // 판정 · 아카이브 · 에이전트 진행 기록은 맨 아래 「지난 자료」 하나로 접는다 (화면에서는 루프 기록 다음).
-  const sections: HubSection[] = [...volmax.live, friendsTable, ...volmax.top, { ...iocText, open: false }];
+  const sections: HubSection[] = [...feed.sections, friendsTable, ...volmax.top];
   const older: HubSection[] = [...volmax.rest.map((x) => ({ ...x, open: false })), ...logSections(agentCards, now).map((x) => ({ ...x, open: false }))];
   const past: HubSection[] = [{ ...board, open: false }];
   // The final result sits first, right under the headline: chip + why + what next. Trading stays in the QUANT chat.
@@ -688,8 +689,12 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
 
   const metrics: Record<string, HubMetricValue> = { 'G1': g1Fact, 'mid': mid?.mean === null || mid?.mean === undefined ? '—' : fmtBp(mid.mean), 'IOC 연구': iocFact, '친구 계정': accounts.length };
   if (lastActivity) metrics['생성'] = agoFrom(lastActivity, now);
+  metrics['Quant 피드'] = feed.ageMin === null ? '자료 없음' : `${fmtInt(feed.ageMin)}분 전`;
+  // 피드가 없거나 30분 넘게 멈췄거나 확인할 일이 있으면 탭 상태도 주의 (머리 문장이 이유를 말한다 — 주의 목록에 또 올리지 않는다).
+  const state: HubState = alertState === 'down' ? 'down' : feed.missing || feed.stale || feed.issues > 0 ? 'warn' : alertState;
+  const feedSrc: HubSource = { name: 'quant-status/status.json', ok: !feed.missing && !feed.stale, ms: Math.max(0, deps.now() - t0), ...(feed.missing ? { error: feed.missing } : feed.stale ? { error: `${feed.ageMin === null ? '시각 모름' : `${fmtInt(feed.ageMin)}분 전`} · 30분 넘음` } : {}) };
   const researchSrc: HubSource = { name: 'G1 · IOC 연구 파일', ok: g1.reasons.length === 0, ms: Math.max(0, deps.now() - t0), ...(g1.reasons.length ? { error: g1.reasons.slice(0, 2).join(' · ') } : {}) };
-  return { id: 'quant', name: 'QUANT', state, lastActivity, metrics, alerts: sortAlerts(alerts), links, sources: [source, friendsSrc, researchSrc, agentSrc], tag: volmax.live.some((x) => x.kind === 'live' && x.real) ? HAN_LIVE_TAG : 'PAPER', page: page(volmax.headline, decision, kpis, sections) };
+  return { id: 'quant', name: 'QUANT', state, lastActivity, metrics, alerts: sortAlerts(alerts), links, sources: [source, friendsSrc, researchSrc, agentSrc, feedSrc], tag: feed.real ? HAN_LIVE_TAG : 'PAPER', page: page(feed.headline, decision, kpis, sections) };
 }
 
 const addDay = (day: string, n: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
