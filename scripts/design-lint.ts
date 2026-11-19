@@ -20,7 +20,7 @@
 // A tab with almost no text is listed as 검사 못 함 (no data), never as a pass. Heavy: once a day and at a job's end.
 // Baseline (2026-11-20): findings already known are frozen in scripts/design-sweep-baseline.json; the sweep exits 1 only on a
 // finding outside it (sweepKey in layout-sweep.ts) and lists the frozen ones that went away. `--update-baseline` rewrites the
-// file from this run (for the tabs it ran — the others are kept). `--baseline <file>` points elsewhere.
+// file from this run (for the tabs × widths it ran — the others are kept). `--baseline <file>` points elsewhere.
 import fs from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import http from 'node:http';
@@ -56,9 +56,11 @@ const ALL_TABS: [string, string, string][] = [
 ];
 const sweep = args.includes('--sweep');
 const baselineFile = path.resolve(vals('baseline')[0] ?? path.join(repo, 'scripts', 'design-sweep-baseline.json'));
-const VPS = sweep
-  ? [{ name: '390', width: 390, height: 844 }, { name: '1024', width: 1024, height: 800 }, { name: '1280', width: 1280, height: 800 }, { name: '1440', width: 1440, height: 900 }]
-  : [{ name: '390', width: 390, height: 844 }, { name: '1440', width: 1440, height: 900 }];
+// 1100 (2026-11-20 디자이너 검수): the Mac app window the owner uses sits around 1000~1100. `--widths 1100,1440` runs only those.
+const onlyWidths = new Set(vals('widths').flatMap((v) => v.split(',')).filter(Boolean));
+const VPS = (sweep
+  ? [{ name: '390', width: 390, height: 844 }, { name: '1024', width: 1024, height: 800 }, { name: '1100', width: 1100, height: 800 }, { name: '1280', width: 1280, height: 800 }, { name: '1440', width: 1440, height: 900 }]
+  : [{ name: '390', width: 390, height: 844 }, { name: '1440', width: 1440, height: 900 }]).filter((vp) => onlyWidths.size === 0 || onlyWidths.has(vp.name));
 /** sweep: what each screen showed — opened, how much text (too little = 검사 못 함), its findings */
 const screens: { tab: string; viewport: string; opened: boolean; chars: number; checked: boolean; why?: string; findings: number; shot?: string }[] = [];
 const sweepFound: Violation[] = [];
@@ -222,8 +224,8 @@ if (sweep) {
   ].join('\n') + '\n');
   console.log(`\n좁은 칸 전수 검사: ${sweepFound.length}건 (${Object.entries(byRule).map(([k, n]) => `${k} ${n}`).join(', ')}) · 검사 못 함 ${notChecked.length} · 결과 ${path.join(out, 'sweep.json')}`);
   // the baseline, for the tabs this run covered (a --tabs run neither fails nor forgets the others)
-  const ran = new Set(screens.map((x) => x.tab));
-  const ofRan = (k: string) => ran.has(k.split(' | ')[1] ?? '');
+  const ran = new Set(screens.map((x) => `${x.tab} | ${x.viewport}`));
+  const ofRan = (k: string) => ran.has(k.split(' | ').slice(1, 3).join(' | '));
   const frozen: string[] = await fs.readFile(baselineFile, 'utf8').then((t) => (JSON.parse(t) as { keys: string[] }).keys, () => []);
   const cmp = againstBaseline(sweepFound, frozen.filter(ofRan));
   if (args.includes('--update-baseline')) {
