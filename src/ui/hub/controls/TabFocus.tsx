@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useCtl } from './context';
 import { RunViewer } from './Runs';
 import { useTab } from './TabButtons';
-import { KIND_WORD, PipeLine, RecCard, groupTimeline, isResult, kst, signed, splitRecs, type TimelineGroup } from './TabNext';
+import { PipeLine, RecCard, TimelineRow, groupTimeline, isResult, signed, splitRecs, type TimelineGroup } from './TabNext';
 import type { RunItem } from './types';
 import './tabfocus.css';
 
@@ -120,20 +120,9 @@ function LoopFold({ mode }: { mode: string }) {
   const results = groups.filter((g) => isResult(g.latest));
   const starts = groups.filter((g) => !isResult(g.latest));
   const runOf = (id: string | null | undefined) => (id ? ctl?.feed.runs?.find((r) => r.id === id) ?? null : null);
-  const day = (iso: string) => kst(iso).split(' ')[0]!;
   const row = (g: TimelineGroup) => {
-    const t = g.latest, run = runOf(t.runId);
-    return (
-      <li key={`${g.kind}-${g.text}`} className={`tn-tl-row k-${g.kind}`}>
-        <span className="tn-when">{kst(g.last)}</span>
-        <span className="tn-kind">{KIND_WORD[g.kind]}</span>
-        <span className="tn-text">{g.text}{g.n > 1 && <span className="tn-sub"> · {g.n}회 ({day(g.first)}~{day(g.last)})</span>}</span>
-        <span className="tn-end">
-          {typeof t.score === 'number' && <span className={`tn-pt ${t.pass ? 'ok' : 'bad'}`}>{t.score}점{typeof t.delta === 'number' && ` (${signed(t.delta)})`}</span>}
-          {run?.hasReport && <button type="button" className="ov-link" onClick={() => setReport(run)}>결과</button>}
-        </span>
-      </li>
-    );
+    const run = runOf(g.latest.runId);
+    return <TimelineRow key={`${g.kind}-${g.text}`} group={g} onReport={run?.hasReport ? () => setReport(run) : null} />;
   };
   const score = view.score && view.score.last !== null ? ` · 최근 점수 ${view.score.last}${view.score.delta !== null ? ` (${signed(view.score.delta)})` : ''}` : '';
   return (

@@ -123,6 +123,8 @@
 .ar-md table { border-collapse: collapse; font-size: var(--fs-sm, 14px); font-variant-numeric: tabular-nums; overflow-wrap: normal; }
 .ar-md :is(th, td) { padding: 8px 14px 8px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; min-width: 4em; }
 .ar-md th { border-top: 0; color: var(--muted); font-weight: 600; white-space: nowrap; }
+/* a body cell keeps a reading width (a 390 report table squeezed a sentence to 3–4 characters a line); the table scrolls sideways instead */
+.ar-md td { min-width: 12em; }
 
 /* ── narrow: the track folds to two rows of three, references and the table stack ── */
 @container page (max-width: 760px) {

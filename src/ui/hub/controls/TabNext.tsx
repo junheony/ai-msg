@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Ic } from '../HudParts';
 import { XP_PER_DONE } from '../hud';
 import '../hud.css';
@@ -115,17 +115,7 @@ function Timeline({ items, score }: { items: TabTimelineItem[]; score: { last: n
           <ol className="tn-tl-list">
             {shown.map((t, i) => {
               const run = runOf(t.runId);
-              return (
-                <li key={`${t.at}-${i}`} className={`tn-tl-row k-${t.kind}`}>
-                  <span className="tn-when">{kst(t.at)}</span>
-                  <span className="tn-kind">{KIND_WORD[t.kind]}</span>
-                  <span className="tn-text" title={t.text}>{t.text}</span>
-                  <span className="tn-end">
-                    {typeof t.score === 'number' && <span className={`tn-pt ${t.pass ? 'ok' : 'bad'}`}>{t.score}점{typeof t.delta === 'number' && ` (${signed(t.delta)})`}</span>}
-                    {run?.hasReport && <button type="button" className="ov-link" onClick={() => setReport(run)}>결과</button>}
-                  </span>
-                </li>
-              );
+              return <TimelineRow key={`${t.at}-${i}`} item={t} at={t.at} onReport={run?.hasReport ? () => setReport(run) : null} />;
             })}
           </ol>
         )}
@@ -213,6 +203,47 @@ export function splitRecs(recs: TabRec[]): { pinned: TabRec | null; decide: bool
   const d = recs.find(isOwnerDecision) ?? null;
   const pinned = d ?? recs[0] ?? null;
   return { pinned, decide: !!d, rest: recs.filter((r) => r !== pinned) };
+}
+
+/**
+ * 루프 기록 한 줄 (영상·게임 등 접힘, QUANT 접힘, 다른 탭 맨 위 공용 — 2026-11-19 오너 "몇번째임?"): 시각 · 종류는 고정 폭,
+ * 본문은 남는 폭을 다 쓰고 2줄에서 말줄임 — 넘칠 때만 [더 보기]로 펼침 —, 점수 · 결과는 오른쪽 끝. 좁은 칸(520px 미만)에서는
+ * 본문이 아래 줄로 내려가 칸 전체를 쓴다 (tabnext.css). 한 줄 묶음(group)이면 몇 번 · 언제부터 언제까지를 본문 뒤에.
+ */
+export function TimelineRow({ item, at, group, onReport }: { item?: TabTimelineItem; at?: string; group?: TimelineGroup; onReport?: (() => void) | null }) {
+  const t = group ? group.latest : item!;
+  const when = group ? group.last : at ?? t.at;
+  const ref = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  const text = group ? group.text : t.text;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || open) return;
+    const check = () => setLong(el.scrollHeight > el.clientHeight + 1);
+    check();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [text, open]);
+  const toggle = () => setOpen((o) => !o);
+  return (
+    <li className={`tn-tl-row k-${t.kind}${open ? ' open' : ''}${long || open ? ' long' : ''}`}>
+      <span className="tn-when">{kst(when)}</span>
+      <span className="tn-kind">{KIND_WORD[t.kind]}</span>
+      <div className="tn-tl-body">
+        <span ref={ref} className="tn-text" onClick={long || open ? toggle : undefined}>
+          {text}{group && group.n > 1 && <span className="tn-sub"> · {group.n}회 ({day(group.first)}~{day(group.last)})</span>}
+        </span>
+        {(long || open) && <button type="button" className="tn-more" aria-expanded={open} onClick={toggle}>{open ? '접기' : '더 보기'}</button>}
+      </div>
+      <span className="tn-end">
+        {typeof t.score === 'number' && <span className={`tn-pt ${t.pass ? 'ok' : 'bad'}`}>{t.score}점{typeof t.delta === 'number' && ` (${signed(t.delta)})`}</span>}
+        {onReport && <button type="button" className="ov-link" onClick={onReport}>결과</button>}
+      </span>
+    </li>
+  );
 }
 
 /** 같은 일(종류 + 문구)을 한 줄로: 「목표 점검 시작」 5번이면 5회 · 처음~마지막. items 는 최신순, 결과도 최신순. */
@@ -311,18 +342,8 @@ export function QuantLoopLog({ mode }: { mode: string }) {
   const starts = groups.filter((g) => !isResult(g.latest));
   const runOf = (id: string | null | undefined) => (id ? ctl?.feed.runs?.find((r) => r.id === id) ?? null : null);
   const row = (g: TimelineGroup) => {
-    const t = g.latest, run = runOf(t.runId);
-    return (
-      <li key={`${g.kind}-${g.text}`} className={`tn-tl-row k-${g.kind}`}>
-        <span className="tn-when">{kst(g.last)}</span>
-        <span className="tn-kind">{KIND_WORD[g.kind]}</span>
-        <span className="tn-text">{g.text}{g.n > 1 && <span className="tn-sub"> · {g.n}회 ({day(g.first)}~{day(g.last)})</span>}</span>
-        <span className="tn-end">
-          {typeof t.score === 'number' && <span className={`tn-pt ${t.pass ? 'ok' : 'bad'}`}>{t.score}점{typeof t.delta === 'number' && ` (${signed(t.delta)})`}</span>}
-          {run?.hasReport && <button type="button" className="ov-link" onClick={() => setReport(run)}>결과</button>}
-        </span>
-      </li>
-    );
+    const run = runOf(g.latest.runId);
+    return <TimelineRow key={`${g.kind}-${g.text}`} group={g} onReport={run?.hasReport ? () => setReport(run) : null} />;
   };
   return (
     <details className="sec qn-log" data-testid="tab-timeline">

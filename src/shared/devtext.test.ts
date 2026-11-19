@@ -145,3 +145,29 @@ describe('no broken sentence once names go', () => {
     expect(findDevText(shown)).toEqual([]);
   });
 });
+
+// 2026-11-19 (영상 탭 루프 기록): grader lines said in the owner's words
+describe('grader lines', () => {
+  it.each([
+    ['보고서는 2026-11-17T17:07:16 으로 적음', '보고서는 11/17 17:07 으로 적음'],
+    ['채점 2026-11-17T08:00:00Z 기준', '채점 11/17 17:00 기준'],
+    ["'47편 max 1700' 등", "'47편 최고 1700' 등"],
+    ['`msg-report-line test` 실제 실행 출력이 없다(PATH 문제로', '보고 형식 검사 실제 실행 출력이 없다(실행 경로 문제로'],
+    ['`.command` 파일 저장', '명령 기록 파일 저장'],
+    ['REPORT에 STATUS 줄 외', '작업 보고에 상태 줄 외'],
+    ['다시 채점: haiku@c 8점 미달', '다시 채점: 8점 미달'],
+    ['목표 점검: video — 목표와 지금의 차이', '목표 점검: 영상 — 목표와 지금의 차이'],
+    ['meta 파일이 비어 있음', '기본 정보 파일이 비어 있음'],
+    ['guard 가 막음', '안전장치가 막음'],
+    ['journal 에 warn 3건', '시스템 기록에 경고 3건'],
+  ])('ownerText %s', (raw, said) => {
+    expect(ownerText(raw)).toBe(said);
+    expect(findDevText(ownerText(raw))).toEqual([]);
+  });
+  it('an English sentence keeps its words (alert / scheduled are words there)', () => {
+    expect(ownerText('The alert was scheduled for noon')).toBe('The alert was scheduled for noon');
+  });
+  it('tickers still pass', () => {
+    expect(findDevText('BTC 가 올랐다')).toEqual([]);
+  });
+});

@@ -41,7 +41,6 @@
 .tf-pipe .tn-pipe { margin-bottom: 10px; }
 .tn-rate[data-tone="quiet"] { font-size: 13px; font-weight: 600; color: var(--muted); }
 .tf-fold .tn-tl-list { margin-bottom: 10px; }
-.tf-fold .tn-text { display: block; -webkit-line-clamp: unset; }
 /* page sections folded under the focus block: they sit in the page column, the body keeps its own layout */
 .hub-page > .tf-page, .tf-pages > .tf-page { margin: 0 32px; max-width: 960px; }
 .tf-pages { display: grid; margin: 0 0 8px; }
@@ -66,7 +65,9 @@
 .tf-split > .tf-rest:empty { display: none; }
 .tf-side, .tf-after { min-width: 0; }
 @media (min-width: 1280px) {
-  .tf.tf-split { grid-template-columns: minmax(320px, 380px) minmax(0, 1fr); grid-template-rows: auto auto 1fr; grid-template-areas: "main side" "after side" "rest side"; column-gap: 32px; align-items: start; }
+  /* the folds (나머지 할 일 · 자동화 단계 · 루프 기록) run the whole width under both columns: in the 380px left column a
+     log row kept ~90px for its text and broke a word per line (owner 2026-11-19) */
+  .tf.tf-split { grid-template-columns: minmax(320px, 380px) minmax(0, 1fr); grid-template-rows: auto 1fr auto; grid-template-areas: "main side" "after side" "rest rest"; column-gap: 32px; align-items: start; }
   .tf-split > .tf-main { grid-area: main; }
   .tf-split > .tf-side { grid-area: side; }
   .tf-split > .tf-after { grid-area: after; }

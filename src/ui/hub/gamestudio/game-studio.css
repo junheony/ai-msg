@@ -113,6 +113,8 @@
   .gs .gs-approval .gs-btn { align-self: flex-start; }
   .gs-cart-row { flex-wrap: wrap; gap: 12px; }
   .gs-cart-row > .gs-btn { margin-left: 84px; }
+  /* the text takes the whole width beside the picture, so the button drops under it (it squeezed the name to 65px a line) */
+  .gs-cart-body { flex: 1 1 calc(100% - 84px); }
   .gs .gs-cart-expanded { padding: 12px; }
   .gs-members, .gs-split { grid-template-columns: minmax(0, 1fr); }
   .gs-more dl > div { grid-template-columns: minmax(0, 1fr); gap: 0; }

@@ -11,7 +11,7 @@
  * stringifies DEVTEXT_SOURCE into the page so the browser and the tests judge with the same list.
  */
 
-export type DevKind = 'secret' | 'route' | 'command' | 'url' | 'ip' | 'unit' | 'snake' | 'camel' | 'dotted' | 'assign' | 'path' | 'file' | 'line' | 'branch' | 'hash' | 'jobid' | 'pid' | 'port' | 'email' | 'chatid' | 'status' | 'log' | 'jargon';
+export type DevKind = 'secret' | 'route' | 'command' | 'url' | 'ip' | 'unit' | 'snake' | 'camel' | 'dotted' | 'assign' | 'path' | 'file' | 'line' | 'branch' | 'hash' | 'jobid' | 'pid' | 'port' | 'email' | 'chatid' | 'status' | 'log' | 'jargon' | 'time';
 
 /**
  * A key, a token or a password file, or the folder that holds them: `~/.ssh/x.pem`, `id_ed25519`, `.env`, the deck token.
@@ -32,11 +32,13 @@ export const dropSecrets = (line: string): string => line
 export const DEV_PATTERNS: [DevKind, RegExp][] = [
   // a key or a secret's place: never shown, not even masked (P0-1, 2026-11-15) — the line around it is said without it
   ['secret', SECRET_SRC()],
+  // a machine time written into a sentence: "공장 루틴 2026-11-17T17:07:16으로" → "11/17 17:07" (2026-11-19)
+  ['time', /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?(?![\w:])/g],
   ['url', /\bhttps?:\/\/[^\s)>\]」"'`]+/g],
   ['email', /[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b|\b[\w.-]+@\d{1,3}(?:\.\d{1,3}){3}\b/g],
   ['ip', /\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{2,5})?\b/g],
   ['unit', /\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*-(?:collector|service|daemon|bot|engine|worker|relay|watcher|runner|agent|server|timer|cron)\b/g],
-  ['path', /(?:~|\/home\/[\w.-]+|\/tmp|\/var|\/etc|\/opt|\/usr)\/[\w.\/@-]*|(?<![\w/])(?:src|scripts|tests?|dist|out|jobs|wiki|studio|docs|deploy|node_modules|\.msg|\.config)\/[\w.\/@-]+(?::\d+(?::\d+)?)?/g],
+  ['path', /(?:~|\/home\/[\w.-]+|\/tmp|\/var|\/etc|\/opt|\/usr)\/[\w.\/@-]*|(?<![\w/])(?:src|scripts|tests?|dist|out|jobs|wiki|studio|docs|deploy|node_modules|evidence|logs?|\.msg|\.config)\/[\w.\/@-]+(?::\d+(?::\d+)?)?/g],
   // a page's address inside a site, written alone: "/artists", "/api/hub" (a pair like ETH/USDT has a word before it)
   ['route', /(?<![\w.:/~)\]-])\/[a-z][\w-]*(?:\/[\w.-]+)*\/?(?![\w/])/g],
   ['line', /\b[\w-]+\.(?:tsx?|mjs|jsx?|py|sh|rs|go)(?::\d+(?::\d+)?)\b/g],
@@ -47,6 +49,8 @@ export const DEV_PATTERNS: [DevKind, RegExp][] = [
   ['pid', /\b(?:PID|pid|PIDs|pids)\s*[:=#]?\s*\d{2,}/g],
   ['port', /(?:(?<![\w])(?:127\.0\.0\.1|localhost|0\.0\.0\.0|\d{1,3}(?:\.\d{1,3}){3}))?:\d{4,5}\b(?![:\d])|(?:포트|\bport)\s*\d{4,5}\b/g],
   ['chatid', /(?<![\d,.])-100\d{7,}\b|\b(?:chat|thread|message|msg|topic|user)[_ ]?id\b\s*[:=]?\s*-?\d*|\b(?:chat|thread|topic)\s*#?\d{2,}\b|(?:스레드|채팅방?|토픽)\s*#?\d{2,}/gi],
+  // our own tools by name ("msg-report-line test", "fable-advise") and a run's saved-command file (".command")
+  ['command', /\b(?:msg|fable|ask|heavy)-[a-z][a-z0-9-]*(?:\s+(?:test|run|check|request)\b)?|(?<![\w/.])\.command\b/g],
   ['command', /\b(?:ssh|scp|rsync|git|gh|npm|npx|pnpm|curl|wget|sudo|systemctl|journalctl|python3?|pip|bash|node|tsx|docker|kubectl|tmux|claude|codex)\s+(?:-{1,2}[\w-]+|[a-z][\w:-]*)(?:\s+-{1,2}[\w-]+)*/g],
   ['assign', /\b[A-Za-z_][\w.]*\s?(?:==?|!=)\s?(?:[\w.'"-]+)/g],
   ['snake', /\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b/g],
@@ -54,7 +58,7 @@ export const DEV_PATTERNS: [DevKind, RegExp][] = [
   ['dotted', /\b[a-z][a-z0-9]*(?:\.[a-z_][a-z0-9_]*)+(?:\(\))?/g],
   ['log', /\[(?:DOWN|UP|WARN|WARNING|INFO|ERR|ERROR|FAIL|OK|DEBUG)\]|\bis not running\b|\bretired on purpose\b|\bself-stopped\b|\bfail-closed\b|\bfail-open\b|\bTests?\s+\d+\s+(?:passed|failed)|\b\d+\s+(?:passed|failed)\s*\(\d+\)|\bTraceback\b|\b(?:Type|Reference|Syntax|Range)?Error:|\bat\s+\w+\s+\(|\bexit(?:ed)?\s+(?:code\s+)?\d+|\bnpm\s+(?:ERR|run)\b|\bstd(?:out|err)\b|\bvitest\b|\bvite\b|\btsx?\b(?=\s)/g],
   ['status', /\bSTATUS:\s*\w+|\b(?:NEEDS_APPROVAL|BLOCKED|WIP|PARTIAL|DONE|FAILED|FAIL|PASS|PASSED|PENDING|TIMEOUT|ERROR|OK|NOOP|SUCCESS|SKIPPED|SKIP|STALE|IDLE|RUNNING|QUEUED|REJECTED|APPROVED|DRY[ _-]?RUN|PAPER ONLY|LIVE ONLY|HALT|HALTED)\b|\b(?:ok|fail|failed|error|pending|blocked|done|stale|idle|running|queued|skipped|timeout|true|false|null|undefined|NaN|dry[ _-]?run|wip|noop|halt|halted)\b/g],
-  ['jargon', /테스트\s*evidence\s*끝줄\s*불일치|테스트\s*끝줄\s*불일치|테스트\s*끝줄|원문\s*출력\s*끝줄|끝줄\s*(?:불일치|숫자)?|검증\s*미달|브리프|\bBRIEF\b|\bREPORT\b|워크트리|\bworktrees?\b|리베이스|\brebase\b|커밋\s*해시|체리픽|\bcherry-pick\b|스키마|\bschema\b|페이로드|\bpayload\b|엔드포인트|\bendpoint\b|콜백|\bcallback\b|파싱|\bparse\b|직렬화|디버그\s*로그|\bstack ?trace\b|컬렉터|\bcollector\b|\bevidence\b|\bOOS\b|\bIS\/OOS\b/g],
+  ['jargon', /테스트\s*evidence\s*끝줄\s*불일치|테스트\s*끝줄\s*불일치|테스트\s*끝줄|원문\s*출력\s*끝줄|끝줄\s*(?:불일치|숫자)?|검증\s*미달|브리프|\bBRIEF\b|\bREPORT\b|워크트리|\bworktrees?\b|리베이스|\brebase\b|커밋\s*해시|체리픽|\bcherry-pick\b|스키마|\bschema\b|페이로드|\bpayload\b|엔드포인트|\bendpoint\b|콜백|\bcallback\b|파싱|\bparse\b|직렬화|디버그\s*로그|\bstack ?trace\b|컬렉터|\bcollector\b|\bevidence\b|\bOOS\b|\bIS\/OOS\b|\balert\b|\bscheduled\b|\bunverified\b|\bPATH\b|\bSTATUS\b|\bDRAFT\b|\bmeta\b|\bguard\b|\bwarn\b|\bjournal\b|\b(?:haiku|sonnet|opus|fable|codex)@[a-z0-9]+\b/g],
 ];
 
 /**
@@ -78,9 +82,9 @@ export interface DevHit { kind: DevKind; text: string; index: number }
 const passes = (kind: DevKind, text: string, line: string, at: number, allow: ReadonlySet<string>): boolean => {
   if (kind === 'secret') return false; // no allow list lets a key through
   if (allow.has(text) || LIB_RE.test(text)) return true;
-  if (kind !== 'hash' && kind !== 'status' && kind !== 'jobid' && kind !== 'ip' && ALLOW_RE.test(text)) return true;
+  if (kind !== 'hash' && kind !== 'status' && kind !== 'jobid' && kind !== 'ip' && kind !== 'jargon' && ALLOW_RE.test(text)) return true;
   // a lowercase word inside an English sentence is a word ("both are done and"), not a status code
-  if (kind === 'status' && /^[a-z]/.test(text) && /[A-Za-z]{2,}[,]?\s+$/.test(line.slice(Math.max(0, at - 24), at)) && /^\s+[A-Za-z]{2,}/.test(line.slice(at + text.length, at + text.length + 24))) return true;
+  if ((kind === 'status' || kind === 'jargon') && /^[a-z]/.test(text) && /[A-Za-z]{2,}[,]?\s+$/.test(line.slice(Math.max(0, at - 24), at)) && /^\s+[A-Za-z]{2,}/.test(line.slice(at + text.length, at + text.length + 24))) return true;
   if ((kind === 'dotted' || kind === 'file') && SITE_RE.test(text.replace(/^www\./, ''))) return true;
   // an account name after @ (X, Telegram, YouTube): what the owner looks up, not code
   if ((kind === 'snake' || kind === 'camel' || kind === 'dotted') && line[at - 1] === '@') return true;
@@ -155,6 +159,9 @@ export const DICT: Record<string, string> = {
   '테스트 끝줄 불일치': '테스트 결과 숫자가 보고와 달라 다시 확인 중', '테스트 끝줄': '테스트 결과', '끝줄 불일치': '보고와 실제 결과가 다름', '끝줄 숫자': '결과 숫자', 끝줄: '결과',
   '검증 미달': '확인을 통과하지 못함', 브리프: '작업 지시', BRIEF: '작업 지시', REPORT: '작업 보고', 워크트리: '작업 사본', worktree: '작업 사본', 리베이스: '최신본에 맞추기', rebase: '최신본에 맞추기',
   '커밋 해시': '변경 번호', 체리픽: '변경 옮기기', 'cherry-pick': '변경 옮기기', 스키마: '형식', schema: '형식', 페이로드: '내용', payload: '내용', 엔드포인트: '주소', endpoint: '주소',
+  // grader lines (2026-11-19): what a word in a grading note means to the owner
+  last_run_at: '마지막 실행 시각', alert: '알림', scheduled: '예약 작업', unverified: '확인 안 됨', PATH: '실행 경로', STATUS: '상태', DRAFT: '초안', meta: '기본 정보', guard: '안전장치', warn: '경고', journal: '시스템 기록',
+  'msg-report-line': '보고 형식 검사', 'msg-report-line test': '보고 형식 검사', '.command': '명령 기록',
   콜백: '알림', callback: '알림', 파싱: '읽기', parse: '읽기', 컬렉터: '수집기', collector: '수집기', stdout: '출력', stderr: '오류 출력', vitest: '테스트', vite: '화면 빌드',
 };
 
@@ -191,6 +198,12 @@ function sayHit(h: DevHit): string {
     }
     case 'status': { const k = t.replace(/^STATUS:\s*/, ''); return DICT[k] ?? DICT[k.toLowerCase()] ?? ''; }
     case 'snake': return nameWord(t) ?? '';
+    case 'time': {
+      const m = /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(t)!;
+      // a zoned time is said in KST; a bare one is said as written
+      if (/(?:Z|[+-]\d{2}:?\d{2})$/.test(t)) { const d = new Date(Date.parse(t) + 9 * 3600_000); return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; }
+      return `${Number(m[1])}/${Number(m[2])} ${m[3]}:${m[4]}`;
+    }
     // a page of a site: its last name, read as a word ("/artists" → "artists")
     case 'route': return t.replace(/\/$/, '').split('/').pop()!.replace(/[-_]+/g, ' ');
     default: return '';
@@ -217,6 +230,10 @@ export const PHRASES: [RegExp, string][] = [
   [/\(fail-closed\)/g, '(증거가 없으면 막음)'],
   [/\bOOS\b/g, '새 구간 검증'],
   [/작업\s+브리프/g, '작업 지시'],
+  // grader lines (2026-11-19): "'47편 max 1700'" → "최고 1700"; "목표 점검: video" → "목표 점검: 영상"
+  [/\bmax\s+(?=\d)/g, '최고 '],
+  ...([['video', '영상'], ['game', '게임'], ['blog', '블로그'], ['artist', 'AI 아티스트'], ['quant', 'QUANT'], ['trading', '트레이딩'], ['yapping', 'X'], ['stable', '스테이블'], ['nexus', 'NEXUS']] as const)
+    .map(([k, v]): [RegExp, string] => [new RegExp(String.raw`(목표\s*점검:?\s*)${k}\b`, 'g'), `$1${v}`]),
   // a round file's key names the place by itself: "round.json metrics 에" → "metrics 에" (said as 성과 기록 on the screen)
   [/\bround\.json\s+(?=(?:metrics|lessons|tracks|references|concepts|prompts|docs)\b)/g, ''],
 ];
@@ -225,7 +242,7 @@ export const PHRASES: [RegExp, string][] = [
  * What a taken-out name leaves behind when a particle hangs on it ("a.md 는 없어서" → "문서는 없어서"), so the sentence
  * keeps its subject. Kinds not here go with their particle (P0-6: "성과 기록 에 와 함께" was a name gone, its 와 left).
  */
-const STAND_IN: Partial<Record<DevKind, string>> = { path: '파일', file: '파일', line: '파일', url: '링크', email: '메일 주소', ip: '서버', port: '서버', unit: '프로그램', branch: '작업 갈래', jobid: '작업', command: '명령' };
+const STAND_IN: Partial<Record<DevKind, string>> = { path: '파일', file: '파일', line: '파일', url: '링크', email: '메일 주소', ip: '서버', port: '서버', unit: '프로그램', branch: '작업 갈래', jobid: '작업', command: '명령', time: '그때' };
 const standIn = (h: DevHit): string | undefined => ((h.kind === 'path' || h.kind === 'file') && /\.md$/.test(h.text) ? '문서' : STAND_IN[h.kind]);
 
 /**

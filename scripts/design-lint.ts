@@ -13,6 +13,11 @@
 // Writes <out>/violations.json ({ rule, tab, viewport, selector, measured, expected, message }[]), <out>/warnings.json
 // (tabular-nums, not failing), <out>/design-lint.md (readable list) and <out>/tabs.json (which tabs opened, which did not and why).
 // Exit 0 = no violations, 1 = violations (0 with DESIGN_LINT_REPORT_ONLY=1), 2 = could not run.
+//
+// --sweep (`npm run test:design:sweep`, 2026-11-19): the 좁은 칸 전수 검사 — every tab at 390 / 1024 / 1280 / 1440 with every
+// fold (<details>) open, judged by layout-sweep.ts (narrow-tall · short-lines · half-empty) plus sideways overflow and the 12px
+// floor. Writes <out>/sweep.json and, for each screen with a finding, <out>/shots/<tab>-<width>.png with the hits outlined.
+// A tab with almost no text is listed as 검사 못 함 (no data), never as a pass. Heavy: once a day and at a job's end.
 import fs from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import http from 'node:http';
@@ -22,6 +27,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cookieValueFor, COOKIE_NAME } from '../src/server/auth';
 import { COLLECT_LINES, COLLECT_PAGE, type PageSnapshot, type ScreenLine } from '../src/server/hub/controls/screen-check';
+import { COLLECT_LAYOUT, SWEEP_RULES, judgeLayout, marksOf, type LayoutSnapshot } from '../src/server/hub/controls/layout-sweep';
 import { COLLECT_DESIGN, DESIGN_RULES, formatViolations, staticFontViolations, tabularWarnings, tally, judgeDesign, type DesignSnapshot, type Violation, type Warning } from '../src/server/hub/controls/design-lint';
 // @ts-expect-error — plain .mjs, no types
 import { lint as lintFont } from './lint-font-size.mjs';
@@ -45,7 +51,13 @@ const ALL_TABS: [string, string, string][] = [
   ['blog', '/?hub=blog', ''], ['artist', '/?hub=artist', ''], ['x', '/?hub=x', ''], ['telegram', '/?hub=telegram', ''], ['stable', '/?hub=stable', ''],
   ['research', '/?hub=research', ''], ['design', '/?hub=design', ''],
 ];
-const VPS = [{ name: '390', width: 390, height: 844 }, { name: '1440', width: 1440, height: 900 }] as const;
+const sweep = args.includes('--sweep');
+const VPS = sweep
+  ? [{ name: '390', width: 390, height: 844 }, { name: '1024', width: 1024, height: 800 }, { name: '1280', width: 1280, height: 800 }, { name: '1440', width: 1440, height: 900 }]
+  : [{ name: '390', width: 390, height: 844 }, { name: '1440', width: 1440, height: 900 }];
+/** sweep: what each screen showed — opened, how much text (too little = 검사 못 함), its findings */
+const screens: { tab: string; viewport: string; opened: boolean; chars: number; checked: boolean; why?: string; findings: number; shot?: string }[] = [];
+const sweepFound: Violation[] = [];
 
 const fail = (why: string): never => { console.error(`디자인 린트를 돌리지 못했어요: ${why}`); process.exit(2); };
 
@@ -146,6 +158,37 @@ try {
       const read = async () => ({ d: await page.evaluate(COLLECT_DESIGN) as DesignSnapshot, p: await page.evaluate(COLLECT_PAGE) as PageSnapshot, l: await page.evaluate(COLLECT_LINES) as ScreenLine[] });
       const got = await read().catch(async () => { await page.waitForTimeout(2500); return read().catch((e: unknown) => { why = `읽지 못함: ${String(e).split('\n')[0]!.slice(0, 120)}`; return null; }); });
       if (!got) { tabs.push({ tab: t.tab, viewport: vp.name, opened: false, why, apiErrors, violations: 0 }); console.log(`  ${t.tab} ${vp.name}: 열지 못함 — ${why}`); continue; }
+      if (sweep) {
+        // every fold open, then the layout rules; overflow and the 12px floor from the design judge
+        await page.evaluate(() => { for (const d of document.querySelectorAll('details')) d.open = true; }).catch(() => {});
+        await page.waitForTimeout(700);
+        const lay = await page.evaluate(COLLECT_LAYOUT).catch(() => null) as LayoutSnapshot | null;
+        const again = await read().catch(() => got);
+        const chars = await page.evaluate(() => (document.querySelector('.hub-page, main, [role=main]') ?? document.body).textContent?.replace(/\s/g, '').length ?? 0).catch(() => 0);
+        const found = [
+          ...(lay ? judgeLayout(lay, t.tab, vp.name) : []),
+          ...judgeDesign(again.d, again.p, again.l, t.tab, vp.name).filter((v) => v.rule === 'no-overflow' || v.rule === 'font-min-12'),
+        ];
+        sweepFound.push(...found);
+        let shot: string | undefined;
+        if (found.length) {
+          await fs.mkdir(path.join(out, 'shots'), { recursive: true });
+          const marks = lay ? marksOf(lay) : [];
+          await page.evaluate((ms: string[]) => {
+            const st = document.createElement('style');
+            st.textContent = ms.map((m) => `[data-sweep="${m}"]`).join(',') + '{outline:2px solid #ff4d4f !important;outline-offset:1px}';
+            document.head.appendChild(st);
+            document.querySelector(ms.map((m) => `[data-sweep="${m}"]`).join(',') || 'body')?.scrollIntoView({ block: 'center' });
+          }, marks).catch(() => {});
+          await page.waitForTimeout(300);
+          shot = path.join('shots', `${t.tab}-${vp.name}.png`);
+          await page.screenshot({ path: path.join(out, shot) }).catch(() => { shot = undefined; });
+        }
+        const checked = chars >= 200;
+        screens.push({ tab: t.tab, viewport: vp.name, opened: true, chars, checked, ...(checked ? {} : { why: '화면에 글자가 거의 없음(자료 없음) — 통과로 치지 않음' }), findings: found.length, ...(shot ? { shot } : {}) });
+        console.log(`  ${t.tab} ${vp.name}: 좁은 칸 검사 ${found.length}건${checked ? '' : ' (검사 못 함: 자료 없음)'}`);
+        continue;
+      }
       const vs = judgeDesign(got.d, got.p, got.l, t.tab, vp.name);
       violations.push(...vs);
       warnings.push(...tabularWarnings(got.d, t.tab, vp.name));
@@ -161,6 +204,21 @@ try {
 }
 
 // ── 3. the lists
+if (sweep) {
+  for (const x of tabs) if (!x.opened) screens.push({ tab: x.tab, viewport: x.viewport, opened: false, chars: 0, checked: false, why: x.why, findings: 0 });
+  const byRule = Object.fromEntries(Object.keys({ ...SWEEP_RULES, 'no-overflow': 0, 'font-min-12': 0 }).map((k) => [k, sweepFound.filter((v) => v.rule === k).length]));
+  const notChecked = screens.filter((x) => !x.checked);
+  await fs.writeFile(path.join(out, 'sweep.json'), JSON.stringify({ at: new Date().toISOString(), base, viewports: VPS.map((v) => v.name), total: sweepFound.length, byRule, screens, notChecked: notChecked.map((x) => `${x.tab} ${x.viewport}`), violations: sweepFound.map(({ source: _s, ...v }) => v) }, null, 1) + '\n');
+  const label = (r: string) => (SWEEP_RULES as Record<string, { label: string }>)[r]?.label ?? DESIGN_RULES[r as keyof typeof DESIGN_RULES]?.label ?? r;
+  await fs.writeFile(path.join(out, 'sweep.md'), [
+    `# 좁은 칸 전수 검사 — ${sweepFound.length}건`, '',
+    `규칙별: ${Object.entries(byRule).map(([k, n]) => `${label(k)} ${n}`).join(' · ')}`,
+    `검사 못 함: ${notChecked.map((x) => `${x.tab} ${x.viewport}(${x.why})`).join(', ') || '없음'}`, '',
+    ...sweepFound.map((v) => `- [${v.tab} ${v.viewport}] ${label(v.rule)} — ${v.message} · ${v.measured} · \`${v.selector}\`${v.count ? ` ×${v.count}` : ''}`),
+  ].join('\n') + '\n');
+  console.log(`\n좁은 칸 전수 검사: ${sweepFound.length}건 (${Object.entries(byRule).map(([k, n]) => `${k} ${n}`).join(', ')}) · 검사 못 함 ${notChecked.length} · 결과 ${path.join(out, 'sweep.json')}`);
+  process.exit(sweepFound.length && !reportOnly ? 1 : 0);
+}
 const strip = ({ source: _s, ...v }: Violation) => v;
 await fs.writeFile(path.join(out, 'violations.json'), JSON.stringify(violations.map((v) => ({ ...strip(v), source: v.source })), null, 1) + '\n');
 await fs.writeFile(path.join(out, 'warnings.json'), JSON.stringify(warnings, null, 1) + '\n');
