@@ -61,8 +61,9 @@ function OwnerCard({ it }: { it: LrItem }) {
   return (
     <li className="lr-card owner" data-testid="lr-owner-item">
       <p className="lr-card-g">{it.group}</p>
-      <h4>{ownerText(it.action ?? it.title)}</h4>
-      {it.action ? <p className="lr-card-t">{ownerText(it.title)}</p> : null}
+      <h4>{ownerText(it.title)}</h4>
+      {/* 할 일은 명령·경로가 섞인 그대로 — 글자를 잘라내면 뜻이 깨지므로 접힌 칸에 원문으로. */}
+      {it.action ? <details className="lr-ev lr-how"><summary>하는 법</summary><code>{it.action}</code></details> : null}
       <Evidence text={it.evidence} />
     </li>
   );

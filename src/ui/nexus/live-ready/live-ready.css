@@ -21,7 +21,7 @@
 .nxr .lr-kicker { margin: 0 0 10px; font-size: var(--fs-xs, 13px); color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 .nxr .lr-badge { color: var(--tx); border: 1px solid var(--line2); border-radius: 4px; padding: 0 6px; }
 .nxr .lr-hl { display: flex; align-items: center; gap: 20px; }
-.nxr .lr-big { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 72px; line-height: 1; font-weight: 700; color: var(--lr-warn); min-width: 1ch; }
+.nxr .lr-big { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 72px; line-height: 1; font-weight: 700; color: var(--lr-warn); min-width: 1ch; flex: none; white-space: nowrap; }
 .nxr .lr-big.zero { color: var(--lr-up); }
 .nxr .lr-big.none { color: var(--faint); }
 .nxr .lr-hl-txt { min-width: 0; }

@@ -79,7 +79,7 @@ describe('헤드라인 = 목록 (같은 items)', () => {
     openAll();
     const text = screen.getByTestId('lr-board').textContent!;
     for (const i of ITEMS) {
-      const shown = ownerText(i.status === 'owner' ? i.action! : i.title);
+      const shown = ownerText(i.title);
       expect(text.split(shown).length - 1, i.id).toBe(1);
     }
   });
@@ -91,6 +91,16 @@ describe('순서 · 정하실 일', () => {
     const head = screen.getByTestId('lr-headline').closest('header')!;
     expect(head.nextElementSibling).toBe(screen.getByTestId('lr-decide'));
     expect(within(screen.getByTestId('lr-decide')).getAllByTestId('lr-owner-item')[0]!.textContent).toContain('오너가 할 일');
+  });
+
+  it('할 일 명령은 잘라내지 않고 접힌 칸에 원문 그대로, 제목이 카드 머리', () => {
+    const cmd = '~/.config/nexus/deposit.env (600) 에 BITHUMB_DEPOSIT_ACCESS_KEY 넣기 → python3 scripts/go_live.py keys-check';
+    render(<LiveReadyView v={view([it_('k1', 'owner', '키·전환', { title: '빗썸 입금주소 키', action: cmd })])} now={NOW} />);
+    const card = screen.getByTestId('lr-owner-item');
+    expect(card.querySelector('h4')!.textContent).toBe('빗썸 입금주소 키');
+    const how = card.querySelector<HTMLDetailsElement>('details.lr-how')!;
+    expect(how.open).toBe(false);
+    expect(how.querySelector('code')!.textContent).toBe(cmd);
   });
 
   it('점검표가 없으면 지어내지 않는다', () => {
