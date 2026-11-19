@@ -36,7 +36,7 @@ import type { PrecheckService } from './precheck';
 import type { LearnService, LoopHooks, LoopMetric } from './loop-learn';
 import { failureKey, ownerRisks, risksOf, RISK_LABEL, type NextDraft, type Risk } from './next';
 import type { RsiLog } from './rsi-log';
-import { GOAL_EXEC_AFTER, goalRank, goalReportLines, goalResultLine, goalWorkBrief, LOOP_SKIP_TABS, pickGoalItem, pickKey, type GoalGap } from './goals';
+import { goalRank, goalReportLines, goalResultLine, goalWorkBrief, LOOP_SKIP_TABS, pickGoalItem, pickKey, type GoalGap } from './goals';
 import { assignBrief, assignLine, assignSkip, assignState, familyOf, FAILS_TO_CARD, MAX_ALIVE, PROMOTE_AFTER, ruleFor, type AssignFamily, type AssignItem, type AssignPrev, type AssignRecord, type AssignView } from './assign';
 import { fixBrief, MAX_FIXES, type Verdict, type VerifyService } from './verify';
 import { ENGINE_LABEL, launchFor, routeLine, routeRules, type RouteInput, type RouteVerdict } from './router';
@@ -935,7 +935,7 @@ export function createLoop(deps: LoopDeps) {
       let picked: Pick | undefined;
       let seatFull: string | null = null;
       let goalTurn = async (): Promise<boolean> => false;
-      const launchStep = async (o: { r: { id: string; statusKind: RunItem['statusKind'] }; title: string; brief: string; cwd: string | null; loop: RunLoop; route?: RouteVerdict | null; act: 'launched' | 'sent-back'; note: string; goal?: string; ro?: boolean; assign?: AssignItem; goalItem?: { item: string | null; same: number; real?: number }; prepare?: () => Promise<string | null> }): Promise<LoopDecision[]> => {
+      const launchStep = async (o: { r: { id: string; statusKind: RunItem['statusKind'] }; title: string; brief: string; cwd: string | null; loop: RunLoop; route?: RouteVerdict | null; act: 'launched' | 'sent-back'; note: string; goal?: string; ro?: boolean; assign?: AssignItem; goalItem?: { item: string | null; same: number }; prepare?: () => Promise<string | null> }): Promise<LoopDecision[]> => {
         // at the cap a chain cannot start; a 목표 점검 and a 담당 점검 (outside the cap) take the tick instead. A read-only run has its own cap.
         const cap = o.goal || o.assign ? null : o.ro ? roCapped : capped;
         if (cap) { if (!(await goalTurn())) await done({ act: 'daily-cap', why: cap }); return out; }
@@ -949,7 +949,8 @@ export function createLoop(deps: LoopDeps) {
         let engine: EngineId = eng.engine;
         let model: 'sonnet' | 'opus' | 'fable' | undefined = engine === 'claude' ? explicitModel(o.brief) ?? DEFAULT_HUB_MODEL : undefined;
         let why = eng.why;
-        const route = o.assign || (o.goalItem?.item && o.goalItem.same >= GOAL_EXEC_AFTER) ? null : o.route ?? (deps.router ? await deps.router.route({ title: o.title, text: o.brief.slice(0, 2000), cwd: o.cwd, statusKind: o.r.statusKind }, { ref: o.r.id }).catch(() => null) : null);
+        // a 목표 실행 is an output job of its own: never the router's read-only research verdict (2026-11-20: goal:video went 리서치)
+        const route = o.assign || o.goal ? null : o.route ?? (deps.router ? await deps.router.route({ title: o.title, text: o.brief.slice(0, 2000), cwd: o.cwd, statusKind: o.r.statusKind }, { ref: o.r.id }).catch(() => null) : null);
         if (route && eng.engine === 'claude') {
           const l = launchFor(route.engine);
           if (l.engine === 'codex' && !(await deps.openAiLimited().catch(() => true))) engine = 'codex';
@@ -966,7 +967,7 @@ export function createLoop(deps: LoopDeps) {
           const res = await deps.jobs.create({ mode: cwd ? 'msg' : 'ops', engine, ...(model ? { model } : {}), brief: o.brief, title: o.title, ...(cwd ? { cwd } : {}), ...(o.goal || o.assign ? {} : { nextOf: o.r.id }), loop: o.loop, ...(beforeStart ? { beforeStart } : {}) });
           if (o.loop.fix && st.extraFix?.[o.loop.root]?.run === o.r.id) delete st.extraFix[o.loop.root]!.pending;
           st.launches.push({ at: iso(), run: o.r.id, job: res.jobDir, engine, depth: o.loop.depth, title: o.title, ...(o.goal ? { goal: o.goal } : o.assign ? { goal: `assign:${o.assign.mode}` } : {}), ...(o.ro ? { ro: true } : {}) });
-          if (o.goal) st.goals[o.goal] = { day: kstDay(now()), job: res.jobDir, title: o.title, at: iso(), ...(st.goals[o.goal]?.result ? { result: st.goals[o.goal]!.result } : {}), ...(o.goalItem?.item ? { item: o.goalItem.item, same: o.goalItem.real ?? o.goalItem.same } : {}) };
+          if (o.goal) st.goals[o.goal] = { day: kstDay(now()), job: res.jobDir, title: o.title, at: iso(), ...(st.goals[o.goal]?.result ? { result: st.goals[o.goal]!.result } : {}), ...(o.goalItem?.item ? { item: o.goalItem.item, same: o.goalItem.same } : {}) };
           if (o.assign) noteAssign(st, o.assign, res.jobDir);
           await done({ act: o.act, run: o.r.id, job: res.jobDir, engine, ...(model ? { model } : {}), depth: o.loop.depth, why: `${o.note ? `${o.note} · ` : ''}${why}${pre.r ? ` · ${pre.r.note}` : ''}`.replace(/^ · /, ''), ...(route ? { route: routeLine(route) } : {}), ...(o.goal ? { goal: o.goal } : {}) });
         } catch (err) {
@@ -1083,7 +1084,7 @@ export function createLoop(deps: LoopDeps) {
             }
             const alerts = g.alerts.filter((a) => a.level !== 'info').length;
             const what = pick ? `${pick.item.text.slice(0, 50)}${pick.skipped ? ` (오너 항목 ${pick.skipped}개 건너뜀)` : ''}` : '다음 한 걸음 만들기';
-            await launchStep({ r: { id: root, statusKind: 'none' }, title, brief, cwd: null, loop: { root, depth: 0, from: root }, act: 'launched', note: `목표 실행 ${g.tab} ${n + 1}/${GOAL_PER_TAB_DAY} · ${what}${same > 1 ? ` · 같은 항목 ${same}회째` : ''}${alerts ? ` · 열린 알림 ${alerts}건` : ''}`, goal: g.tab, goalItem: { item, same: Math.max(same, GOAL_EXEC_AFTER), real: same } });
+            await launchStep({ r: { id: root, statusKind: 'none' }, title, brief, cwd: null, loop: { root, depth: 0, from: root }, act: 'launched', note: `목표 실행 ${g.tab} ${n + 1}/${GOAL_PER_TAB_DAY} · ${what}${same > 1 ? ` · 같은 항목 ${same}회째` : ''}${alerts ? ` · 열린 알림 ${alerts}건` : ''}`, goal: g.tab, goalItem: { item, same } });
             if (out.some((d) => d.act === 'failed')) st.handled[root] = { at: iso(), act: 'failed', tries: (h?.tries ?? 0) + 1 };
             return true;
           }
