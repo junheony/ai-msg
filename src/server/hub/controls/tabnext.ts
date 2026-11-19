@@ -29,6 +29,8 @@ import { JobError, type JobsService, type RunItem } from './jobs';
 import { RISK_LABEL, risksOf, type Risk } from './next';
 import { readPipe } from './pipeline';
 import { isAgentText, scrubAgent } from '../../../shared/human-text';
+import { dropSecrets } from '../../../shared/devtext';
+import { isRegrade, loopRaw, loopSummary } from './loopSummary';
 
 import type { PipeView, TabAct, TabDecision, TabRec, TabTimelineItem, TabView } from './tabnext.types';
 export type { PipeView, TabAct, TabDecision, TabRec, TabTimelineItem, TabView };
@@ -255,15 +257,17 @@ export function buildTimeline(mode: string, lines: { decisions: Record<string, u
     if (lineMode(o, runModes) !== mode) continue;
     const run = typeof o.run === 'string' && !o.run.startsWith('goal:') ? o.run : null;
     const name = run ? runTitle.get(run) || '작업' : '목표 점검';
-    if (o.act === 'launched') items.push({ at, kind: 'launched', text: `${o.goal ? '목표 점검' : name} 시작`, runId: run });
+    const why0 = typeof o.why === 'string' ? o.why : '';
+    const plain = { summary: loopSummary({ act: String(o.act), why: why0, score: typeof o.score === 'number' ? o.score : null, learned: typeof o.learned === 'number' ? o.learned : null, goal: !!o.goal, name }), detail: dropSecrets(loopRaw(o)) };
+    if (o.act === 'launched') items.push({ at, kind: 'launched', text: `${o.goal ? '목표 점검' : name} 시작`, runId: run, ...plain });
     else if (o.act === 'graded') {
       const score = typeof o.score === 'number' ? o.score : null;
       const prev = scores.length ? scores[scores.length - 1]! : null;
       if (score !== null) scores.push(score);
       const why = humanWhy(clip(o.why, 240)).replace(/^\S+@\S+\s*/, '').replace(/^(?:작업\s*채점\s*[—-]\s*)?\d+\s*점\s*(?:통과|미달|실패)?\s*[—·-]?\s*/, '');
-      items.push({ at, kind: 'graded', score, delta: score !== null && prev !== null ? score - prev : null, pass: score !== null ? score >= 70 : null, text: `${name} 채점 — ${why.slice(0, 140)}`, runId: run });
-    } else if (o.act === 'sent-back') items.push({ at, kind: 'sent-back', text: `${name} 돌려보냄 — ${humanWhy(clip(o.why, 160))}`, runId: run });
-    else if (o.act === 'repair' || o.act === 'repaired') items.push({ at, kind: 'repair', text: `${name} 수리 — ${humanWhy(clip(o.why, 160))}`, runId: run });
+      items.push({ at, kind: 'graded', score, delta: score !== null && prev !== null ? score - prev : null, pass: score !== null ? score >= 70 : null, text: `${name} 채점 — ${why.slice(0, 140)}`, runId: run, ...plain, ...(isRegrade(why0) ? { regrade: true } : {}) });
+    } else if (o.act === 'sent-back') items.push({ at, kind: 'sent-back', text: `${name} 돌려보냄 — ${humanWhy(clip(o.why, 160))}`, runId: run, ...plain });
+    else if (o.act === 'repair' || o.act === 'repaired') items.push({ at, kind: 'repair', text: `${name} 수리 — ${humanWhy(clip(o.why, 160))}`, runId: run, ...plain });
   }
   for (const t of lines.ticks) {
     const at = typeof t.ts === 'string' ? t.ts : '';
@@ -272,7 +276,8 @@ export function buildTimeline(mode: string, lines: { decisions: Record<string, u
       if (a.ok !== true) continue;
       const item = typeof a.item === 'string' ? a.item : '';
       if (lineMode({ run: item }, runModes) !== mode) continue;
-      items.push({ at, kind: 'repair', text: `자동 처리: ${humanWhy(clip(a.act, 60))} — ${humanWhy(clip(a.result, 120))}`, runId: item.startsWith('jobs:') ? item : null });
+      const said = `${typeof a.act === 'string' ? a.act : ''} — ${typeof a.result === 'string' ? a.result : ''}`;
+      items.push({ at, kind: 'repair', text: `자동 처리: ${humanWhy(clip(a.act, 60))} — ${humanWhy(clip(a.result, 120))}`, runId: item.startsWith('jobs:') ? item : null, summary: loopSummary({ act: 'tick', why: said }), detail: dropSecrets([at, 'autopilot', item, said].filter(Boolean).join(' · ').slice(0, 800)) });
     }
   }
   items.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));

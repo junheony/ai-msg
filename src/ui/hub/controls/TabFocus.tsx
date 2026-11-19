@@ -3,6 +3,7 @@ import { useCtl } from './context';
 import { RunViewer } from './Runs';
 import { useTab } from './TabButtons';
 import { PipeLine, RecCard, TimelineRow, groupTimeline, isResult, signed, splitRecs, type TimelineGroup } from './TabNext';
+import { LoopLog } from './LoopLog';
 import type { RunItem } from './types';
 import './tabfocus.css';
 
@@ -61,7 +62,10 @@ export function TabFocus({ mode, facts }: { mode: string; facts: TabFocusFacts }
   const rest = facts.pin ? view?.recs ?? [] : split.rest;
   const more = rest.length + (view?.auto.length ?? 0);
   const wide = !!facts.side;
+  // 영상: 루프 기록은 접힘이 아니라 페이지 폭 띠로 (디자이너 검수 2026-11-20). 다른 탭은 아직 접힘 그대로.
+  const band = LOOP_BAND_MODES.has(mode);
   return (
+    <>
     <section className={`tf${wide ? ' tf-split' : ''}`} data-testid="tab-focus" data-mode={mode} aria-label="결론과 지금 할 일">
       <div className="tf-main">
       {say && <p className="tf-say" data-testid="tab-say">{say}</p>}
@@ -104,11 +108,16 @@ export function TabFocus({ mode, facts }: { mode: string; facts: TabFocusFacts }
           <PipeLine mode={mode} pipe={view.pipe} quiet />
         </details>
       )}
-      {view && view.timeline.length > 0 && <LoopFold mode={mode} />}
+      {view && view.timeline.length > 0 && !band && <LoopFold mode={mode} />}
       </div>
     </section>
+    {band && view && <LoopLog items={view.timeline} />}
+    </>
   );
 }
+
+/** 루프 기록을 띠(LoopLog)로 그리는 탭. 게임·블로그·AI 아티스트는 다음 잡에서. */
+export const LOOP_BAND_MODES: ReadonlySet<string> = new Set(['video']);
 
 /** 루프 기록 (접힘, 0건이면 없음): 결과가 있는 줄이 먼저, 같은 일은 한 줄로 묶어 몇 번 · 언제부터 언제까지. */
 function LoopFold({ mode }: { mode: string }) {
