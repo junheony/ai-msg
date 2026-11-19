@@ -261,9 +261,10 @@ export function rulesFooter(jobDir: string, cwd: string, home: string, brief = '
     '  - `커밋: <해시> (<레포 경로>)` 또는 `커밋: 없음`',
     '  - `스크린샷: <경로>` (UI 를 바꿨으면 마지막 커밋을 빌드한 뒤) 또는 `스크린샷: 없음`',
     '  - `남긴 프로세스: 없음` 또는 PID·이유. 승인함에 올렸으면 `승인 대기: <id>`',
-    `- 테스트·빌드 출력 원문은 \`${tilde(home, jobDir)}/evidence/<이름>.txt\` 로 저장한다 (채점자가 끝줄을 직접 읽는다).`,
-    `- REPORT를 닫기 전 실제 실행 명령 전문을 \`<evidence파일>.command\`에 한 줄로 저장하고 \`msg-report-line test <evidence파일>\` 출력을 그대로 붙인다. 작업 폴더가 아니라 잡 폴더에서 실행한다: 먼저 \`cd ${tilde(home, jobDir)}\` 후 \`evidence/<이름>.txt\` 상대 경로로 부른다. PATH 에 없으면 \`python3 ~/ai-msg/scripts/msg-report-line test evidence/<이름>.txt\`.`,
-    '- 예: `python3 suite.py > evidence/tests.txt 2>&1` 실행 명령은 `evidence/tests.txt.command`에 저장한다. 끝줄을 직접 요약하거나 숫자를 덧붙이지 않는다. 실패 종료 코드는 별도로 기록하고 통과로 쓰지 않는다.',
+    `- 테스트·빌드·조회는 \`msg-evidence <이름> -- <명령>\` 으로 돌린다 (작업 폴더에서 그대로 부르면 출력·명령·종료 코드가 \`${tilde(home, jobDir)}/evidence/<이름>.txt(.command/.rc)\` 에 남고, 붙일 \`테스트:\` 줄을 찍어 준다). 그 줄을 REPORT 에 그대로 붙인다. PATH 에 없으면 \`python3 ~/ai-msg/scripts/msg-evidence …\`.`,
+    `- msg-evidence 없이 직접 저장했다면 실제 실행 명령 전문을 \`<evidence파일>.command\`에 한 줄로 저장하고 \`msg-report-line test <evidence파일>\` 출력을 그대로 붙인다. 작업 폴더가 아니라 잡 폴더에서 실행한다: 먼저 \`cd ${tilde(home, jobDir)}\` 후 \`evidence/<이름>.txt\` 상대 경로로 부른다. PATH 에 없으면 \`python3 ~/ai-msg/scripts/msg-report-line test evidence/<이름>.txt\`.`,
+    '- 채점 전에 하네스가 증거 파일·종료 코드·커밋(main 포함 여부)·산출물 크기/sha 를 REPORT 끝 `## 하네스 사실 (자동)` 에 붙인다. 채점은 실제 산출물이 먼저고 형식은 감점만 한다 — 그러니 산출물(`산출물: <경로>` 줄)과 커밋을 꼭 남긴다.',
+    '- 끝줄을 직접 요약하거나 숫자를 덧붙이지 않는다. 실패 종료 코드는 통과로 쓰지 않는다.',
     ...advisorFooter(jobDir, home, advisor),
     ...(isUiWork(brief) ? ['', ...designerFooter(jobDir, home)] : []),
     ...(touchesScreen(briefOnly(brief)) ? screenFooter(jobDir, home) : []),
@@ -400,6 +401,14 @@ export function jobEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     out[k] = v;
   }
   return out;
+}
+
+/** PATH for a launched agent: the systemd --user unit's PATH lacks ~/.local/bin and the repo's scripts/,
+ *  so msg-report-line / msg-evidence were "command not found" inside loop jobs. Prepend both once. */
+export function jobPath(cur: string | undefined, home: string): string {
+  const parts = (cur ?? '').split(':').filter(Boolean);
+  const add = [path.join(home, '.local', 'bin'), path.join(home, 'ai-msg', 'scripts')].filter((d) => !parts.includes(d));
+  return [...add, ...parts].join(':');
 }
 
 /* ───────── the service ───────── */
@@ -631,6 +640,7 @@ export function createJobs(deps: JobsDeps) {
     let model: ClaudeModel | undefined;
     let modelNote: string | null = null;
     const env = jobEnv(deps.env ?? process.env);
+    env.PATH = jobPath(env.PATH, home);
     env.MSG_JOB_DIR = jobDir;
     env.MSG_ADVISOR = advisor;
     if (advisor !== 'fable') env.ADVISOR_MODEL = advisor;

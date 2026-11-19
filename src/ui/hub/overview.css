@@ -217,8 +217,10 @@
 .ov-goal-tab { grid-row: span 3; font-weight: 600; font-size: var(--fs-sm, 13px); }
 .ov-goal-alert { font-weight: 400; color: var(--warn, #d9a441); font-size: var(--fs-xs); }
 .ov-goal-t { font-size: var(--fs-sm, 13px); line-height: 1.5; word-break: keep-all; }
-.ov-goal-now, .ov-goal-next { font-size: var(--fs-xs); color: var(--muted); line-height: 1.5; word-break: keep-all; }
-.ov-goal-now > span:first-child, .ov-goal-next > span:first-child { display: inline-block; min-width: 2.6em; color: var(--faint); }
+.ov-goal-now, .ov-goal-next, .ov-goal-result { font-size: var(--fs-xs); color: var(--muted); line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
+.ov-goal-result { color: var(--fg); }
+.ov-goal-result .at { color: var(--faint); }
+.ov-goal-now > span:first-child, .ov-goal-next > span:first-child, .ov-goal-result > span:first-child { display: inline-block; min-width: 2.6em; color: var(--faint); }
 .ov-goal-next .at { color: var(--faint); }
 .ov-goal-foot { margin: 14px 0 0; font-size: var(--fs-xs); color: var(--faint); word-break: keep-all; }
 @media (max-width: 560px) { .ov-goals li { grid-template-columns: minmax(0, 1fr); } .ov-goals li > :not(.ov-goal-tab) { grid-column: 1; } .ov-goal-tab { grid-row: auto; } }

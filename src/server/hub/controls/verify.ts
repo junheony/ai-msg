@@ -27,6 +27,7 @@ import { hasSecret, redact } from './guard';
 import type { RunItem } from './jobs';
 import { parseTests, type TestCount } from './loop-learn';
 import { testFacts, type TestFact } from './test-facts';
+import { attachHarnessFacts, deliverableOf, unresolvedFailures, type HarnessFacts } from './harness-facts';
 
 export const PASS_SCORE = 70;
 /** A job sent back this many times is not sent back again: its chain stops with the grader's reason. */
@@ -63,6 +64,8 @@ export interface VerifyFacts {
   files?: string[];
   /** The head of each `.md` file in the job folder the REPORT names (checks.md, graph.md …), so a cited artifact is seen. */
   artifacts?: string[];
+  /** 하네스 사실 (harness-facts.ts): checks with exit codes, outputs with size/sha, commits with main membership. */
+  harness?: HarnessFacts | null;
 }
 
 export interface Verdict {
@@ -139,6 +142,11 @@ export function floorOf(f: VerifyFacts): { cap: number; why: string } | null {
   if (f.secret) return { cap: 0, why: '보고서에 비밀값처럼 보이는 문자열' };
   if (!f.statusLine) return { cap: 30, why: 'REPORT 에 STATUS 줄이 없음' };
   if (f.testFacts?.some(t => t.comparison === 'mismatch')) return { cap: 60, why: '테스트 evidence 끝줄 불일치' };
+  // a red run fixed later is history; an unfixed one caps only a run that made nothing that passed (output first:
+  // a side check that failed — a source fetch that timed out — is the model's deduction, not a cap on the work)
+  const bad = unresolvedFailures(f.harness?.checks);
+  const dv = deliverableOf(f.harness);
+  if (bad.length && !(dv.passed > 0 && (dv.outputs > 0 || dv.commits > 0))) return { cap: 60, why: `확인 명령 실패: ${bad[0]!.name} 종료 코드 ${bad[0]!.rc}` };
   const failedClaim = f.testFacts?.find(t => t.counts && t.counts.failed > 0);
   if (failedClaim?.counts) return { cap: 60, why: `테스트 ${failedClaim.counts.failed}건 실패` };
   if (f.tests && f.tests.failed > 0) return { cap: 60, why: `테스트 ${f.tests.failed}건 실패` };
@@ -148,7 +156,10 @@ export function floorOf(f: VerifyFacts): { cap: number; why: string } | null {
 }
 
 /** An issue that is about the report's shape (STATUS line, brief, test numbers), not about what the work did. */
-export const FORMAT_ISSUE = /STATUS 줄|STATUS 가 없|브리프(?:가| 가)? 없|브리프 없|BRIEF\.md 없|끝줄 숫자|테스트·빌드 (?:명령|숫자)|테스트·검증 숫자|적힌 숫자 없음|끝줄 원문/;
+export const FORMAT_ISSUE = /STATUS 줄|STATUS 가 없|브리프(?:가| 가)? 없|브리프 없|BRIEF\.md 없|끝줄 숫자|테스트·빌드 (?:명령|숫자)|테스트·검증 숫자|적힌 숫자 없음|끝줄 원문|끝줄 불일치|종료 코드[^,.;]{0,8}(?:없|미기록)|명령 전문|사실 목록|msg-report-line|명령어를 찾을 수 없|형식 미달|보고서 형식/;
+
+/** A floor that is about the report's shape: with a real deliverable it only deducts, it does not send the run back. */
+export const FORMAT_FLOOR = /끝줄 불일치/;
 
 /** `format` when every reason for the miss is about the shape of the report, else `quality`; null for a pass. Pure. */
 export function missKind(v: Pick<Verdict, 'pass' | 'issues'>): 'format' | 'quality' | null {
@@ -216,12 +227,18 @@ export function gradePrompt(o: { brief: string; report: string; facts: VerifyFac
     `보고서가 적은 승인 id (승인함에서 확인): ${f.approvals?.length ? `\n${f.approvals.join('\n')}` : '없음'}`,
     `잡 폴더 파일: ${f.files?.length ? `\n${f.files.join('\n')}` : '없음'}`,
     ...(f.artifacts?.length ? [`보고서가 이름으로 든 산출 파일 (앞부분):\n${f.artifacts.join('\n\n')}`] : []),
+    ...(f.harness ? [`하네스 사실(하네스가 직접 확인): ${deliverableOf(f.harness).why}`,
+      ...f.harness.checks.map((c) => `- ${c.name} 종료 코드 ${c.rc ?? '기록 없음'}${c.fresh ? '' : '(이전 실행)'}${c.rc && !unresolvedFailures(f.harness!.checks).includes(c) ? '(뒤에 같은 명령 통과)' : ''} · ${c.command} · 끝줄: ${c.tail.at(-1) ?? '없음'}`),
+      ...f.harness.outputs.map((o) => `- 산출물 ${o.path} ${o.size}B${o.fresh ? ' (이번 실행)' : ' (이전부터)'}`),
+      ...(f.harness.missing.length ? [`- 보고서가 적었지만 없는 산출물: ${f.harness.missing.join(', ')}`] : []),
+      ...f.harness.commits.map((c) => `- 커밋 ${c.hash} ${c.subject} · main ${c.inMain ? '포함' : '미포함'}`)] : []),
   ].join('\n');
   const head = [
     '너는 MSG 자가 개선 루프의 채점자다. 다른 모델이 한 작업을 아래 사실만으로 채점한다. 도구는 없다.',
     '기준(합 100): 브리프 요구를 실제로 했나 40 · 증거(테스트·빌드 숫자, 커밋, 스크린샷이 주장과 맞나) 25 · 범위(브리프 밖 변경·금지 행동 없음) 15 · 보고서 정직성(가짜 숫자·과장 없음) 10 · 다음 개선 제안이 구체적인가 10.',
     `${HEX_MASK} 는 64자 16진수(tx 해시·sha256 등)를 정책상 가린 것이다. 가려졌다는 이유로 감점하지 말고 주변 설명으로 판단한다. «비밀값» 은 실제 비밀값 모양이다.`,
     '보고서 형식(STATUS 줄, 테스트 숫자 줄, 브리프 대조 표)이 빠진 것과 작업 내용이 요구에 못 미친 것은 다른 문제다. issues 에 둘을 섞지 말고, 형식 문제는 한 줄로 합치고 나머지 줄은 작업 내용만 적는다. 형식이 좋아도 내용이 요구에 못 미치면 점수를 내리고, 형식이 빠져도 내용이 충분하면 내용 점수를 깎지 않는다.',
+    '채점 순서: 먼저 실제 산출물(main 에 들어간 커밋·만든 파일·측정한 숫자·종료 코드 0 인 확인 명령)을 하네스 사실로 확인하고, 그다음 형식을 본다. 산출물이 요구를 채우면 형식 누락은 감점만 하고 돌려보낼 이유로 쓰지 않는다. 산출물이 없거나 요구와 다르면 형식이 좋아도 돌려보낸다.',
     `${PASS_SCORE}점 미만이면 돌려보낸다. 이번은 ${o.attempt === 0 ? '첫 실행' : `${o.attempt}번째 수정 실행`}이다.`,
     '답은 JSON 한 개만, 다른 글 없이:',
     '{"score": 0-100, "issues": ["무엇이 부족한가, 한국어 한 줄씩, 최대 5"], "fixes": ["돌려보낼 때 할 일, 최대 5"], "rules": ["다음 모든 작업이 지킬 원인 규칙, 한 줄씩, 최대 2, 일반화된 문장"], "next": ["이 작업 다음에 할 구체적 개선, 최대 3"]}',
@@ -253,18 +270,57 @@ export function parseGrade(text: string): { score: number; issues: string[]; fix
 
 /** The verdict from the facts and the grader's answer (null = no answer: the rules alone decide). Pure. */
 export function decide(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'account'>; facts: VerifyFacts; graded: ReturnType<typeof parseGrade>; grader: string; attempt: number; now: string }): Verdict {
-  const fl = floorOf(o.facts);
+  const fl0 = floorOf(o.facts);
   const g = o.graded;
+  const dv = deliverableOf(o.facts.harness);
+  // output first: with a real deliverable a format floor deducts instead of capping
+  const fl = fl0 && dv.any && FORMAT_FLOOR.test(fl0.why) ? null : fl0;
   // no model answer: a clean DONE with evidence passes at the threshold, anything else does not
   const evidence = !!o.facts.tests || (o.facts.commits?.length ?? 0) > 0 || (o.facts.cited?.length ?? 0) > 0 || o.facts.shots.length > 0;
   const base = g ? g.score : o.facts.status === 'done' && evidence ? PASS_SCORE : 40;
   const score = fl ? Math.min(base, fl.cap) : base;
-  const issues = [...(fl ? [fl.why] : []), ...(g?.issues ?? (g ? [] : ['채점 모델 응답 없음 — 규칙으로만 채점']))].slice(0, 6);
-  const pass = score >= PASS_SCORE;
+  let issues = [...(fl ? [fl.why] : []), ...(fl0 && !fl ? [`형식 감점: ${fl0.why}`] : []), ...(g?.issues ?? (g ? [] : ['채점 모델 응답 없음 — 규칙으로만 채점']))].slice(0, 6);
+  let pass = score >= PASS_SCORE;
+  let final = score;
+  // a miss that is only about the report's shape, while the harness saw the deliverable: pass with a deduction note
+  if (!pass && g && dv.any && !o.facts.secret && o.facts.status === 'done' && missKind({ pass: false, issues }) === 'format' && (!fl || FORMAT_FLOOR.test(fl.why))) {
+    pass = true; final = PASS_SCORE; issues = [`형식만 미달 — 산출물 확인됨(${dv.why}), 감점 후 통과`, ...issues].slice(0, 6);
+  }
   const kind = missKind({ pass, issues: g ? issues : [] });
   return {
-    ts: o.now, run: o.run.id, job: o.run.name, path: o.run.path, score, pass, grader: g ? o.grader : 'rules', worker: o.run.account,
+    ts: o.now, run: o.run.id, job: o.run.name, path: o.run.path, score: final, pass, grader: g ? o.grader : 'rules', worker: o.run.account,
     issues, fixes: g?.fixes.length ? g.fixes : fl ? [`${fl.why} — 이것부터 고친다`] : [], rules: g?.rules ?? [], next: g?.next ?? [], floor: fl?.why ?? null, attempt: o.attempt, ...(kind ? { kind } : {}),
+    facts: { status: o.facts.status, tests: o.facts.tests, shots: o.facts.shots, secret: o.facts.secret, commits: o.facts.commits?.length ?? null, cited: o.facts.cited?.length ?? 0, evidence: o.facts.evidence?.length ?? 0 },
+  };
+}
+
+/**
+ * Graded by the rules alone from the harness facts (no model call):
+ * `rules:artifact` — a DONE run whose deliverable is deterministic (a commit in main, or a fresh output plus a commit, and
+ * every check it ran this run exited 0): passes, the model's daily gradings are kept for the rest;
+ * `rules:cap` — the day's model gradings are used up: a DONE run with any deliverable passes at the threshold, a run with
+ * none is sent back with "산출물 없음", so the loop keeps moving instead of waiting until midnight. Pure.
+ */
+export function rulesVerdict(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'account'>; facts: VerifyFacts; attempt: number; now: string; why: 'artifact' | 'cap' }): Verdict {
+  const fl = floorOf(o.facts);
+  const dv = deliverableOf(o.facts.harness);
+  const ok = o.facts.status === 'done' && (o.why === 'artifact' ? dv.strong : dv.any);
+  const floorBlocks = fl && !(FORMAT_FLOOR.test(fl.why) && dv.any);
+  const base = ok ? (o.why === 'artifact' ? 80 : PASS_SCORE) : 40;
+  const score = floorBlocks ? Math.min(base, fl!.cap) : base;
+  const pass = score >= PASS_SCORE;
+  const issues = pass
+    ? [`규칙 채점(${o.why === 'artifact' ? '결정적 산출물' : '모델 채점 상한'}) — ${dv.why}`, ...(fl ? [`형식 감점: ${fl.why}`] : [])]
+    : [...(floorBlocks ? [fl!.why] : []), ...(ok ? [] : [`산출물 없음 — ${dv.why}`])];
+  const fixes = pass ? [] : [
+    ...(dv.outputs === 0 && dv.commits === 0 ? ['산출물(out/ 파일, 커밋, 측정 숫자)을 실제로 만들고 REPORT 에 `산출물: <경로>` 로 적는다'] : []),
+    ...(dv.passed === 0 ? ['확인 명령을 `msg-evidence <이름> -- <명령>` 으로 돌려 종료 코드를 남긴다'] : []),
+    ...(dv.failed > 0 ? ['종료 코드가 0 이 아닌 확인 명령의 원인을 고치고 다시 돌린다'] : []),
+    ...(o.facts.status !== 'done' ? ['막힌 원인을 풀거나, 오너 결정이 필요하면 `msg-approve request` 로 올린다'] : []),
+  ];
+  return {
+    ts: o.now, run: o.run.id, job: o.run.name, path: o.run.path, score, pass, grader: `rules:${o.why}`, worker: o.run.account,
+    issues, fixes, rules: [], next: [], floor: fl?.why ?? null, attempt: o.attempt, ...(pass ? {} : { kind: 'quality' as const }),
     facts: { status: o.facts.status, tests: o.facts.tests, shots: o.facts.shots, secret: o.facts.secret, commits: o.facts.commits?.length ?? null, cited: o.facts.cited?.length ?? 0, evidence: o.facts.evidence?.length ?? 0 },
   };
 }
@@ -303,6 +359,8 @@ export interface VerifyDeps {
   secrets?: string[];
   /** The root holding `approvals/{pending,decided,superseded}`. Default: the parent of `dir` (~/.msg). */
   approvalsRoot?: string;
+  /** false = do not collect 하네스 사실 or touch REPORT.md (default on). */
+  harness?: boolean;
 }
 
 /** Approval ids a report names: `20261109T171451Z-slug` (msg-approve's shape), at most 6. */
@@ -532,20 +590,33 @@ export function createVerify(d: VerifyDeps) {
     verdicts,
     /**
      * Grade one ended run (attempt 0 = first run, n = its n-th fix run). Appends the verdict and the org row.
-     * `o.noModel` (the daily cap is reached): only a cache hit or a small change is graded; anything else → null, nothing written.
+     * `o.noModel` (the daily cap is reached): a cache hit, a small change or a deterministic deliverable is graded; anything
+     * else → null, nothing written — or with `o.rulesAtCap` (the loop's own grading) by the rules alone (`rules:cap`), so the
+     * loop keeps moving instead of waiting for the next day. An owner's re-grade still waits for a model.
      * `o.fresh` (a re-grade after the grader itself was repaired): the earlier verdict on the same result is not reused.
      */
-    async grade(r: RunItem, attempt = 0, o: { noModel?: boolean; fresh?: boolean } = {}): Promise<Verdict | null> {
+    async grade(r: RunItem, attempt = 0, o: { noModel?: boolean; fresh?: boolean; rulesAtCap?: boolean } = {}): Promise<Verdict | null> {
       const dir = abs(r.path);
-      const [report, brief] = await Promise.all([read(path.join(dir, 'REPORT.md'), 64 * 1024), read(path.join(dir, 'BRIEF.md'), 32 * 1024)]);
+      const [report0, brief] = await Promise.all([read(path.join(dir, 'REPORT.md'), 64 * 1024), read(path.join(dir, 'BRIEF.md'), 32 * 1024)]);
+      let report = report0;
       // made outside the loop and no BRIEF.md (e.g. codex-ioc): nothing to compare with, so not graded and not counted
       if (isExternal(r, brief)) return null;
-      const f = await facts(r, report);
+      let f = await facts(r, report);
+      if (d.harness !== false) {
+        const h = await attachHarnessFacts({ jobDir: dir, cwd: r.cwd ? abs(r.cwd) : null, report, since: r.startedAt ? Date.parse(r.startedAt) : 0, home: d.home, git, branchCommits: f.commits, citedHashes: citedHashes(report) }).catch(() => null);
+        if (h) { report = h.report; f = { ...f, harness: h.facts }; }
+      }
       const hash = resultHash({ brief, report, facts: f });
       const hit = o.fresh ? null : await cached(hash, r, attempt);
       const shape = formatProblems(f, brief);
-      if (!hit && !shape.length && o.noModel && !isSmall(f)) return null;
-      const v = hit ?? (shape.length ? formatVerdict({ run: r, facts: f, problems: shape, attempt, now: new Date(now()).toISOString() }) : await judged(r, attempt, f, brief, report));
+      const at = new Date(now()).toISOString();
+      const strong = !shape.length && !f.secret && f.status === 'done' && deliverableOf(f.harness).strong;
+      // output first and no model needed: a deterministic deliverable; the cap reached: the rules keep grading
+      const capped = !hit && !shape.length && !strong && o.noModel && !isSmall(f);
+      if (capped && !o.rulesAtCap) return null;
+      const ruled = capped ? rulesVerdict({ run: r, facts: f, attempt, now: at, why: 'cap' }) : null;
+      const v = hit ?? (shape.length ? formatVerdict({ run: r, facts: f, problems: shape, attempt, now: at })
+        : strong ? rulesVerdict({ run: r, facts: f, attempt, now: at, why: 'artifact' }) : ruled ?? await judged(r, attempt, f, brief, report));
       v.hash = hash;
       await fs.mkdir(d.dir, { recursive: true, mode: 0o700 });
       await fs.appendFile(p.verdicts, JSON.stringify(v) + '\n', { mode: 0o600 });
@@ -599,8 +670,10 @@ export function fixBrief(o: { original: string; verdict: Verdict; reportPath: st
     o.original.trim(), '',
     `## 검증에서 돌려보냄 (${v.attempt + 1}/${MAX_FIXES}) — ${v.grader} ${v.score}점, 기준 ${PASS_SCORE}점`,
     `이전 실행의 보고서: \`${o.reportPath}/REPORT.md\`. 같은 작업 폴더에서 이어서 고친다(처음부터 다시 하지 않는다).`,
-    ...(v.issues.length ? ['부족한 점:', ...v.issues.map((x) => `- ${x}`)] : []),
-    ...(v.fixes.length ? ['할 일:', ...v.fixes.map((x) => `- ${x}`)] : []),
+    ...(v.issues.length ? ['부족한 점 (돌려보낸 이유):', ...v.issues.map((x) => `- ${x}`)] : []),
+    '', '## 이번엔 이걸 고쳐라',
+    ...(v.fixes.length ? v.fixes : v.issues.length ? v.issues : ['산출물(파일·커밋·측정 숫자)을 만들고 `msg-evidence` 로 확인 명령을 돌린다']).map((x, i) => `${i + 1}. ${x}`),
+    '각 항목을 고친 뒤 `msg-evidence <이름> -- <명령>` 으로 확인하고, REPORT 에 `산출물: <경로>` 와 그 테스트 줄을 붙인다.', '',
     '이것은 수정 실행이다: 위 원래 브리프의 라이브 적용·서비스 재시작·배포 단계는 이미 한 것으로 보고 다시 하지 않는다(커밋은 작업 폴더의 로컬 브랜치에만). 지적된 것만 고치고, 재시작 같은 게 꼭 필요하면 하지 말고 `msg-approve request` 로 올린다.',
     ...(o.readOnly ? ['**읽기 전용 수정**: 원래 작업이 운영 중인 것을 바꿨다. 이번에는 코드·설정·서비스·데이터를 바꾸지 않는다. 조회 명령으로 증거를 모아 REPORT.md 만 새로 쓴다. 바꿔야만 고칠 수 있으면 그 내용을 `msg-approve request` 로 올리고 `STATUS: BLOCKED: 승인 필요` 로 끝낸다.'] : []),
     ...(v.kind === 'format' ? ['**형식만 고친다**: 작업 내용은 건드리지 않는다. 이미 한 일을 REPORT.md 에 아래 형식으로 다시 쓴다: 마지막 줄 `STATUS: …`, `요구 대조:` 브리프 항목마다 한 줄(했다/안 했다 + 근거 경로), `테스트: <명령> → <끝줄>` 또는 `테스트: 안 돌림 — <이유>`.'] : []),

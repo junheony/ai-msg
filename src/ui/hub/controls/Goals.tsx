@@ -17,8 +17,8 @@ export function goalsLine(goals: GoalRow[]): string {
 }
 
 /**
- * 탭별 목표 (~/wiki/goals): the owner's goal, the last 목표 점검 job's 지금 and 다음. The loop starts that read-only job
- * once a tab a day; until it reports, 지금 says so instead of guessing.
+ * 탭별 목표 (~/wiki/goals): the owner's goal, the last passed 목표 실행 job's 결과 (what it made), its 지금 and 다음.
+ * Until a job reports, 지금 says so instead of guessing.
  */
 export function GoalList({ goals, now }: { goals: GoalRow[]; now: number }) {
   const missing = GOAL_MODES.filter((m) => m.id !== 'home' && !goals.some((g) => g.tab === serverModeId(m.id))).map((m) => m.id === 'x' ? 'X · Telegram' : m.short);
@@ -29,6 +29,7 @@ export function GoalList({ goals, now }: { goals: GoalRow[]; now: number }) {
           <li key={g.tab}>
             <span className="ov-goal-tab">{label(g.tab)}{g.alerts > 0 && <span className="ov-goal-alert"> 알림 {g.alerts}</span>}</span>
             <p className="ov-goal-t" title={g.source}>{g.goal}</p>
+            {g.result && <p className="ov-goal-result" title={g.result.job}><span>결과</span>{g.result.text}<span className="at"> · {relTime(g.result.at, now)}</span></p>}
             <p className="ov-goal-now"><span>지금</span>{g.now ?? (g.job ? '점검 중, 보고 전' : '아직 점검 안 함')}</p>
             <p className="ov-goal-next"><span>다음</span>{g.next ?? '점검 보고에서 정함'}{g.at && <span className="at"> · 점검 {relTime(g.at, now)}</span>}</p>
           </li>

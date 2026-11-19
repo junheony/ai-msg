@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Run a check and keep its facts for the grader: msg-evidence <name> -- <command…>
+
+Writes $MSG_JOB_DIR/evidence/<name>.txt (stdout+stderr), <name>.txt.command (the command, one line) and
+<name>.txt.rc (exit code), then prints the REPORT line to paste:
+  테스트: <command> → <last line> (evidence/<name>.txt) · 종료 코드 <rc>
+The command runs in the current folder (the work tree); the evidence lands in the job folder. Exit code = the command's.
+"""
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+
+
+def main(argv):
+    if '--' not in argv or argv.index('--') != 1 or len(argv) < 3:
+        print('쓰는 법: msg-evidence <이름> -- <명령…>', file=sys.stderr)
+        return 2
+    name, cmd = argv[0], argv[2:]
+    if not re.fullmatch(r'[\w.-]+', name) or '..' in name:
+        print('이름은 영문·숫자·._- 만', file=sys.stderr)
+        return 2
+    job = Path(os.environ.get('MSG_JOB_DIR') or '.').expanduser()
+    ev = job / 'evidence'
+    ev.mkdir(parents=True, exist_ok=True)
+    out = ev / (name if re.search(r'\.(txt|log|out)$', name) else name + '.txt')
+    line = cmd[0] if len(cmd) == 1 else shlex.join(cmd)
+    line = ' '.join(line.replace('→', '->').split())
+    with open(out, 'wb') as f:
+        p = subprocess.Popen(['bash', '-c', cmd[0]] if len(cmd) == 1 else cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        for chunk in iter(lambda: p.stdout.read(4096), b''):
+            f.write(chunk)
+            sys.stdout.buffer.write(chunk)
+        rc = p.wait()
+    Path(str(out) + '.command').write_text(line + '\n', encoding='utf-8')
+    Path(str(out) + '.rc').write_text(f'{rc}\n', encoding='utf-8')
+    text = re.sub(r'\x1b\[[0-9;]*m', '', out.read_text(encoding='utf-8', errors='replace'))
+    lines = [s.strip() for s in text.split('\n') if s.strip()]
+    last = lines[-1] if lines else '(출력 없음)'
+    sys.stdout.flush()
+    print(f'\n테스트: {line} → {last} (evidence/{out.name}) · 종료 코드 {rc}')
+    return rc
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
