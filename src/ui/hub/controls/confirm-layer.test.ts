@@ -29,7 +29,7 @@ describe('확인창', () => {
   });
 
   it('no text on the dialog or the 자동 처리 record is under 12px', () => {
-    const px = (src: string, sel: RegExp) => [...src.matchAll(new RegExp(`${sel.source}\\s*\\{([^}]*)\\}`, 'g'))].flatMap((m) => [...m[1].matchAll(/(?:font-size|--fs-[a-z0-9-]+):\s*(?:calc\()?(\d+(?:\.\d+)?)px/g)].map((x) => Number(x[1])));
+    const px = (src: string, sel: RegExp) => [...src.matchAll(new RegExp(`${sel.source}\\s*\\{([^}]*)\\}`, 'g'))].flatMap((m) => [...(m[1] ?? '').matchAll(/(?:font-size|--fs-[a-z0-9-]+):\s*(?:calc\()?(\d+(?:\.\d+)?)px/g)].map((x) => Number(x[1])));
     const ctl = px(css('./controls.css'), /\.ctl-modal(?: h2)?/);
     const gl = css('../glance.css');
     const auto = [...px(gl, /\.gl-health/), ...px(gl, /\.gl-past-list li/), ...px(gl, /\.gl-quiet/)];

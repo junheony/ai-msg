@@ -171,7 +171,7 @@ describe('LiveRail > 내 답 기다리는 중', () => {
     render(<LiveRail live={live} idle={idle} now={now} onWait={() => {}} />);
     expect(screen.queryByTestId('hud-wait')).toBeNull();
     cleanup();
-    const asked = liveBotsOf(botsOf(modes, [{ ...moving[0]!, wait: ask }], []), modes, [{ ...moving[0]!, wait: ask }]);
+    const asked = liveBotsOf(botsOf(modes, moving, []), modes, [{ ...moving[0]!, wait: ask }]);
     render(<LiveRail live={asked.live} idle={asked.idle} now={now} />);
     expect(screen.queryByTestId('hud-wait')).toBeNull();
     expect(screen.getByTestId('hud-live-bots').querySelector('[data-bot="quant"] .bot-line')!.textContent).toBe('천억 측정');
