@@ -153,7 +153,7 @@ export function floorOf(f: VerifyFacts): { cap: number; why: string } | null {
 }
 
 /** An issue that is about the report's shape (STATUS line, brief, test numbers), not about what the work did. */
-export const FORMAT_ISSUE = /STATUS 줄|STATUS 가 없|브리프(?:가| 가)? 없|브리프 없|BRIEF\.md 없|끝줄 숫자|테스트·빌드 (?:명령|숫자)|테스트·검증 숫자|적힌 숫자 없음|끝줄 원문|끝줄 불일치|종료 코드(?:가| 가)? (?:없|미기록|기록 없)|명령 전문|사실 목록|msg-report-line|명령어를 찾을 수 없|형식 미달|보고서 형식/;
+export const FORMAT_ISSUE = /STATUS 줄|STATUS 가 없|브리프(?:가| 가)? 없|브리프 없|BRIEF\.md 없|끝줄 숫자|테스트·빌드 (?:명령|숫자)|테스트·검증 숫자|적힌 숫자 없음|끝줄 원문|끝줄 불일치|종료 코드[^,.;]{0,8}(?:없|미기록)|명령 전문|사실 목록|msg-report-line|명령어를 찾을 수 없|형식 미달|보고서 형식/;
 
 /** A floor that is about the report's shape: with a real deliverable it only deducts, it does not send the run back. */
 export const FORMAT_FLOOR = /끝줄 불일치/;
