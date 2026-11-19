@@ -6,6 +6,7 @@ export type { NxRoute };
 /** 허브에만 있는 NEXUS 화면(대시보드 app/ 에 없음 — 생성 파일 밖). 메뉴 자리는 NexusNav 의 HUB_SUBS. */
 export const HUB_ROUTES: NxRoute[] = [
   { path: '/forensic', kind: 'client', file: 'hub:nexus/forensic/ForensicBoard.tsx', load: () => import('./forensic/ForensicBoard') },
+  { path: '/underwater', kind: 'client', file: 'hub:nexus/underwater/UnderwaterBoard.tsx', load: () => import('./underwater/UnderwaterBoard') },
 ];
 
 interface Compiled { route: NxRoute; segs: string[]; dyn: number; catchAll: boolean }
