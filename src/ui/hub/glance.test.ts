@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { autoDoneOf, tallyOf } from '../../shared/health-view';
 import type { ApprovalItem, ControlsState, RunItem } from './controls/types';
-import { cardJobOf, firstShareOf, flowOf, glanceHeadline, JUST_MOVED_MS, loopHealthOf, ownerDecisionsOf, resultsOf, STALL_MS, tgSyncOf } from './glance';
+import { cardJobOf, firstShareOf, flowOf, glanceHeadline, JUST_MOVED_MS, loopHealthOf, ownerDecisionsOf, resultsOf, STALL_MS, tgSyncOf, waitWordOf } from './glance';
 
 const T = Date.parse('2026-11-15T05:00:00Z');
+/** What the owner must never read (same as shared/consequence.test.ts): a path, a branch, a slug, a hash, a status code. */
+const DEV_TEXT = /[/\\_`{}<>=]|\b[a-z0-9]+(?:-[a-z0-9]+)+\b|\b[0-9a-f]{7,}\b|\b(?:DONE|BLOCKED|pending|approved|undefined|null)\b|\w+\(\)/;
 const MIN = 60_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 const run = (o: Partial<RunItem>): RunItem => ({ id: 'jobs:x', root: 'jobs', name: 'x', path: '~/jobs/x', title: '작업', mode: 'msg', engine: 'claude', account: 'b', launchedByMsg: true, pids: [], alive: false, startedAt: iso(T - 90 * MIN), endedAt: iso(T - 60 * MIN), elapsedMs: 30 * MIN, status: 'DONE', statusKind: 'done', limitHit: false, hasReport: true, hasLog: true, locked: null, cwd: null, updatedAt: iso(T - 60 * MIN), ...o });
@@ -92,13 +95,28 @@ describe('한눈에 > 오너 결정 필요', () => {
     expect(d.agents.map((x) => x.item.id)).toEqual(['hold']);
   });
 
-  it('자동 승인으로 끝낸 일 of the last 24h is in 지난 일 with its result, once; an owner\'s decision or an older one is not', () => {
-    const dec = (id: string, by: string, ageH: number, result?: string) => appr({ id, title: `카드 ${id}`, decision: { status: 'approved', by, at: iso(T - ageH * 3600_000), note: '', hook: 'none', ...(result ? { result } : {}) } });
-    const st = { ...ctl(pending), approvals: { pending, decided: [dec('m1', 'msg-auto', 1, 'main 에 머지 · 테스트·빌드 통과'), dec('m2', 'msg-auto', 30), dec('o1', 'owner(hub)', 1)] } };
-    const d = ownerDecisionsOf(st, {}, T)!;
-    const autoPast = d.past.filter((p) => p.reason.startsWith('자동 처리'));
-    expect(autoPast.map((p) => [p.item.id, p.reason])).toEqual([['m1', '자동 처리 · main 에 머지 · 테스트·빌드 통과']]);
+  it('자동 승인으로 끝낸 일 of the last 24h is listed once, under 자동 처리(24시간) — 「무엇 → 결과 · 시각」, same set as its number', () => {
+    const dec = (id: string, by: string, ageH: number, result?: string, more: Record<string, unknown> = {}) => appr({ id, title: `카드 ${id}`, ...more, decision: { status: 'approved', by, at: iso(T - ageH * 3600_000), note: '', hook: 'none', ...(result ? { result } : {}) } });
+    const decided = [
+      dec('m1', 'msg-auto', 1, '끝남 · grok/scrap-q1113 을 로컬 main 에 머지했고 테스트 343개 통과 (6fa9889)', { kind: 'pr-merge', title: 'Merge grok/scrap-q1113 (r60) into main', humanTitle: '스크랩 영웅 스프라이트 머지' }),
+      dec('t1', 'msg-auto', 2, '막힘 — 새는 곳에서 수리', { title: '잡 PATH 에 ~/.local/bin 추가', humanTitle: '잡 도구 두 개를 명령어로 쓸 수 있게 연결' }),
+      dec('g1', 'msg-auto', 3, undefined, { title: 'r8 stable-donation copy' }),
+      dec('m2', 'msg-auto', 30), dec('edge', 'msg-auto', 24.01), dec('o1', 'owner(hub)', 1),
+    ];
+    const st = { ...ctl(pending), approvals: { pending, decided } };
+    const d = ownerDecisionsOf(st, {})!;
+    expect(d.past.map((p) => p.item.id)).not.toContain('m1');
     expect(d.auto.map((x) => x.item.id)).not.toContain('m1');
+    const rows = autoDoneOf(st, T);
+    expect(rows.map((r) => [r.id, r.then, r.result])).toEqual([
+      ['m1', '스크랩 영웅 스프라이트 머지 → 메인에 합쳐져요', '끝남'],
+      ['t1', '잡 도구 두 개를 명령어로 쓸 수 있게 연결 → MSG가 대신 처리해요', '막힘'],
+      ['g1', '이 요청 → MSG가 대신 처리해요', '진행 중'],
+    ]);
+    expect(rows).toHaveLength(tallyOf(st, T)!.auto24h);
+    // the owner reads plain words only: no branch, hash, path or status code from the raw note/result
+    for (const r of rows) expect(`${r.then} ${r.result}`).not.toMatch(DEV_TEXT);
+    expect(autoDoneOf({ approvals: { pending: [], decided: [] } }, T)).toEqual([]);
   });
 
   it('no controls, no answer (never a guessed 0)', () => {
@@ -205,6 +223,29 @@ describe('한눈에 > 진행 줄 칩 (막힘 · 승인 기다림 · 방금 바�
     ], [{ from: 'msg-xtip-20261116', key: 'msg-xtip-20261116-rows' }, { from: 'msg-autopilot', key: 'msg-autopilot:owner:jobs:20261117-2d' }]);
     // the owner's card outranks a fresh log line
     expect(c).toEqual({ 'jobs:msg-xtip-20261116': '승인 기다림', 'jobs:20261117-2d': '승인 기다림', 'jobs:other': null, 'wt:msg-xtip-20261116': null });
+  });
+
+  it('내 답 기다리는 중: the row knows the card it stopped for (exact job match, the longest-waiting card) and how long', () => {
+    const f = flowOf([
+      live({ id: 'jobs:cheon-opt3-20261119', name: 'cheon-opt3-20261119', movedAt: iso(T - 3 * MIN) }),
+      live({ id: 'jobs:cheon-opt3-20261119-b', name: 'cheon-opt3-20261119-b', movedAt: iso(T - 3 * MIN) }),
+      live({ id: 'jobs:other', name: 'other', movedAt: iso(T - 20 * MIN) }),
+    ], T, [
+      { id: 'new', from: 'cheon-opt3-20261119', key: 'a', createdAt: iso(T - 5 * MIN) },
+      { id: 'old', from: 'cheon-opt3-20261119', key: 'b', createdAt: iso(T - 42 * MIN) },
+      // no id or time: still 승인 기다림, but nothing to open and no minutes made up
+      { from: 'cheon-opt3-20261119-b', key: 'c' },
+    ]);
+    const by = Object.fromEntries(f.moving.map((r) => [r.runId, r]));
+    expect(by['jobs:cheon-opt3-20261119']!.wait).toEqual({ cardId: 'old', since: iso(T - 42 * MIN) });
+    expect(by['jobs:cheon-opt3-20261119-b']!.chip).toBe('승인 기다림');
+    expect(by['jobs:cheon-opt3-20261119-b']!.wait).toBeNull();
+    expect(by['jobs:other']!.wait).toBeNull();
+    expect(waitWordOf(by['jobs:cheon-opt3-20261119']!.wait!, T)).toBe('내 답 기다리는 중 · 42분째');
+    expect(waitWordOf({ cardId: 'x', since: iso(T - 150 * MIN) }, T)).toBe('내 답 기다리는 중 · 2시간째');
+    expect(waitWordOf({ cardId: 'x', since: iso(T - 50 * 60 * MIN) }, T)).toBe('내 답 기다리는 중 · 2일째');
+    expect(waitWordOf({ cardId: 'x', since: iso(T) }, T)).toBe('내 답 기다리는 중 · 0분째');
+    expect(waitWordOf({ cardId: 'x', since: iso(T - 42 * MIN) }, T)).not.toMatch(DEV_TEXT);
   });
 
   it('막힘 = quiet after its log hit the usage limit; a job still writing after the limit line is not stuck', () => {

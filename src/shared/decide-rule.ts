@@ -10,7 +10,7 @@
  *   owner  — 정하실 일
  */
 import { ownerOnlyWhy } from './auto-approve';
-import { heldMergeBranch, ownerShareOf, type OwnerShare, type ShareInput } from './owner-share';
+import { heldMergeBranch, ownerShareOf, resultShareOf, type OwnerShare, type ShareInput } from './owner-share';
 
 export type DecideBucket = 'locked' | 'auto' | 'past' | 'held' | 'owner';
 
@@ -31,7 +31,8 @@ export function ownerOfCard(a: DecideRuleInput): { share: OwnerShare; branch: st
   const branch = a.from === 'msg-autopilot' ? heldMergeBranch({ kind: a.kind, title: a.title, from: a.from }) : null;
   // a merge is the owner's only when the autopilot holds it for them; another agent's merge ask is shipped after review
   if (share === '머지' && !branch) return null;
-  return { share, branch };
+  // who decides stays the gate above; what the card says will happen is its result (a 'live' branch merge is a merge)
+  return { share: resultShareOf(a) ?? share, branch };
 }
 
 export function decideBucketOf(a: DecideRuleInput, held: Readonly<Record<string, unknown>>): { bucket: DecideBucket; share: OwnerShare | null; branch: string | null } {

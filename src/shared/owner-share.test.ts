@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { heldMergeBranch, ownerShareOf } from './owner-share';
+import { consequenceOf } from './consequence';
+import { buttonsOf, decideBucketOf } from './decide-rule';
+import { heldMergeBranch, ownerShareOf, resultShareOf } from './owner-share';
 
 // real inbox titles from 2026-11-15
 describe('ownerShareOf', () => {
@@ -46,5 +48,46 @@ describe('heldMergeBranch', () => {
     ['pr-merge', '머지 승인 필요: a b'],
   ])('refuses %s %s', (kind, title) => {
     expect(heldMergeBranch({ kind, title })).toBeNull();
+  });
+});
+
+// X 팁 2026-11-18 (결과가 있는 곳에만 관문): the 개요's top card read 「… 메인 합치기 대기 → 실제 돈으로 거래가 나가요」 for a
+// merge because its branch is named feat/live-rail-1116. Real live-inbox cards, as they are on 2026-11-18.
+describe('resultShareOf — what the card says will happen', () => {
+  const liveRail = { id: '20261116T090019Z-4-3-feat-live-rail-1116', kind: 'generic', from: 'msg-boss', title: '머지 대기 4.3시간: feat/live-rail-1116', humanTitle: null };
+
+  it('a merge whose only "live" is in its branch name merges code: 메인에 합쳐져요, not 실제 돈', () => {
+    expect(resultShareOf(liveRail)).toBe('머지');
+    const b = decideBucketOf(liveRail, {});
+    expect(b.share).toBe('머지');
+    expect(consequenceOf(liveRail, b.share!, { branch: b.branch }).then).toBe('이 변경 → 메인에 합쳐져요');
+    expect(consequenceOf(liveRail, b.share!, { branch: b.branch }).undo).toBe('되돌리기 가능');
+    // the owner reads plain words only — no branch, slug, hash or status code on the top card
+    const c = consequenceOf(liveRail, b.share!, { branch: b.branch });
+    expect(`${c.then} ${c.undo}`).not.toMatch(/[/\\_`{}<>=]|\b[a-z0-9]+(?:-[a-z0-9]+)+\b|\b[0-9a-f]{7,}\b|\b(?:DONE|BLOCKED|pending|approved|undefined|null|live)\b/i);
+    expect(resultShareOf({ kind: 'pr-merge', title: 'Merge feat/live-rail-1116 into main' })).toBe('머지');
+    expect(resultShareOf({ kind: 'pr-merge', title: 'feat/live-rail-1116' })).toBe('머지');
+  });
+
+  it('who decides does not change: the card stays the owner\'s, Telegram still opens it in MSG only', () => {
+    expect(ownerShareOf(liveRail)).toBe('실거래');
+    expect(decideBucketOf(liveRail, {}).bucket).toBe('owner');
+    expect(buttonsOf({ ...liveRail, detail: '' }, decideBucketOf(liveRail, {}).share)).toBe('open');
+  });
+
+  it.each([
+    ['generic', 'Bithumb volmax live + dashboard (merged 2 cards)', '빗썸 거래량 봇 실거래 시작과 화면 교체'],
+    ['deploy', 'Deploy ioc-c123-live to quant seoul: dry 10min then live C1 IOC (50만 account)', '소액 IOC 라이브 테스트 서울 배포'],
+    ['deploy', 'ioc-c123-live: add T_HS/T_CB priority tiers + V_BN veto A/B (proposal only)', 'IOC 라이브에 트리거 3개 소액 추가'],
+    ['generic', 'cheon tick-ratio stage1 go-live (after account setup)', '천억 계정 틱비율 1단계 시작'],
+    ['generic', 'Merge feat/x into main and go live', null],
+    ['generic', '머지 후 실거래 켜기: feat/live-rail-1116', null],
+    ['generic', 'Deploy feat/live-rail-1116 to quant seoul', null],
+    ['pr-merge', 'Merge feat/live-rail-1116 and switch the bot to live', null],
+    ['generic', '머지 대기: feat/live-rail-1116', '실거래 켜는 변경 합치기'],
+  ] as const)('a real trading card stays 실제 돈: %s', (kind, title, humanTitle) => {
+    const a = { id: 'x', kind, title, humanTitle };
+    expect(resultShareOf(a)).toBe('실거래');
+    expect(consequenceOf(a, decideBucketOf(a, {}).share!).then ?? '실제 돈으로 거래가 나가요').toContain('실제 돈으로 거래가 나가요');
   });
 });

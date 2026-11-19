@@ -313,8 +313,14 @@ describe('한눈에: 승인 카드는 결과를 보여 준다 (X 팁 2026-11-16)
     await waitFor(() => expect(flow.querySelectorAll('.gl-flow').length).toBe(3));
     const row = (t: string) => [...flow.querySelectorAll('.gl-flow')].find((r) => r.textContent!.includes(t)) as HTMLElement;
     const chip = (t: string) => row(t).querySelector('[data-flow-chip]')?.textContent ?? null;
-    expect(chip('나머지 줄 범위 화면')).toBe('승인 기다림');
+    // X 팁 2026-11-19: the pause says whose answer and how long, and opens that card
+    expect(chip('나머지 줄 범위 화면')).toBe('내 답 기다리는 중 · 5분째');
     expect(row('나머지 줄 범위 화면').querySelector('.chip')!.className).toContain('r-mid');
+    fireEvent.click(row('나머지 줄 범위 화면').querySelector('button[data-flow-chip]')!);
+    expect(document.activeElement!.closest('[data-decide]')?.getAttribute('data-decide')).toBe('dep');
+    // the live rail (default screen) carries the same pause on the bot's cell, in place of its line
+    const cell = screen.getByTestId('hud-live-bots').querySelector('[data-bot="msg"]') as HTMLElement;
+    expect(within(cell).getByTestId('hud-wait').textContent).toBe('내 답 기다리는 중 · 5분째');
     expect(chip('스크랩 무대 조명')).toBeNull();
     expect(chip('오늘 팁 영상')).toBe('방금 바뀜');
     // the chip says when: no second 「… 마지막 변화」 beside it

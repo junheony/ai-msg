@@ -453,7 +453,7 @@
   .fw-l3-k { display: none; }
   .fw-l3-tabs { flex: 1 1 100%; }
   .fw-l3-tabs button, .fw-fit .fw-l3-tabs button { flex: none; height: 44px; padding: 0 14px; border-radius: var(--td-r-in, 8px); }
-  .fw-l3-tabs button.on { background: #1c2633; border-color: var(--accent); color: var(--fg-strong); }
+  .fw-l3-tabs button.on { background: var(--gauge-track); border-color: var(--accent); color: var(--fg-strong); }
   .fw .fw-l3-bar .fw-est-note { margin: 0 0 0 -6px; }
   .fw-est-note + .fw-l3-link { margin-left: auto; }
 

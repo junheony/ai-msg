@@ -43,7 +43,7 @@ describe('flow.css', () => {
     expect(rule(m, '.fw-chipbar .fw-chips')).toMatch(/flex-wrap:\s*nowrap;\s*overflow-x:\s*auto/);
     expect(m).toMatch(/\.fw-chips button, \.hub-page\.fw-fit \.fw-chips button \{[^}]*height:\s*44px;\s*border:\s*4px solid transparent/);
     expect(m).toMatch(/\.fw-l3-tabs button, \.fw-fit \.fw-l3-tabs button \{[^}]*height:\s*44px/);
-    expect(rule(m, '.fw-l3-tabs button.on')).toMatch(/background:\s*#1c2633/);
+    expect(rule(m, '.fw-l3-tabs button.on')).toMatch(/background:\s*var\(--gauge-track\)/);
     expect(m).toMatch(/\.fw-sweep \.c-cost \{ width: 96px; \} \.fw-sweep \.c-time \{ width: 72px; \}/);
     expect(rule(m, '.fw-sweep td.lb')).toMatch(/font-size:\s*14px/);
     expect(rule(m, '.fw-sweep .lb-px')).toMatch(/flex-basis:\s*100%;\s*font-size:\s*12px/);
