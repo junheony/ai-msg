@@ -56,7 +56,7 @@ describe('한눈에: 헤드라인 숫자와 오너 결정 목록', () => {
     expect(screen.getByTestId('gl-say').parentElement!.nextElementSibling).toBe(screen.getByTestId('gl-decide'));
     // the rest is a count, never a second list
     // agents' cards are not MSG's own 자동 처리: they are counted apart
-    expect(screen.getByTestId('gl-tally').textContent).toContain('자동 처리 0건');
+    expect(screen.getByTestId('gl-tally').textContent).toContain('자동 승인 대기 0건');
     expect(screen.getByTestId('gl-tally').textContent).toContain('다른 에이전트 몫 3건');
     expect(screen.getByTestId('gl-tally').textContent).toContain('해당 채팅에서 정함 1건');
     // no id, path or branch on the line itself
@@ -81,8 +81,23 @@ describe('한눈에: 헤드라인 숫자와 오너 결정 목록', () => {
     expect(screen.getByTestId('gl-say').textContent).toBe('정하실 일도, 멈춘 작업도 없어요');
     expect(screen.getByTestId('gl-decide').querySelectorAll('[data-decide]').length).toBe(0);
     // agents' cards are not MSG's own 자동 처리: they are counted apart
-    expect(screen.getByTestId('gl-tally').textContent).toContain('자동 처리 0건');
+    expect(screen.getByTestId('gl-tally').textContent).toContain('자동 승인 대기 0건');
     expect(screen.getByTestId('gl-tally').textContent).toContain('다른 에이전트 몫 3건');
+  });
+
+  it('승인함 전체: 대기 N건 · 최근 결정 M건 are the cards inside — pending + decided, nothing more', async () => {
+    const decided = Array.from({ length: 8 }, (_, i) => appr(`d${i}`, { decision: { by: 'owner', status: 'approved', at: ago(5 + i), note: '' } } as Partial<ApprovalItem>));
+    const pending = [...OWNER, ...AUTO, appr('q', { mode: 'quant', locked: 'mode quant' }), appr('old', { createdAt: ago(60 * 30) })];
+    await home(ctlApi(pending, { approvals: { pending, decided } }));
+    const fold = document.getElementById('ov-fold-inbox') as HTMLDetailsElement;
+    fold.open = true;
+    const note = fold.querySelector('summary .n')!.textContent!;
+    const n = (re: RegExp) => Number(re.exec(note)?.[1]);
+    expect(note).toBe(`대기 ${pending.length}건 · 최근 결정 6건`);
+    // the same two numbers, counted off the cards the fold renders (hub-wide inbox: no mode filter)
+    const cards = fold.querySelectorAll('article.ctl-slip');
+    expect(cards.length).toBe(n(/대기 (\d+)건/) + n(/최근 결정 (\d+)건/));
+    expect(fold.querySelectorAll('article.ctl-slip.decided').length).toBe(n(/최근 결정 (\d+)건/));
   });
 
   it('루프 건강 shows the lengths of the server\'s lists; branch names only in the fold', async () => {

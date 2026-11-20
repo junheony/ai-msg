@@ -124,6 +124,15 @@ export function ApprovalSlip({ item, lockedLabel, now, onDecide }: { item: Appro
  *  pushes the mode home down. The 개요 inbox (no mode) keeps hub-decidable slips open; with nothing to decide it folds too. */
 /** A mode's own decisions shown in the same one line (NEXUS 정하실 일 · 할 일, 2026-11-11 오너 "세 군데 반복 → 한 줄"):
  *  `count` adds to the strip's number, `note` goes beside it, `body` opens first under the strip. */
+/** 승인함 전체 shows this many 최근 결정 under its 대기 list — the 개요 fold's headline reads the same number. */
+export const INBOX_DECIDED_SHOWN = 6;
+
+/** The 개요 '승인함 전체' fold's one line: 대기 N건 are the pending cards, 최근 결정 M건 the decided ones under them (both listed inside). */
+export function inboxFoldNote(pending: number, decided: number): string {
+  const shown = Math.min(decided, INBOX_DECIDED_SHOWN);
+  return `${pending ? `대기 ${pending}건` : '대기 없음'}${shown ? ` · 최근 결정 ${shown}건` : ''}`;
+}
+
 export interface ApprovalExtra { count: number; note: string; body: ReactNode }
 
 function Strip({ n, note, open, bare, children }: { n: number; note: string; open: number; bare?: boolean; children: ReactNode }) {
@@ -147,7 +156,7 @@ export function ApprovalInbox({ mode, now, extra }: { mode?: string; now: number
   // 제어가 없는 허브(읽기 전용)에서도 모드 자기 결정은 같은 한 줄로 보인다.
   if (!ctl || !st) return mode && extra ? <Strip n={extra.count} note={extra.note} open={0} bare><div className="b">{extra.body}</div></Strip> : null;
   const pending = st.approvals.pending.filter((a) => !mode || a.mode === mode);
-  const decided = st.approvals.decided.filter((a) => !mode || a.mode === mode).slice(0, 6);
+  const decided = st.approvals.decided.filter((a) => !mode || a.mode === mode).slice(0, INBOX_DECIDED_SHOWN);
   if (mode && pending.length === 0 && decided.length === 0 && !extra) return null;
   const old = pending.filter((a) => isOldApproval(a, now));
   const fresh = pending.filter((a) => !isOldApproval(a, now));

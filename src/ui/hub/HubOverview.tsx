@@ -10,7 +10,7 @@ import { opsMapOf, retitleRuns, type OpsAct } from './opsmap';
 import { relTime, spanText, untilTime } from './time';
 import { DAY_MS, modeLabel, isLive, LEAK_SHOWN, leaksOf, markSeen, readDecideHeld, readSeen, sinceOf, standText, writeDecideHeld, writeSeen, type DecideHeld, type Leak } from './briefing';
 import { Glance } from './Glance';
-import { ApprovalInbox } from './controls/Approvals';
+import { ApprovalInbox, inboxFoldNote } from './controls/Approvals';
 import { useCtl } from './controls/context';
 import { Recommendations } from './controls/Recommend';
 import { recommend } from './controls/recommend';
@@ -403,7 +403,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
             )}
             {st && (
               <details className="sec ov-fold" id="ov-fold-inbox">
-                <summary><span className="sec-title">승인함 전체</span><span className="n">{pendingAll ? `대기 ${pendingAll}건, 최근 결정 포함` : '대기 없음, 최근 결정 포함'}</span></summary>
+                <summary><span className="sec-title">승인함 전체</span><span className="n">{inboxFoldNote(pendingAll, st.approvals.decided.length)}</span></summary>
                 <div className="b" id="hub-inbox"><ApprovalInbox now={now} /></div>
               </details>
             )}

@@ -302,9 +302,9 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
             <summary className="sr-only">나머지 보기</summary>
             {decide.items.length > 1 && <ul className="gl-owns">{decide.items.slice(1).map(decideRow)}</ul>}
             <div className="gl-tally" data-testid="gl-tally">
-              {decide.auto.length === 0 ? <span>자동 처리 <b>0</b>건</span> : (
+              {decide.auto.length === 0 ? <span>자동 승인 대기 <b>0</b>건</span> : (
                 // 자동 처리: the number and the list are the same rows (glance.ts ownerDecisionsOf → auto)
-                <details className="gl-fold gl-auto" data-testid="gl-auto"><summary>자동 처리 <b>{decide.auto.length}</b>건</summary>
+                <details className="gl-fold gl-auto" data-testid="gl-auto"><summary>자동 승인 대기 <b>{decide.auto.length}</b>건</summary>
                   <ul className="gl-past-list">{decide.auto.map(autoRow)}</ul>
                 </details>
               )}
