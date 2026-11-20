@@ -54,7 +54,7 @@ describe('MSG hub shell', () => {
   it('starts in the terminal with the rail in place: every mode, no overlay, one status read for the bar, and Ctrl+1 keeps its pinned-row meaning', async () => {
     await boot();
     expect(switcher().getAttribute('aria-label')).toBe('모드: MSG 터미널');
-    expect(railButtons().map((b) => b.dataset.mode)).toEqual(['home', 'msg', 'nexus', 'trading', 'video', 'game', 'ops', 'updown', 'quant', 'x', 'telegram', 'blog', 'artist', 'stable', 'research', 'design']);
+    expect(railButtons().map((b) => b.dataset.mode)).toEqual(['home', 'msg', 'nexus', 'trading', 'video', 'game', 'products', 'ops', 'updown', 'quant', 'x', 'telegram', 'blog', 'artist', 'stable', 'research', 'design']);
     expect(railButtons()[1]!.getAttribute('aria-current')).toBe('page');
     // The rail is the body's first child and the terminal its sibling: it never moves between modes.
     const body = document.querySelector('.body')!;
@@ -103,7 +103,7 @@ describe('MSG hub shell', () => {
     // The rail's dots carry each mode's state even while the terminal shows.
     expect(railButtons()[2]!.getAttribute('aria-label')).toBe('NEXUS · 장애');
     expect(railButtons()[2]!.querySelector('.hub-dot')!.className).toContain('bad');
-    expect(railButtons()[6]!.getAttribute('aria-label')).toBe('OPS · 펍덱 · 주의');
+    expect(railButtons()[7]!.getAttribute('aria-label')).toBe('OPS · 펍덱 · 주의');
     expect(screen.queryByTestId('hub-overlay')).toBeNull();
     fireEvent.click(railButtons()[0]!);
     expect(localStorage.getItem('deck.hubMode')).toBe('home');
@@ -135,7 +135,7 @@ describe('MSG hub shell', () => {
     await boot();
     fireEvent.click(switcher());
     const items = screen.getAllByRole('menuitemradio');
-    expect(items.map((i) => i.textContent?.replace(/⌘\d|Ctrl\+\d/g, '').trim())).toEqual(['개요', 'MSG 터미널', 'NEXUS', 'Trading Room', '영상 스튜디오', '게임 스튜디오', 'OPS · 펍덱', 'UPDOWN', 'QUANT', 'X', 'Telegram', '블로그 자동화', 'AI 아티스트 (Suno 작곡)', '스테이블 후원', '리서치', '디자인 갤러리']);
+    expect(items.map((i) => i.textContent?.replace(/⌘\d|Ctrl\+\d/g, '').trim())).toEqual(['개요', 'MSG 터미널', 'NEXUS', 'Trading Room', '영상 스튜디오', '게임 스튜디오', '라이브 프로덕트', 'OPS · 펍덱', 'UPDOWN', 'QUANT', 'X', 'Telegram', '블로그 자동화', 'AI 아티스트 (Suno 작곡)', '스테이블 후원', '리서치', '디자인 갤러리']);
     expect(items[1]!.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(items[0]!);
     const overview = await screen.findByTestId('hub-overview');

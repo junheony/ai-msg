@@ -11,6 +11,8 @@ export const EN: Record<string, string> = {
   '영상': 'Video',
   '게임 스튜디오': 'Game Studio',
   '게임': 'Game',
+  '라이브 프로덕트': 'Live products',
+  '프로덕트': 'Products',
   'OPS · 펍덱': 'OPS · Pub deck',
   '블로그 자동화': 'Blog automation',
   '블로그': 'Blog',

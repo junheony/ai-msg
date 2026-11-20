@@ -23,8 +23,8 @@ export function TabTopProvider({ value, children }: { value: { mode: string; now
 }
 /** 영상·게임·블로그·AI 아티스트 (탭 개편 1차 11-15): 결론 한 줄 → 핵심 숫자 → 지금 할 일 1개 → 나머지 접힘 (TabFocus). */
 export const FOCUS_MODES: ReadonlySet<string> = new Set(['video', 'game', 'blog', 'artist']);
-/** 공통 블록이 TabFocus 인 탭: 위 넷 + X·Telegram(yapping)·스테이블 (재채점 P0-2/3 11-15). 이 셋은 결론 줄을 페이지가 직접 그린다. */
-const TOP_FOCUS_MODES: ReadonlySet<string> = new Set([...FOCUS_MODES, 'yapping', 'stable']);
+/** 공통 블록이 TabFocus 인 탭: 위 넷 + X·Telegram(yapping)·스테이블 (재채점 P0-2/3 11-15) · 라이브 프로덕트 (11-21). 이들은 결론 줄을 페이지가 직접 그린다. */
+const TOP_FOCUS_MODES: ReadonlySet<string> = new Set([...FOCUS_MODES, 'yapping', 'stable', 'products']);
 export function TabTop({ focus }: { focus?: TabFocusFacts } = {}) {
   const v = useContext(TopCtx);
   // 조작이 없는 화면(손님·읽기 전용)에도 페이지가 맡긴 고정 카드(예: 스테이블 정하실 일, 텔레그램 포워딩)는 그대로 보인다

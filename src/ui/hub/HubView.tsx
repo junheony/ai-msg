@@ -19,6 +19,7 @@ const HubPage = lazyNamed(() => import('./HubPage').then((m) => m.HubPage));
 const BlogPage = lazyNamed(() => import('./BlogPanel').then((m) => m.BlogPage));
 const ArtistPage = lazyNamed(() => import('./ArtistPanel').then((m) => m.ArtistPage));
 const StablePage = lazyNamed(() => import('./StablePanel').then((m) => m.StablePage));
+const ProductsPage = lazyNamed(() => import('./ProductsPanel').then((m) => m.ProductsPage));
 const DesignPage = lazyNamed(() => import('./design/DesignGallery').then((m) => m.DesignPage));
 const ResearchPage = lazyNamed(() => import('./research/ResearchPanel').then((m) => m.ResearchPage));
 
@@ -51,6 +52,7 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
   const page = mode === 'blog' ? <BlogPage />
     : mode === 'artist' ? <ArtistPage />
       : mode === 'stable' ? <StablePage />
+      : mode === 'products' ? <ProductsPage />
         : mode === 'research' ? <ResearchPage />
           : mode === 'design' ? <DesignPage />
           : mode === 'home'

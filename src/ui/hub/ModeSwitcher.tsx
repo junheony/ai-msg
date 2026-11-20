@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { HubStatus } from '../../shared/hub-types';
 import { CheckMarkIcon, ChevronDownIcon, HubIcon } from './HubIcons';
-import { modeDef, modeDigit, modeName, shownModes, type HubModeKey } from './modes';
+import { digitFor, modeDef, modeName, shownModes, type HubModeKey } from './modes';
 import { tr, useLocale } from '../locale';
 import { hhmmss } from './time';
 
@@ -60,7 +60,7 @@ export function ModeSwitcher({ mode, onChange, mac, phone, onOpenChange }: { mod
               onClick={() => pick(m.id)} onMouseEnter={() => setCursor(i)}>
               <span className="hub-mi-icon"><HubIcon name={m.icon} /></span>
               <span className="hub-mi-label">{modeName(m)}</span>
-              {modeDigit(i) !== null && <kbd className="hub-kbd">{kbd(modeDigit(i)!)}</kbd>}
+              {digitFor(m.id) !== null && <kbd className="hub-kbd">{kbd(digitFor(m.id)!)}</kbd>}
               <span className="hub-mi-check"><CheckMarkIcon /></span>
             </button>
           ))}
