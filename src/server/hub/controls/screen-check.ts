@@ -47,7 +47,7 @@ export const COLLECT_PAGE = `(() => {
   };
   const visible = (el) => {
     const cs = getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
+    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0 || el.closest('[inert]')) return false;
     const r = el.getBoundingClientRect();
     return r.width > 1 && r.height > 1;
   };
@@ -58,6 +58,7 @@ export const COLLECT_PAGE = `(() => {
     }
     return false;
   };
+  const inFixed = (el) => { for (let p = el; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).position === 'fixed') return true; return false; };
   const all = Array.from(document.body.querySelectorAll('*')).filter((el) => !/^(SCRIPT|STYLE|NOSCRIPT|SVG|PATH|BR)$/i.test(el.tagName) && !el.closest('svg') && visible(el));
   const sticksOut = [];
   for (const el of all) {
@@ -74,7 +75,7 @@ export const COLLECT_PAGE = `(() => {
     range.selectNodeContents(el);
     const rects = Array.from(range.getClientRects()).filter((q) => q.width > 1 && q.height > 1);
     if (!rects.length) continue;
-    boxes.push({ el, rects });
+    boxes.push({ el, rects, fixed: inFixed(el) });
   }
   const overlaps = [];
   const inter = (p, q) => Math.max(0, Math.min(p.right, q.right) - Math.max(p.left, q.left)) * Math.max(0, Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top));
@@ -82,6 +83,7 @@ export const COLLECT_PAGE = `(() => {
     for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i], b = boxes[j];
       if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      if (a.fixed !== b.fixed) continue;
       for (const p of a.rects) for (const q of b.rects) {
         const area = inter(p, q);
         const small = Math.min(p.width * p.height, q.width * q.height);

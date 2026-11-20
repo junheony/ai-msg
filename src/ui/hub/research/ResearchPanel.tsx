@@ -157,7 +157,7 @@ export function ResearchBody({ api = liveResearchApi }: { api?: ResearchApi }) {
   const skipped = data.skipped.articles + data.skipped.sources;
   return (
     <>
-      {data.files.articles === 'invalid' && <div className="rs-empty" role="alert" data-testid="research-invalid"><p className="rs-empty-h">글 목록을 읽지 못했어요</p><p>글 목록 파일의 형식이 맞지 않아요. 고치면 다시 불러올 때 보여요.</p><Raw text="~/.msg/research/articles.json 이 JSON 배열이어야 함" /></div>}
+      {data.files.articles === 'invalid' && <div className="rs-empty" role="alert" data-testid="research-invalid"><p className="rs-empty-h">글 목록을 읽지 못했어요</p><p>글 목록 파일의 형식이 맞지 않아요. 고치면 다시 불러올 때 보여요.</p><Raw text="글 목록 파일의 맨 바깥이 목록(배열) 모양이어야 함" /></div>}
       {data.files.articles !== 'invalid' && data.articles.length === 0 && <div className="rs-empty" data-testid="research-empty"><p className="rs-empty-h">아직 실린 글이 없어요</p><p>새 글이 추가되면 여기에 실려요.</p><Raw text="서버에서 scripts/msg-research-add 로 추가 · 재시작 필요 없음" /></div>}
       {data.articles.length > 0 && <Articles data={data} />}
       {data.sources.length > 0 && <Sources sources={data.sources} />}

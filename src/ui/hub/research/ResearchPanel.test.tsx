@@ -96,7 +96,7 @@ describe('ResearchPanel', () => {
 
   it('says which file to fix when it is broken, and counts left-out entries', async () => {
     render(<ResearchPanel api={api(res({ files: { articles: 'invalid', sources: 'ok' }, skipped: { articles: 0, sources: 2 } }))} />);
-    expect((await screen.findByTestId('research-invalid')).textContent).toContain('articles.json');
+    expect((await screen.findByTestId('research-invalid')).textContent).not.toContain('articles.json');
     expect(screen.getByTestId('research-skipped').textContent).toContain('2건');
   });
 
