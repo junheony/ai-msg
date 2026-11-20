@@ -2,7 +2,8 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createLiveReadyService, parseChecklist, parsePaper, parseVenues, serveLiveReady } from './live-ready';
+import { createLiveReadyService, parseChecklist, parseLatency, parsePaper, parseRecon, parseVenues, serveLiveReady } from './live-ready';
+import { SECRET_FIELD_RE } from './status';
 
 const item = (id: string, status: string, o: Record<string, unknown> = {}) => ({ id, group: '안전장치', title_ko: `항목 ${id}`, status, evidence: '/home/max/arbitrage-nexus/x.py:1', owner_action_ko: null, ...o });
 
@@ -69,5 +70,40 @@ describe('createLiveReadyService', () => {
     const res = { setHeader() {}, writeHead(s: number) { status = s; }, end() {} } as never;
     await serveLiveReady(svc, 'POST', res);
     expect(status).toBe(405);
+  });
+});
+
+describe('parseRecon · parseLatency — T2 장부 대조 · 도착 지연', () => {
+  it('대조: 이상한 줄은 버리고 상태는 셋 중 하나', () => {
+    expect(parseRecon({ rows: 'x', ts: 1 })).toBeNull();
+    const r = parseRecon({ ts: 10, exchange_source: 'sim', mode: 'shadow', rows: [
+      { venue: 'okx', coin: 'USDT', expected: 5000, exchange: 4800, status: 'short', by_track: { T2: 5000 } },
+      { venue: 'bithumb', coin: 'KRW', expected: 7e6, exchange: null, status: 'unread' },
+      { venue: 'bithumb', coin: 'B3', expected: 1, exchange: 1, status: 'weird' },
+      { venue: '', coin: 'X', expected: 1, status: 'ok' },
+    ] })!;
+    expect(r.rows.map((x) => x.status)).toEqual(['short', 'unread']);
+    expect(r).toMatchObject({ ts: 10, source: 'sim', mode: 'shadow' });
+  });
+  it('지연: wallet_* 이름은 응답에 안 싣는다(비밀 칸 걸름에 지워지지 않게)', () => {
+    const l = parseLatency({ ts: 5, own_transfers_arrived: 0, rows: [
+      { route: 'okx→bithumb', net: 'TRX', coin: 'USDT', chain_p50_sec: 56, chain_p90_sec: 57.2, block_avg_sec: 3.06, chain_ok: true,
+        wallet_from: { seen: true, dep: 1, wd: 1, busy: 0 }, wallet_to: { seen: false }, observed_okx_to_bithumb_30d: 12 },
+      { net: 'ETH' },
+    ] })!;
+    expect(l.rows).toHaveLength(1);
+    expect(l.rows[0]).toMatchObject({ p50: 56, p90: 57.2, block_s: 3.06, from: { seen: true, wd: 1 }, to: { seen: false, dep: null }, observed_30d: 12 });
+    const keys: string[] = [];
+    const walk = (o: unknown) => { if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { keys.push(k); walk(v); } };
+    walk(l);
+    for (const k of keys) expect(k).not.toMatch(SECRET_FIELD_RE);
+  });
+  it('서비스: 대조·지연 파일이 없으면 data=null', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'lr-'));
+    const f = path.join(dir, 'none.json');
+    const svc = createLiveReadyService({ files: { checklist: f, venues: f, paper: f, recon: f, latency: f } });
+    const v = await svc.get();
+    expect(v.recon).toEqual({ data: null, file_mtime: null, error: null });
+    expect(v.latency?.data).toBeNull();
   });
 });

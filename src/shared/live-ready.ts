@@ -4,6 +4,8 @@
  *   점검표  ~/.local/state/live_prep_checklist.json   (scripts/live_prep_checklist.py)
  *   거래소  ~/.local/state/wallet_status_summary.json (scripts/wallet_status_hist.py, 1분 타이머 · 키 없는 공개 끝점)
  *   모의    ~/.local/state/paper_rootcause_summary.json (모의 손실 원인 재실행 headline)
+ *   대조    ~/.local/state/ledger_recon.json (scripts/ledger_reconcile.py — 장부 ↔ 거래소 잔고, 키 없으면 모의 거래소)
+ *   도착    ~/.local/state/transfer_latency_measured.json (scripts/transfer_latency_measure.py — 빗썸·OKX 체인 확정 지연)
  * 헤드라인 숫자와 아래 목록은 같은 items 배열에서 센다(countItems · splitItems) — 파일의 counts 를 그대로 믿지 않는다.
  * 응답 키에 wallet·key 같은 말을 쓰지 않는다(stripSecrets 가 지운다) — 거래소 입출금 상태는 `venues`.
  */
@@ -36,9 +38,31 @@ export interface LrPaperSide { n: number; hits: number; pnl_usd: number; pct: nu
 export interface LrCause { title: string; usd: number | null; fixed: boolean }
 export interface LrPaper { window: string | null; before: LrPaperSide | null; after: LrPaperSide | null; live_like: LrPaperSide | null; causes: LrCause[] }
 
+export const LR_RECON_STATUSES = ['ok', 'short', 'unread'] as const;
+export type LrReconStatus = (typeof LR_RECON_STATUSES)[number];
+export interface LrReconRow { venue: string; coin: string; expected: number; exchange: number | null; status: LrReconStatus }
+/** source: sim = 키 없는 모의 거래소(장부 그대로 + 주입한 어긋남), real = 키로 읽은 잔고. */
+export interface LrRecon { ts: number; source: string; mode: string | null; rows: LrReconRow[] }
+
+export interface LrRouteSide { seen: boolean; dep: number | null; wd: number | null }
+export interface LrLatencyRow {
+  route: string; net: string; coin: string;
+  /** 체인 확정 지연(초) — 자체 노드·TronGrid 실측. 거래소 처리 시간은 빠져 있다. */
+  p50: number | null; p90: number | null; block_s: number | null; chain_ok: boolean;
+  from: LrRouteSide; to: LrRouteSide; observed_30d: number | null;
+}
+export interface LrLatency { ts: number; own_arrived: number; rows: LrLatencyRow[] }
+
 /** 원천 하나 읽은 결과: 값 또는 null + 이유(없으면 null = 아직 안 씀). */
 export interface LrPart<T> { data: T | null; file_mtime: string | null; error: string | null }
-export interface LrView { checklist: LrPart<LrChecklist>; venues: LrPart<LrVenues>; paper: LrPart<LrPaper> }
+export interface LrView { checklist: LrPart<LrChecklist>; venues: LrPart<LrVenues>; paper: LrPart<LrPaper>; recon?: LrPart<LrRecon>; latency?: LrPart<LrLatency> }
+
+/** 대조 헤드라인 숫자 — 아래 표와 같은 rows 에서. */
+export function countRecon(rows: readonly LrReconRow[]): Record<LrReconStatus, number> & { total: number } {
+  const c = { ok: 0, short: 0, unread: 0 };
+  for (const r of rows) c[r.status] += 1;
+  return { ...c, total: rows.length };
+}
 
 export type LrCounts = Record<LrStatus, number> & { total: number; left: number };
 
