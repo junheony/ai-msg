@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { findDevText, ownerText } from '../../../shared/devtext';
-import { countItems, splitItems, type LrItem, type LrVenue, type LrView } from '../../../shared/live-ready';
+import { countItems, countRecon, splitItems, type LrItem, type LrLatencyRow, type LrReconRow, type LrVenue, type LrView } from '../../../shared/live-ready';
 import { LiveReadyView, recentChanges, venueState } from './LiveReadyBoard';
 import { matchRoute } from '../routes';
 import { HUB_SUBS, locateWithHint } from '../NexusNav';
@@ -146,6 +146,41 @@ describe('개발자 글자 · 주소·메뉴', () => {
       for (const h of findDevText(own)) hits.push(`${h.text} ← ${own.slice(0, 60)}`);
     }
     expect(hits).toEqual([]);
+  });
+
+  it('장부 대조 헤드라인 = 아래 줄(같은 rows), 어긋난 줄만 펼치고 맞는 줄은 접힘 — 한 줄은 한 곳에만', () => {
+    const rows: LrReconRow[] = [
+      { venue: 'okx', coin: 'USDT', expected: 5000, exchange: 4800, status: 'short' },
+      { venue: 'bithumb', coin: 'KRW', expected: 7_000_000, exchange: 7_000_000, status: 'ok' },
+      { venue: 'bithumb', coin: 'B3', expected: 4470.64, exchange: 4470.64, status: 'ok' },
+      { venue: 'okx', coin: 'SOL', expected: 1, exchange: null, status: 'unread' },
+    ];
+    render(<LiveReadyView v={view(ITEMS, { recon: { data: { ts: TS, source: 'sim', mode: 'shadow', rows }, file_mtime: null, error: null } })} now={NOW} />);
+    const sec = screen.getByTestId('lr-recon');
+    const c = countRecon(rows);
+    expect(within(sec).getByTestId('lr-recon-head').textContent).toContain(`맞음 ${c.ok} · 어긋남 ${c.short} · 못 읽음 ${c.unread}`);
+    const shown = within(sec).getAllByTestId('lr-recon-row');
+    expect(shown).toHaveLength(c.total);
+    expect(c.ok + c.short + c.unread).toBe(c.total);
+    const keys = shown.map((r) => r.querySelector('th')!.textContent + (r.querySelector('code')!.textContent ?? ''));
+    expect(new Set(keys).size).toBe(keys.length);
+    const folded = sec.querySelector('details')!;
+    expect(within(folded).getAllByTestId('lr-recon-row')).toHaveLength(c.ok);
+  });
+
+  it('도착 지연: 경로×망 한 줄씩, 못 잰 체인은 숫자 대신 표시', () => {
+    const row = (route: string, net: string, o: Partial<LrLatencyRow> = {}): LrLatencyRow => ({
+      route, net, coin: 'USDT', p50: 56, p90: 57, block_s: 3.06, chain_ok: true,
+      from: { seen: true, dep: 1, wd: 1 }, to: { seen: true, dep: 0, wd: 1 }, observed_30d: 3, ...o,
+    });
+    const rows = [row('okx→bithumb', 'TRX'), row('okx→bithumb', 'ETH', { p50: 812, p90: 840, block_s: 12.08 }), row('bithumb→okx', 'BSC', { chain_ok: false, p50: null, p90: null, observed_30d: null })];
+    render(<LiveReadyView v={view(ITEMS, { latency: { data: { ts: TS, own_arrived: 0, rows }, file_mtime: null, error: null } })} now={NOW} />);
+    const trs = within(screen.getByTestId('lr-latency')).getAllByTestId('lr-latency-row');
+    expect(trs).toHaveLength(3);
+    expect(trs[0]!.textContent).toContain('OKX → 빗썸');
+    expect(trs[1]!.textContent).toContain('14분');
+    expect(trs[2]!.textContent).toContain('못 잼');
+    expect(trs[0]!.textContent).toContain('막힘');
   });
 
   it('/live-ready 는 허브 화면, 시스템 줄 알약', () => {

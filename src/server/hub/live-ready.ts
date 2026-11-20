@@ -11,8 +11,8 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { ServerResponse } from 'node:http';
 import {
-  LR_STATUSES, LR_VENUE_ORDER,
-  type LrCause, type LrChange, type LrChecklist, type LrItem, type LrPaper, type LrPaperSide, type LrPart, type LrStatus, type LrVenue, type LrVenues, type LrView,
+  LR_RECON_STATUSES, LR_STATUSES, LR_VENUE_ORDER,
+  type LrCause, type LrLatency, type LrLatencyRow, type LrRecon, type LrReconRow, type LrReconStatus, type LrRouteSide, type LrChange, type LrChecklist, type LrItem, type LrPaper, type LrPaperSide, type LrPart, type LrStatus, type LrVenue, type LrVenues, type LrView,
 } from '../../shared/live-ready';
 import { errorText, isObj, scrub, stripSecrets } from './shared';
 
@@ -24,6 +24,8 @@ export const DEFAULT_LIVE_READY_FILES = (home: string) => ({
   checklist: STATE(home, 'live_prep_checklist.json'),
   venues: STATE(home, 'wallet_status_summary.json'),
   paper: STATE(home, 'paper_rootcause_summary.json'),
+  recon: STATE(home, 'ledger_recon.json'),
+  latency: STATE(home, 'transfer_latency_measured.json'),
 });
 
 const n = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -100,9 +102,47 @@ export function parsePaper(raw: unknown): LrPaper | null {
   return { window: orNull(h.window, 60), before: cleanSide(h.before), after: cleanSide(h.after), live_like: cleanSide(h.live_like), causes };
 }
 
+/** 장부 대조 JSON → 화면용. rows 가 배열이 아니면 null. 거래소·자산 이름은 짧게, 상태는 셋 중 하나만. */
+export function parseRecon(raw: unknown): LrRecon | null {
+  if (!isObj(raw) || !Array.isArray(raw.rows) || n(raw.ts) === null) return null;
+  const rows: LrReconRow[] = [];
+  for (const r of raw.rows) {
+    if (!isObj(r)) continue;
+    const status = pick<LrReconStatus>(r.status, LR_RECON_STATUSES);
+    const venue = oneLine(r.venue, LIVE_READY_LIMITS.venue);
+    const coin = oneLine(r.coin, LIVE_READY_LIMITS.sym);
+    const expected = n(r.expected);
+    if (!status || !venue || !coin || expected === null) continue;
+    rows.push({ venue, coin, expected, exchange: n(r.exchange), status });
+    if (rows.length >= LIVE_READY_LIMITS.items) break;
+  }
+  return { ts: raw.ts as number, source: oneLine(raw.exchange_source, 12) || 'sim', mode: orNull(raw.mode, 12), rows };
+}
+
+const side = (v: unknown): LrRouteSide => (isObj(v) ? { seen: v.seen === true, dep: n(v.dep), wd: n(v.wd) } : { seen: false, dep: null, wd: null });
+
+/** 도착 지연 실측 JSON → 화면용. 원본의 지갑 이력 칸 이름(wallet_*)은 응답에 싣지 않는다(from·to 로). */
+export function parseLatency(raw: unknown): LrLatency | null {
+  if (!isObj(raw) || !Array.isArray(raw.rows) || n(raw.ts) === null) return null;
+  const rows: LrLatencyRow[] = [];
+  for (const r of raw.rows) {
+    if (!isObj(r)) continue;
+    const route = oneLine(r.route, 30);
+    const net = oneLine(r.net, LIVE_READY_LIMITS.net);
+    if (!route || !net) continue;
+    rows.push({
+      route, net, coin: oneLine(r.coin, LIVE_READY_LIMITS.sym) || 'USDT',
+      p50: n(r.chain_p50_sec), p90: n(r.chain_p90_sec), block_s: n(r.block_avg_sec), chain_ok: r.chain_ok === true,
+      from: side(r.wallet_from), to: side(r.wallet_to), observed_30d: n(r.observed_okx_to_bithumb_30d),
+    });
+    if (rows.length >= 24) break;
+  }
+  return { ts: raw.ts as number, own_arrived: int(raw.own_transfers_arrived), rows };
+}
+
 export interface LiveReadyService { get(): Promise<LrView> }
 export interface LiveReadyDeps {
-  files: { checklist: string; venues: string; paper: string };
+  files: { checklist: string; venues: string; paper: string; recon?: string; latency?: string };
   readFile?: (p: string) => Promise<string>;
   stat?: (p: string) => Promise<{ size: number; mtimeMs: number }>;
 }
@@ -140,7 +180,15 @@ export function createLiveReadyService(deps: LiveReadyDeps): LiveReadyService {
   const rc = reader(checklist, parseChecklist, readFile, stat);
   const rv = reader(venues, parseVenues, readFile, stat);
   const rp = reader(paper, parsePaper, readFile, stat);
-  return { async get() { const [c, v, p] = await Promise.all([rc(), rv(), rp()]); return { checklist: c, venues: v, paper: p }; } };
+  const none = async () => ({ data: null, file_mtime: null, error: null });
+  const rr = deps.files.recon ? reader(deps.files.recon, parseRecon, readFile, stat) : none;
+  const rl = deps.files.latency ? reader(deps.files.latency, parseLatency, readFile, stat) : none;
+  return {
+    async get() {
+      const [c, v, p, r, l] = await Promise.all([rc(), rv(), rp(), rr(), rl()]);
+      return { checklist: c, venues: v, paper: p, recon: r as LrPart<LrRecon>, latency: l as LrPart<LrLatency> };
+    },
+  };
 }
 
 /** 읽기 오류를 화면 말로 — 경로는 안 보인다. */

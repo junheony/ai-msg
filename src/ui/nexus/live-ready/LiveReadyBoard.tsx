@@ -10,7 +10,7 @@
 import { useEffect, useState } from 'react';
 import './live-ready.css';
 import { ownerText } from '../../../shared/devtext';
-import { byGroup, countItems, splitItems, type LrChange, type LrItem, type LrPaper, type LrPaperSide, type LrVenue, type LrVenues, type LrView } from '../../../shared/live-ready';
+import { byGroup, countItems, countRecon, splitItems, type LrChange, type LrItem, type LrLatency, type LrPaper, type LrPaperSide, type LrRecon, type LrReconRow, type LrRouteSide, type LrVenue, type LrVenues, type LrView } from '../../../shared/live-ready';
 
 export const LIVE_READY_URL = '/api/hub/live-ready';
 const POLL_MS = 60_000;
@@ -124,6 +124,90 @@ function VenueTable({ vs, now }: { vs: LrVenues; now: number }) {
   );
 }
 
+const VNAME: Record<string, string> = { bithumb: '빗썸', okx: 'OKX', upbit: '업비트', bybit: '바이빗', binance: '바이낸스' };
+const vname = (v: string): string => VNAME[v] ?? v;
+const qty = (v: number | null): string => (v == null ? '—' : v.toLocaleString('en-US', { maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 6 }));
+const RSTAT: Record<LrReconRow['status'], { cls: string; text: string }> = {
+  ok: { cls: 'ok', text: '맞음' }, short: { cls: 'bad', text: '어긋남' }, unread: { cls: 'late', text: '못 읽음' },
+};
+
+function ReconRows({ rows }: { rows: LrReconRow[] }) {
+  return (
+    <div className="lr-tbl-wrap">
+      <table className="lr-tbl">
+        <thead><tr><th>거래소</th><th>자산</th><th className="r">장부</th><th className="r">거래소</th><th>판정</th></tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={`${r.venue}:${r.coin}`} data-testid="lr-recon-row">
+              <th>{vname(r.venue)}</th>
+              <td data-l="자산"><code>{r.coin}</code></td>
+              <td data-l="장부" className="r lr-num">{qty(r.expected)}</td>
+              <td data-l="거래소" className="r lr-num">{qty(r.exchange)}</td>
+              <td data-l="판정"><span className={`lr-stamp ${RSTAT[r.status].cls}`}>{RSTAT[r.status].text}</span></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** 장부 ↔ 거래소 잔고. 헤드라인 숫자는 아래 줄과 같은 rows 에서(countRecon). 맞는 줄은 접는다. */
+function ReconBlock({ r, now }: { r: LrRecon; now: number }) {
+  const c = countRecon(r.rows);
+  const bad = r.rows.filter((x) => x.status !== 'ok');
+  const ok = r.rows.filter((x) => x.status === 'ok');
+  return (
+    <section className="lr-sec" data-testid="lr-recon">
+      <h3>장부 대조 <span className="lr-faint">{r.source === 'sim' ? '모의 거래소(키 없음)' : '키로 읽은 잔고'}{r.mode ? ` · ${r.mode}` : ''} · {ago(now / 1000 - r.ts)}</span></h3>
+      <p data-testid="lr-recon-head">맞음 <b>{c.ok}</b> · 어긋남 <b className={c.short ? 'dn' : ''}>{c.short}</b> · 못 읽음 <b>{c.unread}</b> <span className="lr-faint">/ 전체 {c.total}</span></p>
+      {bad.length ? <ReconRows rows={bad} /> : null}
+      {ok.length ? <details className="lr-more"><summary>맞는 {ok.length}개 보기</summary><ReconRows rows={ok} /></details> : null}
+      <p className="lr-small">장부 = 시험대 원장(트랙 전부) + 엔진 장부, 거래소·자산별 합. 키가 들어오면 같은 명령의 --exchange real 로 실잔고를 읽습니다(읽기 전용).</p>
+    </section>
+  );
+}
+
+const secs = (v: number | null): string => (v == null ? '—' : v >= 90 ? `${Math.round(v / 60)}분` : `${v < 10 ? v.toFixed(1) : Math.round(v)}초`);
+const openText = (s: LrRouteSide, f: 'dep' | 'wd'): { cls: string; text: string } => {
+  const x = s[f];
+  if (!s.seen || x == null) return { cls: 'late', text: '기록 없음' };
+  return x ? { cls: 'ok', text: '열림' } : { cls: 'bad', text: '막힘' };
+};
+
+/** 빗썸·OKX 경로 도착 지연 — 체인 확정 몫만 실측. */
+function LatencyBlock({ l, now }: { l: LrLatency; now: number }) {
+  return (
+    <section className="lr-sec" data-testid="lr-latency">
+      <h3>도착 지연 실측 <span className="lr-faint">체인 확정만 · 거래소 처리 미측정 · {ago(now / 1000 - l.ts)}</span></h3>
+      <div className="lr-tbl-wrap">
+        <table className="lr-tbl">
+          <thead><tr><th>경로</th><th>망</th><th className="r">확정 p50</th><th className="r">확정 p90</th><th className="r">블록 평균</th><th>출발 출금</th><th>도착 입금</th><th className="r">OKX→빗썸 30일</th></tr></thead>
+          <tbody>
+            {l.rows.map((r) => {
+              const wd = openText(r.from, 'wd');
+              const dep = openText(r.to, 'dep');
+              return (
+                <tr key={`${r.route}:${r.net}`} data-testid="lr-latency-row">
+                  <th>{r.route.split('→').map(vname).join(' → ')}</th>
+                  <td data-l="망"><code>{r.coin} {r.net}</code></td>
+                  <td data-l="확정 p50" className="r lr-num">{r.chain_ok ? secs(r.p50) : <span className="lr-faint">못 잼</span>}</td>
+                  <td data-l="확정 p90" className="r lr-num">{r.chain_ok ? secs(r.p90) : '—'}</td>
+                  <td data-l="블록 평균" className="r lr-num">{secs(r.block_s)}</td>
+                  <td data-l="출발 출금"><span className={`lr-stamp ${wd.cls}`}>{wd.text}</span></td>
+                  <td data-l="도착 입금"><span className={`lr-stamp ${dep.cls}`}>{dep.text}</span></td>
+                  <td data-l="OKX→빗썸 30일" className="r lr-num">{r.observed_30d == null ? '—' : `${int(r.observed_30d)}건`}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="lr-small">확정 = 최신 블록 − finalized(트론 solidified) 블록 시각, 자체 노드(ETH·Base·BSC)·TronGrid. 실제 도착 = 출금 처리 + 확정 + 입금 반영 — 우리 이송 도착 {int(l.own_arrived)}건이라 거래소 몫은 첫 실이송이 채웁니다. 30일 = 남이 이 망으로 OKX→빗썸 입금한 건수.</p>
+    </section>
+  );
+}
+
 function Side({ label, s }: { label: string; s: LrPaperSide | null }) {
   return (
     <div className="lr-side">
@@ -204,6 +288,9 @@ export function LiveReadyView({ v, now = Date.now() }: { v: LrView; now?: number
       {v.venues.data ? <VenueTable vs={v.venues.data} now={now} /> : (
         <section className="lr-sec" data-testid="lr-venues-empty"><h3>거래소 입출금 상태</h3><p className="lr-none">{v.venues.error ? ownerText(v.venues.error) : '입출금 기록기가 아직 요약을 쓰지 않음'}</p></section>
       )}
+
+      {v.recon?.data ? <ReconBlock r={v.recon.data} now={now} /> : null}
+      {v.latency?.data ? <LatencyBlock l={v.latency.data} now={now} /> : null}
 
       {v.paper.data ? <PaperBlock p={v.paper.data} /> : null}
 
