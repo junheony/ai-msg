@@ -58,7 +58,14 @@ export const COLLECT_PAGE = `(() => {
     }
     return false;
   };
-  const inFixed = (el) => { for (let p = el; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).position === 'fixed') return true; return false; };
+  const clipped = (el, q) => {
+    let l = Math.max(q.left, 0), t = Math.max(q.top, 0), r = Math.min(q.right, vw), b = Math.min(q.bottom, window.innerHeight);
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (/(auto|scroll|hidden|clip)/.test(cs.overflowX + cs.overflowY)) { const c = p.getBoundingClientRect(); l = Math.max(l, c.left); t = Math.max(t, c.top); r = Math.min(r, c.right); b = Math.min(b, c.bottom); }
+    }
+    return { left: l, top: t, right: r, bottom: b, width: r - l, height: b - t };
+  };
   const all = Array.from(document.body.querySelectorAll('*')).filter((el) => !/^(SCRIPT|STYLE|NOSCRIPT|SVG|PATH|BR)$/i.test(el.tagName) && !el.closest('svg') && visible(el));
   const sticksOut = [];
   for (const el of all) {
@@ -73,9 +80,9 @@ export const COLLECT_PAGE = `(() => {
     if (!own) continue;
     const range = document.createRange();
     range.selectNodeContents(el);
-    const rects = Array.from(range.getClientRects()).filter((q) => q.width > 1 && q.height > 1);
+    const rects = Array.from(range.getClientRects()).map((q) => clipped(el, q)).filter((q) => q.width > 1 && q.height > 1);
     if (!rects.length) continue;
-    boxes.push({ el, rects, fixed: inFixed(el) });
+    boxes.push({ el, rects });
   }
   const overlaps = [];
   const inter = (p, q) => Math.max(0, Math.min(p.right, q.right) - Math.max(p.left, q.left)) * Math.max(0, Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top));
@@ -83,7 +90,6 @@ export const COLLECT_PAGE = `(() => {
     for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i], b = boxes[j];
       if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
-      if (a.fixed !== b.fixed) continue;
       for (const p of a.rects) for (const q of b.rects) {
         const area = inter(p, q);
         const small = Math.min(p.width * p.height, q.width * q.height);
