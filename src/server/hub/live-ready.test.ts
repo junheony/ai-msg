@@ -88,11 +88,15 @@ describe('parseRecon · parseLatency — T2 장부 대조 · 도착 지연', () 
   it('지연: wallet_* 이름은 응답에 안 싣는다(비밀 칸 걸름에 지워지지 않게)', () => {
     const l = parseLatency({ ts: 5, own_transfers_arrived: 0, rows: [
       { route: 'okx→bithumb', net: 'TRX', coin: 'USDT', chain_p50_sec: 56, chain_p90_sec: 57.2, block_avg_sec: 3.06, chain_ok: true,
-        wallet_from: { seen: true, dep: 1, wd: 1, busy: 0 }, wallet_to: { seen: false }, observed_okx_to_bithumb_30d: 12 },
+        wallet_from: { seen: true, dep: 1, wd: 1, busy: 0 }, wallet_to: { seen: false }, observed_okx_to_bithumb_30d: 12,
+        dest_confirms: 1, expected_chain_sec: 3.0, expected_state: 'ok' },
       { net: 'ETH' },
     ] })!;
     expect(l.rows).toHaveLength(1);
-    expect(l.rows[0]).toMatchObject({ p50: 56, p90: 57.2, block_s: 3.06, from: { seen: true, wd: 1 }, to: { seen: false, dep: null }, observed_30d: 12 });
+    expect(l.rows[0]).toMatchObject({ p50: 56, p90: 57.2, block_s: 3.06, from: { seen: true, wd: 1 }, to: { seen: false, dep: null }, observed_30d: 12,
+      safe_p50: null, confirms: 1, expected_s: 3, expected_state: 'ok' });
+    expect(parseLatency({ ts: 1, rows: [{ route: 'a→b', net: 'BASE', safe_p50_sec: 37.5 }] })!.rows[0])
+      .toMatchObject({ safe_p50: 37.5, expected_s: null, expected_state: 'no_notice' });
     const keys: string[] = [];
     const walk = (o: unknown) => { if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { keys.push(k); walk(v); } };
     walk(l);

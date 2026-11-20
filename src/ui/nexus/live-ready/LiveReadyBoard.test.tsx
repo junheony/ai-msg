@@ -171,7 +171,8 @@ describe('개발자 글자 · 주소·메뉴', () => {
   it('도착 지연: 경로×망 한 줄씩, 못 잰 체인은 숫자 대신 표시', () => {
     const row = (route: string, net: string, o: Partial<LrLatencyRow> = {}): LrLatencyRow => ({
       route, net, coin: 'USDT', p50: 56, p90: 57, block_s: 3.06, chain_ok: true,
-      from: { seen: true, dep: 1, wd: 1 }, to: { seen: true, dep: 0, wd: 1 }, observed_30d: 3, ...o,
+      from: { seen: true, dep: 1, wd: 1 }, to: { seen: true, dep: 0, wd: 1 }, observed_30d: 3,
+      safe_p50: null, confirms: 1, expected_s: 3, expected_state: 'ok', ...o,
     });
     const rows = [row('okx→bithumb', 'TRX'), row('okx→bithumb', 'ETH', { p50: 812, p90: 840, block_s: 12.08 }), row('bithumb→okx', 'BSC', { chain_ok: false, p50: null, p90: null, observed_30d: null })];
     render(<LiveReadyView v={view(ITEMS, { latency: { data: { ts: TS, own_arrived: 0, rows }, file_mtime: null, error: null } })} now={NOW} />);
@@ -181,6 +182,21 @@ describe('개발자 글자 · 주소·메뉴', () => {
     expect(trs[1]!.textContent).toContain('14분');
     expect(trs[2]!.textContent).toContain('못 잼');
     expect(trs[0]!.textContent).toContain('막힘');
+  });
+
+  it('도착 지연: safe p50·공지 확인 수 기준 예상 도착, 받는 곳 미지원이면 이유', () => {
+    const base: LrLatencyRow = {
+      route: 'okx→bithumb', net: 'ETH', coin: 'USDT', p50: 834, p90: 1132, block_s: 12.04, chain_ok: true,
+      from: { seen: true, dep: 1, wd: 1 }, to: { seen: true, dep: 1, wd: 1 }, observed_30d: 0,
+      safe_p50: 450, confirms: 33, expected_s: 397, expected_state: 'ok',
+    };
+    const rows = [base, { ...base, net: 'BASE', p50: 2864, safe_p50: 38, block_s: 0.2, confirms: null, expected_s: null, expected_state: 'net_not_listed' }];
+    render(<LiveReadyView v={view(ITEMS, { latency: { data: { ts: TS, own_arrived: 0, rows }, file_mtime: null, error: null } })} now={NOW} />);
+    const exp = within(screen.getByTestId('lr-latency')).getAllByTestId('lr-latency-exp');
+    expect(exp[0]!.textContent).toBe('7분 (33확인)');
+    expect(exp[1]!.textContent).toBe('받는 곳 미지원');
+    const trs = within(screen.getByTestId('lr-latency')).getAllByTestId('lr-latency-row');
+    expect(trs[1]!.textContent).toContain('38초');
   });
 
   it('/live-ready 는 허브 화면, 시스템 줄 알약', () => {
