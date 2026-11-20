@@ -244,3 +244,4 @@
 .om-assign-l.fixed { color: var(--ok, var(--faint-ink)); }
 .om-assign-l.blocked, .om-assign-l.bad { color: var(--bad, var(--amber)); }
 .om-bot.problem.bad .om-assign { box-shadow: inset 3px 0 0 var(--cinnabar); }
+.hub-page[data-mode="ops"] .hs-rows:not(.stack) dd { text-wrap: balance; }
