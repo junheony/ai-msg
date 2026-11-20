@@ -224,8 +224,9 @@ function MovingWork({ items, now, acts }: { items: Moving[]; now: number; acts: 
 }
 
 export const LOG_GROUPS = 6;
+export const LOG_GROUPS_MAX = 40;
 
-function Log({ log, now, onDecide }: { log: LogEntry[]; now: number; onDecide?: (approvalId: string) => void }) {
+export function Log({ log, now, onDecide }: { log: LogEntry[]; now: number; onDecide?: (approvalId: string) => void }) {
   const groups = groupLog(log);
   const row = (g: LogGroup) => (
     <li key={g.key} className={`om-log-row ${g.tone}${g.loud ? ' loud' : ''}`} data-stage={g.stage}>
@@ -246,7 +247,13 @@ function Log({ log, now, onDecide }: { log: LogEntry[]; now: number; onDecide?: 
       {groups.length === 0 ? <p className="om-none">아직 남은 기록이 없어요. 작업이 시작되면 여기에 쌓여요.</p> : (
         <>
           <ol className="om-log-list">{groups.slice(0, LOG_GROUPS).map(row)}</ol>
-          {groups.length > LOG_GROUPS && <details className="ov-more quiet"><summary>+{groups.length - LOG_GROUPS}</summary><ol className="om-log-list">{groups.slice(LOG_GROUPS, 40).map(row)}</ol></details>}
+          {groups.length > LOG_GROUPS && (
+            <details className="ov-more quiet">
+              <summary>+{Math.min(groups.length, LOG_GROUPS_MAX) - LOG_GROUPS}</summary>
+              <ol className="om-log-list">{groups.slice(LOG_GROUPS, LOG_GROUPS_MAX).map(row)}</ol>
+              {groups.length > LOG_GROUPS_MAX && <p className="om-none">더 오래된 기록 {groups.length - LOG_GROUPS_MAX}건은 여기 담지 않았어요.</p>}
+            </details>
+          )}
         </>
       )}
     </section>
