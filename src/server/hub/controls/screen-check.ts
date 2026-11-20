@@ -77,6 +77,18 @@ export const COLLECT_PAGE = `(() => {
     boxes.push({ el, rects });
   }
   const overlaps = [];
+  // scrolled or cut off by a box that does not also hold the other text: the overlap is not on the screen
+  const clippedAway = (el, other, p, q) => {
+    const x = (Math.max(p.left, q.left) + Math.min(p.right, q.right)) / 2, y = (Math.max(p.top, q.top) + Math.min(p.bottom, q.bottom)) / 2;
+    for (let c = el.parentElement; c && c !== document.body; c = c.parentElement) {
+      if (c.contains(other)) return false;
+      const cs = getComputedStyle(c);
+      if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+      const r = c.getBoundingClientRect();
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom) return true;
+    }
+    return false;
+  };
   const inter = (p, q) => Math.max(0, Math.min(p.right, q.right) - Math.max(p.left, q.left)) * Math.max(0, Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top));
   outer: for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
@@ -87,7 +99,7 @@ export const COLLECT_PAGE = `(() => {
         const small = Math.min(p.width * p.height, q.width * q.height);
         // 4px of slack in both directions: line boxes of stacked lines touch by a pixel or two
         const w = Math.min(p.right, q.right) - Math.max(p.left, q.left), h = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top);
-        if (w > 4 && h > 4 && area > small * 0.2) { overlaps.push({ a: label(a.el), b: label(b.el), area: Math.round(area) }); continue outer; }
+        if (w > 4 && h > 4 && area > small * 0.2 && !clippedAway(a.el, b.el, p, q) && !clippedAway(b.el, a.el, q, p)) { overlaps.push({ a: label(a.el), b: label(b.el), area: Math.round(area) }); continue outer; }
       }
       if (overlaps.length >= 8) break outer;
     }
