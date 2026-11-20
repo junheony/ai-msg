@@ -45,6 +45,8 @@ export interface VerifyFacts {
   diffStat: string | null;
   diff: string | null;
   shots: string[];
+  /** A 목표 실행 job that touches a tab's screen (loop root `goal:<tab>:…`): the tab, else null. Its grade needs the live shots (uiEvidenceGap). */
+  uiTab?: string | null;
   /** 화면 자가검증 (screen-check.ts): the job's stored `shots/screen-check.json`, null = none kept. */
   screen?: { pass: boolean; round: number; exhausted: boolean; failed: string[]; shots: number } | null;
   secret: boolean;
@@ -137,6 +139,26 @@ export function statusLineOf(report: string | null): string | null {
   return found;
 }
 
+/**
+ * 라이브 증거 규칙 (2026-11-20, 오너: 모든 탭 항목은 라이브 샷으로 채점): a tab-screen item needs the shots of 1440, the
+ * 1024–1100 narrow column, 390 and an opened detail / expanded view; X · Telegram (yapping) both tabs. Names are read from the
+ * file names (`…1440….png`, `…390….png`, `…1060….png`, `…detail….png` / `…펼침….png`). Returns what is missing; [] = enough. Pure.
+ */
+export function uiEvidenceGap(tab: string, shots: string[]): string[] {
+  const names = shots.map((s) => s.toLowerCase());
+  const has = (re: RegExp) => names.some((n) => re.test(n));
+  const miss: string[] = [];
+  if (!has(/(?:^|\D)1440(?:\D|$)/)) miss.push('1440');
+  if (!has(/(?:^|\D)(?:10[2-9]\d|1100)(?:\D|$)/)) miss.push('1024–1100');
+  if (!has(/(?:^|\D)390(?:\D|$)/)) miss.push('390');
+  if (!has(/detail|expand|open|상세|펼[침친]/)) miss.push('상세·펼친 보기');
+  if (tab === 'yapping') {
+    if (!has(/(?:^|[^a-z])x(?:[^a-z]|$)|twitter|엑스/)) miss.push('X 탭');
+    if (!has(/telegram|텔레|(?:^|[^a-z])tg(?:[^a-z]|$)/)) miss.push('Telegram 탭');
+  }
+  return miss;
+}
+
 /** The floor a verdict cannot rise above, from the facts alone. */
 export function floorOf(f: VerifyFacts): { cap: number; why: string } | null {
   if (f.secret) return { cap: 0, why: '보고서에 비밀값처럼 보이는 문자열' };
@@ -151,6 +173,10 @@ export function floorOf(f: VerifyFacts): { cap: number; why: string } | null {
   if (failedClaim?.counts) return { cap: 60, why: `테스트 ${failedClaim.counts.failed}건 실패` };
   if (f.tests && f.tests.failed > 0) return { cap: 60, why: `테스트 ${f.tests.failed}건 실패` };
   if (f.screen && !f.screen.pass) return { cap: 60, why: `화면 자가검증 실패(${f.screen.round}번째 실행)` };
+  if (f.uiTab) {
+    const gap = uiEvidenceGap(f.uiTab, f.shots);
+    if (gap.length) return { cap: 55, why: `화면 항목인데 라이브 샷 부족: ${gap.join(' · ')} (1440 / 1024–1100 / 390 / 상세·펼친 보기)` };
+  }
   if (f.status === 'blocked') return { cap: 50, why: 'STATUS: BLOCKED' };
   return null;
 }
@@ -467,7 +493,10 @@ export function createVerify(d: VerifyDeps) {
     });
     const fromReport = parseTests(report);
     const fromLogs = fromReport ? null : parseTests(ev.tails.join('\n'));
+    const goalTab = /^goal:([a-z]+):/.exec(r.loop?.root ?? '')?.[1] ?? null;
+    const touchesUi = !!goalTab && (/src\/ui\/|\.(?:css|tsx)\b/.test(diffStat ?? '') || /화면|UI|레이아웃|가독성|스크린샷|\b1440\b|\b390\b/.test(report ?? ''));
     return {
+      uiTab: touchesUi ? goalTab : null,
       status: r.statusKind, statusLine: statusLineOf(report), tests: fromReport ?? fromLogs, testsFrom: fromReport ? 'report' : fromLogs ? 'evidence' : null,
       testFacts: claims,
       commits, diffStat, diff, shots, screen: screenFact(await read(path.join(jobDir, 'shots', RESULT_FILE), 16 * 1024)), secret: !!report && hasSecret(secretText(report)),
