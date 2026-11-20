@@ -18,6 +18,7 @@
 
 /* ── the block on top (this tab only; the shared TabFocus keeps its own sizes elsewhere) ── */
 .hub-page[data-mode="products"] > .tf { margin-top: 0; }
+@media (max-width: 720px) { .hub-page[data-mode="products"] > .tf { margin-top: 10px; } } /* 390: the page gap is 22px there; 32px under the bar like the desktop (r2 P1-10, measured) */
 .hub-page[data-mode="products"] .tf-say { font-size: 20px; font-weight: 600; line-height: 28px; overflow-wrap: normal; }
 .hub-page[data-mode="products"] .tf-meta { margin: 0; font-size: 13px; line-height: 18px; color: var(--pr-dim, #8b95a3); }
 /* the loop's next-step band never fills on this tab (its recs come from the board itself): no empty bar */

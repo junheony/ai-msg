@@ -14,6 +14,7 @@ import { WebSocketServer } from 'ws';
 import { createRequestHandler } from '../../src/server/http';
 import { checkUpgrade, isAuthed, loadOrCreateToken } from '../../src/server/auth';
 import { createProductsService, productsDir } from '../../src/server/hub/products';
+import { createProductsMedia, mediaRoot } from '../../src/server/hub/products-media';
 import { SessionIndex } from '../../src/server/sessions/SessionIndex';
 import { UsageService } from '../../src/server/usage/UsageService';
 import { rootsOf, testRegistry } from '../../src/shared/accounts.testkit';
@@ -41,7 +42,8 @@ const usage = new UsageService({
 const status = hubStatusFixture(Date.now());
 const handler = createRequestHandler({
   token, uiDir, home: dir, index, usage,
-  products: createProductsService({ dir: productsDir(os.homedir()) }),
+  // the real logo/thumb cache (~/.msg/products-media), refreshed the same GET-only way when stale
+  ...(() => { const productsMedia = createProductsMedia({ root: mediaRoot(os.homedir()) }); return { productsMedia, products: createProductsService({ dir: productsDir(os.homedir()), media: productsMedia }) }; })(),
   hub: { status: { status: async () => status }, proxyTargets: {}, fileRoots: {} },
 });
 const server = http.createServer((req, res) => {
