@@ -48,6 +48,8 @@ export const COLLECT_PAGE = `(() => {
   const visible = (el) => {
     const cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0 || el.closest('[inert]')) return false;
+    const fold = el.parentElement && el.parentElement.closest('details');
+    if (fold && !fold.open && !el.closest('summary')) return false;
     const r = el.getBoundingClientRect();
     return r.width > 1 && r.height > 1;
   };

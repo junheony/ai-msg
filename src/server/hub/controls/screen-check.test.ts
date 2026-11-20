@@ -76,6 +76,7 @@ describe.skipIf(!PW || !CHROME)('screen-verify in a real browser', () => {
     overlap: page('<h1>겹치는 화면입니다</h1><div class="box"><span style="position:absolute;left:0;top:0">첫째 글자 첫째 글자</span><span style="position:absolute;left:10px;top:4px">둘째 글자 둘째 글자</span></div><p>그 밖의 설명 글이 충분히 길게 이어집니다.</p>'),
     inertPanel: page('<h1>숨긴 패널이 있는 화면입니다</h1><div class="box"><span style="position:absolute;left:0;top:0">첫째 글자 첫째 글자</span><div inert style="position:absolute;left:10px;top:4px">숨긴 패널의 글자</div></div><p>그 밖의 설명 글이 충분히 길게 이어집니다.</p>'),
     scrolledUnder: page('<h1>스크롤 칸이 있는 화면입니다</h1><div style="height:60px;overflow:auto"><p style="margin:0 0 40px">스크롤 칸 안의 첫 줄 글자</p><p style="margin:0">스크롤 칸 아래로 잘린 글자</p></div><div style="margin-top:-30px;position:relative">칸 밖 아래쪽 글자입니다</div><p>그 밖의 설명 글이 충분히 길게 이어집니다.</p>'),
+    foldClosed: page('<h1>접힌 칸이 있는 화면입니다</h1><details><summary>접힌 칸 제목입니다</summary><div class="box"><span style="position:absolute;left:0;top:0">접힌 첫째 글자</span><span style="position:absolute;left:10px;top:4px">접힌 둘째 글자</span></div></details><p>그 밖의 설명 글이 충분히 길게 이어집니다.</p>'),
     errs: page('<h1>오류가 나는 화면입니다</h1><p>콘솔에 오류를 남기는 화면의 본문 설명입니다.</p>', 'console.error("boom: 값을 읽지 못함")'),
   };
   const run = async (name: keyof typeof fixtures) => {
@@ -105,8 +106,8 @@ describe.skipIf(!PW || !CHROME)('screen-verify in a real browser', () => {
     expect(r.code).toBe(1);
     expect(r.result.failed.some((f) => /글자가 겹쳐요/.test(f))).toBe(true);
   }, 120_000);
-  it('does not count an inert panel or text scrolled out of its own box as overlap', async () => {
-    for (const name of ['inertPanel', 'scrolledUnder'] as const) {
+  it('does not count an inert panel, a closed fold or text scrolled out of its own box as overlap', async () => {
+    for (const name of ['inertPanel', 'scrolledUnder', 'foldClosed'] as const) {
       const r = await run(name);
       expect(r.result.failed.filter((f) => /글자가 겹쳐요/.test(f))).toEqual([]);
     }
