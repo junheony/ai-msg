@@ -124,6 +124,7 @@ describe('네이버 성과', () => {
     expect(t).not.toMatch(/~\/|\.json/);
     expect(document.querySelector('.bl-daily .bl-bar')).not.toBeNull();
     expect(document.querySelectorAll('.bl-daily .bl-bar')).toHaveLength(2);
+    expect(document.querySelectorAll('.bl-daily .bl-bar-slot')).toHaveLength(4);
     expect(document.querySelectorAll('.bl-daily .bl-bar[data-partial]')).toHaveLength(1);
   });
   it('shows a full week with change and the top posts', async () => {

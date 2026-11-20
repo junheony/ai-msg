@@ -195,9 +195,11 @@ function Wow({ m }: { m: BlogNaverMetrics }) {
 }
 
 function DailyBars({ daily }: { daily: BlogNaverMetrics['daily'] }) {
-  const days = daily.slice(-30);
-  const have = days.filter((d) => d.views !== null);
+  const recent = daily.slice(-30);
+  const have = recent.filter((d) => d.views !== null);
   if (have.length === 0) return <p className="bl-quiet">일별 조회수가 아직 없어요.</p>;
+  // days before the first figure are not holes in a series, just before it began; holes after it stay as gaps
+  const days = recent.slice(recent.findIndex((d) => d.views !== null));
   const max = Math.max(...have.map((d) => d.views!), 1);
   const from = have[0]!.date; const to = have[have.length - 1]!.date;
   return (

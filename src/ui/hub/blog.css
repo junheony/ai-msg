@@ -114,7 +114,7 @@ a.bl-card:hover { color: var(--accent); }
 .bl-delta small { font-size: var(--fs-sm, 14px); color: var(--muted); }
 .bl-daily { margin: 0; min-width: 0; }
 .bl-daily .bl-bars { height: 132px; gap: 3px; }
-.bl-daily .bl-bar { max-width: 24px; }
+.bl-daily .bl-bar { max-width: 36px; }
 .bl-daily .bl-bar[data-partial] { background: repeating-linear-gradient(135deg, var(--accent) 0 3px, transparent 3px 6px); box-shadow: inset 0 0 0 1px var(--accent); }
 .bl-daily .bl-bar-slot[data-empty] { pointer-events: none; }
 .bl-perf-gap { max-width: 64ch; }
