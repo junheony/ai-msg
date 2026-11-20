@@ -135,8 +135,6 @@ function Detail({ p }: { p: Product }) {
             <div><dt>헬스</dt><dd>{healthLine(p)}{p.health && <> · {kstText(p.health.at)}</>}</dd></div>
             {p.lifeReason && <div><dt>판정 이유</dt><dd>{p.lifeReason}</dd></div>}
             <div><dt>파일의 상태</dt><dd>{p.declared ? LIFE_WORD[p.declared] : NIL}{p.declared && p.declared !== p.life && ' (헬스 결과가 우선)'}</dd></div>
-            <div><dt>마지막 배포</dt><dd>{p.lastDeploy ? wallText(p.lastDeploy) : NIL}</dd></div>
-            {p.lastDeployNote && <div><dt>배포 메모</dt><dd>{p.lastDeployNote}</dd></div>}
             <div><dt>사실 확인</dt><dd>{p.updated ? kstText(p.updated) : NIL}{p.ownerBot && ` · ${p.ownerBot}`}</dd></div>
           </dl>
         </section>
@@ -183,7 +181,8 @@ function Row({ p, opened, onToggle }: { p: Product; opened: boolean; onToggle: (
         </div>
       </dl>
       <div className="pr-next">
-        {top.length ? <ul className="pr-todos">{top.map((t) => <Todo key={t.text} t={t} />)}</ul> : <p className="pr-nil">열린 할 일 없음</p>}
+        {/* 펼치면 할 일 전체가 아래에 나오니 여기 앞 세 건은 접는다 (boss:dup-content) */}
+        {opened ? null : top.length ? <ul className="pr-todos">{top.map((t) => <Todo key={t.text} t={t} />)}</ul> : <p className="pr-nil">열린 할 일 없음</p>}
         <button type="button" className="pr-more" aria-expanded={opened} aria-controls={`pr-detail-${p.slug}`} onClick={onToggle} data-testid={`product-toggle-${p.slug}`}>
           {opened ? '접기' : todos.length > top.length ? `할 일 ${todos.length}건 전체와 출처 보기` : '막힌 것과 출처 보기'}
         </button>

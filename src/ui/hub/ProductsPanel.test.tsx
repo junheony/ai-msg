@@ -81,6 +81,8 @@ describe('ProductsPage', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     const d = screen.getByTestId('product-detail-bbai');
     expect(within(d).getByText('4건 열림 · 끝남 1건')).toBeTruthy();
+    // each to-do shows once: the row's first three fold away while the full list is open
+    expect(within(bbai).getAllByText('출시 승인')).toHaveLength(1);
     expect(within(d).getByText('봇 PR')).toBeTruthy();
     expect(within(d).getByText('끝난 일')).toBeTruthy();
     expect(within(d).getByText('오너 승인 대기')).toBeTruthy();
