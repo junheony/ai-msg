@@ -244,4 +244,5 @@
 .om-assign-l.fixed { color: var(--ok, var(--faint-ink)); }
 .om-assign-l.blocked, .om-assign-l.bad { color: var(--bad, var(--amber)); }
 .om-bot.problem.bad .om-assign { box-shadow: inset 3px 0 0 var(--cinnabar); }
-.hub-page[data-mode="ops"] .hs-rows:not(.stack) dd { text-wrap: balance; }
+.hub-page[data-mode="ops"] .hs-rows:not(.stack) > div { flex-wrap: wrap; }
+.hub-page[data-mode="ops"] .hs-rows:not(.stack) dd { margin-left: auto; max-width: 100%; overflow-wrap: break-word; text-wrap: balance; }
