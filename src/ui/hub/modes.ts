@@ -1,4 +1,5 @@
 import { isModeShown } from '../../shared/edition';
+import { serverTabKey } from '../../shared/tab-key';
 import type { HubModeId, HubState } from '../../shared/hub-types';
 import { getEdition, tr } from '../locale';
 
@@ -52,7 +53,7 @@ export function modeDef(id: HubModeKey): HubModeDef {
   return HUB_MODES.find((m) => m.id === id) ?? (id === 'yapping' ? HUB_MODES.find((m) => m.id === 'x')! : HUB_MODES[1]!);
 }
 /** The server's key for a tab: both 「X」 and 「Telegram」 read the one `yapping` mode (goals, approvals, controls and status use it). */
-export const serverModeId = (id: string): string => (id === 'x' || id === 'telegram' ? 'yapping' : id);
+export const serverModeId = (id: string): string => serverTabKey(id);
 /** A tab or server key as a person reads it (the retired `yapping` key reads as both new tabs). */
 export const modeLabel = (id: string): string => (id === 'yapping' ? 'X · Telegram' : HUB_MODES.find((m) => m.id === id)?.label ?? id);
 /** The entries this edition shows (the sale edition leaves out the Korean-exchange trading tabs). */
