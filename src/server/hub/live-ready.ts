@@ -134,6 +134,8 @@ export function parseLatency(raw: unknown): LrLatency | null {
       route, net, coin: oneLine(r.coin, LIVE_READY_LIMITS.sym) || 'USDT',
       p50: n(r.chain_p50_sec), p90: n(r.chain_p90_sec), block_s: n(r.block_avg_sec), chain_ok: r.chain_ok === true,
       from: side(r.wallet_from), to: side(r.wallet_to), observed_30d: n(r.observed_okx_to_bithumb_30d),
+      safe_p50: n(r.safe_p50_sec), confirms: n(r.dest_confirms), expected_s: n(r.expected_chain_sec),
+      expected_state: oneLine(r.expected_state, 20) || 'no_notice',
     });
     if (rows.length >= 24) break;
   }

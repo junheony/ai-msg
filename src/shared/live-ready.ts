@@ -50,6 +50,10 @@ export interface LrLatencyRow {
   /** 체인 확정 지연(초) — 자체 노드·TronGrid 실측. 거래소 처리 시간은 빠져 있다. */
   p50: number | null; p90: number | null; block_s: number | null; chain_ok: boolean;
   from: LrRouteSide; to: LrRouteSide; observed_30d: number | null;
+  /** 최신 − safe 블록 시각(초). Base 같은 L2 는 finalized 보다 훨씬 짧다. 트론은 없음. */
+  safe_p50: number | null;
+  /** 받는 거래소 공지 확인 수 × 블록 평균 = 예상 도착(체인 몫). state: ok | net_not_listed | no_notice | no_block_time */
+  confirms: number | null; expected_s: number | null; expected_state: string;
 }
 export interface LrLatency { ts: number; own_arrived: number; rows: LrLatencyRow[] }
 

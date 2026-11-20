@@ -7,7 +7,7 @@
  *   → 빈칸(아직 아무도 안 끝낸 것) → 거래소 입출금 상태 표 → 모의 재실행 전·후 → 준비 끝 항목(접힘) → 기준.
  * 한 항목은 한 곳에만(splitItems). 헤드라인 숫자는 화면 목록과 같은 items 에서 센다(countItems) — 테스트가 고정.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import './live-ready.css';
 import { ownerText } from '../../../shared/devtext';
 import { byGroup, countItems, countRecon, splitItems, type LrChange, type LrItem, type LrLatency, type LrPaper, type LrPaperSide, type LrRecon, type LrReconRow, type LrRouteSide, type LrVenue, type LrVenues, type LrView } from '../../../shared/live-ready';
@@ -175,6 +175,13 @@ const openText = (s: LrRouteSide, f: 'dep' | 'wd'): { cls: string; text: string 
   return x ? { cls: 'ok', text: '열림' } : { cls: 'bad', text: '막힘' };
 };
 
+const EXP_STATE: Record<string, string> = { net_not_listed: '받는 곳 미지원', no_notice: '공지 없음', no_block_time: '블록 시간 없음' };
+/** 받는 거래소 공지 확인 수 × 블록 평균. 못 구하면 이유. */
+const expText = (r: LrLatency['rows'][number]): ReactNode =>
+  r.expected_state === 'ok' && r.expected_s != null
+    ? <>{secs(r.expected_s)} <span className="lr-faint">({int(r.confirms ?? 0)}확인)</span></>
+    : <span className="lr-faint">{EXP_STATE[r.expected_state] ?? '—'}</span>;
+
 /** 빗썸·OKX 경로 도착 지연 — 체인 확정 몫만 실측. */
 function LatencyBlock({ l, now }: { l: LrLatency; now: number }) {
   return (
@@ -182,7 +189,7 @@ function LatencyBlock({ l, now }: { l: LrLatency; now: number }) {
       <h3>도착 지연 실측 <span className="lr-faint">체인 확정만 · 거래소 처리 미측정 · {ago(now / 1000 - l.ts)}</span></h3>
       <div className="lr-tbl-wrap">
         <table className="lr-tbl">
-          <thead><tr><th>경로</th><th>망</th><th className="r">확정 p50</th><th className="r">확정 p90</th><th className="r">블록 평균</th><th>출발 출금</th><th>도착 입금</th><th className="r">OKX→빗썸 30일</th></tr></thead>
+          <thead><tr><th>경로</th><th>망</th><th className="r">확정 p50</th><th className="r">확정 p90</th><th className="r">safe p50</th><th className="r">예상 도착</th><th className="r">블록 평균</th><th>출발 출금</th><th>도착 입금</th><th className="r">OKX→빗썸 30일</th></tr></thead>
           <tbody>
             {l.rows.map((r) => {
               const wd = openText(r.from, 'wd');
@@ -193,6 +200,8 @@ function LatencyBlock({ l, now }: { l: LrLatency; now: number }) {
                   <td data-l="망"><code>{r.coin} {r.net}</code></td>
                   <td data-l="확정 p50" className="r lr-num">{r.chain_ok ? secs(r.p50) : <span className="lr-faint">못 잼</span>}</td>
                   <td data-l="확정 p90" className="r lr-num">{r.chain_ok ? secs(r.p90) : '—'}</td>
+                  <td data-l="safe p50" className="r lr-num">{r.chain_ok ? secs(r.safe_p50) : '—'}</td>
+                  <td data-l="예상 도착" className="r lr-num" data-testid="lr-latency-exp">{expText(r)}</td>
                   <td data-l="블록 평균" className="r lr-num">{secs(r.block_s)}</td>
                   <td data-l="출발 출금"><span className={`lr-stamp ${wd.cls}`}>{wd.text}</span></td>
                   <td data-l="도착 입금"><span className={`lr-stamp ${dep.cls}`}>{dep.text}</span></td>
@@ -203,7 +212,7 @@ function LatencyBlock({ l, now }: { l: LrLatency; now: number }) {
           </tbody>
         </table>
       </div>
-      <p className="lr-small">확정 = 최신 블록 − finalized(트론 solidified) 블록 시각, 자체 노드(ETH·Base·BSC)·TronGrid. 실제 도착 = 출금 처리 + 확정 + 입금 반영 — 우리 이송 도착 {int(l.own_arrived)}건이라 거래소 몫은 첫 실이송이 채웁니다. 30일 = 남이 이 망으로 OKX→빗썸 입금한 건수.</p>
+      <p className="lr-small">확정 = 최신 블록 − finalized(트론 solidified) 블록 시각, 자체 노드(ETH·Base·BSC)·TronGrid. safe = 최신 − safe 블록(L2 는 이쪽이 실제 입금 기준에 가까움). 예상 도착 = 받는 거래소 공지 확인 수 × 블록 평균(체인 몫만). 실제 도착 = 출금 처리 + 확정 + 입금 반영 — 우리 이송 도착 {int(l.own_arrived)}건이라 거래소 몫은 첫 실이송이 채웁니다. 30일 = 남이 이 망으로 OKX→빗썸 입금한 건수.</p>
     </section>
   );
 }
