@@ -2,7 +2,7 @@ import '@fontsource-variable/hahmlet/wght.css';
 import { TabTop } from './controls/TabNext';
 import { Fold, type TabFocusFacts } from './controls/TabFocus';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BLOG_STATES, type BlogNaverStats, type BlogPost, type BlogResponse, type BlogState } from '../../shared/blog-types';
+import { BLOG_STATES, type BlogNaverMetrics, type BlogNaverStats, type BlogPost, type BlogResponse, type BlogState } from '../../shared/blog-types';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
 import { loadErrorText } from './plain';
 import './blog.css';
@@ -173,6 +173,103 @@ function Naver({ naver }: { naver: BlogNaverStats }) {
   );
 }
 
+const won = (v: number): string => v.toLocaleString('ko-KR');
+/** 'YYYY-MM-DD' → '11.20'; the date is already KST, so no Date object (and no time-zone slip). */
+const md = (d: string): string => d.slice(5).replace('-', '.');
+
+/** "11.16–11.20" for a run of missing days, or a count when they are scattered. */
+export function missingText(missing: string[]): string | null {
+  if (missing.length === 0) return null;
+  const sorted = [...missing].sort();
+  const first = sorted[0]!; const last = sorted[sorted.length - 1]!;
+  const span = (Date.parse(last) - Date.parse(first)) / 86_400_000 + 1;
+  if (sorted.length === 1) return md(first);
+  return span === sorted.length ? `${md(first)}–${md(last)}` : `${sorted.length}일`;
+}
+
+function Wow({ m }: { m: BlogNaverMetrics }) {
+  if (m.wowPct === null) return <span className="bl-kpi-none">지난주와 비교는 7일치가 다 모이면 보여요</span>;
+  const dir = m.wowPct > 0 ? 'up' : m.wowPct < 0 ? 'down' : 'flat';
+  const word = dir === 'flat' ? '지난주와 같아요' : `지난주보다 ${Math.abs(m.wowPct).toLocaleString('ko-KR', { maximumFractionDigits: 1 })}% ${dir === 'up' ? '늘었어요' : '줄었어요'}`;
+  return <span className="bl-delta" data-dir={dir}><b>{dir === 'up' ? '▲' : dir === 'down' ? '▼' : '–'} {dir !== 'flat' && `${Math.abs(m.wowPct).toLocaleString('ko-KR', { maximumFractionDigits: 1 })}%`}</b> <small>{word}</small></span>;
+}
+
+function DailyBars({ daily }: { daily: BlogNaverMetrics['daily'] }) {
+  const recent = daily.slice(-30);
+  const have = recent.filter((d) => d.views !== null);
+  if (have.length === 0) return <p className="bl-quiet">일별 조회수가 아직 없어요.</p>;
+  // days before the first figure are not holes in a series, just before it began; holes after it stay as gaps
+  const days = recent.slice(recent.findIndex((d) => d.views !== null));
+  const max = Math.max(...have.map((d) => d.views!), 1);
+  const from = have[0]!.date; const to = have[have.length - 1]!.date;
+  return (
+    <figure className="bl-daily" data-testid="blog-daily">
+      <div className="bl-bars" role="img" aria-label={`일별 조회수 ${md(from)}부터 ${md(to)}까지 ${have.length}일, 없는 날은 비워 뒀어요`}>
+        {days.map((d) => (
+          <span key={d.date} className="bl-bar-slot" tabIndex={d.views === null ? undefined : 0} data-empty={d.views === null || undefined}>
+            {d.views !== null && <i className="bl-bar" data-partial={d.partial || undefined} style={{ height: `${Math.max(2, (d.views / max) * 100)}%` }} />}
+            <span className="bl-tip">{md(d.date)}<b>{d.views === null ? '자료 없음' : `${won(d.views)}회${d.partial ? ' · 일부 시간만' : ''}`}</b></span>
+          </span>
+        ))}
+      </div>
+      <figcaption className="bl-axis"><span>{md(days[0]!.date)}</span><span>{md(days[days.length - 1]!.date)}</span></figcaption>
+    </figure>
+  );
+}
+
+/** 네이버 성과: tab's first block. Every figure is the file's own; a number that is not there says why instead of showing 0. */
+export function Performance({ naver, posts }: { naver: BlogNaverStats; posts: BlogPost[] }) {
+  const m = naver.metrics;
+  const published = posts.filter((p) => p.state === 'DONE' && p.channel === 'naver').length;
+  const when = naver.updatedAt ?? m?.asOf ?? null;
+  const gap = m === null ? null : missingText(m.coverage.missing);
+  // the file's own note names a server path; the page says the same thing in its own words
+  const gapText = gap !== null ? `${gap} 일별 조회수가 아직 없어요. 통계를 넣으면 채워집니다.` : m?.coverage.note && !/~\/|\.json/.test(m.coverage.note) ? m.coverage.note : null;
+  return (
+    <section className="bl-perf" aria-label="네이버 성과" data-testid="blog-perf">
+      <h2 className="bl-h">네이버 성과{m !== null && <small>{md(m.yesterday.date)}까지</small>}{when !== null && <small>{whenText(when)} 기준</small>}</h2>
+      {m === null
+        ? <p className="bl-quiet">조회수 자료가 아직 없어요. 들어오면 어제 조회수와 지난주 대비 변화가 여기 먼저 나와요.</p>
+        : <div className="bl-perf-main">
+          <dl className="bl-kpis">
+            <div><dt>어제 {md(m.yesterday.date)}</dt><dd>{m.yesterday.views !== null ? <b>{won(m.yesterday.views)}<small>회</small></b> : <span className="bl-kpi-none">아직 없어요</span>}</dd></div>
+            <div><dt>7일 합계</dt><dd>{m.views7d !== null ? <b>{won(m.views7d)}<small>회</small></b>
+              : m.views7dPartial !== null ? <><b>{won(m.views7dPartial)}<small>회</small></b><span className="bl-kpi-none">일부 날짜만</span></> : <span className="bl-kpi-none">아직 없어요</span>}</dd></div>
+            <div><dt>주간 대비</dt><dd><Wow m={m} /></dd></div>
+            <div><dt>30일</dt><dd>{m.views30d !== null ? <><b>{won(m.views30d)}<small>회</small></b><span className="bl-kpi-none">{m.views30dComplete ? '30일 전체' : `${m.views30dDays}일치만`}</span></> : <span className="bl-kpi-none">아직 없어요</span>}</dd></div>
+            <div><dt>발행한 글</dt><dd><b>{won(published)}<small>편</small></b></dd></div>
+          </dl>
+          <DailyBars daily={m.daily} />
+        </div>}
+      {gapText !== null && <p className="bl-quiet bl-perf-gap">{gapText}</p>}
+      {m !== null && (
+        <div className="bl-perf-lists">
+          <section aria-labelledby="bl-top">
+            <h3 id="bl-top" className="bl-sub">조회수 상위 5편</h3>
+            {m.topPosts.length === 0
+              ? <p className="bl-quiet">글별 조회수는 아직 없어요.</p>
+              : <ol className="bl-rows bl-top" data-testid="blog-top">{m.topPosts.slice(0, 5).map((t) => (
+                <li key={t.id} className="bl-top-row">
+                  <span className="bl-row-title">{t.url !== null ? <a href={t.url} {...NEW_TAB}>{t.title}<ExternalIcon /></a> : t.title}</span>
+                  <span className="bl-top-views">{won(t.views)}회{t.delta !== null && t.delta !== 0 && <small data-dir={t.delta > 0 ? 'up' : 'down'}> {t.delta > 0 ? '▲' : '▼'} {won(Math.abs(t.delta))}</small>}</span>
+                </li>))}</ol>}
+          </section>
+          <section aria-labelledby="bl-rhythm">
+            <h3 id="bl-rhythm" className="bl-sub">발행 리듬</h3>
+            {m.cadence7d === null || m.cadenceTarget === null
+              ? <p className="bl-quiet">최근 7일 발행 편수를 아직 못 셌어요.</p>
+              : <>
+                <p className="bl-rhythm-line" data-testid="blog-cadence">최근 7일에 <b>{m.cadence7d}편</b> 올렸어요. 목표 {m.cadenceTarget}편{m.cadence7d >= m.cadenceTarget ? '을 채웠어요.' : `까지 ${m.cadenceTarget - m.cadence7d}편 남았어요.`}</p>
+                <div className="bl-meter" role="img" aria-label={`${m.cadence7d}/${m.cadenceTarget}편`}><i style={{ width: `${Math.min(100, (m.cadence7d / Math.max(1, m.cadenceTarget)) * 100)}%` }} /></div>
+              </>}
+            {m.adpost !== null && <p className="bl-adpost" data-testid="blog-adpost">애드포스트 <b>{m.adpost.label}</b></p>}
+          </section>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** One sentence on what is waiting, counted per channel the same way as the board's 승인됨 + 발행 대기 columns. */
 export function summaryLine(posts: BlogPost[]): string {
   if (posts.length === 0) return '아직 보드에 올라온 글이 없어요.';
@@ -230,6 +327,7 @@ export function BlogPage({ api = liveBlogApi }: { api?: BlogApi }) {
       <TabTop focus={data === null ? { say: error } : blogFacts(data.posts, now)} />
       <article className="bl" data-testid="blog-page">
         {data !== null && error !== null && <p className="bl-error" role="status">{error} 마지막으로 받은 내용을 보여 주고 있어요.</p>}
+        {data !== null && <Performance naver={data.naver} posts={data.posts} />}
         {notes.length > 0 && <p className="bl-note">{notes.join(' ')}</p>}
         {data !== null && data.naver.state === 'invalid' && <p className="bl-note">네이버 조회수 기록을 읽지 못해 조회수는 빼고 보여 줘요.</p>}
         {data !== null && (
