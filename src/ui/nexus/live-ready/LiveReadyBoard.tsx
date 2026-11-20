@@ -179,7 +179,7 @@ const EXP_STATE: Record<string, string> = { net_not_listed: '받는 곳 미지�
 /** 받는 거래소 공지 확인 수 × 블록 평균. 못 구하면 이유. */
 const expText = (r: LrLatency['rows'][number]): ReactNode =>
   r.expected_state === 'ok' && r.expected_s != null
-    ? <>{secs(r.expected_s)} <span className="lr-faint">({int(r.confirms ?? 0)}확인)</span></>
+    ? <span>{secs(r.expected_s)} <span className="lr-faint">({int(r.confirms ?? 0)}확인)</span></span>
     : <span className="lr-faint">{EXP_STATE[r.expected_state] ?? '—'}</span>;
 
 /** 빗썸·OKX 경로 도착 지연 — 체인 확정 몫만 실측. */
