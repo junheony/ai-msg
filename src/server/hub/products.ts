@@ -9,8 +9,9 @@ import fs from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import type { Product, ProductHealth, ProductLife, ProductLink, ProductMetric, ProductsResponse, ProductTodo } from '../../shared/products-types';
+import { plainText, rawBits, type Product, type ProductHealth, type ProductLife, type ProductLink, type ProductMetric, type ProductsResponse, type ProductTodo } from '../../shared/products-types';
 import { redact } from './artist';
+import type { ProductsMedia } from './products-media';
 
 export const PRODUCTS_PREFIX = '/api/hub/products';
 const MAX_FILE_BYTES = 200_000;
@@ -114,16 +115,19 @@ export const httpUrl = (v: Yaml | undefined): string | null => {
 const lifeOf = (v: Yaml | undefined): ProductLife | null => (v === 'live' || v === 'down' || v === 'unknown' ? v : null);
 
 const OWNER_MARK = /^\s*[[(（]\s*오너\s*[\])）]\s*/;
-/** One to-do: a map (`text`, `owner`, `status`, `source`, `uncertain`) or a bare line; a leading `[오너]` marks it the owner's. */
+/** One to-do: a map (`text`, `owner`, `status`, `source`, `raw`, `uncertain`) or a bare line; a leading `[오너]` marks it the owner's. */
 export function todoOf(v: Yaml): ProductTodo | null {
   const m = isMap(v) ? v : { text: v };
   const raw = typeof m.text === 'string' ? m.text : null;
   if (!raw || !raw.trim()) return null;
   const marked = OWNER_MARK.test(raw);
-  const text = str(raw.replace(OWNER_MARK, ''), 300);
-  if (!text) return null;
+  const written = str(raw.replace(OWNER_MARK, ''), 300);
+  if (!written) return null;
+  // ids, env names, paths and hashes belong in `raw`; a file that still writes them into `text` keeps them there
+  const leaky = rawBits(written).length > 0;
+  const text = leaky ? plainText(written) || '원문은 출처 보기에 있어요' : written;
   const status = typeof m.status === 'string' ? m.status.trim().toLowerCase() : 'open';
-  return { text, owner: m.owner === true || marked, done: status === 'done' || m.done === true, source: str(m.source, 240), uncertain: m.uncertain === true };
+  return { text, owner: m.owner === true || marked, done: status === 'done' || m.done === true, source: str(m.source, 240), raw: str(m.raw, 300) ?? (leaky ? written : null), uncertain: m.uncertain === true };
 }
 
 /** Owner items first, then the other open ones, done last; the file's order inside each. */
@@ -132,7 +136,14 @@ export function sortTodos(todos: ProductTodo[]): ProductTodo[] {
   return todos.map((t, i) => ({ t, i })).sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i).map((x) => x.t);
 }
 
-export interface ProductSpec extends Omit<Product, 'life' | 'lifeReason' | 'health'> { healthCheckUrl: string | null }
+export interface ProductSpec extends Omit<Product, 'life' | 'lifeReason' | 'health' | 'logo' | 'thumb'> { healthCheckUrl: string | null }
+const ACCENT_RE = /^#[0-9a-f]{6}$/i;
+
+/** The deploy note is a sentence; ids in it move to the source line (shown only under 출처 보기). */
+function deployNote(source: string | null, note: string | null): { lastDeploySource: string | null; lastDeployNote: string | null } {
+  if (!note || !rawBits(note).length) return { lastDeploySource: source, lastDeployNote: note };
+  return { lastDeploySource: source ? `${source} · ${note}` : note, lastDeployNote: plainText(note) || null };
+}
 
 /** The product a state file describes, or why it is not one. */
 export function productOf(text: string, file: string): ProductSpec | { why: string } {
@@ -159,13 +170,13 @@ export function productOf(text: string, file: string): ProductSpec | { why: stri
     extraUrls,
     healthCheckUrl: httpUrl(fm.healthCheckUrl),
     lastDeploy: str(fm.lastDeploy, 40),
-    lastDeploySource: str(fm.lastDeploySource, 240),
-    lastDeployNote: str(fm.lastDeployNote, 300),
+    ...deployNote(str(fm.lastDeploySource, 240), str(fm.lastDeployNote, 300)),
     metrics,
     todos: sortTodos(list(fm.todos).map(todoOf).filter((t): t is ProductTodo => t !== null).slice(0, 40)),
-    blockers: list(fm.blockers).map((b) => str(b, 240)).filter((b): b is string => b !== null).slice(0, 12),
+    blockers: list(fm.blockers).map((b) => str(b, 240)).map((b) => (b && rawBits(b).length ? plainText(b) || null : b)).filter((b): b is string => !!b).slice(0, 12),
     updated: str(fm.updated, 40),
     file: path.basename(file),
+    accent: typeof fm.accent === 'string' && ACCENT_RE.test(fm.accent.trim()) ? fm.accent.trim().toLowerCase() : null,
   };
 }
 
@@ -244,7 +255,7 @@ export function lifeFrom(declared: ProductLife | null, health: ProductHealth | n
 
 // ── service ──
 
-export interface ProductsDeps { dir: string; fetch?: FetchLike; timeoutMs?: number; now?: () => number }
+export interface ProductsDeps { dir: string; fetch?: FetchLike; timeoutMs?: number; now?: () => number; media?: ProductsMedia }
 export interface ProductsService { get(): Promise<ProductsResponse> }
 
 async function readCapped(file: string): Promise<string | null> {
@@ -273,8 +284,12 @@ export function createProductsService(d: ProductsDeps): ProductsService {
         else specs.push(p);
       }
       const products = await Promise.all(specs.map(async ({ healthCheckUrl, ...s }): Promise<Product> => {
-        const health = healthCheckUrl ? await checkHealth(healthCheckUrl, d.fetch, d.timeoutMs, now) : null;
-        return { ...s, ...lifeFrom(s.declared, health), health };
+        // the media cache is read only (a missing picture refreshes in the background, never inside this request)
+        const [health, media] = await Promise.all([
+          healthCheckUrl ? checkHealth(healthCheckUrl, d.fetch, d.timeoutMs, now) : Promise.resolve(null),
+          d.media ? d.media.urls(s.slug, s.url).catch(() => ({ logo: null, thumb: null })) : Promise.resolve({ logo: null, thumb: null }),
+        ]);
+        return { ...s, ...lifeFrom(s.declared, health), health, ...media };
       }));
       return { products, dir: products.length || skipped.length ? 'ok' : 'empty', skipped, checkedAt };
     },

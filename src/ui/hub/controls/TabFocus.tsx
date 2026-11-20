@@ -19,6 +19,8 @@ export interface TabFocusFacts {
   say: string | null;
   /** key numbers; zeros are the page's call (most tabs drop them) */
   nums?: FocusNum[];
+  /** the page's own block right under the conclusion (라이브 프로덕트: the owner-decision count and its progress) */
+  hero?: ReactNode;
   /** an owner decision the page itself knows of (no button): the line right under the conclusion */
   decide?: string | null;
   /** the page's own pinned card (e.g. 게임 출시 승인 요청): it takes the one-card place and every rec goes to 나머지 할 일 */
@@ -69,6 +71,7 @@ export function TabFocus({ mode, facts }: { mode: string; facts: TabFocusFacts }
     <section className={`tf${wide ? ' tf-split' : ''}`} data-testid="tab-focus" data-mode={mode} aria-label="결론과 지금 할 일">
       <div className="tf-main">
       {say && <p className="tf-say" data-testid="tab-say">{say}</p>}
+      {facts.hero}
       {facts.decide && <p className="tf-decide" data-testid="tab-decide"><b>정하실 일</b>{facts.decide}</p>}
       {(nums.length > 0 || (view?.pipe && !wide)) && (
         <div className="tf-figs">

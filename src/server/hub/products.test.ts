@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { plainText, rawBits } from '../../shared/products-types';
 import { bodyVerdict, checkHealth, createProductsService, lifeFrom, parseFrontMatter, productOf, sortTodos, todoOf, type FetchLike } from './products';
 
 const FILE = `---
@@ -66,11 +67,12 @@ describe('productOf', () => {
     expect(p.healthCheckUrl).toBe('https://boredbrain.app/api/health');
     expect(p.todos.map((t) => [t.text, t.owner, t.done])).toEqual([
       ['marked in text', true, false],
-      ['release 승인: 765320e', true, false],
+      ['원문은 출처 보기에 있어요', true, false],
       ['plain open item', false, false],
       ['done one', true, true],
     ]);
-    expect(p.todos[1]).toMatchObject({ uncertain: true, source: '카드 20261120T194823Z' });
+    expect(p.todos[1]).toMatchObject({ uncertain: true, source: '카드 20261120T194823Z', raw: 'release 승인: 765320e' });
+    expect(p.todos[0]!.raw).toBeNull();
     expect(p.blockers).toEqual(['프로덕션 배포는 오너 승인 필요']);
     expect(p.metrics).toEqual([]);
     expect(p.file).toBe('bbai.md');
@@ -100,8 +102,46 @@ describe('todoOf / sortTodos', () => {
     expect(todoOf({ text: '' })).toBeNull();
   });
   it('keeps file order within a group', () => {
-    const t = (text: string, owner: boolean, done = false) => ({ text, owner, done, source: null, uncertain: false });
+    const t = (text: string, owner: boolean, done = false) => ({ text, owner, done, source: null, raw: null, uncertain: false });
     expect(sortTodos([t('a', false), t('b', true), t('c', false, true), t('d', true)]).map((x) => x.text)).toEqual(['b', 'd', 'a', 'c']);
+  });
+});
+
+describe('display text carries no ids', () => {
+  it('rawBits finds hashes, env names, paths, card ids', () => {
+    expect(rawBits('release 승인: 765320e')).toContain('765320e');
+    expect(rawBits('MSG_DEPLOY_SKIP_FRESH 켜짐').length).toBeGreaterThan(0);
+    expect(rawBits('~/wiki/products/bbai.md 정리').length).toBeGreaterThan(0);
+    expect(rawBits('카드 20261120T194823Z').length).toBeGreaterThan(0);
+    expect(rawBits('시즌 리셋 승인')).toEqual([]);
+    expect(rawBits('2026-11-21 배포 12건')).toEqual([]);
+    expect(rawBits('12/1 정산 (debate_stake 포함)')).toContain('debate_stake');
+    expect(plainText('12/1 정산 (debate_stake 포함)')).toBe('12/1 정산');
+  });
+  it('plainText keeps the plain clause or gives up', () => {
+    expect(plainText('~/wiki/products/bbai.md 정리 필요')).toBe('정리 필요');
+    expect(plainText('release 승인: 765320e')).toBe('');
+    expect(rawBits(plainText('배포 승인 대기: release-20261120T1948 (MSG_FOO=1)'))).toEqual([]);
+  });
+  it('a leaky deploy note moves to the source; accent must be #rrggbb', () => {
+    const p = productOf('---\nname: X\naccent: "#8FA8E8"\nlastDeploySource: 기록\nlastDeployNote: "배포 완료 — BUILD_ID=abc123def"\n---', 'x.md');
+    if ('why' in p) throw new Error(p.why);
+    expect(p.lastDeployNote).toBe('배포 완료');
+    expect(p.lastDeploySource).toContain('BUILD_ID');
+    expect(p.accent).toBe('#8fa8e8');
+    const q = productOf('---\nname: X\naccent: red\n---', 'x.md');
+    if ('why' in q) throw new Error(q.why);
+    expect(q.accent).toBeNull();
+  });
+  it('the live wiki files show no hash, env name or path (when present)', async () => {
+    const live = path.join(os.homedir(), 'wiki', 'products');
+    const names = await fs.readdir(live).catch(() => null);
+    if (!names) return;
+    for (const n of names.filter((x) => x.endsWith('.md') && x !== 'README.md')) {
+      const p = productOf(await fs.readFile(path.join(live, n), 'utf8'), n);
+      if ('why' in p) continue;
+      for (const t of [...p.todos.map((x) => x.text), ...p.blockers, p.lastDeployNote ?? '']) expect(rawBits(t), `${n}: ${t}`).toEqual([]);
+    }
   });
 });
 

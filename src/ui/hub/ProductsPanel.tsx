@@ -1,5 +1,5 @@
 import '@fontsource-variable/hahmlet/wght.css';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Product, ProductLife, ProductsResponse, ProductTodo } from '../../shared/products-types';
 import { TabTop } from './controls/TabNext';
 import type { TabFocusFacts } from './controls/TabFocus';
@@ -28,6 +28,10 @@ const NIL = '미수집';
 export const LIFE_WORD: Record<ProductLife, string> = { live: '운영 중', down: '응답 없음', unknown: '확인 못 함' };
 const LIFE_DOT: Record<ProductLife, string> = { live: 'ok', down: 'bad', unknown: 'warn' };
 const LIFE_RANK: Record<ProductLife, number> = { down: 0, unknown: 1, live: 2 };
+/** a product's own mark when its file names none: muted, told apart by slug (no neon, no gradient) */
+const ACCENTS = ['#8fa8e8', '#d99aab', '#6dbb93', '#c7a46e', '#a99be0'];
+export const accentOf = (p: Pick<Product, 'slug' | 'accent'>): string =>
+  p.accent ?? ACCENTS[[...p.slug].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7) % ACCENTS.length]!;
 
 const kstParts = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 /** An ISO time in KST: "11.21 07:05" (the year only when it is not this one). */
@@ -48,6 +52,15 @@ export function wallText(v: string, nowMs: number = Date.now()): string {
 }
 const hostOf = (href: string): string => { try { const u = new URL(href); return `${u.host}${u.pathname === '/' ? '' : u.pathname}`; } catch { return href; } };
 
+/** A health time's tone: 1 s or more is slow, 3 s or more is bad; under 1 s (or unknown) is plain. */
+export function latencyTone(ms: number | null | undefined): 'slow' | 'bad' | null {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return null;
+  return ms >= 3000 ? 'bad' : ms >= 1000 ? 'slow' : null;
+}
+/** A number that says nothing (empty, 미수집, —) is not shown as a metric line. */
+const EMPTY_VALUE = /^\s*(?:미수집|없음|-|—|–|n\/?a|null|unknown|\?)?\s*$/i;
+export const shownMetrics = (p: Product) => p.metrics.filter((m) => !EMPTY_VALUE.test(m.value));
+
 const open = (p: Product): ProductTodo[] => p.todos.filter((t) => !t.done);
 /** The board's order: a product not answering first, then the files' order. */
 export const boardOrder = (ps: readonly Product[]): Product[] => [...ps].sort((a, b) => LIFE_RANK[a.life] - LIFE_RANK[b.life]);
@@ -55,37 +68,62 @@ export const boardOrder = (ps: readonly Product[]): Product[] => [...ps].sort((a
 /** The numbers on top, counted from the same products and to-dos the rows below show (headline = rows, boss:count-mismatch). */
 export function productCounts(ps: readonly Product[]) {
   const todos = ps.flatMap(open);
+  const ownerAll = ps.flatMap((p) => p.todos).filter((t) => t.owner);
   return {
     total: ps.length,
     live: ps.filter((p) => p.life === 'live').length,
     down: ps.filter((p) => p.life === 'down'),
     unknown: ps.filter((p) => p.life === 'unknown'),
+    /** open owner decisions (the headline and the gold number) */
     owner: todos.filter((t) => t.owner).length,
     ownerSure: todos.filter((t) => t.owner && !t.uncertain).length,
+    /** every owner decision, settled or not, and the settled ones: the bar is ownerDone / ownerTotal */
+    ownerTotal: ownerAll.length,
+    ownerDone: ownerAll.filter((t) => t.done).length,
     other: todos.filter((t) => !t.owner).length,
   };
+}
+
+const shortName = (p: Product) => p.name.replace(/\s*\(.*\)$/, '');
+/** The one-line conclusion: what the owner has to decide, then whether the products answer. */
+export function productsHeadline(ps: readonly Product[]): string {
+  const c = productCounts(ps);
+  const names = (xs: Product[]) => xs.map(shortName).join(', ');
+  const life = c.down.length ? `${names(c.down)} 응답 없음`
+    : c.unknown.length ? `${names(c.unknown)} 상태 확인 못 함`
+      : c.live === 1 ? '정상 응답' : `${c.live}개 모두 정상 응답`;
+  return `${c.owner > 0 ? `오너가 정할 일 ${c.owner}건` : '오너가 정할 일 없음'} · ${life}`;
 }
 
 export function productsFacts(data: ProductsResponse | null, error: string | null): TabFocusFacts {
   if (data === null) return { say: error ?? '제품 상태를 확인하는 중이에요.' };
   if (data.products.length === 0) return { say: data.dir === 'missing' ? '제품 상태 파일 폴더가 아직 없어요.' : '보드에 올라온 제품이 없어요.' };
-  const c = productCounts(data.products);
-  const name = (ps: Product[]) => ps.map((p) => p.name.replace(/\s*\(.*\)$/, '')).join(', ');
-  const life = c.down.length ? `${name(c.down)} 응답 없음.`
-    : c.unknown.length ? `${name(c.unknown)} 상태를 확인하지 못했어요.`
-      : c.total === 1 ? '헬스 응답 정상이에요.' : `${c.total}개 모두 헬스 응답 정상이에요.`;
-  // 오너 결정 수는 숫자 줄에 한 번만; 결정 목록은 아래 줄들이 보여 주니, 여기는 그 수를 나눈 한 줄만 (boss:dup-content)
-  const decide = c.owner > 0 ? `오너 결정 중 확인된 것 ${c.ownerSure}건${c.owner > c.ownerSure ? ` · 옛 문서 기준이라 해소 여부 미확인 ${c.owner - c.ownerSure}건` : ''}` : null;
-  return {
-    say: life,
-    nums: [
-      { label: '헬스 정상', value: `${c.live}/${c.total}`, accent: c.live < c.total },
-      { label: '오너 결정', value: `${c.owner}건`, accent: c.owner > 0 },
-      { label: '그 밖의 할 일', value: `${c.other}건` },
-    ],
-    decide,
-    meta: `헬스 ${kstText(data.checkedAt)} 확인 · 1분마다 다시 확인`,
-  };
+  // 결정 건수는 헤드라인 한 번 + 바로 아래 금색 숫자(해소 비율과 한 묶음) 한 번; 헬스·그 밖의 할 일은 보조 칩 (boss:dup-content)
+  return { say: productsHeadline(data.products), hero: <ProductsHero products={data.products} />, meta: `헬스 ${kstText(data.checkedAt)} 확인 · 1분마다 다시 확인` };
+}
+
+/** Right under the headline: the open owner decisions in gold with how many of all of them are settled, then side chips. */
+export function ProductsHero({ products }: { products: readonly Product[] }) {
+  const c = productCounts(products);
+  const pct = c.ownerTotal ? Math.round((c.ownerDone / c.ownerTotal) * 100) : 0;
+  return (
+    <div className="pr-hero" data-testid="products-hero">
+      {c.ownerTotal > 0 && (
+        <div className="pr-hero-main">
+          <p className="pr-hero-n"><b data-testid="products-owner-open">{c.owner}</b>건이 오너 결정을 기다려요</p>
+          <div className="pr-prog" data-testid="products-progress">
+            <span className="pr-prog-bar" role="progressbar" aria-label="오너 결정 해소" aria-valuemin={0} aria-valuemax={c.ownerTotal} aria-valuenow={c.ownerDone}><i style={{ width: `${pct}%` }} /></span>
+            <span className="pr-prog-t">해소 {c.ownerDone}/{c.ownerTotal}</span>
+          </div>
+        </div>
+      )}
+      <ul className="pr-chips" aria-label="보조 숫자">
+        <li data-tone={c.live < c.total ? 'warn' : undefined}>헬스 {c.live}/{c.total}</li>
+        {c.other > 0 && <li>그 밖의 할 일 {c.other}건</li>}
+        {c.owner > c.ownerSure && <li>옛 문서 기준이라 해소 여부 모름 {c.owner - c.ownerSure}건</li>}
+      </ul>
+    </div>
+  );
 }
 
 function Life({ p }: { p: Product }) {
@@ -97,54 +135,97 @@ function Life({ p }: { p: Product }) {
   );
 }
 
-function Todo({ t, source = false }: { t: ProductTodo; source?: boolean }) {
+/** 40px round logo from the public site; the product's initial until the cache has one. */
+function Logo({ p }: { p: Product }) {
+  const [broken, setBroken] = useState(false);
+  if (p.logo && !broken) return <img className="pr-logo" src={p.logo} width={40} height={40} alt="" loading="lazy" onError={() => setBroken(true)} />;
+  return <span className="pr-logo pr-logo-nil" aria-hidden="true">{shortName(p).slice(0, 1)}</span>;
+}
+
+/** Text clamped to two lines with 더보기 when it runs longer (never cut mid-sentence with …). */
+function Clamp({ text }: { text: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [full, setFull] = useState(false);
+  const [over, setOver] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || full) return;
+    const check = () => setOver(el.scrollHeight > el.clientHeight + 1);
+    check();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [text, full]);
+  return (
+    <span className="pr-note-w">
+      <span ref={ref} className="pr-note" data-full={full || undefined}>{text}</span>
+      {(over || full) && <button type="button" className="pr-inline" onClick={() => setFull((f) => !f)} aria-expanded={full}>{full ? '줄이기' : '더보기'}</button>}
+    </span>
+  );
+}
+
+function Todo({ t }: { t: ProductTodo }) {
   return (
     <li className="pr-todo" data-owner={t.owner || undefined} data-done={t.done || undefined}>
       <span className="pr-who">{t.done ? '끝남' : t.owner ? '오너' : '봇'}</span>
       <span className="pr-todo-text">
         {t.text}
-        {t.uncertain && !t.done && <span className="pr-unsure"> 해소 여부 미확인</span>}
-        {source && t.source && <span className="pr-todo-src">출처 {t.source}</span>}
+        {t.uncertain && !t.done && <span className="pr-unsure"> 해소 여부 모름</span>}
       </span>
     </li>
   );
 }
 
-function healthLine(p: Product): string {
+function Health({ p, at = false }: { p: Product; at?: boolean }) {
   const h = p.health;
-  if (!h) return '헬스 주소 없음';
-  const bits = [h.code !== null ? `HTTP ${h.code}` : null, h.ms !== null ? `${h.ms}ms` : null].filter(Boolean);
-  return bits.join(' · ') || '응답 없음';
+  if (!h) return <>헬스 주소 없음</>;
+  const tone = latencyTone(h.ms);
+  if (h.code === null && h.ms === null) return <>응답 없음</>;
+  return (
+    <span className="pr-health">
+      {h.code !== null && `HTTP ${h.code}`}
+      {h.code !== null && h.ms !== null && ' · '}
+      {h.ms !== null && <span className="pr-ms" data-tone={tone ?? undefined} data-testid={`product-ms-${p.slug}`}>{h.ms.toLocaleString('ko-KR')}ms</span>}
+      {at && ` · ${kstText(h.at)}`}
+    </span>
+  );
 }
 
-function Detail({ p }: { p: Product }) {
+function Detail({ p, onClose }: { p: Product; onClose: () => void }) {
+  const left = open(p).length;
+  const traced = p.todos.filter((t) => t.source || t.raw);
   return (
     <div className="pr-detail" id={`pr-detail-${p.slug}`} data-testid={`product-detail-${p.slug}`}>
       <section className="pr-d-todos" aria-label={`${p.name} 할 일 전체`}>
-        <h3 className="pr-h">할 일 전체 <span className="pr-cnt">{open(p).length}건 열림{p.todos.length > open(p).length ? ` · 끝남 ${p.todos.length - open(p).length}건` : ''}</span></h3>
-        {p.todos.length ? <ul className="pr-todos">{p.todos.map((t) => <Todo key={t.text} t={t} source />)}</ul> : <p className="pr-nil">{NIL}</p>}
+        <div className="pr-h-row">
+          <h3 className="pr-h">할 일 전체 <span className="pr-cnt">{left}건 열림{p.todos.length > left ? ` · 끝남 ${p.todos.length - left}건` : ''}</span></h3>
+          <button type="button" className="pr-more pr-close" aria-expanded={true} aria-controls={`pr-detail-${p.slug}`} onClick={onClose} data-testid={`product-toggle-${p.slug}`}>접기</button>
+        </div>
+        {p.todos.length ? <ul className="pr-todos">{p.todos.map((t, i) => <Todo key={i} t={t} />)}</ul> : <p className="pr-nil">할 일 없음</p>}
       </section>
       <div className="pr-d-side">
         <section aria-label="막힌 것">
           <h3 className="pr-h">막힌 것</h3>
-          {p.blockers.length ? <ul className="pr-blockers">{p.blockers.map((b) => <li key={b}>{b}</li>)}</ul> : <p className="pr-nil">없음</p>}
+          {p.blockers.length ? <ul className="pr-blockers">{p.blockers.map((b, i) => <li key={i}>{b}</li>)}</ul> : <p className="pr-nil">없음</p>}
         </section>
         <section aria-label="헬스와 기록">
           <h3 className="pr-h">헬스와 기록</h3>
           <dl className="pr-kv">
-            <div><dt>헬스</dt><dd>{healthLine(p)}{p.health && <> · {kstText(p.health.at)}</>}</dd></div>
+            <div><dt>헬스</dt><dd><Health p={p} at /></dd></div>
             {p.lifeReason && <div><dt>판정 이유</dt><dd>{p.lifeReason}</dd></div>}
-            <div><dt>파일의 상태</dt><dd>{p.declared ? LIFE_WORD[p.declared] : NIL}{p.declared && p.declared !== p.life && ' (헬스 결과가 우선)'}</dd></div>
-            <div><dt>사실 확인</dt><dd>{p.updated ? kstText(p.updated) : NIL}{p.ownerBot && ` · ${p.ownerBot}`}</dd></div>
+            {p.declared && <div><dt>파일의 상태</dt><dd>{LIFE_WORD[p.declared]}{p.declared !== p.life && ' (헬스 결과가 우선)'}</dd></div>}
+            {p.updated && <div><dt>사실 확인</dt><dd>{kstText(p.updated)}{p.ownerBot && ` · ${p.ownerBot}`}</dd></div>}
           </dl>
         </section>
-        <section aria-label="출처">
-          <h3 className="pr-h">출처</h3>
-          <dl className="pr-kv pr-src">
+        <details className="pr-src-fold" data-testid={`product-sources-${p.slug}`}>
+          <summary>출처 보기</summary>
+          <dl className="pr-src">
             <div><dt>상태 파일</dt><dd>{p.file}</dd></div>
-            <div><dt>배포 시각</dt><dd>{p.lastDeploySource ?? NIL}</dd></div>
+            {p.lastDeploySource && <div><dt>배포 기록</dt><dd>{p.lastDeploySource}</dd></div>}
+            {traced.map((t, i) => <div key={i}><dt>{t.text}</dt><dd>{[t.raw, t.source].filter(Boolean).join(' · ')}</dd></div>)}
           </dl>
-        </section>
+        </details>
       </div>
     </div>
   );
@@ -153,41 +234,50 @@ function Detail({ p }: { p: Product }) {
 function Row({ p, opened, onToggle }: { p: Product; opened: boolean; onToggle: () => void }) {
   const todos = open(p);
   const top = todos.slice(0, TOP_TODOS);
+  const metrics = shownMetrics(p);
   return (
-    <li className="pr-row" data-testid={`product-row-${p.slug}`} data-life={p.life} data-open={opened || undefined}>
+    <li className="pr-row" data-testid={`product-row-${p.slug}`} data-life={p.life} data-open={opened || undefined} style={{ '--pr-accent': accentOf(p) } as CSSProperties}>
       <div className="pr-id">
-        <h2 className="pr-name">{p.name}</h2>
-        <Life p={p} />
+        <div className="pr-head">
+          <Logo p={p} />
+          <div className="pr-title">
+            <h2 className="pr-name">{p.name}</h2>
+            <Life p={p} />
+          </div>
+        </div>
         {p.life !== 'live' && p.lifeReason && <p className="pr-why">{p.lifeReason}</p>}
         <p className="pr-links">
-          {p.url ? <a href={p.url} {...NEW_TAB}>{hostOf(p.url)}<span aria-hidden="true"> ↗</span></a> : <span className="pr-nil">주소 {NIL}</span>}
-          {p.extraUrls.map((l) => <a key={l.href} href={l.href} {...NEW_TAB}>{l.label}<span aria-hidden="true"> ↗</span></a>)}
+          {p.url ? <a href={p.url} title={p.url} {...NEW_TAB}>{hostOf(p.url)}<span aria-hidden="true"> ↗</span></a> : <span className="pr-nil">주소 {NIL}</span>}
+          {p.extraUrls.map((l) => <a key={l.href} href={l.href} title={l.href} {...NEW_TAB}>{l.label}<span aria-hidden="true"> ↗</span></a>)}
         </p>
+        {p.thumb && <img className="pr-thumb" src={p.thumb} width={160} height={100} alt={`${shortName(p)} 첫 화면`} loading="lazy" data-testid={`product-thumb-${p.slug}`} />}
       </div>
       <dl className="pr-facts">
         <div>
           <dt>마지막 배포</dt>
-          <dd>{p.lastDeploy ? <b>{wallText(p.lastDeploy)}</b> : <span className="pr-nil">{NIL}</span>}{p.lastDeployNote && <span className="pr-note">{p.lastDeployNote}</span>}</dd>
+          <dd>{p.lastDeploy ? <b>{wallText(p.lastDeploy)}</b> : <span className="pr-nil">기록 없음</span>}{p.lastDeployNote && <Clamp text={p.lastDeployNote} />}</dd>
         </div>
-        <div>
-          <dt>지표</dt>
-          <dd>{p.metrics.length
-            ? p.metrics.map((m) => <span key={m.label} className="pr-metric"><b>{m.value}{m.unit ? m.unit : ''}</b> {m.label}<span className="pr-asof">{m.asOf ? ` · ${wallText(m.asOf)} 기준` : ' · 날짜 미상'}</span></span>)
-            : <span className="pr-nil">{NIL}</span>}</dd>
-        </div>
+        {metrics.length > 0 && (
+          <div>
+            <dt>지표</dt>
+            <dd>{metrics.map((m) => <span key={m.label} className="pr-metric"><b>{m.value}{m.unit ? m.unit : ''}</b> {m.label}<span className="pr-asof">{m.asOf ? ` · ${wallText(m.asOf)} 기준` : ' · 날짜 모름'}</span></span>)}</dd>
+          </div>
+        )}
         <div>
           <dt>헬스</dt>
-          <dd>{healthLine(p)}</dd>
+          <dd><Health p={p} /></dd>
         </div>
+        {metrics.length === 0 && <p className="pr-chip" data-testid={`product-no-metrics-${p.slug}`}>지표 연결 안 됨</p>}
       </dl>
-      <div className="pr-next">
-        {/* 펼치면 할 일 전체가 아래에 나오니 여기 앞 세 건은 접는다 (boss:dup-content) */}
-        {opened ? null : top.length ? <ul className="pr-todos">{top.map((t) => <Todo key={t.text} t={t} />)}</ul> : <p className="pr-nil">열린 할 일 없음</p>}
-        <button type="button" className="pr-more" aria-expanded={opened} aria-controls={`pr-detail-${p.slug}`} onClick={onToggle} data-testid={`product-toggle-${p.slug}`}>
-          {opened ? '접기' : todos.length > top.length ? `할 일 ${todos.length}건 전체와 출처 보기` : '막힌 것과 출처 보기'}
-        </button>
-      </div>
-      {opened && <Detail p={p} />}
+      {!opened && (
+        <div className="pr-next">
+          {top.length ? <ul className="pr-todos">{top.map((t, i) => <Todo key={i} t={t} />)}</ul> : <p className="pr-nil">열린 할 일 없음</p>}
+          <button type="button" className="pr-more" aria-expanded={false} aria-controls={`pr-detail-${p.slug}`} onClick={onToggle} data-testid={`product-toggle-${p.slug}`}>
+            {todos.length > top.length ? `할 일 ${todos.length}건 전체와 출처 보기` : '막힌 것과 출처 보기'}
+          </button>
+        </div>
+      )}
+      {opened && <Detail p={p} onClose={onToggle} />}
     </li>
   );
 }
@@ -224,7 +314,7 @@ export function ProductsPage({ api = liveProductsApi, initialOpen = null }: { ap
           </ul>
         )}
         {data !== null && data.skipped.length > 0 && (
-          <p className="pr-skipped">읽지 못한 파일 {data.skipped.length}개: {data.skipped.map((s) => `${s.file} (${s.why})`).join(', ')}</p>
+          <p className="pr-skipped" title={data.skipped.map((s) => `${s.file} (${s.why})`).join(', ')}>읽지 못한 파일 {data.skipped.length}개: {data.skipped.map((s) => `${s.file} (${s.why})`).join(', ')}</p>
         )}
       </article>
     </div>
