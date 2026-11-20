@@ -27,6 +27,7 @@ import { hasSecret, redact } from './guard';
 import type { RunItem } from './jobs';
 import { parseTests, type TestCount } from './loop-learn';
 import { testFacts, type TestFact } from './test-facts';
+import { serverTabKey } from '../../../shared/tab-key';
 import { attachHarnessFacts, deliverableOf, unresolvedFailures, type HarnessFacts } from './harness-facts';
 
 export const PASS_SCORE = 70;
@@ -72,6 +73,8 @@ export interface VerifyFacts {
 
 export interface Verdict {
   ts: string;
+  /** The server tab key the run belongs to (goal root, else its mode; x/telegram → yapping); absent on older records. */
+  tab?: string;
   run: string;
   /** The job folder's name (the org grades log's `job`). */
   job: string;
@@ -142,10 +145,12 @@ export function statusLineOf(report: string | null): string | null {
 /**
  * 라이브 증거 규칙 (2026-11-20, 오너: 모든 탭 항목은 라이브 샷으로 채점): a tab-screen item needs the shots of 1440, the
  * 1024–1100 narrow column, 390 and an opened detail / expanded view; X · Telegram (yapping) both tabs. Names are read from the
- * file names (`…1440….png`, `…390….png`, `…1060….png`, `…detail….png` / `…펼침….png`). Returns what is missing; [] = enough. Pure.
+ * file names (a shot with an unreadable name makes it undecidable: no miss) (`…1440….png`, `…390….png`, `…1060….png`, `…detail….png` / `…펼침….png`). Returns what is missing; [] = enough. Pure.
  */
 export function uiEvidenceGap(tab: string, shots: string[]): string[] {
   const names = shots.map((s) => s.toLowerCase());
+  // a shot whose name carries no width or view at all cannot be told from a missing one: 판정 불가, not a miss
+  if (names.some((n) => !/1440|10[2-9]\d|1100|390|detail|expand|open|상세|펼[침친]|(?:^|[^a-z])(?:x|tg)(?:[^a-z]|$)|telegram|텔레|twitter|엑스/.test(n))) return [];
   const has = (re: RegExp) => names.some((n) => re.test(n));
   const miss: string[] = [];
   if (!has(/(?:^|\D)1440(?:\D|$)/)) miss.push('1440');
@@ -211,11 +216,11 @@ export function isExternal(r: Pick<RunItem, 'loop'>, brief: string | null): bool
 }
 
 /** The verdict for a report whose shape alone fails it (formatProblems); the work itself is not judged. Pure. */
-export function formatVerdict(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'account'>; facts: VerifyFacts; problems: string[]; attempt: number; now: string }): Verdict {
+export function formatVerdict(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'account'> & { mode?: string | null; loop?: { root: string } | null }; facts: VerifyFacts; problems: string[]; attempt: number; now: string }): Verdict {
   const fl = floorOf(o.facts);
   const score = Math.min(40, fl?.cap ?? 40);
   return {
-    ts: o.now, run: o.run.id, job: o.run.name, path: o.run.path, score, pass: false, grader: 'rules:format', worker: o.run.account,
+    ts: o.now, ...(tabOfRun(o.run) ? { tab: tabOfRun(o.run) } : {}), run: o.run.id, job: o.run.name, path: o.run.path, score, pass: false, grader: 'rules:format', worker: o.run.account,
     issues: o.problems, fixes: o.problems.map((x) => (/STATUS/.test(x) ? 'REPORT.md 마지막 줄에 `STATUS: DONE` 또는 `STATUS: BLOCKED: <이유>` 를 적는다' : '작업 폴더에 BRIEF.md 를 남긴다(받은 요구 원문)')),
     rules: [], next: [], floor: fl?.why ?? null, attempt: o.attempt, kind: 'format',
     facts: { status: o.facts.status, tests: o.facts.tests, shots: o.facts.shots, secret: o.facts.secret, commits: o.facts.commits?.length ?? null, cited: o.facts.cited?.length ?? 0, evidence: o.facts.evidence?.length ?? 0 },
@@ -294,8 +299,15 @@ export function parseGrade(text: string): { score: number; issues: string[]; fix
   } catch { return null; }
 }
 
+/** The explicit tab of a run: a 목표 실행's root `goal:<tab>:…`, else the mode it ran under. Never guessed from the job's name. */
+export function tabOfRun(run: { mode?: string | null; loop?: { root: string } | null }): string | undefined {
+  const g = /^goal:([a-z]+):/.exec(run.loop?.root ?? '')?.[1];
+  const t = g ?? (run.mode ? serverTabKey(run.mode) : undefined);
+  return t || undefined;
+}
+
 /** The verdict from the facts and the grader's answer (null = no answer: the rules alone decide). Pure. */
-export function decide(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'account'>; facts: VerifyFacts; graded: ReturnType<typeof parseGrade>; grader: string; attempt: number; now: string }): Verdict {
+export function decide(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'account'> & { mode?: string | null; loop?: { root: string } | null }; facts: VerifyFacts; graded: ReturnType<typeof parseGrade>; grader: string; attempt: number; now: string }): Verdict {
   const fl0 = floorOf(o.facts);
   const g = o.graded;
   const dv = deliverableOf(o.facts.harness);
@@ -314,7 +326,7 @@ export function decide(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'account
   }
   const kind = missKind({ pass, issues: g ? issues : [] });
   return {
-    ts: o.now, run: o.run.id, job: o.run.name, path: o.run.path, score: final, pass, grader: g ? o.grader : 'rules', worker: o.run.account,
+    ts: o.now, ...(tabOfRun(o.run) ? { tab: tabOfRun(o.run) } : {}), run: o.run.id, job: o.run.name, path: o.run.path, score: final, pass, grader: g ? o.grader : 'rules', worker: o.run.account,
     issues, fixes: g?.fixes.length ? g.fixes : fl ? [`${fl.why} — 이것부터 고친다`] : [], rules: g?.rules ?? [], next: g?.next ?? [], floor: fl?.why ?? null, attempt: o.attempt, ...(kind ? { kind } : {}),
     facts: { status: o.facts.status, tests: o.facts.tests, shots: o.facts.shots, secret: o.facts.secret, commits: o.facts.commits?.length ?? null, cited: o.facts.cited?.length ?? 0, evidence: o.facts.evidence?.length ?? 0 },
   };
@@ -327,7 +339,7 @@ export function decide(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'account
  * `rules:cap` — the day's model gradings are used up: a DONE run with any deliverable passes at the threshold, a run with
  * none is sent back with "산출물 없음", so the loop keeps moving instead of waiting until midnight. Pure.
  */
-export function rulesVerdict(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'account'>; facts: VerifyFacts; attempt: number; now: string; why: 'artifact' | 'cap' }): Verdict {
+export function rulesVerdict(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'account'> & { mode?: string | null; loop?: { root: string } | null }; facts: VerifyFacts; attempt: number; now: string; why: 'artifact' | 'cap' }): Verdict {
   const fl = floorOf(o.facts);
   const dv = deliverableOf(o.facts.harness);
   const ok = o.facts.status === 'done' && (o.why === 'artifact' ? dv.strong : dv.any);
@@ -345,7 +357,7 @@ export function rulesVerdict(o: { run: Pick<RunItem, 'id' | 'name' | 'path' | 'a
     ...(o.facts.status !== 'done' ? ['막힌 원인을 풀거나, 오너 결정이 필요하면 `msg-approve request` 로 올린다'] : []),
   ];
   return {
-    ts: o.now, run: o.run.id, job: o.run.name, path: o.run.path, score, pass, grader: `rules:${o.why}`, worker: o.run.account,
+    ts: o.now, ...(tabOfRun(o.run) ? { tab: tabOfRun(o.run) } : {}), run: o.run.id, job: o.run.name, path: o.run.path, score, pass, grader: `rules:${o.why}`, worker: o.run.account,
     issues, fixes, rules: [], next: [], floor: fl?.why ?? null, attempt: o.attempt, ...(pass ? {} : { kind: 'quality' as const }),
     facts: { status: o.facts.status, tests: o.facts.tests, shots: o.facts.shots, secret: o.facts.secret, commits: o.facts.commits?.length ?? null, cited: o.facts.cited?.length ?? 0, evidence: o.facts.evidence?.length ?? 0 },
   };
