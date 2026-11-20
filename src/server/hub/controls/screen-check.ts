@@ -58,7 +58,7 @@ export const COLLECT_PAGE = `(() => {
     }
     return false;
   };
-  const all = Array.from(document.body.querySelectorAll('*')).filter((el) => !/^(SCRIPT|STYLE|NOSCRIPT|SVG|PATH|BR)$/i.test(el.tagName) && !el.closest('svg') && visible(el));
+  const all = Array.from(document.body.querySelectorAll('*')).filter((el) => !/^(SCRIPT|STYLE|NOSCRIPT|SVG|PATH|BR)$/i.test(el.tagName) && !el.closest('svg') && !el.closest('[inert]') && visible(el));
   const sticksOut = [];
   for (const el of all) {
     const r = el.getBoundingClientRect();

@@ -74,6 +74,7 @@ describe.skipIf(!PW || !CHROME)('screen-verify in a real browser', () => {
     ok: page('<h1>정상 화면입니다</h1><p>여기에는 겹치는 글자도 넘치는 표도 없고 설명이 충분히 길게 이어집니다.</p><div class="row"><span>왼쪽 칸</span><span>오른쪽 칸</span></div>'),
     wide: page('<h1>넘치는 화면입니다</h1><p>이 화면에는 폭이 고정된 표가 있습니다.</p><div style="width:900px;background:#ddd">너무 넓은 상자 안의 글자입니다</div>'),
     overlap: page('<h1>겹치는 화면입니다</h1><div class="box"><span style="position:absolute;left:0;top:0">첫째 글자 첫째 글자</span><span style="position:absolute;left:10px;top:4px">둘째 글자 둘째 글자</span></div><p>그 밖의 설명 글이 충분히 길게 이어집니다.</p>'),
+    inertCovered: page('<h1>정상 화면입니다</h1><div inert style="position:absolute;left:0;top:0"><span style="position:absolute;left:0;top:0">가려진 목록 글자입니다</span><span style="position:absolute;left:10px;top:4px">같은 자리 다른 글자입니다</span></div><p>그 밖의 설명 글이 충분히 길게 이어집니다.</p>'),
     errs: page('<h1>오류가 나는 화면입니다</h1><p>콘솔에 오류를 남기는 화면의 본문 설명입니다.</p>', 'console.error("boom: 값을 읽지 못함")'),
   };
   const run = async (name: keyof typeof fixtures) => {
@@ -102,6 +103,11 @@ describe.skipIf(!PW || !CHROME)('screen-verify in a real browser', () => {
     const r = await run('overlap');
     expect(r.code).toBe(1);
     expect(r.result.failed.some((f) => /글자가 겹쳐요/.test(f))).toBe(true);
+  }, 120_000);
+  it('does not count text inside an inert subtree (a list kept behind the screen or off-canvas)', async () => {
+    const r = await run('inertCovered');
+    expect(r.result.failed).toEqual([]);
+    expect(r.code).toBe(0);
   }, 120_000);
   it('fails a console error', async () => {
     const r = await run('errs');
