@@ -242,6 +242,23 @@ export function stepsFooter(jobDir: string, cwd: string, home: string): string[]
   ];
 }
 
+/** 모든 작업 브리프에 붙는 기본 작업 원칙 (실측·재현·근본 원인). 테스트 생략·배포 사전 확인은 넣지 않는다. */
+export function workPrinciples(): string[] {
+  return [
+    '## 작업 원칙 (모든 작업에 기본으로 붙음)',
+    '- 코드를 쓰기 전에 목표와 가장 작은 변경을 쉬운 말로 다시 적는다.',
+    '- 버그면 코드를 고치기 전에 먼저 재현한다. 재현이 안 되면 고치지 말고 그 사실을 보고한다.',
+    '- 변경은 직접 실행해서 확인한다. "컴파일된다", "테스트가 초록색이다"만으로는 증거가 아니다. UI 를 바꿨으면 라이브 화면 샷이 있어야 한다.',
+    '- 땜질(guard, retry, clamp, 에러 삼키기)이 아니라 근본 원인을 고친다.',
+    '- 요청 범위 밖의 리팩터링이나 "하는 김에" 고치기는 하지 않는다. 발견한 문제는 보고만 한다.',
+    '- 쓰일지 모르는 옵션, 설정 플래그, 확장 포인트를 미리 만들지 않는다.',
+    '- 이유를 모르는 코드는 지우거나 바꾸지 않는다. 먼저 git log, git blame, 관련 PR 에서 왜 이렇게 됐는지 확인한다.',
+    '- 같은 전제를 공유한 수정이 두 번 실패하면, 세 번째 수정 전에 그 전제를 한 문장으로 적고 직접 검증한다.',
+    '- 새 주석을 추가하지 않는다. 코드가 불분명하면 이름·함수·타입·구조로 읽히게 만든다.',
+    '- REPORT 는 이 순서로 쓴다: 목표, 변경, 검증(실행한 명령과 출력 핵심, 샷 경로), 판단 근거(측정/추론/추측), 남은 일. 아래 필수 형식도 함께 지킨다. 테스트는 루프 규칙대로 돌린다.',
+  ];
+}
+
 export function rulesFooter(jobDir: string, cwd: string, home: string, brief = '', advisor: AdvisorMode = advisorMode(process.env)): string {
   return [
     '',
@@ -250,6 +267,7 @@ export function rulesFooter(jobDir: string, cwd: string, home: string, brief = '
     `- 작업 폴더: \`${tilde(home, cwd)}\``,
     ...(isMainCheckout(cwd, home) ? [`- ${MAIN_CHECKOUT_WARNING}`] : []),
     ...stepsFooter(jobDir, cwd, home),
+    ...workPrinciples(),
     `- 끝나면 \`${tilde(home, jobDir)}/REPORT.md\` 를 쓴다. 맨 위에 짧은 한국어 요약, 마지막 줄은 \`STATUS: DONE\` 또는 \`STATUS: BLOCKED: <이유>\`.`,
     '- 트레이딩 제어는 하지 않는다: 무장/해제, 라이브 전환, 키, 보호 서비스 재시작, 원장 쓰기 모두 금지.',
     '- push·merge·배포·서비스 재시작·파일이나 브랜치 삭제가 필요하면 하지 말고 `msg-approve request` 로 승인함에 올린다. 커밋은 작업 폴더의 로컬 브랜치에만.',
