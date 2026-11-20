@@ -236,7 +236,7 @@ function LeakBlock({ leaks, paused, waits, now, act, reportOf, onNext, st, old =
       {oldOpen && old.length > 0 && (
         <div className="ov-weekly ov-weekly-old-lines" id="ov-weekly-old-lines" data-testid="ov-weekly-old-lines">
           <p className="ov-old-h">24시간 지난 기록</p>
-          {old.map((w) => <span key={w.key} title={w.path} className="old" data-old="1">{w.line}</span>)}
+          {old.map((w) => <span key={w.key} className="old" data-old="1">{w.line}</span>)}
         </div>
       )}
     </section>
@@ -387,7 +387,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
           </div>
           {weeklyNew.length > 0 && (
             <div className="ov-weekly" data-testid="ov-weekly">
-              {weeklyNew.map((w) => <span key={w.key} title={w.path}>{w.line}</span>)}
+              {weeklyNew.map((w) => <span key={w.key}>{w.line}</span>)}
             </div>
           )}
           <details className="sec ov-fold" id="ov-fold-ops" data-testid="ov-fold-ops">
