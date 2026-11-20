@@ -25,7 +25,7 @@ export const CHECKLIST_SUFFIXES = ['-launch.md', '-live-ready.md'] as const;
 export interface GoalGap extends TabGoal { alerts: TabAlert[]; launch?: GoalLaunch }
 
 /** Tab ids a goal file may name (src/ui/hub/modes.ts). The job itself runs as an 'ops' job in its own folder (read-only). */
-export const GOAL_TABS = ['msg', 'nexus', 'trading', 'video', 'game', 'ops', 'updown', 'quant', 'yapping', 'home', 'blog', 'research', 'stable', 'artist'] as const;
+export const GOAL_TABS = ['msg', 'nexus', 'trading', 'video', 'game', 'ops', 'updown', 'quant', 'yapping', 'home', 'blog', 'research', 'stable', 'artist', 'design'] as const;
 
 export function parseGoal(text: string, file: string): TabGoal | null {
   const val = (k: string) => [...text.matchAll(new RegExp(`^\\s*[-*]?\\s*${k}\\s*:\\s*(.+?)\\s*$`, 'gm'))].map((m) => m[1]!);
@@ -192,7 +192,7 @@ export const LOOP_SKIP_TABS = new Set(['stable', 'updown']);
  * Closest to money and a live launch first (owner, 2026-11-20): blog (애드포스트·조회수), video (쇼츠 생산·업로드 준비),
  * game (real builds), artist (발매 준비), nexus (paper analysis only), then the rest; MSG UI polish last.
  */
-export const GOAL_PRIORITY = ['blog', 'video', 'game', 'artist', 'nexus', 'yapping', 'research', 'quant', 'trading', 'ops', 'home', 'msg'] as const;
+export const GOAL_PRIORITY = ['blog', 'video', 'game', 'artist', 'nexus', 'yapping', 'research', 'quant', 'trading', 'ops', 'home', 'design', 'msg'] as const;
 export const goalRank = (tab: string): number => { const i = (GOAL_PRIORITY as readonly string[]).indexOf(tab); return i < 0 ? GOAL_PRIORITY.length : i; };
 
 /**
@@ -237,6 +237,16 @@ export function goalResultLine(report: string): string | null {
   return /^\s*[-*]?\s*\**결과\**\s*[:：]\s*(.+?)\s*$/m.exec(report)?.[1]?.replace(/\*\*|`/g, '').trim().slice(0, 160) || null;
 }
 
+/** What a tab's job may never do, put into its brief (the trading / research tabs are UI and readability work only). */
+export const TAB_FENCE: Record<string, string> = {
+  trading: '이 탭 항목은 화면·가독성·표시만 고친다. 주문·키·장부·DB·risk.yaml·hold.json·엔진 재시작은 하지 않는다.',
+  quant: '이 탭 항목은 화면·가독성·표시만 고친다. ~/quant-status 와 수집기·타이머·주문은 건드리지 않는다.',
+  nexus: '이 탭 항목은 화면·가독성·표시와 페이퍼 분석만 한다. 주문·키·장부·DB·hold.json·엔진 재시작은 하지 않는다.',
+  artist: '가입·결제·공개 발행은 오너 몫이다: `[오너]` 로만 적고 하지 않는다.',
+};
+/** The live-evidence rule of every item that changes a tab's screen (verify.ts uiEvidenceGap grades by it). */
+export const UI_EVIDENCE_RULE = '화면을 만지는 항목이면 채점 전에 마지막 커밋을 빌드해 라이브 샷을 이 잡 폴더(shots/)에 남긴다: 1440, 1024–1100(좁은 칼럼, 예 1060), 390 폭 각각 한 장과, 상세·펼친 보기 한 장(접힌 채만 찍으면 통과하지 못한다). 파일 이름에 폭과 detail/펼침을 넣는다(예: `shots/ops-1440.png`, `shots/ops-1060.png`, `shots/ops-390.png`, `shots/ops-detail-1440.png`). 가장 긴 실데이터로 글자가 옆 칸과 겹치지 않는지 본다.';
+
 /**
  * The goal job (always a work job now, never a read-only check): it does one item and leaves something to show — a
  * file, a commit, a measured number. With no open item it chooses the next step closest to revenue or a launch, writes
@@ -257,6 +267,8 @@ export function goalWorkBrief(g: GoalGap, pick: GoalPick | null, tilde: (p: stri
   const actions = [
     '## 할 일 (산출물 작업 — 읽기만 하고 끝내지 않는다)',
     ...doItem,
+    ...(TAB_FENCE[g.tab] ? [`   탭 제한: ${TAB_FENCE[g.tab]}`] : []),
+    `   ${UI_EVIDENCE_RULE}${g.tab === 'yapping' ? ' X 탭과 Telegram 탭 화면이 따로면 둘 다 찍는다(파일 이름에 x / telegram).' : ''}`,
     '2. 눈에 보이는 결과를 남긴다: 새 파일(문서·데이터·빌드·패키지), 커밋, 또는 측정 숫자(조회수·건수·점수). 이 잡 폴더의 `out/` 아래나 그 제품 폴더에 쓴다. 검증 명령은 `msg-evidence <이름> -- <명령>` 으로 돌려 evidence/ 에 남긴다(명령줄·종료 코드·끝줄이 자동 기록된다).',
     '3. 항목 줄의 `[ ]` 는 직접 `[x]` 로 바꾸지 않는다: 채점이 통과하면 루프가 `- [x] … → 결과: <첫 산출물 경로>` 로 찍고, 미달이면 작업이 찍은 `[x]` 는 `[ ]` 로 되돌린다. 다른 항목은 건드리지 않는다.',
     '4. 산출물이 하나도 없으면 DONE 이 아니다: `STATUS: BLOCKED: <무엇이 막았나>` 로 닫는다. "읽기 전용 조사 완료" 로 DONE 하지 않는다.', '',

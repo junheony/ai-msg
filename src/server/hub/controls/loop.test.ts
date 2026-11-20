@@ -716,11 +716,11 @@ describe('loop helpers', () => {
     expect(execCap(p(null, null), 12, 24)).toBe(12);
     expect(execCap(null, 12, 24)).toBe(12);
     expect(execCap(p(10), 5, 5)).toBe(5);
-    expect(parseConfig({ dailyCap: 12 })).toMatchObject({ dailyCap: 12, dailyCapMax: 24 });
+    expect(parseConfig({ dailyCap: 12 })).toMatchObject({ dailyCap: 12, dailyCapMax: 30 });
     expect(parseConfig({ dailyCap: 20, dailyCapMax: 8 })).toMatchObject({ dailyCap: 20, dailyCapMax: 20 });
   });
   it('clamps the config and counts days in KST', () => {
-    expect(parseConfig({ enabled: 'yes', dailyCap: 999, chainCap: 0 })).toMatchObject({ enabled: false, dailyCap: 12, chainCap: 3 });
+    expect(parseConfig({ enabled: 'yes', dailyCap: 999, chainCap: 0 })).toMatchObject({ enabled: false, dailyCap: 18, chainCap: 3 });
     expect(kstDay(Date.parse('2026-11-08T15:30:00Z'))).toBe('2026-11-09');
   });
 });

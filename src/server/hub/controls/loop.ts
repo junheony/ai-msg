@@ -65,7 +65,7 @@ export interface LoopConfig {
   gradeTabs: string[];
 }
 
-export const LOOP_DEFAULTS: LoopConfig = { enabled: false, enabledAt: null, dailyCap: 12, dailyCapMax: 24, chainCap: 3, codexAtWeeklyPct: 85, everyMin: 10, maxClaude: 4, verifyWindowH: 24, gradeDailyCap: 30, gradeTabs: ['msg', 'nexus', 'trading', 'quant'] };
+export const LOOP_DEFAULTS: LoopConfig = { enabled: false, enabledAt: null, dailyCap: 18, dailyCapMax: 30, chainCap: 3, codexAtWeeklyPct: 85, everyMin: 10, maxClaude: 4, verifyWindowH: 24, gradeDailyCap: 40, gradeTabs: ['msg', 'nexus', 'trading', 'quant', 'video', 'game', 'ops', 'yapping', 'blog', 'artist', 'research', 'home', 'design'] };
 /** Grading takes a model call; at most this many per tick. */
 export const GRADES_PER_TICK = 2;
 /** The day's model gradings are released over the day: this many hours' worth are open at 00:00 KST, one more each hour. */
@@ -176,9 +176,9 @@ export const isAiMsg = (cwd: string | null | undefined): boolean => !!cwd && /^(
 
 /** How long a failed start waits before its one retry. */
 export const RETRY_FAILED_MS = 20 * 60_000;
-/** 목표 실행 limits: a tab at most 3 a KST day, all tabs 18, two at once (inside the server's heavy-slot policy of 3). */
+/** 목표 실행 limits: a tab at most 3 a KST day, all tabs 24, two at once (inside the server's heavy-slot policy of 3). */
 export const GOAL_PER_TAB_DAY = 3;
-export const GOAL_DAILY_CAP = 18;
+export const GOAL_DAILY_CAP = 24;
 export const GOAL_ALIVE = 2;
 /** A tab's next job waits this long for the last one's grade. */
 export const GOAL_GRADE_WAIT_MS = 2 * 3600_000;
@@ -1104,7 +1104,9 @@ export function createLoop(deps: LoopDeps) {
           const busyItems = new Set(Object.values(st.goals).filter((x) => x.job && goalRuns(x.job).some((r) => r.alive || r.working)).map((x) => x.item).filter((x): x is string => !!x));
           const gaps = (await deps.goals().catch((): GoalGap[] => [])).filter((g) => !LOOP_SKIP_TABS.has(g.tab));
           const nToday = (tab: string) => todayGoal.filter((l) => l.goal === tab).length;
-          gaps.sort((a, b) => nToday(a.tab) - nToday(b.tab) || goalRank(a.tab) - goalRank(b.tab) || (st.goals[a.tab]?.at ?? '').localeCompare(st.goals[b.tab]?.at ?? ''));
+          // a tab with a down alert and no job yet today goes first (a real fault beats the revenue order); the rest as before
+          const urgent = (g: GoalGap) => (nToday(g.tab) === 0 && g.alerts.some((a) => a.level === 'down') ? 0 : 1);
+          gaps.sort((a, b) => urgent(a) - urgent(b) || nToday(a.tab) - nToday(b.tab) || goalRank(a.tab) - goalRank(b.tab) || (st.goals[a.tab]?.at ?? '').localeCompare(st.goals[b.tab]?.at ?? ''));
           for (const g of gaps) {
             const last = st.goals[g.tab];
             const n = nToday(g.tab);
