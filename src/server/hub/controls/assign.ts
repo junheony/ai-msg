@@ -83,6 +83,7 @@ export const ASSIGN_RULES: AssignRule[] = [
   { mode: 'updown', owner: 'UPDOWN 담당 (읽기 전용)', readOnly: true, read: ['~/wiki/bots/updown.md'], scope: '읽기만', forbid: [] },
   { mode: 'nexus', owner: 'NEXUS 담당 (읽기 전용)', readOnly: true, read: ['~/wiki/bots/arbitrage-nexus.md'], scope: '읽기만', forbid: ['nexus-engine 을 reload·재시작하지 않는다 (오너 승인 필요)'] },
   { mode: 'stable', owner: '스테이블 후원 담당 (읽기 전용)', readOnly: true, read: ['~/wiki/projects'], scope: '읽기만', forbid: [] },
+  { mode: 'products', owner: '라이브 프로덕트 보드 담당', readOnly: false, read: ['~/wiki/products/README.md', '~/wiki/goals/products.md'], scope: '~/wiki/products/*.md 상태 파일을 확인된 사실로 고치는 일', forbid: ['BBai·Aipet·SoH 의 코드·서버·DB·크론·배포·플래그는 읽기만 한다', '헬스 확인은 GET 만, 쿠키·인증 없이', '시크릿·.env 값은 쓰지 않고 변수 이름만'] },
 ];
 
 export const ruleFor = (mode: string): AssignRule | null => ASSIGN_RULES.find((r) => r.mode === mode) ?? null;

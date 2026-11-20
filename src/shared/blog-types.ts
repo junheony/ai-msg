@@ -19,11 +19,33 @@ export interface BlogPost {
   url: string | null;
 }
 
+/** 네이버 성과: sync.py's `metrics` block, camelCased. A day with no figure is `views: null`, never 0. */
+export interface BlogNaverMetrics {
+  asOf: string | null;
+  yesterday: { date: string; views: number | null };
+  views7d: number | null;
+  /** Sum of the days that exist; not a finished 7-day total. */
+  views7dPartial: number | null;
+  views7dPrev: number | null;
+  wowPct: number | null;
+  views30d: number | null;
+  views30dComplete: boolean;
+  views30dDays: number;
+  daily: { date: string; views: number | null; partial?: boolean }[];
+  topPosts: { id: string; title: string; url: string | null; views: number; delta: number | null }[];
+  cadence7d: number | null;
+  cadenceTarget: number | null;
+  adpost: { state: string; label: string } | null;
+  coverage: { from: string | null; to: string | null; missing: string[]; note: string | null };
+}
+
 export interface BlogNaverStats {
   state: BlogFileState;
   updatedAt: string | null;
   weeklyViews: { week: string; views: number }[];
   neighbors: { total: number; mutual: number; pending: number } | null;
+  /** null when the file has no usable `metrics` block. */
+  metrics: BlogNaverMetrics | null;
 }
 
 export interface BlogResponse {

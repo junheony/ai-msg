@@ -8,7 +8,7 @@ import type { ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import { BLOG_STATES, type BlogFileState, type BlogNaverStats, type BlogPost, type BlogResponse, type BlogState } from '../../shared/blog-types';
+import { BLOG_STATES, type BlogFileState, type BlogNaverMetrics, type BlogNaverStats, type BlogPost, type BlogResponse, type BlogState } from '../../shared/blog-types';
 
 export const BLOG_PREFIX = '/api/hub/blog';
 const MAX_NAVER_BYTES = 2_000_000;
@@ -169,7 +169,41 @@ function mergeNaverPosts(t: Tally, items: unknown[]): void {
   }
 }
 
-const NO_NAVER = { updatedAt: null, weeklyViews: [], neighbors: null };
+const num = z.number().finite().nullable().optional().catch(null).transform((v) => v ?? null);
+const dayKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const daySchema = z.object({ date: dayKey, views: z.number().finite().nonnegative().nullable().optional().transform((v) => v ?? null), partial: z.boolean().optional() });
+const topSchema = z.object({ id: z.union([z.string(), z.number()]).transform(String), title: z.string().trim().min(1), url: z.unknown().optional(), views: z.number().finite().nonnegative(), delta: num });
+const metricsSchema = z.object({
+  as_of: z.string().nullable().optional().catch(null),
+  yesterday: z.object({ date: dayKey, views: num }),
+  views_7d: num, views_7d_partial: num, views_7d_prev: num, wow_pct: num, views_30d: num,
+  views_30d_complete: z.boolean().optional().catch(false),
+  views_30d_days: z.number().int().nonnegative().optional().catch(0),
+  daily: z.array(z.unknown()),
+  top_posts: z.array(z.unknown()).optional().catch([]),
+  cadence_7d: num, cadence_target: num,
+  adpost: z.object({ state: z.string(), label: z.string() }).nullable().optional().catch(null),
+  coverage: z.object({ from: z.string().nullable().optional(), to: z.string().nullable().optional(), missing: z.array(z.string()).optional(), note: z.string().nullable().optional() }).optional().catch(undefined),
+});
+
+/** A missing or malformed `metrics` block is null, so the tab shows its empty state; single bad days or top posts are dropped. */
+function readMetrics(raw: unknown): BlogNaverMetrics | null {
+  const r = metricsSchema.safeParse(raw);
+  if (!r.success) return null;
+  const m = r.data;
+  const daily = m.daily.flatMap((d) => { const x = daySchema.safeParse(d); return x.success ? [x.data] : []; }).sort((a, b) => a.date.localeCompare(b.date));
+  const topPosts = (m.top_posts ?? []).flatMap((t) => { const x = topSchema.safeParse(t); return x.success ? [{ id: x.data.id, title: x.data.title, url: safeUrl(x.data.url), views: x.data.views, delta: x.data.delta }] : []; }).slice(0, 5);
+  const c = m.coverage;
+  return {
+    asOf: safeDate(m.as_of), yesterday: m.yesterday, views7d: m.views_7d, views7dPartial: m.views_7d_partial, views7dPrev: m.views_7d_prev, wowPct: m.wow_pct,
+    views30d: m.views_30d, views30dComplete: m.views_30d_complete ?? false, views30dDays: m.views_30d_days ?? 0,
+    daily: daily.map((d) => (d.partial ? d : { date: d.date, views: d.views })), topPosts,
+    cadence7d: m.cadence_7d, cadenceTarget: m.cadence_target, adpost: m.adpost ?? null,
+    coverage: { from: c?.from ?? null, to: c?.to ?? null, missing: c?.missing ?? [], note: c?.note ?? null },
+  };
+}
+
+const NO_NAVER = { updatedAt: null, weeklyViews: [], neighbors: null, metrics: null };
 
 async function readNaver(file: string, t: Tally): Promise<BlogNaverStats> {
   let data: unknown;
@@ -186,7 +220,7 @@ async function readNaver(file: string, t: Tally): Promise<BlogNaverStats> {
     return r.success ? [r.data] : [];
   }).sort((a, b) => a.week.localeCompare(b.week)).slice(-MAX_WEEKS);
   const neighbors = neighborsSchema.safeParse(root.neighbors);
-  return { state: 'ok', updatedAt: safeDate(root.updated_at), weeklyViews: weeks, neighbors: neighbors.success ? neighbors.data : null };
+  return { state: 'ok', updatedAt: safeDate(root.updated_at), weeklyViews: weeks, neighbors: neighbors.success ? neighbors.data : null, metrics: readMetrics(root.metrics) };
 }
 
 export interface BlogPaths { pipelineDir: string; singlePostDirs: string[]; naverFile: string }

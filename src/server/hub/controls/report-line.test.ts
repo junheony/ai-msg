@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { rulesFooter } from './jobs';
+import { rulesFooter, workPrinciples } from './jobs';
 import { reportLineStatus } from './report-line';
 import { testFacts } from './test-facts';
 
@@ -142,6 +142,28 @@ describe('rulesFooter', () => {
   it('keeps the evidence rule and the forbidden-action rules', () => {
     expect(footer).toContain('evidence/<이름>.txt');
     expect(footer).toContain('트레이딩 제어는 하지 않는다');
+  });
+  it('includes the standard work principles in every footer', () => {
+    const principles = workPrinciples().join('\n');
+    expect(footer).toContain(principles);
+    expect(principles).toContain('코드를 쓰기 전에 목표와 가장 작은 변경을 쉬운 말로 다시 적는다');
+    expect(principles).toContain('먼저 재현한다');
+    expect(principles).toContain('직접 실행해서 확인한다');
+    expect(principles).toContain('라이브 화면 샷');
+    expect(principles).toContain('근본 원인을 고친다');
+    expect(principles).toContain('요청 범위 밖의 리팩터링');
+    expect(principles).toContain('옵션, 설정 플래그');
+    expect(principles).toContain('git log, git blame');
+    expect(principles).toContain('같은 전제를 공유한 수정이 두 번 실패하면');
+    expect(principles).toContain('새 주석을 추가하지 않는다');
+    expect(principles).toContain('목표, 변경, 검증');
+    expect(principles).toContain('테스트는 루프 규칙대로 돌린다');
+    expect(principles).not.toMatch(/명시적으로 요청한 경우에만 테스트/);
+    expect(principles).not.toMatch(/배포는 반드시 먼저 확인/);
+    expect(footer).toContain('트레이딩 제어는 하지 않는다');
+    const withAdvisor = rulesFooter('/home/u/jobs/x', '/home/u', '/home/u', 'brief', 'fable');
+    expect(withAdvisor).toContain(principles);
+    expect(withAdvisor).toContain('fable-advise');
   });
   it('runs the helper in the job dir (not the cwd) — rule text and real helper agree when cwd ≠ jobDir', () => {
     const home = fs.realpathSync(dir);

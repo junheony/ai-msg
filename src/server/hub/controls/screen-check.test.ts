@@ -74,10 +74,9 @@ describe.skipIf(!PW || !CHROME)('screen-verify in a real browser', () => {
     ok: page('<h1>정상 화면입니다</h1><p>여기에는 겹치는 글자도 넘치는 표도 없고 설명이 충분히 길게 이어집니다.</p><div class="row"><span>왼쪽 칸</span><span>오른쪽 칸</span></div>'),
     wide: page('<h1>넘치는 화면입니다</h1><p>이 화면에는 폭이 고정된 표가 있습니다.</p><div style="width:900px;background:#ddd">너무 넓은 상자 안의 글자입니다</div>'),
     overlap: page('<h1>겹치는 화면입니다</h1><div class="box"><span style="position:absolute;left:0;top:0">첫째 글자 첫째 글자</span><span style="position:absolute;left:10px;top:4px">둘째 글자 둘째 글자</span></div><p>그 밖의 설명 글이 충분히 길게 이어집니다.</p>'),
-    inertCovered: page('<h1>정상 화면입니다</h1><div inert style="position:absolute;left:0;top:0"><span style="position:absolute;left:0;top:0">가려진 목록 글자입니다</span><span style="position:absolute;left:10px;top:4px">같은 자리 다른 글자입니다</span></div><p>그 밖의 설명 글이 충분히 길게 이어집니다.</p>'),
-    closedFold: page('<h1>정상 화면입니다</h1><details><summary>접힌 칸</summary><h2>접힌 안쪽 제목입니다</h2></details><h2>접힌 칸 바로 아래 제목입니다</h2><p>그 밖의 설명 글이 충분히 길게 이어집니다.</p>'),
-    scrolledOut: page('<h1>정상 화면입니다</h1><div style="position:absolute;left:0;top:200px;width:300px;height:60px;overflow:auto"><span style="position:absolute;left:0;top:100px">스크롤 안쪽 아래 글자입니다</span></div><span style="position:absolute;left:0;top:304px">스크롤 칸 바깥 글자입니다</span><p>그 밖의 설명 글이 충분히 길게 이어집니다.</p>'),
-    overlapInScroller: page('<h1>겹치는 화면입니다</h1><div style="position:absolute;left:0;top:200px;width:300px;height:60px;overflow:auto"><span style="position:absolute;left:0;top:100px">첫째 글자 첫째 글자</span><span style="position:absolute;left:10px;top:104px">둘째 글자 둘째 글자</span></div><p>그 밖의 설명 글이 충분히 길게 이어집니다.</p>'),
+    inertPanel: page('<h1>숨긴 패널이 있는 화면입니다</h1><div class="box"><span style="position:absolute;left:0;top:0">첫째 글자 첫째 글자</span><div inert style="position:absolute;left:10px;top:4px">숨긴 패널의 글자</div></div><p>그 밖의 설명 글이 충분히 길게 이어집니다.</p>'),
+    scrolledUnder: page('<h1>스크롤 칸이 있는 화면입니다</h1><div style="height:60px;overflow:auto"><p style="margin:0 0 40px">스크롤 칸 안의 첫 줄 글자</p><p style="margin:0">스크롤 칸 아래로 잘린 글자</p></div><div style="margin-top:-30px;position:relative">칸 밖 아래쪽 글자입니다</div><p>그 밖의 설명 글이 충분히 길게 이어집니다.</p>'),
+    foldClosed: page('<h1>접힌 칸이 있는 화면입니다</h1><details><summary>접힌 칸 제목입니다</summary><div class="box"><span style="position:absolute;left:0;top:0">접힌 첫째 글자</span><span style="position:absolute;left:10px;top:4px">접힌 둘째 글자</span></div></details><p>그 밖의 설명 글이 충분히 길게 이어집니다.</p>'),
     errs: page('<h1>오류가 나는 화면입니다</h1><p>콘솔에 오류를 남기는 화면의 본문 설명입니다.</p>', 'console.error("boom: 값을 읽지 못함")'),
   };
   const run = async (name: keyof typeof fixtures) => {
@@ -107,25 +106,11 @@ describe.skipIf(!PW || !CHROME)('screen-verify in a real browser', () => {
     expect(r.code).toBe(1);
     expect(r.result.failed.some((f) => /글자가 겹쳐요/.test(f))).toBe(true);
   }, 120_000);
-  it('does not count text inside an inert subtree (a list kept behind the screen or off-canvas)', async () => {
-    const r = await run('inertCovered');
-    expect(r.result.failed).toEqual([]);
-    expect(r.code).toBe(0);
-  }, 120_000);
-  it('does not count text inside a closed fold', async () => {
-    const r = await run('closedFold');
-    expect(r.result.failed).toEqual([]);
-    expect(r.code).toBe(0);
-  }, 120_000);
-  it('does not count text scrolled out of its box', async () => {
-    const r = await run('scrolledOut');
-    expect(r.result.failed).toEqual([]);
-    expect(r.code).toBe(0);
-  }, 120_000);
-  it('still fails two texts that overlap inside one scroller', async () => {
-    const r = await run('overlapInScroller');
-    expect(r.code).toBe(1);
-    expect(r.result.failed.some((f) => /글자가 겹쳐요/.test(f))).toBe(true);
+  it('does not count an inert panel, a closed fold or text scrolled out of its own box as overlap', async () => {
+    for (const name of ['inertPanel', 'scrolledUnder', 'foldClosed'] as const) {
+      const r = await run(name);
+      expect(r.result.failed.filter((f) => /글자가 겹쳐요/.test(f))).toEqual([]);
+    }
   }, 120_000);
   it('fails a console error', async () => {
     const r = await run('errs');

@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef } from 'react';
 import type { HubStatus } from '../../shared/hub-types';
 import { HubIcon } from './HubIcons';
-import { modeDigit, modeName, modeShort, serverModeId, shownModes, STATE_LABEL, stateClass, type HubModeKey } from './modes';
+import { digitFor, modeName, modeShort, serverModeId, shownModes, STATE_LABEL, stateClass, type HubModeKey } from './modes';
 import { HUB_MODE_IDS, type HubModeId } from '../../shared/hub-types';
 import { isLive, ringStateOf, type RingState } from './hud';
 import { liveOf, useLive } from './liveRings';
@@ -53,11 +53,11 @@ export function HubRail({ mode, status, onChange, mac, only }: { mode: HubModeKe
       {shownModes().map((m, i) => {
         if (only && !only.includes(m.id)) return null;
         const on = m.id === mode;
-        const sm = m.id === 'home' || m.id === 'research' || m.id === 'design' ? null : status?.modes.find((x) => x.id === m.id) ?? null;
+        const sm = m.id === 'home' || m.id === 'research' || m.id === 'design' || m.id === 'products' ? null : status?.modes.find((x) => x.id === m.id) ?? null;
         const st = sm?.state ?? null;
         // a mode the owner put on hold (보류) reads dim, no state dot (owner, 2026-11-11)
         const held = !!sm?.paused;
-        const digit = modeDigit(i);
+        const digit = digitFor(m.id);
         const bot = (HUB_MODE_IDS as readonly string[]).includes(serverModeId(m.id)) ? serverModeId(m.id) as HubModeId : null;
         const live = liveOf(bot);
         const ring: RingState | null = bot ? ringStateOf(status?.modes.find((x) => x.id === bot), live.work, live.wait) : null;

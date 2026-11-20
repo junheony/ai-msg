@@ -277,6 +277,42 @@ export function createControls(deps: ControlsDeps) {
     await log({ action: 'approval.hold', result: 'ok', by: 'owner(telegram)', id, kind: a.kind, mode: a.mode });
   }
 
+  async function unholdFromTelegram(id: string): Promise<void> {
+    const a = await holdCard(id, false, 'owner(telegram)');
+    await log({ action: 'approval.hold', result: 'ok', by: 'owner(telegram)', id, kind: a.kind, mode: a.mode, undo: true });
+  }
+  async function rejectFromTelegram(id: string): Promise<void> {
+    const a = (await deps.approvals.list()).pending.find((x) => x.id === id);
+    if (!a) throw new JobError(404, '이미 정해졌거나 없는 요청이에요');
+    await deps.approvals.decide(id, 'rejected', '텔레그램에서 반려', 'owner(telegram)');
+    await setHeld(deps.root, [id], false, 'owner(telegram)').catch(() => undefined);
+    deps.onApprovalChange?.();
+    await log({ action: 'approval.decide', result: 'ok', by: 'owner(telegram)', id, decision: 'rejected', kind: a.kind, mode: a.mode });
+  }
+  /** 「할 일」 from Telegram: the same path as 개요 > 바로 시키기 (glance.ask). Throws JobError with the refusal reason. */
+  async function askFromTelegram(raw: string): Promise<{ mode: string; started: boolean; queued: boolean }> {
+    const text = raw.replace(/\s+/g, ' ').trim().slice(0, 500);
+    if (!text) throw new JobError(400, '시킬 일을 한 줄 적어 주세요');
+    const why = forbiddenAsk(text);
+    if (why) throw new JobError(403, `${LOCKED_LABEL} · 이 지시는 버튼으로 시킬 수 없어요 (${why})`);
+    const mode = await areaOf(text);
+    if (isLockedMode(mode)) throw new JobError(403, `${LOCKED_LABEL} · 트레이딩 일은 해당 채팅에서 시켜요`);
+    const key = `ask:${sha(text)}`;
+    const out = await once(key, () => cards.act('custom', parseCard({ key, mode, who: tabLabel(mode), text: text.slice(0, 120) }), { note: text }));
+    await log({ action: 'glance.ask', result: 'ok', by: 'owner(telegram)', mode, run: out.run?.id ?? null, job: out.jobDir ?? null, queued: out.queued ?? null, textLen: text.length, textSha: sha(text) });
+    return { mode, started: Boolean(out.run), queued: Boolean(out.queued) };
+  }
+  /** 「멈춰」 = setEnabled(false), 「다시 돌려」 = setEnabled(true). KILL is never removed here. */
+  async function loopFromTelegram(on: boolean | null): Promise<{ enabled: boolean; killed: boolean; today: number; dailyCap: number } | null> {
+    if (!deps.loop) return null;
+    if (on !== null) {
+      await deps.loop.setEnabled(on);
+      await log({ action: 'loop.switch', result: 'ok', by: 'owner(telegram)', enabled: on });
+    }
+    const st = await deps.loop.status(await deps.jobs.list());
+    return { enabled: st.enabled, killed: st.killed, today: st.today, dailyCap: st.dailyCap };
+  }
+
   async function state() {
     const [approvalsRaw, held, eng, bots, allRuns, weekly] = await Promise.all([deps.approvals.list().then(markSettled).then(humanCards), readHeld(deps.root), engines(), deps.tasks.bots(), deps.jobs.list(Number.MAX_SAFE_INTEGER).catch(() => undefined), deps.weekly ? deps.weekly().catch(() => null) : null]);
     // 루프 reads the newest 80 as before; 봇 레벨 (doneTotal) counts every finished run the server can see
@@ -523,7 +559,7 @@ export function createControls(deps: ControlsDeps) {
     json(res, 404, { error: 'not found' });
   }
 
-  return { handle, csrf, state, decideSnapshot, approveFromTelegram, holdFromTelegram };
+  return { handle, csrf, state, decideSnapshot, approveFromTelegram, holdFromTelegram, unholdFromTelegram, rejectFromTelegram, askFromTelegram, loopFromTelegram };
 }
 
 export type ControlsService = ReturnType<typeof createControls>;

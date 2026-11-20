@@ -7,6 +7,7 @@ import { consequenceOf } from '../../shared/consequence';
 import { buttonsOf, decideBucketOf } from '../../shared/decide-rule';
 import { AUTO_BY, type ApprovalItem } from '../hub/controls/approvals';
 import { approvalPayload } from './ApprovalPush';
+import { gateMessage, MSG_DIRECT, parseCommand, resolveRef, type Candidate, type TgMessage, type Verb } from './TelegramCommands';
 import { errCode, formatCard, linkFor, loadTgConfig, type TgConfig } from './TelegramTopics';
 
 /**
@@ -47,7 +48,7 @@ interface Store { v: 1; rows: Record<string, MirrorRow>; digestAt?: number }
 export interface DecideSnapshot { pending: ApprovalItem[]; decided: ApprovalItem[]; held: Record<string, { at: string }> }
 export interface TgResult { ok: boolean; status: number; result?: { message_id?: number } & Record<string, unknown>; description?: string }
 export type TgCall = (bot: Bot, method: 'sendMessage' | 'editMessageText' | 'answerCallbackQuery' | 'getUpdates', body: Record<string, unknown>) => Promise<TgResult>;
-export interface CallbackQuery { id: string; from?: { id?: number | string }; data?: string }
+export interface CallbackQuery { id: string; from?: { id?: number | string }; data?: string; message?: { chat?: { id?: number | string }; message_thread_id?: number } }
 
 export interface SyncIssue { id: string; title: string; why: string }
 /** 개요 「텔레와 같음 n/m」: m = 정하실 일 (the 개요's own list), n = those whose Telegram card shows them open, now. */
@@ -128,8 +129,10 @@ export function render(o: { id: string; item?: ApprovalItem; target: { state: Mi
   const can = o.buttons && o.item && buttonsOf(o.item, share) === 'decide';
   const key = keyOfId(o.id);
   let rows: unknown[][];
-  if (o.target.state === 'open') rows = can ? [[{ text: '승인', callback_data: `msg:ok:${key}` }, { text: '보류', callback_data: `msg:hold:${key}` }], [open]] : [[open]];
-  else if (o.target.state === 'held') rows = can ? [[{ text: '승인', callback_data: `msg:ok:${key}` }], [open]] : [[open]];
+  const ok = { text: '승인', callback_data: `msg:ok:${key}` };
+  const no = { text: '반려', callback_data: `msg:no:${key}` };
+  if (o.target.state === 'open') rows = can ? [[ok, no, { text: '보류', callback_data: `msg:hold:${key}` }], [open]] : [[open]];
+  else if (o.target.state === 'held') rows = can ? [[ok, no], [open]] : [[open]];
   else rows = [];
   return { text, markup: { inline_keyboard: rows } };
 }
@@ -194,12 +197,20 @@ export class TelegramDecideSync {
   private timer: ReturnType<typeof setInterval> | null = null;
   private polling = false;
   private offset = 0;
+  /** Card ids of the last 「상태」 list: 「승인 2」 means that list's second line. */
+  private lastList: string[] = [];
+  private hintAt = 0;
 
   constructor(private readonly o: {
     snapshot: () => Promise<DecideSnapshot>;
     /** 승인 from Telegram: the same path the 개요 uses (a held merge releases the hold), recorded as owner(telegram). */
     approve: (id: string) => Promise<void>;
     hold: (id: string) => Promise<void>;
+    /** 반려 / 보류 풀기 / 할 일 / 루프: absent = that text command answers 「MSG에서 직접」. All recorded as owner(telegram). */
+    reject?: (id: string) => Promise<void>;
+    unhold?: (id: string) => Promise<void>;
+    ask?: (text: string) => Promise<{ mode: string; started: boolean; queued: boolean }>;
+    loop?: (on: boolean | null) => Promise<{ enabled: boolean; killed: boolean; today: number; dailyCap: number } | null>;
     mapFile: string;
     baseUrl: string;
     /** `telegram-topics.jsonl`: what went to 6344 before this map existed (no message_id there), and every send/edit after. */
@@ -377,12 +388,14 @@ export class TelegramDecideSync {
    * A button press. Not the owner → a popup only, nothing changes. Otherwise the card must still be open (or 보류) and
    * not an owner-only risk; the result goes to the 승인함 first, then the same message is edited by tick().
    */
-  async onCallback(cb: CallbackQuery): Promise<'ignored' | 'refused' | 'approved' | 'held' | 'stale'> {
+  async onCallback(cb: CallbackQuery): Promise<'ignored' | 'refused' | 'approved' | 'rejected' | 'held' | 'stale'> {
     const cfg = this.cfg();
     const call = this.api();
     const answer = (text: string, alert = false) => call('button', 'answerCallbackQuery', { callback_query_id: cb.id, text, show_alert: alert }).catch(() => undefined);
     if (!cfg.ownerId || String(cb.from?.id ?? '') !== cfg.ownerId) { await answer('오너만 누를 수 있어요. 아무것도 바뀌지 않았어요.', true); return 'ignored'; }
-    const m = /^msg:(ok|hold):([0-9a-f]{12})$/.exec(cb.data ?? '');
+    // a press on a message outside the Agentic chat / 정하실 일 thread is ignored too (the owner's id alone is not enough)
+    if (cb.message && (String(cb.message.chat?.id ?? '') !== String(cfg.tg?.chatId ?? '') || (cb.message.message_thread_id !== undefined && cb.message.message_thread_id !== cfg.tg?.threads.decisions))) { await answer('이 토픽의 카드만 누를 수 있어요'); return 'ignored'; }
+    const m = /^msg:(ok|no|hold):([0-9a-f]{12})$/.exec(cb.data ?? '');
     const store = await this.load();
     const row = m ? Object.values(store.rows).find((r) => r.key === m[2]) : undefined;
     if (!m || !row) { await answer('이 카드는 MSG에서 열어 주세요'); return 'stale'; }
@@ -391,17 +404,106 @@ export class TelegramDecideSync {
     if (t.state !== 'open' && t.state !== 'held') { await answer(`이미 정리됐어요 · ${headLine(t) ?? ''}`); await this.tick(); return 'stale'; }
     if (!t.item || buttonsOf(t.item, decideBucketOf(t.item, {}).share) !== 'decide') { await answer('이 일은 MSG에서 직접 정해 주세요', true); return 'refused'; }
     try {
-      if (m[1] === 'ok') await this.o.approve(row.id); else await this.o.hold(row.id);
+      if (m[1] === 'ok') await this.o.approve(row.id);
+      else if (m[1] === 'no') { if (!this.o.reject) { await answer('이 일은 MSG에서 직접 정해 주세요', true); return 'refused'; } await this.o.reject(row.id); } else await this.o.hold(row.id);
     } catch (err) {
       await answer(`처리하지 못했어요 · ${err instanceof Error ? err.message.slice(0, 80) : ''}`, true);
       return 'refused';
     }
-    await answer(m[1] === 'ok' ? '승인했어요' : '보류했어요');
+    await answer(m[1] === 'ok' ? '승인했어요' : m[1] === 'no' ? '반려했어요' : '보류했어요');
     await this.tick();
-    return m[1] === 'ok' ? 'approved' : 'held';
+    return m[1] === 'ok' ? 'approved' : m[1] === 'no' ? 'rejected' : 'held';
   }
 
-  /** Long-polls MSG's own button bot for callback_query only. Never started for the shared bot (NEXUS reads its updates). */
+  /** The decide list as the owner sees it: 열린 것 first, then 보류 — one order for 「상태」 and for numbers. */
+  private async decideList(snap: DecideSnapshot): Promise<{ c: Candidate; held: boolean; item: ApprovalItem }[]> {
+    const store = await this.load();
+    const out: { c: Candidate; held: boolean; item: ApprovalItem }[] = [];
+    for (const want of ['owner', 'held'] as const) {
+      for (const a of [...snap.pending].sort((x, y) => x.createdAt.localeCompare(y.createdAt))) {
+        if (decideBucketOf(a, snap.held).bucket !== want) continue;
+        out.push({ c: { id: a.id, title: approvalPayload(a).title.replace(/\s+/g, ' ').slice(0, 60), key: store.rows[a.id]?.key ?? keyOfId(a.id) }, held: want === 'held', item: a });
+      }
+    }
+    return out;
+  }
+
+  private async say(cfg: SyncConfig, text: string): Promise<void> {
+    if (!cfg.tg) return;
+    await this.api()('button', 'sendMessage', { chat_id: cfg.tg.chatId, message_thread_id: cfg.tg.threads.decisions, text, parse_mode: 'HTML', disable_web_page_preview: true }).catch(() => undefined);
+  }
+
+  /**
+   * A text message to MSG's own bot. Only the owner's id, in the Agentic chat's 정하실 일 thread, runs anything
+   * (TelegramCommands.gateMessage); the owner in another thread gets one short hint at most every ten minutes.
+   */
+  async onMessage(m: TgMessage): Promise<'ignored' | 'hint' | 'replied'> {
+    const cfg = this.cfg();
+    if (!cfg.tg || !cfg.buttonToken) return 'ignored';
+    const gate = gateMessage(m, { ownerId: cfg.ownerId, chatId: String(cfg.tg.chatId), thread: cfg.tg.threads.decisions });
+    if (gate === 'ignore') return 'ignored';
+    if (gate === 'wrong-topic') {
+      if (this.now() - this.hintAt < 600_000) return 'ignored';
+      this.hintAt = this.now();
+      await this.api()('button', 'sendMessage', { chat_id: cfg.tg.chatId, ...(typeof m.message_thread_id === 'number' ? { message_thread_id: m.message_thread_id } : {}), text: '이 토픽의 오너만 시킬 수 있어요. 명령은 🙋 MSG 정하실 일 토픽에서 보내 주세요.' }).catch(() => undefined);
+      return 'hint';
+    }
+    const cmd = parseCommand(m.text ?? '');
+    if (cmd.kind === 'unknown') return 'ignored';
+    const reply = async (t: string) => { await this.say(cfg, t); return 'replied' as const; };
+    if (cmd.kind === 'refuse') return reply(esc(cmd.why));
+    try {
+      if (cmd.kind === 'loop') {
+        if (!this.o.loop) return reply(esc(MSG_DIRECT));
+        const st = await this.o.loop(cmd.on);
+        if (!st) return reply('루프가 설정되지 않았어요');
+        if (!cmd.on) return reply('⏸ 루프를 멈췄어요 (일시 정지). 「다시 돌려」로 켜요');
+        return reply(st.killed ? '▶ 루프를 켰어요. 다만 KILL이 남아 있어 MSG에서 해제해야 해요' : '▶ 루프를 다시 켰어요');
+      }
+      if (cmd.kind === 'ask') {
+        if (!this.o.ask) return reply(esc(MSG_DIRECT));
+        try {
+          const r = await this.o.ask(cmd.text);
+          return reply(`📝 접수했어요 · ${esc(r.mode)} 탭 · ${r.started ? '바로 시작' : r.queued ? '정하실 일로 올림' : '기록'}`);
+        } catch (err) { return reply(`받지 못했어요 · ${esc(err instanceof Error ? err.message.slice(0, 120) : '')}`); }
+      }
+      const snap = await this.o.snapshot();
+      const list = await this.decideList(snap);
+      if (cmd.kind === 'status') {
+        const st = this.o.loop ? await this.o.loop(null).catch(() => null) : null;
+        this.lastList = list.map((x) => x.c.id);
+        const head = st ? `루프 ${st.enabled ? '켜짐' : '꺼짐'}${st.killed ? ' (KILL)' : ''} · 오늘 ${st.today}/${st.dailyCap}` : '루프 상태를 모르겠어요';
+        const lines = list.map((x, i) => `${i + 1}. ${x.held ? '⏸ ' : ''}${esc(x.c.title)}`);
+        return reply([head, lines.length ? `정하실 일 ${list.length}건` : '정하실 일 없음', ...lines, ...(lines.length ? ['「승인 1」 「반려 2」 「다시 3」(보류 풀기)'] : [])].join('\n'));
+      }
+      return await this.decideBy(cmd.verb, cmd.ref, list, reply);
+    } catch (err) { return reply(`처리하지 못했어요 · ${esc(err instanceof Error ? err.message.slice(0, 80) : '')}`); }
+  }
+
+  private async decideBy(verb: Verb, ref: string, list: { c: Candidate; held: boolean; item: ApprovalItem }[], reply: (t: string) => Promise<'replied'>): Promise<'replied'> {
+    // 「다시」 only reopens 보류. A number is a place in the last 「상태」 list and keeps that place when a card leaves
+    // (a stale 「반려 1」 must never land on whatever moved up); with no 「상태」 yet it counts the current list.
+    const pool = verb === 'again' ? list.filter((x) => x.held) : list;
+    let r: ReturnType<typeof resolveRef>;
+    if (/^#?\d{1,3}$/.test(ref) && this.lastList.length) {
+      const id = this.lastList[Number(ref.replace('#', '')) - 1];
+      r = id ? { ok: true, id } : { ok: false, why: 'none', candidates: [] };
+    } else r = resolveRef(ref, pool.map((x) => x.c));
+    if (!r.ok) {
+      if (r.why === 'ambiguous') return reply(`어느 것인지 모르겠어요. 번호나 더 긴 이름으로 다시 보내 주세요\n${r.candidates.map((c) => `· ${esc(c.title)} (${c.key.slice(0, 6)})`).join('\n')}`);
+      return reply('그런 정하실 일을 찾지 못했어요. 「상태」로 목록을 보세요');
+    }
+    const hit = list.find((x) => x.c.id === r.id);
+    if (!hit) return reply('이미 정해졌거나 없는 일이에요');
+    if (verb === 'again' && !hit.held) return reply('보류된 일만 다시 열 수 있어요');
+    if (buttonsOf(hit.item, decideBucketOf(hit.item, {}).share) !== 'decide') return reply(esc(`「${hit.c.title}」 — ${MSG_DIRECT}`));
+    if (verb === 'ok') await this.o.approve(hit.c.id);
+    else if (verb === 'no') { if (!this.o.reject) return reply(esc(MSG_DIRECT)); await this.o.reject(hit.c.id); } else { if (!this.o.unhold) return reply(esc(MSG_DIRECT)); await this.o.unhold(hit.c.id); }
+    await this.tick();
+    return reply(`${verb === 'ok' ? '✅ 승인했어요' : verb === 'no' ? '❌ 반려했어요' : '↩ 보류를 풀었어요'} · ${esc(hit.c.title)}`);
+  }
+
+  /** Long-polls MSG's own button bot for callback_query and message. Never started for the shared bot (NEXUS reads its updates). */
   private async poll(): Promise<void> {
     if (this.polling) return;
     this.polling = true;
@@ -409,11 +511,13 @@ export class TelegramDecideSync {
       while (this.timer) {
         const cfg = this.cfg();
         if (!cfg.buttonToken || !cfg.ownerId) { await new Promise((res) => setTimeout(res, 60_000)); continue; }
-        const res = await this.api()('button', 'getUpdates', { offset: this.offset, timeout: 25, allowed_updates: ['callback_query'] });
+        const res = await this.api()('button', 'getUpdates', { offset: this.offset, timeout: 25, allowed_updates: ['callback_query', 'message'] });
         if (!res.ok) { await new Promise((r) => setTimeout(r, 5_000)); continue; }
-        const list = (res.result as unknown as { update_id: number; callback_query?: CallbackQuery }[] | undefined) ?? [];
+        const list = (res.result as unknown as { update_id: number; callback_query?: CallbackQuery; message?: TgMessage }[] | undefined) ?? [];
         for (const u of Array.isArray(list) ? list : []) {
-          this.offset = Math.max(this.offset, u.update_id + 1);
+          if (u.update_id < this.offset) continue;
+          this.offset = u.update_id + 1;
+          if (u.message) await this.onMessage(u.message).catch(() => undefined);
           if (u.callback_query) await this.onCallback(u.callback_query).catch(() => undefined);
         }
       }

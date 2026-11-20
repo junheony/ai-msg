@@ -42,6 +42,10 @@ async function setup() {
     snapshot: () => controls.decideSnapshot(),
     approve: (id) => controls.approveFromTelegram(id),
     hold: (id) => controls.holdFromTelegram(id),
+    reject: (id) => controls.rejectFromTelegram(id),
+    unhold: (id) => controls.unholdFromTelegram(id),
+    ask: (text) => controls.askFromTelegram(text),
+    loop: (on) => controls.loopFromTelegram(on),
     mapFile: path.join(home, 'map.json'),
     baseUrl: 'https://msg.example',
     config: () => ({ tg: { token: 'shared', chatId: '-100', threads: { decisions: 6344, ops: 1 } }, buttonToken: 'button', ownerId: OWNER }),
@@ -86,5 +90,92 @@ describe('텔레 버튼 → 승인함 → 같은 메시지 수정 (실제 승인
     expect(edits.map((e) => e.body.message_id)).toEqual([rows.c2!.messageId]);
     expect(String(edits[0]!.body.text)).toMatch(/^<b>⏸ 보류 /);
     expect(calls.filter((c) => c.method === 'sendMessage')).toHaveLength(2);
+  });
+
+  it('owner 반려 button: decided/ gets rejected by owner(telegram), the same message is edited with ❌', async () => {
+    const { sync, calls } = await setup();
+    await sync.tick();
+    const rows = await rowsOf();
+    expect(await sync.onCallback({ id: 'q3', from: { id: Number(OWNER) }, data: `msg:no:${rows.c1!.key}` })).toBe('rejected');
+    const decided = JSON.parse(await fs.readFile(path.join(root, 'approvals', 'decided', 'c1.json'), 'utf8')) as { decision: { status: string } };
+    expect(decided.decision.status).toBe('rejected');
+    expect(JSON.stringify(decided)).toContain('owner(telegram)');
+    const edits = calls.filter((c) => c.method === 'editMessageText');
+    expect(edits.map((e) => e.body.message_id)).toEqual([rows.c1!.messageId]);
+    expect(String(edits[0]!.body.text)).toMatch(/^<b>❌ 거절됨 /);
+  });
+
+  const msg = (text: string, over: Record<string, unknown> = {}) => ({ message_id: 1, text, from: { id: Number(OWNER) }, chat: { id: -100 }, message_thread_id: 6344, ...over });
+  const says = (calls: { method: string; body: Record<string, unknown> }[]) => calls.filter((c) => c.method === 'sendMessage').slice(2).map((c) => String(c.body.text));
+
+  it('text 승인 / 반려 change the real 승인함 and edit the same messages; 상태 numbers them', async () => {
+    const { sync, calls } = await setup();
+    await sync.tick();
+    const rows = await rowsOf();
+    expect(await sync.onMessage(msg('상태'))).toBe('replied');
+    expect(says(calls)[0]).toMatch(/정하실 일 2건\n1\. .*\n2\. /);
+    expect(says(calls)[0]).not.toContain('c1');
+    expect(await sync.onMessage(msg('승인 1'))).toBe('replied');
+    expect(await sync.onMessage(msg('반려 1'))).toBe('replied'); // 번호는 바로 전 「상태」 목록: 1 = c1 (already gone) → 이미 정해짐
+    const d1 = JSON.parse(await fs.readFile(path.join(root, 'approvals', 'decided', 'c1.json'), 'utf8')) as { decision: { status: string } };
+    expect(d1.decision.status).toBe('approved');
+    expect(says(calls).some((t) => t.includes('이미 정해졌거나'))).toBe(true);
+    expect(await sync.onMessage(msg('반려 2'))).toBe('replied');
+    const d2 = JSON.parse(await fs.readFile(path.join(root, 'approvals', 'decided', 'c2.json'), 'utf8')) as { decision: { status: string } };
+    expect(d2.decision.status).toBe('rejected');
+    const edits = calls.filter((c) => c.method === 'editMessageText');
+    expect(edits.map((e) => e.body.message_id).sort()).toEqual([rows.c1!.messageId, rows.c2!.messageId].sort());
+    expect(calls.filter((c) => c.method === 'sendMessage' && c.body.reply_markup)).toHaveLength(2); // only the two cards had buttons
+  });
+
+  it('an ambiguous title runs nothing and asks which; 다시 reopens a 보류', async () => {
+    const { sync, calls } = await setup();
+    await sync.tick();
+    await sync.onMessage(msg('승인 로그인'));
+    expect(says(calls)[0]).toContain('어느 것인지');
+    await expect(fs.access(path.join(root, 'approvals', 'pending', 'c1.json'))).resolves.toBeUndefined();
+    const rows = await rowsOf();
+    await sync.onCallback({ id: 'q4', from: { id: Number(OWNER) }, data: `msg:hold:${rows.c2!.key}` });
+    await sync.onMessage(msg('다시 ' + rows.c2!.key));
+    const held = JSON.parse(await fs.readFile(path.join(root, 'approvals-held.json'), 'utf8')) as { held: Record<string, unknown> };
+    expect(held.held.c2).toBeUndefined();
+  });
+
+  it('not the owner / another thread / a bot: nothing changes; the owner elsewhere gets one hint', async () => {
+    const { sync, calls } = await setup();
+    await sync.tick();
+    expect(await sync.onMessage(msg('승인 1', { from: { id: 222 } }))).toBe('ignored');
+    expect(await sync.onMessage(msg('승인 1', { from: { id: Number(OWNER), is_bot: true } }))).toBe('ignored');
+    expect(await sync.onMessage(msg('승인 1', { message_thread_id: 6345 }))).toBe('hint');
+    expect(await sync.onMessage(msg('승인 1', { message_thread_id: 6345 }))).toBe('ignored'); // no spam
+    expect(says(calls)).toHaveLength(1);
+    await fs.access(path.join(root, 'approvals', 'pending', 'c1.json'));
+    await fs.access(path.join(root, 'approvals', 'pending', 'c2.json'));
+  });
+
+  it('trading words and 위험 카드 are answered 「MSG에서 직접」 and do nothing', async () => {
+    const { sync, calls } = await setup();
+    await fs.writeFile(path.join(root, 'approvals', 'pending', 'risk.json'), JSON.stringify({ id: 'risk', from: 'bot', mode: 'msg', kind: 'generic', title: 'Binance API key rotate', humanTitle: 'API 키 교체', detail: 'real money live trading', createdAt: new Date(Date.now() - 120_000).toISOString() }));
+    await sync.tick();
+    await sync.onMessage(msg('할 일 BTC 매수해줘'));
+    expect(says(calls).pop()).toContain('MSG에서 직접 정해 주세요');
+    const rows = await rowsOf();
+    const key = rows.risk?.key;
+    if (key) expect(await sync.onCallback({ id: 'q5', from: { id: Number(OWNER) }, data: `msg:ok:${key}` })).toBe('refused');
+    await sync.onMessage(msg('승인 Binance'));
+    await fs.access(path.join(root, 'approvals', 'pending', 'risk.json'));
+  });
+
+  it('a button press from a non-owner, or on a message of another chat / thread, changes nothing', async () => {
+    const { sync } = await setup();
+    await sync.tick();
+    const rows = await rowsOf();
+    const data = `msg:ok:${rows.c1!.key}`;
+    expect(await sync.onCallback({ id: 'x1', from: { id: 222 }, data })).toBe('ignored');
+    expect(await sync.onCallback({ id: 'x2', from: { id: Number(OWNER) }, data, message: { chat: { id: -999 }, message_thread_id: 6344 } })).toBe('ignored');
+    expect(await sync.onCallback({ id: 'x3', from: { id: Number(OWNER) }, data, message: { chat: { id: -100 }, message_thread_id: 6345 } })).toBe('ignored');
+    expect(await sync.onMessage(msg('승인 1', { chat: { id: -999 } }))).toBe('ignored');
+    await fs.access(path.join(root, 'approvals', 'pending', 'c1.json'));
+    expect(await sync.onCallback({ id: 'x4', from: { id: Number(OWNER) }, data, message: { chat: { id: -100 }, message_thread_id: 6344 } })).toBe('approved');
   });
 });

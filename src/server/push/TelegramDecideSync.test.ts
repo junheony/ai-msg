@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ApprovalItem } from '../hub/controls/approvals';
-import { render, TelegramDecideSync, type DecideSnapshot, type SyncConfig, type TgCall } from './TelegramDecideSync';
+import { loadSyncConfig, render, TelegramDecideSync, type DecideSnapshot, type SyncConfig, type TgCall } from './TelegramDecideSync';
 
 const T = Date.parse('2026-11-15T14:00:00Z');
 const OWNER = '111';
@@ -197,6 +197,18 @@ describe('정하실 일 ↔ 텔레 6344 거울', () => {
       expect(tg.calls[0]!.bot).toBe('shared');
       expect((tg.calls[0]!.body.reply_markup as { inline_keyboard: unknown[][] }).inline_keyboard).toEqual([[{ text: 'MSG에서 열기', url: expect.any(String) }]]);
       expect(tg.calls.some((c) => c.method === 'getUpdates')).toBe(false);
+    });
+
+    it('start() with no button bot (or one equal to the shared token) never calls getUpdates; a message is ignored', async () => {
+      const tg = fakeTg();
+      const s = sync(() => ({ pending: [login('c1')], decided: [], held: {} }), tg, { buttons: false });
+      s.start();
+      await new Promise((r) => setTimeout(r, 50));
+      s.stop();
+      expect(tg.calls.some((c) => c.method === 'getUpdates')).toBe(false);
+      expect(await s.onMessage({ text: '승인 1', from: { id: Number(OWNER) }, chat: { id: -100 }, message_thread_id: 6344 })).toBe('ignored');
+      expect(tg.calls.some((c) => c.method === 'sendMessage' && c.body.text === undefined)).toBe(false);
+      expect(loadSyncConfig({ MSG_TG_BOT_TOKEN: 'same', MSG_TG_CHAT_ID: '-100', MSG_TG_BUTTON_BOT_TOKEN: 'same' }, '/nonexistent').buttonToken).toBeNull();
     });
   });
 });

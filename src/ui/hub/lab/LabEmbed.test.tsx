@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { HUB_MODE_KEY, HUB_MODES, isHubModeKey, modeAt, modeDigit, readHubMode, resolveHubMode } from '../modes';
+import { digitFor, HUB_MODE_KEY, HUB_MODES, isHubModeKey, modeAt, modeDigit, readHubMode, resolveHubMode } from '../modes';
 import { labPathOf, labSegFromHash, labSegOfPath, TRADING_LAB_TABS } from '../tradingViews';
 import { HubRail } from '../HubRail';
 import { LAB_PROBE_OK_MS, LabEmbed, probeLab, type LabProbe } from './LabEmbed';
@@ -14,9 +14,11 @@ const settle = () => act(async () => { await Promise.resolve(); await Promise.re
 
 describe('연구소 is a view of the Trading room, not a rail entry', () => {
   it('is gone from the rail; the entries before it keep their place and digit', () => {
-    expect(HUB_MODES.map((m) => m.id)).toEqual(['home', 'msg', 'nexus', 'trading', 'video', 'game', 'ops', 'updown', 'quant', 'x', 'telegram', 'blog', 'artist', 'stable', 'research', 'design']);
-    expect(HUB_MODES.map((_, i) => modeDigit(i))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 0, null, null, null, null, null, null]);
-    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(modeAt)).toEqual(HUB_MODES.slice(0, 10).map((m) => m.id));
+    expect(HUB_MODES.map((m) => m.id)).toEqual(['home', 'msg', 'nexus', 'trading', 'video', 'game', 'products', 'ops', 'updown', 'quant', 'x', 'telegram', 'blog', 'artist', 'stable', 'research', 'design']);
+    expect(HUB_MODES.map((m) => digitFor(m.id))).toEqual([1, 2, 3, 4, 5, 6, null, 7, 8, 9, 0, null, null, null, null, null, null]);
+    // 라이브 프로덕트 (11-21) takes no digit, so ⌘7 … ⌘0 keep opening OPS, UPDOWN, QUANT, X
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(modeAt)).toEqual(HUB_MODES.filter((m) => m.id !== 'products').slice(0, 10).map((m) => m.id));
+    expect(modeDigit(9)).toBe(0);
     expect(isHubModeKey('lab')).toBe(false);
   });
   it('the old key (a link `?hub=lab`, a kept choice) opens the Trading room on the 연구소 view', () => {

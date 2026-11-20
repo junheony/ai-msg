@@ -47,7 +47,9 @@ export const COLLECT_PAGE = `(() => {
   };
   const visible = (el) => {
     const cs = getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
+    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0 || el.closest('[inert]')) return false;
+    const fold = el.parentElement && el.parentElement.closest('details');
+    if (fold && !fold.open && !el.closest('summary')) return false;
     const r = el.getBoundingClientRect();
     return r.width > 1 && r.height > 1;
   };
@@ -58,7 +60,15 @@ export const COLLECT_PAGE = `(() => {
     }
     return false;
   };
-  const all = Array.from(document.body.querySelectorAll('*')).filter((el) => !/^(SCRIPT|STYLE|NOSCRIPT|SVG|PATH|BR)$/i.test(el.tagName) && !el.closest('svg') && !el.closest('[inert]') && visible(el) && (!el.checkVisibility || el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })));
+  const clipped = (el, q) => {
+    let l = Math.max(q.left, 0), t = Math.max(q.top, 0), r = Math.min(q.right, vw), b = Math.min(q.bottom, window.innerHeight);
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (/(auto|scroll|hidden|clip)/.test(cs.overflowX + cs.overflowY)) { const c = p.getBoundingClientRect(); l = Math.max(l, c.left); t = Math.max(t, c.top); r = Math.min(r, c.right); b = Math.min(b, c.bottom); }
+    }
+    return { left: l, top: t, right: r, bottom: b, width: r - l, height: b - t };
+  };
+  const all = Array.from(document.body.querySelectorAll('*')).filter((el) => !/^(SCRIPT|STYLE|NOSCRIPT|SVG|PATH|BR)$/i.test(el.tagName) && !el.closest('svg') && visible(el));
   const sticksOut = [];
   for (const el of all) {
     const r = el.getBoundingClientRect();
@@ -72,23 +82,11 @@ export const COLLECT_PAGE = `(() => {
     if (!own) continue;
     const range = document.createRange();
     range.selectNodeContents(el);
-    const rects = Array.from(range.getClientRects()).filter((q) => q.width > 1 && q.height > 1);
+    const rects = Array.from(range.getClientRects()).map((q) => clipped(el, q)).filter((q) => q.width > 1 && q.height > 1);
     if (!rects.length) continue;
     boxes.push({ el, rects });
   }
   const overlaps = [];
-  // scrolled or cut off by a box that does not also hold the other text: the overlap is not on the screen
-  const clippedAway = (el, other, p, q) => {
-    const x = (Math.max(p.left, q.left) + Math.min(p.right, q.right)) / 2, y = (Math.max(p.top, q.top) + Math.min(p.bottom, q.bottom)) / 2;
-    for (let c = el.parentElement; c && c !== document.body; c = c.parentElement) {
-      if (c.contains(other)) return false;
-      const cs = getComputedStyle(c);
-      if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
-      const r = c.getBoundingClientRect();
-      if (x < r.left || x > r.right || y < r.top || y > r.bottom) return true;
-    }
-    return false;
-  };
   const inter = (p, q) => Math.max(0, Math.min(p.right, q.right) - Math.max(p.left, q.left)) * Math.max(0, Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top));
   outer: for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
@@ -99,7 +97,7 @@ export const COLLECT_PAGE = `(() => {
         const small = Math.min(p.width * p.height, q.width * q.height);
         // 4px of slack in both directions: line boxes of stacked lines touch by a pixel or two
         const w = Math.min(p.right, q.right) - Math.max(p.left, q.left), h = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top);
-        if (w > 4 && h > 4 && area > small * 0.2 && !clippedAway(a.el, b.el, p, q) && !clippedAway(b.el, a.el, q, p)) { overlaps.push({ a: label(a.el), b: label(b.el), area: Math.round(area) }); continue outer; }
+        if (w > 4 && h > 4 && area > small * 0.2) { overlaps.push({ a: label(a.el), b: label(b.el), area: Math.round(area) }); continue outer; }
       }
       if (overlaps.length >= 8) break outer;
     }

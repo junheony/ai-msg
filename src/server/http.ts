@@ -40,6 +40,7 @@ import { HUB_PROXY_PREFIX, HUB_PROXY_TARGETS, proxyHubRequest, type ProxyTarget 
 import { BLOG_PREFIX, serveBlog, type BlogService } from './hub/blog';
 import { ARTIST_PREFIX, serveArtist, type ArtistService } from './hub/artist';
 import { STABLE_PREFIX, serveStable, type StableService } from './hub/stable';
+import { PRODUCTS_PREFIX, serveProducts, type ProductsService } from './hub/products';
 import { DESIGN_REFS_PREFIX, serveDesignRefs, type DesignRefsService } from './hub/designRefs';
 import { RESEARCH_PREFIX, serveResearch, type ResearchService } from './hub/research';
 import { ORG_ACT_PATH, ORG_PREFIX, serveOrg, serveOrgAct, type OrgActDeps, type OrgService } from './hub/org';
@@ -123,6 +124,8 @@ export type HttpDeps = {
   artist?: ArtistService;
   /** 스테이블 후원: `GET /api/hub/stable`, read from the wiki and the loop state on every request. Absent = 404. */
   stable?: StableService;
+  /** 라이브 프로덕트: `GET /api/hub/products`, read from ~/wiki/products and a health GET per product on every request. Absent = 404. */
+  products?: ProductsService;
   /** 개요 운영 고리: `GET /api/hub/org`, the org loop's own state files (read-only). Absent = 404. */
   org?: OrgService;
   /**
@@ -1071,6 +1074,11 @@ export function createRequestHandler(deps: HttpDeps) {
         if (url.pathname === STABLE_PREFIX) {
           if (!deps.stable) { json(res, 404, { error: 'not found' }); return; }
           await serveStable(deps.stable, req.method, res);
+          return;
+        }
+        if (url.pathname === PRODUCTS_PREFIX) {
+          if (!deps.products) { json(res, 404, { error: 'not found' }); return; }
+          await serveProducts(deps.products, req.method, res);
           return;
         }
         if (url.pathname === RESEARCH_PREFIX) {
