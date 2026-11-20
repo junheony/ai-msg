@@ -48,7 +48,7 @@ interface Store { v: 1; rows: Record<string, MirrorRow>; digestAt?: number }
 export interface DecideSnapshot { pending: ApprovalItem[]; decided: ApprovalItem[]; held: Record<string, { at: string }> }
 export interface TgResult { ok: boolean; status: number; result?: { message_id?: number } & Record<string, unknown>; description?: string }
 export type TgCall = (bot: Bot, method: 'sendMessage' | 'editMessageText' | 'answerCallbackQuery' | 'getUpdates', body: Record<string, unknown>) => Promise<TgResult>;
-export interface CallbackQuery { id: string; from?: { id?: number | string }; data?: string }
+export interface CallbackQuery { id: string; from?: { id?: number | string }; data?: string; message?: { chat?: { id?: number | string }; message_thread_id?: number } }
 
 export interface SyncIssue { id: string; title: string; why: string }
 /** 개요 「텔레와 같음 n/m」: m = 정하실 일 (the 개요's own list), n = those whose Telegram card shows them open, now. */
@@ -393,6 +393,8 @@ export class TelegramDecideSync {
     const call = this.api();
     const answer = (text: string, alert = false) => call('button', 'answerCallbackQuery', { callback_query_id: cb.id, text, show_alert: alert }).catch(() => undefined);
     if (!cfg.ownerId || String(cb.from?.id ?? '') !== cfg.ownerId) { await answer('오너만 누를 수 있어요. 아무것도 바뀌지 않았어요.', true); return 'ignored'; }
+    // a press on a message outside the Agentic chat / 정하실 일 thread is ignored too (the owner's id alone is not enough)
+    if (cb.message && (String(cb.message.chat?.id ?? '') !== String(cfg.tg?.chatId ?? '') || (cb.message.message_thread_id !== undefined && cb.message.message_thread_id !== cfg.tg?.threads.decisions))) { await answer('이 토픽의 카드만 누를 수 있어요'); return 'ignored'; }
     const m = /^msg:(ok|no|hold):([0-9a-f]{12})$/.exec(cb.data ?? '');
     const store = await this.load();
     const row = m ? Object.values(store.rows).find((r) => r.key === m[2]) : undefined;

@@ -165,4 +165,17 @@ describe('텔레 버튼 → 승인함 → 같은 메시지 수정 (실제 승인
     await sync.onMessage(msg('승인 Binance'));
     await fs.access(path.join(root, 'approvals', 'pending', 'risk.json'));
   });
+
+  it('a button press from a non-owner, or on a message of another chat / thread, changes nothing', async () => {
+    const { sync } = await setup();
+    await sync.tick();
+    const rows = await rowsOf();
+    const data = `msg:ok:${rows.c1!.key}`;
+    expect(await sync.onCallback({ id: 'x1', from: { id: 222 }, data })).toBe('ignored');
+    expect(await sync.onCallback({ id: 'x2', from: { id: Number(OWNER) }, data, message: { chat: { id: -999 }, message_thread_id: 6344 } })).toBe('ignored');
+    expect(await sync.onCallback({ id: 'x3', from: { id: Number(OWNER) }, data, message: { chat: { id: -100 }, message_thread_id: 6345 } })).toBe('ignored');
+    expect(await sync.onMessage(msg('승인 1', { chat: { id: -999 } }))).toBe('ignored');
+    await fs.access(path.join(root, 'approvals', 'pending', 'c1.json'));
+    expect(await sync.onCallback({ id: 'x4', from: { id: Number(OWNER) }, data, message: { chat: { id: -100 }, message_thread_id: 6344 } })).toBe('approved');
+  });
 });
