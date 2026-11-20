@@ -2,9 +2,11 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { GOAL_ALIVE, GOAL_DAILY_CAP, GOAL_PER_TAB_DAY, LOOP_DEFAULTS, parseConfig } from './loop';
+import { goalOrder, GOAL_ALIVE, GOAL_DAILY_CAP, GOAL_PER_TAB_DAY, LOOP_DEFAULTS, parseConfig } from './loop';
 import { GOAL_PRIORITY, GOAL_TABS, LOOP_SKIP_TABS, goalRank, loopTodo, parseGoal, readGoals, goalWorkBrief, UI_EVIDENCE_RULE, type GoalGap } from './goals';
-import { floorOf, uiEvidenceGap, type VerifyFacts } from './verify';
+import { floorOf, tabOfRun, uiEvidenceGap, rulesVerdict, type VerifyFacts } from './verify';
+import { tabCoverageLines } from './report-line';
+import { serverTabKey } from '../../../shared/tab-key';
 import { tabName } from './tabnext';
 import { HUB_MODES, serverModeId } from '../../../ui/hub/modes';
 
@@ -81,5 +83,52 @@ describe('라이브 증거 없이는 화면 항목이 통과하지 못한다', (
     expect(b('quant')).toContain('~/quant-status');
     expect(b('artist')).toContain('오너 몫');
     expect(b('yapping')).toContain('Telegram');
+  });
+});
+
+describe('명시 탭 키 · 판정 불가 · 회전 · 탭별 줄', () => {
+  it('a run belongs to its goal root or mode, never to its name', () => {
+    expect(tabOfRun({ loop: { root: 'goal:trading:2026-11-20:1' }, mode: 'ops' })).toBe('trading');
+    expect(tabOfRun({ mode: 'telegram' })).toBe('yapping');
+    expect(tabOfRun({ mode: 'x' })).toBe('yapping');
+    expect(tabOfRun({})).toBeUndefined();
+    expect(serverTabKey('design')).toBe('design');
+    const v = rulesVerdict({ run: { id: 'jobs:a', name: 'design-fix-trading', path: '~/jobs/a', account: 'a', loop: { root: 'goal:design:d:1' } }, facts: { status: 'done', statusLine: 'DONE', tests: null, commits: null, diffStat: null, diff: null, shots: [], secret: false }, attempt: 1, now: 't', why: 'cap' });
+    expect(v.tab).toBe('design');
+  });
+  it('a shot with an unreadable name is 판정 불가, not a miss; no shot at all is a miss', () => {
+    expect(uiEvidenceGap('ops', ['shots/screen.png'])).toEqual([]);
+    expect(uiEvidenceGap('ops', ['shots/screen.png', 'ops-1440.png'])).toEqual([]);
+    expect(uiEvidenceGap('ops', [])).toHaveLength(4);
+  });
+  it('rotation: at cap 18 every tab with an open item gets a run, home and msg included', () => {
+    const run = GOAL_TABS.filter((t) => !LOOP_SKIP_TABS.has(t));
+    const gaps = run.map((tab): GoalGap => ({ tab, goals: ['g'], source: '', where: null, file: `/x/${tab}.md`, alerts: [] }));
+    const n = new Map<string, number>(), at = new Map<string, string>();
+    for (let i = 0; i < 18; i++) {
+      const g = goalOrder([...gaps], (t) => n.get(t) ?? 0, (t) => at.get(t) ?? '').find((x) => (n.get(x.tab) ?? 0) < GOAL_PER_TAB_DAY)!;
+      n.set(g.tab, (n.get(g.tab) ?? 0) + 1); at.set(g.tab, String(i).padStart(3, '0'));
+    }
+    for (const t of run) expect(n.get(t) ?? 0, t).toBeGreaterThanOrEqual(1);
+    expect(n.get('home')).toBeGreaterThanOrEqual(1);
+    expect(n.get('msg')).toBeGreaterThanOrEqual(1);
+  });
+  it('a down alert on a tab with no run today goes first', () => {
+    const mk = (tab: string, down: boolean): GoalGap => ({ tab, goals: ['g'], source: '', where: null, file: 'f', alerts: down ? [{ level: 'down', text: 'x', since: '' }] : [] });
+    expect(goalOrder([mk('blog', false), mk('home', true)], () => 0, () => '')[0]!.tab).toBe('home');
+    expect(goalOrder([mk('blog', false), mk('home', true)], (t) => (t === 'home' ? 1 : 0), () => '')[0]!.tab).toBe('blog');
+  });
+  it('the per-tab line counts launches today, verdicts in 24h and open items', () => {
+    const day = '2026-11-20', ts = '2026-11-20T05:00:00Z', kst = (ms: number) => new Date(ms + 9 * 3600_000).toISOString().slice(0, 10);
+    const lines = tabCoverageLines({ tabs: ['home', 'design'], decisions: JSON.stringify({ act: 'launched', goal: 'home', ts }) + '\n', verdicts: JSON.stringify({ tab: 'home', ts }) + '\nnot json\n', openItems: { home: 3, design: null }, day, nowMs: Date.parse('2026-11-20T09:00:00Z'), kstDay: kst });
+    expect(lines).toEqual(['home: 실행 1 · 판정 1 · 열린 항목 3', 'design: 실행 0 · 판정 0 · 열린 항목 파일 없음']);
+  });
+  it('the live goal files exist with an open item (home, design, ops, msg)', async () => {
+    const dir = path.join(os.homedir(), 'wiki', 'goals');
+    for (const t of ['home', 'design', 'ops', 'msg']) {
+      const md = await fs.readFile(path.join(dir, `${t}.md`), 'utf8').catch(() => null);
+      if (md === null) continue; // a machine without the wiki
+      expect(loopTodo(md).filter((i) => !i.done && !i.owner).length, t).toBeGreaterThanOrEqual(1);
+    }
   });
 });

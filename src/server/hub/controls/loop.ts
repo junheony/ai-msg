@@ -180,6 +180,15 @@ export const RETRY_FAILED_MS = 20 * 60_000;
 export const GOAL_PER_TAB_DAY = 3;
 export const GOAL_DAILY_CAP = 24;
 export const GOAL_ALIVE = 2;
+/**
+ * The order tabs are tried for a 목표 실행 (sorts `gaps` in place): a tab with a down alert and no job yet today first (a real
+ * fault beats the revenue order), then the fewest jobs today, then GOAL_PRIORITY (revenue first), then the longest waiting.
+ */
+export function goalOrder(gaps: GoalGap[], nToday: (tab: string) => number, lastAt: (tab: string) => string): GoalGap[] {
+  const urgent = (g: GoalGap) => (nToday(g.tab) === 0 && g.alerts.some((a) => a.level === 'down') ? 0 : 1);
+  return gaps.sort((a, b) => urgent(a) - urgent(b) || nToday(a.tab) - nToday(b.tab) || goalRank(a.tab) - goalRank(b.tab) || lastAt(a.tab).localeCompare(lastAt(b.tab)));
+}
+
 /** A tab's next job waits this long for the last one's grade. */
 export const GOAL_GRADE_WAIT_MS = 2 * 3600_000;
 /** The same item picked this many times in a KST day without being checked off is passed over for the rest of the day. */
@@ -1104,9 +1113,7 @@ export function createLoop(deps: LoopDeps) {
           const busyItems = new Set(Object.values(st.goals).filter((x) => x.job && goalRuns(x.job).some((r) => r.alive || r.working)).map((x) => x.item).filter((x): x is string => !!x));
           const gaps = (await deps.goals().catch((): GoalGap[] => [])).filter((g) => !LOOP_SKIP_TABS.has(g.tab));
           const nToday = (tab: string) => todayGoal.filter((l) => l.goal === tab).length;
-          // a tab with a down alert and no job yet today goes first (a real fault beats the revenue order); the rest as before
-          const urgent = (g: GoalGap) => (nToday(g.tab) === 0 && g.alerts.some((a) => a.level === 'down') ? 0 : 1);
-          gaps.sort((a, b) => urgent(a) - urgent(b) || nToday(a.tab) - nToday(b.tab) || goalRank(a.tab) - goalRank(b.tab) || (st.goals[a.tab]?.at ?? '').localeCompare(st.goals[b.tab]?.at ?? ''));
+          goalOrder(gaps, nToday, (t) => st.goals[t]?.at ?? '');
           for (const g of gaps) {
             const last = st.goals[g.tab];
             const n = nToday(g.tab);
