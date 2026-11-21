@@ -85,10 +85,10 @@ describe('이상치 (11/18 $0.02, 2026-11-22)', () => {
     { t: K(16, 9), equity: 48_429.89 }, { t: K(17, 5, 34), equity: 53_702.61 }, { t: K(18, 13, 13), equity: 49_057.72 },
     { t: K(18, 14, 13), equity: 0.02 }, { t: K(21, 3, 18), equity: 19_474.39 }, { t: K(21, 7, 30), equity: 19_185.43 }, { t: K(22, 4, 27), equity: 18_951.41 },
   ];
-  it('cleanEquity: 1 USDT 밑과 수준이 바뀐 점프는 이상치, 그 뒤가 새 구간 · 한 점만 튀면 그 점만 빠짐', () => {
+  it('cleanEquity: 1 USDT 밑만 이상치, 수준이 바뀐 점프는 그 점부터 새 구간 · 한 점만 튀면 그 점만 빠짐', () => {
     const c = cleanEquity(PTS);
-    expect(c.outliers).toEqual([{ t: K(18, 14, 13), v: 0.02, why: 'low' }, { t: K(21, 3, 18), v: 19_474.39, why: 'jump' }]);
-    expect(c.current.map((p) => p.equity)).toEqual([19_185.43, 18_951.41]);
+    expect(c.outliers).toEqual([{ t: K(18, 14, 13), v: 0.02, why: 'low' }]);
+    expect(c.current.map((p) => p.equity)).toEqual([19_474.39, 19_185.43, 18_951.41]);
     expect(c.shiftAt).toBe(K(21, 3, 18));
     const spike = cleanEquity([{ t: 1, equity: 100 }, { t: 2, equity: 250 }, { t: 3, equity: 101 }]);
     expect(spike.outliers).toEqual([{ t: 2, v: 250, why: 'jump' }]);
@@ -106,11 +106,13 @@ describe('이상치 (11/18 $0.02, 2026-11-22)', () => {
     const svc = createRiskService({ account: { get: async () => acct(18_951.41) }, stateDir: dir, now: () => t });
     const v = await svc.get();
     const by = (k: string) => v.limits.rows.find((r) => r.key === k)!;
-    expect(by('week').value).toBeCloseTo(18_951.41 / 19_185.43 - 1, 6);
-    expect(by('drawdown').value).toBeCloseTo(18_951.41 / 19_185.43 - 1, 6);
+    // 브리프 4 보완: 새 구간의 첫 유효점 $19,474.39 기준 ≈ −2.7%
+    expect(by('week').value).toBeCloseTo(18_951.41 / 19_474.39 - 1, 6);
+    expect(by('drawdown').value).toBeCloseTo(18_951.41 / 19_474.39 - 1, 6);
     expect(v.limits.rows.every((r) => (r.value ?? 0) > -0.05)).toBe(true);
-    expect(v.spark!.map((p) => p.v)).toEqual([19_185.43, 18_951.41]);
-    expect(v.outliers!.map((o) => o.why)).toEqual(['low', 'jump']);
+    expect(v.spark!.map((p) => p.v)).toEqual([19_474.39, 19_185.43, 18_951.41]);
+    expect(v.outliers!.map((o) => o.why)).toEqual(['low']);
+    expect(v.shiftAt).toBe(K(21, 3, 18));
     expect(v.outlierNow).toBe(false);
     expect(v.totalUsdt).toBe(18_951.41);
     const saved = JSON.parse(await fs.readFile(file, 'utf8')) as { points: unknown[] };

@@ -226,6 +226,7 @@ export function TradingGlance({ t, binance, risk, entry, guest }: { t: TradingMe
   const rows = risk.view?.limits.rows ?? [];
   const calm = calmText(rows, risk.view?.limits.banner ?? null);
   const outliers = risk.view?.outliers ?? [];
+  const shiftAt = risk.view?.shiftAt ?? null;
   const p = t.ver2.paper;
   const tone = (v: number | null): string => (v === null ? '' : v < 0 ? 'down' : v > 0 ? 'up' : '');
   return (
@@ -251,6 +252,9 @@ export function TradingGlance({ t, binance, risk, entry, guest }: { t: TradingMe
               <p className="tg-hint" data-testid="tg-outliers">
                 튄 잔고 {outliers.length}개({outliers.slice(-3).map((o) => kstMd(o.t)).join(', ')})는 이상치로 보고 한도·선 계산에서 뺐어요 · 입출금이나 읽기 오류일 수 있어요{risk.view?.outlierNow ? ' · 지금 잔고도 튀어 한도를 잠시 껐어요' : ''}
               </p>
+            )}
+            {shiftAt !== null && (
+              <p className="tg-hint" data-testid="tg-shift">{kstMd(shiftAt)}에 잔고 수준이 크게 바뀌어(입출금일 수 있어요) 한도·선을 그때부터 다시 재요</p>
             )}
           </div>
         </section>

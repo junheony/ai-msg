@@ -32,6 +32,8 @@ export interface RiskView {
   spark?: Array<{ t: number; v: number }>;
   /** 한도·스파크 계산에서 뺀 점(1 USDT 밑 · 절반 이하/두 배 이상 점프). 기록 파일엔 남아 있다. 옛 서버엔 없음. */
   outliers?: Array<{ t: number; v: number; why: 'low' | 'jump' }>;
+  /** 잔고 수준이 크게 바뀐(입출금 추정) 단절 시각 — 한도·스파크는 이 점부터 다시 잰다. 없으면 null. 옛 서버엔 없음. */
+  shiftAt?: number | null;
   /** 지금 잔고가 이상치라 한도를 끄고 있다. */
   outlierNow?: boolean;
   groups: Group[];

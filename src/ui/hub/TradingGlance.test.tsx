@@ -109,7 +109,7 @@ describe('세 카드 분리 (2026-11-22) — 지갑 · ver2 페이퍼 북 · 타
     paper_only: true, startedAt: 0, updatedAt: 0, rules: { startEquity: 10_000, riskPct: 0.01, dayLossPct: 0.03, lossStreak: 3 }, cost: {} as PaperbookResponse['cost'],
     live: live(), replay: { ...live({ closed: 777, pnlPct: -0.555, open: 0 }) }, lastError: null, ...(halt ? { halt } : {}),
   });
-  const hitRisk = () => ({ error: null, view: { totalUsdt: 18_951.41, limits: { rows: [row('day', 0.4), row('week', 7.6, 'hit'), row('drawdown', 3.2, 'hit')], worst: 'hit', sleeveMultiplier: 0, halted: true, banner: '이번 주 손실 한도에 닿음 — 새 제안 크기는 0 으로 표시합니다 (주문은 나가지 않음)' }, outliers: [{ t: Date.UTC(2026, 10, 18, 5, 13), v: 0.02, why: 'low' }] } as unknown as RiskView });
+  const hitRisk = () => ({ error: null, view: { totalUsdt: 18_951.41, limits: { rows: [row('day', 0.4), row('week', 7.6, 'hit'), row('drawdown', 3.2, 'hit')], worst: 'hit', sleeveMultiplier: 0, halted: true, banner: '이번 주 손실 한도에 닿음 — 새 제안 크기는 0 으로 표시합니다 (주문은 나가지 않음)' }, outliers: [{ t: Date.UTC(2026, 10, 18, 5, 13), v: 0.02, why: 'low' }], shiftAt: Date.UTC(2026, 10, 20, 18, 18) } as unknown as RiskView });
   const draw = (entry: Parameters<typeof TradingGlance>[0]['entry']) => render(<TradingGlance t={merged(books, [fill(1)], 100)} binance={null} risk={hitRisk()} entry={entry} />);
 
   it('지갑 카드: 잔고·선·한도·배너·고정 문구만 — 페이퍼 칩·피드·「모의」「페이퍼 북 합」 없음', () => {
@@ -125,6 +125,7 @@ describe('세 카드 분리 (2026-11-22) — 지갑 · ver2 페이퍼 북 · 타
     // 고정 문구의 「페이퍼 북 합이 아님」 말고는 「모의」「페이퍼 북 합」 없음
     expect(w.textContent!.replace('페이퍼 북 합이 아님', '')).not.toMatch(/모의|페이퍼 북 합/);
     expect(screen.getByTestId('tg-outliers').textContent).toContain('이상치');
+    expect(screen.getByTestId('tg-shift').textContent).toContain('그때부터 다시 재요');
   });
 
   it('페이퍼 북 카드: 칩·승률 힌트·피드가 여기 · 타점 카드는 실시간 북만(되돌려 본 결과 숫자 없음) · 숫자를 서로 더하지 않음', () => {

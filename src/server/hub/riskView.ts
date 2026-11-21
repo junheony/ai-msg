@@ -82,7 +82,7 @@ export function createRiskService(deps: RiskDeps): RiskService {
         await persist(s);
       }
       const { dayStart, weekStart } = kstBounds(t);
-      // 이상치(1 USDT 밑 · 절반/두 배 점프)는 한도·스파크에서만 뺀다 — 기록 파일의 점은 그대로 (2026-11-22, 11/18 $0.02).
+      // 이상치(1 USDT 밑 · 한 점만 튄 점프)는 한도·스파크에서만 뺀다. 수준이 바뀐 점프(단절)는 그 점부터 새 구간으로 다시 잰다 — 기록 파일의 점은 그대로 (2026-11-22, 11/18 $0.02).
       // 고점도 정리된 구간에서: 저장된 peak 는 튄 값을 담을 수 있어 한도엔 쓰지 않는다.
       const clean = cleanEquity(s.points);
       const outlierNow = total !== null && isOutlierNow(total, clean);
@@ -113,7 +113,7 @@ export function createRiskService(deps: RiskDeps): RiskService {
       return {
         generatedAt: new Date(t).toISOString(), state: total === null ? 'no_account' : 'ok', accountStale: view?.stale ?? false,
         totalUsdt: total, sleeveUsdt: sleeve, grossUsdt: gross.total, limits,
-        since: b.since === null ? null : new Date(b.since).toISOString(), samples: s.points.length, spark: sparkOf(clean.current, t), outliers: clean.outliers, outlierNow, groups, setups, setupsNote, policyNote: POLICY,
+        since: b.since === null ? null : new Date(b.since).toISOString(), samples: s.points.length, spark: sparkOf(clean.current, t), outliers: clean.outliers, shiftAt: clean.shiftAt, outlierNow, groups, setups, setupsNote, policyNote: POLICY,
       };
     },
   };
