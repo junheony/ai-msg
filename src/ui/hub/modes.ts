@@ -4,18 +4,19 @@ import type { HubModeId, HubState } from '../../shared/hub-types';
 import { getEdition, tr } from '../locale';
 
 /**
- * The rail's entries: the 개요, the nine modes, 라이브 프로덕트, 리서치 and 디자인 갤러리 (pages with no hub status). `msg` is the terminal (the existing
+ * The rail's entries: the 개요, 확인 필요 (what only the owner can move now), the nine modes, 라이브 프로덕트, 리서치 and 디자인 갤러리 (pages with no hub status). `msg` is the terminal (the existing
  * app, untouched). `lab` (the old 연구소 entry) is no longer in the rail: its pages live inside the Trading room as the
  * 연구소 views, and the key is kept only so old links and a kept choice land there (`legacyMode`).
  */
-export type HubModeKey = 'home' | 'blog' | 'artist' | 'stable' | 'payback' | 'stock' | 'products' | 'research' | 'design' | 'x' | 'telegram' | HubModeId;
+export type HubModeKey = 'home' | 'attn' | 'blog' | 'artist' | 'stable' | 'payback' | 'stock' | 'products' | 'research' | 'design' | 'x' | 'telegram' | HubModeId;
 export type LegacyHubModeKey = 'lab' | 'yapping';
-export type HubIconName = 'grid' | 'terminal' | 'nodes' | 'candles' | 'clapper' | 'gamepad' | 'wrench' | 'updown' | 'bars' | 'bird' | 'growth' | 'book' | 'palette' | 'flask' | 'pen' | 'note' | 'coin' | 'pulse' | 'chart';
+export type HubIconName = 'grid' | 'terminal' | 'nodes' | 'candles' | 'clapper' | 'gamepad' | 'wrench' | 'updown' | 'bars' | 'bird' | 'growth' | 'book' | 'palette' | 'flask' | 'pen' | 'flag' | 'note' | 'coin' | 'pulse' | 'chart';
 
 export interface HubModeDef { id: HubModeKey; label: string; short: string; icon: HubIconName }
 
 export const HUB_MODES: readonly HubModeDef[] = [
   { id: 'home', label: '개요', short: '개요', icon: 'grid' },
+  { id: 'attn', label: '확인 필요', short: '확인 필요', icon: 'flag' },
   { id: 'msg', label: 'MSG 터미널', short: '터미널', icon: 'terminal' },
   { id: 'nexus', label: 'NEXUS', short: 'NEXUS', icon: 'nodes' },
   { id: 'trading', label: 'Trading Room', short: '트레이딩', icon: 'candles' },
@@ -53,10 +54,13 @@ export function isHubModeKey(v: unknown): v is HubModeKey {
   return typeof v === 'string' && HUB_MODES.some((m) => m.id === v);
 }
 export function modeDef(id: HubModeKey): HubModeDef {
-  return HUB_MODES.find((m) => m.id === id) ?? (id === 'yapping' ? HUB_MODES.find((m) => m.id === 'x')! : HUB_MODES[1]!);
+  return HUB_MODES.find((m) => m.id === id) ?? (id === 'yapping' ? HUB_MODES.find((m) => m.id === 'x')! : HUB_MODES.find((m) => m.id === 'msg')!);
 }
-/** The server's key for a tab: both 「X」 and 「Telegram」 read the one `yapping` mode (goals, approvals, controls and status use it). */
-export const serverModeId = (id: string): string => serverTabKey(id);
+/**
+ * The server's key for a tab: both 「X」 and 「Telegram」 read the one `yapping` mode (goals, approvals, controls and status use it).
+ * 확인 필요 is a view over the 개요's feeds, not a working tab: its loop and goal are the 개요's.
+ */
+export const serverModeId = (id: string): string => (id === 'attn' ? 'home' : serverTabKey(id));
 /** A tab or server key as a person reads it (the retired `yapping` key reads as both new tabs). */
 export const modeLabel = (id: string): string => (id === 'yapping' ? 'X · Telegram' : HUB_MODES.find((m) => m.id === id)?.label ?? id);
 /** The entries this edition shows (the sale edition leaves out the Korean-exchange trading tabs). */
@@ -65,8 +69,8 @@ export const isModeVisible = (id: string): boolean => isModeShown(getEdition(), 
 /** A mode's name as the current language reads it. */
 export const modeName = (m: Pick<HubModeDef, 'label'>): string => tr(m.label);
 export const modeShort = (m: Pick<HubModeDef, 'short'>): string => tr(m.short);
-/** Entries that take no ⌘ digit, so the ten digits keep their tabs (라이브 프로덕트 · Payback · Stock Terminal came in after them). */
-const NO_DIGIT: ReadonlySet<HubModeKey> = new Set(['products', 'payback', 'stock']);
+/** Entries that take no ⌘ digit, so the ten digits keep their tabs (확인 필요 · 라이브 프로덕트 · Payback · Stock Terminal came in after them). */
+const NO_DIGIT: ReadonlySet<HubModeKey> = new Set(['attn', 'products', 'payback', 'stock']);
 const digitModes = (): readonly HubModeDef[] => shownModes().filter((m) => !NO_DIGIT.has(m.id));
 /** ⌘1 … ⌘9 → the first nine numbered entries; ⌘0 → the tenth (X). */
 export function modeAt(digit: number): HubModeKey | null {
