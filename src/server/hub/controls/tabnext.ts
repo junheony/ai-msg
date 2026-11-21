@@ -81,7 +81,7 @@ const TIMELINE_MS = 7 * DAY;
 const REC_CACHE_MS = 30 * 60_000;
 
 /** The goal file's name for a hub mode (stable's checklist lives in stable-launch.md). */
-export const GOAL_FILE: Record<string, string> = { nexus: 'nexus', video: 'video', game: 'game', quant: 'quant', stable: 'stable', trading: 'trading', ops: 'ops', updown: 'updown', yapping: 'yapping', blog: 'blog', msg: 'msg', research: 'research', artist: 'artist', home: 'home', design: 'design', products: 'products' };
+export const GOAL_FILE: Record<string, string> = { nexus: 'nexus', video: 'video', game: 'game', quant: 'quant', stable: 'stable', trading: 'trading', ops: 'ops', updown: 'updown', yapping: 'yapping', blog: 'blog', msg: 'msg', research: 'research', artist: 'artist', home: 'home', design: 'design', products: 'products', payback: 'payback', stock: 'stock' };
 
 const TAB_NAME: Record<string, string> = { nexus: 'NEXUS', video: '영상', game: '게임', quant: 'QUANT', stable: '스테이블 후원', trading: '트레이딩', ops: 'OPS', updown: 'UPDOWN', yapping: 'SNS 성과', blog: '블로그', artist: 'AI 아티스트', msg: 'MSG', research: '리서치', home: '개요', design: '디자인 갤러리', products: '라이브 프로덕트', payback: 'Payback', stock: 'Stock Terminal' };
 export const tabName = (m: string) => TAB_NAME[m] ?? m;
