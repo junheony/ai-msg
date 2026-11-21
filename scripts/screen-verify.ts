@@ -51,7 +51,8 @@ try {
       page.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error') errors.push(m.text()); });
       page.on('pageerror', (e: Error) => errors.push(e.message));
       page.on('response', (r: { status(): number; url(): string }) => { if (r.status() >= 500 && r.url().startsWith(u.origin)) errors.push(`서버 오류 ${r.status()}`); });
-      await page.goto(url, { waitUntil: 'networkidle', timeout: 45_000 }).catch((e: Error) => errors.push(`불러오기 실패: ${e.message.split('\n')[0]}`));
+      await page.goto(url, { waitUntil: 'load', timeout: 45_000 }).catch((e: Error) => errors.push(`불러오기 실패: ${e.message.split('\n')[0]}`));
+      await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {});
       await page.waitForTimeout(600);
       const lines = await page.evaluate(COLLECT_LINES).catch(() => []) as PageSnapshot['lines'];
       const snap = { ...(await page.evaluate(COLLECT_PAGE) as Omit<PageSnapshot, 'errors'>), errors, lines } as PageSnapshot;

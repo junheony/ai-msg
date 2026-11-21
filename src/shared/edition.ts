@@ -8,14 +8,15 @@ export type Edition = 'owner' | 'sale';
 
 export const parseEdition = (v: unknown): Edition => (v === 'sale' ? 'sale' : 'owner');
 
-/** Rail tabs the sale edition does not show: they carry Bithumb / Upbit / KRW trading and wallet data. */
-export const SALE_HIDDEN_MODES: readonly string[] = ['nexus', 'trading', 'updown', 'quant'];
+/** Rail tabs the sale edition does not show: they carry Bithumb / Upbit / KRW trading and wallet data, or (라이브 프로덕트)
+ * the owner's own products. */
+export const SALE_HIDDEN_MODES: readonly string[] = ['nexus', 'trading', 'updown', 'quant', 'products'];
 
 export const isModeShown = (edition: Edition, id: string): boolean => edition === 'owner' || !SALE_HIDDEN_MODES.includes(id);
 
 /** API paths only the hidden tabs (and the owner's own exchange account) use: the sale edition answers 404 for them. */
 export const SALE_HIDDEN_API: readonly RegExp[] = [
-  /^\/api\/hub\/(aws-health|sr|edge-vc|risk|flow|flow\/universe|entry|entry\/cycle|entry\/proposals|pump|crime-ledger|lab|updown|quant|nexus|binance)(\/|$)/,
+  /^\/api\/hub\/(aws-health|sr|edge-vc|risk|flow|flow\/universe|entry|entry\/cycle|entry\/proposals|pump|crime-ledger|lab|updown|quant|nexus|binance|products)(\/|$)/,
   /^\/api\/hub\/(pump\/chart|crime-ledger\/chart|crime-ledger\/case)\/[^/]+$/,
   /^\/api\/replay(\/|$)/,
   /^\/lab(\/|$)/,

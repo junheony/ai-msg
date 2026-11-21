@@ -36,6 +36,17 @@ describe('모든 탭이 루프 안에 있다', () => {
     expect(GOAL_DAILY_CAP).toBeGreaterThanOrEqual((GOAL_TABS.length - LOOP_SKIP_TABS.size) * 1.5);
     expect(parseConfig({}).dailyCapMax).toBe(30);
   });
+  it('라이브 프로덕트 is a loop tab with its own grade, inside the same cap', () => {
+    expect(GOAL_TABS).toEqual(expect.arrayContaining(['products', 'payback', 'stock']));
+    for (const t of ['products', 'payback', 'stock'] as const) {
+      expect(LOOP_SKIP_TABS.has(t)).toBe(false);
+      expect(LOOP_DEFAULTS.gradeTabs).toContain(t);
+    }
+    expect(tabName('products')).toBe('라이브 프로덕트');
+    expect(tabName('payback')).toBe('Payback');
+    expect(tabName('stock')).toBe('Stock Terminal');
+    expect(GOAL_DAILY_CAP).toBe(24);
+  });
   it('gradeTabs default covers every tab the loop runs', () => {
     const run = GOAL_TABS.filter((t) => !LOOP_SKIP_TABS.has(t));
     for (const t of run) expect(LOOP_DEFAULTS.gradeTabs, t).toContain(t);

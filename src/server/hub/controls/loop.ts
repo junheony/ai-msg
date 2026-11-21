@@ -65,7 +65,7 @@ export interface LoopConfig {
   gradeTabs: string[];
 }
 
-export const LOOP_DEFAULTS: LoopConfig = { enabled: false, enabledAt: null, dailyCap: 18, dailyCapMax: 30, chainCap: 3, codexAtWeeklyPct: 85, everyMin: 10, maxClaude: 4, verifyWindowH: 24, gradeDailyCap: 40, gradeTabs: ['msg', 'nexus', 'trading', 'quant', 'video', 'game', 'ops', 'yapping', 'blog', 'artist', 'research', 'home', 'design'] };
+export const LOOP_DEFAULTS: LoopConfig = { enabled: false, enabledAt: null, dailyCap: 18, dailyCapMax: 30, chainCap: 3, codexAtWeeklyPct: 85, everyMin: 10, maxClaude: 4, verifyWindowH: 24, gradeDailyCap: 40, gradeTabs: ['msg', 'nexus', 'trading', 'quant', 'video', 'game', 'ops', 'yapping', 'blog', 'artist', 'research', 'home', 'design', 'products', 'payback', 'stock'] };
 /** Grading takes a model call; at most this many per tick. */
 export const GRADES_PER_TICK = 2;
 /** The day's model gradings are released over the day: this many hours' worth are open at 00:00 KST, one more each hour. */

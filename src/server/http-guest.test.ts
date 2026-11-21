@@ -69,7 +69,7 @@ describe('guest role', () => {
   });
 
   it('403 for every other API, the owner account, controls, writes and files', async () => {
-    for (const p of ['/api/hub/binance', '/api/hub/binance/coach', '/api/hub/ctl/runs', '/api/hub/org', '/api/hub/blog', '/api/bootstrap', '/api/memory', '/api/usage', '/api/file?path=/etc/passwd', '/api/mini/widget-token', '/api/mini/status', '/api/attachments/x', '/hub/p/ops/', '/api/hub/sr/../binance']) {
+    for (const p of ['/api/hub/binance', '/api/hub/binance/coach', '/api/hub/ctl/runs', '/api/hub/org', '/api/hub/blog', '/api/hub/products', '/api/bootstrap', '/api/memory', '/api/usage', '/api/file?path=/etc/passwd', '/api/mini/widget-token', '/api/mini/status', '/api/attachments/x', '/hub/p/ops/', '/api/hub/sr/../binance']) {
       expect((await get(p, guest)).status, p).toBe(403);
     }
     for (const [m, p] of [['POST', '/api/hub/flow'], ['POST', '/api/hub/ctl/act'], ['PUT', '/api/memory'], ['DELETE', '/api/hub/sr'], ['POST', '/api/restart'], ['POST', '/api/hub/org/act'], ['POST', '/api/pins']] as const) {

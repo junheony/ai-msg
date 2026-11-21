@@ -66,9 +66,9 @@
 .reply-head { display: flex; align-items: center; gap: 10px; min-height: 28px; margin-bottom: 2px; }
 .reply-head .head-avatar { --head-av: 28px; }
 .reply-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); font-weight: 650; color: var(--fg-strong); }
-.reply-meta { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.reply-meta { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .reply-meta > * + *::before { content: "·"; margin-right: 6px; color: var(--faint); }
-.reply-head .reply-status { margin-left: auto; }
+.reply-head .reply-status { margin-left: auto; flex-shrink: 0; }
 
 /* the state: a small pill, coloured only by what it means */
 .app .chat .reply-status, .app .chat .reply-status.success, .app .chat .reply-status.partial, .app .chat .reply-status.blocked {

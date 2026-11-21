@@ -81,4 +81,37 @@ describe('createBlogService', () => {
     await fs.writeFile(paths.naverFile, '{ not json');
     expect((await createBlogService(paths).get()).naver.state).toBe('invalid');
   });
+
+  const metrics = (over: Record<string, unknown> = {}) => ({
+    as_of: '2026-11-21T06:34:10+09:00', yesterday: { date: '2026-11-20', views: null }, views_7d: null, views_7d_partial: 174, views_7d_prev: null, wow_pct: null,
+    views_30d: 331, views_30d_complete: false, views_30d_days: 6,
+    daily: [{ date: '2026-11-15', views: 99, partial: true }, { date: '2026-11-14', views: 75, partial: false }, { date: '2026-11-16', views: null, partial: false }, { date: 'bad', views: 1 }],
+    top_posts: [], cadence_7d: 13, cadence_target: 14, adpost: { state: 'checking', label: '확인 중' },
+    coverage: { from: '2026-11-14', to: '2026-11-15', missing: ['2026-11-16'], note: '일별 조회수가 없어요.' }, ...over,
+  });
+  const withMetrics = async (m: unknown) => {
+    await fs.writeFile(paths.naverFile, JSON.stringify({ updated_at: '2026-11-21T06:00:00+09:00', weekly_views: [{ week: '2026-W46', views: 5 }], metrics: m }));
+    return (await createBlogService(paths).get()).naver;
+  };
+
+  it('passes metrics through camelCased; missing days stay null and are never zero', async () => {
+    const n = await withMetrics(metrics());
+    expect(n.weeklyViews).toEqual([{ week: '2026-W46', views: 5 }]);
+    expect(n.metrics).toMatchObject({ yesterday: { date: '2026-11-20', views: null }, views7d: null, views7dPartial: 174, wowPct: null, views30d: 331, views30dDays: 6, views30dComplete: false, cadence7d: 13, cadenceTarget: 14, adpost: { label: '확인 중' } });
+    expect(n.metrics!.daily).toEqual([{ date: '2026-11-14', views: 75 }, { date: '2026-11-15', views: 99, partial: true }, { date: '2026-11-16', views: null }]);
+    expect(n.metrics!.coverage.note).toBe('일별 조회수가 없어요.');
+  });
+  it('keeps the top posts that are valid and drops a non-http link', async () => {
+    const n = await withMetrics(metrics({ top_posts: [{ id: 'a', title: 'A', url: 'javascript:x', views: 10, delta: 3 }, { id: 'b', title: '', views: 1 }] }));
+    expect(n.metrics!.topPosts).toEqual([{ id: 'a', title: 'A', url: null, views: 10, delta: 3 }]);
+  });
+  it('gives null metrics when the block is absent or lacks its required parts, without touching the rest', async () => {
+    expect((await withMetrics(undefined)).metrics).toBeNull();
+    const n = await withMetrics({ views_30d: 5 });
+    expect(n).toMatchObject({ state: 'ok', metrics: null, weeklyViews: [{ week: '2026-W46', views: 5 }] });
+  });
+  it('accepts a block that has only the required parts', async () => {
+    const n = await withMetrics({ yesterday: { date: '2026-11-20', views: 12 }, daily: [] });
+    expect(n.metrics).toMatchObject({ yesterday: { views: 12 }, views7d: null, views30dComplete: false, topPosts: [], adpost: null, coverage: { missing: [], note: null } });
+  });
 });

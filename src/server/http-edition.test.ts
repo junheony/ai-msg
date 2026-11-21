@@ -56,7 +56,7 @@ describe('MSG_EDITION', () => {
     expect((await (await get(base, '/api/me', owner)).json() as { edition: string }).edition).toBe('sale');
     const st = (await (await get(base, '/api/hub/status', owner)).json()) as { modes: Array<{ id: string }> };
     expect(st.modes.map((m) => m.id)).toEqual(['home', 'msg', 'video', 'game', 'ops', 'blog']);
-    for (const p of ['/api/hub/sr', '/api/hub/risk', '/api/hub/flow', '/api/hub/binance', '/api/hub/binance/coach', '/api/hub/aws-health', '/api/replay/klines', '/lab/x', '/hub/p/quant/x', '/api/hub/crime-ledger/case/abc']) {
+    for (const p of ['/api/hub/sr', '/api/hub/risk', '/api/hub/flow', '/api/hub/binance', '/api/hub/binance/coach', '/api/hub/aws-health', '/api/replay/klines', '/lab/x', '/hub/p/quant/x', '/api/hub/crime-ledger/case/abc', '/api/hub/products', '/api/hub/products/media/bbai/logo']) {
       expect((await get(base, p, owner)).status, p).toBe(404);
     }
     expect((await get(base, '/api/hub/status', owner)).status).toBe(200);

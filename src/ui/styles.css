@@ -1923,7 +1923,7 @@ button.hl-row-main:hover { background: var(--hover); }
 /* Sidebar foot sits on the screen edge like Claude's: the list fades out under it (no rule line), its fade lets taps
    through to the rows beneath, and its button stays above the home indicator. */
 .sidebar { --sidebar-end: 24px; }
-.sidebar-foot { bottom: calc(-1 * var(--sidebar-end)); margin-bottom: calc(-1 * var(--sidebar-end)); padding: 28px 10px max(12px, env(safe-area-inset-bottom, 0px)); border-top: 0; background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--sidebar) 85%, transparent) 20px, var(--sidebar) 34px); pointer-events: none; }
+.sidebar-foot { bottom: calc(-1 * var(--sidebar-end)); margin-bottom: calc(-1 * var(--sidebar-end)); padding: 28px 10px max(12px, env(safe-area-inset-bottom, 0px)); border-top: 0; background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--sidebar) 85%, transparent) 20px, var(--sidebar) 34px); pointer-events: none; z-index: 2; }
 .sidebar-foot > * { pointer-events: auto; }
 /* The avatar (설정 및 계정 menu) bottom left; 새 세션 is in the head's + menu. Flat: no drop shadow, just its ring. */
 .sidebar-foot { gap: var(--s2); }
@@ -2781,7 +2781,7 @@ mark.find-hit.current { background: var(--btn-primary-bg); color: var(--btn-prim
   border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--fg) 5%, transparent);
 }
-.tool-group, .tool-call { align-self: flex-start; }
+.tool-group, .tool-call { align-self: flex-start; max-width: 100%; }
 .permission-card, .question-card { max-width: 36rem; }
 .suggest {
   left: 12px;

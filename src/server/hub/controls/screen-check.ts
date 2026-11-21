@@ -47,7 +47,8 @@ export const COLLECT_PAGE = `(() => {
   };
   const visible = (el) => {
     const cs = getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0 || el.closest('[inert]')) return false;
+    if (cs.display === 'none' || cs.visibility === 'hidden' || el.closest('[inert]')) return false;
+    for (let p = el; p && p !== document.body; p = p.parentElement) if (Number(getComputedStyle(p).opacity) === 0) return false;
     const fold = el.parentElement && el.parentElement.closest('details');
     if (fold && !fold.open && !el.closest('summary')) return false;
     const r = el.getBoundingClientRect();
@@ -86,6 +87,20 @@ export const COLLECT_PAGE = `(() => {
     if (!rects.length) continue;
     boxes.push({ el, rects });
   }
+  const opaque = (el) => {
+    const c = getComputedStyle(el).backgroundColor;
+    if (!c || c === 'transparent') return false;
+    const m = c.match(/\\/\\s*([\\d.]+%?)\\s*\\)$/) || c.match(/^rgba\\([^,]+,[^,]+,[^,]+,\\s*([\\d.]+)\\s*\\)$/);
+    return !m || parseFloat(m[1]) / (m[1].endsWith('%') ? 100 : 1) === 1;
+  };
+  const coveredByOpaque = (a, b, x, y) => {
+    const top = document.elementFromPoint(x, y);
+    if (!top) return false;
+    const owner = a.contains(top) ? a : b.contains(top) ? b : null;
+    if (!owner) return false;
+    for (let e = top; e; e = e.parentElement) { if (opaque(e)) return true; if (e === owner) break; }
+    return false;
+  };
   const overlaps = [];
   const inter = (p, q) => Math.max(0, Math.min(p.right, q.right) - Math.max(p.left, q.left)) * Math.max(0, Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top));
   outer: for (let i = 0; i < boxes.length; i++) {
@@ -97,7 +112,7 @@ export const COLLECT_PAGE = `(() => {
         const small = Math.min(p.width * p.height, q.width * q.height);
         // 4px of slack in both directions: line boxes of stacked lines touch by a pixel or two
         const w = Math.min(p.right, q.right) - Math.max(p.left, q.left), h = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top);
-        if (w > 4 && h > 4 && area > small * 0.2) { overlaps.push({ a: label(a.el), b: label(b.el), area: Math.round(area) }); continue outer; }
+        if (w > 4 && h > 4 && area > small * 0.2) { if (coveredByOpaque(a.el, b.el, (Math.max(p.left, q.left) + Math.min(p.right, q.right)) / 2, (Math.max(p.top, q.top) + Math.min(p.bottom, q.bottom)) / 2)) continue; overlaps.push({ a: label(a.el), b: label(b.el), area: Math.round(area) }); continue outer; }
       }
       if (overlaps.length >= 8) break outer;
     }

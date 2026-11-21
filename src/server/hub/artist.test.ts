@@ -42,7 +42,7 @@ describe('createArtistService', () => {
 
   it('says missing when nothing is there yet', async () => {
     const r = await createArtistService(root).get();
-    expect(r).toMatchObject({ rounds: [], round: null, roundState: 'missing', playbook: { state: 'missing', markdown: null } });
+    expect(r).toMatchObject({ rounds: [], round: null, roundState: 'missing', playbook: { state: 'missing', markdown: null }, pipeline: { state: 'missing', docs: [] } });
   });
 
   it('reads a round like the bot writes it: concepts, prompts joined to lyrics, docs rendered, empty stages empty', async () => {
@@ -102,4 +102,27 @@ describe('createArtistService', () => {
     expect(r.rounds.map((x) => x.id)).toEqual(['round1']);
     expect(r.round?.id).toBe('round1');
   });
+
+  it('reads pipeline operating docs by title when the folder is there, and stays empty when it is not', async () => {
+    const svc = createArtistService(root);
+    expect((await svc.get()).pipeline).toEqual({ state: 'missing', docs: [] });
+    await write('pipeline/README.md', '# Suno AI 아티스트 재귀 개선 파이프라인\n\n이 문서의 위치: `pipeline/README.md`.\n');
+    await write('pipeline/scoring.md', '# 테이크 선별 루브릭\n\n점수는 사람 귀로 매긴다.\n');
+    await write('pipeline/checklist-generate.md', '# 내일용 Suno Pro 생성 체크리스트\n\n오너가 직접 만든다.\n');
+    await write('pipeline/templates/concept.md', '# 컨셉: {제목}\n\n- 라운드: {roundN}\n');
+    await write('pipeline/templates/round.template.json', '{\n  "id": "",\n  "title": ""\n}\n');
+    await write('pipeline/templates/../escape.md', '# 밖으로\n');
+    const r = await svc.get();
+    expect(r.pipeline.state).toBe('ok');
+    expect(r.pipeline.docs.map((d) => d.title)).toEqual([
+      'Suno AI 아티스트 재귀 개선 파이프라인',
+      '테이크 선별 루브릭',
+      '내일용 Suno Pro 생성 체크리스트',
+      '컨셉: {제목}',
+      '라운드 기록 양식',
+    ]);
+    expect(r.pipeline.docs.some((d) => d.name === 'escape.md' || d.title.includes('밖으로'))).toBe(false);
+    expect(JSON.stringify(r.pipeline)).not.toMatch(/suno_cookie|sk-[A-Za-z0-9]/);
+  });
+
 });
