@@ -232,7 +232,7 @@ export const PHRASES: [RegExp, string][] = [
   [/작업\s+브리프/g, '작업 지시'],
   // grader lines (2026-11-19): "'47편 max 1700'" → "최고 1700"; "목표 점검: video" → "목표 점검: 영상"
   [/\bmax\s+(?=\d)/g, '최고 '],
-  ...([['video', '영상'], ['game', '게임'], ['blog', '블로그'], ['artist', 'AI 아티스트'], ['quant', 'QUANT'], ['trading', '트레이딩'], ['yapping', 'X'], ['stable', '스테이블'], ['nexus', 'NEXUS'], ['products', '라이브 프로덕트']] as const)
+  ...([['video', '영상'], ['game', '게임'], ['blog', '블로그'], ['artist', 'AI 아티스트'], ['quant', 'QUANT'], ['trading', '트레이딩'], ['yapping', 'X'], ['stable', '스테이블'], ['nexus', 'NEXUS'], ['products', '라이브 프로덕트'], ['payback', 'Payback'], ['stock', 'Stock Terminal']] as const)
     .map(([k, v]): [RegExp, string] => [new RegExp(String.raw`(목표\s*점검:?\s*)${k}\b`, 'g'), `$1${v}`]),
   // a round file's key names the place by itself: "round.json metrics 에" → "metrics 에" (said as 성과 기록 on the screen)
   [/\bround\.json\s+(?=(?:metrics|lessons|tracks|references|concepts|prompts|docs)\b)/g, ''],

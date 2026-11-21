@@ -8,9 +8,9 @@ import { getEdition, tr } from '../locale';
  * app, untouched). `lab` (the old 연구소 entry) is no longer in the rail: its pages live inside the Trading room as the
  * 연구소 views, and the key is kept only so old links and a kept choice land there (`legacyMode`).
  */
-export type HubModeKey = 'home' | 'blog' | 'artist' | 'stable' | 'products' | 'research' | 'design' | 'x' | 'telegram' | HubModeId;
+export type HubModeKey = 'home' | 'blog' | 'artist' | 'stable' | 'payback' | 'stock' | 'products' | 'research' | 'design' | 'x' | 'telegram' | HubModeId;
 export type LegacyHubModeKey = 'lab' | 'yapping';
-export type HubIconName = 'grid' | 'terminal' | 'nodes' | 'candles' | 'clapper' | 'gamepad' | 'wrench' | 'updown' | 'bars' | 'bird' | 'growth' | 'book' | 'palette' | 'flask' | 'pen' | 'note' | 'coin' | 'pulse';
+export type HubIconName = 'grid' | 'terminal' | 'nodes' | 'candles' | 'clapper' | 'gamepad' | 'wrench' | 'updown' | 'bars' | 'bird' | 'growth' | 'book' | 'palette' | 'flask' | 'pen' | 'note' | 'coin' | 'pulse' | 'chart';
 
 export interface HubModeDef { id: HubModeKey; label: string; short: string; icon: HubIconName }
 
@@ -30,6 +30,8 @@ export const HUB_MODES: readonly HubModeDef[] = [
   { id: 'blog', label: '블로그 자동화', short: '블로그', icon: 'pen' },
   { id: 'artist', label: 'AI 아티스트 (Suno 작곡)', short: 'AI 아티스트', icon: 'note' },
   { id: 'stable', label: '스테이블 후원', short: '스테이블', icon: 'coin' },
+  { id: 'payback', label: 'Payback', short: 'Payback', icon: 'coin' },
+  { id: 'stock', label: 'Stock Terminal', short: 'Stock', icon: 'chart' },
   { id: 'research', label: '리서치', short: '리서치', icon: 'book' },
   { id: 'design', label: '디자인 갤러리', short: '디자인', icon: 'palette' },
 ];
@@ -63,8 +65,8 @@ export const isModeVisible = (id: string): boolean => isModeShown(getEdition(), 
 /** A mode's name as the current language reads it. */
 export const modeName = (m: Pick<HubModeDef, 'label'>): string => tr(m.label);
 export const modeShort = (m: Pick<HubModeDef, 'short'>): string => tr(m.short);
-/** Entries that take no ⌘ digit, so the ten digits keep their tabs (라이브 프로덕트 came in after them, 2026-11-21). */
-const NO_DIGIT: ReadonlySet<HubModeKey> = new Set(['products']);
+/** Entries that take no ⌘ digit, so the ten digits keep their tabs (라이브 프로덕트 · Payback · Stock Terminal came in after them). */
+const NO_DIGIT: ReadonlySet<HubModeKey> = new Set(['products', 'payback', 'stock']);
 const digitModes = (): readonly HubModeDef[] => shownModes().filter((m) => !NO_DIGIT.has(m.id));
 /** ⌘1 … ⌘9 → the first nine numbered entries; ⌘0 → the tenth (X). */
 export function modeAt(digit: number): HubModeKey | null {
