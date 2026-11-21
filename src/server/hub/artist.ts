@@ -134,6 +134,53 @@ async function readDocs(dir: string, names: string[], skip: () => void): Promise
   return docs;
 }
 
+const PIPELINE_TOP: { file: string; fallback: string }[] = [
+  { file: 'README.md', fallback: '파이프라인' },
+  { file: 'scoring.md', fallback: '채점 기준' },
+  { file: 'checklist-generate.md', fallback: '생성 체크리스트' },
+];
+const TEMPLATE_TITLE: Record<string, string> = {
+  'concept.md': '컨셉 양식',
+  'generation-log.md': '생성 로그 양식',
+  'lyrics.md': '가사 양식',
+  'metrics.md': '지표 시트 양식',
+  'retro.md': '회고 양식',
+  'style-prompt.md': '스타일 프롬프트 양식',
+  'round.template.json': '라운드 기록 양식',
+};
+const PIPE_NAME = /^[^/\\\0]{1,160}\.(md|json)$/i;
+
+/** Operating docs in the pipeline folder. A missing folder is not an error (state missing, no docs). Names are plain basenames only. */
+export async function readPipeline(root: string): Promise<{ state: ArtistFileState; docs: ArtistDoc[] }> {
+  const dir = path.join(root, 'pipeline');
+  try {
+    const st = await fs.stat(dir);
+    if (!st.isDirectory()) return { state: 'invalid', docs: [] };
+  } catch (e) { return { state: isMissing(e) ? 'missing' : 'invalid', docs: [] }; }
+  const docs: ArtistDoc[] = [];
+  const add = async (abs: string, name: string, fallback: string): Promise<void> => {
+    if (!PIPE_NAME.test(name) || name.includes('..') || path.basename(name) !== name) return;
+    const r = await readCapped(abs, MAX_DOC_BYTES);
+    if (r.text === null) return;
+    const raw = r.text;
+    const markdown = redact(/\.json$/i.test(name) ? '```json\n' + raw.trimEnd() + '\n```' : raw);
+    const title = redact(/\.json$/i.test(name) ? fallback : (docTitle(name, raw) || fallback));
+    docs.push({ name, title, markdown });
+  };
+  for (const { file, fallback } of PIPELINE_TOP) await add(path.join(dir, file), file, fallback);
+  try {
+    const entries = await fs.readdir(path.join(dir, 'templates'), { withFileTypes: true });
+    const names = entries
+      .filter((e) => e.isFile() && PIPE_NAME.test(e.name) && !e.name.startsWith('.') && !e.name.includes('..'))
+      .map((e) => e.name)
+      .sort((a, b) => a.localeCompare(b, 'en'));
+    for (const name of names.slice(0, MAX_DOCS)) {
+      await add(path.join(dir, 'templates', name), name, TEMPLATE_TITLE[name] ?? name.replace(/\.(md|json)$/i, '').replace(/[-_]+/g, ' ').trim());
+    }
+  } catch (e) { if (!isMissing(e)) { /* keep whatever top-level docs we already read */ } }
+  return { state: 'ok', docs };
+}
+
 export async function readRound(dir: string, id: string): Promise<{ state: ArtistFileState; round: ArtistRound | null }> {
   const { state, data } = await readJson(path.join(dir, 'round.json'));
   if (state !== 'ok' || !isObj(data)) return { state: state === 'ok' ? 'invalid' : state, round: null };
@@ -191,7 +238,7 @@ export function createArtistService(root: string): ArtistService {
     async get(asked) {
       const { ids, updatedAt } = await roundIds(root);
       const pick = asked && ids.includes(asked) ? asked : ids[ids.length - 1] ?? null;
-      const [picked, others, playbook] = await Promise.all([
+      const [picked, others, playbook, pipeline] = await Promise.all([
         pick === null ? Promise.resolve({ state: 'missing' as const, round: null }) : readRound(path.join(root, 'rounds', pick), pick),
         // the other rounds only lend their titles to the picker
         Promise.all(ids.map(async (id): Promise<ArtistRoundLink> => {
@@ -200,6 +247,7 @@ export function createArtistService(root: string): ArtistService {
           return { id, title: isObj(data) ? text(data.title) : null };
         })),
         readCapped(path.join(root, 'playbook.md'), MAX_DOC_BYTES),
+        readPipeline(root),
       ]);
       const rounds = others.map((r) => (r.id === pick ? { id: r.id, title: picked.round?.title ?? null } : r));
       return {
@@ -207,6 +255,7 @@ export function createArtistService(root: string): ArtistService {
         round: picked.round,
         roundState: picked.state,
         playbook: { state: playbook.state, markdown: playbook.text === null ? null : redact(playbook.text) },
+        pipeline,
         updatedAt: updatedAt ?? picked.round?.updatedAt ?? null,
       };
     },

@@ -44,5 +44,7 @@ export interface ArtistResponse {
   round: ArtistRound | null;
   roundState: ArtistFileState;
   playbook: { state: ArtistFileState; markdown: string | null };
+  /** Operating docs under the pipeline folder. Missing folder → state missing and docs empty (the page shows nothing). */
+  pipeline: { state: ArtistFileState; docs: ArtistDoc[] };
   updatedAt: string | null;
 }

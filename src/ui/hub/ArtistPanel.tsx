@@ -35,6 +35,10 @@ export function normalizeResponse(body: unknown): ArtistResponse {
     round,
     roundState: b.roundState ?? (round ? 'ok' : 'missing'),
     playbook: { state: b.playbook?.state ?? 'missing', markdown: strOrNull(b.playbook?.markdown) },
+    pipeline: {
+      state: b.pipeline?.state ?? 'missing',
+      docs: arr<ArtistResponse['pipeline']['docs'][number]>(b.pipeline?.docs).filter((d) => d && typeof d.title === 'string' && typeof d.markdown === 'string'),
+    },
     updatedAt: strOrNull(b.updatedAt),
   };
 }
@@ -312,6 +316,26 @@ function Playbook({ playbook }: { playbook: ArtistResponse['playbook'] }) {
   );
 }
 
+function Pipeline({ pipeline }: { pipeline: ArtistResponse['pipeline'] }) {
+  const docs = pipeline.docs;
+  const [pick, setPick] = useState(0);
+  const doc = docs[Math.min(pick, Math.max(docs.length - 1, 0))];
+  return (
+    <Section id="pipeline" title="파이프라인">
+      {docs.length === 0 || !doc
+        ? <p className="ar-empty"><Nil /></p>
+        : <>
+          {docs.length > 1 && (
+            <div className="ar-doc-tabs" role="tablist" aria-label="파이프라인 문서">
+              {docs.map((d, i) => <button key={d.name} type="button" role="tab" aria-selected={d === doc} className="ar-doc-tab" onClick={() => setPick(i)}>{ownerText(d.title)}</button>)}
+            </div>
+          )}
+          <Reader key={doc.name} testId="artist-pipeline-reader" text={doc.markdown} title={<h3 className="ar-doc-title">{ownerText(doc.title)}</h3>} />
+        </>}
+    </Section>
+  );
+}
+
 function Docs({ round }: { round: ArtistRound }) {
   // a lyrics document already sits under its concept; listing it again would show it twice
   const attached = new Set(round.prompts.map((p) => p.lyricsDoc).filter(Boolean));
@@ -335,7 +359,7 @@ function Docs({ round }: { round: ArtistRound }) {
 }
 
 /** 탭 개편 1차: 라운드의 각 부분은 접힌 줄 하나씩, 비어 있으면 줄도 없다 (빈 칸에 「미수집」만 있는 상자 금지). */
-function Round({ round, playbook }: { round: ArtistRound; playbook: ArtistResponse['playbook'] }) {
+function Round({ round, playbook, pipeline }: { round: ArtistRound; playbook: ArtistResponse['playbook']; pipeline: ArtistResponse['pipeline'] }) {
   const rows = trackRows(round.tracks, round.metrics);
   const attached = new Set(round.prompts.map((p) => p.lyricsDoc).filter(Boolean));
   const docs = round.docs.filter((d) => !attached.has(d.name)).length;
@@ -349,6 +373,7 @@ function Round({ round, playbook }: { round: ArtistRound; playbook: ArtistRespon
       {round.lessons.length > 0 && <Fold title="배운 점" count={round.lessons.length} testid="artist-lessons-fold"><Lessons lessons={round.lessons} /></Fold>}
       {docs > 0 && <Fold title="라운드 문서" count={`${docs}편`} testid="artist-docs-fold"><Docs round={round} /></Fold>}
       {playbook.markdown !== null && <Fold title="플레이북" testid="artist-playbook-fold"><Playbook playbook={playbook} /></Fold>}
+      {pipeline.docs.length > 0 && <Fold title="파이프라인" count={`${pipeline.docs.length}편`} testid="artist-pipeline-fold"><Pipeline pipeline={pipeline} /></Fold>}
     </div>
   );
 }
@@ -406,8 +431,13 @@ export function ArtistPage({ api = liveArtistApi }: { api?: ArtistApi }) {
             {round !== null && round.skipped > 0 && <p className="ar-note">읽지 못한 항목 {round.skipped}개는 빼고 보여 주고 있어요.</p>}
           </div>
         )}
-        {round !== null && data !== null && <Round round={round} playbook={data.playbook} />}
-        {round === null && data !== null && data.playbook.markdown !== null && <div className="tf-pages"><Fold title="플레이북" testid="artist-playbook-fold"><Playbook playbook={data.playbook} /></Fold></div>}
+        {round !== null && data !== null && <Round round={round} playbook={data.playbook} pipeline={data.pipeline} />}
+        {round === null && data !== null && (data.playbook.markdown !== null || data.pipeline.docs.length > 0) && (
+          <div className="tf-pages">
+            {data.playbook.markdown !== null && <Fold title="플레이북" testid="artist-playbook-fold"><Playbook playbook={data.playbook} /></Fold>}
+            {data.pipeline.docs.length > 0 && <Fold title="파이프라인" count={`${data.pipeline.docs.length}편`} testid="artist-pipeline-fold"><Pipeline pipeline={data.pipeline} /></Fold>}
+          </div>
+        )}
       </div>
     </div>
   );

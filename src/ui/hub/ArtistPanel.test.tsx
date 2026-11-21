@@ -21,7 +21,7 @@ const round = (over: Partial<ArtistRound> = {}): ArtistRound => ({
 });
 const response = (over: Partial<ArtistResponse> = {}): ArtistResponse => ({
   rounds: [{ id: 'round1', title: 'Suno 작곡 1라운드' }], round: round(), roundState: 'ok',
-  playbook: { state: 'ok', markdown: '# 플레이북\n\n## 1. 핵심 교훈 요약\n\n## 2. Suno 프롬프트 플레이북\n' }, updatedAt: null, ...over,
+  playbook: { state: 'ok', markdown: '# 플레이북\n\n## 1. 핵심 교훈 요약\n\n## 2. Suno 프롬프트 플레이북\n' }, pipeline: { state: 'missing', docs: [] }, updatedAt: null, ...over,
 });
 /** The hub always gives the page its tab context (HubView); the conclusion and numbers live in TabTop. */
 const inTab = (api: Parameters<typeof ArtistPage>[0]['api']) => render(<TabTopProvider value={{ mode: 'artist', now: Date.now() }}><ArtistPage api={api} /></TabTopProvider>);
@@ -48,6 +48,7 @@ describe('artist helpers', () => {
     const r = normalizeResponse({ round: { id: 'round1', stage: 'weird', concepts: 'x' } });
     expect(r.round).toMatchObject({ stage: null, concepts: [], tracks: [], docs: [] });
     expect(r.playbook).toEqual({ state: 'missing', markdown: null });
+    expect(r.pipeline).toEqual({ state: 'missing', docs: [] });
     expect(() => normalizeResponse(null)).toThrow();
   });
 });
@@ -111,6 +112,23 @@ describe('ArtistPage', () => {
     expect(screen.getByRole('button', { name: '접기' }).getAttribute('aria-expanded')).toBe('true');
     const text = document.body.textContent ?? '';
     for (const word of ['round1', 'round.json', '.md', '~/', '/api/', 'lyrics_file', 'style_prompt', 'undefined', 'null']) expect(text).not.toContain(word);
+  });
+
+  it('shows pipeline docs by their titles, hides the section when the folder is missing, and does not print a file path', async () => {
+    const docs = [
+      { name: 'README.md', title: 'Suno AI 아티스트 재귀 개선 파이프라인', markdown: '# Suno AI 아티스트 재귀 개선 파이프라인\n\n이 문서의 위치: `pipeline/README.md`. 운영 절차만 다룬다.\n' },
+      { name: 'scoring.md', title: '테이크 선별 루브릭', markdown: '# 테이크 선별 루브릭\n\n점수는 사람 귀로 매긴다.\n' },
+    ];
+    await page(response({ pipeline: { state: 'ok', docs } }));
+    fireEvent.click(screen.getByTestId('artist-pipeline-fold'));
+    const box = screen.getByTestId('artist-pipeline');
+    expect(box.textContent).toContain('Suno AI 아티스트 재귀 개선 파이프라인');
+    expect(box.textContent).toContain('테이크 선별 루브릭');
+    expect(box.textContent).not.toMatch(/README\.md/);
+    expect(box.textContent).not.toMatch(/pipeline\//);
+    cleanup();
+    await page(response({ pipeline: { state: 'missing', docs: [] } }));
+    expect(screen.queryByTestId('artist-pipeline-fold')).toBeNull();
   });
 
   it('says so when there is no round yet, and still shows the playbook', async () => {
