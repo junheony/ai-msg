@@ -2,6 +2,7 @@ import { isModeShown } from '../../shared/edition';
 import { serverTabKey } from '../../shared/tab-key';
 import type { HubModeId, HubState } from '../../shared/hub-types';
 import { getEdition, tr } from '../locale';
+import { attentionOn } from '../features';
 
 /**
  * The rail's entries: the 개요, 확인 필요 (what only the owner can move now), the nine modes, 라이브 프로덕트, 리서치 and 디자인 갤러리 (pages with no hub status). `msg` is the terminal (the existing
@@ -64,8 +65,9 @@ export const serverModeId = (id: string): string => (id === 'attn' ? 'home' : se
 /** A tab or server key as a person reads it (the retired `yapping` key reads as both new tabs). */
 export const modeLabel = (id: string): string => (id === 'yapping' ? 'X · Telegram' : HUB_MODES.find((m) => m.id === id)?.label ?? id);
 /** The entries this edition shows (the sale edition leaves out the Korean-exchange trading tabs). */
-export const shownModes = (): readonly HubModeDef[] => (getEdition() === 'owner' ? HUB_MODES : HUB_MODES.filter((m) => isModeShown(getEdition(), m.id)));
-export const isModeVisible = (id: string): boolean => isModeShown(getEdition(), id);
+export const shownModes = (): readonly HubModeDef[] => HUB_MODES.filter((m) => isModeVisible(m.id));
+/** 확인 필요 sits behind its flag (features.ts attentionOn): off, the rail and the switcher are exactly as before it. */
+export const isModeVisible = (id: string): boolean => (id !== 'attn' || attentionOn()) && isModeShown(getEdition(), id);
 /** A mode's name as the current language reads it. */
 export const modeName = (m: Pick<HubModeDef, 'label'>): string => tr(m.label);
 export const modeShort = (m: Pick<HubModeDef, 'short'>): string => tr(m.short);

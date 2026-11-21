@@ -22,7 +22,7 @@ import { type ApprovalItem, type ControlsState, type RunItem } from './controls/
 export const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 /** A run that stopped blocked longer ago than this is history, not a leak. */
-const BLOCKED_FRESH_MS = 3 * DAY_MS;
+export const BLOCKED_FRESH_MS = 3 * DAY_MS;
 /** How many flaps in the kept week make the repeat itself a leak. */
 export const FLAP_LEAK = 3;
 export const DECIDE_MAX = 3;

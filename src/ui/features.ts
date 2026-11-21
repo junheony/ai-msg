@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import type { Feature } from '../shared/protocol';
 
 /**
@@ -13,4 +14,12 @@ export function setFeatures(list: readonly string[] | undefined): void {
 
 export function has(feature: Feature): boolean {
   return current.has(feature);
+}
+
+/**
+ * 확인 필요 is shown: the server says so ('attention', MSG_HUB_ATTENTION=1), or a preview build was started with
+ * VITE_HUB_ATTENTION=1 (a dev UI over a server that does not say it). Off = no rail entry, no badge, no page.
+ */
+export function attentionOn(): boolean {
+  return current.has('attention') || import.meta.env?.VITE_HUB_ATTENTION === '1';
 }

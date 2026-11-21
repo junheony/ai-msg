@@ -7,7 +7,7 @@ import { ConfirmDialog, ShortcutHelp } from './components/Dialogs';
 import { FastConsentSheet } from './components/FastConsentSheet';
 import { isFast, requestFast, setFast, useFast } from './fastMode';
 import { SessionCwdDialog } from './components/SessionCwdDialog';
-import { AuthTerminal, CommandPalette, Highlights, HubView, LayoutsDialog, SettingsView, SetupWizard, UsageSheet } from './lazyViews';
+import { AttentionWatch, AuthTerminal, CommandPalette, Highlights, HubView, LayoutsDialog, SettingsView, SetupWizard, UsageSheet } from './lazyViews';
 import { deleteLayout, layoutPanes, listLayouts, saveLayout, type SavedLayout } from './layouts';
 import { Login } from './components/Login';
 import { readHashToken } from './loginHash';
@@ -66,7 +66,7 @@ import { tabTitle } from './tabTitle';
 import { useIndexRefresh, type IndexRefresh } from './indexRefresh';
 import { createCatchup, type Catchup } from './catchup';
 import { AccountsContext, uiAccounts } from './accounts';
-import { has, setFeatures } from './features';
+import { attentionOn, has, setFeatures } from './features';
 import { withConcise } from '../shared/concise';
 
 const HIDDEN_KEY = 'deck.sidebarHidden';
@@ -483,13 +483,14 @@ export function App() {
     });
     catchup.current = tracker;
     sock.current = createSocket((msg) => {
-      if (msg.type === 'hello') setFeatures(msg.features);
+      // a tab behind a flag the server does not (or no longer) turn on (확인 필요) is left for the terminal
+      if (msg.type === 'hello') { setFeatures(msg.features); if (!isModeVisible(hubModeRef.current)) setHubModeState('msg'); }
       // MSG Hub: the rail asks for status pushes on every (re)connect; the pushes stay out of the reducer and the catch-up tracker.
       if (msg.type === 'hello' && has('hub')) sock.current?.send({ type: 'hub_watch', on: document.visibilityState !== 'hidden' });
       if (msg.type === 'hub_status') { setHubPush({ status: msg.status, at: Date.now() }); return; }
       if (msg.type === 'hello' && has('setup') && msg.setup?.needed && !setupAsked.current) { setupAsked.current = true; setSetupOpen(true); }
       // 총사령탑 켜기·끄기 changed what the server does (before the dispatch, so the render that follows sees it).
-      if (msg.type === 'settings' && msg.features) setFeatures(msg.features);
+      if (msg.type === 'settings' && msg.features) { setFeatures(msg.features); if (!isModeVisible(hubModeRef.current)) setHubModeState('msg'); }
       // A repeat of an event already applied, one ahead of a gap (what is missing was just asked for), or a retry's same failure: not applied.
       if (!tracker.accept(msg)) return;
       dispatch(msg.type === 'history' ? { type: 'server', msg, sentFiles: loadSent(msg.sessionId) } : { type: 'server', msg });
@@ -1513,6 +1514,7 @@ export function App() {
       <div className="body">
         {/* MSG Hub: the one fixed rail, in every mode (the terminal included). On a phone it is the bottom tab bar. */}
         <HubRail mode={hubMode} status={hubFeed.status} onChange={setHubMode} mac={MAC} />
+        {!hubShown && attentionOn() && <AttentionWatch feed={hubFeed} waits={hubWaits} />}
         <div ref={bodyRef} className="shell-main">
         <div ref={liveRef} className="sr-only" aria-live="polite" aria-atomic="true" data-testid="cards-live" />
         {phone && drawer && <div className="drawer-backdrop" onClick={() => setDrawer(false)} />}

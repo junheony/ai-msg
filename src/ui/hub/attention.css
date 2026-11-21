@@ -19,6 +19,10 @@
 .attn-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .attn-who { color: var(--muted); font-size: var(--fs-sm, 14px); font-weight: 600; overflow-wrap: anywhere; }
 li[data-attn="owner"] .attn-who { color: var(--warn); }
+/* the row's state as one word next to who: 막힘 / 예상 못 한 정지 read stronger, 확인 안 됨 is dashed (not a fact yet) */
+.attn-st { display: inline-block; margin-left: 8px; padding: 0 8px; border-radius: var(--r-full, 999px); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--muted); font-size: var(--fs-2xs, 13px); font-weight: 600; line-height: 1.6; vertical-align: 1px; }
+.attn-st.blocked, .attn-st.halted { box-shadow: inset 0 0 0 1px var(--danger); color: var(--danger); }
+.attn-st.unverified { box-shadow: none; outline: 1px dashed var(--line-strong); outline-offset: -1px; color: var(--fg); }
 .attn-text { color: var(--fg-strong); font-size: var(--fs-md, 15px); font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
 .attn-sub { color: var(--muted); font-size: var(--fs-sm, 14px); line-height: 1.55; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .attn-side { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 14px; min-width: 0; color: var(--muted); font-size: var(--fs-sm, 14px); }

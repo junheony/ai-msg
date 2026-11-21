@@ -1,7 +1,5 @@
-import { useMemo, useState } from 'react';
-import type { HubGame, HubMode } from '../../shared/hub-types';
-import { ATTN_ORDER, ATTN_TITLE, DECIDE_HASH, attentionHeadline, attentionOf, type AttnGo, type AttnRow, type TerminalWait } from './attention';
-import { readDecideHeld } from './briefing';
+import { useState } from 'react';
+import { ATTN_ORDER, ATTN_STATUS_WORD, ATTN_TITLE, DECIDE_HASH, attentionHeadline, leftLine, type Attention, type AttnGo, type AttnRow } from './attention';
 import { useCtl } from './controls/context';
 import { RunViewer } from './controls/Runs';
 import type { RunItem } from './controls/types';
@@ -20,14 +18,12 @@ const countWord = (r: AttnRow): string | null => (r.kind === 'repeat' ? `${r.cou
  * only opens the place it is about — the session, the report, the request card, the tab. Nothing is approved, rejected or
  * started from here.
  */
-export function AttentionPage({ waits, modes, game, now, onOpenMode }: { waits: readonly TerminalWait[]; modes: HubMode[]; game: HubGame | null; now: number; onOpenMode: (m: HubModeKey) => void }) {
+export function AttentionPage({ a, now, onOpenMode }: { /** The one list (HubView builds it; the rail badge reads its length). */ a: Attention; now: number; onOpenMode: (m: HubModeKey) => void }) {
   const ctl = useCtl();
-  const st = ctl?.feed.state ?? null;
   const runs = ctl?.feed.runs ?? null;
-  const [held] = useState(readDecideHeld);
   const [report, setReport] = useState<RunItem | null>(null);
-  const a = useMemo(() => attentionOf({ ctl: st, runs, modes, game, waits, held, now }), [st, runs, modes, game, waits, held, now]);
   const unread = !a.ctlRead;
+  const left = leftLine(a.left);
 
   const go = (g: AttnGo) => {
     if (g.to === 'session') { if (ctl?.openSession) ctl.openSession(g.sessionId); else onOpenMode('msg'); return; }
@@ -45,9 +41,9 @@ export function AttentionPage({ waits, modes, game, now, onOpenMode }: { waits: 
     const ok = canGo(r.go);
     return (
       <li key={r.key} data-attn={r.kind}>
-        <button type="button" className="attn-row" onClick={() => go(r.go)} disabled={!ok} aria-label={`${r.who}, ${r.text}. ${ok ? GO_WORD[r.go.to] : '보고서 없음'}`}>
+        <button type="button" className="attn-row" onClick={() => go(r.go)} disabled={!ok} aria-label={`${r.who}, ${ATTN_STATUS_WORD[r.status]}: ${r.text}. ${ok ? GO_WORD[r.go.to] : '보고서 없음'}`}>
           <span className="attn-main">
-            <span className="attn-who">{r.who}</span>
+            <span className="attn-who">{r.who}<span className={`attn-st ${r.status}`} data-testid="attn-status">{ATTN_STATUS_WORD[r.status]}</span></span>
             <span className="attn-text">{r.text}</span>
             {r.sub && <span className="attn-sub">{r.sub}</span>}
           </span>
@@ -69,8 +65,8 @@ export function AttentionPage({ waits, modes, game, now, onOpenMode }: { waits: 
       </header>
       <div className="attn" data-testid="attention-page">
         <p className="attn-head" data-testid="attn-head" role="status">{unread && !a.rows.length ? '승인함과 루프 기록을 읽는 중이에요' : attentionHeadline(a)}</p>
-        {unread && a.rows.length > 0 && <p className="attn-note">승인함과 루프 기록은 아직 읽지 못해서 터미널 대기만 보여요.</p>}
-        {!unread && !a.rows.length && <p className="attn-note" data-testid="attn-empty">터미널 승인, 직접 정하실 일, 멈춘 작업, 반복 알림이 모두 없어요.</p>}
+        {unread && a.rows.length > 0 && <p className="attn-note">승인함과 루프 기록은 아직 확인 안 됨 — 터미널 대기만 보여요.</p>}
+        {!unread && !a.rows.length && <p className="attn-note" data-testid="attn-empty">터미널 승인, 직접 정하실 일, 예상 못 한 정지, 멈춘 작업, 반복 알림이 모두 없어요.</p>}
         {ATTN_ORDER.map((k) => {
           const rows = a.byKind[k];
           if (!rows.length) return null;
@@ -81,9 +77,7 @@ export function AttentionPage({ waits, modes, game, now, onOpenMode }: { waits: 
             </section>
           );
         })}
-        {a.pausedNames.length > 0 && (
-          <p className="attn-quiet" data-testid="attn-paused">일부러 멈춘 {a.pausedNames.length}곳({a.pausedNames.join(', ')})과 한도가 다 찬 일은 빼고 셌어요.</p>
-        )}
+        {left && <p className="attn-quiet" data-testid="attn-paused">{left}</p>}
       </div>
       {report && <RunViewer run={report} what="report" onClose={() => setReport(null)} />}
     </div>

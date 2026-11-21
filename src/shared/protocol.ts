@@ -244,8 +244,10 @@ export type SessionActivity = { sessionId: string; cwd: string; turnId: string; 
  * - authLogin: POST /api/auth-login starts an allowlisted login (`claude auth login`, `codex login`,
  *   `grok login --device-auth`, or `agy` with no arguments in that Gemini seat's HOME) and GET/POST the stream,
  *   the pasted code and cancel. The client sends a seat id, never a command.
+ * - attention: the hub shows 확인 필요 (the rail entry, its badge and its page). Off unless the server runs with
+ *   MSG_HUB_ATTENTION=1; without it the hub is exactly as before.
  */
-export const FEATURES = ['sessionModel', 'abortLabel', 'catchup', 'accounts', 'sessionSandbox', 'routePreview', 'highlights', 'fileRaw', 'sessionOps', 'serverUpdate', 'commander', 'grok', 'tasks', 'setup', 'sessionIcons', 'authLogin', 'hub'] as const;
+export const FEATURES = ['sessionModel', 'abortLabel', 'catchup', 'accounts', 'sessionSandbox', 'routePreview', 'highlights', 'fileRaw', 'sessionOps', 'serverUpdate', 'commander', 'grok', 'tasks', 'setup', 'sessionIcons', 'authLogin', 'hub', 'attention'] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /**

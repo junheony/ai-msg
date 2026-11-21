@@ -29,11 +29,13 @@ let full: Awaited<ReturnType<typeof boot>>;
 let short: Awaited<ReturnType<typeof boot>>;
 /** A server whose runner is scripted (below), keeping 4000 bytes of a stream and dropping an idle process's after 60 ms. */
 let scripted: Awaited<ReturnType<typeof boot>>;
+/** The default server's runner and usage, kept so a test can boot one more server over them. */
+let bootWith: { runner: TurnRunner; usage: UsageService } | null = null;
 let release: () => void = () => {};
 let gate: Promise<void> = Promise.resolve();
 const hold = () => { gate = new Promise<void>((r) => { release = r; }); };
 
-async function boot(runner: TurnRunner, usage: UsageService, extra: { catchupKeep?: number; catchupKeepBytes?: number; catchupIdleMs?: number } = {}, name = String(extra.catchupKeep ?? 'd')) {
+async function boot(runner: TurnRunner, usage: UsageService, extra: { catchupKeep?: number; catchupKeepBytes?: number; catchupIdleMs?: number; attention?: boolean } = {}, name = String(extra.catchupKeep ?? 'd')) {
   const pins = new PinStore(path.join(base, `pins-${name}.json`));
   await pins.load();
   const settings = new SettingsStore(path.join(base, `settings-${name}.json`));
@@ -71,6 +73,7 @@ beforeAll(async () => {
   });
   const runner = new TurnRunner({ accounts: testRegistry(), attachments: null, engine: stub, usage, index, store, cooldownDir: path.join(base, 'cd'), protectedAccount: null, auditFile: path.join(base, 'audit.log'), projectsRoots: rootsOf(roots), codex: null, codexSessionsRoot: path.join(base, 'codex') });
   full = await boot(runner, usage);
+  bootWith = { runner, usage };
   short = await boot(runner, usage, { catchupKeep: 2 });
   // A runner that plays a script: 'big' streams a small and a large (Korean) delta and waits; 'park' ends its turn and
   // keeps its process open (background work); 'abort' rejects with the SDK's text once it is interrupted.
@@ -150,9 +153,21 @@ const consecutive = (ns: number[]) => ns.every((n, i) => i === 0 || n === ns[i -
 describe('features', () => {
   it('hello lists what this server can do', async () => {
     const c = await client();
-    expect(c.got[0]).toMatchObject({ type: 'hello', features: FEATURES.filter((f) => f !== 'commander' && f !== 'grok' && f !== 'tasks' && f !== 'setup' && f !== 'sessionIcons' && f !== 'hub') });
+    expect(c.got[0]).toMatchObject({ type: 'hello', features: FEATURES.filter((f) => f !== 'commander' && f !== 'grok' && f !== 'tasks' && f !== 'setup' && f !== 'sessionIcons' && f !== 'hub' && f !== 'attention') });
     expect(FEATURES).toContain('catchup');
     c.close();
+  });
+
+  it('확인 필요 (attention) is off by default and advertised only when the server turns it on', async () => {
+    const c = await client();
+    expect((c.got[0] as { features?: string[] }).features).not.toContain('attention');
+    c.close();
+    const on = await boot(bootWith!.runner, bootWith!.usage, { attention: true }, 'attn');
+    try {
+      const d = await client(on);
+      expect((d.got[0] as { features?: string[] }).features).toContain('attention');
+      d.close();
+    } finally { on.api.close(); on.server.close(); }
   });
 });
 

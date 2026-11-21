@@ -6,10 +6,14 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { setFeatures } from '../features';
+import { HubRail } from './HubRail';
+import { resetAttention } from './attnBadge';
+import { DECIDE_HELD_KEY } from './briefing';
 import { findDevText } from '../../shared/devtext';
-import { HubView } from './HubView';
+import { AttentionWatch, HubView } from './HubView';
 import { hubStatusFixture } from './__fixtures__/status';
 import type { HubFeed } from './useHubStatus';
 import type { CtlApi } from './controls/api';
@@ -33,9 +37,10 @@ function ctlApi(pending: ApprovalItem[], extra: object = {}, runs: RunItem[] = [
   return { state: vi.fn(async () => st), runs: vi.fn(async () => runs), read: vi.fn(async () => ({ text: '' })), decide: no, launch: no, task: no, stop: no, rerun: no, crosspost: no, factory: no } as unknown as CtlApi;
 }
 
-const feedOf = (o: { flaps?: boolean; paused?: boolean } = {}): HubFeed => {
+const feedOf = (o: { flaps?: boolean; paused?: boolean; down?: boolean } = {}): HubFeed => {
   const base = hubStatusFixture(NOW);
-  const modes = base.modes.map((m) => ({ ...m, alerts: [], ...(o.paused && m.id === 'video' ? { paused: { since: ago(60), signal: '정지 파일' } } : {}) }));
+  // the fixture's 장애 tab is an unexpected stop (its own row); left out unless a test asks for it
+  const modes = base.modes.map((m) => ({ ...m, alerts: [], ...(m.state === 'down' && !o.down ? { state: 'ok' as const } : {}), ...(o.paused && m.id === 'video' ? { paused: { since: ago(60), signal: '정지 파일' } } : {}) }));
   const flaps = o.flaps ? [{ mode: 'ops' as const, modeName: 'OPS · 펍덱', text: '프린터 응답 늦음', count: 6, lastAt: ago(5) }] : [];
   const game: HubGame = { streak: 1, best: 1, last7: [], since: '2026-11-01', resolved: [], resolvedToday: 0, achievements: [], limits: [], ...base.game, flaps };
   return { status: { ...base, modes, game }, error: null, fetchedAt: NOW, loading: false, refresh: () => {} };
@@ -53,7 +58,9 @@ const STALL = { stalled: [{ root: 'c1', run: 'jobs:s1', reason: '검증 미달 3
 const FULL_RUNS = [run({ id: 'jobs:s1', title: '블로그 글 고치기', mode: 'blog' })];
 const WAITS: TerminalWait[] = [{ requestId: 'r1', sessionId: 'sess-1', kind: 'permission', title: '게임 레벨 정리' }, { requestId: 'r2', sessionId: 'sess-2', kind: 'question', title: '영상 자막 맞추기' }];
 
-afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); });
+// 확인 필요 sits behind its flag (features.ts attentionOn): these screens are the flag-on ones
+beforeEach(() => { setFeatures(['hub', 'attention']); });
+afterEach(() => { cleanup(); resetAttention(); setFeatures([]); window.history.replaceState(null, '', '/'); });
 
 describe('확인 필요 화면', () => {
   it('four kinds, owner decisions first; the headline number is the rows on screen; nothing can be approved here', async () => {
@@ -100,12 +107,93 @@ describe('확인 필요 화면', () => {
     expect(screen.getByTestId('attn-paused').textContent).toContain('일부러 멈춘 1곳');
   });
 
+  it('every row says where it stands in one word; a stop with no reason on record says 확인 안 됨', async () => {
+    const bare = [run({ id: 'jobs:b0', title: '자막 맞추기', mode: 'blog', status: 'BLOCKED', statusKind: 'blocked', reason: null, endedAt: ago(10), updatedAt: ago(10) })];
+    await page(ctlApi([appr('login', { title: '유튜브 채널 로그인 필요' })], {}, bare), { waits: WAITS.slice(0, 1) });
+    const words = screen.getAllByTestId('attn-status').map((e) => e.textContent);
+    expect(words).toEqual(['답을 기다림', '답을 기다림', '확인 안 됨']);
+    expect(within(screen.getByTestId('attn-sec-stuck')).getByText(/확인 안 됨/, { selector: '.attn-sub' })).toBeTruthy();
+  });
+
   it('no line on the page carries developer words (devtext), on the full board and on the empty one', async () => {
     const p = await page(ctlApi([appr('login', { title: '유튜브 채널 로그인 필요' })], { loop: STALL }, FULL_RUNS), { waits: WAITS, flaps: true, paused: true });
     const text = (p.textContent ?? '') + (document.querySelector('.ph h1')?.textContent ?? '');
     const lines = [...p.querySelectorAll('h2, .attn-who, .attn-text, .attn-sub, .attn-go, p')].map((e) => e.textContent ?? '');
     expect(lines.flatMap((l) => findDevText(l).map((h) => `${h.kind}: ${h.text} ← ${l}`))).toEqual([]);
     expect(text).not.toMatch(/sess-|jobs:|#decide|approval/);
+  });
+});
+
+/** The rail and the hub page side by side, as App shows them. */
+function board(api: CtlApi | null, o: { waits?: TerminalWait[]; mode?: HubModeKey } = {}) {
+  localStorage.clear();
+  const feed = feedOf({ flaps: true });
+  const r = render(<><HubRail mode={o.mode ?? 'attn'} status={feed.status} onChange={() => {}} mac={false} /><HubView mode={o.mode ?? 'attn'} onChangeMode={() => {}} feed={feed} pushOn={false} controls={api} waits={o.waits ?? []} /></>);
+  return { feed, ...r };
+}
+const badge = () => screen.queryByTestId('attn-badge')?.textContent ?? null;
+
+describe('확인 필요 배지 (a)', () => {
+  it('the rail badge is the number of rows on the page, and the page headline says the same', async () => {
+    board(ctlApi([appr('login', { title: '유튜브 채널 로그인 필요' }), appr('key', { title: '거래소 API 키 교체' })], { loop: STALL }, FULL_RUNS), { waits: WAITS });
+    await waitFor(() => expect(screen.getByTestId('attn-head').textContent).not.toContain('읽는 중'));
+    await waitFor(() => expect([...document.querySelectorAll('li[data-attn]')].map((li) => li.getAttribute('data-attn'))).toEqual(['owner', 'owner', 'ask', 'ask', 'stuck', 'repeat']));
+    const rows = document.querySelectorAll('li[data-attn]').length;
+    await waitFor(() => expect(badge()).toBe(String(rows)));
+    expect(screen.getByTestId('attn-head').textContent).toBe(`지금 확인하실 일 ${rows}건`);
+    expect(screen.getByRole('button', { name: /^확인 필요/ }).getAttribute('aria-label')).toContain(`${rows}건`);
+  });
+  it('nothing to decide: no badge at all (not a 0)', async () => {
+    localStorage.clear();
+    const quiet = feedOf();
+    render(<><HubRail mode="attn" status={quiet.status} onChange={() => {}} mac={false} /><HubView mode="attn" onChangeMode={() => {}} feed={quiet} pushOn={false} controls={ctlApi([])} /></>);
+    await waitFor(() => expect(screen.getByTestId('attn-head').textContent).toBe('지금 정할 일 없음'));
+    expect(badge()).toBeNull();
+    expect(document.querySelectorAll('li[data-attn]')).toHaveLength(0);
+  });
+  it('the badge is shown on other hub tabs and stays the same number in the terminal (the rail is there too)', async () => {
+    const api = ctlApi([appr('login', { title: '유튜브 채널 로그인 필요' })]);
+    const { rerender, feed } = board(api, { mode: 'home' });
+    await waitFor(() => expect(badge()).not.toBeNull());
+    const onHub = badge();
+    rerender(<><HubRail mode="msg" status={feed.status} onChange={() => {}} mac={false} /><HubView mode="msg" onChangeMode={() => {}} feed={feed} pushOn={false} controls={api} /><AttentionWatch feed={feed} controls={api} /></>);
+    await waitFor(() => expect(badge()).toBe(onHub));
+    // decided elsewhere while the terminal is open: the badge goes (no 0 left behind)
+    const quiet = feedOf();
+    rerender(<><HubRail mode="msg" status={quiet.status} onChange={() => {}} mac={false} /><AttentionWatch feed={quiet} controls={ctlApi([])} /></>);
+    await waitFor(() => expect(badge()).toBeNull());
+  });
+});
+
+describe('한쪽에서 처리하면 다른 쪽에서도 사라짐 (d)', () => {
+  it('a card approved in 승인함 (gone from pending) leaves the board and the badge at the next read', async () => {
+    const before = ctlApi([appr('login', { title: '유튜브 채널 로그인 필요' }), appr('key', { title: '거래소 API 키 교체' })]);
+    const { rerender, feed } = board(before);
+    await waitFor(() => expect(badge()).toBe('3'));
+    // decided elsewhere: the server's pending list no longer has it; the same feed every screen reads
+    const after = ctlApi([appr('key', { title: '거래소 API 키 교체' })]);
+    rerender(<><HubRail mode="attn" status={feed.status} onChange={() => {}} mac={false} /><HubView mode="attn" onChangeMode={() => {}} feed={feed} pushOn={false} controls={after} waits={[]} /></>);
+    await waitFor(() => expect(badge()).toBe('2'));
+    expect(document.querySelectorAll('li[data-attn="owner"]')).toHaveLength(1);
+    expect(screen.getByTestId('attn-head').textContent).toBe('지금 확인하실 일 2건');
+  });
+  it('a card put on 보류 on the 개요 leaves the board and the badge too', async () => {
+    const api = ctlApi([appr('login', { title: '유튜브 채널 로그인 필요' })]);
+    const { rerender, feed } = board(api);
+    await waitFor(() => expect(badge()).toBe('2'));
+    localStorage.setItem(DECIDE_HELD_KEY, JSON.stringify({ login: true }));
+    // the next read of the controls (every action refreshes it)
+    rerender(<><HubRail mode="attn" status={feed.status} onChange={() => {}} mac={false} /><HubView mode="attn" onChangeMode={() => {}} feed={feed} pushOn={false} controls={ctlApi([appr('login', { title: '유튜브 채널 로그인 필요' })])} waits={[]} /></>);
+    await waitFor(() => expect(badge()).toBe('1'));
+    expect(document.querySelectorAll('li[data-attn="owner"]')).toHaveLength(0);
+  });
+  it('a permission answered in the terminal leaves the board and the badge', async () => {
+    const api = ctlApi([]);
+    const { rerender, feed } = board(api, { waits: WAITS });
+    await waitFor(() => expect(badge()).toBe('3'));
+    rerender(<><HubRail mode="attn" status={feed.status} onChange={() => {}} mac={false} /><HubView mode="attn" onChangeMode={() => {}} feed={feed} pushOn={false} controls={api} waits={WAITS.slice(1)} /></>);
+    await waitFor(() => expect(badge()).toBe('2'));
+    await act(async () => {});
   });
 });
 

@@ -14,3 +14,5 @@ export const SidePanel = lazyNamed(() => import('./components/SidePanel').then((
 export const CommanderSheet = lazyNamed(() => import('./components/CommanderSheet').then((m) => m.CommanderSheet));
 export const ImageEditor = lazyNamed(() => import('./components/ImageEditor').then((m) => m.ImageEditor));
 export const HubView = lazyNamed(() => import('./hub/HubView').then((m) => m.HubView));
+// 확인 필요 badge while the terminal is on screen (only with the flag on; renders nothing)
+export const AttentionWatch = lazyNamed(() => import('./hub/HubView').then((m) => m.AttentionWatch));
