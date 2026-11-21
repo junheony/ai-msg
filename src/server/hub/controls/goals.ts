@@ -25,7 +25,7 @@ export const CHECKLIST_SUFFIXES = ['-launch.md', '-live-ready.md'] as const;
 export interface GoalGap extends TabGoal { alerts: TabAlert[]; launch?: GoalLaunch }
 
 /** Tab ids a goal file may name (src/ui/hub/modes.ts). The job itself runs as an 'ops' job in its own folder (read-only). */
-export const GOAL_TABS = ['msg', 'nexus', 'trading', 'video', 'game', 'ops', 'updown', 'quant', 'yapping', 'home', 'blog', 'research', 'stable', 'artist', 'design', 'products'] as const;
+export const GOAL_TABS = ['msg', 'nexus', 'trading', 'video', 'game', 'ops', 'updown', 'quant', 'yapping', 'home', 'blog', 'research', 'stable', 'artist', 'design', 'products', 'payback', 'stock'] as const;
 
 export function parseGoal(text: string, file: string): TabGoal | null {
   const val = (k: string) => [...text.matchAll(new RegExp(`^\\s*[-*]?\\s*${k}\\s*:\\s*(.+?)\\s*$`, 'gm'))].map((m) => m[1]!);
@@ -193,7 +193,7 @@ export const LOOP_SKIP_TABS = new Set(['stable', 'updown']);
  * game (real builds), artist (발매 준비), products (the live products' board kept true, 2026-11-21), nexus (paper analysis
  * only), then the rest; MSG UI polish last.
  */
-export const GOAL_PRIORITY = ['blog', 'video', 'game', 'artist', 'products', 'nexus', 'yapping', 'research', 'quant', 'trading', 'ops', 'home', 'design', 'msg'] as const;
+export const GOAL_PRIORITY = ['blog', 'video', 'game', 'artist', 'products', 'payback', 'stock', 'nexus', 'yapping', 'research', 'quant', 'trading', 'ops', 'home', 'design', 'msg'] as const;
 export const goalRank = (tab: string): number => { const i = (GOAL_PRIORITY as readonly string[]).indexOf(tab); return i < 0 ? GOAL_PRIORITY.length : i; };
 
 /**
