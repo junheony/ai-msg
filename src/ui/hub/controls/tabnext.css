@@ -82,4 +82,5 @@
 @media (max-width: 720px) {
   .tn-more { min-height: 44px; min-width: 44px; margin: -8px 0 -12px; }
   .tn-end .ov-link { min-height: 44px; min-width: 44px; padding: 6px 9px; margin: -6px -9px; text-align: center; }
+  .tn-body .cb-state .ov-link { min-height: 44px; min-width: 44px; padding: 10px 9px; margin: -10px -9px; text-align: center; }
 }

@@ -57,6 +57,9 @@ describe('루프 기록 칸 나누기 (CSS)', () => {
     expect(css).toMatch(/@container \(max-width: 519px\) \{\s*\.tn-tl-row \{[^}]*"text text text"/);
     expect(css).toMatch(/\.tn-tl-row \.tn-text \{[^}]*-webkit-line-clamp: 2/);
   });
+  it('390: 실패 상태 줄의 「결과 보기」 누르는 곳은 44×44 (tap-44)', () => {
+    expect(css).toMatch(/@media \(max-width: 720px\) \{[^@]*\.tn-body \.cb-state \.ov-link \{[^}]*min-height: 44px[^}]*min-width: 44px/);
+  });
   it('the folds of a two-column tab (영상) run under both columns, not in the 380px left one', () => {
     expect(focus).toMatch(/grid-template-areas: "main side" "after side" "rest rest"/);
     expect(focus).not.toMatch(/\.tf-fold \.tn-text \{[^}]*line-clamp: unset/);

@@ -7,7 +7,7 @@ import { ConfirmDialog, ShortcutHelp } from './components/Dialogs';
 import { FastConsentSheet } from './components/FastConsentSheet';
 import { isFast, requestFast, setFast, useFast } from './fastMode';
 import { SessionCwdDialog } from './components/SessionCwdDialog';
-import { AuthTerminal, CommandPalette, Highlights, HubView, LayoutsDialog, SettingsView, SetupWizard, UsageSheet } from './lazyViews';
+import { AttentionWatch, AuthTerminal, CommandPalette, Highlights, HubView, LayoutsDialog, SettingsView, SetupWizard, UsageSheet } from './lazyViews';
 import { deleteLayout, layoutPanes, listLayouts, saveLayout, type SavedLayout } from './layouts';
 import { Login } from './components/Login';
 import { readHashToken } from './loginHash';
@@ -35,6 +35,7 @@ import { arrangeFloats, clampFloat, dockSlot, EDGE_PX, FLOAT_MIN_H, FLOAT_MIN_W,
 import { isMacPlatform, isPinMod, isTypingTarget, matchPaneShortcut, matchPinShortcut, matchShortcut, type ShortcutId } from './shortcuts';
 import { useIsPhone } from './useIsPhone';
 import { HubSummary, ModeSwitcher } from './hub/ModeSwitcher';
+import type { TerminalWait } from './hub/attention';
 import { isModeVisible, modeAt, modeDef, modeName, readHubMode, resolveHubMode, writeHubMode, type HubModeKey } from './hub/modes';
 import { setEdition, useLocale } from './locale';
 import { parseEdition } from '../shared/edition';
@@ -65,7 +66,7 @@ import { tabTitle } from './tabTitle';
 import { useIndexRefresh, type IndexRefresh } from './indexRefresh';
 import { createCatchup, type Catchup } from './catchup';
 import { AccountsContext, uiAccounts } from './accounts';
-import { has, setFeatures } from './features';
+import { attentionOn, has, setFeatures } from './features';
 import { withConcise } from '../shared/concise';
 
 const HIDDEN_KEY = 'deck.sidebarHidden';
@@ -211,6 +212,18 @@ export function App() {
   // A desktop terminal wears the hub's bar and rail too (BRIEF 2026-11-09 §1), so it reads the status like any hub tab;
   // only once the socket says hello (signed in). A phone's terminal shows neither and still never asks for it.
   const hubFeed = useHubStatus((!phone && state.ready) || hubShown || hubPushOn, hubPush, hubPushOn);
+  // 확인 필요: every open permission card and question, with its session's name from the index (not the panes, which
+  // change on every delta and would re-render the hub with them)
+  const hubWaits = useMemo<TerminalWait[]>(() => {
+    const titles = new Map<string, string>();
+    for (const p of state.projects) for (const x of p.sessions) titles.set(x.sessionId, x.title);
+    for (const d of state.desktop) if (!titles.has(d.sessionId)) titles.set(d.sessionId, d.title);
+    const of = (id: string | null) => (id ? titles.get(id) ?? null : null);
+    return [
+      ...state.pending.map((c) => ({ requestId: c.requestId, sessionId: c.sessionId, kind: 'permission' as const, title: of(c.sessionId) })),
+      ...state.questions.map((c) => ({ requestId: c.requestId, sessionId: c.sessionId, kind: 'question' as const, title: of(c.sessionId) })),
+    ];
+  }, [state.pending, state.questions, state.projects, state.desktop]);
   // A hidden tab stops the pushes (the server stops probing for it); back in view, `on: true` brings a fresh status at once.
   // (`has` is read at the event: the feature list arrives with hello, which does not itself re-render.)
   useEffect(() => {
@@ -470,13 +483,14 @@ export function App() {
     });
     catchup.current = tracker;
     sock.current = createSocket((msg) => {
-      if (msg.type === 'hello') setFeatures(msg.features);
+      // a tab behind a flag the server does not (or no longer) turn on (확인 필요) is left for the terminal
+      if (msg.type === 'hello') { setFeatures(msg.features); if (!isModeVisible(hubModeRef.current)) setHubModeState('msg'); }
       // MSG Hub: the rail asks for status pushes on every (re)connect; the pushes stay out of the reducer and the catch-up tracker.
       if (msg.type === 'hello' && has('hub')) sock.current?.send({ type: 'hub_watch', on: document.visibilityState !== 'hidden' });
       if (msg.type === 'hub_status') { setHubPush({ status: msg.status, at: Date.now() }); return; }
       if (msg.type === 'hello' && has('setup') && msg.setup?.needed && !setupAsked.current) { setupAsked.current = true; setSetupOpen(true); }
       // 총사령탑 켜기·끄기 changed what the server does (before the dispatch, so the render that follows sees it).
-      if (msg.type === 'settings' && msg.features) setFeatures(msg.features);
+      if (msg.type === 'settings' && msg.features) { setFeatures(msg.features); if (!isModeVisible(hubModeRef.current)) setHubModeState('msg'); }
       // A repeat of an event already applied, one ahead of a gap (what is missing was just asked for), or a retry's same failure: not applied.
       if (!tracker.accept(msg)) return;
       dispatch(msg.type === 'history' ? { type: 'server', msg, sentFiles: loadSent(msg.sessionId) } : { type: 'server', msg });
@@ -1500,6 +1514,7 @@ export function App() {
       <div className="body">
         {/* MSG Hub: the one fixed rail, in every mode (the terminal included). On a phone it is the bottom tab bar. */}
         <HubRail mode={hubMode} status={hubFeed.status} onChange={setHubMode} mac={MAC} />
+        {!hubShown && attentionOn() && <AttentionWatch feed={hubFeed} waits={hubWaits} />}
         <div ref={bodyRef} className="shell-main">
         <div ref={liveRef} className="sr-only" aria-live="polite" aria-atomic="true" data-testid="cards-live" />
         {phone && drawer && <div className="drawer-backdrop" onClick={() => setDrawer(false)} />}
@@ -1627,7 +1642,7 @@ export function App() {
         {hubShown && (
           // Over the terminal, which stays mounted (its panes, drafts and scroll positions survive a switch) but inert.
           <div className="hub-overlay" data-testid="hub-overlay">
-            <HubView mode={hubMode} onChangeMode={setHubMode} feed={hubFeed} pushOn={hubPushOn} onOpenTerminal={openTerminal} onOpenSession={openSession} />
+            <HubView mode={hubMode} onChangeMode={setHubMode} feed={hubFeed} pushOn={hubPushOn} onOpenTerminal={openTerminal} onOpenSession={openSession} waits={hubWaits} />
           </div>
         )}
         </div>

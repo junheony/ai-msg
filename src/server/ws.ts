@@ -221,6 +221,8 @@ export type WsDeps = {
   pushTask?: (p: PushPayload) => void;
   /** MSG 허브: `hub_watch` / `hub_status` and the 'hub' feature. Absent = neither (the UI polls GET /api/hub/status). */
   hub?: HubStatusService;
+  /** 확인 필요 (MSG_HUB_ATTENTION=1): the 'attention' feature. Absent/false = not advertised, the hub shows no trace of it. */
+  attention?: boolean;
 };
 
 /** What ws needs of the Commander (main.ts wires the real one). */
@@ -1244,7 +1246,7 @@ export function attachWebSocket(servers: http.Server[], deps: WsDeps): WsHandle 
   /** The deck turn streaming in this session now (null while idle or only waiting for background work) and its prompt. */
   /** hello.features: 'commander' only while the settings turn it on; 'grok' only with a grok binary. */
   const grokStatusNow = (): GrokStatus | undefined => (typeof deps.grokStatus === 'function' ? deps.grokStatus() : deps.grokStatus);
-  const featureList = () => FEATURES.filter((f) => (f !== 'commander' || deps.commander?.enabled() === true) && (f !== 'grok' || grokStatusNow()?.bin === true) && (f !== 'tasks' || !!deps.tasks) && (f !== 'setup' || !!deps.setup) && (f !== 'sessionIcons' || !!deps.sessionIcons) && (f !== 'hub' || !!deps.hub));
+  const featureList = () => FEATURES.filter((f) => (f !== 'commander' || deps.commander?.enabled() === true) && (f !== 'grok' || grokStatusNow()?.bin === true) && (f !== 'tasks' || !!deps.tasks) && (f !== 'setup' || !!deps.setup) && (f !== 'sessionIcons' || !!deps.sessionIcons) && (f !== 'hub' || !!deps.hub) && (f !== 'attention' || deps.attention === true));
   const runningOf = (sid: string) => {
     const t = turns.get(busy.get(sid) ?? '');
     const current = t?.current ?? null;

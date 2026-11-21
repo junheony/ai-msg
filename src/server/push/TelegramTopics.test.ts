@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PushNotifier, type PushPayload } from './PushNotifier';
 import { DEFAULT_THREADS, TelegramTopicNotifier, formatCard, linkFor, loadTgConfig, topicFor, type TgConfig } from './TelegramTopics';
 
@@ -143,8 +143,8 @@ describe('ledger', () => {
     const f = path.join(mkdtempSync(path.join(os.tmpdir(), 'tgl-')), 'l.jsonl');
     const n = new TelegramTopicNotifier({ baseUrl: BASE, config: () => CFG, ledgerFile: f, now: () => 5, fetch: async () => ({ ok: true, status: 200 }) });
     await n.send(P({ kind: 'question', body: '질문 · 비밀 아님', tag: 'ask-9' }));
-    await new Promise((r) => setTimeout(r, 50));
-    const raw = readFileSync(f, 'utf8');
+    // the ledger line is written without waiting (fire-and-forget): wait for the file, not a fixed 50ms
+    const raw = await vi.waitFor(() => { const t = readFileSync(f, 'utf8'); if (!t.endsWith('\n')) throw new Error('not yet'); return t; }, { timeout: 5000, interval: 20 });
     expect(JSON.parse(raw.trim())).toEqual({ ts: 5, topic: 'decisions', thread: 6344, kind: 'question', tag: 'ask-9', ok: true, status: 200 });
     expect(raw).not.toContain('TOKEN-x');
     expect(raw).not.toContain('비밀 아님');

@@ -6,6 +6,7 @@ import { HUB_MODE_IDS, type HubModeId } from '../../shared/hub-types';
 import { isLive, ringStateOf, type RingState } from './hud';
 import { liveOf, useLive } from './liveRings';
 import { tr, useLocale } from '../locale';
+import { useAttentionCount } from './attnBadge';
 
 /** Sets data-more-l / data-more-r on a sideways-scrolling rail while tabs hide past that edge (1px slack for rounding). */
 export function markRailEdges(el: HTMLElement): void {
@@ -31,6 +32,8 @@ export function HubRail({ mode, status, onChange, mac, only }: { mode: HubModeKe
   useLocale();
   // the 개요's live counts (작업 중 / 정하실 일): the ring the bot rail used to carry sits on the tab icon now (2026-11-16)
   useLive();
+  // 확인 필요's badge: the length of the one list HubView built (attnBadge.ts); null or 0 = no badge
+  const attn = useAttentionCount();
   // The phone tab bar scrolls sideways: keep the current mode's tab in view when the mode changes (⌘n, the switcher).
   // After the new tab's first frame: called during the commit, it forced the whole new page's layout before paint.
   useEffect(() => {
@@ -62,12 +65,13 @@ export function HubRail({ mode, status, onChange, mac, only }: { mode: HubModeKe
         const live = liveOf(bot);
         const ring: RingState | null = bot ? ringStateOf(status?.modes.find((x) => x.id === bot), live.work, live.wait) : null;
         const ringWord = ring === 'work' ? `${tr('작업 중')} ${live.work}` : ring === 'wait' ? `${tr('정하실 일')} ${live.wait}` : null;
+        const badge = m.id === 'attn' && attn ? attn : null;
         return (
           <Fragment key={m.id}>
           {GROUP[m.id] && <span className="rail-group" aria-hidden="true">{tr(GROUP[m.id]!)}</span>}
           <button type="button" className={`rail-btn${on ? ' on' : ''}${held ? ' held' : ''}`} aria-current={on ? 'page' : undefined} data-mode={m.id}
-            aria-label={[modeName(m), held ? tr('보류') : st ? STATE_LABEL[st] : null, ringWord].filter(Boolean).join(' · ')} title={digit === null ? modeName(m) : `${modeName(m)} (${mac ? '⌘' : 'Ctrl+'}${digit})`} onClick={() => onChange(m.id)}>
-            <span className="rail-ico" data-ring={ring && isLive(ring) && !held ? ring : undefined}><HubIcon name={m.icon} size={18} />{st && !held && <i className={`hub-dot ${stateClass(st)}`} />}</span>
+            aria-label={[modeName(m), held ? tr('보류') : st ? STATE_LABEL[st] : null, ringWord, badge ? `${badge}건` : null].filter(Boolean).join(' · ')} title={digit === null ? modeName(m) : `${modeName(m)} (${mac ? '⌘' : 'Ctrl+'}${digit})`} onClick={() => onChange(m.id)}>
+            <span className="rail-ico" data-ring={ring && isLive(ring) && !held ? ring : undefined}><HubIcon name={m.icon} size={18} />{st && !held && <i className={`hub-dot ${stateClass(st)}`} />}{badge && <span className="rail-badge num" data-testid="attn-badge" aria-hidden="true">{badge > 99 ? '99+' : badge}</span>}</span>
             <span className="rail-label">{modeShort(m)}{held && <span className="rail-held">{tr('보류')}</span>}</span>
           </button>
           </Fragment>

@@ -146,7 +146,7 @@ export function Recommendations({ modes, now, focus = null }: { modes: HubMode[]
       </div>
     );
   };
-  const manual = HUB_MODES.filter((d) => d.id !== 'telegram').map((d) => ({ id: serverModeId(d.id), label: d.id === 'x' ? 'X · Telegram' : d.label })).filter((d) => st.modes[d.id] && !st.modes[d.id]!.locked);
+  const manual = HUB_MODES.filter((d) => d.id !== 'telegram' && d.id !== 'attn').map((d) => ({ id: serverModeId(d.id), label: d.id === 'x' ? 'X · Telegram' : d.label })).filter((d) => st.modes[d.id] && !st.modes[d.id]!.locked);
 
   return (
     <section className="rec ov-queue" aria-label="추천 다음 작업" data-testid="recommendations">

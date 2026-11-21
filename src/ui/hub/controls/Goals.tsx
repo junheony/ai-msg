@@ -1,7 +1,7 @@
 import { HUB_MODES, modeLabel, serverModeId } from '../modes';
 
-/** One entry per server tab (「X」 and 「Telegram」 share one goal file). */
-const GOAL_MODES = HUB_MODES.filter((m) => m.id !== 'telegram');
+/** One entry per server tab (「X」 and 「Telegram」 share one goal file; 확인 필요 is a view of the 개요, not a tab with a goal). */
+const GOAL_MODES = HUB_MODES.filter((m) => m.id !== 'telegram' && m.id !== 'attn');
 import { relTime } from '../time';
 import type { LoopStatus } from './types';
 

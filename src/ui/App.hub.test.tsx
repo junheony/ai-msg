@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ServerMessage } from '../shared/protocol';
 import { hubStatusFixture } from './hub/__fixtures__/status';
@@ -38,6 +38,8 @@ const hubFetches = () => fetchMock.mock.calls.filter((c) => String(c[0]) === '/a
 let fetchMock: ReturnType<typeof vi.fn>;
 
 describe('MSG hub shell', () => {
+  // the mode pages are a lazy chunk: on a busy host its first import outlasted the waits below (flaky). Load it once up front.
+  beforeAll(async () => { await import('./hub/HubPage'); }, 60_000);
   beforeEach(() => {
     localStorage.clear();
     sock.frames = [];
