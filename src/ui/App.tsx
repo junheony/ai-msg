@@ -35,6 +35,7 @@ import { arrangeFloats, clampFloat, dockSlot, EDGE_PX, FLOAT_MIN_H, FLOAT_MIN_W,
 import { isMacPlatform, isPinMod, isTypingTarget, matchPaneShortcut, matchPinShortcut, matchShortcut, type ShortcutId } from './shortcuts';
 import { useIsPhone } from './useIsPhone';
 import { HubSummary, ModeSwitcher } from './hub/ModeSwitcher';
+import type { TerminalWait } from './hub/attention';
 import { isModeVisible, modeAt, modeDef, modeName, readHubMode, resolveHubMode, writeHubMode, type HubModeKey } from './hub/modes';
 import { setEdition, useLocale } from './locale';
 import { parseEdition } from '../shared/edition';
@@ -211,6 +212,18 @@ export function App() {
   // A desktop terminal wears the hub's bar and rail too (BRIEF 2026-11-09 §1), so it reads the status like any hub tab;
   // only once the socket says hello (signed in). A phone's terminal shows neither and still never asks for it.
   const hubFeed = useHubStatus((!phone && state.ready) || hubShown || hubPushOn, hubPush, hubPushOn);
+  // 확인 필요: every open permission card and question, with its session's name from the index (not the panes, which
+  // change on every delta and would re-render the hub with them)
+  const hubWaits = useMemo<TerminalWait[]>(() => {
+    const titles = new Map<string, string>();
+    for (const p of state.projects) for (const x of p.sessions) titles.set(x.sessionId, x.title);
+    for (const d of state.desktop) if (!titles.has(d.sessionId)) titles.set(d.sessionId, d.title);
+    const of = (id: string | null) => (id ? titles.get(id) ?? null : null);
+    return [
+      ...state.pending.map((c) => ({ requestId: c.requestId, sessionId: c.sessionId, kind: 'permission' as const, title: of(c.sessionId) })),
+      ...state.questions.map((c) => ({ requestId: c.requestId, sessionId: c.sessionId, kind: 'question' as const, title: of(c.sessionId) })),
+    ];
+  }, [state.pending, state.questions, state.projects, state.desktop]);
   // A hidden tab stops the pushes (the server stops probing for it); back in view, `on: true` brings a fresh status at once.
   // (`has` is read at the event: the feature list arrives with hello, which does not itself re-render.)
   useEffect(() => {
@@ -1627,7 +1640,7 @@ export function App() {
         {hubShown && (
           // Over the terminal, which stays mounted (its panes, drafts and scroll positions survive a switch) but inert.
           <div className="hub-overlay" data-testid="hub-overlay">
-            <HubView mode={hubMode} onChangeMode={setHubMode} feed={hubFeed} pushOn={hubPushOn} onOpenTerminal={openTerminal} onOpenSession={openSession} />
+            <HubView mode={hubMode} onChangeMode={setHubMode} feed={hubFeed} pushOn={hubPushOn} onOpenTerminal={openTerminal} onOpenSession={openSession} waits={hubWaits} />
           </div>
         )}
         </div>

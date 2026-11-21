@@ -4,6 +4,7 @@ const svg = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke:
 
 const PATHS: Record<HubIconName, string> = {
   grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  flag: 'M5 21V4M5 4h11l-2 4 2 4H5',
   terminal: 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5',
   nodes: 'M12 5a2 2 0 1 0 0 .01M6 18a2 2 0 1 0 0 .01M18 18a2 2 0 1 0 0 .01M12 7v3M12 10l-5 6M12 10l5 6',
   candles: 'M7 4v3M7 15v5M5 7h4v8H5zM17 3v4M17 14v7M15 7h4v7h-4z',

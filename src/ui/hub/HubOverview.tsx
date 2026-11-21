@@ -25,6 +25,7 @@ import type { CardAction, CardBody, ControlsState } from './controls/types';
 import type { HoldWait } from '../../server/hub/hold';
 import { ownerText, sessionName } from '../../shared/devtext';
 import { HEALTH_WORD, type HealthView } from '../../shared/health-view';
+import { DECIDE_HASH } from './attention';
 
 const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
 const weekdayOf = (day: string) => WEEKDAY[new Date(`${day}T00:00:00Z`).getUTCDay()] ?? '';
@@ -355,6 +356,20 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
     if (el instanceof HTMLDetailsElement) el.open = true;
     el?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
+  // 확인 필요 → one request card: #decide=<id> brings it into view (the pinned card, else its row in 승인함 전체), once
+  const loaded = status !== null;
+  useEffect(() => {
+    if (!loaded || !window.location.hash.startsWith(DECIDE_HASH)) return;
+    const id = decodeURIComponent(window.location.hash.slice(DECIDE_HASH.length));
+    try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch { /* the hash stays; harmless */ }
+    const show = (el: Element | null) => { if (!(el instanceof HTMLElement)) return; el.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); (el.querySelector<HTMLElement>('button, a[href]') ?? el).focus({ preventScroll: true }); };
+    const pinned = document.querySelector(`[data-testid="gl-decide"] [data-decide="${CSS.escape(id)}"]`);
+    if (pinned) return show(pinned);
+    openFold('ov-fold-inbox');
+    const t = setTimeout(() => show(document.querySelector(`#hub-inbox [data-testid="approval-${CSS.escape(id)}"]`)), 400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the status first arrives
+  }, [loaded]);
   const today = game ? (game.last7.at(-1)?.day ?? game.since) : '';
   const pendingAll = st?.approvals.pending.length ?? 0;
   // 다음 작업 needs a hub that drafts it and controls that are not read-only

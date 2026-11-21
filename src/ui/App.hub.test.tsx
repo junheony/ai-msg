@@ -54,8 +54,8 @@ describe('MSG hub shell', () => {
   it('starts in the terminal with the rail in place: every mode, no overlay, one status read for the bar, and Ctrl+1 keeps its pinned-row meaning', async () => {
     await boot();
     expect(switcher().getAttribute('aria-label')).toBe('모드: MSG 터미널');
-    expect(railButtons().map((b) => b.dataset.mode)).toEqual(['home', 'msg', 'nexus', 'trading', 'video', 'game', 'products', 'ops', 'updown', 'quant', 'x', 'telegram', 'blog', 'artist', 'stable', 'payback', 'stock', 'research', 'design']);
-    expect(railButtons()[1]!.getAttribute('aria-current')).toBe('page');
+    expect(railButtons().map((b) => b.dataset.mode)).toEqual(['home', 'attn', 'msg', 'nexus', 'trading', 'video', 'game', 'products', 'ops', 'updown', 'quant', 'x', 'telegram', 'blog', 'artist', 'stable', 'payback', 'stock', 'research', 'design']);
+    expect(railButtons()[2]!.getAttribute('aria-current')).toBe('page');
     // The rail is the body's first child and the terminal its sibling: it never moves between modes.
     const body = document.querySelector('.body')!;
     expect(body.children[0]).toBe(rail());
@@ -101,9 +101,9 @@ describe('MSG hub shell', () => {
     expect(sock.frames.filter((f) => f.type === 'hub_watch')).toEqual([{ type: 'hub_watch', on: true }]);
     push();
     // The rail's dots carry each mode's state even while the terminal shows.
-    expect(railButtons()[2]!.getAttribute('aria-label')).toBe('NEXUS · 장애');
-    expect(railButtons()[2]!.querySelector('.hub-dot')!.className).toContain('bad');
-    expect(railButtons()[7]!.getAttribute('aria-label')).toBe('OPS · 펍덱 · 주의');
+    expect(railButtons()[3]!.getAttribute('aria-label')).toBe('NEXUS · 장애');
+    expect(railButtons()[3]!.querySelector('.hub-dot')!.className).toContain('bad');
+    expect(railButtons()[8]!.getAttribute('aria-label')).toBe('OPS · 펍덱 · 주의');
     expect(screen.queryByTestId('hub-overlay')).toBeNull();
     fireEvent.click(railButtons()[0]!);
     expect(localStorage.getItem('deck.hubMode')).toBe('home');
@@ -127,7 +127,7 @@ describe('MSG hub shell', () => {
     expect(overview.querySelector('form, input, select, textarea')).toBeNull();
     // A later push re-renders in place.
     push({ ...STATUS, generated_at: new Date(T + 1000).toISOString(), modes: STATUS.modes.map((m) => (m.id === 'nexus' ? { ...m, state: 'ok' as const, alerts: [] } : m)) });
-    expect(railButtons()[2]!.getAttribute('aria-label')).toBe('NEXUS · 정상');
+    expect(railButtons()[3]!.getAttribute('aria-label')).toBe('NEXUS · 정상');
     expect(hubFetches()).toBe(0);
   });
 
@@ -135,8 +135,8 @@ describe('MSG hub shell', () => {
     await boot();
     fireEvent.click(switcher());
     const items = screen.getAllByRole('menuitemradio');
-    expect(items.map((i) => i.textContent?.replace(/⌘\d|Ctrl\+\d/g, '').trim())).toEqual(['개요', 'MSG 터미널', 'NEXUS', 'Trading Room', '영상 스튜디오', '게임 스튜디오', '라이브 프로덕트', 'OPS · 펍덱', 'UPDOWN', 'QUANT', 'X', 'Telegram', '블로그 자동화', 'AI 아티스트 (Suno 작곡)', '스테이블 후원', 'Payback', 'Stock Terminal', '리서치', '디자인 갤러리']);
-    expect(items[1]!.getAttribute('aria-checked')).toBe('true');
+    expect(items.map((i) => i.textContent?.replace(/⌘\d|Ctrl\+\d/g, '').trim())).toEqual(['개요', '확인 필요', 'MSG 터미널', 'NEXUS', 'Trading Room', '영상 스튜디오', '게임 스튜디오', '라이브 프로덕트', 'OPS · 펍덱', 'UPDOWN', 'QUANT', 'X', 'Telegram', '블로그 자동화', 'AI 아티스트 (Suno 작곡)', '스테이블 후원', 'Payback', 'Stock Terminal', '리서치', '디자인 갤러리']);
+    expect(items[2]!.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(items[0]!);
     const overview = await screen.findByTestId('hub-overview');
     await waitFor(() => expect(hubFetches()).toBe(1));
@@ -157,7 +157,7 @@ describe('MSG hub shell', () => {
       expect(document.querySelector('.topbar')!.firstElementChild!.classList.contains('hub-switch-wrap')).toBe(true);
       expect(document.querySelector('.topbar .sidebar-toggle')).toBeNull();
       expect(document.querySelector('.shell-main > .sidebar-show')).not.toBeNull();
-      fireEvent.click(railButtons()[2]!); // Ctrl+digit keeps its pinned-row meaning in the terminal: the rail switches
+      fireEvent.click(railButtons()[3]!); // Ctrl+digit keeps its pinned-row meaning in the terminal: the rail switches
       await screen.findByTestId('hub-mode-nexus', {}, { timeout: 5000 });
       expect(screen.queryByRole('button', { name: /사이드바/ })).toBeNull();
       expect(screen.queryByTestId('sidebar-hotzone')).toBeNull();
@@ -184,7 +184,7 @@ describe('MSG hub shell', () => {
     expect(press('Digit3')).toBe(false);
     expect(await screen.findByTestId('hub-mode-nexus')).toBeTruthy();
     expect(localStorage.getItem('deck.hubMode')).toBe('nexus');
-    expect(railButtons()[2]!.getAttribute('aria-current')).toBe('page');
+    expect(railButtons()[3]!.getAttribute('aria-current')).toBe('page');
     expect(press('Digit0')).toBe(false);
     expect(await screen.findByTestId('hub-mode-yapping')).toBeTruthy();
     expect(localStorage.getItem('deck.hubMode')).toBe('x');
