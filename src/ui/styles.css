@@ -2781,7 +2781,7 @@ mark.find-hit.current { background: var(--btn-primary-bg); color: var(--btn-prim
   border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--fg) 5%, transparent);
 }
-.tool-group, .tool-call { align-self: flex-start; }
+.tool-group, .tool-call { align-self: flex-start; max-width: 100%; }
 .permission-card, .question-card { max-width: 36rem; }
 .suggest {
   left: 12px;
