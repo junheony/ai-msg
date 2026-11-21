@@ -50,7 +50,12 @@ export interface CardEval {
 /** Shown on a 타점 card: the re-check, read only (never written back into entry-frozen.json). */
 export interface FrozenAudit { outcome: CardOutcome; fillPx: number | null; netR: number | null; pass: boolean | null; /** One of the 23 limit fills from before the card existed (2026-11-15 audit). */ backfill: boolean }
 
-export type HaltReason = 'day_loss' | 'loss_streak';
+/** `manual` = the owner's 신규 진입 중단 file (halt.json in the book's folder) was on when the fill came in or was learned. */
+export type HaltReason = 'day_loss' | 'loss_streak' | 'manual';
+/** One stretch the owner's halt file was on, as the book saw it at its ticks (`to` null = still on). */
+export interface HaltWindow { from: number; to: number | null }
+/** The owner's 신규 진입 중단 switch as the book read it on its last tick. Set by a file only: the hub never writes it. */
+export interface ManualHalt { on: boolean; /** When the book first saw it on (this stretch). */ since: number | null; /** The file's own `note`, or why it counts as on. */ note: string | null }
 export interface BookTrade {
   id: string; sym: string; dir: FrozenDir; fillAt: number; fillPx: number; sl: number; t1: number; netR: number;
   /** Paper money put at risk (1% of the book when it entered). */ riskUsd: number;
@@ -180,5 +185,6 @@ export interface Scorecard {
 export interface PaperbookResponse {
   paper_only: true; startedAt: number; updatedAt: number | null; rules: typeof BOOK_RULES; cost: typeof COST_V2;
   live: BookView; replay: BookView; lastError: string | null;
+  /** 신규 진입 중단 (halt.json): new fills skipped while on, open trades still run to SL / T1 / timeout. Absent from an older server. */ halt?: ManualHalt;
   /** 보정 전후 성적표 over live + replay cards (absent from a server before 2026-11-15 follow-up). */ scorecard?: Scorecard;
 }

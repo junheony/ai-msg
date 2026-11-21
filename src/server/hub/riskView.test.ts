@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { BinanceAccountView } from '../../shared/binance-types';
+import { cleanEquity, isOutlierNow } from '../../shared/risk-sizing';
 import { createRiskService, kstBounds } from './riskView';
 
 const acct = (total: number | null, positions: Array<{ symbol: string; notional: number }> = []): BinanceAccountView => ({
@@ -74,5 +75,58 @@ describe('sparkOf (스파크라인 점: 읽기만)', () => {
     const s = sparkOf(pts, 1000 * 60_000);
     expect(s).toHaveLength(400);
     expect(s[0]!.v).toBe(100); expect(s[399]!.v).toBe(1099);
+  });
+});
+
+describe('이상치 (11/18 $0.02, 2026-11-22)', () => {
+  const K = (d: number, h: number, m = 0) => Date.UTC(2026, 10, d, h - 9, m); // KST
+  // 스펙의 경로: 11/17 05:34 고점 → 11/18 14:13 $0.02 → 기록 공백 → 11/21 03:18 $19,474.39 → 11/22 04:27 $18,951.41
+  const PTS = [
+    { t: K(16, 9), equity: 48_429.89 }, { t: K(17, 5, 34), equity: 53_702.61 }, { t: K(18, 13, 13), equity: 49_057.72 },
+    { t: K(18, 14, 13), equity: 0.02 }, { t: K(21, 3, 18), equity: 19_474.39 }, { t: K(21, 7, 30), equity: 19_185.43 }, { t: K(22, 4, 27), equity: 18_951.41 },
+  ];
+  it('cleanEquity: 1 USDT 밑과 수준이 바뀐 점프는 이상치, 그 뒤가 새 구간 · 한 점만 튀면 그 점만 빠짐', () => {
+    const c = cleanEquity(PTS);
+    expect(c.outliers).toEqual([{ t: K(18, 14, 13), v: 0.02, why: 'low' }, { t: K(21, 3, 18), v: 19_474.39, why: 'jump' }]);
+    expect(c.current.map((p) => p.equity)).toEqual([19_185.43, 18_951.41]);
+    expect(c.shiftAt).toBe(K(21, 3, 18));
+    const spike = cleanEquity([{ t: 1, equity: 100 }, { t: 2, equity: 250 }, { t: 3, equity: 101 }]);
+    expect(spike.outliers).toEqual([{ t: 2, v: 250, why: 'jump' }]);
+    expect(spike.current.map((p) => p.equity)).toEqual([100, 101]);
+    expect(spike.shiftAt).toBeNull();
+    expect(isOutlierNow(0.5, spike)).toBe(true); expect(isOutlierNow(49, spike)).toBe(true); expect(isOutlierNow(60, spike)).toBe(false);
+  });
+
+  it('한도·스파크에서만 빼고 기록 파일의 점은 그대로 — 주/고점이 −61%·−65% 로 보이지 않는다', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'risk-'));
+    const file = path.join(dir, 'risk-equity.json');
+    const body = JSON.stringify({ v: 1, peak: 53_702.61, peakAt: K(17, 5, 34), points: PTS });
+    await fs.writeFile(file, body);
+    const t = K(22, 4, 30); // 마지막 점과 5분 안: 새 점을 쌓지 않는다
+    const svc = createRiskService({ account: { get: async () => acct(18_951.41) }, stateDir: dir, now: () => t });
+    const v = await svc.get();
+    const by = (k: string) => v.limits.rows.find((r) => r.key === k)!;
+    expect(by('week').value).toBeCloseTo(18_951.41 / 19_185.43 - 1, 6);
+    expect(by('drawdown').value).toBeCloseTo(18_951.41 / 19_185.43 - 1, 6);
+    expect(v.limits.rows.every((r) => (r.value ?? 0) > -0.05)).toBe(true);
+    expect(v.spark!.map((p) => p.v)).toEqual([19_185.43, 18_951.41]);
+    expect(v.outliers!.map((o) => o.why)).toEqual(['low', 'jump']);
+    expect(v.outlierNow).toBe(false);
+    expect(v.totalUsdt).toBe(18_951.41);
+    const saved = JSON.parse(await fs.readFile(file, 'utf8')) as { points: unknown[] };
+    expect(saved.points).toEqual(PTS); // 원본 점은 남는다 (0.02 포함)
+  });
+
+  it('지금 잔고가 이상치(읽기 오류 0.02)면 한도는 끄고, 그 점은 기록엔 쌓되 계산엔 넣지 않는다', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'risk-'));
+    await fs.writeFile(path.join(dir, 'risk-equity.json'), JSON.stringify({ v: 1, peak: 50_000, peakAt: K(18, 1), points: [{ t: K(18, 1), equity: 50_000 }, { t: K(18, 2), equity: 49_900 }] }));
+    const svc = createRiskService({ account: { get: async () => acct(0.02) }, stateDir: dir, now: () => K(18, 3) });
+    const v = await svc.get();
+    expect(v.outlierNow).toBe(true);
+    expect(v.limits.rows.every((r) => r.state === 'off')).toBe(true);
+    expect(v.limits.banner).toBeNull();
+    expect(v.spark!.map((p) => p.v)).toEqual([50_000, 49_900]);
+    const saved = JSON.parse(await fs.readFile(path.join(dir, 'risk-equity.json'), 'utf8')) as { points: { equity: number }[] };
+    expect(saved.points.map((p) => p.equity)).toEqual([50_000, 49_900, 0.02]);
   });
 });

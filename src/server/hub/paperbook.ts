@@ -18,7 +18,7 @@ import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises
 import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { FrozenSetup } from '../../shared/entry-plan';
-import { BOOK_RULES, CLOSED_OUTCOMES, COST_V2, type BookTrade, type BookView, type CardEval, type CardInput, type FrozenAudit, type HaltReason, type PaperbookResponse, type Scorecard } from '../../shared/paperbook';
+import { BOOK_RULES, CLOSED_OUTCOMES, COST_V2, type BookTrade, type BookView, type CardEval, type CardInput, type FrozenAudit, type HaltReason, type HaltWindow, type ManualHalt, type PaperbookResponse, type Scorecard } from '../../shared/paperbook';
 import { cardHorizon, evaluateCard, M5_MS, m5Window, RULES_CLOSE_FIX, RULES_NEXT_OPEN, RULES_OLD, RULES_RETEST, type Funding, type M5 } from './cardEval';
 import { isRateLimited, type Bar } from './entryPlan';
 import { hitTradeOf, type HitRec, type HitTrade } from './hitTime';
@@ -92,8 +92,14 @@ const emptyView = (startEquity: number, now: number): BookView => ({
  * day is skipped; an exit books `riskUsd × realizedR` on its own day, then the day halts at −3% of its opening equity or
  * on the 3rd loss in a row that day (the streak starts over each day; a win resets it). Open trades run on after a halt.
  * One position per coin and direction: a card filling while the book already holds that side is counted as `dup`, not traded.
+ *
+ * 신규 진입 중단 (2026-11-22, `halt.manual`): an entry is skipped (`manual`) when its fill time or the time the book learned
+ * of the fill (`learnedAt`, the fill line's loggedAt) falls inside a window the owner's halt file was on. Exits, open trades
+ * and the day rules are untouched — a trade opened before the switch still runs to SL / T1 / timeout.
  */
-export function simulateBook(cards: readonly CardInput[], evals: ReadonlyMap<string, CardEval>, now: number, rules: { startEquity: number; riskPct: number; dayLossPct: number; lossStreak: number } = BOOK_RULES): BookView {
+export interface ManualHaltInput { windows: readonly HaltWindow[]; /** card id → when the book learned of its fill. */ learnedAt?: ReadonlyMap<string, number> }
+export const inHalt = (windows: readonly HaltWindow[], t: number | undefined): boolean => t !== undefined && windows.some((w) => t >= w.from && (w.to === null || t < w.to));
+export function simulateBook(cards: readonly CardInput[], evals: ReadonlyMap<string, CardEval>, now: number, rules: { startEquity: number; riskPct: number; dayLossPct: number; lossStreak: number } = BOOK_RULES, manual?: ManualHaltInput): BookView {
   const v = emptyView(rules.startEquity, now);
   type Ev = { t: number; kind: 0 | 1; e: CardEval; c: CardInput }; // 0 = exit, 1 = entry
   const evs: Ev[] = [];
@@ -122,7 +128,7 @@ export function simulateBook(cards: readonly CardInput[], evals: ReadonlyMap<str
     if (ev.kind === 1) {
       // one position per coin and direction: a second card on the same side while one is held is not a second trade
       if (held.has(`${ev.c.sym}|${ev.c.dir}`)) { v.cards.dup++; continue; }
-      const h = halted.get(d);
+      const h: HaltReason | undefined = halted.get(d) ?? (manual && (inHalt(manual.windows, ev.e.fillAt!) || inHalt(manual.windows, manual.learnedAt?.get(ev.c.id))) ? 'manual' : undefined);
       if (!h) held.add(`${ev.c.sym}|${ev.c.dir}`);
       trades.set(ev.c.id, {
         id: ev.c.id, sym: ev.c.sym, dir: ev.c.dir, fillAt: ev.e.fillAt!, fillPx: ev.e.fillPx!, sl: ev.c.sl, t1: ev.c.t1, netR: ev.e.netR!,
@@ -233,6 +239,33 @@ export interface PaperbookDeps {
 export interface PaperbookService { start(): void; stop(): void; tick(): Promise<void>; snapshot(): Promise<PaperbookResponse>; auditOf(f: FrozenSetup): FrozenAudit | undefined }
 
 interface Stored { v: 1; startedAt: number }
+/**
+ * 신규 진입 중단 switch: `<book folder>/halt.json`, written by the owner by hand (the hub has no button and never writes it).
+ * `{"halted": true, "note": "..."}` = on · `{"halted": false}` or no file = off. A file that is there but cannot be read as
+ * that shape counts as ON (an owner who made the file meant to stop). Read at every tick.
+ */
+export const HALT_FILE = 'halt.json';
+/** When the book saw the switch go on and off (append-only, the book's own lines): the windows survive a restart. */
+export const HALT_LOG_FILE = 'halt-log.jsonl';
+interface HaltLine { id: string; at: number; kind: 'on' | 'off'; note?: string | null }
+export function parseHalt(text: string | null): { on: boolean; note: string | null } {
+  if (text === null) return { on: false, note: null };
+  try {
+    const j = JSON.parse(text) as { halted?: unknown; note?: unknown };
+    if (j && typeof j === 'object' && typeof j.halted === 'boolean') return { on: j.halted, note: typeof j.note === 'string' ? j.note.slice(0, 200) : null };
+  } catch { /* below */ }
+  return { on: true, note: '중단 파일을 읽지 못해 중단으로 봄' };
+}
+/** The halt log's lines → windows (an `on` while on, or an `off` while off, changes nothing). */
+export function haltWindows(lines: readonly HaltLine[]): HaltWindow[] {
+  const out: HaltWindow[] = [];
+  for (const l of [...lines].sort((a, b) => a.at - b.at)) {
+    const open = out[out.length - 1]?.to === null ? out[out.length - 1] : undefined;
+    if (l.kind === 'on' && !open) out.push({ from: l.at, to: null });
+    else if (l.kind === 'off' && open) open.to = l.at;
+  }
+  return out;
+}
 type EvalRec = CardEval & { funded?: boolean };
 const readLines = <T extends { id: string }>(text: string): T[] => text.split('\n').filter(Boolean).flatMap((l) => { try { const x = JSON.parse(l) as T; return typeof x?.id === 'string' ? [x] : []; } catch { return []; } });
 
@@ -253,6 +286,7 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
   let owedBefore = -1;
   const flaggedIds = new Set<string>();
   let live: BookView = emptyView(BOOK_RULES.startEquity, now()), replay: BookView = emptyView(BOOK_RULES.startEquity, now());
+  let haltLines: HaltLine[] = [], haltIds = new Set<string>(), halt: ManualHalt = { on: false, since: null, note: null };
 
   const readJson = <T>(name: string): Promise<T | null> => readFile(f(name), 'utf8').then((t) => JSON.parse(t) as T).catch(() => null);
   const atomic = async (name: string, body: string) => { await mkdir(deps.dir, { recursive: true }); const tmp = `${f(name)}.${process.pid}.tmp`; await writeFile(tmp, body, { mode: 0o600 }); await rename(tmp, f(name)); };
@@ -269,6 +303,8 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
     tradeEvents = parseEvents(await readFile(f(TRADE_EVENTS_FILE), 'utf8').catch(() => ''));
     logged = new Set(tradeEvents.map((e) => e.id));
     for (const x of readLines<CardFlag>(await readFile(f(FLAGS_FILE), 'utf8').catch(() => ''))) { flaggedIds.add(x.id); if (x.flag === 'backfill_suspect') flagged.add(x.card); }
+    haltLines = readLines<HaltLine>(await readFile(f(HALT_LOG_FILE), 'utf8').catch(() => '')).filter((l) => Number.isFinite(l.at) && (l.kind === 'on' || l.kind === 'off'));
+    haltIds = new Set(haltLines.map((l) => l.id));
   })());
 
   const fail = (e: unknown) => { const msg = e instanceof Error ? e.message : String(e); lastError = msg.slice(0, 200); if (isRateLimited(msg)) pausedUntil = now() + PAUSE_MS; };
@@ -357,6 +393,16 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
     for (const x of fresh) into.add(x.id);
     return fresh;
   };
+  /** Read the switch; a change from the last known state is one line in the halt log. */
+  const readHalt = async () => {
+    const t = now();
+    const text = await readFile(f(HALT_FILE), 'utf8').catch((e: NodeJS.ErrnoException) => (e?.code === 'ENOENT' ? null : '\u0000'));
+    const h = parseHalt(text);
+    const w = haltWindows(haltLines), open = w[w.length - 1]?.to === null;
+    if (h.on !== open) haltLines.push(...await append<HaltLine>(HALT_LOG_FILE, [{ id: `${h.on ? 'on' : 'off'}:${t}`, at: t, kind: h.on ? 'on' : 'off', note: h.note }], haltIds));
+    const now2 = haltWindows(haltLines), last = now2[now2.length - 1];
+    halt = { on: h.on, since: h.on && last?.to === null ? last.from : null, note: h.on ? h.note : null };
+  };
   const rebuild = async () => {
     const t = now(), all = [...cards.values()];
     // 1. the record: each checked card's steps so far, then the flags — both append-only
@@ -369,7 +415,9 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
     // 2. the books, from the record as written (kept in memory line for line, not read back every tick)
     const rec = evalsFromEvents(tradeEvents);
     const marked = markOpen(rec, evals, bars, cards, t);
-    live = simulateBook(all.filter((c) => c.createdAt >= startedAt), rec, t);
+    // the owner's halt applies to the live book only (replay = old cards run back, nothing new to stop)
+    const learnedAt = new Map(tradeEvents.filter((e) => e.stage === 'fill').map((e) => [e.card, e.loggedAt] as const));
+    live = simulateBook(all.filter((c) => c.createdAt >= startedAt), rec, t, BOOK_RULES, { windows: haltWindows(haltLines), learnedAt });
     replay = simulateBook(all.filter((c) => c.createdAt < startedAt), rec, t);
     // ① from the record, ①′ for a close card (a limit card's ①′ is its ①); in memory only, and a failure never stops the book
     try { deps.hitTime?.observe(all.flatMap((c) => [hitTradeOf('v2', c, rec.get(c.id)), isCloseType(c) ? hitTradeOf('nextOpen', c, variants.get(c.id)?.nextOpen) : null].filter((x): x is HitTrade => !!x))); } catch { /* measurement only */ }
@@ -396,6 +444,7 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
     busy = true;
     try {
       await load();
+      await readHalt();
       for (const s of await deps.cards()) {
         const c = cardOf(s);
         // a card stored before the trend flag existed takes it from its freeze record while that record is still kept
@@ -425,7 +474,7 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
     tick,
     async snapshot() {
       await load();
-      return { paper_only: true, startedAt, updatedAt, rules: BOOK_RULES, cost: COST_V2, live, replay, lastError, ...(scorecard ? { scorecard } : {}) };
+      return { paper_only: true, startedAt, updatedAt, rules: BOOK_RULES, cost: COST_V2, live, replay, lastError, halt, ...(scorecard ? { scorecard } : {}) };
     },
     auditOf(s) {
       const e = evals.get(cardId(s)), backfill = isBackfill(marks, s);

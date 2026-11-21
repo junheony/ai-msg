@@ -7,7 +7,7 @@ import type { CardEval, CardInput } from '../../shared/paperbook';
 import { M5_MS } from './cardEval';
 import { FOUR_H_MS } from './entryPlan';
 import { writeFile } from 'node:fs/promises';
-import { bookEvents, cardFlags, cardId, cardOf, CATCHUP_PER_TICK, createPaperbookService, kstDay, markOpen, simulateBook, twinOf } from './paperbook';
+import { bookEvents, cardFlags, cardId, cardOf, CATCHUP_PER_TICK, createPaperbookService, HALT_FILE, HALT_LOG_FILE, haltWindows, kstDay, markOpen, parseHalt, simulateBook, twinOf } from './paperbook';
 import { parseEvents } from './tradeLog';
 
 const D = Date.UTC(2026, 10, 14, 1); // 10:00 KST
@@ -363,5 +363,125 @@ describe('모의장부 v3 — one card per zone, a short catch-up, one notice at
     const snap = svc.snapshot().then(() => order.push('snapshot'));
     await Promise.all([ticking, snap]);
     expect(order).toEqual(['snapshot', 'tick']);
+  });
+});
+
+describe('신규 진입 중단 (halt.json, 2026-11-22)', () => {
+  const S = Date.UTC(2026, 10, 14, 0);
+  const frozen = (sym: string, at: number): FrozenSetup => ({ key: `${sym}:LONG:S100`, sym, dir: 'LONG', tf: '4h', triggerType: 'zone_touch', createdAt: at, signalBarClose: Math.floor(at / FOUR_H_MS) * FOUR_H_MS, expiresAt: Math.floor(at / FOUR_H_MS) * FOUR_H_MS + 6 * FOUR_H_MS, entry: 100, sl: 95, t1: 115, t2: null, status: 'pending' } as unknown as FrozenSetup);
+  // per coin: the candle that dips to 99 (fill), and the one that reaches 116 (T1) or 94 (SL); flat 105 otherwise
+  const path5m: Record<string, { fill: number; t1?: number; sl?: number }> = {
+    A: { fill: S + 3 * H, t1: S + 6 * H }, W: { fill: S + 3 * H, sl: S + 6 * H }, B: { fill: S + 5 * H }, C: { fill: S + 10 * H },
+  };
+  function setup() {
+    let t = S + 2 * H;
+    const fetchJson = async (u: string) => {
+      const q = new URL(u);
+      if (!q.pathname.endsWith('klines')) return [];
+      const sym = q.searchParams.get('symbol')!.replace(/USDT$/, ''), p = path5m[sym]!, from = Number(q.searchParams.get('startTime'));
+      return Array.from({ length: Math.max(0, Math.min(1500, Math.floor((t - from) / M5_MS))) }, (_, i) => {
+        const o = from + i * M5_MS;
+        return [o, '105', o === p.t1 ? '116' : '105', o === p.fill ? '99' : o === p.sl ? '94' : '105', o === p.sl ? '94' : '105'];
+      });
+    };
+    return { fetchJson, at: (x: number) => { t = x; }, now: () => t };
+  }
+
+  it('parseHalt: no file = off · {"halted":true} = on · {"halted":false} = off · a broken file counts as on', () => {
+    expect(parseHalt(null)).toEqual({ on: false, note: null });
+    expect(parseHalt('{"halted":true,"note":"주말 쉬기"}')).toEqual({ on: true, note: '주말 쉬기' });
+    expect(parseHalt('{"halted":false}')).toEqual({ on: false, note: null });
+    expect(parseHalt('').on).toBe(true);
+    expect(parseHalt('{"halted":"yes"}').on).toBe(true);
+    expect(haltWindows([{ id: 'on:1', at: 1, kind: 'on' }, { id: 'on:2', at: 2, kind: 'on' }, { id: 'off:5', at: 5, kind: 'off' }, { id: 'on:9', at: 9, kind: 'on' }])).toEqual([{ from: 1, to: 5 }, { from: 9, to: null }]);
+  });
+
+  it('on: no new fill is booked, the trades already open still close at T1 and SL; off again: new fills trade as before', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'pb-halt-'));
+    const s = setup();
+    let list: FrozenSetup[] = [];
+    const svc = createPaperbookService({ dir, fetchJson: s.fetchJson, cards: async () => list, now: s.now });
+    await svc.tick(); // the book starts at S+2h
+    const a = frozen('A', S + 2 * H + 600_000), w = frozen('W', S + 2 * H + 600_000);
+    list = [a, w]; s.at(S + 4 * H);
+    await svc.tick();
+    let snap = await svc.snapshot();
+    expect(snap.halt).toEqual({ on: false, since: null, note: null });
+    expect(snap.live.trades.map((x) => [x.sym, x.status])).toEqual(expect.arrayContaining([['A', 'open'], ['W', 'open']]));
+
+    await writeFile(path.join(dir, HALT_FILE), JSON.stringify({ halted: true, note: '오너 수동' }));
+    const b = frozen('B', S + 4 * H + 600_000);
+    list = [a, w, b]; s.at(S + 7 * H);
+    await svc.tick();
+    snap = await svc.snapshot();
+    expect(snap.halt).toEqual({ on: true, since: S + 7 * H, note: '오너 수동' });
+    const by = (sym: string) => snap.live.trades.find((x) => x.sym === sym)!;
+    expect(by('B')).toMatchObject({ status: 'skipped', skipReason: 'manual', riskUsd: 0 });
+    expect(snap.live.trades.filter((x) => x.status === 'open')).toHaveLength(0); // 신규 체결 0
+    expect(by('A')).toMatchObject({ status: 'closed', outcome: 'target' });
+    expect(by('W')).toMatchObject({ status: 'closed', outcome: 'stop' });
+    expect(snap.live.halts).toEqual([]); // the owner's switch is not a day halt
+
+    await writeFile(path.join(dir, HALT_FILE), JSON.stringify({ halted: false }));
+    s.at(S + 9 * H);
+    await svc.tick(); // the switch is seen off at S+9h
+    const c = frozen('C', S + 9 * H + 600_000);
+    list = [a, w, b, c]; s.at(S + 11 * H);
+    await svc.tick();
+    snap = await svc.snapshot();
+    expect(snap.halt).toEqual({ on: false, since: null, note: null });
+    expect(snap.live.trades.find((x) => x.sym === 'C')).toMatchObject({ status: 'open' });
+    expect(snap.live.trades.find((x) => x.sym === 'B')).toMatchObject({ status: 'skipped', skipReason: 'manual' }); // stays skipped
+    const log = (await readFile(path.join(dir, HALT_LOG_FILE), 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
+    expect(log.map((l) => [l.kind, l.at])).toEqual([['on', S + 7 * H], ['off', S + 9 * H]]);
+    // the book never writes the switch itself
+    expect(JSON.parse(await readFile(path.join(dir, HALT_FILE), 'utf8'))).toEqual({ halted: false });
+  });
+
+  it('a restart keeps the windows: the halt log is read back and a fill learned while on stays skipped', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'pb-halt-'));
+    const s = setup();
+    let list: FrozenSetup[] = [];
+    const svc = createPaperbookService({ dir, fetchJson: s.fetchJson, cards: async () => list, now: s.now });
+    await svc.tick();
+    await writeFile(path.join(dir, HALT_FILE), '{"halted":true}');
+    const b = frozen('B', S + 4 * H + 600_000);
+    list = [b]; s.at(S + 6 * H);
+    await svc.tick();
+    await writeFile(path.join(dir, HALT_FILE), '{"halted":false}');
+    s.at(S + 7 * H);
+    const again = createPaperbookService({ dir, fetchJson: s.fetchJson, cards: async () => list, now: s.now });
+    await again.tick();
+    expect((await again.snapshot()).live.trades.find((x) => x.sym === 'B')).toMatchObject({ status: 'skipped', skipReason: 'manual' });
+  });
+
+  it('no halt file: the same cards trade as before (the switch changes nothing when absent)', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'pb-halt-'));
+    const s = setup();
+    let list: FrozenSetup[] = [];
+    const svc = createPaperbookService({ dir, fetchJson: s.fetchJson, cards: async () => list, now: s.now });
+    await svc.tick();
+    list = [frozen('B', S + 4 * H + 600_000)]; s.at(S + 7 * H);
+    await svc.tick();
+    const snap = await svc.snapshot();
+    expect(snap.halt?.on).toBe(false);
+    expect(snap.live.trades.find((x) => x.sym === 'B')).toMatchObject({ status: 'open' });
+    expect(await readdir(dir)).not.toContain(HALT_LOG_FILE);
+  });
+
+  it('일 −3%: on the live tick the day halt skips a later fill that day, open trades run on (the switch is a second, separate stop)', () => {
+    const D0 = Date.UTC(2026, 10, 14, 1);
+    const cs = [card('a', D0), card('b', D0 + H), card('c', D0 + 3 * H)].map((c, i) => ({ ...c, sym: `S${i}` }));
+    const ev = new Map([['a', closed('a', D0 + 60_000, D0 + 2 * H, -1.6)], ['b', closed('b', D0 + H + 60_000, D0 + 2.5 * H, -1.5)], ['c', { ...closed('c', D0 + 3 * H + 60_000, 0, 0), outcome: 'open' as const, final: false, exitAt: null, exitPx: null, realizedR: null }]]);
+    const v = simulateBook(cs, ev, D0 + 4 * H, undefined, { windows: [] });
+    expect(v.today.halted).toBe('day_loss');
+    expect(v.trades.find((t) => t.id === 'c')).toMatchObject({ status: 'skipped', skipReason: 'day_loss' });
+    // the boundary: exactly −3.00% of the day's opening equity stops the day, −2.99% does not
+    const edge = (r: number) => simulateBook([card('p', D0), { ...card('q', D0 + 2 * H), sym: 'Q' }], new Map([['p', closed('p', D0 + 60_000, D0 + H, r)], ['q', closed('q', D0 + 2 * H + 60_000, D0 + 3 * H, 1)]]), D0 + 4 * H);
+    expect(edge(-3).trades.find((t) => t.id === 'q')!.status).toBe('skipped');
+    expect(edge(-2.99).trades.find((t) => t.id === 'q')!.status).toBe('closed');
+    // a fill learned inside a halt window is skipped even though its candle came before the switch
+    const w = simulateBook([card('x', D0)], new Map([['x', { ...closed('x', D0 + 60_000, 0, 0), outcome: 'open' as const, final: false, exitAt: null, exitPx: null, realizedR: null }]]), D0 + 4 * H, undefined, { windows: [{ from: D0 + H, to: null }], learnedAt: new Map([['x', D0 + 2 * H]]) });
+    expect(w.trades[0]).toMatchObject({ status: 'skipped', skipReason: 'manual' });
   });
 });
