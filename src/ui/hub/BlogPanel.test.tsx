@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { BlogPost, BlogResponse } from '../../shared/blog-types';
 import { TabTopProvider } from './controls/TabNext';
@@ -105,5 +106,12 @@ describe('BlogPage · 채운 버튼 하나 (재채점 P0-2)', () => {
     await screen.findByTestId('blog-upcoming');
     await screen.findByTestId('next-pinned');
     expect(filledLabels(container)).toEqual(['실행']);
+  });
+});
+
+describe('BlogPage · 열 머리 고정 위치', () => {
+  it('고정된 열 머리는 페이지 머리줄 높이만큼 내려와 붙는다 (머리줄 밑에 가려지지 않게)', () => {
+    const css = readFileSync('src/ui/hub/blog.css', 'utf8');
+    expect(css).toMatch(/\.bl-columns \{[^}]*position: sticky; top: var\(--bl-top, 0px\)/);
   });
 });

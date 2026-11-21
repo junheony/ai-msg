@@ -1,7 +1,7 @@
 import '@fontsource-variable/hahmlet/wght.css';
 import { TabTop } from './controls/TabNext';
 import { Fold, type TabFocusFacts } from './controls/TabFocus';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BLOG_STATES, type BlogNaverStats, type BlogPost, type BlogResponse, type BlogState } from '../../shared/blog-types';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
 import { loadErrorText } from './plain';
@@ -49,12 +49,24 @@ export function publishedPosts(posts: BlogPost[]): BlogPost[] {
 }
 
 function Board({ posts }: { posts: BlogPost[] }) {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const ph = el?.closest('.hub-page')?.querySelector<HTMLElement>(':scope > .ph');
+    if (!el || !ph) return undefined;
+    const set = () => el.style.setProperty('--bl-top', `${ph.offsetHeight}px`);
+    set();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(set);
+    ro.observe(ph);
+    return () => ro.disconnect();
+  }, []);
   // other channels (워드프레스·티스토리·미디엄) show as their own row only when they have posts
   const channels = [...new Set([...BOT_CHANNELS, ...posts.map((p) => p.channel)])];
   const lanes = [{ id: 'naver-bot', label: BOT_LABEL, channels: channels.map((channel) => ({ channel, posts: posts.filter((p) => p.channel === channel) })) }];
   const countOf = (s: BlogState) => posts.filter((p) => p.state === s).length;
   return (
-    <section className="bl-board" aria-label="글 상태 보드">
+    <section ref={ref} className="bl-board" aria-label="글 상태 보드">
       <div className="bl-grid bl-columns" aria-hidden="true">
         <span />
         {BLOG_STATES.map((s) => <span key={s} className="bl-col" title={s}>{STATE_LABEL[s]}<b>{countOf(s)}</b></span>)}

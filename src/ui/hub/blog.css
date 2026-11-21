@@ -15,7 +15,7 @@
 /* the board: one row per channel, one column per state, in the order a post moves */
 .bl-board { display: flex; flex-direction: column; gap: 8px; }
 .bl-grid { display: grid; grid-template-columns: 112px repeat(4, minmax(0, 1fr)); gap: 8px; }
-.bl-columns { position: sticky; top: 0; z-index: 1; padding-block: 8px; background: var(--bg); border-bottom: 1px solid var(--line-strong); }
+.bl-columns { position: sticky; top: var(--bl-top, 0px); z-index: 1; padding-block: 8px; background: var(--bg); border-bottom: 1px solid var(--line-strong); }
 .bl-col { display: flex; align-items: baseline; gap: 8px; padding-inline: 12px; font-size: var(--fs-sm, 14px); font-weight: 600; letter-spacing: .02em; color: var(--muted); }
 .bl-col b { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--fg-strong); }
 .bl-owner { display: flex; flex-direction: column; gap: 8px; padding-top: 16px; }
