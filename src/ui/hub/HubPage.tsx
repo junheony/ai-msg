@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { TabHead } from './HudParts';
 import { ringStateOf } from './hud';
 import './hud.css';
@@ -42,7 +42,8 @@ import { liveBinanceCoachApi, useBinanceCoachFeed, type BinanceCoachApi } from '
 import { lazyNamed } from '../lazyNamed';
 import { useHash } from './useHash';
 import { ENTRY_HASH, labHash, labPathOf, labSegFromHash, labSegOfPath, SUMMARY_HASH } from './tradingViews';
-import { liveEntryApi, type EntryApi } from './entry/api';
+import { ENTRY_POLL_MS, liveEntryApi, type EntryApi } from './entry/api';
+import { usePolled } from './entry/usePolled';
 import { liveFlowApi, type FlowApi } from './flow/api';
 import { FlowWatch } from './flow/FlowWatch';
 import { FLOW_HASH, isFlowHash } from './flow/flowModel';
@@ -473,6 +474,9 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
   const binance = useBinanceFeed(binanceApi, summary && !readOnlyGuest);
   // 리스크 바: same gate (요약 only, tab visible). Display only — no order path.
   const risk = useRiskFeed(riskApi, summary);
+  // 타점 모의장부 v2 카드(요약 첫 화면 C): same gate, the 타점 view's own read (paper only, GET).
+  const loadEntryPaper = useMemo(() => (summary && entryApi.paper ? () => entryApi.paper!() : null), [summary, entryApi]);
+  const entryPaper = usePolled(loadEntryPaper, ENTRY_POLL_MS);
   const edgeVc = useEdgeVcFeed(edgeVcApi, summary);
   // 코칭 cards: same gate as the account read (요약 only, paused in 연구소 views) and only once that read shows at least
   // one open position — no public FDV / candle reads otherwise.
@@ -552,7 +556,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
       {mode?.id === 'trading' && mode.trading && <TabHead bot="trading" state={ringStateOf(mode, 0, 0)}><TradingSay t={mode.trading} decision={decisionOf(mode)} /></TabHead>}
       <TradingFetchErrors names={failedReads({ binance: readOnlyGuest ? null : binance, risk, vc: edgeVc })} />
       {/* 목업 2차 첫 화면 (2026-11-16): 총 자산·칩 · 리스크 게이지 · 모의 거래 라이브. 예전 계좌·리스크 카드는 같은 숫자를 두 번 보이지 않게 아래 접힘으로. */}
-      {mode?.id === 'trading' && mode.trading && <TradingGlance t={mode.trading} binance={readOnlyGuest ? null : binance} risk={risk} guest={readOnlyGuest} />}
+      {mode?.id === 'trading' && mode.trading && <TradingGlance t={mode.trading} binance={readOnlyGuest ? null : binance} risk={risk} entry={entryPaper} guest={readOnlyGuest} />}
       {((!readOnlyGuest && !failedEmpty(binance)) || !failedEmpty(risk)) && (
         <details className="tr-more" data-testid="tr-more">
           <summary>계좌·리스크 자세히</summary>

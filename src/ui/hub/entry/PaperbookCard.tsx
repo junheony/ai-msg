@@ -11,7 +11,7 @@ import { precisionOf } from '../replay/ReplayChart';
 
 const SHOWN = 8;
 const DIR_KO = { LONG: '롱', SHORT: '숏' } as const;
-export const HALT_KO: Record<HaltReason, string> = { day_loss: '하루 손실 −3%', loss_streak: '3연속 손실' };
+export const HALT_KO: Record<HaltReason, string> = { day_loss: '하루 손실 −3%', loss_streak: '3연속 손실', manual: '신규 진입 중단' };
 const OUT_KO: Record<BookTrade['outcome'], string> = { waiting: '대기', no_fill: '미체결', invalidated: '무효', dropped: '탈락', open: '보유 중', stop: '손절', target: '목표 도달', timeout: '기간 만료 청산' };
 
 const kst = (ms: number): string => { const t = new Date(ms + 9 * 3_600_000).toISOString(); return `${t.slice(5, 7)}/${t.slice(8, 10)} ${t.slice(11, 16)}`; };
@@ -63,7 +63,7 @@ function Trade({ t }: { t: BookTrade }) {
       <span>진입 {kst(t.fillAt)} · <b>{px(t.fillPx)}</b></span>
       <span className="tr-dim">순 {rr(t.netR)} 계획</span>
       {t.status === 'skipped'
-        ? <span className="tr-dim">건너뜀 · 그날 정지 ({t.skipReason ? HALT_KO[t.skipReason] : '정지'})</span>
+        ? <span className="tr-dim">{t.skipReason === 'manual' ? '건너뜀 · 신규 진입 중단' : `건너뜀 · 그날 정지 (${t.skipReason ? HALT_KO[t.skipReason] : '정지'})`}</span>
         : t.status === 'open'
           ? <span>보유 중</span>
           : <span className={(t.realizedR ?? 0) >= 0 ? 'pos' : 'neg'}>{OUT_KO[t.outcome]} {rr(t.realizedR)} · {usd(t.pnlUsd ?? 0)}</span>}
@@ -306,6 +306,7 @@ export function PaperbookCard({ data, error }: { data: PaperbookResponse | null;
       <div className="ep-head">
         <Score v={live} testid="pb-live" />
         <span className="hs-badge" data-testid="pb-badge">모의 · 실제 주문 없음</span>
+        {data.halt?.on && <span className="hs-badge pb-halted" data-testid="pb-halted" title="새 체결만 막아요 · 열린 거래는 손절·목표·시간 만료까지 그대로">신규 진입 중단</span>}
       </div>
       <p className="ep-note tr-dim">
         {kst(data.startedAt)}부터 고친 타점 카드만 받습니다. 거래마다 장부의 {pc(rules.riskPct)} 위험 · 하루 −{pc(rules.dayLossPct)} 또는 {rules.lossStreak}연속 손실이면 그날 정지 ·

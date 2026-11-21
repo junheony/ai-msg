@@ -48,6 +48,15 @@ describe('PaperbookCard', () => {
     expect(screen.getByTestId('pb-live').textContent).toContain(`종결 ${closed}`);
     expect(screen.getByTestId('pb-replay-trades-title').textContent).toBe('되돌려 본 거래 2건 · 종결 2');
   });
+  it('신규 진입 중단 (halt.json): 켜져 있으면 배지 한 줄, 꺼져 있거나 옛 서버면 없음 — 버튼 없음', () => {
+    render(<PaperbookCard data={{ ...resp(live, replay), halt: { on: true, since: D, note: null } }} error={null} />);
+    expect(screen.getByTestId('pb-halted').textContent).toBe('신규 진입 중단');
+    expect(screen.getByTestId('pb').querySelector('.ep-head button')).toBeNull();
+    cleanup();
+    render(<PaperbookCard data={{ ...resp(live, replay), halt: { on: false, since: null, note: null } }} error={null} />);
+    expect(screen.queryByTestId('pb-halted')).toBeNull();
+  });
+
   it('the replay is a separate block and its trades never appear in the live list', () => {
     render(<PaperbookCard data={resp(live, replay)} error={null} />);
     const liveSyms = within(screen.getByTestId('pb-trades')).getAllByRole('listitem').map((li) => li.querySelector('.en-sym')!.textContent);

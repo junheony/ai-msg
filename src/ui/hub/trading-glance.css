@@ -1,11 +1,24 @@
-/* 트레이딩 탭 첫 화면 (목업 2차 적용, 2026-11-16) — TradingGlance.tsx. 색은 ink.css 토큰만, 반투명은 rgba. 글자 12px 이상. */
-.tg { display: grid; gap: var(--td-s4, 16px); margin: 0; }
+/* 트레이딩 탭 첫 화면 (목업 2차 적용, 2026-11-16 · 세 카드 분리 2026-11-22) — TradingGlance.tsx. 색은 ink.css 토큰만, 반투명은 rgba. 글자 12px 이상. */
+/* 초록 없음 (2026-11-22 분리 브리프): 이 화면 안에서만 「좋음」 색을 선 색(파랑)으로 */
+.tg { display: grid; gap: var(--td-s4, 16px); margin: 0; --ok: #5c9dff; --gauge-ok: #5c9dff; --hub-ok-soft: rgba(92, 157, 255, .14); }
 /* 간격: 결론 줄과 바이낸스 카드 16px, 카드 묶음과 「계좌·리스크 자세히」 24px — 쪽의 기본 간격(.hub-page gap)을 빼고 계산한 값 (1440 32px · 390 22px) */
 .hub-page[data-mode="trading"] .hud-tab { margin-bottom: 0; }
 .hub-page[data-mode="trading"] .hud-tab ~ .tg { margin-top: -27px; margin-bottom: -8px; }
 @media (max-width: 760px) { .hub-page[data-mode="trading"] .hud-tab ~ .tg { margin-top: -14px; margin-bottom: 2px; } }
-.tg-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: var(--td-s4, 16px); }
-.tg-grid > :only-child { grid-column: 1 / -1; }
+/* 지갑 | 타점 모의 위, 페이퍼 북(피드 포함) 아래 전체 폭 — 1100 밑은 한 줄씩 */
+.tg-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-areas: "wallet entry" "paper paper"; gap: var(--td-s4, 16px); }
+.tg-wallet { grid-area: wallet; } .tg-entry { grid-area: entry; } .tg-paper { grid-area: paper; }
+@media (max-width: 1099px) { .tg-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "wallet" "entry" "paper"; } }
+.tg-hint { margin: 8px 0 0; font-size: 12px; color: #adb7c3; overflow-wrap: anywhere; }
+.tg-paper > h2 .tg-k, .tg-k { overflow-wrap: anywhere; }
+.tg-paper .tg-chips { flex-wrap: wrap; }
+.tg-v.down { color: var(--danger); }
+/* 신규 진입 중단: 글자로 (색만으로 말하지 않음) */
+.tg-halted { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: var(--hub-warn-soft, rgba(232, 169, 58, .14)); color: var(--warn); font-size: 14px; font-weight: 700; }
+.tg-halted span { font-weight: 400; color: var(--muted); }
+.tg-halt-unk { margin: 0 0 12px; font-size: 13px; color: var(--warn); }
+.tg-feed { margin-top: 16px; border-top: 1px solid var(--td-line); padding-top: 12px; }
+.tg-feed h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 14px; font-weight: 700; color: var(--fg-strong); }
 .tg-card { background: var(--td-surface); border: 1px solid var(--td-line); border-radius: 14px; padding: 20px; min-width: 0; }
 .tg-card h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: var(--td-fs-head, 16px); font-weight: 700; color: var(--fg-strong); }
 .tg-grow { flex: 1 1 auto; }
@@ -52,12 +65,13 @@
 .tg-lim { font-size: 12px; color: #adb7c3; overflow-wrap: anywhere; }
 .tg-used { margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--fg-strong); background: #1c2633; border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
 .tg-calm { margin: 12px 0 0; font-size: 14px; color: var(--muted); }
-.tg-risk.tg-ok .tg-calm { color: var(--ok); }
-.tg-risk.tg-warn .tg-calm { color: var(--warn); }
-.tg-risk.tg-bad .tg-calm { color: var(--danger); }
+.tg-wallet.tg-ok .tg-calm { color: var(--ok); }
+.tg-wallet.tg-warn .tg-calm { color: var(--warn); }
+.tg-wallet.tg-bad .tg-calm { color: var(--danger); }
+.tg-wallet .tg-hero + .tg-risk { border-top: 1px solid var(--td-line); padding-top: 16px; }
 .tg-empty { margin: 0; font-size: 14px; color: var(--muted); }
 
-/* 모의 거래 라이브 */
+/* 최근 모의 청산 (페이퍼 북 카드 안) */
 .tg-live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
 .tg-meta { font-size: 12px; font-weight: 400; color: var(--muted); }
 .tg-rows { list-style: none; margin: 0; padding: 0; display: grid; }
@@ -83,7 +97,6 @@
 .tg-sub > li { display: grid; grid-template-columns: 96px 140px 64px minmax(0, 1fr) 120px; align-items: center; gap: 0 12px; padding: 8px 0 8px 12px; font-size: 14px; border-top: 1px solid var(--td-line); }
 
 @media (max-width: 760px) {
-  .tg-grid { grid-template-columns: minmax(0, 1fr); }
   .tg-card { padding: 16px; }
   .tg-v { font-size: 24px; }
   /* 총 자산 줄 아래 전체 폭 스파크라인 56px (점선 규칙은 1440 과 같음) */

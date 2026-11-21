@@ -7,6 +7,8 @@ import type { TradingMerged, Ver2Book, Ver2Fill } from '../../shared/hub-types';
 import { BOT_NOW, LEDGER_HEALTH, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY, PAPER_EQUITY, PAPER_EVENTS, PAPER_STATE, PAPER_TRADES, STATUS_8830 } from '../../server/hub/__fixtures__/trading-bots';
 import { buildLedger, buildPaper, parseEquity } from '../../server/hub/cblabx';
 import { buildRoom } from '../../server/hub/tradingRoom';
+import type { BookView, PaperbookResponse } from '../../shared/paperbook';
+import { findDevText } from '../../shared/devtext';
 import { FEED_ROWS, gaugeTone, glanceChips, groupFills, TradingGlance } from './TradingGlance';
 
 afterEach(cleanup);
@@ -75,7 +77,7 @@ describe('TradingGlance (목업 2차)', () => {
     expect(rows[0]!.querySelector('summary')!.textContent).toContain('09:00손절 3건−$1,200.75');
     expect(rows[0]!.querySelectorAll('[data-testid="tg-feed-sub"]')).toHaveLength(3);
     expect(screen.getByTestId('tg-feed').dataset.fills).toBe('4');
-    expect(screen.getByTestId('tg-feed').textContent).toContain('최근 청산 4건');
+    expect(screen.getByTestId('tg-feed').textContent).toContain('최근 모의 청산4건');
   });
 
   it('묶음 합계는 화면에 보이는(센트 반올림) 행 값의 합 — 원본 합을 반올림한 값과 1센트 어긋나지 않는다', () => {
@@ -93,5 +95,71 @@ describe('TradingGlance (목업 2차)', () => {
     cleanup();
     render(<TradingGlance t={merged(books, [])} binance={null} risk={risk([], spark)} guest />);
     expect(screen.queryByTestId('tg-binance')).toBeNull();
+  });
+});
+
+describe('세 카드 분리 (2026-11-22) — 지갑 · ver2 페이퍼 북 · 타점 모의장부 v2', () => {
+  const books = [book('kpb_15m', { nTrades: 100, wins: 60, realized: 120, unrealized: 7 })];
+  const live = (o: Partial<BookView['score']> = {}): BookView => ({
+    startEquity: 10_000, equity: 10_321, halts: [], trades: [],
+    score: { closed: 11, wins: 5, losses: 6, winRate: 5 / 11, avgR: 0.1, pnlUsd: 321, pnlPct: 0.0321, maxDdUsd: 50, maxDdPct: 0.005, open: 9, skipped: 0, halts: 0, ...o },
+    today: { day: '2026-11-22', pnlUsd: 0, streak: 0, halted: null }, cards: { total: 30, evaluated: 30, waiting: 5, dropped: 2, noFill: 3, invalidated: 0, dup: 0 },
+  });
+  const paper = (halt: PaperbookResponse['halt']): PaperbookResponse => ({
+    paper_only: true, startedAt: 0, updatedAt: 0, rules: { startEquity: 10_000, riskPct: 0.01, dayLossPct: 0.03, lossStreak: 3 }, cost: {} as PaperbookResponse['cost'],
+    live: live(), replay: { ...live({ closed: 777, pnlPct: -0.555, open: 0 }) }, lastError: null, ...(halt ? { halt } : {}),
+  });
+  const hitRisk = () => ({ error: null, view: { totalUsdt: 18_951.41, limits: { rows: [row('day', 0.4), row('week', 7.6, 'hit'), row('drawdown', 3.2, 'hit')], worst: 'hit', sleeveMultiplier: 0, halted: true, banner: '이번 주 손실 한도에 닿음 — 새 제안 크기는 0 으로 표시합니다 (주문은 나가지 않음)' }, outliers: [{ t: Date.UTC(2026, 10, 18, 5, 13), v: 0.02, why: 'low' }], shiftAt: Date.UTC(2026, 10, 20, 18, 18) } as unknown as RiskView });
+  const draw = (entry: Parameters<typeof TradingGlance>[0]['entry']) => render(<TradingGlance t={merged(books, [fill(1)], 100)} binance={null} risk={hitRisk()} entry={entry} />);
+
+  it('지갑 카드: 잔고·선·한도·배너·고정 문구만 — 페이퍼 칩·피드·「모의」「페이퍼 북 합」 없음', () => {
+    draw({ data: paper({ on: false, since: null, note: null }), error: null });
+    const w = screen.getByTestId('tg-wallet');
+    expect(w.textContent).toContain('바이낸스 지갑');
+    expect(w.textContent).toContain('내 바이낸스 잔고 (입출금 포함)');
+    expect(screen.getByTestId('tg-wallet-note').textContent).toBe('표시만 · 주문·강제 청산 없음 · 페이퍼 북 합이 아님 · 입출금은 손익이 아님');
+    expect(w.querySelector('[data-testid="tg-chips"], [data-testid="tg-feed"], [data-testid="tg-entry-chips"]')).toBeNull();
+    expect(w.querySelector('[data-testid="tg-calm"]')!.textContent).toContain('이번 주 손실 한도에 닿음'); // 배너는 지갑 카드 안에만
+    expect(screen.getByTestId('tg-paper').textContent).not.toContain('한도에 닿음');
+    expect(screen.getByTestId('tg-entry').textContent).not.toContain('한도');
+    // 고정 문구의 「페이퍼 북 합이 아님」 말고는 「모의」「페이퍼 북 합」 없음
+    expect(w.textContent!.replace('페이퍼 북 합이 아님', '')).not.toMatch(/모의|페이퍼 북 합/);
+    expect(screen.getByTestId('tg-outliers').textContent).toContain('이상치');
+    expect(screen.getByTestId('tg-shift').textContent).toContain('그때부터 다시 재요');
+  });
+
+  it('페이퍼 북 카드: 칩·승률 힌트·피드가 여기 · 타점 카드는 실시간 북만(되돌려 본 결과 숫자 없음) · 숫자를 서로 더하지 않음', () => {
+    draw({ data: paper({ on: false, since: null, note: null }), error: null });
+    const pb = screen.getByTestId('tg-paper');
+    expect(pb.textContent).toContain('ver2 페이퍼 북');
+    expect(pb.querySelector('[data-testid="tg-chips"]')).not.toBeNull();
+    expect(pb.querySelector('[data-testid="tg-feed"]')).not.toBeNull();
+    expect(screen.getByTestId('tg-winrate-hint').textContent).toContain('청산만 · 열린 평가 제외 · 북별로 보면 다름');
+    const e = screen.getByTestId('tg-entry');
+    expect(e.textContent).toContain('타점 모의장부 v2');
+    expect(screen.getByTestId('tg-entry-pnl').textContent).toBe('+3.2%');
+    expect(screen.getByTestId('tg-entry-closed').textContent).toBe('11건');
+    expect(e.textContent).not.toMatch(/777|55\.5/); // replay
+    expect(e.textContent).not.toContain('$'); // 북 합 자산·지갑 잔고 같은 달러 합계 없음
+    expect(pb.textContent).not.toContain('11건'); // 타점 숫자가 페이퍼 북에 섞이지 않음
+    expect(screen.getByTestId('tg-wallet').textContent).not.toContain('$120'); // 페이퍼 실현이 지갑에 없음
+    expect(screen.queryByTestId('tg-halted')).toBeNull();
+    expect(screen.getByTestId('tg-entry').dataset.halt).toBe('off');
+  });
+
+  it('신규 진입 중단: 켜져 있으면 타점 카드에 보이고(토글 버튼 없음), 모르는 응답이면 「확인 불가」 · 화면에 개발자 글자 없음', () => {
+    draw({ data: paper({ on: true, since: 1, note: null }), error: null });
+    expect(screen.getByTestId('tg-halted').textContent).toContain('신규 진입 중단');
+    expect(screen.getByTestId('tg-entry').textContent).toContain('모의 · 실제 주문 없음');
+    expect(screen.getByTestId('tg-entry').querySelector('button, input')).toBeNull();
+    const lines = [...screen.getByTestId('tr-glance').querySelectorAll('h2, h3, p, .tg-chip, .tg-lock, .tg-k')].map((x) => x.textContent ?? '');
+    expect(lines.flatMap((l) => findDevText(l).map((h) => `${h.kind}:${h.text} ← ${l}`))).toEqual([]);
+    cleanup();
+    draw({ data: paper(undefined), error: null });
+    expect(screen.getByTestId('tg-halt-unknown').textContent).toContain('확인 불가');
+    cleanup();
+    draw({ data: null, error: '요청 실패 (502)' });
+    expect(screen.getByTestId('tg-halt-unknown')).toBeTruthy();
+    expect(screen.getByTestId('tg-entry').textContent).toContain('읽지 못했어요');
   });
 });

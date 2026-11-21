@@ -12,7 +12,7 @@ import type { BinanceAccountService } from './binanceAccount';
 import type { EntryPlanService } from './entryPlan';
 import { grossPositionNotionalUsdt } from '../../shared/binance-notional';
 import type { RiskSizedSetup, RiskView } from '../../shared/risk-types';
-import { RISK_PCT_MAX, RISK_PCT_MIN, baselines, groupExposure, groupUsedFor, limitStates, sizePosition, sleeveOf, type EquityPoint } from '../../shared/risk-sizing';
+import { RISK_PCT_MAX, RISK_PCT_MIN, baselines, cleanEquity, isOutlierNow, groupExposure, groupUsedFor, limitStates, sizePosition, sleeveOf, type EquityPoint } from '../../shared/risk-sizing';
 
 export const RISK_PREFIX = '/api/hub/risk';
 export const RISK_FILE = 'risk-equity.json';
@@ -82,8 +82,12 @@ export function createRiskService(deps: RiskDeps): RiskService {
         await persist(s);
       }
       const { dayStart, weekStart } = kstBounds(t);
-      const b = baselines(s.points, dayStart, weekStart);
-      const limits = limitStates({ equityNow: total, dayStart: b.dayStart, weekStart: b.weekStart, peak: s.peak ?? b.peak });
+      // 이상치(1 USDT 밑 · 한 점만 튄 점프)는 한도·스파크에서만 뺀다. 수준이 바뀐 점프(단절)는 그 점부터 새 구간으로 다시 잰다 — 기록 파일의 점은 그대로 (2026-11-22, 11/18 $0.02).
+      // 고점도 정리된 구간에서: 저장된 peak 는 튄 값을 담을 수 있어 한도엔 쓰지 않는다.
+      const clean = cleanEquity(s.points);
+      const outlierNow = total !== null && isOutlierNow(total, clean);
+      const b = baselines(clean.current, dayStart, weekStart);
+      const limits = limitStates({ equityNow: outlierNow ? null : total, dayStart: b.dayStart, weekStart: b.weekStart, peak: b.peak });
       const sleeve = sleeveOf(total);
       const positions = data?.positions ?? [];
       const gross = grossPositionNotionalUsdt(positions);
@@ -109,7 +113,7 @@ export function createRiskService(deps: RiskDeps): RiskService {
       return {
         generatedAt: new Date(t).toISOString(), state: total === null ? 'no_account' : 'ok', accountStale: view?.stale ?? false,
         totalUsdt: total, sleeveUsdt: sleeve, grossUsdt: gross.total, limits,
-        since: b.since === null ? null : new Date(b.since).toISOString(), samples: s.points.length, spark: sparkOf(s.points, t), groups, setups, setupsNote, policyNote: POLICY,
+        since: b.since === null ? null : new Date(b.since).toISOString(), samples: s.points.length, spark: sparkOf(clean.current, t), outliers: clean.outliers, shiftAt: clean.shiftAt, outlierNow, groups, setups, setupsNote, policyNote: POLICY,
       };
     },
   };

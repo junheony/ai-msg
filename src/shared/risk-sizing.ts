@@ -96,6 +96,51 @@ export function baselines(points: readonly EquityPoint[], dayStartMs: number, we
   return { dayStart: startOf(dayStartMs), weekStart: startOf(weekStartMs), peak: Math.max(...pts.map((p) => p.equity)), since: pts[0]!.t };
 }
 
+/* ───────── 이상치 (2026-11-22, 11/18 $0.02) ───────── */
+
+/** 1 USDT 밑은 잔고가 아니라 읽기 오류로 본다. */
+export const OUTLIER_FLOOR = 1;
+/** 직전 유효점의 절반 이하 또는 두 배 이상이면 점프(입출금 · 읽기 오류) — 손익이 아니다. */
+export const OUTLIER_JUMP = 2;
+export interface EquityOutlier { t: number; v: number; why: 'low' | 'jump' }
+export interface CleanEquity {
+  /** 한도·스파크에 쓰는 점: 마지막 단절 점(새 수준의 첫 점)부터의 유효점만, 시간순. */
+  current: EquityPoint[];
+  /** 계산에서 뺀 점 (기록 파일엔 그대로 남는다). */
+  outliers: EquityOutlier[];
+  /** 마지막으로 수준이 바뀐 단절 점의 시각 — 이 점부터 `current`. 없으면 null. */
+  shiftAt: number | null;
+}
+const jumped = (v: number, ref: number): boolean => v / ref <= 1 / OUTLIER_JUMP || v / ref >= OUTLIER_JUMP;
+/**
+ * 기록을 지우지 않고 계산에서만 뺀다: 1 USDT 밑 점은 이상치. 직전 유효점 대비 점프는 다음 점이 그 점프 수준에
+ * 머물면(입출금처럼 수준이 바뀜) 그 점부터 새 구간이 되어 이전 구간의 기준값(일·주·고점)은 쓰지 않는다 — 이상치가 아니다.
+ * 한 점만 튀고 돌아오면(읽기 오류) 그 점만 이상치로 빠진다. 아직 확인 안 된 마지막 점프도 이상치. 순수.
+ */
+export function cleanEquity(points: readonly EquityPoint[]): CleanEquity {
+  const pts = points.filter((p) => Number.isFinite(p.t) && Number.isFinite(p.equity)).slice().sort((a, b) => a.t - b.t);
+  const outliers: EquityOutlier[] = [];
+  let current: EquityPoint[] = [], ref: number | null = null, shiftAt: number | null = null;
+  pts.forEach((p, i) => {
+    if (p.equity < OUTLIER_FLOOR) { outliers.push({ t: p.t, v: p.equity, why: 'low' }); return; }
+    if (ref !== null && jumped(p.equity, ref)) {
+      const next = pts.slice(i + 1).find((q) => q.equity >= OUTLIER_FLOOR);
+      // 다음 점이 같은 수준이면 단절(입출금): 이 점이 새 구간의 첫 유효점이다 (브리프 4 보완 — 11/21 $19,474.39 에서 다시 잡음).
+      if (next && !jumped(next.equity, p.equity)) { current = [p]; ref = p.equity; shiftAt = p.t; return; }
+      outliers.push({ t: p.t, v: p.equity, why: 'jump' });
+      return;
+    }
+    current.push(p); ref = p.equity;
+  });
+  return { current, outliers, shiftAt };
+}
+/** 지금 잔고가 정리된 기록의 마지막 유효점 대비 이상치인가 (한도 계산에 넣지 않는다). */
+export const isOutlierNow = (total: number, clean: CleanEquity): boolean => {
+  if (total < OUTLIER_FLOOR) return true;
+  const last = clean.current[clean.current.length - 1];
+  return !!last && jumped(total, last.equity);
+};
+
 /* ───────── 크기 공식 ───────── */
 
 export interface SizeInput {
