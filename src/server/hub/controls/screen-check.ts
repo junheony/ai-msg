@@ -11,7 +11,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { findBrokenKo, findDevText, hasSecret } from '../../../shared/devtext';
 
-export const VIEWPORTS = [{ name: '1440', width: 1440, height: 900 }, { name: '390', width: 390, height: 844 }] as const;
+export const VIEWPORTS = [{ name: '1440', width: 1440, height: 900 }, { name: '1024', width: 1024, height: 768 }, { name: '390', width: 390, height: 844 }] as const;
 /** The first run plus two fix rounds. */
 export const MAX_FIX_ROUNDS = 2;
 export const RESULT_FILE = 'screen-check.json';
@@ -101,12 +101,23 @@ export const COLLECT_PAGE = `(() => {
     for (let e = top; e; e = e.parentElement) { if (opaque(e)) return true; if (e === owner) break; }
     return false;
   };
+  const scrolledSticky = (el) => {
+    for (let p = el; p && p !== document.body; p = p.parentElement) {
+      if (getComputedStyle(p).position !== 'sticky') continue;
+      for (let s = p.parentElement; s; s = s.parentElement) {
+        if (s === document.body || s === document.documentElement) return window.scrollY > 0;
+        if (/(auto|scroll)/.test(getComputedStyle(s).overflowY)) return s.scrollTop > 0;
+      }
+    }
+    return false;
+  };
   const overlaps = [];
   const inter = (p, q) => Math.max(0, Math.min(p.right, q.right) - Math.max(p.left, q.left)) * Math.max(0, Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top));
   outer: for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i], b = boxes[j];
       if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      if (scrolledSticky(a.el) !== scrolledSticky(b.el)) continue;
       for (const p of a.rects) for (const q of b.rects) {
         const area = inter(p, q);
         const small = Math.min(p.width * p.height, q.width * q.height);

@@ -79,6 +79,8 @@ describe.skipIf(!PW || !CHROME)('screen-verify in a real browser', () => {
     fadedOverlay: page('<h1>숨은 겹침 버튼이 있는 화면입니다</h1><div class="box"><span style="position:absolute;left:0;top:0">첫째 글자 첫째 글자</span><div style="opacity:0;position:absolute;left:10px;top:4px"><button>숨은 버튼 글자</button></div></div><p>그 밖의 설명 글이 충분히 길게 이어집니다.</p>'),
     coveredText: page('<h1>가려진 글자가 있는 화면입니다</h1><div class="box"><span style="position:absolute;left:0;top:0">아래에 깔린 글자</span><button style="position:absolute;left:0;top:0;width:120px;height:30px;background:color-mix(in srgb, #123456 80%, #000)">위의 버튼 글자</button></div><p>그 밖의 설명 글이 충분히 길게 이어집니다.</p>'),
     foldClosed: page('<h1>접힌 칸이 있는 화면입니다</h1><details><summary>접힌 칸 제목입니다</summary><div class="box"><span style="position:absolute;left:0;top:0">접힌 첫째 글자</span><span style="position:absolute;left:10px;top:4px">접힌 둘째 글자</span></div></details><p>그 밖의 설명 글이 충분히 길게 이어집니다.</p>'),
+    stickyScrolled: page('<div style="position:sticky;top:0;height:40px;background:#fff">고정된 머리줄 글자</div><div style="height:2000px"><p style="margin:0;position:relative;top:-14px;height:20px">머리줄 밑으로 지나가는 글</p></div>', 'scrollTo(0,30)'),
+    stickyAtTop: page('<div style="position:sticky;top:0;height:40px;background:#fff">고정된 머리줄 글자</div><div style="height:2000px"><p style="margin:0;position:relative;top:-30px;height:20px">머리줄과 겹친 글</p></div>'),
     errs: page('<h1>오류가 나는 화면입니다</h1><p>콘솔에 오류를 남기는 화면의 본문 설명입니다.</p>', 'console.error("boom: 값을 읽지 못함")'),
   };
   const run = async (name: keyof typeof fixtures) => {
@@ -95,13 +97,19 @@ describe.skipIf(!PW || !CHROME)('screen-verify in a real browser', () => {
     expect(r.out).toMatch(/통과/);
     expect(r.result.failed).toEqual([]);
     expect(r.code).toBe(0);
-    expect((await fs.readdir(path.join(r.dir, 'shots'))).sort()).toEqual(['abc1234-1440.png', 'abc1234-390.png', RESULT_FILE]);
+    expect((await fs.readdir(path.join(r.dir, 'shots'))).sort()).toEqual(['abc1234-1024.png', 'abc1234-1440.png', 'abc1234-390.png', RESULT_FILE]);
   }, 120_000);
   it('fails sideways overflow at 390 only', async () => {
     const r = await run('wide');
     expect(r.code).toBe(1);
     expect(r.result.failed.some((f) => f.startsWith('390:') && /넘쳐서 가로 스크롤/.test(f))).toBe(true);
     expect(r.result.failed.some((f) => f.startsWith('1440:'))).toBe(false);
+  }, 120_000);
+  it('a sticky header over scrolled content is not an overlap, but the same overlap at the top is', async () => {
+    const scrolled = await run('stickyScrolled');
+    expect(scrolled.result.failed.filter((f) => /글자가 겹쳐요/.test(f))).toEqual([]);
+    const top = await run('stickyAtTop');
+    expect(top.result.failed.some((f) => /글자가 겹쳐요/.test(f))).toBe(true);
   }, 120_000);
   it('fails text laid over text', async () => {
     const r = await run('overlap');

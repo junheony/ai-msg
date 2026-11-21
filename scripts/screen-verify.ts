@@ -2,7 +2,7 @@
 //
 //   npm run screen:verify -- --url <address> [--url …] --out <shots folder> [--tag <short commit>] [--cookie name=value]
 //
-// Opens each address at 1440 and 390, waits for the page to settle, saves a full-page PNG, and checks sideways overflow, text
+// Opens each address at 1440, 1024 and 390, waits for the page to settle, saves a full-page PNG, and checks sideways overflow, text
 // laid over text, console errors and developer text the owner would read (src/shared/devtext.ts). Writes <out>/screen-check.json (the grader reads it); exit 0 = pass, 1 = something to fix,
 // 2 = could not run. The round number counts up while the stored result keeps failing (first run + 2 fixes, then `exhausted`).
 // The login cookie can also come from SCREEN_COOKIE ("name=value") so it never lands in a shell history or a report.
