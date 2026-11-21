@@ -4,6 +4,9 @@
 Writes $MSG_JOB_DIR/evidence/<name>.txt (stdout+stderr), <name>.txt.command (the command, one line) and
 <name>.txt.rc (exit code), then prints the REPORT line to paste:
   테스트: <command> → <last line> (evidence/<name>.txt) · 종료 코드 <rc>
+When the output has node:test count lines (# tests / # pass / # fail) but the last line is not one of them (e.g. # duration_ms), a second line
+  개수: # tests N · # pass N · # fail N (evidence/<name>.txt)
+is printed; quote it next to the 테스트 line. The 테스트 line itself always keeps the real last line.
 The command runs in the current folder (the work tree); the evidence lands in the job folder. Exit code = the command's.
 """
 import os
@@ -41,6 +44,9 @@ def main(argv):
     last = lines[-1] if lines else '(출력 없음)'
     sys.stdout.flush()
     print(f'\n테스트: {line} → {last} (evidence/{out.name}) · 종료 코드 {rc}')
+    counts = [s for s in lines if re.fullmatch(r'# (tests|pass|fail) \d+', s)]
+    if counts and last not in counts:
+        print(f'개수: {" · ".join(counts)} (evidence/{out.name})')
     return rc
 
 
