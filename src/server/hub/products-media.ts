@@ -1,5 +1,5 @@
 /**
- * 라이브 프로덕트 · each product's face: its logo (the public site's apple-touch-icon / icon link / favicon) and a small
+ * 라이브 프로덕트 · each product's face: its logo (the public site's apple-touch-icon / SVG / big manifest icon, the favicon last) and a small
  * picture of its first screen, cached under ~/.msg/products-media/<slug>/ and served same-origin at
  * /api/hub/products/media/<slug>/{logo,thumb}. Only images are kept (no cookies, headers or page text).
  *
@@ -83,20 +83,56 @@ export function sniffImage(b: Buffer): string | null {
   return null;
 }
 
-/** The page's icon links, best first: apple-touch-icon, then the largest declared icon, then /favicon.ico. Same host only. */
-export function iconCandidates(html: string, pageUrl: string): string[] {
+const MANIFEST_BYTES = 64_000;
+/** an icon this big or bigger (or an SVG) stays sharp in the 40px round at 2× */
+const BIG_ICON = 96;
+interface Icon { href: string; size: number; apple?: boolean; svg?: boolean }
+const sizeOf = (sizes: string | null | undefined): number => Math.max(0, ...(sizes ?? '').split(/\s+/).map((s) => Number(/^(\d+)x\d+$/i.exec(s)?.[1] ?? 0)));
+const isSvg = (href: string, type?: string | null) => /svg/i.test(type ?? '') || /\.svg(?:[?#]|$)/i.test(href);
+
+/** The icons a web app manifest lists (maskable ones are padded for a mask and skipped). */
+export function manifestIcons(json: string): Icon[] {
+  let m: unknown;
+  try { m = JSON.parse(json); } catch { return []; }
+  const icons = (m as { icons?: unknown } | null)?.icons;
+  if (!Array.isArray(icons)) return [];
+  return icons.flatMap((i: { src?: unknown; sizes?: unknown; type?: unknown; purpose?: unknown }) => {
+    if (typeof i?.src !== 'string' || (typeof i.purpose === 'string' && /maskable/.test(i.purpose) && !/any/.test(i.purpose))) return [];
+    return [{ href: i.src, size: sizeOf(typeof i.sizes === 'string' ? i.sizes : null), svg: isSvg(i.src, typeof i.type === 'string' ? i.type : null) }];
+  });
+}
+
+/** The page's manifest link (same host), else /manifest.webmanifest. */
+export function manifestUrl(html: string, pageUrl: string): string | null {
   const base = new URL(pageUrl);
-  const found: { href: string; score: number }[] = [];
+  const tag = (html.match(/<link\b[^>]*>/gi) ?? []).find((t) => /\brel\s*=\s*["']?manifest\b/i.test(t));
+  const href = tag ? /\bhref\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag)?.slice(2).find((v) => v !== undefined) : null;
+  try { const u = new URL((href ?? '/manifest.webmanifest').replace(/&amp;/g, '&'), base); return u.host === base.host && /^https?:$/.test(u.protocol) ? u.toString() : null; } catch { return null; }
+}
+
+/**
+ * The page's icons, best first, same host only: apple-touch-icon, SVG, then a big PNG (96px or more, from the links or
+ * the manifest, nearest 192 first), /apple-touch-icon.png and /apple-icon.png, then the small 16/32px ones, and
+ * /favicon.ico last — a 16/32px .ico never wins over a sharp image the site has.
+ */
+export function iconCandidates(html: string, pageUrl: string, fromManifest: readonly Icon[] = []): string[] {
+  const base = new URL(pageUrl);
+  const found: Icon[] = [];
   for (const tag of html.match(/<link\b[^>]*>/gi) ?? []) {
     const attr = (name: string) => new RegExp(`\\b${name}\\s*=\\s*("([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag)?.slice(2).find((v) => v !== undefined) ?? null;
     const rel = (attr('rel') ?? '').toLowerCase();
     const href = attr('href');
     if (!href || !/\b(icon|apple-touch-icon)\b/.test(rel) || /mask-icon/.test(rel)) continue;
-    const size = Math.max(0, ...(attr('sizes') ?? '').split(/\s+/).map((s) => Number(/^(\d+)x\d+$/i.exec(s)?.[1] ?? 0)));
-    found.push({ href, score: (rel.includes('apple-touch-icon') ? 1000 : 0) + (size || 32) });
+    found.push({ href, size: sizeOf(attr('sizes')), apple: rel.includes('apple-touch-icon'), svg: isSvg(href, attr('type')) });
   }
+  found.push(...fromManifest);
+  const rank = (i: Icon) => (i.apple ? 0 : i.svg ? 1 : i.size >= BIG_ICON ? 2 : 4);
+  const near = (i: Icon) => (i.size ? Math.abs(i.size - 192) : 999);
+  const sorted = found.map((i, n) => ({ i, n })).sort((a, b) => rank(a.i) - rank(b.i) || near(a.i) - near(b.i) || a.n - b.n).map((x) => x.i);
+  const big = sorted.filter((i) => rank(i) < 4).map((i) => i.href);
+  const small = sorted.filter((i) => rank(i) === 4).map((i) => i.href);
   const out: string[] = [];
-  for (const href of [...found.sort((a, b) => b.score - a.score).map((f) => f.href), '/apple-touch-icon.png', '/favicon.ico']) {
+  for (const href of [...big, '/apple-touch-icon.png', '/apple-icon.png', ...small, '/favicon.ico']) {
     try {
       const u = new URL(href.replace(/&amp;/g, '&'), base);
       if (u.host === base.host && /^https?:$/.test(u.protocol) && !out.includes(u.toString())) out.push(u.toString());
@@ -108,8 +144,13 @@ export function iconCandidates(html: string, pageUrl: string): string[] {
 /** The site's logo bytes, or why there are none. */
 export async function fetchLogo(siteUrl: string, fetchImpl: FetchLike = fetch): Promise<{ type: string; body: Buffer } | { why: string }> {
   const page = await safeGet(siteUrl, fetchImpl, PAGE_BYTES, 'text/html');
-  const candidates = page ? iconCandidates(page.body.toString('utf8'), page.url) : iconCandidates('', siteUrl);
-  for (const c of candidates) {
+  const html = page ? page.body.toString('utf8') : '';
+  const pageUrl = page?.url ?? siteUrl;
+  const mUrl = manifestUrl(html, pageUrl);
+  const manifest = mUrl ? await safeGet(mUrl, fetchImpl, MANIFEST_BYTES, 'application/manifest+json, application/json') : null;
+  // the manifest's own srcs resolve against the manifest (same host, checked in iconCandidates)
+  const listed = manifest ? manifestIcons(manifest.body.toString('utf8')).map((i) => { try { return { ...i, href: new URL(i.href, manifest.url).toString() }; } catch { return i; } }) : [];
+  for (const c of iconCandidates(html, pageUrl, listed)) {
     const got = await safeGet(c, fetchImpl, IMAGE_BYTES, 'image/*');
     const type = got ? sniffImage(got.body) : null;
     if (got && type) return { type, body: got.body };

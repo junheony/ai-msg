@@ -61,6 +61,34 @@ export function latencyTone(ms: number | null | undefined): 'slow' | 'bad' | nul
 const EMPTY_VALUE = /^\s*(?:미수집|없음|-|—|–|n\/?a|null|unknown|\?)?\s*$/i;
 export const shownMetrics = (p: Product) => p.metrics.filter((m) => !EMPTY_VALUE.test(m.value));
 
+type Metric = Product['metrics'][number];
+/** The 기준 time said once under 「지표」: the asOf most of the product's lines share (a tie keeps the first). null when no line has one. */
+export function commonAsOf(ms: readonly Metric[]): string | null {
+  const n = new Map<string, number>();
+  for (const m of ms) if (m.asOf) n.set(m.asOf, (n.get(m.asOf) ?? 0) + 1);
+  let best: string | null = null;
+  for (const [k, c] of n) if (best === null || c > n.get(best)!) best = k;
+  return best;
+}
+/**
+ * One metric line. A plain number reads value first ("105,418명 지갑 사용자"); a value with parts ("1건 / 9.99 USDT")
+ * reads label first, parts joined by " · ", and the label drops what the value already says — 누적 and a unit the value
+ * carries ("Season Pass 판매 (누적, USDT)" → "Season Pass 판매 1건 · 9.99 USDT"; "(11/16~)" stays). The file's
+ * numbers are shown as written; only the words around them are shortened, so a new value keeps the same shape.
+ */
+export function metricLine(m: Pick<Metric, 'label' | 'value' | 'unit'>): { label: string; value: string; labelFirst: boolean } {
+  const value = `${m.value}${m.unit ?? ''}`;
+  const parts = m.value.split(/\s+\/\s+/);
+  if (parts.length < 2) return { label: m.label, value, labelFirst: false };
+  const said = (w: string) => w === '누적' || parts.some((x) => x.split(/\s+/).includes(w));
+  const label = m.label.replace(/\s*\(([^)]*)\)/g, (all, inner: string) => {
+    const keep = inner.split(/\s*[,·]\s*/).filter((w) => w && !said(w));
+    return keep.length ? ` (${keep.join(', ')})` : '';
+  }).trim();
+  // a part never splits from its unit ("0 USDT" stays on one line at 390); the line may wrap at " · "
+  return { label: label || m.label, value: `${parts.map((x) => x.replace(/\s+/g, '\u00a0')).join(' · ')}${m.unit ?? ''}`, labelFirst: true };
+}
+
 const open = (p: Product): ProductTodo[] => p.todos.filter((t) => !t.done);
 /** The board's order: a product not answering first, then the files' order. */
 export const boardOrder = (ps: readonly Product[]): Product[] => [...ps].sort((a, b) => LIFE_RANK[a.life] - LIFE_RANK[b.life]);
@@ -135,10 +163,13 @@ function Life({ p }: { p: Product }) {
   );
 }
 
+/** Under this many pixels a logo (a 16/32px favicon) is not blown up to the 40px round: it sits inside with 4px padding. */
+export const SMALL_LOGO_PX = 64;
 /** 40px round logo from the public site; the product's initial until the cache has one. */
 function Logo({ p }: { p: Product }) {
   const [broken, setBroken] = useState(false);
-  if (p.logo && !broken) return <img className="pr-logo" src={p.logo} width={40} height={40} alt="" loading="lazy" onError={() => setBroken(true)} />;
+  const [small, setSmall] = useState(false);
+  if (p.logo && !broken) return <img className="pr-logo" src={p.logo} width={40} height={40} alt="" loading="lazy" data-small={small || undefined} data-testid={`product-logo-${p.slug}`} onLoad={(e) => setSmall(e.currentTarget.naturalWidth > 0 && e.currentTarget.naturalWidth < SMALL_LOGO_PX)} onError={() => setBroken(true)} />;
   return <span className="pr-logo pr-logo-nil" aria-hidden="true">{shortName(p).slice(0, 1)}</span>;
 }
 
@@ -235,6 +266,7 @@ function Row({ p, opened, onToggle }: { p: Product; opened: boolean; onToggle: (
   const todos = open(p);
   const top = todos.slice(0, TOP_TODOS);
   const metrics = shownMetrics(p);
+  const asOf = commonAsOf(metrics);
   return (
     <li className="pr-row" data-testid={`product-row-${p.slug}`} data-life={p.life} data-open={opened || undefined} style={{ '--pr-accent': accentOf(p) } as CSSProperties}>
       <div className="pr-id">
@@ -259,8 +291,13 @@ function Row({ p, opened, onToggle }: { p: Product; opened: boolean; onToggle: (
         </div>
         {metrics.length > 0 && (
           <div>
-            <dt>지표</dt>
-            <dd>{metrics.map((m) => <span key={m.label} className="pr-metric"><b>{m.value}{m.unit ? m.unit : ''}</b> {m.label}<span className="pr-asof">{m.asOf ? ` · ${wallText(m.asOf)} 기준` : ' · 날짜 모름'}</span></span>)}</dd>
+            <dt>지표{asOf && <span className="pr-asof pr-asof-all" data-testid={`product-asof-${p.slug}`}>{wallText(asOf)} 기준</span>}</dt>
+            <dd>{metrics.map((m) => {
+              const l = metricLine(m);
+              // a line's own time only when it is not the one under 「지표」
+              const own = !m.asOf ? ' · 날짜 모름' : m.asOf !== asOf ? ` · ${wallText(m.asOf)} 기준` : null;
+              return <span key={m.label} className="pr-metric">{l.labelFirst ? <>{l.label} <b>{l.value}</b></> : <><b>{l.value}</b> {l.label}</>}{own && <span className="pr-asof">{own}</span>}</span>;
+            })}</dd>
           </div>
         )}
         <div>

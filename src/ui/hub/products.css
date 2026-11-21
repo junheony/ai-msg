@@ -21,8 +21,6 @@
 @media (max-width: 720px) { .hub-page[data-mode="products"] > .tf { margin-top: 10px; } } /* 390: the page gap is 22px there; 32px under the bar like the desktop (r2 P1-10, measured) */
 .hub-page[data-mode="products"] .tf-say { font-size: 20px; font-weight: 600; line-height: 28px; overflow-wrap: normal; }
 .hub-page[data-mode="products"] .tf-meta { margin: 0; font-size: 13px; line-height: 18px; color: var(--pr-dim, #8b95a3); }
-/* the loop's next-step band never fills on this tab (its recs come from the board itself): no empty bar */
-.hub-page[data-mode="products"] .tf-wait { display: none; }
 .hub-page[data-mode="products"] :is(.tf-k, .tf-decide > b, .tf-nums dt, .tf-cnt) { font-size: 13px; }
 .pr-hero { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
 .pr-hero-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
@@ -44,6 +42,8 @@
 .pr-id { display: flex; flex-direction: column; gap: 8px; }
 .pr-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .pr-logo { flex: none; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; background: var(--bg-raised, var(--bubble)); box-shadow: inset 0 0 0 1px var(--line); }
+/* a 16/32px favicon is not blown up: it sits inside the round with 4px padding (a 180/192px icon still covers) */
+.pr-logo[data-small] { box-sizing: border-box; padding: 4px; object-fit: contain; }
 .pr-logo-nil { display: inline-grid; place-items: center; color: var(--pr-accent, var(--muted)); font-size: 16px; font-weight: 700; }
 .pr-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pr-name { margin: 0; font-family: var(--pr-serif); font-size: clamp(20px, 1.7vw, 24px); font-weight: 450; line-height: 1.25; letter-spacing: -.02em; color: var(--fg-strong); word-break: keep-all; }
@@ -54,7 +54,8 @@
 .pr-links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; font-size: 15px; line-height: 1.5; min-width: 0; }
 .pr-links a { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pr-thumb { display: none; width: 160px; height: 100px; margin-top: 4px; border-radius: 6px; object-fit: cover; object-position: top; box-shadow: 0 0 0 1px var(--line); }
-@media (min-width: 1360px) { .pr-thumb { display: block; } }
+/* the review width 1100 keeps the first-screen picture (viewport, not the page container: the sidebar narrows that); 1024 and under drop it */
+@media (min-width: 1100px) { .pr-thumb { display: block; } }
 
 .pr-facts { display: flex; flex-direction: column; gap: 12px; margin: 0; }
 .pr-facts > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; }
@@ -67,7 +68,9 @@
 .pr-note[data-full] { display: block; -webkit-line-clamp: unset; }
 .pr-inline { appearance: none; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .pr-inline:hover { text-decoration: underline; text-underline-offset: 3px; }
-.pr-asof { color: var(--muted); font-size: 13px; }
+/* the 기준 time: once under 「지표」, and on a line only when that line's time is another one */
+.pr-asof { color: #8b95a3; font-size: 12px; }
+.pr-asof-all { display: block; line-height: 1.5; word-break: keep-all; }
 .pr-health { font-variant-numeric: tabular-nums; }
 .pr-ms { font-variant-numeric: tabular-nums; }
 .pr-ms[data-tone="slow"] { color: #f5b544; }

@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { CtlProvider, type CtlContext } from './controls/context';
 import type { Product, ProductsResponse, ProductTodo } from '../../shared/products-types';
 import { rawBits } from '../../shared/products-types';
 import { TabTopProvider } from './controls/TabNext';
-import { accentOf, boardOrder, kstText, latencyTone, productCounts, productsFacts, productsHeadline, ProductsHero, ProductsPage, shownMetrics, wallText } from './ProductsPanel';
+import { accentOf, boardOrder, commonAsOf, kstText, metricLine, latencyTone, productCounts, productsFacts, productsHeadline, ProductsHero, ProductsPage, shownMetrics, wallText } from './ProductsPanel';
 
 afterEach(cleanup);
 
@@ -145,5 +147,83 @@ describe('ProductsPage', () => {
     cleanup();
     render(<ProductsPage api={{ get: async () => { throw new Error('서버가 응답하지 않았어요 (500).'); } }} />);
     expect((await screen.findByRole('status')).textContent).toBe('서버가 응답하지 않았어요 (500).');
+  });
+});
+
+describe('products r3: 기준 시각 once, short Season Pass lines, logo, thumb, the decision card', () => {
+  const AIPET = [
+    { label: '지갑 사용자', value: '105,418', asOf: '2026-11-21 08:30 KST', unit: '명' },
+    { label: '최근 활성 (7일)', value: '2,172', asOf: '2026-11-21 08:30 KST', unit: '명' },
+    { label: 'Season Pass 판매 (누적, USDT)', value: '1건 / 9.99 USDT', asOf: '2026-11-21 08:30 KST', unit: null },
+    { label: 'Season Pass 판매 (11/16~)', value: '0건 / 0 USDT', asOf: '2026-11-21 08:30 KST', unit: null },
+    { label: '시빌 플래그', value: '56,180', asOf: '2026-11-20', unit: '명' },
+    { label: '환불', value: '2', asOf: null, unit: '건' },
+  ];
+  it('the common asOf is the one most lines share; a tie keeps the first; none → null', () => {
+    expect(commonAsOf(AIPET)).toBe('2026-11-21 08:30 KST');
+    expect(commonAsOf([{ ...AIPET[0]!, asOf: 'b' }, { ...AIPET[0]!, asOf: 'a' }])).toBe('b');
+    expect(commonAsOf([{ ...AIPET[0]!, asOf: null }])).toBeNull();
+  });
+  it('Season Pass: label then the numbers as written, 누적 and the repeated unit dropped, 11/16~ kept', () => {
+    expect(metricLine(AIPET[2]!)).toEqual({ label: 'Season Pass 판매', value: '1건 · 9.99\u00a0USDT', labelFirst: true });
+    expect(metricLine(AIPET[3]!)).toEqual({ label: 'Season Pass 판매 (11/16~)', value: '0건 · 0\u00a0USDT', labelFirst: true });
+    // a new value in the file keeps the same shape
+    expect(metricLine({ ...AIPET[2]!, value: '7건 / 69.93 USDT' })).toMatchObject({ label: 'Season Pass 판매', value: '7건 · 69.93\u00a0USDT' });
+    expect(metricLine(AIPET[1]!)).toEqual({ label: '최근 활성 (7일)', value: '2,172명', labelFirst: false });
+  });
+  it('the row: one 기준 line under 「지표」 (12px #8b95a3), a line keeps its own time only when it differs', async () => {
+    render(<ProductsPage api={{ get: async () => res([product('aipet', { metrics: AIPET })]) }} />);
+    const row = await screen.findByTestId('product-row-aipet');
+    const all = within(row).getByTestId('product-asof-aipet');
+    expect(all.textContent).toMatch(/^(2026\.)?11\.21 08:30 기준$/);
+    expect(all.closest('dt')?.textContent).toBe(`지표${all.textContent}`);
+    const lines = Array.from(row.querySelectorAll('.pr-metric')).map((x) => x.textContent?.replace(/\u00a0/g, ' '));
+    expect(lines).toEqual([
+      '105,418명 지갑 사용자', '2,172명 최근 활성 (7일)', 'Season Pass 판매 1건 · 9.99 USDT', 'Season Pass 판매 (11/16~) 0건 · 0 USDT',
+      '56,180명 시빌 플래그 · 11.20 기준', '2건 환불 · 날짜 모름',
+    ].map((t) => (new Date().getFullYear() === 2026 ? t : t.replace('11.20', '2026.11.20'))));
+    expect((row.textContent ?? '').match(/08:30 기준/g)).toHaveLength(1);
+    const css = readFileSync('src/ui/hub/products.css', 'utf8');
+    expect(css).toMatch(/\.pr-asof \{ color: #8b95a3; font.size: 12px; \}/);
+  });
+  it('no metric → only the 지표 연결 안 됨 chip, no 기준 line', async () => {
+    render(<ProductsPage api={{ get: async () => res([product('bbai')]) }} />);
+    const row = await screen.findByTestId('product-row-bbai');
+    expect(within(row).getByTestId('product-no-metrics-bbai')).toBeTruthy();
+    expect(within(row).queryByTestId('product-asof-bbai')).toBeNull();
+  });
+  it('a 16/32px logo sits inside the round with 4px padding; a 192px one covers', async () => {
+    render(<ProductsPage api={{ get: async () => res([product('a', { logo: '/l/a' }), product('b', { logo: '/l/b' })]) }} />);
+    const a = await screen.findByTestId('product-logo-a');
+    const b = screen.getByTestId('product-logo-b');
+    Object.defineProperty(a, 'naturalWidth', { value: 32 });
+    Object.defineProperty(b, 'naturalWidth', { value: 192 });
+    fireEvent.load(a); fireEvent.load(b);
+    expect(a.getAttribute('data-small')).toBe('true');
+    expect(b.getAttribute('data-small')).toBeNull();
+    expect(readFileSync('src/ui/hub/products.css', 'utf8')).toMatch(/\.pr-logo\[data-small\] \{[^}]*padding: 4px; object-fit: contain;/);
+  });
+  it('the first-screen picture shows from a 1100px viewport (not 1360), 160×100', () => {
+    const css = readFileSync('src/ui/hub/products.css', 'utf8');
+    expect(css).toContain('@media (min-width: 1100px) { .pr-thumb { display: block; } }');
+    expect(css).not.toMatch(/1360px/);
+    expect(css).toMatch(/\.pr-thumb \{ display: none; width: 160px; height: 100px;/);
+  });
+  it('the decision card: this tab never hides the pin or its loading band, at any width', () => {
+    const css = readFileSync('src/ui/hub/products.css', 'utf8');
+    expect(css).not.toMatch(/\.tf-(pin|wait)[^{]*\{[^}]*display:\s*none/);
+  });
+  it('the decision card sits right under the headline block once the tab API answers', async () => {
+    const rec = { id: 'r1', title: 'BBai 빌드 기록이 어긋난 이유를 찾아요', why: '기록이 달라요', lane: 'owner', eta: '40분' };
+    const value = { feed: { api: { tab: async () => ({ mode: 'products', now: '', recs: [rec], auto: [], timeline: [], score: null, acts: [], decisions: {}, held: [], by: 'rule', locked: false }) }, runs: [], refresh: () => {} }, compose: () => {} } as unknown as CtlContext;
+    render(<CtlProvider value={value}><TabTopProvider value={{ mode: 'products', now: NOW }}><ProductsPage api={{ get: async () => sample() }} /></TabTopProvider></CtlProvider>);
+    const pin = await screen.findByTestId('owner-decision');
+    expect(pin.className).toBe('tf-pin decide');
+    expect(within(pin).getByText('정하실 일')).toBeTruthy();
+    expect(within(pin).getByText(/예상 40분/)).toBeTruthy();
+    // order inside the block: headline → hero → meta → the card
+    const main = pin.parentElement!;
+    const kids = Array.from(main.children).map((c) => c.getAttribute('data-testid') ?? c.className);
+    expect(kids).toEqual(['tab-say', 'products-hero', 'tf-meta', 'owner-decision']);
   });
 });

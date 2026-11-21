@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { ServerResponse } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createProductsMedia, iconCandidates, safeGet, sniffImage, type Capture } from './products-media';
+import { createProductsMedia, fetchLogo, iconCandidates, manifestIcons, manifestUrl, safeGet, sniffImage, type Capture } from './products-media';
 import type { FetchLike } from './products';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
@@ -31,6 +31,42 @@ describe('sniffImage / iconCandidates', () => {
     expect(c).toContain('https://a.test/f32.png');
     expect(c).toContain('https://a.test/favicon.ico');
     expect(c.some((u) => u.includes('evil'))).toBe(false);
+  });
+  it('a big manifest PNG or an SVG beats a 16/32px .ico (BBai: favicon.ico 16x16 + manifest 72…512)', () => {
+    const html = '<link rel="manifest" href="/manifest.webmanifest"/><link rel="icon" href="/favicon.ico" type="image/x-icon" sizes="16x16"/>';
+    const listed = manifestIcons(JSON.stringify({ icons: [
+      { src: '/icon-72x72.png', sizes: '72x72' }, { src: '/icon-192x192.png', sizes: '192x192' }, { src: '/icon.png', sizes: '512x512' },
+      { src: '/icon-maskable.png', sizes: '1024x1024', purpose: 'maskable' }, { src: '/favicon.ico', sizes: 'any', type: 'image/x-icon' },
+      { src: '/apple-icon.png', sizes: '180x180' }, { src: 'https://cdn.evil.test/big.png', sizes: '192x192' },
+    ] })).map((i) => ({ ...i, href: new URL(i.href, 'https://a.test/manifest.webmanifest').toString() }));
+    const c = iconCandidates(html, 'https://a.test/', listed);
+    expect(c.slice(0, 3)).toEqual(['https://a.test/icon-192x192.png', 'https://a.test/apple-icon.png', 'https://a.test/icon.png']);
+    expect(c).not.toContain('https://a.test/icon-maskable.png');
+    expect(c.some((u) => u.includes('evil'))).toBe(false);
+    expect(c.indexOf('https://a.test/favicon.ico')).toBe(c.length - 1);
+    expect(c.indexOf('https://a.test/icon-72x72.png')).toBeGreaterThan(c.indexOf('https://a.test/apple-icon.png'));
+    // no manifest at all: /apple-touch-icon.png and /apple-icon.png are still tried before the ico
+    expect(iconCandidates(html, 'https://a.test/')).toEqual(['https://a.test/apple-touch-icon.png', 'https://a.test/apple-icon.png', 'https://a.test/favicon.ico']);
+    expect(iconCandidates('<link rel="icon" href="/logo.svg">', 'https://a.test/')[0]).toBe('https://a.test/logo.svg');
+  });
+  it('manifestUrl: the link on the same host, else /manifest.webmanifest; another host is refused', () => {
+    expect(manifestUrl('<link rel="manifest" href="/m.json">', 'https://a.test/x')).toBe('https://a.test/m.json');
+    expect(manifestUrl('', 'https://a.test/')).toBe('https://a.test/manifest.webmanifest');
+    expect(manifestUrl('<link rel="manifest" href="https://evil.test/m.json">', 'https://a.test/')).toBeNull();
+  });
+  it('fetchLogo reads the manifest with GETs on the same host and takes the big PNG, not the ico', async () => {
+    const seen: string[] = [];
+    const ICO = Buffer.from([0, 0, 1, 0, 1, 0]);
+    const f: FetchLike = async (u, init) => {
+      seen.push(`${init.method} ${u}`);
+      if (u === 'https://a.test/') return res(200, '<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/favicon.ico" sizes="16x16">');
+      if (u.endsWith('/manifest.webmanifest')) return res(200, JSON.stringify({ icons: [{ src: '/icon-192x192.png', sizes: '192x192' }] }));
+      if (u.endsWith('/icon-192x192.png')) return res(200, PNG);
+      if (u.endsWith('/favicon.ico')) return res(200, ICO);
+      return res(404, null);
+    };
+    expect(await fetchLogo('https://a.test/', f)).toMatchObject({ type: 'image/png' });
+    expect(seen).toEqual(['GET https://a.test/', 'GET https://a.test/manifest.webmanifest', 'GET https://a.test/icon-192x192.png']);
   });
 });
 
