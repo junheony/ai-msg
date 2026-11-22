@@ -17,6 +17,7 @@ import { DATA_START, f3, kst, stateDir } from './lib';
 const args = process.argv.slice(2), dry = args.includes('--dry');
 const days = Number(args[args.indexOf('--days') + 1]) || 90;
 const now = Date.now(), to = Math.floor(now / 300_000) * 300_000, from = Math.max(DATA_START, to - days * 86_400_000);
+const t0 = Date.now(), lap = (what: string) => console.error(`[daily-review] ${what} +${Math.round((Date.now() - t0) / 1000)}s rss ${(process.memoryUsage().rss / 1e9).toFixed(1)}G`); // 어디서 오래 걸리는지 review.log 에 남긴다
 const store = createProposalStore(stateDir());
 const reg = await store.loadVersions(now), cur = currentVersion(reg);
 
@@ -27,7 +28,9 @@ const byKind = ['breakout', 'sweep_reclaim', 'retest_reject', 'zone_touch'].map(
 
 // 2) candidates on the stored history
 const { data, stats } = loadPerp(from, to);
+lap(`loadPerp 코인 ${stats.used} 봉 ${stats.bars}`);
 const rv = runReview(data, cur, from, to, now, [...reg.versions].reverse().find((v) => v.parent !== null)?.createdAt ?? null);
+lap(`runReview 후보 ${rv.evaluated}`);
 const lines = rv.trials.map((t) => ({ t: now, type: 'trial' as const, decision: (t.verdict?.decision ?? 'reject') as 'adopt' | 'reject' | 'hold', label: `v${cur.ver} → ${t.label}`, reason: t.reason, data: { isN: t.isN, isR: t.isR, oosN: t.oosN, oosR: t.oosR } }));
 const curOos = meanCi(rv.current.oos);
 const summary = `기간 ${kst(from)}~${kst(to)} KST · 코인 ${stats.used}개 · 현행 v${cur.ver}: IS ${f3(mean(rv.current.is))}R(n=${rv.current.is.length}) OOS ${f3(curOos.mean)}R(n=${curOos.n}, CI하한 ${f3(curOos.lo)}) · 후보 ${rv.evaluated}개 중 ${rv.adopted ? `승격 ${rv.adopted.label}` : '승격 없음'} · 라이브 종료 ${st.summary.n}건 ${st.summary.avgR === null ? '' : `평균 ${f3(st.summary.avgR)}R`} · ${byKind}`;
