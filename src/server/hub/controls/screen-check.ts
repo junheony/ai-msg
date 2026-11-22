@@ -194,6 +194,9 @@ export function devTextIssues(lines: readonly ScreenLine[]): string[] {
   });
 }
 
+/** A refused live-socket handshake (`WebSocket connection to 'ws://host/ws' failed`). A read-only preview host has no live socket, so this says nothing about the screen; every other console error still counts. */
+export const isLiveSocketNoise = (e: string): boolean => /^WebSocket connection to '[^']*\/ws[^']*' failed/.test(e);
+
 /** One page at one width → what is wrong, in words the owner could read. */
 export function judgeSnapshot(s: PageSnapshot, viewport: string): Issue[] {
   const out: Issue[] = [];
@@ -201,7 +204,7 @@ export function judgeSnapshot(s: PageSnapshot, viewport: string): Issue[] {
   if (s.scrollWidth > s.innerWidth + 1) out.push({ kind: 'sideways', text: `${viewport}: 옆으로 ${s.scrollWidth - s.innerWidth}px 넘쳐서 가로 스크롤이 생겨요` });
   for (const x of s.sticksOut.slice(0, 3)) out.push({ kind: 'sideways', text: `${viewport}: ${x.what} 이(가) 화면 오른쪽 밖으로 ${x.right - s.innerWidth}px 나가요` });
   for (const o of s.overlaps.slice(0, 4)) out.push({ kind: 'overlap', text: `${viewport}: ${o.a} 와(과) ${o.b} 글자가 겹쳐요` });
-  for (const e of s.errors.slice(0, 3)) out.push({ kind: 'console', text: `${viewport}: 콘솔 오류 — ${e.slice(0, 120)}` });
+  for (const e of s.errors.filter((m) => !isLiveSocketNoise(m)).slice(0, 3)) out.push({ kind: 'console', text: `${viewport}: 콘솔 오류 — ${e.slice(0, 120)}` });
   for (const d of devTextIssues(s.lines ?? []).slice(0, 5)) out.push({ kind: 'devtext', text: `${viewport}: ${d}` });
   return out;
 }
