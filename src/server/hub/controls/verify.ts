@@ -164,6 +164,16 @@ export function uiEvidenceGap(tab: string, shots: string[]): string[] {
   return miss;
 }
 
+/** The shot checklist a screen job is graded by (uiEvidenceGap): the same four shots, named so the file name carries the width. In a screen job's brief and in a fix run sent back for missing shots. */
+export const SHOT_CHECKLIST = [
+  '## 라이브 샷 체크리스트 (화면을 만지는 일은 이 네 장이 없으면 55점에서 막힌다)',
+  '- [ ] 1440 폭 한 장 — 예: `shots/<탭>-1440.png`',
+  '- [ ] 1024–1100 폭(좁은 칼럼, 예 1060) 한 장 — 예: `shots/<탭>-1060.png`',
+  '- [ ] 390 폭 한 장 — 예: `shots/<탭>-390.png`',
+  '- [ ] 상세·펼친 보기 한 장 — 예: `shots/<탭>-detail-1440.png` (접힌 채만 찍으면 통과 못 한다)',
+  '마지막 커밋을 빌드한 화면에서 찍고, 가장 긴 실데이터로 글자가 옆 칸과 겹치지 않는지 본다. 파일 이름에 폭과 detail/펼침을 넣는다.',
+];
+
 /** The floor a verdict cannot rise above, from the facts alone. */
 export function floorOf(f: VerifyFacts): { cap: number; why: string } | null {
   if (f.secret) return { cap: 0, why: '보고서에 비밀값처럼 보이는 문자열' };
@@ -733,6 +743,7 @@ export function fixBrief(o: { original: string; verdict: Verdict; reportPath: st
     '이것은 수정 실행이다: 위 원래 브리프의 라이브 적용·서비스 재시작·배포 단계는 이미 한 것으로 보고 다시 하지 않는다(커밋은 작업 폴더의 로컬 브랜치에만). 지적된 것만 고치고, 재시작 같은 게 꼭 필요하면 하지 말고 `msg-approve request` 로 올린다.',
     ...(o.readOnly ? ['**읽기 전용 수정**: 원래 작업이 운영 중인 것을 바꿨다. 이번에는 코드·설정·서비스·데이터를 바꾸지 않는다. 조회 명령으로 증거를 모아 REPORT.md 만 새로 쓴다. 바꿔야만 고칠 수 있으면 그 내용을 `msg-approve request` 로 올리고 `STATUS: BLOCKED: 승인 필요` 로 끝낸다.'] : []),
     ...(v.kind === 'format' ? ['**형식만 고친다**: 작업 내용은 건드리지 않는다. 이미 한 일을 REPORT.md 에 아래 형식으로 다시 쓴다: 마지막 줄 `STATUS: …`, `요구 대조:` 브리프 항목마다 한 줄(했다/안 했다 + 근거 경로), `테스트: <명령> → <끝줄>` 또는 `테스트: 안 돌림 — <이유>`.'] : []),
+    ...(v.issues.some((x) => /라이브 샷/.test(x)) ? ['', ...SHOT_CHECKLIST, ''] : []),
     '고친 뒤 REPORT.md 를 새로 쓰고, 마지막 줄 STATUS 와 요구 대조, 테스트·빌드 숫자, 스크린샷 경로를 적는다.',
   ].join('\n');
 }

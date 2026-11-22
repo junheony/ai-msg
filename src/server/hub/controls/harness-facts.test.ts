@@ -157,6 +157,18 @@ describe('채점: 산출물 먼저', () => {
     expect(b).toContain('## 이번엔 이걸 고쳐라\n1. out/ 에 파일을 만든다\n2. 확인 명령을 돌린다');
     expect(b).not.toContain('읽기 전용 수정');
   });
+
+  it('a fix run sent back for missing live shots carries the shot checklist; other fix runs do not', () => {
+    const miss = { attempt: 0, grader: 'rules:cap', score: 55, issues: ['화면 항목인데 라이브 샷 부족: 390 · 상세·펼친 보기'], fixes: [] } as unknown as Verdict;
+    const b = fixBrief({ original: '# x', verdict: miss, reportPath: '~/jobs/j' });
+    expect(b).toContain('## 라이브 샷 체크리스트');
+    expect(b).toContain('1440');
+    expect(b).toContain('1024–1100');
+    expect(b).toContain('390');
+    expect(b).toContain('상세·펼친 보기');
+    const other = { attempt: 0, grader: 'rules:cap', score: 40, issues: ['산출물 없음'], fixes: [] } as unknown as Verdict;
+    expect(fixBrief({ original: '# x', verdict: other, reportPath: '~/jobs/j' })).not.toContain('라이브 샷 체크리스트');
+  });
 });
 
 describe('msg-evidence', () => {
