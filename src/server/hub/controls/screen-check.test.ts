@@ -18,8 +18,11 @@ describe('judgeSnapshot', () => {
     expect(isLiveSocketNoise('boom: 값을 읽지 못함')).toBe(false);
     expect(isLiveSocketNoise("WebSocket connection to 'ws://127.0.0.1:9791/api/x' failed")).toBe(false);
     const snap = { textLength: 500, innerWidth: 1440, scrollWidth: 1440, sticksOut: [], overlaps: [], lines: [] } as unknown as PageSnapshot;
-    expect(judgeSnapshot({ ...snap, errors: [ws, ws] }, '1440')).toEqual([]);
-    expect(judgeSnapshot({ ...snap, errors: [ws, 'boom'] }, '1440').map((i) => i.kind)).toEqual(['console']);
+    const pv = { noLiveSocket: true };
+    expect(judgeSnapshot({ ...snap, errors: [ws, ws] }, '1440', pv)).toEqual([]);
+    expect(judgeSnapshot({ ...snap, errors: [ws, 'boom'] }, '1440', pv).map((i) => i.kind)).toEqual(['console']);
+    // live hub (no flag): the same refused /ws still fails
+    expect(judgeSnapshot({ ...snap, errors: [ws] }, '1440').map((i) => i.kind)).toEqual(['console']);
   });
   it('names sideways overflow, overlap, console errors and an empty page in plain Korean, without ids or paths', () => {
     const issues = judgeSnapshot(snap({ scrollWidth: 520, sticksOut: [{ what: 'table.ov-grid', right: 520 }], overlaps: [{ a: 'span.name "삼성전자"', b: 'span.price "1,234"', area: 300 }], errors: ['TypeError: x is undefined'], textLength: 3 }), '390');

@@ -1,10 +1,11 @@
 // screen-verify — the 화면 자가검증 루프's one command (src/server/hub/controls/screen-check.ts).
 //
-//   npm run screen:verify -- --url <address> [--url …] --out <shots folder> [--tag <short commit>] [--cookie name=value]
+//   npm run screen:verify -- --url <address> [--url …] --out <shots folder> [--tag <short commit>] [--cookie name=value] [--no-live-socket]
 //
 // Opens each address at 1440, 1024 and 390, waits for the page to settle, saves a full-page PNG, and checks sideways overflow, text
 // laid over text, console errors and developer text the owner would read (src/shared/devtext.ts). Writes <out>/screen-check.json (the grader reads it); exit 0 = pass, 1 = something to fix,
 // 2 = could not run. The round number counts up while the stored result keeps failing (first run + 2 fixes, then `exhausted`).
+// --no-live-socket: the host is a read-only preview with no /ws, so a refused socket handshake is not counted (never use it against the live hub).
 // The login cookie can also come from SCREEN_COOKIE ("name=value") so it never lands in a shell history or a report.
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -18,6 +19,7 @@ const val = (k: string): string[] => args.flatMap((a, i) => (a === `--${k}` && a
 const urls = val('url');
 const out = val('out')[0];
 const tag = (val('tag')[0] ?? '').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 20);
+const noLiveSocket = args.includes('--no-live-socket');
 const cookie = val('cookie')[0] ?? process.env.SCREEN_COOKIE ?? '';
 if (!urls.length || !out) { console.error('usage: screen-verify --url <address> [--url …] --out <folder> [--tag <short commit>] [--cookie name=value]'); process.exit(2); }
 
@@ -58,7 +60,7 @@ try {
       const snap = { ...(await page.evaluate(COLLECT_PAGE) as Omit<PageSnapshot, 'errors'>), errors, lines } as PageSnapshot;
       const name = `${tag ? `${tag}-` : ''}${urls.length > 1 ? `p${n + 1}-` : ''}${vp.name}.png`;
       await page.screenshot({ path: path.join(out, name), fullPage: true });
-      pages.push({ page: urls.length > 1 ? `화면 ${n + 1}` : '', viewport: vp.name, shot: name, issues: judgeSnapshot(snap, vp.name) });
+      pages.push({ page: urls.length > 1 ? `화면 ${n + 1}` : '', viewport: vp.name, shot: name, issues: judgeSnapshot(snap, vp.name, { noLiveSocket }) });
       await ctx.close();
     }
   }

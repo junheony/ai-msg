@@ -194,17 +194,17 @@ export function devTextIssues(lines: readonly ScreenLine[]): string[] {
   });
 }
 
-/** A refused live-socket handshake (`WebSocket connection to 'ws://host/ws' failed`). A read-only preview host has no live socket, so this says nothing about the screen; every other console error still counts. */
+/** A refused live-socket handshake (`WebSocket connection to 'ws://host/ws' failed`). Only dropped when the run says the host has no live socket (`--no-live-socket`, a read-only preview); against a live hub it still fails. Every other console error always counts. */
 export const isLiveSocketNoise = (e: string): boolean => /^WebSocket connection to '[^']*\/ws[^']*' failed/.test(e);
 
 /** One page at one width → what is wrong, in words the owner could read. */
-export function judgeSnapshot(s: PageSnapshot, viewport: string): Issue[] {
+export function judgeSnapshot(s: PageSnapshot, viewport: string, opts: { noLiveSocket?: boolean } = {}): Issue[] {
   const out: Issue[] = [];
   if (s.textLength < 20) out.push({ kind: 'empty', text: `${viewport}: 화면에 글자가 거의 없어요(빈 화면이거나 불러오지 못함)` });
   if (s.scrollWidth > s.innerWidth + 1) out.push({ kind: 'sideways', text: `${viewport}: 옆으로 ${s.scrollWidth - s.innerWidth}px 넘쳐서 가로 스크롤이 생겨요` });
   for (const x of s.sticksOut.slice(0, 3)) out.push({ kind: 'sideways', text: `${viewport}: ${x.what} 이(가) 화면 오른쪽 밖으로 ${x.right - s.innerWidth}px 나가요` });
   for (const o of s.overlaps.slice(0, 4)) out.push({ kind: 'overlap', text: `${viewport}: ${o.a} 와(과) ${o.b} 글자가 겹쳐요` });
-  for (const e of s.errors.filter((m) => !isLiveSocketNoise(m)).slice(0, 3)) out.push({ kind: 'console', text: `${viewport}: 콘솔 오류 — ${e.slice(0, 120)}` });
+  for (const e of s.errors.filter((m) => !(opts.noLiveSocket && isLiveSocketNoise(m))).slice(0, 3)) out.push({ kind: 'console', text: `${viewport}: 콘솔 오류 — ${e.slice(0, 120)}` });
   for (const d of devTextIssues(s.lines ?? []).slice(0, 5)) out.push({ kind: 'devtext', text: `${viewport}: ${d}` });
   return out;
 }
@@ -258,7 +258,7 @@ export function screenFooter(jobDir: string, home: string): string[] {
     `  \`npm run test:design -- --tabs <바꾼 탭> --out ${j}/design-lint\` (허브 탭, 이 체크아웃의 dist/ui 를 빈 포트에 띄워 허브 자료는 읽기만) 또는 \`--url <화면 주소>\` 를 돌린다. 390·1440 에서 12px 미만 글자, 칩 줄바꿈, 시간·숫자 열 고정 폭, 가로 넘침, 개발자 글자, NaN·빈 칸, 빈 패널, 390 누르는 곳 44px, 표 칸 한 줄을 실측한다.`,
     `  종료 코드 1이면 바꾼 화면의 위반부터 고친다. \`${j}/design-lint/violations.json\` 이 디자이너 점검표의 측정 항목(12px·넘침·개발자 글자·빈 패널·44px·셀 한 줄)의 근거다 — 샷만 보고 통과로 적지 않는다. REPORT 에 \`디자인 린트: 위반 <n>건\` 줄을 적는다.`,
     '- 화면 자가검증 (화면을 바꾸는 작업이라 자동으로 붙음): 끝내기 전에 마지막 커밋을 빌드해 실데이터로 띄운 뒤',
-    `  \`npm run screen:verify -- --url <화면 주소> [--url …] --out ${j}/shots --tag <커밋 해시 앞 7자리>\` 를 돌린다. 1440·390 으로 찍어 가로 넘침·글자 겹침·콘솔 오류·개발자 글자(함수·필드 이름, 경로, id, 영어 상태 코드)를 본다.`,
+    `  \`npm run screen:verify -- --url <화면 주소> [--url …] --out ${j}/shots --tag <커밋 해시 앞 7자리>\` 를 돌린다. 1440·390 으로 찍어 가로 넘침·글자 겹침·콘솔 오류·개발자 글자(함수·필드 이름, 경로, id, 영어 상태 코드)를 본다. 허브 /ws 가 없는 읽기 전용 미리보기에 돌릴 때만 \`--no-live-socket\` 을 붙인다(실제 허브에는 붙이지 않는다).`,
     `  실패(종료 코드 1)면 같은 작업에서 고치고 다시 돌린다 — 고치는 기회는 최대 2번. 3번째에도 실패하면 고치지 말고 \`${j}/shots/screen-check.json\` 의 실패 줄을 REPORT 에 그대로 적고 \`STATUS: PARTIAL: 화면 검증 실패\` 로 닫는다.`,
     '  REPORT 에 `화면 검증: 통과|실패 (<n>번째 실행)` 줄과 샷 경로를 적는다. 채점자가 `screen-check.json` 과 샷을 직접 확인한다. 디자이너 역할 점검표가 있으면 그 "겹침 없음" 항목은 이 결과로 채운다.',
   ];
