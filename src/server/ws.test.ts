@@ -986,7 +986,7 @@ describe('multi-session viewing and Codex sessions (D4, D6)', () => {
       JSON.stringify({ timestamp: '2026-09-30T14:59:28.268Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Reply with exactly: ok' }] } }),
       JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'ok' }] } }),
     ].join('\n') + '\n');
-    await store.set({ engine: 'codex', sessionId: tid, cwd: work, lastTurnAtMs: 5, justCompacted: false, defaultModel: 'gpt-6-sol', sandbox: 'read-only', rolloutFile: rollout, createdAtMs: 1, title: 'Reply with exactly: ok' });
+    await store.set({ engine: 'codex', sessionId: tid, cwd: work, lastTurnAtMs: Date.now(), justCompacted: false, defaultModel: 'gpt-6-sol', sandbox: 'read-only', rolloutFile: rollout, createdAtMs: 1, title: 'Reply with exactly: ok' });
     const { ws } = await connect({ Cookie: COOKIE, Origin: origin });
     const [hello] = await collect(ws, (m) => m.type === 'hello');
     expect(hello?.type === 'hello' && hello.projects.flatMap((p) => p.sessions).find((s) => s.sessionId === tid)).toMatchObject({ account: 'gpt', engine: 'codex' });
@@ -1070,13 +1070,15 @@ describe('Hermes websocket flow', () => {
     const { ws } = await connect({ Origin: origin, Cookie: COOKIE });
     const hello = await collect(ws, (m) => m.type === 'hello');
     expect(hello[0]).toMatchObject({ type: 'hello', hermes: { available: true } });
-    const sent = collect(ws, (m) => m.type === 'index');
+    // The new id's index push and the turn's end race (announceSession rescans while the turn runs): wait for both.
+    const lists = (m: ServerMessage) => m.type === 'index' && m.projects.flatMap((p) => p.sessions).some((s) => s.sessionId === 'ws-hermes' && s.engine === 'hermes');
+    let seenResult = false, seenIndex = false;
+    const sent = collect(ws, (m) => { if (m.type === 'turn_result') seenResult = true; if (lists(m)) seenIndex = true; return seenResult && seenIndex; });
     ws.send(JSON.stringify({ type: 'send', sessionId: null, cwd: work, text: 'Hermes new', engine: 'hermes', model: 'gpt-6-astra', permissionMode: 'default' }));
     const events = await sent;
     expect(events.find((m) => m.type === 'turn_started')).toMatchObject({ engine: 'hermes', account: 'hermes' });
     expect(events.find((m) => m.type === 'turn_result')).toMatchObject({ ok: true, sessionId: 'ws-hermes' });
-    const listed = events.find((m) => m.type === 'index');
-    expect(listed?.type === 'index' && listed.projects.flatMap((p) => p.sessions).some((s) => s.sessionId === 'ws-hermes' && s.engine === 'hermes')).toBe(true);
+    expect(events.some(lists)).toBe(true);
     const opened = collect(ws, (m) => m.type === 'history');
     ws.send(JSON.stringify({ type: 'open_session', sessionId: 'ws-hermes' }));
     const history = (await opened).find((m) => m.type === 'history');

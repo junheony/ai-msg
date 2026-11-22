@@ -5,6 +5,7 @@ import { ACCEPTED_REFS_TTL_MS, type AccountInfo, type CommanderView, type DeckSe
 import type { BgTaskInfo, TaskStatus, TaskUsage, TurnPhase } from '../shared/turn-types';
 import type { DesktopSession, ProjectEntry, TranscriptMessage } from '../shared/session-types';
 import type { UsageSnapshot } from '../shared/usage-types';
+import { mergeProjects, type ListCounts } from '../shared/sessionPage';
 import { HANDOFF_PROMPT, codexHandoffExcerpt, codexHandoffMessage, grokBotHandoffMessage, handoffFirstMessage, handoffTitle } from '../shared/handoff';
 import type { PermMode } from '../shared/permission';
 import { coldWriteNote, contextInfoFromTurn, latestContext, type ContextInfo } from './context';
@@ -330,6 +331,10 @@ export type AppState = {
   /** The server's Claude accounts (hello.accounts, retired included); a/b/c until a hello says otherwise — read through `uiAccounts`. */
   accounts: readonly AccountInfo[];
   projects: ProjectEntry[];
+  /** Sessions fetched page by page (보관됨 / 자동 실행 더 보기, 세션 검색, 열기 by id) beyond the slim list hello / index carry; `projects` is both merged. Cleared by a new hello. */
+  loaded?: ProjectEntry[];
+  /** The server's totals behind the slim list (보관됨 / 자동 실행 counts); null = an older server that sends the whole list. */
+  listCounts?: ListCounts | null;
   /** Prompts from every session (any device may answer); the pane whose session they belong to shows them. */
   pending: PendingPermission[];
   questions: PendingQuestion[];
@@ -496,6 +501,8 @@ export type Action =
   | { type: 'set_pins'; pins: string[] }
   | { type: 'set_session_icons'; sessionIcons: Record<string, string> }
   | { type: 'show_error'; message: string }
+  /** A page from GET /api/sessions/page: merged under the list (the list's own copy of a session wins). */
+  | { type: 'sessions_loaded'; projects: ProjectEntry[] }
   | { type: 'queue_add'; text: string; paneId?: string; /** Also sent as a steer under this id (전달 대기 until the server answers). */ steerId?: string }
   | { type: 'queue_edit'; id: string; text: string; paneId?: string }
   | { type: 'queue_remove'; id: string; paneId?: string }
@@ -1190,7 +1197,7 @@ function onServer(state: AppState, msg: ServerMessage): AppState {
         if (!pin || activePin(accounts, pin)) return p;
         return withNotice({ ...p, session: { ...p.session!, accountPin: null } }, { sessionId: null, message: `고정해 둔 계정(${seatLabel(accounts, pin)})을 지금 쓸 수 없어 자동으로 바꿨습니다`, level: 'notice' });
       });
-      return applySettings({ ...state, connected: true, disconnectedSince: null, ready: true, activity: msg.activity ?? state.activity, usage: msg.usage, accounts, projects: msg.projects, pins: msg.pins ?? state.pins, sessionIcons: msg.sessionIcons ?? state.sessionIcons, desktop: msg.desktop ?? state.desktop, codexAvailable: msg.codex.available, hermesAvailable: msg.hermes?.available ?? false, gemini: msg.gemini ?? null, grok: msg.grok ?? null, panes: applyTitles(panes, msg.projects) }, msg.settings);
+      return applySettings({ ...state, connected: true, disconnectedSince: null, ready: true, activity: msg.activity ?? state.activity, usage: msg.usage, accounts, projects: msg.projects, loaded: [], listCounts: msg.listCounts ?? null, pins: msg.pins ?? state.pins, sessionIcons: msg.sessionIcons ?? state.sessionIcons, desktop: msg.desktop ?? state.desktop, codexAvailable: msg.codex.available, hermesAvailable: msg.hermes?.available ?? false, gemini: msg.gemini ?? null, grok: msg.grok ?? null, panes: applyTitles(panes, msg.projects) }, msg.settings);
     }
     case 'grok_status':
       return { ...state, grok: msg.grok };
@@ -1223,7 +1230,10 @@ function onServer(state: AppState, msg: ServerMessage): AppState {
         session: { ...p.session!, engine: msg.engine, newTitle: msg.title, ...(msg.engine === 'claude' && activePin(state.accounts, msg.accountPin ?? null) ? { accountPin: msg.accountPin } : {}), ...(msg.permissionMode ? { permissionMode: msg.permissionMode } : {}) },
       }));
     }
-    case 'index': return { ...state, projects: msg.projects, pins: msg.pins ?? state.pins, sessionIcons: msg.sessionIcons ?? state.sessionIcons, desktop: msg.desktop ?? state.desktop, panes: applyTitles(state.panes, msg.projects) };
+    case 'index': {
+      const projects = mergeProjects(msg.projects, state.loaded ?? []);
+      return { ...state, projects, listCounts: msg.listCounts ?? null, pins: msg.pins ?? state.pins, sessionIcons: msg.sessionIcons ?? state.sessionIcons, desktop: msg.desktop ?? state.desktop, panes: applyTitles(state.panes, projects) };
+    }
     case 'history': case 'catchup': {
       // Every pane with this session open (`open` records the id before open_session is sent, so a pane still
       // waiting for its reply counts). A history no pane views — its pane was closed or switched while the reply
@@ -1618,6 +1628,11 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'set_pins': return { ...state, pins: action.pins };
     case 'set_session_icons': return { ...state, sessionIcons: action.sessionIcons };
     case 'show_error': return { ...state, error: action.message };
+    case 'sessions_loaded': {
+      if (!action.projects.length) return state;
+      const projects = mergeProjects(state.projects, action.projects);
+      return projects === state.projects ? state : { ...state, loaded: mergeProjects(action.projects, state.loaded ?? []), projects, panes: applyTitles(state.panes, projects) };
+    }
     case 'queue_add': {
       const text = action.text.trim();
       return updatePane(state, action.paneId, (p) => (!text && !p.attachments.length ? p : { ...p, queue: [...p.queue, { id: nextQueueId(), text, attachments: p.attachments, ...(action.steerId ? { steer: action.steerId, at: Date.now() } : {}) }], attachments: [] }));

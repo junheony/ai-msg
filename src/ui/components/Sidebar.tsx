@@ -6,7 +6,8 @@ import type { DesktopSession, ProjectEntry, SessionEntry } from '../../shared/se
 import { groupByDate } from '../dateGroups';
 import { sessionName } from '../../shared/devtext';
 import { groupBranches, linksOf, type BranchGroup } from '../../shared/branches';
-import { searchTranscripts, type SearchHit } from '../sessionApi';
+import { fetchSessionPage, searchTranscripts, type SearchHit } from '../sessionApi';
+import type { ListCounts, SessionGroup } from '../../shared/sessionPage';
 import { FolderPicker } from './FolderPicker';
 import { EngineMark, GeminiMark, GrokMark, HermesMark, OpenAIMark, engineOf } from './EngineMark';
 import { usePinReorder } from '../pinOrder';
@@ -87,7 +88,13 @@ function onSessionArrows(e: ReactKeyboardEvent<HTMLElement>): void {
   rows[next]!.focus();
 }
 
-export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, onOpenFolder, fetchFn, pins = [], sessionIcons = NO_ICONS, onSetSessionIcon, pinShortcut, onTogglePin, onReorderPins, desktop = NO_DESKTOP, onRename, onArchive, onOpenHit, searchFn, activity = [], unread = [], waiting = [], onOpenSettings, onDelete, onSetCwd, onDuplicate, onNewChat, footMenu, avatar, avatarTitle, onOpenSplit, splitBlocked, openPanes, onOpenPalette, headTools }: {
+export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, onOpenFolder, fetchFn, pins = [], sessionIcons = NO_ICONS, onSetSessionIcon, pinShortcut, onTogglePin, onReorderPins, desktop = NO_DESKTOP, onRename, onArchive, onOpenHit, searchFn, activity = [], unread = [], waiting = [], onOpenSettings, onDelete, onSetCwd, onDuplicate, onNewChat, footMenu, avatar, avatarTitle, onOpenSplit, splitBlocked, openPanes, onOpenPalette, headTools, listCounts, onSessionsLoaded }: {
+  /**
+   * The server's totals behind a slim list (hello.listCounts): 보관됨 / 자동 실행 count what is not loaded yet too, and
+   * opening them, 더 보기 or a 세션 검색 fetches the rest page by page into `onSessionsLoaded`. Absent = the list is whole.
+   */
+  listCounts?: ListCounts | null;
+  onSessionsLoaded?: (projects: ProjectEntry[]) => void;
   /** The terminal's own controls (사이드바 숨기기, 새 분할), in this column's head so the top bar stays the hub's. */
   headTools?: ReactNode;
   /** 설정 (avatar menu at the bottom left; ⌘, also opens it — 새 세션 기본 권한 lives there). Used when footMenu is absent. */
@@ -157,7 +164,13 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
   const [footOpen, setFootOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [archivedOpen, setArchivedOpen] = useState(false);
+  // A search shows its 보관됨 matches unfolded (they belong to the results); a press folds them for this search only.
+  const [archFoldedInSearch, setArchFoldedInSearch] = useState(false);
   const [autoOpen, setAutoOpen] = useState(false);
+  // 더 보기: the next offset per folded group (undefined = not fetched yet, null = the server has no more).
+  const [pageNext, setPageNext] = useState<Partial<Record<SessionGroup, number | null>>>({});
+  const [paging, setPaging] = useState<SessionGroup | null>(null);
+  const lazy = !!listCounts && !!onSessionsLoaded;
   const [menu, setMenu] = useState<string | null>(null);
   const [newMenu, setNewMenu] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -201,6 +214,8 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
   const [found, setFound] = useState<{ q: string; hits: SearchHit[]; truncated: boolean; error: string | null } | null>(null);
 
   const q = query.trim().toLowerCase();
+  useEffect(() => { setArchFoldedInSearch(false); }, [q]);
+  const archShown = q ? !archFoldedInSearch : archivedOpen;
   const match = (s: SessionEntry) => !q || s.title.toLowerCase().includes(q);
   const inView = (s: { archived?: boolean }) => !s.archived;
   const canEdit = !!(onRename || onArchive || onDelete || onOpenSplit || onTogglePin);
@@ -220,6 +235,24 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     }, SEARCH_DEBOUNCE_MS);
     return () => { live = false; clearTimeout(t); };
   }, [fullOn, fullQ, searchFn, fetchFn]);
+
+  // 보관됨 / 자동 실행 더 보기: the group's next page from the server, merged under the list. A failed one can be pressed again.
+  const loadPage = (group: SessionGroup) => {
+    if (!lazy || paging) return;
+    setPaging(group);
+    void fetchSessionPage({ group, offset: pageNext[group] ?? 0 }, fetchFn)
+      .then((r) => { setPageNext((n) => ({ ...n, [group]: r.next })); onSessionsLoaded!(r.projects); }, () => undefined)
+      .finally(() => setPaging(null));
+  };
+  // 세션 검색 over every session (the slim list has only the newest): title matches page in under the list. A stale answer is dropped.
+  useEffect(() => {
+    if (!lazy || !q) return;
+    let live = true;
+    const t = setTimeout(() => {
+      fetchSessionPage({ group: 'all', q }, fetchFn).then((r) => { if (live) onSessionsLoaded!(r.projects); }, () => undefined);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => { live = false; clearTimeout(t); };
+  }, [lazy, q, fetchFn]); // eslint-disable-line react-hooks/exhaustive-deps -- onSessionsLoaded is App's stable dispatch
 
   useEffect(() => {
     if (!menu) return;
@@ -379,7 +412,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     const meta = metaLine({ engine, tag: rowTag(s), status: parsedPreview.status, text: preview || shownSlug, ...(s.imported ? { title: importTitle(s), ...(s.preview ? { tipUser: s.preview } : {}) } : {}) });
     const avatarEl = avatarOf(slug, s.sessionId, target.title);
     // The row's tooltip keeps what the row stopped showing: folder, engine, run kind, 갈래, the time.
-    const facts = [shownSlug, engine !== 'claude' ? ENGINE_NAME[engine] ?? engine : null, s.codexExec || s.autoRun ? '자동 실행' : null, ...grokBotTags(s).filter((t) => !t.startsWith('안 읽음')), s.codexArchived ? 'Codex 보관' : null, s.cwdMissing ? '폴더 없음' : null, members.length > 1 ? `갈래 ${members.length}` : null, ago(target.lastModified, now)];
+    const facts = [shownSlug, engine !== 'claude' ? ENGINE_NAME[engine] ?? engine : null, s.codexExec || s.autoRun ? '자동 실행' : null, ...grokBotTags(s).filter((t) => !t.startsWith('안 읽음')), s.codexArchived ? 'Codex 보관' : null, s.aged ? '60일 지남' : null, s.cwdMissing ? '폴더 없음' : null, members.length > 1 ? `갈래 ${members.length}` : null, ago(target.lastModified, now)];
     // Screen readers get the same facts in the button (the li title is mouse-only), less what the row already says:
     // the folder when line 2 shows it, the tag, and the statuses the end mark's label names.
     const spoken = facts.filter((f): f is string => !!f && !(f === slug && !preview) && f !== rowTag(s) && f !== '답장 대기');
@@ -430,7 +463,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
             {tabItem(target.sessionId)}
             {onTogglePin && <button type="button" role="menuitem" onClick={() => { setMenu(null); onTogglePin(s.sessionId, !on); }}>{on ? '고정 해제' : '맨 위에 고정'}</button>}
             {/* Archived in Codex: only the Codex app can unarchive it. */}
-            {onArchive && !target.codexArchived && <button type="button" role="menuitem" onClick={() => { setMenu(null); onArchive(target.sessionId, !target.archived); }}>{target.archived ? '보관 해제' : '보관'}</button>}
+            {onArchive && !target.codexArchived && !target.aged && <button type="button" role="menuitem" onClick={() => { setMenu(null); onArchive(target.sessionId, !target.archived); }}>{target.archived ? '보관 해제' : '보관'}</button>}
             {onSetCwd && (target.engine ?? 'claude') !== 'gemini' && target.engine !== 'grok' && target.engine !== 'hermes' && <button type="button" role="menuitem" onClick={() => { setMenu(null); onSetCwd(target); }}>작업 폴더 바꾸기</button>}
             {onDuplicate && !isGrokBotEntry(target) && <button type="button" role="menuitem" onClick={() => { setMenu(null); onDuplicate(target.sessionId); }}>복제</button>}
             {/* GPT / Gemini / Codex-app sessions: shown disabled with the reason, so it is clear why they stay. */}
@@ -506,25 +539,28 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     const listAll = show
       ? groupsAll.map((g): RecentItem => ({ kind: 'session', g, lastModified: g.entry.lastModified })).sort((a, b) => b.lastModified - a.lastModified)
       : [];
-    return { count: groups.length, list: listAll.filter(itemMatch), all: listAll };
+    // Not loaded yet (slim list): counted from the server's total, listed by 더 보기. A search counts what it found.
+    const extra = lazy && !q ? Math.max(0, listCounts!.auto - new Set(hidden.map((x) => x.sessionId)).size) : 0;
+    return { count: groups.length + extra, extra, list: listAll.filter(itemMatch), all: listAll };
     // match / itemMatch read only `q`.
-  }, [projects, pins, q, autoOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [projects, pins, q, autoOpen, lazy, listCounts]); // eslint-disable-line react-hooks/exhaustive-deps
   // 보관됨 N: archived sessions (pinned or not) and archived Desktop-only ones, newest first, in one folded section at the end.
   // The count is all a folded row needs: the rows are only built (and sorted) once it is open; neither on every tick.
   const archived = useMemo(() => {
-    if (!onArchive) return { count: 0, list: [] as RecentItem[], all: [] as RecentItem[] };
+    if (!onArchive) return { count: 0, extra: 0, list: [] as RecentItem[], all: [] as RecentItem[] };
     const all = projects.flatMap((p) => p.sessions);
     const groupsAll = groupBranches(all.filter((s) => s.archived), linksOf(all));
     const dsAll = desktop.filter((d) => d.archived && !all.some((s) => s.sessionId === d.sessionId));
     const groups = groupsAll.filter((g) => match(g.entry));
     const ds = dsAll.filter(dMatch);
     // `all`: the open list before the search filter (session glyphs, as recentAll).
-    const listAll = archivedOpen
+    const listAll = archShown
       ? [...groupsAll.map((g): RecentItem => ({ kind: 'session', g, lastModified: g.entry.lastModified })), ...dsAll.map((d): RecentItem => ({ kind: 'desktop', d, lastModified: d.lastModified }))].sort((a, b) => b.lastModified - a.lastModified)
       : [];
-    return { count: groups.length + ds.length, list: listAll.filter(itemMatch), all: listAll };
+    const extra = lazy && !q ? Math.max(0, listCounts!.archived - new Set(all.filter((s) => s.archived).map((s) => s.sessionId)).size) : 0;
+    return { count: groups.length + ds.length + extra, extra, list: listAll.filter(itemMatch), all: listAll };
     // match / dMatch read only `q`.
-  }, [projects, desktop, q, archivedOpen, !!onArchive]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [projects, desktop, q, archShown, !!onArchive, lazy, listCounts]); // eslint-disable-line react-hooks/exhaustive-deps
   // A 갈래 tree's chosen icon is stored under its entry (the root): every row and head of the tree reads and sets that one.
   const treeOf = new Map<string, BranchGroup<SessionEntry>>();
   for (const g of groupBranches([...byId.values()], links)) for (const m of g.members) treeOf.set(m, g);
@@ -557,8 +593,12 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     }
     publishSessionAvatars(next, sessionIcons, onSetSessionIcon ?? null);
   });
+  // The rest of a folded group: its count says how many; each press lists the next page.
+  const moreRow = (group: SessionGroup, left: number) => left > 0 && pageNext[group] !== null && (
+    <button type="button" className="more-btn" disabled={paging === group} onClick={() => loadPage(group)}>{paging === group ? '불러오는 중…' : `더 보기 (${left}개 남음)`}</button>
+  );
   // A full-text hit in an archived session shows once 보관됨 is open (as its row does).
-  const hitsShown = (found && found.q === fullQ ? found.hits : []).filter((h) => { const s = byId.get(h.sessionId); return !s || !s.archived || archivedOpen; });
+  const hitsShown = (found && found.q === fullQ ? found.hits : []).filter((h) => { const s = byId.get(h.sessionId); return !s || !s.archived || archShown; });
   const searching = fullOn && found?.q !== fullQ;
   const menuItems: SidebarMenuItem[] = footMenu ?? (onOpenSettings ? [{ label: '설정', hint: `${isMacPlatform() ? '⌘' : 'Ctrl+'},`, run: onOpenSettings }] : []);
   const mod = isMacPlatform() ? '⌘' : 'Ctrl+';
@@ -632,24 +672,26 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
       {q && recentList.length === 0 && pinned.length === 0 && auto.count === 0 && archived.count === 0 && hitsShown.length === 0 && !searching && <div className="muted sidebar-empty">“{query}” 와 맞는 세션이 없습니다.</div>}
       {auto.count > 0 && (
         <section className={`project autorun-group ${auto.list.length > 0 ? '' : 'collapsed'}`} data-testid="autorun-group">
-          <button type="button" className="autorun-row" aria-expanded={auto.list.length > 0} aria-label={`자동 실행 ${auto.count}`} onClick={() => setAutoOpen((o) => !o)}>
+          <button type="button" className="autorun-row" aria-expanded={auto.list.length > 0} aria-label={`자동 실행 ${auto.count}`} onClick={() => { if (!autoOpen && auto.extra > 0 && pageNext.auto === undefined) loadPage('auto'); setAutoOpen((o) => !o); }}>
             <Chevron />
             <span className="project-name">자동 실행</span>
             <span className="autorun-count">{auto.count}</span>
           </button>
           {auto.list.length > 0 && <ul>{auto.list.map((t) => (t.kind === 'session' ? row(t.g.entry, 'autorun', t.g) : desktopRow(t.d, 'autorun')))}</ul>}
+          {autoOpen && moreRow('auto', auto.extra)}
         </section>
       )}
       {onArchive && (!q || archived.count > 0) && (
-        <section className={`project archived-group ${archivedOpen ? '' : 'collapsed'}`} data-testid="archived-group">
-          <button type="button" className="archived-row" aria-expanded={archivedOpen} aria-label={`보관됨 ${archived.count}`} onClick={() => setArchivedOpen((o) => !o)}>
+        <section className={`project archived-group ${archShown ? '' : 'collapsed'}`} data-testid="archived-group">
+          <button type="button" className="archived-row" aria-expanded={archShown} aria-label={`보관됨 ${archived.count}`} onClick={() => { if (q) { setArchFoldedInSearch((f) => !f); return; } if (!archivedOpen && archived.extra > 0 && pageNext.archived === undefined) loadPage('archived'); setArchivedOpen((o) => !o); }}>
             <Chevron />
             <span className="project-name">보관됨</span>
             <span className="archived-count">{archived.count}</span>
           </button>
-          {archivedOpen && (archived.list.length === 0
-            ? <div className="muted sidebar-empty">보관된 세션이 없습니다.</div>
+          {archShown && (archived.list.length === 0
+            ? archived.extra === 0 && <div className="muted sidebar-empty">보관된 세션이 없습니다.</div>
             : <ul>{archived.list.map((t) => (t.kind === 'session' ? row(t.g.entry, 'archived', t.g) : desktopRow(t.d, 'archived')))}</ul>)}
+          {archShown && moreRow('archived', archived.extra)}
         </section>
       )}
       {fullOn && (searching || hitsShown.length > 0 || found?.error) && (

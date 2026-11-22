@@ -48,6 +48,7 @@ import type { SegmentDigest } from './commander/types';
 import type { TaskRegistry } from './tasks/TaskRegistry';
 import type { PushPayload } from './push/PushNotifier';
 import { TASKS_QUEUED_MAX, TASK_CANCELED_LINE, clampTaskCap } from '../shared/tasks';
+import { slimProjects } from '../shared/sessionPage';
 
 const FORK_NOTICE = "Desktop 에서 따로 이어진 대화가 있어 갈라졌습니다 — 머리글의 '갈라짐' 메뉴에서 어느 쪽으로 맞출지 고를 수 있습니다";
 
@@ -372,9 +373,11 @@ export function attachWebSocket(servers: http.Server[], deps: WsDeps): WsHandle 
   /** Sessions deck started whose CLI named them but whose first turn has not stored them yet (`new:` busy key still held). */
   const ownUnstored = () => [...turns.values()].flatMap((t) => (t.sessionId && busy.get(`new:${t.turnId}`) === t.turnId ? [t.sessionId] : []));
   const projects = () => deps.index.projects(deps.store.codexEntries(), { own: ownUnstored() });
+  /** What hello / index carry: the slim list and the totals behind it (the rest is paged from /api/sessions/page). */
+  const slimList = () => { const s = slimProjects(projects(), pinList()); return { projects: s.projects, listCounts: s.counts }; };
   const pinList = () => deps.pins?.list() ?? [];
   const iconMap = () => deps.sessionIcons?.list() ?? {};
-  const indexMsg = (): ServerMessage => ({ type: 'index', projects: projects(), pins: pinList(), sessionIcons: iconMap(), desktop: deps.index.desktop() });
+  const indexMsg = (): ServerMessage => ({ type: 'index', ...slimList(), pins: pinList(), sessionIcons: iconMap(), desktop: deps.index.desktop() });
 
   const send = (ws: WebSocket, msg: ServerMessage) => {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
@@ -1434,7 +1437,7 @@ export function attachWebSocket(servers: http.Server[], deps: WsDeps): WsHandle 
     clients.add(ws);
     // Without this listener a bad frame (invalid UTF-8, oversized) is an uncaught 'error' that kills the process.
     ws.on('error', (err) => { console.error('deck ws: client error', (err as Error & { code?: string }).code ?? err.message); ws.terminate(); });
-    send(ws, { type: 'hello', usage: deps.usage.snapshot(), projects: projects(), pins: pinList(), sessionIcons: iconMap(), desktop: deps.index.desktop(), ...(deps.settings ? { settings: deps.settings.get() } : {}), running: running(), activity: activity(), codex: { available: deps.codexAvailable }, hermes: { available: deps.hermesAvailable === true }, features: featureList(), accounts: accountInfos(accounts), ...(deps.geminiStatus ? { gemini: deps.geminiStatus() } : {}), ...(deps.grokStatus ? { grok: grokStatusNow() } : {}), ...(deps.build !== undefined ? { build: typeof deps.build === 'function' ? deps.build() : deps.build } : {}), ...(deps.setup ? { setup: { needed: deps.setup.needed() } } : {}) });
+    send(ws, { type: 'hello', usage: deps.usage.snapshot(), ...slimList(), pins: pinList(), sessionIcons: iconMap(), desktop: deps.index.desktop(), ...(deps.settings ? { settings: deps.settings.get() } : {}), running: running(), activity: activity(), codex: { available: deps.codexAvailable }, hermes: { available: deps.hermesAvailable === true }, features: featureList(), accounts: accountInfos(accounts), ...(deps.geminiStatus ? { gemini: deps.geminiStatus() } : {}), ...(deps.grokStatus ? { grok: grokStatusNow() } : {}), ...(deps.build !== undefined ? { build: typeof deps.build === 'function' ? deps.build() : deps.build } : {}), ...(deps.setup ? { setup: { needed: deps.setup.needed() } } : {}) });
     // hello's `activity` is the session list only: whether the server is draining, and since when it runs, come here.
     send(ws, activityMsg());
     for (const m of broker.pending()) send(ws, m);

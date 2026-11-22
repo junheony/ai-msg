@@ -318,7 +318,7 @@ describe('Sidebar rename / archive / 대화 내용 검색', () => {
     expect(screen.queryByText('보관됨')).toBeNull();
   });
 
-  it('full-text search: debounced, highlighted snippet, archived-session hits hidden, click opens the hit', async () => {
+  it('full-text search: debounced, highlighted snippet, archived-session hits included (보관됨 unfolds while searching), click opens the hit', async () => {
     const hit = (sessionId: string, snippet: string, matchStart: number) => ({ sessionId, title: `T ${sessionId}`, cwd: '/w', account: 'b', engine: 'claude' as const, lastModified: Date.now(), role: 'assistant' as const, snippet, matchStart, matchLength: 5 });
     const searchFn = vi.fn(async (q: string) => ({ hits: [hit('s1', '…fix the flaky test…', 9), hit('s3', 'flaky old', 0), hit('zz', 'other flaky', 6)], truncated: q === 'flaky' }));
     const onOpenHit = vi.fn();
@@ -329,10 +329,10 @@ describe('Sidebar rename / archive / 대화 내용 검색', () => {
     fireEvent.change(box, { target: { value: 'fl' } });
     fireEvent.change(box, { target: { value: 'flaky' } });
     const group = await screen.findByTestId('search-group');
-    await waitFor(() => expect(group.querySelectorAll('.search-hit')).toHaveLength(2));
+    await waitFor(() => expect(group.querySelectorAll('.search-hit')).toHaveLength(3));
     expect(searchFn).toHaveBeenCalledTimes(1);
     expect(searchFn).toHaveBeenCalledWith('flaky');
-    expect([...group.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['flaky', 'flaky']);
+    expect([...group.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['flaky', 'flaky', 'flaky']);
     expect(group.querySelector('.search-snippet')!.textContent).toBe('…fix the flaky test…');
     expect(screen.getByText('결과 일부만 표시됩니다.')).toBeTruthy();
     fireEvent.click(group.querySelector('.search-hit button')!);

@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ClientMessage } from '../shared/protocol';
-import type { SessionEntry } from '../shared/session-types';
+import type { ProjectEntry, SessionEntry } from '../shared/session-types';
 import type { PaletteAction, PaletteSession } from './components/CommandPalette';
 import { engineOf } from './components/EngineMark';
 import { ConfirmDialog, ShortcutHelp } from './components/Dialogs';
@@ -15,7 +15,7 @@ import { Toasts, type ToastItem } from './components/Toasts';
 import { SplitIcon } from './components/icons';
 import { postPin, postPinOrder, postSessionIcon } from './pins';
 import { findHitElement } from './scrollToHit';
-import { postSessionMeta, restoreSession, searchTranscripts, trashSession, type SearchHit } from './sessionApi';
+import { fetchSessionPage, findSessionsByTitle, postSessionMeta, restoreSession, searchTranscripts, trashSession, type SearchHit } from './sessionApi';
 import { Pane, sendFromPane, TOGGLE_SIDE_EVENT, useQueueRunner } from './components/Pane';
 import { Sidebar } from './components/Sidebar';
 import { UsageStrip } from './components/UsageStrip';
@@ -567,6 +567,9 @@ export function App() {
     sw.addEventListener('message', onMsg);
     return () => sw.removeEventListener('message', onMsg);
   }, []);
+  const onSessionsLoaded = useCallback((projects: ProjectEntry[]) => dispatch({ type: 'sessions_loaded', projects }), []);
+  /** ⌘K 세션: the server's title search over every session (the list here is the slim one). */
+  const paletteFind = useCallback((q: string): Promise<PaletteSession[]> => findSessionsByTitle(q).then((list) => list.map((s) => ({ sessionId: s.sessionId, title: s.title, cwd: s.cwd, project: s.project, lastModified: s.lastModified, engine: engineOf(s), ...(s.archived ? { archived: true } : {}) }))), []);
   // A session not in the index yet (a new session's first turn) waits for the next index, at most OPEN_REQUEST_WAIT_MS.
   const openMiss = useRef<{ id: string; projects: AppState['projects']; timer: ReturnType<typeof setTimeout> } | null>(null);
   useEffect(() => {
@@ -582,8 +585,12 @@ export function App() {
     const step = openRequestStep({ found: openById.current(openReq), projects: state.projects, missedIn: openMiss.current?.projects ?? null });
     if (step === 'done') settle(false);
     else if (step === 'fail') settle(true);
-    else if (step === 'miss') openMiss.current = { id: openReq, projects: state.projects, timer: setTimeout(() => settle(true), OPEN_REQUEST_WAIT_MS) };
-  }, [openReq, state.connected, state.projects]);
+    else if (step === 'miss') {
+      openMiss.current = { id: openReq, projects: state.projects, timer: setTimeout(() => settle(true), OPEN_REQUEST_WAIT_MS) };
+      // Older than the slim list (보관됨, 자동 실행): the server pages that one session in, and the next try finds it.
+      if (state.listCounts) void fetchSessionPage({ id: openReq }).then((r) => onSessionsLoaded(r.projects), () => undefined);
+    }
+  }, [openReq, state.connected, state.projects]); // eslint-disable-line react-hooks/exhaustive-deps -- listCounts only gates the fetch
 
   useEffect(() => {
     if (!phone || !drawer) return;
@@ -1486,7 +1493,7 @@ export function App() {
       {paletteOpen && <CommandPalette sessions={paletteSessions} actions={actions} onClose={closePalette} onOpenSession={(s) => openById.current(s.sessionId) || openIn(active.id, s.sessionId, s.cwd, s.title)}
         onOpenSessionSplit={(s) => openSplit(s.sessionId, s.cwd, s.title)}
         onOpenSessionFloat={phone ? undefined : (s) => { const before = latest.current.panes.length; openSplit(s.sessionId, s.cwd, s.title); if (latest.current.panes.length > before) floatPane(latest.current.activePaneId); }}
-        onOpenHit={openHit} searchFn={searchTranscripts} />}
+        onOpenHit={openHit} searchFn={searchTranscripts} findSessions={paletteFind} />}
       {helpOpen && <ShortcutHelp mac={MAC} onClose={closeHelp} />}
       <FastConsentSheet />
       {layouts && <LayoutsDialog layouts={layouts.list} error={layouts.error} onClose={() => setLayouts(null)} onSave={saveCurrentLayout} onLoad={loadLayout} onDelete={(name) => setLayouts({ list: deleteLayout(name), error: null })} />}
@@ -1534,6 +1541,8 @@ export function App() {
               {!sidebarHidden && <button type="button" className="icon-btn sidebar-toggle" aria-label="사이드바 숨기기" title="사이드바 숨기기" aria-pressed onClick={toggleSidebar}>☰</button>}
             </>}
             projects={state.projects}
+            listCounts={state.listCounts}
+            onSessionsLoaded={onSessionsLoaded}
             currentSessionId={active.session?.sessionId ?? null}
             onOpen={(sessionId, cwd, title) => {
               // Already shown in another pane / card: that one comes forward instead of a second copy here.
