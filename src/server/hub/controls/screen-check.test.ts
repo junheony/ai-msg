@@ -4,10 +4,26 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { judgeSnapshot, MAX_FIX_ROUNDS, nextRound, RESULT_FILE, screenFact, screenFooter, summarize, touchesScreen, type PageSnapshot } from './screen-check';
+import { isSettled, judgeSnapshot, MAX_FIX_ROUNDS, nextRound, onlyTransientErrors, RESULT_FILE, screenFact, screenFooter, summarize, touchesScreen, type PageSnapshot } from './screen-check';
 import { rulesFooter } from './jobs';
 
 const snap = (o: Partial<PageSnapshot> = {}): PageSnapshot => ({ innerWidth: 390, scrollWidth: 390, sticksOut: [], overlaps: [], textLength: 400, errors: [], ...o });
+
+describe('load retries and settling', () => {
+  it('treats only server hiccups as retryable, never a real script error', () => {
+    expect(onlyTransientErrors(['서버 오류 502', 'Failed to load resource: the server responded with a status of 502 (Bad Gateway)'])).toBe(true);
+    expect(onlyTransientErrors(["WebSocket connection to 'ws://127.0.0.1:1/ws' failed: Connection closed before receiving a handshake response"])).toBe(true);
+    expect(onlyTransientErrors(['불러오기 실패: page.goto: Timeout 45000ms exceeded.'])).toBe(true);
+    expect(onlyTransientErrors(['서버 오류 502', 'TypeError: x is undefined'])).toBe(false);
+    expect(onlyTransientErrors(['서버 오류 404'])).toBe(false);
+    expect(onlyTransientErrors([])).toBe(false);
+  });
+  it('is settled once the text length stays the same for three polls', () => {
+    expect(isSettled([10, 50, 50])).toBe(false);
+    expect(isSettled([10, 50, 50, 50])).toBe(true);
+    expect(isSettled([])).toBe(false);
+  });
+});
 
 describe('judgeSnapshot', () => {
   it('a clean page has no issues', () => expect(judgeSnapshot(snap(), '390')).toEqual([]));
