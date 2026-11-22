@@ -1,6 +1,6 @@
 import { useContext, useState, type MouseEvent } from 'react';
 import { SidePanelContext } from '../sidePanel';
-import { relPath, type FileDiff } from '../diff';
+import { relPath, stepPath, type FileDiff } from '../diff';
 
 /** Lines shown before "더 보기". */
 export const DIFF_FOLD_AT = 30;
@@ -18,11 +18,13 @@ export function DiffCard({ diff, cwd, state, folded = false }: { diff: FileDiff;
   const openSide = useContext(SidePanelContext);
   // In a summary the button's click would also toggle the card: the panel opens, the card stays as it was.
   const toPanel = (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); openSide?.({ kind: 'file', path: diff.path, diffs: [diff] }); };
+  // A turn's folded edit line shows a short path (stepPath); a permission card and the side panel keep the whole one.
+  const shownPath = folded ? stepPath(diff.path, cwd) : relPath(diff.path, cwd);
   const head = (
     <>
       {openSide && !diff.isDeleted
-        ? <button type="button" className="diff-path file-link" title={`${diff.path} — 사이드 패널에서 열기`} onClick={toPanel}>{relPath(diff.path, cwd)}</button>
-        : <span className="diff-path">{relPath(diff.path, cwd)}</span>}
+        ? <button type="button" className="diff-path file-link" title={`${diff.path} — 사이드 패널에서 열기`} onClick={toPanel}>{shownPath}</button>
+        : <span className="diff-path">{shownPath}</span>}
       {diff.isNew && <span className="diff-tag new">새 파일</span>}
       {diff.isDeleted && <span className="diff-tag del">삭제</span>}
       {state && <span className="tool-state">{state}</span>}
@@ -34,6 +36,7 @@ export function DiffCard({ diff, cwd, state, folded = false }: { diff: FileDiff;
   );
   const body = (
     <>
+      {folded && shownPath !== relPath(diff.path, cwd) && <div className="diff-fullpath" data-testid="diff-fullpath">{diff.path}</div>}
       {diff.note && diff.lines.length === 0 && <div className="diff-note muted">{diff.note}</div>}
       {shown.length > 0 && (
         <div className="diff-body" role="table" aria-label={`${relPath(diff.path, cwd)} 변경 내용`}>

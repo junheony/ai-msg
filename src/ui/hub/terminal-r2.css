@@ -176,3 +176,84 @@
 }
 /* the chip says "Opus 5.5 · 높음" at every width (a narrow pane hid the effort and left the dot alone) */
 @container pane (max-width: 600px) { :root:root .app .chat .composer .sc-extra { display: inline-flex; } }
+
+/* ───────── 터미널 R3 (2026-11-23, ~/jobs/msg-terminal-r3-20261123/BRIEF.md) ─────────
+   Designer R2 review 7.4/10. A fence with no language is prose (a draft to paste, a quote): it reads in the chat's
+   font, wraps, and carries one blue rule and one copy button. Only real code is mono and scrolls, under an edge fade. */
+
+/* P0 · prose fence: sans 15/1.65, pre-wrap, #121821 ground (--bg-raised), a 3px accent rule, one copy button */
+:root:root .app .chat .code-block.prose-block {
+  position: relative; margin: 8px 0 16px; border-radius: 0 8px 8px 0; background: var(--bg-raised); box-shadow: inset 3px 0 0 var(--accent);
+}
+:root:root .app .chat .code-block.prose-block > pre.prose-text {
+  margin: 0; padding: 12px 52px 12px 16px; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal;
+  font-family: var(--font); font-size: var(--chat-fs, 15px); line-height: 1.65; color: var(--fg); background: none; tab-size: 4;
+}
+:root:root .app .chat .prose-block > .prose-copy {
+  position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; padding: 0; border-radius: 8px; color: var(--faint); background: transparent;
+}
+:root:root .app .chat .prose-block > .prose-copy .copy-compact-icon { display: inline-flex; }
+:root:root .app .chat .prose-block > .prose-copy .copy-compact-caption { display: none; }
+:root:root .app .chat .prose-block > .prose-copy:hover { color: var(--fg); background: var(--hover); }
+:root:root .app .chat .prose-block > .prose-copy[data-state='ok'] { color: var(--accent); }
+
+/* P0 · real code: mono, one line per line, sideways scroll that never widens the chat; the side that can still
+   scroll fades (the box's own scroll timeline: no overflow, no fade) */
+:root:root .app .chat .code-block:not(.prose-block) { max-width: 100%; min-width: 0; }
+:root:root .app .chat .code-block:not(.prose-block) > pre:not(.code-wrap) { overflow-x: auto; overscroll-behavior-x: contain; }
+@supports (animation-timeline: scroll()) {
+  :root:root .app .chat .code-block:not(.prose-block) > pre:not(.code-wrap) {
+    -webkit-mask-image: linear-gradient(to right, transparent, black var(--edge-l), black calc(100% - var(--edge-r)), transparent);
+    mask-image: linear-gradient(to right, transparent, black var(--edge-l), black calc(100% - var(--edge-r)), transparent);
+    animation: edge-fade linear both; animation-timeline: scroll(self inline);
+  }
+}
+:root:root .app .chat .code-copy[data-state='ok'] { color: var(--accent); }
+@media (max-width: 720px) {
+  :root:root .app .chat .code-block.prose-block > pre.prose-text { padding: 10px 48px 10px 14px; }
+}
+
+/* P1 · the context gauge is a gauge, not a spinner: a full visible track, a flat-ended arc, and its number beside it */
+:root:root .app .chat .ctx-sheet-btn { gap: 6px; padding: 0 8px 0 6px; border-radius: 8px; font-variant-numeric: tabular-nums; }
+:root:root .app .chat .ctx-pct { font-size: calc(12px * var(--font-scale, 1)); color: var(--faint); }
+:root:root .app .chat .ctx-sheet-btn:hover .ctx-pct { color: var(--fg); }
+:root:root .app .chat .ctx-track { stroke: var(--line-strong); }
+:root:root .app .chat .ctx-arc { stroke-linecap: butt; }
+:root:root .app .chat .ctx-ring.ok .ctx-arc { stroke: var(--muted); }
+
+/* P1 · one status in the bar: the hub pill says how things are. An idle hollow ○ beside it read as a second, emptier
+   status; idle now shows the clock of 활동 기록 (what the button opens), and the dot comes back only with news. */
+:root:root .activity-btn.lvl-idle { color: var(--faint); }
+:root:root .activity-btn.lvl-idle:hover { color: var(--fg); }
+:root:root .activity-btn .activity-idle-ico { width: 16px; height: 16px; }
+
+/* P1 · steps: the model once where it changes; a path outside the session folder as its last two parts, the whole
+   path inside the opened card (원문) */
+/* the opened steps are a list, not a stack of pills: 4px between steps, edit lines flat 30px rows that light on hover */
+:root:root .app .chat .activity-steps-body { gap: 4px; }
+:root:root .app .chat .activity-step { gap: 2px; }
+:root:root .app .chat .activity-source { margin-top: 4px; font-size: calc(12px * var(--font-scale, 1)); }
+:root:root .app .chat .activity-step .diff-card.folded { margin: 0; border: 0; border-radius: 6px; background: transparent; box-shadow: none; }
+:root:root .app .chat .activity-step .diff-card.folded > summary.diff-head { min-height: 30px; padding: 4px 8px; border: 0; background: transparent; font-size: calc(13px * var(--font-scale, 1)); }
+:root:root .app .chat .activity-step .diff-card.folded > summary.diff-head:hover { background: var(--hover); }
+:root:root .app .chat .activity-step .diff-card.folded[open] { background: var(--bg-raised); }
+:root:root .app .chat .activity-step .diff-list { gap: 0; }
+.diff-fullpath { padding: 6px 12px; font-family: var(--mono); font-size: calc(12px * var(--font-scale, 1)); color: var(--faint); overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }
+
+/* P1 · 390: the settings avatar sits in the list's head (Sidebar: footInHead), not floating over the last row */
+@media (max-width: 720px) {
+  :root:root .sidebar-head .sidebar-foot { position: static; display: inline-flex; margin: 0; padding: 0; border: 0; background: none; pointer-events: auto; z-index: auto; }
+  :root:root .sidebar-head .sidebar-avatar { width: 32px; height: 32px; margin-right: 4px; background: var(--bubble); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line-strong); font-size: calc(13px * var(--font-scale, 1)); }
+  :root:root .sidebar-head .foot-menu-wrap { padding: 6px; margin: -6px; }
+  :root:root .sidebar-head .session-menu.foot-menu { top: calc(100% + 8px); bottom: auto; left: auto; right: 0; }
+}
+
+/* P1 · 390: the bottom tab bar shows whole tabs only — five per screen, snapped, so none is cut at the right edge;
+   the rest are a swipe away under a narrow fade */
+@keyframes r3-rail-fade { from { --edge-l: 0px; --edge-r: 14px; } 4%, 96% { --edge-l: 14px; --edge-r: 14px; } to { --edge-l: 14px; --edge-r: 0px; } }
+@media (max-width: 720px) {
+  :root:root .rail { scroll-snap-type: x mandatory; scroll-padding-inline: 4px; }
+  :root:root .rail-btn { flex: 0 0 calc((100vw - 4px) / 5); scroll-snap-align: start; min-width: 0; }
+  :root:root .rail-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @supports (animation-timeline: scroll()) { :root:root .rail { animation-name: r3-rail-fade; } }
+}

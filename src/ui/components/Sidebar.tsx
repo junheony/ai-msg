@@ -17,7 +17,7 @@ import { openInNewTab } from './ShareMenu';
 import { isMacPlatform, isPinMod, isSafariBrowser, pinKeyLabel } from '../shortcuts';
 import { hasOpenModal } from '../autoReload';
 import { useLongPress } from './FileMenu';
-import { AvatarFace, assignMonograms, avatarIndex, monogram, publishSessionAvatars, type MonoRow, type SessionAvatar } from './SessionIcon';
+import { AvatarFace, assignMonograms, monogram, sessionAvatarIndex, publishSessionAvatars, type MonoRow, type SessionAvatar } from './SessionIcon';
 import { SessionIconButton } from './SessionIconPicker';
 import { HubIcon } from '../hub/HubIcons';
 import { productIcon } from '../productIcon';
@@ -176,7 +176,8 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), META_TICK_MS); return () => clearInterval(t); }, []);
   const [footOpen, setFootOpen] = useState(false);
-  const railFoot = useRailFoot();
+  // R3: a phone's avatar sits in the list's head (left of 검색): floating at the bottom it hid the last row.
+  const { el: railFoot, phone: footInHead } = useRailFoot();
   const [query, setQuery] = useState('');
   const [archivedOpen, setArchivedOpen] = useState(false);
   // A search shows its 보관됨 matches unfolded (they belong to the results); a press folds them for this search only.
@@ -374,7 +375,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     const picked = sessionIcons[iconKey(sessionId)] ?? null;
     const product = productIcon(sessionName(title));
     return (
-      <span className={product ? 'row-avatar product' : 'row-avatar'} data-avatar={avatarIndex(slug)} style={{ '--av': `var(--avatar-${avatarIndex(slug)})` } as CSSProperties} aria-hidden="true">
+      <span className={product ? 'row-avatar product' : 'row-avatar'} data-avatar={sessionAvatarIndex(iconKey(sessionId))} style={{ '--av': `var(--avatar-${sessionAvatarIndex(iconKey(sessionId))})` } as CSSProperties} aria-hidden="true">
         {product ? <HubIcon name={product} size={16} /> : <AvatarFace mono={monos.get(sessionId) ?? monogram(title, slug)} icon={picked} title={sessionName(title)} />}
       </span>
     );
@@ -428,7 +429,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     // A 갈래 row shows its newest version (`target`): title and preview both come from it.
     const parsedPreview = sessionPreview(target.preview);
     const preview = parsedPreview.text;
-    const meta = metaLine({ engine, tag: rowTag(s), status: parsedPreview.status, text: preview || shownSlug, ...(s.imported ? { title: importTitle(s), ...(s.preview ? { tipUser: s.preview } : {}) } : {}) });
+    const meta = metaLine({ engine, tag: rowTag(s), status: parsedPreview.status, text: preview || folderLine(shownSlug), ...(s.imported ? { title: importTitle(s), ...(s.preview ? { tipUser: s.preview } : {}) } : {}) });
     const avatarEl = avatarOf(slug, s.sessionId, target.title);
     // The row's tooltip keeps what the row stopped showing: folder, engine, run kind, 갈래, the time.
     const facts = [shownSlug, engine !== 'claude' ? ENGINE_NAME[engine] ?? engine : null, s.codexExec || s.autoRun ? '자동 실행' : null, ...grokBotTags(s).filter((t) => !t.startsWith('안 읽음')), s.codexArchived ? 'Codex 보관' : null, s.aged ? '60일 지남' : null, s.cwdMissing ? '폴더 없음' : null, members.length > 1 ? `갈래 ${members.length}` : null, ago(target.lastModified, now)];
@@ -514,7 +515,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
               {avatarOf(d.project, d.sessionId, d.title)}
               <span className="row-text">
                 <span className="session-title">{sessionName(d.title)}</span>
-                {metaLine({ engine: 'claude', text: sessionName(d.project) })}
+                {metaLine({ engine: 'claude', text: folderLine(sessionName(d.project)) })}
               </span>
               <span className="row-side">
                 <time className="row-time" dateTime={new Date(d.lastModified).toISOString()}>{rowTime(d.lastModified, now)}</time>
@@ -613,7 +614,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     const next = new Map<string, SessionAvatar>();
     for (const r of [...pinRows, ...restRows]) {
       const key = iconKey(r.id);
-      const a: SessionAvatar = { color: avatarIndex(r.project), mono: monos.get(r.id) ?? monogram(r.title, r.project), icon: sessionIcons[key] ?? null, iconId: key };
+      const a: SessionAvatar = { color: sessionAvatarIndex(key), mono: monos.get(r.id) ?? monogram(r.title, r.project), icon: sessionIcons[key] ?? null, iconId: key };
       if (!next.has(r.id)) next.set(r.id, a);
       for (const m of r.members ?? treeOf.get(r.id)?.members ?? []) if (!next.has(m)) next.set(m, a);
     }
@@ -676,6 +677,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
         <span className="sidebar-brand">세션</span>
         <span className="grow" />
         {headTools}
+        {footInHead && menuItems.length > 0 && foot}
         <button ref={searchBtn} type="button" className="icon-btn" aria-label="검색" title="세션 검색" aria-expanded={searchOpen} onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}><SearchIcon /></button>
         <span className="new-menu-wrap">
           <button ref={plusBtn} type="button" className="icon-btn" aria-label="새 세션" title="새 세션 · 폴더 열기" aria-haspopup="menu" aria-expanded={newMenu} onClick={() => setNewMenu((o) => !o)}><PlusIcon /></button>
@@ -765,22 +767,31 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
           {found?.q === fullQ && found.truncated && <div className="muted sidebar-empty">결과 일부만 표시됩니다.</div>}
         </section>
       )}
-      {menuItems.length > 0 && (railFoot ? createPortal(foot, railFoot) : foot)}
+      {menuItems.length > 0 && !footInHead && (railFoot ? createPortal(foot, railFoot) : foot)}
     </aside>
   );
 }
 
 /** The rail's foot slot while the rail is a side column (721px and up), else null. */
-function useRailFoot(): HTMLElement | null {
-  const [el, setEl] = useState<HTMLElement | null>(null);
+function useRailFoot(): { el: HTMLElement | null; phone: boolean } {
+  const [at, setAt] = useState<{ el: HTMLElement | null; phone: boolean }>({ el: null, phone: false });
   useEffect(() => {
     const mq = typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 721px)') : null;
-    const sync = () => setEl(mq?.matches ? document.querySelector<HTMLElement>('[data-rail-foot]') : null);
+    const sync = () => setAt(mq?.matches ? { el: document.querySelector<HTMLElement>('[data-rail-foot]'), phone: false } : { el: null, phone: !!mq });
     sync();
     mq?.addEventListener?.('change', sync);
     return () => mq?.removeEventListener?.('change', sync);
   }, []);
-  return el;
+  return at;
+}
+
+/**
+ * A row with no answer yet says where it lives — "handoff 폴더", not the raw slug "_handoff" (R3: a bare folder name
+ * read as a stray preview). The leading _ / . of an internal folder drops.
+ */
+export function folderLine(slug: string): string {
+  const name = slug.replace(/^[_.]+/, '') || slug;
+  return `${name} 폴더`;
 }
 
 /** Tooltip of an imported row's meta: where it came from and whether a message continues it in deck. */

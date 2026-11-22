@@ -144,6 +144,19 @@ export function avatarIndex(slug: string): number {
 }
 
 /**
+ * R3 (2026-11-23): a session's own colour. Most sessions live in one folder (home), so the project colour painted 7 of
+ * 11 rows the same violet; the session id spreads them. Drawn from the palette less its two green-leaning slots
+ * (--avatar-2 olive, --avatar-3 teal: DESIGN_DIRECTION keeps 75–175° out), so every row is rust, blue, violet, rose,
+ * ochre or slate.
+ */
+const SESSION_AVATAR_SLOTS = [1, 4, 5, 6, 7, 8] as const;
+export function sessionAvatarIndex(id: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return SESSION_AVATAR_SLOTS[(h >>> 0) % SESSION_AVATAR_SLOTS.length]!;
+}
+
+/**
  * A session's avatar as the sidebar draws it: project colour (1 … AVATAR_COLORS), its letters, the icon the user chose
  * (null = the letters show) and the id that icon is stored under (a 갈래 tree's row: its root, for every member).
  */

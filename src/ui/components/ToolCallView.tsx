@@ -1,5 +1,5 @@
 import { useContext } from 'react';
-import { fileDiffsFor, relPath } from '../diff';
+import { fileDiffsFor, relPath, stepPath } from '../diff';
 import { SidePanelContext } from '../sidePanel';
 import type { ToolCallItem } from '../state';
 import { groupLabel, toolLabel } from '../toolLabel';
@@ -67,7 +67,7 @@ export function ToolCallView({ call, live = false, cwd }: { call: ToolCallItem; 
         {st.text && <span className="tool-state">{st.text}</span>}
         {open && file && (
           <button type="button" className="file-link tool-open" title={`${file} — 사이드 패널에서 열기`} onClick={(e) => { e.preventDefault(); e.stopPropagation(); open({ kind: 'file', path: file }); }}>
-            {relPath(file, cwd)}
+            {stepPath(file, cwd)}
           </button>
         )}
         <span className="tool-caret" aria-hidden="true">›</span>

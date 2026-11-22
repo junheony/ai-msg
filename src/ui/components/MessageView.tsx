@@ -52,7 +52,14 @@ function saveCode(text: string, lang: string) {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-/** Fenced code: a header strip with the language, 줄바꿈 · 저장 · copy buttons above the scrolling body. */
+/** A fence with no language (or text / txt / plain): words to read or paste, not code. */
+export const isProseFence = (lang: string) => /^(?:|text|txt|plain|plaintext)$/i.test(lang);
+
+/**
+ * Fenced code. R3 (2026-11-23): a fence with no language is prose — a draft to send, a quote — so it reads as text: the
+ * chat's own font, lines that wrap, a blue rule on its left and one copy button. Real code keeps mono, its language,
+ * 줄바꿈 · 저장 · copy, and scrolls sideways under an edge fade.
+ */
 function CodeBlock({ children }: { children?: ReactNode }) {
   const code = Array.isArray(children) ? children[0] : children;
   const cls = isValidElement<{ className?: string }>(code) ? (code.props.className ?? '') : '';
@@ -61,6 +68,14 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   const open = useContext(SidePanelContext);
   const previewable = open && (lang === 'html' || lang === 'svg' || (lang === 'xml' && /^\s*<svg[\s>]/i.test(text)));
   const [wrap, setWrap] = useCodeWrap();
+  if (isProseFence(lang)) {
+    return (
+      <div className="code-block prose-block" data-testid="prose-block">
+        <pre className="prose-text">{text}</pre>
+        <CopyButton text={text} label="복사" className="code-copy prose-copy" compact />
+      </div>
+    );
+  }
   return (
     <div className="code-block">
       <div className="code-head">
@@ -222,7 +237,8 @@ export function ActivitySteps({ items, cwd, ms = null }: { items: AssistantItem[
       <div className="activity-steps-body">
         {items.map((it, i) => (
           <div className="activity-step" key={it.toolCalls[0]?.toolUseId ?? i}>
-            {it.model && <span className="activity-source" title={it.model}>{modelLabelOf(it.model)}</span>}
+            {/* the model once, where it changes (R3: "Fable 5.1" over every step was noise) */}
+            {it.model && it.model !== items[i - 1]?.model && <span className="activity-source" title={it.model}>{modelLabelOf(it.model)}</span>}
             {it.thinking && <Thinking t={it.thinking} streaming={it.streaming} />}
             <ToolCalls calls={it.toolCalls} live={it.streaming} cwd={cwd} />
           </div>
