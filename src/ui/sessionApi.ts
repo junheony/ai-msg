@@ -1,5 +1,6 @@
 import type { EngineKind } from '../shared/models';
 import type { SessionGroup, SessionPage } from '../shared/sessionPage';
+import type { SessionEntry } from '../shared/session-types';
 
 /** Mirrors server/sessions/search.ts SearchHit (the UI bundle does not import server code). */
 export interface SearchHit {
@@ -41,6 +42,12 @@ export function fetchSessionPage(query: { group?: SessionGroup; q?: string; id?:
   const sp = new URLSearchParams();
   for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== '') sp.set(k, String(v));
   return getJson<SessionPage>(`/api/sessions/page?${sp}`, fetchFn, '세션 목록 불러오기');
+}
+
+/** Title search over every session (보관됨 included), newest first: ⌘K's 세션 beyond the slim list. */
+export async function findSessionsByTitle(q: string, limit = 30, fetchFn: typeof fetch = fetch): Promise<(SessionEntry & { project: string })[]> {
+  const page = await fetchSessionPage({ group: 'all', q, limit }, fetchFn);
+  return page.projects.flatMap((p) => p.sessions.map((s) => ({ ...s, project: p.name }))).sort((a, b) => b.lastModified - a.lastModified);
 }
 
 /** Rename (title: string, or null = back to the transcript's own title) and/or 보관; the server broadcasts the new index. */

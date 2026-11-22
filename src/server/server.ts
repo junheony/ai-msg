@@ -251,10 +251,13 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     // 세션 목록 디스크 캐시: the last scan's lists are served at once (no empty sidebar while the scan below runs); it then re-reads only what moved.
     const fromCache = await lap('세션 목록 캐시(index cache)', index.loadCache());
     console.log(`deck: 세션 목록 캐시 ${'reason' in fromCache ? `없음(${fromCache.reason}) — 처음부터 읽습니다` : `${fromCache.sessions}개를 먼저 보여 줍니다`}`);
-    const scanStart = Date.now();
-    const indexScan = lap('세션 목록(index)', holders.refresh().then(() => index.refresh({ codexInBackground: true }))).then(() => { index.regroup(); index.onChange?.(); }, (err: unknown) => console.error('deck: 세션 목록 읽기 실패', err instanceof Error ? err.message : err));
-    void indexScan;
-    void index.scanDone().then(() => console.log(`deck: 세션 목록 완성 ${Date.now() - scanStart}ms (프로세스 시작 후 ${Math.round(process.uptime() * 1000)}ms) · 메모리 최대 ${peakRssMb()}MB`));
+    // The scan starts once requests are answered (below, after the handler swap): run alongside the rest of the start it
+    // held the first answer back (cold, no cache: 13.9 s instead of ~4 s). Until it ends the lists are the cache's, or empty.
+    const startIndexScan = () => {
+      const scanStart = Date.now();
+      void lap('세션 목록(index)', holders.refresh().then(() => index.refresh({ codexInBackground: true }))).then(() => { index.regroup(); index.onChange?.(); }, (err: unknown) => console.error('deck: 세션 목록 읽기 실패', err instanceof Error ? err.message : err));
+      void index.scanDone().then(() => console.log(`deck: 세션 목록 완성 ${Date.now() - scanStart}ms (프로세스 시작 후 ${Math.round(process.uptime() * 1000)}ms) · 메모리 최대 ${peakRssMb()}MB`));
+    };
     await Promise.all([lap('상태 저장소(store)', store.load()), pins.load(), sessionIcons.load(), settings.load(), pushSubs.load(), tasks.load(), memory.load()]);
     // A pinned session never ages into 보관됨 (60일).
     index.setKeep((id) => pins.list().includes(id));
@@ -633,8 +636,9 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     const stopGrokLockWatch = grokEngineLock.onChange(() => ws.broadcast({ type: 'grok_status', grok: grokStatus() }));
     cleanup.push(stopGrokLockWatch);
     handler = realHandler;
+    startIndexScan();
 
-    console.log(`deck: 준비 완료 (세션 목록은 이어서 읽는 중이면 0개로 보임) 세션 ${index.sessions().length}개 · 계정 ${accounts.all().map((a) => `${a}${accounts.isRetired(a) ? '(retired)' : ''}${accounts.isHome(a) ? '(home)' : ''}`).join(' ')} · 보호 계정 ${cfg.protectedAccount ?? '없음'} · 사용량 ${cfg.usageMode === 'cli' ? 'cli(턴 관측)' : `usage-deck ${cfg.deckUrl}`} · claude ${claudeLabel(cfg.claudeBin)} · codex ${cfg.codexBin ?? '없음'} · agy ${cfg.geminiBin ?? '없음'} · grok ${cfg.grokBin ?? '없음'}`);
+    console.log(`deck: 준비 완료 (프로세스 시작 후 ${Math.round(process.uptime() * 1000)}ms, 세션 목록은 이어서 읽는 중이면 0개로 보임) 세션 ${index.sessions().length}개 · 계정 ${accounts.all().map((a) => `${a}${accounts.isRetired(a) ? '(retired)' : ''}${accounts.isHome(a) ? '(home)' : ''}`).join(' ')} · 보호 계정 ${cfg.protectedAccount ?? '없음'} · 사용량 ${cfg.usageMode === 'cli' ? 'cli(턴 관측)' : `usage-deck ${cfg.deckUrl}`} · claude ${claudeLabel(cfg.claudeBin)} · codex ${cfg.codexBin ?? '없음'} · agy ${cfg.geminiBin ?? '없음'} · grok ${cfg.grokBin ?? '없음'}`);
     if (cfg.cwdRoots.length > 1) console.log(`deck: 새 세션 추가 허용 경로(DECK_EXTRA_CWD_ROOTS): ${cfg.cwdRoots.slice(1).join(', ')}`);
     for (const a of addresses) console.log(`deck: http://${a}:${port}`);
     if (dnsName) console.log(`deck: https://${dnsName}/ (tailscale serve 로 띄웠을 때 — 폰 앱·알림용)`);

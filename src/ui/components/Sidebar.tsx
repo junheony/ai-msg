@@ -164,6 +164,8 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
   const [footOpen, setFootOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [archivedOpen, setArchivedOpen] = useState(false);
+  // A search shows its 보관됨 matches unfolded (they belong to the results); a press folds them for this search only.
+  const [archFoldedInSearch, setArchFoldedInSearch] = useState(false);
   const [autoOpen, setAutoOpen] = useState(false);
   // 더 보기: the next offset per folded group (undefined = not fetched yet, null = the server has no more).
   const [pageNext, setPageNext] = useState<Partial<Record<SessionGroup, number | null>>>({});
@@ -212,6 +214,8 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
   const [found, setFound] = useState<{ q: string; hits: SearchHit[]; truncated: boolean; error: string | null } | null>(null);
 
   const q = query.trim().toLowerCase();
+  useEffect(() => { setArchFoldedInSearch(false); }, [q]);
+  const archShown = q ? !archFoldedInSearch : archivedOpen;
   const match = (s: SessionEntry) => !q || s.title.toLowerCase().includes(q);
   const inView = (s: { archived?: boolean }) => !s.archived;
   const canEdit = !!(onRename || onArchive || onDelete || onOpenSplit || onTogglePin);
@@ -550,13 +554,13 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     const groups = groupsAll.filter((g) => match(g.entry));
     const ds = dsAll.filter(dMatch);
     // `all`: the open list before the search filter (session glyphs, as recentAll).
-    const listAll = archivedOpen
+    const listAll = archShown
       ? [...groupsAll.map((g): RecentItem => ({ kind: 'session', g, lastModified: g.entry.lastModified })), ...dsAll.map((d): RecentItem => ({ kind: 'desktop', d, lastModified: d.lastModified }))].sort((a, b) => b.lastModified - a.lastModified)
       : [];
     const extra = lazy && !q ? Math.max(0, listCounts!.archived - new Set(all.filter((s) => s.archived).map((s) => s.sessionId)).size) : 0;
     return { count: groups.length + ds.length + extra, extra, list: listAll.filter(itemMatch), all: listAll };
     // match / dMatch read only `q`.
-  }, [projects, desktop, q, archivedOpen, !!onArchive, lazy, listCounts]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [projects, desktop, q, archShown, !!onArchive, lazy, listCounts]); // eslint-disable-line react-hooks/exhaustive-deps
   // A 갈래 tree's chosen icon is stored under its entry (the root): every row and head of the tree reads and sets that one.
   const treeOf = new Map<string, BranchGroup<SessionEntry>>();
   for (const g of groupBranches([...byId.values()], links)) for (const m of g.members) treeOf.set(m, g);
@@ -594,7 +598,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     <button type="button" className="more-btn" disabled={paging === group} onClick={() => loadPage(group)}>{paging === group ? '불러오는 중…' : `더 보기 (${left}개 남음)`}</button>
   );
   // A full-text hit in an archived session shows once 보관됨 is open (as its row does).
-  const hitsShown = (found && found.q === fullQ ? found.hits : []).filter((h) => { const s = byId.get(h.sessionId); return !s || !s.archived || archivedOpen; });
+  const hitsShown = (found && found.q === fullQ ? found.hits : []).filter((h) => { const s = byId.get(h.sessionId); return !s || !s.archived || archShown; });
   const searching = fullOn && found?.q !== fullQ;
   const menuItems: SidebarMenuItem[] = footMenu ?? (onOpenSettings ? [{ label: '설정', hint: `${isMacPlatform() ? '⌘' : 'Ctrl+'},`, run: onOpenSettings }] : []);
   const mod = isMacPlatform() ? '⌘' : 'Ctrl+';
@@ -678,16 +682,16 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
         </section>
       )}
       {onArchive && (!q || archived.count > 0) && (
-        <section className={`project archived-group ${archivedOpen ? '' : 'collapsed'}`} data-testid="archived-group">
-          <button type="button" className="archived-row" aria-expanded={archivedOpen} aria-label={`보관됨 ${archived.count}`} onClick={() => { if (!archivedOpen && archived.extra > 0 && pageNext.archived === undefined) loadPage('archived'); setArchivedOpen((o) => !o); }}>
+        <section className={`project archived-group ${archShown ? '' : 'collapsed'}`} data-testid="archived-group">
+          <button type="button" className="archived-row" aria-expanded={archShown} aria-label={`보관됨 ${archived.count}`} onClick={() => { if (q) { setArchFoldedInSearch((f) => !f); return; } if (!archivedOpen && archived.extra > 0 && pageNext.archived === undefined) loadPage('archived'); setArchivedOpen((o) => !o); }}>
             <Chevron />
             <span className="project-name">보관됨</span>
             <span className="archived-count">{archived.count}</span>
           </button>
-          {archivedOpen && (archived.list.length === 0
+          {archShown && (archived.list.length === 0
             ? archived.extra === 0 && <div className="muted sidebar-empty">보관된 세션이 없습니다.</div>
             : <ul>{archived.list.map((t) => (t.kind === 'session' ? row(t.g.entry, 'archived', t.g) : desktopRow(t.d, 'archived')))}</ul>)}
-          {archivedOpen && moreRow('archived', archived.extra)}
+          {archShown && moreRow('archived', archived.extra)}
         </section>
       )}
       {fullOn && (searching || hitsShown.length > 0 || found?.error) && (

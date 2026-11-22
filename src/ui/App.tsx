@@ -15,7 +15,7 @@ import { Toasts, type ToastItem } from './components/Toasts';
 import { SplitIcon } from './components/icons';
 import { postPin, postPinOrder, postSessionIcon } from './pins';
 import { findHitElement } from './scrollToHit';
-import { fetchSessionPage, postSessionMeta, restoreSession, searchTranscripts, trashSession, type SearchHit } from './sessionApi';
+import { fetchSessionPage, findSessionsByTitle, postSessionMeta, restoreSession, searchTranscripts, trashSession, type SearchHit } from './sessionApi';
 import { Pane, sendFromPane, TOGGLE_SIDE_EVENT, useQueueRunner } from './components/Pane';
 import { Sidebar } from './components/Sidebar';
 import { UsageStrip } from './components/UsageStrip';
@@ -568,6 +568,8 @@ export function App() {
     return () => sw.removeEventListener('message', onMsg);
   }, []);
   const onSessionsLoaded = useCallback((projects: ProjectEntry[]) => dispatch({ type: 'sessions_loaded', projects }), []);
+  /** ⌘K 세션: the server's title search over every session (the list here is the slim one). */
+  const paletteFind = useCallback((q: string): Promise<PaletteSession[]> => findSessionsByTitle(q).then((list) => list.map((s) => ({ sessionId: s.sessionId, title: s.title, cwd: s.cwd, project: s.project, lastModified: s.lastModified, engine: engineOf(s), ...(s.archived ? { archived: true } : {}) }))), []);
   // A session not in the index yet (a new session's first turn) waits for the next index, at most OPEN_REQUEST_WAIT_MS.
   const openMiss = useRef<{ id: string; projects: AppState['projects']; timer: ReturnType<typeof setTimeout> } | null>(null);
   useEffect(() => {
@@ -1491,7 +1493,7 @@ export function App() {
       {paletteOpen && <CommandPalette sessions={paletteSessions} actions={actions} onClose={closePalette} onOpenSession={(s) => openById.current(s.sessionId) || openIn(active.id, s.sessionId, s.cwd, s.title)}
         onOpenSessionSplit={(s) => openSplit(s.sessionId, s.cwd, s.title)}
         onOpenSessionFloat={phone ? undefined : (s) => { const before = latest.current.panes.length; openSplit(s.sessionId, s.cwd, s.title); if (latest.current.panes.length > before) floatPane(latest.current.activePaneId); }}
-        onOpenHit={openHit} searchFn={searchTranscripts} />}
+        onOpenHit={openHit} searchFn={searchTranscripts} findSessions={paletteFind} />}
       {helpOpen && <ShortcutHelp mac={MAC} onClose={closeHelp} />}
       <FastConsentSheet />
       {layouts && <LayoutsDialog layouts={layouts.list} error={layouts.error} onClose={() => setLayouts(null)} onSave={saveCurrentLayout} onLoad={loadLayout} onDelete={(name) => setLayouts({ list: deleteLayout(name), error: null })} />}

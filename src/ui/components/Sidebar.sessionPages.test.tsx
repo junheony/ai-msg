@@ -73,6 +73,19 @@ describe('Sidebar on a slim list (보관됨 / 자동 실행 pages, 세션 검색
     fireEvent.change(screen.getByLabelText('세션 검색'), { target: { value: '분기' } });
     await waitFor(() => expect(within(screen.getByTestId('archived-group')).getByRole('button', { name: '보관됨 1' })).toBeTruthy());
     expect(fetchFn).toHaveBeenCalledTimes(1);
+    // The match is shown unfolded, marked as archived (60일 지남), without pressing 보관됨.
+    const group = screen.getByTestId('archived-group');
+    expect(within(group).getByRole('button', { name: '보관됨 1' }).getAttribute('aria-expanded')).toBe('true');
+    expect(group.querySelectorAll('li')).toHaveLength(1);
+    expect(group.textContent).toContain('지난 분기 정리');
+    expect(group.textContent).toContain('60일 지남');
+    // A press folds it for this search; clearing the search leaves 보관됨 folded as before (the default list hides it).
+    fireEvent.click(within(group).getByRole('button', { name: '보관됨 1' }));
+    expect(group.querySelectorAll('li')).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText('세션 검색'), { target: { value: '' } });
+    const after = screen.getByTestId('archived-group');
+    expect(within(after).getByRole('button', { name: /^보관됨/ }).getAttribute('aria-expanded')).toBe('false');
+    expect(after.querySelectorAll('li')).toHaveLength(0);
   });
 
   it('자동 실행 counts the server total and pages in on open', async () => {
