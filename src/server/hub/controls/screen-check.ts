@@ -15,6 +15,17 @@ export const VIEWPORTS = [{ name: '1440', width: 1440, height: 900 }, { name: '1
 /** The first run plus two fix rounds. */
 export const MAX_FIX_ROUNDS = 2;
 export const RESULT_FILE = 'screen-check.json';
+/** A live hub answers 5xx / drops its websocket now and then; that is not the page's fault, so such a load is measured again (never a real overlap or overflow). */
+export const MAX_LOAD_TRIES = 3;
+/** Settling: the visible text length must stay the same for SETTLE_STABLE polls in a row, but never wait longer than SETTLE_MAX_MS (streaming screens never stop). */
+export const SETTLE_POLL_MS = 300;
+export const SETTLE_STABLE = 3;
+export const SETTLE_MAX_MS = 6_000;
+const TRANSIENT_RE = /^서버 오류 5\d\d$|^불러오기 실패|WebSocket connection|handshake|Failed to load resource: the server responded with a status of 5\d\d|ERR_(CONNECTION|EMPTY_RESPONSE|NETWORK|TIMED_OUT)/i;
+/** True when the page loaded with errors and every one of them looks like a hiccup of the server behind it. */
+export const onlyTransientErrors = (errors: readonly string[]): boolean => errors.length > 0 && errors.every((e) => TRANSIENT_RE.test(e));
+/** True when the last SETTLE_STABLE text lengths are all the same. */
+export const isSettled = (lengths: readonly number[]): boolean => lengths.length >= SETTLE_STABLE && lengths.slice(-SETTLE_STABLE).every((n) => n === lengths[lengths.length - 1]);
 
 export interface PageSnapshot {
   innerWidth: number;

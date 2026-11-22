@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { COLLECT_LINES, COLLECT_PAGE, judgeSnapshot, nextRound, RESULT_FILE, summarize, VIEWPORTS, type PageSnapshot, type ScreenCheck } from '../src/server/hub/controls/screen-check';
+import { COLLECT_LINES, COLLECT_PAGE, isSettled, judgeSnapshot, MAX_LOAD_TRIES, nextRound, onlyTransientErrors, RESULT_FILE, SETTLE_MAX_MS, SETTLE_POLL_MS, summarize, VIEWPORTS, type PageSnapshot, type ScreenCheck } from '../src/server/hub/controls/screen-check';
 
 const args = process.argv.slice(2);
 const val = (k: string): string[] => args.flatMap((a, i) => (a === `--${k}` && args[i + 1] ? [args[i + 1]!] : []));
@@ -49,15 +49,24 @@ try {
       const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 1 });
       if (cookie.includes('=')) { const [name, ...rest] = cookie.split('='); await ctx.addCookies([{ name: name!, value: rest.join('='), url: u.origin }]); }
       const page = await ctx.newPage();
-      const errors: string[] = [];
+      let errors: string[] = [];
       page.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error') errors.push(m.text()); });
       page.on('pageerror', (e: Error) => errors.push(e.message));
       page.on('response', (r: { status(): number; url(): string }) => { if (r.status() >= 500 && r.url().startsWith(u.origin)) errors.push(`서버 오류 ${r.status()}`); });
-      await page.goto(url, { waitUntil: 'load', timeout: 45_000 }).catch((e: Error) => errors.push(`불러오기 실패: ${e.message.split('\n')[0]}`));
-      await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {});
-      await page.waitForTimeout(600);
-      const lines = await page.evaluate(COLLECT_LINES).catch(() => []) as PageSnapshot['lines'];
-      const snap = { ...(await page.evaluate(COLLECT_PAGE) as Omit<PageSnapshot, 'errors'>), errors, lines } as PageSnapshot;
+      let snap = {} as PageSnapshot;
+      let tries = 0;
+      do {
+        tries++;
+        errors = [];
+        await page.goto(url, { waitUntil: 'load', timeout: 45_000 }).catch((e: Error) => errors.push(`불러오기 실패: ${e.message.split('\n')[0]}`));
+        await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {});
+        const lens: number[] = [];
+        for (let t = 0; t <= SETTLE_MAX_MS && !isSettled(lens); t += SETTLE_POLL_MS) { await page.waitForTimeout(SETTLE_POLL_MS); lens.push(await page.evaluate(() => document.body.innerText.length).catch(() => 0) as number); }
+        const lines = await page.evaluate(COLLECT_LINES).catch(() => []) as PageSnapshot['lines'];
+        snap = { ...(await page.evaluate(COLLECT_PAGE) as Omit<PageSnapshot, 'errors'>), errors: [...errors], lines } as PageSnapshot;
+        if (onlyTransientErrors(errors) && tries < MAX_LOAD_TRIES) await page.waitForTimeout(3_000 * tries);
+      } while (onlyTransientErrors(errors) && tries < MAX_LOAD_TRIES);
+      if (tries > 1) console.log(`  ${vp.name}: 서버가 일시적으로 오류를 내서 ${tries}번 불러왔어요${onlyTransientErrors(errors) ? ' (끝까지 서버 오류 — 화면 문제가 아니라 허브 상태)' : ''}`);
       const name = `${tag ? `${tag}-` : ''}${urls.length > 1 ? `p${n + 1}-` : ''}${vp.name}.png`;
       await page.screenshot({ path: path.join(out, name), fullPage: true });
       pages.push({ page: urls.length > 1 ? `화면 ${n + 1}` : '', viewport: vp.name, shot: name, issues: judgeSnapshot(snap, vp.name, { noLiveSocket }) });
