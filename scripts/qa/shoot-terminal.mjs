@@ -59,7 +59,7 @@ try { await fetch(`http://127.0.0.1:${RDP}/json/version`, { signal: AbortSignal.
 const VERBOSE = false; // Never print proxy data from real transcripts.
 const errors = [];
 const SETTLE = Number(process.env.SETTLE_MS || 2500);
-const SIZES = { desktop: { width: 1440, height: 900, scale: 1, mobile: false }, mobile: { width: 390, height: 844, scale: 1, mobile: true }, duo: { width: 382, height: 678, scale: 3, mobile: true }, w360: { width: 360, height: 780, scale: 2, mobile: true }, w390: { width: 390, height: 844, scale: 2, mobile: true }, w760: { width: 760, height: 900, scale: 1, mobile: false }, w980: { width: 980, height: 800, scale: 2, mobile: false }, w1920: { width: 1920, height: 1080, scale: 1, mobile: false } };
+const SIZES = { desktop: { width: 1440, height: 900, scale: 1, mobile: false }, mobile: { width: 390, height: 844, scale: 1, mobile: true }, duo: { width: 382, height: 678, scale: 3, mobile: true }, w360: { width: 360, height: 780, scale: 2, mobile: true }, w390: { width: 390, height: 844, scale: 2, mobile: true }, w1060: { width: 1060, height: 900, scale: 1, mobile: false }, w760: { width: 760, height: 900, scale: 1, mobile: false }, w980: { width: 980, height: 800, scale: 2, mobile: false }, w1920: { width: 1920, height: 1080, scale: 1, mobile: false } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
@@ -222,6 +222,7 @@ for (const sizeName of SIZES_SEL) {
   const shots = [];
   const capture = async (name, scope = 'transcript') => {
     await sleep(350);
+    if (process.env.FOCUS && name === 'list') { await evaluate(`document.querySelector(${JSON.stringify(process.env.FOCUS)})?.scrollIntoView({block:'center'}); true`); await sleep(150); }
     const metrics = await evaluate(inspect);
     const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
     if (!shot.result?.data) throw new Error('Screenshot failed');
@@ -300,8 +301,8 @@ for (const sizeName of SIZES_SEL) {
   interactions.usageClosed = await evaluate(`!document.querySelector('.usage-sheet,.usage-strip-pop')&&document.querySelector('button.menu[aria-label="메뉴"]')?.getAttribute('aria-expanded')!=='true'`);
   interactions.expandStep = await evaluate(`(() => { const e=document.querySelector('details.activity-steps,details.tool-group'); if(!e) return null; e.querySelector('summary')?.click(); const opened=e.open; e.querySelector('summary')?.click(); return opened && !e.open; })()`);
   if (process.env.EVAL) interactions.extra = await evaluate(process.env.EVAL);
+  await evaluate(`window.__qaUser?.scrollIntoView({block:'start'}); true`); await capture('list');
   if (size.mobile) { await evaluate(`document.querySelector('button.menu[aria-label="메뉴"]')?.click(); true`); await capture('drawer'); }
-  else { await evaluate(`window.__qaUser?.scrollIntoView({block:'start'}); true`); await capture('list'); }
   if (process.env.LAYOUT_CHECKS) {
     const layout = await evaluate(`(async () => {
       const drawerButton=document.querySelector('button.menu[aria-expanded=\"true\"]'); if(drawerButton)drawerButton.click();

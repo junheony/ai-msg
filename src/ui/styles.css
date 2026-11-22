@@ -1437,6 +1437,7 @@ button.hl-row-main:hover { background: var(--hover); }
 .msg-versions { display: flex; justify-content: flex-end; align-items: center; gap: 2px; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .msg-versions .msg-act:disabled { opacity: .35; cursor: default; }
 .tool-pre { position: relative; }
+.tool-pre > pre { padding-right: 40px; }
 .tool-pre .msg-act { position: absolute; top: 4px; right: 4px; background: var(--code-bg); opacity: 0; }
 .tool-pre:hover .msg-act, .tool-pre .msg-act:focus-visible, .tool-pre .msg-act.ok { opacity: 1; }
 .tool-pre .msg-act-said { display: none; }
@@ -1613,7 +1614,7 @@ button.hl-row-main:hover { background: var(--hover); }
 .sidebar-foot { display: flex; align-items: center; gap: 4px; }
 /* Thinking disclosure (collapsed above the reply). */
 .thinking, .thinking-line { margin: 0 0 10px; font-size: var(--fs-sm); color: var(--muted); }
-.thinking > summary { cursor: pointer; user-select: none; width: fit-content; }
+.thinking > summary { cursor: pointer; user-select: none; width: fit-content; max-width: 100%; }
 .thinking > summary:hover { color: var(--fg); }
 .thinking[open] > summary { margin-bottom: 6px; }
 .thinking-body { padding-left: 12px; border-left: 2px solid var(--line); color: var(--muted); font-size: var(--fs-sm); }
