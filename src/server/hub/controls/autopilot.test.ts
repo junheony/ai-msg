@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { ApprovalItem, ApprovalsService } from './approvals';
 import { readMarks } from './autopilot-marks';
 import { holdMark, readHold, releaseHold } from './autopilot-hold';
-import { AP_DAILY_CAP, chainBase, waitsOnLiveProcess, classify, createAutopilot, fixRoots, loopMetrics, ownerWait, parseTestFailures, pidfileOwns, plainTitle, recentBranchFix, supersededBy, testFailureWhy, triage, type Sh } from './autopilot';
+import { AP_DAILY_CAP, AP_DEAD_DAILY, capReason, deadCause, deadRun, deadToday, repairReserve, stagesView, tallyStages, chainBase, waitsOnLiveProcess, classify, createAutopilot, fixRoots, loopMetrics, ownerWait, parseTestFailures, pidfileOwns, plainTitle, recentBranchFix, supersededBy, testFailureWhy, triage, type Sh } from './autopilot';
 import { shasIn, tidyVerdicts, topicOf, type TidyFacts } from './approvals-tidy';
 import { createJobs, type JobsService, type ProcInfo, type RunItem } from './jobs';
 import { kstDay } from './loop';
@@ -70,20 +70,20 @@ describe('autopilot rules', () => {
 
 /* ───────── one tick against fakes ───────── */
 
-async function setup(runs: RunItem[], o: { pending?: Partial<ApprovalItem>[]; decided?: Partial<ApprovalItem>[]; sh?: (argv: string[]) => Sh; proc?: (pid: number) => ProcInfo | null; ports?: Map<number, number[]>; startMs?: number; reports?: Record<string, string>; state?: object; free?: number | null } = {}) {
+async function setup(runs: RunItem[], o: { pending?: Partial<ApprovalItem>[]; decided?: Partial<ApprovalItem>[]; sh?: (argv: string[]) => Sh; proc?: (pid: number) => ProcInfo | null; ports?: Map<number, number[]>; startMs?: number; reports?: Record<string, string>; state?: object; free?: number | null; pick?: (x?: { exclude?: string[] }) => Promise<{ account: string | null; weeklyPct: number | null; ok: boolean }> } = {}) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'ap-'));
   const root = path.join(home, '.msg');
   for (const r of runs) if (r.root === 'jobs') await fs.mkdir(path.join(home, 'jobs', r.name), { recursive: true });
   const killed: number[] = [];
   const created: { brief: string; cwd?: string; title?: string }[] = [];
-  const reruns: { id: string; note?: string; model?: string }[] = [];
+  const reruns: { id: string; note?: string; model?: string; exclude?: string[] }[] = [];
   const decided: string[] = [];
   const closed: string[] = [];
   const requested: string[] = [];
   const jobs = {
     list: async () => runs,
     read: async (id: string, what: string) => ({ text: what === 'brief' ? '# 작업\n할 일' : o.reports?.[id] ?? '', truncated: false }),
-    rerun: async (id: string, _e: string, x: { note?: string; model?: string } = {}) => { reruns.push({ id, ...x }); return { run: run({ id: `jobs:${id.slice(5)}-r`, alive: true }), jobDir: `~/jobs/${id.slice(5)}-r` }; },
+    rerun: async (id: string, _e: string, x: { note?: string; model?: string; exclude?: string[] } = {}) => { reruns.push({ id, ...x }); return { run: run({ id: `jobs:${id.slice(5)}-r`, alive: true }), jobDir: `~/jobs/${id.slice(5)}-r` }; },
     create: async (x: { brief: string; cwd?: string; title?: string }) => { created.push(x); return { run: run({ id: `jobs:fix-${created.length}`, alive: true }), jobDir: `~/jobs/fix-${created.length}` }; },
   } as unknown as JobsService;
   const approvals = {
@@ -98,7 +98,7 @@ async function setup(runs: RunItem[], o: { pending?: Partial<ApprovalItem>[]; de
     listening: async () => o.ports ?? new Map(), kill: (pid) => { killed.push(pid); },
     sh: async (argv) => (o.sh ? o.sh(argv) : { code: 1, out: '' }), claudeCount: async () => 2,
     mergeFact: async () => null, selfPid: 1, parentPid: 1, wikiDir: path.join(home, 'wiki'),
-    ...(o.free !== undefined ? { pick: async () => ({ account: 'c', weeklyPct: 75, ok: true, freeWeeklyPct: o.free }) } : {}),
+    ...(o.pick ? { pick: o.pick } : o.free !== undefined ? { pick: async () => ({ account: 'c', weeklyPct: 75, ok: true, freeWeeklyPct: o.free }) } : {}),
   });
   if (o.state) { await fs.mkdir(path.join(root, 'autopilot'), { recursive: true }); await fs.writeFile(path.join(root, 'autopilot', 'state.json'), JSON.stringify(o.state)); }
   return { home, root, ap, killed, created, reruns, decided, closed, requested };
@@ -848,5 +848,87 @@ describe('waitsOnLiveProcess (x-1116 chain, 2026-11-16)', () => {
   it('a report that waits on the owner is never held back', async () => {
     expect(await waitsOnLiveProcess('STATUS: BLOCKED — 오너: 실거래 켜기 승인 필요 (PID 4242 대기 중)', async () => true)).toBeNull();
     expect(await waitsOnLiveProcess('PID 4242 가 끝나면 머지', async () => true)).toBeNull();
+  });
+});
+
+/* ───────── dead runs: ended with no report ───────── */
+
+describe('dead runs', () => {
+  const dead = (o: Partial<RunItem> = {}) => run({ id: 'jobs:d', name: 'd', path: '~/jobs/d', status: null as unknown as string, statusKind: 'none', hasReport: false, account: 'a', endedAt: iso(NOW - 60 * MIN), movedAt: iso(NOW - 60 * MIN), ...o });
+
+  it('reads the cause from the log tail', () => {
+    expect(deadCause('... Claude usage limit reached|1700000000')).toBe('limit');
+    expect(deadCause('Error: command timed out after 3600s')).toBe('timeout');
+    expect(deadCause('API Error: 401 unauthorized')).toBe('auth');
+    expect(deadCause('')).toBe('unknown');
+  });
+
+  it('counts only MSG jobs of its own, 20 min to 36 h after they ended', () => {
+    expect(deadRun(dead(), NOW)).toBe(true);
+    expect(deadRun(dead({ endedAt: iso(NOW - 5 * MIN) }), NOW)).toBe(false);
+    expect(deadRun(dead({ endedAt: iso(NOW - 40 * 60 * MIN) }), NOW)).toBe(false);
+    expect(deadRun(dead({ launchedByMsg: false }), NOW)).toBe(false);
+    expect(deadRun(dead({ loop: { kind: 'x' } as unknown as RunItem['loop'] }), NOW)).toBe(false);
+    expect(deadRun(dead({ hasReport: true, statusKind: 'done' }), NOW)).toBe(false);
+    expect(deadRun(dead({ alive: true }), NOW)).toBe(false);
+  });
+
+  it('keeps a repair reserve that new work cannot spend', () => {
+    expect(repairReserve(12)).toBe(4);
+    expect(repairReserve(24)).toBe(6);
+    expect(capReason('new', 7, 12)).toBeNull();
+    expect(capReason('new', 8, 12)).toMatch(/수리·재시도 몫/);
+    expect(capReason('repair', 11, 12)).toBeNull();
+    expect(capReason('repair', 12, 12)).toMatch(/다 씀/);
+    expect(deadToday({ x: { cause: 'limit', runs: [], retriedAt: iso(NOW), at: iso(NOW) }, y: { cause: 'limit', runs: [], retriedAt: iso(NOW - 3 * 86400_000), at: iso(NOW) } }, kstDay(NOW))).toBe(1);
+  });
+
+  it('retries once on another account, excluding the one that failed', async () => {
+    const asked: (string[] | undefined)[] = [];
+    const s = await setup([dead()], { reports: { 'jobs:d': 'usage limit reached' }, pick: async (x) => { asked.push(x?.exclude); return { account: 'b', weeklyPct: 20, ok: true }; } });
+    const acts = await s.ap.tick();
+    expect(s.reruns).toHaveLength(1);
+    expect(s.reruns[0]).toMatchObject({ id: 'jobs:d', exclude: ['a'] });
+    expect(s.reruns[0]!.note).toMatch(/RETRY/);
+    expect(asked).toContainEqual(['a']);
+    expect(acts.find((a) => a.item === 'jobs:d')).toMatchObject({ ok: true });
+    const st = JSON.parse(await fs.readFile(path.join(s.root, 'autopilot', 'state.json'), 'utf8'));
+    expect(st.dead['jobs:d']).toMatchObject({ cause: 'limit', retry: 'jobs:d-r' });
+    const stages = JSON.parse(await fs.readFile(path.join(s.root, 'autopilot', 'stages.json'), 'utf8'));
+    expect(stages.stages.dead.ok).toBe(1);
+    expect(stages.dead.retriedToday).toBe(1);
+    // the next tick does not retry the same run again
+    await s.ap.tick();
+    expect(s.reruns).toHaveLength(1);
+  });
+
+  it('files one 확인 필요 card when the retry died too, and never a third run', async () => {
+    const retry = dead({ id: 'jobs:d-r', name: 'd-r', path: '~/jobs/d-r', account: 'b' });
+    const state = { day: kstDay(NOW), dispatches: 1, chains: {}, resumeOf: { 'jobs:d-r': 'jobs:d' }, fixes: {}, ship: {}, events: [], seen: {}, filed: {}, resumed: {}, killed: {}, dead: { 'jobs:d': { cause: 'limit', runs: ['jobs:d'], retriedAt: iso(NOW - 2 * 60 * MIN), retry: 'jobs:d-r', at: iso(NOW - 2 * 60 * MIN) } } };
+    const s = await setup([dead({ endedAt: iso(NOW - 3 * 60 * MIN) }), retry], { state, pick: async () => ({ account: 'a', weeklyPct: 20, ok: true }) });
+    await s.ap.tick();
+    expect(s.reruns).toHaveLength(0);
+    expect(s.requested.filter((t) => /^확인 필요/.test(t))).toHaveLength(1);
+    await s.ap.tick();
+    expect(s.requested.filter((t) => /^확인 필요/.test(t))).toHaveLength(1);
+  });
+
+  it('waits when the other account is near its weekly limit, or the day’s retries are used', async () => {
+    const s = await setup([dead()], { pick: async () => ({ account: 'b', weeklyPct: 91, ok: true }) });
+    const acts = await s.ap.tick();
+    expect(s.reruns).toHaveLength(0);
+    expect(acts.find((a) => a.item === 'jobs:d')!.result).toMatch(/주간 91%/);
+    const used = Object.fromEntries(Array.from({ length: AP_DEAD_DAILY }, (_, i) => [`jobs:o${i}`, { cause: 'limit', runs: [`jobs:o${i}`], retriedAt: iso(NOW - MIN), retry: `jobs:o${i}-r`, at: iso(NOW - MIN) }]));
+    const s2 = await setup([dead()], { state: { day: kstDay(NOW), dispatches: 0, chains: {}, resumeOf: {}, fixes: {}, ship: {}, events: [], seen: {}, filed: {}, resumed: {}, killed: {}, dead: used }, pick: async () => ({ account: 'b', weeklyPct: 10, ok: true }) });
+    const acts2 = await s2.ap.tick();
+    expect(s2.reruns).toHaveLength(0);
+    expect(acts2.find((a) => a.item === 'jobs:d')!.result).toMatch(/오늘 재시도/);
+  });
+
+  it('tallies the day by stage', () => {
+    const t = tallyStages({ dead: { ok: 1, held: 0 } }, [{ item: 'x', cls: 'other', act: '보고 없이 끝남 → 재시도', result: '', ok: true }, { item: 'y', cls: 'stalled', act: '종료 후 재개', result: '미룸', ok: false }]);
+    expect(t).toEqual({ dead: { ok: 2, held: 0 }, stalled: { ok: 0, held: 1 } });
+    const v = stagesView({ day: kstDay(NOW), dispatches: 3, stages: t } as never, 12, iso(NOW));
+    expect(v).toMatchObject({ cap: 12, reserve: 4, dispatches: 3, dead: { retriedToday: 0 } });
   });
 });

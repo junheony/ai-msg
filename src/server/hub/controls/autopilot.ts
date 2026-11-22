@@ -60,6 +60,12 @@ export const BLOCKED_DAYS = 3;
 /** A pid file's process must have started this close to the file's write (the job wrote it when it started it). */
 export const PIDFILE_BEFORE_MS = 15 * 60_000;
 export const PIDFILE_AFTER_MS = 60_000;
+/** A run that ended with no report: retried once (another Claude account) after this quiet, never past this age. */
+export const DEAD_GRACE_MS = 20 * 60_000;
+export const DEAD_MAX_AGE_MS = 36 * 3600_000;
+/** At most this many dead-run retries a day, and none while the account it would run on is past this weekly use (%). */
+export const AP_DEAD_DAILY = 4;
+export const DEAD_WEEKLY_MAX = 85;
 
 export interface ShipEvent { at: string; branch: string; head: string; result: 'merged' | 'blocked'; why: string }
 
@@ -102,7 +108,13 @@ export interface ApState {
   cap?: number;
   /** 자동 승인: card id → the job that carries it out (none when its blocked job resumes it), once each; `done` once its result is on the card. */
   auto?: Record<string, { run?: string; at: string; done?: boolean }>;
+  /** Dead runs (ended, no report) by their chain's first run id: the one retry and, if that died too, the 확인 필요 card. */
+  dead?: Record<string, DeadRecord>;
+  /** Today's (KST) results by stage: what stages.json shows. */
+  stages?: Record<string, { ok: number; held: number }>;
 }
+
+export interface DeadRecord { cause: DeadCause; runs: string[]; retriedAt?: string; retry?: string; account?: string; card?: string; at: string }
 
 const emptyState = (day: string): ApState => ({ day, dispatches: 0, chains: {}, resumeOf: {}, fixes: {}, ship: {}, events: [], seen: {}, filed: {}, resumed: {}, killed: {} });
 
@@ -131,6 +143,43 @@ export function classify(r: RunItem, now: number): ApClass {
   if (r.statusKind === 'blocked' || r.statusKind === 'partial') return 'blocked';
   if (r.statusKind === 'done') return 'done';
   return 'other';
+}
+
+/** Why a run ended with no report, from its run.log tail: a usage limit, a timeout, a login problem, or unknown. */
+export type DeadCause = 'limit' | 'timeout' | 'auth' | 'unknown';
+export function deadCause(log: string): DeadCause {
+  const t = log.slice(-6000);
+  if (/usage limit|rate[\s_-]?limit|limit reached|hit your limit|429|overloaded|quota|한도/i.test(t)) return 'limit';
+  if (/timed? ?out|timeout|ETIMEDOUT|SIGTERM|killed|시간 초과/i.test(t)) return 'timeout';
+  if (/401|unauthori[sz]ed|invalid api key|oauth|log ?in|credentials?|인증/i.test(t)) return 'auth';
+  return 'unknown';
+}
+export const DEAD_CAUSE_LABEL: Record<DeadCause, string> = { limit: '사용 한도', timeout: '시간 초과·종료 신호', auth: '로그인·인증', unknown: '원인 미상' };
+
+/** An MSG-launched job (not the loop's: msg-loop settles its own) that ended with no report, 20 min to 36 h ago. */
+export function deadRun(r: RunItem, now: number): boolean {
+  if (r.root !== 'jobs' || !r.launchedByMsg || r.loop || r.locked || r.alive || r.working || r.hasReport || r.statusKind !== 'none') return false;
+  const end = Date.parse(r.endedAt ?? r.movedAt ?? r.updatedAt);
+  return Number.isFinite(end) && now - end >= DEAD_GRACE_MS && now - end <= DEAD_MAX_AGE_MS;
+}
+
+/** Launches kept for repairs (stalled/dead resumes, fix jobs): new work (자동 처리 of approved cards) stops this short of the cap. */
+export const repairReserve = (cap: number) => Math.max(4, Math.floor(cap / 4));
+export function capReason(kind: 'new' | 'repair', dispatches: number, cap: number): string | null {
+  if (dispatches >= cap) return `하루 한도 ${cap}회 다 씀`;
+  if (kind === 'new' && dispatches >= cap - repairReserve(cap)) return `하루 한도 ${cap}회 중 ${repairReserve(cap)}회는 수리·재시도 몫`;
+  return null;
+}
+
+/** Retried dead runs today (KST day `day`). */
+export const deadToday = (dead: Record<string, DeadRecord> | undefined, day: string) => Object.values(dead ?? {}).filter((x) => x.retriedAt && kstDay(Date.parse(x.retriedAt)) === day).length;
+
+export function deadNote(o: { run: RunItem; cause: DeadCause; account: string | null; at: string }): string {
+  return [
+    '## RETRY (msg-autopilot)',
+    `이전 실행 \`${o.run.path}\` 이 보고(REPORT.md) 없이 끝났습니다 (원인 추정: ${DEAD_CAUSE_LABEL[o.cause]}${o.account ? ` · 계정 ${o.account}` : ''}). 다른 계정으로 한 번만 다시 시도합니다 (${o.at.slice(0, 16).replace('T', ' ')} UTC).`,
+    '그 폴더의 run.log·PROGRESS.md·작업 파일을 먼저 읽고, 이미 끝난 단계는 다시 하지 말고 남은 단계부터 이어서 하세요. 끝나면 REPORT.md 를 꼭 쓰세요.',
+  ].join('\n');
 }
 
 /** The owner's: money, keys, live trading, deletion, public release, an account or a call only they can make. */
@@ -288,6 +337,26 @@ export function loopMetrics(st: { events: ShipEvent[]; fixes: ApState['fixes'] }
   };
 }
 
+/** The stage of an action: leftover, stalled, dead (retry/확인 필요), approval, ship, blocked, other. */
+export function stageOf(a: ApAction): string {
+  if (/보고 없이|확인 필요 카드/.test(a.act)) return 'dead';
+  if (a.cls === 'done-unshipped' || /머지|출하|ship/i.test(a.act)) return 'ship';
+  return a.cls === 'other' || a.cls === 'locked' || a.cls === 'running' || a.cls === 'done' ? 'other' : a.cls;
+}
+export function tallyStages(prev: Record<string, { ok: number; held: number }>, acts: ApAction[]): Record<string, { ok: number; held: number }> {
+  const out: Record<string, { ok: number; held: number }> = Object.fromEntries(Object.entries(prev).map(([k, v]) => [k, { ...v }]));
+  for (const a of acts) { const s = (out[stageOf(a)] ??= { ok: 0, held: 0 }); if (a.ok) s.ok++; else s.held++; }
+  return out;
+}
+export function stagesView(st: ApState, cap: number, at: string) {
+  const dead = Object.entries(st.dead ?? {});
+  return {
+    at, day: st.day, cap, reserve: repairReserve(cap), dispatches: st.dispatches,
+    stages: st.stages ?? {},
+    dead: { retriedToday: deadToday(st.dead, st.day), dailyMax: AP_DEAD_DAILY, open: dead.filter(([, v]) => v.retry && !v.card).map(([k, v]) => ({ chain: k, retry: v.retry, cause: v.cause })), cards: dead.filter(([, v]) => v.card).map(([k, v]) => ({ chain: k, card: v.card })) },
+  };
+}
+
 /* ───────── the service ───────── */
 
 export interface Sh { code: number; out: string }
@@ -329,7 +398,7 @@ export interface AutopilotDeps {
   /** Facts for the 정하실 일 tidy (approvals-tidy.ts): default is git on this box. */
   tidyFacts?: { merged?: TidyFacts['merged']; commits?: TidyFacts['commits'] };
   /** claude-pick's view of the accounts (loop-live.ts livePickVerbose): the day's cap grows with their room. */
-  pick?: () => Promise<Pick>;
+  pick?: (o?: { exclude?: string[] }) => Promise<Pick>;
 }
 
 /** The kill switch: `~/.msg-autopilot.stop` exists (the 자가 개선 루프 treats it as a second KILL). */
@@ -337,7 +406,7 @@ export const autopilotStopped = (home: string): Promise<boolean> => fs.access(pa
 
 export function autopilotPaths(home: string, root: string) {
   const dir = path.join(root, 'autopilot');
-  return { dir, state: path.join(dir, 'state.json'), metrics: path.join(dir, 'metrics.json'), lock: path.join(dir, 'lock'), log: path.join(dir, 'ticks.jsonl'), stop: path.join(home, '.msg-autopilot.stop'), activity: path.join(root, 'activity', 'msg-autopilot.jsonl'), wiki: path.join(home, 'wiki', 'log', 'autopilot') };
+  return { dir, state: path.join(dir, 'state.json'), metrics: path.join(dir, 'metrics.json'), stages: path.join(dir, 'stages.json'), lock: path.join(dir, 'lock'), log: path.join(dir, 'ticks.jsonl'), stop: path.join(home, '.msg-autopilot.stop'), activity: path.join(root, 'activity', 'msg-autopilot.jsonl'), wiki: path.join(home, 'wiki', 'log', 'autopilot') };
 }
 
 const defaultSh = (argv: string[], o: { cwd: string; timeoutMs: number }): Promise<Sh> => new Promise((resolve) => {
@@ -403,7 +472,7 @@ export function createAutopilot(d: AutopilotDeps) {
       const s = { ...emptyState(day), ...raw };
       // state files from before `events`: seed it from the last ship per branch (a noop is not a merge)
       if (!raw.events) s.events = Object.entries(s.ship).filter(([, v]) => !/이미 main 에 같은 변경/.test(v.why)).map(([branch, v]) => ({ at: v.at, branch, head: v.head, result: v.result, why: v.why }));
-      return s.day === day ? s : { ...s, day, dispatches: 0 };
+      return s.day === day ? s : { ...s, day, dispatches: 0, stages: {} };
     } catch { return emptyState(day); }
   }
   async function saveState(s: ApState) {
@@ -450,8 +519,9 @@ export function createAutopilot(d: AutopilotDeps) {
       const dailyCap = execCap(d.pick ? await d.pick().catch(() => null) : null, AP_DAILY_CAP, AP_DAILY_MAX);
       st.cap = dailyCap;
       /** null = may launch; else why not (autopilot's own caps; the box's Claude seats are seatFor's). */
-      const capWhy = (): string | null => {
-        if (st.dispatches >= dailyCap) return `하루 한도 ${dailyCap}회 다 씀`;
+      const capWhy = (kind: 'new' | 'repair' = 'repair'): string | null => {
+        const c = capReason(kind, st.dispatches, dailyCap);
+        if (c) return c;
         const own = runs.filter((r) => mine.has(r.id) && r.alive).length + launched;
         if (own >= AP_ALIVE_CAP) return `autopilot 작업 ${own}개 실행 중 (최대 ${AP_ALIVE_CAP})`;
         return null;
@@ -572,6 +642,54 @@ export function createAutopilot(d: AutopilotDeps) {
         }
       }
 
+      /* 2b. dead: an MSG job that ended with no report — once more on another account, then 확인 필요 */
+      st.dead ??= {};
+      for (const r of runs) {
+        if (!deadRun(r, now())) continue;
+        const chain = st.resumeOf[r.id] ?? r.id;
+        const rec: DeadRecord = st.dead[chain] ?? { cause: 'unknown', runs: [], at };
+        if (rec.runs.includes(r.id) || st.chains[chain]?.blocked) continue;
+        // someone already ran it again (or it was finished elsewhere): not dead work any more
+        if (supersededBy(r, runs) || runs.some((x) => x !== r && x.root === 'jobs' && (x.alive || x.working || x.hasReport) && chainBase(x.name) === chainBase(r.name) && endMs(x) >= endMs(r))) continue;
+        const cause = deadCause((await d.jobs.read(r.id, 'log').catch(() => ({ text: '' }))).text);
+        const acct = r.engine === 'claude' && r.account ? r.account : null;
+        if (rec.retry) {
+          // the retry died too: one 확인 필요 card, no third run
+          const title = `확인 필요: ${plainTitle(r.title)}`.slice(0, 200);
+          const detail = `이 작업이 보고 없이 두 번 끝났습니다 (${DEAD_CAUSE_LABEL[rec.cause]} → ${DEAD_CAUSE_LABEL[cause]}).\n첫 실행: ${chain}\n재시도: ${r.path}${acct ? ` (계정 ${acct})` : ''}\nrun.log 를 보고 다시 보낼지·접을지 정해 주세요. 자동 재시도는 더 하지 않습니다.`;
+          const id = dry ? null : await d.approvals.request({ title, detail: detail.slice(0, 4000), from: 'msg-autopilot', mode: r.mode ?? 'msg', kind: 'generic', key: `msg-autopilot:dead:${chain}`.slice(0, 120) }).catch(() => null);
+          if (!dry) { rec.runs.push(r.id); if (id) rec.card = id; st.dead[chain] = rec; }
+          marks.runs[r.id] = { note: `msg-autopilot: 보고 없이 두 번 끝남 — 확인 필요${id ? ` (${id})` : ''}`, hide: false, at };
+          acts.push({ item: r.id, cls: 'blocked', act: '확인 필요 카드', result: id ? `${id} · 재시도도 보고 없이 끝남 (${DEAD_CAUSE_LABEL[cause]})` : dry ? '예정' : '카드 실패 — 다음 주기', ok: !!id || dry });
+          continue;
+        }
+        const n = deadToday(st.dead, st.day);
+        if (n >= AP_DEAD_DAILY) { if (fresh(r.id, 'other', 'dead-daily')) acts.push({ item: r.id, cls: 'other', act: '보고 없이 끝남 → 재시도', result: `미룸 — 오늘 재시도 ${n}/${AP_DEAD_DAILY}회 다 씀`, ok: false }); continue; }
+        const cap = capWhy();
+        if (cap) { if (fresh(r.id, 'other', `dead-cap:${cap}`)) acts.push({ item: r.id, cls: 'other', act: '보고 없이 끝남 → 재시도', result: `미룸 — ${cap}`, ok: false }); continue; }
+        // the account it would run on: claude-pick without the one that just failed (and without the retired ones)
+        const exclude = acct ? [acct] : [];
+        const room = d.pick ? await d.pick({ exclude }).catch(() => null) : null;
+        const roomWhy = !room ? '계정 사용량을 모름' : !room.ok || !room.account ? '쓸 수 있는 다른 Claude 계정 없음' : (room.weeklyPct ?? 100) >= DEAD_WEEKLY_MAX ? `계정 ${room.account} 주간 ${room.weeklyPct ?? '?'}% (최대 ${DEAD_WEEKLY_MAX}%)` : null;
+        if (roomWhy) { if (fresh(r.id, 'other', `dead-room:${roomWhy}`)) acts.push({ item: r.id, cls: 'other', act: '보고 없이 끝남 → 재시도', result: `미룸 — ${roomWhy}`, ok: false }); continue; }
+        const brief = (await d.jobs.read(r.id, 'brief').catch(() => ({ text: '' }))).text;
+        if (!brief.trim()) { if (fresh(r.id, 'other', 'dead-nobrief')) acts.push({ item: r.id, cls: 'other', act: '보고 없이 끝남', result: '브리프가 없어 재시도 안 함', ok: false }); continue; }
+        const seat = await seatFor({ key: `dead:${r.id}`, prio: seatPrio({ kind: 'repair', text: `${r.title}\n${brief.slice(0, 400)}` }), title: r.title, code: !!r.cwd });
+        if (!seat.engine) { acts.push({ item: r.id, cls: 'other', act: '보고 없이 끝남 → 재시도', result: `미룸 — ${seat.why}`, ok: false }); continue; }
+        const pk = onSeat(await pick(r.title, brief.slice(0, 4000), r.cwd), seat);
+        if (dry) { acts.push({ item: r.id, cls: 'other', act: `보고 없이 끝남 → 재시도 (${pk.engine}, 계정 ${room!.account})`, result: `예정 · ${DEAD_CAUSE_LABEL[cause]}`, ok: true }); continue; }
+        try {
+          const res = await d.jobs.rerun(r.id, pk.engine, { ...(pk.model ? { model: pk.model } : {}), note: deadNote({ run: r, cause, account: acct, at }), exclude });
+          Object.assign(rec, { cause, retriedAt: at, retry: res.run.id, ...(res.run.account ? { account: res.run.account } : {}) });
+          rec.runs.push(r.id); st.dead[chain] = rec; st.resumeOf[res.run.id] = chain; counted(res.run.id, pk.engine);
+          acts.push({ item: r.id, cls: 'other', act: `보고 없이 끝남 → 재시도 1회 (${pk.engine}${pk.model ? ` ${pk.model}` : ''}${res.run.account ? ` · 계정 ${res.run.account}` : ''})`, result: `${res.jobDir} 시작 · ${DEAD_CAUSE_LABEL[cause]}${acct ? ` · 실패 계정 ${acct} 제외` : ''}`, ok: true });
+        } catch (e) {
+          acts.push({ item: r.id, cls: 'other', act: '보고 없이 끝남 → 재시도', result: `실패: ${(e as Error).message.slice(0, 160)}`, ok: false });
+        }
+      }
+      // records of chains past the retry window are history
+      for (const [k, v] of Object.entries(st.dead)) if (now() - Date.parse(v.at) > 7 * 86400_000) delete st.dead[k];
+
       /* 3. ship: DONE work main does not have */
       const cards = await d.approvals.list().catch(() => ({ pending: [] as ApprovalItem[], decided: [] as ApprovalItem[] }));
       const decidedCards = cards.decided ?? [];
@@ -620,7 +738,7 @@ export function createAutopilot(d: AutopilotDeps) {
             continue;
           }
           if (sent) continue; // one 이어서 job a tick; the rest wait for the next
-          const cap = capWhy();
+          const cap = capWhy('new');
           if (cap) { acts.push({ item: a.id, cls: 'approval', act: '자동 처리 보내기', result: `미룸 — ${cap}`, ok: false }); continue; }
           const title = `자동 처리: ${plainTitle(a.humanTitle || a.title)}`.slice(0, 120);
           const brief = autoBrief(a, v.label);
@@ -1001,9 +1119,13 @@ export function createAutopilot(d: AutopilotDeps) {
         for (const k of Object.keys(st.seen)) if (!seenNow.has(k)) delete st.seen[k];
         const cutoff = now() - 7 * 86400_000;
         st.events = st.events.filter((e) => Date.parse(e.at) >= cutoff).slice(-300);
+        st.stages = tallyStages(st.stages ?? {}, acts);
         await saveState(st);
         await fs.writeFile(`${p.metrics}.tmp`, JSON.stringify(loopMetrics(st, now()), null, 2) + '\n', { mode: 0o600 });
         await fs.rename(`${p.metrics}.tmp`, p.metrics);
+        // one file every loop stage writes into: what each stage did today (stages.json, read-only for the hub)
+        await fs.writeFile(`${p.stages}.tmp`, JSON.stringify(stagesView(st, dailyCap, at), null, 2) + '\n', { mode: 0o600 });
+        await fs.rename(`${p.stages}.tmp`, p.stages);
         await this.record(acts, at);
         // the queue's one drain signal for everything merged since the last one (this tick's and other jobs')
         const fl = await deploy.flush().catch((e: unknown) => ({ action: 'error', why: String(e) }));
