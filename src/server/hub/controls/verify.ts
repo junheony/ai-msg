@@ -24,7 +24,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { claudeOnce, explicitModel, isClaudeAccount, MODEL_TIER, type OnceModel } from './engines';
 import { hasSecret, redact } from './guard';
-import type { RunItem } from './jobs';
+import { reportPathOf, type RunItem } from './jobs';
 import { parseTests, type TestCount } from './loop-learn';
 import { testFacts, type TestFact } from './test-facts';
 import { serverTabKey } from '../../../shared/tab-key';
@@ -663,7 +663,7 @@ export function createVerify(d: VerifyDeps) {
      */
     async grade(r: RunItem, attempt = 0, o: { noModel?: boolean; fresh?: boolean; rulesAtCap?: boolean } = {}): Promise<Verdict | null> {
       const dir = abs(r.path);
-      const [report0, brief] = await Promise.all([read(path.join(dir, 'REPORT.md'), 64 * 1024), read(path.join(dir, 'BRIEF.md'), 32 * 1024)]);
+      const [report0, brief] = await Promise.all([read(await reportPathOf(dir), 64 * 1024), read(path.join(dir, 'BRIEF.md'), 32 * 1024)]);
       let report = report0;
       // made outside the loop and no BRIEF.md (e.g. codex-ioc): nothing to compare with, so not graded and not counted
       if (isExternal(r, brief)) return null;

@@ -18,7 +18,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { unmergedApprovals, type UnmergedApproval } from './approved-resume';
 import { gitMerged, type ApprovalItem } from './approvals';
-import type { RunItem } from './jobs';
+import { reportPathOf, type RunItem } from './jobs';
 import type { Lesson } from './loop-learn';
 import { briefWorkDir, failureKey } from './next';
 
@@ -388,7 +388,7 @@ export function createBoss(d: BossDeps) {
     for (const r of runs) {
       if (r.statusKind !== 'done' || !r.endedAt || now() - Date.parse(r.endedAt) > lookback) continue;
       const dir = abs(d.home, r.path);
-      const wt = r.root === 'wt' ? r.path : r.cwd ?? workTreeOf(await read(path.join(dir, 'BRIEF.md'))) ?? workTreeOf(await read(path.join(dir, 'REPORT.md')));
+      const wt = r.root === 'wt' ? r.path : r.cwd ?? workTreeOf(await read(path.join(dir, 'BRIEF.md'))) ?? workTreeOf(await read(await reportPathOf(dir)));
       if (!wt || seen.has(wt)) continue;
       seen.add(wt);
       const f = await mergeFact(abs(d.home, wt)).catch(() => null);
@@ -410,14 +410,15 @@ export function createBoss(d: BossDeps) {
       if (dead) ev.push(dead);
       if (!r.hasReport || !r.endedAt || now() - Date.parse(r.endedAt) > lookback) continue;
       const dir = abs(d.home, r.path);
-      for (const name of ['REPORT.md', 'AUDIT.md']) {
+      const report = path.relative(dir, await reportPathOf(dir)); // REPORT.md, or out/REPORT.md when only that exists
+      for (const name of [report, 'AUDIT.md']) {
         const t = await read(path.join(dir, name));
         if (!t) continue;
         const h = createHash('sha1').update(t).digest('hex');
         if (seenReport.has(h)) continue; // a worktree REPORT copied into its job folder counts once
         seenReport.add(h);
         ev.push(...reportEvidence(`${r.path}/${name}`, r.endedAt, t));
-        if (name === 'REPORT.md' && r.statusKind === 'done') later.push({ at: r.endedAt, answers: checkAnswers(t) });
+        if (name === report && r.statusKind === 'done') later.push({ at: r.endedAt, answers: checkAnswers(t) });
       }
     }
     const { decided } = await d.approvals.list().catch(() => ({ decided: [] as ApprovalItem[] }));

@@ -31,7 +31,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { forbiddenAsk, forbiddenDir } from './guard';
 import { DEFAULT_HUB_MODEL, explicitModel, type EngineId } from './engines';
-import { JobError, type BeforeStart, type RunItem, type RunLoop } from './jobs';
+import { JobError, reportPathOf, type BeforeStart, type RunItem, type RunLoop } from './jobs';
 import type { PrecheckService } from './precheck';
 import type { LearnService, LoopHooks, LoopMetric } from './loop-learn';
 import { failureKey, ownerRisks, risksOf, RISK_LABEL, type NextDraft, type Risk } from './next';
@@ -1137,7 +1137,7 @@ export function createLoop(deps: LoopDeps) {
             const pick = await pickGoalItem(g, unsafe, stuck).catch(() => null);
             const item = pick ? pickKey(pick) : null;
             const same = item && last?.item === item && last.day === day ? (last.same ?? 1) + 1 : 1;
-            const prevRep = last?.job ? await fs.readFile(path.join(last.job.startsWith('~/') ? path.join(deps.home, last.job.slice(2)) : last.job, 'REPORT.md'), 'utf8').catch(() => null) : null;
+            const prevRep = last?.job ? await fs.readFile(await reportPathOf(last.job.startsWith('~/') ? path.join(deps.home, last.job.slice(2)) : last.job), 'utf8').catch(() => null) : null;
             const recentNext = prevRep ? [goalReportLines(prevRep).next].filter((x): x is string => !!x) : [];
             const { title, brief, actions } = goalWorkBrief(g, pick, tilde, { recentNext });
             const risks = ownerRisks(risksOf(actions), false);
