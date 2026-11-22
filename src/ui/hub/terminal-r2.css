@@ -284,6 +284,29 @@
   :root:root .rail-btn.on::before { top: 0; }
 }
 
-/* R3-2 · one warning in the bar: the seats that need a look are a 6px amber dot on the usage chip (the words live in
-   its dropdown and its label), so the hub pill is the only status that speaks */
-:root .topbar .usage-out-word.out-check { width: 8px; height: 8px; padding: 0; overflow: hidden; border-radius: 50%; background: var(--warn); color: transparent; font-size: 0; }
+/* R3-3 · one status in the bar: the hub pill. The seats that need a look are said in the usage chip's dropdown
+   (its rows say 확인 필요), not as a second amber word or a colour-only dot beside the pill */
+:root .topbar .usage-out-word.out-check { display: none; }
+
+/* R3-2 · the folded 자동 실행 line stays at the list's foot instead of half-cut under the fold (its count is news) */
+:root:root .app .sidebar > .autorun-group.collapsed { position: sticky; bottom: 0; z-index: 1; margin-top: var(--s2); padding-bottom: 4px; background: var(--sidebar); }
+
+/* R3-3 · the context gauge is a word until it warns: "컨텍스트 12%"; the ring comes back (coloured) past its warn line */
+:root:root .app .chat .ctx-sheet-btn .ctx-ring.ok { display: none; }
+
+/* R3-3 · one pane: the head of a reply needn't repeat the session name the pane title already shows */
+:root:root .app .panes[data-count="1"] .chat .reply-head .reply-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* R3-3 · 새 메시지 is a quiet chip low over the composer, not the loudest fill on the screen */
+:root:root .app .chat .jump-bottom.unread { height: 28px; min-height: 28px; padding: 0 12px; border-radius: 999px; background: var(--bubble); color: var(--fg); font-weight: 500; font-size: calc(13px * var(--font-scale, 1)); box-shadow: inset 0 0 0 1px var(--line-strong), 0 4px 12px rgb(0 0 0 / 0.35); }
+:root:root .app .chat .jump-bottom { bottom: 6px; }
+
+/* R3-3 · real code is one box: the head is the box's top strip, not a second card sitting on the code */
+:root:root .app .chat .code-block:not(.prose-block) { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--code-bg); }
+:root:root .app .chat .code-block:not(.prose-block) > .code-head { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: var(--bg-raised); }
+:root:root .app .chat .code-block:not(.prose-block) > pre { border: 0; border-radius: 0; margin: 0; }
+
+/* R3-3 · 390: the chat is the screen, not a card inside it */
+@media (max-width: 720px) {
+  :root:root .app[data-terminal] .shell-main { border: 0; border-radius: 0; }
+}

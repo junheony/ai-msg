@@ -162,8 +162,8 @@ export function SessionChip(p: SessionChipProps) {
       {p.ctx && measured && ctx && (
         <button type="button" className="ctx-sheet-btn" data-testid="context-sheet-btn" aria-label={`컨텍스트 ${ctx.pct}%`} title={ctx.label} onClick={() => setCtxOpen(true)}>
           <ContextRing info={p.ctx} />
-          {/* R3: the number beside the ring — a bare 12% arc read as a frozen loading spinner */}
-          <span className="ctx-pct" aria-hidden="true">{ctx.pct}%</span>
+          {/* R3: said in words — a bare 12% arc read as a frozen loading spinner; the ring stays only once it warns */}
+          <span className="ctx-pct" aria-hidden="true">컨텍스트 {ctx.pct}%</span>
         </button>
       )}
       {p.ctx && !measured && (

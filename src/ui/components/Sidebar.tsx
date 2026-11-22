@@ -428,7 +428,8 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     const engine = engineOf(target);
     // A 갈래 row shows its newest version (`target`): title and preview both come from it.
     const parsedPreview = sessionPreview(target.preview);
-    const preview = parsedPreview.text;
+    // a reply that only repeats the title ("say 정상" under "say 정상") says nothing: the folder line instead (R3)
+    const preview = parsedPreview.text.trim() === (target.title ?? '').trim() ? '' : parsedPreview.text;
     const meta = metaLine({ engine, tag: rowTag(s), status: parsedPreview.status, text: preview || folderLine(shownSlug), ...(s.imported ? { title: importTitle(s), ...(s.preview ? { tipUser: s.preview } : {}) } : {}) });
     const avatarEl = avatarOf(slug, s.sessionId, target.title);
     // The row's tooltip keeps what the row stopped showing: folder, engine, run kind, 갈래, the time.

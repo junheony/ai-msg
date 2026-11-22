@@ -697,6 +697,12 @@ describe('Sidebar rows: list rows (avatar, title + time, meta, ⋯ on demand)', 
     expect(first.getAttribute('title')).toMatch(/^first\none · /);
   });
 
+  it('a reply that only repeats the title shows the folder line instead (R3: "say 정상" under "say 정상")', () => {
+    const echo = { ...s('e1', '/w/one', 'say 정상'), preview: 'say 정상' };
+    render(<Sidebar projects={[{ cwd: '/w/one', name: 'one', pinned: false, sessions: [echo] }]} currentSessionId={null} onOpen={noop} onNew={noop} onRefresh={noop} />);
+    expect(screen.getByText('say 정상').closest('li')!.querySelector('.meta-text')?.textContent).toBe('one 폴더');
+  });
+
   it('line 2 shows the last reply when the server has one, else the project', () => {
     const withPreview = { ...s('p1', '/w/one', 'chat'), preview: 'Tests  pass,\n ready to merge' };
     render(<Sidebar projects={[{ cwd: '/w/one', name: 'one', pinned: false, sessions: [withPreview, s('p2', '/w/one', 'plain')] }]} currentSessionId={null} onOpen={noop} onNew={noop} onRefresh={noop} />);
