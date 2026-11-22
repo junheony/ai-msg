@@ -52,6 +52,7 @@ const open = async (api: ReplayApi, extra: { random?: () => number } = {}) => {
   const r = render(<ReplayTrainer api={api} now={() => NOW} random={extra.random ?? (() => 0.5)} />);
   fireEvent.click(screen.getByTestId('replay-start'));
   await waitFor(() => expect(screen.queryByTestId('replay-chart')).not.toBeNull());
+  await act(async () => {});
   return r;
 };
 
