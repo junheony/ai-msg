@@ -3,6 +3,7 @@ import { ACCOUNT_ID_RE, RESERVED_ACCOUNT_IDS, type Account, type AccountNames, t
 import { GROK_MODELS, type AnyModel, type ClaudeModel, type CodexSandbox, type Effort, type EngineKind } from './models';
 import { PERM_MODES, type PermMode } from './permission';
 import type { DesktopSession, ProjectEntry, TranscriptMessage } from './session-types';
+import type { ListCounts } from './sessionPage';
 import type { BgTaskInfo, PermissionDecision, Question, QuestionAnswers, TaskUpdate, TaskUsage, TurnPhase, TurnUsage } from './turn-types';
 import type { UsageSnapshot } from './usage-types';
 import type { TaskInfo } from './tasks';
@@ -280,7 +281,7 @@ export type ServerMessage =
   | { type: 'grok_status'; grok: GrokStatus }
   /** 'hub' servers, only to sockets that sent `hub_watch{on:true}`: the unified hub's status (the same shape as GET /api/hub/status). */
   | { type: 'hub_status'; status: HubStatus }
-  | { type: 'hello'; usage: UsageSnapshot; projects: ProjectEntry[]; pins?: string[]; /** 직접 고른 세션 아이콘 (session id → emoji or `glyph:<name>`); absent = an older server. */ sessionIcons?: Record<string, string>; desktop?: DesktopSession[]; settings?: DeckSettings; running: RunningTurn[]; activity?: SessionActivity[]; codex: { available: boolean }; hermes?: { available: boolean }; gemini?: GeminiStatus; grok?: GrokStatus; /** See FEATURES; absent = none (an older server). Unknown names are ignored. */ features?: string[]; /** 'accounts' servers: the configured Claude accounts (retired included), in configured order. Absent (an older server) = a/b/c, a is home. */ accounts?: AccountInfo[]; /** UI build id of the serving deck (null in dev); a changed id on reconnect means a new UI is out. */ build?: string | null; /** 'setup' servers: the first-run wizard is still to be shown. */ setup?: { needed: boolean } }
+  | { type: 'hello'; usage: UsageSnapshot; projects: ProjectEntry[]; /** Totals over the whole index when `projects` is the slim list (sessionPage.ts); absent = `projects` is everything. */ listCounts?: ListCounts; pins?: string[]; /** 직접 고른 세션 아이콘 (session id → emoji or `glyph:<name>`); absent = an older server. */ sessionIcons?: Record<string, string>; desktop?: DesktopSession[]; settings?: DeckSettings; running: RunningTurn[]; activity?: SessionActivity[]; codex: { available: boolean }; hermes?: { available: boolean }; gemini?: GeminiStatus; grok?: GrokStatus; /** See FEATURES; absent = none (an older server). Unknown names are ignored. */ features?: string[]; /** 'accounts' servers: the configured Claude accounts (retired included), in configured order. Absent (an older server) = a/b/c, a is home. */ accounts?: AccountInfo[]; /** UI build id of the serving deck (null in dev); a changed id on reconnect means a new UI is out. */ build?: string | null; /** 'setup' servers: the first-run wizard is still to be shown. */ setup?: { needed: boolean } }
   /** `features`: the server's list again when a setting changed it (총사령탑 켜기·끄기 → 'commander'); absent = unchanged. */
   | { type: 'settings'; settings: DeckSettings; features?: string[] }
   /** 백그라운드 작업 ('tasks' servers): the whole list (newest last) and the soft cap, after hello and on every change. */
@@ -293,7 +294,7 @@ export type ServerMessage =
   /** A GPT session's sandbox changed (set_sandbox, 'sessionSandbox' servers). */
   | { type: 'sandbox'; sessionId: string; sandbox: CodexSandbox }
   | { type: 'usage'; usage: UsageSnapshot }
-  | { type: 'index'; projects: ProjectEntry[]; pins?: string[]; sessionIcons?: Record<string, string>; desktop?: DesktopSession[] }
+  | { type: 'index'; projects: ProjectEntry[]; listCounts?: ListCounts; pins?: string[]; sessionIcons?: Record<string, string>; desktop?: DesktopSession[] }
   | ({ type: 'history'; sessionId: string; cwd: string; account: Seat | null; engine?: EngineKind; sandbox?: CodexSandbox | null; messages: TranscriptMessage[] } & SessionFacts)
   /**
    * The answer to `open_session.after` when nothing has to be read again: the device keeps what it shows, and the events

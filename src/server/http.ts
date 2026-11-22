@@ -70,6 +70,7 @@ import { CTL_PREFIX, csrfFor, type ControlsService } from './hub/controls/http';
 import { isLabEmbedPath, relayLabRequest } from './hub/labEmbed';
 import type { MiniStatusService } from './mini/status';
 import { bearerOf, type WidgetTokenStore } from './mini/widgetToken';
+import { PAGE_DEFAULT, sessionPage, slimProjects, type SessionGroup } from '../shared/sessionPage';
 
 /** Deviation (added per review I5): devOrigins/extraHosts feed the Origin+Host checks below. */
 export type HttpDeps = {
@@ -620,7 +621,24 @@ export function createRequestHandler(deps: HttpDeps) {
           const handled = await handleAuthLogin(req, res, url, authLogin, readBody, json);
           if (handled) return;
         }
-        if (url.pathname === '/api/bootstrap') { json(res, 200, { usage: deps.usage.snapshot(), projects: deps.index.projects(deps.extraSessions?.() ?? []), pins: deps.pins?.list() ?? [], sessionIcons: deps.sessionIcons?.list() ?? {}, desktop: deps.index.desktop() }); return; }
+        if (url.pathname === '/api/bootstrap') {
+          // The slim list (sessionPage.ts) with its totals; the rest pages in from /api/sessions/page.
+          const pins = deps.pins?.list() ?? [];
+          const slim = slimProjects(deps.index.projects(deps.extraSessions?.() ?? []), pins);
+          json(res, 200, { usage: deps.usage.snapshot(), projects: slim.projects, listCounts: slim.counts, pins, sessionIcons: deps.sessionIcons?.list() ?? {}, desktop: deps.index.desktop() });
+          return;
+        }
+        // 더 보기 / 보관됨 / 제목 검색 / 열기: one page of the full list. group = auto | archived | all; q = title words; id = one session.
+        if (url.pathname === '/api/sessions/page' && req.method === 'GET') {
+          const sp = url.searchParams;
+          const g = sp.get('group');
+          const group: SessionGroup = g === 'auto' || g === 'archived' ? g : 'all';
+          const num = (k: string, d: number) => { const n = Number(sp.get(k)); return Number.isFinite(n) && n >= 0 ? Math.floor(n) : d; };
+          const id = sp.get('id') ?? undefined;
+          const q = (sp.get('q') ?? '').slice(0, 200);
+          json(res, 200, sessionPage(deps.index.projects(deps.extraSessions?.() ?? []), deps.pins?.list() ?? [], { group, q, ...(id ? { id } : {}), offset: num('offset', 0), limit: num('limit', PAGE_DEFAULT) }));
+          return;
+        }
         if (url.pathname === '/api/memory' && (req.method === 'GET' || req.method === 'PUT')) {
           if (!deps.memory) { json(res, 404, { error: 'not found' }); return; }
           if (req.method === 'GET') { json(res, 200, { text: deps.memory.get(), max: MEMORY_MAX_BYTES }); return; }

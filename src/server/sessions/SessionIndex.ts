@@ -10,18 +10,51 @@ import type { ImportIndex } from './ImportIndex';
 import { recentDesktopSessions } from './DesktopSessions';
 import { ancestorInfo, type FileState } from './SessionMover';
 import { pathKey } from './slug';
-import { readHead, readTailPreview } from './transcript';
+import { readHead, readTailPreview, type HeadInfo } from './transcript';
+import { isCachedEntry, mapLimit, readIndexCache, recOf, writeIndexCache } from './indexCache';
+import { ARCHIVE_AFTER_MS } from '../../shared/session-types';
+
+/** A scan's cache write waits this long, so back-to-back rescans write once. */
+const CACHE_SAVE_DELAY_MS = 2000;
 
 const UUID_JSONL = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
 
-export async function scanProfile(account: Account, projectsRoot: string): Promise<SessionEntry[]> {
+/** A transcript's head as last read, kept while its mtime / size stay (null = not a listable session: no cwd yet, unreadable). */
+export type ClaudeHead = { account: Account; mtimeMs: number; size: number; head: HeadInfo | null };
+
+/** Heads read at once on a scan: each holds up to 2 × 256 KB; the rest of the walk only stats. */
+export const HEAD_READ_CONCURRENCY = 6;
+
+function claudeEntry(sessionId: string, file: string, c: ClaudeHead): SessionEntry | null {
+  const head = c.head;
+  if (!head?.cwd) return null;
+  return {
+    sessionId,
+    account: c.account,
+    engine: 'claude',
+    cwd: head.cwd,
+    projectDir: path.dirname(file),
+    file,
+    title: head.title ?? '(제목 없음)',
+    lastModified: c.mtimeMs,
+    sizeBytes: c.size,
+    ...(head.headless ? { headless: true } : {}),
+    ...(head.preview ? { preview: head.preview } : {}),
+  };
+}
+
+/**
+ * One profile's `projects/<dir>/<uuid>.jsonl` transcripts. `heads` (file → last read head) is reused for every file
+ * whose mtime and size are unchanged and updated for the rest; `seen` collects every file found (for pruning).
+ */
+export async function scanProfile(account: Account, projectsRoot: string, heads: Map<string, ClaudeHead> = new Map(), seen?: Set<string>): Promise<SessionEntry[]> {
   let dirs: string[];
   try {
     dirs = await fs.readdir(projectsRoot);
   } catch {
     return [];
   }
-  const out: SessionEntry[] = [];
+  const files: { id: string; file: string }[] = [];
   for (const d of dirs) {
     const projectDir = path.join(projectsRoot, d);
     let names: string[];
@@ -33,29 +66,30 @@ export async function scanProfile(account: Account, projectsRoot: string): Promi
     }
     for (const name of names) {
       const m = UUID_JSONL.exec(name);
-      if (!m) continue;
-      const file = path.join(projectDir, name);
-      try {
-        const st = await fs.stat(file);
-        const head = await readHead(file);
-        if (!head.cwd) continue;
-        out.push({
-          sessionId: m[1]!,
-          account,
-          engine: 'claude',
-          cwd: head.cwd,
-          projectDir,
-          file,
-          title: head.title ?? '(제목 없음)',
-          lastModified: st.mtimeMs,
-          sizeBytes: st.size,
-          ...(head.headless ? { headless: true } : {}),
-          ...(head.preview ? { preview: head.preview } : {}),
-        });
-      } catch {
-        // unreadable file: skip
-      }
+      if (m) files.push({ id: m[1]!, file: path.join(projectDir, name) });
     }
+  }
+  const stats = await mapLimit(files, 32, (f) => fs.stat(f.file).catch(() => null));
+  const stale: { id: string; file: string; mtimeMs: number; size: number }[] = [];
+  files.forEach((f, i) => {
+    const st = stats[i];
+    if (!st) return;
+    seen?.add(f.file);
+    const c = heads.get(f.file);
+    if (!c || c.account !== account || c.mtimeMs !== st.mtimeMs || c.size !== st.size) stale.push({ ...f, mtimeMs: st.mtimeMs, size: st.size });
+  });
+  await mapLimit(stale, HEAD_READ_CONCURRENCY, async (f) => {
+    try {
+      heads.set(f.file, { account, mtimeMs: f.mtimeMs, size: f.size, head: await readHead(f.file) });
+    } catch {
+      heads.delete(f.file); // unreadable file: skipped, retried next scan
+    }
+  });
+  const out: SessionEntry[] = [];
+  for (const f of files) {
+    const c = heads.get(f.file);
+    const e = c && c.account === account ? claudeEntry(f.id, f.file, c) : null;
+    if (e) out.push(e);
   }
   return out;
 }
@@ -235,6 +269,18 @@ export class SessionIndex {
   private recentFolders: string[] = [];
   private recentWrite: Promise<void> = Promise.resolve();
   private desktopList: DesktopSession[] = [];
+  /** Claude transcript heads by file, as of the last scan (or the disk cache): a rescan re-reads only files whose mtime / size moved. */
+  private claudeHeads = new Map<string, ClaudeHead>();
+  /** True once a full scan (not just the disk cache) has finished; `scanDone` resolves then. */
+  private scannedFlag = false;
+  private markScanned: () => void = () => {};
+  private readonly scannedOnce = new Promise<void>((r) => { this.markScanned = r; });
+  private get scanned(): boolean { return this.scannedFlag; }
+  private set scanned(v: boolean) { this.scannedFlag = v; if (v) this.markScanned(); }
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private saving: Promise<void> = Promise.resolve();
+  /** Sessions never aged into 보관됨 (pinned ones): set by the server. */
+  private keep: ((sessionId: string) => boolean) | null = null;
   /** Ancestor answers (byte-prefix, or that plus Desktop's metadata lines), kept per file pair and carried over appends: a rescan or a session open does not re-read transcripts. */
   private readonly prefixCache = new AncestorCache();
   private readonly cachedPrefix: PrefixFn = (a, b) => this.prefixCache.isAncestor(a.file, b.file);
@@ -249,8 +295,9 @@ export class SessionIndex {
    * `holders`: which Claude sessions a process outside deck holds open (`heldBy`); re-read on every (re)group.
    * `grokHeldBy` does the same for Grok sessions (a terminal `grok` with the id in its arguments).
    * `grokImports` / `geminiImports` / `grokBotImports`: conversations made outside deck (Grok CLI, agy, Grok Bot app), listed like Codex threads.
+   * `cacheFile`: the 세션 목록 disk cache (indexCache.ts) — `loadCache` serves it at start, every finished scan rewrites it. Absent = none.
    */
-  constructor(private readonly opts: { roots: ProjectsRoots; pinnedFile: string; recentFile?: string; desktopRoot?: string; codexRoot?: string; codexArchivedRoot?: string; meta?: SessionMetaView; home?: Account | null; holders?: { heldBy(sessionId: string): SessionHolder | null; grokHeldBy?(sessionId: string): SessionHolder | null }; grokImports?: ImportIndex | null; geminiImports?: ImportIndex | null; grokBotImports?: ImportIndex | null }) {
+  constructor(private readonly opts: { roots: ProjectsRoots; pinnedFile: string; recentFile?: string; desktopRoot?: string; codexRoot?: string; codexArchivedRoot?: string; meta?: SessionMetaView; home?: Account | null; holders?: { heldBy(sessionId: string): SessionHolder | null; grokHeldBy?(sessionId: string): SessionHolder | null }; grokImports?: ImportIndex | null; geminiImports?: ImportIndex | null; grokBotImports?: ImportIndex | null; cacheFile?: string; now?: () => number; log?: (msg: string) => void }) {
     this.codex = opts.codexRoot ? new CodexRolloutIndex(opts.codexRoot, undefined, opts.codexArchivedRoot ?? null) : null;
     this.others = [opts.grokImports, opts.geminiImports, opts.grokBotImports].filter((x): x is ImportIndex => !!x);
   }
@@ -264,12 +311,13 @@ export class SessionIndex {
    * renamed, continued, or that deck is running drops that flag, so the sidebar keeps it in the main list. Unchanged
    * entries are returned as is.
    */
-  private decorate<T extends { sessionId: string; title: string; cwd?: string; engine?: string; archived?: boolean; codexArchived?: boolean; codexExec?: boolean; autoRun?: boolean; prevSession?: string; nextSession?: string; branch?: BranchLink; heldBy?: SessionHolder }>(e: T): T {
+  private decorate<T extends { sessionId: string; title: string; cwd?: string; engine?: string; lastModified?: number; archived?: boolean; aged?: boolean; codexArchived?: boolean; codexExec?: boolean; autoRun?: boolean; prevSession?: string; nextSession?: string; branch?: BranchLink; heldBy?: SessionHolder }>(e: T): T {
     const meta = this.opts.meta;
     const engine = e.engine ?? 'claude';
     const held = engine === 'claude' ? (this.opts.holders?.heldBy(e.sessionId) ?? null) : engine === 'grok' ? (this.opts.holders?.grokHeldBy?.(e.sessionId) ?? null) : null;
     const title = meta?.title(e.sessionId) ?? null;
-    const archived = (meta?.isArchived(e.sessionId) ?? false) || !!e.codexArchived;
+    const aged = this.isAged(e);
+    const archived = (meta?.isArchived(e.sessionId) ?? false) || !!e.codexArchived || aged;
     const prev = meta?.prev?.(e.sessionId) ?? null;
     const next = meta?.next?.(e.sessionId) ?? null;
     const branch = meta?.branchOf?.(e.sessionId) ?? null;
@@ -277,12 +325,14 @@ export class SessionIndex {
     const cwd = engine === 'claude' ? metaCwd : null;
     const kept = !!title || !!prev || !!next || !!branch || !!(metaCwd && metaCwd !== e.cwd) || !!this.known?.(e.sessionId);
     const dropAuto = kept && (!!e.codexExec || !!e.autoRun);
-    if (!meta && !held && !e.heldBy && !dropAuto) return e;
-    if (!dropAuto && !title && !archived && !(cwd && cwd !== e.cwd) && !e.archived && !prev && !next && !e.prevSession && !e.nextSession && !branch && !e.branch && !held && !e.heldBy) return e;
+    if (!meta && !held && !e.heldBy && !dropAuto && !aged && !e.aged) return e;
+    if (!dropAuto && !title && !archived && !e.aged && !(cwd && cwd !== e.cwd) && !e.archived && !prev && !next && !e.prevSession && !e.nextSession && !branch && !e.branch && !held && !e.heldBy) return e;
     const out: T = { ...e, title: title ?? e.title };
     if (dropAuto) { delete out.codexExec; delete out.autoRun; }
     if (archived) out.archived = true;
     else delete out.archived;
+    if (aged) out.aged = true;
+    else delete out.aged;
     if (prev) out.prevSession = prev;
     else delete out.prevSession;
     if (next) out.nextSession = next;
@@ -293,6 +343,17 @@ export class SessionIndex {
     else delete out.heldBy;
     if (cwd && e.cwd !== undefined) out.cwd = cwd;
     return out;
+  }
+
+  /** 60일 보관: last active more than ARCHIVE_AFTER_MS ago and not kept (pinned). A list flag only — the file stays where it is. */
+  private isAged(e: { sessionId: string; lastModified?: number }): boolean {
+    return typeof e.lastModified === 'number' && (this.opts.now?.() ?? Date.now()) - e.lastModified > ARCHIVE_AFTER_MS && !this.keep?.(e.sessionId);
+  }
+
+  /** `keep`: sessions that never age into 보관됨 (the pinned ones). Regroups. */
+  setKeep(keep: (sessionId: string) => boolean): void {
+    this.keep = keep;
+    this.regroup();
   }
 
   /** Sessions deck runs or has run (its state store, a turn in flight); set by the ws layer. */
@@ -358,7 +419,9 @@ export class SessionIndex {
 
   /** `codexInBackground`: do not wait for the (slow) Codex rollout read; `onChange` fires once it is done. */
   async refresh(opts: { codexInBackground?: boolean } = {}): Promise<void> {
-    const all = (await Promise.all(this.opts.roots.map((r) => scanProfile(r.id, r.dir)))).flat();
+    const seen = new Set<string>();
+    const all = (await Promise.all(this.opts.roots.map((r) => scanProfile(r.id, r.dir, this.claudeHeads, seen)))).flat();
+    for (const f of this.claudeHeads.keys()) if (!seen.has(f)) this.claudeHeads.delete(f);
     this.entries = all;
     // The same id in several profiles/dirs: the copy containing the others wins; truly diverged → latest conversation timestamp.
     const byId = new Map<string, SessionEntry[]>();
@@ -376,11 +439,99 @@ export class SessionIndex {
     this.grouped = this.group(all);
     const lists = [this.codex, ...this.others].filter((x) => !!x);
     if (lists.length) {
-      const done = Promise.all(lists.map((x) => x!.refresh().catch(() => undefined)));
+      const done = Promise.all(lists.map((x) => x!.refresh().catch(() => undefined))).then(() => { this.scanned = true; this.scheduleSave(); });
       if (opts.codexInBackground) void done.then(() => this.onChange?.());
       else await done;
+    } else {
+      this.scanned = true;
+      this.scheduleSave();
     }
     this.desktopList = this.opts.desktopRoot ? (await recentDesktopSessions(this.opts.desktopRoot, (id) => this.lookup(id)).catch(() => [])).map((d) => this.decorate(d)) : [];
+  }
+
+  /** Resolves when the first full scan (every list) has finished. */
+  scanDone(): Promise<void> {
+    return this.scannedOnce;
+  }
+
+  /** Whether a full scan has finished since start (before that the lists may be the disk cache's). */
+  isScanned(): boolean {
+    return this.scanned;
+  }
+
+  /** What the disk cache keeps: list fields per source (no transcript text beyond the preview line). */
+  exportCache(): Record<string, unknown> {
+    const files = [...this.claudeHeads].map(([file, c]) => [file, c.account, c.mtimeMs, c.size, c.head]);
+    const best = Object.fromEntries([...this.byId].map(([id, e]) => [id, e.file]));
+    const out: Record<string, unknown> = { claude: { files, best } };
+    if (this.codex) out.codex = this.codex.exportCache();
+    if (this.opts.grokImports?.exportCache) out.grok = this.opts.grokImports.exportCache();
+    return out;
+  }
+
+  /**
+   * Seeds every list from the disk cache (before the first scan) and regroups: the sidebar has its sessions at once and
+   * the scan that follows re-reads only what moved. A source whose part does not validate starts empty. Returns how many
+   * sessions came in, or why none did.
+   */
+  async loadCache(): Promise<{ sessions: number } | { sessions: 0; reason: string }> {
+    const file = this.opts.cacheFile;
+    if (!file) return { sessions: 0, reason: 'off' };
+    const read = await readIndexCache(file);
+    if (!read.data) return { sessions: 0, reason: read.reason };
+    const src = read.data.sources;
+    const claude = recOf(src.claude);
+    const heads = new Map<string, ClaudeHead>();
+    for (const row of Array.isArray(claude?.files) ? claude.files : []) {
+      if (!Array.isArray(row) || row.length !== 5) continue;
+      const [f, account, mtimeMs, size, head] = row as unknown[];
+      const h = recOf(head);
+      if (typeof f !== 'string' || typeof account !== 'string' || typeof mtimeMs !== 'number' || typeof size !== 'number') continue;
+      if (head !== null && (!h || (h.cwd !== null && typeof h.cwd !== 'string') || (h.title !== null && typeof h.title !== 'string'))) continue;
+      heads.set(f, { account: account as Account, mtimeMs, size, head: h as HeadInfo | null });
+    }
+    if (!this.scanned && this.entries.length === 0) {
+      this.claudeHeads = heads;
+      const entries: SessionEntry[] = [];
+      for (const [f, c] of heads) {
+        const m = UUID_JSONL.exec(path.basename(f));
+        const e = m ? claudeEntry(m[1]!, f, c) : null;
+        if (e && isCachedEntry(e)) entries.push(e);
+      }
+      const bestFile = recOf(claude?.best) ?? {};
+      const byId = new Map<string, SessionEntry>();
+      for (const e of entries.sort((x, y) => y.lastModified - x.lastModified)) {
+        const prev = byId.get(e.sessionId);
+        if (!prev || bestFile[e.sessionId] === e.file) byId.set(e.sessionId, e);
+      }
+      this.entries = entries;
+      this.byId = byId;
+    }
+    if (src.codex !== undefined) this.codex?.importCache(src.codex);
+    if (src.grok !== undefined) this.opts.grokImports?.importCache?.(src.grok);
+    this.pinned = await readPinned(this.opts.pinnedFile);
+    if (this.opts.recentFile) this.recentFolders = await readRecent(this.opts.recentFile);
+    this.regroup();
+    const sessions = this.entries.length + (this.codex?.list().length ?? 0) + this.others.reduce((n, x) => n + x.list().length, 0);
+    return { sessions };
+  }
+
+  /** Rewrites the disk cache shortly after a scan (several scans in a row write once). */
+  private scheduleSave(): void {
+    if (!this.opts.cacheFile || this.saveTimer) return;
+    this.saveTimer = setTimeout(() => { this.saveTimer = null; void this.saveCache(); }, CACHE_SAVE_DELAY_MS);
+    this.saveTimer.unref?.();
+  }
+
+  /** Writes the disk cache now (serialized); a failure is logged and the old cache stays. */
+  saveCache(): Promise<void> {
+    const file = this.opts.cacheFile;
+    if (!file) return Promise.resolve();
+    if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
+    this.saving = this.saving.catch(() => {}).then(() => writeIndexCache(file, this.exportCache())).catch((err: unknown) => {
+      this.opts.log?.(`deck: 세션 목록 캐시를 쓰지 못함 — ${err instanceof Error ? err.message : String(err)}`);
+    });
+    return this.saving;
   }
 
   /** The most recently active Claude Desktop sessions deck can open (as of the last refresh). */

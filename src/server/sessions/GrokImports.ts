@@ -7,6 +7,7 @@ import { GROK_SESSION_ID_RE } from '../engine/GrokEngine';
 import { readGrokFirstPrompt } from '../engine/grokHistory';
 import { CWD_MISSING_NOTICE, isTempCwd, LIVE_ROLLOUT_MS } from './CodexImports';
 import { singleFlight, type ImportIndex } from './ImportIndex';
+import { isCachedEntry } from './indexCache';
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : null);
@@ -134,6 +135,27 @@ export class GrokSessionIndex implements ImportIndex {
 
   list(): SessionEntry[] {
     return this.entries;
+  }
+
+  /** Summaries by session dir and the listed sessions (indexCache.ts): a restart serves these; a scan re-reads only changed summaries. */
+  exportCache(): { cache: [string, Cached][]; entries: SessionEntry[] } {
+    return { cache: [...this.cache], entries: this.entries };
+  }
+
+  importCache(data: unknown): boolean {
+    const o = rec(data);
+    if (!o || !Array.isArray(o.cache) || !Array.isArray(o.entries) || this.byId.size) return false;
+    const cache = new Map<string, Cached>();
+    for (const row of o.cache) {
+      const c = Array.isArray(row) && typeof row[0] === 'string' ? rec(row[1]) : null;
+      if (!c || typeof c.stamp !== 'string' || (c.head !== null && !rec(c.head)) || (c.firstPrompt !== null && typeof c.firstPrompt !== 'string')) continue;
+      cache.set(row[0] as string, c as Cached);
+    }
+    const entries = o.entries.filter(isCachedEntry) as SessionEntry[];
+    this.cache = cache;
+    this.entries = entries;
+    this.byId = new Map(entries.map((e) => [e.sessionId, e]));
+    return true;
   }
 
   lookup(id: string): SessionEntry | null {

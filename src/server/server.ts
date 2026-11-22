@@ -103,6 +103,7 @@ import { pruneTranscriptSnapshots, setTranscriptCacheDir } from './sessions/tran
 import { SettingsStore } from './settings';
 import { ProcessHolders } from './sessions/ProcessHolders';
 import { SessionIndex } from './sessions/SessionIndex';
+import { INDEX_CACHE_FILE } from './sessions/indexCache';
 import { GeminiConversationIndex } from './sessions/GeminiImports';
 import { GrokBotIndex } from './sessions/GrokBotImports';
 import { GrokSessionIndex } from './sessions/GrokImports';
@@ -155,6 +156,9 @@ export async function listenAll(servers: http.Server[], port: number, addresses:
 export function packageVersion(): string {
   try { return String((JSON.parse(readFileSync(path.join(repoRootDefault(), 'package.json'), 'utf8')) as { version?: unknown }).version ?? '0.0.0'); } catch { return '0.0.0'; }
 }
+
+/** The process's peak resident memory so far (MB). */
+const peakRssMb = (): number => Math.round(process.resourceUsage().maxRSS / 1024);
 
 export type ListenInfo = { port: number; addresses: string[]; tokenFile: string; tokenCreated: boolean; lockFile: string };
 
@@ -235,7 +239,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     const geminiImports = cfg.geminiBin ? new GeminiConversationIndex(GEMINI_ACCOUNTS.map((account) => ({ account, dir: geminiStateDir(account, cfg.home) })), cfg.importTmpDir) : null;
     const grokBotImports = new GrokBotIndex(cfg.grokBotDir, cfg.home);
     grokBotImports.onUsage = (u) => usage.applyGrokBot(u);
-    const index = new SessionIndex({ grokImports, geminiImports, grokBotImports, holders, roots: cfg.projectsRoots, pinnedFile: cfg.pinnedFile, recentFile: cfg.recentFoldersFile, desktopRoot: cfg.desktopSessionsRoot, codexRoot: cfg.codexSessionsRoot, codexArchivedRoot: cfg.codexArchivedRoot, meta, home: accounts.home });
+    const index = new SessionIndex({ grokImports, geminiImports, grokBotImports, holders, roots: cfg.projectsRoots, pinnedFile: cfg.pinnedFile, recentFile: cfg.recentFoldersFile, desktopRoot: cfg.desktopSessionsRoot, codexRoot: cfg.codexSessionsRoot, codexArchivedRoot: cfg.codexArchivedRoot, meta, home: accounts.home, cacheFile: path.join(cfg.configDir, INDEX_CACHE_FILE), log: (line) => console.error(line) });
     const store = new SessionStateStore(cfg.stateFile);
     const pins = new PinStore(cfg.pinsFile);
     const memory = new MemoryStore(path.join(cfg.configDir, 'memory.md'));
@@ -244,9 +248,16 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     const pushSubs = new SubscriptionStore(cfg.pushSubscriptionsFile);
     // Codex rollouts (~1000 files) are read after listening; the sidebar is told when they are in.
     // 세션 목록(~10k 개 머리글 읽기, 부하 높을 때 40초~2분)은 listen·승인·상태 응답을 막지 않게 뒤로 미룬다: 끝나면 onChange 로 사이드바에 알린다.
+    // 세션 목록 디스크 캐시: the last scan's lists are served at once (no empty sidebar while the scan below runs); it then re-reads only what moved.
+    const fromCache = await lap('세션 목록 캐시(index cache)', index.loadCache());
+    console.log(`deck: 세션 목록 캐시 ${'reason' in fromCache ? `없음(${fromCache.reason}) — 처음부터 읽습니다` : `${fromCache.sessions}개를 먼저 보여 줍니다`}`);
+    const scanStart = Date.now();
     const indexScan = lap('세션 목록(index)', holders.refresh().then(() => index.refresh({ codexInBackground: true }))).then(() => { index.regroup(); index.onChange?.(); }, (err: unknown) => console.error('deck: 세션 목록 읽기 실패', err instanceof Error ? err.message : err));
     void indexScan;
+    void index.scanDone().then(() => console.log(`deck: 세션 목록 완성 ${Date.now() - scanStart}ms (프로세스 시작 후 ${Math.round(process.uptime() * 1000)}ms) · 메모리 최대 ${peakRssMb()}MB`));
     await Promise.all([lap('상태 저장소(store)', store.load()), pins.load(), sessionIcons.load(), settings.load(), pushSubs.load(), tasks.load(), memory.load()]);
+    // A pinned session never ages into 보관됨 (60일).
+    index.setKeep((id) => pins.list().includes(id));
     const commands = new SlashCommandCache();
     const search = new TranscriptSearch({ sessions: () => index.projects(store.codexEntries(), { all: true }).flatMap((p) => p.sessions) });
     // /api/file never previews deck's own config (token, VAPID key, push subscriptions), even with the cwd at ~.
@@ -370,7 +381,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       accounts,
       projectsRoots: cfg.projectsRoots,
       homeAccount: accounts.home,
-      onIndexChanged: () => notifyIndex(),
+      onIndexChanged: () => { index.regroup(); notifyIndex(); },
     });
 
     // Deviation (added per review I5): the addresses deck itself binds to double as the
@@ -522,6 +533,8 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     // 승인·보류 버튼은 MSG 전용 봇이 있을 때만 — 공용 알람 봇의 업데이트는 NEXUS 엔진이 읽는다.
     let tgDecide: TelegramDecideSync | null = null;
     const hubControls = process.env.DECK_HUB_CONTROLS === '0' ? null : createHubControlsLive({ home: cfg.home, tgSync: () => tgDecide?.status() ?? null, onApprovalChange: () => { void tgDecide?.tick(); }, token, usage: () => usage.snapshot(), hubStatus: () => hubStatus.status(), sessionOf: (cwd) => index.sessions().filter((s) => s.cwd === cwd && !s.archived).sort((a, b) => b.lastModified - a.lastModified)[0]?.sessionId ?? null });
+    // ctl/state is slow to build cold (3~5 s under load): built once when the session list is complete.
+    if (hubControls) void index.scanDone().then(() => hubControls.warmState());
     if (hubControls && process.env.MSG_TG_TOPICS !== '0') {
       tgDecide = new TelegramDecideSync({
         snapshot: () => hubControls.decideSnapshot(),
@@ -595,7 +608,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     };
     // 라이브 프로덕트 logos and first-screen pictures: served from ~/.msg/products-media, refreshed in the background
     const productsMedia = createProductsMedia({ root: mediaRoot(cfg.home) });
-    const realHandler = createRequestHandler({ edition: parseEdition(process.env.MSG_EDITION), hub, replay: createMarketService(poolFetchLike(egress)), research: createResearchService(researchDir(cfg.home)), designRefs: createDesignRefsService(designRefsFile(cfg.home)), blog: createBlogService(blogPaths(cfg.home)), artist: createArtistService(artistDir(cfg.home)), stable: createStableService(stablePaths(cfg.home)), products: createProductsService({ dir: productsDir(cfg.home), media: productsMedia }), productsMedia, productTabs: createProductTabsService(liveProductTabDeps(cfg.home)), org: createOrgService(orgDir(cfg.home), Date.now, path.join(cfg.home, '.msg', 'autopilot')), orgAct: { run: liveOrgActRunner({ root: orgDir(cfg.home) }), log: orgActLog(path.join(cfg.home, '.msg', 'msg-actions.log')) }, mini, guest, token, uiDir: cfg.uiDir, build: () => liveBuildId(cfg.uiDir), version: packageVersion(), usage, refreshUsage: async () => { await codexUsage.pollOnce(); await usage.pollOnce(); }, index, devOrigins: cfg.devOrigins, extraHosts, extraSessions: () => store.codexEntries(), attachments, home: cfg.home, onIndexChanged: () => notifyIndex(), pins, sessionIcons, memory, meta, search, files, commands, push: { notifier: push, store: pushSubs }, forks: runner, trash: runner, usageHistory, highlights: events, serverUpdate, setup, authLogin });
+    const realHandler = createRequestHandler({ edition: parseEdition(process.env.MSG_EDITION), hub, replay: createMarketService(poolFetchLike(egress)), research: createResearchService(researchDir(cfg.home)), designRefs: createDesignRefsService(designRefsFile(cfg.home)), blog: createBlogService(blogPaths(cfg.home)), artist: createArtistService(artistDir(cfg.home)), stable: createStableService(stablePaths(cfg.home)), products: createProductsService({ dir: productsDir(cfg.home), media: productsMedia }), productsMedia, productTabs: createProductTabsService(liveProductTabDeps(cfg.home)), org: createOrgService(orgDir(cfg.home), Date.now, path.join(cfg.home, '.msg', 'autopilot')), orgAct: { run: liveOrgActRunner({ root: orgDir(cfg.home) }), log: orgActLog(path.join(cfg.home, '.msg', 'msg-actions.log')) }, mini, guest, token, uiDir: cfg.uiDir, build: () => liveBuildId(cfg.uiDir), version: packageVersion(), usage, refreshUsage: async () => { await codexUsage.pollOnce(); await usage.pollOnce(); }, index, devOrigins: cfg.devOrigins, extraHosts, extraSessions: () => store.codexEntries(), attachments, home: cfg.home, onIndexChanged: () => { index.regroup(); notifyIndex(); }, pins, sessionIcons, memory, meta, search, files, commands, push: { notifier: push, store: pushSubs }, forks: runner, trash: runner, usageHistory, highlights: events, serverUpdate, setup, authLogin });
     const ws = attachWebSocket(servers, { guest, holders, grokHomes: cfg.grokBin ? cfg.grokHomes : null, build: () => liveBuildId(cfg.uiDir), token, devOrigins: cfg.devOrigins, runner, index, usage, store, extraHosts, codexAvailable: codex !== null, hermesAvailable: hermes !== null, accounts, geminiStatus, grokStatus, grokUnlock: () => grokEngineLock.unlock(), cwdRoots: cfg.cwdRoots, pins, sessionIcons, settings, notify: (m) => { push.notify(m); events.record(m); resume.observe(m); watch.observe(m); commander.observe(m); miniTracker.observe(m); }, onUserSend: (sessionId) => { watch.userSent(sessionId); commander.userIntervened(sessionId); }, commander, retryDue: (sessionId) => watch.retryDue(sessionId), attachments, meta, acceptedRefs: new AcceptedRefs(path.join(cfg.configDir, 'accepted-refs.json')), activityFile: path.join(cfg.configDir, 'activity.json'), tasks, pushTask: (p) => { void push.sendAll(p); }, setup: { needed: () => setupStore.needed() }, hub: hub.status, attention: process.env.MSG_HUB_ATTENTION === '1' });
     cleanup.push(() => ws.close());
     notifyIndex = () => ws.broadcastIndex();

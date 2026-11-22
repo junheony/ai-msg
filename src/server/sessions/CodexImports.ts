@@ -6,6 +6,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import type { SessionEntry } from '../../shared/session-types';
 import { elsewhereNotice } from './elsewhereNotice';
+import { isCachedEntry } from './indexCache';
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : null);
@@ -246,6 +247,29 @@ export class CodexRolloutIndex {
 
   list(): SessionEntry[] {
     return this.entries;
+  }
+
+  /** Heads by file and the listed threads (indexCache.ts): a restart serves these, and the next scan reads only new / grown heads. */
+  exportCache(): { heads: [string, number, RolloutHead | null][]; entries: SessionEntry[] } {
+    return { heads: [...this.heads].map(([f, c]) => [f, c.size, c.head]), entries: this.entries };
+  }
+
+  /** Seeds heads and entries before the first scan (a scan already done wins); false when `data` does not validate. */
+  importCache(data: unknown): boolean {
+    const o = rec(data);
+    if (!o || !Array.isArray(o.heads) || !Array.isArray(o.entries) || this.byId.size) return false;
+    const heads = new Map<string, { size: number; head: RolloutHead | null }>();
+    for (const row of o.heads) {
+      if (!Array.isArray(row) || typeof row[0] !== 'string' || typeof row[1] !== 'number') continue;
+      const h = rec(row[2]);
+      if (row[2] !== null && (!h || typeof h.threadId !== 'string' || typeof h.cwd !== 'string')) continue;
+      heads.set(row[0], { size: row[1], head: (h as RolloutHead | null) });
+    }
+    const entries = o.entries.filter(isCachedEntry) as SessionEntry[];
+    this.heads = heads;
+    this.entries = entries;
+    this.byId = new Map(entries.map((e) => [e.sessionId, e]));
+    return true;
   }
 
   lookup(threadId: string): SessionEntry | null {

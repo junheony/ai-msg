@@ -11,6 +11,10 @@ export interface ImportIndex {
   activeAgeMs(id: string, nowMs?: number): Promise<number | null>;
   /** Why deck must not continue it now because the other app is running it (rescanned first), or null. Absent = never. */
   heldReason?(id: string, nowMs?: number): Promise<string | null>;
+  /** The disk cache's part for this list (indexCache.ts). Absent = not cached. */
+  exportCache?(): unknown;
+  /** Seeds the list from `exportCache`'s output before the first scan; false (and nothing changed) when it does not validate. */
+  importCache?(data: unknown): boolean;
 }
 
 /** The single-flight refresh CodexRolloutIndex uses: one scan at a time, plus at most one more after it. */

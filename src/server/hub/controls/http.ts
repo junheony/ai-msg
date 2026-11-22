@@ -7,6 +7,7 @@
  * Every action — done or refused — is one line in `~/.msg/msg-actions.log` (approvals also in msg-approvals.log).
  * Nothing secret is ever in a response or a log line: briefs are logged by length and hash, never verbatim.
  */
+import { createStateCache } from './stateCache';
 import { execFile } from 'node:child_process';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -40,7 +41,14 @@ const createRuleHumanizer = () => createHumanizer({ file: '/dev/null', model: nu
 
 export const CTL_PREFIX = '/api/hub/ctl/';
 
+/** GET state: a value this young is served as is; past it, a rebuild slower than STATE_WAIT_MS answers with the last value (stale). */
+export const STATE_TTL_MS = 2000;
+export const STATE_WAIT_MS = 800;
+
 export interface ControlsDeps {
+  /** Test hooks for the GET state cache (default STATE_TTL_MS / STATE_WAIT_MS). */
+  stateTtlMs?: number;
+  stateWaitMs?: number;
   /** The newest deck session in a run's folder (absolute path), for the run card's 이어서 보기. */
   sessionOf?: (cwd: string) => string | null;
   /** `~/.msg` */
@@ -327,6 +335,9 @@ export function createControls(deps: ControlsDeps) {
     return { csrf, home: deps.home, lockedLabel: LOCKED_LABEL, lockedModes: LOCKED_MODES, approvals, engines: eng, suggested: suggestEngine(eng), modes, bots, loop, weekly, cards: cardView, waits, glance };
   }
 
+  // GET state: 2 s cache; past that a rebuild slower than 0.8 s answers with the last screen marked stale (stateCache.ts).
+  const stateCache = createStateCache(state, { ttlMs: deps.stateTtlMs ?? STATE_TTL_MS, waitMs: deps.stateWaitMs ?? STATE_WAIT_MS, now });
+
   /** Mutations: csrf + confirm + JSON, then the action. Errors keep their status; everything is logged. */
   async function mutate(req: http.IncomingMessage, res: http.ServerResponse, action: string, run: (body: Record<string, unknown>) => Promise<{ status?: number; body: unknown; log?: Record<string, unknown> }>) {
     const tok = s(req.headers['x-msg-csrf'], 128);
@@ -334,9 +345,12 @@ export function createControls(deps: ControlsDeps) {
     if (req.headers['x-msg-confirm'] !== 'yes') { await log({ action, result: 'refused', reason: 'no-confirm' }); json(res, 428, { error: '확인 단계가 필요합니다' }); return; }
     if (!/^application\/json\b/i.test(s(req.headers['content-type']))) { json(res, 415, { error: 'JSON 으로 보내세요' }); return; }
     let body: Record<string, unknown> = {};
+    // Whatever the action did, the next GET state is built fresh (not served from before it).
+    stateCache.invalidate();
     try {
       body = await readJson(req);
       const out = await run(body);
+      stateCache.invalidate();
       await log({ action, result: 'ok', ...out.log });
       json(res, out.status ?? 200, out.body);
     } catch (err) {
@@ -353,7 +367,7 @@ export function createControls(deps: ControlsDeps) {
     const method = req.method ?? 'GET';
     const get = method === 'GET';
     const post = method === 'POST';
-    if (rest === 'state') { if (!get) return json(res, 405, { error: 'method not allowed' }); return json(res, 200, await state()); }
+    if (rest === 'state') { if (!get) return json(res, 405, { error: 'method not allowed' }); return json(res, 200, await stateCache.get()); }
     if (rest === 'runs') { if (!get) return json(res, 405, { error: 'method not allowed' }); return json(res, 200, { runs: await humanRuns(await deps.jobs.list()) }); }
 
     let m = /^approvals\/([A-Za-z0-9._-]{1,80})\/decide$/.exec(rest);
@@ -559,7 +573,10 @@ export function createControls(deps: ControlsDeps) {
     json(res, 404, { error: 'not found' });
   }
 
-  return { handle, csrf, state, decideSnapshot, approveFromTelegram, holdFromTelegram, unholdFromTelegram, rejectFromTelegram, askFromTelegram, loopFromTelegram };
+  /** Builds the GET state cache once (at start, after the session scan): the hub's first call is then a cache answer. */
+  const warmState = (): Promise<void> => stateCache.get().then(() => undefined, () => undefined);
+
+  return { handle, csrf, state, warmState, decideSnapshot, approveFromTelegram, holdFromTelegram, unholdFromTelegram, rejectFromTelegram, askFromTelegram, loopFromTelegram };
 }
 
 export type ControlsService = ReturnType<typeof createControls>;

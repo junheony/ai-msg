@@ -1,4 +1,5 @@
 import type { EngineKind } from '../shared/models';
+import type { SessionGroup, SessionPage } from '../shared/sessionPage';
 
 /** Mirrors server/sessions/search.ts SearchHit (the UI bundle does not import server code). */
 export interface SearchHit {
@@ -33,6 +34,13 @@ async function getJson<T>(url: string, fetchFn: typeof fetch, what: string): Pro
     throw new Error(body.error ?? `${what} 실패 (${res.status})`);
   }
   return (await res.json()) as T;
+}
+
+/** One page of the full session list (보관됨 / 자동 실행 더 보기, 세션 검색 by title, a session by id): see shared/sessionPage.ts. */
+export function fetchSessionPage(query: { group?: SessionGroup; q?: string; id?: string; offset?: number; limit?: number }, fetchFn: typeof fetch = fetch): Promise<SessionPage> {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== '') sp.set(k, String(v));
+  return getJson<SessionPage>(`/api/sessions/page?${sp}`, fetchFn, '세션 목록 불러오기');
 }
 
 /** Rename (title: string, or null = back to the transcript's own title) and/or 보관; the server broadcasts the new index. */
