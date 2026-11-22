@@ -4,13 +4,26 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { judgeSnapshot, MAX_FIX_ROUNDS, nextRound, RESULT_FILE, screenFact, screenFooter, summarize, touchesScreen, type PageSnapshot } from './screen-check';
+import { isLiveSocketNoise, judgeSnapshot, MAX_FIX_ROUNDS, nextRound, RESULT_FILE, screenFact, screenFooter, summarize, touchesScreen, type PageSnapshot } from './screen-check';
 import { rulesFooter } from './jobs';
 
 const snap = (o: Partial<PageSnapshot> = {}): PageSnapshot => ({ innerWidth: 390, scrollWidth: 390, sticksOut: [], overlaps: [], textLength: 400, errors: [], ...o });
 
 describe('judgeSnapshot', () => {
   it('a clean page has no issues', () => expect(judgeSnapshot(snap(), '390')).toEqual([]));
+  it('ignores a refused live-socket handshake from a read-only preview, but not other console errors', () => {
+    const ws = "WebSocket connection to 'ws://127.0.0.1:9791/ws' failed: Error during WebSocket handshake: Unexpected response code: 200";
+    expect(isLiveSocketNoise(ws)).toBe(true);
+    expect(isLiveSocketNoise("WebSocket connection to 'ws://127.0.0.1:9791/ws' failed: Connection closed before receiving a handshake response")).toBe(true);
+    expect(isLiveSocketNoise('boom: 값을 읽지 못함')).toBe(false);
+    expect(isLiveSocketNoise("WebSocket connection to 'ws://127.0.0.1:9791/api/x' failed")).toBe(false);
+    const snap = { textLength: 500, innerWidth: 1440, scrollWidth: 1440, sticksOut: [], overlaps: [], lines: [] } as unknown as PageSnapshot;
+    const pv = { noLiveSocket: true };
+    expect(judgeSnapshot({ ...snap, errors: [ws, ws] }, '1440', pv)).toEqual([]);
+    expect(judgeSnapshot({ ...snap, errors: [ws, 'boom'] }, '1440', pv).map((i) => i.kind)).toEqual(['console']);
+    // live hub (no flag): the same refused /ws still fails
+    expect(judgeSnapshot({ ...snap, errors: [ws] }, '1440').map((i) => i.kind)).toEqual(['console']);
+  });
   it('names sideways overflow, overlap, console errors and an empty page in plain Korean, without ids or paths', () => {
     const issues = judgeSnapshot(snap({ scrollWidth: 520, sticksOut: [{ what: 'table.ov-grid', right: 520 }], overlaps: [{ a: 'span.name "삼성전자"', b: 'span.price "1,234"', area: 300 }], errors: ['TypeError: x is undefined'], textLength: 3 }), '390');
     expect(issues.map((i) => i.kind).sort()).toEqual(['console', 'empty', 'overlap', 'sideways', 'sideways']);
