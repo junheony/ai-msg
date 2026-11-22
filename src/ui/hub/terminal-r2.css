@@ -104,6 +104,9 @@
 .row-side { position: absolute; top: 9px; right: 10px; display: inline-flex; align-items: center; gap: 6px; }
 .row-time { font-size: calc(12px * var(--font-scale, 1)); color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .row-side .row-status { margin-left: 0; width: 10px; }
+/* ⋯ takes the row's right edge when it shows (hover, keyboard, long press, open menu): the time steps aside, never under it */
+@media (hover: hover) { .sidebar li.session-item:hover .row-side { opacity: 0; } }
+.sidebar li.session-item:is(:has(:focus-visible), :has(.row-end:focus-within), [data-revealed], :has(.row-more-btn[aria-expanded="true"])) .row-side { opacity: 0; }
 .row-status.reply::before { width: 6px; height: 6px; }
 .row-status.reply.partial::before { background: var(--warn); }
 .row-status.reply.blocked::before { background: var(--danger); }
