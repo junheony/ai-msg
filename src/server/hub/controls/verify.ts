@@ -1,6 +1,6 @@
 /**
  * 검증 (the loop's grader): when a job the loop continues has ended, a different seat grades it before anything ships
- * or a next brief is drafted. The grader is another Claude account than the worker's, on Sonnet (MODEL_TIER.grade; Fable only when the brief names `-m fable`; hermes/gpt when no
+ * or a next brief is drafted. The grader is another Claude account than the worker's, on Opus (MODEL_TIER.grade; Fable only when the brief names `-m fable`; hermes/gpt when no
  * other Claude seat answers), and reads the facts gathered here, not the worker's say-so:
  *   - the BRIEF (what was asked) and the REPORT (what it says it did, its STATUS line, its test line),
  *   - the branch's commits and diff against main when it worked in a git worktree,
@@ -82,7 +82,7 @@ export interface Verdict {
   score: number;
   pass: boolean;
   /**
-   * Who graded: `sonnet@b` (haiku@ 11/12–11/21), `gpt@hermes`, `rules` when no model answered, `rules:small` for a
+   * Who graded: `opus@b` (haiku@ 11/12–11/21, sonnet@ 11/22), `gpt@hermes`, `rules` when no model answered, `rules:small` for a
    * small change, `cache:<grader>` when the same result was graded before.
    */
   grader: string;
@@ -432,7 +432,7 @@ export function graderSeats(worker: string | null, skip: string = process.env.MS
   return ok.length ? ok : order;
 }
 
-/** The live judges: Sonnet (MODEL_TIER.grade; `model` overrides it, e.g. an explicit `-m fable`) on another Claude seat than the worker's — the next seat when one has no answer — then hermes (gpt). `claude -p` without tools or a saved session. */
+/** The live judges: Opus (MODEL_TIER.grade; `model` overrides it, e.g. an explicit `-m fable`) on another Claude seat than the worker's — the next seat when one has no answer — then hermes (gpt). `claude -p` without tools or a saved session. */
 export const liveJudges = (home: string, timeoutMs = 180_000) => (worker: string | null, model: OnceModel = MODEL_TIER.grade): { by: string; run: Judge }[] => {
   // the label names the model that answered
   const seats = graderSeats(worker).map((acct) => {
@@ -703,7 +703,7 @@ export function createVerify(d: VerifyDeps) {
     let by = 'rules';
     const small = isSmall(f);
     if (!f.secret && !small) {
-      // default Sonnet; only a brief that names `-m fable` on a line of its own is graded on Fable
+      // default Opus; only a brief that names `-m fable` on a line of its own is graded on Fable
       const named = brief && explicitModel(brief) === 'fable' ? 'fable' : undefined;
       for (const j of judges(r.account, named)) {
         const out = await j.run(prompt).catch(() => null);

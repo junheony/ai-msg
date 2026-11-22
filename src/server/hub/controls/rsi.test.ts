@@ -766,7 +766,7 @@ describe('fewer gradings: same result, small change, the cap', () => {
   };
   const mkVerify = (git: (cwd: string, args: string[]) => Promise<string | null> = async () => null) => createVerify({
     home, dir: path.join(home, '.msg', 'loop'), orgGrades: null, now: () => NOW, git,
-    judges: () => [{ by: 'sonnet@b', run: async () => { calls++; return '{"score":80,"issues":[],"fixes":[],"rules":[],"next":[]}'; } }],
+    judges: () => [{ by: 'opus@b', run: async () => { calls++; return '{"score":80,"issues":[],"fixes":[],"rules":[],"next":[]}'; } }],
   });
   beforeEach(async () => { home = await fs.mkdtemp(path.join(os.tmpdir(), 'grade-less-')); calls = 0; });
 
@@ -777,18 +777,18 @@ describe('fewer gradings: same result, small change, the cap', () => {
     const a = await v.grade(run('x1'));
     const b = await v.grade(run('x2'));
     expect(calls).toBe(1);
-    expect(a).toMatchObject({ grader: 'sonnet@b', score: 80 });
-    expect(b).toMatchObject({ grader: 'cache:sonnet@b', score: 80, run: 'jobs:x2', job: 'x2' });
+    expect(a).toMatchObject({ grader: 'opus@b', score: 80 });
+    expect(b).toMatchObject({ grader: 'cache:opus@b', score: 80, run: 'jobs:x2', job: 'x2' });
     expect(b!.hash).toBe(a!.hash);
     expect(await v.today()).toMatchObject({ graded: 2, byModel: 1 });
   });
 
-  it('the grader is Sonnet by default; only a brief that names -m fable on its own line is graded on Fable', async () => {
-    expect(MODEL_TIER.grade).toBe('sonnet');
+  it('the grader is Opus by default; only a brief that names -m fable on its own line is graded on Fable', async () => {
+    expect(MODEL_TIER.grade).toBe('opus');
     const asked: (string | undefined)[] = [];
     const v = createVerify({
       home, dir: path.join(home, '.msg', 'loop'), orgGrades: null, now: () => NOW, git: async () => null,
-      judges: (_w, model) => { asked.push(model); return [{ by: `${model ?? 'sonnet'}@b`, run: async () => '{"score":80,"issues":[],"fixes":[],"rules":[],"next":[]}' }]; },
+      judges: (_w, model) => { asked.push(model); return [{ by: `${model ?? 'opus'}@b`, run: async () => '{"score":80,"issues":[],"fixes":[],"rules":[],"next":[]}' }]; },
     });
     await job('h1', '고침. Tests 4 passed\nSTATUS: DONE');
     await job('h2', '다른 보고. Tests 5 passed\nSTATUS: DONE');
@@ -796,7 +796,7 @@ describe('fewer gradings: same result, small change, the cap', () => {
     const a = await v.grade(run('h1'));
     const b = await v.grade(run('h2'));
     expect(asked).toEqual([undefined, 'fable']);
-    expect(a).toMatchObject({ grader: 'sonnet@b' });
+    expect(a).toMatchObject({ grader: 'opus@b' });
     expect(b).toMatchObject({ grader: 'fable@b' });
   });
 
