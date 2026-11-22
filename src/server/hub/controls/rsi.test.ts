@@ -10,7 +10,7 @@ import { cardRepairs } from './loop-live';
 import { createLearn, parseTests } from './loop-learn';
 import { draftNext, ownerRisks, risksOf } from './next';
 import { createRsiLog, summaryMarkdown, withSummary } from './rsi-log';
-import { changedLines, citedApprovals, createVerify, decide, floorOf, isSmall, orgRow, otherAccount, BARE_HEX, parseGrade, secretText, shipHold, type VerifyFacts } from './verify';
+import { changedLines, citedApprovals, createVerify, decide, floorOf, graderSeats, isSmall, orgRow, otherAccount, BARE_HEX, parseGrade, secretText, shipHold, type VerifyFacts } from './verify';
 import type { RunItem } from './jobs';
 import { explicitModel, MODEL_TIER } from './engines';
 
@@ -100,6 +100,11 @@ describe('verify helpers', () => {
     expect(otherAccount('c')).toBe('a');
     expect(otherAccount('a')).toBe('b');
     expect(otherAccount(null)).toBe('b');
+    // the grading tries the next seat, and skips one whose window is spent
+    expect(graderSeats('a', '')).toEqual(['b', 'c']);
+    expect(graderSeats('a', 'b')).toEqual(['c']);
+    expect(graderSeats('c', 'a,b')).toEqual(['a', 'b']);
+    expect(graderSeats(null, 'b')).toEqual(['a', 'c']);
     const v = decide({ run, facts: facts(), graded: { score: 50, issues: ['증거 부족'], fixes: [], rules: ['규칙'], next: [] }, grader: 'sonnet@a', attempt: 1, now: '2026-11-09T15:30:00.000Z' });
     expect(orgRow(v)).toMatchObject({ ts: '2026-11-10T00:30:00+09:00', job: 'a', verdict: 'fail', score: 50, lessons: ['규칙', '증거 부족'], next: 'rework', by: 'msg-loop' });
   });
@@ -778,12 +783,12 @@ describe('fewer gradings: same result, small change, the cap', () => {
     expect(await v.today()).toMatchObject({ graded: 2, byModel: 1 });
   });
 
-  it('the grader is Haiku by default; only a brief that names -m fable on its own line is graded on Fable', async () => {
-    expect(MODEL_TIER.grade).toBe('haiku');
+  it('the grader is Sonnet by default; only a brief that names -m fable on its own line is graded on Fable', async () => {
+    expect(MODEL_TIER.grade).toBe('sonnet');
     const asked: (string | undefined)[] = [];
     const v = createVerify({
       home, dir: path.join(home, '.msg', 'loop'), orgGrades: null, now: () => NOW, git: async () => null,
-      judges: (_w, model) => { asked.push(model); return [{ by: `${model ?? 'haiku'}@b`, run: async () => '{"score":80,"issues":[],"fixes":[],"rules":[],"next":[]}' }]; },
+      judges: (_w, model) => { asked.push(model); return [{ by: `${model ?? 'sonnet'}@b`, run: async () => '{"score":80,"issues":[],"fixes":[],"rules":[],"next":[]}' }]; },
     });
     await job('h1', '고침. Tests 4 passed\nSTATUS: DONE');
     await job('h2', '다른 보고. Tests 5 passed\nSTATUS: DONE');
@@ -791,7 +796,7 @@ describe('fewer gradings: same result, small change, the cap', () => {
     const a = await v.grade(run('h1'));
     const b = await v.grade(run('h2'));
     expect(asked).toEqual([undefined, 'fable']);
-    expect(a).toMatchObject({ grader: 'haiku@b' });
+    expect(a).toMatchObject({ grader: 'sonnet@b' });
     expect(b).toMatchObject({ grader: 'fable@b' });
   });
 
