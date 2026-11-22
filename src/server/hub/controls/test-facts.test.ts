@@ -50,3 +50,22 @@ it('reads an evidence path a sentence goes on after: "evidence/a.txt;", "evidenc
     expect(rows[0]).toMatchObject({ evidence: 'evidence/a.txt', comparison: 'match' });
   }
 });
+
+it('a vitest advisory after the summary is not the final line (2026-11-22: 98 correct runs were floored at 60 on it)', async () => {
+  const log = ' Test Files  638 passed (638)\n      Tests  8176 passed (8176)\n   Start at  10:24:01\n   Duration  679.25s (tests 50%)\n\n    Isolate  638 workers spawned\n             at least ~249.45s faster with isolate: false — reuses workers across files instead of one per file\n';
+  const one = async (line: string, evidence = log) => (await testFacts(line, async () => evidence))[0]!.comparison;
+  expect(await one('테스트: npm test → 개수: Test Files 638 passed (638) · Tests 8176 passed (8176) (evidence/t.txt, 종료 코드 0)')).toBe('match');
+  expect(await one('테스트: npm test → Duration 679.25s (evidence/t.txt)', log.replace(/\n\n    Isolate[\s\S]*$/, '\n'))).toBe('match');
+  // numbers that are not in the log are still a mismatch
+  expect(await one('테스트: npm test → Tests 9999 passed (9999) (evidence/t.txt)')).toBe('mismatch');
+  expect(await one('테스트: npm test → Tests 8176 passed | 3 failed (evidence/t.txt)')).toBe('mismatch');
+});
+
+it('a result that quotes nothing of the file, a cut quote and a first part of the line are no mismatch; a failure the line adds still is', async () => {
+  const one = async (line: string, final: string) => (await testFacts(line, async () => `앞\n${final}\n`))[0]!.comparison;
+  expect(await one('테스트: git 확인 → 종료 코드 0 (evidence/g.txt)', 'c31b6eb 78b7426 Merge x')).toBe('unverified');
+  expect(await one('테스트: node x → `200 1989611 B text/javascript yItp….mjs` (evidence/f.txt)', '200 1989611 B text/javascript yItpqUybLK.B3Va.mjs')).toBe('match');
+  expect(await one('테스트: npm run screen:verify → 화면 검증 통과 (1번째 실행) (evidence/s.txt) · 종료 코드 0', '화면 검증 통과 (1번째 실행) — 샷 a-1440.png, a-390.png')).toBe('match');
+  expect(await one('테스트: lint → 위반 0건 (evidence/l.txt)', '위반 0건 · 위반 2건 더 남음')).toBe('mismatch');
+  expect(await one('테스트: lint → 1번째 화면 검증 통과 (evidence/l.txt)', '1번째 화면 검증 통과 — 실패 2건')).toBe('mismatch');
+});

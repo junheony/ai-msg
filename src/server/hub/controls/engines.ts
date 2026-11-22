@@ -28,8 +28,10 @@ export const isClaudeAccount = (v: string): v is ClaudeAccount => v === 'a' || v
 export const DEFAULT_HUB_MODEL: ClaudeModel = 'sonnet';
 /** A one-shot answer's model (claudeOnce): the hub's three plus Haiku, which needs no tools here. */
 export type OnceModel = ClaudeModel | 'haiku';
-/** The tier of each automatic Claude call: grading, plain words and routing all on Haiku (grading on Fable only when the graded brief names `-m fable`, verify.ts). */
-export const MODEL_TIER = { grade: 'haiku', human: 'haiku', route: 'haiku' } as const satisfies Record<string, OnceModel>;
+/** The tier of each automatic Claude call: plain words and routing on Haiku, grading on Opus (Fable only when the graded brief names `-m fable`, verify.ts). */
+// 2026-11-22: grade moved Haiku → Sonnet (then Opus, see below). 14 days of data: Haiku passed 9.4% (30/320) while the same jobs' own tests passed 99.85%; Sonnet/Opus/Fable-graded runs passed 34–87%.
+// 2026-11-22 (owner): the grader is Opus, not Sonnet — Haiku (11/12–11/21) mis-graded; Opus judges, seat b skipped via MSG_GRADER_SKIP_SEATS.
+export const MODEL_TIER = { grade: 'opus', human: 'haiku', route: 'haiku' } as const satisfies Record<string, OnceModel>;
 export const cliModel = (m: OnceModel): string => (m === 'fable' ? MODEL_ARG.fable : m === 'haiku' ? 'claude-haiku-5-5' : m);
 /**
  * The model a brief names on a line of its own — `-m fable`, `--model opus`, `model: sonnet`, `모델: fable` (a `- ` bullet

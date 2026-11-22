@@ -1,6 +1,6 @@
 /**
  * 검증 (the loop's grader): when a job the loop continues has ended, a different seat grades it before anything ships
- * or a next brief is drafted. The grader is another Claude account than the worker's, on Haiku (MODEL_TIER.grade; Fable only when the brief names `-m fable`; hermes/gpt when no
+ * or a next brief is drafted. The grader is another Claude account than the worker's, on Opus (MODEL_TIER.grade; Fable only when the brief names `-m fable`; hermes/gpt when no
  * other Claude seat answers), and reads the facts gathered here, not the worker's say-so:
  *   - the BRIEF (what was asked) and the REPORT (what it says it did, its STATUS line, its test line),
  *   - the branch's commits and diff against main when it worked in a git worktree,
@@ -82,7 +82,7 @@ export interface Verdict {
   score: number;
   pass: boolean;
   /**
-   * Who graded: `haiku@b` (sonnet@/fable@/opus@ earlier), `gpt@hermes`, `rules` when no model answered, `rules:small` for a
+   * Who graded: `opus@b` (haiku@ 11/12–11/21, sonnet@ 11/22), `gpt@hermes`, `rules` when no model answered, `rules:small` for a
    * small change, `cache:<grader>` when the same result was graded before.
    */
   grader: string;
@@ -419,19 +419,34 @@ export const EVIDENCE_TAIL_LINES = 3;
 
 export function verifyPaths(dir: string) { return { verdicts: path.join(dir, 'verdicts.jsonl') }; }
 
-/** The live judges: Haiku (MODEL_TIER.grade; `model` overrides it, e.g. an explicit `-m fable`) on another Claude seat than the worker's, then hermes (gpt). `claude -p` without tools or a saved session. */
+/**
+ * The seats a grading may ask, in order: the Claude accounts that are not the worker's (the grader is never the worker's seat), minus
+ * the ones named in MSG_GRADER_SKIP_SEATS (a seat whose weekly window is spent: "b"). A worker that is not a Claude seat → b, c, a.
+ */
+export function graderSeats(worker: string | null, skip: string = process.env.MSG_GRADER_SKIP_SEATS ?? ''): ('a' | 'b' | 'c')[] {
+  const all = ['a', 'b', 'c'] as const;
+  const first = otherAccount(worker);
+  const order = [first, ...all.filter((x) => x !== first && x !== worker)];
+  const skipped = new Set(skip.split(/[\s,]+/).filter(Boolean));
+  const ok = order.filter((x) => !skipped.has(x));
+  return ok.length ? ok : order;
+}
+
+/** The live judges: Opus (MODEL_TIER.grade; `model` overrides it, e.g. an explicit `-m fable`) on another Claude seat than the worker's — the next seat when one has no answer — then hermes (gpt). `claude -p` without tools or a saved session. */
 export const liveJudges = (home: string, timeoutMs = 180_000) => (worker: string | null, model: OnceModel = MODEL_TIER.grade): { by: string; run: Judge }[] => {
-  const acct = otherAccount(worker);
   // the label names the model that answered
-  const seat = { by: `${model}@${acct}`, run: (async (prompt) => {
-    const r = await claudeOnce({ home, prompt, model, account: acct, timeoutMs, maxBuffer: 512 * 1024 });
-    seat.by = `${r.model}@${acct}`;
-    return r.text;
-  }) as Judge };
+  const seats = graderSeats(worker).map((acct) => {
+    const seat = { by: `${model}@${acct}`, run: (async (prompt) => {
+      const r = await claudeOnce({ home, prompt, model, account: acct, timeoutMs, maxBuffer: 512 * 1024 });
+      seat.by = `${r.model}@${acct}`;
+      return r.text;
+    }) as Judge };
+    return seat;
+  });
   const hermes: Judge = (prompt) => new Promise((resolve, reject) => {
     execFile(path.join(home, '.local', 'bin', 'hermes'), ['-z', prompt], { timeout: timeoutMs, maxBuffer: 512 * 1024 }, (err, stdout) => (err ? reject(err) : resolve(String(stdout))));
   });
-  return [seat, { by: 'gpt@hermes', run: hermes }];
+  return [...seats, { by: 'gpt@hermes', run: hermes }];
 };
 
 /** What a grade is about, as one sha256: the brief, the report and the branch's commits and diff. Same hash → same grade. */
@@ -688,7 +703,7 @@ export function createVerify(d: VerifyDeps) {
     let by = 'rules';
     const small = isSmall(f);
     if (!f.secret && !small) {
-      // default Haiku; only a brief that names `-m fable` on a line of its own is graded on Fable
+      // default Opus; only a brief that names `-m fable` on a line of its own is graded on Fable
       const named = brief && explicitModel(brief) === 'fable' ? 'fable' : undefined;
       for (const j of judges(r.account, named)) {
         const out = await j.run(prompt).catch(() => null);
