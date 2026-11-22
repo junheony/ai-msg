@@ -21,6 +21,29 @@ export type ClaudeAccount = keyof typeof CLAUDE_ACCOUNTS;
 export const isClaudeAccount = (v: string): v is ClaudeAccount => v === 'a' || v === 'b' || v === 'c';
 
 /**
+ * Claude accounts no automatic job may use: c was cancelled (2026-11-22 past due → 해지). claude-pick only skipped it while
+ * its usage card was stale, and its exit 3 prints an excluded account anyway, so every pick passes `--exclude` and the
+ * result is checked again (`usableAccount`). `MSG_CLAUDE_RETIRED=c,b` overrides; an empty value retires none.
+ */
+export function retiredClaude(env: NodeJS.ProcessEnv = process.env): ClaudeAccount[] {
+  const raw = env.MSG_CLAUDE_RETIRED ?? 'c';
+  return [...new Set(raw.split(/[\s,]+/).filter(isClaudeAccount))];
+}
+
+/** claude-pick's argv for an automatic job: the protected account last, the retired ones and `exclude` never. */
+export function pickArgv(o: { exclude?: string[]; verbose?: boolean; env?: NodeJS.ProcessEnv } = {}): string[] {
+  const ex = [...new Set([...retiredClaude(o.env), ...(o.exclude ?? []).filter(isClaudeAccount)])].sort();
+  return ['--allow-protected-last', ...(ex.length ? ['--exclude', ex.join(',')] : []), ...(o.verbose ? ['--verbose'] : [])];
+}
+
+/** The account a job may run on: claude-pick's answer unless it is retired or excluded, else the first other usable one (b, then a). */
+export function usableAccount(picked: string, o: { exclude?: string[]; env?: NodeJS.ProcessEnv } = {}): ClaudeAccount | null {
+  const no = new Set<string>([...retiredClaude(o.env), ...(o.exclude ?? [])]);
+  if (isClaudeAccount(picked) && !no.has(picked)) return picked;
+  return (['b', 'a'] as const).find((a) => !no.has(a)) ?? null;
+}
+
+/**
  * Model tiers (owner, 2026-11-10 21:35: "쓸데없는 작업은 페이블 시키지마"). Every hub launch is Sonnet unless the brief or
  * the owner names a model (`explicitModel`); Fable 5.2 only for the owner's own core product/code work (`-m fable`).
  * `--model` gets the exact id for Fable: the CLI alias `fable` still resolves to claude-fable-5-1 (CLI 2.1.312).

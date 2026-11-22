@@ -700,13 +700,16 @@ describe('self-improvement loop', () => {
 
 describe('loop helpers', () => {
   it('parses claude-pick --verbose', () => {
-    const err = 'claude-pick: 후보 a: 주간 10% · 리셋 50h\nclaude-pick: 후보 c: 주간 45% · 리셋 108h\n';
-    expect(parsePick('c\n', err, 0)).toEqual({ account: 'c', weeklyPct: 45, ok: true, freeWeeklyPct: 10 });
+    const err = 'claude-pick: 후보 a: 주간 10% · 리셋 50h\nclaude-pick: 후보 b: 주간 45% · 리셋 108h\n';
+    expect(parsePick('b\n', err, 0)).toEqual({ account: 'b', weeklyPct: 45, ok: true, freeWeeklyPct: 10 });
+    // c is retired (MSG_CLAUDE_RETIRED, default c): never a pick, and its room is not the day's room
+    expect(parsePick('c\n', err, 0)).toMatchObject({ account: null, ok: false });
     expect(parsePick('b\n', err, 3)).toMatchObject({ ok: false });
     expect(parsePick('', '', 4)).toEqual({ account: null, weeklyPct: null, ok: false, freeWeeklyPct: null });
     // the protected (last-resort) account's room is not the day's room
     const live = 'claude-pick: 후보 a: 주간 40% · 리셋 14h · 점수 4.33 · 보호(최후)\nclaude-pick: 후보 b: 주간 59% · 리셋 120h\nclaude-pick: 후보 c: 주간 75% · 리셋 72h\n';
-    expect(parsePick('c\n', live, 0)).toMatchObject({ weeklyPct: 75, freeWeeklyPct: 59 });
+    expect(parsePick('b\n', live, 0)).toMatchObject({ weeklyPct: 59, freeWeeklyPct: 59 });
+    expect(parsePick('b\n', live.replace('주간 59%', '주간 90%'), 0)).toMatchObject({ weeklyPct: 90, freeWeeklyPct: 90 });
   });
   it('the day\'s cap grows with the accounts\' room: 24 with room, 18 halfway, 12 tight or unknown', () => {
     const p = (free: number | null, weeklyPct: number | null = 80): Pick => ({ account: 'c', weeklyPct, ok: true, freeWeeklyPct: free });

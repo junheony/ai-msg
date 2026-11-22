@@ -254,6 +254,7 @@ describe('jobs: launch, list, stop, rerun', () => {
   const mk = (fablePct: number | null = null, advisor?: 'none') => createJobs({
     home, now: () => Date.parse('2026-11-02T03:00:00Z'), selfPid: 10, parentPid: 9, secrets: [TOKEN],
     env: { PATH: '/bin', GITHUB_TOKEN: 'x', DECK_TOKEN_FILE: 'y', HOME: home, ...(advisor ? { MSG_ADVISOR: advisor } : {}) },
+    // claude-pick hands out c (exit 3 prints it anyway): c is retired, so the job runs on b
     pickClaude: async () => 'c',
     fablePct: async () => fablePct,
     spawnDetached: async (argv, o) => { const pid = nextPid++; spawned.push({ argv, cwd: o.cwd, env: o.env }); procs.set(pid, { pid, alive: true, startTime: `st${pid}`, cwd: o.cwd, cmdline: argv.join('\0'), cgroup: '0::/user.slice/x.scope' }); await fs.writeFile(o.logFile, 'started\n'); return pid; },
@@ -277,12 +278,12 @@ describe('jobs: launch, list, stop, rerun', () => {
     expect(brief).toContain('STATUS: DONE');
     expect(briefOnly(brief)).not.toContain('작업 규칙');
     expect(spawned[0]!.cwd).toBe(path.join(home, 'ai-msg'));
-    expect(spawned[0]!.env.CLAUDE_CONFIG_DIR).toBe(path.join(home, '.claude-c'));
+    expect(spawned[0]!.env.CLAUDE_CONFIG_DIR).toBe(path.join(home, '.claude-b'));
     expect(spawned[0]!.env.GITHUB_TOKEN).toBeUndefined();
     expect(spawned[0]!.env.DECK_TOKEN_FILE).toBeUndefined();
     // no model asked and none in the brief → Sonnet (owner, 2026-11-10 21:35)
     expect(spawned[0]!.argv.slice(-3)).toEqual(['--dangerously-skip-permissions', '--model', 'sonnet']);
-    expect(run).toMatchObject({ engine: 'claude', account: 'c', launchedByMsg: true, alive: true });
+    expect(run).toMatchObject({ engine: 'claude', account: 'b', launchedByMsg: true, alive: true });
     expect(run.pids[0]).toMatchObject({ pid: 4000, source: 'msg', stoppable: true });
     expect(await fs.readFile(path.join(dir, 'pid.txt'), 'utf8')).toBe('4000\n');
     const meta = await fs.readFile(path.join(dir, 'msg-job.json'), 'utf8');
@@ -293,10 +294,10 @@ describe('jobs: launch, list, stop, rerun', () => {
   it('with the advisor off, a seat whose Fable week is spent runs Opus on that same seat (not another seat), and says why', async () => {
     const jobs = mk(100, 'none');
     await jobs.create({ mode: 'msg', engine: 'claude', brief: 'Fix the README typo\n-m fable', title: 'README typo' });
-    expect(spawned[0]!.env.CLAUDE_CONFIG_DIR).toBe(path.join(home, '.claude-c'));
+    expect(spawned[0]!.env.CLAUDE_CONFIG_DIR).toBe(path.join(home, '.claude-b'));
     expect(spawned[0]!.argv.slice(-2)).toEqual(['--model', 'opus']);
     const meta = JSON.parse(await fs.readFile(path.join(home, 'jobs', '20261102-readme-typo', 'msg-job.json'), 'utf8'));
-    expect(meta).toMatchObject({ account: 'c', model: 'opus', modelNote: 'Fable 100% 사용 → Opus' });
+    expect(meta).toMatchObject({ account: 'b', model: 'opus', modelNote: 'Fable 100% 사용 → Opus' });
     // under the 80 % line Fable stays; a model asked for (Sonnet) is never changed
     await mk(79, 'none').create({ mode: 'msg', engine: 'claude', brief: 'Fix the README typo\n-m fable', title: 'README typo' });
     expect(spawned[1]!.argv.slice(-1)[0]).toBe('claude-fable-5-2');

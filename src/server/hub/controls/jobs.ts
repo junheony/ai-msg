@@ -17,7 +17,7 @@ import { importJobEvidence } from './job-evidence';
 import { createJobWorktree, hasMainRepo, type JobWorktree } from './job-worktree';
 import { screenFooter, touchesScreen } from './screen-check';
 import { readSteps, revertToStep, StepsError, type RunSteps } from './job-steps';
-import { DEFAULT_HUB_MODEL, engineArgv, explicitModel, isClaudeAccount, LIMIT_RE, readFablePct, seatModel, type ClaudeAccount, type ClaudeModel, type EngineId, CLAUDE_ACCOUNTS } from './engines';
+import { DEFAULT_HUB_MODEL, engineArgv, explicitModel, isClaudeAccount, LIMIT_RE, pickArgv, usableAccount, retiredClaude, readFablePct, seatModel, type ClaudeAccount, type ClaudeModel, type EngineId, CLAUDE_ACCOUNTS } from './engines';
 import type { RouteInput, RouteVerdict } from './router';
 import { mergeActivity, readActivity } from './activity';
 import { draftNext, type NextDraft } from './next';
@@ -88,8 +88,8 @@ export interface JobsDeps {
   scanTtlMs?: number;
   /** Starts argv detached with stdout+stderr appended to `logFile`; resolves the child's PID. */
   spawnDetached?: (argv: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; logFile: string }) => Promise<number>;
-  /** `claude-pick --allow-protected-last` → a|b|c. */
-  pickClaude?: () => Promise<string>;
+  /** `claude-pick --allow-protected-last --exclude <retired,…>` → a|b|c (checked again by usableAccount). */
+  pickClaude?: (o?: { exclude?: string[] }) => Promise<string>;
   /** Fable (7d) used % of an account (usage-deck); null = unknown. Default: ~/.local/state/usage-deck/state.json. */
   fablePct?: (account: ClaudeAccount) => Promise<number | null>;
   proc?: (pid: number) => Promise<ProcInfo | null>;
@@ -404,12 +404,22 @@ const liveSpawn = (argv0: string[], opts: { cwd: string; env: NodeJS.ProcessEnv;
   } finally { fsSync.closeSync(fd); }
 });
 
-const livePick = (home: string) => (): Promise<string> => new Promise((resolve) => {
-  execFile(path.join(home, '.local', 'bin', 'claude-pick'), ['--allow-protected-last'], { timeout: 15_000 }, (_err, stdout) => {
-    const a = String(stdout ?? '').trim().split(/\s+/)[0] ?? '';
-    resolve(isClaudeAccount(a) ? a : 'b');
+const livePick = (home: string) => (o: { exclude?: string[] } = {}): Promise<string> => new Promise((resolve) => {
+  execFile(path.join(home, '.local', 'bin', 'claude-pick'), pickArgv(o), { timeout: 15_000 }, (_err, stdout) => {
+    resolve(String(stdout ?? '').trim().split(/\s+/)[0] ?? '');
   });
 });
+
+/**
+ * A job's REPORT: `REPORT.md`, else `out/REPORT.md` (many briefs ask for the report there — 89 folders on 2026-11-23, which
+ * read as 「보고 없음」 before, so the loop never graded them and they looked dead). The health watch reads both too.
+ */
+export async function reportPathOf(dir: string): Promise<string> {
+  const top = path.join(dir, 'REPORT.md');
+  if (await fs.access(top).then(() => true, () => false)) return top;
+  const out = path.join(dir, 'out', 'REPORT.md');
+  return (await fs.access(out).then(() => true, () => false)) ? out : top;
+}
 
 /** The server's environment minus anything secret-looking, for a launched agent. */
 export function jobEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -524,13 +534,14 @@ export function createJobs(deps: JobsDeps) {
   }
 
   async function runItem(root: RunRoot, name: string, dir: string): Promise<RunItem | null> {
+    const reportP = await reportPathOf(dir);
     const [brief, report, acct, meta, logM, reportM, briefM, dirM, progM, advLog] = await Promise.all([
       readText(path.join(dir, 'BRIEF.md'), 16 * 1024).then(async (t) => t ?? (await firstBrief(dir))),
-      readText(path.join(dir, 'REPORT.md')),
+      readText(reportP),
       readText(path.join(dir, 'account.txt'), 64),
       readMeta(dir),
       mtime(path.join(dir, 'run.log')),
-      mtime(path.join(dir, 'REPORT.md')),
+      mtime(reportP),
       mtime(path.join(dir, 'BRIEF.md')),
       mtime(dir),
       mtime(path.join(dir, 'PROGRESS.md')),
@@ -631,7 +642,7 @@ export function createJobs(deps: JobsDeps) {
     return out;
   }
 
-  async function launch(o: { mode: string; engine: EngineId; model?: ClaudeModel; brief: string; title: string; cwd: string; rerunOf?: string; nextOf?: string; loop?: RunLoop; beforeStart?: BeforeStart }): Promise<{ run: RunItem; jobDir: string }> {
+  async function launch(o: { mode: string; engine: EngineId; model?: ClaudeModel; brief: string; title: string; cwd: string; rerunOf?: string; /** Claude accounts this launch must not use (a retry after a run died on one) */ exclude?: string[]; nextOf?: string; loop?: RunLoop; beforeStart?: BeforeStart }): Promise<{ run: RunItem; jobDir: string }> {
     const date = kstDate(now());
     const slug = slugify(o.title);
     await fs.mkdir(jobsDir, { recursive: true });
@@ -663,8 +674,8 @@ export function createJobs(deps: JobsDeps) {
     env.MSG_ADVISOR = advisor;
     if (advisor !== 'fable') env.ADVISOR_MODEL = advisor;
     if (o.engine === 'claude') {
-      const a = await pickClaude();
-      const acct: ClaudeAccount = isClaudeAccount(a) ? a : 'b';
+      const acct = usableAccount(await pickClaude(o.exclude?.length ? { exclude: o.exclude } : {}), o.exclude?.length ? { exclude: o.exclude } : {});
+      if (!acct) throw new JobError(409, `쓸 수 있는 Claude 계정이 없습니다 (제외: ${[...retiredClaude(), ...(o.exclude ?? [])].join(', ')})`);
       account = acct;
       env.CLAUDE_CONFIG_DIR = path.join(home, CLAUDE_ACCOUNTS[acct]);
       // the model asked for, else the one the brief names (`-m fable`), else Sonnet; a named Fable on a seat whose Fable
@@ -757,7 +768,7 @@ export function createJobs(deps: JobsDeps) {
         if (!st) throw new JobError(404, 'run.log 이 없습니다');
         return { text: redact(t, secrets), truncated: st.size > 48 * 1024 };
       }
-      const t = what === 'report' ? await readText(path.join(r.dir, 'REPORT.md'), 256 * 1024) : (await readText(path.join(r.dir, 'BRIEF.md'), 64 * 1024)) ?? (await firstBrief(r.dir));
+      const t = what === 'report' ? await readText(await reportPathOf(r.dir), 256 * 1024) : (await readText(path.join(r.dir, 'BRIEF.md'), 64 * 1024)) ?? (await firstBrief(r.dir));
       if (t === null) throw new JobError(404, `${what === 'report' ? 'REPORT.md' : 'BRIEF.md'} 가 없습니다`);
       return { text: redact(t, secrets), truncated: t.length >= 256 * 1024 };
     },
@@ -779,7 +790,7 @@ export function createJobs(deps: JobsDeps) {
       const r = resolveRun(id);
       const it = await this.get(id);
       if (it.locked) throw new JobError(403, `${LOCKED_LABEL} · ${it.locked}`);
-      const [report, briefT, meta] = await Promise.all([readText(path.join(r.dir, 'REPORT.md'), 256 * 1024), readText(path.join(r.dir, 'BRIEF.md'), 64 * 1024).then(async (t) => t ?? (await firstBrief(r.dir))), readMeta(r.dir)]);
+      const [report, briefT, meta] = await Promise.all([readText(await reportPathOf(r.dir), 256 * 1024), readText(path.join(r.dir, 'BRIEF.md'), 64 * 1024).then(async (t) => t ?? (await firstBrief(r.dir))), readMeta(r.dir)]);
       if (report === null && it.statusKind !== 'blocked') throw new JobError(404, 'REPORT.md 가 없습니다');
       const cwd = r.root === 'wt' ? r.dir : meta ? (path.resolve(meta.cwd) === path.resolve(r.dir) ? null : meta.cwd) : null;
       const lessons = deps.lessons ? await deps.lessons().catch(() => '') : '';
@@ -797,8 +808,8 @@ export function createJobs(deps: JobsDeps) {
       forgetScan();
       return it;
     },
-    /** Run the same brief again. `o.note` is appended (an autopilot RESUME note), `o.model` picks the Claude model. */
-    async rerun(id: string, engine: EngineId, o: { model?: ClaudeModel; note?: string } = {}): Promise<{ run: RunItem; jobDir: string }> {
+    /** Run the same brief again. `o.note` is appended (an autopilot RESUME note), `o.model` picks the Claude model, `o.exclude` keeps accounts out. */
+    async rerun(id: string, engine: EngineId, o: { model?: ClaudeModel; note?: string; exclude?: string[] } = {}): Promise<{ run: RunItem; jobDir: string }> {
       const r = resolveRun(id);
       const it = await this.get(id);
       if (it.locked) throw new JobError(403, `${LOCKED_LABEL} · ${it.locked}`);
@@ -813,7 +824,7 @@ export function createJobs(deps: JobsDeps) {
       if (forbiddenDir(home, cwd)) throw new JobError(403, '이 폴더에서는 다시 실행할 수 없습니다');
       const note = o.note?.trim() ?? '';
       if (note) checkBrief(mode, it.title, note);
-      const res = await launch({ mode, engine, ...(o.model ? { model: o.model } : {}), brief: note ? `${raw.trim()}\n\n${note}` : raw, title: it.title, cwd, rerunOf: id });
+      const res = await launch({ mode, engine, ...(o.model ? { model: o.model } : {}), ...(o.exclude?.length ? { exclude: o.exclude } : {}), brief: note ? `${raw.trim()}\n\n${note}` : raw, title: it.title, cwd, rerunOf: id });
       return { ...res, jobDir: tilde(home, res.jobDir) };
     },
   };

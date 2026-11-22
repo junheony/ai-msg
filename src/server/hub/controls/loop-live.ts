@@ -3,8 +3,8 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ApprovalsService } from './approvals';
-import { isClaudeAccount, scanOpenAiLimit } from './engines';
-import { briefOnly, type JobsService } from './jobs';
+import { isClaudeAccount, pickArgv, retiredClaude, scanOpenAiLimit } from './engines';
+import { briefOnly, reportPathOf, type JobsService } from './jobs';
 import { assignItems } from './assign';
 import { goalGaps } from './goals';
 import { createLoop, kstDay, loopPaths, type Pick } from './loop';
@@ -20,15 +20,17 @@ import { createVerify } from './verify';
 /** `claude-pick --allow-protected-last --verbose` → the chosen account and its weekly use (from the stderr verdicts). */
 export function parsePick(stdout: string, stderr: string, code: number): Pick {
   const a = stdout.trim().split(/\s+/)[0] ?? '';
-  const account = isClaudeAccount(a) ? a : null;
+  // a retired account is never a pick, even when claude-pick's exit 3 prints it
+  const account = isClaudeAccount(a) && !retiredClaude().includes(a) ? a : null;
   const line = account ? new RegExp(`후보 ${account}:[^\\n]*?주간\\s*(\\d+(?:\\.\\d+)?)%`).exec(stderr) : null;
   // the room for the day's cap: the lowest weekly use among the candidates, the protected (last-resort) one aside
-  const free = [...stderr.matchAll(/후보 [a-z]:[^\n]*?주간\s*(\d+(?:\.\d+)?)%[^\n]*/g)].filter((m) => !/보호/.test(m[0])).map((m) => Number(m[1]));
+  const retired = retiredClaude();
+  const free = [...stderr.matchAll(/후보 ([a-z]):[^\n]*?주간\s*(\d+(?:\.\d+)?)%[^\n]*/g)].filter((m) => !/보호/.test(m[0]) && !retired.includes(m[1] as never)).map((m) => Number(m[2]));
   return { account, weeklyPct: line ? Number(line[1]) : null, ok: code === 0 && account !== null, freeWeeklyPct: free.length ? Math.min(...free) : null };
 }
 
-export const livePickVerbose = (home: string) => (): Promise<Pick> => new Promise((resolve) => {
-  execFile(path.join(home, '.local', 'bin', 'claude-pick'), ['--allow-protected-last', '--verbose'], { timeout: 15_000 }, (err, stdout, stderr) => {
+export const livePickVerbose = (home: string) => (o: { exclude?: string[] } = {}): Promise<Pick> => new Promise((resolve) => {
+  execFile(path.join(home, '.local', 'bin', 'claude-pick'), pickArgv({ ...o, verbose: true }), { timeout: 15_000 }, (err, stdout, stderr) => {
     const code = err ? (typeof (err as NodeJS.ErrnoException & { code?: unknown }).code === 'number' ? (err as unknown as { code: number }).code : 1) : 0;
     resolve(parsePick(String(stdout ?? ''), String(stderr ?? ''), code));
   });
@@ -38,7 +40,7 @@ export const livePickVerbose = (home: string) => (): Promise<Pick> => new Promis
 export function createLearnLive(o: { home: string; root: string; approvals: ApprovalsService }) {
   return createLearn({
     dir: loopPaths(o.root).dir, home: o.home, now: Date.now, approvals: o.approvals,
-    report: (r) => fs.readFile(path.join(r.path.startsWith('~/') ? path.join(o.home, r.path.slice(2)) : r.path, 'REPORT.md'), 'utf8').then((t) => t.slice(-256 * 1024), () => null),
+    report: async (r) => fs.readFile(await reportPathOf(r.path.startsWith('~/') ? path.join(o.home, r.path.slice(2)) : r.path), 'utf8').then((t) => t.slice(-256 * 1024), () => null),
   });
 }
 
@@ -155,7 +157,7 @@ export function createLoopLive(o: { home: string; root: string; jobs: JobsServic
     stage2: { batch: dailyBatch(o.approvals) },
     assignSource: assignSourceLive({ home: o.home, root: o.root }),
     goals: () => goalGaps({ goalsDir: path.join(o.home, 'wiki', 'goals'), historyFile: path.join(o.home, '.config', 'deck', 'hub-history.json') }),
-    report: (r) => fs.readFile(path.join(r.path.startsWith('~/') ? path.join(o.home, r.path.slice(2)) : r.path, 'REPORT.md'), 'utf8').then((t) => t.slice(0, 64 * 1024), () => null),
+    report: async (r) => fs.readFile(await reportPathOf(r.path.startsWith('~/') ? path.join(o.home, r.path.slice(2)) : r.path), 'utf8').then((t) => t.slice(0, 64 * 1024), () => null),
     pendingApprovals: async () => new Set((await o.approvals.list()).pending.map((a) => a.id)),
     seatsAhead: () => createSeatQueue({ root: o.root }).ahead(3),
     repairs: (root) => cardRepairs(path.join(o.root, 'hub-cards.json'), root),
