@@ -71,7 +71,8 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   if (isProseFence(lang)) {
     return (
       <div className="code-block prose-block" data-testid="prose-block">
-        <pre className="prose-text">{text}</pre>
+        {/* paragraphs at blank lines (a pre's empty line was a 25px hole); each keeps its own line breaks */}
+        <div className="prose-text">{text.split(/\n[ \t]*\n+/).map((para, i) => <p key={i}>{para}</p>)}</div>
         <CopyButton text={text} label="복사" className="code-copy prose-copy" compact />
       </div>
     );

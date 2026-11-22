@@ -185,10 +185,12 @@
 :root:root .app .chat .code-block.prose-block {
   position: relative; margin: 8px 0 16px; border-radius: 0 8px 8px 0; background: var(--bg-raised); box-shadow: inset 3px 0 0 var(--accent);
 }
-:root:root .app .chat .code-block.prose-block > pre.prose-text {
-  margin: 0; padding: 12px 52px 12px 16px; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal;
-  font-family: var(--font); font-size: var(--chat-fs, 15px); line-height: 1.65; color: var(--fg); background: none; tab-size: 4;
+:root:root .app .chat .code-block.prose-block > .prose-text {
+  padding: 12px 52px 12px 16px; font-family: var(--font); font-size: var(--chat-fs, 15px); line-height: 1.65; color: var(--fg);
 }
+/* Korean breaks between words (keep-all), a long token still breaks anywhere rather than overflow */
+:root:root .app .chat .prose-block > .prose-text > p { margin: 0; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; tab-size: 4; }
+:root:root .app .chat .prose-block > .prose-text > p + p { margin-top: 8px; }
 :root:root .app .chat .prose-block > .prose-copy {
   position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; padding: 0; border-radius: 8px; color: var(--faint); background: transparent;
 }
@@ -210,7 +212,7 @@
 }
 :root:root .app .chat .code-copy[data-state='ok'] { color: var(--accent); }
 @media (max-width: 720px) {
-  :root:root .app .chat .code-block.prose-block > pre.prose-text { padding: 10px 48px 10px 14px; }
+  :root:root .app .chat .code-block.prose-block > .prose-text { padding: 10px 48px 10px 14px; }
 }
 
 /* P1 · the context gauge is a gauge, not a spinner: a full visible track, a flat-ended arc, and its number beside it */
@@ -257,3 +259,31 @@
   :root:root .rail-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @supports (animation-timeline: scroll()) { :root:root .rail { animation-name: r3-rail-fade; } }
 }
+
+/* R3-2 · the answer's own Korean text also breaks between words */
+:root:root .app .chat .msg.assistant > .markdown :is(p, li) { word-break: keep-all; overflow-wrap: anywhere; }
+
+/* R3-2 · step paths are not links-in-text: no underline until hover */
+:root:root .app .chat .activity-step :is(.diff-path, .tool-open).file-link { text-decoration: none; }
+:root:root .app .chat .activity-step :is(.diff-path, .tool-open).file-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+/* R3-2 · 390 chat: the conversation gets the height. The tab bar steps away while a chat is open (‹ brings the list
+   and the tabs back); an empty, unfocused composer is one 52px row — + · text · mic · send — and opens its model row
+   and hints when touched. */
+@media (max-width: 720px) {
+  :root:root .app[data-terminal]:not(:has(.sidebar-wrap.drawer.open)) .body > .rail { display: none; }
+  :root:root .app .chat .composer:not(:focus-within):has(textarea:placeholder-shown) {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 8px; min-height: 52px; padding: 6px 6px 6px 6px;
+  }
+  :root:root .app .chat .composer:not(:focus-within):has(textarea:placeholder-shown) > :is(.composer-top, .composer-status) { display: none; }
+  :root:root .app .chat .composer:not(:focus-within):has(textarea:placeholder-shown) > .composer-row { display: contents; }
+  :root:root .app .chat .composer:not(:focus-within):has(textarea:placeholder-shown) > textarea { grid-column: 2; grid-row: 1; min-height: 40px; height: 40px; padding: 9px 4px; margin: 0; resize: none; }
+  :root:root .app .chat .composer:not(:focus-within):has(textarea:placeholder-shown) .attach { grid-column: 1; grid-row: 1; }
+  :root:root .app .chat .composer:not(:focus-within):has(textarea:placeholder-shown) .composer-send { grid-column: 3; grid-row: 1; }
+  /* the active tab's bar sits inside the tab, not over the list's last row */
+  :root:root .rail-btn.on::before { top: 0; }
+}
+
+/* R3-2 · one warning in the bar: the seats that need a look are a 6px amber dot on the usage chip (the words live in
+   its dropdown and its label), so the hub pill is the only status that speaks */
+:root .topbar .usage-out-word.out-check { width: 8px; height: 8px; padding: 0; overflow: hidden; border-radius: 50%; background: var(--warn); color: transparent; font-size: 0; }

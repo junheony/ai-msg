@@ -143,7 +143,10 @@ describe('MessageView code blocks and turn footer', () => {
     expect(blocks).toHaveLength(2);
     expect(blocks[0]!.querySelector('.code-lang')?.textContent).toBe('ts');
     expect(blocks[0]!.querySelector('pre code')?.textContent).toContain('const a = 1;');
-    expect(blocks[1]!.querySelector('.code-lang')?.textContent).toBe('text');
+    // R3: a block with no language (or text) is prose — sans, wrapped, paragraphs, one copy button, no head
+    expect(blocks[1]!.classList.contains('prose-block')).toBe(true);
+    expect(blocks[1]!.querySelector('.code-lang, pre code')).toBeNull();
+    expect(blocks[1]!.querySelectorAll('button')).toHaveLength(1);
     expect(container.querySelector('p > code')?.textContent).toBe('npm test');
   });
 
@@ -200,10 +203,16 @@ describe('code block 저장 · 줄바꿈', () => {
     expect(await blob!.text()).toBe('print(1)');
   });
 
+  it('a text / unlabelled block splits into paragraphs at blank lines; copy keeps the raw text', () => {
+    const { container } = render(<MessageView item={reply('```text\n첫 문단\n둘째 줄\n\n\n다음 문단\n```')} />);
+    const ps = [...container.querySelectorAll('.prose-block .prose-text > p')].map((p) => p.textContent);
+    expect(ps).toEqual(['첫 문단\n둘째 줄', '다음 문단']);
+  });
+
   it('줄바꿈 is one device-wide switch (deck.codeWrap): every block wraps, and it is remembered', () => {
     const { container, getAllByRole, unmount } = render(<>
       <MessageView item={reply('```ts\nconst a = 1;\n```')} />
-      <MessageView item={reply('```\nplain\n```')} />
+      <MessageView item={reply('```bash\nls\n```')} />
     </>);
     const toggles = getAllByRole('button', { name: '줄바꿈' });
     expect(toggles).toHaveLength(2);
@@ -214,7 +223,7 @@ describe('code block 저장 · 줄바꿈', () => {
     expect(toggles[1]!.getAttribute('aria-pressed')).toBe('true');
     expect(localStorage.getItem('deck.codeWrap')).toBe('1');
     unmount();
-    const again = render(<MessageView item={reply('```\nx\n```')} />);
+    const again = render(<MessageView item={reply('```sh\nx\n```')} />);
     expect(again.container.querySelector('pre.code-wrap')).not.toBeNull();
   });
 });
