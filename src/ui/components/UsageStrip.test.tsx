@@ -95,11 +95,11 @@ describe('UsageStrip', () => {
     expect(summary().textContent).toBe('B82%');
     expect(el().querySelectorAll('.usage-seg-bar')).toHaveLength(1);
     expect((el().querySelector('.usage-seg-bar > i') as HTMLElement).style.width).toBe('82%');
-    expect(el().querySelector('.usage-strip-head')!.textContent).toBe('남음');
+    expect(el().querySelector('.usage-strip-head')).toBeNull(); // R2: one mini bar, no 남음 word
     expect(el().className).toContain('ok');
     expect(el().className).toContain('has-out');
     // The seats that cannot run are counted in the popover's words, not as one pill per seat.
-    expect(outWords()).toEqual([['out-spent', '소진 1']]);
+    expect(outWords()).toEqual([['out-check', '계정 1개 확인 필요']]);
     expect(screen.queryByTestId('out-c')).toBeNull();
     expect(el().title).toMatch(/^계정별 남은 사용량 — 숫자와 막대는 남은 양/);
     expect(el().getAttribute('aria-haspopup')).toBe('true');
@@ -183,7 +183,7 @@ describe('UsageStrip', () => {
     const healthy = snap({ accounts: { a: acct(null, 42), b: acct(null, 18), c: acct(null, 10) }, gpt: acct(20, 5) });
     strip(healthy, 'a');
     expect(summary().textContent).toBe('C90%');
-    expect(el().querySelector('.usage-strip-head')!.textContent).toBe('남음');
+    expect(el().querySelector('.usage-strip-head')).toBeNull(); // R2: one mini bar, no 남음 word
     expect((el().querySelector('.usage-seg-bar > i') as HTMLElement).style.width).toBe('90%');
     expect(el().className).toContain('ok');
     expect(el().className).not.toContain('has-out');
@@ -237,7 +237,7 @@ describe('UsageStrip', () => {
     expect(el().getAttribute('aria-label')).toContain('Grok 쿨다운 30분 뒤 해제');
     // A cooldown blocks the seat: a red pill beside the chip (C, spent, too).
     // A cooldown blocks the seat: counted beside the chip (C, spent, too), spent before cooldown.
-    expect(outWords()).toEqual([['out-spent', '소진 1'], ['out-cooldown', '쿨다운 1']]);
+    expect(outWords()).toEqual([['out-check', '계정 2개 확인 필요']]); // R2: one orange word; the split is the popover's
     reveal();
     expect(seg('x1').className).toContain('cooldown');
     expect(seg('x1').textContent).toBe('Grok쿨다운30분');
@@ -263,7 +263,7 @@ describe('UsageStrip', () => {
     const onReauth = vi.fn();
     render(<UsageStrip usage={snap({ grokSeats: { x1: { status: 'down', lastTurnAt: null, lastError: 'auth', cooldownUntil: null, today } } })} current="a" grok={grok} reauth={['x1']} onReauth={onReauth} now={NOW} onToggle={() => {}} />);
     expect(el().getAttribute('aria-label')).toContain('Grok 로그인 필요');
-    expect(outWords()).toEqual([['out-spent', '소진 1'], ['out-login', '로그인 1']]);
+    expect(outWords()).toEqual([['out-check', '계정 2개 확인 필요']]);
     reveal();
     expect(seg('x1').querySelector('.usage-seg-num')!.textContent).toBe('로그인 필요');
     expect(tray().contains(seg('x1'))).toBe(true);
@@ -303,7 +303,7 @@ describe('UsageStrip', () => {
   it('colours stay by what is used: ≤20% left amber, ≤5% left red (levelClass), shown as what is left', () => {
     strip(snap({ accounts: { a: acct(null, 79), b: acct(null, 80), c: acct(null, 94) }, gpt: acct(95, 0) }), 'a');
     expect(summary().textContent).toBe('A21%');
-    expect(el().querySelector('.usage-strip-head')!.textContent).toBe('남음');
+    expect(el().querySelector('.usage-strip-head')).toBeNull(); // R2: one mini bar, no 남음 word
     expect(el().className).toContain('ok');
     expect(el().querySelector('.usage-seg')).toBeNull();
     reveal();
@@ -432,7 +432,7 @@ describe('UsageStrip', () => {
     cleanup();
     // The other way round: a full 5h does not hide a spent weekly, nor colour a low one green.
     strip(snap({ accounts: { a: acct(0, 100, { weekly: { usedPct: 100, resetsAt: at(30 * 60_000) } }), b: acct(0, 90) }, gpt: acct(50, 0) }), 'a');
-    expect(outWords()).toEqual([['out-spent', '소진 1']]);
+    expect(outWords()).toEqual([['out-check', '계정 1개 확인 필요']]);
     reveal();
     expect(seg('a').textContent).toBe('ClaudeA소진30분');
     expect(tray().contains(seg('a'))).toBe(true);
@@ -478,7 +478,7 @@ describe('UsageStrip', () => {
     expect(el().querySelector('.usage-seg')).toBeNull();
     expect(summary().textContent).toBe('B82%');
     // A phone says one count (못 씀 N), so the bar does not clip at 390 px.
-    expect(outWords()).toEqual([['out-out', '못 씀 1']]);
+    expect(outWords()).toEqual([['out-check', '확인 1']]);
     expect(screen.queryByTestId('out-spent')).toBeNull();
     reveal();
     expect(seg('a').textContent).toBe('ClaudeA58%3일');
@@ -508,7 +508,7 @@ describe('UsageStrip', () => {
     const ok = { status: 'ok' as const, fetchedAt: at(-60_000), loggedIn: true, buckets: [{ name: 'Gemini · 5h', usedPct: 40, resetsAt: at(3_600_000) }, { name: 'Gemini · 주간', usedPct: 10, resetsAt: at(4 * 86_400_000) }] };
     render(<UsageStrip usage={snap({ geminiSeats: { g1: loggedOut, g2: ok } })} current="a" reauth={[]} onReauth={onReauth} now={NOW} onToggle={() => {}} />);
     // C is spent, g1 logged out: two words, spent first.
-    expect(outWords()).toEqual([['out-spent', '소진 1'], ['out-login', '로그인 1']]);
+    expect(outWords()).toEqual([['out-check', '계정 2개 확인 필요']]);
     expect(el().getAttribute('aria-label')).toContain('Gemini 로그인 필요');
     reveal();
     expect(seg('g1').querySelector('.usage-seg-num')!.textContent).toBe('로그인 필요');
@@ -530,7 +530,7 @@ describe('UsageStrip', () => {
     cleanup();
     // Without the login feature (no onReauth) the pill still says it, but there is no button.
     strip(snap({ geminiSeats: { g1: loggedOut } }), 'a');
-    expect(screen.getByTestId('out-login').textContent).toBe('로그인 1');
+    expect(screen.getByTestId('out-check').textContent).toBe('계정 2개 확인 필요');
     reveal();
     expect(seg('g1').querySelector('.usage-seg-num')!.textContent).toBe('로그인 필요');
     expect(screen.queryByTestId('reauth-g1')).toBeNull();
@@ -654,16 +654,14 @@ describe('outSummary / limitRows', () => {
     return limitRows({ segs, seats, now: NOW, login: (d) => login.includes(d.seat) });
   };
 
-  it('outSummary: nothing when none is out; the popover words in order spent, cooldown, login (non-zero only); a phone says one count', () => {
+  it('outSummary: nothing when none is out; else one "계정 N개 확인 필요" (R2 — 소진 / 쿨다운 / 로그인 is the popover\'s split); a phone says 확인 N', () => {
     expect(outSummary([], () => false, false)).toEqual([]);
     expect(outSummary([], () => false, true)).toEqual([]);
     const out = [seg('x1', 'cooldown'), seg('g1', 'unknown'), seg('c', 'spent'), seg('b', 'spent')];
     const login = (s: StripSeg) => s.seat === 'g1';
-    expect(outSummary(out, login, false)).toEqual([{ key: 'spent', text: '소진 2' }, { key: 'cooldown', text: '쿨다운 1' }, { key: 'login', text: '로그인 1' }]);
-    expect(outSummary([seg('g1', 'unknown'), seg('a', 'unknown')], () => true, false)).toEqual([{ key: 'login', text: '로그인 2' }]);
-    // Logged out wins over the kind: a spent seat that also needs a login counts as 로그인.
-    expect(outSummary([seg('c', 'spent')], () => true, false)).toEqual([{ key: 'login', text: '로그인 1' }]);
-    expect(outSummary(out, login, true)).toEqual([{ key: 'out', text: '못 씀 4' }]);
+    expect(outSummary(out, login, false)).toEqual([{ key: 'check', text: '계정 4개 확인 필요' }]);
+    expect(outSummary([seg('c', 'spent')], () => true, false)).toEqual([{ key: 'check', text: '계정 1개 확인 필요' }]);
+    expect(outSummary(out, login, true)).toEqual([{ key: 'check', text: '확인 4' }]);
   });
 
   it('limitRows: every seat once; the blocked ones sorted spent, cooldown, login; login rows carry no value or reset; notes only on usable rows', () => {

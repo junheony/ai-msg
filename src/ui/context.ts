@@ -128,12 +128,15 @@ export function contextLabel(info: ContextInfo): string {
 }
 
 export const LONG_HINT = '대화가 길어요 · 새 세션으로 넘기면 매 턴 비용이 크게 줄어요';
+/** Below this many context tokens a full re-read is cheap, so the expiry is not shown. */
+export const COLD_MIN_TOKENS = 20_000;
 export const COLD_HINT = '캐시 만료 · 이번 턴은 전체 다시 읽기';
 
 /** The one hint line under the gauge (cache expiry first: it is about the very next send). */
 export function contextHint(info: ContextInfo | null, now: number): string | null {
   if (!info) return null;
-  if (isCacheCold(info.at, now)) return COLD_HINT;
+  // A cold cache only costs something worth saying when there is a real context to re-read.
+  if (isCacheCold(info.at, now) && contextTokens(info.usage) >= COLD_MIN_TOKENS) return COLD_HINT;
   return isLongContext(contextTokens(info.usage), info.window) ? LONG_HINT : null;
 }
 

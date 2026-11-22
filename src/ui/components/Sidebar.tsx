@@ -1,4 +1,5 @@
 import { REPLY_STATUS_KO, sessionPreview, type ReplyStatus } from '../terminalPresentation';
+import { createPortal } from 'react-dom';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import type { EngineKind } from '../../shared/models';
 import type { SessionActivity } from '../../shared/protocol';
@@ -18,6 +19,8 @@ import { hasOpenModal } from '../autoReload';
 import { useLongPress } from './FileMenu';
 import { AvatarFace, assignMonograms, avatarIndex, monogram, publishSessionAvatars, type MonoRow, type SessionAvatar } from './SessionIcon';
 import { SessionIconButton } from './SessionIconPicker';
+import { HubIcon } from '../hub/HubIcons';
+import { productIcon } from '../productIcon';
 import { isAutomatedSession } from '../sessionFilters';
 
 /** 대화 내용 검색 starts at this many characters (the server's minimum), after a short pause in typing. */
@@ -57,6 +60,17 @@ declare const __DECK_VERSION__: string | undefined;
 export const DECK_VERSION_LINE = `MSG ${typeof __DECK_VERSION__ === 'string' ? `v${__DECK_VERSION__}` : '개발 모드'}`;
 /** One entry of the avatar (설정 및 계정) menu at the bottom left. */
 export type SidebarMenuItem = { label: string; hint?: string; run: () => void };
+
+/** The row's right edge, Linear-short: "03:20" today, "어제", "11월 12일", "2025. 3. 1." another year. */
+export function rowTime(ms: number, now = Date.now()): string {
+  const d = new Date(ms);
+  const n = new Date(now);
+  if (d.toDateString() === n.toDateString()) return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const y = new Date(now); y.setDate(y.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return '어제';
+  if (d.getFullYear() === n.getFullYear()) return `${d.getMonth() + 1}월 ${d.getDate()}일`;
+  return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`;
+}
 
 function ago(ms: number, now = Date.now()): string {
   const d = now - ms;
@@ -162,6 +176,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), META_TICK_MS); return () => clearInterval(t); }, []);
   const [footOpen, setFootOpen] = useState(false);
+  const railFoot = useRailFoot();
   const [query, setQuery] = useState('');
   const [archivedOpen, setArchivedOpen] = useState(false);
   // A search shows its 보관됨 matches unfolded (they belong to the results); a press folds them for this search only.
@@ -350,15 +365,20 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
   let monos = new Map<string, string>();
   let iconKey = (id: string): string => id;
   /**
-   * The row's avatar (§3.2): project colour + the title's first letter (two when another listed row of the project would
+   * The row's avatar (§3.2): a product tab's rail icon when the title names one (productIcon), else project colour + the title's first letter (two when another listed row of the project would
    * show the same one: assignMonograms), or the icon the user chose. Nothing on its edge — status, engine and open marks
    * live at the row's end and on the second line.
    */
-  const avatarOf = (slug: string, sessionId: string, title: string) => (
-    <span className="row-avatar" data-avatar={avatarIndex(slug)} style={{ '--av': `var(--avatar-${avatarIndex(slug)})` } as CSSProperties} aria-hidden="true">
-      <AvatarFace mono={monos.get(sessionId) ?? monogram(title, slug)} icon={sessionIcons[iconKey(sessionId)] ?? null} title={sessionName(title)} />
-    </span>
-  );
+  const avatarOf = (slug: string, sessionId: string, title: string) => {
+    // A product's own session wears that tab's rail icon (the same mark everywhere); a picked icon or the monogram otherwise.
+    const picked = sessionIcons[iconKey(sessionId)] ?? null;
+    const product = productIcon(sessionName(title));
+    return (
+      <span className={product ? 'row-avatar product' : 'row-avatar'} data-avatar={avatarIndex(slug)} style={{ '--av': `var(--avatar-${avatarIndex(slug)})` } as CSSProperties} aria-hidden="true">
+        {product ? <HubIcon name={product} size={16} /> : <AvatarFace mono={monos.get(sessionId) ?? monogram(title, slug)} icon={picked} title={sessionName(title)} />}
+      </span>
+    );
+  };
   /** 직접 고르기: a button over the avatar (beside the row's open button, so a tap there never opens the session). */
   const avatarPick = (sessionId: string) => onSetSessionIcon && (
     <SessionIconButton className="row-avatar-pick" current={sessionIcons[iconKey(sessionId)] ?? null} onPick={(icon) => onSetSessionIcon(iconKey(sessionId), icon)} />
@@ -370,7 +390,6 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
   const metaLine = (p: { engine: EngineKind; tag?: string | null; text: string; title?: string; tipUser?: string; status?: ReplyStatus | null }) => (
     <span className="session-meta" {...(p.title ? { title: p.title } : {})} {...(p.title && p.tipUser ? { 'data-tip-user': p.tipUser } : {})}>
       {p.engine !== 'claude' && <MetaEngine engine={p.engine} />}
-      {p.status && <span className={`preview-status ${p.status.toLowerCase()}`} aria-label={`작업 상태: ${REPLY_STATUS_KO[p.status]}`} title={REPLY_STATUS_KO[p.status]} />}
       {p.tag && <span className="meta-tag">{p.tag}</span>}
       <span className="meta-text">{p.text}</span>
     </span>
@@ -446,7 +465,11 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
                 <span className="session-title" onDoubleClick={onRename ? (e) => { e.stopPropagation(); startEdit(target, key); } : undefined}>{sessionName(target.title)}</span>
                 {meta}
               </span>
-              {statusMark(members, true, { unread: s.grokBot?.unreadCount ?? 0, awaiting: !!s.grokBot?.awaitingUserResponse })}
+              <span className="row-side">
+                <time className="row-time" dateTime={new Date(target.lastModified).toISOString()}>{rowTime(target.lastModified, now)}</time>
+                {statusMark(members, true, { unread: s.grokBot?.unreadCount ?? 0, awaiting: !!s.grokBot?.awaitingUserResponse })
+                  ?? (parsedPreview.status && parsedPreview.status !== 'SUCCESS' && <span className={`row-status reply ${parsedPreview.status.toLowerCase()}`} role="img" aria-label={`작업 상태: ${REPLY_STATUS_KO[parsedPreview.status]}`} title={REPLY_STATUS_KO[parsedPreview.status]} />)}
+              </span>
               <span className="sr-only">{`, ${spoken.join(', ')}`}</span>
             </>
           ),
@@ -493,7 +516,10 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
                 <span className="session-title">{sessionName(d.title)}</span>
                 {metaLine({ engine: 'claude', text: sessionName(d.project) })}
               </span>
-              {statusMark([d.sessionId], true)}
+              <span className="row-side">
+                <time className="row-time" dateTime={new Date(d.lastModified).toISOString()}>{rowTime(d.lastModified, now)}</time>
+                {statusMark([d.sessionId], true)}
+              </span>
               <span className="sr-only">{`, Desktop, ${ago(d.lastModified, now)}`}</span>
             </>
           ),
@@ -614,6 +640,28 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
       <span>{folderLabel(p)}</span>{here && <span className="menu-tag">지금</span>}
     </button>
   );
+  // R2 (2026-11-22): on a desktop the avatar sits at the bottom of the mode rail (HubRail's [data-rail-foot]); a phone, whose rail is the bottom tab bar, keeps it here.
+  const foot = (
+    // The avatar (settings/account): bottom left of the list, or of the rail (above). 새 세션 lives in the head's + menu (and ⌘N).
+      <div className="sidebar-foot">
+        <span className="foot-menu-wrap">
+          <button type="button" className="sidebar-avatar" aria-haspopup="menu" aria-expanded={footOpen} aria-label="설정 및 계정" title="설정 및 계정" onClick={() => setFootOpen((o) => !o)}>
+            {avatar ?? 'D'}
+          </button>
+          {footOpen && (
+            <MenuList className="session-menu foot-menu" label="설정 및 계정" onClose={() => setFootOpen(false)}>
+              {avatarTitle && <div className="foot-menu-head">{avatarTitle}</div>}
+              {menuItems.map((it) => (
+                <button key={it.label} type="button" role="menuitem" onClick={() => { setFootOpen(false); it.run(); }}>
+                  <span>{it.label}</span>{it.hint && <kbd>{it.hint}</kbd>}
+                </button>
+              ))}
+              <button type="button" role="menuitem" aria-disabled="true" className="foot-menu-version" data-testid="foot-menu-version">{DECK_VERSION_LINE}</button>
+            </MenuList>
+          )}
+        </span>
+      </div>
+  );
   return (
     <aside className="sidebar" {...press} onKeyDown={onSessionArrows}
       onPointerDown={(e) => {
@@ -717,29 +765,22 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
           {found?.q === fullQ && found.truncated && <div className="muted sidebar-empty">결과 일부만 표시됩니다.</div>}
         </section>
       )}
-      {menuItems.length > 0 && (
-        // The avatar (settings/account) bottom left; the list scrolls under it behind a fade. 새 세션 lives in the head's + menu (and ⌘N).
-        <div className="sidebar-foot">
-          <span className="foot-menu-wrap">
-            <button type="button" className="sidebar-avatar" aria-haspopup="menu" aria-expanded={footOpen} aria-label="설정 및 계정" title="설정 및 계정" onClick={() => setFootOpen((o) => !o)}>
-              {avatar ?? 'D'}
-            </button>
-            {footOpen && (
-              <MenuList className="session-menu foot-menu" label="설정 및 계정" onClose={() => setFootOpen(false)}>
-                {avatarTitle && <div className="foot-menu-head">{avatarTitle}</div>}
-                {menuItems.map((it) => (
-                  <button key={it.label} type="button" role="menuitem" onClick={() => { setFootOpen(false); it.run(); }}>
-                    <span>{it.label}</span>{it.hint && <kbd>{it.hint}</kbd>}
-                  </button>
-                ))}
-                <button type="button" role="menuitem" aria-disabled="true" className="foot-menu-version" data-testid="foot-menu-version">{DECK_VERSION_LINE}</button>
-              </MenuList>
-            )}
-          </span>
-        </div>
-      )}
+      {menuItems.length > 0 && (railFoot ? createPortal(foot, railFoot) : foot)}
     </aside>
   );
+}
+
+/** The rail's foot slot while the rail is a side column (721px and up), else null. */
+function useRailFoot(): HTMLElement | null {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const mq = typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 721px)') : null;
+    const sync = () => setEl(mq?.matches ? document.querySelector<HTMLElement>('[data-rail-foot]') : null);
+    sync();
+    mq?.addEventListener?.('change', sync);
+    return () => mq?.removeEventListener?.('change', sync);
+  }, []);
+  return el;
 }
 
 /** Tooltip of an imported row's meta: where it came from and whether a message continues it in deck. */

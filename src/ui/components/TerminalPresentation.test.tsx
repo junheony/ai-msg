@@ -99,7 +99,7 @@ describe('one flow in the chat (2026-11-11)', () => {
     expect(wakes).toHaveLength(1);
     expect(wakes[0]!.textContent).toContain('백그라운드 작업 완료');
     expect(container.querySelectorAll('.chat-body > .msg.in-run.run-end')).toHaveLength(1);
-    expect(screen.getByTestId('reply-head').textContent).toContain('완료');
+    expect(screen.getByTestId('reply-head').querySelector('[data-status="SUCCESS"]')!.getAttribute('aria-label')).toBe('작업 상태: 완료'); // R2: a dot, the word in its label
     expect(screen.queryByTestId('system-row')).toBeNull();
   });
   it('a row that worked and then only says it waits keeps its work chip, not the waiting line', () => {

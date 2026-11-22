@@ -52,6 +52,7 @@ export function HubRail({ mode, status, onChange, mac, only }: { mode: HubModeKe
     return () => { el.removeEventListener('scroll', sync); window.removeEventListener('resize', sync); };
   }, []);
   return (
+    <>
     <nav ref={nav} className="rail" aria-label={tr('모드')} data-testid="hub-rail">
       {shownModes().map((m, i) => {
         if (only && !only.includes(m.id)) return null;
@@ -79,5 +80,8 @@ export function HubRail({ mode, status, onChange, mac, only }: { mode: HubModeKe
       })}
       <span className="rail-sp" />
     </nav>
+    {/* the settings avatar (the terminal's Sidebar portals it here on a desktop): fixed under the rail, out of its scroll */}
+    <div className="rail-foot" data-rail-foot="" />
+    </>
   );
 }

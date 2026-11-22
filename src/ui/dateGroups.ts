@@ -69,3 +69,13 @@ export function timeDividers(items: readonly { kind: string; at?: number; ctx?: 
     return show ? t! : null;
   });
 }
+
+/** The reply's meta line, 24-hour and short: "03:20" today, "어제 03:20", "10월 27일 06:14", "2025. 10. 27." another year. */
+export function metaTime(ms: number, now: number = Date.now()): string {
+  const d = new Date(ms);
+  const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  if (sameDay(ms, now)) return time;
+  if (sameDay(ms, dayStart(now, 1))) return `어제 ${time}`;
+  if (d.getFullYear() === new Date(now).getFullYear()) return `${d.getMonth() + 1}월 ${d.getDate()}일 ${time}`;
+  return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`;
+}

@@ -13,6 +13,30 @@ export function replyStatus(text: string): { status: ReplyStatus | null; text: s
   return match ? { status: (match[1] ?? match[2] ?? match[3]) as ReplyStatus, text: text.slice(match[0].length) } : { status: null, text };
 }
 
+/**
+ * The report's "남긴 프로세스: 없음" says nothing to read: it is cut from the answer (a line of its own, or one sentence of a
+ * line). Any other value is a process still running, so it comes back as `left` and the chat shows it as one warn line.
+ */
+export function leftoverProcesses(text: string): { text: string; left: string | null } {
+  if (!text.includes('남긴 프로세스')) return { text, left: null };
+  let left: string | null = null;
+  const NONE = /^(?:없음|없습니다|없어요|0개?|none)\.?$/i;
+  const out = text.split('\n').flatMap((line) => {
+    const m = /^(\s*(?:[-*+]\s+)?)(?:\*\*)?남긴 프로세스(?:\*\*)?\s*[:：]\s*(?:\*\*)?(.*?)(?:\*\*)?\s*$/.exec(line);
+    if (m) {
+      const v = m[2]!.replace(/`/g, '').trim();
+      if (!NONE.test(v)) left = v;
+      return [];
+    }
+    // mid-line: "… 유지). 남긴 프로세스: 없음. 커밋: …"
+    return [line.replace(/(^|[.。]\s*|\s)남긴 프로세스\s*[:：]\s*(?:없음|없습니다|없어요|0개?)\s*[.。]?\s*/g, (_, lead: string) => (lead.trim() ? `${lead.trimEnd()} ` : lead))];
+  });
+  return { text: out.join('\n').replace(/[ \t]+$/gm, '').trim(), left };
+}
+
+/** Korean report leads a preview drops: "완료 ·", "일부만 끝남 —", then a short "(일부만 확인):" aside. */
+const PREVIEW_LEAD = /^(?:(?:완료|일부 완료|일부만 끝남|일부만 끝났어요|일부만 끝났습니다|막힘|실패|결론|요약)\s*[·:：—–-]\s*)+(?:\([^()\n]{1,16}\)\s*[:：]?\s*)?/;
+
 /** Display text only: retain the useful words of links/emphasis, never raw markdown chrome. */
 export function sessionPreview(text: string | undefined): { status: ReplyStatus | null; text: string } {
   const parsed = replyStatus(text?.trim() ?? '');
@@ -20,13 +44,15 @@ export function sessionPreview(text: string | undefined): { status: ReplyStatus 
     status: parsed.status,
     // 개발자 글자 (2026-11-15): paths, ids, names and status codes in a reply's first line are said or dropped (ownerText)
     text: ownerText(parsed.text.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, ' ')
+      // a table is no sentence: its rows ("| 계정 | 주간 사용 |") leave the one-line preview (R2)
+      .replace(/(^|\n)[ \t]*\|[^\n]*/g, '$1')
       // inline code keeps its words (ownerText says "a.md 는" as "문서는"); a blank left "는 없어서" behind (P0-6)
       .replace(/`([^`\n]*)`/g, '$1')
       .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
       .replace(/(^|\n)\s*(?:#{1,6}\s+|>\s*|[-*+]\s+)/g, '$1')
       .replace(/\*\*|__|~~/g, '')
       .replace(/(^|\s)[*_]([^*_\n]+)[*_](?=\s|[.,!?]|$)/g, '$1$2')
-      .replace(/\s+/g, ' ').trim()),
+      .replace(/\s+/g, ' ').trim()).replace(PREVIEW_LEAD, ''),
   };
 }
 

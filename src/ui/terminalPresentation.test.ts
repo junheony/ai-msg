@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isFiller, presentTranscript, replyRuns, replyStatus, sessionPreview, type AssistantItem } from './terminalPresentation';
+import { isFiller, leftoverProcesses, presentTranscript, replyRuns, replyStatus, sessionPreview, type AssistantItem } from './terminalPresentation';
 import type { ChatItem } from './state';
 
 const a = (text = '', extra: Partial<AssistantItem> = {}): AssistantItem => ({ kind: 'assistant', turnId: null, text, toolCalls: [], badge: null, streaming: false, error: null, notes: [], attempts: [], model: 'opus', ...extra });
@@ -87,6 +87,14 @@ describe('report markers and session previews', () => {
   it('strips markdown while retaining meaningful preview words and extracting status separately', () => {
     expect(sessionPreview('**BLOCKED:** **영상** [링크](https://example.test) 확인\n- 다음 단계')).toEqual({ status: 'BLOCKED', text: '영상 링크 확인 다음 단계' });
     expect(sessionPreview('```css\nbody{}\n```\n`source.css` **수정** 완료')).toEqual({ status: null, text: '수정 완료' });
+    // R2: report leads and table rows leave the preview; the conclusion is what is left
+    expect(sessionPreview('완료 · (일부만 확인): 배포 끝났어요').text).toBe('배포 끝났어요');
+    expect(sessionPreview('C가 여유가 제일 많아요.\n\n| 계정 | 주간 |\n|---|---|\n| A | 8% |').text).toBe('C가 여유가 제일 많아요.');
+  });
+  it('R2: "남긴 프로세스: 없음" is cut from an answer; a real leftover comes back as one line', () => {
+    expect(leftoverProcesses('끝났어요.\n남긴 프로세스: 없음')).toEqual({ text: '끝났어요.', left: null });
+    expect(leftoverProcesses('유지). 남긴 프로세스: 없음. 커밋: abc')).toEqual({ text: '유지). 커밋: abc', left: null });
+    expect(leftoverProcesses('끝.\n- **남긴 프로세스:** `PID 123 (vite :5173)`')).toEqual({ text: '끝.', left: 'PID 123 (vite :5173)' });
   });
 });
 

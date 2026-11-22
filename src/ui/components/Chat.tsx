@@ -293,7 +293,24 @@ export function messageKeys(items: ChatItem[]): string[] {
   });
 }
 
-const AutoApprovalIcon = () => <svg className="perm-badge-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 1.8 13 4v4.1c0 3-5 6-5 6s-5-3-5-6V4z" /><path d="m5.6 7.8 1.6 1.6 3.3-3.3" /></svg>;
+/**
+ * 자동 승인 as one 32px shield toggle beside the model chip (the chip's sheet still lists every mode). Turning it off
+ * goes back to the mode it was switched on from (묻기 by default).
+ */
+function AutoApproveToggle({ mode, onChange, hint }: { mode: PermMode; onChange: (m: PermMode) => void; /** what 자동 승인 means for this engine */ hint: string }) {
+  const on = mode === 'bypassPermissions';
+  const before = useRef<PermMode>(on ? 'default' : mode);
+  if (!on) before.current = mode;
+  const label = on ? '자동 승인 켜짐' : '자동 승인 꺼짐';
+  return (
+    <button type="button" className={`auto-approve-toggle${on ? ' on' : ''}`} aria-pressed={on} aria-label={label} title={`${label} — 누르면 ${on ? '끕니다' : '켭니다'}\n${hint}`} data-testid="auto-approve-toggle"
+      onClick={() => onChange(on ? before.current : 'bypassPermissions')}>
+      <AutoApprovalIcon />
+    </button>
+  );
+}
+
+const AutoApprovalIcon = () => <svg className="perm-badge-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 1.8 13 4v4.1c0 3-5 6-5 6s-5-3-5-6V4z" /><path d="m5.6 7.8 1.6 1.6 3.3-3.3" /></svg>;
 const TaskIcon = () => <svg className="task-add-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h4v4M13 3 7.5 8.5" /><path d="M11.5 9.5V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1h2.5" /></svg>;
 const QueueIcon = () => <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 4h8M2.5 8h5M2.5 12h4" /><path d="M12 6.5v6.5M9.75 10.75 12 13l2.25-2.25" /></svg>;
 
@@ -315,6 +332,8 @@ export function Chat(p: ChatProps) {
   // Only into an empty composer: a remount must not put the original note back over the user's edits.
   useEffect(() => { if (p.prefill) setText((t) => (t.trim() ? t : p.prefill!)); }, [p.prefill]);
   const [drag, setDrag] = useState(false);
+  // '@ 파일 · / 명령' is said only while the field has focus; at rest the placeholder is two words.
+  const [focused, setFocused] = useState(false);
   const taRef = useRef<HTMLTextAreaElement>(null);
   // Desktop: the composer grows with the text up to the CSS max-height (40vh) and shrinks back after a send.
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -582,11 +601,7 @@ export function Chat(p: ChatProps) {
       {drag && <div className={`drop-overlay ${p.readOnly ? 'blocked' : ''}`} data-testid="drop-overlay"><span>{p.readOnly || '여기에 파일을 놓으세요'}</span></div>}
       <SessionChipHead key={p.sessionId ?? 'new'} title={p.title} sessionKey={p.sessionId ?? null} engine={!p.isNew ? p.sessionEngine : null} model={p.model} cwd={p.cwd} slot={p.headSlot ?? null} phone={phone} paneId={p.headPaneId}
         grip={p.headGrip} gripTitle={p.headGripTitle} {...(tm?.onRename ? { onRename: tm.onRename } : {})} groups={headGroups} toast={share.done}
-        chips={(p.headChips || (p.onPermMode && permSupported && permMode === 'bypassPermissions')) ? <>
-          {/* Keep the active approval policy visible without treating it as an error. */}
-          {p.onPermMode && permSupported && permMode === 'bypassPermissions' && <span className="chip perm-badge perm-bypassPermissions" role="img" aria-label={PERM_MODE_LABEL[permMode]} title={`${PERM_MODE_LABEL[permMode]} — ${permModeHint(permMode, effectiveEngine)}`} data-testid="perm-badge"><AutoApprovalIcon /><span className="perm-badge-full">자동 승인</span></span>}
-          {p.headChips}
-        </> : null}
+        chips={p.headChips || null}
         trail={p.headActions} />
       {find && <FindBar key={find.key} root={bodyRef} content={content} initialQuery={find.query} anchor={find.anchor} onClose={closeFind} />}
       {p.notices?.map((n) => (
@@ -679,7 +694,7 @@ export function Chat(p: ChatProps) {
         {p.onGrokBotHandoff && <button type="button" className="btn ghost retry" data-testid="grokbot-handoff" onClick={p.onGrokBotHandoff}>MSG Grok 새 세션으로 이어가기</button>}
         <Composer
           status={!p.busy ? <ContextHint info={ctx} onHandoff={p.onHandoff} cold={!pillCold} /> : null}
-          shortcut={coarse ? null : sendKey === 'mod-enter' ? `${isMacPlatform() ? '⌘Enter' : 'Ctrl+Enter'} 보내기 · Enter 줄바꿈` : 'Enter 보내기 · Shift+Enter 줄바꿈'}
+
           dragover={drag && !p.readOnly}
           popup={suggest.popup}
           {...(ghost ? { hint: (
@@ -706,6 +721,7 @@ export function Chat(p: ChatProps) {
               {...(p.onHandoff ? { onHandoff: p.onHandoff } : {})}
               disabled={!!p.readOnly}
             />
+            {p.onPermMode && permSupported && !p.readOnly && <AutoApproveToggle mode={permMode} onChange={p.onPermMode} hint={permModeHint('bypassPermissions', effectiveEngine)} />}
             {fastOn && <button type="button" className="fast-chip" data-testid="fast-chip" aria-label={`${FAST_TITLE} — 누르면 끕니다`} title={`${FAST_TITLE} — 누르면 끕니다`} onClick={() => requestFast(p.sessionId!, false)}>↯</button>}
           </>)}
           files={(p.attachments.length > 0 || uploading > 0 || error) ? (
@@ -729,7 +745,7 @@ export function Chat(p: ChatProps) {
           </>}
           action={p.activeTurnId
             ? <button type="button" className="send stop" onClick={p.onInterrupt} title="중단"><i aria-hidden="true" /><span className="sr-only">중단</span></button>
-            : <button type="button" className="send" onClick={submit} disabled={!canSend} title="보내기 (Enter)"><span aria-hidden="true">↑</span><span className="sr-only">보내기</span></button>}
+            : <button type="button" className="send" onClick={submit} disabled={!canSend} title={coarse ? '보내기' : sendKey === 'mod-enter' ? `보내기 (${isMacPlatform() ? '⌘Enter' : 'Ctrl+Enter'}) · Enter 줄바꿈` : '보내기 (Enter) · Shift+Enter 줄바꿈'}><span aria-hidden="true">↑</span><span className="sr-only">보내기</span></button>}
         >
           <textarea
             ref={taRef}
@@ -740,11 +756,13 @@ export function Chat(p: ChatProps) {
             onCompositionStart={() => { composing.current = true; }}
             onCompositionEnd={() => { composing.current = false; }}
             onPaste={onPaste}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
             // Safari (web app) honours these; Chrome ignores them. Without them Safari auto-capitalises the first
             // letter, swaps words with autocorrect and underlines code — prompts are not prose.
             autoCorrect="off" autoCapitalize="off" spellCheck={false}
             disabled={!!p.readOnly}
-            placeholder={p.readOnly ? p.readOnly : ghost ? ghost : queueing ? (steering ? (coarse ? '실행 중 · 보내면 다음 도구 실행 뒤 전달' : '실행 중 · Enter 로 보내면 다음 도구 실행 뒤 전달 · Esc 중단') : coarse ? '실행 중 · 보내면 대기열에 추가' : '실행 중 · Enter 로 대기열에 추가 · Esc 중단') : '메시지 입력 · @ 파일 · / 명령'}
+            placeholder={p.readOnly ? p.readOnly : ghost ? ghost : queueing ? (steering ? (coarse ? '실행 중 · 보내면 다음 도구 실행 뒤 전달' : '실행 중 · Enter 로 보내면 다음 도구 실행 뒤 전달 · Esc 중단') : coarse ? '실행 중 · 보내면 대기열에 추가' : '실행 중 · Enter 로 대기열에 추가 · Esc 중단') : focused ? '메시지 입력… · @ 파일 · / 명령' : '메시지 입력…'}
             aria-label="메시지"
             rows={1}
             // Not a form field: keeps iOS from showing its AutoFill (password/card/address) bar above the keyboard.

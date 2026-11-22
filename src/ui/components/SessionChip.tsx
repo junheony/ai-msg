@@ -144,11 +144,13 @@ export function SessionChip(p: SessionChipProps) {
         <span key="e" className="sc-part">{ENGINE_CHIP[engine]}</span>,
         ...(p.model !== 'auto' ? [<span key="m" className="sc-part sc-model">{m.name}{m.effort && <span className="sc-extra"> {m.effort}</span>}</span>] : []),
       ]
+    // An open session's chip names the model only ("Opus 5.5 · 높음"): 자동 승인 is the shield beside it, the account is
+    // in the usage popover and this chip's sheet.
     : [
-        <span key="m" className="sc-part sc-model">{m.name}{m.effort && <span className="sc-extra"> {m.effort}</span>}</span>,
-        ...(p.account ? [<AccountChipName key="a" pin={p.account.pin} current={p.account.current} />] : []),
+        <span key="m" className="sc-part sc-model">{m.name}</span>,
+        ...(m.effort ? [<span key="e" className="sc-part sc-extra">{m.effort}</span>] : []),
       ];
-  if (tail) parts.push(<span key="t" className={`sc-part sc-perm${!sb && perm ? ` perm-${permShown}` : ''}`}>{tail}</span>);
+  if (tail && (p.isNew || sb)) parts.push(<span key="t" className={`sc-part sc-perm${!sb && perm ? ` perm-${permShown}` : ''}`}>{tail}</span>);
   const aria = [
     p.isNew ? [p.folder, ENGINE_CHIP[engine], `모델 ${modelText}`] : [m.effort ? `${m.name} ${m.effort}` : m.name, p.account ? acct.aria : null],
     tail,

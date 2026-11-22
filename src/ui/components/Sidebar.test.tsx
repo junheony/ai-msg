@@ -172,13 +172,13 @@ describe('Sidebar date list and search', () => {
   const s = (i: number) => ({ sessionId: `s${i}`, account: 'a' as const, cwd: '/w', projectDir: '/p', file: '/f', title: `session ${i}`, lastModified: Date.now() - 3 * 3_600_000, sizeBytes: 1 });
   const projects = [{ cwd: '/w', name: 'w', pinned: false, sessions: Array.from({ length: 8 }, (_, i) => s(i)) }];
 
-  it('lists every session in date groups (no per-project fold); the time is in the tooltip only, the meta names the project, no account letter', () => {
+  it('lists every session in date groups (no per-project fold); the time sits at the row end (R2) and in the tooltip, the meta names the project, no account letter', () => {
     const { container } = render(<Sidebar projects={projects} currentSessionId={null} onOpen={noop} onNew={noop} onRefresh={noop} />);
     expect(container.querySelectorAll('li')).toHaveLength(8);
     expect(container.querySelectorAll('.date-group')).not.toHaveLength(0);
     expect(screen.queryByText(/더 보기/)).toBeNull();
     const li = container.querySelector('li')!;
-    expect(li.querySelector('.row-time')).toBeNull();
+    expect(li.querySelector('.row-side > .row-time')?.textContent).toMatch(/^(\d\d:\d\d|어제)$/);
     expect(li.getAttribute('title')).toContain('3시간 전');
     expect(li.querySelector('.session-meta')?.textContent).toBe('w'); // turns are spread over accounts, so a per-session letter would mislead
   });
@@ -506,8 +506,8 @@ describe('Sidebar engine marks', () => {
       desktop={desktop} unread={['g1']} activity={[{ sessionId: 'c1', cwd: '/w', turnId: 't', running: true, bg: 0, forMs: 0 }]} />);
     expect(screen.getByTestId('pinned-group').querySelector('.meta-engine')).toBeNull();
     expect(markOf('desk chat')).toBeNull();
-    expect(screen.getByText('codex chat').closest('li')!.querySelector('.row-open > .row-status.unread')).not.toBeNull();
-    expect(screen.getByText('claude chat').closest('li')!.querySelector('.row-open > .row-status.running')).not.toBeNull();
+    expect(screen.getByText('codex chat').closest('li')!.querySelector('.row-open .row-side > .row-status.unread')).not.toBeNull();
+    expect(screen.getByText('claude chat').closest('li')!.querySelector('.row-open .row-side > .row-status.running')).not.toBeNull();
   });
 
   it('marks 대화 내용 search hits for every engine including Gemini and Hermes', async () => {
@@ -673,7 +673,8 @@ describe('Sidebar rows: list rows (avatar, title + time, meta, ⋯ on demand)', 
       expect(open.getAttribute('aria-haspopup')).toBeNull(); // the ⋯ menu's trigger is ⋯, not the row
       const kids = Array.from(open.children).map((el) => el.className.split(' ')[0]);
       expect(kids.slice(0, 2)).toEqual(['row-avatar', 'row-text']);
-      expect(kids.slice(2).every((k) => k === 'row-status' || k === 'sr-only')).toBe(true);
+      expect(kids.slice(2)).toEqual(['row-side', 'sr-only']); // R2: time + one status mark, top right
+      expect(Array.from(open.querySelector('.row-side')!.children).every((el) => /^row-(time|status)/.test(el.className))).toBe(true);
       const text = open.querySelector('.row-text')!;
       expect(Array.from(text.children).map((el) => el.className.split(' ')[0])).toEqual(['session-title', 'session-meta']);
       expect(Array.from(open.querySelectorAll('.row-avatar > *')).map((el) => el.tagName.toLowerCase())).toEqual(['span']);
@@ -684,7 +685,7 @@ describe('Sidebar rows: list rows (avatar, title + time, meta, ⋯ on demand)', 
     }
     const first = screen.getByText('first').closest('li')!;
     // Unread wins the one slot; the split it is open in is still in the mark's label.
-    expect(first.querySelector('.row-open > .row-status.unread')?.getAttribute('aria-label')).toBe('안 읽음 · 분할 1번 패널에 열림');
+    expect(first.querySelector('.row-open .row-side > .row-status.unread')?.getAttribute('aria-label')).toBe('안 읽음 · 분할 1번 패널에 열림');
     expect(first.querySelector('.open-mark')).toBeNull();
     expect(first.querySelector('.session-meta')!.textContent).toBe('one');
     // The letter is decoration (the title and meta name session and project): hidden from the accessibility tree.
