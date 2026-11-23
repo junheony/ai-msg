@@ -749,6 +749,30 @@ export function fixBrief(o: { original: string; verdict: Verdict; reportPath: st
 }
 
 /**
+ * 자동 수리 (P1-6): the loop's own repair of a chain the grader stopped (검증 미달 after MAX_FIXES fixes), sent without the
+ * owner's click. One per chain: it finds why the same misses came back, fixes that, and finishes the original work. A pass
+ * of its own grade opens the stall (loop.ts unstallStep); a miss leaves the chain stopped for the owner, never a second try.
+ */
+export function repairBrief(o: { title: string; original: string; verdict: Verdict | null; reason: string; reportPath: string; readOnly?: boolean }): string {
+  const v = o.verdict;
+  return [
+    `# 자동 수리 — ${o.title}`, '',
+    `자가 개선 루프가 멈춘 연쇄를 오너 클릭 없이 고치러 보낸 작업이다. 이 작업은 수정 ${MAX_FIXES}번 뒤에도 검증 기준(${PASS_SCORE}점)에 못 미쳐 멈췄다: ${o.reason.replace(/\s+/g, ' ').slice(0, 300)}`,
+    `멈춘 실행의 보고서: \`${o.reportPath}/REPORT.md\`. 같은 작업 폴더에서 이어서 고친다(처음부터 다시 하지 않는다).`, '',
+    ...(v?.issues.length ? ['## 마지막 채점의 지적', ...v.issues.map((x) => `- ${x}`), ''] : []),
+    '## 할 일',
+    '1. 이전 REPORT·run.log 와 위 지적을 읽고, 같은 지적이 여러 번 돌아온 원인을 REPORT 에 `원인: <한 줄>` 로 적는다(지적을 다시 말하지 말고, 왜 고쳐지지 않았는지).',
+    ...(v?.fixes.length ? ['2. 그 원인을 고치고 아래를 끝낸다:', ...v.fixes.map((x) => `   - ${x}`)] : ['2. 그 원인을 고치고 원래 작업의 남은 요구를 끝낸다.']),
+    '3. 확인 명령은 `msg-evidence <이름> -- <명령>` 으로 돌린다. REPORT 를 새로 쓰고 마지막 줄 STATUS, `요구 대조:` 항목별 한 줄, `산출물: <경로>`, 테스트 줄을 적는다.',
+    '4. 이 수리가 채점을 통과하면 루프가 멈춤을 풀고 연쇄를 이어 간다. 또 미달이면 연쇄는 멈춘 채 오너에게 남는다(자동 수리는 한 번뿐).',
+    '이것은 수리 실행이다: 원래 브리프의 라이브 적용·서비스 재시작·배포·push 는 하지 않는다(커밋은 작업 폴더의 로컬 브랜치에만). 꼭 필요하면 `msg-approve request` 로 올린다.',
+    ...(o.readOnly ? ['**읽기 전용 수리**: 원래 작업이 운영 중인 것을 바꿨다. 이번에는 코드·설정·서비스·데이터를 바꾸지 않는다. 조회 명령으로 증거를 모아 REPORT.md 만 새로 쓴다. 바꿔야만 고칠 수 있으면 그 내용을 `msg-approve request` 로 올리고 `STATUS: BLOCKED: 승인 필요` 로 끝낸다.'] : []),
+    ...(v?.issues.some((x) => /라이브 샷/.test(x)) ? ['', ...SHOT_CHECKLIST] : []),
+    '', '## 원래 브리프', o.original.trim().slice(0, 6000),
+  ].join('\n');
+}
+
+/**
  * For msg-autopilot's ship step (autopilot.ts owns merge + restart): why a DONE run must not ship yet, or null.
  * A run the grader failed is held (a fix run is on it or its chain stopped); a loop job not graded yet is held for at most
  * `graceMs` after it ended, so the grade lands first. A run the loop never grades (not a loop job) is never held.

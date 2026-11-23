@@ -3,8 +3,8 @@
  *  (a) metrics.jsonl: one line per loop job once it ends: its status, how long it ran, how long it sat blocked,
  *      the test pass rate its REPORT states, and how many of its chain's drafts the owner rejected or reverted.
  *  (b) lessons.jsonl: every loop/hub draft the owner rejected in 승인함, every `Revert "…"` commit in a loop job's
- *      worktree, and lessons written by hand (`msg-loop lesson "…"`). The newest ones are written into every next brief
- *      (the hub's 다음 작업 and the loop's own), so the same rejected idea is not proposed again.
+ *      worktree, and lessons written by hand (`msg-loop lesson "…"`). The ones that apply to a job go into its brief (the hub's
+ *      다음 작업, the loop's own, its fixes and its goal jobs; lesson-pick.ts): a mistake repeated across runs as a 금지 rule.
  *  (c) hooks.json: the slots for the next stages (an auto preview of a reviewed UI change, one batched approval a day).
  *      Both are off and do nothing yet; the loop calls them at the points where they will plug in.
  * Everything here appends or reads under ~/.msg/loop; nothing is deleted, nothing leaves the machine.
@@ -14,6 +14,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ApprovalItem } from './approvals';
 import type { RunItem } from './jobs';
+import { lessonBriefSection, repeatStats, type LessonContext, type RepeatStats } from './lesson-pick';
 
 export interface TestCount { passed: number; failed: number; total: number; passRate: number }
 
@@ -141,6 +142,10 @@ export function createLearn(d: LearnDeps) {
     lessons,
     /** The newest lessons as brief lines (for jobs.nextDraft). */
     async lessonLines(max = 8): Promise<string> { return lessonsSection(await lessons(), max); },
+    /** The lessons for one job's brief: its repeated mistakes as 금지, the related rest, the owner's own (lesson-pick.ts). */
+    async lessonBrief(ctx: LessonContext): Promise<string> { return lessonBriefSection(await lessons(), ctx); },
+    /** How often a mistake comes back in another run, over the lessons since `since` (ms). */
+    async repeats(since?: number): Promise<RepeatStats> { return repeatStats(await lessons(), since === undefined ? {} : { since }); },
     async hooks(): Promise<LoopHooks> {
       try { return parseHooks(JSON.parse(await fs.readFile(p.hooks, 'utf8'))); } catch { return HOOK_DEFAULTS; }
     },

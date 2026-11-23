@@ -21,7 +21,7 @@ const approvals = createApprovals({ root });
 const learn = createLearnLive({ home, root, approvals });
 // rules only (no Sonnet judge call per launch): the timer must stay cheap
 const router = createRouterLive({ home, root, judge: false });
-const jobs = createJobs({ home, lessons: () => learn.lessonLines(), route: (i) => router.quick(i) });
+const jobs = createJobs({ home, lessons: (ctx) => (ctx ? learn.lessonBrief(ctx) : learn.lessonLines()), route: (i) => router.quick(i) });
 const ap = createAutopilot({ home, root, jobs, approvals, route: (i) => router.quick(i), pick: livePickVerbose(home), deploy: liveDeployQueue(root) });
 
 const cmd = process.argv[2] ?? 'status';

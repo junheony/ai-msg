@@ -6,7 +6,7 @@ import { createApprovals } from './approvals';
 import { constraintsOf, forbiddenAsk, forbiddenReason, hasSecret } from './guard';
 import { briefOnly, createJobs, type ProcInfo } from './jobs';
 import { createLoop, isAiMsg, type Pick } from './loop';
-import { cardRepairs } from './loop-live';
+import { autopilotRepairs, cardRepairs, stallRepairs } from './loop-live';
 import { createLearn, parseTests } from './loop-learn';
 import { draftNext, ownerRisks, risksOf } from './next';
 import { createRsiLog, summaryMarkdown, withSummary } from './rsi-log';
@@ -182,6 +182,7 @@ describe('the closed loop', () => {
   let scans: number;
   let spawnFail: boolean;
   let repairs: Record<string, string[]>;
+  let repairCalls: [string, string[]][];
   let pend: Set<string>;
   let pendFail = false;
   let hidden: Set<string>;
@@ -192,7 +193,7 @@ describe('the closed loop', () => {
     const dir = path.join(root, 'loop');
     const learn = createLearn({ dir, home, now: () => t, approvals, reverts: async () => [], report: (r) => fs.readFile(path.join(home, r.path.slice(2), 'REPORT.md'), 'utf8').catch(() => null) });
     const jobs = createJobs({
-      home, now: () => t, selfPid: 10, parentPid: 9, pickClaude: async () => 'c', lessons: () => learn.lessonLines(),
+      home, now: () => t, selfPid: 10, parentPid: 9, pickClaude: async () => 'c', lessons: (ctx) => (ctx ? learn.lessonBrief(ctx) : learn.lessonLines()),
       spawnDetached: async (argv, o) => { if (spawnFail) throw new Error('spawn 실패'); const pid = nextPid++; spawned.push({ argv, cwd: o.cwd }); procs.set(pid, { pid, alive: true, startTime: 's', cwd: o.cwd, cmdline: argv.join('\0'), cgroup: '' }); await fs.writeFile(o.logFile, 'started\n'); return pid; },
       proc: async (pid) => procs.get(pid) ?? null,
       kill: (pid) => { const p = procs.get(pid); if (p) p.alive = false; },
@@ -205,7 +206,7 @@ describe('the closed loop', () => {
     const loop = createLoop({
       root, home, now: () => t, jobs: { ...jobs, list: async () => (await jobs.list()).filter((r) => !hidden.has(r.id)), brief: async (id: string) => briefOnly((await jobs.read(id, 'brief')).text ?? '') || null }, approvals, learn, verify, log, pick: async () => pick, openAiLimited: async () => false,
       boss: { scan: async () => { scans++; return {}; } },
-      repairs: async (r) => repairs[r] ?? [], pendingApprovals: async () => { if (pendFail) throw new Error('approvals down'); return pend; },
+      repairs: async (r, ids) => { repairCalls.push([r, ids ?? []]); return repairs[r] ?? []; }, pendingApprovals: async () => { if (pendFail) throw new Error('approvals down'); return pend; },
       report: (r) => fs.readFile(path.join(home, r.path.slice(2), 'REPORT.md'), 'utf8').catch(() => null),
     });
     return { loop, jobs, verify, learn };
@@ -227,7 +228,7 @@ describe('the closed loop', () => {
     await fs.mkdir(path.join(home, 'ai-msg-wt'), { recursive: true });
     await fs.writeFile(path.join(home, 'ai-msg-wt', '.git'), `gitdir: ${home}/ai-msg/.git/worktrees/ai-msg-wt\n`);
     await fs.mkdir(path.join(home, 'ai-msg', '.git'), { recursive: true });
-    t = NOW; procs = new Map(); spawned = []; nextPid = 5000; answers = []; prompts = []; scans = 0; spawnFail = false; repairs = {}; pend = new Set(); hidden = new Set();
+    t = NOW; procs = new Map(); spawned = []; nextPid = 5000; answers = []; prompts = []; scans = 0; spawnFail = false; repairs = {}; repairCalls = []; pend = new Set(); hidden = new Set();
   });
 
   it('grades on another seat, sends a weak run back with the fixes, then continues the passed fix with its lessons', async () => {
@@ -366,6 +367,131 @@ describe('the closed loop', () => {
     pend = new Set();
     return stall;
   };
+
+  // P1-6 (2026-11-23): after 11-20 no stall was repaired at all — the chain only moved when the owner pressed 고쳐서 다시
+  const stallOnly = async (loop: ReturnType<typeof mk>['loop']) => {
+    await loop.setEnabled(true);
+    t += 60_000;
+    const d = path.join(home, 'jobs', 'a');
+    await fs.mkdir(d, { recursive: true });
+    await fs.writeFile(path.join(d, 'BRIEF.md'), '# a\n작업 폴더: `~/ai-msg-wt`\n');
+    await fs.writeFile(path.join(d, 'REPORT.md'), 'STATUS: DONE');
+    await touch(d);
+    t += 60_000;
+    const weak = '{"score":30,"issues":["원인 미기록"],"fixes":["원인을 REPORT 에 적는다"],"rules":[],"next":[]}';
+    for (const want of ['sent-back', 'sent-back', 'stalled']) {
+      answers.push(weak);
+      expect((await loop.tick()).at(-1)).toMatchObject({ act: want });
+      if (want !== 'stalled') await finish('STATUS: DONE');
+    }
+    return (await loop.status()).stalled[0]!;
+  };
+  const newestBrief = async () => fs.readFile(path.join(home, 'jobs', (await fs.readdir(path.join(home, 'jobs'))).filter((n) => n.startsWith('20261109-')).sort().at(-1)!, 'BRIEF.md'), 'utf8');
+
+  it('repairs a 검증 미달 stall nobody repaired after an hour, without a click; its pass opens the stall and the chain goes on', async () => {
+    const { loop } = mk();
+    const stall = await stallOnly(loop);
+    expect(spawned).toHaveLength(2);
+    t += 30 * 60_000;
+    await loop.tick();
+    expect(spawned).toHaveLength(2); // the owner's press goes first
+    t += 31 * 60_000;
+    const ds = await loop.tick();
+    expect(ds.at(-1)).toMatchObject({ act: 'launched', run: stall.run });
+    expect(spawned).toHaveLength(3);
+    expect(spawned[2]!.cwd).toBe(path.join(home, 'ai-msg-wt'));
+    // the repairs of the stalled run were asked by its id too (a 막힘 card is keyed by run)
+    expect(repairCalls.some(([r, ids]) => r === stall.root && ids.includes(stall.run))).toBe(true);
+    const brief = await newestBrief();
+    expect(brief).toMatch(/^# 자동 수리 — a$/m);
+    expect(brief).toContain('원인 미기록');
+    expect(brief).toContain('원인을 REPORT 에 적는다');
+    expect(brief).toContain('## 원래 브리프');
+    // its pass opens the stall (no re-grade of the unchanged REPORT) and its own next step launches
+    await finish('## 원인\n캐시 만료. Tests 12 passed\n## 다음 단계\n- 문서 보강\nSTATUS: DONE');
+    answers.push('{"score":86,"issues":[],"fixes":[],"rules":[],"next":["x"]}');
+    const n = prompts.length;
+    const ds2 = await loop.tick();
+    expect(prompts).toHaveLength(n + 1);
+    expect(ds2.map((x) => x.act)).toEqual(['graded', 'unstalled', 'launched']);
+    expect(ds2[1]).toMatchObject({ run: stall.run, score: 86 });
+    expect(ds2[1]!.why).toContain('자동 수리');
+    expect((await loop.status()).stalled).toEqual([]);
+  });
+
+  it('gives a stall one 자동 수리 only: a failed start is not retried', async () => {
+    const { loop } = mk();
+    await stallOnly(loop);
+    t += 61 * 60_000;
+    spawnFail = true;
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'failed' });
+    spawnFail = false;
+    t += 61 * 60_000;
+    await loop.tick();
+    expect(spawned).toHaveLength(2);
+    expect((await loop.status()).stalled).toHaveLength(1);
+  });
+
+  it('leaves a stall alone when a repair already exists (the owner\'s card, msg-autopilot\'s), or after three days', async () => {
+    const { loop } = mk();
+    await stallOnly(loop);
+    repairs = { 'jobs:a': ['jobs:r1'] };
+    t += 61 * 60_000;
+    await loop.tick();
+    expect(spawned).toHaveLength(2);
+    repairs = {};
+    t += 72 * 3600_000;
+    await loop.tick();
+    expect(spawned).toHaveLength(2);
+  });
+
+  it('does not 자동 수리 while the stalled run waits on an approval, or when approvals cannot be read', async () => {
+    const { loop } = mk();
+    await stallOnly(loop);
+    await fs.writeFile(path.join(home, 'jobs', (await fs.readdir(path.join(home, 'jobs'))).filter((n) => n.startsWith('20261109-')).sort().at(-1)!, 'REPORT.md'), '승인 대기: 20261109T0300Z-merge-y\nSTATUS: DONE');
+    pend = new Set(['20261109T0300Z-merge-y']);
+    t += 61 * 60_000;
+    await loop.tick();
+    expect(spawned).toHaveLength(2);
+    pend = new Set(['other']);
+    pendFail = true;
+    await loop.tick();
+    expect(spawned).toHaveLength(2);
+    pendFail = false;
+  });
+
+  it('a fix brief carries a family two runs repeated as 금지; the grader finding it again is counted and named (P1-5)', async () => {
+    const { loop } = mk();
+    await loop.setEnabled(true);
+    t += 60_000;
+    const weak = '{"score":40,"issues":["테스트 evidence 끝줄 불일치"],"fixes":["끝줄을 그대로 붙인다"],"rules":["테스트 줄에 evidence 끝줄을 그대로 적는다"],"next":[]}';
+    for (const n of ['a', 'b']) {
+      const d = path.join(home, 'jobs', n);
+      await fs.mkdir(d, { recursive: true });
+      await fs.writeFile(path.join(d, 'BRIEF.md'), `# ${n}\n작업 폴더: \`~/ai-msg-wt\`\n`);
+      await fs.writeFile(path.join(d, 'REPORT.md'), 'Tests 3 passed\nSTATUS: DONE');
+      await touch(d);
+      t += 1000;
+    }
+    t += 60_000;
+    answers.push(weak, weak);
+    const ds = [...(await loop.tick()), ...(await loop.tick()), ...(await loop.tick())];
+    expect(ds.filter((x) => x.act === 'sent-back')).toHaveLength(2);
+    const brief = await newestBrief();
+    expect(brief).toContain('## 같은 실수 반복 — 금지 (자동 포함)');
+    expect(brief).toContain('- 금지: 테스트 evidence 끝줄 불일치 (2개 작업에서 반복)');
+    expect(brief).toContain('마지막 줄 그대로');
+    expect(brief.match(/<!-- msg-lessons: [^>]*-->/g)!.at(-1)).toBe('<!-- msg-lessons: test-evidence -->');
+    // the warned fix comes back with the same mistake
+    await finish('Tests 3 passed\nSTATUS: DONE');
+    answers.push(weak);
+    const g = (await loop.tick()).find((x) => x.act === 'graded')!;
+    expect(g.why).toContain('금지했던 실수 다시 나옴: test-evidence');
+    const st = await loop.status();
+    expect(st.learn?.repeats).toMatchObject({ warned: { graded: 1, repeated: 1 } });
+    expect(st.learn!.repeats!.repeats).toBeGreaterThan(0);
+    expect(st.learn!.repeats!.top[0]).toMatchObject({ id: 'test-evidence' });
+  });
 
   it('opens a 검증 미달 stall when the stalled run passes a re-grade after the owner\'s repair landed', async () => {
     const { loop } = mk();
@@ -683,6 +809,43 @@ describe('the closed loop', () => {
     expect(await cardRepairs(odd, 'jobs:a')).toEqual([]);
     // a directory where the file should be: EISDIR, not "no file"
     await expect(cardRepairs(home, 'jobs:a')).rejects.toThrow();
+  });
+
+  it('cardRepairs: a 막힘 card (blocked:<run>) and a retry with a runId count; investigate does not (P1-6)', async () => {
+    const f = path.join(home, 'hub-cards.json');
+    await fs.writeFile(f, JSON.stringify({ acts: [
+      { card: 'blocked:jobs:x', action: 'retry', runId: 'jobs:r5' }, { card: 'blocked:jobs:x', action: 'investigate', runId: 'jobs:r6' },
+      { card: 'blocked:jobs:y', action: 'repair', runId: 'jobs:r7' }, { card: 'stall:jobs:a', action: 'retry', runId: 'jobs:r8' },
+      { card: 'blocked:jobs:x', action: 'retry' },
+    ] }));
+    expect(await cardRepairs(f, 'jobs:a')).toEqual(['jobs:r8']);
+    expect(await cardRepairs(f, 'jobs:a', ['jobs:x'])).toEqual(['jobs:r5', 'jobs:r8']);
+  });
+
+  it('autopilotRepairs follows a fix of a fix; a missing file is [], a bad one throws', async () => {
+    const f = path.join(home, 'ap-state.json');
+    await fs.writeFile(f, JSON.stringify({ fixes: {
+      'jobs:x': { run: 'jobs:f1', at: '2026-11-09T01:00:00Z' }, 'jobs:f1': { run: 'jobs:f2', at: '2026-11-09T02:00:00Z' },
+      'jobs:f2': { run: 'jobs:x', at: '2026-11-09T03:00:00Z' }, 'jobs:z': { run: 'jobs:f9', at: '2026-11-09T01:00:00Z' }, 'branch:b@1': { run: 9 },
+    } }));
+    expect((await autopilotRepairs(f, ['jobs:x'])).map((r) => r.id)).toEqual(['jobs:f1', 'jobs:f2']);
+    expect(await autopilotRepairs(f, [])).toEqual([]);
+    expect(await autopilotRepairs(path.join(home, 'none.json'), ['jobs:x'])).toEqual([]);
+    const bad = path.join(home, 'ap-bad.json');
+    await fs.writeFile(bad, '{');
+    await expect(autopilotRepairs(bad, ['jobs:x'])).rejects.toThrow();
+  });
+
+  it('stallRepairs merges the owner\'s presses and msg-autopilot\'s fixes, oldest first, once each', async () => {
+    const cards = path.join(home, 'hub-cards.json');
+    const ap = path.join(home, 'ap-state.json');
+    await fs.writeFile(cards, JSON.stringify({ acts: [
+      { card: 'stall:jobs:a', action: 'repair', runId: 'jobs:r1', at: '2026-11-09T02:30:00Z' },
+      { card: 'blocked:jobs:x', action: 'retry', runId: 'jobs:f1', at: '2026-11-09T01:00:00Z' },
+    ] }));
+    await fs.writeFile(ap, JSON.stringify({ fixes: { 'jobs:x': { run: 'jobs:f1', at: '2026-11-09T01:00:00Z' }, 'jobs:f1': { run: 'jobs:f2', at: '2026-11-09T03:00:00Z' } } }));
+    expect(await stallRepairs({ cards, autopilot: ap }, 'jobs:a', ['jobs:x'])).toEqual(['jobs:f1', 'jobs:r1', 'jobs:f2']);
+    expect(await stallRepairs({ cards: path.join(home, 'n1'), autopilot: path.join(home, 'n2') }, 'jobs:a', ['jobs:x'])).toEqual([]);
   });
 
   it('a restart in the grader\'s words does not stop a fix; a push does; a job outside ai-msg is fixed read-only', async () => {

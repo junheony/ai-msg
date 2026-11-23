@@ -22,6 +22,7 @@ import { createApprovals } from '../src/server/hub/controls/approvals';
 import { createJobs } from '../src/server/hub/controls/jobs';
 import { decisionText } from '../src/server/hub/controls/loop';
 import { createBossLive, createLearnLive, createLoopLive, createRouterLive } from '../src/server/hub/controls/loop-live';
+import type { LessonContext } from '../src/server/hub/controls/lesson-pick';
 
 const home = os.homedir();
 const root = path.join(home, '.msg');
@@ -30,7 +31,7 @@ const learn = createLearnLive({ home, root, approvals });
 // every brief carries the owner's lessons and the boss's open checks; the router (Sonnet only when unsure) picks the engine
 const router = createRouterLive({ home, root });
 let boss: ReturnType<typeof createBossLive> | null = null;
-const lessons = async () => [await learn.lessonLines(), boss ? await boss.checksSection().catch(() => '') : ''].filter(Boolean).join('\n\n');
+const lessons = async (ctx?: LessonContext) => [ctx ? await learn.lessonBrief(ctx) : await learn.lessonLines(), boss ? await boss.checksSection().catch(() => '') : ''].filter(Boolean).join('\n\n');
 const jobs = createJobs({ home, lessons, route: (i) => router.quick(i) });
 boss = createBossLive({ home, root, jobs, approvals });
 const loop = createLoopLive({ home, root, jobs, approvals, router, boss });

@@ -206,8 +206,8 @@ export interface JobsDeps {
   parentPid?: number;
   /** Exact values never shown (the login token). */
   secrets?: string[];
-  /** The loop's lessons section for every 다음 작업 draft (loop-learn.ts); none when absent. */
-  lessons?: () => Promise<string>;
+  /** The loop's lessons section for a 다음 작업 draft, picked for that run (loop-learn.ts lessonBrief); none when absent. */
+  lessons?: (ctx?: { title: string; text?: string; cwd?: string | null; runs?: string[] }) => Promise<string>;
   /** The router's quick (rules-only) verdict for a draft (router.ts); none when absent. */
   route?: (input: RouteInput) => Promise<RouteVerdict>;
   env?: NodeJS.ProcessEnv;
@@ -938,7 +938,8 @@ export function createJobs(deps: JobsDeps) {
       const [report, briefT, meta] = await Promise.all([readText(await reportPathOf(r.dir), 256 * 1024), readText(path.join(r.dir, 'BRIEF.md'), 64 * 1024).then(async (t) => t ?? (await firstBrief(r.dir))), readMeta(r.dir)]);
       if (report === null && it.statusKind !== 'blocked') throw new JobError(404, 'REPORT.md 가 없습니다');
       const cwd = r.root === 'wt' ? r.dir : meta ? (path.resolve(meta.cwd) === path.resolve(r.dir) ? null : meta.cwd) : null;
-      const lessons = deps.lessons ? await deps.lessons().catch(() => '') : '';
+      // the lessons for this run's next step: its own and its chain's last run's always, the rest when they relate to it
+      const lessons = deps.lessons ? await deps.lessons({ title: it.title, text: [briefT ?? '', report ?? ''].join('\n').slice(0, 8000), cwd, runs: [it.id, ...(it.loop?.from ? [it.loop.from] : [])] }).catch(() => '') : '';
       const draft = draftNext({ run: { ...it, cwd: cwd ? tilde(home, cwd) : null }, report: report === null ? null : redact(report, secrets), brief: briefT === null ? null : redact(briefT, secrets), lessons: redact(lessons, secrets) });
       if (!deps.route) return draft;
       const route = await deps.route({ title: draft.title, text: draft.items.join('\n'), cwd: draft.cwd, statusKind: it.statusKind }).catch(() => null);

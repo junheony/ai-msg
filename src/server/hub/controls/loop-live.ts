@@ -6,6 +6,7 @@ import type { ApprovalsService } from './approvals';
 import { isClaudeAccount, pickArgv, retiredClaude, scanOpenAiLimit } from './engines';
 import { briefOnly, reportPathOf, type JobsService } from './jobs';
 import { assignItems } from './assign';
+import { autopilotPaths } from './autopilot';
 import { goalGaps } from './goals';
 import { createLoop, kstDay, loopPaths, type Pick } from './loop';
 import { createSeatQueue } from './seats';
@@ -122,15 +123,49 @@ export const assignSourceLive = (o: { home: string; root: string; now?: () => nu
   };
 };
 
-/** The jobs the owner started from a stalled chain's 개요 card (cardacts.ts keeps the presses in hub-cards.json), oldest first. */
-export async function cardRepairs(file: string, root: string): Promise<string[]> {
+/**
+ * The jobs the owner started from a stalled chain's 개요 cards (cardacts.ts keeps the presses in hub-cards.json), oldest first:
+ * the chain's own card (`stall:<root>`) and the `blocked:<run>` card of each stalled run in `runIds`; 고쳐서 다시, 이렇게 해 줘
+ * and 다시 시도 (a rerun, or the repair a card without a run starts) count, 원인 조사 does not (it changes nothing).
+ */
+export async function cardRepairs(file: string, root: string, runIds: string[] = []): Promise<string[]> {
+  return (await cardRepairActs(file, root, runIds)).map((a) => a.id);
+}
+
+async function cardRepairActs(file: string, root: string, runIds: string[]): Promise<{ id: string; at: string }[]> {
   // no file = no presses yet; a file that cannot be read or parsed throws (loop.regrade then refuses instead of guessing)
   const text = await fs.readFile(file, 'utf8').catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
   if (text === null) return [];
-  const acts = (JSON.parse(text) as { acts?: { card?: unknown; action?: unknown; runId?: unknown }[] } | null)?.acts;
+  const acts = (JSON.parse(text) as { acts?: { card?: unknown; action?: unknown; runId?: unknown; at?: unknown }[] } | null)?.acts;
   if (acts === undefined) return [];
   if (!Array.isArray(acts)) throw new Error('hub-cards.json: acts is not a list');
-  return acts.flatMap((a) => (a?.card === `stall:${root}` && (a.action === 'repair' || a.action === 'custom') && typeof a.runId === 'string' ? [a.runId] : []));
+  const cards = new Set([`stall:${root}`, ...runIds.map((id) => `blocked:${id}`)]);
+  return acts.flatMap((a) => (typeof a?.card === 'string' && cards.has(a.card) && (a.action === 'repair' || a.action === 'custom' || a.action === 'retry') && typeof a.runId === 'string'
+    ? [{ id: a.runId, at: typeof a.at === 'string' ? a.at : '' }] : []));
+}
+
+/**
+ * msg-autopilot's 자동 수리 of the stalled runs (its state.json `fixes`: subject run → fix run), followed fix of fix, oldest
+ * first. A missing file is none; one that cannot be read or parsed throws, as cardRepairs does.
+ */
+export async function autopilotRepairs(file: string, runIds: string[]): Promise<{ id: string; at: string }[]> {
+  const text = await fs.readFile(file, 'utf8').catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
+  if (text === null || !runIds.length) return [];
+  const fixes = (JSON.parse(text) as { fixes?: Record<string, { run?: unknown; at?: unknown }> } | null)?.fixes ?? {};
+  const out: { id: string; at: string }[] = [];
+  const seen = new Set<string>(runIds);
+  for (let q = [...runIds]; q.length;) {
+    const f = fixes[q.shift()!];
+    if (!f || typeof f.run !== 'string' || seen.has(f.run)) continue;
+    seen.add(f.run); out.push({ id: f.run, at: typeof f.at === 'string' ? f.at : '' }); q.push(f.run);
+  }
+  return out;
+}
+
+/** Every repair of a stall the loop can see (the owner's card presses and msg-autopilot's 자동 수리), oldest first. */
+export async function stallRepairs(o: { cards: string; autopilot: string }, root: string, runIds: string[] = []): Promise<string[]> {
+  const [a, b] = await Promise.all([cardRepairActs(o.cards, root, runIds), autopilotRepairs(o.autopilot, runIds)]);
+  return [...new Set([...a, ...b].sort((x, y) => x.at.localeCompare(y.at)).map((x) => x.id))];
 }
 
 export function createLoopLive(o: { home: string; root: string; jobs: JobsService; approvals: ApprovalsService; router?: ReturnType<typeof createRouterLive>; boss?: { scan(): Promise<unknown> }; secrets?: string[] }) {
@@ -160,7 +195,7 @@ export function createLoopLive(o: { home: string; root: string; jobs: JobsServic
     report: async (r) => fs.readFile(await reportPathOf(r.path.startsWith('~/') ? path.join(o.home, r.path.slice(2)) : r.path), 'utf8').then((t) => t.slice(0, 64 * 1024), () => null),
     pendingApprovals: async () => new Set((await o.approvals.list()).pending.map((a) => a.id)),
     seatsAhead: () => createSeatQueue({ root: o.root }).ahead(3),
-    repairs: (root) => cardRepairs(path.join(o.root, 'hub-cards.json'), root),
+    repairs: (root, runIds) => stallRepairs({ cards: path.join(o.root, 'hub-cards.json'), autopilot: autopilotPaths(o.home, o.root).state }, root, runIds),
     precheck: createPrecheck({ home: o.home, secrets: o.secrets ?? [] }),
   });
 }

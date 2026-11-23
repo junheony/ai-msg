@@ -95,6 +95,14 @@ describe('라이브 증거 없이는 화면 항목이 통과하지 못한다', (
     expect(b('artist')).toContain('오너 몫');
     expect(b('yapping')).toContain('Telegram');
   });
+  it('a goal job carries its lessons in the brief, not in the actions (P1-5: goal jobs had none)', () => {
+    const g: GoalGap = { tab: 'ops', goals: ['g'], source: '', where: null, file: '/x/ops.md', alerts: [] };
+    const sec = '## 같은 실수 반복 — 금지 (자동 포함)\n- 금지: x\n<!-- msg-lessons: test-evidence -->';
+    const w = goalWorkBrief(g, null, (p) => p, { lessons: sec });
+    expect(w.brief).toContain(sec);
+    expect(w.actions).not.toContain('msg-lessons');
+    expect(goalWorkBrief(g, null, (p) => p, { lessons: '  ' }).brief).toBe(goalWorkBrief(g, null, (p) => p).brief);
+  });
 });
 
 describe('명시 탭 키 · 판정 불가 · 회전 · 탭별 줄', () => {

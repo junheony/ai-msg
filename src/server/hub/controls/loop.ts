@@ -34,12 +34,13 @@ import { DEFAULT_HUB_MODEL, explicitModel, type EngineId } from './engines';
 import { JobError, reportPathOf, type BeforeStart, type RunItem, type RunLoop } from './jobs';
 import type { PrecheckService } from './precheck';
 import type { LearnService, LoopHooks, LoopMetric } from './loop-learn';
+import { lessonFamily, stripLessons, warnedFamilies, type RepeatStats } from './lesson-pick';
 import { failureKey, ownerRisks, risksOf, RISK_LABEL, type NextDraft, type Risk } from './next';
 import type { RsiLog } from './rsi-log';
 import { goalPickRec, goalRank, itemTexts, goalReportLines, goalResultLine, goalWorkBrief, LOOP_SKIP_TABS, pickGoalItem, pickKey, settleGoalItem, type GoalGap, type GoalPickRec } from './goals';
 import { outputsCited } from './harness-facts';
 import { assignBrief, assignLine, assignSkip, assignState, familyOf, FAILS_TO_CARD, MAX_ALIVE, PROMOTE_AFTER, ruleFor, type AssignFamily, type AssignItem, type AssignPrev, type AssignRecord, type AssignView } from './assign';
-import { fixBrief, MAX_FIXES, type Verdict, type VerifyService } from './verify';
+import { fixBrief, MAX_FIXES, repairBrief, type Verdict, type VerifyService } from './verify';
 import { ENGINE_LABEL, launchFor, routeLine, routeRules, type RouteInput, type RouteVerdict } from './router';
 
 export interface LoopConfig {
@@ -148,6 +149,13 @@ interface LoopState {
   families?: Record<string, AssignFamily>;
   /** mode → when the owner pressed 담당에게 맡기기 (the next tick starts it, before anything else). */
   assignAsk?: Record<string, string>;
+  /**
+   * job → the 금지 families its brief carried (lesson-pick.ts marker), and once graded which of them the grader found again
+   * (`back`): the repeat-despite-warning rate the status shows.
+   */
+  warned?: Record<string, { at: string; fams: string[]; checked?: string; back?: string[] }>;
+  /** chain root → the loop's own 자동 수리 of its 검증 미달 stall (one per chain, ever): the stalled run and the repair job. */
+  autoRepair?: Record<string, { run: string; at: string; job: string }>;
 }
 
 /** What the 'regrade' button hands back: the new grade and the sentence the card shows. */
@@ -155,6 +163,10 @@ export interface RegradeResult { pass: boolean; score: number; grader: string; s
 
 /** How long a re-grade claim holds (a model grading takes minutes; a crashed one frees itself). */
 const CLAIM_MS = 20 * 60_000;
+/** A 검증 미달 stall older than this is left to the owner (자동 수리 is for a chain that just stopped). */
+export const AUTO_REPAIR_MAX_MS = 72 * 3600_000;
+/** How long a fresh 검증 미달 stall waits for the owner's repair (or msg-autopilot's) before the loop sends its own. */
+export const AUTO_REPAIR_AFTER_MS = 60 * 60_000;
 /** A tick waits this long for state.lock, then skips itself. */
 const TICK_LOCK_WAIT_MS = 3_000;
 /** Linux start time of a process (field 22 of /proc/<pid>/stat), '0' when unreadable: tells a reused pid from the holder. */
@@ -220,7 +232,14 @@ export interface LoopStatus {
   /** The loop job running now, if any. */
   running: string | null;
   /** What it has learned: lessons on file, the last metrics line, and the stage-2 hook switches. Absent without a learn service. */
-  learn?: { lessons: number; lastMetric: LoopMetric | null; hooks: LoopHooks };
+  learn?: {
+    lessons: number; lastMetric: LoopMetric | null; hooks: LoopHooks;
+    /**
+     * 반복률: of the last 7 days' (run, mistake) pairs the grader wrote, how many another run already had (lesson-pick.ts), and of
+     * the graded jobs whose brief carried a 금지 section, how many got one of those mistakes again.
+     */
+    repeats?: RepeatStats & { warned: { graded: number; repeated: number } };
+  };
   /** Today's (KST) gradings, when a verifier is wired. */
   verify?: { graded: number; passed: number; sentBack: number; byModel?: number; cap?: number };
   /** 탭별 목표: the goal, open alerts, and the last 목표 점검 job's `현재:`/`다음:`. Absent without a goals source. */
@@ -299,9 +318,10 @@ export interface LoopDeps {
   /**
    * The runs the owner started from a stalled chain's 개요 card (고쳐서 다시 · 이렇게 해 줘), by chain root. With it a
    * 검증 미달 stall is graded again once such a run ended 완료 and passed, and the stall opens when that grade passes.
-   * Without it a stall stays until someone edits state.json.
+   * Without it a stall stays until someone edits state.json. `runIds` are the stalled runs (their `blocked:` cards and
+   * msg-autopilot's 자동 수리 of them count too, loop-live.ts). The loop's own 자동 수리 (st.autoRepair) is added to these.
    */
-  repairs?: (root: string) => Promise<string[]>;
+  repairs?: (root: string, runIds?: string[]) => Promise<string[]>;
   /**
    * 작업 전 검사 (precheck.ts): a new job whose brief compares a value before and after gets that value saved to
    * evidence/before.txt before its worker starts. Without it a launch is exactly as before.
@@ -407,6 +427,7 @@ export function createLoop(deps: LoopDeps) {
     const h = Object.entries(st.handled).sort((a, b) => b[1].at.localeCompare(a[1].at)).slice(0, 500);
     const m = Object.entries(st.measured).sort((a, b) => b[1].localeCompare(a[1])).slice(0, 500);
     const v = Object.entries(st.verified).sort((a, b) => b[1].at.localeCompare(a[1].at)).slice(0, 500);
+    if (st.warned) st.warned = Object.fromEntries(Object.entries(st.warned).sort((a, b) => b[1].at.localeCompare(a[1].at)).slice(0, 300));
     await writeJson(p.state, { ...st, handled: Object.fromEntries(h), launches: st.launches.slice(-150), stalled: st.stalled.slice(-20), measured: Object.fromEntries(m), asked: st.asked.slice(-200), verified: Object.fromEntries(v), summarized: st.summarized.slice(-30) });
   };
 
@@ -487,6 +508,14 @@ export function createLoop(deps: LoopDeps) {
       st.verified[r.id] = { at: v.ts, score: v.score, pass: v.pass, attempt: v.attempt, grader: v.grader, next: v.next };
       const ls = deps.learn ? await deps.learn.addGraded(v).catch(() => []) : [];
       learned += ls.length;
+      // a mistake this run's brief banned (금지) that the grader found again: counted, and named in the decision
+      const w = st.warned?.[r.id];
+      let backNote = '';
+      if (w && !w.checked) {
+        const found = new Set([...v.rules, ...v.issues].map((t) => lessonFamily({ title: t })));
+        w.checked = v.ts; w.back = w.fams.filter((f) => found.has(f));
+        if (w.back.length) backNote = ` · 금지했던 실수 다시 나옴: ${w.back.join(', ')}`;
+      }
       // a goal job that passed: its one-line 결과 goes to the RSI log and the overview's goal card
       const tab = r.loop?.root.startsWith('goal:') ? r.loop.root.split(':')[1] : undefined;
       const rep = tab && deps.report ? (await deps.report(r).catch(() => null)) ?? '' : '';
@@ -496,7 +525,7 @@ export function createLoop(deps: LoopDeps) {
       const rec = tab ? st.goalPicks?.[r.loop!.root] : undefined;
       const set = rec ? await settleGoalItem(rec, v.pass, outputsCited(rep)[0] ?? `${r.path}/out`).catch(() => null) : null;
       const mark = set?.ticked.length ? ` · 항목 [x]: ${set.ticked.join(', ')}` : set?.unticked.length ? ` · 작업이 찍은 [x] 되돌림: ${set.unticked.join(', ')}` : '';
-      await done({ act: 'graded', run: r.id, score: v.score, learned: ls.length, ...(tab ? { goal: tab } : {}), why: `${v.grader} ${v.score}점 ${v.pass ? '통과' : '미달'}${result ? ` · 결과: ${result}` : v.issues[0] ? ` — ${v.issues[0]}` : ''}${mark}${ls.length ? ` · 교훈 ${ls.length}건` : ''}` });
+      await done({ act: 'graded', run: r.id, score: v.score, learned: ls.length, ...(tab ? { goal: tab } : {}), why: `${v.grader} ${v.score}점 ${v.pass ? '통과' : '미달'}${result ? ` · 결과: ${result}` : v.issues[0] ? ` — ${v.issues[0]}` : ''}${mark}${ls.length ? ` · 교훈 ${ls.length}건` : ''}${backNote}` });
     }
     if (capUsed && st.gradeCapNoted !== kstDay(now())) {
       st.gradeCapNoted = kstDay(now());
@@ -542,7 +571,9 @@ export function createLoop(deps: LoopDeps) {
   async function readyRepair(st: LoopState, s: LoopStall, runOf: (id: string) => Promise<RunItem | null>, pending: Set<string> | null): Promise<{ fix?: RunItem; waiting: boolean }> {
     const used = usedRepairs(st, s);
     let waiting = false;
-    for (const id of await deps.repairs!(s.root).catch((): string[] => [])) {
+    const auto = st.autoRepair?.[s.root];
+    const ids = [...(deps.repairs ? await deps.repairs(s.root, [s.run]).catch((): string[] => []) : []), ...(auto && auto.run === s.run ? [auto.job] : [])];
+    for (const id of [...new Set(ids)]) {
       const r = await runOf(id);
       if (!r || used.has(id)) continue;
       if (r.alive || r.working) { waiting = true; continue; }
@@ -590,7 +621,7 @@ export function createLoop(deps: LoopDeps) {
    * continued on its own: its next step is whatever its REPORT already filed.
    */
   async function unstallStep(verify: VerifyService, st: LoopState, runs: RunItem[], cfg: LoopConfig, done: (d: Omit<LoopDecision, 'ts'>) => Promise<void>): Promise<void> {
-    if (!deps.repairs || !st.stalled.length) return;
+    if (!st.stalled.length || (!deps.repairs && !st.autoRepair)) return;
     const pending = deps.pendingApprovals ? await deps.pendingApprovals().catch(() => null) : null;
     const runOf = async (id: string) => runs.find((r) => r.id === id) ?? (deps.jobs.get ? await deps.jobs.get(id).catch(() => null) : null);
     for (const s of [...st.stalled]) {
@@ -609,6 +640,14 @@ export function createLoop(deps: LoopDeps) {
       if (!target || !target.hasReport || target.alive || target.working) continue;
       const { fix } = await readyRepair(st, s, runOf, pending);
       if (!fix) continue;
+      // the loop's own 자동 수리 passed its own grade: it is the chain's new result (the stalled REPORT is unchanged, a
+      // re-grade of it would only repeat the miss), so the stall opens and the chain goes on from the repair
+      if (st.autoRepair?.[s.root]?.job === fix.id) {
+        useRepair(st, s, fix.id);
+        st.stalled = st.stalled.filter((x) => x !== s);
+        await done({ act: 'unstalled', run: s.run, score: st.verified[fix.id]?.score, why: `자동 수리(${fix.id}) 채점 통과 — 검증 미달 멈춤 풀림, 연쇄는 수리 작업에서 이어감` });
+        return;
+      }
       const v = await regradeOnce(verify, st, target, cfg);
       if (!v) return; // no grader, today's gradings are used up, or the grader gave no answer: a later tick tries again
       useRepair(st, s, fix.id);
@@ -820,8 +859,10 @@ export function createLoop(deps: LoopDeps) {
       if (t.alive || t.working) throw new JobError(409, '멈춘 작업이 아직 실행 중이에요');
       // the newest repair: still running, or its merge still waits in 승인함 → the new code is not in yet
       // a repair is recorded but cannot be read → whether its merge waits is unknown: stop (503), do not guess
-      const repairs = deps.repairs ? await deps.repairs(root).catch((): null => null) : [];
+      const repairs = deps.repairs ? await deps.repairs(root, [s.run]).catch((): null => null) : [];
       if (!repairs) throw new JobError(503, '수리 기록을 읽지 못해서 머지 대기를 확인할 수 없어요');
+      const auto = before.autoRepair?.[root];
+      if (auto?.run === s.run && !repairs.includes(auto.job)) repairs.push(auto.job);
       const fixRun = repairs.length ? await runById(repairs[repairs.length - 1]!) : null;
       if (repairs.length && !fixRun) throw new JobError(503, '수리 작업 기록을 읽지 못해서 머지 대기를 확인할 수 없어요');
       if (fixRun && (fixRun.alive || fixRun.working)) throw new JobError(409, '수리 작업이 아직 실행 중이에요 — 끝난 뒤에 눌러 주세요');
@@ -915,7 +956,7 @@ export function createLoop(deps: LoopDeps) {
       const every = cfg.everyMin * 60_000;
       const quiet = cfg.enabled && !k && (last === null ? !!cfg.enabledAt && now() - Date.parse(cfg.enabledAt) > 3 * every : now() - last > 3 * every);
       const running = runs?.find((r) => r.loop && (r.alive || r.working))?.id ?? null;
-      const learn = deps.learn ? await learnStatus(deps.learn).catch(() => undefined) : undefined;
+      const learn = deps.learn ? await learnStatus(deps.learn, st, now()).catch(() => undefined) : undefined;
       const verify = deps.verify ? await deps.verify.today().then((t) => ({ ...t, cap: cfg.gradeDailyCap })).catch(() => undefined) : undefined;
       const goals = deps.goals ? await goalProgress(st, runs ?? []).catch(() => undefined) : undefined;
       const assigns = deps.assignSource ? assignViews(st, runs ?? []) : undefined;
@@ -999,7 +1040,7 @@ export function createLoop(deps: LoopDeps) {
       let picked: Pick | undefined;
       let seatFull: string | null = null;
       let goalTurn = async (): Promise<boolean> => false;
-      const launchStep = async (o: { r: { id: string; statusKind: RunItem['statusKind'] }; title: string; brief: string; cwd: string | null; loop: RunLoop; route?: RouteVerdict | null; act: 'launched' | 'sent-back'; note: string; goal?: string; ro?: boolean; assign?: AssignItem; goalItem?: { item: string | null; same: number; rec?: GoalPickRec }; prepare?: () => Promise<string | null> }): Promise<LoopDecision[]> => {
+      const launchStep = async (o: { r: { id: string; statusKind: RunItem['statusKind'] }; title: string; brief: string; cwd: string | null; loop: RunLoop; route?: RouteVerdict | null; act: 'launched' | 'sent-back'; note: string; goal?: string; ro?: boolean; assign?: AssignItem; goalItem?: { item: string | null; same: number; rec?: GoalPickRec }; prepare?: () => Promise<string | null>; onLaunched?: (job: string) => void }): Promise<LoopDecision[]> => {
         // at the cap a chain cannot start; a 목표 점검 and a 담당 점검 (outside the cap) take the tick instead. A read-only run has its own cap.
         const cap = o.goal || o.assign ? null : o.ro ? roCapped : capped;
         if (cap) { if (!(await goalTurn())) await done({ act: 'daily-cap', why: cap }); return out; }
@@ -1030,6 +1071,9 @@ export function createLoop(deps: LoopDeps) {
           const beforeStart: BeforeStart | undefined = deps.precheck ? async (jobDir) => { pre.r = await deps.precheck!.capture({ brief: o.brief, cwd, jobDir, fix: !!o.loop.fix }); } : undefined;
           const res = await deps.jobs.create({ mode: cwd ? 'msg' : 'ops', engine, ...(model ? { model } : {}), brief: o.brief, title: o.title, ...(cwd ? { cwd } : {}), ...(o.goal || o.assign ? {} : { nextOf: o.r.id }), loop: o.loop, ...(beforeStart ? { beforeStart } : {}) });
           if (o.loop.fix && st.extraFix?.[o.loop.root]?.run === o.r.id) delete st.extraFix[o.loop.root]!.pending;
+          o.onLaunched?.(res.run.id);
+          const fams = warnedFamilies(o.brief);
+          if (fams.length) (st.warned ??= {})[res.run.id] = { at: iso(), fams };
           st.launches.push({ at: iso(), run: o.r.id, job: res.jobDir, engine, depth: o.loop.depth, title: o.title, ...(o.goal ? { goal: o.goal } : o.assign ? { goal: `assign:${o.assign.mode}` } : {}), ...(o.ro ? { ro: true } : {}) });
           if (o.goal) st.goals[o.goal] = { day: kstDay(now()), job: res.jobDir, title: o.title, at: iso(), ...(st.goals[o.goal]?.result ? { result: st.goals[o.goal]!.result } : {}), ...(o.goalItem?.item ? { item: o.goalItem.item, same: o.goalItem.same } : {}) };
           if (o.goalItem?.rec) {
@@ -1139,7 +1183,9 @@ export function createLoop(deps: LoopDeps) {
             const same = item && last?.item === item && last.day === day ? (last.same ?? 1) + 1 : 1;
             const prevRep = last?.job ? await fs.readFile(await reportPathOf(last.job.startsWith('~/') ? path.join(deps.home, last.job.slice(2)) : last.job), 'utf8').catch(() => null) : null;
             const recentNext = prevRep ? [goalReportLines(prevRep).next].filter((x): x is string => !!x) : [];
-            const { title, brief, actions } = goalWorkBrief(g, pick, tilde, { recentNext });
+            // the lessons that apply to this item: its repeated mistakes as 금지 (lesson-pick.ts); none without a learner
+            const lessons = deps.learn ? await deps.learn.lessonBrief({ title: pick?.item.text ?? `목표 실행: ${g.tab}`, text: [...g.goals, pick?.item.note ?? '', g.tab].join('\n'), cwd: null }).catch(() => '') : '';
+            const { title, brief, actions } = goalWorkBrief(g, pick, tilde, { recentNext, lessons });
             const risks = ownerRisks(risksOf(actions), false);
             if (risks.length || forbiddenAsk(actions)) {
               const words = risks.length ? risks.map((k) => RISK_LABEL[k]).join('·') : '트레이딩 제어';
@@ -1160,6 +1206,56 @@ export function createLoop(deps: LoopDeps) {
           return false;
         };
         goalTurn = goalStep;
+        /**
+         * 자동 수리 (P1-6, 2026-11-23: 11-20 이후 수리 0건 — 사슬은 오너가 '고쳐서 다시' 를 눌러야만 돌았다): a 검증 미달 stall
+         * nobody repaired gets one repair job from the loop itself, in the stalled run's folder, with the grader's issues and
+         * this work's lessons. Only a 완료 run (a 일부/막힘 one is msg-autopilot's 자동 수리, which repairs() already counts),
+         * a stall between AUTO_REPAIR_AFTER_MS (the owner's press goes first) and AUTO_REPAIR_MAX_MS old, no re-grade claim, no repair of any kind yet, no 승인 대기 and no key ·
+         * trading · push in the fixes. One per chain ever; a start that fails is not retried. True when it decided.
+         */
+        const autoRepairStep = async (): Promise<boolean> => {
+          if (!deps.verify) return false;
+          if (deps.pendingApprovals && !pending) return false; // approvals unreadable: do not start work that may wait on one
+          for (const s of st.stalled) {
+            if (!s.reason.startsWith(GRADE_STALL) || st.autoRepair?.[s.root] || claimed(st, s.root)) continue;
+            const age = now() - Date.parse(s.at);
+            if (!(age >= AUTO_REPAIR_AFTER_MS && age <= AUTO_REPAIR_MAX_MS)) continue;
+            if (s.regraded?.length || st.repaired?.[s.root]?.length) continue;
+            if (pending && st.asked.some((a) => a.root === s.root && pending.has(a.id))) continue;
+            const t = runs.find((r) => r.id === s.run) ?? (deps.jobs.get ? await deps.jobs.get(s.run).catch(() => null) : null);
+            if (!t || t.statusKind !== 'done' || !t.hasReport || t.alive || t.working || t.locked) continue;
+            if (runs.some((r) => r.loop?.root === s.root && (r.alive || r.working))) continue;
+            // a repair of any kind already (the owner's card, msg-autopilot's): that one is what the stall waits for
+            const known = deps.repairs ? await deps.repairs(s.root, [s.run]).catch((): null => null) : [];
+            if (known === null || known.length) continue;
+            const rep = deps.report ? await deps.report(t).catch(() => null) : '';
+            if (rep === null) continue;
+            const own = pending ? approvalWaitOf(rep) : null;
+            if (own && pending!.has(own)) continue;
+            const full = (await deps.verify.verdicts().catch((): Verdict[] => [])).filter((x) => x.run === t.id).pop() ?? null;
+            if (risksOf((full?.fixes ?? []).join('\n')).some((k) => k === 'key' || k === 'trading' || k === 'push')) continue;
+            const original = deps.jobs.brief ? await deps.jobs.brief(t.id).catch(() => null) : null;
+            const plain = t.title.replace(/^(?:\s*(?:자동 수리 —|수정 \d\/\d —|다음 작업 —)\s*)+/, '').trim() || t.title;
+            const where = t.root === 'wt' ? t.path : t.cwd;
+            let cwd = where ?? null;
+            const abs = cwd ? (cwd.startsWith('~/') ? path.join(deps.home, cwd.slice(2)) : cwd) : null;
+            if (abs && (forbiddenDir(deps.home, abs) || !(await isLinkedWorktree(abs)))) cwd = null;
+            const readOnly = !isAiMsg(where) && !s.root.startsWith('goal:') && (full?.facts.commits ?? 0) === 0;
+            const lessons = deps.learn ? await deps.learn.lessonBrief({ title: plain, text: [...(full?.issues ?? []), ...(full?.fixes ?? []), original ?? ''].join('\n'), cwd: where, runs: [t.id] }).catch(() => '') : '';
+            const body = repairBrief({ title: plain, original: stripLessons(original ?? `# ${t.title}`), verdict: full, reason: s.reason, reportPath: t.path, readOnly });
+            const title = `자동 수리 — ${plain}`.slice(0, 110);
+            const root = s.root;
+            const launched = await launchStep({
+              r: t, title, brief: lessons ? `${body}\n\n${lessons}` : body, cwd, loop: { root, depth: (t.loop?.depth ?? 0) + 1, from: t.id }, act: 'launched',
+              note: `멈춘 연쇄 자동 수리 (${s.reason.replace(/\s+/g, ' ').slice(0, 60)})${readOnly ? ' (읽기 전용)' : ''}`, ro: readOnly,
+              onLaunched: (job) => { (st.autoRepair ??= {})[root] = { run: t.id, at: iso(), job }; },
+            });
+            // a start that failed is the one try (the next tick would only fail the same way)
+            if (!st.autoRepair?.[root] && launched.some((d) => d.act === 'failed' && d.run === t.id)) (st.autoRepair ??= {})[root] = { run: t.id, at: iso(), job: '' };
+            return true;
+          }
+          return false;
+        };
         /**
          * 운영 고리 자동 할당 (assign.ts): the worst open alert nobody holds goes to its field's worker. `asked` = only fields the
          * owner pressed 담당에게 맡기기 on (any time); else every field (when idle). One launch or one card a tick; True when it decided.
@@ -1241,6 +1337,7 @@ export function createLoop(deps: LoopDeps) {
         if (Object.keys(st.assignAsk ?? {}).length && (await assignStep(true))) return out;
         if (!cands.length) {
           if (await assignStep(false)) return out;
+          if (await autoRepairStep()) return out;
           if (await goalStep()) return out;
           const busy = runs.find((r) => r.loop && (r.alive || r.working));
           await done(busy ? { act: 'busy', run: busy.id, why: '루프 작업이 아직 실행 중' } : { act: 'idle', why: '이어갈 완료 작업 없음' });
@@ -1285,8 +1382,9 @@ export function createLoop(deps: LoopDeps) {
             // a goal job or a run that committed made output: its fix finishes that output instead of only rewriting the REPORT
             const producer = root.startsWith('goal:') || (full?.facts.commits ?? 0) > 0;
             const readOnly = !aiMsgRun && !producer;
-            const lessonText = deps.learn ? await deps.learn.lessonLines().catch(() => '') : '';
-            const fixText = full ? fixBrief({ original: original ?? `# ${r.title}`, verdict: full, reportPath: r.path, readOnly }) : `${original ?? `# ${r.title}`}\n\n## 검증에서 돌려보냄\n${v.score}점 — 기준 미달. 이전 REPORT(${r.path}) 를 읽고 부족한 점을 고친다.`;
+            // the lessons for this fix: the grader's own words decide which apply, a repeated one is a 금지 rule
+            const lessonText = deps.learn ? await deps.learn.lessonBrief({ title: r.title, text: [...(full?.issues ?? []), ...(full?.fixes ?? []), original ?? ''].join('\n'), cwd: r.root === 'wt' ? r.path : r.cwd, runs: [r.id] }).catch(() => '') : '';
+            const fixText = full ? fixBrief({ original: stripLessons(original ?? `# ${r.title}`), verdict: full, reportPath: r.path, readOnly }) : `${stripLessons(original ?? `# ${r.title}`)}\n\n## 검증에서 돌려보냄\n${v.score}점 — 기준 미달. 이전 REPORT(${r.path}) 를 읽고 부족한 점을 고친다.`;
             const brief = lessonText ? `${fixText}\n\n${lessonText}` : fixText;
             // what the grader asks a fix to do: keys, trading or push in it are the owner's (the brief's own rules send a
             // restart, merge or delete to 승인함 from inside the run, so those do not stop it here)
@@ -1358,6 +1456,7 @@ export function createLoop(deps: LoopDeps) {
           const merge = all.length > risks.length ? ' · 머지·재시작은 검증 통과 후 autopilot' : '';
           return await launchStep({ r, title: draft.title, brief: draft.brief, cwd, loop: { root, depth: depth + 1, from: r.id }, route, act: 'launched', note: merge, ...(prepare ? { prepare } : {}) });
         }
+        if (await autoRepairStep()) return out;
         if (await goalStep()) return out;
         if (waits.length) await done({ act: 'waiting', why: `승인 대기 ${waits.length}건 (${waits[0]}) — 정해지면 이어감` });
         return out;
@@ -1384,12 +1483,13 @@ export function createLoop(deps: LoopDeps) {
 
 export type LoopService = ReturnType<typeof createLoop>;
 
-async function learnStatus(learn: LearnService): Promise<NonNullable<LoopStatus['learn']>> {
-  const [lessons, hooks, metrics] = await Promise.all([learn.lessons(), learn.hooks(), fs.readFile(learn.paths.metrics, 'utf8').catch(() => '')]);
+async function learnStatus(learn: LearnService, st: LoopState, nowMs: number): Promise<NonNullable<LoopStatus['learn']>> {
+  const [lessons, hooks, metrics, rs] = await Promise.all([learn.lessons(), learn.hooks(), fs.readFile(learn.paths.metrics, 'utf8').catch(() => ''), learn.repeats(nowMs - 7 * 86400_000)]);
   const lastLine = metrics.trimEnd().split('\n').pop();
   let lastMetric: LoopMetric | null = null;
   try { lastMetric = lastLine ? (JSON.parse(lastLine) as LoopMetric) : null; } catch { lastMetric = null; }
-  return { lessons: lessons.length, lastMetric, hooks };
+  const checked = Object.values(st.warned ?? {}).filter((w) => w.checked);
+  return { lessons: lessons.length, lastMetric, hooks, repeats: { ...rs, warned: { graded: checked.length, repeated: checked.filter((w) => w.back?.length).length } } };
 }
 
 /** The one-line Korean for a decision, for the overview and the CLI. */

@@ -14,6 +14,7 @@ import { createControls } from './http';
 import { createBotTasks, createJobs } from './jobs';
 import type { TgSyncView } from '../../push/TelegramDecideSync';
 import { createBossLive, createLearnLive, createLoopLive, createRouterLive, weeklyLive } from './loop-live';
+import type { LessonContext } from './lesson-pick';
 
 export function seatsOf(snap: UsageSnapshot | null): SeatUsage[] {
   if (!snap) return [];
@@ -39,7 +40,7 @@ export function createHubControlsLive(o: { home: string; token: string; usage: (
   // the router's rules-only verdict on each draft (the hub request never waits on a model); the boss's open checks
   const router = createRouterLive({ home: o.home, root, judge: false });
   let boss: ReturnType<typeof createBossLive> | null = null;
-  const lessons = async () => [await learn.lessonLines(), boss ? await boss.checksSection().catch(() => '') : ''].filter(Boolean).join('\n\n');
+  const lessons = async (ctx?: LessonContext) => [ctx ? await learn.lessonBrief(ctx) : await learn.lessonLines(), boss ? await boss.checksSection().catch(() => '') : ''].filter(Boolean).join('\n\n');
   const jobs = createJobs({ home: o.home, secrets: [o.token], lessons, route: (i) => router.quick(i), listReuseMs: 3_000 });
   boss = createBossLive({ home: o.home, root, jobs, approvals });
   // the owner's words for every run and card: Haiku (MODEL_TIER), a batch at a time, cached by content
