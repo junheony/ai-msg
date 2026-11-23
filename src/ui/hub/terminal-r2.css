@@ -1,0 +1,324 @@
+/* ───────── 터미널 R2 (2026-11-22, ~/jobs/msg-terminal-design-20261122/BRIEF.md) ─────────
+   Owner: "터미널이 개판" (review 5.8/10). The conversation is the screen: the answer is plain text on the ground — no
+   card, no edge — the owner's words the only bubble; the head one 13px line; the work one quiet line per turn. Model
+   and approval live once, in the composer. Rows in the session list are 56px: title, one line of the last answer,
+   time on the right. Sizes scale with the owner's 글자 크기 (calc(Npx * --font-scale)). Loaded last. */
+
+.app .chat {
+  /* colours are the shell's own tokens (DESIGN_DIRECTION: no green, 75–175°): done is the nacre-blue accent */
+  --r2-text: var(--fg);
+  --r2-meta: var(--faint);
+  --r2-meta-hover: var(--muted);
+  --r2-ok: var(--accent);
+  --r2-warn: var(--warn);
+  --r2-bad: var(--danger);
+  --r2-edge: var(--line-strong);
+  --chat-fs: calc(15px * var(--font-scale, 1));
+  --read-width: 720px;
+}
+:root[data-width="wide"] .app .chat { --read-width: 720px; }
+:root .app .chat .chat-body { gap: 24px; }
+
+/* P0-1 · the answer: no card. Every in-run row drops its edge, ground, joins and negative margins. */
+:root:root .app .chat .msg.assistant.in-run,
+:root:root .app .chat .msg.system.in-run {
+  margin-top: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+}
+:root:root .app .chat .msg.assistant.in-run:not(.run-lead),
+:root:root .app .chat .msg.system.in-run { margin-top: -12px; }
+:root:root .app .chat .msg.assistant { max-width: 720px; }
+:root:root .app .chat .msg.assistant > .markdown { font-size: var(--chat-fs); line-height: 1.65; color: var(--r2-text); }
+
+/* the owner's words: the one bubble, right */
+:root:root .app .chat .msg.user pre {
+  padding: 10px 14px; border-radius: 16px; background: var(--bubble); box-shadow: none;
+  color: var(--r2-text); font-size: var(--chat-fs); line-height: 1.65;
+}
+
+/* the head: one 13px line — MSG · Opus 5.5 · 어제 03:20 — and a 6px dot when it went well */
+:root .app .chat .reply-head { gap: 8px; min-height: 20px; margin-bottom: 0; }
+:root .app .chat .reply-meta { gap: 6px; font-size: calc(13px * var(--font-scale, 1)); color: var(--r2-meta); font-variant-numeric: tabular-nums; }
+:root .app .chat .reply-meta .reply-name { font-size: inherit; font-weight: 500; color: var(--r2-meta); }
+:root .app .chat .reply-meta > * + *::before { content: "·"; margin-right: 6px; color: var(--r2-meta); }
+:root:root .app .chat .reply-head .reply-status { margin-left: 0; height: 20px; padding: 0; background: transparent; font-size: calc(13px * var(--font-scale, 1)); font-weight: 500; color: var(--r2-meta); }
+:root:root .app .chat .reply-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--r2-ok); }
+:root:root .app .chat .reply-status.partial { color: var(--r2-warn); }
+:root:root .app .chat .reply-status.partial::before { background: var(--r2-warn); }
+:root:root .app .chat .reply-status.blocked { color: var(--r2-bad); }
+:root:root .app .chat .reply-status.blocked::before { background: var(--r2-bad); }
+:root:root .app .chat .reply-status.live { color: var(--r2-meta); }
+:root:root .app .chat .reply-status.live::before { background: var(--muted); }
+
+/* P0-2 · the work: one muted line per turn, no edge; opens in 160ms */
+:root:root .app .chat .msg.assistant .activity-steps > summary {
+  min-height: 24px; padding: 0; border-radius: 4px; background: transparent; box-shadow: none;
+  font-size: calc(13px * var(--font-scale, 1)); color: var(--r2-meta); gap: 6px;
+}
+:root:root .app .chat .msg.assistant .activity-steps > summary:hover { background: transparent; color: var(--r2-meta-hover); }
+.app .chat .activity-steps > summary .activity-caret { order: 9; transition: transform .16s ease-out; }
+.app .chat .activity-steps > summary > * + :not(.activity-caret)::before { content: "·"; margin-right: 6px; }
+:root .app .chat .activity-steps[open] > .activity-steps-body { animation: r2-open .16s ease-out; }
+@keyframes r2-open { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { :root .app .chat .activity-steps[open] > .activity-steps-body { animation: none; } }
+/* a process left running: the one line that is worth a colour */
+.leftover-procs { margin-top: 6px; font-size: calc(13px * var(--font-scale, 1)); color: var(--r2-warn); }
+
+/* P2-12 · copy / retry / ⌄ under an answer: only when the pointer is on it */
+@media (hover: hover) {
+  :root .app .chat .msg.assistant.last .msg-actions { opacity: 0; transition: opacity .12s ease-out; }
+  :root .app .chat .msg:hover .msg-actions, :root .app .chat .msg-actions:focus-within { opacity: 1; }
+}
+
+/* P0-3 · the head is the session's name, nothing else */
+:root .app .pane-head .head-chip { font-size: calc(15px * var(--font-scale, 1)); font-weight: 600; }
+.head-chip-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* P0-4 · composer: 56 tall, r14, a blue edge and ring when focused */
+:root:root .app .chat .composer {
+  min-height: 56px; border: 1px solid var(--r2-edge); border-radius: 14px; background: var(--panel); box-shadow: none;
+}
+:root:root .app .chat .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+:root:root .app .chat .composer :is(.attach, .send) { border-radius: 10px; }
+:root:root .app .chat .composer .session-chip { min-height: 28px; padding: 0 8px; border-radius: 8px; background: transparent; box-shadow: none; font-size: calc(13px * var(--font-scale, 1)); color: var(--muted); }
+:root:root .app .chat .composer .session-chip:hover { background: var(--hover); color: var(--fg); }
+:root:root .app .chat .composer .sc-seg + .sc-seg { margin-left: 0; padding-left: 0; border-left: 0; }
+:root:root .app .chat .composer .sc-seg + .sc-seg::before { content: "·"; margin: 0 5px; }
+.auto-approve-toggle {
+  display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px;
+  background: transparent; color: var(--faint); cursor: pointer;
+}
+.auto-approve-toggle:hover { background: var(--hover); color: var(--fg); }
+.auto-approve-toggle.on { color: var(--accent); background: var(--accent-soft); }
+.auto-approve-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+:root .app .chat .ctx-hint { font-size: calc(12px * var(--font-scale, 1)); color: var(--warn); }
+
+/* P0-5 · the session list: 56px rows, title 14/600, one 13px line, time and a dot on the right */
+:root:root .app .sidebar li.session-item { min-height: 56px; border-radius: 8px; }
+:root:root .app .sidebar li.session-item .row-open { padding-top: 8px; padding-bottom: 8px; }
+:root:root .app .sidebar .row-text { gap: 2px; }
+:root:root .app .sidebar .session-title { font-size: calc(14px * var(--font-scale, 1)); font-weight: 600; line-height: 1.35; }
+:root:root .app .sidebar .session-meta { font-size: calc(13px * var(--font-scale, 1)); color: var(--faint); }
+/* time and dot sit on the title's line, top right; the preview below runs the row's full width */
+:root:root .app .sidebar li.session-item .row-open { position: relative; }
+:root:root .app .sidebar .session-title { padding-right: 76px; }
+.row-side { position: absolute; top: 9px; right: 10px; display: inline-flex; align-items: center; gap: 6px; }
+.row-time { font-size: calc(12px * var(--font-scale, 1)); color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row-side .row-status { margin-left: 0; width: 10px; }
+/* ⋯ takes the row's right edge when it shows (hover, keyboard, long press, open menu): the time steps aside, never under it */
+@media (hover: hover) { .sidebar li.session-item:hover .row-side { opacity: 0; } }
+.sidebar li.session-item:is(:has(:focus-visible), :has(.row-end:focus-within), [data-revealed], :has(.row-more-btn[aria-expanded="true"])) .row-side { opacity: 0; }
+.row-status.reply::before { width: 6px; height: 6px; }
+.row-status.reply.partial::before { background: var(--warn); }
+.row-status.reply.blocked::before { background: var(--danger); }
+/* the avatar: a flat palette colour, no gradient; a product row shows the tab's own icon */
+:root:root .row-avatar { background: color-mix(in srgb, var(--av, var(--avatar-8)) 70%, var(--bg)); box-shadow: none; color: var(--fg-strong); }
+:root:root .row-avatar.product { background: var(--bubble); color: var(--fg); }
+.row-avatar.product > svg { width: 16px; height: 16px; }
+
+/* P1-9 · scrollbars: 6px, over the content, seen on hover */
+.app :is(.chat-body, .sidebar-list, .sidebar nav, .session-list) { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.app :is(.chat-body, .sidebar-list, .sidebar nav, .session-list):hover { scrollbar-color: var(--line-strong) transparent; }
+.app :is(.chat-body, .sidebar-list, .sidebar nav, .session-list)::-webkit-scrollbar { width: 6px; height: 6px; }
+.app :is(.chat-body, .sidebar-list, .sidebar nav, .session-list)::-webkit-scrollbar-thumb { background: transparent; border-radius: 3px; }
+.app :is(.chat-body, .sidebar-list, .sidebar nav, .session-list):hover::-webkit-scrollbar-thumb { background: var(--line-strong); }
+
+/* P1-10 · numbers in a table: tabular, right */
+.app .chat .markdown :is(td, th) { font-variant-numeric: tabular-nums; }
+.app .chat .markdown td.num, .app .chat .markdown th.num, .app .chat .markdown td[align="right"] { text-align: right; }
+
+@media (max-width: 720px) {
+  :root .app .chat .chat-body { gap: 20px; }
+  :root:root .app .chat .msg.assistant.in-run:not(.run-lead), :root:root .app .chat .msg.system.in-run { margin-top: -10px; }
+  :root:root .app .chat .composer-wrap { padding-bottom: max(8px, env(safe-area-inset-bottom, 0px)); }
+}
+@container chatbody (max-width: 560px) {
+  :root:root .app .chat .msg.assistant.in-run { padding: 0; border-radius: 0; }
+}
+
+/* P1-7 · the top bar: one pill — the worst state's dot and the counts that are not zero */
+.hub-sum.one.pill { gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: calc(13px * var(--font-scale, 1)); font-variant-numeric: tabular-nums; }
+.hub-sum-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
+.hub-sum.pill.ok .hub-sum-dot { background: var(--accent); }
+.hub-sum.pill.warn .hub-sum-dot { background: var(--warn); }
+.hub-sum.pill.bad .hub-sum-dot { background: var(--danger); }
+/* the usage chip: one "Gemini 100%" mini bar; the seats that need a look as one orange word */
+:root .topbar .usage-out { margin-left: 8px; }
+:root .topbar .usage-out-word.out-check { height: 22px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 999px; background: var(--hub-warn-soft); color: var(--warn); font-size: calc(12px * var(--font-scale, 1)); font-weight: 600; }
+:root .topbar .usage-summary .usage-seg-bar { width: 32px; }
+
+/* P2-11 · the settings avatar: the rail's bottom (desktop); a phone keeps it in the list */
+.rail-foot { display: none; }
+@media (min-width: 721px) {
+  .rail-foot:not(:empty) { position: fixed; z-index: 30; left: 10px; bottom: 12px; display: block; }
+  .rail-foot .sidebar-foot { position: static; margin: 0; padding: 0; border: 0; background: none; }
+  .rail-foot .sidebar-avatar { width: 32px; height: 32px; }
+  .body:has(.rail-foot:not(:empty)) .rail { padding-bottom: 60px; }
+}
+@media (min-width: 1280px) { .rail-foot:not(:empty) { left: 22px; } }
+:root:root .body:has(.rail-foot:not(:empty)) > .rail { margin-bottom: 56px; }
+
+/* P1-8 · 1024–1100: a 56px icon rail, a 288px list (☰ folds it), the chat keeps 560+ */
+@media (min-width: 721px) and (max-width: 1100px) {
+  :root:root .rail { width: 56px; padding-left: 6px; padding-right: 6px; }
+  :root:root .rail-btn { min-height: 44px; justify-content: center; padding: 0; }
+  :root:root .rail-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  :root:root .rail-group { display: none; }
+  :root:root .app[data-terminal] .sidebar-wrap:not(.drawer):not(.hidden) .sidebar { width: 288px; } /* R3-4: 260 cut titles at ~9 characters */
+  :root:root .app .chat { min-width: 560px; }
+}
+
+/* P1-8 · 390: the session list is the whole screen; a tap slides the chat in (‹ in the bar brings the list back) */
+@media (max-width: 720px) {
+  /* above the bottom tab bar (styles.css: 56 + safe area), so the other tabs stay one tap away */
+  :root:root .sidebar-wrap.drawer { width: 100vw; max-width: none; bottom: calc(56px + env(safe-area-inset-bottom, 0px)); }
+  :root:root .sidebar-wrap.drawer.open { box-shadow: none; }
+  .app .topbar > .menu { font-size: calc(22px * var(--font-scale, 1)); }
+}
+/* the chip says "Opus 5.5 · 높음" at every width (a narrow pane hid the effort and left the dot alone) */
+@container pane (max-width: 600px) { :root:root .app .chat .composer .sc-extra { display: inline-flex; } }
+
+/* ───────── 터미널 R3 (2026-11-23, ~/jobs/msg-terminal-r3-20261123/BRIEF.md) ─────────
+   Designer R2 review 7.4/10. A fence with no language is prose (a draft to paste, a quote): it reads in the chat's
+   font, wraps, and carries one blue rule and one copy button. Only real code is mono and scrolls, under an edge fade. */
+
+/* P0 · prose fence: sans 15/1.65, pre-wrap, #121821 ground (--bg-raised), a 3px accent rule, one copy button */
+:root:root .app .chat .code-block.prose-block {
+  position: relative; margin: 8px 0 16px; border-radius: 0 8px 8px 0; background: var(--bg-raised); box-shadow: inset 3px 0 0 var(--accent);
+}
+:root:root .app .chat .code-block.prose-block > .prose-text {
+  padding: 12px 52px 12px 16px; font-family: var(--font); font-size: var(--chat-fs, 15px); line-height: 1.65; color: var(--fg);
+}
+/* Korean breaks between words (keep-all), a long token still breaks anywhere rather than overflow */
+:root:root .app .chat .prose-block > .prose-text > p { margin: 0; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; tab-size: 4; }
+:root:root .app .chat .prose-block > .prose-text > p + p { margin-top: 8px; }
+:root:root .app .chat .prose-block > .prose-copy {
+  position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; padding: 0; border-radius: 8px; color: var(--faint); background: transparent;
+}
+:root:root .app .chat .prose-block > .prose-copy .copy-compact-icon { display: inline-flex; }
+:root:root .app .chat .prose-block > .prose-copy .copy-compact-caption { display: none; }
+:root:root .app .chat .prose-block > .prose-copy:hover { color: var(--fg); background: var(--hover); }
+:root:root .app .chat .prose-block > .prose-copy[data-state='ok'] { color: var(--accent); }
+
+/* P0 · real code: mono, one line per line, sideways scroll that never widens the chat; the side that can still
+   scroll fades (the box's own scroll timeline: no overflow, no fade) */
+:root:root .app .chat .code-block:not(.prose-block) { max-width: 100%; min-width: 0; }
+:root:root .app .chat .code-block:not(.prose-block) > pre:not(.code-wrap) { overflow-x: auto; overscroll-behavior-x: contain; }
+@supports (animation-timeline: scroll()) {
+  :root:root .app .chat .code-block:not(.prose-block) > pre:not(.code-wrap) {
+    -webkit-mask-image: linear-gradient(to right, transparent, black var(--edge-l), black calc(100% - var(--edge-r)), transparent);
+    mask-image: linear-gradient(to right, transparent, black var(--edge-l), black calc(100% - var(--edge-r)), transparent);
+    animation: code-edge-fade linear both; animation-timeline: scroll(self inline);
+  }
+}
+@keyframes code-edge-fade { from { --edge-l: 0px; --edge-r: 72px; } 6%, 94% { --edge-l: 44px; --edge-r: 72px; } to { --edge-l: 44px; --edge-r: 0px; } }
+:root:root .app .chat .code-copy[data-state='ok'] { color: var(--accent); }
+@media (max-width: 720px) {
+  :root:root .app .chat .code-block.prose-block > .prose-text { padding: 10px 48px 10px 14px; }
+}
+
+/* P1 · the context gauge is a gauge, not a spinner: a full visible track, a flat-ended arc, and its number beside it */
+:root:root .app .chat .ctx-sheet-btn { gap: 6px; padding: 0 8px 0 6px; border-radius: 8px; font-variant-numeric: tabular-nums; }
+:root:root .app .chat .ctx-pct { font-size: calc(12px * var(--font-scale, 1)); color: var(--faint); }
+:root:root .app .chat .ctx-sheet-btn:hover .ctx-pct { color: var(--fg); }
+:root:root .app .chat .ctx-track { stroke: var(--line-strong); }
+:root:root .app .chat .ctx-arc { stroke-linecap: butt; }
+:root:root .app .chat .ctx-ring.ok .ctx-arc { stroke: var(--muted); }
+
+/* P1 · one status in the bar: the hub pill says how things are. An idle hollow ○ beside it read as a second, emptier
+   status; idle now shows the clock of 활동 기록 (what the button opens), and the dot comes back only with news. */
+:root:root .activity-btn.lvl-idle { color: var(--faint); }
+:root:root .activity-btn.lvl-idle:hover { color: var(--fg); }
+:root:root .activity-btn .activity-idle-ico { width: 16px; height: 16px; }
+
+/* P1 · steps: the model once where it changes; a path outside the session folder as its last two parts, the whole
+   path inside the opened card (원문) */
+/* the opened steps are a list, not a stack of pills: 4px between steps, edit lines flat 30px rows that light on hover */
+:root:root .app .chat .activity-steps-body { gap: 4px; }
+:root:root .app .chat .activity-step { gap: 2px; }
+:root:root .app .chat .activity-source { margin-top: 4px; font-size: calc(12px * var(--font-scale, 1)); }
+:root:root .app .chat .activity-step .diff-card.folded { margin: 0; border: 0; border-radius: 6px; background: transparent; box-shadow: none; }
+:root:root .app .chat .activity-step .diff-card.folded > summary.diff-head { min-height: 30px; padding: 4px 8px; border: 0; background: transparent; font-size: calc(13px * var(--font-scale, 1)); }
+:root:root .app .chat .activity-step .diff-card.folded > summary.diff-head:hover { background: var(--hover); }
+:root:root .app .chat .activity-step .diff-card.folded[open] { background: var(--bg-raised); }
+:root:root .app .chat .activity-step .diff-list { gap: 0; }
+.diff-fullpath { padding: 6px 12px; font-family: var(--mono); font-size: calc(12px * var(--font-scale, 1)); color: var(--faint); overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }
+
+/* P1 · 390: the settings avatar sits in the list's head (Sidebar: footInHead), not floating over the last row */
+@media (max-width: 720px) {
+  :root:root .sidebar-head .sidebar-foot { position: static; display: inline-flex; margin: 0; padding: 0; border: 0; background: none; pointer-events: auto; z-index: auto; }
+  :root:root .sidebar-head .sidebar-avatar { width: 32px; height: 32px; margin-right: 4px; background: var(--bubble); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line-strong); font-size: calc(13px * var(--font-scale, 1)); }
+  :root:root .sidebar-head .foot-menu-wrap { padding: 6px; margin: -6px; }
+  :root:root .sidebar-head .session-menu.foot-menu { top: calc(100% + 8px); bottom: auto; left: auto; right: 0; }
+}
+
+/* P1 · 390: the bottom tab bar shows whole tabs only — five per screen, snapped, so none is cut at the right edge;
+   the rest are a swipe away under a narrow fade */
+@keyframes r3-rail-fade { from { --edge-l: 0px; --edge-r: 14px; } 4%, 96% { --edge-l: 14px; --edge-r: 14px; } to { --edge-l: 14px; --edge-r: 0px; } }
+@media (max-width: 720px) {
+  :root:root .rail { scroll-snap-type: x mandatory; scroll-padding-inline: 4px; }
+  :root:root .rail-btn { flex: 0 0 calc((100vw - 4px) / 5); scroll-snap-align: start; min-width: 0; }
+  :root:root .rail-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @supports (animation-timeline: scroll()) { :root:root .rail { animation-name: r3-rail-fade; } }
+}
+
+/* R3-2 · the answer's own Korean text also breaks between words */
+:root:root .app .chat .msg.assistant > .markdown :is(p, li) { word-break: keep-all; overflow-wrap: anywhere; }
+
+/* R3-2 · step paths are not links-in-text: no underline until hover */
+:root:root .app .chat .activity-step :is(.diff-path, .tool-open).file-link { text-decoration: none; }
+:root:root .app .chat .activity-step :is(.diff-path, .tool-open).file-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+/* R3-2 · 390 chat: the conversation gets the height. The tab bar steps away while a chat is open (‹ brings the list
+   and the tabs back); an empty, unfocused composer is one 52px row — + · text · mic · send — and opens its model row
+   and hints when touched. */
+@media (max-width: 720px) {
+  :root:root .app[data-terminal]:not(:has(.sidebar-wrap.drawer.open)) .body > .rail { display: none; }
+  :root:root .app .chat .composer:not(:focus-within):has(textarea:placeholder-shown) {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 8px; min-height: 52px; padding: 6px 6px 6px 6px;
+  }
+  :root:root .app .chat .composer:not(:focus-within):has(textarea:placeholder-shown) > :is(.composer-top, .composer-status) { display: none; }
+  :root:root .app .chat .composer:not(:focus-within):has(textarea:placeholder-shown) > .composer-row { display: contents; }
+  :root:root .app .chat .composer:not(:focus-within):has(textarea:placeholder-shown) > textarea { grid-column: 2; grid-row: 1; min-height: 40px; height: 40px; padding: 9px 4px; margin: 0; resize: none; }
+  :root:root .app .chat .composer:not(:focus-within):has(textarea:placeholder-shown) .attach { grid-column: 1; grid-row: 1; }
+  :root:root .app .chat .composer:not(:focus-within):has(textarea:placeholder-shown) .composer-send { grid-column: 3; grid-row: 1; }
+  /* the active tab's bar sits inside the tab, not over the list's last row */
+  :root:root .rail-btn.on::before { top: 0; }
+}
+
+/* R3-3 · one status in the bar: the hub pill. The seats that need a look are said in the usage chip's dropdown
+   (its rows say 확인 필요), not as a second amber word or a colour-only dot beside the pill */
+:root .topbar .usage-out-word.out-check { display: none; }
+
+/* R3-3 · the list ends with room under its last line (자동 실행, the phone's tab bar) instead of flush on the fold */
+:root:root .app .sidebar { padding-bottom: 24px; }
+@media (max-width: 720px) { :root:root .app[data-terminal] .sidebar { padding-bottom: 72px; } }
+
+/* R3-3 · the context gauge is a word until it warns: "컨텍스트 12%"; the ring comes back (coloured) past its warn line */
+:root:root .app .chat .ctx-sheet-btn .ctx-ring.ok { display: none; }
+
+/* R3-3 · one pane: the head of a reply needn't repeat the session name the pane title already shows */
+:root:root .app .panes[data-count="1"] .chat .reply-head .reply-name { display: none; }
+:root:root .app .panes[data-count="1"] .chat .reply-meta > .reply-name + *::before { content: none; margin: 0; }
+
+/* R3-3 · 새 메시지 is a quiet chip low over the composer, not the loudest fill on the screen */
+:root:root .app .chat .jump-bottom.unread { height: 28px; min-height: 28px; padding: 0 12px; border-radius: 999px; background: var(--bubble); color: var(--fg); font-weight: 500; font-size: calc(13px * var(--font-scale, 1)); box-shadow: inset 0 0 0 1px var(--line-strong), 0 4px 12px rgb(0 0 0 / 0.35); }
+:root:root .app .chat .jump-anchor { height: 44px; display: flex; align-items: center; justify-content: flex-end; padding: 0 24px; }
+:root:root .app .chat .jump-bottom { position: static; transform: none; }
+:root:root .app .chat .chat-body { padding-bottom: 24px; }
+
+/* R3-3 · real code is one box: the head is the box's top strip, not a second card sitting on the code */
+:root:root .app .chat .code-block:not(.prose-block) { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--code-bg); box-shadow: none; }
+:root:root .app .chat .code-block:not(.prose-block) > .code-head { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: var(--bg-raised); }
+:root:root .app .chat .code-block:not(.prose-block) > pre { border: 0; border-radius: 0; margin: 0; box-shadow: none; }
+
+/* R3-3 · 390: the chat is the screen, not a card inside it */
+@media (max-width: 720px) {
+  :root:root .app[data-terminal] .shell-main { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
+}
+
+/* R3-6 · phone: every tap target is 44px (the icon stays 16px) */
+@media (max-width: 720px) {
+  :root:root .app .chat .prose-block > .prose-copy { width: 44px; height: 44px; top: 0; right: 0; }
+  :root:root .app .chat .msg-actions :is(.msg-act, .copy-compact, button) { min-width: 44px; min-height: 44px; }
+  :root:root .app .chat .code-head :is(.code-tool, .code-copy) { min-height: 44px; min-width: 44px; }
+}

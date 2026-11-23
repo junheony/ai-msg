@@ -240,7 +240,8 @@ export function App() {
   }, []);
   const [headSlot, setHeadSlot] = useState<HTMLDivElement | null>(null);
   const [stripRow, setStripRow] = useState<HTMLDivElement | null>(null);
-  const [drawer, setDrawer] = useState(() => saved?.drawer ?? false);
+  // R2 (2026-11-22): a phone with nothing kept opens on the full-screen session list; a tap slides the chat in.
+  const [drawer, setDrawer] = useState(() => saved?.drawer ?? (phone && !saved));
   const [usageOpen, setUsageOpen] = useState<null | 'limits' | 'history'>(null);
   const usageRefreshPending = useRef(false);
   const refreshUsage = useCallback(() => {
@@ -1447,7 +1448,7 @@ export function App() {
     <div className="app" data-terminal={!hubShown ? 'true' : undefined}>
       <header className="topbar">
         {/* ☰ (phone drawer / tablet sidebar fold) is the terminal's: a hub mode has no sidebar to open, so the mode switch is the first thing top-left. */}
-        {phone && !hubShown && <button type="button" className="menu" data-sheet-return="" aria-label="메뉴" aria-expanded={drawer} onClick={() => setDrawer((d) => !d)}>☰</button>}
+        {phone && !hubShown && <button type="button" className="menu" data-sheet-return="" aria-label="메뉴" title={activePane.session ? '세션 목록' : undefined} aria-expanded={drawer} onClick={() => setDrawer((d) => !d)}>{activePane.session ? '‹' : '☰'}</button>}
         <ModeSwitcher mode={hubMode} onChange={setHubMode} mac={MAC} phone={phone} onOpenChange={(o) => { hubMenuOpen.current = o; }} />
         {!phone && <HubSummary status={hubFeed.status} fetchedAt={hubFeed.fetchedAt} error={hubFeed.error} pushOn={hubPushOn} />}
         {/* The session chip of the one pane (desktop) / the shown pane (phone) renders in the terminal's head (Pane → Chat, a portal). */}

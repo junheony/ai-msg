@@ -23,10 +23,9 @@ import { CopyIcon, EditIcon, RetryIcon } from './icons';
 import { Lightbox, attachmentUrl } from './Lightbox';
 import { RoleBadge } from './RoleBadge';
 import { ToolCalls } from './ToolCallView';
-import { REPLY_STATUS_KO, answerStatus, isFillerText, replyStatus, type AssistantItem, type ReplyRun, type ReplyStatus } from '../terminalPresentation';
+import { REPLY_STATUS_KO, answerStatus, isFillerText, leftoverProcesses, replyStatus, type AssistantItem, type ReplyRun, type ReplyStatus } from '../terminalPresentation';
 import { TurnBadge, isAbortError, isFailedTurn, isStoppedTurn } from './TurnBadge';
-import { HeadAvatar } from './SessionChipHead';
-import { timeLabel } from '../dateGroups';
+import { metaTime, timeLabel } from '../dateGroups';
 
 const sameRun = (a: ReplyRun | undefined, b: ReplyRun | undefined) => a === b || (!!a && !!b && a.lead === b.lead && a.end === b.end
   && a.at === b.at && a.model === b.model && a.status === b.status && a.ms === b.ms && a.live === b.live);
@@ -53,7 +52,14 @@ function saveCode(text: string, lang: string) {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-/** Fenced code: a header strip with the language, 줄바꿈 · 저장 · copy buttons above the scrolling body. */
+/** A fence with no language (or text / txt / plain): words to read or paste, not code. */
+export const isProseFence = (lang: string) => /^(?:|text|txt|plain|plaintext)$/i.test(lang);
+
+/**
+ * Fenced code. R3 (2026-11-23): a fence with no language is prose — a draft to send, a quote — so it reads as text: the
+ * chat's own font, lines that wrap, a blue rule on its left and one copy button. Real code keeps mono, its language,
+ * 줄바꿈 · 저장 · copy, and scrolls sideways under an edge fade.
+ */
 function CodeBlock({ children }: { children?: ReactNode }) {
   const code = Array.isArray(children) ? children[0] : children;
   const cls = isValidElement<{ className?: string }>(code) ? (code.props.className ?? '') : '';
@@ -62,6 +68,15 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   const open = useContext(SidePanelContext);
   const previewable = open && (lang === 'html' || lang === 'svg' || (lang === 'xml' && /^\s*<svg[\s>]/i.test(text)));
   const [wrap, setWrap] = useCodeWrap();
+  if (isProseFence(lang)) {
+    return (
+      <div className="code-block prose-block" data-testid="prose-block">
+        {/* paragraphs at blank lines (a pre's empty line was a 25px hole); each keeps its own line breaks */}
+        <div className="prose-text">{text.split(/\n[ \t]*\n+/).map((para, i) => <p key={i}>{para}</p>)}</div>
+        <CopyButton text={text} label="복사" className="code-copy prose-copy" compact />
+      </div>
+    );
+  }
   return (
     <div className="code-block">
       <div className="code-head">
@@ -210,18 +225,21 @@ export function ActivitySteps({ items, cwd, ms = null }: { items: AssistantItem[
   const live = items.some((it) => it.streaming);
   const errors = calls.filter((call) => call.isError).length;
   if (!calls.length && !thoughts) return null;
+  // One quiet line per turn: "작업 과정 · 도구 2회 · 22초 ›". Thoughts are counted only when no tool ran.
+  const facts = [calls.length ? `도구 ${calls.length}회` : thoughts ? `생각 ${thoughts}개` : '', !live && ms ? spanLabel(ms) : ''].filter(Boolean);
   return (
     <details className={`activity-steps${live ? ' live' : ''}`} data-testid="activity-steps">
       <summary>
-        <span className="activity-caret" aria-hidden="true">›</span>
         <span className="activity-title">{live ? '작업 진행 중' : '작업 과정'}</span>
-        <span className="activity-count">{[calls.length ? `도구 ${calls.length}회` : '', thoughts ? `생각 ${thoughts}개` : '', !live && ms ? spanLabel(ms) : ''].filter(Boolean).join(' · ')}</span>
+        {facts.length > 0 && <span className="activity-count">{facts.join(' · ')}</span>}
         {errors > 0 && <span className="activity-errors">오류 {errors}</span>}
+        <span className="activity-caret" aria-hidden="true">›</span>
       </summary>
       <div className="activity-steps-body">
         {items.map((it, i) => (
           <div className="activity-step" key={it.toolCalls[0]?.toolUseId ?? i}>
-            {it.model && <span className="activity-source" title={it.model}>{modelLabelOf(it.model)}</span>}
+            {/* the model once, where it changes (R3: "Fable 5.1" over every step was noise) */}
+            {it.model && it.model !== items[i - 1]?.model && <span className="activity-source" title={it.model}>{modelLabelOf(it.model)}</span>}
             {it.thinking && <Thinking t={it.thinking} streaming={it.streaming} />}
             <ToolCalls calls={it.toolCalls} live={it.streaming} cwd={cwd} />
           </div>
@@ -231,14 +249,16 @@ export function ActivitySteps({ items, cwd, ms = null }: { items: AssistantItem[
   );
 }
 
+/** The answer's state: a 6px dot; 완료 says nothing more, 일부 완료 / 막힘 keep their word beside the dot. */
 function StatusPill({ status }: { status: ReplyStatus }) {
-  return <span className={`reply-status ${status.toLowerCase()}`} data-status={status} aria-label={`작업 상태: ${REPLY_STATUS_KO[status]}`}>{REPLY_STATUS_KO[status]}</span>;
+  return <span className={`reply-status ${status.toLowerCase()}`} data-status={status} role="img" aria-label={`작업 상태: ${REPLY_STATUS_KO[status]}`} title={REPLY_STATUS_KO[status]}>{status !== 'SUCCESS' && REPLY_STATUS_KO[status]}</span>;
 }
 
 function Answer({ text, statusOverride, noStatus = false }: { text: string; statusOverride?: ReplyStatus; /** The run's head already shows the state. */ noStatus?: boolean }) {
   const parsed = replyStatus(text);
   const status = noStatus ? null : answerStatus(text, statusOverride);
-  return <>{status && <StatusPill status={status} />}{parsed.text && <Markdown text={parsed.text} />}</>;
+  const { text: body, left } = leftoverProcesses(parsed.text);
+  return <>{status && <StatusPill status={status} />}{body && <Markdown text={body} />}{left && <div className="leftover-procs" data-testid="leftover-procs">남긴 프로세스: {left}</div>}</>;
 }
 
 const NOTICE_ICON: Record<InjectedNotice['kind'], string> = { task: '⚙', command: '›_', output: '›_', hook: '↪' };
@@ -387,13 +407,13 @@ export const ReplyIdentityContext = createContext<ReplyIdentity | null>(null);
 function ReplyHead({ run }: { run: ReplyRun }) {
   const who = useContext(ReplyIdentityContext);
   const title = who?.title || '에이전트';
+  // One meta line over the answer: "MSG · Opus 5.5 · 어제 03:20", the state as a dot at its end.
   return (
     <div className="reply-head" data-testid="reply-head">
-      <HeadAvatar sessionKey={who?.sessionKey ?? ''} title={title} {...(who?.cwd ? { cwd: who.cwd } : {})} />
-      <span className="reply-name">{title}</span>
       <span className="reply-meta">
+        <span className="reply-name">{title}</span>
         {run.model && <span className="reply-model" title={run.model}>{modelLabelOf(run.model)}</span>}
-        {run.at != null && <time dateTime={new Date(run.at).toISOString()}>{timeLabel(run.at)}</time>}
+        {run.at != null && <time dateTime={new Date(run.at).toISOString()} title={timeLabel(run.at)}>{metaTime(run.at)}</time>}
       </span>
       {run.status && <StatusPill status={run.status} />}
       {!run.status && run.live && <span className="reply-status live" data-status="LIVE" aria-label="작업 상태: 진행 중">진행 중</span>}

@@ -18,12 +18,13 @@ const startRename = () => {
 };
 
 describe('SessionChipHead · clean identity', () => {
-  it('uses one engine mark and a model chip; equivalent folder slugs do not repeat the title', () => {
+  it('R2: the session name only — engine and model in its tooltip; equivalent folder slugs do not repeat the title', () => {
     const { rerender, container } = render(<SessionChipHead title="Agentic Harness" sessionKey="s1" engine="hermes" model="gpt-6-astra" cwd="/work/agentic-harness" groups={() => []} />);
     const chip = screen.getByTestId('session-chip-head');
-    expect(chip.querySelectorAll('.head-avatar, .engine-mark')).toHaveLength(1);
-    expect(chip.querySelector('.head-engine-chip')?.textContent).toContain('Hermes');
-    expect(chip.querySelector('.head-engine-chip')?.getAttribute('title')).toContain('gpt-6-astra');
+    expect(chip.querySelectorAll('.head-avatar, .engine-mark, .head-engine-chip')).toHaveLength(0);
+    expect(chip.querySelector('.head-chip-title')?.textContent).toBe('Agentic Harness');
+    expect(chip.querySelector('.head-chip-title')?.getAttribute('title')).toContain('Hermes');
+    expect(chip.querySelector('.head-chip-title')?.getAttribute('title')).toContain('gpt-6-astra');
     expect(chip.getAttribute('title')).toBe('Agentic Harness');
     expect(container.querySelector('.pane-head-main > .folder-chip')).toBeNull();
     rerender(<SessionChipHead title="다음 배포 준비" sessionKey="s1" engine="hermes" model="gpt-6-astra" cwd="/work/agentic-harness" groups={() => []} />);
@@ -31,15 +32,11 @@ describe('SessionChipHead · clean identity', () => {
     fireEvent.click(screen.getByTestId('session-chip-head'));
     expect(screen.getByRole('menuitem', { name: /폴더: agentic-harness/ })).toBeTruthy();
   });
-  it('a custom chosen avatar replaces the engine mark and remains editable', () => {
-    const setIcon = vi.fn();
-    publishSessionAvatars(new Map([['s1', { color: 3, mono: 'Al', icon: 'glyph:anchor', iconId: 's1' }]]), { s1: 'glyph:anchor' }, setIcon);
+  it('R2: a chosen avatar is not drawn in the head (the session list row keeps it and its picker)', () => {
+    publishSessionAvatars(new Map([['s1', { color: 3, mono: 'Al', icon: 'glyph:anchor', iconId: 's1' }]]), { s1: 'glyph:anchor' }, vi.fn());
     render(<SessionChipHead title="작업" sessionKey="s1" engine="hermes" model="gpt-6-astra" groups={() => []} />);
-    expect(screen.getByTestId('session-chip-head').querySelectorAll('.head-avatar, .engine-mark')).toHaveLength(1);
-    expect(screen.getByTestId('session-chip-head').querySelector('.engine-mark')).toBeNull();
-    fireEvent.click(document.querySelector('.head-avatar-pick')!);
-    fireEvent.click(screen.getByRole('button', { name: '기본으로 (제목 이모지 또는 첫 글자)' }));
-    expect(setIcon).toHaveBeenCalledWith('s1', null);
+    expect(screen.getByTestId('session-chip-head').querySelectorAll('.head-avatar, .engine-mark')).toHaveLength(0);
+    expect(document.querySelector('.head-avatar-pick')).toBeNull();
   });
 });
 
@@ -126,23 +123,7 @@ describe('SessionChipHead · 폰 시트', () => {
     expect(screen.queryByRole('dialog', { name: '세션 메뉴' })).toBeNull();
   });
 
-  it('the chip wears the sidebar avatar; without one, the title’s first letter, and no picker until a setter is published', () => {
-    render(head());
-    const chip = screen.getByTestId('session-chip-head');
-    expect(chip.querySelector('.avatar-mono')!.textContent).toBe('세');
-    expect(document.querySelector('.head-avatar-pick')).toBeNull();
-    cleanup();
-    const setIcon = vi.fn();
-    publishSessionAvatars(new Map([['s1', { color: 3, mono: 'Al', icon: 'glyph:anchor', iconId: 'root' }]]), { root: 'glyph:anchor' }, setIcon);
-    render(head());
-    const again = screen.getByTestId('session-chip-head');
-    expect(again.querySelector('.row-avatar-icon')!.getAttribute('data-icon')).toBe('anchor');
-    const pick = document.querySelector('.head-avatar-pick')!;
-    expect(pick.closest('.head-chip')).toBeNull();
-    fireEvent.click(pick);
-    fireEvent.click(screen.getByRole('button', { name: '기본으로 (제목 이모지 또는 첫 글자)' }));
-    expect(setIcon).toHaveBeenCalledWith('root', null);
-  });
+
 
   it('desktop keeps a role="menu" dropdown under the chip, Tab closes it', () => {
     render(head());

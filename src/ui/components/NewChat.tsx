@@ -12,9 +12,10 @@ import { EngineMark, engineOf } from './EngineMark';
 import { has } from '../features';
 import { modelChoices, touchEnterIsNewline } from './Chat';
 import { PinIcon } from './icons';
-import { AvatarFace, avatarIndex, monogram } from './SessionIcon';
+import { AvatarFace, monogram, sessionAvatarIndex } from './SessionIcon';
 import { isAutomatedSession } from '../sessionFilters';
-import { ownerText, sessionName } from '../../shared/devtext';
+import { sessionName } from '../../shared/devtext';
+import { sessionPreview } from '../terminalPresentation';
 import { useAutoGrow } from '../useAutoGrow';
 import { clearDraft, loadDraft, saveDraft } from '../drafts';
 import { isMacPlatform } from '../shortcuts';
@@ -22,10 +23,13 @@ import { usePrefs } from '../usePrefs';
 
 const RECENT_CARDS = 10;
 
-/** One-line card preview: fences drop out so a reply that is mostly CSS does not fill the row; inline code keeps its words. */
+/**
+ * One-line card preview: the session list's own (sessionPreview — fences, tables, markdown and the "완료 ·" lead drop
+ * out; R3: the cards showed the prefix the rows had already lost), cut at 96.
+ */
 function cardPreview(raw: string | undefined): string {
   if (!raw) return '';
-  const t = ownerText(raw.replace(/```[\s\S]*?```/g, ' ').replace(/`([^`\n]*)`/g, '$1').replace(/\s+/g, ' ').trim());
+  const t = sessionPreview(raw).text;
   return t.length > 96 ? `${t.slice(0, 95)}…` : t;
 }
 
@@ -170,7 +174,7 @@ export function NewChat({ projects, pins = NO_PINS, sessionIcons = {}, defaultCw
     replaceAttachment(old, f, uploadOne, () => unsent.current, (a) => setAttachments((all) => all.map((x) => (x.id === old.id ? a : x))));
   const option = (p: ProjectEntry) => <option key={p.cwd} value={p.cwd}>{sessionName(p.name)}</option>;
   const card = ({ s, name }: (typeof recent)[number], open: NonNullable<typeof onOpenSession>, pin: boolean) => {
-    const color = avatarIndex(name);
+    const color = sessionAvatarIndex(s.sessionId);
     const preview = cardPreview(s.preview);
     return (
       <button type="button" key={s.sessionId} className="newchat-card" title={`${sessionName(s.title)}\n${sessionName(name)}`} onClick={() => open(s.sessionId, s.cwd, s.title)}>

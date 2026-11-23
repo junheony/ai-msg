@@ -93,14 +93,15 @@ describe('Pane · account pin', () => {
     const frames2: ClientMessage[] = [];
     const server = harness(reducer(initialState, { type: 'open', sessionId: 's1', cwd: '/w', title: 't' }), frames2);
     server({ type: 'history', sessionId: 's1', cwd: '/w', account: 'b', engine: 'claude', sandbox: null, accountPin: 'c', messages: [], runningTurnId: null });
-    expect(screen.getByTestId('account-picker').textContent).toContain('C');
+    const pinAria = () => screen.getByTestId('session-chip').getAttribute('aria-label')!; // R2: the account is said in the chip's aria
+    expect(pinAria()).toContain('계정: C');
     fireEvent.click(screen.getByTestId('session-chip'));
     fireEvent.click(within(screen.getByTestId('account-menu')).getByText('자동'));
     expect(frames2).toEqual([{ type: 'set_account_pin', sessionId: 's1', pin: null }]);
-    expect(screen.getByTestId('account-picker').textContent).toContain('자동 · B');
+    expect(pinAria()).toContain('계정: 자동 · B');
     // Another device pinned it: every pane on the session follows the broadcast.
     server({ type: 'account_pin', sessionId: 's1', pin: 'a' });
-    expect(screen.getByTestId('account-picker').getAttribute('aria-label')).toBe('계정: A (Desktop) 고정');
+    expect(pinAria()).toContain('계정: A (Desktop) 고정');
     fireEvent.change(screen.getByPlaceholderText(/메시지/), { target: { value: 'go' } });
     fireEvent.click(screen.getByText('보내기'));
     expect(frames2.at(-1)).not.toHaveProperty('accountPin');

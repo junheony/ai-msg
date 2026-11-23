@@ -117,9 +117,6 @@ export function stripSegs({ seats, current, next, stale, now, label }: {
 /** The strip's hover title, first line: the numbers are what is left (they read the other way round before). */
 const STRIP_TITLE = '계정별 남은 사용량 — 숫자와 막대는 남은 양 · 노랑 20% 이하 · 빨강 5% 이하';
 
-/** A remaining percent ("58%"), as opposed to 소진 / 쿨다운 / 리셋됨 / 가능 / ?. */
-const percentValue = (v: string) => /^\d+%$/.test(v);
-
 /**
  * The seat the collapsed chip names: the one with the MOST left (of its own tightest window), so the chip says where
  * a turn can still go. A seat with a remaining % beats one with no number (가능 / ? / 로그인 필요); the larger % wins,
@@ -138,15 +135,12 @@ export function outSegs(segs: StripSeg[], best: StripSeg): StripSeg[] {
 }
 
 /**
- * What the chip says about the seats nothing can run on, in the popover's own words: "소진 1", "쿨다운 1", "로그인 2"
- * (only the non-zero ones, in that order); on a phone one count, "못 씀 3" (the tray's heading is 못 쓰는 곳).
+ * What the chip says about the seats nothing can run on: one orange "계정 2개 확인 필요" (R2 2026-11-22 — the 소진 /
+ * 쿨다운 / 로그인 split is the popover's job); on a phone "확인 2".
  */
-export function outSummary(out: StripSeg[], login: (s: StripSeg) => boolean, phone: boolean): { key: string; text: string }[] {
+export function outSummary(out: StripSeg[], _login: (s: StripSeg) => boolean, phone: boolean): { key: string; text: string }[] {
   if (out.length === 0) return [];
-  if (phone) return [{ key: 'out', text: `못 씀 ${out.length}` }];
-  const n = { spent: 0, cooldown: 0, login: 0 };
-  for (const s of out) n[login(s) ? 'login' : s.kind === 'cooldown' ? 'cooldown' : 'spent']++;
-  return ([['spent', '소진'], ['cooldown', '쿨다운'], ['login', '로그인']] as const).filter(([k]) => n[k] > 0).map(([k, w]) => ({ key: k, text: `${w} ${n[k]}` }));
+  return [{ key: 'check', text: phone ? `확인 ${out.length}` : `계정 ${out.length}개 확인 필요` }];
 }
 
 /** One seat of the popover, said once: its state, what is left, when it resets, and the few notes worth a line. */
@@ -307,7 +301,6 @@ export function UsageStrip({ usage, current, next = null, grok = null, phone = f
   const nextSays = next && (next.account !== current || next.asOpus) ? `; 다음 턴 ${label(next.account)}${next.asOpus ? '(Opus)' : ''}` : '';
   const aria = `계정별 남은 사용량: ${segs.map((s) => `${s.current ? '지금 ' : ''}${s.spoken}`).join('; ')}${nextSays}`;
   const title = [STRIP_TITLE, ...segs.map((s) => s.note), next ? `다음 턴: ${label(next.account)}${next.asOpus ? ' · Opus' : ''} — ${next.reason}` : ''].filter(Boolean).join('\n');
-  const showLeft = percentValue(sum.value);
   const loginSeg = (x: StripSeg) => needsLogin(seats.find((d) => d.seat === x.seat)!);
   const outSays = outSummary(out, loginSeg, phone);
   return (
@@ -324,7 +317,6 @@ export function UsageStrip({ usage, current, next = null, grok = null, phone = f
         title={title}
         onClick={() => setPop((v) => !v)}
       >
-        {showLeft && <span className="usage-strip-head" aria-hidden="true">남음</span>}
         <span className="usage-summary" data-testid="usage-summary">
           <span className="usage-seg-who">{sum.label}</span>
           <span className="usage-seg-bar" aria-hidden="true"><i style={{ width: `${sum.bar ?? 0}%` }} /></span>

@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { AVATAR_COLORS, DECK_VERSION_LINE, META_TICK_MS, ROW_PRESS_MS, Sidebar, avatarIndex, folderLabel } from './Sidebar';
+import { AVATAR_COLORS, DECK_VERSION_LINE, META_TICK_MS, ROW_PRESS_MS, Sidebar, avatarIndex, folderLabel, folderLine } from './Sidebar';
+import { sessionAvatarIndex } from './SessionIcon';
 
 const noop = () => {};
 /** The head's search icon opens the 세션 검색 box (it is not on screen until then). */
@@ -90,7 +91,7 @@ describe('Sidebar pins (F2)', () => {
     const { container } = render(<Sidebar projects={projects} currentSessionId={null} onOpen={noop} onNew={noop} onRefresh={noop} pins={['s1', 's3']} onTogglePin={noop} />);
     const pinned = screen.getByTestId('pinned-group');
     expect([...pinned.querySelectorAll('.session-title')].map((e) => e.textContent)).toEqual(['first', 'third']);
-    expect([...pinned.querySelectorAll('.session-meta')].map((e) => e.textContent)).toEqual(['one', 'two']);
+    expect([...pinned.querySelectorAll('.session-meta')].map((e) => e.textContent)).toEqual(['one 폴더', 'two 폴더']);
     expect([...container.querySelectorAll('.date-group .session-title')].map((e) => e.textContent)).toEqual(['second']);
   });
 
@@ -172,15 +173,15 @@ describe('Sidebar date list and search', () => {
   const s = (i: number) => ({ sessionId: `s${i}`, account: 'a' as const, cwd: '/w', projectDir: '/p', file: '/f', title: `session ${i}`, lastModified: Date.now() - 3 * 3_600_000, sizeBytes: 1 });
   const projects = [{ cwd: '/w', name: 'w', pinned: false, sessions: Array.from({ length: 8 }, (_, i) => s(i)) }];
 
-  it('lists every session in date groups (no per-project fold); the time is in the tooltip only, the meta names the project, no account letter', () => {
+  it('lists every session in date groups (no per-project fold); the time sits at the row end (R2) and in the tooltip, the meta names the project, no account letter', () => {
     const { container } = render(<Sidebar projects={projects} currentSessionId={null} onOpen={noop} onNew={noop} onRefresh={noop} />);
     expect(container.querySelectorAll('li')).toHaveLength(8);
     expect(container.querySelectorAll('.date-group')).not.toHaveLength(0);
     expect(screen.queryByText(/더 보기/)).toBeNull();
     const li = container.querySelector('li')!;
-    expect(li.querySelector('.row-time')).toBeNull();
+    expect(li.querySelector('.row-side > .row-time')?.textContent).toMatch(/^(\d\d:\d\d|어제)$/);
     expect(li.getAttribute('title')).toContain('3시간 전');
-    expect(li.querySelector('.session-meta')?.textContent).toBe('w'); // turns are spread over accounts, so a per-session letter would mislead
+    expect(li.querySelector('.session-meta')?.textContent).toBe('w 폴더'); // turns are spread over accounts, so a per-session letter would mislead
   });
 
   it('the search box filters sessions by title', () => {
@@ -202,7 +203,7 @@ describe('Sidebar 최근 Desktop 세션 / 자동 승인', () => {
     render(<Sidebar projects={[]} currentSessionId={null} onOpen={onOpen} onNew={noop} onRefresh={noop} desktop={[d(1, 'Fix login', 'deck'), d(2, 'Write docs', 'harness')]} />);
     expect(screen.queryByTestId('desktop-group')).toBeNull();
     const row = screen.getByText('Fix login').closest('li')!;
-    expect(row.querySelector('.session-meta')?.textContent).toBe('deck');
+    expect(row.querySelector('.session-meta')?.textContent).toBe('deck 폴더');
     expect(row.getAttribute('title')).toContain('deck · Desktop · 1시간 전');
     fireEvent.click(screen.getByText('Write docs'));
     expect(onOpen).toHaveBeenCalledWith('d2', '/Users/u/harness', 'Write docs');
@@ -237,7 +238,7 @@ describe('Sidebar 최근 Desktop 세션 / 자동 승인', () => {
     render(<Sidebar projects={[{ cwd: '/w/deck', name: 'deck', pinned: true, sessions: [s] }]} currentSessionId={null} onOpen={noop} onNew={noop} onRefresh={noop}
       desktop={[d(1, 'Fix login', 'deck'), d(2, 'Write docs', 'harness')]} />);
     expect(screen.getAllByText('Fix login')).toHaveLength(1);
-    expect(screen.getByText('Fix login').closest('li')!.querySelector('.session-meta')?.textContent).toBe('deck');
+    expect(screen.getByText('Fix login').closest('li')!.querySelector('.session-meta')?.textContent).toBe('deck 폴더');
     expect(screen.getByText('Write docs')).toBeTruthy();
   });
 
@@ -356,7 +357,7 @@ describe('Sidebar activity dots', () => {
     expect(dotOf('two')?.classList.contains('bg')).toBe(true);
     expect(dotOf('two')?.getAttribute('aria-label')).toBe('백그라운드 2개');
     expect(dotOf('two')?.getAttribute('role')).toBe('img');
-    expect(screen.getByText('two').closest('li')!.querySelector('.session-meta')?.textContent).toBe('w');
+    expect(screen.getByText('two').closest('li')!.querySelector('.session-meta')?.textContent).toBe('w 폴더');
     expect(dotOf('three')?.classList.contains('unread')).toBe(true);
     expect(dotOf('four')).toBeNull();
   });
@@ -382,7 +383,7 @@ describe('Sidebar row status and time', () => {
     expect(markOf('two')?.getAttribute('aria-label')).toBe('백그라운드 2개 · 안 읽음');
     expect(markOf('three')?.className).toBe('row-status unread');
     expect(markOf('four')).toBeNull();
-    for (const t of ['zero', 'one', 'two', 'three', 'four']) expect(metaOf(t)).toBe('w');
+    for (const t of ['zero', 'one', 'two', 'three', 'four']) expect(metaOf(t)).toBe('w 폴더');
     expect(tipOf('zero')).toContain('2분 전');
   });
 
@@ -405,7 +406,7 @@ describe('Sidebar imported Codex threads', () => {
     render(<Sidebar projects={[{ cwd: '/w', name: 'w', pinned: false, sessions: [e] }]} currentSessionId={null} onOpen={onOpen} onNew={noop} onRefresh={noop} />);
     const li = screen.getByText('from codex').closest('li')!;
     expect(li.querySelector('.session-meta > .meta-engine.codex')).not.toBeNull();
-    expect(li.querySelector('.session-meta')?.textContent).toBe('w');
+    expect(li.querySelector('.session-meta')?.textContent).toBe('w 폴더');
     expect(li.getAttribute('title')).toContain('Codex (GPT)');
     expect(li.getAttribute('title')).toContain('방금');
     fireEvent.click(screen.getByText('from codex'));
@@ -456,7 +457,7 @@ describe('Sidebar imported Codex threads', () => {
     const { container } = render(<Sidebar projects={[{ cwd: '/w', name: 'w', pinned: false, sessions: [e] }]} currentSessionId={null} onOpen={noop} onNew={noop} onRefresh={noop} />);
     fireEvent.click(screen.getByRole('button', { name: '자동 실행 1' }));
     const li = screen.getByText('You are the docs lane').closest('li')!;
-    expect(li.querySelector('.session-meta')?.textContent).toBe('w');
+    expect(li.querySelector('.session-meta')?.textContent).toBe('w 폴더');
     expect(li.getAttribute('title')).toContain('자동 실행');
     expect(li.querySelector('.meta-engine.codex')).not.toBeNull();
     expect(container.querySelector('[data-testid="autorun-group"] li')).toBe(li);
@@ -469,7 +470,7 @@ describe('Sidebar imported Codex threads', () => {
     render(<Sidebar projects={[{ cwd: '/w', name: 'w', pinned: false, sessions: [gone, arch] }]} currentSessionId={null} onOpen={noop} onNew={noop} onRefresh={noop} onArchive={noop} />);
     const goneMeta = screen.getByText('gone').closest('li')!.querySelector('.session-meta')!;
     expect(goneMeta.querySelector('.meta-tag')?.textContent).toBe('폴더 없음');
-    expect(goneMeta.querySelector('.meta-text')?.textContent).toBe('w');
+    expect(goneMeta.querySelector('.meta-text')?.textContent).toBe('w 폴더');
     expect(goneMeta.getAttribute('title')).toContain('폴더가 없어 이어서 보낼 수 없음');
     fireEvent.click(screen.getByRole('button', { name: '보관됨 1' }));
     const li = screen.getByText('arch').closest('li')!;
@@ -506,8 +507,8 @@ describe('Sidebar engine marks', () => {
       desktop={desktop} unread={['g1']} activity={[{ sessionId: 'c1', cwd: '/w', turnId: 't', running: true, bg: 0, forMs: 0 }]} />);
     expect(screen.getByTestId('pinned-group').querySelector('.meta-engine')).toBeNull();
     expect(markOf('desk chat')).toBeNull();
-    expect(screen.getByText('codex chat').closest('li')!.querySelector('.row-open > .row-status.unread')).not.toBeNull();
-    expect(screen.getByText('claude chat').closest('li')!.querySelector('.row-open > .row-status.running')).not.toBeNull();
+    expect(screen.getByText('codex chat').closest('li')!.querySelector('.row-open .row-side > .row-status.unread')).not.toBeNull();
+    expect(screen.getByText('claude chat').closest('li')!.querySelector('.row-open .row-side > .row-status.running')).not.toBeNull();
   });
 
   it('marks 대화 내용 search hits for every engine including Gemini and Hermes', async () => {
@@ -673,7 +674,8 @@ describe('Sidebar rows: list rows (avatar, title + time, meta, ⋯ on demand)', 
       expect(open.getAttribute('aria-haspopup')).toBeNull(); // the ⋯ menu's trigger is ⋯, not the row
       const kids = Array.from(open.children).map((el) => el.className.split(' ')[0]);
       expect(kids.slice(0, 2)).toEqual(['row-avatar', 'row-text']);
-      expect(kids.slice(2).every((k) => k === 'row-status' || k === 'sr-only')).toBe(true);
+      expect(kids.slice(2)).toEqual(['row-side', 'sr-only']); // R2: time + one status mark, top right
+      expect(Array.from(open.querySelector('.row-side')!.children).every((el) => /^row-(time|status)/.test(el.className))).toBe(true);
       const text = open.querySelector('.row-text')!;
       expect(Array.from(text.children).map((el) => el.className.split(' ')[0])).toEqual(['session-title', 'session-meta']);
       expect(Array.from(open.querySelectorAll('.row-avatar > *')).map((el) => el.tagName.toLowerCase())).toEqual(['span']);
@@ -684,9 +686,9 @@ describe('Sidebar rows: list rows (avatar, title + time, meta, ⋯ on demand)', 
     }
     const first = screen.getByText('first').closest('li')!;
     // Unread wins the one slot; the split it is open in is still in the mark's label.
-    expect(first.querySelector('.row-open > .row-status.unread')?.getAttribute('aria-label')).toBe('안 읽음 · 분할 1번 패널에 열림');
+    expect(first.querySelector('.row-open .row-side > .row-status.unread')?.getAttribute('aria-label')).toBe('안 읽음 · 분할 1번 패널에 열림');
     expect(first.querySelector('.open-mark')).toBeNull();
-    expect(first.querySelector('.session-meta')!.textContent).toBe('one');
+    expect(first.querySelector('.session-meta')!.textContent).toBe('one 폴더');
     // The letter is decoration (the title and meta name session and project): hidden from the accessibility tree.
     const face = first.querySelector('.row-avatar > .avatar-mono')!;
     expect(face.getAttribute('aria-hidden')).toBe('true');
@@ -695,11 +697,17 @@ describe('Sidebar rows: list rows (avatar, title + time, meta, ⋯ on demand)', 
     expect(first.getAttribute('title')).toMatch(/^first\none · /);
   });
 
+  it('a reply that only repeats the title shows the folder line instead (R3: "say 정상" under "say 정상")', () => {
+    const echo = { ...s('e1', '/w/one', 'say 정상'), preview: 'say 정상' };
+    render(<Sidebar projects={[{ cwd: '/w/one', name: 'one', pinned: false, sessions: [echo] }]} currentSessionId={null} onOpen={noop} onNew={noop} onRefresh={noop} />);
+    expect(screen.getByText('say 정상').closest('li')!.querySelector('.meta-text')?.textContent).toBe('one 폴더');
+  });
+
   it('line 2 shows the last reply when the server has one, else the project', () => {
     const withPreview = { ...s('p1', '/w/one', 'chat'), preview: 'Tests  pass,\n ready to merge' };
     render(<Sidebar projects={[{ cwd: '/w/one', name: 'one', pinned: false, sessions: [withPreview, s('p2', '/w/one', 'plain')] }]} currentSessionId={null} onOpen={noop} onNew={noop} onRefresh={noop} />);
     expect(screen.getByText('chat').closest('li')!.querySelector('.meta-text')?.textContent).toBe('Tests pass, ready to merge');
-    expect(screen.getByText('plain').closest('li')!.querySelector('.meta-text')?.textContent).toBe('one');
+    expect(screen.getByText('plain').closest('li')!.querySelector('.meta-text')?.textContent).toBe('one 폴더');
     const fenced = { ...s('p3', '/w/one', 'fenced'), preview: '본문입니다.\n```css\n.a { color: red }\n```' };
     cleanup();
     render(<Sidebar projects={[{ cwd: '/w/one', name: 'one', pinned: false, sessions: [fenced] }]} currentSessionId={null} onOpen={noop} onNew={noop} onRefresh={noop} />);
@@ -730,7 +738,13 @@ describe('Sidebar rows: list rows (avatar, title + time, meta, ⋯ on demand)', 
     expect(rules).toEqual([]);
   });
 
-  it('avatar colour: the same slug always gets the same palette slot, in 1 … AVATAR_COLORS, on every row of that project', () => {
+  it('a row with no reply yet names its folder without the raw slug prefix: _handoff → handoff 폴더', () => {
+    expect(folderLine('_handoff')).toBe('handoff 폴더');
+    expect(folderLine('.dotfiles')).toBe('dotfiles 폴더');
+    expect(folderLine('_')).toBe('_ 폴더');
+  });
+
+  it('avatar colour: the same session always gets the same slot, sessions of one project spread over the non-green slots (R3)', () => {
     const slugs = ['deck', 'my-app', 'one', 'two', '.dotfiles', '한글 프로젝트', 'x', ''];
     for (const slug of slugs) {
       const n = avatarIndex(slug);
@@ -742,9 +756,12 @@ describe('Sidebar rows: list rows (avatar, title + time, meta, ⋯ on demand)', 
     const two = [{ cwd: '/w/deck', name: 'deck', pinned: false, sessions: [s('a1', '/w/deck', 'alpha'), s('a2', '/w/deck', 'beta')] }];
     render(<Sidebar projects={two} currentSessionId={null} onOpen={noop} onNew={noop} onRefresh={noop} />);
     const av = (t: string) => screen.getByText(t).closest('li')!.querySelector<HTMLElement>('.row-avatar')!;
-    expect(av('alpha').dataset.avatar).toBe(String(avatarIndex('deck')));
-    expect(av('alpha').style.getPropertyValue('--av')).toBe(`var(--avatar-${avatarIndex('deck')})`);
-    expect(av('beta').dataset.avatar).toBe(av('alpha').dataset.avatar);
+    expect(av('alpha').dataset.avatar).toBe(String(sessionAvatarIndex('a1')));
+    expect(av('alpha').style.getPropertyValue('--av')).toBe(`var(--avatar-${sessionAvatarIndex('a1')})`);
+    expect(av('beta').dataset.avatar).toBe(String(sessionAvatarIndex('a2')));
+    const many = Array.from({ length: 11 }, (_, i) => sessionAvatarIndex(`s-${i}-${i * 7919}`));
+    expect(many.every((n) => ![2, 3].includes(n))).toBe(true); // olive / teal read green
+    expect(Math.max(...[1, 4, 5, 6, 7, 8].map((k) => many.filter((n) => n === k).length))).toBeLessThan(7); // not 7 of 11 one colour
   });
 
   it('avatar letters: two when another row of the same project shares the first; a search does not change them', () => {
@@ -799,7 +816,7 @@ describe('Sidebar rows: list rows (avatar, title + time, meta, ⋯ on demand)', 
     expect(dots('asks')).toHaveLength(1);
     expect(dots('asks')[0]!.classList.contains('waiting')).toBe(true);
     expect(dots('asks')[0]!.getAttribute('aria-label')).toBe('승인 대기 · 응답 중 · 안 읽음');
-    expect(screen.getByText('asks').closest('li')!.querySelector('.session-meta')?.textContent).toBe('one');
+    expect(screen.getByText('asks').closest('li')!.querySelector('.session-meta')?.textContent).toBe('one 폴더');
     expect(dots('runs')[0]!.classList.contains('running')).toBe(true);
   });
 

@@ -20,8 +20,10 @@ describe('composer (one shape: session chip above, + · mic · send below)', () 
     const chip = screen.getByTestId('session-chip');
     expect(chip.closest('.composer-top')).not.toBeNull();
     expect(chip.getAttribute('aria-label')).toBe('세션 설정: Opus 5.5 높음 · 계정: 자동 · A · 자동 승인');
-    expect(chip.textContent).toContain('Opus 5.5 높음');
-    expect(within(chip).getByTestId('account-picker').getAttribute('aria-label')).toMatch(/^계정: 자동 · /);
+    // R2: the chip says the model only; the account and 자동 승인 stay in its aria (the shield beside it, the usage popover).
+    expect(chip.textContent).toBe('Opus 5.5·높음⌄');
+    expect(within(chip).queryByTestId('account-picker')).toBeNull();
+    expect(screen.getByTestId('auto-approve-toggle').getAttribute('aria-pressed')).toBe('true');
     // Tab order: chip, text, +, mic, send.
     const order = [chip, screen.getByRole('textbox', { name: '메시지' }), screen.getByRole('button', { name: '첨부' }), screen.getByRole('button', { name: '음성 받아쓰기' }), screen.getByRole('button', { name: '보내기' })];
     const all = Array.from(document.querySelectorAll<HTMLElement>('.composer button, .composer textarea'));

@@ -20,15 +20,6 @@ export function HeadAvatar({ sessionKey, cwd, title }: { sessionKey: string; cwd
   );
 }
 
-/** Clicking the avatar opens the picker (a sibling of the chip, so it never toggles the menu). Absent until the sidebar publishes a setter. */
-function HeadAvatarPick({ sessionKey }: { sessionKey: string }) {
-  const shared = useSessionAvatar(sessionKey);
-  const { icons, setIcon } = useSessionIconStore();
-  if (!setIcon) return null;
-  const id = shared?.iconId ?? sessionKey;
-  return <SessionIconButton className="head-avatar-pick" current={shared ? shared.icon : icons[sessionKey] ?? null} onPick={(icon) => setIcon(id, icon)} />;
-}
-
 /** Where a pane's ⋯ item sits in the session chip's menu (세션 → 보기 → 공유 → 창 → 총사령탑 → 위험); `viewEnd` = 보기's last rows. */
 export type HeadGroup = 'session' | 'view' | 'viewEnd' | 'window' | 'commander';
 export type HeadMenuItem = { label: string; run: () => void; group?: HeadGroup; /** Shown on the right (a shortcut). */ hint?: string };
@@ -165,9 +156,8 @@ export function SessionChipHead({ title, sessionKey, engine, model, cwd, slot, p
   const hasMenu = built.length > 0;
   const items = built.map((g, i) => <Fragment key={i}>{i > 0 && <div className="menu-sep" role="separator" />}{g}</Fragment>);
   const label = <>
-    {(engine || sessionKey) && <span className="head-identity">{engine && !customIcon ? <EngineMark engine={engine} /> : sessionKey && <HeadAvatar sessionKey={sessionKey} {...(cwd ? { cwd } : {})} title={title} />}</span>}
-    <span className="head-chip-title">{title}</span>
-    {engineName && <span className="head-engine-chip" title={[engineName, modelName].filter(Boolean).join(' · ')}><span>{engineName}</span>{modelName && <span className="head-engine-model">{modelName}</span>}</span>}
+    {/* The head is the session's name only: engine and model are said once, on the composer's chip (tooltip keeps them). */}
+    <span className="head-chip-title" title={[engineName, modelName].filter(Boolean).join(' · ') || undefined}>{title}</span>
     {hasMenu && <span className="caret" aria-hidden="true">⌄</span>}
   </>;
 
@@ -216,7 +206,7 @@ export function SessionChipHead({ title, sessionKey, engine, model, cwd, slot, p
           ) : (
             <span className="head-chip static" data-testid="session-chip-head" title={headTitle}>{label}</span>
           )}
-          {renaming === null && sessionKey && <HeadAvatarPick sessionKey={sessionKey} />}
+          {/* R2: no avatar in the head, so no picker over it — the session list's row keeps 직접 고르기. */}
           {toast && <span className="share-toast" role="status">{toast}</span>}
           {open && hasMenu && !phone && <MenuList className="session-menu head-menu" label="채팅 메뉴" onClose={() => setOpen(false)}>{items}</MenuList>}
           {open && hasMenu && phone && createPortal(

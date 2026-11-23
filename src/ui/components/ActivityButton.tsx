@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { SessionActivity } from '../../shared/protocol';
 import type { TaskInfo, TaskStatus } from '../../shared/tasks';
 import type { PendingPermission, PendingQuestion } from '../state';
+import { ClockIcon } from './icons';
 import { ActivitySheet, type ActivitySheetProps, type ServerUpdateInfo, type WorkRow } from './ActivitySheet';
 
 export type ActivityLevel = 'down' | 'waiting' | 'server' | 'running' | 'bg' | 'idle';
@@ -231,7 +232,8 @@ export function ActivityButton({ ready, serverUpdate, highlights, visibleSession
         ref={btn} type="button" className={`activity-btn lvl-${summary.level}`} data-testid="activity-btn" aria-label={label} title={label}
         aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)}
       >
-        <span className="activity-dot" aria-hidden="true" />
+        {/* R3: idle is no state — the button shows what it opens (활동 기록), so the bar carries one status, the hub pill */}
+        {summary.level === 'idle' ? <ClockIcon className="activity-idle-ico" /> : <span className="activity-dot" aria-hidden="true" />}
         {summary.level === 'server' && <span className="activity-ring" aria-hidden="true">↻</span>}
         {summary.waiting > 0 && <span className="activity-badge" data-testid="activity-badge" aria-hidden="true">{summary.waiting > 99 ? '99+' : summary.waiting}</span>}
       </button>

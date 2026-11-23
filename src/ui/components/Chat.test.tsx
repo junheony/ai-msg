@@ -54,22 +54,23 @@ describe('Chat', () => {
     renderChat([], false, vi.fn(), { sessionEngine: 'grok', model: 'grok-4.6', onPermMode, permMode: 'bypassPermissions' });
     openSheet();
     expect(screen.getByTestId('perm-select').getAttribute('title')).toContain(GROK_BYPASS_HINT);
-    expect(screen.getByTestId('perm-badge').getAttribute('title')).toContain(GROK_BYPASS_HINT);
+    expect(screen.getByTestId('auto-approve-toggle').getAttribute('title')).toContain(GROK_BYPASS_HINT);
     cleanup();
     renderChat([], false, vi.fn(), { sessionEngine: 'claude', onPermMode, permMode: 'bypassPermissions' });
     openSheet();
     expect(screen.getByTestId('perm-select').getAttribute('title')).toContain(PERM_MODE_HINT.bypassPermissions);
   });
 
-  it('pane header: engine mark (role=img) only once the engine is known — no Claude flash on an opening Codex thread', () => {
+  it('pane header: the session name only (R2) — engine in its tooltip once known, no Claude flash on an opening Codex thread', () => {
     renderChat([], false, vi.fn(), { title: 'thread', sessionEngine: null });
-    expect(document.querySelector('.head-identity .engine-mark')).toBeNull();
+    expect(document.querySelector('.head-identity, .pane-head .engine-mark')).toBeNull();
     cleanup();
     renderChat([], false, vi.fn(), { title: 'thread', sessionEngine: 'codex' });
-    expect(screen.getByRole('img', { name: 'Codex (GPT)' }).closest('.head-identity')).not.toBeNull();
+    expect(document.querySelector('.head-identity')).toBeNull();
+    expect(document.querySelector('.head-chip-title')!.getAttribute('title')).toContain('Codex');
     cleanup();
     renderChat([], false, vi.fn(), { title: 'thread', sessionEngine: 'claude' });
-    expect(screen.getByRole('img', { name: 'Claude' }).closest('.head-identity')).not.toBeNull();
+    expect(document.querySelector('.head-chip-title')!.getAttribute('title')).toContain('Claude');
     cleanup();
     renderChat([], false, vi.fn(), { title: 'thread', sessionEngine: 'claude', isNew: true });
     expect(screen.queryByRole('img', { name: 'Claude' })).toBeNull();
@@ -271,8 +272,13 @@ describe('Composer keyboard (Desktop)', () => {
     type('again');
     fireEvent.keyDown(box(), { key: 'Enter', metaKey: true });
     expect(onSend).toHaveBeenLastCalledWith('again');
-    expect(screen.getByText('Enter 보내기 · Shift+Enter 줄바꿈')).toBeTruthy();
-    expect(screen.getByLabelText('메시지').getAttribute('placeholder')).toBe('메시지 입력 · @ 파일 · / 명령');
+    // R2: the keys are the send button's tooltip; '@ 파일 · / 명령' only while the field has focus.
+    expect(screen.queryByText('Enter 보내기 · Shift+Enter 줄바꿈')).toBeNull();
+    expect(screen.getByRole('button', { name: '보내기' }).getAttribute('title')).toBe('보내기 (Enter) · Shift+Enter 줄바꿈');
+    fireEvent.blur(box());
+    expect(screen.getByLabelText('메시지').getAttribute('placeholder')).toBe('메시지 입력…');
+    fireEvent.focus(box());
+    expect(screen.getByLabelText('메시지').getAttribute('placeholder')).toBe('메시지 입력… · @ 파일 · / 명령');
   });
 
   it('an Enter that belongs to an IME composition never sends (isComposing, keyCode 229, between compositionstart/end)', () => {
@@ -298,7 +304,7 @@ describe('Composer keyboard (Desktop)', () => {
       type('hi');
       expect(fireEvent.keyDown(box(), { key: 'Enter' })).toBe(true);
       expect(onSend).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByTitle('보내기 (Enter)'));
+      fireEvent.click(screen.getByTitle('보내기'));
       expect(onSend).toHaveBeenCalledWith('hi');
     } finally {
       window.matchMedia = mm;

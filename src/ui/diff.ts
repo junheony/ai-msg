@@ -223,6 +223,17 @@ export function fileDiffsFor(name: string, input: unknown, result: string | null
 }
 
 /** `path` relative to `cwd` when inside it, else as given. */
+/**
+ * A path as a step line shows it (R3): relative inside the session folder; outside it, the last two parts — never
+ * /home/<user>/… on screen. The full path stays in the line's title and the side panel.
+ */
+export function stepPath(p: string, cwd?: string | null): string {
+  const rel = relPath(p, cwd);
+  if (rel !== p || !p.startsWith('/')) return rel;
+  const parts = p.split('/').filter(Boolean);
+  return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : p.replace(/^\/home\/[^/]+/, '~');
+}
+
 export function relPath(p: string, cwd?: string | null): string {
   if (!cwd) return p;
   const base = cwd.endsWith('/') ? cwd : `${cwd}/`;

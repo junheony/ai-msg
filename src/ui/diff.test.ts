@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_LCS_CELLS, diffLines, fileDiffsFor, numberOps, parseUnifiedDiff, relPath, splitLines, startLineFromResult } from './diff';
+import { MAX_LCS_CELLS, diffLines, fileDiffsFor, numberOps, parseUnifiedDiff, relPath, splitLines, startLineFromResult, stepPath } from './diff';
 
 const kinds = (ops: { kind: string }[]) => ops.map((o) => o.kind).join('');
 
@@ -132,5 +132,14 @@ describe('relPath', () => {
     expect(relPath('/w/p/src/a.ts', '/w/p')).toBe('src/a.ts');
     expect(relPath('/w/pp/a.ts', '/w/p')).toBe('/w/pp/a.ts');
     expect(relPath('/w/a', null)).toBe('/w/a');
+  });
+});
+
+describe('stepPath (R3: a folded step never shows /home/<user>)', () => {
+  it('relative inside the session folder, the last two parts outside it', () => {
+    expect(stepPath('/home/max/w/src/a.ts', '/home/max/w')).toBe('src/a.ts');
+    expect(stepPath('/home/max/jobs/x/out/REPORT.md', '/home/max/w')).toBe('…/out/REPORT.md');
+    expect(stepPath('/home/max', null)).toBe('~');
+    expect(stepPath('notes.md', '/w')).toBe('notes.md');
   });
 });

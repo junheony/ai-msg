@@ -74,18 +74,17 @@ export function ModeSwitcher({ mode, onChange, mac, phone, onOpenChange }: { mod
 /** 정상 / 주의 / 장애 counts and the last sync time, for the header (desktop) while the hub is showing. */
 export function HubSummary({ status, fetchedAt, error, pushOn }: { status: HubStatus | null; fetchedAt: number | null; error: string | null; pushOn?: boolean }) {
   const n = { ok: 0, warn: 0, down: 0 };
-  // before the first answer the counts are unknown, not zero
-  const c = (v: number) => (status ? v : '—');
   for (const m of status?.modes ?? []) { if (m.state === 'ok') n.ok++; else if (m.state === 'warn') n.warn++; else if (m.state === 'down') n.down++; }
+  // R2 (2026-11-22): one pill — the worst state's dot, then only the counts that are not zero; all fine reads 모두 정상
+  const tone = !status ? 'unknown' : n.down ? 'bad' : n.warn ? 'warn' : 'ok';
+  const parts = [n.ok && `정상 ${n.ok}`, n.warn && `주의 ${n.warn}`, n.down && `장애 ${n.down}`].filter(Boolean);
+  const line = !status ? '상태 확인 중' : !n.warn && !n.down ? '모두 정상' : parts.join(' · ');
   return (
     // 전역 P0 (2026-11-15): one line of words, not three chips — a dot only where something needs a look; the sync time
     // is the line's tooltip, and only a failed sync says so on the line
-    <div className="hub-sum one" role="status" aria-label="상태 요약" title={error ? undefined : fetchedAt ? `${pushOn ? '푸시' : '동기화'} ${hhmmss(fetchedAt)}` : undefined}>
-      <span className="hub-sum-line">
-        정상 {c(n.ok)}
-        <span className={`hub-sum-n${n.warn ? ' warn' : ''}`}> · {n.warn ? <i /> : null}주의 {c(n.warn)}</span>
-        <span className={`hub-sum-n${n.down ? ' bad' : ''}`}> · {n.down ? <i /> : null}장애 {c(n.down)}</span>
-      </span>
+    <div className={`hub-sum one pill ${tone}`} role="status" aria-label="상태 요약" title={error ? undefined : fetchedAt ? `${pushOn ? '푸시' : '동기화'} ${hhmmss(fetchedAt)}` : undefined}>
+      <i className="hub-sum-dot" aria-hidden="true" />
+      <span className="hub-sum-line">{line}</span>
       {(error || !fetchedAt) && <span className="hub-sync" title={error ? `갱신 실패 · ${error}` : undefined}>{error ? `갱신 실패 · ${error}` : '불러오는 중…'}</span>}
     </div>
   );

@@ -61,7 +61,8 @@ describe('MSG hub shell', () => {
     // The rail is the body's first child and the terminal its sibling: it never moves between modes.
     const body = document.querySelector('.body')!;
     expect(body.children[0]).toBe(rail());
-    expect(body.children[1]!.className).toBe('shell-main');
+    expect(body.children[1]!.className).toBe('rail-foot'); // the settings avatar's slot under the rail (R2)
+    expect(body.children[2]!.className).toBe('shell-main');
     expect(screen.queryByTestId('hub-overlay')).toBeNull();
     // The terminal wears the same status bar as every hub tab, so an older server is read once for it (then every 15 s).
     await waitFor(() => expect(hubFetches()).toBe(1));

@@ -805,6 +805,9 @@ describe('App phone layout (D10)', () => {
     await boot();
     expect(screen.queryByText('+ 분할')).toBeNull();
     const menu = screen.getByLabelText('메뉴');
+    // R2: a phone with nothing kept opens on the full-screen session list; ☰ folds it and brings it back.
+    expect(document.querySelector('.sidebar-wrap.drawer.open')).not.toBeNull();
+    fireEvent.click(menu);
     expect(document.querySelector('.sidebar-wrap.drawer.open')).toBeNull();
     fireEvent.click(menu);
     expect(document.querySelector('.sidebar-wrap.drawer.open')).not.toBeNull();
@@ -908,7 +911,7 @@ describe('App phone layout (D10)', () => {
   it('Escape closes the open phone drawer', async () => {
     mockMatchMedia(true);
     await boot();
-    fireEvent.click(screen.getByLabelText('메뉴'));
+    // R2: the phone starts on the open list
     expect(document.querySelector('.sidebar-wrap.drawer.open')).not.toBeNull();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(document.querySelector('.sidebar-wrap.drawer.open')).toBeNull();
