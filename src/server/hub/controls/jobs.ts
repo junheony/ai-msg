@@ -98,11 +98,14 @@ export function sleepSeconds(argv: string[]): number | null {
  * A job whose processes are only sleeping until a set time (a night launcher: `sleep $((T-N)); claude -p …`): the latest
  * wake-up of a `sleep` among the descendants of `roots` (the sleep's own start + its seconds), if still ahead of `now`
  * and at most WAIT_MAX_MS away.
- * Any other descendant than the shells that wait on it means real work is under way, which this does not judge.
+ * Only a tree of shells and sleeps counts: any other process in it (a worker, or a `claude` running `sleep` from a tool)
+ * means work is under way, and that is judged by what it writes, not by its sleep (null).
  */
 /** A wait further off than this is not a schedule MSG trusts (a `sleep 99999999` would hide a stall for good). */
 export const WAIT_MAX_MS = 24 * 3600_000;
+const WAIT_SHELL = new Set(['bash', 'sh', 'dash', 'zsh']);
 export function scheduledWake(roots: number[], procs: ProcRow[], now: number): number | null {
+  const byPid = new Map(procs.map((p) => [p.pid, p]));
   const kids = new Map<number, ProcRow[]>();
   for (const p of procs) kids.set(p.ppid, [...(kids.get(p.ppid) ?? []), p]);
   const seen = new Set<number>();
@@ -112,11 +115,17 @@ export function scheduledWake(roots: number[], procs: ProcRow[], now: number): n
     const pid = stack.pop()!;
     if (seen.has(pid)) continue;
     seen.add(pid);
-    for (const c of kids.get(pid) ?? []) {
-      const s = sleepSeconds(c.argv);
-      if (s !== null && c.startMs !== null) { const at = c.startMs + s * 1000; if (at > now && at - now <= WAIT_MAX_MS && (wake === null || at > wake)) wake = at; }
-      stack.push(c.pid);
+    const row = byPid.get(pid);
+    const s = row ? sleepSeconds(row.argv) : null;
+    if (s !== null) {
+      if (row!.startMs === null) return null;
+      const at = row!.startMs + s * 1000;
+      if (at > now && at - now <= WAIT_MAX_MS && (wake === null || at > wake)) wake = at;
+      continue;
     }
+    // a root not in the table, or anything but a waiting shell: not a schedule
+    if (!row || !WAIT_SHELL.has(path.basename(row.argv[0] ?? '').replace(/^-/, ''))) return null;
+    for (const c of kids.get(pid) ?? []) stack.push(c.pid);
   }
   return wake;
 }
@@ -160,12 +169,13 @@ export async function newestUnder(dir: string, o: { maxEntries?: number; maxDept
     const next: string[] = [];
     for (const d of level) {
       let ents: fsSync.Dirent[];
-      try { ents = await fs.readdir(d, { withFileTypes: true }); } catch { continue; }
+      // a folder that vanished mid-scan is fine; one that cannot be read leaves the answer unproven
+      try { ents = await fs.readdir(d, { withFileTypes: true }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') complete = false; continue; }
       for (const e of ents) {
         if (++seen > maxEntries) return { ms: best || null, complete: false };
         if (e.isSymbolicLink() || DEEP_SKIP.has(e.name) || o.skip?.(e.name, depth)) continue;
         const f = path.join(d, e.name);
-        const st = await fs.stat(f).catch(() => null);
+        const st = await fs.stat(f).catch((err: NodeJS.ErrnoException) => { if (err.code !== 'ENOENT') complete = false; return null; });
         if (!st) continue;
         if (st.mtimeMs > best) best = st.mtimeMs;
         if (e.isDirectory()) next.push(f);

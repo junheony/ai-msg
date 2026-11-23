@@ -46,7 +46,8 @@ describe('sleepSeconds', () => {
 describe('scheduledWake', () => {
   const now = Date.parse('2026-11-23T07:00:00Z');
   const rows = (sleepStart: number, secs: number): ProcRow[] => [
-    { pid: 10, ppid: 1, argv: ['bash', 'night-launch.sh'], startMs: sleepStart },
+    { pid: 9, ppid: 1, argv: ['bash', '-c', 'nohup setsid ./night-launch.sh &'], startMs: sleepStart },
+    { pid: 10, ppid: 9, argv: ['/bin/bash', './night-launch.sh'], startMs: sleepStart },
     { pid: 11, ppid: 10, argv: ['sleep', String(secs)], startMs: sleepStart },
     { pid: 99, ppid: 1, argv: ['sleep', '99999'], startMs: sleepStart },
   ];
@@ -59,6 +60,12 @@ describe('scheduledWake', () => {
     expect(scheduledWake([12345], rows(now, 600), now)).toBeNull();
     // further than a day off is not a schedule: the run can still be called stalled
     expect(scheduledWake([10], rows(now, 2 * 86400), now)).toBeNull();
+  });
+  it('counts only a tree of shells and sleeps: a worker beside the sleep, or a claude running sleep, is not a schedule', () => {
+    const start = now - 53 * MIN;
+    expect(scheduledWake([9], rows(start, 38249), now)).toBe(start + 38249_000);
+    expect(scheduledWake([9], [...rows(start, 38249), { pid: 12, ppid: 10, argv: ['node', 'worker.js'], startMs: start }], now)).toBeNull();
+    expect(scheduledWake([20], [{ pid: 20, ppid: 1, argv: ['claude', '-p', 'x'], startMs: start }, { pid: 21, ppid: 20, argv: ['sleep', '600'], startMs: now - MIN }], now)).toBeNull();
   });
 });
 
@@ -76,6 +83,9 @@ describe('newestUnder', () => {
     r = await newestUnder(dir);
     expect(r.ms!).toBeGreaterThan(Date.now() - MIN);
     expect((await newestUnder(dir, { maxEntries: 2 })).complete).toBe(false);
+    // a folder it cannot read: not proof of quiet
+    await fs.chmod(path.join(dir, 'repo', 'src'), 0o000);
+    try { expect((await newestUnder(dir)).complete).toBe(process.getuid?.() === 0); } finally { await fs.chmod(path.join(dir, 'repo', 'src'), 0o755); }
   });
 });
 
@@ -94,7 +104,7 @@ describe('a quiet run is looked at more closely before it is called stalled', ()
   it('a launcher sleeping until a set time is waiting (waitUntil), not stalled', async () => {
     const { home, proc } = await quietJob();
     const start = Date.now() - 53 * MIN;
-    const procs = async (): Promise<ProcRow[]> => [{ pid: 5000, ppid: 4242, argv: ['sleep', '38249'], startMs: start }];
+    const procs = async (): Promise<ProcRow[]> => [{ pid: 4242, ppid: 1, argv: ['/bin/bash', './night-launch.sh'], startMs: start }, { pid: 5000, ppid: 4242, argv: ['sleep', '38249'], startMs: start }];
     const r = await createJobs({ home, proc, procs, msgRoot: path.join(home, '.msg') }).get('jobs:j1');
     expect(r.stalled).toBeNull();
     expect(r.live).toBe(true);
