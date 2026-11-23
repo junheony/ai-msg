@@ -526,6 +526,8 @@ details[open] > summary > .tool-caret { transform: rotate(90deg); }
 .permission-cmd { display: block; margin: 8px 0 0; padding: 8px 12px; max-height: 9.5em; overflow: auto; border-radius: 8px; background: var(--code-bg); color: var(--fg-strong); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .permission-cmd + .permission-raw { margin: 6px 0 0; }
 /* After 이 세션 동안 허용: what it means, once (the rule itself is the button's tooltip). */
+/* While a decision is on its way the buttons dim; the pressed one stays at full strength with an outline. */
+.permission-actions .btn[data-chosen]:disabled { opacity: 1; box-shadow: inset 0 0 0 1px var(--accent); }
 .permission-session-note { margin-top: 6px; font-size: var(--fs-xs); color: var(--muted); text-align: right; }
 .question-options .option { max-width: 100%; min-width: 0; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .question-free { max-width: 100%; box-sizing: border-box; }

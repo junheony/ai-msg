@@ -110,12 +110,12 @@ function ToolPermissionCard({ req, onDecide }: { req: PendingPermission; onDecid
       ) : <pre>{raw}</pre>}
       <div className={pending ? 'permission-actions sending' : 'permission-actions'}>
         {/* defaultToNo: the card opens on 거부 so a stray Enter cannot approve. */}
-        <button type="button" className="btn deny" autoFocus={req.defaultToNo} disabled={!!pending} onClick={() => decide('deny')}>거부</button>
+        <button type="button" className="btn deny" autoFocus={req.defaultToNo} disabled={!!pending} data-chosen={pending === 'deny' || undefined} onClick={() => decide('deny')}>거부</button>
         {/* Review I4: only when an SDK suggestion can be kept for the session. What it covers (a whole Bash command can be
             long) is the tooltip; the card says it once, in the label (R2 P1-3: the line under it repeated the label). */}
-        {req.allowSession && <button type="button" className="btn ghost session-allow" title={req.sessionLabel ?? undefined} disabled={!!pending} onClick={() => decide('session')}>이 세션 동안 허용</button>}
-        <button type="button" className="btn primary" disabled={!!pending} onClick={() => decide('once')}>허용 1회</button>
-        {/* 이 세션 동안 허용 says what it means instead of 보내는 중… (one status line, not two). */}
+        {req.allowSession && <button type="button" className="btn ghost session-allow" title={req.sessionLabel ?? undefined} disabled={!!pending} data-chosen={pending === 'session' || undefined} onClick={() => decide('session')}>이 세션 동안 허용</button>}
+        <button type="button" className="btn primary" disabled={!!pending} data-chosen={pending === 'once' || undefined} onClick={() => decide('once')}>허용 1회</button>
+        {/* The pressed one stays lit (data-chosen) while the others dim. 이 세션 동안 허용 says what it means instead of 보내는 중… (one status line, not two). */}
         {pending && pending !== 'session' && SENDING_NOTE}
       </div>
       {pending === 'session' && SESSION_NOTE}

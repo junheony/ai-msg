@@ -423,6 +423,7 @@
 :root:root .app .permission-card .permission-raw > summary { width: max-content; padding: 2px 0; }
 :root:root .app .permission-card .permission-raw > summary:hover { color: var(--r4-text); }
 :root:root .app .permission-card .permission-session-note { font-size: calc(13px * var(--r4-s)); color: var(--r4-meta); }
+:root:root .app .permission-card .permission-actions .btn[data-chosen]:disabled { box-shadow: inset 0 0 0 1px var(--r4-accent); }
 
 /* ── R2 · the session head: at most 760 wide, the rest an ellipsis; the whole title is the tooltip ── */
 :root:root .app .pane-head .head-chip-wrap { max-width: min(100%, 760px); }

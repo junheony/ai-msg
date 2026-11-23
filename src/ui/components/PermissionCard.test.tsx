@@ -60,6 +60,8 @@ describe('PermissionCard', () => {
     fireEvent.click(screen.getByText('이 세션 동안 허용'));
     expect(screen.getByTestId('session-note').textContent).toBe('이 세션에서는 다시 묻지 않아요');
     expect(screen.getAllByRole('status')).toHaveLength(1);
+    // The pressed button is the one marked; the other two only dim.
+    expect([...document.querySelectorAll('.permission-actions button[data-chosen]')].map((b) => b.textContent)).toEqual(['이 세션 동안 허용']);
   });
 
   it('R2 P1-4: a command reads "$ npm test"; the raw JSON is folded under 자세히, not on the card\'s face', () => {
