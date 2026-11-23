@@ -255,7 +255,8 @@ export const UI_EVIDENCE_RULE = '화면을 만지는 항목이면 채점 전에 
  * it under `## 루프가 할 일` as `- [ ] 항목 — 완료 조건`, and does it in the same run. `actions` is what the risk check
  * reads (fixed text plus the item): the owner's goal lines are quoted, not instructions.
  */
-export function goalWorkBrief(g: GoalGap, pick: GoalPick | null, tilde: (p: string) => string, o: { recentNext?: string[]; label?: string } = {}): { title: string; brief: string; actions: string } {
+/** `lessons`: the loop's lesson section for this item (loop-learn.ts lessonBrief), placed after the goal and before the work. */
+export function goalWorkBrief(g: GoalGap, pick: GoalPick | null, tilde: (p: string) => string, o: { recentNext?: string[]; label?: string; lessons?: string } = {}): { title: string; brief: string; actions: string } {
   const name = o.label ?? g.tab;
   const title = (pick ? `목표 실행: ${name} — ${pick.item.text}` : `목표 실행: ${name} — 돈에 가장 가까운 다음 한 걸음`).slice(0, 110);
   const where = tilde(g.file);
@@ -288,6 +289,7 @@ export function goalWorkBrief(g: GoalGap, pick: GoalPick | null, tilde: (p: stri
     '## 지금 열린 알림 (허브 기준)', ...(g.alerts.length ? g.alerts.map((a) => `- [${a.level}] ${a.text}`) : ['- 없음']), '',
     ...(pick ? [`## 이번 항목 (${tilde(pick.file)}, ${pick.done}/${pick.total} 완료${pick.skipped ? `, 오너 몫이라 건너뛴 항목 ${pick.skipped}개` : ''})`, `**${pick.item.group} · ${pick.item.text}**${pick.item.note ? ` — ${pick.item.note}` : ''}`, ''] : []),
     ...(o.recentNext?.length ? ['## 최근 보고서의 다음 제안 (참고)', ...o.recentNext.map((x) => `- ${x}`), ''] : []),
+    ...(o.lessons?.trim() ? [o.lessons.trim(), ''] : []),
     ...actions,
   ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
   return { title, brief, actions: actions.join('\n') };

@@ -165,11 +165,22 @@ export function deadRun(r: RunItem, now: number): boolean {
 
 /** Launches kept for repairs (stalled/dead resumes, fix jobs): new work (자동 처리 of approved cards) stops this short of the cap. */
 export const repairReserve = (cap: number) => Math.max(4, Math.floor(cap / 4));
-export function capReason(kind: 'new' | 'repair', dispatches: number, cap: number): string | null {
+/**
+ * The last launches of the day are for picking up work already paid for (a stalled or dead run resumed): fix jobs stop
+ * this short of the cap. 2026-11-23: 15 자동 처리 + 9 fix/이어서 jobs used all 24 by 10:40 KST, and a run seen stalled at
+ * 16:48 waited for midnight with 「하루 한도 24회 다 씀」.
+ */
+export const RESUME_RESERVE = 2;
+/** `new` = 자동 처리 of an approved card; `repair` = a fix job or an 이어서 job; `resume` = a stalled/dead run picked up again. */
+export type CapKind = 'new' | 'repair' | 'resume';
+export function capReason(kind: CapKind, dispatches: number, cap: number): string | null {
   if (dispatches >= cap) return `하루 한도 ${cap}회 다 씀`;
   if (kind === 'new' && dispatches >= cap - repairReserve(cap)) return `하루 한도 ${cap}회 중 ${repairReserve(cap)}회는 수리·재시도 몫`;
+  if (kind === 'repair' && dispatches >= cap - RESUME_RESERVE) return `하루 한도 ${cap}회 중 마지막 ${RESUME_RESERVE}회는 멈춘 작업 재개 몫`;
   return null;
 }
+/** When the day's cap starts again: the next 00:00 KST (ISO). */
+export const nextKstMidnight = (nowMs: number): string => new Date(Math.floor((nowMs + 9 * 3600_000) / 86400_000 + 1) * 86400_000 - 9 * 3600_000).toISOString();
 
 /** Retried dead runs today (KST day `day`). */
 export const deadToday = (dead: Record<string, DeadRecord> | undefined, day: string) => Object.values(dead ?? {}).filter((x) => x.retriedAt && kstDay(Date.parse(x.retriedAt)) === day).length;
@@ -519,7 +530,7 @@ export function createAutopilot(d: AutopilotDeps) {
       const dailyCap = execCap(d.pick ? await d.pick().catch(() => null) : null, AP_DAILY_CAP, AP_DAILY_MAX);
       st.cap = dailyCap;
       /** null = may launch; else why not (autopilot's own caps; the box's Claude seats are seatFor's). */
-      const capWhy = (kind: 'new' | 'repair' = 'repair'): string | null => {
+      const capWhy = (kind: CapKind = 'repair'): string | null => {
         const c = capReason(kind, st.dispatches, dailyCap);
         if (c) return c;
         const own = runs.filter((r) => mine.has(r.id) && r.alive).length + launched;
@@ -561,6 +572,17 @@ export function createAutopilot(d: AutopilotDeps) {
           await sleep(1000);
         }
         return false;
+      };
+
+      /** The PIDs of `r` that are still the process the run list saw (alive, same /proc start time). */
+      const stillSame = async (r: RunItem, pids: number[]): Promise<number[]> => {
+        const out: number[] = [];
+        for (const pid of pids) {
+          const info = await proc(pid);
+          const seenStart = r.pids.find((x) => x.pid === pid)?.startTime;
+          if (info?.alive && (!seenStart || info.startTime === seenStart)) out.push(pid);
+        }
+        return out;
       };
 
       /* 1. leftover processes of jobs that already reported */
@@ -606,8 +628,13 @@ export function createAutopilot(d: AutopilotDeps) {
         if (r.root !== 'jobs' || r.hasReport || !r.alive || r.stalled !== 'quiet' || !r.movedAt || now() - Date.parse(r.movedAt) < STALL_MS) continue;
         const quiet = `${Math.round((now() - Date.parse(r.movedAt)) / 60_000)}분`;
         if (r.locked) { if (fresh(r.id, 'locked', r.locked)) acts.push({ item: r.id, cls: 'locked', act: '분류만 (잠김)', result: `${quiet} 조용함 · ${r.locked} — 해당 채팅 몫, 손대지 않음`, ok: false }); continue; }
+        // the folder was too big to read whole: quiet is not proven, so nothing is stopped (shown as 멈춤 의심 only)
+        if (r.quietUnsure) { marks.runs[r.id] = { note: `msg-autopilot: ${quiet} 조용함 — 폴더가 커서 끝까지 못 읽어 멈춤인지 확실하지 않음, 종료하지 않음`, hide: false, at }; if (fresh(r.id, 'stalled', 'unsure')) acts.push({ item: r.id, cls: 'stalled', act: '분류만 (확실하지 않음)', result: `${quiet} 조용함 · 작업 폴더가 커서 다 못 읽음 — 종료·재개 안 함`, ok: false }); continue; }
+        // a run MSG did not launch (a coordinator's own claude -p, a launcher script) has no brief MSG can run again and may
+        // be waiting on purpose (soh-night-1124: sleep until 02:30 then a DB job) — it is shown, never stopped (fail-closed)
+        if (!r.launchedByMsg) { marks.runs[r.id] = { note: `msg-autopilot: ${quiet} 조용함 — MSG 가 띄운 작업이 아니라 자동으로 멈추거나 다시 보내지 않음, 띄운 쪽 확인 필요`, hide: false, at }; if (fresh(r.id, 'stalled', 'not-msg')) acts.push({ item: r.id, cls: 'stalled', act: '분류만 (MSG 밖 작업)', result: `${quiet} 조용함 · MSG 가 띄운 작업이 아님 — 종료·재개 안 함`, ok: false }); continue; }
         const pids = r.pids.filter((x) => x.alive && x.stoppable).map((x) => x.pid);
-        if (!pids.length) { if (fresh(r.id, 'stalled', 'no-pid')) acts.push({ item: r.id, cls: 'stalled', act: '분류만', result: `${quiet} 조용함 · 이 작업의 PID 로 확인되는 프로세스가 없음`, ok: false }); continue; }
+        if (!pids.length) { marks.runs[r.id] = { note: `msg-autopilot: ${quiet} 조용함 — 이 작업이 띄운 것으로 확인되는 프로세스가 없어 손대지 않음`, hide: false, at }; if (fresh(r.id, 'stalled', 'no-pid')) acts.push({ item: r.id, cls: 'stalled', act: '분류만', result: `${quiet} 조용함 · 이 작업의 PID 로 확인되는 프로세스가 없음`, ok: false }); continue; }
         const chain = st.resumeOf[r.id] ?? r.id;
         const ch = st.chains[chain] ?? { tries: 0, keys: [] };
         const key = failureKey('stalled quiet no report');
@@ -615,7 +642,7 @@ export function createAutopilot(d: AutopilotDeps) {
         if (ch.keys.includes(key) || ch.tries >= AP_MAX_TRIES) {
           const why = ch.keys.includes(key) ? `같은 실패 2회: 재개 뒤에도 ${quiet} 동안 아무것도 쓰지 않음` : `재시도 ${AP_MAX_TRIES}회 다 씀`;
           if (!dry) {
-            for (const x of pids) { try { kill(x, 'SIGTERM'); } catch { /* gone */ } }
+            for (const x of await stillSame(r, pids)) { try { kill(x, 'SIGTERM'); } catch { /* gone */ } }
             const report = path.join(expand(r.path), 'REPORT.md');
             if (!(await fs.access(report).then(() => true, () => false))) await fs.writeFile(report, `STATUS: BLOCKED — msg-autopilot: ${why}\n\n원래 작업: ${r.path}\n체인 첫 실행: ${chain}\n기록: ${at}\n`, { mode: 0o644 });
             ch.blocked = why;
@@ -624,15 +651,23 @@ export function createAutopilot(d: AutopilotDeps) {
           acts.push({ item: r.id, cls: 'blocked', act: '막힘으로 옮김', result: why, ok: false });
           continue;
         }
-        const cap = capWhy();
-        if (cap) { acts.push({ item: r.id, cls: 'stalled', act: '종료 후 재개', result: `미룸 — ${cap} (다음 주기)`, ok: false }); continue; }
+        const cap = capWhy('resume');
+        // the run says what is being done about it (개요: 멈춤 감지 → 재개 대기, and until when), and the log says it once
+        const deferred = (why: string, until: string | null) => {
+          marks.runs[r.id] = { note: `msg-autopilot: ${quiet} 조용함 — 종료 후 재개 대기 (${why})${until ? ` · 다음 시도 ${until}` : ''}`, hide: false, at };
+          if (fresh(r.id, 'stalled', `defer:${why}`)) acts.push({ item: r.id, cls: 'stalled', act: '종료 후 재개', result: `미룸 — ${why}${until ? ` (다음 시도 ${until})` : ' (다음 주기)'}`, ok: false });
+        };
+        if (cap) { deferred(cap, /하루 한도/.test(cap) ? nextKstMidnight(now()) : null); continue; }
         const brief = (await d.jobs.read(r.id, 'brief').catch(() => ({ text: '' }))).text;
         const seat = await seatFor({ key: `resume:${r.id}`, prio: seatPrio({ kind: 'repair', text: `${r.title}\n${brief.slice(0, 400)}` }), title: r.title, code: !!r.cwd });
-        if (!seat.engine) { acts.push({ item: r.id, cls: 'stalled', act: '종료 후 재개', result: `미룸 — ${seat.why}`, ok: false }); continue; }
+        if (!seat.engine) { deferred(seat.why, null); continue; }
         const pk = onSeat(await pick(r.title, brief.slice(0, 4000), r.cwd), seat);
         if (dry) { acts.push({ item: r.id, cls: 'stalled', act: `종료 후 재개 (${pk.engine}${pk.model ? ` ${pk.model}` : ''})`, result: `예정 · ${quiet} 조용함`, ok: true }); continue; }
-        for (const x of pids) { try { kill(x, 'SIGTERM'); } catch { /* gone */ } }
-        if (!(await waitDead(pids))) { acts.push({ item: r.id, cls: 'stalled', act: 'SIGTERM', result: '15초 안에 끝나지 않음 — 다음 주기에 다시 봄', ok: false }); continue; }
+        // the PIDs are read again right before the signal: one that ended, or whose start time changed (a recycled PID), is left alone
+        const sure = await stillSame(r, pids);
+        if (!sure.length) { acts.push({ item: r.id, cls: 'stalled', act: '종료 후 재개', result: '프로세스가 이미 끝났거나 다른 프로세스가 됨 — 다음 주기에 다시 봄', ok: false }); continue; }
+        for (const x of sure) { try { kill(x, 'SIGTERM'); } catch { /* gone */ } }
+        if (!(await waitDead(sure))) { acts.push({ item: r.id, cls: 'stalled', act: 'SIGTERM', result: '15초 안에 끝나지 않음 — 다음 주기에 다시 봄', ok: false }); continue; }
         try {
           const res = await d.jobs.rerun(r.id, pk.engine, { ...(pk.model ? { model: pk.model } : {}), note: resumeNote({ run: r, movedAt: r.movedAt, tries: ch.tries + 1, at }) });
           ch.tries++; ch.keys.push(key); st.chains[chain] = ch; st.resumeOf[res.run.id] = chain; counted(res.run.id, pk.engine);
@@ -665,7 +700,7 @@ export function createAutopilot(d: AutopilotDeps) {
         }
         const n = deadToday(st.dead, st.day);
         if (n >= AP_DEAD_DAILY) { if (fresh(r.id, 'other', 'dead-daily')) acts.push({ item: r.id, cls: 'other', act: '보고 없이 끝남 → 재시도', result: `미룸 — 오늘 재시도 ${n}/${AP_DEAD_DAILY}회 다 씀`, ok: false }); continue; }
-        const cap = capWhy();
+        const cap = capWhy('resume');
         if (cap) { if (fresh(r.id, 'other', `dead-cap:${cap}`)) acts.push({ item: r.id, cls: 'other', act: '보고 없이 끝남 → 재시도', result: `미룸 — ${cap}`, ok: false }); continue; }
         // the account it would run on: claude-pick without the one that just failed (and without the retired ones)
         const exclude = acct ? [acct] : [];

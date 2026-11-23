@@ -123,6 +123,35 @@ export async function writeStalledMarks(jobsDir: string, jobs: LocalStalled[], n
   }));
 }
 
+const STALLED_BY_HEALTH = '이 파일은 헬스 워치가 만들었습니다';
+
+/**
+ * A STALLED.md this watch wrote, in a job that has since reported and is not stalled now, is renamed to
+ * STALLED.resolved.md (never overwriting an earlier one), so 「멈춘 작업」 does not stay on a finished job.
+ * 2026-11-23: 29 STALLED.md in ~/jobs, at least 10 of them next to a REPORT.md. Returns the names it resolved.
+ */
+export async function resolveStalledMarks(jobsDir: string, stillStalled: ReadonlySet<string>, now: number): Promise<string[]> {
+  const names = await fs.readdir(jobsDir).catch(() => [] as string[]);
+  const done: string[] = [];
+  await Promise.all(names.map(async (n) => {
+    if (stillStalled.has(n)) return;
+    const dir = path.join(jobsDir, n);
+    const file = path.join(dir, 'STALLED.md');
+    const body = await fs.readFile(file, 'utf8').catch(() => null);
+    if (body === null || !body.includes(STALLED_BY_HEALTH)) return;
+    const reported = (await Promise.all(['REPORT.md', 'out/REPORT.md'].map((f) => fs.access(path.join(dir, f)).then(() => true, () => false)))).some(Boolean);
+    if (!reported) return;
+    let to = path.join(dir, 'STALLED.resolved.md');
+    if (await fs.access(to).then(() => true, () => false)) to = path.join(dir, `STALLED.resolved-${new Date(now).toISOString().replace(/[:.]/g, '')}.md`);
+    try {
+      await fs.writeFile(to, `${body.trimEnd()}\n\n해결: ${kstStamp(now)} — 보고(REPORT)가 생겨 헬스 워치가 닫았습니다.\n`, { mode: 0o644, flag: 'wx' });
+      await fs.unlink(file);
+      done.push(n);
+    } catch { /* raced with another tick or the owner: next tick looks again */ }
+  }));
+  return done.sort();
+}
+
 export async function tick(d: WatchDeps): Promise<Latest> {
   const now = d.now ?? Date.now;
   await fs.mkdir(d.dir, { recursive: true, mode: 0o700 });
@@ -163,6 +192,8 @@ export async function tick(d: WatchDeps): Promise<Latest> {
   }
 
   const stalled = facts.jobs?.localStalled ?? [];
+  // only when the jobs fact was read: an unreadable probe must not close marks of jobs that are still stuck
+  if (!d.dry && d.jobsDir && facts.jobs) await resolveStalledMarks(d.jobsDir, new Set(stalled.map((j) => j.name)), t).catch(() => []);
   if (!d.dry && d.jobsDir && stalled.length) {
     await writeStalledMarks(d.jobsDir, stalled, t);
     const sig = stalled.map((j) => `${j.name}:${j.kind}:${j.cause}`).sort().join('|');
