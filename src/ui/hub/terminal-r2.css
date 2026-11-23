@@ -207,9 +207,10 @@
   :root:root .app .chat .code-block:not(.prose-block) > pre:not(.code-wrap) {
     -webkit-mask-image: linear-gradient(to right, transparent, black var(--edge-l), black calc(100% - var(--edge-r)), transparent);
     mask-image: linear-gradient(to right, transparent, black var(--edge-l), black calc(100% - var(--edge-r)), transparent);
-    animation: edge-fade linear both; animation-timeline: scroll(self inline);
+    animation: code-edge-fade linear both; animation-timeline: scroll(self inline);
   }
 }
+@keyframes code-edge-fade { from { --edge-l: 0px; --edge-r: 44px; } 6%, 94% { --edge-l: 44px; --edge-r: 44px; } to { --edge-l: 44px; --edge-r: 0px; } }
 :root:root .app .chat .code-copy[data-state='ok'] { color: var(--accent); }
 @media (max-width: 720px) {
   :root:root .app .chat .code-block.prose-block > .prose-text { padding: 10px 48px 10px 14px; }
@@ -301,7 +302,8 @@
 
 /* R3-3 · 새 메시지 is a quiet chip low over the composer, not the loudest fill on the screen */
 :root:root .app .chat .jump-bottom.unread { height: 28px; min-height: 28px; padding: 0 12px; border-radius: 999px; background: var(--bubble); color: var(--fg); font-weight: 500; font-size: calc(13px * var(--font-scale, 1)); box-shadow: inset 0 0 0 1px var(--line-strong), 0 4px 12px rgb(0 0 0 / 0.35); }
-:root:root .app .chat .jump-bottom { bottom: 6px; }
+:root:root .app .chat .jump-bottom { bottom: 16px; }
+:root:root .app .chat .chat-body { padding-bottom: 64px; }
 
 /* R3-3 · real code is one box: the head is the box's top strip, not a second card sitting on the code */
 :root:root .app .chat .code-block:not(.prose-block) { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--code-bg); box-shadow: none; }
