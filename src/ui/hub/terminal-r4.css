@@ -384,3 +384,24 @@
 :root:root .app .newchat .composer-send > .composer-top, :root:root .app .newchat .composer .session-chip-wrap { min-width: 0; max-width: 100%; }
 :root:root .app .newchat .composer .session-chip { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 720px) { :root:root .app .newchat .composer .session-chip .sc-seg + .sc-seg { display: none; } } /* the folder first; engine · 권한 are in its sheet */
+
+/* ── 확인할 세션 (needsYou.ts, ~/jobs/msg-terminal-herdr-orca-20261123): one line under the list's head while a session
+   waits on the user or finished unseen. The rows' own mark is one blue dot for both, so the words carry the kind;
+   the line is a quiet row of the list (no fill, no glow), the counts in the body colour and 다음 in the accent. ── */
+:root:root .app .sidebar .attn-strip { margin: 2px 0 8px; }
+:root:root .app .sidebar .attn-strip-btn {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid var(--r4-line); border-radius: 10px;
+  background: transparent; color: var(--r4-text); font: inherit; font-size: calc(13px * var(--r4-s)); text-align: left; cursor: pointer;
+}
+:root:root .app .sidebar .attn-strip-btn:hover:not(:disabled) { background: var(--hover); }
+:root:root .app .sidebar .attn-strip-btn:focus-visible { outline: 2px solid var(--r4-accent); outline-offset: 1px; }
+:root:root .app .sidebar .attn-strip-btn:disabled { cursor: default; }
+:root:root .app .sidebar .attn-strip-btn::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--r4-accent); }
+:root:root .app .sidebar .attn-strip-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root:root .app .sidebar .attn-strip-line b { font-weight: 600; color: var(--r4-strong); font-variant-numeric: tabular-nums; }
+:root:root .app .sidebar .attn-strip-sep { margin: 0 6px; color: var(--r4-meta); }
+:root:root .app .sidebar .attn-strip-go { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--r4-accent); font-weight: 500; }
+:root:root .app .sidebar .attn-strip-go kbd {
+  padding: 1px 5px; border: 1px solid var(--r4-line); border-radius: 5px; background: none; color: var(--r4-meta); font: inherit; font-size: calc(12px * var(--r4-s)); font-weight: 400;
+}
+@media (pointer: coarse), (max-width: 640px) { :root:root .app .sidebar .attn-strip-btn { min-height: 44px; } }

@@ -32,7 +32,7 @@ import { hydrate, loadQueues, loadSent, loadUi, saveQueues, saveSent, saveUi, sn
 import { findSession } from './push';
 import { dockedPanes, initialState, openPanes, reducer, sessionsToClose, type Action, type AppState, type UploadedAttachment } from './state';
 import { arrangeFloats, clampFloat, dockSlot, EDGE_PX, FLOAT_MIN_H, FLOAT_MIN_W, floatRectAt, onRail, reorderSlot, SCROLL_STEP, slotX, snapFloat, shownBox, COLLAPSED_H, useTabReorder, type FloatRect } from './paneDrag';
-import { isMacPlatform, isPinMod, isTypingTarget, matchPaneShortcut, matchPinShortcut, matchShortcut, type ShortcutId } from './shortcuts';
+import { isMacPlatform, isPinMod, isTypingTarget, matchPaneShortcut, matchPinShortcut, matchShortcut, modKeys, type ShortcutId } from './shortcuts';
 import { useIsNarrow, useIsPhone } from './useIsPhone';
 import { HubSummary, ModeSwitcher } from './hub/ModeSwitcher';
 import type { TerminalWait } from './hub/attention';
@@ -63,6 +63,7 @@ import { useStartWatch } from './useStartWatch';
 import { OPEN_REQUEST_MISSING, OPEN_REQUEST_WAIT_MS, openRequestStep } from './openRequest';
 import { composerOf, finePointer, focusComposer, hasOpenPopup, routeContext, routeKey } from './composerFocus';
 import { tabTitle } from './tabTitle';
+import { needsYou } from './needsYou';
 import { useIndexRefresh, type IndexRefresh } from './indexRefresh';
 import { createCatchup, type Catchup } from './catchup';
 import { AccountsContext, uiAccounts } from './accounts';
@@ -134,8 +135,11 @@ function maxedPane(id: string | null, state: Pick<AppState, 'panes' | 'activePan
   const active = state.panes.find((p) => p.id === state.activePaneId);
   return !active || active.id === id || active.float ? id : null;
 }
-  /** Tab title: "● <chat> — MSG" while any turn runs; "✓ …" when one finished while the tab was hidden, until it is shown. */
-function useTabTitle(running: boolean, chat: string | null) {
+  /**
+   * Tab title: "● <chat> — MSG" while any turn runs; "✓ …" when one finished while the tab was hidden, until it is
+   * shown; "(2) …" while 2 sessions wait on the user.
+   */
+function useTabTitle(running: boolean, chat: string | null, waiting: number) {
   const was = useRef(running);
   const [done, setDone] = useState(false);
   useEffect(() => {
@@ -149,7 +153,7 @@ function useTabTitle(running: boolean, chat: string | null) {
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
-  useEffect(() => { document.title = tabTitle(running ? '●' : done ? '✓' : null, chat); }, [running, done, chat]);
+  useEffect(() => { document.title = tabTitle(running ? '●' : done ? '✓' : null, chat, waiting); }, [running, done, chat, waiting]);
 }
 
 export function App() {
@@ -532,7 +536,13 @@ export function App() {
   // 시작하는 중… for START_STALL_MS on a socket that looks open: it is likely dead — a fresh one's hello requeues the send.
   useStartWatch(state.panes, state.connected, () => sock.current?.reconnect());
   useTouchTooltip();
-  useTabTitle(state.activity.some((a) => a.running) || state.panes.some((p) => p.activeTurnId !== null), state.panes.find((p) => p.id === state.activePaneId)?.session?.title ?? null);
+  const focusedSession = state.panes.find((p) => p.id === state.activePaneId)?.session ?? null;
+  // 확인할 세션 (needsYou.ts): the sidebar strip, ⌘⇧. and the tab title's "(N)" all read this one list.
+  const attention = useMemo(
+    () => needsYou({ waiting: [...state.pending, ...state.questions], unread: state.unread, projects: state.projects, desktop: state.desktop, activity: state.activity, focused: focusedSession?.sessionId ?? null }),
+    [state.pending, state.questions, state.unread, state.projects, state.desktop, state.activity, focusedSession?.sessionId],
+  );
+  useTabTitle(state.activity.some((a) => a.running) || state.panes.some((p) => p.activeTurnId !== null), focusedSession?.title ?? null, attention.waiting);
   // Composer focus after opening a chat / 새 채팅 / a pane switch: run after the commit so the pane's textarea exists.
   // No pane id: whichever pane is active then (a new split's id is only known after the reducer).
   const [focusReq, setFocusReq] = useState<{ paneId: string | null; n: number } | null>(null);
@@ -1370,6 +1380,20 @@ export function App() {
     dispatch({ type: 'move_pane', paneId: active.id, to });
     announce(`${to + 1}번째 자리로 옮겼습니다`);
   };
+  /** A sidebar row's open: a session already shown in another pane / card comes forward instead of a second copy. */
+  const openFromList = (sessionId: string, cwd: string, title: string) => {
+    const shown = active.session?.sessionId === sessionId ? undefined : state.panes.find((p) => p.session?.sessionId === sessionId);
+    if (!shown) { openIn(active.id, sessionId, cwd, title); return; }
+    dispatch({ type: 'focus_pane', paneId: shown.id });
+    setDrawer(false); closePeek();
+    requestFocus(shown.id);
+  };
+  /** ⌘⇧. / the strip's 다음: the next session that needs the user, opened the way a sidebar row opens. */
+  const openNextAttention = () => {
+    const next = attention.next;
+    if (!next) { announce(attention.items.length ? '확인할 세션은 지금 열린 세션뿐입니다' : '확인할 세션이 없습니다'); return; }
+    openFromList(next.sessionId, next.cwd, next.title);
+  };
   onShortcut.current = (id) => {
     if (id === 'palette') { setHelpOpen(false); setPaletteOpen((o) => !o); }
     else if (id === 'help') { setPaletteOpen(false); setHelpOpen((o) => !o); }
@@ -1385,6 +1409,7 @@ export function App() {
     else if (id === 'max-pane') toggleMaxPane();
     else if (id === 'move-pane-left' || id === 'move-pane-right') shiftActivePane(id === 'move-pane-left' ? -1 : 1);
     else if (id === 'toggle-side') window.dispatchEvent(new CustomEvent(TOGGLE_SIDE_EVENT, { detail: active.id }));
+    else if (id === 'next-attention') openNextAttention();
   };
   const mod = MAC ? '⌘' : 'Ctrl+';
   const actions: PaletteAction[] = [
@@ -1396,6 +1421,7 @@ export function App() {
     { id: 'theme', label: '테마 전환', run: () => window.dispatchEvent(new CustomEvent('deck:cycle-theme')) },
     { id: 'sidebar', label: phone ? '사이드바 열기' : sidebarHidden ? '사이드바 보이기' : '사이드바 숨기기', hint: `${mod}\\`, run: toggleSidebar },
     { id: 'help', label: '단축키 보기', hint: `${mod}/`, run: () => setHelpOpen(true) },
+    ...(attention.next ? [{ id: 'next-attention', label: `다음 확인할 세션 열기 (${attention.next.kind === 'waiting' ? '승인 대기' : '끝남'})`, hint: modKeys('⇧.', MAC), run: openNextAttention }] : []),
     { id: 'layouts', label: '카드 배치 저장/불러오기', run: () => setLayouts({ list: listLayouts(), error: null }) },
     ...(fastSession ? [{ id: 'fast', label: fastOn ? '빠르게 끄기 (Opus fast · 이 세션)' : '빠르게 켜기 (Opus fast · 이 세션)', run: () => requestFast(fastSession, !isFast(fastSession)) }] : []),
   ];
@@ -1549,14 +1575,9 @@ export function App() {
             listCounts={state.listCounts}
             onSessionsLoaded={onSessionsLoaded}
             currentSessionId={active.session?.sessionId ?? null}
-            onOpen={(sessionId, cwd, title) => {
-              // Already shown in another pane / card: that one comes forward instead of a second copy here.
-              const shown = active.session?.sessionId === sessionId ? undefined : state.panes.find((p) => p.session?.sessionId === sessionId);
-              if (!shown) { openIn(active.id, sessionId, cwd, title); return; }
-              dispatch({ type: 'focus_pane', paneId: shown.id });
-              setDrawer(false); closePeek();
-              requestFocus(shown.id);
-            }}
+            onOpen={openFromList}
+            attention={attention}
+            attentionKeys={phone ? undefined : modKeys('⇧.', MAC)}
             openPanes={openPanes(state.panes)}
             onOpenPalette={() => { setDrawer(false); setHelpOpen(false); setPaletteOpen(true); }}
             onOpenSplit={openSplit}
