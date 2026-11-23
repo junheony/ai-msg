@@ -294,7 +294,7 @@
 
 /* writing says it once: the three dots and the ■. No 진행 중 pill; the status line only after 10s of a turn */
 :root:root .app .chat .reply-status.live { display: none; }
-:root:root .app .chat .chat-body:has(.typing-dots) .turn-status.early { display: none; }
+:root:root .app .chat:has(.typing-dots) .turn-status.early { display: none; }
 
 /* 복사 is a button: 32 high, a 1px line, an icon and 13px words, 복사됨 after; 44 on touch */
 :root:root .app .chat .prose-block .prose-copy { margin-right: 0; padding: 0 12px; border: 1px solid var(--r4-line); color: var(--r4-text); }
