@@ -6,15 +6,15 @@
 
 :root {
   --r4-s: calc(var(--font-scale, 1.1) / 1.1);
-  --r4-text: #e6edf3;
-  --r4-strong: #f5f7fa;
+  --r4-text: #e6edf3; /* = --hl-fg */
+  --r4-strong: var(--fg-strong, #f4f7fa);
   --r4-meta: #8b95a3;
-  --r4-raised: #111821;
+  --r4-raised: var(--panel, #121821);
   --r4-line: #1c2633;
   --r4-accent: #5c9dff;
-  --r4-accent-hover: #7ab0ff;
-  --r4-off: #5c6b7a;
-  --r4-amber: #e0a14a;
+  --r4-accent-hover: color-mix(in srgb, var(--r4-accent) 82%, white);
+  --r4-off: color-mix(in srgb, var(--r4-meta) 62%, var(--r4-line));
+  --r4-amber: var(--warn, #e8a93a);
 }
 
 /* ── P0-1 · the answer: plain text 16/1.65, paragraphs 12 apart; no box, no rule, no ground ── */
@@ -149,15 +149,15 @@
 
 /* ── P1-6 · send: off #1c2633 / #5c6b7a, on #5c9dff / white, 36 round (44 touch), hover #7ab0ff, press .96 in 120ms ── */
 :root:root .app :is(.chat, .newchat) .composer .send {
-  width: 36px; height: 36px; min-width: 36px; margin: 0; border: 0; border-radius: 50%; background: var(--r4-accent); color: #fff;
+  width: 36px; height: 36px; min-width: 36px; margin: 0; border: 0; border-radius: 50%; background: var(--r4-accent); color: white;
   font-size: calc(17px * var(--r4-s)); filter: none; transition: background .12s ease-out, transform .12s ease-out;
 }
 :root:root .app :is(.chat, .newchat) .composer .send:hover:not(:disabled) { background: var(--r4-accent-hover); filter: none; }
 :root:root .app :is(.chat, .newchat) .composer .send:active:not(:disabled) { transform: scale(.96); }
 :root:root .app :is(.chat, .newchat) .composer .send:disabled { background: var(--r4-line); color: var(--r4-off); opacity: 1; cursor: default; }
 /* 생성 중: the same circle, a ■ to stop */
-:root:root .app .chat .composer .send.stop { background: var(--r4-strong); color: #0b1017; }
-:root:root .app .chat .composer .send.stop:hover { background: #fff; }
+:root:root .app .chat .composer .send.stop { background: var(--r4-strong); color: var(--bg); }
+:root:root .app .chat .composer .send.stop:hover { background: white; }
 :root:root .app .chat .composer .send.stop i { width: 12px; height: 12px; border-radius: 2px; }
 @media (pointer: coarse) {
   :root:root .app :is(.chat, .newchat) .composer :is(.send, .attach, .dictate) { width: 44px; height: 44px; min-width: 44px; }
@@ -186,7 +186,7 @@
 :root:root .app .sidebar li.session-item.active, :root:root .app .sidebar li.session-item[aria-current] { box-shadow: none; }
 
 /* P2-10 · avatars 20px round, quieter colour; every "look here" mark is one 6px #5c9dff dot */
-:root:root .app .sidebar .row-avatar { --av-size: 20px; width: 20px; height: 20px; font-size: calc(12px * var(--r4-s)); font-weight: 600; background: color-mix(in srgb, var(--av, var(--avatar-8)) 38%, #1a2230); color: var(--r4-text); }
+:root:root .app .sidebar .row-avatar { --av-size: 20px; width: 20px; height: 20px; font-size: calc(12px * var(--r4-s)); font-weight: 600; background: color-mix(in srgb, var(--av, var(--avatar-8)) 38%, var(--bubble)); color: var(--r4-text); }
 :root:root .app .sidebar .row-avatar.product { background: var(--r4-line); }
 :root:root .app .sidebar .row-avatar.product > svg, :root:root .app .sidebar .row-avatar .row-avatar-icon { width: 12px; height: 12px; }
 :root:root .app .sidebar .row-status:is(.unread, .waiting, .reply)::before {
