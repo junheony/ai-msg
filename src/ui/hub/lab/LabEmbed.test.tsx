@@ -34,6 +34,9 @@ describe('연구소 is a view of the Trading room, not a rail entry', () => {
     expect(screen.queryByRole('button', { name: '연구소' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Trading Room' }).getAttribute('title')).toBe('Trading Room (⌘6)');
     expect(screen.getByRole('button', { name: 'X' }).getAttribute('title')).toBe('X (⌘0)');
+    // QUANT → NEXUS → OPS sit together under one 운영과 제작 header (11-23)
+    const order = [...document.querySelectorAll('.rail-group, [data-mode]')].map((el) => el.classList.contains('rail-group') ? `#${el.textContent}` : el.getAttribute('data-mode'));
+    expect(order.slice(order.indexOf('#운영과 제작'), order.indexOf('#운영과 제작') + 4)).toEqual(['#운영과 제작', 'quant', 'nexus', 'ops']);
   });
 });
 
