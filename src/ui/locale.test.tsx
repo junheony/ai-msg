@@ -43,7 +43,8 @@ describe('sale edition', () => {
     expect(screen.queryByText('트레이딩')).toBeNull();
   });
   it('⌘n and a kept tab never land on a hidden tab', () => {
-    expect(modeAt(3)).toBe('video');
+    expect(modeAt(3)).toBe('ops');
+    expect(modeAt(4)).toBe('video');
     localStorage.setItem('deck.hubMode', 'trading');
     expect(readHubMode()).toBe('msg');
   });

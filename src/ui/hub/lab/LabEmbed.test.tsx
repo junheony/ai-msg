@@ -14,9 +14,9 @@ const settle = () => act(async () => { await Promise.resolve(); await Promise.re
 
 describe('연구소 is a view of the Trading room, not a rail entry', () => {
   it('is gone from the rail; the entries before it keep their place and digit', () => {
-    expect(HUB_MODES.map((m) => m.id)).toEqual(['home', 'attn', 'msg', 'nexus', 'trading', 'video', 'game', 'products', 'ops', 'updown', 'quant', 'x', 'telegram', 'blog', 'artist', 'stable', 'payback', 'stock', 'research', 'design']);
-    expect(HUB_MODES.map((m) => digitFor(m.id))).toEqual([1, null, 2, 3, 4, 5, 6, null, 7, 8, 9, 0, null, null, null, null, null, null, null, null]);
-    // 확인 필요 and 라이브 프로덕트 (11-21) take no digit, so ⌘7 … ⌘0 keep opening OPS, UPDOWN, QUANT, X
+    expect(HUB_MODES.map((m) => m.id)).toEqual(['home', 'attn', 'msg', 'quant', 'nexus', 'ops', 'trading', 'video', 'game', 'products', 'updown', 'x', 'telegram', 'blog', 'artist', 'stable', 'payback', 'stock', 'research', 'design']);
+    expect(HUB_MODES.map((m) => digitFor(m.id))).toEqual([1, null, 2, 3, 4, 5, 6, 7, 8, null, 9, 0, null, null, null, null, null, null, null, null]);
+    // QUANT → NEXUS → OPS sit right after the terminal (11-23); 확인 필요 and 라이브 프로덕트 take no digit, so ⌘9 / ⌘0 open UPDOWN / X
     expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(modeAt)).toEqual(HUB_MODES.filter((m) => m.id !== 'products' && m.id !== 'attn').slice(0, 10).map((m) => m.id));
     expect(modeDigit(9)).toBe(0);
     expect(isHubModeKey('lab')).toBe(false);
@@ -32,8 +32,11 @@ describe('연구소 is a view of the Trading room, not a rail entry', () => {
   it('the rail has no 연구소 button; 트레이딩 is there with its digit', () => {
     render(<HubRail mode="msg" status={null} onChange={vi.fn()} mac />);
     expect(screen.queryByRole('button', { name: '연구소' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Trading Room' }).getAttribute('title')).toBe('Trading Room (⌘4)');
+    expect(screen.getByRole('button', { name: 'Trading Room' }).getAttribute('title')).toBe('Trading Room (⌘6)');
     expect(screen.getByRole('button', { name: 'X' }).getAttribute('title')).toBe('X (⌘0)');
+    // QUANT → NEXUS → OPS sit together under one 운영과 제작 header (11-23)
+    const order = [...document.querySelectorAll('.rail-group, [data-mode]')].map((el) => el.classList.contains('rail-group') ? `#${el.textContent}` : el.getAttribute('data-mode'));
+    expect(order.slice(order.indexOf('#운영과 제작'), order.indexOf('#운영과 제작') + 4)).toEqual(['#운영과 제작', 'quant', 'nexus', 'ops']);
   });
 });
 

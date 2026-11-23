@@ -26,8 +26,9 @@ const STATUS = {
       row('sub1', '서브1 (0x733a)', { volume: 50_000, cost: 12.5, bps: 2.5, fee_tier: fee(2, 2.5, 0.75, 24_800_000, 25_000_000) }),
       row('sub2', '서브2 · MacBook', { volume: 200_000, cost: 30, bps: 1.5, remote_host: 'MacBook', fee_tier: fee(2, 2.5, 0.75, 10_000_000, 25_000_000), lanes_now: [lane('QQQ', 100_000, 15), lane('XAU', 100_000, 15, `waiting: ${HOME}/StandX_volume/logs/x.log says screen found no market`)] }),
       row('sub3', '서브3 · MacBook', { volume: 120_000, cost: 30, bps: 2.5, remote_host: 'MacBook', fee_tier: fee(1, 3, 1, 3_400_000, 5_000_000) }),
+      row('ark', 'Ark · 서버', { volume: 0, cost: 0, bps: null, markets: [], lanes_now: [], overlap: [], cycle: null }),
     ],
-    totals: { volume: 470_000, cost: 92.5, bps: 1.968, accounts: 4, alive: 4, preparing: 0, overlaps: [{ market: 'QQQ', accounts: ['main', 'sub1', 'sub2', 'sub3'] }] },
+    totals: { volume: 470_000, cost: 92.5, bps: 1.968, accounts: 5, alive: 5, preparing: 0, overlaps: [{ market: 'QQQ', accounts: ['main', 'sub1', 'sub2', 'sub3'] }] },
   },
 };
 const OPS = {
@@ -44,7 +45,7 @@ const OPS = {
 };
 const UNIT_UP = (since: string): Record<string, string> => ({ LoadState: 'loaded', ActiveState: 'active', SubState: 'running', NRestarts: '0', ActiveEnterTimestamp: since, Result: 'success' });
 const UNIT_DEAD: Record<string, string> = { LoadState: 'loaded', ActiveState: 'inactive', SubState: 'dead', NRestarts: '0', ActiveEnterTimestamp: '', InactiveEnterTimestamp: '', Result: 'success' };
-const UNITS = { 'risex-printer.service': UNIT_UP('Thu 2026-10-29 11:37:56 UTC'), 'risex-printer@sub1.service': UNIT_UP('Thu 2026-10-29 11:17:21 UTC'), 'risex-printer@sub2.service': UNIT_DEAD, 'risex-printer@sub3.service': UNIT_DEAD };
+const UNITS = { 'risex-printer.service': UNIT_UP('Thu 2026-10-29 11:37:56 UTC'), 'risex-printer@sub1.service': UNIT_UP('Thu 2026-10-29 11:17:21 UTC'), 'risex-printer@sub2.service': UNIT_DEAD, 'risex-printer@sub3.service': UNIT_DEAD, 'risex-printer@ark.service': UNIT_UP('Thu 2026-10-29 11:17:21 UTC') };
 const SSH_BLOB = ['PID main none', 'PID sub1 none', 'PID sub2 72748', 'ETIME sub2 01-05:24:51 2026년 10월 29일 목요일 20시 22분 47초', 'PID sub3 78273', 'ETIME sub3 01-05:20:15 2026년 10월 29일 목요일 20시 27분 23초', `UPTIME  1:47  up 3 days,  6:05, 1 user, load averages: 1.81 2.53 3.14`, ''].join('\n');
 
 const daemonJson = (lifetimeVol: number, lifetimeCost: number, dayVol: number, dayCost: number): string => JSON.stringify({ updated: sec(-300), status: 'running', live: true, day: { day: '2026-10-30', volume: dayVol, cost: dayCost, cycles: 0 }, markets: ['QQQ', 'SPY', 'XAU'], lifetime_volume: lifetimeVol, lifetime_cost: lifetimeCost, lifetime_bps: (lifetimeCost / lifetimeVol) * 1e4 });
@@ -55,6 +56,7 @@ const FILES: Record<string, string> = {
   'StandX_volume/profiles/sub1/reports/risex_daemon.json': daemonJson(154_382, 35.74, 20_000, 5), 'StandX_volume/profiles/sub1/reports/risex_printer_multi.json': multiJson(sec(-50)), 'StandX_volume/profiles/sub1/state_daemon/day.json': dayJson(50_000, 12.5), 'StandX_volume/profiles/sub1/label.txt': '서브1 (0x733a)\n',
   'StandX_volume/profiles/sub2/reports/risex_daemon.json': daemonJson(1_681_197, 282.03, 70_000, 11), 'StandX_volume/profiles/sub2/reports/risex_printer_multi.json': multiJson(sec(-70)), 'StandX_volume/profiles/sub2/state_daemon/day.json': dayJson(200_000, 30), 'StandX_volume/profiles/sub2/label.txt': '서브2 · MacBook\n', 'StandX_volume/profiles/sub2/remote_host.txt': 'MacBook\n',
   'StandX_volume/profiles/sub3/reports/risex_daemon.json': daemonJson(1_038_387, 285.4, 60_000, 16), 'StandX_volume/profiles/sub3/reports/risex_printer_multi.json': multiJson(sec(-75)), 'StandX_volume/profiles/sub3/state_daemon/day.json': dayJson(120_000, 30), 'StandX_volume/profiles/sub3/label.txt': '서브3 · MacBook\n', 'StandX_volume/profiles/sub3/remote_host.txt': 'MacBook\n',
+  'StandX_volume/profiles/ark/reports/risex_daemon.json': daemonJson(10_000, 3, 0, 0), 'StandX_volume/profiles/ark/reports/risex_printer_multi.json': multiJson(sec(-40)), 'StandX_volume/profiles/ark/state_daemon/day.json': dayJson(0, 0), 'StandX_volume/profiles/ark/label.txt': 'Ark · 서버\n',
 };
 
 interface Fx { status?: unknown; ops?: unknown; units?: Record<string, Record<string, string>>; files?: Record<string, string>; ssh?: string | null; noExec?: boolean }
@@ -106,7 +108,7 @@ describe('ops helpers', () => {
   it('the ssh probe is a fixed, non-interactive argv', () => {
     expect(MACBOOK_SSH_ARGS.slice(0, 5)).toEqual(['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=4', 'macbook-m4']);
     expect(MACBOOK_SSH_ARGS).toHaveLength(6);
-    expect(MACBOOK_SSH_ARGS[5]).toMatch(/^for p in main sub1 sub2 sub3; do .*launchctl list.*UPTIME/s);
+    expect(MACBOOK_SSH_ARGS[5]).toMatch(/^for p in sub2 sub3; do .*launchctl list.*UPTIME/s);
     expect(MACBOOK_SSH_ARGS[5]).not.toMatch(/launchctl (start|stop|unload|load|kickstart|bootout)|kill|rm |>/);
   });
 });
@@ -117,15 +119,15 @@ describe('OPS collector', () => {
   it('shows four printer cards with host badges, uptime from systemd / launchd etime, PnL = −cost, tier, lifetime', async () => {
     const { deps: d } = deps();
     const m = await collectOps(d);
-    expect(m).toMatchObject({ id: 'ops', state: 'ok', metrics: { '프린터': '4/4', '오늘 거래량': '$470,000', '오늘 비용': '$92.50 (2.0 bps)', '맥북': '연결' } });
+    expect(m).toMatchObject({ id: 'ops', state: 'ok', metrics: { '프린터': '5/5', '오늘 거래량': '$470,000', '오늘 비용': '$92.50 (2.0 bps)', '맥북': '연결' } });
     expect(m.tag).toBeUndefined();
-    expect(m.page!.headline).toBe('프린터 4대 모두 가동 · 오늘 거래량 $470,000');
+    expect(m.page!.headline).toBe('프린터 5대 모두 가동 · 오늘 거래량 $470,000');
     expect(m.page!.decision).toBe('서브1 티어 변경 임박 ($200,000 남음) — 테이커 2.5→2.1 bps');
-    expect(m.page!.kpis.map((k) => [k.label, k.value])).toEqual([['오늘 거래량', '$470,000'], ['오늘 비용', '$92.50'], ['평균 bps', '1.97'], ['가동 프린터', '4/4'], ['7일 XAU 왕복 비용', '2.00'], ['메이커 체결률', '35.5%']]);
+    expect(m.page!.kpis.map((k) => [k.label, k.value])).toEqual([['오늘 거래량', '$470,000'], ['오늘 비용', '$92.50'], ['평균 bps', '1.97'], ['가동 프린터', '5/5'], ['7일 XAU 왕복 비용', '2.00'], ['메이커 체결률', '35.5%']]);
     expect(m.page!.kpis[1]).toMatchObject({ status: 'warn', hint: 'PnL −$92.50 · 거래량 프린터' });
     expect(m.page!.sections[0]).toMatchObject({ kind: 'cards', title: '프린터', open: true, cols: 2 });
     const cs = cards(m.page!.sections);
-    expect(cs.map((c) => [c.title, c.badge, c.state])).toEqual([['메인', '서버', 'ok'], ['서브1', '서버', 'ok'], ['서브2', '맥북', 'ok'], ['서브3', '맥북', 'ok']]);
+    expect(cs.map((c) => [c.title, c.badge, c.state])).toEqual([['메인', '서버', 'ok'], ['서브1', '서버', 'ok'], ['서브2', '맥북', 'ok'], ['서브3', '맥북', 'ok'], ['Ark', '서버', 'ok']]);
     expect(cs[0]!.sub).toBe('가동 1일 1시간 · 하트비트 40초 전');
     expect(cs[2]!.sub).toBe('가동 1일 5시간 · 하트비트 40초 전');
     expect(cs[2]!.note).toBe('launchd pid 72748');
@@ -183,6 +185,7 @@ describe('OPS collector', () => {
     expect(units.rows).toEqual([
       ['risex-printer.service', '서버', '가동 (running)', '10-29 20:37 · 1일 1시간 전'], ['risex-printer@sub1.service', '서버', '가동 (running)', '10-29 20:17 · 1일 1시간 전'],
       ['com.standx.risex-printer-sub2', '맥북', '가동 · pid 72748', '10-29 16:35 · 1일 5시간 전'], ['com.standx.risex-printer-sub3', '맥북', '가동 · pid 78273', '10-29 16:39 · 1일 5시간 전'],
+      ['risex-printer@ark.service', '서버', '가동 (running)', '10-29 20:17 · 1일 1시간 전'],
       ['standx-watch', '서버', '정지', '—'], ['standx-dashboard', '서버', '가동', '—'],
     ]);
     expect(units.note).toContain('맥북 up 3 days');
@@ -197,13 +200,13 @@ describe('OPS collector', () => {
     const m = await collectOps(d);
     expect(m.state).toBe('warn');
     const cs = cards(m.page!.sections);
-    expect(cs.map((c) => [c.title, c.badge, c.state])).toEqual([['메인', '서버', 'ok'], ['서브1', '서버', 'ok'], ['서브2', '맥북', 'warn'], ['서브3', '맥북', 'warn']]);
+    expect(cs.map((c) => [c.title, c.badge, c.state])).toEqual([['메인', '서버', 'ok'], ['서브1', '서버', 'ok'], ['서브2', '맥북', 'warn'], ['서브3', '맥북', 'warn'], ['Ark', '서버', 'ok']]);
     expect(cs[2]!.sub).toBe('맥북 연결 끊김 · 마지막 확인 0초 전 · 하트비트 40초 전');
     expect(cs[2]!.note).toBe('ssh 실패 — 미러 파일·상태 API 값으로 표시');
     expect(rowOf(cs[2]!, '오늘 거래량')).toBe('$200,000');
     expect(rowOf(cs[2]!, '평생 거래량')).toBe('$1.68M');
-    expect(m.page!.headline).toBe('프린터 4대 모두 가동 · 오늘 거래량 $470,000');
-    expect(m.page!.kpis[3]).toMatchObject({ label: '가동 프린터', value: '4/4', status: 'ok' });
+    expect(m.page!.headline).toBe('프린터 5대 모두 가동 · 오늘 거래량 $470,000');
+    expect(m.page!.kpis[3]).toMatchObject({ label: '가동 프린터', value: '5/5', status: 'ok' });
     expect(m.alerts[0]).toMatchObject({ level: 'warn', text: '맥북 연결 끊김 · 마지막 확인 0초 전' });
     expect(m.page!.decision).toMatch(/^맥북 연결 끊김 — ssh·전원 확인/);
     expect(m.metrics['맥북']).toBe('끊김');
@@ -259,13 +262,13 @@ describe('OPS collector', () => {
     const m = await collectOps(d);
     expect(m.state).toBe('down');
     const cs = cards(m.page!.sections);
-    expect(cs.map((c) => [c.title, c.state])).toEqual([['메인', 'down'], ['서브1', 'warn'], ['서브2', 'warn'], ['서브3', 'ok']]);
+    expect(cs.map((c) => [c.title, c.state])).toEqual([['메인', 'down'], ['서브1', 'warn'], ['서브2', 'warn'], ['서브3', 'ok'], ['Ark', 'ok']]);
     expect(cs[0]!.sub).toBe('유닛 정지 (종료됨) · 하트비트 20분 전');
     expect(cs[1]!.sub).toBe('데몬 멈춤 · 하트비트 40초 전');
     expect(cs[2]!.note).toBe('비용 천장 초과 (4.2 bps > 3.5 bps) · launchd pid 72748');
-    expect(m.page!.headline).toBe('프린터 2/4 가동 — 메인·서브1 정지');
+    expect(m.page!.headline).toBe('프린터 3/5 가동 — 메인·서브1 정지');
     expect(m.page!.decision).toBe('메인 프린터 정지 — 즉시 확인');
-    expect(m.page!.kpis[3]).toMatchObject({ label: '가동 프린터', value: '2/4', status: 'bad' });
+    expect(m.page!.kpis[3]).toMatchObject({ label: '가동 프린터', value: '3/5', status: 'bad' });
     expect(m.alerts.slice(0, 3).map((a) => [a.level, a.text])).toEqual([['bad', '메인(서버) 정지 · 유닛 정지 (종료됨) · 하트비트 20분 전'], ['warn', '서브1(서버) 정지 · 데몬 멈춤 · 하트비트 40초 전'], ['warn', '서브2 비용 천장 초과 · 4.2 bps > 3.5 bps']]);
     expect(m.alerts[0]!.hint).toBe('risex-printer.service 확인');
     const lanes = section(m.page!.sections, /^레인 현황$/) as Extract<HubSection, { kind: 'table' }>;
@@ -292,12 +295,12 @@ describe('OPS collector', () => {
     expect(m.sources[0]).toEqual({ name: '프린터 상태', ok: false, ms: 0, error: '연결 실패' });
     expect(m.alerts[0]).toMatchObject({ level: 'warn', text: '프린터 상태 응답 없음 · 연결 실패 — 미러 파일 값 표시' });
     const cs = cards(m.page!.sections);
-    expect(cs.map((c) => [c.title, c.badge, c.state])).toEqual([['메인', '서버', 'ok'], ['서브1', '서버', 'ok'], ['서브2', '맥북', 'ok'], ['서브3', '맥북', 'ok']]);
+    expect(cs.map((c) => [c.title, c.badge, c.state])).toEqual([['메인', '서버', 'ok'], ['서브1', '서버', 'ok'], ['서브2', '맥북', 'ok'], ['서브3', '맥북', 'ok'], ['Ark', '서버', 'ok']]);
     expect(rowOf(cs[2]!, '오늘 거래량')).toBe('$200,000');
     expect(rowOf(cs[2]!, '오늘 비용')).toBe('$30.00 (1.5 bps)');
     expect(rowOf(cs[2]!, '사이클')).toBe('1회 (오늘)');
     expect(cs[2]!.note).toBe('launchd pid 72748 · 상태 API 없음 — 미러 파일 값');
-    expect(m.page!.headline).toBe('프린터 4대 모두 가동 · 오늘 거래량 $470,000');
+    expect(m.page!.headline).toBe('프린터 5대 모두 가동 · 오늘 거래량 $470,000');
     expect(section(m.page!.sections, /^비용 버킷/)).toBeDefined();
     expect(section(m.page!.sections, /^레인 현황$/)).toBeUndefined();
     noHome(m);
@@ -316,7 +319,7 @@ describe('OPS collector', () => {
     expect(m.state).toBe('down');
     expect(m.page!.headline).toBe('프린터 상태 응답 없음 · 연결 실패');
     expect(m.page!.sections[0]).toMatchObject({ kind: 'table', title: '서비스/유닛' });
-    expect((m.page!.sections[0] as Extract<HubSection, { kind: 'table' }>).rows.map((r) => r[0])).toEqual(['risex-printer.service', 'risex-printer@sub1.service', 'risex-printer@sub2.service', 'risex-printer@sub3.service']);
+    expect((m.page!.sections[0] as Extract<HubSection, { kind: 'table' }>).rows.map((r) => r[0])).toEqual(['risex-printer.service', 'risex-printer@sub1.service', 'risex-printer@sub2.service', 'risex-printer@sub3.service', 'risex-printer@ark.service']);
     expect(m.sources.find((s) => s.name === '미러 파일')).toMatchObject({ ok: false, error: '파일 없음' });
   });
 
@@ -339,7 +342,7 @@ describe('OPS collector', () => {
       const off = { ...UNIT_DEAD, UnitFileState: 'disabled' };
       return {
         status, files, ssh: ['PID main none', 'PID sub1 none', 'PID sub2 none', 'PID sub3 none', 'UPTIME  1:47  up 3 days'].join('\n'),
-        units: { 'risex-printer.service': off, 'risex-printer@sub1.service': { ...UNIT_DEAD, UnitFileState: 'enabled' }, 'risex-printer@sub2.service': { ...UNIT_DEAD, LoadState: 'masked', UnitFileState: 'masked' }, 'risex-printer@sub3.service': off },
+        units: { 'risex-printer.service': off, 'risex-printer@sub1.service': { ...UNIT_DEAD, UnitFileState: 'enabled' }, 'risex-printer@sub2.service': { ...UNIT_DEAD, LoadState: 'masked', UnitFileState: 'masked' }, 'risex-printer@sub3.service': off, 'risex-printer@ark.service': { ...UNIT_DEAD, UnitFileState: 'enabled' } },
       };
     };
 
@@ -347,15 +350,35 @@ describe('OPS collector', () => {
       const m = await collectOps(deps(quiet()).deps);
       expect(m.state).toBe('idle');
       expect(m.stateLabel).toBe('멈춤');
-      expect(m.paused?.signal).toBe('메인 유닛 꺼 둠 · 서브1 정상 종료 · 서브2 launchd 내림 · 서브3 launchd 내림');
+      expect(m.paused?.signal).toBe('메인 유닛 꺼 둠 · 서브1 정상 종료 · 서브2 launchd 내림 · 서브3 launchd 내림 · Ark 정상 종료');
       expect(m.paused?.since).toBe(new Date(sec(-80_000) * 1000).toISOString());
       expect(m.alerts.filter((a) => a.level !== 'info')).toEqual([]);
       expect(m.alerts.find((a) => /메인/.test(a.text))).toBeUndefined(); // the why is on the 가동 tile, not a 주의 row
       expect(m.page!.kpis.find((k) => k.label === '가동 프린터')?.hint).toMatch(/메인 유닛 꺼 둠/);
-      expect(m.page!.headline).toMatch(/^프린터 4대 모두 멈춤 — 일부러 꺼 둔 상태$/);
+      expect(m.page!.headline).toMatch(/^프린터 5대 모두 멈춤 — 일부러 꺼 둔 상태$/);
       expect(m.page!.decision).toMatch(/^조치 없음/);
-      expect(cards(m.page!.sections).map((c) => c.state)).toEqual(['idle', 'idle', 'idle', 'idle']);
-      expect(m.page!.kpis[3]).toMatchObject({ label: '가동 프린터', value: '0/4', status: 'info' });
+      expect(cards(m.page!.sections).map((c) => c.state)).toEqual(['idle', 'idle', 'idle', 'idle', 'idle']);
+      expect(m.page!.kpis[3]).toMatchObject({ label: '가동 프린터', value: '0/5', status: 'info' });
+    });
+
+    it('the 11-23 live shape: every other printer stopped on purpose but Ark (server user unit) running — 1/5, not 멈춤', async () => {
+      const fx = quiet();
+      fx.units!['risex-printer@ark.service'] = { ...UNIT_UP('Sun 2026-11-22 05:20:08 UTC'), UnitFileState: 'enabled' };
+      const st = fx.status as typeof STATUS;
+      Object.assign(st.accounts.rows[4]!, { daemon: 'running', updated: sec(-40) });
+      fx.files!['StandX_volume/profiles/ark/reports/risex_printer_multi.json'] = multiJson(sec(-40));
+      const { deps: d, calls } = deps(fx);
+      const m = await collectOps(d);
+      expect(m.paused).toBeUndefined();
+      expect(m.stateLabel).toBeUndefined();
+      expect(m.state).not.toBe('idle');
+      expect(m.page!.headline).not.toMatch(/모두 멈춤/);
+      expect(m.page!.kpis[3]).toMatchObject({ label: '가동 프린터', value: '1/5' });
+      expect(m.metrics['프린터']).toBe('1/5');
+      const ark = cards(m.page!.sections)[4]!;
+      expect(ark).toMatchObject({ title: 'Ark', badge: '서버', state: 'ok' });
+      // ark lives on the server: the MacBook probe never asks launchd about it
+      expect(calls.exec.flat().join(' ')).not.toMatch(/\bark\b|\bmain\b|\bsub1\b/);
     });
 
     it('a failed unit is never a pause', async () => {

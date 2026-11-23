@@ -25,7 +25,7 @@ export function markRailEdges(el: HTMLElement): void {
  * the state word in its accessible name. From 1280px (CSS) it widens into a labelled sidebar, and the group headings
  * below show: the order is the ⌘n order, so each group is a contiguous run of it.
  */
-const GROUP: Partial<Record<HubModeKey, string>> = { home: '작업 공간', nexus: '운영과 제작', research: '읽을거리' };
+const GROUP: Partial<Record<HubModeKey, string>> = { home: '작업 공간', quant: '운영과 제작', research: '읽을거리' };
 
 export function HubRail({ mode, status, onChange, mac, only }: { mode: HubModeKey; status: HubStatus | null; onChange: (m: HubModeKey) => void; mac: boolean; /** 손님: show these tabs only (the server enforces the same list). */ only?: readonly string[] }) {
   const nav = useRef<HTMLElement>(null);
