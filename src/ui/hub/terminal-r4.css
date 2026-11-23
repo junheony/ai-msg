@@ -316,3 +316,11 @@
 :root:root .app :is(.chat, .newchat) .composer-row > :not(.composer-send) { min-width: 0; }
 /* 390: the open list's dim ground stops at the tab bar — the tabs stay full-strength (ROUND-2 P0: 3.4:1 under the backdrop) */
 @media (max-width: 720px) { :root:root .app .body:has(.sidebar-wrap.drawer.open) > .rail { z-index: 23; } }
+/* the composer's ground is solid and starts where the scroll ends (it overlapped 16px of half-clipped text under the fade);
+   the scroll keeps 64px below the last answer so its actions sit clear of the 48px band */
+:root:root .app .chat .composer-wrap, :root:root .app .chat .composer-wrap:has(> .composer-status) { margin-top: 0; padding-top: 8px; background: var(--bg); }
+:root:root .app .chat .chat-body { padding-bottom: 64px; }
+/* the words leave under the title through a 12px fade, not a hard cut */
+:root:root .app .chat .chat-body { mask-image: linear-gradient(to bottom, transparent, black 12px); }
+/* 390: the list's last row scrolls clear of the tab bar */
+@media (max-width: 720px) { :root:root .app .sidebar-wrap.drawer .sidebar { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); } }

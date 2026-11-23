@@ -763,7 +763,7 @@ export function Chat(p: ChatProps) {
             // letter, swaps words with autocorrect and underlines code — prompts are not prose.
             autoCorrect="off" autoCapitalize="off" spellCheck={false}
             disabled={!!p.readOnly}
-            placeholder={p.readOnly ? p.readOnly : ghost ? ghost : queueing ? (coarse ? '답변 중' : '답변 중 · Esc로 중단') : focused ? '메시지 입력… · @ 파일 · / 명령' : '메시지 입력…'}
+            placeholder={p.readOnly ? p.readOnly : ghost ? ghost : queueing ? (coarse ? '답변 중' : '답변 중 · Esc로 중단') : focused ? '메시지 입력 · @ 파일 · / 명령' : '메시지 입력…'}
             aria-label="메시지"
             rows={1}
             // Not a form field: keeps iOS from showing its AutoFill (password/card/address) bar above the keyboard.
