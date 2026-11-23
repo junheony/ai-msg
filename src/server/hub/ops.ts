@@ -1,5 +1,5 @@
 /**
- * OPS · 펍덱: the RiseX volume-printer fleet as a work page. Six printers (메인·서브1·Ark·깨부부 on the server under systemd,
+ * OPS · 펍덱: the RiseX volume-printer fleet as a work page. Seven printers (메인·서브1·Ark·깨부부·don lee on the server under systemd,
  * 서브2·서브3 on the MacBook under launchd), each with host, uptime, today's volume/cost/bps, PnL (= −cost for a volume
  * printer), fee tier, lifetime; readable 7-day XAU cost buckets; lanes; units. Everything is read-only: GET JSON,
  * mirrored files, `systemctl --user show`, and one fixed `ssh -o BatchMode=yes` probe that only prints.
@@ -7,10 +7,10 @@
 import type { HubAlert, HubCardItem, HubKpi, HubLink, HubMetricValue, HubMode, HubSection, HubSource, HubState } from '../../shared/hub-types';
 import { LAST_GOOD_MS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, STALLED_S, UNIT_STATE_KO, agoFrom, arr, fmtAgo, fmtDuration, fmtInt, fmtKst, fmtNum, fmtPct, fmtUsd, isObj, kpi, latestIso, num, objs, page, probe, scrub, sec, showUnit, slowCache, sortAlerts, str, toIso, unitInfo, type HubDeps, type UnitInfo } from './shared';
 
-export const OPS_ACCOUNTS = ['main', 'sub1', 'sub2', 'sub3', 'ark', 'kkaebubu'] as const;
+export const OPS_ACCOUNTS = ['main', 'sub1', 'sub2', 'sub3', 'ark', 'kkaebubu', 'donlee'] as const;
 export type OpsProfile = (typeof OPS_ACCOUNTS)[number];
-export const PRINTER_UNITS: Record<OpsProfile, string> = { main: 'risex-printer.service', sub1: 'risex-printer@sub1.service', sub2: 'risex-printer@sub2.service', sub3: 'risex-printer@sub3.service', ark: 'risex-printer@ark.service', kkaebubu: 'risex-printer@kkaebubu.service' };
-const PROFILE_KO: Record<OpsProfile, string> = { main: '메인', sub1: '서브1', sub2: '서브2', sub3: '서브3', ark: 'Ark', kkaebubu: '깨부부' };
+export const PRINTER_UNITS: Record<OpsProfile, string> = { main: 'risex-printer.service', sub1: 'risex-printer@sub1.service', sub2: 'risex-printer@sub2.service', sub3: 'risex-printer@sub3.service', ark: 'risex-printer@ark.service', kkaebubu: 'risex-printer@kkaebubu.service', donlee: 'risex-printer@donlee.service' };
+const PROFILE_KO: Record<OpsProfile, string> = { main: '메인', sub1: '서브1', sub2: '서브2', sub3: '서브3', ark: 'Ark', kkaebubu: '깨부부', donlee: 'don lee' };
 const LAUNCHD_LABEL = (p: OpsProfile): string => `com.standx.risex-printer-${p}`;
 
 /** The MacBook probe: one fixed remote command that only prints (launchd pid, process etime, host uptime). */
@@ -429,7 +429,7 @@ export async function collectOps(deps: HubDeps): Promise<HubMode> {
   ];
 
   const sections: HubSection[] = [];
-  sections.push(sec.cards('프린터', printers.map(printerCard), { open: true, cols: 2, note: '서버 4대(메인·서브1·Ark·깨부부)는 systemd, 맥북 2대는 launchd(ssh 읽기 전용) · 하트비트는 프린터 상태 API·미러 파일 기준 · PnL = −오늘 비용 · 평생 = 데몬 파일 누적(리셋 이후), 원장 누적 = 상태 API 원장(메인만)' }));
+  sections.push(sec.cards('프린터', printers.map(printerCard), { open: true, cols: 2, note: '서버 5대(메인·서브1·Ark·깨부부·don lee)는 systemd, 맥북 2대는 launchd(ssh 읽기 전용) · 하트비트는 프린터 상태 API·미러 파일 기준 · PnL = −오늘 비용 · 평생 = 데몬 파일 누적(리셋 이후), 원장 누적 = 상태 API 원장(메인만)' }));
   if (costObj) sections.push(costGrid(costObj));
   const laneRows: string[][] = [];
   for (const p of printers) for (const l of p.lanes) {
