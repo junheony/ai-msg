@@ -561,7 +561,10 @@ describe('Sidebar: Desktop parity (새 세션, avatar menu, empty copy, menu key
     render(<Sidebar projects={[]} currentSessionId={null} onOpen={noop} onNew={noop} onRefresh={noop} onNewChat={noop} avatar="B" avatarTitle="deck · 계정 B"
       footMenu={[{ label: '설정', hint: '⌘,', run: settings }, { label: '사용량 기록', run: usage }]} />);
     const avatar = screen.getByRole('button', { name: '설정 및 계정' });
-    expect(avatar.textContent).toBe('B');
+    // R4: one line — avatar · name · settings mark
+    expect(avatar.querySelector('.sidebar-avatar')?.textContent).toBe('B');
+    expect(avatar.querySelector('.sidebar-foot-name')?.textContent).toBe('deck · 계정 B');
+    expect(avatar.querySelector('.sidebar-foot-gear')).not.toBeNull();
     expect(avatar.getAttribute('aria-haspopup')).toBe('menu');
     expect(avatar.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(avatar);

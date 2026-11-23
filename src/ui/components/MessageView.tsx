@@ -72,7 +72,7 @@ export function draftLabel(text: string): string {
 
 /**
  * Fenced code. R3 (2026-11-23): a fence with no language is prose — a draft to send, a quote — so it reads as text: the
- * chat's own font, lines that wrap, a blue rule on its left and one copy button. Real code keeps mono, its language,
+ * chat's own font, lines that wrap, R4: one quiet card with a label and 복사 on its top line. Real code keeps mono, its language,
  * 줄바꿈 · 저장 · copy, and scrolls sideways under an edge fade.
  */
 function CodeBlock({ children }: { children?: ReactNode }) {

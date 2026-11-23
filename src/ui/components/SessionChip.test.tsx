@@ -6,7 +6,7 @@ import { CLAUDE_MODELS } from '../../shared/models';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Chat } from './Chat';
-import { SessionChip, type SessionChipProps } from './SessionChip';
+import { CTX_SHOW_PCT, SessionChip, type SessionChipProps } from './SessionChip';
 
 Element.prototype.scrollIntoView = () => {};
 
@@ -133,20 +133,20 @@ describe('SessionChip', () => {
     expect(chip.classList.contains('flash')).toBe(false);
   });
 
-  it('the context ring is a sibling of the chip; the number shows outside only at ≥80%; the sheet carries the line and the handoff', () => {
+  it('R4: the context shows beside the chip only past 70% (CTX_SHOW_PCT); the sheet still carries the line and the handoff', () => {
     const onHandoff = vi.fn();
     const { rerender } = render(<SessionChip {...base({ ctx: info(300_000), onHandoff })} />);
     const chip = screen.getByTestId('session-chip');
-    expect(within(chip).queryByTestId('context-ring')).toBeNull();
-    expect(within(screen.getByTestId('context-sheet-btn')).getByTestId('context-ring')).toBeTruthy();
+    expect(CTX_SHOW_PCT).toBe(70);
+    expect(screen.queryByTestId('context-sheet-btn')).toBeNull();
     expect(screen.queryByTestId('context-out')).toBeNull();
     expect(chip.getAttribute('aria-label')).toContain('컨텍스트 31%');
+    rerender(<SessionChip {...base({ ctx: info(820_000), onHandoff })} />);
+    expect(within(chip).queryByTestId('context-ring')).toBeNull();
+    expect(within(screen.getByTestId('context-sheet-btn')).getByTestId('context-ring')).toBeTruthy();
     fireEvent.click(screen.getByTestId('context-sheet-btn'));
     expect(screen.getByTestId('context-sheet')).toBeTruthy();
-    expect(screen.queryByTestId('context-line')).toBeNull();
     fireEvent.click(screen.getByText('닫기'));
-    rerender(<SessionChip {...base({ ctx: info(820_000), onHandoff })} />);
-    expect(screen.getByTestId('context-out').textContent).toBe('83%');
     fireEvent.click(screen.getByTestId('session-chip'));
     expect(screen.getByTestId('context-line')).toBeTruthy();
     fireEvent.click(screen.getByTestId('handoff-btn'));
