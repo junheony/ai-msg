@@ -278,7 +278,7 @@ describe('Composer keyboard (Desktop)', () => {
     fireEvent.blur(box());
     expect(screen.getByLabelText('메시지').getAttribute('placeholder')).toBe('메시지 입력…');
     fireEvent.focus(box());
-    expect(screen.getByLabelText('메시지').getAttribute('placeholder')).toBe('메시지 입력… · @ 파일 · / 명령');
+    expect(screen.getByLabelText('메시지').getAttribute('placeholder')).toBe('메시지 입력 · @ 파일 · / 명령');
   });
 
   it('an Enter that belongs to an IME composition never sends (isComposing, keyCode 229, between compositionstart/end)', () => {

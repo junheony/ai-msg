@@ -886,26 +886,24 @@ describe('App phone layout (D10)', () => {
     expect(labels()).toEqual(['1 · two', '2 · 새 세션', '3 · one']);
   });
 
-  it('usage strip: a collapsed pill in the top bar on a desktop and on a phone', async () => {
+  it('R4 usage in the terminal bar: nothing while a seat has 20% or more; under it one chip "… N% 남음" that opens the seat list (desktop and phone)', async () => {
     const numbered = { ...usage, accounts: { ...usage.accounts, a: { ...usage.accounts.a, weekly: { usedPct: 42, resetsAt: null } } } };
-    mockMatchMedia(false);
-    await boot();
-    server({ type: 'usage', usage: numbered } as unknown as ServerMessage);
-    const desk = screen.getByTestId('usage-strip');
-    expect(desk.closest('.topbar')).not.toBeNull();
-    expect(desk.querySelector('.usage-seg')).toBeNull();
-    expect(document.querySelector('.usage-strip-row')).toBeNull();
-    cleanup();
-    mockMatchMedia(true);
-    await boot();
-    server({ type: 'usage', usage: numbered } as unknown as ServerMessage);
-    const strip = screen.getByTestId('usage-strip');
-    expect(strip.closest('.topbar')).not.toBeNull();
-    expect(strip.querySelector('.usage-seg')).toBeNull();
-    expect(document.querySelector('.usage-strip-row')).toBeNull();
-    expect(document.querySelector('.topbar [data-testid="usage-chip"]')).toBeNull();
-    fireEvent.click(strip);
-    expect(screen.getByTestId('usage-strip-pop').querySelector('.usage-seg-bar')).not.toBeNull();
+    const low = { ...usage, accounts: { a: { ...usage.accounts.a, weekly: { usedPct: 85, resetsAt: null } }, b: { ...usage.accounts.b, weekly: { usedPct: 90, resetsAt: null } }, c: { ...usage.accounts.c, weekly: { usedPct: 95, resetsAt: null } } } };
+    for (const phone of [false, true]) {
+      mockMatchMedia(phone);
+      await boot();
+      server({ type: 'usage', usage: numbered } as unknown as ServerMessage);
+      expect(screen.queryByTestId('usage-strip')).toBeNull();
+      expect(screen.queryByTestId('usage-low-chip')).toBeNull();
+      server({ type: 'usage', usage: low } as unknown as ServerMessage);
+      const chip = screen.getByTestId('usage-low-chip');
+      expect(chip.closest('.topbar')).not.toBeNull();
+      expect(chip.textContent).toMatch(/ 15% 남음$/);
+      expect(screen.queryByTestId('usage-strip')).toBeNull();
+      fireEvent.click(chip);
+      expect(screen.getByTestId('usage-strip-pop').querySelector('.usage-seg-bar')).not.toBeNull();
+      cleanup();
+    }
   });
 
   it('Escape closes the open phone drawer', async () => {
@@ -1249,11 +1247,13 @@ describe('App top bar: 작업 현황 · 서버 상태 · 다음 턴', () => {
   const PREVIEW = ['routePreview'];
 
   const numbered = { ...usage, accounts: { ...usage.accounts, a: { ...usage.accounts.a, weekly: { usedPct: 42, resetsAt: null } } } };
+  // R4: the terminal bar shows usage only when it runs low (under 20% left on the best seat)
+  const low = { ...usage, accounts: { a: { ...usage.accounts.a, weekly: { usedPct: 85, resetsAt: null } }, b: { ...usage.accounts.b, weekly: { usedPct: 90, resetsAt: null } }, c: { ...usage.accounts.c, weekly: { usedPct: 95, resetsAt: null } } } };
 
-  it('the usage strip opens the seat list; 자세히 opens the sheet; ✕ hands focus back to the strip', async () => {
+  it('the low-usage chip opens the seat list; 자세히 opens the sheet; ✕ hands focus back to the chip', async () => {
     await boot();
-    server({ type: 'usage', usage: numbered } as unknown as ServerMessage);
-    const btn = screen.getByTestId('usage-strip');
+    server({ type: 'usage', usage: low } as unknown as ServerMessage);
+    const btn = screen.getByTestId('usage-low-chip');
     expect(btn.getAttribute('aria-expanded')).toBe('false');
     expect(btn.querySelector('.usage-seg')).toBeNull();
     btn.focus();
@@ -1271,9 +1271,9 @@ describe('App top bar: 작업 현황 · 서버 상태 · 다음 턴', () => {
     expect(document.activeElement).toBe(btn);
   });
 
-  it('아바타 메뉴 → 사용량 기록 (설정 has no row for it): the sheet opens with the history; closing it lands focus on the top bar usage strip', async () => {
+  it('아바타 메뉴 → 사용량 기록 (설정 has no row for it): the sheet opens with the history; closing it lands focus on the top bar usage chip', async () => {
     await boot();
-    server({ type: 'usage', usage: numbered } as unknown as ServerMessage);
+    server({ type: 'usage', usage: low } as unknown as ServerMessage);
     act(() => { window.dispatchEvent(new Event('deck:open-settings')); });
     expect(within(screen.getByRole('dialog', { name: '설정' })).queryByRole('button', { name: '사용량 보기' })).toBeNull();
     fireEvent.click(within(screen.getByRole('dialog', { name: '설정' })).getByRole('button', { name: '닫기' }));
@@ -1282,7 +1282,7 @@ describe('App top bar: 작업 현황 · 서버 상태 · 다음 턴', () => {
     const sheet = screen.getByRole('dialog', { name: '사용량' });
     expect(within(sheet).getByRole('button', { name: /토큰 사용량 기록/ }).getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(within(sheet).getByRole('button', { name: '닫기' }));
-    expect(document.activeElement).toBe(screen.getByTestId('usage-strip'));
+    expect(document.activeElement).toBe(screen.getByTestId('usage-low-chip'));
   });
 
   it('account menu opens quota limits directly when the compact phone header omits its summary', async () => {
@@ -1617,8 +1617,9 @@ describe('App top bar: 작업 현황 · 서버 상태 · 다음 턴', () => {
     openSession('one');
     expect(frames()).toContainEqual({ type: 'route_preview', sessionId: 's1', cwd: '/w' });
     server({ type: 'route_preview', sessionId: 's1', account: 'c', reason: '주간 여유', asOpus: true } as ServerMessage);
-    // The collapsed pill keeps the next turn in its label and title. The → sits on C once the seat list is open.
-    const strip = screen.getByTestId('usage-strip');
+    // The low-usage chip keeps the next turn in its label and title. The → sits on C once the seat list is open.
+    server({ type: 'usage', usage: low } as unknown as ServerMessage);
+    const strip = screen.getByTestId('usage-low-chip');
     expect(strip.title).toContain('주간 여유');
     expect(strip.getAttribute('aria-label')).toContain('다음 턴 C(Opus)');
     expect(screen.queryByTestId('next-c')).toBeNull();

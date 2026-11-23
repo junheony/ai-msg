@@ -12,20 +12,25 @@ const base = (extra: Partial<ChatProps> = {}) => (
 describe('composer (one shape: session chip above, + · mic · send below)', () => {
   afterEach(() => { cleanup(); delete (window as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition; });
 
-  it('the bottom row is + · mic · send only; the session chip (model · account · permission) sits above the text', () => {
+  it('R4: the text first; below it + and the permission chip on the left, the model · mic · send on the right', () => {
     (window as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition = vi.fn();
     render(base({ accountPin: null, account: 'a', onAccountPin: () => {}, permMode: 'bypassPermissions', onPermMode: () => {} }));
     const row = document.querySelector<HTMLElement>('.composer-row')!;
-    expect(Array.from(row.querySelectorAll('button, select')).map((el) => el.getAttribute('aria-label') ?? el.textContent?.replace('↑', ''))).toEqual(['첨부', '음성 받아쓰기', '보내기']);
+    const labels = Array.from(row.querySelectorAll('button, select')).map((el) => el.getAttribute('aria-label') ?? el.textContent?.replace('↑', ''));
+    expect(labels[0]).toBe('첨부');
+    expect(labels.slice(-2)).toEqual(['음성 받아쓰기', '보내기']);
     const chip = screen.getByTestId('session-chip');
-    expect(chip.closest('.composer-top')).not.toBeNull();
+    // the model sits bottom right, just left of mic · send
+    expect(chip.closest('.composer-row .composer-send .composer-top')).not.toBeNull();
+    expect(screen.getByTestId('auto-approve-toggle').closest('.composer-send')).toBeNull();
+    expect(screen.getByTestId('auto-approve-toggle').textContent).toBe('자동 승인');
     expect(chip.getAttribute('aria-label')).toBe('세션 설정: Opus 5.5 높음 · 계정: 자동 · A · 자동 승인');
     // R2: the chip says the model only; the account and 자동 승인 stay in its aria (the shield beside it, the usage popover).
     expect(chip.textContent).toBe('Opus 5.5·높음⌄');
     expect(within(chip).queryByTestId('account-picker')).toBeNull();
     expect(screen.getByTestId('auto-approve-toggle').getAttribute('aria-pressed')).toBe('true');
-    // Tab order: chip, text, +, mic, send.
-    const order = [chip, screen.getByRole('textbox', { name: '메시지' }), screen.getByRole('button', { name: '첨부' }), screen.getByRole('button', { name: '음성 받아쓰기' }), screen.getByRole('button', { name: '보내기' })];
+    // Tab order: text, +, (permission), model, mic, send.
+    const order = [screen.getByRole('textbox', { name: '메시지' }), screen.getByRole('button', { name: '첨부' }), screen.getByTestId('auto-approve-toggle'), chip, screen.getByRole('button', { name: '음성 받아쓰기' }), screen.getByRole('button', { name: '보내기' })];
     const all = Array.from(document.querySelectorAll<HTMLElement>('.composer button, .composer textarea'));
     const idx = order.map((el) => all.indexOf(el));
     expect(idx.every((n) => n >= 0)).toBe(true);

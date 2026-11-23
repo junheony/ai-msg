@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { HubStatus } from '../../shared/hub-types';
 import { HubIcon } from './HubIcons';
 import { digitFor, modeName, modeShort, serverModeId, shownModes, STATE_LABEL, stateClass, type HubModeKey } from './modes';
@@ -25,10 +25,32 @@ export function markRailEdges(el: HTMLElement): void {
  * the state word in its accessible name. From 1280px (CSS) it widens into a labelled sidebar, and the group headings
  * below show: the order is the ⌘n order, so each group is a contiguous run of it.
  */
+/** The status entry behind a rail tab's dot: none for the tabs without one, or for a mode on hold (보류 reads dim, no dot). */
+function dotModeOf(id: HubModeKey, status: HubStatus | null) {
+  return id === 'home' || id === 'research' || id === 'design' || id === 'products' ? null : status?.modes.find((x) => x.id === id) ?? null;
+}
+
+/** 터미널 R4 (2026-11-23): the modes whose dot the rail shows — the header's 정상 / 주의 / 장애 counts this same set. */
+export function railDotModes(status: HubStatus | null, only?: readonly string[]): HubStatus['modes'] {
+  return shownModes().filter((m) => !only || only.includes(m.id)).map((m) => dotModeOf(m.id, status)).filter((x): x is NonNullable<typeof x> => !!x && !x.paused);
+}
+
 const GROUP: Partial<Record<HubModeKey, string>> = { home: '작업 공간', quant: '운영과 제작', research: '읽을거리' };
+
+/** R4 (2026-11-23): under 1600px the terminal's rail is 64px of icons; this toggle (kept per browser) widens it. */
+const RAIL_WIDE_KEY = 'msg.rail.wide';
+function useRailWide(): [boolean, () => void] {
+  const [wide, setWide] = useState(() => { try { return localStorage.getItem(RAIL_WIDE_KEY) === '1'; } catch { return false; } });
+  useEffect(() => {
+    document.documentElement.toggleAttribute('data-rail-wide', wide);
+    try { localStorage.setItem(RAIL_WIDE_KEY, wide ? '1' : '0'); } catch { /* private mode */ }
+  }, [wide]);
+  return [wide, () => setWide((w) => !w)];
+}
 
 export function HubRail({ mode, status, onChange, mac, only }: { mode: HubModeKey; status: HubStatus | null; onChange: (m: HubModeKey) => void; mac: boolean; /** 손님: show these tabs only (the server enforces the same list). */ only?: readonly string[] }) {
   const nav = useRef<HTMLElement>(null);
+  const [wide, toggleWide] = useRailWide();
   useLocale();
   // the 개요's live counts (작업 중 / 정하실 일): the ring the bot rail used to carry sits on the tab icon now (2026-11-16)
   useLive();
@@ -57,7 +79,7 @@ export function HubRail({ mode, status, onChange, mac, only }: { mode: HubModeKe
       {shownModes().map((m, i) => {
         if (only && !only.includes(m.id)) return null;
         const on = m.id === mode;
-        const sm = m.id === 'home' || m.id === 'research' || m.id === 'design' || m.id === 'products' ? null : status?.modes.find((x) => x.id === m.id) ?? null;
+        const sm = dotModeOf(m.id, status);
         const st = sm?.state ?? null;
         // a mode the owner put on hold (보류) reads dim, no state dot (owner, 2026-11-11)
         const held = !!sm?.paused;
@@ -79,6 +101,10 @@ export function HubRail({ mode, status, onChange, mac, only }: { mode: HubModeKe
         );
       })}
       <span className="rail-sp" />
+      <button type="button" className="rail-btn rail-wide-toggle" aria-pressed={wide} aria-label={wide ? tr('메뉴 접기') : tr('메뉴 펼치기')} title={wide ? tr('메뉴 접기') : tr('메뉴 펼치기')} onClick={toggleWide}>
+        <span className="rail-ico"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2" /><path d="M6 2.5v11" />{wide ? <path d="m10.5 6.5-1.5 1.5 1.5 1.5" /> : <path d="m9 6.5 1.5 1.5L9 9.5" />}</svg></span>
+        <span className="rail-label">{wide ? tr('접기') : tr('펼치기')}</span>
+      </button>
     </nav>
     {/* the settings avatar (the terminal's Sidebar portals it here on a desktop): fixed under the rail, out of its scroll */}
     <div className="rail-foot" data-rail-foot="" />

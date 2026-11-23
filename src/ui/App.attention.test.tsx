@@ -33,7 +33,7 @@ const push = (status = STATUS) => act(() => sock.onMessage!({ type: 'hub_status'
 const press = (code: string) => fireEvent.keyDown(window, { code, key: '', ctrlKey: true });
 const switcher = () => screen.getByRole('button', { name: /^모드: / });
 const rail = () => screen.getByTestId('hub-rail');
-const railButtons = () => Array.from(rail().querySelectorAll('button'));
+const railButtons = () => Array.from(rail().querySelectorAll<HTMLButtonElement>('button[data-mode]'));
 const hubFetches = () => fetchMock.mock.calls.filter((c) => String(c[0]) === '/api/hub/status').length;
 let fetchMock: ReturnType<typeof vi.fn>;
 

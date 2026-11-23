@@ -102,6 +102,9 @@ export type SessionChipProps = {
  * permission), with the context ring inside. Tapping it opens a sheet (a bottom sheet on a phone) with every choice:
  * folder, engine and sandbox, model and effort, account, permission. A permission change (Shift+Tab) flashes it.
  */
+/** R4: below this the composer does not mention the context at all. */
+export const CTX_SHOW_PCT = 70;
+
 export function SessionChip(p: SessionChipProps) {
   const [open, setOpen] = useState(false);
   const [ctxOpen, setCtxOpen] = useState(false);
@@ -159,15 +162,13 @@ export function SessionChip(p: SessionChipProps) {
 
   return (
     <span className="session-chip-wrap" data-engine={engine} data-hint={hintText ? '' : undefined}>
-      {p.ctx && measured && ctx && (
+      {/* R4: the context is said only once it matters (over 70%); the sheet keeps it at every level */}
+      {p.ctx && measured && ctx && ctx.pct > CTX_SHOW_PCT && (
         <button type="button" className="ctx-sheet-btn" data-testid="context-sheet-btn" aria-label={`컨텍스트 ${ctx.pct}%`} title={ctx.label} onClick={() => setCtxOpen(true)}>
           <ContextRing info={p.ctx} />
           {/* R3: said in words — a bare 12% arc read as a frozen loading spinner; the ring stays only once it warns */}
           <span className="ctx-pct" aria-hidden="true">컨텍스트 {ctx.pct}%</span>
         </button>
-      )}
-      {p.ctx && !measured && (
-        <button type="button" className="ctx-sheet-btn" data-testid="context-sheet-btn" aria-label="마지막 응답 토큰" onClick={() => setCtxOpen(true)}>토큰</button>
       )}
       <button
         type="button"
@@ -186,7 +187,6 @@ export function SessionChip(p: SessionChipProps) {
         </span>
         <span className="sc-caret" aria-hidden="true">⌄</span>
       </button>
-      {ctx && ctx.pct >= 80 && <span className={`ctx-out ${ctx.level}`} data-testid="context-out" title={ctx.label}>{ctx.pct}%</span>}
       {ctxOpen && p.ctx && <ContextSheet info={p.ctx} onClose={() => setCtxOpen(false)} />}
       <span className="sr-only" aria-live="polite" data-testid="session-chip-said">{said}</span>
       {open && (

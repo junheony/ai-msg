@@ -194,8 +194,8 @@ export function NewChat({ projects, pins = NO_PINS, sessionIcons = {}, defaultCw
   return (
     <div className="newchat" data-engine={engine}>
       <div className="newchat-inner">
-        {/* The heading says where a new session would start (or that it cannot yet), not a time-of-day greeting. */}
-        <h1 className="newchat-greeting"><EngineMark engine={engine === 'auto' ? 'claude' : engine} decorative />{projects.length === 0 ? '작업할 폴더가 아직 없어요' : `새 세션 · ${project?.name ?? '폴더 선택'}`}</h1>
+        {/* R4 P2: one greeting line that still says where a new session would start (or that it cannot yet). */}
+        <h1 className="newchat-greeting"><EngineMark engine={engine === 'auto' ? 'claude' : engine} decorative /><span className="newchat-greeting-text">{projects.length === 0 ? '작업할 폴더가 아직 없어요' : `${sessionName(project?.name ?? '이 폴더')}에서 무엇부터 할까요?`}</span></h1>
         <p className="newchat-invitation">{projects.length === 0 ? '왼쪽 + 메뉴의 폴더 열기로 폴더를 고르면 여기서 바로 시작해요.' : '엔진을 고르고 할 일을 적으면 이 폴더에서 시작해요.'}</p>
         {projects.length === 0 ? null : (
           <form className="newchat-box" onSubmit={(e) => { e.preventDefault(); start(); }}

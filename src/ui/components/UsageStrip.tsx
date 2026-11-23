@@ -261,7 +261,7 @@ export function UsageSeatSummary({ s, d, now, login, onLogin }: { s: StripSeg; d
  * The same pill on a phone — the list is the popover, not a second row of every seat. `phone` and `rowSlot` stay on
  * the props so the header call site is unchanged.
  */
-export function UsageStrip({ usage, current, next = null, grok = null, phone = false, open = false, onToggle, now: fixedNow, reauth = [], onReauth, onRefresh }: {
+export function UsageStrip({ usage, current, next = null, grok = null, phone = false, open = false, onToggle, now: fixedNow, reauth = [], onReauth, onRefresh, quietAbove = null }: {
   usage: UsageSnapshot | null; current: Seat | null; next?: RouteNext | null; grok?: GrokStatus | null;
   phone?: boolean;
   rowSlot?: HTMLElement | null;
@@ -271,6 +271,9 @@ export function UsageStrip({ usage, current, next = null, grok = null, phone = f
   reauth?: readonly string[];
   onReauth?: (seat: string) => void;
   onRefresh?: () => void;
+  /** R4 (the terminal's bar): while the best seat has at least this % left the bar says nothing (사용량 has it all);
+   *  below it, one amber chip "Gemini 18% 남음". null = the summary pill as before. */
+  quietAbove?: number | null;
 }) {
   const now = useClock(fixedNow);
   const { active, label } = useAccounts();
@@ -303,36 +306,46 @@ export function UsageStrip({ usage, current, next = null, grok = null, phone = f
   const title = [STRIP_TITLE, ...segs.map((s) => s.note), next ? `다음 턴: ${label(next.account)}${next.asOpus ? ' · Opus' : ''} — ${next.reason}` : ''].filter(Boolean).join('\n');
   const loginSeg = (x: StripSeg) => needsLogin(seats.find((d) => d.seat === x.seat)!);
   const outSays = outSummary(out, loginSeg, phone);
+  // R4 (the terminal's bar): quiet unless the best seat is under quietAbove% or blocked; then one amber chip opens the same seat list.
+  const quiet = quietAbove != null;
+  const low = quiet && ((sum.bar !== null && sum.bar < quietAbove) || sum.blocked);
+  if (quiet && !pop && !low) return null;
   return (
     <div ref={wrapRef} className="usage-strip-wrap" data-summary="">
-      <button
-        type="button"
-        className={`usage-strip ${sum.kind}${sum.stale && sum.kind !== 'stale' ? ' stale' : ''}${out.length ? ' has-out' : ''}`}
-        data-testid="usage-strip"
-        aria-label={aria}
-        aria-haspopup="true"
-        aria-expanded={pop}
-        aria-controls="usage-strip-pop"
-        data-sheet-return=""
-        title={title}
-        onClick={() => setPop((v) => !v)}
-      >
-        <span className="usage-summary" data-testid="usage-summary">
-          <span className="usage-seg-who">{sum.label}</span>
-          <span className="usage-seg-bar" aria-hidden="true"><i style={{ width: `${sum.bar ?? 0}%` }} /></span>
-          <span className="usage-seg-num">
-            {sum.icon === 'refresh' && <RefreshIcon className="usage-seg-icon" />}
-            {sum.icon === 'clock' && <ClockIcon className="usage-seg-icon" />}
-            {sum.value}
+      {quiet ? (
+        <button type="button" className="usage-low-chip" data-testid="usage-low-chip" aria-label={aria} aria-haspopup="true" aria-expanded={pop} aria-controls="usage-strip-pop" data-sheet-return="" title={title} onClick={() => setPop((v) => !v)}>
+          <i className="usage-low-dot" aria-hidden="true" />{sum.bar === null ? `${sum.label} ${sum.value}` : `${sum.label} ${Math.round(sum.bar)}% 남음`}
+        </button>
+      ) : (
+        <button
+          type="button"
+          className={`usage-strip ${sum.kind}${sum.stale && sum.kind !== 'stale' ? ' stale' : ''}${out.length ? ' has-out' : ''}`}
+          data-testid="usage-strip"
+          aria-label={aria}
+          aria-haspopup="true"
+          aria-expanded={pop}
+          aria-controls="usage-strip-pop"
+          data-sheet-return=""
+          title={title}
+          onClick={() => setPop((v) => !v)}
+        >
+          <span className="usage-summary" data-testid="usage-summary">
+            <span className="usage-seg-who">{sum.label}</span>
+            <span className="usage-seg-bar" aria-hidden="true"><i style={{ width: `${sum.bar ?? 0}%` }} /></span>
+            <span className="usage-seg-num">
+              {sum.icon === 'refresh' && <RefreshIcon className="usage-seg-icon" />}
+              {sum.icon === 'clock' && <ClockIcon className="usage-seg-icon" />}
+              {sum.value}
+            </span>
           </span>
-        </span>
-        {outSays.length > 0 && (
-          <span className="usage-out" data-testid="usage-out" aria-hidden="true">
-            {outSays.map((o) => <span key={o.key} className={`usage-out-word out-${o.key}`} data-testid={`out-${o.key}`}>{o.text}</span>)}
-          </span>
-        )}
-        <span className="usage-strip-caret" aria-hidden="true">{pop ? '▴' : '▾'}</span>
-      </button>
+          {outSays.length > 0 && (
+            <span className="usage-out" data-testid="usage-out" aria-hidden="true">
+              {outSays.map((o) => <span key={o.key} className={`usage-out-word out-${o.key}`} data-testid={`out-${o.key}`}>{o.text}</span>)}
+            </span>
+          )}
+          <span className="usage-strip-caret" aria-hidden="true">{pop ? '▴' : '▾'}</span>
+        </button>
+      )}
       {pop && (() => {
         const { usable, blocked } = limitRows({ segs, seats, now, login: needsLogin });
         const login = (seat: Seat) => (onReauth ? { onLogin: () => { setPop(false); onReauth(seat); } } : {});

@@ -294,8 +294,9 @@ export function messageKeys(items: ChatItem[]): string[] {
 }
 
 /**
- * 자동 승인 as one 32px shield toggle beside the model chip (the chip's sheet still lists every mode). Turning it off
- * goes back to the mode it was switched on from (묻기 by default).
+ * 자동 승인 as one permission chip right of + — "승인 필요" (asks first) or "자동 승인" — with its meaning in the tooltip
+ * (R4: a bare shield read as a mystery icon). The chip's sheet still lists every mode. Turning it off goes back to the
+ * mode it was switched on from (묻기 by default).
  */
 function AutoApproveToggle({ mode, onChange, hint }: { mode: PermMode; onChange: (m: PermMode) => void; /** what 자동 승인 means for this engine */ hint: string }) {
   const on = mode === 'bypassPermissions';
@@ -305,12 +306,11 @@ function AutoApproveToggle({ mode, onChange, hint }: { mode: PermMode; onChange:
   return (
     <button type="button" className={`auto-approve-toggle${on ? ' on' : ''}`} aria-pressed={on} aria-label={label} title={`${label} — 누르면 ${on ? '끕니다' : '켭니다'}\n${hint}`} data-testid="auto-approve-toggle"
       onClick={() => onChange(on ? before.current : 'bypassPermissions')}>
-      <AutoApprovalIcon />
+      {on ? '자동 승인' : '승인 필요'}
     </button>
   );
 }
 
-const AutoApprovalIcon = () => <svg className="perm-badge-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 1.8 13 4v4.1c0 3-5 6-5 6s-5-3-5-6V4z" /><path d="m5.6 7.8 1.6 1.6 3.3-3.3" /></svg>;
 const TaskIcon = () => <svg className="task-add-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h4v4M13 3 7.5 8.5" /><path d="M11.5 9.5V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1h2.5" /></svg>;
 const QueueIcon = () => <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 4h8M2.5 8h5M2.5 12h4" /><path d="M12 6.5v6.5M9.75 10.75 12 13l2.25-2.25" /></svg>;
 
@@ -355,7 +355,7 @@ export function Chat(p: ChatProps) {
   const keys = useMemo(() => messageKeys(shown), [shown]);
   const dividers = useMemo(() => timeDividers(shown), [shown]);
   const runs = useMemo(() => replyRuns(presented), [presented]);
-  const replyWho = useMemo<ReplyIdentity>(() => ({ sessionKey: p.sessionId ?? null, title: p.title, ...(p.cwd ? { cwd: p.cwd } : {}) }), [p.sessionId, p.title, p.cwd]);
+  const replyWho = useMemo<ReplyIdentity>(() => ({ sessionKey: p.sessionId ?? null, title: p.title, ...(p.cwd ? { cwd: p.cwd } : {}), ...(p.sessionEngine ? { engine: p.sessionEngine } : {}) }), [p.sessionId, p.title, p.cwd, p.sessionEngine]);
   const todos = useMemo(() => latestTodos(p.items), [p.items]);
 
   // Review M12: a failed last turn can be re-sent as-is.
@@ -693,7 +693,8 @@ export function Chat(p: ChatProps) {
         {p.onPickCwd && <button type="button" className="btn ghost retry" data-testid="grokbot-handoff-cwd" onClick={p.onPickCwd}>작업 폴더 바꾸기</button>}
         {p.onGrokBotHandoff && <button type="button" className="btn ghost retry" data-testid="grokbot-handoff" onClick={p.onGrokBotHandoff}>MSG Grok 새 세션으로 이어가기</button>}
         <Composer
-          status={!p.busy ? <ContextHint info={ctx} onHandoff={p.onHandoff} cold={!pillCold} /> : null}
+          // R4: the cache note only while there is a draft to send — the moment it changes what sending costs
+          status={!p.busy && hasDraft ? <ContextHint info={ctx} onHandoff={p.onHandoff} cold={!pillCold} /> : null}
 
           dragover={drag && !p.readOnly}
           popup={suggest.popup}
@@ -721,6 +722,8 @@ export function Chat(p: ChatProps) {
               {...(p.onHandoff ? { onHandoff: p.onHandoff } : {})}
               disabled={!!p.readOnly}
             />
+          </>)}
+          lead={(<>
             {p.onPermMode && permSupported && !p.readOnly && <AutoApproveToggle mode={permMode} onChange={p.onPermMode} hint={permModeHint('bypassPermissions', effectiveEngine)} />}
             {fastOn && <button type="button" className="fast-chip" data-testid="fast-chip" aria-label={`${FAST_TITLE} — 누르면 끕니다`} title={`${FAST_TITLE} — 누르면 끕니다`} onClick={() => requestFast(p.sessionId!, false)}>↯</button>}
           </>)}
@@ -731,15 +734,13 @@ export function Chat(p: ChatProps) {
           onFiles={(f) => void addFiles(f)}
           text={text}
           onText={setText}
+          menu={p.onStartTask && hasDraft && p.attachments.length === 0 && parseBgCommand(text) === null
+            ? [{ key: 'task', label: '작업으로 보내기', icon: <TaskIcon />, testId: 'task-add', title: '새 세션에서 따로 돌리고, 이 대화는 계속 씁니다. 끝나면 알림과 결과 카드가 옵니다 (/bg 로도 시작)', run: () => startTask(text) }]
+            : undefined}
           extra={<>
             {p.activeTurnId && queueing && hasDraft && (
               <button type="button" className="queue-add" onClick={submit} title={steering ? '대기열에 추가 (Enter) — 실행 중인 턴에 보내 다음 도구 실행 뒤 전달합니다' : '대기열에 추가 (Enter) — 지금 턴이 끝나면 보냅니다'}>
                 <QueueIcon /><span className="sr-only">대기열에 추가</span>
-              </button>
-            )}
-            {p.onStartTask && hasDraft && p.attachments.length === 0 && parseBgCommand(text) === null && (
-              <button type="button" className="task-add" data-testid="task-add" onClick={() => startTask(text)} aria-label="작업으로" title="작업으로 — 새 세션에서 따로 돌리고, 이 대화는 계속 씁니다. 끝나면 알림과 결과 카드가 옵니다 (/bg 로도 시작)">
-                <span className="task-add-text">작업으로</span><TaskIcon />
               </button>
             )}
           </>}
@@ -762,7 +763,7 @@ export function Chat(p: ChatProps) {
             // letter, swaps words with autocorrect and underlines code — prompts are not prose.
             autoCorrect="off" autoCapitalize="off" spellCheck={false}
             disabled={!!p.readOnly}
-            placeholder={p.readOnly ? p.readOnly : ghost ? ghost : queueing ? (steering ? (coarse ? '실행 중 · 보내면 다음 도구 실행 뒤 전달' : '실행 중 · Enter 로 보내면 다음 도구 실행 뒤 전달 · Esc 중단') : coarse ? '실행 중 · 보내면 대기열에 추가' : '실행 중 · Enter 로 대기열에 추가 · Esc 중단') : focused ? '메시지 입력… · @ 파일 · / 명령' : '메시지 입력…'}
+            placeholder={p.readOnly ? p.readOnly : ghost ? ghost : queueing ? (coarse ? '답변 중' : '답변 중 · Esc로 중단') : focused ? '메시지 입력 · @ 파일 · / 명령' : '메시지 입력…'}
             aria-label="메시지"
             rows={1}
             // Not a form field: keeps iOS from showing its AutoFill (password/card/address) bar above the keyboard.
