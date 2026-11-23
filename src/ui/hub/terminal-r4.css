@@ -387,13 +387,17 @@
 
 /* ── 확인할 세션 (needsYou.ts, ~/jobs/msg-terminal-herdr-orca-20261123): one line under the list's head while a session
    waits on the user or finished unseen. The rows' own mark is one blue dot for both, so the words carry the kind;
-   the line is a quiet row of the list (no fill, no glow), the counts in the body colour and 다음 in the accent. ── */
+   the line is a quiet filled row (no outline: an outline read as a text field at 390), the counts in the body
+   colour and 다음 in the accent; the shortcut is plain meta text, not a second box. ── */
 :root:root .app .sidebar .attn-strip { margin: 2px 0 8px; }
 :root:root .app .sidebar .attn-strip-btn {
-  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid var(--r4-line); border-radius: 10px;
-  background: transparent; color: var(--r4-text); font: inherit; font-size: calc(13px * var(--r4-s)); text-align: left; cursor: pointer;
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 10px 6px 12px; border: 0; border-radius: 10px;
+  background: var(--r4-line); color: var(--r4-text); font: inherit; font-size: calc(13px * var(--r4-s)); text-align: left; cursor: pointer;
 }
-:root:root .app .sidebar .attn-strip-btn:hover:not(:disabled) { background: var(--hover); }
+:root:root .app .sidebar .attn-strip-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--r4-line) 92%, var(--r4-text)); }
+/* the lighter hover ground lifts the meta and accent text with it (both stay >= 4.5:1) */
+:root:root .app .sidebar .attn-strip-btn:hover:not(:disabled) .attn-strip-go { color: var(--r4-accent-hover); }
+:root:root .app .sidebar .attn-strip-btn:hover:not(:disabled) :is(.attn-strip-go kbd, .attn-strip-sep) { color: var(--r4-text); }
 :root:root .app .sidebar .attn-strip-btn:focus-visible { outline: 2px solid var(--r4-accent); outline-offset: 1px; }
 :root:root .app .sidebar .attn-strip-btn:disabled { cursor: default; }
 :root:root .app .sidebar .attn-strip-btn::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--r4-accent); }
@@ -402,6 +406,6 @@
 :root:root .app .sidebar .attn-strip-sep { margin: 0 6px; color: var(--r4-meta); }
 :root:root .app .sidebar .attn-strip-go { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--r4-accent); font-weight: 500; }
 :root:root .app .sidebar .attn-strip-go kbd {
-  padding: 1px 5px; border: 1px solid var(--r4-line); border-radius: 5px; background: none; color: var(--r4-meta); font: inherit; font-size: calc(12px * var(--r4-s)); font-weight: 400;
+  padding: 0; border: 0; background: none; color: var(--r4-meta); font: inherit; font-size: calc(12px * var(--r4-s)); font-weight: 400;
 }
 @media (pointer: coarse), (max-width: 640px) { :root:root .app .sidebar .attn-strip-btn { min-height: 44px; } }

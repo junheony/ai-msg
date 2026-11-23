@@ -725,6 +725,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
         return (
           <div className="attn-strip" data-testid="attn-strip">
             <button type="button" className="attn-strip-btn" data-kind={attention.waiting > 0 ? 'waiting' : 'done'} aria-label={label} title={label}
+              aria-keyshortcuts={attentionKeys ? (/^⌘/.test(attentionKeys) ? 'Meta+Shift+Period' : 'Control+Shift+Period') : undefined}
               disabled={!next} onClick={() => { if (next) open(next.sessionId, next.cwd, next.title); }}>
               <span className="attn-strip-line">
                 {attention.waiting > 0 && <span className="attn-strip-part waiting">승인 대기 <b>{attention.waiting}</b></span>}
