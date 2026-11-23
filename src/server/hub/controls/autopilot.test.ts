@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { ApprovalItem, ApprovalsService } from './approvals';
 import { readMarks } from './autopilot-marks';
 import { holdMark, readHold, releaseHold } from './autopilot-hold';
-import { AP_DAILY_CAP, AP_DEAD_DAILY, capReason, deadCause, deadRun, deadToday, repairReserve, stagesView, tallyStages, chainBase, waitsOnLiveProcess, classify, createAutopilot, fixRoots, loopMetrics, ownerWait, parseTestFailures, pidfileOwns, plainTitle, recentBranchFix, supersededBy, testFailureWhy, triage, type Sh } from './autopilot';
+import { AP_DAILY_CAP, AP_DEAD_DAILY, RESUME_RESERVE, nextKstMidnight, capReason, deadCause, deadRun, deadToday, repairReserve, stagesView, tallyStages, chainBase, waitsOnLiveProcess, classify, createAutopilot, fixRoots, loopMetrics, ownerWait, parseTestFailures, pidfileOwns, plainTitle, recentBranchFix, supersededBy, testFailureWhy, triage, type Sh } from './autopilot';
 import { shasIn, tidyVerdicts, topicOf, type TidyFacts } from './approvals-tidy';
 import { createJobs, type JobsService, type ProcInfo, type RunItem } from './jobs';
 import { kstDay } from './loop';
@@ -70,7 +70,7 @@ describe('autopilot rules', () => {
 
 /* ───────── one tick against fakes ───────── */
 
-async function setup(runs: RunItem[], o: { pending?: Partial<ApprovalItem>[]; decided?: Partial<ApprovalItem>[]; sh?: (argv: string[]) => Sh; proc?: (pid: number) => ProcInfo | null; ports?: Map<number, number[]>; startMs?: number; reports?: Record<string, string>; state?: object; free?: number | null; pick?: (x?: { exclude?: string[] }) => Promise<{ account: string | null; weeklyPct: number | null; ok: boolean }> } = {}) {
+async function setup(runs: RunItem[], o: { pending?: Partial<ApprovalItem>[]; decided?: Partial<ApprovalItem>[]; sh?: (argv: string[]) => Sh; proc?: (pid: number) => ProcInfo | null; liveUntilKilled?: boolean; ports?: Map<number, number[]>; startMs?: number; reports?: Record<string, string>; state?: object; free?: number | null; pick?: (x?: { exclude?: string[] }) => Promise<{ account: string | null; weeklyPct: number | null; ok: boolean }> } = {}) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'ap-'));
   const root = path.join(home, '.msg');
   for (const r of runs) if (r.root === 'jobs') await fs.mkdir(path.join(home, 'jobs', r.name), { recursive: true });
@@ -94,7 +94,7 @@ async function setup(runs: RunItem[], o: { pending?: Partial<ApprovalItem>[]; de
   } as unknown as ApprovalsService;
   const ap = createAutopilot({
     home, root, jobs, approvals, now: () => NOW, sleep: async () => {},
-    proc: async (pid) => (o.proc ? o.proc(pid) : null), procStartMs: async () => o.startMs ?? null,
+    proc: async (pid) => (o.liveUntilKilled ? (killed.includes(pid) ? null : alive(pid)) : o.proc ? o.proc(pid) : null), procStartMs: async () => o.startMs ?? null,
     listening: async () => o.ports ?? new Map(), kill: (pid) => { killed.push(pid); },
     sh: async (argv) => (o.sh ? o.sh(argv) : { code: 1, out: '' }), claudeCount: async () => 2,
     mergeFact: async () => null, selfPid: 1, parentPid: 1, wikiDir: path.join(home, 'wiki'),
@@ -143,7 +143,7 @@ describe('autopilot tick', () => {
 
   it('resumes a stalled job once with a RESUME note, then moves the same failure to BLOCKED', async () => {
     const stalled = (id: string) => run({ id: `jobs:${id}`, name: id, path: `~/jobs/${id}`, alive: true, hasReport: false, statusKind: 'none', status: null, stalled: 'quiet', movedAt: iso(NOW - 90 * MIN), pids: [{ pid: 70, alive: true, source: 'msg', file: 'msg-job.json', stoppable: true, why: null }] });
-    const s = await setup([stalled('st')], { proc: () => null });
+    const s = await setup([stalled('st')], { liveUntilKilled: true });
     const acts = await s.ap.tick();
     expect(s.killed).toEqual([70]);
     expect(s.reruns).toHaveLength(1);
@@ -154,13 +154,60 @@ describe('autopilot tick', () => {
     // the resumed run stalls the same way: BLOCKED with the reason, no third run
     const state = JSON.parse(await fs.readFile(path.join(s.root, 'autopilot', 'state.json'), 'utf8'));
     expect(state.resumeOf['jobs:st-r']).toBe('jobs:st');
-    const s3 = await setup([stalled('st-r')], { proc: () => null });
+    const s3 = await setup([stalled('st-r')], { liveUntilKilled: true });
     await fs.mkdir(path.join(s3.root, 'autopilot'), { recursive: true });
     await fs.writeFile(path.join(s3.root, 'autopilot', 'state.json'), JSON.stringify(state));
     const acts3 = await s3.ap.tick();
     expect(s3.reruns).toHaveLength(0);
     expect(acts3.find((a) => a.cls === 'blocked')!.result).toMatch(/같은 실패 2회/);
     expect(await fs.readFile(path.join(s3.home, 'jobs', 'st-r', 'REPORT.md'), 'utf8')).toMatch(/^STATUS: BLOCKED/);
+  });
+
+  /* 2026-11-23: a coordinator's own claude -p and a night launcher sleeping to 02:30 were both read as 「멈춤」 and queued for 종료 후 재개 */
+  const quietRun = (id: string, o: Partial<RunItem> = {}) => run({ id: `jobs:${id}`, name: id, path: `~/jobs/${id}`, alive: true, hasReport: false, statusKind: 'none', status: null, stalled: 'quiet', movedAt: iso(NOW - 90 * MIN), pids: [{ pid: 70, alive: true, source: 'msg', file: 'msg-job.json', stoppable: true, why: null, startTime: '1' }], ...o });
+
+  it('never stops a quiet run MSG did not launch: it is marked for a person, not killed or sent again', async () => {
+    const s = await setup([quietRun('coord', { launchedByMsg: false, source: 'grok', pids: [{ pid: 70, alive: true, source: 'pidfile', file: 'claude.pid', stoppable: true, why: null, startTime: '1' }] })], { liveUntilKilled: true });
+    const acts = await s.ap.tick();
+    expect(s.killed).toEqual([]);
+    expect(s.reruns).toHaveLength(0);
+    expect(acts.find((a) => a.item === 'jobs:coord')!.act).toMatch(/MSG 밖 작업/);
+    expect((await readMarks(s.root)).runs['jobs:coord']!.note).toMatch(/MSG 가 띄운 작업이 아니라/);
+  });
+
+  it('a folder too big to read whole is 멈춤 의심 only: nothing is stopped', async () => {
+    const s = await setup([quietRun('big', { quietUnsure: true })], { liveUntilKilled: true });
+    await s.ap.tick();
+    expect(s.killed).toEqual([]);
+    expect(s.reruns).toHaveLength(0);
+    expect((await readMarks(s.root)).runs['jobs:big']!.note).toMatch(/확실하지 않음/);
+  });
+
+  it('a PID whose start time changed since the list was read is somebody else now: no signal', async () => {
+    const s = await setup([quietRun('re')], { proc: (pid) => alive(pid, { startTime: '999' }) });
+    const acts = await s.ap.tick();
+    expect(s.killed).toEqual([]);
+    expect(s.reruns).toHaveLength(0);
+    expect(acts.find((a) => a.item === 'jobs:re')!.result).toMatch(/다른 프로세스/);
+  });
+
+  it('the last launches of the day stay for resumes: fix jobs stop 2 short, a stalled run still resumes', async () => {
+    const s = await setup([quietRun('late')], { liveUntilKilled: true, state: { day: kstDay(NOW), dispatches: AP_DAILY_CAP - RESUME_RESERVE } });
+    await s.ap.tick();
+    expect(s.killed).toEqual([70]);
+    expect(s.reruns).toHaveLength(1);
+  });
+
+  it('a resume held by the day cap says so on the run, with when it is tried next, and logs it once', async () => {
+    const s = await setup([quietRun('capped')], { liveUntilKilled: true, state: { day: kstDay(NOW), dispatches: AP_DAILY_CAP } });
+    const a1 = await s.ap.tick();
+    expect(s.killed).toEqual([]);
+    expect(a1.find((a) => a.item === 'jobs:capped')!.result).toMatch(/다음 시도 2026-11-1\dT15:00:00.000Z/);
+    expect((await readMarks(s.root)).runs['jobs:capped']!.note).toMatch(/재개 대기 \(하루 한도 \d+회 다 씀\) · 다음 시도/);
+    const a2 = await s.ap.tick();
+    expect(a2.find((a) => a.item === 'jobs:capped')).toBeUndefined();
+    // the mark is still there on the quiet tick (marks are rebuilt every tick)
+    expect((await readMarks(s.root)).runs['jobs:capped']!.note).toMatch(/재개 대기/);
   });
 
   it('hides replaced blocked runs, sends one fix job for an agent-fixable block and leaves owner work alone', async () => {
@@ -878,8 +925,20 @@ describe('dead runs', () => {
     expect(repairReserve(24)).toBe(6);
     expect(capReason('new', 7, 12)).toBeNull();
     expect(capReason('new', 8, 12)).toMatch(/수리·재시도 몫/);
-    expect(capReason('repair', 11, 12)).toBeNull();
+    expect(capReason('repair', 9, 12)).toBeNull();
+    expect(capReason('repair', 10, 12)).toMatch(/재개 몫/);
+    expect(capReason('resume', 11, 12)).toBeNull();
     expect(capReason('repair', 12, 12)).toMatch(/다 씀/);
+    // three tiers at the live cap of 24: new < 18, fix < 22, resume < 24
+    expect(capReason('new', 17, 24)).toBeNull();
+    expect(capReason('new', 18, 24)).toMatch(/수리·재시도 몫/);
+    expect(capReason('repair', 21, 24)).toBeNull();
+    expect(capReason('repair', 22, 24)).toMatch(/멈춘 작업 재개 몫/);
+    expect(capReason('resume', 23, 24)).toBeNull();
+    expect(capReason('resume', 24, 24)).toMatch(/다 씀/);
+    // 2026-11-23 16:48 KST (07:48Z) → the cap starts again at 2026-11-24 00:00 KST
+    expect(nextKstMidnight(Date.parse('2026-11-23T07:48:00Z'))).toBe('2026-11-23T15:00:00.000Z');
+    expect(nextKstMidnight(Date.parse('2026-11-23T15:00:00Z'))).toBe('2026-11-24T15:00:00.000Z');
     expect(deadToday({ x: { cause: 'limit', runs: [], retriedAt: iso(NOW), at: iso(NOW) }, y: { cause: 'limit', runs: [], retriedAt: iso(NOW - 3 * 86400_000), at: iso(NOW) } }, kstDay(NOW))).toBe(1);
   });
 

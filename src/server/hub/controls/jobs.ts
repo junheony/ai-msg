@@ -79,6 +79,114 @@ export const BOT_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 export interface ProcInfo { pid: number; alive: boolean; startTime: string; cwd: string | null; cmdline: string; cgroup: string }
 
+/** One row of the process table: enough to walk a job's descendants and read a `sleep N`. */
+export interface ProcRow { pid: number; ppid: number; argv: string[]; startMs: number | null }
+
+/** `sleep 38249`, `sleep 2h 30m`, `sleep 1.5d`: seconds (GNU sleep sums its operands); null when it is not that. */
+export function sleepSeconds(argv: string[]): number | null {
+  if (!argv.length || path.basename(argv[0]!) !== 'sleep' || argv.length < 2) return null;
+  let total = 0;
+  for (const a of argv.slice(1)) {
+    const m = /^(\d+(?:\.\d+)?)([smhd]?)$/.exec(a);
+    if (!m) return null;
+    total += Number(m[1]) * ({ '': 1, s: 1, m: 60, h: 3600, d: 86400 } as const)[m[2] as '' | 's' | 'm' | 'h' | 'd'];
+  }
+  return Number.isFinite(total) && total > 0 ? total : null;
+}
+
+/**
+ * A job whose processes are only sleeping until a set time (a night launcher: `sleep $((T-N)); claude -p …`): the latest
+ * wake-up of a `sleep` among the descendants of `roots` (the sleep's own start + its seconds), if still ahead of `now`
+ * and at most WAIT_MAX_MS away.
+ * Only a tree of shells and sleeps counts: any other process in it (a worker, or a `claude` running `sleep` from a tool)
+ * means work is under way, and that is judged by what it writes, not by its sleep (null).
+ */
+/** A wait further off than this is not a schedule MSG trusts (a `sleep 99999999` would hide a stall for good). */
+export const WAIT_MAX_MS = 24 * 3600_000;
+const WAIT_SHELL = new Set(['bash', 'sh', 'dash', 'zsh']);
+export function scheduledWake(roots: number[], procs: ProcRow[], now: number): number | null {
+  const byPid = new Map(procs.map((p) => [p.pid, p]));
+  const kids = new Map<number, ProcRow[]>();
+  for (const p of procs) kids.set(p.ppid, [...(kids.get(p.ppid) ?? []), p]);
+  const seen = new Set<number>();
+  const stack = [...roots];
+  let wake: number | null = null;
+  while (stack.length) {
+    const pid = stack.pop()!;
+    if (seen.has(pid)) continue;
+    seen.add(pid);
+    const row = byPid.get(pid);
+    const s = row ? sleepSeconds(row.argv) : null;
+    if (s !== null) {
+      if (row!.startMs === null) return null;
+      const at = row!.startMs + s * 1000;
+      if (at > now && at - now <= WAIT_MAX_MS && (wake === null || at > wake)) wake = at;
+      continue;
+    }
+    // a root not in the table, or anything but a waiting shell: not a schedule
+    if (!row || !WAIT_SHELL.has(path.basename(row.argv[0] ?? '').replace(/^-/, ''))) return null;
+    for (const c of kids.get(pid) ?? []) stack.push(c.pid);
+  }
+  return wake;
+}
+
+let bootMsCache: number | null = null;
+/** The live process table (pid, ppid, argv, start time). */
+export async function procTable(): Promise<ProcRow[]> {
+  if (bootMsCache === null) {
+    const m = /^btime\s+(\d+)/m.exec(await fs.readFile('/proc/stat', 'utf8').catch(() => ''));
+    bootMsCache = m ? Number(m[1]) * 1000 : 0;
+  }
+  const names = await fs.readdir('/proc').catch(() => [] as string[]);
+  const rows = await Promise.all(names.filter((n) => /^\d+$/.test(n)).map(async (n): Promise<ProcRow | null> => {
+    try {
+      const stat = await fs.readFile(`/proc/${n}/stat`, 'utf8');
+      const rest = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+      const ticks = Number(rest[19]);
+      const argv = (await fs.readFile(`/proc/${n}/cmdline`, 'utf8').catch(() => '')).split('\0').filter(Boolean);
+      return { pid: Number(n), ppid: Number(rest[1]), argv, startMs: bootMsCache && Number.isFinite(ticks) ? bootMsCache + ticks * 10 : null };
+    } catch { return null; }
+  }));
+  return rows.filter((r): r is ProcRow => r !== null);
+}
+
+/** Folders a worker's own edits never live in (dependencies, git internals, build output, caches). */
+const DEEP_SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'coverage', '.next', '.nuxt', '.vite', '.cache', '.turbo', 'target', '__pycache__', '.venv', 'venv', '.pytest_cache', '.mypy_cache']);
+export const DEEP_MAX_ENTRIES = 6000;
+export const DEEP_MAX_DEPTH = 6;
+
+/**
+ * Newest mtime of any file or folder under `dir` (its subfolders too: a worker that edits `repo/src/x.ts` or `wt/…` is
+ * moving even while run.log, which `claude -p` writes only at the end, is not). Skips DEEP_SKIP and symlinks; stops after
+ * `maxEntries` entries or below `maxDepth`. `complete` = the whole tree was read (false = the bound was hit, so a quiet
+ * answer is not proof of a stall).
+ */
+export async function newestUnder(dir: string, o: { maxEntries?: number; maxDepth?: number; skip?: (name: string, depth: number) => boolean } = {}): Promise<{ ms: number | null; complete: boolean }> {
+  const maxEntries = o.maxEntries ?? DEEP_MAX_ENTRIES, maxDepth = o.maxDepth ?? DEEP_MAX_DEPTH;
+  let best = 0, seen = 0, complete = true;
+  let level: string[] = [dir];
+  for (let depth = 0; level.length && depth <= maxDepth; depth++) {
+    const next: string[] = [];
+    for (const d of level) {
+      let ents: fsSync.Dirent[];
+      // a folder that vanished mid-scan is fine; one that cannot be read leaves the answer unproven
+      try { ents = await fs.readdir(d, { withFileTypes: true }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') complete = false; continue; }
+      for (const e of ents) {
+        if (++seen > maxEntries) return { ms: best || null, complete: false };
+        if (e.isSymbolicLink() || DEEP_SKIP.has(e.name) || o.skip?.(e.name, depth)) continue;
+        const f = path.join(d, e.name);
+        const st = await fs.stat(f).catch((err: NodeJS.ErrnoException) => { if (err.code !== 'ENOENT') complete = false; return null; });
+        if (!st) continue;
+        if (st.mtimeMs > best) best = st.mtimeMs;
+        if (e.isDirectory()) next.push(f);
+      }
+    }
+    if (depth === maxDepth && next.length) complete = false;
+    level = next;
+  }
+  return { ms: best || null, complete };
+}
+
 export interface JobsDeps {
   home: string;
   now?: () => number;
@@ -107,6 +215,10 @@ export interface JobsDeps {
   makeWorktree?: (o: { jobDir: string }) => Promise<JobWorktree | null>;
   /** `~/.msg` (bot activity lines under activity/); default `<home>/.msg`. */
   msgRoot?: string;
+  /** The process table, for a job that only sleeps until a set time (scheduledWake). Default: /proc. */
+  procs?: () => Promise<ProcRow[]>;
+  /** Newest mtime under a job's folder (newestUnder); default: the real tree. */
+  deepMoved?: (dir: string) => Promise<{ ms: number | null; complete: boolean }>;
 }
 
 export interface MsgJobMeta {
@@ -142,7 +254,8 @@ export interface RunLoop { root: string; depth: number; from: string; fix?: numb
 export type RunSource = 'msg' | 'grok' | 'worktree' | 'design' | 'activity';
 
 export type RunRoot = 'jobs' | 'wt' | 'design' | 'act';
-export interface RunPid { pid: number; alive: boolean; source: 'msg' | 'pidfile'; file: string; stoppable: boolean; why: string | null }
+/** `startTime` is /proc start time when seen alive, so a signal sent later can check it is still the same process. */
+export interface RunPid { pid: number; alive: boolean; source: 'msg' | 'pidfile'; file: string; stoppable: boolean; why: string | null; startTime?: string }
 export interface RunItem {
   /** 조언자 호출: advisor.jsonl in the job folder; absent when there is none. */
   advisor?: AdvisorUse;
@@ -185,8 +298,12 @@ export interface RunItem {
   live?: boolean;
   /** A PID alive but not `live`: 'reported' = the report already has its final STATUS, 'quiet' = the log stopped moving. */
   stalled?: 'reported' | 'quiet' | null;
-  /** When run.log / PROGRESS.md last moved (the start, when neither exists). */
+  /** When the worker last moved: run.log, PROGRESS.md, the folder's own files, or (when those are quiet) anything under it. */
   movedAt?: string | null;
+  /** Its processes only sleep until this time (a scheduled launcher): `live`, not stalled — 예약 대기, not 멈춤. */
+  waitUntil?: string;
+  /** Quiet, but the folder was too big to read whole: not proof of a stall (msg-autopilot does not stop it). */
+  quietUnsure?: boolean;
   /** BLOCKED/PARTIAL: the reason after the status word ("BLOCKED: codex limit" → "codex limit"). */
   reason?: string | null;
   /** The report's opening lines (secrets masked), or an activity line's detail. */
@@ -487,7 +604,16 @@ export function createJobs(deps: JobsDeps) {
   }
 
   /** Not the worker's own output: the brief, setup, pid files, the report and leftover dev/preview server logs. */
-  const WORK_SKIP_RE = /^(?:BRIEF[\w-]*\.md|REPORT\.md|account\.txt|msg-job\.json|pid\.txt|[\w.-]+\.pid|(?:dev|preview|backend|server|vite)[\w.-]*\.log)$|^\./;
+  const WORK_SKIP_RE = /^(?:BRIEF[\w-]*\.md|REPORT\.md|STALLED(?:\.resolved[\w-]*)?\.md|account\.txt|msg-job\.json|pid\.txt|[\w.-]+\.pid|(?:dev|preview|backend|server|vite)[\w.-]*\.log)$|^\./;
+  /** Deeper down only dev/preview server logs are not the worker's (a leftover server writes them on its own). */
+  const DEEP_LOG_RE = /^(?:dev|preview|backend|server|vite)[\w.-]*\.log$/;
+  const deepMoved = deps.deepMoved ?? ((dir: string) => newestUnder(dir, { skip: (n, depth) => (depth === 0 ? WORK_SKIP_RE.test(n) : DEEP_LOG_RE.test(n)) }));
+  /** One process-table read shared by every run of one list (5 s). */
+  let procMemo: { at: number; rows: Promise<ProcRow[]> } | null = null;
+  const procRows = (): Promise<ProcRow[]> => {
+    if (!procMemo || Date.now() - procMemo.at > 5_000) procMemo = { at: Date.now(), rows: (deps.procs ?? procTable)().catch(() => []) };
+    return procMemo.rows;
+  };
 
   const inside = (p: string | null, dir: string) => !!p && (p === dir || p.startsWith(dir + path.sep));
 
@@ -506,7 +632,7 @@ export function createJobs(deps: JobsDeps) {
       let why = judge(info);
       // A recycled PID is somebody else's process now.
       if (!why && meta.procStart && info!.startTime !== meta.procStart) why = 'PID 가 재사용됨 (다른 프로세스)';
-      out.push({ pid: meta.pid, alive: !!info?.alive, source: 'msg', file: 'msg-job.json', stoppable: !why, why });
+      out.push({ pid: meta.pid, alive: !!info?.alive, source: 'msg', file: 'msg-job.json', stoppable: !why, why, ...(info?.alive ? { startTime: info.startTime } : {}) });
     }
     for (const { pid, file } of await pidFiles(dir)) {
       if (seen.has(pid)) continue;
@@ -514,7 +640,7 @@ export function createJobs(deps: JobsDeps) {
       const info = await proc(pid);
       let why = judge(info);
       if (!why && !inside(info!.cwd, dir) && !info!.cmdline.includes(dir) && !(meta && inside(info!.cwd, meta.cwd))) why = '이 작업의 프로세스인지 확인할 수 없음';
-      out.push({ pid, alive: !!info?.alive, source: 'pidfile', file, stoppable: !why, why });
+      out.push({ pid, alive: !!info?.alive, source: 'pidfile', file, stoppable: !why, why, ...(info?.alive ? { startTime: info.startTime } : {}) });
     }
     return out;
   }
@@ -564,11 +690,28 @@ export function createJobs(deps: JobsDeps) {
     }
     const startMs = meta ? Date.parse(meta.startedAt) : briefM ?? dirM;
     // No final STATUS yet and the log (or PROGRESS.md) still moving: a worker without a pid file is still on it.
-    const moved = Math.max(logM ?? 0, progM ?? 0, workM ?? 0);
+    let moved = Math.max(logM ?? 0, progM ?? 0, workM ?? 0);
     // A report left from an earlier run is not this run's last word (a hub rerun starts after it).
     const reported = (st.kind === 'done' || st.kind === 'blocked' || st.kind === 'partial') && !(meta && (reportM ?? 0) < (startMs ?? 0));
+    // Alive, no report, and the folder's own files quiet: look deeper before calling it stalled — the worker may be
+    // editing repo/ or wt/ (claude -p writes run.log only at the end; 2026-11-23 msg-usage-tokens read 「1시간째 그대로」
+    // while it wrote code every few minutes), or only sleeping until a set time (soh-night-1124: `sleep` to 02:30).
+    let waitUntil: number | null = null;
+    let deepComplete = true;
+    if (alive && !reported && now() - (moved || startMs || 0) >= RUN_FRESH_MS) {
+      const deep = await deepMoved(dir).catch(() => ({ ms: null, complete: false }));
+      const deepCwd = meta && !inside(meta.cwd, dir) && meta.cwd !== home && !isMainCheckout(meta.cwd, home)
+        ? await deepMoved(meta.cwd).catch(() => ({ ms: null, complete: false })) : { ms: null, complete: true };
+      deepComplete = deep.complete && deepCwd.complete;
+      // a mtime ahead of the clock is somebody's touch, not work
+      moved = Math.max(moved, ...[deep.ms, deepCwd.ms].map((x) => (x && x <= now() + 60_000 ? x : 0)));
+      if (now() - (moved || startMs || 0) >= RUN_FRESH_MS) {
+        const roots = pids.filter((p) => p.alive).map((p) => p.pid);
+        waitUntil = scheduledWake(roots, await procRows(), now());
+      }
+    }
     const movedMs = moved || startMs || 0;
-    const live = alive && !reported && movedMs > 0 && now() - movedMs < RUN_FRESH_MS;
+    const live = alive && !reported && ((movedMs > 0 && now() - movedMs < RUN_FRESH_MS) || waitUntil !== null);
     const stalled = alive && !live ? (reported ? 'reported' as const : 'quiet' as const) : null;
     const working = live || (st.kind === 'none' && moved > 0 && now() - moved < WORKING_FRESH_MS);
     const endMs = working ? null : (reportM ?? logM ?? null);
@@ -584,6 +727,8 @@ export function createJobs(deps: JobsDeps) {
       cwd: meta ? tilde(home, meta.cwd) : null,
       updatedAt: new Date(updated || now()).toISOString(),
       source, bot: null, working, live, stalled, movedAt: movedMs ? new Date(movedMs).toISOString() : null,
+      ...(waitUntil !== null ? { waitUntil: new Date(waitUntil).toISOString() } : {}),
+      ...(stalled === 'quiet' && !deepComplete ? { quietUnsure: true } : {}),
       reason: st.kind === 'blocked' || st.kind === 'partial' ? (() => { const t = statusReason(st.status); return t ? redact(t, secrets) : null; })() : null,
       summary: report ? (() => { const t = reportSummary(report); return t ? redact(t, secrets) : null; })() : null,
       loop: meta?.loop ?? null,
