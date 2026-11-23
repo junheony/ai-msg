@@ -70,6 +70,17 @@ export function draftLabel(text: string): string {
   return `${lang}${letter ? '답장 ' : ''}초안`;
 }
 
+const PROSE_ITEM = /^\s*(?:\d{1,3}[.)]|[-•*·])\s/;
+/** R4 P2: a paragraph's numbered or bulleted lines each start their own block (6px apart in the card); other lines stay with the one above. */
+export function proseItems(para: string): string[] {
+  const out: string[] = [];
+  for (const line of para.split('\n')) {
+    if (out.length === 0 || PROSE_ITEM.test(line)) out.push(line);
+    else out[out.length - 1] += `\n${line}`;
+  }
+  return out;
+}
+
 /**
  * Fenced code. R3 (2026-11-23): a fence with no language is prose — a draft to send, a quote — so it reads as text: the
  * chat's own font, lines that wrap, R4: one quiet card with a label and 복사 on its top line. Real code keeps mono, its language,
@@ -92,7 +103,7 @@ function CodeBlock({ children }: { children?: ReactNode }) {
           <CopyButton text={text} label={`${draftLabel(text)} 복사`} className="code-copy prose-copy" compact />
         </div>
         {/* paragraphs at blank lines (a pre's empty line was a 25px hole); each keeps its own line breaks */}
-        <div className="prose-text">{text.split(/\n[ \t]*\n+/).map((para, i) => <p key={i}>{para}</p>)}</div>
+        <div className="prose-text">{text.split(/\n[ \t]*\n+/).map((para, i) => <p key={i} {...(PROSE_ITEM.test(para) ? { className: 'prose-item' } : {})}>{proseItems(para).map((line, j, all) => <span key={j} className="prose-line">{line}{j < all.length - 1 && <span className="prose-nl" hidden>{'\n'}</span>}</span>)}</p>)}</div>
       </div>
     );
   }

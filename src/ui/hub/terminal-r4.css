@@ -324,3 +324,63 @@
 :root:root .app .chat .chat-body { mask-image: linear-gradient(to bottom, transparent, black 12px); }
 /* 390: the list's last row scrolls clear of the tab bar */
 @media (max-width: 720px) { :root:root .app .sidebar-wrap.drawer .sidebar { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); } }
+
+/* ───────── R4 P2 (2026-11-23, ~/jobs/msg-terminal-r4p2-20261123/BRIEF.md): the designer's five P2s ───────── */
+/* 1 · a new session: one greeting line 20/600, the composer, three 36px suggestion chips — nothing else
+   (the session list beside it already holds the recent sessions; the cards repeated it) */
+:root:root .app[data-terminal] .newchat { padding: 24px 16px; }
+:root:root .app[data-terminal] .newchat-inner { max-width: 760px; margin-block: auto; gap: 16px; }
+:root:root .app[data-terminal] .newchat .newchat-greeting {
+  justify-content: center; min-width: 0; gap: 10px; font-family: var(--font); font-size: calc(20px * var(--r4-s)); font-weight: 600; line-height: 1.4; letter-spacing: -.01em; color: var(--r4-strong);
+}
+:root:root .app[data-terminal] .newchat .newchat-greeting .engine-mark { flex: none; }
+.newchat-greeting-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root:root .app[data-terminal] .newchat :is(.newchat-invitation, .newchat-recent) { display: none; }
+:root:root .app[data-terminal] .newchat .newchat-quick { justify-content: center; gap: 8px; }
+:root:root .app[data-terminal] .newchat .newchat-quick-btn {
+  position: relative; height: 36px; min-height: 36px; padding: 0 14px; border: 1px solid var(--r4-line); border-radius: 999px; background: transparent; box-shadow: none;
+  color: var(--r4-text); font-size: calc(14px * var(--r4-s)); font-weight: 500; line-height: 1;
+}
+:root:root .app[data-terminal] .newchat .newchat-quick-btn:hover { background: var(--r4-line); color: var(--r4-strong); }
+/* touch: the chip stays 36 to the eye, its hit area 44 */
+@media (pointer: coarse) { :root:root .app[data-terminal] .newchat .newchat-quick-btn::after { content: ""; position: absolute; inset: -4px 0; } }
+
+/* 2 · the draft card reads like the answer, not denser: 15/1.6, paragraphs 8 apart, numbered items 6
+:root:root .app .chat .code-block.prose-block > .prose-text { font-size: calc(15px * var(--r4-s)); line-height: 1.6; }
+   (R4 had 12 here, but the answer's own `margin-block: 0` outranked it, so the card's paragraphs sat 0 apart) */
+:root:root .app .chat .msg .code-block.prose-block > .prose-text > p { margin: 0; }
+:root:root .app .chat .msg .code-block.prose-block > .prose-text > p + p { margin-top: 8px; }
+:root:root .app .chat .msg .code-block.prose-block > .prose-text > p.prose-item + p.prose-item { margin-top: 6px; }
+.app .chat .prose-block .prose-line { display: block; }
+.app .chat .prose-block .prose-line + .prose-line { margin-top: 6px; }
+
+/* 3 · a table: inside the 16px page margin on a phone; when wider than the column it scrolls sideways under a 24px fade */
+@media (max-width: 720px) { :root:root .app .chat .chat-body { padding-left: 16px; padding-right: 16px; } }
+@keyframes r4p2-table-fade { from { --edge-l: 0px; --edge-r: 24px; } 6%, 94% { --edge-l: 24px; --edge-r: 24px; } to { --edge-l: 24px; --edge-r: 0px; } }
+@supports (animation-timeline: scroll()) {
+  :root:root .app .chat .markdown .md-table {
+    overflow-x: auto; overscroll-behavior-x: contain;
+    -webkit-mask-image: linear-gradient(to right, transparent, black var(--edge-l), black calc(100% - var(--edge-r)), transparent);
+    mask-image: linear-gradient(to right, transparent, black var(--edge-l), black calc(100% - var(--edge-r)), transparent);
+    animation: r4p2-table-fade linear both; animation-timeline: scroll(self inline);
+  }
+}
+
+/* 4 · ↓ never sits on letters: the ground under it fades out the text there (an ellipse of the page colour behind the button) */
+:root:root .app .chat .jump-anchor:has(> .jump-bottom)::before {
+  content: ""; position: absolute; left: 50%; bottom: -18px; width: 168px; height: 76px; transform: translateX(-50%); pointer-events: none;
+  background: radial-gradient(closest-side, var(--bg) 62%, transparent); animation: r4-fade .16s ease-out;
+}
+
+/* 5 · the list: the date leaves the title line for the preview line's right (12px); the title gets the width back */
+:root:root .app .sidebar .session-title { padding-right: 0; }
+:root:root .app .sidebar li.session-item .row-side { top: auto; bottom: 9px; right: 12px; }
+:root:root .app .sidebar li.session-item:has(.row-side) .session-meta { padding-right: 68px; }
+:root:root .app .sidebar li.session-item:has(.row-side .row-status) .session-meta { padding-right: 84px; }
+
+/* a new session's composer on a phone: the folder · engine chip gives way (ellipsis), ↑ stays in the box */
+:root:root .app .newchat .composer-send { flex: 0 1 auto; min-width: 0; }
+:root:root .app .newchat .composer-send > :is(.send, .dictate) { flex: none; }
+:root:root .app .newchat .composer-send > .composer-top, :root:root .app .newchat .composer .session-chip-wrap { min-width: 0; max-width: 100%; }
+:root:root .app .newchat .composer .session-chip { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 720px) { :root:root .app .newchat .composer .session-chip .sc-seg + .sc-seg { display: none; } } /* the folder first; engine · 권한 are in its sheet */
