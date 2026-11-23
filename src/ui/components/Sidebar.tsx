@@ -722,17 +722,19 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
         const line = needsYouLine(attention);
         const next = attention.next;
         const label = next ? `확인할 세션 ${attention.items.length}개 (${line}). 다음: ${sessionName(next.title)}` : `확인할 세션 ${attention.items.length}개 (${line}). 지금 열린 세션이에요`;
+        // The shortcut is in the tooltip only: written on the line it was cut to "Ctrl+Shift+…" at 1440 (R2 P1-1).
+        const keys = attentionKeys ? stripKeys(attentionKeys) : null;
         return (
           <div className="attn-strip" data-testid="attn-strip">
-            <button type="button" className="attn-strip-btn" data-kind={attention.waiting > 0 ? 'waiting' : 'done'} aria-label={label} title={label}
+            <button type="button" className="attn-strip-btn" data-kind={attention.waiting > 0 ? 'waiting' : 'done'} aria-label={label} title={keys && next ? `${label} (${keys})` : label}
               aria-keyshortcuts={attentionKeys ? (/^⌘/.test(attentionKeys) ? 'Meta+Shift+Period' : 'Control+Shift+Period') : undefined}
               disabled={!next} onClick={() => { if (next) open(next.sessionId, next.cwd, next.title); }}>
               <span className="attn-strip-line">
                 {attention.waiting > 0 && <span className="attn-strip-part waiting">승인 대기 <b>{attention.waiting}</b></span>}
                 {attention.waiting > 0 && attention.done > 0 && <span className="attn-strip-sep" aria-hidden="true">·</span>}
-                {attention.done > 0 && <span className="attn-strip-part">끝남 <b>{attention.done}</b></span>}
+                {attention.done > 0 && <span className="attn-strip-part done">끝남 <b>{attention.done}</b></span>}
               </span>
-              {next && <span className="attn-strip-go">다음{attentionKeys && <kbd>{attentionKeys}</kbd>}</span>}
+              {next && <span className="attn-strip-go">다음</span>}
             </button>
           </div>
         );
@@ -818,6 +820,11 @@ function useRailFoot(): { el: HTMLElement | null; phone: boolean } {
     return () => mq?.removeEventListener?.('change', sync);
   }, []);
   return at;
+}
+
+/** The strip's shortcut as its tooltip says it: ⌘⇧. on a Mac, Ctrl⇧. elsewhere (help's "Ctrl+Shift+." is too long). */
+export function stripKeys(keys: string): string {
+  return keys.startsWith('⌘') ? keys : keys.replace(/^Ctrl\+/, 'Ctrl').replace(/Shift\+/g, '⇧');
 }
 
 /**

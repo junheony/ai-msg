@@ -30,6 +30,8 @@ describe('Sidebar 확인할 세션 strip', () => {
     expect(strip.textContent).toContain('끝남 2');
     expect(marks.filter((c) => c === 'row-status waiting')).toHaveLength(1);
     expect(marks.filter((c) => c === 'row-status unread')).toHaveLength(2);
+    // R2 P1-2: each count carries its kind's dot (amber 승인 대기, blue 끝남 — terminalHerdrR2.test checks the colours).
+    expect([...strip.querySelectorAll('.attn-strip-part')].map((p) => p.className)).toEqual(['attn-strip-part waiting', 'attn-strip-part done']);
     // The strip is one line, shown once: no second list of the same sessions.
     expect(document.querySelectorAll('.attn-strip')).toHaveLength(1);
     expect(strip.querySelectorAll('li')).toHaveLength(0);
@@ -40,7 +42,10 @@ describe('Sidebar 확인할 세션 strip', () => {
     view(null, onOpen);
     const btn = screen.getByRole('button', { name: /확인할 세션 3개/ });
     expect(btn.getAttribute('aria-label')).toBe('확인할 세션 3개 (승인 대기 1 · 끝남 2). 다음: zero');
-    expect(btn.textContent).toContain('⌘⇧.');
+    // R2 P1-1: the shortcut is the tooltip's, not written on the line (it was cut to "Ctrl+Shift+…" at 1440).
+    expect(btn.textContent).not.toContain('⌘');
+    expect(btn.querySelector('kbd')).toBeNull();
+    expect(btn.getAttribute('title')).toBe('확인할 세션 3개 (승인 대기 1 · 끝남 2). 다음: zero (⌘⇧.)');
     fireEvent.click(btn);
     expect(onOpen).toHaveBeenCalledWith('s0', '/w', 'zero');
   });

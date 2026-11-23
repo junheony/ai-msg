@@ -157,7 +157,8 @@ export function SessionChipHead({ title, sessionKey, engine, model, cwd, slot, p
   const items = built.map((g, i) => <Fragment key={i}>{i > 0 && <div className="menu-sep" role="separator" />}{g}</Fragment>);
   const label = <>
     {/* The head is the session's name only: engine and model are said once, on the composer's chip (tooltip keeps them). */}
-    <span className="head-chip-title" title={[engineName, modelName].filter(Boolean).join(' · ') || undefined}>{title}</span>
+    {/* The head is cut at 760 (R2): its tooltip is the whole title first, then engine · model. */}
+    <span className="head-chip-title" title={[title, [engineName, modelName].filter(Boolean).join(' · ')].filter(Boolean).join('\n') || undefined}>{title}</span>
     {hasMenu && <span className="caret" aria-hidden="true">⌄</span>}
   </>;
 

@@ -445,7 +445,10 @@ details[open] > summary > .tool-caret { transform: rotate(90deg); }
 @keyframes skeleton-pulse { 50% { opacity: .45; } }
 /* Cached transcript shown while the fresh history is on its way: a quiet line instead of the skeleton. */
 .chat-refreshing { text-align: center; font-size: var(--fs-xs); color: var(--muted); padding: 6px 0; animation: skeleton-pulse 1.4s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .chat-loading .skeleton-line { animation: none; } }
+/* A history that comes within 300ms never flashes the skeleton: it fades in only after that (R2, terminal -next). */
+.chat-loading { animation: chat-loading-in .15s ease-out .3s both; }
+@keyframes chat-loading-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .chat-loading .skeleton-line { animation: none; } .chat-loading { animation-duration: 0s; } }
 .composer textarea { display: block; width: 100%; min-height: 46px; max-height: 40vh; padding: 12px 14px 4px; border: 0; background: transparent; resize: none; outline: none; line-height: var(--lh-normal); font-size: var(--fs-base); }
 .composer textarea::placeholder { color: var(--faint); }
 .composer textarea:placeholder-shown { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -519,8 +522,11 @@ details[open] > summary > .tool-caret { transform: rotate(90deg); }
 .permission-actions { align-items: center; justify-content: flex-end; }
 .permission-actions .btn { max-width: 100%; min-width: 0; flex: 0 1 auto; }
 .permission-actions .btn.session-allow { overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 30px; }
-.permission-session-rule { margin-top: 6px; font-size: var(--fs-xs); overflow-wrap: anywhere; }
-.permission-session-rule code { font-family: var(--mono); font-size: var(--fs-2xs); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+/* The ask in one readable line ("$ npm test"); a long command wraps inside, never widens the card. Raw input: 자세히. */
+.permission-cmd { display: block; margin: 8px 0 0; padding: 8px 12px; max-height: 9.5em; overflow: auto; border-radius: 8px; background: var(--code-bg); color: var(--fg-strong); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.permission-cmd + .permission-raw { margin: 6px 0 0; }
+/* After 이 세션 동안 허용: what it means, once (the rule itself is the button's tooltip). */
+.permission-session-note { margin-top: 6px; font-size: var(--fs-xs); color: var(--muted); text-align: right; }
 .question-options .option { max-width: 100%; min-width: 0; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .question-free { max-width: 100%; box-sizing: border-box; }
 @media (max-width: 720px) {
