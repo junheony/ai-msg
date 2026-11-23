@@ -3,6 +3,7 @@ import type { HubStatus } from '../../shared/hub-types';
 import { CheckMarkIcon, ChevronDownIcon, HubIcon } from './HubIcons';
 import { digitFor, modeDef, modeName, shownModes, type HubModeKey } from './modes';
 import { tr, useLocale } from '../locale';
+import { railDotModes } from './HubRail';
 import { hhmmss } from './time';
 
 /** The top-left mode title: a button showing the current mode, a dropdown listing all ten with ⌘1–9·0 hints (the rail is the other way). */
@@ -74,7 +75,8 @@ export function ModeSwitcher({ mode, onChange, mac, phone, onOpenChange }: { mod
 /** 정상 / 주의 / 장애 counts and the last sync time, for the header (desktop) while the hub is showing. */
 export function HubSummary({ status, fetchedAt, error, pushOn }: { status: HubStatus | null; fetchedAt: number | null; error: string | null; pushOn?: boolean }) {
   const n = { ok: 0, warn: 0, down: 0 };
-  for (const m of status?.modes ?? []) { if (m.state === 'ok') n.ok++; else if (m.state === 'warn') n.warn++; else if (m.state === 'down') n.down++; }
+  // the rail's dots and this line count one set (R4: a mode on hold or off the rail counted here, not there)
+  for (const m of railDotModes(status)) { if (m.state === 'ok') n.ok++; else if (m.state === 'warn') n.warn++; else if (m.state === 'down') n.down++; }
   // R2 (2026-11-22): one pill — the worst state's dot, then only the counts that are not zero; all fine reads 모두 정상
   const tone = !status ? 'unknown' : n.down ? 'bad' : n.warn ? 'warn' : 'ok';
   const parts = [n.ok && `정상 ${n.ok}`, n.warn && `주의 ${n.warn}`, n.down && `장애 ${n.down}`].filter(Boolean);

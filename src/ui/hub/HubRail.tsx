@@ -25,6 +25,16 @@ export function markRailEdges(el: HTMLElement): void {
  * the state word in its accessible name. From 1280px (CSS) it widens into a labelled sidebar, and the group headings
  * below show: the order is the ⌘n order, so each group is a contiguous run of it.
  */
+/** The status entry behind a rail tab's dot: none for the tabs without one, or for a mode on hold (보류 reads dim, no dot). */
+function dotModeOf(id: HubModeKey, status: HubStatus | null) {
+  return id === 'home' || id === 'research' || id === 'design' || id === 'products' ? null : status?.modes.find((x) => x.id === id) ?? null;
+}
+
+/** 터미널 R4 (2026-11-23): the modes whose dot the rail shows — the header's 정상 / 주의 / 장애 counts this same set. */
+export function railDotModes(status: HubStatus | null, only?: readonly string[]): HubStatus['modes'] {
+  return shownModes().filter((m) => !only || only.includes(m.id)).map((m) => dotModeOf(m.id, status)).filter((x): x is NonNullable<typeof x> => !!x && !x.paused);
+}
+
 const GROUP: Partial<Record<HubModeKey, string>> = { home: '작업 공간', nexus: '운영과 제작', research: '읽을거리' };
 
 /** R4 (2026-11-23): under 1600px the terminal's rail is 64px of icons; this toggle (kept per browser) widens it. */
@@ -69,7 +79,7 @@ export function HubRail({ mode, status, onChange, mac, only }: { mode: HubModeKe
       {shownModes().map((m, i) => {
         if (only && !only.includes(m.id)) return null;
         const on = m.id === mode;
-        const sm = m.id === 'home' || m.id === 'research' || m.id === 'design' || m.id === 'products' ? null : status?.modes.find((x) => x.id === m.id) ?? null;
+        const sm = dotModeOf(m.id, status);
         const st = sm?.state ?? null;
         // a mode the owner put on hold (보류) reads dim, no state dot (owner, 2026-11-11)
         const held = !!sm?.paused;

@@ -253,8 +253,8 @@
 
 /* ── 390: the phone keeps its layout; the bubble may take 80%, the composer row stays one line ── */
 @media (max-width: 720px) {
-  :root:root .app .chat .msg.user { max-width: 82%; }
-  :root:root .app .chat .chat-body > .msg.user { max-width: 82%; margin-right: 0; }
+  :root:root .app .chat .msg.user { max-width: 70%; }
+  :root:root .app .chat .chat-body > .msg.user { max-width: 70%; margin-right: 0; }
   :root:root .app .chat .chat-body { gap: 28px; }
   :root:root .app .chat .composer { padding: 10px 8px 6px 14px; }
   /* the empty, unfocused composer is one row: + · text · send (the model and the permission chip come with focus) */
@@ -306,11 +306,13 @@
 /* ↓ 새 메시지 floats in a 32px fade over the composer, not over the words */
 :root:root .app .chat .composer-wrap { position: relative; }
 :root:root .app .chat .composer-wrap::before {
-  content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 32px; max-width: none; pointer-events: none;
-  background: linear-gradient(to bottom, transparent, var(--bg));
+  content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 48px; max-width: none; pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--bg) 55%);
 }
-:root:root .app .chat .jump-bottom { bottom: -4px; }
+:root:root .app .chat .jump-bottom { bottom: 2px; }
 /* send never leaves the box */
 :root:root .app :is(.chat, .newchat) .composer-send, :root:root .app :is(.chat, .newchat) .composer .send { flex: none; }
 :root:root .app :is(.chat, .newchat) .composer-row { min-width: 0; }
 :root:root .app :is(.chat, .newchat) .composer-row > :not(.composer-send) { min-width: 0; }
+/* 390: the open list's dim ground stops at the tab bar — the tabs stay full-strength (ROUND-2 P0: 3.4:1 under the backdrop) */
+@media (max-width: 720px) { :root:root .app .body:has(.sidebar-wrap.drawer.open) > .rail { z-index: 23; } }
