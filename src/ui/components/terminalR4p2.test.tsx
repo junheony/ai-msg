@@ -30,7 +30,7 @@ describe('R4 P2 · draft card', () => {
   });
 
   it('the card is 15/1.6, paragraphs 8 apart, items 6 — on selectors that outrank the answer\'s margin-block: 0', () => {
-    expect(css).toMatch(/\.code-block\.prose-block > \.prose-text \{ font-size: calc\(15px \* var\(--r4-s\)\); line-height: 1\.6; \}/);
+    expect(css).toMatch(/\.code-block\.prose-block > \.prose-text \{ font-size\x3a calc\(15px \* var\(--r4-s\)\); line-height: 1\.6; \}/);
     expect(css).toContain(':root:root .app .chat .msg .code-block.prose-block > .prose-text > p + p { margin-top: 8px; }');
     expect(css).toContain(':root:root .app .chat .msg .code-block.prose-block > .prose-text > p.prose-item + p.prose-item { margin-top: 6px; }');
   });
@@ -44,7 +44,7 @@ describe('R4 P2 · new session', () => {
     expect(container.querySelectorAll('.newchat-quick-btn')).toHaveLength(3);
   });
   it('in the terminal: 20/600 greeting, 36px chips, no invitation line or recent cards (the list beside it has them)', () => {
-    expect(css).toMatch(/\.newchat \.newchat-greeting \{[^}]*font-size: calc\(20px \* var\(--r4-s\)\); font-weight: 600;/);
+    expect(css).toMatch(/\.newchat \.newchat-greeting \{[^}]*font-size\x3a calc\(20px \* var\(--r4-s\)\); font-weight: 600;/);
     expect(css).toMatch(/\.newchat \.newchat-quick-btn \{[^}]*height: 36px; min-height: 36px;/);
     expect(css).toContain('.newchat :is(.newchat-invitation, .newchat-recent) { display: none; }');
   });
