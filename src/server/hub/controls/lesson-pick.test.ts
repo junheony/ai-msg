@@ -127,6 +127,19 @@ describe('stripLessons with an older unmarked section (Codex critic, 2026-11-23)
   });
 });
 
+describe('multi-line lessons (Codex critic 2nd pass, 2026-11-23)', () => {
+  it('a rule or note on several lines is one line in the brief, and the whole marked section comes out again', () => {
+    const s = lessonBriefSection([owner('색 방향 거절', '첫 줄\n1440 스크린샷을 확인한다.'), g('jobs:a', '산출물 없음')], { title: 'x' });
+    expect(s).toContain('- 오너가 거절: 색 방향 거절 — 첫 줄 1440 스크린샷을 확인한다.');
+    const out = stripLessons(`# 일\n본문\n\n${s}\n\n## 끝\n남김`);
+    expect(out).not.toContain('스크린샷');
+    expect(out).toContain('## 끝\n남김');
+    // an older brief whose marked section already holds a broken line: removed up to the marker
+    const old = '## 지난 거절·되돌림·채점 지적 (이 작업과 관련된 것, 자동 포함)\n설명\n- 오너 메모: 첫 줄\n1440 스크린샷을 확인한다.\n- 채점 지적: y\n<!-- msg-lessons:  -->';
+    expect(stripLessons(`본문\n\n${old}\n\n## 끝`)).toBe('본문\n\n## 끝');
+  });
+});
+
 describe('repeatStats', () => {
   it('counts each (run, family) once, and a repeat is a family an earlier run had', () => {
     const s = repeatStats([g('jobs:a', END), g('jobs:a', END), g('jobs:b', END), g('jobs:c', '남긴 프로세스 누락'), g('jobs:d', END), owner('x')]);

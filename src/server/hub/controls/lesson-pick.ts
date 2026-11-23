@@ -119,25 +119,34 @@ export function pickLessons(lessons: Lesson[], ctx: LessonContext, o: { maxRelat
 export const warnedFamilies = (brief: string): string[] => ([...brief.matchAll(/<!-- msg-lessons: ([^>]*) -->/g)].at(-1)?.[1] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
 /**
- * A brief without the lesson sections an earlier launch put in it (a fix quotes its run's brief, then adds today's lessons),
- * the older unmarked `(자동 포함)` one too. A section is its heading, the one line under it, its `- ` items and blank lines;
- * any other line ends it, so the brief's own text after a section (an unmarked one included) stays.
+ * A brief without the lesson sections an earlier launch put in it (a fix quotes its run's brief, then adds today's lessons).
+ * A marked section (today's headings) goes up to its marker, whatever its lines hold. The older unmarked
+ * `(자동 포함)` one has no end mark: it is its heading, the one line under it, its `- ` items and blank lines, and any other
+ * line ends it, so the brief's own text after it stays.
  */
 export const stripLessons = (brief: string): string => {
+  const lines = brief.split('\n');
   const out: string[] = [];
-  let inSec = false; let head = false;
-  for (const line of brief.split('\n')) {
-    if (/^## (?:같은 실수 반복 — 금지|지난 거절·되돌림·채점 지적) \(/.test(line)) { inSec = true; head = true; continue; }
-    if (/^<!-- msg-lessons: [^>]*-->\s*$/.test(line)) { inSec = false; continue; }
-    if (inSec) {
-      if (head && line.trim() && !line.startsWith('## ')) { head = false; if (!line.startsWith('- ')) continue; }
-      if (!line.trim() || line.startsWith('- ')) continue;
-      inSec = false;
+  const isMarker = (l: string) => /^<!-- msg-lessons: [^>]*-->\s*$/.test(l);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (isMarker(line)) continue;
+    const marked = /^## (?:같은 실수 반복 — 금지 \(자동 포함\)|지난 거절·되돌림·채점 지적 \(이 작업과 관련된 것, 자동 포함\))/.test(line);
+    const end = marked ? lines.findIndex((l, j) => j > i && isMarker(l)) : -1;
+    if (end > i) { i = end; continue; }
+    if (marked || line.startsWith('## 지난 거절·되돌림·채점 지적 (자동 포함)')) {
+      let j = i + 1;
+      if (j < lines.length && lines[j]!.trim() && !lines[j]!.startsWith('## ') && !lines[j]!.startsWith('- ')) j++;
+      while (j < lines.length && (!lines[j]!.trim() || lines[j]!.startsWith('- '))) j++;
+      i = j - 1; continue;
     }
     out.push(line);
   }
   return out.join('\n').replace(/\n{3,}/g, '\n\n');
 };
+
+// a lesson is one line in a brief: a rule or note written on several lines is joined (stripLessons relies on it too)
+const oneLine = (t: string) => t.replace(/\s*\n\s*/g, ' ');
 
 /** The brief section for one job; '' when nothing applies. */
 export function lessonBriefSection(lessons: Lesson[], ctx: LessonContext): string {
@@ -149,11 +158,11 @@ export function lessonBriefSection(lessons: Lesson[], ctx: LessonContext): strin
   const out: string[] = [];
   if (p.banned.length) {
     out.push('## 같은 실수 반복 — 금지 (자동 포함)', '아래는 다른 작업들이 이미 여러 번 같은 이유로 돌려받은 것이다. 이번 REPORT 에서 한 번 더 나오면 바로 돌려보낸다.');
-    out.push(...p.banned.map((b) => `- 금지: ${b.label} (${b.runs}개 작업에서 반복) → ${b.rule}`.slice(0, 420)));
+    out.push(...p.banned.map((b) => oneLine(`- 금지: ${b.label} (${b.runs}개 작업에서 반복) → ${b.rule}`).slice(0, 420)));
   }
   if (p.related.length || p.owner.length) {
     out.push(...(out.length ? [''] : []), '## 지난 거절·되돌림·채점 지적 (이 작업과 관련된 것, 자동 포함)', '같은 방향을 다시 제안하지 말고, 같은 지적을 다시 받지 않게 한다. 피할 수 없으면 왜 다른지 REPORT 에 적는다.');
-    out.push(...[...p.owner, ...p.related].map((l) => `- ${word[l.kind]}: ${l.rule ?? l.title}${l.kind !== 'graded' && l.note ? ` — ${l.note}` : ''}`.slice(0, 300)));
+    out.push(...[...p.owner, ...p.related].map((l) => oneLine(`- ${word[l.kind]}: ${l.rule ?? l.title}${l.kind !== 'graded' && l.note ? ` — ${l.note}` : ''}`).slice(0, 300)));
   }
   out.push(`<!-- msg-lessons: ${p.banned.map((b) => b.id).join(',')} -->`);
   return out.join('\n');
