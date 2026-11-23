@@ -648,8 +648,11 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     // The avatar (settings/account): bottom left of the list, or of the rail (above). 새 세션 lives in the head's + menu (and ⌘N).
       <div className="sidebar-foot">
         <span className="foot-menu-wrap">
-          <button type="button" className="sidebar-avatar" aria-haspopup="menu" aria-expanded={footOpen} aria-label="설정 및 계정" title="설정 및 계정" onClick={() => setFootOpen((o) => !o)}>
-            {avatar ?? 'D'}
+          {/* R4: one line — avatar · name · settings mark; the whole line opens the menu (a phone's head shows the avatar only) */}
+          <button type="button" className="sidebar-avatar-row" aria-haspopup="menu" aria-expanded={footOpen} aria-label="설정 및 계정" title="설정 및 계정" onClick={() => setFootOpen((o) => !o)}>
+            <span className="sidebar-avatar" aria-hidden="true">{avatar ?? 'D'}</span>
+            <span className="sidebar-foot-name">{avatarTitle || '설정'}</span>
+            <GearIcon />
           </button>
           {footOpen && (
             <MenuList className="session-menu foot-menu" label="설정 및 계정" onClose={() => setFootOpen(false)}>
@@ -774,12 +777,15 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
   );
 }
 
+const GearIcon = () => <svg className="sidebar-foot-gear" width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2" /><path d="M8 1.8v1.6M8 12.6v1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M1.8 8h1.6M12.6 8h1.6M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1" /></svg>;
+
 /** The rail's foot slot while the rail is a side column (721px and up), else null. */
 function useRailFoot(): { el: HTMLElement | null; phone: boolean } {
   const [at, setAt] = useState<{ el: HTMLElement | null; phone: boolean }>({ el: null, phone: false });
   useEffect(() => {
     const mq = typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 721px)') : null;
-    const sync = () => setAt(mq?.matches ? { el: document.querySelector<HTMLElement>('[data-rail-foot]'), phone: false } : { el: null, phone: !!mq });
+    // R4: a desktop keeps the avatar row at the list's bottom (the rail is a 64px column; its foot cut the name)
+    const sync = () => setAt(mq?.matches ? { el: null, phone: false } : { el: null, phone: !!mq });
     sync();
     mq?.addEventListener?.('change', sync);
     return () => mq?.removeEventListener?.('change', sync);

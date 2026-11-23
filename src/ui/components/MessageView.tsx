@@ -26,6 +26,8 @@ import { ToolCalls } from './ToolCallView';
 import { REPLY_STATUS_KO, answerStatus, isFillerText, leftoverProcesses, replyStatus, type AssistantItem, type ReplyRun, type ReplyStatus } from '../terminalPresentation';
 import { TurnBadge, isAbortError, isFailedTurn, isStoppedTurn } from './TurnBadge';
 import { metaTime, timeLabel } from '../dateGroups';
+import { EngineMark } from './EngineMark';
+import type { EngineKind } from '../../shared/models';
 
 const sameRun = (a: ReplyRun | undefined, b: ReplyRun | undefined) => a === b || (!!a && !!b && a.lead === b.lead && a.end === b.end
   && a.at === b.at && a.model === b.model && a.status === b.status && a.ms === b.ms && a.live === b.live);
@@ -56,6 +58,19 @@ function saveCode(text: string, lang: string) {
 export const isProseFence = (lang: string) => /^(?:|text|txt|plain|plaintext)$/i.test(lang);
 
 /**
+ * The draft card's label (R4): the draft's language, and 답장 when it opens like a letter — "Hi Tim," · "Thanks for…" ·
+ * "Tim, 두 개 다…" → 영어 답장 초안 / 한국어 답장 초안; otherwise 영어 초안 / 한국어 초안 / 초안.
+ */
+export function draftLabel(text: string): string {
+  const hangul = (text.match(/[가-힣]/g) ?? []).length;
+  const latin = (text.match(/[A-Za-z]/g) ?? []).length;
+  const lang = hangul > 0 && hangul >= latin * 0.3 ? '한국어 ' : latin > 0 ? '영어 ' : '';
+  const head = text.trimStart();
+  const letter = /^(?:hi|hello|hey|dear|thanks|thank you|안녕하세요|감사)/i.test(head) || /^[^\s,.:]{1,24},\s/.test(head);
+  return `${lang}${letter ? '답장 ' : ''}초안`;
+}
+
+/**
  * Fenced code. R3 (2026-11-23): a fence with no language is prose — a draft to send, a quote — so it reads as text: the
  * chat's own font, lines that wrap, a blue rule on its left and one copy button. Real code keeps mono, its language,
  * 줄바꿈 · 저장 · copy, and scrolls sideways under an edge fade.
@@ -71,9 +86,13 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   if (isProseFence(lang)) {
     return (
       <div className="code-block prose-block" data-testid="prose-block">
+        {/* R4: a draft to send is the one card in an answer — its label, and 복사 on the label's line */}
+        <div className="prose-head">
+          <span className="prose-label">{draftLabel(text)}</span>
+          <CopyButton text={text} label={`${draftLabel(text)} 복사`} className="code-copy prose-copy" compact />
+        </div>
         {/* paragraphs at blank lines (a pre's empty line was a 25px hole); each keeps its own line breaks */}
         <div className="prose-text">{text.split(/\n[ \t]*\n+/).map((para, i) => <p key={i}>{para}</p>)}</div>
-        <CopyButton text={text} label="복사" className="code-copy prose-copy" compact />
       </div>
     );
   }
@@ -401,15 +420,27 @@ function AttachmentTiles({ files }: { files: SentFile[] }) {
  * onEdit: put a sent message back in the composer; onRetry: re-send the last prompt (only given while idle).
  */
 /** Who answers in this pane: the session's avatar and name on the head of each reply run. */
-export type ReplyIdentity = { sessionKey: string | null; title: string; cwd?: string };
+export type ReplyIdentity = { sessionKey: string | null; title: string; cwd?: string; /** The session's engine: the mark while a reply has no model yet (writing). */ engine?: EngineKind };
 export const ReplyIdentityContext = createContext<ReplyIdentity | null>(null);
+
+/** The engine behind a reply's model id (claude-fable-5-1 · gpt-6-sol · gemini-2.5-pro · grok-4 · a short choice). */
+export function modelEngineOf(model: string): EngineKind {
+  const m = model.toLowerCase();
+  return /gpt|codex|^o\d/.test(m) ? 'codex' : m.includes('gemini') ? 'gemini' : m.includes('grok') ? 'grok' : m.includes('hermes') ? 'hermes' : 'claude';
+}
+const ENGINE_NAME_SHORT: Record<EngineKind, string> = { claude: 'Claude', codex: 'GPT', gemini: 'Gemini', grok: 'Grok', hermes: 'Hermes' };
 
 function ReplyHead({ run }: { run: ReplyRun }) {
   const who = useContext(ReplyIdentityContext);
   const title = who?.title || '에이전트';
-  // One meta line over the answer: "MSG · Opus 5.5 · 어제 03:20", the state as a dot at its end.
+  // R4: who answers — the engine's 24px round mark and its name, 13/600; "Fable 5.1 · 11월 10일 02:26" shows on hover.
+  const engine = run.model ? modelEngineOf(run.model) : (who?.engine ?? null);
   return (
     <div className="reply-head" data-testid="reply-head">
+      <span className="reply-who">
+        <span className="reply-avatar" aria-hidden="true">{engine ? <EngineMark engine={engine} decorative /> : null}</span>
+        <span className="reply-engine">{engine ? ENGINE_NAME_SHORT[engine] : title}</span>
+      </span>
       <span className="reply-meta">
         <span className="reply-name">{title}</span>
         {run.model && <span className="reply-model" title={run.model}>{modelLabelOf(run.model)}</span>}
@@ -815,7 +846,8 @@ export const MessageView = memo(function MessageView({ item, cwd, last = false, 
       )}
       {split ? split.live && <Answer text={split.live} statusOverride={turnStatus} noStatus={!!run} /> : (shownText || (turnStatus && !run)) && <Answer text={shownText} statusOverride={turnStatus} noStatus={!!run} />}
       {choices && !item.streaming && <ChoiceCards choices={choices} onPick={reply} />}
-      {item.streaming && (!split || !!split.live) && <span className="cursor" aria-label="응답 작성 중" />}
+      {/* R4: three dots, a 600ms loop, while the answer is being written */}
+      {item.streaming && (!split || !!split.live) && <span className="cursor typing-dots" role="status" aria-label="응답 작성 중"><i /><i /><i /></span>}
       {item.error && !(!item.streaming && isAbortError(item.error, !!item.interrupted)) && <div className="error">오류: {item.error}</div>}
       {(item.badge || item.model || item.toolCalls.length > 0 || steps?.some((step) => step.toolCalls.length > 0) || hasActions) && (
         <div className="turn-foot">

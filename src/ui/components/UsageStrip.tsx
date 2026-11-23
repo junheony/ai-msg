@@ -261,7 +261,7 @@ export function UsageSeatSummary({ s, d, now, login, onLogin }: { s: StripSeg; d
  * The same pill on a phone — the list is the popover, not a second row of every seat. `phone` and `rowSlot` stay on
  * the props so the header call site is unchanged.
  */
-export function UsageStrip({ usage, current, next = null, grok = null, phone = false, open = false, onToggle, now: fixedNow, reauth = [], onReauth, onRefresh }: {
+export function UsageStrip({ usage, current, next = null, grok = null, phone = false, open = false, onToggle, now: fixedNow, reauth = [], onReauth, onRefresh, quietAbove = null }: {
   usage: UsageSnapshot | null; current: Seat | null; next?: RouteNext | null; grok?: GrokStatus | null;
   phone?: boolean;
   rowSlot?: HTMLElement | null;
@@ -271,6 +271,9 @@ export function UsageStrip({ usage, current, next = null, grok = null, phone = f
   reauth?: readonly string[];
   onReauth?: (seat: string) => void;
   onRefresh?: () => void;
+  /** R4 (the terminal's bar): while the best seat has at least this % left the bar says nothing (사용량 has it all);
+   *  below it, one amber chip "Gemini 18% 남음". null = the summary pill as before. */
+  quietAbove?: number | null;
 }) {
   const now = useClock(fixedNow);
   const { active, label } = useAccounts();
@@ -303,6 +306,18 @@ export function UsageStrip({ usage, current, next = null, grok = null, phone = f
   const title = [STRIP_TITLE, ...segs.map((s) => s.note), next ? `다음 턴: ${label(next.account)}${next.asOpus ? ' · Opus' : ''} — ${next.reason}` : ''].filter(Boolean).join('\n');
   const loginSeg = (x: StripSeg) => needsLogin(seats.find((d) => d.seat === x.seat)!);
   const outSays = outSummary(out, loginSeg, phone);
+  if (quietAbove != null && !pop) {
+    const left = sum.bar;
+    if (left !== null && left >= quietAbove) return null;
+    const say = left === null ? `${sum.label} ${sum.value}` : `${sum.label} ${Math.round(left)}% 남음`;
+    return (
+      <div ref={wrapRef} className="usage-strip-wrap" data-summary="">
+        <button type="button" className="usage-low-chip" data-testid="usage-low-chip" aria-label={aria} title={title} data-sheet-return="" onClick={onToggle}>
+          <i className="usage-low-dot" aria-hidden="true" />{say}
+        </button>
+      </div>
+    );
+  }
   return (
     <div ref={wrapRef} className="usage-strip-wrap" data-summary="">
       <button

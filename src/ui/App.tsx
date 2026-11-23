@@ -33,7 +33,7 @@ import { findSession } from './push';
 import { dockedPanes, initialState, openPanes, reducer, sessionsToClose, type Action, type AppState, type UploadedAttachment } from './state';
 import { arrangeFloats, clampFloat, dockSlot, EDGE_PX, FLOAT_MIN_H, FLOAT_MIN_W, floatRectAt, onRail, reorderSlot, SCROLL_STEP, slotX, snapFloat, shownBox, COLLAPSED_H, useTabReorder, type FloatRect } from './paneDrag';
 import { isMacPlatform, isPinMod, isTypingTarget, matchPaneShortcut, matchPinShortcut, matchShortcut, type ShortcutId } from './shortcuts';
-import { useIsPhone } from './useIsPhone';
+import { useIsNarrow, useIsPhone } from './useIsPhone';
 import { HubSummary, ModeSwitcher } from './hub/ModeSwitcher';
 import type { TerminalWait } from './hub/attention';
 import { isModeVisible, modeAt, modeDef, modeName, readHubMode, resolveHubMode, writeHubMode, type HubModeKey } from './hub/modes';
@@ -185,6 +185,9 @@ export function App() {
   /** 고정됨 reorder requests: only the newest one's answer is applied. */
   const pinOrderSeq = useRef(0);
   const phone = useIsPhone();
+  // R4 (2026-11-23): 721–1100px the session list is an overlay drawer over the chat, as on a phone (☰ opens it).
+  const narrow = useIsNarrow();
+  const overlay = phone || narrow;
   // MSG Hub: which mode the shell shows. 'msg' is the terminal (this app as before); the others overlay the body. The
   // rail is always there, so a 'hub' server pushes `hub_status` on this socket (the rail's dots are live in the terminal
   // too); an older server is polled only while a hub mode shows. The last mode is kept per browser.
@@ -288,7 +291,7 @@ export function App() {
   /** Closed by Esc / a click while the pointer still rests on it: no reopening until the pointer has left. */
   const peekLatch = useRef(false);
   // The sidebar belongs to the terminal: in a hub mode it sits inert under the overlay, so no ☰ and no hover peek there.
-  const tucked = !phone && sidebarHidden && !hubShown;
+  const tucked = !overlay && sidebarHidden && !hubShown;
   // Hover only means something with a mouse / trackpad: a touch screen keeps ☰ / ⌘\ to show it.
   const peekable = tucked && finePointer() && window.matchMedia('(hover: hover)').matches;
   const clearPeekTimer = () => { if (peekTimer.current) { clearTimeout(peekTimer.current); peekTimer.current = null; } };
@@ -594,11 +597,11 @@ export function App() {
   }, [openReq, state.connected, state.projects]); // eslint-disable-line react-hooks/exhaustive-deps -- listCounts only gates the fetch
 
   useEffect(() => {
-    if (!phone || !drawer) return;
+    if (!overlay || !drawer) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setDrawer(false); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phone, drawer]);
+  }, [overlay, drawer]);
 
   // ⇧Esc: caret to the active pane's composer (as in ChatGPT / claude.ai), even from another field or from a hardware
   // keyboard on a touch screen. Captured so the Pane/Sheet Esc handlers never see it; popups keep their own Esc.
@@ -1310,7 +1313,7 @@ export function App() {
     const next = recent[i < 0 ? 0 : Math.min(Math.max(i + dir, 0), recent.length - 1)]!;
     if (next.sessionId !== active.session?.sessionId) openIn(active.id, next.sessionId, next.cwd, next.title);
   };
-  const toggleSidebar = () => { if (phone) setDrawer((d) => !d); else setSidebarHidden((h) => !h); };
+  const toggleSidebar = () => { if (overlay) setDrawer((d) => !d); else setSidebarHidden((h) => !h); };
   /** + 분할 / ⌘⇧O: another pane (a phone shows it as another tab). No ceiling the user meets: the grid scrolls sideways. */
   const addPane = () => { dispatch({ type: 'add_pane' }); requestFocus(); };
   /**
@@ -1458,7 +1461,7 @@ export function App() {
           ? <div className="topbar-head hub-head" data-testid="hub-head"><span className="hub-head-title">{modeName(modeDef(hubMode))}</span></div>
           : phone ? <div className="topbar-head" ref={setHeadSlot} /> : <div className="topbar-head hub-head"><span className="hub-head-title">{modeName(modeDef(hubMode))}</span></div>}
         {/* Every seat's usage, collapsed to the tightest remaining amount. The list of seats opens under the pill. */}
-        <UsageStrip onRefresh={refreshUsage} usage={state.usage} current={active.session?.account ?? null} next={preview} grok={state.grok ?? null} phone={phone} rowSlot={stripRow} open={usageOpen !== null} onToggle={() => setUsageOpen((v) => (v ? null : 'limits'))} reauth={loginSeats} onReauth={has('authLogin') ? setAuthSeat : undefined} />
+        <UsageStrip onRefresh={refreshUsage} usage={state.usage} current={active.session?.account ?? null} next={preview} grok={state.grok ?? null} phone={phone} rowSlot={stripRow} open={usageOpen !== null} onToggle={() => setUsageOpen((v) => (v ? null : 'limits'))} reauth={loginSeats} onReauth={has('authLogin') ? setAuthSeat : undefined} quietAbove={hubShown ? null : 20} />
         <div className="topbar-end">
           <ActivityButton
             ready={state.ready} connected={state.connected} downSince={downSince} onRetry={retryNow}
@@ -1525,12 +1528,13 @@ export function App() {
         {!hubShown && attentionOn() && <AttentionWatch feed={hubFeed} waits={hubWaits} />}
         <div ref={bodyRef} className="shell-main">
         <div ref={liveRef} className="sr-only" aria-live="polite" aria-atomic="true" data-testid="cards-live" />
-        {phone && drawer && <div className="drawer-backdrop" onClick={() => setDrawer(false)} />}
+        {overlay && drawer && !hubShown && <div className="drawer-backdrop" onClick={() => setDrawer(false)} />}
+        {narrow && !drawer && !hubShown && <button type="button" className="icon-btn sidebar-toggle sidebar-show drawer-show" aria-label="세션 목록 열기" title="세션 목록" aria-expanded={false} onClick={() => setDrawer(true)}>☰</button>}
         {tucked && <button type="button" className="icon-btn sidebar-toggle sidebar-show" aria-label="사이드바 보이기" title="사이드바 보이기" aria-pressed={false} onClick={toggleSidebar} onMouseEnter={peekable && !peek ? armPeek : undefined} onMouseLeave={peekable ? () => { unlatchPeek(); leavePeek(); } : undefined}>☰</button>}
         {peekable && <div className="sidebar-hotzone" data-testid="sidebar-hotzone" aria-hidden="true" onMouseEnter={peek ? undefined : armPeek} onMouseLeave={() => { unlatchPeek(); if (!peek) clearPeekTimer(); }} />}
         <div
           ref={sidebarWrap}
-          className={`sidebar-wrap ${phone ? 'drawer' : ''} ${drawer ? 'open' : ''} ${tucked ? 'hidden' : ''} ${peek ? 'peek' : ''}`}
+          className={`sidebar-wrap ${overlay ? 'drawer' : ''} ${drawer ? 'open' : ''} ${tucked ? 'hidden' : ''} ${peek ? 'peek' : ''}`}
           {...(hubShown ? { inert: true } : {})}
           onMouseEnter={peek ? clearPeekTimer : undefined}
           onMouseLeave={peekable ? () => { unlatchPeek(); if (peek) leavePeek(); } : undefined}

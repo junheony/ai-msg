@@ -1,0 +1,281 @@
+/* ───────── 터미널 R4 (2026-11-23, ~/jobs/msg-terminal-r4-20261123/BRIEF.md) ─────────
+   Designer's commercial review 7.0/10: "reads as a tool dashboard". The bar is ChatGPT / Claude: the answer is plain
+   text under a 24px mark and a name, the owner's words one right-hand bubble, a draft to send the one card, the
+   composer a 20px-round box with the model bottom-right. Loaded after terminal-r2.css. Sizes are the spec's at the
+   default 글자 크기 (font-scale 1.1) and grow with it: calc(Npx * var(--r4-s)). */
+
+:root {
+  --r4-s: calc(var(--font-scale, 1.1) / 1.1);
+  --r4-text: #e6edf3;
+  --r4-strong: #f5f7fa;
+  --r4-meta: #8b95a3;
+  --r4-raised: #111821;
+  --r4-line: #1c2633;
+  --r4-accent: #5c9dff;
+  --r4-accent-hover: #7ab0ff;
+  --r4-off: #5c6b7a;
+  --r4-amber: #e0a14a;
+}
+
+/* ── P0-1 · the answer: plain text 16/1.65, paragraphs 12 apart; no box, no rule, no ground ── */
+:root:root .app .chat .msg.assistant > .markdown { font-size: calc(16px * var(--r4-s)); line-height: 1.65; color: var(--r4-text); }
+:root:root .app .chat .msg.assistant > .markdown > * + * { margin-top: 12px; }
+:root:root .app .chat .msg.assistant > .markdown :is(p, ul, ol) { margin-block: 0; }
+:root:root .app .chat .msg.assistant > .markdown > :is(p, ul, ol) + :is(p, ul, ol) { margin-top: 12px; }
+:root:root .app .chat .msg.assistant > .markdown blockquote {
+  margin: 12px 0 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--r4-text);
+}
+
+/* the one card: a draft to send as it is — #111821, 1px #1c2633, r12, 16/20; a 12/600 label and 복사 on its top line */
+:root:root .app .chat .code-block.prose-block {
+  margin: 12px 0 4px; padding: 12px 20px 16px; border: 1px solid var(--r4-line); border-radius: 12px; background: var(--r4-raised); box-shadow: none;
+}
+.app .chat .prose-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin-bottom: 8px; }
+.app .chat .prose-label { font-size: calc(12px * var(--r4-s)); font-weight: 600; line-height: 1.4; color: var(--r4-meta); }
+:root:root .app .chat .prose-block .prose-copy {
+  position: static; display: inline-flex; align-items: center; gap: 6px; width: auto; height: 32px; margin-right: -8px; padding: 0 10px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--r4-meta); font-size: calc(13px * var(--r4-s)); font-weight: 500;
+}
+:root:root .app .chat .prose-block .prose-copy .copy-compact-caption { display: inline; }
+:root:root .app .chat .prose-block .prose-copy:hover { background: var(--r4-line); color: var(--r4-strong); }
+:root:root .app .chat .prose-block .prose-copy[data-state='ok'] { color: var(--r4-accent); }
+:root:root .app .chat .code-block.prose-block > .prose-text { padding: 0; font-size: calc(16px * var(--r4-s)); line-height: 1.65; color: var(--r4-text); }
+:root:root .app .chat .prose-block > .prose-text > p + p { margin-top: 12px; }
+
+/* ── P0-2 · the owner's words: one right-hand bubble #1c2633, r18, 10/16, ≤70%, 16px #f5f7fa ── */
+:root:root .app .chat .msg.user { align-self: flex-end; align-items: flex-end; max-width: 70%; margin-left: auto; }
+:root:root .app .chat .msg.user pre {
+  max-width: 100%; padding: 10px 16px; border: 0; border-radius: 18px; background: var(--r4-line); box-shadow: none;
+  font-family: var(--font); font-size: calc(16px * var(--r4-s)); line-height: 1.6; color: var(--r4-strong); white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere;
+}
+
+/* who answers: a 24px round mark and the name, 13/600, on its own line; model · time only on hover */
+:root:root .app .chat .reply-head { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-bottom: 8px; }
+.app .chat .reply-who { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.app .chat .reply-avatar {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--r4-line); flex: none;
+}
+.app .chat .reply-avatar .engine-mark { display: inline-grid; place-items: center; width: 14px; height: 14px; margin: 0; }
+.app .chat .reply-avatar .engine-mark-svg { width: 14px; height: 14px; }
+.app .chat .reply-engine { font-size: calc(13px * var(--r4-s)); font-weight: 600; color: var(--r4-strong); }
+:root:root .app .chat .reply-meta { font-size: calc(12px * var(--r4-s)); color: var(--r4-meta); opacity: 0; transition: opacity .12s ease-out; }
+:root:root .app .chat .reply-meta .reply-name { color: var(--r4-meta); font-weight: 400; }
+:root:root .app .chat .msg.assistant:is(:hover, :focus-within) .reply-meta { opacity: 1; }
+@media (hover: none) { :root:root .app .chat .reply-meta { display: none; } }
+
+/* turns 32 apart; a run's own rows stay close */
+:root:root .app .chat .chat-body { gap: 32px; }
+:root:root .app .chat .msg.assistant.in-run:not(.run-lead),
+:root:root .app .chat .msg.system.in-run { margin-top: -20px; }
+
+/* ── P0-3 · the reading column: 760 wide, centred in the chat ── */
+:root:root .app .chat .chat-body > :is(.msg, .msg-time, .session-link, .retry, .permission-card, .question-card, .task-cards, .chat-empty, .chat-loading) {
+  width: 100%; max-width: 760px; margin-left: auto; margin-right: auto; box-sizing: border-box;
+}
+:root:root .app .chat .chat-body > .msg.user { width: auto; max-width: min(70%, 532px); margin-right: max(0px, calc((100% - 760px) / 2)); }
+:root:root .app .chat .msg.assistant { max-width: 760px; }
+:root:root .app .chat .composer-wrap > * { width: 100%; max-width: 760px; margin-left: auto; margin-right: auto; box-sizing: border-box; }
+
+/* ── P1-8 · actions under an answer: 36px each (44 on touch), 4 apart, 18px icons; on hover, the last one always ── */
+:root:root .app .chat .msg-actions { gap: 4px; }
+:root:root .app .chat .msg-actions :is(.msg-act, .regen-btn, button) { min-width: 36px; height: 36px; padding: 0 9px; border-radius: 8px; color: var(--r4-meta); }
+:root:root .app .chat .msg-actions :is(.msg-act, button):hover { background: var(--r4-line); color: var(--r4-strong); }
+:root:root .app .chat .msg-actions svg { width: 18px; height: 18px; }
+@media (hover: hover) {
+  :root:root .app .chat .msg.assistant .msg-actions { opacity: 0; transition: opacity .12s ease-out; }
+  :root:root .app .chat .msg.assistant:is(:hover, :focus-within) .msg-actions,
+  :root:root .app .chat .msg.assistant.last .msg-actions { opacity: 1; }
+}
+@media (pointer: coarse) { :root:root .app .chat .msg-actions :is(.msg-act, button) { min-width: 44px; height: 44px; } }
+
+/* ── P1-9 · writing: three dots, a 600ms loop ── */
+:root:root .app .chat .cursor.typing-dots {
+  display: inline-flex; align-items: center; gap: 4px; width: auto; height: 24px; padding: 0; background: none; border-radius: 0; animation: none; vertical-align: middle;
+}
+.app .chat .typing-dots > i { width: 6px; height: 6px; border-radius: 50%; background: var(--r4-meta); animation: r4-dot .6s ease-in-out infinite; }
+.app .chat .typing-dots > i:nth-child(2) { animation-delay: .1s; }
+.app .chat .typing-dots > i:nth-child(3) { animation-delay: .2s; }
+@keyframes r4-dot { 0%, 100% { opacity: .35; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .app .chat .typing-dots > i { animation: none; opacity: .7; } }
+
+/* 새 메시지: a quiet pill centred over the composer, fading in over 160ms; it floats, so nothing below it moves */
+:root:root .app .chat { position: relative; }
+:root:root .app .chat .jump-anchor { position: relative; display: flex; justify-content: center; height: 0; min-height: 0; padding: 0; z-index: 4; pointer-events: none; }
+:root:root .app .chat .jump-bottom {
+  position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); pointer-events: auto;
+  display: inline-flex; align-items: center; gap: 6px; height: 36px; min-height: 36px; padding: 0 16px; border: 1px solid var(--r4-line); border-radius: 999px;
+  background: var(--r4-raised); color: var(--r4-strong); font-size: calc(13px * var(--r4-s)); font-weight: 500; box-shadow: 0 6px 20px rgb(0 0 0 / .4);
+  animation: r4-fade .16s ease-out;
+}
+:root:root .app .chat .jump-bottom.unread { height: 36px; min-height: 36px; padding: 0 16px; background: var(--r4-raised); color: var(--r4-strong); box-shadow: 0 6px 20px rgb(0 0 0 / .4); }
+:root:root .app .chat .jump-bottom:not(.unread) { width: 36px; padding: 0; justify-content: center; }
+:root:root .app .chat .jump-bottom:hover { background: var(--r4-line); }
+@keyframes r4-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { :root:root .app .chat .jump-bottom { animation: none; } }
+
+/* ── P1-7 · composer: the text first, 56 min, r20, #111821; + and the permission chip left, model · mic · send right ── */
+:root:root .app .chat .composer, :root:root .app .newchat .composer {
+  display: flex; flex-direction: column; min-height: 56px; padding: 12px 12px 8px 16px; border: 1px solid var(--r4-line); border-radius: 20px; background: var(--r4-raised); box-shadow: none;
+}
+:root:root .app .chat .composer:focus-within, :root:root .app .newchat .composer:focus-within { border-color: var(--r4-accent); box-shadow: none; }
+:root:root .app :is(.chat, .newchat) .composer > textarea { min-height: 28px; padding: 4px 0; font-size: calc(16px * var(--r4-s)); line-height: 1.5; color: var(--r4-strong); background: transparent; }
+:root:root .app :is(.chat, .newchat) .composer > textarea::placeholder { color: var(--r4-meta); }
+:root:root .app :is(.chat, .newchat) .composer-row { display: flex; align-items: center; gap: 4px; min-height: 36px; margin: 4px 0 0 -6px; padding: 0; border: 0; }
+:root:root .app :is(.chat, .newchat) .composer-send { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+:root:root .app :is(.chat, .newchat) .composer-row .composer-top { display: flex; align-items: center; gap: 4px; margin: 0; padding: 0; min-height: 0; }
+/* the model: a 13px ghost button */
+:root:root .app :is(.chat, .newchat) .composer .session-chip {
+  height: 32px; min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--r4-meta); font-size: calc(13px * var(--r4-s)); font-weight: 500;
+}
+:root:root .app :is(.chat, .newchat) .composer .session-chip:hover { background: var(--r4-line); color: var(--r4-strong); }
+:root:root .app :is(.chat, .newchat) .composer .session-chip .engine-mark { display: none; }
+/* the context, only past 70% (SessionChip): amber words, no ring */
+:root:root .app .chat .composer .ctx-sheet-btn { height: 32px; color: var(--r4-amber); }
+:root:root .app .chat .composer .ctx-sheet-btn .ctx-pct { color: var(--r4-meta); }
+/* + : a 36px round ghost */
+:root:root .app :is(.chat, .newchat) .composer .attach {
+  width: 36px; height: 36px; min-width: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--r4-meta); box-shadow: none;
+}
+:root:root .app :is(.chat, .newchat) .composer .attach:hover { background: var(--r4-line); color: var(--r4-strong); }
+/* the permission chip: words, its meaning in the tooltip */
+:root:root .app .chat .auto-approve-toggle {
+  width: auto; height: 28px; padding: 0 10px; border: 1px solid var(--r4-line); border-radius: 999px; background: transparent;
+  color: var(--r4-meta); font-size: calc(12px * var(--r4-s)); font-weight: 500; white-space: nowrap;
+}
+:root:root .app .chat .auto-approve-toggle:hover { background: var(--r4-line); color: var(--r4-strong); }
+:root:root .app .chat .auto-approve-toggle.on { border-color: color-mix(in srgb, var(--r4-amber) 45%, transparent); background: transparent; color: var(--r4-strong); }
+/* mic: a ghost like + */
+:root:root .app :is(.chat, .newchat) .composer .dictate { width: 36px; height: 36px; border-radius: 50%; background: transparent; color: var(--r4-meta); }
+
+/* ── P1-6 · send: off #1c2633 / #5c6b7a, on #5c9dff / white, 36 round (44 touch), hover #7ab0ff, press .96 in 120ms ── */
+:root:root .app :is(.chat, .newchat) .composer .send {
+  width: 36px; height: 36px; min-width: 36px; margin: 0; border: 0; border-radius: 50%; background: var(--r4-accent); color: #fff;
+  font-size: calc(17px * var(--r4-s)); filter: none; transition: background .12s ease-out, transform .12s ease-out;
+}
+:root:root .app :is(.chat, .newchat) .composer .send:hover:not(:disabled) { background: var(--r4-accent-hover); filter: none; }
+:root:root .app :is(.chat, .newchat) .composer .send:active:not(:disabled) { transform: scale(.96); }
+:root:root .app :is(.chat, .newchat) .composer .send:disabled { background: var(--r4-line); color: var(--r4-off); opacity: 1; cursor: default; }
+/* 생성 중: the same circle, a ■ to stop */
+:root:root .app .chat .composer .send.stop { background: var(--r4-strong); color: #0b1017; }
+:root:root .app .chat .composer .send.stop:hover { background: #fff; }
+:root:root .app .chat .composer .send.stop i { width: 12px; height: 12px; border-radius: 2px; }
+@media (pointer: coarse) {
+  :root:root .app :is(.chat, .newchat) .composer :is(.send, .attach, .dictate) { width: 44px; height: 44px; min-width: 44px; }
+}
+
+/* ── P1-5 · the cache note: off by default; with a draft, one 12px #8b95a3 line over the box and a 6px amber dot ── */
+:root:root .app .chat .composer-wrap > .composer-status { display: flex; align-items: center; margin: 0 auto 8px; padding: 0 16px; border: 0; background: none; }
+:root:root .app .chat .composer-status .ctx-hint { display: inline-flex; align-items: center; gap: 8px; font-size: calc(12px * var(--r4-s)); color: var(--r4-meta); }
+:root:root .app .chat .composer-status .ctx-hint::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--r4-amber); }
+
+/* ── P1-4 · the bar: no usage meter while all is well; under 20% one amber chip "Gemini 18% 남음" ── */
+.usage-low-chip {
+  display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; border: 1px solid color-mix(in srgb, var(--r4-amber) 40%, transparent);
+  border-radius: 999px; background: color-mix(in srgb, var(--r4-amber) 10%, transparent); color: var(--r4-strong);
+  font-size: calc(13px * var(--r4-s)); font-weight: 500; font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.usage-low-chip:hover { background: color-mix(in srgb, var(--r4-amber) 18%, transparent); }
+.usage-low-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--r4-amber); }
+
+/* ── P0-3 · the session list: 288px; title 14/600 one line, preview 13px #8b95a3 one line ── */
+@media (min-width: 1101px) {
+  :root:root .app[data-terminal] .sidebar-wrap:not(.drawer):not(.hidden) .sidebar { width: 288px; }
+}
+:root:root .app .sidebar .session-title { font-size: calc(14px * var(--r4-s)); font-weight: 600; color: var(--r4-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:root:root .app .sidebar .session-meta { font-size: calc(13px * var(--r4-s)); color: var(--r4-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:root:root .app .sidebar li.session-item.active, :root:root .app .sidebar li.session-item[aria-current] { box-shadow: none; }
+
+/* P2-10 · avatars 20px round, quieter colour; every "look here" mark is one 6px #5c9dff dot */
+:root:root .app .sidebar .row-avatar { --av-size: 20px; width: 20px; height: 20px; font-size: calc(12px * var(--r4-s)); font-weight: 600; background: color-mix(in srgb, var(--av, var(--avatar-8)) 38%, #1a2230); color: var(--r4-text); }
+:root:root .app .sidebar .row-avatar.product { background: var(--r4-line); }
+:root:root .app .sidebar .row-avatar.product > svg, :root:root .app .sidebar .row-avatar .row-avatar-icon { width: 12px; height: 12px; }
+:root:root .app .sidebar .row-status:is(.unread, .waiting, .reply)::before {
+  width: 6px; height: 6px; border: 0; border-radius: 50%; outline: 0; background: var(--r4-accent); animation: none;
+}
+
+/* P2-11 · the foot: avatar · name · settings, one line at the list's bottom */
+:root:root .app .sidebar > .sidebar-foot {
+  position: sticky; bottom: calc(-1 * var(--sidebar-end, 24px)); z-index: 2; display: block; margin: auto -8px calc(-1 * var(--sidebar-end, 24px));
+  padding: 8px 8px max(12px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--r4-line); background: var(--sidebar); pointer-events: auto;
+}
+.sidebar-avatar-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 8px; border: 0; border-radius: 10px; background: transparent; color: var(--r4-text); cursor: pointer; text-align: left;
+}
+.sidebar-avatar-row:hover, .sidebar-avatar-row[aria-expanded="true"] { background: var(--hover); }
+.sidebar-avatar-row:focus-visible { outline: 2px solid var(--r4-accent); outline-offset: 1px; }
+:root:root .sidebar-avatar-row .sidebar-avatar { width: 28px; height: 28px; flex: none; font-size: calc(13px * var(--r4-s)); background: var(--r4-line); box-shadow: none; }
+.sidebar-foot-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(14px * var(--r4-s)); font-weight: 500; }
+.sidebar-foot-gear { flex: none; color: var(--r4-meta); }
+.sidebar-avatar-row:hover .sidebar-foot-gear { color: var(--r4-strong); }
+/* a phone keeps the avatar alone in the list's head */
+.sidebar-head .sidebar-avatar-row { width: auto; min-height: 44px; padding: 6px; gap: 0; }
+.sidebar-head .sidebar-avatar-row > :not(.sidebar-avatar) { display: none; }
+:root:root .sidebar .session-menu.foot-menu { bottom: calc(100% + 6px); top: auto; left: 0; }
+:root:root .sidebar-head .session-menu.foot-menu { top: calc(100% + 8px); bottom: auto; left: auto; right: 0; }
+
+/* ── P0-3 · the rail: under 1600px the terminal's places are a 64px column of icons (title tooltips; 펼치기 widens it) ── */
+.rail-wide-toggle { display: none; }
+@media (min-width: 721px) and (max-width: 1599px) {
+  :root:root .app[data-terminal] .rail-wide-toggle { display: flex; }
+  :root:root:not([data-rail-wide]) .app[data-terminal] .rail { width: 64px; padding: 12px 8px; gap: 4px; }
+  :root:root:not([data-rail-wide]) .app[data-terminal] .rail-group { display: none; }
+  :root:root:not([data-rail-wide]) .app[data-terminal] .rail-btn { flex-direction: column; justify-content: center; align-items: center; min-height: 44px; padding: 0; gap: 0; border-radius: 10px; }
+  :root:root:not([data-rail-wide]) .app[data-terminal] .rail-btn.on::before { left: -8px; top: 10px; bottom: 10px; }
+  :root:root:not([data-rail-wide]) .app[data-terminal] .rail-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* 펼치기: the labelled column of a wide window */
+  :root:root[data-rail-wide] .app[data-terminal] .rail { width: 216px; padding: 14px 12px; gap: 1px; }
+  :root:root[data-rail-wide] .app[data-terminal] .rail-group { display: block; padding: 18px 12px 6px; font-size: var(--fs-2xs); color: var(--faint); }
+  :root:root[data-rail-wide] .app[data-terminal] .rail-btn { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 9px 12px; font-size: var(--fs-sm); }
+  :root:root[data-rail-wide] .app[data-terminal] .rail-label { position: static; width: auto; height: auto; clip-path: none; text-align: left; }
+  :root:root[data-rail-wide] .app[data-terminal] .rail-btn.on::before { left: -12px; top: 8px; bottom: 8px; }
+}
+
+/* ── P0-3 · 721–1100: the session list is an overlay drawer over the chat (☰ opens it; Esc, a tap outside or a pick closes) ── */
+@media (min-width: 721px) and (max-width: 1100px) {
+  :root:root .app .shell-main { position: relative; }
+  :root:root .app .sidebar-wrap.drawer {
+    position: absolute; top: 0; left: 0; bottom: 0; z-index: 30; width: 320px; max-width: none; transform: translateX(-104%); visibility: hidden;
+    transition: transform .2s cubic-bezier(.2, .8, .2, 1), visibility 0s linear .2s; background: var(--sidebar); border-right: 1px solid var(--r4-line); padding-top: 0;
+  }
+  :root:root .app .sidebar-wrap.drawer.open { transform: none; visibility: visible; transition: transform .2s cubic-bezier(.2, .8, .2, 1); box-shadow: 12px 0 32px rgb(0 0 0 / .45); }
+  :root:root .app[data-terminal] .sidebar-wrap.drawer .sidebar { width: 100%; }
+  :root:root .app .drawer-backdrop { position: absolute; inset: 0; z-index: 25; background: rgb(4 8 14 / .55); animation: r4-fade .16s ease-out; }
+  :root:root .app .chat { min-width: 0; }
+  /* ☰ sits at the chat head's left, where the list would be */
+  :root:root .app .drawer-show { position: absolute; top: 12px; left: 12px; z-index: 6; width: 36px; height: 36px; border-radius: 10px; color: var(--r4-meta); background: transparent; }
+  :root:root .app .drawer-show:hover { background: var(--r4-line); color: var(--r4-strong); }
+  :root:root .app[data-terminal] .shell-main:has(> .drawer-show) .pane-head { padding-left: 56px; }
+}
+
+/* ── P2-12 · code: a 24px fade at the side that still scrolls; the language label 12px ── */
+@keyframes code-edge-fade { from { --edge-l: 0px; --edge-r: 24px; } 6%, 94% { --edge-l: 24px; --edge-r: 24px; } to { --edge-l: 24px; --edge-r: 0px; } }
+:root:root .app .chat .code-head .code-lang { font-size: calc(12px * var(--r4-s)); font-weight: 500; color: var(--r4-meta); }
+
+/* ── 390: the phone keeps its layout; the bubble may take 80%, the composer row stays one line ── */
+@media (max-width: 720px) {
+  :root:root .app .chat .msg.user { max-width: 82%; }
+  :root:root .app .chat .chat-body > .msg.user { max-width: 82%; margin-right: 0; }
+  :root:root .app .chat .chat-body { gap: 28px; }
+  :root:root .app .chat .composer { padding: 10px 8px 6px 14px; }
+  /* the empty, unfocused composer is one row: + · text · send (the model and the permission chip come with focus) */
+  :root:root .app .chat .composer:not(:focus-within):has(textarea:placeholder-shown) { padding: 6px; border-radius: 26px; }
+  :root:root .app .chat .composer:not(:focus-within):has(textarea:placeholder-shown) :is(.composer-top, .auto-approve-toggle, .fast-chip, .dictate) { display: none; }
+  :root:root .app .chat .composer:not(:focus-within):has(textarea:placeholder-shown) > .composer-row { display: contents; }
+  :root:root .app .chat .composer:not(:focus-within):has(textarea:placeholder-shown) .composer-send { grid-column: 3; grid-row: 1; margin: 0; }
+  :root:root .app .chat .composer:not(:focus-within):has(textarea:placeholder-shown) > textarea { padding: 9px 4px; }
+  :root:root .app .chat .prose-block .prose-copy { min-height: 44px; height: 44px; }
+  :root:root .app .chat .code-block.prose-block { padding: 8px 16px 14px; }
+}
+
+/* R4 round-1 fixes: the bubble's copy/edit float below it on hover (they don't push the next turn 40px down);
+   a finished answer's ✓ dot goes (failures keep theirs); the ■ in the composer is the one stop (the status line's 중단 goes) */
+:root:root .app .chat .msg.user { position: relative; margin-block: 0; }
+:root:root .app .chat .msg.user > .msg-user-foot:not(:has(> .msg-versions)) > .msg-actions { position: absolute; top: 100%; right: 0; margin: 2px 0 0; z-index: 2; }
+@media (hover: hover) {
+  :root:root .app .chat .msg.user .msg-actions { opacity: 0; transition: opacity .12s ease-out; }
+  :root:root .app .chat .msg.user:is(:hover, :focus-within) .msg-actions { opacity: 1; }
+}
+:root:root .app .chat .reply-status.success { display: none; }
+:root:root .app .chat .status-stop { display: none; }
+/* the cache line sits on the composer's ground, not on the text scrolling behind it */
+:root:root .app .chat .composer-wrap:has(> .composer-status) { background: linear-gradient(to bottom, transparent, rgb(12 17 23) 12px); }
