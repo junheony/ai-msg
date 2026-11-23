@@ -118,9 +118,26 @@ export function pickLessons(lessons: Lesson[], ctx: LessonContext, o: { maxRelat
 /** The families a brief was warned about (its last marker: a fix brief quotes the run it fixes), [] when none. */
 export const warnedFamilies = (brief: string): string[] => ([...brief.matchAll(/<!-- msg-lessons: ([^>]*) -->/g)].at(-1)?.[1] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
-/** A brief without the lesson sections an earlier launch put in it (a fix quotes its run's brief, then adds today's lessons). */
-export const stripLessons = (brief: string): string =>
-  brief.replace(/(?:^|\n)## (?:같은 실수 반복 — 금지|지난 거절·되돌림·채점 지적) \([^\n]*\n[\s\S]*?<!-- msg-lessons: [^>]*-->/g, '');
+/**
+ * A brief without the lesson sections an earlier launch put in it (a fix quotes its run's brief, then adds today's lessons),
+ * the older unmarked `(자동 포함)` one too. A section is its heading, the one line under it, its `- ` items and blank lines;
+ * any other line ends it, so the brief's own text after a section (an unmarked one included) stays.
+ */
+export const stripLessons = (brief: string): string => {
+  const out: string[] = [];
+  let inSec = false; let head = false;
+  for (const line of brief.split('\n')) {
+    if (/^## (?:같은 실수 반복 — 금지|지난 거절·되돌림·채점 지적) \(/.test(line)) { inSec = true; head = true; continue; }
+    if (/^<!-- msg-lessons: [^>]*-->\s*$/.test(line)) { inSec = false; continue; }
+    if (inSec) {
+      if (head && line.trim() && !line.startsWith('## ')) { head = false; if (!line.startsWith('- ')) continue; }
+      if (!line.trim() || line.startsWith('- ')) continue;
+      inSec = false;
+    }
+    out.push(line);
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n');
+};
 
 /** The brief section for one job; '' when nothing applies. */
 export function lessonBriefSection(lessons: Lesson[], ctx: LessonContext): string {

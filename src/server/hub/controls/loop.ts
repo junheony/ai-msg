@@ -572,7 +572,7 @@ export function createLoop(deps: LoopDeps) {
     const used = usedRepairs(st, s);
     let waiting = false;
     const auto = st.autoRepair?.[s.root];
-    const ids = [...(deps.repairs ? await deps.repairs(s.root, [s.run]).catch((): string[] => []) : []), ...(auto && auto.run === s.run ? [auto.job] : [])];
+    const ids = [...(deps.repairs ? await deps.repairs(s.root, [s.run]).catch((): string[] => []) : []), ...(auto && auto.run === s.run && auto.job ? [auto.job] : [])];
     for (const id of [...new Set(ids)]) {
       const r = await runOf(id);
       if (!r || used.has(id)) continue;
@@ -645,6 +645,8 @@ export function createLoop(deps: LoopDeps) {
       if (st.autoRepair?.[s.root]?.job === fix.id) {
         useRepair(st, s, fix.id);
         st.stalled = st.stalled.filter((x) => x !== s);
+        // a repair that waited on its approval was held back as 'stalled' by the candidates: it may go on now
+        if (st.handled[fix.id]?.act === 'stalled') delete st.handled[fix.id];
         await done({ act: 'unstalled', run: s.run, score: st.verified[fix.id]?.score, why: `자동 수리(${fix.id}) 채점 통과 — 검증 미달 멈춤 풀림, 연쇄는 수리 작업에서 이어감` });
         return;
       }
@@ -861,10 +863,16 @@ export function createLoop(deps: LoopDeps) {
       // a repair is recorded but cannot be read → whether its merge waits is unknown: stop (503), do not guess
       const repairs = deps.repairs ? await deps.repairs(root, [s.run]).catch((): null => null) : [];
       if (!repairs) throw new JobError(503, '수리 기록을 읽지 못해서 머지 대기를 확인할 수 없어요');
-      const auto = before.autoRepair?.[root];
-      if (auto?.run === s.run && !repairs.includes(auto.job)) repairs.push(auto.job);
-      const fixRun = repairs.length ? await runById(repairs[repairs.length - 1]!) : null;
+      let fixRun = repairs.length ? await runById(repairs[repairs.length - 1]!) : null;
       if (repairs.length && !fixRun) throw new JobError(503, '수리 작업 기록을 읽지 못해서 머지 대기를 확인할 수 없어요');
+      // the loop's own 자동 수리 is the newest only when it started after the newest other one ('' = its start failed)
+      const auto = before.autoRepair?.[root];
+      if (auto?.run === s.run && auto.job && !repairs.includes(auto.job)) {
+        const a = await runById(auto.job);
+        if (!a) throw new JobError(503, '수리 작업 기록을 읽지 못해서 머지 대기를 확인할 수 없어요');
+        const startOf = (r: RunItem, fb = '') => Date.parse(r.startedAt ?? fb) || 0;
+        if (!fixRun || startOf(a, auto.at) > startOf(fixRun)) fixRun = a;
+      }
       if (fixRun && (fixRun.alive || fixRun.working)) throw new JobError(409, '수리 작업이 아직 실행 중이에요 — 끝난 뒤에 눌러 주세요');
       if (fixRun && deps.pendingApprovals) {
         const pending = await deps.pendingApprovals().catch(() => null);

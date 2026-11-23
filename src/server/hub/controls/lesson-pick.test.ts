@@ -111,6 +111,22 @@ describe('warnedFamilies / stripLessons', () => {
   });
 });
 
+describe('stripLessons with an older unmarked section (Codex critic, 2026-11-23)', () => {
+  it('takes out only the section itself: the brief between it and a later marked one stays', () => {
+    const legacy = '## 지난 거절·되돌림·채점 지적 (자동 포함)\n같은 방향을 다시 제안하지 말고.\n- 채점 지적: 옛 지적\n- 오너가 거절: 옛 거절';
+    const marked = lessonBriefSection([g('jobs:a', END), g('jobs:b', END)], { title: 'x' });
+    const brief = `# 일\n본문\n\n${legacy}\n\n## 제약 (이전 브리프에서 그대로)\n- 금지: push, 재시작\n\n## 할 일\n1. 고친다\n\n${marked}\n`;
+    const out = stripLessons(brief);
+    expect(out).toContain('## 제약 (이전 브리프에서 그대로)\n- 금지: push, 재시작');
+    expect(out).toContain('## 할 일\n1. 고친다');
+    expect(out).not.toContain('옛 지적');
+    expect(out).not.toContain('끝줄');
+    expect(out).not.toContain('msg-lessons');
+    // a plain paragraph right after an unmarked section ends it
+    expect(stripLessons(`${legacy}\n\n원래 문단은 남는다`)).toContain('원래 문단은 남는다');
+  });
+});
+
 describe('repeatStats', () => {
   it('counts each (run, family) once, and a repeat is a family an earlier run had', () => {
     const s = repeatStats([g('jobs:a', END), g('jobs:a', END), g('jobs:b', END), g('jobs:c', '남긴 프로세스 누락'), g('jobs:d', END), owner('x')]);

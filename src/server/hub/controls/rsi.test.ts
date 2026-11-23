@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApprovals } from './approvals';
 import { constraintsOf, forbiddenAsk, forbiddenReason, hasSecret } from './guard';
-import { briefOnly, createJobs, type ProcInfo } from './jobs';
+import { briefOnly, createJobs, JobError, type ProcInfo } from './jobs';
 import { createLoop, isAiMsg, type Pick } from './loop';
 import { autopilotRepairs, cardRepairs, stallRepairs } from './loop-live';
 import { createLearn, parseTests } from './loop-learn';
@@ -183,6 +183,7 @@ describe('the closed loop', () => {
   let spawnFail: boolean;
   let repairs: Record<string, string[]>;
   let repairCalls: [string, string[]][];
+  let lessonCtx: { title: string; text?: string }[];
   let pend: Set<string>;
   let pendFail = false;
   let hidden: Set<string>;
@@ -193,7 +194,7 @@ describe('the closed loop', () => {
     const dir = path.join(root, 'loop');
     const learn = createLearn({ dir, home, now: () => t, approvals, reverts: async () => [], report: (r) => fs.readFile(path.join(home, r.path.slice(2), 'REPORT.md'), 'utf8').catch(() => null) });
     const jobs = createJobs({
-      home, now: () => t, selfPid: 10, parentPid: 9, pickClaude: async () => 'c', lessons: (ctx) => (ctx ? learn.lessonBrief(ctx) : learn.lessonLines()),
+      home, now: () => t, selfPid: 10, parentPid: 9, pickClaude: async () => 'c', lessons: (ctx) => { if (ctx) lessonCtx.push(ctx); return ctx ? learn.lessonBrief(ctx) : learn.lessonLines(); },
       spawnDetached: async (argv, o) => { if (spawnFail) throw new Error('spawn 실패'); const pid = nextPid++; spawned.push({ argv, cwd: o.cwd }); procs.set(pid, { pid, alive: true, startTime: 's', cwd: o.cwd, cmdline: argv.join('\0'), cgroup: '' }); await fs.writeFile(o.logFile, 'started\n'); return pid; },
       proc: async (pid) => procs.get(pid) ?? null,
       kill: (pid) => { const p = procs.get(pid); if (p) p.alive = false; },
@@ -228,7 +229,7 @@ describe('the closed loop', () => {
     await fs.mkdir(path.join(home, 'ai-msg-wt'), { recursive: true });
     await fs.writeFile(path.join(home, 'ai-msg-wt', '.git'), `gitdir: ${home}/ai-msg/.git/worktrees/ai-msg-wt\n`);
     await fs.mkdir(path.join(home, 'ai-msg', '.git'), { recursive: true });
-    t = NOW; procs = new Map(); spawned = []; nextPid = 5000; answers = []; prompts = []; scans = 0; spawnFail = false; repairs = {}; repairCalls = []; pend = new Set(); hidden = new Set();
+    t = NOW; procs = new Map(); spawned = []; nextPid = 5000; answers = []; prompts = []; scans = 0; spawnFail = false; repairs = {}; repairCalls = []; lessonCtx = []; pend = new Set(); hidden = new Set();
   });
 
   it('grades on another seat, sends a weak run back with the fixes, then continues the passed fix with its lessons', async () => {
@@ -458,6 +459,71 @@ describe('the closed loop', () => {
     await loop.tick();
     expect(spawned).toHaveLength(2);
     pendFail = false;
+  });
+
+  // Codex critic (2026-11-23): a passing 자동 수리 that waited on its approval was held as 'stalled' and never went on
+  it('a 자동 수리 that passed while its merge waited goes on once the approval is decided', async () => {
+    const { loop } = mk();
+    const stall = await stallOnly(loop);
+    t += 61 * 60_000;
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched' });
+    await finish('## 원인\n캐시. Tests 12 passed\n승인 대기: 20261109T0500Z-merge-z\n## 다음 단계\n- 문서 보강\nSTATUS: DONE');
+    pend = new Set(['20261109T0500Z-merge-z']);
+    answers.push('{"score":86,"issues":[],"fixes":[],"rules":[],"next":["x"]}');
+    await loop.tick();
+    expect((await loop.status()).stalled).toHaveLength(1);
+    expect(spawned).toHaveLength(3);
+    pend = new Set();
+    t += 60_000;
+    const ds = await loop.tick();
+    expect(ds.find((x) => x.act === 'unstalled')).toMatchObject({ run: stall.run });
+    expect(ds.at(-1)).toMatchObject({ act: 'launched' });
+    expect(spawned).toHaveLength(4);
+  });
+
+  it('a failed 자동 수리 start does not make 다시 채점 look for a repair that never existed', async () => {
+    const { loop } = mk();
+    const stall = await stallOnly(loop);
+    t += 61 * 60_000;
+    spawnFail = true;
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'failed' });
+    spawnFail = false;
+    answers.push('{"score":82,"issues":[],"fixes":[],"rules":[],"next":[]}');
+    await expect(loop.regrade({ key: `stall:${stall.root}` })).resolves.toBeTruthy();
+  });
+
+  it('다시 채점 checks the newest repair: an owner repair after the 자동 수리 still waiting on its merge refuses', async () => {
+    const { loop } = mk();
+    const stall = await stallOnly(loop);
+    t += 61 * 60_000;
+    expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched' });
+    await finish('STATUS: DONE');
+    t += 60_000;
+    const r = path.join(home, 'jobs', 'r1');
+    await fs.mkdir(r, { recursive: true });
+    await fs.writeFile(path.join(r, 'BRIEF.md'), '# 고쳐서 다시\n');
+    await fs.writeFile(path.join(r, 'REPORT.md'), '승인 대기: 20261109T0600Z-merge-w\nSTATUS: DONE');
+    await touch(r);
+    t += 60_000;
+    repairs = { 'jobs:a': ['jobs:r1'] };
+    pend = new Set(['20261109T0600Z-merge-w']);
+    const err = await loop.regrade({ key: `stall:${stall.root}` }).then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(JobError);
+    expect((err as JobError).status).toBe(409);
+    expect((err as JobError).message).toContain('20261109T0600Z-merge-w');
+  });
+
+  it('the next step of a backend job is not read as screen work from the rules footer every brief carries (Codex critic)', async () => {
+    const { jobs } = mk();
+    await fs.mkdir(path.join(home, 'svc'), { recursive: true });
+    const res = await jobs.create({ mode: 'msg', engine: 'claude', brief: '# 크론 로그 회전\n로그 회전 스크립트를 고친다.', title: '크론 로그 회전', cwd: '~/svc' });
+    const raw = await fs.readFile(path.join(home, res.jobDir.replace(/^~\//, ''), 'BRIEF.md'), 'utf8');
+    expect(raw).toMatch(/스크린샷|1440/); // the footer does talk about screens
+    await finish('## 다음 단계\n- 회전 주기 문서화\nSTATUS: DONE');
+    await jobs.nextDraft(res.run.id);
+    const ctx = lessonCtx.at(-1)!;
+    expect(ctx.text).toContain('로그 회전 스크립트를 고친다');
+    expect(ctx.text).not.toMatch(/스크린샷|1440/);
   });
 
   it('a fix brief carries a family two runs repeated as 금지; the grader finding it again is counted and named (P1-5)', async () => {
