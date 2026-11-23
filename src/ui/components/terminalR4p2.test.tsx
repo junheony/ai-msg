@@ -9,7 +9,8 @@ import { NewChat } from './NewChat';
 import type { ProjectEntry } from '../../shared/session-types';
 
 afterEach(cleanup);
-const css = fs.readFileSync(path.join(__dirname, '../hub/terminal-r4.css'), 'utf8');
+// comments stripped: a rule left inside a /* */ is text, not CSS
+const css = fs.readFileSync(path.join(__dirname, '../hub/terminal-r4.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const reply = (text: string) => ({ kind: 'assistant' as const, turnId: 't', text, toolCalls: [], badge: null, streaming: false, error: null, notes: [], attempts: [] });
 
 describe('R4 P2 · draft card', () => {

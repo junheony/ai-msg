@@ -346,8 +346,8 @@
 @media (pointer: coarse) { :root:root .app[data-terminal] .newchat .newchat-quick-btn::after { content: ""; position: absolute; inset: -4px 0; } }
 
 /* 2 · the draft card reads like the answer, not denser: 15/1.6, paragraphs 8 apart, numbered items 6
-:root:root .app .chat .code-block.prose-block > .prose-text { font-size: calc(15px * var(--r4-s)); line-height: 1.6; }
    (R4 had 12 here, but the answer's own `margin-block: 0` outranked it, so the card's paragraphs sat 0 apart) */
+:root:root .app .chat .code-block.prose-block > .prose-text { font-size: calc(15px * var(--r4-s)); line-height: 1.6; }
 :root:root .app .chat .msg .code-block.prose-block > .prose-text > p { margin: 0; }
 :root:root .app .chat .msg .code-block.prose-block > .prose-text > p + p { margin-top: 8px; }
 :root:root .app .chat .msg .code-block.prose-block > .prose-text > p.prose-item + p.prose-item { margin-top: 6px; }
