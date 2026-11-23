@@ -157,13 +157,13 @@
 @media (min-width: 1280px) { .rail-foot:not(:empty) { left: 22px; } }
 :root:root .body:has(.rail-foot:not(:empty)) > .rail { margin-bottom: 56px; }
 
-/* P1-8 · 1024–1100: a 56px icon rail, a 260px list (☰ folds it), the chat keeps 560+ */
+/* P1-8 · 1024–1100: a 56px icon rail, a 288px list (☰ folds it), the chat keeps 560+ */
 @media (min-width: 721px) and (max-width: 1100px) {
   :root:root .rail { width: 56px; padding-left: 6px; padding-right: 6px; }
   :root:root .rail-btn { min-height: 44px; justify-content: center; padding: 0; }
   :root:root .rail-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   :root:root .rail-group { display: none; }
-  :root:root .app[data-terminal] .sidebar-wrap:not(.drawer):not(.hidden) .sidebar { width: 260px; }
+  :root:root .app[data-terminal] .sidebar-wrap:not(.drawer):not(.hidden) .sidebar { width: 288px; } /* R3-4: 260 cut titles at ~9 characters */
   :root:root .app .chat { min-width: 560px; }
 }
 
