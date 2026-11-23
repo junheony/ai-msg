@@ -1,5 +1,5 @@
 /** Global keyboard shortcuts: ⌘ on Mac, Ctrl elsewhere. */
-export type ShortcutId = 'palette' | 'help' | 'new-chat' | 'new-pane' | 'prev-session' | 'next-session' | 'toggle-sidebar' | 'settings' | 'prev-pane' | 'next-pane' | 'close-pane' | 'arrange-cards' | 'max-pane' | 'move-pane-left' | 'move-pane-right' | 'toggle-side';
+export type ShortcutId = 'palette' | 'help' | 'new-chat' | 'new-pane' | 'prev-session' | 'next-session' | 'toggle-sidebar' | 'settings' | 'prev-pane' | 'next-pane' | 'close-pane' | 'arrange-cards' | 'max-pane' | 'move-pane-left' | 'move-pane-right' | 'toggle-side' | 'next-attention';
 
 /**
  * By physical key (`code`), so a Korean input source still matches. `typing`: also fires while a text field
@@ -22,6 +22,8 @@ const BINDINGS: { id: ShortcutId; code: string; shift: boolean; alt?: boolean; t
   { id: 'move-pane-left', code: 'BracketLeft', shift: true, alt: true, typing: true, keys: '⌥⇧[', label: '지금 패널을 왼쪽으로 옮기기' },
   { id: 'move-pane-right', code: 'BracketRight', shift: true, alt: true, typing: true, keys: '⌥⇧]', label: '지금 패널을 오른쪽으로 옮기기' },
   { id: 'max-pane', code: 'Enter', shift: true, typing: true, keys: '⇧Enter', label: '지금 패널 최대화/복원 (다른 패널 숨김)' },
+  // ⌘⇧. — no browser binds it (⌘⇧A / ⌘⇧J / ⌘⌥J are tab search, downloads and the console).
+  { id: 'next-attention', code: 'Period', shift: true, typing: true, keys: '⇧.', label: '다음 확인할 세션 (승인 대기 → 끝남)' },
   { id: 'toggle-side', code: 'KeyE', shift: true, typing: true, keys: '⇧E', label: '오른쪽 문서 패널 열기/닫기' },
   { id: 'arrange-cards', code: 'KeyG', shift: true, typing: true, keys: '⇧G', label: '떠 있는 카드 정렬 (카드 2장 이상일 때)' },
   { id: 'toggle-sidebar', code: 'Backslash', shift: false, typing: true, keys: '\\', label: '사이드바 열기/닫기' },
@@ -30,7 +32,7 @@ const BINDINGS: { id: ShortcutId; code: string; shift: boolean; alt?: boolean; t
 ];
 
 /** `code` fallback from `key` for synthetic events / old browsers. */
-const KEY_TO_CODE: Record<string, string> = { k: 'KeyK', n: 'KeyN', o: 'KeyO', x: 'KeyX', g: 'KeyG', e: 'KeyE', enter: 'Enter', '[': 'BracketLeft', ']': 'BracketRight', '\\': 'Backslash', '/': 'Slash', ',': 'Comma' };
+const KEY_TO_CODE: Record<string, string> = { k: 'KeyK', n: 'KeyN', o: 'KeyO', x: 'KeyX', g: 'KeyG', e: 'KeyE', enter: 'Enter', '[': 'BracketLeft', ']': 'BracketRight', '\\': 'Backslash', '/': 'Slash', ',': 'Comma', '.': 'Period', '>': 'Period' };
 
 /** A ⌘-shortcut's label: ⌘⌥⇧[ on a Mac, Ctrl+Alt+Shift+[ elsewhere (⌥ ⇧ ↩ spelled out as Alt / Shift / Enter). */
 export function modKeys(keys: string, mac: boolean): string {

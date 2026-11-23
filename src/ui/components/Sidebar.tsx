@@ -22,6 +22,7 @@ import { SessionIconButton } from './SessionIconPicker';
 import { HubIcon } from '../hub/HubIcons';
 import { productIcon } from '../productIcon';
 import { isAutomatedSession } from '../sessionFilters';
+import { needsYouLine, type NeedsYou } from '../needsYou';
 
 /** 대화 내용 검색 starts at this many characters (the server's minimum), after a short pause in typing. */
 export const SEARCH_MIN_CHARS = 2;
@@ -102,7 +103,7 @@ function onSessionArrows(e: ReactKeyboardEvent<HTMLElement>): void {
   rows[next]!.focus();
 }
 
-export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, onOpenFolder, fetchFn, pins = [], sessionIcons = NO_ICONS, onSetSessionIcon, pinShortcut, onTogglePin, onReorderPins, desktop = NO_DESKTOP, onRename, onArchive, onOpenHit, searchFn, activity = [], unread = [], waiting = [], onOpenSettings, onDelete, onSetCwd, onDuplicate, onNewChat, footMenu, avatar, avatarTitle, onOpenSplit, splitBlocked, openPanes, onOpenPalette, headTools, listCounts, onSessionsLoaded }: {
+export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, onOpenFolder, fetchFn, pins = [], sessionIcons = NO_ICONS, onSetSessionIcon, pinShortcut, onTogglePin, onReorderPins, desktop = NO_DESKTOP, onRename, onArchive, onOpenHit, searchFn, activity = [], unread = [], waiting = [], onOpenSettings, onDelete, onSetCwd, onDuplicate, onNewChat, footMenu, avatar, avatarTitle, onOpenSplit, splitBlocked, openPanes, onOpenPalette, headTools, listCounts, onSessionsLoaded, attention, attentionKeys }: {
   /**
    * The server's totals behind a slim list (hello.listCounts): 보관됨 / 자동 실행 count what is not loaded yet too, and
    * opening them, 더 보기 or a 세션 검색 fetches the rest page by page into `onSessionsLoaded`. Absent = the list is whole.
@@ -168,6 +169,13 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
   splitBlocked?: string | null;
   /** Sessions open in a pane (its split number, left to right) or only in a floating card: a marker on their rows. */
   openPanes?: ReadonlyMap<string, number | 'float'>;
+  /**
+   * 확인할 세션 (needsYou.ts): a one-line strip under the head while any session waits on the user or finished
+   * unseen — the counts, and a press opens the next one (the same as `attentionKeys`). Absent or empty = no strip.
+   */
+  attention?: NeedsYou | null;
+  /** The jump's shortcut as the help shows it (⌘⇧.); absent on a phone. */
+  attentionKeys?: string;
   /** ⌘K: a button next to the opened search box (a phone's second way to the palette). Absent = no button. */
   onOpenPalette?: () => void;
 }) {
@@ -710,6 +718,27 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
           {onOpenPalette && <button type="button" className="icon-btn" aria-label="명령 팔레트" title={`명령 팔레트 (${mod}K)`} onClick={onOpenPalette}>{mod === '⌘' ? '⌘K' : 'K'}</button>}
         </div>
       )}
+      {attention && attention.items.length > 0 && (() => {
+        const line = needsYouLine(attention);
+        const next = attention.next;
+        const label = next ? `확인할 세션 ${attention.items.length}개 (${line}). 다음: ${sessionName(next.title)}` : `확인할 세션 ${attention.items.length}개 (${line}). 지금 열린 세션이에요`;
+        // The shortcut is in the tooltip only: written on the line it was cut to "Ctrl+Shift+…" at 1440 (R2 P1-1).
+        const keys = attentionKeys ? stripKeys(attentionKeys) : null;
+        return (
+          <div className="attn-strip" data-testid="attn-strip">
+            <button type="button" className="attn-strip-btn" data-kind={attention.waiting > 0 ? 'waiting' : 'done'} aria-label={label} title={keys && next ? `${label} (${keys})` : label}
+              aria-keyshortcuts={attentionKeys ? (/^⌘/.test(attentionKeys) ? 'Meta+Shift+Period' : 'Control+Shift+Period') : undefined}
+              disabled={!next} onClick={() => { if (next) open(next.sessionId, next.cwd, next.title); }}>
+              <span className="attn-strip-line">
+                {attention.waiting > 0 && <span className="attn-strip-part waiting">승인 대기 <b>{attention.waiting}</b></span>}
+                {attention.waiting > 0 && attention.done > 0 && <span className="attn-strip-sep" aria-hidden="true">·</span>}
+                {attention.done > 0 && <span className="attn-strip-part done">끝남 <b>{attention.done}</b></span>}
+              </span>
+              {next && <span className="attn-strip-go">다음</span>}
+            </button>
+          </div>
+        );
+      })()}
       {pinned.length > 0 && (
         <section className="project pinned-group" data-testid="pinned-group">
           <div className="project-head"><span className="project-name">고정됨</span></div>
@@ -791,6 +820,11 @@ function useRailFoot(): { el: HTMLElement | null; phone: boolean } {
     return () => mq?.removeEventListener?.('change', sync);
   }, []);
   return at;
+}
+
+/** The strip's shortcut as its tooltip says it: ⌘⇧. on a Mac, Ctrl⇧. elsewhere (help's "Ctrl+Shift+." is too long). */
+export function stripKeys(keys: string): string {
+  return keys.startsWith('⌘') ? keys : keys.replace(/^Ctrl\+/, 'Ctrl').replace(/Shift\+/g, '⇧');
 }
 
 /**

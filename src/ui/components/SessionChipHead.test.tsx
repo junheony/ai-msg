@@ -25,6 +25,8 @@ describe('SessionChipHead · clean identity', () => {
     expect(chip.querySelector('.head-chip-title')?.textContent).toBe('Agentic Harness');
     expect(chip.querySelector('.head-chip-title')?.getAttribute('title')).toContain('Hermes');
     expect(chip.querySelector('.head-chip-title')?.getAttribute('title')).toContain('gpt-6-astra');
+    // R2: the head is cut at 760, so the whole title leads its tooltip.
+    expect(chip.querySelector('.head-chip-title')?.getAttribute('title')?.split('\n')[0]).toBe('Agentic Harness');
     expect(chip.getAttribute('title')).toBe('Agentic Harness');
     expect(container.querySelector('.pane-head-main > .folder-chip')).toBeNull();
     rerender(<SessionChipHead title="다음 배포 준비" sessionKey="s1" engine="hermes" model="gpt-6-astra" cwd="/work/agentic-harness" groups={() => []} />);

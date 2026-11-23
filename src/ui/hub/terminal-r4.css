@@ -15,6 +15,7 @@
   --r4-accent-hover: color-mix(in srgb, var(--r4-accent) 82%, white);
   --r4-off: color-mix(in srgb, var(--r4-meta) 62%, var(--r4-line));
   --r4-amber: var(--warn, #e8a93a);
+  --r4-wait: #f5b544; /* 승인 대기: the sidebar row's dot, the strip's dot and the permission card's left band (R2 P1-2) */
 }
 
 /* ── P0-1 · the answer: plain text 16/1.65, paragraphs 12 apart; no box, no rule, no ground ── */
@@ -185,13 +186,15 @@
 :root:root .app .sidebar .session-meta { font-size: calc(13px * var(--r4-s)); color: var(--r4-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 :root:root .app .sidebar li.session-item.active, :root:root .app .sidebar li.session-item[aria-current] { box-shadow: none; }
 
-/* P2-10 · avatars 20px round, quieter colour; every "look here" mark is one 6px #5c9dff dot */
+/* P2-10 · avatars 20px round, quieter colour; every "look here" mark is one 6px #5c9dff dot (승인 대기: amber, R2) */
 :root:root .app .sidebar .row-avatar { --av-size: 20px; width: 20px; height: 20px; font-size: calc(12px * var(--r4-s)); font-weight: 600; background: color-mix(in srgb, var(--av, var(--avatar-8)) 38%, var(--bubble)); color: var(--r4-text); }
 :root:root .app .sidebar .row-avatar.product { background: var(--r4-line); }
 :root:root .app .sidebar .row-avatar.product > svg, :root:root .app .sidebar .row-avatar .row-avatar-icon { width: 12px; height: 12px; }
 :root:root .app .sidebar .row-status:is(.unread, .waiting, .reply)::before {
   width: 6px; height: 6px; border: 0; border-radius: 50%; outline: 0; background: var(--r4-accent); animation: none;
 }
+/* …except 승인 대기: amber, the permission card's band colour, so it is told apart from 끝남 (안 읽음) at a glance */
+:root:root .app .sidebar .row-status.waiting::before { background: var(--r4-wait); }
 
 /* P2-11 · the foot: avatar · name · settings, one line at the list's bottom */
 :root:root .app .sidebar > .sidebar-foot {
@@ -384,3 +387,43 @@
 :root:root .app .newchat .composer-send > .composer-top, :root:root .app .newchat .composer .session-chip-wrap { min-width: 0; max-width: 100%; }
 :root:root .app .newchat .composer .session-chip { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 720px) { :root:root .app .newchat .composer .session-chip .sc-seg + .sc-seg { display: none; } } /* the folder first; engine · 권한 are in its sheet */
+
+/* ── 확인할 세션 (needsYou.ts, ~/jobs/msg-terminal-herdr-orca-20261123, R2 ~/jobs/msg-terminal-herdr-orca-r2-20261124): one
+   line under the list's head while a session waits on the user or finished unseen. Each count has the rows' own dot in
+   front — amber 승인 대기, blue 끝남 — so the line is the rows' legend. A quiet filled row (no outline: an outline read
+   as a text field at 390), the counts in the body colour and 다음 in the accent; the shortcut is in the tooltip only. ── */
+:root:root .app .sidebar .attn-strip { margin: 2px 0 8px; }
+:root:root .app .sidebar .attn-strip-btn {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 12px; border: 0; border-radius: 10px;
+  background: var(--r4-line); color: var(--r4-text); font: inherit; font-size: calc(13px * var(--r4-s)); text-align: left; cursor: pointer;
+}
+:root:root .app .sidebar .attn-strip-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--r4-line) 92%, var(--r4-text)); }
+/* the lighter hover ground lifts the meta and accent text with it (both stay >= 4.5:1) */
+:root:root .app .sidebar .attn-strip-btn:hover:not(:disabled) .attn-strip-go { color: var(--r4-accent-hover); }
+:root:root .app .sidebar .attn-strip-btn:hover:not(:disabled) .attn-strip-sep { color: var(--r4-text); }
+:root:root .app .sidebar .attn-strip-btn:focus-visible { outline: 2px solid var(--r4-accent); outline-offset: 1px; }
+:root:root .app .sidebar .attn-strip-btn:disabled { cursor: default; }
+:root:root .app .sidebar .attn-strip-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root:root .app .sidebar .attn-strip-part::before {
+  content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 6px 0 0; border-radius: 50%; vertical-align: middle; position: relative; top: -1px;
+  background: var(--r4-accent);
+}
+:root:root .app .sidebar .attn-strip-part.waiting::before { background: var(--r4-wait); }
+:root:root .app .sidebar .attn-strip-line b { font-weight: 600; color: var(--r4-strong); font-variant-numeric: tabular-nums; }
+:root:root .app .sidebar .attn-strip-sep { margin: 0 8px; color: var(--r4-meta); }
+:root:root .app .sidebar .attn-strip-go { flex: none; color: var(--r4-accent); font-weight: 500; }
+@media (pointer: coarse), (max-width: 640px) { :root:root .app .sidebar .attn-strip-btn { min-height: 44px; } }
+
+/* ── R2 (~/jobs/msg-terminal-herdr-orca-r2-20261124) · the permission card: the ask as one mono line (14px #e6edf3 on
+   #0c1117, r8), the raw input under 자세히, the scope as "ai-msg 폴더", the 승인 대기 amber on its band ── */
+:root:root .app .permission-card { box-shadow: var(--elev-2), inset 3px 0 0 var(--r4-wait); }
+:root:root .app .permission-card .permission-head .dot { background: var(--r4-wait); }
+:root:root .app .permission-card .permission-cmd { background: #0c1117; color: var(--r4-text); font-size: calc(14px * var(--r4-s)); border-radius: 8px; }
+:root:root .app .permission-card .permission-raw { color: var(--r4-meta); font-size: calc(13px * var(--r4-s)); }
+:root:root .app .permission-card .permission-raw > summary { width: max-content; padding: 2px 0; }
+:root:root .app .permission-card .permission-raw > summary:hover { color: var(--r4-text); }
+:root:root .app .permission-card .permission-session-note { font-size: calc(13px * var(--r4-s)); color: var(--r4-meta); }
+:root:root .app .permission-card .permission-actions .btn[data-chosen]:disabled { box-shadow: inset 0 0 0 1px var(--r4-accent); }
+
+/* ── R2 · the session head: at most 760 wide, the rest an ellipsis; the whole title is the tooltip ── */
+:root:root .app .pane-head .head-chip-wrap { max-width: min(100%, 760px); }

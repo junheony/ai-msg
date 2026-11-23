@@ -96,6 +96,15 @@ describe('shortcuts', () => {
     expect(m('KeyG')).toBeNull();
     expect(shortcutList(true).find((s) => s.id === 'arrange-cards')?.keys).toBe('⌘⇧G');
   });
+  it('⌘⇧. / Ctrl+⇧. jumps to the next session that needs the user — also from a text field', () => {
+    const m = (extra: Partial<ShortcutKey>, mac2 = true) => matchShortcut(key('Period', { shiftKey: true, ...extra }), { mac: mac2, typing: true });
+    expect(m({ metaKey: true })).toBe('next-attention');
+    expect(m({ ctrlKey: true }, false)).toBe('next-attention');
+    expect(matchShortcut(key('', { key: '>', metaKey: true, shiftKey: true }), { mac: true, typing: true })).toBe('next-attention');
+    expect(matchShortcut(key('Period', { metaKey: true }), { mac: true, typing: false })).toBeNull();
+    expect(shortcutList(true).find((s) => s.id === 'next-attention')?.keys).toBe('⌘⇧.');
+    expect(shortcutList(false).find((s) => s.id === 'next-attention')?.keys).toBe('Ctrl+⇧.');
+  });
   it('platform detection and cheat-sheet labels', () => {
     expect(isMacPlatform({ platform: 'MacIntel' })).toBe(true);
     expect(isMacPlatform({ platform: 'Win32' })).toBe(false);
