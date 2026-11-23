@@ -734,15 +734,13 @@ export function Chat(p: ChatProps) {
           onFiles={(f) => void addFiles(f)}
           text={text}
           onText={setText}
+          menu={p.onStartTask && hasDraft && p.attachments.length === 0 && parseBgCommand(text) === null
+            ? [{ key: 'task', label: '작업으로 보내기', icon: <TaskIcon />, testId: 'task-add', title: '새 세션에서 따로 돌리고, 이 대화는 계속 씁니다. 끝나면 알림과 결과 카드가 옵니다 (/bg 로도 시작)', run: () => startTask(text) }]
+            : undefined}
           extra={<>
             {p.activeTurnId && queueing && hasDraft && (
               <button type="button" className="queue-add" onClick={submit} title={steering ? '대기열에 추가 (Enter) — 실행 중인 턴에 보내 다음 도구 실행 뒤 전달합니다' : '대기열에 추가 (Enter) — 지금 턴이 끝나면 보냅니다'}>
                 <QueueIcon /><span className="sr-only">대기열에 추가</span>
-              </button>
-            )}
-            {p.onStartTask && hasDraft && p.attachments.length === 0 && parseBgCommand(text) === null && (
-              <button type="button" className="task-add" data-testid="task-add" onClick={() => startTask(text)} aria-label="작업으로" title="작업으로 — 새 세션에서 따로 돌리고, 이 대화는 계속 씁니다. 끝나면 알림과 결과 카드가 옵니다 (/bg 로도 시작)">
-                <span className="task-add-text">작업으로</span><TaskIcon />
               </button>
             )}
           </>}
@@ -765,7 +763,7 @@ export function Chat(p: ChatProps) {
             // letter, swaps words with autocorrect and underlines code — prompts are not prose.
             autoCorrect="off" autoCapitalize="off" spellCheck={false}
             disabled={!!p.readOnly}
-            placeholder={p.readOnly ? p.readOnly : ghost ? ghost : queueing ? (steering ? (coarse ? '실행 중 · 보내면 다음 도구 실행 뒤 전달' : '실행 중 · Enter 로 보내면 다음 도구 실행 뒤 전달 · Esc 중단') : coarse ? '실행 중 · 보내면 대기열에 추가' : '실행 중 · Enter 로 대기열에 추가 · Esc 중단') : focused ? '메시지 입력… · @ 파일 · / 명령' : '메시지 입력…'}
+            placeholder={p.readOnly ? p.readOnly : ghost ? ghost : queueing ? (coarse ? '답변 중' : '답변 중 · Esc로 중단') : focused ? '메시지 입력… · @ 파일 · / 명령' : '메시지 입력…'}
             aria-label="메시지"
             rows={1}
             // Not a form field: keeps iOS from showing its AutoFill (password/card/address) bar above the keyboard.

@@ -279,3 +279,38 @@
 :root:root .app .chat .status-stop { display: none; }
 /* the cache line sits on the composer's ground, not on the text scrolling behind it */
 :root:root .app .chat .composer-wrap:has(> .composer-status) { background: linear-gradient(to bottom, transparent, rgb(12 17 23) 12px); }
+
+/* R4 round-2 fixes (out/ROUND-1.md) */
+/* the list's letters: a 24px circle so the initials are 12/600, not 10 (two letters tighten, never shrink) */
+:root:root .app .sidebar .row-avatar { --av-size: 24px; width: 24px; height: 24px; border-radius: 50%; }
+:root:root .app .sidebar .row-avatar .avatar-mono { font-size: calc(12px * var(--r4-s)); font-weight: 600; letter-spacing: -.03em; }
+:root:root .app .sidebar .row-avatar .avatar-mono[data-len="2"] { font-size: calc(12px * var(--r4-s)); letter-spacing: -.08em; }
+/* the foot's letter reads: #e6edf3 on #1c2633 */
+:root:root .sidebar-avatar-row .sidebar-avatar { color: var(--r4-text); }
+/* the open row is already lit; its pane number is noise beside the one dot */
+:root:root .app .sidebar li.session-item:is(.active, [aria-current]) .row-status.open-mark { display: none; }
+/* the drawer is the list's own 288 */
+@media (min-width: 721px) and (max-width: 1100px) { :root:root .app .sidebar-wrap.drawer { width: 288px; } }
+
+/* writing says it once: the three dots and the ■. No 진행 중 pill; the status line only after 10s of a turn */
+:root:root .app .chat .reply-status.live { display: none; }
+:root:root .app .chat .chat-body:has(.typing-dots) .turn-status.early { display: none; }
+
+/* 복사 is a button: 32 high, a 1px line, an icon and 13px words, 복사됨 after; 44 on touch */
+:root:root .app .chat .prose-block .prose-copy { margin-right: 0; padding: 0 12px; border: 1px solid var(--r4-line); color: var(--r4-text); }
+:root:root .app .chat .prose-block .prose-copy .copy-compact-icon { display: inline-grid; place-items: center; width: 16px; height: 16px; }
+:root:root .app .chat .prose-block .prose-copy .copy-compact-icon svg { width: 16px; height: 16px; }
+:root:root .app .chat .prose-block .prose-copy[data-state='ok'] { border-color: color-mix(in srgb, var(--r4-accent) 50%, transparent); }
+@media (pointer: coarse) { :root:root .app .chat .prose-block .prose-copy { min-height: 44px; height: 44px; } }
+
+/* ↓ 새 메시지 floats in a 32px fade over the composer, not over the words */
+:root:root .app .chat .composer-wrap { position: relative; }
+:root:root .app .chat .composer-wrap::before {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 32px; max-width: none; pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--bg));
+}
+:root:root .app .chat .jump-bottom { bottom: -4px; }
+/* send never leaves the box */
+:root:root .app :is(.chat, .newchat) .composer-send, :root:root .app :is(.chat, .newchat) .composer .send { flex: none; }
+:root:root .app :is(.chat, .newchat) .composer-row { min-width: 0; }
+:root:root .app :is(.chat, .newchat) .composer-row > :not(.composer-send) { min-width: 0; }

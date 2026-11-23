@@ -48,12 +48,16 @@ describe('백그라운드 작업 UI', () => {
     expect(onStartTask).toHaveBeenCalledWith('테스트 돌려줘');
     expect(onSend).not.toHaveBeenCalled();
     fireEvent.change(box, { target: { value: '로그 정리해줘' } });
+    // R4: 작업으로 lives in the + menu (the send row never shifts while typing)
+    expect(screen.queryByTestId('task-add')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '첨부' }));
     fireEvent.click(screen.getByTestId('task-add'));
     expect(onStartTask).toHaveBeenLastCalledWith('로그 정리해줘');
     expect(box.value).toBe('');
     cleanup();
     renderChat();
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '뭐' } });
+    fireEvent.click(screen.getByRole('button', { name: '첨부' }));
     expect(screen.queryByTestId('task-add')).toBeNull();
   });
 
@@ -81,6 +85,9 @@ describe('백그라운드 작업 UI', () => {
     expect(onStartTask).toHaveBeenCalledWith('테스트 돌려줘');
     expect(box.value).toBe('/bg 테스트 돌려줘');
     fireEvent.change(box, { target: { value: '로그 정리해줘' } });
+    // R4: 작업으로 lives in the + menu (the send row never shifts while typing)
+    expect(screen.queryByTestId('task-add')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '첨부' }));
     fireEvent.click(screen.getByTestId('task-add'));
     expect(box.value).toBe('로그 정리해줘');
   });

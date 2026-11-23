@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { AttachMenu } from './AttachmentBar';
+import { AttachMenu, type AttachExtra } from './AttachmentBar';
 import { DictationButton } from './DictationButton';
 
 /**
@@ -8,7 +8,7 @@ import { DictationButton } from './DictationButton';
  * send/stop on the right (plus the two conditional buttons, 대기열에 추가 and 작업으로, when they apply). A status line
  * (the cache note), when given, sits over the card.
  */
-export function Composer({ dragover, popup, chip, lead, children, files, onFiles, text, onText, extra, hint, status, shortcut, action }: {
+export function Composer({ dragover, popup, chip, lead, menu, children, files, onFiles, text, onText, extra, hint, status, shortcut, action }: {
   dragover?: boolean;
   /** Slash / @file suggestions, anchored to the card. */
   popup?: ReactNode;
@@ -16,6 +16,8 @@ export function Composer({ dragover, popup, chip, lead, children, files, onFiles
   chip: ReactNode;
   /** Small controls right of + (the permission chip). */
   lead?: ReactNode;
+  /** Extra items of the + menu (작업으로). */
+  menu?: readonly AttachExtra[];
   /** The textarea. */
   children: ReactNode;
   /** Attachment chips (null = none). */
@@ -42,7 +44,7 @@ export function Composer({ dragover, popup, chip, lead, children, files, onFiles
       {children}
       {files && <div className="composer-files">{files}</div>}
       <div className="composer-row">
-        <AttachMenu onFiles={onFiles} />
+        <AttachMenu onFiles={onFiles} {...(menu ? { extra: menu } : {})} />
         {lead}
         {hint}
         {shortcut && <span className="composer-shortcut">{shortcut}</span>}

@@ -108,7 +108,7 @@ export function StatusRow({ startedAt, started, queuedBehind = null, progress, l
     verb = tool ? tool.verb : progress ? PHASE_VERB[progress.phase] : IDLE_VERBS[Math.floor(ms / 6000) % IDLE_VERBS.length]!;
   }
   return (
-    <div className={`turn-status${concise ? ' concise' : ''}`} role="status" data-testid="turn-status">
+    <div className={`turn-status${concise ? ' concise' : ''}${started && ms < 10_000 ? ' early' : ''}`} role="status" data-testid="turn-status">
       <ClaudeMark className="spark spin" />
       <span className="status-verb">{verb}</span>
       {!concise && tool?.arg && <code className="status-arg" title={tool.arg}>{tool.arg}</code>}
