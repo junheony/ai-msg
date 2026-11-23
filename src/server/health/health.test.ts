@@ -7,7 +7,7 @@ import { healthViewOf } from '../../shared/health-view';
 import { decideBucketOf } from '../../shared/decide-rule';
 import { cardOf, decideAction, EMPTY_STATE, FD_BAD, judge, parseState, RESTART_COOLDOWN_MS, restartArgsOf, type ActState, type Facts } from './judge';
 import { drainingSince, localStalledJobs, ownerOfJob, redactLine, tLimitSecOf, timedOutJobs, unserved, STALL_GRACE_MS, STALL_OVER_MS } from './probe';
-import { ackJobsOf, sayOf, stalledCardOf, tallyOf, tick, writeStalledMarks, type WatchDeps } from './watch';
+import { ackJobsOf, resolveStalledMarks, sayOf, stalledCardOf, tallyOf, tick, writeStalledMarks, type WatchDeps } from './watch';
 
 const T0 = Date.parse('2026-11-16T05:00:00Z');
 const MIN = 60_000;
@@ -494,6 +494,32 @@ describe('stalled job card and STALLED.md', () => {
     await writeStalledMarks(dir, jobs, T0 + MIN);
     const st = await fs.stat(file);
     expect(st.mtimeMs).toBe(0);
+  });
+
+  it('closes its own STALLED.md once the job reported (STALLED.resolved.md, never over an earlier one), and nothing else', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'msg-stalled-res-'));
+    const mk = async (n: string, files: Record<string, string>) => { await fs.mkdir(path.join(dir, n, 'out'), { recursive: true }); for (const [f, b] of Object.entries(files)) await fs.writeFile(path.join(dir, n, f), b); };
+    await mk('done-later', { 'REPORT.md': 'STATUS: DONE\n' });
+    await mk('still', {});
+    await mk('again', { 'REPORT.md': 'STATUS: DONE\n', 'STALLED.resolved.md': 'earlier' });
+    await mk('out-report', { 'out/REPORT.md': 'STATUS: DONE\n' });
+    await mk('owner-note', { 'REPORT.md': 'x', 'STALLED.md': '# 사람이 쓴 메모\n' });
+    await writeStalledMarks(dir, ['done-later', 'still', 'again', 'out-report'].map((name) => ({ ...jobs[0]!, name })), T0);
+    // a job still in the stalled list keeps its mark even with a report file there
+    await mk('listed', { 'REPORT.md': 'x' });
+    await writeStalledMarks(dir, [{ ...jobs[0]!, name: 'listed' }], T0);
+    const closed = await resolveStalledMarks(dir, new Set(['listed']), T0 + MIN);
+    expect(closed).toEqual(['again', 'done-later', 'out-report']);
+    const has = (f: string) => fs.access(path.join(dir, f)).then(() => true, () => false);
+    expect(await has('done-later/STALLED.md')).toBe(false);
+    expect(await fs.readFile(path.join(dir, 'done-later', 'STALLED.resolved.md'), 'utf8')).toMatch(/해결: .* 보고\(REPORT\)가 생겨/);
+    expect(await fs.readFile(path.join(dir, 'again', 'STALLED.resolved.md'), 'utf8')).toBe('earlier');
+    expect((await fs.readdir(path.join(dir, 'again'))).some((f) => /^STALLED\.resolved-.+\.md$/.test(f))).toBe(true);
+    expect(await has('still/STALLED.md')).toBe(true);
+    expect(await has('listed/STALLED.md')).toBe(true);
+    expect(await has('owner-note/STALLED.md')).toBe(true);
+    // idempotent
+    expect(await resolveStalledMarks(dir, new Set(['listed']), T0 + 2 * MIN)).toEqual([]);
   });
 
   it('a tick on a healthy box with a stalled job writes STALLED.md and files one 확인 필요 card, dry does neither', async () => {
