@@ -28,6 +28,7 @@ import path from 'node:path';
 import tls from 'node:tls';
 import { WebSocket } from 'ws';
 import type { IpBudget } from './ipBudget';
+import { createKlineCache, KLINE_ENTRY_BARS_DEFAULT, KLINE_MAX_BARS_DEFAULT, type KlineStats } from './klineCache';
 
 export const FAPI_HOST = 'fapi.binance.com';
 /** Binance spot REST. Public, unsigned klines only (the flow watch's spot-vs-futures panel); its own 6000/min weight, so it never counts against the fapi budget below. */
@@ -198,6 +199,9 @@ export interface PoolDeps {
   budget?: IpBudget;
   /** Identical GETs within this share one answer (the server: CACHE_TTL_MS); 0 / none = only past history is cached. */
   cacheTtlMs?: number;
+  /** Shared kline store (klineCache.ts): total bars / bars per symbol+interval. 0 = store off (every kline goes upstream as before). */
+  klineMaxBars?: number;
+  klineEntryBars?: number;
 }
 /** The slice of a WebSocket the pool uses (the `ws` client in production, a fake in tests). */
 export interface WsLike {
@@ -253,6 +257,8 @@ export interface BinancePool {
   /** A host's backoff end (0 when none) — the account reads stay off linux while it is limited. */
   backoffOf(id: HostId): number;
   status(): HostStatus[];
+  /** Read-only counters of the shared kline store (null when it is off). */
+  klineStats(): KlineStats | null;
 }
 
 export function createBinancePool(deps: PoolDeps): BinancePool {
@@ -265,6 +271,7 @@ export function createBinancePool(deps: PoolDeps): BinancePool {
   let loaded: Promise<void> | null = null, saving: Promise<void> = Promise.resolve();
   const cache = new Map<string, { until: number; res: RawResponse & { host: HostId } }>();
   const inflight = new Map<string, Promise<RawResponse & { host: HostId }>>();
+  const klines = deps.klineMaxBars === 0 ? null : createKlineCache({ now, maxBars: deps.klineMaxBars ?? KLINE_MAX_BARS_DEFAULT, entryBars: deps.klineEntryBars ?? KLINE_ENTRY_BARS_DEFAULT, fetchUp: (u, ms) => send(u, ms) });
   const ttlOf = (u: URL): number => {
     const end = Number(u.searchParams.get('endTime') ?? NaN);
     return HISTORY_RE.test(u.pathname) && Number.isFinite(end) && end < now() - MINUTE ? HISTORY_TTL_MS : deps.cacheTtlMs ?? 0;
@@ -351,6 +358,9 @@ export function createBinancePool(deps: PoolDeps): BinancePool {
     /** Cache first: a fresh answer, or the same call already on its way; only a 200 is kept. */
     async get(url, timeoutMs = timeout) {
       const u = checkPublicUrl(url), key = u.toString(), t = now();
+      // klines: one shared store (closed bars kept, only the tail asked, single flight); null = not its shape, old path below
+      const kl = klines ? await klines.get(u, timeoutMs) : null;
+      if (kl) return kl;
       const hit = cache.get(key);
       if (hit && hit.until > t) return hit.res;
       if (hit) cache.delete(key);
@@ -445,6 +455,7 @@ export function createBinancePool(deps: PoolDeps): BinancePool {
       // the shared cooldown (NEXUS's 418 / 429, the SR writer's ban file) is this IP's too
       return id === 'linux' ? Math.max(own, deps.budget?.cooldownUntil() ?? 0) : own;
     },
+    klineStats: () => klines?.stats() ?? null,
     status() {
       const t = now();
       return hosts.map((h) => ({
@@ -507,11 +518,11 @@ export function relayHandler(pool: BinancePool) {
   return (req: IncomingMessage, res: ServerResponse): void => {
     const send = (status: number, body: string, extra: Record<string, string> = {}) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra }); res.end(body); };
     if (req.method !== 'GET') return send(405, '{"error":"method not allowed"}');
-    if (req.url === '/health') return send(200, JSON.stringify({ hosts: pool.status() }));
+    if (req.url === '/health') return send(200, JSON.stringify({ hosts: pool.status(), klineCache: pool.klineStats() }));
     let url: string;
     try { url = checkPublicUrl(`https://${FAPI_HOST}${req.url ?? '/'}`).toString(); } catch { return send(403, '{"error":"not allowlisted"}'); }
     pool.get(url).then(
-      (r) => send(r.status, r.text, { 'x-msg-egress': r.host, ...(r.header('x-mbx-used-weight-1m') ? { 'x-mbx-used-weight-1m': r.header('x-mbx-used-weight-1m')! } : {}) }),
+      (r) => send(r.status, r.text, { 'x-msg-egress': r.host, ...(r.header('x-msg-cache') ? { 'x-msg-cache': r.header('x-msg-cache')! } : {}), ...(r.header('x-mbx-used-weight-1m') ? { 'x-mbx-used-weight-1m': r.header('x-mbx-used-weight-1m')! } : {}) }),
       (e: unknown) => {
         if (e instanceof PoolBusyError) return send(429, JSON.stringify({ code: -1003, msg: e.message }), { 'retry-after': String(Math.max(1, Math.ceil((e.until - Date.now()) / 1000))) });
         send(502, JSON.stringify({ error: e instanceof Error ? e.message.slice(0, 160) : 'relay failed' }));
