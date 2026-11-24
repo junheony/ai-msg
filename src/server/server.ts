@@ -495,7 +495,9 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     // 공용 IP 예산 (NEXUS 와 같이): this box's IP calls ask ~/.local/state/binance-ip-budget/ first (MSG_IP_BUDGET_DIR; =off → the pool's own caps only)
     const budgetDir = process.env.MSG_IP_BUDGET_DIR;
     const ipBudget = budgetDir === 'off' ? undefined : createIpBudget({ ...(budgetDir ? { dir: budgetDir } : {}), legacyBanFile: path.join(entryStateDir, 'sr-ban-until.json') });
-    const egress = createBinancePool({ hosts: hostsFromEnv(process.env.MSG_BINANCE_EGRESS), stateFile: path.join(entryStateDir, 'binance-egress.json'), cacheTtlMs: CACHE_TTL_MS, ...(linuxCap >= 0 ? { linuxCap } : {}), ...(ipBudget ? { budget: ipBudget } : {}) });
+    // 공유 캔들 캐시 (hub/klineCache.ts): MSG_KLINE_CACHE_MAX_BARS total bars (default 1.2M ≈ 170 MB, 0 = off), MSG_KLINE_CACHE_ENTRY_BARS per symbol+interval (default 3000)
+    const klineMax = Number(process.env.MSG_KLINE_CACHE_MAX_BARS ?? NaN), klineEntry = Number(process.env.MSG_KLINE_CACHE_ENTRY_BARS ?? NaN);
+    const egress = createBinancePool({ hosts: hostsFromEnv(process.env.MSG_BINANCE_EGRESS), stateFile: path.join(entryStateDir, 'binance-egress.json'), cacheTtlMs: CACHE_TTL_MS, ...(klineMax >= 0 ? { klineMaxBars: klineMax } : {}), ...(klineEntry > 0 ? { klineEntryBars: klineEntry } : {}), ...(linuxCap >= 0 ? { linuxCap } : {}), ...(ipBudget ? { budget: ipBudget } : {}) });
     const relayPort = Number(process.env.MSG_BINANCE_RELAY_PORT ?? RELAY_PORT_DEFAULT);
     if (relayPort > 0) { const relay = startRelay(egress, relayPort); cleanup.push(() => relay.close()); }
     const binanceAccount = createBinanceAccountLive({ configDir: cfg.configDir, home: cfg.home, stateDir: entryStateDir, ip: egress });

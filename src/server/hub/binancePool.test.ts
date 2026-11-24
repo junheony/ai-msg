@@ -63,16 +63,16 @@ describe('spot klines', () => {
   });
   it('never leaves from the linux IP, and does not touch the fapi weight counters', async () => {
     const { get, calls } = fake({ aws: () => ({ headers: { 'x-mbx-used-weight-1m': '5000' } }), macmini: () => ({ throws: 'socks: ECONNREFUSED' }) });
-    const pool = createBinancePool({ hosts: HOSTS, get, now: () => T0 });
+    const pool = createBinancePool({ klineMaxBars: 0, hosts: HOSTS, get, now: () => T0 });
     await pool.getJson(SPOT);
     expect(calls.map((c) => c.host)).toEqual(['aws']);
     expect(pool.status().find((h) => h.id === 'aws')!.used).toBeNull();
-    await expect(createBinancePool({ hosts: [{ id: 'linux', socks: null }], get, now: () => T0 }).getJson(SPOT)).rejects.toBeInstanceOf(PoolBusyError);
+    await expect(createBinancePool({ klineMaxBars: 0, hosts: [{ id: 'linux', socks: null }], get, now: () => T0 }).getJson(SPOT)).rejects.toBeInstanceOf(PoolBusyError);
     expect(calls.every((c) => c.host !== 'linux')).toBe(true);
   });
   it('a 400 (no such spot market) passes through as an HTTP 400 error, not a host backoff', async () => {
     const { get } = fake({ aws: () => ({ status: 400, text: '{"code":-1121,"msg":"Invalid symbol."}' }) });
-    const pool = createBinancePool({ hosts: HOSTS, get, now: () => T0 });
+    const pool = createBinancePool({ klineMaxBars: 0, hosts: HOSTS, get, now: () => T0 });
     await expect(pool.getJson(SPOT)).rejects.toThrow(/HTTP 400/);
     expect(pool.status().find((h) => h.id === 'aws')!.state).toBe('ok');
   });
@@ -81,7 +81,7 @@ describe('spot klines', () => {
 describe('dispatch', () => {
   it('remote hosts first, least used; linux untouched while they are fine', async () => {
     const { get, calls } = fake({ aws: () => ({ headers: { 'x-mbx-used-weight-1m': '300' } }), macmini: () => ({ headers: { 'x-mbx-used-weight-1m': '20' } }) });
-    const pool = createBinancePool({ hosts: HOSTS, get, now: () => T0 });
+    const pool = createBinancePool({ klineMaxBars: 0, hosts: HOSTS, get, now: () => T0 });
     await pool.getJson(KL); await pool.getJson(KL); await pool.getJson(KL);
     expect(calls.map((c) => c.host)).toEqual(['aws', 'macmini', 'macmini']);
     expect(pool.status().find((h) => h.id === 'linux')).toMatchObject({ state: 'idle', requests: 0 });
@@ -89,7 +89,7 @@ describe('dispatch', () => {
   it('418 on one host → that host backs off until Binance\'s ban end, the same call fails over', async () => {
     const ban = T0 + 3_600_000;
     const { get, calls } = fake({ aws: () => ({ status: 418, text: `{"code":-1003,"msg":"Way too many requests; IP(1.2.3.4) banned until ${ban}."}` }) });
-    const pool = createBinancePool({ hosts: HOSTS, get, now: () => T0 });
+    const pool = createBinancePool({ klineMaxBars: 0, hosts: HOSTS, get, now: () => T0 });
     await expect(pool.getJson(KL)).resolves.toEqual([]);
     expect(calls.map((c) => c.host)).toEqual(['aws', 'macmini']);
     const aws = pool.status().find((h) => h.id === 'aws')!;
@@ -102,7 +102,7 @@ describe('dispatch', () => {
     const clock = { t: T0 };
     let dead = true;
     const { get, calls } = fake({ aws: () => (dead ? { throws: 'socks: ECONNREFUSED' } : {}) });
-    const pool = createBinancePool({ hosts: HOSTS, get, now: () => clock.t });
+    const pool = createBinancePool({ klineMaxBars: 0, hosts: HOSTS, get, now: () => clock.t });
     await pool.getJson(KL);
     expect(calls.map((c) => c.host)).toEqual(['aws', 'macmini']);
     expect(pool.status()[0]).toMatchObject({ state: 'down', lastError: 'socks: ECONNREFUSED' });
@@ -115,7 +115,7 @@ describe('dispatch', () => {
   });
   it('linux only as the last resort and only under its cap (the account keeps the rest of the IP minute)', async () => {
     const { get, calls } = fake({ aws: () => ({ throws: 'socks: ECONNREFUSED' }), macmini: () => ({ throws: 'socks: ECONNREFUSED' }), linux: () => ({ headers: { 'x-mbx-used-weight-1m': '120' } }) });
-    const pool = createBinancePool({ hosts: HOSTS, get, now: () => T0 });
+    const pool = createBinancePool({ klineMaxBars: 0, hosts: HOSTS, get, now: () => T0 });
     await pool.getJson(KL);
     expect(calls.map((c) => c.host)).toEqual(['aws', 'macmini', 'linux']);
     // the account's own answers report the IP's weight: over the cap, no public call goes out on linux
@@ -127,7 +127,7 @@ describe('dispatch', () => {
   });
   it('an account 418 on linux backs linux off for public calls too (one IP, one ban)', async () => {
     const { get, calls } = fake({ aws: () => ({ throws: 'x' }), macmini: () => ({ throws: 'x' }) });
-    const pool = createBinancePool({ hosts: HOSTS, get, now: () => T0 });
+    const pool = createBinancePool({ klineMaxBars: 0, hosts: HOSTS, get, now: () => T0 });
     pool.noteLinux(418, 2500, '"code":-1003 banned until 1794330000000', 7200);
     expect(pool.backoffOf('linux')).toBe(1794330000000 + 5_000);
     await expect(pool.getJson(KL)).rejects.toThrow(/banned until \d+/);
@@ -135,7 +135,7 @@ describe('dispatch', () => {
   });
   it('every host limited → PoolBusyError naming the earliest end (the scanner parses "banned until")', async () => {
     const { get } = fake({ aws: () => ({ status: 429, headers: { 'retry-after': '120' } }), macmini: () => ({ status: 429, headers: { 'retry-after': '600' } }), linux: () => ({ status: 418 }) });
-    const pool = createBinancePool({ hosts: HOSTS, get, now: () => T0 });
+    const pool = createBinancePool({ klineMaxBars: 0, hosts: HOSTS, get, now: () => T0 });
     const err = await pool.getJson(KL).catch((e: unknown) => e) as PoolBusyError;
     expect(err).toBeInstanceOf(PoolBusyError);
     expect(err.until).toBe(T0 + 120_000);
@@ -144,13 +144,13 @@ describe('dispatch', () => {
   it('backoffs survive a restart', async () => {
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pool-')), 'egress.json');
     const { get } = fake({ aws: () => ({ status: 418 }) });
-    const a = createBinancePool({ hosts: HOSTS, get, now: () => T0, stateFile: file });
+    const a = createBinancePool({ klineMaxBars: 0, hosts: HOSTS, get, now: () => T0, stateFile: file });
     await a.getJson(KL);
     // persist() is a queued mkdir -> writeFile(tmp) -> rename; wait for the rename (the file appearing) instead of guessing a delay
     await vi.waitFor(() => { expect(fs.existsSync(file)).toBe(true); }, { timeout: 30_000, interval: 5 });
     expect((fs.statSync(file).mode & 0o777).toString(8)).toBe('600');
     const { get: get2, calls } = fake({});
-    const b = createBinancePool({ hosts: HOSTS, get: get2, now: () => T0 + 1000, stateFile: file });
+    const b = createBinancePool({ klineMaxBars: 0, hosts: HOSTS, get: get2, now: () => T0 + 1000, stateFile: file });
     await b.getJson(KL);
     expect(calls.map((c) => c.host)).toEqual(['macmini']);
   });
@@ -167,7 +167,7 @@ describe('dispatch', () => {
 describe('adapters', () => {
   it('poolFetchJson: fapi through the pool, the lab untouched', async () => {
     const { get, calls } = fake({});
-    const pool = createBinancePool({ hosts: HOSTS, get, now: () => T0 });
+    const pool = createBinancePool({ klineMaxBars: 0, hosts: HOSTS, get, now: () => T0 });
     const other: string[] = [];
     const f = poolFetchJson(pool, async (u) => { other.push(u); return { lab: true }; });
     await f(KL, 1000); await f('http://127.0.0.1:8792/lab/api/entries?symbols=BTC', 1000);
@@ -175,7 +175,7 @@ describe('adapters', () => {
   });
   it('poolFetchLike: a busy pool answers 429 (the replay service then falls back to Bybit)', async () => {
     const { get } = fake({ aws: () => ({ status: 418 }), macmini: () => ({ status: 418 }), linux: () => ({ status: 418 }) });
-    const pool = createBinancePool({ hosts: HOSTS, get, now: () => T0 });
+    const pool = createBinancePool({ klineMaxBars: 0, hosts: HOSTS, get, now: () => T0 });
     const r = await poolFetchLike(pool)(KL, { signal: new AbortController().signal, headers: {} });
     expect(r).toMatchObject({ ok: false, status: 429 });
   });
@@ -187,7 +187,7 @@ describe('relay', () => {
   const listen = async (h: http.RequestListener) => { srv = http.createServer(h); await new Promise<void>((r) => srv!.listen(0, '127.0.0.1', r)); return (srv.address() as net.AddressInfo).port; };
   it('passes public GETs through and names the egress; refuses anything else', async () => {
     const { get, calls } = fake({ aws: () => ({ text: '{"serverTime":1}', headers: { 'x-mbx-used-weight-1m': '7' } }) });
-    const port = await listen(relayHandler(createBinancePool({ hosts: HOSTS, get, now: () => Date.now() })));
+    const port = await listen(relayHandler(createBinancePool({ klineMaxBars: 0, hosts: HOSTS, get, now: () => Date.now() })));
     const ok = await fetch(`http://127.0.0.1:${port}/fapi/v1/time`);
     expect(ok.status).toBe(200); expect(ok.headers.get('x-msg-egress')).toBe('aws'); expect(await ok.json()).toEqual({ serverTime: 1 });
     expect((await fetch(`http://127.0.0.1:${port}/fapi/v3/account`)).status).toBe(403);
@@ -197,7 +197,7 @@ describe('relay', () => {
   });
   it('every host limited → 429 with Retry-After and a -1003 body', async () => {
     const { get } = fake({ aws: () => ({ status: 418 }), macmini: () => ({ status: 418 }), linux: () => ({ status: 418 }) });
-    const port = await listen(relayHandler(createBinancePool({ hosts: HOSTS, get })));
+    const port = await listen(relayHandler(createBinancePool({ klineMaxBars: 0, hosts: HOSTS, get })));
     const r = await fetch(`http://127.0.0.1:${port}/fapi/v1/time`);
     expect(r.status).toBe(429); expect(Number(r.headers.get('retry-after'))).toBeGreaterThan(0);
     expect(((await r.json()) as { code: number }).code).toBe(-1003);
