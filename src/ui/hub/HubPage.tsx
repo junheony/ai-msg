@@ -15,7 +15,8 @@ import { TelegramTab, XTab } from './XtgTabs';
 import './quant.css';
 import { QuantReportCards, QuantReportView } from './quantReports/QuantReports';
 import { reportIdFromHash } from './quantReports/model';
-import { LedgerPart, TradingScoreboard, TradingHome } from './TradingHome';
+import { LabPanel } from './lab/LabPanel';
+import { TradingScoreboard, TradingHome } from './TradingHome';
 import { gameFacts, GameStudioHome } from './gamestudio/GameStudioHome';
 import { factoryFacts, readVideoProject, sfHeader, ShortsFactoryHome, VIDEO_PROJECTS, writeVideoProject, type VideoProject } from './ShortsFactoryHome';
 import { ChannelStrip, VideoWall } from './VideoWall';
@@ -25,7 +26,6 @@ import { isTechnical, plain, plainLine, saidError } from './plain';
 import { fmtKstFull, relTime } from './time';
 import { liveSrApi, type SrApi } from './sr/api';
 import { liveLabApi, type LabApi } from './lab/api';
-import { LabPanel } from './lab/LabPanel';
 import { GateBoard, BookBoard, ZoneBoard } from './TradingLab';
 import { LAB_STATE_KO, TradingSay, TradingSummary } from './TradingSummary';
 import { useLabFeed, type LabFeed } from './lab/useLabFeed';
@@ -566,7 +566,9 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
       )}
       {!failedEmpty(edgeVc) && <CoreExitCard feed={edgeVc} />}
       {mode?.id === 'trading' && mode.trading?.lab && <ZoneBoard zones={mode.trading.lab.zones} now={now} />}
-      {mode?.id === 'trading' && mode.trading && <TradingSummary t={mode.trading} lab={lab} />}
+      {mode?.id === 'trading' && mode.trading && <TradingSummary t={mode.trading} lab={lab} labApi={labApi} now={now} />}
+      {/* 트레이딩 데이터가 없어도 연구 증빙 패널은 그대로 (엔진 · 원장 섹션이 없을 때만 따로) */}
+      {trading && !mode?.trading && <section id="hub-lab" className="sec open-static tr-sec" aria-label="연구 증빙"><div className="b tr-parts"><LabPanel api={labApi} now={now} feed={lab} part /></div></section>}
       {/* 주의 only when there is something to say: an empty zero-panel is not shown on the 요약 */}
       {mode && mode.alerts.length > 0 && (
         <section className="sec open-static" aria-label="주의">
@@ -575,14 +577,6 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
         </section>
       )}
       {tradingDetail}
-      {/* 원장 · 연구 증빙: the paper engine's ledger and the 연구소 summary's evidence read as one section — one heading, each part named by its source */}
-      <section id="hub-lab" className="sec open-static tr-sec tr-ledger-sec" aria-label="원장 · 연구 증빙" data-testid="hub-ledger">
-        <div className="sh"><span className="sec-title">원장 · 연구 증빙</span><span className="n tr-note">페이퍼 엔진 원장 · 인증 진행 · 원장 무결성 · 읽기 전용</span><span className="tr-right"><span className="lab-paper hs-badge" data-testid="lab-paper" title="실거래 꺼짐 · 읽기 전용 · 모의 거래 기록만">모의 거래만 · 실전 꺼짐</span></span></div>
-        <div className="b tr-parts">
-          {mode?.trading && <LedgerPart l={mode.trading.ver2.ledger} />}
-          <LabPanel api={labApi} now={now} feed={lab} part />
-        </div>
-      </section>
     </>
   ) : (
     <>

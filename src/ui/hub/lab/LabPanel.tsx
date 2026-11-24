@@ -1,4 +1,5 @@
 import { LAB_SUPPRESS_RE, type LabExtraValue, type LabSnapshot } from '../../../shared/lab-types';
+import { stallLine } from '../../../shared/engine-stall';
 import { liveLabApi, type LabApi } from './api';
 import { useLabFeed, type LabFeed } from './useLabFeed';
 import { saidError } from '../plain';
@@ -64,7 +65,7 @@ export function LabPanel({ api = liveLabApi, now = Date.now(), feed, part = fals
   const field = (path: string, value: string | number | boolean | null, format?: (v: never) => string) => s ? <Field s={s} path={path} value={value} format={format} /> : null;
   // On the Trading room this is the evidence block at the foot of the page: the books, positions and closes it used to
   // repeat are the room's own 페이퍼 북 board now (one source, the paper engine). Static like the rest of the room.
-  const clock = <div className="lab-clock">기준 시각 {s ? field('generated_at', s.generated_at, kst) : '—'}{age !== null && age >= 90 && <b className="lab-warning">이전 값 ({age}초 전)</b>}</div>;
+  const clock = <div className="lab-clock">기준 시각 {s ? field('generated_at', s.generated_at, kst) : '—'}{age !== null && age >= 90 && <b className="lab-warning">이전 값 ({age}초 전)</b>}{response?.engineStale && <b className="lab-warning" data-testid="lab-engine-stale">{response.engineStale.paper !== null && ` ${stallLine('페이퍼 엔진', { ageS: response.engineStale.paper, why: 'poll' })}`}{response.engineStale.ledger !== null && ` ${stallLine('원장', { ageS: response.engineStale.ledger, why: 'poll' })}`}</b>}</div>;
   const body = (
     <div className={part ? 'lab-body-part' : 'b lab-body'}>
       {offline && <div className="lab-alert" role="status">오프라인 · 마지막 갱신 {s ? kst(s.generated_at) : '없음'}<span>요약 서비스 연결 상태 확인</span></div>}

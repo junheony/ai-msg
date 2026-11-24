@@ -1,4 +1,5 @@
 /** MSG Hub: the read-only status of every mode, as `GET /api/hub/status` (and the `hub_status` push) answers it. */
+import type { EngineStall } from './engine-stall';
 
 export type HubState = 'ok' | 'warn' | 'down' | 'idle' | 'unknown';
 export const HUB_STATES: readonly HubState[] = ['ok', 'warn', 'down', 'idle', 'unknown'];
@@ -576,7 +577,7 @@ export interface NexusPanel {
 export type TradingRowStatus = 'ok' | 'warn' | 'bad' | 'info';
 export interface TradingRow { label: string; value: string; status?: TradingRowStatus }
 /** One Trading Room workstream. The three are shown side by side and never merged: `pnl` is per workstream (null = the bot reports none). */
-export interface TradingWorkstream { id: 'taker' | 'maker' | 'adaptive'; label: string; badge: string; state: HubState; rows: TradingRow[]; pnl: string | null; pnlNote: string; note: string }
+export interface TradingWorkstream { id: 'taker' | 'maker' | 'adaptive'; label: string; badge: string; state: HubState; rows: TradingRow[]; pnl: string | null; pnlNote: string; note: string; /** 멈춤 · N일 전 값: the bot stopped feeding this stream; shown only in the 전체 보기 fold and not counted as 정상. */ stale?: { ageD: number | null } }
 export interface TradingRoomView {
   /** `live` = :8830 answered; `snapshot` = the file stood in; `none` = neither. */
   via: 'live' | 'snapshot' | 'none';
@@ -592,11 +593,11 @@ export interface TradingRoomView {
   alerts: HubAlert[];
   kpis: HubKpi[];
 }
-export interface Ver2Book { id: string; label: string; strategy: string; tf: string; symbols: string[]; cashStart: number | null; equity: number | null; realized: number | null; unrealized: number | null; nTrades: number | null; wins: number | null; netPnl: number | null; avgR: number | null; maxDdPct: number | null; openN: number; lastBarKst: string | null; signalsSeen: number | null; spark: (number | null)[] }
+export interface Ver2Book { id: string; label: string; strategy: string; tf: string; symbols: string[]; cashStart: number | null; equity: number | null; realized: number | null; unrealized: number | null; nTrades: number | null; wins: number | null; netPnl: number | null; avgR: number | null; maxDdPct: number | null; openN: number; lastBarKst: string | null; signalsSeen: number | null; spark: (number | null)[]; /** 은퇴 북: the engine's own retired/paused flag (or the hub's fallback list) — kept out of the headline totals. */ retired?: boolean }
 export interface Ver2Position { book: string; sym: string; side: string; entry: number | null; stop: number | null; tp: number | null; qty: number | null; entryKst: string | null; mark: number | null; upnl: number | null; upnlPct: number | null }
 export interface Ver2Trade { book: string; sym: string; side: string; entryKst: string | null; exitKst: string | null; entry: number | null; exit: number | null; reason: string; pnl: number | null; r: number | null }
-/** One real close from the paper ledger (core · zoo3 · efv1 lists merged), for the 모의 거래 라이브 feed. Never generated. */
-export interface Ver2Fill { exitKst: string; exitTs: number; book: string; sym: string; side: 'long' | 'short'; reason: 'stop' | 'tp' | 'partial' | 'partial-stop' | 'other'; pnl: number; src: 'paper' | 'zoo3' | 'efv1' }
+/** One real close from the paper ledger (core · zoo3 lists merged), for the 모의 거래 라이브 feed. Never generated. */
+export interface Ver2Fill { exitKst: string; exitTs: number; book: string; sym: string; side: 'long' | 'short'; reason: 'stop' | 'tp' | 'partial' | 'partial-stop' | 'other'; pnl: number; src: 'paper' | 'zoo3' }
 export interface Ver2Event { kst: string | null; kind: string; msg: string }
 export interface Ver2Paper {
   ok: boolean; error: string | null;
@@ -604,6 +605,8 @@ export interface Ver2Paper {
   books: Ver2Book[]; open: Ver2Position[]; trades: Ver2Trade[]; events: Ver2Event[];
   /** Newest closes over all three trade lists (newest first, capped); `fillTotal` = every close read, null when a list did not answer. Absent on an older server. */
   fills?: Ver2Fill[]; fillTotal?: number | null;
+  /** 엔진 멈춤: set when the engine's own last poll is over 5 min old or its health says stale (null = alive). Absent on an older server. */
+  stall?: EngineStall | null;
   /** Equity per book on one time axis (downsampled, oldest first). */
   equity: { x: string[]; series: HubChartSeries[] } | null;
   rules: string | null; disclaimer: string | null;
@@ -616,6 +619,8 @@ export interface Ver2Ledger {
   stats: Ver2LedgerStat[]; maxLatencyS: number | null;
   verify: { ok: boolean | null; msg: string; n: number | null; warnings: string[] } | null;
   recent: Ver2LedgerRecord[];
+  /** 원장 멈춤, same rule as the paper engine. */
+  stall?: EngineStall | null;
 }
 /** One bot's line on the Trading scoreboard; null = the bot does not report it (shown as 데이터 없음, never guessed). */
 export interface TradingBotRow { id: string; name: string; pnl: string | null; pnlTone: 'pos' | 'neg' | null; win: string | null; open: string | null; updated: string | null; note: string | null }

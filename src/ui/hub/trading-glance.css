@@ -111,3 +111,8 @@
   .tg-group > details > summary { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 0 8px; }
   .tg-sub > li { padding-left: 24px; }
 }
+
+.tg-stalls { margin: 10px 0 0; }
+.tg-stall { margin: 0 0 6px; padding: 8px 12px; border-radius: 8px; background: rgba(224, 82, 82, .14); color: var(--danger); font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+.tg-retired { margin-top: 10px; }
+.tg-rpos { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: #adb7c3; overflow-wrap: anywhere; }

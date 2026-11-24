@@ -35,6 +35,8 @@ export interface LimitRow {
   /** 소진율 0..1+ (한도 대비). null = 비활성. */
   used: number | null;
   state: LimitState;
+  /** 기록 공백: the record has a hole inside this row's window, so no limit state is given (value/used are null, state off). */
+  gap?: { from: number; to: number; label: string };
 }
 
 export interface LimitsView {
@@ -248,4 +250,34 @@ export function groupExposure(exposures: readonly Exposure[], opts: { sleeve: nu
 export function groupUsedFor(symbol: string, groups: readonly Group[]): number {
   const s = symbol.toUpperCase().replace(/USDT$/, '');
   return groups.find((g) => g.members.includes(s))?.notional ?? 0;
+}
+
+/* ───────── 기록 공백 (2026-11-25: 자산 기록은 트레이딩 요약이 열릴 때만 쌓여 11/23 이후 비어 있었다) ───────── */
+
+/** 이보다 오래 기록이 끊기면 그 사이는 공백이다. */
+export const GAP_MS = 60 * 60_000;
+/** 고점 게이지가 보는 기간: 이보다 오래된 공백은 고점 판정에 더 이상 영향을 주지 않는다. */
+export const PEAK_WINDOW_MS = 7 * 86_400_000;
+export interface RecordGap { from: number; to: number }
+
+/** 연속한 점 사이, 그리고 마지막 점과 지금 사이에서 GAP_MS 넘게 빈 구간. 점은 시간순이어야 한다. */
+export function recordGaps(points: readonly EquityPoint[], nowMs: number): RecordGap[] {
+  const out: RecordGap[] = [];
+  for (let i = 1; i < points.length; i++) if (points[i]!.t - points[i - 1]!.t > GAP_MS) out.push({ from: points[i - 1]!.t, to: points[i]!.t });
+  const last = points[points.length - 1];
+  if (last && nowMs - last.t > GAP_MS) out.push({ from: last.t, to: nowMs });
+  return out;
+}
+
+/** 창(windowStart~지금)과 겹치는 가장 나중 공백. 없으면 null. */
+export const gapIn = (gaps: readonly RecordGap[], windowStartMs: number): RecordGap | null => [...gaps].reverse().find((g) => g.to > windowStartMs) ?? null;
+
+/** 「HH:MM~HH:MM」(KST). 날이 다르면 앞에 「M/D 」를 붙인다. */
+export function gapLabel(g: RecordGap): string {
+  const k = (ms: number) => new Date(ms + 9 * 3_600_000);
+  const a = k(g.from), b = k(g.to);
+  const hm = (d: Date) => `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+  const md = (d: Date) => `${d.getUTCMonth() + 1}/${d.getUTCDate()} `;
+  const sameDay = a.getUTCFullYear() === b.getUTCFullYear() && a.getUTCMonth() === b.getUTCMonth() && a.getUTCDate() === b.getUTCDate();
+  return sameDay ? `${hm(a)}~${hm(b)}` : `${md(a)}${hm(a)}~${md(b)}${hm(b)}`;
 }

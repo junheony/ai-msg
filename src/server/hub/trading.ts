@@ -369,3 +369,20 @@ export async function collectTrading(deps: HubDeps): Promise<HubMode> {
   const sourceNote = gl ? `라이브 전환 체크 ${passed}/${checks.length} · 참고용, 페이퍼 전용 운영` : undefined;
   return { id: 'trading', name: 'Trading Room', state, lastActivity, metrics, alerts: sortAlerts(alerts), links: [], sources, ...(sourceNote ? { sourceNote } : {}), tag, page: page(headline, decision, kpis, sections), trading };
 }
+
+/**
+ * 트레이딩 → NEXUS (2026-11-25): the arbitrage-nexus desk's own tables (모드별 페이퍼 성적 · 드롭 사유 · 최근 커밋 · 2분 타이머)
+ * belong to the NEXUS tab, not to the Trading tab. NEXUS has no equivalent, so the sections move over intact; the timers
+ * themselves are untouched. Pure: returns new modes; a missing/page-less NEXUS keeps the sections where they are.
+ */
+export const NEXUS_DESK_SECTIONS = ['페이퍼 성적 (모드별)', '드롭 사유 (라이브 데스크)', '최근 커밋', '타이머 · 신선도'] as const;
+export function handOffNexusSections(modes: readonly HubMode[]): HubMode[] {
+  const trading = modes.find((m) => m.id === 'trading'), nexus = modes.find((m) => m.id === 'nexus');
+  if (!trading?.page || !nexus?.page) return [...modes];
+  const moved = trading.page.sections.filter((x) => (NEXUS_DESK_SECTIONS as readonly string[]).includes(x.title));
+  if (moved.length === 0) return [...modes];
+  const have = new Set(nexus.page.sections.map((x) => x.title));
+  const add = moved.filter((x) => !have.has(x.title)).map((x) => ({ ...x, title: x.title }));
+  return modes.map((m) => m === trading ? { ...m, page: { ...m.page!, sections: m.page!.sections.filter((x) => !moved.includes(x)) } }
+    : m === nexus ? { ...m, page: { ...m.page!, sections: [...m.page!.sections, ...add] } } : m);
+}

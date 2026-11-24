@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { NEXUS_DESK_SECTIONS, handOffNexusSections } from './trading';
 import type { HubSection } from '../../shared/hub-types';
 import { botUrls } from './__fixtures__/trading-bots';
 import { HUB_URLS, stripSecrets, type HubDeps } from './shared';
@@ -307,5 +308,23 @@ describe('collectTrading', () => {
     expect(m.page!.kpis[3]).toMatchObject({ value: '실패', status: 'bad' });
     expect(m.tag).toBe('LIVE');
     expect(m.sources.find((s) => s.name === 'ver2 ledger /ledger/verify')).toMatchObject({ ok: false, error: '검증 실패' });
+  });
+});
+
+describe('handOffNexusSections (트레이딩 → NEXUS)', () => {
+  const sec = (title: string) => ({ kind: 'kv', title, open: false, rows: [] }) as never;
+  const mode = (id: string, titles: string[] | null) => ({ id, name: id, page: titles ? { sections: titles.map(sec) } : undefined }) as never;
+  const titles = (m: unknown) => ((m as { page?: { sections: Array<{ title: string }> } }).page?.sections ?? []).map((x) => x.title);
+  it('moves the four desk sections out of trading into the NEXUS page; the rest stays', () => {
+    const out = handOffNexusSections([mode('trading', ['요약', ...NEXUS_DESK_SECTIONS, '봇']), mode('nexus', ['홈'])]);
+    expect(titles(out[0])).toEqual(['요약', '봇']);
+    expect(titles(out[1])).toEqual(['홈', ...NEXUS_DESK_SECTIONS]);
+  });
+  it('keeps them in trading when NEXUS has no page, and never duplicates an existing title', () => {
+    const noPage = handOffNexusSections([mode('trading', ['타이머 · 신선도']), mode('nexus', null)]);
+    expect(titles(noPage[0])).toEqual(['타이머 · 신선도']);
+    const dup = handOffNexusSections([mode('trading', ['최근 커밋']), mode('nexus', ['최근 커밋'])]);
+    expect(titles(dup[1])).toEqual(['최근 커밋']);
+    expect(titles(dup[0])).toEqual([]);
   });
 });

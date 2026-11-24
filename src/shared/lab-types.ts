@@ -24,7 +24,7 @@ export interface LabTrade {
 }
 export interface LabSnapshot {
   schema: 'cblabx_lab_summary/v1'; live: false; read_only: true; generated_at: string | null;
-  engine: { paper: { ok: boolean | null; ready: boolean | null }; ledger: { ok: boolean | null } };
+  engine: { paper: { ok: boolean | null; ready: boolean | null; last_poll_kst: string | null }; ledger: { ok: boolean | null; last_poll_kst: string | null } };
   books: LabBook[] | null; open_positions_total: number | null; recent_closed_trades: LabTrade[] | null;
   ledger: { certifiable_closed_trades: number | null; span_days: number | null; all_pass: boolean | null; expectancy: { ci95_lower: number | null; reason: string | null } };
   verify: { ok: boolean | null; msg: string | null; entries: number | null; head: string | null; last_merkle_root: string | null; last_merkle_root_date: string | null; last_ots_status: string | null; gap_count: number | null; gap_seconds_total: number | null };
@@ -36,6 +36,8 @@ export type LabState = 'ok' | 'partial' | 'loading' | 'stale' | 'error' | 'offli
 export interface LabResponse {
   snapshot: LabSnapshot | null; state: LabState; stale: boolean; ageSeconds: number | null;
   failures: number; error: string | null; lastSuccessAt: string | null;
+  /** 엔진 멈춤: seconds since each engine's own last poll, only for the engine over 5 min (null = fine or unknown); the whole field is null when neither stalled. Absent on an older server. */
+  engineStale?: { paper: number | null; ledger: number | null } | null;
 }
 
 /** Words of the old kNN scenario-probability output: a key or string carrying one is never mapped and never rendered. */

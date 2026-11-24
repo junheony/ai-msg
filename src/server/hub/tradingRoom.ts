@@ -13,6 +13,8 @@ export const SNAPSHOT_FILE = 'trading-status/snapshot/trading_room_snapshot.json
 export const SNAP_STALE_H = 24;
 /** The pump-shadow heartbeat is written every poll; this long without one is a stall. */
 const HEARTBEAT_WARN_S = 600;
+/** 7일 넘게 갱신이 없으면 그 줄은 멈춘 것이다 (:8830 metrics maker_age_d / dwf_watch_age_d, snapshot_archived). */
+export const STALE_STREAM_D = 7;
 const NO_PNL = 'PnL 미보고 · 워크스트림별 개별 표시, 합산 안 함';
 /** The bot's note about its backup snapshot file: while the bot itself answers, that backup is not in use and not a problem. */
 const FALLBACK_NOTE_RE = /snapshot stale/i;
@@ -37,10 +39,11 @@ export interface RoomInput {
 function taker(m: Record<string, unknown>, live: boolean): TradingWorkstream {
   const hb = num(m.shadow_heartbeat_age_s);
   const coins = arr(m.dwf_basket_coins).filter((c): c is string => typeof c === 'string').slice(0, 8).map((c) => scrub(c, 12));
+  const dwfAge = num(m.dwf_watch_age_d), dwfStale = dwfAge !== null && dwfAge > STALE_STREAM_D;
   const rows: TradingRow[] = live ? [
-    { label: 'DWF 바스켓 / 감시', value: `${count(m.dwf_basket_count)} / ${count(m.dwf_watch_total)}` },
+    { label: 'DWF 바스켓 / 감시', value: `${count(m.dwf_basket_count)} / ${count(m.dwf_watch_total)}${dwfStale ? ` · 멈춤 · ${fmtInt(Math.floor(dwfAge!))}일 전 값` : ''}`, status: dwfStale ? 'info' : undefined },
     { label: '바스켓 코인', value: coins.length ? coins.join(' ') : '—' },
-    { label: 'DWF 감시 갱신', value: when(m.dwf_watch_mtime) },
+    { label: 'DWF 감시 갱신', value: dwfStale ? `${when(m.dwf_watch_mtime)} · 멈춤 · ${fmtInt(Math.floor(dwfAge!))}일 전 값` : when(m.dwf_watch_mtime), status: dwfStale ? 'info' : undefined },
     { label: '섀도 하트비트', value: hb === null ? '—' : `${fmtNum(hb, 0)}s 전`, status: hb === null ? 'info' : hb > HEARTBEAT_WARN_S ? 'warn' : 'ok' },
   ] : [{ label: '테이커 지표', value: '스냅샷에 없음', status: 'info' }];
   const state: HubState = !live ? 'unknown' : hb === null ? 'unknown' : hb > HEARTBEAT_WARN_S ? 'warn' : 'ok';
@@ -66,8 +69,12 @@ function maker(m: Record<string, unknown>, snap: Record<string, unknown> | null)
     { label: '그래프트 스모크', value: `${graftRows === null ? '—' : `${fmtInt(graftRows)}행`} · 승격 ${yes(graftPromo)}` },
   ];
   if (graft && str(graft.maker_model)) rows.push({ label: '메이커 모델', value: scrub(graft.maker_model, 40) });
-  const state: HubState = enabled === null ? 'unknown' : enabled ? 'ok' : 'idle';
-  return { id: 'maker', label: '메이커', badge: mode && /live/i.test(mode) ? 'LIVE?' : 'PAPER', state, rows, pnl: null, pnlNote: NO_PNL, note: graft && str(graft.note) ? scrub(graft.note, 160) : '모의 호가 · 실주문 없음' };
+  // 멈춤: the bot archived its snapshot / the maker feed has not moved for over a week — an info card, not a 정상 or a warning.
+  const ageD = num(m.maker_age_d), archived = m.snapshot_archived === true;
+  const halted = archived || (ageD !== null && ageD > STALE_STREAM_D);
+  const state: HubState = halted ? 'idle' : enabled === null ? 'unknown' : enabled ? 'ok' : 'idle';
+  if (halted) rows.unshift({ label: '멈춤', value: ageD === null ? '보관된 스냅샷 값' : `${fmtInt(Math.floor(ageD))}일 전 값`, status: 'info' });
+  return { id: 'maker', label: '메이커', badge: halted ? '멈춤' : mode && /live/i.test(mode) ? 'LIVE?' : 'PAPER', state, rows, pnl: null, pnlNote: NO_PNL, note: halted ? `멈춤 · ${ageD === null ? '보관된 값' : `${fmtInt(Math.floor(ageD))}일 전 값`} · 지금 상태가 아님` : graft && str(graft.note) ? scrub(graft.note, 160) : '모의 호가 · 실주문 없음', ...(halted ? { stale: { ageD } } : {}) };
 }
 
 /** 어댑티브: paper-only / live flags + the on-chain sell-alert feed. `adaptive_live` true is a red flag on a paper-only desk. */
@@ -112,10 +119,11 @@ export function buildRoom(input: RoomInput, nowMs: number): TradingRoomView {
   const workstreams: TradingWorkstream[] = via === 'none'
     ? (['taker', 'maker', 'adaptive'] as const).map((id) => ({ id, label: id === 'taker' ? '테이커' : id === 'maker' ? '메이커' : '어댑티브', badge: '—', state: 'unknown' as HubState, rows: [{ label: '상태', value: '자료 없음', status: 'info' as const }], pnl: null, pnlNote: NO_PNL, note: '봇도 스냅샷도 없음' }))
     : [taker(m, via === 'live'), maker(m, snapshot), adaptive(m, snapshot)];
+  const haltedN = workstreams.filter((w) => w.stale).length, activeN = workstreams.length - haltedN;
   const stateStr = status ? str(status.state, 10) : null;
   const kpis: HubKpi[] = [
     kpi('트레이딩룸', via === 'live' ? (stateStr === 'down' ? '멈춤' : alerts.some((a) => a.level !== 'info') ? '주의' : '정상') : via === 'snapshot' ? '스냅샷' : '데이터 없음', { status: via === 'live' ? (stateStr === 'down' ? 'bad' : alerts.some((a) => a.level !== 'info') ? 'warn' : 'ok') : via === 'snapshot' ? (stale ? 'warn' : 'info') : 'info', hint: generatedAt ? `${via === 'live' ? '생성' : '스냅샷'} ${agoFrom(generatedAt, nowMs)}` : (input.statusError ?? '') }),
-    kpi('워크스트림', `${workstreams.filter((w) => w.state === 'ok').length}/3 정상`, { status: workstreams.some((w) => w.state === 'warn') ? 'warn' : workstreams.every((w) => w.state === 'unknown') ? 'info' : 'ok', hint: '테이커 · 메이커 · 어댑티브 개별' }),
+    kpi('워크스트림', `${workstreams.filter((w) => w.state === 'ok').length}/${activeN} 정상`, { status: workstreams.some((w) => w.state === 'warn') ? 'warn' : workstreams.every((w) => w.state === 'unknown') ? 'info' : 'ok', hint: haltedN ? `테이커 · 메이커 · 어댑티브 개별 · 멈춘 ${haltedN}개는 세지 않음` : '테이커 · 메이커 · 어댑티브 개별' }),
     kpi('온체인 알림', count(m.onchain_alerts_count ?? (snapshot && isObj(snapshot.onchain_sell_alerts) ? snapshot.onchain_sell_alerts.count : null)), { status: 'info', hint: `마지막 ${when(m.last_onchain_alert_ts ?? (snapshot && isObj(snapshot.onchain_sell_alerts) ? snapshot.onchain_sell_alerts.last_ts : null))}` }),
   ];
   return { via, error: status ? null : (input.statusError ?? null), state: stateStr, stage: status ? str(status.stage, 20) : null, generatedAt, ageH: ageH === null ? null : Math.round(ageH * 10) / 10, stale, botSnapshotAgeH, workstreams, alerts, kpis };

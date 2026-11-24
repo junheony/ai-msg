@@ -6,14 +6,15 @@
  *  A 바이낸스 지갑: 총 자산 = 내 바이낸스 읽기(없으면 리스크 보기의 같은 값) · 선과 일/주/고점 게이지 = 리스크 보기
  *    (risk-equity.json, 이상치는 서버가 계산에서 뺌). 한도 배너는 이 카드 안에만 — 표시만, 모의 장부 진입과 무관.
  *  B ver2 페이퍼 북: 페이퍼 엔진 /api/paper/state 의 북 합계(실현 · 평가 · 승률과 청산 수) · 원시 탐지 = 만료 전 좋은자리 행 수,
- *    피드 = 서버가 세 청산 목록(core · zoo3 · efv1)을 합친 `paper.fills`. 없으면 빈 상태 — 예시 행을 지어 넣지 않는다.
+ *    피드 = 서버가 두 청산 목록(core · zoo3 — efv1 은 2026-11-25 에 뺌)을 합친 `paper.fills`. 은퇴 북은 합계·칩·피드에서 빼고 따로 적는다. 없으면 빈 상태 — 예시 행을 지어 넣지 않는다.
  *  C 타점 모의장부 v2: GET /api/hub/entry/paper 의 실시간 북(`live`)만 — 되돌려 본 결과(replay)는 쓰지 않는다. 신규 진입 중단은 여기.
  */
 import { useEffect, useId, useState } from 'react';
 import type { PaperbookResponse } from '../../shared/paperbook';
 import type { LimitRow } from '../../shared/risk-sizing';
-import type { TradingMerged, Ver2Fill } from '../../shared/hub-types';
+import type { TradingMerged, Ver2Book, Ver2Fill } from '../../shared/hub-types';
 import { sparkGaps, sparkScale, sparkSegments, type SparkPoint } from '../../shared/spark-segments';
+import { stallLine } from '../../shared/engine-stall';
 import { Why } from './HudParts';
 import type { BinanceFeed } from './binance/api';
 import type { RiskFeed } from './risk/api';
@@ -27,8 +28,11 @@ const hue = (s: string): number => [...s].reduce((h, c) => (h * 31 + c.charCodeA
 /* ───────── 칩: 북 합계 (헤드라인 숫자와 피드가 같은 집합 — 청산 수 = 피드 원본 수) ───────── */
 
 export interface GlanceChips { realized: number | null; unrealized: number | null; winPct: number | null; closes: number | null; raw: number | null }
+/** 은퇴 북은 헤드라인 합계에서 빼고 따로 적는다 — 칩·피드·요약 목록이 같은 집합을 쓴다 (서버 parseFills 도 같은 북을 뺌). */
+export const activeBooks = (books: readonly Ver2Book[]): Ver2Book[] => books.filter((x) => !x.retired);
+export const retiredBooks = (books: readonly Ver2Book[]): Ver2Book[] => books.filter((x) => x.retired);
 export function glanceChips(t: TradingMerged): GlanceChips {
-  const b = t.ver2.paper.books;
+  const b = activeBooks(t.ver2.paper.books);
   const sum = (k: 'realized' | 'unrealized' | 'nTrades' | 'wins'): number | null => (b.some((x) => ok(x[k])) ? b.reduce((s, x) => s + (x[k] ?? 0), 0) : null);
   const n = sum('nTrades'), w = sum('wins');
   return { realized: sum('realized'), unrealized: sum('unrealized'), winPct: ok(n) && n > 0 && ok(w) ? Math.round((w / n) * 100) : null, closes: n, raw: t.lab?.zones.valid ?? null };
@@ -59,7 +63,7 @@ const pct = (v: number): string => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.ab
 const limTxt = (r: LimitRow): string => `한도 −${Math.round(Math.abs(r.limit) * 100)}%`;
 
 function Gauge({ r }: { r: LimitRow }) {
-  const off = r.state === 'off' || r.value === null;
+  const off = r.state === 'off' || r.value === null || !!r.gap;
   const used = off ? 0 : Math.max(0, Math.min(100, Math.round((r.used ?? 0) * 100)));
   // 처음엔 비워 두었다가 다음 프레임에 채운다 → 600ms ease-out 으로 차오름 (움직임 줄이기면 CSS 가 전환을 끈다)
   const [shown, setShown] = useState(0);
@@ -71,11 +75,11 @@ function Gauge({ r }: { r: LimitRow }) {
           <path className="tg-track" d="M10 62a50 50 0 0 1 100 0" pathLength={100} />
           {used > 0 && <path className={`tg-fill ${gaugeTone(used)}`} d="M10 62a50 50 0 0 1 100 0" pathLength={100} style={{ strokeDashoffset: 100 - shown }} />}
         </svg>
-        <b className="num">{off ? '기록 없음' : pct(r.value!)}</b>
+        <b className="num">{r.gap ? '기록 공백' : off ? '기록 없음' : pct(r.value!)}</b>
       </div>
       <span className="tg-gk">{NAME[r.key]}</span>
       {/* 「한도 −3%」 한 줄 아래에 「NN% 사용」 칩을 따로 (1440·390 같음) — 실제 사용률, 0% 도 0% 로 */}
-      <span className="tg-lim num">{off ? '기록이 쌓이면 켜져요' : limTxt(r)}</span>
+      <span className="tg-lim num" data-testid={r.gap ? `tg-gap-${r.key}` : undefined}>{r.gap ? `기록 공백 (${r.gap.label})` : off ? '기록이 쌓이면 켜져요' : limTxt(r)}</span>
       {!off && <span className="tg-used num" data-testid={`tg-used-${r.key}`}>{used}% 사용</span>}
     </div>
   );
@@ -130,6 +134,31 @@ export function Spark({ points }: { points: readonly SparkPoint[] }) {
 const Coin = ({ c }: { c: string }) => <span className="tg-coin"><span className="tg-cicon" style={{ background: `hsl(${hue(c)} 55% 70%)` }} aria-hidden="true">{c[0]}</span>{c}</span>;
 const Side = ({ s }: { s: Ver2Fill['side'] }) => <span className={`tg-side ${s}`}>{s === 'long' ? '매수' : '매도'}</span>;
 const Pnl = ({ p }: { p: number }) => <span className={`tg-pnl num ${p < 0 ? 'down' : p > 0 ? 'up' : ''}`}>{usd(p, true)}</span>;
+
+/** 엔진이 멈췄을 때만: 페이퍼 엔진 · 원장 각각 한 줄 (danger). 마지막 확인 시각은 엔진이 말한 값으로만 센다. */
+export function Stalls({ p, l }: { p: TradingMerged['ver2']['paper']; l: TradingMerged['ver2']['ledger']['stall'] }) {
+  if (!p.stall && !l) return null;
+  return (
+    <div className="tg-stalls" data-testid="tg-stalls" role="alert">
+      {p.stall && <p className="tg-stall" data-testid="tg-stall-paper">{stallLine('페이퍼 엔진', p.stall)}</p>}
+      {l && <p className="tg-stall" data-testid="tg-stall-ledger">{stallLine('원장', l)}</p>}
+    </div>
+  );
+}
+
+/** 은퇴 북: 헤드라인 합계에 안 들어간다. 열린 포지션은 숨기지 않고 보여 준다. */
+export function RetiredBooks({ books, open }: { books: readonly Ver2Book[]; open: readonly TradingMerged['ver2']['paper']['open'][number][] }) {
+  const r = retiredBooks(books);
+  if (r.length === 0) return null;
+  const ids = new Set(r.map((b) => b.id));
+  const pos = open.filter((x) => ids.has(x.book));
+  return (
+    <div className="tg-retired" data-testid="tg-retired">
+      <p className="tg-hint"><b>은퇴 북 {r.length}개</b> · 위 합계·승률·피드에 안 넣어요{pos.length ? ` · 열린 포지션 ${pos.length}건은 그대로 남아 있어요` : ''}</p>
+      {pos.length > 0 && <ul className="tg-rpos">{pos.map((x, i) => <li key={`${x.book}${x.sym}${i}`} className="num">{bookName(x.book)} · {x.sym} {x.side === 'long' ? '매수' : '매도'}{x.upnl !== null ? ` · ${usd(x.upnl, true)}` : ''}</li>)}</ul>}
+    </div>
+  );
+}
 
 export const FEED_ROWS = 4;
 /** 같은 시각(분)·같은 사유의 연속 청산은 한 묶음 — 합계는 그 건들의 손익 합. 한 건이면 묶지 않는다. */
@@ -266,8 +295,10 @@ export function TradingGlance({ t, binance, risk, entry, guest }: { t: TradingMe
             <span className="tg-chip"><span className="k">승률</span><span className="v num">{ok(c.winPct) ? `${c.winPct}%` : '—'}</span>{ok(c.closes) && <span className="k num" data-testid="tg-closes">{c.closes.toLocaleString('ko-KR')}건</span>}</span>
             <span className="tg-chip" title="만료 전 좋은자리 원시 탐지 (미검증 · 추천 아님)"><span className="k">원시 탐지</span><span className="v num">{ok(c.raw) ? c.raw : '—'}</span></span>
           </div>
+          <Stalls p={p} l={t.ver2.ledger.stall ?? null} />
           <p className="tg-hint" data-testid="tg-winrate-hint">승률은 청산만 · 열린 평가 제외 · 북별로 보면 다름</p>
           <Feed fills={p.fills ?? []} total={p.fillTotal ?? null} todayKst={p.nowKst} />
+          <RetiredBooks books={p.books} open={p.open} />
         </section>
         <EntryPaperCard feed={entry} />
       </div>

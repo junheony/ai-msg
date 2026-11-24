@@ -9,7 +9,7 @@ import { buildLedger, buildPaper, parseEquity } from '../../server/hub/cblabx';
 import { buildRoom } from '../../server/hub/tradingRoom';
 import type { BookView, PaperbookResponse } from '../../shared/paperbook';
 import { findDevText } from '../../shared/devtext';
-import { FEED_ROWS, gaugeTone, glanceChips, groupFills, TradingGlance } from './TradingGlance';
+import { FEED_ROWS, activeBooks, gaugeTone, glanceChips, groupFills, retiredBooks, TradingGlance } from './TradingGlance';
 
 afterEach(cleanup);
 const H = 3_600_000;
@@ -161,5 +161,53 @@ describe('세 카드 분리 (2026-11-22) — 지갑 · ver2 페이퍼 북 · 타
     draw({ data: null, error: '요청 실패 (502)' });
     expect(screen.getByTestId('tg-halt-unknown')).toBeTruthy();
     expect(screen.getByTestId('tg-entry').textContent).toContain('읽지 못했어요');
+  });
+});
+
+describe('TradingGlance — 엔진 멈춤 · 은퇴 북 · 기록 공백 (2026-11-25)', () => {
+  const live = book('kpb_15m', { nTrades: 100, wins: 60, realized: 120, unrealized: 5 });
+  const old = book('zoo3_l20dca_1h', { nTrades: 40, wins: 10, realized: -300, unrealized: -50, openN: 1, retired: true });
+  const rk = () => risk([row('day', 0), row('week', 0), row('drawdown', 0)]);
+
+  it('은퇴 북은 칩 합계에서 빠지고, 같은 집합이 실현·청산 수·승률에 쓰인다 (헤드라인 = 목록)', () => {
+    const t = merged([live, old], [fill(1)], 100);
+    expect(activeBooks(t.ver2.paper.books).map((b) => b.id)).toEqual(['kpb_15m']);
+    expect(retiredBooks(t.ver2.paper.books).map((b) => b.id)).toEqual(['zoo3_l20dca_1h']);
+    expect(glanceChips(t)).toMatchObject({ realized: 120, unrealized: 5, closes: 100, winPct: 60 });
+    render(<TradingGlance t={t} binance={null} risk={rk()} />);
+    expect(screen.getByTestId('tg-closes').textContent).toBe('100건');
+    expect(screen.getByTestId('tg-feed').dataset.total).toBe(String(glanceChips(t).closes));
+  });
+
+  it('은퇴 북을 따로 적고, 열린 포지션은 숨기지 않는다', () => {
+    const t = merged([live, old], [fill(1)], 100);
+    const paper = { ...t.ver2.paper, open: [{ book: 'zoo3_l20dca_1h', sym: 'LINK', side: 'long', entry: 1, stop: null, tp: null, qty: 1, entryKst: null, mark: 1, upnl: -50, upnlPct: null }] };
+    render(<TradingGlance t={{ ...t, ver2: { ...t.ver2, paper } }} binance={null} risk={rk()} />);
+    const r = screen.getByTestId('tg-retired');
+    expect(r.textContent).toContain('은퇴 북 1개');
+    expect(r.textContent).toContain('LINK');
+    expect(r.textContent).toContain('열린 포지션 1건');
+  });
+
+  it('은퇴 북이 없으면 은퇴 줄도 없다', () => {
+    render(<TradingGlance t={merged([live], [fill(1)], 100)} binance={null} risk={rk()} />);
+    expect(screen.queryByTestId('tg-retired')).toBeNull();
+    expect(screen.queryByTestId('tg-stalls')).toBeNull();
+  });
+
+  it('엔진이 멈추면 페이퍼 엔진·원장 경고가 danger 줄로 나온다', () => {
+    const t = merged([live], [fill(1)], 100);
+    const stalled: TradingMerged = { ...t, ver2: { paper: { ...t.ver2.paper, stall: { ageS: 3 * 3600, why: 'poll' } }, ledger: { ...t.ver2.ledger, stall: { ageS: 7200, why: 'poll' } } } };
+    render(<TradingGlance t={stalled} binance={null} risk={rk()} />);
+    expect(screen.getByTestId('tg-stall-paper').textContent).toBe('페이퍼 엔진 멈춤 · 마지막 확인 3시간 전');
+    expect(screen.getByTestId('tg-stall-ledger').textContent).toBe('원장 멈춤 · 마지막 확인 2시간 전');
+  });
+
+  it('기록 공백이 있는 게이지는 한도 상태 대신 「기록 공백 (HH:MM~HH:MM)」', () => {
+    const gap = { from: 1, to: 2, label: '02:10~04:40' };
+    render(<TradingGlance t={merged([live], [fill(1)], 100)} binance={null} risk={risk([{ ...row('day', null, 'off'), gap }, row('week', 0), row('drawdown', 0)])} />);
+    expect(screen.getByTestId('tg-gap-day').textContent).toBe('기록 공백 (02:10~04:40)');
+    expect(screen.getByTestId('tg-gauge-day').dataset.used).toBe('0');
+    expect(screen.queryByTestId('tg-gap-week')).toBeNull();
   });
 });

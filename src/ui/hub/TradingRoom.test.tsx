@@ -95,8 +95,8 @@ describe('unified Trading room', () => {
     expect(screen.getByRole('button', { name: '지금 새로고침' })).toBeTruthy();
   });
 
-  it('the Lab source card: PAPER ONLY badge, KST time, link down to the one 원장 · 연구 증빙 section; no SR / DCA card', async () => {
-    room();
+  it('the Lab source card: PAPER ONLY badge, KST time, link down to the one 엔진 · 원장 section; no SR / DCA card', async () => {
+    room({ mode: { ...trading, trading: buildMerged() } });
     await waitFor(() => expect(screen.getByTestId('lab-panel').textContent).toContain('2026-11-01 17:00:00 KST'));
     const strip = screen.getByTestId('tr-src');
     const lab = within(strip).getByTestId('tr-src-lab');
@@ -104,13 +104,13 @@ describe('unified Trading room', () => {
     expect(strip.textContent).not.toContain('SR / DCA');
     expect(lab.querySelector('h4')!.textContent).toBe('Lab 연구 증빙');
     // one 원장 section: the paper engine's ledger and the 연구소 evidence under a single heading, each part named by its source
-    const ledgerSec = screen.getByTestId('hub-ledger');
+    const ledgerSec = screen.getByTestId('tr-summary');
     expect(ledgerSec.querySelectorAll('.sec-title')).toHaveLength(1);
-    expect(ledgerSec.querySelector('.sec-title')!.textContent).toBe('원장 · 연구 증빙');
+    expect(ledgerSec.querySelector('.sec-title')!.textContent).toBe('엔진 · 원장');
     expect(ledgerSec.querySelectorAll('h2')).toHaveLength(0);
     expect(within(ledgerSec).getByTestId('lab-panel').dataset.source).toBe('lab-summary');
     expect(within(ledgerSec).getByTestId('lab-panel').textContent).toContain('출처 · 연구소 요약');
-    expect(within(ledgerSec).queryByTestId('tr-ledger')).toBeNull();
+    expect(within(ledgerSec).getAllByTestId('tr-ledger')).toHaveLength(1);
     expect(within(ledgerSec).getAllByTestId('lab-paper')).toHaveLength(1);
     expect([...document.querySelectorAll('.sec-title, h2')].map((e) => e.textContent)).not.toContain('원장');
     expect([...document.querySelectorAll('.sec-title, h2')].map((e) => e.textContent)).not.toContain('연구 증빙 · 원장과 검증');
@@ -121,7 +121,7 @@ describe('unified Trading room', () => {
     expect(lab.textContent).toContain('정상');
     expect(lab.textContent).toContain('1개 · 1');
     expect(within(lab).getByRole('link').getAttribute('href')).toBe('#hub-lab');
-    expect(document.getElementById('hub-lab')).toBe(screen.getByTestId('hub-ledger'));
+    expect(document.getElementById('hub-lab')).toBe(screen.getByTestId('tr-summary'));
     expect(screen.getByTestId('lab-paper').textContent).toBe('모의 거래만 · 실전 꺼짐');
   });
 
@@ -132,7 +132,8 @@ describe('unified Trading room', () => {
     const idx = (id: string) => { const i = order.indexOf(id); expect(i, id).toBeGreaterThanOrEqual(0); return i; };
     expect(idx('bn-panel')).toBeLessThan(idx('tr-summary'));
     expect(idx('tr-summary')).toBeLessThan(idx('tr-detail'));
-    expect(idx('tr-detail')).toBeLessThan(idx('lab-panel'));
+    expect(idx('tr-summary')).toBeLessThan(idx('lab-panel')); // 엔진 · 원장 섹션 안
+    expect(idx('lab-panel')).toBeLessThan(idx('tr-detail'));
     expect(idx('tr-research-status')).toBeLessThan(idx('tr-shortlist'));
     expect(idx('tr-shortlist')).toBeLessThan(idx('tr-detail'));
     const detail = screen.getByTestId<HTMLDetailsElement>('tr-detail');
@@ -145,9 +146,8 @@ describe('unified Trading room', () => {
     expect(screen.getByTestId('hub-sec-bars').tagName).toBe('SECTION');
     const rs = screen.getByTestId('tr-research-status');
     expect(screen.getByTestId('tr-rs-verdict').textContent).toBe('모의 거래만 · 실전 꺼짐');
-    expect(rs.textContent).toContain('실현 (ver2 북');
-    expect(rs.textContent).toContain('평가 (미실현 · 따로)');
-    expect(rs.textContent).toContain('합산 안 함');
+    expect(rs.textContent).not.toContain('실현 (ver2 북'); // 합계는 첫 화면 카드 한 곳에서만
+    expect(rs.textContent).toContain('엔진 확인');
     const links = [...screen.getByTestId('tr-shortlist').querySelectorAll('a')].map((a) => a.getAttribute('href'));
     expect(links).toEqual(expect.arrayContaining(['#lab=ledger', '#lab=live', '#lab=verify', '#hub-lab']));
     expect(screen.getByTestId('tr-shortlist').querySelectorAll('.tr-sl-row').length).toBeLessThanOrEqual(5);
@@ -271,13 +271,13 @@ describe('내 바이낸스 in the Trading room', () => {
   });
 });
 
-describe('원장 · 연구 증빙 (one section, two sources)', () => {
+describe('엔진 · 원장 (one section: engine row, ledger part, lab part)', () => {
   it('with the paper engine reporting: its ledger part first, the 연구소 part second, one heading above both', async () => {
     const t = buildMerged();
     room({ mode: { ...trading, trading: t } });
     await waitFor(() => expect(screen.getByTestId('lab-panel').textContent).toContain('2026-11-01 17:00:00 KST'));
     const sec = screen.getByTestId('hub-ledger');
-    expect(sec.querySelectorAll('.sec-title')).toHaveLength(1);
+    expect(screen.getByTestId('tr-summary').querySelectorAll('.sec-title')).toHaveLength(1);
     expect(sec.querySelectorAll('h2')).toHaveLength(0);
     const parts = [...sec.querySelectorAll('.tr-part')];
     expect(parts.map((p) => p.getAttribute('data-source'))).toEqual(['paper-engine', 'lab-summary']);
@@ -287,6 +287,7 @@ describe('원장 · 연구 증빙 (one section, two sources)', () => {
     expect(parts[1]!.textContent).toContain('인증 진행');
     expect(screen.queryAllByTestId('tr-ledger')).toHaveLength(1);
     expect(document.querySelectorAll('[data-testid="hub-ledger"]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-testid="tr-summary"]')).toHaveLength(1);
     expect(sec.querySelectorAll('button, details, summary, iframe')).toHaveLength(0);
   });
 });

@@ -12,7 +12,7 @@ import { YAPPING_TAB_LABEL } from '../../shared/yapping';
 import { collectOps } from './ops';
 import { collectNexus } from './nexus';
 import { collectQuant } from './quant';
-import { collectTrading } from './trading';
+import { collectTrading, handOffNexusSections } from './trading';
 import { collectUpdown } from './updown';
 import {
   DAY_MS, DEFAULT_LINKS, IDLE_DAYS, HUB_CACHE_MS, HUB_TIMEOUTS, HUB_URLS, LAST_GOOD_MS, SECRET_FIELD_RE, STALLED_S, SYSTEMD_PROPS, agoFrom, bool, downMode, errorText, fmtAgo, fmtClock, fmtDuration, fmtInt, fmtKst, fmtNum, fmtUsd,
@@ -151,7 +151,7 @@ export async function collectHubStatus(deps: HubDeps): Promise<HubStatus> {
     const why = errorText(r.reason);
     return { id, name: NAMES[id], state: 'unknown', lastActivity: null, metrics: {}, alerts: [{ level: 'warn', text: `수집 실패 · ${why}` }], links: [], sources: [{ name: 'collector', ok: false, ms: 0, error: why }], page: { headline: `수집 실패 · ${why}`, decision: '서버 로그 확인', kpis: [], sections: [] } };
   });
-  return { modes, host: deps.host, generated_at: new Date(deps.now()).toISOString() };
+  return { modes: handOffNexusSections(modes), host: deps.host, generated_at: new Date(deps.now()).toISOString() };
 }
 
 export interface HubStatusService { status(): Promise<HubStatus> }

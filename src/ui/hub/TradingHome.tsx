@@ -130,7 +130,9 @@ function Workstream({ w }: { w: TradingWorkstream }) {
 }
 
 function Room({ r, now }: { r: TradingRoomView; now: number }) {
-  const okN = r.workstreams.filter((w) => w.state === 'ok').length;
+  // 멈춘 워크스트림(7일 넘게 값이 안 바뀜)은 정상으로도 경고로도 세지 않는다 — 분모에서도 뺀다
+  const live = r.workstreams.filter((w) => !w.stale), halted = r.workstreams.filter((w) => w.stale);
+  const okN = live.filter((w) => w.state === 'ok').length;
   const note = r.via === 'none' ? '봇도 스냅샷도 없음' : <>{VIA[r.via]}{r.stage ? ` · ${r.stage}` : ''}{r.generatedAt ? ` · ${r.via === 'live' ? '생성' : '스냅샷'} ${relTime(r.generatedAt, now)}` : ''}</>;
   return (
     <Sec title="트레이딩룸" testid="tr-room" note={note} right={<span className={`hub-st ${r.via === 'none' ? 'bad' : r.stale ? 'warn' : r.via === 'snapshot' ? '' : 'ok'}`}><i />{VIA[r.via]}</span>}>
@@ -142,15 +144,21 @@ function Room({ r, now }: { r: TradingRoomView; now: number }) {
       )}
       {r.via === 'none' && <Down what="트레이딩룸 봇" error={null} hint="저장된 스냅샷도 없어 표시할 값이 없음." />}
       <Mini items={[
-        { k: '워크스트림', v: `${okN}/${r.workstreams.length} 정상`, s: okN === r.workstreams.length ? 'ok' : okN ? 'warn' : 'bad' },
+        { k: '워크스트림', v: `${okN}/${live.length} 정상`, s: okN === live.length ? 'ok' : okN ? 'warn' : 'bad' },
         { k: '상태 · 단계', v: `${r.kpis[0]?.value ?? '—'} · ${r.stage ?? '—'}` },
         { k: '봇 자체 스냅샷', v: r.botSnapshotAgeH === null ? '—' : `${fmt(r.botSnapshotAgeH, 1)}h 전`, s: r.via !== 'live' && r.botSnapshotAgeH !== null && r.botSnapshotAgeH > 24 ? 'warn' : '' },
         { k: '알림', v: int(r.alerts.length), s: r.alerts.some((a) => a.level === 'bad') ? 'bad' : r.alerts.some((a) => a.level === 'warn') ? 'warn' : '' },
       ]} />
       <p className="tr-rule">세 워크스트림은 따로 본다 · PnL 은 워크스트림별 표시, 합산 없음</p>
       <div className="tr-wss" data-testid="tr-workstreams">
-        {r.workstreams.map((w) => <Workstream key={w.id} w={w} />)}
+        {live.map((w) => <Workstream key={w.id} w={w} />)}
       </div>
+      {halted.length > 0 && (
+        <details className="tr-halted" data-testid="tr-halted-ws">
+          <summary>멈춘 워크스트림 {halted.length}개 · 정상 수에 안 넣음</summary>
+          <div className="tr-wss">{halted.map((w) => <Workstream key={w.id} w={w} />)}</div>
+        </details>
+      )}
       {r.alerts.length > 0 && <Alerts alerts={r.alerts} now={now} />}
     </Sec>
   );

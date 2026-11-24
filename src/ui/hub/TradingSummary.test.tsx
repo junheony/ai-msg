@@ -94,8 +94,9 @@ describe('TradingSummary', () => {
     const { container } = render(<TradingSummary t={t} lab={null} />);
     expect(screen.getAllByTestId('tr-research-status').length).toBe(1);
     expect(screen.getByTestId('tr-rs-verdict').textContent).toBe('모의 거래만 · 실전 꺼짐');
-    expect(screen.getByTestId('tr-rs-realized').textContent).toBe('+$341.50');
-    expect(screen.getByTestId('tr-rs-unrealized').textContent).toBe('−$726.43');
+    // 실현·평가 합계는 첫 화면 ver2 페이퍼 북 카드 한 곳에서만 (같은 숫자를 두 번 쓰지 않는다)
+    expect(screen.queryByTestId('tr-rs-realized')).toBeNull();
+    expect(screen.queryByTestId('tr-rs-unrealized')).toBeNull();
     const rows = [...container.querySelectorAll('.tr-sl-row')];
     expect(rows.length).toBe(5);
     expect(rows.map((r) => r.getAttribute('data-testid'))).toEqual(['tr-sl-kpb_15m', 'tr-sl-hyp_h1', 'tr-sl-zoo3_a', 'tr-sl-fcv_1h', 'tr-sl-zoo3_b']);

@@ -267,3 +267,27 @@ describe('lab dedicated transport', () => {
     await expect(fetchLabJson()).rejects.toThrow('too large');
   });
 });
+
+describe('lab engine stale (last_poll_kst)', () => {
+  const kst = (ms: number): string => new Date(ms + 9 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ');
+  const body = (paperAgeS: number | null, ledgerAgeS: number | null) => {
+    const b = labFixture();
+    return { ...b, engine: { paper: { ...b.engine.paper, last_poll_kst: paperAgeS === null ? null : kst(LAB_NOW - paperAgeS * 1000) }, ledger: { ...b.engine.ledger, last_poll_kst: ledgerAgeS === null ? null : kst(LAB_NOW - ledgerAgeS * 1000) } } };
+  };
+  const get = (b: unknown) => createLabService({ fetchJson: async () => b, now: () => LAB_NOW }).get();
+  it('fresh engines → not stale, no engineStale', async () => {
+    const r = await get(body(20, 30));
+    expect(r.state).toBe('ok');
+    expect(r.engineStale ?? null).toBeNull();
+  });
+  it('a 6-minute-old paper poll makes the lab stale with the age, even though generated_at is fresh', async () => {
+    const r = await get(body(360, 20));
+    expect(r.state).toBe('stale');
+    expect(r.stale).toBe(true);
+    expect(r.engineStale).toEqual({ paper: 360, ledger: null });
+  });
+  it('a stale ledger poll alone does it too; an engine that sent no stamp is not blamed', async () => {
+    expect((await get(body(20, 7200))).engineStale).toEqual({ paper: null, ledger: 7200 });
+    expect((await get(body(null, null))).state).toBe('ok');
+  });
+});

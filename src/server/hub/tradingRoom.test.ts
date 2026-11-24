@@ -27,6 +27,26 @@ describe('buildRoom', () => {
     expect(v.kpis.map((k) => [k.label, k.value, k.status])).toEqual([['트레이딩룸', '주의', 'warn'], ['워크스트림', '3/3 정상', 'ok'], ['온체인 알림', '1,113', 'info']]);
     noHome(v);
   });
+  it('멈춘 메이커(7일 넘게 · 보관된 스냅샷)는 멈춤 · N일 전 값 · info 로, 정상 수에 안 들어간다; DWF 줄은 나이와 멈춤 표시', () => {
+    const st = STATUS_8830 as { metrics: Record<string, unknown> };
+    const stale = { ...st, metrics: { ...st.metrics, maker_age_d: 12.4, dwf_watch_age_d: 9.2, snapshot_archived: true } };
+    const v = buildRoom({ status: stale, snapshot: null, statusError: null }, BOT_NOW);
+    const maker = v.workstreams.find((w) => w.id === 'maker')!;
+    expect(maker.state).toBe('idle');
+    expect(maker.badge).toBe('멈춤');
+    expect(maker.stale).toEqual({ ageD: 12.4 });
+    expect(maker.rows[0]).toMatchObject({ label: '멈춤', value: '12일 전 값', status: 'info' });
+    expect(maker.note).toContain('멈춤 · 12일 전 값');
+    const taker = v.workstreams.find((w) => w.id === 'taker')!;
+    expect(taker.rows.map((r) => r.value).join('|')).toContain('멈춤 · 9일 전 값');
+    expect(v.workstreams.filter((w) => w.stale).map((w) => w.id)).toEqual(['maker']);
+    const ws = v.kpis.find((k) => k.label === '워크스트림')!;
+    expect(ws.value).toBe('2/2 정상');
+    // 7일 이하면 멈춤 아님
+    const fresh = buildRoom({ status: { ...st, metrics: { ...st.metrics, maker_age_d: 3, dwf_watch_age_d: 1 } }, snapshot: null, statusError: null }, BOT_NOW);
+    expect(fresh.workstreams.some((w) => w.stale)).toBe(false);
+    expect(fresh.kpis.find((k) => k.label === '워크스트림')!.value).toBe('3/3 정상');
+  });
   it('warns on a stalled shadow heartbeat and on adaptive_live=true, and badges an unknown taker when the heartbeat is missing', () => {
     const m = { ...STATUS_8830.metrics, shadow_heartbeat_age_s: 1200, adaptive_live: true, adaptive_paper_only: false };
     const v = buildRoom({ status: { ...STATUS_8830, metrics: m }, snapshot: null, statusError: null }, BOT_NOW);

@@ -292,9 +292,9 @@ it('mounts the source strip and the evidence panel even when trading data is mis
   expect(screen.queryByTestId('hub-practice')).toBeNull();
   expect(container.querySelector('[data-testid="tr-paper"]')).toBeNull();
   const order = [...container.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid'));
-  // the source card sits in the 전체 보기 fold; the evidence block is still the foot of the room
+  // the source card sits in the 전체 보기 fold; the evidence block (no 엔진 · 원장 section without trading data) sits above it
   expect(order.indexOf('tr-detail')).toBeLessThan(order.indexOf('tr-src'));
-  expect(order.indexOf('tr-src')).toBeLessThan(order.indexOf('lab-panel'));
+  expect(order.indexOf('lab-panel')).toBeLessThan(order.indexOf('tr-detail'));
   expect(screen.getByTestId('tr-detail').contains(screen.getByTestId('tr-src'))).toBe(true);
 });
 

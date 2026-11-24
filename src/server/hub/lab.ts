@@ -1,12 +1,15 @@
 /** Fixed loopback summary only. No filesystem or trading control access. */
 import type { ServerResponse } from 'node:http';
 import { LAB_SUPPRESS_RE, type LabExtra, type LabExtraValue, type LabResponse, type LabSnapshot } from '../../shared/lab-types';
+import { ENGINE_STALE_MS, pollAgeS } from '../../shared/engine-stall';
 import { SECRET_FIELD_RE, bool, errorText, isObj, num, scrub, slowCache, stripSecrets } from './shared';
 
 export const LAB_PREFIX = '/api/hub/lab';
 export const LAB_URL = 'http://127.0.0.1:8792/lab/api/summary';
 export const LAB_CACHE_MS = 60_000;
 export const LAB_TIMEOUT_MS = 5_000;
+/** 엔진 멈춤: an engine whose own last poll is older than this makes the lab 'stale' (the gateway's own generated_at stays fresh while the engine is frozen). */
+export { ENGINE_STALE_MS };
 /** Dedicated transport: no redirects, cookies or credentials; a bounded diagnostic never logs source strings. */
 export async function fetchLabJson(_url: string = LAB_URL, timeoutMs = LAB_TIMEOUT_MS): Promise<unknown> {
   const response = await fetch(LAB_URL, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(timeoutMs), headers: { accept: 'application/json' } });
@@ -57,8 +60,8 @@ const KNOWN_TOP_META = new Set(['cache']);
 const KNOWN_BOOK = new Set(['id', 'label', 'equity', 'return_pct', 'pnl', 'n_trades', 'wins', 'open_positions', 'max_dd_pct', 'open']);
 const KNOWN_LEDGER = new Set(['certifiable_closed_trades', 'span_days', 'all_pass', 'expectancy']);
 const KNOWN_VERIFY = new Set(['ok', 'msg', 'entries', 'head', 'last_merkle_root', 'last_merkle_root_date', 'last_ots_status', 'gap_count', 'gap_seconds_total']);
-const KNOWN_PAPER = new Set(['ok', 'ready', 'live']);
-const KNOWN_LEDGER_ENGINE = new Set(['ok']);
+const KNOWN_PAPER = new Set(['ok', 'ready', 'live', 'last_poll_kst']);
+const KNOWN_LEDGER_ENGINE = new Set(['ok', 'last_poll_kst']);
 const EXTRA_KEY_RE = /^[\p{L}\p{N}_.\- ]{1,40}$/u;
 /** Markup and anything address-like cannot ride a free-text field into the page. */
 const URLISH_RE = /[a-z][a-z0-9+.-]*:\/\/\S*|\bwww\.\S+|<\/?[a-z!?][^<>]*>?|`/gi;
@@ -190,7 +193,7 @@ export function mapLab(body: unknown): LabSnapshot {
   const generated_at = read(raw.generated_at, 'generated_at', v => typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?\+09:00$/.test(v) && validKstLocal(v.slice(0, 19)) ? v : null, []);
   return stripSecrets({
     schema: 'cblabx_lab_summary/v1', live: false, read_only: true, generated_at, loading,
-    engine: { paper: { ok: b(paper.ok, 'engine.paper.ok', 'paper_health'), ready: b(paper.ready, 'engine.paper.ready', 'paper_health', 'paper_state') }, ledger: { ok: b(ledgerEngine.ok, 'engine.ledger.ok', 'ledger_health') } },
+    engine: { paper: { ok: b(paper.ok, 'engine.paper.ok', 'paper_health'), ready: b(paper.ready, 'engine.paper.ready', 'paper_health', 'paper_state'), last_poll_kst: time(paper.last_poll_kst, 'engine.paper.last_poll_kst', 'paper_health', 'paper_state') }, ledger: { ok: b(ledgerEngine.ok, 'engine.ledger.ok', 'ledger_health'), last_poll_kst: time(ledgerEngine.last_poll_kst, 'engine.ledger.last_poll_kst', 'ledger_health') } },
     books: loading ? [] : books, open_positions_total: loading ? null : count(raw.open_positions_total, 'open_positions_total', 'paper_state'), recent_closed_trades: loading ? [] : trades,
     ledger: { certifiable_closed_trades: count(ledger.certifiable_closed_trades, 'ledger.certifiable_closed_trades', 'ledger_stats'), span_days: positive(ledger.span_days, 'ledger.span_days', 'ledger_exits'), all_pass: b(ledger.all_pass, 'ledger.all_pass', 'ledger_stats', 'ledger_exits'), expectancy: { ci95_lower: n(expectancy.ci95_lower, 'ledger.expectancy.ci95_lower', 'ledger_exits'), reason: t(expectancy.reason, 'ledger.expectancy.reason', 'ledger_exits') } },
     verify: { ok: b(verify.ok, 'verify.ok', 'ledger_verify'), msg: t(verify.msg, 'verify.msg', 'ledger_verify'), entries: count(verify.entries, 'verify.entries', 'ledger_verify'), head: hash(verify.head, 'verify.head', 'ledger_verify'), last_merkle_root: hash(verify.last_merkle_root, 'verify.last_merkle_root', 'ledger_roots'), last_merkle_root_date: date(verify.last_merkle_root_date, 'verify.last_merkle_root_date', 'ledger_roots'), last_ots_status: t(verify.last_ots_status, 'verify.last_ots_status', 'ledger_roots'), gap_count: count(verify.gap_count, 'verify.gap_count', 'ledger_gaps'), gap_seconds_total: count(verify.gap_seconds_total, 'verify.gap_seconds_total', 'ledger_gaps') },
@@ -220,9 +223,12 @@ export function createLabService(deps: LabDeps): LabService {
     const { value } = await cached();
     if (!value) throw new Error('요약 조회 오류');
     const ageSeconds = value.snapshot?.generated_at ? Math.max(0, Math.floor((now() - Date.parse(value.snapshot.generated_at)) / 1000)) : null;
-    const stale = value.error !== null || (ageSeconds !== null && ageSeconds >= 90);
+    const paperAge = pollAgeS(value.snapshot?.engine.paper.last_poll_kst, now()), ledgerAge = pollAgeS(value.snapshot?.engine.ledger.last_poll_kst, now());
+    const paperOver = paperAge !== null && paperAge * 1000 > ENGINE_STALE_MS, ledgerOver = ledgerAge !== null && ledgerAge * 1000 > ENGINE_STALE_MS;
+    const engineStale = paperOver || ledgerOver ? { paper: paperOver ? paperAge : null, ledger: ledgerOver ? ledgerAge : null } : null;
+    const stale = value.error !== null || (ageSeconds !== null && ageSeconds >= 90) || engineStale !== null;
     const state = value.snapshot?.verify.ok === false ? 'verify-failed' : value.failures >= 3 ? 'offline' : value.error ? 'error' : value.snapshot?.loading ? 'loading' : stale ? 'stale' : value.snapshot && (value.snapshot.errors.length || Object.keys(value.snapshot.issues).length) ? 'partial' : 'ok';
-    return { ...value, ageSeconds, stale, state };
+    return { ...value, ageSeconds, stale, state, engineStale };
   } };
 }
 

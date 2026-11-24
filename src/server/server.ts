@@ -51,7 +51,7 @@ import { DEFAULT_LIVE_READY_FILES, createLiveReadyService } from './hub/live-rea
 import { createSrPreviewReader } from './hub/srPreview';
 import { createEdgeVc } from './hub/edgeVc';
 import { coinMetaFetch, coinMetaFileStore, createCoinMetaService } from './hub/coinMeta';
-import { createRiskService } from './hub/riskView';
+import { createRiskService, startRiskSampler } from './hub/riskView';
 import { createBinanceAccountLive } from './hub/binanceAccount';
 import { CACHE_TTL_MS, createBinancePool, hostsFromEnv, poolFetchJson, poolFetchLike, RELAY_PORT_DEFAULT, startRelay } from './hub/binancePool';
 import { createIpBudget } from './hub/ipBudget';
@@ -555,6 +555,9 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       const t = tgDecide;
       cleanup.push(() => t.stop());
     }
+    // 리스크 자산 기록: 트레이딩 요약이 열려 있지 않아도 5분마다 한 점 (계정 캐시 읽기만 · 요청 제한이면 건너뜀). 표시 전용.
+    const riskService = createRiskService({ account: binanceAccount, entry: entryPlan, stateDir: entryStateDir });
+    cleanup.push(startRiskSampler(riskService));
     const hub = {
       status: hubStatus,
       // Read-only media the hub pages show (영상 renders, 게임 builds); see hub/files.ts for the allowlist.
@@ -577,7 +580,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       // 리스크 바 · 권장 크기: 같은 계정 캐시 + 자산 시계열(risk-equity.json). 표시 전용.
       // 코어 홀드 출구 사다리 · FDV · 언락: 공개 시세(풀) + 기존 coinMeta; 계획 카드, 주문 없음.
       edgeVc: createEdgeVc({ account: binanceAccount, coins: createCoinMetaService({ http: coinMetaFetch, store: coinMetaFileStore() }), fetchJson: poolFetchJson(egress, fetchEntryJson), stateDir: entryStateDir }),
-      risk: createRiskService({ account: binanceAccount, entry: entryPlan, stateDir: entryStateDir }),
+      risk: riskService,
       // 포지션 코칭: the same cached account view + public FDV (CoinGecko, allowlist) + public closed 4h candles + the SR snapshot.
       binanceCoach: await lap('바이낸스 코치', createBinanceCoachLive({ account: binanceAccount, sr: tradingSr, configDir: cfg.configDir, marketFetch: poolFetchLike(egress) })),
       lab: createLabService({ fetchJson: fetchLabJson }),

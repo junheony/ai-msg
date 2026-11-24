@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { BinanceAccountView } from '../../shared/binance-types';
 import { cleanEquity, isOutlierNow } from '../../shared/risk-sizing';
-import { createRiskService, kstBounds } from './riskView';
+import { createRiskService, kstBounds, startRiskSampler } from './riskView';
 
 const acct = (total: number | null, positions: Array<{ symbol: string; notional: number }> = []): BinanceAccountView => ({
   state: 'ok', reason: null, credsPath: '~/x', ipRestricted: true, permsCheckedAt: null, fetchedAt: null, stale: false,
@@ -100,7 +100,11 @@ describe('이상치 (11/18 $0.02, 2026-11-22)', () => {
   it('한도·스파크에서만 빼고 기록 파일의 점은 그대로 — 주/고점이 −61%·−65% 로 보이지 않는다', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'risk-'));
     const file = path.join(dir, 'risk-equity.json');
-    const body = JSON.stringify({ v: 1, peak: 53_702.61, peakAt: K(17, 5, 34), points: PTS });
+    // 2026-11-25: 60분 넘는 공백이 창 안에 있으면 게이지는 기록 공백으로 꺼진다 — 이 시나리오는 21일 07:30 뒤를 30분마다 채워 공백 없이 만든다
+    const fill = Array.from({ length: 40 }, (_, i) => ({ t: K(21, 7, 30) + (i + 1) * 30 * 60_000, equity: 19_185.43 }));
+    const fill0 = Array.from({ length: 8 }, (_, i) => ({ t: K(21, 3, 18) + (i + 1) * 30 * 60_000, equity: 19_300 }));
+    const FULL = [...PTS.slice(0, 5), ...fill0, PTS[5]!, ...fill, PTS[6]!].sort((a, b) => a.t - b.t);
+    const body = JSON.stringify({ v: 1, peak: 53_702.61, peakAt: K(17, 5, 34), points: FULL });
     await fs.writeFile(file, body);
     const t = K(22, 4, 30); // 마지막 점과 5분 안: 새 점을 쌓지 않는다
     const svc = createRiskService({ account: { get: async () => acct(18_951.41) }, stateDir: dir, now: () => t });
@@ -110,13 +114,13 @@ describe('이상치 (11/18 $0.02, 2026-11-22)', () => {
     expect(by('week').value).toBeCloseTo(18_951.41 / 19_474.39 - 1, 6);
     expect(by('drawdown').value).toBeCloseTo(18_951.41 / 19_474.39 - 1, 6);
     expect(v.limits.rows.every((r) => (r.value ?? 0) > -0.05)).toBe(true);
-    expect(v.spark!.map((p) => p.v)).toEqual([19_474.39, 19_185.43, 18_951.41]);
+    expect([v.spark![0]!.v, v.spark![v.spark!.length - 1]!.v]).toEqual([19_474.39, 18_951.41]);
     expect(v.outliers!.map((o) => o.why)).toEqual(['low']);
     expect(v.shiftAt).toBe(K(21, 3, 18));
     expect(v.outlierNow).toBe(false);
     expect(v.totalUsdt).toBe(18_951.41);
     const saved = JSON.parse(await fs.readFile(file, 'utf8')) as { points: unknown[] };
-    expect(saved.points).toEqual(PTS); // 원본 점은 남는다 (0.02 포함)
+    expect(saved.points).toEqual(FULL); // 원본 점은 남는다 (0.02 포함)
   });
 
   it('지금 잔고가 이상치(읽기 오류 0.02)면 한도는 끄고, 그 점은 기록엔 쌓되 계산엔 넣지 않는다', async () => {
@@ -130,5 +134,65 @@ describe('이상치 (11/18 $0.02, 2026-11-22)', () => {
     expect(v.spark!.map((p) => p.v)).toEqual([50_000, 49_900]);
     const saved = JSON.parse(await fs.readFile(path.join(dir, 'risk-equity.json'), 'utf8')) as { points: { equity: number }[] };
     expect(saved.points.map((p) => p.equity)).toEqual([50_000, 49_900, 0.02]);
+  });
+});
+
+describe('리스크 표본기 (5분)', () => {
+  const mk = async (view: () => BinanceAccountView, t0 = Date.UTC(2026, 10, 25, 1, 0)) => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'risk-s-'));
+    const clock = { t: t0 };
+    let reads = 0;
+    const svc = createRiskService({ account: { get: async () => { reads++; return view(); } }, stateDir: dir, now: () => clock.t });
+    return { svc, clock, dir, reads: () => reads };
+  };
+  const points = async (dir: string) => (JSON.parse(await fs.readFile(path.join(dir, 'risk-equity.json'), 'utf8')) as { points?: unknown[]; current?: unknown[] });
+  it('기록하고, 5분 안에 다시 부르면 읽지도 않고 건너뛴다', async () => {
+    const { svc, clock, dir, reads } = await mk(() => acct(10_000));
+    expect(await svc.sample()).toBe('recorded');
+    const n1 = reads();
+    clock.t += 4 * 60_000;
+    expect(await svc.sample()).toBe('recent');
+    expect(reads()).toBe(n1);
+    clock.t += 61_000;
+    expect(await svc.sample()).toBe('recorded');
+    expect(JSON.stringify(await points(dir))).toContain('10000');
+  });
+  it('계정이 미설정이거나 백오프(stale)면 건너뛰고 아무것도 쓰지 않는다', async () => {
+    const off = { ...acct(10_000), state: 'unconfigured' } as unknown as BinanceAccountView;
+    const a = await mk(() => off);
+    expect(await a.svc.sample()).toBe('skipped');
+    await expect(fs.stat(path.join(a.dir, 'risk-equity.json'))).rejects.toThrow();
+    const stale = { ...acct(10_000), stale: true } as BinanceAccountView;
+    const b = await mk(() => stale);
+    expect(await b.svc.sample()).toBe('skipped');
+  });
+  it('60분 넘는 공백이면 일·주·고점 게이지가 한도 상태 대신 기록 공백(HH:MM~HH:MM)을 보인다', async () => {
+    const { svc, clock } = await mk(() => acct(10_000));
+    await svc.sample();
+    clock.t += 90 * 60_000; // 90 min with no point: 02:00 KST+... gap
+    const v = await svc.get();
+    const day = v.limits.rows.find((r) => r.key === 'day')!;
+    expect(day.gap?.label).toMatch(/^\d{2}:\d{2}~\d{2}:\d{2}$/);
+    expect(day.state).toBe('off');
+    expect(v.limits.rows.find((r) => r.key === 'week')!.gap).toBeTruthy();
+    expect(v.limits.rows.find((r) => r.key === 'drawdown')!.gap).toBeTruthy();
+    expect(v.limits.halted).toBe(false);
+  });
+  it('공백이 없으면(10분 간격) 게이지는 그대로', async () => {
+    const { svc, clock } = await mk(() => acct(10_000));
+    await svc.get(); clock.t += 10 * 60_000; await svc.get();
+    expect((await svc.get()).limits.rows.every((r) => !r.gap)).toBe(true);
+  });
+  it('startRiskSampler: 첫 틱 뒤 간격마다 sample 을 부르고 stop 하면 멈춘다', async () => {
+    const { vi } = await import('vitest');
+    vi.useFakeTimers();
+    try {
+      const sample = vi.fn(async () => 'recorded' as const);
+      const stop = startRiskSampler({ sample }, { intervalMs: 1000, firstMs: 10 } /* 5분 밑으로는 내려가지 않는다 */);
+      await vi.advanceTimersByTimeAsync(15); expect(sample).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(2000); expect(sample).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(5 * 60_000); expect(sample).toHaveBeenCalledTimes(2);
+      stop(); await vi.advanceTimersByTimeAsync(10 * 60_000); expect(sample).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
   });
 });
