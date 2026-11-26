@@ -41,9 +41,9 @@ describe('조언자 방식 (Fable advisor)', () => {
     expect(spawn.argv).toContain('opus');
     expect(spawn.argv.join(' ')).not.toMatch(/fable/);
   });
-  it('the default stays Sonnet', async () => {
+  it('the default stays Opus', async () => {
     const { meta } = await launch();
-    expect(meta.model).toBe('sonnet');
+    expect(meta.model).toBe('opus');
   });
   it('MSG_ADVISOR=none turns it off: no header, no rules, Fable as asked', async () => {
     const { brief, meta } = await launch({ model: 'fable', env: { MSG_ADVISOR: 'none' } });

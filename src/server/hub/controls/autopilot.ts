@@ -492,11 +492,11 @@ export function createAutopilot(d: AutopilotDeps) {
     await fs.rename(`${p.state}.tmp`, p.state);
   }
 
-  /** The engine and model for a launch: the router's pick, else the model the brief names, else Sonnet. */
+  /** The engine and model for a launch: the router's pick, else the model the brief names, else the hub default (Opus). */
   async function pick(title: string, text: string, cwd: string | null): Promise<{ engine: 'claude' | 'codex'; model?: ClaudeModel; why: string }> {
     const v = d.route ? await d.route({ title, text, cwd }).catch(() => null) : null;
     const l = v ? launchFor(v.engine) : { engine: 'claude' as const, model: explicitModel(text) ?? DEFAULT_HUB_MODEL };
-    // fix and resume work: Sonnet (owner, 2026-11-10 21:35); Fable only when the brief says `-m fable`
+    // fix and resume work: the hub default, Opus (owner, 2026-11-26; was Sonnet); Fable only when the brief says `-m fable`
     const model = l.engine === 'claude' ? l.model : undefined;
     return { engine: l.engine, ...(model ? { model } : {}), why: v ? `${v.kind}·${v.engine}` : `기본 ${l.model}` };
   }

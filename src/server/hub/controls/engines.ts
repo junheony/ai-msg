@@ -44,11 +44,11 @@ export function usableAccount(picked: string, o: { exclude?: string[]; env?: Nod
 }
 
 /**
- * Model tiers (owner, 2026-11-10 21:35: "쓸데없는 작업은 페이블 시키지마"). Every hub launch is Sonnet unless the brief or
+ * Model tiers (owner, 2026-11-10 21:35: "쓸데없는 작업은 페이블 시키지마"). Every hub launch is Opus (owner, 2026-11-26: "당연히 오푸스" — was Sonnet) unless the brief or
  * the owner names a model (`explicitModel`); Fable 5.2 only for the owner's own core product/code work (`-m fable`).
  * `--model` gets the exact id for Fable: the CLI alias `fable` still resolves to claude-fable-5-1 (CLI 2.1.312).
  */
-export const DEFAULT_HUB_MODEL: ClaudeModel = 'sonnet';
+export const DEFAULT_HUB_MODEL: ClaudeModel = 'opus';
 /** A one-shot answer's model (claudeOnce): the hub's three plus Haiku, which needs no tools here. */
 export type OnceModel = ClaudeModel | 'haiku';
 /** The tier of each automatic Claude call: plain words and routing on Haiku, grading on Opus (Fable only when the graded brief names `-m fable`, verify.ts). */
