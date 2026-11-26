@@ -17,6 +17,7 @@ import { postmortem, type ExitView } from './postmortem';
 import { BAR_MS, flowShare, generate } from './rules';
 import { createProposalStore, currentVersion, type LiveState, type ProposalStore } from './store';
 import type { Bar5 } from '../../../shared/proposal-types';
+import { allowProposal } from '../signalPolicy';
 
 export const TICK_MS = 60_000;
 export const SCAN_PER_TICK = 60;
@@ -173,6 +174,7 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
           g = generate({ sym, bars, i, oiChg: chg }, params);
         }
         for (const d of g.drafts) {
+          if (!allowProposal(d.dir, d.kind)) continue; // TR-3 signal policy
           if (live.active.some((p) => p.sym === sym && p.dir === d.dir)) continue;
           const cool = live.cool[`${sym}:${d.dir}`];
           if (cool !== undefined && now() - cool < params.cooldownBars * BAR_MS) continue;
