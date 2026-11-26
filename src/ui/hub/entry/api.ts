@@ -6,6 +6,7 @@
 import type { CycleResponse } from '../../../shared/entry-plan';
 import type { PaperbookResponse } from '../../../shared/paperbook';
 import type { ProposalsResponse } from '../../../shared/proposal-types';
+import type { FusionRanking } from '../../../shared/fusion-ranking';
 import type { EntriesResponse, EntryTf, FcvResponse, WvpResponse } from './entryModel';
 
 export interface EntryApi {
@@ -21,6 +22,8 @@ export interface EntryApi {
   proposals?(): Promise<ProposalsResponse>;
   /** 모의장부 v2 (hub/paperbook.ts): the corrected cards' paper results, live and replay apart. Optional like proposals. */
   paper?(): Promise<PaperbookResponse>;
+  /** 융합 제안 랭킹 (tr-fusion ranking.json, paper only). Optional like proposals. */
+  fusion?(): Promise<FusionRanking>;
 }
 
 export const ENTRY_POLL_MS = 60_000;
@@ -42,4 +45,5 @@ export const liveEntryApi: EntryApi = {
   cycle: (symbol) => getJson<CycleResponse>(`/api/hub/entry/cycle?symbol=${sym(symbol)}`),
   proposals: () => getJson<ProposalsResponse>('/api/hub/entry/proposals'),
   paper: () => getJson<PaperbookResponse>('/api/hub/entry/paper'),
+  fusion: () => getJson<FusionRanking>('/api/hub/entry/fusion'),
 };
