@@ -281,14 +281,14 @@ describe('jobs: launch, list, stop, rerun', () => {
     expect(spawned[0]!.env.CLAUDE_CONFIG_DIR).toBe(path.join(home, '.claude-b'));
     expect(spawned[0]!.env.GITHUB_TOKEN).toBeUndefined();
     expect(spawned[0]!.env.DECK_TOKEN_FILE).toBeUndefined();
-    // no model asked and none in the brief → Sonnet (owner, 2026-11-10 21:35)
-    expect(spawned[0]!.argv.slice(-3)).toEqual(['--dangerously-skip-permissions', '--model', 'sonnet']);
+    // no model asked and none in the brief → Opus (owner, 2026-11-26; was Sonnet)
+    expect(spawned[0]!.argv.slice(-3)).toEqual(['--dangerously-skip-permissions', '--model', 'opus']);
     expect(run).toMatchObject({ engine: 'claude', account: 'b', launchedByMsg: true, alive: true });
     expect(run.pids[0]).toMatchObject({ pid: 4000, source: 'msg', stoppable: true });
     expect(await fs.readFile(path.join(dir, 'pid.txt'), 'utf8')).toBe('4000\n');
     const meta = await fs.readFile(path.join(dir, 'msg-job.json'), 'utf8');
     expect(meta).not.toContain(TOKEN);
-    expect(JSON.parse(meta)).toMatchObject({ model: 'sonnet' });
+    expect(JSON.parse(meta)).toMatchObject({ model: 'opus' });
   });
 
   it('with the advisor off, a seat whose Fable week is spent runs Opus on that same seat (not another seat), and says why', async () => {
