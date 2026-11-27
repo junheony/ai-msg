@@ -5,6 +5,8 @@ import { loadErrorText } from '../plain';
 import { liveDesignApi, type DesignApi } from './api';
 import './design.css';
 import { ownerText } from '../../../shared/devtext';
+import { readingOn } from '../reading/flag';
+import { DesignIndex } from '../reading/DesignIndex';
 
 const ALL = '전체';
 const compact = new Intl.NumberFormat('ko', { notation: 'compact', maximumFractionDigits: 1 });
@@ -97,9 +99,11 @@ export function DesignPage({ api }: { api?: DesignApi }) {
         <h1>디자인 갤러리</h1>
         <span className="ph-end"><span className="pill">읽기 전용</span></span>
       </header>
-      <section className="dg" aria-label="디자인 갤러리">
-        <GalleryBody {...(api ? { api } : {})} />
-      </section>
+      {readingOn()
+        ? <section aria-label="디자인 갤러리"><DesignIndex {...(api ? { api } : {})} /></section>
+        : <section className="dg" aria-label="디자인 갤러리">
+          <GalleryBody {...(api ? { api } : {})} />
+        </section>}
     </div>
   );
 }
