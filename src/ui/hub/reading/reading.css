@@ -60,8 +60,8 @@
 .dx-shelf + .dx-shelf { margin-top: 20px; }
 .dx-shelf-h { margin: 0 0 8px; font-family: var(--rd-serif); font-size: var(--fs-xl); font-weight: 450; letter-spacing: -.02em; color: var(--fg-strong); }
 .dx-row { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr) 76px minmax(72px, 112px); gap: 4px 24px; align-items: baseline; }
-.dx-name { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; font-size: var(--fs-base); font-weight: 600; line-height: 1.35; color: var(--fg-strong); overflow-wrap: anywhere; }
-.dx-name svg { flex: none; color: var(--muted); transform: translateY(2px); }
+.dx-name { min-width: 0; font-size: var(--fs-base); font-weight: 600; line-height: 1.35; color: var(--fg-strong); overflow-wrap: anywhere; }
+.dx-name svg { display: inline-block; margin-left: 6px; vertical-align: -2px; color: var(--muted); } /* inline: a wrapped name keeps the icon after its last word */
 .dx-name:hover { text-decoration: underline; text-underline-offset: .18em; }
 .dx-text { min-width: 0; }
 .dx-desc { margin: 0; max-width: 70ch; font-size: var(--fs-sm); line-height: 1.55; color: var(--fg); overflow-wrap: anywhere; }
@@ -122,7 +122,7 @@
   .rd-tools { flex-direction: column; align-items: stretch; }
   .rd-search { max-width: none; flex: none; }
   .rd-seg button, .dx-cat { min-height: 44px; }
-  .dx-name { min-height: 44px; align-items: center; }
+  .dx-name { display: inline-block; min-height: 44px; padding-block: 11px; }
   .rx-cover { padding-left: 16px; }
   .rx-cover-title { font-size: 28px; }
   .rx-cover-sum { font-size: var(--fs-base); }
