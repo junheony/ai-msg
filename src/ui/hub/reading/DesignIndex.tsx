@@ -67,8 +67,9 @@ export function DesignIndex({ api = liveDesignApi }: { api?: DesignApi }) {
 
   if (error && !data) return <ReadingState role="alert" lead="레퍼런스 목록을 열지 못했어요." detail={error} onRetry={load} />;
   if (!data) return <ReadingState role="status" lead="레퍼런스 목록을 불러오는 중이에요." />;
-  if (data.file === 'missing' || items.length === 0) return <ReadingState lead="아직 모아 둔 레퍼런스가 없어요." detail="목록 파일이 생기면 여기에 바로 보여요. 새로 고칠 필요는 없어요." />;
+  // invalid first: a broken file has no items either, and must not read as merely empty
   if (data.file === 'invalid') return <ReadingState role="alert" lead="레퍼런스 목록 파일의 형식이 맞지 않아요." detail="파일을 고치면 다시 불러올 때 보여요." onRetry={load} />;
+  if (data.file === 'missing' || items.length === 0) return <ReadingState lead="아직 모아 둔 레퍼런스가 없어요." detail="목록 파일이 생기면 여기에 바로 보여요. 새로 고칠 필요는 없어요." />;
 
   const max = cats[0]?.[1] ?? 1;
   // 전체 + 고른 순: shelves in the index's order, so the list reads like the index beside it
