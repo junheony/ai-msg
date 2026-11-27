@@ -1,7 +1,7 @@
-// design-lint — `npm run test:design`: the designer's nine repeat findings, measured on every hub tab at 390 and 1440
+// design-lint — `npm run test:design`: the designer's nine repeat findings, measured on every hub tab at 360 · 390 · 980 · 1440 · 1920
 // (src/server/hub/controls/design-lint.ts has the rules and why each one is there).
 //
-//   npm run build && npm run test:design -- [--out <folder>] [--tabs overview,quant] [--url <address> …] [--base <hub url>] [--no-static]
+//   npm run build && npm run test:design -- [--widths 360,1440] [--out <folder>] [--shots] [--tabs overview,quant] [--url <address> …] [--base <hub url>] [--no-static]
 //
 // Without --base it serves this checkout's dist/ui itself on a free 127.0.0.1 port and passes GET/HEAD for /api and /lab to
 // the live hub (DESIGN_API, default http://127.0.0.1:9320) — any other method gets 405 and the WebSocket is refused, so the
@@ -45,22 +45,25 @@ const api = process.env.DESIGN_API ?? 'http://127.0.0.1:9320';
 const reportOnly = process.env.DESIGN_LINT_REPORT_ONLY === '1';
 const wait = Number(process.env.DESIGN_LINT_WAIT) || 2500;
 
-/** [name, path+query, hash] — the tabs of scripts/devtext-scan.ts. */
+/** [name, path+query, hash] — the tabs of scripts/devtext-scan.ts, plus 라이브 프로덕트 · Payback · Stock Terminal. */
 const ALL_TABS: [string, string, string][] = [
   ['overview', '/?hub=home', ''], ['terminal', '/?hub=msg', ''], ['nexus', '/?hub=nexus', ''],
   ['trading', '/?hub=trading', ''], ['trading-entry', '/?hub=trading', '#entry'], ['trading-flow', '/?hub=trading', '#flow'],
   ['trading-teardown', '/?hub=trading', '#pump'], ['trading-lab', '/?hub=trading', '#lab=home'],
-  ['quant', '/?hub=quant', ''], ['video', '/?hub=video', ''], ['game', '/?hub=game', ''], ['ops', '/?hub=ops', ''], ['updown', '/?hub=updown', ''],
+  ['quant', '/?hub=quant', ''], ['video', '/?hub=video', ''], ['game', '/?hub=game', ''], ['products', '/?hub=products', ''], ['ops', '/?hub=ops', ''], ['updown', '/?hub=updown', ''],
   ['blog', '/?hub=blog', ''], ['artist', '/?hub=artist', ''], ['x', '/?hub=x', ''], ['telegram', '/?hub=telegram', ''], ['stable', '/?hub=stable', ''],
+  ['payback', '/?hub=payback', ''], ['stock', '/?hub=stock', ''],
   ['research', '/?hub=research', ''], ['design', '/?hub=design', ''],
 ];
 const sweep = args.includes('--sweep');
 const baselineFile = path.resolve(vals('baseline')[0] ?? path.join(repo, 'scripts', 'design-sweep-baseline.json'));
 // 1100 (2026-11-20 디자이너 검수): the Mac app window the owner uses sits around 1000~1100. `--widths 1100,1440` runs only those.
 const onlyWidths = new Set(vals('widths').flatMap((v) => v.split(',')).filter(Boolean));
+const DEFAULT_VPS = [{ name: '360', width: 360, height: 780 }, { name: '390', width: 390, height: 844 }, { name: '980', width: 980, height: 800 }, { name: '1440', width: 1440, height: 900 }, { name: '1920', width: 1920, height: 1080 }];
 const VPS = (sweep
   ? [{ name: '390', width: 390, height: 844 }, { name: '1024', width: 1024, height: 800 }, { name: '1100', width: 1100, height: 800 }, { name: '1280', width: 1280, height: 800 }, { name: '1440', width: 1440, height: 900 }]
-  : [{ name: '390', width: 390, height: 844 }, { name: '1440', width: 1440, height: 900 }]).filter((vp) => onlyWidths.size === 0 || onlyWidths.has(vp.name));
+  // 병목 개편(2026-11-22): 기본 검사 폭은 360 · 390 · 980 · 1440 · 1920 다섯 개
+  : DEFAULT_VPS).filter((vp) => onlyWidths.size === 0 || onlyWidths.has(vp.name));
 /** sweep: what each screen showed — opened, how much text (too little = 검사 못 함), its findings */
 const screens: { tab: string; viewport: string; opened: boolean; chars: number; checked: boolean; why?: string; findings: number; shot?: string }[] = [];
 const sweepFound: Violation[] = [];
@@ -83,7 +86,8 @@ if (!executablePath) {
   }
 }
 
-const token = (await fs.readFile(path.join(os.homedir(), '.config/deck/token'), 'utf8').catch(() => '')).trim();
+// DESIGN_LINT_TOKEN_FILE: a preview's own throwaway token (a separate QA host), so the owner's login token is never read for it
+const token = (await fs.readFile(process.env.DESIGN_LINT_TOKEN_FILE || path.join(os.homedir(), '.config/deck/token'), 'utf8').catch(() => '')).trim();
 const cookie = token ? `${COOKIE_NAME}=${cookieValueFor(token)}` : '';
 
 // ── the read-only preview: dist/ui as files, GET/HEAD /api and /lab passed to the hub, nothing else
@@ -133,7 +137,7 @@ if (!args.includes('--no-static')) {
   console.log(`정적 글자 크기 검사(lint:font): ${hits.length}건`);
 }
 
-// ── 2. every tab at 390 and 1440
+// ── 2. every tab at every width (360 · 390 · 980 · 1440 · 1920 by default)
 type Target = { tab: string; url: string };
 const targets: Target[] = urls.length
   ? urls.map((u, i) => ({ tab: urls.length > 1 ? `화면 ${i + 1}` : '화면', url: u }))
@@ -200,7 +204,20 @@ try {
       warnings.push(...tabularWarnings(got.d, t.tab, vp.name));
       tabs.push({ tab: t.tab, viewport: vp.name, opened: true, apiErrors, violations: vs.length });
       console.log(`  ${t.tab} ${vp.name}: ${vs.length}건${apiErrors ? ` (자료 요청 실패 ${apiErrors}번)` : ''}`);
-      if (args.includes('--shots')) await page.screenshot({ path: path.join(out, `${t.tab}-${vp.name}.png`), fullPage: true }).catch(() => {});
+      if (args.includes('--shots')) {
+        // the hub fills the window and scrolls inside its own pane, so a full-page shot stops at the first screen: grow the
+        // window to the tallest inner scroller (after judging, so the measurements above are of the real window), shoot, put it back
+        const extraOf = () => page.evaluate(() => Math.max(0, ...[...document.querySelectorAll<HTMLElement>('.hub-main, body *')]
+          .filter((el) => !el.closest('.sidebar, nav, aside') && /(auto|scroll)/.test(getComputedStyle(el).overflowY)).map((el) => el.scrollHeight - el.clientHeight))).catch(() => 0);
+        let h = vp.height;
+        for (let i = 0, extra = await extraOf(); i < 3 && extra > 0 && h < 12_000; i++, extra = await extraOf()) {
+          h = Math.min(h + extra, 12_000);
+          await page.setViewportSize({ width: vp.width, height: h });
+          await page.waitForTimeout(800);
+        }
+        await page.screenshot({ path: path.join(out, `${t.tab}-${vp.name}.png`), fullPage: true }).catch(() => {});
+        if (h !== vp.height) await page.setViewportSize({ width: vp.width, height: vp.height });
+      }
     }
     await ctx.close();
   }
