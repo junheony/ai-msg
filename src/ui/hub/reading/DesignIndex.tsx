@@ -26,10 +26,20 @@ export function sortRefs(items: DesignRef[], sort: Sort): DesignRef[] {
   return [...items].sort((a, b) => (b.stars ?? -1) - (a.stars ?? -1));
 }
 
+/** An outside link by name: the last word and the ↗ never part, so a wrapped name doesn't leave the icon alone on a line. */
+export function NameLink({ name, url }: { name: string; url: string }) {
+  const cut = name.trimEnd().lastIndexOf(' ') + 1;
+  return (
+    <a className="dx-name" href={url} target="_blank" rel="noopener noreferrer">
+      {name.slice(0, cut)}<span className="dx-tail">{name.slice(cut)}<ExternalIcon /></span>
+    </a>
+  );
+}
+
 function Row({ r, showCat }: { r: DesignRef; showCat: boolean }) {
   return (
     <li className="rd-row dx-row" data-testid="design-row">
-      <a className="dx-name" href={r.url} target="_blank" rel="noopener noreferrer">{r.name}<ExternalIcon /></a>
+      <NameLink name={r.name} url={r.url} />
       <div className="dx-text">
         <p className="dx-desc">{ownerText(r.descKo)}</p>
         {r.useKo && <p className="dx-use">{ownerText(r.useKo)}</p>}

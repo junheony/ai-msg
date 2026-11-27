@@ -90,6 +90,13 @@ describe('DesignIndex', () => {
     fireEvent.click(await screen.findByRole('button', { name: '별 많은 순' }));
     expect(screen.getAllByTestId('design-row').map((r) => within(r).getByRole('link').textContent)).toEqual(['delta', 'alpha', 'beta', 'gamma']);
   });
+  it('a wrapped name keeps its last word with the outside-link mark', async () => {
+    render(<DesignIndex api={ok(dres([ref('Blockworks 0xResearch')]))} />);
+    const a = within(await screen.findByTestId('design-row')).getByRole('link');
+    expect(a.textContent).toBe('Blockworks 0xResearch');
+    expect(a.querySelector('.dx-tail')!.textContent).toBe('0xResearch');
+    expect(a.querySelector('.dx-tail svg')).toBeTruthy();
+  });
   it('links open in a new tab', async () => {
     render(<DesignIndex api={ok(dres(LIST))} />);
     const a = within((await screen.findAllByTestId('design-row'))[0]!).getByRole('link');
@@ -127,6 +134,7 @@ describe('ResearchIndex', () => {
     render(<ResearchIndex api={ok(rres({ articles: ARTS, sources: [src('Kaiko', { ownerPick: true }), src('Dune')] }))} />);
     const cover = await screen.findByTestId('research-lead');
     expect(within(cover).getByRole('heading').textContent).toBe('제목 pin');
+    expect(within(cover).getByText('고정한 글')).toBeTruthy(); // older than the headline's newest: the label says why it leads
     const rows = screen.getAllByTestId('research-card');
     expect(rows.map((r) => within(r).getByRole('heading').textContent)).toEqual(['제목 new', '제목 old', '제목 daily']);
     expect(screen.getByTestId('research-headline').textContent).toContain(`${ARTS.length}편`);

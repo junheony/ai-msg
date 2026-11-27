@@ -62,6 +62,7 @@
 .dx-row { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr) 76px minmax(72px, 112px); gap: 4px 24px; align-items: baseline; }
 .dx-name { min-width: 0; font-size: var(--fs-base); font-weight: 600; line-height: 1.35; color: var(--fg-strong); overflow-wrap: anywhere; }
 .dx-name svg { display: inline-block; margin-left: 6px; vertical-align: -2px; color: var(--muted); } /* inline: a wrapped name keeps the icon after its last word */
+.dx-tail { white-space: nowrap; }
 .dx-name:hover { text-decoration: underline; text-underline-offset: .18em; }
 .dx-text { min-width: 0; }
 .dx-desc { margin: 0; max-width: 70ch; font-size: var(--fs-sm); line-height: 1.55; color: var(--fg); overflow-wrap: anywhere; }
@@ -71,6 +72,7 @@
 
 /* ── 리서치 ───────────────────────────────────────────────── */
 .rx-cover { display: grid; gap: 14px; padding: 4px 0 8px 24px; border-left: 3px solid var(--accent); }
+.rx-pin { font-size: var(--fs-xs); font-weight: 600; color: var(--accent); }
 .rx-cover-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 20px; }
 .rx-cover .rx-when { font-size: var(--fs-base); color: var(--fg); }
 .rx-cover-title { margin: 0; max-width: 22em; font-family: var(--rd-serif); font-size: clamp(30px, 3vw, 44px); font-weight: 400; line-height: 1.15; letter-spacing: -.035em; color: var(--fg-strong); text-wrap: balance; }

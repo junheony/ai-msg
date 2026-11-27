@@ -4,7 +4,7 @@ import { RESEARCH_CATEGORIES, type ResearchArticle, type ResearchCategory, type 
 import { ExternalIcon } from '../HubIcons';
 import { loadErrorText } from '../plain';
 import { liveResearchApi, type ResearchApi } from '../research/api';
-import { ReadingState } from './DesignIndex';
+import { NameLink, ReadingState } from './DesignIndex';
 import { koDate, tagText } from './text';
 import './reading.css';
 
@@ -39,7 +39,8 @@ function Tags({ tags }: { tags: string[] }) {
 function Cover({ a }: { a: ResearchArticle }) {
   return (
     <article className="rx-cover" data-testid="research-lead">
-      <div className="rx-cover-meta"><When a={a} /><Tags tags={a.tags} /></div>
+      {/* a pinned cover can be older than the headline's newest piece: say why it is on top */}
+      <div className="rx-cover-meta">{a.pinned && <span className="rx-pin">고정한 글</span>}<When a={a} /><Tags tags={a.tags} /></div>
       <h3 className="rx-cover-title"><a href={a.url} {...NEW_TAB}>{a.title}</a></h3>
       {a.summary ? <p className="rx-cover-sum">{a.summary}</p> : <p className="rx-cover-sum rx-wait">요약을 기다리는 중이에요.</p>}
       <a className="rd-btn rx-go" href={a.url} {...NEW_TAB}>리포트 열기<ExternalIcon /></a>
@@ -74,7 +75,7 @@ function Sources({ sources }: { sources: ResearchSource[] }) {
           <ul className="rd-rows">
             {g.items.map((s) => (
               <li key={s.url} className="rd-row rx-src" data-testid="research-source">
-                <a className="dx-name" href={s.url} {...NEW_TAB}>{s.name}<ExternalIcon /></a>
+                <NameLink name={s.name} url={s.url} />
                 <span className="rx-src-ko">{s.nameKo ?? ''}</span>
                 <p className="rx-src-focus">{s.focus}</p>
                 <span className="rx-src-host">{hostOf(s.url)}</span>
