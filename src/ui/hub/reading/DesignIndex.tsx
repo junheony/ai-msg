@@ -1,3 +1,4 @@
+import '@fontsource-variable/hahmlet/wght.css';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { DesignRef, DesignRefsResponse } from '../../../shared/design-types';
 import { ExternalIcon, ReloadIcon } from '../HubIcons';
@@ -104,7 +105,8 @@ export function DesignIndex({ api = liveDesignApi }: { api?: DesignApi }) {
           </ul>
         </nav>
         <div className="dx-list">
-          <p className="rd-count" role="status" data-testid="design-count">{shown.length === items.length ? `${items.length}곳` : `${items.length}곳 중 ${shown.length}곳`}</p>
+          {/* the whole count is already in the headline: the line speaks only while a filter or search narrows the list */}
+          <p className="rd-count" role="status" data-testid="design-count">{shown.length === items.length ? '' : `${items.length}곳 중 ${shown.length}곳`}</p>
           {shown.length === 0
             ? <div className="rd-none"><p>맞는 레퍼런스가 없어요. 검색어를 줄이거나 분류를 전체로 바꿔 보세요.</p><button type="button" className="rd-btn" onClick={() => { setQuery(''); setCategory(ALL); }}>조건 지우기</button></div>
             : groups.map(([g, rs]) => (

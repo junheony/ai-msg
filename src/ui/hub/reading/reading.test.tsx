@@ -69,7 +69,7 @@ describe('DesignIndex', () => {
     expect(screen.getAllByTestId('design-row')).toHaveLength(4);
     const index = screen.getByRole('navigation', { name: '분류' });
     expect(within(index).getByRole('button', { name: /전체\s*4/ })).toBeTruthy();
-    expect(screen.getByTestId('design-count').textContent).toBe('4곳');
+    expect(screen.getByTestId('design-count').textContent).toBe(''); // the whole count lives in the headline only (boss:dup-content)
   });
   it('groups by shelf in the index order; a shelf filter and search narrow the rows and the count', async () => {
     render(<DesignIndex api={ok(dres(LIST))} />);

@@ -26,6 +26,7 @@
 .rd-seg button[aria-pressed="true"] .rd-n { color: var(--fg); }
 
 .rd-count { margin: 0; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.rd-count:empty { display: none; }
 .rd-btn { appearance: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: var(--r-sm, 8px); background: transparent; color: var(--fg-strong); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
 .rd-btn:hover { background: var(--hover); }
 
@@ -128,7 +129,7 @@
   .rx-go { width: 100%; justify-content: center; }
   .rx-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .rx-row .rx-tags { flex-direction: row; margin-top: 4px; }
-  .rx-title a { display: block; min-height: 44px; }
+  .rx-title a { display: flex; align-items: center; min-height: 44px; }
   .rx-group { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .rx-group-h { padding-top: 8px; }
   .rx-src { grid-template-columns: minmax(0, 1fr); grid-template-areas: "name" "ko" "focus" "host"; }
