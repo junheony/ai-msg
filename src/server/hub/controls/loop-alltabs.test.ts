@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { goalOrder, GOAL_ALIVE, GOAL_DAILY_CAP, GOAL_PER_TAB_DAY, LOOP_DEFAULTS, parseConfig } from './loop';
 import { GOAL_PRIORITY, GOAL_TABS, LOOP_SKIP_TABS, goalRank, loopTodo, parseGoal, readGoals, goalWorkBrief, UI_EVIDENCE_RULE, type GoalGap } from './goals';
-import { floorOf, reportClaimsUiWork, tabOfRun, uiEvidenceGap, rulesVerdict, type VerifyFacts } from './verify';
+import { floorOf, reportClaimsUiWork, touchesUiWork, tabOfRun, uiEvidenceGap, rulesVerdict, type VerifyFacts } from './verify';
 import { tabCoverageLines } from './report-line';
 import { serverTabKey } from '../../../shared/tab-key';
 import { tabName } from './tabnext';
@@ -163,5 +163,25 @@ describe('reportClaimsUiWork — a report that denies touching the screen is not
     expect(reportClaimsUiWork('- 화면: 상세 패널 줄바꿈 수정\n- 해당 없음')).toBe(true);
     expect(reportClaimsUiWork('1440 샷 → 했다')).toBe(true);
     expect(reportClaimsUiWork('UI 코드 변경 120줄')).toBe(true);
+  });
+});
+
+describe('reportClaimsUiWork — game 탭은 보고서 문장이 아니라 MSG UI 경로 diff 로만 화면 일을 센다', () => {
+  const cases = [
+    '결과: game: Neon Apex 발매 준비 묶음 완성 — 상점 문구 EN·KO 1벌, 스크린샷 3장(1280x720), 자체 점검 11개 항목 전부 통과.\n스크린샷: /home/max/jobs/20261126-game/out/store-pack/ (게임 화면, 빌드 sha cdc079f9)',
+    '- `python3 out/check_itch.py` → 12개 PASS: 외부 리소스 요청 0, viewport meta 있음, 스크린샷 3장 1280x720.\n오너가 화면에서 이름이 다르면 맞춰 넣으면 된다.',
+    '- 패키지는 구버전 빌드 기준으로 통과다. 지금 패키지를 그대로 올리면 폰 점검·스크린샷도 구버전 기준이다.',
+  ];
+  it('사례 3건(20261126-game, 20261126-game-2, 20261128-game-neon-apex-itch-v2-6)은 화면 일이 아니다', () => {
+    for (const c of cases) expect(reportClaimsUiWork(c, 'game')).toBe(false);
+  });
+  it('다른 탭은 같은 문장이 그대로 화면 일이고, game 이어도 src/ui 를 바꾼 diff 는 화면 일로 남는다', () => {
+    for (const c of cases.slice(0, 2)) expect(reportClaimsUiWork(c, 'ops')).toBe(true);
+    const uiDiff = ' src/ui/tabs/GameTab.tsx | 12 ++++--\n 1 file changed, 8 insertions(+), 4 deletions(-)';
+    const gameDiff = ' out/store-pack/cover.png | Bin 0 -> 9000 bytes\n 1 file changed';
+    for (const c of cases) expect(touchesUiWork('game', gameDiff, c)).toBe(false);
+    expect(touchesUiWork('game', uiDiff, '- 화면: 상세 패널 줄바꿈 수정')).toBe(true);
+    expect(touchesUiWork('ops', gameDiff, cases[0])).toBe(true);
+    expect(touchesUiWork(null, uiDiff, cases[0])).toBe(false);
   });
 });
