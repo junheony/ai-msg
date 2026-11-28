@@ -23,3 +23,8 @@ export function has(feature: Feature): boolean {
 export function attentionOn(): boolean {
   return current.has('attention') || import.meta.env?.VITE_HUB_ATTENTION === '1';
 }
+
+/** 개요 경보판: the server says so ('overviewBoard', MSG_HUB_OVERVIEW_BOARD=1), or a preview build with VITE_HUB_OVERVIEW_BOARD=1. */
+export function overviewBoardOn(): boolean {
+  return current.has('overviewBoard') || import.meta.env?.VITE_HUB_OVERVIEW_BOARD === '1';
+}

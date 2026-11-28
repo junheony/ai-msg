@@ -10,6 +10,9 @@ import { opsMapOf, retitleRuns, type OpsAct } from './opsmap';
 import { relTime, spanText, untilTime } from './time';
 import { DAY_MS, modeLabel, isLive, LEAK_SHOWN, leaksOf, markSeen, readDecideHeld, readSeen, sinceOf, standText, writeDecideHeld, writeSeen, type DecideHeld, type Leak } from './briefing';
 import { Glance } from './Glance';
+import { OverviewBoard } from './OverviewBoard';
+import { boardOf, verdictOf } from './board';
+import { overviewBoardOn } from '../features';
 import { ApprovalInbox, inboxFoldNote } from './controls/Approvals';
 import { useCtl } from './controls/context';
 import { Recommendations } from './controls/Recommend';
@@ -380,6 +383,9 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   const weekly = [st?.weekly?.boss, st?.weekly?.audit].flatMap((w, i) => (w?.line ? [{ key: i ? 'audit' : 'boss', line: w.line, path: w.path ?? '', old: !w.at || !(now - Date.parse(w.at) <= DAY_MS) }] : []));
   const weeklyNew = weekly.filter((w) => !w.old);
   const weeklyOld = weekly.filter((w) => w.old);
+  // 경보판 (MSG_HUB_OVERVIEW_BOARD=1): the sentence, the tiles and the counts all come from this one board
+  const boardOn = overviewBoardOn();
+  const board = useMemo(() => (boardOn ? boardOf({ modes, st, limits: game?.limits, org, now }) : null), [boardOn, modes, st, game, org, now]);
 
   return (
     <div className="hub-page ov" data-testid="hub-overview">
@@ -396,6 +402,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
           <Glance st={st} feed={ctl?.feed ?? null} runs={runs} now={now} held={held} onHold={hold} onUnhold={unhold}
             onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} onOpenInbox={() => openFold('ov-fold-inbox')}
             modes={modes} game={game} onOpenMode={(m) => onOpenMode(m as HubModeKey)}
+            {...(board ? { sayOf: (n: number | null) => verdictOf(board.tiles, n), board: <OverviewBoard board={board} now={now} onOpenMode={onOpenMode} />, lean: true } : {})}
             stamp={<span className="gl-stamp" title={`${KST.format(now)} 기준${ctl ? '' : ' · 읽기 전용'}`}><time className="num">{HM.format(now)}</time><button type="button" className="gl-reload" onClick={onRefresh} disabled={loading} aria-busy={loading} aria-label="지금 새로고침" title="새로고침"><ReloadIcon /></button></span>} />
           <div className="ov-three ov-rest">
             <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} waits={st?.waits ?? []} now={now} act={leakAct} reportOf={reportOf} onNext={onNext} st={st} old={weeklyOld} />

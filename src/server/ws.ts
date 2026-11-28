@@ -224,6 +224,8 @@ export type WsDeps = {
   hub?: HubStatusService;
   /** 확인 필요 (MSG_HUB_ATTENTION=1): the 'attention' feature. Absent/false = not advertised, the hub shows no trace of it. */
   attention?: boolean;
+  /** 개요 경보판 (MSG_HUB_OVERVIEW_BOARD=1): the 'overviewBoard' feature. Absent/false = 개요 as before. */
+  overviewBoard?: boolean;
 };
 
 /** What ws needs of the Commander (main.ts wires the real one). */
@@ -1249,7 +1251,7 @@ export function attachWebSocket(servers: http.Server[], deps: WsDeps): WsHandle 
   /** The deck turn streaming in this session now (null while idle or only waiting for background work) and its prompt. */
   /** hello.features: 'commander' only while the settings turn it on; 'grok' only with a grok binary. */
   const grokStatusNow = (): GrokStatus | undefined => (typeof deps.grokStatus === 'function' ? deps.grokStatus() : deps.grokStatus);
-  const featureList = () => FEATURES.filter((f) => (f !== 'commander' || deps.commander?.enabled() === true) && (f !== 'grok' || grokStatusNow()?.bin === true) && (f !== 'tasks' || !!deps.tasks) && (f !== 'setup' || !!deps.setup) && (f !== 'sessionIcons' || !!deps.sessionIcons) && (f !== 'hub' || !!deps.hub) && (f !== 'attention' || deps.attention === true));
+  const featureList = () => FEATURES.filter((f) => (f !== 'commander' || deps.commander?.enabled() === true) && (f !== 'grok' || grokStatusNow()?.bin === true) && (f !== 'tasks' || !!deps.tasks) && (f !== 'setup' || !!deps.setup) && (f !== 'sessionIcons' || !!deps.sessionIcons) && (f !== 'hub' || !!deps.hub) && (f !== 'attention' || deps.attention === true) && (f !== 'overviewBoard' || deps.overviewBoard === true));
   const runningOf = (sid: string) => {
     const t = turns.get(busy.get(sid) ?? '');
     const current = t?.current ?? null;

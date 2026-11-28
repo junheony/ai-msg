@@ -65,8 +65,14 @@ type Ask =
  * owner's decisions right under it, then what finished, what is moving or stuck, and the merge loop — every button on the
  * row it acts on. Without controls (a tailnet guest, an older server) it reads the same and shows no buttons.
  */
-export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, onNext, onOpenInbox, modes = [], game = null, onOpenMode, stamp = null }: {
+export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, onNext, onOpenInbox, modes = [], game = null, onOpenMode, stamp = null, sayOf, board = null, lean = false }: {
   st: ControlsState | null; feed: ControlsFeed | null; runs: RunItem[] | null; now: number;
+  /** 경보판 (overviewBoard): the sentence from the board's tiles and this list's 정하실 일 count (board.ts verdictOf). */
+  sayOf?: (decide: number | null) => string;
+  /** 경보판: drawn right under the decisions and the server line. */
+  board?: ReactNode;
+  /** 경보판: no live rail, rings, gauges or XP on the first screen (the board says the same in fewer marks). */
+  lean?: boolean;
   /** HUD (2026-11-16): the nine bot rings, the no-incident week, and where a bot's avatar opens. */
   modes?: readonly HubMode[]; game?: HubGame | null; onOpenMode?: (mode: string) => void;
   /** The time of the read and the refresh, right of the conclusion (designer 2026-11-16: no date line above). */
@@ -88,7 +94,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
   const flow = useMemo(() => flowOf(runs, now, decide ? [...decide.items.map((d) => d.item), ...decide.held] : []), [runs, now, decide]);
   const loop = loopHealthOf(st?.glance?.loop);
   const resultN = results.reduce((n, g) => n + g.rows.length, 0);
-  const say = glanceHeadline({ decide: decide ? decide.items.length : null, first: decide ? firstShareOf(decide.items) : null, stalled: flow.stalled.length, results: resultN, moving: flow.moving.length });
+  const say = sayOf ? sayOf(decide ? decide.items.length : null) : glanceHeadline({ decide: decide ? decide.items.length : null, first: decide ? firstShareOf(decide.items) : null, stalled: flow.stalled.length, results: resultN, moving: flow.moving.length });
   const bots = useMemo(() => botsOf(modes, flow.moving, decide?.items ?? []), [modes, flow.moving, decide]);
   const live = useMemo(() => liveBotsOf(bots, modes, flow.moving, (t, id) => { const h = humanize(t, modeLabel(id)); return h && !isTechnical(h) ? h : null; }), [bots, modes, flow.moving]);
   // the sidebar / tab bar icons carry these rings now (liveRings.ts); runs not read yet = nothing published
@@ -283,7 +289,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
 
   return (
     <section className="gl hud" data-testid="ov-glance" aria-labelledby="gl-say">
-      <LiveRail live={live.live} idle={live.idle} now={now} onWait={decide ? openWait : null} />
+      {!lean && <LiveRail live={live.live} idle={live.idle} now={now} onWait={decide ? openWait : null} />}
       {/* 시키기 (2026-11-16 P0-4): 1440 right of the conclusion; 390 a 44px icon at the right of the top head line */}
       <div className="gl-sayrow"><h1 id="gl-say" className="gl-say" data-testid="gl-say">{say}</h1>{stamp}{askBtn && !(phone && head) && askBtn}</div>
       {askBtn && phone && head && createPortal(askBtn, head)}
@@ -365,11 +371,13 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
           ))}
         </ul>
       )}
+      {board}
       {/* 390: the live feed's newest lines, one at a time, right under the cards (the 4-line feed below is 1440's) */}
-      <TickLine rows={ticksAll} now={now} onOpen={openTick} />
+      {!lean && <TickLine rows={ticksAll} now={now} onOpen={openTick} />}
       {toast && <p className="hud-toast" role="status" data-testid="hud-toast"><Ic n="xp" />{toast}</p>}
       {note && <p className={`gl-note ${note.tone}`} role={note.tone === 'bad' ? 'alert' : 'status'}>{note.text}</p>}
 
+      {!lean && <>
       <div className="hud-hero">
         <LoopRing s={{ detect: decide?.items.length ?? 0, fix: flow.moving.length + flow.stalled.length, stalled: flow.stalled.length, check: loop ? loop.blocked + loop.held + loop.released : 0, ship: loop?.merged ?? 0, auto: decide?.auto.length ?? 0, chat: decide?.locked.length ?? 0 }} />
         <DoneGauge done={resultN} moving={flow.moving.length} stalled={flow.stalled.length} />
@@ -379,6 +387,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
         <LiveTicker rows={ticks} now={now} onOpen={openTick} more={{ open: more, onToggle: () => setMore((o) => !o) }} />
         <XpBars rows={xpRows} />
       </div>
+      </>}
 
       <details className="gl-more" id="gl-more" data-testid="gl-more" open={more} onToggle={(e) => setMore((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>자세히</summary>
