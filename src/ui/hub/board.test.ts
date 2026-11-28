@@ -23,7 +23,7 @@ describe('tilesOf / countsOf', () => {
     const tiles = tilesOf([...modes, mode({ id: 'updown', state: 'idle', paused: { since: null, signal: 'x' }, stateLabel: '보류' })].filter((m, i, a) => a.findLastIndex((x) => x.id === m.id) === i));
     const nexus = tiles.find((t) => t.id === 'nexus')!;
     expect(nexus).toMatchObject({ lamp: 'down', word: '막힘', cause: '연결 실패' });
-    expect(tiles.find((t) => t.id === 'ops')).toMatchObject({ lamp: 'warn', word: '주의', cause: 'sub1 하트비트 정지 · 12분 전' });
+    expect(tiles.find((t) => t.id === 'ops')).toMatchObject({ lamp: 'warn', word: '주의', cause: 'sub1 하트비트 정지, 12분 전' });
     expect(tiles.find((t) => t.id === 'msg')).toMatchObject({ lamp: 'ok', word: '정상', cause: null });
     expect(tiles.find((t) => t.id === 'updown')).toMatchObject({ lamp: 'paused', word: '보류', cause: '오너가 일부러 멈춤' });
     expect(tiles.find((t) => t.id === 'yapping')).toMatchObject({ lamp: 'none', word: '데이터 없음', nums: [] });

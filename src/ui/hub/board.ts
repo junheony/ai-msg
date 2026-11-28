@@ -87,7 +87,8 @@ export function causeOf(m: HubMode): string | null {
     const t = raw?.trim();
     if (!t) continue;
     const said = sayOrNull(isTechnical(t) ? plain(t) : t);
-    if (said?.trim()) return said.trim();
+    // the feed's own " · " joins read as a sentence with commas (DESIGNER_ROLE: no dot-joined meta)
+    if (said?.trim()) return said.trim().replace(/\s+·\s+/g, ', ');
   }
   return null;
 }
