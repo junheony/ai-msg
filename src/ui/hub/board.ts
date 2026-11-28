@@ -1,5 +1,5 @@
 /**
- * 개요 경보판 (MSG_HUB_OVERVIEW_BOARD=1, owner 2026-11-28 "한눈에 보이는 상용 수준"): what the first screen reads, from the
+ * 개요 경보판 (default on; MSG_HUB_OVERVIEW_BOARD=0 turns it off; owner 2026-11-28 "한눈에 보이는 상용 수준"): what the first screen reads, from the
  * feeds the hub already has — one tile per mode, the worker seats on one line, the self-improvement loop on one line.
  *
  * Every number on it is a length or a value of these rows: the headline's 막힘·주의 counts are `tiles` filtered, never a

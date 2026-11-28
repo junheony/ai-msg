@@ -248,7 +248,7 @@ export type SessionActivity = { sessionId: string; cwd: string; turnId: string; 
  * - attention: the hub shows 확인 필요 (the rail entry, its badge and its page). Off unless the server runs with
  *   MSG_HUB_ATTENTION=1; without it the hub is exactly as before.
  * - overviewBoard: the 개요 first screen is the 경보판 (one tile per mode, seats and the self-improvement loop on one line
- *   each). Off unless the server runs with MSG_HUB_OVERVIEW_BOARD=1; without it 개요 is exactly as before.
+ *   each). On by default (owner 2026-11-28 "새 개요 머지하고 배포해"); MSG_HUB_OVERVIEW_BOARD=0 on the server turns it off and 개요 is exactly as before.
  */
 export const FEATURES = ['sessionModel', 'abortLabel', 'catchup', 'accounts', 'sessionSandbox', 'routePreview', 'highlights', 'fileRaw', 'sessionOps', 'serverUpdate', 'commander', 'grok', 'tasks', 'setup', 'sessionIcons', 'authLogin', 'hub', 'attention', 'overviewBoard'] as const;
 export type Feature = (typeof FEATURES)[number];

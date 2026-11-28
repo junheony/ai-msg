@@ -224,7 +224,7 @@ export type WsDeps = {
   hub?: HubStatusService;
   /** 확인 필요 (MSG_HUB_ATTENTION=1): the 'attention' feature. Absent/false = not advertised, the hub shows no trace of it. */
   attention?: boolean;
-  /** 개요 경보판 (MSG_HUB_OVERVIEW_BOARD=1): the 'overviewBoard' feature. Absent/false = 개요 as before. */
+  /** 개요 경보판: the 'overviewBoard' feature. server.ts passes it unless MSG_HUB_OVERVIEW_BOARD=0; absent/false = 개요 as before. */
   overviewBoard?: boolean;
 };
 
