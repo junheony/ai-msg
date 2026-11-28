@@ -4,6 +4,8 @@ import { RESEARCH_CATEGORIES, type ResearchArticle, type ResearchCategory, type 
 import { ExternalIcon, HubIcon, ReloadIcon } from '../HubIcons';
 import { loadErrorText } from '../plain';
 import { liveResearchApi, type ResearchApi } from './api';
+import { readingOn } from '../reading/flag';
+import { ResearchIndex } from '../reading/ResearchIndex';
 import './research.css';
 
 /** Where the file lives and what to run: for whoever maintains the feed, folded under 자세히 like the rest of the hub. */
@@ -190,9 +192,11 @@ export function ResearchPage({ api }: { api?: ResearchApi }) {
         <span className="ph-end"><span className="pill">읽기 전용</span></span>
       </header>
       {/* no tagline here: the header names the page and the newest article (the cover) is the first thing read */}
-      <section className="rs rs-page" aria-label="리서치">
-        <ResearchBody {...(api ? { api } : {})} />
-      </section>
+      {readingOn()
+        ? <section aria-label="리서치"><ResearchIndex {...(api ? { api } : {})} /></section>
+        : <section className="rs rs-page" aria-label="리서치">
+          <ResearchBody {...(api ? { api } : {})} />
+        </section>}
     </div>
   );
 }
