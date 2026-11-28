@@ -76,7 +76,9 @@ export function causeOf(m: HubMode): string | null {
   const head = m.page?.headline?.trim() ?? '';
   // the headline's segment that names a problem (QUANT: "… · 확인할 일 5건"), else its first segment
   const segs = head.split(' · ').map((s) => s.trim()).filter(Boolean);
-  const telling = segs.find((s) => /확인|실패|막힘|정지|초과|없음|오류|끊김|지연/.test(s)) ?? segs[0] ?? '';
+  // a stop the owner made on purpose (의도적 정지) is not a problem; a count of things to check beats a stop word
+  const told = segs.filter((s) => !/의도적|일부러/.test(s));
+  const telling = told.find((s) => /확인할 일|실패|막힘|오류|초과/.test(s)) ?? told.find((s) => /정지|없음|끊김|지연|확인/.test(s)) ?? told[0] ?? '';
   const raw = alert?.text ?? (decision && !NO_DECISION.test(decision) ? decision : '') ?? '';
   const text = (raw || telling).trim();
   if (!text) return null;
@@ -136,7 +138,7 @@ export function verdictOf(tiles: readonly Tile[], decide: number | null): string
     : down.length ? `${names(down)} 막힘`
     : warn.length ? `${names(warn)} 주의`
     : tiles.some((t) => t.lamp === 'ok') ? '모든 현장 정상' : '켜진 현장 없음';
-  const ask = decide === null ? '' : decide === 0 ? ' · 정하실 일 없음' : ` · 정하실 일 ${decide}건`;
+  const ask = decide === null ? '' : decide === 0 ? ', 정하실 일 없음' : `, 정하실 일 ${decide}건`;
   return state + ask;
 }
 
@@ -153,21 +155,23 @@ export interface Seats { engines: SeatEngine[] | null; use: SeatUse[] | null }
 export const seatName = (l: Pick<HubGameLimit, 'id' | 'label'>): string => (/^[a-z]$/.test(l.id) || l.label.includes('@') ? l.id : l.label);
 
 const KST_AT = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-/** "한도 · 11/30 02:07 재개 (1일 후)"; a reset already past = just 한도 (the next read says more). */
+/** "한도, 11/30 02:07 재개 (1일 후)"; a reset already past = just 한도 (the next read says more). */
 export function resumeText(iso: string, now: number): string {
   const until = untilTime(iso, now);
   if (!until) return '한도';
   const p = Object.fromEntries(KST_AT.formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
-  return `한도 · ${p.month}/${p.day} ${p.hour}:${p.minute} 재개 (${until})`;
+  return `한도, ${p.month}/${p.day} ${p.hour}:${p.minute} 재개 (${until})`;
 }
 
 export function seatsOf(st: ControlsState | null, limits: readonly HubGameLimit[] | null | undefined, now: number): Seats {
-  const engines = st ? st.engines.map((e): SeatEngine => ({
-    id: e.id,
-    label: e.label,
-    ok: e.available,
-    line: e.available ? '쓸 수 있음' : e.limitedUntil ? resumeText(e.limitedUntil, now) : (e.reason ? plain(e.reason) : '쓸 수 없음'),
-  })) : null;
+  // engines on one shared quota with the same line (Codex·Hermes) are one item, not the same sentence twice (dup-content)
+  const engines = st ? st.engines.reduce<SeatEngine[]>((out, e) => {
+    const line = e.available ? '쓸 수 있음' : e.limitedUntil ? resumeText(e.limitedUntil, now) : (e.reason ? plain(e.reason) : '쓸 수 없음');
+    const same = out.find((x) => x.line === line && x.ok === e.available && !e.available);
+    if (same) same.label = `${same.label}·${e.label}`;
+    else out.push({ id: e.id, label: e.label, ok: e.available, line });
+    return out;
+  }, []) : null;
   const use = limits && limits.length ? limits.map((l) => ({ name: seatName(l), pct: l.weekly })) : null;
   return { engines, use };
 }

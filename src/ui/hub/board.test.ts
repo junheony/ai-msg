@@ -34,6 +34,7 @@ describe('tilesOf / countsOf', () => {
     expect(causeOf(mode({ state: 'warn', alerts: [{ level: 'info', text: 'i' }, { level: 'warn', text: 'w' }, { level: 'bad', text: 'b' }] }))).toBe('b');
     expect(causeOf(mode({ state: 'warn', page: { headline: 'h', decision: '서브2 정지 — 확인', kpis: [], sections: [] } }))).toBe('서브2 정지 — 확인');
     expect(causeOf(mode({ state: 'warn', page: { headline: 'Quant 상태 2분 전 · 살아 있음 · 확인할 일 5건', decision: '정하실 일 없음', kpis: [], sections: [] } }))).toBe('확인할 일 5건');
+    expect(causeOf(mode({ state: 'warn', page: { headline: 'Quant 상태 2분 전 · 빗썸 의도적 정지 오늘 0원 · 확인할 일 5건', decision: '정하실 일 없음', kpis: [], sections: [] } }))).toBe('확인할 일 5건');
     expect(causeOf(mode({ state: 'warn' }))).toBeNull();
     expect(tilesOf([mode({ state: 'warn' })])[0]!.cause).toBe('원인 기록 없음');
   });
@@ -49,14 +50,14 @@ describe('tilesOf / countsOf', () => {
 describe('verdictOf', () => {
   const tiles = tilesOf(modes);
   it('blocked by name, then the 정하실 일 count', () => {
-    expect(verdictOf(tiles, 2)).toBe('NEXUS 막힘 · 정하실 일 2건');
-    expect(verdictOf(tiles, 0)).toBe('NEXUS 막힘 · 정하실 일 없음');
+    expect(verdictOf(tiles, 2)).toBe('NEXUS 막힘, 정하실 일 2건');
+    expect(verdictOf(tiles, 0)).toBe('NEXUS 막힘, 정하실 일 없음');
     expect(verdictOf(tiles, null)).toBe('NEXUS 막힘');
   });
   it('no blocked: the places to look at, the first two by name', () => {
     const warn = tilesOf(['nexus', 'ops', 'quant', 'game'].map((id) => mode({ id: id as HubMode['id'], state: 'warn', alerts: [{ level: 'warn', text: 'x' }] })));
-    expect(verdictOf(warn, 1)).toBe('NEXUS·게임 외 2곳 주의 · 정하실 일 1건');
-    expect(verdictOf(tilesOf([mode({})]), 0)).toBe('모든 현장 정상 · 정하실 일 없음');
+    expect(verdictOf(warn, 1)).toBe('NEXUS·게임 외 2곳 주의, 정하실 일 1건');
+    expect(verdictOf(tilesOf([mode({})]), 0)).toBe('모든 현장 정상, 정하실 일 없음');
     expect(verdictOf([], null)).toBe('현장 상태 데이터 없음');
   });
 });
@@ -75,7 +76,9 @@ describe('seats and loop', () => {
     expect(seatName({ id: 'gpt', label: 'GPT' })).toBe('GPT');
     expect(seatName({ id: 'x9', label: 'someone@example.com' })).toBe('x9');
     const s = seatsOf(st, [{ id: 'a', label: 'A', weekly: 88, resetsAt: null }, { id: 'b', label: 'B', weekly: null, resetsAt: null }], NOW);
-    expect(s.engines!.map((e) => e.line)).toEqual(['모든 계정 한도 근접', '한도 · 11/30 02:07 재개 (1일 후)']);
+    expect(s.engines!.map((e) => e.line)).toEqual(['모든 계정 한도 근접', '한도, 11/30 02:07 재개 (1일 후)']);
+    const shared = seatsOf({ ...st, engines: [...st.engines, { ...st.engines[1]!, id: 'hermes', label: 'Hermes' }] } as ControlsState, null, NOW);
+    expect(shared.engines!.map((e) => `${e.label} ${e.line}`)).toEqual(['Claude 모든 계정 한도 근접', 'Codex·Hermes 한도, 11/30 02:07 재개 (1일 후)']);
     expect(s.use).toEqual([{ name: 'a', pct: 88 }, { name: 'b', pct: null }]);
     expect(seatsOf(null, [], NOW)).toEqual({ engines: null, use: null });
     expect(resumeText('2026-11-28T09:00:00Z', NOW)).toBe('한도');

@@ -33,7 +33,7 @@ function SeatsLine({ s }: { s: Seats }) {
     <dd>
       {s.engines?.map((e) => <span key={e.id} className="ob-item" data-ok={e.ok ? '1' : '0'}><b>{e.label}</b> {e.line}</span>)}
       {s.use
-        ? <span className="ob-item">이번 주 {s.use.map((u) => `${u.name} ${u.pct === null ? '—' : `${u.pct}%`}`).join(' · ')}</span>
+        ? <span className="ob-item">이번 주 {s.use.map((u) => `${u.name} ${u.pct === null ? '—' : `${u.pct}%`}`).join(', ')}</span>
         : <span className="ob-item ob-none">좌석별 사용량 데이터 없음</span>}
     </dd>
   );
@@ -45,12 +45,12 @@ function LoopLineDd({ l, now }: { l: LoopLine; now: number }) {
     <dd>
       {lp ? (
         <>
-          <span className="ob-item"><b>루프</b> {lp.on ? '켜짐' : '꺼짐'} · 오늘 <span className="num">{lp.today}/{lp.cap}</span>{lp.running ? ' · 지금 실행 중' : ''}{lp.on && untilTime(lp.nextAt, now) ? ` · 다음 ${untilTime(lp.nextAt, now)}` : ''}</span>
+          <span className="ob-item"><b>루프</b> {lp.on ? '켜짐' : '꺼짐'}, 오늘 <span className="num">{lp.today}/{lp.cap}</span>회{lp.running ? ', 지금 실행 중' : ''}{lp.on && untilTime(lp.nextAt, now) ? `, 다음 ${untilTime(lp.nextAt, now)}` : ''}</span>
           {lp.stalled > 0 && <span className="ob-item" data-ok="0">멈춘 체인 <b className="num">{lp.stalled}</b></span>}
         </>
       ) : <span className="ob-item ob-none"><b>루프</b> 데이터 없음</span>}
       {l.org
-        ? <span className="ob-item"><b>조직</b> 대기 <span className="num">{l.org.ready}</span> · 실행 <span className="num">{l.org.running}</span>{l.org.waitingQuota ? <> · 한도 대기 <span className="num">{l.org.waitingQuota}</span></> : null}{l.org.merged24h !== null ? <> · 24시간 머지 <span className="num">{l.org.merged24h}</span></> : null}</span>
+        ? <span className="ob-item"><b>조직</b> 대기 <span className="num">{l.org.ready}</span>, 실행 <span className="num">{l.org.running}</span>{l.org.waitingQuota ? <>, 한도 대기 <span className="num">{l.org.waitingQuota}</span></> : null}{l.org.merged24h !== null ? <>, 24시간 머지 <span className="num">{l.org.merged24h}</span></> : null}</span>
         : <span className="ob-item ob-none"><b>조직</b> 데이터 없음</span>}
     </dd>
   );
@@ -82,7 +82,7 @@ export function OverviewBoard({ board, now, onOpenMode }: { board: Board; now: n
         <div className="ob-line" data-testid="ob-studios">
           <dt>그 밖 스튜디오</dt>
           <dd>
-            <span className="ob-item ob-none">개요 요약 데이터 없음</span>
+            <span className="ob-item ob-none">개요 요약 데이터 없음, 탭에서 보기:</span>
             {OTHER_STUDIOS.map((s) => <button key={s.id} type="button" className="ob-link" onClick={() => onOpenMode(s.id)}>{s.name}</button>)}
           </dd>
         </div>

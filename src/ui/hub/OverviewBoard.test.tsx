@@ -80,9 +80,9 @@ describe('경보판 on', () => {
   it('seats and loop read from controls; without controls each says 데이터 없음', async () => {
     setFeatures(['hub', 'overviewBoard']);
     await home(ctlApi());
-    expect(screen.getByTestId('ob-seats').textContent).toContain('Codex 한도 ·');
+    expect(screen.getByTestId('ob-seats').textContent).toContain('Codex 한도,');
     expect(screen.getByTestId('ob-seats').textContent).toContain('좌석별 사용량 데이터 없음');
-    expect(screen.getByTestId('ob-loop').textContent).toContain('루프 켜짐 · 오늘 7/30');
+    expect(screen.getByTestId('ob-loop').textContent).toContain('루프 켜짐, 오늘 7/30회');
     expect(screen.getByTestId('ob-loop').textContent).toContain('조직 데이터 없음');
     cleanup();
     await home(null);
