@@ -174,6 +174,14 @@ export const SHOT_CHECKLIST = [
   '마지막 커밋을 빌드한 화면에서 찍고, 가장 긴 실데이터로 글자가 옆 칸과 겹치지 않는지 본다. 파일 이름에 폭과 detail/펼침을 넣는다.',
 ];
 
+const UI_WORDS = /화면|UI|레이아웃|가독성|스크린샷|\b1440\b|\b390\b/;
+const UI_DENIAL = /(?:UI|화면|레이아웃|소스|코드)\s*(?:소스\s*|코드\s*)?(?:변경|수정)\s*(?:은\s*|이\s*)?(?:없|0(?!\d))|(?:스크린샷|샷)\s*[:：]?\s*없음|해당 없음|안 돌림|(?:화면|UI)(?:을|는)? (?:만지지|바꾸지|건드리지) (?:않|못)/;
+
+/** A report line that talks about the screen without denying it ("UI 변경 없음", "화면 검증 해당 없음" say the job did not touch it). Pure. */
+export function reportClaimsUiWork(report: string | null): boolean {
+  return (report ?? '').split('\n').some((l) => UI_WORDS.test(l) && !UI_DENIAL.test(l));
+}
+
 /** The floor a verdict cannot rise above, from the facts alone. */
 export function floorOf(f: VerifyFacts): { cap: number; why: string } | null {
   if (f.secret) return { cap: 0, why: '보고서에 비밀값처럼 보이는 문자열' };
@@ -531,7 +539,7 @@ export function createVerify(d: VerifyDeps) {
     const fromReport = parseTests(report);
     const fromLogs = fromReport ? null : parseTests(ev.tails.join('\n'));
     const goalTab = /^goal:([a-z]+):/.exec(r.loop?.root ?? '')?.[1] ?? null;
-    const touchesUi = !!goalTab && (/src\/ui\/|\.(?:css|tsx)\b/.test(diffStat ?? '') || /화면|UI|레이아웃|가독성|스크린샷|\b1440\b|\b390\b/.test(report ?? ''));
+    const touchesUi = !!goalTab && (/src\/ui\/|\.(?:css|tsx)\b/.test(diffStat ?? '') || reportClaimsUiWork(report));
     return {
       uiTab: touchesUi ? goalTab : null,
       status: r.statusKind, statusLine: statusLineOf(report), tests: fromReport ?? fromLogs, testsFrom: fromReport ? 'report' : fromLogs ? 'evidence' : null,

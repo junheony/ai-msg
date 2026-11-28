@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { goalOrder, GOAL_ALIVE, GOAL_DAILY_CAP, GOAL_PER_TAB_DAY, LOOP_DEFAULTS, parseConfig } from './loop';
 import { GOAL_PRIORITY, GOAL_TABS, LOOP_SKIP_TABS, goalRank, loopTodo, parseGoal, readGoals, goalWorkBrief, UI_EVIDENCE_RULE, type GoalGap } from './goals';
-import { floorOf, tabOfRun, uiEvidenceGap, rulesVerdict, type VerifyFacts } from './verify';
+import { floorOf, reportClaimsUiWork, tabOfRun, uiEvidenceGap, rulesVerdict, type VerifyFacts } from './verify';
 import { tabCoverageLines } from './report-line';
 import { serverTabKey } from '../../../shared/tab-key';
 import { tabName } from './tabnext';
@@ -149,5 +149,18 @@ describe('명시 탭 키 · 판정 불가 · 회전 · 탭별 줄', () => {
       if (md === null) continue; // a machine without the wiki
       expect(loopTodo(md).filter((i) => !i.done && !i.owner).length, t).toBeGreaterThanOrEqual(1);
     }
+  });
+});
+
+describe('reportClaimsUiWork — a report that denies touching the screen is not a screen job', () => {
+  it('"UI 변경 없음"·"해당 없음"·"안 돌림" 줄만 있으면 화면 일이 아니다', () => {
+    expect(reportClaimsUiWork('- 화면 샷·디자인 린트 → 해당 없음 — UI 변경 없음\n스크린샷: 없음\n디자인 린트: 안 돌림 — 화면 변경 없음')).toBe(false);
+    expect(reportClaimsUiWork('- 샷·화면 변경 없음 — 디자인 린트·화면 검증은 해당 없음(UI 코드 변경 0).')).toBe(false);
+    expect(reportClaimsUiWork(null)).toBe(false);
+  });
+  it('실제로 화면을 만졌다고 쓴 줄이 하나라도 있으면 화면 일이다', () => {
+    expect(reportClaimsUiWork('- 화면: 상세 패널 줄바꿈 수정\n- 해당 없음')).toBe(true);
+    expect(reportClaimsUiWork('1440 샷 → 했다')).toBe(true);
+    expect(reportClaimsUiWork('UI 코드 변경 120줄')).toBe(true);
   });
 });
