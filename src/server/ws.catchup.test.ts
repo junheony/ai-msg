@@ -35,7 +35,7 @@ let release: () => void = () => {};
 let gate: Promise<void> = Promise.resolve();
 const hold = () => { gate = new Promise<void>((r) => { release = r; }); };
 
-async function boot(runner: TurnRunner, usage: UsageService, extra: { catchupKeep?: number; catchupKeepBytes?: number; catchupIdleMs?: number; attention?: boolean } = {}, name = String(extra.catchupKeep ?? 'd')) {
+async function boot(runner: TurnRunner, usage: UsageService, extra: { catchupKeep?: number; catchupKeepBytes?: number; catchupIdleMs?: number; attention?: boolean; overviewBoard?: boolean } = {}, name = String(extra.catchupKeep ?? 'd')) {
   const pins = new PinStore(path.join(base, `pins-${name}.json`));
   await pins.load();
   const settings = new SettingsStore(path.join(base, `settings-${name}.json`));
@@ -153,7 +153,7 @@ const consecutive = (ns: number[]) => ns.every((n, i) => i === 0 || n === ns[i -
 describe('features', () => {
   it('hello lists what this server can do', async () => {
     const c = await client();
-    expect(c.got[0]).toMatchObject({ type: 'hello', features: FEATURES.filter((f) => f !== 'commander' && f !== 'grok' && f !== 'tasks' && f !== 'setup' && f !== 'sessionIcons' && f !== 'hub' && f !== 'attention') });
+    expect(c.got[0]).toMatchObject({ type: 'hello', features: FEATURES.filter((f) => f !== 'commander' && f !== 'grok' && f !== 'tasks' && f !== 'setup' && f !== 'sessionIcons' && f !== 'hub' && f !== 'attention' && f !== 'overviewBoard') });
     expect(FEATURES).toContain('catchup');
     c.close();
   });
@@ -166,6 +166,18 @@ describe('features', () => {
     try {
       const d = await client(on);
       expect((d.got[0] as { features?: string[] }).features).toContain('attention');
+      d.close();
+    } finally { on.api.close(); on.server.close(); }
+  });
+
+  it('개요 경보판 (overviewBoard) is off by default and advertised only when the server turns it on', async () => {
+    const c = await client();
+    expect((c.got[0] as { features?: string[] }).features).not.toContain('overviewBoard');
+    c.close();
+    const on = await boot(bootWith!.runner, bootWith!.usage, { overviewBoard: true }, 'board');
+    try {
+      const d = await client(on);
+      expect((d.got[0] as { features?: string[] }).features).toContain('overviewBoard');
       d.close();
     } finally { on.api.close(); on.server.close(); }
   });
