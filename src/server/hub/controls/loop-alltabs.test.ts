@@ -94,6 +94,8 @@ describe('라이브 증거 없이는 화면 항목이 통과하지 못한다', (
     expect(b('quant')).toContain('~/quant-status');
     expect(b('artist')).toContain('오너 몫');
     expect(b('yapping')).toContain('Telegram');
+    expect(b('game')).toContain('MSG 화면 변경 없음');
+    expect(b('ops')).not.toContain('MSG 화면 변경 없음');
   });
   it('a goal job carries its lessons in the brief, not in the actions (P1-5: goal jobs had none)', () => {
     const g: GoalGap = { tab: 'ops', goals: ['g'], source: '', where: null, file: '/x/ops.md', alerts: [] };
