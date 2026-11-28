@@ -12,7 +12,7 @@ import type { ControlsState } from './controls/types';
 import { modeDef } from './modes';
 import { isTechnical, plain } from './plain';
 import { sayOrNull } from '../../shared/human-text';
-import { hasDevText } from '../../shared/devtext';
+import { hasDevText, ownerText } from '../../shared/devtext';
 import { untilTime } from './time';
 
 /** 켜진 칸: 막힘 (down) and 주의 (warn). 꺼진 칸: 정상. 점선 칸: 멈춤 (on purpose), 꺼짐 (idle), 데이터 없음. */
@@ -33,7 +33,7 @@ export interface Tile {
   cause: string | null;
   /** Up to two of the mode's own numbers, as the server wrote them; empty = none drawn. */
   nums: TileNum[];
-  /** PAPER ONLY · DRY RUN · 실계좌 — the mode's own badge, as is. */
+  /** The mode's own badge (PAPER ONLY · DRY RUN · 실계좌) in the owner's words. */
   badge: string | null;
 }
 
@@ -115,7 +115,8 @@ export function tilesOf(modes: readonly HubMode[]): Tile[] {
       word: lamp === 'paused' || lamp === 'off' ? (m.stateLabel ?? LAMP_WORD[lamp]) : LAMP_WORD[lamp],
       cause: lit ? (causeOf(m) ?? '원인 기록 없음') : lamp === 'paused' ? '오너가 일부러 멈춤' : null,
       nums: lamp === 'none' ? [] : numsOf(m),
-      badge: m.tag?.trim() || null,
+      // the mode's own badge in the owner's words (PAPER ONLY → 모의 거래만, DRY RUN → 모의 실행), as the trading page says it
+      badge: m.tag?.trim() ? ownerText(m.tag.trim()) || null : null,
     }];
   });
   return tiles.sort((a, b) => LAMP_RANK[a.lamp] - LAMP_RANK[b.lamp]);

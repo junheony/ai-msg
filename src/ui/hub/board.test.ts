@@ -28,6 +28,8 @@ describe('tilesOf / countsOf', () => {
     expect(tiles.find((t) => t.id === 'updown')).toMatchObject({ lamp: 'paused', word: '보류', cause: '오너가 일부러 멈춤' });
     expect(tiles.find((t) => t.id === 'yapping')).toMatchObject({ lamp: 'none', word: '데이터 없음', nums: [] });
     expect(tiles.find((t) => t.id === 'trading')!.badge).toBe('PAPER');
+    // a badge in English status words is said in Korean (the PAPER ONLY rule stays visible, design-lint no-devtext)
+    expect(tilesOf([mode({ id: 'trading', tag: 'PAPER ONLY' }), mode({ id: 'nexus', tag: 'DRY RUN' })]).map((t) => t.badge)).toEqual(['모의 실행', '모의 거래만']);
   });
 
   it('cause: worst alert, else a decision that asks something, else the headline segment that names the problem', () => {

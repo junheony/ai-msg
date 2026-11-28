@@ -58,9 +58,11 @@ const sweep = args.includes('--sweep');
 const baselineFile = path.resolve(vals('baseline')[0] ?? path.join(repo, 'scripts', 'design-sweep-baseline.json'));
 // 1100 (2026-11-20 디자이너 검수): the Mac app window the owner uses sits around 1000~1100. `--widths 1100,1440` runs only those.
 const onlyWidths = new Set(vals('widths').flatMap((v) => v.split(',')).filter(Boolean));
+const DEFAULT_VPS = [{ name: '360', width: 360, height: 780 }, { name: '390', width: 390, height: 844 }, { name: '980', width: 980, height: 800 }, { name: '1440', width: 1440, height: 900 }, { name: '1920', width: 1920, height: 1080 }];
 const VPS = (sweep
   ? [{ name: '390', width: 390, height: 844 }, { name: '1024', width: 1024, height: 800 }, { name: '1100', width: 1100, height: 800 }, { name: '1280', width: 1280, height: 800 }, { name: '1440', width: 1440, height: 900 }]
-  : [{ name: '390', width: 390, height: 844 }, { name: '1440', width: 1440, height: 900 }]).filter((vp) => onlyWidths.size === 0 || onlyWidths.has(vp.name));
+  // 병목 개편(2026-11-22): 기본 검사 폭은 360 · 390 · 980 · 1440 · 1920 다섯 개
+  : DEFAULT_VPS).filter((vp) => onlyWidths.size === 0 || onlyWidths.has(vp.name));
 /** sweep: what each screen showed — opened, how much text (too little = 검사 못 함), its findings */
 const screens: { tab: string; viewport: string; opened: boolean; chars: number; checked: boolean; why?: string; findings: number; shot?: string }[] = [];
 const sweepFound: Violation[] = [];
@@ -83,7 +85,8 @@ if (!executablePath) {
   }
 }
 
-const token = (await fs.readFile(path.join(os.homedir(), '.config/deck/token'), 'utf8').catch(() => '')).trim();
+// DESIGN_LINT_TOKEN_FILE: a preview's own throwaway token (a separate QA host), so the owner's login token is never read for it
+const token = (await fs.readFile(process.env.DESIGN_LINT_TOKEN_FILE || path.join(os.homedir(), '.config/deck/token'), 'utf8').catch(() => '')).trim();
 const cookie = token ? `${COOKIE_NAME}=${cookieValueFor(token)}` : '';
 
 // ── the read-only preview: dist/ui as files, GET/HEAD /api and /lab passed to the hub, nothing else
