@@ -35,6 +35,8 @@ describe('tilesOf / countsOf', () => {
     expect(causeOf(mode({ state: 'warn', page: { headline: 'h', decision: '서브2 정지 — 확인', kpis: [], sections: [] } }))).toBe('서브2 정지 — 확인');
     expect(causeOf(mode({ state: 'warn', page: { headline: 'Quant 상태 2분 전 · 살아 있음 · 확인할 일 5건', decision: '정하실 일 없음', kpis: [], sections: [] } }))).toBe('확인할 일 5건');
     expect(causeOf(mode({ state: 'warn', page: { headline: 'Quant 상태 2분 전 · 빗썸 의도적 정지 오늘 0원 · 확인할 일 5건', decision: '정하실 일 없음', kpis: [], sections: [] } }))).toBe('확인할 일 5건');
+    // in the owner's words: a path or an id never reaches the tile; an alert with nothing readable left gives way
+    expect(causeOf(mode({ state: 'warn', alerts: [{ level: 'warn', text: 'v9pp-ex 실패 · renders/draft.mp4' }], page: { headline: '작업 · 확인할 일 2건', decision: '', kpis: [], sections: [] } }))).toBe('확인할 일 2건');
     expect(causeOf(mode({ state: 'warn' }))).toBeNull();
     expect(tilesOf([mode({ state: 'warn' })])[0]!.cause).toBe('원인 기록 없음');
   });
@@ -44,6 +46,7 @@ describe('tilesOf / countsOf', () => {
     expect(numsOf(m)).toEqual([{ label: '구독자 합', value: '141' }, { label: '개설 채널', value: '10' }]);
     expect(numsOf(mode({ id: 'quant', metrics: { G1: '최종 불통과 — 7번 미달: 시간초과 청산 17.0%', mid: '+24.9bp', '친구 계정': 6 } }))).toEqual([{ label: 'mid', value: '+24.9bp' }, { label: '친구 계정', value: '6' }]);
     expect(numsOf(mode({ metrics: { a: null, b: '—' } }))).toEqual([]);
+    expect(numsOf(mode({ id: 'game', metrics: { 테스트: '120/120', 빌드: 'PASS' } }))).toEqual([{ label: '테스트', value: '120/120' }]);
   });
 });
 

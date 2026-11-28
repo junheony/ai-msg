@@ -11,6 +11,8 @@ import type { OrgSnapshot } from '../../shared/org-types';
 import type { ControlsState } from './controls/types';
 import { modeDef } from './modes';
 import { isTechnical, plain } from './plain';
+import { sayOrNull } from '../../shared/human-text';
+import { hasDevText } from '../../shared/devtext';
 import { untilTime } from './time';
 
 /** 켜진 칸: 막힘 (down) and 주의 (warn). 꺼진 칸: 정상. 점선 칸: 멈춤 (on purpose), 꺼짐 (idle), 데이터 없음. */
@@ -62,7 +64,8 @@ export function numsOf(m: HubMode, max = 2): TileNum[] {
   const kpis: TileNum[] = (m.page?.kpis ?? []).filter((k: HubKpi) => short(k.value)).map((k) => ({ label: k.label, value: k.value, ...(k.unit ? { unit: k.unit } : {}) }));
   const metrics: TileNum[] = Object.entries(m.metrics).flatMap(([label, v]) => { const t = metricText(v); return t !== null && short(t) ? [{ label, value: t }] : []; });
   // a mode whose KPIs are all blank (영상: 에피소드 0, —) speaks with its metrics; preferred labels first, from either list
-  const pool = [...kpis, ...metrics.filter((x) => !kpis.some((k) => k.label === x.label))];
+  // a value that is a status code or a name (빌드 PASS) is not a number the owner reads: left to the tab
+  const pool = [...kpis, ...metrics.filter((x) => !kpis.some((k) => k.label === x.label))].filter((x) => !hasDevText(x.value) && !hasDevText(x.label));
   const want = PREFER[m.id] ?? [];
   const picked = want.flatMap((l) => pool.filter((x) => x.label === l).slice(0, 1));
   for (const x of pool) if (picked.length < max && !picked.some((p) => p.label === x.label)) picked.push(x);
@@ -79,10 +82,14 @@ export function causeOf(m: HubMode): string | null {
   // a stop the owner made on purpose (의도적 정지) is not a problem; a count of things to check beats a stop word
   const told = segs.filter((s) => !/의도적|일부러/.test(s));
   const telling = told.find((s) => /확인할 일|실패|막힘|오류|초과/.test(s)) ?? told.find((s) => /정지|없음|끊김|지연|확인/.test(s)) ?? told[0] ?? '';
-  const raw = alert?.text ?? (decision && !NO_DECISION.test(decision) ? decision : '') ?? '';
-  const text = (raw || telling).trim();
-  if (!text) return null;
-  return isTechnical(text) ? plain(text) : text;
+  // each candidate in the owner's words (no path, id or status code); one with nothing readable left gives way to the next
+  for (const raw of [alert?.text, decision && !NO_DECISION.test(decision) ? decision : '', telling]) {
+    const t = raw?.trim();
+    if (!t) continue;
+    const said = sayOrNull(isTechnical(t) ? plain(t) : t);
+    if (said?.trim()) return said.trim();
+  }
+  return null;
 }
 
 function lampOf(m: HubMode): Lamp {

@@ -73,10 +73,11 @@ function fakeApi(s = state(), runs: RunItem[] = [run({})]) {
 const view = (api: CtlApi, mode: Parameters<typeof HubView>[0]['mode'] = 'home', onOpenTerminal?: (c: string) => void) =>
   render(<HubView mode={mode} onChangeMode={() => {}} feed={feed} pushOn={false} controls={api} {...(onOpenTerminal ? { onOpenTerminal } : {})} />);
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 
 describe('hub controls on the 개요', () => {
   it('한눈에 > 오너 결정: only a login/deploy/key… card is listed, by the asking mode; the rest is a number; 승인 of a login is one press, 보류 leaves the list', async () => {
+    vi.stubEnv('VITE_HUB_OVERVIEW_BOARD', ''); // the 개요 as it is with the 경보판 off (OverviewBoard.test.tsx has it on)
     localStorage.clear();
     const s = state();
     s.approvals.pending = [appr({ id: 'lg', title: 'YouTube channel login expired' }), ...s.approvals.pending];

@@ -33,10 +33,11 @@ async function home(api: CtlApi | null, onChangeMode = () => {}) {
   return g;
 }
 
-afterEach(() => { cleanup(); setFeatures([]); });
+afterEach(() => { cleanup(); setFeatures([]); vi.unstubAllEnvs(); });
 
 describe('경보판 off (default)', () => {
   it('the 개요 is as before: no board, the HUD hero is there', async () => {
+    vi.stubEnv('VITE_HUB_OVERVIEW_BOARD', ''); // off even in a VITE_HUB_OVERVIEW_BOARD=1 run
     setFeatures(['hub']);
     const g = await home(ctlApi());
     expect(screen.queryByTestId('ov-board')).toBeNull();

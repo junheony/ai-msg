@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { HubOverview } from './HubOverview';
 import { hubStatusFixture } from './__fixtures__/status';
@@ -35,10 +35,11 @@ const game: HubGame = {
 const show = (status: HubStatus) => render(<HubOverview status={status} error={null} loading={false} fetchedAt={T} now={T} pushOn onOpenMode={() => {}} onRefresh={() => {}} />);
 
 beforeEach(() => localStorage.clear());
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 
 describe('HubOverview (BRIEF21: three answers)', () => {
   it('leads with one sentence and three blocks; no score ring, no mode list, no 먼저 볼 것', () => {
+    vi.stubEnv('VITE_HUB_OVERVIEW_BOARD', ''); // the 개요 as it is with the 경보판 off (OverviewBoard.test.tsx has it on)
     show(STATUS);
     expect(screen.queryByTestId('hub-score')).toBeNull();
     expect(screen.queryByRole('region', { name: '모드' })).toBeNull();

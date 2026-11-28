@@ -10,7 +10,7 @@ function TileCell({ t, onOpen }: { t: Tile; onOpen: (id: HubModeKey) => void }) 
   const lit = t.lamp === 'down' || t.lamp === 'warn';
   return (
     <li className={`ob-cell${lit ? ' lit' : ''}`} data-lamp={t.lamp}>
-      <button type="button" className="ob-tile" data-testid={`ob-tile-${t.id}`} onClick={() => onOpen(t.id)} aria-label={`${t.name} ${t.word}${t.cause ? ` — ${t.cause}` : ''}. 탭 열기`}>
+      <button type="button" className="ob-tile" data-testid={`ob-tile-${t.id}`} onClick={() => onOpen(t.id)} aria-label={`${t.name} 탭으로: ${t.word}${t.cause ? `, ${t.cause}` : ''}`}>
         <span className="ob-top">
           <span className="ob-name">{t.name}</span>
           <span className="ob-word">{t.word}</span>

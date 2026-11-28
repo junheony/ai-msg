@@ -3,7 +3,7 @@
  * 한눈에: the sentence on top and the owner's list read one set, the list sits right under the sentence
  * (boss:count-mismatch, boss:decision-far), every button calls the existing API, and a guest sees no buttons.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { HubView } from './HubView';
 import { hubStatusFixture } from './__fixtures__/status';
@@ -44,7 +44,9 @@ async function home(api: CtlApi | null) {
   return g;
 }
 
-afterEach(cleanup);
+// the 개요 as it is with the 경보판 off (OverviewBoard.test.tsx has it on)
+beforeEach(() => { vi.stubEnv('VITE_HUB_OVERVIEW_BOARD', ''); });
+afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 
 describe('한눈에: 헤드라인 숫자와 오너 결정 목록', () => {
   it('only the owner\'s cards are listed, the sentence says the same number, and the list sits right under it', async () => {

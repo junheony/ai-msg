@@ -20,7 +20,7 @@ const STATUS = hubStatusFixture(T);
 const mode = (id: string) => STATUS.modes.find((m) => m.id === id)!;
 const page = (id: string, extra: Partial<Parameters<typeof HubPage>[0]> = {}) => render(<HubPage modeKey={id as never} mode={mode(id)} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} {...quiet} {...extra} />);
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 
 describe('HubPage template', () => {
   it('QUANT: 결론은 compact, 정할 일이 있으면 deciding(주황), 없으면 아님; 주의는 앞 두 블록 뒤에 있고 없으면 숨김', () => {
@@ -256,6 +256,7 @@ describe('HubPage template', () => {
 
 describe('HubOverview', () => {
   it('one sentence on top, then the three answers; with no controls it says what it cannot read instead of guessing', () => {
+    vi.stubEnv('VITE_HUB_OVERVIEW_BOARD', ''); // the 개요 as it is with the 경보판 off (OverviewBoard.test.tsx has it on)
     const onOpenMode = vi.fn();
     render(<HubOverview status={STATUS} error={null} loading={false} fetchedAt={T} now={T} pushOn onOpenMode={onOpenMode} onRefresh={() => {}} />);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('정하실 일과 작업 기록은 이 화면에서 읽지 못했어요');
