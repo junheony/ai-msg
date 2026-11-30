@@ -437,7 +437,10 @@ export async function loadGame(deps: HubDeps, root: string, slug: string, stat: 
   const extraTimes = await Promise.all(extra.map((f) => stat(path.join(dir, f))));
   const manifestTimed = [...timed.filter((t) => manifestFiles.includes(t.file)), ...extra.map((f, i) => ({ file: f, ms: extraTimes[i] ?? null })).filter((x): x is { file: string; ms: number } => x.ms !== null), ...builds.filter((b) => manifestFiles.includes(b.rel) && b.at).map((b) => ({ file: b.rel, ms: Date.parse(b.at!) }))];
   const vMs = isoMs(verifiedAt);
-  const changedSinceVerify = vMs === null ? [] : manifestTimed.filter((t) => t.ms > vMs + 1000).map((t) => ({ file: t.file, at: new Date(t.ms).toISOString() })).sort(byNewest);
+  const recordedSha = new Map(manifest?.files ?? []);
+  const currentSha = new Map(await Promise.all(manifestTimed.map(async (t) => [t.file, await deps.fileSha256?.(path.join(dir, t.file)).catch(() => null) ?? null] as const)));
+  const differsFromManifest = (file: string): boolean => { const cur = currentSha.get(file); const rec = recordedSha.get(file)?.toLowerCase(); return !!cur && !!rec && !cur.startsWith(rec); };
+  const changedSinceVerify = vMs === null ? [] : manifestTimed.filter((t) => differsFromManifest(t.file)).map((t) => ({ file: t.file, at: new Date(t.ms).toISOString() })).sort(byNewest);
   const bMs = build?.at ? Date.parse(build.at) : null;
   const srcNewerThanBuild = bMs === null ? [] : timed.filter((t) => t.file.startsWith('src/') && t.ms > bMs + 1000).map((t) => ({ file: t.file, at: new Date(t.ms).toISOString() })).sort(byNewest);
   const recentSrc = timed.slice().sort((a, b) => b.ms - a.ms).slice(0, 8).map((t) => ({ file: t.file, at: new Date(t.ms).toISOString() }));

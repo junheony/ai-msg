@@ -4,6 +4,7 @@
  * builds the mode's page (headline → decision → KPIs → attention → drill-down); nothing named like a secret leaves here.
  */
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { GameStudio, HubAlert, HubKpi, HubMetricValue, HubMode, HubModeId, HubSection, HubSource, HubState, HubStatus, ShortsFactoryView } from '../../shared/hub-types';
@@ -363,6 +364,7 @@ export function liveHubDeps(opts: { home: string; host: string; self: () => HubS
     listDir: async (dir) => { try { return (await fs.readdir(dir)).filter((n) => !n.startsWith('.')).sort(); } catch { return null; } },
     fileMtime: async (file) => { try { return (await fs.stat(file)).mtimeMs; } catch { return null; } },
     fileSize: async (file) => { try { return (await fs.stat(file)).size; } catch { return null; } },
+    fileSha256: async (file) => { try { return createHash('sha256').update(await fs.readFile(file)).digest('hex'); } catch { return null; } },
     systemdShow: systemdShowUser,
     exec: execReadOnly,
     now: () => Date.now(),

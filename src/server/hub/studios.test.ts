@@ -7,7 +7,7 @@ const NOW = Date.parse('2026-10-30T13:00:00Z'); // 22:00 KST
 const HOME = '/Users/alice';
 const at = (s: string): number => Date.parse(s);
 
-interface Fx { now?: number; files?: Record<string, string>; dirs?: Record<string, string[]>; mtimes?: Record<string, number>; render?: { mtimeMs: number; name: string }; commit?: string | null }
+interface Fx { now?: number; files?: Record<string, string>; dirs?: Record<string, string[]>; mtimes?: Record<string, number>; shas?: Record<string, string>; render?: { mtimeMs: number; name: string }; commit?: string | null }
 
 /** Deps over an in-memory filesystem; paths are relative to HOME. */
 function deps(fx: Fx, stats?: { n: number }): HubDeps {
@@ -21,6 +21,7 @@ function deps(fx: Fx, stats?: { n: number }): HubDeps {
     readTail: async (f) => fx.files?.[rel(f)] ?? null,
     listDir: async (d) => fx.dirs?.[rel(d)] ?? null,
     fileMtime: async (f) => { if (stats) stats.n++; return fx.mtimes?.[rel(f)] ?? null; },
+    fileSha256: async (f) => fx.shas?.[rel(f)] ?? null,
     systemdShow: async () => null,
     now: () => fx.now ?? NOW, self: () => ({ uptimeMs: 1000, sessions: 0, activeTurns: 0 }), host: 'h', home: HOME,
   };
@@ -234,11 +235,12 @@ const MANIFEST = { verified_at: VERIFIED, files: { 'src/core.js': 'aaaaaaaaaaaaa
 const FAIR_LOG = 'Running 900 finite runs\n{\n  "finiteRuns": 900,\n  "replayChecks": 27,\n  "violations": 0\n}\nCOLLISION COUNTEREXAMPLE {"x":1}\nReport: tests/fairness-report.json\n';
 const VERCEL_LOG = '{\n  "id": "dpl_1",\n  "url": "https://temporary-express-draco.vercel.app",\n  "readyState": "READY",\n  "expiresAt": 1788847115910,\n  "claimUrl": "https://vercel.com/claim-deployment?code=SECRETCODE"\n}\nNot authenticated. Deploying anonymously.\n';
 
-function gameFx(o: { changed?: boolean; stale?: boolean } = {}): Fx {
+function gameFx(o: { changed?: boolean; touched?: boolean; stale?: boolean } = {}): Fx {
   const g = 'games/neon-apex';
   const s = 'games/neon-apex-supercar';
   const t = (iso: string): number => at(iso);
   return {
+    shas: { [`${g}/src/core.js`]: o.changed ? 'ffffffffffffffff0000' : 'aaaaaaaaaaaaaaaa0000', [`${g}/src/main.js`]: 'bbbbbbbbbbbbbbbb0000', [`${g}/dist/NEON-APEX.html`]: 'cccccccccccccccc0000' },
     files: {
       [`${g}/package.json`]: JSON.stringify({ name: 'neon-apex', version: '3.0.0' }), [`${g}/DEPLOYMENT.md`]: DEPLOYMENT, [`${g}/tests/v3-release-manifest.json`]: JSON.stringify(MANIFEST),
       [`${g}/tests/fairness-v3.log`]: FAIR_LOG, [`${g}/vercel-temporary-result.log`]: VERCEL_LOG,
@@ -259,7 +261,7 @@ function gameFx(o: { changed?: boolean; stale?: boolean } = {}): Fx {
       [`${g}/backups/pre-airborne-20260908-152545.zip`]: t('2026-09-08T06:25:45Z'), [`${g}/backups/pre-expansion-20260908-143040.zip`]: t('2026-09-08T05:30:40Z'),
       [`${g}/deploy/index.html`]: t('2026-09-08T04:47:00Z'), [`${g}/production/index.html`]: t('2026-09-08T07:22:00Z'), [`${g}/dist/NEON-APEX.html`]: t('2026-09-08T07:19:30Z'),
       [`${g}/dist/NEON-APEX-preview.png`]: t('2026-09-08T04:32:00Z'), [`${g}/dist/v3-menu-390.png`]: t('2026-09-08T07:27:00Z'), [`${g}/dist/v3-play-390.png`]: t('2026-09-08T07:27:10Z'),
-      [`${g}/src/core.js`]: o.changed ? t('2026-09-09T01:00:00Z') : t('2026-09-08T06:34:00Z'), [`${g}/src/main.js`]: t('2026-09-08T07:04:00Z'), [`${g}/src/shell.html`]: o.stale ? t('2026-09-08T07:19:35Z') : t('2026-09-08T07:19:00Z'),
+      [`${g}/src/core.js`]: o.changed || o.touched ? t('2026-09-09T01:00:00Z') : t('2026-09-08T06:34:00Z'), [`${g}/src/main.js`]: t('2026-09-08T07:04:00Z'), [`${g}/src/shell.html`]: o.stale ? t('2026-09-08T07:19:35Z') : t('2026-09-08T07:19:00Z'),
       [`${g}/tests/core.test.js`]: t('2026-09-08T06:00:00Z'), [`${g}/tests/fairness-v3.log`]: t('2026-09-08T07:20:00Z'), [`${g}/vercel-temporary-result.log`]: t('2026-09-08T04:58:00Z'),
       [`${s}/package.json`]: t('2026-09-08T06:54:00Z'), [`${s}/DEPLOYMENT.md`]: t('2026-09-08T07:05:00Z'), [`${s}/backups/pre-ferrari-20260908.tar.gz`]: t('2026-09-08T07:27:00Z'),
       [`${s}/dist/NEON-APEX.html`]: t('2026-09-08T07:29:00Z'), [`${s}/release/index.html`]: t('2026-09-08T07:29:01Z'), [`${s}/src/core.js`]: t('2026-09-08T06:58:00Z'), [`${s}/src/vehicle.js`]: t('2026-09-08T07:25:00Z'),
@@ -356,6 +358,12 @@ describe('게임 스튜디오', () => {
     expect(section(m.page!.sections, /배포 사이트/)).toMatchObject({ kind: 'raw', href: 'https://neon-apex-pi.vercel.app' });
     expect(m.page!.sections.map((s) => s.title)).toEqual(['게임', '진행 중', '작업 이력', '빌드·테스트 기록', '플레이·캡처', '매니페스트 체크섬 · neon-apex', '배포 사이트 · neon-apex']);
   });
+  it('ignores a manifest file that was only touched after verification (same content checksum)', async () => {
+    const touched = await collectGame(deps(gameFx({ touched: true })));
+    expect(touched.page!.headline).toMatch(/검증 후 변경 0$/);
+    expect(touched.page!.kpis.find((k) => k.label === '검증 후 변경')?.value).toBe('0');
+  });
+
   it('flags manifest files changed after verification and sources newer than the build', async () => {
     const changed = await collectGame(deps(gameFx({ changed: true })));
     expect(changed.state).toBe('warn');
