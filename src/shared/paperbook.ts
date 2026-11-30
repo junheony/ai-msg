@@ -10,6 +10,14 @@ export const COST_V2 = { fee: 0.0005, slip: 0.0003 } as const;
 export const MIN_NET_R_V2 = 2;
 /** Book rules (owner 2026-11-15 04:06): 1% risk a trade, the KST day stops at −3% or after 3 losses in a row. */
 export const BOOK_RULES = { startEquity: 10_000, riskPct: 0.01, dayLossPct: 0.03, lossStreak: 3 } as const;
+/**
+ * 동시 보유 한도 (2026-11-30 제안, 트레이딩룸 진단). The day stop only blocks entries AFTER losses are booked: on 11/18 and
+ * 11/21 the live book opened 35 and 33 trades within minutes after 00:00 KST (a third of the book at risk at once) before
+ * any exit, so −3% a day never bounded the loss (live −43%, max DD −46%). With `from` set, an entry filled at/after it is
+ * skipped ('max_open') while `maxOpen` book trades are open. `from: null` = off: the book is exactly as before, and trades
+ * before `from` are never re-cut. Turning it on (setting `from`) is an owner decision; it does not give the cards an edge.
+ */
+export const BOOK_CAP: { readonly maxOpen: number; readonly from: number | null } = { maxOpen: 5, from: null };
 
 /** Net R to `target` from an actual fill: gross minus fee + slippage on both legs, over the fill-to-stop distance. */
 export function netRv2(dir: FrozenDir, fill: number, sl: number, target: number, cost: { fee: number; slip: number } = COST_V2): number | null {
@@ -51,7 +59,7 @@ export interface CardEval {
 export interface FrozenAudit { outcome: CardOutcome; fillPx: number | null; netR: number | null; pass: boolean | null; /** One of the 23 limit fills from before the card existed (2026-11-15 audit). */ backfill: boolean }
 
 /** `manual` = the owner's 신규 진입 중단 file (halt.json in the book's folder) was on when the fill came in or was learned. */
-export type HaltReason = 'day_loss' | 'loss_streak' | 'manual';
+export type HaltReason = 'day_loss' | 'loss_streak' | 'manual' | 'max_open';
 /** One stretch the owner's halt file was on, as the book saw it at its ticks (`to` null = still on). */
 export interface HaltWindow { from: number; to: number | null }
 /** The owner's 신규 진입 중단 switch as the book read it on its last tick. Set by a file only: the hub never writes it. */
@@ -179,6 +187,8 @@ export interface Scorecard {
   /** ① and ①′ (next 5m open) counted with the open trades and without EXCLUDED_DAY (2026-11-16). */ compare?: CompareRow[];
   /** 목표가 도달 시간 측정 줄 over the same trades as `compare` (2026-11-16); absent when no 1m reader runs. */ hitTime?: HitTimeRow[];
   /** The record-only btcDownShort row's forward check (2026-11-18, BTC_DOWN_SHORT_REG). Last key, so the ones before it are as they were. */ btcDownShortCheck?: BtcDownShortCheck;
+  /** The v2 row split at the live book's start (2026-11-30): cards made after it vs the older cards run back (the v2 row mixes both). Last key. */
+  liveSplit?: { startedAt: number; live: ScoreRow; replay: ScoreRow };
 }
 
 /** `GET /api/hub/entry/paper`. `live` = cards created after the book started; `replay` = older cards run back (never mixed). */

@@ -485,3 +485,35 @@ describe('신규 진입 중단 (halt.json, 2026-11-22)', () => {
     expect(w.trades[0]).toMatchObject({ status: 'skipped', skipReason: 'manual' });
   });
 });
+
+describe("동시 보유 한도 (BOOK_CAP, 2026-11-30)", () => {
+  // 8 coins filling within minutes of each other before any exit (the 11/21 00:05 KST cluster), all stopped later
+  const burst = (n: number, from: number) => {
+    const cs = Array.from({ length: n }, (_, i) => ({ ...card(`c${i}`, from - 60_000), sym: `S${i}` }));
+    const evals = new Map(cs.map((c, i) => [c.id, closed(c.id, from + i * 60_000, from + 2 * H, -1)] as const));
+    return { cs, evals };
+  };
+  it("off by default (from: null): the book is exactly as before — every fill of the burst is a trade", () => {
+    const { cs, evals } = burst(8, D);
+    const v = simulateBook(cs, evals, D + 5 * H);
+    expect(v.trades.filter((t) => t.status === "closed")).toHaveLength(8);
+    expect(simulateBook(cs, evals, D + 5 * H, undefined, undefined, { maxOpen: 5, from: null })).toEqual(v);
+  });
+  it("on: at most maxOpen book trades open at once; the rest are skipped as max_open and risk nothing", () => {
+    const { cs, evals } = burst(8, D);
+    const v = simulateBook(cs, evals, D + 5 * H, undefined, undefined, { maxOpen: 5, from: D });
+    expect(v.trades.filter((t) => t.status === "closed")).toHaveLength(5);
+    expect(v.trades.filter((t) => t.skipReason === "max_open")).toHaveLength(3);
+    expect(v.trades.filter((t) => t.status === "skipped").every((t) => t.riskUsd === 0)).toBe(true);
+    expect(v.equity).toBeCloseTo(10_000 - 500, 6); // 5 × 1% stopped, not 8
+  });
+  it("fills before `from` are never re-cut, and a closed trade frees its slot", () => {
+    const { cs, evals } = burst(8, D);
+    expect(simulateBook(cs, evals, D + 5 * H, undefined, undefined, { maxOpen: 5, from: D + 3 * H }).score.closed).toBe(8);
+    // the next KST day (the burst halted its own day): the burst closed at D+2H, so the slots are free again
+    const later = { ...card("z", D + 24 * H), sym: "Z" };
+    const ev2 = new Map([...evals, ["z", closed("z", D + 24 * H, D + 25 * H, 2)] as const]);
+    const w = simulateBook([...cs, later], ev2, D + 30 * H, undefined, undefined, { maxOpen: 5, from: D });
+    expect(w.trades.find((t) => t.id === "z")!.status).toBe("closed");
+  });
+});

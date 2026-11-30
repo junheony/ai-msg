@@ -11,7 +11,7 @@ import { precisionOf } from '../replay/ReplayChart';
 
 const SHOWN = 8;
 const DIR_KO = { LONG: '롱', SHORT: '숏' } as const;
-export const HALT_KO: Record<HaltReason, string> = { day_loss: '하루 손실 −3%', loss_streak: '3연속 손실', manual: '신규 진입 중단' };
+export const HALT_KO: Record<HaltReason, string> = { day_loss: '하루 손실 −3%', loss_streak: '3연속 손실', manual: '신규 진입 중단', max_open: '동시 보유 한도' };
 const OUT_KO: Record<BookTrade['outcome'], string> = { waiting: '대기', no_fill: '미체결', invalidated: '무효', dropped: '탈락', open: '보유 중', stop: '손절', target: '목표 도달', timeout: '기간 만료 청산' };
 
 const kst = (ms: number): string => { const t = new Date(ms + 9 * 3_600_000).toISOString(); return `${t.slice(5, 7)}/${t.slice(8, 10)} ${t.slice(11, 16)}`; };
@@ -63,7 +63,7 @@ function Trade({ t }: { t: BookTrade }) {
       <span>진입 {kst(t.fillAt)} · <b>{px(t.fillPx)}</b></span>
       <span className="tr-dim">순 {rr(t.netR)} 계획</span>
       {t.status === 'skipped'
-        ? <span className="tr-dim">{t.skipReason === 'manual' ? '건너뜀 · 신규 진입 중단' : `건너뜀 · 그날 정지 (${t.skipReason ? HALT_KO[t.skipReason] : '정지'})`}</span>
+        ? <span className="tr-dim">{t.skipReason === 'manual' ? '건너뜀 · 신규 진입 중단' : t.skipReason === 'max_open' ? '건너뜀 · 동시 보유 한도' : `건너뜀 · 그날 정지 (${t.skipReason ? HALT_KO[t.skipReason] : '정지'})`}</span>
         : t.status === 'open'
           ? <span>보유 중</span>
           : <span className={(t.realizedR ?? 0) >= 0 ? 'pos' : 'neg'}>{OUT_KO[t.outcome]} {rr(t.realizedR)} · {usd(t.pnlUsd ?? 0)}</span>}

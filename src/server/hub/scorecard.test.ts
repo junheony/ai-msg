@@ -259,3 +259,18 @@ describe('전진 판정 · 마지막 가격은 학습 쪽에 안 들어감 · �
     expect(w.withTrend.n).toBe(1); expect(w.asBefore!.withTrend.n).toBe(2); expect(w.gap).toBe(1);
   });
 });
+
+describe("liveSplit (2026-11-30)", () => {
+  it("splits the v2 row at the live book start; absent without startedAt, every other key unchanged", () => {
+    const cards = [card("a", { createdAt: D }), card("b", { createdAt: D + 10 * H }), card("c", { createdAt: D + 11 * H })];
+    const v2 = new Map([["a", shut("a", 2)], ["b", shut("b", -1, { fillAt: D + 12 * H, exitAt: D + 13 * H })], ["c", shut("c", -1, { fillAt: D + 14 * H, exitAt: D + 15 * H })]]);
+    const variants = new Map<string, VariantEvals>(cards.map((c) => [c.id, { old: v2.get(c.id)!, closeFix: v2.get(c.id)! }]));
+    const plain = buildScorecard(cards, v2, variants, new Set());
+    expect(plain.liveSplit).toBeUndefined();
+    const sc = buildScorecard(cards, v2, variants, new Set(), undefined, [], {}, D + 5 * H);
+    const { liveSplit, ...rest } = sc;
+    expect(rest).toEqual(plain);
+    expect(liveSplit).toMatchObject({ startedAt: D + 5 * H, live: { n: 2, wins: 0 }, replay: { n: 1, wins: 1 } });
+    expect(Object.keys(sc).at(-1)).toBe("liveSplit");
+  });
+});
