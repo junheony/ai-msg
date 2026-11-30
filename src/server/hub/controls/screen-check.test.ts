@@ -110,14 +110,15 @@ describe.skipIf(!PW || !CHROME)('screen-verify in a real browser', () => {
     foldClosed: page('<h1>접힌 칸이 있는 화면입니다</h1><details><summary>접힌 칸 제목입니다</summary><div class="box"><span style="position:absolute;left:0;top:0">접힌 첫째 글자</span><span style="position:absolute;left:10px;top:4px">접힌 둘째 글자</span></div></details><p>그 밖의 설명 글이 충분히 길게 이어집니다.</p>'),
     stickyScrolled: page('<div style="position:sticky;top:0;height:40px;background:#fff">고정된 머리줄 글자</div><div style="height:2000px"><p style="margin:0;position:relative;top:-14px;height:20px">머리줄 밑으로 지나가는 글</p></div>', 'scrollTo(0,30)'),
     stickyAtTop: page('<div style="position:sticky;top:0;height:40px;background:#fff">고정된 머리줄 글자</div><div style="height:2000px"><p style="margin:0;position:relative;top:-30px;height:20px">머리줄과 겹친 글</p></div>'),
+    folds: page('<h1>펼침이 있는 화면입니다</h1><details><summary>첫째 칸</summary><p>첫째 칸의 본문 글입니다</p></details><details><summary>둘째 칸</summary><p>둘째 칸의 본문 글입니다</p></details><p>그 밖의 설명 글이 충분히 길게 이어집니다.</p>'),
     errs: page('<h1>오류가 나는 화면입니다</h1><p>콘솔에 오류를 남기는 화면의 본문 설명입니다.</p>', 'console.error("boom: 값을 읽지 못함")'),
   };
-  const run = async (name: keyof typeof fixtures) => {
+  const run = async (name: keyof typeof fixtures, extra: string[] = []) => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), `sv-${name}-`));
     const html = path.join(dir, 'p.html');
     await fs.writeFile(html, fixtures[name]);
-    const r = spawnSync(process.execPath, ['--import', 'tsx', path.resolve('scripts/screen-verify.ts'), '--url', pathToFileURL(html).href, '--out', path.join(dir, 'shots'), '--tag', 'abc1234'], { env: { ...process.env, SCREEN_PLAYWRIGHT: PW, SCREEN_CHROMIUM: CHROME }, encoding: 'utf8', timeout: 90_000 });
-    const result = JSON.parse(await fs.readFile(path.join(dir, 'shots', RESULT_FILE), 'utf8')) as ReturnType<typeof summarize>;
+    const r = spawnSync(process.execPath, ['--import', 'tsx', path.resolve('scripts/screen-verify.ts'), '--url', pathToFileURL(html).href, '--out', path.join(dir, 'shots'), '--tag', 'abc1234', ...extra], { env: { ...process.env, SCREEN_PLAYWRIGHT: PW, SCREEN_CHROMIUM: CHROME }, encoding: 'utf8', timeout: 90_000 });
+    const result = JSON.parse(await fs.readFile(path.join(dir, 'shots', RESULT_FILE), 'utf8').catch(() => 'null')) as ReturnType<typeof summarize>;
     return { code: r.status, result, dir, out: r.stdout };
   };
 
@@ -155,5 +156,22 @@ describe.skipIf(!PW || !CHROME)('screen-verify in a real browser', () => {
     const r = await run('errs');
     expect(r.code).toBe(1);
     expect(r.result.failed.some((f) => /콘솔 오류 — boom/.test(f))).toBe(true);
+  }, 120_000);
+  it('--expand N opens the N-th fold and puts -openN in the shot names', async () => {
+    const r = await run('folds', ['--expand', '2']);
+    expect(r.code).toBe(0);
+    expect((await fs.readdir(path.join(r.dir, 'shots'))).sort()).toEqual(['abc1234-1024-open2.png', 'abc1234-1440-open2.png', 'abc1234-390-open2.png', RESULT_FILE]);
+  }, 120_000);
+  it('--expand 0 and a non-number stop with exit code 2 before any shot', async () => {
+    for (const bad of ['0', 'abc']) {
+      const r = await run('folds', ['--expand', bad]);
+      expect(r.code).toBe(2);
+      expect(r.result).toBeNull();
+    }
+  }, 120_000);
+  it('--expand past the last fold fails with a message naming it', async () => {
+    const r = await run('folds', ['--expand', '99']);
+    expect(r.code).toBe(1);
+    expect(r.result.failed.some((f) => /펼칠 99번째 항목이 없어요/.test(f))).toBe(true);
   }, 120_000);
 });

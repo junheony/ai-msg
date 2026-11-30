@@ -1,13 +1,14 @@
 // design-lint — `npm run test:design`: the designer's nine repeat findings, measured on every hub tab at 360 · 390 · 980 · 1440 · 1920
 // (src/server/hub/controls/design-lint.ts has the rules and why each one is there).
 //
-//   npm run build && npm run test:design -- [--widths 360,1440] [--out <folder>] [--shots] [--tabs overview,quant] [--url <address> …] [--base <hub url>] [--no-static]
+//   npm run build && npm run test:design -- [--widths 360,1440] [--out <folder>] [--shots] [--tabs overview,quant] [--url <address> …] [--base <hub url>] [--no-static] [--expand N]
 //
 // Without --base it serves this checkout's dist/ui itself on a free 127.0.0.1 port and passes GET/HEAD for /api and /lab to
 // the live hub (DESIGN_API, default http://127.0.0.1:9320) — any other method gets 405 and the WebSocket is refused, so the
 // run can only read. The server lives inside this process and stops with it. The login cookie is derived from
 // ~/.config/deck/token inside this process and never printed.
 // --url pages (a studio page, a preview) are checked instead of the hub tabs; --tabs picks hub tabs (names as devtext-scan).
+// --expand N: before measuring, open the N-th (1-based) <details> on every page, so the unfolded state is linted (none there = 열지 못함).
 // The source font check (scripts/lint-font-size.mjs, `lint:font`) runs first and joins the same list as source "static".
 //
 // Writes <out>/violations.json ({ rule, tab, viewport, selector, measured, expected, message }[]), <out>/warnings.json
@@ -41,6 +42,8 @@ const vals = (k: string): string[] => args.flatMap((a, i) => (a === `--${k}` && 
 const out = path.resolve(vals('out')[0] ?? path.join(repo, 'dist', 'design-lint'));
 const urls = vals('url');
 const only = vals('tabs')[0]?.split(',');
+const expandRaw = vals('expand')[0];
+const expand = expandRaw === undefined ? 0 : Number(expandRaw);
 const api = process.env.DESIGN_API ?? 'http://127.0.0.1:9320';
 const reportOnly = process.env.DESIGN_LINT_REPORT_ONLY === '1';
 const wait = Number(process.env.DESIGN_LINT_WAIT) || 2500;
@@ -69,6 +72,7 @@ const screens: { tab: string; viewport: string; opened: boolean; chars: number; 
 const sweepFound: Violation[] = [];
 
 const fail = (why: string): never => { console.error(`디자인 린트를 돌리지 못했어요: ${why}`); process.exit(2); };
+if (expandRaw !== undefined && !(Number.isInteger(expand) && expand >= 1)) fail('--expand 는 1 이상의 정수');
 
 // ── playwright + chromium, found the way screen-verify finds them (no install into the shared node_modules)
 const require = createRequire(import.meta.url);
@@ -164,6 +168,11 @@ try {
       page.off('response', onResp);
       if (!why && await page.locator('input[type=password]').count().catch(() => 0)) why = '로그인 화면이 나옴(로그인 쿠키 없음 또는 만료)';
       if (why) { tabs.push({ tab: t.tab, viewport: vp.name, opened: false, why, apiErrors, violations: 0 }); console.log(`  ${t.tab} ${vp.name}: 열지 못함 — ${why}`); continue; }
+      if (expand) {
+        const opened = await page.evaluate((n: number) => { const d = document.querySelectorAll('details')[n - 1] as HTMLDetailsElement | undefined; if (!d) return false; d.open = true; return true; }, expand).catch(() => false);
+        if (!opened) { why = `펼칠 ${expand}번째 항목이 없어요`; tabs.push({ tab: t.tab, viewport: vp.name, opened: false, why, apiErrors, violations: 0 }); console.log(`  ${t.tab} ${vp.name}: 열지 못함 — ${why}`); continue; }
+        await page.waitForTimeout(700);
+      }
       // a tab that redirects while it settles destroys the context: read again once it is still
       const read = async () => ({ d: await page.evaluate(COLLECT_DESIGN) as DesignSnapshot, p: await page.evaluate(COLLECT_PAGE) as PageSnapshot, l: await page.evaluate(COLLECT_LINES) as ScreenLine[] });
       const got = await read().catch(async () => { await page.waitForTimeout(2500); return read().catch((e: unknown) => { why = `읽지 못함: ${String(e).split('\n')[0]!.slice(0, 120)}`; return null; }); });
