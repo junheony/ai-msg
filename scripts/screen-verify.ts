@@ -1,11 +1,12 @@
 // screen-verify — the 화면 자가검증 루프's one command (src/server/hub/controls/screen-check.ts).
 //
-//   npm run screen:verify -- --url <address> [--url …] --out <shots folder> [--tag <short commit>] [--cookie name=value] [--no-live-socket]
+//   npm run screen:verify -- --url <address> [--url …] --out <shots folder> [--tag <short commit>] [--cookie name=value] [--no-live-socket] [--expand N]
 //
 // Opens each address at 1440, 1024 and 390, waits for the page to settle, saves a full-page PNG, and checks sideways overflow, text
 // laid over text, console errors and developer text the owner would read (src/shared/devtext.ts). Writes <out>/screen-check.json (the grader reads it); exit 0 = pass, 1 = something to fix,
 // 2 = could not run. The round number counts up while the stored result keeps failing (first run + 2 fixes, then `exhausted`).
 // --no-live-socket: the host is a read-only preview with no /ws, so a refused socket handshake is not counted (never use it against the live hub).
+// --expand N: before the snapshot, open the N-th (1-based) <details> on the page so the unfolded state is checked and shot (file name gets -openN).
 // The login cookie can also come from SCREEN_COOKIE ("name=value") so it never lands in a shell history or a report.
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -20,6 +21,9 @@ const urls = val('url');
 const out = val('out')[0];
 const tag = (val('tag')[0] ?? '').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 20);
 const noLiveSocket = args.includes('--no-live-socket');
+const expandRaw = val('expand')[0];
+const expand = expandRaw === undefined ? 0 : Number(expandRaw);
+if (expandRaw !== undefined && !(Number.isInteger(expand) && expand >= 1)) { console.error('--expand needs a whole number from 1'); process.exit(2); }
 const cookie = val('cookie')[0] ?? process.env.SCREEN_COOKIE ?? '';
 if (!urls.length || !out) { console.error('usage: screen-verify --url <address> [--url …] --out <folder> [--tag <short commit>] [--cookie name=value]'); process.exit(2); }
 
@@ -62,12 +66,17 @@ try {
         await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {});
         const lens: number[] = [];
         for (let t = 0; t <= SETTLE_MAX_MS && !isSettled(lens); t += SETTLE_POLL_MS) { await page.waitForTimeout(SETTLE_POLL_MS); lens.push(await page.evaluate(() => document.body.innerText.length).catch(() => 0) as number); }
+        if (expand) {
+          const opened = await page.evaluate((n: number) => { const d = document.querySelectorAll('details')[n - 1] as HTMLDetailsElement | undefined; if (!d) return false; d.open = true; return true; }, expand).catch(() => false);
+          if (!opened) errors.push(`펼칠 ${expand}번째 항목이 없어요`);
+          await page.waitForTimeout(SETTLE_POLL_MS);
+        }
         const lines = await page.evaluate(COLLECT_LINES).catch(() => []) as PageSnapshot['lines'];
         snap = { ...(await page.evaluate(COLLECT_PAGE) as Omit<PageSnapshot, 'errors'>), errors: [...errors], lines } as PageSnapshot;
         if (onlyTransientErrors(errors) && tries < MAX_LOAD_TRIES) await page.waitForTimeout(3_000 * tries);
       } while (onlyTransientErrors(errors) && tries < MAX_LOAD_TRIES);
       if (tries > 1) console.log(`  ${vp.name}: 서버가 일시적으로 오류를 내서 ${tries}번 불러왔어요${onlyTransientErrors(errors) ? ' (끝까지 서버 오류 — 화면 문제가 아니라 허브 상태)' : ''}`);
-      const name = `${tag ? `${tag}-` : ''}${urls.length > 1 ? `p${n + 1}-` : ''}${vp.name}.png`;
+      const name = `${tag ? `${tag}-` : ''}${urls.length > 1 ? `p${n + 1}-` : ''}${vp.name}${expand ? `-open${expand}` : ''}.png`;
       await page.screenshot({ path: path.join(out, name), fullPage: true });
       pages.push({ page: urls.length > 1 ? `화면 ${n + 1}` : '', viewport: vp.name, shot: name, issues: judgeSnapshot(snap, vp.name, { noLiveSocket }) });
       await ctx.close();
