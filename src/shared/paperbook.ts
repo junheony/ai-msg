@@ -17,7 +17,7 @@ export const BOOK_RULES = { startEquity: 10_000, riskPct: 0.01, dayLossPct: 0.03
  * skipped ('max_open') while `maxOpen` book trades are open. `from: null` = off: the book is exactly as before, and trades
  * before `from` are never re-cut. Turning it on (setting `from`) is an owner decision; it does not give the cards an edge.
  */
-export const BOOK_CAP: { readonly maxOpen: number; readonly from: number | null } = { maxOpen: 5, from: null };
+export const BOOK_CAP: { readonly maxOpen: number; readonly from: number | null } = { maxOpen: 5, from: Date.parse("2026-12-02T02:25:00+09:00") };
 
 /** Net R to `target` from an actual fill: gross minus fee + slippage on both legs, over the fill-to-stop distance. */
 export function netRv2(dir: FrozenDir, fill: number, sl: number, target: number, cost: { fee: number; slip: number } = COST_V2): number | null {
