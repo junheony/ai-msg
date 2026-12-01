@@ -106,7 +106,7 @@ export function openCount(evals: readonly { c: CardInput; e: CardEval }[]): Open
  * (`scored`); the rest are `todo`. `hits` = the 1m reader's records (hitTime.ts): with them the scorecard carries `hitTime`.
  * `btc` = BTCUSDT 4h bars for the record-only btcDownShort row (btcTrend.ts); without them every filled short is unknown.
  */
-export function buildScorecard(cards: readonly CardInput[], v2: ReadonlyMap<string, CardEval>, variants: ReadonlyMap<string, VariantEvals>, flagged: ReadonlySet<string>, hits?: ReadonlyMap<string, HitRec>, btc: readonly Bar[] = [], btcOpts: BtcJudgeOpts = {}): Scorecard {
+export function buildScorecard(cards: readonly CardInput[], v2: ReadonlyMap<string, CardEval>, variants: ReadonlyMap<string, VariantEvals>, flagged: ReadonlySet<string>, hits?: ReadonlyMap<string, HitRec>, btc: readonly Bar[] = [], btcOpts: BtcJudgeOpts = {}, startedAt?: number): Scorecard {
   // the set is the one the book's own rows need; ② waits apart (its re-fetch can lag, e.g. a Binance ban) so it never
   // shrinks ① and the old rows: until every close card of the set has its ② result, the ② row is empty with `pending`
   const done = cards.filter((c) => { const v = variants.get(c.id); return v2.get(c.id)?.final && !!v && v.old.final && v.closeFix.final; });
@@ -137,6 +137,8 @@ export function buildScorecard(cards: readonly CardInput[], v2: ReadonlyMap<stri
     ...(hits ? { hitTime: [hitRow('v2', done, cards, getV2, hits, 0), hitRow('nextOpen', done, cards, getNext, hits, pendingNext || owedNext)] } : {}),
     withTrendCheck: withTrendCheck(done, v2, WITH_TREND_REG, cards),
     btcDownShortCheck: btcDownShortCheck(done, v2, btc, BTC_DOWN_SHORT_REG, undefined, btcOpts),
+    // 2026-11-30: the v2 row over the live book's cards and over the older replayed ones, apart (the v2 row mixes them)
+    ...(startedAt !== undefined ? { liveSplit: { startedAt, live: scoreRow('v2', pick((c) => c.createdAt >= startedAt, (c) => v2.get(c.id)!)), replay: scoreRow('v2', pick((c) => c.createdAt < startedAt, (c) => v2.get(c.id)!)) } } : {}),
   };
 }
 

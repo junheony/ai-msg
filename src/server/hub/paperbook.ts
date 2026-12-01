@@ -18,7 +18,7 @@ import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises
 import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { FrozenSetup } from '../../shared/entry-plan';
-import { BOOK_RULES, CLOSED_OUTCOMES, COST_V2, type BookTrade, type BookView, type CardEval, type CardInput, type FrozenAudit, type HaltReason, type HaltWindow, type ManualHalt, type PaperbookResponse, type Scorecard } from '../../shared/paperbook';
+import { BOOK_CAP, BOOK_RULES, CLOSED_OUTCOMES, COST_V2, type BookTrade, type BookView, type CardEval, type CardInput, type FrozenAudit, type HaltReason, type HaltWindow, type ManualHalt, type PaperbookResponse, type Scorecard } from '../../shared/paperbook';
 import { cardHorizon, evaluateCard, M5_MS, m5Window, RULES_CLOSE_FIX, RULES_NEXT_OPEN, RULES_OLD, RULES_RETEST, type Funding, type M5 } from './cardEval';
 import { isRateLimited, type Bar } from './entryPlan';
 import { hitTradeOf, type HitRec, type HitTrade } from './hitTime';
@@ -99,7 +99,7 @@ const emptyView = (startEquity: number, now: number): BookView => ({
  */
 export interface ManualHaltInput { windows: readonly HaltWindow[]; /** card id → when the book learned of its fill. */ learnedAt?: ReadonlyMap<string, number> }
 export const inHalt = (windows: readonly HaltWindow[], t: number | undefined): boolean => t !== undefined && windows.some((w) => t >= w.from && (w.to === null || t < w.to));
-export function simulateBook(cards: readonly CardInput[], evals: ReadonlyMap<string, CardEval>, now: number, rules: { startEquity: number; riskPct: number; dayLossPct: number; lossStreak: number } = BOOK_RULES, manual?: ManualHaltInput): BookView {
+export function simulateBook(cards: readonly CardInput[], evals: ReadonlyMap<string, CardEval>, now: number, rules: { startEquity: number; riskPct: number; dayLossPct: number; lossStreak: number } = BOOK_RULES, manual?: ManualHaltInput, cap: { maxOpen: number; from: number | null } = BOOK_CAP): BookView {
   const v = emptyView(rules.startEquity, now);
   type Ev = { t: number; kind: 0 | 1; e: CardEval; c: CardInput }; // 0 = exit, 1 = entry
   const evs: Ev[] = [];
@@ -128,7 +128,9 @@ export function simulateBook(cards: readonly CardInput[], evals: ReadonlyMap<str
     if (ev.kind === 1) {
       // one position per coin and direction: a second card on the same side while one is held is not a second trade
       if (held.has(`${ev.c.sym}|${ev.c.dir}`)) { v.cards.dup++; continue; }
-      const h: HaltReason | undefined = halted.get(d) ?? (manual && (inHalt(manual.windows, ev.e.fillAt!) || inHalt(manual.windows, manual.learnedAt?.get(ev.c.id))) ? 'manual' : undefined);
+      const h: HaltReason | undefined = halted.get(d) ?? (manual && (inHalt(manual.windows, ev.e.fillAt!) || inHalt(manual.windows, manual.learnedAt?.get(ev.c.id))) ? 'manual' : undefined)
+        // 동시 보유 한도 (BOOK_CAP): only fills at/after `from`; `held` = the book trades open right now
+        ?? (cap.from !== null && ev.e.fillAt! >= cap.from && held.size >= cap.maxOpen ? 'max_open' : undefined);
       if (!h) held.add(`${ev.c.sym}|${ev.c.dir}`);
       trades.set(ev.c.id, {
         id: ev.c.id, sym: ev.c.sym, dir: ev.c.dir, fillAt: ev.e.fillAt!, fillPx: ev.e.fillPx!, sl: ev.c.sl, t1: ev.c.t1, netR: ev.e.netR!,
@@ -423,7 +425,7 @@ export function createPaperbookService(deps: PaperbookDeps): PaperbookService {
     try { deps.hitTime?.observe(all.flatMap((c) => [hitTradeOf('v2', c, rec.get(c.id)), isCloseType(c) ? hitTradeOf('nextOpen', c, variants.get(c.id)?.nextOpen) : null].filter((x): x is HitTrade => !!x))); } catch { /* measurement only */ }
     // a reader with no since_ms yet judges nothing (no backfill); one without sinceMs at all is the pure definition
     const btcSince = deps.btc4h?.sinceMs ? deps.btc4h.sinceMs() : undefined;
-    scorecard = buildScorecard(all, marked, variants, flagged, deps.hitTime?.recs(), btcSince === null ? [] : deps.btc4h?.bars(), { since: btcSince ?? null, missed: deps.btc4h?.missed?.() ?? [] });
+    scorecard = buildScorecard(all, marked, variants, flagged, deps.hitTime?.recs(), btcSince === null ? [] : deps.btc4h?.bars(), { since: btcSince ?? null, missed: deps.btc4h?.missed?.() ?? [] }, startedAt);
     updatedAt = t;
     const fresh = bookEvents(live).filter((e) => !written.has(e.id));
     if (fresh.length) { await mkdir(deps.dir, { recursive: true }); await appendFile(f('events.jsonl'), fresh.map((e) => JSON.stringify(e)).join('\n') + '\n', { mode: 0o600 }); for (const e of fresh) written.add(e.id); }
