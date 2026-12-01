@@ -8,10 +8,10 @@
 // --no-live-socket: the host is a read-only preview with no /ws, so a refused socket handshake is not counted (never use it against the live hub).
 // --expand N: before the snapshot, open the N-th (1-based) <details> on the page so the unfolded state is checked and shot (file name gets -openN).
 // The login cookie can also come from SCREEN_COOKIE ("name=value") so it never lands in a shell history or a report.
+import { findPlaywright } from './find-playwright.mjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { COLLECT_LINES, COLLECT_PAGE, isSettled, judgeSnapshot, MAX_LOAD_TRIES, nextRound, onlyTransientErrors, RESULT_FILE, SETTLE_MAX_MS, SETTLE_POLL_MS, summarize, VIEWPORTS, type PageSnapshot, type ScreenCheck } from '../src/server/hub/controls/screen-check';
 
@@ -27,9 +27,7 @@ if (expandRaw !== undefined && !(Number.isInteger(expand) && expand >= 1)) { con
 const cookie = val('cookie')[0] ?? process.env.SCREEN_COOKIE ?? '';
 if (!urls.length || !out) { console.error('usage: screen-verify --url <address> [--url …] --out <folder> [--tag <short commit>] [--cookie name=value]'); process.exit(2); }
 
-const require = createRequire(import.meta.url);
-let pw = process.env.SCREEN_PLAYWRIGHT;
-if (!pw) { try { pw = require.resolve('playwright'); } catch { pw = (await fs.readdir(path.join(os.homedir(), '.npm/_npx')).catch(() => [])).map((d) => path.join(os.homedir(), '.npm/_npx', d, 'node_modules/playwright/index.mjs')).find((f) => { try { return !!require('node:fs').statSync(f); } catch { return false; } }); } }
+const pw = findPlaywright();
 if (!pw) { console.error('playwright not found (set SCREEN_PLAYWRIGHT=<path to playwright/index.mjs>)'); process.exit(2); }
 const { chromium } = await import(pathToFileURL(path.resolve(pw)).href);
 let executablePath = process.env.SCREEN_CHROMIUM;

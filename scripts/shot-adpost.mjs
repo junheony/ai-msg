@@ -1,4 +1,4 @@
-import { createRequire } from 'node:module';
+import { findPlaywright } from './find-playwright.mjs';
 import { pathToFileURL } from 'node:url';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 
@@ -7,15 +7,6 @@ if (!url || !out || !tag) { console.error('usage: shot-adpost.mjs <url> <out fol
 
 const home = os.homedir();
 const subdirs = (dir) => fs.existsSync(dir) ? fs.readdirSync(dir).map((n) => path.join(dir, n)) : [];
-function findPlaywright() {
-  if (process.env.SCREEN_PLAYWRIGHT) return process.env.SCREEN_PLAYWRIGHT;
-  try { return createRequire(import.meta.url).resolve('playwright'); } catch {}
-  const roots = [...subdirs(path.join(home, '.npm/_npx')), ...subdirs(path.join(home, 'projects')), ...subdirs(path.join(home, 'bbai-codex')), path.join(home, 'ai-msg')];
-  for (const root of roots) for (const pkg of ['playwright', 'playwright-core']) {
-    const p = path.join(root, 'node_modules', pkg, 'index.mjs');
-    if (fs.existsSync(p)) return p;
-  }
-}
 const pw = findPlaywright();
 if (!pw) { console.error('playwright not found (set SCREEN_PLAYWRIGHT=<path to playwright/index.mjs>)'); process.exit(2); }
 console.log('playwright', pw);

@@ -6,10 +6,10 @@
 // Writes <out>/devtext-scan.json (one row per hit: tab, viewport, where, line, hit, kind). A broken sentence (findBrokenKo,
 // kind "broken:…") and a tooltip count too. A line holding a key or its folder is written by kind only, never as it reads. The login cookie is derived from
 // ~/.config/deck/token inside this process and never printed. Exit 0 = no hits, 1 = hits, 2 = could not run.
+import { findPlaywright } from './find-playwright.mjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { cookieValueFor, COOKIE_NAME } from '../src/server/auth';
 import { findBrokenKo, findDevText, hasSecret } from '../src/shared/devtext';
@@ -34,9 +34,7 @@ const ALL_TABS: [string, string, string][] = [
 const only = val('tabs')?.split(',');
 const TABS = only ? ALL_TABS.filter(([n]) => only.includes(n)) : ALL_TABS;
 
-const require = createRequire(import.meta.url);
-let pw = process.env.SCREEN_PLAYWRIGHT;
-if (!pw) { try { pw = require.resolve('playwright'); } catch { pw = (await fs.readdir(path.join(os.homedir(), '.npm/_npx')).catch(() => [])).map((d) => path.join(os.homedir(), '.npm/_npx', d, 'node_modules/playwright/index.mjs')).find((f) => { try { return !!require('node:fs').statSync(f); } catch { return false; } }); } }
+const pw = findPlaywright();
 if (!pw) { console.error('playwright not found'); process.exit(2); }
 const { chromium } = await import(pathToFileURL(path.resolve(pw)).href);
 const cache = path.join(os.homedir(), '.cache/ms-playwright');

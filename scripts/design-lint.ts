@@ -22,12 +22,12 @@
 // Baseline (2026-11-20): findings already known are frozen in scripts/design-sweep-baseline.json; the sweep exits 1 only on a
 // finding outside it (sweepKey in layout-sweep.ts) and lists the frozen ones that went away. `--update-baseline` rewrites the
 // file from this run (for the tabs × widths it ran — the others are kept). `--baseline <file>` points elsewhere.
+import { findPlaywright } from './find-playwright.mjs';
 import fs from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cookieValueFor, COOKIE_NAME } from '../src/server/auth';
 import { COLLECT_LINES, COLLECT_PAGE, type PageSnapshot, type ScreenLine } from '../src/server/hub/controls/screen-check';
@@ -75,9 +75,7 @@ const fail = (why: string): never => { console.error(`디자인 린트를 돌리
 if (expandRaw !== undefined && !(Number.isInteger(expand) && expand >= 1)) fail('--expand 는 1 이상의 정수');
 
 // ── playwright + chromium, found the way screen-verify finds them (no install into the shared node_modules)
-const require = createRequire(import.meta.url);
-let pw = process.env.SCREEN_PLAYWRIGHT;
-if (!pw) { try { pw = require.resolve('playwright'); } catch { pw = (await fs.readdir(path.join(os.homedir(), '.npm/_npx')).catch(() => [])).map((d) => path.join(os.homedir(), '.npm/_npx', d, 'node_modules/playwright/index.mjs')).find((f) => { try { return !!require('node:fs').statSync(f); } catch { return false; } }); } }
+const pw = findPlaywright();
 if (!pw) fail('playwright 를 찾지 못함 (SCREEN_PLAYWRIGHT=<playwright/index.mjs 경로>)');
 const { chromium } = await import(pathToFileURL(path.resolve(pw!)).href);
 let executablePath = process.env.SCREEN_CHROMIUM;
