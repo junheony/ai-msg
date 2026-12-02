@@ -15,7 +15,7 @@ import type { LimitRow } from '../../shared/risk-sizing';
 import type { TradingMerged, Ver2Book, Ver2Fill } from '../../shared/hub-types';
 import { sparkGaps, sparkScale, sparkSegments, type SparkPoint } from '../../shared/spark-segments';
 import { stallLine } from '../../shared/engine-stall';
-import { Why } from './HudParts';
+import { CardHead, Notes, type CardTone } from './TradingCard';
 import type { BinanceFeed } from './binance/api';
 import type { RiskFeed } from './risk/api';
 import './trading-glance.css';
@@ -217,29 +217,44 @@ export function Feed({ fills, total, todayKst }: { fills: readonly Ver2Fill[]; t
 export interface EntryPaperFeed { data: PaperbookResponse | null; error: string | null }
 const spc = (v: number): string => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v * 100).toFixed(1)}%`;
 const TODAY_HALT: Record<string, string> = { day_loss: '오늘 하루 손실 −3%로 정지', loss_streak: '오늘 3연속 손실로 정지' };
+/** 장부가 마지막으로 쓴 시각 (KST 월/일 시:분) — 없으면 비워 둔다. */
+const kstAt = (ms: number | null | undefined): string | null => {
+  if (!ms) return null;
+  const d = new Date(ms + 9 * 3_600_000);
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+};
 /** 실시간 북만 (되돌려 본 결과는 실적이 아니다). 중단 여부를 모르는 응답이면 「확인 불가」 — 정상으로 보이지 않게. */
 export function EntryPaperCard({ feed }: { feed: EntryPaperFeed | undefined }) {
   const d = feed?.data ?? null;
   const v = d?.live;
   const halt = d ? (d.halt ? (d.halt.on ? 'on' : 'off') : 'unknown') : feed?.error ? 'unknown' : 'loading';
+  const todayHalt = v?.today.halted ? (TODAY_HALT[v.today.halted] ?? '오늘 정지') : null;
   return (
-    <section className="tg-card tg-entry" aria-labelledby="tg-entry-h" data-testid="tg-entry" data-halt={halt}>
-      <h2 id="tg-entry-h">타점 모의장부 v2<span className="tg-grow" /><span className="tg-lock">모의 · 실제 주문 없음</span></h2>
-      {halt === 'on' && <p className="tg-halted" data-testid="tg-halted" title="새 체결만 막아요 · 열린 거래는 손절·목표·시간 만료까지 그대로">신규 진입 중단 <span>· 열린 거래는 그대로 정리</span></p>}
-      {halt === 'unknown' && <p className="tg-halt-unk" data-testid="tg-halt-unknown">신규 진입 중단 여부 확인 불가</p>}
+    <section className="tg-card tc tg-entry" aria-labelledby="tg-entry-h" data-testid="tg-entry" data-halt={halt}>
+      <CardHead id="tg-entry-h" title="타점 모의장부 v2" time={kstAt(d?.updatedAt)} timeLabel="기록">
+        {/* 상태 한 마디: 신규 진입 중단이면 그것, 모르면 「확인 불가」 — 정상으로 보이지 않게 */}
+        {halt === 'on' && <span className="tc-state warn" data-testid="tg-halted" title="새 체결만 막아요 · 열린 거래는 손절·목표·시간 만료까지 그대로"><i aria-hidden="true" />신규 진입 중단</span>}
+        {halt === 'unknown' && <span className="tc-state warn" data-testid="tg-halt-unknown"><i aria-hidden="true" />신규 진입 중단 여부 확인 불가</span>}
+        {halt === 'off' && <span className="tc-state ok"><i aria-hidden="true" />신규 진입 받는 중</span>}
+      </CardHead>
       {!v
         ? <p className="tg-empty">{feed?.error ? '타점 모의장부를 읽지 못했어요' : '불러오는 중…'}</p>
         : <>
-          <div className="tg-hero">
-            <span className={`tg-v num ${v.score.pnlPct < 0 ? 'down' : ''}`} data-testid="tg-entry-pnl">{spc(v.score.pnlPct)}</span><span className="tg-k">시작 장부 대비</span>
+          <div className="tc-fig">
+            <span className={`tc-fig-v ${v.score.pnlPct < 0 ? 'down' : ''}`} data-testid="tg-entry-pnl">{spc(v.score.pnlPct)}</span><span className="tc-fig-k">시작 장부 대비</span>
           </div>
+          {todayHalt && <p className="tg-today" data-testid="tg-today-halt">{todayHalt}</p>}
           <div className="tg-chips" data-testid="tg-entry-chips">
             <span className="tg-chip"><span className="k">끝난 거래</span><span className="v num" data-testid="tg-entry-closed">{v.score.closed}건</span></span>
             <span className="tg-chip"><span className="k">승률</span><span className="v num">{v.score.winRate === null ? '—' : `${Math.round(v.score.winRate * 100)}%`}</span></span>
             <span className="tg-chip"><span className="k">진행 중</span><span className="v num" data-testid="tg-entry-open">{v.score.open}건</span></span>
           </div>
-          <p className="tg-hint">{v.today.halted ? `${TODAY_HALT[v.today.halted] ?? '오늘 정지'} · ` : ''}고친 타점 카드만 받는 모의 장부 · 페이퍼 북과 따로 · 자세한 건 타점 탭</p>
         </>}
+      <Notes testid="tg-entry-notes" count={halt === 'on' ? 3 : 2}>
+        {halt === 'on' && <p>신규 진입 중단 · 열린 거래는 그대로 정리 (손절·목표·시간 만료까지)</p>}
+        <p className="tg-hint">고친 타점 카드만 받는 모의 장부 · 페이퍼 북과 따로 · 자세한 건 타점 탭</p>
+        <p>숫자는 실시간 장부만 · 되돌려 본 결과는 넣지 않음</p>
+      </Notes>
     </section>
   );
 }
@@ -247,6 +262,7 @@ export function EntryPaperCard({ feed }: { feed: EntryPaperFeed | undefined }) {
 /* ───────── 묶음 ───────── */
 
 const WALLET_NOTE = '표시만 · 주문·강제 청산 없음 · 페이퍼 북 합이 아님 · 입출금은 손익이 아님';
+const CALM_TONE: Record<string, CardTone> = { ok: 'ok', warn: 'warn', bad: 'bad', off: 'off' };
 
 export function TradingGlance({ t, binance, risk, entry, guest }: { t: TradingMerged; binance: BinanceFeed | null; risk: RiskFeed; entry?: EntryPaperFeed; guest?: boolean }) {
   const c = glanceChips(t);
@@ -258,16 +274,18 @@ export function TradingGlance({ t, binance, risk, entry, guest }: { t: TradingMe
   const shiftAt = risk.view?.shiftAt ?? null;
   const p = t.ver2.paper;
   const tone = (v: number | null): string => (v === null ? '' : v < 0 ? 'down' : v > 0 ? 'up' : '');
+  const paperState: { text: string; tone: CardTone } = !p.ok ? { text: '엔진 응답 없음', tone: 'bad' } : p.stall ? { text: '엔진 멈춤', tone: 'bad' } : { text: '엔진 정상', tone: 'ok' };
   return (
     <div className="tg" data-testid="tr-glance">
       <div className="tg-grid">
-        <section className={`tg-card tg-wallet tg-${calm.tone}`} aria-labelledby="tg-wallet-h" data-testid="tg-wallet">
-          <h2 id="tg-wallet-h">바이낸스 지갑<span className="tg-grow" /><span className="tg-lock" title="읽기 전용 키 · 주문은 나가지 않아요">주문 잠김</span>
-            {!guest && <span className={`tg-conn ${connected ? 'on' : 'off'}`} role="img" aria-label={connected ? '연결됨' : '연결 안 됨'} title={connected ? '연결됨' : '연결 안 됨'} />}</h2>
+        <section className={`tg-card tc tg-wallet tg-${calm.tone}`} aria-labelledby="tg-wallet-h" data-testid="tg-wallet">
+          <CardHead id="tg-wallet-h" title="바이낸스 지갑">
+            {rows.length === 3 && <span className={`tc-state ${CALM_TONE[calm.tone] ?? ''}`} data-testid="tg-calm"><i aria-hidden="true" />{calm.text}</span>}
+            {!guest && <span className="tc-time tg-connw"><span className={`tg-conn ${connected ? 'on' : 'off'}`} aria-hidden="true" />{connected ? '연결됨' : '연결 안 됨'}</span>}
+          </CardHead>
           {!guest && (
-            <div className="tg-hero" data-testid="tg-binance">
-              <span className="tg-v num" data-testid="tg-total">{ok(total) ? usd(total) : '—'}</span><span className="tg-k">내 바이낸스 잔고 (입출금 포함)</span>
-              <Why testid="tg-why">선물 지갑과 현물 스테이블 합계예요. 다른 현물 코인은 달러 합계에 넣지 않았어요. 선은 이 화면이 읽어 둔 잔고 기록이고, 기록이 없는 구간은 점선이에요. 입금·출금도 잔고를 바꿔요.</Why>
+            <div className="tc-fig tg-hero" data-testid="tg-binance">
+              <span className="tc-fig-v" data-testid="tg-total">{ok(total) ? usd(total) : '—'}</span><span className="tc-fig-k">내 바이낸스 잔고 (입출금 포함)</span>
               {risk.view?.spark && <Spark points={risk.view.spark} />}
             </div>
           )}
@@ -275,30 +293,38 @@ export function TradingGlance({ t, binance, risk, entry, guest }: { t: TradingMe
             {rows.length === 3
               ? <div className="tg-gauges">{rows.map((r) => <Gauge key={r.key} r={r} />)}</div>
               : <p className="tg-empty">{risk.error ? '한도를 읽지 못했어요' : '불러오는 중…'}</p>}
-            {rows.length === 3 && <p className="tg-calm" data-testid="tg-calm">{calm.text}</p>}
-            <p className="tg-hint" data-testid="tg-wallet-note">{WALLET_NOTE}</p>
+          </div>
+          <Notes testid="tg-wallet-notes" count={2 + (guest ? 0 : 1) + (outliers.length > 0 ? 1 : 0) + (shiftAt !== null ? 1 : 0)}>
+            <p data-testid="tg-wallet-note">{WALLET_NOTE}</p>
+            <p>읽기 전용 키 · 주문은 나가지 않아요</p>
+            {!guest && <p data-testid="tg-why">선물 지갑과 현물 스테이블 합계예요. 다른 현물 코인은 달러 합계에 넣지 않았어요. 선은 이 화면이 읽어 둔 잔고 기록이고, 기록이 없는 구간은 점선이에요. 입금·출금도 잔고를 바꿔요.</p>}
             {outliers.length > 0 && (
-              <p className="tg-hint" data-testid="tg-outliers">
+              <p data-testid="tg-outliers">
                 튄 잔고 {outliers.length}개({outliers.slice(-3).map((o) => kstMd(o.t)).join(', ')})는 이상치로 보고 한도·선 계산에서 뺐어요 · 입출금이나 읽기 오류일 수 있어요{risk.view?.outlierNow ? ' · 지금 잔고도 튀어 한도를 잠시 껐어요' : ''}
               </p>
             )}
             {shiftAt !== null && (
-              <p className="tg-hint" data-testid="tg-shift">{kstMd(shiftAt)}에 잔고 수준이 크게 바뀌어(입출금일 수 있어요) 한도·선을 그때부터 다시 재요</p>
+              <p data-testid="tg-shift">{kstMd(shiftAt)}에 잔고 수준이 크게 바뀌어(입출금일 수 있어요) 한도·선을 그때부터 다시 재요</p>
             )}
-          </div>
+          </Notes>
         </section>
-        <section className="tg-card tg-paper" aria-labelledby="tg-paper-h" data-testid="tg-paper">
-          <h2 id="tg-paper-h">ver2 페이퍼 북<span className="tg-grow" /><span className="tg-k">모의 장부 (8771)</span></h2>
+        <section className="tg-card tc tg-paper" aria-labelledby="tg-paper-h" data-testid="tg-paper">
+          <CardHead id="tg-paper-h" title="ver2 페이퍼 북" state={paperState.text} tone={paperState.tone} />
+          <div className="tc-fig" data-testid="tg-realized">
+            <span className={`tc-fig-v ${tone(c.realized)}`}>{ok(c.realized) ? usd(c.realized, true) : '—'}</span><span className="tc-fig-k">실현 손익 · 모의 장부 청산 합계</span>
+          </div>
           <div className="tg-chips" data-testid="tg-chips">
-            <span className="tg-chip" title="모의 장부 청산 손익 합계"><span className="k">실현</span><span className={`v num ${tone(c.realized)}`}>{ok(c.realized) ? usd(c.realized, true) : '—'}</span></span>
             <span className="tg-chip" title="열린 모의 포지션 평가 손익"><span className="k">평가</span><span className={`v num ${tone(c.unrealized)}`}>{ok(c.unrealized) ? usd(c.unrealized, true) : '—'}</span></span>
             <span className="tg-chip"><span className="k">승률</span><span className="v num">{ok(c.winPct) ? `${c.winPct}%` : '—'}</span>{ok(c.closes) && <span className="k num" data-testid="tg-closes">{c.closes.toLocaleString('ko-KR')}건</span>}</span>
             <span className="tg-chip" title="만료 전 좋은자리 원시 탐지 (미검증 · 추천 아님)"><span className="k">원시 탐지</span><span className="v num">{ok(c.raw) ? c.raw : '—'}</span></span>
           </div>
           <Stalls p={p} l={t.ver2.ledger.stall ?? null} />
-          <p className="tg-hint" data-testid="tg-winrate-hint">승률은 청산만 · 열린 평가 제외 · 북별로 보면 다름</p>
           <Feed fills={p.fills ?? []} total={p.fillTotal ?? null} todayKst={p.nowKst} />
           <RetiredBooks books={p.books} open={p.open} />
+          <Notes testid="tg-paper-notes" count={2}>
+            <p data-testid="tg-winrate-hint">승률은 청산만 · 열린 평가 제외 · 북별로 보면 다름</p>
+            <p>평가는 열린 모의 포지션 평가 손익 · 원시 탐지는 만료 전 좋은자리 원시 탐지 (미검증 · 추천 아님)</p>
+          </Notes>
         </section>
         <EntryPaperCard feed={entry} />
       </div>

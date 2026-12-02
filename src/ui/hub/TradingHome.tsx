@@ -36,6 +36,9 @@ const SIDE: Record<string, string> = { long: '롱', short: '숏' };
 const side = (s: string): string => SIDE[s] ?? s;
 const REASON: Record<string, string> = { tp: '익절', stop: '손절', time: '시간', manual: '수동', signal: '신호' };
 const reason = (r: string): string => REASON[r] ?? r;
+/** 원장 기록의 종류 (2026-12-03 오너: 영어 이름표는 한국어로) — 모르는 종류는 ownerText 로 (day_root → 하루 기준점), 그래도 없으면 그대로. */
+const KIND: Record<string, string> = { signal: '신호', entry: '진입', exit: '청산', gap: '공백' };
+export const ledgerKind = (k: string): string => KIND[k] ?? ownerText(k);
 
 /** ` · 시간 초과` for a reason worth saying; nothing for one that is machine output (it would only read as 응답 없음). */
 const why = (m: string | null | undefined): string => { const w = saidError(m); return m && w !== '응답 없음' ? ` · ${w}` : ''; };
@@ -280,13 +283,17 @@ export function LedgerPart({ l }: { l: Ver2Ledger }) {
               </tbody>
             </table></div>
           )}
+          {/* 긴 최근 기록 표는 접어 둔다 (2026-12-03) — 지우지 않고, 열면 그대로 */}
           {l.recent.length > 0 && (
+            <details className="tr-fold" data-testid="tr-ledger-recent">
+            <summary>최근 원장 기록 <span className="num">{int(l.recent.length)}줄</span></summary>
             <div className="tr-tw"><table className="t tr-t" aria-label="최근 원장 기록">
-              <thead><tr><th className="n">#</th><th>시각</th><th>종류</th><th>전략</th><th>심볼</th><th>방향</th><th>사유</th><th className="n">모의 PnL</th><th className="n">R</th><th>인증</th></tr></thead>
+              <thead><tr><th className="n">#</th><th>시각</th><th>종류</th><th>전략</th><th>심볼</th><th>방향</th><th>사유</th><th className="n">모의 손익</th><th className="n">R</th><th>인증</th></tr></thead>
               <tbody>
-                {l.recent.map((r, i) => <tr key={i}><td className="n tr-dim">{int(r.seq)}</td><td className="tr-dim">{r.tsKst ? r.tsKst.slice(5) : '—'}</td><td>{ownerText(r.kind)}</td><td>{sessionName(r.strategy)}</td><td><b>{r.sym}</b></td><td>{side(r.side)}</td><td>{r.reason ? reason(r.reason) : ''}</td><td className={`n ${tone(r.pnlPaper)}`}>{sgn(r.pnlPaper)}</td><td className="n">{sgn(r.rPaper)}</td><td className={r.certifiable ? 'st-ok' : 'tr-dim'}>{r.certifiable === null ? '—' : r.certifiable ? '예' : '아니오'}</td></tr>)}
+                {l.recent.map((r, i) => <tr key={i}><td className="n tr-dim">{int(r.seq)}</td><td className="tr-dim">{r.tsKst ? r.tsKst.slice(5) : '—'}</td><td>{ledgerKind(r.kind)}</td><td>{sessionName(r.strategy)}</td><td><b>{r.sym}</b></td><td>{side(r.side)}</td><td>{r.reason ? reason(r.reason) : ''}</td><td className={`n ${tone(r.pnlPaper)}`}>{sgn(r.pnlPaper)}</td><td className="n">{sgn(r.rPaper)}</td><td className={r.certifiable ? 'st-ok' : 'tr-dim'}>{r.certifiable === null ? '—' : r.certifiable ? '예' : '아니오'}</td></tr>)}
               </tbody>
             </table></div>
+            </details>
           )}
         </>
       )}
