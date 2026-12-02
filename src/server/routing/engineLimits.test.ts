@@ -139,7 +139,7 @@ describe('buildEngineLimits', () => {
   it('feeds chooseRoute (full auto, consented Gemini on an easy explain turn)', () => {
     const l = buildEngineLimits(input({ gemini: gemini(60_000, [{ name: 'Gemini · 주간', usedPct: 10 }]) }));
     const d = chooseRoute({ text: '이 함수 뭐야?', images: 0, engine: 'auto', model: 'auto', limits: l, nowMs: NOW, cwdInsideHome: true, autoEngines: ['gemini'], consented: ['gemini'] });
-    expect(d).toMatchObject({ kind: 'route', engine: 'gemini', model: 'gemini-flash' });
+    expect(d).toMatchObject({ kind: 'route', engine: 'gemini', model: 'gemini-neon' });
   });
 
   it('g2 buckets are that seat\'s own remaining, and a g2-only reading keeps the observation time', () => {
@@ -164,7 +164,13 @@ describe('buildEngineLimits', () => {
     expect(geminiGroupOf('Argon · 주간')).toBe('pro');
     expect(geminiGroupOf('Gemini · 5h')).toBe('flash');
     expect(geminiGroupOf('Flash family')).toBe('flash');
+    expect(geminiGroupOf('Neon · 주간')).toBe('flash');
     expect(geminiGroupOf('GPT · 주간')).toBeNull();
+  });
+
+  it('Neon uses the shared Gemini Models remaining', () => {
+    const l = buildEngineLimits(input({ gemini: gemini(60_000, [{ name: 'Gemini · 주간', usedPct: 20 }]) }));
+    expect(engineState('gemini', 'gemini-neon', l, NOW)).toMatchObject({ state: 'ok', why: 'Gemini Neon 80% 남음' });
   });
 });
 

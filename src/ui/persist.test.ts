@@ -282,7 +282,7 @@ describe('persist (ux-state)', () => {
     saveUi(snapshotUi(s, { collapsed: [], drawer: false }), null, store);
     const h = hydrate(initialState, loadUi(store));
     expect(h.panes[0]).toMatchObject({ model: 'auto', autoEffort: 'low' });
-    expect(h.panes[1]).toMatchObject({ engine: 'gemini', model: 'gemini-pro', session: { sessionId: 'g-1', engine: 'gemini' } });
+    expect(h.panes[1]).toMatchObject({ engine: 'gemini', model: 'gemini-neon', session: { sessionId: 'g-1', engine: 'gemini' } });
     expect(parseUi({ v: 1, panes: [{ model: 'auto', autoEffort: 'max' }] })!.panes[0]).toMatchObject({ model: 'auto', autoEffort: null });
   });
 

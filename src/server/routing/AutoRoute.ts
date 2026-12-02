@@ -124,9 +124,10 @@ export type TurnFit = { ok: true } | { ok: false; need: string };
  */
 export function turnFits(engine: EngineKind, task: Task, ctx: { cwdInsideHome: boolean }): TurnFit {
   if (engine === 'gemini') {
+    // 2026-12-03: Neon is an auto-route overflow when Claude is full. Headless agy still cannot run a shell,
+    // and edits stay inside HOME; other kinds (explain, design, edit-in-home builds) are allowed.
     if (task.needsShell) return { ok: false, need: '셸 실행' };
     if (task.needsEdit) return ctx.cwdInsideHome ? { ok: true } : { ok: false, need: '신뢰 폴더(HOME) 밖 파일 편집' };
-    if (task.kind !== 'explain' && !task.ambiguous) return { ok: false, need: '설명 외 작업(셸·편집 엔진)' };
   }
   if (engine === 'grok' && task.vision) return { ok: false, need: '이미지 입력' };
   return { ok: true };
@@ -243,8 +244,9 @@ function gptState(l: GptLimits, nowMs: number): EngineCapacity {
 function geminiState(l: GeminiLimits, model: AnyModel, nowMs: number): EngineCapacity {
   if (!l.installed) return cap('blocked', 'agy 없음');
   if (!l.loggedIn) return cap('blocked', 'Gemini 로그인 없음');
-  const group: GeminiGroup = model === 'gemini-flash' ? 'flash' : 'pro';
-  const name = group === 'pro' ? 'Gemini Pro' : 'Gemini Flash';
+  // Neon shares agy's "Gemini Models" bucket (mapped to flash); Argon stays on pro.
+  const group: GeminiGroup = model === 'gemini-flash' || model === 'gemini-neon' ? 'flash' : 'pro';
+  const name = model === 'gemini-neon' ? 'Gemini Neon' : group === 'pro' ? 'Gemini Pro' : 'Gemini Flash';
   if (stale(l.observedAtMs, nowMs)) return cap('unknown', l.observedAtMs === null ? `${name} 관측 없음` : `${name} 관측 ${ageMin(l.observedAtMs, nowMs)}분 전`);
   const enabled = l.seats.filter((s) => s.enabled);
   const known = enabled.map((s) => s.remainingPct[group]).filter((x): x is number => typeof x === 'number');
@@ -254,9 +256,9 @@ function geminiState(l: GeminiLimits, model: AnyModel, nowMs: number): EngineCap
     // review #6: a logged-in seat with no number of its own (not in cooldown) is unknown, not a 0 — one blocked (or
     // cooling) seat does not speak for a seat deck has no data on.
     if (enabled.some((s) => typeof s.remainingPct[group] !== 'number')) return cap('unknown', `${name} 잔여량 모름(계정별 다름)`);
-    return cap('blocked', `${name} ${best}% 남음`);
+    return cap('blocked', `${name} ${best}% 남음`, best);
   }
-  return cap('ok', `${name} ${best}% 남음`);
+  return cap('ok', `${name} ${best}% 남음`, best);
 }
 
 function grokState(l: GrokLimits, nowMs: number): EngineCapacity {
@@ -328,7 +330,7 @@ const NEEDS_CONSENT: readonly EngineKind[] = ['gemini', 'grok'];
 
 const ROUTE_LABEL: Record<AnyModel, string> = {
   sonnet: 'Claude Sonnet', opus: 'Claude Opus', fable: 'Claude Fable', 'gpt-6-sol': 'GPT Sol', 'gpt-6-astra': 'GPT Astra',
-  'gemini-pro': 'Gemini Pro', 'gemini-flash': 'Gemini Flash', 'grok-4.7': 'Grok 4.7', 'grok-4.7-build-fast': 'Grok 4.7 Fast',
+  'gemini-neon': 'Gemini Neon', 'gemini-pro': 'Gemini Pro', 'gemini-flash': 'Gemini Flash', 'grok-4.7': 'Grok 4.7', 'grok-4.7-build-fast': 'Grok 4.7 Fast',
   'grok-4.6': 'Grok 4.6', 'grok-4.5': 'Grok 4.5',
 };
 const ENGINE_LABEL: Record<EngineKind, string> = { claude: 'Claude', codex: 'GPT', gemini: 'Gemini', grok: 'Grok', hermes: 'Hermes' };
@@ -341,18 +343,15 @@ function cellOf(task: Task, grok: GrokModel, claude: { model: ClaudeModel; notes
   const G: Cand = { engine: 'grok', model: grok };
   const note = claude.notes.length ? { note: claude.notes.join(' · ') } : {};
   const C: Cand = { engine: 'claude', model: claude.model, ...note };
+  // 2026-12-03 owner: Neon is in auto-routing as overflow when Claude is full (with Codex, by remaining quota).
+  // Table order is Claude, then Codex, then Neon; chooseRoute may swap Codex↔Neon by remaining %. Hard still omits Grok.
+  const neon: Cand = { engine: 'gemini', model: 'gemini-neon' };
   if (task.difficulty === 'hard') {
     const astra: Cand = { engine: 'codex', model: 'gpt-6-astra' };
     const pair = claude.model === 'fable' ? [C, astra] : [{ ...astra, ...note }, C];
-    return [...pair, ...(task.kind === 'explain' ? [{ engine: 'gemini', model: 'gemini-pro', note: '읽기 전용 분석' } as Cand] : [])];
+    return [...pair, neon];
   }
-  const easy = task.difficulty === 'easy';
-  // Explain / easy lookups: Claude on claudeAutoModel's model like every other kind — Fable 5.2 (owner, 2026-11-10:
-  // "전부다"; the Sonnet pin of feat/concise-mode is gone), then the fast models (Flash · Sol). Filters still apply below.
-  if (task.kind === 'explain') {
-    return [C, { engine: 'gemini', model: easy ? 'gemini-flash' : 'gemini-pro' }, { engine: 'codex', model: 'gpt-6-sol' }, G];
-  }
-  return [C, { engine: 'codex', model: 'gpt-6-sol' }, G];
+  return [C, { engine: 'codex', model: 'gpt-6-sol' }, neon, G];
 }
 
 /** An engine picked with model 자동 whose engine the cell does not list (Gemini on build, Grok on hard): its own default by difficulty. */
@@ -360,7 +359,7 @@ function engineDefault(engine: EngineKind, d: TaskDifficulty, grok: GrokModel): 
   switch (engine) {
     case 'claude': return AUTO_START_MODEL;
     case 'codex': return d === 'hard' ? 'gpt-6-astra' : 'gpt-6-sol';
-    case 'gemini': return d === 'easy' ? 'gemini-flash' : 'gemini-pro';
+    case 'gemini': return 'gemini-neon';
     case 'grok': return grok;
     case 'hermes': return 'gpt-6-astra';
   }
@@ -398,9 +397,7 @@ function badge(task: Task, label: string, notes: string[]): string {
 function geminiAbsentWhy(task: Task, cwdInsideHome: boolean): string {
   if (task.needsShell) return '셸 필요';
   if (task.needsEdit && !cwdInsideHome) return '신뢰 폴더(HOME) 밖 편집';
-  if (task.needsEdit) return '구현 작업 후보 아님';
-  if (task.difficulty === 'hard') return '어려운 작업은 설명만';
-  return '설명 단서 없음';
+  return '이 작업 후보 아님';
 }
 
 /**
@@ -516,6 +513,20 @@ export function chooseRoute(i: RouteInput): RouteDecision {
       ok.unshift(other);
       note = `${ENGINE_LABEL[first.engine]} ${Math.floor(a)}% 남음 · ${ENGINE_LABEL[other.engine]} ${Math.floor(b)}% 남음`;
       why.push(`균형: ${note} → ${ROUTE_LABEL[other.model]}`);
+    }
+  }
+
+  // 2026-12-03: when Claude is not in the ok set, pick Codex vs Neon by remaining quota (higher remaining wins).
+  if (!ok.some((c) => c.engine === 'claude')) {
+    const gptCand = ok.find((c) => c.engine === 'codex');
+    const neonCand = ok.find((c) => c.engine === 'gemini');
+    const a = gptCand ? states.get(gptCand)!.weeklyRemainingPct : null;
+    const b = neonCand ? states.get(neonCand)!.weeklyRemainingPct : null;
+    if (gptCand && neonCand && a !== null && b !== null && b > a) {
+      ok.splice(ok.indexOf(neonCand), 1);
+      ok.unshift(neonCand);
+      note = `${ENGINE_LABEL.codex} ${Math.floor(a)}% 남음 · ${ENGINE_LABEL.gemini} ${Math.floor(b)}% 남음`;
+      why.push(`한도 오버플로: ${note} → ${ROUTE_LABEL[neonCand.model]}`);
     }
   }
 

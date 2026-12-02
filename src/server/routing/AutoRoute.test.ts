@@ -191,9 +191,9 @@ describe('turnFits (§10-4)', () => {
     expect(turnFits(engine, t(text, images), { cwdInsideHome })).toEqual(need === null ? { ok: true } : { ok: false, need });
   });
 
-  it('a cue-less follow-up ("계속", "ㅇㅇ", "좋아") stays on Gemini; a design turn does not', () => {
+  it('a cue-less follow-up ("계속", "ㅇㅇ", "좋아") stays on Gemini; a design turn is allowed since 2026-12-03 (Neon overflow)', () => {
     for (const x of ['계속', 'ㅇㅇ', '좋아']) expect(turnFits('gemini', t(x), { cwdInsideHome: false })).toEqual({ ok: true });
-    expect(turnFits('gemini', t(P.designHard), { cwdInsideHome: true })).toEqual({ ok: false, need: '설명 외 작업(셸·편집 엔진)' });
+    expect(turnFits('gemini', t(P.designHard), { cwdInsideHome: true })).toEqual({ ok: true });
   });
 
   it('an explain (Gemini) session that gets a build turn needs another engine', () => {
@@ -298,21 +298,22 @@ describe('chooseRoute — table (§4 + §10)', () => {
   // Each step blocks one more candidate: the chain must walk the cell in order and end in no_route.
   it.each<[string, string, Array<[LimitOpts, string]>]>([
     ['explain · easy', P.explainEasy, [
-      [{ claude: CLAUDE_BLOCKED }, 'gemini/gemini-flash/low'],
+      [{ claude: CLAUDE_BLOCKED }, 'gemini/gemini-neon/low'],
       [{ claude: CLAUDE_BLOCKED, gemini: GEMINI_BLOCKED }, 'codex/gpt-6-sol/low'],
       [{ claude: CLAUDE_BLOCKED, gemini: GEMINI_BLOCKED, gpt: GPT_BLOCKED }, 'grok/grok-4.7/low'],
       [{ claude: CLAUDE_BLOCKED, gemini: GEMINI_BLOCKED, gpt: GPT_BLOCKED, grok: GROK_BLOCKED }, 'no_route'],
     ]],
     ['explain · medium', P.explainMedium, [
-      [{ claude: CLAUDE_BLOCKED }, 'gemini/gemini-pro/medium'],
+      [{ claude: CLAUDE_BLOCKED }, 'gemini/gemini-neon/medium'],
       [{ claude: CLAUDE_BLOCKED, gemini: GEMINI_BLOCKED }, 'codex/gpt-6-sol/medium'],
       [{ claude: CLAUDE_BLOCKED, gemini: GEMINI_BLOCKED, gpt: GPT_BLOCKED }, 'grok/grok-4.7/medium'],
       [{ claude: CLAUDE_BLOCKED, gemini: GEMINI_BLOCKED, gpt: GPT_BLOCKED, grok: GROK_BLOCKED }, 'no_route'],
     ]],
     ['build · easy', P.buildEasy, [
-      [{ claude: CLAUDE_BLOCKED }, 'codex/gpt-6-sol/low'],
-      [{ claude: CLAUDE_BLOCKED, gpt: GPT_BLOCKED }, 'grok/grok-4.7/low'],
-      [{ claude: CLAUDE_BLOCKED, gpt: GPT_BLOCKED, grok: GROK_BLOCKED }, 'no_route'],
+      [{ claude: CLAUDE_BLOCKED }, 'gemini/gemini-neon/low'],
+      [{ claude: CLAUDE_BLOCKED, gemini: GEMINI_BLOCKED }, 'codex/gpt-6-sol/low'],
+      [{ claude: CLAUDE_BLOCKED, gemini: GEMINI_BLOCKED, gpt: GPT_BLOCKED }, 'grok/grok-4.7/low'],
+      [{ claude: CLAUDE_BLOCKED, gemini: GEMINI_BLOCKED, gpt: GPT_BLOCKED, grok: GROK_BLOCKED }, 'no_route'],
     ]],
     ['build · medium', P.buildMedium, [
       [{ claude: CLAUDE_BLOCKED }, 'codex/gpt-6-sol/medium'],
@@ -322,30 +323,30 @@ describe('chooseRoute — table (§4 + §10)', () => {
     ['design · hard', P.designHard, [
       [{ claude: { fable: 85 } }, 'codex/gpt-6-astra/high'],
       [{ claude: { fable: 85 }, gpt: GPT_BLOCKED }, 'claude/opus/high'],
-      [{ claude: { fable: 85, weekly: 95 }, gpt: GPT_BLOCKED }, 'no_route'],
+      [{ claude: { fable: 85, weekly: 95 }, gpt: GPT_BLOCKED }, 'gemini/gemini-neon/high'],
+      [{ claude: { fable: 85, weekly: 95 }, gpt: GPT_BLOCKED, gemini: GEMINI_BLOCKED }, 'no_route'],
     ]],
     ['explain · hard', P.explainHard, [
       [{ claude: { fable: 85 } }, 'codex/gpt-6-astra/high'],
       [{ claude: { fable: 85 }, gpt: GPT_BLOCKED }, 'claude/opus/high'],
-      [{ claude: { fable: 85, weekly: 95 }, gpt: GPT_BLOCKED }, 'gemini/gemini-pro/high'],
+      [{ claude: { fable: 85, weekly: 95 }, gpt: GPT_BLOCKED }, 'gemini/gemini-neon/high'],
       [{ claude: { fable: 85, weekly: 95 }, gpt: GPT_BLOCKED, gemini: GEMINI_BLOCKED }, 'no_route'],
     ]],
   ])('%s: blocked first choices fall through in table order', (_cell, text, steps) => {
     for (const [lim, want] of steps) expect(picked(route(text, {}, lim))).toBe(want);
   });
 
-  it('hard never goes to Grok, and Gemini only for explain (badge says 읽기 전용 분석)', () => {
+  it('hard never goes to Grok; Neon can take hard explain/design when Claude and GPT are out', () => {
     const allButGrok: LimitOpts = { claude: CLAUDE_BLOCKED, gpt: GPT_BLOCKED, gemini: GEMINI_BLOCKED };
     expect(route(P.designHard, {}, allButGrok)).toMatchObject({ kind: 'no_route', reasons: { grok: '어려운 작업 후보 아님' } });
     expect(route(P.buildHard, {}, { claude: CLAUDE_BLOCKED, gpt: GPT_BLOCKED })).toMatchObject({ kind: 'no_route' });
     const d = route(P.explainHard, {}, { claude: CLAUDE_BLOCKED, gpt: GPT_BLOCKED });
-    expect(d).toMatchObject({ kind: 'route', engine: 'gemini', model: 'gemini-pro', effort: 'high' });
-    expect(d.kind === 'route' && d.reason).toContain('읽기 전용 분석');
+    expect(d).toMatchObject({ kind: 'route', engine: 'gemini', model: 'gemini-neon', effort: 'high' });
   });
 
   it('build never goes to Gemini (no shell)', () => {
     const d = route(P.buildMedium, {}, { claude: CLAUDE_BLOCKED, gpt: GPT_BLOCKED, grok: GROK_BLOCKED });
-    expect(d).toEqual({ kind: 'no_route', reasons: { claude: `Fable 잔여량 모름(usage-deck 값 없음) · ${CB}`, codex: 'GPT 주간 10% 남음', gemini: '셸 필요', grok: 'Grok 쿨다운 중' } });
+    expect(d).toEqual({ kind: 'no_route', reasons: { claude: `Fable 잔여량 모름(usage-deck 값 없음) · ${CB}`, codex: 'GPT 주간 10% 남음', gemini: '셸 실행 불가', grok: 'Grok 쿨다운 중' } });
     // a question with a shell cue is build too: Gemini is left out
     expect(picked(route('테스트 왜 실패해?', {}, { claude: CLAUDE_BLOCKED }))).toBe('codex/gpt-6-sol/low');
   });
@@ -371,7 +372,7 @@ describe('chooseRoute — table (§4 + §10)', () => {
   });
 
   it('autoEngines: an engine turned off is not a candidate', () => {
-    expect(picked(route(P.explainEasy, { autoEngines: ['codex', 'gemini', 'grok'] }))).toBe('gemini/gemini-flash/low');
+    expect(picked(route(P.explainEasy, { autoEngines: ['codex', 'gemini', 'grok'] }))).toBe('gemini/gemini-neon/low');
     expect(picked(route(P.explainEasy, { autoEngines: ['codex', 'grok'] }))).toBe('codex/gpt-6-sol/low');
     const d = route(P.explainEasy, { autoEngines: [] });
     expect(d).toEqual({ kind: 'no_route', reasons: { claude: '자동에 쓸 엔진에서 꺼짐', codex: '자동에 쓸 엔진에서 꺼짐', gemini: '자동에 쓸 엔진에서 꺼짐', grok: '자동에 쓸 엔진에서 꺼짐' } });
@@ -379,7 +380,7 @@ describe('chooseRoute — table (§4 + §10)', () => {
 
   it('consent: Gemini and Grok are left out until their card is accepted', () => {
     const lim: LimitOpts = { claude: CLAUDE_BLOCKED, gpt: GPT_BLOCKED };
-    expect(picked(route(P.explainEasy, {}, lim))).toBe('gemini/gemini-flash/low');
+    expect(picked(route(P.explainEasy, {}, lim))).toBe('gemini/gemini-neon/low');
     expect(picked(route(P.explainEasy, { consented: ['grok'] }, lim))).toBe('grok/grok-4.7/low');
     expect(route(P.explainEasy, { consented: [] }, lim)).toMatchObject({ kind: 'no_route', reasons: { gemini: '외부 전송 동의 전', grok: '외부 전송 동의 전' } });
   });
@@ -390,7 +391,22 @@ describe('chooseRoute — table (§4 + §10)', () => {
   });
 
   it('cwd outside HOME: a plain question still may go to Gemini', () => {
-    expect(picked(route(P.explainEasy, { cwdInsideHome: false }, { claude: CLAUDE_BLOCKED }))).toBe('gemini/gemini-flash/low');
+    expect(picked(route(P.explainEasy, { cwdInsideHome: false }, { claude: CLAUDE_BLOCKED }))).toBe('gemini/gemini-neon/low');
+  });
+
+  it('2026-12-03: Claude full → Codex vs Neon by remaining quota; a healthy Claude is not displaced', () => {
+    // Default fixtures: GPT 60% left, Neon 80% left → Neon.
+    expect(picked(route(P.explainEasy, {}, { claude: CLAUDE_BLOCKED }))).toBe('gemini/gemini-neon/low');
+    // GPT has more left than Neon → Codex.
+    expect(picked(route(P.explainEasy, {}, {
+      claude: CLAUDE_BLOCKED,
+      gpt: { weeklyUsedPct: 10, weeklyResetsAtMs: NOW + 84 * H, observedAtMs: NOW - 10_000 },
+      gemini: { seats: [{ seat: 'g1', enabled: true, remainingPct: { pro: 20, flash: 20 } }] },
+    }))).toBe('codex/gpt-6-sol/low');
+    // Claude still has room: stays on Claude even if Neon has more left.
+    expect(picked(route(P.explainEasy))).toBe('claude/fable/high');
+    // build that needs a shell never goes to Neon.
+    expect(picked(route(P.buildMedium, {}, { claude: CLAUDE_BLOCKED }))).toBe('codex/gpt-6-sol/medium');
   });
 });
 
@@ -419,7 +435,7 @@ describe('chooseRoute — Grok is the very last resort', () => {
     expect(route(P.buildMedium, {}, { claude: { status: 'down' }, gpt: GPT_BLOCKED })).toMatchObject({ engine: 'claude', model: 'opus', reason: '자동 · 구현 · Fable 잔여량 모름(usage-deck 값 없음) → Claude Opus' });
     // the other unknowns → 한도 불명
     expect(route(P.buildMedium, {}, { claude: CLAUDE_BLOCKED, gpt: { weeklyUsedPct: null } })).toMatchObject({ engine: 'codex', reason: '자동 · 구현 · 한도 불명 → GPT Sol' });
-    expect(route(P.explainEasy, {}, { claude: CLAUDE_BLOCKED, gemini: { observedAtMs: null }, gpt: GPT_BLOCKED })).toMatchObject({ engine: 'gemini', reason: '자동 · 설명 · 한도 불명 → Gemini Flash' });
+    expect(route(P.explainEasy, {}, { claude: CLAUDE_BLOCKED, gemini: { observedAtMs: null }, gpt: GPT_BLOCKED })).toMatchObject({ engine: 'gemini', reason: '자동 · 설명 · 한도 불명 → Gemini Neon' });
     // then Grok
     expect(picked(route(P.buildMedium, {}, { claude: CLAUDE_BLOCKED, gpt: GPT_BLOCKED }))).toBe('grok/grok-4.7/medium');
   });
@@ -525,10 +541,10 @@ describe('chooseRoute — engine and model, direct or 자동 (§7, §10-11)', ()
     ['grok', P.buildEasy, 'grok/grok-4.7/low'],
     ['grok', P.buildMedium, 'grok/grok-4.7/medium'],
     ['grok', P.designHard, 'grok/grok-4.7/high'],
-    ['gemini', P.explainEasy, 'gemini/gemini-flash/low'],
-    ['gemini', P.explainMedium, 'gemini/gemini-pro/medium'],
-    ['gemini', P.buildMedium, 'gemini/gemini-pro/medium'],
-    ['gemini', P.explainHard, 'gemini/gemini-pro/high'],
+    ['gemini', P.explainEasy, 'gemini/gemini-neon/low'],
+    ['gemini', P.explainMedium, 'gemini/gemini-neon/medium'],
+    ['gemini', P.buildMedium, 'gemini/gemini-neon/medium'],
+    ['gemini', P.explainHard, 'gemini/gemini-neon/high'],
     ['codex', P.buildEasy, 'codex/gpt-6-sol/low'],
     ['codex', P.designHard, 'codex/gpt-6-astra/high'],
     ['claude', P.explainEasy, 'claude/fable/high'],
@@ -656,19 +672,19 @@ describe('chooseRoute — determinism and no_route', () => {
 
   it('everything blocked → no_route with a reason per engine', () => {
     const d = route(P.explainEasy, {}, { claude: CLAUDE_BLOCKED, gpt: GPT_BLOCKED, gemini: GEMINI_BLOCKED, grok: GROK_BLOCKED });
-    expect(d).toEqual({ kind: 'no_route', reasons: { claude: `Fable 잔여량 모름(usage-deck 값 없음) · ${CB}`, codex: 'GPT 주간 10% 남음', gemini: 'Gemini Flash 5% 남음', grok: 'Grok 쿨다운 중' } });
+    expect(d).toEqual({ kind: 'no_route', reasons: { claude: `Fable 잔여량 모름(usage-deck 값 없음) · ${CB}`, codex: 'GPT 주간 10% 남음', gemini: 'Gemini Neon 5% 남음', grok: 'Grok 쿨다운 중' } });
   });
 
   it('hard: Claude reasons name both Fable and Opus causes', () => {
-    const d = route(P.designHard, {}, { claude: { fable: 85, weekly: 95 }, gpt: GPT_BLOCKED });
-    expect(d).toEqual({ kind: 'no_route', reasons: { claude: `Fable 20% 이하 남음 · ${CB}`, codex: 'GPT 주간 10% 남음', gemini: '어려운 작업은 설명만', grok: '어려운 작업 후보 아님' } });
+    const d = route(P.designHard, {}, { claude: { fable: 85, weekly: 95 }, gpt: GPT_BLOCKED, gemini: GEMINI_BLOCKED });
+    expect(d).toEqual({ kind: 'no_route', reasons: { claude: `Fable 20% 이하 남음 · ${CB}`, codex: 'GPT 주간 10% 남음', gemini: 'Gemini Neon 5% 남음', grok: '어려운 작업 후보 아님' } });
   });
 
   it('no_route: Gemini\'s reason names the real cause', () => {
     const none: LimitOpts = { claude: CLAUDE_BLOCKED, gpt: GPT_BLOCKED, grok: GROK_BLOCKED };
-    expect(route(P.buildMedium, {}, none)).toMatchObject({ reasons: { gemini: '셸 필요' } });
-    expect(route('README 오타 고쳐줘', { cwdInsideHome: false }, none)).toMatchObject({ reasons: { gemini: '신뢰 폴더(HOME) 밖 편집' } });
-    expect(route('계속', {}, none)).toMatchObject({ reasons: { gemini: '설명 단서 없음' } });
+    expect(route(P.buildMedium, {}, none)).toMatchObject({ reasons: { gemini: '셸 실행 불가' } });
+    expect(route('README 오타 고쳐줘', { cwdInsideHome: false }, none)).toMatchObject({ reasons: { gemini: '신뢰 폴더(HOME) 밖 파일 편집 불가' } });
+    expect(picked(route('계속', {}, none))).toBe('gemini/gemini-neon/low');
   });
 
   it('route carries a why trail', () => {

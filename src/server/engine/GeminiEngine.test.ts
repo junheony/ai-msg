@@ -40,6 +40,10 @@ describe('geminiArgs', () => {
     expect(a).toEqual(['-p=hi', '--output-format', 'stream-json', '--model', 'gemini-3.8-flash', '--effort', 'low', '--mode', 'accept-edits', '--sandbox', '--disable-slash-commands', '--print-timeout', '0', '--conversation', CID]);
     expect(a).not.toContain('--dangerously-skip-permissions');
   });
+  it('neon → gemini-4-neon and passes xhigh effort', () => {
+    const a = geminiArgs({ resumeSessionId: null, model: 'gemini-neon', effort: 'xhigh', sandbox: 'read-only', prompt: 'hi' });
+    expect(a).toEqual(['-p=hi', '--output-format', 'stream-json', '--model', 'gemini-4-neon', '--effort', 'xhigh', '--mode', 'plan', '--disable-slash-commands', '--print-timeout', '0']);
+  });
 });
 
 describe('GeminiEventMapper', () => {

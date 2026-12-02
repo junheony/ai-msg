@@ -1134,7 +1134,7 @@ describe('TurnRunner: Gemini sessions (explicit only)', () => {
     const c = await ctx(new StubEngine(async () => []), { gemini: g.dep });
     await new TurnRunner(c.deps).run({ turnId: 't1', cwd: '/w', sessionId: null, text: 'x', engine: 'gemini' }, c.sink);
     // No effort picked → DEFAULT_EFFORT.gemini.
-    expect(g.calls[0]).toMatchObject({ account: 'g2', model: 'gemini-pro', effort: 'medium' });
+    expect(g.calls[0]).toMatchObject({ account: 'g2', model: 'gemini-neon', effort: 'medium' });
 
     const none = fakeGemini([], () => geminiOk(GSID));
     const c2 = await ctx(new StubEngine(async () => []), { gemini: none.dep });
@@ -1688,8 +1688,8 @@ describe('TurnRunner: 자동 분배 (chooseRoute)', () => {
     const c = await ctx(eng, { gemini: g.dep, autoRoute: auto({ autoEngines: ['gemini'], autoConsent: ['gemini'] }) });
     await new TurnRunner(c.deps).run({ turnId: 't1', cwd: '/w', sessionId: null, text: '이 함수 뭐야?', engine: 'auto', model: 'auto' }, c.sink);
     expect(eng.calls).toHaveLength(0);
-    expect(g.calls[0]).toMatchObject({ account: 'g1', model: 'gemini-flash', effort: 'low' });
-    expect(started(c)).toMatchObject({ engine: 'gemini', model: 'gemini-flash', reason: '자동 · 설명 · 한도 불명 → Gemini Flash · G1' });
+    expect(g.calls[0]).toMatchObject({ account: 'g1', model: 'gemini-neon', effort: 'low' });
+    expect(started(c)).toMatchObject({ engine: 'gemini', model: 'gemini-neon', reason: '자동 · 설명 · 한도 불명 → Gemini Neon · G1' });
   });
 
   it('accountPin + engine 자동: stays on Claude even when only Gemini is on and consented (review #3)', async () => {
