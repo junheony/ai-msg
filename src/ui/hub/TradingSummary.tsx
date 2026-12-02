@@ -125,7 +125,7 @@ export function ResearchStatus({ t, lab }: { t: TradingMerged; lab: LabFeed | nu
     <div className="tr-rs" data-testid="tr-research-status" role="group" aria-label="연구 상태">
       <dl className="tr-rs-rows">
         <div><dt>엔진 확인</dt><dd data-testid="tr-rs-fresh">{p.ok ? <>{p.lastPollKst ?? '시각 없음'}{p.stall && <span className="bad" data-testid="tr-rs-stall"> · {stallLine('페이퍼 엔진', p.stall)}</span>}<PastError p={p} /></> : <span className="bad">{saidError(p.error)}</span>}</dd></div>
-        <div><dt>원장</dt><dd className={!l.ok ? 'bad' : verify?.ok === false ? 'bad' : verify?.ok === true ? 'ok' : ''} data-testid="tr-rs-ledger">{l.ok ? <>검증 {verify === null ? '없음' : verify.ok === true ? '통과' : verify.ok === false ? '실패' : '미정'} · <a className="hub-open" href="#hub-lab">건수는 아래 원장 ↓</a></> : saidError(l.error)}</dd></div>
+        <div><dt>원장</dt><dd className={!l.ok ? 'bad' : verify?.ok === false ? 'bad' : verify?.ok === true ? 'ok' : ''} data-testid="tr-rs-ledger">{l.ok ? <>검증 {verify === null ? '없음' : verify.ok === true ? '통과' : verify.ok === false ? '실패' : '미정'} · <a className="hub-open" href="#hub-lab" onClick={openParts}>건수는 아래 원장 ↓</a></> : saidError(l.error)}</dd></div>
         {lab && <div><dt>연구 증빙</dt><dd className={labTone} data-testid="tr-rs-lab">{labState}{lab.response?.snapshot?.generated_at ? ` · ${fmtKstFull(lab.response.snapshot.generated_at)}` : ''}</dd></div>}
       </dl>
       <ResearchFresh rows={t.lab?.fresh ?? null} now={Date.now()} />
@@ -230,12 +230,15 @@ export function Shortlist({ t }: { t: TradingMerged }) {
         <a className="hub-open" href={labHash('ledger')}>장부</a>
         <a className="hub-open" href={labHash('live')}>페이퍼</a>
         <a className="hub-open" href={labHash('verify')}>검증</a>
-        <a className="hub-open" href="#hub-lab">원장 · 연구 증빙 ↓</a>
+        <a className="hub-open" href="#hub-lab" onClick={openParts}>원장 · 연구 증빙 ↓</a>
         {rest > 0 && <span className="tr-dim">나머지 {rest}개 북은 아래 전체 보기에</span>}
       </p>
     </div>
   );
 }
+
+/** 「↓」 링크는 접힌 원장 · 연구 증빙을 연 뒤 내려간다 — 닫힌 접힘으로 뛰어 아무것도 안 보이는 일 없게 */
+const openParts = () => { const d = document.getElementById('tr-parts-fold'); if (d instanceof HTMLDetailsElement) d.open = true; };
 
 /**
  * The one 「엔진 · 원장」 section (2026-11-25): engine freshness (with a stall line), the ledger's hash-chain check and per-book
@@ -251,7 +254,7 @@ export function TradingSummary({ t, lab, labApi, now }: { t: TradingMerged; lab:
         <ResearchStatus t={t} lab={lab} />
         <Shortlist t={t} />
         {/* 원장 · 연구 증빙 상세는 접힘 하나 안으로 — 지우지 않고 닫아 둔다 (위 상태 줄이 이 카드의 한 줄 결론) */}
-        <details className="tr-fold tr-parts-fold" data-testid="tr-parts-fold">
+        <details id="tr-parts-fold" className="tr-fold tr-parts-fold" data-testid="tr-parts-fold">
           <summary>원장 · 연구 증빙 자세히</summary>
           <div className="tr-parts" data-testid="hub-ledger">
             <LedgerPart l={t.ver2.ledger} />

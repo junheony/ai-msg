@@ -87,6 +87,17 @@ describe('tradingSay (요약 결론 줄)', () => {
 });
 
 describe('TradingSummary', () => {
+  it('원장 · 연구 증빙 상세는 닫힌 접힘 하나 안 — 「↓」 링크를 누르면 열리고, 접혀도 내용은 그대로', () => {
+    const t = merged([book('kpb_15m', { nTrades: 25 })], [fam({})]);
+    render(<TradingSummary t={t} lab={null} />);
+    const fold = screen.getByTestId<HTMLDetailsElement>('tr-parts-fold');
+    expect(fold.open).toBe(false);
+    expect(fold.contains(screen.getByTestId('hub-ledger'))).toBe(true);
+    const links = [...screen.getByTestId('tr-summary').querySelectorAll<HTMLAnchorElement>('a[href="#hub-lab"]')].filter((a) => a.textContent!.includes('↓'));
+    expect(links.length).toBeGreaterThan(0);
+    links[0]!.click();
+    expect(fold.open).toBe(true);
+  });
   it('renders one status row and a shortlist of at most five with honest labels, keeps failure and thin-sample counts visible, links the 연구소 tabs, never says 검증 완료', () => {
     const books = [book('hyp_h1', { openN: 3, nTrades: 2 }), book('kpb_15m', { nTrades: 25, openN: 6, realized: 341.5, unrealized: -726.43 }), book('zoo3_a', { nTrades: 40 }), book('zoo3_b'), book('zoo3_c'), book('zoo3_d'), book('fcv_1h', { nTrades: 11, equity: 59_970 })];
     const t = merged(books, [fam({})]);
