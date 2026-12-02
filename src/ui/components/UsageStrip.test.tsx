@@ -250,9 +250,21 @@ describe('UsageStrip', () => {
     expect((seg('x1').querySelector('.usage-seg-bar > i') as HTMLElement).style.width).toBe('0%');
     cleanup();
     strip(snap({ grokSeats: { x1: { status: 'ok', lastTurnAt: at(-60_000), lastError: null, cooldownUntil: null, today } } }), 'a', { grok });
-    expect(el().getAttribute('aria-label')).toContain('Grok 사용 가능');
+    expect(el().getAttribute('aria-label')).toContain('Grok 사용 가능, 한도 정보 없음');
     reveal();
-    expect(seg('x1').querySelector('.usage-seg-num')!.textContent).toBe('가능');
+    // No subscription numbers: 미확인, counted with the seats whose amount is not known.
+    expect(seg('x1').querySelector('.usage-seg-num')!.textContent).toBe('미확인');
+    expect(screen.getByTestId('usage-pop-say').textContent).toContain('곳은 남은 양 모름');
+    cleanup();
+    // Billing whose weekly period ended weeks ago (live 2026-12-02): 미확인 with no reset, never a dotted 100 %.
+    const old = { usedPct: 43, windowStart: at(-24 * 86_400_000), windowEnd: at(-17 * 86_400_000), tier: 'SuperGrok Heavy', fetchedAt: at(-21 * 86_400_000), periodType: 'WEEKLY' };
+    strip(snap({ grokSeats: { x1: { status: 'ok', lastTurnAt: at(-60_000), lastError: null, cooldownUntil: null, today, billing: old } } }), 'a', { grok });
+    expect(el().getAttribute('aria-label')).toContain('Grok 사용 가능, 한도 정보 없음');
+    reveal();
+    expect(seg('x1').querySelector('.usage-seg-num')!.textContent).toBe('미확인');
+    expect(screen.getByTestId('pop-x1').textContent).not.toContain('100%');
+    expect(screen.getByTestId('pop-x1').querySelector('.usage-pop-reset')!.textContent).toBe('');
+    expect(screen.getByTestId('pop-x1').className).toContain('lim-use');
     cleanup();
     strip(snap(), 'a', { grok });
     expect(el().getAttribute('aria-label')).toContain('Grok 알 수 없음');

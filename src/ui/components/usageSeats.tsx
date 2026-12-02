@@ -246,6 +246,11 @@ function grokNow(g: GrokUsage, now: number): GrokUsage {
 }
 
 /** Grok's status sentence (design §3/§7-4): the main row when there is no subscription usage (or a cooldown / login problem). */
+/** A Grok seat that takes turns but whose subscription usage is unknown (billing never read, or its period has ended). */
+export const GROK_NO_LIMIT = '한도 정보 없음';
+/** The same, as the popover's value cell. */
+export const GROK_UNCHECKED = '미확인';
+
 function grokMainText(g: GrokUsage, now: number): string {
   if (g.status === 'down') return '로그인 필요';
   if (g.status === 'cooldown') return `한도 — ${g.cooldownUntil ? resetStamp(g.cooldownUntil) : '알 수 없음'} 이후`;
@@ -289,6 +294,20 @@ function grokSeatData(seat: GrokAccount, snap: GrokUsage, now: number, bot?: Gro
   if (g.loggedIn === false) {
     const hint = `Grok ${GROK_LABEL[seat]} 로그인 필요 — 로그인 버튼으로 xAI 로그인하면 이 자리를 쓸 수 있습니다`;
     return { seat, engine: 'grok', mark, rows: [], status: 'unknown', reasonLine: '로그인 필요', hint, loginNeeded: true, extraPopover };
+  }
+  // A billing period whose end has passed: deck has not read the new one, so how much is left is not known. No bar
+  // (an assumed 0 % used read as a dotted 100 % with no reset); the seat itself still takes turns.
+  if (week?.estimated && g.billing) {
+    const ended = g.billing.windowEnd ? resetStamp(g.billing.windowEnd) : '';
+    return {
+      seat, engine: 'grok', mark, rows: [], status: g.status,
+      reasonLine: g.status === 'ok' || g.status === 'unknown' ? `${GROK_NO_LIMIT} — 지난 기간${ended ? `(${ended} 종료)` : ''} 값만 있음` : grokMainText(g, now),
+      ...(g.status === 'down' ? { loginNeeded: true } : {}),
+      ...(g.status === 'cooldown' && g.cooldownUntil ? { until: g.cooldownUntil } : {}),
+      observed: `확인 · ${resetStamp(g.billing.fetchedAt)}`,
+      fetchedAt: g.billing.fetchedAt,
+      extraPopover,
+    };
   }
   if (!week || !g.billing) {
     return {
@@ -569,8 +588,9 @@ export function chipState({ seats, current, next, stale: snapshotStale, now, lab
     compactText = `${left}%`;
     spoken = `${left}퍼센트 남음${reset ? `, ${spokenCountdown(reset)} 뒤 초기화` : ''}${stale ? `, ${staleNote(ago, d.polled).replace('. ', ', ')}` : estimated ? ', 추정' : ''}`;
   } else {
+    // Grok with no subscription numbers still takes turns: 미확인 (not 가능, and never an assumed 100 %).
     const ok = d.engine === 'grok' && d.status === 'ok';
-    kind = ok ? 'ok' : 'unknown'; text = ok ? '가능' : '?'; compactText = text; spoken = ok ? '사용 가능' : '알 수 없음';
+    kind = ok ? 'ok' : 'unknown'; text = ok ? GROK_UNCHECKED : '?'; compactText = text; spoken = ok ? `사용 가능, ${GROK_NO_LIMIT}` : '알 수 없음';
   }
   if (nextSeat) compactText = kind === 'spent' || kind === 'cooldown' ? compactText : '';
   return {

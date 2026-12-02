@@ -515,11 +515,24 @@ describe('usage seats · Grok (cooldown expiry, midnight, subscription)', () => 
     expect(screen.getByTestId('account-x1').className).toContain('cooldown');
   });
 
-  it('a period that ended since the reading reads as a fresh period (estimated, not the old number)', () => {
-    sheet(grokUsage({ billing: billing(90, NOW - 60_000) }), null, bin);
-    const row = screen.getByTestId('x1-week');
-    expect(row.textContent).toContain('100%');
-    expect(row.className).toContain('estimated');
+  it('a period that ended since the reading: 한도 정보 없음, no bar and no assumed 100 % (2026-12-02: billing from 11/15)', () => {
+    const end = NOW - 17 * 86_400_000;
+    sheet(grokUsage({ billing: billing(43, end) }), null, bin);
+    expect(screen.queryByTestId('x1-week')).toBeNull();
+    expect(screen.getByTestId('x1-main').textContent).toBe(`한도 정보 없음 — 지난 기간(${resetStamp(new Date(end).toISOString())} 종료) 값만 있음`);
+    expect(screen.getByTestId('account-x1').querySelector('.usage-bar')).toBeNull();
+    expect((screen.getByTestId('account-x1').querySelector('.usage-seg-bar > i') as HTMLElement).style.width).toBe('0%');
+    expect(screen.getByTestId('account-x1').textContent).not.toContain('100%');
+    // The seat still takes turns, and the reading's time is still said.
+    expect(screen.getByTestId('account-x1').className).not.toContain('down');
+    expect(screen.getByTestId('x1-observed').textContent).toContain('확인');
+  });
+
+  it('a real 0 % in the current period still reads 100 % left with its real reset', () => {
+    sheet(grokUsage({ billing: billing(0) }), null, bin);
+    expect(screen.getByTestId('x1-week').textContent).toContain('100%');
+    expect(screen.getByTestId('x1-week').className).not.toContain('estimated');
+    expect(screen.queryByTestId('x1-main')).toBeNull();
   });
 
   it('without the subscription usage and no turn yet: "아직 사용 없음", no bar', () => {
