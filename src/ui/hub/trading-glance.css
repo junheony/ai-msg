@@ -7,7 +7,7 @@
 @media (max-width: 760px) { .hub-page[data-mode="trading"] .hud-tab ~ .tg { margin-top: -14px; margin-bottom: 2px; } }
 /* 지갑 | 타점 모의 위, 페이퍼 북(피드 포함) 아래 전체 폭 — 1100 밑은 한 줄씩 */
 .tg-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-areas: "wallet entry" "paper paper"; gap: var(--td-s4, 16px); }
-.tg-wallet { grid-area: wallet; } .tg-entry { grid-area: entry; } .tg-paper { grid-area: paper; }
+.tg-wallet { grid-area: wallet; } .tg-entry { grid-area: entry; align-self: start; } /* 옆 지갑 카드 높이에 맞춰 늘리지 않음 — 카드 안 빈 띠 없음 */ .tg-paper { grid-area: paper; }
 @media (max-width: 1099px) { .tg-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "wallet" "entry" "paper"; } }
 .tg-hint { margin: 8px 0 0; font-size: 12px; color: #adb7c3; overflow-wrap: anywhere; }
 .tg-paper .tg-chips { flex-wrap: wrap; }

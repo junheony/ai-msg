@@ -250,10 +250,14 @@ export function TradingSummary({ t, lab, labApi, now }: { t: TradingMerged; lab:
       <div className="b">
         <ResearchStatus t={t} lab={lab} />
         <Shortlist t={t} />
-        <div className="tr-parts" data-testid="hub-ledger">
-          <LedgerPart l={t.ver2.ledger} />
-          <LabPanel api={labApi} now={now} feed={lab ?? undefined} part />
-        </div>
+        {/* 원장 · 연구 증빙 상세는 접힘 하나 안으로 — 지우지 않고 닫아 둔다 (위 상태 줄이 이 카드의 한 줄 결론) */}
+        <details className="tr-fold tr-parts-fold" data-testid="tr-parts-fold">
+          <summary>원장 · 연구 증빙 자세히</summary>
+          <div className="tr-parts" data-testid="hub-ledger">
+            <LedgerPart l={t.ver2.ledger} />
+            <LabPanel api={labApi} now={now} feed={lab ?? undefined} part />
+          </div>
+        </details>
       </div>
       <Notes testid="tr-summary-notes" count={2}>
         <p className="tr-note">페이퍼 엔진 신선도 · 원장 검증 · 북 목록(은퇴 포함) · 연구 증빙 · 읽기 전용</p>
