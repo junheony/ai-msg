@@ -258,20 +258,26 @@ describe('내 바이낸스 in the Trading room', () => {
     if (attention) expect(panel.compareDocumentPosition(attention) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(panel.querySelectorAll('button, input, select, form, a[href]').length).toBe(0);
   });
-  it('결론 줄 (2026-11-15 P0 2차): 페이퍼 엔진 블록이 있으면 탭 바로 아래 한 줄, 내 바이낸스는 그다음', async () => {
+  it('머리 (2026-12-03 오너: 헤드라인 뺌): 탭 바로 아래는 모의 표시 배지 한 줄뿐, 내 바이낸스는 그다음', async () => {
     room({ mode: { ...trading, trading: buildMerged() } });
     await waitFor(() => expect(screen.getByTestId('bn-panel').dataset.state).toBe('ok'));
     const kids = [...screen.getByTestId('hub-mode-trading').children];
     expect(kids[1]).toBe(screen.getByTestId('hub-trading-tabs'));
-    // the 개요's grammar: the trading bot's ring, then the one sentence
-    expect(kids[2]).toBe(screen.getByTestId('hud-tab'));
-    expect(kids[2]!.contains(screen.getByTestId('tr-say'))).toBe(true);
+    // 결론 줄(헤드라인)은 없다 — 배지 하나가 머리
+    expect(kids[2]).toBe(screen.getByTestId('tr-head'));
+    expect(kids[2]!.contains(screen.getByTestId('tr-paper-only'))).toBe(true);
+    expect(screen.queryByTestId('tr-say')).toBeNull();
+    expect(screen.queryByTestId('hud-tab')).toBeNull();
     // 읽기 실패 한 줄(이 픽스처에선 위험·홀드)이 결론 바로 아래, 그다음 내 바이낸스
     expect(kids[3]).toBe(screen.getByTestId('tr-fetch-err'));
     // 목업 2차: 그다음 첫 화면 묶음(총 자산 · 리스크 게이지 · 모의 거래 라이브), 예전 카드는 그 아래 접힘
     expect(kids[4]).toBe(screen.getByTestId('tr-glance'));
     expect(kids[5]).toBe(screen.getByTestId('tr-more'));
-    expect(screen.getByTestId('tr-say').textContent).toMatch(/^모의 거래만 돌아요 · /);
+    expect(screen.getByTestId('hub-mode-trading').textContent).not.toContain('모의 거래만 돌아요');
+    expect(screen.getByTestId('hub-mode-trading').textContent).not.toContain('정하실 일 없어요');
+    expect(screen.getAllByTestId('tr-paper-only')).toHaveLength(1);
+    expect(screen.getAllByTestId('lab-paper')).toHaveLength(1);
+    expect(screen.getByTestId('lab-paper').textContent).toBe('모의 거래만 · 실전 꺼짐');
   });
 });
 

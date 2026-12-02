@@ -8,7 +8,7 @@
  * KPI tiles, room/engine detail) live once in the 전체 보기 fold below, and the 연구소 tabs (장부 · 페이퍼 · 검증) are linked.
  * Read-only; nothing here sums books from different engines.
  */
-import type { LabGateFamily, ResearchFreshRow, TradingMerged, Ver2Book, Ver2LedgerStat } from '../../shared/hub-types';
+import type { LabGateFamily, ResearchFreshRow, TradingMerged, Ver2Book, Ver2Ledger, Ver2LedgerStat } from '../../shared/hub-types';
 import type { LabState } from '../../shared/lab-types';
 import type { LabFeed } from './lab/useLabFeed';
 import { LabPanel } from './lab/LabPanel';
@@ -79,27 +79,31 @@ export function ver2Totals(books: readonly Ver2Book[]): { realized: number | nul
 /** The paper engine's one verdict word, from its own `live` flag — never assumed. */
 export function engineVerdict(p: TradingMerged['ver2']['paper']): { text: string; tone: 'ok' | 'warn' | 'bad' } {
   if (!p.ok) return { text: '페이퍼 엔진 응답 없음', tone: 'bad' };
-  if (p.live === true) return { text: 'LIVE 플래그 감지 · 확인 필요', tone: 'bad' };
+  if (p.live === true) return { text: '실전 표시 켜짐 · 확인 필요', tone: 'bad' };
   if (p.live === false) return { text: '모의 거래만 · 실전 꺼짐', tone: 'ok' };
-  return { text: 'PAPER · 모드 미보고', tone: 'warn' };
+  return { text: '모의 · 모드 미보고', tone: 'warn' };
 }
 
 /**
- * The Trading 요약's conclusion line (2026-11-15 P0 2차), the first thing on the page: whether real orders are off, how many
- * paper positions are open, and whether anything waits for the owner — from the paper engine's own flags and the room's
- * decision, never assumed. The numbers live in the blocks below; this line only says where things stand.
+ * 요약 머리의 「정하실 일」 한 줄 (2026-12-03 오너: 상단 헤드라인은 뺀다). 예전 결론 줄(「모의 거래만 돌아요 · 정하실 일 없어요」)은
+ * 사라지고, 결론 줄이 하던 일 중 배지(PaperOnly)가 말하지 않는 것만 남긴다 — 방의 결정과 페이퍼 엔진 멈춤. 실전 플래그 · 엔진 무응답은
+ * 바로 옆 배지가 이미 말하므로 여기서 다시 쓰지 않는다. 할 말이 없으면 null (줄을 그리지 않는다).
  */
-export function tradingSay(p: TradingMerged['ver2']['paper'], decision: string): string {
-  const ask = decision && decision !== '조치 없음' ? ownerText(decision) : '정하실 일 없어요';
-  if (p.live === true) return `실전 거래 표시가 켜져 있어요 — 확인이 필요해요`;
-  if (!p.ok) return `모의 거래 엔진이 응답하지 않아요 · ${ask}`;
-  if (p.stall) return `${stallLine('페이퍼 엔진', p.stall)} · ${ask}`;
-  // 목업 2차 P1-2: 390 에서 18/700 한 줄. 열린 포지션 수는 아래 첫 화면 칩·피드가 보여 준다.
-  return `${p.live === false ? '모의 거래만 돌아요' : '모의 거래가 돌고 있어요'} · ${ask}`;
+export function tradingAsk(p: TradingMerged['ver2']['paper'], decision: string): { decision: string | null; stall: string | null } | null {
+  const ask = decision && decision !== '조치 없음' && !/^정하실 일 없/.test(decision) ? ownerText(decision) : null;
+  const stall = p.ok && p.stall ? stallLine('페이퍼 엔진', p.stall) : null;
+  return ask || stall ? { decision: ask, stall } : null;
 }
 
-export function TradingSay({ t, decision }: { t: TradingMerged; decision: string }) {
-  return <p className="tr-say" data-testid="tr-say">{tradingSay(t.ver2.paper, decision)}</p>;
+export function TradingAsk({ t, decision }: { t: TradingMerged; decision: string }) {
+  const a = tradingAsk(t.ver2.paper, decision);
+  if (!a) return null;
+  return (
+    <p className="tr-ask" data-testid="tr-ask" role="status">
+      {a.decision && <><span className="tr-ask-k">정하실 일</span><span className="tr-ask-v">{a.decision}</span></>}
+      {a.stall && <span className="tr-ask-stall bad">{a.stall}</span>}
+    </p>
+  );
 }
 
 /**
@@ -110,22 +114,44 @@ export function PaperOnly({ p }: { p: TradingMerged['ver2']['paper'] }) {
   const v = engineVerdict(p);
   return (
     <p className={`tr-ro-strip ${v.tone}`} data-testid="tr-paper-only" role="note">
-      <span className="tr-ro-mark" data-testid="lab-paper" title="페이퍼 엔진이 보고한 live 플래그에서 읽음">{v.text}</span>
+      <span className="tr-ro-mark" data-testid="lab-paper" title="페이퍼 엔진이 보고한 실전 표시에서 읽음">{v.text}</span>
       <span className="tr-ro-say">{p.ok && p.live === false ? '실제 주문 없음 · ' : ''}이 화면은 읽기만</span>
     </p>
   );
 }
 
+/**
+ * 엔진 · 원장 카드의 핵심 숫자 (2026-12-03 오너: 「큰 숫자는 검증 원장 건수로」). 서버가 이미 주는 원장 검증 결과
+ * `ver2.ledger.verify` 의 `n`(해시 체인 검증이 센 기록 수)을, 검증이 통과(`ok === true`)했을 때만 그대로 올린다 — 더하거나 고치지 않는다.
+ * 검증 실패 · 미정 · 원장 응답 없음 · 값 없음이면 숫자 대신 「확인 불가」와 이유 한 줄.
+ */
+export function ledgerFigure(l: Ver2Ledger): { n: number | null; caption: string; state: string; tone: 'ok' | 'warn' | 'bad' } {
+  const v = l.verify;
+  if (!l.ok) return { n: null, caption: `원장 ${saidError(l.error)}`, state: '원장 응답 없음', tone: 'bad' };
+  if (v === null) return { n: null, caption: '원장 검증 기록이 아직 없어요', state: '원장 검증 없음', tone: 'warn' };
+  if (v.ok === false) return { n: null, caption: '원장 검증이 실패해 건수를 올리지 않아요', state: '원장 검증 실패', tone: 'bad' };
+  if (v.ok !== true) return { n: null, caption: '원장 검증 결과가 정해지지 않았어요', state: '원장 검증 미정', tone: 'warn' };
+  if (!ok(v.n)) return { n: null, caption: '검증은 통과했지만 건수가 보고되지 않았어요', state: '원장 검증 통과', tone: 'ok' };
+  return { n: v.n, caption: '검증 통과한 원장 기록', state: '원장 검증 통과', tone: 'ok' };
+}
+
+export function LedgerFigure({ f }: { f: ReturnType<typeof ledgerFigure> }) {
+  return (
+    <p className="tc-fig" data-testid="tr-ledger-fig">
+      <span className={`tc-fig-v num${f.n === null ? ' none' : ''}`} data-testid="tr-ledger-n">{f.n === null ? '확인 불가' : `${f.n.toLocaleString('en-US')}건`}</span>
+      <span className="tc-fig-k">{f.caption}</span>
+    </p>
+  );
+}
+
 export function ResearchStatus({ t, lab }: { t: TradingMerged; lab: LabFeed | null }) {
-  const p = t.ver2.paper, l = t.ver2.ledger;
+  const p = t.ver2.paper;
   const labState = lab ? (lab.clientError ?? (lab.response ? LAB_STATE_KO[lab.response.state] : '불러오는 중…')) : null;
   const labTone = !lab ? '' : lab.clientError || (lab.response && (lab.response.state === 'error' || lab.response.state === 'offline' || lab.response.state === 'verify-failed')) ? 'bad' : lab.response?.state === 'ok' ? 'ok' : 'warn';
-  const verify = l.verify;
   return (
     <div className="tr-rs" data-testid="tr-research-status" role="group" aria-label="연구 상태">
       <dl className="tr-rs-rows">
         <div><dt>엔진 확인</dt><dd data-testid="tr-rs-fresh">{p.ok ? <>{p.lastPollKst ?? '시각 없음'}{p.stall && <span className="bad" data-testid="tr-rs-stall"> · {stallLine('페이퍼 엔진', p.stall)}</span>}<PastError p={p} /></> : <span className="bad">{saidError(p.error)}</span>}</dd></div>
-        <div><dt>원장</dt><dd className={!l.ok ? 'bad' : verify?.ok === false ? 'bad' : verify?.ok === true ? 'ok' : ''} data-testid="tr-rs-ledger">{l.ok ? <>검증 {verify === null ? '없음' : verify.ok === true ? '통과' : verify.ok === false ? '실패' : '미정'} · <a className="hub-open" href="#hub-lab" onClick={openParts}>건수는 아래 원장 ↓</a></> : saidError(l.error)}</dd></div>
         {lab && <div><dt>연구 증빙</dt><dd className={labTone} data-testid="tr-rs-lab">{labState}{lab.response?.snapshot?.generated_at ? ` · ${fmtKstFull(lab.response.snapshot.generated_at)}` : ''}</dd></div>}
       </dl>
       <ResearchFresh rows={t.lab?.fresh ?? null} now={Date.now()} />
@@ -151,6 +177,14 @@ export function ageWords(h: number | null): string {
   return h < 48 ? `${Math.floor(h)}시간 전` : `${Math.floor(h / 24)}일 전`;
 }
 
+/**
+ * 연구 출처 한 줄의 이름 · 판정을 쉬운 말로 (2026-12-03 오너: 영어 용어도 한국어로). ownerText 는 모르는 상태어(PASS)를 지워
+ * 「PASS 0개」가 「0개」로 뜻이 바뀌므로, 그 전에 PASS → 통과로 먼저 바꾼다. 전략 · 실험 이름(v11-confirm-v1 등)은 이름이라 그대로.
+ */
+export function researchWords(text: string): string {
+  return ownerText(text.replace(/\bPASS\b/g, '통과').replace(/\s*\(trial log\)/g, ' 기록').replace(/\(owner /g, '(오너 '));
+}
+
 /** 연구 상태 freshness: each research source's own verdict, when it was written (KST), and a stale flag past its threshold.
  *  Read-only; the recommendation gate stays fail-closed whatever these rows say. */
 export function ResearchFresh({ rows, now }: { rows: readonly ResearchFreshRow[] | null; now: number }) {
@@ -169,11 +203,11 @@ export function ResearchFresh({ rows, now }: { rows: readonly ResearchFreshRow[]
               <details className="tr-rf-row">
                 <summary>
                   <i className={`tr-rf-dot ${tone}`} aria-hidden="true" />
-                  <span className="tr-rf-name">{ownerText(r.label)}</span>
+                  <span className="tr-rf-name">{researchWords(r.label)}</span>
                   <span className={`tr-rf-age num ${tone === 'ok' ? '' : tone}`}>{r.verdict ? ageWords(age) : '파일 없음'}{r.stale && r.at ? ' · 오래됨' : ''}</span>
                 </summary>
                 <p className="tr-rf-body">
-                  {r.verdict ? ownerText(r.verdict) : <span className="bad">파일 없음</span>}
+                  {r.verdict ? researchWords(r.verdict) : <span className="bad">파일 없음</span>}
                   <span className="tr-dim"> · {r.oneShot && r.at ? '1회 실행 결과 · ' : ''}{r.at ? fmtKstFull(r.at) : '시각 없음'} ({ageWords(age)})</span>
                   {r.stale && r.at && <span className="warn"> · 오래됨 ({r.staleAfterH >= 48 ? `${r.staleAfterH / 24}일` : `${r.staleAfterH}시간`} 넘음)</span>}
                 </p>
@@ -246,10 +280,12 @@ const openParts = () => { const d = document.getElementById('tr-parts-fold'); if
  * separate 원장 · 연구 증빙 section; `#hub-lab` still lands here.
  */
 export function TradingSummary({ t, lab, labApi, now }: { t: TradingMerged; lab: LabFeed | null; labApi?: LabApi; now?: number }) {
+  const fig = ledgerFigure(t.ver2.ledger);
   return (
     <section id="hub-lab" className="sec open-static tr-sec tr-summary tc" aria-label="엔진 · 원장" data-testid="tr-summary">
       {/* 모의 거래만 배지는 화면 맨 위 한 곳(PaperOnly)에만 — 여기서 다시 붙이지 않는다 */}
-      <div className="sh tc-head"><span className="sec-title tc-title">엔진 · 원장</span></div>
+      <div className="sh tc-head"><span className="sec-title tc-title">엔진 · 원장</span><span className={`tc-state ${fig.tone}`} data-testid="tr-ledger-state"><i aria-hidden="true" />{fig.state}</span></div>
+      <LedgerFigure f={fig} />
       <div className="b">
         <ResearchStatus t={t} lab={lab} />
         <Shortlist t={t} />

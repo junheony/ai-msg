@@ -277,10 +277,6 @@ a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: va
 /* 탭 개편 2차: 요약 첫 화면의 읽기 실패는 한 줄 (TradingFetchErrors) — 14px 본문, 저절로 다시 읽는다는 말은 흐린 글자 */
 /* 2026-11-15 P0 2차: 결론 줄(.tr-say) 바로 아래에 13px 한 줄로 */
 .tr-fetch-err { margin: 0 0 12px; padding: 6px 12px; border-radius: 6px; background: #121821; color: #e8edf3; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
-/* 요약 결론 줄: 20/700 (390: 18) */
-.tr-say { margin: 4px 0 8px; font-size: var(--td-fs-verdict, 20px); font-weight: 700; line-height: 1.4; color: var(--fg-strong); word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; }
-/* 390: 결론 18/700 한 줄 — 고리를 빼서 폭을 준다 (목업 2차 P1-2) */
-@media (max-width: 760px) { .tr-say { font-size: 18px; } .hub-page[data-mode="trading"] .hud-tab .hud-bot { display: none; } }
 
 /* 목업 2차 머리: 서버 생성 시각 + 새로고침 아이콘 (1440 32px · 390 44px, 첫 줄 오른쪽 끝) */
 .ph .tr-stamp { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -331,15 +327,17 @@ a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: va
   .hub-page[data-mode="trading"] .ph .hub-src-chev { margin-left: 2px; }
 }
 
-/* 2026-12-03 읽기 쉬운 화면: 「모의 거래만 · 실전 꺼짐」은 결론 줄 옆 한 곳에만 (카드마다 반복하지 않음). 1440 같은 줄 오른쪽, 390 결론 아래 */
-.tr-say-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-width: 0; margin: 4px 0 8px; }
-.tr-say-row > .tr-say { margin: 0; flex: 1 1 320px; min-width: 0; }
+/* 2026-12-03 읽기 쉬운 화면: 「모의 거래만 · 실전 꺼짐」은 화면 머리 한 곳에만 (카드마다 반복하지 않음).
+   오너 수정(같은 날): 결론 줄(헤드라인)은 뺐다 — 탭 바로 아래 배지 한 줄, 정하실 일 · 엔진 멈춤이 있을 때만 그 아래 한 줄 */
+.tr-head-row { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; margin: 0 0 16px; }
+.tr-ask { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; min-width: 0; font-size: 15px; font-weight: 600; line-height: 1.5; color: var(--fg-strong); overflow-wrap: anywhere; }
+.tr-ask-k { padding: 1px 10px; border: 1px solid var(--warn); border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--warn); white-space: nowrap; }
+.tr-ask-stall.bad { color: var(--danger); }
 .tr-ro-strip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; min-width: 0; font-size: 13px; line-height: 20px; color: var(--muted); }
 .tr-ro-mark { display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px; border: 1px solid rgba(92, 157, 255, .55); border-radius: 999px; color: var(--accent); font-weight: 700; white-space: nowrap; }
 .tr-ro-mark::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 .tr-ro-strip.warn .tr-ro-mark { border-color: var(--warn); color: var(--warn); }
 .tr-ro-strip.bad .tr-ro-mark { border-color: var(--danger); color: var(--danger); }
-@media (max-width: 760px) { .tr-say-row { gap: 8px; } .tr-say-row > .tr-say { flex-basis: 100%; } }
 
 /* 엔진 · 원장: 다른 카드와 같은 껍데기(.tc) — 안쪽 칸은 유리판 대신 선 하나 */
 .tr-summary.tc .tr-rs-rows > div { border: 0; border-left: 2px solid var(--td-line); border-radius: 0; background: none; padding: 2px 0 2px 12px; }

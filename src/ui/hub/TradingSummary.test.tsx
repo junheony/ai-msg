@@ -9,7 +9,8 @@ import type { LabGateFamily, LabGateStep, TradingMerged, Ver2Book, Ver2LedgerSta
 import { BOT_NOW, LEDGER_HEALTH, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY, PAPER_EQUITY, PAPER_EVENTS, PAPER_STATE, PAPER_TRADES, STATUS_8830 } from '../../server/hub/__fixtures__/trading-bots';
 import { buildLedger, buildPaper, parseEquity } from '../../server/hub/cblabx';
 import { buildRoom } from '../../server/hub/tradingRoom';
-import { ageWords, bookStatus, engineVerdict, PaperOnly, ResearchFresh, shortlist, TradingSummary, tradingSay, ver2Totals, FORBIDDEN_STATUS_WORDS, SHORTLIST } from './TradingSummary';
+import { ageWords, bookStatus, engineVerdict, ledgerFigure, PaperOnly, researchWords, ResearchFresh, shortlist, TradingSummary, tradingAsk, ver2Totals, FORBIDDEN_STATUS_WORDS, SHORTLIST } from './TradingSummary';
+import { findDevText } from '../../shared/devtext';
 
 const book = (id: string, o: Partial<Ver2Book> = {}): Ver2Book => ({ id, label: id, strategy: id, tf: '1h', symbols: ['BTCUSDT'], cashStart: 60_000, equity: 60_000, realized: 0, unrealized: 0, nTrades: 0, wins: 0, netPnl: 0, avgR: null, maxDdPct: 0, openN: 0, lastBarKst: null, signalsSeen: null, spark: [], ...o });
 const stat = (book: string, progress: string | null): Ver2LedgerStat => ({ book, signals: null, signalsCert: null, exits: null, exitsCert: null, rCertSum: null, latencyMedianS: null, progress });
@@ -63,26 +64,47 @@ describe('shortlist / ver2Totals / engineVerdict', () => {
     expect(ver2Totals([book('a', { realized: 100, unrealized: -30 }), book('b', { realized: -20, unrealized: null })])).toEqual({ realized: 80, unrealized: -30, counted: 2 });
     expect(ver2Totals([book('a', { realized: null, unrealized: null })])).toEqual({ realized: null, unrealized: null, counted: 0 });
   });
-  it('the verdict is the engine\'s own live flag: false → PAPER ONLY · LIVE OFF, true → red, unknown → 모드 미보고, down → 응답 없음', () => {
+  it('the verdict is the engine\'s own live flag: false → 모의 거래만 · 실전 꺼짐, true → red, unknown → 모드 미보고, down → 응답 없음', () => {
     const paper = buildPaper(PAPER_STATE, null, PAPER_TRADES, parseEquity(PAPER_EQUITY), PAPER_EVENTS);
     expect(engineVerdict({ ...paper, live: false })).toEqual({ text: '모의 거래만 · 실전 꺼짐', tone: 'ok' });
     expect(engineVerdict({ ...paper, live: true }).tone).toBe('bad');
-    expect(engineVerdict({ ...paper, live: null })).toEqual({ text: 'PAPER · 모드 미보고', tone: 'warn' });
+    expect(engineVerdict({ ...paper, live: null })).toEqual({ text: '모의 · 모드 미보고', tone: 'warn' });
     expect(engineVerdict({ ...paper, ok: false, error: '연결 실패' }).tone).toBe('bad');
   });
 });
 
-describe('tradingSay (요약 결론 줄)', () => {
+describe('tradingAsk (헤드라인 대신: 정하실 일 · 엔진 멈춤만)', () => {
   const paper = buildPaper(PAPER_STATE, null, PAPER_TRADES, parseEquity(PAPER_EQUITY), PAPER_EVENTS);
-  it('실전 꺼짐 · 정할 일 — 목업 2차 문구 그대로, 쉬운 한국어만', () => {
-    const say = tradingSay({ ...paper, live: false }, '조치 없음');
-    expect(say).toBe('모의 거래만 돌아요 · 정하실 일 없어요');
-    expect(say).not.toMatch(/ver2|PAPER|LIVE|[A-Za-z_]{4,}/);
+  it('평상시(실전 꺼짐 · 정할 일 없음)에는 줄 자체가 없다 — 예전 「모의 거래만 돌아요 · 정하실 일 없어요」 헤드라인은 빠짐 (2026-12-03 오너)', () => {
+    expect(tradingAsk({ ...paper, live: false, stall: null }, '조치 없음')).toBeNull();
+    expect(tradingAsk({ ...paper, live: false, stall: null }, '')).toBeNull();
+    expect(tradingAsk({ ...paper, live: false, stall: null }, '정하실 일 없음')).toBeNull();
   });
-  it('live 플래그가 켜지면 그것부터, 엔진이 죽으면 응답 없음, 정할 일이 있으면 그 말', () => {
-    expect(tradingSay({ ...paper, live: true }, '조치 없음')).toContain('실전 거래 표시가 켜져');
-    expect(tradingSay({ ...paper, ok: false }, '조치 없음')).toContain('응답하지 않아요');
-    expect(tradingSay({ ...paper, live: false }, '주의 항목 확인')).toMatch(/ · 주의 항목 확인$/);
+  it('정할 일이 있으면 그 말 그대로, 엔진이 멈췄으면 멈춤 줄 — 실전 플래그 · 엔진 무응답은 옆 배지가 말하므로 여기서 반복하지 않는다', () => {
+    expect(tradingAsk({ ...paper, live: false, stall: null }, '주의 항목 확인')).toEqual({ decision: '주의 항목 확인', stall: null });
+    expect(tradingAsk({ ...paper, live: false, stall: { ageS: 900, why: 'poll' } }, '조치 없음')!.stall).toMatch(/페이퍼 엔진/);
+    expect(tradingAsk({ ...paper, live: true, stall: null }, '조치 없음')).toBeNull();
+    expect(tradingAsk({ ...paper, ok: false, stall: null }, '조치 없음')).toBeNull();
+  });
+});
+
+describe('ledgerFigure (엔진 · 원장 카드의 큰 숫자 = 검증 원장 건수)', () => {
+  const ledger = () => buildLedger(LEDGER_HEALTH, null, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY);
+  it('검증이 통과했을 때만 응답의 verify.n 을 그대로 — 더하거나 고치지 않는다', () => {
+    const l = ledger();
+    l.verify = { ok: true, msg: 'ok (227 records)', n: 227, warnings: [] };
+    expect(ledgerFigure(l)).toMatchObject({ n: 227, caption: '검증 통과한 원장 기록', tone: 'ok' });
+    // records 와 달라도 verify.n 을 쓴다 (다른 필드에서 계산하지 않음)
+    l.records = 999;
+    expect(ledgerFigure(l).n).toBe(227);
+  });
+  it('필드가 없거나 비어 있거나 검증이 실패 · 미정 · 원장 무응답이면 숫자 없이 확인 불가 쪽', () => {
+    const l = ledger();
+    expect(ledgerFigure({ ...l, verify: null }).n).toBeNull();
+    expect(ledgerFigure({ ...l, verify: { ok: true, msg: '', n: null, warnings: [] } }).n).toBeNull();
+    expect(ledgerFigure({ ...l, verify: { ok: false, msg: 'chain broken', n: 227, warnings: [] } })).toMatchObject({ n: null, tone: 'bad' });
+    expect(ledgerFigure({ ...l, verify: { ok: null, msg: '', n: 227, warnings: [] } }).n).toBeNull();
+    expect(ledgerFigure({ ...l, ok: false, error: '연결 실패' })).toMatchObject({ n: null, tone: 'bad' });
   });
 });
 
@@ -119,7 +141,7 @@ describe('TradingSummary', () => {
     for (const r of rows) expect(r.querySelector('.tr-sl-st')!.textContent).not.toMatch(FORBIDDEN_STATUS_WORDS);
     expect(screen.getByTestId('tr-shortlist').textContent).not.toMatch(/PASS|검증 실패|추가검증/);
     expect(screen.getByTestId('tr-shortlist').textContent).toContain('나머지 2개 북');
-    expect([...container.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['#hub-lab', '#lab=ledger', '#lab=live', '#lab=verify', '#hub-lab']);
+    expect([...container.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['#lab=ledger', '#lab=live', '#lab=verify', '#hub-lab']);
     expect(container.textContent).not.toContain('검증 완료');
     expect(container.textContent).not.toMatch(/인증 완료|검증됨/);
     expect(container.querySelectorAll('button, input, select, form').length).toBe(0);
@@ -141,7 +163,7 @@ describe('TradingSummary', () => {
     expect(screen.getByTestId('tr-paper-only').textContent).not.toContain('실제 주문 없음');
     r2.unmount();
     render(<PaperOnly p={{ ...t.ver2.paper, live: true }} />);
-    expect(screen.getByTestId('lab-paper').textContent).toBe('LIVE 플래그 감지 · 확인 필요');
+    expect(screen.getByTestId('lab-paper').textContent).toBe('실전 표시 켜짐 · 확인 필요');
     expect(screen.getByTestId('tr-paper-only').className).toContain('bad');
   });
   it('a down engine says so in the row and shows no strategy list but keeps the ledger reading', () => {
@@ -151,8 +173,9 @@ describe('TradingSummary', () => {
     expect(screen.queryByTestId('tr-rs-verdict')).toBeNull(); // 엔진 판정은 화면 맨 위 PaperOnly 한 곳 (아래 PaperOnly 테스트)
     expect(screen.getByTestId('tr-shortlist').textContent).toContain('전략 목록 없음');
     expect(screen.getByTestId('tr-rs-lab').textContent).toContain('시간 초과');
-    expect(screen.getByTestId('tr-rs-ledger').textContent).toContain('검증');
-    expect(screen.getByTestId('tr-rs-ledger').textContent).not.toMatch(/\d건/); // the count lives once, in the 원장 section below
+    // 원장은 엔진과 따로 읽는다: 엔진이 죽어도 카드 머리의 큰 숫자(검증 원장 건수)와 상태는 남는다
+    expect(screen.getByTestId('tr-ledger-state').textContent).toContain('원장 검증');
+    expect(screen.queryByTestId('tr-rs-ledger')).toBeNull(); // 예전 「원장 · 건수는 아래 원장 ↓」 칸은 큰 숫자로 바뀜
   });
 });
 
@@ -219,5 +242,42 @@ describe('ResearchFresh', () => {
     const { container } = render(<ResearchFresh now={now} rows={null} />);
     expect(container.textContent).toBe('');
     expect(ageWords(null)).toBe('시각 없음'); expect(ageWords(0.5)).toBe('1시간 안'); expect(ageWords(47.9)).toBe('47시간 전'); expect(ageWords(72)).toBe('3일 전');
+  });
+});
+
+describe('엔진 · 원장 카드 큰 숫자 (2026-12-03 오너: 검증 원장 건수)', () => {
+  it('큰 숫자 = 응답의 ver2.ledger.verify.n, 설명 한 줄과 함께 · 「건수는 아래 원장 ↓」 안내는 없어짐', () => {
+    const t = merged([book('kpb_15m', { nTrades: 25 })]);
+    expect(t.ver2.ledger.verify!.ok).toBe(true);
+    const n = t.ver2.ledger.verify!.n!;
+    render(<TradingSummary t={t} lab={null} />);
+    expect(screen.getByTestId('tr-ledger-n').textContent).toBe(`${n.toLocaleString('en-US')}건`);
+    expect(screen.getByTestId('tr-ledger-fig').textContent).toContain('검증 통과한 원장 기록');
+    expect(screen.getByTestId('tr-ledger-state').textContent).toBe('원장 검증 통과');
+    // 카드 문법: 제목 → 상태 → 큰 숫자 (다른 카드와 같은 tc-fig)
+    const sec = screen.getByTestId('tr-summary');
+    expect(sec.querySelectorAll('.tc-fig-v')).toHaveLength(1);
+    expect(sec.textContent).not.toContain('건수는 아래 원장');
+  });
+  it('필드가 없거나 비어 있으면 가짜 숫자 없이 「확인 불가」', () => {
+    for (const verify of [null, { ok: true, msg: '', n: null, warnings: [] }, { ok: false, msg: 'x', n: 227, warnings: [] }]) {
+      const t = merged([]);
+      t.ver2.ledger = { ...t.ver2.ledger, verify };
+      const { unmount } = render(<TradingSummary t={t} lab={null} />);
+      const v = screen.getByTestId('tr-ledger-n');
+      expect(v.textContent).toBe('확인 불가');
+      expect(screen.getByTestId('tr-ledger-fig').textContent).not.toMatch(/\d/);
+      unmount();
+    }
+  });
+});
+
+describe('연구 출처 이름 · 판정 한국어 (2026-12-03 오너)', () => {
+  it('PASS 는 지우지 않고 통과로 (뜻 그대로), trial log · owner 는 한국어로, 실험 이름은 그대로', () => {
+    expect(researchWords('검증 실패. · PASS 0개')).toBe('검증 실패. · 통과 0개');
+    expect(researchWords('OI 4h ≤ −15 % 기준은 근거가 없습니다. · 0/35 PASS')).toBe('OI 4h ≤ −15 % 기준은 근거가 없습니다. · 0/35 통과');
+    expect(researchWords('누적 시도 (trial log)')).toBe('누적 시도 기록');
+    expect(researchWords('누적 1666회 · 최근 v11-confirm-v1 (owner t88s422, …)')).toContain('v11-confirm-v1 (오너 ');
+    for (const s of ['누적 시도 (trial log)', '검증 실패. · PASS 0개']) expect(findDevText(researchWords(s))).toEqual([]);
   });
 });

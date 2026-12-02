@@ -20,6 +20,7 @@
 .tc-fig-v { font-size: 28px; font-weight: 700; line-height: 1.2; letter-spacing: -.01em; color: var(--fg-strong); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .tc-fig-v.down { color: var(--danger); }
 .tc-fig-v.up { color: var(--tc-ok); }
+.tc-fig-v.none { font-size: 20px; color: var(--muted); }
 .tc-fig-k { font-size: var(--td-fs-label); color: var(--muted); overflow-wrap: anywhere; }
 
 /* 접힘: 카드 맨 아래 한 줄 — 키보드 · 터치 모두 <details> 기본 동작 */
