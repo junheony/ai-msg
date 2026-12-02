@@ -150,9 +150,9 @@ describe('세 카드 분리 (2026-11-22) — 지갑 · ver2 페이퍼 북 · 타
   it('신규 진입 중단: 켜져 있으면 타점 카드에 보이고(토글 버튼 없음), 모르는 응답이면 「확인 불가」 · 화면에 개발자 글자 없음', () => {
     draw({ data: paper({ on: true, since: 1, note: null }), error: null });
     expect(screen.getByTestId('tg-halted').textContent).toContain('신규 진입 중단');
-    expect(screen.getByTestId('tg-entry').textContent).toContain('모의 · 실제 주문 없음');
+    expect(screen.getByTestId('tg-entry').textContent).not.toContain('모의 · 실제 주문 없음'); // 화면 머리 한 곳(tr-paper-only)에서만
     expect(screen.getByTestId('tg-entry').querySelector('button, input')).toBeNull();
-    const lines = [...screen.getByTestId('tr-glance').querySelectorAll('h2, h3, p, .tg-chip, .tg-lock, .tg-k')].map((x) => x.textContent ?? '');
+    const lines = [...screen.getByTestId('tr-glance').querySelectorAll('h2, h3, p, .tg-chip, .tc-state, .tc-fig-k, .tc-time, summary')].map((x) => x.textContent ?? '');
     expect(lines.flatMap((l) => findDevText(l).map((h) => `${h.kind}:${h.text} ← ${l}`))).toEqual([]);
     cleanup();
     draw({ data: paper(undefined), error: null });

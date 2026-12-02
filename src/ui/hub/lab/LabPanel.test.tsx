@@ -93,7 +93,7 @@ describe('LabPanel', () => {
     // a nested future backtest result is drawn down to its metrics; the feed's cache metadata is not strategy content
     expect(extra.textContent).toContain('sharpe');
     expect(extra.textContent).toContain('1.42');
-    expect(extra.textContent).toContain('trades');
+    expect(extra.textContent).toContain('거래 수'); // 2026-12-03: 아는 키는 한국어 이름표
     expect(extra.textContent).toContain('12');
     expect(extra.textContent).not.toContain('ttl_s');
     expect(extra.textContent).not.toContain('upstream_timeout_s');
@@ -108,5 +108,15 @@ describe('LabPanel', () => {
     render(<LabPanel api={{ summary: async () => answer(null, { state: 'error', error: '연결 실패', failures: 1 }) }} now={LAB_NOW} />);
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('요약 미보고'));
     expect(screen.queryByTestId('lab-books')).toBeNull();
+  });
+});
+
+describe('LabPanel 영문 라벨 한국어 (2026-12-03 오너)', () => {
+  it('트레이딩 요약 접힘(part) 안에 영문 원래 라벨이 남지 않고 한국어 라벨이 보인다', async () => {
+    const { container } = render(<LabPanel api={{ summary: async () => answer() }} now={LAB_NOW} part />);
+    await screen.findByText('2026-11-01 17:00:00 KST');
+    const text = container.textContent ?? '';
+    for (const en of ['Root 날짜', 'Gap 횟수', 'Gap 시간', 'Gap은', 'submitted', '실거래 OFF', '레코드']) expect(text).not.toContain(en);
+    for (const ko of ['요약 지문 날짜 (KST)', '공개 타임스탬프', '제출됨', '공백 횟수', '공백 시간 합계', '기록 수']) expect(text).toContain(ko);
   });
 });

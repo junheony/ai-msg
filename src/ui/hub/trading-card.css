@@ -1,0 +1,68 @@
+/* 트레이딩 요약 카드 한 문법 (TradingCard.tsx · 2026-12-03). trading-tokens.css 위에만: 모서리 12 · 안 여백 20(390 은 16) · 간격 4의 배수.
+   역할이 같으면 모양이 같다 — 제목 16/700 · 상태 13/600 · 시각 13 · 핵심 숫자 28/700(390 24) · 보조 칩 13/14 · 접힘 13.
+   초록 새로 안 씀: 「좋음」은 이 화면의 선 색(파랑). 그라데이션·그림자·빛 없음. */
+
+.tc { --tc-ok: #5c9dff; background: var(--td-surface); border: 1px solid var(--td-line); border-radius: var(--td-r-out); padding: 20px; min-width: 0; display: flex; flex-direction: column; gap: var(--td-s3); }
+.tc > * { margin-top: 0; margin-bottom: 0; }
+
+/* 머리: 제목 · 상태 · 시각 (오른쪽 끝). 좁으면 줄바꿈 — 글자를 자르지 않는다 */
+.tc-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--td-s1) var(--td-s2); min-width: 0; margin: 0; }
+.tc-title { margin: 0; font-size: var(--td-fs-head); font-weight: 700; line-height: 1.4; color: var(--fg-strong); overflow-wrap: anywhere; }
+.tc-state { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 8px; border-radius: 999px; background: var(--pill-bg); font-size: var(--td-fs-label); font-weight: 600; line-height: 20px; color: var(--fg); overflow-wrap: anywhere; }
+.tc-state > i { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); flex: none; }
+.tc-state.ok > i { background: var(--tc-ok); }
+.tc-state.warn { color: var(--warn); } .tc-state.warn > i { background: var(--warn); }
+.tc-state.bad { color: var(--danger); } .tc-state.bad > i { background: var(--danger); }
+.tc-time { margin-left: auto; font-size: var(--td-fs-label); color: var(--muted); white-space: nowrap; }
+
+/* 핵심 숫자 하나 + 그 숫자가 무엇인지 */
+.tc-fig { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--td-s1) var(--td-s3); min-width: 0; }
+.tc-fig-v { font-size: 28px; font-weight: 700; line-height: 1.2; letter-spacing: -.01em; color: var(--fg-strong); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tc-fig-v.down { color: var(--danger); }
+.tc-fig-v.up { color: var(--tc-ok); }
+.tc-fig-v.none { font-size: 20px; color: var(--muted); }
+.tc-fig-k { font-size: var(--td-fs-label); color: var(--muted); overflow-wrap: anywhere; }
+
+/* 접힘: 카드 맨 아래 한 줄 — 키보드 · 터치 모두 <details> 기본 동작 */
+.tc-notes { border-top: 1px solid var(--td-line); padding-top: var(--td-s2); margin-top: auto; }
+.tc-notes > summary { list-style: none; display: inline-flex; align-items: center; gap: var(--td-s2); min-height: 32px; padding: 0 var(--td-s1); margin-left: calc(-1 * var(--td-s1)); border-radius: var(--td-r-in); cursor: pointer; font-size: var(--td-fs-label); color: var(--muted); }
+.tc-notes > summary::-webkit-details-marker { display: none; }
+.tc-notes > summary::before { content: ''; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--td-t) ease; flex: none; }
+.tc-notes[open] > summary::before { transform: rotate(45deg); }
+.tc-notes > summary:hover { color: var(--fg-strong); }
+.tc-notes > summary:focus-visible, .tc :is(summary, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tc-notes-n { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--pill-bg); font-size: 12px; line-height: 18px; text-align: center; color: var(--fg); }
+.tc-notes-b { display: grid; gap: var(--td-s2); padding: var(--td-s2) 0 var(--td-s1); }
+.tc-notes-b > * { margin: 0; font-size: var(--td-fs-label); line-height: var(--td-lh-body); color: var(--muted); overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+  .tc { padding: 16px; }
+  .tc-fig-v { font-size: 24px; }
+  .tc-notes > summary { min-height: 44px; }
+  .tc-time { margin-left: 0; }
+}
+
+/* .sec 로 그리던 카드(코어 홀드 · 좋은자리 · 엔진·원장)도 같은 껍데기: 위 선 대신 테두리 · 머리 높이·여백은 카드 문법으로 */
+.hub-main .sec.tc, .sec.tc { border: 1px solid var(--td-line); padding: 20px; }
+.hub-main .sec.tc > .sh.tc-head, .sec.tc > .sh.tc-head { min-height: 0; padding: 0; }
+.sec.tc > .sh .sec-title.tc-title { font-size: var(--td-fs-head); font-weight: 700; letter-spacing: 0; font-family: inherit; }
+@media (max-width: 760px) { .hub-main .sec.tc, .sec.tc { padding: 16px; } }
+/* 좋은자리 후보(카드): 원시 탐지 접힘은 판 대신 선 하나 */
+.tl-zones.tc .tl-raw { margin: 0; border-radius: 0; background: none; box-shadow: none; border-top: 1px solid var(--td-line); padding: 0; }
+.tl-zones.tc .tl-raw > summary { padding: 8px 0; min-height: 32px; }
+.tl-zones.tc .tl-raw-note, .tl-zones.tc .tl-raw .tl-zone-grid { padding-left: 0; padding-right: 0; }
+.tl-zones.tc .tl-raw > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tc-notes .tl-missing { margin: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; font-size: var(--td-fs-label); }
+@media (max-width: 760px) { .tl-zones.tc .tl-raw > summary { min-height: 44px; } }
+/* 코어 홀드: 코인 칸은 안쪽 모서리 8 · 같은 여백 */
+.vc.tc .vc-m { padding: 12px; border-color: var(--td-line); border-radius: var(--td-r-in); }
+.vc.tc .vc-l3 > summary { min-height: 32px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+@media (max-width: 760px) { .vc.tc .vc-l3 > summary { min-height: 44px; } }
+/* 카드 안 다른 접힘(단계별 계획 · 원시 탐지 · 최근 원장 기록)도 같은 꺾쇠 표시 */
+.tc :is(.vc-l3, .tl-raw, .tr-fold) > summary { list-style: none; }
+.tc :is(.vc-l3, .tl-raw, .tr-fold) > summary::-webkit-details-marker { display: none; }
+.tc :is(.vc-l3, .tl-raw, .tr-fold) > summary::before { content: ''; width: 6px; height: 6px; margin: 0 6px 0 2px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); transition: transform var(--td-t) ease; flex: none; align-self: center; }
+.tc :is(.vc-l3, .tl-raw, .tr-fold)[open] > summary::before { transform: rotate(45deg); }
+/* 엔진 · 원장 안쪽 머리(원장 · 연구 증빙)는 카드 제목(16)보다 작게 — 14/700 */
+.tr-summary.tc .tr-part-h { font-size: var(--td-fs-body); font-weight: 700; margin-bottom: var(--td-s2); }
+.tr-summary.tc .tr-part-h .tr-note { font-size: var(--td-fs-label); font-weight: 600; }

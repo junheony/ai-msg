@@ -17,6 +17,7 @@ import { Spark } from './HubSections';
 import { saidError } from './plain';
 import { relTime } from './time';
 import { useIsPhone } from '../useIsPhone';
+import { CardHead, Notes } from './TradingCard';
 import './tradinglab.css';
 
 export { saidError };
@@ -359,7 +360,8 @@ export function missingMap(zones: EntryZones): { k: string; v: string }[] {
   ];
 }
 
-export function ZoneBoard({ zones, now }: { zones: EntryZones; now: number }) {
+/** `card`: 트레이딩 요약 화면의 카드 문법(머리 · 핵심 숫자 · 보조 칩 · 맨 아래 접힘). 연구소 탭은 원래 모양 그대로. */
+export function ZoneBoard({ zones, now, card }: { zones: EntryZones; now: number; card?: boolean }) {
   const rec = zones.recommended ?? [];
   const raw = zones.raw ?? [];
   const valid = Math.max(raw.length, zones.valid ?? 0);
@@ -379,10 +381,18 @@ export function ZoneBoard({ zones, now }: { zones: EntryZones; now: number }) {
     .map(([k, zs]) => [k, zs] as const);
   const rawSay = zones.via === 'none' ? '자리 피드를 읽지 못했습니다' : raw.length === 0 ? '만료 전 자리 없음' : <>만료 전 {valid}곳{soonest ? ` · 가장 빠른 만료 ${leftText(soonest, now) ?? '곧'}` : ''}</>;
   return (
-    <section id="hub-zones" className="sec open-static tl tl-zones" aria-label="좋은자리 후보" data-testid="tl-zones">
-      <Head testid="tl-zones" title="좋은자리 후보" say={say} aside={aside} />
+    <section id="hub-zones" className={`sec open-static tl tl-zones${card ? ' tc' : ''}`} aria-label="좋은자리 후보" data-testid="tl-zones">
+      {card
+        ? <>
+          {/* 무슨 카드 · 상태 한 마디(근거) → 추천 수 하나 → 원시 탐지 접힘 줄(만료 전 N곳 · 가장 빠른 만료). 부족한 것 목록은 맨 아래 접힘 */}
+          <CardHead title="좋은자리 후보" as="h3" state={evWord || (zones.evidence?.status === 'ok' ? `근거 기록 ${zones.evidence.records}건` : undefined)} tone={zones.evidence?.status === 'ok' ? 'ok' : 'warn'} />
+          <div className="tc-fig" data-testid="tl-zones-head">
+            <span className="tc-fig-v">추천 {rec.length}곳</span><span className="tc-fig-k">{rec.length === 0 ? NO_REC : <>근거 기록 {zones.evidence?.records ?? 0}건</>}</span>
+          </div>
+        </>
+        : <Head testid="tl-zones" title="좋은자리 후보" say={say} aside={aside} />}
       {rec.length > 0 && <ul className="tl-zone-grid" data-testid="tl-zones-rec">{rec.map((r) => <ZoneCard key={r.zone.id} z={r.zone} now={now} rec={r.evidence} />)}</ul>}
-      {rec.length === 0 && (
+      {rec.length === 0 && !card && (
         <dl className="tl-missing" data-testid="tl-missing" aria-label="추천 0 · 부족한 것">
           {missingMap(zones).map((r) => <div key={r.k}><dt>{r.k}</dt><dd>{r.v}</dd></div>)}
         </dl>
@@ -418,6 +428,15 @@ export function ZoneBoard({ zones, now }: { zones: EntryZones; now: number }) {
           </div>
         )}
       </details>
+      {card && (
+        <Notes testid="tl-zones-notes" label={rec.length === 0 ? '추천 0 · 부족한 것' : '기준과 주의'}>
+          {rec.length === 0
+            ? <dl className="tl-missing" data-testid="tl-missing" aria-label="추천 0 · 부족한 것">
+              {missingMap(zones).map((r) => <div key={r.k}><dt>{r.k}</dt><dd>{r.v}</dd></div>)}
+            </dl>
+            : <p data-testid="tl-zones-aside">{aside}</p>}
+        </Notes>
+      )}
     </section>
   );
 }
