@@ -29,8 +29,9 @@ export const DEFAULT_CODEX_MODEL: CodexModel = 'gpt-6-sol';
 export const CODEX_CLI_MODEL: Record<CodexModel, string> = { 'gpt-6-sol': 'gpt-6.1-sol', 'gpt-6-astra': 'gpt-6-astra' };
 
 /**
- * Gemini (explicit engine only, never chosen by 자동), run through the Antigravity CLI `agy` (gemini-cli lost individual
- * accounts on 2026-06-18). The deck ids `gemini-neon` / `gemini-pro` / `gemini-flash` are persisted in sessions;
+ * Gemini, run through the Antigravity CLI `agy` (gemini-cli lost individual
+ * accounts on 2026-06-18). Since 2026-12-03 Neon is also an auto-route overflow when Claude seats are full
+ * (with Codex, by remaining quota). The deck ids `gemini-neon` / `gemini-pro` / `gemini-flash` are persisted in sessions;
  * `agy --model` gets the slugs below (agy 1.5.22, `agy models`; bare `gemini-4-neon` plus `--effort` verified 2026-12-03).
  * Effort goes in its own `--effort` flag (docs/gemini-spike.md). Neon also accepts `xhigh`.
  */
