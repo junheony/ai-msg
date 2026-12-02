@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HubCardItem, HubSection } from '../../shared/hub-types';
-import { QUANT_STATUS_FILE, quantStatusSections, readQuantStatus } from './quantStatus';
+import { QUANT_COLLECTORS_FILE, QUANT_STATUS_FILE, quantStatusSections, readQuantStatus } from './quantStatus';
 import type { HubDeps } from './shared';
 
 const GEN = Date.parse('2026-11-20T01:50:15+09:00');
@@ -54,12 +54,13 @@ function deps(files: Record<string, string>, reads: string[] = []): HubDeps {
 }
 
 describe('quantStatusSections (Quant 피드 → QUANT 탭 맨 위)', () => {
-  it('세 엔진 카드 · 확인할 일 · 작업 기록 · 잡 · 재고 순서, 엔진은 피드에 있는 것만', () => {
+  it('세 엔진 카드 · 확인할 일 · 잡 · 재고 · 작업 기록(맨 아래 접힘) 순서, 엔진은 피드에 있는 것만', () => {
     const r = quantStatusSections(feed(), GEN + 3 * 60_000);
     expect(r.missing).toBeNull();
     expect(r.stale).toBe(false);
     expect(r.ageMin).toBe(3);
-    expect(r.sections.map((s) => s.title)).toEqual(['엔진 3개 — 지금 상태', '확인할 일 0건', '작업 기록 — 최신순 1건', '연구 · 작업 잡 2개 (IOC 1 · 진행 중 1)', '재고 — 코인 2개']);
+    expect(r.sections.map((s) => s.title)).toEqual(['엔진 3개 — 지금 상태', '확인할 일 0건', '연구 · 작업 잡 2개 (IOC 1 · 진행 중 1)', '재고 — 코인 2개', '작업 기록 — 최신순 1건']);
+    expect(r.sections.find((s) => s.title.startsWith('작업 기록'))!.open).toBe(false);
     expect(cardsOf(r.sections).map((c) => c.title)).toEqual(['Han · 빗썸', '천억 · 빗썸', 'OKX · OKX']);
     const two = feed(); delete (two.engines as Record<string, unknown>).cheon;
     expect(cardsOf(quantStatusSections(two, GEN).sections).map((c) => c.title)).toEqual(['Han · 빗썸', 'OKX · OKX']); // 없는 엔진을 지어내지 않는다
@@ -76,6 +77,36 @@ describe('quantStatusSections (Quant 피드 → QUANT 탭 맨 위)', () => {
     expect(row(cheon!, '오늘 · 매매')).toBe('0원');
     expect(cheon!.note).toContain('11/20 01:48 이전 −351원은 분리 전');
     expect(han!.note).toContain('자동 조정: 스프레드 2틱 → 3틱');
+  });
+
+  it('3열(매매 수수료 전 · 재고평가 · 수수료) + 재고평가 제외 부호는 피드에 값이 있을 때만, 합이 손익과 같다', () => {
+    const f = feed();
+    const eng = f.engines as Record<string, Record<string, Record<string, unknown>>>;
+    eng.han!.today = { ...eng.han!.today!, fees: null, fees_signed: null, trading_gross: null, ex_reval: null, ex_reval_sign: null };
+    eng.han!.total = { pnl: 15812, trading: 48283, inventory_reval: -32233, fees: 917.8, fees_signed: -917.8, trading_gross: 49200.8, ex_reval: 48283, ex_reval_sign: '+', residual: -238, since: '2026-11-14T17:52:10+09:00', fills: 99537 };
+    const [han, cheon] = cardsOf(quantStatusSections(f, GEN).sections);
+    expect(row(han!, '누적 · 매매(수수료 전)')).toBe('+49,201원');
+    expect(row(han!, '누적 · 재고평가')).toBe('−32,233원');
+    expect(row(han!, '누적 · 수수료')).toBe('−918원');
+    expect(row(han!, '누적 · 기타(입출금 평가 등)')).toBe('−238원');
+    expect(row(han!, '누적 · 재고평가 제외')).toBe('+48,283원 (+)');
+    expect(49200.8 - 32233 - 917.8 - 238).toBeCloseTo(15812, 6); // 항등
+    // 오늘 수수료 없음 → 0 이 아니라 확인 불가, 매매는 '수수료 후'로 명시, 제외 부호 줄 없음
+    expect(row(han!, '오늘 · 수수료')).toBe('—'); // money() 의 값 없음 표기(기존 규칙)
+    expect(row(han!, '오늘 · 매매(수수료 후)')).toBe('−243원');
+    expect(row(han!, '오늘 · 매매(수수료 전)')).toBeUndefined();
+    expect(row(han!, '오늘 · 재고평가 제외')).toBeUndefined();
+    // 옛 피드(fees_signed 키 없음)는 그대로 — 새 줄을 지어내지 않는다
+    expect(row(cheon!, '오늘 · 수수료')).toBeUndefined();
+    expect(row(cheon!, '오늘 · 재고평가 제외')).toBeUndefined();
+  });
+
+  it('교정 전 엔진은 「체결 모델 교정」 줄(미교정)을 단다 — 피드에 있을 때만', () => {
+    const f = feed();
+    (f.engines as Record<string, Record<string, unknown>>).cheon!.calibration = { status: '미교정(부분)', text: '리플레이가 라이브보다 +11.9bp 낙관' };
+    const [han, cheon] = cardsOf(quantStatusSections(f, GEN).sections);
+    expect(row(cheon!, '체결 모델 교정')).toBe('미교정(부분) — 리플레이가 라이브보다 +11.9bp 낙관');
+    expect(row(han!, '체결 모델 교정')).toBeUndefined();
   });
 
   it('체결 수가 없으면 0 이 아니라 「확인 불가 — 사유」', () => {
@@ -126,7 +157,8 @@ describe('quantStatusSections (Quant 피드 → QUANT 탭 맨 위)', () => {
 
   it('잡 표: 진행 중이 먼저, 작업 기록은 무엇을 · 어디까지', () => {
     const secs = quantStatusSections(feed(), GEN).sections;
-    const jobs = secs[3]!, log = secs[2]!;
+    const jobs = secs.find((s) => s.title.startsWith('연구 · 작업 잡'))!;
+    const log = secs.find((s) => s.title.startsWith('작업 기록'))!;
     if (jobs.kind !== 'table' || log.kind !== 'table') throw new Error('table');
     expect(jobs.rows.map((r) => r[0])).toEqual(['IOC', '연구']);
     expect(log.columns).toEqual(['시각', '엔진', '무엇을', '어디까지', '출처']);
@@ -156,7 +188,96 @@ describe('readQuantStatus', () => {
     const a = await readQuantStatus(d, GEN);
     files[QUANT_STATUS_FILE] = JSON.stringify(feed({ issues: [{ engine: 'Han', level: 'warn', text: 'x' }] }));
     const b = await readQuantStatus(d, GEN);
-    expect(reads).toEqual([`${HOME}/${QUANT_STATUS_FILE}`, `${HOME}/${QUANT_STATUS_FILE}`]);
+    expect(reads).toEqual([
+      `${HOME}/${QUANT_STATUS_FILE}`, `${HOME}/${QUANT_COLLECTORS_FILE}`,
+      `${HOME}/${QUANT_STATUS_FILE}`, `${HOME}/${QUANT_COLLECTORS_FILE}`,
+    ]);
     expect([a.issues, b.issues]).toEqual([0, 1]);
   });
+
+  it('collectors.json 이 있으면 작업 기록 바로 위에 수집 상태 표(접힘), 이슈는 확인할 일에 합친다', async () => {
+    const files: Record<string, string> = {
+      [QUANT_STATUS_FILE]: JSON.stringify(feed()),
+      [QUANT_COLLECTORS_FILE]: JSON.stringify({
+        schema_version: 1,
+        generated_at: '2026-11-20T01:49:00+09:00',
+        summary: { ok: 2, quiet: 1, stale: 1, dead: 0, loop: 0, unknown: 0 },
+        rows: [
+          { venue: 'upbit', stream: 'orderbook', host: 'ob-collector', last_update: '2026-11-20T01:48:50+09:00', lag_s: 10, status: 'ok' },
+          { venue: 'bithumb', stream: 'orderbook', host: 'ob-collector', last_update: '2026-11-20T01:20:00+09:00', lag_s: 1740, status: 'quiet', note: '정기점검' },
+          { venue: 'TEST', stream: 'stale-sim', host: 'linux', last_update: '2026-11-20T01:35:00+09:00', lag_s: 900, status: 'stale', note: '모의 지연' },
+        ],
+        issues: [{ engine: '수집', level: 'warn', text: 'TEST/stale-sim @linux stale, 900초 지연', key: 'linux:TEST:stale-sim:stale' }],
+      }),
+    };
+    const r = await readQuantStatus(deps(files), GEN);
+    expect(r.sections[0]!.title).toBe('엔진 3개 — 지금 상태');
+    const collect = r.sections.find((s) => s.title.startsWith('수집 상태'));
+    expect(collect).toBeTruthy();
+    expect(collect!.kind).toBe('table');
+    expect(collect!.open).toBe(false);
+    if (collect!.kind !== 'table') throw new Error('table');
+    expect(collect!.columns).toEqual(['거래소·스트림', '호스트', '마지막 갱신', '지연', '상태']);
+    expect(collect!.rows[0]![0]).toBe('upbit / orderbook');
+    expect(r.sections.map((s) => s.title).slice(-2)).toEqual(['수집 상태 2정상 · 1점검중 · 1지연 · 0중단', '작업 기록 — 최신순 1건']);
+    expect(r.issues).toBe(1);
+    const list = r.sections.find((s) => s.kind === 'list' && s.title.startsWith('확인할 일'));
+    if (!list || list.kind !== 'list') throw new Error('no issue list');
+    expect(list.items[0]!.text).toContain('수집 · TEST/stale-sim');
+  });
+
+  it('collectors.json 이 없으면 수집 상태 섹션을 만들지 않는다', async () => {
+    const r = await readQuantStatus(deps({ [QUANT_STATUS_FILE]: JSON.stringify(feed()) }), GEN);
+    expect(r.sections.map((s) => s.title)[0]).toBe('엔진 3개 — 지금 상태');
+    expect(r.sections.some((s) => s.title.startsWith('수집 상태'))).toBe(false);
+  });
+
+  it('dwf 가 있으면 디떱봇 퀀트 현황이 맨 위, Han은 메이커만/IOC 손익을 나눠 쓰고, 작업 기록은 맨 아래 접힘', () => {
+    const f = feed({
+      dwf: {
+        one_liner: 'E1 11/07 R .563 / P .220',
+        scoring: 'IOC+GTC≤50ms',
+        c3: { val_1107: { R: 0.563, P: 0.212 }, val_1111_12: { R: 0.551, P: 0.156 } },
+        e_best: { val_1107: { name: 'E2', R: 0.379, P: 0.413 }, val_1111_12: { name: 'E2', R: 0.223, P: 0.309 } },
+        f_best: { val_1107: { name: 'F4', R: 0.159, P: 0.503 }, val_1111_12: { name: 'F4', R: 0.104, P: 0.362 } },
+        target_50: { status: '아직 못 닫음', note: 'F4가 11/07만 50%를 찍고 11/11–12에서 떨어짐' },
+        han_maker: { pnl: 28455.6, definition: '모니터 자산손익에서 IOC KRW 흐름을 뺀 값' },
+        ioc_live: { pnl: 11195.4, definition: '라이브 시험+청산 KRW 흐름' },
+        shadow: { running_c3: true, fires: 14594, c3_pass: 1732, note: '주문 없음' },
+        next_steps: ['체결 매칭', 'holdout 미사용'],
+      },
+      engines: {
+        ...(feed().engines as Record<string, unknown>),
+        han: {
+          ...(feed().engines as Record<string, Record<string, unknown>>).han,
+          total: { since: '2026-11-14T17:52:10+09:00', pnl: 28455.6, trading: 57114, inventory_reval: -27277, fills: 194000, split_note: 'Han 메이커만 = split_v2 han_only_pnl_since_live_start' },
+          ioc_test: { pnl: 11195.4, flow: 11195.4, inv_mid: 0, fills: 207, definition: 'IOC 시험 손익 = 두 번의 라이브 시험 체결 + 12/1 17:57 청산의 KRW 흐름' },
+        },
+        okx: {
+          ...(feed().engines as Record<string, Record<string, unknown>>).okx,
+          inventory_stale: true,
+          inventory_asof: '2026-11-20T22:47:28+09:00',
+          inventory_note: '11/20 22:47 마지막 스냅샷. 11/27 전액 출금 이후 거래소에서 재확인하지 않음.',
+        },
+      },
+    });
+    const r = quantStatusSections(f, GEN);
+    expect(r.sections[0]!.title).toBe('디떱봇 퀀트 현황');
+    expect(r.sections[0]!.kind).toBe('table');
+    expect(r.sections[0]!.open).toBe(true);
+    if (r.sections[0]!.kind !== 'table') throw new Error('table');
+    expect(r.sections[0]!.rows[0]).toEqual(['C3 · 검증 11/07', 'R .563 / P .212', 'IOC+GTC≤50ms']);
+    expect(r.sections[0]!.rows.some((row) => row[0] === '50% 정밀도 목표' && row[1] === '아직 못 닫음')).toBe(true);
+    expect(r.sections[0]!.rows.some((row) => row[0] === 'C3 섀도 (주문 없음)' && String(row[1]).includes('실행 중'))).toBe(true);
+    expect(r.sections.map((s) => s.title).at(-1)).toBe('작업 기록 — 최신순 1건');
+    const cards = r.sections.find((s) => s.kind === 'cards');
+    if (!cards || cards.kind !== 'cards') throw new Error('no cards');
+    const han = cards.items[0]!;
+    expect(row(han, '누적 손익 (Han 메이커만, 11-14 17:52부터)')).toBe('+28,456원');
+    expect(row(han, 'IOC 시험 손익')).toBe('+11,195원');
+    expect(han.note).toContain('IOC 시험 손익 =');
+    const okx = cards.items[2]!;
+    expect(row(okx, '재고')).toContain('11/27 전액 출금');
+  });
+
 });

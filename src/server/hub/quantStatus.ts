@@ -2,7 +2,7 @@
  * QUANT 탭 「지금 상태」 (owner 2026-11-20 01:39): the Quant bot's own feed `~/quant-status/status.json` (schema_version 1,
  * rewritten every 5 min by its collector) read fresh on every request — no cache, no restart. Han · 천억 · OKX each say
  * whether they are alive, today's / total PnL with 매매 and 재고평가 apart, fills, inventory, loss against the day limit;
- * then 확인할 일 (issues), the research jobs (IOC first) and the work log (무엇을 · 어디까지). Read-only.
+ * then 「디떱봇 퀀트 현황」 from the feed `dwf` (top), engine cards, 확인할 일, jobs, inventory, 「수집 상태」 from `~/quant-status/collectors.json` (collapsed, near the bottom; absent file hides it), and the work log last and collapsed. Read-only.
  * A missing or broken file reads 「자료 없음」; an old one keeps its numbers but says how old (the age is always on screen).
  * A value the feed does not have is 「확인 불가」 or '—', never 0.
  */
@@ -12,6 +12,7 @@ import { fmtInt, fmtKst, isObj, num, objs, scrub, sec, toIso, type HubDeps } fro
 import { isRealMode } from './quantHan';
 
 export const QUANT_STATUS_FILE = 'quant-status/status.json';
+export const QUANT_COLLECTORS_FILE = 'quant-status/collectors.json';
 /** Older than this the feed is 「갱신 안 됨」: its numbers stay on screen with the age next to them. */
 export const FEED_STALE_MS = 30 * 60_000;
 const ENGINES = ['han', 'cheon', 'okx'] as const;
@@ -36,6 +37,26 @@ export interface QuantStatusRead {
 const text = (v: unknown, max = 300): string => (typeof v === 'string' ? scrub(v, max).trim() : '');
 const sign = (n: number): string => (n > 0 ? '+' : n < 0 ? '−' : '');
 /** KRW whole won / USD cents, from the feed's `currency`. `signed` puts + / − in front. */
+/**
+ * 매매(수수료 전) + 재고평가 + 수수료 [+ 분리 전 · 기타] = 손익 (collect.py add_pnl_cols, 2026-11-23). 피드에 값이 있을 때만 새 열을 낸다.
+ * 옛 피드(fees_signed 키 없음)는 기존 '매매'·'재고평가' 두 줄 그대로. 값 없는 열은 '확인 불가' — 0으로 꾸미지 않는다.
+ */
+function pnlColumns(win: string, w: Record<string, unknown>, cur: string): HubCardItem['rows'] {
+  const out: HubCardItem['rows'] = [];
+  const gross = num(w.trading_gross);
+  const hasCols = 'fees_signed' in w;
+  if (gross !== null) out.push({ label: `${win} · 매매(수수료 전)`, value: money(gross, cur) });
+  else out.push({ label: hasCols ? `${win} · 매매(수수료 후)` : `${win} · 매매`, value: money(w.trading, cur) });
+  out.push({ label: `${win} · 재고평가`, value: money(w.inventory_reval, cur) });
+  if (hasCols) out.push({ label: `${win} · 수수료`, value: money(w.fees_signed, cur) });
+  if (num(w.unsplit) !== null) out.push({ label: `${win} · 분리 전`, value: money(w.unsplit, cur) });
+  const resid = num(w.residual);
+  if (resid !== null && Math.abs(resid) >= (cur === 'USD' ? 0.005 : 0.5)) out.push({ label: `${win} · 기타(입출금 평가 등)`, value: money(resid, cur) });
+  const exRe = num(w.ex_reval);
+  if (hasCols && exRe !== null && gross !== null) out.push({ label: `${win} · 재고평가 제외`, value: `${money(exRe, cur)} (${text(w.ex_reval_sign, 2) || '—'})` });
+  return out;
+}
+
 function money(v: unknown, cur: string, signed = true): string {
   const n = num(v);
   if (n === null) return '—';
@@ -63,9 +84,7 @@ function engineCard(x: Engine): HubCardItem {
   const rows: HubCardItem['rows'] = [];
   const pnlTone = (v: unknown): 'ok' | 'bad' | undefined => { const n = num(v); return n === null || Math.round(n * 100) === 0 ? undefined : n > 0 ? 'ok' : 'bad'; };
   rows.push({ label: '오늘 손익', value: money(t.pnl, cur), ...(pnlTone(t.pnl) ? { status: pnlTone(t.pnl) } : {}) });
-  rows.push({ label: '오늘 · 매매', value: money(t.trading, cur) });
-  rows.push({ label: '오늘 · 재고평가', value: money(t.inventory_reval, cur) });
-  if (num(t.unsplit) !== null) rows.push({ label: '오늘 · 분리 전', value: money(t.unsplit, cur) });
+  rows.push(...pnlColumns('오늘', t, cur));
   const fills = num(t.fills);
   rows.push({ label: '오늘 체결', value: fills === null ? `${NA}${text(t.fills_note, 60) ? ` — ${text(t.fills_note, 60)}` : ''}` : `${fmtInt(fills)}건` });
   rows.push({ label: '오늘 거래대금', value: money(t.volume, cur, false) });
@@ -75,21 +94,27 @@ function engineCard(x: Engine): HubCardItem {
   const symLim = isObj(lim.symbol_day_loss) ? lim.symbol_day_loss : {};
   if (symPct.length) rows.push({ label: '코인별 한도 대비 최대', value: `${scrub(symPct[0]!.k, 12)} ${symPct[0]!.n.toFixed(1)}%${num(symLim[symPct[0]!.k]) !== null ? ` (한도 ${money(symLim[symPct[0]!.k], cur, false)})` : ''}` });
   const since = toIso(tot.since);
-  rows.push({ label: `누적 손익${since ? ` (${fmtKst(since)}부터)` : ''}`, value: money(tot.pnl, cur), ...(pnlTone(tot.pnl) ? { status: pnlTone(tot.pnl) } : {}) });
-  rows.push({ label: '누적 · 매매', value: money(tot.trading, cur) });
-  rows.push({ label: '누적 · 재고평가', value: money(tot.inventory_reval, cur) });
-  if (num(tot.unsplit) !== null) rows.push({ label: '누적 · 분리 전', value: money(tot.unsplit, cur) });
+  const ioc = isObj(e.ioc_test) ? e.ioc_test : null;
+  const makerLabel = ioc ? `누적 손익 (Han 메이커만${since ? `, ${fmtKst(since)}부터` : ''})` : `누적 손익${since ? ` (${fmtKst(since)}부터)` : ''}`;
+  rows.push({ label: makerLabel, value: money(tot.pnl, cur), ...(pnlTone(tot.pnl) ? { status: pnlTone(tot.pnl) } : {}) });
+  rows.push(...pnlColumns('누적', tot, cur));
+  if (ioc && num(ioc.pnl) !== null) {
+    rows.push({ label: 'IOC 시험 손익', value: money(ioc.pnl, cur), ...(pnlTone(ioc.pnl) ? { status: pnlTone(ioc.pnl) } : {}) });
+  }
   const tf = num(tot.fills);
   rows.push({ label: '누적 체결', value: tf === null ? '—' : `${fmtInt(tf)}건` });
   if (num(e.transfers_excluded) !== null) rows.push({ label: '손익에서 뺀 입출금', value: money(e.transfers_excluded, cur) });
   const inv = objs(e.inventory);
   const invSum = inv.length && inv.every((i) => num(i.value) !== null) ? inv.reduce((a, i) => a + num(i.value)!, 0) : null;
   const invLim = num(e.inventory_total_limit);
-  rows.push({ label: '재고', value: inv.length ? `${inv.length}종 · ${invSum === null ? '평가액 일부 없음' : money(invSum, cur, false)}${invLim === null ? '' : ` / 한도 ${money(invLim, cur, false)}`}` : '없음' });
+  const invNote = text(e.inventory_note, 160) || (e.inventory_stale === true ? '마지막 스냅샷 · 이후 미확인' : '');
+  rows.push({ label: '재고', value: (inv.length ? `${inv.length}종 · ${invSum === null ? '평가액 일부 없음' : money(invSum, cur, false)}${invLim === null ? '' : ` / 한도 ${money(invLim, cur, false)}`}` : '없음') + (invNote ? ` · ${invNote}` : '') });
   if (num(e.exposure) !== null) rows.push({ label: '노출', value: money(e.exposure, cur, false) });
+  const cal = isObj(e.calibration) ? e.calibration : null;
+  if (cal && text(cal.status, 20)) rows.push({ label: '체결 모델 교정', value: `${text(cal.status, 20)}${text(cal.text, 200) ? ` — ${text(cal.text, 200)}` : ''}`, status: 'warn' });
   const e10 = num(e.errors_10m), rj = num(e.rejects);
   rows.push({ label: '오류 10분 · 거절', value: `${e10 === null ? '—' : fmtInt(e10)} · ${rj === null ? '—' : fmtInt(rj)}` });
-  const notes = [text(t.split_note, 120), text(tot.split_note, 160)].filter(Boolean);
+  const notes = [text(t.split_note, 120), text(tot.split_note, 160), ioc ? text(ioc.definition, 200) : ''].filter(Boolean);
   const loop = isObj(e.loop) ? text(e.loop.last_change, 160) : '';
   if (loop) notes.push(`자동 조정: ${loop}`);
   return {
@@ -101,8 +126,80 @@ function engineCard(x: Engine): HubCardItem {
 
 const LEVEL: Record<string, 'bad' | 'warn'> = { stop: 'bad', warn: 'warn' };
 
+
+const COLLECT_TONE: Record<string, string> = { ok: '정상', quiet: '점검중', stale: '지연', dead: '중단', loop: '재시작루프', unknown: '모름' };
+
+/** Pure: ~/quant-status/collectors.json → 「수집 상태」 table, or null when the file is absent. */
+export function collectorStatusSection(data: unknown, now: number): HubSection | null {
+  if (!isObj(data)) return null;
+  const rows = objs(data.rows);
+  const gen = toIso(data.generated_at);
+  const ageMin = minutesAgo(gen, now);
+  const asOf = `수집 ${gen ? fmtKst(gen) : '시각 모름'} · ${ageText(ageMin)}`;
+  const sum = isObj(data.summary) ? data.summary : {};
+  const n = (k: string): number => num(sum[k]) ?? 0;
+  const title = `수집 상태 ${n('ok')}정상 · ${n('quiet')}점검중 · ${n('stale')}지연 · ${n('dead')}중단`;
+  const table = rows.map((r) => {
+    const lag = num(r.lag_s);
+    const last = toIso(r.last_update);
+    return [
+      `${text(r.venue, 40) || '—'} / ${text(r.stream, 40) || '—'}`,
+      text(r.host, 28) || '—',
+      last ? fmtKst(last) : '—',
+      lag === null ? '—' : lag < 60 ? `${fmtInt(lag)}초` : `${fmtInt(Math.floor(lag / 60))}분`,
+      `${(COLLECT_TONE[String(r.status)] ?? text(r.status, 16)) || '모름'}${text(r.note, 80) ? ` · ${text(r.note, 80)}` : ''}`,
+    ];
+  });
+  return sec.table(title, ['거래소·스트림', '호스트', '마지막 갱신', '지연', '상태'], table.length ? table : [['—', '—', '—', '—', '자료 없음']], { open: true, wrap: [0, 4], fold: [0, 2], note: asOf });
+}
+
+
+function rp(v: unknown): string {
+  if (typeof v === 'number' && Number.isFinite(v)) {
+    const s = v.toFixed(3);
+    return s.startsWith('0.') ? s.slice(1) : s.startsWith('-0.') ? '-' + s.slice(2) : s;
+  }
+  const s = text(v, 8);
+  return s || '—';
+}
+
+/** 디떱봇 퀀트 현황 — status.json `dwf` (collector auto-reads FREEZE/val files + split_v2). */
+function dwfSection(data: Record<string, unknown>, asOf: string): HubSection | null {
+  const dwf = isObj(data.dwf) ? data.dwf : null;
+  if (!dwf) return null;
+  const c3 = isObj(dwf.c3) ? dwf.c3 : {};
+  const v7 = isObj(c3.val_1107) ? c3.val_1107 : {};
+  const v2 = isObj(c3.val_1111_12) ? c3.val_1111_12 : {};
+  const eBest = isObj(dwf.e_best) ? dwf.e_best : {};
+  const fBest = isObj(dwf.f_best) ? dwf.f_best : {};
+  const e7 = isObj(eBest.val_1107) ? eBest.val_1107 : {};
+  const e2 = isObj(eBest.val_1111_12) ? eBest.val_1111_12 : {};
+  const f7 = isObj(fBest.val_1107) ? fBest.val_1107 : {};
+  const f2 = isObj(fBest.val_1111_12) ? fBest.val_1111_12 : {};
+  const target = isObj(dwf.target_50) ? dwf.target_50 : {};
+  const ioc = isObj(dwf.ioc_live) ? dwf.ioc_live : {};
+  const han = isObj(dwf.han_maker) ? dwf.han_maker : {};
+  const sh = isObj(dwf.shadow) ? dwf.shadow : {};
+  const next = Array.isArray(dwf.next_steps) ? dwf.next_steps.map((x) => text(x, 200)).filter(Boolean) : [];
+  const rows: string[][] = [
+    ['C3 · 검증 11/07', `R ${rp(v7.R)} / P ${rp(v7.P)}`, text(dwf.scoring, 200) || '—'],
+    ['C3 · 검증 11/11–12', `R ${rp(v2.R)} / P ${rp(v2.P)}`, '같은 채점, 두 번째 검증일'],
+    ['E 시리즈 최고 P · 11/07', `${text(e7.name, 20) || '—'}  R ${rp(e7.R)} / P ${rp(e7.P)}`, ''],
+    ['E 시리즈 최고 P · 11/11–12', `${text(e2.name, 20) || '—'}  R ${rp(e2.R)} / P ${rp(e2.P)}`, ''],
+    ['F 시리즈 최고 P · 11/07', `${text(f7.name, 20) || '—'}  R ${rp(f7.R)} / P ${rp(f7.P)}`, ''],
+    ['F 시리즈 최고 P · 11/11–12', `${text(f2.name, 20) || '—'}  R ${rp(f2.R)} / P ${rp(f2.P)}`, ''],
+    ['50% 정밀도 목표', text(target.status, 40) || '—', text(target.note, 300) || ''],
+    ['Han 메이커만 손익', money(han.pnl, 'KRW'), text(han.definition, 200) || ''],
+    ['IOC 라이브 시험', money(ioc.pnl, 'KRW'), text(ioc.definition, 200) || (ioc.liquidation_kst ? `청산 ${text(ioc.liquidation_kst, 20)}` : '')],
+    ['C3 섀도 (주문 없음)', sh.running_c3 === true ? `실행 중 · 발화 ${fmtInt(num(sh.fires) ?? 0)} · 통과 ${fmtInt(num(sh.c3_pass) ?? 0)}` : '확인 불가', text(sh.note, 160) || ''],
+    ['다음', next[0] || '—', next.slice(1).join(' / ')],
+  ];
+  const note = [text(dwf.one_liner, 400), asOf].filter(Boolean).join(' · ');
+  return sec.table('디떱봇 퀀트 현황', ['항목', '숫자', '설명'], rows, { open: true, wrap: [1, 2], fold: [0], note });
+}
+
 /** Pure: the parsed feed → the sections. `now` decides the age only. */
-export function quantStatusSections(data: unknown, now: number): QuantStatusRead {
+export function quantStatusSections(data: unknown, now: number, collectors?: unknown): QuantStatusRead {
   if (!isObj(data) || data.schema_version !== 1) {
     const why = !isObj(data) ? '피드 파일이 없거나 읽지 못했습니다' : `모르는 형식(schema_version ${scrub(String(data.schema_version), 8)})`;
     return { sections: [sec.text('엔진 상태', `자료 없음 — ${why}. 숫자를 보여 주지 않습니다.`, { open: true, note: 'Quant 수집기 5분 주기' })], headline: `Quant 상태 자료 없음 — ${why}`, ageMin: null, stale: true, missing: why, real: false, issues: 0 };
@@ -118,7 +215,8 @@ export function quantStatusSections(data: unknown, now: number): QuantStatusRead
     ? sec.cards(`엔진 ${engines.length}개 — 지금 상태`, engines.map(engineCard), { cols: 3, open: true, note: `${asOf} · 매매와 재고평가는 따로 · 입출금 제외` })
     : sec.text('엔진 상태', `피드에 엔진 자료가 없습니다 · ${asOf}`, { open: true });
 
-  const issues = objs(data.issues);
+  const collectorObj = isObj(collectors) ? collectors : null;
+  const issues = [...objs(data.issues), ...objs(collectorObj?.issues)];
   const issueSec = sec.list(`확인할 일 ${issues.length}건`, issues.length
     ? issues.map((i) => ({ text: `${text(i.engine, 20) || '—'} · ${text(i.text, 300) || '내용 없음'}`, level: LEVEL[String(i.level)] ?? 'warn' }))
     : [{ text: '확인할 일 없음', level: 'ok' as const }], { open: true, note: asOf });
@@ -138,22 +236,30 @@ export function quantStatusSections(data: unknown, now: number): QuantStatusRead
 
   const wl = isObj(data.work_log) ? data.work_log : {};
   const log = objs(wl.recent).slice(0, MAX_LOG).map((w) => { const at = toIso(w.ts); return [at ? fmtKst(at) : '—', text(w.engine, 20) || '—', text(w.what, 200) || '—', text(w.progress, 200) || '—', text(w.source, 20) || '—']; });
-  const logSec = sec.table(`작업 기록 — 최신순 ${log.length}건`, ['시각', '엔진', '무엇을', '어디까지', '출처'], log, { open: true, wrap: [2, 3], fold: [0, 2], note: asOf });
+  const logSec = sec.table(`작업 기록 — 최신순 ${log.length}건`, ['시각', '엔진', '무엇을', '어디까지', '출처'], log, { open: false, wrap: [2, 3], fold: [0, 2], note: `${asOf} · 아래쪽에 접어 둠 (반복 점검 로그는 수집기가 한 줄로 합침)` });
 
   const han = engines.find((x) => x.key === 'han');
   const real = !!han && isRealMode(han.e.mode);
   const say = (x: Engine): string => { const t = isObj(x.e.today) ? x.e.today : {}; return `${x.name} ${text(x.e.state, 20) || NA} 오늘 ${money(t.pnl, x.cur)}`; };
   const headline = `Quant 상태 ${age} · ${engines.map(say).join(' · ') || '엔진 자료 없음'} · 확인할 일 ${issues.length}건`;
-  return { sections: [cards, issueSec, logSec, jobSec, invSec], headline, ageMin, stale, missing: null, real, issues: issues.length };
+  const collectSec = collectorStatusSection(collectors, now);
+  // 오너 t332u: 디떱 현황을 맨 위, 엔진 카드 다음, 작업 기록은 맨 아래 접기. 수집 상태 표도 아래로.
+  const dwfSec = dwfSection(data, asOf);
+  return { sections: [...(dwfSec ? [dwfSec] : []), cards, issueSec, jobSec, invSec, ...(collectSec ? [{ ...collectSec, open: false }] : []), logSec], headline, ageMin, stale, missing: null, real, issues: issues.length };
 }
 
 /** Reads the feed fresh each call (no cache: the collector rewrites it every 5 min). Never throws. */
 export async function readQuantStatus(deps: HubDeps, now: number): Promise<QuantStatusRead> {
   let data: unknown = null;
+  let collectors: unknown = null;
   try {
     const raw = await deps.readText(path.join(deps.home, QUANT_STATUS_FILE));
     if (raw !== null && raw.length <= 4_000_000) data = JSON.parse(raw) as unknown;
   } catch { data = null; }
-  return quantStatusSections(data, now);
+  try {
+    const raw = await deps.readText(path.join(deps.home, QUANT_COLLECTORS_FILE));
+    if (raw !== null && raw.length <= 4_000_000) collectors = JSON.parse(raw) as unknown;
+  } catch { collectors = null; }
+  return quantStatusSections(data, now, collectors);
 }
 
