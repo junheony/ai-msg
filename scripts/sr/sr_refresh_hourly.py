@@ -64,7 +64,7 @@ KST = timezone(timedelta(hours=9))
 # Fallback universe only (before MSG has written entry-universe.json): the last production snapshot's symbols plus the
 # entry_finder default watchlist. With the file present these get no priority — they are in it like everyone else.
 DEFAULT_SYMBOLS = (
-    "BTC,ETH,HYPE,FET,ARIA,AIN,AIO,AKE,BABY,BANK,BICO,BILL,BREV,BTW,BULLA,DEXE,ELSA,ENSO,ESPORTS,EVAA,FF,HOME,"
+    "BTC,ETH,SOL,XRP,DOGE,BNB,LINK,AVAX,HYPE,FET,ARIA,AIN,AIO,AKE,BABY,BANK,BICO,BILL,BREV,BTW,BULLA,DEXE,ELSA,ENSO,ESPORTS,EVAA,FF,HOME,"
     "KGEN,LAB,MASK,NAORIS,PROM,RIVER,SIREN,SPACE,TAC,TRIA,TRUST,UB,VELVET,XAN,YGG,"
     "LYN,SWARMS,TAKE,IDOL,FLOCK,STAR"
 )

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { advanceSetup, backoffUntil, BACKOFF_BASE_MS, bannedUntil, createEntryPlanService, FINDER_CHUNK, isRateLimited, decorateRow, FOUR_H_MS, freezeBlocked, freezeScenario, gradeRow, lastClosedBarClose, liveTouch, mergeUniverse, pickBatch, PRIORITY_FRESH_MS, PRIORITY_SLOTS, ROTATION_PER_TICK, triggerTypeOf, zoneGone, type Bar, type FinderRow, type FinderScenario } from './entryPlan';
+import { advanceSetup, backoffUntil, BACKOFF_BASE_MS, bannedUntil, createEntryPlanService, FINDER_CHUNK, isRateLimited, decorateRow, FOUR_H_MS, freezeBlocked, freezeScenario, gradeRow, lastClosedBarClose, liveTouch, mergeUniverse, pickBatch, PRIORITY_FRESH_MS, PRIORITY_SLOTS, ROTATION_PER_TICK, triggerTypeOf, zoneGone, SR_BASE, type Bar, type FinderRow, type FinderScenario } from './entryPlan';
 
 const T0 = lastClosedBarClose(Date.UTC(2026, 10, 9, 13)) + 600_000;
 const LONG: FinderScenario = { dir: 'LONG', entry: 0.1, sl: 0.09, t1: 0.13, t2: 0.15, R1: 3, R2: 5, warn: [], Rbest: 5, ok: true };
@@ -82,6 +82,13 @@ describe('freeze rules', () => {
     const { symbols, counts } = mergeUniverse(['ARIAUSDT', 'NEW', 'NOPERP'], new Set(['ARIAUSDT', 'NEWUSDT']));
     expect(symbols).toContain('NEW'); expect(symbols).toContain('LYN'); expect(symbols).not.toContain('NOPERP');
     expect(counts.crime).toBe(3); expect(counts.crimeEligible).toBe(2); expect(counts.total).toBe(symbols.length);
+  });
+  it('SR_BASE keeps majors including SOL/XRP/DOGE/BNB/LINK/AVAX on the universe even with an empty crime board', () => {
+    const alts = ['SOL', 'XRP', 'DOGE', 'BNB', 'LINK', 'AVAX'];
+    expect(SR_BASE).toEqual(expect.arrayContaining(['BTC', 'ETH', ...alts]));
+    const { symbols, counts } = mergeUniverse([], new Set());
+    for (const s of alts) expect(symbols).toContain(s);
+    expect(counts.base).toBe(SR_BASE.length); // FINDER_CORE is a subset of SR_BASE
   });
 });
 

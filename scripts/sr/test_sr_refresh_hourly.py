@@ -317,5 +317,27 @@ class SharedIpBudget(unittest.TestCase):
             run.tearDown()
 
 
+class TestDefaultSymbolsAlts(unittest.TestCase):
+    """DEFAULT_SYMBOLS stays in lockstep with entryPlan.ts SR_BASE and includes the 2026-12-02 majors."""
+
+    ALTS = ("SOL", "XRP", "DOGE", "BNB", "LINK", "AVAX")
+
+    def test_default_symbols_include_majors(self):
+        have = {s.strip().upper() for s in sr.DEFAULT_SYMBOLS.split(",") if s.strip()}
+        for s in self.ALTS:
+            self.assertIn(s, have)
+
+    def test_matches_entry_plan_sr_base(self):
+        src = Path(__file__).resolve().parents[2] / "src" / "server" / "hub" / "entryPlan.ts"
+        text = src.read_text(encoding="utf-8")
+        start = text.find("export const SR_BASE = '")
+        self.assertGreater(start, 0)
+        start = text.find("'", start)
+        end = text.find("'.split(',')", start)
+        listed = {s.strip() for s in text[start + 1:end].split(",") if s.strip()}
+        have = {s.strip().upper() for s in sr.DEFAULT_SYMBOLS.split(",") if s.strip()}
+        self.assertEqual(have, listed)
+
+
 if __name__ == "__main__":
     unittest.main()
