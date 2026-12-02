@@ -11,6 +11,7 @@ import { buildLedger, buildPaper, parseEquity } from '../../server/hub/cblabx';
 import { buildRoom } from '../../server/hub/tradingRoom';
 import { ageWords, bookStatus, engineVerdict, ledgerFigure, PaperOnly, researchWords, ResearchFresh, shortlist, TradingSummary, tradingAsk, ver2Totals, FORBIDDEN_STATUS_WORDS, SHORTLIST } from './TradingSummary';
 import { findDevText } from '../../shared/devtext';
+import { ledgerKind } from './TradingHome';
 
 const book = (id: string, o: Partial<Ver2Book> = {}): Ver2Book => ({ id, label: id, strategy: id, tf: '1h', symbols: ['BTCUSDT'], cashStart: 60_000, equity: 60_000, realized: 0, unrealized: 0, nTrades: 0, wins: 0, netPnl: 0, avgR: null, maxDdPct: 0, openN: 0, lastBarKst: null, signalsSeen: null, spark: [], ...o });
 const stat = (book: string, progress: string | null): Ver2LedgerStat => ({ book, signals: null, signalsCert: null, exits: null, exitsCert: null, rCertSum: null, latencyMedianS: null, progress });
@@ -279,5 +280,17 @@ describe('연구 출처 이름 · 판정 한국어 (2026-12-03 오너)', () => {
     expect(researchWords('누적 시도 (trial log)')).toBe('누적 시도 기록');
     expect(researchWords('누적 1666회 · 최근 v11-confirm-v1 (owner t88s422, …)')).toContain('v11-confirm-v1 (오너 ');
     for (const s of ['누적 시도 (trial log)', '검증 실패. · PASS 0개']) expect(findDevText(researchWords(s))).toEqual([]);
+  });
+});
+
+describe('원장 · 연구 증빙 접힘의 원장 표 한국어 (2026-12-03 오너)', () => {
+  it('기록 종류는 신호 · 진입 · 청산 · 공백 · 손익 머리는 「모의 손익」 — 영어 원래 이름표가 없다', () => {
+    expect(['signal', 'entry', 'exit', 'gap', 'day_root'].map(ledgerKind)).toEqual(['신호', '진입', '청산', '공백', '하루 기준점']);
+    render(<TradingSummary t={merged([book('kpb_15m')])} lab={null} />);
+    const table = screen.getByRole('table', { name: '최근 원장 기록' });
+    const cells = [...table.querySelectorAll('tbody tr')].map((tr) => tr.children[2]!.textContent);
+    expect(cells).toContain('신호'); expect(cells).toContain('청산');
+    for (const en of ['signal', 'exit', 'gap', 'PnL']) expect(table.textContent).not.toContain(en);
+    expect(table.textContent).toContain('모의 손익');
   });
 });
