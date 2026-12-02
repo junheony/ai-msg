@@ -243,8 +243,9 @@ function gptState(l: GptLimits, nowMs: number): EngineCapacity {
 function geminiState(l: GeminiLimits, model: AnyModel, nowMs: number): EngineCapacity {
   if (!l.installed) return cap('blocked', 'agy 없음');
   if (!l.loggedIn) return cap('blocked', 'Gemini 로그인 없음');
-  const group: GeminiGroup = model === 'gemini-flash' ? 'flash' : 'pro';
-  const name = group === 'pro' ? 'Gemini Pro' : 'Gemini Flash';
+  // Neon shares agy's "Gemini Models" bucket (mapped to flash); Argon stays on pro.
+  const group: GeminiGroup = model === 'gemini-flash' || model === 'gemini-neon' ? 'flash' : 'pro';
+  const name = model === 'gemini-neon' ? 'Gemini Neon' : group === 'pro' ? 'Gemini Pro' : 'Gemini Flash';
   if (stale(l.observedAtMs, nowMs)) return cap('unknown', l.observedAtMs === null ? `${name} 관측 없음` : `${name} 관측 ${ageMin(l.observedAtMs, nowMs)}분 전`);
   const enabled = l.seats.filter((s) => s.enabled);
   const known = enabled.map((s) => s.remainingPct[group]).filter((x): x is number => typeof x === 'number');
@@ -328,7 +329,7 @@ const NEEDS_CONSENT: readonly EngineKind[] = ['gemini', 'grok'];
 
 const ROUTE_LABEL: Record<AnyModel, string> = {
   sonnet: 'Claude Sonnet', opus: 'Claude Opus', fable: 'Claude Fable', 'gpt-6-sol': 'GPT Sol', 'gpt-6-astra': 'GPT Astra',
-  'gemini-pro': 'Gemini Pro', 'gemini-flash': 'Gemini Flash', 'grok-4.7': 'Grok 4.7', 'grok-4.7-build-fast': 'Grok 4.7 Fast',
+  'gemini-neon': 'Gemini Neon', 'gemini-pro': 'Gemini Pro', 'gemini-flash': 'Gemini Flash', 'grok-4.7': 'Grok 4.7', 'grok-4.7-build-fast': 'Grok 4.7 Fast',
   'grok-4.6': 'Grok 4.6', 'grok-4.5': 'Grok 4.5',
 };
 const ENGINE_LABEL: Record<EngineKind, string> = { claude: 'Claude', codex: 'GPT', gemini: 'Gemini', grok: 'Grok', hermes: 'Hermes' };

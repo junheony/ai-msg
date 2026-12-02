@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ACCOUNT_ID_RE, RESERVED_ACCOUNT_IDS, type Account, type AccountNames, type GeminiAccount, type Seat } from './accounts';
-import { GROK_MODELS, type AnyModel, type ClaudeModel, type CodexSandbox, type Effort, type EngineKind } from './models';
+import { GEMINI_MODELS, GROK_MODELS, type AnyModel, type ClaudeModel, type CodexSandbox, type Effort, type EngineKind } from './models';
 import { PERM_MODES, type PermMode } from './permission';
 import type { DesktopSession, ProjectEntry, TranscriptMessage } from './session-types';
 import type { ListCounts } from './sessionPage';
@@ -28,7 +28,7 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
     cwd: z.string().min(1).max(4096).refine((c) => c.startsWith('/'), { message: 'cwd must be an absolute path' }),
     text: z.string().min(1).max(200_000),
     /** 'auto' = 자동: new Claude sessions get a model from the first prompt; later turns keep the session's model. */
-    model: z.enum(['sonnet', 'opus', 'fable', 'gpt-6-sol', 'gpt-6-astra', 'gemini-pro', 'gemini-flash', ...GROK_MODELS, 'auto']).optional(),
+    model: z.enum(['sonnet', 'opus', 'fable', 'gpt-6-sol', 'gpt-6-astra', ...GEMINI_MODELS, ...GROK_MODELS, 'auto']).optional(),
     /** Reasoning effort for this turn (allowlist = shared/models EFFORTS); absent = the engine's own default. */
     effort: z.enum(['low', 'medium', 'high', 'xhigh']).optional(),
     /**

@@ -72,12 +72,24 @@ describe('Grok models', () => {
   });
 });
 
-describe('gemini efforts (agy 1.4.2)', () => {
-  it('Gemini models offer low/medium/high only (agy rejects --effort xhigh); a stored xhigh is not sent (engine default instead)', async () => {
+describe('gemini models (agy 1.5.22)', () => {
+  it('Neon is selectable and the default; CLI slug is gemini-4-neon; Neon allows xhigh; Argon/Flash do not', async () => {
     const m = await import('./models');
+    expect(m.GEMINI_MODELS).toEqual(['gemini-neon', 'gemini-pro', 'gemini-flash']);
+    expect(m.DEFAULT_GEMINI_MODEL).toBe('gemini-neon');
+    expect(m.GEMINI_CLI_ALIAS).toEqual({ 'gemini-neon': 'gemini-4-neon', 'gemini-pro': 'gemini-4-argon', 'gemini-flash': 'gemini-3.8-flash' });
+    expect(m.MODEL_LABEL['gemini-neon']).toBe('Gemini 4 Neon');
+    expect(m.MODEL_INFO['gemini-neon'].name).toBe('Gemini 4 Neon');
+    expect(m.isGeminiModel('gemini-neon')).toBe(true);
+    expect(m.isGeminiModel('gemini-pro')).toBe(true);
+    expect(m.isGeminiModel('gemini-4-neon')).toBe(false);
+    expect(m.MODEL_EFFORTS['gemini-neon']).toEqual(['low', 'medium', 'high', 'xhigh']);
+    expect(m.effortFor('gemini-neon', 'xhigh')).toBe('xhigh');
     expect(m.MODEL_EFFORTS['gemini-pro']).toEqual(['low', 'medium', 'high']);
     expect(m.MODEL_EFFORTS['gemini-flash']).toEqual(['low', 'medium', 'high']);
     expect(m.effortFor('gemini-pro', 'xhigh')).toBeNull();
     expect(m.effortFor('gemini-flash', 'high')).toBe('high');
+    expect(m.contextWindowOf('gemini-neon')).toBe(512_000);
+    expect(m.contextWindowOf('gemini-4-neon')).toBe(512_000);
   });
 });

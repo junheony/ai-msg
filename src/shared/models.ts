@@ -30,14 +30,16 @@ export const CODEX_CLI_MODEL: Record<CodexModel, string> = { 'gpt-6-sol': 'gpt-6
 
 /**
  * Gemini (explicit engine only, never chosen by 자동), run through the Antigravity CLI `agy` (gemini-cli lost individual
- * accounts on 2026-06-18). The deck ids stay 'gemini-pro' / 'gemini-flash' (persisted in sessions); `agy --model` gets
- * the slugs below (agy 1.4.2, `agy models`). Effort goes in its own `--effort` flag (docs/gemini-spike.md).
+ * accounts on 2026-06-18). The deck ids `gemini-neon` / `gemini-pro` / `gemini-flash` are persisted in sessions;
+ * `agy --model` gets the slugs below (agy 1.5.22, `agy models`; bare `gemini-4-neon` plus `--effort` verified 2026-12-03).
+ * Effort goes in its own `--effort` flag (docs/gemini-spike.md). Neon also accepts `xhigh`.
  */
-export type GeminiModel = 'gemini-pro' | 'gemini-flash';
-export const GEMINI_MODELS: readonly GeminiModel[] = ['gemini-pro', 'gemini-flash'];
-export const DEFAULT_GEMINI_MODEL: GeminiModel = 'gemini-pro';
+export type GeminiModel = 'gemini-neon' | 'gemini-pro' | 'gemini-flash';
+export const GEMINI_MODELS: readonly GeminiModel[] = ['gemini-neon', 'gemini-pro', 'gemini-flash'];
+/** New Gemini sessions start on Neon (Antigravity default; this account's `agy models` lists Neon, not Argon/Flash 3.8). */
+export const DEFAULT_GEMINI_MODEL: GeminiModel = 'gemini-neon';
 /** The `--model` value agy gets for each deck id. */
-export const GEMINI_CLI_ALIAS: Record<GeminiModel, string> = { 'gemini-pro': 'gemini-4-argon', 'gemini-flash': 'gemini-3.8-flash' };
+export const GEMINI_CLI_ALIAS: Record<GeminiModel, string> = { 'gemini-neon': 'gemini-4-neon', 'gemini-pro': 'gemini-4-argon', 'gemini-flash': 'gemini-3.8-flash' };
 
 /**
  * Grok (explicit engine only, never chosen by 자동), run through the Grok Build CLI over ACP (`grok agent stdio`). The deck
@@ -56,7 +58,7 @@ export const DEFAULT_HERMES_MODEL: HermesModel = 'gpt-6-astra';
 
 export type AnyModel = ClaudeModel | CodexModel | GeminiModel | GrokModel;
 
-export const MODEL_LABEL: Record<AnyModel, string> = { sonnet: 'Sonnet', opus: 'Opus', fable: 'Fable', 'gpt-6-sol': 'GPT Sol', 'gpt-6-astra': 'GPT Astra', 'gemini-pro': 'Gemini 4 Argon', 'gemini-flash': 'Gemini Flash', 'grok-4.7': 'Grok 4.7', 'grok-4.7-build-fast': 'Grok 4.7 Fast', 'grok-4.6': 'Grok 4.6', 'grok-4.5': 'Grok 4.5' };
+export const MODEL_LABEL: Record<AnyModel, string> = { sonnet: 'Sonnet', opus: 'Opus', fable: 'Fable', 'gpt-6-sol': 'GPT Sol', 'gpt-6-astra': 'GPT Astra', 'gemini-neon': 'Gemini 4 Neon', 'gemini-pro': 'Gemini 4 Argon', 'gemini-flash': 'Gemini Flash', 'grok-4.7': 'Grok 4.7', 'grok-4.7-build-fast': 'Grok 4.7 Fast', 'grok-4.6': 'Grok 4.6', 'grok-4.5': 'Grok 4.5' };
 
 /**
  * A turn's model for display: deck's aliases and the Codex CLI's slugs by MODEL_LABEL, a Claude model id as its family
@@ -83,6 +85,7 @@ export const MODEL_INFO: Record<AnyModel, { name: string; description: string }>
   fable: { name: 'Fable 5.2', description: '기본 모델 · 가장 뛰어난 추론 · Fable 주간 80% 넘으면 Opus 로' },
   'gpt-6-sol': { name: 'GPT-6.1-Sol', description: '코딩과 일상 작업의 주력 모델' },
   'gpt-6-astra': { name: 'GPT-6-Astra', description: '가장 까다로운 작업용 최상위 모델' },
+  'gemini-neon': { name: 'Gemini 4 Neon', description: 'agy(Antigravity CLI) 의 gemini-4-neon · 빠른 프론티어 · 복잡한 코딩·지식 작업' },
   'gemini-pro': { name: 'Gemini 4 Argon', description: 'agy(Antigravity CLI) 의 gemini-4-argon · 가장 뛰어난 Gemini' },
   'gemini-flash': { name: 'Gemini Flash', description: 'agy(Antigravity CLI) 의 gemini-3.8-flash · 빠르고 가벼운 작업용' },
   'grok-4.7': { name: 'Grok 4.7', description: 'Grok Build CLI 의 기본 모델 · 최신 · 컨텍스트 256k' },
@@ -100,8 +103,8 @@ export const MODEL_INFO: Record<AnyModel, { name: string; description: string }>
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh';
 export const EFFORTS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh'];
 export const EFFORT_LABEL: Record<Effort, string> = { low: '낮음', medium: '중간', high: '높음', xhigh: '엑스트라' };
-/** Per model: every Claude/GPT model reports all four (supportedEffortLevels / supported_reasoning_levels); agy's Gemini models take low/medium/high only (`--effort xhigh` fails at once). */
-export const MODEL_EFFORTS: Record<AnyModel, readonly Effort[]> = { opus: EFFORTS, sonnet: EFFORTS, fable: EFFORTS, 'gpt-6-sol': EFFORTS, 'gpt-6-astra': EFFORTS, 'gemini-pro': ['low', 'medium', 'high'], 'gemini-flash': ['low', 'medium', 'high'], 'grok-4.7': EFFORTS, 'grok-4.7-build-fast': EFFORTS, 'grok-4.6': EFFORTS, 'grok-4.5': ['low', 'medium', 'high'] };
+/** Per model: every Claude/GPT model reports all four (supportedEffortLevels / supported_reasoning_levels); Neon (and Hydrogen) take low…xhigh; Argon and Flash 3.8 take low/medium/high only. */
+export const MODEL_EFFORTS: Record<AnyModel, readonly Effort[]> = { opus: EFFORTS, sonnet: EFFORTS, fable: EFFORTS, 'gpt-6-sol': EFFORTS, 'gpt-6-astra': EFFORTS, 'gemini-neon': EFFORTS, 'gemini-pro': ['low', 'medium', 'high'], 'gemini-flash': ['low', 'medium', 'high'], 'grok-4.7': EFFORTS, 'grok-4.7-build-fast': EFFORTS, 'grok-4.6': EFFORTS, 'grok-4.5': ['low', 'medium', 'high'] };
 /** gemini: what a Gemini turn sends when nothing was picked (agy `--effort`). grok: Grok's own default (reasoning_effort high). */
 export const DEFAULT_EFFORT: Record<EngineKind, Effort> = { claude: 'high', codex: 'medium', gemini: 'medium', grok: 'high', hermes: 'high' };
 
@@ -132,7 +135,7 @@ export function isCodexModel(x: unknown): x is CodexModel {
 }
 
 export function isGeminiModel(x: unknown): x is GeminiModel {
-  return x === 'gemini-pro' || x === 'gemini-flash';
+  return (GEMINI_MODELS as readonly unknown[]).includes(x);
 }
 
 export function isGrokModel(x: unknown): x is GrokModel {
@@ -170,6 +173,8 @@ export function contextWindowOf(model: string | null | undefined): number {
   if (!model) return DEFAULT_CONTEXT_WINDOW;
   if (/\[1m\]/i.test(model)) return 1_000_000;
   if (/^grok-/i.test(model)) return 256_000;
+  // Antigravity CLI window for Neon (the API is 1M; MSG talks to agy).
+  if (/gemini-4-neon|gemini-neon/i.test(model)) return 512_000;
   if (/haiku|claude-3|(opus|sonnet)-4-[0-5](?!\d)/i.test(model)) return DEFAULT_CONTEXT_WINDOW;
   if (/opus|sonnet|fable|mythos/i.test(model)) return 1_000_000;
   return DEFAULT_CONTEXT_WINDOW;

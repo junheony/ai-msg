@@ -38,7 +38,7 @@ describe('reducer', () => {
 
   it('engineOf / modelFor know Gemini; the 자동 engine never keeps a Gemini model', () => {
     expect(engineOf('gemini-flash')).toBe('gemini');
-    expect(modelFor('gemini', 'opus')).toBe('gemini-pro');
+    expect(modelFor('gemini', 'opus')).toBe('gemini-neon');
     expect(modelFor('gemini', 'gemini-flash')).toBe('gemini-flash');
     expect(modelFor('claude', 'gemini-pro')).toBe('fable');
     let s = reducer(initialState, { type: 'set_model', model: 'gemini-flash' });

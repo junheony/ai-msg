@@ -23,14 +23,14 @@ const ms = (iso: string | null | undefined): number | null => {
 };
 
 /**
- * A bucket's model group from its "<group> · <window>" name: Argon / Pro → pro; Flash or the plain "Gemini" group
- * (agy's "Gemini Models", the Flash family) → flash; anything else (another vendor's group) → null.
+ * A bucket's model group from its "<group> · <window>" name: Argon / Pro → pro; Flash, Neon, or the plain "Gemini"
+ * group (agy's "Gemini Models", which Neon also draws from) → flash; anything else (another vendor's group) → null.
  */
 export function geminiGroupOf(name: string): GeminiGroup | null {
   const group = (name.split(' · ')[0] ?? name).trim();
   if (/claude|gpt|openai|anthropic/i.test(group)) return null;
   if (/argon|\bpro\b/i.test(group)) return 'pro';
-  if (/flash/i.test(group) || /^gemini$/i.test(group)) return 'flash';
+  if (/flash|neon/i.test(group) || /^gemini$/i.test(group)) return 'flash';
   return null;
 }
 

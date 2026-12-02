@@ -200,7 +200,12 @@ describe('Chat', () => {
     expect(opt().disabled).toBe(false);
     expect(opt().textContent).toBe('Gemini');
     expect(within(screen.getByTestId('sandbox-select')).getAllByRole('option').map((o) => o.textContent)).toEqual(['읽기 전용', '파일 편집 허용(셸 거부)']);
-    expect(within(screen.getByTestId('model-menu')).getAllByRole('menuitemradio').map((b) => b.querySelector('.mp-name')?.textContent ?? b.textContent)).toEqual(['Gemini 4 Argon', 'Gemini Flash', '낮음', '중간', '높음']); // agy: no xhigh for Gemini
+    expect(within(screen.getByTestId('model-menu')).getAllByRole('menuitemradio').map((b) => b.querySelector('.mp-name')?.textContent ?? b.textContent)).toEqual(['Gemini 4 Neon', 'Gemini 4 Argon', 'Gemini Flash', '낮음', '중간', '높음']); // Argon selected: no xhigh
+    cleanup();
+    renderChat([], false, vi.fn(), { isNew: true, codexAvailable: true, engine: 'gemini', model: 'gemini-neon', effort: 'high', gemini: { available: true, loggedIn: { g1: true, g2: false } } });
+    openSheet();
+    expect(within(screen.getByTestId('model-menu')).getAllByRole('menuitemradio').map((b) => b.querySelector('.mp-name')?.textContent ?? b.textContent)).toEqual(['Gemini 4 Neon', 'Gemini 4 Argon', 'Gemini Flash']);
+    expect(Array.from((screen.getByRole('combobox', { name: '추론 수준' }) as HTMLSelectElement).options).map((o) => o.textContent)).toEqual(['낮음', '중간', '높음', '엑스트라']);
     cleanup();
     renderChat([], false, vi.fn(), { sessionEngine: 'gemini', sessionSandbox: 'read-only', model: 'gemini-pro' });
     openSheet();

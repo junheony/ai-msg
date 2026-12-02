@@ -1134,7 +1134,7 @@ describe('TurnRunner: Gemini sessions (explicit only)', () => {
     const c = await ctx(new StubEngine(async () => []), { gemini: g.dep });
     await new TurnRunner(c.deps).run({ turnId: 't1', cwd: '/w', sessionId: null, text: 'x', engine: 'gemini' }, c.sink);
     // No effort picked → DEFAULT_EFFORT.gemini.
-    expect(g.calls[0]).toMatchObject({ account: 'g2', model: 'gemini-pro', effort: 'medium' });
+    expect(g.calls[0]).toMatchObject({ account: 'g2', model: 'gemini-neon', effort: 'medium' });
 
     const none = fakeGemini([], () => geminiOk(GSID));
     const c2 = await ctx(new StubEngine(async () => []), { gemini: none.dep });
