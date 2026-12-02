@@ -187,7 +187,7 @@ export interface Scorecard {
   /** ① and ①′ (next 5m open) counted with the open trades and without EXCLUDED_DAY (2026-11-16). */ compare?: CompareRow[];
   /** 목표가 도달 시간 측정 줄 over the same trades as `compare` (2026-11-16); absent when no 1m reader runs. */ hitTime?: HitTimeRow[];
   /** The record-only btcDownShort row's forward check (2026-11-18, BTC_DOWN_SHORT_REG). Last key, so the ones before it are as they were. */ btcDownShortCheck?: BtcDownShortCheck;
-  /** The v2 row split at the live book's start (2026-11-30): cards made after it vs the older cards run back (the v2 row mixes both). Last key. */
+  /** The v2 row split at BOOK_CAP.from when the cap is on, else the live book start (2026-12-02): cards made after the cut vs older cards run back (the v2 row mixes both). Last key. */
   liveSplit?: { startedAt: number; live: ScoreRow; replay: ScoreRow };
 }
 

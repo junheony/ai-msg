@@ -236,3 +236,20 @@
 :root:root .en-pc-num:not(.lead) dd { font-size: 14px; font-weight: 600; line-height: 20px; font-variant-numeric: tabular-nums; }
 /* 「실제 진입가 기준 탈락」은 카드마다 반복하지 않고 목록 위 한 줄 */
 .en-audit-line { margin: 0 0 8px; font-size: 13px; line-height: 20px; color: #a6b0bd; }
+/* 지금 장부 규칙 · 실시간 / 되돌려 본 결과 (liveSplit): the live side is the counted number; the replay side is set back —
+   smaller figure, dashed edge, its own 참고 line — so the two never read as one total. Wraps, never nowrap. */
+.pb-split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--td-s3); min-width: 0; }
+.pb-split-side { display: flex; flex-direction: column; gap: var(--td-s1); min-width: 0; padding: var(--td-s2) var(--td-s3); border-radius: var(--td-r-in); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.pb-split-side.is-live { border-left: 3px solid var(--mode-ink); background: color-mix(in srgb, var(--mode-ink) 7%, transparent); }
+.pb-split-side.is-replay { border: 1px dashed var(--td-line); }
+.pb-split-name { margin: 0; font-size: var(--td-fs-body); font-weight: 700; line-height: 1.35; color: var(--fg-strong); }
+.pb-split-name small { display: block; margin-top: 2px; font-size: var(--td-fs-label); font-weight: 500; color: var(--td-label); }
+.pb-split-ev { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--td-s2); }
+.pb-split-ev b { font-family: var(--hub-font); font-weight: 700; color: var(--fg-strong); line-height: 1.2; }
+.is-live .pb-split-ev b { font-size: var(--td-fs-verdict); }
+.is-replay .pb-split-ev b { font-size: var(--td-fs-head); font-weight: 600; }
+.pb-split-ev b.neg { color: var(--hub-bad); }
+.pb-split-ev small, .pb-split-facts { font-size: var(--td-fs-label); color: var(--td-label); }
+.pb-split-facts { margin: 0; line-height: var(--td-lh-body); }
+.pb-split-empty { margin: 0; font-size: var(--td-fs-body); line-height: var(--td-lh-body); color: var(--fg); }
+@media (max-width: 720px) { .pb-split { grid-template-columns: minmax(0, 1fr); } }

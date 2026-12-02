@@ -21,7 +21,7 @@
  *   trade's 1m minutes to 1R / 2R / t1 / stop (hitTime.ts, records from the 1m reader) — read by no rule or verdict.
  * Every row is computed over the same cards: those every rule set has finished. Pure.
  */
-import { BTC_DOWN_SHORT_REG, CLOSED_OUTCOMES, EXCLUDED_DAY, WITH_TREND_REG, type BtcDownShortCheck, type CardEval, type CardInput, type CompareRow, type OpenCount, type ScoreRow, type ScoreRowKey, type Scorecard, type WithTrendCheck } from '../../shared/paperbook';
+import { BOOK_CAP, BTC_DOWN_SHORT_REG, CLOSED_OUTCOMES, EXCLUDED_DAY, WITH_TREND_REG, type BtcDownShortCheck, type CardEval, type CardInput, type CompareRow, type OpenCount, type ScoreRow, type ScoreRowKey, type Scorecard, type WithTrendCheck } from '../../shared/paperbook';
 import type { PushPayload } from '../push/PushNotifier';
 import { btcDown4h, btcRegimeChanges, type BtcJudgeOpts } from './btcTrend';
 import { realized } from './cardEval';
@@ -106,10 +106,11 @@ export function openCount(evals: readonly { c: CardInput; e: CardEval }[]): Open
  * (`scored`); the rest are `todo`. `hits` = the 1m reader's records (hitTime.ts): with them the scorecard carries `hitTime`.
  * `btc` = BTCUSDT 4h bars for the record-only btcDownShort row (btcTrend.ts); without them every filled short is unknown.
  */
-export function buildScorecard(cards: readonly CardInput[], v2: ReadonlyMap<string, CardEval>, variants: ReadonlyMap<string, VariantEvals>, flagged: ReadonlySet<string>, hits?: ReadonlyMap<string, HitRec>, btc: readonly Bar[] = [], btcOpts: BtcJudgeOpts = {}, startedAt?: number): Scorecard {
+export function buildScorecard(cards: readonly CardInput[], v2: ReadonlyMap<string, CardEval>, variants: ReadonlyMap<string, VariantEvals>, flagged: ReadonlySet<string>, hits?: ReadonlyMap<string, HitRec>, btc: readonly Bar[] = [], btcOpts: BtcJudgeOpts = {}, startedAt?: number, cap: { readonly from: number | null } = BOOK_CAP): Scorecard {
   // the set is the one the book's own rows need; ② waits apart (its re-fetch can lag, e.g. a Binance ban) so it never
   // shrinks ① and the old rows: until every close card of the set has its ② result, the ② row is empty with `pending`
   const done = cards.filter((c) => { const v = variants.get(c.id); return v2.get(c.id)?.final && !!v && v.old.final && v.closeFix.final; });
+  const splitAt = startedAt === undefined ? undefined : (cap.from ?? startedAt);
   const pendingRetest = done.filter((c) => isCloseType(c) && !variants.get(c.id)!.retest?.final).length;
   const pendingNext = done.filter((c) => isCloseType(c) && !variants.get(c.id)!.nextOpen?.final).length;
   const pick = (keep: (c: CardInput) => boolean, get: (c: CardInput) => CardEval) => done.filter(keep).map((c) => ({ c, e: get(c) }));
@@ -137,8 +138,8 @@ export function buildScorecard(cards: readonly CardInput[], v2: ReadonlyMap<stri
     ...(hits ? { hitTime: [hitRow('v2', done, cards, getV2, hits, 0), hitRow('nextOpen', done, cards, getNext, hits, pendingNext || owedNext)] } : {}),
     withTrendCheck: withTrendCheck(done, v2, WITH_TREND_REG, cards),
     btcDownShortCheck: btcDownShortCheck(done, v2, btc, BTC_DOWN_SHORT_REG, undefined, btcOpts),
-    // 2026-11-30: the v2 row over the live book's cards and over the older replayed ones, apart (the v2 row mixes them)
-    ...(startedAt !== undefined ? { liveSplit: { startedAt, live: scoreRow('v2', pick((c) => c.createdAt >= startedAt, (c) => v2.get(c.id)!)), replay: scoreRow('v2', pick((c) => c.createdAt < startedAt, (c) => v2.get(c.id)!)) } } : {}),
+    // 2026-12-02: cut at BOOK_CAP.from when the cap is on, else the live book start. Cards made before the cut are retro.
+    ...(splitAt !== undefined ? { liveSplit: { startedAt: splitAt, live: scoreRow('v2', pick((c) => c.createdAt >= splitAt, (c) => v2.get(c.id)!)), replay: scoreRow('v2', pick((c) => c.createdAt < splitAt, (c) => v2.get(c.id)!)) } } : {}),
   };
 }
 
