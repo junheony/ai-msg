@@ -271,6 +271,7 @@ export function splitNote(sc: Scorecard): string {
   const s = sc.liveSplit, v = sc.rows.find((r) => r.key === 'v2');
   if (!s || !v || v.pending || s.live.pending || s.replay.pending) return '';
   const both = s.live.n + s.replay.n - v.n;
+  if (both < 0) return ''; // the halves can only count a shared fill twice, never less: rows that do not meet say nothing
   return ` 표의 지금 장부 규칙 줄(${v.n}건)은 실시간 ${s.live.n}건과 되돌려 본 ${s.replay.n}건을 합친 것입니다${both > 0 ? ` (같은 체결이 양쪽 카드에 걸친 ${both}건은 표에서 한 번만 셉니다)` : ''}.`;
 }
 /** One side of the split: its 기대값 and what stands behind it, or why there is no number yet (never a made-up one). */

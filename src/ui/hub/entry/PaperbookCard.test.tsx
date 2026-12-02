@@ -253,6 +253,8 @@ describe('PaperbookCard 성적표 · 실시간 / 되돌려 본 결과 (liveSplit
     expect(screen.queryByTestId('pb-split-live-ev')).toBeNull();
     expect(screen.getByTestId('pb-split-live').textContent).not.toMatch(/\dR|%/);
     expect(screen.getByTestId('pb-split-replay-ev').textContent).toBe('+2.40R');
+    // halves that do not meet the table row (cannot happen from one scorecard) say no sum at all
+    expect(splitNote({ ...sc, liveSplit: { ...sc.liveSplit!, replay: { ...sc.liveSplit!.replay, n: 0 } } })).toBe('');
   });
   it('a server without liveSplit draws no split and no split sentence', async () => {
     const sc = await scoreOf([card('a', D)], new Map([['a', shut('a', D, 1)]]), undefined);
