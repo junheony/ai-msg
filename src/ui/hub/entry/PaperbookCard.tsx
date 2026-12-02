@@ -262,12 +262,61 @@ export function scoreVerdict(sc: Scorecard): string {
   return `기대값 보정 전 ${rr(b.evR)} → 지금 규칙 ${rr(v.evR)} (거래당, 비용·펀딩 뒤)`;
 }
 
+type LiveSplit = NonNullable<Scorecard['liveSplit']>;
+/**
+ * How the table's v2 row and the two split counts meet: the row counts one fill once (scorecard.ts countedOf), so a fill
+ * shared by a card on each side of the cut is in both halves but once in the row — said with its number, never hidden.
+ */
+export function splitNote(sc: Scorecard): string {
+  const s = sc.liveSplit, v = sc.rows.find((r) => r.key === 'v2');
+  if (!s || !v || v.pending || s.live.pending || s.replay.pending) return '';
+  const both = s.live.n + s.replay.n - v.n;
+  return ` 표의 지금 장부 규칙 줄(${v.n}건)은 실시간 ${s.live.n}건과 되돌려 본 ${s.replay.n}건을 합친 것입니다${both > 0 ? ` (같은 체결이 양쪽 카드에 걸친 ${both}건은 표에서 한 번만 셉니다)` : ''}.`;
+}
+/** One side of the split: its 기대값 and what stands behind it, or why there is no number yet (never a made-up one). */
+function SplitSide({ r, side }: { r: ScoreRow; side: 'live' | 'replay' }) {
+  if (r.pending) return <p className="pb-split-empty" data-testid={`pb-split-${side}-pending`}>계산 중 · 남은 카드 {r.pending}장</p>;
+  if (r.n === 0) return (
+    <p className="pb-split-empty" data-testid={`pb-split-${side}-empty`}>
+      {side === 'live' ? '아직 끝난 실시간 거래가 없습니다' : '되돌려 본 거래가 없습니다'}{r.open > 0 ? ` · 진행 중 ${r.open}건` : ''}
+    </p>
+  );
+  return (
+    <>
+      <p className="pb-split-ev"><b className={r.evR !== null && r.evR < 0 ? 'neg' : ''} data-testid={`pb-split-${side}-ev`}>{rr(r.evR)}</b><small>거래당 기대값 · 비용·펀딩 뒤</small></p>
+      <p className="pb-split-facts" data-testid={`pb-split-${side}-facts`}>
+        {`${r.n}건 · 승률 ${pc(r.winRate)} · 평균 ${rr(r.avgR)} 가격만${r.open > 0 ? ` · 진행 중 ${r.open}건 따로` : ''}`}
+      </p>
+    </>
+  );
+}
+
+/**
+ * 지금 장부 규칙 줄을 장부 시작 시각(liveSplit.startedAt)에서 갈라 본다 (scorecard.ts, 2026-11-30): 그 뒤 카드 = 실시간 기록, 셈에
+ * 넣는 숫자 · 그 전 카드 = 같은 규칙으로 되돌려 본 참고. 둘을 더하지 않는다. The cut is the server's; this only draws it.
+ */
+function LiveSplitBlock({ s }: { s: LiveSplit }) {
+  return (
+    <div className="pb-split" data-testid="pb-split" role="group" aria-label="지금 장부 규칙 · 실시간과 되돌려 본 결과">
+      <div className="pb-split-side is-live" data-testid="pb-split-live">
+        <h4 className="pb-split-name">실시간 모의 거래<small>{kst(s.startedAt)} 이후 만든 카드 · 성적으로 셉니다</small></h4>
+        <SplitSide r={s.live} side="live" />
+      </div>
+      <div className="pb-split-side is-replay" data-testid="pb-split-replay">
+        <h4 className="pb-split-name">과거 카드로 되돌려 본 결과<small>참고 · 실시간 기록과 따로, 성적에 더하지 않음</small></h4>
+        <SplitSide r={s.replay} side="replay" />
+      </div>
+    </div>
+  );
+}
+
 /** 보정 전후 성적표: the same finished cards under the old rules and each correction (hub/scorecard.ts); one card = one trade. */
 function ScorecardBlock({ sc, riskUsd }: { sc: Scorecard; riskUsd: number }) {
   const todo = sc.total - sc.scored;
   return (
     <section className="pb-sc" data-testid="pb-scorecard" aria-label="보정 전후 성적표">
       <h3 className="pb-sc-verdict" data-testid="pb-sc-verdict">{scoreVerdict(sc)}</h3>
+      {sc.liveSplit && <LiveSplitBlock s={sc.liveSplit} />}
       <div className="pb-sc-grid" role="table">
         <div className="pb-sc-row pb-sc-hd" role="row">
           <span role="columnheader" className="pb-sc-name">구분</span>
@@ -287,6 +336,7 @@ function ScorecardBlock({ sc, riskUsd }: { sc: Scorecard; riskUsd: number }) {
       <p className="pb-sc-note tr-dim" data-testid="pb-sc-note">
         카드 한 장을 거래 한 번으로 셉니다(장부의 정지·한 포지션 규칙 없이). 모든 줄을 같은 카드 {sc.scored}장으로 계산했습니다 (③은 그중 지정가 카드만){todo > 0 ? ` · 확인 전 ${todo}장` : ''}.
         기대값은 수수료·슬리피지(들어갈 때와 나올 때)와 펀딩을 뺀 값이고, 금액은 거래당 ${riskUsd.toLocaleString('en-US')} 위험 기준입니다.
+        {splitNote(sc)}
         {sc.rows.find((r) => r.key === 'before')?.beforeCard ? ` 보정 전 표본 중 ${sc.rows.find((r) => r.key === 'before')!.beforeCard}건은 카드가 생기기 전 봉에서 체결된 것입니다.` : ''}
         {sc.rows.find((r) => r.key === 'withTrend')?.unknown ? ` 선별 후보 줄은 추세 표시가 저장되기 전 카드 ${sc.rows.find((r) => r.key === 'withTrend')!.unknown}장을 뺐습니다.` : ''}
       </p>
