@@ -54,8 +54,8 @@ export const PRIORITY_FRESH_MS = { position: 5 * 60_000, setup: 15 * 60_000 } as
 const COIN_RE = /^[A-Z0-9]{2,20}$/;
 /** The finder's own default list. Only a fallback universe before the crime board has been read — never scanned first. */
 export const FINDER_CORE = 'LYN ARIA ELSA YGG SWARMS TAKE MASK AIN BULLA XAN IDOL FLOCK STAR ESPORTS AKE SIREN PROM'.split(' ');
-/** scripts/sr/sr_refresh_hourly.py DEFAULT_SYMBOLS — kept on the universe whatever the crime board says. */
-export const SR_BASE = 'BTC,ETH,HYPE,FET,ARIA,AIN,AIO,AKE,BABY,BANK,BICO,BILL,BREV,BTW,BULLA,DEXE,ELSA,ENSO,ESPORTS,EVAA,FF,HOME,KGEN,LAB,MASK,NAORIS,PROM,RIVER,SIREN,SPACE,TAC,TRIA,TRUST,UB,VELVET,XAN,YGG,LYN,SWARMS,TAKE,IDOL,FLOCK,STAR'.split(',');
+/** scripts/sr/sr_refresh_hourly.py DEFAULT_SYMBOLS — kept on the universe whatever the crime board says. Majors SOL/XRP/DOGE/BNB/LINK/AVAX added 2026-12-02 (owner via Trading Room). */
+export const SR_BASE = 'BTC,ETH,SOL,XRP,DOGE,BNB,LINK,AVAX,HYPE,FET,ARIA,AIN,AIO,AKE,BABY,BANK,BICO,BILL,BREV,BTW,BULLA,DEXE,ELSA,ENSO,ESPORTS,EVAA,FF,HOME,KGEN,LAB,MASK,NAORIS,PROM,RIVER,SIREN,SPACE,TAC,TRIA,TRUST,UB,VELVET,XAN,YGG,LYN,SWARMS,TAKE,IDOL,FLOCK,STAR'.split(',');
 
 /* ───────── pure: freeze ───────── */
 
