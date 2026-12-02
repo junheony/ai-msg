@@ -12,6 +12,9 @@ const numeric = (n: number, digits = 0) => n.toLocaleString('en-US', { minimumFr
 const kst = (v: string | null) => v ? `${v.replace('T', ' ').replace(/\+09:00$/, '')} KST` : '— 미보고';
 // 개발자 글자 (2026-11-15): a hash is not read by the owner — the cell says it is there, the value stays in its title
 const shorten = (v: string) => (v ? '기록됨' : v);
+// 공개 타임스탬프(OpenTimestamps) 상태 — 연구소 탭(labSkin)과 같은 말: submitted → 제출됨, confirmed → 확정됨, pending → 대기 중. 모르는 값은 원문 그대로(툴팁에도).
+const OTS_KO: Record<string, string> = { submitted: '제출됨', confirmed: '확정됨', pending: '대기 중' };
+const otsWord = (v: string) => OTS_KO[v.trim().toLowerCase()] ?? v;
 
 /** Missing fields keep their individual source error; unrelated partial failures never infect good fields. */
 function Field({ s, path, value, format }: { s: LabSnapshot; path: string; value: string | number | boolean | null; format?: (v: never) => string }) {
@@ -28,6 +31,35 @@ function Progress({ s, label, path, value, target, unit }: { s: LabSnapshot; lab
 }
 
 /**
+ * 기술 세부의 이름표 (2026-12-03 오너: 영어 용어도 한국어로). 요약 피드가 지금 내보내는 키만 한국어로 부르고, 모르는 키는
+ * 이 칸의 약속(「새로 내보낸 필드 · 그대로 표시」)대로 원래 이름 그대로 — 값도 그대로다. 전략 이름 · 단위 · 숫자는 바꾸지 않는다.
+ */
+export const EXTRA_KO: Record<string, string> = {
+  ledger: '원장', engine: '엔진', paper: '페이퍼 엔진', verify: '검증', per_strategy: '전략별', criteria: '인증 기준', targets: '목표', target: '목표', value: '값', value_days: '값(일)', pass: '통과 여부',
+  signals: '신호', signals_cert: '신호 (인증)', exits: '청산', exits_cert: '청산 (인증)', r_cert_sum: '인증 R 합', latency_median_s: '지연 중앙값(초)', max_latency_s: '지연 한도(초)',
+  certifiable_closed_trades_from_records: '기록에서 센 인증 가능 청산', first_certifiable_trade_kst: '첫 인증 가능 거래 (KST)', trades: '거래 수', trades_min: '최소 거래 수',
+  span: '기록 기간', span_days_min: '최소 기록 기간(일)', expectancy_ci_lower: '기대값 95% 하한', expectancy_ci_lower_min: '기대값 95% 하한 최소',
+  warnings: '경고', roots_count: '요약 지문 수', last_gap: '마지막 공백', from_kst: '시작 (KST)', to_kst: '끝 (KST)', seconds: '초', gap_note: '공백 설명',
+  now_kst: '지금 (KST)', loops: '반복 횟수', started_kst: '이번 시작 (KST)', first_start_kst: '처음 시작 (KST)', uptime_s: '가동 시간(초)', errors: '오류', last_error: '마지막 오류', mode: '모드',
+  records: '기록 수', engine_ready: '엔진 준비',
+};
+export const extraKey = (k: string): string => EXTRA_KO[k] ?? k;
+/** 기술 세부 값 중 피드가 영어로 쓴 기준 · 설명 문장: 뜻 그대로 한국어로. 모르는 문장은 원문 그대로. */
+const EXTRA_VALUE: [RegExp, string | ((...m: string[]) => string)][] = [
+  [/^>= (\d+) days \((\d+) months?\) from first certifiable trade$/, (_, d, m) => `첫 인증 가능 거래부터 ${d}일(${m}개월) 이상`],
+  [/^> (-?[\d.]+) R \(two-sided 95% CI lower bound\)$/, (_, v) => `${v} R 초과 (양측 95% 신뢰구간 하한)`],
+  [/^PAPER \(/, '모의 ('],
+  [/^gap = /, '공백 = '],
+  [/\(\/ledger\?kind=gap, /, '('],
+  [/^OSError\((\d+), 'No space left on device'\)$/, (_, n) => `디스크 공간 부족 (시스템 오류 ${n})`],
+];
+export function extraValue(v: string): string {
+  let out = v;
+  for (const [re, to] of EXTRA_VALUE) out = typeof to === 'string' ? out.replace(re, to) : out.replace(re, to);
+  return out;
+}
+
+/**
  * Fields the hub does not know yet (a new strategy's columns, a new ledger figure) as plain text, key by key. Values are
  * already scrubbed and bounded by the server; here they are text nodes only — never a link, never markup — and a key or
  * string carrying a kNN/scenario/probability word is skipped once more, in case an older server let one through.
@@ -35,12 +67,12 @@ function Progress({ s, label, path, value, target, unit }: { s: LabSnapshot; lab
 export function ExtraTree({ v, depth = 0 }: { v: LabExtraValue; depth?: number }) {
   if (depth > EXTRA_DEPTH) return <span className="lab-missing">…</span>;
   if (v === null) return <span className="lab-missing">— 미보고</span>;
-  if (typeof v === 'string') return LAB_SUPPRESS_RE.test(v) ? null : <span>{v}</span>;
+  if (typeof v === 'string') return LAB_SUPPRESS_RE.test(v) ? null : <span title={extraValue(v) === v ? undefined : v}>{extraValue(v)}</span>;
   if (typeof v !== 'object') return <span>{typeof v === 'boolean' ? (v ? '예' : '아니오') : numeric(v, Number.isInteger(v) ? 0 : 2)}</span>;
   if (Array.isArray(v)) return v.length === 0 ? <span className="lab-missing">없음</span> : <ul className="lab-extra-list">{v.map((x, i) => <li key={i} className={nested(x)}><ExtraTree v={x} depth={depth + 1} /></li>)}</ul>;
   const entries = Object.entries(v).filter(([k]) => !LAB_SUPPRESS_RE.test(k));
   if (entries.length === 0) return <span className="lab-missing">없음</span>;
-  return <dl className="lab-extra">{entries.map(([k, x]) => <div key={k} className={nested(x)}><dt>{k}</dt><dd><ExtraTree v={x} depth={depth + 1} /></dd></div>)}</dl>;
+  return <dl className="lab-extra">{entries.map(([k, x]) => <div key={k} className={nested(x)}><dt>{extraKey(k)}</dt><dd><ExtraTree v={x} depth={depth + 1} /></dd></div>)}</dl>;
 }
 /** A row whose value is itself an object or list stacks label-over-children across the full width instead of a right-aligned figure. */
 const nested = (x: LabExtraValue) => typeof x === 'object' && x !== null && (Array.isArray(x) ? x.length > 0 : Object.keys(x).length > 0) ? 'lab-extra-nest' : undefined;
@@ -87,14 +119,14 @@ export function LabPanel({ api = liveLabApi, now = Date.now(), feed, part = fals
             <dl><Evidence s={s} label="기대값 95% 하한" path="ledger.expectancy.ci95_lower" value={s.ledger.expectancy.ci95_lower} format={(v: number) => signed(v, 'R')} /></dl>{s.ledger.expectancy.ci95_lower === null && s.ledger.expectancy.reason && <p className="lab-sub">{s.ledger.expectancy.reason}</p>}
           </section>
           <section aria-label="원장 검증"><h3>원장 무결성 <span className={failed ? 'lab-negative' : ''}>{field('verify.ok', s.verify.ok, (v: boolean) => v ? '✓ 통과' : '✗ 실패')}</span></h3><dl>
-            <Evidence s={s} label="레코드" path="verify.entries" value={s.verify.entries} />
+            <Evidence s={s} label="기록 수" path="verify.entries" value={s.verify.entries} />
             <Evidence s={s} label="기록 체인 끝" path="verify.head" value={s.verify.head} format={shorten} />
             <Evidence s={s} label="마지막 묶음 지문" path="verify.last_merkle_root" value={s.verify.last_merkle_root} format={shorten} />
-            <Evidence s={s} label="Root 날짜 (KST)" path="verify.last_merkle_root_date" value={s.verify.last_merkle_root_date} />
-            <Evidence s={s} label="타임스탬프" path="verify.last_ots_status" value={s.verify.last_ots_status} />
-            <Evidence s={s} label="Gap 횟수" path="verify.gap_count" value={s.verify.gap_count} />
-            <Evidence s={s} label="Gap 시간" path="verify.gap_seconds_total" value={s.verify.gap_seconds_total} format={(v: number) => `${numeric(v)}초`} />
-          </dl><p className="lab-sub">Gap은 원장 폴링이 60초 넘게 멈춘 기록입니다.</p></section>
+            <Evidence s={s} label="요약 지문 날짜 (KST)" path="verify.last_merkle_root_date" value={s.verify.last_merkle_root_date} />
+            <Evidence s={s} label="공개 타임스탬프" path="verify.last_ots_status" value={s.verify.last_ots_status} format={otsWord} />
+            <Evidence s={s} label="공백 횟수" path="verify.gap_count" value={s.verify.gap_count} />
+            <Evidence s={s} label="공백 시간 합계" path="verify.gap_seconds_total" value={s.verify.gap_seconds_total} format={(v: number) => `${numeric(v)}초`} />
+          </dl><p className="lab-sub">공백은 원장 확인(폴링)이 60초 넘게 멈춘 기록입니다.</p></section>
         </div>
         {/* Fields the summary feed exports beyond the known schema are kept, but folded: a closed 기술 세부 under the
             actionable content, never a raw JSON wall in the main view (they are diagnostics, not a signal). */}
@@ -105,7 +137,7 @@ export function LabPanel({ api = liveLabApi, now = Date.now(), feed, part = fals
           </details>
         )}
       </>}
-      <p className="lab-disclaimer">분석·연구용 모의 거래(페이퍼) 기록이며 투자 권유가 아닙니다. 실거래 OFF.</p>
+      <p className="lab-disclaimer">분석·연구용 모의 거래(페이퍼) 기록이며 투자 권유가 아닙니다. 실거래 꺼짐.</p>
     </div>
   );
   if (part) {
