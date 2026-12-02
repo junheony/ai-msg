@@ -205,9 +205,9 @@ describe('PaperbookCard 보정 전후 성적표', () => {
 
 describe('PaperbookCard 성적표 · 실시간 / 되돌려 본 결과 (liveSplit)', () => {
   const shut = (id: string, at0: number, r: number) => ({ ...ev(id, at0, at0 + H, r), fundingR: 0 });
-  async function scoreOf(cs: CardInput[], e: Map<string, CardEval>, startedAt: number | undefined) {
+  async function scoreOf(cs: CardInput[], e: Map<string, CardEval>, startedAt: number | undefined, cap: { from: number | null } = { from: null }) {
     const { buildScorecard } = await import('../../../server/hub/scorecard');
-    return buildScorecard(cs, e, new Map([...e].map(([k, v]) => [k, { old: v, closeFix: v }])), new Set(), undefined, [], {}, startedAt);
+    return buildScorecard(cs, e, new Map([...e].map(([k, v]) => [k, { old: v, closeFix: v }])), new Set(), undefined, [], {}, startedAt, cap);
   }
   it('the live side is the counted number, the replay side is labelled 참고 and apart; both are the server\'s own rows', async () => {
     // started at D: c1·c2 made after (live), r1 before (replay)
@@ -235,6 +235,28 @@ describe('PaperbookCard 성적표 · 실시간 / 되돌려 본 결과 (liveSplit
     expect(s.live.n + s.replay.n).toBe(v2.n);
     expect(screen.getByTestId('pb-sc-note').textContent).toContain('표의 지금 장부 규칙 줄(3건)은 실시간 2건과 되돌려 본 1건을 합친 것입니다.');
     expect(splitNote(sc)).not.toContain('한 번만');
+  });
+  it('the scorecard headline leads with the live number; the mixed 보정 전후 line is marked 참고', async () => {
+    const cs = [card('c1', D + H), card('c2', D + 2 * H), card('r1', D - 24 * H)];
+    const e = new Map([['c1', shut('c1', D + 2 * H, -1)], ['c2', shut('c2', D + 3 * H, 0.5)], ['r1', shut('r1', D - 23 * H, 2.4)]]);
+    const sc = await scoreOf(cs, e, D);
+    expect(scoreVerdict(sc).startsWith('지금 규칙 실시간 −0.25R(2건)')).toBe(true);
+    expect(scoreVerdict(sc)).toContain('참고');
+    render(<PaperbookCard data={{ ...resp(view([]), view([])), scorecard: sc }} error={null} />);
+    expect(screen.getByTestId('pb-sc-verdict').textContent).toBe(scoreVerdict(sc));
+    expect(screen.getByTestId('pb-sc-verdict').textContent!.startsWith('지금 규칙 실시간')).toBe(true);
+  });
+  it('when the server cut is BOOK_CAP.from, the live label shows that time, not the book start', async () => {
+    const from = Date.parse('2026-12-02T02:25:00+09:00');
+    const cs = [card('old', from - 24 * H), card('live', from + H)];
+    const e = new Map([['old', shut('old', from - 23 * H, 2.4)], ['live', shut('live', from + 2 * H, -1)]]);
+    const sc = await scoreOf(cs, e, D, { from });
+    expect(sc.liveSplit!.startedAt).toBe(from);
+    render(<PaperbookCard data={{ ...resp(view([]), view([])), scorecard: sc }} error={null} />);
+    expect(screen.getByTestId('pb-split-live').textContent).toContain('12/02 02:25 이후 만든 카드 · 성적으로 셉니다');
+    expect(screen.getByTestId('pb-sc-verdict').textContent!.startsWith('지금 규칙 실시간')).toBe(true);
+    expect(screen.getByTestId('pb-split-live-facts').textContent).toContain('1건');
+    expect(screen.getByTestId('pb-split-replay-facts').textContent).toContain('1건');
   });
   it('a fill shared by a card on each side of the start is in both halves but once in the table — the note counts it', async () => {
     const a = { ...card('a', D + H), sym: 'SAME' }, b = { ...card('b', D - H), sym: 'SAME' };

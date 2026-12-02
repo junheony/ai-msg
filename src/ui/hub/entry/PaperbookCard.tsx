@@ -255,11 +255,16 @@ function HitBlock({ sc }: { sc: Scorecard }) {
   );
 }
 
-/** The scorecard's one-line conclusion: the old rules' expected value against the book's, over the same cards. */
+/** The scorecard's one-line conclusion. When liveSplit is present, the LIVE number leads; the mixed / 보정 전후 comparison is reference. */
 export function scoreVerdict(sc: Scorecard): string {
   const b = sc.rows.find((r) => r.key === 'before'), v = sc.rows.find((r) => r.key === 'v2');
   if (!b || !v || sc.scored === 0) return '보정 전후 성적표 · 아직 확인한 카드 없음';
-  return `기대값 보정 전 ${rr(b.evR)} → 지금 규칙 ${rr(v.evR)} (거래당, 비용·펀딩 뒤)`;
+  const mixed = `보정 전 ${rr(b.evR)} → 지금 규칙 전체 ${rr(v.evR)} (참고, 거래당, 비용·펀딩 뒤)`;
+  const live = sc.liveSplit?.live;
+  if (!live) return `기대값 보정 전 ${rr(b.evR)} → 지금 규칙 ${rr(v.evR)} (거래당, 비용·펀딩 뒤)`;
+  if (live.pending) return `지금 규칙 실시간 계산 중 · ${mixed}`;
+  if (live.n === 0) return `지금 규칙 실시간 · 아직 끝난 거래 없음${live.open > 0 ? ` · 진행 중 ${live.open}건` : ''} · ${mixed}`;
+  return `지금 규칙 실시간 ${rr(live.evR)}(${live.n}건) · ${mixed}`;
 }
 
 type LiveSplit = NonNullable<Scorecard['liveSplit']>;
@@ -293,8 +298,8 @@ function SplitSide({ r, side }: { r: ScoreRow; side: 'live' | 'replay' }) {
 }
 
 /**
- * 지금 장부 규칙 줄을 장부 시작 시각(liveSplit.startedAt)에서 갈라 본다 (scorecard.ts, 2026-11-30): 그 뒤 카드 = 실시간 기록, 셈에
- * 넣는 숫자 · 그 전 카드 = 같은 규칙으로 되돌려 본 참고. 둘을 더하지 않는다. The cut is the server's; this only draws it.
+ * 지금 장부 규칙 줄을 liveSplit.startedAt에서 갈라 본다 (scorecard.ts: BOOK_CAP.from when on, else the book start).
+ * 그 뒤 카드 = 실시간 기록, 셈에 넣는 숫자 · 그 전 카드 = 같은 규칙으로 되돌려 본 참고. 둘을 더하지 않는다. The cut is the server's; this only draws it.
  */
 function LiveSplitBlock({ s }: { s: LiveSplit }) {
   return (

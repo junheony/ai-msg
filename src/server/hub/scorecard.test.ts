@@ -260,17 +260,24 @@ describe('전진 판정 · 마지막 가격은 학습 쪽에 안 들어감 · �
   });
 });
 
-describe("liveSplit (2026-11-30)", () => {
-  it("splits the v2 row at the live book start; absent without startedAt, every other key unchanged", () => {
-    const cards = [card("a", { createdAt: D }), card("b", { createdAt: D + 10 * H }), card("c", { createdAt: D + 11 * H })];
-    const v2 = new Map([["a", shut("a", 2)], ["b", shut("b", -1, { fillAt: D + 12 * H, exitAt: D + 13 * H })], ["c", shut("c", -1, { fillAt: D + 14 * H, exitAt: D + 15 * H })]]);
-    const variants = new Map<string, VariantEvals>(cards.map((c) => [c.id, { old: v2.get(c.id)!, closeFix: v2.get(c.id)! }]));
-    const plain = buildScorecard(cards, v2, variants, new Set());
+describe("liveSplit (2026-11-30, cut 2026-12-02)", () => {
+  const cards = [card("a", { createdAt: D }), card("b", { createdAt: D + 10 * H }), card("c", { createdAt: D + 11 * H })];
+  const v2 = new Map([["a", shut("a", 2)], ["b", shut("b", -1, { fillAt: D + 12 * H, exitAt: D + 13 * H })], ["c", shut("c", -1, { fillAt: D + 14 * H, exitAt: D + 15 * H })]]);
+  const variants = new Map<string, VariantEvals>(cards.map((c) => [c.id, { old: v2.get(c.id)!, closeFix: v2.get(c.id)! }]));
+  it("splits the v2 row at the live book start when the cap is off; absent without startedAt, every other key unchanged", () => {
+    const plain = buildScorecard(cards, v2, variants, new Set(), undefined, [], {}, undefined, { from: null });
     expect(plain.liveSplit).toBeUndefined();
-    const sc = buildScorecard(cards, v2, variants, new Set(), undefined, [], {}, D + 5 * H);
+    const sc = buildScorecard(cards, v2, variants, new Set(), undefined, [], {}, D + 5 * H, { from: null });
     const { liveSplit, ...rest } = sc;
     expect(rest).toEqual(plain);
     expect(liveSplit).toMatchObject({ startedAt: D + 5 * H, live: { n: 2, wins: 0 }, replay: { n: 1, wins: 1 } });
     expect(Object.keys(sc).at(-1)).toBe("liveSplit");
+  });
+  it("when BOOK_CAP.from is set, the cut is `from`, not the book start — cards before it are retro", () => {
+    const from = D + 10.5 * H; // between b and c
+    const sc = buildScorecard(cards, v2, variants, new Set(), undefined, [], {}, D, { from });
+    expect(sc.liveSplit).toMatchObject({ startedAt: from, live: { n: 1, wins: 0 }, replay: { n: 2, wins: 1 } });
+    // a later book start still yields the cap cut
+    expect(buildScorecard(cards, v2, variants, new Set(), undefined, [], {}, D + 5 * H, { from }).liveSplit!.startedAt).toBe(from);
   });
 });
