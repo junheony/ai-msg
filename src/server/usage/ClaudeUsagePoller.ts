@@ -146,6 +146,8 @@ export class ClaudeUsagePoller {
   private stopped = false;
   /** Per account: the last failure (logged once) and when it may be tried again. */
   private failures = new Map<Account, { error: string; count: number; retryAt: number }>();
+  /** When each account's last `/usage` read started (success or not): `refresh` reads an account at most once per gap. */
+  private lastTry = new Map<Account, number>();
   private readonly intervalMs: number;
   private readonly maxAgeMs: number;
   private readonly startDelayMs: number;
@@ -185,6 +187,23 @@ export class ClaudeUsagePoller {
     return this.running;
   }
 
+  /**
+   * The usage panel opened (`/api/usage?refresh=1`): read every active account not observed and not tried in the last
+   * `minAgeMs`, past a failure backoff too. A round already running (a sweep or another refresh) is shared instead.
+   */
+  refresh(minAgeMs = 60_000): Promise<void> {
+    if (!this.running) this.running = this.round((a) => this.stale(a, minAgeMs)).finally(() => { this.running = null; });
+    return this.running;
+  }
+
+  private stale(a: Account, minAgeMs: number): boolean {
+    const now = this.now();
+    const tried = this.lastTry.get(a);
+    if (tried !== undefined && now - tried < minAgeMs) return false;
+    const at = this.opts.usage.cliObservedAt(a);
+    return at === null || now - at >= minAgeMs;
+  }
+
   private due(a: Account): boolean {
     const f = this.failures.get(a);
     if (f && this.now() < f.retryAt) return false;
@@ -192,11 +211,11 @@ export class ClaudeUsagePoller {
     return at === null || this.now() - at > this.maxAgeMs;
   }
 
-  private async round(): Promise<void> {
+  private async round(due: (a: Account) => boolean = (a) => this.due(a)): Promise<void> {
     if (!this.opts.bin) return;
     for (const a of this.opts.accounts.list()) {
       if (this.stopped) return;
-      if (!this.due(a)) continue;
+      if (!due(a)) continue;
       await this.pollAccount(a);
     }
   }
@@ -219,6 +238,7 @@ export class ClaudeUsagePoller {
     const bin = this.opts.bin;
     if (!bin) return;
     const startedAt = this.now();
+    this.lastTry.set(a, startedAt);
     let env: Record<string, string | undefined>;
     try {
       env = this.opts.accounts.env(a, this.baseEnv);
