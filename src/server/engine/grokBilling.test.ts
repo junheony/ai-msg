@@ -39,13 +39,14 @@ beforeEach(async () => {
   homesDir = path.join(tmp, 'homes');
   await fs.mkdir(home);
   await fs.mkdir(realHome);
+  await fs.mkdir(path.join(tmp, 'probe'));
 });
 afterEach(async () => { await fs.rm(tmp, { recursive: true, force: true }); });
 
 function deps(spawnFn: SpawnFn | undefined, over: Partial<GrokDeps> = {}): GrokDeps {
   return {
     bin: 'grok', grokHomes: { x1: home, x2: path.join(tmp, 'grok-x2') }, homesDir, realHome, inspect: async () => CLEAN_INSPECT, readConfig: async () => '',
-    engineLock: new GrokEngineLock(), spawnFn, baseEnv: { PATH: process.env.PATH, HOME: realHome }, timeouts: FAST, ...over,
+    engineLock: new GrokEngineLock(), spawnFn, baseEnv: { PATH: process.env.PATH, HOME: realHome }, timeouts: FAST, probeDir: path.join(tmp, 'probe'), ...over,
   };
 }
 const methods = (log: Array<Record<string, unknown>>) => log.map((m) => m.method).filter(Boolean);
@@ -125,6 +126,36 @@ describe('probeGrokBilling', () => {
     expect(await probeGrokBilling(deps(undefined, { bin: path.join(tmp, 'no-such-grok') }))).toMatchObject({ kind: 'no_bin' });
     const enoent = Object.assign(new Error('spawn grok ENOENT'), { code: 'ENOENT' });
     expect(await probeGrokBilling(deps(undefined, { inspect: async () => { throw enoent; } }))).toMatchObject({ kind: 'no_bin' });
+    expect(await leftHomes()).toEqual([]);
+  });
+
+  it('runs in a fresh empty folder outside the real HOME and the shadow HOMEs (a project file under ~ made inspect refuse), removed afterwards', async () => {
+    // What grok found from the shadow HOME on 2026-11-11: a settings file in a folder above the working folder.
+    await fs.mkdir(path.join(realHome, '.claude'));
+    await fs.writeFile(path.join(realHome, '.claude', 'settings.local.json'), '{}');
+    let inspected: { cwd: string; files: string[] } | null = null;
+    const agent = fakeAgent(tmp, `log({ cwd: process.cwd() }); on('${GROK_BILLING_METHOD}', (p, id) => respond(id, ${JSON.stringify(SAMPLE)}));`);
+    const r = await probeGrokBilling(deps(agent.spawnFn, { inspect: async (_env, cwd) => { inspected = { cwd, files: await fs.readdir(cwd) }; return CLEAN_INSPECT; } }), () => NOW);
+    expect(r).toMatchObject({ kind: 'ok' });
+    const { cwd, files } = inspected!;
+    expect(files).toEqual([]);
+    expect(path.dirname(cwd)).toBe(path.join(tmp, 'probe'));
+    expect(cwd.startsWith(realHome + path.sep)).toBe(false);
+    expect(cwd.startsWith(homesDir + path.sep)).toBe(false);
+    expect(agentLog(agent.logFile).find((m) => m.cwd)?.cwd).toBe(cwd);
+    expect(fsSync.existsSync(cwd)).toBe(false);
+    expect(await leftHomes()).toEqual([]);
+  });
+
+  it('a probe folder inside the real HOME → blocked before inspect, nothing spawned', async () => {
+    let spawned = false;
+    let inspected = false;
+    const noSpawn: SpawnFn = () => { spawned = true; throw new Error('no'); };
+    const r = await probeGrokBilling(deps(noSpawn, { probeDir: realHome, inspect: async () => { inspected = true; return CLEAN_INSPECT; } }));
+    expect(r).toMatchObject({ kind: 'blocked' });
+    expect(inspected).toBe(false);
+    expect(spawned).toBe(false);
+    expect(await fs.readdir(realHome)).toEqual([]);
     expect(await leftHomes()).toEqual([]);
   });
 

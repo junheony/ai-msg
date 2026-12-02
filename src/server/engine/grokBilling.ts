@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn as nodeSpawn } from 'node:child_process';
 import type { GrokAccount } from '../../shared/accounts';
@@ -20,7 +21,7 @@ const sleep = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms).unref
 
 /**
  * Reads the billing with no turn: the same isolation as a Grok turn (engine lock check, project-config guard, a fresh
- * shadow HOME, deck's env with the seat's GROK_HOME, `grok inspect` fail-closed), then `grok agent --no-leader stdio`
+ * shadow HOME, an empty working folder outside the real HOME, deck's env with the seat's GROK_HOME, `grok inspect` fail-closed), then `grok agent --no-leader stdio`
  * in its own process group → initialize → `_x.ai/billing` → stdin closed → the group ended → shadow HOME removed.
  * `signal`: aborts the in-flight ACP requests (the server poller's `stop()`); the process is still torn down normally.
  * `account`: whose GROK_HOME (deps.grokHomes) is read.
@@ -39,8 +40,18 @@ export async function probeGrokBilling(deps: GrokDeps, now: () => number = Date.
   } catch (e) {
     return { kind: 'error', message: `격리 HOME 준비 실패 — ${(e as Error).message}` };
   }
+  // The probe has no project: it runs in a fresh empty folder outside the real HOME. From the shadow HOME (under
+  // `~/.config/deck/homes/grok`) grok walked up to `~/.claude/settings.local.json` and loaded it as project settings, so
+  // `grok inspect` refused every probe and the billing reading stopped (2026-11-11). Inspect still runs fail-closed below.
+  let cwd: string;
   try {
-    const cwd = shadow.path;
+    cwd = await fs.realpath(await fs.mkdtemp(path.join(deps.probeDir ?? os.tmpdir(), 'deck-grok-probe-')));
+  } catch (e) {
+    await shadow.remove();
+    return { kind: 'error', message: `빈 작업 폴더 준비 실패 — ${(e as Error).message}` };
+  }
+  try {
+    if (cwd === realHome || cwd.startsWith(realHome + path.sep)) return { kind: 'blocked', message: '빈 작업 폴더가 HOME 안에 있음' };
     if ((await findGrokProjectConfig(cwd, grokHome, realHome).catch(() => cwd)) !== null) return { kind: 'blocked', message: 'Grok 프로젝트 설정이 있는 폴더' };
     const env = grokEnv(deps.baseEnv ?? process.env, grokHome, shadow.path);
     let json: unknown;
@@ -55,6 +66,7 @@ export async function probeGrokBilling(deps: GrokDeps, now: () => number = Date.
     return await askBilling(deps, env, cwd, t, now, signal);
   } finally {
     await shadow.remove();
+    await fs.rm(cwd, { recursive: true, force: true }).catch(() => {});
   }
 }
 
