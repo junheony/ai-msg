@@ -204,11 +204,12 @@ export function defaultAccountsConfig(profileNames: readonly string[], note: (li
 export const LEGACY_ACCOUNTS: AccountNames = buildRegistry(defaultAccountsConfig(['.claude', '.claude-b', '.claude-c']), { homeDir: '/' });
 
 /**
- * Gemini seats (never chosen by 자동). Two Google logins: g1 uses the real home (`~/.gemini`), g2 a persistent
- * `~/.agy-g2` so the two agy processes do not share a keyring entry. See `geminiSeatHome`.
+ * Gemini seats (never chosen by 자동). One Google login: g1 uses the real home (`~/.gemini`). g2 (a persistent
+ * `~/.agy-g2`, see `geminiSeatHome`) was removed from the seat list 2026-11: it is no longer polled, probed, routed to
+ * or shown. The id stays in the type (and reserved) so sessions recorded on it still parse and keep their label.
  */
 export type GeminiAccount = 'g1' | 'g2';
-export const GEMINI_ACCOUNTS: readonly GeminiAccount[] = ['g1', 'g2'];
+export const GEMINI_ACCOUNTS: readonly GeminiAccount[] = ['g1'];
 
 export function isGeminiAccount(x: unknown): x is GeminiAccount {
   return x === 'g1' || x === 'g2';

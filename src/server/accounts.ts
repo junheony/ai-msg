@@ -70,13 +70,29 @@ function canonicalDir(dir: string): string {
 }
 
 /**
+ * Discovered profiles that join as retired (sessions and usage history stay readable; the router, the pickers and the
+ * usage chip skip them). `c`: Claude C was cancelled (2026-11) but `~/.claude-c` is kept. `DECK_RETIRED_ACCOUNTS`
+ * (comma-separated ids, empty = none) replaces the list. An accounts.json decides for itself and ignores this.
+ */
+export const DISCOVERY_RETIRED_DEFAULT: readonly string[] = ['c'];
+
+export function discoveryRetired(env: NodeJS.ProcessEnv = process.env): ReadonlySet<string> {
+  const raw = env.DECK_RETIRED_ACCOUNTS;
+  return new Set(raw === undefined ? DISCOVERY_RETIRED_DEFAULT : raw.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean));
+}
+
+/**
  * The registry of the profiles found in the home dir. Never throws: a candidate that cannot join the ones before it
  * (the same directory under another name) is logged and skipped, and with nothing left the account is `a`.
  */
-function discoverRegistry(homeDir: string, log: (line: string) => void): AccountRegistry {
+function discoverRegistry(homeDir: string, log: (line: string) => void, retired: ReadonlySet<string>): AccountRegistry {
   const build = (accounts: AccountSpec[]) => buildRegistry({ version: 1, accounts }, { homeDir, canonical: canonicalDir });
   const kept: AccountSpec[] = [];
-  for (const spec of defaultAccountsConfig(discoverProfileNames(homeDir), log).accounts) {
+  const found = defaultAccountsConfig(discoverProfileNames(homeDir), log).accounts;
+  // Retired only while another account stays active: a registry needs one.
+  const anyActive = found.some((s) => !retired.has(s.id));
+  for (const d of found) {
+    const spec = anyActive && retired.has(d.id) ? { ...d, retired: true } : d;
     try {
       build([...kept, spec]);
       kept.push(spec);
@@ -93,20 +109,20 @@ function discoverRegistry(homeDir: string, log: (line: string) => void): Account
 
 /**
  * The account registry: `<configDir>/accounts.json` when there is one, else the profiles found in the home dir
- * (`~/.claude`, `~/.claude-<one letter>`).
+ * (`~/.claude`, `~/.claude-<one letter>`; `discoveryRetired` ones join as retired).
  * A file that is there but cannot be used (unreadable, broken JSON, schema, duplicate id / dir / card, unknown home, …)
  * throws `AccountsFileError`: falling back to discovery would bring back accounts the file had removed or retired and
  * move `home`. Only a missing file means discovery, and discovery never throws. `text`: the file's content already read
  * (validated as is, so a caller checks exactly what it then uses).
  */
-export function loadAccountRegistry(opts: { configDir: string; homeDir: string; log?: (line: string) => void; text?: string }): AccountRegistry {
+export function loadAccountRegistry(opts: { configDir: string; homeDir: string; log?: (line: string) => void; text?: string; env?: NodeJS.ProcessEnv }): AccountRegistry {
   const file = path.join(opts.configDir, 'accounts.json');
   const refuse = (reason: string) => new AccountsFileError(`deck: ${file} 을 쓸 수 없어 시작하지 않습니다 — ${reason}\n      파일을 고친 뒤 다시 시작하세요. (파일이 없을 때만 ~/.claude, ~/.claude-<한 글자> 를 자동으로 찾습니다.)`);
   let text: string;
   try {
     text = opts.text ?? fs.readFileSync(file, 'utf8');
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return discoverRegistry(opts.homeDir, opts.log ?? console.error);
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return discoverRegistry(opts.homeDir, opts.log ?? console.error, discoveryRetired(opts.env));
     throw refuse(`읽지 못함 (${(err as NodeJS.ErrnoException).code ?? String(err)})`);
   }
   let json: unknown;

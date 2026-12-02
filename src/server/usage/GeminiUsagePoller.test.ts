@@ -106,8 +106,9 @@ describe('GeminiUsagePoller', () => {
   it('runs agy -p=/usage --output-format json in a temp cwd with a cleaned env and publishes the buckets', async () => {
     const { p, applyGemini, spawned } = poller({ loggedIn: true, script: (f) => { f.stdout.end(JSON.stringify({ quota: { buckets: [{ name: 'gemini-4-argon', remaining_percentage: 60, reset_time: '2026-10-14T12:00:00Z' }] } }) + '\n'); f.child.emit('exit', 0); } });
     await p.pollOnce();
-    expect(spawned).toHaveLength(2);
-    expect(spawned.map((s) => s.env.HOME)).toEqual([realHome, `${realHome}/.agy-g2`]);
+    // g1 only: g2 left the seat list (2026-11) and is never polled.
+    expect(spawned).toHaveLength(1);
+    expect(spawned.map((s) => s.env.HOME)).toEqual([realHome]);
     expect(spawned[0]!.bin).toBe('/x/agy');
     expect(spawned[0]!.args).toEqual([...GEMINI_USAGE_ARGS]);
     expect(spawned[0]!.args).not.toContain('--disable-slash-commands');
@@ -116,7 +117,7 @@ describe('GeminiUsagePoller', () => {
     expect(spawned[0]!.env.SSH_CONNECTION).toBeUndefined();
     const usage = { status: 'ok', fetchedAt: new Date(NOW).toISOString(), loggedIn: true, buckets: [{ name: 'gemini-4-argon', usedPct: 40, resetsAt: '2026-10-14T12:00:00.000Z' }], error: null };
     expect(applyGemini).toHaveBeenCalledWith('g1', usage);
-    expect(applyGemini).toHaveBeenCalledWith('g2', usage);
+    expect(applyGemini).not.toHaveBeenCalledWith('g2', expect.anything());
     expect(p.current()?.status).toBe('ok');
   });
 
@@ -126,14 +127,14 @@ describe('GeminiUsagePoller', () => {
     expect(spawned).toHaveLength(0);
     expect(login.refresh).toHaveBeenCalledTimes(1);
     expect(applyGemini).toHaveBeenCalledWith('g1', { status: 'down', fetchedAt: null, loggedIn: false, buckets: [], error: expect.stringContaining('로그인 필요') });
-    expect(applyGemini).toHaveBeenCalledWith('g2', { status: 'down', fetchedAt: null, loggedIn: false, buckets: [], error: expect.stringContaining('로그인 필요') });
+    expect(applyGemini).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the last buckets as stale when a later read fails, and reports down with the reason when there were none', async () => {
     let step = 0;
     const { p, applyGemini } = poller({ loggedIn: true, script: (f) => {
       step += 1;
-      if (step <= 2) { f.stdout.end('{"quota":{"buckets":[{"name":"a","used_percentage":10}]}}\n'); f.child.emit('exit', 0); }
+      if (step <= 1) { f.stdout.end('{"quota":{"buckets":[{"name":"a","used_percentage":10}]}}\n'); f.child.emit('exit', 0); }
       else { f.stderr.end('Error: boom\n'); f.stdout.end(); f.child.emit('exit', 1); }
     } });
     await p.pollOnce();
@@ -166,11 +167,11 @@ describe('GeminiUsagePoller', () => {
       const { p, spawned } = poller({ loggedIn: true, script: (f) => { f.stdout.end('{"buckets":[{"name":"a","used_percentage":1}]}\n'); f.child.emit('exit', 0); } });
       p.bump(100); p.bump(100); p.bump(100);
       await vi.advanceTimersByTimeAsync(150);
-      expect(spawned).toHaveLength(2);
+      expect(spawned).toHaveLength(1);
       const a = p.pollOnce(), b = p.pollOnce();
       await vi.advanceTimersByTimeAsync(10);
       await Promise.all([a, b]);
-      expect(spawned).toHaveLength(4);
+      expect(spawned).toHaveLength(2);
       p.stop();
     } finally {
       vi.useRealTimers();

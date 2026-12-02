@@ -502,7 +502,7 @@ describe('UsageStrip', () => {
     expect(css).toMatch(/\.usage-seat \.usage-reset, \.usage-pop-rows \.usage-reset \{[^}]*min-width: 0;[^}]*text-overflow: ellipsis/);
   });
 
-  it('a Gemini seat the snapshot says is logged out: a red 로그인 pill, 로그인 필요 in the list and a 로그인 button that asks for that seat (g1 / g2), without the setup list', () => {
+  it('a Gemini seat the snapshot says is logged out: a red 로그인 pill, 로그인 필요 in the list and a 로그인 button that asks for that seat, without the setup list; a g2 reading makes no seat (removed 2026-11)', () => {
     const onReauth = vi.fn();
     const loggedOut = { status: 'down' as const, fetchedAt: null, loggedIn: false, buckets: [], error: 'Gemini 로그인 필요 — 사용량에서 재로그인' };
     const ok = { status: 'ok' as const, fetchedAt: at(-60_000), loggedIn: true, buckets: [{ name: 'Gemini · 5h', usedPct: 40, resetsAt: at(3_600_000) }, { name: 'Gemini · 주간', usedPct: 10, resetsAt: at(4 * 86_400_000) }] };
@@ -517,12 +517,10 @@ describe('UsageStrip', () => {
     expect([...tray().querySelectorAll('.usage-seg')].map((x) => x.getAttribute('data-testid'))).toEqual(['seg-c', 'seg-g1']);
     expect(seg('g1').querySelector('.usage-seg-bar, .usage-pop-reset')).toBeNull();
     expect(screen.getByTestId('pop-g1').title).toContain('Gemini 로그인 필요');
-    // The logged-in seat: its tightest bucket once (5h, 60 %, 1 hour), no login line; the weekly 90 % says nothing.
+    // g2 is not a seat any more: its reading (logged in, 60 %) shows nowhere.
     expect(screen.queryByTestId('reauth-g2')).toBeNull();
-    expect(tray().contains(seg('g2'))).toBe(false);
-    expect(seg('g2').querySelector('.usage-seg-num')!.textContent).toBe('60%');
-    expect(reset('g2')).toBe('1시간');
-    expect(notes('g2')).toEqual([]);
+    expect(screen.queryByTestId('seg-g2')).toBeNull();
+    expect(screen.queryByTestId('pop-g2')).toBeNull();
     // 로그인 asks for that seat and closes the list (the login window takes over).
     fireEvent.click(screen.getByTestId('reauth-g1').querySelector('button')!);
     expect(onReauth).toHaveBeenCalledWith('g1');
