@@ -9,7 +9,7 @@ import type { LabGateFamily, LabGateStep, TradingMerged, Ver2Book, Ver2LedgerSta
 import { BOT_NOW, LEDGER_HEALTH, LEDGER_RECORDS, LEDGER_STATS, LEDGER_VERIFY, PAPER_EQUITY, PAPER_EVENTS, PAPER_STATE, PAPER_TRADES, STATUS_8830 } from '../../server/hub/__fixtures__/trading-bots';
 import { buildLedger, buildPaper, parseEquity } from '../../server/hub/cblabx';
 import { buildRoom } from '../../server/hub/tradingRoom';
-import { ageWords, bookStatus, engineVerdict, ResearchFresh, shortlist, TradingSummary, tradingSay, ver2Totals, FORBIDDEN_STATUS_WORDS, SHORTLIST } from './TradingSummary';
+import { ageWords, bookStatus, engineVerdict, PaperOnly, ResearchFresh, shortlist, TradingSummary, tradingSay, ver2Totals, FORBIDDEN_STATUS_WORDS, SHORTLIST } from './TradingSummary';
 
 const book = (id: string, o: Partial<Ver2Book> = {}): Ver2Book => ({ id, label: id, strategy: id, tf: '1h', symbols: ['BTCUSDT'], cashStart: 60_000, equity: 60_000, realized: 0, unrealized: 0, nTrades: 0, wins: 0, netPnl: 0, avgR: null, maxDdPct: 0, openN: 0, lastBarKst: null, signalsSeen: null, spark: [], ...o });
 const stat = (book: string, progress: string | null): Ver2LedgerStat => ({ book, signals: null, signalsCert: null, exits: null, exitsCert: null, rCertSum: null, latencyMedianS: null, progress });
@@ -93,7 +93,8 @@ describe('TradingSummary', () => {
     t.ver2.ledger.stats = [stat('zoo3_a', '15/100')];
     const { container } = render(<TradingSummary t={t} lab={null} />);
     expect(screen.getAllByTestId('tr-research-status').length).toBe(1);
-    expect(screen.getByTestId('tr-rs-verdict').textContent).toBe('모의 거래만 · 실전 꺼짐');
+    // 모의 거래만 배지는 화면 맨 위 한 곳(PaperOnly)에만 — 엔진 · 원장 카드 안에서 다시 붙이지 않는다 (2026-12-03)
+    expect(container.querySelector('[data-testid="lab-paper"], [data-testid="tr-rs-verdict"]')).toBeNull();
     // 실현·평가 합계는 첫 화면 ver2 페이퍼 북 카드 한 곳에서만 (같은 숫자를 두 번 쓰지 않는다)
     expect(screen.queryByTestId('tr-rs-realized')).toBeNull();
     expect(screen.queryByTestId('tr-rs-unrealized')).toBeNull();
@@ -110,14 +111,33 @@ describe('TradingSummary', () => {
     expect([...container.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['#hub-lab', '#lab=ledger', '#lab=live', '#lab=verify', '#hub-lab']);
     expect(container.textContent).not.toContain('검증 완료');
     expect(container.textContent).not.toMatch(/인증 완료|검증됨/);
-    expect(container.querySelectorAll('button, input, select, form, details').length).toBe(0);
+    expect(container.querySelectorAll('button, input, select, form').length).toBe(0);
+    // 접힘(<details>)은 설명·긴 표를 옮겨 둔 것뿐 — 닫힌 채로 시작하고, 요약 줄 말고는 누를 것이 없다
+    for (const d of container.querySelectorAll('details')) { expect((d as HTMLDetailsElement).open).toBe(false); expect(d.querySelector(':scope > summary')).not.toBeNull(); }
     expect(container.querySelectorAll('svg, canvas').length).toBe(0); // no sparkline on the 요약
+    // 머리 설명 · 합계 규칙은 지우지 않고 카드 맨 아래 접힘으로
+    expect(screen.getByTestId('tr-summary-notes').textContent).toContain('페이퍼 엔진 신선도 · 원장 검증 · 북 목록(은퇴 포함) · 연구 증빙 · 읽기 전용');
+    expect(screen.getByTestId('tr-summary-notes').textContent).toContain('실현·평가 합계는 위 ver2 페이퍼 북 카드 한 곳에서만');
+  });
+  it('PaperOnly: 화면에 한 번 · 페이퍼 엔진의 live 플래그에서만 읽고, 모르면 모른다고', () => {
+    const t = merged([]);
+    const { unmount } = render(<PaperOnly p={t.ver2.paper} />);
+    expect(screen.getByTestId('lab-paper').textContent).toBe('모의 거래만 · 실전 꺼짐');
+    expect(screen.getByTestId('tr-paper-only').textContent).toContain('실제 주문 없음');
+    unmount();
+    const r2 = render(<PaperOnly p={{ ...t.ver2.paper, ok: false }} />);
+    expect(screen.getByTestId('lab-paper').textContent).toBe('페이퍼 엔진 응답 없음');
+    expect(screen.getByTestId('tr-paper-only').textContent).not.toContain('실제 주문 없음');
+    r2.unmount();
+    render(<PaperOnly p={{ ...t.ver2.paper, live: true }} />);
+    expect(screen.getByTestId('lab-paper').textContent).toBe('LIVE 플래그 감지 · 확인 필요');
+    expect(screen.getByTestId('tr-paper-only').className).toContain('bad');
   });
   it('a down engine says so in the row and shows no strategy list but keeps the ledger reading', () => {
     const t = merged([]);
     t.ver2.paper = { ...t.ver2.paper, ok: false, error: '연결 실패', books: [] };
     render(<TradingSummary t={t} lab={{ response: null, clientError: '시간 초과', clientFailures: 1 }} />);
-    expect(screen.getByTestId('tr-rs-verdict').textContent).toBe('페이퍼 엔진 응답 없음');
+    expect(screen.queryByTestId('tr-rs-verdict')).toBeNull(); // 엔진 판정은 화면 맨 위 PaperOnly 한 곳 (아래 PaperOnly 테스트)
     expect(screen.getByTestId('tr-shortlist').textContent).toContain('전략 목록 없음');
     expect(screen.getByTestId('tr-rs-lab').textContent).toContain('시간 초과');
     expect(screen.getByTestId('tr-rs-ledger').textContent).toContain('검증');

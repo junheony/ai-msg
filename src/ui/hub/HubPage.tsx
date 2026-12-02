@@ -27,7 +27,7 @@ import { fmtKstFull, relTime } from './time';
 import { liveSrApi, type SrApi } from './sr/api';
 import { liveLabApi, type LabApi } from './lab/api';
 import { GateBoard, BookBoard, ZoneBoard } from './TradingLab';
-import { LAB_STATE_KO, TradingSay, TradingSummary } from './TradingSummary';
+import { LAB_STATE_KO, PaperOnly, TradingSay, TradingSummary } from './TradingSummary';
 import { useLabFeed, type LabFeed } from './lab/useLabFeed';
 import { liveBinanceApi, useBinanceFeed, type BinanceApi } from './binance/api';
 import { BinancePanel } from './binance/BinancePanel';
@@ -553,7 +553,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
       {/* 손님(보기 전용)에게는 오너의 계좌 카드 자체를 보이지 않는다 — 서버가 403 으로 막아 '응답 없음' 오류 카드만 남기 때문 */}
       {/* 탭 개편 2차: 계좌·리스크·홀드 읽기가 함께 실패하면 같은 오류를 세 번 쓰지 않고 한 줄로 묶고, 빈 섹션은 그리지 않는다 */}
       {/* 결론 한 줄이 맨 위, 읽기 실패는 그 바로 아래 13px 한 줄 (2026-11-15 P0 2차) */}
-      {mode?.id === 'trading' && mode.trading && <TabHead bot="trading" state={ringStateOf(mode, 0, 0)}><TradingSay t={mode.trading} decision={decisionOf(mode)} /></TabHead>}
+      {mode?.id === 'trading' && mode.trading && <TabHead bot="trading" state={ringStateOf(mode, 0, 0)}><div className="tr-say-row"><TradingSay t={mode.trading} decision={decisionOf(mode)} /><PaperOnly p={mode.trading.ver2.paper} /></div></TabHead>}
       <TradingFetchErrors names={failedReads({ binance: readOnlyGuest ? null : binance, risk, vc: edgeVc })} />
       {/* 목업 2차 첫 화면 (2026-11-16): 총 자산·칩 · 리스크 게이지 · 모의 거래 라이브. 예전 계좌·리스크 카드는 같은 숫자를 두 번 보이지 않게 아래 접힘으로. */}
       {mode?.id === 'trading' && mode.trading && <TradingGlance t={mode.trading} binance={readOnlyGuest ? null : binance} risk={risk} entry={entryPaper} guest={readOnlyGuest} />}
@@ -565,7 +565,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
         </details>
       )}
       {!failedEmpty(edgeVc) && <CoreExitCard feed={edgeVc} />}
-      {mode?.id === 'trading' && mode.trading?.lab && <ZoneBoard zones={mode.trading.lab.zones} now={now} />}
+      {mode?.id === 'trading' && mode.trading?.lab && <ZoneBoard zones={mode.trading.lab.zones} now={now} card />}
       {mode?.id === 'trading' && mode.trading && <TradingSummary t={mode.trading} lab={lab} labApi={labApi} now={now} />}
       {/* 트레이딩 데이터가 없어도 연구 증빙 패널은 그대로 (엔진 · 원장 섹션이 없을 때만 따로) */}
       {trading && !mode?.trading && <section id="hub-lab" className="sec open-static tr-sec" aria-label="연구 증빙"><div className="b tr-parts"><LabPanel api={labApi} now={now} feed={lab} part /></div></section>}

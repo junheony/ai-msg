@@ -54,7 +54,7 @@ const CONTROLS = 'select, input, textarea, form, details, summary, iframe, [cont
  */
 // 2026-11-16: 「연구소 ▾」 목록과 피드의 묶음 행 접힘도 링크·읽기 펼침뿐이라 세지 않는다.
 // 목업 2차 (2026-11-16): 머리의 새로고침 아이콘(읽기만 다시)과 「계좌·리스크 자세히」 접힘(tr-more)도 읽기 전용이라 세지 않는다.
-const controlsIn = (root: Element, sel: string): Element[] => [...root.querySelectorAll(sel)].filter((e) => !e.closest('[data-testid="hub-sources"], [data-testid="bn-fills"]') && !e.matches('[data-testid="tr-refresh"]') && !(e.matches('details, summary') && e.closest('[data-testid="tr-detail"], [data-testid="tr-more"], [data-testid="tr-lab-menu"], .tg-group, details.sr-fold, details.hud-why')));
+const controlsIn = (root: Element, sel: string): Element[] => [...root.querySelectorAll(sel)].filter((e) => !e.closest('[data-testid="hub-sources"], [data-testid="bn-fills"]') && !e.matches('[data-testid="tr-refresh"]') && !(e.matches('details, summary') && e.closest('[data-testid="tr-detail"], [data-testid="tr-more"], [data-testid="tr-lab-menu"], .tg-group, details.sr-fold, details.hud-why, .tc')));
 
 beforeEach(() => { window.location.hash = ''; localStorage.clear(); });
 afterEach(cleanup);
@@ -111,7 +111,10 @@ describe('unified Trading room', () => {
     expect(within(ledgerSec).getByTestId('lab-panel').dataset.source).toBe('lab-summary');
     expect(within(ledgerSec).getByTestId('lab-panel').textContent).toContain('출처 · 연구소 요약');
     expect(within(ledgerSec).getAllByTestId('tr-ledger')).toHaveLength(1);
-    expect(within(ledgerSec).getAllByTestId('lab-paper')).toHaveLength(1);
+    // 「모의 거래만」 표시는 화면 머리 한 곳(tr-paper-only)에만 — 엔진 · 원장 카드 안에는 다시 안 붙임
+    expect(screen.getAllByTestId('lab-paper')).toHaveLength(1);
+    expect(within(ledgerSec).queryByTestId('lab-paper')).toBeNull();
+    expect(screen.getByTestId('tr-paper-only').contains(screen.getByTestId('lab-paper'))).toBe(true);
     expect([...document.querySelectorAll('.sec-title, h2')].map((e) => e.textContent)).not.toContain('원장');
     expect([...document.querySelectorAll('.sec-title, h2')].map((e) => e.textContent)).not.toContain('연구 증빙 · 원장과 검증');
     expect(lab.querySelector('.hs-badge')!.textContent).toBe('모의 거래만');
@@ -145,7 +148,8 @@ describe('unified Trading room', () => {
     }
     expect(screen.getByTestId('hub-sec-bars').tagName).toBe('SECTION');
     const rs = screen.getByTestId('tr-research-status');
-    expect(screen.getByTestId('tr-rs-verdict').textContent).toBe('모의 거래만 · 실전 꺼짐');
+    expect(screen.queryByTestId('tr-rs-verdict')).toBeNull(); // 같은 판정은 화면 머리 한 곳에만
+    expect(screen.getByTestId('lab-paper').textContent).toBe('모의 거래만 · 실전 꺼짐');
     expect(rs.textContent).not.toContain('실현 (ver2 북'); // 합계는 첫 화면 카드 한 곳에서만
     expect(rs.textContent).toContain('엔진 확인');
     const links = [...screen.getByTestId('tr-shortlist').querySelectorAll('a')].map((a) => a.getAttribute('href'));
@@ -288,7 +292,9 @@ describe('엔진 · 원장 (one section: engine row, ledger part, lab part)', ()
     expect(screen.queryAllByTestId('tr-ledger')).toHaveLength(1);
     expect(document.querySelectorAll('[data-testid="hub-ledger"]')).toHaveLength(1);
     expect(document.querySelectorAll('[data-testid="tr-summary"]')).toHaveLength(1);
-    expect(sec.querySelectorAll('button, details, summary, iframe')).toHaveLength(0);
+    expect(sec.querySelectorAll('button, iframe, input, select')).toHaveLength(0);
+    // 접힘(최근 원장 기록)만 허용 — 닫힌 채 시작, 주문·승인 조작 없음
+    for (const d of sec.querySelectorAll('details')) { expect((d as HTMLDetailsElement).open).toBe(false); expect(d.querySelector(':scope > summary')).not.toBeNull(); }
   });
 });
 

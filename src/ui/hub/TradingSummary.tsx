@@ -21,6 +21,7 @@ import { plain, saidError } from './plain';
 import { fmtKstFull } from './time';
 import { labHash } from './tradingViews';
 import { ownerText, sessionName } from '../../shared/devtext';
+import { Notes } from './TradingCard';
 
 export const LAB_STATE_KO: Record<LabState, string> = { ok: '정상', partial: '일부 오류', loading: '엔진 준비 중', stale: '이전 값', error: '오류', offline: '오프라인', 'verify-failed': '원장 검증 실패' };
 
@@ -101,22 +102,33 @@ export function TradingSay({ t, decision }: { t: TradingMerged; decision: string
   return <p className="tr-say" data-testid="tr-say">{tradingSay(t.ver2.paper, decision)}</p>;
 }
 
+/**
+ * 화면 전체에 한 번만 (2026-12-03): 모의 거래만 · 실전 꺼짐 표시. 카드마다 붙던 「모의 · 실제 주문 없음」 · 「주문 잠김」 ·
+ * 엔진 · 원장 머리 배지를 여기 하나로 모은다. 글자는 페이퍼 엔진이 보고한 live 플래그에서만 — 모르면 모른다고.
+ */
+export function PaperOnly({ p }: { p: TradingMerged['ver2']['paper'] }) {
+  const v = engineVerdict(p);
+  return (
+    <p className={`tr-ro-strip ${v.tone}`} data-testid="tr-paper-only" role="note">
+      <span className="tr-ro-mark" data-testid="lab-paper" title="페이퍼 엔진이 보고한 live 플래그에서 읽음">{v.text}</span>
+      <span className="tr-ro-say">{p.ok && p.live === false ? '실제 주문 없음 · ' : ''}이 화면은 읽기만</span>
+    </p>
+  );
+}
+
 export function ResearchStatus({ t, lab }: { t: TradingMerged; lab: LabFeed | null }) {
   const p = t.ver2.paper, l = t.ver2.ledger;
-  const v = engineVerdict(p);
   const labState = lab ? (lab.clientError ?? (lab.response ? LAB_STATE_KO[lab.response.state] : '불러오는 중…')) : null;
   const labTone = !lab ? '' : lab.clientError || (lab.response && (lab.response.state === 'error' || lab.response.state === 'offline' || lab.response.state === 'verify-failed')) ? 'bad' : lab.response?.state === 'ok' ? 'ok' : 'warn';
   const verify = l.verify;
   return (
     <div className="tr-rs" data-testid="tr-research-status" role="group" aria-label="연구 상태">
-      <span className={`hs-badge tr-rs-badge ${v.tone}`} data-testid="tr-rs-verdict" title="페이퍼 엔진이 보고한 live 플래그에서 읽음">{v.text}</span>
       <dl className="tr-rs-rows">
         <div><dt>엔진 확인</dt><dd data-testid="tr-rs-fresh">{p.ok ? <>{p.lastPollKst ?? '시각 없음'}{p.stall && <span className="bad" data-testid="tr-rs-stall"> · {stallLine('페이퍼 엔진', p.stall)}</span>}<PastError p={p} /></> : <span className="bad">{saidError(p.error)}</span>}</dd></div>
         <div><dt>원장</dt><dd className={!l.ok ? 'bad' : verify?.ok === false ? 'bad' : verify?.ok === true ? 'ok' : ''} data-testid="tr-rs-ledger">{l.ok ? <>검증 {verify === null ? '없음' : verify.ok === true ? '통과' : verify.ok === false ? '실패' : '미정'} · <a className="hub-open" href="#hub-lab">건수는 아래 원장 ↓</a></> : saidError(l.error)}</dd></div>
         {lab && <div><dt>연구 증빙</dt><dd className={labTone} data-testid="tr-rs-lab">{labState}{lab.response?.snapshot?.generated_at ? ` · ${fmtKstFull(lab.response.snapshot.generated_at)}` : ''}</dd></div>}
       </dl>
       <ResearchFresh rows={t.lab?.fresh ?? null} now={Date.now()} />
-      <p className="tr-rule">실현·평가 합계는 위 ver2 페이퍼 북 카드 한 곳에서만 · 은퇴 북은 합계에 안 넣음 · 읽기 전용</p>
     </div>
   );
 }
@@ -144,25 +156,35 @@ export function ageWords(h: number | null): string {
 export function ResearchFresh({ rows, now }: { rows: readonly ResearchFreshRow[] | null; now: number }) {
   if (!rows) return null;
   const stale = rows.filter((r) => r.stale).length;
+  // 한 줄 = 상태 점 · 이름 · 나이 (오래됨·파일 없음은 글자로도). 판정 문장과 KST 시각은 그 줄을 열면 — 키보드·터치 모두 <details>.
   return (
     <div className="tr-rf" data-testid="tr-research-fresh">
       <p className="tr-sl-h"><b>연구 출처 {rows.length}개</b><span className={stale ? 'warn' : 'tr-dim'} data-testid="tr-rf-stale-n"> · 오래됨 {stale}</span></p>
-      <dl className="tr-rs-rows">
+      <ul className="tr-rf-list">
         {rows.map((r) => {
           const age = r.at ? (now - Date.parse(r.at)) / 3_600_000 : r.ageH;
+          const tone = !r.verdict ? 'bad' : r.stale ? 'warn' : 'ok';
           return (
-            <div key={r.id} data-testid={`tr-rf-${r.id}`} data-stale={r.stale ? '1' : '0'}>
-              <dt>{ownerText(r.label)}</dt>
-              <dd>
-                {r.verdict ? ownerText(r.verdict) : <span className="bad">파일 없음</span>}
-                <span className="tr-dim"> · {r.oneShot && r.at ? '1회 실행 결과 · ' : ''}{r.at ? fmtKstFull(r.at) : '시각 없음'} ({ageWords(age)})</span>
-                {r.stale && r.at && <span className="warn"> · 오래됨 ({r.staleAfterH >= 48 ? `${r.staleAfterH / 24}일` : `${r.staleAfterH}시간`} 넘음)</span>}
-              </dd>
-            </div>
+            <li key={r.id} data-testid={`tr-rf-${r.id}`} data-stale={r.stale ? '1' : '0'}>
+              <details className="tr-rf-row">
+                <summary>
+                  <i className={`tr-rf-dot ${tone}`} aria-hidden="true" />
+                  <span className="tr-rf-name">{ownerText(r.label)}</span>
+                  <span className={`tr-rf-age num ${tone === 'ok' ? '' : tone}`}>{r.verdict ? ageWords(age) : '파일 없음'}{r.stale && r.at ? ' · 오래됨' : ''}</span>
+                </summary>
+                <p className="tr-rf-body">
+                  {r.verdict ? ownerText(r.verdict) : <span className="bad">파일 없음</span>}
+                  <span className="tr-dim"> · {r.oneShot && r.at ? '1회 실행 결과 · ' : ''}{r.at ? fmtKstFull(r.at) : '시각 없음'} ({ageWords(age)})</span>
+                  {r.stale && r.at && <span className="warn"> · 오래됨 ({r.staleAfterH >= 48 ? `${r.staleAfterH / 24}일` : `${r.staleAfterH}시간`} 넘음)</span>}
+                </p>
+              </details>
+            </li>
           );
         })}
-      </dl>
-      <p className="tr-rule">오래됨 기준: 게이트·좋은자리 피드 24시간 · 시도 기록 7일 · 연구 보고서는 타이머 없이 1회 돈 결과라 오래됨으로 세지 않음 · OI 12h −15% 변형은 연구 기록에만 있고(실패) 화면 규칙 아님 · 추천은 증거 게이트가 막는 한 0 (증거가 없으면 막음)</p>
+      </ul>
+      <Notes label="오래됨 기준" testid="tr-rf-notes">
+        <p className="tr-rule">오래됨 기준: 게이트·좋은자리 피드 24시간 · 시도 기록 7일 · 연구 보고서는 타이머 없이 1회 돈 결과라 오래됨으로 세지 않음 · OI 12h −15% 변형은 연구 기록에만 있고(실패) 화면 규칙 아님 · 추천은 증거 게이트가 막는 한 0 (증거가 없으면 막음)</p>
+      </Notes>
     </div>
   );
 }
@@ -222,8 +244,9 @@ export function Shortlist({ t }: { t: TradingMerged }) {
  */
 export function TradingSummary({ t, lab, labApi, now }: { t: TradingMerged; lab: LabFeed | null; labApi?: LabApi; now?: number }) {
   return (
-    <section id="hub-lab" className="sec open-static tr-sec tr-summary" aria-label="엔진 · 원장" data-testid="tr-summary">
-      <div className="sh"><span className="sec-title">엔진 · 원장</span><span className="n tr-note">페이퍼 엔진 신선도 · 원장 검증 · 북 목록(은퇴 포함) · 연구 증빙 · 읽기 전용</span><span className="tr-right"><span className="lab-paper hs-badge" data-testid="lab-paper" title="실거래 꺼짐 · 읽기 전용 · 모의 거래 기록만">모의 거래만 · 실전 꺼짐</span></span></div>
+    <section id="hub-lab" className="sec open-static tr-sec tr-summary tc" aria-label="엔진 · 원장" data-testid="tr-summary">
+      {/* 모의 거래만 배지는 화면 맨 위 한 곳(PaperOnly)에만 — 여기서 다시 붙이지 않는다 */}
+      <div className="sh tc-head"><span className="sec-title tc-title">엔진 · 원장</span></div>
       <div className="b">
         <ResearchStatus t={t} lab={lab} />
         <Shortlist t={t} />
@@ -232,6 +255,10 @@ export function TradingSummary({ t, lab, labApi, now }: { t: TradingMerged; lab:
           <LabPanel api={labApi} now={now} feed={lab ?? undefined} part />
         </div>
       </div>
+      <Notes testid="tr-summary-notes" count={2}>
+        <p className="tr-note">페이퍼 엔진 신선도 · 원장 검증 · 북 목록(은퇴 포함) · 연구 증빙 · 읽기 전용</p>
+        <p className="tr-rule">실현·평가 합계는 위 ver2 페이퍼 북 카드 한 곳에서만 · 은퇴 북은 합계에 안 넣음 · 읽기 전용</p>
+      </Notes>
     </section>
   );
 }

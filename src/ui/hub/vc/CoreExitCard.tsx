@@ -4,6 +4,8 @@
  */
 import { NO_ORDER_NOTE } from '../../../shared/otc-exit-ladder';
 import type { EdgeVcFeed, EdgeVcView } from './api';
+import { CardHead, Notes } from '../TradingCard';
+import { fmtKstFull } from '../time';
 import '../trading-tokens.css';
 import './vc.css';
 
@@ -37,12 +39,12 @@ function Coin({ c }: { c: EdgeVcView['core'][number] }) {
 
 export function CoreExitCard({ feed }: { feed: EdgeVcFeed }) {
   const v = feed.view;
-  if (!v) return feed.error ? <section className="sec vc" data-testid="vc-card" data-state="error"><div className="sh"><span className="sec-title">코어 홀드 출구 사다리</span><span className="n tr-note">{feed.error}</span></div></section> : null;
+  if (!v) return feed.error ? <section className="sec vc tc" data-testid="vc-card" data-state="error"><CardHead title="코어 홀드 출구 사다리" state="읽지 못함" tone="bad" /><p className="vc-l1">{feed.error}</p></section> : null;
   const have = v.core.filter((c) => c.ladder);
   return (
-    <section className="sec vc" data-testid="vc-card" aria-label="코어 홀드 출구 사다리">
-      <div className="sh"><span className="sec-title">코어 홀드 출구 사다리</span><span className="n tr-note">{NO_ORDER_NOTE}</span></div>
-      <p className="vc-l1" data-testid="vc-l1">{have.length ? `${have.map((c) => c.symbol).join('·')} — 단계별 목표가와 호가 비용만 보여 줍니다. 수량은 제안, 가격 단계는 기본 규칙(추정)입니다.` : '시세를 못 읽어 사다리를 못 만듦'}</p>
+    <section className="sec vc tc" data-testid="vc-card" aria-label="코어 홀드 출구 사다리">
+      {/* 상태 한 마디는 「계획만」 — 원래 문장(실제 매도 주문은 나가지 않습니다 · 계획 카드)은 맨 아래 접힘에 그대로 */}
+      <CardHead title="코어 홀드 출구 사다리" state={have.length ? '계획만 · 주문 없음' : '사다리 없음'} tone={have.length ? 'ok' : 'warn'} time={v.generatedAt ? fmtKstFull(v.generatedAt).replace(/^\d{4}-/, '').replace(' KST', '') : null} timeLabel="기준" />
       <div className="vc-l2">{v.core.map((c) => <Coin key={c.symbol} c={c} />)}</div>
       {have.length > 0 && (
         <details className="vc-l3" data-testid="vc-steps">
@@ -59,6 +61,10 @@ export function CoreExitCard({ feed }: { feed: EdgeVcFeed }) {
           <p className="vc-note" data-testid="vc-unlock-note">언락 일정: {v.unlock.note}</p>
         </details>
       )}
+      <Notes testid="vc-notes" count={2}>
+        <p>{NO_ORDER_NOTE}</p>
+        <p className="vc-l1" data-testid="vc-l1">{have.length ? `${have.map((c) => c.symbol).join('·')} — 단계별 목표가와 호가 비용만 보여 줍니다. 수량은 제안, 가격 단계는 기본 규칙(추정)입니다.` : '시세를 못 읽어 사다리를 못 만듦'}</p>
+      </Notes>
     </section>
   );
 }
