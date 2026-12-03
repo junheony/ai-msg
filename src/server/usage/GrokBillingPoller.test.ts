@@ -255,6 +255,40 @@ describe('GrokBillingPoller', () => {
     expect(s.probes).toHaveLength(2);
   });
 
+  it('refresh (the panel opened): reads past the failure backoff, at most once per gap, and a busy Grok turn still wins', async () => {
+    // The live case of 2026-12-02: billing last read weeks ago, every probe since refused (1-hour backoff and growing).
+    const s = setup([{ kind: 'blocked', message: 'grok inspect 거부' }], { stored: billing(T0 - 21 * 86_400_000, T0 - 17 * 86_400_000) });
+    await s.poller.tick();
+    expect(s.probes).toEqual([T0]);
+    s.at(T0 + 5 * MIN);
+    await s.poller.tick(); // inside the backoff
+    expect(s.probes).toHaveLength(1);
+    await s.poller.refresh(3 * MIN);
+    expect(s.probes).toEqual([T0, T0 + 5 * MIN]);
+    s.at(T0 + 6 * MIN);
+    await s.poller.refresh(3 * MIN); // within the gap: nothing
+    expect(s.probes).toHaveLength(2);
+    // A fresh reading (a turn's) within the gap counts too.
+    s.setStored(billing(T0 + 9 * MIN));
+    s.at(T0 + 10 * MIN);
+    await s.poller.refresh(3 * MIN);
+    expect(s.probes).toHaveLength(2);
+    s.at(T0 + 20 * MIN);
+    await s.poller.refresh(3 * MIN);
+    expect(s.probes).toHaveLength(3);
+  });
+
+  it('refresh while a Grok turn holds the lock: no probe now, the next free tick reads', async () => {
+    let busy = true;
+    const s = setup([{ kind: 'ok', billing: billing(T0) }], { busy: () => busy, stored: billing(T0 - 10 * MIN) });
+    await s.poller.refresh(3 * MIN);
+    expect(s.probes).toHaveLength(0);
+    busy = false;
+    s.at(T0 + MIN);
+    await s.poller.tick();
+    expect(s.probes).toEqual([T0 + MIN]);
+  });
+
   it('one read at a time: a tick during a read shares it', async () => {
     let release!: () => void;
     const s = setup([{ kind: 'ok', billing: billing(T0) }]);

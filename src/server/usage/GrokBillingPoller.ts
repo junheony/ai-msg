@@ -110,6 +110,22 @@ export class GrokBillingPoller {
     void this.tick();
   }
 
+  /**
+   * The usage panel opened (`/api/usage?refresh=1`): read now unless a read is running (shared) or one was tried or
+   * arrived within `minGapMs` — past the failure backoff, so a reading that stopped is retried when someone looks.
+   * A Grok turn holding the lock still wins (the flag waits for the next tick), as with `nudge`.
+   */
+  refresh(minGapMs: number): Promise<void> {
+    if (this.stopped) return Promise.resolve();
+    if (this.inFlight) return this.inFlight;
+    const b = this.opts.tracker.billingOf(this.account);
+    const fetched = b ? parseIsoUtc(b.fetchedAt) : Number.NaN;
+    const last = Math.max(this.lastAttemptMs, Number.isNaN(fetched) ? Number.NEGATIVE_INFINITY : fetched);
+    if (this.now() - last < minGapMs) return Promise.resolve();
+    this.forceDue = true;
+    return this.tick();
+  }
+
   /** Auth-file mtime in ms, or null when there is no file. Never reads the file. */
   private authMtimeMs(): number | null {
     if (this.opts.authMtime) return this.opts.authMtime();

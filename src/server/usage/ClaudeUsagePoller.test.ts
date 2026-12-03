@@ -8,6 +8,7 @@ import { CLAUDE_USAGE_ARGS, ClaudeUsagePoller, claudePollBin, parseClaudeReset, 
 import { UsageService, type FetchLike } from './UsageService';
 import type { ChildLike, SpawnFn } from '../engine/CodexEngine';
 import { testRegistry } from '../../shared/accounts.testkit';
+import { buildRegistry, defaultAccountsConfig } from '../../shared/accounts';
 import { usageOf } from '../../shared/usage-types';
 import { STALE_MAX_MS } from '../routing/AccountRouter';
 
@@ -219,6 +220,62 @@ describe('ClaudeUsagePoller', () => {
     const { p, spawned } = setup({ now: () => clock, fetchedAt: { b: new Date(NOW + 1e12).toISOString(), c: new Date(NOW + 1e12).toISOString() }, script: (f) => { f.stdout.end(); end(f, 1); } });
     for (let i = 0; i < 12; i++) { await p.sweep(); clock += 2 * 3_600_000 + 1; }
     expect(spawned).toHaveLength(12);
+  });
+
+  it('refresh (the panel opened): every active account not read in the last minute, past the 10-min age and a back-off; never a retired one', async () => {
+    let clock = NOW;
+    let fail = false;
+    const at: Record<string, number | null> = { a: NOW - 2 * 60_000, b: NOW - 30_000, c: null };
+    const spawned: string[] = [];
+    const spawnFn: SpawnFn = (_b, _a, so) => {
+      spawned.push(so.env.CLAUDE_CONFIG_DIR ?? '/h/.claude');
+      const f = fakeChild();
+      setTimeout(() => (fail ? (f.stdout.end(), end(f, 1)) : answer(SAMPLE)(f)), 0);
+      return f.child;
+    };
+    const usage = { applyCliPoll: vi.fn((a: string, _w: unknown, t: number) => { at[a] = t; }), cliObservedAt: (a: string) => at[a] ?? null };
+    // Claude C retired (cancelled): its profile stays on disk, it is never read.
+    const cfg = defaultAccountsConfig(['.claude', '.claude-b', '.claude-c']);
+    const accounts = buildRegistry({ ...cfg, accounts: cfg.accounts.map((x) => (x.id === 'c' ? { ...x, retired: true } : x)) }, { homeDir: '/h' });
+    const p = new ClaudeUsagePoller({ bin: '/x/claude', accounts, usage, spawnFn, now: () => clock, maxAgeMs: 10 * 60_000, log: () => {} });
+    await p.sweep(); // the timer's round: nothing is 10 min old
+    expect(spawned).toEqual([]);
+    await p.refresh(60_000); // a is 2 min old → read; b 30 s → not; c retired → never
+    expect(spawned).toEqual(['/h/.claude']);
+    expect(usage.applyCliPoll.mock.calls.map((c) => c[0])).toEqual(['a']);
+    await p.refresh(60_000); // opened again at once: nothing new
+    expect(spawned).toHaveLength(1);
+    // A failed /usage stamps nothing: b keeps its real age, and is not tried again within the minute.
+    const bReads = () => spawned.filter((d) => d === '/h/.claude-b').length;
+    clock = NOW + 45_000;
+    fail = true;
+    const bAt = at.b;
+    await p.refresh(60_000);
+    expect(spawned).toEqual(['/h/.claude', '/h/.claude-b']);
+    expect(at.b).toBe(bAt);
+    expect(usage.applyCliPoll).toHaveBeenCalledTimes(1);
+    clock = NOW + 90_000;
+    await p.refresh(60_000);
+    expect(bReads()).toBe(1);
+    // Past its minute it is tried again, even inside the timer's back-off.
+    clock = NOW + 106_000;
+    fail = false;
+    await p.refresh(60_000);
+    expect(bReads()).toBe(2);
+    expect(at.b).toBe(NOW + 106_000);
+    expect(spawned).not.toContain('/h/.claude-c');
+  });
+
+  it('refresh while a round runs shares it (no second /usage child)', async () => {
+    vi.useFakeTimers();
+    const { p, spawned, children } = setup({ script: () => {} });
+    const r1 = p.sweep(), r2 = p.refresh(60_000);
+    expect(r2).toBe(r1);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(spawned).toHaveLength(1);
+    for (let i = 0; i < 3; i++) { answer(SAMPLE)(children[i]!); await vi.advanceTimersByTimeAsync(10); }
+    await Promise.all([r1, r2]);
+    expect(spawned).toHaveLength(3);
   });
 
   it('due: older than STALE_MAX_MS − 2 min by default, so a card is read again before it turns 오래됨', async () => {

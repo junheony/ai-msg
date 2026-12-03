@@ -142,7 +142,8 @@ describe('config', () => {
       devOrigins: [],
       uiDir: '/repo/dist/ui',
     });
-    expect(c.accounts.list()).toEqual(['a', 'b', 'c']);
+    // C is retired by default (DISCOVERY_RETIRED_DEFAULT): no seat, but its transcripts still count in the history.
+    expect(c.accounts.list()).toEqual(['a', 'b']);
     expect(c.projectsRoots).toEqual([{ id: 'a', dir: path.join(home, '.claude/projects') }, { id: 'b', dir: path.join(home, '.claude-b/projects') }, { id: 'c', dir: path.join(home, '.claude-c/projects') }]);
     const o = loadConfig({ DECK_CONFIG_DIR: '/cfg', DECK_PORT: '9999', DECK_URL: 'http://x', CLAUDE_PROTECT: 'b', DECK_LOOPBACK_ONLY: '1', DECK_DEV_ORIGIN: 'http://localhost:5173,http://127.0.0.1:5173', DECK_UI_DIR: '/ui' }, home, '/repo');
     expect(o).toMatchObject({ configDir: '/cfg', tokenFile: '/cfg/token', port: 9999, deckUrl: 'http://x', protectedAccount: 'b', loopbackOnly: true, devOrigins: ['http://localhost:5173', 'http://127.0.0.1:5173'], uiDir: '/ui' });

@@ -3,7 +3,7 @@ import type { GrokStatus } from '../../shared/protocol';
 import type { Seat } from '../../shared/accounts';
 import type { UsageSnapshot } from '../../shared/usage-types';
 import { useAccounts } from '../accounts';
-import { buildSeats, levelClass, resetLabel, resetStamp, SeatIdentity, shortCountdown, shownPct, useUsageRefresh, chipCountdown, chipState, pickMain, RESET_PASSED_NOTE, RESET_PASSED_SAID, spokenCountdown, staleNote, useClock, windowPassed, type ChipKind, type RouteNext, type SeatData } from './usageSeats';
+import { buildSeats, levelClass, resetLabel, resetStamp, SeatIdentity, shortCountdown, shownPct, useUsageRefresh, chipCountdown, chipState, GROK_NO_LIMIT, GROK_UNCHECKED, pickMain, RESET_PASSED_NOTE, RESET_PASSED_SAID, spokenCountdown, staleNote, useClock, windowPassed, type ChipKind, type RouteNext, type SeatData } from './usageSeats';
 import { ClockIcon, RefreshIcon } from './icons';
 
 /**
@@ -65,7 +65,7 @@ export type StripSeg = {
   /** The bar's fill: the REMAINING % (a battery; spent: 0, on a red track); null: no number (a cooldown, numbers
    *  whose window has reset since), an empty track. */
   bar: number | null;
-  /** The remaining "58%", "리셋됨", "소진", "쿨다운", "가능", "?". */
+  /** The remaining "58%", "리셋됨", "소진", "쿨다운", "미확인", "?". */
   value: string;
   /** "2h", "12m" (spent, a cooldown's end), "3일 전" (old numbers: when read), "오래됨"; '' when none. */
   reset: string;
@@ -99,7 +99,7 @@ export function stripSegs({ seats, current, next, stale, now, label }: {
     const reset = cooldown ? until : spent ? st.reset : st.left !== null ? (st.stale ? st.ago || '오래됨' : st.reset) : '';
     const said = cooldown ? `쿨다운${until ? ` ${spokenCountdown(until)} 뒤 해제` : ''}`
       : st.resetPassed ? RESET_PASSED_SAID
-      : spent ? '소진' : st.left !== null ? `${st.left}퍼센트 남음` : st.text === '가능' ? '사용 가능' : st.text === '?' ? '알 수 없음' : st.text;
+      : spent ? '소진' : st.left !== null ? `${st.left}퍼센트 남음` : st.text === GROK_UNCHECKED ? `사용 가능, ${GROK_NO_LIMIT}` : st.text === '?' ? '알 수 없음' : st.text;
     const resetSaid = (spent || st.left !== null) && st.reset ? `, ${spokenCountdown(st.reset)} 뒤 초기화` : '';
     const old = st.stale && !st.resetPassed && st.left !== null;
     const note = old ? staleNote(st.ago, d.polled) : '';
@@ -119,7 +119,7 @@ const STRIP_TITLE = '계정별 남은 사용량 — 숫자와 막대는 남은 �
 
 /**
  * The seat the collapsed chip names: the one with the MOST left (of its own tightest window), so the chip says where
- * a turn can still go. A seat with a remaining % beats one with no number (가능 / ? / 로그인 필요); the larger % wins,
+ * a turn can still go. A seat with a remaining % beats one with no number (미확인 / ? / 로그인 필요); the larger % wins,
  * then a fresh reading over an old one, then the earlier seat. With no number anywhere, the first seat that is not blocked, else the first.
  */
 export function bestSeg(segs: StripSeg[]): StripSeg {
@@ -147,7 +147,7 @@ export function outSummary(out: StripSeg[], _login: (s: StripSeg) => boolean, ph
 export type LimitRow = {
   s: StripSeg; d: SeatData;
   state: 'use' | 'spent' | 'cooldown' | 'login';
-  /** "98%", "소진", "쿨다운", "리셋됨", "가능", "모름"; '' for 로그인 필요 (the row says it with its button). */
+  /** "98%", "소진", "쿨다운", "리셋됨", "미확인", "모름"; '' for 로그인 필요 (the row says it with its button). */
   value: string;
   /** Time to the reset that matters ("4일", "1일 20시간", "47분"); '' when none is known. */
   reset: string;
@@ -196,6 +196,9 @@ export function limitRows({ segs, seats, now, login }: { segs: StripSeg[]; seats
     blocked: rows.filter((r) => r.state !== 'use').sort((a, b) => order[a.state] - order[b.state]),
   };
 }
+
+/** A usable row with no remaining amount to show: '모름', or a Grok seat without subscription numbers ('미확인'). */
+const unknownLeft = (r: LimitRow) => r.value === '모름' || r.value === GROK_UNCHECKED;
 
 /** One popover row: identity · bar · value · 리셋까지, on the shared column grid; a 로그인 button in place of the numbers. */
 function LimitRowView({ r, onLogin }: { r: LimitRow; onLogin?: () => void }) {
@@ -352,7 +355,7 @@ export function UsageStrip({ usage, current, next = null, grok = null, phone = f
         return (
           <div id="usage-strip-pop" className="usage-strip-pop" role="group" aria-label="계정별 남은 사용량" data-testid="usage-strip-pop">
             <div className="usage-pop-head">
-              <p className="usage-pop-say" data-testid="usage-pop-say">{usable.length === 0 ? '지금 쓸 수 있는 곳이 없어요' : usable.length === segs.length ? `${segs.length}곳 모두 쓸 수 있어요` : `${segs.length}곳 중 ${usable.length}곳을 쓸 수 있어요`}{usable.some((r) => r.value === '모름') ? ` · ${usable.filter((r) => r.value === '모름').length}곳은 남은 양 모름` : ''}</p>
+              <p className="usage-pop-say" data-testid="usage-pop-say">{usable.length === 0 ? '지금 쓸 수 있는 곳이 없어요' : usable.length === segs.length ? `${segs.length}곳 모두 쓸 수 있어요` : `${segs.length}곳 중 ${usable.length}곳을 쓸 수 있어요`}{usable.some(unknownLeft) ? ` · ${usable.filter(unknownLeft).length}곳은 남은 양 모름` : ''}</p>
               {usable.length > 0 && <span className="usage-pop-cols" aria-hidden="true"><span>남음</span><span>리셋까지</span></span>}
             </div>
             {usable.length > 0 && <div className="usage-pop-list">{usable.map((r) => <LimitRowView key={r.s.seat} r={r} />)}</div>}

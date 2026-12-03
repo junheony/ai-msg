@@ -126,12 +126,14 @@ describe('buildEngineLimits', () => {
     expect(engineState('grok', 'grok-4.7', l, NOW).state).toBe('blocked');
   });
 
-  it('G2 not logged in: disabled; logged in: enabled with no numbers of its own', () => {
+  it('g1 is the only Gemini seat (g2 removed 2026-11): a g2 login or reading never makes a seat', () => {
     const off = buildEngineLimits(input());
     expect(off.gemini.loggedIn).toBe(true);
-    expect(off.gemini.seats.map((s) => [s.seat, s.enabled])).toEqual([['g1', true], ['g2', false]]);
-    const on = buildEngineLimits(input({}, { gemini: { installed: true, loggedIn: { g1: false, g2: true }, cooldownUntilMs: {} } }));
-    expect(on.gemini.seats[1]).toEqual({ seat: 'g2', enabled: true, remainingPct: { pro: null, flash: null } });
+    expect(off.gemini.seats.map((s) => [s.seat, s.enabled])).toEqual([['g1', true]]);
+    const g2only = buildEngineLimits(input({ geminiSeats: { g2: gemini(30_000, [{ name: 'Argon · 주간', usedPct: 40 }]) } }, { gemini: { installed: true, loggedIn: { g1: false, g2: true }, cooldownUntilMs: {} } }));
+    expect(g2only.gemini.seats.map((s) => s.seat)).toEqual(['g1']);
+    expect(g2only.gemini.loggedIn).toBe(false);
+    expect(g2only.gemini.observedAtMs).toBeNull();
     const none = buildEngineLimits(input({}, { gemini: { installed: false, loggedIn: { g1: false, g2: false }, cooldownUntilMs: {} } }));
     expect(none.gemini).toMatchObject({ installed: false, loggedIn: false });
   });
@@ -142,22 +144,13 @@ describe('buildEngineLimits', () => {
     expect(d).toMatchObject({ kind: 'route', engine: 'gemini', model: 'gemini-flash' });
   });
 
-  it('g2 buckets are that seat\'s own remaining, and a g2-only reading keeps the observation time', () => {
-    const l = buildEngineLimits(input({
-      geminiSeats: { g2: gemini(30_000, [{ name: 'Argon · 주간', usedPct: 40 }]) },
-    }, { gemini: { installed: true, loggedIn: { g1: false, g2: true }, cooldownUntilMs: {} } }));
-    expect(l.gemini.seats[1]!.remainingPct).toEqual({ pro: 60, flash: null });
-    expect(l.gemini.observedAtMs).toBe(NOW - 30_000);
-    expect(l.gemini.seats[0]!.remainingPct).toEqual({ pro: null, flash: null });
-  });
-
-  it('review #6: G1 쿨다운(0%) + G2 로그인(숫자 없음, 쿨다운 아님) → unknown, not blocked', () => {
+  it('G1 쿨다운(0%) with no other Gemini seat → blocked, whatever a g2 login says', () => {
     const l = buildEngineLimits(input({ gemini: gemini(60_000, [{ name: 'Argon · 주간', usedPct: 10 }]) }, {
       gemini: { installed: true, loggedIn: { g1: true, g2: true }, cooldownUntilMs: { g1: NOW + 1000 } },
     }));
+    expect(l.gemini.seats).toHaveLength(1);
     expect(l.gemini.seats[0]!.remainingPct).toEqual({ pro: 0, flash: 0 });
-    expect(l.gemini.seats[1]!.remainingPct).toEqual({ pro: null, flash: null });
-    expect(engineState('gemini', 'gemini-pro', l, NOW).state).toBe('unknown');
+    expect(engineState('gemini', 'gemini-pro', l, NOW).state).not.toBe('unknown');
   });
 
   it('geminiGroupOf', () => {

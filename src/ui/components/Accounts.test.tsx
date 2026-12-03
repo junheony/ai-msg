@@ -280,29 +280,27 @@ describe('usageTabs', () => {
     expect(usageTabs(names, { sources: ['a', 'b', 'c', 'codex'], rows: [row('all'), row('c'), row('a')] })).toEqual(['all', 'a', 'b', 'd', 'c', 'codex']);
   });
 
-  it('a retired account has a tab only when it has rows, at its configured place; several unknown ids follow the order of sources', () => {
+  it('a retired account (Claude C, cancelled) has no tab even with rows — they stay in 합계; several unknown ids follow the order of sources', () => {
     expect(usageTabs(names, { sources: ['a', 'old', 'codex'], rows: [row('a')] })).toEqual(['all', 'a', 'b', 'd', 'codex']);
-    expect(usageTabs(names, { sources: ['a', 'old', 'codex'], rows: [row('old')] })).toEqual(['all', 'a', 'b', 'old', 'd', 'codex']);
+    expect(usageTabs(names, { sources: ['a', 'old', 'codex'], rows: [row('old')] })).toEqual(['all', 'a', 'b', 'd', 'codex']);
     expect(usageTabs(names, { sources: ['zz', 'c', 'codex'], rows: [row('c'), row('zz'), row('codex')] })).toEqual(['all', 'a', 'b', 'd', 'zz', 'c', 'codex']);
   });
 
   it('an older server (no sources field): the active accounts and whatever has rows', () => {
     expect(usageTabs(names, { rows: [] })).toEqual(['all', 'a', 'b', 'd', 'codex']);
-    expect(usageTabs(names, { rows: [row('all'), row('c'), row('old'), row('codex')] })).toEqual(['all', 'a', 'b', 'old', 'd', 'c', 'codex']);
+    expect(usageTabs(names, { rows: [row('all'), row('c'), row('old'), row('codex')] })).toEqual(['all', 'a', 'b', 'd', 'c', 'codex']);
     expect(usageTabs(LEGACY_UI_ACCOUNTS, { rows: [row('all'), row('a')] })).toEqual(['all', 'a', 'b', 'c', 'codex']);
   });
 
-  it('the history view draws them with the common labels: retired = label (dimmed), unknown = the id (grey), GPT last', async () => {
+  it('the history view draws them with the common labels: unknown = the id (grey), GPT last; a retired account has no tab', async () => {
     const body: UsageHistory = { generatedAt: 'x', days: 84, lastScanAt: null, scanning: false, sources: ['a', 'b', 'c', 'codex'], rows: [row('all'), row('c'), row('old')] };
     const fetchFn = vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch;
     render(<AccountsContext value={names}><UsageHistoryView fetchFn={fetchFn} now={new Date(2026, 9, 2, 12)} /></AccountsContext>);
     // Before the answer: the configured accounts.
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['합계', 'A', 'Work', 'D', 'GPT']);
-    await waitFor(() => expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['합계', 'A', 'Work', 'Old', 'D', 'c', 'GPT']));
+    await waitFor(() => expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['합계', 'A', 'Work', 'D', 'c', 'GPT']));
+    expect(screen.queryByRole('tab', { name: 'Old (뺀 계정)' })).toBeNull();
     // The state in words too (colour alone does not say it).
-    const old = screen.getByRole('tab', { name: 'Old (뺀 계정)' });
-    expect(old.className).toContain('acct-retired');
-    expect(old.title).toBe('Old (뺀 계정)');
     const gone = screen.getByRole('tab', { name: 'c (설정에 없는 계정)' });
     expect(gone.className).toContain('acct-unknown');
     expect(gone.title).toBe('c (설정에 없는 계정)');
