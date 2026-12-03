@@ -232,7 +232,7 @@ describe('YappingHome · audited meaning and interaction', () => {
   it('does not infer action names from array order when keys are missing or unknown', () => {
     const m = withSummary();
     if (!m.summary!.actions.ok) throw new Error('fixture actions');
-    m.summary!.actions.data.counts.forEach(c => Reflect.deleteProperty(c, 'key'));
+    m.summary!.actions.data.counts.forEach(c => Reflect.deleteProperty(c, 'kind'));
     render(<YappingHome mode={m} now={SUMMARY_NOW} />);
     const card = screen.getByRole('region', { name: '활동' });
     expect(card.querySelectorAll('[data-state="unknown"]')).toHaveLength(5);
@@ -354,3 +354,25 @@ describe('YappingHome · audited meaning and interaction', () => {
     });
   });
 });
+
+
+describe('YappingHome · hubfix 2026-12-03', () => {
+  const withSummary = () => { const m = mode(); m.summary = parseSummary(summaryFixture()).summary; return m; };
+  it('shows follow like labels and the daytime reply cap', () => {
+    const m = withSummary();
+    if (!m.summary!.replies.ok || !m.summary!.actions.ok) throw new Error('fixture');
+    m.summary!.replies.data.dailyCap = 35;
+    m.summary!.replies.data.effectiveCap = 22;
+    m.summary!.replies.data.doneToday = 3;
+    render(<YappingHome mode={m} now={SUMMARY_NOW} />);
+    const actions = screen.getByRole('region', { name: '활동' });
+    expect(actions.textContent).toMatch(/팔로우/);
+    expect(actions.textContent).toMatch(/좋아요/);
+    expect(actions.textContent).toMatch(/재게시/);
+    expect(actions.querySelector('[data-state="unknown"]')).toBeNull();
+    const limits = screen.getByRole('region', { name: '일일 한도' });
+    expect(limits.textContent).toContain('한도 35 (낮 22)');
+    expect(document.querySelector('.yp-status')?.textContent).toContain('답글 잔여 19회');
+  });
+});
+

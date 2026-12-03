@@ -238,6 +238,11 @@ export interface YappingTopPost {
 }
 export interface YappingReplies {
   doneToday: number | null; dailyCap: number | null;
+  /** Configured day cap (daily_soft_cap). Prefer this over effectiveCap for the " / 35" display. */
+  dailySoftCap?: number | null;
+  /** Daytime cap after night_reserve is held back; equal to dailyCap at night. */
+  effectiveCap?: number | null;
+  nightReserve?: number | null;
   /** Whether the bot may reply right now. */
   gateOpen: boolean | null;
   withViews: number | null; avgImpressions: number | null; maxImpressions: number | null;
@@ -263,7 +268,7 @@ export interface YappingPostCaps {
 }
 export type YappingActionKey = 'follow' | 'unfollow' | 'like' | 'repost' | 'post';
 export interface YappingActions {
-  counts: { key: YappingActionKey; today: number | null; cap: number | null }[];
+  counts: { kind: YappingActionKey; today: number | null; cap: number | null }[];
   inWindow: boolean | null; enabled: boolean | null;
 }
 export interface YappingSourcing {
@@ -301,7 +306,11 @@ export interface YappingTgLaneRow {
   attempts: number | null; success: number | null; failure: number | null;
   lastSuccessAt: string | null; lastFailureAt: string | null;
 }
-export interface YappingTgPost { at: string; channel: YappingTgChannel; lane: string; ok: boolean | null; telegramUrl: string | null; sourceUrl: string | null; title: string }
+export type YappingTgImageKind = 'photo' | 'page_capture' | 'highlight' | 'og' | 'tweet';
+export interface YappingTgStyle { highlightCard: boolean | null; replaceHero: boolean | null }
+export interface YappingTgPost { at: string; channel: YappingTgChannel; lane: string; ok: boolean | null; telegramUrl: string | null; sourceUrl: string | null; title: string;
+  /** How the image was made; null when the bot did not record it (older sends). */
+  imageKind: YappingTgImageKind | null }
 export interface YappingTgIssue {
   postUrl: string | null; lane: string | null; findings: string[]; certainty: 'confirmed' | 'suspected' | 'unknown'; fix: YappingTgFixStatus;
   /** Message number of the post (795 for t.me/…/795); the key that merges a bot entry sent as a bare post_id. */
@@ -340,6 +349,8 @@ export interface YappingTelegram {
   /** mixed = the bot's list plus owner-review entries for posts it has not reported. */
   issues: { items: YappingTgIssue[]; origin: 'summary' | 'review' | 'mixed' | 'none'; reviewedOn: string | null };
   coverage: string | null;
+  /** Current tg_style flags; null when the bot has not reported them. */
+  style: YappingTgStyle | null;
 }
 
 /** 꺼짐 · 준비 · 테스트 · 운영; null where it is used = the bot has not said (미수집). */

@@ -94,11 +94,11 @@ function Actions({ part, whole }: { part: Summary['actions']; whole: boolean }) 
   if (!part.ok) return <Card title="활동"><Missing reason={part.reason} whole={whole} /></Card>;
   const a = part.data;
   const chip = a.enabled === false ? <Chip tone="off">중지</Chip> : a.enabled === true && a.inWindow === true ? <Chip tone="ok">운영 중</Chip> : a.enabled === true && a.inWindow === false ? <Chip tone="warn">운영 시간 밖</Chip> : <Chip tone="off">상태 모름</Chip>;
-  const unknownKinds = a.counts.some(c => !Object.hasOwn(ACTION_LABEL, c.key));
+  const unknownKinds = a.counts.some(c => !Object.hasOwn(ACTION_LABEL, c.kind));
   return <Card title="활동" meta={<>{chip}{unknownKinds && <Chip tone="warn">활동 종류 미확인</Chip>}</>} className="yp-card-actions">
     <ul className="yp-meters">{a.counts.map((c, index) => {
-      const label = Object.hasOwn(ACTION_LABEL, c.key) ? ACTION_LABEL[c.key] : '활동 종류 확인 불가';
-      return <li key={`${c.key ?? 'unknown'}-${index}`} data-state={label === '활동 종류 확인 불가' ? 'unknown' : 'known'}>
+      const label = Object.hasOwn(ACTION_LABEL, c.kind) ? ACTION_LABEL[c.kind] : '활동 종류 확인 불가';
+      return <li key={`${c.kind ?? 'unknown'}-${index}`} data-state={label === '활동 종류 확인 불가' ? 'unknown' : 'known'}>
       <span className="yp-label">{label}</span>
       <strong className={c.today !== null && c.cap !== null && c.today > c.cap ? 'yp-over' : ''}>{c.today === null ? '미보고' : n(c.today)}<small> / {c.cap === null ? '한도 미보고' : n(c.cap)}</small></strong>
       {c.today !== null && c.cap !== null && c.cap > 0 && <meter min={0} max={c.cap} value={Math.min(c.today, c.cap)} aria-label={`${label} 한도 사용량`} />}

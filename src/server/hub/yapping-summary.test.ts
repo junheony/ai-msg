@@ -29,7 +29,7 @@ describe('hub_summary parse', () => {
     expect(JSON.stringify(posts)).not.toMatch(/item_id|draft_id|itemId|draftId/);
     expect(posts.originalsToday).toBe(raw.posts.today_original_count);
     expect(posts.top).toHaveLength(3);
-    expect(summary.actions.data.counts.find((c) => c.key === 'like')).toEqual({ key: 'like', today: raw.actions.today.like, cap: raw.actions.caps.like });
+    expect(summary.actions.data.counts.find((c) => c.kind === 'like')).toEqual({ kind: 'like', today: raw.actions.today.like, cap: raw.actions.caps.like });
     expect(summary.actions.data).toMatchObject({ inWindow: raw.actions.in_window, enabled: raw.actions.enabled });
     const lb = raw.sourcing.last_batch;
     expect(summary.sourcing.data).toEqual({ lastBatch: { candidates: lb.candidates, eligible: lb.eligible, newCards: lb.new_cards, posts: lb.posts, breakingPicked: lb.breaking_picked, at: new Date(lb.at).toISOString(), ageMin: lb.age_min, stale: lb.stale, ok: lb.ok }, reportsPending: raw.sourcing.data_reports_pending, reportsTotal: raw.sourcing.data_reports_total });
@@ -144,3 +144,28 @@ describe('hub_summary collector', () => {
     expect(r.summary.posts.ok && r.summary.health.ok).toBe(true);
   });
 });
+
+
+it('uses daily_soft_cap as dailyCap and keeps the daytime effective cap', () => {
+  const raw = summaryFixture();
+  raw.replies.daily_cap = 22;
+  raw.replies.daily_soft_cap = 35;
+  raw.replies.effective_cap = 22;
+  raw.replies.night_reserve = 13;
+  const { summary } = parseSummary(raw);
+  if (!summary.replies.ok) throw new Error('replies');
+  expect(summary.replies.data).toMatchObject({ dailyCap: 35, dailySoftCap: 35, effectiveCap: 22, nightReserve: 13 });
+});
+
+
+it('keeps action kind through secret scrubbing (the field name kind is not a secret)', async () => {
+  const { stripSecrets } = await import('./shared');
+  const { parseSummary } = await import('./yapping-summary');
+  const raw = summaryFixture();
+  const parsed = parseSummary(raw);
+  if (!parsed.summary.actions.ok) throw new Error('actions');
+  const cleaned = stripSecrets(parsed.summary.actions.data) as typeof parsed.summary.actions.data;
+  expect(cleaned.counts.every((c) => c.kind && ['follow', 'unfollow', 'like', 'repost', 'post'].includes(c.kind))).toBe(true);
+  expect(cleaned.counts.find((c) => c.kind === 'like')).toMatchObject({ kind: 'like', cap: raw.actions.caps.like });
+});
+

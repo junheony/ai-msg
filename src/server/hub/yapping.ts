@@ -76,7 +76,12 @@ export async function collectYapping(deps: HubDeps): Promise<HubMode> {
     (breaking && fromSummary('속보', breaking.today, breaking.cap, breaking.lastAt ? `마지막 속보 ${fmtKst(breaking.lastAt)}` : 'SNS 성과 요약 기준 · 오늘 속보 없음')) ?? known('속보', planCurrent ? nonnegative(plan.breaking) : null, nonnegative(caps.breaking), laneHint),
     known('리포트', planCurrent ? nonnegative(plan.report) : null, nonnegative(caps.report), laneHint),
     known('전체 게시', total, nonnegative(caps.total), planCurrent ? `완료 ${plan.posted} · 예약 ${plan.reserved} (일반 QT 포함)` : laneHint),
-    (replies && fromSummary('답글', replies.doneToday, replies.dailyCap, `오늘 ${dateKst(now)} · 자정 기준`)) ?? known('답글', at !== null && dateKst(Date.parse(at)) === dateKst(now) ? nonnegative(data.replies) : null, nonnegative(caps.replies), `오늘 ${dateKst(now)} · 자정 기준`),
+    (replies && replies.doneToday !== null && replies.dailyCap !== null
+      ? { label: '답글', value: replies.effectiveCap != null && replies.effectiveCap !== replies.dailyCap
+          ? `${replies.doneToday} / ${replies.dailyCap} (낮 ${replies.effectiveCap})`
+          : `${replies.doneToday} / ${replies.dailyCap}`, status: replies.doneToday > replies.dailyCap ? 'warn' : 'info',
+        hint: `오늘 ${dateKst(now)} · 자정 기준` }
+      : null) ?? known('답글', at !== null && dateKst(Date.parse(at)) === dateKst(now) ? nonnegative(data.replies) : null, nonnegative(caps.replies), `오늘 ${dateKst(now)} · 자정 기준`),
   ];
   const posts = objs(data.posts).filter((p) => publicId(p.tweet_id) !== null).slice(0, 3);
   const channel = typeof data.channel === 'string' && /^[A-Za-z][A-Za-z0-9_]{3,}$/.test(data.channel) ? data.channel : null;
