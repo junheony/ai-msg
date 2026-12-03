@@ -266,3 +266,18 @@ describe('telegram adapter · transport', () => {
     expect(sourceUrl('https://x.com/Muse/status/1')).toBe('https://x.com/Muse/status/1');
   });
 });
+
+
+it('passes tg_style flags and recent image_kind', () => {
+  const status = {
+    enabled: true,
+    today_by_lane: { ai_news: { ok: 1, fail: 0 } },
+    today_by_channel: { '@cblaboratory': ['ai_news'] },
+    tg_style: { highlight_card: true, replace_hero: true },
+    recent: [{ at: '2026-12-03T08:49:51+09:00', lane: 'ai_news', channel: '@cblaboratory', message_id: '1', ok: true, headline: '테스트', image_kind: 'highlight' }],
+  };
+  const t = buildTelegram({ status, now: Date.parse('2026-12-03T09:00:00+09:00') });
+  expect(t.style).toEqual({ highlightCard: true, replaceHero: true });
+  expect(t.recent[0]?.imageKind).toBe('highlight');
+});
+

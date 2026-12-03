@@ -184,6 +184,8 @@ export type GrokDeps = {
   homesDir: string;
   /** The user's real HOME: source of the allowed links, and the HOME the edit-auto and project checks compare with. */
   realHome: string;
+  /** Where the billing probe (no turn, no project) makes its empty working folder; default os.tmpdir(). Never under realHome. */
+  probeDir?: string;
   /** `grok inspect --json` with the turn's env and cwd (main: runGrokInspect). */
   inspect: (env: Record<string, string>, cwd: string) => Promise<unknown>;
   /** Reads a config layer for checkGrokInspect (tests); default fs. */

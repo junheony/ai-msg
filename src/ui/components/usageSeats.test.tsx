@@ -100,7 +100,7 @@ describe('usage seats in the sheet', () => {
     expect(screen.getByTestId('reauth-g1').textContent).toBe('로그인');
     expect(screen.getByTestId('account-g1').textContent?.match(/로그인 필요/g)).toHaveLength(1);
     expect(screen.queryByTestId('reauth-g2')).toBeNull();
-    expect(screen.getByTestId('account-g2').querySelector('.usage-seg-who')!.textContent).toBe('Gemini 2');
+    expect(screen.queryByTestId('account-g2')).toBeNull();
     fireEvent.click(screen.getByTestId('reauth-g1').querySelector('button')!);
     expect(onReauth).toHaveBeenCalledWith('g1');
     unmount2();
@@ -246,15 +246,15 @@ describe('short countdowns and the fullest window', () => {
     expect(resetStamp('2026-11-01T16:54:00')).toBe('11/2 01:54 KST');
   });
 
-  it('the sheet names seats as the strip does (A / B / C, GPT, Gemini, Gemini 2, Grok) with the engine as a caption: Claude, Codex, agy', () => {
+  it('the sheet names seats as the strip does (A / B / C, GPT, Gemini, Grok — no Gemini 2) with the engine as a caption: Claude, Codex, agy', () => {
     const g = { status: 'ok' as const, fetchedAt: null, loggedIn: true, buckets: [{ name: 'Gemini · 5h', usedPct: 1, resetsAt: null }] };
     sheet({ ...usage, gpt: { status: 'ok', fetchedAt: null, fiveHour: null, weekly: { usedPct: 40, resetsAt: null }, fable: null }, geminiSeats: { g1: g, g2: g }, grokSeats: { x1: { status: 'ok', lastTurnAt: null, lastError: null, cooldownUntil: null, today: { inputTokens: 0, outputTokens: 0, turns: 0, day: '' } } } }, null, { grok: { bin: true } as GrokStatus });
     const names = [...document.querySelectorAll('.usage-identity .usage-seg-who')].map((n) => n.textContent);
-    expect(names).toEqual(['Claude', 'Claude', 'Claude', 'GPT', 'Gemini', 'Gemini 2', 'Grok']);
+    expect(names).toEqual(['Claude', 'Claude', 'Claude', 'GPT', 'Gemini', 'Grok']);
     const caption = (seat: string) => screen.getByTestId(`account-${seat}`).querySelector('.usage-seat-engine')?.textContent ?? null;
     expect(screen.getByTestId('account-a').querySelector('.usage-account-badge')?.textContent).toBe('A');
     expect(caption('gpt')).toBe('Codex');
-    expect(caption('g2')).toBeNull();
+    expect(screen.queryByTestId('account-g2')).toBeNull();
     expect(caption('x1')).toBeNull();
     cleanup();
   });
@@ -515,11 +515,24 @@ describe('usage seats · Grok (cooldown expiry, midnight, subscription)', () => 
     expect(screen.getByTestId('account-x1').className).toContain('cooldown');
   });
 
-  it('a period that ended since the reading reads as a fresh period (estimated, not the old number)', () => {
-    sheet(grokUsage({ billing: billing(90, NOW - 60_000) }), null, bin);
-    const row = screen.getByTestId('x1-week');
-    expect(row.textContent).toContain('100%');
-    expect(row.className).toContain('estimated');
+  it('a period that ended since the reading: 한도 정보 없음, no bar and no assumed 100 % (2026-12-02: billing from 11/15)', () => {
+    const end = NOW - 17 * 86_400_000;
+    sheet(grokUsage({ billing: billing(43, end) }), null, bin);
+    expect(screen.queryByTestId('x1-week')).toBeNull();
+    expect(screen.getByTestId('x1-main').textContent).toBe(`한도 정보 없음 — 지난 기간(${resetStamp(new Date(end).toISOString())} 종료) 값만 있음`);
+    expect(screen.getByTestId('account-x1').querySelector('.usage-bar')).toBeNull();
+    expect((screen.getByTestId('account-x1').querySelector('.usage-seg-bar > i') as HTMLElement).style.width).toBe('0%');
+    expect(screen.getByTestId('account-x1').textContent).not.toContain('100%');
+    // The seat still takes turns, and the reading's time is still said.
+    expect(screen.getByTestId('account-x1').className).not.toContain('down');
+    expect(screen.getByTestId('x1-observed').textContent).toContain('확인');
+  });
+
+  it('a real 0 % in the current period still reads 100 % left with its real reset', () => {
+    sheet(grokUsage({ billing: billing(0) }), null, bin);
+    expect(screen.getByTestId('x1-week').textContent).toContain('100%');
+    expect(screen.getByTestId('x1-week').className).not.toContain('estimated');
+    expect(screen.queryByTestId('x1-main')).toBeNull();
   });
 
   it('without the subscription usage and no turn yet: "아직 사용 없음", no bar', () => {

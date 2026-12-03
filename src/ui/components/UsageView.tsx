@@ -71,14 +71,14 @@ export function dailyStacks(rows: UsageRow[], view: View, today: string, n: numb
 }
 
 /**
- * The tabs: 합계, the active accounts, then every other source that has rows — configured (retired) accounts in configured
- * order, then ids the configuration no longer has, in the index's order (`history.sources`; absent from an older server) —
+ * The tabs: 합계, the active accounts, then every other source that has rows — ids the configuration no longer has, in the index's order (`history.sources`; absent from an older server) —
  * and GPT last. `sources` alone never makes a tab: right after a start it is only `codex`, and an index moved from v1 lists a/b/c whatever is configured.
  */
 export function usageTabs(names: Pick<UiAccounts, 'all'>, data: Pick<UsageHistory, 'sources' | 'rows'> | null): View[] {
   const withRows = new Set<string>();
   for (const r of data?.rows ?? []) if (r.source !== 'all' && r.source !== CODEX_SOURCE) withRows.add(r.source);
-  const configured = names.all.filter((a) => !a.retired || withRows.has(a.id)).map((a) => a.id);
+  // A retired account (Claude C, cancelled) gets no tab: its rows stay in the index and in 합계, nowhere else.
+  const configured = names.all.filter((a) => !a.retired).map((a) => a.id);
   const known = new Set(names.all.map((a) => a.id));
   const gone = [...new Set([...(data?.sources ?? []), ...withRows])].filter((s) => s !== CODEX_SOURCE && !known.has(s) && withRows.has(s));
   return ['all', ...configured, ...gone, CODEX_SOURCE];

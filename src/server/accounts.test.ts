@@ -31,20 +31,36 @@ describe('account registry loader', () => {
     expect(() => loadAccountRegistry({ configDir, homeDir: home, log: () => {}, text: '{ broken' })).toThrow(AccountsFileError);
   });
 
-  it('no accounts.json: discovers ~/.claude, ~/.claude-b, ~/.claude-c exactly like the old constants', () => {
+  it('no accounts.json: discovers ~/.claude, ~/.claude-b, ~/.claude-c like the old constants, c retired (cancelled)', () => {
     profile('.claude', null);
     profile('.claude-c');
     profile('.claude-b', '.claude.json');
     // Not accounts: plain files (logs, ~/.claude.json and its backup) and names that are not ids.
     for (const f of ['.claude-creds-sync.log', '.claude-creds-sync.stderr', '.claude.json', '.claude.json.backup', '.claude-d']) fs.writeFileSync(path.join(home, f), '');
     const r = load();
-    expect(r.list()).toEqual(['a', 'b', 'c']);
+    expect(r.list()).toEqual(['a', 'b']);
+    expect(r.all()).toEqual(['a', 'b', 'c']);
+    expect(r.isRetired('c')).toBe(true);
     expect(r.home).toBe('a');
+    // A retired profile stays readable: its sessions and its usage history are indexed as before.
     expect(r.projectsRoots()).toEqual([{ id: 'a', dir: path.join(home, '.claude/projects') }, { id: 'b', dir: path.join(home, '.claude-b/projects') }, { id: 'c', dir: path.join(home, '.claude-c/projects') }]);
-    expect(r.list().map((a) => r.cardId(a))).toEqual(['claude:main', 'claude:second', 'claude:third']);
+    expect(r.all().map((a) => r.cardId(a))).toEqual(['claude:main', 'claude:second', 'claude:third']);
     expect('CLAUDE_CONFIG_DIR' in r.env('a', { CLAUDE_CONFIG_DIR: '/x' })).toBe(false);
     expect(r.env('b', {}).CLAUDE_CONFIG_DIR).toBe(path.join(home, '.claude-b'));
     expect(logs).toEqual([]);
+  });
+
+  it('DECK_RETIRED_ACCOUNTS replaces the discovery retired list; empty = none; never the last active account; accounts.json ignores it', () => {
+    profile('.claude', null);
+    profile('.claude-b');
+    profile('.claude-c');
+    const withEnv = (v: string | undefined) => loadAccountRegistry({ configDir, homeDir: home, log: () => {}, env: v === undefined ? {} : { DECK_RETIRED_ACCOUNTS: v } });
+    expect(withEnv(undefined).list()).toEqual(['a', 'b']);
+    expect(withEnv('').list()).toEqual(['a', 'b', 'c']);
+    expect(withEnv('b, C').list()).toEqual(['a']);
+    expect(withEnv('a,b,c').list()).toEqual(['a', 'b', 'c']);
+    writeConfig(JSON.stringify({ version: 1, accounts: [{ id: 'a' }, { id: 'c' }] }));
+    expect(withEnv(undefined).list()).toEqual(['a', 'c']);
   });
 
   it('a ~/.claude-<x> directory without a profile marker (projects/ or .claude.json) is not an account', () => {

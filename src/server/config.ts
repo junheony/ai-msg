@@ -213,7 +213,7 @@ export function supervisorOf(env: NodeJS.ProcessEnv): DeckConfig['supervisor'] {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, home: string = os.homedir(), repoRoot: string = repoRootDefault(), log: (line: string) => void = (l) => console.error(l)): DeckConfig {
   const configDir = resolveConfigDir(env, home);
   const legacy = legacyIntegrations(env, home, configDir);
-  const accounts = loadAccountRegistry({ configDir, homeDir: home, log });
+  const accounts = loadAccountRegistry({ configDir, homeDir: home, log, env });
   // CLAUDE_PROTECT wins over the file; a value that is not a configured account falls through to the file, with a warning.
   if (env.CLAUDE_PROTECT && !accounts.has(env.CLAUDE_PROTECT)) log(`deck: CLAUDE_PROTECT="${env.CLAUDE_PROTECT}" 는 설정에 없는 계정이라 무시합니다 (계정: ${accounts.all().join(', ')})`);
   const deckUrlFromFile = legacy.deckUrlFile ? readDeckUrl(legacy.deckUrlFile, '') : '';

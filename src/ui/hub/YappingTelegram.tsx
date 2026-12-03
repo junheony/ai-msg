@@ -105,6 +105,7 @@ function Issues({ issues }: { issues: Telegram['issues'] }) {
   </div>;
 }
 
+const IMAGE_KIND_LABEL: Record<string, string> = { photo: '원문 사진', page_capture: '페이지 캡처', highlight: '하이라이트 카드', og: 'OG 이미지', tweet: '트윗 캡처' };
 function Recent({ posts, now }: { posts: YappingTgPost[]; now: number }) {
   return <div className="tg-recent">
     <div className="tg-subhead"><h4>최근 발송</h4><span className="yp-quiet">최근 {Math.min(8, posts.length)}건</span></div>
@@ -113,6 +114,7 @@ function Recent({ posts, now }: { posts: YappingTgPost[]; now: number }) {
       <div className="tg-recent-body">
         <div className="tg-recent-meta"><Channel channel={p.channel} /><span className="yp-tag">{tgLane(p.lane)}</span>{p.ok === false && <span className="yp-warn-text">실패</span>}</div>
         {p.title && <p className="tg-recent-title" title={p.title}>{p.title}</p>}
+        <p className="yp-quiet">{p.imageKind ? IMAGE_KIND_LABEL[p.imageKind] ?? p.imageKind : '이미지 종류 미기록'}</p>
         <div className="tg-recent-links">
           {p.telegramUrl ? <a href={p.telegramUrl} target="_blank" rel="noopener noreferrer">Telegram에서 보기</a> : <span className="yp-quiet">{p.channel.kind === 'private' ? '비공개 그룹 · 링크 없음' : p.ok === false ? '발송 실패' : '링크 없음'}</span>}
           {p.sourceUrl ? <a href={p.sourceUrl} target="_blank" rel="noopener noreferrer">원문 · {sourceHost(p.sourceUrl)}</a> : <span className="yp-quiet">원문 없음</span>}
@@ -144,6 +146,7 @@ export function YappingTelegram({ telegram: t, now }: { telegram?: Telegram; now
         <Figure label="대기열" value={t.pending.value} sub={t.pending.value === null ? t.pending.reason : '보낼 차례를 기다리는 글'} />
         <Figure label="통과율" value={t.sourcing.passRate.value === null ? null : Math.round(t.sourcing.passRate.value * 100)} unit="%" sub={t.sourcing.passRate.value === null ? t.sourcing.passRate.reason : '후보 중 발송까지 간 비율'} />
       </div>
+      {t.style && <p className="yp-quiet" data-testid="yapping-tg-style">뉴스 이미지: 하이라이트 카드 {t.style.highlightCard === true ? '켜짐' : t.style.highlightCard === false ? '꺼짐' : '미보고'} · 히어로 교체 {t.style.replaceHero === true ? '켜짐' : t.style.replaceHero === false ? '꺼짐' : '미보고'}</p>}
       <LaneTable rows={t.today.rows} complete={t.today.complete} />
       <div className="tg-split">
         <Issues issues={t.issues} />

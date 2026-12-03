@@ -52,13 +52,13 @@ describe('reauthWithUsage', () => {
     expect(reauthWithUsage([], { grokSeats: { x2: seat({ loggedIn: true }) } } as UsageSnapshot)).toEqual([]);
   });
 
-  it('adds each Gemini seat whose usage poll found no Google login (g1 / g2 separately; an old snapshot\'s `gemini` is g1); a read failure while logged in is not a login problem', () => {
+  it('adds each Gemini seat whose usage poll found no Google login (g1 only — g2 left the seat list; an old snapshot\'s `gemini` is g1); a read failure while logged in is not a login problem', () => {
     const out = { status: 'down' as const, fetchedAt: null, loggedIn: false, buckets: [], error: 'Gemini 로그인 필요 — 사용량에서 재로그인' };
     const ok = { status: 'ok' as const, fetchedAt: 't', loggedIn: true, buckets: [{ name: 'Gemini · 5h', usedPct: 3, resetsAt: null }] };
     const snap = (over: Partial<UsageSnapshot>): UsageSnapshot => ({ generatedAt: 'x', deckReachable: true, accounts: {}, ...over });
     expect(reauthWithUsage([], snap({ geminiSeats: { g1: out, g2: ok } }))).toEqual(['g1']);
-    expect(reauthWithUsage(['gpt'], snap({ geminiSeats: { g1: ok, g2: out } }))).toEqual(['gpt', 'g2']);
-    expect(reauthWithUsage(['g1'], snap({ geminiSeats: { g1: out, g2: out } }))).toEqual(['g1', 'g2']);
+    expect(reauthWithUsage(['gpt'], snap({ geminiSeats: { g1: ok, g2: out } }))).toEqual(['gpt']);
+    expect(reauthWithUsage(['g1'], snap({ geminiSeats: { g1: out, g2: out } }))).toEqual(['g1']);
     expect(reauthWithUsage([], snap({ gemini: out }))).toEqual(['g1']);
     expect(reauthWithUsage([], snap({ geminiSeats: { g1: ok, g2: ok } }))).toEqual([]);
     expect(reauthWithUsage([], null)).toEqual([]);

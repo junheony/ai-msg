@@ -69,7 +69,6 @@ describe('probeEngines', () => {
     expect(by.grok).toMatchObject({ bin: '/h/.grok/bin/grok', version: 'grok 1.0.62', login: 'no', loginCommand: 'grok login --device-auth' });
     expect(r.geminiSeats).toEqual([
       { id: 'g1', label: 'G1', dir: '~/.gemini/antigravity-cli', login: 'yes', loginCommand: 'agy' },
-      { id: 'g2', label: 'G2', dir: '~/.agy-g2/.gemini/antigravity-cli', login: 'yes', loginCommand: 'HOME=~/.agy-g2 agy' },
     ]);
     expect(r.claudeProfiles).toEqual([
       { id: 'a', label: 'A', dir: '~/.claude', home: true, active: true, login: 'no', loginCommand: 'claude auth login' },
@@ -127,7 +126,7 @@ describe('probeEngines', () => {
     const { exec } = fakeExec({ 'agy models': ok('', 1) });
     const r = await probeEngines({ cfg, profiles, env: {}, exec });
     expect(r.engines.find((e) => e.engine === 'gemini')!.login).toBe('no');
-    expect(r.geminiSeats.map((s) => s.login)).toEqual(['no', 'no']);
+    expect(r.geminiSeats.map((s) => s.login)).toEqual(['no']);
   });
 
   it('gemini seats are probed with their own HOME and no D-Bus, and log in independently', async () => {
@@ -136,9 +135,10 @@ describe('probeEngines', () => {
     });
     const r = await probeEngines({ cfg, profiles, env: { DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/bus', HOME: '/elsewhere' }, exec });
     expect(r.engines.find((e) => e.engine === 'gemini')!.login).toBe('yes');
-    expect(r.geminiSeats.map((s) => [s.id, s.login])).toEqual([['g1', 'yes'], ['g2', 'no']]);
+    // g1 only: g2 left the seat list (2026-11) and is never probed.
+    expect(r.geminiSeats.map((s) => [s.id, s.login])).toEqual([['g1', 'yes']]);
     const models = calls.filter((c) => c.args[0] === 'models' && c.bin === '/bin/agy');
-    expect(models.map((c) => c.env.HOME)).toEqual(['/h', '/h/.agy-g2']);
+    expect(models.map((c) => c.env.HOME)).toEqual(['/h']);
     for (const c of models) expect(c.env.DBUS_SESSION_BUS_ADDRESS).toBeUndefined();
   });
 

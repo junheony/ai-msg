@@ -1129,14 +1129,15 @@ describe('TurnRunner: Gemini sessions (explicit only)', () => {
     expect((c.deps.engine as StubEngine).calls).toHaveLength(0);
   });
 
-  it('g1 not logged in → g2; none logged in → 로그인 필요 without running; no CLI → error', async () => {
-    const g = fakeGemini(['g2'], () => geminiOk(GSID));
+  it('g1 logged in → g1; only g2 (removed) or none logged in → 로그인 필요 without running; no CLI → error', async () => {
+    const g = fakeGemini(['g1'], () => geminiOk(GSID));
     const c = await ctx(new StubEngine(async () => []), { gemini: g.dep });
     await new TurnRunner(c.deps).run({ turnId: 't1', cwd: '/w', sessionId: null, text: 'x', engine: 'gemini' }, c.sink);
     // No effort picked → DEFAULT_EFFORT.gemini.
-    expect(g.calls[0]).toMatchObject({ account: 'g2', model: 'gemini-neon', effort: 'medium' });
+    // g1 is the only remaining Gemini seat (usage-panel); default model is gemini-neon (live Gemini Neon).
+    expect(g.calls[0]).toMatchObject({ account: 'g1', model: 'gemini-neon', effort: 'medium' });
 
-    const none = fakeGemini([], () => geminiOk(GSID));
+    const none = fakeGemini(['g2'], () => geminiOk(GSID));
     const c2 = await ctx(new StubEngine(async () => []), { gemini: none.dep });
     await new TurnRunner(c2.deps).run({ turnId: 't1', cwd: '/w', sessionId: null, text: 'x', engine: 'gemini' }, c2.sink);
     expect(none.calls).toHaveLength(0);
@@ -1166,14 +1167,14 @@ describe('TurnRunner: Gemini sessions (explicit only)', () => {
     expect(c.msgs.at(-1)).toMatchObject({ ok: false, errorText: 'Gemini G2 로그인 필요 — 사용량에서 재로그인' });
   });
 
-  it('a quota failure cools that account down: the next new Gemini session opens on the other one', async () => {
+  it('a quota failure never moves a new Gemini session to g2 (removed): g1 is the only seat', async () => {
     const g = fakeGemini(['g1', 'g2'], (req) => (req.account === 'g1' ? geminiQuota(GSID) : geminiOk(GSID2)));
     const c = await ctx(new StubEngine(async () => []), { gemini: g.dep });
     const runner = new TurnRunner(c.deps);
     await runner.run({ turnId: 't1', cwd: '/w', sessionId: null, text: 'x', engine: 'gemini' }, c.sink);
     expect(c.msgs.at(-1)).toMatchObject({ ok: false, errorText: expect.stringContaining('quota') });
     await runner.run({ turnId: 't2', cwd: '/w', sessionId: null, text: 'x', engine: 'gemini' }, c.sink);
-    expect(g.calls.map((r) => r.account)).toEqual(['g1', 'g2']);
+    expect(g.calls.map((r) => r.account)).toEqual(['g1', 'g1']);
   });
 
   it('자동 (engine and model) never opens on Gemini without its external-transfer consent (default settings)', async () => {

@@ -50,13 +50,12 @@ describe('seatsOf', () => {
     }), accounts);
     expect(seats.map((s) => [s.id, s.label, s.status, s.fiveHour, s.weekly, s.fable])).toEqual([
       ['a', 'Claude A', 'ok', null, 40, 3], ['b', 'Claude B', 'down', null, null, null], ['gpt', 'GPT', 'stale', 0, 100, null],
-      ['g1', 'Gemini', 'login', null, null, null], ['g2', 'Gemini 2', 'ok', null, 43, null], ['x1', 'Grok', 'login', null, 7, null],
+      // g2 left the seat list (2026-11): its reading is not a row.
+      ['g1', 'Gemini', 'login', null, null, null], ['x1', 'Grok', 'login', null, 7, null],
     ]);
     expect(seats[2]!.note).toBe('크레딧 12');
     expect(seats[3]!.note).toBe('로그인 필요 (agy)');
-    expect(seats[4]!.note).toBe('pro 43% · flash 3%');
-    expect(seats[4]!.weeklyResetsAt).toBe('2026-10-31T00:00:00Z');
-    expect(seats[5]!.note).toBe('인증 실패 — 재로그인 · SuperGrok · 오늘 2턴');
+    expect(seats[4]!.note).toBe('인증 실패 — 재로그인 · SuperGrok · 오늘 2턴');
   });
   it('a Claude seat has no 5-hour value or reset even with residual data; GPT keeps its own', () => {
     const seats = seatsOf(snap({ gpt: { status: 'ok', fetchedAt: null, fiveHour: win(30, '2026-10-30T14:00:00Z'), weekly: win(50), fable: null } }), accounts);

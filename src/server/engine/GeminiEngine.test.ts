@@ -292,17 +292,17 @@ describe('GeminiEngine / GeminiLogin with a fake agy binary', () => {
     const loginOpts = (extra: NodeJS.ProcessEnv = {}, over: { timeoutMs?: number; ttlMs?: number; now?: () => number } = {}) =>
       ({ baseEnv: env(extra), realHome: dir, ...over });
 
-    it('exit 0 → both seats logged in; each runs `agy models` in its own HOME without API keys or D-Bus', async () => {
+    it('exit 0 → g1 logged in (g2 is no longer a seat); it runs `agy models` in the real HOME without API keys or D-Bus', async () => {
       await script({ lines: [], exitCode: 0 });
       const login = new GeminiLogin(bin, loginOpts({ GEMINI_API_KEY: 'k', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/bus' }));
       expect(login.get('g1')).toBe(false);
       expect(await login.refresh()).toBe(true);
       expect(login.get('g1')).toBe(true);
-      expect(login.get('g2')).toBe(true);
+      expect(login.get('g2')).toBe(false);
       const l = await log();
       expect(l.argv).toEqual(['models']);
       expect(l.cwd).toBe(await fs.realpath(os.tmpdir()));
-      expect(l.env.HOME).toBe(`${dir}/.agy-g2`);
+      expect(l.env.HOME).toBe(dir);
       expect(l.env.GEMINI_API_KEY).toBeUndefined();
       expect(l.env.DBUS_SESSION_BUS_ADDRESS).toBeUndefined();
     });
@@ -315,22 +315,22 @@ describe('GeminiEngine / GeminiLogin with a fake agy binary', () => {
       expect(await new GeminiLogin(path.join(dir, 'nope'), loginOpts()).refresh()).toBe(false);
     });
 
-    it('concurrent refreshes share one probe of both seats; ensureFresh probes only when the cache is older than the ttl', async () => {
+    it('concurrent refreshes share one probe of the seat; ensureFresh probes only when the cache is older than the ttl', async () => {
       await script({ lines: [], exitCode: 0, delayMs: 100 });
       await reset();
       let t = 1000;
       const login = new GeminiLogin(bin, loginOpts({}, { ttlMs: 500, now: () => t }));
       const [a, b] = await Promise.all([login.refresh(), login.refresh()]);
       expect([a, b]).toEqual([true, true]);
-      expect(await count()).toBe(2);
+      expect(await count()).toBe(1);
       login.ensureFresh();
       t += 499;
       login.ensureFresh();
-      expect(await count()).toBe(2);
+      expect(await count()).toBe(1);
       t += 1;
       login.ensureFresh();
       await login.refresh(); // joins the background probe
-      expect(await count()).toBe(4);
+      expect(await count()).toBe(2);
     });
   });
 });
