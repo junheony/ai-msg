@@ -42,7 +42,12 @@ function part<T>(raw: unknown, parse: (o: Record<string, unknown>) => T): Yappin
 }
 
 const replies = (r: Record<string, unknown>): YappingReplies => ({
-  doneToday: count(r.done_today), dailyCap: count(r.daily_cap), gateOpen: flag(r.gate_open),
+  doneToday: count(r.done_today),
+  dailyCap: count(r.daily_soft_cap) ?? count(r.daily_cap),
+  dailySoftCap: count(r.daily_soft_cap),
+  effectiveCap: count(r.effective_cap),
+  nightReserve: count(r.night_reserve),
+  gateOpen: flag(r.gate_open),
   withViews: count(r.today_count_withviews), avgImpressions: count(r.avg_impressions), maxImpressions: count(r.max_impressions), top: top(r.top),
 });
 
@@ -80,7 +85,7 @@ function posts(r: Record<string, unknown>): YappingPosts {
 const ACTIONS: YappingActionKey[] = ['follow', 'unfollow', 'like', 'repost', 'post'];
 function actions(r: Record<string, unknown>): YappingActions {
   const today = isObj(r.today) ? r.today : {}, caps = isObj(r.caps) ? r.caps : {};
-  return { counts: ACTIONS.map((key) => ({ key, today: count(today[key]), cap: count(caps[key]) })), inWindow: flag(r.in_window), enabled: flag(r.enabled) };
+  return { counts: ACTIONS.map((kind) => ({ kind, today: count(today[kind]), cap: count(caps[kind]) })), inWindow: flag(r.in_window), enabled: flag(r.enabled) };
 }
 
 function sourcing(r: Record<string, unknown>): YappingSourcing {

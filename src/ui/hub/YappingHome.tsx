@@ -22,11 +22,11 @@ function DailyBudget({ summary, kpis }: { summary?: YappingSummary; kpis: HubKpi
     { label: '전체 게시', done: qt?.postedToday, pending: qt?.pending, cap: caps?.totalPerDay },
     { label: '속보', done: posts?.breaking?.today, pending: reserved('breaking'), cap: caps?.breakingPerDay ?? posts?.breaking?.cap },
     { label: '리포트', done: reportDone, pending: reserved('report'), cap: caps?.reportPerDay },
-    { label: '답글', done: replies?.doneToday, pending: undefined, cap: replies?.dailyCap },
+    { label: '답글', done: replies?.doneToday, pending: undefined, cap: replies?.dailyCap, effectiveCap: replies?.effectiveCap },
   ] : null;
   const legacy = ['전체 게시', '속보', '리포트', '답글'].flatMap(label => { const item = kpis.find(k => k.label === label); const parts = item && /^(\d+) \/ (\d+)$/.exec(item.value); return item && parts ? [{ item, used: parts[1], cap: parts[2] }] : []; });
   return <section className="yp-budget" aria-label="일일 한도"><div className="yp-section-head"><h3>일일 한도</h3><span>게시 03:00 · 답글 00:00 KST 초기화</span></div>
-    {values ? <div className="yp-caps">{values.map(v => <div className="yp-cap" key={v.label}><span className="yp-label">{v.label}</span><strong>완료 {count(v.done)}</strong><p>{v.label !== '답글' && <>예약 {count(v.pending)} · </>}한도 {count(v.cap)}</p></div>)}</div> : legacy.length ? <div className="yp-caps">{legacy.map(({ item, used, cap }) => <div className={`yp-cap${item.hint?.startsWith('마지막 정상') ? ' yp-stale' : ''}`} key={item.label}><span className="yp-label">{item.label}</span><strong>사용 {used}<span className="yp-limit"> / {cap}</span></strong><p>완료·예약 구분 미보고{item.hint?.startsWith('마지막 정상') ? ' · 마지막 정상 기록' : ''}</p></div>)}</div> : <p className="yp-empty" role="status">한도 기록을 읽지 못했어요. 완료·예약·한도는 미보고 상태예요.</p>}
+    {values ? <div className="yp-caps">{values.map(v => <div className="yp-cap" key={v.label}><span className="yp-label">{v.label}</span><strong>완료 {count(v.done)}</strong><p>{v.label !== '답글' && <>예약 {count(v.pending)} · </>}한도 {count(v.cap)}{v.label === '답글' && v.effectiveCap != null && v.cap != null && v.effectiveCap !== v.cap && <> (낮 {count(v.effectiveCap)})</>}</p></div>)}</div> : legacy.length ? <div className="yp-caps">{legacy.map(({ item, used, cap }) => <div className={`yp-cap${item.hint?.startsWith('마지막 정상') ? ' yp-stale' : ''}`} key={item.label}><span className="yp-label">{item.label}</span><strong>사용 {used}<span className="yp-limit"> / {cap}</span></strong><p>완료·예약 구분 미보고{item.hint?.startsWith('마지막 정상') ? ' · 마지막 정상 기록' : ''}</p></div>)}</div> : <p className="yp-empty" role="status">한도 기록을 읽지 못했어요. 완료·예약·한도는 미보고 상태예요.</p>}
     {posts && <div className="yp-budget-rules"><span>{caps?.enabled === true ? '한도 적용 중' : caps?.enabled === false ? '한도 꺼짐' : '한도 적용 여부 미확인'}</span><span>최소 간격 {count(caps?.minGapMin)}{caps?.minGapMin != null ? '분' : ''}</span><span>운영 시간 {caps?.window ? `${clockText(caps.window.start)} ~ ${clockText(caps.window.end)} KST` : '미보고'}</span></div>}
   </section>;
 }
@@ -68,7 +68,8 @@ export function YappingAutomation({ mode, now, scope = 'all' }: { mode: HubMode;
   const latest = page.sections.filter((s): s is Extract<HubSection, { kind: 'table' }> => s.kind === 'table' && (scope === 'x' ? ['X 최근 게시'] : scope === 'telegram' ? ['Telegram 미러'] : ['X 최근 게시', 'Telegram 미러']).includes(s.title));
   const qt = mode.summary?.posts.ok ? mode.summary.posts.data.qt : null;
   const replies = mode.summary?.replies.ok ? mode.summary.replies.data : null;
-  const remaining = replies?.dailyCap != null && replies.doneToday !== null ? Math.max(0, replies.dailyCap - replies.doneToday) : null;
+  const remainCap = replies && replies.effectiveCap != null && replies.dailyCap != null && replies.effectiveCap < replies.dailyCap ? replies.effectiveCap : replies?.dailyCap;
+  const remaining = remainCap != null && replies?.doneToday != null ? Math.max(0, remainCap - replies.doneToday) : null;
   const failedSources = mode.sources.filter(s => !s.ok).length;
   const next = qt?.nextAt ? <>다음 게시 <time dateTime={qt.nextAt}>{yappingTime(qt.nextAt, now)}</time></> : qt?.due === true ? '지금 인용 게시 차례예요' : qt?.due === false ? '다음 예약이 없어요' : '다음 게시 시각 미확인';
   const tg = scope === 'telegram';

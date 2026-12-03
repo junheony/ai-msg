@@ -25,7 +25,7 @@
  * `channel` is "@handle" for a public channel; anything else (a numeric chat id, "-100…#thread") is private and is
  * replaced by a 비공개 그룹 label here — its id, message ids and t.me/c/ links never reach the page.
  */
-import type { HubSource, YappingTelegram, YappingTgChannel, YappingTgFixStatus, YappingTgIssue, YappingTgLaneRow, YappingTgPost, YappingTgValue } from '../../shared/hub-types';
+import type { HubSource, YappingTelegram, YappingTgChannel, YappingTgFixStatus, YappingTgImageKind, YappingTgIssue, YappingTgLaneRow, YappingTgPost, YappingTgStyle, YappingTgValue } from '../../shared/hub-types';
 import { HUB_TIMEOUTS, HUB_URLS, errorText, isObj, objs, scrub, toIso, type HubDeps } from './shared';
 
 export interface HubSummaryTelegram {
@@ -61,6 +61,14 @@ const clean = (v: unknown, max: number): string => scrub(v, max).replace(/[\u000
 const dateKst = (ms: number): string => new Date(ms + 9 * 3_600_000).toISOString().slice(0, 10);
 const HANDLE = /^@?([A-Za-z][A-Za-z0-9_]{3,31})$/;
 const known = (value: number): YappingTgValue => ({ value, reason: null });
+const IMAGE_KINDS = new Set<YappingTgImageKind>(['photo', 'page_capture', 'highlight', 'og', 'tweet']);
+const imageKind = (v: unknown): YappingTgImageKind | null => typeof v === 'string' && IMAGE_KINDS.has(v as YappingTgImageKind) ? v as YappingTgImageKind : null;
+function stylePart(raw: Record<string, unknown> | null): YappingTgStyle | null {
+  const s = raw && isObj(raw.tg_style) ? raw.tg_style : null;
+  if (!s) return null;
+  const flag = (v: unknown): boolean | null => v === true ? true : v === false ? false : null;
+  return { highlightCard: flag(s.highlight_card), replaceHero: flag(s.replace_hero) };
+}
 const unknown = (reason: string): YappingTgValue => ({ value: null, reason });
 
 /** Public "@handle" keeps its name; any other chat (numeric id, topic thread) becomes a numbered 비공개 그룹 label. */
@@ -140,7 +148,7 @@ function derivedRecent(status: Record<string, unknown>, name: (v: unknown) => Ya
     if (!at) return [];
     const channel = name(x.channel);
     const id = typeof x.message_id === 'string' && /^\d{1,12}$/.test(x.message_id) ? x.message_id : typeof x.message_id === 'number' && Number.isSafeInteger(x.message_id) && x.message_id > 0 ? String(x.message_id) : null;
-    return [{ at, channel, lane: lane(x.lane), ok: x.ok === true ? true : x.ok === false ? false : null, telegramUrl: channel.kind === 'public' && id && x.ok === true ? `https://t.me/${channel.handle}/${id}` : null, sourceUrl: sourceUrl(x.url), title: clean(x.headline, 140) }];
+    return [{ at, channel, lane: lane(x.lane), ok: x.ok === true ? true : x.ok === false ? false : null, telegramUrl: channel.kind === 'public' && id && x.ok === true ? `https://t.me/${channel.handle}/${id}` : null, sourceUrl: sourceUrl(x.url), title: clean(x.headline, 140), imageKind: imageKind(x.image_kind) }];
   });
 }
 
@@ -163,7 +171,7 @@ function summaryRecent(t: Record<string, unknown>, name: (v: unknown) => Yapping
     const channel = name(x.channel);
     // A link is kept only for a public channel, and only when it points at that same channel.
     const url = channel.kind === 'public' ? publicPostUrl(x.telegram_url) : null;
-    return [{ at, channel, lane: lane(x.lane), ok: x.ok === true ? true : x.ok === false ? false : null, telegramUrl: url && url.toLowerCase().startsWith(`https://t.me/${channel.kind === 'public' ? channel.handle.toLowerCase() : ''}/`) ? url : null, sourceUrl: sourceUrl(x.source_url), title: clean(x.headline, 140) }];
+    return [{ at, channel, lane: lane(x.lane), ok: x.ok === true ? true : x.ok === false ? false : null, telegramUrl: url && url.toLowerCase().startsWith(`https://t.me/${channel.kind === 'public' ? channel.handle.toLowerCase() : ''}/`) ? url : null, sourceUrl: sourceUrl(x.source_url), title: clean(x.headline, 140), imageKind: imageKind(x.image_kind) }];
   });
 }
 
@@ -260,6 +268,7 @@ export function buildTelegram(input: { summary?: unknown; status?: unknown; stat
     rejections,
     issues: issuesPart(t, recent),
     coverage: t && typeof t.coverage === 'string' ? clean(t.coverage, 160) || null : status ? '최근 발송 15건 기준 · 채널×레인은 이 기록에서 계산' : null,
+    style: stylePart(t) ?? stylePart(status),
   };
 }
 
