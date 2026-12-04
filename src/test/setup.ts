@@ -5,6 +5,10 @@
 import { beforeEach } from 'vitest';
 import { DEFAULT_PREFS, PREFS_KEY } from '../ui/prefs';
 
+// TR-3 signal policy: unit tests must not read the live ~/.config/deck/signal-policy.json (it pauses long signals, which
+// changed the expectations of entryPlan/proposals tests on this machine). signalPolicy.test.ts sets its own file.
+process.env.MSG_SIGNAL_POLICY ??= '/nonexistent/ai-msg-signal-policy-test.json';
+
 beforeEach(() => {
   try {
     if (typeof localStorage !== 'undefined') {
