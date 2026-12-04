@@ -355,7 +355,7 @@ function fleetTable(fp: Printer[], fleet: Fleet | null, error: string | null, by
       vol !== null ? `${usdShort(vol)}${cost !== null ? ` · 비용 ${usd0(cost)}` : ''}` : '—',
       a?.bp4h != null ? fmtFix(a.bp4h, 2) : '—',
       a?.bp24h != null ? fmtFix(a.bp24h, 2) : '—',
-      ch ? [fmtKst(ch.at), changeText(ch.before, ch.after)].filter(Boolean).join(' · ') : '—',
+      ch ? [fmtKst(ch.at), changeText(ch.before, ch.after), ch.reverted ? '되돌림' : null].filter(Boolean).join(' · ') : '—',
       status,
     ]);
   }

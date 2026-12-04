@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEPOSIT_MIN_USD, currentSizing, depositWarning, digestAutosize, digestJournal, parseTimerNext } from './risexFleet';
+import { DEPOSIT_MIN_USD, changeDidNotApply, currentSizing, depositWarning, digestAutosize, digestJournal, parseTimerNext } from './risexFleet';
 
 const NOW = Date.parse('2026-12-04T03:00:00Z'); // 12:00 KST
 const at = (minAgo: number): string => new Date(NOW - minAgo * 60_000).toISOString().replace(/\.\d+Z$/, '+00:00');
@@ -55,17 +55,36 @@ describe('digestAutosize', () => {
     expect(digestAutosize('bs', null, [], [])).toEqual({ sizing: null, lastChange: null, decision: null });
   });
 
-  it('the 12-04 BS case: a change uses new (clip $60), not the pre-change cur ($320)', () => {
-    const state = { bs: { last_change_ts: ts(2000), last_applied: { clip: 320, vol: 320000, cost: 90 } } };
-    const changes = [{ ts: ts(99), account: 'bs', before: { clip: 320, vol: 320000, cost: 90 }, after: { clip: 60, vol: 100000, cost: 15 } }];
-    const decisions = [{ ts: ts(100), account: 'bs', cur: { clip: 320, vol: 320000, cost: 90 }, action: 'change', why: 'bal $13 -> clip target 60', new: { clip: 60, vol: 100000, cost: 15 }, clip_target: 60 }];
+  it('the 12-04 BS case: 12:50 and 15:50 changes failed verify and were reverted — clip stays $320, not new $60', () => {
+    const applied = { clip: 320, vol: 320000, cost: 90 };
+    const attempted = { clip: 60, vol: 100000, cost: 15 };
+    const state = { bs: { last_change_ts: ts(2000), last_applied: applied } };
+    const fail = (minAgo: number) => ({ ts: ts(minAgo), account: 'bs', before: applied, after: attempted, verify: [false, 'unit restarted again'], reverted: true });
+    const dec = (minAgo: number) => ({ ts: ts(minAgo), account: 'bs', cur: applied, action: 'change', why: 'bal $13 -> clip target 60', new: attempted, clip_target: 60 });
+    const changes = [fail(200), fail(99)];
+    const decisions = [dec(201), dec(100)];
     const bs = digestAutosize('bs', state, changes, decisions);
-    expect(bs.sizing).toEqual({ clip: 60, vol: 100000, cost: 15 });
-    expect(bs.lastChange).toMatchObject({ before: { clip: 320, vol: 320000, cost: 90 }, after: { clip: 60, vol: 100000, cost: 15 } });
+    expect(bs.sizing).toEqual(applied);
+    expect(bs.lastChange).toMatchObject({ before: applied, after: attempted, reverted: true });
     expect(bs.decision).toMatchObject({ action: 'change', why: 'bal $13 -> clip target 60' });
-    expect(currentSizing(decisions[0]!, null, state.bs)).toEqual({ clip: 60, vol: 100000, cost: 15 });
-    // no `new`: still take the change log's after, not cur
-    expect(currentSizing({ account: 'bs', action: 'change', cur: { clip: 320, vol: 320000, cost: 90 } }, changes[0]!, state.bs)?.clip).toBe(60);
+    expect(changeDidNotApply(changes[1]!)).toBe(true);
+    expect(currentSizing(decisions[1]!, changes[1]!, state.bs)).toEqual(applied);
+    // failed verify alone (no reverted flag, no last_applied): fall back to before
+    const verifyOnly = { ts: ts(99), account: 'bs', before: applied, after: attempted, verify: [false, 'unit restarted again'] };
+    expect(currentSizing(decisions[1]!, verifyOnly, null)?.clip).toBe(320);
+  });
+
+  it('a change that applied and was not reverted uses new', () => {
+    const before = { clip: 320, vol: 320000, cost: 90 };
+    const after = { clip: 60, vol: 100000, cost: 15 };
+    const state = { bs: { last_change_ts: ts(99), last_applied: after } };
+    const changes = [{ ts: ts(99), account: 'bs', before, after, verify: [true, 'ok'] }];
+    const decisions = [{ ts: ts(100), account: 'bs', cur: before, action: 'change', why: 'bal $13 -> clip target 60', new: after, clip_target: 60 }];
+    const bs = digestAutosize('bs', state, changes, decisions);
+    expect(bs.sizing).toEqual(after);
+    expect(bs.lastChange).toMatchObject({ before, after });
+    expect(bs.lastChange?.reverted).toBeUndefined();
+    expect(currentSizing(decisions[0]!, changes[0]!, state.bs)?.clip).toBe(60);
   });
 
 });

@@ -30,7 +30,7 @@ export interface FleetAccount {
   /** Markets with a FIRE in the last 6h, most trades first. */
   markets6h: string[] | null;
   sizing: Sizing | null;
-  lastChange: { at: string; before: Sizing | null; after: Sizing | null } | null;
+  lastChange: { at: string; before: Sizing | null; after: Sizing | null; reverted?: boolean } | null;
   /** autosize's latest decision for the account (every 3 h). */
   decision: { at: string; action: string | null; why: string | null } | null;
   journalOk: boolean;
@@ -100,8 +100,21 @@ const sizingOf = (o: unknown): Sizing | null => (isObj(o) ? { clip: num(o.clip),
 
 export interface AutosizeDigest { sizing: Sizing | null; lastChange: FleetAccount['lastChange']; decision: FleetAccount['decision'] }
 
-/** The size in force now: a change decision's `new` (else the log's `after`), never the pre-change `cur`. A no-change decision uses `cur`. */
+/** A change that did not stay applied: `reverted: true`, or `verify` is false / `[false, reason]`. */
+export function changeDidNotApply(change: Record<string, unknown> | null): boolean {
+  if (!change) return false;
+  if (change.reverted === true) return true;
+  const v = change.verify;
+  if (v === false) return true;
+  if (Array.isArray(v) && v[0] === false) return true;
+  return false;
+}
+
+/** The size in force now. `new` (or the log's `after`) only when that change applied and was not reverted; a failed or reverted change uses `last_applied` or `before`. A no-change decision uses `cur`. */
 export function currentSizing(decision: Record<string, unknown> | null, change: Record<string, unknown> | null, state: Record<string, unknown> | null): Sizing | null {
+  if (changeDidNotApply(change)) {
+    return (state ? sizingOf(state.last_applied) : null) ?? sizingOf(change!.before);
+  }
   if (decision) {
     const after = sizingOf(decision.new);
     if (after) return after;
@@ -125,13 +138,17 @@ export function digestAutosize(profile: string, state: Record<string, unknown> |
   const st = state && isObj(state[profile]) ? state[profile] : null;
   const stTs = st ? num(st.last_change_ts) : null;
   const chgTs = lastChg ? num(lastChg.ts) : null;
-  // Current size is `new` after a change (and the change log's `after`); `cur` is the size before the change, or the size when action is none.
   const sizing = currentSizing(lastDecision, lastChg, st);
   let lastChange: AutosizeDigest['lastChange'] = null;
   const at = isoFromEpoch(Math.max(stTs ?? 0, chgTs ?? 0) || null);
   if (at) {
     const sameAsLog = lastChg !== null && chgTs !== null && chgTs >= (stTs ?? 0) - 1;
-    lastChange = { at, before: sameAsLog && lastChg ? sizingOf(lastChg.before) : null, after: sameAsLog && lastChg ? sizingOf(lastChg.after) : st ? sizingOf(st.last_applied) : null };
+    lastChange = {
+      at,
+      before: sameAsLog && lastChg ? sizingOf(lastChg.before) : null,
+      after: sameAsLog && lastChg ? sizingOf(lastChg.after) : st ? sizingOf(st.last_applied) : null,
+      ...(sameAsLog && lastChg && changeDidNotApply(lastChg) ? { reverted: true as const } : {}),
+    };
   }
   const decision = lastDecision ? { at: isoFromEpoch(num(lastDecision.ts)) ?? '', action: str(lastDecision.action, 20), why: str(lastDecision.why, 160) } : null;
   return { sizing, lastChange, decision: decision && decision.at ? decision : null };
