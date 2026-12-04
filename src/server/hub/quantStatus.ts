@@ -198,6 +198,22 @@ function rp(v: unknown): string {
 }
 
 /** 디떱봇 퀀트 현황 — status.json `dwf` (collector auto-reads FREEZE/val files + split_v2). */
+
+/** 0–1 또는 이미 %인 숫자를 한 자리 퍼센트로. */
+function pct1(v: unknown): string {
+  const n = num(v);
+  if (n === null) return '—';
+  const p = Math.abs(n) <= 1 ? n * 100 : n;
+  return `${p.toFixed(1)}%`;
+}
+
+function catchHit(row: Record<string, unknown>): string {
+  const r = num(row.R_num) ?? num(row.R);
+  const p = num(row.P_num) ?? num(row.P);
+  if (r === null && p === null) return '—';
+  return `잡은 비율 ${pct1(r)} · 맞힌 비율 ${pct1(p)}`;
+}
+
 function dwfSection(data: Record<string, unknown>, asOf: string): HubSection | null {
   const dwf = isObj(data.dwf) ? data.dwf : null;
   if (!dwf) return null;
@@ -219,14 +235,30 @@ function dwfSection(data: Record<string, unknown>, asOf: string): HubSection | n
   const han = isObj(dwf.han_maker) ? dwf.han_maker : {};
   const sh = isObj(dwf.shadow) ? dwf.shadow : {};
   const next = Array.isArray(dwf.next_steps) ? dwf.next_steps.map((x) => text(x, 200)).filter(Boolean) : [];
-  const rows: string[][] = [
-    ['C3 · 검증 11/07', `R ${rp(v7.R)} / P ${rp(v7.P)}`, text(dwf.scoring, 200) || '—'],
-    ['C3 · 검증 11/11–12', `R ${rp(v2.R)} / P ${rp(v2.P)}`, '같은 채점, 두 번째 검증일'],
-    ['E 시리즈 최고 P · 11/07', `${text(e7.name, 20) || '—'}  R ${rp(e7.R)} / P ${rp(e7.P)}`, ''],
-    ['E 시리즈 최고 P · 11/11–12', `${text(e2.name, 20) || '—'}  R ${rp(e2.R)} / P ${rp(e2.P)}`, ''],
-    ['F 시리즈 최고 P · 11/07', `${text(f7.name, 20) || '—'}  R ${rp(f7.R)} / P ${rp(f7.P)}`, ''],
-    ['F 시리즈 최고 P · 11/11–12', `${text(f2.name, 20) || '—'}  R ${rp(f2.R)} / P ${rp(f2.P)}`, ''],
-    ['50% 정밀도 목표', text(target.status, 40) || '—', text(target.note, 300) || ''],
+  const latest = isObj(dwf.latest) ? dwf.latest : {};
+  const rows: string[][] = [];
+  if (num(latest.gap_fire_pct) !== null) {
+    const rnd = num(latest.gap_fire_random_pct);
+    rows.push([
+      '최신 · 갭 5bp 이상일 때 주문',
+      pct1(latest.gap_fire_pct) + (rnd === null ? '' : ` (무작위 ${pct1(rnd)})`),
+      text(latest.gap_note, 240) || '같은 상황에서 무작위로 쏘면 나오는 비율과 비교',
+    ]);
+  }
+  if (num(latest.hit_pct) !== null) {
+    rows.push(['최신 · 맞힌 비율', pct1(latest.hit_pct), text(latest.hit_def, 240) || '신호가 뜬 뒤 200ms 안에 같은 방향 첫 주문이 나온 비율']);
+  }
+  if (num(latest.catch_pct) !== null) {
+    rows.push(['최신 · 잡은 비율', pct1(latest.catch_pct), text(latest.catch_def, 240) || '실제 첫 주문 가운데, 그 신호가 200ms 전에 있었던 비율']);
+  }
+  if (num(v7.R_num) !== null || num(v7.R) !== null) rows.push(['이전 검증 11/07 · 기본 규칙', catchHit(v7), '같은 200ms 창']);
+  if (num(v2.R_num) !== null || num(v2.R) !== null) rows.push(['이전 검증 11/11–12 · 기본 규칙', catchHit(v2), '같은 채점, 두 번째 검증일']);
+  if (num(e7.P_num) !== null || num(e7.P) !== null) rows.push(['이전 검증 11/07 · 맞힌 비율이 가장 높았던 규칙', catchHit(e7), '']);
+  if (num(e2.P_num) !== null || num(e2.P) !== null) rows.push(['이전 검증 11/11–12 · 맞힌 비율이 가장 높았던 규칙', catchHit(e2), '']);
+  if (num(f7.P_num) !== null || num(f7.P) !== null) rows.push(['이전 검증 11/07 · 맞힌 비율 50%를 잠깐 넘긴 규칙', catchHit(f7), '']);
+  if (num(f2.P_num) !== null || num(f2.P) !== null) rows.push(['이전 검증 11/11–12 · 위 규칙의 두 번째 검증', catchHit(f2), '']);
+  rows.push(
+    ['맞힌 비율 50% 목표', text(target.status, 40) || '—', text(target.note, 300) || ''],
     ['한 메이커만 손익', money(han.pnl, 'KRW'), '시험 주문·입출금은 빼 둠'],
     ['지난 시험 손익', money(ioc.pnl ?? ioc.flow, 'KRW'), [
       shortRange(ioc.period),
@@ -235,9 +267,9 @@ function dwfSection(data: Record<string, unknown>, asOf: string): HubSection | n
         ? `시험 중 왕복 ${money(ioc.closed_pnl, 'KRW')}, 나중에 판 재고 ${money(ioc.leftover_pnl, 'KRW')} (평균 매입가)`
         : '',
     ].filter(Boolean).join(' · ') || '청산까지 실현 왕복'],
-    ['C3 섀도 (주문 없음)', sh.running_c3 === true ? `실행 중 · 발화 ${fmtInt(num(sh.fires) ?? 0)} · 통과 ${fmtInt(num(sh.c3_pass) ?? 0)}` : '확인 불가', text(sh.note, 160) || ''],
+    ['종이 신호 (주문 없음)', sh.running_c3 === true ? `실행 중 · 신호 ${fmtInt(num(sh.fires) ?? 0)} · 통과 ${fmtInt(num(sh.c3_pass) ?? 0)}` : '확인 불가', text(sh.note, 160) || ''],
     ['다음', next[0] || '—', next.slice(1).join(' / ')],
-  ];
+  );
   if (num(ioc.today_flow) !== null) {
     const at = rows.findIndex((r) => r[0] === '지난 시험 손익');
     const todayRow = ['오늘 시험 손익', money(ioc.today_flow, 'KRW'), [

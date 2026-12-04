@@ -236,7 +236,8 @@ describe('readQuantStatus', () => {
     const f = feed({
       dwf: {
         one_liner: 'E1 11/07 R .563 / P .220',
-        scoring: 'IOC+GTC≤50ms',
+        scoring: '라벨 = 첫 즉시체결 주문과, 50ms 안에 체결된 지정가. 적중 = 신호 후 200ms.',
+        latest: { gap_fire_pct: 61.4, gap_fire_random_pct: 8.1, gap_note: '갭이 5bp 이상일 때 주문이 나온 비율. 같은 상황에서 무작위로 쏘면 나오는 비율과 비교.', hit_pct: 12.6, catch_pct: 50.2, hit_def: '신호가 뜬 뒤 200ms 안에 같은 방향 첫 주문이 나온 비율', catch_def: '실제 첫 주문 가운데, 그 신호가 200ms 전에 있었던 비율' },
         c3: { val_1107: { R: 0.563, P: 0.212 }, val_1111_12: { R: 0.551, P: 0.156 } },
         e_best: { val_1107: { name: 'E2', R: 0.379, P: 0.413 }, val_1111_12: { name: 'E2', R: 0.223, P: 0.309 } },
         f_best: { val_1107: { name: 'F4', R: 0.159, P: 0.503 }, val_1111_12: { name: 'F4', R: 0.104, P: 0.362 } },
@@ -266,9 +267,9 @@ describe('readQuantStatus', () => {
     expect(r.sections[0]!.kind).toBe('table');
     expect(r.sections[0]!.open).toBe(true);
     if (r.sections[0]!.kind !== 'table') throw new Error('table');
-    expect(r.sections[0]!.rows[0]).toEqual(['C3 · 검증 11/07', 'R .563 / P .212', 'IOC+GTC≤50ms']);
-    expect(r.sections[0]!.rows.some((row) => row[0] === '50% 정밀도 목표' && row[1] === '아직 못 닫음')).toBe(true);
-    expect(r.sections[0]!.rows.some((row) => row[0] === 'C3 섀도 (주문 없음)' && String(row[1]).includes('실행 중'))).toBe(true);
+    expect(r.sections[0]!.rows[0]).toEqual(['최신 · 갭 5bp 이상일 때 주문', '61.4% (무작위 8.1%)', '갭이 5bp 이상일 때 주문이 나온 비율. 같은 상황에서 무작위로 쏘면 나오는 비율과 비교.']);
+    expect(r.sections[0]!.rows.some((row) => row[0] === '맞힌 비율 50% 목표' && row[1] === '아직 못 닫음')).toBe(true);
+    expect(r.sections[0]!.rows.some((row) => row[0] === '종이 신호 (주문 없음)' && String(row[1]).includes('실행 중'))).toBe(true);
     expect(r.sections.map((s) => s.title).at(-1)).toBe('작업 기록 — 최신순 1건');
     const cards = r.sections.find((s) => s.kind === 'cards');
     if (!cards || cards.kind !== 'cards') throw new Error('no cards');
@@ -282,6 +283,10 @@ describe('readQuantStatus', () => {
     expect(dwfRows.some((row) => row[0] === '한 메이커만 손익' && row[1] === '+28,456원')).toBe(true);
     expect(dwfRows.some((row) => row[0] === '지난 시험 손익' && row[1] === '+11,195원' && String(row[2]).includes('시험 중 왕복 −1,968원') && String(row[2]).includes('나중에 판 재고 +13,164원'))).toBe(true);
     expect(dwfRows.some((row) => row[0] === '오늘 시험 손익' && row[1] === '−196원' && String(row[2]).includes('12/4 01:12–11:53') && String(row[2]).includes('32건'))).toBe(true);
+    expect(dwfRows.some((row) => row[0] === '최신 · 맞힌 비율' && row[1] === '12.6%' && String(row[2]).includes('200ms'))).toBe(true);
+    expect(dwfRows.some((row) => row[0] === '최신 · 잡은 비율' && row[1] === '50.2%')).toBe(true);
+    expect(dwfRows.some((row) => row[0] === '이전 검증 11/07 · 기본 규칙' && String(row[1]).includes('잡은 비율 56.3%') && String(row[1]).includes('맞힌 비율 21.2%'))).toBe(true);
+    expect(dwfRows.every((row) => !/C3|E2_TKyf|F4_E2|R \.|P \./.test(String(row[0]) + String(row[1])))).toBe(true);
     expect(dwfRows.some((row) => row[0] === 'IOC 라이브 시험' || row[0] === 'IOC 시험 손익')).toBe(false);
     const okx = cards.items[2]!;
     expect(row(okx, '재고')).toContain('11/27 전액 출금');
