@@ -211,7 +211,7 @@ function ListText({ text, hint }: { text: string; hint?: string | undefined }) {
 }
 
 /** A status word at the start of a cell colours it (\b does not end a Hangul word, so the end is spelled out). */
-const CELL_STATE: [RegExp, string][] = [[/^(?:가동|성공|정상|PASS|active|예)(?=$|[\s·(,])/, 'ok'], [/^(?:정지|대기|inactive|시작 중)(?=$|[\s·(,])/, 'warn'], [/^(?:실패|장애|failed|NO-GO|FAIL)(?=$|[\s·(,])/, 'bad']];
+const CELL_STATE: [RegExp, string][] = [[/^(?:가동|성공|정상|PASS|active|예)(?=$|[\s·(,])/, 'ok'], [/^(?:정지|대기|inactive|시작 중|입금 필요|bp 높음)(?=$|[\s·(,])/, 'warn'], [/^(?:실패|장애|failed|NO-GO|FAIL)(?=$|[\s·(,])/, 'bad']];
 function cellClass(text: string, num: boolean): string {
   const st = CELL_STATE.find(([re]) => re.test(text))?.[1];
   // 숫자 칸의 부호: QUANT 는 손익 색을 숫자에만 쓴다 (quant.css 가 q-up · q-down 을 칠한다, 다른 탭은 색 없음)

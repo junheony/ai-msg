@@ -1,10 +1,12 @@
 /**
- * OPS · 펍덱: the RiseX volume-printer fleet as a work page. Eight printers (메인·서브1·Ark·깨부부·don lee·BS on the server under systemd,
- * 서브2·서브3 on the MacBook under launchd), each with host, uptime, today's volume/cost/bps, PnL (= −cost for a volume
- * printer), fee tier, lifetime; readable 7-day XAU cost buckets; lanes; units. Everything is read-only: GET JSON,
+ * OPS · 펍덱: the RiseX volume-printer fleet as a work page. Four accounts print (Ark·깨부부·don lee·BS on the server under systemd);
+ * 메인·서브1·서브2·서브3 are parked and sit in a collapsed stopped section (a parked printer that starts again moves up on its own).
+ * Per account: collateral (printer journal), clip and daily limits (risex_autosize), last sizing change, bps, host, uptime, today's
+ * volume/cost, PnL (= −cost for a volume printer), fee tier, lifetime; readable 7-day XAU cost buckets; lanes; units. Everything is read-only: GET JSON,
  * mirrored files, `systemctl --user show`, and one fixed `ssh -o BatchMode=yes` probe that only prints.
  */
 import type { HubAlert, HubCardItem, HubKpi, HubLink, HubMetricValue, HubMode, HubSection, HubSource, HubState } from '../../shared/hub-types';
+import { FLEET_ACTIVE, BP_WARN, DEPOSIT_MIN_X_CLIP, depositWarning, readFleet, type Fleet, type FleetAccount, type Sizing } from './risexFleet';
 import { LAST_GOOD_MS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, STALLED_S, UNIT_STATE_KO, agoFrom, arr, fmtAgo, fmtDuration, fmtInt, fmtKst, fmtNum, fmtPct, fmtUsd, isObj, kpi, latestIso, num, objs, page, probe, scrub, sec, showUnit, slowCache, sortAlerts, str, toIso, unitInfo, type HubDeps, type UnitInfo } from './shared';
 
 export const OPS_ACCOUNTS = ['main', 'sub1', 'sub2', 'sub3', 'ark', 'kkaebubu', 'donlee', 'bs'] as const;
@@ -304,14 +306,82 @@ function costGrid(c: Record<string, unknown>): HubSection {
   return sec.kvgrid(`비용 버킷 (${fmtInt(days)}일 ${market} · 메인)`, rows, { open: true, note: '거래량 프린터의 PnL = −비용 (수익은 포인트·티어로 돌아옴). 버킷은 메인 계정 XAU 왕복 기준 · 서브 계정은 일일 합계만 제공 · 정산 음수 = 크레딧.' });
 }
 
+/* ───────── RiseX 계정 현황 (담보 · 클립 · 한도 · bps) ───────── */
+
+const usd0 = (v: number): string => `$${Math.round(v).toLocaleString('en-US')}`;
+/** `$360K`, `$1.2M`: daily-volume limits read at a glance. */
+const usdShort = (v: number): string => (v >= 1e6 ? `$${(v / 1e6).toLocaleString('en-US', { maximumFractionDigits: 2 })}M` : v >= 1e3 ? `$${(v / 1e3).toLocaleString('en-US', { maximumFractionDigits: 1 })}K` : usd0(v));
+const clockKst = (iso: string): string => fmtKst(iso).slice(-5);
+const sameKstDay = (a: string, b: number): boolean => fmtKst(a).slice(0, 5) === fmtKst(new Date(b).toISOString()).slice(0, 5);
+
+/** What the last sizing change did: the clip when it moved, else the daily volume limit. */
+function changeText(before: Sizing | null, after: Sizing | null): string | null {
+  if (!before || !after) return null;
+  if (before.clip !== null && after.clip !== null && before.clip !== after.clip) return `클립 ${usd0(before.clip)}→${usd0(after.clip)}`;
+  if (before.vol !== null && after.vol !== null && before.vol !== after.vol) return `일 한도 ${usdShort(before.vol)}→${usdShort(after.vol)}`;
+  return null;
+}
+
+function fleetKpis(fp: Printer[], by: Map<string, FleetAccount>, fleet: Fleet | null): HubKpi[] {
+  const accts = fp.map((p) => by.get(p.profile)).filter((a): a is FleetAccount => !!a);
+  const known = accts.filter((a) => a.collateral !== null);
+  const total = known.reduce((n, a) => n + (a.collateral?.usd ?? 0), 0);
+  const needs = fp.filter((p) => depositWarning(by.get(p.profile)?.collateral?.usd ?? null, by.get(p.profile)?.sizing?.clip ?? null));
+  const halts = accts.filter((a) => a.halts6h !== null);
+  const haltN = halts.reduce((n, a) => n + (a.halts6h ?? 0), 0);
+  const out: HubKpi[] = [];
+  out.push(kpi('담보 합', known.length ? usd0(total) : '—', { status: needs.length ? 'warn' : 'info', hint: !fleet ? '자료 없음' : needs.length ? `${needs.map((p) => p.name).join('·')} 입금 필요` : `${known.length}계정 · 저널 기준` }));
+  out.push(kpi('HALT · 최근 6시간', halts.length ? `${haltN}회` : '—', { status: halts.length === 0 ? 'info' : haltN > 0 ? 'warn' : 'ok', hint: halts.length === 0 ? '저널 읽기 실패' : halts.length < accts.length ? `${halts.length}/${accts.length}계정만 확인` : `${accts.length}계정 합`, }));
+  return out;
+}
+
+/** 계정 · 담보와 사이징: one row per printing account, read live from the printer journal and ~/risex_autosize. */
+function fleetTable(fp: Printer[], fleet: Fleet | null, error: string | null, by: Map<string, FleetAccount>, now: number): HubSection {
+  const rows: string[][] = [];
+  for (const p of fp) {
+    const a = by.get(p.profile);
+    const clip = a?.sizing?.clip ?? null, vol = a?.sizing?.vol ?? null, cost = a?.sizing?.cost ?? null;
+    const dw = a ? depositWarning(a.collateral?.usd ?? null, clip) : null;
+    const ratio = a?.collateral && clip ? `담보가 클립의 ${(a.collateral.usd / clip).toFixed(1)}배` : null;
+    const status = !p.up ? `정지 · ${p.sub}` : dw ? [dw.short, ratio].filter(Boolean).join(' · ') : a && a.bp24h !== null && a.bp24h > BP_WARN ? `bp 높음 · 24시간 ${fmtFix(a.bp24h, 2)}` : a ? '정상' : '—';
+    const ch = a?.lastChange;
+    rows.push([
+      p.name,
+      a?.collateral ? usd0(a.collateral.usd) : '—',
+      clip !== null ? usd0(clip) : '—',
+      vol !== null ? `${usdShort(vol)}${cost !== null ? ` · 비용 ${usd0(cost)}` : ''}` : '—',
+      a?.bp4h != null ? fmtFix(a.bp4h, 2) : '—',
+      a?.bp24h != null ? fmtFix(a.bp24h, 2) : '—',
+      ch ? [fmtKst(ch.at), changeText(ch.before, ch.after)].filter(Boolean).join(' · ') : '—',
+      status,
+    ]);
+  }
+  const accts = fp.map((p) => by.get(p.profile)).filter((a): a is FleetAccount => !!a);
+  const markets = [...new Set(accts.flatMap((a) => a.markets6h ?? []))];
+  const marketsKnown = accts.some((a) => a.markets6h !== null);
+  const stamp = (a: FleetAccount): string => (a.collateral ? (sameKstDay(a.collateral.at, now) ? clockKst(a.collateral.at) : fmtKst(a.collateral.at)) : '—');
+  const lead = fleet
+    ? [`${fp.filter((p) => p.up).length}/${fp.length} 가동`, marketsKnown ? `거래 마켓 ${markets.length ? markets.join('·') : '없음'} (최근 6시간)` : null, fleet.autosize.paused ? '자동 사이징 일시정지 중' : null].filter(Boolean).join(' · ')
+    : `담보·사이징 읽기 실패${error ? ` · ${error}` : ''} — 아래 카드는 프린터 값`;
+  const notes = [
+    accts.some((a) => a.collateral) ? `담보 기준 시각(KST): ${fp.map((p) => { const a = by.get(p.profile); return a ? `${p.name} ${stamp(a)}` : null; }).filter(Boolean).join(' · ')} — 프린터가 한 사이클(약 4시간)마다 저널에 남기는 balance 값` : null,
+    fleet?.autosize.filesOk ? `클립·한도·변경은 자동 사이징(~/risex_autosize, 3시간마다 :50 KST)${fleet.autosize.lastRunAt ? ` · 마지막 점검 ${fmtKst(fleet.autosize.lastRunAt)}` : ''}${fleet.autosize.nextRunAt ? ` · 다음 ${clockKst(fleet.autosize.nextRunAt)}` : ''}` : null,
+    `입금 필요 = 담보 $100 미만 또는 클립의 ${DEPOSIT_MIN_X_CLIP}배 미만 · bp = 비용 ÷ 거래량 (왕복 합산)`,
+  ].filter((x): x is string => !!x);
+  return sec.table('계정 · 담보와 사이징', ['계정', '담보', '클립', '일 한도', 'bp 4시간', 'bp 24시간', '마지막 변경', '상태'], rows, {
+    open: true, lead, note: notes.join(' · '), num: [1, 2, 3, 4, 5], wrap: [6, 7], strong: [1],
+    tips: { 1: '프린터 저널 마지막 "cost left today · balance" 값 (USD)', 2: '1회 주문 크기 (CLIP_USD)', 3: '하루 거래량 한도 · 하루 비용 한도 (DAILY_VOLUME · DAILY_COST_USD)', 4: '최근 4시간에 닫힌 왕복의 가중 평균 bp', 5: '최근 24시간 가중 평균 bp (자동 사이징은 3.3 초과면 클립을 안 올려요)', 6: '자동 사이징이 마지막으로 바꾼 시각 (KST)' },
+  });
+}
+
 /* ───────── the collector ───────── */
 
 export async function collectOps(deps: HubDeps): Promise<HubMode> {
   const links: HubLink[] = [{ label: '열기', href: '/hub/p/ops/', embed: true }];
   const c = cachesFor(deps);
-  const [printer, ops, mirrors, ...units] = await Promise.all([
+  const [printer, ops, mirrors, fleetRead, ...units] = await Promise.all([
     c.printer(), probe(deps, '/api/ops', HUB_URLS.ops, HUB_TIMEOUTS.ops),
-    Promise.all(OPS_ACCOUNTS.map((p) => readMirror(deps, p))), ...OPS_ACCOUNTS.map((p) => showUnit(deps, PRINTER_UNITS[p])),
+    Promise.all(OPS_ACCOUNTS.map((p) => readMirror(deps, p))), readFleet(deps), ...OPS_ACCOUNTS.map((p) => showUnit(deps, PRINTER_UNITS[p])),
   ]);
   const now = deps.now();
   const ps = printer.value?.data ?? null;
@@ -349,6 +419,14 @@ export async function collectOps(deps: HubDeps): Promise<HubMode> {
   // process is never a pause.
   const modePaused = printers.every((p) => !p.up && (p.paused !== null || (p.host === 'remote' && p.running === null))) && printers.some((p) => p.paused === 'off');
   if (modePaused) for (const p of printers) p.state = 'idle';
+  // 가동 기준: the four accounts that print, plus any other printer that runs again or has failed. The rest is parked
+  // (stopped on purpose) and sits in the collapsed section: it counts in no header number and raises no alert.
+  // A parked printer that FAILED (unit failed, process silent) is not parked: it stays in the main list and alerts as before.
+  const isParked = (p: Printer): boolean => !(FLEET_ACTIVE as readonly string[]).includes(p.profile) && !p.up && (p.paused !== null || (p.host === 'remote' && p.running === null));
+  const fleetPrinters = printers.filter((p) => !isParked(p));
+  const parked = printers.filter(isParked);
+  for (const p of parked) p.state = 'idle';
+  const fleetBy = new Map<string, FleetAccount>((fleetRead.fleet?.accounts ?? []).map((a) => [a.profile, a]));
   const alerts: HubAlert[] = [];
   let state: HubState = 'ok';
   const worse = (s: HubState): void => { const rank: Record<HubState, number> = { ok: 0, idle: 0, unknown: 1, warn: 2, down: 3 }; if (rank[s] > rank[state]) state = s; };
@@ -361,13 +439,21 @@ export async function collectOps(deps: HubDeps): Promise<HubMode> {
   }
   if (!o) alerts.push({ level: 'info', text: `/api/ops 응답 없음 · ${ops.source.error ?? '오류'} — 7일 비용 버킷 없음` });
   const macDown = remoteNeeded && macView.ok === false;
-  if (macDown && !modePaused) { alerts.push({ level: 'warn', text: `맥북 연결 끊김 · 마지막 확인 ${macView.at !== null ? fmtAgo(Math.max(0, now - macView.at)) : '없음'}`, hint: '서브2·서브3 는 하트비트·미러 파일로만 표시 (launchd 확인 불가)' }); worse('warn'); }
+  // The MacBook only matters while a printer there is meant to run; parked sub2/sub3 do not make its ssh a warning.
+  const macMatters = macDown && fleetPrinters.some((p) => p.host === 'remote');
+  if (macMatters && !modePaused) { alerts.push({ level: 'warn', text: `맥북 연결 끊김 · 마지막 확인 ${macView.at !== null ? fmtAgo(Math.max(0, now - macView.at)) : '없음'}`, hint: '서브2·서브3 는 하트비트·미러 파일로만 표시 (launchd 확인 불가)' }); worse('warn'); }
 
   // Per-printer alerts, worst first per printer.
   const decisions: { rank: number; text: string }[] = [];
   const decide = (rank: number, text: string): void => { decisions.push({ rank, text }); };
-  for (const p of printers) {
+  for (const p of fleetPrinters) {
     const main = p.profile === 'main';
+    const fa = fleetBy.get(p.profile);
+    if (fa) {
+      const dw = depositWarning(fa.collateral?.usd ?? null, fa.sizing?.clip ?? null);
+      if (dw) { alerts.push({ level: 'warn', text: `${p.name} ${dw.short} · ${dw.why}`, at: fa.collateral?.at ?? null, hint: '입금 후 자동 사이징이 클립을 다시 올려요' }); worse('warn'); decide(1, `${p.name} 담보 ${fmtUsd(fa.collateral?.usd ?? 0)} — 입금 필요`); }
+      if (fa.bp24h !== null && fa.bp24h > BP_WARN && fa.rt24h !== null && fa.rt24h >= 60) { alerts.push({ level: 'warn', text: `${p.name} 24시간 ${fmtBps(fa.bp24h, 2)} — 자동 사이징 기준 ${fmtBps(BP_WARN, 1)} 초과 (클립을 못 올려요)` }); worse('warn'); decide(2, `${p.name} 24시간 비용 ${fmtBps(fa.bp24h, 2)} — 점검`); }
+    }
     if (!p.up && (modePaused || p.paused === 'off')) {
       // All printers parked on purpose: the headline, the 가동 tile and each printer card already say so — repeating
       // every one under 주의 made a deliberate stop read like four warnings.
@@ -392,20 +478,20 @@ export async function collectOps(deps: HubDeps): Promise<HubMode> {
     }
     if (p.unit.restarts && p.unit.restarts > 0 && p.host === 'server') alerts.push({ level: 'info', text: `${p.name} 유닛 재시작 ${p.unit.restarts}회` });
   }
-  if (macDown && !modePaused) decide(3, `맥북 연결 끊김 — ssh·전원 확인 (서브2·서브3 하트비트는 ${printers.filter((p) => p.host === 'remote').map((p) => p.hbAgeS === null ? '없음' : fmtAgo(p.hbAgeS * 1000)).join('·')})`);
+  if (macMatters && !modePaused) decide(3, `맥북 연결 끊김 — ssh·전원 확인 (서브2·서브3 하트비트는 ${fleetPrinters.filter((p) => p.host === 'remote').map((p) => p.hbAgeS === null ? '없음' : fmtAgo(p.hbAgeS * 1000)).join('·')})`);
   // Services from /api/ops (the printer unit itself is covered above).
   const services = o && isObj(o.services) ? Object.entries(o.services).map(([k, v]) => [k, typeof v === 'string' ? v.slice(0, 30) : String(v)] as [string, string]) : [];
   for (const [k, v] of services) if (k !== 'risex-printer' && v !== 'active') alerts.push({ level: 'info', text: `${k} ${v}` });
 
   // Totals: the status API's, else summed from what we have.
   const totals = acct && isObj(acct.totals) ? acct.totals : null;
-  const sum = (f: (p: Printer) => number | null): number | null => { const xs = printers.map(f).filter((x): x is number => x !== null); return xs.length ? xs.reduce((a, b) => a + b, 0) : null; };
+  const sum = (f: (p: Printer) => number | null): number | null => { const xs = fleetPrinters.map(f).filter((x): x is number => x !== null); return xs.length ? xs.reduce((a, b) => a + b, 0) : null; };
   const vol = num(totals?.volume) ?? sum((p) => p.volume);
   const cost = num(totals?.cost) ?? sum((p) => p.cost);
   const bps = num(totals?.bps) ?? (vol && cost !== null && vol > 0 ? (cost / vol) * 1e4 : null);
-  const up = printers.filter((p) => p.up);
+  const up = fleetPrinters.filter((p) => p.up);
   const upServer = up.filter((p) => p.host === 'server').length, upRemote = up.length - upServer;
-  const downNames = printers.filter((p) => !p.up).map((p) => p.name);
+  const downNames = fleetPrinters.filter((p) => !p.up).map((p) => p.name);
   const costObj = o && isObj(o.risex) && isObj(o.risex.cost) ? o.risex.cost : null;
   const day = o && isObj(o.risex) && isObj(o.risex.day) ? o.risex.day : null;
   const tripBps = costObj ? num(costObj.trip_cost_bps) : null;
@@ -414,22 +500,27 @@ export async function collectOps(deps: HubDeps): Promise<HubMode> {
   const pauseWhy = (p: Printer): string => p.paused === 'off' ? `${p.name} 유닛 꺼 둠` : p.paused === 'clean' ? `${p.name} ${p.host === 'server' ? '정상 종료' : 'launchd 내림'}` : `${p.name} 맥북 확인 불가`;
   // One fact: are the printers running. The split by host, cost and bps are the KPI tiles right under it.
   const headline = modePaused ? `프린터 ${printers.length}대 모두 멈춤 — ${printers.every((p) => p.paused === 'off' || p.paused === 'clean') ? '일부러 꺼 둔 상태' : '일부 확인 불가'}`
-    : `프린터 ${up.length}${up.length === printers.length ? '대 모두 가동' : `/${printers.length} 가동`}${downNames.length ? ` — ${downNames.join('·')} 정지` : vol !== null ? ` · 오늘 거래량 ${fmtUsd(vol)}` : ''}`;
+    : `프린터 ${up.length}${up.length === fleetPrinters.length ? '대 모두 가동' : `/${fleetPrinters.length} 가동`}${downNames.length ? ` — ${downNames.join('·')} 정지` : vol !== null ? ` · 오늘 거래량 ${fmtUsd(vol)}` : ''}`;
   const decision = decisions.sort((a, b) => a.rank - b.rank)[0]?.text ?? (modePaused && state === 'ok' ? '조치 없음 — 일부러 멈춰 둔 상태, 다시 켜면 가동으로 돌아와요' : state === 'ok' ? '조치 없음' : '주의 항목 확인');
   const kpis: HubKpi[] = [
     // all printers stopped on purpose: today's $0.00 is "nothing ran", said as such instead of a zero that reads like a result
     ...(modePaused && !vol ? [kpi('오늘 거래', '멈춤 중', { status: 'info', hint: '모든 프린터 멈춤 · 오늘 거래·비용 없음' })] : [
-      kpi('오늘 거래량', vol === null ? '—' : fmtUsd(vol), { hint: `${printers.filter((p) => p.volume !== null).length}계정 합` }),
+      kpi('오늘 거래량', vol === null ? '—' : fmtUsd(vol), { hint: `${fleetPrinters.filter((p) => p.volume !== null).length}계정 합` }),
       kpi('오늘 비용', cost === null ? '—' : fmtUsd(cost), { status: cost === null ? 'info' : 'warn', hint: cost === null ? undefined : `PnL ${fmtSignedUsd(-cost)} · 거래량 프린터` }),
       kpi('평균 bps', bps === null ? '—' : fmtFix(bps, 2), { unit: 'bps', hint: '비용 ÷ 거래량' }),
     ]),
-    kpi('가동 프린터', `${up.length}/${printers.length}`, { status: up.length === printers.length ? 'ok' : modePaused ? 'info' : printers.some((p) => !p.up && p.profile === 'main') ? 'bad' : 'warn', hint: modePaused ? printers.map(pauseWhy).join(' · ') : `서버 ${upServer} · 맥북 ${upRemote}` }),
-    kpi('7일 XAU 왕복 비용', tripBps === null ? '—' : fmtFix(tripBps, 2), { unit: 'bps', hint: costObj ? `${num(costObj.trip_cost_usd) !== null ? fmtUsd(num(costObj.trip_cost_usd)!) : '—'} · ${num(costObj.trips) !== null ? `${fmtInt(num(costObj.trips)!)}회` : '—'} · 메인` : '/api/ops 없음' }),
-    kpi('메이커 체결률', fillRate === null ? '—' : fmtPct(fillRate <= 1 ? fillRate * 100 : fillRate), { hint: costObj && num(costObj.maker_filled) !== null ? `${fmtInt(num(costObj.maker_filled)!)}/${fmtInt(num(costObj.maker_attempted) ?? 0)} · 7일` : '7일' }),
+    kpi('가동 프린터', `${up.length}/${fleetPrinters.length}`, { status: up.length === fleetPrinters.length ? 'ok' : modePaused ? 'info' : fleetPrinters.some((p) => !p.up && p.profile === 'main') ? 'bad' : 'warn', hint: modePaused ? printers.map(pauseWhy).join(' · ') : `서버 ${upServer} · 맥북 ${upRemote}` }),
+    ...fleetKpis(fleetPrinters, fleetBy, fleetRead.fleet),
+    // the main-account XAU numbers only exist while /api/ops answers: no tile of dashes when it does not
+    ...(costObj ? [
+      kpi('7일 XAU 왕복 비용', tripBps === null ? '—' : fmtFix(tripBps, 2), { unit: 'bps', hint: `${num(costObj.trip_cost_usd) !== null ? fmtUsd(num(costObj.trip_cost_usd)!) : '—'} · ${num(costObj.trips) !== null ? `${fmtInt(num(costObj.trips)!)}회` : '—'} · 메인` }),
+      kpi('메이커 체결률', fillRate === null ? '—' : fmtPct(fillRate <= 1 ? fillRate * 100 : fillRate), { hint: num(costObj.maker_filled) !== null ? `${fmtInt(num(costObj.maker_filled)!)}/${fmtInt(num(costObj.maker_attempted) ?? 0)} · 7일` : '7일' }),
+    ] : []),
   ];
 
   const sections: HubSection[] = [];
-  sections.push(sec.cards('프린터', printers.map(printerCard), { open: true, cols: 2, note: '서버 6대(메인·서브1·Ark·깨부부·don lee·BS)는 systemd, 맥북 2대는 launchd(ssh 읽기 전용) · 하트비트는 프린터 상태 API·미러 파일 기준 · PnL = −오늘 비용 · 평생 = 데몬 파일 누적(리셋 이후), 원장 누적 = 상태 API 원장(메인만)' }));
+  sections.push(fleetTable(fleetPrinters, fleetRead.fleet, fleetRead.error, fleetBy, now));
+  sections.push(sec.cards(`가동 프린터 ${fleetPrinters.length}대`, fleetPrinters.map(printerCard), { open: true, cols: 2, note: `${fleetPrinters.map((p) => p.name).join('·')} — ${fleetPrinters.every((p) => p.host === 'server') ? 'systemd 서버 유닛' : 'systemd 서버 유닛 · 맥북은 launchd(ssh 읽기 전용)'} · 하트비트는 프린터 상태 API·미러 파일 기준 · PnL = −오늘 비용 · 평생 = 데몬 파일 누적(리셋 이후), 원장 누적 = 상태 API 원장(메인만)` }));
   if (costObj) sections.push(costGrid(costObj));
   const laneRows: string[][] = [];
   for (const p of printers) for (const l of p.lanes) {
@@ -440,14 +531,17 @@ export async function collectOps(deps: HubDeps): Promise<HubMode> {
     const overlaps = objs(totals?.overlaps).map((ov) => `${str(ov.market, 10) ?? '?'}(${arr(ov.accounts).filter((a): a is string => typeof a === 'string').map((a) => PROFILE_KO[a as OpsProfile] ?? a).join('·')})`).slice(0, 8);
     sections.push(sec.table('레인 현황', ['마켓', '프린터', '상태', '오늘 거래량', '오늘 비용', 'bps', '이유'], laneRows, { num: [3, 4, 5], wrap: [6], note: overlaps.length ? `여러 프린터가 같이 도는 마켓: ${overlaps.join(' · ')}` : undefined }));
   }
+  if (parked.length) {
+    sections.push({ kind: 'group', title: `정지 ${parked.length}대 · ${parked.map((p) => p.name).join('·')}`, badge: '정지', open: false, lead: parked.every((p) => !p.up) ? '일부러 세워 둔 프린터예요. 다시 켜면 위 가동 목록으로 올라와요.' : undefined, sections: [sec.cards('정지 프린터', parked.map(printerCard), { open: true, cols: 2, note: macMatters || !macDown ? undefined : '맥북 ssh 응답 없음 — 서브2·서브3 는 미러 파일 값 (가동 계정은 영향 없음)' })] });
+  }
   sections.push(unitTable(printers.map((p) => ({ p: p.profile, u: p.unit, printer: p })), now, services, macView.value?.uptime ?? null, macDown));
   sections.push(sec.raw('원본 보기', '/hub/p/ops/', { embed: true, note: '읽기 전용 프록시 · 조작 버튼 비활성' }));
 
-  const metrics: Record<string, HubMetricValue> = { '프린터': `${up.length}/${printers.length}` };
+  const metrics: Record<string, HubMetricValue> = { '프린터': `${up.length}/${fleetPrinters.length}` };
   if (vol !== null) metrics['오늘 거래량'] = fmtUsd(vol);
   if (cost !== null) metrics['오늘 비용'] = `${fmtUsd(cost)}${bps !== null ? ` (${fmtBps(bps)})` : ''}`;
   if (macView.ok !== null) metrics['맥북'] = macView.ok ? '연결' : '끊김';
-  const lastActivity = latestIso(...printers.map((p) => p.heartbeat), o ? toIso(o.generated_at) : null);
+  const lastActivity = latestIso(...fleetPrinters.map((p) => p.heartbeat), o ? toIso(o.generated_at) : null);
   const live = ps ? (ps.unit_is_live === false || ps.live === false) : false;
   const pausedAt = modePaused ? latestIso(...printers.map((p) => p.heartbeat)) : null;
   if (modePaused && state === 'ok') state = 'idle';
