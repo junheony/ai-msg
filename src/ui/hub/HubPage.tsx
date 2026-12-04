@@ -23,6 +23,8 @@ import { decisionOf, headlineOf, kpisOf, metricText } from './modeFacts';
 import { isTechnical, plain, plainLine, saidError } from './plain';
 import { fmtKstFull, relTime } from './time';
 import { liveSrApi, type SrApi } from './sr/api';
+import { SrPaperCard } from './SrPaperCard';
+import { liveSrPaperApi, useSrPaper, type SrPaperApi } from './srPaperApi';
 import { liveLabApi, type LabApi } from './lab/api';
 import { GateBoard, BookBoard, ZoneBoard } from './TradingLab';
 import { LAB_STATE_KO, PaperOnly, TradingAsk, TradingSummary } from './TradingSummary';
@@ -427,11 +429,11 @@ export function SourceStrip({ lab }: { lab: LabFeed }) {
  * One mode, on the common template: header (name, state, tag, activity, sources) → lead (headline, decision) → KPIs →
  * 주의 → drill-down sections (the first ones open, 원본 보기 last) → footer. Everything is read-only.
  */
-export interface HubPageProps { modeKey: HubModeId; /** The 「X」 / 「Telegram」 tab shown from the `yapping` record set. */ view?: 'x' | 'telegram'; mode: HubMode | undefined; now: number; error: string | null; loading: boolean; onRefresh: () => void; generatedAt: string | null; /** Trading room reads, injectable for tests. */ labApi?: LabApi; srApi?: SrApi; binanceApi?: BinanceApi; riskApi?: RiskApi; edgeVcApi?: EdgeVcApi; coachApi?: BinanceCoachApi; entryApi?: EntryApi; flowApi?: FlowApi; crimeApi?: CrimeApi; /** The NEXUS first-screen panel (from the same hub status), for the 타점 view's per-coin context. */ nexusPanel?: NexusPanel | null; /** 손님(보기 전용) 화면: 오너 계좌 카드를 그리지 않는다. */ readOnlyGuest?: boolean }
+export interface HubPageProps { modeKey: HubModeId; /** The 「X」 / 「Telegram」 tab shown from the `yapping` record set. */ view?: 'x' | 'telegram'; mode: HubMode | undefined; now: number; error: string | null; loading: boolean; onRefresh: () => void; generatedAt: string | null; /** Trading room reads, injectable for tests. */ labApi?: LabApi; srApi?: SrApi; srPaperApi?: SrPaperApi; binanceApi?: BinanceApi; riskApi?: RiskApi; edgeVcApi?: EdgeVcApi; coachApi?: BinanceCoachApi; entryApi?: EntryApi; flowApi?: FlowApi; crimeApi?: CrimeApi; /** The NEXUS first-screen panel (from the same hub status), for the 타점 view's per-coin context. */ nexusPanel?: NexusPanel | null; /** 손님(보기 전용) 화면: 오너 계좌 카드를 그리지 않는다. */ readOnlyGuest?: boolean }
 
 /** 서버 생성 시각 → KST 시:분. */
 const kstHm = (iso: string): string => { const d = new Date(Date.parse(iso) + 9 * 3_600_000); return Number.isFinite(d.getTime()) ? `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}` : ''; };
-export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRefresh, generatedAt, labApi = liveLabApi, srApi = liveSrApi, binanceApi = liveBinanceApi, riskApi = liveRiskApi, edgeVcApi = liveEdgeVcApi, coachApi = liveBinanceCoachApi, entryApi = liveEntryApi, flowApi = liveFlowApi, crimeApi = liveCrimeApi, nexusPanel = null, readOnlyGuest = false }: HubPageProps) {
+export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRefresh, generatedAt, labApi = liveLabApi, srApi = liveSrApi, srPaperApi = liveSrPaperApi, binanceApi = liveBinanceApi, riskApi = liveRiskApi, edgeVcApi = liveEdgeVcApi, coachApi = liveBinanceCoachApi, entryApi = liveEntryApi, flowApi = liveFlowApi, crimeApi = liveCrimeApi, nexusPanel = null, readOnlyGuest = false }: HubPageProps) {
   const def = modeDef(modeKey);
   const trading = modeKey === 'trading';
   // Hub controls: none at all in the Trading room; QUANT shows its requests read-only and nothing else.
@@ -468,6 +470,8 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
   // The 연구소 feed is read once here and shared with the strip and the ledger part — on the 요약 only: while a 연구소
   // page shows, the frame is the one thing talking to the lab. SR is read by the 타점 view only (its chart bands).
   const lab = useLabFeed(labApi, summary);
+  // SR · 켈리 페이퍼 카드: 요약이 열려 있을 때만 읽는다 (읽기 전용 파일 요약 · 손님에게는 그리지 않음).
+  const srPaper = useSrPaper(srPaperApi, summary && !readOnlyGuest);
   // 내 바이낸스: read only while the Trading room's 요약 is open (and the tab visible) — never on the overview pass.
   const binance = useBinanceFeed(binanceApi, summary && !readOnlyGuest);
   // 리스크 바: same gate (요약 only, tab visible). Display only — no order path.
@@ -563,6 +567,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
           {!failedEmpty(risk) && <RiskBar feed={risk} />}
         </details>
       )}
+      {mode?.id === 'trading' && mode.trading && !readOnlyGuest && <SrPaperCard view={srPaper} now={now} />}
       {!failedEmpty(edgeVc) && <CoreExitCard feed={edgeVc} />}
       {mode?.id === 'trading' && mode.trading?.lab && <ZoneBoard zones={mode.trading.lab.zones} now={now} card />}
       {mode?.id === 'trading' && mode.trading && <TradingSummary t={mode.trading} lab={lab} labApi={labApi} now={now} />}

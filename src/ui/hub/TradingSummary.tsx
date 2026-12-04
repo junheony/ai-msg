@@ -35,6 +35,9 @@ const fix = (v: number, d: number): string => v.toLocaleString('en-US', { minimu
 const usdSigned = (v: number | null): string => (v === null ? '없음' : `${v > 0 ? '+' : v < 0 ? '−' : ''}$${fix(Math.abs(v), 2)}`);
 const pctSigned = (v: number | null): string => (v === null ? '없음' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${fix(Math.abs(v), 2)}%`);
 
+/** 북 이름의 영어 낱말을 한국어로 (2026-12-03 오너 규칙 「영어 용어도 한국어로」): 「(forward)」 → 「(전진 기록)」, carry → 캐리. 나머지는 sessionName 그대로. */
+export const bookLabelKo = (label: string): string => sessionName(label.replace(/\(forward\)/gi, '(전진 기록)').replace(/\bcarry\b/gi, '캐리'));
+
 export type BookStatusKind = 'sample' | 'failed' | 'more' | 'pass-bt' | 'paper' | 'candidate';
 /** Words that would read as certification; no shortlist label may contain them (tested). */
 export const FORBIDDEN_STATUS_WORDS = /PASS|통과|검증 완료|인증 완료|검증됨|인증됨/;
@@ -247,7 +250,7 @@ export function Shortlist({ t }: { t: TradingMerged }) {
             const r = ret(b);
             return (
               <li key={b.id} className={`tr-sl-row ${bookKind(b.id)}`} data-testid={`tr-sl-${b.id}`} data-status={st.kind}>
-                <span className="tr-sl-name"><b>{sessionName(b.label)}</b><span className="tr-dim"> · {b.tf}{b.openN > 0 ? ` · 열린 ${b.openN}` : ''}</span></span>
+                <span className="tr-sl-name"><b>{bookLabelKo(b.label)}</b><span className="tr-dim"> · {b.tf}{b.openN > 0 ? ` · 열린 ${b.openN}` : ''}</span></span>
                 <span className={`tr-sl-st ${st.tone}`}>{st.label}</span>
                 <span className="tr-sl-fig"><span className="k">체결</span> {ok(b.nTrades) ? b.nTrades : '없음'}</span>
                 <span className={`tr-sl-fig ${r === null ? '' : r > 0 ? 'ok' : r < 0 ? 'bad' : ''}`}><span className="k">수익률</span> {pctSigned(r)}</span>
@@ -258,7 +261,7 @@ export function Shortlist({ t }: { t: TradingMerged }) {
         </ol>
       )}
       {ret0.length > 0 && (
-        <p className="tr-sl-h" data-testid="tr-sl-retired"><b>은퇴 북 {ret0.length}개</b><span className="tr-dim"> · 합계에서 뺌 · {ret0.map((b) => sessionName(b.label)).join(', ')}{ret0.some((b) => b.openN > 0) ? ` · 열린 포지션 ${ret0.reduce((n, b) => n + b.openN, 0)}건` : ''}</span></p>
+        <p className="tr-sl-h" data-testid="tr-sl-retired"><b>은퇴 북 {ret0.length}개</b><span className="tr-dim"> · 합계에서 뺌 · {ret0.map((b) => bookLabelKo(b.label)).join(', ')}{ret0.some((b) => b.openN > 0) ? ` · 열린 포지션 ${ret0.reduce((n, b) => n + b.openN, 0)}건` : ''}</span></p>
       )}
       <p className="tr-sl-links">
         <a className="hub-open" href={labHash('ledger')}>장부</a>
