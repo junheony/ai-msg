@@ -33,6 +33,7 @@ import { PaperbookCard } from './PaperbookCard';
 import { buildEvidence, expiryLeft, ladder, nexusDigest, readExtras, readScore, VERIFY_KO, type EvItem, type Extras, type Ladder, type SrView } from './planView';
 import { ProposalsPanel } from './ProposalsPanel';
 import { FusionRankingPanel } from './FusionRankingPanel';
+import { EventRankingPanel } from './EventRankingPanel';
 import { usePolled } from './usePolled';
 import '../trading-tokens.css';
 import './entry.css';
@@ -272,6 +273,8 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
   const props = usePolled(loadProps, ENTRY_POLL_MS);
   const loadFusion = useMemo(() => (api.fusion ? () => api.fusion!() : null), [api]);
   const fusion = usePolled(loadFusion, ENTRY_POLL_MS);
+  const loadEvents = useMemo(() => (api.events ? () => api.events!() : null), [api]);
+  const events = usePolled(loadEvents, ENTRY_POLL_MS);
   const loadPaper = useMemo(() => (api.paper ? () => api.paper!() : null), [api]);
   const paper = usePolled(loadPaper, ENTRY_POLL_MS);
 
@@ -354,6 +357,7 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
         <span className="tr-right"><span className="hs-badge en-rec0" data-testid="en-rec0" title={NO_REC}>추천 0 · 검증을 통과한 전략 없음</span><span className="hs-badge" data-testid="en-research">{RESEARCH_WORD}</span></span>
       </div>
       <div className="b en-b">
+        {loadEvents && <EventRankingPanel data={events.data} error={events.error} now={now} />}
         {loadFusion && <FusionRankingPanel data={fusion.data} error={fusion.error} />}
         {loadProps && <ProposalsPanel data={props.data} error={props.error} />}
         {loadPaper && <PaperbookCard data={paper.data} error={paper.error} />}

@@ -21,6 +21,7 @@ const shots = [
   [1440, 1000, 'desktop-selected', '#entry=SKYAIUSDT'],
   [1440, 1000, 'desktop-nexus', '#entry=BROCCOLIF3BUSDT'],
   [1440, 1000, 'desktop-event-slots', '#entry=LDOUSDT'],
+  [390, 844, 'mobile-events', '#entry=LDOUSDT&m=list'],
   [1024, 900, 'window1024-selected', '#entry=SKYAIUSDT'],
   [390, 844, 'mobile-list', '#entry=SKYAIUSDT&m=list'],
   [390, 844, 'mobile-detail', '#entry=SKYAIUSDT&m=chart'],
@@ -39,6 +40,7 @@ for (const [w, h, name, hash] of shots) {
     const o = [];
     if (document.documentElement.scrollWidth > innerWidth + 1) o.push(`sideways scroll ${document.documentElement.scrollWidth}>${innerWidth}`);
     for (const el of document.querySelectorAll('.en-sec a, .en-sec summary')) { const r = el.getBoundingClientRect(); if (r.width > 0 && (r.right > innerWidth + 1)) o.push(`overflow ${el.className || el.tagName}`); }
+    for (const el of document.querySelectorAll('body *')) { const r = el.getBoundingClientRect(); if (r.width > 0 && r.right > innerWidth + 1 && !el.closest('details:not([open])')) { o.push(`wide ${el.tagName}.${String(el.className).slice(0, 30)} right=${Math.round(r.right)}`); if (o.length > 6) break; } }
     return o;
   });
   log.push(`${path.basename(file)} ${(await fs.stat(file)).size}B${errs.length ? ` ERR ${errs[0]}` : ''}${issues.length ? ` ISSUES ${issues.slice(0, 4).join('; ')}` : ''}`);

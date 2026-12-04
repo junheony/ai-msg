@@ -44,6 +44,7 @@ import { createHitTimeService, HITTIME_DIR } from './hub/hitTimeService';
 import { catchUpNotice } from './hub/scorecard';
 import { createProposalService } from './hub/proposals/service';
 import { createFusionRanking } from './hub/fusionRanking';
+import { createEventProposals } from './hub/eventProposals';
 import { DEFAULT_AWS_HEALTH_FILE, createAwsHealthService } from './hub/awsHealth';
 import { DEFAULT_INFRA_OWN_FILE, DEFAULT_INFRA_QUANT_DIR, createInfraHealthService } from './hub/infraHealth';
 import { DEFAULT_SR_LOOP_DIR, DEFAULT_SR_OPS_DIR, createSrPaperService } from './hub/srPaper';
@@ -576,6 +577,8 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       proposals,
       // 융합 제안 랭킹: tr-fusion's ranking.json under <entryStateDir>/fusion (written by its own timer, read only here).
       fusion: createFusionRanking({ file: path.join(entryStateDir, 'fusion', 'ranking.json') }),
+      // 이벤트 제안 (M2): tr-fusion's events.json next to it — score, reasons and verify state are tr-fusion's own, MSG only shows them.
+      events: createEventProposals({ file: path.join(entryStateDir, 'fusion', 'events.json') }),
       entryCycle,
       // 실시간 플로우 감시: public streams through the same egress pool; the symbol list + levels live in <configDir>/flow-watch.json.
       flow: flowWatch,

@@ -358,3 +358,43 @@
 .en-pc-x-score dd small { display: block; font-size: var(--td-fs-label); font-weight: 400; color: var(--muted); }
 .en-pc-x-why { margin: 0; padding-left: var(--td-s4); display: flex; flex-direction: column; gap: var(--td-s1); font-size: var(--td-fs-body); color: var(--fg); }
 .en-ctx > details > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--td-s1) var(--td-s3); }
+
+/* 이벤트 제안 (M2) — 카드는 위 .en-card 와 같은 말(방향 · 큰 숫자 · 상태 · 네 칸) */
+.fam-tag { display: inline-block; padding: 0 var(--td-s2); border-radius: 6px; font-size: var(--td-fs-label); font-weight: 700; line-height: 1.6; border: 1px solid var(--td-line); color: var(--muted); }
+.fam-tag.event { color: var(--mode-ink); border-color: color-mix(in srgb, var(--mode-ink) 45%, transparent); background: color-mix(in srgb, var(--mode-ink) 10%, transparent); }
+.fam-tag.sr { color: var(--muted); }
+.ev { display: flex; flex-direction: column; gap: var(--td-s3); min-width: 0; padding: var(--td-s3) var(--td-s4); border: 1px solid var(--glass-line); border-radius: var(--td-r-out); background: var(--glass); }
+.ev-fam-fwd { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--td-s1) var(--td-s4); font-size: var(--td-fs-label); color: var(--muted); }
+.ev-fam-fwd b { color: var(--fg-strong); font-weight: 600; }
+.ev-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: var(--td-s3); }
+.ev-card { position: relative; display: flex; flex-direction: column; gap: var(--td-s2); min-width: 0; padding: var(--td-s3) var(--td-s3) var(--td-s3) var(--td-s4); border: 1px solid var(--td-line); border-radius: var(--td-r-out); background: var(--bg-raised, var(--glass)); }
+.ev-card::before { content: ""; position: absolute; left: 0; top: var(--td-s3); bottom: var(--td-s3); width: 3px; border-radius: 0 3px 3px 0; background: var(--faint); }
+.ev-card.long::before { background: var(--hub-ok); } .ev-card.short::before { background: var(--hub-bad); }
+.ev-card.failed, .ev-card.s-closed, .ev-card.s-expired, .ev-card.s-invalidated { opacity: .82; }
+.ev-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--td-s1) var(--td-s2); min-width: 0; }
+.ev-fam { font-size: var(--td-fs-label); color: var(--muted); }
+.ev-rr { color: var(--fg-strong); }
+.ev-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--td-s1) var(--td-s3); font-size: var(--td-fs-label); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ev-sub .en-px { font-size: var(--td-fs-label); }
+.ev-nostop { color: var(--muted); }
+.ev-hold { height: 4px; border-radius: 2px; background: var(--td-line); overflow: hidden; }
+.ev-hold-fill { display: block; height: 100%; border-radius: 2px; background: var(--mode-ink); }
+.ev-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--td-s3); margin: 0; }
+.ev-nums dt { font-size: var(--td-fs-label); color: var(--muted); }
+.ev-nums dd { margin: 0; font-family: var(--hub-font); font-size: var(--td-fs-key); font-weight: 700; color: var(--fg-strong); font-variant-numeric: tabular-nums; }
+.ev-nums .ok dd { color: var(--hub-ok); } .ev-nums .bad dd { color: var(--hub-bad); }
+.ev-nums dd small { display: block; font-size: var(--td-fs-label); font-weight: 400; color: var(--muted); }
+.ev-why { margin: 0; padding-left: var(--td-s4); display: flex; flex-direction: column; gap: var(--td-s1); font-size: var(--td-fs-body); line-height: 1.45; color: var(--fg); }
+.ev-ctx, .ev-res, .ev-fwd, .ev-note { margin: 0; font-size: var(--td-fs-label); color: var(--muted); }
+.ev-ctx { display: flex; flex-wrap: wrap; align-items: center; gap: var(--td-s1) var(--td-s2); }
+.ev-ctx b, .ev-res b { color: var(--fg-strong); }
+.ev-res b.pos { color: var(--hub-ok); } .ev-res b.neg { color: var(--hub-bad); }
+.ev-kv { margin: var(--td-s2) 0 0; display: grid; gap: var(--td-s2); font-size: var(--td-fs-label); }
+.ev-kv dt { color: var(--muted); } .ev-kv dd { margin: 0; color: var(--fg); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .ev { padding: var(--td-s3); } .ev-cards { grid-template-columns: minmax(0, 1fr); } .ev-nums { gap: var(--td-s2); } }
+
+/* 폰 폭에서 제목 '타점' 이 배지에 눌려 세로로 쪼개지던 것: 제목은 줄바꿈 없이, 나머지가 아래로 감는다 */
+.en-sec > .sh { flex-wrap: wrap; row-gap: var(--td-s1); }
+.en-sec > .sh .sec-title { flex: none; white-space: nowrap; }
+.ev-more > summary, .ev-closed > summary { font-size: var(--td-fs-label); }
+.ev-more > summary .sr-fold-note { margin-left: var(--td-s2); }
